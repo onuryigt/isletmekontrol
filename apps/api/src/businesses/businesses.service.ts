@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 
 import { Access } from '../access/access';
+import { afterBranchAdded } from '../accounts/business-model';
 import { assertBranchCapacity, BILLING_PRICING } from '../billing/branch-limit';
 import type { PricingConfig } from '../billing/pricing';
 import { audit } from '../audit/audit';
@@ -95,6 +96,7 @@ export class BusinessesService {
       await assertBranchCapacity(tx, access.accountId, this.pricing);
       const b = await tx.branch.create({ data: { ...dto, accountId: access.accountId } });
       await audit(tx, access, { action: 'branch.created', entityType: 'Branch', entityId: b.id, meta: { name: b.name } });
+      await afterBranchAdded(tx, access);
       return b;
     });
   }
@@ -142,6 +144,7 @@ export class BusinessesService {
       await assertBranchCapacity(tx, access.accountId, this.pricing);
       const b = await tx.branch.update({ where: { id }, data: { archivedAt: null } });
       await audit(tx, access, { action: 'branch.restored', entityType: 'Branch', entityId: id, meta: { name: b.name } });
+      await afterBranchAdded(tx, access);
       return b;
     });
   }

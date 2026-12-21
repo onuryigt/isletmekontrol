@@ -1,0 +1,51 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { expect, it, vi } from 'vitest';
+import { feedbackCsv, Reports } from './DeliveryPanel';
+
+const report = {
+  timezone: 'UTC', range: { from: '2026-01-01', to: '2026-01-30' }, answerSeconds: 40,
+  totals: { opens: 10, clicks: 25, sessions: 8, feedback: 2, avgStars: 3, recommendBp: 5000, moods: { GOOD: 1, OK: 0, BAD: 1 }, complaints: 1 },
+  categories: [{ name: 'Çorbalar', clicks: 20, shareBp: 8000 }, { name: null, clicks: 5, shareBp: 2000 }],
+  hours: [{ hour: 12, opens: 4, clicks: 6, occupancyBp: null, shareBp: 2857 }],
+  products: [{ name: 'Mercimek', category: 'Çorbalar', clicks: 20, views: 5, bought: 2, missedBp: 6000 }],
+  feedback: [
+    { id: 'f1', stars: 5, mood: 'GOOD', recommend: true, comment: 'Harika', createdAt: '2026-01-02T10:00:00Z', table: 'M2', complaint: null },
+    { id: 'f2', stars: 1, mood: 'BAD', recommend: false, comment: 'Soğuk; "geç" geldi', createdAt: '2026-01-03T10:00:00Z', table: null, complaint: null },
+  ],
+};
+
+it('özet kartları, kategori payı ve olumsuz görüş süzgeci', async () => {
+  const api = { get: vi.fn().mockResolvedValue(report), post: vi.fn() };
+  render(<MemoryRouter><Reports api={api} /></MemoryRouter>);
+  expect(await screen.findByLabelText('QR özet')).toHaveTextContent('Menü açılışı10');
+  expect(screen.getByText('3 / 5')).toBeVisible();
+  expect(screen.getByText('%50')).toBeVisible();
+  expect(screen.getByText('Kategorisiz')).toBeVisible();
+  expect(screen.getByText('%80')).toBeVisible();
+  expect(api.get).toHaveBeenCalledWith('/report');
+  fireEvent.click(screen.getByRole('button', { name: 'Olumsuz' }));
+  expect(screen.queryByText('Harika')).toBeNull();
+  expect(screen.getByText(/Soğuk/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2026-01-10' } });
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith('/report?from=2026-01-10&to=2026-01-30'));
+});
+
+it('görüşü bir kez şikâyete çevirir ve raporu yeniler', async () => {
+  const api = { get: vi.fn().mockResolvedValue(report), post: vi.fn() };
+  const convert = vi.fn().mockResolvedValue({ id: 'c', created: true });
+  render(<MemoryRouter><Reports api={api} convert={convert} /></MemoryRouter>);
+  const buttons = await screen.findAllByRole('button', { name: 'Şikâyete çevir' });
+  api.get.mockResolvedValue({ ...report, feedback: [report.feedback[0], { ...report.feedback[1], complaint: { id: 'c', number: 3 } }] });
+  fireEvent.click(buttons[1]);
+  expect(await screen.findByRole('status')).toHaveTextContent('şikâyet kaydına çevrildi');
+  expect(convert).toHaveBeenCalledExactlyOnceWith('f2');
+  expect(screen.getByRole('link', { name: 'Şikâyet #3' })).toBeVisible();
+});
+
+it('CSV ayırıcıyı ve tırnağı kaçırır, Excel için BOM ekler', () => {
+  const csv = feedbackCsv(report.feedback, 'UTC');
+  expect(csv.startsWith('\uFEFFTarih;Masa;Yıldız')).toBe(true);
+  expect(csv).toContain('"Soğuk; ""geç"" geldi"');
+  expect(csv).toContain(';M2;5;İyi;Evet;Harika;');
+});

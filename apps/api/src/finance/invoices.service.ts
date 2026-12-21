@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 
 import { Access } from '../access/access';
+import { assertPeriodOpen } from '../accounting/period-lock';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -13,8 +14,10 @@ import { PAYMENT_METHOD_LABEL, PaymentMethodKey } from './finance';
 import { actorName, businessToday, coveredBranch, dbDate, FinBranch, mustDay, requireAny } from './finance-common';
 import { AppliedEffect, EffectInvoice, InvoiceEffects } from './invoice-effects';
 import { learnLineMatches } from './line-matches.service';
+import { assertVatOpen, priceDeviations } from './controls/controls.service';
 import {
   balanceEffect,
+  closingTotal,
   computeInvoice,
   daysBetween,
   DUE_SOON_DAYS,
@@ -32,10 +35,12 @@ import {
   PARTY_TYPES_OF,
   PartyType,
   readBreakdown,
+  settlementDiscountError,
   settles,
   sideOf,
   tagFits,
 } from './ledger';
+import { buildInvoicePdf, invoicePdfFilename } from './invoice-pdf';
 import {
   clean,
   dateWhere,
@@ -44,6 +49,7 @@ import {
   LedgerFile,
   ledgerScope,
   openRange,
+  invoicesWithTag,
   ownersWithTag,
   paidAmounts,
   plusDays,
@@ -58,6 +64,7 @@ import {
   CreateInvoiceDto,
   InvoiceLineDto,
   InvoiceListQueryDto,
+  MoveBranchDto,
   OpenInvoicesQueryDto,
   ReasonDto,
   SummaryQueryDto,
@@ -66,6 +73,7 @@ import {
 
 /** 50. aşama: depo transferinden oluşan belge yalnızca transferden yönetilir. */
 const TRANSFER_LOCKED = 'Bu belge depo transferinden oluştu; değiştirmek için transferi iptal edin.';
+const FEE_LOCKED = 'Bu belge merkez ofis ücret faturasından oluştu; iptal etmek için ücret faturasını iptal edin.';
 
 /** 50. aşama: kalemin stok kartı işletmeye ait olmalı; birim kartın birimiyle aynı aileden olmalı. */
 async function validStockLinks(tx: Tx, businessId: string, lines: InvoiceLineDto[]) {
@@ -144,7 +152,7 @@ export class InvoicesService {
   // Görünüm
   // -------------------------------------------------------------------------
 
-  private can(access: Access, i: { branchId: string; businessId: string; status: string; kind: string }) {
+  private can(access: Access, i: { branchId: string; businessId: string; status: string; kind: string; stockTransferId?: string | null; franchiseFeeBillId?: string | null }) {
     const ref = { id: i.branchId, businessId: i.businessId };
     const creator = access.coversBranch('INVOICE_CREATE', ref);
     const approver = access.coversBranch('INVOICE_APPROVE', ref);
@@ -155,10 +163,12 @@ export class InvoicesService {
       submit: creator && (i.status === 'DRAFT' || i.status === 'REJECTED'),
       approve: approver && (i.status === 'DRAFT' || i.status === 'PENDING'),
       reject: approver && i.status === 'PENDING',
-      unapprove: approver && i.status === 'APPROVED',
-      cancel: approver && i.status === 'APPROVED',
+      unapprove: approver && i.status === 'APPROVED' && !i.franchiseFeeBillId,
+      cancel: approver && i.status === 'APPROVED' && !i.franchiseFeeBillId,
       delete: deleter && editable,
       allocate: isMoneyDoc(i.kind as InvoiceKind) && ((i.status === 'APPROVED' && approver) || (editable && creator)),
+      /** cari2: onaysız belgeyi başka şubeye taşıma (hedef şubede de yazma yetkisi serviste denetlenir). */
+      moveBranch: creator && editable && !i.stockTransferId,
     };
   }
 
@@ -195,6 +205,9 @@ export class InvoicesService {
       subtotal: i.subtotal,
       vatTotal: i.vatTotal,
       grandTotal: i.grandTotal,
+      /** cari2: ödeme / tahsilatta iskonto ve carinin hesabından kapanan tutar (tutar + iskonto). */
+      settlementDiscount: i.settlementDiscount,
+      closingTotal: closingTotal({ kind, grandTotal: i.grandTotal, settlementDiscount: i.settlementDiscount }),
       /** Onaylı faturada kapanan ve açık kalan tutar; diğerlerinde null. */
       paid: settled ? paid : null,
       open,
@@ -202,7 +215,7 @@ export class InvoicesService {
       pendingPayments: settled ? (x.paid.get(i.id)?.pending ?? 0) : 0,
       /** Ödeme ve tahsilatta faturalara eşlenen ve boşta kalan tutar. */
       allocated,
-      unallocated: allocated === null ? null : Math.max(0, i.grandTotal - allocated),
+      unallocated: allocated === null ? null : Math.max(0, closingTotal({ kind, grandTotal: i.grandTotal, settlementDiscount: i.settlementDiscount }) - allocated),
       dueState: due,
       dueStateLabel: DUE_STATE_LABEL[due],
       daysLeft: dueDate && (due === 'OVERDUE' || due === 'DUE_SOON' || due === 'OPEN') ? daysBetween(today, dueDate) : null,
@@ -245,7 +258,7 @@ export class InvoicesService {
   private async where(tx: Tx, branchIds: string[], q: InvoiceListQueryDto): Promise<Prisma.LedgerInvoiceWhereInput> {
     const range = openRange(q.from, q.to);
     const term = q.q?.trim();
-    const tagged = q.tagId ? await ownersWithTag(tx, 'INVOICE', q.tagId) : null;
+    const tagged = q.tagId ? await invoicesWithTag(tx, q.tagId) : null;
     const contains = term ? { contains: term, mode: 'insensitive' as const } : undefined;
     return {
       branchId: { in: branchIds },
@@ -384,7 +397,7 @@ export class InvoicesService {
       const approverBranches = scope.branches.filter((b) => access.coversBranch('INVOICE_APPROVE', b)).map((b) => b.id);
       const [byStatus, sums, dueRows, awaiting] = await Promise.all([
         tx.ledgerInvoice.groupBy({ by: ['status'], where: base, _count: { _all: true } }),
-        tx.ledgerInvoice.groupBy({ by: ['kind', 'isReturn'], where: { ...base, status: 'APPROVED', partyType: { not: 'BRANCH' } }, _sum: { grandTotal: true } }),
+        tx.ledgerInvoice.groupBy({ by: ['kind', 'isReturn'], where: { ...base, status: 'APPROVED', partyType: { not: 'BRANCH' } }, _sum: { grandTotal: true, settlementDiscount: true } }),
         tx.ledgerInvoice.findMany({
           where: {
             ...base,
@@ -403,7 +416,7 @@ export class InvoicesService {
       let receivable = 0;
       for (const s of sums) {
         const kind = s.kind as InvoiceKind;
-        const effect = balanceEffect({ kind, isReturn: s.isReturn, grandTotal: s._sum.grandTotal ?? 0 });
+        const effect = balanceEffect({ kind, isReturn: s.isReturn, grandTotal: s._sum.grandTotal ?? 0, settlementDiscount: s._sum.settlementDiscount ?? 0 });
         if (sideOf(kind) === 'PAYABLE') payable += effect;
         else if (sideOf(kind) === 'RECEIVABLE') receivable += effect;
       }
@@ -594,6 +607,8 @@ export class InvoicesService {
       expense: expense && !expense.deletedAt ? { id: expense.id, amount: expense.amount, categoryName: expense.category.name } : null,
       /** Onayın etkileri: onaylıysa olanlar, değilse onaylanınca olacaklar. */
       effects: this.effects.describe({ ...row, kind, partyType: row.partyType as PartyType, partyName: partyNameOf(row) }),
+      /** cari2: iskonto gideri için seçilen kategori yoksa hazır "İskonto" kategorisi kullanılır. */
+      settlementDiscountCategoryName: kind === 'COLLECTION' && row.settlementDiscount > 0 ? (category?.name ?? 'İskonto') : null,
       effectsApplied: row.status === 'APPROVED',
       ...(applied ? { applied } : {}),
     };
@@ -712,6 +727,8 @@ export class InvoicesService {
     const today = businessToday(branch, this.now());
     const documentDate = dto.documentDate ? mustDay(dto.documentDate, 'Belge tarihi') : current ? dayOf(current.documentDate) : today;
     if (documentDate > today) throw new BadRequestException('İleri tarihli belge girilemez.');
+    await assertPeriodOpen(tx, branch.businessId, documentDate, current ? dayOf(current.documentDate) : null);
+    if (kind === 'SALES' || kind === 'PURCHASE') await assertVatOpen(tx, branch.businessId, documentDate, current ? dayOf(current.documentDate) : null);
     const invoice = kind === 'SALES' || kind === 'PURCHASE';
     let dueDate: string | null = null;
     if (invoice) {
@@ -724,7 +741,9 @@ export class InvoicesService {
     if (paymentMethod === 'CASH_REGISTER') throw new BadRequestException('Kasadan yapılan ödeme kasa kapanışındaki gider satırına yazılır; burada başka bir ödeme şekli seçin.');
 
     let expenseCategoryId: string | null = null;
-    if (kind === 'PURCHASE' && partyType === 'SUPPLIER' && !isReturn) {
+    // cari2: tahsilatta verilen iskonto da seçilen gider kategorisine yazılır (seçilmezse hazır "İskonto").
+    const discountExpense = kind === 'COLLECTION' && partyType !== 'BRANCH' && (dto.settlementDiscount ?? current?.settlementDiscount ?? 0) > 0;
+    if ((kind === 'PURCHASE' && partyType === 'SUPPLIER' && !isReturn) || discountExpense) {
       expenseCategoryId = dto.expenseCategoryId !== undefined ? dto.expenseCategoryId : (current?.expenseCategoryId ?? null);
       if (expenseCategoryId && expenseCategoryId !== current?.expenseCategoryId) {
         const category = await tx.expenseCategory.findFirst({ where: { id: expenseCategoryId, businessId: branch.businessId } });
@@ -749,9 +768,16 @@ export class InvoicesService {
       if (dto.lines?.length) throw new BadRequestException(`${INVOICE_KIND_LABEL[kind]} belgesinde kalem olmaz; yalnızca tutar yazılır.`);
       const amount = dto.amount ?? current?.grandTotal;
       if (!amount) throw new BadRequestException('Tutarı yazın.');
-      return { calc: null, data: { subtotal: 0, lineDiscountTotal: 0, discount: 0, otvTotal: 0, shipping: 0, shippingVatRate: 0, shippingVat: 0, vatTotal: 0, rounding: 0, grandTotal: amount, vatBreakdown: [] } };
+      const settlementDiscount = dto.settlementDiscount ?? current?.settlementDiscount ?? 0;
+      const error = settlementDiscountError({ amount, discount: settlementDiscount, selectedOpen: null });
+      if (error) throw new BadRequestException(error);
+      return {
+        calc: null,
+        data: { subtotal: 0, lineDiscountTotal: 0, discount: 0, otvTotal: 0, shipping: 0, shippingVatRate: 0, shippingVat: 0, vatTotal: 0, rounding: 0, grandTotal: amount, settlementDiscount, vatBreakdown: [] },
+      };
     }
     if (dto.amount !== undefined) throw new BadRequestException('Bu belgenin tutarı kalemlerden hesaplanır.');
+    if (dto.settlementDiscount) throw new BadRequestException('İskonto yalnızca ödeme ve tahsilatta yazılır; faturada fatura iskontosunu kullanın.');
     if (!lines?.length) throw new BadRequestException('En az bir kalem ekleyin.');
     const header = {
       discount: dto.discount ?? current?.discount ?? 0,
@@ -777,6 +803,7 @@ export class InvoicesService {
         vatTotal: calc.vatTotal,
         rounding: calc.rounding,
         grandTotal: calc.grandTotal,
+        settlementDiscount: 0,
         vatBreakdown: calc.vatBreakdown as unknown as Prisma.InputJsonValue,
       },
     };
@@ -832,13 +859,28 @@ export class InvoicesService {
       await setTags(tx, access.accountId, branch.businessId, 'INVOICE', row.id, dto.tagIds);
       let allocated = 0;
       if (isMoneyDoc(kind) && (dto.allocations?.length || dto.autoAllocate)) {
-        allocated = await this.writeAllocations(tx, access, { id: row.id, kind, businessId: branch.businessId, partyId: h.partyId as string, grandTotal: t.data.grandTotal }, dto.autoAllocate && !dto.allocations?.length ? 'AUTO' : (dto.allocations ?? []));
+        allocated = await this.writeAllocations(
+          tx,
+          access,
+          { id: row.id, kind, businessId: branch.businessId, partyId: h.partyId as string, grandTotal: t.data.grandTotal, settlementDiscount: t.data.settlementDiscount },
+          dto.autoAllocate && !dto.allocations?.length ? 'AUTO' : (dto.allocations ?? []),
+        );
       }
       await audit(tx, access, {
         action: 'ledger.invoice_created',
         entityType: 'INVOICE',
         entityId: row.id,
-        meta: { kind, documentNo: h.documentNo, documentDate: h.documentDate, partyName: h.partyName, branchName: branch.name, grandTotal: t.data.grandTotal, lines: dto.lines?.length ?? 0, allocated },
+        meta: {
+          kind,
+          documentNo: h.documentNo,
+          documentDate: h.documentDate,
+          partyName: h.partyName,
+          branchName: branch.name,
+          grandTotal: t.data.grandTotal,
+          ...(t.data.settlementDiscount ? { settlementDiscount: t.data.settlementDiscount } : {}),
+          lines: dto.lines?.length ?? 0,
+          allocated,
+        },
       });
       if (dto.submit) await this.doSubmit(tx, access, await this.load(tx, row.id), branch, actor);
       return this.detailOf(tx, access, await this.load(tx, row.id));
@@ -909,7 +951,7 @@ export class InvoicesService {
       }
       let allocated: number | undefined;
       if (isMoneyDoc(kind)) {
-        const target = { id, kind, businessId: row.businessId, partyId: h.partyId as string, grandTotal: t.data.grandTotal };
+        const target = { id, kind, businessId: row.businessId, partyId: h.partyId as string, grandTotal: t.data.grandTotal, settlementDiscount: t.data.settlementDiscount };
         if (dto.allocations || dto.autoAllocate) {
           allocated = await this.writeAllocations(tx, access, target, dto.autoAllocate && !dto.allocations?.length ? 'AUTO' : (dto.allocations ?? []));
         } else if (h.partyId !== row.partyId) {
@@ -917,7 +959,7 @@ export class InvoicesService {
           allocated = 0;
         } else {
           const sum = await tx.ledgerAllocation.aggregate({ where: { paymentId: id }, _sum: { amount: true } });
-          if ((sum._sum.amount ?? 0) > t.data.grandTotal) throw new BadRequestException('Faturalarla eşlenen tutar yeni tutarı aşıyor. Eşlemeleri de güncelleyin.');
+          if ((sum._sum.amount ?? 0) > t.data.grandTotal + t.data.settlementDiscount) throw new BadRequestException('Faturalarla eşlenen tutar yeni tutarı aşıyor. Eşlemeleri de güncelleyin.');
         }
       }
       await audit(tx, access, {
@@ -928,8 +970,8 @@ export class InvoicesService {
           kind,
           documentNo: h.documentNo,
           branchName: branch.name,
-          before: { documentNo: row.documentNo, documentDate: dayOf(row.documentDate), partyName: partyNameOf(row), grandTotal: row.grandTotal, status },
-          after: { documentNo: h.documentNo, documentDate: h.documentDate, partyName: h.partyName, grandTotal: t.data.grandTotal },
+          before: { documentNo: row.documentNo, documentDate: dayOf(row.documentDate), partyName: partyNameOf(row), grandTotal: row.grandTotal, settlementDiscount: row.settlementDiscount, status },
+          after: { documentNo: h.documentNo, documentDate: h.documentDate, partyName: h.partyName, grandTotal: t.data.grandTotal, settlementDiscount: t.data.settlementDiscount },
           linesRewritten: !!dto.lines,
           ...(allocated !== undefined ? { allocated } : {}),
         },
@@ -972,14 +1014,16 @@ export class InvoicesService {
   private async writeAllocations(
     tx: Tx,
     access: Access,
-    payment: { id: string; kind: InvoiceKind; businessId: string; partyId: string; grandTotal: number },
+    payment: { id: string; kind: InvoiceKind; businessId: string; partyId: string; grandTotal: number; settlementDiscount?: number },
     wanted: AllocationDto[] | 'AUTO',
   ): Promise<number> {
     const scope = await ledgerScope(tx, access, LEDGER_READERS, { businessId: payment.businessId });
+    // cari2: eşlemenin üst sınırı, carinin hesabından kapanan tutardır (tutar + iskonto).
+    const closing = closingTotal({ kind: payment.kind, grandTotal: payment.grandTotal, settlementDiscount: payment.settlementDiscount });
     let plan: { invoiceId: string; amount: number }[] = [];
     if (wanted === 'AUTO') {
       const targets = await this.openTargets(tx, { partyId: payment.partyId, kind: payment.kind, branchIds: scope.branchIds, exceptPaymentId: payment.id });
-      let left = payment.grandTotal;
+      let left = closing;
       for (const t of targets) {
         if (left <= 0) break;
         const amount = Math.min(left, t.open);
@@ -998,7 +1042,12 @@ export class InvoicesService {
       }
       plan = wanted.map((w) => ({ invoiceId: w.invoiceId, amount: w.amount }));
       const sum = plan.reduce((a, p) => a + p.amount, 0);
-      if (sum > payment.grandTotal) throw new BadRequestException(`Eşlenen tutar (${money(sum)}) belge tutarını (${money(payment.grandTotal)}) aşamaz.`);
+      if (sum > closing) throw new BadRequestException(`Eşlenen tutar (${money(sum)}) belgenin kapattığı tutarı (${money(closing)}) aşamaz.`);
+      if (wanted.length && (payment.settlementDiscount ?? 0) > 0) {
+        const selectedOpen = wanted.reduce((a, w) => a + (byId.get(w.invoiceId)?.open ?? 0), 0);
+        const error = settlementDiscountError({ amount: payment.grandTotal, discount: payment.settlementDiscount ?? 0, selectedOpen });
+        if (error) throw new BadRequestException(error);
+      }
     }
     await tx.ledgerAllocation.deleteMany({ where: { paymentId: payment.id } });
     if (plan.length) await tx.ledgerAllocation.createMany({ data: plan.map((p) => ({ accountId: access.accountId, paymentId: payment.id, invoiceId: p.invoiceId, amount: p.amount })) });
@@ -1015,7 +1064,12 @@ export class InvoicesService {
       if (row.status === 'CANCELLED') throw new ConflictException('İptal edilen belge eşlenemez.');
       // Onaylı ödemenin eşlemesi açık tutarı değiştirir: onay yetkisi ister.
       await coveredBranch(tx, access, row.branchId, [row.status === 'APPROVED' ? 'INVOICE_APPROVE' : 'INVOICE_CREATE']);
-      const allocated = await this.writeAllocations(tx, access, { id, kind, businessId: row.businessId, partyId: row.partyId as string, grandTotal: row.grandTotal }, dto.allocations);
+      const allocated = await this.writeAllocations(
+        tx,
+        access,
+        { id, kind, businessId: row.businessId, partyId: row.partyId as string, grandTotal: row.grandTotal, settlementDiscount: row.settlementDiscount },
+        dto.allocations,
+      );
       await audit(tx, access, {
         action: 'ledger.allocations_saved',
         entityType: 'INVOICE',
@@ -1046,6 +1100,7 @@ export class InvoicesService {
       documentDate: row.documentDate,
       description: row.description,
       grandTotal: row.grandTotal,
+      settlementDiscount: row.settlementDiscount,
       expenseCategoryId: row.expenseCategoryId,
       stockWarehouseId: row.stockWarehouseId,
       stockTransferId: row.stockTransferId,
@@ -1123,14 +1178,29 @@ export class InvoicesService {
    * Belgeyi onaylar. Bakiyeye, raporlara ve gidere etkisi bu anda başlar:
    * yan etkilerin tamamı `InvoiceEffects.onApproved` içinde çalışır.
    */
-  approve(access: Access, id: string) {
+  approve(access: Access, id: string, acknowledgePriceDeviation = false) {
     requireAny(access, ['INVOICE_APPROVE']);
     return this.db.run(access, async (tx) => {
       const row = await this.load(tx, id);
       const branch = await coveredBranch(tx, access, row.branchId, ['INVOICE_APPROVE']);
       if (row.status !== 'DRAFT' && row.status !== 'PENDING') throw new ConflictException(row.status === 'APPROVED' ? 'Belge zaten onaylı.' : 'Bu belge onaylanamaz; önce düzeltilip yeniden gönderilmeli.');
       if (row.party?.archivedAt) throw new ConflictException(`${row.party.name} arşivde; onaylamak için kartı geri alın.`);
+      await assertPeriodOpen(tx, row.businessId, dayOf(row.documentDate));
       const kind = row.kind as InvoiceKind;
+      // u-muhasebe B5 ve A8: KDV beyanname kilidi ve son alış fiyatından sapma.
+      if (kind === 'SALES' || kind === 'PURCHASE') await assertVatOpen(tx, row.businessId, dayOf(row.documentDate));
+      const deviations = kind === 'PURCHASE' ? await priceDeviations(tx, id) : { threshold: 0, items: [] };
+      if (deviations.items.length && !acknowledgePriceDeviation) {
+        throw new ConflictException({
+          statusCode: 409,
+          code: 'PRICE_DEVIATION',
+          message: `${deviations.items.length} kalemin fiyatı son alıştan %${deviations.threshold} ya da daha fazla sapıyor. Farkları gördüğünüzü onaylayın.`,
+          deviations: deviations.items,
+        });
+      }
+      if (deviations.items.length) {
+        await audit(tx, access, { action: 'ledger.invoice_price_deviation_acknowledged', entityType: 'INVOICE', entityId: id, meta: { documentNo: row.documentNo, threshold: deviations.threshold, lines: deviations.items.map((d) => ({ product: d.productName, changePct: d.changePct })) } });
+      }
       if (isMoneyDoc(kind)) {
         // Eşlemeler girildiğinden beri faturalar değişmiş olabilir: açık tutarı aşan eşleme onaylanmaz.
         const own = await tx.ledgerAllocation.findMany({ where: { paymentId: id } });
@@ -1154,7 +1224,17 @@ export class InvoicesService {
         action: 'ledger.invoice_approved',
         entityType: 'INVOICE',
         entityId: id,
-        meta: { kind, documentNo: row.documentNo, documentDate: dayOf(row.documentDate), partyName: partyNameOf(row), branchName: branch.name, grandTotal: row.grandTotal, from: row.status, effects: applied.map((e) => e.text) },
+        meta: {
+          kind,
+          documentNo: row.documentNo,
+          documentDate: dayOf(row.documentDate),
+          partyName: partyNameOf(row),
+          branchName: branch.name,
+          grandTotal: row.grandTotal,
+          ...(row.settlementDiscount ? { settlementDiscount: row.settlementDiscount } : {}),
+          from: row.status,
+          effects: applied.map((e) => e.text),
+        },
       });
       await this.notifyCreator(tx, access, row, 'FINANCE_INVOICE_APPROVED', `Belge onaylandı: ${this.label(row)}`, `${actor}, ${money(row.grandTotal)} tutarındaki belgeyi onayladı.`);
       return this.detailOf(tx, access, await this.load(tx, id), applied);
@@ -1195,7 +1275,10 @@ export class InvoicesService {
       const row = await this.load(tx, id);
       const branch = await coveredBranch(tx, access, row.branchId, ['INVOICE_APPROVE']);
       if (row.stockTransferId) throw new ConflictException(TRANSFER_LOCKED);
+      if (row.franchiseFeeBillId) throw new ConflictException(FEE_LOCKED);
       if (row.status !== 'APPROVED') throw new ConflictException(cancel ? 'Yalnızca onaylı belge iptal edilir. Onaylanmamış belgeyi silebilirsiniz.' : 'Belge onaylı değil.');
+      await assertPeriodOpen(tx, row.businessId, dayOf(row.documentDate));
+      if (row.kind === 'SALES' || row.kind === 'PURCHASE') await assertVatOpen(tx, row.businessId, dayOf(row.documentDate));
       const reason = clean(dto.reason) as string;
       const actor = await actorName(tx, access);
       const kind = row.kind as InvoiceKind;
@@ -1242,5 +1325,137 @@ export class InvoicesService {
   /** Onaylı belgeyi iptal eder: kayıt durur, etkisi geri alınır. */
   cancel(access: Access, id: string, dto: ReasonDto) {
     return this.revert(access, id, dto, true);
+  }
+
+  // -------------------------------------------------------------------------
+  // cari2: şubeye taşıma ve belge PDF'i
+  // -------------------------------------------------------------------------
+
+  /**
+   * Onaysız (taslak, onay bekleyen ya da reddedilen) belgeyi aynı işletmenin
+   * başka şubesine taşır. Kullanıcı iki şubede de belge girebilmelidir.
+   *
+   * - Onaylı ve iptal edilen belge taşınmaz: bakiye, gider ve stok etkileri
+   *   şubeye bağlıdır; önce onay kaldırılır.
+   * - Depo transferinden doğan belge yalnız transferden yönetilir.
+   * - Şubeler arası belgede hedef şube karşı şube olamaz.
+   * - Seçili stok deposu eski şubeye aitse temizlenir: onayda hedef şubenin
+   *   satış deposu kullanılır (henüz stok hareketi yoktur, belge onaysızdır).
+   * - Ödeme / tahsilat eşlemeleri cari düzeyindedir (şubeden bağımsız):
+   *   korunur. Onaysız faturaya eşleme olmaz.
+   */
+  moveBranch(access: Access, id: string, dto: MoveBranchDto) {
+    requireAny(access, ['INVOICE_CREATE']);
+    return this.db.run(access, async (tx) => {
+      const row = await this.load(tx, id);
+      const from = await coveredBranch(tx, access, row.branchId, ['INVOICE_CREATE']);
+      if (row.stockTransferId) throw new ConflictException(TRANSFER_LOCKED);
+      if (row.status === 'APPROVED') throw new ConflictException('Onaylı belge başka şubeye taşınamaz. Taşımak için önce onayı kaldırın.');
+      if (row.status === 'CANCELLED') throw new ConflictException('İptal edilen belge başka şubeye taşınamaz.');
+      if (dto.branchId === row.branchId) throw new BadRequestException('Belge zaten bu şubede.');
+      const to = await coveredBranch(tx, access, dto.branchId, ['INVOICE_CREATE'], { active: true });
+      if (to.businessId !== row.businessId) throw new BadRequestException('Belge yalnızca aynı işletmenin başka bir şubesine taşınabilir.');
+      if (row.counterBranchId && row.counterBranchId === to.id) throw new BadRequestException('Hedef şube bu belgenin karşı şubesi; belge karşı şubeye taşınamaz.');
+      const reason = clean(dto.reason) as string;
+      let warehouseCleared = false;
+      if (row.stockWarehouseId) {
+        const w = await tx.stockWarehouse.findUnique({ where: { id: row.stockWarehouseId }, select: { branchId: true } });
+        warehouseCleared = !w || w.branchId !== to.id;
+      }
+      const actor = await actorName(tx, access);
+      await tx.ledgerInvoice.update({
+        where: { id },
+        data: {
+          branchId: to.id,
+          ...(warehouseCleared ? { stockWarehouseId: null } : {}),
+          updatedById: access.membershipId,
+          updatedByName: actor,
+        },
+      });
+      await audit(tx, access, {
+        action: 'ledger.invoice_branch_moved',
+        entityType: 'INVOICE',
+        entityId: id,
+        meta: {
+          kind: row.kind,
+          documentNo: row.documentNo,
+          partyName: partyNameOf(row),
+          status: row.status,
+          grandTotal: row.grandTotal,
+          fromBranchId: from.id,
+          fromBranchName: from.name,
+          toBranchId: to.id,
+          toBranchName: to.name,
+          reason,
+          warehouseCleared,
+        },
+      });
+      return { ...(await this.detailOf(tx, access, await this.load(tx, id))), warehouseCleared };
+    });
+  }
+
+  /** Belge PDF'i: irsaliyede fiyatsız sevk belgesi, diğerlerinde tutarlı belge. */
+  async pdf(access: Access, id: string): Promise<{ filename: string; body: Buffer; meta: Record<string, unknown> }> {
+    requireAny(access, LEDGER_READERS);
+    const data = await this.db.run(access, async (tx) => {
+      const row = await this.load(tx, id);
+      const branch = await coveredBranch(tx, access, row.branchId, LEDGER_READERS);
+      const [lines, business, party, counter, branchRow] = await Promise.all([
+        tx.ledgerInvoiceLine.findMany({ where: { invoiceId: id }, orderBy: { sortOrder: 'asc' } }),
+        tx.business.findUnique({ where: { id: row.businessId }, select: { name: true, legalName: true, taxNumber: true, taxOffice: true, address: true } }),
+        row.partyId ? tx.ledgerParty.findUnique({ where: { id: row.partyId }, select: { name: true, taxId: true, taxOffice: true, address: true } }) : null,
+        row.counterBranchId ? tx.branch.findUnique({ where: { id: row.counterBranchId }, select: { name: true, address: true } }) : null,
+        tx.branch.findUnique({ where: { id: row.branchId }, select: { address: true } }),
+      ]);
+      const us = {
+        name: `${business?.legalName || business?.name || branch.businessName} · ${branch.name}`,
+        taxId: business?.taxNumber ?? null,
+        taxOffice: business?.taxOffice ?? null,
+        address: branchRow?.address || business?.address || null,
+      };
+      const them = party
+        ? { name: party.name, taxId: party.taxId, taxOffice: party.taxOffice, address: party.address }
+        : counter
+          ? { name: `${business?.legalName || business?.name || branch.businessName} · ${counter.name}`, taxId: business?.taxNumber ?? null, taxOffice: business?.taxOffice ?? null, address: counter.address }
+          : { name: partyNameOf(row) ?? '-' };
+      const kind = row.kind as InvoiceKind;
+      // Alışta karşı taraf düzenler, tahsilatı karşı taraf öder; satış ve irsaliyede biz göndeririz.
+      const incoming = kind === 'PURCHASE' || kind === 'COLLECTION';
+      return {
+        kind,
+        isReturn: row.isReturn,
+        status: row.status as InvoiceStatus,
+        documentNo: row.documentNo,
+        documentDate: dayOf(row.documentDate),
+        dueDate: row.dueDate ? dayOf(row.dueDate) : null,
+        description: row.description,
+        branchName: branch.name,
+        sender: incoming ? them : us,
+        receiver: incoming ? us : them,
+        lines: lines.map((l) => ({
+          productName: l.productName,
+          quantity: Number(l.quantity),
+          unit: l.unit,
+          unitPrice: Number(l.unitPrice),
+          vatRate: l.vatRate,
+          discount: l.discount,
+          base: l.base,
+          vat: l.vat,
+          total: l.total,
+        })),
+        subtotal: row.subtotal,
+        discount: row.discount,
+        vatTotal: row.vatTotal,
+        shipping: row.shipping,
+        rounding: row.rounding,
+        grandTotal: row.grandTotal,
+        settlementDiscount: row.settlementDiscount,
+        paymentMethodLabel: row.paymentMethod ? PAYMENT_METHOD_LABEL[row.paymentMethod as PaymentMethodKey] : null,
+        generatedAt: this.now(),
+        timeZone: branch.tz,
+      };
+    });
+    const body = await buildInvoicePdf(data);
+    return { filename: invoicePdfFilename(data), body, meta: { invoiceId: id, kind: data.kind, documentNo: data.documentNo, branchName: data.branchName } };
   }
 }

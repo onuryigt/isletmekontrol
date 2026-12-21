@@ -18,7 +18,7 @@
  * diye çözülür (kasiyer beklemez).
  */
 import { ApiError } from '../../../api/client';
-import type { Ticket, TicketCommand, TicketResult } from '../../../lib/pos';
+import type { DroppedNote, Ticket, TicketCommand, TicketResult } from '../../../lib/pos';
 import { mergeUnits } from '../../../lib/posOptions';
 import { cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
 import { type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, rebase, toOpError } from './rebase';
@@ -123,6 +123,8 @@ export interface ReplayResult {
   ticket?: Ticket;
   /** ADD_ITEM: sunucunun eklediği / birleştirdiği üst kalemler, sırayla (tekrar gelen istekte de). */
   addedLineIds?: string[];
+  /** k5-kapanis (9): sunucunun ayıkladığı kapsam dışı hazır notlar (yalnız varsa). */
+  droppedNotes?: DroppedNote[];
   error?: OpError;
   /** §24: ana kasadan gelen nakdin işlenemeyen kısmı kasa farkına yazıldı. */
   held?: { applied: number; amount: number; reason: string; cashDiffId: string };
@@ -177,7 +179,8 @@ export interface SyncTransport {
 }
 
 export type SyncEvent =
-  | { type: 'sent'; entry: OutboxEntry; ticket: Ticket; duplicate: boolean }
+  /** k5-kapanis (9): `droppedNotes` yalnız sonucu bekleyen ekran yokken (kuyruktan sonradan giden işlem) dolar. */
+  | { type: 'sent'; entry: OutboxEntry; ticket: Ticket; duplicate: boolean; droppedNotes?: DroppedNote[] }
   | { type: 'remap'; from: string; to: string }
   | { type: 'opened'; from: string; ticketId: string; tempNumber?: number; number: number }
   | { type: 'lines'; ticketId: string; map: Record<string, string> }
@@ -803,7 +806,7 @@ export class SyncEngine {
             const r = results.find((x) => x.opId === e.opId);
             const cur = this.d.outbox.find(e.seq);
             if (!r || !cur) continue;
-            if ((r.status === 'ok' || r.status === 'duplicate') && r.ticket) await this.applyOk(cur, r.ticket, r.status === 'duplicate', r.addedLineIds, { ticket: r.ticket, duplicate: r.status === 'duplicate', ...(r.addedLineIds ? { addedLineIds: r.addedLineIds } : {}) });
+            if ((r.status === 'ok' || r.status === 'duplicate') && r.ticket) await this.applyOk(cur, r.ticket, r.status === 'duplicate', r.addedLineIds, { ticket: r.ticket, duplicate: r.status === 'duplicate', ...(r.addedLineIds ? { addedLineIds: r.addedLineIds } : {}), ...(r.droppedNotes?.length ? { droppedNotes: r.droppedNotes } : {}) });
             else if (r.status === 'error' && r.error) await this.applyError(cur, r.error);
             else continue;
             changed = true;
@@ -967,7 +970,9 @@ export class SyncEngine {
     this.noteTicket(t);
     this.d.onTicket(t);
     await this.d.outbox.remove(e.seq);
-    this.d.onEvent({ type: 'sent', entry: e, ticket: t, duplicate });
+    // k5-kapanis (9): sonucu bekleyen ekran varsa bilgiyi o gösterir; yoksa (kuyruktan eşitlenen) olayla duyurulur.
+    const unclaimed = !this.waiters.has(e.opId) && result?.droppedNotes?.length ? { droppedNotes: result.droppedNotes } : {};
+    this.d.onEvent({ type: 'sent', entry: e, ticket: t, duplicate, ...unclaimed });
     this.settle(e.opId, { status: 'ok', ticket: t, result });
   }
 

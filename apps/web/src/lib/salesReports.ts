@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { fmtMoney } from './format';
 import { useSession } from './session';
+import { currentLocale, numberFormat, t, tx } from '../i18n';
 
 /** Hesaba bağlı sorgu; süzgeç değişirken eski satırlar yerinde kalır (liste boşalıp dolmaz). */
 function useReportQuery<T>(name: string, path: string, enabled = true, keep = false) {
@@ -32,7 +33,11 @@ export interface ReportLink {
   params: Record<string, string>;
 }
 
-export type ReportRow = Record<string, unknown> & { _link?: ReportLink; _saleId?: string; _kind?: ColKind };
+export type ReportRow = Record<string, unknown> & { _link?: ReportLink; _saleId?: string; _kind?: ColKind;
+  /** Maliyeti bilinmeyen ürünün reçete sayfası (s-rapor). */
+  _recipe?: string;
+  /** Hücreye özel inme bağlantısı (sütun anahtarı → rapor), ör. silinenlerde personel × gün. */
+  _cells?: Record<string, ReportLink> };
 
 export interface ReportCard {
   key: string;
@@ -52,6 +57,8 @@ export interface ReportChart {
   labels: string[];
   series: { name: string; values: number[] }[];
   kind: ColKind;
+  /** Seriler üst üste (yığılmış) çizilir. */
+  stacked?: boolean;
 }
 
 export interface SalesReport {
@@ -72,6 +79,10 @@ export interface SalesReport {
   notes?: string[];
   count?: number;
   range?: { fromDay: string; toDay: string };
+  /** u-rapor-satis: ortalama hesabının tabanı (başlıkta gösterilir). */
+  basis?: string;
+  /** Kapatma turu (37): ortalamadan hariç tutulan ödeme türleri ve fişler (ayar açıksa). */
+  averageExcluded?: string[];
 }
 
 export interface CatalogEntry {
@@ -138,21 +149,21 @@ export interface DayRule {
 export const REPORTS_PATH = '/panel/satis-raporlari';
 export const SALES_REPORT_INVALIDATE = ['sales-report', 'sales-report-options', 'sales-report-groups', 'sales-day-rules'];
 
-const numFmt = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 3 });
-const pctFmt = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const numFmt = { format: (n: number) => numberFormat({ maximumFractionDigits: 3 }).format(n) };
+const pctFmt = { format: (n: number) => numberFormat({ minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n) };
 
 export function fmtMinutes(minutes: number): string {
   const m = Math.round(minutes);
-  if (m < 60) return `${m} dk`;
+  if (m < 60) return t('{n} dk', { n: m });
   const h = Math.floor(m / 60);
-  return m % 60 ? `${h} sa ${m % 60} dk` : `${h} sa`;
+  return m % 60 ? t('{h} sa {m} dk', { h, m: m % 60 }) : t('{h} sa', { h });
 }
 
 /** Hücrenin ekranda görünen metni. Boş değer uzun çizgi yerine kısa tireyle gösterilir. */
 export function cellText(kind: ColKind, value: unknown, rowKind?: ColKind): string {
   if (value === null || value === undefined || value === '') return '–';
   const k = kind === 'rowkind' ? (rowKind ?? 'number') : kind;
-  if (k === 'bool') return value ? 'Evet' : 'Hayır';
+  if (k === 'bool') return value ? t('Evet') : t('Hayır');
   if (typeof value !== 'number') return String(value);
   if (k === 'money') return fmtMoney(value);
   if (k === 'percent') return `%${pctFmt.format(value)}`;
@@ -182,7 +193,11 @@ export const FILTER_PARAMS = [
   'state', 'line', 'groupBy', 'bucket', 'dim', 'measure', 'minQty', 'q', 'limit', 'offset',
   // d1c: seçenek raporlarında seçim grubu çoklu süzgeci.
   'optionGroups', 'optionArchive',
+  // t-rapor2: çoklu personel ve cihaz süzgeci, seçim gruplarında dönem kullanımı.
+  'staffs', 'devices', 'usage',
   'treated', 'discounted', 'deleted', 'waste', 'unposted', 'approved', 'unknownKitchen', 'excludeStaff', 'includeBundle', 'archived', 'segment', 'platform', 'categories', 'methods', 'integrations', 'discountGroup', 'discountLabel', 'weekly',
+  // rapor3: olağandışı ikram eşiği.
+  'factor', 'minTreat',
 ] as const;
 
 export function reportQs(params: URLSearchParams | Record<string, string | undefined>): string {
@@ -202,19 +217,19 @@ export function datePresets(now = new Date()): { key: string; label: string; fro
   const today = iso(now);
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   return [
-    { key: 'today', label: 'Bugün', from: today, to: today },
-    { key: 'yesterday', label: 'Dün', from: iso(shift(now, -1)), to: iso(shift(now, -1)) },
-    { key: '7', label: 'Son 7 gün', from: iso(shift(now, -6)), to: today },
-    { key: '30', label: 'Son 30 gün', from: iso(shift(now, -29)), to: today },
-    { key: 'month', label: 'Bu ay', from: iso(monthStart), to: today },
-    { key: 'prevMonth', label: 'Geçen ay', from: iso(new Date(now.getFullYear(), now.getMonth() - 1, 1)), to: iso(shift(monthStart, -1)) },
+    { key: 'today', label: t('Bugün'), from: today, to: today },
+    { key: 'yesterday', label: t('Dün'), from: iso(shift(now, -1)), to: iso(shift(now, -1)) },
+    { key: '7', label: t('Son 7 gün'), from: iso(shift(now, -6)), to: today },
+    { key: '30', label: t('Son 30 gün'), from: iso(shift(now, -29)), to: today },
+    { key: 'month', label: t('Bu ay'), from: iso(monthStart), to: today },
+    { key: 'prevMonth', label: t('Geçen ay'), from: iso(new Date(now.getFullYear(), now.getMonth() - 1, 1)), to: iso(shift(monthStart, -1)) },
     ...[2, 3, 6, 12, 24].map(months => {
       const start = new Date(now.getFullYear(), now.getMonth() - months, 1);
       const end = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
       start.setDate(Math.min(now.getDate(), end));
-      return { key: `m${months}`, label: months < 12 ? `Son ${months} ay` : `Son ${months / 12} yıl`, from: iso(shift(start, 1)), to: today };
+      return { key: `m${months}`, label: months < 12 ? t('Son {months} ay', { months }) : t('Son {deger} yıl', { deger: months / 12 }), from: iso(shift(start, 1)), to: today };
     }),
-    { key: 'year', label: 'Bu yıl', from: iso(new Date(now.getFullYear(), 0, 1)), to: today },
+    { key: 'year', label: t('Bu yıl'), from: iso(new Date(now.getFullYear(), 0, 1)), to: today },
   ];
 }
 
@@ -222,58 +237,64 @@ type Opt = { value: string; label: string };
 
 /** POS-2 seçim grubu raporlarının tür süzgeci. */
 const OPTION_KINDS: Opt[] = [
-  { value: 'all', label: 'Tümü' },
-  { value: 'required', label: 'Zorunlu' },
-  { value: 'optional', label: 'İsteğe bağlı' },
-  { value: 'portion', label: 'Porsiyon' },
+  { value: 'all', label: tx('Tümü') },
+  { value: 'required', label: tx('Zorunlu') },
+  { value: 'optional', label: tx('İsteğe bağlı') },
+  { value: 'portion', label: tx('Porsiyon') },
 ];
 
 /** Raporun "göre" seçenekleri. */
 export const GROUP_BY: Record<string, Opt[]> = {
   register: [
-    { value: 'payment', label: 'Ödeme tipine göre' },
-    { value: 'channel', label: 'Kanala göre' },
-    { value: 'orderType', label: 'Satış türüne göre' },
-    { value: 'device', label: 'Cihaza göre' },
-    { value: 'staff', label: 'Kasiyere / garsona göre' },
-    { value: 'bank', label: 'Bankaya göre' },
-    { value: 'origin', label: 'Ödeme kaynağına göre' },
-    { value: 'section', label: 'Bölüme göre' },
+    { value: 'payment', label: tx('Ödeme tipine göre') },
+    { value: 'channel', label: tx('Kanala göre') },
+    { value: 'orderType', label: tx('Satış türüne göre') },
+    { value: 'device', label: tx('Cihaza göre') },
+    { value: 'staff', label: tx('Kasiyere / garsona göre') },
+    { value: 'bank', label: tx('Bankaya göre') },
+    { value: 'origin', label: tx('Ödeme kaynağına göre') },
+    { value: 'section', label: tx('Bölüme göre') },
   ],
   'sell-counts': [
-    { value: 'product', label: 'Ürüne göre' },
-    { value: 'category', label: 'Kategoriye göre' },
-    { value: 'group', label: 'Rapor grubuna göre' },
-    { value: 'accounting', label: 'Muhasebe koduna göre' },
+    { value: 'product', label: tx('Ürüne göre') },
+    { value: 'category', label: tx('Kategoriye göre') },
+    { value: 'group', label: tx('Rapor grubuna göre') },
+    { value: 'accounting', label: tx('Muhasebe koduna göre') },
   ],
   'category-compare': [
-    { value: 'category', label: 'Kategoriye göre' },
-    { value: 'product', label: 'Ürüne göre' },
+    { value: 'category', label: tx('Kategoriye göre') },
+    { value: 'product', label: tx('Ürüne göre') },
   ],
   removed: [
-    { value: 'list', label: 'Tek tek' },
-    { value: 'person', label: 'Silene göre' },
-    { value: 'product', label: 'Ürüne göre' },
-    { value: 'reason', label: 'Sebebe göre' },
+    { value: 'list', label: tx('Tek tek') },
+    { value: 'person', label: tx('Silene göre') },
+    { value: 'product', label: tx('Ürüne göre') },
+    { value: 'reason', label: tx('Sebebe göre') },
+    { value: 'matrix', label: tx('Personel × gün') },
   ],
   discounts: [
-    { value: 'name', label: 'İndirim adına göre' },
-    { value: 'reason', label: 'Sebebe göre' },
-    { value: 'staff', label: 'Garsona göre' },
+    { value: 'name', label: tx('İndirim adına göre') },
+    { value: 'reason', label: tx('Sebebe göre') },
+    { value: 'staff', label: tx('Garsona göre') },
   ],
   treats: [
-    { value: 'product', label: 'Ürüne göre' },
-    { value: 'staff', label: 'Garsona göre' },
-    { value: 'day', label: 'Güne göre' },
+    { value: 'product', label: tx('Ürüne göre') },
+    { value: 'staff', label: tx('Garsona göre') },
+    { value: 'day', label: tx('Güne göre') },
   ],
   'staff-matrix': [
-    { value: 'category', label: 'Kategoriler' },
-    { value: 'product', label: 'Ürünler' },
+    { value: 'category', label: tx('Kategoriler') },
+    { value: 'product', label: tx('Ürünler') },
+  ],
+  // rapor3: personel-saat başı satış.
+  'staff-hours': [
+    { value: 'staff', label: tx('Personele göre') },
+    { value: 'branch', label: tx('Şubeye göre') },
   ],
   'days-side': [
-    { value: 'total', label: 'Yalnızca toplamlar' },
-    { value: 'category', label: 'Kategori satırları' },
-    { value: 'product', label: 'Ürün satırları' },
+    { value: 'total', label: tx('Yalnızca toplamlar') },
+    { value: 'category', label: tx('Kategori satırları') },
+    { value: 'product', label: tx('Ürün satırları') },
   ],
   // POS-2: seçim grubu raporlarında grup türü sekmesi.
   'option-sales': OPTION_KINDS,
@@ -283,9 +304,9 @@ export const GROUP_BY: Record<string, Opt[]> = {
 
 /** Satış türü süzgeci (kasa gönderdiyse). */
 export const ORDER_TYPES: Opt[] = [
-  { value: 'DINE_IN', label: 'Masada' },
-  { value: 'TAKEAWAY', label: 'Gel-al' },
-  { value: 'DELIVERY', label: 'Paket servis' },
+  { value: 'DINE_IN', label: tx('Masada') },
+  { value: 'TAKEAWAY', label: tx('Gel-al') },
+  { value: 'DELIVERY', label: tx('Paket servis') },
 ];
 
 /** Ürün süzgeci (57. aşama): her ürün anahtarı ayrı kodlanır, virgülle birleşir. */
@@ -306,85 +327,85 @@ export const productsParam = (keys: string[]) => keys.map(encodeURIComponent).jo
 
 /** Masa raporunun sekmeleri: masalı ve masasız satışlar. */
 export const TABLE_TABS = [
-  { slug: 'tables', label: 'Masalar' },
-  { slug: 'table-history', label: 'Masa geçmişi' },
-  { slug: 'tables-none', label: 'Masasız' },
-  { slug: 'takeaway', label: 'Gel-al (Take Away)' },
+  { slug: 'tables', label: tx('Masalar') },
+  { slug: 'table-history', label: tx('Masa geçmişi') },
+  { slug: 'tables-none', label: tx('Masasız') },
+  { slug: 'takeaway', label: tx('Gel-al (Take Away)') },
 ] as const;
 
 /** "Günler yan yana" için hazır gün kümeleri: son 4 haftanın bugünkü günü, son 7 gün. */
 export function dayPresets(now = new Date()): { key: string; label: string; days: string }[] {
   return [
-    { key: 'sameDay4', label: 'Son 4 aynı gün', days: [21, 14, 7, 0].map((n) => iso(shift(now, -n))).join(',') },
-    { key: 'last7', label: 'Son 7 gün', days: '' },
+    { key: 'sameDay4', label: t('Son 4 aynı gün'), days: [21, 14, 7, 0].map((n) => iso(shift(now, -n))).join(',') },
+    { key: 'last7', label: t('Son 7 gün'), days: '' },
   ];
 }
 
 export const BUCKETS: Record<string, Opt[]> = {
   matrix: [
-    { value: 'day', label: 'Gün' },
-    { value: 'hour', label: 'Saat' },
-    { value: 'weekday', label: 'Haftanın günü' },
-    { value: 'week', label: 'Hafta' },
-    { value: 'month', label: 'Ay' },
-    { value: 'year', label: 'Yıl' },
+    { value: 'day', label: tx('Gün') },
+    { value: 'hour', label: tx('Saat') },
+    { value: 'weekday', label: tx('Haftanın günü') },
+    { value: 'week', label: tx('Hafta') },
+    { value: 'month', label: tx('Ay') },
+    { value: 'year', label: tx('Yıl') },
   ],
   covers: [
-    { value: 'day', label: 'Günlük' },
-    { value: 'week', label: 'Haftalık' },
-    { value: 'month', label: 'Aylık' },
-    { value: 'year', label: 'Yıllık' },
+    { value: 'day', label: tx('Günlük') },
+    { value: 'week', label: tx('Haftalık') },
+    { value: 'month', label: tx('Aylık') },
+    { value: 'year', label: tx('Yıllık') },
   ],
 };
 
 export const DIMS: Opt[] = [
-  { value: 'total', label: 'Toplam' },
-  { value: 'product', label: 'Ürün' },
-  { value: 'category', label: 'Kategori' },
-  { value: 'staff', label: 'Garson' },
-  { value: 'payment', label: 'Ödeme tipi' },
-  { value: 'channel', label: 'Kanal' },
-  { value: 'branch', label: 'Şube' },
+  { value: 'total', label: tx('Toplam') },
+  { value: 'product', label: tx('Ürün') },
+  { value: 'category', label: tx('Kategori') },
+  { value: 'staff', label: tx('Garson') },
+  { value: 'payment', label: tx('Ödeme tipi') },
+  { value: 'channel', label: tx('Kanal') },
+  { value: 'branch', label: tx('Şube') },
 ];
 
 export const MEASURES: Opt[] = [
-  { value: 'revenue', label: 'Tutar' },
-  { value: 'quantity', label: 'Adet' },
-  { value: 'receipts', label: 'Fiş sayısı' },
+  { value: 'revenue', label: tx('Tutar') },
+  { value: 'quantity', label: tx('Adet') },
+  { value: 'receipts', label: tx('Fiş sayısı') },
 ];
 
 export const STATES: Opt[] = [
-  { value: 'done', label: 'Tamamlanan' },
-  { value: 'all', label: 'Hepsi' },
-  { value: 'cancelled', label: 'İptal' },
-  { value: 'open', label: 'Açık adisyon' },
+  { value: 'done', label: tx('Tamamlanan') },
+  { value: 'all', label: tx('Hepsi') },
+  { value: 'cancelled', label: tx('İptal|durum') },
+  { value: 'open', label: tx('Açık adisyon') },
 ];
 
 export const PAY_STATES: Opt[] = [
-  { value: 'ok', label: 'Geçerli' },
-  { value: 'failed', label: 'Başarısız' },
-  { value: 'pending', label: 'Bekleyen' },
-  { value: 'removed', label: 'Silinen' },
+  { value: 'ok', label: tx('Geçerli') },
+  { value: 'failed', label: tx('Başarısız') },
+  { value: 'pending', label: tx('Bekleyen') },
+  { value: 'removed', label: tx('Silinen') },
 ];
 
 export const LINES: Record<string, Opt[]> = {
   items: [
-    { value: 'treat', label: 'İkramlar' },
-    { value: 'discounted', label: 'İndirimli kalemler' },
-    { value: 'bundle', label: 'Menü içindekiler' },
+    { value: 'treat', label: tx('İkramlar') },
+    { value: 'discounted', label: tx('İndirimli kalemler') },
+    { value: 'bundle', label: tx('Menü içindekiler') },
   ],
   removed: [
-    { value: 'waste', label: 'Atık' },
-    { value: 'plain', label: 'Atık olmayan' },
+    { value: 'waste', label: tx('Atık') },
+    { value: 'plain', label: tx('Atık olmayan') },
   ],
 };
 
 /** İş günü kuralının kısa açıklaması. */
 export function dayRuleText(r: Pick<DayRule, 'effectiveHour' | 'source'>): string {
   const hour = `${String(r.effectiveHour).padStart(2, '0')}:00`;
-  if (r.source === 'BRANCH') return `Gece ${hour}'a kadar yapılan satış önceki güne yazılır.`;
-  if (r.source === 'HOURS') return `Çalışma saatlerinden: ${hour}'a kadar yapılan satış önceki güne yazılır.`;
-  return 'İş günü takvim günüdür (gece yarısında değişir).';
+  if (r.source === 'BRANCH') return t('Gece {hour}\'a kadar yapılan satış önceki güne yazılır.', { hour });
+  if (r.source === 'HOURS') return t('Çalışma saatlerinden: {hour}\'a kadar yapılan satış önceki güne yazılır.', { hour });
+  return t('İş günü takvim günüdür (gece yarısında değişir).');
 }
 
 export const useSalesReportCatalog = (enabled = true) => useReportQuery<CatalogEntry[]>('sales-report-catalog', '/sales-reports', enabled);
@@ -403,10 +424,10 @@ export function qtyImpactText(row: ReportRow): string | null {
   const before = row.qtyBefore7;
   const after = row.qtyAfter7;
   if (typeof before !== 'number' || typeof after !== 'number') return null;
-  const n = (v: number) => v.toLocaleString('tr-TR', { maximumFractionDigits: 3 });
+  const n = (v: number) => v.toLocaleString(currentLocale(), { maximumFractionDigits: 3 });
   const pct = row.qtyChangePercent;
-  const pctText = typeof pct === 'number' ? ` (${pct >= 0 ? '+' : '−'}%${Math.abs(pct).toLocaleString('tr-TR', { maximumFractionDigits: 1 })})` : '';
-  return `${n(before)} → ${n(after)} adet${pctText}${row.partial ? ' · sürüyor' : ''}`;
+  const pctText = typeof pct === 'number' ? ` (${pct >= 0 ? '+' : '−'}%${Math.abs(pct).toLocaleString(currentLocale(), { maximumFractionDigits: 1 })})` : '';
+  return `${t('{once} → {sonra} adet', { once: n(before), sonra: n(after) })}${pctText}${row.partial ? t(' · sürüyor') : ''}`;
 }
 
 /**
@@ -419,8 +440,8 @@ export function withQtyImpact(report: SalesReport): SalesReport {
   if (report.columns.some((c) => ['qtyImpact7', 'qtyBefore7', 'qtyAfter7'].includes(c.key))) return report;
   return {
     ...report,
-    columns: [...report.columns, { key: 'qtyImpact7', label: '7 günlük adet etkisi', kind: 'text' }],
+    columns: [...report.columns, { key: 'qtyImpact7', label: t('7 günlük adet etkisi'), kind: 'text' }],
     rows: report.rows.map((r) => ({ ...r, qtyImpact7: qtyImpactText(r) ?? '—' })),
-    notes: [...(report.notes ?? []), '7 günlük adet etkisi: değişiklikten önceki 7 gün ile sonraki 7 gün satılan adet. "Sürüyor": 7 gün henüz dolmadı.'],
+    notes: [...(report.notes ?? []), t('7 günlük adet etkisi: değişiklikten önceki 7 gün ile sonraki 7 gün satılan adet. "Sürüyor": 7 gün henüz dolmadı.')],
   };
 }

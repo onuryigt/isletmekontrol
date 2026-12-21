@@ -287,10 +287,14 @@ describe('cari ve fatura yardımcıları', () => {
 });
 
 describe('cari ve fatura menüsü', () => {
-  const group = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Cari ve fatura');
+  // "Cari ve fatura", Muhasebe grubunun alt başlığı.
+  const group = (a: MyAccess) => {
+    const items = navFor(a).groups.find((g) => g.id === 'muhasebe')?.items.filter((i) => i.section === 'Cari ve fatura') ?? [];
+    return items.length ? { items } : undefined;
+  };
 
   it('yalnızca fatura giren kişi menüyü görür; izni olmayan görmez', () => {
-    expect(group(creatorAccess())?.items.map((i) => i.label)).toEqual(['Faturalar', 'Tedarikçiler', 'Müşteri işletmeler', 'Fatura kalemleri', 'e-Belge', 'Fatura eşleşmeleri', 'KDV raporları', 'Etiketler']);
+    expect(group(creatorAccess())?.items.map((i) => i.label)).toEqual(['Faturalar', 'Satış faturaları', 'Alış faturaları', 'Tedarikçiler', 'Müşteri işletmeler', 'Cari mutabakat', 'Fatura kalemleri', 'e-Belge', 'Fatura eşleşmeleri', 'Toplu fatura okuma', 'Etiketler', 'Anlaşmalı şirketler']);
     expect(group({ ...staffAccess(), modules: { FINANCE: true } } as MyAccess)).toBeUndefined();
   });
 
@@ -761,5 +765,40 @@ describe('POS cari hesabı (POS-5)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('POST', '/finance/parties')).toHaveLength(1));
     expect(api.find('POST', '/finance/parties')[0].body).toMatchObject({ name: 'Kaya Ltd.', isCustomer: true, posAccount: true, allowNegative: true, creditLimit: 200_000 });
+  });
+});
+
+describe('k4-muhasebe B13: cari kartında vade hatırlatması', () => {
+  it('müşteri kartında "hatırlatma gönderme" işaretlenir ve gönderim geçmişi görünür', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/finans/cariler/p1', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(ledgerAccess()),
+        'GET /finance/parties/p1': {
+          ...party({ isSupplier: false, isCustomer: true, noDueReminder: false }),
+          partialScope: false,
+          today: '2026-12-13',
+          counts: [],
+          unapproved: { count: 0, amount: 0 },
+          lastPayment: null,
+          recurringCosts: [],
+          directExpenses: { count: 0, amount: 0 },
+        },
+        'GET /finance/invoices': invoiceList([]),
+        'PUT /finance/parties/p1/due-reminder': { id: 'p1', noDueReminder: true },
+        'GET /finance/due-reminder-sends': {
+          items: [{ id: 's1', partyId: 'p1', partyName: 'Toptancı Ahmet', kind: 'INSTALLMENT', dueDate: '2026-12-20', channel: 'EMAIL', recipient: 'ahmet@example.com', amount: 50000, status: 'SENT', error: null, createdAt: '2026-12-20T06:00:00Z', sentAt: '2026-12-20T06:00:01Z' }],
+        },
+      },
+    });
+    const flag = await screen.findByRole('switch', { name: 'Bu cariye vade hatırlatması gönderme' });
+    expect(flag).not.toBeChecked();
+    await user.click(flag);
+    await waitFor(() => expect(api.find('PUT', '/finance/parties/p1/due-reminder')).toHaveLength(1));
+    expect(api.find('PUT', '/finance/parties/p1/due-reminder')[0].body).toEqual({ noDueReminder: true });
+    const table = await screen.findByRole('table', { name: 'Vade hatırlatması gönderim geçmişi' });
+    expect(table).toHaveTextContent('ahmet@example.com');
+    expect(api.find('GET', '/finance/due-reminder-sends')[0].query.get('partyId')).toBe('p1');
   });
 });

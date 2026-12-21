@@ -15,6 +15,7 @@ import { createPosDb, type PosDb } from './idb';
 import { clearPins } from './offlinePin';
 import { type NewOutboxEntry, Outbox, OUTBOX_LIMIT, OUTBOX_WARN, type OutboxEntry, OutboxFullError } from './outbox';
 import { ticketLabel } from './labels';
+import { droppedNotesText } from '../droppedNotes';
 import { Snapshots } from './snapshots';
 import { remainingPaymentId, type OpStatus, type SendOutcome, SyncEngine, type SyncEvent } from './sync';
 import { SyncLog, type SyncReport } from './syncLog';
@@ -866,6 +867,14 @@ export class OfflineRuntime {
         // Kesikte kasadan basılıp kuyruğa yazılan gönderim de mutfağa gitmiş sayılır.
         if (e.entry.cmd?.type === 'PAY' || e.entry.cmd?.type === 'SEND' || e.ticket.status !== 'OPEN') this.kitchenWait.delete(e.ticket.id);
         if (e.entry.cmd?.type === 'PAY' || e.entry.cmd?.type === 'SEND') forgetSent(e.entry.ticketId);
+        {
+          // k5-kapanis (9): kuyruktan eşitlenen kalemin notundan kapsam dışı hazır not ayıklandı.
+          const dropped = droppedNotesText(e.droppedNotes);
+          if (dropped) {
+            void this.log.add('report', `${ticketLabel(e.ticket)}: ${dropped}`);
+            this.ui({ type: 'toast', severity: 'info', text: `${ticketLabel(e.ticket)}: ${dropped}` });
+          }
+        }
         break;
       case 'retry':
         if (e.entry.attempts === 1) {

@@ -42,7 +42,7 @@ import { OtherPaymentsService } from './other-payments.service';
 import { RecurringCostsService } from './recurring.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
-const OWNER_TYPES = { EXPENSE: 'EXPENSE', RECURRING_COST: 'RECURRING_COST', OTHER_PAYMENT: 'OTHER_PAYMENT', INVOICE: 'INVOICE' } as const;
+const OWNER_TYPES = { EXPENSE: 'EXPENSE', RECURRING_COST: 'RECURRING_COST', OTHER_PAYMENT: 'OTHER_PAYMENT', INVOICE: 'INVOICE', CHEQUE: 'CHEQUE' } as const;
 
 /**
  * Gider ve kasa (47. aşama, FINANCE modülü). Tutarlar kuruştur.

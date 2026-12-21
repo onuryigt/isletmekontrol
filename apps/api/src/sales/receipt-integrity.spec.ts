@@ -48,7 +48,7 @@ describe('E14 rapor bütünlüğü', () => {
   it('D·S3/25 XLSX için çevrimdışı ödeme ve kart eşleme süzgeçleri birlikte doğrulanır', () => {
     const query = Object.assign(new PaymentReportQueryDto(), { format: 'xlsx', offline: 'only', match: 'UNMATCHED' });
     expect(validateSync(query, { whitelist: true, forbidNonWhitelisted: true })).toEqual([]);
-    const invalid = Object.assign(new PaymentReportQueryDto(), { format: 'pdf', offline: 'hatalı', match: 'hatalı' });
+    const invalid = Object.assign(new PaymentReportQueryDto(), { format: 'docx', offline: 'hatalı', match: 'hatalı' });
     expect(validateSync(invalid).map(e => e.property).sort()).toEqual(['format', 'match', 'offline']);
   });
 

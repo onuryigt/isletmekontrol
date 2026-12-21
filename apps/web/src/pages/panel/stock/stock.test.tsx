@@ -139,12 +139,16 @@ const FULL_STOCK_MENU = [
   'Ürün kartları',
   'Envanter sayımı',
   'Depo transferi',
+  'Ürün talepleri',
+  'Satın alma',
   'Reçeteler',
   'Birim maliyetler',
   'Satıştan düşüm',
   'Stok hareketleri',
   'Tüketim',
+  'Partiler ve geri çağırma',
   'Stok tanımları',
+  'Üretim',
 ];
 
 describe('stok menüsü', () => {
@@ -291,6 +295,8 @@ describe('ürün kartları', () => {
       barcodes: ['86900031', '86900048'],
       brand: null,
       notes: null,
+      trackLots: false,
+      requestable: false,
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
@@ -330,14 +336,16 @@ describe('ürün kartları', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Ürün kartlarını içe aktar' });
     expect(within(dialog).getByRole('button', { name: 'Ön izle' })).toBeDisabled();
 
-    // Zorunlu sütun (Ürün adı) yoksa dosya reddedilir.
+    // Zorunlu alan (Ürün adı) eşlenmeden deneme yapılmaz; eşleme seçicisi uyarır (k-cihaz).
     await user.upload(within(dialog).getByLabelText('İçe aktarılacak dosya'), new File(['Stok kodu;Kategori\nSTK-1;Kuru gıda\n'], 'eksik.csv', { type: 'text/csv' }));
-    expect(await within(dialog).findByText(/Dosyada şu sütunlar yok: Ürün adı/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/Zorunlu alan seçilmedi: Ürün adı/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Ön izle' })).toBeDisabled();
 
     const csv = 'Stok kodu;Ürün adı;Kategori;Stok birimi;Raf\nSTK-0001;Un;Kuru gıda;g;A1\n;Kola;İçecek;adet;B2\n;Şeker;Kuru gıda;çuval;A2\n';
     await user.upload(within(dialog).getByLabelText('İçe aktarılacak dosya'), new File([csv], 'urunler.csv', { type: 'text/csv' }));
     expect(await within(dialog).findByText(/urunler\.csv · 3 satır/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/Tanınmayan sütunlar yok sayıldı: Raf/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Adından tanınmayan sütunlar: Raf/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('group', { name: 'Sütun eşleme' })).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole('button', { name: 'Ön izle' }));
     const preview = await within(dialog).findByRole('table', { name: 'İçe aktarma ön izlemesi' });

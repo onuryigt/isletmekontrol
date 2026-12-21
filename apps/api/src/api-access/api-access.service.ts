@@ -36,6 +36,7 @@ export const API_REASON_LABEL: Record<string, string> = {
   ACCOUNT_SUSPENDED: 'Hesap askıda',
   ACCOUNT_READ_ONLY: 'Hesap salt okunur',
   RATE_LIMIT: 'İstek sınırı aşıldı',
+  DAILY_LIMIT: 'Günlük istek tavanı doldu',
   SCOPE: 'Anahtarın yetkisi yetmiyor',
   BRANCH_SCOPE: 'Şube anahtarın kapsamında değil',
   VALIDATION: 'İstek doğrulanamadı',
@@ -121,6 +122,7 @@ export class ApiAccessService {
           createdAt: k.createdAt,
           createdByName: k.createdByName,
           status: apiKeyStatus(k, now),
+          dailyLimit: k.dailyLimit,
           today: { requests: usageBy.get(k.id)?.requests ?? 0, rejected: usageBy.get(k.id)?.rejected ?? 0 },
         })),
         salesKeys: salesKeys.map((k) => ({
@@ -164,6 +166,7 @@ export class ApiAccessService {
           scope: dto.scope,
           branchIds,
           expiresAt,
+          dailyLimit: dto.dailyLimit ?? null,
           createdById: access.userId,
           createdByName: user?.fullName ?? null,
         },
@@ -172,7 +175,7 @@ export class ApiAccessService {
         action: 'api.key_created',
         entityType: 'API_KEY',
         entityId: row.id,
-        meta: { name: row.name, prefix: row.prefix, scope: row.scope, branchCount: branchIds.length, expiresAt: expiresAt?.toISOString() ?? null },
+        meta: { name: row.name, prefix: row.prefix, scope: row.scope, branchCount: branchIds.length, expiresAt: expiresAt?.toISOString() ?? null, dailyLimit: row.dailyLimit },
       });
       return { id: row.id, name: row.name, prefix: row.prefix, scope: row.scope, expiresAt: row.expiresAt, createdAt: row.createdAt, key };
     });
@@ -190,9 +193,19 @@ export class ApiAccessService {
       const data: Prisma.ApiKeyUpdateInput = {};
       if (dto.name !== undefined) data.name = dto.name.trim();
       if (dto.note !== undefined) data.note = dto.note?.trim() || null;
+      if (dto.dailyLimit !== undefined) data.dailyLimit = dto.dailyLimit;
       if (!Object.keys(data).length) return { ok: true };
       await tx.apiKey.update({ where: { id }, data });
-      await audit(tx, access, { action: 'api.key_updated', entityType: 'API_KEY', entityId: id, meta: { prefix: k.prefix, name: dto.name?.trim() ?? k.name } });
+      await audit(tx, access, {
+        action: 'api.key_updated',
+        entityType: 'API_KEY',
+        entityId: id,
+        meta: {
+          prefix: k.prefix,
+          name: dto.name?.trim() ?? k.name,
+          ...(dto.dailyLimit !== undefined ? { dailyLimit: { from: k.dailyLimit, to: dto.dailyLimit } } : {}),
+        },
+      });
       return { ok: true };
     });
   }
@@ -265,7 +278,13 @@ export class ApiAccessService {
         c.writes += r.writes;
         perKey.set(r.keyId, c);
       }
-      const keys = perKey.size ? await tx.apiKey.findMany({ where: { id: { in: [...perKey.keys()] } }, select: { id: true, name: true, prefix: true } }) : [];
+      // s-ai: kullanım özeti anahtar başına; dönemde hiç istek almamış (arşivde olmayan) anahtarlar da sıfırla görünür.
+      const keys = q.keyId
+        ? await tx.apiKey.findMany({ where: { id: q.keyId }, select: { id: true, name: true, prefix: true, scope: true, lastUsedAt: true, revokedAt: true, expiresAt: true, archivedAt: true } })
+        : await tx.apiKey.findMany({
+            where: { OR: [{ archivedAt: null }, ...(perKey.size ? [{ id: { in: [...perKey.keys()] } }] : [])] },
+            select: { id: true, name: true, prefix: true, scope: true, lastUsedAt: true, revokedAt: true, expiresAt: true, archivedAt: true },
+          });
       // Ret nedenleri satır kaydından (90 gün).
       const since = new Date(Math.max(start.getTime() - 3 * 3_600_000, now.getTime() - API_LOG_RETENTION_DAYS * DAY_MS));
       const reasons = await tx.apiRequestLog.groupBy({
@@ -278,8 +297,17 @@ export class ApiAccessService {
         series,
         totals,
         byKey: keys
-          .map((k) => ({ keyId: k.id, name: k.name, prefix: k.prefix, ...perKey.get(k.id)! }))
-          .sort((a, b) => b.requests - a.requests),
+          .map((k) => ({
+            keyId: k.id,
+            name: k.name,
+            prefix: k.prefix,
+            scope: k.scope,
+            status: apiKeyStatus(k, now),
+            archived: !!k.archivedAt,
+            lastUsedAt: k.lastUsedAt,
+            ...(perKey.get(k.id) ?? { requests: 0, rejected: 0, writes: 0 }),
+          }))
+          .sort((a, b) => b.requests - a.requests || (b.lastUsedAt?.getTime() ?? 0) - (a.lastUsedAt?.getTime() ?? 0)),
         reasons: reasons
           .map((r) => ({ code: r.reason ?? 'ERROR', label: reasonLabel(r.reason), count: r._count._all }))
           .sort((a, b) => b.count - a.count),

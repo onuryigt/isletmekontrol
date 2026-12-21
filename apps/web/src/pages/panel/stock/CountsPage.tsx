@@ -15,6 +15,7 @@ import {
   Button,
   Card,
   Checkbox,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -33,6 +34,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 
@@ -43,8 +45,9 @@ import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { fmtQty, parseQty, stockQs, useCategories } from '../../../lib/stock';
-import { COUNT_STATUS_LABEL, type CountDetail, type CountLine, type CountStatus, countPath, STOCK2_INVALIDATE, STOCK2_PATHS, useCount, useCountCheck, useCounts } from '../../../lib/stock2';
-import { initialWarehouse, BranchSelect, DayField, ExportButtons, Filters, Money, numCell, RangeFields, ReasonDialog, ScanDialog, cameraScanSupported, type StockScope, todayKey, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
+import { COUNT_STATUS_LABEL, type CountDetail, type CountLine, type CountStatus, countPath, type SaleSettings, STOCK2_INVALIDATE, STOCK2_PATHS, useCount, useCountCheck, useCounts, useSaleSettings } from '../../../lib/stock2';
+import { initialWarehouse, BranchSelect, DayField, ExportButtons, Filters, kurusOf, Money, MoneyField, numCell, tlInput, RangeFields, ReasonDialog, ScanDialog, cameraScanSupported, type StockScope, todayKey, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
+import { t as translate } from '../../../i18n';
 
 const TONE: Record<CountStatus, 'info' | 'behind' | 'ahead'> = { OPEN: 'info', SUBMITTED: 'behind', APPROVED: 'ahead' };
 
@@ -68,17 +71,17 @@ function NewCountDialog({ scope, selectedWarehouse, onClose, onCreated }: { sele
   const sameBusiness = new Set(picked.map((id) => warehouses.find((w) => w.id === id)?.businessId)).size <= 1;
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Sayım kartı aç</DialogTitle>
+      <DialogTitle>{translate('Sayım kartı aç')}</DialogTitle>
       <DialogContent>
         {skipped ? (
           <Alert severity="info">
-            Şu depolarda bu gün için zaten sayım kartı var; yenisi açılmadı: {skipped.map((s) => s.warehouseName).join(', ')}.
+            {translate('Şu depolarda bu gün için zaten sayım kartı var; yenisi açılmadı:')}{' '}{skipped.map((s) => s.warehouseName).join(', ')}.
           </Alert>
         ) : (
           <Stack spacing={2} sx={{ mt: 0.5 }}>
-            <DayField label="Sayım günü" value={countDate} onChange={setCountDate} max={todayKey()} required fullWidth />
+            <DayField label={translate('Sayım günü')} value={countDate} onChange={setCountDate} max={todayKey()} required fullWidth />
             <div>
-              <Typography variant="subtitle2">Depolar</Typography>
+              <Typography variant="subtitle2">{translate('Depolar')}</Typography>
               <FormGroup>
                 {warehouses.map((w) => (
                   <FormControlLabel key={w.id} control={<Checkbox checked={picked.includes(w.id)} onChange={() => setPicked((p) => toggle(p, w.id))} />} label={`${scope.branches.length > 1 ? `${w.branchName} · ` : ''}${w.name}`} />
@@ -87,7 +90,7 @@ function NewCountDialog({ scope, selectedWarehouse, onClose, onCreated }: { sele
             </div>
             {sameBusiness && (categories.data?.items.length ?? 0) > 0 && (
               <div>
-                <Typography variant="subtitle2">Kategoriler (boşsa bütün ürünler)</Typography>
+                <Typography variant="subtitle2">{translate('Kategoriler (boşsa bütün ürünler)')}</Typography>
                 <FormGroup row>
                   {categories.data!.items.filter((c) => !c.archived).map((c) => (
                     <FormControlLabel key={c.id} control={<Checkbox checked={categoryIds.includes(c.id)} onChange={() => setCategoryIds((l) => toggle(l, c.id))} />} label={c.name} />
@@ -95,16 +98,16 @@ function NewCountDialog({ scope, selectedWarehouse, onClose, onCreated }: { sele
                 </FormGroup>
               </div>
             )}
-            <TextField size="small" label="Not" value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} />
+            <TextField size="small" label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} />
             <Typography variant="body2" color="text.secondary">
-              Sayım kartı açılınca stok değişmez. Sayılan miktarlar onaylanıp stoklar eşitlenince fark sayım düzeltmesi olarak yazılır.
+              {translate('Sayım kartı açılınca stok değişmez. Sayılan miktarlar onaylanıp stoklar eşitlenince fark sayım düzeltmesi olarak yazılır.')}
             </Typography>
             <ErrorAlert error={create.error} />
           </Stack>
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{skipped ? 'Kapat' : 'Vazgeç'}</Button>
+        <Button onClick={onClose}>{skipped ? translate('Kapat') : translate('Vazgeç')}</Button>
         {!skipped && (
           <Button
             variant="contained"
@@ -116,9 +119,77 @@ function NewCountDialog({ scope, selectedWarehouse, onClose, onCreated }: { sele
               )
             }
           >
-            Sayımı başlat
+            {translate('Sayımı başlat')}
           </Button>
         )}
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/**
+ * İkinci sayım eşiği (işletme ayarı): sayım farkı tutarı bu eşiği aşan satır,
+ * eşitlemeden önce ikinci kez sayılmak zorundadır (sunucu onayı reddeder).
+ */
+function RecountSetting({ businessId }: { businessId: string }) {
+  const settings = useSaleSettings(businessId);
+  const s = settings.data;
+  const [value, setValue] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const save = useAccountMutation((a, body: Record<string, unknown>) => a.put<SaleSettings>('/stock/sale-deduction/settings', body), STOCK2_INVALIDATE);
+  if (!s) return null;
+  const current = value ?? tlInput(s.recountAmount ?? null);
+  const amount = current.trim() ? kurusOf(current) : null;
+  const invalid = current.trim() !== '' && (amount === null || amount <= 0);
+  return (
+    <Box sx={{ mb: 2 }}>
+      <SectionCard title={translate('İkinci sayım')} subtitle={translate('Fark tutarı bu eşiği aşan ürün, stoklar eşitlenmeden önce ikinci kez sayılır. Boş: kapalı.')}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
+          <MoneyField label={translate('Fark tutarı eşiği')} value={current} onChange={(v) => { setSaved(false); setValue(v); }} placeholder={translate('Kapalı')} disabled={!s.canManage} error={invalid} sx={{ maxWidth: { sm: 220 } }} />
+          {s.canManage && (
+            <Button
+              onClick={() =>
+                save.mutate(
+                  { businessId, saleDeduction: s.saleDeduction, allowNegative: s.allowNegative, restockReturns: s.restockReturns, ...(s.deductSince ? { deductSince: s.deductSince } : {}), recountAmount: amount },
+                  { onSuccess: () => { setValue(null); setSaved(true); } },
+                )
+              }
+              disabled={invalid || value === null || save.isPending}
+            >
+              {translate('Kaydet')}
+            </Button>
+          )}
+          {saved && (
+            <Typography variant="body2" color="success.main" role="status">
+              {translate('Kaydedildi.')}
+            </Typography>
+          )}
+        </Stack>
+        <ErrorAlert error={save.error ?? settings.error} />
+      </SectionCard>
+    </Box>
+  );
+}
+
+function RecountDialog({ line, busy, error, onSave, onClose }: { line: CountLine; busy: boolean; error: unknown; onSave(quantity: number): void; onClose(): void }) {
+  const [text, setText] = useState('');
+  const qty = parseQty(text);
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="ikinci-sayim-baslik">
+      <DialogTitle id="ikinci-sayim-baslik">{translate('İkinci sayım:')}{' '}{line.productName}</DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          {translate('İlk sayım {miktar}', { miktar: `${fmtQty(line.firstCountedQuantity ?? line.countedQuantity ?? 0)} ${line.unit}` })}
+          {line.firstCountedByName ?? line.countedByName ? ` (${line.firstCountedByName ?? line.countedByName})` : ''}{translate('. Ürünü yeniden sayıp bulduğunuz miktarı yazın; ilk sayım kayıtta kalır.')}
+        </Typography>
+        <TextField size="small" autoFocus fullWidth label={translate('İkinci sayım ({unit})', { unit: line.unit })} value={text} onChange={(e) => setText(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal' } }} error={text !== '' && (qty === null || qty < 0)} />
+        <ErrorAlert error={error} />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button variant="contained" disabled={busy || qty === null || qty < 0} onClick={() => qty !== null && onSave(qty)}>
+          {translate('Kaydet')}
+        </Button>
       </DialogActions>
     </Dialog>
   );
@@ -140,35 +211,35 @@ export function StockCountsPage() {
   return (
     <>
       <PageHeader
-        title="Envanter sayımı"
-        subtitle="Depoda gerçekte ne olduğunu sayın; onaylanınca fark sayım düzeltmesi olarak stoğa yazılır."
+        title={translate('Envanter sayımı')}
+        subtitle={translate('Depoda gerçekte ne olduğunu sayın; onaylanınca fark sayım düzeltmesi olarak stoğa yazılır.')}
         action={
           <Stack direction="row" spacing={1}>
             {scope.branchId && (
-              <Button component={RouterLink} to={`${STOCK2_PATHS.countCheck}?sube=${scope.branchId}`}>
-                Sayım kontrolü
+              <Button data-tour="stok-sayim-kontrol" component={RouterLink} to={`${STOCK2_PATHS.countCheck}?sube=${scope.branchId}`}>
+                {translate('Sayım kontrolü')}
               </Button>
             )}
             {data?.canCreate && (
-              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
-                Sayım başlat
+              <Button data-tour="stok-sayim-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
+                {translate('Sayım başlat')}
               </Button>
             )}
           </Stack>
         }
       />
       <Filters>
-        <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
-        <WarehouseSelect warehouses={warehouses} value={validWarehouse} onChange={setWarehouseId} allLabel="Bütün depolar" />
-        <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
-          <MenuItem value="">Hepsi</MenuItem>
+        <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel={translate('Bütün şubeler')} />
+        <WarehouseSelect warehouses={warehouses} value={validWarehouse} onChange={setWarehouseId} allLabel={translate('Bütün depolar')} />
+        <TextField data-tour="stok-sayim-durum" select size="small" label={translate('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
+          <MenuItem value="">{translate('Hepsi')}</MenuItem>
           {(Object.keys(COUNT_STATUS_LABEL) as CountStatus[]).map((k) => (
             <MenuItem key={k} value={k}>
-              {COUNT_STATUS_LABEL[k]}
+              {translate(COUNT_STATUS_LABEL[k])}
             </MenuItem>
           ))}
         </TextField>
-        <FormControlLabel control={<Checkbox checked={archivedRaw === '1'} onChange={(e) => setArchived(e.target.checked ? '1' : '')} />} label="Arşivdekiler" />
+        <FormControlLabel control={<Checkbox checked={archivedRaw === '1'} onChange={(e) => setArchived(e.target.checked ? '1' : '')} />} label={translate('Arşivdekiler')} />
         <RangeFields range={range} onRange={setRange} today={today} />
       </Filters>
       {rangeError && (
@@ -176,50 +247,66 @@ export function StockCountsPage() {
           {rangeError}
         </Alert>
       )}
+      {scope.businessId && <RecountSetting businessId={scope.businessId} />}
       {list.isPending && <Loading />}
       <ErrorAlert error={list.error ?? scope.list.error} />
       {data && (
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, sm: 3 }}>
-              <StatTile label="Sayılıyor" value={data.total.open} />
+              <StatTile label={translate('Sayılıyor')} value={data.total.open} />
             </Grid>
             <Grid size={{ xs: 6, sm: 3 }}>
-              <StatTile label="Onay bekliyor" value={data.total.submitted} />
+              <StatTile label={translate('Onay bekliyor')} value={data.total.submitted} />
             </Grid>
             <Grid size={{ xs: 6, sm: 3 }}>
-              <StatTile label="Onaylandı" value={data.total.approved} />
+              <StatTile label={translate('Onaylandı')} value={data.total.approved} />
             </Grid>
             <Grid size={{ xs: 6, sm: 3 }}>
-              <StatTile label="Onaylı fark tutarı" value={fmtMoney(data.total.diffAmount)} />
+              <StatTile label={translate('Onaylı fark tutarı')} value={fmtMoney(data.total.diffAmount)} />
             </Grid>
           </Grid>
-          <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
+          <Stack data-tour="stok-sayim-disa-aktar" direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
             <ExportButtons path={`/stock/counts/export${stockQs(filter)}`} name="sayimlar" disabled={data.items.length === 0} />
           </Stack>
           {data.items.length === 0 ? (
             <EmptyState
-              title="Bu aralıkta sayım yok"
-              text={data.canCreate ? 'Depo ve gün seçerek sayım kartı açın; ürünler kategori sırasıyla listelenir.' : 'Süzgeçleri ya da tarih aralığını değiştirin.'}
+              title={translate('Bu aralıkta sayım yok')}
+              text={data.canCreate ? translate('Depo ve gün seçerek sayım kartı açın; ürünler kategori sırasıyla listelenir.') : translate('Süzgeçleri ya da tarih aralığını değiştirin.')}
               action={
                 data.canCreate && (
                   <Button variant="contained" onClick={() => setAdding(true)}>
-                    Sayım başlat
+                    {translate('Sayım başlat')}
                   </Button>
                 )
               }
             />
           ) : (
+            <ResponsiveTable
+              label={translate('Sayımlar')}
+              rows={data.items}
+              rowKey={(c) => c.id}
+              card={(c) => ({
+                label: translate('{tarih} {warehouseName} sayımı', { tarih: fmtDate(c.countDate), warehouseName: c.warehouseName }),
+                title: `${fmtDate(c.countDate)} · ${c.warehouseName}`,
+                subtitle: [scope.branches.length > 1 ? c.branchName : null, c.createdByName].filter(Boolean).join(' · '),
+                amount: <Money v={c.diffAmount} />,
+                amountLabel: translate('Fark tutarı'),
+                badge: <StatusBadge status={TONE[c.status]} label={c.statusLabel} />,
+                fields: [{ label: translate('Sayılan'), value: `${c.countedCount} / ${c.lineCount}` }],
+                onOpen: () => navigate(countPath(c.id)),
+              })}
+            >
             <TableContainer component={Card}>
-              <Table size="small" aria-label="Sayımlar">
+              <Table size="small" aria-label={translate('Sayımlar')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Gün</TableCell>
-                    <TableCell>Depo</TableCell>
-                    <TableCell>Durum</TableCell>
-                    <TableCell align="right">Sayılan</TableCell>
-                    <TableCell align="right">Fark tutarı</TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Açan</TableCell>
+                    <TableCell>{translate('Gün')}</TableCell>
+                    <TableCell>{translate('Depo')}</TableCell>
+                    <TableCell>{translate('Durum')}</TableCell>
+                    <TableCell align="right">{translate('Sayılan')}</TableCell>
+                    <TableCell align="right">{translate('Fark tutarı')}</TableCell>
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Açan|kişi')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -249,6 +336,7 @@ export function StockCountsPage() {
                 </TableBody>
               </Table>
             </TableContainer>
+            </ResponsiveTable>
           )}
         </>
       )}
@@ -292,7 +380,7 @@ function QtyCell({ line, editable, onSave, busy }: { line: CountLine; editable: 
       onBlur={commit}
       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
       sx={{ width: 120 }}
-      slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': `${line.productName}: sayılan miktar (${line.unit})` }, input: { endAdornment: <Typography variant="caption">{line.unit}</Typography> } }}
+      slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': translate('{productName}: sayılan miktar ({unit})', { productName: line.productName, unit: line.unit }) }, input: { endAdornment: <Typography variant="caption">{line.unit}</Typography> } }}
     />
   );
 }
@@ -310,6 +398,7 @@ export function StockCountDetailPage() {
   const [onlyDiff, setOnlyDiff] = useState(false);
   const [confirm, setConfirm] = useState<'submit' | 'approve' | 'archive' | null>(null);
   const [reopen, setReopen] = useState(false);
+  const [recounting, setRecounting] = useState<CountLine | null>(null);
   const enter = useAccountMutation((a, entries: { productId: string; quantity?: number | null; unitId?: string; outOfStock?: boolean; add?: boolean }[]) => a.post(`/stock/counts/${id}/entries`, { entries }), STOCK2_INVALIDATE);
   const act = useAccountMutation((a, v: { path: string; body?: unknown }) => a.post<CountDetail>(`/stock/counts/${id}/${v.path}`, v.body ?? {}), STOCK2_INVALIDATE);
   const lines = useMemo(() => (c?.lines ?? []).filter((l) => (!category || l.categoryId === category) && (!onlyDiff || (l.diff !== null && l.diff !== 0))), [c, category, onlyDiff]);
@@ -324,9 +413,9 @@ export function StockCountDetailPage() {
     setScanInfo(null);
     try {
       const hit = await api.get<{ productId: string; name: string; unit: string; countedQuantity: number | null }>(`/stock/counts/${id}/scan${stockQs({ code: code.trim() })}`);
-      enter.mutate([{ productId: hit.productId, quantity: 1, add: true }], { onSuccess: () => setScanInfo(`${hit.name}: 1 ${hit.unit} eklendi (${fmtQty((hit.countedQuantity ?? 0) + 1)} ${hit.unit}).`) });
+      enter.mutate([{ productId: hit.productId, quantity: 1, add: true }], { onSuccess: () => setScanInfo(translate('{urun}: 1 {birim} eklendi ({toplam}).', { urun: hit.name, birim: hit.unit, toplam: `${fmtQty((hit.countedQuantity ?? 0) + 1)} ${hit.unit}` })) });
     } catch (e) {
-      setScanInfo(e instanceof ApiError ? e.message : 'Ürün bulunamadı.');
+      setScanInfo(e instanceof ApiError ? e.message : translate('Ürün bulunamadı.'));
     }
     setScanText('');
   };
@@ -334,34 +423,34 @@ export function StockCountDetailPage() {
   return (
     <>
       <PageHeader
-        title={`Sayım: ${c.warehouseName}`}
-        subtitle={`${fmtDate(c.countDate)} · ${c.branchName} · ${c.statusLabel}${c.blind ? ' · Kör sayım: beklenen miktar gösterilmez' : ''}`}
+        title={translate('Sayım: {warehouseName}', { warehouseName: c.warehouseName })}
+        subtitle={`${fmtDate(c.countDate)} · ${c.branchName} · ${c.statusLabel}${c.blind ? translate(' · Kör sayım: beklenen miktar gösterilmez') : ''}`}
         action={
           <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
             {!c.blind && <ExportButtons path={`/stock/counts/${c.id}/export`} name={`sayim-${c.countDate}`} />}
             {c.can.submit && (
               <Button variant="contained" onClick={() => setConfirm('submit')} disabled={c.total.countedCount === 0}>
-                Onaya gönder
+                {translate('Onaya gönder')}
               </Button>
             )}
             {approving && (
               <Button variant="contained" onClick={() => setConfirm('approve')}>
-                Stokları eşitle
+                {translate('Stokları eşitle')}
               </Button>
             )}
             {c.can.reopen && (
               <Button color="warning" onClick={() => setReopen(true)}>
-                {c.status === 'APPROVED' ? 'Onayı kaldır' : 'Yeniden aç'}
+                {c.status === 'APPROVED' ? translate('Onayı kaldır') : translate('Yeniden aç')}
               </Button>
             )}
             {c.can.archive && !c.archived && (
               <Button color="error" onClick={() => setConfirm('archive')}>
-                Arşivle
+                {translate('Arşivle')}
               </Button>
             )}
             {c.can.archive && c.archived && (
               <Button onClick={() => act.mutate({ path: 'restore' })} disabled={act.isPending}>
-                Arşivden çıkar
+                {translate('Arşivden çıkar')}
               </Button>
             )}
           </Stack>
@@ -369,39 +458,44 @@ export function StockCountDetailPage() {
       />
       {c.reopenReason && c.status === 'OPEN' && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          {c.reopenedByName} sayımı yeniden açtı{c.reopenedAt ? ` (${fmtDateTime(c.reopenedAt)})` : ''}. Gerekçe: {c.reopenReason}
+          {translate('{kisi} sayımı yeniden açtı', { kisi: c.reopenedByName ?? '' })}{c.reopenedAt ? ` (${fmtDateTime(c.reopenedAt)})` : ''}{translate('. Gerekçe:')}{' '}{c.reopenReason}
         </Alert>
       )}
       {c.status === 'APPROVED' && (
         <Alert severity="success" sx={{ mb: 2 }}>
-          {c.approvedByName} {c.approvedAt ? fmtDateTime(c.approvedAt) : ''} stokları eşitledi. Fark sayım düzeltmesi olarak hareket defterine yazıldı.
+          {translate('{kisi} {zaman} stokları eşitledi. Fark sayım düzeltmesi olarak hareket defterine yazıldı.', { kisi: c.approvedByName ?? '', zaman: c.approvedAt ? fmtDateTime(c.approvedAt) : '' })}
+        </Alert>
+      )}
+      {!!c.total.recountPending && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          {translate('{n} ürünün fark tutarı {tutar} eşiğini aşıyor; stoklar eşitlenmeden önce ikinci kez sayılmalı:', { n: c.total.recountPending, tutar: fmtMoney(c.recountAmount ?? 0) })}{' '}{c.lines.filter((l) => l.needsRecount).map((l) => l.productName).join(', ')}.
         </Alert>
       )}
       <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid size={{ xs: 6, sm: 3 }}>
-          <StatTile label="Sayılan ürün" value={`${c.total.countedCount} / ${c.total.lineCount}`} />
+          <StatTile label={translate('Sayılan ürün')} value={`${c.total.countedCount} / ${c.total.lineCount}`} />
         </Grid>
         {!c.blind && (
           <>
             <Grid size={{ xs: 6, sm: 3 }}>
-              <StatTile label="Fark tutarı" value={fmtMoney(c.total.diffAmount ?? 0)} note="Son alış fiyatıyla" />
+              <StatTile label={translate('Fark tutarı')} value={fmtMoney(c.total.diffAmount ?? 0)} note={translate('Son alış fiyatıyla')} />
             </Grid>
             <Grid size={{ xs: 6, sm: 3 }}>
-              <StatTile label="Fazla çıkan" value={c.total.plus ?? 0} />
+              <StatTile label={translate('Fazla çıkan')} value={c.total.plus ?? 0} />
             </Grid>
             <Grid size={{ xs: 6, sm: 3 }}>
-              <StatTile label="Eksik çıkan" value={c.total.minus ?? 0} />
+              <StatTile label={translate('Eksik çıkan')} value={c.total.minus ?? 0} />
             </Grid>
           </>
         )}
       </Grid>
       {editable && (
         <Box sx={{ mb: 2 }}>
-          <SectionCard title="Hızlı sayım" subtitle="Barkodu ya da stok kodunu okutun; her okutma 1 birim ekler.">
+          <SectionCard title={translate('Hızlı sayım')} subtitle={translate('Barkodu ya da stok kodunu okutun; her okutma 1 birim ekler.')}>
             <Stack direction="row" spacing={1} alignItems="center">
               <TextField
                 size="small"
-                label="Barkod ya da stok kodu"
+                label={translate('Barkod ya da stok kodu')}
                 value={scanText}
                 onChange={(e) => setScanText(e.target.value)}
                 onKeyDown={(e) => {
@@ -413,11 +507,11 @@ export function StockCountDetailPage() {
                 sx={{ minWidth: 260 }}
               />
               <Button onClick={() => void scan(scanText)} disabled={!scanText.trim() || enter.isPending}>
-                Ekle
+                {translate('Ekle')}
               </Button>
               {cameraScanSupported() && (
                 <Button startIcon={<QrCodeScannerIcon />} onClick={() => setCamera(true)}>
-                  Kamerayla okut
+                  {translate('Kamerayla okut')}
                 </Button>
               )}
             </Stack>
@@ -430,33 +524,78 @@ export function StockCountDetailPage() {
         </Box>
       )}
       <Filters>
-        <TextField select size="small" label="Kategori" value={category} onChange={(e) => setCategory(e.target.value)} sx={{ minWidth: 170 }}>
-          <MenuItem value="">Hepsi</MenuItem>
+        <TextField select size="small" label={translate('Kategori')} value={category} onChange={(e) => setCategory(e.target.value)} sx={{ minWidth: 170 }}>
+          <MenuItem value="">{translate('Hepsi')}</MenuItem>
           {categories.map(([cid, name]) => (
             <MenuItem key={cid} value={cid}>
               {name}
             </MenuItem>
           ))}
         </TextField>
-        {!c.blind && <FormControlLabel control={<Checkbox checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} />} label="Yalnızca farklı olanlar" />}
+        {!c.blind && <FormControlLabel control={<Checkbox checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} />} label={translate('Yalnızca farklı olanlar')} />}
       </Filters>
       <ErrorAlert error={enter.error ?? act.error} />
+      <ResponsiveTable
+        label={translate('Sayım satırları')}
+        rows={lines}
+        rowKey={(l) => l.id}
+        card={(l) => ({
+          label: l.productName,
+          title: l.productName,
+          subtitle: `${l.categoryName} · ${l.productCode}`,
+          amount: !c.blind && l.diffAmount !== null ? <Money v={l.diffAmount} /> : undefined,
+          amountLabel: !c.blind ? translate('Fark tutarı') : undefined,
+          tone: !c.blind && l.diff ? (l.diff < 0 ? 'error' : 'success') : undefined,
+          select: approving
+            ? {
+                checked: l.approved,
+                disabled: l.countedQuantity === null || act.isPending,
+                onChange: (v) => act.mutate({ path: 'lines/approve', body: { productIds: [l.productId], approved: v } }),
+                label: translate('{productName}: satırı onayla', { productName: l.productName }),
+              }
+            : undefined,
+          fields: [
+            { label: translate('Sayılan'), value: <QtyCell line={l} editable={editable && !l.outOfStock} busy={enter.isPending} onSave={(v) => enter.mutate([{ productId: l.productId, ...v }])} /> },
+            !c.blind && { label: translate('Beklenen'), value: l.expectedQuantity === null ? '–' : `${fmtQty(l.expectedQuantity)} ${l.unit}` },
+            !c.blind && { label: translate('Fark'), value: l.diff === null ? '–' : `${l.diff > 0 ? '+' : ''}${fmtQty(l.diff)} ${l.unit}` },
+            !!l.countedByName && { label: translate('Sayan'), value: l.countedByName },
+            l.firstCountedQuantity !== null && l.firstCountedQuantity !== undefined && { label: translate('İlk sayım'), value: `${fmtQty(l.firstCountedQuantity)} ${l.unit}${l.firstCountedByName ? ` (${l.firstCountedByName})` : ''}` },
+            l.needsRecount && { label: translate('Durum'), value: <Chip size="small" color="warning" label={translate('İkinci sayım gerekli')} /> },
+          ],
+          actions: c.can.recount && l.countedQuantity !== null ? (
+            <Button size="small" color={l.needsRecount ? 'warning' : 'inherit'} onClick={() => setRecounting(l)}>
+              {translate('İkinci sayım')}
+            </Button>
+          ) : editable ? (
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={l.outOfStock}
+                  onChange={(e) => enter.mutate([{ productId: l.productId, ...(e.target.checked ? { outOfStock: true } : { quantity: null }) }])}
+                  slotProps={{ input: { 'aria-label': translate('{productName}: stokta yok', { productName: l.productName }) } }}
+                />
+              }
+              label={translate('Stokta yok')}
+            />
+          ) : undefined,
+        })}
+      >
       <TableContainer component={Card}>
-        <Table size="small" aria-label="Sayım satırları">
+        <Table size="small" aria-label={translate('Sayım satırları')}>
           <TableHead>
             <TableRow>
-              {approving && <TableCell padding="checkbox">Onay</TableCell>}
-              <TableCell>Ürün</TableCell>
-              <TableCell>Sayılan</TableCell>
-              {editable && <TableCell>Stokta yok</TableCell>}
+              {approving && <TableCell padding="checkbox">{translate('Onay')}</TableCell>}
+              <TableCell>{translate('Ürün')}</TableCell>
+              <TableCell>{translate('Sayılan')}</TableCell>
+              {editable && <TableCell>{translate('Stokta yok')}</TableCell>}
               {!c.blind && (
                 <>
-                  <TableCell align="right">Beklenen</TableCell>
-                  <TableCell align="right">Fark</TableCell>
-                  <TableCell align="right">Fark tutarı</TableCell>
+                  <TableCell align="right">{translate('Beklenen')}</TableCell>
+                  <TableCell align="right">{translate('Fark')}</TableCell>
+                  <TableCell align="right">{translate('Fark tutarı')}</TableCell>
                 </>
               )}
-              <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Sayan</TableCell>
+              <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Sayan')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -468,7 +607,7 @@ export function StockCountDetailPage() {
                       checked={l.approved}
                       disabled={l.countedQuantity === null || act.isPending}
                       onChange={(e) => act.mutate({ path: 'lines/approve', body: { productIds: [l.productId], approved: e.target.checked } })}
-                      slotProps={{ input: { 'aria-label': `${l.productName}: satırı onayla` } }}
+                      slotProps={{ input: { 'aria-label': translate('{productName}: satırı onayla', { productName: l.productName }) } }}
                     />
                   </TableCell>
                 )}
@@ -477,6 +616,22 @@ export function StockCountDetailPage() {
                   <Typography variant="caption" color="text.secondary" display="block">
                     {l.categoryName} · {l.productCode}
                   </Typography>
+                  {l.firstCountedQuantity !== null && l.firstCountedQuantity !== undefined && (
+                    <Typography variant="caption" color="text.secondary" display="block">
+                      {translate('İlk sayım {miktar}', { miktar: `${fmtQty(l.firstCountedQuantity)} ${l.unit}` })}
+                      {l.firstCountedByName ? ` (${l.firstCountedByName})` : ''}{translate(', ikinci sayım')}{' '}{l.recountedByName ?? ''}
+                    </Typography>
+                  )}
+                  {(l.needsRecount || (c.can.recount && l.countedQuantity !== null)) && (
+                    <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mt: 0.5 }}>
+                      {l.needsRecount && <Chip size="small" color="warning" label={translate('İkinci sayım gerekli')} />}
+                      {c.can.recount && l.countedQuantity !== null && (
+                        <Button size="small" onClick={() => setRecounting(l)} aria-label={translate('{productName}: ikinci sayım', { productName: l.productName })}>
+                          {translate('İkinci sayım')}
+                        </Button>
+                      )}
+                    </Stack>
+                  )}
                 </TableCell>
                 <TableCell>
                   <QtyCell line={l} editable={editable && !l.outOfStock} busy={enter.isPending} onSave={(v) => enter.mutate([{ productId: l.productId, ...v }])} />
@@ -486,7 +641,7 @@ export function StockCountDetailPage() {
                     <Checkbox
                       checked={l.outOfStock}
                       onChange={(e) => enter.mutate([{ productId: l.productId, ...(e.target.checked ? { outOfStock: true } : { quantity: null }) }])}
-                      slotProps={{ input: { 'aria-label': `${l.productName}: stokta yok` } }}
+                      slotProps={{ input: { 'aria-label': translate('{productName}: stokta yok', { productName: l.productName }) } }}
                     />
                   </TableCell>
                 )}
@@ -509,6 +664,19 @@ export function StockCountDetailPage() {
           </TableBody>
         </Table>
       </TableContainer>
+      </ResponsiveTable>
+      {recounting && (
+        <RecountDialog
+          line={recounting}
+          busy={act.isPending}
+          error={act.error}
+          onSave={(quantity) => act.mutate({ path: 'recount', body: { productId: recounting.productId, quantity } }, { onSuccess: () => setRecounting(null) })}
+          onClose={() => {
+            act.reset();
+            setRecounting(null);
+          }}
+        />
+      )}
       {camera && (
         <ScanDialog
           onText={(t) => {
@@ -520,15 +688,17 @@ export function StockCountDetailPage() {
       )}
       <ConfirmDialog
         open={confirm !== null}
-        title={confirm === 'submit' ? 'Onaya gönder' : confirm === 'approve' ? 'Stokları eşitle' : 'Sayımı arşivle'}
+        title={confirm === 'submit' ? translate('Onaya gönder') : confirm === 'approve' ? translate('Stokları eşitle') : translate('Sayımı arşivle')}
         text={
           confirm === 'submit'
-            ? `${c.total.countedCount} ürün sayıldı, ${c.total.lineCount - c.total.countedCount} ürün sayılmadı (sayılmayanlara dokunulmaz). Gönderince beklenen miktar bu ana göre dondurulur ve sayım değiştirilemez.`
+            ? translate('{sayilan} ürün sayıldı, {sayilmayan} ürün sayılmadı (sayılmayanlara dokunulmaz). Gönderince beklenen miktar bu ana göre dondurulur ve sayım değiştirilemez.', { sayilan: c.total.countedCount, sayilmayan: c.total.lineCount - c.total.countedCount })
             : confirm === 'approve'
-              ? `${c.total.approvedCount ? `${c.total.approvedCount} onaylı satır` : 'Sayılan bütün satırlar'} için fark sayım düzeltmesi olarak stoğa yazılır (fark tutarı ${fmtMoney(c.total.diffAmount ?? 0)}). Onay sonradan gerekçeyle kaldırılabilir.`
-              : 'Sayım kartı arşive kaldırılır; stoğa dokunulmaz. Arşivden geri alınabilir.'
+              ? (c.total.approvedCount
+                ? translate('{n} onaylı satır için fark sayım düzeltmesi olarak stoğa yazılır (fark tutarı {tutar}). Onay sonradan gerekçeyle kaldırılabilir.', { n: c.total.approvedCount, tutar: fmtMoney(c.total.diffAmount ?? 0) })
+                : translate('Sayılan bütün satırlar için fark sayım düzeltmesi olarak stoğa yazılır (fark tutarı {tutar}). Onay sonradan gerekçeyle kaldırılabilir.', { tutar: fmtMoney(c.total.diffAmount ?? 0) }))
+              : translate('Sayım kartı arşive kaldırılır; stoğa dokunulmaz. Arşivden geri alınabilir.')
         }
-        confirmLabel={confirm === 'submit' ? 'Onaya gönder' : confirm === 'approve' ? 'Stokları eşitle' : 'Arşivle'}
+        confirmLabel={confirm === 'submit' ? translate('Onaya gönder') : confirm === 'approve' ? translate('Stokları eşitle') : translate('Arşivle')}
         danger={confirm === 'archive'}
         busy={act.isPending}
         error={act.error}
@@ -545,9 +715,9 @@ export function StockCountDetailPage() {
       />
       {reopen && (
         <ReasonDialog
-          title={c.status === 'APPROVED' ? 'Onayı kaldır' : 'Sayımı yeniden aç'}
-          text={c.status === 'APPROVED' ? 'Yazılan sayım düzeltmeleri ters hareketle geri alınır ve sayım yeniden açılır.' : 'Sayım yeniden açılır; sayılan miktarlar düzeltilebilir.'}
-          confirmLabel={c.status === 'APPROVED' ? 'Onayı kaldır' : 'Yeniden aç'}
+          title={c.status === 'APPROVED' ? translate('Onayı kaldır') : translate('Sayımı yeniden aç')}
+          text={c.status === 'APPROVED' ? translate('Yazılan sayım düzeltmeleri ters hareketle geri alınır ve sayım yeniden açılır.') : translate('Sayım yeniden açılır; sayılan miktarlar düzeltilebilir.')}
+          confirmLabel={c.status === 'APPROVED' ? translate('Onayı kaldır') : translate('Yeniden aç')}
           minLength={5}
           busy={act.isPending}
           error={act.error}
@@ -573,41 +743,62 @@ export function StockCountCheckPage() {
   const d = check.data;
   return (
     <>
-      <PageHeader title="Sayım kontrolü" subtitle="Şubenin bir gündeki bütün depo sayımları yan yana: önceki sayım, aradaki tüketim ve fark." />
+      <PageHeader title={translate('Sayım kontrolü')} subtitle={translate('Şubenin bir gündeki bütün depo sayımları yan yana: önceki sayım, aradaki tüketim ve fark.')} />
       <Filters>
         <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} />
-        <DayField label="Sayım günü" value={date} onChange={setDate} max={todayKey()} />
+        <DayField label={translate('Sayım günü')} value={date} onChange={setDate} max={todayKey()} />
         {d && <ExportButtons path={`/stock/counts/check/export${stockQs({ branchId: scope.branchId, date })}`} name={`sayim-kontrol-${date}`} disabled={d.items.length === 0} />}
       </Filters>
-      {!scope.branchId && <Alert severity="info">Kontrol için şube seçin.</Alert>}
+      {!scope.branchId && <Alert severity="info">{translate('Kontrol için şube seçin.')}</Alert>}
       {check.isPending && scope.branchId && <Loading />}
       <ErrorAlert error={check.error} />
       {d &&
         (d.warehouses.length === 0 ? (
-          <EmptyState title="Bu gün için sayım yok" text="Sayım ekranından bu güne sayım kartı açın." />
+          <EmptyState title={translate('Bu gün için sayım yok')} text={translate('Sayım ekranından bu güne sayım kartı açın.')} />
         ) : (
           <>
             {d.recurring.length > 0 && (
               <Alert severity="warning" sx={{ mb: 2 }}>
-                Son sayımlarda sürekli eksik çıkan ürünler: {d.recurring.map((r) => `${r.productName} (${r.times} kez, ${fmtMoney(r.amount)})`).join(', ')}.
+                {translate('Son sayımlarda sürekli eksik çıkan ürünler:')}{' '}{d.recurring.map((r) => translate('{urun} ({n} kez, {tutar})', { urun: r.productName, n: r.times, tutar: fmtMoney(r.amount) })).join(', ')}.
               </Alert>
             )}
+            <ResponsiveTable
+              label={translate('Sayım kontrolü')}
+              rows={d.items}
+              rowKey={(i) => i.productId}
+              card={(i) => ({
+                label: i.productName,
+                title: i.productName,
+                subtitle: i.categoryName,
+                amount: !d.blind && i.diffAmount !== null ? <Money v={i.diffAmount} /> : undefined,
+                amountLabel: !d.blind ? translate('Fark tutarı') : undefined,
+                fields: [
+                  ...i.cells.map((cell) => ({
+                    label: d.warehouses.find((w) => w.id === cell.warehouseId)?.name ?? translate('Depo'),
+                    value: `${cell.counted === null ? '–' : fmtQty(cell.counted)}${cell.previousCounted !== null ? (cell.consumed !== null ? translate(' (önceki {onceki}, tüketim {tuketim})', { onceki: fmtQty(cell.previousCounted), tuketim: fmtQty(cell.consumed) }) : translate(' (önceki {onceki})', { onceki: fmtQty(cell.previousCounted) })) : ''}`,
+                  })),
+                  { label: translate('Toplam sayılan'), value: i.counted === null ? '–' : `${fmtQty(i.counted)} ${i.unit}` },
+                  !d.blind && { label: translate('Beklenen'), value: i.expected === null ? '–' : fmtQty(i.expected) },
+                  !d.blind && { label: translate('Fark'), value: i.diff === null ? '–' : fmtQty(i.diff) },
+                ],
+              })}
+            >
             <TableContainer component={Card}>
-              <Table size="small" aria-label="Sayım kontrolü">
+              <Table size="small" aria-label={translate('Sayım kontrolü')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Ürün</TableCell>
+                    <TableCell>{translate('Ürün')}</TableCell>
                     {d.warehouses.map((w) => (
                       <TableCell key={w.id} align="right">
                         {w.name}
                       </TableCell>
                     ))}
-                    <TableCell align="right">Toplam sayılan</TableCell>
+                    <TableCell align="right">{translate('Toplam sayılan')}</TableCell>
                     {!d.blind && (
                       <>
-                        <TableCell align="right">Beklenen</TableCell>
-                        <TableCell align="right">Fark</TableCell>
-                        <TableCell align="right">Fark tutarı</TableCell>
+                        <TableCell align="right">{translate('Beklenen')}</TableCell>
+                        <TableCell align="right">{translate('Fark')}</TableCell>
+                        <TableCell align="right">{translate('Fark tutarı')}</TableCell>
                       </>
                     )}
                   </TableRow>
@@ -626,8 +817,8 @@ export function StockCountCheckPage() {
                           {cell.counted === null ? '–' : fmtQty(cell.counted)}
                           {cell.previousCounted !== null && (
                             <Typography variant="caption" color="text.secondary" display="block">
-                              Önceki {fmtQty(cell.previousCounted)}
-                              {cell.consumed !== null ? ` · tüketim ${fmtQty(cell.consumed)}` : ''}
+                              {translate('Önceki|değer')}{' '}{fmtQty(cell.previousCounted)}
+                              {cell.consumed !== null ? translate(' · tüketim {miktar}', { miktar: fmtQty(cell.consumed) }) : ''}
                             </Typography>
                           )}
                         </TableCell>
@@ -653,6 +844,7 @@ export function StockCountCheckPage() {
                 </TableBody>
               </Table>
             </TableContainer>
+            </ResponsiveTable>
           </>
         ))}
     </>

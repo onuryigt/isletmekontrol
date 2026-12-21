@@ -63,6 +63,7 @@ import { activeAttendancePreset, ATTENDANCE_PRESETS, attendancePreset } from './
 import { BranchSelect } from './BranchFilter';
 import { byCounter, filterSessions, flaggedNames, missingCounts, repeatedDifferences } from './countInsights';
 import { Row, SimpleTable } from './SalesInsights';
+import { t as translate } from '../../i18n';
 
 const INVALIDATE = ['counts', 'count-templates'];
 
@@ -70,10 +71,10 @@ export function CountsPage() {
   const [tab, setTab] = useState(0);
   return (
     <>
-      <PageHeader title="Gün sonu sayım" subtitle="Personel kör sayar; beklenenle farkı yalnızca burada görürsünüz." />
+      <PageHeader title={translate('Gün sonu sayım')} subtitle={translate('Personel kör sayar; beklenenle farkı yalnızca burada görürsünüz.')} />
       <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }}>
-        <Tab label="Sayımlar" />
-        <Tab label="Sayım şablonları" />
+        <Tab label={translate('Sayımlar')} />
+        <Tab label={translate('Sayım şablonları')} />
       </Tabs>
       {tab === 0 ? <CountsTab onTemplates={() => setTab(1)} /> : <TemplatesTab />}
     </>
@@ -124,11 +125,11 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
   return (
     <>
       <Card sx={{ p: 2, mb: 2 }}>
-        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }} role="group" aria-label="Hazır aralıklar">
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }} role="group" aria-label={translate('Hazır aralıklar')}>
           {ATTENDANCE_PRESETS.map((p) => (
             <Chip
               key={p.value}
-              label={p.label}
+              label={translate(p.label)}
               clickable
               aria-pressed={preset === p.value}
               color={preset === p.value ? 'primary' : 'default'}
@@ -142,29 +143,29 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
           ))}
         </Stack>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
-          <TextField type="date" label="Başlangıç" value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField type="date" label="Bitiş" value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-          <BranchSelect branches={branches.data ?? []} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel="Bütün şubeler" />
-          <FormControlLabel control={<Switch checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />} label="Yalnızca farklı olanlar" />
-          <FormControlLabel control={<Switch checked={voided} onChange={(e) => setVoided(e.target.checked)} />} label="Geçersiz sayılanlar" />
+          <TextField type="date" label={translate('Başlangıç')} value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField type="date" label={translate('Bitiş')} value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          <BranchSelect branches={branches.data ?? []} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel={translate('Bütün şubeler')} />
+          <FormControlLabel control={<Switch checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />} label={translate('Yalnızca farklı olanlar')} />
+          <FormControlLabel control={<Switch checked={voided} onChange={(e) => setVoided(e.target.checked)} />} label={translate('Geçersiz sayılanlar')} />
         </Stack>
       </Card>
       <ErrorAlert error={report.error} />
       {data && !data.salesModuleOn && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          Satış modülü kapalı: nakit kasada ve satıştan hesaplanan ürünlerde beklenen hesaplanmaz, yalnızca sayılan kaydedilir.{' '}
-          <RouterLink to={MODULES_PATH}>Modüller</RouterLink>
+          {translate('Satış modülü kapalı: nakit kasada ve satıştan hesaplanan ürünlerde beklenen hesaplanmaz, yalnızca sayılan kaydedilir.')}{' '}
+          <RouterLink to={MODULES_PATH}>{translate('Modüller')}</RouterLink>
         </Alert>
       )}
       {report.isPending ? (
         <Loading />
       ) : !data || data.sessions.length === 0 ? (
         <EmptyState
-          title="Bu aralıkta sayım yok"
-          text="Personel, sayım şablonu tanımlı şubelerde gün sonunda sayım girer."
+          title={translate('Bu aralıkta sayım yok')}
+          text={translate('Personel, sayım şablonu tanımlı şubelerde gün sonunda sayım girer.')}
           action={
             <Button variant="outlined" onClick={onTemplates}>
-              Sayım şablonları
+              {translate('Sayım şablonları')}
             </Button>
           }
         />
@@ -173,34 +174,34 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile
-                label="Sayım"
+                label={translate('Sayım')}
                 value={String(data.totals.sessions)}
-                note={missingDays ? <StatusBadge status="behind" label={`${missingDays} gün sayılmadı`} /> : templates.data && !flagged ? 'eksik gün yok' : undefined}
+                note={missingDays ? <StatusBadge status="behind" label={translate('{n} gün sayılmadı', { n: missingDays })} /> : templates.data && !flagged ? translate('eksik gün yok') : undefined}
               />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile
-                label="Farklı çıkan sayım"
+                label={translate('Farklı çıkan sayım')}
                 value={String(data.totals.flaggedSessions)}
-                note={data.totals.flaggedSessions ? <StatusBadge status="critical" label="İncelenmeli" /> : 'hepsi tutarlı'}
+                note={data.totals.flaggedSessions ? <StatusBadge status="critical" label={translate('İncelenmeli')} /> : translate('hepsi tutarlı')}
               />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile
-                label="Farklı kalem"
+                label={translate('Farklı kalem')}
                 value={String(data.totals.flaggedItems)}
-                note={repeated.length ? `${repeated.length} kalem tekrar tekrar farklı` : data.totals.flaggedItems ? 'tekrarlayan fark yok' : undefined}
+                note={repeated.length ? translate('{n} kalem tekrar tekrar farklı', { n: repeated.length }) : data.totals.flaggedItems ? translate('tekrarlayan fark yok') : undefined}
               />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile
-                label="Toplam nakit farkı"
+                label={translate('Toplam nakit farkı')}
                 value={fmtDifference('CASH', data.totals.cashDifference)}
                 note={
                   data.totals.cashDifference ? (
-                    <StatusBadge status={data.totals.cashDifference < 0 ? 'critical' : 'behind'} label={data.totals.cashDifference < 0 ? 'Kasa açığı' : 'Kasa fazlası'} />
+                    <StatusBadge status={data.totals.cashDifference < 0 ? 'critical' : 'behind'} label={data.totals.cashDifference < 0 ? translate('Kasa açığı') : translate('Kasa fazlası')} />
                   ) : (
-                    'fark yok'
+                    translate('fark yok')
                   )
                 }
               />
@@ -210,8 +211,8 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
             <Grid container spacing={2} sx={{ mb: 2 }}>
               {missing.length > 0 && (
                 <Grid size={{ xs: 12, md: repeated.length ? 5 : 12 }}>
-                  <SectionCard title="Sayımı girilmemiş günler" subtitle="Şablonu olan şubelerde dünden geriye sayım girilmemiş günler.">
-                    <SimpleTable label="Sayımı girilmemiş günler" head={['Şube', 'Gün', 'Günler']}>
+                  <SectionCard title={translate('Sayımı girilmemiş günler')} subtitle={translate('Şablonu olan şubelerde dünden geriye sayım girilmemiş günler.')}>
+                    <SimpleTable label={translate('Sayımı girilmemiş günler')} head={[translate('Şube'), translate('Gün'), translate('Günler')]}>
                       {missing.map((m) => (
                         <Row key={m.branchId} cells={[m.branchName, m.days.length, missingDaysText(m.days)]} />
                       ))}
@@ -221,15 +222,15 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
               )}
               {repeated.length > 0 && (
                 <Grid size={{ xs: 12, md: missing.length ? 7 : 12 }}>
-                  <SectionCard title="Tekrarlayan farklar" subtitle="Aynı şubede birden çok sayımda farklı çıkan kalemler; tek seferlik hatadan çok düzenli bir kayba işaret eder.">
-                    <SimpleTable label="Tekrarlayan farklar" head={['Kalem', 'Şube', 'Farklı çıktı', 'Toplam fark', 'Son']}>
+                  <SectionCard title={translate('Tekrarlayan farklar')} subtitle={translate('Aynı şubede birden çok sayımda farklı çıkan kalemler; tek seferlik hatadan çok düzenli bir kayba işaret eder.')}>
+                    <SimpleTable label={translate('Tekrarlayan farklar')} head={[translate('Kalem|stok'), translate('Şube'), translate('Farklı çıktı'), translate('Toplam fark'), translate('Son')]}>
                       {repeated.slice(0, 8).map((r) => (
                         <Row
                           key={r.key}
                           cells={[
                             r.name,
                             r.branchName,
-                            `${r.times} / ${r.counted} sayım`,
+                            translate('{times} / {counted} sayım', { times: r.times, counted: r.counted }),
                             <Box key="t" component="span" sx={{ color: diffColor(r.total), fontWeight: 600 }}>
                               {fmtDifference(r.kind, Math.round(r.total * 100) / 100, r.unit)}
                             </Box>,
@@ -245,22 +246,22 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
           )}
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mb: 1 }}>
             <Typography variant="h6" sx={{ flex: 1 }}>
-              Sayımlar
+              {translate('Sayımlar')}
             </Typography>
-            <TextField size="small" label="Şube, sayım, kişi ya da kalem ara" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 280 }} />
+            <TextField size="small" label={translate('Şube, sayım, kişi ya da kalem ara')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 280 }} />
           </Stack>
           <Card sx={{ mb: 2 }}>
             <TableContainer>
-              <Table size="small" aria-label="Sayımlar">
+              <Table size="small" aria-label={translate('Sayımlar')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Gün</TableCell>
-                    <TableCell>Şube</TableCell>
-                    <TableCell>Sayım</TableCell>
-                    <TableCell>Sayan</TableCell>
-                    <TableCell>Farklı kalemler</TableCell>
-                    <TableCell align="right">Nakit farkı</TableCell>
-                    <TableCell>Durum</TableCell>
+                    <TableCell>{translate('Gün')}</TableCell>
+                    <TableCell>{translate('Şube')}</TableCell>
+                    <TableCell>{translate('Sayım')}</TableCell>
+                    <TableCell>{translate('Sayan')}</TableCell>
+                    <TableCell>{translate('Farklı kalemler')}</TableCell>
+                    <TableCell align="right">{translate('Nakit farkı')}</TableCell>
+                    <TableCell>{translate('Durum')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -268,7 +269,7 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
                     <TableRow>
                       <TableCell colSpan={7}>
                         <Typography variant="body2" color="text.secondary">
-                          Aramaya uyan sayım yok.
+                          {translate('Aramaya uyan sayım yok.')}
                         </Typography>
                       </TableCell>
                     </TableRow>
@@ -293,15 +294,15 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
             </TableContainer>
           </Card>
           {counters.length > 1 && (
-            <SectionCard title="Sayan kişiye göre" subtitle="Farklı çıkan sayım tek kişide toplanıyorsa sayım alışkanlığına ya da kasaya bakın.">
-              <SimpleTable label="Sayan kişiye göre" head={['Kişi', 'Sayım', 'Farklı çıkan', 'Nakit farkı toplamı']}>
+            <SectionCard title={translate('Sayan kişiye göre')} subtitle={translate('Farklı çıkan sayım tek kişide toplanıyorsa sayım alışkanlığına ya da kasaya bakın.')}>
+              <SimpleTable label={translate('Sayan kişiye göre')} head={[translate('Kişi'), translate('Sayım'), translate('Farklı çıkan'), translate('Nakit farkı toplamı')]}>
                 {counters.map((c) => (
                   <Row
                     key={c.id}
                     cells={[
                       c.name,
                       c.sessions,
-                      c.flagged ? <StatusBadge key="f" status="critical" label={`${c.flagged} sayım`} /> : '0',
+                      c.flagged ? <StatusBadge key="f" status="critical" label={translate('{flagged} sayım', { flagged: c.flagged })} /> : '0',
                       <Box key="c" component="span" sx={{ color: diffColor(c.cash) }}>
                         {fmtDifference('CASH', c.cash)}
                       </Box>,
@@ -321,16 +322,16 @@ function CountsTab({ onTemplates }: { onTemplates(): void }) {
 /** "1, 3, 4 Ara" ya da fazlası için "1, 3, 4 Ara ve 2 gün daha". */
 export function missingDaysText(days: string[]): string {
   const head = days.slice(0, 3).map((d) => fmtDate(d)).join(', ');
-  return days.length > 3 ? `${head} ve ${days.length - 3} gün daha` : head;
+  return days.length > 3 ? translate('{gunler} ve {n} gün daha', { gunler: head, n: days.length - 3 }) : head;
 }
 
 /** Nakit farkının rengi: açık kritik, fazla dikkat; sıfır nötr. */
 const diffColor = (d: number | null) => (t: Theme) => (d ? (d < 0 ? dsOf(t).crit : dsOf(t).warn) : undefined);
 
 export function SessionChip({ s }: { s: Pick<CountSessionView, 'status' | 'summary'> }) {
-  if (s.status === 'VOIDED') return <StatusBadge status="locked" label="Geçersiz" />;
-  if (s.summary.flagged > 0) return <StatusBadge status="critical" label={`${s.summary.flagged} kalemde fark`} />;
-  return <StatusBadge status="ahead" label="Tutarlı" />;
+  if (s.status === 'VOIDED') return <StatusBadge status="locked" label={translate('Geçersiz')} />;
+  if (s.summary.flagged > 0) return <StatusBadge status="critical" label={translate('{flagged} kalemde fark', { flagged: s.summary.flagged })} />;
+  return <StatusBadge status="ahead" label={translate('Tutarlı')} />;
 }
 
 /** Beklenen değerin nasıl bulunduğu ya da neden bulunamadığı. */
@@ -338,14 +339,14 @@ export function entryExplanation(e: CountEntryView): string {
   if (e.reasonText) return e.reasonText;
   const parts: string[] = [];
   if (e.kind === 'CASH') {
-    parts.push(`açılış ${fmtCountValue('CASH', e.openingAmount ?? 0)}`);
-    if (e.sales) parts.push(`nakit satış ${fmtCountValue('CASH', e.sales.value)} (${e.sales.receipts} fiş)`);
-    if (e.cashOutTotal) parts.push(`kasadan çıkan ${fmtCountValue('CASH', e.cashOutTotal)}`);
-    if (e.sales?.missingPayment) parts.push(`${e.sales.missingPayment} fişte ödeme bilgisi yok`);
+    parts.push(translate('açılış {tutar}', { tutar: fmtCountValue('CASH', e.openingAmount ?? 0) }));
+    if (e.sales) parts.push(translate('nakit satış {tutar} ({n} fiş)', { tutar: fmtCountValue('CASH', e.sales.value), n: e.sales.receipts }));
+    if (e.cashOutTotal) parts.push(translate('kasadan çıkan {tutar}', { tutar: fmtCountValue('CASH', e.cashOutTotal) }));
+    if (e.sales?.missingPayment) parts.push(translate('{n} fişte ödeme bilgisi yok', { n: e.sales.missingPayment }));
   } else {
-    if (e.previous) parts.push(`önceki sayım ${fmtCountValue('ITEM', e.previous.value, e.unit)}`);
-    if (e.received) parts.push(`gelen ${fmtCountValue('ITEM', e.received, e.unit)}`);
-    if (e.sales) parts.push(`satılan ${fmtCountValue('ITEM', e.sales.value, e.unit)}`);
+    if (e.previous) parts.push(translate('önceki sayım {miktar}', { miktar: fmtCountValue('ITEM', e.previous.value, e.unit) }));
+    if (e.received) parts.push(translate('gelen {miktar}', { miktar: fmtCountValue('ITEM', e.received, e.unit) }));
+    if (e.sales) parts.push(translate('satılan {miktar}', { miktar: fmtCountValue('ITEM', e.sales.value, e.unit) }));
   }
   if (e.tolerance) parts.push(`tolerans ${fmtCountValue(e.kind, e.tolerance, e.unit)}`);
   return parts.join(' · ');
@@ -361,7 +362,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
 
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>{s ? `${s.branchName} · ${s.templateName} · ${fmtDate(s.businessDate)}` : 'Sayım'}</DialogTitle>
+      <DialogTitle>{s ? `${s.branchName} · ${s.templateName} · ${fmtDate(s.businessDate)}` : translate('Sayım')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={q.error} />
         {!s ? (
@@ -376,22 +377,24 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
             </Stack>
             {s.voided && (
               <Alert severity="warning" sx={{ mb: 2 }}>
-                {s.voided.byName} geçersiz saydı{s.voided.at ? ` (${fmtDateTime(s.voided.at)})` : ''}: {s.voided.reason}
+                {s.voided.at
+              ? translate('{kisi} geçersiz saydı ({tarih}): {neden}', { kisi: s.voided.byName ?? '', tarih: fmtDateTime(s.voided.at), neden: s.voided.reason ?? '' })
+              : translate('{kisi} geçersiz saydı: {neden}', { kisi: s.voided.byName ?? '', neden: s.voided.reason ?? '' })}
               </Alert>
             )}
             {s.note && (
               <Alert severity="info" sx={{ mb: 2 }}>
-                Personelin notu: {s.note}
+                {translate('Personelin notu: {not}', { not: s.note })}
               </Alert>
             )}
             <TableContainer>
               <Table size="small">
                 <TableHead>
                   <TableRow>
-                    <TableCell>Kalem</TableCell>
-                    <TableCell align="right">Sayılan</TableCell>
-                    <TableCell align="right">Beklenen</TableCell>
-                    <TableCell align="right">Fark</TableCell>
+                    <TableCell>{translate('Kalem|stok')}</TableCell>
+                    <TableCell align="right">{translate('Sayılan')}</TableCell>
+                    <TableCell align="right">{translate('Beklenen')}</TableCell>
+                    <TableCell align="right">{translate('Fark')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -406,7 +409,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
                         </Typography>
                         {e.cashOuts.map((c, i) => (
                           <Typography key={i} variant="caption" display="block" color="text.secondary">
-                            Kasadan çıkan: {fmtCountValue('CASH', c.amount)} · {c.note}
+                            {translate('Kasadan çıkan: {tutar}', { tutar: fmtCountValue('CASH', c.amount) })} · {c.note}
                           </Typography>
                         ))}
                       </TableCell>
@@ -426,10 +429,10 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
                 <TextField
                   fullWidth
                   autoFocus
-                  label="Neden geçersiz sayılıyor"
+                  label={translate('Neden geçersiz sayılıyor')}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  helperText="Personel aynı gün için yeniden sayım girebilir."
+                  helperText={translate('Personel aynı gün için yeniden sayım girebilir.')}
                 />
               </Box>
             )}
@@ -440,14 +443,14 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
         {s?.status === 'ACTIVE' &&
           (voiding ? (
             <Button color="error" variant="contained" disabled={reason.trim().length < 3 || voidIt.isPending} onClick={() => voidIt.mutate({ reason: reason.trim() }, { onSuccess: onClose })}>
-              Geçersiz say
+              {translate('Geçersiz say')}
             </Button>
           ) : (
             <Button color="error" onClick={() => setVoiding(true)}>
-              Geçersiz say
+              {translate('Geçersiz say')}
             </Button>
           ))}
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -470,17 +473,17 @@ function TemplatesTab() {
     <>
       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
         <Typography color="text.secondary" variant="body2">
-          Şablon, gün sonunda nelerin sayılacağını belirler. Bir işletmenin bütün şubelerine ya da tek şubeye tanımlanır.
+          {translate('Şablon, gün sonunda nelerin sayılacağını belirler. Bir işletmenin bütün şubelerine ya da tek şubeye tanımlanır.')}
         </Typography>
         <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-          Yeni şablon
+          {translate('Yeni şablon')}
         </Button>
       </Stack>
       <ErrorAlert error={templates.error ?? remove.error} />
       {templates.isPending ? (
         <Loading />
       ) : list.length === 0 ? (
-        <EmptyState title="Henüz sayım şablonu yok" text="Örnek: kasa (nakit), süt, ekmek, kahve çekirdeği." />
+        <EmptyState title={translate('Henüz sayım şablonu yok')} text={translate('Örnek: kasa (nakit), süt, ekmek, kahve çekirdeği.')} />
       ) : (
         <Stack spacing={2}>
           {list.map((t) => (
@@ -492,15 +495,15 @@ function TemplatesTab() {
                     <Typography component="span" variant="body2" color="text.secondary">
                       {' · '}
                       {multiBusiness ? `${t.businessName} · ` : ''}
-                      {t.branchName ?? 'Bütün şubeler'}
+                      {t.branchName ?? translate('Bütün şubeler')}
                     </Typography>
                   </Typography>
                   {t.canEdit && (
                     <>
-                      <IconButton aria-label={`${t.name} düzenle`} onClick={() => setEditing(t)}>
+                      <IconButton aria-label={translate('{name} düzenle', { name: t.name })} onClick={() => setEditing(t)}>
                         <EditIcon />
                       </IconButton>
-                      <IconButton aria-label={`${t.name} kaldır`} onClick={() => setRemoving(t)}>
+                      <IconButton aria-label={translate('{name} kaldır', { name: t.name })} onClick={() => setRemoving(t)}>
                         <DeleteIcon />
                       </IconButton>
                     </>
@@ -519,9 +522,9 @@ function TemplatesTab() {
       {editing && <TemplateDialog template={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!removing}
-        title="Şablon kaldırılsın mı?"
-        text={`"${removing?.name ?? ''}" artık sayılmaz. Girilmiş sayımlar ve farkları silinmez.`}
-        confirmLabel="Kaldır"
+        title={translate('Şablon kaldırılsın mı?')}
+        text={translate('"{sablon}" artık sayılmaz. Girilmiş sayımlar ve farkları silinmez.', { sablon: removing?.name ?? '' })}
+        confirmLabel={translate('Kaldır')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -556,7 +559,7 @@ function TemplateDialog({ template, onClose }: { template: CountTemplate | null;
     });
 
   function submit() {
-    if (!form.name.trim()) return setError('Şablona ad verin.');
+    if (!form.name.trim()) return setError(translate('Şablona ad verin.'));
     const r = rowsToItems(form.rows);
     if (r.error) return setError(r.error);
     setError(null);
@@ -568,13 +571,13 @@ function TemplateDialog({ template, onClose }: { template: CountTemplate | null;
 
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>{template ? 'Sayım şablonunu düzenle' : 'Yeni sayım şablonu'}</DialogTitle>
+      <DialogTitle>{template ? translate('Sayım şablonunu düzenle') : translate('Yeni sayım şablonu')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField label="Şablon adı" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} fullWidth />
+            <TextField label={translate('Şablon adı')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} fullWidth />
             {!template && (businesses.data ?? []).length > 1 && (
-              <TextField select label="İşletme" value={businessId} onChange={(e) => setForm({ ...form, businessId: e.target.value, branchId: '' })} sx={{ minWidth: 200 }}>
+              <TextField select label={translate('İşletme')} value={businessId} onChange={(e) => setForm({ ...form, businessId: e.target.value, branchId: '' })} sx={{ minWidth: 200 }}>
                 {businesses.data!.map((b) => (
                   <MenuItem key={b.id} value={b.id}>
                     {b.name}
@@ -582,7 +585,7 @@ function TemplateDialog({ template, onClose }: { template: CountTemplate | null;
                 ))}
               </TextField>
             )}
-            <BranchSelect branches={branchList} businesses={[]} value={form.branchId} onChange={(id) => setForm({ ...form, branchId: id })} allLabel="Bütün şubeler" />
+            <BranchSelect branches={branchList} businesses={[]} value={form.branchId} onChange={(id) => setForm({ ...form, branchId: id })} allLabel={translate('Bütün şubeler')} />
           </Stack>
           {form.rows.map((r, idx) => (
             <Card key={r.key} variant="outlined">
@@ -591,7 +594,7 @@ function TemplateDialog({ template, onClose }: { template: CountTemplate | null;
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }}>
                     <TextField
                       select
-                      label="Tür"
+                      label={translate('Tür')}
                       value={r.kind}
                       disabled={!!r.id}
                       onChange={(e) => {
@@ -600,19 +603,19 @@ function TemplateDialog({ template, onClose }: { template: CountTemplate | null;
                       }}
                       sx={{ minWidth: 130 }}
                     >
-                      <MenuItem value="CASH">Nakit kasa</MenuItem>
-                      <MenuItem value="ITEM">Ürün / malzeme</MenuItem>
+                      <MenuItem value="CASH">{translate('Nakit kasa')}</MenuItem>
+                      <MenuItem value="ITEM">{translate('Ürün / malzeme')}</MenuItem>
                     </TextField>
-                    <TextField label="Ad" value={r.name} onChange={(e) => setRow(r.key, { name: e.target.value })} fullWidth />
-                    {r.kind === 'ITEM' && <TextField label="Birim" value={r.unit} onChange={(e) => setRow(r.key, { unit: e.target.value })} sx={{ width: 110 }} placeholder="adet" />}
+                    <TextField label={translate('Ad')} value={r.name} onChange={(e) => setRow(r.key, { name: e.target.value })} fullWidth />
+                    {r.kind === 'ITEM' && <TextField label={translate('Birim')} value={r.unit} onChange={(e) => setRow(r.key, { unit: e.target.value })} sx={{ width: 110 }} placeholder={translate('adet')} />}
                     <Stack direction="row">
-                      <IconButton aria-label="Yukarı" onClick={() => move(idx, -1)} disabled={idx === 0}>
+                      <IconButton aria-label={translate('Yukarı')} onClick={() => move(idx, -1)} disabled={idx === 0}>
                         <ArrowUpIcon />
                       </IconButton>
-                      <IconButton aria-label="Aşağı" onClick={() => move(idx, 1)} disabled={idx === form.rows.length - 1}>
+                      <IconButton aria-label={translate('Aşağı')} onClick={() => move(idx, 1)} disabled={idx === form.rows.length - 1}>
                         <ArrowDownIcon />
                       </IconButton>
-                      <IconButton aria-label={`${r.name || 'Kalem'} kaldır`} onClick={() => setForm({ ...form, rows: form.rows.filter((x) => x.key !== r.key) })}>
+                      <IconButton aria-label={translate('{kalem} kaldır', { kalem: r.name || translate('Kalem|stok') })} onClick={() => setForm({ ...form, rows: form.rows.filter((x) => x.key !== r.key) })}>
                         <DeleteIcon />
                       </IconButton>
                     </Stack>
@@ -620,7 +623,7 @@ function TemplateDialog({ template, onClose }: { template: CountTemplate | null;
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
                     <TextField
                       select
-                      label="Beklenen"
+                      label={translate('Beklenen')}
                       value={r.expectation}
                       onChange={(e) => setRow(r.key, { expectation: e.target.value as ItemRow['expectation'] })}
                       fullWidth
@@ -633,29 +636,29 @@ function TemplateDialog({ template, onClose }: { template: CountTemplate | null;
                     </TextField>
                     {r.kind === 'CASH' && (
                       <TextField
-                        label="Açılış (TL)"
+                        label={translate('Açılış (TL)')}
                         value={r.openingAmount}
                         onChange={(e) => setRow(r.key, { openingAmount: e.target.value })}
-                        helperText="Güne başlarken kasada bırakılan"
+                        helperText={translate('Güne başlarken kasada bırakılan')}
                         sx={{ minWidth: 150 }}
                       />
                     )}
                     {r.expectation !== 'NONE' && (
                       <TextField
-                        label={r.kind === 'CASH' ? 'Tolerans (TL)' : `Tolerans${r.unit ? ` (${r.unit})` : ''}`}
+                        label={r.kind === 'CASH' ? translate('Tolerans (TL)') : r.unit ? translate('Tolerans ({birim})', { birim: r.unit }) : translate('Tolerans')}
                         value={r.tolerance}
                         onChange={(e) => setRow(r.key, { tolerance: e.target.value })}
-                        helperText="Bu kadarına kadar fark sayılmaz"
+                        helperText={translate('Bu kadarına kadar fark sayılmaz')}
                         sx={{ minWidth: 150 }}
                       />
                     )}
                   </Stack>
                   {r.kind === 'ITEM' && r.expectation === 'SALES' && (
                     <TextField
-                      label="Satıştaki ürün adı ya da kodu"
+                      label={translate('Satıştaki ürün adı ya da kodu')}
                       value={r.productMatch}
                       onChange={(e) => setRow(r.key, { productMatch: e.target.value })}
-                      helperText="Virgülle ayırın. Kasadan gelen satırlarda bu ad ya da kod birebir aranır (büyük/küçük harf fark etmez)."
+                      helperText={translate('Virgülle ayırın. Kasadan gelen satırlarda bu ad ya da kod birebir aranır (büyük/küçük harf fark etmez).')}
                     />
                   )}
                 </Stack>
@@ -664,10 +667,10 @@ function TemplateDialog({ template, onClose }: { template: CountTemplate | null;
           ))}
           <Stack direction="row" spacing={1}>
             <Button startIcon={<AddIcon />} onClick={() => setForm({ ...form, rows: [...form.rows, newRow('ITEM')] })}>
-              Ürün ekle
+              {translate('Ürün ekle')}
             </Button>
             <Button startIcon={<AddIcon />} onClick={() => setForm({ ...form, rows: [...form.rows, newRow('CASH')] })}>
-              Nakit kasa ekle
+              {translate('Nakit kasa ekle')}
             </Button>
           </Stack>
           {error && <Alert severity="warning">{error}</Alert>}
@@ -675,9 +678,9 @@ function TemplateDialog({ template, onClose }: { template: CountTemplate | null;
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>

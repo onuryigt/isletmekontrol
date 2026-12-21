@@ -364,8 +364,16 @@ export const DEPTH_REPORTS = [
   'product-options',
   'set-components',
   'option-groups',
+  // t-rapor2: kanal payları (salon, gel-al, self servis, paket; pazaryeri ve komisyonsuz).
+  'channels',
 ] as const;
-export type DepthReport = (typeof DEPTH_REPORTS)[number];
+/**
+ * rapor3: personel ve şube ağı raporları (network-reports.ts). Ayrı listede
+ * durur: bazıları yalnız şubeli işletmede, bazıları ek izinle açılır.
+ */
+export const NETWORK_REPORTS = ['staff-hours', 'unusual-treats', 'branch-sell-counts', 'staff-demographics', 'royalty'] as const;
+export type NetworkReport = (typeof NETWORK_REPORTS)[number];
+export type DepthReport = (typeof DEPTH_REPORTS)[number] | NetworkReport;
 
 /** Derin satış raporlarının ortak süzgeçleri. Her rapor kendi kullandığını okur, kalanını yok sayar. */
 export class DepthQueryDto extends SalesQueryDto {
@@ -413,6 +421,13 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @IsIn(['all', 'active']) optionArchive?: 'all' | 'active';
   @IsOptional() @IsString() @MaxLength(120) device?: string;
   @IsOptional() @IsString() @MaxLength(120) channel?: string;
+  /** t-rapor2: çoklu personel ve cihaz süzgeci (anahtarlar virgülle, her biri adres kodlamasıyla). */
+  @IsOptional() @IsString() @MaxLength(6000) staffs?: string;
+  @IsOptional() @IsString() @MaxLength(6000) devices?: string;
+  /** t-rapor2: seçim grupları raporu; "yes" verilmezse yalnız tanımlar (tarihsiz yapı raporu). */
+  @IsOptional() @IsIn(['yes']) usage?: 'yes';
+  /** t-rapor2: zaman kırılımı Excel'inde gün başına ayrı sayfa. */
+  @IsOptional() @IsIn(['day']) sheets?: 'day';
   @IsOptional() @IsIn(['DINE_IN', 'TAKEAWAY', 'DELIVERY']) orderType?: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
   /** Masa anahtarı (masa raporundaki satırdan gelir). */
   @IsOptional() @IsString() @MaxLength(200) table?: string;
@@ -429,6 +444,10 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @IsIn(['revenue', 'quantity', 'receipts']) measure?: 'revenue' | 'quantity' | 'receipts';
   /** Asgari satış adedi (satış sayıları). */
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1_000_000) minQty?: number;
+  /** rapor3, olağandışı ikram: personel-gün ortalamasının kaç katı olağandışı sayılır (1,2–10; varsayılan 2). */
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(1.2) @Max(10) factor?: number;
+  /** rapor3, olağandışı ikram: bu tutarın (TL) altındaki ikram işaretlenmez (varsayılan 50). */
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1_000_000) minTreat?: number;
   @IsOptional() @IsString() @MaxLength(80) q?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) limit?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(1_000_000) offset?: number;
@@ -455,4 +474,15 @@ export class SaveReportGroupDto {
   @IsOptional() @IsString() @MaxLength(40) accountingCode?: string;
   @IsOptional() @IsString() @MaxLength(300) description?: string;
   @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => ReportGroupItemDto) items!: ReportGroupItemDto[];
+}
+
+/** Ciro hedefi içe aktarma: tarayıcıda okunan tablo (ilk satır başlık). */
+export class ImportSalesTargetsDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(501)
+  @IsArray({ each: true })
+  rows!: (string | number | null)[][];
+  @IsOptional() @IsBoolean() dryRun?: boolean;
+  @IsOptional() @IsString() @MaxLength(200) fileName?: string;
 }

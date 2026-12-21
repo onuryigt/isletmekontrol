@@ -34,19 +34,21 @@ import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 
 import type { BranchSalesTarget, SalesAlertKind, SalesTargetStatus } from '../../api/types';
-import { fmtDateTime } from '../../lib/format';
+import { fmtDateTime, fmtNumber } from '../../lib/format';
 import { ErrorAlert, Loading } from '../../components/common';
 import { fmtDate, fmtMoney } from '../../lib/format';
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { parseTl } from './WageDialog';
+import { SalesTargetsTransfer } from './SalesTargetsTransfer';
+import { t as translate, tx, currentLocale } from '../../i18n';
 
-export const WEEKDAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+export const WEEKDAYS = [tx('Pazartesi'), tx('Salı'), tx('Çarşamba'), tx('Perşembe'), tx('Cuma'), tx('Cumartesi'), tx('Pazar')];
 
 const STATUS: Record<SalesTargetStatus, { label: string; color: 'success' | 'error' | 'default' }> = {
-  MET: { label: 'Tuttu', color: 'success' },
-  MISSED: { label: 'Altında', color: 'error' },
-  NO_DATA: { label: 'Satış yok', color: 'default' },
+  MET: { label: tx('Tuttu'), color: 'success' },
+  MISSED: { label: tx('Altında'), color: 'error' },
+  NO_DATA: { label: tx('Satış yok'), color: 'default' },
 };
 
 /** "0" ya da boş o gün hedef yok demektir; geçersiz girişte null. */
@@ -67,13 +69,13 @@ export function parseDailyAmounts(values: string[]): number[] | null {
 /** Hedef özeti: hepsi aynıysa "Her gün 10.000 TL", değilse hafta toplamı. */
 export function targetSummary(amounts: number[]): string {
   const set = new Set(amounts);
-  if (set.size === 1) return amounts[0] ? `Her gün ${fmtMoney(amounts[0])}` : 'Hedef yok';
-  return `Haftalık ${fmtMoney(amounts.reduce((a, b) => a + b, 0))}`;
+  if (set.size === 1) return amounts[0] ? translate('Her gün {tutar}', { tutar: fmtMoney(amounts[0]) }) : translate('Hedef yok');
+  return translate('Haftalık {fmtMoney}', { fmtMoney: fmtMoney(amounts.reduce((a, b) => a + b, 0)) });
 }
 
 const hourLabel = (h: number) => `${String(h).padStart(2, '0')}:00`;
 export const NO_SALES_OPTIONS = [0, 30, 45, 60, 90, 120, 180, 240];
-const noSalesLabel = (m: number) => (m === 0 ? 'Kapalı' : m < 120 ? `${m} dakika` : `${m / 60} saat`);
+const noSalesLabel = (m: number) => (m === 0 ? translate('Kapalı|anahtar') : m < 120 ? translate('{n} dakika', { n: m }) : translate('{n} saat', { n: fmtNumber(m / 60) }));
 
 /** Kapanış açılıştan önceyse şube gece yarısını geçer (ör. 18:00 – 02:00). */
 export const crossesMidnight = (h: { openHour: number; closeHour: number }) => h.closeHour < h.openHour;
@@ -85,17 +87,17 @@ export function hourInOpenHours(hour: number, h: { openHour: number; closeHour: 
 
 /** Gün içi ayarların tutarlılığı; hata metni ya da null. */
 export function intradayError(v: { openHour: number; closeHour: number; intradayEnabled: boolean; intradayFromHour: number; intradayThresholdPct: number }): string | null {
-  if (v.closeHour === v.openHour) return 'Açılış ve kapanış saati aynı olamaz.';
+  if (v.closeHour === v.openHour) return translate('Açılış ve kapanış saati aynı olamaz.');
   if (v.intradayEnabled) {
-    if (!hourInOpenHours(v.intradayFromHour, v)) return 'Gün içi kontrol saati açılış ile kapanış arasında olmalı.';
-    if (!Number.isInteger(v.intradayThresholdPct) || v.intradayThresholdPct < 1 || v.intradayThresholdPct > 100) return 'Gün içi eşik 1 ile 100 arasında olmalı.';
+    if (!hourInOpenHours(v.intradayFromHour, v)) return translate('Gün içi kontrol saati açılış ile kapanış arasında olmalı.');
+    if (!Number.isInteger(v.intradayThresholdPct) || v.intradayThresholdPct < 1 || v.intradayThresholdPct > 100) return translate('Gün içi eşik 1 ile 100 arasında olmalı.');
   }
   return null;
 }
 
-const ALERT_LABEL: Record<SalesAlertKind, string> = { BEHIND_TARGET: 'Hedefin gerisinde', NO_SALES: 'Satış yok' };
+const ALERT_LABEL: Record<SalesAlertKind, string> = { BEHIND_TARGET: tx('Hedefin gerisinde'), NO_SALES: tx('Satış yok') };
 
-const toInput = (kurus: number) => (kurus ? (kurus / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 }) : '');
+const toInput = (kurus: number) => (kurus ? (kurus / 100).toLocaleString(currentLocale(), { maximumFractionDigits: 2 }) : '');
 
 function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): void }) {
   const t = row.target;
@@ -138,10 +140,10 @@ function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): voi
     e.preventDefault();
     setFormError(null);
     const parsed = parseDailyAmounts(amounts);
-    if (!parsed) return setFormError('Tutarları TL olarak girin, en fazla iki kuruş hanesi. Hedef olmayan günü boş bırakın.');
-    if (parsed.every((v) => v === 0)) return setFormError('En az bir gün için hedef girin.');
+    if (!parsed) return setFormError(translate('Tutarları TL olarak girin, en fazla iki kuruş hanesi. Hedef olmayan günü boş bırakın.'));
+    if (parsed.every((v) => v === 0)) return setFormError(translate('En az bir gün için hedef girin.'));
     const pct = Number(threshold);
-    if (!Number.isInteger(pct) || pct < 1 || pct > 100) return setFormError('Bildirim eşiği 1 ile 100 arasında olmalı.');
+    if (!Number.isInteger(pct) || pct < 1 || pct > 100) return setFormError(translate('Bildirim eşiği 1 ile 100 arasında olmalı.'));
     const err = intradayError(intraday);
     if (err) return setFormError(err);
     save.mutate(parsed, { onSuccess: onClose });
@@ -149,11 +151,11 @@ function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): voi
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{row.branchName}: ciro hedefi</DialogTitle>
+      <DialogTitle>{row.branchName}{translate(': ciro hedefi')}</DialogTitle>
       <DialogContent>
         <Box component="form" id="target-form" onSubmit={submit} noValidate>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Günlük net ciro hedefini KDV dahil girin. Kapalı olduğunuz günü boş bırakın.
+            {translate('Günlük net ciro hedefini KDV dahil girin. Kapalı olduğunuz günü boş bırakın.')}
           </Typography>
           {formError && (
             <Alert severity="error" sx={{ mb: 2 }}>
@@ -165,7 +167,7 @@ function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): voi
             {WEEKDAYS.map((d, i) => (
               <Grid key={d} size={{ xs: 6, sm: 4 }}>
                 <TextField
-                  label={`${d} (TL)`}
+                  label={translate('{gun} (TL)', { gun: translate(d) })}
                   value={amounts[i]}
                   onChange={(e) => setAmounts((a) => a.map((v, j) => (j === i ? e.target.value : v)))}
                   inputMode="decimal"
@@ -176,23 +178,23 @@ function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): voi
             ))}
             <Grid size={{ xs: 12, sm: 4 }} sx={{ display: 'flex', alignItems: 'center' }}>
               <Button size="small" onClick={() => setAmounts((a) => a.map(() => a[0]))} disabled={!amounts[0]}>
-                Pazartesiyi her güne yaz
+                {translate('Pazartesiyi her güne yaz')}
               </Button>
             </Grid>
           </Grid>
-          <FormControlLabel control={<Switch checked={alertEnabled} onChange={(e) => setAlertEnabled(e.target.checked)} />} label="Hedefin altında kalınca bildir" />
+          <FormControlLabel control={<Switch checked={alertEnabled} onChange={(e) => setAlertEnabled(e.target.checked)} />} label={translate('Hedefin altında kalınca bildir')} />
           {alertEnabled && (
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mt: 1 }}>
               <TextField
                 type="number"
-                label="Bildirim eşiği (%)"
-                helperText="Ciro hedefin bu yüzdesinin altındaysa"
+                label={translate('Bildirim eşiği (%)')}
+                helperText={translate('Ciro hedefin bu yüzdesinin altındaysa')}
                 value={threshold}
                 onChange={(e) => setThreshold(e.target.value)}
                 slotProps={{ htmlInput: { min: 1, max: 100 } }}
                 size="small"
               />
-              <TextField select label="Kontrol saati" helperText="Ertesi gün, şubenin saatiyle" value={checkHour} onChange={(e) => setCheckHour(e.target.value)} size="small" sx={{ minWidth: 160 }}>
+              <TextField select label={translate('Kontrol saati')} helperText={translate('Ertesi gün, şubenin saatiyle')} value={checkHour} onChange={(e) => setCheckHour(e.target.value)} size="small" sx={{ minWidth: 160 }}>
                 {Array.from({ length: 24 }, (_, h) => (
                   <MenuItem key={h} value={String(h)}>
                     {String(h).padStart(2, '0')}:00
@@ -202,26 +204,26 @@ function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): voi
             </Stack>
           )}
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 2 }}>
-            Bildirim, bu şubenin satışlarını görebilen herkese uygulamada ve kayıtlı telefonlarına gider. O gün hiç satış gelmediyse kasa bağlantısı kopmuş olabilir; bildirim gönderilmez.
+            {translate('Bildirim, bu şubenin satışlarını görebilen herkese uygulamada ve kayıtlı telefonlarına gider. O gün hiç satış gelmediyse kasa bağlantısı kopmuş olabilir; bildirim gönderilmez.')}
           </Typography>
           <Divider sx={{ my: 2 }} />
           <Typography variant="subtitle2" sx={{ mb: 1 }}>
-            Gün içi uyarılar
+            {translate('Gün içi uyarılar')}
           </Typography>
           {!row.live && (
             <Alert severity="info" sx={{ mb: 2 }}>
-              Gün içi uyarılar, satışları kasa bağlantısıyla anlık gelen şubelerde çalışır. Bu şubenin kasa bağlantısı son 7 günde veri göndermedi.
+              {translate('Gün içi uyarılar, satışları kasa bağlantısıyla anlık gelen şubelerde çalışır. Bu şubenin kasa bağlantısı son 7 günde veri göndermedi.')}
             </Alert>
           )}
           <Stack direction="row" spacing={2} sx={{ mb: 1 }}>
-            <TextField select label="Açılış" value={openHour} onChange={(e) => setOpenHour(e.target.value)} size="small" sx={{ minWidth: 120 }}>
+            <TextField select label={translate('Açılış')} value={openHour} onChange={(e) => setOpenHour(e.target.value)} size="small" sx={{ minWidth: 120 }}>
               {Array.from({ length: 24 }, (_, h) => (
                 <MenuItem key={h} value={String(h)}>
                   {hourLabel(h)}
                 </MenuItem>
               ))}
             </TextField>
-            <TextField select label="Kapanış" value={closeHour} onChange={(e) => setCloseHour(e.target.value)} size="small" sx={{ minWidth: 120 }}>
+            <TextField select label={translate('Kapanış')} value={closeHour} onChange={(e) => setCloseHour(e.target.value)} size="small" sx={{ minWidth: 120 }}>
               {Array.from({ length: 24 }, (_, i) => i + 1).map((h) => (
                 <MenuItem key={h} value={String(h)}>
                   {h === 24 ? '24:00' : hourLabel(h)}
@@ -231,25 +233,25 @@ function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): voi
           </Stack>
           {crossesMidnight(intraday) && (
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-              Şube gece yarısından sonra kapanıyor. Kapanıştan önceki satışlar açılış gününe sayılır.
+              {translate('Şube gece yarısından sonra kapanıyor. Kapanıştan önceki satışlar açılış gününe sayılır.')}
             </Typography>
           )}
           <FormControlLabel
             control={<Switch checked={intradayEnabled} onChange={(e) => setIntradayEnabled(e.target.checked)} />}
-            label="Gün içinde hedefin gerisinde kalınca bildir"
+            label={translate('Gün içinde hedefin gerisinde kalınca bildir')}
           />
           {intradayEnabled && (
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mt: 1, mb: 1 }}>
               <TextField
                 type="number"
-                label="Gün içi eşik (%)"
-                helperText="Bu saate kadar beklenen cironun bu yüzdesinin altındaysa"
+                label={translate('Gün içi eşik (%)')}
+                helperText={translate('Bu saate kadar beklenen cironun bu yüzdesinin altındaysa')}
                 value={intradayThreshold}
                 onChange={(e) => setIntradayThreshold(e.target.value)}
                 slotProps={{ htmlInput: { min: 1, max: 100 } }}
                 size="small"
               />
-              <TextField select label="Kontrol başlangıcı" helperText="Bu saatten kapanışa kadar" value={intradayFrom} onChange={(e) => setIntradayFrom(e.target.value)} size="small" sx={{ minWidth: 160 }}>
+              <TextField select label={translate('Kontrol başlangıcı')} helperText={translate('Bu saatten kapanışa kadar')} value={intradayFrom} onChange={(e) => setIntradayFrom(e.target.value)} size="small" sx={{ minWidth: 160 }}>
                 {Array.from({ length: 24 }, (_, h) => (
                   <MenuItem key={h} value={String(h)}>
                     {hourLabel(h)}
@@ -258,7 +260,7 @@ function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): voi
               </TextField>
             </Stack>
           )}
-          <TextField select label="Satış gelmezse uyar" helperText="Açık saatte bu kadar süre hiç satış olmazsa" value={noSales} onChange={(e) => setNoSales(e.target.value)} size="small" sx={{ mt: 1, minWidth: 220 }}>
+          <TextField select label={translate('Satış gelmezse uyar')} helperText={translate('Açık saatte bu kadar süre hiç satış olmazsa')} value={noSales} onChange={(e) => setNoSales(e.target.value)} size="small" sx={{ mt: 1, minWidth: 220 }}>
             {NO_SALES_OPTIONS.map((m) => (
               <MenuItem key={m} value={String(m)}>
                 {noSalesLabel(m)}
@@ -266,19 +268,19 @@ function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): voi
             ))}
           </TextField>
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 2 }}>
-            Beklenen ciro, şubenin son haftalarda aynı gün saat saat yaptığı satışa göre hesaplanır; yeterli geçmiş yoksa açık saatlere eşit bölünür. Her uyarı günde bir kez, satış yok uyarısı her sessizlik için bir kez gider.
+            {translate('Beklenen ciro, şubenin son haftalarda aynı gün saat saat yaptığı satışa göre hesaplanır; yeterli geçmiş yoksa açık saatlere eşit bölünür. Her uyarı günde bir kez, satış yok uyarısı her sessizlik için bir kez gider.')}
           </Typography>
         </Box>
       </DialogContent>
       <DialogActions>
         {t && (
           <Button color="error" onClick={() => remove.mutate(undefined, { onSuccess: onClose })} disabled={remove.isPending} sx={{ mr: 'auto' }}>
-            Hedefi kaldır
+            {translate('Hedefi kaldır')}
           </Button>
         )}
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button type="submit" form="target-form" variant="contained" disabled={save.isPending}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -295,22 +297,23 @@ export function SalesTargets() {
   const [editing, setEditing] = useState<BranchSalesTarget | null>(null);
   const rows = q.data ?? [];
   const multiBusiness = new Set(rows.map((r) => r.businessId)).size > 1;
-  if (q.isPending) return <Loading label="Ciro hedefleri yükleniyor" />;
+  if (q.isPending) return <Loading label={translate('Ciro hedefleri yükleniyor')} />;
   if (!rows.length) return <ErrorAlert error={q.error} />;
 
   return (
-    <Box component="section" aria-label="Ciro hedefleri" sx={{ mt: 3 }}>
-      <Typography variant="h6" sx={{ mb: 1 }}>
-        Ciro hedefleri
-      </Typography>
+    <Box component="section" aria-label={translate('Ciro hedefleri')} sx={{ mt: 3 }}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1} sx={{ mb: 1 }}>
+        <Typography variant="h6">{translate('Ciro hedefleri')}</Typography>
+        <SalesTargetsTransfer canManage={rows.some((r) => r.canManage)} />
+      </Stack>
       <ErrorAlert error={q.error} />
       <TableContainer component={Card}>
-        <Table size="small" aria-label="Ciro hedefleri">
+        <Table size="small" aria-label={translate('Ciro hedefleri')}>
           <TableHead>
             <TableRow>
-              <TableCell>Şube</TableCell>
-              <TableCell>Hedef</TableCell>
-              <TableCell>Son günler</TableCell>
+              <TableCell>{translate('Şube')}</TableCell>
+              <TableCell>{translate('Hedef')}</TableCell>
+              <TableCell>{translate('Son günler')}</TableCell>
               <TableCell align="right" />
             </TableRow>
           </TableHead>
@@ -322,17 +325,17 @@ export function SalesTargets() {
                   {r.target ? targetSummary(r.target.dailyAmounts) : '–'}
                   {r.target && !r.target.alertEnabled && (
                     <Typography variant="caption" color="text.secondary" component="div">
-                      Bildirim kapalı
+                      {translate('Bildirim kapalı')}
                     </Typography>
                   )}
                   {r.target && (r.target.intradayEnabled || r.target.noSalesMinutes > 0) && (
                     <Typography variant="caption" color={r.live ? 'text.secondary' : 'warning.main'} component="div">
-                      {r.live ? 'Gün içi uyarı açık' : 'Gün içi uyarı açık, kasa bağlantısı yok'}
+                      {r.live ? translate('Gün içi uyarı açık') : translate('Gün içi uyarı açık, kasa bağlantısı yok')}
                     </Typography>
                   )}
                   {r.alerts.slice(0, 2).map((a) => (
                     <Typography key={`${a.kind}-${a.at}`} variant="caption" color="error" component="div">
-                      {ALERT_LABEL[a.kind]} · {fmtDateTime(a.at)}
+                      {translate(ALERT_LABEL[a.kind])} · {fmtDateTime(a.at)}
                     </Typography>
                   ))}
                 </TableCell>
@@ -340,7 +343,7 @@ export function SalesTargets() {
                   <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
                     {r.recent.map((x) => (
                       <Tooltip key={x.day} title={`${fmtDate(x.day)}: ${fmtMoney(x.net)} / ${fmtMoney(x.target)}`}>
-                        <Chip size="small" variant="outlined" color={STATUS[x.status].color} label={x.status === 'NO_DATA' ? STATUS.NO_DATA.label : `%${x.achievement.toLocaleString('tr-TR')}`} />
+                        <Chip size="small" variant="outlined" color={STATUS[x.status].color} label={x.status === 'NO_DATA' ? translate(STATUS.NO_DATA.label) : `%${fmtNumber(x.achievement)}`} />
                       </Tooltip>
                     ))}
                     {!r.recent.length && '–'}
@@ -349,7 +352,7 @@ export function SalesTargets() {
                 <TableCell align="right">
                   {r.canManage && (
                     <Button size="small" onClick={() => setEditing(r)}>
-                      {r.target ? 'Düzenle' : 'Hedef koy'}
+                      {r.target ? translate('Düzenle') : translate('Hedef koy')}
                     </Button>
                   )}
                 </TableCell>

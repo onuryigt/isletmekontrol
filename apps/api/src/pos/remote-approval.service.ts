@@ -1,7 +1,8 @@
-import { ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PosApprovalRequest, Prisma } from '@prisma/client';
 
 import { audit } from '../audit/audit';
+import { panelOrder, waitInfo } from './approval-wait';
 import { appUrl } from '../mail/mail';
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -106,16 +107,29 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
     })).filter(b => access.coversBranch('POS_APPROVE', b)).map(b => ({ ...b, manage: access.coversBranch('POS_MANAGE', b) })));
   }
 
-  async list(access: Access, terminal?: StaffCtx) {
+  async list(access: Access, terminal?: StaffCtx, filter: { from?: string; to?: string; requester?: string } = {}) {
     const branches = terminal ? [{ id: terminal.branchId, name: terminal.branchName, businessId: terminal.businessId }] : await this.branches(access);
+    const from = filter.from ? new Date(filter.from) : null;
+    const to = filter.to ? new Date(filter.to) : null;
+    if (from && to && from > to) throw new BadRequestException('Başlangıç bitişten sonra olamaz.');
+    const range = from || to ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : null;
     return this.db.run(access, async tx => {
       const rows = await tx.posApprovalRequest.findMany({
-        where: { branchId: { in: branches.map(b => b.id) }, ...(terminal ? { OR: [{ decision: 'PENDING' }, { requesterId: terminal.membershipId }] } : {}) },
+        where: {
+          branchId: { in: branches.map(b => b.id) },
+          ...(terminal ? { OR: [{ decision: 'PENDING' }, { requesterId: terminal.membershipId }] } : {}),
+          // Bekleyen talep tarihten bağımsız görünür; geçmiş seçilen aralıkla sınırlanır.
+          ...(range ? { AND: [{ OR: [{ decision: 'PENDING' }, range] }] } : {}),
+          ...(filter.requester ? { requesterId: filter.requester } : {}),
+        },
         orderBy: { createdAt: 'desc' },
       });
       const policies = await tx.posRemotePolicy.findMany({ where: { accountId: access.accountId, branchId: { in: branches.map(b => b.id) } } });
       const byBranch = new Map(policies.map(p => [p.branchId, p.settings as unknown as RemotePolicyDto]));
-      return { branches, rows: rows.map(({ recipients, command, ...r }) => {
+      // u-pano: panelde bekleyenler en uzun bekleyenden başlar; terminalin sırası değişmez.
+      const now = new Date();
+      const ordered = terminal ? rows : panelOrder(rows, now);
+      return { branches, requesters: requesterSummary(rows), rows: ordered.map(({ recipients, command, ...r }) => {
         const own = r.requesterId === access.membershipId;
         const scheduled = r.decision === 'PENDING' && !r.smsSentAt && r.smsAt < r.expiresAt;
         const branch = branches.find(b => b.id === r.branchId);
@@ -126,7 +140,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         // Diğer garsonlar açık talebin yalnız işlem özetini görür.
         if (terminal && !own && !permitted) return { id: r.id, ticketId: r.ticketId, summary: r.summary, decision: r.decision, expiresAt: r.expiresAt, action: r.action, amount: r.amount };
         const local = !terminal || r.terminalId === terminal.terminalId;
-        return { ...r, own, scheduled, local, canDecide: permitted && !own };
+        return { ...r, own, scheduled, local, canDecide: permitted && !own, ...waitInfo(r, now) };
       }) };
     });
   }
@@ -367,4 +381,25 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       }
     }
   }
+}
+
+/**
+ * Talep edene göre özet: kaç talep, kaçı onaylandı / reddedildi / süresi
+ * doldu, toplam tutar ve onaylanma oranı (en çok talep edenden aza).
+ */
+export function requesterSummary(rows: { requesterId: string; requesterName: string; decision: string; amount: number }[]) {
+  const map = new Map<string, { requesterId: string; name: string; total: number; approved: number; rejected: number; expired: number; pending: number; amount: number }>();
+  for (const r of rows) {
+    const s = map.get(r.requesterId) ?? { requesterId: r.requesterId, name: r.requesterName, total: 0, approved: 0, rejected: 0, expired: 0, pending: 0, amount: 0 };
+    s.total++;
+    s.amount += r.amount;
+    if (r.decision === 'APPROVED') s.approved++;
+    else if (r.decision === 'REJECTED') s.rejected++;
+    else if (r.decision === 'EXPIRED') s.expired++;
+    else if (r.decision === 'PENDING') s.pending++;
+    map.set(r.requesterId, s);
+  }
+  return [...map.values()]
+    .map((s) => ({ ...s, approvalRate: s.approved + s.rejected ? Math.round((s.approved / (s.approved + s.rejected)) * 100) : null }))
+    .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'tr'));
 }

@@ -27,6 +27,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useMemo, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
@@ -38,8 +39,10 @@ import { applyPercent, bulkChanges, categoryTree, localToIso, parsePercent, ROUN
 import { matchesCatalogSearch } from '../../../lib/posD1b';
 import { POS_MENU_INVALIDATE, TAX_CHOICES } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
+import { PRICE_VERSIONS_PATH, usePriceVersioning } from '../../../lib/posPriceVersions';
 import { srOnly } from '../srOnly';
 import { barcodeTaken } from './CatalogExtras';
+import { t as translate } from '../../../i18n';
 
 interface RowDraft {
   name: string;
@@ -54,6 +57,8 @@ const initialDraft = (i: PosMenuItem): RowDraft => ({ name: i.name, barcode: i.b
 
 export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
   const ds = useDs();
+  // Fiyat versiyonu açıksa fiyatlar açık taslağa yazılır.
+  const versioning = !!usePriceVersioning(menu.business.id).data?.enabled;
   const [drafts, setDrafts] = useState<Map<string, RowDraft>>(new Map());
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [q, setQ] = useState('');
@@ -76,7 +81,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
     }
     const known = new Set(menu.categories.map((c) => c.id));
     const loose = shown.filter((i) => !i.menuCategoryId || !known.has(i.menuCategoryId));
-    if (loose.length) out.push({ id: NONE, title: 'Kategorisiz', items: loose });
+    if (loose.length) out.push({ id: NONE, title: translate('Kategorisiz'), items: loose });
     return out;
   }, [menu.categories, shown]);
 
@@ -148,8 +153,8 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
 
   const applyBump = () => {
     const pct = parsePercent(percent);
-    if (pct === null) return setPercentProblem('Yüzdeyi sayı olarak yazın (ör. 10 ya da -5).');
-    if (!picked.size) return setPercentProblem('Önce fiyatı değişecek ürünleri seçin.');
+    if (pct === null) return setPercentProblem(translate('Yüzdeyi sayı olarak yazın (ör. 10 ya da -5).'));
+    if (!picked.size) return setPercentProblem(translate('Önce fiyatı değişecek ürünleri seçin.'));
     setPercentProblem(null);
     setDrafts((prev) => {
       const next = new Map(prev);
@@ -179,14 +184,19 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
   return (
     <>
       <SectionCard
-        title="Toplu fiyat ve KDV"
-        subtitle="Satırlarda ad, barkod, fiyat ve KDV'yi değiştirin; değişen satırlar işaretlenir. Satırı hemen kaydedebilir veya tüm değişiklikleri neden ve tarih belirterek birlikte kaydedebilirsiniz."
+        title={translate('Toplu fiyat ve KDV')}
+        subtitle={translate('Satırlarda ad, barkod, fiyat ve KDV\'yi değiştirin; değişen satırlar işaretlenir. Satırı hemen kaydedebilir veya tüm değişiklikleri neden ve tarih belirterek birlikte kaydedebilirsiniz.')}
       >
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
-          <TextField size="small" label="Ara" placeholder="Ad, kod ya da barkod" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
-          <FormControlLabel control={<Checkbox checked={instant} onChange={e => setInstant(e.target.checked)} />} label="Satırdan çıkınca kaydet" />
-          <FormControlLabel control={<Checkbox checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />} label="Arşivdekileri göster" />
+          <TextField size="small" label={translate('Ara')} placeholder={translate('Ad, kod ya da barkod')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
+          <FormControlLabel control={<Checkbox checked={instant} onChange={e => setInstant(e.target.checked)} />} label={translate('Satırdan çıkınca kaydet')} />
+          <FormControlLabel control={<Checkbox checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />} label={translate('Arşivdekileri göster')} />
         </Stack>
+        {versioning && (
+          <Alert severity="info" sx={{ mb: 2 }} action={<Button color="inherit" size="small" component={RouterLink} to={PRICE_VERSIONS_PATH}>{translate('Versiyonlara git')}</Button>}>
+            {translate('Fiyat versiyonu açık: burada kaydettiğiniz fiyatlar hemen geçmez, açık taslağa yazılır. KDV, ad ve barkod hemen geçer.')}
+          </Alert>
+        )}
         <Stack
           direction={{ xs: 'column', md: 'row' }}
           spacing={1.5}
@@ -195,21 +205,21 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
           flexWrap="wrap"
           useFlexGap
           role="group"
-          aria-label="Seçili ürünlere yüzde uygula"
+          aria-label={translate('Seçili ürünlere yüzde uygula')}
         >
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
-            Seçili {picked.size} ürüne
+            {translate('Seçili {adet} ürüne', { adet: picked.size })}
           </Typography>
           <TextField
             size="small"
-            label="Yüzde"
+            label={translate('Yüzde')}
             value={percent}
             onChange={(e) => setPercent(e.target.value)}
-            placeholder="10 ya da -5"
+            placeholder={translate('10 ya da -5')}
             slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 7 }, input: { endAdornment: <InputAdornment position="end">%</InputAdornment> } }}
             sx={{ maxWidth: 140 }}
           />
-          <TextField select size="small" label="Yuvarla" value={step} onChange={(e) => setStep(Number(e.target.value))} sx={{ minWidth: 160 }}>
+          <TextField select size="small" label={translate('Yuvarla')} value={step} onChange={(e) => setStep(Number(e.target.value))} sx={{ minWidth: 160 }}>
             {ROUNDING_CHOICES.map((r) => (
               <MenuItem key={r.value} value={r.value}>
                 {r.label}
@@ -217,7 +227,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
             ))}
           </TextField>
           <Button variant="outlined" onClick={applyBump} sx={{ minHeight: 40 }}>
-            Uygula
+            {translate('Uygula')}
           </Button>
           {percentProblem && (
             <Typography role="alert" variant="body2" sx={{ color: 'error.main' }}>
@@ -234,7 +244,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
         </Box>
         {[...rowErrors].map(([id, error]) => <ErrorAlert key={id} error={error} />)}
         {groups.length === 0 ? (
-          <EmptyState title={showArchived ? 'Arşivde ürün yok' : 'Ürün bulunamadı'} text={t ? 'Aramayı değiştirin.' : undefined} />
+          <EmptyState title={showArchived ? translate('Arşivde ürün yok') : translate('Ürün bulunamadı')} text={t ? translate('Aramayı değiştirin.') : undefined} />
         ) : (
           <Stack spacing={2}>
             {groups.map((g) => (
@@ -270,14 +280,14 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
           sx={{ position: 'sticky', bottom: 0, mt: 2, py: 1.5, bgcolor: 'background.paper', borderTop: `1px solid ${ds.line}`, zIndex: 1 }}
         >
           <Typography variant="body2" aria-live="polite" sx={{ mr: 'auto' }}>
-            {changed.length ? `${changed.length} üründe değişiklik` : 'Değişiklik yok'}
-            {invalid.length ? ` · ${invalid.length} satırda hata` : ''}
+            {changed.length ? translate('{adet} üründe değişiklik', { adet: changed.length }) : translate('Değişiklik yok')}
+            {invalid.length ? translate(' · {adet} satırda hata', { adet: invalid.length }) : ''}
           </Typography>
           <Button onClick={reset} disabled={!drafts.size}>
-            Değişiklikleri geri al
+            {translate('Değişiklikleri geri al')}
           </Button>
           <Button variant="contained" onClick={() => setConfirm(true)} disabled={!!savingIds.size || !changed.length || invalid.length > 0}>
-            Kaydet
+            {translate('Kaydet')}
           </Button>
         </Stack>
       </SectionCard>
@@ -288,6 +298,7 @@ export function BulkPriceTab({ menu }: { menu: MenuAdmin }) {
           renames={renames}
           priceCount={priceCount}
           taxCount={taxCount}
+          versioning={versioning}
           onClose={() => setConfirm(false)}
           onDone={(text) => {
             setConfirm(false);
@@ -334,28 +345,28 @@ function CategoryBlock({
   return (
     <SectionCard
       title={title}
-      subtitle={`${items.length} ürün`}
+      subtitle={translate('{adet} ürün', { adet: items.length })}
       padding={0}
       action={
         pickable.length > 0 && (
           <Stack direction="row" spacing={1} alignItems="center">
-            <TextField select size="small" label="Kategoriye KDV" value={tax} onChange={(e) => setTax(e.target.value)} sx={{ minWidth: 150 }} slotProps={{ htmlInput: { 'aria-label': `${title} kategorisine KDV` } }}>
-              <MenuItem value="">Oran seçilmedi</MenuItem>
+            <TextField select size="small" label={translate('Kategoriye KDV')} value={tax} onChange={(e) => setTax(e.target.value)} sx={{ minWidth: 150 }} slotProps={{ htmlInput: { 'aria-label': translate('{title} kategorisine KDV', { title }) } }}>
+              <MenuItem value="">{translate('Oran seçilmedi')}</MenuItem>
               {rates.map((bp) => (
                 <MenuItem key={bp} value={String(bp)}>
                   {taxLabel(bp)}
                 </MenuItem>
               ))}
             </TextField>
-            <Button size="small" variant="outlined" disabled={tax === ''} onClick={() => onCategoryTax(Number(tax))} aria-label={`${title} kategorisindeki ürünlere KDV uygula`}>
-              Uygula
+            <Button size="small" variant="outlined" disabled={tax === ''} onClick={() => onCategoryTax(Number(tax))} aria-label={translate('{title} kategorisindeki ürünlere KDV uygula', { title })}>
+              {translate('Uygula')}
             </Button>
           </Stack>
         )
       }
     >
       <TableContainer>
-        <Table size="small" aria-label={`${title} ürünleri`}>
+        <Table size="small" aria-label={translate('{title} ürünleri', { title })}>
           <TableHead>
             <TableRow>
               <TableCell padding="checkbox">
@@ -363,17 +374,17 @@ function CategoryBlock({
                   checked={all}
                   indeterminate={!all && pickable.some((id) => picked.has(id))}
                   onChange={() => onPickAll(pickable, !all)}
-                  slotProps={{ input: { 'aria-label': `${title}: hepsini seç` } }}
+                  slotProps={{ input: { 'aria-label': translate('{title}: hepsini seç', { title }) } }}
                   disabled={!pickable.length}
                 />
               </TableCell>
-              <TableCell>Ürün</TableCell>
-              <TableCell>Barkod</TableCell>
-              <TableCell>Fiyat (KDV dahil)</TableCell>
-              <TableCell>KDV</TableCell>
+              <TableCell>{translate('Ürün')}</TableCell>
+              <TableCell>{translate('Barkod')}</TableCell>
+              <TableCell>{translate('Fiyat (KDV dahil)')}</TableCell>
+              <TableCell>{translate('KDV')}</TableCell>
               <TableCell>
                 <Box component="span" sx={srOnly}>
-                  Durum
+                  {translate('Durum')}
                 </Box>
               </TableCell>
             </TableRow>
@@ -391,7 +402,7 @@ function CategoryBlock({
                   if (instant && !saving && dirty && priceK !== null && d.name.trim() && !e.currentTarget.contains(e.relatedTarget)) onSave(i);
                 }} data-changed={dirty || undefined} sx={{ bgcolor: dirty ? ds.accentSoft : undefined, boxShadow: dirty ? `inset 3px 0 0 ${ds.accent}` : undefined }}>
                   <TableCell padding="checkbox">
-                    <Checkbox checked={picked.has(i.id)} onChange={() => onPick(i.id)} disabled={isSet} slotProps={{ input: { 'aria-label': `${i.name} seç` } }} />
+                    <Checkbox checked={picked.has(i.id)} onChange={() => onPick(i.id)} disabled={isSet} slotProps={{ input: { 'aria-label': translate('{ad} seç', { ad: i.name }) } }} />
                   </TableCell>
                   <TableCell sx={{ minWidth: 180 }}>
                     <TextField
@@ -401,17 +412,17 @@ function CategoryBlock({
                       onChange={(e) => onDraft(i, { name: e.target.value })}
                       error={!d.name.trim()}
                       fullWidth
-                      slotProps={{ htmlInput: { 'aria-label': `${i.name}: ad`, maxLength: 120 } }}
+                      slotProps={{ htmlInput: { 'aria-label': translate('{ad}: ad', { ad: i.name }), maxLength: 120 } }}
                     />
-                    {isSet && <StatusBadge status="info" label="Menü" />}
+                    {isSet && <StatusBadge status="info" label={translate('Menü')} />}
                     {i.saleUnit === 'KG' && (
                       <Typography variant="caption" color="text.secondary">
-                        Kilogramla satılır
+                        {translate('Kilogramla satılır')}
                       </Typography>
                     )}
                   </TableCell>
                   <TableCell sx={{ minWidth: 150 }}>
-                    <TextField size="small" disabled={saving} value={d.barcode} onChange={(e) => onDraft(i, { barcode: e.target.value })} fullWidth slotProps={{ htmlInput: { 'aria-label': `${i.name}: barkod`, maxLength: 40 } }} />
+                    <TextField size="small" disabled={saving} value={d.barcode} onChange={(e) => onDraft(i, { barcode: e.target.value })} fullWidth slotProps={{ htmlInput: { 'aria-label': translate('{ad}: barkod', { ad: i.name }), maxLength: 40 } }} />
                   </TableCell>
                   <TableCell sx={{ minWidth: 130 }}>
                     <TextField
@@ -420,17 +431,17 @@ function CategoryBlock({
                       value={d.price}
                       onChange={(e) => onDraft(i, { price: e.target.value })}
                       error={priceK === null}
-                      helperText={priceK === null ? 'Geçersiz' : priceK !== i.price ? `Önce ${fmtMoney(i.price)}` : undefined}
-                      slotProps={{ htmlInput: { 'aria-label': `${i.name}: fiyat`, inputMode: 'decimal', maxLength: 14 }, input: { endAdornment: <InputAdornment position="end">TL</InputAdornment> } }}
+                      helperText={priceK === null ? translate('Geçersiz') : priceK !== i.price ? translate('Önce {fiyat}', { fiyat: fmtMoney(i.price) }) : undefined}
+                      slotProps={{ htmlInput: { 'aria-label': translate('{ad}: fiyat', { ad: i.name }), inputMode: 'decimal', maxLength: 14 }, input: { endAdornment: <InputAdornment position="end">{translate('TL')}</InputAdornment> } }}
                     />
                   </TableCell>
                   <TableCell sx={{ minWidth: 100 }}>
                     {isSet ? (
                       <Typography variant="body2" color="text.secondary">
-                        Bileşenlerden
+                        {translate('Bileşenlerden')}
                       </Typography>
                     ) : (
-                      <TextField select size="small" disabled={saving || !!i.fiscalTaxGroupId} helperText={i.fiscalTaxGroupId ? 'KDV grubuna bağlı' : undefined} value={String(d.taxRateBp)} onChange={(e) => onDraft(i, { taxRateBp: Number(e.target.value) })} slotProps={{ htmlInput: { 'aria-label': `${i.name}: KDV` } }}>
+                      <TextField select size="small" disabled={saving || !!i.fiscalTaxGroupId} helperText={i.fiscalTaxGroupId ? translate('KDV grubuna bağlı') : undefined} value={String(d.taxRateBp)} onChange={(e) => onDraft(i, { taxRateBp: Number(e.target.value) })} slotProps={{ htmlInput: { 'aria-label': translate('{ad}: KDV', { ad: i.name }) } }}>
                         {taxChoices.map((bp) => (
                           <MenuItem key={bp} value={String(bp)}>
                             {taxLabel(bp)}
@@ -442,9 +453,9 @@ function CategoryBlock({
                   <TableCell>
                     {dirty && (
                       <Stack alignItems="flex-start">
-                        <StatusBadge status="info" label="Değişti" />
-                        <Button size="small" disabled={saving || priceK === null || !d.name.trim()} aria-label={`${i.name} satırını kaydet`} onClick={() => onSave(i)}>
-                          Şimdi kaydet
+                        <StatusBadge status="info" label={translate('Değişti')} />
+                        <Button size="small" disabled={saving || priceK === null || !d.name.trim()} aria-label={translate('{ad} satırını kaydet', { ad: i.name })} onClick={() => onSave(i)}>
+                          {translate('Şimdi kaydet')}
                         </Button>
                       </Stack>
                     )}
@@ -465,6 +476,7 @@ function SaveDialog({
   renames,
   priceCount,
   taxCount,
+  versioning = false,
   onClose,
   onDone,
 }: {
@@ -473,6 +485,7 @@ function SaveDialog({
   renames: { id: string; name: string; barcode: string | null; before: PosMenuItem }[];
   priceCount: number;
   taxCount: number;
+  versioning?: boolean;
   onClose(): void;
   onDone(text: string): void;
 }) {
@@ -498,7 +511,7 @@ function SaveDialog({
     let iso: string | null = null;
     if (later) {
       iso = localToIso(when);
-      if (!iso || new Date(iso).getTime() <= Date.now()) return setProblem('Uygulama zamanı ileri bir tarih ve saat olmalı.');
+      if (!iso || new Date(iso).getTime() <= Date.now()) return setProblem(translate('Uygulama zamanı ileri bir tarih ve saat olmalı.'));
     }
     setProblem(null);
     save.mutate(
@@ -506,11 +519,12 @@ function SaveDialog({
       {
         onSuccess: (r) => {
           const parts: string[] = [];
-          if (r.updated) parts.push(`${r.updated} ürün güncellendi`);
-          if (r.scheduled) parts.push(`${r.scheduled} fiyat${iso ? ` ${fmtDateTime(iso)} için` : ''} planlandı`);
-          if (r.renamed) parts.push(`${r.renamed} ürünün adı ya da barkodu değişti`);
-          if (r.unchanged) parts.push(`${r.unchanged} ürün zaten aynıydı`);
-          onDone(parts.length ? `${parts.join(', ')}.` : 'Kaydedildi.');
+          if (r.updated) parts.push(translate('{adet} ürün güncellendi', { adet: r.updated }));
+          if (r.drafted) parts.push(translate('{adet} fiyat açık taslağa eklendi', { adet: r.drafted }));
+          if (r.scheduled) parts.push((iso ? translate('{adet} fiyat {tarih} için planlandı', { adet: r.scheduled, tarih: fmtDateTime(iso) }) : translate('{adet} fiyat planlandı', { adet: r.scheduled })));
+          if (r.renamed) parts.push(translate('{adet} ürünün adı ya da barkodu değişti', { adet: r.renamed }));
+          if (r.unchanged) parts.push(translate('{adet} ürün zaten aynıydı', { adet: r.unchanged }));
+          onDone(parts.length ? `${parts.join(', ')}.` : translate('Kaydedildi.'));
         },
       },
     );
@@ -518,24 +532,25 @@ function SaveDialog({
   const taken = barcodeTaken(save.error);
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="pos-bulk-title">
-      <DialogTitle id="pos-bulk-title">Değişiklikleri kaydet</DialogTitle>
+      <DialogTitle id="pos-bulk-title">{translate('Değişiklikleri kaydet')}</DialogTitle>
       <DialogContent>
         <DialogContentText component="div" sx={{ mb: 2 }}>
-          <Box component="ul" sx={{ m: 0, pl: 2.5 }} aria-label="Değişiklik özeti">
-            {priceCount > 0 && <li>{priceCount} ürünün fiyatı</li>}
-            {taxCount > 0 && <li>{taxCount} ürünün KDV oranı</li>}
-            {renames.length > 0 && <li>{renames.length} ürünün adı ya da barkodu</li>}
+          <Box component="ul" sx={{ m: 0, pl: 2.5 }} aria-label={translate('Değişiklik özeti')}>
+            {priceCount > 0 && <li>{translate('{adet} ürünün fiyatı', { adet: priceCount })}</li>}
+            {taxCount > 0 && <li>{translate('{adet} ürünün KDV oranı', { adet: taxCount })}</li>}
+            {renames.length > 0 && <li>{translate('{adet} ürünün adı ya da barkodu', { adet: renames.length })}</li>}
           </Box>
         </DialogContentText>
         <Stack spacing={2}>
           {priceCount > 0 && (
-            <TextField label="Fiyat değişikliğinin nedeni" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Örn. yıllık zam" helperText="Fiyat değişikliği raporunda görünür." slotProps={{ htmlInput: { maxLength: 200 } }} />
+            <TextField label={translate('Fiyat değişikliğinin nedeni')} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={translate('Örn. yıllık zam')} helperText={translate('Fiyat değişikliği raporunda görünür.')} slotProps={{ htmlInput: { maxLength: 200 } }} />
           )}
-          {priceCount > 0 && (
+          {priceCount > 0 && versioning && <Alert severity="info">{translate('Fiyatlar açık fiyat versiyonu taslağına eklenir; yayın zamanını fiyat versiyonları sayfasında seçersiniz.')}</Alert>}
+          {priceCount > 0 && !versioning && (
             <Box>
-              <FormControlLabel control={<Checkbox checked={later} onChange={(e) => setLater(e.target.checked)} />} label="Fiyatları şu tarihte uygula" />
+              <FormControlLabel control={<Checkbox checked={later} onChange={(e) => setLater(e.target.checked)} />} label={translate('Fiyatları şu tarihte uygula')} />
               {later && (
-                <TextField type="datetime-local" size="small" label="Uygulama zamanı" value={when} onChange={(e) => setWhen(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} sx={{ display: 'block', mt: 1 }} helperText="KDV ve ad/barkod değişiklikleri hemen geçer." />
+                <TextField type="datetime-local" size="small" label={translate('Uygulama zamanı')} value={when} onChange={(e) => setWhen(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} sx={{ display: 'block', mt: 1 }} helperText={translate('KDV ve ad/barkod değişiklikleri hemen geçer.')} />
               )}
             </Box>
           )}
@@ -550,9 +565,9 @@ function SaveDialog({
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>

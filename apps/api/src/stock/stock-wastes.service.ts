@@ -88,6 +88,7 @@ export class StockWastesService {
           sourceId: p.id,
           reasonCode: p.reason.id,
           note: p.line.note,
+          lotId: p.line.lotId ?? null,
         })),
         { allowNegative: !!dto.force },
       );

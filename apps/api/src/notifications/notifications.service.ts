@@ -14,13 +14,27 @@ import {
   emailOn,
   inAppOn,
   pushOn,
+  categoryOf,
+  KIND_PATTERN,
+  kindMuted,
+  mutedKindMap,
   StoredPreference,
   toStored,
+  withKindMute,
   wantsEmail,
   wantsInApp,
   wantsPush,
 } from './preferences';
 import { isExpoPushToken } from './push';
+import {
+  ACCESS_REQUEST_KIND,
+  AccessNeed,
+  auditRequest,
+  explainAccess,
+  ownerMemberships,
+  recentRequest,
+  roleNameOf,
+} from './access-request';
 import { branchWindow, OUTBOX_MAX_AGE_MS, personalWindow, QUIET_MODES, QuietModeCode, quietDecision, QuietWindow } from './quiet';
 
 /** Bildirimin neyle ilgili olduğu; arayüz buna göre ilgili ekrana gider. */
@@ -88,6 +102,15 @@ interface OutboxRow {
 
 const DEFAULT_TZ = 'Europe/Istanbul';
 
+/** Sessizdeki bir bildirim türü (ayarlar penceresinde listelenir). */
+export interface MutedKindView {
+  kind: string;
+  /** Sessizliğin bittiği an; null: süresiz. */
+  until: string | null;
+  /** Bu türden son gelen bildirimin başlığı (tanımak için). */
+  sample: string | null;
+}
+
 export interface NotificationListQuery {
   unread?: boolean;
   limit?: number;
@@ -129,7 +152,8 @@ export class NotificationsService {
     // Kişinin kapattığı kategoride bildirim hiç oluşturulmaz.
     const prefs = await tx.notificationPreference.findMany({ where: { membershipId: { in: candidates } } });
     const prefOf = new Map(prefs.map((p) => [p.membershipId, p]));
-    const recipients = candidates.filter((id) => wantsInApp(prefOf.get(id), n.kind));
+    const now = this.now();
+    const recipients = candidates.filter((id) => wantsInApp(prefOf.get(id), n.kind, now));
     if (recipients.length === 0) return 0;
     const title = n.title.slice(0, MAX_TITLE);
     const body = n.body ? n.body.slice(0, MAX_BODY) : null;
@@ -332,8 +356,10 @@ export class NotificationsService {
         take: limit,
       });
       const unread = await tx.notification.count({ where: { membershipId: access.membershipId, readAt: null } });
+      const total = await tx.notification.count({ where: { membershipId: access.membershipId } });
       return {
         unread,
+        total,
         items: rows.map((r) => ({
           id: r.id,
           kind: r.kind,
@@ -344,6 +370,8 @@ export class NotificationsService {
           entityId: r.entityId,
           read: r.readAt !== null,
           createdAt: r.createdAt,
+          /** Bu tür sessize alınabilir mi (hesap bildirimleri alınamaz). */
+          mutable: categoryOf(r.kind) !== 'ACCOUNT',
         })),
       };
     });
@@ -374,6 +402,49 @@ export class NotificationsService {
     });
   }
 
+  /** Seçilen bildirimleri okundu yapar. Başkasının bildirimi sessizce atlanır. */
+  async markManyRead(access: Access, ids: string[]) {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return { updated: 0 };
+    return this.db.run(access, async (tx) => {
+      const r = await tx.notification.updateMany({
+        where: { id: { in: unique }, membershipId: access.membershipId, readAt: null },
+        data: { readAt: new Date() },
+      });
+      return { updated: r.count };
+    });
+  }
+
+  /** Kişi yalnız kendi bildirimini siler; başkasınınki "bulunamadı" sayılır. */
+  async remove(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const r = await tx.notification.deleteMany({ where: { id, membershipId: access.membershipId } });
+      if (r.count === 0) throw new NotFoundException('Bildirim bulunamadı.');
+      return { deleted: 1 };
+    });
+  }
+
+  /**
+   * Toplu silme: seçilen bildirimler ya da okunmuşların tümü. İkisinden
+   * yalnız biri verilir. Kişinin kendi bildirimleri dışında hiçbir şey silinmez.
+   */
+  async removeMany(access: Access, input: { ids?: string[]; scope?: 'READ' }) {
+    const hasIds = !!input.ids?.length;
+    if (hasIds === (input.scope === 'READ')) {
+      throw new BadRequestException('Silinecek bildirimleri seçin ya da "okunmuşların tümü"nü seçin.');
+    }
+    return this.db.run(access, async (tx) => {
+      const r = await tx.notification.deleteMany({
+        where: {
+          membershipId: access.membershipId,
+          ...(hasIds ? { id: { in: [...new Set(input.ids)] } } : { readAt: { not: null } }),
+        },
+      });
+      const unread = await tx.notification.count({ where: { membershipId: access.membershipId, readAt: null } });
+      return { deleted: r.count, unread };
+    });
+  }
+
   /** Telefonu bildirim almak üzere kaydeder (giriş yapınca). Aynı cihaz başka kişideyse ona geçer. */
   async registerDevice(access: Access, token: string, platform: 'IOS' | 'ANDROID') {
     if (!isExpoPushToken(token)) throw new BadRequestException('Bildirim adresi geçersiz.');
@@ -396,6 +467,50 @@ export class NotificationsService {
     });
   }
 
+  /** "Bu sayfayı neden göremiyorum?": kişinin bu sayfa için eksiği. */
+  async explainAccess(access: Access, need: AccessNeed) {
+    return this.db.run(access, async (tx) => explainAccess(access, await roleNameOf(tx, access), need));
+  }
+
+  /**
+   * Hesap sahibine erişim isteği. Kişinin gerçekten eksiği yoksa, hesap
+   * sahibiyse ya da 24 saat içinde aynı sayfa için istediyse gönderilmez.
+   */
+  async requestAccess(access: Access, input: { path: string; label: string; note?: string | null } & AccessNeed) {
+    return this.db.run(access, async (tx) => {
+      const why = explainAccess(access, await roleNameOf(tx, access), input);
+      if (!why.canRequest) {
+        throw new BadRequestException(
+          why.blockedBy === 'ALREADY_HAS'
+            ? 'Bu sayfayı açmak için gerekenler sizde zaten var.'
+            : why.blockedBy === 'IS_OWNER'
+              ? 'Hesap sahibi erişim isteği göndermez.'
+              : 'Bu sayfa yalnız hesap sahibine açıktır; erişim istenemez.',
+        );
+      }
+      const now = this.now();
+      if (await recentRequest(tx, access, input.path, now)) {
+        return { sent: false, reason: 'RECENT' as const, explanation: why };
+      }
+      const me = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } });
+      const owners = await ownerMemberships(tx);
+      const name = me?.user.fullName ?? 'Bir kişi';
+      const note = input.note?.trim();
+      await this.notify(tx, access.accountId, {
+        kind: ACCESS_REQUEST_KIND,
+        title: `${name} "${input.label}" sayfası için erişim istiyor`,
+        body: [why.reasons.map((r) => r.text).join(' '), note ? `Not: ${note}` : ''].filter(Boolean).join(' '),
+        entityType: 'MEMBER',
+        entityId: access.membershipId,
+        link: `/panel/kisiler/${access.membershipId}`,
+        recipients: owners,
+        exclude: access.membershipId,
+      });
+      await auditRequest(tx, access, input.path, input, owners.length);
+      return { sent: true, reason: null, explanation: why };
+    });
+  }
+
   /** Kişinin bildirim tercihleri. Satış kategorisi yalnızca satışları görebilene gösterilir. */
   async getPreferences(access: Access) {
     return this.db.run(access, async (tx) => {
@@ -403,7 +518,7 @@ export class NotificationsService {
         tx.notificationPreference.findUnique({ where: { accountId_membershipId: { accountId: access.accountId, membershipId: access.membershipId } } }),
         tx.pushDevice.count({ where: { membershipId: access.membershipId } }),
       ]);
-      return this.preferencesView(access, pref, devices);
+      return this.preferencesView(access, pref, devices, await this.mutedKindsView(tx, access, pref));
     });
   }
 
@@ -423,14 +538,57 @@ export class NotificationsService {
         update: stored,
       });
       const devices = await tx.pushDevice.count({ where: { membershipId: access.membershipId } });
-      return this.preferencesView(access, row, devices);
+      return this.preferencesView(access, row, devices, await this.mutedKindsView(tx, access, row));
     });
+  }
+
+  /**
+   * Bir bildirim türünü sessize alır (`days` null: süresiz) ya da sessizi
+   * kaldırır. Sessizdeki tür uygulama içinde oluşturulmaz, telefona ve
+   * e-postaya da gitmez. Hesap bildirimleri (davet, abonelik, erişim isteği)
+   * sessize alınamaz.
+   */
+  async setKindMute(access: Access, kind: string, choice: { days: number | null } | 'unmute') {
+    if (!KIND_PATTERN.test(kind)) throw new BadRequestException('Geçersiz bildirim türü.');
+    if (choice !== 'unmute' && categoryOf(kind) === 'ACCOUNT') {
+      throw new BadRequestException('Hesapla ilgili bildirimler sessize alınamaz.');
+    }
+    return this.db.run(access, async (tx) => {
+      const key = { accountId_membershipId: { accountId: access.accountId, membershipId: access.membershipId } };
+      const previous = await tx.notificationPreference.findUnique({ where: key });
+      const mutedKinds = withKindMute(previous, kind, choice, this.now());
+      const row = await tx.notificationPreference.upsert({
+        where: key,
+        create: { accountId: access.accountId, membershipId: access.membershipId, ...toStored([], null), mutedKinds },
+        update: { mutedKinds },
+      });
+      const devices = await tx.pushDevice.count({ where: { membershipId: access.membershipId } });
+      return this.preferencesView(access, row, devices, await this.mutedKindsView(tx, access, row));
+    });
+  }
+
+  /** Şu an sessiz olan türler; her türün son bildirim başlığı örnek olarak gösterilir. */
+  private async mutedKindsView(tx: Tx, access: Access, pref: StoredPreference | null): Promise<MutedKindView[]> {
+    const now = this.now();
+    const kinds = Object.entries(mutedKindMap(pref)).filter(([kind]) => kindMuted(pref, kind, now));
+    if (!kinds.length) return [];
+    const samples = await tx.notification.findMany({
+      where: { membershipId: access.membershipId, kind: { in: kinds.map(([k]) => k) } },
+      orderBy: { createdAt: 'desc' },
+      distinct: ['kind'],
+      select: { kind: true, title: true },
+    });
+    const sampleOf = new Map(samples.map((s) => [s.kind, s.title]));
+    return kinds
+      .map(([kind, until]) => ({ kind, until, sample: sampleOf.get(kind) ?? null }))
+      .sort((a, b) => a.kind.localeCompare(b.kind));
   }
 
   private preferencesView(
     access: Access,
     pref: (StoredPreference & { quietEnabled: boolean; quietStart: number; quietEnd: number; quietTimeZone: string; quietMode: QuietModeCode }) | null,
     devices: number,
+    mutedKinds: MutedKindView[] = [],
   ) {
     const pushChannel = this.channels.find((c) => c.name === 'push');
     return {
@@ -456,6 +614,7 @@ export class NotificationsService {
         timeZone: pref?.quietTimeZone ?? DEFAULT_TZ,
         mode: pref?.quietMode ?? 'DIGEST',
       },
+      mutedKinds,
     };
   }
 

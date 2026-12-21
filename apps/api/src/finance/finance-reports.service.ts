@@ -2,6 +2,7 @@ import { posSnapshot, posSystem } from './closings.service';
 import { Injectable, Logger } from '@nestjs/common';
 
 import { Access } from '../access/access';
+import { addDays } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { LaborReportService } from '../payroll/labor-report.service';
 import { CsvColumn, toCsv } from '../reports/csv';
@@ -24,6 +25,8 @@ import {
   profitOf,
   ratioPct,
   REVENUE_SOURCE_LABEL,
+  revenueSourceChanges,
+  RevenueSourceTotals,
   RevenueSource,
   ScheduleKind,
   systemByLine,
@@ -402,13 +405,33 @@ export class FinanceReportsService {
             _sum: { amount: true },
           })
         : [];
-      const revenue = await revenueDays(tx, branches, range.from, range.to, access.moduleEnabled('SALES'));
+      const salesOn = access.moduleEnabled('SALES');
+      const revenue = await revenueDays(tx, branches, range.from, range.to, salesOn);
       const revenueOf = new Map<string, number>();
+      // s-finans: gelirin kaynağa göre kırılımı. Ciro günü tek kaynaktan sayılır
+      // (kasa verisi varsa o, yoksa elle ciro); cari tahsilatı ciroya eklenmez, ayrı katmandır.
+      const sourceOf = new Map<string, { till: number; manual: number; collection: number }>();
+      const srcAt = (bk: string) => {
+        let s = sourceOf.get(bk);
+        if (!s) sourceOf.set(bk, (s = { till: 0, manual: 0, collection: 0 }));
+        return s;
+      };
       for (const k of new Set([...revenue.till.keys(), ...revenue.manual.keys()])) {
         const [branchId, day] = k.split('|');
         const bk = bucketOf(day, size);
-        revenueOf.set(bk, (revenueOf.get(bk) ?? 0) + (revenue.of(branchId, day).net ?? 0));
+        const r = revenue.of(branchId, day);
+        revenueOf.set(bk, (revenueOf.get(bk) ?? 0) + (r.net ?? 0));
+        if (r.source === 'TILL') srcAt(bk).till += r.net ?? 0;
+        else if (r.source === 'MANUAL') srcAt(bk).manual += r.net ?? 0;
       }
+      const collections = ids.length
+        ? await tx.ledgerInvoice.groupBy({
+            by: ['documentDate'],
+            where: { branchId: { in: ids }, kind: 'COLLECTION', status: 'APPROVED', deletedAt: null, documentDate: { gte: dbDate(range.from), lte: dbDate(range.to) } },
+            _sum: { grandTotal: true },
+          })
+        : [];
+      for (const c of collections) srcAt(bucketOf(dayOf(c.documentDate), size)).collection += c._sum.grandTotal ?? 0;
       const keys = bucketKeys(range.from, range.to, size);
       const acc = new Map(keys.map((k) => [k, { MANUAL: 0, RECURRING: 0, CLOSING: 0, INVOICE: 0 }]));
       const catAcc = new Map<string, Map<string, number>>();
@@ -426,8 +449,18 @@ export class FinanceReportsService {
         const a = acc.get(k)!;
         const total = a.MANUAL + a.RECURRING + a.CLOSING + a.INVOICE;
         const rev = revenueOf.get(k) ?? null;
-        return { key: k, label: bucketLabel(k, size), total, manual: a.MANUAL, recurring: a.RECURRING, closing: a.CLOSING, invoice: a.INVOICE, revenue: rev, ratioPct: ratioPct(total, rev) };
+        const src = sourceOf.get(k) ?? { till: 0, manual: 0, collection: 0 };
+        return { key: k, label: bucketLabel(k, size), total, manual: a.MANUAL, recurring: a.RECURRING, closing: a.CLOSING, invoice: a.INVOICE, revenue: rev, ratioPct: ratioPct(total, rev), revenueBySource: src };
       });
+      const revenueSources = {
+        till: buckets.reduce((a, b) => a + b.revenueBySource.till, 0),
+        manual: buckets.reduce((a, b) => a + b.revenueBySource.manual, 0),
+        collection: buckets.reduce((a, b) => a + b.revenueBySource.collection, 0),
+      };
+      // k4-muhasebe 41: önceki eş uzunluktaki döneme göre kaynak bazında değişim (tutar ve yüzde).
+      const days = Math.round((Date.parse(`${range.to}T00:00:00Z`) - Date.parse(`${range.from}T00:00:00Z`)) / 86_400_000) + 1;
+      const previousRange = { from: addDays(range.from, -days), to: addDays(range.from, -1) };
+      const previousSources = await this.revenueSourceTotals(tx, branches, previousRange.from, previousRange.to, salesOn);
       const total = buckets.reduce((a, b) => a + b.total, 0);
       const totalRevenue = buckets.reduce((a, b) => a + (b.revenue ?? 0), 0);
       const categories = [...catAcc.entries()]
@@ -444,8 +477,35 @@ export class FinanceReportsService {
         categories,
         total: { amount: total, manual: buckets.reduce((a, b) => a + b.manual, 0), recurring: buckets.reduce((a, b) => a + b.recurring, 0), closing: buckets.reduce((a, b) => a + b.closing, 0), invoice: buckets.reduce((a, b) => a + b.invoice, 0), revenue: totalRevenue, ratioPct: ratioPct(total, totalRevenue) },
         sourceLabels: { manual: 'Elle girilen', recurring: 'Sabit maliyet ödemesi', closing: 'Kasa kapanışından', invoice: 'Onaylı faturadan' },
+        revenueSources,
+        revenueSourceLabels: { till: 'Satış ekranı', manual: 'Elle girilen ciro', collection: 'Cari tahsilat' },
+        previousRange,
+        previousRevenueSources: previousSources,
+        revenueSourceChanges: revenueSourceChanges(revenueSources, previousSources),
       };
     });
+  }
+
+  /**
+   * Bir aralıkta gelirin kaynağa göre toplamı; `expenseChart` ile aynı kural:
+   * ciro günü tek kaynaktan (kasa verisi varsa o, yoksa elle ciro), cari tahsilatı ayrı.
+   */
+  private async revenueSourceTotals(tx: Tx, branches: FinBranch[], from: string, to: string, salesOn: boolean): Promise<RevenueSourceTotals> {
+    const out: RevenueSourceTotals = { till: 0, manual: 0, collection: 0 };
+    if (!branches.length) return out;
+    const revenue = await revenueDays(tx, branches, from, to, salesOn);
+    for (const k of new Set([...revenue.till.keys(), ...revenue.manual.keys()])) {
+      const [branchId, day] = k.split('|');
+      const r = revenue.of(branchId, day);
+      if (r.source === 'TILL') out.till += r.net ?? 0;
+      else if (r.source === 'MANUAL') out.manual += r.net ?? 0;
+    }
+    const c = await tx.ledgerInvoice.aggregate({
+      where: { branchId: { in: branches.map((b) => b.id) }, kind: 'COLLECTION', status: 'APPROVED', deletedAt: null, documentDate: { gte: dbDate(from), lte: dbDate(to) } },
+      _sum: { grandTotal: true },
+    });
+    out.collection = c._sum.grandTotal ?? 0;
+    return out;
   }
 
   private async closingExpenseRows(tx: Tx, access: Access, q: RangeQueryDto) {
@@ -460,9 +520,63 @@ export class FinanceReportsService {
         })
       : [];
     const closings = ids.length
-      ? await tx.cashClosing.findMany({ where: { branchId: { in: ids }, businessDate: { gte: dbDate(range.from), lte: dbDate(range.to) } }, select: { branchId: true, businessDate: true, status: true } })
+      ? await tx.cashClosing.findMany({ where: { branchId: { in: ids }, businessDate: { gte: dbDate(range.from), lte: dbDate(range.to) } }, include: { lines: true } })
       : [];
     const statusOf = new Map(closings.map((c) => [dayKey(c.branchId, dayOf(c.businessDate)), c.status as string]));
+    // u-rapor-satis (44): kapanışı gönderilmiş/onaylanmış günlerin kasa açığı/fazlası (gün raporuyla aynı hesap).
+    const submitted = closings.filter((c) => c.status === 'SUBMITTED' || c.status === 'APPROVED');
+    const diffOf = new Map<string, { diff: number | null; verdict: string }>();
+    if (submitted.length) {
+      const revenue = await revenueDays(tx, branches, range.from, range.to, access.moduleEnabled('SALES'));
+      const expenses = await expenseDays(tx, ids, range.from, range.to);
+      const settings = await settingsOf(tx, ids);
+      for (const c of submitted) {
+        const day = dayOf(c.businessDate);
+        const key = dayKey(c.branchId, day);
+        const e = expenses.get(key);
+        const r = revenue.of(c.branchId, day);
+        const lines = c.lines.map((l) => ({ id: l.lineId, kind: l.kind as LineKind, labelMatch: l.labelMatch, sortOrder: l.sortOrder }));
+        const manual = revenue.manual.get(key);
+        const system = manual?.origin === 'CLOSING' && r.source === 'MANUAL' ? null : systemByLine(lines, revenue.till.get(key), manual);
+        const f = closingFigures(
+          { openingFloat: c.openingFloat + (posSnapshot(c)?.cashAdjustment ?? 0), countedCash: c.countedCash, carryOver: c.carryOver, cashExpenses: e?.cashRegister ?? 0, lines: c.lines.map((l) => ({ lineId: l.lineId, kind: l.kind as LineKind, declared: l.declaredAmount })) },
+          posSystem(c) ?? system,
+          settings.get(c.branchId)!.closingTolerance,
+        );
+        diffOf.set(key, { diff: f.totalDiff, verdict: f.verdict });
+      }
+    }
+    const branchName = new Map(branches.map((b) => [b.id, b.name]));
+    const expenseByDay = new Map<string, { amount: number; count: number }>();
+    for (const e of rows) {
+      const key = dayKey(e.branchId, dayOf(e.businessDate));
+      const x = expenseByDay.get(key) ?? { amount: 0, count: 0 };
+      x.amount += e.amount;
+      x.count++;
+      expenseByDay.set(key, x);
+    }
+    const dayKeys = new Set([...expenseByDay.keys(), ...diffOf.keys()]);
+    const byClosing = closings
+      .map((c) => ({ c, key: dayKey(c.branchId, dayOf(c.businessDate)) }))
+      .filter(({ key }) => dayKeys.has(key))
+      .map(({ c, key }) => {
+        const d = diffOf.get(key);
+        const diff = d?.diff ?? null;
+        return {
+          branchId: c.branchId,
+          branchName: branchName.get(c.branchId) ?? '',
+          businessDate: dayOf(c.businessDate),
+          expenses: expenseByDay.get(key)?.amount ?? 0,
+          expenseCount: expenseByDay.get(key)?.count ?? 0,
+          closingStatus: c.status as string,
+          closingStatusLabel: CLOSING_STATUS_LABEL[c.status as string],
+          diff,
+          shortage: diff !== null && diff < 0 ? -diff : 0,
+          surplus: diff !== null && diff > 0 ? diff : 0,
+          verdictLabel: d ? VERDICT_LABEL[d.verdict as keyof typeof VERDICT_LABEL] : null,
+        };
+      })
+      .sort((a, b) => b.businessDate.localeCompare(a.businessDate) || a.branchName.localeCompare(b.branchName, 'tr'));
     const items = rows.map((e) => {
       const status = statusOf.get(dayKey(e.branchId, dayOf(e.businessDate))) ?? 'NOT_ENTERED';
       return {
@@ -477,16 +591,18 @@ export class FinanceReportsService {
         createdByName: e.createdByName,
         closingStatus: status,
         closingStatusLabel: CLOSING_STATUS_LABEL[status],
+        /** O günün kasa farkı (beyan − sistem; eksi açık, artı fazla); kapanış gönderilmediyse boş. */
+        dayDiff: diffOf.get(dayKey(e.branchId, dayOf(e.businessDate)))?.diff ?? null,
       };
     });
-    return { range, items };
+    return { range, items, byClosing };
   }
 
   /** Kasadan ödenen giderler (kasa kapanışına giren giderler): gider, tutar, tarih. */
   closingExpenses(access: Access, q: RangeQueryDto) {
     requireAny(access, ['FINANCE_VIEW']);
     return this.db.run(access, async (tx) => {
-      const { range, items } = await this.closingExpenseRows(tx, access, q);
+      const { range, items, byClosing } = await this.closingExpenseRows(tx, access, q);
       const byCategory = new Map<string, { name: string; amount: number; count: number }>();
       for (const i of items) {
         const c = byCategory.get(i.categoryName) ?? { name: i.categoryName, amount: 0, count: 0 };
@@ -494,13 +610,28 @@ export class FinanceReportsService {
         c.count++;
         byCategory.set(i.categoryName, c);
       }
+      // t-rapor2: açıklamaya göre dağılım (büyük/küçük harf ve boşluk farkı birleşir; açıklamasız ayrı satır).
+      const byDescription = new Map<string, { name: string; amount: number; count: number; categories: Set<string> }>();
+      for (const i of items) {
+        const text = (i.description ?? '').trim().replace(/\s+/g, ' ');
+        const key = text ? text.toLocaleLowerCase('tr') : '';
+        const d = byDescription.get(key) ?? { name: text || 'Açıklama yok', amount: 0, count: 0, categories: new Set<string>() };
+        d.amount += i.amount;
+        d.count++;
+        d.categories.add(i.categoryName);
+        byDescription.set(key, d);
+      }
       const total = items.reduce((a, i) => a + i.amount, 0);
       return {
         from: range.from,
         to: range.to,
         items,
-        total: { amount: total, count: items.length },
+        total: { amount: total, count: items.length, shortage: byClosing.reduce((a, c) => a + c.shortage, 0), surplus: byClosing.reduce((a, c) => a + c.surplus, 0) },
+        byClosing,
         byCategory: [...byCategory.values()].sort((a, b) => b.amount - a.amount).map((c) => ({ ...c, sharePct: ratioPct(c.amount, total) ?? 0 })),
+        byDescription: [...byDescription.values()]
+          .sort((a, b) => b.amount - a.amount)
+          .map((d) => ({ name: d.name, amount: d.amount, count: d.count, categories: [...d.categories].sort((a, b) => a.localeCompare(b, 'tr')), sharePct: ratioPct(d.amount, total) ?? 0 })),
       };
     });
   }
@@ -518,6 +649,7 @@ export class FinanceReportsService {
       { header: 'Tutar (TL)', value: (r) => r.amount / 100 },
       { header: 'Giren', value: (r) => r.createdByName },
       { header: 'Kasa kapanışı', value: (r) => r.closingStatusLabel },
+      { header: 'Günün kasa farkı (TL)', value: (r) => (r.dayDiff === null ? '' : r.dayDiff / 100) },
     ];
     const rows = [...items].reverse();
     return exportFile(q.format, `kasa-kapanis-giderleri-${range.from}_${range.to}`, 'Kasa giderleri', columns, rows, { from: range.from, to: range.to, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: rows.length });

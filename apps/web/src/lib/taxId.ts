@@ -1,12 +1,13 @@
 import { isValidTckn, isValidVkn } from '../pages/panel/businessInsights';
+import { tx } from '../i18n';
 
 const messages = {
-  EMPTY: 'Vergi veya T.C. kimlik numarasını girin.',
-  NON_DIGIT: 'Numarada yalnızca rakam, boşluk ve tire kullanın.',
-  INVALID_LENGTH: 'Vergi numarası 10, T.C. kimlik numarası 11 haneli olmalı.',
-  TCKN_LEADING_ZERO: 'T.C. kimlik numarası 0 ile başlayamaz.',
-  VKN_CHECKSUM: 'Vergi numarasının denetim hanesi tutmuyor. Rakamları kontrol edin.',
-  TCKN_CHECKSUM: 'T.C. kimlik numarasının denetim haneleri tutmuyor. Rakamları kontrol edin.',
+  EMPTY: tx('Vergi veya T.C. kimlik numarasını girin.'),
+  NON_DIGIT: tx('Numarada yalnızca rakam, boşluk ve tire kullanın.'),
+  INVALID_LENGTH: tx('Vergi numarası 10, T.C. kimlik numarası 11 haneli olmalı.'),
+  TCKN_LEADING_ZERO: tx('T.C. kimlik numarası 0 ile başlayamaz.'),
+  VKN_CHECKSUM: tx('Vergi numarasının denetim hanesi tutmuyor. Rakamları kontrol edin.'),
+  TCKN_CHECKSUM: tx('T.C. kimlik numarasının denetim haneleri tutmuyor. Rakamları kontrol edin.'),
 };
 
 export type TaxIdReason = keyof typeof messages;
@@ -16,7 +17,7 @@ export type TaxIdResult =
   | { ok: false; reason: TaxIdReason; message: string };
 
 function invalid(reason: TaxIdReason): TaxIdResult {
-  return { ok: false, reason, message: messages[reason] };
+  return { ok: false, reason, message: messages[reason] }; // i18n-ignore: yalnız satış ekranında (pages/pos/FiscalTools) gösterilir; o ekran kendi dil altyapısını kullanır
 }
 
 /** Cari ve fatura müşterisi için yalnız boşluk ve tireyi ayraç kabul eder. */

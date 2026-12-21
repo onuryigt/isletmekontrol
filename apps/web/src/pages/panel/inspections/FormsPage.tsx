@@ -47,6 +47,8 @@ import { fmtDateTime } from '../../../lib/format';
 import { type Form, INSPECTION_INVALIDATE, type InspectionMeta, pctText, type Question, ruleSummary, useForm, useForms, useInspectionMeta, useQuestions } from '../../../lib/inspections';
 import { useAccountMutation } from '../../../lib/queries';
 import { InspectionTabs, numCell, SearchField, SortCell, sortRows, useSort, useUrlParam } from './common';
+import { SurveySummaryDialog } from './SurveySummaryDialog';
+import { t as translate } from '../../../i18n';
 
 interface FormDraft {
   name: string;
@@ -56,16 +58,18 @@ interface FormDraft {
   businessIds: string[];
   autoTasks: boolean;
   taskDueDays: string;
+  /** u-personel: personelin vardiya başında doldurduğu günlük evet/hayır anketi. */
+  dailySurvey?: boolean;
 }
 
 export function formErrors(d: FormDraft): Partial<Record<keyof FormDraft, string>> {
   const e: Partial<Record<keyof FormDraft, string>> = {};
-  if (d.name.trim().length < 2) e.name = 'Form adı en az 2 karakter olmalı.';
-  if (d.questionIds.length === 0) e.questionIds = 'Forma en az bir soru ekleyin.';
+  if (d.name.trim().length < 2) e.name = translate('Form adı en az 2 karakter olmalı.');
+  if (d.questionIds.length === 0) e.questionIds = translate('Forma en az bir soru ekleyin.');
   const p = Number(d.passPct);
-  if (!Number.isInteger(p) || p < 1 || p > 100) e.passPct = 'Eşik 1 ile 100 arasında tam sayı olmalı.';
+  if (!Number.isInteger(p) || p < 1 || p > 100) e.passPct = translate('Eşik 1 ile 100 arasında tam sayı olmalı.');
   const t = Number(d.taskDueDays);
-  if (!Number.isInteger(t) || t < 0 || t > 60) e.taskDueDays = 'Süre 0 ile 60 gün arasında olmalı.';
+  if (!Number.isInteger(t) || t < 0 || t > 60) e.taskDueDays = translate('Süre 0 ile 60 gün arasında olmalı.');
   return e;
 }
 
@@ -87,11 +91,15 @@ function FormDialogBody({ meta, form, bank, onClose }: { meta: InspectionMeta; f
     businessIds: form?.businessIds ?? [],
     autoTasks: form?.autoTasks ?? true,
     taskDueDays: String(form?.taskDueDays ?? 3),
+    dailySurvey: form?.dailySurvey ?? false,
   });
   const [touched, setTouched] = useState(false);
   const [pickQ, setPickQ] = useState('');
   const set = <K extends keyof FormDraft>(k: K, v: FormDraft[K]) => setD((x) => ({ ...x, [k]: v }));
   const errors = formErrors(d);
+  // Günlük anket yalnız evet/hayır sorularıyla kurulur (sunucu da zorlar).
+  const nonYesNo = d.dailySurvey ? d.questionIds.map((id) => bank.find((q) => q.id === id)).filter((q) => q && q.answerType !== 'YES_NO').length : 0;
+  if (nonYesNo) errors.dailySurvey = translate('Günlük ankette yalnız evet/hayır soruları olabilir; {nonYesNo} soruyu çıkarın.', { nonYesNo });
   const valid = Object.keys(errors).length === 0;
   const byId = useMemo(() => new Map(bank.map((q) => [q.id, q])), [bank]);
   const chosen = d.questionIds.map((id) => byId.get(id)).filter((q): q is Question => !!q);
@@ -119,31 +127,32 @@ function FormDialogBody({ meta, form, bank, onClose }: { meta: InspectionMeta; f
         businessIds: d.businessIds,
         autoTasks: d.autoTasks,
         taskDueDays: Number(d.taskDueDays),
+        dailySurvey: !!d.dailySurvey,
       },
       { onSuccess: onClose },
     );
   };
   const show = (k: keyof FormDraft) => (touched ? errors[k] : undefined);
-  const sectionsAvailable = [...new Map(available.map((q) => [q.sectionId, q.sectionName ?? 'Bölümsüz'])).entries()];
+  const sectionsAvailable = [...new Map(available.map((q) => [q.sectionId, q.sectionName ?? translate('Bölümsüz')])).entries()];
   return (
     <Dialog open onClose={onClose} maxWidth="lg" fullWidth>
-      <DialogTitle>{form ? 'Formu düzenle' : 'Yeni denetim formu'}</DialogTitle>
+      <DialogTitle>{form ? translate('Formu düzenle') : translate('Yeni denetim formu')}</DialogTitle>
       <DialogContent>
         <Grid container spacing={2} sx={{ mt: 0 }}>
           <Grid size={{ xs: 12, md: 4 }}>
             <Stack spacing={2}>
-              {form && form.completedCount > 0 && <Alert severity="info">Değişiklikler yalnız bundan sonra açılan denetimlere yansır; tamamlanmış {form.completedCount} denetim olduğu gibi kalır.</Alert>}
-              <TextField size="small" label="Form adı" value={d.name} onChange={(e) => set('name', e.target.value)} required fullWidth autoFocus error={!!show('name')} helperText={show('name')} slotProps={{ htmlInput: { maxLength: 80 } }} />
-              <TextField size="small" label="Açıklama" value={d.description} onChange={(e) => set('description', e.target.value)} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
+              {form && form.completedCount > 0 && <Alert severity="info">{translate('Değişiklikler yalnız bundan sonra açılan denetimlere yansır; tamamlanmış {n} denetim olduğu gibi kalır.', { n: form.completedCount })}</Alert>}
+              <TextField size="small" label={translate('Form adı')} value={d.name} onChange={(e) => set('name', e.target.value)} required fullWidth autoFocus error={!!show('name')} helperText={show('name')} slotProps={{ htmlInput: { maxLength: 80 } }} />
+              <TextField size="small" label={translate('Açıklama')} value={d.description} onChange={(e) => set('description', e.target.value)} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
               <TextField
                 size="small"
                 type="number"
-                label="Geçme eşiği (%)"
+                label={translate('Geçme eşiği (%)')}
                 value={d.passPct}
                 onChange={(e) => set('passPct', e.target.value)}
                 fullWidth
                 error={!!show('passPct')}
-                helperText={show('passPct') ?? 'Puan bu eşiğin altındaysa ya da kritik bir soru uygunsuzsa denetim kalır.'}
+                helperText={show('passPct') ?? translate('Puan bu eşiğin altındaysa ya da kritik bir soru uygunsuzsa denetim kalır.')}
                 slotProps={{ htmlInput: { min: 1, max: 100 } }}
               />
               <Autocomplete
@@ -153,30 +162,39 @@ function FormDialogBody({ meta, form, bank, onClose }: { meta: InspectionMeta; f
                 getOptionLabel={(b) => b.name}
                 value={meta.businesses.filter((b) => d.businessIds.includes(b.id))}
                 onChange={(_, v) => set('businessIds', v.map((b) => b.id))}
-                renderInput={(p) => <TextField {...p} label="İşletmeler" helperText="Boş bırakılırsa bütün işletmelerde kullanılır." />}
+                renderInput={(p) => <TextField {...p} label={translate('İşletmeler')} helperText={translate('Boş bırakılırsa bütün işletmelerde kullanılır.')} />}
               />
-              <FormControlLabel control={<Switch checked={d.autoTasks} onChange={(e) => set('autoTasks', e.target.checked)} />} label="Uygunsuz maddeler için şubeye otomatik düzeltici görev aç" />
+              <FormControlLabel control={<Switch checked={d.autoTasks} onChange={(e) => set('autoTasks', e.target.checked)} />} label={translate('Uygunsuz maddeler için şubeye otomatik düzeltici görev aç')} />
               <TextField
                 size="small"
                 type="number"
-                label="Görev süresi (gün)"
+                label={translate('Görev süresi (gün)')}
                 value={d.taskDueDays}
                 onChange={(e) => set('taskDueDays', e.target.value)}
                 fullWidth
                 error={!!show('taskDueDays')}
-                helperText={show('taskDueDays') ?? 'Düzeltici görevin son günü, denetim gününden bu kadar sonra. 0 aynı gün demektir.'}
+                helperText={show('taskDueDays') ?? translate('Düzeltici görevin son günü, denetim gününden bu kadar sonra. 0 aynı gün demektir.')}
                 slotProps={{ htmlInput: { min: 0, max: 60 } }}
               />
+              <FormControlLabel
+                control={<Switch checked={!!d.dailySurvey} onChange={(e) => set('dailySurvey', e.target.checked)} />}
+                label={translate('Günlük anket: personel vardiya başında telefonundan doldurur')}
+              />
+              {d.dailySurvey && (
+                <Alert severity={errors.dailySurvey ? 'error' : 'info'}>
+                  {errors.dailySurvey ?? translate('Yalnız evet/hayır soruları. Formun işletmelerindeki personel her gün bir kez doldurur; sonuçlar tarih başına evet yüzdesiyle görünür.')}
+                </Alert>
+              )}
               <Card variant="outlined" sx={{ p: 1.5 }}>
                 <Typography variant="body2">
-                  {chosen.length} soru · toplam ağırlık {weight} · {critical} kritik
+                  {translate('{n} soru · toplam ağırlık {agirlik} · {kritik} kritik', { n: chosen.length, agirlik: weight, kritik: critical })}
                 </Typography>
               </Card>
             </Stack>
           </Grid>
           <Grid size={{ xs: 12, md: 4 }}>
             <Typography variant="subtitle2" sx={{ mb: 1 }}>
-              Formdaki sorular
+              {translate('Formdaki sorular')}
             </Typography>
             {show('questionIds') && (
               <Alert severity="error" sx={{ mb: 1 }}>
@@ -185,30 +203,30 @@ function FormDialogBody({ meta, form, bank, onClose }: { meta: InspectionMeta; f
             )}
             {chosen.length === 0 ? (
               <Typography variant="body2" color="text.secondary">
-                Sağdaki listeden soru ekleyin.
+                {translate('Sağdaki listeden soru ekleyin.')}
               </Typography>
             ) : (
-              <List dense aria-label="Formdaki sorular" sx={{ maxHeight: 460, overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: 1 }}>
+              <List dense aria-label={translate('Formdaki sorular')} sx={{ maxHeight: 460, overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: 1 }}>
                 {chosen.map((q, i) => (
                   <ListItem
                     key={q.id}
                     divider
                     secondaryAction={
                       <Stack direction="row">
-                        <IconButton size="small" aria-label={`${i + 1}. soruyu yukarı taşı`} disabled={i === 0} onClick={() => move(i, -1)}>
+                        <IconButton size="small" aria-label={translate('{n}. soruyu yukarı taşı', { n: i + 1 })} disabled={i === 0} onClick={() => move(i, -1)}>
                           <ArrowUpIcon fontSize="inherit" />
                         </IconButton>
-                        <IconButton size="small" aria-label={`${i + 1}. soruyu aşağı taşı`} disabled={i === chosen.length - 1} onClick={() => move(i, 1)}>
+                        <IconButton size="small" aria-label={translate('{n}. soruyu aşağı taşı', { n: i + 1 })} disabled={i === chosen.length - 1} onClick={() => move(i, 1)}>
                           <ArrowDownIcon fontSize="inherit" />
                         </IconButton>
-                        <IconButton size="small" aria-label={`${i + 1}. soruyu formdan çıkar`} onClick={() => set('questionIds', d.questionIds.filter((x) => x !== q.id))}>
+                        <IconButton size="small" aria-label={translate('{n}. soruyu formdan çıkar', { n: i + 1 })} onClick={() => set('questionIds', d.questionIds.filter((x) => x !== q.id))}>
                           <CloseIcon fontSize="inherit" />
                         </IconButton>
                       </Stack>
                     }
                     sx={{ pr: 13 }}
                   >
-                    <ListItemText primary={`${i + 1}. ${q.text}`} secondary={`${q.sectionName ?? 'Bölümsüz'} · ${ruleSummary(q)}`} />
+                    <ListItemText primary={`${i + 1}. ${q.text}`} secondary={`${q.sectionName ?? translate('Bölümsüz')} · ${ruleSummary(q)}`} />
                   </ListItem>
                 ))}
               </List>
@@ -216,11 +234,11 @@ function FormDialogBody({ meta, form, bank, onClose }: { meta: InspectionMeta; f
           </Grid>
           <Grid size={{ xs: 12, md: 4 }}>
             <Typography variant="subtitle2" sx={{ mb: 1 }}>
-              Soru bankası
+              {translate('Soru bankası')}
             </Typography>
-            <SearchField value={pickQ} onChange={setPickQ} placeholder="Bankada ara" />
+            <SearchField value={pickQ} onChange={setPickQ} placeholder={translate('Bankada ara')} />
             {sectionsAvailable.length > 0 && (
-              <TextField select size="small" label="Bölümü topluca ekle" value="" onChange={(e) => addSection(e.target.value === 'none' ? null : e.target.value)} fullWidth sx={{ mt: 1 }}>
+              <TextField select size="small" label={translate('Bölümü topluca ekle')} value="" onChange={(e) => addSection(e.target.value === 'none' ? null : e.target.value)} fullWidth sx={{ mt: 1 }}>
                 {sectionsAvailable.map(([id, name]) => (
                   <MenuItem key={id ?? 'none'} value={id ?? 'none'}>
                     {name}
@@ -228,7 +246,7 @@ function FormDialogBody({ meta, form, bank, onClose }: { meta: InspectionMeta; f
                 ))}
               </TextField>
             )}
-            <List dense aria-label="Eklenebilecek sorular" sx={{ maxHeight: 400, overflow: 'auto', mt: 1 }}>
+            <List dense aria-label={translate('Eklenebilecek sorular')} sx={{ maxHeight: 400, overflow: 'auto', mt: 1 }}>
               {available.map((q) => (
                 <ListItem key={q.id} disablePadding>
                   <FormControlLabel
@@ -238,7 +256,7 @@ function FormDialogBody({ meta, form, bank, onClose }: { meta: InspectionMeta; f
                       <Box>
                         <Typography variant="body2">{q.text}</Typography>
                         <Typography variant="caption" color="text.secondary">
-                          {q.sectionName ?? 'Bölümsüz'} · {ruleSummary(q)}
+                          {q.sectionName ?? translate('Bölümsüz')} · {ruleSummary(q)}
                         </Typography>
                       </Box>
                     }
@@ -247,7 +265,7 @@ function FormDialogBody({ meta, form, bank, onClose }: { meta: InspectionMeta; f
               ))}
               {available.length === 0 && (
                 <Typography variant="body2" color="text.secondary">
-                  {bank.length === 0 ? 'Soru bankası boş. Önce soru bankasına soru ekleyin.' : 'Eklenecek başka soru yok.'}
+                  {bank.length === 0 ? translate('Soru bankası boş. Önce soru bankasına soru ekleyin.') : translate('Eklenecek başka soru yok.')}
                 </Typography>
               )}
             </List>
@@ -256,9 +274,9 @@ function FormDialogBody({ meta, form, bank, onClose }: { meta: InspectionMeta; f
         <ErrorAlert error={save.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending || (touched && !valid)}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -277,6 +295,7 @@ export function FormsPage() {
   const [sort, onSort] = useSort<SortKey>(SORT_KEYS, { key: 'name', dir: 'asc' });
   const [edit, setEdit] = useState<string | null | 'new'>(null);
   const [archiving, setArchiving] = useState<Form | null>(null);
+  const [survey, setSurvey] = useState<Form | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const archive = useAccountMutation((api, v: { id: string; archived: boolean }) => api.post<{ ok: true; schedulesArchived: number }>(`/inspections/forms/${v.id}/${v.archived ? 'archive' : 'restore'}`), INSPECTION_INVALIDATE);
   const duplicate = useAccountMutation((api, id: string) => api.post<Form>(`/inspections/forms/${id}/duplicate`), INSPECTION_INVALIDATE);
@@ -310,12 +329,12 @@ export function FormsPage() {
   return (
     <>
       <PageHeader
-        title="Denetim formları"
-        subtitle="Her form soru bankasından seçilen soruların sıralı listesidir. Denetim açılırken sorular o anki halleriyle kopyalanır."
+        title={translate('Denetim formları')}
+        subtitle={translate('Her form soru bankasından seçilen soruların sıralı listesidir. Denetim açılırken sorular o anki halleriyle kopyalanır.')}
         action={
           canEdit ? (
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEdit('new')}>
-              Yeni form
+              {translate('Yeni form')}
             </Button>
           ) : undefined
         }
@@ -327,46 +346,46 @@ export function FormsPage() {
         </Alert>
       )}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} justifyContent="space-between" sx={{ mb: 1 }}>
-        <Tabs value={archivedTab ? 'arsiv' : ''} onChange={(_, v: string) => setTab(v)}>
-          <Tab value="" label={`Etkin (${forms.data.items.filter((f) => !f.archived).length})`} />
-          <Tab value="arsiv" label={`Arşiv (${forms.data.items.filter((f) => f.archived).length})`} />
+        <Tabs data-tour="i-denetim-form-durum" value={archivedTab ? 'arsiv' : ''} onChange={(_, v: string) => setTab(v)}>
+          <Tab value="" label={translate('Etkin ({length})', { length: forms.data.items.filter((f) => !f.archived).length })} />
+          <Tab value="arsiv" label={translate('Arşiv ({length})', { length: forms.data.items.filter((f) => f.archived).length })} />
         </Tabs>
-        <SearchField value={q} onChange={setQ} placeholder="Form ara" />
+        <SearchField value={q} onChange={setQ} placeholder={translate('Form ara')} />
       </Stack>
       <ErrorAlert error={duplicate.error ?? (archiving ? null : archive.error)} />
       {rows.length === 0 ? (
         <EmptyState
-          title={archivedTab ? 'Arşivde form yok' : q ? 'Aramaya uyan form yok' : 'Henüz denetim formu yok'}
-          text={archivedTab || q ? undefined : 'Önce soru bankasına soruları ekleyin, sonra bir form oluşturup soruları seçin.'}
+          title={archivedTab ? translate('Arşivde form yok') : q ? translate('Aramaya uyan form yok') : translate('Henüz denetim formu yok')}
+          text={archivedTab || q ? undefined : translate('Önce soru bankasına soruları ekleyin, sonra bir form oluşturup soruları seçin.')}
         />
       ) : (
         <TableContainer component={Card}>
-          <Table size="small" aria-label="Formlar">
+          <Table size="small" aria-label={translate('Formlar')}>
             <TableHead>
               <TableRow>
                 <SortCell id="name" sort={sort} onSort={onSort}>
-                  Form
+                  {translate('Form')}
                 </SortCell>
                 <SortCell id="questions" sort={sort} onSort={onSort} align="right">
-                  Soru
+                  {translate('Soru')}
                 </SortCell>
                 <SortCell id="weight" sort={sort} onSort={onSort} align="right">
-                  Ağırlık
+                  {translate('Ağırlık')}
                 </SortCell>
                 <SortCell id="pass" sort={sort} onSort={onSort} align="right">
-                  Eşik
+                  {translate('Eşik')}
                 </SortCell>
-                <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>İşletme</TableCell>
+                <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>{translate('İşletme')}</TableCell>
                 <SortCell id="completed" sort={sort} onSort={onSort} align="right">
-                  Denetim
+                  {translate('Denetim')}
                 </SortCell>
                 <SortCell id="avg" sort={sort} onSort={onSort} align="right">
-                  Ortalama
+                  {translate('Ortalama')}
                 </SortCell>
                 <SortCell id="last" sort={sort} onSort={onSort} sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                  Son denetim
+                  {translate('Son denetim')}
                 </SortCell>
-                {canEdit && <TableCell align="right">İşlem</TableCell>}
+                {canEdit && <TableCell align="right">{translate('İşlem|eylem')}</TableCell>}
               </TableRow>
             </TableHead>
             <TableBody>
@@ -377,10 +396,16 @@ export function FormsPage() {
                       {f.name}
                     </Typography>
                     <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
-                      {f.criticalCount > 0 && <StatusBadge status="critical" label={`${f.criticalCount} kritik`} />}
-                      {f.autoTasks && <StatusBadge status="info" label="Otomatik görev" />}
-                      {f.scheduleCount > 0 && <StatusBadge status="ontrack" label={`${f.scheduleCount} plan`} />}
-                      {f.archivedQuestionCount > 0 && <StatusBadge status="behind" label={`${f.archivedQuestionCount} arşivli soru atlanır`} />}
+                      {f.criticalCount > 0 && <StatusBadge status="critical" label={translate('{criticalCount} kritik', { criticalCount: f.criticalCount })} />}
+                      {f.autoTasks && <StatusBadge status="info" label={translate('Otomatik görev')} />}
+                      {f.dailySurvey && <StatusBadge status="ontrack" label={translate('Günlük anket')} />}
+                      {f.dailySurvey && (
+                        <Button size="small" onClick={() => setSurvey(f)} aria-label={translate('{name} anket sonuçları', { name: f.name })}>
+                          {translate('Anket sonuçları')}
+                        </Button>
+                      )}
+                      {f.scheduleCount > 0 && <StatusBadge status="ontrack" label={translate('{scheduleCount} plan', { scheduleCount: f.scheduleCount })} />}
+                      {f.archivedQuestionCount > 0 && <StatusBadge status="behind" label={translate('{archivedQuestionCount} arşivli soru atlanır', { archivedQuestionCount: f.archivedQuestionCount })} />}
                       {f.description && (
                         <Typography variant="caption" color="text.secondary">
                           {f.description}
@@ -397,7 +422,7 @@ export function FormsPage() {
                   <TableCell align="right" sx={numCell}>
                     %{f.passPct}
                   </TableCell>
-                  <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>{f.businessNames.length ? f.businessNames.join(', ') : 'Tümü'}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>{f.businessNames.length ? f.businessNames.join(', ') : translate('Tümü')}</TableCell>
                   <TableCell align="right" sx={numCell}>
                     {f.completedCount}
                   </TableCell>
@@ -408,19 +433,19 @@ export function FormsPage() {
                   {canEdit && (
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                       {f.archived ? (
-                        <Button size="small" onClick={() => archive.mutate({ id: f.id, archived: false }, { onSuccess: () => setNotice(`"${f.name}" arşivden çıkarıldı. Planları ayrıca geri almanız gerekir.`) })}>
-                          Geri al
+                        <Button size="small" onClick={() => archive.mutate({ id: f.id, archived: false }, { onSuccess: () => setNotice(translate('"{name}" arşivden çıkarıldı. Planları ayrıca geri almanız gerekir.', { name: f.name })) })}>
+                          {translate('Geri al|arşiv')}
                         </Button>
                       ) : (
                         <>
                           <Button size="small" onClick={() => setEdit(f.id)}>
-                            Düzenle
+                            {translate('Düzenle')}
                           </Button>
-                          <Button size="small" disabled={duplicate.isPending} onClick={() => duplicate.mutate(f.id, { onSuccess: (c) => setNotice(`"${c.name}" oluşturuldu.`) })}>
-                            Kopyala
+                          <Button size="small" disabled={duplicate.isPending} onClick={() => duplicate.mutate(f.id, { onSuccess: (c) => setNotice(translate('"{name}" oluşturuldu.', { name: c.name })) })}>
+                            {translate('Kopyala')}
                           </Button>
                           <Button size="small" onClick={() => setArchiving(f)}>
-                            Arşivle
+                            {translate('Arşivle')}
                           </Button>
                         </>
                       )}
@@ -433,15 +458,18 @@ export function FormsPage() {
         </TableContainer>
       )}
       {edit && <FormDialog meta={meta.data} formId={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
+      {survey && <SurveySummaryDialog form={survey} branches={meta.data.branches} onClose={() => setSurvey(null)} />}
       <ConfirmDialog
         open={!!archiving}
-        title="Form arşivlensin mi?"
+        title={translate('Form arşivlensin mi?')}
         text={
           archiving
-            ? `"${archiving.name}" ile yeni denetim açılamaz.${archiving.scheduleCount ? ` Formun ${archiving.scheduleCount} planı da durdurulur.` : ''} Açık denetimler ve geçmiş sonuçlar yerinde kalır. Arşiv sekmesinden geri alınabilir.`
+            ? archiving.scheduleCount
+              ? translate('"{name}" ile yeni denetim açılamaz. Formun {n} planı da durdurulur. Açık denetimler ve geçmiş sonuçlar yerinde kalır. Arşiv sekmesinden geri alınabilir.', { name: archiving.name, n: archiving.scheduleCount })
+              : translate('"{name}" ile yeni denetim açılamaz. Açık denetimler ve geçmiş sonuçlar yerinde kalır. Arşiv sekmesinden geri alınabilir.', { name: archiving.name })
             : ''
         }
-        confirmLabel="Arşivle"
+        confirmLabel={translate('Arşivle')}
         busy={archive.isPending}
         error={archive.error}
         onConfirm={() =>
@@ -450,7 +478,7 @@ export function FormsPage() {
             { id: archiving.id, archived: true },
             {
               onSuccess: (r) => {
-                setNotice(`"${archiving.name}" arşivlendi.${r.schedulesArchived ? ` ${r.schedulesArchived} plan durduruldu.` : ''}`);
+                setNotice(r.schedulesArchived ? translate('"{name}" arşivlendi. {n} plan durduruldu.', { name: archiving.name, n: r.schedulesArchived }) : translate('"{name}" arşivlendi.', { name: archiving.name }));
                 setArchiving(null);
               },
             },

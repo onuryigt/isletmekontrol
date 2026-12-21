@@ -45,6 +45,7 @@ import { daysLeftText, DOCUMENT_INVALIDATE, DOCUMENT_STATUS, fileSizeText, useDo
 import { useAccountMutation } from '../../../lib/queries';
 import { useAccess, useSession } from '../../../lib/session';
 import { type PersonTabProps, TabToolbar } from './parts';
+import { t as translate } from '../../../i18n';
 
 export const DOCUMENT_FILE_ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf';
 export const DOCUMENT_TYPES_PATH = '/panel/belgeler?sekme=turler';
@@ -65,7 +66,7 @@ export function DocumentsTab({ id, card }: PersonTabProps) {
       <TabToolbar
         summary={
           docs.data
-            ? [`${list.length} belge`, expired ? `${expired} süresi dolmuş` : '', expiring ? `${expiring} süresi yaklaşıyor` : '', missing.length ? `${missing.length} zorunlu belge eksik` : '']
+            ? [translate('{n} belge', { n: list.length }), expired ? translate('{n} süresi dolmuş', { n: expired }) : '', expiring ? translate('{n} süresi yaklaşıyor', { n: expiring }) : '', missing.length ? translate('{n} zorunlu belge eksik', { n: missing.length }) : '']
                 .filter(Boolean)
                 .join(' · ')
             : undefined
@@ -73,7 +74,7 @@ export function DocumentsTab({ id, card }: PersonTabProps) {
       >
         {canManage && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing({ typeId: '' })}>
-            Belge ekle
+            {translate('Belge ekle')}
           </Button>
         )}
       </TabToolbar>
@@ -81,13 +82,13 @@ export function DocumentsTab({ id, card }: PersonTabProps) {
       {missing.length > 0 && (
         <Alert severity="warning" sx={{ mb: 2 }}>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
-            Zorunlu belgeler eksik
+            {translate('Zorunlu belgeler eksik')}
           </Typography>
           <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1, mt: 0.75 }}>
             {missing.map((m) =>
               canManage ? (
                 <Button key={m.typeId} size="small" variant="outlined" color="inherit" onClick={() => setEditing({ typeId: m.typeId })}>
-                  {m.typeName} ekle
+                  {translate('{tur} ekle', { tur: m.typeName })}
                 </Button>
               ) : (
                 <Typography key={m.typeId} variant="body2">
@@ -103,12 +104,12 @@ export function DocumentsTab({ id, card }: PersonTabProps) {
       ) : list.length === 0 ? (
         <Card>
           <EmptyState
-            title="Belge eklenmemiş"
-            text="Hijyen belgesi, ehliyet, sertifika gibi belgeleri bitiş tarihleriyle ekleyin; süresi yaklaşınca haber veririz."
+            title={translate('Belge eklenmemiş')}
+            text={translate('Hijyen belgesi, ehliyet, sertifika gibi belgeleri bitiş tarihleriyle ekleyin; süresi yaklaşınca haber veririz.')}
             action={
               canManage && (
                 <Button variant="outlined" onClick={() => setEditing({ typeId: '' })}>
-                  Belge ekle
+                  {translate('Belge ekle')}
                 </Button>
               )
             }
@@ -117,15 +118,15 @@ export function DocumentsTab({ id, card }: PersonTabProps) {
       ) : (
         <Card>
           <TableContainer>
-            <Table size="small" aria-label="Belgeler">
+            <Table size="small" aria-label={translate('Belgeler')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Belge</TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Veriliş</TableCell>
-                  <TableCell>Bitiş</TableCell>
-                  <TableCell>Durum</TableCell>
-                  <TableCell>Dosya</TableCell>
-                  {canManage && <TableCell align="right" aria-label="İşlemler" />}
+                  <TableCell>{translate('Belge')}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Veriliş')}</TableCell>
+                  <TableCell>{translate('Bitiş')}</TableCell>
+                  <TableCell>{translate('Durum')}</TableCell>
+                  <TableCell>{translate('Dosya')}</TableCell>
+                  {canManage && <TableCell align="right" aria-label={translate('İşlemler|eylem')} />}
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -144,7 +145,7 @@ export function DocumentsTab({ id, card }: PersonTabProps) {
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' }, whiteSpace: 'nowrap' }}>{d.issuedOn ? fmtDate(d.issuedOn) : ''}</TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{d.expiresOn ? fmtDate(d.expiresOn) : ''}</TableCell>
                     <TableCell>
-                      <StatusBadge status={DOCUMENT_STATUS[d.status].status} label={DOCUMENT_STATUS[d.status].label} />
+                      <StatusBadge status={DOCUMENT_STATUS[d.status].status} label={translate(DOCUMENT_STATUS[d.status].label)} />
                       {d.daysLeft !== null && d.status !== 'VALID' && (
                         <Typography variant="body2" color="text.secondary">
                           {daysLeftText(d.daysLeft)}
@@ -156,13 +157,13 @@ export function DocumentsTab({ id, card }: PersonTabProps) {
                     </TableCell>
                     {canManage && (
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        <Tooltip title="Düzenle">
-                          <IconButton aria-label={`${d.typeName} belgesini düzenle`} onClick={() => setEditing(d)}>
+                        <Tooltip title={translate('Düzenle')}>
+                          <IconButton aria-label={translate('{tur} belgesini düzenle', { tur: d.typeName })} onClick={() => setEditing(d)}>
                             <EditIcon />
                           </IconButton>
                         </Tooltip>
-                        <Tooltip title="Sil">
-                          <IconButton aria-label={`${d.typeName} belgesini sil`} onClick={() => setDeleting(d)}>
+                        <Tooltip title={translate('Sil')}>
+                          <IconButton aria-label={translate('{tur} belgesini sil', { tur: d.typeName })} onClick={() => setDeleting(d)}>
                             <DeleteIcon />
                           </IconButton>
                         </Tooltip>
@@ -187,9 +188,9 @@ export function DocumentsTab({ id, card }: PersonTabProps) {
       )}
       <ConfirmDialog
         open={!!deleting}
-        title="Belge silinsin mi?"
-        text={`${deleting?.typeName} belgesi ve varsa dosyası kalıcı olarak silinir.`}
-        confirmLabel="Sil"
+        title={translate('Belge silinsin mi?')}
+        text={translate('{tur} belgesi ve varsa dosyası kalıcı olarak silinir.', { tur: deleting?.typeName ?? '' })}
+        confirmLabel={translate('Sil')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -238,24 +239,24 @@ export function DocumentFile({ doc, canManage }: { doc: MemberDocument; canManag
     <Box>
       <Stack direction="row" spacing={0.5} alignItems="center" sx={{ flexWrap: 'wrap' }}>
         {doc.hasFile ? (
-          <Button size="small" startIcon={<DownloadIcon />} onClick={() => void download()} disabled={busy} aria-label={`${doc.typeName} dosyasını indir`}>
-            İndir{doc.fileSize ? ` (${fileSizeText(doc.fileSize)})` : ''}
+          <Button size="small" startIcon={<DownloadIcon />} onClick={() => void download()} disabled={busy} aria-label={translate('{tur} dosyasını indir', { tur: doc.typeName })}>
+            {translate('İndir')}{doc.fileSize ? ` (${fileSizeText(doc.fileSize)})` : ''}
           </Button>
         ) : (
           !canManage && (
             <Typography variant="body2" color="text.secondary">
-              Dosya yok
+              {translate('Dosya yok')}
             </Typography>
           )
         )}
         {canManage && (
           <>
-            <Button size="small" startIcon={<AttachFileIcon />} onClick={() => input.current?.click()} disabled={upload.isPending} aria-label={`${doc.typeName} için dosya ${doc.hasFile ? 'değiştir' : 'yükle'}`}>
-              {doc.hasFile ? 'Değiştir' : 'Dosya yükle'}
+            <Button size="small" startIcon={<AttachFileIcon />} onClick={() => input.current?.click()} disabled={upload.isPending} aria-label={(doc.hasFile ? translate('{tur} için dosya değiştir', { tur: doc.typeName }) : translate('{tur} için dosya yükle', { tur: doc.typeName }))}>
+              {doc.hasFile ? translate('Değiştir') : translate('Dosya yükle')}
             </Button>
             {doc.hasFile && (
-              <Button size="small" color="error" onClick={() => removeFile.mutate()} disabled={removeFile.isPending} aria-label={`${doc.typeName} dosyasını kaldır`}>
-                Kaldır
+              <Button size="small" color="error" onClick={() => removeFile.mutate()} disabled={removeFile.isPending} aria-label={translate('{tur} dosyasını kaldır', { tur: doc.typeName })}>
+                {translate('Kaldır')}
               </Button>
             )}
             <input ref={input} type="file" hidden accept={DOCUMENT_FILE_ACCEPT} onChange={pick} data-testid={`belge-dosya-${doc.id}`} />
@@ -316,33 +317,33 @@ export function DocumentDialog(props: { membershipId: string; personName: string
   return (
     <Dialog open onClose={props.onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{doc ? 'Belgeyi düzenle' : `${props.personName} için belge ekle`}</DialogTitle>
+        <DialogTitle>{doc ? translate('Belgeyi düzenle') : translate('{kisi} için belge ekle', { kisi: props.personName })}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error ?? types.error} />
           {!!fileError && (
             <Alert severity="warning" sx={{ mb: 2 }}>
-              Belge kaydedildi ama dosya yüklenemedi. Dosyayı belge listesinden yeniden yükleyebilirsiniz.
+              {translate('Belge kaydedildi ama dosya yüklenemedi. Dosyayı belge listesinden yeniden yükleyebilirsiniz.')}
             </Alert>
           )}
           <Stack spacing={2} sx={{ pt: 1 }}>
             {types.data && options.length === 0 ? (
               <Alert severity="info">
-                Henüz belge türü tanımlanmamış.{' '}
+                {translate('Henüz belge türü tanımlanmamış.')}{' '}
                 {can(access, 'PERSONNEL_MANAGE') ? (
                   <Link component={RouterLink} to={DOCUMENT_TYPES_PATH}>
-                    Belge türlerini tanımlayın
+                    {translate('Belge türlerini tanımlayın')}
                   </Link>
                 ) : (
-                  'Belge türlerini hesap yöneticisi tanımlar.'
+                  translate('Belge türlerini hesap yöneticisi tanımlar.')
                 )}
               </Alert>
             ) : (
               <TextField
                 select
-                label="Belge türü"
+                label={translate('Belge türü')}
                 value={options.some((t) => t.id === typeId) ? typeId : ''}
                 onChange={(e) => setTypeId(e.target.value)}
-                helperText={type ? (type.hasExpiry ? `Bitiş tarihi zorunlu. Bitişten ${type.warnDays} gün önce uyarı verilir.` : 'Bu türde bitiş tarihi zorunlu değil.') : undefined}
+                helperText={type ? (type.hasExpiry ? translate('Bitiş tarihi zorunlu. Bitişten {n} gün önce uyarı verilir.', { n: type.warnDays }) : translate('Bu türde bitiş tarihi zorunlu değil.')) : undefined}
               >
                 {options.map((t) => (
                   <MenuItem key={t.id} value={t.id}>
@@ -351,38 +352,38 @@ export function DocumentDialog(props: { membershipId: string; personName: string
                 ))}
               </TextField>
             )}
-            <TextField label="Belge numarası" value={number} onChange={(e) => setNumber(e.target.value)} slotProps={{ htmlInput: { maxLength: 60 } }} />
+            <TextField label={translate('Belge numarası')} value={number} onChange={(e) => setNumber(e.target.value)} slotProps={{ htmlInput: { maxLength: 60 } }} />
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField type="date" label="Veriliş tarihi" value={issuedOn} onChange={(e) => setIssuedOn(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
+              <TextField type="date" label={translate('Veriliş tarihi')} value={issuedOn} onChange={(e) => setIssuedOn(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} fullWidth />
               <TextField
                 type="date"
-                label={needsExpiry ? 'Bitiş tarihi (zorunlu)' : 'Bitiş tarihi'}
+                label={needsExpiry ? translate('Bitiş tarihi (zorunlu)') : translate('Bitiş tarihi')}
                 value={expiresOn}
                 onChange={(e) => setExpiresOn(e.target.value)}
                 error={dateOrder}
-                helperText={dateOrder ? 'Bitiş tarihi verilişten önce olamaz.' : undefined}
+                helperText={dateOrder ? translate('Bitiş tarihi verilişten önce olamaz.') : undefined}
                 slotProps={{ inputLabel: { shrink: true } }}
                 fullWidth
               />
             </Stack>
-            <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
+            <TextField label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
             {!doc && (
               <Box>
                 <Button component="label" startIcon={<AttachFileIcon />} variant="outlined">
-                  {file ? 'Dosyayı değiştir' : 'Dosya ekle (isteğe bağlı)'}
+                  {file ? translate('Dosyayı değiştir') : translate('Dosya ekle (isteğe bağlı)')}
                   <input type="file" hidden accept={DOCUMENT_FILE_ACCEPT} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
                 </Button>
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-                  {file ? `${file.name} (${fileSizeText(file.size)})` : 'Fotoğraf (JPEG, PNG, WebP) ya da PDF.'}
+                  {file ? `${file.name} (${fileSizeText(file.size)})` : translate('Fotoğraf (JPEG, PNG, WebP) ya da PDF.')}
                 </Typography>
               </Box>
             )}
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={props.onClose}>{fileError ? 'Kapat' : 'Vazgeç'}</Button>
+          <Button onClick={props.onClose}>{fileError ? translate('Kapat') : translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !!fileError || !typeId || (needsExpiry && !expiresOn) || dateOrder}>
-            Kaydet
+            {translate('Kaydet')}
           </Button>
         </DialogActions>
       </form>

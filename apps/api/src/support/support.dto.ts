@@ -14,7 +14,20 @@ export const SUPPORT_CATEGORY_LABELS: Record<(typeof SUPPORT_CATEGORIES)[number]
   FEATURE: 'Yeni özellik isteği',
   BILLING: 'Muhasebe ve ödeme',
 };
-export const SUPPORT_STATUS_LABELS: Record<string, string> = { OPEN: 'Açık', ANSWERED: 'Yanıtlandı', CLOSED: 'Kapandı' };
+export const SUPPORT_STATUS_LABELS: Record<string, string> = { OPEN: 'Açık', ANSWERED: 'Yanıtlandı', CLOSED: 'Kapandı', CANCELLED: 'İptal edildi' };
+
+/**
+ * Talep türüne göre hedef ilk yanıt süresi (dakika). Arayüz "hedef aşıldı"
+ * uyarısını buna göre gösterir; platform kutusunda da aynı hedef kullanılır.
+ */
+export const SUPPORT_REPLY_TARGET_MIN: Record<(typeof SUPPORT_CATEGORIES)[number], number> = {
+  URGENT: 60,
+  TECHNICAL: 240,
+  SETUP: 480,
+  BILLING: 480,
+  TRAINING: 1440,
+  FEATURE: 2880,
+};
 
 /** Talebe kendiliğinden eklenen ortam bilgisi (arayüz gönderir; sunucu tarayıcıyı ve hesabı ekler). */
 export class SupportContextDto {
@@ -51,12 +64,12 @@ export class TicketMessageDto {
 }
 
 export class TicketListQueryDto {
-  @IsOptional() @IsIn(['all', 'active', 'open', 'answered', 'closed']) status?: string;
+  @IsOptional() @IsIn(['all', 'active', 'open', 'answered', 'closed', 'cancelled']) status?: string;
 }
 
 export class PlatformTicketQueryDto {
   @IsOptional() @Transform(trimOrUndef) @IsString() @MaxLength(100) q?: string;
-  @IsOptional() @IsIn(['all', 'active', 'open', 'answered', 'closed']) status?: string;
+  @IsOptional() @IsIn(['all', 'active', 'open', 'answered', 'closed', 'cancelled']) status?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) offset?: number;
 }

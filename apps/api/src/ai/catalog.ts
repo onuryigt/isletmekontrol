@@ -29,6 +29,13 @@ export interface ToolMeta {
   match: string[][];
   /** Panelde öne çıkarılan dört sorudan biri mi? */
   featured?: boolean;
+  /**
+   * k5-kapanis (78): tek kayıt arayan araç bir arama metni ister (`q`).
+   * `id`: metinde rakam içeren bir numara geçmeli (fiş, belge numarası);
+   * `name`: anahtar sözcükler çıkarıldıktan sonra bir ad kalmalı (cari).
+   * Bu araçlar hazır soru olarak gösterilmez; serbest metinden ve MCP'den çağrılır.
+   */
+  input?: { kind: 'id' | 'name'; description: string };
 }
 
 export const TOOL_CATALOG: ToolMeta[] = [
@@ -141,7 +148,67 @@ export const TOOL_CATALOG: ToolMeta[] = [
     category: 'FINANCE',
     match: [['vade'], ['fatura'], ['borc'], ['alacak']],
   },
+  {
+    key: 'find_sale',
+    question: 'Numarası verilen fiş ya da adisyon',
+    description: 'Fiş/adisyon numarasıyla tek satış kaydını bulur (şube, tarih, tutar, durum); yalnız satışını görebildiğiniz şubelerde arar.',
+    category: 'SALES',
+    match: [['fis'], ['adisyon']],
+    input: { kind: 'id', description: 'Fiş ya da adisyon numarası (ör. 1234).' },
+  },
+  {
+    key: 'find_invoice',
+    question: 'Numarası verilen fatura',
+    description: 'Belge numarasıyla tek faturayı bulur (cari, tarih, tutar, durum, açık tutar); yalnız görebildiğiniz şubelerin belgelerinde arar.',
+    category: 'FINANCE',
+    match: [['fatura'], ['belge', 'no'], ['belge', 'numara']],
+    input: { kind: 'id', description: 'Fatura belge numarası (ör. ABC2026000000123).' },
+  },
+  {
+    key: 'find_party',
+    question: 'Adı verilen cari kart',
+    description: 'Ad, vergi numarası ya da telefonla cari kartı bulur (borç ve alacak bakiyesi); yalnız görebildiğiniz işletmelerin carilerinde arar.',
+    category: 'FINANCE',
+    match: [['cari'], ['tedarikci'], ['musteri', 'kart']],
+    input: { kind: 'name', description: 'Cari adı, vergi numarası ya da telefon.' },
+  },
 ];
+
+/** Tek kayıt aracının arama metninden atılan sözcükler (sadeleştirilmiş). */
+const QUERY_STOP = new Set(
+  (
+    'cari carisi carinin cariyi cariye carisinin kart karti kartini tedarikci tedarikcisi tedarikciyi tedarikcinin musteri musterisi musteriyi musterinin ' +
+    'fis fisi fisin fisini adisyon adisyonu adisyonun fatura faturasi faturayi faturanin belge belgesi belgeyi no nolu numara numarali numarasi numarali ' +
+    'bul bulur getir goster ac acar mi misin musun nedir ne nasil kadar kac hangi bilgi bilgisi bilgileri durum durumu bakiye bakiyesi borc borcu borclari borcumuz ' +
+    'alacak alacagi alacaklari hesap hesabi ekstre ekstresi detay detayi ayrinti ayrintisi ile ve icin bana lutfen var mi da de ' +
+    'bu su o ay hafta bugun dun yarin gecen toplam tum butun en cok az olan gecmis vadesi vade odenmemis acik liste listesi listele kim kimler hepsi sayisi ' +
+    'cariler carilerin carilere tedarikciler tedarikcilerin musteriler musterilerin borclar alacaklar faturalar fisler adisyonlar'
+  ).split(' '),
+);
+
+/**
+ * k5-kapanis (78): tek kayıt aracının arama metni. `id` türünde metindeki
+ * rakam içeren ilk sözcük; `name` türünde anahtar sözcükler atıldıktan sonra
+ * kalan sözcükler (özgün yazımıyla). Bulunamazsa boş metin.
+ */
+export function toolQuery(key: string, text: string): string {
+  const meta = BY_KEY.get(key);
+  if (!meta?.input) return '';
+  const words = text.split(/\s+/).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter(Boolean);
+  if (meta.input.kind === 'id') {
+    const id = words.find((w) => /\d/.test(w) && !/^\d{1,2}[./:]\d{1,2}([./]\d{2,4})?$/.test(w));
+    // "1234'lu", "1234 nolu": ek kesilir.
+    return (id ?? '').split(/['’]/)[0].slice(0, 60);
+  }
+  const kept = words.filter((w) => {
+    const n = normalizeTr(w.split(/['’]/)[0]);
+    return n.length > 1 && !QUERY_STOP.has(n);
+  });
+  return kept
+    .map((w) => w.split(/['’]/)[0])
+    .join(' ')
+    .slice(0, 80);
+}
 
 export const TOOL_KEYS = TOOL_CATALOG.map((t) => t.key);
 const BY_KEY = new Map(TOOL_CATALOG.map((t) => [t.key, t]));
@@ -179,9 +246,11 @@ export function matchTool(text: string): string | null {
   for (const t of TOOL_CATALOG) if (normalizeTr(t.question) === n) return t.key;
   let best: { key: string; score: number } | null = null;
   for (const t of TOOL_CATALOG) {
+    // k5-kapanis (78): tek kayıt aracı ancak metinde numara/ad varsa eşleşir; varsa daha özgüldür.
+    if (t.input && !toolQuery(t.key, text)) continue;
     for (const group of t.match) {
       if (!group.every((w) => n.includes(w))) continue;
-      const score = group.reduce((a, w) => a + w.length, 0);
+      const score = group.reduce((a, w) => a + w.length, 0) + (t.input ? 2 : 0);
       if (!best || score > best.score) best = { key: t.key, score };
     }
   }

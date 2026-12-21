@@ -30,9 +30,10 @@ import {
   Typography,
 } from '@mui/material';
 import { useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import {
   FINANCE_INVALIDATE,
@@ -53,18 +54,19 @@ import { useAccountMutation } from '../../../lib/queries';
 import { DayField, Documents, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope } from './common';
 import type { LedgerTag } from '../../../lib/ledger';
 import { SupplierField, TagChips, TagFilter, TagPicker } from './ledgerCommon';
+import { t as translate, tx } from '../../../i18n';
 
 /** Sabit gider ayrıntı sayfası (57. aşama). */
 export const recurringCostPath = (id: string) => `/panel/finans/sabit-maliyetler/${id}`;
 
 const SCHEDULES: { value: ScheduleKind; label: string }[] = [
-  { value: 'MONTHLY', label: 'Her ay, belirli günlerde' },
-  { value: 'YEARLY', label: 'Her yıl, belirli tarihlerde' },
-  { value: 'DAILY', label: 'Her gün' },
-  { value: 'NONE', label: 'Takvimsiz (kendim eklerim)' },
+  { value: 'MONTHLY', label: tx('Her ay, belirli günlerde') },
+  { value: 'YEARLY', label: tx('Her yıl, belirli tarihlerde') },
+  { value: 'DAILY', label: tx('Her gün') },
+  { value: 'NONE', label: tx('Takvimsiz (kendim eklerim)') },
 ];
 
-const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const MONTHS = [tx('Ocak'), tx('Şubat'), tx('Mart'), tx('Nisan'), tx('Mayıs'), tx('Haziran'), tx('Temmuz'), tx('Ağustos'), tx('Eylül'), tx('Ekim'), tx('Kasım'), tx('Aralık')];
 
 /** "1, 15" → [1, 15]; geçersizse null. */
 export function parseMonthDays(text: string): number[] | null {
@@ -155,22 +157,22 @@ export function CostDialog({ cost, branches, initialBranch, onClose }: { cost: R
 
   const submit = () => {
     const amount = kurusOf(d.amount);
-    if (!d.branchId) return setError('Şubeyi seçin.');
-    if (!d.categoryId) return setError('Kategoriyi seçin.');
-    if (!d.name.trim()) return setError('Maliyetin adını yazın.');
-    if (!amount) return setError('Tutarı girin.');
+    if (!d.branchId) return setError(translate('Şubeyi seçin.'));
+    if (!d.categoryId) return setError(translate('Kategoriyi seçin.'));
+    if (!d.name.trim()) return setError(translate('Maliyetin adını yazın.'));
+    if (!amount) return setError(translate('Tutarı girin.'));
     let monthDays: number[] = [];
     let yearDates: { month: number; day: number }[] = [];
     if (d.schedule === 'MONTHLY') {
       const parsed = parseMonthDays(d.monthDays);
-      if (!parsed) return setError('Ayın günlerini 1 ile 31 arasında, virgülle ayırarak yazın (ör. 1, 15).');
+      if (!parsed) return setError(translate('Ayın günlerini 1 ile 31 arasında, virgülle ayırarak yazın (ör. 1, 15).'));
       monthDays = parsed;
     }
     if (d.schedule === 'YEARLY') {
       yearDates = d.yearDates.map((y) => ({ month: y.month, day: Number(y.day) }));
-      if (!yearDates.length || yearDates.some((y) => !Number.isInteger(y.day) || y.day < 1 || y.day > 31)) return setError('Yıllık ödeme tarihlerinde günü 1 ile 31 arasında yazın.');
+      if (!yearDates.length || yearDates.some((y) => !Number.isInteger(y.day) || y.day < 1 || y.day > 31)) return setError(translate('Yıllık ödeme tarihlerinde günü 1 ile 31 arasında yazın.'));
     }
-    if (d.endDate && d.endDate < d.startDate) return setError('Bitiş günü başlangıçtan önce olamaz.');
+    if (d.endDate && d.endDate < d.startDate) return setError(translate('Bitiş günü başlangıçtan önce olamaz.'));
     setError(null);
     save.mutate(
       {
@@ -196,12 +198,12 @@ export function CostDialog({ cost, branches, initialBranch, onClose }: { cost: R
 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{cost ? 'Sabit maliyeti düzenle' : 'Sabit maliyet ekle'}</DialogTitle>
+      <DialogTitle>{cost ? translate('Sabit maliyeti düzenle') : translate('Sabit maliyet ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <FinanceBranchSelect branches={cost ? branches : writable} value={d.branchId} onChange={(branchId) => set({ branchId, categoryId: '' })} required fullWidth disabled={!!cost} />
-          <TextField size="small" label="Ad" placeholder="Kira, elektrik, internet…" value={d.name} onChange={(e) => set({ name: e.target.value })} required fullWidth slotProps={{ htmlInput: { maxLength: 80 } }} />
-          <TextField select size="small" label="Kategori" value={options.some((c) => c.id === d.categoryId) ? d.categoryId : ''} onChange={(e) => set({ categoryId: e.target.value })} required fullWidth>
+          <TextField size="small" label={translate('Ad')} placeholder={translate('Kira, elektrik, internet…')} value={d.name} onChange={(e) => set({ name: e.target.value })} required fullWidth slotProps={{ htmlInput: { maxLength: 80 } }} />
+          <TextField select size="small" label={translate('Kategori')} value={options.some((c) => c.id === d.categoryId) ? d.categoryId : ''} onChange={(e) => set({ categoryId: e.target.value })} required fullWidth>
             {options.map((c) => (
               <MenuItem key={c.id} value={c.id}>
                 {c.name}
@@ -209,76 +211,76 @@ export function CostDialog({ cost, branches, initialBranch, onClose }: { cost: R
             ))}
           </TextField>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <MoneyField label="Tutar" value={d.amount} onChange={(amount) => set({ amount })} required fullWidth />
-            <TextField select size="small" label="Tutar türü" value={d.amountType} onChange={(e) => set({ amountType: e.target.value as 'FIXED' | 'VARIABLE' })} fullWidth helperText={d.amountType === 'VARIABLE' ? 'Tutar tahminidir; öderken gerçek tutarı yazarsınız.' : undefined}>
-              <MenuItem value="FIXED">Sabit</MenuItem>
-              <MenuItem value="VARIABLE">Değişken</MenuItem>
+            <MoneyField label={translate('Tutar')} value={d.amount} onChange={(amount) => set({ amount })} required fullWidth />
+            <TextField select size="small" label={translate('Tutar türü')} value={d.amountType} onChange={(e) => set({ amountType: e.target.value as 'FIXED' | 'VARIABLE' })} fullWidth helperText={d.amountType === 'VARIABLE' ? translate('Tutar tahminidir; öderken gerçek tutarı yazarsınız.') : undefined}>
+              <MenuItem value="FIXED">{translate('Sabit')}</MenuItem>
+              <MenuItem value="VARIABLE">{translate('Değişken')}</MenuItem>
             </TextField>
           </Stack>
-          <TextField select size="small" label="Ödeme takvimi" value={d.schedule} onChange={(e) => set({ schedule: e.target.value as ScheduleKind })} fullWidth>
+          <TextField select size="small" label={translate('Ödeme takvimi')} value={d.schedule} onChange={(e) => set({ schedule: e.target.value as ScheduleKind })} fullWidth>
             {SCHEDULES.map((s) => (
               <MenuItem key={s.value} value={s.value}>
-                {s.label}
+                {translate(s.label)}
               </MenuItem>
             ))}
           </TextField>
           {d.schedule === 'MONTHLY' && (
             <TextField
               size="small"
-              label="Ayın günleri"
+              label={translate('Ayın günleri')}
               value={d.monthDays}
               onChange={(e) => set({ monthDays: e.target.value })}
               fullWidth
-              helperText="Virgülle ayırın (ör. 1, 15). Ay o kadar gün çekmiyorsa ayın son günü sayılır."
+              helperText={translate('Virgülle ayırın (ör. 1, 15). Ay o kadar gün çekmiyorsa ayın son günü sayılır.')}
             />
           )}
           {d.schedule === 'YEARLY' && (
-            <Box role="group" aria-label="Yıllık ödeme tarihleri">
+            <Box role="group" aria-label={translate('Yıllık ödeme tarihleri')}>
               {d.yearDates.map((y, i) => (
                 <Stack key={i} direction="row" spacing={1} sx={{ mb: 1 }} alignItems="center">
-                  <TextField size="small" label="Gün" value={y.day} onChange={(e) => set({ yearDates: d.yearDates.map((x, j) => (j === i ? { ...x, day: e.target.value } : x)) })} sx={{ width: 90 }} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
-                  <TextField select size="small" label="Ay" value={y.month} onChange={(e) => set({ yearDates: d.yearDates.map((x, j) => (j === i ? { ...x, month: Number(e.target.value) } : x)) })} sx={{ flex: 1 }}>
+                  <TextField size="small" label={translate('Gün')} value={y.day} onChange={(e) => set({ yearDates: d.yearDates.map((x, j) => (j === i ? { ...x, day: e.target.value } : x)) })} sx={{ width: 90 }} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+                  <TextField select size="small" label={translate('Ay')} value={y.month} onChange={(e) => set({ yearDates: d.yearDates.map((x, j) => (j === i ? { ...x, month: Number(e.target.value) } : x)) })} sx={{ flex: 1 }}>
                     {MONTHS.map((m, k) => (
                       <MenuItem key={m} value={k + 1}>
-                        {m}
+                        {translate(m)}
                       </MenuItem>
                     ))}
                   </TextField>
                   {d.yearDates.length > 1 && (
-                    <IconButton size="small" aria-label="Tarihi kaldır" onClick={() => set({ yearDates: d.yearDates.filter((_, j) => j !== i) })}>
+                    <IconButton size="small" aria-label={translate('Tarihi kaldır')} onClick={() => set({ yearDates: d.yearDates.filter((_, j) => j !== i) })}>
                       <DeleteIcon fontSize="small" />
                     </IconButton>
                   )}
                 </Stack>
               ))}
               <Button size="small" onClick={() => set({ yearDates: [...d.yearDates, { month: 1, day: '1' }] })}>
-                Tarih ekle
+                {translate('Tarih ekle')}
               </Button>
             </Box>
           )}
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <DayField label="Başlangıç" value={d.startDate} onChange={(startDate) => set({ startDate })} fullWidth />
-            <DayField label="Bitiş (isteğe bağlı)" value={d.endDate} onChange={(endDate) => set({ endDate })} fullWidth />
+            <DayField label={translate('Başlangıç')} value={d.startDate} onChange={(startDate) => set({ startDate })} fullWidth />
+            <DayField label={translate('Bitiş (isteğe bağlı)')} value={d.endDate} onChange={(endDate) => set({ endDate })} fullWidth />
           </Stack>
-          <TextField select size="small" label="Ödeme şekli" value={d.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value as PaymentMethodKey })} fullWidth>
+          <TextField select size="small" label={translate('Ödeme şekli')} value={d.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value as PaymentMethodKey })} fullWidth>
             {(meta.data?.paymentMethods ?? []).map((m) => (
               <MenuItem key={m.key} value={m.key}>
                 {m.label}
               </MenuItem>
             ))}
           </TextField>
-          <SupplierField businessId={businessId} supplierId={d.supplierId} supplierName={d.supplierName} onChange={(v) => set(v)} label="Tedarikçi ya da ödeme yapılan yer" />
+          <SupplierField businessId={businessId} supplierId={d.supplierId} supplierName={d.supplierName} onChange={(v) => set(v)} label={translate('Tedarikçi ya da ödeme yapılan yer')} />
           <TagPicker businessId={businessId} expenseSide value={d.tags} onChange={(tags) => set({ tags })} />
-          <TextField size="small" label="Not" value={d.note} onChange={(e) => set({ note: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <TextField size="small" label={translate('Not')} value={d.note} onChange={(e) => set({ note: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
           {cost && <Documents ownerType="RECURRING_COST" ownerId={cost.id} documents={cost.documents} canManage={cost.canManage} />}
           {error && <Alert severity="error">{error}</Alert>}
           <ErrorAlert error={save.error ?? categories.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -297,23 +299,23 @@ export function DecideDialog({ occurrence: o, action, onClose }: { occurrence: O
   const submit = () => {
     if (action === 'skip') return decide.mutate({ note: note.trim() || null }, { onSuccess: onClose });
     const kurus = kurusOf(amount);
-    if (!kurus) return setError('Ödenen tutarı girin.');
+    if (!kurus) return setError(translate('Ödenen tutarı girin.'));
     setError(null);
     decide.mutate({ amount: kurus, paidDate, paymentMethod: method, note: note.trim() || null }, { onSuccess: onClose });
   };
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{action === 'pay' ? `${o.name}: ödendi` : `${o.name}: bu ödemeyi atla`}</DialogTitle>
+      <DialogTitle>{action === 'pay' ? translate('{name}: ödendi', { name: o.name }) : translate('{name}: bu ödemeyi atla', { name: o.name })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <Typography color="text.secondary">
-            {o.branchName} · {fmtDate(o.dueDate)} · beklenen {fmtMoney(o.amount)}
+            {o.branchName} · {fmtDate(o.dueDate)} · {translate('beklenen {tutar}', { tutar: fmtMoney(o.amount) })}
           </Typography>
           {action === 'pay' ? (
             <>
-              <MoneyField label="Ödenen tutar" value={amount} onChange={setAmount} fullWidth />
-              <DayField label="Ödeme günü" value={paidDate} onChange={setPaidDate} fullWidth />
-              <TextField select size="small" label="Ödeme şekli" value={method} onChange={(e) => setMethod(e.target.value as PaymentMethodKey)} fullWidth>
+              <MoneyField label={translate('Ödenen tutar')} value={amount} onChange={setAmount} fullWidth />
+              <DayField label={translate('Ödeme günü')} value={paidDate} onChange={setPaidDate} fullWidth />
+              <TextField select size="small" label={translate('Ödeme şekli')} value={method} onChange={(e) => setMethod(e.target.value as PaymentMethodKey)} fullWidth>
                 {(meta.data?.paymentMethods ?? []).map((m) => (
                   <MenuItem key={m.key} value={m.key}>
                     {m.label}
@@ -321,23 +323,23 @@ export function DecideDialog({ occurrence: o, action, onClose }: { occurrence: O
                 ))}
               </TextField>
               <Typography variant="body2" color="text.secondary">
-                Kaydedince bu tutarda bir gider kaydı oluşur ve ödemeye bağlanır.
+                {translate('Kaydedince bu tutarda bir gider kaydı oluşur ve ödemeye bağlanır.')}
               </Typography>
             </>
           ) : (
             <Typography variant="body2" color="text.secondary">
-              Atlanan ödeme için gider oluşmaz; tahmini kâr hesabına girmez.
+              {translate('Atlanan ödeme için gider oluşmaz; tahmini kâr hesabına girmez.')}
             </Typography>
           )}
-          <TextField size="small" label="Not" value={note} onChange={(e) => setNote(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <TextField size="small" label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 300 } }} />
           {error && <Alert severity="error">{error}</Alert>}
           <ErrorAlert error={decide.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={decide.isPending}>
-          {action === 'pay' ? 'Ödendi olarak kaydet' : 'Atla'}
+          {action === 'pay' ? translate('Ödendi olarak kaydet') : translate('Atla')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -355,14 +357,14 @@ function Upcoming({ branchId }: { branchId: string }) {
 
   return (
     <>
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Ödeme takvimi süzgeçleri">
-        <DayField label="Başlangıç" value={range.from || data?.from || ''} onChange={(from) => setRange((r) => ({ from, to: r.to || data?.to || '' }))} />
-        <DayField label="Bitiş" value={range.to || data?.to || ''} onChange={(to) => setRange((r) => ({ from: r.from || data?.from || '', to }))} />
-        <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 150 }}>
-          <MenuItem value="">Hepsi</MenuItem>
-          <MenuItem value="PENDING">Bekliyor</MenuItem>
-          <MenuItem value="PAID">Ödendi</MenuItem>
-          <MenuItem value="SKIPPED">Atlandı</MenuItem>
+      <Stack data-tour="muh-sabit-takvim-suzgec" direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={translate('Ödeme takvimi süzgeçleri')}>
+        <DayField label={translate('Başlangıç')} value={range.from || data?.from || ''} onChange={(from) => setRange((r) => ({ from, to: r.to || data?.to || '' }))} />
+        <DayField label={translate('Bitiş')} value={range.to || data?.to || ''} onChange={(to) => setRange((r) => ({ from: r.from || data?.from || '', to }))} />
+        <TextField select size="small" label={translate('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 150 }}>
+          <MenuItem value="">{translate('Hepsi')}</MenuItem>
+          <MenuItem value="PENDING">{translate('Bekliyor')}</MenuItem>
+          <MenuItem value="PAID">{translate('Ödendi')}</MenuItem>
+          <MenuItem value="SKIPPED">{translate('Atlandı')}</MenuItem>
         </TextField>
       </Stack>
       {list.isPending && <Loading />}
@@ -371,29 +373,29 @@ function Upcoming({ branchId }: { branchId: string }) {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Bekleyen ödeme" value={fmtMoney(data.totals.pending)} />
+              <StatTile label={translate('Bekleyen ödeme')} value={fmtMoney(data.totals.pending)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Geciken" value={fmtMoney(data.totals.overdue)} note={`${data.totals.overdueCount} ödeme`} trend={data.totals.overdueCount ? 'bad' : 'neutral'} />
+              <StatTile label={translate('Geciken')} value={fmtMoney(data.totals.overdue)} note={translate('{overdueCount} ödeme', { overdueCount: data.totals.overdueCount })} trend={data.totals.overdueCount ? 'bad' : 'neutral'} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Önümüzdeki 7 gün" value={fmtMoney(data.totals.next7Days)} />
+              <StatTile label={translate('Önümüzdeki 7 gün')} value={fmtMoney(data.totals.next7Days)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Ödenen" value={fmtMoney(data.totals.paid)} />
+              <StatTile label={translate('Ödenen')} value={fmtMoney(data.totals.paid)} />
             </Grid>
           </Grid>
           {data.overdueBefore > 0 && (
             <Alert severity="warning" sx={{ mb: 2 }}>
-              Bu aralıktan önce ödenmemiş {data.overdueBefore} ödeme daha var. Görmek için başlangıç gününü geri alın.
+              {translate('Bu aralıktan önce ödenmemiş {n} ödeme daha var. Görmek için başlangıç gününü geri alın.', { n: data.overdueBefore })}
             </Alert>
           )}
           {days.length === 0 ? (
-            <EmptyState title="Bu aralıkta ödeme yok" text="Sabit maliyet tanımlayınca ödemeleri burada günlere göre sıralanır." />
+            <EmptyState title={translate('Bu aralıkta ödeme yok')} text={translate('Sabit maliyet tanımlayınca ödemeleri burada günlere göre sıralanır.')} />
           ) : (
             <Stack spacing={1.5}>
               {days.map((day) => (
-                <SectionCard key={day} title={fmtLongDay(dayDate(day))} subtitle={day === data.today ? 'Bugün' : fmtDate(day)} padding={2}>
+                <SectionCard key={day} title={fmtLongDay(dayDate(day))} subtitle={day === data.today ? translate('Bugün') : fmtDate(day)} padding={2}>
                   {data.items
                     .filter((o) => o.dueDate === day)
                     .map((o) => (
@@ -405,25 +407,25 @@ function Upcoming({ branchId }: { branchId: string }) {
                             </Box>
                           </Typography>
                           <Typography variant="body2" color="text.secondary">
-                            {[o.branchName, o.categoryName, o.supplierName, o.amountType === 'VARIABLE' ? 'tahmini tutar' : null].filter(Boolean).join(' · ')}
+                            {[o.branchName, o.categoryName, o.supplierName, o.amountType === 'VARIABLE' ? translate('tahmini tutar') : null].filter(Boolean).join(' · ')}
                           </Typography>
                         </Box>
                         <Typography sx={{ fontVariantNumeric: 'tabular-nums', minWidth: 96, textAlign: { sm: 'right' } }}>{fmtMoney(o.amount)}</Typography>
-                        <StatusBadge status={o.overdue ? 'critical' : OCCURRENCE_BADGE[o.status]} label={o.overdue ? 'Gecikti' : o.statusLabel} />
+                        <StatusBadge status={o.overdue ? 'critical' : OCCURRENCE_BADGE[o.status]} label={o.overdue ? translate('Gecikti') : o.statusLabel} />
                         {o.canManage && (
                           <Stack direction="row" spacing={0.5}>
                             {o.status === 'PENDING' ? (
                               <>
-                                <Button size="small" variant="outlined" onClick={() => setDeciding({ occurrence: o, action: 'pay' })} aria-label={`${o.name} ${fmtDate(o.dueDate)}: ödendi`}>
-                                  Ödendi
+                                <Button size="small" variant="outlined" onClick={() => setDeciding({ occurrence: o, action: 'pay' })} aria-label={translate('{name} {tarih}: ödendi', { name: o.name, tarih: fmtDate(o.dueDate) })}>
+                                  {translate('Ödendi')}
                                 </Button>
-                                <Button size="small" onClick={() => setDeciding({ occurrence: o, action: 'skip' })} aria-label={`${o.name} ${fmtDate(o.dueDate)}: atla`}>
-                                  Atla
+                                <Button size="small" onClick={() => setDeciding({ occurrence: o, action: 'skip' })} aria-label={translate('{name} {tarih}: atla', { name: o.name, tarih: fmtDate(o.dueDate) })}>
+                                  {translate('Atla')}
                                 </Button>
                               </>
                             ) : (
-                              <Button size="small" onClick={() => reset.mutate(o.id)} disabled={reset.isPending} aria-label={`${o.name} ${fmtDate(o.dueDate)}: geri al`}>
-                                Geri al
+                              <Button size="small" onClick={() => reset.mutate(o.id)} disabled={reset.isPending} aria-label={translate('{name} {tarih}: geri al', { name: o.name, tarih: fmtDate(o.dueDate) })}>
+                                {translate('Geri al')}
                               </Button>
                             )}
                           </Stack>
@@ -447,21 +449,22 @@ function Definitions({ branches, branchId }: { branches: ScopeBranch[]; branchId
   const businessId = branches.find((b) => b.id === branchId)?.businessId ?? branches[0]?.businessId;
   const list = useRecurringCosts({ branchId, includeArchived, tagId });
   const [editing, setEditing] = useState<RecurringCost | 'new' | null>(null);
+  const navigate = useNavigate();
   const toggle = useAccountMutation((api, c: RecurringCost) => api.post(`/finance/recurring-costs/${c.id}/${c.archivedAt ? 'restore' : 'archive'}`), FINANCE_INVALIDATE);
   const data = list.data;
   const current = editing && editing !== 'new' ? (data?.items.find((c) => c.id === editing.id) ?? editing) : null;
   return (
     <>
       <Stack direction="row" spacing={1.5} justifyContent="space-between" alignItems="center" useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
-        <Typography color="text.secondary">{data ? `Aylık tahmini sabit maliyet: ${fmtMoney(data.monthlyEstimate)}` : ''}</Typography>
+        <Typography color="text.secondary">{data ? translate('Aylık tahmini sabit maliyet: {tutar}', { tutar: fmtMoney(data.monthlyEstimate) }) : ''}</Typography>
         <Stack direction="row" spacing={1} alignItems="center">
           <TagFilter businessId={businessId} value={tagId} onChange={setTagId} />
           <Button size="small" onClick={() => setIncludeArchived((v) => !v)}>
-            {includeArchived ? 'Arşivlileri gizle' : 'Arşivlileri göster'}
+            {includeArchived ? translate('Arşivlileri gizle') : translate('Arşivlileri göster')}
           </Button>
           {data?.canCreate && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-              Sabit maliyet ekle
+            <Button data-tour="muh-sabit-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+              {translate('Sabit maliyet ekle')}
             </Button>
           )}
         </Stack>
@@ -470,17 +473,47 @@ function Definitions({ branches, branchId }: { branches: ScopeBranch[]; branchId
       <ErrorAlert error={list.error ?? toggle.error} />
       {data &&
         (data.items.length === 0 ? (
-          <EmptyState title="Sabit maliyet tanımlı değil" text="Kira, fatura, abonelik gibi yinelenen ödemeleri tanımlayın; günü gelince takvimde görünür." />
+          <EmptyState title={translate('Sabit maliyet tanımlı değil')} text={translate('Kira, fatura, abonelik gibi yinelenen ödemeleri tanımlayın; günü gelince takvimde görünür.')} />
         ) : (
+          <ResponsiveTable
+            label={translate('Sabit maliyet tanımları')}
+            rows={data.items}
+            rowKey={(c) => c.id}
+            card={(c) => ({
+              label: c.name,
+              title: `${c.name}${c.archivedAt ? translate(' (arşivli)') : ''}`,
+              subtitle: [c.categoryName, c.supplierName, c.branchName].filter(Boolean).join(' · '),
+              amount: fmtMoney(c.amount),
+              amountLabel: c.amountTypeLabel,
+              badge: (c.tags ?? []).length ? <TagChips tags={c.tags ?? []} /> : undefined,
+              fields: [
+                { label: translate('Takvim'), value: c.scheduleText },
+                { label: translate('Sonraki ödeme'), value: c.nextDue ? fmtDate(c.nextDue) : '–' },
+              ],
+              onOpen: () => navigate(recurringCostPath(c.id)),
+              actions: c.canManage ? (
+                <>
+                  {!c.archivedAt && (
+                    <Button size="small" onClick={() => setEditing(c)} aria-label={translate('{name} tanımını düzenle', { name: c.name })}>
+                      {translate('Düzenle')}
+                    </Button>
+                  )}
+                  <Button size="small" onClick={() => toggle.mutate(c)} disabled={toggle.isPending} aria-label={c.archivedAt ? translate('{name} tanımını geri al', { name: c.name }) : translate('{name} tanımını arşivle', { name: c.name })}>
+                    {c.archivedAt ? translate('Geri al|arşiv') : translate('Arşivle')}
+                  </Button>
+                </>
+              ) : undefined,
+            })}
+          >
           <TableContainer component={Card}>
-            <Table size="small" aria-label="Sabit maliyet tanımları">
+            <Table size="small" aria-label={translate('Sabit maliyet tanımları')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Ad</TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Şube</TableCell>
-                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Takvim</TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Sonraki ödeme</TableCell>
-                  <TableCell align="right">Tutar</TableCell>
+                  <TableCell>{translate('Ad')}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Şube')}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{translate('Takvim')}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Sonraki ödeme')}</TableCell>
+                  <TableCell align="right">{translate('Tutar')}</TableCell>
                   <TableCell />
                 </TableRow>
               </TableHead>
@@ -488,10 +521,10 @@ function Definitions({ branches, branchId }: { branches: ScopeBranch[]; branchId
                 {data.items.map((c) => (
                   <TableRow key={c.id} hover>
                     <TableCell>
-                      <Box component={RouterLink} to={recurringCostPath(c.id)} sx={{ color: 'inherit', fontWeight: 500 }} aria-label={`${c.name} ayrıntısı`}>
+                      <Box component={RouterLink} to={recurringCostPath(c.id)} sx={{ color: 'inherit', fontWeight: 500 }} aria-label={translate('{name} ayrıntısı', { name: c.name })}>
                         {c.name}
                       </Box>
-                      {c.archivedAt && ' (arşivli)'}
+                      {c.archivedAt && translate(' (arşivli)')}
                       <Typography variant="caption" color="text.secondary" component="div">
                         {[c.categoryName, c.supplierName].filter(Boolean).join(' · ')}
                       </Typography>
@@ -510,12 +543,12 @@ function Definitions({ branches, branchId }: { branches: ScopeBranch[]; branchId
                       {c.canManage && (
                         <>
                           {!c.archivedAt && (
-                            <Button size="small" onClick={() => setEditing(c)} aria-label={`${c.name} tanımını düzenle`}>
-                              Düzenle
+                            <Button size="small" onClick={() => setEditing(c)} aria-label={translate('{name} tanımını düzenle', { name: c.name })}>
+                              {translate('Düzenle')}
                             </Button>
                           )}
-                          <Button size="small" onClick={() => toggle.mutate(c)} disabled={toggle.isPending} aria-label={`${c.name} tanımını ${c.archivedAt ? 'geri al' : 'arşivle'}`}>
-                            {c.archivedAt ? 'Geri al' : 'Arşivle'}
+                          <Button size="small" onClick={() => toggle.mutate(c)} disabled={toggle.isPending} aria-label={c.archivedAt ? translate('{name} tanımını geri al', { name: c.name }) : translate('{name} tanımını arşivle', { name: c.name })}>
+                            {c.archivedAt ? translate('Geri al|arşiv') : translate('Arşivle')}
                           </Button>
                         </>
                       )}
@@ -525,6 +558,7 @@ function Definitions({ branches, branchId }: { branches: ScopeBranch[]; branchId
               </TableBody>
             </Table>
           </TableContainer>
+          </ResponsiveTable>
         ))}
       {editing === 'new' && <CostDialog cost={null} branches={branches} initialBranch={branchId} onClose={() => setEditing(null)} />}
       {current && <CostDialog key={current.id} cost={current} branches={branches} initialBranch={branchId} onClose={() => setEditing(null)} />}
@@ -537,12 +571,12 @@ export function RecurringCostsPage() {
   const [tab, setTab] = useState<'upcoming' | 'definitions'>('upcoming');
   return (
     <>
-      <PageHeader title="Sabit maliyetler" subtitle="Kira, fatura ve abonelik gibi yinelenen ödemeler: tanımlayın, günü gelince ödendi olarak işaretleyin." />
+      <PageHeader title={translate('Sabit maliyetler')} subtitle={translate('Kira, fatura ve abonelik gibi yinelenen ödemeler: tanımlayın, günü gelince ödendi olarak işaretleyin.')} />
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mb: 2 }}>
-        <FinanceBranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
-        <Tabs value={tab} onChange={(_, v: 'upcoming' | 'definitions') => setTab(v)} aria-label="Sabit maliyet görünümü">
-          <Tab value="upcoming" label="Ödeme takvimi" />
-          <Tab value="definitions" label="Tanımlar" />
+        <FinanceBranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel={translate('Bütün şubeler')} />
+        <Tabs data-tour="muh-sabit-sekmeler" value={tab} onChange={(_, v: 'upcoming' | 'definitions') => setTab(v)} aria-label={translate('Sabit maliyet görünümü')}>
+          <Tab value="upcoming" label={translate('Ödeme takvimi')} />
+          <Tab value="definitions" label={translate('Tanımlar')} />
         </Tabs>
       </Stack>
       {tab === 'upcoming' ? <Upcoming branchId={scope.branchId} /> : <Definitions branches={scope.branches} branchId={scope.branchId} />}

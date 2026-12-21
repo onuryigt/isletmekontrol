@@ -8,6 +8,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { useSession } from './session';
 import { STOCK_INVALIDATE, stockQs } from './stock';
+import { tx } from '../i18n';
 
 // ---------------------------------------------------------------------------
 // Reçeteler ve maliyet
@@ -141,11 +142,16 @@ export interface CostRow {
   lastChangeReason: string | null;
   previousCost: number | null;
   archived: boolean;
+  /** u-muhasebe A15: önceki hesaplamaya göre maliyet değişimi. */
+  costBaseline?: number | null;
+  costChangePct?: number | null;
+  costJump?: boolean;
+  costJumpPct?: number;
 }
 
 export interface CostList {
   items: CostRow[];
-  total: { count: number; incomplete: number; averageMargin: number | null; lowMargin: number };
+  total: { count: number; incomplete: number; averageMargin: number | null; lowMargin: number; costJump?: number; costJumpPct?: number };
   canManage: boolean;
 }
 
@@ -206,6 +212,10 @@ export interface SaleSettings {
   allowNegative: boolean;
   restockReturns: boolean;
   deductSince: string | null;
+  /** Sayımda ikinci sayım eşiği (kuruş; boş: kapalı). */
+  recountAmount?: number | null;
+  /** Tüketim raporunda ürün sapma eşiği (%; boş: kapalı). */
+  usageDeviationAlert?: number | null;
   updatedByName: string | null;
   updatedAt: string | null;
   canManage: boolean;
@@ -249,20 +259,20 @@ export interface BackfillResult {
 }
 
 export const SYNC_STATUS_LABEL: Record<SaleSyncStatus, string> = {
-  DEDUCTED: 'Düşüldü',
-  PARTIAL: 'Kısmen düşüldü',
-  NO_RECIPE: 'Reçetesiz',
-  SKIPPED: 'Atlandı',
-  REVERSED: 'Geri alındı',
+  DEDUCTED: tx('Düşüldü'),
+  PARTIAL: tx('Kısmen düşüldü'),
+  NO_RECIPE: tx('Reçetesiz'),
+  SKIPPED: tx('Atlandı'),
+  REVERSED: tx('Geri alındı'),
 };
 
 export const LINE_STATUS_LABEL: Record<SaleLineStatus, string> = {
-  DEDUCTED: 'Reçeteyle düşüldü',
-  OPTION: 'Opsiyon olarak düşüldü',
-  NO_RECIPE: 'Reçete yok',
-  IGNORED: 'Yok sayılıyor',
-  INSUFFICIENT: 'Stok yetersiz',
-  SKIPPED: 'Atlandı',
+  DEDUCTED: tx('Reçeteyle düşüldü'),
+  OPTION: tx('Opsiyon olarak düşüldü'),
+  NO_RECIPE: tx('Reçete yok'),
+  IGNORED: tx('Yok sayılıyor'),
+  INSUFFICIENT: tx('Stok yetersiz'),
+  SKIPPED: tx('Atlandı'),
 };
 
 // ---------------------------------------------------------------------------
@@ -271,7 +281,7 @@ export const LINE_STATUS_LABEL: Record<SaleLineStatus, string> = {
 
 export type CountStatus = 'OPEN' | 'SUBMITTED' | 'APPROVED';
 
-export const COUNT_STATUS_LABEL: Record<CountStatus, string> = { OPEN: 'Sayılıyor', SUBMITTED: 'Onay bekliyor', APPROVED: 'Onaylandı' };
+export const COUNT_STATUS_LABEL: Record<CountStatus, string> = { OPEN: tx('Sayılıyor'), SUBMITTED: tx('Onay bekliyor'), APPROVED: tx('Onaylandı') };
 
 export interface CountRow {
   id: string;
@@ -323,6 +333,12 @@ export interface CountLine {
   errorRate: number | null;
   unitCost: number | null;
   correction: number | null;
+  /** Fark tutarı ikinci sayım eşiğini aşıyor, henüz ikinci kez sayılmadı: eşitleme bunu bekler. */
+  needsRecount?: boolean;
+  firstCountedQuantity?: number | null;
+  firstCountedByName?: string | null;
+  recountedAt?: string | null;
+  recountedByName?: string | null;
 }
 
 export interface CountDetail {
@@ -348,8 +364,10 @@ export interface CountDetail {
   reopenReason: string | null;
   archived: boolean;
   lines: CountLine[];
-  total: { lineCount: number; countedCount: number; approvedCount: number; diffAmount: number | null; plus: number | null; minus: number | null };
-  can: { count: boolean; submit: boolean; approve: boolean; reopen: boolean; archive: boolean };
+  total: { lineCount: number; countedCount: number; approvedCount: number; diffAmount: number | null; plus: number | null; minus: number | null; recountPending?: number };
+  /** İkinci sayım eşiği (kuruş; boş: kapalı). */
+  recountAmount?: number | null;
+  can: { count: boolean; submit: boolean; approve: boolean; reopen: boolean; archive: boolean; recount?: boolean };
 }
 
 export interface CountCheck {
@@ -382,7 +400,7 @@ export interface CountCheck {
 
 export type TransferStatus = 'IN_TRANSIT' | 'RECEIVED' | 'CANCELLED';
 
-export const TRANSFER_STATUS_LABEL: Record<TransferStatus, string> = { IN_TRANSIT: 'Yolda', RECEIVED: 'Teslim alındı', CANCELLED: 'İptal edildi' };
+export const TRANSFER_STATUS_LABEL: Record<TransferStatus, string> = { IN_TRANSIT: tx('Yolda'), RECEIVED: tx('Teslim alındı'), CANCELLED: tx('İptal edildi') };
 
 export interface TransferRow {
   id: string;
@@ -416,6 +434,8 @@ export interface TransferRow {
   cancelledAt: string | null;
   cancelledByName: string | null;
   cancelReason: string | null;
+  /** Teslimde eksik, fazla ya da hasarlı satır var. */
+  hasDifference?: boolean;
 }
 
 export interface TransferList {
@@ -447,9 +467,75 @@ export interface TransferDetail extends TransferRow {
     discountBp: number;
     lineTotal: number;
     baseCost: number | null;
+    receivedQuantity?: number | null;
+    damagedQuantity?: number | null;
+    differenceReason?: DifferenceReason | null;
+    differenceReasonLabel?: string | null;
+    differenceNote?: string | null;
+    /** Kayıp değeri (kuruş): yolda kayıp sayılan eksik ve hasarlı kısım. */
+    lossAmount?: number;
   }[];
+  shortageAction?: ShortageAction | null;
+  shortageActionLabel?: string | null;
+  receiveNote?: string | null;
+  photos?: TransferPhoto[];
+  requests?: { id: string; documentNo: string }[];
   invoices: { id: string; kind: 'SALES' | 'PURCHASE' | 'DISPATCH'; status: string; documentNo: string; branchId: string; grandTotal: number }[];
-  can: { edit: boolean; receive: boolean; cancel: boolean; invoice: boolean };
+  /** Teslim farkından açılmış fark (iade) faturası taslakları. */
+  differenceInvoices?: { id: string; kind: 'SALES' | 'PURCHASE'; status: string; documentNo: string; branchId: string; grandTotal: number }[];
+  can: { edit: boolean; receive: boolean; cancel: boolean; invoice: boolean; addPhoto?: boolean; differenceInvoice?: boolean };
+}
+
+// Teslim farkı (satır satır teslim alma)
+export type DifferenceReason = 'SHORT' | 'OVER' | 'DAMAGED' | 'WRONG_ITEM' | 'OTHER';
+export type ShortageAction = 'RETURN_TO_SOURCE' | 'WRITE_OFF';
+export const DIFFERENCE_REASON_LABEL: Record<DifferenceReason, string> = { SHORT: tx('Eksik geldi'), OVER: tx('Fazla geldi'), DAMAGED: tx('Hasarlı geldi'), WRONG_ITEM: tx('Yanlış ürün'), OTHER: tx('Diğer') };
+export const SHORTAGE_ACTION_LABEL: Record<ShortageAction, string> = { RETURN_TO_SOURCE: tx('Kaynağa geri al'), WRITE_OFF: tx('Yolda kayıp say') };
+
+export interface TransferPhoto {
+  id: string;
+  lineId: string | null;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface ReceiveBody {
+  lines?: { lineId: string; receivedQuantity: number; damagedQuantity?: number; reason?: DifferenceReason; note?: string }[];
+  shortageAction?: ShortageAction;
+  note?: string;
+}
+
+export interface TransferDifferenceRow {
+  transferId: string;
+  lineId: string;
+  documentNo: string;
+  transferDate: string;
+  receivedAt: string | null;
+  receivedByName: string | null;
+  source: string;
+  target: string;
+  productId: string;
+  productName: string;
+  productCode: string;
+  unit: string;
+  sent: number;
+  received: number;
+  damaged: number;
+  difference: number;
+  reason: DifferenceReason | null;
+  reasonLabel: string;
+  note: string | null;
+  shortageAction: ShortageAction | null;
+  shortageActionLabel: string;
+  lossAmount: number;
+  photoCount: number;
+}
+
+export interface TransferDifferences {
+  from: string;
+  to: string;
+  items: TransferDifferenceRow[];
+  total: { transfers: number; lines: number; short: number; over: number; damaged: number; lossAmount: number };
 }
 
 export interface TransferTargets {
@@ -457,7 +543,7 @@ export interface TransferTargets {
   financeActive: boolean;
 }
 
-export const INVOICE_KIND_LABEL: Record<string, string> = { SALES: 'Satış faturası', PURCHASE: 'Alış faturası', DISPATCH: 'İrsaliye' };
+export const INVOICE_KIND_LABEL: Record<string, string> = { SALES: tx('Satış faturası'), PURCHASE: tx('Alış faturası'), DISPATCH: tx('İrsaliye') };
 
 // ---------------------------------------------------------------------------
 // Raporlar
@@ -514,7 +600,9 @@ export interface UsageReport {
   to: string;
   period: UsagePeriod;
   periods: (UsageCells & { period: string })[];
-  items: (UsageCells & { productId: string; productName: string; productCode: string; unit: string })[];
+  /** Ürün sapma eşiği (%; boş: kapalı). Eşiği aşan satırda "Sayım iste" ve "Reçeteyi düzelt" görünür. */
+  threshold?: number | null;
+  items: (UsageCells & { productId: string; productName: string; productCode: string; unit: string; overThreshold?: boolean })[];
   total: { recipeValue: number; wasteValue: number; countValue: number; actualValue: number; deviation: number | null } | null;
 }
 
@@ -587,6 +675,9 @@ export const STOCK2_INVALIDATE = [
   'stock-count-check',
   'stock-transfers',
   'stock-transfer',
+  'stock-transfer-differences',
+  'stock-requests',
+  'stock-request',
   'stock-consumption',
   'stock-usage',
 ];
@@ -601,12 +692,12 @@ function useQ<T>(name: string, path: string, enabled = true, keep = false) {
   });
 }
 
-export const useRecipes = (f: { businessId?: string; kind: RecipeKind; status?: string; q?: string; archived?: boolean }) =>
+export const useRecipes = (f: { businessId?: string; kind: RecipeKind; status?: string; q?: string; archived?: boolean; ingredientId?: string }) =>
   useQ<RecipeList>('stock-recipes', `/stock/recipes${stockQs(f)}`, !!f.businessId, true);
 export const useRecipe = (id: string | null) => useQ<RecipeDetail>('stock-recipe', `/stock/recipes/${id}`, !!id);
 export const useSaleProducts = (businessId: string | undefined, q: string, enabled = true) =>
   useQ<{ items: SaleProduct[] }>('stock-sale-products', `/stock/recipes/sale-products${stockQs({ businessId, q })}`, enabled && !!businessId, true);
-export const useCosts = (f: { businessId?: string; kind?: string; q?: string; archived?: boolean }) => useQ<CostList>('stock-costs', `/stock/costs${stockQs(f)}`, !!f.businessId, true);
+export const useCosts = (f: { businessId?: string; kind?: string; q?: string; archived?: boolean; jump?: boolean }) => useQ<CostList>('stock-costs', `/stock/costs${stockQs(f)}`, !!f.businessId, true);
 export const useCost = (id: string | null) => useQ<CostDetail>('stock-cost', `/stock/costs/${id}`, !!id);
 export const useProductCosts = (id: string | undefined, enabled = true) => useQ<ProductCosts>('stock-product-costs', `/stock/products/${id}/costs`, !!id && enabled);
 export const useProductInsights = (id: string | undefined, enabled = true) => useQ<ProductInsights>('stock-product-insights', `/stock/products/${id}/insights`, !!id && enabled);
@@ -625,3 +716,5 @@ export const useConsumption = (f: { branchId?: string; warehouseId?: string; cat
   useQ<ConsumptionReport>('stock-consumption', `/stock/consumption${stockQs(f)}`, enabled, true);
 export const useUsage = (f: { branchId?: string; warehouseId?: string; q?: string; from?: string; to?: string; period?: UsagePeriod }, enabled = true) =>
   useQ<UsageReport>('stock-usage', `/stock/usage${stockQs(f)}`, enabled, true);
+export const useTransferDifferences = (f: { branchId?: string; warehouseId?: string; reason?: string; from?: string; to?: string }, enabled = true) =>
+  useQ<TransferDifferences>('stock-transfer-differences', `/stock/transfer-differences${stockQs(f)}`, enabled, true);

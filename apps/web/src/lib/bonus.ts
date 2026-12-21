@@ -4,24 +4,25 @@
  */
 import type { BonusMetric, BonusPlan, BonusPlanKind, BonusPeriod, BonusAttribution, BonusTargetScope, BonusTier } from '../api/types';
 import { splitMatch } from './counts';
+import { numberFormat, t as translate, tx } from '../i18n';
 
-const tl = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const num = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 3 });
+const tl = { format: (n: number) => numberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n) };
+const num = { format: (n: number) => numberFormat({ maximumFractionDigits: 3 }).format(n) };
 
 /** "1.250,00 TL". */
 export const fmtTl = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `${tl.format(v)} TL`);
 export const fmtNum = (v: number | null | undefined) => (v === null || v === undefined ? '–' : num.format(v));
 
-export const KIND_LABEL: Record<BonusPlanKind, string> = { TARGET: 'Kademeli hedef primi', POINTS: 'Puan ve ödül' };
-export const PERIOD_LABEL: Record<BonusPeriod, string> = { WEEKLY: 'Haftalık', MONTHLY: 'Aylık', CUSTOM: 'Tarih aralığı' };
+export const KIND_LABEL: Record<BonusPlanKind, string> = { TARGET: tx('Kademeli hedef primi'), POINTS: tx('Puan ve ödül') };
+export const PERIOD_LABEL: Record<BonusPeriod, string> = { WEEKLY: tx('Haftalık'), MONTHLY: tx('Aylık'), CUSTOM: tx('Tarih aralığı') };
 /** Hedef türleri (38. aşama). */
 export const SCOPE_LABEL: Record<BonusTargetScope, string> = {
-  ALL: 'Genel satış hedefi',
-  PRODUCT: 'Ürün satış hedefi',
-  CATEGORY: 'Kategori satış hedefi',
-  PAYMENT: 'Ödeme tipi hedefi',
+  ALL: tx('Genel satış hedefi'),
+  PRODUCT: tx('Ürün satış hedefi'),
+  CATEGORY: tx('Kategori satış hedefi'),
+  PAYMENT: tx('Ödeme tipi hedefi'),
 };
-export const BONUS_PAYMENT_LABEL: Record<string, string> = { CASH: 'Nakit', CARD: 'Kredi/banka kartı', MEAL_CARD: 'Yemek kartı', ONLINE: 'Online / paket platformu', OTHER: 'Diğer' };
+export const BONUS_PAYMENT_LABEL: Record<string, string> = { CASH: tx('Nakit'), CARD: tx('Kredi/banka kartı'), MEAL_CARD: tx('Yemek kartı'), ONLINE: tx('Online / paket platformu'), OTHER: tx('Diğer') };
 /** Hedef türünde seçilebilen ölçüler. */
 export const SCOPE_METRICS: Record<BonusTargetScope, BonusMetric[]> = {
   ALL: ['REVENUE', 'QUANTITY', 'RECEIPTS'],
@@ -30,23 +31,58 @@ export const SCOPE_METRICS: Record<BonusTargetScope, BonusMetric[]> = {
   PAYMENT: ['REVENUE', 'RECEIPTS'],
 };
 
+/** Kademe oranının birimi: ciroda TL, diğerlerinde adet / fiş / üye. */
+export function metricUnit(metric: BonusMetric): string {
+  if (metric === 'REVENUE') return 'TL';
+  if (metric === 'QUANTITY') return 'adet';
+  if (metric === 'LOYALTY_MEMBERS') return translate('üye');
+  if (metric === 'SUBSCRIPTIONS') return translate('abonelik');
+  return translate('fiş');
+}
+
+/**
+ * Formdaki "Hedef türü" seçimi: satış türleri ve sadakat üyeliği.
+ * Üyelik hedefi sunucuda genel (ALL) kapsam + LOYALTY_MEMBERS ölçütüdür.
+ */
+export type TargetKind = BonusTargetScope | 'MEMBERS' | 'SUBSCRIPTIONS';
+export const TARGET_KIND_LABEL: Record<TargetKind, string> = {
+  ALL: tx('Genel satış hedefi'),
+  PRODUCT: tx('Ürün satış hedefi'),
+  CATEGORY: tx('Kategori satış hedefi'),
+  PAYMENT: tx('Ödeme tipi hedefi'),
+  MEMBERS: tx('Sadakat üyeliği hedefi'),
+  // Kapatma turu (P14): abonelik ürünü satışı + yeni sadakat üyesi.
+  SUBSCRIPTIONS: tx('Abonelik/üyelik satışı hedefi'),
+};
+export const targetKindOf = (f: Pick<PlanForm, 'metric' | 'targetScope'>): TargetKind =>
+  f.metric === 'LOYALTY_MEMBERS' ? 'MEMBERS' : f.metric === 'SUBSCRIPTIONS' ? 'SUBSCRIPTIONS' : (f.targetScope ?? 'ALL');
+
 /** Planın neyi ölçtüğü: "Satılan ürün adedi · ürün: latte, mocha". */
-export function targetText(p: Pick<BonusPlan, 'metric' | 'productMatch' | 'categoryMatch' | 'paymentMethods'> & { targetScope?: BonusTargetScope | null }): string {
+export function targetText(
+  p: Pick<BonusPlan, 'metric' | 'productMatch' | 'categoryMatch' | 'paymentMethods'> & { targetScope?: BonusTargetScope | null; attribution?: BonusPlan['attribution'] },
+): string {
   const scope = p.targetScope ?? (p.metric === 'QUANTITY' ? 'PRODUCT' : 'ALL');
-  const metric = METRIC_LABEL[p.metric];
-  if (scope === 'PRODUCT') return `${metric} · ürün: ${p.productMatch.join(', ')}`;
-  if (scope === 'CATEGORY') return `${metric} · kategori: ${(p.categoryMatch ?? []).join(', ')}`;
-  if (scope === 'PAYMENT') return `${metric} · ödeme tipi: ${(p.paymentMethods ?? []).map((m) => BONUS_PAYMENT_LABEL[m] ?? m).join(', ')}`;
+  const metric = translate(METRIC_LABEL[p.metric]);
+  if (p.metric === 'LOYALTY_MEMBERS') return `${metric} · ${p.attribution === 'BRANCH' ? translate('üyeliğin açıldığı şubenin toplamı herkese') : translate('üyeyi kaydeden kişiye')}`;
+  if (p.metric === 'SUBSCRIPTIONS')
+    return p.productMatch.length
+      ? translate('{olcu} · abonelik ürünleri: {urunler} + yeni sadakat üyeleri', { olcu: metric, urunler: p.productMatch.join(', ') })
+      : translate('{olcu} · yalnız yeni sadakat üyeleri', { olcu: metric });
+  if (scope === 'PRODUCT') return translate('{metric} · ürün: {liste}', { metric, liste: p.productMatch.join(', ') });
+  if (scope === 'CATEGORY') return translate('{metric} · kategori: {liste}', { metric, liste: (p.categoryMatch ?? []).join(', ') });
+  if (scope === 'PAYMENT') return translate('{metric} · ödeme tipi: {liste}', { metric, liste: (p.paymentMethods ?? []).map((m) => (BONUS_PAYMENT_LABEL[m] ? translate(BONUS_PAYMENT_LABEL[m]) : m)).join(', ') });
   return metric;
 }
 export const METRIC_LABEL: Record<BonusMetric, string> = {
-  REVENUE: 'Ciro (TL)',
-  QUANTITY: 'Satılan ürün adedi',
-  RECEIPTS: 'Fiş (adisyon) sayısı',
+  REVENUE: tx('Ciro (TL)'),
+  QUANTITY: tx('Satılan ürün adedi'),
+  RECEIPTS: tx('Fiş (adisyon) sayısı'),
+  LOYALTY_MEMBERS: tx('Yeni sadakat üyesi'),
+  SUBSCRIPTIONS: tx('Abonelik/üyelik satışı'),
 };
 export const ATTRIBUTION_LABEL: Record<BonusAttribution, string> = {
-  SHIFT: 'Satışı yapana; garson bilinmiyorsa mesaidekilere bölünür',
-  BRANCH: 'Şubenin toplamı herkese sayılır (takım hedefi)',
+  SHIFT: tx('Satışı yapana; garson bilinmiyorsa mesaidekilere bölünür'),
+  BRANCH: tx('Şubenin toplamı herkese sayılır (takım hedefi)'),
 };
 
 /** Metrik değerini birimiyle yazar: ciro TL, adet ve fiş sayı. */
@@ -54,19 +90,21 @@ export function fmtMetric(metric: BonusMetric | null, v: number | null | undefin
   if (v === null || v === undefined) return '–';
   if (metric === 'REVENUE') return fmtTl(v);
   if (metric === 'QUANTITY') return `${fmtNum(v)} adet`;
-  if (metric === 'RECEIPTS') return `${fmtNum(v)} fiş`;
+  if (metric === 'RECEIPTS') return translate('{n} fiş', { n: fmtNum(v) });
+  if (metric === 'LOYALTY_MEMBERS') return translate('{n} üye', { n: fmtNum(v) });
+  if (metric === 'SUBSCRIPTIONS') return translate('{n} abonelik', { n: fmtNum(v) });
   return fmtNum(v);
 }
 
 /** Kademenin aralığı: "1.000,00 TL – 2.000,00 TL" ya da "2.000,00 TL ve üstü". */
 export function tierRange(metric: BonusMetric, t: Pick<BonusTier, 'min' | 'max'>): string {
-  return t.max === null ? `${fmtMetric(metric, t.min)} ve üstü` : `${fmtMetric(metric, t.min)} – ${fmtMetric(metric, t.max)}`;
+  return t.max === null ? translate('{fmtMetric} ve üstü', { fmtMetric: fmtMetric(metric, t.min) }) : `${fmtMetric(metric, t.min)} – ${fmtMetric(metric, t.max)}`;
 }
 
 /** Kademenin ödülü: "%2 + 50,00 TL", "adet başına 5,00 TL". */
 export function tierReward(metric: BonusMetric, t: Pick<BonusTier, 'rate' | 'fixed'>): string {
   const parts: string[] = [];
-  if (t.rate > 0) parts.push(metric === 'REVENUE' ? `%${fmtNum(t.rate)}` : `${metric === 'QUANTITY' ? 'adet' : 'fiş'} başına ${fmtTl(t.rate)}`);
+  if (t.rate > 0) parts.push(metric === 'REVENUE' ? `%${fmtNum(t.rate)}` : translate('{metricUnit} başına {tutar}', { metricUnit: metricUnit(metric), tutar: fmtTl(t.rate) }));
   if (t.fixed > 0) parts.push(`${fmtTl(t.fixed)} sabit`);
   return parts.join(' + ') || '–';
 }
@@ -193,7 +231,7 @@ type Result = { body: Record<string, unknown>; error?: undefined } | { body?: un
 /** Formu API gövdesine çevirir; yazım hatasını kullanıcıya anlatır. Kurallar sunucuda da denetlenir. */
 export function formToBody(f: PlanForm, mode: 'create' | 'update'): Result {
   const name = f.name.trim();
-  if (name.length < 2) return { error: 'Plan adı en az 2 harf olmalı.' };
+  if (name.length < 2) return { error: translate('Plan adı en az 2 harf olmalı.') };
   const body: Record<string, unknown> = {
     name,
     branchId: f.branchId || (mode === 'update' ? null : undefined),
@@ -208,9 +246,9 @@ export function formToBody(f: PlanForm, mode: 'create' | 'update'): Result {
   }
 
   if (f.period === 'CUSTOM') {
-    if (f.kind !== 'TARGET') return { error: 'Tarih aralığı yalnızca hedef planında seçilir.' };
-    if (!f.startsOn || !f.endsOn) return { error: 'Hedefin başlangıç ve bitiş gününü seçin.' };
-    if (f.endsOn < f.startsOn) return { error: 'Bitiş günü başlangıçtan önce olamaz.' };
+    if (f.kind !== 'TARGET') return { error: translate('Tarih aralığı yalnızca hedef planında seçilir.') };
+    if (!f.startsOn || !f.endsOn) return { error: translate('Hedefin başlangıç ve bitiş gününü seçin.') };
+    if (f.endsOn < f.startsOn) return { error: translate('Bitiş günü başlangıçtan önce olamaz.') };
     body.startsOn = f.startsOn;
     body.endsOn = f.endsOn;
   }
@@ -222,12 +260,15 @@ export function formToBody(f: PlanForm, mode: 'create' | 'update'): Result {
     const match = splitMatch(f.productMatch);
     const categories = splitMatch(f.categoryMatch ?? '');
     const methods = f.paymentMethods ?? [];
-    if (scope === 'PRODUCT' && match.length === 0) return { error: f.metric === 'QUANTITY' ? 'Adet hedefinde hangi ürünlerin sayılacağını yazın.' : 'Ürün hedefinde hangi ürünlerin sayılacağını yazın.' };
-    if (scope === 'CATEGORY' && categories.length === 0) return { error: 'Kategori hedefinde hangi kategorilerin sayılacağını yazın.' };
-    if (scope === 'PAYMENT' && methods.length === 0) return { error: 'Ödeme tipi hedefinde en az bir ödeme tipi seçin.' };
-    if (scope === 'PAYMENT' && f.metric === 'QUANTITY') return { error: 'Ödeme tipi hedefi ciro ya da fiş sayısıyla ölçülür.' };
+    if (scope === 'PRODUCT' && match.length === 0) return { error: f.metric === 'QUANTITY' ? translate('Adet hedefinde hangi ürünlerin sayılacağını yazın.') : translate('Ürün hedefinde hangi ürünlerin sayılacağını yazın.') };
+    if (scope === 'CATEGORY' && categories.length === 0) return { error: translate('Kategori hedefinde hangi kategorilerin sayılacağını yazın.') };
+    if (scope === 'PAYMENT' && methods.length === 0) return { error: translate('Ödeme tipi hedefinde en az bir ödeme tipi seçin.') };
+    if (scope === 'PAYMENT' && f.metric === 'QUANTITY') return { error: translate('Ödeme tipi hedefi ciro ya da fiş sayısıyla ölçülür.') };
+    if (f.metric === 'LOYALTY_MEMBERS' && scope !== 'ALL') return { error: translate('Sadakat üyeliği hedefi ürün, kategori ya da ödeme tipiyle daraltılamaz.') };
+    if (f.metric === 'SUBSCRIPTIONS' && scope !== 'ALL') return { error: translate('Abonelik/üyelik satışı hedefi kategori ya da ödeme tipiyle daraltılamaz.') };
     body.targetScope = scope;
-    body.productMatch = scope === 'PRODUCT' ? match : [];
+    // Abonelik satışında liste, sayılacak abonelik ürünleridir (boş: yalnız yeni üyeler).
+    body.productMatch = scope === 'PRODUCT' || f.metric === 'SUBSCRIPTIONS' ? match : [];
     body.categoryMatch = scope === 'CATEGORY' ? categories : [];
     body.paymentMethods = scope === 'PAYMENT' ? methods : [];
     const tiers = [];
@@ -237,24 +278,24 @@ export function formToBody(f: PlanForm, mode: 'create' | 'update'): Result {
       const max = parseAmount(t.max);
       const rate = parseAmount(t.rate);
       const fixed = parseAmount(t.fixed);
-      if (min === null || Number.isNaN(min)) return { error: `${n}. kademenin alt sınırını yazın.` };
-      if (Number.isNaN(max) || Number.isNaN(rate) || Number.isNaN(fixed)) return { error: `${n}. kademede sayı olmayan bir değer var.` };
-      if (!rate && !fixed) return { error: `${n}. kademe için oran ya da sabit prim girin.` };
+      if (min === null || Number.isNaN(min)) return { error: translate('{n}. kademenin alt sınırını yazın.', { n }) };
+      if (Number.isNaN(max) || Number.isNaN(rate) || Number.isNaN(fixed)) return { error: translate('{n}. kademede sayı olmayan bir değer var.', { n }) };
+      if (!rate && !fixed) return { error: translate('{n}. kademe için oran ya da sabit prim girin.', { n }) };
       tiers.push({ min, max, rate: rate ?? 0, fixed: fixed ?? 0 });
     }
-    if (tiers.length === 0) return { error: 'En az bir kademe girin.' };
+    if (tiers.length === 0) return { error: translate('En az bir kademe girin.') };
     body.tiers = tiers;
   } else {
     const ppt = parseAmount(f.pointsPerTask);
-    if (Number.isNaN(ppt) || (ppt !== null && !Number.isInteger(ppt))) return { error: 'Görev puanı tam sayı olmalı.' };
+    if (Number.isNaN(ppt) || (ppt !== null && !Number.isInteger(ppt))) return { error: translate('Görev puanı tam sayı olmalı.') };
     body.pointsPerTask = ppt ?? 0;
     const rules = [];
     for (const [i, r] of f.rules.entries()) {
       const match = splitMatch(r.match);
       const points = parseAmount(r.points);
       if (match.length === 0 && (points === null || Number.isNaN(points))) continue;
-      if (match.length === 0) return { error: `${i + 1}. ürün kuralında ürün adını yazın.` };
-      if (!points || Number.isNaN(points)) return { error: `${i + 1}. ürün kuralında puanı yazın.` };
+      if (match.length === 0) return { error: translate('{sira}. ürün kuralında ürün adını yazın.', { sira: i + 1 }) };
+      if (!points || Number.isNaN(points)) return { error: translate('{sira}. ürün kuralında puanı yazın.', { sira: i + 1 }) };
       rules.push({ match, points });
     }
     body.productPoints = rules;
@@ -263,12 +304,12 @@ export function formToBody(f: PlanForm, mode: 'create' | 'update'): Result {
       const points = parseAmount(r.points);
       const label = r.label.trim();
       if (!label && points === null) continue;
-      if (!points || Number.isNaN(points) || !Number.isInteger(points)) return { error: `${i + 1}. ödülün puan eşiği tam sayı olmalı.` };
-      if (!label) return { error: `${i + 1}. ödülün adını yazın (ör. ücretsiz kahve).` };
+      if (!points || Number.isNaN(points) || !Number.isInteger(points)) return { error: translate('{sira}. ödülün puan eşiği tam sayı olmalı.', { sira: i + 1 }) };
+      if (!label) return { error: translate('{sira}. ödülün adını yazın (ör. ücretsiz kahve).', { sira: i + 1 }) };
       rewards.push({ points, label });
     }
-    if (rewards.length === 0) return { error: 'En az bir ödül eşiği girin.' };
-    if (!body.pointsPerTask && rules.length === 0) return { error: 'Puan kaynağı yok: görev puanı ya da ürün puanı girin.' };
+    if (rewards.length === 0) return { error: translate('En az bir ödül eşiği girin.') };
+    if (!body.pointsPerTask && rules.length === 0) return { error: translate('Puan kaynağı yok: görev puanı ya da ürün puanı girin.') };
     body.rewards = rewards;
   }
   return { body };

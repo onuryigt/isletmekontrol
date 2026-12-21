@@ -38,16 +38,17 @@ import { StatusBadge } from '../../../components/ui';
 import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, type NamedItem, parseQty, STOCK_INVALIDATE, type StockUnit, type UnitFamily, useCategories, useStockMeta, useUnits, useWarehouses, useWasteReasons, type Warehouse } from '../../../lib/stock';
 import { BranchSelect, BusinessSelect, branchLabel, numCell, type StockScope, useStockScope, useUrlParam } from './common';
+import { t as translate, tx } from '../../../i18n';
 
 const TABS = [
-  { key: 'depolar', label: 'Depolar' },
-  { key: 'birimler', label: 'Birimler' },
-  { key: 'kategoriler', label: 'Kategoriler' },
-  { key: 'nedenler', label: 'Zayi nedenleri' },
+  { key: 'depolar', label: tx('Depolar') },
+  { key: 'birimler', label: tx('Birimler') },
+  { key: 'kategoriler', label: tx('Kategoriler') },
+  { key: 'nedenler', label: tx('Zayi nedenleri') },
 ] as const;
 
 function ShowArchived({ value, onChange }: { value: boolean; onChange(v: boolean): void }) {
-  return <FormControlLabel control={<Switch size="small" checked={value} onChange={(e) => onChange(e.target.checked)} />} label="Arşivlenenleri göster" />;
+  return <FormControlLabel control={<Switch size="small" checked={value} onChange={(e) => onChange(e.target.checked)} />} label={translate('Arşivlenenleri göster')} />;
 }
 
 // --- Depolar ---
@@ -63,22 +64,22 @@ function WarehouseDialog({ warehouse, scope, onClose }: { warehouse: Warehouse |
     STOCK_INVALIDATE,
   );
   const submit = () => {
-    if (!branchId) return setError('Şubeyi seçin.');
-    if (!name.trim()) return setError('Depo adını yazın.');
+    if (!branchId) return setError(translate('Şubeyi seçin.'));
+    if (!name.trim()) return setError(translate('Depo adını yazın.'));
     setError(null);
     save.mutate(warehouse ? { name: name.trim() } : { branchId, name: name.trim(), ...(isSales ? { isSales: true } : {}) }, { onSuccess: onClose });
   };
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{warehouse ? 'Depoyu düzenle' : 'Depo ekle'}</DialogTitle>
+      <DialogTitle>{warehouse ? translate('Depoyu düzenle') : translate('Depo ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <BranchSelect branches={warehouse ? scope.branches : writable} value={branchId} onChange={setBranchId} required fullWidth disabled={!!warehouse} />
-          <TextField size="small" label="Depo adı" value={name} onChange={(e) => setName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 60 } }} />
+          <TextField size="small" label={translate('Depo adı')} value={name} onChange={(e) => setName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 60 } }} />
           {!warehouse && (
             <FormControlLabel
               control={<Checkbox checked={isSales} onChange={(e) => setIsSales(e.target.checked)} />}
-              label="Satış deposu olsun (şubenin şimdiki satış deposunun yerine geçer)"
+              label={translate('Satış deposu olsun (şubenin şimdiki satış deposunun yerine geçer)')}
             />
           )}
           {error && <Alert severity="error">{error}</Alert>}
@@ -86,9 +87,9 @@ function WarehouseDialog({ warehouse, scope, onClose }: { warehouse: Warehouse |
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -104,41 +105,41 @@ function WarehousesTab({ scope }: { scope: StockScope }) {
   const items = (list.data?.items ?? []).filter((w) => !scope.branchId || w.branchId === scope.branchId);
   const canAdd = scope.branches.some((b) => b.canManage);
   const text = {
-    archive: { title: 'Depo arşivlensin mi?', confirm: 'Arşivle', body: (w: Warehouse) => `"${w.name}" deposu listelerden kalkar; hareket geçmişi korunur. Bakiyesi olan depo arşivlenemez.` },
-    restore: { title: 'Depo geri alınsın mı?', confirm: 'Geri al', body: (w: Warehouse) => `"${w.name}" deposu yeniden kullanılabilir olur.` },
-    sales: { title: 'Satış deposu değişsin mi?', confirm: 'Satış deposu yap', body: (w: Warehouse) => `${w.branchName} şubesinin satış deposu "${w.name}" olur. Satıştan düşüm bu depodan yapılır; önceki satış deposu normal depo olarak kalır.` },
+    archive: { title: translate('Depo arşivlensin mi?'), confirm: translate('Arşivle'), body: (w: Warehouse) => translate('"{depo}" deposu listelerden kalkar; hareket geçmişi korunur. Bakiyesi olan depo arşivlenemez.', { depo: w.name }) },
+    restore: { title: translate('Depo geri alınsın mı?'), confirm: translate('Geri al|arşiv'), body: (w: Warehouse) => translate('"{depo}" deposu yeniden kullanılabilir olur.', { depo: w.name }) },
+    sales: { title: translate('Satış deposu değişsin mi?'), confirm: translate('Satış deposu yap'), body: (w: Warehouse) => translate('{sube} şubesinin satış deposu "{depo}" olur. Satıştan düşüm bu depodan yapılır; önceki satış deposu normal depo olarak kalır.', { sube: w.branchName, depo: w.name }) },
   };
   return (
     <>
       <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
         <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center">
-          <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
+          <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel={translate('Bütün şubeler')} />
           <ShowArchived value={archived} onChange={setArchived} />
         </Stack>
         {canAdd && (
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-            Depo ekle
+          <Button data-tour="stok-tanim-depo-ekle" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+            {translate('Depo ekle')}
           </Button>
         )}
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        Her şubede tam bir satış deposu bulunur. Stok modülü açıldığında her şubeye bir "Ana depo" kendiliğinden eklenir.
+        {translate('Her şubede tam bir satış deposu bulunur. Stok modülü açıldığında her şubeye bir "Ana depo" kendiliğinden eklenir.')}
       </Typography>
       {list.isPending && <Loading />}
       <ErrorAlert error={list.error} />
       {list.data &&
         (items.length === 0 ? (
-          <EmptyState title="Depo yok" text="Bu şube için ilk depoyu ekleyin." action={canAdd && <Button variant="contained" onClick={() => setEditing('new')}>Depo ekle</Button>} />
+          <EmptyState title={translate('Depo yok')} text={translate('Bu şube için ilk depoyu ekleyin.')} action={canAdd && <Button variant="contained" onClick={() => setEditing('new')}>{translate('Depo ekle')}</Button>} />
         ) : (
           <TableContainer component={Card}>
-            <Table size="small" aria-label="Depolar">
+            <Table size="small" aria-label={translate('Depolar')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Depo</TableCell>
-                  <TableCell>Şube</TableCell>
-                  <TableCell>Durum</TableCell>
-                  <TableCell align="right">Bakiyesi olan ürün</TableCell>
-                  <TableCell align="right">İşlemler</TableCell>
+                  <TableCell>{translate('Depo')}</TableCell>
+                  <TableCell>{translate('Şube')}</TableCell>
+                  <TableCell>{translate('Durum')}</TableCell>
+                  <TableCell align="right">{translate('Bakiyesi olan ürün')}</TableCell>
+                  <TableCell align="right">{translate('İşlemler|eylem')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -146,7 +147,7 @@ function WarehousesTab({ scope }: { scope: StockScope }) {
                   <TableRow key={w.id} hover>
                     <TableCell>{w.name}</TableCell>
                     <TableCell>{w.branchName}</TableCell>
-                    <TableCell>{w.archived ? <StatusBadge status="locked" label="Arşivli" /> : w.isSales ? <StatusBadge status="info" label="Satış deposu" /> : <StatusBadge status="ontrack" label="Depo" />}</TableCell>
+                    <TableCell>{w.archived ? <StatusBadge status="locked" label={translate('Arşivli')} /> : w.isSales ? <StatusBadge status="info" label={translate('Satış deposu')} /> : <StatusBadge status="ontrack" label={translate('Depo')} />}</TableCell>
                     <TableCell align="right" sx={numCell}>
                       {w.stockedProducts}
                     </TableCell>
@@ -154,15 +155,15 @@ function WarehousesTab({ scope }: { scope: StockScope }) {
                       {w.canManage && !w.archived && (
                         <>
                           <Button size="small" onClick={() => setEditing(w)}>
-                            Düzenle
+                            {translate('Düzenle')}
                           </Button>
                           {!w.isSales && (
                             <>
                               <Button size="small" onClick={() => setConfirm({ w, action: 'sales' })}>
-                                Satış deposu yap
+                                {translate('Satış deposu yap')}
                               </Button>
                               <Button size="small" color="error" onClick={() => setConfirm({ w, action: 'archive' })}>
-                                Arşivle
+                                {translate('Arşivle')}
                               </Button>
                             </>
                           )}
@@ -170,7 +171,7 @@ function WarehousesTab({ scope }: { scope: StockScope }) {
                       )}
                       {w.canManage && w.archived && (
                         <Button size="small" onClick={() => setConfirm({ w, action: 'restore' })}>
-                          Geri al
+                          {translate('Geri al|arşiv')}
                         </Button>
                       )}
                     </TableCell>
@@ -214,9 +215,9 @@ function UnitDialog({ unit, onClose }: { unit: StockUnit | null; onClose(): void
   const base = meta.data?.unitFamilies.find((f) => f.key === family)?.base ?? '';
   const submit = () => {
     const r = parseQty(ratio);
-    if (!name.trim()) return setError('Birim adını yazın.');
-    if (!abbreviation.trim()) return setError('Kısaltmayı yazın.');
-    if (!unit?.builtin && (!r || r <= 0)) return setError('Çevrim oranı sıfırdan büyük bir sayı olmalı.');
+    if (!name.trim()) return setError(translate('Birim adını yazın.'));
+    if (!abbreviation.trim()) return setError(translate('Kısaltmayı yazın.'));
+    if (!unit?.builtin && (!r || r <= 0)) return setError(translate('Çevrim oranı sıfırdan büyük bir sayı olmalı.'));
     setError(null);
     const body = unit
       ? { name: name.trim(), abbreviation: abbreviation.trim(), ...(!unit.builtin && r !== unit.ratio ? { ratio: r } : {}) }
@@ -225,12 +226,12 @@ function UnitDialog({ unit, onClose }: { unit: StockUnit | null; onClose(): void
   };
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{unit ? 'Birimi düzenle' : 'Özel birim ekle'}</DialogTitle>
+      <DialogTitle>{unit ? translate('Birimi düzenle') : translate('Özel birim ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField size="small" label="Birim adı" placeholder="Koli" value={name} onChange={(e) => setName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 40 } }} />
-          <TextField size="small" label="Kısaltma" placeholder="koli" value={abbreviation} onChange={(e) => setAbbreviation(e.target.value)} required fullWidth slotProps={{ htmlInput: { maxLength: 12 } }} />
-          <TextField select size="small" label="Birim ailesi" value={family} onChange={(e) => setFamily(e.target.value as UnitFamily)} fullWidth disabled={!!unit} helperText="Çevrim yalnızca aynı ailedeki birimler arasında yapılır.">
+          <TextField size="small" label={translate('Birim adı')} placeholder={translate('Koli')} value={name} onChange={(e) => setName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 40 } }} />
+          <TextField size="small" label={translate('Kısaltma')} placeholder={translate('koli')} value={abbreviation} onChange={(e) => setAbbreviation(e.target.value)} required fullWidth slotProps={{ htmlInput: { maxLength: 12 } }} />
+          <TextField select size="small" label={translate('Birim ailesi')} value={family} onChange={(e) => setFamily(e.target.value as UnitFamily)} fullWidth disabled={!!unit} helperText={translate('Çevrim yalnızca aynı ailedeki birimler arasında yapılır.')}>
             {(meta.data?.unitFamilies ?? []).map((f) => (
               <MenuItem key={f.key} value={f.key}>
                 {f.label}
@@ -239,14 +240,14 @@ function UnitDialog({ unit, onClose }: { unit: StockUnit | null; onClose(): void
           </TextField>
           <TextField
             size="small"
-            label={`Çevrim oranı (1 birim kaç ${base || 'temel birim'})`}
+            label={translate('Çevrim oranı (1 birim kaç {birim})', { birim: base || translate('temel birim') })}
             placeholder="24"
             value={ratio}
             onChange={(e) => setRatio(e.target.value)}
             required
             fullWidth
             disabled={!!unit?.builtin}
-            helperText={unit?.builtin ? 'Hazır birimin çevrim oranı değiştirilemez.' : 'Örnek: 1 koli = 24 adet ise 24 yazın. Kayıt girildikten sonra oran değiştirilemez.'}
+            helperText={unit?.builtin ? translate('Hazır birimin çevrim oranı değiştirilemez.') : translate('Örnek: 1 koli = 24 adet ise 24 yazın. Kayıt girildikten sonra oran değiştirilemez.')}
             slotProps={{ htmlInput: { inputMode: 'decimal' } }}
           />
           {error && <Alert severity="error">{error}</Alert>}
@@ -254,9 +255,9 @@ function UnitDialog({ unit, onClose }: { unit: StockUnit | null; onClose(): void
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -279,30 +280,30 @@ function UnitsTab() {
         <ShowArchived value={archived} onChange={setArchived} />
         {data?.canManage && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-            Özel birim ekle
+            {translate('Özel birim ekle')}
           </Button>
         )}
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        Birimler bütün işletmelerinizde ortaktır. Miktar hangi birimle girilirse girilsin ürünün stok birimine burada tanımlı oranla çevrilir.
+        {translate('Birimler bütün işletmelerinizde ortaktır. Miktar hangi birimle girilirse girilsin ürünün stok birimine burada tanımlı oranla çevrilir.')}
       </Typography>
       {!!clashes?.length && <Alert severity="info" sx={{ mb: 1.5 }}>
-        {clashes.map(u => u.name).join(', ')} için özel birim korundu. Hazır miligram (mg) veya milimetre (mm) birimini ayrıca kullanmak için çakışan adı ya da kısaltmayı değiştirin.
+        {translate('{birimler} için özel birim korundu. Hazır miligram (mg) veya milimetre (mm) birimini ayrıca kullanmak için çakışan adı ya da kısaltmayı değiştirin.', { birimler: clashes.map(u => u.name).join(', ') })}
       </Alert>}
       {list.isPending && <Loading />}
       <ErrorAlert error={list.error} />
       {data && (
         <TableContainer component={Card}>
-          <Table size="small" aria-label="Stok birimleri">
+          <Table size="small" aria-label={translate('Stok birimleri')}>
             <TableHead>
               <TableRow>
-                <TableCell>Birim</TableCell>
-                <TableCell>Kısaltma</TableCell>
-                <TableCell>Aile</TableCell>
-                <TableCell>Çevrim</TableCell>
-                <TableCell>Tür</TableCell>
-                <TableCell align="right">Kullanan ürün</TableCell>
-                <TableCell align="right">İşlemler</TableCell>
+                <TableCell>{translate('Birim')}</TableCell>
+                <TableCell>{translate('Kısaltma')}</TableCell>
+                <TableCell>{translate('Aile')}</TableCell>
+                <TableCell>{translate('Çevrim')}</TableCell>
+                <TableCell>{translate('Tür')}</TableCell>
+                <TableCell align="right">{translate('Kullanan ürün')}</TableCell>
+                <TableCell align="right">{translate('İşlemler|eylem')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -312,24 +313,24 @@ function UnitsTab() {
                   <TableCell>{u.abbreviation}</TableCell>
                   <TableCell>{u.familyLabel}</TableCell>
                   <TableCell>{u.example}</TableCell>
-                  <TableCell>{u.archived ? <StatusBadge status="locked" label="Arşivli" /> : u.builtin ? <StatusBadge status="ontrack" label="Hazır" /> : <StatusBadge status="info" label="Özel" />}</TableCell>
+                  <TableCell>{u.archived ? <StatusBadge status="locked" label={translate('Arşivli')} /> : u.builtin ? <StatusBadge status="ontrack" label={translate('Hazır')} /> : <StatusBadge status="info" label={translate('Özel')} />}</TableCell>
                   <TableCell align="right" sx={numCell}>
                     {u.productCount}
                   </TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     {data.canManage && !u.archived && (
                       <Button size="small" onClick={() => setEditing(u)}>
-                        Düzenle
+                        {translate('Düzenle')}
                       </Button>
                     )}
                     {data.canManage && !u.builtin && !u.archived && (
                       <Button size="small" color="error" onClick={() => setConfirm({ u, action: 'archive' })}>
-                        Arşivle
+                        {translate('Arşivle')}
                       </Button>
                     )}
                     {data.canManage && u.archived && (
                       <Button size="small" onClick={() => setConfirm({ u, action: 'restore' })}>
-                        Geri al
+                        {translate('Geri al|arşiv')}
                       </Button>
                     )}
                   </TableCell>
@@ -343,9 +344,9 @@ function UnitsTab() {
       {confirm && (
         <ConfirmDialog
           open
-          title={confirm.action === 'archive' ? 'Birim arşivlensin mi?' : 'Birim geri alınsın mı?'}
-          text={confirm.action === 'archive' ? `"${confirm.u.name}" birimi seçeneklerden kalkar; geçmiş kayıtlar değişmez. Ürünlerde kullanılan birim arşivlenemez.` : `"${confirm.u.name}" birimi yeniden seçilebilir olur.`}
-          confirmLabel={confirm.action === 'archive' ? 'Arşivle' : 'Geri al'}
+          title={confirm.action === 'archive' ? translate('Birim arşivlensin mi?') : translate('Birim geri alınsın mı?')}
+          text={confirm.action === 'archive' ? translate('"{name}" birimi seçeneklerden kalkar; geçmiş kayıtlar değişmez. Ürünlerde kullanılan birim arşivlenemez.', { name: confirm.u.name }) : translate('"{name}" birimi yeniden seçilebilir olur.', { name: confirm.u.name })}
+          confirmLabel={confirm.action === 'archive' ? translate('Arşivle') : translate('Geri al|arşiv')}
           danger={confirm.action === 'archive'}
           busy={act.isPending}
           error={act.error}
@@ -365,20 +366,19 @@ function UnitsTab() {
 function NamedDialog({ item, kind, businessId, onClose }: { item: NamedItem | null; kind: 'categories' | 'waste-reasons'; businessId: string; onClose(): void }) {
   const [name, setName] = useState(item?.name ?? '');
   const save = useAccountMutation((api, body: Record<string, unknown>) => (item ? api.patch(`/stock/${kind}/${item.id}`, body) : api.post(`/stock/${kind}`, body)), STOCK_INVALIDATE);
-  const what = kind === 'categories' ? 'Kategori' : 'Zayi nedeni';
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{item ? `${what} adını değiştir` : `${what} ekle`}</DialogTitle>
+      <DialogTitle>{item ? (kind === 'categories' ? translate('Kategori adını değiştir') : translate('Zayi nedeni adını değiştir')) : kind === 'categories' ? translate('Kategori ekle') : translate('Zayi nedeni ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField size="small" label={`${what} adı`} value={name} onChange={(e) => setName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 60 } }} />
+          <TextField size="small" label={kind === 'categories' ? translate('Kategori adı') : translate('Zayi nedeni adı')} value={name} onChange={(e) => setName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 60 } }} />
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={save.isPending || !name.trim()} onClick={() => save.mutate(item ? { name: name.trim() } : { businessId, name: name.trim() }, { onSuccess: onClose })}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -395,7 +395,6 @@ function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'wa
   const act = useAccountMutation((api, v: { item: NamedItem; action: 'archive' | 'restore' }) => api.post(`/stock/${kind}/${v.item.id}/${v.action}`, {}), STOCK_INVALIDATE);
   const reorder = useAccountMutation((api, ids: string[]) => api.post('/stock/categories/reorder', { businessId: scope.businessId, ids }), STOCK_INVALIDATE);
   const data = list.data;
-  const what = kind === 'categories' ? 'kategori' : 'zayi nedeni';
   const active = (data?.items ?? []).filter((i) => !i.archived);
   const move = (item: NamedItem, by: -1 | 1) => {
     const ids = active.map((i) => i.id);
@@ -414,36 +413,36 @@ function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'wa
         </Stack>
         {data?.canManage && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-            {kind === 'categories' ? 'Kategori ekle' : 'Zayi nedeni ekle'}
+            {kind === 'categories' ? translate('Kategori ekle') : translate('Zayi nedeni ekle')}
           </Button>
         )}
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
         {kind === 'categories'
-          ? 'Stok kategorileri ürün kartlarını gruplar ve işletmeye özeldir. Sıra, listelerde ve seçeneklerde kullanılır.'
-          : 'Zayi kaydı girilirken bu nedenlerden biri seçilir; zayi raporu nedenlere göre gruplanır.'}
+          ? translate('Stok kategorileri ürün kartlarını gruplar ve işletmeye özeldir. Sıra, listelerde ve seçeneklerde kullanılır.')
+          : translate('Zayi kaydı girilirken bu nedenlerden biri seçilir; zayi raporu nedenlere göre gruplanır.')}
       </Typography>
       {list.isPending && scope.businessId && <Loading />}
       <ErrorAlert error={list.error ?? reorder.error} />
       {data &&
         (data.items.length === 0 ? (
-          <EmptyState title={`Henüz ${what} yok`} text={`İlk ${what} kaydını ekleyin.`} />
+          <EmptyState title={kind === 'categories' ? translate('Henüz kategori yok') : translate('Henüz zayi nedeni yok')} text={kind === 'categories' ? translate('İlk kategori kaydını ekleyin.') : translate('İlk zayi nedeni kaydını ekleyin.')} />
         ) : (
           <TableContainer component={Card}>
-            <Table size="small" aria-label={kind === 'categories' ? 'Stok kategorileri' : 'Zayi nedenleri'}>
+            <Table size="small" aria-label={kind === 'categories' ? translate('Stok kategorileri') : translate('Zayi nedenleri')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Ad</TableCell>
-                  <TableCell>Durum</TableCell>
-                  <TableCell align="right">{kind === 'categories' ? 'Ürün' : 'Zayi kaydı'}</TableCell>
-                  <TableCell align="right">İşlemler</TableCell>
+                  <TableCell>{translate('Ad')}</TableCell>
+                  <TableCell>{translate('Durum')}</TableCell>
+                  <TableCell align="right">{kind === 'categories' ? translate('Ürün') : translate('Zayi kaydı')}</TableCell>
+                  <TableCell align="right">{translate('İşlemler|eylem')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {data.items.map((item) => (
                   <TableRow key={item.id} hover>
                     <TableCell>{item.name}</TableCell>
-                    <TableCell>{item.archived ? <StatusBadge status="locked" label="Arşivli" /> : <StatusBadge status="ontrack" label="Açık" />}</TableCell>
+                    <TableCell>{item.archived ? <StatusBadge status="locked" label={translate('Arşivli')} /> : <StatusBadge status="ontrack" label={translate('Açık')} />}</TableCell>
                     <TableCell align="right" sx={numCell}>
                       {fmtQty((kind === 'categories' ? item.productCount : item.wasteCount) ?? 0)}
                     </TableCell>
@@ -452,16 +451,16 @@ function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'wa
                         <>
                           {kind === 'categories' && (
                             <>
-                              <Tooltip title="Yukarı taşı">
+                              <Tooltip title={translate('Yukarı taşı')}>
                                 <span>
-                                  <IconButton size="small" aria-label={`${item.name}: yukarı taşı`} disabled={reorder.isPending || active[0]?.id === item.id} onClick={() => move(item, -1)}>
+                                  <IconButton size="small" aria-label={translate('{name}: yukarı taşı', { name: item.name })} disabled={reorder.isPending || active[0]?.id === item.id} onClick={() => move(item, -1)}>
                                     <ArrowUpwardIcon fontSize="inherit" />
                                   </IconButton>
                                 </span>
                               </Tooltip>
-                              <Tooltip title="Aşağı taşı">
+                              <Tooltip title={translate('Aşağı taşı')}>
                                 <span>
-                                  <IconButton size="small" aria-label={`${item.name}: aşağı taşı`} disabled={reorder.isPending || active[active.length - 1]?.id === item.id} onClick={() => move(item, 1)}>
+                                  <IconButton size="small" aria-label={translate('{name}: aşağı taşı', { name: item.name })} disabled={reorder.isPending || active[active.length - 1]?.id === item.id} onClick={() => move(item, 1)}>
                                     <ArrowDownwardIcon fontSize="inherit" />
                                   </IconButton>
                                 </span>
@@ -469,16 +468,16 @@ function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'wa
                             </>
                           )}
                           <Button size="small" onClick={() => setEditing(item)}>
-                            Düzenle
+                            {translate('Düzenle')}
                           </Button>
                           <Button size="small" color="error" onClick={() => setConfirm({ item, action: 'archive' })}>
-                            Arşivle
+                            {translate('Arşivle')}
                           </Button>
                         </>
                       )}
                       {data.canManage && item.archived && (
                         <Button size="small" onClick={() => setConfirm({ item, action: 'restore' })}>
-                          Geri al
+                          {translate('Geri al|arşiv')}
                         </Button>
                       )}
                     </TableCell>
@@ -492,15 +491,15 @@ function NamedTab({ scope, kind }: { scope: StockScope; kind: 'categories' | 'wa
       {confirm && (
         <ConfirmDialog
           open
-          title={confirm.action === 'archive' ? 'Arşivlensin mi?' : 'Geri alınsın mı?'}
+          title={confirm.action === 'archive' ? translate('Arşivlensin mi?') : translate('Geri alınsın mı?')}
           text={
             confirm.action === 'archive'
               ? kind === 'categories'
-                ? `"${confirm.item.name}" kategorisi seçeneklerden kalkar. İçinde ürün olan kategori arşivlenemez.`
-                : `"${confirm.item.name}" nedeni yeni zayi kayıtlarında seçilemez; geçmiş kayıtlar değişmez.`
-              : `"${confirm.item.name}" yeniden seçilebilir olur.`
+                ? translate('"{name}" kategorisi seçeneklerden kalkar. İçinde ürün olan kategori arşivlenemez.', { name: confirm.item.name })
+                : translate('"{name}" nedeni yeni zayi kayıtlarında seçilemez; geçmiş kayıtlar değişmez.', { name: confirm.item.name })
+              : translate('"{name}" yeniden seçilebilir olur.', { name: confirm.item.name })
           }
-          confirmLabel={confirm.action === 'archive' ? 'Arşivle' : 'Geri al'}
+          confirmLabel={confirm.action === 'archive' ? translate('Arşivle') : translate('Geri al|arşiv')}
           danger={confirm.action === 'archive'}
           busy={act.isPending}
           error={act.error}
@@ -521,10 +520,10 @@ export function StockSettingsPage() {
   const tab = TABS.some((t) => t.key === tabRaw) ? tabRaw : 'depolar';
   return (
     <>
-      <PageHeader title="Stok tanımları" subtitle="Depolar, birimler, stok kategorileri ve zayi nedenleri." />
-      <Tabs value={tab} onChange={(_, v: string) => setTab(v)} sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile aria-label="Stok tanımları">
+      <PageHeader title={translate('Stok tanımları')} subtitle={translate('Depolar, birimler, stok kategorileri ve zayi nedenleri.')} />
+      <Tabs data-tour="stok-tanim-sekmeler" value={tab} onChange={(_, v: string) => setTab(v)} sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile aria-label={translate('Stok tanımları')}>
         {TABS.map((t) => (
-          <Tab key={t.key} value={t.key} label={t.label} />
+          <Tab key={t.key} value={t.key} label={translate(t.label)} />
         ))}
       </Tabs>
       <ErrorAlert error={scope.list.error} />

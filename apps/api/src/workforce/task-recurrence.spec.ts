@@ -135,3 +135,48 @@ describe('43. aşama: ayın günleri ve günlük çoklu', () => {
     );
   });
 });
+
+describe('güne göre saat (seçilen günler)', () => {
+  // 2027-01-04 Pazartesi, 2027-01-09 Cumartesi, 2027-01-06 Çarşamba
+  it('kural yalnız seçilen günlerin geçerli saatlerini tutar, ortak saatle aynı olanı atar', () => {
+    const n = normalizeRule({
+      frequency: 'WEEKDAYS',
+      weekdays: [1, 3, 6],
+      dueTime: '09:00',
+      dayTimes: { '1': '08:00', '3': '09:00', '6': '10:30', '7': '12:00', '2': null },
+      startsOn: '2027-01-01',
+    });
+    expect(n.dayTimes).toEqual({ '1': '08:00', '6': '10:30' });
+  });
+
+  it('başka tekrar türünde güne özel saat tutulmaz', () => {
+    expect(normalizeRule({ frequency: 'DAILY', dueTime: '09:00', dayTimes: { '1': '08:00' }, startsOn: '2027-01-01' }).dayTimes).toEqual({});
+    expect(normalizeRule({ frequency: 'WEEKLY', weekdays: [1], dayTimes: { '1': '08:00' }, startsOn: '2027-01-01' }).dayTimes).toEqual({});
+  });
+
+  it('bozuk saat ve gün reddedilir', () => {
+    expect(() => normalizeRule({ frequency: 'WEEKDAYS', weekdays: [1], dayTimes: { '1': '8:00' }, startsOn: '2027-01-01' })).toThrow('Saat');
+    expect(() => normalizeRule({ frequency: 'WEEKDAYS', weekdays: [1], dayTimes: { '9': '08:00' }, startsOn: '2027-01-01' })).toThrow('Hafta günü');
+    expect(() => normalizeRule({ frequency: 'WEEKDAYS', weekdays: [1], dayTimes: ['08:00'], startsOn: '2027-01-01' })).toThrow('Güne özel');
+  });
+
+  it('görevin saati o güne özel saatten, yoksa ortak saatten gelir', () => {
+    const r = { frequency: 'WEEKDAYS' as const, dueTime: '09:00', dayTimes: { '1': '08:00', '6': '10:30' } };
+    expect(slotsOf(r, '2027-01-04')).toEqual([{ slot: 0, time: '08:00' }]);
+    expect(slotsOf(r, '2027-01-09')).toEqual([{ slot: 0, time: '10:30' }]);
+    expect(slotsOf(r, '2027-01-06')).toEqual([{ slot: 0, time: '09:00' }]);
+    // Gün verilmezse (sayım için) ortak saat.
+    expect(slotsOf(r)).toEqual([{ slot: 0, time: '09:00' }]);
+    // Haftalık türde güne özel saat yok sayılır.
+    expect(slotsOf({ ...r, frequency: 'DAILY' }, '2027-01-04')).toEqual([{ slot: 0, time: '09:00' }]);
+  });
+
+  it('açıklama günleri kendi saatleriyle yazar', () => {
+    expect(describeRule({ frequency: 'WEEKDAYS', weekdays: [1, 3, 6], dueTime: '09:00', dayTimes: { '1': '08:00', '6': '10:30' } })).toBe(
+      'Pzt 08:00, Çar 09:00, Cmt 10:30',
+    );
+    expect(describeRule({ frequency: 'WEEKDAYS', weekdays: [1, 7], dueTime: null, dayTimes: { '1': '08:00' } })).toBe('Pzt 08:00, Paz');
+    // Güne özel saat yoksa eski açıklama.
+    expect(describeRule({ frequency: 'WEEKDAYS', weekdays: [1, 3], dueTime: null, dayTimes: {} })).toBe('Pzt, Çar');
+  });
+});

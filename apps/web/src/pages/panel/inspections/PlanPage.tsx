@@ -36,6 +36,7 @@ import { fmtDate } from '../../../lib/format';
 import { INSPECTION_INVALIDATE, type InspectionMeta, pctText, type Schedule, useAuditors, useForms, useInspectionMeta, useSchedules, WEEKDAYS } from '../../../lib/inspections';
 import { useAccountMutation } from '../../../lib/queries';
 import { BranchPicker, Filters, InspectionTabs, numCell, SortCell, sortRows, useSort, useUrlParam } from './common';
+import { t as translate } from '../../../i18n';
 
 const MONTH_DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
 
@@ -60,23 +61,23 @@ function ScheduleDialog({ meta, schedule, onClose }: { meta: InspectionMeta; sch
   const valid = !!branchId && usable.some((f) => f.id === formId) && days.length > 0 && /^([01]\d|2[0-3]):[0-5]\d$/.test(dueTime);
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{schedule ? 'Planı düzenle' : 'Yeni plan'}</DialogTitle>
+      <DialogTitle>{schedule ? translate('Planı düzenle') : translate('Yeni plan')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
           <BranchPicker branches={branches} value={branchId} onChange={setBranchId} required fullWidth />
-          <TextField select size="small" label="Form" value={usable.some((f) => f.id === formId) ? formId : ''} onChange={(e) => setFormId(e.target.value)} required fullWidth helperText={usable.length === 0 && !forms.isPending ? 'Bu şubede kullanılabilecek form yok.' : undefined}>
+          <TextField select size="small" label={translate('Form')} value={usable.some((f) => f.id === formId) ? formId : ''} onChange={(e) => setFormId(e.target.value)} required fullWidth helperText={usable.length === 0 && !forms.isPending ? translate('Bu şubede kullanılabilecek form yok.') : undefined}>
             {usable.map((f) => (
               <MenuItem key={f.id} value={f.id}>
-                {f.name} · {f.questionCount} soru
+                {f.name} · {translate('{n} soru', { n: f.questionCount })}
               </MenuItem>
             ))}
           </TextField>
-          <ToggleButtonGroup exclusive size="small" value={frequency} onChange={(_, v) => v && setFrequency(v)} aria-label="Sıklık">
-            <ToggleButton value="WEEKLY">Haftalık</ToggleButton>
-            <ToggleButton value="MONTHLY">Aylık</ToggleButton>
+          <ToggleButtonGroup exclusive size="small" value={frequency} onChange={(_, v) => v && setFrequency(v)} aria-label={translate('Sıklık')}>
+            <ToggleButton value="WEEKLY">{translate('Haftalık')}</ToggleButton>
+            <ToggleButton value="MONTHLY">{translate('Aylık')}</ToggleButton>
           </ToggleButtonGroup>
           {frequency === 'WEEKLY' ? (
-            <ToggleButtonGroup size="small" value={weekdays} onChange={(_, v: number[]) => setWeekdays([...v].sort((a, b) => a - b))} aria-label="Hafta günleri">
+            <ToggleButtonGroup size="small" value={weekdays} onChange={(_, v: number[]) => setWeekdays([...v].sort((a, b) => a - b))} aria-label={translate('Hafta günleri')}>
               {WEEKDAYS.map((d, i) => (
                 <ToggleButton key={d} value={i + 1} aria-label={d}>
                   {d}
@@ -85,7 +86,7 @@ function ScheduleDialog({ meta, schedule, onClose }: { meta: InspectionMeta; sch
             </ToggleButtonGroup>
           ) : (
             <div>
-              <ToggleButtonGroup size="small" value={monthDays} onChange={(_, v: number[]) => setMonthDays([...v].sort((a, b) => a - b))} aria-label="Ayın günleri" sx={{ flexWrap: 'wrap' }}>
+              <ToggleButtonGroup size="small" value={monthDays} onChange={(_, v: number[]) => setMonthDays([...v].sort((a, b) => a - b))} aria-label={translate('Ayın günleri')} sx={{ flexWrap: 'wrap' }}>
                 {MONTH_DAYS.map((d) => (
                   <ToggleButton key={d} value={d} sx={{ width: 40 }}>
                     {d}
@@ -93,14 +94,14 @@ function ScheduleDialog({ meta, schedule, onClose }: { meta: InspectionMeta; sch
                 ))}
               </ToggleButtonGroup>
               <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                Ayda o gün yoksa (örneğin 31) denetim ayın son gününe açılır.
+                {translate('Ayda o gün yoksa (örneğin 31) denetim ayın son gününe açılır.')}
               </Typography>
             </div>
           )}
-          {days.length === 0 && <Alert severity="warning">En az bir gün seçin.</Alert>}
-          <TextField size="small" type="time" label="Tamamlanma saati" value={dueTime} onChange={(e) => setDueTime(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} helperText="Bu saate kadar tamamlanmayan denetim gecikti sayılır." />
-          <TextField select size="small" label="Denetçi" value={auditorId} onChange={(e) => setAuditorId(e.target.value)} fullWidth disabled={!branchId} helperText="Atanmazsa şubede denetim izni olan herkes yapabilir.">
-            <MenuItem value="">Atanmadı</MenuItem>
+          {days.length === 0 && <Alert severity="warning">{translate('En az bir gün seçin.')}</Alert>}
+          <TextField size="small" type="time" label={translate('Tamamlanma saati')} value={dueTime} onChange={(e) => setDueTime(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} helperText={translate('Bu saate kadar tamamlanmayan denetim gecikti sayılır.')} />
+          <TextField select size="small" label={translate('Denetçi')} value={auditorId} onChange={(e) => setAuditorId(e.target.value)} fullWidth disabled={!branchId} helperText={translate('Atanmazsa şubede denetim izni olan herkes yapabilir.')}>
+            <MenuItem value="">{translate('Atanmadı')}</MenuItem>
             {(auditors.data ?? []).map((a) => (
               <MenuItem key={a.id} value={a.id}>
                 {a.name} · {a.roleName}
@@ -111,13 +112,13 @@ function ScheduleDialog({ meta, schedule, onClose }: { meta: InspectionMeta; sch
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button
           variant="contained"
           disabled={!valid || save.isPending}
           onClick={() => save.mutate({ branchId, formId, frequency, weekdays: frequency === 'WEEKLY' ? weekdays : [], monthDays: frequency === 'MONTHLY' ? monthDays : [], dueTime, auditorId: auditorId || null }, { onSuccess: onClose })}
         >
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -174,24 +175,24 @@ export function PlanPage() {
   return (
     <>
       <PageHeader
-        title="Denetim planı"
-        subtitle="Şubelerde düzenli denetim günleri. Plan günü gelince denetim kendiliğinden açılır; saatinde tamamlanmazsa yöneticiye bildirilir."
+        title={translate('Denetim planı')}
+        subtitle={translate('Şubelerde düzenli denetim günleri. Plan günü gelince denetim kendiliğinden açılır; saatinde tamamlanmazsa yöneticiye bildirilir.')}
         action={
           m.canPlan ? (
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEdit('new')}>
-              Yeni plan
+              {translate('Yeni plan')}
             </Button>
           ) : undefined
         }
       />
       <InspectionTabs meta={m} />
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} justifyContent="space-between" sx={{ mb: 1 }}>
-        <Tabs value={archivedTab ? 'arsiv' : ''} onChange={(_, v: string) => setTab(v)}>
-          <Tab value="" label={`Etkin (${all.filter((s) => !s.archived).length})`} />
-          <Tab value="arsiv" label={`Durdurulan (${all.filter((s) => s.archived).length})`} />
+        <Tabs data-tour="i-denetim-plan-durum" value={archivedTab ? 'arsiv' : ''} onChange={(_, v: string) => setTab(v)}>
+          <Tab value="" label={translate('Etkin ({length})', { length: all.filter((s) => !s.archived).length })} />
+          <Tab value="arsiv" label={translate('Durdurulan ({length})', { length: all.filter((s) => s.archived).length })} />
         </Tabs>
         <Filters>
-          <BranchPicker branches={m.branches} value={branchId} onChange={setBranchId} allLabel="Bütün şubeler" />
+          <BranchPicker branches={m.branches} value={branchId} onChange={setBranchId} allLabel={translate('Bütün şubeler')} />
         </Filters>
       </Stack>
       <ErrorAlert error={schedules.error ?? (archiving ? null : archive.error)} />
@@ -199,38 +200,38 @@ export function PlanPage() {
         <Loading />
       ) : rows.length === 0 ? (
         <EmptyState
-          title={archivedTab ? 'Durdurulmuş plan yok' : 'Henüz denetim planı yok'}
-          text={archivedTab ? undefined : 'Bir şube için form ve gün seçin; denetimler o günlerde kendiliğinden açılır.'}
+          title={archivedTab ? translate('Durdurulmuş plan yok') : translate('Henüz denetim planı yok')}
+          text={archivedTab ? undefined : translate('Bir şube için form ve gün seçin; denetimler o günlerde kendiliğinden açılır.')}
         />
       ) : (
         <TableContainer component={Card}>
-          <Table size="small" aria-label="Planlar">
+          <Table size="small" aria-label={translate('Planlar|takvim')}>
             <TableHead>
               <TableRow>
                 <SortCell id="branch" sort={sort} onSort={onSort}>
-                  Şube
+                  {translate('Şube')}
                 </SortCell>
                 <SortCell id="form" sort={sort} onSort={onSort}>
-                  Form
+                  {translate('Form')}
                 </SortCell>
-                <TableCell>Sıklık</TableCell>
-                <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Denetçi</TableCell>
+                <TableCell>{translate('Sıklık')}</TableCell>
+                <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Denetçi')}</TableCell>
                 <SortCell id="next" sort={sort} onSort={onSort}>
-                  Sıradaki
+                  {translate('Sıradaki')}
                 </SortCell>
                 <SortCell id="generated" sort={sort} onSort={onSort} align="right">
-                  Açılan
+                  {translate('Açılan')}
                 </SortCell>
                 <SortCell id="completed" sort={sort} onSort={onSort} align="right">
-                  Tamamlanan
+                  {translate('Tamamlanan')}
                 </SortCell>
                 <SortCell id="missed" sort={sort} onSort={onSort} align="right">
-                  Kaçan
+                  {translate('Kaçan')}
                 </SortCell>
                 <SortCell id="last" sort={sort} onSort={onSort} align="right">
-                  Son puan
+                  {translate('Son puan')}
                 </SortCell>
-                <TableCell align="right">İşlem</TableCell>
+                <TableCell align="right">{translate('İşlem|eylem')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -247,12 +248,12 @@ export function PlanPage() {
                     {s.formArchived && (
                       <>
                         {' '}
-                        <StatusBadge status="locked" label="Form arşivde" />
+                        <StatusBadge status="locked" label={translate('Form arşivde')} />
                       </>
                     )}
                   </TableCell>
                   <TableCell>{s.description}</TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{s.auditorName ?? 'Atanmadı'}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{s.auditorName ?? translate('Atanmadı')}</TableCell>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{s.nextDay && !s.archived ? `${fmtDate(s.nextDay)} ${s.dueTime}` : '–'}</TableCell>
                   <TableCell align="right" sx={numCell}>
                     {s.generated}
@@ -270,15 +271,15 @@ export function PlanPage() {
                     {s.canManage &&
                       (s.archived ? (
                         <Button size="small" disabled={s.formArchived} onClick={() => archive.mutate({ id: s.id, archived: false })}>
-                          Yeniden başlat
+                          {translate('Yeniden başlat')}
                         </Button>
                       ) : (
                         <>
                           <Button size="small" onClick={() => setEdit(s)}>
-                            Düzenle
+                            {translate('Düzenle')}
                           </Button>
                           <Button size="small" onClick={() => setArchiving(s)}>
-                            Durdur
+                            {translate('Durdur')}
                           </Button>
                         </>
                       ))}
@@ -288,7 +289,7 @@ export function PlanPage() {
             </TableBody>
             <TableHead>
               <TableRow>
-                <TableCell colSpan={5}>Toplam ({rows.length} plan)</TableCell>
+                <TableCell colSpan={5}>{translate('Toplam ({n} plan)', { n: rows.length })}</TableCell>
                 <TableCell align="right" sx={numCell}>
                   {totals.generated}
                 </TableCell>
@@ -307,9 +308,9 @@ export function PlanPage() {
       {edit && <ScheduleDialog meta={m} schedule={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
       <ConfirmDialog
         open={!!archiving}
-        title="Plan durdurulsun mu?"
-        text={archiving ? `${archiving.branchName} şubesinde "${archiving.formName}" için yeni denetim açılmaz. Açılmış denetimler yerinde kalır. Durdurulanlar sekmesinden yeniden başlatılabilir.` : ''}
-        confirmLabel="Durdur"
+        title={translate('Plan durdurulsun mu?')}
+        text={archiving ? translate('{branchName} şubesinde "{formName}" için yeni denetim açılmaz. Açılmış denetimler yerinde kalır. Durdurulanlar sekmesinden yeniden başlatılabilir.', { branchName: archiving.branchName, formName: archiving.formName }) : ''}
+        confirmLabel={translate('Durdur')}
         busy={archive.isPending}
         error={archive.error}
         onConfirm={() => archiving && archive.mutate({ id: archiving.id, archived: true }, { onSuccess: () => setArchiving(null) })}

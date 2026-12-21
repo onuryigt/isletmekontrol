@@ -7,6 +7,7 @@ import FactCheckIcon from '@mui/icons-material/FactCheck';
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import CardGiftcardIcon from '@mui/icons-material/CardGiftcard';
 import StarsIcon from '@mui/icons-material/Stars';
+import RateReviewIcon from '@mui/icons-material/RateReview';
 import GavelIcon from '@mui/icons-material/Gavel';
 import LocalOfferIcon from '@mui/icons-material/LocalOffer';
 import LocalShippingIcon from '@mui/icons-material/LocalShipping';
@@ -34,6 +35,7 @@ export const POS_NAV_GROUP = {
     { to: POS_PATHS.paymentMethods, label: 'Ödeme yöntemleri', icon: <CreditCardIcon />, permission: 'POS_MANAGE' as const, keywords: 'nakit kart yemek kartı multinet sodexo klavye kısayol ödeme tuşu hızlı ödeme F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12' },
     { to: POS_PATHS.floor, label: 'Salon ve masalar', icon: <TableRestaurantIcon />, permission: 'POS_MANAGE' as const, keywords: 'masa bölüm kroki salon bahçe teras yerleşim plan' },
     { to: POS_PATHS.stockOuts, label: 'Tükenen ürünler', icon: <RemoveShoppingCartOutlinedIcon />, permission: 'POS_MANAGE' as const, keywords: 'tükendi stok bitti satış durumu kalan adet satışa aç' },
+    { to: '/panel/satis-ekrani/fiyat-versiyonlari', label: 'Fiyat versiyonları', icon: <PriceChangeIcon />, permission: 'POS_MANAGE' as const, keywords: 'fiyat taslak yayın zamanla zam etki analizi toplu fiyat versiyon' },
     { to: POS_PATHS.settings, label: 'Ayarlar ve profiller', icon: <SettingsSuggestIcon />, permission: 'POS_MANAGE' as const, keywords: 'terminal profili rol garson el terminali mutfak ekranı kilit renk zamanlayıcı klavye ekran klavyesi dokunmatik ekran yazılım klavyesi GoPOS müşteri aktarımı içe aktar adres' },
     { to: POS_PATHS.promotions, label: 'Promosyonlar', icon: <LocalOfferIcon />, permission: 'POS_MANAGE' as const, keywords: 'kampanya happy hour indirim x al y öde 3 al 2 öde süreli indirim birincil ürün' },
     { to: POS_PATHS.opsRules, label: 'İşlem kuralları', icon: <GavelIcon />, permission: 'POS_MANAGE' as const, keywords: 'ikram iptal zayi indirim servis ücreti sebep onay eşik rol limiti yönetici pin' },
@@ -46,6 +48,7 @@ export const POS_NAV_GROUP = {
     { to: '/panel/satis-ekrani/paket/ayarlar', label: 'Teslimat ayarları', icon: <LocalShippingIcon />, permission: 'POS_MANAGE' as const, keywords: 'platform bağlantı kurye teslimat sağlayıcı entegrasyon paket' },
     { to: '/panel/satis-ekrani/paket/fiyatlar', label: 'Kanal fiyatları', icon: <PriceChangeIcon />, permission: 'POS_MANAGE' as const, keywords: 'teslimat platform ürün fiyatı gel al paket fiyat' },
     { to: '/panel/satis-ekrani/paket/menu', label: 'QR ve mobil menü', icon: <RestaurantMenuIcon />, permission: 'POS_MANAGE' as const, keywords: 'masa kodları qr raporları garson çağırma' },
+    { to: '/panel/satis-ekrani/sikayetler', label: 'Şikâyetler', icon: <RateReviewIcon />, permission: 'POS_MANAGE' as const, keywords: 'müşteri şikayet geri bildirim qr görüş memnuniyet google yorum kvkk' },
     { to: POS_PATHS.paymentReports, label: 'Ödeme raporları', icon: <AssessmentIcon />, permission: 'SALES_VIEW' as const, needsModule: 'POS' as const, keywords: 'ödemeler bahşiş iade ödenmez bekleyen kart puan ile satış personel tüketimi loyalty sadakat ürünleri cari bakiye veresiye' },
     { to: '/panel/sadakat/kasa', label: 'Kasada sadakat', icon: <CardGiftcardIcon />, permission: 'LOYALTY_MANAGE' as const, needsModule: 'POS' as const, keywords: 'ödül ürün üyelik kart cüzdan puan' },
     { to: POS_PATHS.staffPoints, label: 'Personel ürün puanları', icon: <StarsIcon />, permission: 'POS_MANAGE' as const, keywords: 'personel puanı ürün puanla ücretsiz kategoriye uygula' },

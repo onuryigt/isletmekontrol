@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Headers, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Get, Header, Headers, HttpCode, Param, Post } from '@nestjs/common';
 import { RateLimit } from '../../common/rate-limit';
 import { Public } from '../../common/decorators';
 import { PosAuthService } from '../pos-auth.service';
@@ -35,10 +35,18 @@ export class QrController {
   track(@Headers('x-menu-token') token: string, @Body() dto: TrackDto) { return this.qr.track(token, dto); }
   @Post('feedback')
   feedback(@Headers('x-menu-token') token: string, @Body() dto: FeedbackDto) { return this.qr.feedback(token, dto); }
+  // qr2: etkin özel geri bildirim formu.
+  @Get('feedback-form')
+  @Header('Cache-Control', 'private, no-store')
+  feedbackForm(@Headers('x-menu-token') token: string) { return this.qr.feedbackForm(token); }
   @Post('quote')
   quote(@Headers('x-menu-token') token: string, @Body() dto: RequestDto) { return this.qr.submit(token, dto, true); }
   @Get()
   menu(@Headers('x-menu-token') token: string) { return this.qr.menu(token); }
+  /** qr2: özel menü adresi (yalnız görüntüleme; sipariş masadaki kodla). */
+  @Get('m/:slug')
+  @RateLimit({ name: 'pos-qr-slug', limit: 120, windowSec: 60, by: ['ip'] })
+  slug(@Param('slug') slug: string) { return this.qr.slugMenu(slug); }
   @Post('visit')
   visit(@Headers('x-menu-token') token: string, @Body() dto: VisitDto) { return this.qr.guest(token, 'visit', dto); }
   @Post('order')

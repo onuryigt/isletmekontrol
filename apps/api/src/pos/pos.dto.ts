@@ -83,6 +83,9 @@ export class BarcodeQueryDto extends MenuQueryDto {
   @IsOptional() @IsIn(['EAN13', 'S10']) format?: 'EAN13' | 'S10';
 }
 
+/** M10: "SS:DD" (00:00–23:59). */
+const HM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
 export class CreateCategoryDto {
   @IsOptional() @IsBoolean() printLabel?: boolean | null;
   @ValidateIf((_, v) => v !== undefined) @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) printerIds?: string[];
@@ -97,6 +100,13 @@ export class CreateCategoryDto {
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
   /** D1b: MAIN (ana ürünler), EXTRA (ekstralar), EXCLUDED (ciro dışı). */
   @IsOptional() @IsIn(CATEGORY_KINDS) kind?: CategoryKind;
+  // menu2 (M22/M23): QR menüde ve kioskta görünürlük, varsayılan servis sırası (marş).
+  @IsOptional() @IsBoolean() showOnQr?: boolean;
+  @IsOptional() @IsBoolean() showOnKiosk?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(9) courseNo?: number | null;
+  /** M10: QR ve kioskta görünme saatleri ("SS:DD"); ikisi birlikte verilir, null kaldırır. */
+  @IsOptional() @ValidateIf(nullable) @Matches(HM_RE, { message: 'Saat SS:DD biçiminde olmalı.' }) visibleFrom?: string | null;
+  @IsOptional() @ValidateIf(nullable) @Matches(HM_RE, { message: 'Saat SS:DD biçiminde olmalı.' }) visibleTo?: string | null;
 }
 
 export class UpdateCategoryDto {
@@ -110,6 +120,13 @@ export class UpdateCategoryDto {
   @IsOptional() @IsBoolean() showOnPos?: boolean;
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
   @IsOptional() @IsIn(CATEGORY_KINDS) kind?: CategoryKind;
+  // menu2 (M22/M23): QR menüde ve kioskta görünürlük, varsayılan servis sırası (marş).
+  @IsOptional() @IsBoolean() showOnQr?: boolean;
+  @IsOptional() @IsBoolean() showOnKiosk?: boolean;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(9) courseNo?: number | null;
+  /** M10: QR ve kioskta görünme saatleri ("SS:DD"); ikisi birlikte verilir, null kaldırır. */
+  @IsOptional() @ValidateIf(nullable) @Matches(HM_RE, { message: 'Saat SS:DD biçiminde olmalı.' }) visibleFrom?: string | null;
+  @IsOptional() @ValidateIf(nullable) @Matches(HM_RE, { message: 'Saat SS:DD biçiminde olmalı.' }) visibleTo?: string | null;
 }
 
 export class ReorderDto {
@@ -155,6 +172,14 @@ export class CreateItemDto {
   /** POS-4: açık fiyatlı ürün (fiyat satışta girilir). */
   @IsOptional() @IsBoolean() openPrice?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(500) @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => ItemDeliveryPriceDto) deliveryPrices?: ItemDeliveryPriceDto[];
+  // menu2 (M23/M31/M33): servis sırası, açıklama, alerjen, kalori, favori.
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(9) courseNo?: number | null;
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 1000) description?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsObject() descriptionI18n?: Record<string, string> | null;
+  /** AB 14 alerjen kodları (pos/allergens.ts); bilinmeyen kod 400. */
+  @IsOptional() @IsArray() @ArrayMaxSize(14) allergens?: string[];
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(20_000) calories?: number | null;
+  @IsOptional() @IsBoolean() favorite?: boolean;
 }
 
 export class UpdateItemDto {
@@ -183,6 +208,14 @@ export class UpdateItemDto {
   /** POS-4: açık fiyatlı ürün (fiyat satışta girilir). */
   @IsOptional() @IsBoolean() openPrice?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(500) @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => ItemDeliveryPriceDto) deliveryPrices?: ItemDeliveryPriceDto[];
+  // menu2 (M23/M31/M33): servis sırası, açıklama, alerjen, kalori, favori.
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(9) courseNo?: number | null;
+  @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 1000) description?: string | null;
+  @IsOptional() @ValidateIf(nullable) @IsObject() descriptionI18n?: Record<string, string> | null;
+  /** AB 14 alerjen kodları (pos/allergens.ts); bilinmeyen kod 400. */
+  @IsOptional() @IsArray() @ArrayMaxSize(14) allergens?: string[];
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(20_000) calories?: number | null;
+  @IsOptional() @IsBoolean() favorite?: boolean;
 }
 
 // ---- POS-1b: ileri tarihli fiyat, toplu fiyat, Excel ile fiyat ----
@@ -217,6 +250,15 @@ export class PriceListQueryDto {
 
 const cell = (_: unknown, v: unknown) => v !== null && v !== undefined;
 
+/** M6: dışa aktarılan dosyanın şube sütunları ("<Şube> fiyatı (TL)", "<Şube> satışta"). */
+export class PriceImportBranchCellDto {
+  @IsUUID() branchId!: string;
+  /** Boş hücre (null): şubeye özel fiyat kalkar, varsayılan geçer. Sütun yoksa (undefined) değişmez. */
+  @IsOptional() price?: string | number | null;
+  /** "Evet"/"Hayır". Boş ya da yok: değişmez. */
+  @IsOptional() available?: string | boolean | null;
+}
+
 export class PriceImportRowDto {
   @IsInt() @Min(1) @Max(1_000_000) row!: number;
   @IsOptional() @ValidateIf(cell) @IsString() @Length(0, 64) id?: string | null;
@@ -227,6 +269,8 @@ export class PriceImportRowDto {
   @IsOptional() price?: string | number | null;
   /** "10", "%10", 10 … */
   @IsOptional() taxPercent?: string | number | null;
+  /** M6: şube fiyatı ve satış durumu sütunları. */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PriceImportBranchCellDto) branches?: PriceImportBranchCellDto[];
 }
 
 export class PriceImportDto {
@@ -347,6 +391,10 @@ export class CreateOptionGroupDto {
   @IsOptional() @IsBoolean() allowRepeat?: boolean;
   @IsArray() @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => OptionInputDto) options!: OptionInputDto[];
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+  /** Soru metninin diğer dillerdeki karşılığı. */
+  @IsOptional() @ValidateIf(nullable) @IsObject() promptI18n?: Record<string, string> | null;
+  /** menu2: seçenekleri bu satış kategorisinin ürünlerinden doldur (boş: elle). */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() sourceCategoryId?: string | null;
 }
 
 export class UpdateOptionGroupDto {
@@ -361,6 +409,10 @@ export class UpdateOptionGroupDto {
   /** Bu gruba bağlı ürünler (verilirse tam liste; ürünün grup sırasının sonuna eklenir). */
   @IsOptional() @IsArray() @ArrayMaxSize(2000) @IsUUID('all', { each: true }) itemIds?: string[];
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+  /** Soru metninin diğer dillerdeki karşılığı. */
+  @IsOptional() @ValidateIf(nullable) @IsObject() promptI18n?: Record<string, string> | null;
+  /** menu2: seçenekleri bu satış kategorisinin ürünlerinden doldur (null: elle; kaynaklı seçenekler elle seçeneğe döner). */
+  @IsOptional() @ValidateIf(nullable) @IsUUID() sourceCategoryId?: string | null;
 }
 
 /** POS-2b koşullu seçim: grup yalnız bu seçeneklerden biri seçilince sorulur. */
@@ -421,6 +473,8 @@ export class CreateSlotDto {
   @IsOptional() @ValidateIf(nullable) @IsUUID() sourceCategoryId?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => SlotItemInputDto) items?: SlotItemInputDto[];
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+  /** Soru metninin (açıklama) diğer dillerdeki karşılığı. */
+  @IsOptional() @ValidateIf(nullable) @IsObject() promptI18n?: Record<string, string> | null;
 }
 
 export class UpdateSlotDto {
@@ -433,6 +487,8 @@ export class UpdateSlotDto {
   @IsOptional() @IsBoolean() archived?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => SlotItemInputDto) items?: SlotItemInputDto[];
   @IsOptional() @ValidateIf(nullable) @IsObject() nameI18n?: Record<string, string> | null;
+  /** Soru metninin (açıklama) diğer dillerdeki karşılığı. */
+  @IsOptional() @ValidateIf(nullable) @IsObject() promptI18n?: Record<string, string> | null;
   /** Geçici kapalı: arşivlemeden satıştan çekilir. */
   @IsOptional() @IsBoolean() paused?: boolean;
 }
@@ -449,11 +505,16 @@ export class ItemSetSlotsDto {
 export class CreateNotePresetDto {
   @IsUUID() businessId!: string;
   @Transform(trim) @IsString() @Length(1, 60) text!: string;
+  /** u-sadakat-qr 9: kapsam (boş: her üründe). */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) itemIds?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) categoryIds?: string[];
 }
 
 export class UpdateNotePresetDto {
   @IsOptional() @Transform(trim) @IsString() @Length(1, 60) text?: string;
   @IsOptional() @IsBoolean() archived?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) itemIds?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) categoryIds?: string[];
 }
 
 // ---- Adisyon ----
@@ -610,6 +671,8 @@ export class TicketCommandDto {
   @IsOptional() @IsInt() @Min(0) @Max(100_000_000) tip?: number;
   /** PAY (ACCOUNT): cari hesap. */
   @IsOptional() @IsUUID() partyId?: string;
+  /** PAY (ACCOUNT): anlaşmalı şirket çalışanının kart/sicil kodu; cari şirketten bulunur, şirket ve çalışan limitleri denetlenir. */
+  @IsOptional() @IsString() @Length(2, 40) employeeCode?: string;
   /** PAY (STAFF_POINTS, PIN yolu): puanıyla alan personel ve PIN'i. QR yolu ayrı uçtan. */
   @IsOptional() @IsUUID() staffMembershipId?: string;
   @IsOptional() @IsString() @Length(4, 6) staffPin?: string;

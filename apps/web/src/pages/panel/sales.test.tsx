@@ -39,9 +39,9 @@ function breakdown(): SalesBreakdown {
     ],
     weekdays: labels.map((label, i) => ({ weekday: i + 1, label, days: 4, net: i === 5 ? 200_000 : i === 4 ? 120_000 : 0, receipts: 0, avgNet: i === 5 ? 50_000 : i === 4 ? 30_000 : 0, avgReceipts: 0 })),
     staff: [
-      { membershipId: 'm1', name: 'Ali Yılmaz', mapped: true, net: 200_000, receipts: 40, avgBasket: 5_000, itemsPerReceipt: 2.4, discount: 1_000, share: 62.5 },
-      { membershipId: null, name: 'GARSON 7', mapped: false, net: 80_000, receipts: 16, avgBasket: 5_000, itemsPerReceipt: 1.8, discount: 0, share: 25 },
-      { membershipId: null, name: 'Garson bilgisi yok', mapped: false, net: 40_000, receipts: 8, avgBasket: 5_000, itemsPerReceipt: 1, discount: 0, share: 12.5 },
+      { membershipId: 'm1', name: 'Ali Yılmaz', mapped: true, net: 200_000, receipts: 40, avgBasket: 5_000, itemsPerReceipt: 2.4, discount: 1_000, share: 62.5, treatQty: 3, treatValue: 4_500, removedQty: 2, removedValue: 3_000, wasteValue: 1_200 },
+      { membershipId: null, name: 'GARSON 7', mapped: false, net: 80_000, receipts: 16, avgBasket: 5_000, itemsPerReceipt: 1.8, discount: 0, share: 25, treatQty: 0, treatValue: 0, removedQty: 0, removedValue: 0, wasteValue: 0 },
+      { membershipId: null, name: 'Garson bilgisi yok', mapped: false, net: 40_000, receipts: 8, avgBasket: 5_000, itemsPerReceipt: 1, discount: 0, share: 12.5, treatQty: 0, treatValue: 0, removedQty: 0, removedValue: 0, wasteValue: 0 },
     ],
     tax: [
       { rateBp: 1000, label: '%10', gross: 220_000, base: 200_000, tax: 20_000 },
@@ -191,6 +191,10 @@ describe('satışlar sayfası', () => {
     await userEvent.click(screen.getByRole('tab', { name: 'Personel' }));
     const staff = screen.getByRole('table', { name: 'Personele göre satış' });
     expect(within(staff).getByRole('row', { name: /Ali Yılmaz/ })).toHaveTextContent('%62,5');
+    // Ortalama adisyon, ikram, silinen ve atık sütunları
+    expect(within(staff).getByRole('columnheader', { name: 'Ort. adisyon' })).toBeInTheDocument();
+    expect(within(staff).getByRole('row', { name: /Ali Yılmaz/ })).toHaveTextContent('3 adet');
+    expect(within(staff).getByRole('columnheader', { name: 'Atık' })).toBeInTheDocument();
     expect(within(staff).getByRole('row', { name: /GARSON 7/ })).toHaveTextContent('Eşlenmedi');
     expect(screen.getByText(/1 ad bir kişiye eşlenmemiş/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Kasa bağlantı merkezinden eşleyin' })).toHaveAttribute('href', '/panel/kasa-merkezi');

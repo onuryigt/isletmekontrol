@@ -229,12 +229,31 @@ export class WorkingHoursQueryDto {
   @IsOptional() @IsIn(LIST_FORMATS) format?: (typeof LIST_FORMATS)[number];
 }
 
+/** Vardiya listesi sunucuda PDF olarak da iner (kapanış turu, k-egitim). */
+export const SHIFT_LIST_FORMATS = [...LIST_FORMATS, 'pdf'] as const;
+
 export class ShiftListQueryDto {
   @Matches(DAY) from: string;
   @Matches(DAY) to: string;
   @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @IsUUID() roleId?: string;
-  @IsOptional() @IsIn(LIST_FORMATS) format?: (typeof LIST_FORMATS)[number];
+  @IsOptional() @IsIn(SHIFT_LIST_FORMATS) format?: (typeof SHIFT_LIST_FORMATS)[number];
+  /** PDF: aylık listeyi haftalara böl (her hafta ayrı tablo). */
+  @IsOptional() @IsIn(['true', 'false']) weekly?: 'true' | 'false';
+  /** PDF: altına imza kutuları (hazırlayan, şube müdürü). */
+  @IsOptional() @IsIn(['true', 'false']) signatures?: 'true' | 'false';
+}
+
+/** u-personel: vardiya listesini personele gönderme (kişiye kendi satırı, PDF ekiyle). */
+export class ShiftListSendDto {
+  @Matches(DAY) from: string;
+  @Matches(DAY) to: string;
+  @IsUUID() branchId: string;
+  @IsOptional() @IsUUID() roleId?: string;
+  /** Yalnız bu kişilere (boşsa listedeki herkese). */
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) membershipIds?: string[];
+  @IsOptional() @IsBoolean() weekly?: boolean;
+  @IsOptional() @IsString() @MaxLength(300) note?: string;
 }
 
 // ---- Planlama ayarları (41. aşama, 6) ----

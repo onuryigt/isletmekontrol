@@ -52,6 +52,8 @@ export interface CheckoutRequest extends ChargeRequest {
   paymentMethodRef?: string | null;
   /** Ödeyen kişinin IP adresi (sağlayıcının dolandırıcılık kontrolü için). */
   buyerIp?: string;
+  /** Ödeme sayfasında sunulacak taksit sayıları (bkz. installments.ts); yoksa tek çekim. */
+  installments?: number[];
 }
 
 export type ChargeResult =

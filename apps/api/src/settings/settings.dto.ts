@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsBoolean, IsInt, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsBoolean, IsInt, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 
 export class WorkingDayDto {
   /** 0 = Pazartesi, 6 = Pazar. */
@@ -16,4 +16,17 @@ export class WorkingHoursDto {
   @ArrayMinSize(7)
   @ArrayMaxSize(7)
   days: WorkingDayDto[];
+}
+
+/** u-merkez F4: şube resmi tatillerde kendiliğinden kapalı mı? */
+export class HolidayPolicyDto {
+  @IsBoolean() closedOnHolidays: boolean;
+}
+
+/** u-merkez F4: tek gün istisnası. Saat boşsa haftalık saat geçerlidir. */
+export class SpecialDayDto {
+  @IsBoolean() open: boolean;
+  @IsOptional() @IsInt() @Min(0) @Max(1439) openMinute?: number | null;
+  @IsOptional() @IsInt() @Min(0) @Max(1439) closeMinute?: number | null;
+  @IsOptional() @IsString() @MaxLength(200) note?: string | null;
 }

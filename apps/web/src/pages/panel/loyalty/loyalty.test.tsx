@@ -108,7 +108,9 @@ describe('sadakat yardımcıları', () => {
 
   it('menü ve personel kartı izne ve modüle göre görünür', () => {
     const group = (a: MyAccess) => navFor(a).groups.find((g) => g.label === 'Sadakat');
-    expect(group(managerAccess())?.items.map((i) => i.label)).toEqual(['Sadakat üyeleri', 'Sadakat programı', 'Sadakat hareketleri', 'Sadakat raporu']);
+    expect(group(managerAccess())?.items.map((i) => i.label)).toEqual(['Sadakat üyeleri', 'Sadakat programı', 'Sadakat hareketleri', 'Müşteri uygulaması']);
+    // Sadakat raporu "Raporlar" grubunda.
+    expect(navFor(managerAccess()).groups.find((g) => g.id === 'raporlar')?.items.map((i) => i.label)).toContain('Sadakat raporu');
     expect(group(cashierAccess())).toBeUndefined();
     // Modül kapalıyken menüde yoktur; hesabı yöneten kilitli modülü görür.
     expect(group(managerAccess(false))).toBeUndefined();
@@ -139,7 +141,7 @@ describe('sadakat üyeleri', () => {
     await user.click(within(dialog).getByRole('checkbox', { name: /açık rıza verdi/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Üyeyi kaydet' }));
     await waitFor(() => expect(api.find('POST', '/loyalty/members')).toHaveLength(1));
-    expect(api.find('POST', '/loyalty/members')[0].body).toEqual({ businessId: BUSINESS_ID, name: 'Ece Demir', phone: null, consent: true });
+    expect(api.find('POST', '/loyalty/members')[0].body).toEqual({ businessId: BUSINESS_ID, branchId: BRANCH_ID, name: 'Ece Demir', phone: null, consent: true });
   });
 
   it('üye penceresinden puan verilir; ödül kart koduyla kullanılır', async () => {

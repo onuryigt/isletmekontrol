@@ -16,6 +16,8 @@ export const TRIAL_REMINDER_DAYS = 3;
 export const ENDED_NOTICE_WINDOW_DAYS = 3;
 /** Kartın süresi dolmadan bu kadar önce uyarılır. */
 export const CARD_EXPIRY_NOTICE_DAYS = 30;
+/** Son hatırlatma: kart hâlâ değişmediyse süresinin dolmasına bu kadar kala bir kez daha uyarılır. */
+export const CARD_EXPIRY_FINAL_DAYS = 7;
 
 export type BillingNoticeKindKey = 'RECEIPT' | 'PAYMENT_FAILED' | 'TRIAL_ENDING' | 'ACCESS_ENDED' | 'CARD_EXPIRING';
 
@@ -32,6 +34,8 @@ export interface AccessEndedData {
 export interface CardExpiringData {
   label: string | null;
   expiresAt: string;
+  /** Son hafta hatırlatması (ilk uyarıdan sonra kart değişmediyse). */
+  final?: boolean;
 }
 
 export interface PaymentFailedData {
@@ -115,10 +119,14 @@ export function scheduledNotices(account: NoticeAccount, subscription: NoticeSub
   ) {
     const exp = subscription.paymentMethodExpiresAt.getTime();
     if (exp > t && exp - t <= CARD_EXPIRY_NOTICE_DAYS * DAY) {
+      const iso = subscription.paymentMethodExpiresAt.toISOString();
+      // Son hafta ayrı anahtarla ikinci kez uyarılır; kart değişince tarih
+      // (dolayısıyla anahtar) değişir ve eski kartın uyarıları kesilir.
+      const final = exp - t <= CARD_EXPIRY_FINAL_DAYS * DAY;
       out.push({
         kind: 'CARD_EXPIRING',
-        dedupeKey: `card:${subscription.paymentMethodExpiresAt.toISOString()}`,
-        data: { label: subscription.paymentMethodLabel, expiresAt: subscription.paymentMethodExpiresAt.toISOString() },
+        dedupeKey: final ? `card-final:${iso}` : `card:${iso}`,
+        data: { label: subscription.paymentMethodLabel, expiresAt: iso, ...(final ? { final: true } : {}) },
       });
     }
   }
@@ -161,6 +169,12 @@ export function inAppText(spec: NoticeSpec): { title: string; body: string } | n
     }
     case 'CARD_EXPIRING': {
       const d = spec.data as CardExpiringData;
+      if (d.final) {
+        return {
+          title: 'Kayıtlı kartınızın süresi bu hafta doluyor',
+          body: `Kart ${monthYear(d.expiresAt)} sonunda geçersiz olacak ve henüz değiştirilmedi. Yenileme ödemesi alınamazsa hesap salt okunur olabilir.`,
+        };
+      }
       return { title: 'Kayıtlı kartınızın süresi doluyor', body: `Kartın son kullanma tarihi ${monthYear(d.expiresAt)}. Yenilemenin aksamaması için kartı değiştirebilirsiniz.` };
     }
     default:

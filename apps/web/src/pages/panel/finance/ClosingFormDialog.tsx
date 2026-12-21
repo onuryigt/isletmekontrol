@@ -52,6 +52,7 @@ import {
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { MoneyField } from './common';
+import { t as translate } from '../../../i18n';
 
 interface SaveVars {
   submit: boolean;
@@ -59,9 +60,9 @@ interface SaveVars {
 }
 
 const OPENING_HINT: Record<ClosingForm['opening']['source'], (f: ClosingForm) => string> = {
-  PREVIOUS_CLOSING: (f) => `Önceki kapanışta (${f.opening.previousDate ? fmtDate(f.opening.previousDate) : 'önceki gün'}) kasada bırakılan tutar önerildi.`,
-  COUNT_TEMPLATE: () => 'Gün sonu sayım şablonundaki kasa avansı önerildi.',
-  NONE: () => 'Gün başında kasada duran nakit.',
+  PREVIOUS_CLOSING: (f) => translate('Önceki kapanışta ({tarih}) kasada bırakılan tutar önerildi.', { tarih: f.opening.previousDate ? fmtDate(f.opening.previousDate) : translate('önceki gün') }),
+  COUNT_TEMPLATE: () => translate('Gün sonu sayım şablonundaki kasa avansı önerildi.'),
+  NONE: () => translate('Gün başında kasada duran nakit.'),
 };
 
 function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
@@ -76,10 +77,10 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
 /** Kapanışın kim tarafından, ne zaman girildiği ve onay durumu. */
 function History({ c }: { c: Closing }) {
   const parts = [
-    c.submittedAt && `${c.submittedByName ?? 'Bir kişi'} gönderdi (${fmtDateTime(c.submittedAt)})`,
-    c.approvedAt && `${c.approvedByName ?? 'Bir kişi'} onayladı (${fmtDateTime(c.approvedAt)})`,
-    c.status === 'REOPENED' && c.reopenedAt && `${c.reopenedByName ?? 'Bir kişi'} yeniden açtı (${fmtDateTime(c.reopenedAt)})${c.reopenReason ? `: ${c.reopenReason}` : ''}`,
-    c.staleOverrideReason && `Veri bayat uyarısına rağmen onaylandı: ${c.staleOverrideReason}`,
+    c.submittedAt && translate('{kisi} gönderdi ({zaman})', { kisi: c.submittedByName ?? translate('Bir kişi'), zaman: fmtDateTime(c.submittedAt) }),
+    c.approvedAt && translate('{kisi} onayladı ({zaman})', { kisi: c.approvedByName ?? translate('Bir kişi'), zaman: fmtDateTime(c.approvedAt) }),
+    c.status === 'REOPENED' && c.reopenedAt && translate('{kisi} yeniden açtı ({zaman})', { kisi: c.reopenedByName ?? translate('Bir kişi'), zaman: fmtDateTime(c.reopenedAt) }) + (c.reopenReason ? `: ${c.reopenReason}` : ''),
+    c.staleOverrideReason && translate('Veri bayat uyarısına rağmen onaylandı: {staleOverrideReason}', { staleOverrideReason: c.staleOverrideReason }),
   ].filter(Boolean);
   if (!parts.length) return null;
   return (
@@ -160,13 +161,13 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
   const removeExpense = useAccountMutation((api, id: string) => api.delete(`/finance/expenses/${id}`), FINANCE_INVALIDATE);
 
   const validate = (): string | null => {
-    if (opening.trim() && kurusOf(opening) === null) return 'Açılış kasası geçerli bir tutar olmalı.';
-    if (mode === 'total' && kurusOf(counted) === null) return 'Sayılan nakdi girin.';
-    if (mode === 'grid' && Object.values(counts).some((t) => t.trim() && !/^\d+$/.test(t.trim()))) return 'Banknot adetleri tam sayı olmalı.';
-    if (carry.trim() && kurusOf(carry) === null) return 'Devreden kasa geçerli bir tutar olmalı.';
-    if (carryKurus > countedKurus) return 'Devreden kasa, sayılan nakitten büyük olamaz.';
+    if (opening.trim() && kurusOf(opening) === null) return translate('Açılış kasası geçerli bir tutar olmalı.');
+    if (mode === 'total' && kurusOf(counted) === null) return translate('Sayılan nakdi girin.');
+    if (mode === 'grid' && Object.values(counts).some((t) => t.trim() && !/^\d+$/.test(t.trim()))) return translate('Banknot adetleri tam sayı olmalı.');
+    if (carry.trim() && kurusOf(carry) === null) return translate('Devreden kasa geçerli bir tutar olmalı.');
+    if (carryKurus > countedKurus) return translate('Devreden kasa, sayılan nakitten büyük olamaz.');
     const bad = otherLines.find((l) => (declared[l.lineId] ?? '').trim() && kurusOf(declared[l.lineId]) === null);
-    if (bad) return `${bad.name} için geçerli bir tutar girin.`;
+    if (bad) return translate('{name} için geçerli bir tutar girin.', { name: bad.name });
     return null;
   };
 
@@ -178,7 +179,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
     save.mutate(vars, {
       onSuccess: () => {
         setPendingWarnings(null);
-        setSaved(vars.submit ? 'Kapanış gönderildi.' : 'Taslak kaydedildi.');
+        setSaved(vars.submit ? translate('Kapanış gönderildi.') : 'Taslak kaydedildi.');
         if (vars.submit && !p.seesSystem) onClose();
       },
       onError: (e) => {
@@ -200,8 +201,8 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
 
   const submitExpense = () => {
     const amount = kurusOf(expAmount);
-    if (!expCategory) return setExpError('Gider kategorisini seçin.');
-    if (!amount) return setExpError('Gider tutarını girin.');
+    if (!expCategory) return setExpError(translate('Gider kategorisini seçin.'));
+    if (!amount) return setExpError(translate('Gider tutarını girin.'));
     setExpError(null);
     addExpense.mutate(
       { categoryId: expCategory, description: expText.trim(), amount },
@@ -222,9 +223,9 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
     <>
       <DialogContent dividers sx={{ px: { xs: 2, sm: 3 } }}>
         <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mb: 1 }}>
-          <StatusBadge status={CLOSING_STATUS_BADGE[c?.status ?? 'NOT_ENTERED']} label={c?.statusLabel ?? 'Girilmedi'} />
+          <StatusBadge status={CLOSING_STATUS_BADGE[c?.status ?? 'NOT_ENTERED']} label={c?.statusLabel ?? translate('Girilmedi')} />
           {c?.verdict && c.verdictLabel && <StatusBadge status={VERDICT_BADGE[c.verdict]} label={c.verdictLabel} />}
-          {c?.systemChanged && <StatusBadge status="behind" label="Gönderildikten sonra satış verisi değişti" />}
+          {c?.systemChanged && <StatusBadge status="behind" label={translate('Gönderildikten sonra satış verisi değişti')} />}
         </Stack>
         {c && <History c={c} />}
 
@@ -235,35 +236,35 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
         ))}
         {!editable && c?.status === 'APPROVED' && (
           <Alert severity="info" sx={{ mb: 1.5 }}>
-            Bu kapanış onaylandı ve kilitlendi. Değiştirmek için önce yeniden açılmalı.
+            {translate('Bu kapanış onaylandı ve kilitlendi. Değiştirmek için önce yeniden açılmalı.')}
           </Alert>
         )}
         {!editable && c?.status !== 'APPROVED' && p.canSubmit && (
           <Alert severity="info" sx={{ mb: 1.5 }}>
-            {c?.status === 'SUBMITTED' ? 'Gönderilmiş kapanışı düzenleme yetkiniz yok.' : 'Bu gün için kapanış giremezsiniz: en fazla 2 gün geriye girilebilir.'}
+            {c?.status === 'SUBMITTED' ? translate('Gönderilmiş kapanışı düzenleme yetkiniz yok.') : translate('Bu gün için kapanış giremezsiniz: en fazla 2 gün geriye girilebilir.')}
           </Alert>
         )}
 
         <Stack spacing={2}>
-          <SectionCard title="Açılış" padding={2}>
-            <MoneyField label="Açılış kasası" value={opening} onChange={setOpening} disabled={!editable} fullWidth helperText={OPENING_HINT[form.opening.source](form)} />
+          <SectionCard title={translate('Açılış')} padding={2}>
+            <MoneyField label={translate('Açılış kasası')} value={opening} onChange={setOpening} disabled={!editable} fullWidth helperText={OPENING_HINT[form.opening.source](form)} />
           </SectionCard>
 
           <SectionCard
-            title="Nakit sayımı"
+            title={translate('Nakit sayımı')}
             padding={2}
             action={
               <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_, v: 'grid' | 'total' | null) => {
                 if (!v) return;
                 if (v === 'total') setCounted(tlInput(countedKurus));
                 if (v === 'grid' && countedKurus !== denominationTotal(counts)) {
-                  if (!window.confirm('Banknot dökümü ile yazdığınız toplam farklı. Banknot dökümündeki tutara dönülsün mü?')) return;
+                  if (!window.confirm(translate('Banknot dökümü ile yazdığınız toplam farklı. Banknot dökümündeki tutara dönülsün mü?'))) return;
                   setCountSessionId(null);
                 }
                 setMode(v);
-              }} aria-label="Sayım biçimi" disabled={!editable}>
-                <ToggleButton value="grid">Banknot dökümü</ToggleButton>
-                <ToggleButton value="total">Toplam tutar</ToggleButton>
+              }} aria-label={translate('Sayım biçimi')} disabled={!editable}>
+                <ToggleButton value="grid">{translate('Banknot dökümü')}</ToggleButton>
+                <ToggleButton value="total">{translate('Toplam tutar')}</ToggleButton>
               </ToggleButtonGroup>
             }
           >
@@ -282,17 +283,17 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
                         setCountSessionId(form.blindCount!.sessionId);
                       }}
                     >
-                      Bu tutarı kullan
+                      {translate('Bu tutarı kullan')}
                     </Button>
                   )
                 }
               >
-                Gün sonu sayımında {form.blindCount.countedByName ?? 'personel'} kasada {fmtMoney(form.blindCount.countedCash)} saydı.
-                {countSessionId === form.blindCount.sessionId ? ' Bu kapanış o sayıma bağlı.' : ''}
+                {translate('Gün sonu sayımında {kisi} kasada {tutar} saydı.', { kisi: form.blindCount.countedByName ?? translate('personel'), tutar: fmtMoney(form.blindCount.countedCash) })}
+                {countSessionId === form.blindCount.sessionId ? ' ' + translate('Bu kapanış o sayıma bağlı.') : ''}
               </Alert>
             )}
             {mode === 'grid' ? (
-              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)', md: 'repeat(4, 1fr)' }, gap: 1.5 }} role="group" aria-label="Banknot ve madeni para adetleri">
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)', md: 'repeat(4, 1fr)' }, gap: 1.5 }} role="group" aria-label={translate('Banknot ve madeni para adetleri')}>
                 {form.denominations.map((value) => (
                   <TextField
                     key={value}
@@ -305,14 +306,14 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
                     }}
                     disabled={!editable}
                     placeholder="0"
-                    slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-label': `${denominationLabel(value)} adedi` }, inputLabel: { shrink: true } }}
+                    slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-label': translate('{denominationLabel} adedi', { denominationLabel: denominationLabel(value) }) }, inputLabel: { shrink: true } }}
                     helperText={Number(counts[value]) > 0 ? fmtMoney(value * Number(counts[value])) : ' '}
                   />
                 ))}
               </Box>
             ) : (
               <MoneyField
-                label="Sayılan nakit"
+                label={translate('Sayılan nakit')}
                 value={counted}
                 onChange={(v) => {
                   setCounted(v);
@@ -322,13 +323,13 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
                 fullWidth
               />
             )}
-            <Row label="Sayılan nakit" value={fmtMoney(countedKurus)} strong />
+            <Row label={translate('Sayılan nakit')} value={fmtMoney(countedKurus)} strong />
           </SectionCard>
 
-          <SectionCard title="Kasadan ödenen giderler" subtitle="Gün içinde kasadaki nakitten yapılan ödemeler. Nakit satış hesabına eklenir." padding={2}>
+          <SectionCard title={translate('Kasadan ödenen giderler')} subtitle={translate('Gün içinde kasadaki nakitten yapılan ödemeler. Nakit satış hesabına eklenir.')} padding={2}>
             {form.cashExpenses.length === 0 && (
               <Typography color="text.secondary" sx={{ mb: 1 }}>
-                Bu gün kasadan ödenen gider yok.
+                {translate('Bu gün kasadan ödenen gider yok.')}
               </Typography>
             )}
             {form.cashExpenses.map((e) => (
@@ -342,7 +343,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
                 </Box>
                 <Typography sx={{ fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(e.amount)}</Typography>
                 {e.canManage && c?.status !== 'APPROVED' && (
-                  <IconButton size="small" aria-label={`${e.description || e.categoryName} giderini sil`} onClick={() => removeExpense.mutate(e.id)} disabled={removeExpense.isPending}>
+                  <IconButton size="small" aria-label={translate('{ad} giderini sil', { ad: e.description || e.categoryName })} onClick={() => removeExpense.mutate(e.id)} disabled={removeExpense.isPending}>
                     <DeleteIcon fontSize="small" />
                   </IconButton>
                 )}
@@ -350,22 +351,22 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
             ))}
             {form.blindCount?.cashOuts.length ? (
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                Gün sonu sayımında kasadan çıkan olarak yazılanlar: {form.blindCount.cashOuts.map((o) => `${fmtMoney(o.amount)}${o.note ? ` (${o.note})` : ''}`).join(', ')}. Gider olarak eklemediyseniz aşağıdan ekleyin.
+                {translate('Gün sonu sayımında kasadan çıkan olarak yazılanlar: {liste}. Gider olarak eklemediyseniz aşağıdan ekleyin.', { liste: form.blindCount.cashOuts.map((o) => `${fmtMoney(o.amount)}${o.note ? ` (${o.note})` : ''}`).join(', ') })}
               </Typography>
             ) : null}
             {(p.canSubmit || p.canManageExpenses) && c?.status !== 'APPROVED' && form.expenseCategories.length > 0 && (
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 1.5 }} role="group" aria-label="Kasadan ödenen gider ekle">
-                <TextField select size="small" label="Kategori" value={expCategory} onChange={(e) => setExpCategory(e.target.value)} sx={{ minWidth: 160 }}>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 1.5 }} role="group" aria-label={translate('Kasadan ödenen gider ekle')}>
+                <TextField select size="small" label={translate('Kategori')} value={expCategory} onChange={(e) => setExpCategory(e.target.value)} sx={{ minWidth: 160 }}>
                   {form.expenseCategories.map((k) => (
                     <MenuItem key={k.id} value={k.id}>
                       {k.name}
                     </MenuItem>
                   ))}
                 </TextField>
-                <TextField size="small" label="Açıklama" value={expText} onChange={(e) => setExpText(e.target.value)} sx={{ flex: 1 }} slotProps={{ htmlInput: { maxLength: 300 } }} />
-                <MoneyField label="Tutar" value={expAmount} onChange={setExpAmount} sx={{ width: { sm: 140 } }} />
+                <TextField size="small" label={translate('Açıklama')} value={expText} onChange={(e) => setExpText(e.target.value)} sx={{ flex: 1 }} slotProps={{ htmlInput: { maxLength: 300 } }} />
+                <MoneyField label={translate('Tutar')} value={expAmount} onChange={setExpAmount} sx={{ width: { sm: 140 } }} />
                 <Button variant="outlined" onClick={submitExpense} disabled={addExpense.isPending}>
-                  Gider ekle
+                  {translate('Gider ekle')}
                 </Button>
               </Stack>
             )}
@@ -375,68 +376,89 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
               </Alert>
             )}
             <ErrorAlert error={addExpense.error ?? removeExpense.error} />
-            <Row label="Kasadan ödenen toplam" value={fmtMoney(form.cashExpensesTotal)} strong />
+            <Row label={translate('Kasadan ödenen toplam')} value={fmtMoney(form.cashExpensesTotal)} strong />
           </SectionCard>
 
-          <SectionCard title="Ödeme kalemleri" subtitle="Nakit dışındaki satışlar: POS gün sonu raporundaki tutarları girin." padding={2}>
+          <SectionCard title={translate('Ödeme kalemleri')} subtitle={translate('Nakit dışındaki satışlar: POS gün sonu raporundaki tutarları girin.')} padding={2}>
             <Stack spacing={1.5}>
               {otherLines.map((l, i) => {
                 const sys = systemOf.get(l.lineId);
                 return (
                   <MoneyField
                     key={l.lineId}
-                    label={l.archived ? `${l.name} (arşivli)` : l.name}
+                    label={l.archived ? translate('{name} (arşivli)', { name: l.name }) : l.name}
                     value={declared[l.lineId] ?? ''}
                     onChange={(v) => setDeclared((s) => ({ ...s, [l.lineId]: v }))}
                     disabled={!editable}
                     fullWidth
-                    helperText={p.seesSystem && sys !== null && sys !== undefined ? `Sistemde ${fmtMoney(sys)} · ${diffLabel(lineKurus[i] - sys, fmtMoney)}` : undefined}
+                    helperText={p.seesSystem && sys !== null && sys !== undefined ? translate('Sistemde {tutar} · {diffLabel}', { tutar: fmtMoney(sys), diffLabel: diffLabel(lineKurus[i] - sys, fmtMoney) }) : undefined}
                   />
                 );
               })}
-              {otherLines.length === 0 && <Typography color="text.secondary">Nakit dışında ödeme kalemi tanımlı değil.</Typography>}
+              {otherLines.length === 0 && <Typography color="text.secondary">{translate('Nakit dışında ödeme kalemi tanımlı değil.')}</Typography>}
             </Stack>
           </SectionCard>
 
-          <SectionCard title="Devreden kasa" padding={2}>
-            <MoneyField label="Yarına kasada bırakılan" value={carry} onChange={setCarry} disabled={!editable} fullWidth helperText="Kalan nakit teslim edilen tutardır." />
+          <SectionCard title={translate('Devreden kasa')} padding={2}>
+            <MoneyField label={translate('Yarına kasada bırakılan')} value={carry} onChange={setCarry} disabled={!editable} fullWidth helperText={translate('Kalan nakit teslim edilen tutardır.')} />
           </SectionCard>
 
-          <SectionCard title="Özet" padding={2}>
-            {!!c?.cashAdjustment && <Row label="Satış dışı net kasa hareketi" value={fmtMoney(c.cashAdjustment)} />}
-            <Row label="Nakit satış (sayılan − açılış + kasadan ödenen)" value={fmtMoney(summary.cashDeclared)} />
-            <Row label="Diğer ödeme kalemleri" value={fmtMoney(summary.otherDeclared)} />
-            <Row label="Beyan edilen toplam" value={fmtMoney(summary.declaredTotal)} strong />
-            <Row label="Teslim edilen nakit" value={fmtMoney(summary.handedOver)} />
+          <SectionCard title={translate('Özet')} padding={2}>
+            {!!c?.cashAdjustment && <Row label={translate('Satış dışı net kasa hareketi')} value={fmtMoney(c.cashAdjustment)} />}
+            <Row label={translate('Nakit satış (sayılan − açılış + kasadan ödenen)')} value={fmtMoney(summary.cashDeclared)} />
+            <Row label={translate('Diğer ödeme kalemleri')} value={fmtMoney(summary.otherDeclared)} />
+            <Row label={translate('Beyan edilen toplam')} value={fmtMoney(summary.declaredTotal)} strong />
+            <Row label={translate('Teslim edilen nakit')} value={fmtMoney(summary.handedOver)} />
             {p.seesSystem && (
               <>
                 <Divider sx={{ my: 1 }} />
                 {form.system ? (
                   <>
-                    <Row label={`Sistem toplamı (${form.system.sourceLabel})`} value={fmtMoney(form.system.total)} />
-                    {form.system.unallocated !== 0 && <Row label="Kaleme bağlanamayan satış" value={fmtMoney(form.system.unallocated)} />}
-                    <Row label="Fark" value={diffLabel(liveDiff, fmtMoney)} strong />
+                    <Row label={translate('Sistem toplamı ({sourceLabel})', { sourceLabel: form.system.sourceLabel })} value={fmtMoney(form.system.total)} />
+                    {form.system.unallocated !== 0 && <Row label={translate('Kaleme bağlanamayan satış')} value={fmtMoney(form.system.unallocated)} />}
+                    <Row label={translate('Fark')} value={diffLabel(liveDiff, fmtMoney)} strong />
                     <Typography variant="body2" color="text.secondary">
-                      Kabul edilen fark: {fmtMoney(form.tolerance)}.
+                      {translate('Kabul edilen fark:')}{' '}{fmtMoney(form.tolerance)}.
                     </Typography>
                   </>
                 ) : (
-                  <Typography color="text.secondary">Bu gün için karşılaştırılacak satış verisi yok.</Typography>
+                  <Typography color="text.secondary">{translate('Bu gün için karşılaştırılacak satış verisi yok.')}</Typography>
                 )}
               </>
             )}
             {!p.seesSystem && (
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                Sistem tutarı ve fark, kapanışı onaylayan yöneticiye gösterilir.
+                {translate('Sistem tutarı ve fark, kapanışı onaylayan yöneticiye gösterilir.')}
               </Typography>
             )}
           </SectionCard>
 
-          <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} disabled={!editable} multiline minRows={2} fullWidth slotProps={{ htmlInput: { maxLength: 500 } }} />
+          {p.seesSystem && (
+            <SectionCard title={translate('Paket servis (sistem)')} subtitle={translate('Bilgi için: bu iş gününde kapanan paket siparişleri. Kasa toplamına ve farka katılmaz.')} padding={2}>
+              {form.deliveries?.length ? (
+                <Stack spacing={0.5} role="list" aria-label={translate('Paket servis kanalları')}>
+                  {form.deliveries.map((d) => (
+                    <Box key={d.channel} role="listitem">
+                      <Row label={translate('{label} · {count} sipariş', { label: d.label, count: d.count })} value={fmtMoney(d.total)} />
+                      {d.online > 0 && (
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'right' }}>
+                          {translate('Çevrim içi ödenen (kasaya girmez):')}{' '}{fmtMoney(d.online)}
+                        </Typography>
+                      )}
+                    </Box>
+                  ))}
+                </Stack>
+              ) : (
+                <Typography color="text.secondary">{translate('Bu gün için paket servis siparişi yok.')}</Typography>
+              )}
+            </SectionCard>
+          )}
+
+          <TextField label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} disabled={!editable} multiline minRows={2} fullWidth slotProps={{ htmlInput: { maxLength: 500 } }} />
           {form.canSaveAsRevenue && editable && (
             <FormControlLabel
               control={<Checkbox checked={asRevenue} onChange={(e) => setAsRevenue(e.target.checked)} />}
-              label="Bu gün için kasa verisi yok: beyanı günün cirosu olarak kaydet"
+              label={translate('Bu gün için kasa verisi yok: beyanı günün cirosu olarak kaydet')}
             />
           )}
         </Stack>
@@ -456,90 +478,90 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
         </Box>
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1, px: { xs: 2, sm: 3 }, py: 1.5 }}>
-        {c && <Button onClick={() => window.print()}>Kapanış fişini yazdır</Button>}
+        {c && <Button onClick={() => window.print()}>{translate('Kapanış fişini yazdır')}</Button>}
         {c && p.canDelete && c.status !== 'APPROVED' && (
           <Button color="error" onClick={() => setConfirmDelete(true)} sx={{ mr: 'auto' }}>
-            Sil
+            {translate('Sil')}
           </Button>
         )}
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
         {c && p.canApprove && (c.status === 'SUBMITTED' || c.status === 'APPROVED') && (
           <Button onClick={() => setReopenReason('')} disabled={reopen.isPending}>
-            Yeniden aç
+            {translate('Yeniden aç')}
           </Button>
         )}
         {editable && !editingSubmitted && (
           <Button variant="outlined" onClick={() => run({ submit: false })} disabled={save.isPending}>
-            Taslak kaydet
+            {translate('Taslak kaydet')}
           </Button>
         )}
         {editable && (
           <Button variant={c?.status === 'SUBMITTED' && p.canApprove ? 'outlined' : 'contained'} onClick={() => run({ submit: true })} disabled={save.isPending}>
-            {editingSubmitted ? 'Değişiklikleri kaydet' : 'Say ve gönder'}
+            {editingSubmitted ? translate('Değişiklikleri kaydet') : translate('Say ve gönder')}
           </Button>
         )}
         {c?.status === 'SUBMITTED' && p.canApprove && (
           <Button variant="contained" onClick={() => runApprove({})} disabled={approve.isPending}>
-            Onayla
+            {translate('Onayla')}
           </Button>
         )}
       </DialogActions>
 
       <Dialog open={!!pendingWarnings} onClose={() => setPendingWarnings(null)} maxWidth="xs" fullWidth>
-        <DialogTitle>Yine de gönderilsin mi?</DialogTitle>
+        <DialogTitle>{translate('Yine de gönderilsin mi?')}</DialogTitle>
         <DialogContent>
           {(pendingWarnings ?? []).map((w) => (
             <DialogContentText key={w.code} sx={{ mb: 1 }}>
               {w.message}
             </DialogContentText>
           ))}
-          <DialogContentText>Satışlar tamamlanmadan gönderilen kapanışta fark çıkabilir.</DialogContentText>
+          <DialogContentText>{translate('Satışlar tamamlanmadan gönderilen kapanışta fark çıkabilir.')}</DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setPendingWarnings(null)}>Vazgeç</Button>
+          <Button onClick={() => setPendingWarnings(null)}>{translate('Vazgeç')}</Button>
           <Button variant="contained" onClick={() => run({ submit: true, acknowledgeWarnings: true })} disabled={save.isPending}>
-            Yine de gönder
+            {translate('Yine de gönder')}
           </Button>
         </DialogActions>
       </Dialog>
 
       <Dialog open={staleReason !== null} onClose={() => setStaleReason(null)} maxWidth="xs" fullWidth>
-        <DialogTitle>Satış verisi güncel değil</DialogTitle>
+        <DialogTitle>{translate('Satış verisi güncel değil')}</DialogTitle>
         <DialogContent>
-          <DialogContentText sx={{ mb: 2 }}>{approve.error instanceof ApiError ? approve.error.message : 'Yine de onaylamak için gerekçe yazın.'}</DialogContentText>
-          <TextField label="Gerekçe" value={staleReason ?? ''} onChange={(e) => setStaleReason(e.target.value)} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <DialogContentText sx={{ mb: 2 }}>{approve.error instanceof ApiError ? approve.error.message : translate('Yine de onaylamak için gerekçe yazın.')}</DialogContentText>
+          <TextField label={translate('Gerekçe')} value={staleReason ?? ''} onChange={(e) => setStaleReason(e.target.value)} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setStaleReason(null)}>Vazgeç</Button>
+          <Button onClick={() => setStaleReason(null)}>{translate('Vazgeç')}</Button>
           <Button variant="contained" disabled={(staleReason ?? '').trim().length < 3 || approve.isPending} onClick={() => runApprove({ overrideStale: true, reason: (staleReason ?? '').trim() })}>
-            Yine de onayla
+            {translate('Yine de onayla')}
           </Button>
         </DialogActions>
       </Dialog>
 
       <Dialog open={reopenReason !== null} onClose={() => setReopenReason(null)} maxWidth="xs" fullWidth>
-        <DialogTitle>Kapanış yeniden açılsın mı?</DialogTitle>
+        <DialogTitle>{translate('Kapanış yeniden açılsın mı?')}</DialogTitle>
         <DialogContent>
-          <DialogContentText sx={{ mb: 2 }}>Kapanış düzeltilebilir duruma döner; giren kişiye bildirim gider.</DialogContentText>
-          <TextField label="Neden" value={reopenReason ?? ''} onChange={(e) => setReopenReason(e.target.value)} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <DialogContentText sx={{ mb: 2 }}>{translate('Kapanış düzeltilebilir duruma döner; giren kişiye bildirim gider.')}</DialogContentText>
+          <TextField label={translate('Neden')} value={reopenReason ?? ''} onChange={(e) => setReopenReason(e.target.value)} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setReopenReason(null)}>Vazgeç</Button>
+          <Button onClick={() => setReopenReason(null)}>{translate('Vazgeç')}</Button>
           <Button
             variant="contained"
             disabled={(reopenReason ?? '').trim().length < 3 || reopen.isPending}
             onClick={() => reopen.mutate((reopenReason ?? '').trim(), { onSuccess: () => setReopenReason(null) })}
           >
-            Yeniden aç
+            {translate('Yeniden aç')}
           </Button>
         </DialogActions>
       </Dialog>
 
       <ConfirmDialog
         open={confirmDelete}
-        title="Kapanış silinsin mi?"
-        text="Kapanış kalıcı olarak silinir; gün yeniden girilmedi görünür. Kasadan ödenen giderler silinmez."
-        confirmLabel="Sil"
+        title={translate('Kapanış silinsin mi?')}
+        text={translate('Kapanış kalıcı olarak silinir; gün yeniden girilmedi görünür. Kasadan ödenen giderler silinmez.')}
+        confirmLabel={translate('Sil')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -559,7 +581,7 @@ export function ClosingFormDialog({ branchId, day, onClose }: { branchId: string
   return (
     <Dialog open onClose={onClose} fullScreen={narrow} maxWidth="md" fullWidth aria-labelledby="kapanis-baslik">
       <DialogTitle id="kapanis-baslik">
-        Kasa kapanışı{data ? `: ${data.branch.name}, ${fmtDate(data.businessDate)}` : ''}
+        {translate('Kasa kapanışı')}{data ? `: ${data.branch.name}, ${fmtDate(data.businessDate)}` : ''}
       </DialogTitle>
       {form.isPending && (
         <DialogContent>
@@ -572,7 +594,7 @@ export function ClosingFormDialog({ branchId, day, onClose }: { branchId: string
             <ErrorAlert error={form.error} />
           </DialogContent>
           <DialogActions>
-            <Button onClick={onClose}>Kapat</Button>
+            <Button onClick={onClose}>{translate('Kapat')}</Button>
           </DialogActions>
         </>
       )}

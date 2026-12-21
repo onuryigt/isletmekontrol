@@ -17,11 +17,21 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import { ConversationTopic, TOPICS } from './topics';
+
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
+/** Görev başına model sırası; boş dizi: genel sırayı kullan. */
+export class TaskModelOrderDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(60, { each: true }) ASSISTANT?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(60, { each: true }) INVOICE_READ?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(60, { each: true }) SHIFT_EXPLAIN?: string[];
+}
+
 export class UpdateAiSettingsDto {
+  @IsOptional() @ValidateNested() @Type(() => TaskModelOrderDto) taskModelOrder?: TaskModelOrderDto;
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(60, { each: true }) modelOrder?: string[];
   @IsOptional() @IsBoolean() assistantEnabled?: boolean;
   @IsOptional() @IsBoolean() freeTextEnabled?: boolean;
@@ -48,17 +58,38 @@ export class AskDto {
   /** "auto" ya da model anahtarı. */
   @IsOptional() @IsString() @MaxLength(60) model?: string;
   @IsOptional() @ValidateNested() @Type(() => AttachmentDto) attachment?: AttachmentDto;
+  /** Yanıtın ayrıntısı: kısa, dengeli ya da ayrıntılı (yanıt uzunluğu ve yönerge). */
+  @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
 }
 
 export class ConversationQueryDto {
   @IsOptional() @Transform(trim) @IsString() @MaxLength(80) q?: string;
   @IsOptional() @IsIn(['newest', 'oldest']) sort?: 'newest' | 'oldest';
+  /** s-ai: konu sekmesi; verilmezse bütün konular. */
+  @IsOptional() @IsIn(TOPICS) topic?: ConversationTopic;
+  /** s-ai: "1" arşivdekiler, verilmezse arşivde olmayanlar. */
+  @IsOptional() @IsIn(['0', '1']) archived?: '0' | '1';
+}
+
+/** s-ai: konuşmayı yeniden adlandırma, konusunu değiştirme, arşivleme. */
+export class UpdateConversationDto {
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 80, { message: 'Başlık 1 ile 80 karakter arasında olmalı.' }) title?: string;
+  @IsOptional() @IsIn(TOPICS) topic?: ConversationTopic;
+  @IsOptional() @IsBoolean() archived?: boolean;
+}
+
+/** s-ai: sohbete yüklenen faturadan taslak. */
+export class InvoiceDraftQueryDto {
+  @IsUUID() branchId!: string;
+  @IsOptional() @IsUUID() conversationId?: string;
+  /** Alış (varsayılan) ya da satış faturası. */
+  @IsOptional() @IsIn(['PURCHASE', 'SALES']) kind?: 'PURCHASE' | 'SALES';
 }
 
 export class UsageQueryDto {
   @IsOptional() @Matches(DAY, DAY_MSG) from?: string;
   @IsOptional() @Matches(DAY, DAY_MSG) to?: string;
-  @IsOptional() @IsIn(['MONTHLY_GRANT', 'USAGE', 'ADJUSTMENT', 'EXPIRY']) kind?: 'MONTHLY_GRANT' | 'USAGE' | 'ADJUSTMENT' | 'EXPIRY';
+  @IsOptional() @IsIn(['MONTHLY_GRANT', 'USAGE', 'ADJUSTMENT', 'EXPIRY', 'PURCHASE']) kind?: 'MONTHLY_GRANT' | 'USAGE' | 'ADJUSTMENT' | 'EXPIRY' | 'PURCHASE';
   @IsOptional() @IsIn(['ASSISTANT', 'DOCUMENT', 'SHIFT_EXPLAIN', 'INVOICE_READ']) feature?: 'ASSISTANT' | 'DOCUMENT' | 'SHIFT_EXPLAIN' | 'INVOICE_READ';
   @IsOptional() @IsUUID() membershipId?: string;
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
@@ -82,4 +113,9 @@ export class ShiftExplainDto {
   @IsUUID() branchId!: string;
   @Matches(DAY, DAY_MSG) weekStart!: string;
   @IsOptional() @IsString() @MaxLength(60) model?: string;
+}
+
+export class RateMessageDto {
+  @IsIn([1, -1]) rating!: 1 | -1;
+  @IsOptional() @Transform(trim) @IsString() @MaxLength(300) note?: string;
 }

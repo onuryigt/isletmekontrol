@@ -21,6 +21,10 @@ import { CreateInvitationDto, UnitDto, UpdateMemberDto } from './dto';
 import { buildInvitationToken, newInvitationSecret } from './invitation-token';
 
 export const INVITATION_TTL_DAYS = 7;
+/** Aynı davet en sık bu aralıkla yeniden gönderilir (alıcıyı e-postaya boğmamak için). */
+export const INVITATION_RESEND_GAP_MS = 5 * 60_000;
+/** Bir davet en çok bu kadar kez gönderilir (ilk gönderim dahil). */
+export const INVITATION_MAX_SENDS = 10;
 
 interface ResolvedUnit {
   businessId: string | null;
@@ -301,10 +305,86 @@ export class MembersService {
     return this.db.run(access, (tx) =>
       tx.invitation.findMany({
         where: { acceptedAt: null, revokedAt: null },
-        select: { id: true, email: true, roleId: true, units: true, expiresAt: true, createdAt: true, posPinHash: true },
+        select: { id: true, email: true, roleId: true, units: true, expiresAt: true, createdAt: true, posPinHash: true, sendCount: true, lastSentAt: true, firstOpenedAt: true, lastOpenedAt: true, openCount: true },
         orderBy: { createdAt: 'desc' },
-      }).then((rows) => rows.map(({ posPinHash, ...r }) => ({ ...r, hasPosPin: !!posPinHash }))),
+      }).then((rows) => {
+        const now = Date.now();
+        return rows.map(({ posPinHash, lastSentAt, ...r }) => ({
+          ...r,
+          hasPosPin: !!posPinHash,
+          lastSentAt: lastSentAt ?? r.createdAt,
+          expired: r.expiresAt.getTime() <= now,
+        }));
+      }),
     );
+  }
+
+  /**
+   * Daveti yeniden gönderir (bekleyen ya da süresi dolmuş): yeni gizli değer
+   * üretilir, eski bağlantı geçersiz olur, süre bugünden itibaren yeniden
+   * başlar ve e-posta tekrar gider. Gönderim sayısı ve zamanı tutulur;
+   * kısa aralıkla ya da sınırsız gönderim engellenir.
+   */
+  async resendInvitation(access: Access, id: string, now = new Date()) {
+    return this.db.run(access, async (tx) => {
+      const inv = await tx.invitation.findUnique({ where: { id }, include: { role: { select: { name: true } } } });
+      if (!inv || inv.acceptedAt || inv.revokedAt) throw new NotFoundException('Davet bulunamadı.');
+      const units = await this.resolveUnits(tx, inv.units as UnitDto[]);
+      if (!this.unitsCovered(access, 'MEMBER_MANAGE', units)) {
+        throw new ForbiddenException('Bu daveti yeniden gönderme yetkiniz yok.');
+      }
+      const existingMember = await tx.membership.findFirst({ where: { user: { email: inv.email } } });
+      if (existingMember) throw new ConflictException('Bu kişi zaten hesapta.');
+      const last = (inv.lastSentAt ?? inv.createdAt).getTime();
+      if (now.getTime() - last < INVITATION_RESEND_GAP_MS) {
+        throw new ConflictException({ statusCode: 409, code: 'INVITATION_RESEND_TOO_SOON', message: 'Davet az önce gönderildi. Birkaç dakika sonra tekrar deneyin.' });
+      }
+      if (inv.sendCount >= INVITATION_MAX_SENDS) {
+        throw new ConflictException({ statusCode: 409, code: 'INVITATION_RESEND_LIMIT', message: `Bu davet ${INVITATION_MAX_SENDS} kez gönderildi. Daveti iptal edip yenisini oluşturun.` });
+      }
+      const wasExpired = inv.expiresAt.getTime() <= now.getTime();
+      const { secret, secretHash } = newInvitationSecret();
+      const updated = await tx.invitation.update({
+        where: { id },
+        data: {
+          secretHash,
+          expiresAt: new Date(now.getTime() + INVITATION_TTL_DAYS * 24 * 60 * 60 * 1000),
+          sendCount: { increment: 1 },
+          lastSentAt: now,
+        },
+      });
+      await audit(tx, access, {
+        action: 'invitation.resent',
+        entityType: 'Invitation',
+        entityId: id,
+        meta: { email: inv.email, sendCount: updated.sendCount, wasExpired },
+      });
+      const token = buildInvitationToken(access.accountId, inv.id, secret);
+      const [account, inviter] = await Promise.all([
+        tx.account.findUnique({ where: { id: access.accountId }, select: { name: true } }),
+        access.userId ? tx.user.findUnique({ where: { id: access.userId }, select: { fullName: true } }) : null,
+      ]);
+      const mail = invitationMail({
+        accountName: account?.name ?? '',
+        inviterName: inviter?.fullName ?? null,
+        roleName: inv.role.name,
+        link: `${appUrl()}/davet#${token}`,
+        expiresAt: updated.expiresAt,
+      });
+      onCommit(() =>
+        this.mail.send({ to: inv.email, ...mail }).catch((e) => this.logger.error(`Davet e-postası yeniden gönderilemedi: ${String(e)}`)),
+      );
+      return {
+        id: inv.id,
+        email: inv.email,
+        expiresAt: updated.expiresAt,
+        token,
+        sendCount: updated.sendCount,
+        lastSentAt: now,
+        wasExpired,
+        emailed: sendsRealMail(this.mail),
+      };
+    });
   }
 
   async revokeInvitation(access: Access, id: string) {

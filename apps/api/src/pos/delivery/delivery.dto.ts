@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { ApprovalPinDto, UnitSelectionDto } from '../pos.dto';
+import { FormAnswerDto } from '../qr/feedback-forms.dto';
 
 export const PLATFORMS = ['GETIR', 'YEMEKSEPETI', 'DELIVERY_HERO', 'TRENDYOL', 'MIGROS', 'FUUDY', 'MOBILE'];
 export const CARRIERS = ['HESAP_KURYE', 'MAXIJETT'];
@@ -108,6 +109,10 @@ export class QrItemDto {
   @IsString() @MaxLength(300) description!: string;
   @IsString() @MaxLength(160) allergens!: string;
   @IsOptional() @IsInt() @Min(0) @Max(50000) calories?: number;
+  // qr2: görünme saat aralığı (şube saatiyle) ve günler (1 Pazartesi … 7 Pazar).
+  @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) from?: string;
+  @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) to?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(7) @IsInt({ each: true }) @Min(1, { each: true }) @Max(7, { each: true }) days?: number[];
 }
 export class MenuDto {
   @IsBoolean() published!: boolean;
@@ -122,11 +127,15 @@ export class MenuDto {
   @IsIn(['LIGHT', 'DARK', 'OLIVE', 'SEA', 'SPICE']) theme!: string;
   @IsOptional() @IsBoolean() kiosk?: boolean;
   @IsOptional() @IsBoolean() direct?: boolean;
+  /** qr2: siparişte misafir adı zorunlu. */
+  @IsOptional() @IsBoolean() requireName?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(12) @IsString({ each: true }) @MaxLength(200, { each: true }) slides?: string[];
   @IsOptional() @Matches(/^(https:\/\/[^\s]+)?$/) @MaxLength(400) instagram?: string;
   @IsOptional() @Matches(/^(https:\/\/[^\s]+)?$/) @MaxLength(400) facebook?: string;
   @IsOptional() @Matches(/^(https:\/\/[^\s]+)?$/) @MaxLength(400) website?: string;
   @IsString() @MaxLength(120) wifi!: string;
+  /** u-sadakat-qr 53: şubenin kayıtlı Wi-Fi ağlarını menüde karekodla göster (şifre misafire görünür). */
+  @IsOptional() @IsBoolean() wifiQr?: boolean;
   @Matches(/^(https:\/\/[^\s]+)?$/) @MaxLength(400) social!: string;
   @Matches(/^(https:\/\/[^\s]+)?$/) @MaxLength(400) reviews!: string;
   @Matches(/^(\/pos\/images\/[\w./-]+)?$/) @MaxLength(200) logo!: string;
@@ -146,12 +155,17 @@ export class RequestDto extends GuestDto {
   @IsOptional() @IsObject() @ValidateNested() @Type(() => CartLineDto) line?: CartLineDto;
   @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(40) @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => CartLineDto) lines?: CartLineDto[];
   @IsString() @MaxLength(64) ticketToken!: string;
+  /** qr2: misafirin adı (yalnız ad; telefon alınmaz). */
+  @IsOptional() @IsString() @MaxLength(40) guestName?: string;
 }
 export class FeedbackDto extends GuestDto {
   @IsOptional() @IsInt() @Min(1) @Max(5) stars?: number;
   @IsOptional() @IsIn(['GOOD', 'OK', 'BAD']) mood?: string;
   @IsOptional() @IsBoolean() recommend?: boolean;
   @IsOptional() @IsString() @MaxLength(500) comment?: string;
+  // qr2: etkin özel geri bildirim formunun yanıtları.
+  @IsOptional() @IsUUID() formId?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => FormAnswerDto) answers?: FormAnswerDto[];
 }
 export class TrackDto extends GuestDto {
   @IsUUID() id!: string;

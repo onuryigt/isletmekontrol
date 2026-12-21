@@ -1,14 +1,31 @@
 import { Alert, Box, Button, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { POS_BOARD_COLORS } from '../../../design/tokens';
-import { ring, useClock } from '../deviceScreen';
+import { API_BASE } from '../../../config';
+import { paletteOf, playBoardSound, type BoardColumns, type BoardLook } from '../../../lib/boardLook';
+import { useClock } from '../deviceScreen';
 import { connectLive } from '../liveStream';
+import { BoardView } from './BoardView';
 
-interface Entry { ticketId: string; number: string; expiresAt?: string }
 interface Board {
-  board: { name: string; theme: string; sound: boolean }; serverNow: string; branchName: string;
-  columns: Record<string, Entry[]>;
+  board: { name: string; sound: boolean } & BoardLook; serverNow: string; branchName: string;
+  columns: BoardColumns;
+}
+
+/** "Logo göster" açıksa logoyu bir kez alır; yoksa (204) ya da hata olursa gösterilmez. */
+function useLogo(key: string | undefined, on: boolean | undefined) {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    if (!key || !on || typeof URL.createObjectURL !== 'function') return;
+    let alive = true;
+    let made: string | undefined;
+    fetch(`${API_BASE}/pos/board/${encodeURIComponent(key)}/logo`)
+      .then(r => (r.status === 200 ? r.blob() : null))
+      .then(b => { if (alive && b) setUrl(made = URL.createObjectURL(b)); })
+      .catch(() => { });
+    return () => { alive = false; setUrl(undefined); if (made) URL.revokeObjectURL(made); };
+  }, [key, on]);
+  return url;
 }
 
 export function BoardPage() {
@@ -19,6 +36,7 @@ export function BoardPage() {
   const [sound, enable] = useState(false);
   const [offset, sync] = useState(0);
   const now = useClock() + offset;
+  const logo = useLogo(anahtar, board?.board.showLogo);
   useEffect(() => {
     let seen: Set<string> | undefined;
     const fatal = (err: unknown) => stop((err as { code?: string }).code === 'POS_BOARD_INACTIVE' ? 'Bu ekran kapalı. Panelden etkinleştirin.' : 'Bağlantı değişti. Panelden yeni TV bağlantısını açın.');
@@ -30,28 +48,24 @@ export function BoardPage() {
         if (e.type === 'gone') fatal(e);
         if (e.type !== 'board') return;
         const data = e as unknown as Board;
-        const ids = data.columns.ready.map(r => r.ticketId);
-        if (sound && data.board.sound && seen && ids.some(id => !seen?.has(id))) ring();
+        const ids = [...data.columns.ready, ...(data.columns.delivery ?? [])].map(r => r.ticketId);
+        if (sound && data.board.sound && seen && ids.some(id => !seen?.has(id))) playBoardSound(data.board.soundKind, data.board.soundVolume, data.board.soundRepeat);
         seen = new Set(ids);
         sync(Date.parse(data.serverNow) - Date.now());
         set(data);
       },
     });
   }, [anahtar, sound]);
-  const { bg: bgcolor, ink: color, ready } = POS_BOARD_COLORS[board?.board.theme ?? 'DARK'] ?? POS_BOARD_COLORS.DARK;
-  return <Box component="main" sx={{ minHeight: '100dvh', bgcolor, color, p: '3vh', textAlign: 'center' }}>
-    {gone ? <Typography variant="h3">{gone}</Typography> : <>
-      {offline && <Alert severity="warning">Bağlantı yok. Yeniden bağlanılıyor.</Alert>}
-      {board && <>
-        <Typography variant="h4">{board.branchName} · {board.board.name}</Typography>
-        {board.board.sound && !sound && <Button color="inherit" onClick={() => { ring(); enable(true); }}>Sesi açmak için dokunun</Button>}
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3,1fr)' }, gap: 2, mt: '4vh' }}>
-          {Object.entries({ queued: 'Sırada', preparing: 'Hazırlanıyor', ready: 'Hazır' }).map(([key, label]) => <Box key={key} sx={{ color: key === 'ready' ? ready : color }}>
-            <Typography component="h2" sx={{ fontSize: 'clamp(24px,3vw,72px)', borderBottom: '2px solid', pb: 1 }}>{label}</Typography>
-            {board.columns[key].filter(r => !r.expiresAt || Date.parse(r.expiresAt) > now).map(r => <Box key={r.ticketId} sx={{ fontSize: '8vh', fontWeight: 800, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{r.number}</Box>)}
-          </Box>)}
-        </Box>
-      </>}
-    </>}
+  const { bg, ink } = paletteOf(board?.board ?? { theme: 'DARK' });
+  if (gone || !board) return <Box component="main" sx={{ minHeight: '100dvh', bgcolor: bg, color: ink, p: '3vh', textAlign: 'center' }}>
+    {gone && <Typography variant="h3">{gone}</Typography>}
+    {!gone && offline && <Alert severity="warning">Bağlantı yok. Yeniden bağlanılıyor.</Alert>}
+  </Box>;
+  return <Box component="main">
+    <BoardView title={`${board.branchName} · ${board.board.name}`} look={board.board} columns={board.columns} logoUrl={logo} now={now}
+      top={<>
+        {offline && <Alert severity="warning">Bağlantı yok. Yeniden bağlanılıyor.</Alert>}
+        {board.board.sound && !sound && <Button color="inherit" onClick={() => { playBoardSound(board.board.soundKind, board.board.soundVolume, board.board.soundRepeat); enable(true); }}>Sesi açmak için dokunun</Button>}
+      </>} />
   </Box>;
 }

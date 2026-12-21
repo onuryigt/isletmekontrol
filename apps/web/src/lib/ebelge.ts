@@ -9,6 +9,7 @@ import type { Status } from '../components/ui';
 import { financeQs } from './finance';
 import { LEDGER_INVALIDATE } from './ledger';
 import { useSession } from './session';
+import { numberFormat, t, tx } from '../i18n';
 
 export type IncomingStatus = 'NEW' | 'CONVERTED' | 'IGNORED';
 export type PaymentType = 'CASH' | 'CARD' | 'MEAL_CARD' | 'BANK_TRANSFER' | 'OPEN_ACCOUNT';
@@ -183,6 +184,8 @@ export interface LineMatch {
   archivedAt: string | null;
   createdByName: string | null;
   updatedAt: string;
+  /** u-muhasebe B4: uzun süredir hiç kullanılmadı (arşive önerilir). */
+  unused?: boolean;
 }
 
 export interface UnmatchedLine {
@@ -203,25 +206,26 @@ export const LINE_MATCH_READERS = ['INVOICE_CREATE'] as const;
 export const EBELGE_PATHS = {
   incoming: '/panel/finans/e-belge',
   matches: '/panel/finans/fatura-eslesmeleri',
+  batch: '/panel/finans/toplu-fatura-okuma',
   newInvoice: (kind: 'alis' | 'satis' = 'alis') => `/panel/finans/faturalar/yeni?tur=${kind}`,
   editInvoice: (id: string) => `/panel/finans/faturalar/${id}/duzenle`,
 };
 
 export const EBELGE_INVALIDATE = ['einvoice-settings', 'einvoice-incoming', 'einvoice-detail', 'line-matches', 'line-matches-unmatched', ...LEDGER_INVALIDATE];
 
-export const INCOMING_STATUS_LABEL: Record<IncomingStatus, string> = { NEW: 'Aktarılmadı', CONVERTED: 'Aktarıldı', IGNORED: 'Yok sayıldı' };
+export const INCOMING_STATUS_LABEL: Record<IncomingStatus, string> = { NEW: tx('Aktarılmadı'), CONVERTED: tx('Aktarıldı'), IGNORED: tx('Yok sayıldı') };
 export const INCOMING_STATUS_BADGE: Record<IncomingStatus, Status> = { NEW: 'behind', CONVERTED: 'ahead', IGNORED: 'info' };
 export const INCOMING_TABS: { value: IncomingStatus | 'ALL'; label: string }[] = [
-  { value: 'NEW', label: 'Aktarılmamışlar' },
-  { value: 'CONVERTED', label: 'Aktarılmışlar' },
-  { value: 'IGNORED', label: 'Yok sayılanlar' },
-  { value: 'ALL', label: 'Tümü' },
+  { value: 'NEW', label: tx('Aktarılmamışlar') },
+  { value: 'CONVERTED', label: tx('Aktarılmışlar') },
+  { value: 'IGNORED', label: tx('Yok sayılanlar') },
+  { value: 'ALL', label: tx('Tümü') },
 ];
-export const MATCH_BASIS_LABEL: Record<ResolvedMatch['basis'], string> = { BARCODE: 'barkodla', CODE: 'stok koduyla', TEXT: 'satır adıyla' };
+export const MATCH_BASIS_LABEL: Record<ResolvedMatch['basis'], string> = { BARCODE: tx('barkodla'), CODE: tx('stok koduyla'), TEXT: tx('satır adıyla') };
 
 /** Satırda gösterilecek stok bağlantısı: "Süt · 12 x Lt". */
 export function matchSummary(m: Pick<ResolvedMatch, 'productName' | 'unitName' | 'multiplier'>): string {
-  return m.multiplier !== 1 ? `${m.productName} · 1 birim = ${String(m.multiplier).replace('.', ',')} ${m.unitName}` : `${m.productName} (${m.unitName})`;
+  return m.multiplier !== 1 ? t('{urun} · 1 birim = {carpan} {birim}', { urun: m.productName, carpan: numberFormat({ maximumFractionDigits: 20, useGrouping: false }).format(m.multiplier), birim: m.unitName }) : `${m.productName} (${m.unitName})`;
 }
 
 /** Çarpan metni: "12", "0,5" → sayı; geçersizse null. */
@@ -271,7 +275,7 @@ export const useIncomingDetail = (id: string | null) => useEbelgeQuery<IncomingD
 export const useInvoiceReader = (enabled = true) => useEbelgeQuery<{ enabled: boolean; driver: string; reason?: string }>('invoice-reader', '/finance/invoice-reader', enabled);
 export const useIncomingOfInvoice = (invoiceId: string | undefined) =>
   useEbelgeQuery<{ incoming: { id: string; uuid: string; documentNo: string } | null }>('einvoice-detail', `/finance/e-belge/by-invoice/${invoiceId}`, !!invoiceId);
-export const useLineMatches = (f: { businessId?: string; q?: string; supplierTaxId?: string; archived?: boolean }, enabled = true) =>
-  useEbelgeQuery<{ total: number; items: LineMatch[] }>('line-matches', `/finance/line-matches${financeQs(f)}`, enabled && !!f.businessId);
+export const useLineMatches = (f: { businessId?: string; q?: string; supplierTaxId?: string; archived?: boolean; unused?: boolean }, enabled = true) =>
+  useEbelgeQuery<{ total: number; unused?: number; unusedDays?: number; items: LineMatch[] }>('line-matches', `/finance/line-matches${financeQs(f)}`, enabled && !!f.businessId);
 export const useUnmatchedLines = (f: { businessId?: string; q?: string }, enabled = true) =>
   useEbelgeQuery<{ total: number; items: UnmatchedLine[] }>('line-matches-unmatched', `/finance/line-matches/unmatched${financeQs(f)}`, enabled && !!f.businessId);

@@ -4,6 +4,7 @@ import { createApi } from '../../../api/client';
 import { errorText } from '../../../components/common';
 import { API_BASE } from '../../../config';
 import { parseKg, kgText } from '../../../lib/posCatalog';
+import { allergenName } from '../../../lib/allergens';
 import { fmtMoney } from '../../../lib/format';
 import type { OptionPick, SaleOptionGroup } from '../../../lib/pos';
 import { newOpId } from '../posApi';
@@ -11,13 +12,45 @@ import { Feedback, Tracking, type Receipt } from './GuestActions';
 import { useRead } from './shared';
 import type { Client, Line, Style } from './types';
 
-type Group = Omit<SaleOptionGroup, 'options'> & { options: { id: string; active: boolean; name: string; priceDelta: number; isDefault: boolean }[] };
+type Names = Record<string, string>;
+type Group = Omit<SaleOptionGroup, 'options'> & { prompt?: string | null; nameI18n?: Names; promptI18n?: Names; options: { id: string; active: boolean; name: string; names?: Names; priceDelta: number; isDefault: boolean }[] };
 type Item = {
-  id: string; name: string; saleUnit?: string; names?: Record<string, string>; category?: string; description?: string; imageUrl?: string; calories?: number;
+  id: string; name: string; saleUnit?: string; names?: Names; category?: string; categoryNames?: Names; description?: string; imageUrl?: string; calories?: number;
+  /** M11: kökten yaprağa kategori yolu. M31: katalog açıklamasının çevirileri ve alerjen kodları. */
+  categoryPath?: string[]; categoryPathNames?: Names[]; descriptions?: Record<string, string>; allergenCodes?: string[];
   tag?: string; allergens?: string; soldOut: boolean; price: number | null; discount: number; groups: Group[];
-  slots: { id: string; name: string; minSelect?: number; maxSelect?: number; allowRepeat?: boolean; alternativeGroup?: string; components: { menuItemId: string; name: string; priceDelta: number; isDefault: boolean; groups: Group[] }[] }[]
+  /** qr2: ürün şu an saat aralığı dışında; yalnız bu saatlerde sipariş edilir. */
+  availableAt?: string;
+  slots: { id: string; name: string; prompt?: string | null; nameI18n?: Names; promptI18n?: Names; minSelect?: number; maxSelect?: number; allowRepeat?: boolean; alternativeGroup?: string; components: { menuItemId: string; name: string; names?: Names; priceDelta: number; isDefault: boolean; groups: Group[] }[] }[]
 };
-export type Menu = { minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style };
+/** u-sadakat-qr 53: şubenin Wi-Fi ağı ve standart Wi-Fi karekodu (SVG veri adresi). */
+export type GuestWifi = { ssid: string; label: string | null; password: string | null; qr: string };
+export type Menu = { minimum?: number; session?: string; ticketToken?: string | null; name: string; table?: string; open: boolean; items: Item[]; style: Style; wifiNetworks?: GuestWifi[] };
+
+/** Ağ karekodu: başka cihazın kamerası okutunca ağa katılır; bu telefonda şifre kopyalanır. */
+export function WifiCards({ networks }: { networks: GuestWifi[] }) {
+  const [copied, setCopied] = useState('');
+  if (!networks.length) return null;
+  async function copy(w: GuestWifi) {
+    try { await navigator.clipboard.writeText(w.password ?? ''); setCopied(w.ssid); } catch { setCopied(''); }
+  }
+  return <section className="card stack" aria-label="Wi-Fi">
+    <h2>Wi-Fi</h2>
+    {networks.map(w => <div key={w.ssid} className="row">
+      <img src={w.qr} alt={w.ssid + ' ağına bağlanma karekodu'} width={132} height={132} />
+      <div className="stack">
+        <strong>{w.label ? w.label + ' · ' : ''}{w.ssid}</strong>
+        <small>Telefon kamerasıyla karekodu okutun; telefon ağa katılmayı önerir.</small>
+        {w.password ? <>
+          <span>Şifre: <code>{w.password}</code></span>
+          <button type="button" onClick={() => void copy(w)}>{copied === w.ssid ? 'Şifre kopyalandı' : 'Şifreyi kopyala'}</button>
+        </> : <small>Şifresiz ağ.</small>}
+      </div>
+    </div>)}
+  </section>;
+}
+/** Seçilen dilde karşılık varsa onu, yoksa Türkçe adı gösterir. */
+export const local = (text: string, names: Names | undefined, lang: string) => (lang !== 'tr' && names?.[lang]) || text;
 
 function locationOf(): Promise<{ latitude: number; longitude: number }> {
   return new Promise((resolve, reject) => {
@@ -35,15 +68,16 @@ function RepeatCount({ label, name, max }: { label: string; name: string; max: n
     <button type="button" aria-label={label + ' artır'} disabled={count >= Math.min(20, max)} onClick={() => setCount(count + 1)}>+</button>
   </div>;
 }
-function Choices({ groups, prefix, show }: { groups: Group[]; prefix: string; show: boolean }) {
+function Choices({ groups, prefix, show, lang = 'tr' }: { groups: Group[]; prefix: string; show: boolean; lang?: string }) {
   const [chosen, set] = useState(() => groups.flatMap(g => g.options.filter(o => o.isDefault).map(o => o.id)));
-  return <>{groups.filter(g => !g.showWhen?.length || g.showWhen.some(id => chosen.includes(id))).map(g => <fieldset className="card" key={g.id}>
-    <legend>{g.name} · {g.minSelect}–{g.maxSelect ?? 'çok'}</legend>
+  return <>{groups.filter(g => !g.showWhen?.length || g.showWhen.some(id => chosen.includes(id))).map(g => <fieldset className="card" key={g.id} lang={lang}>
+    <legend>{local(g.name, g.nameI18n, lang)} · {g.minSelect}–{g.maxSelect ?? 'çok'}</legend>
+    {g.prompt && <p className="hint">{local(g.prompt, g.promptI18n, lang)}</p>}
     {g.options.filter(o => o.active).map(o => <div key={o.id}><label><input type="checkbox" name={prefix} value={o.id} checked={chosen.includes(o.id)}
       onChange={e => set(e.target.checked ? [...chosen.filter(id => g.maxSelect !== 1 || !g.options.some(x => x.id === id)), o.id] : chosen.filter(id => id !== o.id))} />
-      {o.name} {show && o.priceDelta !== 0 && fmtMoney(o.priceDelta)}</label>
+      {local(o.name, o.names, lang)} {show && o.priceDelta !== 0 && fmtMoney(o.priceDelta)}</label>
       {g.allowRepeat && g.maxSelect !== 1 && chosen.includes(o.id) &&
-        <RepeatCount name={prefix + ':' + o.id} label={o.name} max={g.maxSelect ?? 20} />}
+        <RepeatCount name={prefix + ':' + o.id} label={local(o.name, o.names, lang)} max={g.maxSelect ?? 20} />}
     </div>)}
   </fieldset>)}</>;
 }
@@ -70,7 +104,7 @@ function invalidChoices(groups: Group[], picks: OptionPick[]) {
   return '';
 }
 
-function GuestForm({ item, send, quick, busy }: { item: Item; quick: boolean; send: (line: Line, quick: boolean) => void; busy: boolean }) {
+function GuestForm({ item, send, quick, busy, lang = 'tr' }: { item: Item; quick: boolean; send: (line: Line, quick: boolean) => void; busy: boolean; lang?: string }) {
   const [note, setNote] = useState('');
   const weighted = item.saleUnit === 'KG';
   const [weight, setWeight] = useState('');
@@ -104,15 +138,16 @@ function GuestForm({ item, send, quick, busy }: { item: Item; quick: boolean; se
     setError('');
     send({ menuItemId: item.id, quantity: weighted ? kg! : Number(f.get('qty')), note: String(f.get('note')), options, components }, (e.nativeEvent as SubmitEvent).submitter?.id === 'quick-order');
   }}>
-    <Choices groups={item.groups} prefix="options" show={item.price !== null} />
-    {item.slots.map(s => <fieldset className="card" key={s.id}><legend>{s.name}{s.minSelect != null && ' · ' + s.minSelect + '–' + s.maxSelect}</legend>
+    <Choices groups={item.groups} prefix="options" show={item.price !== null} lang={lang} />
+    {item.slots.map(s => <fieldset className="card" key={s.id} lang={lang}><legend>{local(s.name, s.nameI18n, lang)}{s.minSelect != null && ' · ' + s.minSelect + '–' + s.maxSelect}</legend>
+      {s.prompt && <p className="hint">{local(s.prompt, s.promptI18n, lang)}</p>}
       {s.components.map(c => {
         const key = s.id + c.menuItemId;
         return <div key={key}><label><input type="checkbox" checked={selected.includes(key)} onChange={e => set(e.target.checked ? [...selected, key] : selected.filter(v => v !== key))} />
-          {c.name} {item.price !== null && !!c.priceDelta && fmtMoney(c.priceDelta)}</label>
+          {local(c.name, c.names, lang)} {item.price !== null && !!c.priceDelta && fmtMoney(c.priceDelta)}</label>
           {s.allowRepeat && s.maxSelect !== 1 && selected.includes(key) &&
-            <RepeatCount label={c.name} name={key + ':count'} max={s.maxSelect ?? 20} />}
-          {selected.includes(key) && <Choices groups={c.groups} prefix={key} show={item.price !== null} />}</div>;
+            <RepeatCount label={local(c.name, c.names, lang)} name={key + ':count'} max={s.maxSelect ?? 20} />}
+          {selected.includes(key) && <Choices groups={c.groups} prefix={key} show={item.price !== null} lang={lang} />}</div>;
       })}
     </fieldset>)}
     <div className="grid">{weighted
@@ -125,7 +160,40 @@ function GuestForm({ item, send, quick, busy }: { item: Item; quick: boolean; se
       {quick && <button id="quick-order" disabled={busy || invalidWeight}>Garson onayına gönder</button>}</div>
   </form>;
 }
-type BranchMenu = { name: string; branches: { name: string; token: string }[] };
+/** M11: ürünün kategori yolu ("Ana › Alt › Alt2"); yol yoksa boş. */
+export const pathOf = (i: Pick<Item, 'categoryPath'>) => (i.categoryPath?.length ? i.categoryPath.join(' › ') : '');
+
+/** Misafir aramasının baktığı metin: ürün ve kategori adı (Türkçe ve seçilen dilde) ile kategori yolu (iki dilde). */
+export function searchText(i: Pick<Item, 'name' | 'names' | 'category' | 'categoryNames' | 'categoryPath' | 'categoryPathNames'>, lang: string): string {
+  const tr = lang !== 'tr';
+  return [
+    i.name,
+    tr ? i.names?.[lang] : '',
+    i.category,
+    tr ? i.categoryNames?.[lang] : '',
+    pathOf(i),
+    tr ? (i.categoryPathNames ?? []).map((n) => n?.[lang] ?? '').join(' ') : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/**
+ * Misafir menüsünü kategori yoluna göre bölümler (bölüm sırası ilk ürünün
+ * sırası; bölüm içinde menü sırası korunur). Arama ad ve kategori yolunda.
+ */
+export function menuSections<T extends Pick<Item, 'categoryPath' | 'category'>>(items: T[], text: (i: T) => string, search: string) {
+  const q = search.trim().toLocaleLowerCase('tr');
+  const out = new Map<string, T[]>();
+  for (const i of items) {
+    if (q && !(text(i) + ' ' + (i.category ?? '')).toLocaleLowerCase('tr').includes(q)) continue;
+    const key = pathOf(i);
+    out.set(key, [...(out.get(key) ?? []), i]);
+  }
+  return [...out].map(([path, list]) => ({ path, items: list }));
+}
+
+type BranchMenu ={ name: string; branches: { name: string; token: string }[] };
 export function BranchChoices({ menu }: { menu: BranchMenu }) {
   return <main className="p7 full"><div className="guest stack">
     <h1>{menu.name}</h1><h2>Şube seçin</h2>
@@ -154,6 +222,29 @@ function LinkedMenu({ token }: { token: string }) {
   if ('branches' in data) return <BranchChoices menu={data} />;
   return <GuestMenu menu={data} api={api} />;
 }
+type SlugResult = (Menu & { token: string; slug: string }) | { redirect: string };
+/** qr2: özel menü adresi (/menu/<ad>). Masa bağlamı yoktur; misafir menüyü görür, sipariş için masadaki kodu okutur. */
+export function SlugMenu({ slug: given }: { slug?: string }) {
+  const [slug, setSlug] = useState(() => given ?? decodeURIComponent(window.location.pathname.split('/').filter(Boolean)[1] ?? ''));
+  const anon = useMemo(() => createApi({ getAccountId: () => null, getToken: () => null }), []);
+  const reader = useMemo<Client>(() => ({ get: path => anon.get('/pos/qr/m/' + encodeURIComponent(slug) + path, { account: false }), post: () => Promise.reject(new Error('Salt okunur')) }), [anon, slug]);
+  const { data, error, refresh } = useRead<SlugResult>(reader, '');
+  useEffect(() => {
+    if (data && 'redirect' in data) {
+      window.history.replaceState(null, '', '/menu/' + data.redirect);
+      setSlug(data.redirect);
+    }
+  }, [data]);
+  const api = useMemo<Client | null>(() => {
+    if (!data || 'redirect' in data) return null;
+    const init = { account: false, headers: { 'x-menu-token': data.token } };
+    return { get: path => anon.get('/pos/qr' + path, init), post: (path, body) => anon.post('/pos/qr' + path, body, init) };
+  }, [anon, data]);
+  if (!data || !api || 'redirect' in data) return <main className="p7 full"><h1>Menü</h1>{error
+    ? <p role="alert">{error} <button onClick={refresh}>Yenile</button></p> : 'Yükleniyor…'}</main>;
+  return <><GuestMenu key={slug} menu={data} api={api} />
+    <p className="hint" style={{ textAlign: 'center' }}>Sipariş için masanızdaki QR kodu okutun.</p></>;
+}
 interface Quote { tips?: { percent: number; amount: number }[]; subtotal: number; discount: number; service: number; total: number | null; amounts: number[] }
 export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; reset?: () => void }) {
   const [session] = useState(() => m.session ?? newOpId());
@@ -169,7 +260,10 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
   const requestId = useRef('');
   const [quoteError, setQuoteError] = useState('');
   const [revision, retry] = useState(0);
+  // qr2: siparişte ad (yalnız ad; telefon istenmez).
+  const [guestName, setGuestName] = useState('');
   const q = m.style;
+  const nameMissing = !!q.requireName && !guestName.trim();
   const langs = [...new Set(['tr', ...m.items.flatMap(i => Object.keys(i.names ?? {}))])];
   useEffect(() => {
     if (reset || opened.current) return;
@@ -199,7 +293,8 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       const coords = q.gps ? await locationOf() : {};
       if (kind === 'ORDER') {
         requestId.current ||= newOpId();
-        const result = await api.post<Receipt>('/order', { session, ...coords, ...(line ? { line } : { lines: cart }), ticketToken: m.ticketToken, requestId: requestId.current });
+        const result = await api.post<Receipt>('/order', { session, ...coords, ...(line ? { line } : { lines: cart }), ticketToken: m.ticketToken, requestId: requestId.current,
+          ...(guestName.trim() ? { guestName: guestName.trim() } : {}) });
         change([]); setCurrent(''); setReceipts(prev => [{ ...result, id: result.id || requestId.current, status: result.status ?? 'PENDING' }, ...prev]);
       } else {
         await api.post('/call', { session, ...coords, kind }); setNotice('İsteğiniz iletildi.');
@@ -208,7 +303,8 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
     finally { setBusy(false); }
   }
   if (reset && receipts[0]) return <main className="p7 full kiosk"><Tracking api={api} session={session} receipt={receipts[0]} reset={reset} /></main>;
-  const canOrder = m.open && (m.table || reset) && m.ticketToken && q.orders;
+  const orderable = m.open && (m.table || reset) && m.ticketToken && q.orders;
+  const canOrder = orderable;
   const weighted = (id: string) => m.items.some(i => i.id === id && i.saleUnit === 'KG');
   const itemName = (id: string) => {
     const item = m.items.find(i => i.id === id);
@@ -223,7 +319,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       </header>
       {reset && <button disabled={busy} onClick={reset}>Vazgeç ve başa dön</button>}
       {receipts.map(r => <Tracking key={r.id} receipt={r} api={api} session={session} />)}
-      {q.wifi && <details><summary>Wi-Fi</summary>{q.wifi}</details>}
+      {m.wifiNetworks?.length ? <WifiCards networks={m.wifiNetworks} /> : q.wifi && <details><summary>Wi-Fi</summary>{q.wifi}</details>}
       {q.calls && m.table && <nav>{[['WAITER', 'Garson çağır'], ['BILL', 'Hesap iste'], ['WATER', 'Su iste']].map(([k, t]) => <button key={k} disabled={busy} onClick={() => send(k)}>{t}</button>)}</nav>}
       {m.table && q.orders && !m.ticketToken && <p>Masada açık adisyon yok. <button onClick={() => window.location.reload()}>Yenile</button></p>}
       {!m.open && <p>Mutfak şu an kapalı.</p>}
@@ -254,20 +350,32 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
           <p>Kasada iletebilirsiniz. Sepete eklenmez.</p>
           <div className="row">{price.tips.map(t => <span className="tag" key={t.percent}>%{t.percent} · {fmtMoney(t.amount)}</span>)}</div>
         </details>}
-        <button className="go" disabled={!price || busy} onClick={() => send('ORDER')}>{!price && !quoteError ? 'Hesaplanıyor…' : q.direct ? 'Siparişi gönder' : 'Garson onayına gönder'}</button>
+        {q.requireName && <label>Adınız (siparişte görünür)
+          <input name="guestName" autoComplete="given-name" maxLength={40} required value={guestName} onChange={e => setGuestName(e.target.value.replace(/\d/g, ''))}
+            aria-describedby="guest-name-hint" />
+          <small id="guest-name-hint">Yalnız adınız istenir; telefon numarası gerekmez.</small></label>}
+        <button className="go" disabled={!price || busy || nameMissing} onClick={() => send('ORDER')}>{!price && !quoteError ? 'Hesaplanıyor…' : q.direct ? 'Siparişi gönder' : 'Garson onayına gönder'}</button>
       </section>}
-      {m.items.map(i => {
+      {menuSections(m.items, i => searchText(i, lang), search).map(({ path, items }, _n, all) => {
+        const grouped = all.length > 1 || !!path;
+        const Title = grouped ? 'h3' : 'h2';
+        const list = items.map(i => {
         const name = i.names?.[lang] || i.name;
-        if (!(name + ' ' + (i.category ?? '')).toLocaleLowerCase('tr').includes(search.toLocaleLowerCase('tr'))) return null;
+        const category = i.category && local(i.category, i.categoryNames, lang);
+        // qr2: saat aralığı dışındaki ürün görünür ama sipariş edilemez.
+        const canOrder = orderable && !i.availableAt;
+        const description = i.descriptions?.[lang] || i.description;
+        const allergens = i.allergens || (i.allergenCodes?.length ? i.allergenCodes.map(allergenName).join(', ') : '');
         return <article className="card stack" key={i.id}>
           <div className="row spread">
-            <div>{i.category && <small>{i.category}</small>}<h2 lang={lang}>{name}</h2>{i.tag && <span className="tag">{i.tag}</span>}
+            <div>{!grouped && category && <small>{category}</small>}<Title lang={lang}>{name}</Title>{i.tag && <span className="tag">{i.tag}</span>}
+              {i.availableAt && <span className="tag">Şu saatlerde: {i.availableAt}</span>}
               {i.price !== null && <span className="amount">{fmtMoney(i.price)}{i.saleUnit === 'KG' && ' / kg'} {i.discount > 0 && <small><s>{fmtMoney(i.price + i.discount)}</s></small>}</span>}
             </div>
             {i.imageUrl && <img loading="lazy" className="photo" src={API_BASE + i.imageUrl} alt="" />}
           </div>
-          <p>{i.description} {i.calories != null && i.calories + ' kcal'}</p>
-          {i.allergens && <strong>Alerjenler · {i.allergens}</strong>}
+          {(description || i.calories != null) && <p lang={i.descriptions?.[lang] ? lang : undefined}>{description} {i.calories != null && i.calories + ' kcal'}</p>}
+          {allergens && <strong>Alerjenler · {allergens}</strong>}
           <button aria-expanded={i.id === current} onClick={() => {
             if (current === i.id) return setCurrent('');
             setCurrent(i.id);
@@ -278,13 +386,17 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
               change([...cart, { menuItemId: i.id, quantity: 1 }]);
               if (!reset) void api.post('/visit', { session, itemId: i.id }).catch(() => undefined);
             }}>{name} · Sepete ekle</button>}
-          {current === i.id && (canOrder && !i.soldOut ? <GuestForm item={i} quick={!cart.length && !q.direct} busy={busy || cart.length >= 40} send={(line, quick) => {
+          {current === i.id && (canOrder && !i.soldOut ? <GuestForm item={i} lang={lang} quick={!cart.length && !q.direct && !q.requireName} busy={busy || cart.length >= 40} send={(line, quick) => {
             if (quick) void send('ORDER', line);
             else { change([...cart, line]); setCurrent(''); }
-          }} /> : <p>{i.soldOut ? 'Ürün tükendi.' : i.description || name}</p>)}
+          }} /> : <p>{i.soldOut ? 'Ürün tükendi.' : i.availableAt ? 'Bu ürün şu saatlerde sipariş edilebilir: ' + i.availableAt + '.' : description || name}</p>)}
         </article>;
+        });
+        return grouped
+          ? <section className="stack" key={path || '-'} aria-label={path || 'Diğer'}><h2>{path || 'Diğer'}</h2>{list}</section>
+          : <div className="stack" key="-">{list}</div>;
       })}
-      {!reset && <Feedback api={api} session={session} />}
+      {!reset && <Feedback api={api} session={session} lang={lang} />}
       {!reset && <footer className="row">
         {q.instagram && <a href={q.instagram} rel="noreferrer">Instagram</a>}
         {q.facebook && <a href={q.facebook} rel="noreferrer">Facebook</a>}

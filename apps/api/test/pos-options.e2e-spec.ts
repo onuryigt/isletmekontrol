@@ -397,7 +397,8 @@ describe('POS-2 seçenek, porsiyon, set menü', () => {
     });
 
     it('seçim grupları: tanım ve dönemdeki kullanım; ürüne bağlı olmayan grup sayılır', async () => {
-      const res = await report('option-groups');
+      // Dönem kullanımı isteğe bağlı: "Dönem kullanımını göster" açıkken adet ve ek ciro gelir.
+      const res = await report('option-groups', { usage: 'yes' });
       const row = (n: string) => res.rows.find((r: any) => r.name === n);
       expect(row('Süt')).toMatchObject({ type: 'Zorunlu', mode: 'Tekli', limits: '1 / 1', options: 2, products: 1, quantity: 5, status: 'Aktif' });
       expect(row('Ekstralar')).toMatchObject({ type: 'İsteğe bağlı', mode: 'Çoklu', limits: '0 / 3 · tekrar', options: 3, extra: 5_400 });

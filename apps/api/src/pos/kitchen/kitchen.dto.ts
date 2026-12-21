@@ -1,6 +1,8 @@
 /** POS-6 mutfak uçlarının girdileri. */
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { BOARD_DELIVERY_MODES } from './board';
+import { BOARD_SOUND_REPEAT, BOARD_SOUND_VOLUME, BOARD_SOUNDS } from './board-look';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -112,6 +114,15 @@ export class CreateBoardDto {
   @IsOptional() @IsBoolean() active?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('all', { each: true }) stationIds?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(5) @IsIn(BOARD_CHANNELS, { each: true }) channels?: string[];
+  // Görünüm (kardo/u-cihaz): ayrıntılı doğrulama board-look.ts'de.
+  @IsOptional() @IsObject() colors?: Record<string, unknown> | null;
+  @IsOptional() @IsBoolean() showLogo?: boolean;
+  @IsOptional() @IsIn(BOARD_SOUNDS) soundKind?: string;
+  @IsOptional() @IsBoolean() showTables?: boolean;
+  @IsOptional() @IsObject() badges?: Record<string, unknown> | null;
+  @IsOptional() @IsIn(BOARD_DELIVERY_MODES) deliveryMode?: string;
+  @IsOptional() @IsInt() @Min(BOARD_SOUND_VOLUME.min) @Max(BOARD_SOUND_VOLUME.max) soundVolume?: number;
+  @IsOptional() @IsInt() @Min(BOARD_SOUND_REPEAT.min) @Max(BOARD_SOUND_REPEAT.max) soundRepeat?: number;
 }
 
 export class UpdateBoardDto {
@@ -124,6 +135,15 @@ export class UpdateBoardDto {
   @IsOptional() @IsArray() @ArrayMaxSize(5) @IsIn(BOARD_CHANNELS, { each: true }) channels?: string[];
   /** Sil (arşivle): adres hemen düşer. */
   @IsOptional() @IsBoolean() archived?: boolean;
+  /** Tema renklerine dönmek için `null`. */
+  @IsOptional() @IsObject() colors?: Record<string, unknown> | null;
+  @IsOptional() @IsBoolean() showLogo?: boolean;
+  @IsOptional() @IsIn(BOARD_SOUNDS) soundKind?: string;
+  @IsOptional() @IsBoolean() showTables?: boolean;
+  @IsOptional() @IsObject() badges?: Record<string, unknown> | null;
+  @IsOptional() @IsIn(BOARD_DELIVERY_MODES) deliveryMode?: string;
+  @IsOptional() @IsInt() @Min(BOARD_SOUND_VOLUME.min) @Max(BOARD_SOUND_VOLUME.max) soundVolume?: number;
+  @IsOptional() @IsInt() @Min(BOARD_SOUND_REPEAT.min) @Max(BOARD_SOUND_REPEAT.max) soundRepeat?: number;
 }
 
 // ---- Garson çağrısı ve zil ----

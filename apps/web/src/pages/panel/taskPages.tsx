@@ -15,20 +15,21 @@ import { errorText } from '../../components/common';
 import { saveBlob } from '../../lib/download';
 import { fmtPct } from '../../lib/format';
 import { useSession } from '../../lib/session';
+import { t, tx, currentLocale } from '../../i18n';
 
 export type TaskPageKey = 'list' | 'day' | 'report' | 'library';
 
 const PAGES: { key: TaskPageKey; to: string; label: string; icon: ReactElement }[] = [
-  { key: 'list', to: '/panel/gorevler', label: 'Görevler', icon: <ChecklistIcon /> },
-  { key: 'day', to: '/panel/gorevler/bugun', label: 'Günün görevleri', icon: <TodayIcon /> },
-  { key: 'report', to: '/panel/gorevler/rapor', label: 'Görev raporu', icon: <AssessmentIcon /> },
-  { key: 'library', to: '/panel/gorevler/sablonlar', label: 'Şablonlar ve madde havuzu', icon: <LibraryIcon /> },
+  { key: 'list', to: '/panel/gorevler', label: tx('Görevler'), icon: <ChecklistIcon /> },
+  { key: 'day', to: '/panel/gorevler/bugun', label: tx('Günün görevleri'), icon: <TodayIcon /> },
+  { key: 'report', to: '/panel/gorevler/rapor', label: tx('Görev raporu'), icon: <AssessmentIcon /> },
+  { key: 'library', to: '/panel/gorevler/sablonlar', label: tx('Şablonlar ve madde havuzu'), icon: <LibraryIcon /> },
 ];
 
 /** Görev sayfaları arasında geçiş. Bulunulan sayfa dolu düğmeyle gösterilir. */
 export function TaskSubNav({ current }: { current: TaskPageKey }) {
   return (
-    <Stack direction="row" spacing={1} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap component="nav" aria-label="Görev sayfaları">
+    <Stack direction="row" spacing={1} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap component="nav" aria-label={t('Görev sayfaları')}>
       {PAGES.map((p) => (
         <Button
           key={p.key}
@@ -39,7 +40,7 @@ export function TaskSubNav({ current }: { current: TaskPageKey }) {
           variant={p.key === current ? 'contained' : 'text'}
           aria-current={p.key === current ? 'page' : undefined}
         >
-          {p.label}
+          {t(p.label)}
         </Button>
       ))}
     </Stack>
@@ -81,7 +82,7 @@ export const rateText = (v: number | null | undefined): string => (v === null ||
 
 /** "4,3 / 5" ya da puan yoksa tire. */
 export const ratingText = (v: number | null | undefined): string =>
-  v === null || v === undefined ? '–' : `${v.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} / 5`;
+  v === null || v === undefined ? '–' : `${v.toLocaleString(currentLocale(), { maximumFractionDigits: 1 })} / 5`;
 
 /** Raporu Excel ya da CSV olarak indirir. `path` biçim parametresi olmadan verilir. */
 export function ExportButtons({ path, name, disabled }: { path: string; name: string; disabled?: boolean }) {
@@ -106,10 +107,10 @@ export function ExportButtons({ path, name, disabled }: { path: string; name: st
     <Stack spacing={1} alignItems="flex-end">
       <Stack direction="row" spacing={1}>
         <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={disabled || busy !== null} onClick={() => run('xlsx')}>
-          {busy === 'xlsx' ? 'Hazırlanıyor' : 'Excel indir'}
+          {busy === 'xlsx' ? t('Hazırlanıyor') : t('Excel indir')}
         </Button>
         <Button size="small" disabled={disabled || busy !== null} onClick={() => run('csv')}>
-          {busy === 'csv' ? 'Hazırlanıyor' : 'CSV indir'}
+          {busy === 'csv' ? t('Hazırlanıyor') : t('CSV indir')}
         </Button>
       </Stack>
       {error && (

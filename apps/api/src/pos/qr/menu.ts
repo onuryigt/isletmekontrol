@@ -9,6 +9,7 @@ import { fontDir } from '../../pdf/pdf';
 import type { WorkingDay } from '../../settings/working-hours';
 import type { Scope } from '../delivery/drivers';
 import { localClock } from '../promotions';
+import { buildZip } from '../../pos-hub/zip';
 
 export type MenuScope = Scope & { tableId: string | null };
 function sign(text: string) {
@@ -90,4 +91,41 @@ export async function menuPdf(cards: { name: string; url: string }[]) {
   }
   doc.end();
   return result;
+}
+
+const xmlEscape = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!);
+
+/**
+ * u-sadakat-qr 22: basımevi için vektör masa kodu. Karekodun altında masa
+ * adı; boyut 60 mm genişlik (vektör olduğu için istenen boyuta büyütülür).
+ */
+export async function menuSvg(card: { name: string; url: string }) {
+  const raw = await QRCode.toString(card.url, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
+  const n = Number(/viewBox="0 0 (\d+) \d+"/.exec(raw)?.[1]);
+  const inner = raw.slice(raw.indexOf('>') + 1, raw.lastIndexOf('</svg>'));
+  if (!n || !inner) throw new Error('Karekod üretilemedi.');
+  const label = 6, height = n + label, name = xmlEscape(card.name.slice(0, 80));
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="${(60 * height / n).toFixed(2)}mm" viewBox="0 0 ${n} ${height}" shape-rendering="crispEdges">`
+    + `<title>${name}</title><rect width="${n}" height="${height}" fill="#ffffff"/>${inner}`
+    + `<text x="${n / 2}" y="${n + 3.2}" font-family="Inter, Arial, sans-serif" font-size="2.6" font-weight="600" text-anchor="middle" fill="#142e28">${name}</text></svg>\n`;
+}
+
+/** Zip içindeki dosya adı: işletim sistemlerinin yasakladığı karakterler atılır, aynı ad numaralanır. */
+export function svgFileNames(names: string[]) {
+  const used = new Set<string>();
+  return names.map((raw) => {
+    const base = raw.normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 60) || 'masa';
+    let name = base, i = 2;
+    while (used.has(name.toLocaleLowerCase('tr'))) name = `${base} (${i++})`;
+    used.add(name.toLocaleLowerCase('tr'));
+    return name + '.svg';
+  });
+}
+
+/** Bütün masa kodları tek dosyada: sıkıştırmasız zip (yeni bağımlılık yok). */
+export async function menuSvgZip(cards: { name: string; url: string }[]) {
+  const names = svgFileNames(cards.map((c) => c.name));
+  const entries = [];
+  for (const [i, card] of cards.entries()) entries.push({ name: 'masa-kodlari/' + names[i], data: Buffer.from(await menuSvg(card), 'utf8') });
+  return buildZip(entries);
 }

@@ -4,20 +4,21 @@
  */
 import { qs } from './notices';
 import { useAccountQuery } from './queries';
+import { currentLocale, t, tx } from '../i18n';
 
 export type WorkMode = 'FULL_TIME' | 'PART_TIME' | 'ON_CALL';
 export type LimitSource = 'PERSON' | 'ROLE' | 'BUSINESS';
 
-export const WORK_MODE_LABEL: Record<WorkMode, string> = { FULL_TIME: 'Tam zamanlı', PART_TIME: 'Yarı zamanlı', ON_CALL: 'Çağrı üzerine' };
-export const LIMIT_SOURCE_LABEL: Record<LimitSource, string> = { PERSON: 'kişiye özel', ROLE: 'rolden', BUSINESS: 'işletmeden' };
+export const WORK_MODE_LABEL: Record<WorkMode, string> = { FULL_TIME: tx('Tam zamanlı'), PART_TIME: tx('Yarı zamanlı'), ON_CALL: tx('Çağrı üzerine') };
+export const LIMIT_SOURCE_LABEL: Record<LimitSource, string> = { PERSON: tx('kişiye özel'), ROLE: tx('rolden'), BUSINESS: tx('işletmeden') };
 export const WEEKDAYS: { n: number; short: string }[] = [
-  { n: 1, short: 'Pzt' },
-  { n: 2, short: 'Sal' },
-  { n: 3, short: 'Çar' },
-  { n: 4, short: 'Per' },
-  { n: 5, short: 'Cum' },
-  { n: 6, short: 'Cmt' },
-  { n: 7, short: 'Paz' },
+  { n: 1, short: tx('Pzt') },
+  { n: 2, short: tx('Sal') },
+  { n: 3, short: tx('Çar') },
+  { n: 4, short: tx('Per') },
+  { n: 5, short: tx('Cum') },
+  { n: 6, short: tx('Cmt') },
+  { n: 7, short: tx('Paz') },
 ];
 
 export interface LimitRow {
@@ -120,9 +121,22 @@ export interface SuggestionRun {
   undoneAt: string | null;
   undoneByName: string | null;
   canUndo: boolean;
+  /** draft: öneriler taslağa yazıldı (yayınlanmadı). Eski kayıtlarda yok. */
+  target?: 'draft' | 'publish';
 }
 
-export const SUGGEST_INVALIDATE = ['shift-suggestion-runs', 'shifts', 'shift-week-summary', 'shift-issues', 'planning-limits'];
+/** Öneriyi taslağa yazma sonucu. */
+export interface SuggestionDraftResult {
+  id: string | null;
+  target: 'draft';
+  created: number;
+  minutes: number;
+  warningCount: number;
+  skipped: { membershipId: string; personName: string; startsAt: string; endsAt: string; reason: string }[];
+  skippedCount: number;
+}
+
+export const SUGGEST_INVALIDATE = ['shift-suggestion-runs', 'shifts', 'shift-week-summary', 'shift-issues', 'planning-limits', 'shift-drafts'];
 
 export const usePersonLimits = (membershipId: string | undefined, enabled = true) =>
   useAccountQuery<PersonLimits>('planning-limits', `/planning/limits/people/${membershipId}`, !!membershipId && enabled, ['person', membershipId]);
@@ -134,7 +148,7 @@ export const useSuggestionRuns = (branchId: string | undefined, weekStart: strin
 export function fmtHours(minutes: number | null | undefined): string {
   if (minutes === null || minutes === undefined) return '-';
   const h = minutes / 60;
-  return `${h.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} sa`;
+  return t('{n} sa', { n: h.toLocaleString(currentLocale(), { maximumFractionDigits: 1 }) });
 }
 
 /** Saat metnini (ör. "37,5") dakikaya çevirir; boşsa null, geçersizse NaN. */
@@ -147,11 +161,11 @@ export function hoursToMinutes(text: string): number | null {
 
 export function minutesToHoursText(minutes: number | null | undefined): string {
   if (minutes === null || minutes === undefined) return '';
-  return (minutes / 60).toLocaleString('tr-TR', { maximumFractionDigits: 2, useGrouping: false });
+  return (minutes / 60).toLocaleString(currentLocale(), { maximumFractionDigits: 2, useGrouping: false });
 }
 
 /** Kişinin haftalık hedefi/sınırı için ızgaradaki kısa metin. */
 export function targetText(p: { plannedMinutes?: number; targetMinutes?: number | null } | undefined): string {
-  if (!p || p.targetMinutes === null || p.targetMinutes === undefined) return 'Hedef yok';
-  return `Hedef ${fmtHours(p.targetMinutes)}`;
+  if (!p || p.targetMinutes === null || p.targetMinutes === undefined) return t('Hedef yok');
+  return t('Hedef {sure}', { sure: fmtHours(p.targetMinutes) });
 }

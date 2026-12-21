@@ -100,15 +100,14 @@ describe('POS-1b katalog ekleri', () => {
     await api(A).patch(`/pos/payment-methods/${cash.id}`).send({ showChangeCalculator: true }).expect(200);
   });
 
-  it('alt kategori tek seviye; satış ekranında gizli kategori pakette işaretli, ürünü barkodla satılır', async () => {
+  it('alt kategori ağacı döngüsüz; satış ekranında gizli kategori pakette işaretli, ürünü barkodla satılır', async () => {
     const drinks = (await api(A).post('/pos/menu/categories').send({ businessId: A.businessId, name: 'İçecekler', nameI18n: { en: 'Drinks', ru: '' } }).expect(201)).body;
     expect(drinks).toMatchObject({ parentId: null, showOnPos: true });
     const hot = (await api(A).post('/pos/menu/categories').send({ businessId: A.businessId, name: 'Sıcak', parentId: drinks.id }).expect(201)).body;
-    // Alt kategorinin altına kategori açılmaz; alt kategorisi olan alta inemez; kendisi olamaz.
-    const deep = await api(A).post('/pos/menu/categories').send({ businessId: A.businessId, name: 'Çay', parentId: hot.id }).expect(400);
-    expect(deep.body).toMatchObject({ code: 'POS_CATEGORY_INVALID' });
+    // menu2: ağaç 5 seviyeye kadar derinleşir (ayrıntı pos-catalog-menu2); kategori kendi alt ağacına ya da kendisine taşınamaz.
+    const loop = await api(A).patch(`/pos/menu/categories/${drinks.id}`).send({ parentId: hot.id }).expect(400);
+    expect(loop.body).toMatchObject({ code: 'POS_CATEGORY_INVALID' });
     const other = (await api(A).post('/pos/menu/categories').send({ businessId: A.businessId, name: 'Diğer' }).expect(201)).body;
-    await api(A).patch(`/pos/menu/categories/${drinks.id}`).send({ parentId: other.id }).expect(400);
     await api(A).patch(`/pos/menu/categories/${other.id}`).send({ parentId: other.id }).expect(400);
     // Başka işletmenin kategorisi üst olamaz.
     const bCat = (await api(B, B).post('/pos/menu/categories').send({ businessId: B.businessId, name: 'B' }).expect(201)).body;

@@ -24,7 +24,7 @@ export class TokenVerifier {
   }
 
   /** Jetonu doğrular; kişinin e-postasını doğrulayıp doğrulamadığını da döner. */
-  async verify(header: unknown): Promise<{ userId: string; emailVerified: boolean; sessionId?: string }> {
+  async verify(header: unknown): Promise<{ userId: string; emailVerified: boolean; sessionId?: string; twoFactorEnabled?: boolean }> {
     if (typeof header !== 'string' || !header.startsWith('Bearer ')) throw new UnauthorizedException();
     const payload = await this.jwt.verifyAsync<{ sub: string; sid?: string; iat?: number; typ?: string }>(header.slice(7)).catch(() => null);
     // Türü olan jeton (platform/görüntüleme) normal oturum yerine geçmez.
@@ -32,7 +32,7 @@ export class TokenVerifier {
     if (payload.sid !== undefined && (typeof payload.sid !== 'string' || !UUID.test(payload.sid))) throw new UnauthorizedException();
     const sid = payload.sid;
     const found = await this.db.run({ userId: payload.sub }, async (tx) => {
-      const user = await tx.user.findUnique({ where: { id: payload.sub }, select: { passwordChangedAt: true, emailVerifiedAt: true } });
+      const user = await tx.user.findUnique({ where: { id: payload.sub }, select: { passwordChangedAt: true, emailVerifiedAt: true, totpEnabledAt: true } });
       if (!user) return null;
       const open = sid ? await sessionActive(tx, payload.sub, sid) : true;
       return { user, open };
@@ -43,6 +43,6 @@ export class TokenVerifier {
       throw new UnauthorizedException('Parolanız değişti, yeniden giriş yapın.');
     }
     if (!found.open) throw new UnauthorizedException('Oturum kapatıldı, yeniden giriş yapın.');
-    return { userId: payload.sub, emailVerified: !!user.emailVerifiedAt, sessionId: sid };
+    return { userId: payload.sub, emailVerified: !!user.emailVerifiedAt, sessionId: sid, twoFactorEnabled: !!user.totpEnabledAt };
   }
 }

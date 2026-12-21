@@ -22,6 +22,7 @@ import type {
   WorkingHoursReport,
 } from '../api/phase41';
 import { useAccountQuery } from './queries';
+import { numberFormat, t, tx } from '../i18n';
 
 function qs(params: Record<string, string | undefined>) {
   const p = new URLSearchParams();
@@ -51,7 +52,7 @@ export function confirmRequired(err: unknown): ConfirmRequired | null {
   return null;
 }
 
-export const minutesLabel = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} sa${m % 60 ? ` ${m % 60} dk` : ''}` : `${m} dk`);
+export const minutesLabel = (m: number) => (m >= 60 ? (m % 60 ? t('{h} sa {m} dk', { h: Math.floor(m / 60), m: m % 60 }) : t('{h} sa', { h: Math.floor(m / 60) })) : t('{n} dk', { n: m }));
 export const OVERTIME_KEYS = ['overtime', 'approvals', 'timesheet', 'attendance'];
 
 // ---- Gün içi talepler ve birleşik onay kutusu ----
@@ -78,12 +79,13 @@ export type WorkingHoursParams = { from: string; to: string; branchId?: string; 
 export const workingHoursPath = (p: WorkingHoursParams, format?: 'csv' | 'xlsx') => `/reports/working-hours${qs({ ...p, format })}`;
 export const useWorkingHours = (p: WorkingHoursParams, enabled = true) => useAccountQuery<WorkingHoursReport>('working-hours', workingHoursPath(p), enabled, [p]);
 export type ShiftListParams = { from: string; to: string; branchId?: string; roleId?: string };
-export const shiftListPath = (p: ShiftListParams, format?: 'csv' | 'xlsx') => `/shift-list${qs({ ...p, format })}`;
+export const shiftListPath = (p: ShiftListParams, format?: 'csv' | 'xlsx' | 'pdf', opts: { weekly?: boolean; signatures?: boolean } = {}) =>
+  `/shift-list${qs({ ...p, format, weekly: opts.weekly === undefined ? undefined : String(opts.weekly), signatures: opts.signatures ? 'true' : undefined })}`;
 export const useShiftList = (p: ShiftListParams, enabled = true) => useAccountQuery<ShiftList>('shift-list', shiftListPath(p), enabled, [p]);
 /** Dakikayı saat olarak yazar: "7,5 sa", eksi değerlerde "−1,5 sa". */
 export function hoursLabel(minutes: number): string {
   const h = Math.round((Math.abs(minutes) / 60) * 100) / 100;
-  return `${minutes < 0 ? '−' : ''}${h.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} sa`;
+  return t('{n} sa', { n: `${minutes < 0 ? '−' : ''}${numberFormat({ maximumFractionDigits: 2 }).format(h)}` });
 }
 
 // --- Planlama ayarları ---
@@ -99,8 +101,8 @@ export const usePlanningRules = (businessId?: string, enabled = true) =>
   useAccountQuery<PlanningRules>('planning', `/planning/rules${qs({ businessId })}`, !!businessId && enabled, ['rules', businessId]);
 export const useStaffingGaps = (branchId?: string, weekStart?: string, enabled = true) =>
   useAccountQuery<StaffingGaps>('shifts', `/planning/staffing-gaps${qs({ branchId, weekStart })}`, !!branchId && !!weekStart && enabled, ['staffing-gaps', branchId, weekStart]);
-export const MODE_LABEL = { WARN: 'Uyar', BLOCK: 'Engelle' } as const;
-export const WEEKDAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+export const MODE_LABEL = { WARN: tx('Uyar'), BLOCK: tx('Engelle') } as const;
+export const WEEKDAYS = [tx('Pazartesi'), tx('Salı'), tx('Çarşamba'), tx('Perşembe'), tx('Cuma'), tx('Cumartesi'), tx('Pazar')];
 /** "08:30" → 510; okunamazsa null. */
 export function minuteOf(clock: string): number | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec(clock);

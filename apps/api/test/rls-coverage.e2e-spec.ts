@@ -22,8 +22,8 @@ const PLATFORM_MODELS = new Set(['PlatformAdmin', 'PlatformAuditLog', 'PlatformV
  * Kişiye ait tablolar (54. aşama): hesaba ait değiller; RLS altında ve
  * politikaları yalnızca oturumdaki kişinin kendi satırlarını açar.
  */
-const USER_TABLES = new Set(['user_sessions', 'email_change_requests', 'user_security_events']);
-const USER_MODELS = new Set(['UserSession', 'EmailChangeRequest', 'UserSecurityEvent']);
+const USER_TABLES = new Set(['user_sessions', 'email_change_requests', 'user_security_events', 'user_trusted_devices']);
+const USER_MODELS = new Set(['UserSession', 'EmailChangeRequest', 'UserSecurityEvent', 'UserTrustedDevice']);
 
 describe('hesap ayrımı kapsamı', () => {
   let db: Client;

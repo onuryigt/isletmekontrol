@@ -2,16 +2,17 @@
  * POS-5: panelden adisyon düzeltme ve satış ekranı ödeme raporları
  * (`/pos-admin/...`, JWT). POS modülü kapalıyken 403 MODULE_DISABLED.
  */
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Max, Matches, Min, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Length, Max, Matches, Min, ValidateIf } from 'class-validator';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { PosPanelTicketsService } from './panel-tickets.service';
-import { PAYMENT_REPORTS, PosPaymentReportsService } from './payment-reports.service';
+import { PDF_MIME } from '../pdf/pdf';
+import { PAYMENT_REPORTS, PosPaymentReportsService, REVIEW_STATUSES, ReviewStatus } from './payment-reports.service';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const nullable = (_: unknown, v: unknown) => v !== null;
@@ -34,6 +35,29 @@ export class PanelRemoveLineDto extends PanelReasonDto {
   @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) quantity?: number;
 }
 
+/** Satılmış kalemin ürününü değiştirme: önizleme. */
+export class PanelChangePickDto {
+  @IsUUID() menuItemId!: string;
+  /** Kalemin eski tutarını koru (fiyat farkı yazılmaz). */
+  @IsOptional() @IsBoolean() keepPrice?: boolean;
+}
+
+/** Satılmış kalemin ürününü değiştirme: uygulama (gerekçe zorunlu). */
+export class PanelChangeProductDto extends PanelReasonDto {
+  @IsUUID() menuItemId!: string;
+  @IsOptional() @IsBoolean() keepPrice?: boolean;
+}
+
+export class PanelProductSearchDto {
+  @IsOptional() @Transform(trim) @IsString() @Length(0, 60) q?: string;
+}
+
+/** Tutar hatalı adisyon işareti. */
+export class MismatchReviewDto {
+  @IsIn(REVIEW_STATUSES as unknown as string[]) status!: ReviewStatus;
+  @IsOptional() @Transform(trim) @IsString() @Length(0, 500) note?: string;
+}
+
 export class PaymentReportQueryDto {
   @IsOptional() @IsUUID() businessId?: string;
   @IsOptional() @IsUUID() branchId?: string;
@@ -49,11 +73,24 @@ export class PaymentReportQueryDto {
   @IsOptional() @IsString() @Length(1, 40) provider?: string;
   @IsOptional() @IsIn(['include', 'exclude', 'only']) deleted?: 'include' | 'exclude' | 'only';
   @IsOptional() @IsString() @Length(1, 60) q?: string;
-  @IsOptional() @IsIn(['json', 'csv', 'xlsx']) format?: 'json' | 'csv' | 'xlsx';
+  @IsOptional() @IsIn(['json', 'csv', 'xlsx', 'pdf']) format?: 'json' | 'csv' | 'xlsx' | 'pdf';
   /** POS-10b: çevrimdışı alınan ödemeler. */
   @IsOptional() @IsIn(['include', 'exclude', 'only']) offline?: 'include' | 'exclude' | 'only';
   /** POS-10b: kart "sonra eşle" durumu. */
   @IsOptional() @IsIn(['UNMATCHED', 'MATCHED', 'NOT_FOUND']) match?: string;
+  /** Tutar hatalı: fazla ya da eksik ödenmiş. */
+  @IsOptional() @IsIn(['over', 'under']) side?: 'over' | 'under';
+  /** Tutar hatalı: yok sayılacak fark (kuruş, en çok 100 TL). */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(10_000) tolerance?: number;
+  /** Tutar hatalı: open (işaretsiz), marked (işaretli), all. */
+  @IsOptional() @IsIn(['open', 'marked', 'all']) review?: 'open' | 'marked' | 'all';
+  /** Satılan ürünler: evet/hayır süzgeçleri. */
+  @IsOptional() @IsIn(['yes', 'no']) treat?: 'yes' | 'no';
+  @IsOptional() @IsIn(['yes', 'no']) voided?: 'yes' | 'no';
+  @IsOptional() @IsIn(['yes', 'no']) waste?: 'yes' | 'no';
+  @IsOptional() @IsIn(['yes', 'no']) discounted?: 'yes' | 'no';
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 120) staff?: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 120) removedBy?: string;
 }
 
 /** POS-10b: "sonra eşle" kart ödemesinin eşlenmesi (cihaz gün sonu raporuyla karşılaştırıldı). */
@@ -121,6 +158,26 @@ export class PosPanelTicketsController {
     return this.panel.restoreLine(access, id, lineId);
   }
 
+  @Get('tickets/:id/lines/:lineId/products')
+  @RequirePermission('POS_VOID')
+  productCandidates(@CurrentAccess() access: Access, @Id() id: string, @Id('lineId') lineId: string, @Query() q: PanelProductSearchDto) {
+    return this.panel.productCandidates(access, id, lineId, q.q);
+  }
+
+  @Post('tickets/:id/lines/:lineId/change-product/preview')
+  @HttpCode(200)
+  @RequirePermission('POS_VOID')
+  previewChangeProduct(@CurrentAccess() access: Access, @Id() id: string, @Id('lineId') lineId: string, @Body() dto: PanelChangePickDto) {
+    return this.panel.previewChangeProduct(access, id, lineId, dto);
+  }
+
+  @Post('tickets/:id/lines/:lineId/change-product')
+  @HttpCode(200)
+  @RequirePermission('POS_VOID')
+  changeProduct(@CurrentAccess() access: Access, @Id() id: string, @Id('lineId') lineId: string, @Body() dto: PanelChangeProductDto) {
+    return this.panel.changeProduct(access, id, lineId, dto);
+  }
+
   @Post('tickets/:id/close')
   @HttpCode(200)
   @RequirePermission('POS_TAKE_PAYMENT')
@@ -137,10 +194,31 @@ export class PosPanelTicketsController {
 
   // ---- ödeme raporları ----
 
+  @Post('reports/mismatch-count/:ticketId/review')
+  @HttpCode(200)
+  @RequirePermission('SALES_VIEW')
+  markMismatch(@CurrentAccess() access: Access, @Id('ticketId') ticketId: string, @Body() dto: MismatchReviewDto) {
+    return this.reports.markMismatch(access, ticketId, dto);
+  }
+
+  @Delete('reports/mismatch-count/:ticketId/review')
+  @RequirePermission('SALES_VIEW')
+  clearMismatchMark(@CurrentAccess() access: Access, @Id('ticketId') ticketId: string) {
+    return this.reports.clearMismatchMark(access, ticketId);
+  }
+
   @Get('reports/:report')
   @RequirePermission('SALES_VIEW')
   async report(@CurrentAccess() access: Access, @Param('report') report: string, @Query() q: PaymentReportQueryDto, @Res({ passthrough: true }) res: Response) {
     const { format, ...rest } = q;
+    if (format === 'pdf') {
+      const pdf = await this.reports.exportPdf(access, report, rest);
+      await this.audit.record({ accountId: access.accountId, userId: access.userId }, { action: 'report.exported', entityType: 'REPORT', entityId: `pos-${report}`, meta: pdf.meta });
+      res.setHeader('Content-Type', PDF_MIME);
+      res.setHeader('Content-Disposition', `attachment; filename="${pdf.filename}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      return new StreamableFile(pdf.body, { type: PDF_MIME, length: pdf.body.length });
+    }
     if (format !== 'csv' && format !== 'xlsx') return this.reports.run(access, report, rest);
     if (!(PAYMENT_REPORTS as string[]).includes(report)) return this.reports.run(access, report, rest);
     const file = await this.reports.exportCsv(access, report, rest, format);

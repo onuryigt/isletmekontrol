@@ -39,7 +39,7 @@ import type { SaleAlertBranchSettings, SaleAlertCounts, SaleAlertRow, SaleAlertS
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
-import { fmtDate, fmtDateTime, fmtMoney, fmtPct } from '../../lib/format';
+import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPct } from '../../lib/format';
 import { SALE_RULES_INVALIDATE, useAccountMutation, useSaleAlerts, useSaleAlertSettings } from '../../lib/queries';
 import {
   ALERT_KINDS,
@@ -60,9 +60,10 @@ import {
 } from '../../lib/receipts';
 import { useSession } from '../../lib/session';
 import { ReviewDialog } from './ReceiptDetail';
+import { t as translate } from '../../i18n';
 
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
-const count = (n: number) => n.toLocaleString('tr-TR');
+const count = (n: number) => fmtNumber(n, 3);
 
 type Update = (patch: Partial<ReceiptFilters>) => void;
 
@@ -108,47 +109,47 @@ export function ReceiptAlerts({
     <>
       <ErrorAlert error={summary.error} />
       <ErrorAlert error={downloadError} />
-      {enabled && summary.isPending && <Loading label="Özet yükleniyor" rows={1} />}
+      {enabled && summary.isPending && <Loading label={translate('Özet yükleniyor')} rows={1} />}
       {totals && <Tiles t={totals} />}
 
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
-        <TextField select label="İşlem türü" value={filters.alertKind} onChange={(e) => update({ alertKind: e.target.value as AlertKindFilter })} sx={{ minWidth: 220 }}>
+        <TextField select label={translate('İşlem türü')} value={filters.alertKind} onChange={(e) => update({ alertKind: e.target.value as AlertKindFilter })} sx={{ minWidth: 220 }}>
           {ALERT_KINDS.map((o) => (
             <MenuItem key={o.value} value={o.value}>
-              {o.label}
+              {translate(o.label)}
             </MenuItem>
           ))}
         </TextField>
-        <TextField select label="İnceleme durumu" value={filters.review} onChange={(e) => update({ review: e.target.value as ReviewFilter })} sx={{ minWidth: 220 }}>
+        <TextField select label={translate('İnceleme durumu')} value={filters.review} onChange={(e) => update({ review: e.target.value as ReviewFilter })} sx={{ minWidth: 220 }}>
           {REVIEW_FILTERS.map((o) => (
             <MenuItem key={o.value} value={o.value}>
-              {o.label}
+              {translate(o.label)}
             </MenuItem>
           ))}
         </TextField>
         <Box sx={{ flex: 1 }} />
         <Button variant="outlined" startIcon={<TuneIcon />} onClick={() => setRulesOpen(true)}>
-          Kurallar
+          {translate('Kurallar')}
         </Button>
         <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void downloadCsv()} disabled={!enabled || downloading || nothing}>
-          CSV indir
+          {translate('CSV indir')}
         </Button>
       </Stack>
 
       {nothing ? (
         <EmptyState
-          title="Bu aralıkta şüpheli işlem yok"
-          text="İptal edilen, kapandıktan sonra iptal edilen, iade edilen ve yüksek indirim yapılan fişler şubenin kurallarına göre burada listelenir."
+          title={translate('Bu aralıkta şüpheli işlem yok')}
+          text={translate('İptal edilen, kapandıktan sonra iptal edilen, iade edilen ve yüksek indirim yapılan fişler şubenin kurallarına göre burada listelenir.')}
           action={
             <Button variant="outlined" onClick={() => setRulesOpen(true)}>
-              Kuralları gör
+              {translate('Kuralları gör')}
             </Button>
           }
         />
       ) : (
         <>
           <ErrorAlert error={list.error} />
-          {enabled && list.isPending && <Loading label="Şüpheli işlemler yükleniyor" />}
+          {enabled && list.isPending && <Loading label={translate('Şüpheli işlemler yükleniyor')} />}
           {list.data && (
             <AlertTable
               rows={list.data.rows}
@@ -164,22 +165,22 @@ export function ReceiptAlerts({
             <Grid container spacing={2} sx={{ mt: 0.5 }}>
               <Grid size={{ xs: 12, lg: 6 }}>
                 <Breakdown
-                  title="Personele göre"
-                  subtitle="Fişin personeli kasadan geldiyse. Ada dokununca yalnızca o kişinin fişleri listelenir."
-                  first="Personel"
+                  title={translate('Personele göre')}
+                  subtitle={translate('Fişin personeli kasadan geldiyse. Ada dokununca yalnızca o kişinin fişleri listelenir.')}
+                  first={translate('Personel')}
                   rows={summary.data.staff.map((r) => ({
                     ...r,
                     key: r.membershipId ?? `ad:${r.name ?? ''}`,
-                    name: r.name ?? 'Belirtilmemiş',
+                    name: r.name ?? translate('Belirtilmemiş'),
                     onPick: r.membershipId && r.membershipId !== filters.staffId ? () => update({ staffId: r.membershipId! }) : undefined,
                   }))}
                 />
               </Grid>
               <Grid size={{ xs: 12, lg: 6 }}>
                 <Breakdown
-                  title="Şubeye göre"
-                  subtitle="Ada dokununca yalnızca o şube gösterilir."
-                  first="Şube"
+                  title={translate('Şubeye göre')}
+                  subtitle={translate('Ada dokununca yalnızca o şube gösterilir.')}
+                  first={translate('Şube')}
                   rows={summary.data.branches.map((r) => ({
                     ...r,
                     key: r.branchId,
@@ -215,28 +216,28 @@ function Tiles({ t }: { t: SaleAlertCounts }) {
   return (
     <Grid container spacing={2} sx={{ mb: 2 }}>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label="Şüpheli işlem" value={count(t.total)} note={t.total ? `${count(t.pending)} inceleme bekliyor` : 'bu aralıkta yok'} />
+        <StatTile label={translate('Şüpheli işlem')} value={count(t.total)} note={t.total ? translate('{n} inceleme bekliyor', { n: count(t.pending) }) : translate('bu aralıkta yok')} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label="İptal" value={count(t.cancelledCount)} note={money(t.cancelledCount, t.cancelledTotal)} />
+        <StatTile label={translate('İptal|sayı')} value={count(t.cancelledCount)} note={money(t.cancelledCount, t.cancelledTotal)} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label="Kapandıktan sonra iptal" value={count(t.lateCancelledCount)} note={money(t.lateCancelledCount, t.lateCancelledTotal)} />
+        <StatTile label={translate('Kapandıktan sonra iptal')} value={count(t.lateCancelledCount)} note={money(t.lateCancelledCount, t.lateCancelledTotal)} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label="İade" value={count(t.returnCount)} note={money(t.returnCount, t.returnTotal)} />
+        <StatTile label={translate('İade')} value={count(t.returnCount)} note={money(t.returnCount, t.returnTotal)} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label="Yüksek indirim" value={count(t.discountCount)} note={money(t.discountCount, t.discountTotal, 'indirim ')} />
+        <StatTile label={translate('Yüksek indirim')} value={count(t.discountCount)} note={money(t.discountCount, t.discountTotal, 'indirim ')} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label="İnceleme bekleyen" value={count(t.pending)} trend={t.pending ? 'bad' : 'neutral'} note={t.total ? `${count(t.total)} işlemden` : undefined} />
+        <StatTile label={translate('İnceleme bekleyen')} value={count(t.pending)} trend={t.pending ? 'bad' : 'neutral'} note={t.total ? translate('{count} işlemden', { count: count(t.total) }) : undefined} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label="Sorun yok" value={count(t.ok)} />
+        <StatTile label={translate('Sorun yok')} value={count(t.ok)} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label="Sorunlu" value={count(t.issue)} note={t.issue ? 'yönetici sorunlu işaretledi' : undefined} />
+        <StatTile label={translate('Sorunlu')} value={count(t.issue)} note={t.issue ? translate('yönetici sorunlu işaretledi') : undefined} />
       </Grid>
     </Grid>
   );
@@ -253,7 +254,7 @@ function Pager({ total, page, onPage }: { total: number; page: number; onPage(p:
       rowsPerPageOptions={[PAGE_SIZE]}
       onPageChange={(_, p) => onPage(p)}
       labelDisplayedRows={({ from, to, count: n }) => `${from}–${to} / ${n}`}
-      slotProps={{ actions: { previousButton: { 'aria-label': 'Önceki sayfa' }, nextButton: { 'aria-label': 'Sonraki sayfa' } } }}
+      slotProps={{ actions: { previousButton: { 'aria-label': translate('Önceki sayfa') }, nextButton: { 'aria-label': translate('Sonraki sayfa') } } }}
     />
   );
 }
@@ -261,25 +262,25 @@ export { Pager as ReceiptPager };
 
 function AlertTable(props: { rows: SaleAlertRow[]; total: number; page: number; stale: boolean; onPage(p: number): void; onOpen(id: string): void; onReview(row: SaleAlertRow): void }) {
   if (props.rows.length === 0) {
-    return <EmptyState title="Bu süzgeçlere uyan şüpheli işlem yok" text="İşlem türünü ya da inceleme durumunu değiştirerek tekrar bakabilirsiniz." />;
+    return <EmptyState title={translate('Bu süzgeçlere uyan şüpheli işlem yok')} text={translate('İşlem türünü ya da inceleme durumunu değiştirerek tekrar bakabilirsiniz.')} />;
   }
   return (
     <Card sx={{ opacity: props.stale ? 0.6 : 1 }}>
       <Typography variant="body2" color="text.secondary" sx={{ px: 2, pt: 1.5 }}>
-        {count(props.total)} şüpheli işlem, yeniden eskiye
+        {translate('{n} şüpheli işlem, yeniden eskiye', { n: count(props.total) })}
       </Typography>
       <TableContainer>
-        <Table size="small" aria-label="Şüpheli işlemler">
+        <Table size="small" aria-label={translate('Şüpheli işlemler')}>
           <TableHead>
             <TableRow>
-              <TableCell>Fiş no</TableCell>
-              <TableCell>Zaman</TableCell>
-              <TableCell>Şube</TableCell>
-              <TableCell>Personel</TableCell>
-              <TableCell>Tür</TableCell>
-              <TableCell align="right">Tutar</TableCell>
-              <TableCell align="right">İndirim</TableCell>
-              <TableCell>İnceleme</TableCell>
+              <TableCell>{translate('Fiş no')}</TableCell>
+              <TableCell>{translate('Zaman')}</TableCell>
+              <TableCell>{translate('Şube')}</TableCell>
+              <TableCell>{translate('Personel')}</TableCell>
+              <TableCell>{translate('Tür')}</TableCell>
+              <TableCell align="right">{translate('Tutar')}</TableCell>
+              <TableCell align="right">{translate('İndirim')}</TableCell>
+              <TableCell>{translate('İnceleme')}</TableCell>
               <TableCell />
             </TableRow>
           </TableHead>
@@ -290,7 +291,7 @@ function AlertTable(props: { rows: SaleAlertRow[]; total: number; page: number; 
               return (
                 <TableRow key={r.id} hover>
                   <TableCell>
-                    <Link component="button" type="button" onClick={() => props.onOpen(r.id)} aria-label={`Fiş ${receiptTitle(r)} ayrıntısı`} sx={{ fontWeight: 600, textAlign: 'left' }}>
+                    <Link component="button" type="button" onClick={() => props.onOpen(r.id)} aria-label={translate('Fiş {fis} ayrıntısı', { fis: receiptTitle(r) })} sx={{ fontWeight: 600, textAlign: 'left' }}>
                       {receiptTitle(r)}
                     </Link>
                   </TableCell>
@@ -298,7 +299,7 @@ function AlertTable(props: { rows: SaleAlertRow[]; total: number; page: number; 
                   <TableCell>{r.branchName}</TableCell>
                   <TableCell>{r.staffName ?? '–'}</TableCell>
                   <TableCell>
-                    <StatusBadge status={kind.status} label={kind.label} />
+                    <StatusBadge status={kind.status} label={translate(kind.label)} />
                   </TableCell>
                   <TableCell align="right" sx={numeric}>
                     {fmtMoney(r.total)}
@@ -307,17 +308,17 @@ function AlertTable(props: { rows: SaleAlertRow[]; total: number; page: number; 
                     {r.discountTotal > 0 ? `${fmtMoney(r.discountTotal)} (${fmtPct(r.discountPct)})` : '–'}
                   </TableCell>
                   <TableCell>
-                    <StatusBadge status={review.status} label={review.label} />
+                    <StatusBadge status={review.status} label={translate(review.label)} />
                     {r.review && (
                       <Typography component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary', mt: 0.25, maxWidth: 260 }} noWrap title={r.review.note ?? undefined}>
-                        {r.review.reviewerName ?? 'Bir yönetici'}
+                        {r.review.reviewerName ?? translate('Bir yönetici')}
                         {r.review.note ? `: ${r.review.note}` : ''}
                       </Typography>
                     )}
                   </TableCell>
                   <TableCell align="right">
-                    <Button size="small" onClick={() => props.onReview(r)} aria-label={`Fiş ${receiptTitle(r)}: ${r.review ? 'incelemeyi değiştir' : 'incele'}`}>
-                      {r.review ? 'Değiştir' : 'İncele'}
+                    <Button size="small" onClick={() => props.onReview(r)} aria-label={(r.review ? translate('Fiş {fis}: incelemeyi değiştir', { fis: receiptTitle(r) }) : translate('Fiş {fis}: incele', { fis: receiptTitle(r) }))}>
+                      {r.review ? translate('Değiştir') : translate('İncele')}
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -344,12 +345,12 @@ function Breakdown({ title, subtitle, first, rows }: { title: string; subtitle: 
           <TableHead>
             <TableRow>
               <TableCell>{first}</TableCell>
-              <TableCell align="right">Toplam</TableCell>
-              <TableCell align="right">İptal</TableCell>
-              <TableCell align="right">Sonradan iptal</TableCell>
-              <TableCell align="right">İade</TableCell>
-              <TableCell align="right">Yüksek indirim</TableCell>
-              <TableCell align="right">Bekleyen</TableCell>
+              <TableCell align="right">{translate('Toplam')}</TableCell>
+              <TableCell align="right">{translate('İptal|sayı')}</TableCell>
+              <TableCell align="right">{translate('Sonradan iptal')}</TableCell>
+              <TableCell align="right">{translate('İade')}</TableCell>
+              <TableCell align="right">{translate('Yüksek indirim')}</TableCell>
+              <TableCell align="right">{translate('Bekleyen')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -376,7 +377,7 @@ function Breakdown({ title, subtitle, first, rows }: { title: string; subtitle: 
       </TableContainer>
       {rows.length > SHOWN && (
         <Button size="small" onClick={() => setAll((v) => !v)} sx={{ mt: 1 }}>
-          {all ? 'Daha az göster' : `${rows.length - SHOWN} satır daha göster`}
+          {all ? translate('Daha az göster') : translate('{n} satır daha göster', { n: rows.length - SHOWN })}
         </Button>
       )}
     </SectionCard>
@@ -449,8 +450,8 @@ export function AlertRulesDialog({ initialBranchId, onClose }: { initialBranchId
       onChange={(e) => set({ [key]: e.target.value })}
       disabled={readOnly || disabled}
       error={!!errors[key]}
-      helperText={errors[key] ?? 'Boş: tutar sınırı yok'}
-      slotProps={{ input: { endAdornment: <InputAdornment position="end">TL</InputAdornment> }, htmlInput: { inputMode: 'decimal' } }}
+      helperText={errors[key] ?? translate('Boş: tutar sınırı yok')}
+      slotProps={{ input: { endAdornment: <InputAdornment position="end">{translate('TL')}</InputAdornment> }, htmlInput: { inputMode: 'decimal' } }}
       sx={{ maxWidth: 240 }}
     />
   );
@@ -458,17 +459,17 @@ export function AlertRulesDialog({ initialBranchId, onClose }: { initialBranchId
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="rules-title">
       <Box component="form" onSubmit={submit} noValidate>
-        <DialogTitle id="rules-title">Şüpheli işlem kuralları</DialogTitle>
+        <DialogTitle id="rules-title">{translate('Şüpheli işlem kuralları')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={settings.error} />
           <ErrorAlert error={save.error ?? reset.error} />
-          {settings.isPending && <Loading label="Kurallar yükleniyor" />}
-          {settings.data && branches.length === 0 && <Alert severity="info">Kuralını görebileceğiniz şube yok.</Alert>}
+          {settings.isPending && <Loading label={translate('Kurallar yükleniyor')} />}
+          {settings.data && branches.length === 0 && <Alert severity="info">{translate('Kuralını görebileceğiniz şube yok.')}</Alert>}
           {current && form && (
             <Stack spacing={2.5} sx={{ pt: 1 }}>
               <TextField
                 select
-                label="Şube"
+                label={translate('Şube')}
                 value={current.branchId}
                 onChange={(e) => {
                   setSaved(null);
@@ -479,59 +480,59 @@ export function AlertRulesDialog({ initialBranchId, onClose }: { initialBranchId
                 {branches.map((b) => (
                   <MenuItem key={b.branchId} value={b.branchId}>
                     {multiBusiness ? `${b.businessName} · ${b.branchName}` : b.branchName}
-                    {b.custom ? ' (özel kural)' : ''}
+                    {b.custom ? ' ' + translate('(özel kural)') : ''}
                   </MenuItem>
                 ))}
               </TextField>
               <Typography variant="body2" color="text.secondary">
                 {current.custom
-                  ? `Bu şubeye özel kurallar geçerli${current.updatedAt ? ` (son değişiklik ${fmtDate(current.updatedAt.slice(0, 10))})` : ''}.`
-                  : 'Bu şube varsayılan kuralları kullanıyor.'}{' '}
-                Kural değişince geçmiş fişler de yeni kurala göre listelenir.
+                  ? (current.updatedAt ? translate('Bu şubeye özel kurallar geçerli (son değişiklik {tarih}).', { tarih: fmtDate(current.updatedAt.slice(0, 10)) }) : translate('Bu şubeye özel kurallar geçerli.'))
+                  : translate('Bu şube varsayılan kuralları kullanıyor.')}{' '}
+                {translate('Kural değişince geçmiş fişler de yeni kurala göre listelenir.')}
               </Typography>
-              {readOnly && <Alert severity="info">Kuralları görebilirsiniz; değiştirmek için bu şubede satış yönetimi yetkisi gerekir.</Alert>}
+              {readOnly && <Alert severity="info">{translate('Kuralları görebilirsiniz; değiştirmek için bu şubede satış yönetimi yetkisi gerekir.')}</Alert>}
               {saved && <Alert severity="success">{saved}</Alert>}
 
-              <RuleGroup title="İptal" text="İptal edilen fişler ve kasada kapandıktan sonra iptal edilenler.">
+              <RuleGroup title={translate('İptal|sayı')} text={translate('İptal edilen fişler ve kasada kapandıktan sonra iptal edilenler.')}>
                 <FormControlLabel
                   control={<Switch checked={form.cancelEnabled} onChange={(e) => set({ cancelEnabled: e.target.checked })} disabled={readOnly} />}
-                  label="İptalleri şüpheli işlem say"
+                  label={translate('İptalleri şüpheli işlem say')}
                 />
-                <Box sx={{ mt: 1 }}>{amountField('cancelMinTotal', 'En az fiş tutarı', !form.cancelEnabled)}</Box>
+                <Box sx={{ mt: 1 }}>{amountField('cancelMinTotal', translate('En az fiş tutarı'), !form.cancelEnabled)}</Box>
               </RuleGroup>
               <Divider />
-              <RuleGroup title="İade" text="İade fişleri.">
+              <RuleGroup title={translate('İade')} text={translate('İade fişleri.')}>
                 <FormControlLabel
                   control={<Switch checked={form.returnEnabled} onChange={(e) => set({ returnEnabled: e.target.checked })} disabled={readOnly} />}
-                  label="İadeleri şüpheli işlem say"
+                  label={translate('İadeleri şüpheli işlem say')}
                 />
-                <Box sx={{ mt: 1 }}>{amountField('returnMinTotal', 'En az iade tutarı', !form.returnEnabled)}</Box>
+                <Box sx={{ mt: 1 }}>{amountField('returnMinTotal', translate('En az iade tutarı'), !form.returnEnabled)}</Box>
               </RuleGroup>
               <Divider />
-              <RuleGroup title="Yüksek indirim" text="İndirim, fişin indirimsiz tutarının belirlediğiniz yüzdesine ulaşınca.">
+              <RuleGroup title={translate('Yüksek indirim')} text={translate('İndirim, fişin indirimsiz tutarının belirlediğiniz yüzdesine ulaşınca.')}>
                 <FormControlLabel
                   control={<Switch checked={form.discountEnabled} onChange={(e) => set({ discountEnabled: e.target.checked })} disabled={readOnly} />}
-                  label="Yüksek indirimi şüpheli işlem say"
+                  label={translate('Yüksek indirimi şüpheli işlem say')}
                 />
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mt: 1 }}>
                   <TextField
-                    label="İndirim oranı en az"
+                    label={translate('İndirim oranı en az')}
                     value={form.discountMinPct}
                     onChange={(e) => set({ discountMinPct: e.target.value })}
                     disabled={readOnly || !form.discountEnabled}
                     error={!!errors.discountMinPct}
-                    helperText={errors.discountMinPct ?? '1 ile 100 arası'}
+                    helperText={errors.discountMinPct ?? translate('1 ile 100 arası')}
                     slotProps={{ input: { endAdornment: <InputAdornment position="end">%</InputAdornment> }, htmlInput: { inputMode: 'numeric' } }}
                     sx={{ maxWidth: 240 }}
                   />
-                  {amountField('discountMinTotal', 'En az indirim tutarı', !form.discountEnabled)}
+                  {amountField('discountMinTotal', translate('En az indirim tutarı'), !form.discountEnabled)}
                 </Stack>
               </RuleGroup>
               <Divider />
-              <RuleGroup title="Bildirim" text="Kasadan veri gelirken şüpheli işlem olursa şubeyi gören yöneticilere bildirim gider. Dosyadan içe aktarılan geçmiş fişler bildirim üretmez.">
+              <RuleGroup title={translate('Bildirim')} text={translate('Kasadan veri gelirken şüpheli işlem olursa şubeyi gören yöneticilere bildirim gider. Dosyadan içe aktarılan geçmiş fişler bildirim üretmez.')}>
                 <FormControlLabel
                   control={<Switch checked={form.notifyEnabled} onChange={(e) => set({ notifyEnabled: e.target.checked })} disabled={readOnly} />}
-                  label="Şüpheli işlemde bildirim gönder"
+                  label={translate('Şüpheli işlemde bildirim gönder')}
                 />
               </RuleGroup>
             </Stack>
@@ -542,16 +543,16 @@ export function AlertRulesDialog({ initialBranchId, onClose }: { initialBranchId
             <Button
               color="inherit"
               disabled={busy}
-              onClick={() => reset.mutate(current.branchId, { onSuccess: () => setSaved('Şube varsayılan kurallara döndü.') })}
+              onClick={() => reset.mutate(current.branchId, { onSuccess: () => setSaved(translate('Şube varsayılan kurallara döndü.')) })}
               sx={{ mr: 'auto' }}
             >
-              Varsayılana döndür
+              {translate('Varsayılana döndür')}
             </Button>
           )}
-          <Button onClick={onClose}>{readOnly ? 'Kapat' : 'Vazgeç'}</Button>
+          <Button onClick={onClose}>{readOnly ? translate('Kapat') : translate('Vazgeç')}</Button>
           {!readOnly && (
             <Button type="submit" variant="contained" disabled={busy || !form}>
-              Kaydet
+              {translate('Kaydet')}
             </Button>
           )}
         </DialogActions>

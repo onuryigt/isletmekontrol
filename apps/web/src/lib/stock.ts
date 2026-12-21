@@ -6,6 +6,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { useSession } from './session';
+import { numberFormat, t as translate, tx } from '../i18n';
 
 // ---------------------------------------------------------------------------
 // Tipler
@@ -26,7 +27,10 @@ export type MovementType =
   | 'COUNT_CORRECTION'
   | 'TRANSFER_OUT'
   | 'TRANSFER_IN'
-  | 'TRANSFER_REVERSAL';
+  | 'TRANSFER_REVERSAL'
+  | 'PRODUCTION_CONSUME'
+  | 'PRODUCTION_OUTPUT'
+  | 'PRODUCTION_REVERSAL';
 export type RecordStatus = 'ACTIVE' | 'CANCELLED';
 
 export interface UnitRef {
@@ -107,6 +111,10 @@ export interface Product {
   displayUnit: UnitRef | null;
   criticalLevel: number | null;
   maxLevel: number | null;
+  /** Parti ve son kullanma takibi. */
+  trackLots?: boolean;
+  /** Şubeler merkezden ya da depodan talep edebilir. */
+  requestable?: boolean;
   listPrice: number | null;
   lastCost: number | null;
   lastCostAt: string | null;
@@ -146,6 +154,8 @@ export interface LookupProduct {
   displayUnitId: string | null;
   family: UnitFamily;
   lastCost: number | null;
+  /** Parti ve son kullanma takibi açık mı. */
+  trackLots?: boolean;
 }
 
 export interface ProductLookup {
@@ -177,6 +187,8 @@ export interface LevelRow {
   category: { id: string; name: string };
   unit: UnitRef;
   displayUnit: UnitRef | null;
+  /** Alış birimi: son stok girişindeki birim (stok biriminden farklıysa). */
+  purchaseUnit?: UnitRef | null;
   criticalLevel: number | null;
   maxLevel: number | null;
   lastCost: number | null;
@@ -400,8 +412,8 @@ export interface ImportResult {
 // Hesaplar ve biçimler
 // ---------------------------------------------------------------------------
 
-const qtyFmt = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 4 });
-const costFmt = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 4 });
+const qtyFmt = { format: (n: number) => numberFormat({ maximumFractionDigits: 4 }).format(n) };
+const costFmt = { format: (n: number) => numberFormat({ style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(n) };
 
 /** Miktar: "1.250,5". */
 export const fmtQty = (n: number) => qtyFmt.format(n);
@@ -452,10 +464,10 @@ export function shiftDay(day: string, n: number): string {
 
 export type RangePreset = 'today' | 'week' | 'month' | 'last30';
 export const RANGE_PRESETS: { key: RangePreset; label: string }[] = [
-  { key: 'today', label: 'Bugün' },
-  { key: 'week', label: 'Bu hafta' },
-  { key: 'month', label: 'Bu ay' },
-  { key: 'last30', label: 'Son 30 gün' },
+  { key: 'today', label: tx('Bugün') },
+  { key: 'week', label: tx('Bu hafta') },
+  { key: 'month', label: tx('Bu ay') },
+  { key: 'last30', label: tx('Son 30 gün') },
 ];
 
 /** Hazır tarih aralıkları (hafta pazartesi başlar). */
@@ -514,20 +526,33 @@ export function mapImportRows(table: (string | number | null)[][], columns: { ke
   return { rows, missing: columns.filter((c) => !index.has(c.key)).map((c) => c.header), unknown };
 }
 
-/** İçe aktarma raporu (CSV): satır, sonuç ve açıklama. */
-export function importReportCsv(rows: ImportRow[]): string {
-  const label: Record<ImportRow['action'], string> = { CREATE: 'Eklenecek', UPDATE: 'Güncellenecek', SKIP: 'Atlanacak', ERROR: 'Hata' };
-  const esc = (v: string) => (/[";\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  return ['Satır;Stok kodu;Ürün adı;Sonuç;Açıklama', ...rows.map((r) => [String(r.row), r.code, r.name, label[r.action], r.messages.join(' ')].map(esc).join(';'))].join('\r\n');
+/** Başlık satırından sütun tahmini (sütun eşleme seçicisinin başlangıcı): alan anahtarı → sütun sırası. */
+export function guessImportColumns(head: (string | number | null)[], columns: { key: string; header: string }[]): { index: Map<string, number>; unknown: string[] } {
+  const norm = (v: unknown) => String(v ?? '').trim().toLocaleLowerCase('tr').replace(/\s+/g, ' ');
+  const index = new Map<string, number>();
+  const unknown: string[] = [];
+  head.forEach((h, i) => {
+    const col = columns.find((c) => !index.has(c.key) && (norm(c.header) === norm(h) || norm(c.key) === norm(h)));
+    if (col) index.set(col.key, i);
+    else if (norm(h)) unknown.push(String(h));
+  });
+  return { index, unknown };
 }
 
-export const IMPORT_ACTION_LABEL: Record<ImportRow['action'], string> = { CREATE: 'Eklenecek', UPDATE: 'Güncellenecek', SKIP: 'Atlanacak', ERROR: 'Hata' };
+/** İçe aktarma raporu (CSV): satır, sonuç ve açıklama. */
+export function importReportCsv(rows: ImportRow[]): string {
+  const label: Record<ImportRow['action'], string> = { CREATE: translate('Eklenecek'), UPDATE: translate('Güncellenecek'), SKIP: translate('Atlanacak'), ERROR: translate('Hata') };
+  const esc = (v: string) => (/[";\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  return [translate('Satır;Stok kodu;Ürün adı;Sonuç;Açıklama'), ...rows.map((r) => [String(r.row), r.code, r.name, label[r.action], r.messages.join(' ')].map(esc).join(';'))].join('\r\n');
+}
+
+export const IMPORT_ACTION_LABEL: Record<ImportRow['action'], string> = { CREATE: tx('Eklenecek'), UPDATE: tx('Güncellenecek'), SKIP: tx('Atlanacak'), ERROR: tx('Hata') };
 
 // ---------------------------------------------------------------------------
 // İzin grupları ve adresler
 // ---------------------------------------------------------------------------
 
-export const STOCK_ALL = ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER'] as const;
+export const STOCK_ALL = ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER', 'STOCK_REQUEST'] as const;
 export const STOCK_ENTRY_READERS = ['STOCK_VIEW', 'STOCK_ENTRY'] as const;
 export const STOCK_WASTE_READERS = ['STOCK_VIEW', 'STOCK_WASTE'] as const;
 
@@ -539,6 +564,7 @@ export const STOCK_PATHS = {
   movements: '/panel/stok/hareketler',
   wastes: '/panel/stok/zayi',
   settings: '/panel/stok/tanimlar',
+  lots: '/panel/stok/partiler',
 } as const;
 
 export const productPath = (id: string, tab?: string) => `${STOCK_PATHS.products}/${id}${tab ? `?sekme=${tab}` : ''}`;
@@ -562,6 +588,10 @@ export const STOCK_INVALIDATE = [
   'stock-units',
   'stock-categories',
   'stock-waste-reasons',
+  'stock-lots',
+  'stock-lot',
+  'stock-recalls',
+  'stock-recall',
   'notifications',
   'notifications-count',
 ];

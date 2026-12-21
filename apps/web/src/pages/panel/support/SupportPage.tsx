@@ -30,7 +30,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChangeEvent, FormEvent, useRef, useState } from 'react';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
-import type { SupportTicketDetail } from '../../../api/phase54';
+import type { SupportTicketDetail, SupportTicketList } from '../../../api/phase54';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { fmtDateTime } from '../../../lib/format';
 import {
@@ -41,26 +41,45 @@ import {
   SUPPORT_KEYS,
   SUPPORT_STATUS_LABEL,
   supportContext,
+  durationText,
+  timingText,
   useSupportTickets,
 } from '../../../lib/phase54';
 import { useSession } from '../../../lib/session';
 import { supportLink } from '../../../lib/phase54';
 import { SupportAccess } from './SupportAccess';
+import { t as translate, tx } from '../../../i18n';
 
 export { supportLink };
 
-export const STATUS_COLOR: Record<string, 'warning' | 'success' | 'default'> = { OPEN: 'warning', ANSWERED: 'success', CLOSED: 'default' };
+export const STATUS_COLOR: Record<string, 'warning' | 'success' | 'default'> = { OPEN: 'warning', ANSWERED: 'success', CLOSED: 'default', CANCELLED: 'default' };
 
 const FILTERS = [
-  { key: 'active', label: 'Süren' },
-  { key: 'closed', label: 'Kapanan' },
-  { key: 'all', label: 'Hepsi' },
+  { key: 'active', label: tx('Süren') },
+  { key: 'closed', label: tx('Kapanan|durum') },
+  { key: 'cancelled', label: tx('İptal edilen') },
+  { key: 'all', label: tx('Hepsi') },
 ];
+
+/** Başlık: "Destek talepleri (2 açık / 12)". Sayaç yoksa (eski sunucu) düz başlık. */
+export function supportTitle(counts: { open: number; answered: number; total: number } | undefined) {
+  if (!counts) return translate('Destek talepleri');
+  const active = counts.open + counts.answered;
+  return active ? translate('Destek talepleri ({active} süren / {total})', { active, total: counts.total }) : translate('Destek talepleri ({total})', { total: counts.total });
+}
+
+/** Sekme etiketinde sayı: "Süren (2)". */
+function filterLabel(key: string, label: string, counts: SupportTicketList['counts']) {
+  if (!counts) return translate(label);
+  const n = key === 'active' ? counts.open + counts.answered : key === 'closed' ? counts.closed : key === 'cancelled' ? (counts.cancelled ?? 0) : counts.total;
+  return `${translate(label)} (${n})`;
+}
 
 export function SupportPage() {
   const [params, setParams] = useSearchParams();
   const status = FILTERS.find((f) => f.key === params.get('durum'))?.key ?? 'active';
   const tickets = useSupportTickets(status);
+  const counts = tickets.data?.counts;
   const creating = params.get('yeni') === '1';
   const fromPage = params.get('sayfa') ?? '/panel/destek';
   const navigate = useNavigate();
@@ -75,33 +94,38 @@ export function SupportPage() {
   return (
     <Box sx={{ maxWidth: 900 }}>
       <PageHeader
-        title="Destek talepleri"
-        subtitle="Destek ekibine yazın; yanıt geldiğinde bildirim ve e-postayla haber verilir."
+        title={supportTitle(counts)}
+        subtitle={translate('Destek ekibine yazın; yanıt geldiğinde bildirim ve e-postayla haber verilir.')}
         action={
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setParam('yeni', '1')}>
-            Yeni destek talebi
+            {translate('Yeni destek talebi')}
           </Button>
         }
       />
       <SupportAccess />
+      {tickets.data?.avgFirstReplyMinutes != null && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }} data-tour="destek-yanit-suresi">
+          {translate('Son 90 günde destek ekibinin ortalama ilk yanıt süresi:')}{' '}{durationText(tickets.data.avgFirstReplyMinutes)}
+        </Typography>
+      )}
       <Tabs value={status} onChange={(_, v: string) => setParam('durum', v === 'active' ? null : v)} sx={{ mb: 2 }}>
         {FILTERS.map((f) => (
-          <Tab key={f.key} value={f.key} label={f.label} />
+          <Tab key={f.key} value={f.key} label={filterLabel(f.key, f.label, counts)} />
         ))}
       </Tabs>
       <ErrorAlert error={tickets.error} />
       {tickets.isPending ? (
         <Loading />
       ) : (tickets.data?.items.length ?? 0) === 0 ? (
-        <EmptyState title="Talep yok" text={status === 'closed' ? 'Kapanmış talebiniz yok.' : 'Süren destek talebiniz yok. Bir sorun ya da sorunuz varsa yeni talep açın.'} />
+        <EmptyState title={translate('Talep yok')} text={status === 'cancelled' ? translate('İptal ettiğiniz talep yok.') : status === 'closed' ? translate('Kapanmış talebiniz yok.') : translate('Süren destek talebiniz yok. Bir sorun ya da sorunuz varsa yeni talep açın.')} />
       ) : (
         <Card>
           {tickets.data!.seesAll && (
             <Typography variant="body2" color="text.secondary" sx={{ px: 2, pt: 1.5 }}>
-              Hesaptaki bütün talepleri görüyorsunuz.
+              {translate('Hesaptaki bütün talepleri görüyorsunuz.')}
             </Typography>
           )}
-          <List aria-label="Destek talepleri">
+          <List aria-label={translate('Destek talepleri')}>
             {tickets.data!.items.map((t) => (
               <ListItemButton key={t.id} component={RouterLink} to={`/panel/destek/${t.id}`}>
                 <ListItemText
@@ -110,11 +134,14 @@ export function SupportPage() {
                       <Typography component="span" fontWeight={600}>
                         #{t.number} {t.subject}
                       </Typography>
-                      <Chip size="small" color={STATUS_COLOR[t.status]} label={SUPPORT_STATUS_LABEL[t.status]} />
-                      {t.category === 'URGENT' && <Chip size="small" color="error" variant="outlined" label="Acil" />}
+                      <Chip size="small" color={STATUS_COLOR[t.status]} label={translate(SUPPORT_STATUS_LABEL[t.status])} />
+                      {t.category === 'URGENT' && <Chip size="small" color="error" variant="outlined" label={translate('Acil')} />}
+                      {timingText(t.timing) && (
+                        <Chip size="small" variant="outlined" color={t.timing?.overdue ? 'error' : 'default'} label={timingText(t.timing)} />
+                      )}
                     </Stack>
                   }
-                  secondary={`${t.categoryLabel} · ${t.createdByName} · Son mesaj ${fmtDateTime(t.lastMessageAt)} · ${t.messageCount} mesaj`}
+                  secondary={translate('{categoryLabel} · {createdByName} · Son mesaj {fmtDateTime} · {messageCount} mesaj', { categoryLabel: t.categoryLabel, createdByName: t.createdByName, fmtDateTime: fmtDateTime(t.lastMessageAt), messageCount: t.messageCount })}
                 />
               </ListItemButton>
             ))}
@@ -171,7 +198,7 @@ export function NewTicketDialog({ fromPage, onClose, onCreated }: { fromPage: st
     if (!f) return;
     if (f.size > maxMb * 1024 ** 2) {
       setFile(null);
-      setFileError('Dosya en fazla ' + maxMb + ' MB olabilir.');
+      setFileError(translate('Dosya en fazla {mb} MB olabilir.', { mb: maxMb }));
       return;
     }
     setFileError(null);
@@ -184,7 +211,7 @@ export function NewTicketDialog({ fromPage, onClose, onCreated }: { fromPage: st
     if (!subjectOk || !bodyOk || !phoneOk) return;
     if (file && file.size > maxMb * 1024 ** 2) {
       setFile(null);
-      setFileError('Dosya en fazla ' + maxMb + ' MB olabilir.');
+      setFileError(translate('Dosya en fazla {mb} MB olabilir.', { mb: maxMb }));
       return;
     }
     create.mutate();
@@ -193,50 +220,50 @@ export function NewTicketDialog({ fromPage, onClose, onCreated }: { fromPage: st
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
-        <DialogTitle>Yeni destek talebi</DialogTitle>
+        <DialogTitle>{translate('Yeni destek talebi')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={create.error} />
           <Stack spacing={2} sx={{ pt: 1 }}>
             <TextField
               select
-              label="Talep türü"
+              label={translate('Talep türü')}
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              helperText={SUPPORT_CATEGORY_OPTIONS.find((o) => o.value === category)?.hint}
+              helperText={translate(SUPPORT_CATEGORY_OPTIONS.find((o) => o.value === category)?.hint ?? '')}
             >
               {SUPPORT_CATEGORY_OPTIONS.map((o) => (
                 <MenuItem key={o.value} value={o.value}>
-                  {o.label}
+                  {translate(o.label)}
                 </MenuItem>
               ))}
             </TextField>
             <TextField
-              label="Konu"
+              label={translate('Konu')}
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               error={touched && !subjectOk}
-              helperText={touched && !subjectOk ? 'Konu 3 ile 150 karakter arasında olmalı.' : undefined}
+              helperText={touched && !subjectOk ? translate('Konu 3 ile 150 karakter arasında olmalı.') : undefined}
             />
             <TextField
-              label="Telefon (isteğe bağlı)"
+              label={translate('Telefon (isteğe bağlı)')}
               type="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               error={touched && !phoneOk}
-              helperText={touched && !phoneOk ? 'Telefon numarası geçersiz.' : 'Gerekirse sizi arayabilmemiz için.'}
+              helperText={touched && !phoneOk ? translate('Telefon numarası geçersiz.') : translate('Gerekirse sizi arayabilmemiz için.')}
             />
             <TextField
-              label="Açıklama"
+              label={translate('Açıklama')}
               multiline
               minRows={4}
               value={body}
               onChange={(e) => setBody(e.target.value)}
               error={touched && !bodyOk}
-              helperText={touched && !bodyOk ? 'Sorunu birkaç kelimeyle anlatın.' : 'Ne yapmak istediğinizi ve ne olduğunu yazın.'}
+              helperText={touched && !bodyOk ? translate('Sorunu birkaç kelimeyle anlatın.') : translate('Ne yapmak istediğinizi ve ne olduğunu yazın.')}
             />
             <Stack direction="row" spacing={1} alignItems="center">
               <Button startIcon={<AttachFileIcon />} onClick={() => input.current?.click()}>
-                {file ? 'Dosyayı değiştir' : 'Dosya ekle'}
+                {file ? translate('Dosyayı değiştir') : translate('Dosya ekle')}
               </Button>
               {file && (
                 <Chip label={`${file.name} (${fileSizeText(file.size)})`} onDelete={() => setFile(null)} />
@@ -245,15 +272,14 @@ export function NewTicketDialog({ fromPage, onClose, onCreated }: { fromPage: st
             </Stack>
             {fileError && <Alert severity="error">{fileError}</Alert>}
             <Typography variant="body2" color="text.secondary">
-              Ekran görüntüsü ya da PDF ekleyebilirsiniz (en fazla {maxMb} MB). Talebe kendiliğinden eklenecekler: açık olan sayfa ({context.page}), hesap ve rolünüz,
-              tarayıcı ve ekran bilgisi.
+              {translate('Ekran görüntüsü ya da PDF ekleyebilirsiniz (en fazla {mb} MB). Talebe kendiliğinden eklenecekler: açık olan sayfa ({sayfa}), hesap ve rolünüz, tarayıcı ve ekran bilgisi.', { mb: maxMb, sayfa: context.page })}
             </Typography>
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={create.isPending}>
-            Talebi gönder
+            {translate('Talebi gönder')}
           </Button>
         </DialogActions>
       </form>

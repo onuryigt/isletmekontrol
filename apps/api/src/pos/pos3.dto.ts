@@ -3,6 +3,7 @@ import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 
 import { OFFLINE_MINUTES_MAX, OFFLINE_MINUTES_MIN } from './settings';
+import { STOCK_OUT_REASONS, type StockOutReason } from './stock-out-reasons';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -163,4 +164,24 @@ export class StockOutDto {
   @IsBoolean() out!: boolean;
   /** Yalnız ürün: kalan adet sayacı (satıldıkça azalır, 0'da tükendi). Boş: hemen tükendi. */
   @IsOptional() @ValidateIf(nullable) @IsNumber({ maxDecimalPlaces: 3 }) @Min(0) @Max(99_999) remaining?: number | null;
+  /** Kapatma sebebi. Verilmezse yeniden işaretlemede eskisi korunur; null siler. */
+  @IsOptional() @ValidateIf(nullable) @IsIn(STOCK_OUT_REASONS) reason?: StockOutReason | null;
+}
+
+/** P1: panelden tükendi işaretle / kaldır (şube seçilerek). */
+export class PanelStockOutDto extends StockOutDto {
+  @IsUUID() branchId!: string;
+  /** M20: işaret bu saatte kendiliğinden kalkar ("SS:DD", şube saatiyle). Boş ya da null: elle açılana dek. */
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(5, 5) reopenTime?: string | null;
+  /** M20: true ise saat yarının saatidir; değilse bugünün. */
+  @IsOptional() @IsBoolean() reopenTomorrow?: boolean;
+}
+
+/** P1: tükendi panosu (bütün katalog ve işaretler) ya da işletme özeti. */
+export class StockOutBoardQueryDto {
+  @IsUUID() branchId!: string;
+}
+
+export class StockOutSummaryQueryDto {
+  @IsUUID() businessId!: string;
 }

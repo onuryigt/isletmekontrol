@@ -109,6 +109,13 @@ export interface StaffSalesRow {
   itemsPerReceipt: number;
   discount: number;
   share: number;
+  /** İkram edilen kalem adedi ve liste değeri (ciroya katılmaz). */
+  treatQty: number;
+  treatValue: number;
+  /** Fişten silinen kalemler: adet, satış fiyatıyla tutar ve bunun atık olan kısmı. */
+  removedQty: number;
+  removedValue: number;
+  wasteValue: number;
 }
 
 export interface TaxRow {
@@ -417,16 +424,25 @@ export class SalesReportsService {
 
   /** Garsona (kasadaki personele) göre satış. Eşlenmiş olanlar kişi adıyla, eşlenmemişler kasadaki adla görünür. */
   private async staff(tx: Tx, scope: SalesScope): Promise<StaffSalesRow[]> {
-    const rows = await tx.$queryRaw<{ mid: string | null; raw: string | null; net: number; gross: number; receipts: number; qty: number; discount: number }[]>(Prisma.sql`
+    const rows = await tx.$queryRaw<{ mid: string | null; raw: string | null; net: number; gross: number; receipts: number; qty: number; discount: number; treat_qty: number; treat_value: number; removed_qty: number; removed_value: number; waste_value: number }[]>(Prisma.sql`
       SELECT s.staff_membership_id AS mid,
         CASE WHEN s.staff_membership_id IS NULL THEN NULLIF(btrim(s.staff_name), '') END AS raw,
         COALESCE(SUM(${SIGNED}), 0)::float8 AS net,
         COALESCE(SUM(${REVENUE}) FILTER (WHERE s.type = 'SALE'), 0)::float8 AS gross,
         COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts,
         COALESCE(SUM(q.qty) FILTER (WHERE s.type = 'SALE'), 0)::float8 AS qty,
-        COALESCE(SUM(s.discount_total), 0)::float8 AS discount
+        COALESCE(SUM(s.discount_total), 0)::float8 AS discount,
+        COALESCE(SUM(q.treat_qty) FILTER (WHERE s.type = 'SALE'), 0)::float8 AS treat_qty,
+        COALESCE(SUM(q.treat_value) FILTER (WHERE s.type = 'SALE'), 0)::float8 AS treat_value,
+        COALESCE(SUM(rm.qty), 0)::float8 AS removed_qty,
+        COALESCE(SUM(rm.total), 0)::float8 AS removed_value,
+        COALESCE(SUM(rm.waste), 0)::float8 AS waste_value
       FROM sales s
-      LEFT JOIN LATERAL (SELECT SUM(i.quantity) AS qty FROM sale_items i WHERE i.sale_id = s.id) q ON true
+      LEFT JOIN LATERAL (SELECT SUM(i.quantity) AS qty, SUM(i.quantity) FILTER (WHERE i.treat) AS treat_qty,
+        SUM(COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::int)) FILTER (WHERE i.treat) AS treat_value
+        FROM sale_items i WHERE i.sale_id = s.id) q ON true
+      LEFT JOIN LATERAL (SELECT SUM(r.quantity) AS qty, SUM(r.total) AS total, SUM(r.total) FILTER (WHERE r.waste) AS waste
+        FROM sale_removed_items r WHERE r.sale_id = s.id) rm ON true
       WHERE ${this.ids(scope)} AND ${this.range(scope.period)} AND ${DONE}
       GROUP BY 1, 2`);
     const ids = rows.map((r) => r.mid).filter((x): x is string => !!x);
@@ -446,6 +462,11 @@ export class SalesReportsService {
           itemsPerReceipt: receipts ? Math.round((num(r.qty) / receipts) * 10) / 10 : 0,
           discount: num(r.discount),
           share: total ? Math.round((num(r.net) / total) * 1000) / 10 : 0,
+          treatQty: Math.round(num(r.treat_qty) * 1000) / 1000,
+          treatValue: num(r.treat_value),
+          removedQty: Math.round(num(r.removed_qty) * 1000) / 1000,
+          removedValue: num(r.removed_value),
+          wasteValue: num(r.waste_value),
         };
       })
       .sort((a, b) => Number(a.name === NO_STAFF) - Number(b.name === NO_STAFF) || b.net - a.net || a.name.localeCompare(b.name, 'tr'));
@@ -651,6 +672,11 @@ export class SalesReportsService {
               money('Ortalama sepet (TL)', (r) => r.avgBasket),
               { header: 'Fiş başına ürün', value: (r: StaffSalesRow) => r.itemsPerReceipt },
               money('İndirim (TL)', (r) => r.discount),
+              { header: 'İkram adedi', value: (r: StaffSalesRow) => r.treatQty },
+              money('İkram liste değeri (TL)', (r) => r.treatValue),
+              { header: 'Silinen adet', value: (r: StaffSalesRow) => r.removedQty },
+              money('Silinen tutar (TL)', (r) => r.removedValue),
+              money('Atık (TL)', (r) => r.wasteValue),
               { header: 'Pay (%)', value: (r: StaffSalesRow) => r.share },
             ],
             await this.staff(tx, scope),

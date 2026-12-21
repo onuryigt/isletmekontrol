@@ -12,6 +12,7 @@ import { type ChangeEvent, useEffect, useId, useState } from 'react';
 import { useDs } from '../../../design/ds';
 import { type ColorRule, colorFor } from '../../../lib/posFloor';
 import { colorName, colorRulesProblem, RULE_COLORS } from './settingsLayers';
+import { t as translate } from '../../../i18n';
 
 const PREVIEW_MINUTES = [0, 30, 60, 120];
 
@@ -24,14 +25,14 @@ export function ColorSwatch({ color, size = 14 }: { color: string | null; size?:
 export function RulesPreview({ rules }: { rules: readonly ColorRule[] }) {
   const ds = useDs();
   return (
-    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap aria-label="Renk önizlemesi" role="list">
+    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap aria-label={translate('Renk önizlemesi')} role="list">
       {PREVIEW_MINUTES.map((m) => {
         const c = colorFor(m, rules);
         return (
           <Stack key={m} role="listitem" direction="row" spacing={0.75} alignItems="center" sx={{ px: 1, py: 0.5, border: `1px solid ${ds.line}`, borderRadius: 2, bgcolor: ds.surface2 }}>
             <ColorSwatch color={c} />
             <Typography sx={{ fontSize: 12, color: ds.ink2, fontVariantNumeric: 'tabular-nums' }}>
-              {m} dk: {c ? colorName(c) : 'renksiz'}
+              {translate('{dakika} dk: {renk}', { dakika: m, renk: c ? translate(colorName(c)) : translate('renksiz') })}
             </Typography>
           </Stack>
         );
@@ -70,13 +71,13 @@ function SwatchPicker({ value, onChange, label }: { value: string; onChange(c: s
       {options.map((c) => {
         const selected = c === current;
         return (
-          <Tooltip key={c} title={colorName(c)}>
+          <Tooltip key={c} title={translate(colorName(c))}>
             <Box
               component="button"
               type="button"
               role="radio"
               aria-checked={selected}
-              aria-label={colorName(c)}
+              aria-label={translate(colorName(c))}
               tabIndex={selected ? 0 : -1}
               onClick={() => onChange(c)}
               sx={{
@@ -139,8 +140,8 @@ function CustomColor({ value, onChange, label }: { value: string; onChange(c: st
         type="color"
         value={(parseHex(value) ?? RULE_COLORS[0]).toLowerCase()}
         onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value.toUpperCase())}
-        aria-label={`${label}: özel renk seç`}
-        title="Özel renk"
+        aria-label={translate('{etiket}: özel renk seç', { etiket: label })}
+        title={translate('Özel renk')}
         sx={{ width: 44, height: 40, p: 0.25, border: `1px solid ${ds.line2}`, borderRadius: 2, bgcolor: ds.surface, cursor: 'pointer' }}
       />
       <TextField
@@ -159,7 +160,7 @@ function CustomColor({ value, onChange, label }: { value: string; onChange(c: st
             commit();
           }
         }}
-        slotProps={{ htmlInput: { 'aria-label': `${label}: renk kodu (#RRGGBB)`, 'aria-invalid': bad || undefined, 'aria-describedby': bad ? errId : undefined, spellCheck: false, autoCapitalize: 'characters' }, formHelperText: { id: errId } }}
+        slotProps={{ htmlInput: { 'aria-label': translate('{etiket}: renk kodu (#RRGGBB)', { etiket: label }), 'aria-invalid': bad || undefined, 'aria-describedby': bad ? errId : undefined, spellCheck: false, autoCapitalize: 'characters' }, formHelperText: { id: errId } }}
         sx={{ width: 120, '& input': { fontFamily: 'ui-monospace, monospace', textTransform: 'uppercase' } }}
       />
     </Stack>
@@ -178,12 +179,12 @@ export function ColorRulesEditor({ value, onChange, disabled }: { value: ColorRu
   };
   return (
     <Stack spacing={1.5}>
-      {value.length === 0 && <Typography sx={{ fontSize: 13, color: ds.ink2 }}>Kural yok: masa kartı süreye göre renk değiştirmez.</Typography>}
+      {value.length === 0 && <Typography sx={{ fontSize: 13, color: ds.ink2 }}>{translate('Kural yok: masa kartı süreye göre renk değiştirmez.')}</Typography>}
       {value.map((r, i) => (
         <Stack key={i} direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} sx={{ p: 1.25, border: `1px solid ${ds.line}`, borderRadius: 2 }}>
           <TextField
             size="small"
-            label={`${i + 1}. kural: dakika`}
+            label={translate('{sira}. kural: dakika', { sira: i + 1 })}
             value={String(r.minutes)}
             disabled={disabled}
             onChange={(e) => {
@@ -191,15 +192,15 @@ export function ColorRulesEditor({ value, onChange, disabled }: { value: ColorRu
               set(i, { minutes: digits ? Number(digits) : 0 });
             }}
             slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-describedby': problem ? problemId : undefined } }}
-            helperText="Geçen süre (dk)"
+            helperText={translate('Geçen süre (dk)')}
             sx={{ width: { sm: 150 } }}
           />
           <Box sx={{ flex: 1 }}>
-            <SwatchPicker value={r.color} onChange={(c) => set(i, { color: c })} label={`${i + 1}. kural: renk`} />
+            <SwatchPicker value={r.color} onChange={(c) => set(i, { color: c })} label={translate('{sira}. kural: renk', { sira: i + 1 })} />
           </Box>
-          <Tooltip title="Kuralı sil">
+          <Tooltip title={translate('Kuralı sil')}>
             <span>
-              <IconButton aria-label={`${i + 1}. kuralı sil`} disabled={disabled} onClick={() => onChange(value.filter((_, j) => j !== i))}>
+              <IconButton aria-label={translate('{sira}. kuralı sil', { sira: i + 1 })} disabled={disabled} onClick={() => onChange(value.filter((_, j) => j !== i))}>
                 <DeleteOutlineIcon />
               </IconButton>
             </span>
@@ -213,7 +214,7 @@ export function ColorRulesEditor({ value, onChange, disabled }: { value: ColorRu
       )}
       <Box>
         <Button size="small" startIcon={<AddIcon />} onClick={add} disabled={disabled || value.length >= 10}>
-          Kural ekle
+          {translate('Kural ekle')}
         </Button>
       </Box>
       <RulesPreview rules={value} />

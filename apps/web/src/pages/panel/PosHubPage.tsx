@@ -50,7 +50,7 @@ import type {
 } from '../../api/types';
 import { ConfirmDialog, EmptyState, ErrorAlert, errorText, Loading, PageHeader } from '../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
-import { fmtDate, fmtDateTime } from '../../lib/format';
+import { fmtDate, fmtDateTime, fmtNumber } from '../../lib/format';
 import {
   ago,
   fmtSignedTl,
@@ -69,14 +69,15 @@ import { useAccountMutation, useBranches, useBusinesses } from '../../lib/querie
 import { useSession } from '../../lib/session';
 import { AgentsTab, EventsTab } from './posAgent';
 import { coveredBranches, missingZDays, missingZText, nextSyncText, reconcileSummary, reconcileText, worstText } from './posHubInsights';
+import { t as translate, tx } from '../../i18n';
 
 type TabKey = 'kaynaklar' | 'eslemeler' | 'mutabakat' | 'ajan' | 'olaylar';
 const TABS: { key: TabKey; label: string }[] = [
-  { key: 'kaynaklar', label: 'Kaynaklar' },
-  { key: 'eslemeler', label: 'Eşlemeler' },
-  { key: 'mutabakat', label: 'Gün sonu mutabakatı' },
-  { key: 'ajan', label: 'Yerel ajan' },
-  { key: 'olaylar', label: 'Olay günlüğü' },
+  { key: 'kaynaklar', label: tx('Kaynaklar') },
+  { key: 'eslemeler', label: tx('Eşlemeler') },
+  { key: 'mutabakat', label: tx('Gün sonu mutabakatı') },
+  { key: 'ajan', label: tx('Yerel ajan') },
+  { key: 'olaylar', label: tx('Olay günlüğü') },
 ];
 
 const HUB_KEYS = ['pos-hub', 'pos-mappings', 'pos-day-closes', 'pos-flagged', 'sales-sources', 'sales-summary'];
@@ -111,20 +112,20 @@ export function PosHubPage() {
   return (
     <>
       <PageHeader
-        title="Kasa bağlantı merkezi"
-        subtitle="Kasanızı değiştirmeden satışları buraya alın. Bağlantıların durumu, kasadaki adların bizdeki karşılığı ve gün sonu raporlarıyla karşılaştırma burada."
+        title={translate('Kasa bağlantı merkezi')}
+        subtitle={translate('Kasanızı değiştirmeden satışları buraya alın. Bağlantıların durumu, kasadaki adların bizdeki karşılığı ve gün sonu raporlarıyla karşılaştırma burada.')}
         action={
           pullAdapters.length > 0 && (
-            <Button variant="contained" onClick={() => setConnecting(true)} disabled={!businesses.data?.length}>
-              Kasa bağla
+            <Button data-tour="c-kasa-merkezi-bagla" variant="contained" onClick={() => setConnecting(true)} disabled={!businesses.data?.length}>
+              {translate('Kasa bağla')}
             </Button>
           )
         }
       />
       <ErrorAlert error={overview.error} />
-      <Tabs value={tab} onChange={(_, v: TabKey) => go({ sekme: v === 'kaynaklar' ? null : v })} sx={{ mb: 3 }} aria-label="Kasa bağlantı merkezi bölümleri">
+      <Tabs data-tour="c-kasa-merkezi-bolumler" value={tab} onChange={(_, v: TabKey) => go({ sekme: v === 'kaynaklar' ? null : v })} sx={{ mb: 3 }} aria-label={translate('Kasa bağlantı merkezi bölümleri')}>
         {TABS.map((t) => (
-          <Tab key={t.key} value={t.key} label={t.label} />
+          <Tab key={t.key} value={t.key} label={translate(t.label)} />
         ))}
       </Tabs>
       {overview.isPending && <Loading />}
@@ -146,7 +147,7 @@ export function PosHubPage() {
         <ReconcileTab sources={overview.data.sources} branches={branches.data ?? []} day={params.get('gun')} branchId={params.get('sube')} />
       )}
       {fromSetup && !setupBranch && !branches.isPending && !businesses.isPending && !overview.isPending &&
-        <Alert severity="warning">GoPOS bağlantısı veya şube yetkisi doğrulanamadı. Kasa ve şubeyi elle seçin.</Alert>}
+        <Alert severity="warning">{translate('GoPOS bağlantısı veya şube yetkisi doğrulanamadı. Kasa ve şubeyi elle seçin.')}</Alert>}
       {(connecting || setupBranch) && overview.data && (
         <ConnectDialog adapters={overview.data.adapters} businesses={businesses.data ?? []} branches={branches.data ?? []} setupBranch={setupBranch} onClose={() => {
           setConnecting(false);
@@ -188,12 +189,12 @@ function SourcesTab({
   if (sources.length === 0) {
     return (
       <EmptyState
-        title="Henüz bağlı kasa yok"
-        text="Kasanızın satışlarını üç yolla alabilirsiniz: Kardo gibi desteklenen kasalara buradan bağlanarak, kasa yazılımının satışları göndermesiyle ya da CSV/Excel dosyası yükleyerek."
+        title={translate('Henüz bağlı kasa yok')}
+        text={translate('Kasanızın satışlarını üç yolla alabilirsiniz: Kardo gibi desteklenen kasalara buradan bağlanarak, kasa yazılımının satışları göndermesiyle ya da CSV/Excel dosyası yükleyerek.')}
         action={
           overview.adapters.length > 0 ? (
             <Button variant="contained" onClick={onConnect}>
-              Kasa bağla
+              {translate('Kasa bağla')}
             </Button>
           ) : undefined
         }
@@ -206,13 +207,13 @@ function SourcesTab({
     <Stack spacing={2}>
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, sm: 4 }}>
-          <StatTile label="Bağlı kaynak" value={sources.length} />
+          <StatTile label={translate('Bağlı kaynak')} value={sources.length} />
         </Grid>
         <Grid size={{ xs: 12, sm: 4 }}>
-          <StatTile label="Dikkat isteyen" value={late} trend={late ? 'bad' : 'neutral'} note={late ? 'veri gecikiyor ya da bağlantı hatalı' : 'hepsi güncel'} />
+          <StatTile label={translate('Dikkat isteyen')} value={late} trend={late ? 'bad' : 'neutral'} note={late ? translate('veri gecikiyor ya da bağlantı hatalı') : translate('hepsi güncel')} />
         </Grid>
         <Grid size={{ xs: 12, sm: 4 }}>
-          <StatTile label="Eşlenmemiş kayıt" value={unmapped} trend={unmapped ? 'bad' : 'neutral'} note={unmapped ? 'raporlarda "diğer" görünür' : 'hepsi eşlendi'} />
+          <StatTile label={translate('Eşlenmemiş kayıt')} value={unmapped} trend={unmapped ? 'bad' : 'neutral'} note={unmapped ? translate('raporlarda "diğer" görünür') : translate('hepsi eşlendi')} />
         </Grid>
       </Grid>
       {sources.map((s) => (
@@ -224,10 +225,10 @@ function SourcesTab({
 }
 
 function kindText(s: PosSource): string {
-  if (s.kind === 'PULL') return `${s.adapterLabel ?? 'Kasa'} bağlantısı, ${s.sync?.everyMinutes ? `${minutesText(s.sync.everyMinutes)}da bir çekiliyor` : 'çekiliyor'}`;
-  if (s.kind === 'API') return 'Kasa yazılımı satışları gönderiyor';
-  if (s.kind === 'POS') return 'Satış ekranı (kendi kasamız)';
-  return 'CSV/Excel dosyası';
+  if (s.kind === 'PULL') return translate('{kasa} bağlantısı, {durum}', { kasa: s.adapterLabel ?? translate('Kasa'), durum: s.sync?.everyMinutes ? translate('{sure}da bir çekiliyor', { sure: minutesText(s.sync.everyMinutes) }) : translate('çekiliyor') });
+  if (s.kind === 'API') return translate('Kasa yazılımı satışları gönderiyor');
+  if (s.kind === 'POS') return translate('Satış ekranı (kendi kasamız)');
+  return translate('CSV/Excel dosyası');
 }
 
 function SourceCard({
@@ -260,47 +261,46 @@ function SourceCard({
     <SectionCard
       title={s.name}
       subtitle={`${s.businessName}${s.branchName ? ` · ${s.branchName}` : ''} · ${kindText(s)}`}
-      action={<StatusBadge status={health.status} label={health.label} />}
+      action={<StatusBadge status={health.status} label={translate(health.label)} />}
     >
       <Box id={`pos-source-${s.id}`} data-testid={`pos-source-${s.id}`} data-highlighted={highlighted || undefined}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 0.5, sm: 3 }} sx={{ color: 'text.secondary', fontSize: 14 }}>
-          <span>Son veri: {s.lastDataAt ? `${ago(s.lastDataAt)} (${fmtDateTime(s.lastDataAt)})` : 'henüz gelmedi'}</span>
-          <span>{s.salesCount.toLocaleString('tr-TR')} fiş</span>
-          <span>{s.staleAfterMinutes ? `${minutesText(s.staleAfterMinutes)} veri gelmezse uyarı` : 'Gecikme uyarısı kapalı'}</span>
-          {s.downAfterMinutes ? <span>{minutesText(s.downAfterMinutes)} sonra "koptu"</span> : null}
+          <span>{translate('Son veri: {zaman}', { zaman: s.lastDataAt ? `${ago(s.lastDataAt)} (${fmtDateTime(s.lastDataAt)})` : translate('henüz gelmedi') })}</span>
+          <span>{translate('{n} fiş', { n: fmtNumber(s.salesCount, 3) })}</span>
+          <span>{s.staleAfterMinutes ? translate('{sure} veri gelmezse uyarı', { sure: minutesText(s.staleAfterMinutes) }) : translate('Gecikme uyarısı kapalı')}</span>
+          {s.downAfterMinutes ? <span>{translate('{sure} sonra "koptu"', { sure: minutesText(s.downAfterMinutes) })}</span> : null}
         </Stack>
         {s.kind !== 'FILE' && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }} data-testid={`pos-source-today-${s.id}`}>
-            Son 24 saat: {today || 'gönderim yok'}
-            {s.today?.lastErrorCode && s.today.rejected > 0 ? ` (son ret: ${s.today.lastErrorCode})` : ''}
+            {translate('Son 24 saat: {ozet}', { ozet: today || translate('gönderim yok') })}
+            {s.today?.lastErrorCode && s.today.rejected > 0 ? ' ' + translate('(son ret: {kod})', { kod: s.today.lastErrorCode }) : ''}
             {s.agents && s.agents.total > 0
-              ? ` · Yerel ajan: ${s.agents.ok} çalışıyor${s.agents.late ? `, ${s.agents.late} gecikti` : ''}${s.agents.down ? `, ${s.agents.down} koptu` : ''}`
+              ? ' · ' + translate('Yerel ajan: {n} çalışıyor', { n: s.agents.ok }) + (s.agents.late ? ', ' + translate('{n} gecikti', { n: s.agents.late }) : '') + (s.agents.down ? ', ' + translate('{n} koptu', { n: s.agents.down }) : '')
               : ''}
           </Typography>
         )}
         {s.adapter === 'GOPOS' && s.sync?.config && (
-          <Typography variant="body2">Geçmiş satışlar · {String(s.sync.config.startDate)} – {String(s.sync.config.endDate)} · {s.salesCount} fiş</Typography>
+          <Typography variant="body2">{translate('Geçmiş satışlar · {bas} – {bit} · {n} fiş', { bas: String(s.sync.config.startDate), bit: String(s.sync.config.endDate), n: s.salesCount })}</Typography>
         )}
-        {s.paused && s.adapter === 'GOPOS' && <Alert severity="info">{s.pauseReason || 'Aktarım duraklatıldı'}</Alert>}
+        {s.paused && s.adapter === 'GOPOS' && <Alert severity="info">{s.pauseReason || translate('Aktarım duraklatıldı')}</Alert>}
         {s.paused && s.adapter !== 'GOPOS' && (
           <Alert severity="info" sx={{ mt: 1.5 }}>
-            Kaynak {s.pausedAt ? `${ago(s.pausedAt)} ` : ''}duraklatıldı{s.pauseReason ? `: ${s.pauseReason}` : ''}. Bu sürede gelen gönderimler reddedilir ve olay günlüğüne yazılır;
-            yerel ajan veriyi kuyrukta bekletir.
+            {(s.pausedAt ? translate('Kaynak {zaman} duraklatıldı', { zaman: ago(s.pausedAt) }) : translate('Kaynak duraklatıldı')) + (s.pauseReason ? `: ${s.pauseReason}` : '') + '. ' + translate('Bu sürede gelen gönderimler reddedilir ve olay günlüğüne yazılır; yerel ajan veriyi kuyrukta bekletir.')}
           </Alert>
         )}
         {s.sync && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
             {s.sync.lastRun
-              ? `Son çekme ${ago(s.sync.lastRun.at)}: ${s.sync.lastRun.ok ? `${s.sync.lastRun.created} yeni, ${s.sync.lastRun.updated} güncellenen fiş` : 'başarısız'}${s.sync.lastRun.ok && !s.sync.lastRun.done ? ', kalanı sonraki çekmede gelecek' : ''}.`
-              : 'Henüz çekme yapılmadı.'}
-            {s.sync.secretHint && ` Anahtar: ${s.sync.secretHint}.`}
+              ? translate('Son çekme {zaman}: {sonuc}.', { zaman: ago(s.sync.lastRun.at), sonuc: (s.sync.lastRun.ok ? translate('{yeni} yeni, {guncel} güncellenen fiş', { yeni: s.sync.lastRun.created, guncel: s.sync.lastRun.updated }) : translate('başarısız')) + (s.sync.lastRun.ok && !s.sync.lastRun.done ? ', ' + translate('kalanı sonraki çekmede gelecek') : '') })
+              : translate('Henüz çekme yapılmadı.')}
+            {s.sync.secretHint && ' ' + translate('Anahtar: {ipucu}.', { ipucu: s.sync.secretHint })}
             {nextSyncText(s.sync, new Date()) && ` ${nextSyncText(s.sync, new Date())}.`}
           </Typography>
         )}
         {s.sync?.lastError && s.sync.failures > 0 && (
           <Alert severity="error" sx={{ mt: 1.5 }}>
             {s.sync.lastError}
-            {s.sync.failures > 1 && ` (${s.sync.failures} kez üst üste)`}
+            {s.sync.failures > 1 && ' ' + translate('({n} kez üst üste)', { n: s.sync.failures })}
           </Alert>
         )}
         {missing > 0 && (
@@ -309,28 +309,28 @@ function SourceCard({
             sx={{ mt: 1.5 }}
             action={
               <Button color="inherit" size="small" onClick={onMappings}>
-                Eşle
+                {translate('Eşle')}
               </Button>
             }
           >
-            Eşlenmemiş: {unmappedText(s)}. Eşleyene kadar bunlar raporlarda "diğer" olarak görünür, garson satışları prime yazılmaz.
+            {translate('Eşlenmemiş: {liste}. Eşleyene kadar bunlar raporlarda "diğer" olarak görünür, garson satışları prime yazılmaz.', { liste: unmappedText(s) })}
           </Alert>
         )}
         {missing === 0 && s.uncategorizedItems30d > 0 && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            Son 30 günde {s.uncategorizedItems30d.toLocaleString('tr-TR')} satış kaleminin kategorisi yok.
+            {translate('Son 30 günde {n} satış kaleminin kategorisi yok.', { n: fmtNumber(s.uncategorizedItems30d, 3) })}
           </Typography>
         )}
         <ErrorAlert error={sync.error ?? test.error ?? resume.error} />
         {syncResult && (
           <Alert severity={syncResult.status === 'FAILED' ? 'error' : 'success'} sx={{ mt: 1.5 }} onClose={() => sync.reset()}>
             {syncResult.status === 'OK'
-              ? `${syncResult.created ?? 0} yeni, ${syncResult.updated ?? 0} güncellenen fiş alındı.${syncResult.done === false ? ' Kalanı birkaç dakika içinde gelecek.' : ''}`
+              ? translate('{yeni} yeni, {guncel} güncellenen fiş alındı.', { yeni: syncResult.created ?? 0, guncel: syncResult.updated ?? 0 }) + (syncResult.done === false ? ' ' + translate('Kalanı birkaç dakika içinde gelecek.') : '')
               : syncResult.status === 'BUSY'
-                ? 'Bu bağlantı zaten çekiliyor. Birazdan tekrar bakın.'
+                ? translate('Bu bağlantı zaten çekiliyor. Birazdan tekrar bakın.')
                 : syncResult.status === 'SKIPPED'
-                  ? 'Bu kaynak şu an çekilemiyor.'
-                  : syncResult.error ?? 'Çekme başarısız oldu.'}
+                  ? translate('Bu kaynak şu an çekilemiyor.')
+                  : syncResult.error ?? translate('Çekme başarısız oldu.')}
           </Alert>
         )}
         {test.data && (
@@ -342,24 +342,24 @@ function SourceCard({
           {s.kind === 'PULL' && (
             <>
               <Button variant="outlined" onClick={() => sync.mutate()} disabled={sync.isPending}>
-                {sync.isPending ? 'Çekiliyor…' : 'Şimdi çek'}
+                {sync.isPending ? translate('Çekiliyor…') : translate('Şimdi çek')}
               </Button>
               <Button variant="outlined" onClick={() => test.mutate()} disabled={test.isPending}>
-                Bağlantıyı dene
+                {translate('Bağlantıyı dene')}
               </Button>
             </>
           )}
           {s.kind !== 'FILE' &&
             (paused ? (
               <Button onClick={() => resume.mutate()} disabled={resume.isPending}>
-                {s.kind === 'PULL' ? 'Çekmeyi sürdür' : 'Yeniden aç'}
+                {s.kind === 'PULL' ? translate('Çekmeyi sürdür') : translate('Yeniden aç')}
               </Button>
             ) : (
-              <Button onClick={() => setPausing(true)}>{s.kind === 'PULL' ? 'Çekmeyi durdur' : 'Duraklat'}</Button>
+              <Button onClick={() => setPausing(true)}>{s.kind === 'PULL' ? translate('Çekmeyi durdur') : translate('Duraklat')}</Button>
             ))}
-          <Button onClick={onMappings}>Eşlemeleri aç</Button>
-          {s.kind !== 'FILE' && <Button onClick={onEvents}>Olay günlüğü</Button>}
-          <Button onClick={onEdit}>Ayarları düzenle</Button>
+          <Button onClick={onMappings}>{translate('Eşlemeleri aç')}</Button>
+          {s.kind !== 'FILE' && <Button onClick={onEvents}>{translate('Olay günlüğü')}</Button>}
+          <Button onClick={onEdit}>{translate('Ayarları düzenle')}</Button>
         </Stack>
       </Box>
       {pausing && <PauseDialog source={s} onClose={() => setPausing(false)} />}
@@ -376,27 +376,27 @@ function PauseDialog({ source, onClose }: { source: PosSource; onClose(): void }
   const pause = useAccountMutation<void>((a) => a.post(`/pos-hub/sources/${source.id}/pause`, { reason: reason.trim() || undefined }), HUB_KEYS);
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{source.kind === 'PULL' ? 'Çekme durdurulsun mu?' : 'Kaynak duraklatılsın mı?'}</DialogTitle>
+      <DialogTitle>{source.kind === 'PULL' ? translate('Çekme durdurulsun mu?') : translate('Kaynak duraklatılsın mı?')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={pause.error} />
         <Typography variant="body2" sx={{ mb: 2 }}>
           {source.kind === 'PULL'
-            ? 'Kasadan satış çekilmez, gecikme ve "koptu" uyarıları gitmez. İstediğiniz an sürdürebilirsiniz.'
-            : 'Kasa programının ve yerel ajanın gönderimleri reddedilir, olay günlüğüne yazılır. Yerel ajan veriyi kuyrukta bekletir; yeniden açınca gönderir. Gecikme uyarıları bu sürede gitmez.'}
+            ? translate('Kasadan satış çekilmez, gecikme ve "koptu" uyarıları gitmez. İstediğiniz an sürdürebilirsiniz.')
+            : translate('Kasa programının ve yerel ajanın gönderimleri reddedilir, olay günlüğüne yazılır. Yerel ajan veriyi kuyrukta bekletir; yeniden açınca gönderir. Gecikme uyarıları bu sürede gitmez.')}
         </Typography>
         <TextField
-          label="Neden (isteğe bağlı)"
+          label={translate('Neden (isteğe bağlı)')}
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           fullWidth
           inputProps={{ maxLength: 300 }}
-          helperText="Kaynak kartında ve olay günlüğünde görünür."
+          helperText={translate('Kaynak kartında ve olay günlüğünde görünür.')}
         />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={() => pause.mutate(undefined, { onSuccess: onClose })} disabled={pause.isPending}>
-          {source.kind === 'PULL' ? 'Durdur' : 'Duraklat'}
+          {source.kind === 'PULL' ? translate('Durdur') : translate('Duraklat')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -427,74 +427,74 @@ function SourceSettingsDialog({ source, onClose }: { source: PosSource; onClose(
 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Kaynak ayarları</DialogTitle>
+      <DialogTitle>{translate('Kaynak ayarları')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField label="Ad" value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} />
+          <TextField label={translate('Ad')} value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} />
           <TextField
             select
-            label="Veri gelmezse uyar"
+            label={translate('Veri gelmezse uyar')}
             value={stale === null ? 'off' : String(stale)}
             onChange={(e) => setStale(e.target.value === 'off' ? null : Number(e.target.value))}
-            helperText="Şube açıkken bu kadar süre yeni satış gelmezse yöneticilere bildirim gider."
+            helperText={translate('Şube açıkken bu kadar süre yeni satış gelmezse yöneticilere bildirim gider.')}
           >
             {staleChoices.map((m) => (
               <MenuItem key={m ?? 'off'} value={m === null ? 'off' : String(m)}>
-                {m === null ? 'Uyarma' : `${minutesText(m)} sonra`}
+                {m === null ? translate('Uyarma') : translate('{sure} sonra', { sure: minutesText(m) })}
               </MenuItem>
             ))}
           </TextField>
           <TextField
             select
-            label='"Koptu" say'
+            label={translate('"Koptu" say')}
             value={down === null ? 'off' : String(down)}
             onChange={(e) => setDown(e.target.value === 'off' ? null : Number(e.target.value))}
             error={downInvalid}
             helperText={
               downInvalid
-                ? '"Koptu" süresi gecikme uyarısından uzun olmalı.'
-                : 'Bu kadar süre hiç veri gelmezse kaynak "koptu" sayılır ve bir kez bildirim gider. Şubenin kapalı olduğu saatler sayılmaz.'
+                ? translate('"Koptu" süresi gecikme uyarısından uzun olmalı.')
+                : translate('Bu kadar süre hiç veri gelmezse kaynak "koptu" sayılır ve bir kez bildirim gider. Şubenin kapalı olduğu saatler sayılmaz.')
             }
           >
             {downChoices.map((m) => (
               <MenuItem key={m ?? 'off'} value={m === null ? 'off' : String(m)}>
-                {m === null ? 'Kullanma' : `${minutesText(m)} sonra`}
+                {m === null ? translate('Kullanma') : translate('{sure} sonra', { sure: minutesText(m) })}
               </MenuItem>
             ))}
           </TextField>
           <TextField
-            label="Kabul edilen fark (TL)"
+            label={translate('Kabul edilen fark (TL)')}
             value={tolerance}
             onChange={(e) => setTolerance(e.target.value)}
             error={tol === null || tol < 0 || tol > 1000}
-            helperText="Gün sonu raporu ile bizdeki toplam arasında bu kadarlık fark 'tutuyor' sayılır. Fişlerdeki ödeme ve kalem toplamları da bu farkla denetlenir."
+            helperText={translate('Gün sonu raporu ile bizdeki toplam arasında bu kadarlık fark \'tutuyor\' sayılır. Fişlerdeki ödeme ve kalem toplamları da bu farkla denetlenir.')}
           />
           {source.kind === 'PULL' && (
             <>
-              <TextField select label="Çekme sıklığı" value={every} onChange={(e) => setEvery(Number(e.target.value))} helperText="Sıklık arttıkça kasa firmasına giden istek de artar.">
+              <TextField select label={translate('Çekme sıklığı')} value={every} onChange={(e) => setEvery(Number(e.target.value))} helperText={translate('Sıklık arttıkça kasa firmasına giden istek de artar.')}>
                 {(SYNC_CHOICES.includes(every) ? SYNC_CHOICES : [...SYNC_CHOICES, every]).map((m) => (
                   <MenuItem key={m} value={m}>
-                    {minutesText(m)}da bir
+                    {translate('{sure}da bir', { sure: minutesText(m) })}
                   </MenuItem>
                 ))}
               </TextField>
               <TextField
-                label="Yeni API anahtarı"
+                label={translate('Yeni API anahtarı')}
                 value={newKey}
                 onChange={(e) => setNewKey(e.target.value)}
                 type="password"
                 autoComplete="off"
-                helperText={`Boş bırakırsanız kayıtlı anahtar kalır${source.sync?.secretHint ? ` (${source.sync.secretHint})` : ''}. Anahtar şifreli saklanır, bir daha gösterilmez.`}
+                helperText={(source.sync?.secretHint ? translate('Boş bırakırsanız kayıtlı anahtar kalır ({ipucu}). Anahtar şifreli saklanır, bir daha gösterilmez.', { ipucu: source.sync.secretHint }) : translate('Boş bırakırsanız kayıtlı anahtar kalır. Anahtar şifreli saklanır, bir daha gösterilmez.'))}
               />
             </>
           )}
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={!name.trim() || tol === null || tol < 0 || tol > 1000 || downInvalid || save.isPending}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -542,7 +542,7 @@ function ConnectDialog({ adapters, businesses, branches, onClose, setupBranch }:
         businessId,
         branchId,
         adapter,
-        name: name.trim() || `${info?.label ?? 'Kasa'} · ${open.find((b) => b.id === branchId)?.name ?? ''}`.trim(),
+        name: name.trim() || `${info?.label ?? translate('Kasa')} · ${open.find((b) => b.id === branchId)?.name ?? ''}`.trim(),
         config,
         secret,
         syncEveryMinutes: every,
@@ -552,7 +552,7 @@ function ConnectDialog({ adapters, businesses, branches, onClose, setupBranch }:
 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Kasa bağla</DialogTitle>
+      <DialogTitle>{translate('Kasa bağla')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           {info?.note && <Alert severity="info">{info.note}</Alert>}
@@ -560,11 +560,11 @@ function ConnectDialog({ adapters, businesses, branches, onClose, setupBranch }:
           {test.data && (
             <Alert severity="success">
               {test.data.message}
-              {test.data.branches && test.data.branches.length > 1 && ` Şubeler: ${test.data.branches.map((b) => `${b.name} (${b.id})`).join(', ')}. Bu şube için doğru Kardo şube kimliğini girin.`}
+              {test.data.branches && test.data.branches.length > 1 && ' ' + translate('Şubeler: {subeler}. Bu şube için doğru Kardo şube kimliğini girin.', { subeler: test.data.branches.map((b) => `${b.name} (${b.id})`).join(', ') })}
             </Alert>
           )}
           {adapters.length > 1 && (
-            <TextField select label="Kasa" value={adapter} disabled={test.isPending || create.isPending} onChange={(e) => {
+            <TextField select label={translate('Kasa')} value={adapter} disabled={test.isPending || create.isPending} onChange={(e) => {
               test.reset(); create.reset(); setApiKey(''); setClientId(''); setClientSecret('');
               setMode('KEY'); setStartFrom(''); setAdapter(e.target.value);
             }}>
@@ -575,57 +575,57 @@ function ConnectDialog({ adapters, businesses, branches, onClose, setupBranch }:
               ))}
             </TextField>
           )}
-          <TextField select label="İşletme" value={businessId} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setBusinessId(e.target.value); }}>
+          <TextField select label={translate('İşletme')} value={businessId} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setBusinessId(e.target.value); }}>
             {businesses.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
               </MenuItem>
             ))}
           </TextField>
-          <TextField select label="Şube" value={branchId} disabled={!businessId || test.isPending || create.isPending} onChange={(e) => { test.reset(); setBranchId(e.target.value); }} helperText="Bu bağlantıdan gelen bütün satışlar bu şubeye yazılır.">
+          <TextField select label={translate('Şube')} value={branchId} disabled={!businessId || test.isPending || create.isPending} onChange={(e) => { test.reset(); setBranchId(e.target.value); }} helperText={translate('Bu bağlantıdan gelen bütün satışlar bu şubeye yazılır.')}>
             {open.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
               </MenuItem>
             ))}
           </TextField>
-          <TextField label="Ad (isteğe bağlı)" value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} />
+          <TextField label={translate('Ad (isteğe bağlı)')} value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} />
           {!history && <RadioGroup row value={mode} onChange={(e) => setMode(e.target.value as 'KEY' | 'CLIENT')}>
-            <FormControlLabel value="KEY" control={<Radio />} label="Anahtarla bağlan" />
-            <FormControlLabel value="CLIENT" control={<Radio />} label="İstemci kimliğiyle bağlan" />
+            <FormControlLabel value="KEY" control={<Radio />} label={translate('Anahtarla bağlan')} />
+            <FormControlLabel value="CLIENT" control={<Radio />} label={translate('İstemci kimliğiyle bağlan')} />
           </RadioGroup>}
           {mode === 'KEY' ? (
-            <TextField label="API anahtarı" value={apiKey} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setApiKey(e.target.value); }} type="password" autoComplete="off" helperText="Kasa panelinizdeki API bölümünden alınır. Şifreli saklanır, bir daha gösterilmez." />
+            <TextField label={translate('API anahtarı')} value={apiKey} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setApiKey(e.target.value); }} type="password" autoComplete="off" helperText={translate('Kasa panelinizdeki API bölümünden alınır. Şifreli saklanır, bir daha gösterilmez.')} />
           ) : (
             <>
-              <TextField label="İstemci kimliği" value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" />
-              <TextField label="İstemci sırrı" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} type="password" autoComplete="off" />
+              <TextField label={translate('İstemci kimliği')} value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" />
+              <TextField label={translate('İstemci sırrı')} value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} type="password" autoComplete="off" />
             </>
           )}
           {history ? (
             <>
-              <TextField label="GoPOS şube kimliği (storeGoId)" value={storeGoId} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setStoreGoId(e.target.value.trim()); }}
-                helperText="Anahtarın bağlı olduğu şube kontrol edilir. Eşleşmezse satışlar alınmaz." />
+              <TextField label={translate('GoPOS şube kimliği (storeGoId)')} value={storeGoId} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setStoreGoId(e.target.value.trim()); }}
+                helperText={translate('Anahtarın bağlı olduğu şube kontrol edilir. Eşleşmezse satışlar alınmaz.')} />
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                <TextField fullWidth label="İlk gün" type="date" value={startFrom} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setStartFrom(e.target.value); }} InputLabelProps={{ shrink: true }} />
-                <TextField fullWidth label="Son gün" type="date" value={endDate} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setEndDate(e.target.value); }} InputLabelProps={{ shrink: true }} inputProps={{ min: startFrom }} />
+                <TextField fullWidth label={translate('İlk gün')} type="date" value={startFrom} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setStartFrom(e.target.value); }} InputLabelProps={{ shrink: true }} />
+                <TextField fullWidth label={translate('Son gün|aralık')} type="date" value={endDate} disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setEndDate(e.target.value); }} InputLabelProps={{ shrink: true }} inputProps={{ min: startFrom }} />
               </Stack>
-              <Alert severity="warning">Önizleme yalnız ilk iş gününü kontrol eder. Önce kapanmış tek bir gün seçin. Satış, iade, iptal ve net tutarı GoPOS gün sonuyla karşılaştırın. Gece yarısından sonra kapanan şubede kapanış saatine kadar olan fişler önceki güne girer. İki tarih de dahildir. Satışlar raporlara girer. Yeni sipariş, tahsilat veya mutfak fişi oluşmaz.</Alert>
+              <Alert severity="warning">{translate('Önizleme yalnız ilk iş gününü kontrol eder. Önce kapanmış tek bir gün seçin. Satış, iade, iptal ve net tutarı GoPOS gün sonuyla karşılaştırın. Gece yarısından sonra kapanan şubede kapanış saatine kadar olan fişler önceki güne girer. İki tarih de dahildir. Satışlar raporlara girer. Yeni sipariş, tahsilat veya mutfak fişi oluşmaz.')}</Alert>
             </>
           ) : <>
-          <TextField label="Kasadaki şube kimliği (isteğe bağlı)" value={restaurantId} onChange={(e) => setRestaurantId(e.target.value)} helperText="Kasa hesabınızda birden çok şube varsa bu şubenin kimliği. Bağlantıyı denediğinizde liste görünür." />
+          <TextField label={translate('Kasadaki şube kimliği (isteğe bağlı)')} value={restaurantId} onChange={(e) => setRestaurantId(e.target.value)} helperText={translate('Kasa hesabınızda birden çok şube varsa bu şubenin kimliği. Bağlantıyı denediğinizde liste görünür.')} />
           <TextField
-            label="Şu tarihten itibaren al (isteğe bağlı)"
+            label={translate('Şu tarihten itibaren al (isteğe bağlı)')}
             type="date"
             value={startFrom}
             disabled={test.isPending || create.isPending} onChange={(e) => { test.reset(); setStartFrom(e.target.value); }}
             InputLabelProps={{ shrink: true }}
-            helperText="Boş bırakırsanız son 24 saatten başlar. Geçmişi almak daha çok istek harcar."
+            helperText={translate('Boş bırakırsanız son 24 saatten başlar. Geçmişi almak daha çok istek harcar.')}
           />
-          <TextField select label="Çekme sıklığı" value={every} onChange={(e) => setEvery(Number(e.target.value))}>
+          <TextField select label={translate('Çekme sıklığı')} value={every} onChange={(e) => setEvery(Number(e.target.value))}>
             {SYNC_CHOICES.map((m) => (
               <MenuItem key={m} value={m}>
-                {minutesText(m)}da bir
+                {translate('{sure}da bir', { sure: minutesText(m) })}
               </MenuItem>
             ))}
           </TextField>
@@ -633,12 +633,12 @@ function ConnectDialog({ adapters, businesses, branches, onClose, setupBranch }:
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="outlined" onClick={() => test.mutate()} disabled={!ready || test.isPending || create.isPending}>
-          {test.isPending ? 'Deneniyor…' : 'Bağlantıyı dene'}
+          {test.isPending ? translate('Deneniyor…') : translate('Bağlantıyı dene')}
         </Button>
         <Button variant="contained" onClick={() => create.mutate(undefined, { onSuccess: onClose })} disabled={!ready || create.isPending || test.isPending || (history && !test.isSuccess)}>
-          {history ? 'Aktarımı başlat' : 'Bağla'}
+          {history ? translate('Aktarımı başlat') : translate('Bağla')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -666,35 +666,35 @@ function MappingsTab({ sources, sourceId, onSource }: { sources: PosSource[]; so
   });
   const rescan = useAccountMutation<void, { filledRows: number; remaining: boolean; newValues: number }>((a) => a.post(`/pos-hub/sources/${selected!.id}/rescan`), HUB_KEYS);
 
-  if (!selected) return <EmptyState title="Eşlenecek kaynak yok" text="Önce bir kasa bağlayın ya da satış kaynağı ekleyin. Kasadan gelen ürün, kategori, KDV, ödeme ve garson adları burada listelenir." />;
+  if (!selected) return <EmptyState title={translate('Eşlenecek kaynak yok')} text={translate('Önce bir kasa bağlayın ya da satış kaynağı ekleyin. Kasadan gelen ürün, kategori, KDV, ödeme ve garson adları burada listelenir.')} />;
 
   return (
     <Stack spacing={2}>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }}>
-        <TextField select size="small" label="Kaynak" value={selected.id} onChange={(e) => onSource(e.target.value)} sx={{ minWidth: 240 }}>
+        <TextField select size="small" label={translate('Kaynak')} value={selected.id} onChange={(e) => onSource(e.target.value)} sx={{ minWidth: 240 }}>
           {sources.map((s) => (
             <MenuItem key={s.id} value={s.id}>
               {s.name}
-              {unmappedTotal(s) > 0 ? ` (${unmappedTotal(s)} eşlenmemiş)` : ''}
+              {unmappedTotal(s) > 0 ? ' ' + translate('({n} eşlenmemiş)', { n: unmappedTotal(s) }) : ''}
             </MenuItem>
           ))}
         </TextField>
-        <TextField select size="small" label="Tür" value={kind} onChange={(e) => setKind(e.target.value as PosMappingKind | '')} sx={{ minWidth: 160 }}>
-          <MenuItem value="">Hepsi</MenuItem>
+        <TextField select size="small" label={translate('Tür')} value={kind} onChange={(e) => setKind(e.target.value as PosMappingKind | '')} sx={{ minWidth: 160 }}>
+          <MenuItem value="">{translate('Hepsi')}</MenuItem>
           {MAPPING_KINDS.map((k) => (
             <MenuItem key={k} value={k}>
-              {MAPPING_KIND_LABEL[k]}
+              {translate(MAPPING_KIND_LABEL[k])}
             </MenuItem>
           ))}
         </TextField>
-        <TextField size="small" label="Ara" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 180 }} />
-        <FormControlLabel control={<Switch checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} />} label="Yalnızca eşlenmemiş" />
+        <TextField size="small" label={translate('Ara')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 180 }} />
+        <FormControlLabel control={<Switch checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} />} label={translate('Yalnızca eşlenmemiş')} />
         <Box sx={{ flex: 1 }} />
-        <Button onClick={() => setCategoriesOpen(true)}>Kategorileri düzenle</Button>
-        <Tooltip title="Eski satışlardaki adları yeniden okur ve yeni eşlemeleri geçmiş satışlara da uygular.">
+        <Button onClick={() => setCategoriesOpen(true)}>{translate('Kategorileri düzenle')}</Button>
+        <Tooltip title={translate('Eski satışlardaki adları yeniden okur ve yeni eşlemeleri geçmiş satışlara da uygular.')}>
           <span>
             <Button variant="outlined" onClick={() => rescan.mutate()} disabled={rescan.isPending}>
-              {rescan.isPending ? 'Taranıyor…' : 'Geçmişi yeniden tara'}
+              {rescan.isPending ? translate('Taranıyor…') : translate('Geçmişi yeniden tara')}
             </Button>
           </span>
         </Tooltip>
@@ -702,15 +702,15 @@ function MappingsTab({ sources, sourceId, onSource }: { sources: PosSource[]; so
       <ErrorAlert error={list.error ?? rescan.error} />
       {rescan.data && (
         <Alert severity="success" onClose={() => rescan.reset()}>
-          {rescan.data.newValues > 0 ? `${rescan.data.newValues} yeni ad bulundu.` : 'Yeni ad bulunmadı.'}
-          {rescan.data.remaining && ' Çok satış var; kalanı için bir kez daha tarayın.'}
+          {rescan.data.newValues > 0 ? translate('{n} yeni ad bulundu.', { n: rescan.data.newValues }) : translate('Yeni ad bulunmadı.')}
+          {rescan.data.remaining && ' ' + translate('Çok satış var; kalanı için bir kez daha tarayın.')}
         </Alert>
       )}
       {list.isPending && <Loading />}
       {list.data && list.data.items.length === 0 && (
         <EmptyState
-          title={onlyMissing ? 'Eşlenmemiş kayıt yok' : 'Henüz kayıt yok'}
-          text={onlyMissing ? 'Bu kaynaktan gelen bütün adların bizde karşılığı var.' : 'Kasadan satış geldikçe ürün, kategori, KDV, ödeme ve garson adları burada görünür.'}
+          title={onlyMissing ? translate('Eşlenmemiş kayıt yok') : translate('Henüz kayıt yok')}
+          text={onlyMissing ? translate('Bu kaynaktan gelen bütün adların bizde karşılığı var.') : translate('Kasadan satış geldikçe ürün, kategori, KDV, ödeme ve garson adları burada görünür.')}
         />
       )}
       {list.data && list.data.items.length > 0 && <MappingTable data={list.data} sourceId={selected.id} />}
@@ -722,14 +722,14 @@ function MappingsTab({ sources, sourceId, onSource }: { sources: PosSource[]; so
 function MappingTable({ data, sourceId }: { data: PosMappingList; sourceId: string }) {
   return (
     <TableContainer>
-      <Table size="small" aria-label="Eşlemeler">
+      <Table size="small" aria-label={translate('Eşlemeler')}>
         <TableHead>
           <TableRow>
-            <TableCell>Kasadaki ad</TableCell>
-            <TableCell>Tür</TableCell>
-            <TableCell align="right">Görülme</TableCell>
-            <TableCell sx={{ minWidth: 240 }}>Bizdeki karşılığı</TableCell>
-            <TableCell align="right">Yoksay</TableCell>
+            <TableCell>{translate('Kasadaki ad')}</TableCell>
+            <TableCell>{translate('Tür')}</TableCell>
+            <TableCell align="right">{translate('Görülme')}</TableCell>
+            <TableCell sx={{ minWidth: 240 }}>{translate('Bizdeki karşılığı')}</TableCell>
+            <TableCell align="right">{translate('Yoksay')}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -752,12 +752,12 @@ function MappingRow({ item: m, data, sourceId }: { item: PosMappingItem; data: P
         select
         size="small"
         fullWidth
-        label="Kategori"
+        label={translate('Kategori')}
         value={m.categoryId ?? ''}
         onChange={(e) => set({ categoryId: e.target.value || null })}
-        helperText={!m.categoryId && m.target.via ? `Kasadaki "${m.target.via}" kategorisinden: ${m.target.label}` : undefined}
+        helperText={!m.categoryId && m.target.via ? translate('Kasadaki "{kategori}" kategorisinden: {hedef}', { kategori: m.target.via ?? '', hedef: m.target.label ?? '' }) : undefined}
       >
-        <MenuItem value="">{m.kind === 'PRODUCT' ? 'Kasadaki kategorisine göre' : 'Seçilmedi'}</MenuItem>
+        <MenuItem value="">{m.kind === 'PRODUCT' ? translate('Kasadaki kategorisine göre') : translate('Seçilmedi')}</MenuItem>
         {data.categories.map((c) => (
           <MenuItem key={c.id} value={c.id}>
             {c.name}
@@ -768,21 +768,21 @@ function MappingRow({ item: m, data, sourceId }: { item: PosMappingItem; data: P
   } else if (m.kind === 'TAX') {
     const choices = m.taxRate !== null && !TAX_CHOICES.includes(m.taxRate) ? [...TAX_CHOICES, m.taxRate] : TAX_CHOICES;
     editor = (
-      <TextField select size="small" fullWidth label="KDV oranı" value={m.taxRate === null ? '' : String(m.taxRate)} onChange={(e) => set({ taxRate: e.target.value === '' ? null : Number(e.target.value) })}>
-        <MenuItem value="">Seçilmedi</MenuItem>
+      <TextField select size="small" fullWidth label={translate('KDV oranı')} value={m.taxRate === null ? '' : String(m.taxRate)} onChange={(e) => set({ taxRate: e.target.value === '' ? null : Number(e.target.value) })}>
+        <MenuItem value="">{translate('Seçilmedi')}</MenuItem>
         {choices.map((r) => (
           <MenuItem key={r} value={String(r)}>
-            %{r.toLocaleString('tr-TR')}
+            %{fmtNumber(r, 3)}
           </MenuItem>
         ))}
       </TextField>
     );
   } else if (m.kind === 'PAYMENT') {
     editor = (
-      <TextField select size="small" fullWidth label="Ödeme türü" value={m.paymentMethod ?? ''} onChange={(e) => set({ paymentMethod: e.target.value as PaymentKey })}>
+      <TextField select size="small" fullWidth label={translate('Ödeme türü')} value={m.paymentMethod ?? ''} onChange={(e) => set({ paymentMethod: e.target.value as PaymentKey })}>
         {m.paymentMethod === null && (
           <MenuItem value="" disabled>
-            Seçilmedi
+            {translate('Seçilmedi')}
           </MenuItem>
         )}
         {data.paymentMethods.map((p) => (
@@ -793,19 +793,19 @@ function MappingRow({ item: m, data, sourceId }: { item: PosMappingItem; data: P
       </TextField>
     );
   } else if (m.kind === 'STAFF') {
-    const members = m.membershipId && !data.members.some((x) => x.id === m.membershipId) ? [...data.members, { id: m.membershipId, name: m.target.label ?? 'Ayrılmış kişi' }] : data.members;
+    const members = m.membershipId && !data.members.some((x) => x.id === m.membershipId) ? [...data.members, { id: m.membershipId, name: m.target.label ?? translate('Ayrılmış kişi') }] : data.members;
     editor = (
       <Stack spacing={0.5}>
         <TextField
           select
           size="small"
           fullWidth
-          label="Personel"
+          label={translate('Personel')}
           value={m.membershipId ?? ''}
           onChange={(e) => set({ membershipId: e.target.value || null })}
-          helperText={m.memberDisabled ? 'Bu kişi artık aktif değil.' : undefined}
+          helperText={m.memberDisabled ? translate('Bu kişi artık aktif değil.') : undefined}
         >
-          <MenuItem value="">Seçilmedi</MenuItem>
+          <MenuItem value="">{translate('Seçilmedi')}</MenuItem>
           {members.map((p) => (
             <MenuItem key={p.id} value={p.id}>
               {p.name}
@@ -814,7 +814,7 @@ function MappingRow({ item: m, data, sourceId }: { item: PosMappingItem; data: P
         </TextField>
         {m.suggestion && (
           <Button size="small" sx={{ alignSelf: 'flex-start' }} onClick={() => set({ membershipId: m.suggestion!.id })}>
-            {m.suggestion.name} olarak eşle
+            {translate('{ad} olarak eşle', { ad: m.suggestion.name })}
           </Button>
         )}
       </Stack>
@@ -828,7 +828,7 @@ function MappingRow({ item: m, data, sourceId }: { item: PosMappingItem; data: P
         </Typography>
         {m.auto && m.mapped && (
           <Typography variant="caption" color="text.secondary">
-            Otomatik eşlendi
+            {translate('Otomatik eşlendi')}
           </Typography>
         )}
         {save.error && (
@@ -837,15 +837,15 @@ function MappingRow({ item: m, data, sourceId }: { item: PosMappingItem; data: P
           </Typography>
         )}
       </TableCell>
-      <TableCell>{MAPPING_KIND_LABEL[m.kind]}</TableCell>
-      <TableCell align="right">{m.seenCount.toLocaleString('tr-TR')}</TableCell>
-      <TableCell>{m.ignored ? <Typography variant="body2" color="text.secondary">Yoksayılıyor</Typography> : editor}</TableCell>
+      <TableCell>{translate(MAPPING_KIND_LABEL[m.kind])}</TableCell>
+      <TableCell align="right">{fmtNumber(m.seenCount, 3)}</TableCell>
+      <TableCell>{m.ignored ? <Typography variant="body2" color="text.secondary">{translate('Yoksayılıyor')}</Typography> : editor}</TableCell>
       <TableCell align="right">
         <Switch
           size="small"
           checked={m.ignored}
           onChange={(e) => set({ ignored: e.target.checked })}
-          inputProps={{ 'aria-label': `${m.externalLabel} yoksay` }}
+          inputProps={{ 'aria-label': translate('{ad} yoksay', { ad: m.externalLabel }) }}
           disabled={save.isPending}
         />
       </TableCell>
@@ -870,15 +870,15 @@ function CategoriesDialog({ businessId, onClose }: { businessId: string; onClose
 
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Kategoriler</DialogTitle>
+      <DialogTitle>{translate('Kategoriler')}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Raporlarda kullanılacak kategoriler. Kasadaki kategori ve ürünleri bunlara bağlarsınız; kasadaki adla aynı olanlar kendiliğinden bağlanır.
+          {translate('Raporlarda kullanılacak kategoriler. Kasadaki kategori ve ürünleri bunlara bağlarsınız; kasadaki adla aynı olanlar kendiliğinden bağlanır.')}
         </Typography>
         <ErrorAlert error={list.error ?? create.error ?? archive.error ?? rename.error} />
         {create.data && create.data.autoLinked > 0 && (
           <Alert severity="success" sx={{ mb: 2 }} onClose={() => create.reset()}>
-            Kasadaki aynı adlı {create.data.autoLinked} kategori bağlandı.
+            {translate('Kasadaki aynı adlı {n} kategori bağlandı.', { n: create.data.autoLinked })}
           </Alert>
         )}
         <Stack
@@ -890,9 +890,9 @@ function CategoriesDialog({ businessId, onClose }: { businessId: string; onClose
             if (name.trim()) create.mutate(undefined, { onSuccess: () => setName('') });
           }}
         >
-          <TextField size="small" label="Yeni kategori" value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} fullWidth />
+          <TextField size="small" label={translate('Yeni kategori')} value={name} onChange={(e) => setName(e.target.value)} inputProps={{ maxLength: 80 }} fullWidth />
           <Button type="submit" variant="contained" disabled={!name.trim() || create.isPending}>
-            Ekle
+            {translate('Ekle')}
           </Button>
         </Stack>
         {list.isPending && <Loading />}
@@ -903,32 +903,32 @@ function CategoriesDialog({ businessId, onClose }: { businessId: string; onClose
                 size="small"
                 fullWidth
                 defaultValue={c.name}
-                inputProps={{ 'aria-label': `${c.name} adı`, maxLength: 80 }}
+                inputProps={{ 'aria-label': translate('{name} adı', { name: c.name }), maxLength: 80 }}
                 onBlur={(e) => {
                   const v = e.target.value.trim();
                   if (v && v !== c.name) rename.mutate({ id: c.id, name: v });
                 }}
               />
-              <IconButton aria-label={`${c.name} kategorisini kaldır`} onClick={() => setArchiving(c)}>
+              <IconButton aria-label={translate('{name} kategorisini kaldır', { name: c.name })} onClick={() => setArchiving(c)}>
                 <DeleteIcon fontSize="small" />
               </IconButton>
             </Stack>
           ))}
           {list.data?.length === 0 && (
             <Typography variant="body2" color="text.secondary">
-              Henüz kategori yok.
+              {translate('Henüz kategori yok.')}
             </Typography>
           )}
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
       </DialogActions>
       <ConfirmDialog
         open={!!archiving}
-        title="Kategori kaldırılsın mı?"
-        text={`"${archiving?.name ?? ''}" listeden kalkar ve ona bağlı kasa adlarının eşlemesi boşalır. Geçmiş satışlar silinmez.`}
-        confirmLabel="Kaldır"
+        title={translate('Kategori kaldırılsın mı?')}
+        text={translate('"{ad}" listeden kalkar ve ona bağlı kasa adlarının eşlemesi boşalır. Geçmiş satışlar silinmez.', { ad: archiving?.name ?? '' })}
+        confirmLabel={translate('Kaldır')}
         danger
         busy={archive.isPending}
         error={archive.error}
@@ -991,10 +991,10 @@ function ReconcileTab({ sources, branches, day, branchId: initialBranch }: { sou
   return (
     <Stack spacing={3}>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }}>
-        <TextField size="small" type="date" label="Başlangıç" value={from} onChange={(e) => setFrom(e.target.value)} InputLabelProps={{ shrink: true }} />
-        <TextField size="small" type="date" label="Bitiş" value={to} onChange={(e) => setTo(e.target.value)} InputLabelProps={{ shrink: true }} error={!rangeOk} />
-        <TextField select size="small" label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200 }}>
-          <MenuItem value="">Bütün şubeler</MenuItem>
+        <TextField size="small" type="date" label={translate('Başlangıç')} value={from} onChange={(e) => setFrom(e.target.value)} InputLabelProps={{ shrink: true }} />
+        <TextField size="small" type="date" label={translate('Bitiş')} value={to} onChange={(e) => setTo(e.target.value)} InputLabelProps={{ shrink: true }} error={!rangeOk} />
+        <TextField select size="small" label={translate('Şube')} value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200 }}>
+          <MenuItem value="">{translate('Bütün şubeler')}</MenuItem>
           {openBranches.map((b) => (
             <MenuItem key={b.id} value={b.id}>
               {b.name}
@@ -1003,45 +1003,45 @@ function ReconcileTab({ sources, branches, day, branchId: initialBranch }: { sou
         </TextField>
         <Box sx={{ flex: 1 }} />
         <Button variant="contained" onClick={() => setEntering(true)} disabled={!openBranches.length}>
-          Z raporu gir
+          {translate('Z raporu gir')}
         </Button>
       </Stack>
-      {!rangeOk && <Alert severity="warning">Başlangıç bitişten sonra olamaz.</Alert>}
+      {!rangeOk && <Alert severity="warning">{translate('Başlangıç bitişten sonra olamaz.')}</Alert>}
 
       <SectionCard
-        title="Gün sonu raporları"
-        subtitle="Kasanın Z raporundaki toplam ile buraya gelen satışların toplamı. Kasa Z raporunu kendisi gönderiyorsa burada kendiliğinden görünür; göndermiyorsa elle girebilirsiniz."
-        action={groups.length > 0 ? <StatusBadge status={mismatched.length ? 'critical' : 'ahead'} label={mismatched.length ? `${mismatched.length} gün tutmuyor` : 'Hepsi tutuyor'} /> : undefined}
+        title={translate('Gün sonu raporları')}
+        subtitle={translate('Kasanın Z raporundaki toplam ile buraya gelen satışların toplamı. Kasa Z raporunu kendisi gönderiyorsa burada kendiliğinden görünür; göndermiyorsa elle girebilirsiniz.')}
+        action={groups.length > 0 ? <StatusBadge status={mismatched.length ? 'critical' : 'ahead'} label={mismatched.length ? translate('{n} gün tutmuyor', { n: mismatched.length }) : translate('Hepsi tutuyor')} /> : undefined}
       >
         <ErrorAlert error={closes.error ?? remove.error} />
         {closes.isPending && rangeOk && <Loading />}
         {closes.data && groups.length === 0 && (
           <Typography variant="body2" color="text.secondary">
-            Bu aralıkta gün sonu raporu yok.
+            {translate('Bu aralıkta gün sonu raporu yok.')}
           </Typography>
         )}
         {groups.length > 0 && (
-          <Typography variant="body2" aria-label="Mutabakat özeti" sx={{ mb: 1.5 }}>
+          <Typography variant="body2" aria-label={translate('Mutabakat özeti')} sx={{ mb: 1.5 }}>
             {reconcileText(summary)}
             {worstText(summary) && ` ${worstText(summary)}`}
           </Typography>
         )}
         {missingZ.length > 0 && (
-          <Typography variant="body2" color="warning.main" aria-label="Eksik Z raporları" sx={{ mb: 1.5 }}>
-            Z raporu olmayan gün: {missingZText(missingZ)}. Bu günler karşılaştırılamaz; kasa göndermiyorsa Z raporunu elle girin.
+          <Typography variant="body2" color="warning.main" aria-label={translate('Eksik Z raporları')} sx={{ mb: 1.5 }}>
+            {translate('Z raporu olmayan gün: {gunler}. Bu günler karşılaştırılamaz; kasa göndermiyorsa Z raporunu elle girin.', { gunler: missingZText(missingZ) })}
           </Typography>
         )}
         {groups.length > 0 && (
           <TableContainer>
-            <Table size="small" aria-label="Gün sonu raporları">
+            <Table size="small" aria-label={translate('Gün sonu raporları')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Gün</TableCell>
-                  <TableCell>Şube</TableCell>
-                  <TableCell align="right">Z raporu</TableCell>
-                  <TableCell align="right">Bizdeki</TableCell>
-                  <TableCell align="right">Fark</TableCell>
-                  <TableCell>Durum</TableCell>
+                  <TableCell>{translate('Gün')}</TableCell>
+                  <TableCell>{translate('Şube')}</TableCell>
+                  <TableCell align="right">{translate('Z raporu')}</TableCell>
+                  <TableCell align="right">{translate('Bizdeki')}</TableCell>
+                  <TableCell align="right">{translate('Fark')}</TableCell>
+                  <TableCell>{translate('Durum')}</TableCell>
                   <TableCell />
                 </TableRow>
               </TableHead>
@@ -1061,29 +1061,29 @@ function ReconcileTab({ sources, branches, day, branchId: initialBranch }: { sou
                       {fmtTl(g.zTotal)}
                       {g.zReceipts !== null && (
                         <Typography variant="caption" color="text.secondary" component="div">
-                          {g.zReceipts} fiş
+                          {translate('{n} fiş', { n: g.zReceipts })}
                         </Typography>
                       )}
                     </TableCell>
                     <TableCell align="right">
                       {fmtTl(g.ourTotal)}
                       <Typography variant="caption" color="text.secondary" component="div">
-                        {g.ourReceipts} fiş
+                        {translate('{n} fiş', { n: g.ourReceipts })}
                       </Typography>
                     </TableCell>
                     <TableCell align="right" sx={{ fontWeight: g.status === 'MISMATCH' ? 600 : undefined }}>
                       {fmtSignedTl(g.diff)}
                     </TableCell>
                     <TableCell>
-                      <StatusBadge status={g.status === 'OK' ? 'ahead' : 'critical'} label={g.status === 'OK' ? 'Tutuyor' : 'Tutmuyor'} />
+                      <StatusBadge status={g.status === 'OK' ? 'ahead' : 'critical'} label={g.status === 'OK' ? translate('Tutuyor') : translate('Tutmuyor')} />
                     </TableCell>
                     <TableCell align="right">
                       {g.closes.map((c) => (
                         <Tooltip
                           key={c.id}
-                          title={`${c.zNo ? `Z ${c.zNo} · ` : ''}${fmtTl(c.total)} · ${c.origin === 'MANUAL' ? `${c.enteredByName ?? 'elle'} girdi` : 'kasadan geldi'}`}
+                          title={`${c.zNo ? translate('Z {no}', { no: c.zNo }) + ' · ' : ''}${fmtTl(c.total)} · ${c.origin === 'MANUAL' ? (c.enteredByName ? translate('{kisi} girdi', { kisi: c.enteredByName }) : translate('elle girildi')) : translate('kasadan geldi')}`}
                         >
-                          <IconButton size="small" aria-label={`${fmtDate(g.businessDate)} ${g.branchName} raporunu sil${c.zNo ? ` (Z ${c.zNo})` : ''}`} onClick={() => setRemoving({ id: c.id, text: `${fmtDate(g.businessDate)} ${g.branchName}${c.zNo ? `, Z ${c.zNo}` : ''}` })}>
+                          <IconButton size="small" aria-label={(c.zNo ? translate('{tarih} {sube} raporunu sil (Z {no})', { tarih: fmtDate(g.businessDate), sube: g.branchName, no: c.zNo }) : translate('{tarih} {sube} raporunu sil', { tarih: fmtDate(g.businessDate), sube: g.branchName }))} onClick={() => setRemoving({ id: c.id, text: `${fmtDate(g.businessDate)} ${g.branchName}${c.zNo ? ', ' + translate('Z {no}', { no: c.zNo }) : ''}` })}>
                             <DeleteIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
@@ -1097,19 +1097,19 @@ function ReconcileTab({ sources, branches, day, branchId: initialBranch }: { sou
         )}
         {mismatched.length > 0 && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-            Fark çoğunlukla kasaya geç düşen, iptal edilen ya da eşlenmemiş satışlardan gelir. Aşağıdaki tutarı hatalı fişlere ve o günün satış listesine bakın.
+            {translate('Fark çoğunlukla kasaya geç düşen, iptal edilen ya da eşlenmemiş satışlardan gelir. Aşağıdaki tutarı hatalı fişlere ve o günün satış listesine bakın.')}
           </Typography>
         )}
       </SectionCard>
 
       <SectionCard
-        title="Tutarı hatalı fişler"
-        subtitle="Ödemelerin ya da kalemlerin toplamı fiş toplamını tutmayan fişler."
+        title={translate('Tutarı hatalı fişler')}
+        subtitle={translate('Ödemelerin ya da kalemlerin toplamı fiş toplamını tutmayan fişler.')}
         action={
           posMismatch.data ? (
             <StatusBadge
               status={posMismatch.data.count ? 'critical' : 'ahead'}
-              label={`POS fişleri: ${posMismatch.data.count} hatalı${posMismatch.data.checked !== undefined ? ` / ${posMismatch.data.checked}` : ''}`}
+              label={(posMismatch.data.checked !== undefined ? translate('POS fişleri: {n} hatalı / {toplam}', { n: posMismatch.data.count, toplam: posMismatch.data.checked }) : translate('POS fişleri: {n} hatalı', { n: posMismatch.data.count }))}
             />
           ) : undefined
         }
@@ -1118,21 +1118,21 @@ function ReconcileTab({ sources, branches, day, branchId: initialBranch }: { sou
         {flagged.isPending && rangeOk && <Loading />}
         {flagged.data && flagged.data.items.length === 0 && (
           <Typography variant="body2" color="text.secondary">
-            Bu aralıkta tutarı hatalı fiş yok.
+            {translate('Bu aralıkta tutarı hatalı fiş yok.')}
           </Typography>
         )}
         {flagged.data && flagged.data.items.length > 0 && (
           <TableContainer>
-            <Table size="small" aria-label="Tutarı hatalı fişler">
+            <Table size="small" aria-label={translate('Tutarı hatalı fişler')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Fiş</TableCell>
-                  <TableCell>Zaman</TableCell>
-                  <TableCell>Şube</TableCell>
-                  <TableCell align="right">Fiş toplamı</TableCell>
-                  <TableCell align="right">Ödemeler</TableCell>
-                  <TableCell align="right">Kalemler</TableCell>
-                  <TableCell>Sorun</TableCell>
+                  <TableCell>{translate('Fiş')}</TableCell>
+                  <TableCell>{translate('Zaman')}</TableCell>
+                  <TableCell>{translate('Şube')}</TableCell>
+                  <TableCell align="right">{translate('Fiş toplamı')}</TableCell>
+                  <TableCell align="right">{translate('Ödemeler')}</TableCell>
+                  <TableCell align="right">{translate('Kalemler|belge')}</TableCell>
+                  <TableCell>{translate('Sorun')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -1160,7 +1160,7 @@ function ReconcileTab({ sources, branches, day, branchId: initialBranch }: { sou
         )}
         {flagged.data?.truncated && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            İlk 200 fiş gösteriliyor. Aralığı daraltın.
+            {translate('İlk 200 fiş gösteriliyor. Aralığı daraltın.')}
           </Typography>
         )}
       </SectionCard>
@@ -1168,9 +1168,9 @@ function ReconcileTab({ sources, branches, day, branchId: initialBranch }: { sou
       {entering && <DayCloseDialog sources={sources} branches={openBranches} defaultBranch={branchId} defaultDay={to} onClose={() => setEntering(false)} />}
       <ConfirmDialog
         open={!!removing}
-        title="Gün sonu raporu silinsin mi?"
-        text={`${removing?.text ?? ''} raporu silinir. Satışlar etkilenmez.`}
-        confirmLabel="Sil"
+        title={translate('Gün sonu raporu silinsin mi?')}
+        text={translate('{rapor} raporu silinir. Satışlar etkilenmez.', { rapor: removing?.text ?? '' })}
+        confirmLabel={translate('Sil')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -1221,18 +1221,18 @@ function DayCloseDialog({ sources, branches, defaultBranch, defaultDay, onClose 
 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Z raporu gir</DialogTitle>
+      <DialogTitle>{translate('Z raporu gir')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} />
         {result ? (
           <Alert severity={result.status === 'OK' ? 'success' : 'warning'} sx={{ mt: 1 }}>
             {result.status === 'OK'
-              ? `Tutuyor. Z raporu ${fmtTl(result.zTotal)}, buraya gelen satışlar ${fmtTl(result.ourTotal)}.`
-              : `Tutmuyor: Z raporu ${fmtTl(result.zTotal)}, buraya gelen satışlar ${fmtTl(result.ourTotal)}, fark ${fmtSignedTl(result.diff)}.`}
+              ? translate('Tutuyor. Z raporu {z}, buraya gelen satışlar {bizde}.', { z: fmtTl(result.zTotal), bizde: fmtTl(result.ourTotal) })
+              : translate('Tutmuyor: Z raporu {z}, buraya gelen satışlar {bizde}, fark {fark}.', { z: fmtTl(result.zTotal), bizde: fmtTl(result.ourTotal), fark: fmtSignedTl(result.diff) })}
           </Alert>
         ) : (
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField select label="Şube" value={branchId} onChange={(e) => { setBranchId(e.target.value); setSourceId(''); }}>
+            <TextField select label={translate('Şube')} value={branchId} onChange={(e) => { setBranchId(e.target.value); setSourceId(''); }}>
               {branches.map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.name}
@@ -1240,8 +1240,8 @@ function DayCloseDialog({ sources, branches, defaultBranch, defaultDay, onClose 
               ))}
             </TextField>
             {branchSources.length > 1 && (
-              <TextField select label="Kasa (isteğe bağlı)" value={sourceId} onChange={(e) => setSourceId(e.target.value)} helperText="Şubede birden çok kasa varsa raporun hangisine ait olduğu.">
-                <MenuItem value="">Şubenin bütün satışları</MenuItem>
+              <TextField select label={translate('Kasa (isteğe bağlı)')} value={sourceId} onChange={(e) => setSourceId(e.target.value)} helperText={translate('Şubede birden çok kasa varsa raporun hangisine ait olduğu.')}>
+                <MenuItem value="">{translate('Şubenin bütün satışları')}</MenuItem>
                 {branchSources.map((s) => (
                   <MenuItem key={s.id} value={s.id}>
                     {s.name}
@@ -1249,30 +1249,30 @@ function DayCloseDialog({ sources, branches, defaultBranch, defaultDay, onClose 
                 ))}
               </TextField>
             )}
-            <TextField type="date" label="Gün" value={businessDate} onChange={(e) => setBusinessDate(e.target.value)} InputLabelProps={{ shrink: true }} helperText="Gece yarısından sonra kapanan günlerde açılış günü." />
+            <TextField type="date" label={translate('Gün')} value={businessDate} onChange={(e) => setBusinessDate(e.target.value)} InputLabelProps={{ shrink: true }} helperText={translate('Gece yarısından sonra kapanan günlerde açılış günü.')} />
             <Stack direction="row" spacing={2}>
-              <TextField label="Z no (isteğe bağlı)" value={zNo} onChange={(e) => setZNo(e.target.value)} inputProps={{ maxLength: 40 }} fullWidth />
-              <TextField label="Fiş sayısı (isteğe bağlı)" value={receipts} onChange={(e) => setReceipts(e.target.value)} inputProps={{ inputMode: 'numeric' }} fullWidth />
+              <TextField label={translate('Z no (isteğe bağlı)')} value={zNo} onChange={(e) => setZNo(e.target.value)} inputProps={{ maxLength: 40 }} fullWidth />
+              <TextField label={translate('Fiş sayısı (isteğe bağlı)')} value={receipts} onChange={(e) => setReceipts(e.target.value)} inputProps={{ inputMode: 'numeric' }} fullWidth />
             </Stack>
-            <TextField label="Z toplamı (TL)" value={total} onChange={(e) => setTotal(e.target.value)} error={!!total && totalTl === null} inputProps={{ inputMode: 'decimal' }} />
+            <TextField label={translate('Z toplamı (TL)')} value={total} onChange={(e) => setTotal(e.target.value)} error={!!total && totalTl === null} inputProps={{ inputMode: 'decimal' }} />
             <Stack direction="row" spacing={2}>
-              <TextField label="Nakit (isteğe bağlı)" value={cash} onChange={(e) => setCash(e.target.value)} error={cashTl === null} fullWidth inputProps={{ inputMode: 'decimal' }} />
-              <TextField label="Kart (isteğe bağlı)" value={card} onChange={(e) => setCard(e.target.value)} error={cardTl === null} fullWidth inputProps={{ inputMode: 'decimal' }} />
+              <TextField label={translate('Nakit (isteğe bağlı)')} value={cash} onChange={(e) => setCash(e.target.value)} error={cashTl === null} fullWidth inputProps={{ inputMode: 'decimal' }} />
+              <TextField label={translate('Kart (isteğe bağlı)')} value={card} onChange={(e) => setCard(e.target.value)} error={cardTl === null} fullWidth inputProps={{ inputMode: 'decimal' }} />
             </Stack>
-            <TextField label="Not (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 500 }} multiline minRows={2} />
+            <TextField label={translate('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 500 }} multiline minRows={2} />
           </Stack>
         )}
       </DialogContent>
       <DialogActions>
         {result ? (
           <Button variant="contained" onClick={onClose}>
-            Kapat
+            {translate('Kapat')}
           </Button>
         ) : (
           <>
-            <Button onClick={onClose}>Vazgeç</Button>
+            <Button onClick={onClose}>{translate('Vazgeç')}</Button>
             <Button variant="contained" onClick={() => save.mutate()} disabled={!valid || save.isPending}>
-              Kaydet ve karşılaştır
+              {translate('Kaydet ve karşılaştır')}
             </Button>
           </>
         )}

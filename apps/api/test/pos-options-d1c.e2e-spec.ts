@@ -375,6 +375,31 @@ describe('POS-2 geriye dönük (d1c)', () => {
       }
     });
 
+    it('u-rapor-satis (33–35): dönemde hiç seçilmeyen seçenek, ürün × seçenek ve bileşen kartı', async () => {
+      const surup = (await api(A).post('/pos/option-groups').send({ businessId: A.businessId, name: 'Şurup', minSelect: 0, maxSelect: 1, options: [{ name: 'Karamel' }, { name: 'Fındık' }, { name: 'Vanilya' }] }).expect(201)).body.id;
+      const frappe = await item({ name: 'Frappe', price: 9_000 });
+      await api(A).put(`/pos/menu/items/${frappe}/option-groups`).send({ groupIds: [surup] }).expect(200);
+      const g = (await groups()).find((x: any) => x.id === surup);
+      let t = await open();
+      t = (await cmd(T(), t, { type: 'ADD_ITEM', menuItemId: frappe, options: [{ optionId: g.options.find((o: any) => o.name === 'Karamel').id }] })).ticket;
+      await cmd(T(), t, { type: 'PAY', paymentMethodId: cash.id, tendered: t.total });
+      const opt = await report('option-sales', { ...range, q: 'Şurup' });
+      const idle = opt.sections.find((x: any) => x.title.startsWith('Dönemde hiç seçilmeyen'));
+      expect(idle.rows.map((r: any) => r.option).sort()).toEqual(['Fındık', 'Vanilya']);
+      expect(idle.rows[0]).toMatchObject({ group: 'Şurup', products: 1 });
+      expect(opt.cards.find((c: any) => c.key === 'idle')).toMatchObject({ value: 2 });
+      // Hiçbir ürüne bağlı olmayan grubun seçeneği aday değildir.
+      expect((await report('option-sales', { ...range, q: 'Boşta' })).sections[0].rows).toEqual([]);
+      const prod = await report('product-options', { ...range, q: 'Frappe' });
+      expect(prod.sections[0].rows.map((r: any) => `${r.product}/${r.option}`).sort()).toEqual(['Frappe/Fındık', 'Frappe/Vanilya']);
+      expect(prod.cards.find((c: any) => c.key === 'idle')).toMatchObject({ value: 2 });
+      const set = await report('set-components', range);
+      expect(set.cards.find((c: any) => c.key === 'idle')).toMatchObject({ label: 'Dönemde hiç seçilmeyen' });
+      expect(set.sections[0].columns.map((c: any) => c.key)).toEqual(['menu', 'slot', 'component']);
+      // Başka hesabın tanımları karışmaz.
+      expect((await api(B, B).get('/sales-reports/option-sales').query(range).expect(200)).body.sections[0].rows).toEqual([]);
+    });
+
     it('arşivlenen grup geçmiş satışta korunur, etkin süzgecinde gizlenir', async () => {
       await api(A).patch(`/pos/option-groups/${ids.sut}`).send({ archived: true }).expect(200);
       for (const slug of ['option-sales', 'option-groups', 'product-options']) {

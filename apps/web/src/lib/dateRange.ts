@@ -4,19 +4,22 @@
  * sunucuda da aynı adlarla çözülür (apps/api/src/overview/period-range.ts).
  */
 import { addDays, dayKey, fmtDate, startOfWeek } from './format';
+import { t, tx } from '../i18n';
 
-export type RangePreset = 'today' | 'yesterday' | 'thisWeek' | 'lastWeek' | 'thisMonth' | 'lastMonth' | 'last7' | 'last30' | 'custom';
+export type RangePreset = 'today' | 'yesterday' | 'thisWeek' | 'lastWeek' | 'thisMonth' | 'lastMonth' | 'last7' | 'last30' | 'last60' | 'last90' | 'custom';
 
 export const RANGE_PRESET_LABEL: Record<RangePreset, string> = {
-  today: 'Bugün',
-  yesterday: 'Dün',
-  thisWeek: 'Bu hafta',
-  lastWeek: 'Geçen hafta',
-  thisMonth: 'Bu ay',
-  lastMonth: 'Geçen ay',
-  last7: 'Son 7 gün',
-  last30: 'Son 30 gün',
-  custom: 'Özel aralık',
+  today: tx('Bugün'),
+  yesterday: tx('Dün'),
+  thisWeek: tx('Bu hafta'),
+  lastWeek: tx('Geçen hafta'),
+  thisMonth: tx('Bu ay'),
+  lastMonth: tx('Geçen ay'),
+  last7: tx('Son 7 gün'),
+  last30: tx('Son 30 gün'),
+  last60: tx('Son 60 gün'),
+  last90: tx('Son 90 gün'),
+  custom: tx('Özel aralık'),
 };
 
 export interface DayRange {
@@ -61,6 +64,10 @@ export function presetRange(preset: Exclude<RangePreset, 'custom'>, now = new Da
       return { from: dayKey(addDays(today, -6)), to: dayKey(today) };
     case 'last30':
       return { from: dayKey(addDays(today, -29)), to: dayKey(today) };
+    case 'last60':
+      return { from: dayKey(addDays(today, -59)), to: dayKey(today) };
+    case 'last90':
+      return { from: dayKey(addDays(today, -89)), to: dayKey(today) };
   }
 }
 
@@ -84,10 +91,10 @@ export function rangeText(r: DayRange): string {
  * Hata yoksa null; varsa ekranda gösterilecek cümle.
  */
 export function rangeError(r: DayRange, maxDays?: number, maxDay?: string): string | null {
-  if (!isDay(r.from) || !isDay(r.to)) return 'Başlangıç ve bitiş gününü seçin.';
-  if (r.from > r.to) return 'Başlangıç günü bitiş gününden sonra olamaz.';
-  if (maxDay && r.to > maxDay) return `En geç ${fmtDate(maxDay)} seçilebilir.`;
-  if (maxDays && daysInRange(r) > maxDays) return `En fazla ${maxDays} günlük aralık seçilebilir. Daha uzun dönemler için raporları kullanın.`;
+  if (!isDay(r.from) || !isDay(r.to)) return t('Başlangıç ve bitiş gününü seçin.');
+  if (r.from > r.to) return t('Başlangıç günü bitiş gününden sonra olamaz.');
+  if (maxDay && r.to > maxDay) return t('En geç {tarih} seçilebilir.', { tarih: fmtDate(maxDay) });
+  if (maxDays && daysInRange(r) > maxDays) return t('En fazla {maxDays} günlük aralık seçilebilir. Daha uzun dönemler için raporları kullanın.', { maxDays });
   return null;
 }
 

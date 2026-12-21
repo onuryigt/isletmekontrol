@@ -37,12 +37,15 @@ import { SHIFT_TEMPLATE_INVALIDATE, useAccountMutation, useBranches, useBranchSt
 import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess } from '../../lib/session';
 import { Meter, StatTile, StatusBadge } from '../../components/ui';
+import { HistoryTemplateDialog } from './ShiftHistoryTemplate';
 import { BranchSelect } from './BranchFilter';
 import { Row as TableRow, SimpleTable } from './SalesInsights';
 import { busiestDay, personLoads, slotHours, templateWarnings, weekLoad, WEEKLY_LIMIT_H } from './templateInsights';
+import { DraftOutcome, type WriteTarget, WriteTargetChoice } from './ShiftDraftTarget';
+import { t as translate, tx } from '../../i18n';
 
-export const WEEKDAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
-const SHORT_WEEKDAYS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+export const WEEKDAYS = [tx('Pazartesi'), tx('Salı'), tx('Çarşamba'), tx('Perşembe'), tx('Cuma'), tx('Cumartesi'), tx('Pazar')];
+const SHORT_WEEKDAYS = [tx('Pzt'), tx('Sal'), tx('Çar'), tx('Per'), tx('Cum'), tx('Cmt'), tx('Paz')];
 
 type Row = { key: number; weekday: number; start: string; end: string; headcount: number; label: string; membershipId: string };
 let rowKey = 0;
@@ -51,16 +54,16 @@ const newRow = (r: Partial<Row> = {}): Row => ({ key: ++rowKey, weekday: 1, star
 /** Satırlar istemcide denetlenir; sunucu da aynı kuralları uygular. */
 export function templateRowsError(rows: Pick<Row, 'weekday' | 'start' | 'end' | 'headcount' | 'membershipId'>[]): string | null {
   for (const [i, r] of rows.entries()) {
-    const n = `${i + 1}. satır`;
-    if (!r.start || !r.end) return `${n}: başlangıç ve bitiş saatini girin.`;
-    if (r.start === r.end) return `${n}: başlangıç ve bitiş aynı olamaz.`;
-    if (!Number.isInteger(r.headcount) || r.headcount < 1 || r.headcount > 20) return `${n}: kişi sayısı 1 ile 20 arasında olmalı.`;
-    if (r.membershipId && r.headcount !== 1) return `${n}: kişi seçilen satır tek kişiliktir.`;
+    const n = translate('{sira}. satır', { sira: i + 1 });
+    if (!r.start || !r.end) return translate('{n}: başlangıç ve bitiş saatini girin.', { n });
+    if (r.start === r.end) return translate('{n}: başlangıç ve bitiş aynı olamaz.', { n });
+    if (!Number.isInteger(r.headcount) || r.headcount < 1 || r.headcount > 20) return translate('{n}: kişi sayısı 1 ile 20 arasında olmalı.', { n });
+    if (r.membershipId && r.headcount !== 1) return translate('{n}: kişi seçilen satır tek kişiliktir.', { n });
   }
   return null;
 }
 
-const slotSummary = (s: { start: string; end: string; overnight?: boolean }) => `${s.start}–${s.end}${s.overnight || s.end <= s.start ? ' (ertesi gün)' : ''}`;
+const slotSummary = (s: { start: string; end: string; overnight?: boolean }) => `${s.start}–${s.end}${s.overnight || s.end <= s.start ? translate(' (ertesi gün)') : ''}`;
 
 export function ShiftTemplatesPage() {
   const { data: access } = useAccess();
@@ -69,6 +72,7 @@ export function ShiftTemplatesPage() {
   const [branchId, setBranchId] = useSharedBranch(branches.data);
   const [editing, setEditing] = useState<ShiftTemplate | 'new' | null>(null);
   const [deleting, setDeleting] = useState<ShiftTemplate | null>(null);
+  const [fromHistory, setFromHistory] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -81,13 +85,18 @@ export function ShiftTemplatesPage() {
   return (
     <>
       <PageHeader
-        title="Vardiya şablonları"
-        subtitle="Haftalık düzeni bir kez kurun, istediğiniz haftaya Vardiya planı sayfasından uygulayın."
+        title={translate('Vardiya şablonları')}
+        subtitle={translate('Haftalık düzeni bir kez kurun, istediğiniz haftaya Vardiya planı sayfasından uygulayın.')}
         action={
           branchId ? (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-              Şablon ekle
-            </Button>
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+              <Button data-tour="c-sablon-gecmis" variant="outlined" onClick={() => setFromHistory(true)}>
+                {translate('Geçmişten üret')}
+              </Button>
+              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+                {translate('Şablon ekle')}
+              </Button>
+            </Stack>
           ) : undefined
         }
       />
@@ -100,23 +109,23 @@ export function ShiftTemplatesPage() {
       {branches.isPending || (branchId && templates.isPending) ? (
         <Loading />
       ) : !branchId ? (
-        <EmptyState title="Şube yok" text="Şablon kurmak için önce bir şube ekleyin." />
+        <EmptyState title={translate('Şube yok')} text={translate('Şablon kurmak için önce bir şube ekleyin.')} />
       ) : (templates.data ?? []).length === 0 ? (
         <EmptyState
-          title="Henüz şablon yok"
-          text='Örneğin "Normal hafta" ve "Yoğun hafta" diye iki şablon kurabilirsiniz. Planladığınız bir haftayı da Vardiya planı sayfasından şablon olarak kaydedebilirsiniz.'
+          title={translate('Henüz şablon yok')}
+          text={translate('Örneğin "Normal hafta" ve "Yoğun hafta" diye iki şablon kurabilirsiniz. Planladığınız bir haftayı da Vardiya planı sayfasından şablon olarak kaydedebilirsiniz.')}
         />
       ) : (
-        <Stack spacing={2}>
+        <Stack spacing={2} data-tour="c-sablon-liste">
           <TemplateTiles templates={templates.data!} />
           {templates.data!.map((t) => (
-            <Card key={t.id} component="section" aria-label={`${t.name} şablonu`}>
+            <Card key={t.id} component="section" aria-label={translate('{name} şablonu', { name: t.name })}>
               <CardContent>
                 <Stack direction="row" justifyContent="space-between" alignItems="baseline" flexWrap="wrap" gap={1}>
                   <Typography variant="h6">{t.name}</Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {t.shiftCount} vardiya · {t.totalHours} sa{t.openCount ? ` · ${t.openCount} açık` : ''}
-                    {t.lastAppliedWeek ? ` · son uygulama ${fmtDate(t.lastAppliedWeek)} haftası` : ''}
+                    {translate('{vardiya} vardiya · {saat} sa', { vardiya: t.shiftCount, saat: t.totalHours })}{t.openCount ? translate(' · {n} açık', { n: t.openCount }) : ''}
+                    {t.lastAppliedWeek ? translate(' · son uygulama {hafta} haftası', { hafta: fmtDate(t.lastAppliedWeek) }) : ''}
                   </Typography>
                 </Stack>
                 {t.note && (
@@ -131,13 +140,13 @@ export function ShiftTemplatesPage() {
                       size="small"
                       variant="outlined"
                       color={s.personActive === false ? 'error' : s.membershipId ? 'primary' : 'default'}
-                      label={`${SHORT_WEEKDAYS[s.weekday - 1]} ${slotSummary(s)} · ${s.personName ?? `${s.headcount} kişi`}${s.label ? ` · ${s.label}` : ''}`}
+                      label={`${translate(SHORT_WEEKDAYS[s.weekday - 1])} ${slotSummary(s)} · ${s.personName ?? translate('{headcount} kişi', { headcount: s.headcount })}${s.label ? ` · ${s.label}` : ''}`}
                     />
                   ))}
                 </Stack>
                 {t.slots.some((s) => s.personActive === false) && (
                   <Typography variant="body2" color="error" sx={{ mt: 1 }}>
-                    Şablondaki bazı kişiler artık çalışmıyor; uygularken o satırlar açık vardiya olur.
+                    {translate('Şablondaki bazı kişiler artık çalışmıyor; uygularken o satırlar açık vardiya olur.')}
                   </Typography>
                 )}
                 <TemplateDepth template={t} />
@@ -145,13 +154,13 @@ export function ShiftTemplatesPage() {
               {t.canManage && (
                 <CardActions>
                   <Button size="small" onClick={() => navigate(`/panel/vardiya?sablon=${t.id}`)}>
-                    Bir haftaya uygula
+                    {translate('Bir haftaya uygula')}
                   </Button>
                   <Button size="small" onClick={() => setEditing(t)}>
-                    Düzenle
+                    {translate('Düzenle')}
                   </Button>
                   <Button size="small" color="error" onClick={() => setDeleting(t)}>
-                    Sil
+                    {translate('Sil')}
                   </Button>
                 </CardActions>
               )}
@@ -159,12 +168,13 @@ export function ShiftTemplatesPage() {
           ))}
         </Stack>
       )}
+      {fromHistory && branchId && <HistoryTemplateDialog branchId={branchId} onClose={() => setFromHistory(false)} />}
       {editing && <TemplateDialog branchId={branchId} template={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!deleting}
-        title="Şablon silinsin mi?"
-        text={`"${deleting?.name ?? ''}" şablonu silinir. Daha önce bu şablonla kurulmuş vardiyalar planda kalır.`}
-        confirmLabel="Sil"
+        title={translate('Şablon silinsin mi?')}
+        text={translate('"{ad}" şablonu silinir. Daha önce bu şablonla kurulmuş vardiyalar planda kalır.', { ad: deleting?.name ?? '' })}
+        confirmLabel={translate('Sil')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -194,7 +204,7 @@ function TemplateDialog({ branchId, template, onClose }: { branchId: string; tem
   const people: StaffPerson[] = useMemo(() => {
     const list = [...(staff.data ?? [])];
     for (const s of template?.slots ?? []) {
-      if (s.membershipId && !list.some((p) => p.membershipId === s.membershipId)) list.push({ membershipId: s.membershipId, fullName: s.personName ?? 'Ayrılan kişi', roleName: '' });
+      if (s.membershipId && !list.some((p) => p.membershipId === s.membershipId)) list.push({ membershipId: s.membershipId, fullName: s.personName ?? translate('Ayrılan kişi'), roleName: '' });
     }
     return list;
   }, [staff.data, template]);
@@ -221,56 +231,56 @@ function TemplateDialog({ branchId, template, onClose }: { branchId: string; tem
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{template ? 'Şablonu düzenle' : 'Yeni vardiya şablonu'}</DialogTitle>
+        <DialogTitle>{template ? translate('Şablonu düzenle') : translate('Yeni vardiya şablonu')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           <Stack spacing={2} sx={{ mt: 1 }}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField
-                label="Şablon adı"
+                label={translate('Şablon adı')}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Örn. Normal hafta"
+                placeholder={translate('Örn. Normal hafta')}
                 error={touched && !name.trim()}
-                helperText={touched && !name.trim() ? 'Bir ad girin.' : ' '}
+                helperText={touched && !name.trim() ? translate('Bir ad girin.') : ' '}
                 sx={{ flex: 1 }}
               />
-              <TextField label="Not (isteğe bağlı)" value={note} onChange={(e) => setNote(e.target.value)} sx={{ flex: 2 }} helperText=" " />
+              <TextField label={translate('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} sx={{ flex: 2 }} helperText=" " />
             </Stack>
             <Typography variant="body2" color="text.secondary">
-              Kişi seçmezseniz satır açık vardiya olarak yayınlanır; personel başvurur, siz seçersiniz. Bitiş başlangıçtan önceyse vardiya ertesi gün biter.
+              {translate('Kişi seçmezseniz satır açık vardiya olarak yayınlanır; personel başvurur, siz seçersiniz. Bitiş başlangıçtan önceyse vardiya ertesi gün biter.')}
             </Typography>
             {rows.map((r, i) => (
-              <Stack key={r.key} direction={{ xs: 'column', md: 'row' }} spacing={1} alignItems={{ md: 'center' }} component="fieldset" aria-label={`${i + 1}. satır`} sx={{ border: 0, p: 0, m: 0 }}>
-                <TextField select size="small" label="Gün" value={r.weekday} onChange={(e) => update(r.key, { weekday: Number(e.target.value) })} sx={{ minWidth: 130 }}>
+              <Stack key={r.key} direction={{ xs: 'column', md: 'row' }} spacing={1} alignItems={{ md: 'center' }} component="fieldset" aria-label={translate('{sira}. satır', { sira: i + 1 })} sx={{ border: 0, p: 0, m: 0 }}>
+                <TextField select size="small" label={translate('Gün')} value={r.weekday} onChange={(e) => update(r.key, { weekday: Number(e.target.value) })} sx={{ minWidth: 130 }}>
                   {WEEKDAYS.map((d, idx) => (
                     <MenuItem key={d} value={idx + 1}>
-                      {d}
+                      {translate(d)}
                     </MenuItem>
                   ))}
                 </TextField>
-                <TextField size="small" type="time" label="Başlangıç" value={r.start} onChange={(e) => update(r.key, { start: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-                <TextField size="small" type="time" label="Bitiş" value={r.end} onChange={(e) => update(r.key, { end: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+                <TextField size="small" type="time" label={translate('Başlangıç')} value={r.start} onChange={(e) => update(r.key, { start: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+                <TextField size="small" type="time" label={translate('Bitiş')} value={r.end} onChange={(e) => update(r.key, { end: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
                 <TextField
                   size="small"
                   type="number"
-                  label="Kişi sayısı"
+                  label={translate('Kişi sayısı')}
                   value={r.headcount}
                   disabled={!!r.membershipId}
                   onChange={(e) => update(r.key, { headcount: Number(e.target.value) })}
                   slotProps={{ htmlInput: { min: 1, max: 20 } }}
                   sx={{ width: 110 }}
                 />
-                <TextField size="small" label="Görev" placeholder="Örn. Kasa" value={r.label} onChange={(e) => update(r.key, { label: e.target.value })} slotProps={{ htmlInput: { maxLength: 40 } }} />
-                <TextField select size="small" label="Kişi" value={r.membershipId} onChange={(e) => update(r.key, { membershipId: e.target.value })} sx={{ minWidth: 170 }}>
-                  <MenuItem value="">Açık vardiya</MenuItem>
+                <TextField size="small" label={translate('Görev')} placeholder={translate('Örn. Kasa')} value={r.label} onChange={(e) => update(r.key, { label: e.target.value })} slotProps={{ htmlInput: { maxLength: 40 } }} />
+                <TextField select size="small" label={translate('Kişi')} value={r.membershipId} onChange={(e) => update(r.key, { membershipId: e.target.value })} sx={{ minWidth: 170 }}>
+                  <MenuItem value="">{translate('Açık vardiya')}</MenuItem>
                   {people.map((p) => (
                     <MenuItem key={p.membershipId} value={p.membershipId}>
                       {p.fullName}
                     </MenuItem>
                   ))}
                 </TextField>
-                <IconButton aria-label={`${i + 1}. satırı sil`} onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}>
+                <IconButton aria-label={translate('{sira}. satırı sil', { sira: i + 1 })} onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}>
                   <DeleteIcon />
                 </IconButton>
               </Stack>
@@ -280,7 +290,7 @@ function TemplateDialog({ branchId, template, onClose }: { branchId: string; tem
                 startIcon={<AddIcon />}
                 onClick={() => setRows((rs) => [...rs, newRow(rs.length ? { ...rs[rs.length - 1], membershipId: '', key: undefined } : {})])}
               >
-                Satır ekle
+                {translate('Satır ekle')}
               </Button>
             </Box>
             <DraftSummary rows={rows} people={people} />
@@ -288,9 +298,9 @@ function TemplateDialog({ branchId, template, onClose }: { branchId: string; tem
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
-            Kaydet
+            {translate('Kaydet')}
           </Button>
         </DialogActions>
       </form>
@@ -313,30 +323,30 @@ function TemplateTiles({ templates }: { templates: ShiftTemplate[] }) {
   return (
     <Grid container spacing={2}>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label="Şablon" value={templates.length} note={stats.neverApplied ? `${stats.neverApplied} tanesi hiç uygulanmadı` : 'Hepsi en az bir kez uygulandı'} />
+        <StatTile label={translate('Şablon')} value={templates.length} note={stats.neverApplied ? translate('{neverApplied} tanesi hiç uygulanmadı', { neverApplied: stats.neverApplied }) : translate('Hepsi en az bir kez uygulandı')} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile
-          label="Son uygulanan"
+          label={translate('Son uygulanan')}
           value={stats.last ? stats.last.name : '—'}
-          note={stats.last ? `${fmtDate(stats.last.lastAppliedWeek!)} haftasına` : 'Henüz bir haftaya uygulanmadı'}
+          note={stats.last ? translate('{fmtDate} haftasına', { fmtDate: fmtDate(stats.last.lastAppliedWeek!) }) : translate('Henüz bir haftaya uygulanmadı')}
         />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile
-          label="Uyarısı olan"
+          label={translate('Uyarısı olan')}
           value={stats.warned}
           trend={stats.warned ? 'bad' : 'good'}
-          change={stats.warned ? 'Kartlarda ayrıntısı var' : undefined}
-          note={stats.warned ? undefined : 'Yasal sınır ve ayrılan kişi sorunu yok'}
+          change={stats.warned ? translate('Kartlarda ayrıntısı var') : undefined}
+          note={stats.warned ? undefined : translate('Yasal sınır ve ayrılan kişi sorunu yok')}
         />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile
-          label="En yüksek kişi saati"
+          label={translate('En yüksek kişi saati')}
           value={stats.top ? `${stats.top.hours} sa` : '—'}
           trend={stats.top && stats.top.hours > WEEKLY_LIMIT_H ? 'bad' : undefined}
-          note={stats.top ? `${stats.top.name}, ${stats.top.template}` : 'Şablonlarda kişi atanmamış'}
+          note={stats.top ? `${stats.top.name}, ${stats.top.template}` : translate('Şablonlarda kişi atanmamış')}
         />
       </Grid>
     </Grid>
@@ -351,29 +361,29 @@ function TemplateDepth({ template: t }: { template: ShiftTemplate }) {
   const maxHours = Math.max(1, ...days.map((d) => d.hours));
   return (
     <Box sx={{ mt: 2 }}>
-      <Box component="ul" aria-label={`${t.name} gün gün`} sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 1 }}>
+      <Box component="ul" aria-label={translate('{name} gün gün', { name: t.name })} sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 1 }}>
         {days.map((d) => (
-          <Box component="li" key={d.weekday} aria-label={`${WEEKDAYS[d.weekday - 1]}: ${d.people} kişi, ${d.hours} sa`} sx={{ minWidth: 0 }}>
+          <Box component="li" key={d.weekday} aria-label={translate('{gun}: {people} kişi, {hours} sa', { gun: translate(WEEKDAYS[d.weekday - 1]), people: d.people, hours: d.hours })} sx={{ minWidth: 0 }}>
             <Typography variant="caption" color="text.secondary" sx={{ fontWeight: peak?.weekday === d.weekday ? 700 : 400 }}>
-              {SHORT_WEEKDAYS[d.weekday - 1]}
+              {translate(SHORT_WEEKDAYS[d.weekday - 1])}
             </Typography>
-            <Meter value={d.hours} max={maxHours} label={`${WEEKDAYS[d.weekday - 1]} yükü`} height={6} />
+            <Meter value={d.hours} max={maxHours} label={translate('{gun} yükü', { gun: translate(WEEKDAYS[d.weekday - 1]) })} height={6} />
             <Typography variant="body2" sx={{ mt: 0.5 }} noWrap>
-              {d.shifts ? `${d.people} kişi` : 'Boş'}
+              {d.shifts ? translate('{people} kişi', { people: d.people }) : translate('Boş')}
             </Typography>
             <Typography variant="caption" color="text.secondary" noWrap component="div">
-              {d.shifts ? `${d.hours} sa${d.open ? ` · ${d.open} açık` : ''}` : '—'}
+              {d.shifts ? `${translate('{saat} sa', { saat: d.hours })}${d.open ? translate(' · {n} açık', { n: d.open }) : ''}` : '—'}
             </Typography>
           </Box>
         ))}
       </Box>
       {peak && (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          En yoğun gün {WEEKDAYS[peak.weekday - 1]}: {peak.people} kişi, {peak.hours} kişi-saat.
+          {translate('En yoğun gün {gun}: {kisi} kişi, {saat} kişi-saat.', { gun: translate(WEEKDAYS[peak.weekday - 1]), kisi: peak.people, saat: peak.hours })}
         </Typography>
       )}
       {warnings.length > 0 && (
-        <Box component="ul" aria-label={`${t.name} uyarıları`} sx={{ m: 0, mt: 1, pl: 2.5 }}>
+        <Box component="ul" aria-label={translate('{name} uyarıları', { name: t.name })} sx={{ m: 0, mt: 1, pl: 2.5 }}>
           {warnings.map((w) => (
             <Typography component="li" variant="body2" color={w.includes('sınır') ? 'error' : 'text.secondary'} key={w}>
               {w}
@@ -383,18 +393,18 @@ function TemplateDepth({ template: t }: { template: ShiftTemplate }) {
       )}
       {people.length > 0 && (
         <Box sx={{ mt: 1.5 }}>
-          <SimpleTable head={['Kişi', 'Gün', 'Haftalık', 'Durum']} label={`${t.name} kişi başı saat`}>
+          <SimpleTable head={[translate('Kişi'), translate('Gün'), translate('Haftalık'), translate('Durum')]} label={translate('{name} kişi başı saat', { name: t.name })}>
             {people.map((p) => (
               <TableRow
                 key={p.membershipId}
                 cells={[
                   p.name,
-                  `${p.days} gün`,
+                  translate('{days} gün', { days: p.days }),
                   `${p.hours} sa`,
                   <StatusBadge
                     key="b"
                     status={!p.active ? 'locked' : p.overWeekly || p.overDaily ? 'critical' : p.hours > WEEKLY_LIMIT_H - 5 ? 'behind' : 'ontrack'}
-                    label={!p.active ? 'Ayrıldı' : p.overWeekly ? '45 sa üstü' : p.overDaily ? 'Günlük 11 sa üstü' : p.hours > WEEKLY_LIMIT_H - 5 ? 'Sınıra yakın' : 'Uygun'}
+                    label={!p.active ? translate('Ayrıldı') : p.overWeekly ? translate('45 sa üstü') : p.overDaily ? translate('Günlük 11 sa üstü') : p.hours > WEEKLY_LIMIT_H - 5 ? translate('Sınıra yakın') : translate('Uygun')}
                   />,
                 ]}
               />
@@ -415,9 +425,9 @@ function DraftSummary({ rows, people }: { rows: Row[]; people: StaffPerson[] }) 
   const warnings = templateWarnings(slots, names).filter((w) => w.includes('sınır'));
   if (!slots.length) return null;
   return (
-    <Box aria-label="Taslak özeti" component="section">
+    <Box aria-label={translate('Taslak özeti')} component="section">
       <Typography variant="body2">
-        Haftada {total} kişi-saat · {slots.length} satır{open ? ` · ${open} kişilik açık vardiya` : ''}
+        {translate('Haftada {saat} kişi-saat · {satir} satır', { saat: total, satir: slots.length })}{open ? translate(' · {open} kişilik açık vardiya', { open }) : ''}
       </Typography>
       {warnings.map((w) => (
         <Alert key={w} severity="warning" sx={{ mt: 1 }}>
@@ -432,9 +442,9 @@ function DraftSummary({ rows, people }: { rows: Row[]; people: StaffPerson[] }) 
 // Vardiya planı sayfasından: şablonu bir haftaya uygula / haftayı şablon yap.
 
 const ACTION_TEXT: Record<ShiftTemplatePlan['items'][number]['action'], string> = {
-  SHIFT: 'Vardiya yazılır',
-  OPEN: 'Açık vardiya',
-  SKIP: 'Atlanır',
+  SHIFT: tx('Vardiya yazılır'),
+  OPEN: tx('Açık vardiya'),
+  SKIP: tx('Atlanır'),
 };
 
 export function ApplyTemplateDialog({
@@ -456,6 +466,9 @@ export function ApplyTemplateDialog({
   const templates = useShiftTemplates(branchId, !copying);
   const [templateId, setTemplateId] = useState(initialTemplateId ?? '');
   const [mode, setMode] = useState<ShiftTemplateMode>('ADD');
+  // Varsayılan: taslağa yaz (yalnız "Üzerine ekle"; açık vardiya yayınlanmaz, bildirim gitmez).
+  const [target, setTarget] = useState<WriteTarget>('draft');
+  const toDraft = target === 'draft';
   const [keep, setKeep] = useState<Set<string>>(new Set());
   const [plan, setPlan] = useState<ShiftTemplatePlan | null>(null);
   const [done, setDone] = useState<ShiftTemplatePlan | null>(null);
@@ -464,11 +477,19 @@ export function ApplyTemplateDialog({
     if (copyFrom) return api.post<ShiftTemplatePlan>('/shift-templates/copy-week/preview', { ...rest, branchId, fromWeek: copyFrom });
     return api.post<ShiftTemplatePlan>(`/shift-templates/${id}/preview`, rest);
   }, []);
-  const apply = useAccountMutation((api, body: { id: string; weekStart: string; mode: ShiftTemplateMode; keepShiftIds: string[]; allowUnavailable: boolean }) => {
-    const { id, ...rest } = body;
-    if (copyFrom) return api.post<ShiftTemplatePlan>('/shift-templates/copy-week/apply', { ...rest, branchId, fromWeek: copyFrom });
-    return api.post<ShiftTemplatePlan>(`/shift-templates/${id}/apply`, rest);
-  }, SHIFT_TEMPLATE_INVALIDATE);
+  const apply = useAccountMutation(
+    (api, body: { id: string; weekStart: string; mode: ShiftTemplateMode; keepShiftIds: string[]; allowUnavailable?: boolean; target?: 'draft' }) => {
+      const { id, ...rest } = body;
+      if (copyFrom) return api.post<ShiftTemplatePlan>('/shift-templates/copy-week/apply', { ...rest, branchId, fromWeek: copyFrom });
+      return api.post<ShiftTemplatePlan>(`/shift-templates/${id}/apply`, rest);
+    },
+    [...SHIFT_TEMPLATE_INVALIDATE, 'shift-drafts'],
+  );
+  const chooseTarget = (t: WriteTarget) => {
+    setTarget(t);
+    // Taslakta mevcut vardiyalar silinmez.
+    if (t === 'draft' && mode === 'REPLACE') setMode('ADD');
+  };
 
   useEffect(() => {
     if (!templateId && templates.data?.length) setTemplateId(templates.data[0].id);
@@ -491,16 +512,37 @@ export function ApplyTemplateDialog({
       return n;
     });
 
+  if (done?.target === 'draft') {
+    return (
+      <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+        <DialogTitle>{copying ? translate('Hafta taslağa kopyalandı') : translate('Şablon taslağa yazıldı')}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5}>
+            <DraftOutcome created={done.drafted ?? 0} skipped={done.draftSkipped ?? []} warnings={done.draftWarnings} unassigned={done.draftUnassigned} />
+            <Typography variant="body2" color="text.secondary">
+              {translate('Taslaklar plandaki hücrelerde kesik çizgiyle görünür. Gözden geçirip "Tümünü onayla" ile yayınlarsınız.')}
+            </Typography>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="contained" onClick={onClose}>
+            {translate('Taslakları göster')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    );
+  }
+
   if (done) {
     return (
       <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-        <DialogTitle>{copying ? 'Hafta kopyalandı' : 'Şablon uygulandı'}</DialogTitle>
+        <DialogTitle>{copying ? translate('Hafta kopyalandı') : translate('Şablon uygulandı')}</DialogTitle>
         <DialogContent>
           <Typography>{appliedText(done)}</Typography>
         </DialogContent>
         <DialogActions>
           <Button variant="contained" onClick={onClose}>
-            Tamam
+            {translate('Tamam')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -514,52 +556,64 @@ export function ApplyTemplateDialog({
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
       <DialogTitle>
-        {copying ? `${fmtDate(copyFrom!)} haftasını kopyala · ${fmtDate(weekStart)} haftasına` : `Şablondan oluştur · ${fmtDate(weekStart)} haftası`}
+        {copying ? translate('{kaynak} haftasını kopyala · {hedef} haftasına', { kaynak: fmtDate(copyFrom!), hedef: fmtDate(weekStart) }) : translate('Şablondan oluştur · {hafta} haftası', { hafta: fmtDate(weekStart) })}
       </DialogTitle>
       <DialogContent>
         <ErrorAlert error={(copying ? null : templates.error) ?? preview.error ?? apply.error} />
         {!copying && templates.isPending ? (
           <Loading />
         ) : !copying && (templates.data ?? []).length === 0 ? (
-          <Typography sx={{ mt: 1 }}>Bu şubede henüz şablon yok. Vardiya şablonları sayfasından ekleyebilir ya da bu haftayı şablon olarak kaydedebilirsiniz.</Typography>
+          <Typography sx={{ mt: 1 }}>{translate('Bu şubede henüz şablon yok. Vardiya şablonları sayfasından ekleyebilir ya da bu haftayı şablon olarak kaydedebilirsiniz.')}</Typography>
         ) : (
           <Stack spacing={2} sx={{ mt: 1 }}>
             {!copying && (
-              <TextField select label="Şablon" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
+              <TextField select label={translate('Şablon')} value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
                 {templates.data!.map((t) => (
                   <MenuItem key={t.id} value={t.id}>
-                    {t.name} ({t.shiftCount} vardiya)
+                    {translate('{ad} ({n} vardiya)', { ad: t.name, n: t.shiftCount })}
                   </MenuItem>
                 ))}
               </TextField>
             )}
-            <RadioGroup aria-label="Haftadaki mevcut vardiyalar" value={mode} onChange={(e) => setMode(e.target.value as ShiftTemplateMode)}>
-              <FormControlLabel value="ADD" control={<Radio />} label={`Üzerine ekle: mevcut vardiyalar kalır, ${copying ? 'kopyalananlar' : 'şablondakiler'} eklenir`} />
-              <FormControlLabel value="REPLACE" control={<Radio />} label="Temizleyip yeniden kur: korunmayan vardiyalar silinir" />
+            <WriteTargetChoice
+              value={target}
+              onChange={chooseTarget}
+              draftHint={translate('Kişili satırlar taslağa yazılır; personel görmez, bildirim gitmez, açık vardiya yayınlanmaz. Mevcut vardiyalara dokunulmaz. Plandaki taslakları "Tümünü onayla" ile yayınlarsınız.')}
+            />
+            <RadioGroup aria-label={translate('Haftadaki mevcut vardiyalar')} value={mode} onChange={(e) => setMode(e.target.value as ShiftTemplateMode)}>
+              <FormControlLabel value="ADD" control={<Radio />} label={(copying ? translate('Üzerine ekle: mevcut vardiyalar kalır, kopyalananlar eklenir') : translate('Üzerine ekle: mevcut vardiyalar kalır, şablondakiler eklenir'))} />
+              <FormControlLabel
+                value="REPLACE"
+                control={<Radio />}
+                disabled={toDraft}
+                label={toDraft ? translate('Temizleyip yeniden kur (yalnız hemen yayınlarken)') : translate('Temizleyip yeniden kur: korunmayan vardiyalar silinir')}
+              />
             </RadioGroup>
             {!plan ? (
-              preview.isPending && <Loading label="Önizleme hazırlanıyor" />
+              preview.isPending && <Loading label={translate('Önizleme hazırlanıyor')} />
             ) : (
               <>
                 <Alert severity={nothing ? 'info' : 'success'} icon={false}>
                   {nothing
-                    ? `Bu haftada değişecek bir şey yok; ${copying ? 'kaynak haftadaki' : 'şablondaki'} her şey zaten planda.`
-                    : planSummary(plan)}
+                    ? (copying ? translate('Bu haftada değişecek bir şey yok; kaynak haftadaki her şey zaten planda.') : translate('Bu haftada değişecek bir şey yok; şablondaki her şey zaten planda.'))
+                    : toDraft
+                      ? draftPlanSummary(plan)
+                      : planSummary(plan)}
                 </Alert>
-                {plan.needsConfirmation && (
+                {plan.needsConfirmation && !toDraft && (
                   <Alert severity="warning">
-                    {plan.counts.warnings} vardiya, uygun olmadığını bildiren birine yazılacak. Uygularsanız yine de yazılır
-                    {copying ? '.' : '; isterseniz önce şablonu değiştirin.'}
+                    {translate('{n} vardiya, uygun olmadığını bildiren birine yazılacak. Uygularsanız yine de yazılır', { n: plan.counts.warnings })}
+                    {copying ? '.' : translate('; isterseniz önce şablonu değiştirin.')}
                   </Alert>
                 )}
                 <Box>
-                  <Typography variant="subtitle2">{copying ? 'Kopyalanacaklar' : 'Şablondan gelecekler'}</Typography>
-                  <List dense aria-label={copying ? 'Kopyalanacaklar' : 'Şablondan gelecekler'}>
+                  <Typography variant="subtitle2">{copying ? translate('Kopyalanacaklar') : translate('Şablondan gelecekler')}</Typography>
+                  <List dense aria-label={copying ? translate('Kopyalanacaklar') : translate('Şablondan gelecekler')}>
                     {plan.items.map((it, i) => (
                       <ListItem key={i} disableGutters>
                         <ListItemText
-                          primary={`${fmtDay(it.startsAt)} ${timeOf(it.startsAt)}–${timeOf(it.endsAt)} · ${it.personName ?? 'Açık vardiya'}${it.label ? ` · ${it.label}` : ''}`}
-                          secondary={[ACTION_TEXT[it.action], it.reason, it.availability?.message].filter(Boolean).join(' · ')}
+                          primary={`${fmtDay(it.startsAt)} ${timeOf(it.startsAt)}–${timeOf(it.endsAt)} · ${it.personName ?? translate('Açık vardiya')}${it.label ? ` · ${it.label}` : ''}`}
+                          secondary={[translate(toDraft ? DRAFT_ACTION_TEXT[it.action] : ACTION_TEXT[it.action]), it.reason, it.availability?.message].filter(Boolean).join(' · ')}
                           slotProps={{ secondary: { color: it.availability?.message ? 'error' : it.action === 'SKIP' ? 'text.disabled' : 'text.secondary' } }}
                         />
                       </ListItem>
@@ -568,11 +622,11 @@ export function ApplyTemplateDialog({
                 </Box>
                 {mode === 'REPLACE' && plan.existing.length > 0 && (
                   <Box>
-                    <Typography variant="subtitle2">Haftadaki mevcut vardiyalar</Typography>
+                    <Typography variant="subtitle2">{translate('Haftadaki mevcut vardiyalar')}</Typography>
                     <Typography variant="body2" color="text.secondary">
-                      İşaretli olanlar kalır. Başlamış, açık vardiyadan verilmiş, talebi olan ya da {copying ? 'kaynak haftadakiyle' : 'şablondakiyle'} aynı vardiyalar hep korunur.
+                      {copying ? translate('İşaretli olanlar kalır. Başlamış, açık vardiyadan verilmiş, talebi olan ya da kaynak haftadakiyle aynı vardiyalar hep korunur.') : translate('İşaretli olanlar kalır. Başlamış, açık vardiyadan verilmiş, talebi olan ya da şablondakiyle aynı vardiyalar hep korunur.')}
                     </Typography>
-                    <List dense aria-label="Haftadaki mevcut vardiyalar">
+                    <List dense aria-label={translate('Haftadaki mevcut vardiyalar')}>
                       {plan.existing.map((e) => {
                         const label = `${e.personName} ${fmtDay(e.startsAt)} ${timeOf(e.startsAt)}–${timeOf(e.endsAt)}`;
                         return (
@@ -583,14 +637,14 @@ export function ApplyTemplateDialog({
                                   checked={e.action === 'KEEP'}
                                   disabled={!userKeptOnly(e)}
                                   onChange={() => toggleKeep(e.id)}
-                                  slotProps={{ input: { 'aria-label': `${label} korunsun` } }}
+                                  slotProps={{ input: { 'aria-label': translate('{label} korunsun', { label }) } }}
                                 />
                               }
                               label={
                                 <Box>
                                   <Typography variant="body2">{label}</Typography>
                                   <Typography variant="caption" color={e.action === 'REMOVE' ? 'error' : 'text.secondary'}>
-                                    {e.action === 'REMOVE' ? 'Silinecek' : e.protectedReason}
+                                    {e.action === 'REMOVE' ? translate('Silinecek') : e.protectedReason}
                                   </Typography>
                                 </Box>
                               }
@@ -607,34 +661,53 @@ export function ApplyTemplateDialog({
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button
           variant="contained"
-          color={plan?.needsConfirmation ? 'warning' : 'primary'}
-          disabled={!plan || !!nothing || apply.isPending}
+          color={plan?.needsConfirmation && !toDraft ? 'warning' : 'primary'}
+          disabled={!plan || !!nothing || apply.isPending || (toDraft && !!c && c.shifts === 0)}
           onClick={() =>
             plan &&
             apply.mutate(
-              { id: sourceId, weekStart, mode, keepShiftIds: [...keep], allowUnavailable: plan.needsConfirmation },
+              toDraft
+                ? { id: sourceId, weekStart, mode: 'ADD', keepShiftIds: [], target: 'draft' }
+                : { id: sourceId, weekStart, mode, keepShiftIds: [...keep], allowUnavailable: plan.needsConfirmation },
               { onSuccess: setDone },
             )
           }
         >
-          {plan?.needsConfirmation ? 'Yine de uygula' : 'Uygula'}
+          {toDraft ? translate('Taslağa yaz') : plan?.needsConfirmation ? translate('Yine de uygula') : translate('Uygula')}
         </Button>
       </DialogActions>
     </Dialog>
   );
 }
 
+const DRAFT_ACTION_TEXT: Record<ShiftTemplatePlan['items'][number]['action'], string> = {
+  SHIFT: tx('Taslağa yazılır'),
+  OPEN: tx('Taslağa yazılmaz (kişisiz)'),
+  SKIP: tx('Atlanır'),
+};
+
+/** Taslağa yazarken önizleme özeti: yalnız kişili satırlar yazılır. */
+function draftPlanSummary(p: ShiftTemplatePlan): string {
+  const c = p.counts;
+  const parts = [
+    c.shifts ? translate('{shifts} vardiya taslağa yazılır', { shifts: c.shifts }) : translate('Taslağa yazılacak kişili satır yok'),
+    c.openShifts && translate('{openShifts} kişisiz satır taslağa yazılmaz (açık vardiya için "Hemen yayınla")', { openShifts: c.openShifts }),
+    c.skipped && translate('{skipped} satır atlanır', { skipped: c.skipped }),
+  ].filter(Boolean);
+  return translate('{ozet}. Mevcut vardiyalara dokunulmaz; kimseye bildirim gitmez.', { ozet: parts.join(', ') });
+}
+
 function planSummary(p: ShiftTemplatePlan): string {
   const c = p.counts;
   const parts = [
-    c.shifts && `${c.shifts} vardiya yazılır`,
-    c.openShifts && `${c.openShifts} açık vardiya yayınlanır`,
-    c.removed && `${c.removed} vardiya silinir`,
-    c.cancelledOpen && `${c.cancelledOpen} açık vardiya kaldırılır`,
-    c.skipped && `${c.skipped} satır atlanır`,
+    c.shifts && translate('{shifts} vardiya yazılır', { shifts: c.shifts }),
+    c.openShifts && translate('{openShifts} açık vardiya yayınlanır', { openShifts: c.openShifts }),
+    c.removed && translate('{n} vardiya silinir', { n: c.removed }),
+    c.cancelledOpen && translate('{cancelledOpen} açık vardiya kaldırılır', { cancelledOpen: c.cancelledOpen }),
+    c.skipped && translate('{skipped} satır atlanır', { skipped: c.skipped }),
   ].filter(Boolean);
   return `${parts.join(', ')}.`;
 }
@@ -642,12 +715,12 @@ function planSummary(p: ShiftTemplatePlan): string {
 function appliedText(p: ShiftTemplatePlan): string {
   const c = p.counts;
   const parts = [
-    c.shifts && `${c.shifts} vardiya yazıldı`,
-    c.openShifts && `${c.openShifts} açık vardiya yayınlandı`,
-    c.removed && `${c.removed} vardiya silindi`,
-    c.cancelledOpen && `${c.cancelledOpen} açık vardiya kaldırıldı`,
+    c.shifts && translate('{shifts} vardiya yazıldı', { shifts: c.shifts }),
+    c.openShifts && translate('{openShifts} açık vardiya yayınlandı', { openShifts: c.openShifts }),
+    c.removed && translate('{n} vardiya silindi', { n: c.removed }),
+    c.cancelledOpen && translate('{cancelledOpen} açık vardiya kaldırıldı', { cancelledOpen: c.cancelledOpen }),
   ].filter(Boolean);
-  return `${parts.join(', ') || 'Değişiklik olmadı'}. İlgili kişilere bildirim gitti.`;
+  return translate('{ozet}. İlgili kişilere bildirim gitti.', { ozet: parts.join(', ') || translate('Değişiklik olmadı') });
 }
 
 export function SaveWeekAsTemplateDialog({ branchId, weekStart, onClose }: { branchId: string; weekStart: string; onClose(): void }) {
@@ -663,32 +736,32 @@ export function SaveWeekAsTemplateDialog({ branchId, weekStart, onClose }: { bra
           if (name.trim()) save.mutate({ branchId, weekStart, name: name.trim() }, { onSuccess: setSaved });
         }}
       >
-        <DialogTitle>Bu haftayı şablon olarak kaydet</DialogTitle>
+        <DialogTitle>{translate('Bu haftayı şablon olarak kaydet')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           {saved ? (
             <Typography sx={{ mt: 1 }}>
-              "{saved.name}" şablonu {saved.shiftCount} vardiyayla kaydedildi. Başka bir haftaya "Şablondan oluştur" ile uygulayabilirsiniz.
+              {translate('"{ad}" şablonu {n} vardiyayla kaydedildi. Başka bir haftaya "Şablondan oluştur" ile uygulayabilirsiniz.', { ad: saved.name, n: saved.shiftCount })}
             </Typography>
           ) : (
             <Stack spacing={2} sx={{ mt: 1 }}>
               <Typography variant="body2" color="text.secondary">
-                {fmtDate(weekStart)} haftasındaki vardiyalar gün ve saatleriyle, kişileriyle birlikte şablona aktarılır. Açık vardiyalar aktarılmaz.
+                {translate('{hafta} haftasındaki vardiyalar gün ve saatleriyle, kişileriyle birlikte şablona aktarılır. Açık vardiyalar aktarılmaz.', { hafta: fmtDate(weekStart) })}
               </Typography>
-              <TextField autoFocus label="Şablon adı" value={name} onChange={(e) => setName(e.target.value)} placeholder="Örn. Normal hafta" />
+              <TextField autoFocus label={translate('Şablon adı')} value={name} onChange={(e) => setName(e.target.value)} placeholder={translate('Örn. Normal hafta')} />
             </Stack>
           )}
         </DialogContent>
         <DialogActions>
           {saved ? (
             <Button variant="contained" onClick={onClose}>
-              Tamam
+              {translate('Tamam')}
             </Button>
           ) : (
             <>
-              <Button onClick={onClose}>Vazgeç</Button>
+              <Button onClick={onClose}>{translate('Vazgeç')}</Button>
               <Button type="submit" variant="contained" disabled={!name.trim() || save.isPending}>
-                Kaydet
+                {translate('Kaydet')}
               </Button>
             </>
           )}

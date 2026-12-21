@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { Status } from '../components/ui';
 import { parseTl } from './posHub';
 import { useSession } from './session';
+import { t } from '../i18n';
 
 // ---------------------------------------------------------------------------
 // Tipler
@@ -420,6 +421,8 @@ export interface ClosingForm {
   cashExpensesTotal: number;
   expenseCategories: { id: string; name: string }[];
   blindCount: { sessionId: string; countedCash: number; countedByName: string | null; submittedAt: string | null; cashOuts: { amount: number; note: string | null }[] } | null;
+  /** Paket servis (sistem, yalnız bilgi): iş günündeki kapanmış paket siparişleri kanal kanal; kasa toplamına katılmaz. */
+  deliveries?: { channel: string; label: string; count: number; total: number; online: number }[];
   system: ClosingSystem | null;
   canSaveAsRevenue: boolean;
   revenueFromClosing: boolean;
@@ -562,10 +565,24 @@ export interface ExpenseChartReport {
   from: string;
   to: string;
   groupBy: FinanceBucket;
-  buckets: { key: string; label: string; total: number; manual: number; recurring: number; closing: number; invoice?: number; revenue: number | null; ratioPct: number | null }[];
+  buckets: { key: string; label: string; total: number; manual: number; recurring: number; closing: number; invoice?: number; revenue: number | null; ratioPct: number | null; revenueBySource?: { till: number; manual: number; collection: number } }[];
   categories: { categoryId: string; name: string; total: number; sharePct: number; byBucket: number[] }[];
   total: { amount: number; manual: number; recurring: number; closing: number; invoice?: number; revenue: number | null; ratioPct: number | null };
   sourceLabels: Record<string, string>;
+  /** s-finans: gelirin kaynağa göre toplamı (cari tahsilatı ciroya dahil değil). */
+  revenueSources?: { till: number; manual: number; collection: number };
+  revenueSourceLabels?: { till: string; manual: string; collection: string };
+  /** k4-muhasebe 41: önceki eş uzunluktaki dönem ve kaynak bazında değişim (sunucu hesaplar). */
+  previousRange?: { from: string; to: string };
+  revenueSourceChanges?: Record<'till' | 'manual' | 'collection' | 'total', SourceChange>;
+}
+
+/** Önceki döneme göre değişim; `pct` önceki dönem sıfırsa null. */
+export interface SourceChange {
+  current: number;
+  previous: number;
+  diff: number;
+  pct: number | null;
 }
 
 export interface ClosingExpensesReport {
@@ -583,9 +600,27 @@ export interface ClosingExpensesReport {
     createdByName: string | null;
     closingStatus: ClosingStatus;
     closingStatusLabel: string;
+    /** u-rapor-satis: o günün kasa farkı (eksi açık, artı fazla); kapanış gönderilmediyse boş. */
+    dayDiff?: number | null;
   }[];
-  total: { amount: number; count: number };
+  total: { amount: number; count: number; shortage?: number; surplus?: number };
+  /** u-rapor-satis (44): gün × şube kasa gideri ile kasa açığı/fazlası aynı tabloda. */
+  byClosing?: {
+    branchId: string;
+    branchName: string;
+    businessDate: string;
+    expenses: number;
+    expenseCount: number;
+    closingStatus: ClosingStatus;
+    closingStatusLabel: string;
+    diff: number | null;
+    shortage: number;
+    surplus: number;
+    verdictLabel: string | null;
+  }[];
   byCategory: { categoryId?: string; name: string; amount: number; count: number }[];
+  /** Açıklamaya göre dağılım (aynı açıklama büyük/küçük harften bağımsız birleşir). */
+  byDescription?: { name: string; amount: number; count: number; categories: string[]; sharePct: number }[];
 }
 
 export interface ProfitRow {
@@ -677,7 +712,7 @@ export function closingSummary(d: ClosingDraft) {
 /** Kasa farkı metni: "₺25,00 fazla", "₺10,00 eksik", "Fark yok". */
 export function diffLabel(diff: number | null | undefined, fmt: (kurus: number) => string): string {
   if (diff === null || diff === undefined) return '–';
-  if (diff === 0) return 'Fark yok';
+  if (diff === 0) return t('Fark yok');
   return `${fmt(Math.abs(diff))} ${diff > 0 ? 'fazla' : 'eksik'}`;
 }
 

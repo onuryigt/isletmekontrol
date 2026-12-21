@@ -104,6 +104,73 @@ export class PosStaffAccountReportsService {
     });
   }
 
+  /**
+   * t-rapor2: sadakat puanıyla satışlar. Müşterinin puan kullandığı her fişin kalemleri;
+   * kullanılan puan ve puanla yapılan indirim kalemlere tutarlarına göre paylaştırılır
+   * (fiş toplamı korunur). Personel puanı ayrı sekmededir (pointSales).
+   */
+  loyaltyPointSales(access: Access, q: PaymentReportQueryDto) {
+    return this.db.run(access, async (tx) => {
+      const s = await this.scope(tx, access, q);
+      const redeems = await tx.loyaltyTransaction.findMany({
+        where: { businessId: q.businessId, kind: 'REDEEM', reversedAt: null, saleId: { not: null }, branchId: { in: s.branchIds }, createdAt: { gte: s.start, lt: s.end } },
+        select: { saleId: true, points: true, amount: true, createdAt: true, branchId: true },
+        orderBy: { createdAt: 'asc' },
+        take: MAX_ROWS,
+      });
+      const saleIds = [...new Set(redeems.map((r) => r.saleId!))];
+      const [items, sales] = saleIds.length
+        ? await Promise.all([
+            tx.saleItem.findMany({ where: { saleId: { in: saleIds }, treat: false }, select: { saleId: true, name: true, category: true, quantity: true, total: true, productKey: true, categoryId: true }, orderBy: { id: 'asc' } }),
+            tx.sale.findMany({ where: { id: { in: saleIds }, branchId: { in: s.branchIds } }, select: { id: true, receiptNo: true, externalId: true } }),
+          ])
+        : [[], []];
+      const receipt = new Map(sales.map((x) => [x.id, x.receiptNo ?? x.externalId]));
+      const linesOf = new Map<string, typeof items>();
+      for (const i of items) linesOf.set(i.saleId, [...(linesOf.get(i.saleId) ?? []), i]);
+      const rows = redeems.flatMap((r) => {
+        if (!receipt.has(r.saleId!)) return [];
+        const lines = (linesOf.get(r.saleId!) ?? []).filter((l) => !q.categoryId || l.categoryId === q.categoryId);
+        if (!lines.length) return [];
+        const weights = lines.map((l) => Math.max(0, l.total));
+        const points = allocate(Math.abs(r.points), weights);
+        const discount = allocate(Math.abs(r.amount ?? 0), weights);
+        return lines.map((l, k) => ({
+          date: dayIn(r.createdAt, s.tz),
+          createdAt: r.createdAt,
+          branchName: r.branchId ? (s.branchName.get(r.branchId) ?? null) : null,
+          saleId: r.saleId,
+          ticketNumber: receipt.get(r.saleId!) ?? null,
+          name: l.name,
+          categoryName: l.category,
+          quantity: Number(l.quantity),
+          points: points[k],
+          discount: discount[k],
+          amount: l.total,
+        }));
+      });
+      // Ürün özeti: ürün × adet × puan.
+      const byProduct = new Map<string, { name: string; categoryName: string | null; quantity: number; points: number; discount: number; receipts: Set<string> }>();
+      for (const r of rows) {
+        const p = byProduct.get(r.name) ?? { name: r.name, categoryName: r.categoryName, quantity: 0, points: 0, discount: 0, receipts: new Set<string>() };
+        p.quantity += r.quantity;
+        p.points += r.points;
+        p.discount += r.discount;
+        p.receipts.add(String(r.saleId));
+        byProduct.set(r.name, p);
+      }
+      return {
+        from: s.from,
+        to: s.to,
+        rows: rows.reverse(),
+        products: [...byProduct.values()].sort((a, b) => b.points - a.points).map((p) => ({ name: p.name, categoryName: p.categoryName, quantity: Math.round(p.quantity * 1000) / 1000, points: p.points, discount: p.discount, receipts: p.receipts.size })),
+        totals: { count: rows.length, receipts: new Set(rows.map((r) => r.saleId)).size, quantity: Math.round(rows.reduce((a, r) => a + r.quantity, 0) * 1000) / 1000, points: rows.reduce((a, r) => a + r.points, 0), discount: rows.reduce((a, r) => a + r.discount, 0), amount: rows.reduce((a, r) => a + r.amount, 0) },
+        truncated: redeems.length >= MAX_ROWS,
+        note: 'Puan ve indirim, fişteki kalemlere tutarlarına göre paylaştırılır; ikram kalemleri dışarıda kalır.',
+      };
+    });
+  }
+
   /** Personel tüketimi: kişi / ürün / gün kırılımı; ciroya girmez, liste değeri ve (varsa) reçete maliyetiyle. */
   staffConsumption(access: Access, q: PaymentReportQueryDto) {
     return this.db.run(access, async (tx) => {
@@ -412,7 +479,7 @@ export function loyaltyTotals(rows: Pick<LoyaltyReceipt, 'amount' | 'discount' |
   }), { amount: 0, discount: 0, refunded: 0, netDiscount: 0 });
 }
 
-export type StaffAccountReport = 'loyalty-tickets' | 'point-sales' | 'staff-consumption' | 'loyalty-products' | 'accounts';
+export type StaffAccountReport = 'loyalty-tickets' | 'point-sales' | 'loyalty-point-sales' | 'staff-consumption' | 'loyalty-products' | 'accounts';
 
 /** Raporun CSV / Excel dosyası (finans tablolarının ortak yardımcısıyla). */
 export function reportFile(report: StaffAccountReport, data: any, format: 'csv' | 'xlsx', meta: Record<string, unknown>) {
@@ -440,6 +507,19 @@ export function reportFile(report: StaffAccountReport, data: any, format: 'csv' 
       { header: 'Puan', value: (r) => r.points, width: 8 },
       { header: 'Liste değeri (TL)', value: (r) => tl(r.listValue), width: 16 },
     ], data.rows, meta, ['', 'Toplam', '', '', '', '', qty(data.totals.quantity), data.totals.points, tl(data.totals.listValue)]);
+  }
+  if (report === 'loyalty-point-sales') {
+    return tableFile<any>(format, `sadakat-puaniyla-satislar-${data.from}_${data.to}`, 'Sadakat puanıyla satışlar', [
+      { header: 'Tarih', value: (r) => r.date, width: 12 },
+      { header: 'Şube', value: (r) => r.branchName, width: 18 },
+      { header: 'Fiş', value: (r) => r.ticketNumber, width: 12 },
+      { header: 'Ürün', value: (r) => r.name, width: 26 },
+      { header: 'Kategori', value: (r) => r.categoryName, width: 18 },
+      { header: 'Adet', value: (r) => qty(r.quantity), width: 8 },
+      { header: 'Puan', value: (r) => r.points, width: 8 },
+      { header: 'Puan indirimi (TL)', value: (r) => tl(r.discount), width: 16 },
+      { header: 'Kalem tutarı (TL)', value: (r) => tl(r.amount), width: 16 },
+    ], data.rows, meta, ['', 'Toplam', '', '', '', qty(data.totals.quantity), data.totals.points, tl(data.totals.discount), tl(data.totals.amount)]);
   }
   if (report === 'staff-consumption') {
     return tableFile<any>(format, `personel-tuketimi-${data.from}_${data.to}`, 'Personel tüketimi', [

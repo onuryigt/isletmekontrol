@@ -8,7 +8,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { dayIn, parseDay } from './dates';
 import { CreateTaskRecurrenceDto, TaskRecurrenceQueryDto, UpdateTaskRecurrenceDto } from './dto';
 import { newChecklist, readItemDefs, TARGET_LABEL, TargetKind } from './task-model';
-import { describeRule, dueAtFor, normalizeRule, occurrenceKey, occursOn, RecurrenceFrequency, slotsOf } from './task-recurrence';
+import { describeRule, dueAtFor, normalizeRule, occurrenceKey, occursOn, readDayTimes, RecurrenceFrequency, slotsOf } from './task-recurrence';
 import { branchPeople, BranchPerson, resolveTarget, ResolvedTarget, roleNames, targetMembers } from './task-targets';
 import { assertCoversBranch, branchFilter, branchTimeZone, loadBranch, visibility } from './workplace';
 
@@ -121,6 +121,8 @@ export class TaskRecurrencesService {
       monthDays: r.monthDays,
       times: r.times,
       dueTime: r.dueTime,
+      /** Seçilen günlerde güne özel saatler (ISO gün → "SS:DD"). */
+      dayTimes: readDayTimes(r.dayTimes),
       startsOn: rule.startsOn,
       endsOn: rule.endsOn,
       paused: !!r.pausedAt,
@@ -182,6 +184,7 @@ export class TaskRecurrencesService {
           monthDays: dto.monthDays,
           times: dto.times,
           dueTime: dto.dueTime,
+          dayTimes: dto.dayTimes,
           startsOn: dto.startsOn ?? today,
           endsOn: dto.endsOn,
         }),
@@ -205,6 +208,7 @@ export class TaskRecurrencesService {
           monthDays: rule.monthDays,
           times: rule.times,
           dueTime: rule.dueTime,
+          dayTimes: rule.dayTimes,
           startsOn: parseDay(rule.startsOn)!,
           endsOn: rule.endsOn ? parseDay(rule.endsOn) : null,
           createdById: access.userId,
@@ -258,6 +262,7 @@ export class TaskRecurrencesService {
         dto.monthDays !== undefined ||
         dto.times !== undefined ||
         dto.dueTime !== undefined ||
+        dto.dayTimes !== undefined ||
         dto.startsOn !== undefined ||
         dto.endsOn !== undefined;
       const rule = touchesRule
@@ -268,6 +273,7 @@ export class TaskRecurrencesService {
               monthDays: dto.monthDays ?? r.monthDays,
               times: dto.times ?? r.times,
               dueTime: dto.dueTime === undefined ? r.dueTime : dto.dueTime,
+              dayTimes: dto.dayTimes === undefined ? r.dayTimes : dto.dayTimes,
               startsOn: dto.startsOn ?? cur.startsOn,
               endsOn: dto.endsOn === undefined ? cur.endsOn : dto.endsOn,
             }),
@@ -290,6 +296,7 @@ export class TaskRecurrencesService {
             monthDays: rule.monthDays,
             times: rule.times,
             dueTime: rule.dueTime,
+            dayTimes: rule.dayTimes,
             startsOn: parseDay(rule.startsOn)!,
             endsOn: rule.endsOn ? parseDay(rule.endsOn) : null,
           }),
@@ -377,7 +384,7 @@ export class TaskRecurrencesService {
     const defs = readItemDefs(r.checklist);
     const data: Prisma.TaskCreateManyInput[] = [];
     const slotTimes: string[] = [];
-    for (const { slot, time } of slotsOf({ frequency, dueTime: r.dueTime, times: r.times })) {
+    for (const { slot, time } of slotsOf({ frequency, dueTime: r.dueTime, times: r.times, dayTimes: r.dayTimes }, today)) {
       const dueAt = dueAtFor(today, time, tz);
       // Kural akşam kaydedildiyse sabahki görevin bugünkü örneği açılmaz; ilk görev yarın gelir.
       if (opts.skipPastDue && dueAt && dueAt <= now) continue;

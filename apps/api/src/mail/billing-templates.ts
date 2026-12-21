@@ -167,8 +167,8 @@ export function accessEndedMail(p: { name: string; accountName: string; reason: 
   return { subject, text, html };
 }
 
-export function cardExpiringMail(p: { name: string; accountName: string; label: string | null; expiresAt: Date; link: string }): RenderedMail {
-  const subject = 'Kayıtlı kartınızın süresi doluyor';
+export function cardExpiringMail(p: { name: string; accountName: string; label: string | null; expiresAt: Date; link: string; final?: boolean }): RenderedMail {
+  const subject = p.final ? 'Son hatırlatma: kayıtlı kartınızın süresi bu hafta doluyor' : 'Kayıtlı kartınızın süresi doluyor';
   const card = p.label ? `(${p.label}) ` : '';
   const lines = [
     `${p.accountName} aboneliği için kayıtlı kartınızın ${card}son kullanma tarihi ${monthYear(p.expiresAt.toISOString())}.`,

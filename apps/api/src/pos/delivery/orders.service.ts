@@ -9,7 +9,7 @@ import { runKitchenHook } from '../kitchen/kitchen-hook';
 import type { MemberAccess } from '../members';
 import { verifyPin } from '../pin-check';
 import type { StaffCtx } from '../pos-auth.service';
-import { PosTicketsService } from '../tickets.service';
+import { droppedNotesOf, PosTicketsService } from '../tickets.service';
 import { ActionDto, OrderDto, PullDto } from './delivery.dto';
 import { assertSameOrder, bridgeMode, bridgeReasons, marketplaces } from './bridge';
 import { DeliveryDrivers, localReasons, RemoteOrder } from './drivers';
@@ -135,7 +135,7 @@ export class OrdersService {
     if (pending && !pending.externalOrders.some(row=>wasCancelled(row.raw))) await this.act(tx, ctx, id, { action: 'approve', minutes: cfg.minutes });
   }
 
-  async create(tx: Tx, ctx: StaffCtx, input: OrderDto | PullDto, received?: RemoteOrder) {
+  async create(tx: Tx, ctx: StaffCtx, input: OrderDto | PullDto, received?: RemoteOrder, opts: { staffForm?: boolean } = {}) {
     const { accountId, branchId, businessId } = ctx;
     const cfg = await settings(tx, ctx, true);
     const now = new Date();
@@ -167,7 +167,7 @@ export class OrdersService {
     if (prev && received) throw new ConflictException('Platform siparişi işlem kimliği başka bir siparişte kullanılmış.');
     // A null digest predates this check. Ask the cashier to reconcile instead of guessing.
     if (prev && (external || !prev.orderIntentHash || prev.orderIntentHash !== orderIntentHash)) throw orderConflict(prev.id);
-    if (prev) return { id: prev.id, duplicate: true };
+    if (prev) return { id: prev.id, duplicate: true, ...(received ? {} : await this.droppedOf(tx, prev.id)) };
     const customer = dto.customerId ? await tx.posCustomer.findFirst({ where: { id: dto.customerId, branchId } }) : null;
     if (dto.customerId && !customer) throw new NotFoundException('Müşteri bulunamadı.');
     if (dto.addressId && (!customer || !await tx.posAddress.findFirst({ where: { id: dto.addressId, branchId, customerId: customer.id, expiresAt: { gt: now } } }))) throw new NotFoundException('Adres bulunamadı.');
@@ -177,7 +177,8 @@ export class OrdersService {
     const channel = platform ?? dto.orderType;
     if (!platform && dto.promisedLocal && !cfg.branch.scheduledOrders) throw new ForbiddenException('İleri tarihli sipariş kapalı.');
     const promised = promisedAt(dto.promisedLocal, ctx.timezone, now);
-    const ticket = await this.tickets.orderLines(tx, ctx, dto.orderType, channel, dto.items, customer ? 'p:' + customer.phoneHash : null);
+    // k4-sadakat 4: kapsam dışı hazır not yalnız personelin doldurduğu formda ayıklanır; platform ve uygulama siparişinin notu müşterinindir.
+    const ticket = await this.tickets.orderLines(tx, ctx, dto.orderType, channel, dto.items, customer ? 'p:' + customer.phoneHash : null, undefined, { scopeNotes: !!opts.staffForm && !platform });
     if (!platform && dto.paymentChannel === 'ONLINE' && dto.confirmedOnlineKurus !== ticket.total) {
       throw new ConflictException({ statusCode: 409, code: 'DELIVERY_ONLINE_CONFIRMATION',
         message: 'Bu siparişin çevrimiçi tahsilatı doğrulanmadı. Güncel sepet tutarını ve ödemeyi kontrol edin.' });
@@ -195,7 +196,15 @@ export class OrdersService {
     if (external) await tx.posExternalOrder.create({ data: { ...external, accountId, branchId, deliveryId: d.id } });
     if (!received && connection?.autoAccept) await this.act(tx, ctx, d.id, { action: 'approve', minutes: connection.minutes });
     await this.drivers.notify(tx, ctx, 'ORDER', d.id);
-    return { id: d.id, ticketId: d.ticketId, total: ticket.total, duplicate: false };
+    // k5-kapanis (9): ayıklanan kapsam dışı not yanıtta bildirilir (yalnız varsa).
+    return { id: d.id, ticketId: d.ticketId, total: ticket.total, duplicate: false, ...(ticket.droppedNotes ? { droppedNotes: ticket.droppedNotes } : {}) };
+  }
+
+  /** k5-kapanis (9): tekrar gelen (ör. çevrimdışı kuyruktan) siparişte ayıklanan notlar sipariş olayından okunur. */
+  private async droppedOf(tx: Tx, deliveryId: string) {
+    const d = await tx.posDelivery.findUnique({ where: { id: deliveryId }, select: { ticketId: true } });
+    const ev = d ? await tx.posTicketEvent.findFirst({ where: { ticketId: d.ticketId, type: 'DELIVERY_ORDER' }, select: { payload: true }, orderBy: { createdAt: 'asc' } }) : null;
+    return ev ? droppedNotesOf(ev.payload) : {};
   }
 
   async checkPin(ctx: StaffCtx, id: string, dto: ActionDto) {

@@ -59,6 +59,18 @@ export async function applyBranchPrice(tx: Tx, a: PriceActor, item: ItemWithPric
   return true;
 }
 
+/**
+ * menu2: ürünün bir şubedeki satış kanalı fiyatını yazar (`pos_channel_prices`,
+ * hedef `item:<id>`). Fiyat değiştiyse `true`.
+ */
+export async function applyChannelPrice(tx: Tx, accountId: string, itemId: string, branchId: string, channel: string, price: number) {
+  const key = { branchId, channel, target: `item:${itemId}` };
+  const prev = await tx.posChannelPrice.findUnique({ where: { branchId_channel_target: key }, select: { price: true } });
+  if (prev?.price === price) return false;
+  await tx.posChannelPrice.upsert({ where: { branchId_channel_target: key }, create: { accountId, ...key, price }, update: { price } });
+  return true;
+}
+
 export const scheduleReason = (reason: string | null) => (reason ? `İleri tarihli fiyat: ${reason}` : 'İleri tarihli fiyat');
 
 /** İşletmede zamanı gelmiş ileri tarihli fiyatları uygular; uygulanan sayısını döner. */
@@ -80,7 +92,13 @@ export async function applyDuePrices(tx: Tx, accountId: string, businessId: stri
     if (!item || item.archivedAt) continue;
     const a: PriceActor = { accountId, businessId, changedById: s.createdById, changedByName: s.createdByName };
     const tag = `sch-${s.id}`;
-    if (s.branchId) {
+    if (s.channel) {
+      // menu2: kanal fiyatı (şube zorunlu); şubenin ürün fiyatına dokunulmaz.
+      if (!s.branchId) continue;
+      const branch = await tx.branch.findUnique({ where: { id: s.branchId }, select: { businessId: true, archivedAt: true } });
+      if (!branch || branch.businessId !== businessId || branch.archivedAt) continue;
+      await applyChannelPrice(tx, accountId, item.id, s.branchId, s.channel, s.price);
+    } else if (s.branchId) {
       const branch = await tx.branch.findUnique({ where: { id: s.branchId }, select: { businessId: true, archivedAt: true } });
       if (!branch || branch.businessId !== businessId || branch.archivedAt) continue;
       await applyBranchPrice(tx, a, item, s.branchId, s.price, scheduleReason(s.reason), s.effectiveFrom, tag);

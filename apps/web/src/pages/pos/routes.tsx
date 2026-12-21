@@ -30,21 +30,33 @@ const PosStockOutsPage = lazy(() => import('../panel/pos/PosStockOutsPage').then
 // d1c: seçim grubu ve menü bölümü detay sayfaları.
 const PosOptionGroupPage = lazy(() => import('../panel/pos/OptionDetailPages').then((m) => ({ default: m.PosOptionGroupPage })));
 const PosSetSlotPage = lazy(() => import('../panel/pos/OptionDetailPages').then((m) => ({ default: m.PosSetSlotPage })));
+// P2 (menü): fiyat versiyonları.
+const PosPriceVersionsPage = lazy(() => import('../panel/pos/PosPriceVersionsPage').then((m) => ({ default: m.PosPriceVersionsPage })));
+const PosPriceVersionDetail = lazy(() => import('../panel/pos/PosPriceVersionDetail').then((m) => ({ default: m.PosPriceVersionDetail })));
 
 type Guard = ComponentType<{ permission: PermissionKey; children: ReactNode }>;
 
 const DeliveryPanel = lazy(() => import('./delivery/DeliveryPanel'));
+const ComplaintsPage = lazy(() => import('../panel/pos/complaints/ComplaintsPage').then((m) => ({ default: m.ComplaintsPage })));
+const AccountingTransferPage = lazy(() => import('../panel/pos/accounting/AccountingTransferPage').then((m) => ({ default: m.AccountingTransferPage })));
 const LoyaltyJoinPage = lazy(() => import('./LoyaltyJoinPage'));
+const LoyaltyEmailPage = lazy(() => import('./LoyaltyEmailPage'));
+const MemberAppPage = lazy(() => import('./MemberAppPage'));
 const MobileMenu = lazy(() => import('./delivery/MobileMenu'));
+const SlugMenu = lazy(() => import('./delivery/MobileMenu').then((m) => ({ default: m.SlugMenu })));
 export const deliveryRoutes = [
   <Route key="sadakat-katil" path="/sadakat/katil" element={<LoyaltyJoinPage />} />,
+  <Route key="sadakat-eposta" path="/sadakat/eposta" element={<LoyaltyEmailPage />} />,
+  <Route key="uye" path="/uye" element={<MemberAppPage />} />,
   <Route key="paket" path="/satis/paket" element={<PosScreenPage />} />,
   <Route key="kurye" path="/m/kurye" element={<PosScreenPage />} />,
   <Route key="menu" path="/menu" element={<MobileMenu />} />,
+  <Route key="menu-slug" path="/menu/:slug" element={<SlugMenu />} />,
 ];
 
 const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] = [
   { path: 'satis-ekrani/paket/:section', permission: 'POS_MANAGE', Page: DeliveryPanel },
+  { path: 'satis-ekrani/sikayetler', permission: 'POS_MANAGE', Page: ComplaintsPage },
   { path: 'satis-ekrani/kasa', permission: 'POS_REPORTS_VIEW', Page: DrawerPanel },
   { path: 'satis-ekrani/onaylar', permission: 'POS_APPROVE', Page: ApprovalPage },
   { path: 'satis-ekrani/kurulum', permission: 'POS_MANAGE', Page: PosSetupCenter },
@@ -65,6 +77,9 @@ const PANEL: { path: string; permission: PermissionKey; Page: ComponentType }[] 
   { path: 'satis-ekrani/tukenenler', permission: 'POS_MANAGE', Page: PosStockOutsPage },
   { path: 'satis-ekrani/secenekler/bolum/:id', permission: 'POS_MANAGE', Page: PosSetSlotPage },
   { path: 'satis-ekrani/secenekler/:id', permission: 'POS_MANAGE', Page: PosOptionGroupPage },
+  { path: 'satis-ekrani/fiyat-versiyonlari', permission: 'POS_MANAGE', Page: PosPriceVersionsPage },
+  { path: 'satis-ekrani/fiyat-versiyonlari/:id', permission: 'POS_MANAGE', Page: PosPriceVersionDetail },
+  { path: 'satis-ekrani/muhasebe-aktarimi', permission: 'POS_MANAGE', Page: AccountingTransferPage },
 ];
 
 /** `/panel` altındaki rotalar; izin ve "modül kapalı" denetimi kökteki `RequirePermission` ile. */

@@ -4,23 +4,25 @@
  */
 import type { ApiKeyScope, ApiKeyStatus, PosAgentStatus, SourceEventKind, SourceEventOutcome } from '../api/types';
 import type { Status } from '../components/ui';
+import { dateFormat, t, tx } from '../i18n';
+import { fmtNumber } from './format';
 
 export const EVENT_KIND_LABEL: Record<SourceEventKind, string> = {
-  PUSH: 'Satış gönderimi',
-  PRICE_CHANGES: 'Fiyat değişikliği',
-  Z_REPORTS: 'Gün sonu raporu',
-  ROWS: 'Dosya satırları',
-  PULL: 'Çekme',
-  HEARTBEAT: 'Ajan sinyali',
+  PUSH: tx('Satış gönderimi'),
+  PRICE_CHANGES: tx('Fiyat değişikliği'),
+  Z_REPORTS: tx('Gün sonu raporu'),
+  ROWS: tx('Dosya satırları'),
+  PULL: tx('Çekme'),
+  HEARTBEAT: tx('Ajan sinyali'),
   API_WRITE: "Veri API'si yazma",
 };
 
 export const EVENT_KINDS = Object.keys(EVENT_KIND_LABEL) as SourceEventKind[];
 
 export const OUTCOME_LABEL: Record<SourceEventOutcome, string> = {
-  ACCEPTED: 'Kabul',
-  REJECTED: 'Ret',
-  DRY_RUN: 'Deneme',
+  ACCEPTED: tx('Kabul|durum'),
+  REJECTED: tx('Ret'),
+  DRY_RUN: tx('Deneme'),
 };
 
 export const OUTCOME_STATUS: Record<SourceEventOutcome, Status> = {
@@ -30,23 +32,23 @@ export const OUTCOME_STATUS: Record<SourceEventOutcome, Status> = {
 };
 
 export const AGENT_STATUS: Record<PosAgentStatus, { status: Status; label: string }> = {
-  OK: { status: 'ahead', label: 'Çalışıyor' },
-  LATE: { status: 'behind', label: 'Gecikti' },
-  DOWN: { status: 'critical', label: 'Koptu' },
-  NEVER: { status: 'info', label: 'Henüz bağlanmadı' },
+  OK: { status: 'ahead', label: tx('Çalışıyor') },
+  LATE: { status: 'behind', label: tx('Gecikti') },
+  DOWN: { status: 'critical', label: tx('Koptu') },
+  NEVER: { status: 'info', label: tx('Henüz bağlanmadı') },
 };
 
 export const SCOPE_LABEL: Record<ApiKeyScope | 'SALES_PUSH', string> = {
-  READ: 'Okuma',
-  POS_READ: 'Yalnızca POS okuma',
-  READ_WRITE: 'Okuma ve yazma',
-  SALES_PUSH: 'Yazma (satış gönderme)',
+  READ: tx('Okuma'),
+  POS_READ: tx('Yalnızca POS okuma'),
+  READ_WRITE: tx('Okuma ve yazma'),
+  SALES_PUSH: tx('Yazma (satış gönderme)'),
 };
 
 export const KEY_STATUS: Record<ApiKeyStatus, { status: Status; label: string }> = {
-  ACTIVE: { status: 'ahead', label: 'Etkin' },
-  EXPIRED: { status: 'behind', label: 'Süresi doldu' },
-  REVOKED: { status: 'locked', label: 'İptal edildi' },
+  ACTIVE: { status: 'ahead', label: tx('Etkin') },
+  EXPIRED: { status: 'behind', label: tx('Süresi doldu') },
+  REVOKED: { status: 'locked', label: tx('İptal edildi') },
 };
 
 /** Sorgu dizgesi: boş değerler atlanır. */
@@ -68,20 +70,20 @@ export function dayEdge(day: string | null | undefined, edge: 'start' | 'end'): 
 export function durationText(ms: number | null | undefined): string {
   if (ms === null || ms === undefined) return '';
   if (ms < 1000) return `${ms} ms`;
-  return `${(ms / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} sn`;
+  return t('{n} sn', { n: fmtNumber(ms / 1000, 1) });
 }
 
 /** Olay satırının kısa özeti: "12 satır, 10 yeni, 2 güncellenen". */
 export function eventCountsText(e: { rowCount: number | null; createdCount: number | null; updatedCount: number | null }): string {
   const parts: string[] = [];
-  if (e.rowCount !== null) parts.push(`${e.rowCount.toLocaleString('tr-TR')} kayıt`);
-  if (e.createdCount) parts.push(`${e.createdCount.toLocaleString('tr-TR')} yeni`);
-  if (e.updatedCount) parts.push(`${e.updatedCount.toLocaleString('tr-TR')} güncellenen`);
+  if (e.rowCount !== null) parts.push(t('{n} kayıt', { n: fmtNumber(e.rowCount) }));
+  if (e.createdCount) parts.push(t('{n} yeni', { n: fmtNumber(e.createdCount) }));
+  if (e.updatedCount) parts.push(t('{n} güncellenen', { n: fmtNumber(e.updatedCount) }));
   return parts.join(', ');
 }
 
 /** Gün etiketi: "2026-12-13" → "13 Ara". */
 export function shortDay(day: string): string {
   const [y, m, d] = day.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
+  return dateFormat({ day: 'numeric', month: 'short' }).format(new Date(y, m - 1, d));
 }

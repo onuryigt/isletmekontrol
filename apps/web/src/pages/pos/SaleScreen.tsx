@@ -22,6 +22,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncE
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
+import { notesForMenuItem } from '../../lib/noteScope';
 import { type SaleItem, type StaffSession, type TerminalHome, type Ticket, type TicketCommand, type TicketResult, type UnitSelection } from '../../lib/pos';
 import { assistantDestination, PanelMember } from './assistantAccess';
 import { canTakePayment, DEFAULT_SETTINGS, durationText, minutesSince, type TerminalSettings } from '../../lib/posFloor';
@@ -30,10 +31,13 @@ import { type LiveHub } from './floorHooks';
 import { LockBanner, TableContext } from './TableContext';
 import { GuestDialog, WaiterDialog } from './TableDialogs';
 import { StockOutDialog } from './StockOutDialog';
+import type { StockOutReason } from '../../lib/stockOutReasons';
 import { useLease } from './useLease';
 import {
   defaultOptionSelection,
   itemGroups,
+  localizeGroups,
+  localizeSlots,
   type OptionSelection,
   toggleOption,
   NEEDS_CHOICE_CODES,
@@ -46,7 +50,7 @@ import {
   writeKeepOpen,
   writeLastChoice,
 } from '../../lib/posOptions';
-import { ALL, bestMatch, CatalogPane, catalogNav, CategoryRail, filterItems, matchesBarcode } from './CatalogPane';
+import { ALL, bestMatch, CatalogPane, catalogNav, CategoryRail, FAVORITES, filterItems, matchesBarcode, navDescendants } from './CatalogPane';
 import { CustomerDialog } from './CustomerDialog';
 import { useClock, useIdleHold, useSalePackage } from './hooks';
 import { DetailAddDialog } from './DetailAddDialog';
@@ -55,6 +59,7 @@ import { ticketLabel } from './offline/labels';
 import { useOffline } from './offline/OfflineContext';
 import { localPrintReady } from './offline/localPrint';
 import { NoteDialog } from './NoteEditor';
+import { droppedNotesText } from './droppedNotes';
 import { OptionDialog } from './OptionDialog';
 import { PaidScreen } from './PaymentDialog';
 import { usePayments } from './payment/usePayments';
@@ -143,17 +148,23 @@ export function SaleScreen({
   const [pendingLines, setPendingLines] = useState<string[]>([]);
   const { t: tr, language } = useLanguage();
   const items = useMemo(() => {
-    const list = localize(pkg?.items ?? [], language);
+    const list = localize(pkg?.items ?? [], language).map((item) => localizeSlots(item, language));
     return settings.showImages === false ? list.map(item => ({ ...item, imageUrl: null })) : list;
   }, [pkg, language, settings.showImages]);
   const categories = useMemo(() => localize(pkg?.categories ?? [], language), [pkg, language]);
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const nav = useMemo(() => catalogNav(categories), [categories]);
   const colors = nav.colors;
+  // M33: favori ürün varsa "Favoriler" sekmesi.
+  const hasFavorites = useMemo(() => items.some((i) => i.favorite), [items]);
   const categoryNames = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
   const methods = useMemo(() => pkg?.paymentMethods ?? [], [pkg]);
-  const groupMap = useMemo(() => new Map((pkg?.optionGroups ?? []).map((g) => [g.id, g])), [pkg]);
+  const groupMap = useMemo(() => new Map(localizeGroups(pkg?.optionGroups ?? [], language).map((g) => [g.id, g])), [pkg, language]);
   const notePresets = useMemo(() => pkg?.notePresets ?? [], [pkg]);
+  // u-sadakat-qr 9: kapsamlı not yalnız kendi ürün/kategorisinde; adisyon geneli notunda kapsamsızlar.
+  const notesFor = useCallback((menuItemId: string | null | undefined) =>
+    notesForMenuItem(notePresets, items, categories, menuItemId), [notePresets, items, categories]);
+  const ticketNotes = useMemo(() => notesFor(null), [notesFor]);
   useEffect(() => rt.setItemNames(items), [rt, items]);
 
   // POS-4b: ADD_ITEM yanıtında ürünü kapsayan elle kampanyalar varsa "Kampanya seçiniz" (bkz. opsCtl.offerCampaigns).
@@ -255,7 +266,9 @@ export function SaleScreen({
   const [limitsOpen, setLimitsOpen] = useState(false);
   const [stockOpen, setStockOpen] = useState(false);
 
-  const [category, setCategory] = useState<string>(ALL);
+  const [categoryState, setCategory] = useState<string>(ALL);
+  // Favoriler boşalınca sekme kalkar; seçim "Tümü"ne döner.
+  const category = categoryState === FAVORITES && !hasFavorites ? ALL : categoryState;
   const [sub, setSub] = useState<string | null>(null);
   // Toplu kalem: yazılmakta olan sayı ve onaylanmış çarpan (sonraki ürüne uygulanır).
   const [multDraft, setMultDraftState] = useState('');
@@ -336,9 +349,9 @@ export function SaleScreen({
 
   const visible = useMemo(() => {
     const direct = filterItems(items, category, query, { sub, hidden: nav.hidden });
-    if (direct.length || sub || query.trim()) return direct;
-    // A category serving only as a folder should open its visible products immediately.
-    const children = new Set(nav.children.get(category)?.map(c => c.id));
+    if (direct.length || query.trim() || category === ALL || category === FAVORITES) return direct;
+    // A category serving only as a folder should open its visible products immediately (every depth, M11).
+    const children = new Set(navDescendants(nav, sub ?? category));
     return children.size ? items.filter(i => i.categoryId && children.has(i.categoryId)) : direct;
   }, [items, category, query, sub, nav]);
   const inTicket = useMemo(() => {
@@ -380,7 +393,7 @@ export function SaleScreen({
   const loyalty = payAllowed && ticket.server?.status === 'OPEN' && lines.length > 0 && (ticket.server.remaining ?? 1) > 0
     ? methods.find(m => m.kind === 'LOYALTY') : undefined;
   const opsCtl = useTicketOps({
-    notePresets,
+    notePresets: ticketNotes,
     api,
     server: ticket.server,
     run: ticket.run,
@@ -418,6 +431,9 @@ export function SaleScreen({
   opsRef.current = opsCtl;
   onResultRef.current = (cmd, res) => {
     opsRef.current?.onResult(cmd, res);
+    // k5-kapanis (9): sunucu kapsam dışı hazır notu ayıkladıysa kısa bilgi.
+    const dropped = droppedNotesText(res.droppedNotes);
+    if (dropped) setNotice({ severity: 'info', text: dropped });
     if (cmd.type !== 'ADD_ITEM' || !res.campaignChoices?.length || !opsRef.current?.available) return;
     const name = (cmd.menuItemId && itemMap.get(cmd.menuItemId)?.name) || [...res.ticket.lines].reverse().find((l) => l.menuItemId)?.name || tr('Ürün', 'Product');
     opsRef.current.offerCampaigns(name, res.campaignChoices);
@@ -834,7 +850,11 @@ export function SaleScreen({
   /** Temizle: kayda geçmiş kalem varsa adisyon iptali (sebep), yoksa eski akış (kalemleri çıkar, boş adisyonu kapat). */
   const askClear = useCallback(() => {
     const o = opsRef.current;
-    if (o?.available && lines.some((l) => !l.pending && !o.isDraft(l))) return o.cancelTicket();
+    if (o?.available && lines.some((l) => !l.pending && !o.isDraft(l))) {
+      // Kayda geçmiş kalem varken temizlemek adisyon iptalidir; yetkisi olmayana iptal akışı açılmaz.
+      if (o.ops?.can.cancelTicket === false) return setNotice({ severity: 'error', text: tr('Kayda geçmiş ürünü olan adisyonu iptal etme yetkiniz yok.', 'You are not allowed to cancel a ticket with recorded items.') });
+      return o.cancelTicket();
+    }
     if (lines.length) setConfirmClear(true);
     else void clearRef.current();
   }, [lines]);
@@ -1011,9 +1031,9 @@ export function SaleScreen({
   );
 
   const toggleStockOut = useCallback(
-    async (target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null) => {
+    async (target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null, reason?: StockOutReason | null) => {
       try {
-        await api.setStockOut(target, out, remaining);
+        await api.setStockOut(target, out, remaining, reason);
       } catch (err) {
         if (onFatal(err)) return;
         throw err;
@@ -1423,6 +1443,7 @@ export function SaleScreen({
       >
         <CategoryRail
           categories={nav.roots}
+          favorites={hasFavorites}
           colors={colors}
           value={query ? ALL : category}
           onChange={(id) => {
@@ -1553,7 +1574,7 @@ export function SaleScreen({
                   </Button>
                 </Box>
               )}
-              <KitchenTools key={activeId??'empty'} api={api} ticket={ticket.server} summary={kitchen} send={send} disabled={ticket.busy||readOnly||!online||!!ticket.server?.localOnly} open={kitchenOpen} toggle={setKitchenOpen}/>
+              <KitchenTools key={activeId??'empty'} api={api} ticket={ticket.server} summary={kitchen} send={send} disabled={ticket.busy||readOnly||!online||!!ticket.server?.localOnly} open={kitchenOpen} toggle={setKitchenOpen} canReprint={opsCtl.ops?.can.reprint !== false}/>
               {closed && ticket.server && (
                 <ClosedBanner
                   ticket={ticket.server}
@@ -1648,7 +1669,7 @@ export function SaleScreen({
             key={choice.seq}
             item={choice.item}
             groups={groupMap}
-            notePresets={notePresets}
+            notePresets={notesFor(choice.item.id)}
             mode={choice.mode}
             initial={editInitial ? { selection: editInitial.set, note: editInitial.note, quantity: editInitial.quantity } : choice.mode === 'add' && choice.quantity ? { quantity: choice.quantity } : undefined}
             lastChoice={lastChoice}
@@ -1665,7 +1686,7 @@ export function SaleScreen({
             key={choice.seq}
             item={settings.splitOptionsPerUnit && !choice.item.splitOptionsPerUnit ? { ...choice.item, splitOptionsPerUnit: true } : choice.item}
             groups={groupMap}
-            notePresets={notePresets}
+            notePresets={notesFor(choice.item.id)}
             mode={choice.mode}
             initial={editInitial ? { selection: editInitial.options, note: editInitial.note, quantity: editInitial.quantity } : choice.mode === 'add' ? { quantity: choice.quantity, selection: choice.selection } : undefined}
             lastChoice={lastChoice}
@@ -1707,7 +1728,7 @@ export function SaleScreen({
         <DetailAddDialog
           key={detail.item.id}
           item={detail.item}
-          presets={notePresets}
+          presets={notesFor(detail.item.id)}
           initialQuantity={detail.quantity}
           busy={detailBusy}
           error={detailError}
@@ -1719,7 +1740,7 @@ export function SaleScreen({
         <NoteDialog
           lineName={noteLine.name}
           initial={noteLine.note}
-          presets={notePresets}
+          presets={notesFor(noteLine.menuItemId)}
           busy={noteBusy}
           error={noteError}
           onClose={() => setNoteLine(null)}

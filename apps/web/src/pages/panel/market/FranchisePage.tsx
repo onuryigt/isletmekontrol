@@ -8,9 +8,10 @@ import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { useAccountQuery } from '../../../lib/queries';
 import { useAccess, useSession } from '../../../lib/session';
 import { branchLabel, searchKey, type Branch } from './catalog';
+import { t, tx } from '../../../i18n';
 
-const payers = { MASTER: 'Merkez', BRANCH: 'Şube' };
-const decisions = { DENY: 'Talep kapalı', REQUEST_APPROVAL: 'Onay gerekir', AWAIT_PAYMENT: 'Ödeme gerekir', ALLOW: 'Kural uygun' };
+const payers = { MASTER: tx('Merkez'), BRANCH: tx('Şube') };
+const decisions = { DENY: tx('Talep kapalı'), REQUEST_APPROVAL: tx('Onay gerekir'), AWAIT_PAYMENT: tx('Ödeme gerekir'), ALLOW: tx('Kural uygun') };
 type Rule = { payer: keyof typeof payers; allowed: boolean; approvalRequired: boolean };
 type Item = {
   key: string; label: string; default: Rule; defaultConfigured: boolean; override: Rule | null;
@@ -21,8 +22,8 @@ type Policy = { branchId: string | null; simulation: true; canCheckout: boolean;
 type Draft = { item: Item; rule: Rule | null };
 const path = '/modules/franchise';
 const defaults: Rule = { payer: 'MASTER', allowed: true, approvalRequired: true };
-const describe = (rule: Rule) => !rule.allowed ? 'Talep kapalı' :
-  payers[rule.payer] + ' öder · ' + (rule.approvalRequired ? 'Onay gerekir' : 'Ek onay yok');
+const describe = (rule: Rule) => !rule.allowed ? t('Talep kapalı') :
+  t('{odeyen} öder', { odeyen: t(payers[rule.payer]) }) + ' · ' + (rule.approvalRequired ? t('Onay gerekir') : t('Ek onay yok'));
 
 function matchesRule(saved: Rule | null, expected: Rule | null) {
   if (expected === null) return saved === null;
@@ -45,7 +46,7 @@ function Franchise() {
   const [draft, edit] = useState<Draft>();
   const [notice, setNotice] = useState('');
   const branch = list.data?.find(row => row.id === branchId);
-  const scope = branch ? branchLabel(branch) : 'Hesap varsayılanı';
+  const scope = branch ? branchLabel(branch) : t('Hesap varsayılanı');
   const valid = !branchId || (list.isSuccess && !!branch);
   const result = useAccountQuery<Policy>('franchise', path + (branchId ? '?branchId=' + encodeURIComponent(branchId) : ''), valid, [branchId]);
   const data = valid && result.isSuccess && result.data.simulation && result.data.branchId === (branchId || null) ? result.data : undefined;
@@ -60,7 +61,7 @@ function Franchise() {
       if (!next.simulation || next.branchId !== (branchId || null) || !saved || saved.revision !== item.revision + 1 ||
           (branchId && saved.defaultRevision !== item.defaultRevision) ||
           !matchesRule(branchId ? saved.override : saved.defaultConfigured ? saved.default : null, rule)) {
-        throw new ApiError(502, 'Kaydedilen kural doğrulanamadı. Kuralları yenileyip ödeyen tarafı ve onay koşulunu kontrol edin.');
+        throw new ApiError(502, t('Kaydedilen kural doğrulanamadı. Kuralları yenileyip ödeyen tarafı ve onay koşulunu kontrol edin.'));
       }
       return next;
     },
@@ -70,7 +71,7 @@ function Franchise() {
       await cache.invalidateQueries({ queryKey, refetchType: 'none' });
       await cache.invalidateQueries({ queryKey: ['franchise-requests', accountId] });
       cache.setQueryData([...queryKey, branchId], next);
-      setNotice(item.label + ' için kural güncellendi. Karar önizlemesi güncellendi.');
+      setNotice(t('{ad} için kural güncellendi. Karar önizlemesi güncellendi.', { ad: item.label }));
       edit(undefined);
     },
   });
@@ -83,39 +84,39 @@ function Franchise() {
     (!liveItem || liveItem.revision !== draft.item.revision || liveItem.defaultRevision !== draft.item.defaultRevision));
   return <Stack spacing={2.5}>
     <Box>
-      <Button component={Link} to="/panel/market" startIcon={<ArrowBack />} sx={{ mb: 1 }}>Markete dön</Button>
-      <Button component={Link} to="/panel/market/talepler" sx={{ mb: 1 }}>Şube talepleri</Button>
+      <Button component={Link} to="/panel/market" startIcon={<ArrowBack />} sx={{ mb: 1 }}>{t('Markete dön')}</Button>
+      <Button component={Link} to="/panel/market/talepler" sx={{ mb: 1 }}>{t('Modül talepleri')}</Button>
       <Stack direction="row" flexWrap="wrap" gap={1.5} alignItems="center">
-        <Typography variant="h4" component="h1" fontWeight={750}>Franchise kuralları</Typography>
-        <Chip label="Simülasyon" color="info" size="small" />
+        <Typography variant="h4" component="h1" fontWeight={750}>{t('Franchise kuralları')}</Typography>
+        <Chip label={t('Simülasyon')} color="info" size="small" />
       </Stack>
-      <Typography color="text.secondary" sx={{ mt: 1 }}>Modül taleplerinde kimin ödeme yapacağını ve ne zaman onay gerekeceğini planlayın.</Typography>
+      <Typography color="text.secondary" sx={{ mt: 1 }}>{t('Modül taleplerinde kimin ödeme yapacağını ve ne zaman onay gerekeceğini planlayın.')}</Typography>
     </Box>
     <Alert severity="info">
-      Kurallar şubelerin modül taleplerini yönlendirir. Karar önizlemesi bir simülasyondur. Şube adına satın alma yapılmaz, ödeme alınmaz ve modül erişimi verilmez.
-      {data && <> Önizleme {data.canCheckout ? 'hesap sahibi' : 'hesap yöneticisi'} olarak mevcut oturumunuza göre hesaplanır.</>}
+      {t('Kurallar şubelerin modül taleplerini yönlendirir. Karar önizlemesi bir simülasyondur. Şube adına satın alma yapılmaz, ödeme alınmaz ve modül erişimi verilmez.')}
+      {data && <>{' '}{data.canCheckout ? t('Önizleme hesap sahibi olarak mevcut oturumunuza göre hesaplanır.') : t('Önizleme hesap yöneticisi olarak mevcut oturumunuza göre hesaplanır.')}</>}
     </Alert>
     <Card variant="outlined" sx={{ p: 2 }}>
       <Stack direction={{ xs: 'column', md: 'row' }} gap={2}>
-        <TextField label="Kural kapsamı" value={branchId} fullWidth select disabled={save.isPending}
+        <TextField label={t('Kural kapsamı')} value={branchId} fullWidth select disabled={save.isPending}
           slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
           onChange={e => { setBranchId(e.target.value); setNotice(''); }}>
-          <option value="">Hesap varsayılanı</option>
+          <option value="">{t('Hesap varsayılanı')}</option>
           {list.data?.map(b => <option key={b.id} value={b.id}>{branchLabel(b)}</option>)}
         </TextField>
-        <TextField label="Modül ara" value={term} fullWidth type="search" onChange={e => setTerm(e.target.value)} />
+        <TextField label={t('Modül ara')} value={term} fullWidth type="search" onChange={e => setTerm(e.target.value)} />
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-        {branchId ? 'Şubeye özel kurallar hesap varsayılanının önüne geçer. Özel kuralı kaldırarak tekrar merkeze bağlayabilirsiniz.' :
-          'Varsayılanı değiştirirseniz kendi kuralı olmayan şubeler bu ayarı izler. Özel kurallar korunur.'}
+        {branchId ? t('Şubeye özel kurallar hesap varsayılanının önüne geçer. Özel kuralı kaldırarak tekrar merkeze bağlayabilirsiniz.') :
+          t('Varsayılanı değiştirirseniz kendi kuralı olmayan şubeler bu ayarı izler. Özel kurallar korunur.')}
       </Typography>
     </Card>
     <ErrorAlert error={list.error ?? result.error} />
     {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
-    {!valid || (result.isSuccess && !data) ? <Alert severity="warning">Kapsam doğrulanamadı. Hesap varsayılanına dönüp yeniden deneyin.</Alert>
+    {!valid || (result.isSuccess && !data) ? <Alert severity="warning">{t('Kapsam doğrulanamadı. Hesap varsayılanına dönüp yeniden deneyin.')}</Alert>
       : result.isPending ? <Loading /> : data && <>
-        {!writable && <Alert severity="info">Bu oturumda kurallar salt okunur.</Alert>}
-        {!rows.length && <EmptyState title="Eşleşen modül yok." />}
+        {!writable && <Alert severity="info">{t('Bu oturumda kurallar salt okunur.')}</Alert>}
+        {!rows.length && <EmptyState title={t('Eşleşen modül yok.')} />}
         <Stack spacing={1.5}>
           {rows.map(item => {
             const custom = branchId ? !!item.override : item.defaultConfigured;
@@ -125,26 +126,26 @@ function Franchise() {
               <Box>
                 <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap">
                   <Typography component="h2" variant="h6" fontWeight={700}>{item.label}</Typography>
-                  <Chip size="small" variant="outlined" label={branchId ? custom ? 'Şubeye özel' : 'Hesaptan' :
-                    custom ? 'Hesap kuralı' : 'Sistem varsayılanı'} />
+                  <Chip size="small" variant="outlined" label={branchId ? custom ? t('Şubeye özel') : t('Hesaptan') :
+                    custom ? t('Hesap kuralı') : t('Sistem varsayılanı')} />
                 </Stack>
                 <Typography variant="body2" sx={{ mt: 0.5 }}>{describe(active)}</Typography>
-                {branchId && custom && <Typography variant="caption" color="text.secondary">Hesap · {describe(item.default)}</Typography>}
+                {branchId && custom && <Typography variant="caption" color="text.secondary">{t('Hesap ·')}{' '}{describe(item.default)}</Typography>}
               </Box>
               <Box sx={{ borderLeft: 3, borderColor: 'divider', pl: 1.5 }}>
-                <Typography color="text.secondary" variant="caption">Karar önizlemesi</Typography>
-                <Typography fontWeight={700}>{decisions[item.preview.decision]}</Typography>
+                <Typography color="text.secondary" variant="caption">{t('Karar önizlemesi')}</Typography>
+                <Typography fontWeight={700}>{t(decisions[item.preview.decision])}</Typography>
                 <Typography variant="body2" color="text.secondary">{item.preview.reason}</Typography>
               </Box>
               <Stack spacing={0.5}>
                 <Button variant="outlined" disabled={!writable || result.isFetching}
-                  aria-label={item.label + ' kuralını düzenle'}
+                  aria-label={t('{ad} kuralını düzenle', { ad: item.label })}
                   onClick={() => { setNotice(''); save.reset(); edit({ item, rule: active }); }}>
-                  {branchId && !custom ? 'Şubeye özel kural' : 'Kuralı düzenle'}
+                  {branchId && !custom ? t('Şubeye özel kural') : t('Kuralı düzenle')}
                 </Button>
                 {custom && <Button disabled={!writable || result.isFetching}
                   onClick={() => { setNotice(''); save.reset(); edit({ item, rule: null }); }}>
-                  {branchId ? 'Hesap kuralına dön' : 'Sistem ayarına dön'}
+                  {branchId ? t('Hesap kuralına dön') : t('Sistem ayarına dön')}
                 </Button>}
               </Stack>
             </Card>;
@@ -156,28 +157,28 @@ function Franchise() {
       <DialogContent>
         <Stack spacing={2}>
           {rule ? <>
-            <FormControlLabel label="Modül talebine izin ver" control={<Switch checked={rule.allowed} disabled={save.isPending}
+            <FormControlLabel label={t('Modül talebine izin ver')} control={<Switch checked={rule.allowed} disabled={save.isPending}
               onChange={(_, allowed) => edit({ ...draft, rule: { ...rule, allowed } })} />} />
-            <TextField select label="Ödemeyi üstlenen" disabled={!rule.allowed || save.isPending} value={rule.payer}
+            <TextField select label={t('Ödemeyi üstlenen')} disabled={!rule.allowed || save.isPending} value={rule.payer}
               slotProps={{ select: { native: true } }}
               onChange={e => edit({ ...draft, rule: { ...rule, payer: e.target.value as Rule['payer'] } })}>
-              <option value="MASTER">Merkez</option><option value="BRANCH">Şube</option>
+              <option value="MASTER">{t('Merkez')}</option><option value="BRANCH">{t('Şube')}</option>
             </TextField>
-            <FormControlLabel label="Merkez onayı iste" control={<Switch checked={rule.approvalRequired} disabled={!rule.allowed || save.isPending}
+            <FormControlLabel label={t('Merkez onayı iste')} control={<Switch checked={rule.approvalRequired} disabled={!rule.allowed || save.isPending}
               onChange={(_, approvalRequired) => edit({ ...draft, rule: { ...rule, approvalRequired } })} />} />
-          </> : <Typography>{branchId ? 'Şubeye özel kural kaldırılacak ve hesap kuralı izlenecek.' : 'Hesap kuralı kaldırılacak. Şubeye özel kurallar korunacak.'}</Typography>}
+          </> : <Typography>{branchId ? t('Şubeye özel kural kaldırılacak ve hesap kuralı izlenecek.') : t('Hesap kuralı kaldırılacak. Şubeye özel kurallar korunacak.')}</Typography>}
           <Box sx={{ bgcolor: 'action.hover', p: 1.5, borderRadius: 1 }}>
             <Typography fontWeight={700}>{describe(rule ?? inherited)}</Typography>
-            <Typography variant="body2">Kaydettiğinizde yeni talepler bu kurala göre değerlendirilir. Ödeme alınmaz, erişim değişmez.</Typography>
+            <Typography variant="body2">{t('Kaydettiğinizde yeni talepler bu kurala göre değerlendirilir. Ödeme alınmaz, erişim değişmez.')}</Typography>
           </Box>
-          {conflict ? <Alert severity="warning">Kural değişti. Güncel kuralları yükleyip tekrar deneyin.</Alert> : <ErrorAlert error={save.error} />}
+          {conflict ? <Alert severity="warning">{t('Kural değişti. Güncel kuralları yükleyip tekrar deneyin.')}</Alert> : <ErrorAlert error={save.error} />}
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={close} disabled={save.isPending}>Vazgeç</Button>
-        {save.isError || conflict ? <Button onClick={() => { close(); void result.refetch(); }}>Kuralları yenile</Button> :
+        <Button onClick={close} disabled={save.isPending}>{t('Vazgeç')}</Button>
+        {save.isError || conflict ? <Button onClick={() => { close(); void result.refetch(); }}>{t('Kuralları yenile')}</Button> :
           <Button variant="contained" disabled={!writable || save.isPending || result.isFetching}
-            onClick={() => save.mutate(draft)}>Kuralı kaydet</Button>}
+            onClick={() => save.mutate(draft)}>{t('Kuralı kaydet')}</Button>}
       </DialogActions>
     </Dialog>}
   </Stack>;

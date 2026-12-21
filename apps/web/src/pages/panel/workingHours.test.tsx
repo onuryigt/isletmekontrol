@@ -242,14 +242,28 @@ describe('vardiya planı: klavyeyle saat, haftaya kopyalama, liste', () => {
     expect(posts.every((p) => p.note === 'Açılış' && p.allowWarnings === undefined && new Date(p.startsAt).getHours() === 9)).toBe(true);
   });
 
+  it('vardiya listesini personele gönderir (u-personel)', async () => {
+    const { api } = renderApp('/panel/vardiya', { ...signedIn, routes: routes({ 'POST /shift-list/send': { people: 3, emailed: 2, notified: 3, noEmail: ['Ayşe Yılmaz'], failed: [] } }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Vardiya listesi' }));
+    const items = within(await screen.findByRole('menu')).getAllByRole('menuitem');
+    await userEvent.click(items[6]);
+    const dialog = await screen.findByRole('dialog', { name: 'Vardiya listesini personele gönder' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Gönder' }));
+    expect(await within(dialog).findByText(/3 kişiye gönderildi/)).toBeInTheDocument();
+    const body = api.find('POST', '/shift-list/send')[0].body as { from: string; to: string; branchId: string };
+    expect(body).toEqual({ from: dayKey(monday), to: dayKey(addDays(monday, 6)), branchId: BRANCH_ID });
+  });
+
   it('vardiya listesini haftalık ve aylık Excel olarak indirir; yazdırma görünümüne bağlanır', async () => {
     const { api } = renderApp('/panel/vardiya', { ...signedIn, routes: routes({ 'GET /shift-list': 'dosya' }) });
     await userEvent.click(await screen.findByRole('button', { name: 'Vardiya listesi' }));
     const menu = await screen.findByRole('menu');
     const items = within(menu).getAllByRole('menuitem');
-    expect(items).toHaveLength(4);
-    expect(items[2]).toHaveAttribute('href', `/vardiya-listesi/yazdir?bas=${dayKey(monday)}&bit=${dayKey(addDays(monday, 6))}&sube=${BRANCH_ID}`);
-    expect(items[3].getAttribute('href')).toContain(`bas=${dayKey(new Date(monday.getFullYear(), monday.getMonth(), 1))}`);
+    // Excel (hafta, ay), sunucu PDF'i (hafta, ay), yazdırma görünümü (hafta, ay), personele gönder (hafta, ay; u-personel).
+    expect(items).toHaveLength(8);
+    expect(items[6]).toHaveTextContent('personele gönder');
+    expect(items[4]).toHaveAttribute('href', `/vardiya-listesi/yazdir?bas=${dayKey(monday)}&bit=${dayKey(addDays(monday, 6))}&sube=${BRANCH_ID}`);
+    expect(items[5].getAttribute('href')).toContain(`bas=${dayKey(new Date(monday.getFullYear(), monday.getMonth(), 1))}`);
     await userEvent.click(items[1]);
     await waitFor(() => expect(api.find('GET', '/shift-list')).toHaveLength(1));
     const q = api.find('GET', '/shift-list')[0].query;
@@ -259,6 +273,16 @@ describe('vardiya planı: klavyeyle saat, haftaya kopyalama, liste', () => {
       dayKey(new Date(monday.getFullYear(), monday.getMonth(), 1)),
       dayKey(new Date(monday.getFullYear(), monday.getMonth() + 1, 0)),
     ]);
+  });
+
+  it('vardiya listesini sunucuda üretilen imzalı PDF olarak indirir', async () => {
+    const { api } = renderApp('/panel/vardiya', { ...signedIn, routes: routes({ 'GET /shift-list': 'dosya' }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Vardiya listesi' }));
+    const menu = await screen.findByRole('menu');
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /Hafta.*PDF indir/ }));
+    await waitFor(() => expect(api.find('GET', '/shift-list')).toHaveLength(1));
+    const q = api.find('GET', '/shift-list')[0].query;
+    expect([q.get('format'), q.get('signatures'), q.get('from'), q.get('to')]).toEqual(['pdf', 'true', dayKey(monday), dayKey(addDays(monday, 6))]);
   });
 });
 

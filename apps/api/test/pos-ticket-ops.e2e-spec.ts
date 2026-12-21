@@ -424,6 +424,22 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
     expect(ev).toEqual({ from: 'Doğum günü, pasta 21:00', note: null });
   });
 
+  it('adisyon iptali ayrı yetkidir: kalem iptali olan onaycı adisyonu iptal ettiremez', async () => {
+    const perms = (keys: string[]) => keys.map((permission) => ({ permission, scope: 'BRANCH' }));
+    const base = ['POS_SELL', 'POS_DISCOUNT', 'POS_TREAT', 'POS_VOID', 'POS_PRICE_OVERRIDE', 'POS_PRICE_INCREASE', 'POS_APPROVE'];
+    await api(A).patch(`/roles/${seniorRoleId}`).send({ permissions: perms(base) }).expect(200);
+    try {
+      const approveSenior = { approval: { membershipId: senior.membershipId, pin: '2468' } };
+      const t = await ticketWith(W(), [[cayId, 1]]);
+      const lock = (await W().post(`/pos/tickets/${t.id}/lock`).send({}).expect(200)).body.ticket;
+      expect((await cmd(W(), lock, { type: 'CANCEL_TICKET', reason: 'Müşteri ayrıldı', ...approveSenior }, 403)).code).toBe('POS_APPROVER_INVALID');
+      await api(A).patch(`/roles/${seniorRoleId}`).send({ permissions: perms([...base, 'POS_TICKET_CANCEL']) }).expect(200);
+      expect((await cmd(W(), lock, { type: 'CANCEL_TICKET', reason: 'Müşteri ayrıldı', ...approveSenior })).ticket.status).toBe('CANCELLED');
+    } finally {
+      await api(A).patch(`/roles/${seniorRoleId}`).send({ permissions: perms(base.slice(0, -1)) }).expect(200);
+    }
+  });
+
   it('olay günlüğü değiştirilemez', async () => {
     await expect(db.query(`UPDATE pos_ticket_events SET amount = 1 WHERE type = 'VOID_LINE'`)).rejects.toThrow(/değiştirilemez/);
     await expect(db.query(`UPDATE pos_approvals SET approver_name = 'x'`)).rejects.toThrow(/değiştirilemez/);

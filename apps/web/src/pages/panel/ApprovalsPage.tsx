@@ -30,6 +30,7 @@ import { StatTile, StatusBadge } from '../../components/ui';
 import { fmtDate, fmtDateTime, fmtDay, timeOf } from '../../lib/format';
 import { APPROVAL_KEYS, APPROVAL_TAB_SLUG, approvalTabOf, minutesLabel, useApprovals, useApprovalSummary } from '../../lib/phase41';
 import { useAccountMutation } from '../../lib/queries';
+import { t as translate } from '../../i18n';
 
 type Decision = 'APPROVED' | 'REJECTED';
 
@@ -48,9 +49,9 @@ export function approvalWhen(i: Pick<ApprovalItem, 'startsAt' | 'endsAt' | 'date
 /** Ne kadardır bekliyor / ne kadar süre kaldı. */
 export function spanText(ms: number): string {
   const min = Math.max(0, Math.round(ms / 60_000));
-  if (min < 60) return `${min} dk`;
-  if (min < 48 * 60) return `${Math.floor(min / 60)} sa${min % 60 ? ` ${min % 60} dk` : ''}`;
-  return `${Math.floor(min / 1440)} gün`;
+  if (min < 60) return translate('{n} dk', { n: min });
+  if (min < 48 * 60) return min % 60 ? translate('{saat} sa {dakika} dk', { saat: Math.floor(min / 60), dakika: min % 60 }) : translate('{n} sa', { n: Math.floor(min / 60) });
+  return translate('{n} gün', { n: Math.floor(min / 1440) });
 }
 
 const key = (i: Pick<ApprovalItem, 'tab' | 'id'>) => `${i.tab}:${i.id}`;
@@ -86,85 +87,85 @@ export function ApprovalsPage() {
   const closing = (list.data?.items ?? []).filter((i) => i.canDecide && i.expiresAt && new Date(i.expiresAt).getTime() - now < 60 * 60_000).length;
   const oldest = (list.data?.items ?? []).filter((i) => i.canDecide).reduce((m, i) => Math.min(m, new Date(i.createdAt).getTime()), now);
 
-  if (summary.isLoading) return <Loading label="Onay kutusu yükleniyor" />;
+  if (summary.isLoading) return <Loading label={translate('Onay kutusu yükleniyor')} />;
   if (summary.error) return <ErrorAlert error={summary.error} onRetry={() => summary.refetch()} />;
 
   return (
     <Box>
-      <PageHeader title="Onay kutusu" subtitle="İzin, vardiya, fazla mesai, düzeltme ve gün içi talepler tek yerde. Sayaçlar yalnızca sizin karar verebileceğiniz işleri gösterir." />
+      <PageHeader title={translate('Onay kutusu')} subtitle={translate('İzin, vardiya, fazla mesai, düzeltme ve gün içi talepler tek yerde. Sayaçlar yalnızca sizin karar verebileceğiniz işleri gösterir.')} />
       {tabs.length === 0 ? (
-        <EmptyState title="Onay yetkiniz yok" text="Rolünüzde izin onayı, vardiya yönetimi ya da mesai yönetimi yetkisi bulunmuyor." />
+        <EmptyState title={translate('Onay yetkiniz yok')} text={translate('Rolünüzde izin onayı, vardiya yönetimi ya da mesai yönetimi yetkisi bulunmuyor.')} />
       ) : (
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Yanıt bekleyen" value={String(summary.data?.total ?? 0)} note={tabs.filter((t) => t.count > 0).map((t) => `${t.label}: ${t.count}`).join(', ') || 'Bekleyen iş yok'} />
+              <StatTile label={translate('Yanıt bekleyen')} value={String(summary.data?.total ?? 0)} note={tabs.filter((t) => t.count > 0).map((t) => `${t.label}: ${t.count}`).join(', ') || translate('Bekleyen iş yok')} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Bir saat içinde süresi dolacak" value={String(closing)} note="Gün içi talepler ve yaklaşan vardiyalar" />
+              <StatTile label={translate('Bir saat içinde süresi dolacak')} value={String(closing)} note={translate('Gün içi talepler ve yaklaşan vardiyalar')} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="En eski bekleyen" value={oldest < now ? spanText(now - oldest) : 'Yok'} note={oldest < now ? 'önce açıldı' : 'Tüm talepler yanıtlandı'} />
+              <StatTile label={translate('En eski bekleyen')} value={oldest < now ? spanText(now - oldest) : translate('Yok')} note={oldest < now ? translate('önce açıldı') : translate('Tüm talepler yanıtlandı')} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Seçili" value={String(chosen.length)} note={info?.bulkable ? 'Toplu yanıt için satır seçin' : 'Toplu yanıt için bir sekme seçin'} />
+              <StatTile label={translate('Seçili')} value={String(chosen.length)} note={info?.bulkable ? translate('Toplu yanıt için satır seçin') : translate('Toplu yanıt için bir sekme seçin')} />
             </Grid>
           </Grid>
 
-          <Tabs value={tab ?? 'all'} onChange={(_, v) => set('sekme', v === 'all' ? '' : APPROVAL_TAB_SLUG[v as ApprovalTab])} variant="scrollable" allowScrollButtonsMobile aria-label="Onay türleri" sx={{ mb: 2 }}>
-            <Tab value="all" label={`Tümü (${summary.data?.total ?? 0})`} />
+          <Tabs value={tab ?? 'all'} onChange={(_, v) => set('sekme', v === 'all' ? '' : APPROVAL_TAB_SLUG[v as ApprovalTab])} variant="scrollable" allowScrollButtonsMobile aria-label={translate('Onay türleri')} sx={{ mb: 2 }}>
+            <Tab value="all" label={translate('Tümü ({n})', { n: summary.data?.total ?? 0 })} />
             {tabs.map((t) => (
               <Tab key={t.key} value={t.key} label={`${t.label} (${t.count})`} />
             ))}
           </Tabs>
 
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }} alignItems={{ sm: 'center' }}>
-            <TextField size="small" label="Kişi ya da şube ara" value={search} onChange={(e) => set('ara', e.target.value)} sx={{ minWidth: 240 }} />
+            <TextField size="small" label={translate('Kişi ya da şube ara')} value={search} onChange={(e) => set('ara', e.target.value)} sx={{ minWidth: 240 }} />
             <Box sx={{ flex: 1 }} />
             {info?.bulkable && (
               <>
                 <Button variant="contained" disabled={chosen.length === 0} onClick={() => setBulk('APPROVED')}>
-                  Seçilenleri onayla
+                  {translate('Seçilenleri onayla')}
                 </Button>
                 <Button color="error" variant="outlined" disabled={chosen.length === 0} onClick={() => setBulk('REJECTED')}>
-                  Seçilenleri reddet
+                  {translate('Seçilenleri reddet')}
                 </Button>
               </>
             )}
           </Stack>
           {tab === 'open-shifts' && (
             <Alert severity="info" sx={{ mb: 2 }}>
-              Açık vardiyada her vardiya için bir kişi seçilir; seçim yapılınca diğer başvurular kendiliğinden kapanır. Bu yüzden toplu yanıt yoktur.
+              {translate('Açık vardiyada her vardiya için bir kişi seçilir; seçim yapılınca diğer başvurular kendiliğinden kapanır. Bu yüzden toplu yanıt yoktur.')}
             </Alert>
           )}
 
           {list.isLoading ? (
-            <Loading label="Talepler yükleniyor" />
+            <Loading label={translate('Talepler yükleniyor')} />
           ) : list.error ? (
             <ErrorAlert error={list.error} onRetry={() => list.refetch()} />
           ) : items.length === 0 ? (
-            <EmptyState title={search ? 'Aramaya uyan talep yok' : 'Onay bekleyen iş yok'} text={search ? 'Aramayı temizleyip tekrar deneyin.' : 'Yeni talep geldiğinde burada ve menüdeki sayaçta görünür.'} />
+            <EmptyState title={search ? translate('Aramaya uyan talep yok') : translate('Onay bekleyen iş yok')} text={search ? translate('Aramayı temizleyip tekrar deneyin.') : translate('Yeni talep geldiğinde burada ve menüdeki sayaçta görünür.')} />
           ) : (
             <Box sx={{ overflowX: 'auto' }}>
-              <Table size="small" aria-label="Onay bekleyen talepler">
+              <Table size="small" aria-label={translate('Onay bekleyen talepler')}>
                 <TableHead>
                   <TableRow>
                     {info?.bulkable && (
                       <TableCell padding="checkbox">
                         <Checkbox
-                          slotProps={{ input: { 'aria-label': 'Tümünü seç' } }}
+                          slotProps={{ input: { 'aria-label': translate('Tümünü seç') } }}
                           checked={decidable.length > 0 && chosen.length === decidable.length}
                           indeterminate={chosen.length > 0 && chosen.length < decidable.length}
                           onChange={(e) => setSelected(e.target.checked ? new Set(decidable.map(key)) : new Set())}
                         />
                       </TableCell>
                     )}
-                    <TableCell>Kişi</TableCell>
-                    <TableCell>Tür</TableCell>
-                    <TableCell>İstek</TableCell>
-                    <TableCell>Not</TableCell>
-                    <TableCell>Bekliyor</TableCell>
-                    <TableCell align="right">Karar</TableCell>
+                    <TableCell>{translate('Kişi')}</TableCell>
+                    <TableCell>{translate('Tür')}</TableCell>
+                    <TableCell>{translate('İstek')}</TableCell>
+                    <TableCell>{translate('Not')}</TableCell>
+                    <TableCell>{translate('Bekliyor')}</TableCell>
+                    <TableCell align="right">{translate('Karar')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -175,7 +176,7 @@ export function ApprovalsPage() {
                         {info?.bulkable && (
                           <TableCell padding="checkbox">
                             <Checkbox
-                              slotProps={{ input: { 'aria-label': `${i.personName} talebini seç` } }}
+                              slotProps={{ input: { 'aria-label': translate('{personName} talebini seç', { personName: i.personName }) } }}
                               disabled={!i.canDecide}
                               checked={selected.has(key(i))}
                               onChange={(e) => {
@@ -206,35 +207,35 @@ export function ApprovalsPage() {
                             </Typography>
                           )}
                           <Link component={RouterLink} to={i.link} variant="caption">
-                            Ayrıntı
+                            {translate('Ayrıntı')}
                           </Link>
                         </TableCell>
                         <TableCell sx={{ maxWidth: 260 }}>
                           <Typography variant="body2" color={i.note ? 'text.primary' : 'text.secondary'}>
-                            {i.note ?? 'Not yok'}
+                            {i.note ?? translate('Not yok')}
                           </Typography>
                         </TableCell>
                         <TableCell>
                           <Typography variant="body2" title={fmtDateTime(i.createdAt)}>
                             {spanText(now - new Date(i.createdAt).getTime())}
                           </Typography>
-                          {left !== null && <StatusBadge status={left < 60 * 60_000 ? 'critical' : 'info'} label={left <= 0 ? 'Süresi doldu' : `${spanText(left)} kaldı`} />}
+                          {left !== null && <StatusBadge status={left < 60 * 60_000 ? 'critical' : 'info'} label={left <= 0 ? translate('Süresi doldu') : translate('{spanText} kaldı', { spanText: spanText(left) })} />}
                         </TableCell>
                         <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                           {i.canDecide ? (
                             <>
-                              <Button size="small" onClick={() => setDeciding({ item: i, decision: 'APPROVED' })} aria-label={`${i.personName}: ${i.tab === 'open-shifts' ? 'seç' : 'onayla'}`}>
-                                {i.tab === 'open-shifts' ? 'Seç' : 'Onayla'}
+                              <Button size="small" onClick={() => setDeciding({ item: i, decision: 'APPROVED' })} aria-label={`${i.personName}: ${i.tab === 'open-shifts' ? translate('seç') : translate('onayla')}`}>
+                                {i.tab === 'open-shifts' ? translate('Seç') : translate('Onayla')}
                               </Button>
                               {i.tab !== 'open-shifts' && (
-                                <Button size="small" color="error" onClick={() => setDeciding({ item: i, decision: 'REJECTED' })} aria-label={`${i.personName}: reddet`}>
-                                  Reddet
+                                <Button size="small" color="error" onClick={() => setDeciding({ item: i, decision: 'REJECTED' })} aria-label={translate('{personName}: reddet', { personName: i.personName })}>
+                                  {translate('Reddet')}
                                 </Button>
                               )}
                             </>
                           ) : (
                             <Typography variant="caption" color="text.secondary">
-                              {i.tab === 'open-shifts' ? 'Çakışma var' : 'Karar veremezsiniz'}
+                              {i.tab === 'open-shifts' ? translate('Çakışma var') : translate('Karar veremezsiniz')}
                             </Typography>
                           )}
                         </TableCell>
@@ -244,7 +245,7 @@ export function ApprovalsPage() {
                 </TableBody>
               </Table>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-                {items.length} talep listeleniyor, {items.filter((i) => i.canDecide).length} tanesinde karar sizde.
+                {translate('{n} talep listeleniyor, {karar} tanesinde karar sizde.', { n: items.length, karar: items.filter((i) => i.canDecide).length })}
               </Typography>
             </Box>
           )}
@@ -290,7 +291,7 @@ function DecideDialog({ item, decision, onClose }: { item: ApprovalItem; decisio
     e.preventDefault();
     m.mutate(undefined, { onSuccess: onClose });
   };
-  const title = item.tab === 'open-shifts' ? 'Bu başvuruyu seç' : approve ? 'Talebi onayla' : 'Talebi reddet';
+  const title = item.tab === 'open-shifts' ? translate('Bu başvuruyu seç') : approve ? translate('Talebi onayla') : translate('Talebi reddet');
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit}>
@@ -302,7 +303,7 @@ function DecideDialog({ item, decision, onClose }: { item: ApprovalItem; decisio
           </Typography>
           {item.note && (
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-              Not: {item.note}
+              {translate('Not: {not}', { not: item.note })}
             </Typography>
           )}
           {item.warning && (
@@ -310,18 +311,18 @@ function DecideDialog({ item, decision, onClose }: { item: ApprovalItem; decisio
               {item.warning}
             </Alert>
           )}
-          {item.tab === 'open-shifts' && <Alert severity="info">Seçince vardiya bu kişiye yazılır ve diğer başvurular kapanır.</Alert>}
-          {item.tab === 'corrections' && approve && <Alert severity="info">Onaylayınca giriş-çıkış kaydı istenen saatlerle güncellenir ve düzeltme geçmişine işlenir.</Alert>}
+          {item.tab === 'open-shifts' && <Alert severity="info">{translate('Seçince vardiya bu kişiye yazılır ve diğer başvurular kapanır.')}</Alert>}
+          {item.tab === 'corrections' && approve && <Alert severity="info">{translate('Onaylayınca giriş-çıkış kaydı istenen saatlerle güncellenir ve düzeltme geçmişine işlenir.')}</Alert>}
           {adjustable && (
             <TextField
               margin="normal"
               fullWidth
               type="number"
-              label="Onaylanan süre (dk)"
+              label={translate('Onaylanan süre (dk)')}
               value={minutes}
               onChange={(e) => setMinutes(e.target.value)}
               slotProps={{ htmlInput: { min: 1, max: 960 } }}
-              helperText={changed ? `İstenen süre ${minutesLabel(item.minutes ?? 0)}; farklı süre onaylıyorsunuz.` : 'İstenen süreyi değiştirebilirsiniz.'}
+              helperText={changed ? translate('İstenen süre {minutesLabel}; farklı süre onaylıyorsunuz.', { minutesLabel: minutesLabel(item.minutes ?? 0) }) : translate('İstenen süreyi değiştirebilirsiniz.')}
               required
             />
           )}
@@ -330,18 +331,18 @@ function DecideDialog({ item, decision, onClose }: { item: ApprovalItem; decisio
             fullWidth
             multiline
             minRows={2}
-            label={noteRequired ? 'Karar notu (zorunlu)' : 'Karar notu'}
+            label={noteRequired ? translate('Karar notu (zorunlu)') : translate('Karar notu')}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             slotProps={{ htmlInput: { maxLength: 300 } }}
             required={noteRequired}
-            helperText="Çalışana bildirimle iletilir."
+            helperText={translate('Çalışana bildirimle iletilir.')}
           />
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" color={approve ? 'primary' : 'error'} disabled={m.isPending || (noteRequired && note.trim().length < 3)}>
-            {item.tab === 'open-shifts' ? 'Seç ve vardiyayı yaz' : approve ? 'Onayla' : 'Reddet'}
+            {item.tab === 'open-shifts' ? translate('Seç ve vardiyayı yaz') : approve ? translate('Onayla') : translate('Reddet')}
           </Button>
         </DialogActions>
       </form>
@@ -358,13 +359,13 @@ function BulkDialog({ tab, decision, items, onClose }: { tab: ApprovalTab; decis
   const name = (id: string) => items.find((i) => i.id === id)?.personName ?? '';
   return (
     <Dialog open onClose={() => onClose(!!result)} maxWidth="sm" fullWidth>
-      <DialogTitle>{approve ? `${items.length} talebi onayla` : `${items.length} talebi reddet`}</DialogTitle>
+      <DialogTitle>{approve ? translate('{n} talebi onayla', { n: items.length }) : translate('{n} talebi reddet', { n: items.length })}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={m.error} />
         {result ? (
           <>
             <Alert severity={result.failed ? 'warning' : 'success'} sx={{ mb: 1 }}>
-              {result.done} talep sonuçlandı{result.failed ? `, ${result.failed} talep atlandı` : ''}.
+              {result.failed ? translate('{n} talep sonuçlandı, {atlanan} talep atlandı.', { n: result.done, atlanan: result.failed }) : translate('{n} talep sonuçlandı.', { n: result.done })}
             </Alert>
             {result.results
               .filter((r) => !r.ok)
@@ -381,31 +382,31 @@ function BulkDialog({ tab, decision, items, onClose }: { tab: ApprovalTab; decis
                 .slice(0, 8)
                 .map((i) => i.personName)
                 .join(', ')}
-              {items.length > 8 ? ` ve ${items.length - 8} kişi daha` : ''}. Her talep ayrı işlenir; biri sonuçlanamazsa diğerleri etkilenmez. Bu işlem geri alınamaz.
+              {items.length > 8 ? ` ${translate('ve {n} kişi daha', { n: items.length - 8 })}` : ''}. {translate('Her talep ayrı işlenir; biri sonuçlanamazsa diğerleri etkilenmez. Bu işlem geri alınamaz.')}
             </Typography>
             <TextField
               margin="normal"
               fullWidth
               multiline
               minRows={2}
-              label={noteRequired ? 'Karar notu (zorunlu)' : 'Karar notu'}
+              label={noteRequired ? translate('Karar notu (zorunlu)') : translate('Karar notu')}
               value={note}
               onChange={(e) => setNote(e.target.value)}
               slotProps={{ htmlInput: { maxLength: 300 } }}
               required={noteRequired}
-              helperText="Aynı not tüm taleplere yazılır."
+              helperText={translate('Aynı not tüm taleplere yazılır.')}
             />
           </>
         )}
       </DialogContent>
       <DialogActions>
         {result ? (
-          <Button onClick={() => onClose(true)}>Kapat</Button>
+          <Button onClick={() => onClose(true)}>{translate('Kapat')}</Button>
         ) : (
           <>
-            <Button onClick={() => onClose(false)}>Vazgeç</Button>
+            <Button onClick={() => onClose(false)}>{translate('Vazgeç')}</Button>
             <Button variant="contained" color={approve ? 'primary' : 'error'} disabled={m.isPending || (noteRequired && note.trim().length < 3)} onClick={() => m.mutate(undefined, { onSuccess: (r) => setResult(r) })}>
-              {approve ? 'Hepsini onayla' : 'Hepsini reddet'}
+              {approve ? translate('Hepsini onayla') : translate('Hepsini reddet')}
             </Button>
           </>
         )}

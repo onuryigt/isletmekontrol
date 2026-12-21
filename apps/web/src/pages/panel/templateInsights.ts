@@ -1,3 +1,4 @@
+import { t as translate } from '../../i18n';
 /** Vardiya şablonu özetleri: gün gün yük, kişi başı saat, yasal sınır uyarıları. */
 
 /** 4857 sayılı İş Kanunu: haftalık çalışma en çok 45 saat, günlük en çok 11 saat. */
@@ -61,7 +62,7 @@ export function personLoads(slots: SlotLike[], names: Record<string, string> = {
     if (!s.membershipId) continue;
     let p = map.get(s.membershipId);
     if (!p) {
-      p = { name: s.personName ?? names[s.membershipId] ?? 'Kişi', perDay: Array(7).fill(0), active: s.personActive !== false };
+      p = { name: s.personName ?? names[s.membershipId] ?? translate('Kişi'), perDay: Array(7).fill(0), active: s.personActive !== false };
       map.set(s.membershipId, p);
     }
     p.perDay[s.weekday - 1] += slotHours(s);
@@ -88,12 +89,12 @@ export function personLoads(slots: SlotLike[], names: Record<string, string> = {
 export function templateWarnings(slots: SlotLike[], names: Record<string, string> = {}): string[] {
   const out: string[] = [];
   for (const p of personLoads(slots, names)) {
-    if (!p.active) out.push(`${p.name} artık çalışmıyor; uygularken satırları açık vardiya olur.`);
-    if (p.overWeekly) out.push(`${p.name} haftada ${p.hours} sa çalışıyor; yasal üst sınır ${WEEKLY_LIMIT_H} sa.`);
-    if (p.overDaily) out.push(`${p.name} bir günde ${p.longestDay} sa çalışıyor; günlük üst sınır ${DAILY_LIMIT_H} sa.`);
+    if (!p.active) out.push(translate('{name} artık çalışmıyor; uygularken satırları açık vardiya olur.', { name: p.name }));
+    if (p.overWeekly) out.push(translate('{name} haftada {hours} sa çalışıyor; yasal üst sınır {WEEKLY_LIMIT_H} sa.', { name: p.name, hours: p.hours, WEEKLY_LIMIT_H }));
+    if (p.overDaily) out.push(translate('{name} bir günde {longestDay} sa çalışıyor; günlük üst sınır {DAILY_LIMIT_H} sa.', { name: p.name, longestDay: p.longestDay, DAILY_LIMIT_H }));
   }
   const empty = weekLoad(slots).filter((d) => d.shifts === 0).length;
-  if (slots.length > 0 && empty > 0 && empty < 7) out.push(`${empty} gün boş kalıyor.`);
+  if (slots.length > 0 && empty > 0 && empty < 7) out.push(translate('{empty} gün boş kalıyor.', { empty }));
   return out;
 }
 

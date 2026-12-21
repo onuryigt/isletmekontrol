@@ -13,11 +13,23 @@
  *  - `fake`: test ve geliştirme. Hiçbir yere gitmeyen, her zaman aynı
  *    yanıtı veren sahte sağlayıcı. Üretimde açılamaz.
  *
- * Gerçek bir sağlayıcı istemcisi bu aşamada yazılmadı; anahtar ya da SDK yok.
+ *  - `claude`, `openai`, `xai`, `gemini` (u-ai): platform anahtarıyla gerçek
+ *    sağlayıcı. İstemci, müşterinin kendi anahtarındaki istemcinin aynısıdır
+ *    (`own-key/providers.ts`). Anahtar (k4-sadakat 5) tek kuraldan seçilir
+ *    (`platform-key.ts`): platform panelinde o sağlayıcı için mühürlü açık
+ *    anahtar varsa o, yoksa `AI_API_KEY`. Koda, günlüğe ya da yanıta yazılmaz.
+ *    Ayarlar: `AI_MODELS` (virgüllü model listesi, ilki varsayılan),
+ *    `AI_TASK_MODELS` (`INVOICE_READ=model,SHIFT_EXPLAIN=model`),
+ *    `AI_MODEL_CREDITS` (`model=1.5,...` kredi çarpanı), `AI_TIMEOUT_MS`.
  */
+import { HttpException, HttpStatus } from '@nestjs/common';
+
+import { driverPlatformKey, envPlatformKey, PanelKeys } from './platform-key';
+import { fetchTransport, HttpTransport, isOwnKeyProvider, MODEL_ID, OwnKeyClient, OwnKeyError, OwnKeyErrorCode, OwnKeyProvider, PROVIDER_INFO } from './own-key/providers';
+
 export const AI_PROVIDER = Symbol('AI_PROVIDER');
 
-export type AiDriver = 'none' | 'fake';
+export type AiDriver = 'none' | 'fake' | OwnKeyProvider;
 
 export interface AiModel {
   /** Sağlayıcı içinde benzersiz anahtar (ör. `fake-hizli`). */
@@ -43,6 +55,10 @@ export interface AiCompletionInput {
   document?: { name: string; text: string } | null;
   /** Modelin bakabileceği hazır veri (araçların çıktısı), JSON olarak. */
   context?: unknown;
+  /** Yanıtın en çok uzunluğu (çıktı birimi); yoksa sürücünün varsayılanı. */
+  maxOutputTokens?: number;
+  /** Asistandaki çaba seçimi; sağlayıcı destekliyorsa düşünme çabası olarak da gider. */
+  effort?: 'low' | 'medium' | 'high';
 }
 
 export interface AiCompletion {
@@ -82,6 +98,8 @@ export interface AiProvider {
   complete(input: AiCompletionInput): Promise<AiCompletion>;
   /** Belgeden alan okur (56. aşama: fatura okuma sürücüsü bunu kullanır). */
   readDocument(input: AiDocumentReadInput): Promise<AiDocumentRead>;
+  /** Görevin platform varsayılan modeli (hesabın kendi sırası yoksa); yoksa null. */
+  taskModel?(task: string): string | null;
 }
 
 export class NoAiProvider implements AiProvider {
@@ -182,7 +200,168 @@ export class FakeAiProvider implements AiProvider {
   }
 }
 
-export function aiProviderFromEnv(env: NodeJS.ProcessEnv = process.env): AiProvider {
+/** Platform sağlayıcısının hata metinleri: kullanıcıya anahtar ya da sağlayıcı gövdesi gösterilmez. */
+export const PLATFORM_ERROR_TEXT: Record<OwnKeyErrorCode, string> = {
+  INVALID_KEY: 'Yapay zekâ hizmeti şu an kullanılamıyor (platform yapılandırması). Kredi düşülmedi.',
+  MODEL_NOT_FOUND: 'Seçilen model şu an kullanılamıyor. Başka bir model seçin; kredi düşülmedi.',
+  RATE_LIMITED: 'Yapay zekâ hizmeti şu an yoğun. Biraz sonra yeniden deneyin; kredi düşülmedi.',
+  PROVIDER_ERROR: 'Yapay zekâ hizmeti şu an yanıt veremiyor. Biraz sonra yeniden deneyin; kredi düşülmedi.',
+  UNREACHABLE: 'Yapay zekâ hizmetine ulaşılamadı ya da yanıt zaman aşımına uğradı. Kredi düşülmedi.',
+  REFUSED: 'Model bu isteği yanıtlamayı reddetti. Kredi düşülmedi.',
+  EMPTY_RESPONSE: 'Yapay zekâ hizmeti boş ya da okunamayan bir yanıt döndürdü. Kredi düşülmedi.',
+  UNSUPPORTED_DOCUMENT: 'Bu belge türü okunamıyor. Fotoğraf (JPEG/PNG) yükleyin; kredi düşülmedi.',
+};
+
+export function platformError(code: OwnKeyErrorCode): HttpException {
+  return new HttpException({ statusCode: HttpStatus.BAD_GATEWAY, code: `AI_PROVIDER_${code}`, message: PLATFORM_ERROR_TEXT[code] }, HttpStatus.BAD_GATEWAY);
+}
+
+/** Önerideki maliyet sınıfından kredi çarpanı ve hız. */
+const COST_MULTIPLIER = { 1: 0.5, 2: 1, 3: 3 } as const;
+const COST_SPEED = { 1: 3, 2: 2, 3: 1 } as const;
+
+function parsePairs(raw: string | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const part of (raw ?? '').split(',')) {
+    const i = part.indexOf('=');
+    if (i <= 0) continue;
+    out.set(part.slice(0, i).trim(), part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+export interface PlatformAiConfig {
+  provider: OwnKeyProvider;
+  /** Ortamdaki anahtar (`AI_API_KEY`); panel anahtarı varsa o önce gelir. */
+  apiKey: string | null;
+  models: string[];
+  taskModels: Record<string, string>;
+  multipliers: Record<string, number>;
+  timeoutMs: number | null;
+}
+
+/**
+ * Ortam değişkenlerinden platform sağlayıcısı ayarı; hatalı ayar sunucuyu
+ * başlatmaz. `panelKeys` verilmişse (sunucu) anahtar panelden de gelebilir;
+ * o zaman `AI_API_KEY` zorunlu değildir.
+ */
+export function platformConfigFromEnv(provider: OwnKeyProvider, env: NodeJS.ProcessEnv, opts: { panelKeys?: boolean } = {}): PlatformAiConfig {
+  const info = PROVIDER_INFO[provider];
+  // Çağıran sağlayıcıyı seçmiştir (AI_DRIVER); ortam okuması platform-key.ts'teki tek kuraldan.
+  const apiKey = envPlatformKey(provider, { ...env, AI_DRIVER: provider }) ?? null;
+  if (!apiKey && !opts.panelKeys) throw new Error(`AI_DRIVER=${provider} için AI_API_KEY tanımlı olmalı.`);
+  if (apiKey && !info.keyPattern.test(apiKey)) throw new Error(`AI_API_KEY bir ${info.label} anahtarına benzemiyor.`);
+  const listed = (env.AI_MODELS ?? '').split(',').map((m) => m.trim()).filter(Boolean);
+  const models = [...new Set(listed.length ? listed : info.suggestions.map((s) => s.id))];
+  const bad = models.find((m) => !MODEL_ID.test(m));
+  if (bad) throw new Error(`AI_MODELS içinde geçersiz model adı: ${bad}`);
+  const taskModels: Record<string, string> = {};
+  for (const [task, model] of parsePairs(env.AI_TASK_MODELS)) {
+    if (!['ASSISTANT', 'INVOICE_READ', 'SHIFT_EXPLAIN'].includes(task)) throw new Error(`AI_TASK_MODELS içinde bilinmeyen görev: ${task}`);
+    if (!models.includes(model)) throw new Error(`AI_TASK_MODELS: ${model} modeli AI_MODELS listesinde yok.`);
+    taskModels[task] = model;
+  }
+  const multipliers: Record<string, number> = {};
+  for (const [model, v] of parsePairs(env.AI_MODEL_CREDITS)) {
+    const n = Number(v);
+    if (!models.includes(model) || !Number.isFinite(n) || n <= 0 || n > 100) throw new Error(`AI_MODEL_CREDITS içinde geçersiz değer: ${model}=${v}`);
+    multipliers[model] = n;
+  }
+  const t = env.AI_TIMEOUT_MS ? Number(env.AI_TIMEOUT_MS) : null;
+  if (t !== null && (!Number.isInteger(t) || t < 1000 || t > 300_000)) throw new Error('AI_TIMEOUT_MS 1000 ile 300000 arasında olmalı.');
+  return { provider, apiKey, models, taskModels, multipliers, timeoutMs: t };
+}
+
+/**
+ * Platform sağlayıcısı: kredi satın alan, kendi anahtarı olmayan hesabın
+ * serbest sorusu, belge okuması ve açıklamaları buradan gider. Kredi
+ * düşümü sağlayıcının döndürdüğü gerçek kullanım sayılarıyla yapılır
+ * (`AiService`); hata ve zaman aşımında ayrılan kredi geri bırakılır.
+ */
+export class PlatformAiProvider implements AiProvider {
+  readonly available = true;
+  /** Testler sahte taşıyıcıyla değiştirir; gerçek çağrı yapılmaz. */
+  transport: HttpTransport = fetchTransport;
+
+  /**
+   * @param panel k4-sadakat (5): panelde mühürlü anahtarları okur (sunucuda
+   *   `PlatformKeyStore`). Verilmezse yalnız ortam anahtarı kullanılır.
+   */
+  constructor(
+    private readonly config: PlatformAiConfig,
+    private readonly panel?: () => Promise<PanelKeys | null>,
+  ) {}
+
+  /** Bu çağrının anahtarı: panel önce, sonra ortam. Yoksa platform yapılandırma hatası. */
+  private async apiKey(): Promise<string> {
+    let panel: PanelKeys | null = null;
+    try {
+      panel = this.panel ? await this.panel() : null;
+    } catch {
+      panel = null;
+    }
+    const picked = driverPlatformKey(this.config.provider, panel, { AI_DRIVER: this.config.provider, AI_API_KEY: this.config.apiKey ?? '' });
+    if (!picked || !PROVIDER_INFO[this.config.provider].keyPattern.test(picked.key)) throw platformError('INVALID_KEY');
+    return picked.key;
+  }
+
+  get driver(): OwnKeyProvider {
+    return this.config.provider;
+  }
+
+  models(): AiModel[] {
+    const info = PROVIDER_INFO[this.config.provider];
+    return this.config.models.map((key, i) => {
+      const s = info.suggestions.find((x) => x.id === key);
+      const cost = s?.cost ?? 2;
+      return {
+        key,
+        label: s?.label ?? key,
+        provider: this.config.provider,
+        providerLabel: info.label,
+        speed: COST_SPEED[cost],
+        creditMultiplier: this.config.multipliers[key] ?? COST_MULTIPLIER[cost],
+        recommended: i === 0,
+        description: s?.note ?? 'Platform modeli; yapay zekâ kredisi harcar.',
+      };
+    });
+  }
+
+  taskModel(task: string): string | null {
+    return this.config.taskModels[task] ?? null;
+  }
+
+  private async client(model: string): Promise<OwnKeyClient> {
+    if (!this.config.models.includes(model)) throw platformError('MODEL_NOT_FOUND');
+    const timeout = this.config.timeoutMs;
+    const transport: HttpTransport = timeout ? (req) => this.transport({ ...req, timeoutMs: timeout }) : (req) => this.transport(req);
+    return new OwnKeyClient(this.config.provider, await this.apiKey(), model, transport);
+  }
+
+  private async guard<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (e) {
+      if (e instanceof OwnKeyError) throw platformError(e.code);
+      throw e;
+    }
+  }
+
+  complete(input: AiCompletionInput): Promise<AiCompletion> {
+    return this.guard(async () => (await this.client(input.model)).complete(input));
+  }
+
+  readDocument(input: AiDocumentReadInput): Promise<AiDocumentRead> {
+    return this.guard(async () => (await this.client(input.model)).readDocument(input));
+  }
+}
+
+/**
+ * @param panel k4-sadakat (5): sunucuda panel okuyucusu verilir; anahtar
+ *   panelde ya da ortamda olabilir (ikisi de yoksa çağrı "platform
+ *   yapılandırması" hatasıyla, kredi düşmeden döner).
+ */
+export function aiProviderFromEnv(env: NodeJS.ProcessEnv = process.env, panel?: () => Promise<PanelKeys | null>): AiProvider {
   const driver = (env.AI_DRIVER ?? 'none').trim().toLowerCase();
   switch (driver) {
     case '':
@@ -192,6 +371,7 @@ export function aiProviderFromEnv(env: NodeJS.ProcessEnv = process.env): AiProvi
       if (env.NODE_ENV === 'production') throw new Error('AI_DRIVER=fake üretimde kullanılamaz.');
       return new FakeAiProvider();
     default:
-      throw new Error(`Bilinmeyen AI_DRIVER: ${driver}. Geçerli değerler: none, fake.`);
+      if (isOwnKeyProvider(driver)) return new PlatformAiProvider(platformConfigFromEnv(driver, env, { panelKeys: !!panel }), panel);
+      throw new Error(`Bilinmeyen AI_DRIVER: ${driver}. Geçerli değerler: none, fake, claude, openai, xai, gemini.`);
   }
 }

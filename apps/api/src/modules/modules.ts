@@ -101,7 +101,7 @@ export const MODULES = [
     description:
       'Şube depoları, stok birimleri ve çevrimleri, kategorili ürün kartları (hammadde, yarı mamul, mamul; kritik seviye, barkod), fiyatlı stok girişi, depo bazında stok durumu ve değeri, tek hareket defteri, nedenli elle düzeltme, atık / zayi kaydı, kritik stok bildirimi, barkod okutma ve Excel ile içe-dışa aktarma; menü ürünü ve yarı mamul reçeteleri, satıştan otomatik stok düşümü, birim maliyet ve kâr marjı, onaylı envanter sayımı, depolar ve şubeler arası transfer (irsaliye ve faturasıyla), stok tüketim raporları. Başka modül gerektirmez. Kapatınca kayıtlar silinmez.',
     defaultEnabled: false,
-    permissions: ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER'],
+    permissions: ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER', 'STOCK_REQUEST', 'PRODUCTION_MANAGE', 'PRODUCTION_APPROVE'],
     requires: [],
   },
   {
@@ -141,7 +141,7 @@ export const MODULES = [
     description:
       'Kendi satış ekranınız: dokunmatik ve klavyeyle hızlı satış, şubeye göre fiyatlı satış kataloğu (kategori, ürün, KDV, barkod, renk ve sıra), nakit, kart ve yemek kartı ödemesi, para üstü; terminal eşleme ve personel PIN girişi. Her satış Satışlar, Fişler ve satış raporlarına anında düşer; reçete bağlıysa stoktan, müşteri girildiyse sadakatten işlenir. Satış ve kasa modülü de açık olmalı. Kapatınca terminaller satış yapamaz, kayıtlar silinmez.',
     defaultEnabled: false,
-    permissions: ['POS_SELL', 'POS_MANAGE', 'POS_TABLE_TAKEOVER', 'POS_STOCK_OUT', 'POS_ASSIGN_WAITER', 'POS_MOVE_TABLE', 'POS_MERGE_TABLE', 'POS_MOVE_LINES', 'POS_TREAT', 'POS_VOID', 'POS_WASTE', 'POS_DISCOUNT', 'POS_PRICE_OVERRIDE', 'POS_PRICE_INCREASE', 'POS_APPROVE', 'POS_TAKE_PAYMENT', 'POS_PAYMENT_VOID', 'POS_PAYMENT_EDIT', 'POS_REFUND', 'POS_UNPAID', 'POS_LOYALTY', 'POS_ACCOUNT_MANAGE', 'POS_REOPEN', 'POS_REPORTS_VIEW', 'POS_CASH_DRAWER'],
+    permissions: ['POS_SELL', 'POS_MANAGE', 'POS_TABLE_TAKEOVER', 'POS_STOCK_OUT', 'POS_ASSIGN_WAITER', 'POS_MOVE_TABLE', 'POS_MERGE_TABLE', 'POS_MOVE_LINES', 'POS_TREAT', 'POS_VOID', 'POS_WASTE', 'POS_DISCOUNT', 'POS_PRICE_OVERRIDE', 'POS_PRICE_INCREASE', 'POS_APPROVE', 'POS_TAKE_PAYMENT', 'POS_PAYMENT_VOID', 'POS_PAYMENT_EDIT', 'POS_REFUND', 'POS_UNPAID', 'POS_LOYALTY', 'POS_ACCOUNT_MANAGE', 'POS_REOPEN', 'POS_REPORTS_VIEW', 'POS_CASH_DRAWER', 'POS_TICKET_CANCEL', 'POS_REPRINT'],
     requires: ['SALES'],
   },
 ] as const satisfies readonly ModuleDef[];

@@ -1,18 +1,47 @@
-import { Box, Paper, Stack, Typography } from '@mui/material';
-import type { ReactNode } from 'react';
+import { Box, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { type ReactNode, useEffect } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ColorModeButton } from '../../components/ColorModeButton';
 import { BRAND } from '../../config';
 import { BrandMark } from '../../design/BrandMark';
 import { brandColors } from '../../design/tokens';
+import { currentLanguage, isPanelLanguage, LANGUAGE_NAMES, LanguageDirection, PANEL_LANGUAGES, rememberedLanguage, setLanguage, t, useLanguage } from '../../i18n';
 
 export function Logo({ size = 36 }: { size?: number }) {
   return <BrandMark size={size} />;
 }
 
+/**
+ * Giriş ve kayıt ekranının dil seçicisi. Hesap henüz bilinmediği için bütün
+ * panel dilleri listelenir; seçim bu cihazda saklanır. Tarayıcı diline
+ * kendiliğinden geçilmez: ilk açılış Türkçe, kişi seçince o dil.
+ */
+export function AuthLanguagePicker() {
+  const { language } = useLanguage();
+  useEffect(() => {
+    const saved = rememberedLanguage();
+    if (saved && saved !== currentLanguage()) void setLanguage(saved);
+  }, []);
+  return (
+    <TextField
+      select
+      size="small"
+      value={language}
+      onChange={(e) => { if (isPanelLanguage(e.target.value)) void setLanguage(e.target.value); }}
+      slotProps={{ htmlInput: { 'aria-label': t('Dil') } }}
+      sx={{ minWidth: 120 }}
+    >
+      {PANEL_LANGUAGES.map((l) => (
+        <MenuItem key={l} value={l} lang={l}>{LANGUAGE_NAMES[l]}</MenuItem>
+      ))}
+    </TextField>
+  );
+}
+
 export function AuthShell({ title, subtitle, children, wide }: { title: string; subtitle?: string; children: ReactNode; wide?: boolean }) {
   return (
+    <LanguageDirection>
     <Box
       component="main"
       sx={{
@@ -31,7 +60,7 @@ export function AuthShell({ title, subtitle, children, wide }: { title: string; 
           <Stack
             component={RouterLink}
             to="/"
-            aria-label={`${BRAND} ana sayfa`}
+            aria-label={t('{BRAND} ana sayfa', { BRAND })}
             direction="row"
             alignItems="center"
             gap={1.25}
@@ -52,7 +81,10 @@ export function AuthShell({ title, subtitle, children, wide }: { title: string; 
               {BRAND}
             </Typography>
           </Stack>
-          <ColorModeButton />
+          <Stack direction="row" alignItems="center" gap={0.5}>
+            <AuthLanguagePicker />
+            <ColorModeButton />
+          </Stack>
         </Stack>
         <Paper
           variant="outlined"
@@ -77,5 +109,6 @@ export function AuthShell({ title, subtitle, children, wide }: { title: string; 
         </Paper>
       </Box>
     </Box>
+    </LanguageDirection>
   );
 }

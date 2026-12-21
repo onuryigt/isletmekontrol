@@ -1,26 +1,34 @@
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
+import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
+import StorefrontRounded from '@mui/icons-material/StorefrontRounded';
 import {
-  Alert, Box, Button, Card, CardActionArea, Chip, Dialog, DialogActions, DialogContent,
-  DialogTitle, Divider, MenuItem, Stack, TextField, Typography,
+  Alert, Autocomplete, Box, Button, Card, CardActionArea, Chip, Collapse, Dialog, DialogActions, DialogContent,
+  DialogTitle, Divider, MenuItem, Stack, Tab, Tabs, TextField, Typography,
 } from '@mui/material';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { adminPath } from '../../lib/staffSite';
 
 import { ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { addDays, combine, dayKey } from '../../lib/format';
-import { PlatformAuditItem, PlatformAuditResponse, usePlatform, usePlatformMe } from './platformApi';
+import {
+  AccountRow, Paged, PlatformAuditItem, PlatformAuditResponse, usePlatform, usePlatformMe, usePlatformQuery,
+} from './platformApi';
+import { PlatformCustomerTrail } from './PlatformCustomerTrail';
 
-const ids = { accountId: 'Hesap kimliği', actorId: 'Personel kimliği', targetId: 'Hedef kimliği' };
+// Müşteri (hesap) seçiciyle seçilir; elle kimlik yazılmaz. Diğer kimlikler gelişmiş süzgeçtedir.
+const ids = { actorId: 'Personel kimliği', targetId: 'Hedef kimliği' };
 const idFields = Object.keys(ids) as (keyof typeof ids)[];
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-type Filters = Record<keyof typeof ids | 'since' | 'until' | 'action', string>;
+type Filters = Record<keyof typeof ids | 'accountId' | 'since' | 'until' | 'action', string>;
+type Customer = { id: string; name: string | null };
 const empty: Filters = { accountId: '', actorId: '', targetId: '', since: '', until: '', action: '' };
 const stamp = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'medium', timeStyle: 'medium' });
 
 function invalid(f: Filters) {
+  if (f.accountId && !uuid.test(f.accountId)) return 'Müşteri bağlantısı geçersiz. Listeden bir müşteri seçin.';
   for (const key of idFields) if (f[key] && !uuid.test(f[key])) return ids[key] + ' geçerli bir UUID olmalı.';
   for (const day of [f.since, f.until]) {
     if (day && (!/^\d{4}-\d\d-\d\d$/.test(day) || dayKey(combine(day, '00:00')) !== day)) return 'Geçerli bir tarih seçin.';
@@ -49,7 +57,8 @@ function AuditFilters({ initial, actions, apply }: {
   initial: Filters; actions: Record<string, string>; apply: (filters: Filters) => void;
 }) {
   const [fields, set] = useState(initial);
-  const issue = invalid(fields);
+  const [advanced, setAdvanced] = useState(idFields.some(k => !!initial[k]));
+  const issue = invalid({ ...fields, accountId: '' });
   return <Card component="form" variant="outlined" sx={{ p: 2, mb: 2 }}
     onSubmit={e => { e.preventDefault(); if (!issue) apply(fields); }}>
     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'repeat(3,minmax(0,1fr))' }, gap: 1.5 }}>
@@ -63,15 +72,65 @@ function AuditFilters({ initial, actions, apply }: {
       {(['since', 'until'] as const).map(k => <TextField key={k} size="small" type="date" InputLabelProps={{ shrink: true }}
         label={k === 'since' ? 'Başlangıç' : 'Bitiş (dahil)'} value={fields[k]}
         onChange={e => set({ ...fields, [k]: e.target.value })} />)}
-      {idFields.map(k => <TextField key={k} size="small" label={ids[k]} value={fields[k]} autoComplete="off"
-        inputProps={{ maxLength: 36 }} onChange={e => set({ ...fields, [k]: e.target.value.trim() })} />)}
     </Box>
+    <Button size="small" sx={{ mt: 1, px: 0.5 }} aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}
+      endIcon={<ExpandMoreRounded sx={{ transform: advanced ? 'rotate(180deg)' : undefined, transition: 'transform .2s' }} />}>
+      Gelişmiş süzgeçler
+    </Button>
+    <Collapse in={advanced}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'repeat(3,minmax(0,1fr))' }, gap: 1.5, pt: 1 }}>
+        {idFields.map(k => <TextField key={k} size="small" label={ids[k]} value={fields[k]} autoComplete="off"
+          inputProps={{ maxLength: 36 }} onChange={e => set({ ...fields, [k]: e.target.value.trim() })} />)}
+      </Box>
+    </Collapse>
     {issue && <Alert severity="warning" sx={{ mt: 1.5 }}>{issue}</Alert>}
     <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" gap={1} mt={1.5}>
       <Typography variant="caption" color="text.secondary" sx={{ flex: '1 1 140px' }}>Yerel saat · {stamp.resolvedOptions().timeZone}</Typography>
-      <Button onClick={() => { set(empty); apply(empty); }}>Temizle</Button>
+      <Button onClick={() => { const next = { ...empty, accountId: fields.accountId }; set(next); apply(next); }}>Temizle</Button>
       <Button variant="contained" type="submit" disabled={!!issue}>Filtrele</Button>
     </Stack>
+  </Card>;
+}
+
+/** Sayfanın başındaki müşteri seçici: işletme adıyla sunucuda arar (mevcut hesap listesi ucu). */
+function CustomerPicker({ selected, choose }: { selected: Customer | null; choose: (c: Customer | null) => void }) {
+  const [input, setInput] = useState('');
+  const [term, setTerm] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setTerm(input.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [input]);
+  const query = new URLSearchParams({ q: term, filter: 'all', limit: '10', offset: '0' });
+  const found = usePlatformQuery<Paged<AccountRow>>(['accounts', 'audit-picker', term], '/platform/accounts?' + query, term.length >= 2);
+  const options: Customer[] = term.length >= 2 ? (found.data?.items ?? []).map(a => ({ id: a.id, name: a.name })) : [];
+  return <Card variant="outlined" sx={{ p: 2, mb: 2, borderColor: selected ? 'primary.main' : undefined }}>
+    <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5} alignItems={{ sm: 'center' }}>
+      <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
+        <Typography variant="overline" color="text.secondary" component="div" lineHeight={1.6}>Görünüm</Typography>
+        <Stack direction="row" alignItems="center" gap={1} sx={{ minWidth: 0 }}>
+          <StorefrontRounded color={selected ? 'primary' : 'action'} fontSize="small" />
+          <Typography variant="subtitle1" fontWeight={700} noWrap data-testid="audit-scope" sx={{ minWidth: 0 }}>
+            {selected ? selected.name ?? 'Silinmiş veya bulunamayan hesap' : 'Tüm sistem'}
+          </Typography>
+        </Stack>
+      </Box>
+      {selected && <Stack direction="row" gap={1} flexWrap="wrap" useFlexGap>
+        <Button size="small" component={Link} to={adminPath('/hesaplar/') + selected.id}>Hesabı aç</Button>
+        <Button size="small" variant="outlined" onClick={() => choose(null)}>Tüm sisteme dön</Button>
+      </Stack>}
+    </Stack>
+    <Autocomplete<Customer, false, false, false>
+      sx={{ mt: 1.5 }} fullWidth size="small" value={null} options={options} blurOnSelect
+      filterOptions={x => x} getOptionLabel={o => o.name ?? ''} isOptionEqualToValue={(a, b) => a.id === b.id}
+      inputValue={input} onInputChange={(_, value) => setInput(value)}
+      onChange={(_, value) => { if (value) { setInput(''); setTerm(''); choose(value); } }}
+      loading={found.isFetching} loadingText="Aranıyor…" clearText="Aramayı temizle" openText="Aç" closeText="Kapat"
+      noOptionsText={term.length < 2 ? 'Aramak için en az 2 harf yazın' : found.error ? 'Arama yapılamadı' : 'Eşleşen müşteri yok'}
+      renderOption={(props, o) => <li {...props} key={o.id}>
+        <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{o.name}</Typography>
+      </li>}
+      renderInput={params => <TextField {...params} label={selected ? 'Başka müşteri seç' : 'Müşteri seç'} placeholder="İşletme adıyla ara" />}
+    />
   </Card>;
 }
 
@@ -86,6 +145,7 @@ function AuditDetail({ row, close, filter }: {
   const fields = [
     ['Zaman', stamp.format(new Date(row.createdAt))], ['Personel', row.actor.fullName],
     ['E-posta', row.actor.email], ['IP adresi', row.ip], ['Gerekçe', row.reason], ['İşlem kodu', row.action],
+    ['İşletme', row.accountId ? row.accountName ?? 'Silinmiş veya bulunamayan hesap' : null],
     ['Hesap kimliği', row.accountId], ['Hedef türü', row.targetType], ['Hedef kimliği', row.targetId],
     ['Personel kimliği', row.actor.id], ['Kayıt kimliği', row.id],
   ];
@@ -106,7 +166,7 @@ function AuditDetail({ row, close, filter }: {
         {row.actor.id && uuid.test(row.actor.id) && <Button variant="outlined" onClick={() => filter({ actorId: row.actor.id! })}>Bu personelin işlemleri</Button>}
         {row.targetId && uuid.test(row.targetId) && <Button variant="outlined" onClick={() => filter({ targetId: row.targetId! })}>Hedef geçmişi</Button>}
         {row.accountId && uuid.test(row.accountId) && <>
-          <Button variant="outlined" onClick={() => filter({ accountId: row.accountId! })}>Hesap geçmişi</Button>
+          <Button variant="outlined" onClick={() => filter({ accountId: row.accountId! })}>Bu müşterinin kaydı</Button>
           <Button component={Link} to={adminPath('/hesaplar/') + row.accountId}>Hesabı aç</Button>
         </>}
       </Stack>
@@ -124,6 +184,7 @@ export function PlatformAuditPage() {
   for (const key of Object.keys(applied) as (keyof Filters)[]) applied[key] = search.get(key) ?? '';
   const invalidQuery = invalid(applied);
   const [selection, select] = useState<{ id: string; query: string }>();
+  const [picked, setPicked] = useState<Customer | null>(null);
   const query = paramsFor(applied).toString();
   const q = useInfiniteQuery({
     queryKey: ['platform', 'audit', query],
@@ -137,9 +198,34 @@ export function PlatformAuditPage() {
   const rows = q.data?.pages.flatMap(page => page.items) ?? [];
   const selected = selection?.query === query && rows.find(row => row.id === selection.id);
   const apply = (f: Filters) => { select(undefined); setSearch(paramsFor(f)); };
+  const known = q.data?.pages[0].account;
+  const customer: Customer | null = !uuid.test(applied.accountId) ? null
+    : known?.id === applied.accountId ? known
+      : picked?.id === applied.accountId ? picked
+        : { id: applied.accountId, name: rows.find(r => r.accountId === applied.accountId)?.accountName ?? null };
+  const choose = (c: Customer | null) => { setPicked(c); apply({ ...applied, accountId: c?.id ?? '' }); };
+  // Müşteri seçiliyken iki görünüm: ekibimizin o hesaptaki işlemleri ve müşterinin kendi çalışanlarının kaydı.
+  const tab: 'ekip' | 'calisanlar' = customer && search.get('gorunum') === 'calisanlar' ? 'calisanlar' : 'ekip';
+  const switchTab = (next: typeof tab) => {
+    const out = paramsFor(applied);
+    if (next === 'calisanlar') out.set('gorunum', next);
+    select(undefined);
+    setSearch(out);
+  };
   return <>
     <PageHeader title="İşlem kaydı" subtitle="Firma ekibinin işlemlerini ve destek erişimlerini inceleyin. Kayıtlar değiştirilemez."
-      action={<Button startIcon={<RefreshRounded />} disabled={!!invalidQuery || q.isFetching} onClick={() => void q.refetch()}>Yenile</Button>} />
+      action={tab === 'ekip' && <Button startIcon={<RefreshRounded />} disabled={!!invalidQuery || q.isFetching} onClick={() => void q.refetch()}>Yenile</Button>} />
+    <CustomerPicker selected={customer} choose={choose} />
+    {customer && <Tabs value={tab} onChange={(_, next) => switchTab(next)} variant="scrollable" allowScrollButtonsMobile
+      sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }} aria-label="Kayıt görünümü">
+      <Tab value="ekip" label="Ekibimizin işlemleri" />
+      <Tab value="calisanlar" label="Müşterinin çalışanları" />
+    </Tabs>}
+    {customer && tab === 'calisanlar' ? <PlatformCustomerTrail key={customer.id} accountId={customer.id} /> : <>
+    {applied.accountId && !uuid.test(applied.accountId) && <Alert severity="warning" sx={{ mb: 2 }}
+      action={<Button color="inherit" size="small" onClick={() => choose(null)}>Tüm sisteme dön</Button>}>
+      Müşteri bağlantısı geçersiz. Listeden bir müşteri seçin.
+    </Alert>}
     <AuditFilters key={query} initial={applied} actions={q.data?.pages[0].actions ?? {}} apply={apply} />
     <ErrorAlert error={q.error} />
     {!invalidQuery && (q.isPending ? <Loading /> : !rows.length ? !q.error && <Alert severity="info">Bu filtrelerle eşleşen kayıt yok.</Alert> :
@@ -160,6 +246,10 @@ export function PlatformAuditPage() {
                 {row.action.endsWith('.denied') && <Chip size="small" color="warning" label="Reddedildi" />}
               </Stack>
               {row.reason && <Typography variant="body2" color="text.secondary">{row.reason}</Typography>}
+              {!applied.accountId && row.accountId && <Typography variant="caption" color="primary" component="div"
+                sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25 }}>
+                <StorefrontRounded sx={{ fontSize: 14 }} />{row.accountName ?? 'Silinmiş veya bulunamayan hesap'}
+              </Typography>}
             </Box>
             <ChevronRightRounded color="action" sx={{ gridArea: { xs: '1 / 2 / 4 / 3', md: '1 / 4 / 2 / 5' } }} />
           </CardActionArea>)}
@@ -169,6 +259,7 @@ export function PlatformAuditPage() {
         </Button>}
       </Card>
     )}
+    </>}
     {selected && <AuditDetail row={selected} close={() => select(undefined)} filter={patch => apply({ ...empty, ...patch })} />}
   </>;
 }

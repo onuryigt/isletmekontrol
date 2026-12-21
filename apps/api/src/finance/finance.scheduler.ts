@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 
 import { ClosingsService } from './closings.service';
+import { FinanceControlsService } from './controls/controls.service';
 import { RecurringCostsService } from './recurring.service';
 
 /**
@@ -19,6 +20,7 @@ export class FinanceScheduler implements OnApplicationBootstrap, OnApplicationSh
   constructor(
     private readonly recurring: RecurringCostsService,
     private readonly closings: ClosingsService,
+    private readonly controls: FinanceControlsService,
   ) {}
 
   onApplicationBootstrap() {
@@ -41,6 +43,9 @@ export class FinanceScheduler implements OnApplicationBootstrap, OnApplicationSh
       if (gen.created) this.logger.log(`${gen.created} beklenen ödeme üretildi (${gen.accounts} hesap).`);
       const reminders = await this.closings.runReminders();
       if (reminders.length) this.logger.log(`${reminders.length} şube için gün sonu hatırlatması gönderildi.`);
+      // u-muhasebe B13: vadesi gelen taksit ve ödeme sözü.
+      const due = await this.controls.runDueReminders();
+      if (due.length) this.logger.log(`${due.length} vade hatırlatması gönderildi.`);
     } catch (e) {
       this.logger.error(`Gider ve kasa işleri çalışmadı: ${(e as Error).message}`);
     } finally {

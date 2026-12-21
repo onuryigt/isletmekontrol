@@ -22,11 +22,12 @@ export const FEATURE_LABEL: Record<AiFeatureKey, string> = {
   INVOICE_READ: 'Fatura okuma',
 };
 
-export const KIND_LABEL: Record<'MONTHLY_GRANT' | 'USAGE' | 'ADJUSTMENT' | 'EXPIRY', string> = {
+export const KIND_LABEL: Record<'MONTHLY_GRANT' | 'USAGE' | 'ADJUSTMENT' | 'EXPIRY' | 'PURCHASE', string> = {
   MONTHLY_GRANT: 'Aylık ücretsiz kredi',
   USAGE: 'Kullanım',
   ADJUSTMENT: 'Düzeltme',
   EXPIRY: 'Süresi dolan',
+  PURCHASE: 'Satın alınan paket',
 };
 
 async function periodTotals(tx: Tx, period: string): Promise<PeriodTotals> {
@@ -50,9 +51,14 @@ export function memberLimit(): never {
 
 async function heldByPeriod(tx: Tx, now: Date, membershipId?: string) {
   const rows = await tx.$queryRaw<{ period: string; amount: bigint }[]>`
-    SELECT period, sum(credits) AS amount FROM ai_setup_holds
-    WHERE account_id = app_current_account_id() AND state = 'reserved' AND expires_at > ${now}
-      AND (${membershipId ?? null}::uuid IS NULL OR membership_id = ${membershipId ?? null}::uuid)
+    SELECT period, sum(credits) AS amount FROM (
+      SELECT period, credits, membership_id FROM ai_setup_holds
+      WHERE account_id = app_current_account_id() AND state = 'reserved' AND expires_at > ${now}
+      UNION ALL
+      SELECT period, credits, membership_id FROM ai_call_holds
+      WHERE account_id = app_current_account_id() AND state = 'reserved' AND expires_at > ${now}
+    ) h
+    WHERE (${membershipId ?? null}::uuid IS NULL OR membership_id = ${membershipId ?? null}::uuid)
     GROUP BY period`;
   return new Map(rows.map(r => [r.period, Number(r.amount)]));
 }
@@ -140,4 +146,93 @@ export async function chargeCredits(
     },
   });
   return amount;
+}
+
+// ---------------------------------------------------------------------------
+// u-ai: platform sağlayıcısı çağrısı için kredi ayırma
+// ---------------------------------------------------------------------------
+
+/**
+ * Sağlayıcıya gitmeden önce tahmini krediyi ayırır (hesap kilidi altında).
+ * Ayrılan tutar bakiyeden ve kişi sınırından düşülmüş görünür; böylece aynı
+ * anda gelen istekler bakiyeyi aşamaz. Bakiye tahminden azsa kalan kadarı
+ * ayrılır (eski davranış: düşüm bakiyeyle sınırlı). Döner: ayırma kimliği.
+ */
+export async function reserveCall(
+  tx: Tx,
+  o: { accountId: string; membershipId: string; credits: number; feature: AiFeatureKey; model: string; now: Date; perUserMonthlyLimit: number | null },
+): Promise<{ holdId: string; credits: number }> {
+  await walletLock(tx, o.accountId);
+  const { balance, period } = await balanceOf(tx, o.now, 0);
+  let amount = Math.min(Math.max(1, Math.ceil(o.credits)), balance);
+  if (amount <= 0) insufficientCredits();
+  if (o.perUserMonthlyLimit !== null) {
+    const remaining = o.perUserMonthlyLimit - (await memberUsage(tx, o.membershipId, o.now));
+    if (remaining <= 0) memberLimit();
+    amount = Math.min(amount, remaining);
+  }
+  const expires = new Date(o.now.getTime() + 10 * 60_000);
+  const [row] = await tx.$queryRaw<{ id: string }[]>`
+    INSERT INTO ai_call_holds (account_id, membership_id, feature, model, credits, period, created_at, expires_at)
+    VALUES (${o.accountId}::uuid, ${o.membershipId}::uuid, ${o.feature}, ${o.model.slice(0, 128)}, ${amount}, ${period}, ${o.now}, ${expires})
+    RETURNING id`;
+  return { holdId: row!.id, credits: amount };
+}
+
+/** Hata ya da zaman aşımı: ayırma geri bırakılır, kredi düşülmez. Kapalı ayırmaya dokunmaz. */
+export async function releaseCall(tx: Tx, accountId: string, holdId: string, now: Date): Promise<boolean> {
+  await walletLock(tx, accountId);
+  const n = await tx.$executeRaw`
+    UPDATE ai_call_holds SET state = 'released', finished_at = ${now}
+    WHERE id = ${holdId}::uuid AND account_id = ${accountId}::uuid AND state = 'reserved'`;
+  return n > 0;
+}
+
+/**
+ * Başarı: ayırma kapanır ve gerçek kullanım (sağlayıcının saydığı birimlerden
+ * hesaplanan kredi) yazılır. Gerçek kullanım ayrılandan fazlaysa kalan
+ * bakiye ve kişi sınırı kadarı düşülür; hiçbir durumda hata atmaz (yanıt
+ * kullanıcıya zaten ulaştı). Düşülen krediyi döner.
+ */
+export async function settleCall(
+  tx: Tx,
+  o: { accountId: string; membershipId: string; holdId: string; credits: number; feature: AiFeatureKey; model: string; conversationId?: string | null; now: Date },
+): Promise<number> {
+  await walletLock(tx, o.accountId);
+  const [hold] = await tx.$queryRaw<{ state: string; credits: number; period: string }[]>`
+    SELECT state, credits, period FROM ai_call_holds WHERE id = ${o.holdId}::uuid AND account_id = ${o.accountId}::uuid FOR UPDATE`;
+  if (!hold || hold.state !== 'reserved') return 0;
+  // Önce ayırmayı kapat; sonra (ayırma artık sayılmazken) bakiyeyi oku.
+  await tx.$executeRaw`UPDATE ai_call_holds SET state = 'charged', finished_at = ${o.now} WHERE id = ${o.holdId}::uuid`;
+  const { balance } = await balanceOf(tx, o.now, 0);
+  let amount = Math.max(0, Math.min(Math.ceil(o.credits), balance));
+  const limits = await tx.aiSettings.findUnique({ where: { accountId: o.accountId }, select: { perUserMonthlyLimit: true } });
+  if (limits?.perUserMonthlyLimit != null) {
+    amount = Math.min(amount, Math.max(hold.credits, limits.perUserMonthlyLimit - (await memberUsage(tx, o.membershipId, o.now))));
+  }
+  await tx.$executeRaw`UPDATE ai_call_holds SET charged = ${amount} WHERE id = ${o.holdId}::uuid`;
+  if (amount > 0) {
+    await tx.aiCreditEntry.create({
+      data: {
+        accountId: o.accountId,
+        kind: 'USAGE',
+        amount: -amount,
+        // Ay ayırmanın ayıdır: gece yarısı dönen yanıt yeni ayın kredisinden düşmez.
+        period: hold.period,
+        feature: o.feature,
+        membershipId: o.membershipId,
+        conversationId: o.conversationId ?? null,
+        model: o.model,
+        uniqueKey: `call:${o.holdId}`,
+        createdAt: o.now,
+      },
+    });
+  }
+  if (hold.period !== creditPeriod(o.now)) await ensureMonthlyGrant(tx, o.accountId, 0, o.now);
+  return amount;
+}
+
+/** Ayırma için tahmini kredi: metin uzunluğundan girdi (≈4 karakter/birim) + en çok çıktı. */
+export function estimateUnits(chars: number, maxOutput: number): { input: number; output: number } {
+  return { input: Math.ceil(Math.max(0, chars) / 4), output: Math.max(0, maxOutput) };
 }

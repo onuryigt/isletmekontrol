@@ -37,13 +37,14 @@ import { can } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBranchStaff, useBusinesses } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
 import { BranchSelect, initialRecordBranch } from './BranchFilter';
+import { t as translate, tx } from '../../i18n';
 
 export type OvertimePreset = 'this-week' | 'this-month' | 'last-month' | 'last-90';
 export const OVERTIME_PRESETS: { value: OvertimePreset; label: string }[] = [
-  { value: 'this-week', label: 'Bu hafta' },
-  { value: 'this-month', label: 'Bu ay' },
-  { value: 'last-month', label: 'Geçen ay' },
-  { value: 'last-90', label: 'Son 90 gün' },
+  { value: 'this-week', label: tx('Bu hafta') },
+  { value: 'this-month', label: tx('Bu ay') },
+  { value: 'last-month', label: tx('Geçen ay') },
+  { value: 'last-90', label: tx('Son 90 gün') },
 ];
 
 export function overtimePreset(p: OvertimePreset, now = new Date()): { from: string; to: string } {
@@ -58,7 +59,7 @@ const STATUS_BADGE: Record<OvertimeRow['status'], 'ahead' | 'behind' | 'critical
 
 export function overtimeCsv(rows: OvertimeRow[]): string {
   const esc = (v: string | number | null) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const head = ['Tarih', 'Kişi', 'Şube', 'Bildirilen (dk)', 'Onaylanan (dk)', 'Durum', 'Kaynak', 'Çalışan notu', 'Karar notu', 'Karar veren', 'Karar zamanı'];
+  const head = [translate('Tarih'), translate('Kişi'), translate('Şube'), translate('Bildirilen (dk)'), translate('Onaylanan (dk)'), translate('Durum'), translate('Kaynak'), translate('Çalışan notu'), translate('Karar notu'), translate('Karar veren'), translate('Karar zamanı')];
   const lines = rows.map((r) =>
     [fmtDate(r.workDate), r.personName, r.branchName, r.declaredMinutes, r.approvedMinutes, r.statusLabel, r.sourceLabel, r.note, r.decisionNote, r.decidedByName, r.decidedAt ? fmtDateTime(r.decidedAt) : ''].map(esc).join(';'),
   );
@@ -106,11 +107,11 @@ export function OvertimePanel({ pendingOnly = false }: { pendingOnly?: boolean }
 
   return (
     <Box>
-      <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} useFlexGap flexWrap="wrap" role="group" aria-label="Hazır aralıklar">
+      <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} useFlexGap flexWrap="wrap" role="group" aria-label={translate('Hazır aralıklar')} data-tour="c-fazla-mesai-donem">
         {OVERTIME_PRESETS.map((p) => (
           <Chip
             key={p.value}
-            label={p.label}
+            label={translate(p.label)}
             clickable
             aria-pressed={preset === p.value}
             color={preset === p.value ? 'primary' : 'default'}
@@ -123,64 +124,64 @@ export function OvertimePanel({ pendingOnly = false }: { pendingOnly?: boolean }
         ))}
       </Stack>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }} alignItems={{ md: 'center' }}>
-        <TextField size="small" type="date" label="Başlangıç" value={from} onChange={(e) => set({ bas: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-        <TextField size="small" type="date" label="Bitiş" value={to} onChange={(e) => set({ bit: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-        <BranchSelect branches={branches.data ?? []} businesses={businesses.data ?? []} value={branchId} onChange={(v) => set({ sube: v })} allLabel="Tüm şubeler" />
+        <TextField size="small" type="date" label={translate('Başlangıç')} value={from} onChange={(e) => set({ bas: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+        <TextField size="small" type="date" label={translate('Bitiş')} value={to} onChange={(e) => set({ bit: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+        <BranchSelect branches={branches.data ?? []} businesses={businesses.data ?? []} value={branchId} onChange={(v) => set({ sube: v })} allLabel={translate('Tüm şubeler')} />
         {!pendingOnly && (
-          <TextField select size="small" label="Durum" value={status} onChange={(e) => set({ durum: e.target.value })} sx={{ minWidth: 170 }}>
-            <MenuItem value="">Tümü</MenuItem>
-            <MenuItem value="PENDING">Onay bekliyor</MenuItem>
-            <MenuItem value="APPROVED">Onaylandı</MenuItem>
-            <MenuItem value="REJECTED">Reddedildi</MenuItem>
-            <MenuItem value="CANCELLED">Geri çekildi</MenuItem>
+          <TextField select size="small" label={translate('Durum')} value={status} onChange={(e) => set({ durum: e.target.value })} sx={{ minWidth: 170 }}>
+            <MenuItem value="">{translate('Tümü')}</MenuItem>
+            <MenuItem value="PENDING">{translate('Onay bekliyor')}</MenuItem>
+            <MenuItem value="APPROVED">{translate('Onaylandı')}</MenuItem>
+            <MenuItem value="REJECTED">{translate('Reddedildi')}</MenuItem>
+            <MenuItem value="CANCELLED">{translate('Geri çekildi')}</MenuItem>
           </TextField>
         )}
-        <TextField size="small" label="Kişi ara" value={params.get('ara') ?? ''} onChange={(e) => set({ ara: e.target.value })} />
+        <TextField size="small" label={translate('Kişi ara')} value={params.get('ara') ?? ''} onChange={(e) => set({ ara: e.target.value })} />
         <Box sx={{ flexGrow: 1 }} />
         {rows.length > 0 && (
           <Button size="small" startIcon={<DownloadIcon />} onClick={() => saveBlob(new Blob([overtimeCsv(rows)], { type: 'text/csv;charset=utf-8' }), `fazla-mesai_${from}_${to}.csv`)}>
-            CSV indir
+            {translate('CSV indir')}
           </Button>
         )}
         {canManage && (
-          <Button size="small" variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
-            Fazla mesai ekle
+          <Button data-tour="c-fazla-mesai-ekle" size="small" variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
+            {translate('Fazla mesai ekle')}
           </Button>
         )}
       </Stack>
       <ErrorAlert error={list.error} />
       {s && !pendingOnly && (
-        <Grid container spacing={2} sx={{ mb: 2 }}>
+        <Grid container spacing={2} sx={{ mb: 2 }} data-tour="c-fazla-mesai-ozet">
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Onay bekleyen" value={s.pending.count} note={s.pending.count ? minutesLabel(s.pending.minutes) : 'Bekleyen yok'} trend={s.pending.count ? 'bad' : 'good'} />
+            <StatTile label={translate('Onay bekleyen')} value={s.pending.count} note={s.pending.count ? minutesLabel(s.pending.minutes) : translate('Bekleyen yok')} trend={s.pending.count ? 'bad' : 'good'} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Onaylanan süre" value={minutesLabel(s.approved.minutes)} note={`${s.approved.count} kayıt`} />
+            <StatTile label={translate('Onaylanan süre')} value={minutesLabel(s.approved.minutes)} note={translate('{n} kayıt', { n: s.approved.count })} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Süresi düzeltilen" value={s.approved.adjusted} note="bildirilenden farklı onay" />
+            <StatTile label={translate('Süresi düzeltilen')} value={s.approved.adjusted} note={translate('bildirilenden farklı onay')} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Reddedilen" value={s.rejected.count} note={s.rejected.count ? minutesLabel(s.rejected.minutes) : 'Ret yok'} />
+            <StatTile label={translate('Reddedilen')} value={s.rejected.count} note={s.rejected.count ? minutesLabel(s.rejected.minutes) : translate('Ret yok')} />
           </Grid>
         </Grid>
       )}
       {bulkResult && (
         <Alert severity={bulkResult.failed ? 'warning' : 'success'} onClose={() => setBulkResult(null)} sx={{ mb: 2 }}>
-          {bulkResult.done} kayıt sonuçlandı.
-          {bulkResult.failed > 0 && ` ${bulkResult.failed} kayıt sonuçlanamadı: ${[...new Set(bulkResult.results.filter((r) => !r.ok).map((r) => r.message))].join(' ')}`}
+          {translate('{n} kayıt sonuçlandı.', { n: bulkResult.done })}
+          {bulkResult.failed > 0 && ' ' + translate('{n} kayıt sonuçlanamadı: {nedenler}', { n: bulkResult.failed, nedenler: [...new Set(bulkResult.results.filter((r) => !r.ok).map((r) => r.message))].join(' ') })}
         </Alert>
       )}
       {canManage && chosen.length > 0 && (
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }} role="toolbar" aria-label="Toplu işlem">
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }} role="toolbar" aria-label={translate('Toplu işlem')}>
           <Typography variant="body2">
-            {chosen.length} kayıt seçili · {minutesLabel(chosen.reduce((t, r) => t + r.declaredMinutes, 0))}
+            {translate('{n} kayıt seçili · {sure}', { n: chosen.length, sure: minutesLabel(chosen.reduce((t, r) => t + r.declaredMinutes, 0)) })}
           </Typography>
           <Button size="small" variant="contained" onClick={() => setBulk('APPROVED')}>
-            Seçilenleri onayla
+            {translate('Seçilenleri onayla')}
           </Button>
           <Button size="small" color="error" onClick={() => setBulk('REJECTED')}>
-            Seçilenleri reddet
+            {translate('Seçilenleri reddet')}
           </Button>
         </Stack>
       )}
@@ -188,17 +189,17 @@ export function OvertimePanel({ pendingOnly = false }: { pendingOnly?: boolean }
         <Loading />
       ) : rows.length === 0 ? (
         <EmptyState
-          title={pendingOnly ? 'Onay bekleyen fazla mesai yok' : 'Bu aralıkta fazla mesai kaydı yok'}
-          text={pendingOnly ? 'Çalışanlar geç çıkışta fazla mesai bildirdiğinde burada görünür.' : 'Süzgeçleri değiştirin ya da fazla mesaiyi elle ekleyin. Geç çıkış bildirimi için ikinci onayı Mola ve mesai kuralları sayfasından açın.'}
+          title={pendingOnly ? translate('Onay bekleyen fazla mesai yok') : translate('Bu aralıkta fazla mesai kaydı yok')}
+          text={pendingOnly ? translate('Çalışanlar geç çıkışta fazla mesai bildirdiğinde burada görünür.') : translate('Süzgeçleri değiştirin ya da fazla mesaiyi elle ekleyin. Geç çıkış bildirimi için ikinci onayı Mola ve mesai kuralları sayfasından açın.')}
         />
       ) : (
-        <Table size="small" aria-label="Fazla mesai kayıtları">
+        <Table size="small" aria-label={translate('Fazla mesai kayıtları')}>
           <TableHead>
             <TableRow>
               {canManage && (
                 <TableCell padding="checkbox">
                   <Checkbox
-                    slotProps={{ input: { 'aria-label': 'Bekleyenlerin tümünü seç' } }}
+                    slotProps={{ input: { 'aria-label': translate('Bekleyenlerin tümünü seç') } }}
                     disabled={selectable.length === 0}
                     checked={selectable.length > 0 && chosen.length === selectable.length}
                     indeterminate={chosen.length > 0 && chosen.length < selectable.length}
@@ -206,14 +207,14 @@ export function OvertimePanel({ pendingOnly = false }: { pendingOnly?: boolean }
                   />
                 </TableCell>
               )}
-              <TableCell>Tarih</TableCell>
-              <TableCell>Kişi</TableCell>
-              <TableCell>Şube</TableCell>
-              <TableCell align="right">Bildirilen</TableCell>
-              <TableCell align="right">Onaylanan</TableCell>
-              <TableCell>Durum</TableCell>
-              <TableCell>Not</TableCell>
-              {canManage && <TableCell align="right">İşlem</TableCell>}
+              <TableCell>{translate('Tarih')}</TableCell>
+              <TableCell>{translate('Kişi')}</TableCell>
+              <TableCell>{translate('Şube')}</TableCell>
+              <TableCell align="right">{translate('Bildirilen')}</TableCell>
+              <TableCell align="right">{translate('Onaylanan')}</TableCell>
+              <TableCell>{translate('Durum')}</TableCell>
+              <TableCell>{translate('Not')}</TableCell>
+              {canManage && <TableCell align="right">{translate('İşlem|eylem')}</TableCell>}
             </TableRow>
           </TableHead>
           <TableBody>
@@ -223,7 +224,7 @@ export function OvertimePanel({ pendingOnly = false }: { pendingOnly?: boolean }
                   <TableCell padding="checkbox">
                     {r.status === 'PENDING' && r.canDecide && (
                       <Checkbox
-                        slotProps={{ input: { 'aria-label': `${r.personName} ${fmtDate(r.workDate)} kaydını seç` } }}
+                        slotProps={{ input: { 'aria-label': translate('{kisi} {tarih} kaydını seç', { kisi: r.personName, tarih: fmtDate(r.workDate) }) } }}
                         checked={selected.has(r.id)}
                         onChange={(e) => {
                           const next = new Set(selected);
@@ -251,7 +252,7 @@ export function OvertimePanel({ pendingOnly = false }: { pendingOnly?: boolean }
                   {r.approvedMinutes === null ? '—' : minutesLabel(r.approvedMinutes)}
                 </TableCell>
                 <TableCell>
-                  <StatusBadge status={STATUS_BADGE[r.status]} label={r.adjusted ? 'Düzeltilerek onaylandı' : r.statusLabel} />
+                  <StatusBadge status={STATUS_BADGE[r.status]} label={r.adjusted ? translate('Düzeltilerek onaylandı') : r.statusLabel} />
                   <Typography variant="caption" color="text.secondary" component="div">
                     {r.sourceLabel}
                     {r.decidedByName ? ` · ${r.decidedByName}` : ''}
@@ -261,7 +262,7 @@ export function OvertimePanel({ pendingOnly = false }: { pendingOnly?: boolean }
                   {r.note && <Typography variant="body2">{r.note}</Typography>}
                   {r.decisionNote && (
                     <Typography variant="body2" color="text.secondary">
-                      Karar: {r.decisionNote}
+                      {translate('Karar: {not}', { not: r.decisionNote })}
                     </Typography>
                   )}
                 </TableCell>
@@ -270,19 +271,19 @@ export function OvertimePanel({ pendingOnly = false }: { pendingOnly?: boolean }
                     {r.canDecide && r.status === 'PENDING' && (
                       <>
                         <Button size="small" onClick={() => setDeciding({ row: r, mode: 'approve' })}>
-                          Onayla
+                          {translate('Onayla')}
                         </Button>
                         <Button size="small" onClick={() => setDeciding({ row: r, mode: 'adjust' })}>
-                          Düzelt
+                          {translate('Düzelt')}
                         </Button>
                         <Button size="small" color="error" onClick={() => setDeciding({ row: r, mode: 'reject' })}>
-                          Reddet
+                          {translate('Reddet')}
                         </Button>
                       </>
                     )}
                     {r.canDecide && (r.status === 'APPROVED' || r.status === 'REJECTED') && (
                       <Button size="small" onClick={() => setDeciding({ row: r, mode: 'adjust' })}>
-                        Kararı değiştir
+                        {translate('Kararı değiştir')}
                       </Button>
                     )}
                   </TableCell>
@@ -295,15 +296,15 @@ export function OvertimePanel({ pendingOnly = false }: { pendingOnly?: boolean }
       {!pendingOnly && (list.data?.people.length ?? 0) > 0 && (
         <Box sx={{ mt: 3 }}>
           <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
-            Kişi bazında toplam
+            {translate('Kişi bazında toplam')}
           </Typography>
-          <Table size="small" aria-label="Kişi bazında fazla mesai">
+          <Table size="small" aria-label={translate('Kişi bazında fazla mesai')}>
             <TableHead>
               <TableRow>
-                <TableCell>Kişi</TableCell>
-                <TableCell align="right">Kayıt</TableCell>
-                <TableCell align="right">Onaylanan</TableCell>
-                <TableCell align="right">Onay bekleyen</TableCell>
+                <TableCell>{translate('Kişi')}</TableCell>
+                <TableCell align="right">{translate('Kayıt')}</TableCell>
+                <TableCell align="right">{translate('Onaylanan')}</TableCell>
+                <TableCell align="right">{translate('Onay bekleyen')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -316,7 +317,7 @@ export function OvertimePanel({ pendingOnly = false }: { pendingOnly?: boolean }
                 </TableRow>
               ))}
               <TableRow>
-                <TableCell sx={{ fontWeight: 600 }}>Toplam</TableCell>
+                <TableCell sx={{ fontWeight: 600 }}>{translate('Toplam')}</TableCell>
                 <TableCell align="right" sx={{ fontWeight: 600 }}>
                   {list.data!.people.reduce((t, p) => t + p.count, 0)}
                 </TableCell>
@@ -363,7 +364,7 @@ function DecideDialog({ row, mode, onClose }: { row: OvertimeRow; mode: 'approve
     e.preventDefault();
     save.mutate({ decision, approvedMinutes: decision === 'APPROVED' && mode === 'adjust' ? Number(minutes) : undefined, note: note.trim() || undefined }, { onSuccess: onClose });
   }
-  const title = redecide ? 'Kararı değiştir' : mode === 'approve' ? 'Fazla mesaiyi onayla' : mode === 'adjust' ? 'Süreyi düzelterek onayla' : 'Fazla mesaiyi reddet';
+  const title = redecide ? translate('Kararı değiştir') : mode === 'approve' ? translate('Fazla mesaiyi onayla') : mode === 'adjust' ? translate('Süreyi düzelterek onayla') : translate('Fazla mesaiyi reddet');
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
@@ -371,35 +372,35 @@ function DecideDialog({ row, mode, onClose }: { row: OvertimeRow; mode: 'approve
         <DialogContent>
           <ErrorAlert error={save.error} />
           <Typography sx={{ mb: 2 }}>
-            {row.personName} · {fmtDate(row.workDate)} · bildirilen {minutesLabel(row.declaredMinutes)}
+            {row.personName} · {fmtDate(row.workDate)} · {translate('bildirilen {sure}', { sure: minutesLabel(row.declaredMinutes) })}
             {row.note ? ` · “${row.note}”` : ''}
           </Typography>
           <Stack spacing={2}>
             {redecide && (
-              <TextField select label="Yeni karar" value={decision} onChange={(e) => setDecision(e.target.value as 'APPROVED' | 'REJECTED')}>
-                <MenuItem value="APPROVED">Onayla</MenuItem>
-                <MenuItem value="REJECTED">Reddet</MenuItem>
+              <TextField select label={translate('Yeni karar')} value={decision} onChange={(e) => setDecision(e.target.value as 'APPROVED' | 'REJECTED')}>
+                <MenuItem value="APPROVED">{translate('Onayla')}</MenuItem>
+                <MenuItem value="REJECTED">{translate('Reddet')}</MenuItem>
               </TextField>
             )}
             {mode === 'adjust' && decision === 'APPROVED' && (
-              <TextField label="Onaylanan süre (dk)" value={minutes} onChange={(e) => setMinutes(e.target.value)} error={!minutesOk} helperText={minutesOk ? 'Bildirilen süre kayıtta kalır.' : '1 ile 960 arasında bir sayı girin.'} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+              <TextField label={translate('Onaylanan süre (dk)')} value={minutes} onChange={(e) => setMinutes(e.target.value)} error={!minutesOk} helperText={minutesOk ? translate('Bildirilen süre kayıtta kalır.') : translate('1 ile 960 arasında bir sayı girin.')} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
             )}
             <TextField
-              label={decision === 'REJECTED' ? 'Reddetme nedeni' : 'Not'}
+              label={decision === 'REJECTED' ? translate('Reddetme nedeni') : translate('Not')}
               value={note}
               onChange={(e) => setNote(e.target.value)}
               required={noteNeeded}
               multiline
               minRows={2}
-              helperText={noteNeeded ? 'Zorunlu. Çalışana bildirimle iletilir.' : 'İsteğe bağlı. Çalışana bildirimle iletilir.'}
+              helperText={noteNeeded ? translate('Zorunlu. Çalışana bildirimle iletilir.') : translate('İsteğe bağlı. Çalışana bildirimle iletilir.')}
               slotProps={{ htmlInput: { maxLength: 300 } }}
             />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" color={decision === 'REJECTED' ? 'error' : 'primary'} disabled={save.isPending || !ready}>
-            {decision === 'REJECTED' ? 'Reddet' : 'Onayla'}
+            {decision === 'REJECTED' ? translate('Reddet') : translate('Onayla')}
           </Button>
         </DialogActions>
       </form>
@@ -413,23 +414,23 @@ function BulkDialog({ rows, decision, onClose, onDone }: { rows: OvertimeRow[]; 
   const reject = decision === 'REJECTED';
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{reject ? `${rows.length} fazla mesaiyi reddet` : `${rows.length} fazla mesaiyi onayla`}</DialogTitle>
+      <DialogTitle>{reject ? translate('{n} fazla mesaiyi reddet', { n: rows.length }) : translate('{n} fazla mesaiyi onayla', { n: rows.length })}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Typography sx={{ mb: 2 }}>
-          {rows.length} kayıt, toplam {minutesLabel(rows.reduce((t, r) => t + r.declaredMinutes, 0))}. {reject ? 'Hepsi reddedilecek ve çalışanlara bildirilecek.' : 'Hepsi bildirilen süreyle onaylanacak ve puantaja işlenecek.'}
+          {translate('{n} kayıt, toplam {sure}.', { n: rows.length, sure: minutesLabel(rows.reduce((t, r) => t + r.declaredMinutes, 0)) })} {reject ? translate('Hepsi reddedilecek ve çalışanlara bildirilecek.') : translate('Hepsi bildirilen süreyle onaylanacak ve puantaja işlenecek.')}
         </Typography>
-        <TextField fullWidth label={reject ? 'Reddetme nedeni' : 'Not'} required={reject} value={note} onChange={(e) => setNote(e.target.value)} helperText={reject ? 'Zorunlu.' : 'İsteğe bağlı.'} slotProps={{ htmlInput: { maxLength: 300 } }} />
+        <TextField fullWidth label={reject ? translate('Reddetme nedeni') : translate('Not')} required={reject} value={note} onChange={(e) => setNote(e.target.value)} helperText={reject ? translate('Zorunlu.') : translate('İsteğe bağlı.')} slotProps={{ htmlInput: { maxLength: 300 } }} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button
           variant="contained"
           color={reject ? 'error' : 'primary'}
           disabled={save.isPending || (reject && note.trim().length < 3)}
           onClick={() => save.mutate({ ids: rows.map((r) => r.id), decision, note: note.trim() || undefined }, { onSuccess: onDone })}
         >
-          {reject ? 'Hepsini reddet' : 'Hepsini onayla'}
+          {reject ? translate('Hepsini reddet') : translate('Hepsini onayla')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -456,12 +457,12 @@ function AddDialog({ defaultDay, defaultBranchId, onClose }: { defaultDay: strin
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
-        <DialogTitle>Fazla mesai ekle</DialogTitle>
+        <DialogTitle>{translate('Fazla mesai ekle')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error ?? staff.error} />
           <Stack spacing={2} sx={{ mt: 1 }}>
             <BranchSelect branches={branches.data ?? []} businesses={businesses.data ?? []} value={branchId} onChange={(v) => { setBranchId(v); setMember(''); }} fullWidth required />
-            <TextField select required label="Kişi" disabled={!branchId || staff.isPending} value={membershipId} onChange={(e) => setMember(e.target.value)}>
+            <TextField select required label={translate('Kişi')} disabled={!branchId || staff.isPending} value={membershipId} onChange={(e) => setMember(e.target.value)}>
               {(staff.data ?? []).map((p) => (
                 <MenuItem key={p.membershipId} value={p.membershipId}>
                   {p.fullName}
@@ -469,17 +470,17 @@ function AddDialog({ defaultDay, defaultBranchId, onClose }: { defaultDay: strin
               ))}
             </TextField>
             <Stack direction="row" spacing={2}>
-              <TextField fullWidth type="date" label="Gün" value={day} onChange={(e) => setDay(e.target.value)} slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: dayKey(new Date()) } }} />
-              <TextField fullWidth label="Süre (dk)" value={minutes} onChange={(e) => setMinutes(e.target.value)} error={!minutesOk} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+              <TextField fullWidth type="date" label={translate('Gün')} value={day} onChange={(e) => setDay(e.target.value)} slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: dayKey(new Date()) } }} />
+              <TextField fullWidth label={translate('Süre (dk)')} value={minutes} onChange={(e) => setMinutes(e.target.value)} error={!minutesOk} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
             </Stack>
-            <TextField required label="Açıklama" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Örn. sayım gecesi" helperText="Çalışana bildirimle iletilir." slotProps={{ htmlInput: { maxLength: 300 } }} />
-            <FormControlLabel control={<Switch checked={approve} onChange={(e) => setApprove(e.target.checked)} />} label="Onaylanmış olarak ekle (puantaja hemen işlenir)" />
+            <TextField required label={translate('Açıklama')} value={note} onChange={(e) => setNote(e.target.value)} placeholder={translate('Örn. sayım gecesi')} helperText={translate('Çalışana bildirimle iletilir.')} slotProps={{ htmlInput: { maxLength: 300 } }} />
+            <FormControlLabel control={<Switch checked={approve} onChange={(e) => setApprove(e.target.checked)} />} label={translate('Onaylanmış olarak ekle (puantaja hemen işlenir)')} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !branchId || !membershipId || !minutesOk || note.trim().length < 3}>
-            Ekle
+            {translate('Ekle')}
           </Button>
         </DialogActions>
       </form>

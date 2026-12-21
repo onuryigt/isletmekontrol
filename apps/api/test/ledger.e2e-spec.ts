@@ -92,7 +92,8 @@ describe('cari ve fatura', () => {
     ...over,
   });
   const create = async (body: object, p: { token: string } = A) => (await api(p).post('/finance/invoices').send(body).expect(201)).body;
-  const approve = async (id: string, p: { token: string } = A) => (await api(p).post(`/finance/invoices/${id}/approve`).expect(200)).body;
+  // u-muhasebe A8: fiyat geçmişi testleri bilerek sapmalı fiyat girer; onaylayan sapmayı görmüş sayılır.
+  const approve = async (id: string, p: { token: string } = A) => (await api(p).post(`/finance/invoices/${id}/approve`).send({ acknowledgePriceDeviation: true }).expect(200)).body;
 
   beforeAll(async () => {
     uploadDir = mkdtempSync(join(tmpdir(), 'cari-belge-'));

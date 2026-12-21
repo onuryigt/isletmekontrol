@@ -1,3 +1,4 @@
+import { t } from '../../../i18n';
 import type { MenuAdmin, MenuItem } from '../../../lib/pos';
 
 type Owner = { item?: MenuItem; groupId?: string; source: string };
@@ -13,8 +14,8 @@ export function barcodeIndex(menu: MenuAdmin) {
   const groups = new Map<string, MenuItem[]>();
   for (const item of menu.items) {
     if (item.archived) continue;
-    add(item.barcode, { item, source: 'Ana' });
-    for (const code of item.barcodes ?? []) add(code, { item, source: 'Ek' });
+    add(item.barcode, { item, source: t('Ana') });
+    for (const code of item.barcodes ?? []) add(code, { item, source: t('Ek') });
     for (const id of item.optionGroupIds ?? []) {
       const linked = groups.get(id) ?? [];
       linked.push(item);
@@ -23,7 +24,7 @@ export function barcodeIndex(menu: MenuAdmin) {
   }
   for (const p of menu.portions ?? []) {
     const items = (groups.get(p.groupId) ?? []).filter(i => !i.optionGroupHidden?.[p.groupId]?.includes(p.id));
-    const owner = { groupId: p.groupId, source: 'Porsiyon · ' + p.name };
+    const owner = { groupId: p.groupId, source: t('Porsiyon · {ad}', { ad: p.name }) };
     if (!items.length) add(p.barcode, owner);
     for (const item of items) add(p.barcode, { item, ...owner });
   }
@@ -46,11 +47,16 @@ export function matchBarcodes(index: ReturnType<typeof barcodeIndex>, input: str
   return { total: codes.length, counts, missing: [...missing], ambiguous: [...ambiguous] };
 }
 
-/** Önce ürün, ardından satış kategorisi ve üst kategorisi. */
+/** Önce ürün, ardından satış kategorisi ve (derin ağaçta) en yakın tanımlı üst kategori. */
 export function labelDefaults(menu: MenuAdmin) {
   const cats = new Map(menu.categories.map(c => [c.id, c]));
-  return menu.items.filter(i => {
-    const c = cats.get(i.menuCategoryId ?? '');
-    return !i.archived && (i.printLabel ?? c?.printLabel ?? cats.get(c?.parentId ?? '')?.printLabel);
-  });
+  const fromCategory = (id: string | null | undefined): boolean | null | undefined => {
+    const seen = new Set<string>();
+    for (let c = cats.get(id ?? ''); c && !seen.has(c.id); c = cats.get(c.parentId ?? '')) {
+      if (c.printLabel != null) return c.printLabel;
+      seen.add(c.id);
+    }
+    return undefined;
+  };
+  return menu.items.filter(i => !i.archived && (i.printLabel ?? fromCategory(i.menuCategoryId)));
 }

@@ -5,6 +5,8 @@
  */
 import { lineTotal, type MenuCategory, type SaleUnit } from './pos';
 import type { Cell, Table } from './sheet';
+import { categoryPath, descendants, MAX_CATEGORY_DEPTH, subtreeHeight } from './menuTree';
+import { numberFormat, t as translate, tx } from '../i18n';
 
 // ---- Satış birimi ve miktar ----
 
@@ -13,7 +15,7 @@ export const KG_DECIMALS = 3;
 /** Bir kalemde en çok miktar (sunucu üst sınırı). */
 export const MAX_QUANTITY = 9999;
 
-export const SALE_UNIT_LABEL: Record<SaleUnit, string> = { PIECE: 'Adet', KG: 'Kilogram', LODGING: 'Konaklama' };
+export const SALE_UNIT_LABEL: Record<SaleUnit, string> = { PIECE: tx('Adet'), KG: tx('Kilogram'), LODGING: tx('Konaklama') };
 
 /**
  * Kg girişi → kilogram. "0,350" ve "0.35" → 0.35; "350 g" → 0.35;
@@ -39,11 +41,11 @@ export function parseKg(text: string): number | null {
 }
 
 /** Kg miktarı "0,350" (her zaman 3 ondalık). */
-export const kgText = (q: number) => q.toLocaleString('tr-TR', { minimumFractionDigits: KG_DECIMALS, maximumFractionDigits: KG_DECIMALS });
+export const kgText = (q: number) => numberFormat({ minimumFractionDigits: KG_DECIMALS, maximumFractionDigits: KG_DECIMALS }).format(q);
 
 /** Miktar gösterimi: kg ürününde "0,350 kg", adette "3". */
 export function quantityText(q: number, unit: SaleUnit | undefined): string {
-  return unit === 'KG' ? `${kgText(q)} kg` : q.toLocaleString('tr-TR', { maximumFractionDigits: KG_DECIMALS });
+  return unit === 'KG' ? `${kgText(q)} kg` : numberFormat({ maximumFractionDigits: KG_DECIMALS }).format(q);
 }
 
 /** Satır tutarı ön izlemesi (sunucudaki lineTotal ile aynı: binde miktar, yarım kuruş yukarı). */
@@ -75,11 +77,11 @@ export function parsePercent(text: string): number | null {
 
 /** Yuvarlama adımları (kuruş): yok, 0,10, 0,50, 1, 5 TL. */
 export const ROUNDING_CHOICES = [
-  { value: 1, label: 'Yuvarlama yok' },
-  { value: 10, label: '0,10 TL' },
-  { value: 50, label: '0,50 TL' },
-  { value: 100, label: '1 TL' },
-  { value: 500, label: '5 TL' },
+  { value: 1, label: tx('Yuvarlama yok') },
+  { value: 10, label: tx('0,10 TL') },
+  { value: 50, label: tx('0,50 TL') },
+  { value: 100, label: tx('1 TL') },
+  { value: 500, label: tx('5 TL') },
 ] as const;
 
 /**
@@ -122,14 +124,14 @@ export function bulkChanges(
 export type PriceColumn = 'id' | 'category' | 'name' | 'code' | 'barcode' | 'unit' | 'price' | 'tax';
 
 export const PRICE_COLUMN_LABEL: Record<PriceColumn, string> = {
-  id: 'Kimlik',
-  category: 'Kategori',
-  name: 'Ürün',
-  code: 'Kod',
-  barcode: 'Barkod',
-  unit: 'Birim',
-  price: 'Fiyat (TL)',
-  tax: 'KDV (%)',
+  id: tx('Kimlik'),
+  category: tx('Kategori'),
+  name: tx('Ürün'),
+  code: tx('Kod'),
+  barcode: tx('Barkod'),
+  unit: tx('Birim'),
+  price: tx('Fiyat (TL)'),
+  tax: tx('KDV (%)'),
 };
 
 const fold = (s: string) =>
@@ -167,10 +169,10 @@ export function mapPriceHeaders(headers: Cell[]): Partial<Record<PriceColumn, nu
   return out;
 }
 
-/** Eşlemenin eksiği: ürünü bulacak bir sütun ve fiyat ya da KDV sütunu gerekir. */
-export function mappingProblem(m: Partial<Record<PriceColumn, number>>): string | null {
-  if (m.id === undefined && m.code === undefined && m.barcode === undefined && m.name === undefined) return 'Dosyada ürünü bulacak bir sütun yok: Kimlik, Kod, Barkod ya da Ürün başlıklarından biri olmalı.';
-  if (m.price === undefined && m.tax === undefined) return 'Dosyada "Fiyat (TL)" ya da "KDV (%)" sütunu yok.';
+/** Eşlemenin eksiği: ürünü bulacak bir sütun ve fiyat, KDV ya da şube sütunu gerekir. */
+export function mappingProblem(m: Partial<Record<PriceColumn, number>>, branchColumns = 0): string | null {
+  if (m.id === undefined && m.code === undefined && m.barcode === undefined && m.name === undefined) return translate('Dosyada ürünü bulacak bir sütun yok: Kimlik, Kod, Barkod ya da Ürün başlıklarından biri olmalı.');
+  if (m.price === undefined && m.tax === undefined && !branchColumns) return translate('Dosyada "Fiyat (TL)" ya da "KDV (%)" sütunu yok.');
   return null;
 }
 
@@ -182,6 +184,8 @@ export interface PriceImportRow {
   name?: string | null;
   price?: string | number | null;
   taxPercent?: string | number | null;
+  /** M6: şube sütunları (dışa aktarılan katalog dosyası). */
+  branches?: { branchId: string; price?: string | number | null; available?: string }[];
 }
 
 const cellText = (c: Cell | undefined) => (c === null || c === undefined ? null : String(c).trim() || null);
@@ -210,17 +214,40 @@ export function priceImportRows(table: Table, m: Partial<Record<PriceColumn, num
 
 // ---- Kategori ağacı ----
 
-/** Kök kategoriler sırasıyla, her birinin altında alt kategorileri (tek seviye). Üstü olmayan alt kategori köke çıkar. */
-export function categoryTree<T extends Pick<MenuCategory, 'id' | 'parentId' | 'sortOrder'>>(cats: T[]): { category: T; depth: 0 | 1 }[] {
+/**
+ * Kök kategoriler sırasıyla, her birinin altında alt kategorileri (menu2: en
+ * çok 5 seviye, derinlik öncelikli). `depth` 0'dan başlar (kök = 0). Üstü
+ * olmayan alt kategori köke çıkar; döngüdeki kategori de sona kök olarak eklenir.
+ */
+export function categoryTree<T extends Pick<MenuCategory, 'id' | 'parentId' | 'sortOrder'>>(cats: T[]): { category: T; depth: number }[] {
   const ids = new Set(cats.map((c) => c.id));
-  const bySort = (a: T, b: T) => a.sortOrder - b.sortOrder;
-  const roots = cats.filter((c) => !c.parentId || !ids.has(c.parentId)).sort(bySort);
-  const out: { category: T; depth: 0 | 1 }[] = [];
-  for (const r of roots) {
-    out.push({ category: r, depth: 0 });
-    for (const c of cats.filter((x) => x.parentId === r.id).sort(bySort)) out.push({ category: c, depth: 1 });
-  }
+  const sorted = [...cats].sort((a, b) => a.sortOrder - b.sortOrder);
+  const out: { category: T; depth: number }[] = [];
+  const seen = new Set<string>();
+  const walk = (pid: string | null, depth: number) => {
+    for (const c of sorted) {
+      const p = c.parentId && ids.has(c.parentId) ? c.parentId : null;
+      if (p !== pid || seen.has(c.id)) continue;
+      seen.add(c.id);
+      out.push({ category: c, depth });
+      walk(c.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  for (const c of sorted) if (!seen.has(c.id)) out.push({ category: c, depth: 0 });
   return out;
+}
+
+/**
+ * menu2: üst kategori seçenekleri — tam yol ("Ana › Alt › Alt2"), kategorinin
+ * kendisi ve alt ağacı çıkarılır; altına koyunca 5 seviyeyi aşacaklar `disabled`.
+ */
+export function parentChoices<T extends Pick<MenuCategory, 'id' | 'parentId' | 'sortOrder' | 'name' | 'archived'>>(cats: T[], selfId: string | null): { id: string; label: string; depth: number; disabled: boolean }[] {
+  const own = selfId ? new Set([selfId, ...descendants(cats, selfId).map((c) => c.id)]) : new Set<string>();
+  const height = selfId ? subtreeHeight(cats, selfId) : 1;
+  return categoryTree(cats.filter((c) => !c.archived))
+    .filter(({ category }) => !own.has(category.id))
+    .map(({ category, depth }) => ({ id: category.id, label: categoryPath(cats, category.id), depth, disabled: depth + 1 + height > MAX_CATEGORY_DEPTH }));
 }
 
 // ---- Diller ----
@@ -228,7 +255,7 @@ export function categoryTree<T extends Pick<MenuCategory, 'id' | 'parentId' | 's
 /** D1b: Hollandaca (nl) eklendi; Kardo'nun yedi dilinin hepsi ve Türkçe. */
 export const LANGS = ['en', 'ru', 'uz', 'pl', 'ro', 'sr', 'nl'] as const;
 export type Lang = (typeof LANGS)[number];
-export const LANG_LABEL: Record<Lang, string> = { en: 'İngilizce', ru: 'Rusça', uz: 'Özbekçe', pl: 'Lehçe', ro: 'Romence', sr: 'Sırpça', nl: 'Hollandaca' };
+export const LANG_LABEL: Record<Lang, string> = { en: tx('İngilizce'), ru: tx('Rusça'), uz: tx('Özbekçe'), pl: tx('Lehçe'), ro: tx('Romence'), sr: tx('Sırpça'), nl: tx('Hollandaca') };
 
 /** Dil adlarının gönderilecek hali: boş dil "" gider (sunucu siler); değişmeyenler yine gönderilir. */
 export function i18nPayload(draft: Partial<Record<Lang, string>>, initial: Record<string, string>): Record<string, string> | null {

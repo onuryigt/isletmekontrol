@@ -13,11 +13,18 @@ import { useMemo, useState } from 'react';
 import { useDs } from '../../design/ds';
 import { type DayRange, daysInRange, matchPreset, monthGrid, parseDay, presetRange, RANGE_PRESET_LABEL, type RangePreset, rangeError, rangeText } from '../../lib/dateRange';
 import { dayKey } from '../../lib/format';
+import { currentLocale, dateFormat, t, tx } from '../../i18n';
 
-const WEEKDAYS = ['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'];
-const monthFmt = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric' });
+const WEEKDAYS = [tx('Pt'), tx('Sa'), tx('Ça'), tx('Pe'), tx('Cu'), tx('Ct'), tx('Pz')];
+const monthTitle = (d: Date) => dateFormat({ month: 'long', year: 'numeric' }).format(d);
 
-export const DEFAULT_PRESETS: RangePreset[] = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'last7', 'last30'];
+export const DEFAULT_PRESETS: RangePreset[] = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'last7', 'last30', 'last60', 'last90'];
+
+/** Sayfanın gün sınırından uzun hazır aralıklar listede hiç gösterilmez (soluk düğme yerine). */
+export function fittingPresets(presets: readonly RangePreset[], maxDays?: number, now = new Date()): RangePreset[] {
+  if (!maxDays) return [...presets];
+  return presets.filter((p) => p === 'custom' || daysInRange(presetRange(p, now)) <= maxDays);
+}
 
 export interface DateRangeFieldProps {
   value: DayRange;
@@ -56,11 +63,11 @@ function MonthView({
   const end = draft.to ?? (hover && hover >= draft.from ? hover : draft.from);
   return (
     <Box sx={{ width: 252 }}>
-      <Typography sx={{ textAlign: 'center', fontWeight: 600, fontSize: 14, mb: 1, textTransform: 'capitalize' }}>{monthFmt.format(new Date(year, month, 1))}</Typography>
-      <Box role="grid" aria-label={monthFmt.format(new Date(year, month, 1))} sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, 36px)', rowGap: 0.25 }}>
+      <Typography sx={{ textAlign: 'center', fontWeight: 600, fontSize: 14, mb: 1, textTransform: 'capitalize' }}>{monthTitle(new Date(year, month, 1))}</Typography>
+      <Box role="grid" aria-label={monthTitle(new Date(year, month, 1))} sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, 36px)', rowGap: 0.25 }}>
         {WEEKDAYS.map((w) => (
           <Box key={w} role="columnheader" sx={{ textAlign: 'center', fontSize: 11.5, color: 'text.secondary', py: 0.5 }}>
-            {w}
+            {t(w)}
           </Box>
         ))}
         {weeks.flat().map((day, i) => {
@@ -75,7 +82,7 @@ function MonthView({
               type="button"
               role="gridcell"
               aria-selected={inRange}
-              aria-label={parseDay(day).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })}
+              aria-label={parseDay(day).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'long', year: 'numeric' })}
               disabled={disabled}
               onClick={() => onPick(day)}
               onMouseEnter={() => onHover(day)}
@@ -104,7 +111,7 @@ function MonthView({
   );
 }
 
-export function DateRangeField({ value, onChange, presets = DEFAULT_PRESETS, maxDays, maxDay, label = 'Tarih aralığı', size = 'small', disabled, now = new Date() }: DateRangeFieldProps) {
+export function DateRangeField({ value, onChange, presets = DEFAULT_PRESETS, maxDays, maxDay, label = t('Tarih aralığı'), size = 'small', disabled, now = new Date() }: DateRangeFieldProps) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [draft, setDraft] = useState<{ from: string; to: string | null }>({ from: value.from, to: value.to });
   const [hover, setHover] = useState<string | null>(null);
@@ -170,15 +177,15 @@ export function DateRangeField({ value, onChange, presets = DEFAULT_PRESETS, max
         slotProps={{ paper: { role: 'dialog', 'aria-label': label, sx: { mt: 0.5 } } as object }}
       >
         <Stack direction={{ xs: 'column', md: 'row' }}>
-          <List dense sx={{ minWidth: 160, py: 1 }} aria-label="Hazır aralıklar">
-            {presets
+          <List dense sx={{ minWidth: 160, py: 1 }} aria-label={t('Hazır aralıklar')}>
+            {fittingPresets(presets, maxDays, now)
               .filter((p) => p !== 'custom')
               .map((p) => {
                 const r = presetRange(p as Exclude<RangePreset, 'custom'>, now);
                 const blocked = rangeError(r, maxDays, last);
                 return (
                   <ListItemButton key={p} selected={current === p} disabled={!!blocked} onClick={() => apply(r, p)}>
-                    <ListItemText primary={RANGE_PRESET_LABEL[p]} slotProps={{ primary: { sx: { fontSize: 14 } } }} />
+                    <ListItemText primary={t(RANGE_PRESET_LABEL[p])} slotProps={{ primary: { sx: { fontSize: 14 } } }} />
                   </ListItemButton>
                 );
               })}
@@ -186,13 +193,13 @@ export function DateRangeField({ value, onChange, presets = DEFAULT_PRESETS, max
           <Divider orientation="vertical" flexItem />
           <Box sx={{ p: 2 }}>
             <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
-              <IconButton size="small" onClick={() => shift(-1)} aria-label="Önceki ay">
+              <IconButton size="small" onClick={() => shift(-1)} aria-label={t('Önceki ay')}>
                 <ChevronLeftIcon fontSize="small" />
               </IconButton>
               <Typography variant="body2" color="text.secondary">
-                {draft.to === null ? 'Bitiş gününü seçin' : rangeText(pending)}
+                {draft.to === null ? t('Bitiş gününü seçin') : rangeText(pending)}
               </Typography>
-              <IconButton size="small" onClick={() => shift(1)} aria-label="Sonraki ay">
+              <IconButton size="small" onClick={() => shift(1)} aria-label={t('Sonraki ay')}>
                 <ChevronRightIcon fontSize="small" />
               </IconButton>
             </Stack>
@@ -203,7 +210,7 @@ export function DateRangeField({ value, onChange, presets = DEFAULT_PRESETS, max
             </Stack>
             {maxDays && (
               <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1.5 }} role={hoverOver ? 'alert' : undefined}>
-                {hoverOver ? `Bu gün seçilemez: en fazla ${maxDays} günlük aralık seçilebilir.` : `En fazla ${maxDays} günlük aralık seçilebilir.`}
+                {hoverOver ? t('Bu gün seçilemez: en fazla {maxDays} günlük aralık seçilebilir.', { maxDays }) : t('En fazla {maxDays} günlük aralık seçilebilir.', { maxDays })}
               </Typography>
             )}
             {error && (
@@ -212,9 +219,9 @@ export function DateRangeField({ value, onChange, presets = DEFAULT_PRESETS, max
               </Alert>
             )}
             <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mt: 1.5 }}>
-              <Button onClick={close}>Vazgeç</Button>
+              <Button onClick={close}>{t('Vazgeç')}</Button>
               <Button variant="contained" disabled={draft.to === null || !!error} onClick={() => apply(pending, matchPreset(pending, presets, now))}>
-                Uygula
+                {t('Uygula')}
               </Button>
             </Stack>
           </Box>

@@ -12,14 +12,27 @@ const row = {
   accountId: ACCOUNT_ID, targetType: 'view_session', targetId: BRANCH_ID,
   meta: { minutes: 15, sensitive: { accessToken: 'secret-value' } },
 };
+const NAME = 'Kahve Durağı';
 function setup(search = '', role = 'ADMIN') {
   sessionStorage.setItem(PLATFORM_SESSION_KEY, JSON.stringify({ token: 'platform', expiresAt: new Date(Date.now() + 600000).toISOString() }));
   return renderApp('/yonetim/kayit' + search, { token: 'tok', routes: {
     'GET /me': { user, accounts: [accountSummary(ownerAccess())] },
     'GET /platform/me': { isPlatformAdmin: true, role, twoFactorEnabled: true, sessionMinutes: 120 },
     'GET /platform/audit': ({ query }: FakeRequest) => query.has('before')
-      ? { items: [{ ...row, id: BUSINESS_ID, reason: 'Diğer çağrı' }], nextBefore: null, nextBeforeId: null }
-      : { items: [row], actions: { 'view.started': row.label }, nextBefore: row.createdAt, nextBeforeId: row.id },
+      ? { items: [{ ...row, id: BUSINESS_ID, reason: 'Diğer çağrı', accountName: NAME }], nextBefore: null, nextBeforeId: null }
+      : {
+        items: [{ ...row, accountName: NAME }], actions: { 'view.started': row.label }, nextBefore: row.createdAt, nextBeforeId: row.id,
+        account: query.get('accountId') ? { id: query.get('accountId'), name: NAME } : null,
+      },
+    'GET /platform/accounts': { items: [{ id: ACCOUNT_ID, name: NAME, status: 'ACTIVE' }], total: 1, limit: 10, offset: 0 },
+    ['GET /platform/accounts/' + ACCOUNT_ID + '/audit-trail']: ({ query }: FakeRequest) => ({
+      items: [{
+        id: BRANCH_ID, action: 'member.updated', label: 'Kişinin rolü değişti', entityType: 'member', entityId: null,
+        meta: { name: 'Ayşe Kasiyer' }, actor: { id: BUSINESS_ID, fullName: 'Mert Sahip', email: null },
+        branch: null, ip: null, createdAt: '2026-02-10T09:00:00Z',
+      }],
+      nextBefore: null, actions: query.has('before') ? undefined : { 'member.updated': 'Kişinin rolü değişti' },
+    }),
   } });
 }
 afterEach(() => sessionStorage.clear());
@@ -56,4 +69,44 @@ it('teknik destek doğrudan adresle bile kayıtları istemez', async () => {
   const { api } = setup('', 'SUPPORT');
   await screen.findByText(/Bu sayfa için yetkiniz yok/);
   expect(api.find('GET', '/platform/audit')).toHaveLength(0);
+});
+
+it('müşteri seçince kayıt o müşteriye süzülür, adı görünür, tek tıkla tüm sisteme dönülür', async () => {
+  const { api } = setup();
+  // Tüm sistem görünümünde satırda işletme adı görünür.
+  expect(await screen.findByText(NAME)).toBeInTheDocument();
+  expect(screen.getByTestId('audit-scope')).toHaveTextContent('Tüm sistem');
+  expect(api.find('GET', '/platform/audit')[0].query.has('accountId')).toBe(false);
+  await userEvent.type(screen.getByLabelText('Müşteri seç'), 'Kahve');
+  await userEvent.click(await screen.findByRole('option', { name: NAME }));
+  await waitFor(() => expect(api.find('GET', '/platform/audit').at(-1)?.query.get('accountId')).toBe(ACCOUNT_ID));
+  expect(api.find('GET', '/platform/accounts').at(-1)?.query.get('q')).toBe('Kahve');
+  expect(screen.getByTestId('audit-scope')).toHaveTextContent(NAME);
+  expect(screen.queryByLabelText('Hesap kimliği')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Tüm sisteme dön' }));
+  await waitFor(() => expect(screen.getByTestId('audit-scope')).toHaveTextContent('Tüm sistem'));
+  expect(api.find('GET', '/platform/audit').at(-1)?.query.has('accountId')).toBe(false);
+});
+
+it('adresteki müşteriyi okur; çalışanlar sekmesi müşterinin kendi kaydını yönetim ucundan ister', async () => {
+  const { api } = setup('?accountId=' + ACCOUNT_ID);
+  await waitFor(() => expect(screen.getByTestId('audit-scope')).toHaveTextContent(NAME));
+  expect(api.find('GET', '/platform/audit')[0].query.get('accountId')).toBe(ACCOUNT_ID);
+  const trail = '/platform/accounts/' + ACCOUNT_ID + '/audit-trail';
+  expect(api.find('GET', trail)).toHaveLength(0);
+  await userEvent.click(screen.getByRole('tab', { name: 'Müşterinin çalışanları' }));
+  expect(await screen.findByText('Ayşe Kasiyer')).toBeInTheDocument();
+  expect(screen.getByText('Mert Sahip')).toBeInTheDocument();
+  expect(api.find('GET', trail)).toHaveLength(1);
+  const audits = api.find('GET', '/platform/audit').length;
+  await userEvent.click(screen.getByRole('tab', { name: 'Ekibimizin işlemleri' }));
+  expect(await screen.findByText('Bağlantı sorunu')).toBeInTheDocument();
+  expect(api.find('GET', trail)).toHaveLength(1);
+  expect(api.find('GET', '/platform/audit').length).toBeGreaterThanOrEqual(audits);
+});
+
+it('tüm sistem görünümünde sekme yoktur', async () => {
+  setup();
+  await screen.findByText('Bağlantı sorunu');
+  expect(screen.queryByRole('tab')).toBeNull();
 });

@@ -10,15 +10,17 @@ import { financeQs } from './finance';
 import type { CategoryKind, MenuCategory, MenuItem } from './pos';
 import { POS_PATHS } from './posPanel';
 import { useSession } from './session';
+import { ancestors } from './menuTree';
+import { tx } from '../i18n';
 
 // ---- Kategori tipi ----
 
 export const CATEGORY_KINDS: CategoryKind[] = ['MAIN', 'EXTRA', 'EXCLUDED'];
-export const CATEGORY_KIND_LABEL: Record<CategoryKind, string> = { MAIN: 'Ana ürünler', EXTRA: 'Ekstralar', EXCLUDED: 'Ciro dışı' };
+export const CATEGORY_KIND_LABEL: Record<CategoryKind, string> = { MAIN: tx('Ana ürünler'), EXTRA: tx('Ekstralar'), EXCLUDED: tx('Ciro dışı') };
 export const CATEGORY_KIND_HINT: Record<CategoryKind, string> = {
-  MAIN: 'Satış ve ciro raporlarında olağan ürün olarak sayılır.',
-  EXTRA: 'Ek ürünler (sos, ekstra malzeme). Ciroya girer; raporlarda ayrı görülebilir.',
-  EXCLUDED: 'Depozito, emanet, bağış gibi kalemler. Fişte tahsil edilir ama ciroya girmez.',
+  MAIN: tx('Satış ve ciro raporlarında olağan ürün olarak sayılır.'),
+  EXTRA: tx('Ek ürünler (sos, ekstra malzeme). Ciroya girer; raporlarda ayrı görülebilir.'),
+  EXCLUDED: tx('Depozito, emanet, bağış gibi kalemler. Fişte tahsil edilir ama ciroya girmez.'),
 };
 export const kindOf = (c: Pick<MenuCategory, 'kind'> | undefined): CategoryKind => c?.kind ?? 'MAIN';
 
@@ -44,8 +46,8 @@ export function matchesCatalogSearch(item: Pick<MenuItem, 'name' | 'code' | 'bar
   const cat = categories.find((c) => c.id === item.menuCategoryId);
   if (!cat) return false;
   if (has(cat.name)) return true;
-  const parent = cat.parentId ? categories.find((c) => c.id === cat.parentId) : undefined;
-  return has(parent?.name);
+  // Derin ağaçta bütün üstler (yalnız doğrudan üst değil).
+  return ancestors(categories, cat.id).some((c) => has(c.name));
 }
 
 // ---- Satış ekranı görünümü tercihleri ----
@@ -56,7 +58,7 @@ export function useCatalogPrefKey() {
 }
 export interface CatalogPref {
   /** Son açılan katalog sekmesi (adres boşsa bu açılır). */
-  view?: 'urunler' | 'toplu' | 'onizleme';
+  view?: 'urunler' | 'toplu' | 'onizleme' | 'subeler';
   /** Ön izlemede düzenleme kipi açık mı. */
   editPreview?: boolean;
 }

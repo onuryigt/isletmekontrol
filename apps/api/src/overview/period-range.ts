@@ -7,7 +7,7 @@
  * aralık) önceki dönemin son günü "aynı saate kadar" sayılır; yarım günü tam
  * günle kıyaslamamak için.
  */
-export const PERIOD_PRESETS = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'custom'] as const;
+export const PERIOD_PRESETS = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'last7', 'last30', 'custom'] as const;
 export type PeriodPreset = (typeof PERIOD_PRESETS)[number];
 
 export const PERIOD_LABEL: Record<PeriodPreset, string> = {
@@ -17,6 +17,8 @@ export const PERIOD_LABEL: Record<PeriodPreset, string> = {
   lastWeek: 'Geçen hafta',
   thisMonth: 'Bu ay',
   lastMonth: 'Geçen ay',
+  last7: 'Son 7 gün',
+  last30: 'Son 30 gün',
   custom: 'Özel aralık',
 };
 
@@ -100,6 +102,15 @@ export function resolvePeriod(preset: PeriodPreset, today: string, custom?: { fr
       from = monthStart(to);
       const pf = monthStart(addDays(from, -1));
       previous = { from: pf, to: lastDayOfMonth(pf) };
+      break;
+    }
+    case 'last7':
+    case 'last30': {
+      // Bugünle biten kayan pencere; önceki dönem hemen öncesindeki eş uzunlukta pencere.
+      const span = preset === 'last7' ? 7 : 30;
+      to = today;
+      from = addDays(today, -(span - 1));
+      previous = { from: addDays(from, -span), to: addDays(from, -1) };
       break;
     }
     case 'custom': {

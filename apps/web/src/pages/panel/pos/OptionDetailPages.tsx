@@ -7,42 +7,47 @@
  * Seçim grubunda seçenek kartında satır içi malzeme (reçete) düzenleyici ve
  * "Tüm seçeneklere uygula": malzeme grubu kullanan her ürünün menü
  * reçetesine yazılır (satışta stoktan düşer). Menü bölümünde "geçici
- * kapat" ve "Bileşen satışları" raporuna bağlantı.
+ * kapat" ve "Bileşen satışları" raporuna bağlantı. Seçim grubunda da
+ * "Geçici kapat / Satışa aç" (arşivlemeden satıştan çekme).
  */
 import AddIcon from '@mui/icons-material/Add';
 import CloseIcon from '@mui/icons-material/Close';
-import { Alert, Box, Breadcrumbs, Button, Card, Chip, IconButton, Link, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Breadcrumbs, Button, Card, Chip, IconButton, LinearProgress, Link, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
 import { Navigate, Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
-import { fmtMoney } from '../../../lib/format';
-import type { MenuAdmin, OptionGroupAdmin, OptionRecipes, SetSlotAdmin } from '../../../lib/pos';
+import { fmtMoney, fmtNumber } from '../../../lib/format';
+import type { MenuAdmin, OptionGroupAdmin, OptionRecipes, OptionSourceSync, SetSlotAdmin } from '../../../lib/pos';
 import {
   optionGroupPath,
   optionSalesReportPath,
   POS_RECIPES_INVALIDATE,
   setComponentsReportPath,
   setSlotPath,
+  sourceBadgeLabel,
+  syncSummary,
   useOptionOwner,
   useOptionRecipes,
 } from '../../../lib/posOptionPages';
 import { deltaText, GROUP_TAB_LABEL, groupTab, POS_GROUPS_INVALIDATE, POS_PATHS, POS_SLOTS_INVALIDATE, selectionText, usePosMenu, usePosOptionGroups, usePosSetSlots } from '../../../lib/posPanel';
-import { useAccountMutation } from '../../../lib/queries';
+import { useAccountMutation, useAccountQuery } from '../../../lib/queries';
+import { OPTION_SALES_DAYS, type OptionSales, shareOf } from '../../../lib/posMenuUstun';
 import { type LookupProduct, type UnitRef, useProductLookup } from '../../../lib/stock';
 import { ProductPicker, unitsOfFamily } from '../stock/common';
 import { OptionGroupDialog, SetSlotDialog } from './optionEditors';
-import { CopyNameDialog, pauseImpact, touchSx, usePauseSlot } from './optionShared';
+import { CopyNameDialog, groupPauseImpact, pauseImpact, touchSx, usePauseGroup, usePauseSlot } from './optionShared';
 import { stockQuantityOf } from './StockOptionDialog';
+import { t } from '../../../i18n';
 
 // ---- Ortak ----
 
 function Crumbs({ section, sectionTo, name }: { section: string; sectionTo: string; name: string }) {
   return (
-    <Breadcrumbs aria-label="Konum" sx={{ mb: 1.5, fontSize: 14 }}>
+    <Breadcrumbs aria-label={t('Konum')} sx={{ mb: 1.5, fontSize: 14 }}>
       <Link component={RouterLink} to={POS_PATHS.options} underline="hover" color="inherit">
-        Seçenekler
+        {t('Seçenekler')}
       </Link>
       <Link component={RouterLink} to={sectionTo} underline="hover" color="inherit">
         {section}
@@ -76,11 +81,11 @@ function useDetailBase(id: string | undefined) {
 function NotFound({ what, back }: { what: string; back: string }) {
   return (
     <EmptyState
-      title={`${what} bulunamadı`}
-      text="Bağlantı eski olabilir ya da bu işletmenin satış kataloğunu düzenleme yetkiniz yok."
+      title={t('{what} bulunamadı', { what })}
+      text={t('Bağlantı eski olabilir ya da bu işletmenin satış kataloğunu düzenleme yetkiniz yok.')}
       action={
         <Button component={RouterLink} to={back} variant="contained">
-          Seçeneklere dön
+          {t('Seçeneklere dön')}
         </Button>
       }
     />
@@ -100,29 +105,43 @@ export function PosOptionGroupPage() {
   const [editing, setEditing] = useState(false);
   const [copying, setCopying] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [pausing, setPausing] = useState(false);
   const [notice, setNotice] = useState('');
   const archive = useAccountMutation((api, archived: boolean) => api.patch(`/pos/option-groups/${id}`, { archived }), POS_GROUPS_INVALIDATE);
+  const pause = usePauseGroup();
+  // menu2 "Şimdi eşitle": kategoriden doldurulan grubu hemen eşitler.
+  const syncSource = useAccountMutation((api) => api.post<OptionSourceSync>(`/pos/option-groups/${id}/sync-source`, {}), POS_GROUPS_INVALIDATE);
   const back = POS_PATHS.options;
 
   if (owner.isPending || (businessId && (groupsQ.isPending || menu.isPending))) return <Loading />;
   // Bölüm kimliğiyle açılan grup adresi bölüm sayfasına döner.
   if (owner.data?.kind === 'slot' && id) return <Navigate to={setSlotPath(id)} replace />;
-  if (owner.isError || (groupsQ.data && !group)) return <NotFound what="Seçim grubu" back={back} />;
+  if (owner.isError || (groupsQ.data && !group)) return <NotFound what={t('Seçim grubu')} back={back} />;
   if (groupsQ.isError || menu.isError) return <ErrorAlert error={groupsQ.error ?? menu.error} onRetry={() => void (groupsQ.refetch(), menu.refetch())} />;
   if (!group || !menu.data) return null;
 
   const tab = groupTab(group);
+  const doPause = (paused: boolean) =>
+    pause.mutate(
+      { id: group.id, paused },
+      {
+        onSuccess: () => {
+          setPausing(false);
+          setNotice(paused ? t('Grup geçici kapatıldı; satış ekranında ve QR menüde sorulmaz.') : t('Grup yeniden satışta.'));
+        },
+      },
+    );
   const doArchive = (archived: boolean) =>
     archive.mutate(archived, {
       onSuccess: () => {
         setArchiving(false);
-        setNotice(archived ? 'Grup arşivlendi; satış ekranında sorulmaz. Geçmiş satışlar ve raporlar etkilenmez.' : 'Grup arşivden geri alındı.');
+        setNotice(archived ? t('Grup arşivlendi; satış ekranında sorulmaz. Geçmiş satışlar ve raporlar etkilenmez.') : t('Grup arşivden geri alındı.'));
       },
     });
 
   return (
     <>
-      <Crumbs section="Seçim grupları" sectionTo={back} name={group.name} />
+      <Crumbs section={t('Seçim grupları')} sectionTo={back} name={group.name} />
       <PageHeader
         title={group.name}
         subtitle={group.prompt ?? undefined}
@@ -130,58 +149,86 @@ export function PosOptionGroupPage() {
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
             {!group.archived && (
               <Button variant="contained" onClick={() => setEditing(true)} sx={touchSx}>
-                Düzenle
+                {t('Düzenle')}
               </Button>
             )}
+            {!group.archived && group.sourceCategoryId && (
+              <Button variant="outlined" disabled={syncSource.isPending} onClick={() => syncSource.mutate(undefined, { onSuccess: (r) => setNotice(t('Kategoriyle eşitlendi. {ozet}', { ozet: syncSummary(r) })) })} sx={touchSx}>
+                {syncSource.isPending ? t('Eşitleniyor…') : t('Şimdi eşitle')}
+              </Button>
+            )}
+            {!group.archived &&
+              (group.paused ? (
+                <Button variant="outlined" disabled={pause.isPending} onClick={() => doPause(false)} sx={touchSx}>
+                  {t('Satışa aç')}
+                </Button>
+              ) : (
+                <Button variant="outlined" disabled={pause.isPending} onClick={() => (group.items.length ? setPausing(true) : doPause(true))} sx={touchSx}>
+                  {t('Geçici kapat')}
+                </Button>
+              ))}
             <Button variant="outlined" onClick={() => setCopying(true)} sx={touchSx}>
-              Kopyala
+              {t('Kopyala')}
             </Button>
             {group.archived ? (
               <Button variant="outlined" disabled={archive.isPending} onClick={() => doArchive(false)} sx={touchSx}>
-                Arşivden geri al
+                {t('Arşivden geri al')}
               </Button>
             ) : (
               <Button variant="outlined" color="error" disabled={archive.isPending} onClick={() => (group.items.length ? setArchiving(true) : doArchive(true))} sx={touchSx}>
-                Arşivle
+                {t('Arşivle')}
               </Button>
             )}
           </Stack>
         }
       />
-      <ErrorAlert error={archive.error} />
+      <ErrorAlert error={archive.error ?? pause.error ?? syncSource.error} />
       {notice && (
         <Alert severity="success" role="status" onClose={() => setNotice('')} sx={{ mb: 2 }}>
           {notice}
         </Alert>
       )}
+      {group.paused && !group.archived && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          {t('Geçici kapalı.')}{' '}{groupPauseImpact(group)}
+        </Alert>
+      )}
       {group.archived && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          Bu grup arşivde: satış ekranında sorulmaz. Düzenlemek için arşivden geri alın.
+          {t('Bu grup arşivde: satış ekranında sorulmaz. Düzenlemek için arşivden geri alın.')}
         </Alert>
       )}
       <Stack spacing={2.5}>
         <SectionCard>
           <Stack direction="row" spacing={3} flexWrap="wrap" useFlexGap>
-            <Fact label="Tür">
-              <StatusBadge status={tab === 'portion' ? 'info' : tab === 'required' ? 'behind' : 'ontrack'} label={GROUP_TAB_LABEL[tab]} />
+            <Fact label={t('Tür')}>
+              <StatusBadge status={tab === 'portion' ? 'info' : tab === 'required' ? 'behind' : 'ontrack'} label={t(GROUP_TAB_LABEL[tab])} />
             </Fact>
-            <Fact label="Seçim">{selectionText(group)}</Fact>
-            <Fact label="Seçenek">{group.options.length}</Fact>
-            <Fact label="Kullanan ürün">{group.items.length}</Fact>
-            {group.updatedByName && <Fact label="Son değiştiren">{group.updatedByName}</Fact>}
+            <Fact label={t('Durum')}>
+              {group.archived ? <StatusBadge status="locked" label={t('Arşivde')} /> : group.paused ? <StatusBadge status="behind" label={t('Geçici kapalı')} /> : <StatusBadge status="ahead" label={t('Satışta')} />}
+            </Fact>
+            <Fact label={t('Seçim')}>{selectionText(group)}</Fact>
+            <Fact label={t('Seçenek')}>{group.options.length}</Fact>
+            {group.sourceCategoryId && (
+              <Fact label={t('Kaynak')}>
+                <StatusBadge status="info" label={sourceBadgeLabel(menu.data.categories, group.sourceCategoryId)} />
+              </Fact>
+            )}
+            <Fact label={t('Kullanan ürün')}>{group.items.length}</Fact>
+            {group.updatedByName && <Fact label={t('Son değiştiren')}>{group.updatedByName}</Fact>}
           </Stack>
           <Stack direction="row" spacing={1} sx={{ mt: 2 }} flexWrap="wrap" useFlexGap>
             <Button component={RouterLink} to={optionSalesReportPath(group.id)} size="small" sx={touchSx}>
-              Seçim grubu satışları raporu →
+              {t('Seçim grubu satışları raporu →')}
             </Button>
           </Stack>
         </SectionCard>
 
-        <SectionCard title="Bu seçim grubunu kullanan ürünler" subtitle="Satış ekranında bu ürünler dokununca sorulur. Bağı katalogda ürün penceresinden ya da grubu düzenleyerek değiştirirsiniz.">
+        <SectionCard title={t('Bu seçim grubunu kullanan ürünler')} subtitle={t('Satış ekranında bu ürünler dokununca sorulur. Bağı katalogda ürün penceresinden ya da grubu düzenleyerek değiştirirsiniz.')}>
           {group.items.length === 0 ? (
-            <EmptyState title="Hiçbir üründe kullanılmıyor" text="Grup satış ekranında görünmez. Düzenle penceresindeki “Kullanan ürünler” alanından ya da katalogda ürün penceresinden bağlayın." />
+            <EmptyState title={t('Hiçbir üründe kullanılmıyor')} text={t('Grup satış ekranında görünmez. Düzenle penceresindeki “Kullanan ürünler” alanından ya da katalogda ürün penceresinden bağlayın.')} />
           ) : (
-            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap component="ul" aria-label="Kullanan ürünler" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap component="ul" aria-label={t('Kullanan ürünler')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
               {group.items.map((i) => (
                 <li key={i.id}>
                   <Chip label={i.name} variant="outlined" />
@@ -191,6 +238,7 @@ export function PosOptionGroupPage() {
           )}
         </SectionCard>
 
+        <OptionSalesCard group={group} businessId={businessId!} />
         <OptionsWithRecipes group={group} businessId={businessId!} />
       </Stack>
 
@@ -207,10 +255,20 @@ export function PosOptionGroupPage() {
         />
       )}
       <ConfirmDialog
+        open={pausing}
+        title={t('Grubu geçici kapat')}
+        text={t('"{grup}" arşivlenmeden satıştan çekilir. {etki} İstediğiniz an "Satışa aç" ile geri alırsınız.', { grup: group.name, etki: groupPauseImpact(group) })}
+        confirmLabel={t('Geçici kapat')}
+        busy={pause.isPending}
+        error={pause.error}
+        onConfirm={() => doPause(true)}
+        onClose={() => setPausing(false)}
+      />
+      <ConfirmDialog
         open={archiving}
-        title="Grubu arşivle"
-        text={`"${group.name}" ${group.items.length} üründe kullanılıyor (${productText(group.items.slice(0, 5).map((i) => i.name), '')}${group.items.length > 5 ? '…' : ''}). Arşivlenince satış ekranında sorulmaz; geçmiş satışlar ve raporlar etkilenmez. Arşivden geri alınabilir.`}
-        confirmLabel="Arşivle"
+        title={t('Grubu arşivle')}
+        text={t('"{grup}" {adet} üründe kullanılıyor ({urunler}). Arşivlenince satış ekranında sorulmaz; geçmiş satışlar ve raporlar etkilenmez. Arşivden geri alınabilir.', { grup: group.name, adet: group.items.length, urunler: productText(group.items.slice(0, 5).map((i) => i.name), '') + (group.items.length > 5 ? '…' : '') })}
+        confirmLabel={t('Arşivle')}
         danger
         busy={archive.isPending}
         error={archive.error}
@@ -218,6 +276,57 @@ export function PosOptionGroupPage() {
         onClose={() => setArchiving(false)}
       />
     </>
+  );
+}
+
+/** M16: seçenek başına satış adedi, ciro ve grup içindeki payı (ödenmiş adisyonlar). */
+function OptionSalesCard({ group, businessId }: { group: OptionGroupAdmin; businessId: string }) {
+  const [days, setDays] = useState<number>(30);
+  const q = useAccountQuery<OptionSales>('pos-option-sales', `/pos/options/sales?businessId=${businessId}&days=${days}`, !!businessId, [businessId, days]);
+  const byId = new Map((q.data?.options ?? []).map((o) => [o.optionId, o]));
+  const rows = group.options.map((o) => ({ o, s: byId.get(o.id) })).sort((a, b) => (b.s?.quantity ?? 0) - (a.s?.quantity ?? 0));
+  const total = rows.reduce((n, r) => n + (r.s?.quantity ?? 0), 0);
+  return (
+    <SectionCard
+      title={t('Seçenek satışları')}
+      subtitle={t('Ödenmiş adisyonlarda her seçeneğin kaç kez seçildiği, getirdiği ek tutar ve grup içindeki payı. İptal edilen satırlar sayılmaz.')}
+      action={
+        <ToggleButtonGroup size="small" exclusive value={days} onChange={(_, v: number | null) => v && setDays(v)} aria-label={t('Dönem')}>
+          {OPTION_SALES_DAYS.map((d) => (
+            <ToggleButton key={d} value={d} sx={{ minHeight: 36, px: 1.25 }}>
+              {t('{gun} gün', { gun: d })}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+      }
+    >
+      {q.isPending ? (
+        <Loading rows={2} />
+      ) : q.isError ? (
+        <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
+      ) : total === 0 ? (
+        <EmptyState title={t('Bu dönemde satış yok')} text={t('Son {gun} günde bu gruptaki seçenekler ödenmiş bir adisyonda seçilmedi.', { gun: days })} />
+      ) : (
+        <Box component="ul" aria-label={t('Seçenek satışları')} sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 0.75 }}>
+          {rows.map(({ o, s }) => {
+            const share = shareOf(s?.quantity ?? 0, total);
+            return (
+              <Box component="li" key={o.id} aria-label={t('{secenek}: {adet} adet, {tutar}, yüzde {pay}', { secenek: o.name, adet: s?.quantity ?? 0, tutar: fmtMoney(s?.revenue ?? 0), pay: share })}>
+                <Stack direction="row" justifyContent="space-between" spacing={1} sx={{ fontSize: 14 }}>
+                  <Typography component="span" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
+                    {o.name}
+                  </Typography>
+                  <Typography component="span" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                    {t('{adet} adet · {tutar} · %{pay}', { adet: fmtNumber(s?.quantity ?? 0, 3), tutar: fmtMoney(s?.revenue ?? 0), pay: fmtNumber(share) })}
+                  </Typography>
+                </Stack>
+                <LinearProgress variant="determinate" value={share} aria-hidden sx={{ height: 6, borderRadius: 3, mt: 0.5 }} />
+              </Box>
+            );
+          })}
+        </Box>
+      )}
+    </SectionCard>
   );
 }
 
@@ -237,25 +346,25 @@ function OptionsWithRecipes({ group, businessId }: { group: OptionGroupAdmin; bu
 
   return (
     <SectionCard
-      title="Seçenekler ve malzemeleri"
-      subtitle="Her seçeneğin stoktan düşecek malzemesi. Yazdığınız malzeme bu grubu kullanan her ürünün reçetesine işlenir; satışta seçilen seçeneğin malzemesi stoktan düşer."
+      title={t('Seçenekler ve malzemeleri')}
+      subtitle={t('Her seçeneğin stoktan düşecek malzemesi. Yazdığınız malzeme bu grubu kullanan her ürünün reçetesine işlenir; satışta seçilen seçeneğin malzemesi stoktan düşer.')}
     >
       {stockOff && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          Malzeme yazmak için Stok modülü açık olmalı ve stok kartlarını görme yetkiniz olmalı.
+          {t('Malzeme yazmak için Stok modülü açık olmalı ve stok kartlarını görme yetkiniz olmalı.')}
         </Alert>
       )}
       {itemCount === 0 && !stockOff && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          Malzeme ürünün reçetesine yazılır; önce grubu bir ürüne bağlayın.
+          {t('Malzeme ürünün reçetesine yazılır; önce grubu bir ürüne bağlayın.')}
         </Alert>
       )}
       <ErrorAlert error={recipes.error} onRetry={recipes.isError ? () => recipes.refetch() : undefined} />
       {!stockOff && itemCount > 0 && recipes.data && <ApplyAll group={group} recipes={recipes.data} products={products} units={units} />}
       {group.options.length === 0 ? (
-        <EmptyState title="Grupta seçenek yok" text="Düzenle ile seçenek ekleyin." />
+        <EmptyState title={t('Grupta seçenek yok')} text={t('Düzenle ile seçenek ekleyin.')} />
       ) : (
-        <Stack spacing={1.25} component="ul" aria-label="Seçenekler" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+        <Stack spacing={1.25} component="ul" aria-label={t('Seçenekler')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
           {group.options.map((o) => {
             const r = byOption.get(o.id);
             return (
@@ -264,10 +373,11 @@ function OptionsWithRecipes({ group, businessId }: { group: OptionGroupAdmin; bu
                   <Box sx={{ minWidth: 0 }}>
                     <Typography fontWeight={600}>{o.name}</Typography>
                     <Stack direction="row" spacing={0.75} sx={{ mt: 0.5 }} flexWrap="wrap" useFlexGap>
-                      <StatusBadge status="ontrack" label={o.priceDelta ? deltaText(o.priceDelta) : 'Ek fiyat yok'} />
-                      {o.isDefault && <StatusBadge status="info" label="Varsayılan" />}
-                      {!o.active && <StatusBadge status="critical" label="Tükendi / kapalı" />}
-                      {o.stock?.cost != null && <StatusBadge status="ontrack" label={`Maliyet ${fmtMoney(o.stock.cost)}`} />}
+                      <StatusBadge status="ontrack" label={o.priceDelta ? deltaText(o.priceDelta) : t('Ek fiyat yok')} />
+                      {o.isDefault && <StatusBadge status="info" label={t('Varsayılan')} />}
+                      {o.sourceItemId && <StatusBadge status="locked" label={t('Kategoriden')} />}
+                      {!o.active && <StatusBadge status="critical" label={t('Tükendi / kapalı')} />}
+                      {o.stock?.cost != null && <StatusBadge status="ontrack" label={t('Maliyet {tutar}', { tutar: fmtMoney(o.stock.cost) })} />}
                     </Stack>
                   </Box>
                 </Stack>
@@ -292,11 +402,11 @@ function lineRows(lines: { productId: string; quantity: number; unitId: string }
 function lineProblem(rows: LineDraft[], products: LookupProduct[]): string | null {
   for (const r of rows) {
     const p = products.find((x) => x.id === r.productId);
-    if (!p) return 'Her satırda bir stok kartı seçin.';
-    if (stockQuantityOf(r.quantity) === null) return `${p.name}: miktarı yazın (ör. 30 ya da 0,5).`;
-    if (!r.unitId) return `${p.name}: birimi seçin.`;
+    if (!p) return t('Her satırda bir stok kartı seçin.');
+    if (stockQuantityOf(r.quantity) === null) return t('{malzeme}: miktarı yazın (ör. 30 ya da 0,5).', { malzeme: p.name });
+    if (!r.unitId) return t('{malzeme}: birimi seçin.', { malzeme: p.name });
   }
-  if (new Set(rows.map((r) => r.productId)).size !== rows.length) return 'Aynı stok kartı iki kez yazılmış; miktarı tek satırda toplayın.';
+  if (new Set(rows.map((r) => r.productId)).size !== rows.length) return t('Aynı stok kartı iki kez yazılmış; miktarı tek satırda toplayın.');
   return null;
 }
 
@@ -305,9 +415,9 @@ function LineFields({ row, products, units, onChange, onRemove, label }: { row: 
   const list = card ? unitsOfFamily(units, card.family, card.displayUnitId ?? card.unitId) : [];
   return (
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'flex-start' }}>
-      <ProductPicker products={products} value={row.productId} onChange={(p) => onChange({ productId: p?.id ?? '', unitId: p ? (p.displayUnitId ?? p.unitId) : '' })} label="Stok kartı" sx={{ flex: 2, minWidth: 200 }} />
-      <TextField size="small" label="Miktar" value={row.quantity} onChange={(e) => onChange({ quantity: e.target.value })} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12, 'aria-label': `${label} miktarı` } }} sx={{ width: { xs: '100%', sm: 110 } }} />
-      <TextField select size="small" label="Birim" value={list.some((u) => u.id === row.unitId) ? row.unitId : ''} onChange={(e) => onChange({ unitId: e.target.value })} disabled={!card} sx={{ width: { xs: '100%', sm: 130 } }}>
+      <ProductPicker products={products} value={row.productId} onChange={(p) => onChange({ productId: p?.id ?? '', unitId: p ? (p.displayUnitId ?? p.unitId) : '' })} label={t('Stok kartı')} sx={{ flex: 2, minWidth: 200 }} />
+      <TextField size="small" label={t('Miktar')} value={row.quantity} onChange={(e) => onChange({ quantity: e.target.value })} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 12, 'aria-label': t('{etiket} miktarı', { etiket: label }) } }} sx={{ width: { xs: '100%', sm: 110 } }} />
+      <TextField select size="small" label={t('Birim')} value={list.some((u) => u.id === row.unitId) ? row.unitId : ''} onChange={(e) => onChange({ unitId: e.target.value })} disabled={!card} sx={{ width: { xs: '100%', sm: 130 } }}>
         {list.map((u) => (
           <MenuItem key={u.id} value={u.id}>
             {u.abbreviation}
@@ -315,7 +425,7 @@ function LineFields({ row, products, units, onChange, onRemove, label }: { row: 
         ))}
       </TextField>
       {onRemove && (
-        <IconButton aria-label={`${label}: satırı kaldır`} onClick={onRemove} sx={{ width: 44, height: 44 }}>
+        <IconButton aria-label={t('{malzeme}: satırı kaldır', { malzeme: label })} onClick={onRemove} sx={{ width: 44, height: 44 }}>
           <CloseIcon fontSize="small" />
         </IconButton>
       )}
@@ -344,7 +454,7 @@ function RecipeEditor({ groupId, option, itemCount, products, units }: { groupId
     if (!rows) return;
     const filled = rows.filter((r) => r.productId || r.quantity.trim());
     // Boş satırlar yok sayılır; hiç malzemesi olmayan seçenekte boş kayıt anlamsız.
-    const p = !filled.length && !option.lines.length ? 'Malzeme için bir stok kartı seçin.' : lineProblem(filled, products);
+    const p = !filled.length && !option.lines.length ? t('Malzeme için bir stok kartı seçin.') : lineProblem(filled, products);
     setProblem(p);
     if (p) return;
     save.mutate(
@@ -352,12 +462,12 @@ function RecipeEditor({ groupId, option, itemCount, products, units }: { groupId
       {
         onSuccess: (res) => {
           setRows(null);
-          setSaved(`${res.recipes} ürün reçetesine yazıldı${res.recipesCreated ? ` (${res.recipesCreated} reçete açıldı)` : ''}.`);
+          setSaved(res.recipesCreated ? t('{adet} ürün reçetesine yazıldı ({acilan} reçete açıldı).', { adet: res.recipes, acilan: res.recipesCreated }) : t('{adet} ürün reçetesine yazıldı.', { adet: res.recipes }));
         },
       },
     );
   };
-  const coverage = option.covered < itemCount ? `${option.covered}/${itemCount} ürünün reçetesinde` : `${itemCount} ürünün reçetesinde`;
+  const coverage = option.covered < itemCount ? t('{yazili}/{toplam} ürünün reçetesinde', { yazili: option.covered, toplam: itemCount }) : t('{toplam} ürünün reçetesinde', { toplam: itemCount });
 
   if (!editing)
     return (
@@ -365,12 +475,12 @@ function RecipeEditor({ groupId, option, itemCount, products, units }: { groupId
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between" alignItems={{ sm: 'center' }}>
           <Box sx={{ minWidth: 0 }}>
             <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
-              Malzemeler{option.lines.length ? ` · ${coverage}` : ''}
+              {t('Malzemeler')}{option.lines.length ? ` · ${coverage}` : ''}
             </Typography>
-            <Typography variant="body2">{option.lines.length ? option.lines.map((l) => `${l.productName} ${String(l.quantity).replace('.', ',')} ${l.unit}`).join(' · ') : 'Malzeme yok: satışta stoktan bir şey düşmez.'}</Typography>
+            <Typography variant="body2">{option.lines.length ? option.lines.map((l) => `${l.productName} ${String(l.quantity).replace('.', ',')} ${l.unit}`).join(' · ') : t('Malzeme yok: satışta stoktan bir şey düşmez.')}</Typography>
             {option.varies && (
               <Typography variant="caption" color="warning.main" component="p" sx={{ m: 0 }}>
-                Ürünlere göre farklı; kaydedince hepsine aynısı yazılır.
+                {t('Ürünlere göre farklı; kaydedince hepsine aynısı yazılır.')}
               </Typography>
             )}
             {saved && (
@@ -379,15 +489,15 @@ function RecipeEditor({ groupId, option, itemCount, products, units }: { groupId
               </Typography>
             )}
           </Box>
-          <Button size="small" onClick={start} aria-label={`${option.name} malzemelerini düzenle`} sx={touchSx}>
-            {option.lines.length ? 'Malzemeleri düzenle' : 'Malzeme ekle'}
+          <Button size="small" onClick={start} aria-label={t('{secenek} malzemelerini düzenle', { secenek: option.name })} sx={touchSx}>
+            {option.lines.length ? t('Malzemeleri düzenle') : t('Malzeme ekle')}
           </Button>
         </Stack>
       </Box>
     );
 
   return (
-    <Box component="form" onSubmit={submit} noValidate aria-label={`${option.name} malzemeleri`} sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, p: 1.25 }}>
+    <Box component="form" onSubmit={submit} noValidate aria-label={t('{secenek} malzemeleri', { secenek: option.name })} sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, p: 1.25 }}>
       <Stack spacing={1}>
         {rows.map((r, i) => (
           <LineFields
@@ -395,14 +505,14 @@ function RecipeEditor({ groupId, option, itemCount, products, units }: { groupId
             row={r}
             products={products}
             units={units}
-            label={`${option.name} ${i + 1}. malzeme`}
+            label={t('{secenek} {sira}. malzeme', { secenek: option.name, sira: i + 1 })}
             onChange={(p) => setRows((prev) => prev!.map((x) => (x.key === r.key ? { ...x, ...p } : x)))}
             onRemove={() => setRows((prev) => prev!.filter((x) => x.key !== r.key))}
           />
         ))}
         <Box>
           <Button size="small" startIcon={<AddIcon />} onClick={() => setRows((prev) => [...prev!, { key: draftKey(), productId: '', quantity: '', unitId: '' }])} sx={touchSx}>
-            Malzeme satırı
+            {t('Malzeme satırı')}
           </Button>
         </Box>
         {problem && (
@@ -413,10 +523,10 @@ function RecipeEditor({ groupId, option, itemCount, products, units }: { groupId
         <ErrorAlert error={save.error} />
         <Stack direction="row" spacing={1} justifyContent="flex-end">
           <Button onClick={() => setRows(null)} disabled={save.isPending} sx={touchSx}>
-            Vazgeç
+            {t('Vazgeç')}
           </Button>
           <Button type="submit" variant="contained" disabled={save.isPending} sx={touchSx}>
-            {itemCount > 1 ? `${itemCount} ürüne kaydet` : 'Kaydet'}
+            {itemCount > 1 ? t('{adet} ürüne kaydet', { adet: itemCount }) : t('Kaydet')}
           </Button>
         </Stack>
       </Stack>
@@ -445,25 +555,25 @@ function ApplyAll({ group, recipes, products, units }: { group: OptionGroupAdmin
       {
         onSuccess: (r) => {
           setConfirm(false);
-          setDone(`${card?.name ?? 'Malzeme'} ${r.options} seçeneğe, ${r.recipes} ürün reçetesine yazıldı.`);
+          setDone(t('{malzeme} {secenek} seçeneğe, {recete} ürün reçetesine yazıldı.', { malzeme: card?.name ?? t('Malzeme'), secenek: r.options, recete: r.recipes }));
           setRow({ key: 'all', productId: '', quantity: '', unitId: '' });
         },
       },
     );
   return (
-    <Box component="form" onSubmit={submit} noValidate aria-label="Tüm seçeneklere uygula" sx={{ mb: 2, p: 1.5, borderRadius: 1.5, bgcolor: 'action.hover' }}>
+    <Box component="form" onSubmit={submit} noValidate aria-label={t('Tüm seçeneklere uygula')} sx={{ mb: 2, p: 1.5, borderRadius: 1.5, bgcolor: 'action.hover' }}>
       <Typography fontWeight={600} sx={{ mb: 0.25 }}>
-        Tüm seçeneklere uygula
+        {t('Tüm seçeneklere uygula')}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25 }}>
-        Bir malzemeyi {group.options.length} seçeneğin hepsine yazar (ör. her sosa 1 sos kabı). Seçenekte aynı stok kartı varsa miktarı değişir, diğer malzemeler kalır.
+        {t('Bir malzemeyi {adet} seçeneğin hepsine yazar (ör. her sosa 1 sos kabı). Seçenekte aynı stok kartı varsa miktarı değişir, diğer malzemeler kalır.', { adet: group.options.length })}
       </Typography>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} alignItems={{ md: 'flex-start' }}>
         <Box sx={{ flex: 1 }}>
-          <LineFields row={row} products={products} units={units} label="Tüm seçenekler" onChange={(p) => setRow((r) => ({ ...r, ...p }))} />
+          <LineFields row={row} products={products} units={units} label={t('Tüm seçenekler')} onChange={(p) => setRow((r) => ({ ...r, ...p }))} />
         </Box>
         <Button type="submit" variant="outlined" disabled={apply.isPending} sx={{ ...touchSx, whiteSpace: 'nowrap' }}>
-          Tümüne uygula
+          {t('Tümüne uygula')}
         </Button>
       </Stack>
       {problem && (
@@ -478,12 +588,12 @@ function ApplyAll({ group, recipes, products, units }: { group: OptionGroupAdmin
       )}
       <ConfirmDialog
         open={confirm}
-        title="Tüm seçeneklere uygula"
-        text={`${card?.name ?? ''} ${row.quantity} ${unit?.abbreviation ?? ''}; "${group.name}" grubunun ${group.options.length} seçeneğine, ${recipes.items.length} ürünün (${recipes.items
+        title={t('Tüm seçeneklere uygula')}
+        text={t('{malzeme} {miktar} {birim}; "{grup}" grubunun {secenek} seçeneğine, {adet} ürünün ({urunler}) reçetesine yazılır.', { malzeme: card?.name ?? '', miktar: row.quantity, birim: unit?.abbreviation ?? '', grup: group.name, secenek: group.options.length, adet: recipes.items.length, urunler: recipes.items
           .slice(0, 4)
           .map((i) => i.name)
-          .join(', ')}${recipes.items.length > 4 ? '…' : ''}) reçetesine yazılır.`}
-        confirmLabel="Uygula"
+          .join(', ') + (recipes.items.length > 4 ? '…' : '') })}
+        confirmLabel={t('Uygula')}
         busy={apply.isPending}
         error={apply.error}
         onConfirm={run}
@@ -496,8 +606,8 @@ function ApplyAll({ group, recipes, products, units }: { group: OptionGroupAdmin
 // ---- Menü bölümü ----
 
 function slotSummary(s: SetSlotAdmin, menu: MenuAdmin) {
-  if (s.sourceCategoryId) return `Kategoriden: ${menu.categories.find((c) => c.id === s.sourceCategoryId)?.name ?? 'bulunamadı'}`;
-  return `${s.items.length} ürün`;
+  if (s.sourceCategoryId) return t('Kategoriden: {kategori}', { kategori: menu.categories.find((c) => c.id === s.sourceCategoryId)?.name ?? t('bulunamadı') });
+  return t('{adet} ürün', { adet: s.items.length });
 }
 
 export function PosSetSlotPage() {
@@ -518,7 +628,7 @@ export function PosSetSlotPage() {
 
   if (owner.isPending || (businessId && (slotsQ.isPending || menu.isPending))) return <Loading />;
   if (owner.data?.kind === 'group' && id) return <Navigate to={optionGroupPath(id)} replace />;
-  if (owner.isError || (slotsQ.data && !slot)) return <NotFound what="Menü bölümü" back={back} />;
+  if (owner.isError || (slotsQ.data && !slot)) return <NotFound what={t('Menü bölümü')} back={back} />;
   if (slotsQ.isError || menu.isError) return <ErrorAlert error={slotsQ.error ?? menu.error} onRetry={() => void (slotsQ.refetch(), menu.refetch())} />;
   if (!slot || !menu.data) return null;
 
@@ -528,7 +638,7 @@ export function PosSetSlotPage() {
       {
         onSuccess: () => {
           setPausing(false);
-          setNotice(paused ? 'Bölüm geçici kapatıldı; satış ekranında sorulmaz.' : 'Bölüm yeniden satışta.');
+          setNotice(paused ? t('Bölüm geçici kapatıldı; satış ekranında sorulmaz.') : t('Bölüm yeniden satışta.'));
         },
       },
     );
@@ -536,23 +646,23 @@ export function PosSetSlotPage() {
     archive.mutate(archived, {
       onSuccess: () => {
         setArchiving(false);
-        setNotice(archived ? 'Bölüm arşivlendi.' : 'Bölüm arşivden geri alındı.');
+        setNotice(archived ? t('Bölüm arşivlendi.') : t('Bölüm arşivden geri alındı.'));
       },
     });
   const state = slot.archived ? (
-    <StatusBadge status="locked" label="Arşivde" />
+    <StatusBadge status="locked" label={t('Arşivde')} />
   ) : slot.paused ? (
-    <StatusBadge status="behind" label="Geçici kapalı" />
+    <StatusBadge status="behind" label={t('Geçici kapalı')} />
   ) : !slot.sourceCategoryId && slot.items.filter((i) => i.active && !i.archived).length === 0 ? (
-    <StatusBadge status="critical" label="Seçilecek ürün yok" />
+    <StatusBadge status="critical" label={t('Seçilecek ürün yok')} />
   ) : (
-    <StatusBadge status="ahead" label="Satışta" />
+    <StatusBadge status="ahead" label={t('Satışta')} />
   );
   const components = slot.sourceCategoryId ? categoryItems.map((i) => ({ menuItemId: i.id, name: i.name, listPrice: i.price, archived: false, priceDelta: 0, isDefault: false, active: i.active })) : slot.items;
 
   return (
     <>
-      <Crumbs section="Menü bölümleri" sectionTo={back} name={slot.name} />
+      <Crumbs section={t('Menü bölümleri')} sectionTo={back} name={slot.name} />
       <PageHeader
         title={slot.name}
         subtitle={slot.prompt ?? undefined}
@@ -560,29 +670,29 @@ export function PosSetSlotPage() {
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
             {!slot.archived && (
               <Button variant="contained" onClick={() => setEditing(true)} sx={touchSx}>
-                Düzenle
+                {t('Düzenle')}
               </Button>
             )}
             {!slot.archived &&
               (slot.paused ? (
                 <Button variant="outlined" disabled={pause.isPending} onClick={() => doPause(false)} sx={touchSx}>
-                  Satışa aç
+                  {t('Satışa aç')}
                 </Button>
               ) : (
                 <Button variant="outlined" disabled={pause.isPending} onClick={() => (slot.usedBy.length ? setPausing(true) : doPause(true))} sx={touchSx}>
-                  Geçici kapat
+                  {t('Geçici kapat')}
                 </Button>
               ))}
             <Button variant="outlined" onClick={() => setCopying(true)} sx={touchSx}>
-              Kopyala
+              {t('Kopyala')}
             </Button>
             {slot.archived ? (
               <Button variant="outlined" disabled={archive.isPending} onClick={() => doArchive(false)} sx={touchSx}>
-                Arşivden geri al
+                {t('Arşivden geri al')}
               </Button>
             ) : (
               <Button variant="outlined" color="error" disabled={archive.isPending} onClick={() => (slot.usedBy.length ? setArchiving(true) : doArchive(true))} sx={touchSx}>
-                Arşivle
+                {t('Arşivle')}
               </Button>
             )}
           </Stack>
@@ -596,30 +706,30 @@ export function PosSetSlotPage() {
       )}
       {slot.paused && !slot.archived && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          Geçici kapalı. {pauseImpact(slot)}
+          {t('Geçici kapalı.')}{' '}{pauseImpact(slot)}
         </Alert>
       )}
       <Stack spacing={2.5}>
         <SectionCard>
           <Stack direction="row" spacing={3} flexWrap="wrap" useFlexGap>
-            <Fact label="Durum">{state}</Fact>
-            <Fact label="Bileşenler">{slotSummary(slot, menu.data)}</Fact>
-            <Fact label="Seçim">{slot.minSelect === slot.maxSelect ? (slot.minSelect === 0 ? 'İsteğe bağlı' : `${slot.minSelect}`) : `${slot.minSelect}–${slot.maxSelect}`}</Fact>
-            <Fact label="Tekrar seçim">{slot.allowRepeat ? 'Evet' : 'Hayır'}</Fact>
-            <Fact label="Kullanan menü">{slot.usedBy.length}</Fact>
+            <Fact label={t('Durum')}>{state}</Fact>
+            <Fact label={t('Bileşenler')}>{slotSummary(slot, menu.data)}</Fact>
+            <Fact label={t('Seçim')}>{slot.minSelect === slot.maxSelect ? (slot.minSelect === 0 ? t('İsteğe bağlı') : `${slot.minSelect}`) : `${slot.minSelect}–${slot.maxSelect}`}</Fact>
+            <Fact label={t('Tekrar seçim')}>{slot.allowRepeat ? t('Evet') : t('Hayır')}</Fact>
+            <Fact label={t('Kullanan menü')}>{slot.usedBy.length}</Fact>
           </Stack>
           <Stack direction="row" spacing={1} sx={{ mt: 2 }} flexWrap="wrap" useFlexGap>
             <Button component={RouterLink} to={setComponentsReportPath(slot.name)} size="small" sx={touchSx}>
-              Bileşen satışları raporu →
+              {t('Bileşen satışları raporu →')}
             </Button>
           </Stack>
         </SectionCard>
 
-        <SectionCard title="Bileşenler" subtitle={slot.sourceCategoryId ? 'Kategorinin satıştaki ürünleri; kategoriye eklenen ürün kendiliğinden gelir (menü ürünü gelmez).' : 'Müşterinin bu adımda seçebileceği ürünler, sırasıyla. Fiyat farkı menü fiyatına eklenir.'}>
+        <SectionCard title={t('Bileşenler')} subtitle={slot.sourceCategoryId ? t('Kategorinin satıştaki ürünleri; kategoriye eklenen ürün kendiliğinden gelir (menü ürünü gelmez).') : t('Müşterinin bu adımda seçebileceği ürünler, sırasıyla. Fiyat farkı menü fiyatına eklenir.')}>
           {components.length === 0 ? (
-            <EmptyState title="Seçilecek ürün yok" text="Düzenle ile ürün ekleyin ya da kaynak kategori seçin; boş zorunlu bölüm menüyü satıştan düşürür." />
+            <EmptyState title={t('Seçilecek ürün yok')} text={t('Düzenle ile ürün ekleyin ya da kaynak kategori seçin; boş zorunlu bölüm menüyü satıştan düşürür.')} />
           ) : (
-            <Stack component="ol" spacing={0.75} aria-label="Bileşenler" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+            <Stack component="ol" spacing={0.75} aria-label={t('Bileşenler')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
               {components.map((c) => (
                 <Card key={c.menuItemId} component="li" variant="outlined" sx={{ px: 1.5, py: 1, opacity: c.active && !c.archived ? 1 : 0.75 }}>
                   <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
@@ -627,12 +737,12 @@ export function PosSetSlotPage() {
                       {c.name}
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
-                      Liste {fmtMoney(c.listPrice)}
+                      {t('Liste {fiyat}', { fiyat: fmtMoney(c.listPrice) })}
                     </Typography>
-                    {c.priceDelta > 0 && <StatusBadge status="info" label={`Fark ${deltaText(c.priceDelta)}`} />}
-                    {c.isDefault && <StatusBadge status="ontrack" label="Varsayılan" />}
-                    {!c.active && <StatusBadge status="behind" label="Kapalı" />}
-                    {c.archived && <StatusBadge status="locked" label="Arşivde" />}
+                    {c.priceDelta > 0 && <StatusBadge status="info" label={t('Fark {fark}', { fark: deltaText(c.priceDelta) })} />}
+                    {c.isDefault && <StatusBadge status="ontrack" label={t('Varsayılan')} />}
+                    {!c.active && <StatusBadge status="behind" label={t('Kapalı|anahtar')} />}
+                    {c.archived && <StatusBadge status="locked" label={t('Arşivde')} />}
                   </Stack>
                 </Card>
               ))}
@@ -640,14 +750,14 @@ export function PosSetSlotPage() {
           )}
         </SectionCard>
 
-        <SectionCard title="Bu bölümü kullanan menüler" subtitle="Menü ürünlerinin bölümleri katalogda ürün penceresinden değişir.">
+        <SectionCard title={t('Bu bölümü kullanan menüler')} subtitle={t('Menü ürünlerinin bölümleri katalogda ürün penceresinden değişir.')}>
           {slot.usedBy.length === 0 ? (
-            <EmptyState title="Hiçbir menüde kullanılmıyor" text="Katalogda bir ürünü “menü ürünü” yapıp bu bölümü bağlayın; ürün penceresinden “Yeni bölüm” de açabilirsiniz." />
+            <EmptyState title={t('Hiçbir menüde kullanılmıyor')} text={t('Katalogda bir ürünü “menü ürünü” yapıp bu bölümü bağlayın; ürün penceresinden “Yeni bölüm” de açabilirsiniz.')} />
           ) : (
-            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap component="ul" aria-label="Kullanan menüler" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap component="ul" aria-label={t('Kullanan menüler')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
               {slot.usedBy.map((u) => (
                 <li key={u.id}>
-                  <Chip label={u.alternativeGroup ? `${u.name} · alternatif: ${u.alternativeGroup}` : u.name} variant="outlined" />
+                  <Chip label={u.alternativeGroup ? t('{menu} · alternatif: {alternatif}', { menu: u.name, alternatif: u.alternativeGroup }) : u.name} variant="outlined" />
                 </li>
               ))}
             </Stack>
@@ -655,7 +765,7 @@ export function PosSetSlotPage() {
         </SectionCard>
       </Stack>
 
-      {editing && <SetSlotDialog menu={menu.data} slot={slot} onSaved={() => setNotice('Menü bölümü güncellendi.')} onClose={() => setEditing(false)} />}
+      {editing && <SetSlotDialog menu={menu.data} slot={slot} onSaved={() => setNotice(t('Menü bölümü güncellendi.'))} onClose={() => setEditing(false)} />}
       {copying && (
         <CopyNameDialog
           kind="slot"
@@ -669,9 +779,9 @@ export function PosSetSlotPage() {
       )}
       <ConfirmDialog
         open={pausing}
-        title="Bölümü geçici kapat"
-        text={`"${slot.name}" arşivlenmeden satıştan çekilir. ${pauseImpact(slot)} İstediğiniz an "Satışa aç" ile geri alırsınız.`}
-        confirmLabel="Geçici kapat"
+        title={t('Bölümü geçici kapat')}
+        text={t('"{bolum}" arşivlenmeden satıştan çekilir. {etki} İstediğiniz an "Satışa aç" ile geri alırsınız.', { bolum: slot.name, etki: pauseImpact(slot) })}
+        confirmLabel={t('Geçici kapat')}
         busy={pause.isPending}
         error={pause.error}
         onConfirm={() => doPause(true)}
@@ -679,12 +789,12 @@ export function PosSetSlotPage() {
       />
       <ConfirmDialog
         open={archiving}
-        title="Bölümü arşivle"
-        text={`"${slot.name}" ${slot.usedBy.length} menüde kullanılıyor (${slot.usedBy
+        title={t('Bölümü arşivle')}
+        text={t('"{bolum}" {adet} menüde kullanılıyor ({menuler}). Arşivlenince bu menülerde sorulmaz. Arşivden geri alınabilir.', { bolum: slot.name, adet: slot.usedBy.length, menuler: slot.usedBy
           .map((u) => u.name)
           .slice(0, 5)
-          .join(', ')}). Arşivlenince bu menülerde sorulmaz. Arşivden geri alınabilir.`}
-        confirmLabel="Arşivle"
+          .join(', ') })}
+        confirmLabel={t('Arşivle')}
         danger
         busy={archive.isPending}
         error={archive.error}

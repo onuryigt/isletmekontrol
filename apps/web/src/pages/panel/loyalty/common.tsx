@@ -39,6 +39,7 @@ import {
 } from '../../../lib/loyalty';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSharedBranch } from '../../../lib/sharedBranch';
+import { t } from '../../../i18n';
 
 /** Kişinin sadakat ekranlarında seçebildiği işletme ve şube; seçim ekranlar arasında korunur. */
 export function useLoyaltyUnits() {
@@ -59,7 +60,7 @@ export function UnitSelects({ units, showBranch = true }: { units: ReturnType<ty
   return (
     <>
       {units.businesses.length > 1 && (
-        <TextField select size="small" label="İşletme" value={units.businessId ?? ''} onChange={(e) => units.setBusinessId(e.target.value)} sx={{ minWidth: 200 }}>
+        <TextField select size="small" label={t('İşletme')} value={units.businessId ?? ''} onChange={(e) => units.setBusinessId(e.target.value)} sx={{ minWidth: 200 }}>
           {units.businesses.map((b) => (
             <MenuItem key={b.id} value={b.id}>
               {b.name}
@@ -68,7 +69,7 @@ export function UnitSelects({ units, showBranch = true }: { units: ReturnType<ty
         </TextField>
       )}
       {showBranch && units.businessBranches.length > 1 && (
-        <TextField select size="small" label="Şube" value={units.branch?.id ?? ''} onChange={(e) => units.setBranchId(e.target.value)} sx={{ minWidth: 200 }}>
+        <TextField select size="small" label={t('Şube')} value={units.branch?.id ?? ''} onChange={(e) => units.setBranchId(e.target.value)} sx={{ minWidth: 200 }}>
           {units.businessBranches.map((b) => (
             <MenuItem key={b.id} value={b.id}>
               {b.name}
@@ -87,10 +88,10 @@ export function BalanceView({ program, member }: { program: Pick<LoyaltyProgram,
     return (
       <Box>
         <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-          {p.filled} / {p.threshold} damga{p.rewards ? ` · ${p.rewards} ödül hazır (${program.stampReward})` : ''}
+          {t('{dolu} / {esik} damga', { dolu: p.filled, esik: p.threshold })}{p.rewards ? t(' · {n} ödül hazır ({odul})', { n: p.rewards, odul: program.stampReward }) : ''}
         </Typography>
         <Box sx={{ mt: 0.75 }}>
-          <Meter value={p.filled} max={p.threshold} label="Damga kartı" />
+          <Meter value={p.filled} max={p.threshold} label={t('Damga kartı')} />
         </Box>
       </Box>
     );
@@ -98,57 +99,73 @@ export function BalanceView({ program, member }: { program: Pick<LoyaltyProgram,
   if (program.type === 'POINTS') {
     return (
       <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-        Kullanılabilir puan: {fmtMoney(member.balance)}
+        {t('Kullanılabilir puan: {tutar}', { tutar: fmtMoney(member.balance) })}
       </Typography>
     );
   }
   return (
     <Typography variant="body2" color="text.secondary">
-      Yüzde indirim programı: bakiye tutulmaz.
+      {t('Yüzde indirim programı: bakiye tutulmaz.')}
     </Typography>
   );
 }
 
-/** Yeni üye: ad, isteğe bağlı cep telefonu ve zorunlu açık rıza. */
-export function MemberCreateDialog({ businessId, onClose, onCreated, extra }: { businessId: string; onClose(): void; onCreated?(m: LoyaltyMember): void; extra?: ReactNode }) {
+/**
+ * Yeni üye: ad, isteğe bağlı cep telefonu ve zorunlu açık rıza. `branchId`
+ * seçili şubedir; üyeliğin açıldığı şube olarak kaydedilir (prim hedefinde
+ * şube toplamı için).
+ */
+export function MemberCreateDialog({
+  businessId,
+  branchId,
+  onClose,
+  onCreated,
+  extra,
+}: {
+  businessId: string;
+  branchId?: string | null;
+  onClose(): void;
+  onCreated?(m: LoyaltyMember): void;
+  extra?: ReactNode;
+}) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [consent, setConsent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const create = useAccountMutation((api, body: object) => api.post<LoyaltyMember>('/loyalty/members', body), LOYALTY_INVALIDATE);
   const submit = () => {
-    if (!name.trim()) return setError('Üyenin adını yazın.');
-    if (!consent) return setError('Üyenin açık rızası alınmadan kayıt yapılamaz.');
+    if (!name.trim()) return setError(t('Üyenin adını yazın.'));
+    if (!consent) return setError(t('Üyenin açık rızası alınmadan kayıt yapılamaz.'));
     setError(null);
-    create.mutate({ businessId, name: name.trim(), phone: phone.trim() || null, consent: true }, { onSuccess: (m) => (onCreated ? onCreated(m) : onClose()) });
+    create.mutate({ businessId, ...(branchId ? { branchId } : {}), name: name.trim(), phone: phone.trim() || null, consent: true }, { onSuccess: (m) => (onCreated ? onCreated(m) : onClose()) });
   };
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="member-create-title">
-      <DialogTitle id="member-create-title">Üye kaydet</DialogTitle>
+      <DialogTitle id="member-create-title">{t('Üye kaydet')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField size="small" label="Ad soyad" value={name} onChange={(e) => setName(e.target.value)} required autoFocus slotProps={{ htmlInput: { maxLength: 120 } }} />
+          <TextField size="small" label={t('Ad soyad')} value={name} onChange={(e) => setName(e.target.value)} required autoFocus slotProps={{ htmlInput: { maxLength: 120 } }} />
           <TextField
             size="small"
-            label="Cep telefonu"
+            label={t('Cep telefonu')}
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            helperText="İsteğe bağlı. Ödül kodu ve bakiye bilgisi için kullanılır; pazarlama mesajı gönderilmez."
+            helperText={t('İsteğe bağlı. Ödül kodu ve bakiye bilgisi için kullanılır; pazarlama mesajı gönderilmez.')}
             slotProps={{ htmlInput: { maxLength: 30, inputMode: 'tel' } }}
           />
           {extra}
           <FormControlLabel
             control={<Checkbox checked={consent} onChange={(e) => setConsent(e.target.checked)} />}
-            label="Üye, adının ve telefonunun sadakat programı için işlenmesine açık rıza verdi."
+            label={t('Üye, adının ve telefonunun sadakat programı için işlenmesine açık rıza verdi.')}
           />
           {error && <Alert severity="error">{error}</Alert>}
           <ErrorAlert error={create.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={create.isPending}>
-          Üyeyi kaydet
+          {t('Üyeyi kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -181,16 +198,16 @@ export function OperatePanel({ member, program, branchId, smsEnabled, onDone }: 
     sendCode.reset();
   };
 
-  if (!program.active) return <Alert severity="info">Sadakat programı etkin değil. Program ekranından etkinleştirilince puan verilebilir.</Alert>;
+  if (!program.active) return <Alert severity="info">{t('Sadakat programı etkin değil. Program ekranından etkinleştirilince puan verilebilir.')}</Alert>;
 
   const doEarn = () => {
-    if (!amountK) return setError('Alışveriş tutarını girin.');
+    if (!amountK) return setError(t('Alışveriş tutarını girin.'));
     setError(null);
     earn.mutate(
       { branchId, amount: amountK },
       {
         onSuccess: (r) => {
-          setResult(r.transaction.points ? `${program.type === 'STAMP' ? `${r.transaction.points} damga` : `${fmtMoney(r.transaction.points)} puan`} eklendi. Yeni bakiye: ${balanceLabel(program.type, r.member.balance)}.` : 'Ziyaret kaydedildi.');
+          setResult(r.transaction.points ? (program.type === 'STAMP' ? t('{n} damga eklendi. Yeni bakiye: {bakiye}.', { n: r.transaction.points, bakiye: balanceLabel(program.type, r.member.balance) }) : t('{tutar} puan eklendi. Yeni bakiye: {bakiye}.', { tutar: fmtMoney(r.transaction.points), bakiye: balanceLabel(program.type, r.member.balance) })) : t('Ziyaret kaydedildi.'));
           reset();
           onDone?.(r);
         },
@@ -198,15 +215,15 @@ export function OperatePanel({ member, program, branchId, smsEnabled, onDone }: 
     );
   };
   const doRedeem = () => {
-    if (!code.trim()) return setError(method === 'SMS' ? 'Müşteriye gelen kodu yazın.' : 'Üye kartındaki kodu yazın.');
+    if (!code.trim()) return setError(method === 'SMS' ? t('Müşteriye gelen kodu yazın.') : t('Üye kartındaki kodu yazın.'));
     const body: Record<string, unknown> = { branchId, verification: { method, code: code.trim() } };
     if (program.type === 'POINTS') {
       const p = points.trim() ? kurusOf(points) : member.balance;
-      if (!p) return setError('Kullanılacak puanı girin.');
+      if (!p) return setError(t('Kullanılacak puanı girin.'));
       body.points = p;
     }
     if (program.type === 'DISCOUNT') {
-      if (!amountK) return setError('Alışveriş tutarını girin.');
+      if (!amountK) return setError(t('Alışveriş tutarını girin.'));
       body.amount = amountK;
     }
     setError(null);
@@ -214,10 +231,10 @@ export function OperatePanel({ member, program, branchId, smsEnabled, onDone }: 
       onSuccess: (r) => {
         setResult(
           program.type === 'DISCOUNT'
-            ? `İndirim uygulandı: ${fmtMoney(r.discount ?? 0)}.`
+            ? t('İndirim uygulandı: {fmtMoney}.', { fmtMoney: fmtMoney(r.discount ?? 0) })
             : program.type === 'POINTS'
-              ? `${fmtMoney(r.transaction.amount ?? 0)} puan kullanıldı. Kalan: ${fmtMoney(r.member.balance)}.`
-              : `Ödül verildi: ${r.transaction.note ?? program.stampReward}. Kalan: ${r.member.balance} damga.`,
+              ? t('{tutar} puan kullanıldı. Kalan: {kalan}.', { tutar: fmtMoney(r.transaction.amount ?? 0), kalan: fmtMoney(r.member.balance) })
+              : t('Ödül verildi: {odul}. Kalan: {n} damga.', { odul: r.transaction.note ?? program.stampReward, n: r.member.balance }),
         );
         reset();
         onDone?.(r);
@@ -227,7 +244,7 @@ export function OperatePanel({ member, program, branchId, smsEnabled, onDone }: 
   const canRedeem = program.type === 'DISCOUNT' || member.available > 0;
 
   return (
-    <Stack spacing={2} role="region" aria-label="Puan ver ya da ödül kullan">
+    <Stack spacing={2} role="region" aria-label={t('Puan ver ya da ödül kullan')}>
       <ToggleButtonGroup
         exclusive
         size="small"
@@ -239,48 +256,48 @@ export function OperatePanel({ member, program, branchId, smsEnabled, onDone }: 
             setResult(null);
           }
         }}
-        aria-label="İşlem"
+        aria-label={t('İşlem')}
       >
-        <ToggleButton value="earn">{program.type === 'DISCOUNT' ? 'Ziyaret kaydet' : 'Puan ver'}</ToggleButton>
-        <ToggleButton value="redeem">{program.type === 'DISCOUNT' ? 'İndirim uygula' : 'Ödül kullan'}</ToggleButton>
+        <ToggleButton value="earn">{program.type === 'DISCOUNT' ? t('Ziyaret kaydet') : t('Puan ver')}</ToggleButton>
+        <ToggleButton value="redeem">{program.type === 'DISCOUNT' ? t('İndirim uygula') : t('Ödül kullan')}</ToggleButton>
       </ToggleButtonGroup>
 
       {mode === 'earn' ? (
         <>
           <TextField
             size="small"
-            label="Alışveriş tutarı (TL)"
+            label={t('Alışveriş tutarı (TL)')}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            helperText={amountK ? (program.type === 'DISCOUNT' ? 'Ziyaret olarak sayılır.' : `Kazanılacak: ${program.type === 'STAMP' ? `${earnPreview(program, amountK)} damga` : fmtMoney(earnPreview(program, amountK))}`) : program.minSpend ? `En az ${fmtMoney(program.minSpend)} harcamada geçerli.` : undefined}
+            helperText={amountK ? (program.type === 'DISCOUNT' ? t('Ziyaret olarak sayılır.') : t('Kazanılacak: {miktar}', { miktar: program.type === 'STAMP' ? t('{n} damga', { n: earnPreview(program, amountK) }) : fmtMoney(earnPreview(program, amountK)) })) : program.minSpend ? t('En az {fmtMoney} harcamada geçerli.', { fmtMoney: fmtMoney(program.minSpend) }) : undefined}
             slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }}
           />
           <Button variant="contained" onClick={doEarn} disabled={busy}>
-            {program.type === 'DISCOUNT' ? 'Ziyareti kaydet' : 'Puanı ver'}
+            {program.type === 'DISCOUNT' ? t('Ziyareti kaydet') : t('Puanı ver')}
           </Button>
         </>
       ) : !canRedeem ? (
-        <Alert severity="info">{program.type === 'STAMP' ? `Ödül için ${program.stampThreshold} damga gerekir.` : 'Kullanılabilir puan yok.'}</Alert>
+        <Alert severity="info">{program.type === 'STAMP' ? t('Ödül için {n} damga gerekir.', { n: program.stampThreshold }) : t('Kullanılabilir puan yok.')}</Alert>
       ) : (
         <>
           {program.type === 'POINTS' && (
             <TextField
               size="small"
-              label="Kullanılacak puan (TL)"
+              label={t('Kullanılacak puan (TL)')}
               value={points}
               onChange={(e) => setPoints(e.target.value)}
               placeholder={tlInput(member.balance)}
-              helperText={`Boş bırakılırsa bütün puan (${fmtMoney(member.balance)}) kullanılır.`}
+              helperText={t('Boş bırakılırsa bütün puan ({tutar}) kullanılır.', { tutar: fmtMoney(member.balance) })}
               slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }}
             />
           )}
           {program.type === 'DISCOUNT' && (
             <TextField
               size="small"
-              label="Alışveriş tutarı (TL)"
+              label={t('Alışveriş tutarı (TL)')}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              helperText={amountK ? `İndirim: ${fmtMoney(discountPreview(program, amountK))}` : `%${program.discountRateBp / 100} indirim${program.discountCap ? `, en çok ${fmtMoney(program.discountCap)}` : ''}`}
+              helperText={amountK ? t('İndirim: {fmtMoney}', { fmtMoney: fmtMoney(discountPreview(program, amountK)) }) : t('%{v} indirim{v2}', { v: program.discountRateBp / 100, v2: program.discountCap ? `, en çok ${fmtMoney(program.discountCap)}` : '' })}
               slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }}
             />
           )}
@@ -294,40 +311,40 @@ export function OperatePanel({ member, program, branchId, smsEnabled, onDone }: 
                 setCode('');
               }
             }}
-            aria-label="Doğrulama"
+            aria-label={t('Doğrulama')}
           >
             <ToggleButton value="SMS" disabled={!smsEnabled || !member.hasPhone}>
-              SMS kodu
+              {t('SMS kodu')}
             </ToggleButton>
-            <ToggleButton value="CARD">Kart kodu</ToggleButton>
+            <ToggleButton value="CARD">{t('Kart kodu')}</ToggleButton>
           </ToggleButtonGroup>
           {!smsEnabled && (
             <Typography variant="caption" color="text.secondary">
-              SMS gönderimi kapalı: müşterinin üye kartındaki kodu yazın.
+              {t('SMS gönderimi kapalı: müşterinin üye kartındaki kodu yazın.')}
             </Typography>
           )}
           {method === 'SMS' && (
             <Stack direction="row" spacing={1} alignItems="center">
               <Button size="small" variant="outlined" onClick={() => sendCode.mutate({ branchId })} disabled={sendCode.isPending}>
-                {sendCode.data ? 'Kodu yeniden gönder' : 'Kodu gönder'}
+                {sendCode.data ? t('Kodu yeniden gönder') : t('Kodu gönder')}
               </Button>
               {sendCode.data && (
                 <Typography variant="caption" color="text.secondary">
-                  Kod gönderildi; {Math.round(sendCode.data.expiresInSeconds / 60)} dakika geçerli.
+                  {t('Kod gönderildi; {n} dakika geçerli.', { n: Math.round(sendCode.data.expiresInSeconds / 60) })}
                 </Typography>
               )}
             </Stack>
           )}
           <TextField
             size="small"
-            label={method === 'SMS' ? 'Müşteriye gelen kod' : 'Üye kart kodu'}
+            label={method === 'SMS' ? t('Müşteriye gelen kod') : t('Üye kart kodu')}
             value={code}
             onChange={(e) => setCode(e.target.value)}
             autoComplete="off"
             slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 30 } }}
           />
           <Button variant="contained" onClick={doRedeem} disabled={busy}>
-            {program.type === 'DISCOUNT' ? 'İndirimi uygula' : 'Ödülü kullan'}
+            {program.type === 'DISCOUNT' ? t('İndirimi uygula') : t('Ödülü kullan')}
           </Button>
         </>
       )}

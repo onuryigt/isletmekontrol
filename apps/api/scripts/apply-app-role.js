@@ -58,8 +58,13 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION sales_api_key_lookup(text), api_key_resolve(text), api_logs_prune(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION kiosk_pairing_resolve(text), kiosk_device_resolve(text) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION sales_target_alert_account_ids() TO ${r}`,
+      // u-rapor-isletme: aylık ciro bütçesi sapma kontrolü.
+      `GRANT EXECUTE ON FUNCTION revenue_budget_account_ids(integer, integer) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION stock_lot_expiry_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION pos_hub_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION pos_delivery_due_accounts() TO ${r}`,
+      // Şikâyet süre aşımı devri zamanlayıcısı (qr2).
+      `GRANT EXECUTE ON FUNCTION pos_complaint_due_accounts() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION pos_marketplace_due() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION pos_fiscal_due_accounts() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION notification_outbox_due_account_ids(timestamp) TO ${r}`,
@@ -70,30 +75,50 @@ async function applyAppRole(databaseUrl, role) {
       // Belge okundu onayı kayıtları (45. aşama) yalnızca eklenir ve okunur.
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "ack_document_confirmations" FROM ${r}`,
       `GRANT EXECUTE ON FUNCTION personnel_document_account_ids() TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION branch_document_account_ids() TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION product_launch_due_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION finance_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION open_break_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION scheduled_notice_account_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION inspection_schedule_account_ids() TO ${r}`,
+      // u-personel: eğitim oturumu hatırlatmasının hesap listesi.
+      `GRANT EXECUTE ON FUNCTION training_reminder_account_ids(timestamp, timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION ai_connection_resolve(text) TO ${r}`,
+      // qr2: özel menü adresi çözümü.
+      `GRANT EXECUTE ON FUNCTION pos_qr_slug_resolve(text), pos_qr_slug_foreign(text) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION weekly_summary_account_ids() TO ${r}`,
       // Stok hareket defteri (49. aşama) yalnızca eklenir ve okunur; düzeltme ters hareketle yapılır.
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "stock_movements" FROM ${r}`,
+      // Parti payları (Kardo üstünlük turu, stok) yalnızca eklenir ve okunur.
+      `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "stock_lot_allocations" FROM ${r}`,
+      // Üretim (ikinci tur): iş emri olayları yalnızca eklenir ve okunur.
+      `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "production_work_order_events" FROM ${r}`,
+      // rapor3: kişinin rapor kısayolları ve şube royalty oranları (yukarıdaki genel izin de kapsar; açıkça yazıldı).
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "report_shortcuts", "branch_royalty_rates" TO ${r}`,
+      // rapor3: rapor dosyaları kuyruğu ve abonelik zamanlayıcısı; teslim kaydı yalnızca eklenir ve okunur.
+      `GRANT EXECUTE ON FUNCTION report_job_account_ids(timestamp) TO ${r}`,
+      `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "report_deliveries" FROM ${r}`,
       // 54. aşama: destek yazışması yalnızca eklenir ve okunur. Güvenlik olayları
       // değiştirilemez; yalnızca kişi kendi hesabını silince (KVKK) silinir.
       `REVOKE UPDATE, TRUNCATE ON TABLE "user_security_events" FROM ${r}`,
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "support_messages" FROM ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_support_tickets(text, text, int, int), platform_support_ticket_account(uuid) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION support_ticket_account(uuid) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION platform_product_feedback(text, text, text, int, int), platform_product_feedback_account(uuid) TO ${r}`,
       // İşlem kaydı yalnızca eklenir ve okunur: uygulama değiştiremez, silemez.
       // (Hesap silinince kayıtlar veritabanının kendi zincirleme silmesiyle gider.)
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "audit_logs" FROM ${r}`,
       // Doğrudan yetki yazılamaz. Personel değişikliği yalnızca ADMIN denetimli fonksiyondan geçer.
       `GRANT EXECUTE ON FUNCTION platform_staff_list(), platform_staff_save(text, uuid, text, boolean) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION onboarding_ai_prices(), onboarding_ai_config(uuid) TO ${r}`,
+      // k4-sadakat (5): sürücü panelde mühürlü platform anahtarını okur.
+      `GRANT EXECUTE ON FUNCTION platform_ai_key_sealed() TO ${r}`,
       `REVOKE INSERT, DELETE, TRUNCATE ON TABLE "platform_ai_settings" FROM ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_is_admin(), platform_require_admin() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION release_note_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_accounts(text, text, timestamp, int, int) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION platform_account_names(uuid[]) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION platform_account_models(uuid[]) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_payments(text, int, int), platform_invoices(text, int, int), platform_failed_notices(text, int, int) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION pos_rollout_for_account(), platform_pos_reports(), platform_pos_readiness(integer), platform_pos_pilots_valid(uuid[]) TO ${r}`,
       `REVOKE INSERT, DELETE, TRUNCATE ON TABLE "platform_pos_rollout" FROM ${r}`,
@@ -111,6 +136,20 @@ async function applyAppRole(databaseUrl, role) {
       `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "pos_ticket_events" FROM ${r}`,
       // POS-6: numaratör TV ekranı gizli anahtarla (hesap seçilmeden) çözülür.
       `GRANT EXECUTE ON FUNCTION pos_board_resolve(text), pos_print_queue_account_ids() TO ${r}`,
+      // Kurumsal yemek: tablolar genel GRANT ile açık; kullanım kaydı silinmez (geri alma cari hareketinde).
+      `GRANT SELECT, INSERT, UPDATE ON TABLE "corporate_companies", "corporate_employees", "corporate_meal_usages" TO ${r}`,
+      `REVOKE DELETE, TRUNCATE ON TABLE "corporate_meal_usages" FROM ${r}`,
+      // Muhasebe aktarımı: zamanlayıcı yalnız otomatik aktarımı açık hesapları görür; günlük ve aktarım kaydı silinmez.
+      `GRANT EXECUTE ON FUNCTION pos_accounting_due_accounts() TO ${r}`,
+      `REVOKE DELETE, TRUNCATE ON TABLE "pos_accounting_runs", "pos_accounting_transfers" FROM ${r}`,
+      // Müşteri uygulaması: zamanlayıcı yalnız kuyrukta kampanyası, etkin otomatik kuralı ya da süresi dolmuş hediye kodu olan hesapları görür.
+      `GRANT EXECUTE ON FUNCTION mobile_due_accounts() TO ${r}`,
+      // u-muhasebe: KDV oranı değişikliği zamanlayıcısı yalnız günü gelmiş değişikliği olan hesapları görür.
+      `GRANT EXECUTE ON FUNCTION pos_tax_change_due_accounts(date) TO ${r}`,
+      // Menü: tükendi işaretinin kendiliğinden açılması; zamanlayıcı yalnız açılma zamanı gelmiş hesapları görür.
+      `GRANT EXECUTE ON FUNCTION pos_stock_out_reopen_account_ids() TO ${r}`,
+      // k4-sadakat: doğum günü kutlaması zamanlayıcısı yalnız kutlaması açık programı olan hesapları görür.
+      `GRANT EXECUTE ON FUNCTION loyalty_birthday_due_accounts() TO ${r}`,
     ];
     for (const sql of statements) await db.$executeRawUnsafe(sql);
   } finally {

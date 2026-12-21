@@ -34,7 +34,7 @@ import { qtyText, shownTotal, type ViewLine } from './ticketModel';
 import { Kbd, useFocusRing } from './ui';
 
 export type LineAction = 'TREAT' | 'UNTREAT' | 'VOID' | 'WASTE' | 'REMOVE' | 'DISCOUNT' | 'REMOVE_DISCOUNT' | 'PRICE' | 'MOVE';
-export type TicketAction = 'LOYALTY' | 'NOTE' | 'DISCOUNT' | 'REMOVE_DISCOUNT' | 'SERVICE_APPLY' | 'SERVICE_REMOVE' | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES' | 'GUESTS' | 'WAITER' | 'CANCEL' | 'UNDO' | 'PROMO' | 'PRICE_MULTI';
+export type TicketAction = 'LOYALTY' | 'NOTE' | 'DISCOUNT' | 'REMOVE_DISCOUNT' | 'SERVICE_APPLY' | 'SERVICE_REMOVE' | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES' | 'GUESTS' | 'WAITER' | 'CANCEL' | 'UNDO' | 'PROMO' | 'PRICE_MULTI' | 'MOBILE_GIFT';
 
 /** İpucu cümle başı büyük harf ("kişi başı …" → "Kişi başı …"). */
 const cap = (t: string) => (t ? t.charAt(0).toLocaleUpperCase('tr-TR') + t.slice(1) : t);
@@ -214,6 +214,8 @@ export function TicketMenuDialog({
   const paid = ticket.payments.length > 0 || ticket.paidTotal > 0;
   const items: MenuItem<TicketAction>[] = [];
   if (canUseLoyalty) items.push({ action: 'LOYALTY', label: 'Sadakat kullan', hint: ticket.customerLabel ?? 'Kart barkodunu okutun', icon: <LoyaltyIcon />, disabled: off });
+  // k-mobil: müşteri uygulamasındaki hediyenin teslim kodu; ürün ikram olarak eklenir.
+  if (canUseLoyalty) items.push({ action: 'MOBILE_GIFT', label: 'Uygulama hediyesi', hint: '6 haneli teslim kodu', icon: <CardGiftcardOutlinedIcon />, disabled: off });
   if (undo) items.push({ action: 'UNDO', label: undo.label, hint: undo.hint, icon: <UndoOutlinedIcon />, disabled: off });
   if (ticket.discount) {
     items.push({ action: 'DISCOUNT', label: 'Adisyon indirimini değiştir', hint: `Şimdiki: ${discountLabel(ticket.discount)}`, icon: <LocalOfferOutlinedIcon />, needsApproval: lacks(ops, 'discount'), disabled: off });
@@ -241,7 +243,10 @@ export function TicketMenuDialog({
     items.push({ action: 'GUESTS', label: 'Kişi sayısı', hint: ticket.guestCount ? `${ticket.guestCount} kişi` : 'Girilmedi', icon: <PeopleOutlineIcon />, disabled: off });
     items.push({ action: 'WAITER', label: canAssignWaiter ? 'Başka personele ata' : 'Garson', hint: ticket.waiterName ? (canAssignWaiter ? `Garson: ${ticket.waiterName}` : ticket.waiterName) : undefined, icon: <BadgeOutlinedIcon />, disabled: off });
   }
-  items.push({ action: 'CANCEL', label: 'Adisyonu iptal et', hint: 'Sebep ile; satış kaydında iptal görünür', icon: <CancelOutlinedIcon />, danger: true, needsApproval: lacks(ops, 'void'), disabled: off ?? (paid ? 'Ödemesi alınmış adisyon iptal edilemez; iade ile geri alınır' : null) });
+  // Adisyon iptali yetkisi (POS_TICKET_CANCEL) olmayana düğme hiç gösterilmez; sunucu da yetkiyi ayrıca denetler.
+  const cancelKnown = ops?.can.cancelTicket !== undefined;
+  if (!cancelKnown || ops?.can.cancelTicket)
+    items.push({ action: 'CANCEL', label: 'Adisyonu iptal et', hint: 'Sebep ile; satış kaydında iptal görünür', icon: <CancelOutlinedIcon />, danger: true, needsApproval: !cancelKnown && lacks(ops, 'void'), disabled: off ?? (paid ? 'Ödemesi alınmış adisyon iptal edilemez; iade ile geri alınır' : null) });
   return (
     <Dialog open onClose={onClose} aria-labelledby={titleId} fullWidth maxWidth="sm">
       <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, pb: 0 }}>

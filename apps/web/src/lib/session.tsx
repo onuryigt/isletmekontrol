@@ -11,9 +11,12 @@ import { createContext, ReactNode, useCallback, useContext, useMemo, useRef, use
 import { adminPath } from './staffSite';
 
 import { Api, createApi } from '../api/client';
-import type { AccountSummary, LoginResponse, MyAccess, SignupResponse, User } from '../api/types';
+import type { AccountSummary, LoginChallenge, LoginResponse, MyAccess, SignupResponse, User } from '../api/types';
+import { t } from '../i18n';
 
 const TOKEN_KEY = 'ik.token';
+/** u-merkez G10: "bu cihazı hatırla" jetonu (girişte ikinci adımı atlatır). */
+const DEVICE_KEY = 'ik.device';
 const ACCOUNT_KEY = 'ik.account';
 /** Destek ekibinin salt okunur görüntüleme oturumu: yalnızca o sekmede (sessionStorage). */
 export const VIEW_KEY = 'ik.view';
@@ -58,7 +61,10 @@ interface SessionValue {
   accountId: string | null;
   /** /me yükleniyor mu (sayfa yenilendikten sonra ilk açılış). */
   loading: boolean;
-  login(email: string, password: string): Promise<LoginResponse>;
+  /** u-merkez G10: iki adımlı doğrulama açıksa jeton yerine ikinci adım (`twoFactorRequired`) döner. */
+  login(email: string, password: string): Promise<LoginResponse | LoginChallenge>;
+  /** u-merkez G10: girişin ikinci adımı; "bu cihazı hatırla" jetonu bu tarayıcıda saklanır. */
+  loginSecondStep(challenge: string, code: string, rememberDevice: boolean): Promise<LoginResponse>;
   signup(body: Record<string, unknown>): Promise<SignupResponse>;
   /** Davetle yeni kullanıcı olunca dönen jetonla oturum açar. */
   adoptToken(token: string, accountId?: string): Promise<void>;
@@ -192,9 +198,8 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     [qc],
   );
 
-  const login = useCallback(
-    async (email: string, password: string) => {
-      const res = await api.post<LoginResponse>('/auth/login', { email, password }, { account: false });
+  const finishLogin = useCallback(
+    (res: LoginResponse) => {
       const only = res.accounts.length === 1 ? res.accounts[0].id : null;
       const previous = read(ACCOUNT_KEY);
       const keep = previous && res.accounts.some((a) => a.id === previous) ? previous : only;
@@ -202,7 +207,25 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
       setSession(res.accessToken, keep);
       return res;
     },
-    [api, qc, setSession],
+    [qc, setSession],
+  );
+
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const deviceToken = read(DEVICE_KEY) ?? undefined;
+      const res = await api.post<LoginResponse | LoginChallenge>('/auth/login', { email, password, deviceToken }, { account: false });
+      return 'twoFactorRequired' in res ? res : finishLogin(res);
+    },
+    [api, finishLogin],
+  );
+
+  const loginSecondStep = useCallback(
+    async (challenge: string, code: string, rememberDevice: boolean) => {
+      const res = await api.post<LoginResponse>('/auth/login/2fa', { challenge, code: code.trim(), rememberDevice }, { account: false });
+      if (res.deviceToken) write(DEVICE_KEY, res.deviceToken);
+      return finishLogin(res);
+    },
+    [api, finishLogin],
   );
 
   const signup = useCallback(
@@ -257,6 +280,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     accountId: validAccountId,
     loading: !!token && me.isPending,
     login,
+    loginSecondStep,
     signup,
     adoptToken,
     swapToken,
@@ -272,7 +296,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
 
 export function useSession(): SessionValue {
   const ctx = useContext(SessionContext);
-  if (!ctx) throw new Error('useSession, SessionProvider içinde kullanılmalı.');
+  if (!ctx) throw new Error(t('useSession, SessionProvider içinde kullanılmalı.'));
   return ctx;
 }
 

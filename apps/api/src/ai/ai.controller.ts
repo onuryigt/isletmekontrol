@@ -1,11 +1,14 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import type { Response } from 'express';
 
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { AiService } from './ai.service';
-import { AskDto, ConnectionQueryDto, ConversationQueryDto, CreateConnectionDto, ShiftExplainDto, UpdateAiSettingsDto, UsageQueryDto } from './ai.dto';
+import { AskDto, ConnectionQueryDto, RateMessageDto, ConversationQueryDto, CreateConnectionDto, InvoiceDraftQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
+import type { UploadedXml } from '../finance/e-belge/einvoice.service';
+import { FinanceDocumentUploadInterceptor } from '../finance/finance-document-upload.interceptor';
+import { AiInvoiceDraftService } from './invoice-draft.service';
 import { AiConnectionsService } from './connections.service';
 
 const Id = () => Param('id', new ParseUUIDPipe());
@@ -16,6 +19,7 @@ export class AiController {
   constructor(
     private readonly ai: AiService,
     private readonly connections: AiConnectionsService,
+    private readonly invoiceDraft: AiInvoiceDraftService,
     private readonly audit: AuditService,
   ) {}
 
@@ -50,6 +54,21 @@ export class AiController {
     return this.ai.conversation(access, id);
   }
 
+  @Patch('conversations/:id')
+  @RequirePermission('AI_USE')
+  updateConversation(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: UpdateConversationDto) {
+    return this.ai.updateConversation(access, id, dto);
+  }
+
+  /** s-ai: sohbete yüklenen fotoğraf / PDF faturadan taslak (multipart, alan adı `file`). */
+  @Post('invoice-draft')
+  @HttpCode(200)
+  @RequirePermission('AI_USE')
+  @UseInterceptors(FinanceDocumentUploadInterceptor)
+  invoiceDraftFromUpload(@CurrentAccess() access: Access, @Query() q: InvoiceDraftQueryDto, @UploadedFile() file: UploadedXml | undefined) {
+    return this.invoiceDraft.fromUpload(access, q, file);
+  }
+
   @Delete('conversations/:id')
   @RequirePermission('AI_USE')
   deleteConversation(@CurrentAccess() access: Access, @Id() id: string) {
@@ -71,6 +90,13 @@ export class AiController {
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
     res.setHeader('Cache-Control', 'no-store');
     res.end(file.body);
+  }
+
+  @Post('messages/:id/rating')
+  @HttpCode(200)
+  @RequirePermission('AI_USE')
+  rate(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: RateMessageDto) {
+    return this.ai.rate(access, id, dto.rating, dto.note);
   }
 
   @Post('shift-explain')

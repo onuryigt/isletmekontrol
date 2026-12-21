@@ -6,21 +6,27 @@
  */
 import CloseIcon from '@mui/icons-material/Close';
 import TourIcon from '@mui/icons-material/TourOutlined';
-import { alpha, Box, Button, IconButton, Paper, Portal, Stack, Typography, useTheme } from '@mui/material';
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { alpha, Box, Button, IconButton, Paper, Portal, Stack, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import type { MyAccess } from '../../api/types';
 import { useDs } from '../../design/ds';
-import { suggestedTour, type TourDef, toursFor, useGuideMutations, useGuideProgress } from '../../lib/guides';
+import { findTour, suggestedTour, tourIsHere, type TourDef, useGuideMutations, useGuideProgress } from '../../lib/guides';
+import type { MenuGroupLike } from '../../lib/navMenu';
 import { TOUR_EVENT } from './events';
+import { t, useLanguage } from '../../i18n';
+import { findTourTarget, localizeTour } from './tourText';
 
 const BALLOON_W = 340;
 
 function useTargetRect(selector: string | undefined, step: number) {
   const [rect, setRect] = useState<DOMRect | null>(null);
+  /** Öğenin arandığı ve bulunamadığı adım (isteğe bağlı adım bunun üzerine atlanır). */
+  const [missingAt, setMissingAt] = useState<number | null>(null);
   useLayoutEffect(() => {
     setRect(null);
+    setMissingAt(null);
     if (!selector) return;
     let el: Element | null = null;
     let tries = 0;
@@ -32,15 +38,13 @@ function useTargetRect(selector: string | undefined, step: number) {
     };
     // Sayfa geç yüklenebilir (tur başka sayfadan başlatıldıysa): öğe birkaç kez aranır.
     const find = () => {
-      try {
-        el = document.querySelector(selector);
-      } catch {
-        el = null;
-      }
+      // Seçicideki metin öznitelikleri etkin dile çevrilir; bulunamazsa Türkçe seçici denenir.
+      el = findTourTarget(selector);
       if (el) {
         el.scrollIntoView?.({ block: 'center', behavior: 'auto' });
         update();
       } else if (tries++ < 10) timer = setTimeout(find, 200);
+      else setMissingAt(step);
     };
     find();
     window.addEventListener('resize', update);
@@ -51,14 +55,29 @@ function useTargetRect(selector: string | undefined, step: number) {
       window.removeEventListener('scroll', update, true);
     };
   }, [selector, step]);
-  return rect;
+  // Adıma bağlı: bir önceki adımın sonucu yeni adıma taşınmaz.
+  return { rect, missing: missingAt === step };
 }
 
-function balloonPosition(rect: DOMRect | null): { top: number; left: number } | null {
-  if (!rect || typeof window === 'undefined') return null;
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  const left = Math.min(Math.max(12, rect.left), Math.max(12, vw - BALLOON_W - 12));
+/**
+ * Balonun ekrandaki yeri (fiziksel piksel, sol üstten). Soldan sağa düzende
+ * balon hedefin sol kenarıyla, sağdan sola düzende sağ kenarıyla hizalanır;
+ * ekrandan taşmaz. Hedefin altına sığmazsa üstüne çıkar.
+ *
+ * Konum `style` ile verilir, `sx` ile DEĞİL: sağdan sola stil eklentisi
+ * (`i18n/rtl.ts`) `left`'i `right`'a çevirir; ekran koordinatı ise yönden
+ * bağımsızdır, çevrilirse balon ve vurgu hedefin aynasına düşer.
+ */
+export function balloonPosition(
+  rect: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right'> | null,
+  dir: 'ltr' | 'rtl' = 'ltr',
+  viewport: { width: number; height: number } | null = typeof window === 'undefined' ? null : { width: window.innerWidth, height: window.innerHeight },
+): { top: number; left: number } | null {
+  if (!rect || !viewport) return null;
+  const vw = viewport.width;
+  const vh = viewport.height;
+  const start = dir === 'rtl' ? rect.right - BALLOON_W : rect.left;
+  const left = Math.min(Math.max(12, start), Math.max(12, vw - BALLOON_W - 12));
   const below = rect.bottom + 12;
   const top = below + 220 < vh ? below : Math.max(12, rect.top - 232);
   return { top, left };
@@ -75,20 +94,46 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
 }) {
   const ds = useDs();
   const theme = useTheme();
-  const s = tour.steps[step]!;
-  const rect = useTargetRect(s.target, step);
-  const pos = balloonPosition(rect);
+  const shown = localizeTour(tour);
+  const s = shown.steps[step]!;
+  const { rect, missing } = useTargetRect(s.target, step);
+  const { dir: direction } = useLanguage();
+  const narrow = useMediaQuery(theme.breakpoints.down('sm'));
+  const pos = balloonPosition(rect, direction);
   const last = step === tour.steps.length - 1;
+  // Geri gidilirken bulunamayan adımın da geriye atlanması için son yön.
+  const dir = useRef<1 | -1>(1);
+  const go = useCallback(
+    (n: number) => {
+      dir.current = n < step ? -1 : 1;
+      onStep(n);
+    },
+    [step, onStep],
+  );
+  const skip = !!s.optional && !!s.target && !rect;
+  useEffect(() => {
+    if (!s.optional || !missing) return;
+    const next = step + dir.current;
+    if (next >= tour.steps.length) onFinish();
+    else if (next < 0) go(step + 1);
+    else onStep(next);
+  }, [missing, s.optional, step, tour.steps.length, onFinish, onStep, go]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Sağdan sola düzende "ileri" sola doğrudur: oklar yer değiştirir.
+      const forward = direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+      const back = direction === 'rtl' ? 'ArrowRight' : 'ArrowLeft';
       if (e.key === 'Escape') onClose();
-      else if (e.key === 'ArrowRight') (last ? onFinish : () => onStep(step + 1))();
-      else if (e.key === 'ArrowLeft' && step > 0) onStep(step - 1);
+      else if (e.key === forward) (last ? onFinish : () => go(step + 1))();
+      else if (e.key === back && step > 0) go(step - 1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [step, last, onClose, onFinish, onStep]);
+  }, [step, last, onClose, onFinish, go, direction]);
+
+  // İsteğe bağlı adımın öğesi aranırken balon gösterilmez; bulunamazsa adım atlanır.
+  if (skip) return null;
 
   const scrim = alpha(theme.palette.common.black, theme.palette.mode === 'dark' ? 0.6 : 0.45);
   return (
@@ -96,12 +141,11 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
       {rect ? (
         <Box
           aria-hidden
+          data-testid="tour-highlight"
+          // Ekran koordinatı: sağdan sola düzende de çevrilmez (bkz. balloonPosition).
+          style={{ top: rect.top - 6, left: rect.left - 6, width: rect.width + 12, height: rect.height + 12 }}
           sx={{
             position: 'fixed',
-            top: rect.top - 6,
-            left: rect.left - 6,
-            width: rect.width + 12,
-            height: rect.height + 12,
             borderRadius: 2,
             boxShadow: `0 0 0 9999px ${scrim}`,
             outline: `2px solid ${ds.accent}`,
@@ -119,24 +163,24 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
         aria-labelledby="tour-title"
         aria-describedby="tour-text"
         elevation={8}
+        style={pos ? { top: pos.top, left: narrow ? 12 : pos.left } : { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }}
         sx={{
           position: 'fixed',
           zIndex: 1501,
           width: { xs: 'calc(100vw - 24px)', sm: BALLOON_W },
           p: 2,
-          ...(pos ? { top: pos.top, left: { xs: 12, sm: pos.left } } : { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }),
         }}
       >
         <Stack direction="row" alignItems="flex-start" spacing={1}>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography variant="caption" color="text.secondary" component="p">
-              {tour.title} · Adım {step + 1} / {tour.steps.length}
+              {shown.title} {t('· Adım {n} / {toplam}', { n: step + 1, toplam: tour.steps.length })}
             </Typography>
             <Typography id="tour-title" component="h2" sx={{ fontWeight: 600, fontSize: 16, mt: 0.25 }}>
               {s.title}
             </Typography>
           </Box>
-          <IconButton size="small" onClick={onClose} aria-label="Turu kapat">
+          <IconButton size="small" onClick={onClose} aria-label={t('Turu kapat')}>
             <CloseIcon fontSize="small" />
           </IconButton>
         </Stack>
@@ -150,17 +194,17 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
         </Box>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1.5 }}>
           <Button size="small" onClick={onSnooze} sx={{ px: 0.5, minWidth: 0 }}>
-            Sonra hatırlat
+            {t('Sonra hatırlat')}
           </Button>
           <Button size="small" onClick={onDismiss} sx={{ px: 0.5, minWidth: 0 }} color="inherit">
-            Bir daha gösterme
+            {t('Bir daha gösterme')}
           </Button>
           <Box sx={{ flex: 1 }} />
-          <Button size="small" variant="outlined" disabled={step === 0} onClick={() => onStep(step - 1)}>
-            Geri
+          <Button size="small" variant="outlined" disabled={step === 0} onClick={() => go(step - 1)}>
+            {t('Geri')}
           </Button>
-          <Button size="small" variant="contained" onClick={last ? onFinish : () => onStep(step + 1)} autoFocus>
-            {last ? 'Bitir' : 'İleri'}
+          <Button size="small" variant="contained" onClick={last ? onFinish : () => go(step + 1)} autoFocus>
+            {last ? t('Bitir') : t('İleri')}
           </Button>
         </Stack>
       </Paper>
@@ -168,43 +212,46 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
   );
 }
 
-function SuggestBox({ tour, onStart, onSnooze, onDismiss, onHide }: { tour: TourDef; onStart(): void; onSnooze(): void; onDismiss(): void; onHide(): void }) {
+function SuggestBox({ tour: source, onStart, onSnooze, onDismiss, onHide }: { tour: TourDef; onStart(): void; onSnooze(): void; onDismiss(): void; onHide(): void }) {
+  const tour = localizeTour(source);
   return (
     <Paper
       role="region"
-      aria-label="Rehber önerisi"
+      aria-label={t('Rehber önerisi')}
       elevation={6}
-      sx={{ position: 'fixed', right: { xs: 12, sm: 24 }, bottom: { xs: 12, sm: 24 }, zIndex: 1200, width: { xs: 'calc(100vw - 24px)', sm: 340 }, p: 2 }}
+      sx={{ position: 'fixed', right: { xs: 12, sm: 24 }, bottom: { xs: 12, sm: 88 }, zIndex: 1200, width: { xs: 'calc(100vw - 24px)', sm: 340 }, p: 2 }}
     >
       <Stack direction="row" spacing={1.25} alignItems="flex-start">
         <TourIcon color="action" sx={{ mt: 0.25 }} />
         <Box sx={{ flex: 1 }}>
-          <Typography sx={{ fontWeight: 600, fontSize: 14.5 }}>Kısa bir tur ister misiniz?</Typography>
+          <Typography sx={{ fontWeight: 600, fontSize: 14.5 }}>{t('Kısa bir tur ister misiniz?')}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-            {tour.title}: {tour.summary} {tour.steps.length} adım.
+            {tour.title}: {tour.summary} {t('{n} adım.', { n: tour.steps.length })}
           </Typography>
         </Box>
-        <IconButton size="small" onClick={onHide} aria-label="Öneriyi gizle">
+        <IconButton size="small" onClick={onHide} aria-label={t('Öneriyi gizle')}>
           <CloseIcon fontSize="small" />
         </IconButton>
       </Stack>
       <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mt: 1.5 }}>
         <Button size="small" color="inherit" onClick={onDismiss}>
-          Bir daha gösterme
+          {t('Bir daha gösterme')}
         </Button>
         <Button size="small" onClick={onSnooze}>
-          Sonra
+          {t('Sonra')}
         </Button>
         <Button size="small" variant="contained" onClick={onStart}>
-          Turu başlat
+          {t('Turu başlat')}
         </Button>
       </Stack>
     </Paper>
   );
 }
 
-export function TourHost({ access }: { access: MyAccess | undefined }) {
-  const { pathname } = useLocation();
+export function TourHost({ access, groups }: { access: MyAccess | undefined; groups?: readonly MenuGroupLike[] }) {
+  const { pathname, search } = useLocation();
+  // Sorgu da adresin parçası: sekmesi menüde ayrı satır olan sayfanın turu (`?sekme=`) yalnız o sekmede açılır.
+  const here = pathname + search;
   const navigate = useNavigate();
   const progress = useGuideProgress(!!access);
   const { set } = useGuideMutations();
@@ -214,29 +261,28 @@ export function TourHost({ access }: { access: MyAccess | undefined }) {
 
   const begin = useCallback(
     (tour: TourDef, from = 0) => {
-      const clean = pathname.replace(/\/+$/, '') || '/';
       const step = Math.min(Math.max(0, from), tour.steps.length - 1);
-      if (clean !== tour.path) navigate(tour.path);
+      if (!tourIsHere(tour, here)) navigate(tour.path);
       setActive({ tour, step });
       save({ key: tour.key, status: 'STARTED', step });
     },
-    [pathname, navigate, save],
+    [here, navigate, save],
   );
 
   useEffect(() => {
     const onTour = (e: Event) => {
       const detail = (e as CustomEvent<{ key: string; step?: number }>).detail;
-      const tour = toursFor(access).find((t) => t.key === detail?.key);
+      const tour = detail?.key ? findTour(access, detail.key, here, groups) : undefined;
       if (tour) begin(tour, detail?.step ?? 0);
     };
     window.addEventListener(TOUR_EVENT, onTour);
     return () => window.removeEventListener(TOUR_EVENT, onTour);
-  }, [access, begin]);
+  }, [access, begin, here, groups]);
 
   // Sayfa değişince yarım kalan tur balonu kapanır (tur başka sayfanın öğelerini göstermesin).
   useEffect(() => {
-    setActive((a) => (a && a.tour.path !== (pathname.replace(/\/+$/, '') || '/') ? null : a));
-  }, [pathname]);
+    setActive((a) => (a && !tourIsHere(a.tour, here) ? null : a));
+  }, [here]);
 
   if (active) {
     const { tour, step } = active;
@@ -260,7 +306,7 @@ export function TourHost({ access }: { access: MyAccess | undefined }) {
     );
   }
 
-  const suggestion = suggestedTour(access, pathname, progress.data);
+  const suggestion = suggestedTour(access, here, progress.data);
   if (!suggestion || hidden.has(suggestion.key)) return null;
   const hide = () => setHidden((h) => new Set(h).add(suggestion.key));
   return (

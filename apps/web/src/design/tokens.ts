@@ -130,6 +130,7 @@ export const POS_TIMER_COLORS = { warn: '#E6A700', crit: '#D14343' } as const;
 export const POS_LOYALTY_COLORS = {
   Kahve: '#50342b', Latte: '#896142', Espresso: '#301e1a', Nane: '#0b655b',
   'Gece Yarısı': '#172444', 'Viva Magenta': '#a61748', 'Cloud Dancer': '#e8ebed',
+  Zeytin: '#4b5320', Kiremit: '#9c3d22', Lavanta: '#5d4a8c', Okyanus: '#0d4f7a', Kömür: '#262626',
 } as const;
 
 /** İşletmenin seçtiği özel zeminde de en az 4,5:1 karşıtlık sağla. */
@@ -144,6 +145,13 @@ export const POS_BOARD_COLORS: Record<string, { bg: string; ink: string; ready: 
   WARM: { bg: '#fff2df', ink: '#47200e', ready: '#a63309' },
   BRAND: { bg: brandColors.graphite, ink: darkTokens.ink, ready: brandColors.mint },
 };
+/** Numaratörde sipariş türü rozetlerinin varsayılan renkleri, rozet yazısı ve logodan renk önerisinin sabitleri. */
+export const POS_BOARD_BADGE_COLORS = {
+  TAKEAWAY: '#E07A1F', DINE_IN: '#2E9E6B', DELIVERY: '#7C5CE0', KIOSK: '#2F7FD8', ink: '#FFFFFF',
+} as const;
+export const POS_BOARD_SUGGEST = {
+  white: '#FFFFFF', black: '#000000', ready: '#FFD166',
+} as const;
 export const POS_KDS_NIGHT = {
   bg: darkTokens.bg, surface: darkTokens.surface2, ink: darkTokens.ink, accent: brandColors.mint,
 } as const;
@@ -171,3 +179,16 @@ export const customerDisplayColors = {
 
 /** Fotoğraf üzerindeki beyaz menü ve başlık için koyu örtü. */
 export const storefrontShade = `linear-gradient(180deg, ${brandColors.graphite}, transparent 28%)`;
+
+/**
+ * Temadan bağımsız "kâğıt" renkleri: yazdırılan barkod, indirilen grafik
+ * görselinin zemini, e-posta önizlemesinin zemini (e-posta istemcide beyaz
+ * açılır).
+ */
+export const PAPER_COLORS = { paper: '#FFFFFF', ink: '#000000' } as const;
+
+/** Asistan yanıtındaki küçük çubuk grafiğin artı ve eksi renkleri. */
+export const ASSISTANT_CHART_COLORS = { positive: '#2F6FDF', negative: '#C0504D' } as const;
+
+/** Takvim gövdesinde gün sütunlarını ayıran ince çizgiler. */
+export const columnStripes = (line: string, span: number) => `repeating-linear-gradient(to right, ${line} 0 1px, transparent 1px calc(100% / ${span}))`;

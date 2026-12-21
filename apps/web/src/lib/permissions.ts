@@ -1,4 +1,5 @@
 import type { MyAccess, Scope } from '../api/types';
+import { t, tx } from '../i18n';
 
 export type PermissionKey =
   | 'BOSS_VIEW'
@@ -63,6 +64,9 @@ export type PermissionKey =
   | 'INSPECTION_VIEW'
   | 'STOCK_COUNT'
   | 'STOCK_TRANSFER'
+  | 'PRODUCTION_MANAGE'
+  | 'PRODUCTION_APPROVE'
+  | 'STOCK_REQUEST'
   | 'AUDIT_VIEW'
   | 'SUPPORT_CREATE'
   | 'LOYALTY_MANAGE'
@@ -86,13 +90,15 @@ export type PermissionKey =
   | 'POS_PRICE_INCREASE'
   | 'POS_APPROVE'
   | 'POS_REPORTS_VIEW'
-  | 'POS_CASH_DRAWER';
+  | 'POS_CASH_DRAWER'
+  | 'POS_TICKET_CANCEL'
+  | 'POS_REPRINT';
 
 export const SCOPE_LABEL: Record<Scope, string> = {
-  ACCOUNT: 'Bütün hesap',
-  BUSINESS: 'Bağlı işletmeleri',
-  BRANCH: 'Bağlı şubeleri',
-  OWN: 'Yalnız kendisi',
+  ACCOUNT: tx('Bütün hesap'),
+  BUSINESS: tx('Bağlı işletmeleri'),
+  BRANCH: tx('Bağlı şubeleri'),
+  OWN: tx('Yalnız kendisi'),
 };
 
 export const SCOPE_ORDER: Scope[] = ['ACCOUNT', 'BUSINESS', 'BRANCH', 'OWN'];
@@ -158,6 +164,8 @@ const MANAGEMENT: PermissionKey[] = [
   'INSPECTION_VIEW',
   'STOCK_COUNT',
   'STOCK_TRANSFER',
+  'PRODUCTION_MANAGE',
+  'PRODUCTION_APPROVE',
   'LOYALTY_MANAGE',
   'API_MANAGE',
   'AUDIT_VIEW',
@@ -182,34 +190,34 @@ export function isOwner(access: MyAccess | undefined | null): boolean {
 
 /** Salt okunur hesabın nedenini anlatan uyarı metni. */
 export function readOnlyText(reason: MyAccess['account']['statusReason'], owner: boolean): string {
-  const fix = owner ? ' Abonelik sayfasından devam edebilirsiniz.' : ' Hesap sahibi aboneliği başlatınca devam edebilirsiniz.';
+  const fix = owner ? t(' Abonelik sayfasından devam edebilirsiniz.') : t(' Hesap sahibi aboneliği başlatınca devam edebilirsiniz.');
   if (reason === 'CLOSING') {
     return owner
-      ? 'Hesap kapatılıyor; silinene kadar salt okunur. Kapatma talebini Gizlilik sayfasından geri alabilirsiniz.'
-      : 'Hesap sahibi hesabı kapatma talebinde bulundu. Hesap silinene kadar yalnızca görüntüleyebilirsiniz.';
+      ? t('Hesap kapatılıyor; silinene kadar salt okunur. Kapatma talebini Gizlilik sayfasından geri alabilirsiniz.')
+      : t('Hesap sahibi hesabı kapatma talebinde bulundu. Hesap silinene kadar yalnızca görüntüleyebilirsiniz.');
   }
   if (reason === 'TRIAL_NOT_AVAILABLE') {
-    return `Bu telefon ya da vergi numarasıyla daha önce ücretsiz deneme kullanıldı, bu yüzden hesap denemesiz açıldı. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.${fix}`;
+    return t('Bu telefon ya da vergi numarasıyla daha önce ücretsiz deneme kullanıldı, bu yüzden hesap denemesiz açıldı. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.{fix}', { fix });
   }
-  if (reason === 'TRIAL_ENDED') return `Deneme süresi bitti. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.${fix}`;
-  if (reason === 'SUBSCRIPTION_ENDED') return `Abonelik sona erdi. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.${fix}`;
-  return 'Hesap salt okunur durumda. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.';
+  if (reason === 'TRIAL_ENDED') return t('Deneme süresi bitti. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.{fix}', { fix });
+  if (reason === 'SUBSCRIPTION_ENDED') return t('Abonelik sona erdi. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.{fix}', { fix });
+  return t('Hesap salt okunur durumda. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.');
 }
 
 /** Hesap durumu için kısa açıklama. */
 export function accountStatusText(status: MyAccess['account']['status'], trialEndsAt: string | null, now = new Date()) {
   switch (status) {
     case 'TRIAL': {
-      if (!trialEndsAt) return 'Deneme sürümü';
+      if (!trialEndsAt) return t('Deneme sürümü');
       const days = Math.ceil((new Date(trialEndsAt).getTime() - now.getTime()) / 86_400_000);
-      if (days <= 0) return 'Deneme süresi bitti';
-      return `Denemenin bitmesine ${days} gün var`;
+      if (days <= 0) return t('Deneme süresi bitti');
+      return t('Denemenin bitmesine {days} gün var', { days });
     }
     case 'ACTIVE':
-      return 'Abonelik etkin';
+      return t('Abonelik etkin');
     case 'READ_ONLY':
-      return 'Salt okunur: değişiklik yapılamaz';
+      return t('Salt okunur: değişiklik yapılamaz');
     case 'SUSPENDED':
-      return 'Hesap askıda';
+      return t('Hesap askıda');
   }
 }

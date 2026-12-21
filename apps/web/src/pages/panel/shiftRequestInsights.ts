@@ -1,5 +1,6 @@
 /** Vardiya talepleri sayfası için saf hesaplar (derinlik turu). */
 import type { ShiftRequest, ShiftRequestType } from '../../api/types';
+import { t } from '../../i18n';
 
 const HOUR = 3_600_000;
 
@@ -21,7 +22,7 @@ export const isUrgent = (r: ShiftRequest, now: Date) => {
 export function durationText(hours: number): string {
   if (hours < 1) return `${Math.max(1, Math.round(hours * 60))} dk`;
   if (hours < 48) return `${Math.round(hours)} sa`;
-  return `${Math.round(hours / 24)} gün`;
+  return t('{n} gün', { n: Math.round(hours / 24) });
 }
 
 function median(xs: number[]): number | null {

@@ -4,7 +4,14 @@ import { Client } from 'pg';
 import request from 'supertest';
 import { FakePaymentProvider } from '../src/billing/payment-provider';
 import { totpCode } from '../src/platform/totp';
-import { as, createTestApp, signup, testEnv, type SignedUp } from './helpers';
+import { as, createTestApp, signup as baseSignup, setBusinessModel, testEnv, type SignedUp } from './helpers';
+
+// Franchise uçları yalnız franchise hesapta açık.
+const signup = async (...args: Parameters<typeof baseSignup>) => {
+  const who = await baseSignup(...args);
+  await setBusinessModel(who.accountId, 'FRANCHISE');
+  return who;
+};
 
 const cli = require('../scripts/platform-admin.js');
 

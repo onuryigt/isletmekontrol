@@ -34,7 +34,19 @@ export const SOURCE_LABEL: Record<string, string> = {
   MANUAL: 'Elle',
   BONUS: 'Prim',
   ESTIMATE: 'Tahmini maaş',
+  BONUS_SHARE: 'Prim paylaşımı',
 };
+
+/** Prim paylaşımından aktarılan kayıtların kaynak anahtarı öneki. */
+export const BONUS_SHARE_KEY_PREFIX = 'bshare:';
+
+/** Kayıt prim paylaşımından mı geldi? Bu kayıtlar defterde elle değiştirilemez. */
+export const isBonusShareEntry = (sourceKey: string | null | undefined): boolean => !!sourceKey && sourceKey.startsWith(BONUS_SHARE_KEY_PREFIX);
+
+/** Defterde gösterilecek kaynak: prim paylaşımı kayıtları ayrı etiketle görünür. */
+export const ledgerSource = (e: { source: string; sourceKey: string | null }): string => (isBonusShareEntry(e.sourceKey) ? 'BONUS_SHARE' : e.source);
+
+export const BONUS_SHARE_LOCKED_MESSAGE = 'Bu kayıt prim paylaşımından aktarıldı; defterde değiştirilemez. Düzeltmek için paylaşımı geri alıp yeniden aktarın.';
 
 /** Bir tutarın üst sınırı (10 milyon TL). Veritabanında da denetlenir. */
 export const MAX_STAFF_AMOUNT = 1_000_000_000;

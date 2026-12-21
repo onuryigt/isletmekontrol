@@ -2,6 +2,7 @@ import { ApiError } from '../../../api/client';
 import { RegisterInput } from '../RegisterInput';
 import { noteChoice, NoteLimitHint } from '../NoteEditor';
 import { NoteKeyboard } from '../NoteKeyboard';
+import { notesForMenuItem } from '../../../lib/noteScope';
 import { lineTotal } from '../../../lib/pos';
 import { kgText } from '../../../lib/posCatalog';
 import { weighedTotal, needsDialog, itemGroups, itemUnitPrice, optionSelectionFromPicks, setSelectionFromPicks, setUnitPrice } from '../../../lib/posOptions';
@@ -15,12 +16,13 @@ import { OptionDialog, type OptionDialogResult } from '../OptionDialog';
 import { SetMenuDialog, type SetMenuDialogResult } from '../SetMenuDialog';
 import { newOpId, type PosApi } from '../posApi';
 import { AddressBook } from './AddressBook';
+import { droppedNotesText, type DroppedNote } from '../droppedNotes';
 import { carriers, payments, type Board, type Line } from './types';
 
 const DELIVERY_NOTE_MAX = 300;
 const deliveryPresets = ['Kapı no', 'Zili çalma', 'Çatal-kaşık istemiyor', 'Kapıya as'];
 
-export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; api: PosApi['delivery']; b: Board; phone: string; done: (id?: string) => void }) {
+export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; api: PosApi['delivery']; b: Board; phone: string; done: (id?: string, notice?: string) => void }) {
   const [query, setQuery] = useState('');
   const [op] = useState(newOpId);
   const [customer, setCustomer] = useState<{ id: string; name: string; addressId?: string; address?: string }>();
@@ -38,6 +40,8 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [existing, setExisting] = useState<{ id?: string; conflict: boolean }>();
+  /** k5-kapanis (9): sunucunun ayıkladığı kapsam dışı hazır not (kısa bilgi). */
+  const [dropped, setDropped] = useState<string | null>(null);
   const channel = platform || type;
   useEffect(() => {
     let current = true;
@@ -73,7 +77,8 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
   const editing = editor?.index === undefined ? undefined : cart[editor.index];
   const select = editor && pkg ? {
     item: editor.item, groups, mode: editing ? 'edit' as const : 'add' as const,
-    notePresets: pkg.notePresets, onClose: () => setEditor(undefined),
+    // k4-sadakat 4: satış ekranıyla aynı kapsam (yalnız bu ürünün ya da kategorisinin notları).
+    notePresets: notesForMenuItem(pkg.notePresets, pkg.items, pkg.categories, editor.item.id), onClose: () => setEditor(undefined),
     onSubmit: (r: OptionDialogResult | SetMenuDialogResult) => {
       const menuItemId = editor.item.id;
       const lines = 'units' in r && r.units ? r.units.map(u => ({ ...u, menuItemId, quantity: 1 })) : [{ ...r, menuItemId }];
@@ -95,6 +100,7 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
   if (existing) return <section className="stack card order-entry">
     <h2>Sipariş daha önce kaydedildi</h2>
     <p role="alert">{existing.conflict && 'Değişiklikler uygulanmadı. '}İkinci bir sipariş oluşturulmadı. Tahsilat yapmadan önce kayıtlı siparişi kontrol edin.</p>
+    {dropped && <p role="status">{dropped}</p>}
     <button type="button" className="go" onClick={() => done(existing.id)}>{existing.id ? 'Kayıtlı siparişi aç' : 'Siparişlere dön'}</button>
   </section>;
   return <section className="stack card order-entry" aria-busy={busy}>
@@ -162,14 +168,17 @@ export function OrderForm({ api, b, phone, remote, done }: { remote: boolean; ap
       setError('');
       setBusy(true);
       try {
-        const result = await api.post<{ id: string; duplicate: boolean }>(platform ? '/pull' : '/orders', {
+        const result = await api.post<{ id: string; duplicate: boolean; droppedNotes?: DroppedNote[] }>(platform ? '/pull' : '/orders', {
           clientOpId: op, orderType: type, items: cart, paymentChannel: pay, customerId: customer?.id,
           ...(manualOnline ? { confirmedOnlineKurus: subtotal } : {}),
           addressId: type === 'DELIVERY' ? customer?.addressId : undefined, courier: type === 'DELIVERY' ? courier : undefined,
           note, promisedLocal: f.get('time') || undefined, ...(platform ? { platform, externalId: f.get('external'), productCode: f.get('code') || undefined } : {}),
         });
-        if (result.duplicate) setExisting({ id: result.id, conflict: false });
-        else done(result.id);
+        const notice = droppedNotesText(result.droppedNotes) ?? undefined;
+        if (result.duplicate) {
+          setDropped(notice ?? null);
+          setExisting({ id: result.id, conflict: false });
+        } else done(result.id, notice);
       } catch (e) {
         setConfirmedOnline(false);
         setBusy(false);

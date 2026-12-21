@@ -20,7 +20,10 @@ import { Prisma } from '@prisma/client';
 import type { Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { noticeRecipients } from '../access/notice-access';
+import { effectiveCritical, loadBranchLevels } from './stock-branch-levels';
+import { applyLotMovement, LotInput } from './stock-lots';
 import { crossedBelowCritical, Dec, dec, formatQty, MAX_QUANTITY, MOVEMENT_TYPES, MovementType, roundQty, signFits, ZERO } from './stock';
+import { assertStockPeriodsOpen } from '../accounting/period-lock';
 
 export interface MovementInput {
   warehouseId: string;
@@ -40,6 +43,12 @@ export interface MovementInput {
   sourceId?: string | null;
   reasonCode?: string | null;
   note?: string | null;
+  /** Parti takipli üründe girişin partisi. */
+  lot?: LotInput | null;
+  /** Parti takipli üründe çıkışın önce düşeceği parti. */
+  lotId?: string | null;
+  /** Transfer girişinde kaynak depodaki ürün kartı (parti eşlemesi için). */
+  lotSourceProductId?: string | null;
 }
 
 export interface PostedMovement {
@@ -90,12 +99,18 @@ export class StockLedger {
     const [products, warehouses] = await Promise.all([
       tx.stockProduct.findMany({
         where: { id: { in: productIds } },
-        select: { id: true, name: true, businessId: true, unitId: true, criticalLevel: true, lastCost: true, unit: { select: { abbreviation: true } } },
+        select: { id: true, name: true, businessId: true, unitId: true, criticalLevel: true, lastCost: true, trackLots: true, unit: { select: { abbreviation: true } } },
       }),
       tx.stockWarehouse.findMany({ where: { id: { in: warehouseIds } }, select: { id: true, name: true, branchId: true, businessId: true } }),
     ]);
     const productOf = new Map(products.map((p) => [p.id, p]));
     const warehouseOf = new Map(warehouses.map((w) => [w.id, w]));
+    // Dönem kilidi: maliyet kapanışı yapılmış aya hareket yazılmaz. Satış ekranından
+    // gelen otomatik düşüm (SALE) geç gelse de alınır; kapanış tablosu donmuş kalır.
+    await assertStockPeriodsOpen(
+      tx,
+      inputs.filter((i) => i.sourceType !== 'SALE').map((i) => ({ businessId: warehouseOf.get(i.warehouseId)?.businessId ?? '', businessDate: i.businessDate })),
+    );
 
     const posted: (PostedMovement | null)[] = [];
     /** Şube + ürün başına bu işlemdeki net değişim. */
@@ -156,6 +171,21 @@ export class StockLedger {
         },
         select: { id: true },
       });
+      if (product.trackLots) {
+        await applyLotMovement(tx, {
+          accountId: actor.accountId,
+          movementId: row.id,
+          type: input.type,
+          warehouse,
+          productId: product.id,
+          delta,
+          sourceType: input.sourceType,
+          sourceId: input.sourceId,
+          lot: input.lot,
+          lotId: input.lotId,
+          lotSourceProductId: input.lotSourceProductId,
+        });
+      }
       posted.push({ id: row.id, warehouseId: warehouse.id, productId: product.id, quantity: delta, balanceAfter: updated.quantity });
       const key = `${warehouse.branchId}|${product.id}`;
       const cur = net.get(key);
@@ -164,14 +194,20 @@ export class StockLedger {
     }
 
     // Kritik seviye: şubenin bütün depolarındaki toplam, bu işlemden önce ve sonra.
+    // Eşik şubenin etkin seviyesidir (şubeye özel ezme ?? kart değeri; 0 izlemeyi kapatır).
     const crossings: CriticalCrossing[] = [];
-    for (const n of net.values()) {
+    const falling = [...net.values()].filter((n) => n.delta.isNegative());
+    const overrides = falling.length
+      ? await loadBranchLevels(tx, { productIds: [...new Set(falling.map((n) => n.productId))], branchIds: [...new Set(falling.map((n) => n.branchId))] })
+      : new Map();
+    for (const n of falling) {
       const product = productOf.get(n.productId)!;
-      if (!n.delta.isNegative() || !product.criticalLevel || !product.criticalLevel.gt(0)) continue;
+      const critical = effectiveCritical(overrides, n.branchId, n.productId, product);
+      if (!critical) continue;
       const sum = await tx.stockLevel.aggregate({ where: { productId: n.productId, warehouse: { branchId: n.branchId } }, _sum: { quantity: true } });
       const total = sum._sum.quantity ?? ZERO;
-      if (crossedBelowCritical(total.sub(n.delta), total, product.criticalLevel)) {
-        crossings.push({ branchId: n.branchId, productId: n.productId, productName: product.name, total, critical: product.criticalLevel, unit: product.unit.abbreviation });
+      if (crossedBelowCritical(total.sub(n.delta), total, critical)) {
+        crossings.push({ branchId: n.branchId, productId: n.productId, productName: product.name, total, critical, unit: product.unit.abbreviation });
       }
     }
     await this.notifyCritical(tx, actor.accountId, crossings);

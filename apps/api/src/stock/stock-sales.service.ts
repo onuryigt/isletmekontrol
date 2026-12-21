@@ -12,20 +12,24 @@
  * Fiş başına bir özet satırı (`stock_sale_syncs`) tutulur: hangi satırın
  * düşüldüğü, hangisinin reçetesiz kaldığı ya da yok sayıldığı.
  */
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { onCommit } from '../db/request-context';
 import { isModuleEnabled } from '../modules/module-state';
+import { PosEventsService } from '../pos/events.service';
 import { registerSalesHook } from '../sales/sales-hooks';
 import { Dec, valueOf, ZERO } from './stock';
 import { deductionDelta, RecipeShape, saleContentHash } from './stock-calc';
 import { actorName, assertSeesBusiness, dbDay, ensureWasteReasons, iso, requireAny, resolveRange, stockReportDay, todayIn, visibleBranches } from './stock-common';
 import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
 import { itemsConsumption, loadRecipeData, RecipeData, RecipeRow, toShape } from './stock-recipe-data';
+import { branchesNeedingLotSync, lotBlockedShortfall, syncLotBlocks } from './stock-lot-blocks';
 import { BackfillDto, SaleSettingsDto, SaleSyncQueryDto } from './stock2.dto';
+import { USAGE_DEVIATION_DEFAULT } from './stock-reports.service';
 
 const SALE_ACTOR_NAME = 'Satıştan düşüm';
 const CHUNK = 400;
@@ -97,6 +101,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly db: PrismaService,
     private readonly ledger: StockLedger,
+    @Optional() private readonly events?: PosEventsService,
   ) {}
 
   onModuleInit() {
@@ -314,6 +319,8 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
     const posted = await this.postedOf(tx, work.map((s) => s.id));
     const postedWaste = await this.postedOf(tx, work.map((s) => s.id), WASTE_SOURCE);
     const actor: LedgerActor = { accountId, userId: null, name: SALE_ACTOR_NAME };
+    // Parti engeli: düşümün dokunduğu satış deposu × ürünler.
+    const touched = new Map<string, Set<string>>();
 
     for (const sale of work) {
       const setting = settingOf.get(sale.businessId)!;
@@ -333,6 +340,9 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
       let insufficient = 0;
       if (warehouseId) {
         const delta = deductionDelta(t.consumption, here);
+        const seen = touched.get(warehouseId) ?? new Set<string>();
+        for (const [productId, q] of delta) if (!q.isZero()) seen.add(productId);
+        touched.set(warehouseId, seen);
         const outgoing = [...delta].filter(([, q]) => q.isNegative());
         const levels = !setting.allowNegative && outgoing.length ? await tx.stockLevel.findMany({ where: { warehouseId, productId: { in: outgoing.map(([p]) => p) } }, select: { productId: true, quantity: true } }) : [];
         const levelOf = new Map(levels.map((l) => [l.productId, l.quantity]));
@@ -345,6 +355,9 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
           inputs.push({ warehouseId, productId, type: q.isNegative() ? 'SALE' : 'SALE_REVERSAL', quantity: q, businessDate: day, sourceType: 'SALE', sourceId: sale.id, note: sale.receiptNo ? `Fiş ${sale.receiptNo}` : null });
         }
         insufficient = short.size;
+        // Geri çağrılan / karantinadaki parti düşülünce kullanılabilir stoğu yetmeyen hammadde (düşüm engelli partiden yapılmaz).
+        const lotBlocked = (await lotBlockedShortfall(tx, warehouseId, outgoing.filter(([p]) => !short.has(p)))).map((id) => data.products.get(id)?.name ?? '').filter(Boolean);
+        if (lotBlocked.length) t.lines.push({ name: `Parti engeli, kullanılabilir stok yetmedi: ${lotBlocked.join(', ')}`.slice(0, 200), key: null, quantity: 0, status: 'INSUFFICIENT' });
         if (short.size) {
           // Stoğu yetmeyen kartı kullanan satırlar "stok yetersiz" olarak işaretlenir.
           const names = [...short].map((id) => data.products.get(id)?.name ?? '').filter(Boolean);
@@ -394,6 +407,12 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
       if (status === 'NO_RECIPE') result.noRecipe++;
       if (status === 'REVERSED') result.reversed++;
     }
+    // Düşüm engelli parti dışında kullanılabilir stoğu bitirdiyse ürün satış ekranında "tükendi" olur (ya da iade açar).
+    const syncBranches = await branchesNeedingLotSync(tx, touched);
+    if (syncBranches.length) {
+      const blocks = await syncLotBlocks(tx, accountId, { branchIds: syncBranches });
+      if (blocks.changedBranchIds.length) onCommit(() => this.events?.publish(blocks.changedBranchIds, { type: 'menu' }));
+    }
     return result;
   }
 
@@ -407,6 +426,8 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
       allowNegative: s?.allowNegative ?? true,
       restockReturns: s?.restockReturns ?? false,
       deductSince: s?.deductSince ? iso(s.deductSince) : null,
+      recountAmount: (s as { recountAmount?: number | null } | null)?.recountAmount ?? null,
+      usageDeviationAlert: s ? ((s as { usageDeviationAlert?: number | null }).usageDeviationAlert ?? null) : USAGE_DEVIATION_DEFAULT,
       updatedByName: s?.updatedByName ?? null,
       updatedAt: s?.updatedAt ?? null,
     };
@@ -441,6 +462,8 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         allowNegative: dto.allowNegative,
         restockReturns: dto.restockReturns,
         deductSince: since ? dbDay(since) : null,
+        recountAmount: dto.recountAmount === undefined ? (before?.recountAmount ?? null) : dto.recountAmount,
+        usageDeviationAlert: dto.usageDeviationAlert === undefined ? (before ? before.usageDeviationAlert : USAGE_DEVIATION_DEFAULT) : dto.usageDeviationAlert,
         updatedById: access.userId,
         updatedByName: name,
       };

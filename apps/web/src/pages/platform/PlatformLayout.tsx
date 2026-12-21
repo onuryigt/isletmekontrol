@@ -18,6 +18,7 @@ import PointOfSaleOutlined from '@mui/icons-material/PointOfSaleOutlined';
 import ReceiptLongOutlined from '@mui/icons-material/ReceiptLongOutlined';
 import StorefrontOutlined from '@mui/icons-material/StorefrontOutlined';
 import SupportAgentOutlined from '@mui/icons-material/SupportAgentOutlined';
+import LightbulbOutlined from '@mui/icons-material/LightbulbOutlined';
 import { Alert, Box, Button, Stack } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link as RouterLink, matchPath, Outlet, useLocation } from 'react-router-dom';
@@ -43,6 +44,7 @@ const NAV: {
   { to: adminPath('/faturalar'), label: 'Faturalar', icon: ReceiptLongOutlined, roles: ['ADMIN', 'OPERATIONS'] },
   { to: adminPath('/epostalar'), label: 'E-postalar', icon: MailOutline, roles: ['ADMIN', 'OPERATIONS'] },
   { to: adminPath('/destek'), label: 'Destek', icon: SupportAgentOutlined, roles: ['ADMIN', 'SUPPORT'], detail: true },
+  { to: adminPath('/oneriler'), label: 'Öneriler', icon: LightbulbOutlined, roles: ['ADMIN', 'SUPPORT'] },
   { to: adminPath('/tanilama'), label: 'Sistem ve hatalar', icon: MonitorHeartOutlined, roles: ['ADMIN', 'SUPPORT'] },
   { to: adminPath('/guncellemeler'), label: 'Kasa güncellemeleri', icon: PointOfSaleOutlined, roles: ['ADMIN', 'SUPPORT'] },
   { to: adminPath('/ayarlar'), label: 'Genel ayarlar', icon: TuneOutlined, roles: ['ADMIN'] },

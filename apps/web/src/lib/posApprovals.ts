@@ -9,6 +9,7 @@ import type { PosStaffRow } from './pos';
 import { financeQs } from './finance';
 import type { ApprovalActionKey } from './posOps';
 import { useSession } from './session';
+import { numberFormat, t, tx } from '../i18n';
 
 // ---- Onay geçmişi ----
 
@@ -147,31 +148,31 @@ export function usePosStaffOf(branchIds: string[]) {
 
 /** Süzgeçteki işlem seçenekleri (sunucudaki etiketlerle aynı). */
 export const APPROVAL_ACTION_OPTIONS: { value: string; label: string }[] = [
-  { value: 'LINE_VOID', label: 'Kalem iptali' },
-  { value: 'TICKET_CANCEL', label: 'Adisyon iptali' },
-  { value: 'TREAT', label: 'İkram' },
-  { value: 'PRICE_DROP', label: 'Fiyat düşürme' },
-  { value: 'PRICE_INCREASE', label: 'Fiyat artırma' },
-  { value: 'WASTE', label: 'Zayi' },
-  { value: 'DISCOUNT', label: 'İndirim' },
-  { value: 'PAYMENT_DELETE', label: 'Ödeme silme' },
-  { value: 'REFUND', label: 'İade' },
-  { value: 'MOVE_TABLE', label: 'Masa taşıma' },
-  { value: 'MERGE', label: 'Birleştirme' },
-  { value: 'MOVE_LINES', label: 'Ürün taşıma' },
+  { value: 'LINE_VOID', label: tx('Kalem iptali') },
+  { value: 'TICKET_CANCEL', label: tx('Adisyon iptali') },
+  { value: 'TREAT', label: tx('İkram') },
+  { value: 'PRICE_DROP', label: tx('Fiyat düşürme') },
+  { value: 'PRICE_INCREASE', label: tx('Fiyat artırma') },
+  { value: 'WASTE', label: tx('Zayi') },
+  { value: 'DISCOUNT', label: tx('İndirim') },
+  { value: 'PAYMENT_DELETE', label: tx('Ödeme silme') },
+  { value: 'REFUND', label: tx('İade') },
+  { value: 'MOVE_TABLE', label: tx('Masa taşıma') },
+  { value: 'MERGE', label: tx('Birleştirme') },
+  { value: 'MOVE_LINES', label: tx('Ürün taşıma') },
 ];
 
-export const APPROVAL_STATUS_LABEL: Record<ApprovalStatus, string> = { APPROVED: 'Onaylandı', PIN_FAILED: "PIN hatalı" };
+export const APPROVAL_STATUS_LABEL: Record<ApprovalStatus, string> = { APPROVED: tx('Onaylandı'), PIN_FAILED: tx('PIN hatalı') };
 
-export const DAY_KIND_LABEL: Record<ApprovalDayKind, string> = { VOID: 'İptal', WASTE: 'Zayi', TREAT: 'İkram' };
+export const DAY_KIND_LABEL: Record<ApprovalDayKind, string> = { VOID: tx('İptal|sayı'), WASTE: tx('Zayi'), TREAT: tx('İkram') };
 
 /** Karar süresi: "8,4 sn", "2 dk 5 sn". */
 export function decisionText(seconds: number | null): string {
   if (seconds === null || seconds === undefined) return '—';
-  if (seconds < 60) return `${seconds.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} sn`;
+  if (seconds < 60) return t('{n} sn', { n: numberFormat({ maximumFractionDigits: 1 }).format(seconds) });
   const m = Math.floor(seconds / 60);
   const s = Math.round(seconds - m * 60);
-  return s ? `${m} dk ${s} sn` : `${m} dk`;
+  return s ? t('{m} dk {s} sn', { m, s }) : t('{n} dk', { n: m });
 }
 
 // ---- Şube kuralları ve önizleme ----

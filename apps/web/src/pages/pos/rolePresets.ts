@@ -8,7 +8,7 @@ const presets: [string, string[]][] = [
   ['Garson', ['POS_SELL', 'POS_MOVE_TABLE', 'POS_MOVE_LINES']],
   ['Muhasebe Denetçisi', ['FINANCE_VIEW', 'SALES_VIEW', 'POS_REPORTS_VIEW']],
   ['Stok Denetçisi', ['STOCK_VIEW']],
-  ['Kasiyer', ['POS_SELL', 'POS_TAKE_PAYMENT']],
+  ['Kasiyer', ['POS_SELL', 'POS_TAKE_PAYMENT', 'POS_REPRINT']],
   ['Mesai', ['ATTENDANCE_SELF', 'ATTENDANCE_VIEW', 'SHIFT_VIEW']],
 ];
 

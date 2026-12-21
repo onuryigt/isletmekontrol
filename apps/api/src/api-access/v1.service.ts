@@ -24,6 +24,7 @@ import { notifySuspicious } from '../sales/sale-alerts.service';
 import { existingIds, upsert } from '../sales/sales-writer';
 import { V1BranchQueryDto, V1PageQueryDto, V1RangeQueryDto, V1StaffQueryDto } from './api-access.dto';
 import { ApiKeyContext, assertBranchInScope } from './api-key.guard';
+import { effectiveLevels, levelKey, loadBranchLevels } from '../stock/stock-branch-levels';
 
 export const V1_MAX_RANGE_DAYS = 93;
 export const V1_DEFAULT_LIMIT = 100;
@@ -369,12 +370,16 @@ export class DataApiService {
           quantity: true,
           updatedAt: true,
           warehouse: { select: { id: true, name: true, branchId: true } },
-          product: { select: { id: true, code: true, name: true, archivedAt: true, criticalLevel: true, unit: { select: { abbreviation: true } } } },
+          product: { select: { id: true, code: true, name: true, archivedAt: true, criticalLevel: true, maxLevel: true, unit: { select: { abbreviation: true } } } },
         },
       });
       const p = page(rows, limit);
+      // Kritik seviye şubenin etkin eşiğidir (şube ezmesi ?? kart değeri; 0 izlenmiyor).
+      const overrides = await loadBranchLevels(tx, { productIds: [...new Set(p.items.map((l) => l.product.id))], branchIds: [...new Set(p.items.map((l) => l.warehouse.branchId))] });
       return {
-        items: p.items.map((l) => ({
+        items: p.items.map((l) => {
+          const eff = effectiveLevels({ criticalLevel: l.product.criticalLevel, maxLevel: l.product.maxLevel }, overrides.get(levelKey(l.warehouse.branchId, l.product.id)));
+          return {
           id: l.id,
           branchId: l.warehouse.branchId,
           warehouseId: l.warehouse.id,
@@ -385,9 +390,13 @@ export class DataApiService {
           productArchived: !!l.product.archivedAt,
           quantity: l.quantity.toString(),
           unit: l.product.unit.abbreviation,
-          criticalLevel: l.product.criticalLevel?.toString() ?? null,
+          criticalLevel: eff.critical?.toString() ?? null,
+          criticalLevelSource: eff.criticalSource,
+          cardCriticalLevel: l.product.criticalLevel?.toString() ?? null,
+          maxLevel: eff.max?.toString() ?? null,
           updatedAt: l.updatedAt,
-        })),
+          };
+        }),
         nextCursor: p.nextCursor,
       };
     });

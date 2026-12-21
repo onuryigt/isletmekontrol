@@ -40,8 +40,11 @@ import { can, isOwner } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBusinesses, useKiosks, useMembers } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { BranchQuietDialog } from './BranchQuietDialog';
+import { BusinessModelDialog } from './BusinessModelSwitch';
+import { hasBranches } from '../../lib/businessModel';
 import { WorkingHoursDialog } from './settings/WorkingHoursDialog';
 import { arrangeBranches, BRANCH_SORTS, branchReadiness, countDone, readinessPct, type BranchSort, type ReadinessCheck } from './branchInsights';
+import { t as translate } from '../../i18n';
 
 /** Şube sınırına takılınca sahibe abonelik bağlantısı gösterir; diğer hatalar olduğu gibi. */
 export function BranchError({ error, owner }: { error: unknown; owner: boolean }) {
@@ -53,7 +56,7 @@ export function BranchError({ error, owner }: { error: unknown; owner: boolean }
         action={
           owner ? (
             <Button color="inherit" size="small" component={RouterLink} to="/panel/abonelik">
-              Aboneliğe git
+              {translate('Aboneliğe git')}
             </Button>
           ) : undefined
         }
@@ -76,16 +79,16 @@ export function parseCoord(v: string): number | null | 'invalid' {
 
 export function validateBranch(f: Form) {
   const errors: Partial<Record<keyof Form, string>> = {};
-  if (!f.businessId) errors.businessId = 'İşletme seçin.';
-  if (f.name.trim().length < 2) errors.name = 'Şube adını yazın.';
+  if (!f.businessId) errors.businessId = translate('İşletme seçin.');
+  if (f.name.trim().length < 2) errors.name = translate('Şube adını yazın.');
   const lat = parseCoord(f.latitude);
   const lng = parseCoord(f.longitude);
-  if (lat === 'invalid' || (typeof lat === 'number' && Math.abs(lat) > 90)) errors.latitude = 'Enlem -90 ile 90 arasında olmalı.';
-  if (lng === 'invalid' || (typeof lng === 'number' && Math.abs(lng) > 180)) errors.longitude = 'Boylam -180 ile 180 arasında olmalı.';
-  if ((lat === null) !== (lng === null)) errors.longitude = 'Enlem ve boylamı birlikte girin.';
+  if (lat === 'invalid' || (typeof lat === 'number' && Math.abs(lat) > 90)) errors.latitude = translate('Enlem -90 ile 90 arasında olmalı.');
+  if (lng === 'invalid' || (typeof lng === 'number' && Math.abs(lng) > 180)) errors.longitude = translate('Boylam -180 ile 180 arasında olmalı.');
+  if ((lat === null) !== (lng === null)) errors.longitude = translate('Enlem ve boylamı birlikte girin.');
   if (f.geofenceRadiusM.trim()) {
     const r = Number(f.geofenceRadiusM);
-    if (!Number.isInteger(r) || r < 10 || r > 5000) errors.geofenceRadiusM = '10 ile 5000 metre arasında bir tam sayı olmalı.';
+    if (!Number.isInteger(r) || r < 10 || r > 5000) errors.geofenceRadiusM = translate('10 ile 5000 metre arasında bir tam sayı olmalı.');
   }
   return errors;
 }
@@ -125,6 +128,10 @@ export function BranchesPage() {
   const owner = isOwner(access);
   const canCreate = can(access, 'BRANCH_CREATE');
   const canUpdate = can(access, 'BRANCH_UPDATE');
+  // Tek işletmede ikinci şube: önce çok şubeliye geçiş onayı, sonra şube formu.
+  const single = !hasBranches(access);
+  const [switching, setSwitching] = useState(false);
+  const toMulti = useAccountMutation((a) => a.put('/account/business-model', { businessModel: 'MULTI_BRANCH', expected: 'SINGLE' }), ['access']);
   const bizName = (id: string) => businesses.data?.find((b) => b.id === id)?.name;
   // Hazırlık maddeleri: yetki ya da modül yoksa o kaynak hiç sorulmaz, madde de gösterilmez.
   const members = useMembers(can(access, 'MEMBER_VIEW'));
@@ -162,19 +169,33 @@ export function BranchesPage() {
   return (
     <>
       <PageHeader
-        title="Şubeler"
-        subtitle="Adres ve konum, personelin giriş-çıkışında kullanılacak."
+        title={translate('Şubeler')}
+        subtitle={translate('Adres ve konum, personelin giriş-çıkışında kullanılacak.')}
         action={
           canCreate && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-              Şube ekle
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => (single ? setSwitching(true) : setEditing('new'))}>
+              {translate('Şube ekle')}
             </Button>
           )
         }
       />
+      {switching && (
+        <BusinessModelDialog
+          to="MULTI_BRANCH"
+          busy={toMulti.isPending}
+          error={toMulti.error}
+          onClose={() => { setSwitching(false); toMulti.reset(); }}
+          onConfirm={() => {
+            const next = () => { setSwitching(false); setEditing('new'); };
+            // Sahip türü hemen çevirir; diğer yetkililerde şube kaydedilince sunucu çevirir.
+            if (owner) toMulti.mutate(undefined, { onSuccess: next });
+            else next();
+          }}
+        />
+      )}
       {(businesses.data?.length ?? 0) > 1 && (
-        <TextField select label="İşletme" value={filter} onChange={(e) => setFilter(e.target.value)} sx={{ mb: 2, maxWidth: 320 }}>
-          <MenuItem value="">Bütün işletmeler</MenuItem>
+        <TextField select label={translate('İşletme')} value={filter} onChange={(e) => setFilter(e.target.value)} sx={{ mb: 2, maxWidth: 320 }}>
+          <MenuItem value="">{translate('Bütün işletmeler')}</MenuItem>
           {businesses.data!.map((b) => (
             <MenuItem key={b.id} value={b.id}>
               {b.name}
@@ -185,9 +206,9 @@ export function BranchesPage() {
       <ErrorAlert error={branches.error} />
       {rows.length > 0 && <BranchTiles rows={rows} businesses={new Set(rows.map((r) => r.branch.businessId)).size} />}
       {rows.length > 3 && (
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }}>
-          <TextField size="small" label="Şube ara" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
-          <TextField size="small" select label="Sırala" value={sort} onChange={(e) => setSort(e.target.value as BranchSort)} sx={{ minWidth: 200 }}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} data-tour="c-sube-ara">
+          <TextField size="small" label={translate('Şube ara')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
+          <TextField size="small" select label={translate('Sırala')} value={sort} onChange={(e) => setSort(e.target.value as BranchSort)} sx={{ minWidth: 200 }}>
             {BRANCH_SORTS.map((o) => (
               <MenuItem key={o.value} value={o.value}>
                 {o.label}
@@ -199,11 +220,11 @@ export function BranchesPage() {
       {branches.isPending ? (
         <Loading />
       ) : rows.length === 0 ? (
-        <EmptyState title="Şube yok" text={canCreate ? 'İlk şubenizi ekleyin.' : undefined} />
+        <EmptyState title={translate('Şube yok')} text={canCreate ? translate('İlk şubenizi ekleyin.') : undefined} />
       ) : list.length === 0 ? (
-        <EmptyState title="Eşleşen şube yok" text="Aramayı değiştirin." />
+        <EmptyState title={translate('Eşleşen şube yok')} text={translate('Aramayı değiştirin.')} />
       ) : (
-        <Grid container spacing={2}>
+        <Grid container spacing={2} data-tour="c-sube-kartlar">
           {list.map(({ branch: b, checks, pct }) => (
             <Grid key={b.id} size={{ xs: 12, sm: 6, lg: 4 }}>
               <Card sx={{ height: '100%' }}>
@@ -221,23 +242,23 @@ export function BranchesPage() {
                     </div>
                     {canUpdate && (
                       <Stack direction="row">
-                        <Tooltip title="Düzenle">
-                          <IconButton size="small" onClick={() => setEditing(b)} aria-label={`${b.name} düzenle`}>
+                        <Tooltip title={translate('Düzenle')}>
+                          <IconButton size="small" onClick={() => setEditing(b)} aria-label={translate('{name} düzenle', { name: b.name })}>
                             <EditIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
-                        <Tooltip title="Çalışma saatleri">
-                          <IconButton size="small" onClick={() => setHoursOf(b.id)} aria-label={`${b.name} çalışma saatleri`}>
+                        <Tooltip title={translate('Çalışma saatleri|şube')}>
+                          <IconButton size="small" onClick={() => setHoursOf(b.id)} aria-label={translate('{name} çalışma saatleri', { name: b.name })}>
                             <HoursIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
-                        <Tooltip title="Sessiz saatler">
-                          <IconButton size="small" onClick={() => setQuiet(b)} aria-label={`${b.name} sessiz saatler`}>
+                        <Tooltip title={translate('Sessiz saatler')}>
+                          <IconButton size="small" onClick={() => setQuiet(b)} aria-label={translate('{name} sessiz saatler', { name: b.name })}>
                             <QuietIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
-                        <Tooltip title="Arşivle">
-                          <IconButton size="small" onClick={() => setArchiving(b)} aria-label={`${b.name} arşivle`}>
+                        <Tooltip title={translate('Arşivle')}>
+                          <IconButton size="small" onClick={() => setArchiving(b)} aria-label={translate('{name} arşivle', { name: b.name })}>
                             <ArchiveIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
@@ -247,8 +268,8 @@ export function BranchesPage() {
                   <Stack direction="row" spacing={1} alignItems="flex-start" sx={{ mt: 1.5 }}>
                     <PlaceIcon fontSize="small" color={b.address ? 'action' : 'disabled'} />
                     <Typography variant="body2" color={b.address ? 'text.primary' : 'text.secondary'}>
-                      {b.address ?? 'Adres girilmedi'}
-                      {b.latitude != null && b.geofenceRadiusM ? ` · ${b.geofenceRadiusM} m çember` : ''}
+                      {b.address ?? translate('Adres girilmedi')}
+                      {b.latitude != null && b.geofenceRadiusM ? ` · ${translate('{metre} m çember', { metre: b.geofenceRadiusM })}` : ''}
                     </Typography>
                   </Stack>
                   <Readiness name={b.name} checks={checks} pct={pct} onLocate={canUpdate ? () => setEditing(b) : undefined} />
@@ -261,7 +282,7 @@ export function BranchesPage() {
       {canUpdate && (
         <Stack sx={{ mt: 3 }} spacing={1.5}>
           <Button sx={{ alignSelf: 'flex-start' }} onClick={() => setShowArchived(!showArchived)}>
-            {showArchived ? 'Arşivi gizle' : 'Arşivdeki şubeler'}
+            {showArchived ? translate('Arşivi gizle') : translate('Arşivdeki şubeler')}
           </Button>
           {showArchived && (
             <>
@@ -269,7 +290,7 @@ export function BranchesPage() {
               {archived.isPending ? (
                 <Loading />
               ) : (archived.data ?? []).length === 0 ? (
-                <Typography color="text.secondary">Arşivde şube yok.</Typography>
+                <Typography color="text.secondary">{translate('Arşivde şube yok.')}</Typography>
               ) : (
                 archived.data!.map((b) => (
                   <Card key={b.id} variant="outlined">
@@ -279,7 +300,7 @@ export function BranchesPage() {
                         {bizName(b.businessId) ? ` · ${bizName(b.businessId)}` : ''}
                       </Typography>
                       <Button startIcon={<UnarchiveIcon />} disabled={restore.isPending} onClick={() => restore.mutate(b.id)}>
-                        Geri aç
+                        {translate('Geri aç')}
                       </Button>
                     </CardContent>
                   </Card>
@@ -291,9 +312,9 @@ export function BranchesPage() {
       )}
       <ConfirmDialog
         open={!!archiving}
-        title="Şubeyi arşivle"
-        text={`${archiving?.name ?? ''} arşive alınacak. Kayıtları silinmez; şube listelerde görünmez ve şube sınırına sayılmaz. İstediğiniz zaman geri açabilirsiniz.`}
-        confirmLabel="Arşivle"
+        title={translate('Şubeyi arşivle')}
+        text={translate('{sube} arşive alınacak. Kayıtları silinmez; şube listelerde görünmez ve şube sınırına sayılmaz. İstediğiniz zaman geri açabilirsiniz.', { sube: archiving?.name ?? '' })}
+        confirmLabel={translate('Arşivle')}
         busy={archive.isPending}
         error={archive.error}
         onConfirm={() => archive.mutate(archiving!.id, { onSuccess: () => setArchiving(null) })}
@@ -322,18 +343,18 @@ function BranchTiles({ rows, businesses }: { rows: { checks: ReadinessCheck[]; p
   const all = rows.map((r) => r.checks);
   const ready = rows.filter((r) => r.pct === 100).length;
   const tiles: { label: string; key: ReadinessCheck['key']; note: string }[] = [
-    { label: 'Konumla giriş-çıkış', key: 'location', note: 'konumu ve çemberi tanımlı şube' },
-    { label: 'Personeli olan', key: 'staff', note: 'en az bir kişinin bağlı olduğu şube' },
-    { label: 'Satış verisi gelen', key: 'sales', note: 'kasadan ya da dosyadan satış gelen şube' },
+    { label: translate('Konumla giriş-çıkış'), key: 'location', note: translate('konumu ve çemberi tanımlı şube') },
+    { label: translate('Personeli olan'), key: 'staff', note: translate('en az bir kişinin bağlı olduğu şube') },
+    { label: translate('Satış verisi gelen'), key: 'sales', note: translate('kasadan ya da dosyadan satış gelen şube') },
   ];
   return (
     <Grid container spacing={1.5} sx={{ mb: 2 }}>
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile
-          label="Şube"
+          label={translate('Şube')}
           value={rows.length}
           trend={ready < rows.length ? 'bad' : 'good'}
-          note={`${businesses > 1 ? `${businesses} işletmede · ` : ''}${ready === rows.length ? 'hepsi hazır' : `${rows.length - ready} şubede eksik var`}`}
+          note={`${businesses > 1 ? `${translate('{n} işletmede', { n: businesses })} · ` : ''}${ready === rows.length ? translate('hepsi hazır') : translate('{n} şubede eksik var', { n: rows.length - ready })}`}
         />
       </Grid>
       {tiles.map((t) => {
@@ -355,14 +376,14 @@ function Readiness({ name, checks, pct, onLocate }: { name: string; checks: Read
     <Box sx={{ mt: 2 }}>
       <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.5 }}>
         <Typography variant="body2" fontWeight={600}>
-          Hazırlık
+          {translate('Hazırlık')}
         </Typography>
         <Typography variant="body2" color="text.secondary">
           %{pct}
         </Typography>
       </Stack>
-      <Meter value={pct} max={100} label={`${name} hazırlık`} height={6} />
-      <Box component="ul" aria-label={`${name} hazırlık maddeleri`} sx={{ listStyle: 'none', m: 0, p: 0, mt: 1.25 }}>
+      <Meter value={pct} max={100} label={translate('{name} hazırlık', { name })} height={6} />
+      <Box component="ul" aria-label={translate('{name} hazırlık maddeleri', { name })} sx={{ listStyle: 'none', m: 0, p: 0, mt: 1.25 }}>
         {checks.map((c) => (
           <Box component="li" key={c.key} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, py: 0.4 }}>
             {c.done ? <DoneIcon fontSize="small" color="success" /> : <TodoIcon fontSize="small" color="disabled" />}
@@ -376,12 +397,12 @@ function Readiness({ name, checks, pct, onLocate }: { name: string; checks: Read
             </Typography>
             {!c.done && c.key === 'location' && onLocate && (
               <Link component="button" type="button" variant="body2" onClick={onLocate}>
-                Konum ekle
+                {translate('Konum ekle')}
               </Link>
             )}
             {!c.done && c.link && (
               <Link component={RouterLink} to={c.link} variant="body2">
-                Aç
+                {translate('Aç')}
               </Link>
             )}
           </Box>
@@ -410,19 +431,19 @@ function BranchDialog({ branch, businesses, defaultBusinessId, owner, onClose }:
   const show = (k: keyof Form) => (touched ? errors[k] : undefined);
   const save = useAccountMutation<Form>(
     (api, form) => (branch ? api.patch(`/branches/${branch.id}`, branchBody(form, true)) : api.post('/branches', branchBody(form, false))),
-    ['branches'],
+    ['branches', 'access'],
   );
   const set = (k: keyof Form) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   function fillMyLocation() {
     setGeoError('');
     if (!('geolocation' in navigator)) {
-      setGeoError('Tarayıcınız konum vermiyor.');
+      setGeoError(translate('Tarayıcınız konum vermiyor.'));
       return;
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => setF((cur) => ({ ...cur, latitude: pos.coords.latitude.toFixed(6), longitude: pos.coords.longitude.toFixed(6) })),
-      () => setGeoError('Konum alınamadı. Tarayıcının konum iznini kontrol edin.'),
+      () => setGeoError(translate('Konum alınamadı. Tarayıcının konum iznini kontrol edin.')),
       { enableHighAccuracy: true, timeout: 10_000 },
     );
   }
@@ -437,12 +458,12 @@ function BranchDialog({ branch, businesses, defaultBusinessId, owner, onClose }:
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{branch ? 'Şubeyi düzenle' : 'Yeni şube'}</DialogTitle>
+        <DialogTitle>{branch ? translate('Şubeyi düzenle') : translate('Yeni şube')}</DialogTitle>
         <DialogContent>
           <BranchError error={save.error} owner={owner} />
           <Stack spacing={2} sx={{ pt: 1 }}>
             {!branch && (
-              <TextField select label="İşletme" value={f.businessId} onChange={set('businessId')} error={!!show('businessId')} helperText={show('businessId')}>
+              <TextField select label={translate('İşletme')} value={f.businessId} onChange={set('businessId')} error={!!show('businessId')} helperText={show('businessId')}>
                 {businesses.map((b) => (
                   <MenuItem key={b.id} value={b.id}>
                     {b.name}
@@ -450,31 +471,31 @@ function BranchDialog({ branch, businesses, defaultBusinessId, owner, onClose }:
                 ))}
               </TextField>
             )}
-            <TextField label="Şube adı" value={f.name} onChange={set('name')} error={!!show('name')} helperText={show('name')} autoFocus />
-            <TextField label="Adres" value={f.address} onChange={set('address')} multiline minRows={2} />
+            <TextField label={translate('Şube adı')} value={f.name} onChange={set('name')} error={!!show('name')} helperText={show('name')} autoFocus />
+            <TextField label={translate('Adres')} value={f.address} onChange={set('address')} multiline minRows={2} />
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField label="Enlem" value={f.latitude} onChange={set('latitude')} error={!!show('latitude')} helperText={show('latitude')} inputProps={{ inputMode: 'decimal' }} />
-              <TextField label="Boylam" value={f.longitude} onChange={set('longitude')} error={!!show('longitude')} helperText={show('longitude')} inputProps={{ inputMode: 'decimal' }} />
+              <TextField label={translate('Enlem')} value={f.latitude} onChange={set('latitude')} error={!!show('latitude')} helperText={show('latitude')} inputProps={{ inputMode: 'decimal' }} />
+              <TextField label={translate('Boylam')} value={f.longitude} onChange={set('longitude')} error={!!show('longitude')} helperText={show('longitude')} inputProps={{ inputMode: 'decimal' }} />
             </Stack>
             <Button startIcon={<MyLocationIcon />} onClick={fillMyLocation} sx={{ alignSelf: 'flex-start' }}>
-              Şu anki konumumu kullan
+              {translate('Şu anki konumumu kullan')}
             </Button>
             {geoError && <Alert severity="warning">{geoError}</Alert>}
             <TextField
-              label="Giriş-çıkış çemberi"
+              label={translate('Giriş-çıkış çemberi')}
               value={f.geofenceRadiusM}
               onChange={set('geofenceRadiusM')}
               error={!!show('geofenceRadiusM')}
-              helperText={show('geofenceRadiusM') ?? 'Personel bu mesafe içindeyse giriş-çıkış yapabilecek.'}
-              InputProps={{ endAdornment: <InputAdornment position="end">metre</InputAdornment> }}
+              helperText={show('geofenceRadiusM') ?? translate('Personel bu mesafe içindeyse giriş-çıkış yapabilecek.')}
+              InputProps={{ endAdornment: <InputAdornment position="end">{translate('metre')}</InputAdornment> }}
               inputProps={{ inputMode: 'numeric' }}
             />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
-            Kaydet
+            {translate('Kaydet')}
           </Button>
         </DialogActions>
       </form>

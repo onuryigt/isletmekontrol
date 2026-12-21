@@ -12,7 +12,14 @@ import request from 'supertest';
 import { ApiAccessScheduler } from '../src/api-access/api-access.scheduler';
 import { API_RATE_LIMITER, ApiUsageRecorder } from '../src/api-access/api-key.guard';
 import type { RateLimiter } from '../src/common/rate-limit';
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { as, createTestApp, signup as baseSignup, setBusinessModel, SignedUp, testEnv, uniqueEmail } from './helpers';
+
+// Şube ayarları tek işletmeli hesapta kapalı; bu testler çok şubeli hesapla çalışır.
+const signup = async (...args: Parameters<typeof baseSignup>) => {
+  const who = await baseSignup(...args);
+  await setBusinessModel(who.accountId, 'MULTI_BRANCH');
+  return who;
+};
 
 const DAY = 86_400_000;
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -171,6 +178,18 @@ describe("veri API'si", () => {
     expect(stock.body).toMatchObject({ code: 'MODULE_DISABLED', module: 'STOCK' });
     await api(A).put('/modules/STOCK').send({ enabled: true }).expect(200);
     await v1(readKey, 'get', '/stock/levels').expect(200);
+    // Kritik seviye şube eşiğiyle döner (kart eşiği ayrıca verilir).
+    const units = (await api(A).get('/stock/units').expect(200)).body.items;
+    const kg = units.find((u: any) => u.abbreviation === 'kg').id;
+    const cat = (await api(A).post('/stock/categories').send({ businessId: A.businessId, name: 'Dış uç' }).expect(201)).body.id;
+    const p = (await api(A).post('/stock/products').send({ businessId: A.businessId, categoryId: cat, name: 'Kritik un', unitId: kg, criticalLevel: 5 }).expect(201)).body.id;
+    const wh = (await api(A).get('/stock/warehouses').expect(200)).body.items.find((w: any) => w.branchId === A.branchId && w.isSales).id;
+    await api(A).post('/stock/entries').send({ warehouseId: wh, lines: [{ productId: p, quantity: 3, unitId: kg, unitPrice: 1_000 }] }).expect(201);
+    const card = (await v1(readKey, 'get', '/stock/levels').expect(200)).body.items.find((r: any) => r.product?.id === p || r.productId === p);
+    expect(card).toMatchObject({ criticalLevel: '5', criticalLevelSource: 'CARD', cardCriticalLevel: '5' });
+    await api(A).put(`/stock/products/${p}/branch-levels`).send({ levels: [{ branchId: A.branchId, criticalLevel: 2 }] }).expect(200);
+    const branch = (await v1(readKey, 'get', '/stock/levels').expect(200)).body.items.find((r: any) => r.product?.id === p || r.productId === p);
+    expect(branch).toMatchObject({ criticalLevel: '2', criticalLevelSource: 'BRANCH', cardCriticalLevel: '5' });
   });
 
   it('satış özeti ve fişler kasadan gelen veriyi döner', async () => {
@@ -280,6 +299,29 @@ describe("veri API'si", () => {
     await flush();
     const r = await db.query("SELECT count(*)::int AS n FROM api_request_logs WHERE key_id = $1 AND reason = 'RATE_LIMIT'", [writeKeyId]);
     expect(r.rows[0].n).toBe(1);
+  });
+
+  it('anahtarın günlük tavanı dolunca 429 DAILY_LIMIT; tavan kaldırılınca açılır, değişiklik denetim kaydına düşer', async () => {
+    const k = await api(A).post('/api-access/keys').send({ name: 'Tavanlı', scope: 'READ', dailyLimit: 2 }).expect(201);
+    await api(A).post('/api-access/keys').send({ name: 'Bozuk', scope: 'READ', dailyLimit: 0 }).expect(400);
+    await v1(k.body.key, 'get', '/me').expect(200);
+    await flush();
+    await v1(k.body.key, 'get', '/me').expect(200);
+    await flush();
+    const res = await v1(k.body.key, 'get', '/me').expect(429);
+    expect(res.body.code).toBe('DAILY_LIMIT');
+    expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
+    await flush();
+    // Ret tavanı tüketmez: sayaçta 2 kabul, 1 ret.
+    const listed = (await api(A).get('/api-access/keys').expect(200)).body.keys.find((x: any) => x.id === k.body.id);
+    expect(listed).toMatchObject({ dailyLimit: 2, today: { requests: 3, rejected: 1 } });
+    await api(A).patch(`/api-access/keys/${k.body.id}`).send({ dailyLimit: null }).expect(200);
+    await v1(k.body.key, 'get', '/me').expect(200);
+    await api(A).patch(`/api-access/keys/${k.body.id}`).send({ dailyLimit: 10 }).expect(200);
+    const log = await db.query("SELECT meta FROM audit_logs WHERE entity_id = $1 AND action = 'api.key_updated' ORDER BY created_at DESC LIMIT 1", [k.body.id]);
+    expect(log.rows[0].meta.dailyLimit).toEqual({ from: null, to: 10 });
+    // Sonraki testlerin anahtar sayımlarını bozmasın.
+    await db.query('DELETE FROM api_keys WHERE id = $1', [k.body.id]);
   });
 
   it('süresi dolan ve iptal edilen anahtar reddedilir; iptal edilenler arşivlenir ve geri alınır', async () => {

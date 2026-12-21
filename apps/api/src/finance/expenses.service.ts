@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
+import { assertPeriodOpen } from '../accounting/period-lock';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
@@ -32,7 +33,7 @@ export interface UploadedDocument {
   size: number;
 }
 
-export type DocumentOwner = 'EXPENSE' | 'RECURRING_COST' | 'OTHER_PAYMENT' | 'INVOICE';
+export type DocumentOwner = 'EXPENSE' | 'RECURRING_COST' | 'OTHER_PAYMENT' | 'INVOICE' | 'CHEQUE';
 
 interface DocOwner {
   id: string;
@@ -41,6 +42,8 @@ interface DocOwner {
   source?: string;
   /** Fatura belgesinde durum: iptal edilen faturaya belge eklenmez. */
   invoiceStatus?: string;
+  /** s-finans: çek/senet görüntüsü; yazma INVOICE_APPROVE ya da FINANCE_MANAGE, okuma hazine okuyucuları. */
+  cheque?: boolean;
 }
 
 const DOCUMENT_WRITERS = ['FINANCE_MANAGE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT', 'INVOICE_CREATE', 'INVOICE_APPROVE'] as const;
@@ -227,6 +230,7 @@ export class ExpensesService {
       const day = mustDay(dto.businessDate);
       const today = businessToday(branch, this.now());
       if (day > today) throw new BadRequestException('İleri tarihli gider girilemez. Beklenen ödemeler için sabit maliyet tanımlayın.');
+      await assertPeriodOpen(tx, branch.businessId, day);
       const manager = access.coversBranch('FINANCE_MANAGE', branch);
       if (!manager) {
         if (dto.paymentMethod !== 'CASH_REGISTER') throw new ForbiddenException('Yalnızca kasadan ödenen gideri girebilirsiniz.');
@@ -301,6 +305,7 @@ export class ExpensesService {
       const manager = access.coversBranch('FINANCE_MANAGE', branch);
       const oldDay = dayOf(e.businessDate);
       const day = dto.businessDate ? mustDay(dto.businessDate) : oldDay;
+      await assertPeriodOpen(tx, e.businessId, oldDay, day);
       const method = dto.paymentMethod ?? e.paymentMethod;
       if (!manager && (method !== 'CASH_REGISTER' || day !== oldDay)) throw new ForbiddenException('Yalnızca tutarı, kategoriyi ve açıklamayı değiştirebilirsiniz.');
       if (day > businessToday(branch, this.now())) throw new BadRequestException('İleri tarihli gider girilemez.');
@@ -359,6 +364,7 @@ export class ExpensesService {
       if (e.source === 'INVOICE') throw new ConflictException('Bu gider onaylı bir faturadan oluştu. Silmek için faturanın onayını kaldırın ya da faturayı iptal edin.');
       await this.assertCanChange(tx, access, e);
       if (e.occurrence) throw new ConflictException('Bu gider bir sabit maliyet ödemesinden oluştu. Silmek için sabit maliyetler sayfasında ödemeyi geri alın.');
+      await assertPeriodOpen(tx, e.businessId, dayOf(e.businessDate));
       if (e.paymentMethod === 'CASH_REGISTER') await assertCashDayOpen(tx, e.branchId, dayOf(e.businessDate));
       const name = await actorName(tx, access);
       await tx.expense.update({ where: { id }, data: { deletedAt: this.now(), deletedById: access.membershipId, deletedByName: name } });
@@ -380,6 +386,11 @@ export class ExpensesService {
       if (!i || i.deletedAt) throw new NotFoundException('Belge bulunamadı.');
       return { id: i.branchId, businessId: i.businessId, createdById: i.createdById, invoiceStatus: i.status };
     }
+    if (ownerType === 'CHEQUE') {
+      const c = await tx.cheque.findUnique({ where: { id: ownerId }, select: { branchId: true, businessId: true, createdById: true } });
+      if (!c) throw new NotFoundException('Çek ya da senet bulunamadı.');
+      return { id: c.branchId, businessId: c.businessId, createdById: c.createdById, cheque: true };
+    }
     if (ownerType === 'EXPENSE') {
       const e = await tx.expense.findUnique({ where: { id: ownerId }, select: { branchId: true, businessId: true, createdById: true, deletedAt: true, source: true } });
       if (!e || e.deletedAt) throw new NotFoundException('Gider bulunamadı.');
@@ -396,6 +407,7 @@ export class ExpensesService {
   }
 
   private canWriteDocument(access: Access, owner: DocOwner) {
+    if (owner.cheque) return access.coversBranch('INVOICE_APPROVE', owner) || access.coversBranch('FINANCE_MANAGE', owner);
     if (owner.invoiceStatus) {
       // Faturaya ekli dosya: giren kişi onaya kadar, onaylayan iptal edilmediği sürece ekleyip kaldırabilir.
       if (owner.invoiceStatus === 'CANCELLED') return false;
@@ -458,7 +470,9 @@ export class ExpensesService {
       const d = await tx.financeDocument.findUnique({ where: { id } });
       if (!d) throw new NotFoundException('Belge bulunamadı.');
       const owner = await this.ownerBranch(tx, d.ownerType, d.ownerId);
-      const sees = owner.invoiceStatus ? LEDGER_READERS.some((p) => access.coversBranch(p, owner)) : access.coversBranch('FINANCE_VIEW', owner) || this.canWriteDocument(access, owner);
+      const sees = owner.cheque
+        ? ['FINANCE_VIEW', 'FINANCE_MANAGE', 'INVOICE_APPROVE'].some((p) => access.coversBranch(p as never, owner))
+        : owner.invoiceStatus ? LEDGER_READERS.some((p) => access.coversBranch(p, owner)) : access.coversBranch('FINANCE_VIEW', owner) || this.canWriteDocument(access, owner);
       if (!sees) throw new ForbiddenException('Bu belgeyi görme yetkiniz yok.');
       return d;
     });

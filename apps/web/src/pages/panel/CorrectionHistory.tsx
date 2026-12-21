@@ -3,13 +3,14 @@ import { Box, Stack, Typography } from '@mui/material';
 import type { CorrectionRow } from '../../api/phase41';
 import { fmtDateTime } from '../../lib/format';
 import { useCorrections } from '../../lib/phase41';
+import { t, t as translate } from '../../i18n';
 
 const when = (v?: string | null) => (v ? fmtDateTime(v) : 'yok');
 
 /** "09:00 – 17:00" yerine tarihli tam değer: düzeltme başka güne taşımış olabilir. */
 export function valuesText(v: CorrectionRow['oldValues']): string {
-  if (!v) return 'kayıt yok';
-  return `${when(v.clockInAt)} – ${v.clockOutAt ? when(v.clockOutAt) : 'çıkış yok'}`;
+  if (!v) return t('kayıt yok');
+  return `${when(v.clockInAt)} – ${v.clockOutAt ? when(v.clockOutAt) : t('çıkış yok')}`;
 }
 
 /** Bir giriş-çıkış kaydının düzeltme geçmişi: eski değer, yeni değer, neden, kim. */
@@ -18,9 +19,9 @@ export function CorrectionHistory({ recordId }: { recordId: string }) {
   const rows = history.data ?? [];
   if (!rows.length) return null;
   return (
-    <Box component="section" aria-label="Düzeltme geçmişi">
+    <Box component="section" aria-label={t('Düzeltme geçmişi')}>
       <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-        Düzeltme geçmişi ({rows.length})
+        {t('Düzeltme geçmişi ({n})', { n: rows.length })}
       </Typography>
       <Stack spacing={1}>
         {rows.map((h) => (
@@ -30,18 +31,18 @@ export function CorrectionHistory({ recordId }: { recordId: string }) {
             </Typography>
             {h.kind !== 'CREATE' && (
               <Typography variant="body2" color="text.secondary">
-                Eski: {valuesText(h.oldValues)}
+                {t('Eski: {deger}', { deger: valuesText(h.oldValues) })}
               </Typography>
             )}
             {h.kind !== 'DELETE' && (
               <Typography variant="body2" color="text.secondary">
-                Yeni: {valuesText(h.newValues)}
+                {t('Yeni: {deger}', { deger: valuesText(h.newValues) })}
               </Typography>
             )}
-            <Typography variant="body2">Neden: {h.reason}</Typography>
+            <Typography variant="body2">{t('Neden: {neden}', { neden: h.reason })}</Typography>
             <Typography variant="caption" color="text.secondary">
-              {h.requestedByName ?? 'Bilinmiyor'} · {fmtDateTime(h.createdAt)}
-              {h.decidedByName && h.status !== 'APPLIED' ? ` · yanıtlayan ${h.decidedByName}` : ''}
+              {h.requestedByName ?? translate('Bilinmiyor')} · {fmtDateTime(h.createdAt)}
+              {h.decidedByName && h.status !== 'APPLIED' ? ` · ${t('yanıtlayan {kisi}', { kisi: h.decidedByName })}` : ''}
             </Typography>
           </Box>
         ))}

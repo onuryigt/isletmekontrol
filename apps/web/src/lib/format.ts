@@ -3,6 +3,7 @@
  * her şeyi UTC saklar.
  */
 import type { LeaveStatus, LeaveType, ShiftRequestStatus, ShiftRequestType } from '../api/types';
+import { dateFormat, numberFormat, t, tx } from '../i18n';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -36,18 +37,15 @@ export function timeOf(value: string | Date): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-const dayFmt = new Intl.DateTimeFormat('tr-TR', { weekday: 'short', day: 'numeric', month: 'short' });
-const longDayFmt = new Intl.DateTimeFormat('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
-const dateFmt = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' });
-
-export const fmtDay = (value: string | Date) => dayFmt.format(new Date(value));
-export const fmtLongDay = (value: string | Date) => longDayFmt.format(new Date(value));
+// Biçimler etkin panel dilinin yerel ayarını izler (Türkçede "Pzt 15 Ara").
+export const fmtDay = (value: string | Date) => dateFormat({ weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(value));
+export const fmtLongDay = (value: string | Date) => dateFormat({ weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(value));
 export const fmtDateTime = (value: string | Date) => `${fmtDay(value)} ${timeOf(value)}`;
 
 /** "YYYY-MM-DD" (takvim günü, saat dilimsiz) → "12 Ara 2026". */
 export function fmtDate(day: string): string {
   const [y, m, d] = day.split('-').map(Number);
-  return dateFmt.format(new Date(y, m - 1, d));
+  return dateFormat({ day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(y, m - 1, d));
 }
 
 export function minutesBetween(a: string | Date, b: string | Date): number {
@@ -57,9 +55,9 @@ export function minutesBetween(a: string | Date, b: string | Date): number {
 export function fmtDuration(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  if (h && m) return `${h} sa ${m} dk`;
-  if (h) return `${h} sa`;
-  return `${m} dk`;
+  if (h && m) return t('{h} sa {m} dk', { h, m });
+  if (h) return t('{h} sa', { h });
+  return t('{m} dk', { m });
 }
 
 /** Vardiya saatleri: bitiş başlangıçtan önceyse ertesi güne sarkar. */
@@ -71,34 +69,34 @@ export function shiftTimes(day: string, start: string, end: string): { startsAt:
 }
 
 export const LEAVE_TYPE_LABEL: Record<LeaveType, string> = {
-  ANNUAL: 'Yıllık izin',
-  SICK: 'Hastalık / rapor',
-  EXCUSE: 'Mazeret izni',
-  UNPAID: 'Ücretsiz izin',
-  OTHER: 'Diğer',
+  ANNUAL: tx('Yıllık izin'),
+  SICK: tx('Hastalık / rapor'),
+  EXCUSE: tx('Mazeret izni'),
+  UNPAID: tx('Ücretsiz izin'),
+  OTHER: tx('Diğer'),
 };
 
 export const LEAVE_STATUS: Record<LeaveStatus, { label: string; color: 'warning' | 'success' | 'error' | 'default' }> = {
-  PENDING: { label: 'Bekliyor', color: 'warning' },
-  APPROVED: { label: 'Onaylandı', color: 'success' },
-  REJECTED: { label: 'Reddedildi', color: 'error' },
-  CANCELLED: { label: 'Geri çekildi', color: 'default' },
+  PENDING: { label: tx('Bekliyor'), color: 'warning' },
+  APPROVED: { label: tx('Onaylandı'), color: 'success' },
+  REJECTED: { label: tx('Reddedildi'), color: 'error' },
+  CANCELLED: { label: tx('Geri çekildi'), color: 'default' },
 };
 
 export const SHIFT_REQUEST_TYPE_LABEL: Record<ShiftRequestType, string> = {
-  CHANGE: 'Saat değişikliği',
-  SWAP: 'Takas',
-  HANDOVER: 'Devir',
+  CHANGE: tx('Saat değişikliği'),
+  SWAP: tx('Takas'),
+  HANDOVER: tx('Devir|vardiya'),
 };
 
 export const SHIFT_REQUEST_STATUS: Record<ShiftRequestStatus, { label: string; color: 'warning' | 'success' | 'error' | 'default' }> = {
-  PENDING_PEER: { label: 'İş arkadaşının yanıtı bekleniyor', color: 'warning' },
-  PENDING: { label: 'Yönetici onayı bekleniyor', color: 'warning' },
-  APPROVED: { label: 'Onaylandı', color: 'success' },
-  REJECTED: { label: 'Reddedildi', color: 'error' },
-  DECLINED: { label: 'Kabul edilmedi', color: 'error' },
-  CANCELLED: { label: 'Geri çekildi', color: 'default' },
-  EXPIRED: { label: 'Süresi doldu', color: 'default' },
+  PENDING_PEER: { label: tx('İş arkadaşının yanıtı bekleniyor'), color: 'warning' },
+  PENDING: { label: tx('Yönetici onayı bekleniyor'), color: 'warning' },
+  APPROVED: { label: tx('Onaylandı'), color: 'success' },
+  REJECTED: { label: tx('Reddedildi'), color: 'error' },
+  DECLINED: { label: tx('Kabul edilmedi'), color: 'error' },
+  CANCELLED: { label: tx('Geri çekildi'), color: 'default' },
+  EXPIRED: { label: tx('Süresi doldu'), color: 'default' },
 };
 
 /** "Pzt 15 Ara 09:00–17:00" (bitiş ertesi güne sarkarsa yine yalnız saat). */
@@ -113,23 +111,24 @@ export function upcomingRange(now = new Date()): { from: string; to: string } {
   return { from: start.toISOString(), to: addDays(start, 14).toISOString() };
 }
 
-const moneyFmt = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 2 });
-/** Kuruş → "₺1.234,50". */
-export const fmtMoney = (kurus: number) => moneyFmt.format(kurus / 100);
+/** Kuruş → "₺1.234,50" (para birimi her dilde TL; yazım seçilen dile göre). */
+export const fmtMoney = (kurus: number) => numberFormat({ style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(kurus / 100);
 
 /** Değişim yüzdesi, Türkçe yazımla: "+%12,5", "-%3"; önceki dönem boşsa tire. */
 export function fmtChange(pct: number | null | undefined): string {
   return fmtSignedPct(pct);
 }
 
-const moneyWholeFmt = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: 0, maximumFractionDigits: 0 });
 /** Kuruş → "₺186.420" (büyük rakamlar ve özetler için, kuruşsuz). */
-export const fmtMoneyWhole = (kurus: number) => moneyWholeFmt.format(Math.round(kurus / 100));
+export const fmtMoneyWhole = (kurus: number) => numberFormat({ style: 'currency', currency: 'TRY', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(Math.round(kurus / 100));
 
-/** Yüzde, Türkçe yazımla: "%23,3". */
+/** Sayı, seçilen dilin yazımıyla: "1.234,5" (tr), "1,234.5" (en). */
+export const fmtNumber = (n: number, digits = 2) => numberFormat({ maximumFractionDigits: digits }).format(n);
+
+/** Yüzde, seçilen dilin yazımıyla: "%23,3" (tr), "23.3%" (en). */
 export function fmtPct(pct: number, digits = 1): string {
-  const s = Math.abs(pct).toLocaleString('tr-TR', { maximumFractionDigits: digits });
-  return `${pct < 0 ? '-' : ''}%${s}`;
+  const s = numberFormat({ style: 'percent', maximumFractionDigits: digits }).format(Math.abs(pct) / 100);
+  return `${pct < 0 ? '-' : ''}${s}`;
 }
 
 /** İşaretli yüzde: "+%8,4", "-%3"; önceki dönem boşsa tire. */

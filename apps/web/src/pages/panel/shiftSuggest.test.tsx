@@ -186,6 +186,9 @@ describe('vardiya planı: plan öner', () => {
     expect(within(within(dialog).getByRole('table', { name: 'Kişilere göre öneri' })).getByText('Hedef yok')).toBeInTheDocument();
 
     await userEvent.click(within(table).getByRole('checkbox', { name: /Ayşe Yılmaz/ }));
+    // Varsayılan taslağa yazmaktır; bildirim anahtarı yalnız hemen yayınlarken görünür.
+    expect(within(dialog).queryByRole('switch', { name: 'Kişilere bildir' })).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByLabelText('Hemen yayınla'));
     await userEvent.click(within(dialog).getByRole('switch', { name: 'Kişilere bildir' }));
     await userEvent.click(within(dialog).getByRole('button', { name: '1 vardiyayı ekle (8 sa)' }));
     await waitFor(() => expect(api.find('POST', '/shift-suggestions/apply')).toHaveLength(1));
@@ -196,6 +199,56 @@ describe('vardiya planı: plan öner', () => {
       items: [{ membershipId: 'm-2', startsAt: at(wed, '07:00'), endsAt: at(wed, '15:00'), stationId: 'st-bar', label: 'Açılış' }],
     });
     expect(await screen.findByText(/1 önerilen vardiya eklendi \(8 sa\), 1 kişiye bildirim gitti/)).toBeInTheDocument();
+  });
+
+  it('varsayılan olarak taslağa yazar; yazılan ve atlanan satırları nedeniyle gösterir', async () => {
+    const { api } = renderApp('/panel/vardiya', {
+      ...signedIn,
+      routes: routes({
+        'POST /shift-suggestions/apply': reply(201, {
+          id: 'run-3',
+          target: 'draft',
+          created: 1,
+          minutes: 480,
+          notified: false,
+          warnings: [],
+          warningCount: 0,
+          skippedCount: 1,
+          skipped: [{ id: null, membershipId: 'm-1', personName: 'Ayşe Yılmaz', startsAt: at(wed, '09:00'), endsAt: at(wed, '17:00'), reason: 'Ayşe Yılmaz: o tarihte onaylı izinde.' }],
+        }),
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Plan öner' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Plan öner' });
+    await within(dialog).findByRole('table', { name: 'Önerilen vardiyalar' });
+    expect(within(dialog).getByLabelText('Taslağa yaz (önerilen)')).toBeChecked();
+    await userEvent.click(within(dialog).getByRole('button', { name: '2 vardiyayı taslağa yaz (16 sa)' }));
+    await waitFor(() => expect(api.find('POST', '/shift-suggestions/apply')).toHaveLength(1));
+    const body = api.find('POST', '/shift-suggestions/apply')[0].body as { target: string; notify?: boolean; items: unknown[] };
+    expect(body.target).toBe('draft');
+    expect(body.notify).toBeUndefined();
+    expect(body.items).toHaveLength(2);
+    expect(await within(dialog).findByText(/1 vardiya taslağa yazıldı\. 1 satır atlandı\./)).toBeInTheDocument();
+    expect(within(within(dialog).getByRole('list', { name: 'Atlanan satırlar' })).getByText(/onaylı izinde/)).toBeInTheDocument();
+    expect(screen.getByText(/1 önerilen vardiya taslağa yazıldı \(8 sa\), 1 satır atlandı/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Taslakları göster' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Plan öner' })).not.toBeInTheDocument());
+  });
+
+  it('taslağa yazılmış öneri geri alınırken taslak dili kullanılır', async () => {
+    const { api } = renderApp('/panel/vardiya', {
+      ...signedIn,
+      routes: routes({ 'GET /shift-suggestions': [{ ...run, target: 'draft' }], 'POST /shift-suggestions/run-1/undo': reply(201, { id: 'run-1', removed: 1, kept: 1 }) }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Plan öner' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Plan öner' });
+    expect(await within(dialog).findByText(/Ayşe Yılmaz · 2 taslak, 16 sa/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Geri al' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Öneri geri alınsın mı?' });
+    expect(within(confirm).getByText(/yazılan taslaklar silinir/)).toBeInTheDocument();
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Geri al' }));
+    await waitFor(() => expect(api.find('POST', '/shift-suggestions/run-1/undo')).toHaveLength(1));
+    expect(await screen.findByText(/Öneri geri alındı: 1 taslak silindi, 1 taslak onaylandığı ya da değiştirildiği için yerinde kaldı/)).toBeInTheDocument();
   });
 
   it('hedef doldurmayı kapatınca yeniden önizler; önceki öneriyi onayla geri alır', async () => {

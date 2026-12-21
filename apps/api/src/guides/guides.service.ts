@@ -68,6 +68,40 @@ export class GuidesService {
     return this.list(access, now);
   }
 
+  /**
+   * Ekibin rehber durumu (yalnız hesap sahibi): etkin üyelerin bitirdiği,
+   * yarıda bıraktığı ve atladığı tur sayısı, son etkinlik. Turların
+   * kendisi arayüzde olduğu için anahtar listesi de döner; yüzde arayüzde
+   * kişinin görebildiği turlara göre hesaplanmaz, yalnız sayılar gösterilir.
+   */
+  async team(access: Access) {
+    return this.db.run(access, async (tx) => {
+      const members = await tx.membership.findMany({
+        where: { status: 'ACTIVE' },
+        select: { id: true, userId: true, user: { select: { fullName: true } }, role: { select: { name: true } } },
+        orderBy: { createdAt: 'asc' },
+      });
+      const rows = await tx.guideProgress.findMany({
+        where: { userId: { in: members.map((m) => m.userId) }, guideKey: { not: ALL_GUIDES_KEY } },
+        select: { userId: true, guideKey: true, status: true, updatedAt: true },
+      });
+      return members.map((m) => {
+        const mine = rows.filter((r) => r.userId === m.userId);
+        const keys = (status: GuideStatusCode) => mine.filter((r) => r.status === status).map((r) => r.guideKey).sort();
+        const last = mine.reduce<Date | null>((a, r) => (!a || r.updatedAt > a ? r.updatedAt : a), null);
+        return {
+          membershipId: m.id,
+          name: m.user.fullName,
+          role: m.role.name,
+          done: keys('DONE'),
+          started: keys('STARTED'),
+          skipped: keys('SKIPPED').length + keys('DISMISSED').length,
+          lastActivityAt: last?.toISOString() ?? null,
+        };
+      });
+    });
+  }
+
   /** Tek turu ya da (anahtar verilmezse) bütün turları sıfırlar; öneriler yeniden açılır. */
   async reset(access: Access, rawKey?: string) {
     const guideKey = rawKey === undefined ? undefined : this.key(rawKey);

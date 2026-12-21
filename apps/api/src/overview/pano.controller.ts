@@ -1,12 +1,20 @@
-import { Controller, Get, Query } from '@nestjs/common';
-import { Type } from 'class-transformer';
+import { Body, Controller, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
+import { Transform, Type } from 'class-transformer';
 import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { PrismaService } from '../db/prisma.service';
+import { PosEventsService } from '../pos/events.service';
 import { ActivityService } from './activity.service';
+import { PanoHomeService } from './pano-home.service';
 import { PanoService } from './pano.service';
 import { PERIOD_PRESETS, PeriodPreset } from './period-range';
+
+/** Panoyu tazeleten satış ekranı olayları: adisyon (satış, iade, ödeme) ve menü/stok (tükendi). */
+export const PANO_EVENTS: ReadonlySet<string> = new Set(['ticket', 'menu']);
+export const PANO_THROTTLE_MS = 10_000;
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
@@ -17,6 +25,11 @@ export class PanoQueryDto {
   @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
   @IsOptional() @IsUUID() businessId?: string;
   @IsOptional() @IsUUID() branchId?: string;
+}
+
+/** u-pano: doğum günü kutlamasının isteğe bağlı kısa notu. */
+export class CelebrateDto {
+  @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value)) @IsString() @MaxLength(200) message?: string;
 }
 
 export class ActivityQueryDto {
@@ -39,7 +52,49 @@ export class PanoController {
   constructor(
     private readonly pano: PanoService,
     private readonly activity: ActivityService,
+    private readonly home: PanoHomeService,
+    private readonly events: PosEventsService,
+    private readonly db: PrismaService,
   ) {}
+
+  /**
+   * s-rapor: panonun canlı akışı (SSE). Satış ekranının mevcut olay yolundan
+   * (adisyon ve menü/stok olayları) yalnız "değişti" işareti gider; içerik
+   * gitmez, pano kartları kendi uçlarından tazelenir. Aynı bağlantıya en çok
+   * 10 sn'de bir işaret gönderilir. Yalnız kişinin satış ya da stok
+   * kapsamındaki şubeler dinlenir.
+   */
+  @Get('pano-stream')
+  @RequirePermission('PANO_VIEW')
+  async stream(@CurrentAccess() access: Access, @Res() res: Response) {
+    const where = access.branchWhere('SALES_VIEW') ?? access.branchWhere('STOCK_VIEW');
+    if (!where) throw new ForbiddenException('Satış ya da stok görme yetkiniz yok.');
+    const branches = await this.db.run(access, (tx) => tx.branch.findMany({ where: { AND: [where, { archivedAt: null }] }, select: { id: true } }));
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+    res.write('event: hello\ndata: {}\n\n');
+    let last = 0;
+    let pending: NodeJS.Timeout | null = null;
+    const send = () => {
+      pending = null;
+      last = Date.now();
+      res.write('event: changed\ndata: {}\n\n');
+    };
+    const off = branches.map((b) =>
+      this.events.subscribe(b.id, (e) => {
+        if (!PANO_EVENTS.has(e.type) || pending) return;
+        const wait = Math.max(0, last + PANO_THROTTLE_MS - Date.now());
+        pending = setTimeout(send, wait);
+      }),
+    );
+    const ping = setInterval(() => res.write(': canlı\n\n'), 15000);
+    const end = setTimeout(() => res.end(), 300000);
+    res.once('close', () => {
+      off.forEach((stop) => stop());
+      clearInterval(ping);
+      clearTimeout(end);
+      if (pending) clearTimeout(pending);
+    });
+  }
 
   @Get('period')
   @RequirePermission('PANO_VIEW')
@@ -57,6 +112,32 @@ export class PanoController {
   pulse(@CurrentAccess() access: Access) {
     if (!access.has('BOSS_VIEW')) return { asOf: new Date().toISOString(), inside: null, todayNet: null, lastSaleAt: null };
     return this.pano.pulse(access);
+  }
+
+  /** Anasayfa stok nabzı: satış / zayi / ikram / personel tüketimi, maliyet ve kapsama. */
+  @Get('stock-pulse')
+  @RequirePermission('STOCK_VIEW')
+  stockPulse(@CurrentAccess() access: Access, @Query() q: PanoQueryDto) {
+    return this.home.stockPulse(access, q);
+  }
+
+  /** Anasayfa izinler ve doğum günleri; izni olmayan bölüm boş (null) gelir. */
+  @Get('people')
+  people(@CurrentAccess() access: Access, @Query() q: PanoQueryDto) {
+    return this.home.people(access, q);
+  }
+
+  /** u-pano: doğum günü kartından kutlama bildirimi (kurallar serviste). */
+  @Post('birthdays/:membershipId/celebrate')
+  @HttpCode(200)
+  celebrate(@CurrentAccess() access: Access, @Param('membershipId', new ParseUUIDPipe()) membershipId: string, @Body() dto: CelebrateDto) {
+    return this.home.celebrate(access, membershipId, dto.message);
+  }
+
+  /** Anasayfa son muhasebe kayıtları (fatura, ödeme, tahsilat, gider). */
+  @Get('recent-entries')
+  recentEntries(@CurrentAccess() access: Access, @Query() q: PanoQueryDto) {
+    return this.home.recentEntries(access, q);
   }
 
   @Get('activity')

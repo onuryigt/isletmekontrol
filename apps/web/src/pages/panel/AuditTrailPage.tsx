@@ -42,31 +42,32 @@ import {
 } from '../../lib/phase54';
 import { useBranches } from '../../lib/queries';
 import { useSession } from '../../lib/session';
+import { t as translate, tx } from '../../i18n';
 
 /** Eylem grubu adları (eylem adının nokta öncesi). */
 const GROUP_LABEL: Record<string, string> = {
-  'account.': 'Hesap',
-  'business.': 'İşletme',
-  'branch.': 'Şube',
-  'member.': 'Kişiler',
-  'role.': 'Roller',
-  'invitation.': 'Davetler',
-  'shift.': 'Vardiya',
-  'attendance.': 'Giriş-çıkış',
-  'leave.': 'İzin',
-  'task.': 'Görev',
-  'sales.': 'Satış',
-  'finance.': 'Finans',
-  'stock.': 'Stok',
-  'support.': 'Destek',
-  'audit.': 'İşlem geçmişi',
-  'hr_score.': 'İK karnesi',
-  'module.': 'Modüller',
-  'billing.': 'Abonelik',
+  'account.': tx('Hesap'),
+  'business.': tx('İşletme'),
+  'branch.': tx('Şube'),
+  'member.': tx('Kişiler'),
+  'role.': tx('Roller'),
+  'invitation.': tx('Davetler'),
+  'shift.': tx('Vardiya'),
+  'attendance.': tx('Giriş-çıkış'),
+  'leave.': tx('İzin'),
+  'task.': tx('Görev'),
+  'sales.': tx('Satış'),
+  'finance.': tx('Finans'),
+  'stock.': tx('Stok'),
+  'support.': tx('Destek'),
+  'audit.': tx('İşlem geçmişi'),
+  'hr_score.': tx('İK karnesi'),
+  'module.': tx('Modüller'),
+  'billing.': tx('Abonelik'),
 };
 
 export function groupLabel(prefix: string): string {
-  return GROUP_LABEL[prefix] ?? prefix.replace(/\.$/, '');
+  return GROUP_LABEL[prefix] ? translate(GROUP_LABEL[prefix]) : prefix.replace(/\.$/, '');
 }
 
 /** Kaydın kısa anlatımı: ayrıntıda ad ya da başlık varsa o. */
@@ -110,81 +111,81 @@ export function AuditTrailPage() {
   return (
     <Box>
       <PageHeader
-        title="İşlem geçmişi"
-        subtitle="Hesapta kimin neyi ne zaman değiştirdiği. Süzgeçler adreste kalır; bağlantıyı paylaşabilirsiniz."
+        title={translate('İşlem geçmişi')}
+        subtitle={translate('Hesapta kimin neyi ne zaman değiştirdiği. Süzgeçler adreste kalır; bağlantıyı paylaşabilirsiniz.')}
         action={
           <Stack direction="row" spacing={1}>
             <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => exportFile.mutate('xlsx')} disabled={exportFile.isPending}>
-              Excel
+              {translate('Excel')}
             </Button>
             <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => exportFile.mutate('csv')} disabled={exportFile.isPending}>
-              CSV
+              {translate('CSV')}
             </Button>
           </Stack>
         }
       />
       <ErrorAlert error={exportFile.error} />
       <ErrorAlert error={facets.error} />
-      <Card sx={{ p: 2, mb: 2 }}>
+      <Card sx={{ p: 2, mb: 2 }} data-tour="c-islem-gecmisi-suzgec">
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} flexWrap="wrap" useFlexGap>
-          <TextField select size="small" label="Kişi" value={filters.actorUserId ?? ''} onChange={(e) => setFilter('actorUserId', e.target.value)} sx={{ minWidth: 180 }}>
-            <MenuItem value="">Herkes</MenuItem>
+          <TextField select size="small" label={translate('Kişi')} value={filters.actorUserId ?? ''} onChange={(e) => setFilter('actorUserId', e.target.value)} sx={{ minWidth: 180 }}>
+            <MenuItem value="">{translate('Herkes')}</MenuItem>
             {(facets.data?.actors ?? []).map((a) => (
               <MenuItem key={a.id} value={a.id}>
                 {a.fullName}
               </MenuItem>
             ))}
           </TextField>
-          <TextField select size="small" label="Eylem" value={filters.action ?? ''} onChange={(e) => setFilter('action', e.target.value)} sx={{ minWidth: 220 }}>
-            <MenuItem value="">Bütün eylemler</MenuItem>
-            <ListSubheader>Gruplar</ListSubheader>
+          <TextField select size="small" label={translate('Eylem')} value={filters.action ?? ''} onChange={(e) => setFilter('action', e.target.value)} sx={{ minWidth: 220 }}>
+            <MenuItem value="">{translate('Bütün eylemler')}</MenuItem>
+            <ListSubheader>{translate('Gruplar')}</ListSubheader>
             {(facets.data?.actionGroups ?? []).map((g) => (
               <MenuItem key={g} value={g}>
-                {groupLabel(g)} (hepsi)
+                {translate('{grup} (hepsi)', { grup: groupLabel(g) })}
               </MenuItem>
             ))}
-            <ListSubheader>Eylemler</ListSubheader>
+            <ListSubheader>{translate('Eylemler')}</ListSubheader>
             {(facets.data?.actions ?? []).map((a) => (
               <MenuItem key={a.action} value={a.action}>
                 {a.label}
               </MenuItem>
             ))}
           </TextField>
-          <TextField select size="small" label="Kayıt türü" value={filters.entityType ?? ''} onChange={(e) => setFilter('entityType', e.target.value)} sx={{ minWidth: 160 }}>
-            <MenuItem value="">Hepsi</MenuItem>
+          <TextField select size="small" label={translate('Kayıt türü')} value={filters.entityType ?? ''} onChange={(e) => setFilter('entityType', e.target.value)} sx={{ minWidth: 160 }}>
+            <MenuItem value="">{translate('Hepsi')}</MenuItem>
             {(facets.data?.entityTypes ?? []).map((t) => (
               <MenuItem key={t.entityType} value={t.entityType}>
                 {t.entityType}
               </MenuItem>
             ))}
           </TextField>
-          <TextField select size="small" label="Şube" value={filters.branchId ?? ''} onChange={(e) => setFilter('branchId', e.target.value)} sx={{ minWidth: 160 }}>
-            <MenuItem value="">Bütün şubeler</MenuItem>
+          <TextField select size="small" label={translate('Şube')} value={filters.branchId ?? ''} onChange={(e) => setFilter('branchId', e.target.value)} sx={{ minWidth: 160 }}>
+            <MenuItem value="">{translate('Bütün şubeler')}</MenuItem>
             {(branches.data ?? []).map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
               </MenuItem>
             ))}
           </TextField>
-          <TextField size="small" type="date" label="Başlangıç" value={filters.from ?? ''} onChange={(e) => setFilter('from', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField size="small" type="date" label="Bitiş" value={filters.to ?? ''} onChange={(e) => setFilter('to', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField size="small" label="Ara (ad, başlık)" value={filters.q ?? ''} onChange={(e) => setFilter('q', e.target.value)} sx={{ minWidth: 180 }} />
+          <TextField size="small" type="date" label={translate('Başlangıç')} value={filters.from ?? ''} onChange={(e) => setFilter('from', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField size="small" type="date" label={translate('Bitiş')} value={filters.to ?? ''} onChange={(e) => setFilter('to', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField size="small" label={translate('Ara (ad, başlık)')} value={filters.q ?? ''} onChange={(e) => setFilter('q', e.target.value)} sx={{ minWidth: 180 }} />
           {anyFilter && (
             <Button onClick={() => setParams(new URLSearchParams(), { replace: true })} sx={{ alignSelf: 'center' }}>
-              Süzgeçleri temizle
+              {translate('Süzgeçleri temizle')}
             </Button>
           )}
         </Stack>
       </Card>
       <TableContainer component={Card}>
-        <Table size="small" aria-label="İşlem geçmişi">
+        <Table size="small" aria-label={translate('İşlem geçmişi')}>
           <TableHead>
             <TableRow>
-              <TableCell>Zaman</TableCell>
-              <TableCell>Kişi</TableCell>
-              <TableCell>Eylem</TableCell>
-              <TableCell>Kayıt</TableCell>
-              <TableCell>Şube</TableCell>
+              <TableCell>{translate('Zaman')}</TableCell>
+              <TableCell>{translate('Kişi')}</TableCell>
+              <TableCell>{translate('Eylem')}</TableCell>
+              <TableCell>{translate('Kayıt')}</TableCell>
+              <TableCell>{translate('Şube')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -224,7 +225,7 @@ function Chunk({ filters, before, last, onMore }: { filters: AuditFilters; befor
       {items.length === 0 && !before && (
         <TableRow>
           <TableCell colSpan={5}>
-            <EmptyState title="Kayıt yok" text="Bu süzgeçlere uyan işlem bulunamadı." />
+            <EmptyState title={translate('Kayıt yok')} text={translate('Bu süzgeçlere uyan işlem bulunamadı.')} />
           </TableCell>
         </TableRow>
       )}
@@ -234,7 +235,7 @@ function Chunk({ filters, before, last, onMore }: { filters: AuditFilters; befor
         return (
           <TableRow key={it.id} hover>
             <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDateTime(it.createdAt)}</TableCell>
-            <TableCell>{it.actor?.fullName ?? 'Sistem'}</TableCell>
+            <TableCell>{it.actor?.fullName ?? translate('Sistem')}</TableCell>
             <TableCell>{it.label}</TableCell>
             <TableCell>
               {link ? (
@@ -254,7 +255,7 @@ function Chunk({ filters, before, last, onMore }: { filters: AuditFilters; befor
       {last && q.data?.nextBefore && (
         <TableRow>
           <TableCell colSpan={5} align="center">
-            <Button onClick={() => onMore(q.data!.nextBefore!)}>Daha eski kayıtlar</Button>
+            <Button onClick={() => onMore(q.data!.nextBefore!)}>{translate('Daha eski kayıtlar')}</Button>
           </TableCell>
         </TableRow>
       )}

@@ -10,7 +10,7 @@
  *   uygulama. Hatalı satırlar satır numarasıyla raporlanır, geçerliler uygulanır.
  * - Fiyat geçmişi, iç barkod üretimi, ürün görseli.
  */
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional, PayloadTooLargeException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
@@ -24,6 +24,10 @@ import { barcodeOwner, imageKeyFor, imageUrlOf, internalBarcode, shortBarcode, M
 import { applyDefaultPrice, applyDuePrices, PriceActor } from './price-schedule';
 import { BulkPriceDto, PriceImportDto, PriceListQueryDto, SchedulePriceDto } from './pos.dto';
 import { lockPriceBatches, PriceBatchEntry, recordPriceBatch } from './catalog-d1b.service';
+import { draftPrice, priceVersioningOn } from './price-versions.service';
+import { applyBranchPrice } from './catalog.service';
+import { PosEventsService } from './events.service';
+import { ancestors, categoryPath, descendants, flattenTree, PATH_SEPARATOR } from './menu-tree';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
@@ -45,11 +49,36 @@ export interface ImportRowResult {
   oldTaxRateBp: number | null;
   newTaxRateBp: number | null;
   message: string | null;
+  /** M6: şube sütunlarından doğan değişiklikler. */
+  branchChanges?: BranchImportChange[];
+}
+
+export interface BranchImportChange {
+  branchId: string;
+  branchName: string;
+  oldPrice: number | null;
+  newPrice: number | null;
+  oldAvailable: boolean;
+  newAvailable: boolean;
+}
+
+/** M6: "Evet"/"Hayır" hücresi; boş: değişmez, okunamazsa null. */
+export function yesNoCell(v: unknown): boolean | null | undefined {
+  if (v === null || v === undefined) return undefined;
+  if (typeof v === 'boolean') return v;
+  const t = String(v).trim().toLocaleLowerCase('tr');
+  if (!t) return undefined;
+  if (['evet', 'e', '1', 'true', 'var', 'açık', 'acik'].includes(t)) return true;
+  if (['hayır', 'hayir', 'h', '0', 'false', 'yok', 'kapalı', 'kapali'].includes(t)) return false;
+  return null;
 }
 
 @Injectable()
 export class PosCatalogToolsService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    @Optional() private readonly events?: PosEventsService,
+  ) {}
 
   private assertBusiness(access: Access, businessId: string) {
     if (!access.coversBusiness(PERM, businessId)) throw new ForbiddenException('Bu işletmenin satış kataloğunu düzenleme yetkiniz yok.');
@@ -81,6 +110,13 @@ export class PosCatalogToolsService {
     return d;
   }
 
+  /** Fiyat versiyonu açık mı; açıkken ileri tarih versiyonda seçilir. */
+  private async versioning(tx: Tx, businessId: string, at: Date | null, pricesChange: boolean) {
+    const on = await priceVersioningOn(tx, businessId);
+    if (on && at && pricesChange) throw bad('POS_VERSION_DATE', 'Fiyat versiyonu açıkken fiyatlar taslağa yazılır; yayın zamanını fiyat versiyonları sayfasında seçin.');
+    return on;
+  }
+
   // ---- İleri tarihli fiyat ----
 
   schedulePrice(access: Access, itemId: string, dto: SchedulePriceDto, now = new Date()) {
@@ -93,7 +129,7 @@ export class PosCatalogToolsService {
         if (!access.coversBranch(PERM, branch)) throw new ForbiddenException('Bu şubenin fiyatlarını değiştirme yetkiniz yok.');
       } else this.assertBusiness(access, item.businessId);
       const at = this.future(dto.effectiveFrom, now)!;
-      const clash = await tx.posMenuPriceSchedule.findFirst({ where: { itemId, branchId: dto.branchId ?? null, effectiveFrom: at, appliedAt: null, cancelledAt: null }, select: { id: true } });
+      const clash = await tx.posMenuPriceSchedule.findFirst({ where: { itemId, branchId: dto.branchId ?? null, channel: null, effectiveFrom: at, appliedAt: null, cancelledAt: null }, select: { id: true } });
       if (clash) throw bad('POS_SCHEDULE_DUPLICATE', 'Bu ürüne aynı an için bekleyen bir fiyat zaten var; önce onu iptal edin.');
       const a = await this.actor(tx, access, item.businessId);
       const row = await tx.posMenuPriceSchedule.create({
@@ -136,11 +172,13 @@ export class PosCatalogToolsService {
       if (items.length !== ids.length) throw bad('POS_BULK_INVALID', 'Listede bu işletmeye ait olmayan ürün var.');
       const byId = new Map(items.map((i) => [i.id, i]));
       const a = await this.actor(tx, access, dto.businessId);
-      const { entries, ...r } = await this.applyChanges(tx, access, a, dto.items.map((x) => ({ item: byId.get(x.id)!, price: x.price, taxRateBp: x.taxRateBp })), dto.priceReason?.trim() || null, at, now);
+      const draft = await this.versioning(tx, dto.businessId, at, dto.items.some((x) => x.price !== undefined && x.price !== byId.get(x.id)!.price));
+      const { entries, ...r } = await this.applyChanges(tx, access, a, dto.items.map((x) => ({ item: byId.get(x.id)!, price: x.price, taxRateBp: x.taxRateBp })), dto.priceReason?.trim() || null, at, now, draft);
       // D1b: geri alınabilmesi için önceki hâl saklanır.
       const batchId = await recordPriceBatch(tx, access, { businessId: dto.businessId, source: 'BULK', reason: dto.priceReason?.trim() || null, effectiveFrom: at, createdByName: a.changedByName, entries });
       await audit(tx, access, { action: 'pos.prices_bulk_updated', entityType: 'Business', entityId: dto.businessId, meta: { ...r, effectiveFrom: at, batchId } });
-      return { ...r, batchId };
+      const { drafted, ...rest } = r;
+      return { ...rest, batchId, ...(draft ? { priceDraft: true, drafted } : {}) };
     });
   }
 
@@ -153,10 +191,12 @@ export class PosCatalogToolsService {
     reason: string | null,
     at: Date | null,
     now: Date,
+    draft = false,
   ) {
     let updated = 0;
     let scheduled = 0;
     let unchanged = 0;
+    let drafted = 0;
     const entries: PriceBatchEntry[] = [];
     for (const { item, price, taxRateBp } of list) {
       let touched = false;
@@ -168,12 +208,17 @@ export class PosCatalogToolsService {
         touched = true;
         entry.newTaxRateBp = taxRateBp;
       }
-      if (price !== undefined && price !== item.price) {
+      if (price !== undefined && price !== item.price && draft) {
+        // Fiyat versiyonu açık: fiyat açık taslağa yazılır, geri alma kaydına girmez.
+        await draftPrice(tx, access, { businessId: a.businessId, itemId: item.id, branchId: null, price, current: item.price });
+        drafted += 1;
+        later = true;
+      } else if (price !== undefined && price !== item.price) {
         entry.newPrice = price;
         if (at) {
           // Aynı an için bekleyen varsayılan fiyat varsa yenisi onun yerine geçer.
           const replaced = await tx.posMenuPriceSchedule.updateManyAndReturn({
-            where: { itemId: item.id, branchId: null, effectiveFrom: at, appliedAt: null, cancelledAt: null },
+            where: { itemId: item.id, branchId: null, channel: null, effectiveFrom: at, appliedAt: null, cancelledAt: null },
             data: { cancelledAt: now }, select: { id: true },
           });
           if (replaced.length) entry.replacedIds = replaced.map((r) => r.id);
@@ -188,9 +233,9 @@ export class PosCatalogToolsService {
       }
       if (touched) updated += 1;
       else if (!later) unchanged += 1;
-      if (touched || later) entries.push(entry);
+      if (touched || entry.scheduleId) entries.push(entry);
     }
-    return { updated, scheduled, unchanged, entries };
+    return { updated, scheduled, unchanged, drafted, entries };
   }
 
   // ---- Excel ile fiyat ----
@@ -202,25 +247,19 @@ export class PosCatalogToolsService {
       await applyDuePrices(tx, access.accountId, q.businessId);
       const cats = await tx.posMenuCategory.findMany({ where: { businessId: q.businessId }, select: { id: true, name: true, parentId: true, sortOrder: true, archivedAt: true, showOnPos: true } });
       const catOf = new Map(cats.map((c) => [c.id, c]));
-      const scope = q.categoryId ? new Set([q.categoryId, ...cats.filter((c) => c.parentId === q.categoryId).map((c) => c.id)]) : null;
+      // Seçilen kategorinin bütün alt ağacı (derin ağaçta torunlar da; yalnız doğrudan altlar değil).
+      const scope = q.categoryId ? new Set([q.categoryId, ...descendants(cats, q.categoryId).map((c) => c.id)]) : null;
+      // Ekran sırası: kategori ağacı sortOrder ile, üst ardından alt kategorileri.
+      const treeOrder = new Map(flattenTree([...cats].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'tr'))).map((n, idx) => [n.category.id, idx]));
       const items = await tx.posMenuItem.findMany({
         where: { businessId: q.businessId, archivedAt: null, ...(scope ? { menuCategoryId: { in: [...scope] } } : {}) },
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
         select: { id: true, name: true, code: true, barcode: true, price: true, taxRateBp: true, saleUnit: true, menuCategoryId: true, sortOrder: true, active: true },
       });
-      const catName = (id: string | null) => {
-        const c = id ? catOf.get(id) : undefined;
-        if (!c) return '';
-        const p = c.parentId ? catOf.get(c.parentId) : undefined;
-        return p ? `${p.name} › ${c.name}` : c.name;
-      };
+      // Tam yol: "Kök › Üst › Alt" (içe alma bu yolu yeniden kurar).
+      const catName = (id: string | null) => (id && catOf.has(id) ? categoryPath(cats, id) : '');
       // Kategori sırasıyla (üst kategori, sonra alt kategorileri), kategori içinde ürün sırasıyla.
-      const order = (id: string | null) => {
-        const c = id ? catOf.get(id) : undefined;
-        if (!c) return [Number.MAX_SAFE_INTEGER, 0];
-        const p = c.parentId ? catOf.get(c.parentId) : undefined;
-        return p ? [p.sortOrder, c.sortOrder + 1] : [c.sortOrder, 0];
-      };
+      const order = (id: string | null) => [id && treeOrder.has(id) ? treeOrder.get(id)! : Number.MAX_SAFE_INTEGER, 0];
       const rows = items
         .map((i, idx) => ({ i, idx, o: order(i.menuCategoryId) }))
         .sort((x, y) => x.o[0] - y.o[0] || x.o[1] - y.o[1] || x.idx - y.idx)
@@ -254,8 +293,10 @@ export class PosCatalogToolsService {
           const x = order(a.id), y = order(b.id);
           return x[0] - y[0] || x[1] - y[1];
         })) {
-          const root = c.parentId ? catOf.get(c.parentId)?.name ?? '' : c.name;
-          const sub = c.parentId ? c.name : '';
+          // Kök kategori ve altındaki yol (derin ağaçta "Alt › Alt2").
+          const chain = [...ancestors(cats, c.id), c];
+          const root = chain[0].name;
+          const sub = chain.slice(1).map((x) => x.name).join(PATH_SEPARATOR);
           tree.push([root, sub, null, c.sortOrder, c.archivedAt ? 'Arşivde' : c.showOnPos ? 'Görünür' : 'Gizli', c.id]);
           add(c.id, root, sub);
         }
@@ -275,6 +316,10 @@ export class PosCatalogToolsService {
       await applyDuePrices(tx, access.accountId, dto.businessId, now);
       const items = await tx.posMenuItem.findMany({ where: { businessId: dto.businessId, archivedAt: null }, include: { prices: true, barcodes: { select: { barcode: true } } } });
       const byId = new Map(items.map((i) => [i.id, i]));
+      // M6: şube sütunları yalnız yetkili olunan açık şubelere yazılır.
+      const branchRows = dto.rows.some((r) => r.branches?.length) ? await tx.branch.findMany({ where: { businessId: dto.businessId, archivedAt: null }, select: { id: true, name: true, businessId: true } }) : [];
+      const branchOf = new Map(branchRows.map((b) => [b.id, b]));
+      const branchChanges: { item: (typeof items)[number]; branchId: string; price?: number | null; available?: boolean }[] = [];
       const byCode = new Map<string, (typeof items)[number]>();
       const byBarcode = new Map<string, (typeof items)[number]>();
       const byName = new Map<string, (typeof items)[number][]>();
@@ -335,15 +380,48 @@ export class PosCatalogToolsService {
           out.message = 'KDV grubunu ürün formundan değiştirin.';
           continue;
         }
+        // M6: şube sütunları (dışa aktarılan dosyanın geri yüklenmesi).
+        const rowBranches: typeof branchChanges = [];
+        let branchProblem: string | null = null;
+        for (const cellRow of r.branches ?? []) {
+          const b = branchOf.get(cellRow.branchId);
+          if (!b) { branchProblem = 'Dosyadaki bir şube bulunamadı ya da arşivde.'; break; }
+          const prev = item.prices.find((p) => p.branchId === b.id);
+          const bp = cellRow.price === undefined ? undefined : cellRow.price === null || String(cellRow.price).trim() === '' ? null : priceCellToKurus(cellRow.price);
+          if (bp !== undefined && bp !== null && Number.isNaN(bp)) { branchProblem = `${b.name} fiyatı okunamadı.`; break; }
+          if (bp === null && cellRow.price !== null && String(cellRow.price ?? '').trim() !== '') { branchProblem = `${b.name} fiyatı okunamadı: "${String(cellRow.price)}".`; break; }
+          const av = yesNoCell(cellRow.available);
+          if (av === null) { branchProblem = `${b.name} satış durumu okunamadı: "${String(cellRow.available)}" (Evet ya da Hayır).`; break; }
+          const priceChange = bp !== undefined && bp !== (prev?.price ?? null);
+          const availChange = av !== undefined && av !== (prev?.available ?? true);
+          if (!priceChange && !availChange) continue;
+          if (!access.coversBranch(PERM, b)) { branchProblem = `${b.name} şubesinin fiyatlarını değiştirme yetkiniz yok.`; break; }
+          rowBranches.push({ item, branchId: b.id, ...(priceChange ? { price: bp } : {}), ...(availChange ? { available: av } : {}) });
+        }
+        if (branchProblem) {
+          out.message = branchProblem;
+          continue;
+        }
+        if (rowBranches.length && at) {
+          out.message = 'Şube sütunları ileri tarihle uygulanmaz; tarihi boşaltın ya da şube sütunlarını silin.';
+          continue;
+        }
         out.newPrice = price ?? item.price;
         out.newTaxRateBp = tax ?? item.taxRateBp;
+        if (rowBranches.length) {
+          out.branchChanges = rowBranches.map((c) => {
+            const prev = item.prices.find((p) => p.branchId === c.branchId);
+            return { branchId: c.branchId, branchName: branchOf.get(c.branchId)!.name, oldPrice: prev?.price ?? null, newPrice: c.price !== undefined ? c.price : (prev?.price ?? null), oldAvailable: prev?.available ?? true, newAvailable: c.available ?? prev?.available ?? true };
+          });
+        }
         const change = { item, ...(price !== undefined && price !== item.price ? { price } : {}), ...(tax !== undefined && tax !== item.taxRateBp ? { taxRateBp: tax } : {}) };
-        if (change.price === undefined && change.taxRateBp === undefined) {
+        if (change.price === undefined && change.taxRateBp === undefined && !rowBranches.length) {
           out.status = 'same';
           continue;
         }
         out.status = 'change';
-        changes.push(change);
+        if (change.price !== undefined || change.taxRateBp !== undefined) changes.push(change);
+        branchChanges.push(...rowBranches);
       }
       const summary = {
         changes: results.filter((x) => x.status === 'change').length,
@@ -351,14 +429,23 @@ export class PosCatalogToolsService {
         errors: results.filter((x) => x.status === 'error').length,
         notFound: results.filter((x) => x.status === 'notFound').length,
       };
-      if (dto.dryRun) return { summary, rows: results, applied: 0 };
+      const draft = await this.versioning(tx, dto.businessId, at, changes.some((c) => c.price !== undefined));
+      if (dto.dryRun) return { summary, rows: results, applied: 0, ...(draft ? { priceDraft: true } : {}) };
       const a = await this.actor(tx, access, dto.businessId);
       const reason = dto.priceReason?.trim() || 'Excel ile fiyat';
-      const { entries, ...r } = await this.applyChanges(tx, access, a, changes, reason, at, now);
+      const { entries, ...r } = await this.applyChanges(tx, access, a, changes, reason, at, now, draft);
+      // M6: şube fiyatı ve satış durumu (ürün kartındaki şube fiyatıyla aynı kural: versiyon açıksa fiyat taslağa).
+      let branchApplied = 0;
+      for (const c of branchChanges) {
+        const fresh = await tx.posMenuItem.findUniqueOrThrow({ where: { id: c.item.id }, include: { prices: { where: { branchId: c.branchId } } } });
+        await applyBranchPrice(tx, access, fresh, c.branchId, { ...(c.price !== undefined ? { price: c.price } : {}), ...(c.available !== undefined ? { available: c.available } : {}), priceReason: reason }, a.changedByName ?? (await actorName(tx, access)));
+        branchApplied += 1;
+      }
+      if (branchApplied) this.events?.publish(branchChanges.map((c) => c.branchId), { type: 'menu' });
       // D1b: geri alınabilmesi için önceki hâl saklanır.
       const batchId = await recordPriceBatch(tx, access, { businessId: dto.businessId, source: 'IMPORT', reason, effectiveFrom: at, createdByName: a.changedByName, entries });
-      await audit(tx, access, { action: 'pos.prices_imported', entityType: 'Business', entityId: dto.businessId, meta: { ...summary, ...r, effectiveFrom: at, batchId } });
-      return { summary, rows: results, applied: r.updated + r.scheduled, batchId };
+      await audit(tx, access, { action: 'pos.prices_imported', entityType: 'Business', entityId: dto.businessId, meta: { ...summary, ...r, effectiveFrom: at, batchId, ...(branchApplied ? { branchApplied } : {}) } });
+      return { summary, rows: results, applied: r.updated + r.scheduled + r.drafted + branchApplied, branchApplied, batchId, ...(draft ? { priceDraft: true, drafted: r.drafted } : {}) };
     });
   }
 

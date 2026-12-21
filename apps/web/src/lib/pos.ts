@@ -1,3 +1,4 @@
+import { numberFormat, tx } from '../i18n';
 /**
  * Satış ekranı (POS-1) yanıt tipleri ve yardımcıları. Tutarlar kuruş, KDV
  * dahil; KDV oranı on binde (1000 = %10). API: apps/api/src/pos/.
@@ -6,17 +7,17 @@
 export type PaymentKind = 'CASH' | 'CARD' | 'MEAL_CARD' | 'ONLINE' | 'OTHER' | 'MOBILE' | 'ACCOUNT' | 'LOYALTY' | 'UNPAID' | 'STAFF_POINTS';
 
 export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = {
-  CASH: 'Nakit',
-  CARD: 'Kredi/banka kartı',
-  MEAL_CARD: 'Yemek kartı',
-  ONLINE: 'Online / paket platformu',
-  OTHER: 'Diğer',
+  CASH: tx('Nakit'),
+  CARD: tx('Kredi/banka kartı'),
+  MEAL_CARD: tx('Yemek kartı'),
+  ONLINE: tx('Online / paket platformu'),
+  OTHER: tx('Diğer'),
   // ---- POS-5 ----
-  MOBILE: 'Mobil ödeme',
-  ACCOUNT: 'Cari hesap',
-  LOYALTY: 'Sadakat puanı',
-  UNPAID: 'Ödenmez',
-  STAFF_POINTS: 'Personel puanı',
+  MOBILE: tx('Mobil ödeme'),
+  ACCOUNT: tx('Cari hesap'),
+  LOYALTY: tx('Sadakat puanı'),
+  UNPAID: tx('Ödenmez'),
+  STAFF_POINTS: tx('Personel puanı'),
 };
 
 // ---- POS-1b: ödeme yöntemi bayrakları ----
@@ -44,12 +45,12 @@ export const TERMINAL_TYPES: readonly TerminalType[] = ['NONE', 'CASH', 'CARD', 
 
 /** POS ödeme tipi seçenekleri: ad ve kısa açıklama. */
 export const TERMINAL_TYPE_INFO: Record<TerminalType, { label: string; hint: string }> = {
-  NONE: { label: 'Seçim yok', hint: 'POS cihazına bir şey gönderilmez; ödeme yalnız kayda geçer.' },
-  CASH: { label: 'Nakit', hint: 'Ödeme cihaza nakit olarak bildirilir.' },
-  CARD: { label: 'Kredi kartı', hint: 'Tutar cihaza gönderilir; kart cihazda çekilir.' },
-  MOBILE: { label: 'Mobil', hint: 'QR ya da cüzdanla ödeme (temassız mobil ödeme).' },
-  MEAL_CARD_APP: { label: 'Yemek kartı uygulaması', hint: 'Cihazdaki yemek kartı uygulamasına (Multinet, Sodexo vb.) gönderilir.' },
-  BANK_QR: { label: 'Banka QR', hint: 'Ekranda QR gösterilir; müşteri banka uygulamasıyla öder (60 sn içinde onay gelmezse başarısız).' },
+  NONE: { label: tx('Seçim yok'), hint: tx('POS cihazına bir şey gönderilmez; ödeme yalnız kayda geçer.') },
+  CASH: { label: tx('Nakit'), hint: tx('Ödeme cihaza nakit olarak bildirilir.') },
+  CARD: { label: tx('Kredi kartı'), hint: tx('Tutar cihaza gönderilir; kart cihazda çekilir.') },
+  MOBILE: { label: tx('Mobil'), hint: tx('QR ya da cüzdanla ödeme (temassız mobil ödeme).') },
+  MEAL_CARD_APP: { label: tx('Yemek kartı uygulaması'), hint: tx('Cihazdaki yemek kartı uygulamasına (Multinet, Sodexo vb.) gönderilir.') },
+  BANK_QR: { label: tx('Banka QR'), hint: tx('Ekranda QR gösterilir; müşteri banka uygulamasıyla öder (60 sn içinde onay gelmezse başarısız).') },
 };
 
 /** Nakit ödemede para üstü adımı: yalnız nakit yöntemde ve bayrak kapalı değilse. */
@@ -151,6 +152,18 @@ export interface MenuCategory {
   kind?: CategoryKind;
   /** Kategori görseli (API göreli yol). */
   imageUrl?: string | null;
+  // ---- menu2 (A1) ----
+  /** Tam yol "Ana › Alt › Alt2" ve seviye (kök = 1). */
+  path?: string;
+  depth?: number;
+  /** QR menüde / kioskta göster (vars. true). */
+  showOnQr?: boolean;
+  showOnKiosk?: boolean;
+  /** Varsayılan servis sırası (marş) 1–9; null: yok (üst kategoriden miras). */
+  courseNo?: number | null;
+  /** M10: QR menüde ve kioskta yalnız bu saatler arasında görünür ("SS:DD"). */
+  visibleFrom?: string | null;
+  visibleTo?: string | null;
 }
 
 /** D1b: kategori tipi. */
@@ -184,6 +197,9 @@ export interface BulkPriceResult {
   updated: number;
   scheduled: number;
   unchanged: number;
+  /** Fiyat versiyonu açıkken taslağa yazılan fiyat sayısı. */
+  drafted?: number;
+  priceDraft?: boolean;
 }
 
 /** POST /pos/menu/price-import yanıtı. */
@@ -199,9 +215,15 @@ export interface PriceImportResult {
     oldTaxRateBp: number | null;
     newTaxRateBp: number | null;
     message: string | null;
+    /** M6: dosyanın şube sütunlarından gelen değişiklikler. */
+    branchChanges?: { branchId: string; branchName: string; oldPrice: number | null; newPrice: number | null; oldAvailable: boolean; newAvailable: boolean }[];
   }[];
   /** dryRun:false: uygulanan satır sayısı. */
   applied?: number;
+  /** Fiyat versiyonu açıkken: değişiklikler hemen değil, açık taslağa yazılır. */
+  priceDraft?: boolean;
+  /** dryRun:false ve versiyon açıkken: taslağa eklenen fiyat sayısı. */
+  drafted?: number;
 }
 
 export interface MenuItemBranchPrice {
@@ -267,6 +289,17 @@ export interface MenuItem {
   optionGroupHidden?: Record<string, string[]>;
   /** POS-4: açık fiyatlı ürün. */
   openPrice?: boolean;
+  // ---- menu2 (A1) ----
+  /** Servis sırası 1–9; null: kategoriden (üst kategoriler dahil) miras. */
+  courseNo?: number | null;
+  favorite?: boolean;
+  description?: string | null;
+  descriptionI18n?: Record<string, string>;
+  /** AB 14 alerjen kodları (lib/allergens.ts). */
+  allergens?: string[];
+  calories?: number | null;
+  /** Kioskta gösterilecek ayrı görsel (API göreli yol). */
+  kioskImageUrl?: string | null;
 }
 
 export type ItemKind = 'ITEM' | 'SET';
@@ -289,6 +322,8 @@ export interface OptionAdmin {
   stock: { optionId: string; label: string; cost: number | null } | null;
   /** POS-2b: dil → ad (yalnız dolu diller). Eski yanıtta yok. */
   nameI18n?: Record<string, string>;
+  /** menu2: kategoriden gelen seçeneğin kaynak ürünü (adı ürünü izler). Elle seçenekte boş. */
+  sourceItemId?: string | null;
 }
 
 /** GET /pos/option-groups?businessId= → { groups } */
@@ -311,6 +346,23 @@ export interface OptionGroupAdmin {
   items: { id: string; name: string }[];
   /** POS-2b: dil → ad. */
   nameI18n?: Record<string, string>;
+  /** Dil → soru metni. Eski yanıtta yok. */
+  promptI18n?: Record<string, string>;
+  /** Geçici kapalı (arşivlemeden satıştan çekildi). Eski yanıtta yok. */
+  paused?: boolean;
+  pausedAt?: string | null;
+  /** menu2: seçenekler bu satış kategorisinin ürünlerinden doldurulur (boş: elle). */
+  sourceCategoryId?: string | null;
+}
+
+/** menu2: POST /pos/option-groups/:id/sync-source → kategori eşitlemesinin sonucu. */
+export interface OptionSourceSync {
+  created: number;
+  restored: number;
+  renamed: number;
+  archived: number;
+  /** Elle seçenekle aynı adı taşıdığı için seçeneği açılmayan ürünler. */
+  skipped: string[];
 }
 
 /** POST /pos/option-groups ve PATCH /pos/option-groups/:id gövdesindeki seçenek. `id` yoksa yeni; listede olmayan eski seçenek arşivlenir. */
@@ -354,6 +406,8 @@ export interface SetSlotAdmin {
   usedBy: { id: string; name: string; alternativeGroup: string | null }[];
   /** POS-2b: dil → ad. */
   nameI18n?: Record<string, string>;
+  /** Dil → soru metni (açıklama). Eski yanıtta yok. */
+  promptI18n?: Record<string, string>;
   /** Geçici kapalı (arşivlemeden satıştan çekildi). */
   paused?: boolean;
   pausedAt?: string | null;
@@ -384,6 +438,10 @@ export interface NotePresetAdmin {
   text: string;
   sortOrder: number;
   archived: boolean;
+  /** u-sadakat-qr 9: kapsam (boş: her üründe) ve son 30 gündeki kullanım. */
+  itemIds?: string[];
+  categoryIds?: string[];
+  uses?: number;
 }
 
 /** GET /pos/menu?businessId= */
@@ -465,6 +523,8 @@ export interface SaleCategory {
   parentId?: string | null;
   /** POS-1b: false ise satış ekranında listelenmez; yoksa gösterilir. */
   showOnPos?: boolean;
+  /** M23 (menu2): kategorinin varsayılan servis sırası (marş). */
+  courseNo?: number | null;
 }
 
 export interface SaleItem {
@@ -508,6 +568,11 @@ export interface SaleItem {
   hiddenOptions?: Record<string, string[]>;
   /** POS-4: açık fiyatlı ürün — satışta fiyat sorulur (`price` önerilen fiyat). */
   openPrice?: boolean;
+  // ---- menu2 (eski önbellekteki pakette yok) ----
+  /** M33: favori ürün (satış ekranında "Favoriler" sekmesi). */
+  favorite?: boolean;
+  /** M23: ürünün servis sırası (marş, 1–9). Boşsa kategori zincirinden gelir. */
+  courseNo?: number | null;
 }
 
 /** Paketteki ödeme yöntemi. Bayraklar POS-1b; eski pakette yoksa varsayılanlar geçer. */
@@ -543,6 +608,9 @@ export interface SaleOptionGroup {
    * `conditions` alanından doldurur.
    */
   showWhen?: string[];
+  /** Dil → ad ve soru metni (yalnız dolu diller; eski pakette yok). */
+  nameI18n?: Record<string, string>;
+  promptI18n?: Record<string, string>;
 }
 
 export interface SaleSlot {
@@ -553,6 +621,9 @@ export interface SaleSlot {
   maxSelect: number;
   allowRepeat: boolean;
   alternativeGroup: string | null;
+  /** Dil → ad ve soru metni (yalnız dolu diller; eski pakette yok). */
+  nameI18n?: Record<string, string>;
+  promptI18n?: Record<string, string>;
   components: { menuItemId: string; name: string; listPrice: number; priceDelta: number; isDefault: boolean; taxRateBp: number; groupIds: string[]; conditions?: Record<string, string[]>; hiddenOptions?: Record<string, string[]> }[];
 }
 
@@ -564,7 +635,8 @@ export interface SalePackage {
   items: SaleItem[];
   paymentMethods: SalePaymentMethod[];
   optionGroups: SaleOptionGroup[];
-  notePresets: { id: string; text: string }[];
+  /** Sıra sunucudan (en çok kullanılanlar önde); kapsam ürün/kategori kimlikleriyle. */
+  notePresets: { id: string; text: string; itemIds?: string[]; categoryIds?: string[] }[];
 }
 
 /** POS-4: MERGED — başka adisyonla birleştirildi (`mergedIntoId`). */
@@ -885,6 +957,16 @@ export interface TicketResult {
   result?: Record<string, unknown>;
   /** POS-4b: "Geri al" önerisi (kalem çıkarma/iptal/zayi, ürün/masa taşıma). */
   undo?: UndoOffer;
+  /** k5-kapanis (9): sunucunun kalem notundan ayıkladığı kapsam dışı hazır notlar (yalnız varsa). */
+  droppedNotes?: DroppedNote[];
+}
+
+/** k5-kapanis (9): ayıklanan kapsam dışı hazır not: hangi satır/ürün, hangi not. */
+export interface DroppedNote {
+  lineId: string;
+  menuItemId: string | null;
+  name: string;
+  notes: string[];
 }
 
 /** POS-4b: komut yanıtındaki geri alma önerisi. */
@@ -963,6 +1045,8 @@ export interface PayFields {
   tip?: number;
   lines?: { lineId: string; quantity?: number }[];
   partyId?: string;
+  /** Anlaşmalı şirket çalışan kodu (cari ödemesi şirketin carisine, çalışan limitiyle). */
+  employeeCode?: string;
   staffMembershipId?: string;
   staffPin?: string;
   loyaltyCode?: string;
@@ -1007,7 +1091,7 @@ export function cashButtons(due: number): number[] {
 }
 
 /** "%10" */
-export const taxLabel = (rateBp: number) => `%${(rateBp / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`;
+export const taxLabel = (rateBp: number) => `%${numberFormat({ maximumFractionDigits: 2 }).format(rateBp / 100)}`;
 
 /** Net fiyata göre marj metni: "%32" ya da "—". */
 export const marginText = (bp: number | null) => (bp === null ? '—' : `%${Math.round(bp / 100)}`);

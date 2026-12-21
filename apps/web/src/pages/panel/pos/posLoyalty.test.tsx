@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MyAccess } from '../../../api/types';
 import { contrastRatio, loyaltyCardInk, POS_LOYALTY_COLORS } from '../../../design/tokens';
 import { fmtMoney } from '../../../lib/format';
+import { TOURS } from '../../../lib/guides';
+import { TOUR_EVENT } from '../../../components/shell/events';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import type { Ticket } from '../../../lib/pos';
@@ -36,11 +38,16 @@ describe('Kasada sadakat', () => {
     const user = userEvent.setup();
     const { api } = setup();
     expect(await screen.findByText('7 etkin üye')).toBeVisible();
+    // Düğme sayfaya gömülü metin yerine ortak rehber turunu başlatır.
+    const started: string[] = [];
+    const onTour = (e: Event) => started.push((e as CustomEvent<{ key: string }>).detail.key);
+    window.addEventListener(TOUR_EVENT, onTour);
     await user.click(screen.getByText('Nasıl kullanılır?'));
-    await user.click(screen.getByText('İleri'));
-    await user.click(screen.getByText('Geri'));
-    for (let i = 1; i < 8; i++) fireEvent.click(screen.getByText('İleri'));
-    fireEvent.click(screen.getByText('Tamamla'));
+    window.removeEventListener(TOUR_EVENT, onTour);
+    expect(started).toEqual(['c-sadakat-program']);
+    expect(TOURS.find((t) => t.key === 'c-sadakat-program')?.path).toBe('/panel/sadakat/kasa');
+    const closeTour = screen.queryByLabelText('Turu kapat');
+    if (closeTour) await user.click(closeTour);
     await user.click(screen.getByLabelText('Nakit'));
     await user.click(screen.getByLabelText(/Cari hesapta QR/));
     await user.click(screen.getByText('Puan kazandıracak ürünler'));
@@ -58,8 +65,9 @@ describe('Kasada sadakat', () => {
       businessId, productMode: true, type: 'POINTS', qrTopUp: true, excluded: ['y'],
       earn: [{ itemId: 'u0', points: 100 }, { itemId: 'u1', points: 100 }], rewards: [{ itemId: 'u0', points: 500 }],
     });
-    await user.click(screen.getByText('Kurulumu sıfırla'));
-    await user.click(screen.getByText('İptal'));
+    // Kayıtlı kurulum yokken sıfırlanacak bir şey yok; sıfırlama sunucuda yapılır.
+    expect(screen.getByRole('button', { name: 'Kurulumu sıfırla' })).toBeDisabled();
+    expect(screen.getByText('Sadakat programı henüz kurulmadı')).toBeVisible();
     expect(api.find('PUT', '/pos-admin/loyalty')).toHaveLength(1);
   }, 20000);
 
@@ -75,7 +83,7 @@ describe('Kasada sadakat', () => {
     await user.click(await screen.findByText('Kart görünümü'));
     expect(screen.getByLabelText('Samsung arka planı')).toHaveValue(POS_LOYALTY_COLORS['Gece Yarısı']);
     await user.click(screen.getByLabelText('Tema'));
-    expect(screen.getAllByRole('option')).toHaveLength(7);
+    expect(screen.getAllByRole('option')).toHaveLength(12);
     await user.click(screen.getByRole('option', { name: 'Nane' }));
     await user.click(screen.getByLabelText('Damga simgesi'));
     expect(screen.getAllByRole('option')).toHaveLength(6);

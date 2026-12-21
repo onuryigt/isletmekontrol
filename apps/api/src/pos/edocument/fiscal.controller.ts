@@ -8,7 +8,8 @@ import { reopenDeviceChecks } from '../onboarding/device-check';
 import { terminalSettings } from '../profiles.service';
 import { PosAuthService } from '../pos-auth.service';
 import type { PosHeaders } from '../remote-approval.controller';
-import { deliveryMethods, ActionDto, BuyerDto, RecipientDto, CheckDto, ConfigDto, DeviceDto, DocumentDto, GroupDto, LinkDto, OfficeDto, TsmDto } from './fiscal.dto';
+import { deliveryMethods, ActionDto, BuyerDto, RecipientDto, CheckDto, ConfigDto, DeviceDto, DocumentDto, GroupDto, LinkDto, OfficeDto, TaxPreviewDto, TsmDto } from './fiscal.dto';
+import { applyDueTaxChanges, taxChangePreview, todayTr } from './tax-change';
 import { commands, errors, health, reconcile } from './drivers';
 import { json, lockTicket, SalesDocuments, ticket } from './documents';
 import { Actor, FiscalService, requireFiscal, saveState } from './fiscal.service';
@@ -157,16 +158,49 @@ export class FiscalPanel {
     return this.run(a,b,async (tx,c) => {
       business(c);
       const {accountId,businessId} = c;
-      const {id,...rest} = dto;
+      const {id,effectiveFrom,...rest} = dto;
       const fields = {...rest,fiscalDepartment:dto.fiscalDepartment ?? null};
+      const today = todayTr();
+      // u-muhasebe A6: günü gelmiş bekleyen değişiklikler önce uygulanır; geçmiş tarih kabul edilmez.
+      await applyDueTaxChanges(tx,today,businessId);
+      if (effectiveFrom && effectiveFrom < today) throw new BadRequestException('Geçerlilik tarihi bugünden önce olamaz.');
       if (id) await tx.$queryRaw`SELECT id FROM pos_tax_groups WHERE id=${id}::uuid AND account_id=${accountId}::uuid AND business_id=${businessId}::uuid FOR UPDATE`;
       const old = id && await tx.posTaxGroup.findFirst({where:{id,businessId}});
       if (id && !old) throw hidden();
+      if (old && effectiveFrom && effectiveFrom > today) {
+        // Oran ileri tarihte değişir: ad ve departman hemen, oran o gün.
+        if (fields.rateBp === old.rateBp) throw new BadRequestException('İleri tarihli değişiklik için yeni bir oran girin.');
+        const history = json([...(old.history as unknown[]),{...fields,rateBp:old.rateBp,at:new Date(),scheduled:{rateBp:fields.rateBp,from:effectiveFrom}}]);
+        return tx.posTaxGroup.update({where:{id,businessId},data:{name:fields.name,fiscalDepartment:fields.fiscalDepartment,history,
+          pendingRateBp:fields.rateBp,pendingFrom:new Date(effectiveFrom+'T00:00:00.000Z')}});
+      }
       const history = json([...(old ? old.history as unknown[] : []),{...fields,at:new Date()}]);
       if (!id) return tx.posTaxGroup.create({data:{accountId,businessId,...fields,history}});
-      const row = await tx.posTaxGroup.update({where:{id,businessId},data:{...fields,history}});
+      const row = await tx.posTaxGroup.update({where:{id,businessId},data:{...fields,history,pendingRateBp:null,pendingFrom:null}});
       await tx.posMenuItem.updateMany({where:{businessId,fiscalTaxGroupId:id},data:{taxRateBp:fields.rateBp}});
       return row;
+    });
+  }
+  /** u-muhasebe A6: oran değişikliğinin etkileyeceği ürün ve açık adisyonlar (yazmaz). */
+  @Post(':branch/group/:id/preview')
+  preview(@CurrentAccess() a:Access,@Id('branch') b:string,@Id() id:string,@Body() dto:TaxPreviewDto) {
+    return this.run(a,b,async (tx,c) => {
+      business(c);
+      const g = await tx.posTaxGroup.findFirst({where:{id,businessId:c.businessId}});
+      if (!g) throw hidden();
+      return taxChangePreview(tx,c.businessId,id,dto.rateBp,g.rateBp);
+    });
+  }
+  /** Bekleyen ileri tarihli oran değişikliğini geri alır. */
+  @Delete(':branch/group/:id/pending')
+  cancelPending(@CurrentAccess() a:Access,@Id('branch') b:string,@Id() id:string) {
+    return this.run(a,b,async (tx,c) => {
+      business(c);
+      const g = await tx.posTaxGroup.findFirst({where:{id,businessId:c.businessId}});
+      if (!g) throw hidden();
+      if (!g.pendingFrom) throw new ConflictException('Bekleyen oran değişikliği yok.');
+      return tx.posTaxGroup.update({where:{id},data:{pendingRateBp:null,pendingFrom:null,
+        history:json([...(g.history as unknown[]),{name:g.name,rateBp:g.rateBp,fiscalDepartment:g.fiscalDepartment,at:new Date(),cancelled:{rateBp:g.pendingRateBp,from:g.pendingFrom.toISOString().slice(0,10)}}])}});
     });
   }
   @Delete(':branch/group/:id')

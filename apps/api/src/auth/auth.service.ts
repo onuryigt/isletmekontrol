@@ -11,6 +11,7 @@ import { JwtService } from '@nestjs/jwt';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
+import { effectiveLanguage } from '../accounts/languages';
 import { Access } from '../access/access';
 import { provisionAccount } from '../accounts/provision';
 import { effectiveAccountState } from '../billing/account-state';
@@ -23,11 +24,13 @@ import { recordLegalAcceptance } from '../legal/legal';
 import { type CheckedPhone, PhoneVerificationService } from '../phone/phone-verification.service';
 import { claimTrial, denyTrial, normalizePhone } from '../trial/trial';
 import { parseInvitationToken, secretMatches } from '../members/invitation-token';
-import { AcceptInvitationDto, ChangePhoneDto, CreateAccountDto, LoginDto, SignupDto } from './dto';
+import { AcceptInvitationDto, ChangePhoneDto, CreateAccountDto, LoginDto, LoginTwoFactorDto, SignupDto } from './dto';
+import { LOGIN_CHALLENGE_SECONDS } from '../account/two-factor';
 import { ProfileChangesService } from '../personnel/profile-changes.service';
 import { hashPassword, verifyPassword } from './password';
 import { EmailVerificationService, markEmailVerified } from './email-verification.service';
 import { SessionsService } from '../account/sessions.service';
+import { TwoFactorService } from '../account/two-factor.service';
 
 const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true, phoneVerifiedAt: true, avatarUpdatedAt: true } as const;
 
@@ -45,6 +48,7 @@ export class AuthService {
     private readonly emailVerification: EmailVerificationService,
     private readonly profileChanges: ProfileChangesService,
     private readonly sessions: SessionsService,
+    private readonly twoFactor: TwoFactorService,
   ) {}
 
   /**
@@ -96,6 +100,7 @@ export class AuthService {
           businessName: dto.businessName,
           sector: dto.sector,
           branchName: dto.branchName,
+          businessModel: dto.businessModel,
           trialDays: this.pricing.trialDays,
         });
         const account = (await this.applyTrialLimit(tx, accountId, userId, dto.phone)) ?? provisioned.account;
@@ -127,10 +132,28 @@ export class AuthService {
     );
     const ok = await verifyPassword(dto.password, user?.passwordHash ?? (await this.dummyHash));
     if (!user || !ok) throw new UnauthorizedException('E-posta veya parola hatalı.');
+    // u-merkez G10: iki adımlı doğrulama açıksa (bu cihaz hatırlanmıyorsa) jeton yerine ikinci adım.
+    if (await this.twoFactor.needsSecondStep(user.id, user.totpEnabledAt, dto.deviceToken)) {
+      return { twoFactorRequired: true as const, challenge: await this.twoFactor.challenge(user.id), expiresInSeconds: LOGIN_CHALLENGE_SECONDS };
+    }
     return {
       accessToken: await this.issueToken(user.id),
       user: publicUser(user),
       accounts: await this.listAccounts(user.id),
+    };
+  }
+
+  /** u-merkez G10: girişin ikinci adımı (doğrulayıcı kodu ya da yedek kod). */
+  async loginSecondStep(dto: LoginTwoFactorDto) {
+    const done = await this.twoFactor.completeLogin(dto.challenge, dto.code, !!dto.rememberDevice);
+    const user = await this.db.run({ userId: done.userId }, (tx) => tx.user.findUnique({ where: { id: done.userId }, select: PUBLIC_USER }));
+    if (!user) throw new UnauthorizedException();
+    return {
+      accessToken: await this.issueToken(user.id),
+      user: publicUser(user),
+      accounts: await this.listAccounts(user.id),
+      deviceToken: done.deviceToken,
+      backupCodeUsed: done.backupCodeUsed,
     };
   }
 
@@ -158,20 +181,28 @@ export class AuthService {
   }
 
   async myAccess(access: Access) {
-    const { account, role } = await this.db.run(access, async (tx) => ({
+    const { account, role: roleRow, own, me } = await this.db.run(access, async (tx) => ({
       account: await tx.account.findUnique({
         where: { id: access.accountId },
-        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true },
+        select: { id: true, name: true, status: true, trialEndsAt: true, accessEndsAt: true, trialDeniedReason: true, deletionScheduledFor: true, businessModel: true, defaultLanguage: true, languages: true },
       }),
+      own: await tx.membership.findUnique({ where: { id: access.membershipId }, select: { language: true } }),
       role: await tx.role.findUnique({
         where: { id: access.roleId },
-        select: { id: true, name: true, isOwner: true },
+        select: { id: true, name: true, isOwner: true, requireTwoFactor: true },
       }),
+      me: await tx.user.findUnique({ where: { id: access.userId }, select: { totpEnabledAt: true } }),
     }));
+    const role = roleRow && { id: roleRow.id, name: roleRow.name, isOwner: roleRow.isOwner };
     return {
       account: account && withEffectiveStatus(account),
       role,
       membershipId: access.membershipId,
+      /** u-merkez G10: rol iki adımlı doğrulamayı zorunlu kılıyor ve kişi açmadıysa panel kurulum ekranını gösterir. */
+      twoFactor: { required: !!roleRow?.requireTwoFactor, enabled: !!me?.totpEnabledAt },
+      /** Panel dili: kişinin kendi seçimi (boşsa hesabın varsayılanı) ve sonuç. */
+      myLanguage: own?.language ?? null,
+      language: account ? effectiveLanguage(account, own?.language) : 'tr',
       permissions: access.permissionMap(),
       /** Kişiye özel izin istisnalarıyla değişen izinler (54. aşama). */
       overrides: access.overrideMap(),
@@ -200,6 +231,12 @@ export class AuthService {
       ) {
         return null;
       }
+      // "Görüldü": geçerli bağlantı her açılışta damgalanır; kişiler listesinde gösterilir.
+      const openedAt = new Date();
+      await tx.invitation.update({
+        where: { id: inv.id },
+        data: { firstOpenedAt: inv.firstOpenedAt ?? openedAt, lastOpenedAt: openedAt, openCount: { increment: 1 } },
+      });
       const account = await tx.account.findUnique({ where: { id: accountId }, select: { name: true } });
       const role = await tx.role.findUnique({ where: { id: inv.roleId }, select: { name: true } });
       const existing = await tx.user.findUnique({ where: { email: inv.email }, select: { id: true } });
@@ -253,6 +290,7 @@ export class AuthService {
           businessName: dto.businessName,
           sector: dto.sector,
           branchName: dto.branchName,
+          businessModel: dto.businessModel,
           trialDays: this.pricing.trialDays,
         });
         const account = (await this.applyTrialLimit(tx, accountId, userId, phone)) ?? provisioned.account;

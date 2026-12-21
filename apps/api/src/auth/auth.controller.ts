@@ -7,7 +7,9 @@ import { LIMITS, RateLimit } from '../common/rate-limit';
 import { TokenVerifier } from '../common/token-verifier';
 import { AllowInPlatformView, CurrentPlatformView, PlatformViewContext } from '../platform/decorators';
 import { AuthService } from './auth.service';
+import { AllowWithoutTwoFactor } from '../account/two-factor.decorator';
 import {
+  LoginTwoFactorDto,
   AcceptInvitationDto,
   ChangePhoneDto,
   CreateAccountDto,
@@ -82,6 +84,15 @@ export class AuthController {
     return this.auth.login(dto);
   }
 
+  /** u-merkez G10: girişin ikinci adımı (doğrulayıcı kodu ya da yedek kod). */
+  @Public()
+  @HttpCode(200)
+  @RateLimit(...LIMITS.loginTwoFactor)
+  @Post('auth/login/2fa')
+  loginSecondStep(@Body() dto: LoginTwoFactorDto) {
+    return this.auth.loginSecondStep(dto);
+  }
+
   @UserOnly()
   @AllowInPlatformView()
   @Get('me')
@@ -101,6 +112,7 @@ export class AuthController {
    * istemez: hesabın aktif üyesi olmak yeter. Arayüz menüleri buna göre çizer;
    * asıl yetki kontrolü yine her uçta yapılır.
    */
+  @AllowWithoutTwoFactor()
   @Get('me/access')
   myAccess(@CurrentAccess() access: Access) {
     return this.auth.myAccess(access);

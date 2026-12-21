@@ -16,6 +16,7 @@ import { fmtDate } from '../../../lib/format';
 import { deltaText, inspectionPath, inspectionQs, type InspectionReport, pctText, useForms, useInspectionMeta, useInspectionReport } from '../../../lib/inspections';
 import { shiftDay } from '../../../lib/stock';
 import { BranchPicker, ExportButtons, Filters, InspectionTabs, numCell, RangeFields, SortCell, sortRows, todayKey, useSort, useUrlParam } from './common';
+import { t as translate } from '../../../i18n';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -29,7 +30,7 @@ function useReportRange() {
     setFrom(r.from);
     setTo(r.to);
   };
-  return { range, setRange, today, def, error: range.from > range.to ? 'Başlangıç günü bitişten sonra olamaz.' : null };
+  return { range, setRange, today, def, error: range.from > range.to ? translate('Başlangıç günü bitişten sonra olamaz.') : null };
 }
 
 const trendOf = (v: number | null | undefined, goodWhenUp = true) => (v === null || v === undefined || v === 0 ? 'neutral' : v > 0 === goodWhenUp ? 'good' : 'bad');
@@ -70,40 +71,40 @@ function BranchTable({ r, exportPath }: { r: InspectionReport; exportPath: strin
     }
   });
   return (
-    <SectionCard title="Şube karşılaştırması" action={<ExportButtons path={`${exportPath}&table=branches`} name="denetim-subeler" disabled={!rows.length} />}>
+    <SectionCard title={translate('Şube karşılaştırması')} action={<ExportButtons path={`${exportPath}&table=branches`} name="denetim-subeler" disabled={!rows.length} />}>
       <TableContainer>
-        <Table size="small" aria-label="Şube karşılaştırması">
+        <Table size="small" aria-label={translate('Şube karşılaştırması')}>
           <TableHead>
             <TableRow>
               <SortCell id="rank" sort={sort} onSort={onSort} align="right">
-                Sıra
+                {translate('Sıra')}
               </SortCell>
               <SortCell id="branch" sort={sort} onSort={onSort}>
-                Şube
+                {translate('Şube')}
               </SortCell>
               <SortCell id="count" sort={sort} onSort={onSort} align="right">
-                Denetim
+                {translate('Denetim')}
               </SortCell>
               <SortCell id="avg" sort={sort} onSort={onSort} align="right">
-                Ortalama
+                {translate('Ortalama')}
               </SortCell>
               <SortCell id="min" sort={sort} onSort={onSort} align="right">
-                En düşük / yüksek
+                {translate('En düşük / yüksek')}
               </SortCell>
               <SortCell id="pass" sort={sort} onSort={onSort} align="right">
-                Geçme
+                {translate('Geçme')}
               </SortCell>
               <SortCell id="delta" sort={sort} onSort={onSort} align="right">
-                Önceki döneme göre
+                {translate('Önceki döneme göre')}
               </SortCell>
               <SortCell id="critical" sort={sort} onSort={onSort} align="right">
-                Kritik
+                {translate('Kritik')}
               </SortCell>
               <SortCell id="tasks" sort={sort} onSort={onSort} align="right">
-                Açık görev
+                {translate('Açık görev')}
               </SortCell>
               <SortCell id="last" sort={sort} onSort={onSort}>
-                Son denetim
+                {translate('Son denetim')}
               </SortCell>
             </TableRow>
           </TableHead>
@@ -117,7 +118,7 @@ function BranchTable({ r, exportPath }: { r: InspectionReport; exportPath: strin
                   {b.branchName}
                   <Typography variant="caption" color="text.secondary" display="block">
                     {b.businessName}
-                    {b.archived ? ' · arşivde' : ''}
+                    {b.archived ? ` · ${translate('arşivde')}` : ''}
                   </Typography>
                 </TableCell>
                 <TableCell align="right" sx={numCell}>
@@ -125,7 +126,7 @@ function BranchTable({ r, exportPath }: { r: InspectionReport; exportPath: strin
                 </TableCell>
                 <TableCell align="right" sx={{ ...numCell, minWidth: 110 }}>
                   <PctBadge v={b.avgPct} />
-                  {b.avgPct !== null && <Meter value={b.avgPct} max={100} label={`${b.branchName} ortalama ${pctText(b.avgPct)}`} height={4} />}
+                  {b.avgPct !== null && <Meter value={b.avgPct} max={100} label={translate('{branchName} ortalama {pctText}', { branchName: b.branchName, pctText: pctText(b.avgPct) })} height={4} />}
                 </TableCell>
                 <TableCell align="right" sx={numCell}>
                   {b.count ? `${pctText(b.minPct)} / ${pctText(b.maxPct)}` : '–'}
@@ -161,18 +162,18 @@ function BranchTable({ r, exportPath }: { r: InspectionReport; exportPath: strin
 }
 
 function TrendCard({ r, exportPath }: { r: InspectionReport; exportPath: string }) {
-  const grain = r.range.grain === 'week' ? 'Haftalık' : 'Aylık';
+  const grain = r.range.grain === 'week' ? translate('Haftalık') : translate('Aylık');
   return (
-    <SectionCard title={`${grain} eğilim`} action={<ExportButtons path={`${exportPath}&table=trend`} name="denetim-egilim" disabled={!r.trend.length} />}>
+    <SectionCard title={translate('{grain} eğilim', { grain })} action={<ExportButtons path={`${exportPath}&table=trend`} name="denetim-egilim" disabled={!r.trend.length} />}>
       <TableContainer>
-        <Table size="small" aria-label="Eğilim">
+        <Table size="small" aria-label={translate('Eğilim')}>
           <TableHead>
             <TableRow>
-              <TableCell>Dönem</TableCell>
-              <TableCell align="right">Denetim</TableCell>
-              <TableCell sx={{ width: '40%' }}>Ortalama</TableCell>
-              <TableCell align="right">Geçme</TableCell>
-              <TableCell align="right">Kritik</TableCell>
+              <TableCell>{translate('Dönem')}</TableCell>
+              <TableCell align="right">{translate('Denetim')}</TableCell>
+              <TableCell sx={{ width: '40%' }}>{translate('Ortalama')}</TableCell>
+              <TableCell align="right">{translate('Geçme')}</TableCell>
+              <TableCell align="right">{translate('Kritik')}</TableCell>
               {r.series.map((s) => (
                 <TableCell key={s.branchId} align="right" sx={{ display: { xs: 'none', lg: 'table-cell' }, whiteSpace: 'nowrap' }}>
                   {s.branchName}
@@ -224,13 +225,13 @@ function TrendCard({ r, exportPath }: { r: InspectionReport; exportPath: string 
 function SectionsCard({ r, exportPath }: { r: InspectionReport; exportPath: string }) {
   const branches = r.branches.filter((b) => b.count > 0);
   return (
-    <SectionCard title="Bölümler ve şubeler" action={<ExportButtons path={`${exportPath}&table=sections`} name="denetim-bolumler" disabled={!r.sections.length} />}>
+    <SectionCard title={translate('Bölümler ve şubeler')} action={<ExportButtons path={`${exportPath}&table=sections`} name="denetim-bolumler" disabled={!r.sections.length} />}>
       <TableContainer>
-        <Table size="small" aria-label="Bölüm puanları">
+        <Table size="small" aria-label={translate('Bölüm puanları')}>
           <TableHead>
             <TableRow>
-              <TableCell>Bölüm</TableCell>
-              <TableCell align="right">Genel</TableCell>
+              <TableCell>{translate('Bölüm')}</TableCell>
+              <TableCell align="right">{translate('Genel')}</TableCell>
               {branches.map((b) => (
                 <TableCell key={b.branchId} align="right" sx={{ whiteSpace: 'nowrap' }}>
                   {b.branchName}
@@ -262,23 +263,23 @@ function SectionsCard({ r, exportPath }: { r: InspectionReport; exportPath: stri
 function QuestionsCard({ r, exportPath }: { r: InspectionReport; exportPath: string }) {
   return (
     <SectionCard
-      title="En çok uygunsuz bulunan sorular"
+      title={translate('En çok uygunsuz bulunan sorular')}
       action={<ExportButtons path={`${exportPath}&table=questions`} name="denetim-sorular" disabled={!r.questions.length} />}
     >
       {r.questions.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          Bu aralıkta uygunsuz bulunan soru yok.
+          {translate('Bu aralıkta uygunsuz bulunan soru yok.')}
         </Typography>
       ) : (
         <TableContainer>
-          <Table size="small" aria-label="Uygunsuz sorular">
+          <Table size="small" aria-label={translate('Uygunsuz sorular')}>
             <TableHead>
               <TableRow>
-                <TableCell>Soru</TableCell>
-                <TableCell align="right">Uygunsuz</TableCell>
-                <TableCell align="right">Oran</TableCell>
-                <TableCell align="right">Şube</TableCell>
-                <TableCell>Son</TableCell>
+                <TableCell>{translate('Soru')}</TableCell>
+                <TableCell align="right">{translate('Uygunsuz')}</TableCell>
+                <TableCell align="right">{translate('Oran')}</TableCell>
+                <TableCell align="right">{translate('Şube')}</TableCell>
+                <TableCell>{translate('Son')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -287,7 +288,7 @@ function QuestionsCard({ r, exportPath }: { r: InspectionReport; exportPath: str
                   <TableCell>
                     {q.text}
                     <Stack direction="row" spacing={0.5} alignItems="center">
-                      {q.critical && <StatusBadge status="critical" label="Kritik" />}
+                      {q.critical && <StatusBadge status="critical" label={translate('Kritik')} />}
                       <Typography variant="caption" color="text.secondary">
                         {q.sectionName}
                       </Typography>
@@ -311,7 +312,7 @@ function QuestionsCard({ r, exportPath }: { r: InspectionReport; exportPath: str
       )}
       {r.questionTotal > r.questions.length && (
         <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-          İlk {r.questions.length} soru gösteriliyor; {r.questionTotal} sorunun tamamı dışa aktarılan dosyadadır.
+          {translate('İlk {n} soru gösteriliyor; {toplam} sorunun tamamı dışa aktarılan dosyadadır.', { n: r.questions.length, toplam: r.questionTotal })}
         </Typography>
       )}
     </SectionCard>
@@ -339,12 +340,12 @@ export function ReportPage() {
 
   return (
     <>
-      <PageHeader title="Denetim raporu" subtitle="Şubelerin denetim puanları, geçme oranları ve kritik uygunsuzlukları; önceki eşit uzunluktaki dönemle karşılaştırmalı." />
+      <PageHeader title={translate('Denetim raporu')} subtitle={translate('Şubelerin denetim puanları, geçme oranları ve kritik uygunsuzlukları; önceki eşit uzunluktaki dönemle karşılaştırmalı.')} />
       <InspectionTabs meta={m} />
       <Filters>
         {m.businesses.length > 1 && (
-          <TextField select size="small" label="İşletme" value={businessId} onChange={(e) => (setBusinessId(e.target.value), setBranchId(''))} sx={{ minWidth: 160 }}>
-            <MenuItem value="">Bütün işletmeler</MenuItem>
+          <TextField select size="small" label={translate('İşletme')} value={businessId} onChange={(e) => (setBusinessId(e.target.value), setBranchId(''))} sx={{ minWidth: 160 }}>
+            <MenuItem value="">{translate('Bütün işletmeler')}</MenuItem>
             {m.businesses.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
@@ -352,60 +353,60 @@ export function ReportPage() {
             ))}
           </TextField>
         )}
-        <BranchPicker branches={branches} value={branchId} onChange={setBranchId} allLabel="Bütün şubeler" />
-        <TextField select size="small" label="Form" value={formId} onChange={(e) => setFormId(e.target.value)} sx={{ minWidth: 170 }}>
-          <MenuItem value="">Bütün formlar</MenuItem>
+        <BranchPicker branches={branches} value={branchId} onChange={setBranchId} allLabel={translate('Bütün şubeler')} />
+        <TextField select size="small" label={translate('Form')} value={formId} onChange={(e) => setFormId(e.target.value)} sx={{ minWidth: 170 }}>
+          <MenuItem value="">{translate('Bütün formlar')}</MenuItem>
           {(forms.data?.items ?? []).map((f) => (
             <MenuItem key={f.id} value={f.id}>
               {f.name}
-              {f.archived ? ' (arşiv)' : ''}
+              {f.archived ? ` ${translate('(arşiv)')}` : ''}
             </MenuItem>
           ))}
         </TextField>
         <RangeFields range={range} onRange={setRange} today={today} />
-        <Chip size="small" label="Son 90 gün" variant={is90 ? 'filled' : 'outlined'} color={is90 ? 'primary' : 'default'} onClick={() => setRange(def)} />
+        <Chip size="small" label={translate('Son 90 gün')} variant={is90 ? 'filled' : 'outlined'} color={is90 ? 'primary' : 'default'} onClick={() => setRange(def)} />
       </Filters>
       {error && <ErrorAlert error={new Error(error)} />}
       <ErrorAlert error={report.error} />
       {report.isPending && !error ? (
         <Loading />
       ) : !r || !s ? null : s.count === 0 && s.openNow === 0 && s.missed === 0 ? (
-        <EmptyState title="Bu aralıkta tamamlanmış denetim yok" text="Tarih aralığını genişletin ya da süzgeçleri temizleyin." />
+        <EmptyState title={translate('Bu aralıkta tamamlanmış denetim yok')} text={translate('Tarih aralığını genişletin ya da süzgeçleri temizleyin.')} />
       ) : (
         <Stack spacing={2}>
           <Typography variant="body2" color="text.secondary">
-            {fmtDate(r.range.from)} – {fmtDate(r.range.to)} · karşılaştırma: {fmtDate(r.range.previous.from)} – {fmtDate(r.range.previous.to)}
+            {fmtDate(r.range.from)} – {fmtDate(r.range.to)} · {translate('karşılaştırma: {aralik}', { aralik: `${fmtDate(r.range.previous.from)} – ${fmtDate(r.range.previous.to)}` })}
           </Typography>
-          <Grid container spacing={2}>
+          <Grid data-tour="i-denetim-rapor-ozet" container spacing={2}>
             <Grid size={{ xs: 6, md: 2 }}>
-              <StatTile label="Ortalama puan" value={pctText(s.avgPct)} change={deltaText(s.deltaPct)} trend={trendOf(s.deltaPct)} note={`önceki ${pctText(s.prevAvgPct)}`} />
+              <StatTile label={translate('Ortalama puan')} value={pctText(s.avgPct)} change={deltaText(s.deltaPct)} trend={trendOf(s.deltaPct)} note={translate('önceki {puan}', { puan: pctText(s.prevAvgPct) })} />
             </Grid>
             <Grid size={{ xs: 6, md: 2 }}>
-              <StatTile label="Geçme oranı" value={pctText(s.passRate)} change={deltaText(s.deltaPassRate)} trend={trendOf(s.deltaPassRate)} note={`${s.failed} denetim kaldı`} />
+              <StatTile label={translate('Geçme oranı')} value={pctText(s.passRate)} change={deltaText(s.deltaPassRate)} trend={trendOf(s.deltaPassRate)} note={translate('{failed} denetim kaldı', { failed: s.failed })} />
             </Grid>
             <Grid size={{ xs: 6, md: 2 }}>
-              <StatTile label="Tamamlanan" value={s.count} note={`önceki ${s.prevCount} · ${s.branchCount} şube`} />
+              <StatTile label={translate('Tamamlanan')} value={s.count} note={translate('önceki {n} · {sube} şube', { n: s.prevCount, sube: s.branchCount })} />
             </Grid>
             <Grid size={{ xs: 6, md: 2 }}>
               <StatTile
-                label="Kritik uygunsuzluk"
+                label={translate('Kritik uygunsuzluk')}
                 value={s.criticalFails}
                 change={s.criticalFails - s.prevCriticalFails ? `${s.criticalFails - s.prevCriticalFails > 0 ? '+' : '−'}${Math.abs(s.criticalFails - s.prevCriticalFails)}` : undefined}
                 trend={trendOf(s.criticalFails - s.prevCriticalFails, false)}
-                note={`${s.failedItems} uygunsuz madde`}
+                note={translate('{n} uygunsuz madde', { n: s.failedItems })}
               />
             </Grid>
             <Grid size={{ xs: 6, md: 2 }}>
-              <StatTile label="Plana uyum" value={pctText(s.completionRate)} trend={s.missed ? 'bad' : 'neutral'} note={`${s.missed} kaçan · ${s.openNow} açık · ${s.cancelled} iptal`} />
+              <StatTile label={translate('Plana uyum')} value={pctText(s.completionRate)} trend={s.missed ? 'bad' : 'neutral'} note={translate('{missed} kaçan · {openNow} açık · {cancelled} iptal', { missed: s.missed, openNow: s.openNow, cancelled: s.cancelled })} />
             </Grid>
             <Grid size={{ xs: 6, md: 2 }}>
-              <StatTile label="Düzeltici görev" value={`${s.openTasks} açık`} trend={s.overdueTasks ? 'bad' : 'neutral'} note={`${s.tasks} görev · ${s.overdueTasks} gecikmiş`} />
+              <StatTile label={translate('Düzeltici görev')} value={translate('{openTasks} açık', { openTasks: s.openTasks })} trend={s.overdueTasks ? 'bad' : 'neutral'} note={translate('{tasks} görev · {overdueTasks} gecikmiş', { tasks: s.tasks, overdueTasks: s.overdueTasks })} />
             </Grid>
           </Grid>
           {(s.best || s.worst) && r.branches.filter((b) => b.count).length > 1 && (
             <Card variant="outlined" sx={{ p: 1.5 }}>
               <Typography variant="body2">
-                {s.best && `En iyi şube: ${s.best.branchName} (${pctText(s.best.avgPct)}).`} {s.worst && `En düşük şube: ${s.worst.branchName} (${pctText(s.worst.avgPct)}).`}
+                {s.best && translate('En iyi şube: {branchName} ({pctText}).', { branchName: s.best.branchName, pctText: pctText(s.best.avgPct) })} {s.worst && translate('En düşük şube: {branchName} ({pctText}).', { branchName: s.worst.branchName, pctText: pctText(s.worst.avgPct) })}
               </Typography>
             </Card>
           )}

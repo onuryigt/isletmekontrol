@@ -6,6 +6,7 @@ import { useSession } from '../../../../lib/session';
 import { POS6_PATHS } from '../../../pos/pos6Routes';
 import { useSortable, draggingSx } from '../Sortable';
 import { Check, Count, KitchenPanel, Multi, Pick, Row, Section, names, useRead, useSave, type BranchProps, type Printer, type Station } from '../KitchenPanel';
+import { t } from '../../../../i18n';
 
 interface Block { type: string; enabled: boolean; align: string; bold: boolean; invert: boolean; font: string; size: number; divider: boolean; spaceAfter: string; options: Record<string, string | string[] | boolean> }
 interface Field { key: string; label: string; type: string; help?: string }
@@ -14,7 +15,7 @@ interface Template { id: string; businessId: string; kind: string; name: string;
 interface Preview { logoWarning?: string; logoPreview?: string; document?: { lines: { kind?: string; align?: 'left' | 'center' | 'right'; family?: string }[] }; text: string; fallback?: string }
 export function PosTemplateEditorPage() {
   const { id } = useParams();
-  return <KitchenPanel key={id} title="Fiş düzenleyici">{p => <Editor {...p} />}</KitchenPanel>;
+  return <KitchenPanel key={id} title={t('Fiş düzenleyici')}>{p => <Editor {...p} />}</KitchenPanel>;
 }
 function Editor({ branchId, businessId, dirty }: BranchProps) {
   const { id } = useParams();
@@ -49,42 +50,42 @@ function Editor({ branchId, businessId, dirty }: BranchProps) {
   }, [api, body, kind]);
   if (current.error || catalog.error) return <ErrorAlert error={current.error || catalog.error} />;
   if (!template || !catalog.data) return <Loading />;
-  if (template.businessId !== businessId) return <Alert severity="warning">Bu şablonun işletmesinden bir şube seçin.</Alert>;
+  if (template.businessId !== businessId) return <Alert severity="warning">{t('Bu şablonun işletmesinden bir şube seçin.')}</Alert>;
   const clear = () => { setDraft(undefined); dirty?.(false); };
   return <>
     <Row>
-      <Button component={Link} to={POS6_PATHS.templates}>Şablonlara dön</Button>
-      <TextField size="small" label="Şablon adı" value={template.name} onChange={e => patch({ name: e.target.value })} />
-      {draft ? 'Kaydedilmemiş değişiklikler' : 'Kayıtlı · Sürüm ' + template.version}
+      <Button component={Link} to={POS6_PATHS.templates}>{t('Şablonlara dön')}</Button>
+      <TextField size="small" label={t('Şablon adı')} value={template.name} onChange={e => patch({ name: e.target.value })} />
+      {draft ? t('Kaydedilmemiş değişiklikler') : t('Kayıtlı · Sürüm ') + template.version}
       <Button variant="contained" disabled={save.busy || !draft} onClick={() => save.run(async a => {
         const { name, version, stationIds } = template;
         await a.put('/pos/' + path, { name, version, blocks, stationIds });
         clear();
-      })}>Kaydet</Button>
-      <Button onClick={() => patch({ blocks: catalog.data!.defaults })}>Varsayılana dön</Button>
-      <Pick label="Sürüme dön" value="" options={Object.fromEntries((history.data?.versions ?? []).map(v => [v.version, v.version + ' · ' + v.name]))} onChange={v => {
-        if (window.confirm('Bu sürüm geri yüklensin mi?')) void save.run(async a => { await a.post('/pos/' + path + '/versions/' + v + '/restore', { version: template.version }); clear(); });
+      })}>{t('Kaydet')}</Button>
+      <Button onClick={() => patch({ blocks: catalog.data!.defaults })}>{t('Varsayılana dön')}</Button>
+      <Pick label={t('Sürüme dön')} value="" options={Object.fromEntries((history.data?.versions ?? []).map(v => [v.version, v.version + ' · ' + v.name]))} onChange={v => {
+        if (window.confirm(t('Bu sürüm geri yüklensin mi?'))) void save.run(async a => { await a.post('/pos/' + path + '/versions/' + v + '/restore', { version: template.version }); clear(); });
       }} />
     </Row>{save.feedback}
-    {['KITCHEN', 'MOVE', 'VOID'].includes(template.kind) && <Multi label="Mutfak istasyonları · Boşsa tümü" options={names(stations.data?.stations)} value={template.stationIds} onChange={stationIds => patch({ stationIds })} />}
+    {['KITCHEN', 'MOVE', 'VOID'].includes(template.kind) && <Multi label={t('Mutfak istasyonları · Boşsa tümü')} options={names(stations.data?.stations)} value={template.stationIds} onChange={stationIds => patch({ stationIds })} />}
     <Grid container spacing={2}>
       <Grid size={{ xs: 12, md: 7 }}>
-        <Section title="Fiş blokları">{order.live}
+        <Section title={t('Fiş blokları')}>{order.live}
           {order.ordered.map(b => {
             const spec = specs.find(s => s.type === b.type);
             const update = (v: Partial<Block>) => patch({ blocks: blocks.map(x => x.type === b.type ? { ...x, ...v } : x) });
             return <Box key={b.type} {...order.rowProps(b)} sx={{ borderTop: 1, borderColor: 'divider', pt: 1, ...draggingSx }}>
               <Row>{order.handle(b)}<Box sx={{ textDecoration: b.enabled ? 'none' : 'line-through' }}><Check label={spec?.label ?? b.type} value={b.enabled} onChange={enabled => update({ enabled })} /></Box></Row>
-              <details><summary>Biçim ve alanlar</summary>
+              <details><summary>{t('Biçim ve alanlar')}</summary>
                 <Stack spacing={2} sx={{ py: 2 }}>{spec?.help}
                   <Row>
-                    <Pick label="Hizalama" value={b.align} options={{ left: 'Sol', center: 'Orta', right: 'Sağ' }} onChange={align => update({ align })} />
-                    <Pick label="Yazı tipi" value={b.font} options={{ A: 'Standart', B: 'Sık', C: 'Eş aralıklı', D: 'Tırnaklı', Roboto: 'Roboto', 'Roboto Mono': 'Roboto Mono', 'Open Sans': 'Open Sans', Merriweather: 'Merriweather' }} onChange={font => update({ font })} />
-                    <Count label="Punto" min={12} max={60} value={b.size} onChange={size => update({ size })} />
-                    <Pick label="Alt boşluk" value={b.spaceAfter} options={{ NONE: 'Yok', SMALL: 'Az', MEDIUM: 'Orta', LARGE: 'Çok' }} onChange={spaceAfter => update({ spaceAfter })} />
-                    <Check label="Kalın" value={b.bold} onChange={bold => update({ bold })} />
-                    <Check label="Ters renk" value={b.invert} onChange={invert => update({ invert })} />
-                    <Check label="Altına ayraç" value={b.divider} onChange={divider => update({ divider })} />
+                    <Pick label={t('Hizalama')} value={b.align} options={{ left: t('Sol'), center: t('Orta|hizalama'), right: t('Sağ') }} onChange={align => update({ align })} />
+                    <Pick label={t('Yazı tipi')} value={b.font} options={{ A: t('Standart'), B: t('Sık'), C: t('Eş aralıklı'), D: t('Tırnaklı'), Roboto: 'Roboto', 'Roboto Mono': 'Roboto Mono', 'Open Sans': 'Open Sans', Merriweather: 'Merriweather' }} onChange={font => update({ font })} />
+                    <Count label={t('Punto')} min={12} max={60} value={b.size} onChange={size => update({ size })} />
+                    <Pick label={t('Alt boşluk')} value={b.spaceAfter} options={{ NONE: t('Yok'), SMALL: t('Az|boşluk'), MEDIUM: t('Orta|boşluk'), LARGE: t('Çok|boşluk') }} onChange={spaceAfter => update({ spaceAfter })} />
+                    <Check label={t('Kalın')} value={b.bold} onChange={bold => update({ bold })} />
+                    <Check label={t('Ters renk')} value={b.invert} onChange={invert => update({ invert })} />
+                    <Check label={t('Altına ayraç')} value={b.divider} onChange={divider => update({ divider })} />
                   </Row>
                   {spec?.options.map(f => {
                     if (b.type === 'QR' && b.options.orderTracking && ['url', 'caption'].includes(f.key)) return null;
@@ -100,27 +101,27 @@ function Editor({ branchId, businessId, dirty }: BranchProps) {
       </Grid>
       <Grid size={{ xs: 12, md: 5 }}>
         <Box sx={{ position: { md: 'sticky' }, top: 80 }}>
-          <Section title="Canlı ön izleme">
-            <Row><Pick label="Sütun" value={String(columns)} options={{ 32: '32', 42: '42', 48: '48' }} onChange={v => { width(+v); pick(''); }} />
-              <Check label="Son adisyon" value={last} onChange={sample} /></Row>
+          <Section title={t('Canlı ön izleme')}>
+            <Row><Pick label={t('Sütun')} value={String(columns)} options={{ 32: '32', 42: '42', 48: '48' }} onChange={v => { width(+v); pick(''); }} />
+              <Check label={t('Son adisyon')} value={last} onChange={sample} /></Row>
             <ErrorAlert error={error || printers.error} />
             {preview?.fallback && <Alert severity="info">{preview.fallback}</Alert>}
-            {preview?.logoWarning && <Alert severity="warning">{preview.logoWarning} <Link to={POS6_PATHS.printSettings}>Yazdırma ayarları</Link></Alert>}
-            {preview?.logoPreview && <Alert severity="info">Logo baskısı için kasa ajanının 1.0.1 veya daha yeni sürümü ve GS v 0 destekli termal yazıcı gerekir.</Alert>}
+            {preview?.logoWarning && <Alert severity="warning">{preview.logoWarning} <Link to={POS6_PATHS.printSettings}>{t('Yazdırma ayarları')}</Link></Alert>}
+            {preview?.logoPreview && <Alert severity="info">{t('Logo baskısı için kasa ajanının 1.0.1 veya daha yeni sürümü ve GS v 0 destekli termal yazıcı gerekir.')}</Alert>}
             <Box component="pre" sx={{ overflow: 'auto', maxHeight: '52vh', p: 1.5, bgcolor: 'white', color: 'black', fontSize: 13 }}>{preview?.text.split('\n').map((line, i) => {
               const row = preview.document?.lines[i];
               if (row?.kind === 'image' && preview.logoPreview) {
                 return <span key={i} style={{ display: 'block', textAlign: row.align ?? 'center' }}>
-                  <img alt="İşletme logosu" src={preview.logoPreview} style={{ maxWidth: '100%', maxHeight: 96 }} />
+                  <img alt={t('İşletme logosu')} src={preview.logoPreview} style={{ maxWidth: '100%', maxHeight: 96 }} />
                 </span>;
               }
               const family = row?.family;
               return <span key={i} style={{ fontFamily: family ? '"' + family + '", monospace' : undefined }}>{line}{'\n'}</span>;
             })}</Box>
-            {blocks.some(b => b.font.length > 1) && <small>Ön izleme cihazda kurulu yazı tiplerini kullanır. Termal baskı yazıcının yerleşik yazı tipiyle çıkar.</small>}
+            {blocks.some(b => b.font.length > 1) && <small>{t('Ön izleme cihazda kurulu yazı tiplerini kullanır. Termal baskı yazıcının yerleşik yazı tipiyle çıkar.')}</small>}
             <Row>
-              <Pick label="Deneme yazıcısı" options={names(printers.data?.filter(p => p.kind === 'PRINTER' && p.columns === columns))} value={printerId} onChange={pick} />
-              <Button disabled={!preview || !printerId || save.busy} onClick={() => save.run(a => a.post('/pos/receipt-templates/test', { ...JSON.parse(body), printerId, clientRequestId: crypto.randomUUID() }), 'Deneme kuyruğa eklendi.')}>Deneme çıktısı</Button>
+              <Pick label={t('Deneme yazıcısı')} options={names(printers.data?.filter(p => p.kind === 'PRINTER' && p.columns === columns))} value={printerId} onChange={pick} />
+              <Button disabled={!preview || !printerId || save.busy} onClick={() => save.run(a => a.post('/pos/receipt-templates/test', { ...JSON.parse(body), printerId, clientRequestId: crypto.randomUUID() }), t('Deneme kuyruğa eklendi.'))}>{t('Deneme çıktısı')}</Button>
             </Row>
           </Section>
         </Box>

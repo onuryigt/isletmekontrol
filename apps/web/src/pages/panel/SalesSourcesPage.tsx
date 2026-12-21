@@ -42,40 +42,42 @@ import type { Branch, SalesImportRecord, SalesImportResult, SalesMappingDto, Sal
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { StatusBadge } from '../../components/ui';
 import { API_BASE } from '../../config';
-import { fmtDateTime, fmtMoney } from '../../lib/format';
+import { fmtDateTime, fmtMoney, fmtNumber } from '../../lib/format';
 import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
 import { countersText } from '../../lib/posHub';
 import { useSession } from '../../lib/session';
 import { Cell, guessDecimal, guessMapping, MappingField, readSheetFile, SalesMapping, SheetError, Table as SheetTable } from '../../lib/sheet';
 import { branchesWithoutKey, idleKeys, lastActivity, sinceText, sourceHealth, sourcesSummary } from './salesSourceInsights';
+import { t as translate, tx, currentLocale } from '../../i18n';
+import { withParts } from './textParts';
 
 export const SOURCE_KIND_LABEL: Record<SalesSource['kind'], string> = {
-  FILE: 'Dosya (CSV/Excel)',
-  API: 'Kasa gönderiyor',
-  PULL: 'Kasadan çekiliyor',
-  POS: 'Satış ekranı',
+  FILE: tx('Dosya (CSV/Excel)'),
+  API: tx('Kasa gönderiyor'),
+  PULL: tx('Kasadan çekiliyor'),
+  POS: tx('Satış ekranı'),
 };
 
 /** Sunucunun kabul ettiği en fazla veri satırı. */
 export const MAX_IMPORT_ROWS = 20_000;
 
 export const FIELD_LABEL: Record<MappingField, string> = {
-  externalId: 'Fiş / adisyon no',
-  date: 'Tarih',
-  time: 'Saat',
-  branch: 'Şube',
-  total: 'Fiş toplamı',
-  discount: 'İndirim',
-  tax: 'KDV',
-  payment: 'Ödeme türü',
-  status: 'Durum (iptal)',
-  type: 'Belge türü (iade)',
-  itemName: 'Ürün adı',
-  category: 'Kategori',
-  productCode: 'Ürün kodu',
-  quantity: 'Miktar',
-  unitPrice: 'Birim fiyat',
-  lineTotal: 'Satır tutarı',
+  externalId: tx('Fiş / adisyon no'),
+  date: tx('Tarih'),
+  time: tx('Saat'),
+  branch: tx('Şube'),
+  total: tx('Fiş toplamı'),
+  discount: tx('İndirim'),
+  tax: tx('KDV'),
+  payment: tx('Ödeme türü'),
+  status: tx('Durum (iptal)'),
+  type: tx('Belge türü (iade)'),
+  itemName: tx('Ürün adı'),
+  category: tx('Kategori'),
+  productCode: tx('Ürün kodu'),
+  quantity: tx('Miktar'),
+  unitPrice: tx('Birim fiyat'),
+  lineTotal: tx('Satır tutarı'),
 };
 
 const RECEIPT_FIELDS: MappingField[] = ['externalId', 'date', 'time', 'branch', 'total', 'discount', 'tax', 'payment', 'status', 'type'];
@@ -85,13 +87,13 @@ const ITEM_FIELDS: MappingField[] = ['itemName', 'category', 'productCode', 'qua
 export function missingFields(m: SalesMapping, fixedBranch: boolean): string[] {
   const c = m.columns;
   const out: string[] = [];
-  if (!c.externalId) out.push(FIELD_LABEL.externalId);
-  if (!c.date) out.push(FIELD_LABEL.date);
-  if (!fixedBranch && !c.branch) out.push(FIELD_LABEL.branch);
-  if (m.rowMode === 'RECEIPT' && !c.total) out.push(FIELD_LABEL.total);
+  if (!c.externalId) out.push(translate(FIELD_LABEL.externalId));
+  if (!c.date) out.push(translate(FIELD_LABEL.date));
+  if (!fixedBranch && !c.branch) out.push(translate(FIELD_LABEL.branch));
+  if (m.rowMode === 'RECEIPT' && !c.total) out.push(translate(FIELD_LABEL.total));
   if (m.rowMode === 'ITEM') {
-    if (!c.itemName) out.push(FIELD_LABEL.itemName);
-    if (!c.lineTotal && !c.unitPrice) out.push(`${FIELD_LABEL.lineTotal} ya da ${FIELD_LABEL.unitPrice}`);
+    if (!c.itemName) out.push(translate(FIELD_LABEL.itemName));
+    if (!c.lineTotal && !c.unitPrice) out.push(translate('{a} ya da {b}', { a: translate(FIELD_LABEL.lineTotal), b: translate(FIELD_LABEL.unitPrice) }));
   }
   return out;
 }
@@ -143,55 +145,55 @@ export function SalesSourcesPage() {
   return (
     <>
       <PageHeader
-        title="Satış kaynakları"
-        subtitle="Kasa satışlarını iki yolla alabilirsiniz: kasadan indirdiğiniz CSV/Excel dosyasını yükleyerek ya da kasa yazılımının satışları otomatik göndermesiyle."
+        title={translate('Satış kaynakları')}
+        subtitle={translate('Kasa satışlarını iki yolla alabilirsiniz: kasadan indirdiğiniz CSV/Excel dosyasını yükleyerek ya da kasa yazılımının satışları otomatik göndermesiyle.')}
         action={
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(true)} disabled={!businesses.data?.length}>
-            Yeni kaynak
+            {translate('Yeni kaynak')}
           </Button>
         }
       />
       <ErrorAlert error={sources.error} />
       {sources.isPending && <Loading />}
       {!!sources.data?.length && (
-        <Typography variant="body2" color="text.secondary" aria-label="Kaynak özeti" sx={{ mb: 2 }}>
+        <Typography variant="body2" color="text.secondary" aria-label={translate('Kaynak özeti')} sx={{ mb: 2 }}>
           {sourcesSummary(sources.data, now)}
         </Typography>
       )}
       {sources.data && sources.data.length === 0 && (
         <EmptyState
-          title="Henüz satış kaynağı yok"
-          text="Kasanızdan satış raporunu CSV ya da Excel olarak indirip yükleyebilirsiniz. Sütunları bir kez eşlersiniz, sonraki dosyalar aynı eşlemeyle okunur."
+          title={translate('Henüz satış kaynağı yok')}
+          text={translate('Kasanızdan satış raporunu CSV ya da Excel olarak indirip yükleyebilirsiniz. Sütunları bir kez eşlersiniz, sonraki dosyalar aynı eşlemeyle okunur.')}
           action={
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(true)} disabled={!businesses.data?.length}>
-              İlk kaynağı ekle
+              {translate('İlk kaynağı ekle')}
             </Button>
           }
         />
       )}
-      <Stack spacing={2}>
+      <Stack spacing={2} data-tour="c-satis-kaynak-liste">
         {sources.data?.map((s) => (
           <Card key={s.id} data-testid={`source-${s.id}`}>
             <CardContent>
               <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                 <Typography variant="h6">{s.name}</Typography>
-                <Chip size="small" label={SOURCE_KIND_LABEL[s.kind]} color={s.kind === 'FILE' ? 'default' : 'primary'} />
+                <Chip size="small" label={translate(SOURCE_KIND_LABEL[s.kind])} color={s.kind === 'FILE' ? 'default' : 'primary'} />
                 <SourceBadge source={s} now={now} />
               </Stack>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                 {s.businessName}
-                {s.kind === 'FILE' && ` · ${s.branchName ? `bütün satışlar ${s.branchName} şubesine` : 'şube dosyadaki sütundan'}`} · {s.salesCount.toLocaleString('tr-TR')} satış
-                {s.kind === 'API' && lastActivity(s) && ` · son satış ${sinceText(lastActivity(s)!, now)}`}
+                {s.kind === 'FILE' && ` · ${s.branchName ? translate('bütün satışlar {branchName} şubesine', { branchName: s.branchName }) : translate('şube dosyadaki sütundan')}`} · {translate('{n} satış', { n: fmtNumber(s.salesCount) })}
+                {s.kind === 'API' && lastActivity(s) && translate(' · son satış {sinceText}', { sinceText: sinceText(lastActivity(s)!, now) })}
               </Typography>
               {s.kind === 'API' && (
                 <Typography variant="body2" color="text.secondary" data-testid={`source-today-${s.id}`}>
-                  Son 24 saat: {countersText(s.today) || 'gönderim yok'}
-                  {s.paused ? ` · Duraklatıldı${s.pauseReason ? `: ${s.pauseReason}` : ''}, gönderimler reddediliyor` : ''}
+                  {translate('Son 24 saat:')} {countersText(s.today) || translate('gönderim yok')}
+                  {s.paused ? (s.pauseReason ? translate(' · Duraklatıldı: {neden}, gönderimler reddediliyor', { neden: s.pauseReason }) : translate(' · Duraklatıldı, gönderimler reddediliyor')) : ''}
                   {(s.today?.rejected ?? 0) > 0 && (
                     <>
                       {' · '}
                       <Link component={RouterLink} to={`/panel/kasa-merkezi?sekme=olaylar&kaynak=${s.id}&sonuc=REJECTED`}>
-                        retleri gör
+                        {translate('retleri gör')}
                       </Link>
                     </>
                   )}
@@ -200,15 +202,15 @@ export function SalesSourcesPage() {
               <SourceWarnings source={s} branches={branches.data ?? []} now={now} />
               {s.kind === 'FILE' && (
                 <Typography variant="body2" color="text.secondary">
-                  {s.lastImport ? `Son dosya: ${s.lastImport.fileName}, ${fmtDateTime(s.lastImport.createdAt)} (${s.lastImport.createdCount} yeni fiş)` : 'Henüz dosya yüklenmedi.'}
-                  {!s.mapping && ' İlk dosyada sütunları eşleyeceksiniz.'}
+                  {s.lastImport ? translate('Son dosya: {fileName}, {fmtDateTime} ({createdCount} yeni fiş)', { fileName: s.lastImport.fileName, fmtDateTime: fmtDateTime(s.lastImport.createdAt), createdCount: s.lastImport.createdCount }) : translate('Henüz dosya yüklenmedi.')}
+                  {!s.mapping && translate(' İlk dosyada sütunları eşleyeceksiniz.')}
                 </Typography>
               )}
               {s.kind === 'API' && (
                 <Box sx={{ mt: 1 }}>
                   {s.apiKeys.length === 0 ? (
                     <Typography variant="body2" color="text.secondary">
-                      Henüz anahtar yok. Her şube için bir anahtar oluşturup kasa firmasına ya da kasa yazılımına verin.
+                      {translate('Henüz anahtar yok. Her şube için bir anahtar oluşturup kasa firmasına ya da kasa yazılımına verin.')}
                     </Typography>
                   ) : (
                     <List dense disablePadding>
@@ -218,13 +220,13 @@ export function SalesSourcesPage() {
                           disableGutters
                           secondaryAction={
                             <Button size="small" color="error" onClick={() => setRevoking({ source: s, keyId: k.id, name: k.name })}>
-                              İptal et
+                              {translate('İptal et')}
                             </Button>
                           }
                         >
                           <ListItemText
                             primary={`${k.name} · ${k.branchName}`}
-                            secondary={`${k.prefix}… · ${k.lastUsedAt ? `son kullanım ${fmtDateTime(k.lastUsedAt)}` : 'henüz kullanılmadı'}`}
+                            secondary={`${k.prefix}… · ${k.lastUsedAt ? translate('son kullanım {fmtDateTime}', { fmtDateTime: fmtDateTime(k.lastUsedAt) }) : translate('henüz kullanılmadı')}`}
                           />
                         </ListItem>
                       ))}
@@ -236,27 +238,27 @@ export function SalesSourcesPage() {
             <CardActions sx={{ px: 2, pb: 2, flexWrap: 'wrap', gap: 1 }}>
               {s.kind === 'POS' ? (
                 <Button variant="contained" component={RouterLink} to="/panel/satis-ekrani/katalog">
-                  Satış ekranı ayarları
+                  {translate('Satış ekranı ayarları')}
                 </Button>
               ) : s.kind === 'PULL' ? (
                 <Button variant="contained" component={RouterLink} to={`/panel/kasa-merkezi?kaynak=${s.id}`}>
-                  Kasa bağlantı merkezinde aç
+                  {translate('Kasa bağlantı merkezinde aç')}
                 </Button>
               ) : s.kind === 'FILE' ? (
                 <>
                   <Button variant="contained" startIcon={<UploadIcon />} onClick={() => setImporting(s)}>
-                    Dosya yükle
+                    {translate('Dosya yükle')}
                   </Button>
-                  <Button onClick={() => setHistory(s)}>Yükleme geçmişi</Button>
+                  <Button onClick={() => setHistory(s)}>{translate('Yükleme geçmişi')}</Button>
                 </>
               ) : (
                 <Button variant="contained" startIcon={<KeyIcon />} onClick={() => setKeyFor(s)}>
-                  Anahtar oluştur
+                  {translate('Anahtar oluştur')}
                 </Button>
               )}
               {s.kind !== 'POS' && (
                 <Button color="error" onClick={() => setArchiving(s)}>
-                  Kaynağı kapat
+                  {translate('Kaynağı kapat')}
                 </Button>
               )}
             </CardActions>
@@ -269,9 +271,9 @@ export function SalesSourcesPage() {
       {keyFor && <KeyDialog source={keyFor} branches={(branches.data ?? []).filter((b) => b.businessId === keyFor.businessId && !b.archivedAt)} onClose={() => setKeyFor(null)} />}
       <ConfirmDialog
         open={!!archiving}
-        title="Kaynak kapatılsın mı?"
-        text="Bu kaynaktan yeni satış alınmaz, anahtarları da iptal edilir. Şimdiye kadar gelen satışlar raporlarda kalır."
-        confirmLabel="Kapat"
+        title={translate('Kaynak kapatılsın mı?')}
+        text={translate('Bu kaynaktan yeni satış alınmaz, anahtarları da iptal edilir. Şimdiye kadar gelen satışlar raporlarda kalır.')}
+        confirmLabel={translate('Kapat')}
         danger
         busy={archive.isPending}
         error={archive.error}
@@ -283,9 +285,9 @@ export function SalesSourcesPage() {
       />
       <ConfirmDialog
         open={!!revoking}
-        title="Anahtar iptal edilsin mi?"
-        text={`"${revoking?.name ?? ''}" anahtarıyla gelen istekler bundan sonra reddedilir. Kasa yazılımına yeni bir anahtar vermeniz gerekir.`}
-        confirmLabel="İptal et"
+        title={translate('Anahtar iptal edilsin mi?')}
+        text={translate('"{anahtar}" anahtarıyla gelen istekler bundan sonra reddedilir. Kasa yazılımına yeni bir anahtar vermeniz gerekir.', { anahtar: revoking?.name ?? '' })}
+        confirmLabel={translate('İptal et')}
         danger
         busy={revoke.isPending}
         error={revoke.error}
@@ -310,15 +312,15 @@ function SourceWarnings({ source, branches, now }: { source: SalesSource; branch
   const idle = idleKeys(source, now);
   if (!missing.length && !idle.length) return null;
   return (
-    <Stack spacing={0.25} sx={{ mt: 0.5 }} aria-label="Kurulum uyarıları">
+    <Stack spacing={0.25} sx={{ mt: 0.5 }} aria-label={translate('Kurulum uyarıları')}>
       {missing.length > 0 && (
         <Typography variant="body2" color="warning.main">
-          Anahtarı olmayan şube: {missing.join(', ')}. Bu şubelerin satışları gelmez.
+          {translate('Anahtarı olmayan şube: {subeler}. Bu şubelerin satışları gelmez.', { subeler: missing.join(', ') })}
         </Typography>
       )}
       {idle.length > 0 && (
         <Typography variant="body2" color="warning.main">
-          Hiç kullanılmamış anahtar: {idle.join(', ')}. Kasa yazılımına girildiğini kontrol edin.
+          {translate('Hiç kullanılmamış anahtar: {anahtarlar}. Kasa yazılımına girildiğini kontrol edin.', { anahtarlar: idle.join(', ') })}
         </Typography>
       )}
     </Stack>
@@ -337,12 +339,12 @@ function NewSourceDialog({ onClose, businesses, branches }: { onClose(): void; b
   );
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Yeni satış kaynağı</DialogTitle>
+      <DialogTitle>{translate('Yeni satış kaynağı')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={create.error} />
         <Stack spacing={2} sx={{ mt: 1 }}>
           {businesses.length > 1 && (
-            <TextField select label="İşletme" value={businessId} onChange={(e) => (setBusinessId(e.target.value), setBranchId(''))}>
+            <TextField select label={translate('İşletme')} value={businessId} onChange={(e) => (setBusinessId(e.target.value), setBranchId(''))}>
               {businesses.map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.name}
@@ -350,14 +352,14 @@ function NewSourceDialog({ onClose, businesses, branches }: { onClose(): void; b
               ))}
             </TextField>
           )}
-          <TextField label="Ad" placeholder="Ör. Kasa raporu, Merkez kasa" value={name} onChange={(e) => setName(e.target.value)} required slotProps={{ htmlInput: { maxLength: 80 } }} />
+          <TextField label={translate('Ad')} placeholder={translate('Ör. Kasa raporu, Merkez kasa')} value={name} onChange={(e) => setName(e.target.value)} required slotProps={{ htmlInput: { maxLength: 80 } }} />
           <RadioGroup value={kind} onChange={(e) => setKind(e.target.value as 'FILE' | 'API')}>
-            <FormControlLabel value="FILE" control={<Radio />} label="Dosya: kasadan indirdiğim CSV ya da Excel raporunu yükleyeceğim" />
-            <FormControlLabel value="API" control={<Radio />} label="Kasa bağlantısı: kasa yazılımı satışları otomatik gönderecek" />
+            <FormControlLabel value="FILE" control={<Radio />} label={translate('Dosya: kasadan indirdiğim CSV ya da Excel raporunu yükleyeceğim')} />
+            <FormControlLabel value="API" control={<Radio />} label={translate('Kasa bağlantısı: kasa yazılımı satışları otomatik gönderecek')} />
           </RadioGroup>
           {kind === 'FILE' && (
-            <TextField select label="Satışlar hangi şubenin?" value={branchId} onChange={(e) => setBranchId(e.target.value)} helperText="Dosyada şube sütunu varsa boş bırakın; şube adları dosyadan eşleşir.">
-              <MenuItem value="">Dosyadaki şube sütunundan</MenuItem>
+            <TextField select label={translate('Satışlar hangi şubenin?')} value={branchId} onChange={(e) => setBranchId(e.target.value)} helperText={translate('Dosyada şube sütunu varsa boş bırakın; şube adları dosyadan eşleşir.')}>
+              <MenuItem value="">{translate('Dosyadaki şube sütunundan')}</MenuItem>
               {list.map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.name}
@@ -366,14 +368,14 @@ function NewSourceDialog({ onClose, businesses, branches }: { onClose(): void; b
             </TextField>
           )}
           {kind === 'API' && (
-            <Alert severity="info">Kaynağı ekledikten sonra her şube için bir anahtar oluşturursunuz. Anahtarı kasa firmanıza verirsiniz.</Alert>
+            <Alert severity="info">{translate('Kaynağı ekledikten sonra her şube için bir anahtar oluşturursunuz. Anahtarı kasa firmanıza verirsiniz.')}</Alert>
           )}
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={!name.trim() || !businessId || create.isPending} onClick={() => create.mutate(undefined, { onSuccess: onClose })}>
-          Ekle
+          {translate('Ekle')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -405,14 +407,14 @@ function ImportDialog({ source, onClose }: { source: SalesSource; onClose(): voi
     setReading(true);
     try {
       const t = await readSheetFile(file);
-      if (t.length < 2) throw new SheetError('Dosyada başlık satırından sonra veri yok.');
-      if (t.length - 1 > MAX_IMPORT_ROWS) throw new SheetError(`Dosyada ${t.length - 1} satır var; bir seferde en fazla ${MAX_IMPORT_ROWS.toLocaleString('tr-TR')} satır yüklenebilir. Raporu daha kısa tarih aralıklarıyla indirin.`);
+      if (t.length < 2) throw new SheetError(translate('Dosyada başlık satırından sonra veri yok.'));
+      if (t.length - 1 > MAX_IMPORT_ROWS) throw new SheetError(translate('Dosyada {n} satır var; bir seferde en fazla {sinir} satır yüklenebilir. Raporu daha kısa tarih aralıklarıyla indirin.', { n: fmtNumber(t.length - 1), sinir: fmtNumber(MAX_IMPORT_ROWS) }));
       setFileName(file.name);
       setTable(t);
       setMapping(initialMapping(source.mapping, t));
       setStep('mapping');
     } catch (e) {
-      setFileError(e instanceof SheetError ? e.message : 'Dosya okunamadı.');
+      setFileError(e instanceof SheetError ? e.message : translate('Dosya okunamadı.'));
     } finally {
       setReading(false);
     }
@@ -431,16 +433,17 @@ function ImportDialog({ source, onClose }: { source: SalesSource; onClose(): voi
 
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>{source.name}: dosya yükle</DialogTitle>
+      <DialogTitle>{source.name}{translate(': dosya yükle')}</DialogTitle>
       <DialogContent>
         {step === 'file' && (
           <Stack spacing={2} sx={{ mt: 1 }}>
             <Typography>
-              Kasanızdan satış ya da fiş raporunu <b>Excel (.xlsx)</b> veya <b>CSV</b> olarak indirip seçin. Dosya önce bilgisayarınızda okunur, ön izlemeden sonra kaydedilir.
+              {/* i18n-ignore-next-line: dosya biçimi ve API alan adları çevrilmez */}
+              {withParts(translate('Kasanızdan satış ya da fiş raporunu {excel} veya {csv} olarak indirip seçin. Dosya önce bilgisayarınızda okunur, ön izlemeden sonra kaydedilir.'), { excel: <b>Excel (.xlsx)</b>, csv: <b>CSV</b> })}
             </Typography>
             {fileError && <Alert severity="error">{fileError}</Alert>}
             <Button variant="contained" component="label" startIcon={<UploadIcon />} disabled={reading}>
-              {reading ? 'Okunuyor…' : 'Dosya seç'}
+              {reading ? translate('Okunuyor…') : translate('Dosya seç')}
               <input hidden type="file" accept=".xlsx,.csv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" data-testid="file-input" onChange={(e) => void onFile(e.target.files?.[0])} />
             </Button>
           </Stack>
@@ -448,27 +451,27 @@ function ImportDialog({ source, onClose }: { source: SalesSource; onClose(): voi
         {step === 'mapping' && mapping && table && (
           <Stack spacing={2} sx={{ mt: 1 }}>
             <Typography variant="body2" color="text.secondary">
-              {fileName}: {table.length - 1} satır. {source.mapping ? 'Kayıtlı eşleme kullanılıyor; gerekirse değiştirin.' : 'Her alanın dosyadaki hangi sütunda olduğunu seçin. Eşleme bu kaynak için kaydedilir.'}
+              {fileName}: {translate('{n} satır.', { n: fmtNumber(table.length - 1) })}{' '}{source.mapping ? translate('Kayıtlı eşleme kullanılıyor; gerekirse değiştirin.') : translate('Her alanın dosyadaki hangi sütunda olduğunu seçin. Eşleme bu kaynak için kaydedilir.')}
             </Typography>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField select label="Dosyada her satır" value={mapping.rowMode} onChange={(e) => setMapping({ ...mapping, rowMode: e.target.value as SalesMapping['rowMode'] })} sx={{ minWidth: 220 }}>
-                <MenuItem value="RECEIPT">Bir fiş</MenuItem>
-                <MenuItem value="ITEM">Bir ürün satırı</MenuItem>
+              <TextField select label={translate('Dosyada her satır')} value={mapping.rowMode} onChange={(e) => setMapping({ ...mapping, rowMode: e.target.value as SalesMapping['rowMode'] })} sx={{ minWidth: 220 }}>
+                <MenuItem value="RECEIPT">{translate('Bir fiş')}</MenuItem>
+                <MenuItem value="ITEM">{translate('Bir ürün satırı')}</MenuItem>
               </TextField>
-              <TextField select label="Tarih biçimi" value={mapping.dateOrder} onChange={(e) => setMapping({ ...mapping, dateOrder: e.target.value as SalesMapping['dateOrder'] })} sx={{ minWidth: 180 }}>
-                <MenuItem value="DMY">Gün.Ay.Yıl</MenuItem>
-                <MenuItem value="MDY">Ay/Gün/Yıl</MenuItem>
-                <MenuItem value="YMD">Yıl-Ay-Gün</MenuItem>
+              <TextField select label={translate('Tarih biçimi')} value={mapping.dateOrder} onChange={(e) => setMapping({ ...mapping, dateOrder: e.target.value as SalesMapping['dateOrder'] })} sx={{ minWidth: 180 }}>
+                <MenuItem value="DMY">{translate('Gün.Ay.Yıl')}</MenuItem>
+                <MenuItem value="MDY">{translate('Ay/Gün/Yıl')}</MenuItem>
+                <MenuItem value="YMD">{translate('Yıl-Ay-Gün')}</MenuItem>
               </TextField>
-              <TextField select label="Kuruş ayracı" value={mapping.decimalSeparator} onChange={(e) => setMapping({ ...mapping, decimalSeparator: e.target.value as SalesMapping['decimalSeparator'] })} sx={{ minWidth: 160 }}>
-                <MenuItem value=",">Virgül (12,50)</MenuItem>
-                <MenuItem value=".">Nokta (12.50)</MenuItem>
+              <TextField select label={translate('Kuruş ayracı')} value={mapping.decimalSeparator} onChange={(e) => setMapping({ ...mapping, decimalSeparator: e.target.value as SalesMapping['decimalSeparator'] })} sx={{ minWidth: 160 }}>
+                <MenuItem value=",">{translate('Virgül (12,50)')}</MenuItem>
+                <MenuItem value=".">{translate('Nokta (12.50)')}</MenuItem>
               </TextField>
             </Stack>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
               {fields.map((f) => (
-                <TextField key={f} select size="small" label={FIELD_LABEL[f]} value={mapping.columns[f] ?? ''} onChange={(e) => setColumn(f, e.target.value)}>
-                  <MenuItem value="">Yok</MenuItem>
+                <TextField key={f} select size="small" label={translate(FIELD_LABEL[f])} value={mapping.columns[f] ?? ''} onChange={(e) => setColumn(f, e.target.value)}>
+                  <MenuItem value="">{translate('Yok')}</MenuItem>
                   {headers.map((h) => (
                     <MenuItem key={h} value={h}>
                       {h}
@@ -477,7 +480,7 @@ function ImportDialog({ source, onClose }: { source: SalesSource; onClose(): voi
                 </TextField>
               ))}
             </Box>
-            {missing.length > 0 && <Alert severity="warning">Seçilmesi gereken: {missing.join(', ')}.</Alert>}
+            {missing.length > 0 && <Alert severity="warning">{translate('Seçilmesi gereken: {alanlar}.', { alanlar: missing.join(', ') })}</Alert>}
             <FirstRows table={table} />
             <ErrorAlert error={run.error} />
           </Stack>
@@ -485,19 +488,19 @@ function ImportDialog({ source, onClose }: { source: SalesSource; onClose(): voi
         {step === 'preview' && preview && (
           <Stack spacing={2} sx={{ mt: 1 }}>
             <Summary s={preview} />
-            {preview.newCount === 0 && <Alert severity="info">Bu dosyada aktarılacak yeni fiş yok.</Alert>}
+            {preview.newCount === 0 && <Alert severity="info">{translate('Bu dosyada aktarılacak yeni fiş yok.')}</Alert>}
             <ErrorList errors={preview.errors} total={preview.errorCount} />
             {preview.sample.length > 0 && (
               <TableContainer component={Card} variant="outlined">
                 <Table size="small">
                   <TableHead>
                     <TableRow>
-                      <TableCell>Fiş no</TableCell>
-                      <TableCell>Şube</TableCell>
-                      <TableCell>Zaman</TableCell>
-                      <TableCell align="right">Tutar</TableCell>
-                      <TableCell>Ödeme</TableCell>
-                      <TableCell>Not</TableCell>
+                      <TableCell>{translate('Fiş no')}</TableCell>
+                      <TableCell>{translate('Şube')}</TableCell>
+                      <TableCell>{translate('Zaman')}</TableCell>
+                      <TableCell align="right">{translate('Tutar')}</TableCell>
+                      <TableCell>{translate('Ödeme')}</TableCell>
+                      <TableCell>{translate('Not')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -509,7 +512,7 @@ function ImportDialog({ source, onClose }: { source: SalesSource; onClose(): voi
                         <TableCell align="right">{fmtMoney(r.type === 'RETURN' ? -r.total : r.total)}</TableCell>
                         <TableCell>{r.payment ?? '–'}</TableCell>
                         <TableCell>
-                          {[r.duplicate && 'daha önce alınmış', r.status === 'CANCELLED' && 'iptal', r.type === 'RETURN' && 'iade', r.itemCount > 0 && `${r.itemCount} ürün`].filter(Boolean).join(', ')}
+                          {[r.duplicate && translate('daha önce alınmış'), r.status === 'CANCELLED' && 'iptal', r.type === 'RETURN' && 'iade', r.itemCount > 0 && translate('{itemCount} ürün', { itemCount: r.itemCount })].filter(Boolean).join(', ')}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -523,13 +526,13 @@ function ImportDialog({ source, onClose }: { source: SalesSource; onClose(): voi
         {step === 'done' && result && (
           <Stack spacing={2} sx={{ mt: 1 }}>
             <Alert severity="success">
-              {result.createdCount.toLocaleString('tr-TR')} yeni fiş kaydedildi.
-              {result.duplicateCount > 0 && ` ${result.duplicateCount} fiş daha önce alındığı için atlandı.`}
-              {result.errorCount > 0 && ` ${result.errorCount} satır hatalı olduğu için alınmadı.`}
+              {translate('{n} yeni fiş kaydedildi.', { n: fmtNumber(result.createdCount) })}
+              {result.duplicateCount > 0 && translate(' {duplicateCount} fiş daha önce alındığı için atlandı.', { duplicateCount: result.duplicateCount })}
+              {result.errorCount > 0 && translate(' {errorCount} satır hatalı olduğu için alınmadı.', { errorCount: result.errorCount })}
             </Alert>
             <ErrorList errors={result.errors} total={result.errorCount} />
             <Typography variant="body2" color="text.secondary">
-              Yanlış dosya yüklediyseniz Yükleme geçmişi’nden bu yüklemeyi geri alabilirsiniz.
+              {translate('Yanlış dosya yüklediyseniz Yükleme geçmişi’nden bu yüklemeyi geri alabilirsiniz.')}
             </Typography>
           </Stack>
         )}
@@ -537,7 +540,7 @@ function ImportDialog({ source, onClose }: { source: SalesSource; onClose(): voi
       <DialogActions>
         {step === 'mapping' && (
           <>
-            <Button onClick={() => setStep('file')}>Başka dosya</Button>
+            <Button onClick={() => setStep('file')}>{translate('Başka dosya')}</Button>
             <Button
               variant="contained"
               disabled={missing.length > 0 || run.isPending}
@@ -550,13 +553,13 @@ function ImportDialog({ source, onClose }: { source: SalesSource; onClose(): voi
                 })
               }
             >
-              Ön izle
+              {translate('Ön izle')}
             </Button>
           </>
         )}
         {step === 'preview' && preview && (
           <>
-            <Button onClick={() => (run.reset(), setStep('mapping'))}>Eşlemeye dön</Button>
+            <Button onClick={() => (run.reset(), setStep('mapping'))}>{translate('Eşlemeye dön')}</Button>
             <Button
               variant="contained"
               disabled={preview.newCount === 0 || run.isPending}
@@ -569,11 +572,11 @@ function ImportDialog({ source, onClose }: { source: SalesSource; onClose(): voi
                 })
               }
             >
-              {preview.newCount.toLocaleString('tr-TR')} fişi kaydet
+              {translate('{n} fişi kaydet', { n: fmtNumber(preview.newCount) })}
             </Button>
           </>
         )}
-        <Button onClick={onClose}>{step === 'done' ? 'Kapat' : 'Vazgeç'}</Button>
+        <Button onClick={onClose}>{step === 'done' ? translate('Kapat') : translate('Vazgeç')}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -585,7 +588,7 @@ function FirstRows({ table }: { table: SheetTable }) {
   return (
     <Box>
       <Typography variant="subtitle2" sx={{ mb: 1 }}>
-        Dosyanın ilk satırları
+        {translate('Dosyanın ilk satırları')}
       </Typography>
       <TableContainer component={Card} variant="outlined" sx={{ maxHeight: 220 }}>
         <Table size="small" stickyHeader>
@@ -614,15 +617,15 @@ function FirstRows({ table }: { table: SheetTable }) {
 function Summary({ s }: { s: SalesPreview }) {
   return (
     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(4, 1fr)' }, gap: 2 }}>
-      <Stat label="Yeni fiş" value={s.newCount.toLocaleString('tr-TR')} />
-      <Stat label="Daha önce alınmış" value={s.duplicateCount.toLocaleString('tr-TR')} />
-      <Stat label="Hatalı satır" value={s.errorCount.toLocaleString('tr-TR')} />
-      <Stat label="Yeni fişlerin net tutarı" value={fmtMoney(s.netTotal)} />
+      <Stat label={translate('Yeni fiş')} value={s.newCount.toLocaleString(currentLocale())} />
+      <Stat label={translate('Daha önce alınmış')} value={s.duplicateCount.toLocaleString(currentLocale())} />
+      <Stat label={translate('Hatalı satır')} value={s.errorCount.toLocaleString(currentLocale())} />
+      <Stat label={translate('Yeni fişlerin net tutarı')} value={fmtMoney(s.netTotal)} />
       {s.firstSoldAt && s.lastSoldAt && (
         <Typography variant="body2" color="text.secondary" sx={{ gridColumn: '1 / -1' }}>
-          {fmtDateTime(s.firstSoldAt)} – {fmtDateTime(s.lastSoldAt)} arası
-          {s.cancelledCount ? ` · ${s.cancelledCount} iptal` : ''}
-          {s.returnCount ? ` · ${s.returnCount} iade` : ''}
+          {translate('{baslangic} – {bitis} arası', { baslangic: fmtDateTime(s.firstSoldAt), bitis: fmtDateTime(s.lastSoldAt) })}
+          {s.cancelledCount ? ` · ${translate('{n} iptal', { n: s.cancelledCount })}` : ''}
+          {s.returnCount ? ` · ${translate('{n} iade', { n: s.returnCount })}` : ''}
         </Typography>
       )}
     </Box>
@@ -645,13 +648,13 @@ function ErrorList({ errors, total }: { errors: { row: number; message: string }
   return (
     <Alert severity="warning">
       <Typography variant="body2" sx={{ mb: 0.5 }}>
-        Bu satırlar alınmayacak{total > errors.length ? ` (ilk ${errors.length} tanesi)` : ''}:
+        {total > errors.length ? translate('Bu satırlar alınmayacak (ilk {n} tanesi):', { n: errors.length }) : translate('Bu satırlar alınmayacak:')}
       </Typography>
       <Box component="ul" sx={{ m: 0, pl: 2, maxHeight: 160, overflow: 'auto' }}>
         {errors.slice(0, 50).map((e, i) => (
           <li key={i}>
             <Typography variant="body2">
-              {e.row}. satır: {e.message}
+              {translate('{satir}. satır:', { satir: e.row })} {e.message}
             </Typography>
           </li>
         ))}
@@ -671,11 +674,11 @@ function HistoryDialog({ source, onClose }: { source: SalesSource; onClose(): vo
   const undo = useAccountMutation<string>((a, id) => a.post(`/sales-sources/imports/${id}/undo`), ['sales-imports', 'sales-sources', 'sales-summary', 'sales-list']);
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{source.name}: yükleme geçmişi</DialogTitle>
+      <DialogTitle>{source.name}{translate(': yükleme geçmişi')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={list.error} />
         {list.isPending && <Loading />}
-        {list.data?.length === 0 && <Typography color="text.secondary">Henüz dosya yüklenmedi.</Typography>}
+        {list.data?.length === 0 && <Typography color="text.secondary">{translate('Henüz dosya yüklenmedi.')}</Typography>}
         <List dense>
           {list.data?.map((i) => (
             <ListItem
@@ -683,30 +686,30 @@ function HistoryDialog({ source, onClose }: { source: SalesSource; onClose(): vo
               disableGutters
               secondaryAction={
                 i.undoneAt ? (
-                  <Chip size="small" label="Geri alındı" />
+                  <Chip size="small" label={translate('Geri alındı')} />
                 ) : (
                   <Button size="small" color="error" onClick={() => setUndoing(i)}>
-                    Geri al
+                    {translate('Geri al')}
                   </Button>
                 )
               }
             >
               <ListItemText
                 primary={i.fileName}
-                secondary={`${fmtDateTime(i.createdAt)} · ${i.createdCount} yeni, ${i.duplicateCount} tekrar, ${i.errorCount} hatalı`}
+                secondary={translate('{fmtDateTime} · {createdCount} yeni, {duplicateCount} tekrar, {errorCount} hatalı', { fmtDateTime: fmtDateTime(i.createdAt), createdCount: i.createdCount, duplicateCount: i.duplicateCount, errorCount: i.errorCount })}
               />
             </ListItem>
           ))}
         </List>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
       </DialogActions>
       <ConfirmDialog
         open={!!undoing}
-        title="Yükleme geri alınsın mı?"
-        text={`"${undoing?.fileName ?? ''}" ile gelen ${undoing?.createdCount ?? 0} fiş silinir ve raporlardan çıkar. Aynı dosyayı sonra yeniden yükleyebilirsiniz.`}
-        confirmLabel="Geri al"
+        title={translate('Yükleme geri alınsın mı?')}
+        text={translate('"{dosya}" ile gelen {n} fiş silinir ve raporlardan çıkar. Aynı dosyayı sonra yeniden yükleyebilirsiniz.', { dosya: undoing?.fileName ?? '', n: undoing?.createdCount ?? 0 })}
+        confirmLabel={translate('Geri al')}
         danger
         busy={undo.isPending}
         error={undo.error}
@@ -731,7 +734,7 @@ export function pushExample(): string {
           total: 185.5,
           discountTotal: 10,
           items: [
-            { name: 'Latte', category: 'Sıcak içecek', quantity: 2, unitPrice: 75 },
+            { name: 'Latte', category: translate('Sıcak içecek'), quantity: 2, unitPrice: 75 },
             { name: 'Kurabiye', quantity: 1, unitPrice: 45.5, total: 35.5 },
           ],
           payments: [{ method: 'CARD', amount: 185.5 }],
@@ -763,37 +766,37 @@ function KeyDialog({ source, branches, onClose }: { source: SalesSource; branche
 
   return (
     <Dialog open onClose={created ? undefined : onClose} maxWidth="md" fullWidth>
-      <DialogTitle>{created ? 'Anahtar oluşturuldu' : 'Kasa anahtarı oluştur'}</DialogTitle>
+      <DialogTitle>{created ? translate('Anahtar oluşturuldu') : translate('Kasa anahtarı oluştur')}</DialogTitle>
       <DialogContent>
         {!created ? (
           <Stack spacing={2} sx={{ mt: 1 }}>
             <ErrorAlert error={create.error} />
-            {branches.length === 0 && <Alert severity="warning">Bu işletmede açık şube yok.</Alert>}
-            {branches.length === 1 && branchId ? <Alert severity="info">Bu anahtarla gelen satışlar {branches[0].name} şubesine yazılır.</Alert> :
-            <TextField select label="Şube" value={branchId} disabled={create.isPending} onChange={(e) => setBranchId(e.target.value)} helperText="Bu anahtarla gelen satışlar bu şubeye yazılır.">
+            {branches.length === 0 && <Alert severity="warning">{translate('Bu işletmede açık şube yok.')}</Alert>}
+            {branches.length === 1 && branchId ? <Alert severity="info">{translate('Bu anahtarla gelen satışlar {sube} şubesine yazılır.', { sube: branches[0].name })}</Alert> :
+            <TextField select label={translate('Şube')} value={branchId} disabled={create.isPending} onChange={(e) => setBranchId(e.target.value)} helperText={translate('Bu anahtarla gelen satışlar bu şubeye yazılır.')}>
               {branches.map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.name}
                 </MenuItem>
               ))}
             </TextField>}
-            <TextField label="Anahtarın adı" placeholder="Ör. Kadıköy kasa 1" value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+            <TextField label={translate('Anahtarın adı')} placeholder={translate('Ör. Kadıköy kasa 1')} value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
           </Stack>
         ) : (
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <Alert severity="warning">Anahtarı şimdi kopyalayın. Güvenlik için bir daha gösterilmez; kaybederseniz iptal edip yenisini oluşturursunuz.</Alert>
+            <Alert severity="warning">{translate('Anahtarı şimdi kopyalayın. Güvenlik için bir daha gösterilmez; kaybederseniz iptal edip yenisini oluşturursunuz.')}</Alert>
             <Stack direction="row" spacing={1} alignItems="center">
               <TextField value={created.key} fullWidth slotProps={{ htmlInput: { readOnly: true, 'data-testid': 'api-key' } }} />
-              <Tooltip title={copied ? 'Kopyalandı' : 'Kopyala'}>
-                <IconButton onClick={() => void copy()} aria-label="Anahtarı kopyala">
+              <Tooltip title={copied ? translate('Kopyalandı') : translate('Kopyala')}>
+                <IconButton onClick={() => void copy()} aria-label={translate('Anahtarı kopyala')}>
                   <ContentCopyIcon />
                 </IconButton>
               </Tooltip>
             </Stack>
-            <Typography variant="subtitle2">Kasa firmasına verilecek bilgi</Typography>
+            <Typography variant="subtitle2">{translate('Kasa firmasına verilecek bilgi')}</Typography>
             <Typography variant="body2">
-              Satışlar <code>POST {endpoint}</code> adresine, <code>Authorization: Bearer &lt;anahtar&gt;</code> başlığıyla JSON olarak gönderilir. Bir istekte en fazla 500 fiş olabilir. Aynı fiş
-              (externalId) yeniden gönderilirse güncellenir; iptal için <code>status: &quot;CANCELLED&quot;</code>, iade için <code>type: &quot;RETURN&quot;</code> gönderilir. Tutarlar TL ve KDV dahildir.
+              {/* i18n-ignore-next-line: dosya biçimi ve API alan adları çevrilmez */}
+              {withParts(translate('Satışlar {adres} adresine, {baslik} başlığıyla JSON olarak gönderilir. Bir istekte en fazla 500 fiş olabilir. Aynı fiş (externalId) yeniden gönderilirse güncellenir; iptal için {iptal}, iade için {iade} gönderilir. Tutarlar TL ve KDV dahildir.'), { adres: <code>POST {endpoint}</code>, baslik: <code>Authorization: Bearer &lt;{translate('anahtar')}&gt;</code>, iptal: <code>status: &quot;CANCELLED&quot;</code>, iade: <code>type: &quot;RETURN&quot;</code> })}
             </Typography>
             <Box component="pre" sx={{ m: 0, p: 1.5, bgcolor: 'action.hover', borderRadius: 1, fontSize: 12, overflow: 'auto', maxHeight: 260 }}>
               {pushExample()}
@@ -804,14 +807,14 @@ function KeyDialog({ source, branches, onClose }: { source: SalesSource; branche
       <DialogActions>
         {!created ? (
           <>
-            <Button onClick={onClose}>Vazgeç</Button>
+            <Button onClick={onClose}>{translate('Vazgeç')}</Button>
             <Button variant="contained" disabled={!branchId || create.isPending} onClick={() => create.mutate(undefined, { onSuccess: (r) => setCreated({ key: r.key, name: r.name }) })}>
-              Oluştur
+              {translate('Oluştur')}
             </Button>
           </>
         ) : (
           <Button variant="contained" onClick={onClose}>
-            Kopyaladım, kapat
+            {translate('Kopyaladım, kapat')}
           </Button>
         )}
       </DialogActions>

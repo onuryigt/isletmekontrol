@@ -15,15 +15,23 @@ import { coversAnyBranch, openRange, dateWhere } from '../ledger-common';
 import { CreateInvoiceDto, InvoiceLineDto } from '../ledger.dto';
 import { applyResolved, resolveLines, ResolvedLine } from '../line-matches.service';
 import { PartiesService } from '../parties.service';
-import { ConvertDto, EInvoicePaymentType, EInvoiceSettingsDto, IncomingQueryDto, LinkInvoiceDto, PAYMENT_TYPES } from './einvoice.dto';
+import { ConvertDto, EInvoicePaymentType, EInvoiceSettingsDto, IncomingQueryDto, LinkInvoiceDto, PAYMENT_TYPES, RespondDto } from './einvoice.dto';
 import { EINVOICE_PROVIDERS, EInvoiceCredentials, EInvoiceProvider, EInvoiceProviderError } from './einvoice-provider';
+import { DECISION_STATUS, isCommercial, remainingMs, RESPONSE_WINDOW_DAYS, respondBlock, responseDeadline, revertBlock } from './einvoice-response';
 import { INVOICE_READER, InvoiceReader, InvoiceReaderError } from './invoice-reader';
+import { CsvColumn } from '../../reports/csv';
+import { ExportFile, exportFile, XLSX_MIME } from '../../stock/stock-products.service';
+import { buildXlsx, XlsxCell } from '../../timesheet/xlsx';
 import { einvoiceSecretHint, openEInvoiceSecret, sealEInvoiceSecret } from './secret';
 import { draftFromEInvoice, InvoiceDraft, InvoiceDraftLine, ParsedEInvoice, parseUblInvoice, UblError } from './ubl';
 
 /** Gelen e-Faturaları görmek: fatura giren, onaylayan ya da gider yöneten. */
 export const EINVOICE_READERS = ['FINANCE_MANAGE', 'INVOICE_CREATE', 'INVOICE_APPROVE'] as const satisfies readonly PermissionKey[];
 const CONVERTERS = ['INVOICE_CREATE'] as const satisfies readonly PermissionKey[];
+/** Ticari faturaya kabul / ret yanıtı vermek ve geri almak: faturayı onaylayan ya da gider yöneten. */
+export const EINVOICE_RESPONDERS = ['INVOICE_APPROVE', 'FINANCE_MANAGE'] as const satisfies readonly PermissionKey[];
+const DAY_MS = 86_400_000;
+const REJECTED_CONVERT_MSG = 'Reddettiğiniz e-Fatura alış faturasına aktarılamaz. Ret yanlışsa önce yanıtı geri alın (yalnız GİB\'e ulaşmamış yanıt geri alınır).';
 
 const MAX_XML_STORED = 2 * 1024 * 1024;
 const MAX_SYNC = 200;
@@ -101,6 +109,44 @@ function draftTotal(lines: InvoiceDraftLine[], discount: number) {
   ).grandTotal;
 }
 
+const INCOMING_EXPORT_LIMIT = 5000;
+const STATUS_LABEL: Record<string, string> = { NEW: 'Aktarılmadı', CONVERTED: 'Aktarıldı', IGNORED: 'Yok sayıldı' };
+const RESPONSE_LABEL: Record<string, string> = { NONE: 'Yanıt yok', ACCEPTED: 'Kabul', REJECTED: 'Ret' };
+const INVOICE_STATUS_LABEL: Record<string, string> = { DRAFT: 'Taslak', PENDING: 'Onay bekliyor', APPROVED: 'Onaylı', REJECTED: 'Reddedildi', CANCELLED: 'İptal' };
+const ymd = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : '');
+
+/** Gelen kutusu dökümünün sütunları (yanıt son günü ve kalan gün dahil). */
+export function incomingExportColumns(now: Date): CsvColumn<{ r: Omit<IncomingRow, 'xml' | 'lines'>; v: { partyName?: string | null; invoiceStatus?: string | null } }>[] {
+  return [
+    { header: 'Fatura tarihi', value: ({ r }) => ymd(r.issueDate) },
+    { header: 'Belge no', value: ({ r }) => r.documentNo },
+    { header: 'ETTN', value: ({ r }) => r.uuid },
+    { header: 'Gönderen', value: ({ r }) => r.senderName },
+    { header: 'Gönderen VKN', value: ({ r }) => r.senderTaxId },
+    { header: 'Senaryo', value: ({ r }) => r.profile ?? '' },
+    { header: 'Tür', value: ({ r }) => r.typeCode ?? '' },
+    { header: 'KDV hariç (TL)', value: ({ r }) => r.lineTotal / 100 },
+    { header: 'KDV (TL)', value: ({ r }) => r.taxTotal / 100 },
+    { header: 'Ödenecek (TL)', value: ({ r }) => r.payableAmount / 100 },
+    { header: 'Para birimi', value: ({ r }) => r.currency },
+    { header: 'Ödeme şekli', value: ({ r }) => r.paymentMeans ?? '' },
+    { header: 'Durum', value: ({ r }) => STATUS_LABEL[r.status] ?? r.status },
+    { header: 'Tedarikçi kartı', value: ({ v }) => v.partyName ?? '' },
+    { header: 'Alış faturası', value: ({ v }) => (v.invoiceStatus ? (INVOICE_STATUS_LABEL[v.invoiceStatus] ?? v.invoiceStatus) : '') },
+    { header: 'Yanıt', value: ({ r }) => RESPONSE_LABEL[r.responseStatus] ?? r.responseStatus },
+    { header: 'Yanıt son günü', value: ({ r }) => ymd(responseDeadline(r.profile, r.createdAt)) },
+    {
+      header: 'Yanıta kalan gün',
+      value: ({ r }) => {
+        const ms = remainingMs(r.profile, r.createdAt, r.responseStatus, now);
+        return ms === null ? '' : Math.max(0, Math.ceil(ms / DAY_MS));
+      },
+    },
+    { header: 'Gelen kutusuna giriş', value: ({ r }) => ymd(r.createdAt) },
+    { header: 'Kaynak', value: ({ r }) => (r.source === 'UPLOAD' ? 'Elle XML' : (r.provider ?? 'Entegratör')) },
+  ];
+}
+
 @Injectable()
 export class EInvoiceService {
   constructor(
@@ -114,6 +160,11 @@ export class EInvoiceService {
 
   private provider(key: string): EInvoiceProvider | undefined {
     return this.providers.find((p) => p.key === key);
+  }
+
+  /** Ayarlarda seçili ve sunucuda açık entegratör (yoksa undefined). */
+  private liveProvider(key: string): EInvoiceProvider | undefined {
+    return key === 'NONE' ? undefined : this.provider(key);
   }
 
   private async assertBusiness(tx: Tx, access: Access, businessId: string, perms: readonly PermissionKey[] = EINVOICE_READERS) {
@@ -443,8 +494,35 @@ export class EInvoiceService {
     const mappingsOf = new Map(settings.map((s) => [s.businessId, readMappings(s.paymentMappings)]));
     const partyOf = new Map(parties.map((p) => [p.id, p.name]));
     const invOf = new Map(invoices.map((i) => [i.id, i]));
+    const providerOf = new Map(settings.map((s) => [s.businessId, s.provider]));
+    const now = new Date();
     return rows.map((r) => {
       const type = mappedType(mappingsOf.get(r.businessId) ?? [], r.paymentMeans);
+      const invoiceStatus = r.invoiceId ? (invOf.get(r.invoiceId)?.status ?? null) : null;
+      const state = { profile: r.profile, receivedAt: r.createdAt, status: r.status, invoiceStatus, responseStatus: r.responseStatus, responseSent: r.responseSent };
+      const deadline = responseDeadline(r.profile, r.createdAt);
+      const liveProvider = this.liveProvider(providerOf.get(r.businessId) ?? 'NONE');
+      const response = {
+        responseStatus: r.responseStatus,
+        respondedAt: r.respondedAt?.toISOString() ?? null,
+        respondedByName: r.respondedByName,
+        responseNote: r.responseNote,
+        responseSent: r.responseSent,
+        responseSentAt: r.responseSentAt?.toISOString() ?? null,
+        responseProvider: r.responseProvider,
+        responseReference: r.responseReference,
+        responseError: r.responseError,
+        /** Ticari fatura mı (kabul / ret verilir mi)? */
+        responseApplicable: isCommercial(r.profile),
+        responseDeadline: deadline?.toISOString() ?? null,
+        responseRemainingMs: remainingMs(r.profile, r.createdAt, r.responseStatus, now),
+        /** Kabul ve ret düğmelerinin neden kapalı olduğu (izinden bağımsız). */
+        acceptBlockedReason: respondBlock(state, now, 'ACCEPT'),
+        rejectBlockedReason: respondBlock(state, now, 'REJECT'),
+        revertBlockedReason: r.responseStatus === 'NONE' ? null : revertBlock(state, !!(liveProvider?.withdrawResponse && r.responseProvider === liveProvider.key)),
+        /** Yanıt kaydedilince entegratöre iletilecek mi (yoksa yalnız yerel kayıt)? */
+        responseChannel: liveProvider ? ('PROVIDER' as const) : ('LOCAL' as const),
+      };
       return {
         id: r.id,
         businessId: r.businessId,
@@ -468,7 +546,7 @@ export class EInvoiceService {
         partyId: r.partyId,
         partyName: r.partyId ? (partyOf.get(r.partyId) ?? null) : null,
         invoiceId: r.invoiceId,
-        invoiceStatus: r.invoiceId ? (invOf.get(r.invoiceId)?.status ?? null) : null,
+        invoiceStatus,
         paymentId: r.paymentId,
         convertedAt: r.convertedAt?.toISOString() ?? null,
         convertedByName: r.convertedByName,
@@ -476,11 +554,16 @@ export class EInvoiceService {
         ignoredByName: r.ignoredByName,
         lineCount: 'lines' in r ? r.lines.length : r._count.lines,
         receivedAt: r.createdAt.toISOString(),
+        ...response,
       };
     });
   }
 
   list(access: Access, q: IncomingQueryDto) {
+    return this.listOrWhere(access, q, false);
+  }
+
+  private listOrWhere(access: Access, q: IncomingQueryDto, exportOnly: boolean) {
     requireAny(access, EINVOICE_READERS);
     return this.db.run(access, async (tx) => {
       await this.assertBusiness(tx, access, q.businessId);
@@ -494,8 +577,19 @@ export class EInvoiceService {
         ...(dateWhere(range) ? { issueDate: dateWhere(range) } : {}),
       };
       const status = q.status ?? 'NEW';
-      const where: Prisma.IncomingEInvoiceWhereInput = status === 'ALL' ? base : { ...base, status };
-      const [total, rows, groups] = await Promise.all([
+      const windowStart = new Date(Date.now() - RESPONSE_WINDOW_DAYS * DAY_MS);
+      const awaiting: Prisma.IncomingEInvoiceWhereInput = { profile: { equals: 'TICARIFATURA', mode: 'insensitive' }, responseStatus: 'NONE', createdAt: { gte: windowStart } };
+      const responseWhere: Record<NonNullable<IncomingQueryDto['response']>, Prisma.IncomingEInvoiceWhereInput> = {
+        NONE: { responseStatus: 'NONE' },
+        ACCEPTED: { responseStatus: 'ACCEPTED' },
+        REJECTED: { responseStatus: 'REJECTED' },
+        AWAITING: awaiting,
+        UNSENT: { responseStatus: { not: 'NONE' }, responseSent: false },
+      };
+      const byStatus: Prisma.IncomingEInvoiceWhereInput = status === 'ALL' ? base : { ...base, status };
+      const where: Prisma.IncomingEInvoiceWhereInput = q.response ? { AND: [byStatus, responseWhere[q.response]] } : byStatus;
+      if (exportOnly) return { where } as never;
+      const [total, rows, groups, responseGroups, awaitingCount] = await Promise.all([
         tx.incomingEInvoice.count({ where }),
         tx.incomingEInvoice.findMany({
           where,
@@ -506,11 +600,16 @@ export class EInvoiceService {
           include: { _count: { select: { lines: true } } },
         }),
         tx.incomingEInvoice.groupBy({ by: ['status'], where: base, _count: { _all: true } }),
+        tx.incomingEInvoice.groupBy({ by: ['responseStatus'], where: byStatus, _count: { _all: true } }),
+        tx.incomingEInvoice.count({ where: { AND: [base, awaiting] } }),
       ]);
       const counts = { NEW: 0, CONVERTED: 0, IGNORED: 0 } as Record<'NEW' | 'CONVERTED' | 'IGNORED', number>;
       for (const g of groups) counts[g.status] = g._count._all;
+      // Yanıt sayıları seçili durum sekmesine göre; "yanıt bekleyen" bütün sekmelerde.
+      const responseCounts = { NONE: 0, ACCEPTED: 0, REJECTED: 0, AWAITING: awaitingCount };
+      for (const g of responseGroups) responseCounts[g.responseStatus] = g._count._all;
       const items = await this.views(tx, rows as never);
-      return { total, counts, items };
+      return { total, counts, responseCounts, items };
     });
   }
 
@@ -607,6 +706,7 @@ export class EInvoiceService {
       if (branch.businessId !== row.businessId) throw new BadRequestException('Şube bu e-Faturanın işletmesinde değil.');
       if (row.status === 'CONVERTED') throw new ConflictException({ statusCode: 409, code: 'ALREADY_CONVERTED', message: 'Bu e-Fatura zaten aktarıldı.', invoiceId: row.invoiceId });
       if (row.status === 'IGNORED') throw new ConflictException('Yok sayılan e-Fatura aktarılamaz; önce geri alın.');
+      if (row.responseStatus === 'REJECTED') throw new ConflictException({ statusCode: 409, code: 'EINVOICE_REJECTED', message: REJECTED_CONVERT_MSG });
       let partyId: string | null = null;
       if (dto.partyId) {
         const p = await tx.ledgerParty.findUnique({ where: { id: dto.partyId }, select: { businessId: true, isSupplier: true, archivedAt: true } });
@@ -763,6 +863,7 @@ export class EInvoiceService {
       const row = await this.load(tx, id);
       await this.assertBusiness(tx, access, row.businessId, CONVERTERS);
       if (row.status !== 'NEW') throw new ConflictException('Bu e-Fatura zaten aktarıldı ya da yok sayıldı.');
+      if (row.responseStatus === 'REJECTED') throw new ConflictException({ statusCode: 409, code: 'EINVOICE_REJECTED', message: REJECTED_CONVERT_MSG });
       const inv = await tx.ledgerInvoice.findUnique({ where: { id: dto.invoiceId }, select: { businessId: true, kind: true, branchId: true, partyId: true, status: true } });
       if (!inv || inv.businessId !== row.businessId || inv.kind !== 'PURCHASE') throw new BadRequestException('Fatura bu işletmenin alış faturası değil.');
       if (inv.status === 'CANCELLED' || inv.status === 'REJECTED') throw new BadRequestException('İptal edilmiş ya da reddedilmiş faturaya bağlanamaz.');
@@ -772,6 +873,200 @@ export class EInvoiceService {
       await tx.incomingEInvoice.update({ where: { id }, data: { status: 'CONVERTED', invoiceId: dto.invoiceId, partyId: inv.partyId ?? row.partyId, convertedAt: new Date(), convertedByName: actor } });
       await audit(tx, access, { action: 'einvoice.converted', entityType: 'INCOMING_EINVOICE', entityId: id, meta: { documentNo: row.documentNo, senderName: row.senderName, viaForm: true } });
       return (await this.views(tx, [await this.load(tx, id)]))[0];
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Kabul / ret yanıtı
+  // -------------------------------------------------------------------------
+
+  /** Yanıt için satır, işletme, entegratör ve kimlik bilgilerini hazırlar. */
+  private async responseContext(tx: Tx, access: Access, id: string) {
+    const row = await this.load(tx, id);
+    const b = await this.assertBusiness(tx, access, row.businessId, EINVOICE_RESPONDERS);
+    const settings = await tx.eInvoiceSettings.findUnique({ where: { businessId: row.businessId } });
+    const provider = settings ? this.liveProvider(settings.provider) : undefined;
+    const invoiceStatus = row.invoiceId ? ((await tx.ledgerInvoice.findUnique({ where: { id: row.invoiceId }, select: { status: true } }))?.status ?? null) : null;
+    return { row, provider, creds: provider && settings ? this.credentials(settings, b.taxNumber) : null, invoiceStatus };
+  }
+
+  /**
+   * Ticari faturaya kabul ya da ret yanıtı verir. Entegratör bağlıysa yanıt
+   * ona iletilir; iletilemezse yanıt yerelde kalır, hata yazılır ve aynı
+   * kararla yeniden denenebilir. Entegratör yoksa yanıt yalnız burada
+   * kaydedilir ve "iletilmedi" olarak işaretlenir (GİB'e gitmez).
+   */
+  async respond(access: Access, id: string, dto: RespondDto) {
+    requireAny(access, EINVOICE_RESPONDERS);
+    const note = dto.note?.trim() || null;
+    if (dto.decision === 'REJECT' && !note) throw new BadRequestException('Ret gerekçesi yazılmalı.');
+    const ctx = await this.db.run(access, async (tx) => {
+      const c = await this.responseContext(tx, access, id);
+      const block = respondBlock({ ...c.row, receivedAt: c.row.createdAt, invoiceStatus: c.invoiceStatus }, new Date(), dto.decision);
+      if (block) throw new ConflictException({ statusCode: 409, code: 'EINVOICE_RESPONSE_BLOCKED', message: block });
+      return c;
+    });
+    const { row, provider, creds } = ctx;
+    const retry = row.responseStatus !== 'NONE';
+    let sent = false;
+    let reference: string | null = null;
+    let error: string | null = null;
+    if (provider && creds) {
+      try {
+        reference = (await withTimeout(provider.respondIncoming(creds, row.uuid, dto.decision, note), PROVIDER_TIMEOUT_MS)).reference;
+        sent = true;
+      } catch (e) {
+        error = (e instanceof EInvoiceProviderError ? e.message : 'Entegratöre ulaşılamadı.').slice(0, 300);
+      }
+    } else if (retry) {
+      throw new ConflictException('Yanıt zaten kaydedildi. Entegratör bağlı olmadığı için yeniden iletilemez.');
+    }
+    return this.db.run(access, async (tx) => {
+      const actor = await actorName(tx, access);
+      const now = new Date();
+      // Arada başka biri yanıt verdiyse üstüne yazılmaz.
+      const updated = await tx.incomingEInvoice.updateMany({
+        where: { id, responseStatus: row.responseStatus, responseSent: false },
+        data: {
+          responseStatus: DECISION_STATUS[dto.decision],
+          respondedAt: retry ? row.respondedAt : now,
+          respondedById: retry ? row.respondedById : access.membershipId,
+          respondedByName: retry ? row.respondedByName : actor,
+          responseNote: note,
+          responseSent: sent,
+          responseSentAt: sent ? now : null,
+          responseProvider: provider?.key ?? null,
+          responseReference: reference,
+          responseError: error,
+        },
+      });
+      if (!updated.count) throw new ConflictException('Bu e-Faturanın yanıtı az önce değişti; sayfayı yenileyin.');
+      await audit(tx, access, {
+        action: 'einvoice.responded',
+        entityType: 'INCOMING_EINVOICE',
+        entityId: id,
+        meta: {
+          documentNo: row.documentNo,
+          senderName: row.senderName,
+          decision: dto.decision,
+          note,
+          retry,
+          provider: provider?.key ?? null,
+          sent,
+          reference,
+          error,
+        },
+      });
+      const view = (await this.views(tx, [await this.load(tx, id)]))[0];
+      const message = sent
+        ? `${dto.decision === 'ACCEPT' ? 'Kabul' : 'Ret'} yanıtı entegratöre iletildi.`
+        : error
+          ? `Yanıt kaydedildi ama entegratöre iletilemedi: ${error}`
+          : "Entegratör bağlı değil: yanıt yalnız burada kaydedildi, GİB'e iletilmedi. Yanıtı entegratörünüzün ya da GİB'in portalından ayrıca verin.";
+      return { incoming: view, sent, message };
+    });
+  }
+
+  /**
+   * Yanıtı geri alır. Yalnız yerelde kalan (iletilmemiş) yanıt ya da
+   * entegratörün kuyruğunda bekleyen ve geri çekilebilen yanıt geri alınır;
+   * GİB'e ulaşan kabul / ret geri alınamaz.
+   */
+  async revertResponse(access: Access, id: string) {
+    requireAny(access, EINVOICE_RESPONDERS);
+    const ctx = await this.db.run(access, (tx) => this.responseContext(tx, access, id));
+    const { row, provider, creds } = ctx;
+    const canWithdraw = !!(provider?.withdrawResponse && creds && row.responseProvider === provider.key);
+    const block = revertBlock(row, canWithdraw);
+    if (block) throw new ConflictException({ statusCode: 409, code: 'EINVOICE_REVERT_BLOCKED', message: block });
+    if (row.responseSent && provider?.withdrawResponse && creds) {
+      try {
+        await withTimeout(provider.withdrawResponse(creds, row.uuid), PROVIDER_TIMEOUT_MS);
+      } catch (e) {
+        const message = e instanceof EInvoiceProviderError ? e.message : 'Entegratöre ulaşılamadı; yanıt geri alınmadı.';
+        throw new ConflictException({ statusCode: 409, code: 'EINVOICE_REVERT_BLOCKED', message });
+      }
+    }
+    return this.db.run(access, async (tx) => {
+      const updated = await tx.incomingEInvoice.updateMany({
+        where: { id, responseStatus: row.responseStatus, responseSent: row.responseSent },
+        data: {
+          responseStatus: 'NONE',
+          respondedAt: null,
+          respondedById: null,
+          respondedByName: null,
+          responseNote: null,
+          responseSent: false,
+          responseSentAt: null,
+          responseProvider: null,
+          responseReference: null,
+          responseError: null,
+        },
+      });
+      if (!updated.count) throw new ConflictException('Bu e-Faturanın yanıtı az önce değişti; sayfayı yenileyin.');
+      await audit(tx, access, {
+        action: 'einvoice.response_reverted',
+        entityType: 'INCOMING_EINVOICE',
+        entityId: id,
+        meta: {
+          documentNo: row.documentNo,
+          senderName: row.senderName,
+          previous: row.responseStatus,
+          note: row.responseNote,
+          respondedByName: row.respondedByName,
+          wasSent: row.responseSent,
+          withdrawnFromProvider: row.responseSent,
+        },
+      });
+      return (await this.views(tx, [await this.load(tx, id)]))[0];
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Gelen kutusunu dışa aktarma
+  // -------------------------------------------------------------------------
+
+  /**
+   * Gelen kutusunu listedeki süzgeçlerle Excel ya da CSV olarak verir. Excel
+   * dosyasında ikinci sayfa kalemlerdir; her belgede yanıt son günü ve kalan
+   * gün, aktarılan faturanın durumu yazılır.
+   */
+  async exportIncoming(access: Access, q: IncomingQueryDto, format: 'csv' | 'xlsx' = 'xlsx'): Promise<ExportFile> {
+    const { where } = (await this.listOrWhere(access, q, true)) as unknown as { where: Prisma.IncomingEInvoiceWhereInput };
+    return this.db.run(access, async (tx) => {
+      const rows = await tx.incomingEInvoice.findMany({
+        where,
+        orderBy: [{ issueDate: 'desc' }, { createdAt: 'desc' }],
+        take: INCOMING_EXPORT_LIMIT + 1,
+        omit: { xml: true },
+        include: { lines: { orderBy: { sortOrder: 'asc' } } },
+      });
+      const truncated = rows.length > INCOMING_EXPORT_LIMIT;
+      const list = rows.slice(0, INCOMING_EXPORT_LIMIT);
+      const views = await this.views(tx, list as never);
+      const now = new Date();
+      const data = list.map((r, i) => ({ r, v: views[i] as { supplierName?: string | null; partyName?: string | null; invoiceStatus?: string | null } & Record<string, unknown> }));
+      const columns: CsvColumn<(typeof data)[number]>[] = incomingExportColumns(now);
+      await audit(tx, access, { action: 'einvoice.incoming_exported', entityType: 'BUSINESS', entityId: q.businessId, meta: { rows: list.length, status: q.status ?? 'NEW', response: q.response ?? null, format, truncated } });
+      const base = `gelen-e-faturalar-${now.toISOString().slice(0, 10)}`;
+      if (format === 'csv') return exportFile(base, 'Gelen e-Faturalar', 'csv', columns, data, { businessId: q.businessId, truncated });
+      const lineRows: XlsxCell[][] = [
+        ['Belge no', 'Gönderen', 'Sıra', 'Kalem', 'Satıcı kodu', 'Barkod', 'Miktar', 'Birim', 'Birim fiyat (TL)', 'İskonto (TL)', 'KDV %', 'Tutar (TL)'],
+        ...list.flatMap((r) =>
+          r.lines.map((l, i) => [r.documentNo, r.senderName, i + 1, l.name, l.sellerCode ?? '', l.barcode ?? '', Number(l.quantity), l.unit, Number(l.unitPrice) / 100, l.discount / 100, l.vatRate, l.lineTotal / 100] as XlsxCell[]),
+        ),
+      ];
+      const head: XlsxCell[][] = [columns.map((c) => c.header), ...data.map((d) => columns.map((c) => c.value(d) as XlsxCell))];
+      if (truncated) head.push([], [`Süzgece uyan ${INCOMING_EXPORT_LIMIT} belgeden fazlası var; yalnız en yeni ${INCOMING_EXPORT_LIMIT} belge alındı. Tarih aralığını daraltın.`]);
+      return {
+        filename: `${base}.xlsx`,
+        mime: XLSX_MIME,
+        body: buildXlsx([
+          { name: 'Gelen e-Faturalar', rows: head, widths: columns.map((c) => Math.max(12, c.header.length + 4)) },
+          { name: 'Kalemler', rows: lineRows, widths: [18, 28, 6, 34, 14, 16, 10, 10, 14, 12, 8, 14] },
+        ]),
+        meta: { businessId: q.businessId, rows: list.length, lines: lineRows.length - 1, format: 'xlsx', truncated },
+      };
     });
   }
 

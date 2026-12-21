@@ -7,12 +7,13 @@ import { ConfirmDialog, ErrorAlert, Loading } from '../../components/common';
 import { useAccountQuery } from '../../lib/queries';
 import { BranchModuleBatch } from './BranchModuleBatch';
 import { useAccess, useSession } from '../../lib/session';
+import { t } from '../../i18n';
 
 interface Branch { id: string; businessName: string; name: string }
 interface Item { key: string; label: string; accountEnabled: boolean; enabled: boolean; blocked: boolean; requires: string[] }
 interface Policy { branchId: string; revision: number; modules: Item[] }
 
-const normalize = (s: string) => s.toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replaceAll('ı', 'i');
+const normalize = (s: string) => s.toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replaceAll('ı', 'i'); // i18n-ignore: arama için harf eşleme
 export const matchesModule = (term: string, ...parts: string[]) => normalize(parts.join(' ')).includes(normalize(term.trim()));
 const branchName = (b: Branch) => b.businessName + ' · ' + b.name;
 
@@ -43,23 +44,22 @@ export function BranchModulePolicy({ lockScope }: { lockScope(locked: boolean): 
 
   return <Stack spacing={2}>
     <Alert severity="info">
-      Şubeler varsayılan olarak hesap ayarlarını kullanır. Burada yalnızca hesapta açık modülleri sınırlayabilirsiniz.
-      Abonelik bedeli değişmez. Hesap genelindeki raporlar, dışa aktarımlar ve arka plan işlemleri devam edebilir.
+      {t('Şubeler varsayılan olarak hesap ayarlarını kullanır. Burada yalnızca hesapta açık modülleri sınırlayabilirsiniz. Abonelik bedeli değişmez. Hesap genelindeki raporlar, dışa aktarımlar ve arka plan işlemleri devam edebilir.')}
     </Alert>
     <ErrorAlert error={list.error} />
     {list.isSuccess && branches.length > 0 && (
-      <Stack direction="row" gap={1} flexWrap="wrap" role="group" aria-label="Şube yönetimi">
-        <Button variant={batch ? 'outlined' : 'contained'} aria-pressed={!batch} disabled={locked} onClick={() => setBatch(false)}>Tek şube</Button>
-        <Button variant={batch ? 'contained' : 'outlined'} aria-pressed={batch} disabled={locked} onClick={() => setBatch(true)}>Toplu değişiklik</Button>
+      <Stack direction="row" gap={1} flexWrap="wrap" role="group" aria-label={t('Şube yönetimi')}>
+        <Button variant={batch ? 'outlined' : 'contained'} aria-pressed={!batch} disabled={locked} onClick={() => setBatch(false)}>{t('Tek şube')}</Button>
+        <Button variant={batch ? 'contained' : 'outlined'} aria-pressed={batch} disabled={locked} onClick={() => setBatch(true)}>{t('Toplu değişiklik')}</Button>
       </Stack>
     )}
     {list.isPending ? <Loading /> : list.isSuccess && (!branches.length ?
-      <Typography>Yönetebileceğiniz etkin şube bulunamadı.</Typography> :
+      <Typography>{t('Yönetebileceğiniz etkin şube bulunamadı.')}</Typography> :
       batch ? <BranchModuleBatch branches={branches} lock={setLocked} matches={matchesModule} /> :
-      <TextField select label="Modül ayarları için şube" value={branch?.id ?? ''} disabled={locked}
-        helperText={locked ? 'Şube değiştirmek için taslağı kaydedin veya geri alın.' : undefined}
+      <TextField select label={t('Modül ayarları için şube')} value={branch?.id ?? ''} disabled={locked}
+        helperText={locked ? t('Şube değiştirmek için taslağı kaydedin veya geri alın.') : undefined}
         slotProps={{ select: { native: true }, inputLabel: { shrink: true } }} onChange={e => setSelected(e.target.value)}>
-        <option value="" disabled>Şube seçin</option>
+        <option value="" disabled>{t('Şube seçin')}</option>
         {branches.map(b => <option key={b.id} value={b.id}>{branchName(b)}</option>)}
       </TextField>)}
     {!batch && branch && list.isSuccess && <Editor key={branch.id} branch={branch} lock={setLocked} />}
@@ -98,8 +98,8 @@ function Editor({ branch, lock }: { branch: Branch; lock(value: boolean): void }
 
   if (query.isPending) return <Loading />;
   if (query.isError || query.data.branchId !== branch.id) return <Stack spacing={1}>
-    <Alert severity="warning">Bu şubenin modül ayarları doğrulanamadı.</Alert>
-    <Button onClick={() => void query.refetch()}>Tekrar dene</Button>
+    <Alert severity="warning">{t('Bu şubenin modül ayarları doğrulanamadı.')}</Alert>
+    <Button onClick={() => void query.refetch()}>{t('Tekrar dene')}</Button>
   </Stack>;
   const policy = query.data;
   const items = policy.modules;
@@ -119,24 +119,24 @@ function Editor({ branch, lock }: { branch: Branch; lock(value: boolean): void }
   }
 
   return <>
-    {!writable && <Alert severity="warning">Bu hesabın modül ayarları şu anda salt okunur.</Alert>}
-    {saved && <Alert severity="success">{branchName(branch)} için modül ayarları kaydedildi.</Alert>}
+    {!writable && <Alert severity="warning">{t('Bu hesabın modül ayarları şu anda salt okunur.')}</Alert>}
+    {saved && <Alert severity="success">{t('{sube} için modül ayarları kaydedildi.', { sube: branchName(branch) })}</Alert>}
     <ErrorAlert error={save.error} />
     {conflict && <Alert severity="warning" action={<Button onClick={() => {
       setDraft(undefined); save.reset(); ask(false); void query.refetch();
-    }}>Güncel ayarları getir</Button>}>Kaydetmeden önce şube ayarlarını yeniden kontrol edin. Yenileme taslağı temizler.</Alert>}
+    }}>{t('Güncel ayarları getir')}</Button>}>{t('Kaydetmeden önce şube ayarlarını yeniden kontrol edin. Yenileme taslağı temizler.')}</Alert>}
     <Stack direction={{ xs: 'column', sm: 'row' }} gap={1} alignItems={{ sm: 'center' }}>
-      <TextField label="Modül ara" size="small" value={term} onChange={e => setTerm(e.target.value)} sx={{ flex: 1 }} />
-      <Typography variant="body2">{enabled.size} açık · {blocked.size} şube kısıtlaması</Typography>
-      <Button disabled={!editable || !blocked.size} onClick={() => update(new Set())}>Hesap ayarlarına dön</Button>
+      <TextField label={t('Modül ara')} size="small" value={term} onChange={e => setTerm(e.target.value)} sx={{ flex: 1 }} />
+      <Typography variant="body2">{t('{acik} açık · {kisit} şube kısıtlaması', { acik: enabled.size, kisit: blocked.size })}</Typography>
+      <Button disabled={!editable || !blocked.size} onClick={() => update(new Set())}>{t('Hesap ayarlarına dön')}</Button>
     </Stack>
     <Card variant="outlined">
-      {!visible.length && <Typography sx={{ p: 2 }}>Aramaya uygun modül yok.</Typography>}
+      {!visible.length && <Typography sx={{ p: 2 }}>{t('Aramaya uygun modül yok.')}</Typography>}
       {visible.map(m => {
         const missing = m.requires.filter(key => !enabled.has(key)).map(key => labels.get(key) ?? key);
         const explicit = blocked.has(m.key);
         const active = enabled.has(m.key);
-        const state = !m.accountEnabled ? 'Hesapta kapalı' : explicit ? 'Şubede kapalı' : active ? 'Açık' : 'Bağımlı modül kapalı';
+        const state = !m.accountEnabled ? t('Hesapta kapalı') : explicit ? t('Şubede kapalı') : active ? t('Açık|anahtar') : t('Bağımlı modül kapalı');
         return <Stack key={m.key} direction="row" gap={1} alignItems="center"
           sx={{ p: 1.5, '& + &': { borderTop: 1, borderColor: 'divider' } }}>
           <Box sx={{ flex: 1 }}>
@@ -145,11 +145,11 @@ function Editor({ branch, lock }: { branch: Branch; lock(value: boolean): void }
               <Chip size="small" variant="outlined" label={state} color={active ? 'primary' : 'default'} />
             </Stack>
             {missing.length > 0 && <Typography variant="body2" color="text.secondary">
-              Önce açılması gereken modüller · {missing.join(', ')}
+              {t('Önce açılması gereken modüller · {moduller}', { moduller: missing.join(', ') })}
             </Typography>}
           </Box>
           <Switch checked={active} disabled={!editable || !m.accountEnabled || !!missing.length}
-            slotProps={{ input: { 'aria-label': m.label + ' şube modülü' } }}
+            slotProps={{ input: { 'aria-label': t('{modul} şube modülü', { modul: m.label }) } }}
             onChange={(_, on) => {
               const next = new Set(blocked);
               if (on) next.delete(m.key);
@@ -160,19 +160,21 @@ function Editor({ branch, lock }: { branch: Branch; lock(value: boolean): void }
       })}
     </Card>
     {draft && <Stack spacing={1} sx={{ position: 'sticky', bottom: 0, bgcolor: 'background.paper', p: 2, borderTop: 1, borderColor: 'divider', zIndex: 1 }}>
-      <Typography variant="body2">{blocked.size ? 'Şube kısıtlamaları değişecek.' : 'Tüm şube kısıtlamaları kaldırılacak.'}</Typography>
+      <Typography variant="body2">{blocked.size ? t('Şube kısıtlamaları değişecek.') : t('Tüm şube kısıtlamaları kaldırılacak.')}</Typography>
       <Stack direction="row" justifyContent="flex-end" gap={1} flexWrap="wrap">
-        <Button disabled={save.isPending} onClick={() => { setDraft(undefined); ask(false); }}>Taslağı geri al</Button>
-        <Button variant="contained" disabled={!editable} onClick={() => ask(true)}>Şube ayarlarını kaydet</Button>
+        <Button disabled={save.isPending} onClick={() => { setDraft(undefined); ask(false); }}>{t('Taslağı geri al')}</Button>
+        <Button variant="contained" disabled={!editable} onClick={() => ask(true)}>{t('Şube ayarlarını kaydet')}</Button>
       </Stack>
     </Stack>}
-    <ConfirmDialog open={confirm && !!draft && !conflict} title={branchName(branch) + ' ayarları değişsin mi?'}
-      text={(blocked.size ? '' : 'Tüm şube kısıtlamaları kaldırılacak. ') +
-        (removed.length ? 'Kapanacak modüller · ' + names(removed) + '. ' : '') +
-        (added.length ? 'Açılacak modüller · ' + names(added) + '. ' : '') +
-        'Şube ekranları, personelin şube yetkileri, kasa eşleştirme ve kurulum adımları etkilenebilir. ' +
-        'Hesap genelindeki raporlar, dışa aktarımlar ve arka plan işlemleri devam edebilir.'}
-      confirmLabel="Değişiklikleri uygula" danger={removed.length > 0} busy={save.isPending}
+    <ConfirmDialog open={confirm && !!draft && !conflict} title={t('{sube} ayarları değişsin mi?', { sube: branchName(branch) })}
+      text={[
+        blocked.size ? '' : t('Tüm şube kısıtlamaları kaldırılacak.'),
+        removed.length ? t('Kapanacak modüller · {moduller}.', { moduller: names(removed) }) : '',
+        added.length ? t('Açılacak modüller · {moduller}.', { moduller: names(added) }) : '',
+        t('Şube ekranları, personelin şube yetkileri, kasa eşleştirme ve kurulum adımları etkilenebilir.'),
+        t('Hesap genelindeki raporlar, dışa aktarımlar ve arka plan işlemleri devam edebilir.'),
+      ].filter(Boolean).join(' ')}
+      confirmLabel={t('Değişiklikleri uygula')} danger={removed.length > 0} busy={save.isPending}
       onClose={() => { if (!save.isPending) ask(false); }}
       onConfirm={() => { if (editable && draft) save.mutate({ revision: draft.revision, blocked: [...draft.blocked] }); }} />
   </>;

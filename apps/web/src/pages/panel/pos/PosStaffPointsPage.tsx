@@ -15,6 +15,8 @@ import { POS_PATHS, usePosMenu } from '../../../lib/posPanel';
 import { type ApplyPreview, pointsOf, STAFF_POINTS_INVALIDATE, type StaffPointItem, type StaffPointLog, useStaffPointItems, useStaffPointLogs } from '../../../lib/posPayments';
 import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
+import { t } from '../../../i18n';
+import { mark, richText } from './richText';
 
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
 
@@ -64,12 +66,12 @@ export function PosStaffPointsPage() {
   return (
     <>
       <PageHeader
-        title="Personel ürün puanları"
-        subtitle="Personelin puanıyla ücretsiz alabileceği ürünler ve kaç puan gerektiği. Personel satış ekranında PIN'iyle ya da telefonundan QR ile onaylayarak alır; kalan puanları Personel indirimleri sayfasında."
+        title={t('Personel ürün puanları')}
+        subtitle={t('Personelin puanıyla ücretsiz alabileceği ürünler ve kaç puan gerektiği. Personel satış ekranında PIN\'iyle ya da telefonundan QR ile onaylayarak alır; kalan puanları Personel indirimleri sayfasında.')}
         action={
           businessId && (
             <Button variant="contained" onClick={() => setApplying(true)} disabled={!categories.length || !!branchId}>
-              Kategoriye uygula
+              {t('Kategoriye uygula')}
             </Button>
           )
         }
@@ -80,55 +82,55 @@ export function PosStaffPointsPage() {
         <>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
             <BusinessPicker businesses={units.businesses} value={businessId} onChange={setBusinessId} />
-            {(items.data?.branchStaffPoints || branchId) && tab === 'urunler' && <TextField select size="small" label="Puan kapsamı" value={branchId ?? 'all'} onChange={(e) => select(e.target.value)} sx={{ minWidth: 200 }}>
-              <MenuItem value="all">İşletme geneli</MenuItem>
+            {(items.data?.branchStaffPoints || branchId) && tab === 'urunler' && <TextField select size="small" label={t('Puan kapsamı')} value={branchId ?? 'all'} onChange={(e) => select(e.target.value)} sx={{ minWidth: 200 }}>
+              <MenuItem value="all">{t('İşletme geneli')}</MenuItem>
               {branches.map((b) => <MenuItem key={b.id} value={b.id}>{b.name}</MenuItem>)}
             </TextField>}
           </Stack>
-          <Tabs value={tab} onChange={(_, v: string) => setParam('sekme', v === 'urunler' ? '' : v)} aria-label="Personel puanı bölümleri" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
-            <Tab value="urunler" label="Ürünler" id="sp-tab-urunler" aria-controls="sp-panel" />
-            <Tab value="gecmis" label="Değişiklik geçmişi" id="sp-tab-gecmis" aria-controls="sp-panel" />
+          <Tabs value={tab} onChange={(_, v: string) => setParam('sekme', v === 'urunler' ? '' : v)} aria-label={t('Personel puanı bölümleri')} sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+            <Tab value="urunler" label={t('Ürünler')} id="sp-tab-urunler" aria-controls="sp-panel" />
+            <Tab value="gecmis" label={t('Değişiklik geçmişi')} id="sp-tab-gecmis" aria-controls="sp-panel" />
           </Tabs>
           <Box role="tabpanel" id="sp-panel" aria-labelledby={`sp-tab-${tab}`}>
             {tab === 'gecmis' ? (
               <LogTab businessId={businessId} />
             ) : (
               <>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }}>
-                  <TextField select size="small" label="Kategori" value={categories.some((c) => c.id === categoryId) ? categoryId : ''} onChange={(e) => setParam('kategori', e.target.value)} sx={{ minWidth: 220 }}>
-                    <MenuItem value="">Bütün kategoriler</MenuItem>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} data-tour="f-personel-puan-suzgec">
+                  <TextField select size="small" label={t('Kategori')} value={categories.some((c) => c.id === categoryId) ? categoryId : ''} onChange={(e) => setParam('kategori', e.target.value)} sx={{ minWidth: 220 }}>
+                    <MenuItem value="">{t('Bütün kategoriler')}</MenuItem>
                     {categories.map((c) => (
                       <MenuItem key={c.id} value={c.id}>
                         {c.name}
                       </MenuItem>
                     ))}
                   </TextField>
-                  <TextField size="small" label="Ürün adı" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ minWidth: 220 }} slotProps={{ htmlInput: { maxLength: 80 } }} />
+                  <TextField size="small" label={t('Ürün adı')} value={search} onChange={(e) => setSearch(e.target.value)} sx={{ minWidth: 220 }} slotProps={{ htmlInput: { maxLength: 80 } }} />
                 </Stack>
                 {items.data?.branchStaffPoints && (
                   <Alert severity="info" sx={{ mb: 2 }}>
-                    {branchId ? 'Boş bırakırsanız işletme puanı geçer. Personel izni ve kategori işlemleri işletme genelinden düzenlenir.' : 'Şube personel puanı açık. Şubede tanımlanan puan işletme puanının yerine geçer.'}
+                    {branchId ? t('Boş bırakırsanız işletme puanı geçer. Personel izni ve kategori işlemleri işletme genelinden düzenlenir.') : t('Şube personel puanı açık. Şubede tanımlanan puan işletme puanının yerine geçer.')}
                   </Alert>
                 )}
                 <ErrorAlert error={items.error} />
                 {items.isPending ? (
-                  <Loading label="Ürünler yükleniyor" />
+                  <Loading label={t('Ürünler yükleniyor')} />
                 ) : rows.length === 0 ? (
-                  <EmptyState title={q || categoryId ? 'Süzgece uyan ürün yok' : 'Satış kataloğunda ürün yok'} text={q || categoryId ? 'Kategoriyi ya da adı değiştirin.' : 'Ürünler satış kataloğundan gelir.'} />
+                  <EmptyState title={q || categoryId ? t('Süzgece uyan ürün yok') : t('Satış kataloğunda ürün yok')} text={q || categoryId ? t('Kategoriyi ya da adı değiştirin.') : t('Ürünler satış kataloğundan gelir.')} />
                 ) : (
                   <SectionCard padding={0}>
                     <TableContainer>
-                      <Table size="small" aria-label="Personel ürün puanları" sx={compact ? {
+                      <Table size="small" aria-label={t('Personel ürün puanları')} sx={compact ? {
                         tableLayout: 'fixed', '& th, & td': { px: 0.5, overflowWrap: 'anywhere' },
                         '& th:nth-of-type(2)': { width: 74 }, '& th:last-child': { width: 96 },
                       } : undefined}>
                         <TableHead>
                           <TableRow>
-                            <TableCell>Ürün</TableCell>
-                            {!compact && <TableCell>Kategori</TableCell>}
-                            {!compact && <TableCell align="right">Satış fiyatı</TableCell>}
-                            <TableCell>Personel alabilir</TableCell>
-                            <TableCell>{branchId ? 'Şube puanı' : 'Puan'}</TableCell>
+                            <TableCell>{t('Ürün')}</TableCell>
+                            {!compact && <TableCell>{t('Kategori')}</TableCell>}
+                            {!compact && <TableCell align="right">{t('Satış fiyatı')}</TableCell>}
+                            <TableCell>{t('Personel alabilir')}</TableCell>
+                            <TableCell>{branchId ? t('Şube puanı') : t('Puan')}</TableCell>
                           </TableRow>
                         </TableHead>
                         <TableBody>
@@ -144,11 +146,11 @@ export function PosStaffPointsPage() {
                         '& .MuiTablePagination-spacer': { display: 'none' },
                         '& .MuiTablePagination-actions': { ml: 0 },
                       } : undefined}
-                      rowsPerPageOptions={[10, 25, 50, 100]} labelRowsPerPage="Sayfa başına satır"
+                      rowsPerPageOptions={[10, 25, 50, 100]} labelRowsPerPage={t('Sayfa başına satır')}
                       labelDisplayedRows={({ from, to, count }) => from + '–' + to + ' / ' + count}
                       showFirstButton showLastButton onPageChange={(_, n) => setPage(n)}
                       onRowsPerPageChange={(e) => setSize(Number(e.target.value))}
-                      getItemAriaLabel={(key) => ({ first: 'İlk sayfa', previous: 'Önceki sayfa', next: 'Sonraki sayfa', last: 'Son sayfa' })[key]} />
+                      getItemAriaLabel={(key) => ({ first: t('İlk sayfa'), previous: t('Önceki sayfa'), next: 'Sonraki sayfa', last: 'Son sayfa' })[key]} />
                   </SectionCard>
                 )}
               </>
@@ -172,7 +174,7 @@ function ItemRow({ item, branchId, compact }: { item: StaffPointItem; branchId?:
   useEffect(() => setText(current === null ? '' : String(current)), [current]);
   const commit = () => {
     const v = pointsOf(text);
-    if (v === undefined) return setProblem('0 ile 100.000 arasında tam sayı yazın.');
+    if (v === undefined) return setProblem(t('0 ile 100.000 arasında tam sayı yazın.'));
     setProblem(null);
     if (v === current) return;
     setSaved(false);
@@ -194,7 +196,7 @@ function ItemRow({ item, branchId, compact }: { item: StaffPointItem; branchId?:
             setSaved(false);
             save.mutate({ staffAllowed: e.target.checked }, { onSuccess: () => setSaved(true) });
           }}
-          slotProps={{ input: { 'aria-label': `${item.name}: personel alabilir` } }}
+          slotProps={{ input: { 'aria-label': t('{name}: personel alabilir', { name: item.name }) } }}
         />
       </TableCell>
       <TableCell>
@@ -219,11 +221,11 @@ function ItemRow({ item, branchId, compact }: { item: StaffPointItem; branchId?:
             }}
             error={!!problem}
             disabled={save.isPending}
-            slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6, 'aria-label': `${item.name} puanı`, 'aria-describedby': hintId } }}
+            slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6, 'aria-label': t('{name} puanı', { name: item.name }), 'aria-describedby': hintId } }}
             sx={{ width: compact ? '100%' : 110 }}
           />
           <Typography id={hintId} variant="body2" color={problem || save.error ? 'error' : 'text.secondary'} role={problem || save.error ? 'alert' : undefined} sx={{ fontSize: 12 }}>
-            {problem ?? (save.error ? errorText(save.error) : saved ? 'Kaydedildi' : !item.staffAllowed ? 'Personele kapalı' : item.staffPoints === null ? 'Puan yok' : '')}
+            {problem ?? (save.error ? errorText(save.error) : saved ? t('Kaydedildi') : !item.staffAllowed ? t('Personele kapalı') : item.staffPoints === null ? t('Puan yok') : '')}
           </Typography>
         </Stack>
       </TableCell>
@@ -243,11 +245,11 @@ function ApplyDialog({ businessId, categories, initialCategory, onClose }: { bus
   const body = () => {
     const v = pointsOf(text);
     if (v === undefined) {
-      setProblem('Puanı 0 ile 100.000 arasında tam sayı yazın; boş bırakırsanız puan değişmez.');
+      setProblem(t('Puanı 0 ile 100.000 arasında tam sayı yazın; boş bırakırsanız puan değişmez.'));
       return null;
     }
     if (!categoryId) {
-      setProblem('Kategori seçin.');
+      setProblem(t('Kategori seçin.'));
       return null;
     }
     setProblem(null);
@@ -273,21 +275,21 @@ function ApplyDialog({ businessId, categories, initialCategory, onClose }: { bus
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby={titleId}>
       <form onSubmit={submit} noValidate>
-        <DialogTitle id={titleId}>Kategoriye uygula</DialogTitle>
+        <DialogTitle id={titleId}>{t('Kategoriye uygula')}</DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Seçilen kategorideki bütün ürünlere aynı ayar yazılır. Önce kaç ürünün değişeceğini görün.
+            {t('Seçilen kategorideki bütün ürünlere aynı ayar yazılır. Önce kaç ürünün değişeceğini görün.')}
           </Typography>
           <Stack spacing={2}>
-            <TextField select label="Kategori" value={categoryId} onChange={(e) => change(setCategoryId)(e.target.value)} required>
+            <TextField select label={t('Kategori')} value={categoryId} onChange={(e) => change(setCategoryId)(e.target.value)} required>
               {categories.map((c) => (
                 <MenuItem key={c.id} value={c.id}>
                   {c.name}
                 </MenuItem>
               ))}
             </TextField>
-            <FormControlLabel control={<Switch checked={allowed} onChange={(e) => change(setAllowed)(e.target.checked)} />} label="Personel alabilir" />
-            <TextField label="Puan" value={text} onChange={(e) => change(setText)(e.target.value)} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6 } }} helperText="Boş bırakılırsa ürünlerin puanı değişmez. Personel alabilir yapılan üründe puan olmalı." />
+            <FormControlLabel control={<Switch checked={allowed} onChange={(e) => change(setAllowed)(e.target.checked)} />} label={t('Personel alabilir')} />
+            <TextField label={t('Puan')} value={text} onChange={(e) => change(setText)(e.target.value)} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6 } }} helperText={t('Boş bırakılırsa ürünlerin puanı değişmez. Personel alabilir yapılan üründe puan olmalı.')} />
             {problem && (
               <Alert severity="error" role="alert">
                 {problem}
@@ -296,7 +298,7 @@ function ApplyDialog({ businessId, categories, initialCategory, onClose }: { bus
             <ErrorAlert error={run.error} />
             {preview && done === null && (
               <Alert severity={preview.count ? 'info' : 'warning'} role="status">
-                {preview.count ? `${name} kategorisinde ${preview.count} ürün değişecek${preview.total ? ` (toplam ${preview.total} ürün)` : ''}.` : 'Bu ayarla değişecek ürün yok.'}
+                {preview.count ? (preview.total ? t('{kategori} kategorisinde {n} ürün değişecek (toplam {toplam} ürün).', { kategori: name, n: preview.count, toplam: preview.total }) : t('{kategori} kategorisinde {n} ürün değişecek.', { kategori: name, n: preview.count })) : t('Bu ayarla değişecek ürün yok.')}
                 {!!preview.items?.length && (
                   <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
                     {preview.items.slice(0, 8).map((i) => (
@@ -304,27 +306,27 @@ function ApplyDialog({ businessId, categories, initialCategory, onClose }: { bus
                         {i.name}: {changeText(i.fromAllowed, i.fromPoints)} → {changeText(i.toAllowed, i.toPoints)}
                       </li>
                     ))}
-                    {preview.items.length > 8 && <li>ve {preview.items.length - 8} ürün daha</li>}
+                    {preview.items.length > 8 && <li>{t('ve {n} ürün daha', { n: preview.items.length - 8 })}</li>}
                   </Box>
                 )}
               </Alert>
             )}
             {done !== null && (
               <Alert severity="success" role="status">
-                {done} ürün güncellendi.
+                {t('{n} ürün güncellendi.', { n: done })}
               </Alert>
             )}
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{done !== null ? 'Kapat' : 'Vazgeç'}</Button>
+          <Button onClick={onClose}>{done !== null ? t('Kapat') : t('Vazgeç')}</Button>
           {done === null && (
             <>
               <Button onClick={doPreview} disabled={run.isPending}>
-                Önizle
+                {t('Önizle')}
               </Button>
               <Button type="submit" variant="contained" disabled={run.isPending || !preview || !preview.count}>
-                Uygula
+                {t('Uygula')}
               </Button>
             </>
           )}
@@ -337,28 +339,28 @@ function ApplyDialog({ businessId, categories, initialCategory, onClose }: { bus
 /** "Alabilir · 50 puan", "Kapalı", "Alabilir · puan yok". */
 function changeText(allowed: boolean | null | undefined, points: number | null | undefined): string {
   const parts: string[] = [];
-  if (allowed !== null && allowed !== undefined) parts.push(allowed ? 'Alabilir' : 'Kapalı');
-  if (points !== undefined) parts.push(points === null ? 'puan yok' : `${points} puan`);
+  if (allowed !== null && allowed !== undefined) parts.push(allowed ? t('Alabilir') : t('Kapalı|anahtar'));
+  if (points !== undefined) parts.push(points === null ? t('puan yok') : t('{n} puan', { n: points }));
   return parts.join(' · ') || '–';
 }
 
 function LogTab({ businessId }: { businessId: string }) {
   const logs = useStaffPointLogs(businessId, true);
   const rows: StaffPointLog[] = logs.data?.items ?? [];
-  if (logs.isPending) return <Loading label="Geçmiş yükleniyor" />;
+  if (logs.isPending) return <Loading label={t('Geçmiş yükleniyor')} />;
   if (logs.error) return <ErrorAlert error={logs.error} />;
-  if (!rows.length) return <EmptyState title="Henüz değişiklik yok" text="Ürün puanı ya da personel izni değişince kim, ne zaman, neyi değiştirdi burada görünür." />;
+  if (!rows.length) return <EmptyState title={t('Henüz değişiklik yok')} text={t('Ürün puanı ya da personel izni değişince kim, ne zaman, neyi değiştirdi burada görünür.')} />;
   return (
     <SectionCard padding={0}>
       <TableContainer>
-        <Table size="small" aria-label="Puan değişiklik geçmişi">
+        <Table size="small" aria-label={t('Puan değişiklik geçmişi')}>
           <TableHead>
             <TableRow>
-              <TableCell>Zaman</TableCell>
-              <TableCell>Kim</TableCell>
-              <TableCell>Ürün</TableCell>
-              <TableCell>Önce</TableCell>
-              <TableCell>Sonra</TableCell>
+              <TableCell>{t('Zaman')}</TableCell>
+              <TableCell>{t('Kim')}</TableCell>
+              <TableCell>{t('Ürün')}</TableCell>
+              <TableCell>{t('Önce')}</TableCell>
+              <TableCell>{t('Sonra')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -367,7 +369,7 @@ function LogTab({ businessId }: { businessId: string }) {
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDateTime(r.createdAt)}</TableCell>
                 <TableCell>{r.byName ?? '–'}</TableCell>
                 <TableCell>
-                  {r.itemName ?? '–'} {r.branchName && <StatusBadge status="info" label={`Şube: ${r.branchName}`} />}
+                  {r.itemName ?? '–'} {r.branchName && <StatusBadge status="info" label={t('Şube: {branchName}', { branchName: r.branchName })} />}
                 </TableCell>
                 <TableCell>{changeText(r.fromAllowed, r.fromPoints)}</TableCell>
                 <TableCell>{changeText(r.toAllowed, r.toPoints)}</TableCell>
@@ -377,7 +379,7 @@ function LogTab({ businessId }: { businessId: string }) {
         </Table>
       </TableContainer>
       <Typography variant="body2" color="text.secondary" sx={{ p: 1.5 }}>
-        Personelin kalan puanları ve yüklemeler <RouterLink to={POS_PATHS.staffWallets}>Personel indirimleri</RouterLink> sayfasında.
+        {richText(t('Personelin kalan puanları ve yüklemeler {sayfa} sayfasında.', { sayfa: mark('sayfa') }), { sayfa: <RouterLink to={POS_PATHS.staffWallets}>{t('Personel indirimleri')}</RouterLink> })}
       </Typography>
     </SectionCard>
   );

@@ -52,6 +52,21 @@ export class PosCatalogD1bController {
     return this.d1b.removeCategoryImage(access, id);
   }
 
+  // menu2 (M40): ürünün kiosk görseli
+  @Post('menu/items/:id/kiosk-image')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  @UseInterceptors(PosItemImageInterceptor)
+  setItemKioskImage(@CurrentAccess() access: Access, @Id() id: string, @UploadedFile() file: ImageUpload | undefined) {
+    return this.d1b.setItemKioskImage(access, id, file);
+  }
+
+  @Delete('menu/items/:id/kiosk-image')
+  @RequirePermission('POS_MANAGE')
+  removeItemKioskImage(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.d1b.removeItemKioskImage(access, id);
+  }
+
   @Get('staff/:membershipId/pin-status')
   @RequirePermission('POS_MANAGE')
   pinStatus(@CurrentAccess() access: Access, @Id('membershipId') membershipId: string) {

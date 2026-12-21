@@ -17,6 +17,7 @@ import { readColorBase, readFixtures, readRules } from './floor-admin.service';
 import { minutesOpen, tableState } from './floor';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
 import { counterFields, counterState } from './stock-counter';
+import { nextReason, readReason } from './stock-out-reasons';
 import { StockOutDto } from './pos3.dto';
 import { terminalSettings } from './profiles.service';
 import { lockView } from './tickets.service';
@@ -163,13 +164,15 @@ export class PosFloorTerminalService {
       if (dto.optionId && dto.remaining !== undefined && dto.remaining !== null) throw bad('POS_COMMAND_INVALID', 'Kalan adet yalnız üründe tutulur.');
       const remaining = dto.out && dto.menuItemId ? (dto.remaining ?? null) : null;
       const existing = await tx.posStockOut.findFirst({ where });
+      // P1: kapatma sebebi; verilmezse eskisi korunur.
+      const reason = dto.out ? nextReason(existing?.reason, dto.reason) : null;
       // Aynı işaret iki terminalden aynı anda gelirse tekil dizin çakışması 500 olmasın: ON CONFLICT DO NOTHING.
-      const created = dto.out && !existing ? await tx.posStockOut.createMany({ data: [{ accountId: ctx.accountId, ...where, name, ...counterFields(remaining), setByMembershipId: ctx.membershipId, setByName: ctx.staffName }], skipDuplicates: true }) : null;
+      const created = dto.out && !existing ? await tx.posStockOut.createMany({ data: [{ accountId: ctx.accountId, ...where, name, ...counterFields(remaining), reason, setByMembershipId: ctx.membershipId, setByName: ctx.staffName }], skipDuplicates: true }) : null;
       // Elle yeniden işaretlemede kişi ve saat aynı işleme ait olsun. Satışla azalan sayaç bu bilgiyi değiştirmez.
-      const updated = dto.out && existing && counterState(existing).remaining !== remaining ? await tx.posStockOut.updateMany({ where: { id: existing.id, branchId: ctx.branchId }, data: { ...counterFields(remaining), createdAt: new Date(), setByMembershipId: ctx.membershipId, setByName: ctx.staffName } }) : null;
+      const updated = dto.out && existing && (counterState(existing).remaining !== remaining || readReason(existing.reason) !== reason) ? await tx.posStockOut.updateMany({ where: { id: existing.id, branchId: ctx.branchId }, data: { ...counterFields(remaining), reason, createdAt: new Date(), setByMembershipId: ctx.membershipId, setByName: ctx.staffName } }) : null;
       const removed = !dto.out && existing ? await tx.posStockOut.deleteMany({ where: { id: existing.id } }) : null;
       if (!created?.count && !removed?.count && !updated?.count) return { changed: false, name };
-      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: dto.out ? 'pos.stock_out' : 'pos.stock_back', entityType: dto.menuItemId ? 'PosMenuItem' : 'PosOption', entityId: dto.menuItemId ?? dto.optionId!, meta: { branchId: ctx.branchId, name, terminal: ctx.terminalName, ...(remaining !== null ? { remaining } : {}) } });
+      await audit(tx, { accountId: ctx.accountId, userId: ctx.userId }, { action: dto.out ? 'pos.stock_out' : 'pos.stock_back', entityType: dto.menuItemId ? 'PosMenuItem' : 'PosOption', entityId: dto.menuItemId ?? dto.optionId!, meta: { branchId: ctx.branchId, name, terminal: ctx.terminalName, ...(remaining !== null ? { remaining } : {}), ...(reason ? { reason } : {}) } });
       return { changed: true, name };
     });
     if (res.changed) this.events.publish(ctx.branchId, { type: 'menu' });
@@ -179,7 +182,7 @@ export class PosFloorTerminalService {
   /** Şubenin tükendi listesi (kim, ne zaman). */
   stockOuts(ctx: StaffCtx) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) =>
-      (await tx.posStockOut.findMany({ where: { branchId: ctx.branchId }, orderBy: { createdAt: 'desc' } })).map((s) => ({ id: s.id, menuItemId: s.menuItemId, optionId: s.optionId, name: s.name, ...counterState(s), setByName: s.setByName, createdAt: s.createdAt })),
+      (await tx.posStockOut.findMany({ where: { branchId: ctx.branchId }, orderBy: { createdAt: 'desc' } })).map((s) => ({ id: s.id, menuItemId: s.menuItemId, optionId: s.optionId, name: s.name, ...counterState(s), reason: readReason(s.reason), setByName: s.setByName, createdAt: s.createdAt })),
     );
   }
 }

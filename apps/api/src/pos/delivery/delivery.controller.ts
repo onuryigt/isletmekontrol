@@ -2,6 +2,7 @@ import { RefundQueryDto, prepareRefunds, compareRefunds } from './marketplace-re
 import { settlement, SettlementDto } from './settlement';
 import { HistoryDto, prepareHistory, compareHistory } from './marketplace-history';
 import { reconcile, StatementDto } from './reconcile';
+import { fixPayment, historyDetail, historyXlsx, orderHistory, PaymentFixDto } from './order-history';
 import { detectImage } from '../../workforce/task-photo-storage';
 import { imageKeyFor, imageUrlOf, saveImage } from '../catalog-extras';
 import { PosItemImageInterceptor } from '../catalog-tools.controller';
@@ -14,7 +15,8 @@ import { PrismaService, Tx } from '../../db/prisma.service';
 import { sealConnectionSecret } from '../../pos-hub/secret';
 import { PosAuthService, StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
-import { menuLinks, menuPdf } from '../qr/menu';
+import { menuLinks, menuPdf, menuSvg, menuSvgZip } from '../qr/menu';
+import { audit } from '../../audit/audit';
 import { QrService, serviceCall } from '../qr/qr.service';
 import { canSell } from '../settings';
 import { customers, exportAddresses, phoneOf, removeAddress, saveCustomers } from './customers';
@@ -49,8 +51,22 @@ export class DeliveryAdminController {
     });
     return new StreamableFile(Buffer.from(result.body, 'utf8'), { type: 'text/csv; charset=utf-8', disposition: `attachment; filename="${result.filename}"` });
   }
+  @Get('history')
+  orderHistory(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query() q: Record<string, unknown>) { return this.run(a, id, (tx, s) => orderHistory(tx, s, a, q)); }
+  @Get('history/export')
+  async historyExport(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query() q: Record<string, unknown>) {
+    const r = await this.run(a, id, (tx, s) => historyXlsx(tx, s, q));
+    return new StreamableFile(r.file, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', disposition: `attachment; filename="${r.filename}"` });
+  }
+  @Get('history/:id')
+  historyDetail(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string) { return this.run(a, branch, (tx, s) => historyDetail(tx, s, a, id)); }
+  @Post('history/:id/payment')
+  @HttpCode(200)
+  fixPayment(@CurrentAccess() a: Access, @Id('branchId') branch: string, @Id() id: string, @Body() dto: PaymentFixDto) { return this.run(a, branch, (tx, s) => fixPayment(tx, s, a, id, dto)); }
   @Get('report')
-  report(@CurrentAccess() a: Access, @Id('branchId') id: string) { return this.run(a, id, qrReport); }
+  report(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.run(a, id, (tx, s) => qrReport(tx, s, from || undefined, to || undefined));
+  }
   @Post('image')
   @UseInterceptors(PosItemImageInterceptor)
   async image(@CurrentAccess() a: Access, @Id('branchId') id: string, @UploadedFile() file?: ImageUpload) {
@@ -62,10 +78,17 @@ export class DeliveryAdminController {
     return { url: imageUrlOf(key) };
   }
   @Get('codes')
-  async codes(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('card') card?: string) {
+  async codes(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('card') card?: string, @Query('format') format?: string) {
+    // u-sadakat-qr 22: pdf (varsayılan), tek masa için svg, bütün masalar için svg'lerden zip.
+    const kind = format ?? 'pdf';
+    if (!['pdf', 'svg', 'zip'].includes(kind)) throw new BadRequestException('Biçim pdf, svg ya da zip olmalı.');
+    if (kind === 'svg' && !card) throw new BadRequestException('SVG tek masa için indirilir; bütün masalar için zip seçin.');
+    if (kind === 'zip' && card) throw new BadRequestException('Zip bütün masalar içindir.');
     const cards = await this.run(a, id, async (tx, s) => menuLinks(s, await tables(tx, s)));
     const selected = card ? cards.filter(c => (c.id ?? 'branch') === card) : cards;
     if (!selected.length) throw new NotFoundException('Masa bulunamadı.');
+    if (kind === 'svg') return new StreamableFile(Buffer.from(await menuSvg(selected[0]), 'utf8'), { type: 'image/svg+xml; charset=utf-8', disposition: 'attachment; filename="menu-kodu.svg"' });
+    if (kind === 'zip') return new StreamableFile(await menuSvgZip(selected), { type: 'application/zip', disposition: 'attachment; filename="masa-kodlari-svg.zip"' });
     return new StreamableFile(await menuPdf(selected), { type: 'application/pdf', disposition: card ? 'attachment; filename="menu-kodu.pdf"' : 'attachment; filename="masa-kodlari.pdf"' });
   }
   @Post('settlement/:platform')
@@ -101,9 +124,18 @@ export class DeliveryAdminController {
   @Post('platform')
   platform(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: PlatformDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }
   @Post('prices')
-  prices(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: PriceDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }
+  prices(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: PriceDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers, a)); }
   @Post('menu')
-  menu(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: MenuDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }
+  menu(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: MenuDto) {
+    return this.run(a, id, async (tx, s) => {
+      const result = await change(tx, s, dto, this.drivers);
+      // qr2: QR menü ayarı denetim kaydına (ad zorunluluğu ve saatli ürün sayısı).
+      await audit(tx, a, { action: 'pos.qr_menu_settings', entityType: 'Branch', entityId: s.branchId, meta: {
+        published: dto.published, orders: dto.orders, requireName: !!dto.requireName, timedItems: dto.products.filter(p => p.from || p.days?.length).length,
+      } });
+      return result;
+    });
+  }
   @Post('test/:platform')
   test(@CurrentAccess() a: Access, @Id('branchId') id: string, @Param('platform') platform: string) {
     return this.run(a, id, async (tx, s) => {
@@ -145,7 +177,7 @@ export class DeliveryTerminalController {
   @Get('inbox')
   inbox(@Headers() h: Head) { return this.run(h, inbox, false); }
   @Post('orders')
-  create(@Headers() h: Head, @Body() dto: OrderDto) { return this.run(h, (tx, c) => this.orders.create(tx, c, dto)); }
+  create(@Headers() h: Head, @Body() dto: OrderDto) { return this.run(h, (tx, c) => this.orders.create(tx, c, dto, undefined, { staffForm: true })); }
   @Post('watch/:platform')
   watch(@Headers() h: Head, @Param('platform') platform: string) {
     return this.receive(h, platform, true);

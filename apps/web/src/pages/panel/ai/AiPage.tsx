@@ -2,8 +2,8 @@
  * Yapay zekâ (56. aşama): asistan, ayarlar, kredi ve dış asistan bağlantıları
  * tek sayfada, sekmeler adreste (`?sekme=`).
  */
-import { Box, Tab, Tabs } from '@mui/material';
-import { useSearchParams } from 'react-router-dom';
+import { Alert, Box, Button, Tab, Tabs } from '@mui/material';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { AssistantPanel } from '../../../components/assistant/AssistantPanel';
 import { PageHeader } from '../../../components/common';
@@ -14,6 +14,8 @@ import { AiConnectionsTab } from './AiConnectionsTab';
 import { AiCreditsTab } from './AiCreditsTab';
 import { AiPackage } from './AiPackage';
 import { AiSettingsTab } from './AiSettingsTab';
+import { OAUTH_PENDING_KEY } from './OAuthConsentPage';
+import { t as translate } from '../../../i18n';
 
 type TabKey = 'asistan' | 'ayarlar' | 'kredi' | 'baglantilar';
 
@@ -21,11 +23,12 @@ export function AiPage() {
   const { data: access } = useAccess();
   const manage = can(access, 'AI_MANAGE');
   const tabs: { key: TabKey; label: string }[] = [
-    { key: 'asistan', label: 'Asistan' },
-    ...(manage ? ([{ key: 'ayarlar', label: 'Ayarlar' }, { key: 'kredi', label: 'Kredi' }] as const) : []),
-    { key: 'baglantilar', label: 'Dış asistan bağlantısı' },
+    { key: 'asistan', label: translate('Asistan') },
+    ...(manage ? ([{ key: 'ayarlar', label: translate('Ayarlar') }, { key: 'kredi', label: translate('Kredi') }] as const) : []),
+    { key: 'baglantilar', label: translate('Dış asistan bağlantısı') },
   ];
   const [params, setParams] = useSearchParams();
+  const pendingConsent = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem(OAUTH_PENDING_KEY);
   const tab: TabKey = tabs.find((t) => t.key === params.get('sekme'))?.key ?? 'asistan';
   const go = (next: TabKey) => {
     const p = new URLSearchParams();
@@ -35,8 +38,21 @@ export function AiPage() {
 
   return (
     <Box>
-      <PageHeader title="Yapay zekâ" subtitle="Satış, stok ve ekip raporlarınızı yetkiniz kapsamında sorgulayın. Hazır sorular kredi harcamaz." />
-      <Tabs value={tab} onChange={(_e, v: TabKey) => go(v)} sx={{ mb: 3 }} aria-label="Yapay zekâ bölümleri" variant="scrollable">
+      {pendingConsent && (
+        <Alert
+          severity="info"
+          sx={{ mb: 2 }}
+          action={
+            <Button component={RouterLink} to={`/baglan/yapay-zeka${pendingConsent}`} size="small">
+              {translate('Onaya dön')}
+            </Button>
+          }
+        >
+          {translate('Girişten önce başlattığınız bir asistan bağlantısı onayınızı bekliyor.')}
+        </Alert>
+      )}
+      <PageHeader title={translate('Yapay zekâ')} subtitle={translate('Satış, stok ve ekip raporlarınızı yetkiniz kapsamında sorgulayın. Hazır sorular kredi harcamaz.')} />
+      <Tabs data-tour="c-yz-bolumler" value={tab} onChange={(_e, v: TabKey) => go(v)} sx={{ mb: 3 }} aria-label={translate('Yapay zekâ bölümleri')} variant="scrollable">
         {tabs.map((t) => (
           <Tab key={t.key} value={t.key} label={t.label} />
         ))}
@@ -44,7 +60,7 @@ export function AiPage() {
       {tab === 'asistan' && <AiPackage />}
       {tab === 'asistan' && (
         <SectionCard>
-          <Box sx={{ minHeight: 520, display: 'flex', flexDirection: 'column' }}>
+          <Box data-tour="c-yz-asistan" sx={{ minHeight: 520, display: 'flex', flexDirection: 'column' }}>
             <AssistantPanel />
           </Box>
         </SectionCard>

@@ -52,6 +52,9 @@ describe('POS-4b: fiyat artırma yetkisi ve geri alma süresi', () => {
   it('fiyat artırma ayrı yetki ister; kural ve limit uygulanmaz', () => {
     expect(ACTION_PERMISSION.PRICE_INCREASE).toBe('POS_PRICE_INCREASE');
     expect(ACTION_PERMISSION.PRICE_DROP).toBe('POS_PRICE_OVERRIDE');
+    // Kardo eşlemesi: adisyon iptali kalem iptalinden ayrı yetki.
+    expect(ACTION_PERMISSION.LINE_VOID).toBe('POS_VOID');
+    expect(ACTION_PERMISSION.TICKET_CANCEL).toBe('POS_TICKET_CANCEL');
     expect(decide({ action: 'PRICE_INCREASE', amount: 0, hasPermission: false, isApprover: false, limit: null, rule: null }).reasons).toEqual(['PERMISSION']);
     expect(decide({ action: 'PRICE_INCREASE', amount: 0, hasPermission: true, isApprover: false, limit: null, rule: { enabled: true, threshold: 0 } }).required).toBe(false);
   });

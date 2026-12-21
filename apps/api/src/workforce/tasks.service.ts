@@ -48,7 +48,7 @@ const TASK_INCLUDE = {
   branch: { select: { name: true, businessId: true, timezone: true, business: { select: { timezone: true } } } },
   assignee: { select: { roleId: true, user: { select: { fullName: true } } } },
   photos: { select: { id: true, createdAt: true, uploadedById: true, itemId: true }, orderBy: { createdAt: 'asc' } },
-  recurrence: { select: { frequency: true, weekdays: true, dueTime: true, monthDays: true, times: true } },
+  recurrence: { select: { frequency: true, weekdays: true, dueTime: true, dayTimes: true, monthDays: true, times: true } },
 } as const;
 
 /** Yüklenen dosya (multer, bellekte). */

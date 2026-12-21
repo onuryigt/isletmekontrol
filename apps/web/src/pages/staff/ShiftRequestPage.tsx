@@ -24,17 +24,18 @@ import { useAccess } from '../../lib/session';
 import { changeEffect, swapNote } from './shiftRequestInsights';
 import { hoursText, shiftMinutes } from './myShiftInsights';
 import { StaffShell } from './StaffShell';
+import { t as translate, tx } from '../../i18n';
 
 const TYPES: { key: ShiftRequestType; label: string }[] = [
-  { key: 'CHANGE', label: 'Saat değişikliği' },
-  { key: 'SWAP', label: 'Takas' },
-  { key: 'HANDOVER', label: 'Devret' },
+  { key: 'CHANGE', label: tx('Saat değişikliği') },
+  { key: 'SWAP', label: tx('Takas') },
+  { key: 'HANDOVER', label: tx('Devret') },
 ];
 
 const HELP: Record<ShiftRequestType, string> = {
-  CHANGE: 'Yeni saatleri yazın; yönetici onaylarsa vardiyanız değişir.',
-  SWAP: 'Bir iş arkadaşınızın vardiyasıyla yer değiştirin. Önce o kabul eder, sonra yönetici onaylar. Başka şubeden biriyle takasta iki şubenin yöneticisi de onaylar.',
-  HANDOVER: 'Vardiyayı bir iş arkadaşınıza bırakın. Önce o kabul eder, sonra yönetici onaylar. Başka şubeden birine devirde iki şubenin yöneticisi de onaylar.',
+  CHANGE: tx('Yeni saatleri yazın; yönetici onaylarsa vardiyanız değişir.'),
+  SWAP: tx('Bir iş arkadaşınızın vardiyasıyla yer değiştirin. Önce o kabul eder, sonra yönetici onaylar. Başka şubeden biriyle takasta iki şubenin yöneticisi de onaylar.'),
+  HANDOVER: tx('Vardiyayı bir iş arkadaşınıza bırakın. Önce o kabul eder, sonra yönetici onaylar. Başka şubeden birine devirde iki şubenin yöneticisi de onaylar.'),
 };
 
 /**
@@ -64,17 +65,17 @@ export function ShiftRequestPage() {
 
   if (!shiftId) {
     return (
-      <StaffShell title="Değişiklik iste" back="/m/vardiya">
-        <EmptyState title="Vardiya seçilmedi" text="Vardiyam ekranında bir vardiyanın altındaki Değişiklik iste düğmesine dokunun." />
+      <StaffShell title={translate('Değişiklik iste')} back="/m/vardiya">
+        <EmptyState title={translate('Vardiya seçilmedi')} text={translate('Vardiyam ekranında bir vardiyanın altındaki Değişiklik iste düğmesine dokunun.')} />
       </StaffShell>
     );
   }
   if (shifts.isPending) return <Loading />;
   if (!shift) {
     return (
-      <StaffShell title="Değişiklik iste" back="/m/vardiya">
+      <StaffShell title={translate('Değişiklik iste')} back="/m/vardiya">
         <ErrorAlert error={shifts.error} />
-        <EmptyState title="Vardiya bulunamadı" text="Bu vardiya silinmiş ya da size ait değil." />
+        <EmptyState title={translate('Vardiya bulunamadı')} text={translate('Bu vardiya silinmiş ya da size ait değil.')} />
       </StaffShell>
     );
   }
@@ -90,10 +91,10 @@ export function ShiftRequestPage() {
       body.startsAt = t.startsAt;
       body.endsAt = t.endsAt;
     } else if (type === 'SWAP') {
-      if (!swaps.some(s => s.id === targetShift)) return setFormError('Takas edeceğiniz vardiyayı seçin.');
+      if (!swaps.some(s => s.id === targetShift)) return setFormError(translate('Takas edeceğiniz vardiyayı seçin.'));
       body.targetShiftId = targetShift;
     } else {
-      if (!colleagues.some(c => c.membershipId === target)) return setFormError('Vardiyayı kime devredeceğinizi seçin.');
+      if (!colleagues.some(c => c.membershipId === target)) return setFormError(translate('Vardiyayı kime devredeceğinizi seçin.'));
       body.targetMembershipId = target;
     }
     create.mutate(body, { onSuccess: (r) => navigate(`/m/vardiya?talep=${encodeURIComponent(r.id)}`, { replace: true }) });
@@ -112,11 +113,11 @@ export function ShiftRequestPage() {
     (type === 'HANDOVER' && colleagues.find((c) => c.membershipId === target)?.otherBranch);
 
   return (
-    <StaffShell title="Değişiklik iste" back="/m/vardiya">
+    <StaffShell title={translate('Değişiklik iste')} back="/m/vardiya">
       <form onSubmit={submit} noValidate>
         <Card sx={{ mb: 2 }}>
           <CardContent>
-            <Typography color="text.secondary">Vardiyanız</Typography>
+            <Typography color="text.secondary">{translate('Vardiyanız')}</Typography>
             <Typography variant="h6" component="p" fontWeight={700}>
               {fmtShiftRange(shift)}
             </Typography>
@@ -132,7 +133,7 @@ export function ShiftRequestPage() {
           size="small"
           color="primary"
           value={type}
-          aria-label="Talep türü"
+          aria-label={translate('Talep türü')}
           onChange={(_, v: ShiftRequestType | null) => {
             if (v) {
               setType(v);
@@ -149,7 +150,7 @@ export function ShiftRequestPage() {
           ))}
         </ToggleButtonGroup>
         <Typography color="text.secondary" sx={{ mb: 2 }}>
-          {HELP[type]}
+          {translate(HELP[type])}
         </Typography>
 
         {type === 'CHANGE' ? (
@@ -158,7 +159,7 @@ export function ShiftRequestPage() {
               <TextField
                 fullWidth
                 type="time"
-                label="Yeni başlangıç"
+                label={translate('Yeni başlangıç')}
                 value={start ?? timeOf(shift.startsAt)}
                 onChange={(e) => setStart(e.target.value)}
                 slotProps={{ inputLabel: { shrink: true } }}
@@ -166,14 +167,14 @@ export function ShiftRequestPage() {
               <TextField
                 fullWidth
                 type="time"
-                label="Yeni bitiş"
+                label={translate('Yeni bitiş')}
                 value={end ?? timeOf(shift.endsAt)}
                 onChange={(e) => setEnd(e.target.value)}
                 slotProps={{ inputLabel: { shrink: true } }}
               />
             </Stack>
             {effect && (
-              <Typography aria-label="Değişikliğin etkisi" fontWeight={600} sx={{ mb: 2 }}>
+              <Typography aria-label={translate('Değişikliğin etkisi')} fontWeight={600} sx={{ mb: 2 }}>
                 {effect}
               </Typography>
             )}
@@ -184,7 +185,7 @@ export function ShiftRequestPage() {
           <>
             <ErrorAlert error={options.error} />
             {(candidateSearch || (optionCount ?? 0) > 6) && (
-              <TextField type="search" fullWidth label="İsim veya şube ara" value={candidateSearch} sx={{ mb: 2 }}
+              <TextField type="search" fullWidth label={translate('İsim veya şube ara')} value={candidateSearch} sx={{ mb: 2 }}
                 onChange={e => {
                   setSearch(e.target.value);
                   setTarget('');
@@ -192,14 +193,14 @@ export function ShiftRequestPage() {
                   setFormError(null);
                 }} />
             )}
-            {noMatch ? <Alert severity="info" sx={{ mb: 2 }}>Aramanızla eşleşen kayıt yok.</Alert> : type === 'SWAP' ? (
+            {noMatch ? <Alert severity="info" sx={{ mb: 2 }}>{translate('Aramanızla eşleşen kayıt yok.')}</Alert> : type === 'SWAP' ? (
               swaps.length === 0 ? (
                 <Alert severity="info" sx={{ mb: 2 }}>
-                  Bu işletmenin şubelerinde önümüzdeki günlerde takas edilebilecek başka vardiya yok.
+                  {translate('Bu işletmenin şubelerinde önümüzdeki günlerde takas edilebilecek başka vardiya yok.')}
                 </Alert>
               ) : (
-                <RadioGroup aria-label="Takas edilecek vardiya" value={targetShift} onChange={(e) => setTargetShift(e.target.value)} sx={{ mb: 2 }}>
-                  <Typography fontWeight={600}>Takas edilecek vardiya</Typography>
+                <RadioGroup aria-label={translate('Takas edilecek vardiya')} value={targetShift} onChange={(e) => setTargetShift(e.target.value)} sx={{ mb: 2 }}>
+                  <Typography fontWeight={600}>{translate('Takas edilecek vardiya')}</Typography>
                   {swaps.map((s) => (
                     <FormControlLabel key={s.id} value={s.id} control={<Radio />} label={`${s.personName} · ${fmtShiftRange(s)}${s.otherBranch && s.branchName ? ` · ${s.branchName}` : ''} · ${swapNote(shift, s)}`} />
                   ))}
@@ -207,11 +208,11 @@ export function ShiftRequestPage() {
               )
             ) : colleagues.length === 0 ? (
               <Alert severity="info" sx={{ mb: 2 }}>
-                Bu işletmenin şubelerinde vardiyayı devredebileceğiniz başka çalışan yok.
+                {translate('Bu işletmenin şubelerinde vardiyayı devredebileceğiniz başka çalışan yok.')}
               </Alert>
             ) : (
-              <RadioGroup aria-label="Kime devredilsin" value={target} onChange={(e) => setTarget(e.target.value)} sx={{ mb: 2 }}>
-                <Typography fontWeight={600}>Kime devredilsin</Typography>
+              <RadioGroup aria-label={translate('Kime devredilsin')} value={target} onChange={(e) => setTarget(e.target.value)} sx={{ mb: 2 }}>
+                <Typography fontWeight={600}>{translate('Kime devredilsin')}</Typography>
                 {colleagues.map((c) => (
                   <FormControlLabel key={c.membershipId} value={c.membershipId} control={<Radio />} label={c.otherBranch && c.branchName ? `${c.fullName} · ${c.branchName}` : c.fullName} />
                 ))}
@@ -222,17 +223,17 @@ export function ShiftRequestPage() {
 
         {crossPicked && (
           <Alert severity="info" sx={{ mb: 2 }}>
-            Başka şubeden biri seçtiniz. İş arkadaşınız kabul ettikten sonra iki şubenin yöneticisi de onaylamalı.
+            {translate('Başka şubeden biri seçtiniz. İş arkadaşınız kabul ettikten sonra iki şubenin yöneticisi de onaylamalı.')}
           </Alert>
         )}
         <TextField
           fullWidth
           multiline
           minRows={2}
-          label="Not (isteğe bağlı)"
+          label={translate('Not (isteğe bağlı)')}
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          placeholder="Ör. O gün sınavım var"
+          placeholder={translate('Ör. O gün sınavım var')}
           slotProps={{ htmlInput: { maxLength: 300 } }}
           sx={{ mb: 2 }}
         />
@@ -243,7 +244,7 @@ export function ShiftRequestPage() {
         )}
         <ErrorAlert error={create.error} />
         <Button type="submit" variant="contained" size="large" fullWidth disabled={create.isPending || (type !== 'CHANGE' && (options.isPending || !!options.error || !optionCount || !!noMatch))}>
-          Talebi gönder
+          {translate('Talebi gönder')}
         </Button>
       </form>
     </StaffShell>

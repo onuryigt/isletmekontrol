@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 import { createContext, ReactNode, useCallback, useContext, useMemo, useState } from 'react';
 
 import { ApiError } from '../../api/client';
+import type { BusinessModel } from '../../api/types';
 import { useSession } from '../../lib/session';
 
 export const PLATFORM_SESSION_KEY = 'ik.platform';
@@ -175,6 +176,8 @@ export interface AccountRow {
   member_count: number;
   owner_name: string | null;
   owner_email: string | null;
+  /** İşletme türü (SINGLE, MULTI_BRANCH, FRANCHISE). */
+  business_model?: BusinessModel;
   effective: EffectiveState;
 }
 
@@ -226,6 +229,8 @@ export interface NoticeRow {
 
 export interface PlatformAuditResponse {
   actions?: Record<string, string>;
+  /** Hesaba süzüldüyse seçili müşteri (ad, hesap silindiyse boş). */
+  account?: { id: string; name: string | null } | null;
   nextBeforeId: string | null;
   items: PlatformAuditItem[];
   nextBefore: string | null;
@@ -236,6 +241,7 @@ export interface PlatformAuditItem {
   action: string;
   label: string;
   accountId: string | null;
+  accountName?: string | null;
   targetType: string | null;
   targetId: string | null;
   reason: string | null;
@@ -257,6 +263,7 @@ export interface AccountDetail {
     suspendedAt: string | null;
     suspendedReason: string | null;
     createdAt: string;
+    businessModel?: BusinessModel;
     effective: EffectiveState;
   };
   businesses: { id: string; name: string; archivedAt: string | null; createdAt: string }[];

@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { API_BASE } from '../config';
 import { useAccountQuery } from './queries';
 import { useSession } from './session';
+import { currentLocale } from '../i18n';
 
 export type DownloadPlatform = 'windows' | 'android' | 'ios' | 'linux' | 'macos';
 
@@ -43,8 +44,8 @@ export const useDownloads = () => useAccountQuery<DownloadList>('downloads', '/d
 /** Bayt → okunur boyut (MB, KB). */
 export function fmtSize(bytes: number | null): string {
   if (bytes === null) return '—';
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB`;
-  return `${Math.max(1, Math.round(bytes / 1024)).toLocaleString('tr-TR')} KB`;
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toLocaleString(currentLocale(), { maximumFractionDigits: 1 })} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024)).toLocaleString(currentLocale())} KB`;
 }
 
 /** Kurulum notu: satır başına bir adım ("- " ya da "1." öneki atılır). */

@@ -21,7 +21,9 @@ import { costRatio, laborFor, RateBook } from '../payroll/cost';
 import { dayStartIn } from '../reports/period';
 import { dayIn } from '../workforce/dates';
 import { BREAK_SELECT } from '../workforce/breaks';
+import { readLayer } from '../pos/settings';
 import { MISSING_CLOCK_OUT_HOURS } from './attention';
+import { basketBasis } from './overview.service';
 import { addDays, changePct, eachDay, freshnessOf, fromDay, mondayOf, PeriodPreset, resolvePeriod, ResolvedPeriod, trendSummary, WeekPoint } from './period-range';
 
 const DEFAULT_TZ = 'Europe/Istanbul';
@@ -133,21 +135,34 @@ export class PanoService {
         values.push(Prisma.sql`(${b.id}::uuid, ${k}::text, ${b.timezone}::text, (${w.start.toISOString()}::timestamptz AT TIME ZONE 'UTC'), (${w.end.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
       }
     }
-    const per = new Map<string, { cur: { net: number; receipts: number; gross: number }; prev: { net: number; receipts: number; gross: number } }>();
+    type Fig = { net: number; receipts: number; gross: number; basketGross: number; basketReceipts: number };
+    const per = new Map<string, { cur: Fig; prev: Fig }>();
     const daily = new Map<string, number>();
     if (values.length) {
-      const rows = await tx.$queryRaw<{ branch_id: string; k: string; gross: number; returns: number; receipts: number }[]>(Prisma.sql`
+      const rows = await tx.$queryRaw<{ branch_id: string; k: string; gross: number; returns: number; receipts: number; plain_gross: number; plain_receipts: number }[]>(Prisma.sql`
         WITH w(branch_id, k, tz, ws, we) AS (VALUES ${Prisma.join(values)})
         SELECT w.branch_id, w.k,
           COALESCE(SUM(s.total) FILTER (WHERE s.type = 'SALE'), 0)::float8 AS gross,
           COALESCE(SUM(s.total) FILTER (WHERE s.type = 'RETURN'), 0)::float8 AS returns,
-          COUNT(s.id) FILTER (WHERE s.type = 'SALE')::int AS receipts
+          COUNT(s.id) FILTER (WHERE s.type = 'SALE')::int AS receipts,
+          COALESCE(SUM(s.total) FILTER (WHERE s.type = 'SALE' AND s.total > 0
+            AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT')), 0)::float8 AS plain_gross,
+          COUNT(s.id) FILTER (WHERE s.type = 'SALE' AND s.total > 0
+            AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT'))::int AS plain_receipts
         FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.ws AND s.sold_at < w.we AND s.status = 'COMPLETED'
         GROUP BY 1, 2`);
+      // İşletme ayarı açıksa ortalama sepet cariye yazılan ve tamamı ikram adisyonlar olmadan (bkz. overview.service.ts).
+      const businessIds = [...new Set(branches.map((b) => b.businessId))];
+      const posSettings = await tx.posSettings.findMany({ where: { businessId: { in: businessIds } }, select: { businessId: true, settings: true } });
+      const excluding = new Set(posSettings.filter((x) => readLayer(x.settings).averageExcludesAccountAndTreat === true).map((x) => x.businessId));
+      const businessOf = new Map(branches.map((b) => [b.id, b.businessId]));
       for (const r of rows) {
-        const m = per.get(r.branch_id) ?? { cur: { net: 0, receipts: 0, gross: 0 }, prev: { net: 0, receipts: 0, gross: 0 } };
+        const zero: Fig = { net: 0, receipts: 0, gross: 0, basketGross: 0, basketReceipts: 0 };
+        const m = per.get(r.branch_id) ?? { cur: zero, prev: { ...zero } };
         const gross = num(r.gross);
-        m[r.k as 'cur' | 'prev'] = { net: gross - num(r.returns), receipts: num(r.receipts), gross };
+        const receipts = num(r.receipts);
+        const basis = basketBasis(gross, receipts, num(r.plain_gross), num(r.plain_receipts), excluding.has(businessOf.get(String(r.branch_id)) ?? ''));
+        m[r.k as 'cur' | 'prev'] = { net: gross - num(r.returns), receipts, gross, basketGross: basis.basketGross, basketReceipts: basis.basketReceipts };
         per.set(r.branch_id, m);
       }
       const days = await tx.$queryRaw<{ d: string; net: number }[]>(Prisma.sql`
@@ -158,7 +173,7 @@ export class PanoService {
         GROUP BY 1`);
       for (const d of days) daily.set(d.d, Math.round(num(d.net)));
     }
-    const empty = { net: 0, receipts: 0, gross: 0 };
+    const empty: Fig = { net: 0, receipts: 0, gross: 0, basketGross: 0, basketReceipts: 0 };
     const rows = branches.map((b) => {
       const m = per.get(b.id) ?? { cur: empty, prev: empty };
       return {
@@ -168,7 +183,7 @@ export class PanoService {
         businessName: b.businessName,
         net: Math.round(m.cur.net),
         receipts: m.cur.receipts,
-        avgBasket: m.cur.receipts ? Math.round(m.cur.gross / m.cur.receipts) : 0,
+        avgBasket: m.cur.basketReceipts ? Math.round(m.cur.basketGross / m.cur.basketReceipts) : 0,
         previousNet: Math.round(m.prev.net),
         changePct: changePct(m.cur.net, m.prev.net),
       };
@@ -176,11 +191,12 @@ export class PanoService {
     const net = rows.reduce((a, r) => a + r.net, 0);
     const previousNet = rows.reduce((a, r) => a + r.previousNet, 0);
     const receipts = rows.reduce((a, r) => a + r.receipts, 0);
-    const gross = [...per.values()].reduce((a, m) => a + m.cur.gross, 0);
+    const basketGross = [...per.values()].reduce((a, m) => a + m.cur.basketGross, 0);
+    const basketReceipts = [...per.values()].reduce((a, m) => a + m.cur.basketReceipts, 0);
     const prevDays = eachDay(p.previous.from, p.previous.to);
     const series = eachDay(p.from, p.to).map((d, i) => ({ day: d, net: daily.get(d) ?? 0, previousDay: prevDays[i] ?? null, previousNet: prevDays[i] ? (daily.get(prevDays[i]!) ?? 0) : null }));
     return {
-      total: { net, previousNet, changePct: changePct(net, previousNet), receipts, avgBasket: receipts ? Math.round(gross / receipts) : 0 },
+      total: { net, previousNet, changePct: changePct(net, previousNet), receipts, avgBasket: basketReceipts ? Math.round(basketGross / basketReceipts) : 0 },
       branches: rows.sort((a, b) => b.net - a.net),
       daily: series,
     };

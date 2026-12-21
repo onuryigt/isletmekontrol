@@ -34,6 +34,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../../../api/client';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { Meter, SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
@@ -62,11 +63,13 @@ import {
   useUrlRange,
   WarehouseSelect,
 } from './common';
+import { LotSelect } from './LotSelect';
+import { t, tx } from '../../../i18n';
 
 const GROUPS: { key: WasteGroupBy; label: string; title: string }[] = [
-  { key: 'reason', label: 'Neden', title: 'Nedene göre' },
-  { key: 'product', label: 'Ürün', title: 'Ürüne göre' },
-  { key: 'day', label: 'Gün', title: 'Güne göre' },
+  { key: 'reason', label: tx('Neden'), title: tx('Nedene göre') },
+  { key: 'product', label: tx('Ürün'), title: tx('Ürüne göre') },
+  { key: 'day', label: tx('Gün'), title: tx('Güne göre') },
 ];
 const PHOTO_TYPES = 'image/jpeg,image/png,image/webp';
 
@@ -78,10 +81,11 @@ interface LineDraft {
   reasonId: string;
   note: string;
   photo: File | null;
+  lotId: string;
 }
 
 let lineSeq = 0;
-const emptyLine = (reasonId = ''): LineDraft => ({ key: ++lineSeq, productId: '', quantity: '', unitId: '', reasonId, note: '', photo: null });
+const emptyLine = (reasonId = ''): LineDraft => ({ key: ++lineSeq, productId: '', quantity: '', unitId: '', reasonId, note: '', photo: null, lotId: '' });
 
 function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?: string; scope: StockScope; onClose(): void }) {
   const warehouses = scope.warehouses;
@@ -113,7 +117,7 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
   const setLine = (key: number, patch: Partial<LineDraft>) => setLines((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const pick = (key: number, p: LookupProduct | null) =>
     setLines((all) => {
-      const next = all.map((l) => (l.key === key ? { ...l, productId: p?.id ?? '', unitId: p ? (p.displayUnitId ?? p.unitId) : '' } : l));
+      const next = all.map((l) => (l.key === key ? { ...l, productId: p?.id ?? '', unitId: p ? (p.displayUnitId ?? p.unitId) : '', lotId: '' } : l));
       const last = next[next.length - 1];
       return p && last.key === key && next.length < 50 ? [...next, emptyLine(last.reasonId)] : next;
     });
@@ -121,24 +125,24 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
   const [photoWarning, setPhotoWarning] = useState<string | null>(null);
 
   const submit = (force: boolean) => {
-    if (!warehouse) return setError('Depoyu seçin.');
-    if (!wasteDate) return setError('Zayi gününü seçin.');
-    if (filled.length === 0) return setError('En az bir ürün satırı ekleyin.');
+    if (!warehouse) return setError(t('Depoyu seçin.'));
+    if (!wasteDate) return setError(t('Zayi gününü seçin.'));
+    if (filled.length === 0) return setError(t('En az bir ürün satırı ekleyin.'));
     const out: Record<string, unknown>[] = [];
     for (const [i, l] of filled.entries()) {
-      const name = products.find((p) => p.id === l.productId)?.name ?? `${i + 1}. satır`;
+      const name = products.find((p) => p.id === l.productId)?.name ?? t('{sira}. satır', { sira: i + 1 });
       const quantity = parseQty(l.quantity);
-      if (!quantity || quantity <= 0) return setError(`${name}: miktarı sıfırdan büyük bir sayı olarak girin.`);
-      if (!l.unitId) return setError(`${name}: birimi seçin.`);
-      if (!l.reasonId) return setError(`${name}: zayi nedenini seçin.`);
-      out.push({ productId: l.productId, quantity, unitId: l.unitId, reasonId: l.reasonId, note: l.note.trim() || null });
+      if (!quantity || quantity <= 0) return setError(t('{name}: miktarı sıfırdan büyük bir sayı olarak girin.', { name }));
+      if (!l.unitId) return setError(t('{name}: birimi seçin.', { name }));
+      if (!l.reasonId) return setError(t('{name}: zayi nedenini seçin.', { name }));
+      out.push({ productId: l.productId, quantity, unitId: l.unitId, reasonId: l.reasonId, note: l.note.trim() || null, ...(l.lotId ? { lotId: l.lotId } : {}) });
     }
     setError(null);
     setShortage(null);
     save.mutate(
       { body: { warehouseId, wasteDate, lines: out, ...(force ? { force: true } : {}) }, photos: filled.map((l) => l.photo) },
       {
-        onSuccess: (res) => (res.failed.length ? setPhotoWarning(`Zayi kaydedildi ancak şu ürünlerin fotoğrafı yüklenemedi: ${res.failed.join(', ')}. Kaydı açıp yeniden ekleyebilirsiniz.`) : onClose()),
+        onSuccess: (res) => (res.failed.length ? setPhotoWarning(t('Zayi kaydedildi ancak şu ürünlerin fotoğrafı yüklenemedi: {liste}. Kaydı açıp yeniden ekleyebilirsiniz.', { liste: res.failed.join(', ') })) : onClose()),
         onError: (e) => {
           if (e instanceof ApiError && e.code === 'INSUFFICIENT_STOCK') setShortage(e.message);
         },
@@ -149,7 +153,7 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
 
   return (
     <Dialog open onClose={onClose} maxWidth="lg" fullWidth>
-      <DialogTitle>Zayi kaydı</DialogTitle>
+      <DialogTitle>{t('Zayi kaydı')}</DialogTitle>
       <DialogContent>
         {photoWarning ? (
           <Alert severity="warning">{photoWarning}</Alert>
@@ -170,60 +174,65 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
                 />
               </Grid>
               <Grid size={{ xs: 12, sm: 6 }}>
-                <DayField label="Zayi günü" value={wasteDate} onChange={setWasteDate} max={todayKey()} required fullWidth />
+                <DayField label={t('Zayi günü')} value={wasteDate} onChange={setWasteDate} max={todayKey()} required fullWidth />
               </Grid>
             </Grid>
             <Typography variant="subtitle2" sx={{ mt: 2.5, mb: 1 }}>
-              Ürünler
+              {t('Ürünler')}
             </Typography>
             {!warehouse ? (
-              <Alert severity="info">Ürün eklemek için önce depoyu seçin.</Alert>
+              <Alert severity="info">{t('Ürün eklemek için önce depoyu seçin.')}</Alert>
             ) : lookup.isPending || reasons.isPending ? (
               <Loading rows={2} />
             ) : products.length === 0 ? (
-              <Alert severity="info">Bu işletmede henüz ürün kartı yok.</Alert>
+              <Alert severity="info">{t('Bu işletmede henüz ürün kartı yok.')}</Alert>
             ) : (
-              <Stack spacing={1.25} role="group" aria-label="Zayi satırları">
+              <Stack spacing={1.25} role="group" aria-label={t('Zayi satırları')}>
                 {lines.map((l, i) => {
                   const p = products.find((x) => x.id === l.productId);
                   const options = p ? unitsOfFamily(units, p.family, p.displayUnitId ?? p.unitId) : [];
                   return (
                     <Box key={l.key} sx={{ display: 'grid', gap: 1, alignItems: 'start', gridTemplateColumns: { xs: '1fr 1fr', md: 'minmax(200px, 3fr) 110px 100px minmax(140px, 1.6fr) minmax(140px, 2fr) 40px 40px' } }}>
                       <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}>
-                        <ProductPicker products={products} value={l.productId} onChange={(prod) => pick(l.key, prod)} label={`${i + 1}. ürün`} autoFocus={i === 0} fullWidth />
+                        <ProductPicker products={products} value={l.productId} onChange={(prod) => pick(l.key, prod)} label={t('{sira}. ürün', { sira: i + 1 })} autoFocus={i === 0} fullWidth />
                       </Box>
-                      <QtyField label="Miktar" value={l.quantity} onChange={(quantity) => setLine(l.key, { quantity })} disabled={!p} slotProps={{ htmlInput: { 'aria-label': `${i + 1}. satır miktar` } }} />
-                      <TextField select size="small" label="Birim" value={options.some((u) => u.id === l.unitId) ? l.unitId : ''} onChange={(e) => setLine(l.key, { unitId: e.target.value })} disabled={!p}>
+                      <QtyField label={t('Miktar')} value={l.quantity} onChange={(quantity) => setLine(l.key, { quantity })} disabled={!p} slotProps={{ htmlInput: { 'aria-label': t('{sira}. satır miktar', { sira: i + 1 }) } }} />
+                      <TextField select size="small" label={t('Birim')} value={options.some((u) => u.id === l.unitId) ? l.unitId : ''} onChange={(e) => setLine(l.key, { unitId: e.target.value })} disabled={!p}>
                         {options.map((u) => (
                           <MenuItem key={u.id} value={u.id}>
                             {u.abbreviation}
                           </MenuItem>
                         ))}
                       </TextField>
-                      <TextField select size="small" label="Neden" value={reasonList.some((r) => r.id === l.reasonId) ? l.reasonId : ''} onChange={(e) => setLine(l.key, { reasonId: e.target.value })} disabled={!p}>
+                      <TextField select size="small" label={t('Neden')} value={reasonList.some((r) => r.id === l.reasonId) ? l.reasonId : ''} onChange={(e) => setLine(l.key, { reasonId: e.target.value })} disabled={!p}>
                         {reasonList.map((r) => (
                           <MenuItem key={r.id} value={r.id}>
                             {r.name}
                           </MenuItem>
                         ))}
                       </TextField>
-                      <TextField size="small" label="Not" value={l.note} onChange={(e) => setLine(l.key, { note: e.target.value })} disabled={!p} slotProps={{ htmlInput: { maxLength: 300, 'aria-label': `${i + 1}. satır not` } }} />
-                      <IconButton component="label" size="small" disabled={!p} color={l.photo ? 'primary' : 'default'} aria-label={l.photo ? `${i + 1}. satır fotoğrafı: ${l.photo.name}` : `${i + 1}. satıra fotoğraf ekle`} sx={{ mt: 0.25 }}>
+                      <TextField size="small" label={t('Not')} value={l.note} onChange={(e) => setLine(l.key, { note: e.target.value })} disabled={!p} slotProps={{ htmlInput: { maxLength: 300, 'aria-label': t('{sira}. satır not', { sira: i + 1 }) } }} />
+                      <IconButton component="label" size="small" disabled={!p} color={l.photo ? 'primary' : 'default'} aria-label={l.photo ? t('{sira}. satır fotoğrafı: {name}', { sira: i + 1, name: l.photo.name }) : t('{sira}. satıra fotoğraf ekle', { sira: i + 1 })} sx={{ mt: 0.25 }}>
                         <PhotoCameraOutlinedIcon fontSize="small" />
                         <input type="file" hidden accept={PHOTO_TYPES} onChange={(e) => setLine(l.key, { photo: e.target.files?.[0] ?? null })} />
                       </IconButton>
-                      <IconButton size="small" aria-label={`${i + 1}. satırı sil`} disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((x) => x.key !== l.key))} sx={{ mt: 0.25 }}>
+                      <IconButton size="small" aria-label={t('{sira}. satırı sil', { sira: i + 1 })} disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((x) => x.key !== l.key))} sx={{ mt: 0.25 }}>
                         <DeleteOutlineIcon fontSize="small" />
                       </IconButton>
+                      {p?.trackLots && (
+                        <Box sx={{ gridColumn: '1 / -1', maxWidth: 520 }}>
+                          <LotSelect warehouseId={warehouseId} productId={p.id} value={l.lotId} onChange={(lotId) => setLine(l.key, { lotId })} ariaLabel={t('{sira}. satır parti', { sira: i + 1 })} />
+                        </Box>
+                      )}
                     </Box>
                   );
                 })}
                 <Stack direction="row" justifyContent="space-between" alignItems="center">
                   <Button size="small" startIcon={<AddIcon />} onClick={() => setLines((all) => [...all, emptyLine(all[all.length - 1]?.reasonId)])} disabled={lines.length >= 50}>
-                    Satır ekle
+                    {t('Satır ekle')}
                   </Button>
                   <Typography variant="body2" color="text.secondary">
-                    {filled.length} ürün · Fotoğraf isteğe bağlıdır
+                    {t('{n} ürün · Fotoğraf isteğe bağlıdır', { n: filled.length })}
                   </Typography>
                 </Stack>
               </Stack>
@@ -235,11 +244,11 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
                   severity="warning"
                   action={
                     <Button color="inherit" size="small" disabled={save.isPending} onClick={() => submit(true)}>
-                      Yine de kaydet
+                      {t('Yine de kaydet')}
                     </Button>
                   }
                 >
-                  {shortage} Kayıtlı stok yetersiz görünüyor. Zayi gerçekten olduysa yine de kaydedebilirsiniz; bakiye eksiye düşer ve sayımla düzeltilir.
+                  {shortage}{' '}{t('Kayıtlı stok yetersiz görünüyor. Zayi gerçekten olduysa yine de kaydedebilirsiniz; bakiye eksiye düşer ve sayımla düzeltilir.')}
                 </Alert>
               )}
               <ErrorAlert error={saveError ?? lookup.error ?? reasons.error} />
@@ -248,10 +257,10 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{photoWarning ? 'Kapat' : 'Vazgeç'}</Button>
+        <Button onClick={onClose}>{photoWarning ? t('Kapat') : t('Vazgeç')}</Button>
         {!photoWarning && (
           <Button variant="contained" onClick={() => submit(false)} disabled={save.isPending}>
-            Zayi kaydet
+            {t('Zayi kaydet')}
           </Button>
         )}
       </DialogActions>
@@ -281,8 +290,8 @@ function WastePhoto({ wasteId }: { wasteId: string }) {
     };
   }, [api, wasteId]);
   if (error) return <ErrorAlert error={error} />;
-  if (!url) return <Loading rows={1} label="Fotoğraf yükleniyor" />;
-  return <Box component="img" src={url} alt="Zayi fotoğrafı" sx={{ maxWidth: '100%', maxHeight: 320, borderRadius: 2, display: 'block' }} />;
+  if (!url) return <Loading rows={1} label={t('Fotoğraf yükleniyor')} />;
+  return <Box component="img" src={url} alt={t('Zayi fotoğrafı')} sx={{ maxWidth: '100%', maxHeight: 320, borderRadius: 2, display: 'block' }} />;
 }
 
 function WasteDetailDialog({ waste, seesCost, onClose }: { waste: Waste; seesCost: boolean; onClose(): void }) {
@@ -299,14 +308,14 @@ function WasteDetailDialog({ waste, seesCost, onClose }: { waste: Waste; seesCos
   const active = waste.status === 'ACTIVE';
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Zayi ayrıntısı</DialogTitle>
+      <DialogTitle>{t('Zayi ayrıntısı')}</DialogTitle>
       <DialogContent>
         <Stack spacing={1.5}>
           <Stack direction="row" spacing={2} alignItems="center" useFlexGap flexWrap="wrap">
             <Typography variant="body2">
               <strong>{waste.productName}</strong> · {waste.productCode}
             </Typography>
-            {active ? <StatusBadge status="ahead" label="Geçerli" /> : <StatusBadge status="critical" label="İptal edildi" />}
+            {active ? <StatusBadge status="ahead" label={t('Geçerli')} /> : <StatusBadge status="critical" label={t('İptal edildi')} />}
           </Stack>
           <Typography variant="body2">
             {fmtDate(waste.wasteDate)} · {fmtQty(waste.quantity)} {waste.unit}
@@ -314,28 +323,28 @@ function WasteDetailDialog({ waste, seesCost, onClose }: { waste: Waste; seesCos
           </Typography>
           <Typography variant="body2" color="text.secondary">
             {waste.branchName} · {waste.warehouseName} · {waste.createdByName}, {fmtDateTime(waste.createdAt)}
-            {seesCost ? ` · Maliyet: ${waste.costAmount === null ? 'alış fiyatı yok' : fmtMoney(waste.costAmount)}` : ''}
+            {seesCost ? t(' · Maliyet: {tutar}', { tutar: waste.costAmount === null ? t('alış fiyatı yok') : fmtMoney(waste.costAmount) }) : ''}
           </Typography>
-          {waste.note && <Typography variant="body2">Not: {waste.note}</Typography>}
+          {waste.note && <Typography variant="body2">{t('Not:')}{' '}{waste.note}</Typography>}
           {waste.source === 'POS' && (
             <Alert severity="info">
-              Satış ekranından kaydedildi{waste.posTicketNumber != null ? ` (adisyon #${waste.posTicketNumber})` : ''}. Bu kayıt buradan iptal edilemez; yanlışsa satış ekranında zayi işlemini geri alın.
+              {t('Satış ekranından kaydedildi')}{waste.posTicketNumber != null ? t(' (adisyon #{no})', { no: waste.posTicketNumber }) : ''}{t('. Bu kayıt buradan iptal edilemez; yanlışsa satış ekranında zayi işlemini geri alın.')}
             </Alert>
           )}
           {!active && (
             <Alert severity="warning">
-              {waste.cancelledByName} tarafından {waste.cancelledAt ? fmtDateTime(waste.cancelledAt) : ''} iptal edildi. Gerekçe: {waste.cancelReason}
+              {t('{kisi} tarafından {zaman} iptal edildi. Gerekçe: {gerekce}', { kisi: waste.cancelledByName ?? '', zaman: waste.cancelledAt ? fmtDateTime(waste.cancelledAt) : '', gerekce: waste.cancelReason ?? '' })}
             </Alert>
           )}
-          {waste.hasPhoto ? <WastePhoto wasteId={waste.id} /> : <Typography variant="body2" color="text.secondary">Fotoğraf eklenmemiş.</Typography>}
+          {waste.hasPhoto ? <WastePhoto wasteId={waste.id} /> : <Typography variant="body2" color="text.secondary">{t('Fotoğraf eklenmemiş.')}</Typography>}
           {waste.canCancel && active && (
             <Stack direction="row" spacing={1}>
               <Button size="small" startIcon={<PhotoCameraOutlinedIcon />} disabled={upload.isPending} onClick={() => input.current?.click()}>
-                {waste.hasPhoto ? 'Fotoğrafı değiştir' : 'Fotoğraf ekle'}
+                {waste.hasPhoto ? t('Fotoğrafı değiştir') : t('Fotoğraf ekle')}
               </Button>
               {waste.hasPhoto && (
                 <Button size="small" color="error" onClick={() => setRemoving(true)}>
-                  Fotoğrafı kaldır
+                  {t('Fotoğrafı kaldır')}
                 </Button>
               )}
               <input
@@ -343,7 +352,7 @@ function WasteDetailDialog({ waste, seesCost, onClose }: { waste: Waste; seesCos
                 type="file"
                 hidden
                 accept={PHOTO_TYPES}
-                aria-label="Zayi fotoğrafı"
+                aria-label={t('Zayi fotoğrafı')}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   e.target.value = '';
@@ -358,16 +367,16 @@ function WasteDetailDialog({ waste, seesCost, onClose }: { waste: Waste; seesCos
       <DialogActions>
         {waste.canCancel && active && (
           <Button color="error" onClick={() => setCancelling(true)}>
-            Zayi kaydını iptal et
+            {t('Zayi kaydını iptal et')}
           </Button>
         )}
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{t('Kapat')}</Button>
       </DialogActions>
       {cancelling && (
         <ReasonDialog
-          title="Zayi kaydı iptal edilsin mi?"
-          text="Zayi edilen miktar ters hareketle stoğa geri eklenir. Kayıt silinmez; iptal edildi olarak görünür."
-          confirmLabel="Zayi kaydını iptal et"
+          title={t('Zayi kaydı iptal edilsin mi?')}
+          text={t('Zayi edilen miktar ters hareketle stoğa geri eklenir. Kayıt silinmez; iptal edildi olarak görünür.')}
+          confirmLabel={t('Zayi kaydını iptal et')}
           busy={cancel.isPending}
           error={cancel.error}
           onConfirm={(reason) => cancel.mutate(reason, { onSuccess: onClose })}
@@ -379,9 +388,9 @@ function WasteDetailDialog({ waste, seesCost, onClose }: { waste: Waste; seesCos
       )}
       <ConfirmDialog
         open={removing}
-        title="Fotoğraf kaldırılsın mı?"
-        text="Fotoğraf kalıcı olarak silinir; zayi kaydı değişmez."
-        confirmLabel="Fotoğrafı kaldır"
+        title={t('Fotoğraf kaldırılsın mı?')}
+        text={t('Fotoğraf kalıcı olarak silinir; zayi kaydı değişmez.')}
+        confirmLabel={t('Fotoğrafı kaldır')}
         danger
         busy={removePhoto.isPending}
         error={removePhoto.error}
@@ -420,34 +429,34 @@ export function StockWastesPage() {
   return (
     <>
       <PageHeader
-        title="Zayi"
-        subtitle="Bozulan, dökülen, son kullanma tarihi geçen ya da kullanılamayan ürünler: nedeniyle ve maliyetiyle."
+        title={t('Zayi')}
+        subtitle={t('Bozulan, dökülen, son kullanma tarihi geçen ya da kullanılamayan ürünler: nedeniyle ve maliyetiyle.')}
         action={
           data?.canCreate && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
-              Zayi kaydet
+            <Button data-tour="stok-zayi-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
+              {t('Zayi kaydet')}
             </Button>
           )
         }
       />
       <Filters>
-        <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
-        <WarehouseSelect warehouses={warehouses} value={validWarehouse} onChange={setWarehouseId} allLabel="Bütün depolar" />
-        <TextField select size="small" label="Neden" value={!data || data.reasons.some((r) => r.id === reasonId) ? reasonId : ''} onChange={(e) => setReasonId(e.target.value)} sx={{ minWidth: 170 }}>
-          <MenuItem value="">Bütün nedenler</MenuItem>
+        <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel={t('Bütün şubeler')} />
+        <WarehouseSelect warehouses={warehouses} value={validWarehouse} onChange={setWarehouseId} allLabel={t('Bütün depolar')} />
+        <TextField data-tour="stok-zayi-neden" select size="small" label={t('Neden')} value={!data || data.reasons.some((r) => r.id === reasonId) ? reasonId : ''} onChange={(e) => setReasonId(e.target.value)} sx={{ minWidth: 170 }}>
+          <MenuItem value="">{t('Bütün nedenler')}</MenuItem>
           {(data?.reasons ?? []).map((r) => (
             <MenuItem key={r.id} value={r.id}>
               {r.name}
-              {r.archived ? ' (arşivli)' : ''}
+              {r.archived ? t(' (arşivli)') : ''}
             </MenuItem>
           ))}
         </TextField>
-        <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 150 }}>
-          <MenuItem value="">Bütün kayıtlar</MenuItem>
-          <MenuItem value="ACTIVE">Geçerli</MenuItem>
-          <MenuItem value="CANCELLED">İptal edilen</MenuItem>
+        <TextField select size="small" label={t('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 150 }}>
+          <MenuItem value="">{t('Bütün kayıtlar')}</MenuItem>
+          <MenuItem value="ACTIVE">{t('Geçerli')}</MenuItem>
+          <MenuItem value="CANCELLED">{t('İptal edilen')}</MenuItem>
         </TextField>
-        <SearchField value={q} onChange={setQ} placeholder="Ürün, stok kodu ya da not" />
+        <SearchField value={q} onChange={setQ} placeholder={t('Ürün, stok kodu ya da not')} />
         <RangeFields range={range} onRange={setRange} today={today} />
       </Filters>
       {rangeError && (
@@ -462,15 +471,15 @@ export function StockWastesPage() {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, sm: 4 }}>
-              <StatTile label="Zayi kaydı" value={data.total.count} note="İptal edilenler hariç" />
+              <StatTile label={t('Zayi kaydı')} value={data.total.count} note={t('İptal edilenler hariç')} />
             </Grid>
             {data.seesCost && (
               <>
                 <Grid size={{ xs: 6, sm: 4 }}>
-                  <StatTile label="Zayi maliyeti" value={fmtMoney(data.total.cost ?? 0)} note="Son alış fiyatıyla" />
+                  <StatTile label={t('Zayi maliyeti')} value={fmtMoney(data.total.cost ?? 0)} note={t('Son alış fiyatıyla')} />
                 </Grid>
                 <Grid size={{ xs: 12, sm: 4 }}>
-                  <StatTile label="Maliyeti hesaplanamayan" value={data.total.unpricedCount ?? 0} note="Alış fiyatı olmayan ürünler" />
+                  <StatTile label={t('Maliyeti hesaplanamayan')} value={data.total.unpricedCount ?? 0} note={t('Alış fiyatı olmayan ürünler')} />
                 </Grid>
               </>
             )}
@@ -479,12 +488,12 @@ export function StockWastesPage() {
           {data.groups.length > 0 && (
             <Box sx={{ mb: 2 }}>
               <SectionCard
-                title={GROUPS.find((g) => g.key === groupBy)?.title}
+                title={t(GROUPS.find((g) => g.key === groupBy)?.title ?? '')}
                 action={
-                  <ToggleButtonGroup size="small" exclusive value={groupBy} onChange={(_, v: WasteGroupBy | null) => v && setGroup(v)} aria-label="Gruplama">
+                  <ToggleButtonGroup data-tour="stok-zayi-gruplama" size="small" exclusive value={groupBy} onChange={(_, v: WasteGroupBy | null) => v && setGroup(v)} aria-label={t('Gruplama')}>
                     {GROUPS.map((g) => (
                       <ToggleButton key={g.key} value={g.key}>
-                        {g.label}
+                        {t(g.label)}
                       </ToggleButton>
                     ))}
                   </ToggleButtonGroup>
@@ -499,17 +508,17 @@ export function StockWastesPage() {
                         <Stack direction="row" justifyContent="space-between" spacing={2}>
                           <Typography variant="body2">{label}</Typography>
                           <Typography variant="body2" sx={numCell}>
-                            {g.count} kayıt{g.quantity !== null && g.unit ? ` · ${fmtQty(g.quantity)} ${g.unit}` : ''}
+                            {t('{n} kayıt', { n: g.count })}{g.quantity !== null && g.unit ? ` · ${fmtQty(g.quantity)} ${g.unit}` : ''}
                             {data.seesCost ? ` · ${fmtMoney(g.cost ?? 0)}` : ''}
                           </Typography>
                         </Stack>
-                        <Meter value={amount} max={groupMax} label={`${label}: ${g.count} kayıt`} height={6} />
+                        <Meter value={amount} max={groupMax} label={t('{label}: {count} kayıt', { label, count: g.count })} height={6} />
                       </div>
                     );
                   })}
                   {data.groups.length > 12 && (
                     <Typography variant="caption" color="text.secondary">
-                      İlk 12 grup gösteriliyor; tamamı dışa aktarılan dosyada.
+                      {t('İlk 12 grup gösteriliyor; tamamı dışa aktarılan dosyada.')}
                     </Typography>
                   )}
                 </Stack>
@@ -517,84 +526,108 @@ export function StockWastesPage() {
             </Box>
           )}
 
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+          <Stack data-tour="stok-zayi-disa-aktar" direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">
-              {fmtDate(data.from)} – {fmtDate(data.to)} · {data.count} kayıt
+              {fmtDate(data.from)} – {fmtDate(data.to)} · {t('{n} kayıt', { n: data.count })}
             </Typography>
             <ExportButtons path={`/stock/wastes/export${stockQs(filter)}`} name="zayi" disabled={data.count === 0} />
           </Stack>
           {data.items.length === 0 ? (
             <EmptyState
-              title={filtered ? 'Süzgeçlere uyan zayi kaydı yok' : 'Bu aralıkta zayi kaydı yok'}
-              text={data.canCreate && !filtered ? 'Bozulan ya da dökülen ürünü nedeniyle kaydedin; stoktan düşülür ve maliyeti raporlanır.' : 'Süzgeçleri ya da tarih aralığını değiştirin.'}
+              title={filtered ? t('Süzgeçlere uyan zayi kaydı yok') : t('Bu aralıkta zayi kaydı yok')}
+              text={data.canCreate && !filtered ? t('Bozulan ya da dökülen ürünü nedeniyle kaydedin; stoktan düşülür ve maliyeti raporlanır.') : t('Süzgeçleri ya da tarih aralığını değiştirin.')}
               action={
                 data.canCreate &&
                 !filtered && (
                   <Button variant="contained" onClick={() => setAdding(true)}>
-                    Zayi kaydet
+                    {t('Zayi kaydet')}
                   </Button>
                 )
               }
             />
           ) : (
             <>
-              <TableContainer component={Card}>
-                <Table size="small" aria-label="Zayi kayıtları">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Gün</TableCell>
-                      <TableCell>Ürün</TableCell>
-                      <TableCell align="right">Miktar</TableCell>
-                      <TableCell>Neden</TableCell>
-                      {data.seesCost && <TableCell align="right">Maliyet</TableCell>}
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Depo</TableCell>
-                      <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>Not</TableCell>
-                      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Kaydeden</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {data.items.map((w) => (
-                      <TableRow key={w.id} hover sx={{ cursor: 'pointer', ...(w.status === 'CANCELLED' ? { opacity: 0.55 } : {}) }} onClick={() => setOpen(w)}>
-                        <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                          {fmtDate(w.wasteDate)}
-                          {w.status === 'CANCELLED' && (
-                            <Typography variant="caption" color="error" display="block">
-                              İptal edildi
-                            </Typography>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          {w.productName}
-                          <Typography variant="caption" color="text.secondary" display="block">
-                            {w.productCode}
-                            {w.hasPhoto ? ' · Fotoğraflı' : ''}
-                            {w.source === 'POS' ? ` · Satış ekranı${w.posTicketNumber != null ? `, adisyon #${w.posTicketNumber}` : ''}` : ''}
-                          </Typography>
-                        </TableCell>
-                        <TableCell align="right" sx={numCell}>
-                          {fmtQty(w.quantity)} {w.unit}
-                        </TableCell>
-                        <TableCell>{w.reasonName}</TableCell>
-                        {data.seesCost && (
-                          <TableCell align="right" sx={numCell}>
-                            <Money v={w.costAmount} />
-                          </TableCell>
-                        )}
-                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                          {w.warehouseName}
-                          {scope.branches.length > 1 && (
-                            <Typography variant="caption" color="text.secondary" display="block">
-                              {w.branchName}
-                            </Typography>
-                          )}
-                        </TableCell>
-                        <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' }, maxWidth: 240 }}>{w.note ?? '–'}</TableCell>
-                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{w.createdByName}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
+              <Box data-tour="stok-zayi-tablo">
+                <ResponsiveTable
+                  label={t('Zayi kayıtları')}
+                  rows={data.items}
+                  rowKey={(w) => w.id}
+                  card={(w) => ({
+                    label: `${w.productName} · ${fmtDate(w.wasteDate)}`,
+                    title: w.productName,
+                    subtitle: [fmtDate(w.wasteDate), w.productCode, w.hasPhoto ? t('Fotoğraflı') : null, w.source === 'POS' ? t('Satış ekranı{v}', { v: w.posTicketNumber != null ? `, adisyon #${w.posTicketNumber}` : '' }) : null].filter(Boolean).join(' · '),
+                    amount: data.seesCost ? <Money v={w.costAmount} /> : `${fmtQty(w.quantity)} ${w.unit}`,
+                    amountLabel: data.seesCost ? t('Maliyet') : t('Miktar'),
+                    badge: w.status === 'CANCELLED' ? <StatusBadge status="critical" label={t('İptal edildi')} /> : undefined,
+                    fields: [
+                      data.seesCost && { label: t('Miktar'), value: `${fmtQty(w.quantity)} ${w.unit}` },
+                      { label: t('Neden'), value: w.reasonName },
+                      { label: t('Depo'), value: scope.branches.length > 1 ? `${w.warehouseName} · ${w.branchName}` : w.warehouseName },
+                      !!w.note && { label: t('Not'), value: w.note },
+                      { label: t('Kaydeden'), value: w.createdByName },
+                    ],
+                    onOpen: () => setOpen(w),
+                  })}
+                >
+                  <TableContainer component={Card}>
+                    <Table size="small" aria-label={t('Zayi kayıtları')}>
+                      <TableHead>
+                        <TableRow>
+                          <TableCell>{t('Gün')}</TableCell>
+                          <TableCell>{t('Ürün')}</TableCell>
+                          <TableCell align="right">{t('Miktar')}</TableCell>
+                          <TableCell>{t('Neden')}</TableCell>
+                          {data.seesCost && <TableCell align="right">{t('Maliyet')}</TableCell>}
+                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Depo')}</TableCell>
+                          <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' } }}>{t('Not')}</TableCell>
+                          <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Kaydeden')}</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {data.items.map((w) => (
+                          <TableRow key={w.id} hover sx={{ cursor: 'pointer', ...(w.status === 'CANCELLED' ? { opacity: 0.55 } : {}) }} onClick={() => setOpen(w)}>
+                            <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                              {fmtDate(w.wasteDate)}
+                              {w.status === 'CANCELLED' && (
+                                <Typography variant="caption" color="error" display="block">
+                                  {t('İptal edildi')}
+                                </Typography>
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              {w.productName}
+                              <Typography variant="caption" color="text.secondary" display="block">
+                                {w.productCode}
+                                {w.hasPhoto ? t(' · Fotoğraflı') : ''}
+                                {w.source === 'POS' ? t(' · Satış ekranı{v}', { v: w.posTicketNumber != null ? `, adisyon #${w.posTicketNumber}` : '' }) : ''}
+                              </Typography>
+                            </TableCell>
+                            <TableCell align="right" sx={numCell}>
+                              {fmtQty(w.quantity)} {w.unit}
+                            </TableCell>
+                            <TableCell>{w.reasonName}</TableCell>
+                            {data.seesCost && (
+                              <TableCell align="right" sx={numCell}>
+                                <Money v={w.costAmount} />
+                              </TableCell>
+                            )}
+                            <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                              {w.warehouseName}
+                              {scope.branches.length > 1 && (
+                                <Typography variant="caption" color="text.secondary" display="block">
+                                  {w.branchName}
+                                </Typography>
+                              )}
+                            </TableCell>
+                            <TableCell sx={{ display: { xs: 'none', lg: 'table-cell' }, maxWidth: 240 }}>{w.note ?? '–'}</TableCell>
+                            <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{w.createdByName}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+                </ResponsiveTable>
+              </Box>
               <Pager page={data.page} pageSize={data.pageSize} count={data.count} onPage={setPage} />
             </>
           )}

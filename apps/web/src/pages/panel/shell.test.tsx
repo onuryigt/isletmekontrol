@@ -21,7 +21,7 @@ function salesOff(): MyAccess {
 describe('panel menüsü', () => {
   it('satış raporunu yetki kapsamına göre satış ekranı grubunda gösterir', () => {
     const { groups, locked } = navFor(ownerAccess());
-    expect(groups.map((g) => g.label)).toEqual(['Genel', 'Personel', 'Satış ve kasa', 'Satış ekranı', 'Yönetim']);
+    expect(groups.map((g) => g.label)).toEqual(['Genel', 'Satış ve kasa', 'Satış ekranı', 'Personel', 'Muhasebe', 'Raporlar', 'Yapay zekâ ve entegrasyonlar', 'Yönetim', 'Yardım ve destek']);
     expect(groups.find((g) => g.label === 'Personel')!.items.map((i) => i.label)).toContain('Vardiya planı');
     expect(groups.find(g => g.label === 'Satış ekranı')?.items.map(item => item.label)).toContain('Ödeme raporları');
     expect(locked).toEqual([]);

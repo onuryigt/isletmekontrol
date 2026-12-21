@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
-import type { AiConnection, AiConnectionList, AiMessage, AiOverview, AskResponse, UsageList } from '../../../lib/ai';
+import type { AiConnection, AiConnectionList, AiMessage, AiOverview, AskResponse, OwnKeyList, OwnKeyProvider, UsageList } from '../../../lib/ai';
 import { claudeCodeCommand, desktopConfig, filterPresets, modelsByProvider, readAttachment } from '../../../lib/ai';
-import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes, staffAccess } from '../../../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, ownerAccess, reply, signedInRoutes, staffAccess } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -96,6 +96,41 @@ const lateAnswer: AskResponse = {
   balance: overview().balance,
 };
 
+function ownKey(provider: OwnKeyProvider['provider'], over: Partial<OwnKeyProvider> = {}): OwnKeyProvider {
+  const labels = { claude: 'Claude (Anthropic)', openai: 'OpenAI', xai: 'xAI (Grok)', gemini: 'Gemini (Google)' } as const;
+  const defaults = { claude: 'claude-opus-5-5', openai: 'gpt-5', xai: 'grok-4', gemini: 'gemini-3.1-pro-preview' } as const;
+  return {
+    provider,
+    label: labels[provider],
+    keyUrl: 'https://example.test/anahtar',
+    modelsUrl: 'https://example.test/modeller',
+    keyPlaceholder: provider === 'claude' ? 'sk-ant-…' : 'anahtar…',
+    defaultModel: defaults[provider],
+    suggestions: [{ id: defaults[provider], label: defaults[provider], cost: 2, note: 'Genel amaçlı.' }],
+    readsPdf: provider !== 'xai',
+    configured: false,
+    hint: null,
+    model: null,
+    active: false,
+    status: null,
+    statusLabel: 'Yapılandırılmadı',
+    checkedAt: null,
+    lastUsedAt: null,
+    requestCount: 0,
+    errorCount: 0,
+    inputUnits: 0,
+    outputUnits: 0,
+    lastError: null,
+    ...over,
+  };
+}
+
+function ownKeys(claude: Partial<OwnKeyProvider> = {}): OwnKeyList {
+  const providers = [ownKey('claude', claude), ownKey('openai'), ownKey('xai'), ownKey('gemini')];
+  const a = providers.find((p) => p.active);
+  return { providers, active: a ? { provider: a.provider, label: a.label, model: a.model!, status: a.status! } : null };
+}
+
 const conversationRoutes = {
   'GET /ai/conversations': { retentionDays: 90, items: [] },
   'GET /ai/conversations/c-1': { id: 'c-1', title: 'Bugün kim geç kaldı?', model: null, creditsUsed: 0, lastMessageAt: '2026-12-13T08:00:00Z', messages: lateAnswer.messages },
@@ -104,6 +139,7 @@ const conversationRoutes = {
 const routes = (extra: Record<string, unknown> = {}, access: MyAccess = withAi(ownerAccess())) => ({
   ...signedInRoutes(access),
   'GET /ai': overview(),
+  'GET /ai/own-keys': ownKeys(),
   ...conversationRoutes,
   ...extra,
 });
@@ -227,7 +263,7 @@ describe('asistan çekmecesi', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Konuşma geçmişi' }));
     const list = await screen.findByRole('list', { name: 'Konuşma geçmişi' });
     expect(within(list).getByText('2 mesaj', { exact: false })).toBeInTheDocument();
-    expect(screen.getByText(/yalnızca size görünür ve 90 gün saklanır/)).toBeInTheDocument();
+    expect(screen.getByText(/yalnızca size görünür ve son mesajdan sonra 90 gün saklanır/)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Geçmişte ara'), 'geç');
     await waitFor(() => expect(api.find('GET', '/ai/conversations').some((c) => c.query.get('q') === 'geç')).toBe(true));
 
@@ -379,5 +415,231 @@ describe('yapay zekâ sayfası', () => {
     expect(api.find('POST', '/ai/connections/k-1/revoke')).toHaveLength(0);
     await userEvent.click(within(confirm).getByRole('button', { name: 'İptal et' }));
     await waitFor(() => expect(api.find('POST', '/ai/connections/k-1/revoke')).toHaveLength(1));
+  });
+
+  it('kendi anahtarı: kaydeder ve sınar, anahtarı geri göstermez, kullanır ve onayla kaldırır', async () => {
+    const KEY = 'sk-ant-api03-GIZLIANAHTARGIZLIANAHTAR1234';
+    const activeList = ownKeys({ configured: true, hint: '••••1234', model: 'claude-opus-5-5', status: 'OK', statusLabel: 'Çalışıyor', active: true, requestCount: 3, inputUnits: 300, outputUnits: 20, lastUsedAt: '2026-12-13T09:00:00Z' });
+    let current = ownKeys();
+    const { api } = renderApp('/panel/yapay-zeka?sekme=ayarlar', {
+      ...signedIn,
+      routes: routes({
+        'GET /ai/own-keys': () => current,
+        'PUT /ai/own-keys/claude': () => ((current = activeList), activeList),
+        'POST /ai/own-keys/claude/test': { ok: true, status: 'OK', statusLabel: 'Çalışıyor', message: 'Anahtar ve model çalışıyor.' },
+        'DELETE /ai/own-keys/claude': () => ((current = ownKeys()), current),
+      }),
+    });
+    const card = await screen.findByRole('region', { name: 'Claude (Anthropic) anahtarı' });
+    expect(within(card).getByText('Yapılandırılmadı')).toBeInTheDocument();
+    expect(screen.getByText(/kendi anahtarınız kullanılmıyor/i)).toBeInTheDocument();
+    expect(within(card).getByRole('link', { name: /Anahtar al/ })).toHaveAttribute('target', '_blank');
+
+    const field = within(card).getByLabelText('API anahtarı');
+    expect(field).toHaveAttribute('type', 'password');
+    await userEvent.type(field, KEY);
+    await userEvent.click(within(card).getByRole('button', { name: 'Anahtarı göster' }));
+    expect(field).toHaveAttribute('type', 'text');
+    await userEvent.click(within(card).getByRole('button', { name: 'Kaydet ve sına' }));
+    await waitFor(() => expect(api.find('PUT', '/ai/own-keys/claude')).toHaveLength(1));
+    // İlk anahtar: model önerilenle dolu, etkin anahtar yoksa hemen kullanıma alınır.
+    expect(api.find('PUT', '/ai/own-keys/claude')[0].body).toEqual({ apiKey: KEY, model: 'claude-opus-5-5', activate: true });
+
+    expect(await screen.findByText(/Claude \(Anthropic\) anahtarınızla, claude-opus-5-5 modeliyle/)).toBeInTheDocument();
+    const after = screen.getByRole('region', { name: 'Claude (Anthropic) anahtarı' });
+    expect(within(after).getByText('Kullanımda')).toBeInTheDocument();
+    expect(within(after).getByText(/Kayıtlı anahtar: ••••1234/)).toBeInTheDocument();
+    expect(within(after).getByText(/3 istek · 320 jeton/)).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain(KEY);
+
+    await userEvent.click(within(after).getByRole('button', { name: 'Sına' }));
+    expect(await within(after).findByText('Anahtar ve model çalışıyor.')).toBeInTheDocument();
+
+    await userEvent.click(within(after).getByRole('button', { name: 'Kaldır' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Claude (Anthropic) anahtarı kaldırılsın mı?' });
+    expect(api.find('DELETE', '/ai/own-keys/claude')).toHaveLength(0);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaldır' }));
+    await waitFor(() => expect(api.find('DELETE', '/ai/own-keys/claude')).toHaveLength(1));
+    expect(await screen.findByText(/kendi anahtarınız kullanılmıyor/i)).toBeInTheDocument();
+  });
+
+  it('kendi anahtarı: reddedilen etkin anahtar açık uyarı verir, Kullan sınanmamış anahtarda kapalıdır', async () => {
+    renderApp('/panel/yapay-zeka?sekme=ayarlar', {
+      ...signedIn,
+      routes: routes({
+        'GET /ai/own-keys': {
+          providers: [
+            ownKey('claude', { configured: true, hint: '••••1234', model: 'claude-opus-5-5', status: 'INVALID_KEY', statusLabel: 'Anahtar reddedildi', active: true, errorCount: 1, lastError: { code: 'INVALID_KEY', message: 'Sağlayıcı anahtarı reddetti.', at: '2026-12-13T09:00:00Z' } }),
+            ownKey('openai', { configured: true, hint: '••••abcd', model: 'gpt-5', status: 'UNTESTED', statusLabel: 'Sınanmadı' }),
+            ownKey('xai'),
+            ownKey('gemini'),
+          ],
+          active: { provider: 'claude', label: 'Claude (Anthropic)', model: 'claude-opus-5-5', status: 'INVALID_KEY' },
+        },
+      }),
+    });
+    const claude = await screen.findByRole('region', { name: 'Claude (Anthropic) anahtarı' });
+    expect(within(claude).getByText('Anahtar reddedildi')).toBeInTheDocument();
+    expect(within(claude).getByRole('alert')).toHaveTextContent(/hazır sorular çalışmaya devam eder/);
+    const openai = screen.getByRole('region', { name: 'OpenAI anahtarı' });
+    expect(within(openai).getByRole('button', { name: 'Kullan' })).toBeDisabled();
+    expect(screen.getByRole('region', { name: 'xAI (Grok) anahtarı' })).toHaveTextContent('PDF okunmaz');
+  });
+});
+
+describe('s-ai: konu sekmeleri, belgeden taslak, görev başına model', () => {
+  const topicList = (items: unknown[], archivedCount = 0) => ({
+    retentionDays: 90,
+    archivedCount,
+    topics: [
+      { key: 'SALES', label: 'Satış ve ürünler', count: 0 },
+      { key: 'FINANCE', label: 'Gelir ve gider', count: 1 },
+      { key: 'STAFF', label: 'Personel', count: 0 },
+      { key: 'OPERATIONS', label: 'Operasyon', count: 0 },
+      { key: 'GENERAL', label: 'Genel', count: 0 },
+    ],
+    items,
+  });
+  const row = { id: 'c-9', title: 'Manav faturası', topic: 'FINANCE', archivedAt: null, model: null, messageCount: 2, creditsUsed: 0, lastMessageAt: '2026-12-13T08:00:00Z', createdAt: '2026-12-13T08:00:00Z' };
+
+  it('konu sekmesiyle süzer, yeniden adlandırır, konuyu değiştirir ve arşivler', async () => {
+    const { api } = renderApp('/panel/yapay-zeka', {
+      ...signedIn,
+      routes: routes({
+        'GET /ai/conversations': (req: { query: URLSearchParams }) => (req.query.get('archived') === '1' ? topicList([{ ...row, archivedAt: '2026-12-14T08:00:00Z' }], 1) : topicList([row])),
+        'PATCH /ai/conversations/c-9': { ...row, title: 'Sebze faturası', topic: 'OPERATIONS' },
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Konuşma geçmişi' }));
+    const tabs = await screen.findByRole('tablist', { name: 'Konu sekmeleri' });
+    expect(within(tabs).getByRole('tab', { name: 'Hepsi (1)' })).toBeInTheDocument();
+    await userEvent.click(within(tabs).getByRole('tab', { name: 'Gelir ve gider (1)' }));
+    await waitFor(() => expect(api.find('GET', '/ai/conversations').some((c) => c.query.get('topic') === 'FINANCE')).toBe(true));
+
+    const list = await screen.findByRole('list', { name: 'Konuşma geçmişi' });
+    await userEvent.click(within(list).getByRole('button', { name: 'Manav faturası konuşmasını düzenle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Konuşmayı düzenle' });
+    const title = within(dialog).getByLabelText('Başlık');
+    await userEvent.clear(title);
+    await userEvent.type(title, 'Sebze faturası');
+    await userEvent.click(within(dialog).getByLabelText('Konu'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Operasyon' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PATCH', '/ai/conversations/c-9')[0]?.body).toEqual({ title: 'Sebze faturası', topic: 'OPERATIONS' }));
+
+    await userEvent.click(within(await screen.findByRole('list', { name: 'Konuşma geçmişi' })).getByRole('button', { name: 'Manav faturası konuşmasını arşivle' }));
+    await waitFor(() => expect(api.find('PATCH', '/ai/conversations/c-9').some((c) => (c.body as { archived?: boolean }).archived === true)).toBe(true));
+
+    await userEvent.click(within(tabs).getByRole('tab', { name: 'Arşiv (0)' }));
+    await waitFor(() => expect(api.find('GET', '/ai/conversations').some((c) => c.query.get('archived') === '1')).toBe(true));
+    expect(await screen.findByRole('button', { name: 'Manav faturası konuşmasını arşivden çıkar' })).toBeInTheDocument();
+  });
+
+  it('fotoğraftan taslak: tür seçilir, dosya yüklenir, yanıt sohbete düşer', async () => {
+    const access = withAi(ownerAccess());
+    access.permissions.INVOICE_CREATE = 'ACCOUNT';
+    const draft = {
+      conversation: { id: 'c-7', title: 'Fatura', topic: 'FINANCE' },
+      messages: [msg({ id: 'u7', role: 'USER', content: 'Bu faturadan satış faturası taslağı çıkar.' }), msg({ id: 'a7', content: 'Satış faturası taslağı yazıldı.', sources: [{ label: 'Taslak faturayı aç', path: '/panel/finans/faturalar/i-1' }] })],
+      via: 'READER',
+      result: { status: 'APPLIED', invoiceId: 'i-1' },
+    };
+    const { api } = renderApp('/panel/yapay-zeka', {
+      ...signedIn,
+      routes: routes({ 'GET /ai': overview({ features: { ...overview().features, invoiceRead: true } }), 'POST /ai/invoice-draft': draft }, access),
+    });
+    await userEvent.upload(await screen.findByTestId('ai-invoice-file'), new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'fis.png', { type: 'image/png' }));
+    const box = await screen.findByTestId('ai-invoice-draft');
+    expect(within(box).getByText('Fatura: fis.png')).toBeInTheDocument();
+    await userEvent.click(within(box).getByRole('button', { name: 'Satış' }));
+    await userEvent.click(within(box).getByRole('button', { name: 'Taslak çıkar' }));
+    await waitFor(() => expect(api.find('POST', '/ai/invoice-draft')).toHaveLength(1));
+    const call = api.find('POST', '/ai/invoice-draft')[0]!;
+    expect(call.query.get('kind')).toBe('SALES');
+    expect(call.query.get('branchId')).toBe(BRANCH_ID);
+    expect(call.body).toBeInstanceOf(FormData);
+    expect(await screen.findByText('Satış faturası taslağı yazıldı.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Taslak faturayı aç/ })).toHaveAttribute('href', '/panel/finans/faturalar/i-1');
+  });
+
+  it('kendi anahtarda görev başına model yalnız değişince gönderilir', async () => {
+    const saved = ownKeys({ configured: true, hint: '••••1234', model: 'claude-opus-5-5', status: 'OK', statusLabel: 'Çalışıyor', active: true });
+    const { api } = renderApp('/panel/yapay-zeka?sekme=ayarlar', {
+      ...signedIn,
+      routes: routes({ 'GET /ai/own-keys': saved, 'PUT /ai/own-keys/claude': saved }),
+    });
+    const card = await screen.findByRole('region', { name: 'Claude (Anthropic) anahtarı' });
+    const tasks = within(card).getByTestId('own-key-tasks-claude');
+    await userEvent.click(within(tasks).getByText('Görev başına model (isteğe bağlı)'));
+    await userEvent.type(within(tasks).getByLabelText('Fatura okuma'), 'claude-haiku-5-5');
+    await userEvent.click(within(card).getByRole('button', { name: 'Kaydet ve sına' }));
+    await waitFor(() => expect(api.find('PUT', '/ai/own-keys/claude')).toHaveLength(1));
+    expect(api.find('PUT', '/ai/own-keys/claude')[0]!.body).toEqual({ model: 'claude-opus-5-5', taskModels: { ASSISTANT: null, INVOICE_READ: 'claude-haiku-5-5', SHIFT_EXPLAIN: null } });
+  });
+});
+
+describe('u-ai: kaynak gösterimi ve kendi anahtar tavanı', () => {
+  it('yanıttaki [K1] imi kaynağa bağlantı olur; dayanak ve veri anı yazılır; verisiz yanıt uyarılır', async () => {
+    const cited: AskResponse = {
+      ...lateAnswer,
+      conversation: { id: 'c-u1', title: 'Dünkü satış nasıldı?' },
+      messages: [
+        msg({ id: 'u1', role: 'USER', content: 'Dünkü satış nasıldı?' }),
+        msg({
+          id: 'a1',
+          content: 'Dün ciro arttı [K1].',
+          sources: [{ label: 'Satış raporları', path: '/panel/satis-raporlari', ref: 'K1', cited: true }],
+          intent: 'free',
+          grounding: 'data',
+          asOf: '2026-12-13T09:00:00Z',
+        }),
+      ],
+    };
+    renderApp('/panel', { ...signedIn, routes: routes({ 'POST /ai/ask': cited, 'GET /ai/conversations/c-u1': { id: 'c-u1', title: 'x', model: null, creditsUsed: 0, lastMessageAt: '2026-12-13T09:00:00Z', messages: cited.messages } }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Asistanı aç' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Asistan' });
+    await userEvent.click(await within(drawer).findByRole('button', { name: 'Bugün kim geç kaldı?' }));
+    const answer = await within(drawer).findByTestId('ai-answer');
+    expect(within(answer).getByRole('link', { name: 'Kaynak K1: Satış raporları' })).toHaveAttribute('href', '/panel/satis-raporlari');
+    expect(within(answer).getByRole('link', { name: 'K1 · Satış raporları' })).toBeInTheDocument();
+    expect(within(answer).getByTestId('ai-grounding')).toHaveTextContent(/Dayanak: panel verisi · .* verisi/);
+  });
+
+  it('verisiz serbest yanıt açıkça uyarılır', async () => {
+    const free: AskResponse = {
+      ...lateAnswer,
+      conversation: { id: 'c-u2', title: 'Genel öneri?' },
+      messages: [msg({ id: 'u2', role: 'USER', content: 'Genel öneri?' }), msg({ id: 'a2', content: 'Menüyü sadeleştirin.', sources: [], intent: 'free', grounding: 'none' })],
+    };
+    renderApp('/panel', { ...signedIn, routes: routes({ 'POST /ai/ask': free, 'GET /ai/conversations/c-u2': { id: 'c-u2', title: 'x', model: null, creditsUsed: 0, lastMessageAt: '2026-12-13T09:00:00Z', messages: free.messages } }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Asistanı aç' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Asistan' });
+    await userEvent.click(await within(drawer).findByRole('button', { name: 'Bugün kim geç kaldı?' }));
+    const answer = await within(drawer).findByTestId('ai-answer');
+    expect(within(answer).getByTestId('ai-grounding')).toHaveTextContent('Panel verisine dayanmıyor');
+  });
+
+  it('tavan: harcama çubuğu, fiyatsız tavan engellenir, kaydedilen değerler doğru gider', async () => {
+    const cap = { monthlyCapUsd: 10, inputPricePerMillionUsd: 3, outputPricePerMillionUsd: 15, warnPercent: 80, period: '2026-12', spentUsd: 8.5, percent: 85, reached: false };
+    const list = ownKeys({ configured: true, hint: '••••1234', model: 'claude-opus-5-5', status: 'OK', statusLabel: 'Çalışıyor', active: true, cap });
+    const { api } = renderApp('/panel/yapay-zeka?sekme=ayarlar', {
+      ...signedIn,
+      routes: routes({ 'GET /ai/own-keys': list, 'PUT /ai/own-keys/claude/cap': list }),
+    });
+    const card = await screen.findByRole('region', { name: 'Claude (Anthropic) anahtarı' });
+    const section = within(card).getByRole('region', { name: 'Aylık harcama tavanı' });
+    expect(within(section).getByText(/8,50 \$ \/ 10,00 \$ \(%85\)/)).toBeInTheDocument();
+    expect(within(section).getByRole('progressbar', { name: 'Claude (Anthropic) aylık harcama' })).toHaveAttribute('aria-valuenow', '85');
+    const price = within(section).getByLabelText('Girdi fiyatı ($ / 1M birim)');
+    await userEvent.clear(price);
+    expect(within(section).getByRole('button', { name: 'Tavanı kaydet' })).toBeDisabled();
+    expect(within(section).getByText(/Tavan için girdi ve çıktı fiyatını girin/)).toBeInTheDocument();
+    await userEvent.type(price, '2,5');
+    const limit = within(section).getByLabelText('Aylık tavan ($)');
+    await userEvent.clear(limit);
+    await userEvent.type(limit, '25');
+    await userEvent.click(within(section).getByRole('button', { name: 'Tavanı kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/ai/own-keys/claude/cap')).toHaveLength(1));
+    expect(api.find('PUT', '/ai/own-keys/claude/cap')[0].body).toEqual({ monthlyCapUsd: 25, inputPricePerMillionUsd: 2.5, outputPricePerMillionUsd: 15, warnPercent: 80 });
   });
 });

@@ -6,16 +6,17 @@
  */
 import type { MyAccess } from '../api/types';
 import type { PermissionKey } from './permissions';
+import { tx } from '../i18n';
 
 export type ModuleKey = 'SALES' | 'BONUS' | 'POS_HUB' | 'FINANCE' | 'STOCK' | 'API_ACCESS' | 'LOYALTY' | 'AI' | 'POS';
 
 export const MODULE_LABEL: Record<ModuleKey, string> = {
   SALES: 'Satış ve kasa',
-  BONUS: 'Prim ve hedef',
+  BONUS: tx('Prim ve hedef'),
   POS_HUB: 'Kasa bağlantı merkezi',
-  FINANCE: 'Gider ve kasa',
-  STOCK: 'Stok',
-  LOYALTY: 'Sadakat',
+  FINANCE: tx('Gider ve kasa'),
+  STOCK: tx('Stok'),
+  LOYALTY: tx('Sadakat'),
   API_ACCESS: "Veri API'si ve dış bağlantılar",
   AI: 'Yapay zekâ asistanı',
   POS: 'Satış ekranı',
@@ -43,6 +44,9 @@ const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
   STOCK_ADJUST: 'STOCK',
   STOCK_COUNT: 'STOCK',
   STOCK_TRANSFER: 'STOCK',
+  PRODUCTION_MANAGE: 'STOCK',
+  PRODUCTION_APPROVE: 'STOCK',
+  STOCK_REQUEST: 'STOCK',
   LOYALTY_MANAGE: 'LOYALTY',
   LOYALTY_OPERATE: 'LOYALTY',
   API_MANAGE: 'API_ACCESS',
@@ -55,6 +59,8 @@ const MODULE_OF: Partial<Record<PermissionKey, ModuleKey>> = {
   POS_TABLE_TAKEOVER: 'POS',
   POS_STOCK_OUT: 'POS',
   POS_ASSIGN_WAITER: 'POS',
+  POS_TICKET_CANCEL: 'POS',
+  POS_REPRINT: 'POS',
 };
 
 export const MODULES_PATH = '/panel/ayarlar/moduller';
@@ -65,8 +71,8 @@ export const MODULES_PATH = '/panel/ayarlar/moduller';
  */
 export const MODULE_CATEGORIES = [
   { key: 'sales', slug: 'satis', label: 'Satış ve müşteri' },
-  { key: 'staff', slug: 'personel', label: 'Personel' },
-  { key: 'finance', slug: 'finans', label: 'Finans ve stok' },
+  { key: 'staff', slug: 'personel', label: tx('Personel') },
+  { key: 'finance', slug: 'finans', label: tx('Finans ve stok') },
   { key: 'connections', slug: 'baglantilar', label: 'Bağlantılar ve yapay zekâ' },
 ] as const;
 
@@ -84,4 +90,9 @@ export function moduleOn(access: MyAccess | undefined | null, module: ModuleKey)
 export function moduleBlocking(access: MyAccess | undefined | null, permission: PermissionKey): ModuleKey | undefined {
   const module = MODULE_OF[permission];
   return module && !moduleOn(access, module) ? module : undefined;
+}
+
+/** İznin bağlı olduğu modül (yoksa undefined). Ek paket kartındaki "açtığı sayfalar" listesi kullanır. */
+export function moduleOfPermission(permission: PermissionKey): ModuleKey | undefined {
+  return MODULE_OF[permission];
 }

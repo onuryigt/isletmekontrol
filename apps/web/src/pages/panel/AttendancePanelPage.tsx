@@ -60,6 +60,7 @@ import {
 } from './attendanceInsights';
 import { BreaksSection, RecordBreaksDialog } from './BreaksPanel';
 import { Row, SimpleTable } from './SalesInsights';
+import { t as translate } from '../../i18n';
 
 export function AttendancePanelPage() {
   const { data: access } = useAccess();
@@ -120,29 +121,29 @@ export function AttendancePanelPage() {
   return (
     <>
       <PageHeader
-        title="Giriş-çıkış"
-        subtitle="Personelin giriş-çıkışları vardiyasıyla karşılaştırılır: geç giriş, erken çıkış, gelmeyen. Unutulan kayıtları buradan ekleyip düzeltebilirsiniz."
+        title={translate('Giriş-çıkış')}
+        subtitle={translate('Personelin giriş-çıkışları vardiyasıyla karşılaştırılır: geç giriş, erken çıkış, gelmeyen. Unutulan kayıtları buradan ekleyip düzeltebilirsiniz.')}
         action={
           canManage && (
             <Stack direction="row" spacing={1}>
               <Button variant="outlined" component={RouterLink} to="/panel/mesai-kurallari">
-                Mola ve mesai kuralları
+                {translate('Mola ve mesai kuralları')}
               </Button>
               <Button variant="outlined" startIcon={<QrCodeIcon />} component={RouterLink} to="/panel/giris-cikis/kiosk">
-                Kiosk ve QR
+                {translate('Kiosk ve QR')}
               </Button>
               <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-                Kayıt ekle
+                {translate('Kayıt ekle')}
               </Button>
             </Stack>
           )
         }
       />
-      <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} useFlexGap flexWrap="wrap" role="group" aria-label="Hazır aralıklar">
+      <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} useFlexGap flexWrap="wrap" role="group" aria-label={translate('Hazır aralıklar')}>
         {ATTENDANCE_PRESETS.map((p) => (
           <Chip
             key={p.value}
-            label={p.label}
+            label={translate(p.label)}
             clickable
             aria-pressed={preset === p.value}
             color={preset === p.value ? 'primary' : 'default'}
@@ -157,13 +158,13 @@ export function AttendancePanelPage() {
       </Stack>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
         {(branches.data?.length ?? 0) > 1 && (
-          <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel="Bütün şubeler" />
+          <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel={translate('Bütün şubeler')} />
         )}
-        <TextField type="date" label="Başlangıç" value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-        <TextField type="date" label="Bitiş" value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        <TextField type="date" label={translate('Başlangıç')} value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        <TextField type="date" label={translate('Bitiş')} value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
         {roles.length > 1 && (
-          <TextField select label="Rol" value={roleId} onChange={(e) => setRole(e.target.value)} sx={{ minWidth: 180 }}>
-            <MenuItem value="">Bütün roller</MenuItem>
+          <TextField select label={translate('Rol')} value={roleId} onChange={(e) => setRole(e.target.value)} sx={{ minWidth: 180 }}>
+            <MenuItem value="">{translate('Bütün roller')}</MenuItem>
             {roles.map((r) => (
               <MenuItem key={r.id} value={r.id}>
                 {r.name}
@@ -173,41 +174,41 @@ export function AttendancePanelPage() {
         )}
       </Stack>
       {waiting.length > 0 && (
-        <Alert severity="warning" sx={{ mb: 2 }} role="status" aria-label="Vardiyası başladı, giriş yok">
-          <strong>Vardiyası başladı, giriş yapmadı:</strong>{' '}
+        <Alert severity="warning" sx={{ mb: 2 }} role="status" aria-label={translate('Vardiyası başladı, giriş yok')}>
+          <strong>{translate('Vardiyası başladı, giriş yapmadı:')}</strong>{' '}
           {waiting.map((w) => `${w.personName} (${timeOf(w.startsAt)}, ${w.branchName})`).join(', ')}
         </Alert>
       )}
       {(list.length > 0 || missed.length > 0) && (
         <Grid container spacing={1.5} sx={{ mb: 2.5 }}>
           <Grid size={{ xs: 6, md: 4, lg: 2 }}>
-            <StatTile label="Şu an içeride" value={`${inside.length} kişi`} note={names(inside) || 'kimse yok'} />
+            <StatTile label={translate('Şu an içeride')} value={translate('{n} kişi', { n: inside.length })} note={names(inside) || translate('kimse yok')} />
           </Grid>
           <Grid size={{ xs: 6, md: 4, lg: 2 }}>
-            <StatTile label="Şu an molada" value={`${onBreak.length} kişi`} note={names(onBreak) || 'kimse yok'} />
+            <StatTile label={translate('Şu an molada')} value={translate('{n} kişi', { n: onBreak.length })} note={names(onBreak) || translate('kimse yok')} />
           </Grid>
           <Grid size={{ xs: 6, md: 4, lg: 2 }}>
             <StatTile
-              label="Çıkış yapmamış"
-              value={`${forgotten.length} kayıt`}
+              label={translate('Çıkış yapmamış')}
+              value={translate('{length} kayıt', { length: forgotten.length })}
               trend={forgotten.length ? 'bad' : 'neutral'}
-              note={forgotten.length ? `Çıkış saati girilmeli: ${names(forgotten)}` : `${MISSING_OUT_HOURS} saatten uzun açık kayıt yok`}
+              note={forgotten.length ? translate('Çıkış saati girilmeli: {names}', { names: names(forgotten) }) : translate('{MISSING_OUT_HOURS} saatten uzun açık kayıt yok', { MISSING_OUT_HOURS })}
             />
           </Grid>
           <Grid size={{ xs: 6, md: 4, lg: 2 }}>
-            <StatTile label="Bu aralıkta net çalışma" value={fmtDuration(totalMinutes)} note={`${totals.filter((t) => t.minutes > 0).length} kişi, kapanmış kayıtlar`} />
+            <StatTile label={translate('Bu aralıkta net çalışma')} value={fmtDuration(totalMinutes)} note={translate('{length} kişi, kapanmış kayıtlar', { length: totals.filter((t) => t.minutes > 0).length })} />
           </Grid>
           {hasPlanInfo && (
             <>
               <Grid size={{ xs: 6, md: 4, lg: 2 }}>
                 <StatTile
-                  label="Geç giriş"
-                  value={`${plan.late} kez`}
+                  label={translate('Geç giriş')}
+                  value={translate('{n} kez', { n: plan.late })}
                   trend={plan.late ? 'bad' : 'neutral'}
-                  change={plan.onTimeRate !== null ? `vardiyaların %${plan.onTimeRate}'i zamanında` : undefined}
+                  change={plan.onTimeRate !== null ? translate('vardiyaların %{oran}\'i zamanında', { oran: plan.onTimeRate }) : undefined}
                   note={[
-                    plan.late ? `toplam ${minutesText(plan.lateMinutes)} gecikme` : plan.planned ? 'herkes zamanında' : 'vardiyalı kayıt yok',
-                    plan.early ? `${plan.early} erken çıkış` : '',
+                    plan.late ? translate('toplam {sure} gecikme', { sure: minutesText(plan.lateMinutes) }) : plan.planned ? translate('herkes zamanında') : translate('vardiyalı kayıt yok'),
+                    plan.early ? translate('{n} erken çıkış', { n: plan.early }) : '',
                   ]
                     .filter(Boolean)
                     .join(' · ')}
@@ -215,10 +216,10 @@ export function AttendancePanelPage() {
               </Grid>
               <Grid size={{ xs: 6, md: 4, lg: 2 }}>
                 <StatTile
-                  label="Gelmedi"
-                  value={`${absent.length} vardiya`}
+                  label={translate('Gelmedi')}
+                  value={translate('{n} vardiya', { n: absent.length })}
                   trend={absent.length ? 'bad' : 'neutral'}
-                  note={absent.length ? names2(absent) : 'gelmeyen yok'}
+                  note={absent.length ? names2(absent) : translate('gelmeyen yok')}
                 />
               </Grid>
             </>
@@ -229,17 +230,17 @@ export function AttendancePanelPage() {
       {records.isPending ? (
         <Loading />
       ) : list.length === 0 && missed.length === 0 ? (
-        <EmptyState title="Bu aralıkta kayıt yok" />
+        <EmptyState title={translate('Bu aralıkta kayıt yok')} />
       ) : (
         <>
           <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 1.5 }} alignItems={{ md: 'center' }}>
             <TextField
               size="small"
-              placeholder="Kişi ya da şube ara"
+              placeholder={translate('Kişi ya da şube ara')}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               slotProps={{
-                htmlInput: { 'aria-label': 'Kişi ya da şube ara' },
+                htmlInput: { 'aria-label': translate('Kişi ya da şube ara') },
                 input: {
                   startAdornment: (
                     <InputAdornment position="start">
@@ -249,25 +250,25 @@ export function AttendancePanelPage() {
                 },
               }}
             />
-            <ToggleButtonGroup exclusive size="small" value={kind} onChange={(_, v) => v && setKind(v)} aria-label="Kayıt türü" sx={{ flexWrap: 'wrap' }}>
+            <ToggleButtonGroup exclusive size="small" value={kind} onChange={(_, v) => v && setKind(v)} aria-label={translate('Kayıt türü')} sx={{ flexWrap: 'wrap' }}>
               {RECORD_KINDS.filter((k) => hasPlanInfo || !['LATE', 'EARLY', 'UNPLANNED'].includes(k.value)).map((k) => (
                 <ToggleButton key={k.value} value={k.value}>
-                  {k.label}
+                  {translate(k.label)}
                 </ToggleButton>
               ))}
             </ToggleButtonGroup>
           </Stack>
           <TableContainer component={Card}>
-            <Table size="small" aria-label="Giriş-çıkış kayıtları">
+            <Table size="small" aria-label={translate('Giriş-çıkış kayıtları')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Kişi</TableCell>
-                  <TableCell>Şube</TableCell>
-                  {hasPlanInfo && <TableCell>Vardiya</TableCell>}
-                  <TableCell>Giriş</TableCell>
-                  <TableCell>Çıkış</TableCell>
-                  <TableCell>Mola</TableCell>
-                  <TableCell align="right">Net süre</TableCell>
+                  <TableCell>{translate('Kişi')}</TableCell>
+                  <TableCell>{translate('Şube')}</TableCell>
+                  {hasPlanInfo && <TableCell>{translate('Vardiya')}</TableCell>}
+                  <TableCell>{translate('Giriş|mesai')}</TableCell>
+                  <TableCell>{translate('Çıkış|mesai')}</TableCell>
+                  <TableCell>{translate('Mola')}</TableCell>
+                  <TableCell align="right">{translate('Net süre')}</TableCell>
                   <TableCell />
                 </TableRow>
               </TableHead>
@@ -275,7 +276,7 @@ export function AttendancePanelPage() {
                 {days.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={8}>
-                      <Typography color="text.secondary">Bu süzgece uyan kayıt yok.</Typography>
+                      <Typography color="text.secondary">{translate('Bu süzgece uyan kayıt yok.')}</Typography>
                     </TableCell>
                   </TableRow>
                 )}
@@ -288,7 +289,7 @@ export function AttendancePanelPage() {
                         </Typography>
                         <Typography variant="body2" color="text.secondary" component="span">
                           {' '}
-                          · {d.people} kişi · {fmtDuration(d.netMinutes)} net
+                          · {translate('{n} kişi · {sure} net', { n: d.people, sure: fmtDuration(d.netMinutes) })}
                         </Typography>
                       </TableCell>
                     </TableRow>
@@ -310,7 +311,7 @@ export function AttendancePanelPage() {
                               `${timeOf(r.plan.startsAt)}–${timeOf(r.plan.endsAt)}`
                             ) : (
                               <Typography component="span" variant="body2" color="text.secondary">
-                                Vardiyasız
+                                {translate('Vardiyasız')}
                               </Typography>
                             )}
                           </TableCell>
@@ -320,29 +321,29 @@ export function AttendancePanelPage() {
                             <span>{timeOf(r.clockInAt)}</span>
                             {r.clockInDistanceM != null && (
                               <Typography component="span" variant="caption" color="text.secondary">
-                                ({r.clockInDistanceM} m)
+                                {translate('({metre} m)', { metre: r.clockInDistanceM })}
                               </Typography>
                             )}
-                            {(r.plan?.lateMinutes ?? 0) > 0 && <StatusBadge status="behind" label={`${minutesText(r.plan!.lateMinutes)} geç`} />}
+                            {(r.plan?.lateMinutes ?? 0) > 0 && <StatusBadge status="behind" label={translate('{minutesText} geç', { minutesText: minutesText(r.plan!.lateMinutes) })} />}
                           </Stack>
                         </TableCell>
                         <TableCell sx={{ whiteSpace: 'nowrap' }}>
                           {isForgotten(r, now) ? (
-                            <StatusBadge status="behind" label="Çıkış yok" />
+                            <StatusBadge status="behind" label={translate('Çıkış yok')} />
                           ) : r.clockOutAt ? (
                             <Stack direction="row" spacing={0.75} alignItems="center">
                               <span>{timeOf(r.clockOutAt)}</span>
-                              {(r.plan?.earlyLeaveMinutes ?? 0) > 0 && <StatusBadge status="behind" label={`${minutesText(r.plan!.earlyLeaveMinutes)} erken`} />}
+                              {(r.plan?.earlyLeaveMinutes ?? 0) > 0 && <StatusBadge status="behind" label={translate('{minutesText} erken', { minutesText: minutesText(r.plan!.earlyLeaveMinutes) })} />}
                             </Stack>
                           ) : (
-                            <StatusBadge status="ontrack" label="İçeride" />
+                            <StatusBadge status="ontrack" label={translate('İçeride')} />
                           )}
                         </TableCell>
                         <TableCell sx={{ whiteSpace: 'nowrap' }}>
                           <Stack direction="row" spacing={0.75} alignItems="center">
                             {r.breakMinutes > 0 && <span>{fmtDuration(r.breakMinutes)}</span>}
-                            {r.openBreak && <StatusBadge status="info" label="Molada" />}
-                            {r.longBreaks > 0 && <StatusBadge status="behind" label="Uzun mola" />}
+                            {r.openBreak && <StatusBadge status="info" label={translate('Molada')} />}
+                            {r.longBreaks > 0 && <StatusBadge status="behind" label={translate('Uzun mola')} />}
                           </Stack>
                         </TableCell>
                         <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -356,18 +357,18 @@ export function AttendancePanelPage() {
                           )}
                           {(r.source === 'MANAGER' || r.edited) && (
                             <Tooltip title={r.note ?? ''}>
-                              <Chip size="small" variant="outlined" label={r.source === 'MANAGER' ? 'Elle girildi' : 'Düzeltildi'} sx={{ mr: 1 }} />
+                              <Chip size="small" variant="outlined" label={r.source === 'MANAGER' ? translate('Elle girildi') : translate('Düzeltildi')} sx={{ mr: 1 }} />
                             </Tooltip>
                           )}
                           {editable(r) && (
                             <>
-                              <IconButton size="small" aria-label={`${r.personName} molaları`} onClick={() => setBreaksOf(r.id)}>
+                              <IconButton size="small" aria-label={translate('{personName} molaları', { personName: r.personName })} onClick={() => setBreaksOf(r.id)}>
                                 <BreakIcon fontSize="small" />
                               </IconButton>
-                              <IconButton size="small" aria-label={`${r.personName} kaydını düzenle`} onClick={() => setEditing(r)}>
+                              <IconButton size="small" aria-label={translate('{personName} kaydını düzenle', { personName: r.personName })} onClick={() => setEditing(r)}>
                                 <EditIcon fontSize="small" />
                               </IconButton>
-                              <IconButton size="small" aria-label={`${r.personName} kaydını sil`} onClick={() => setDeleting(r)}>
+                              <IconButton size="small" aria-label={translate('{personName} kaydını sil', { personName: r.personName })} onClick={() => setDeleting(r)}>
                                 <DeleteIcon fontSize="small" />
                               </IconButton>
                             </>
@@ -382,8 +383,8 @@ export function AttendancePanelPage() {
           </TableContainer>
           {absent.length > 0 && (
             <Box sx={{ mt: 3 }}>
-              <SectionCard title="Gelmeyen vardiyalar" subtitle="Vardiyası vardı, hiç giriş yapmadı. Onaylı izindekiler sayılmaz.">
-                <SimpleTable label="Gelmeyen vardiyalar" head={['Kişi', 'Şube', 'Gün', 'Vardiya']} empty={false} emptyText="">
+              <SectionCard title={translate('Gelmeyen vardiyalar')} subtitle={translate('Vardiyası vardı, hiç giriş yapmadı. Onaylı izindekiler sayılmaz.')}>
+                <SimpleTable label={translate('Gelmeyen vardiyalar')} head={[translate('Kişi'), translate('Şube'), translate('Gün'), translate('Vardiya')]} empty={false} emptyText="">
                   {absent.map((m) => (
                     <Row
                       key={m.shiftId}
@@ -398,18 +399,18 @@ export function AttendancePanelPage() {
           {totals.length > 0 && (
             <Box sx={{ mt: 3 }}>
               <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
-                Toplam net çalışma
+                {translate('Toplam net çalışma')}
               </Typography>
               <TableContainer component={Card}>
-                <Table size="small" aria-label="Kişi bazında toplam">
+                <Table size="small" aria-label={translate('Kişi bazında toplam')}>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Kişi</TableCell>
-                      <TableCell>Gün</TableCell>
-                      {hasPlanInfo && <TableCell>Geç giriş</TableCell>}
-                      {hasPlanInfo && <TableCell>Erken çıkış</TableCell>}
-                      {hasPlanInfo && <TableCell>Gelmedi</TableCell>}
-                      <TableCell align="right">Net süre</TableCell>
+                      <TableCell>{translate('Kişi')}</TableCell>
+                      <TableCell>{translate('Gün')}</TableCell>
+                      {hasPlanInfo && <TableCell>{translate('Geç giriş')}</TableCell>}
+                      {hasPlanInfo && <TableCell>{translate('Erken çıkış')}</TableCell>}
+                      {hasPlanInfo && <TableCell>{translate('Gelmedi')}</TableCell>}
+                      <TableCell align="right">{translate('Net süre')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -424,10 +425,10 @@ export function AttendancePanelPage() {
                             t.name
                           )}
                         </TableCell>
-                        <TableCell>{t.days} gün</TableCell>
-                        {hasPlanInfo && <TableCell>{t.late ? `${t.late} kez · ${minutesText(t.lateMinutes)}` : '—'}</TableCell>}
-                        {hasPlanInfo && <TableCell>{t.early ? `${t.early} kez` : '—'}</TableCell>}
-                        {hasPlanInfo && <TableCell>{t.absent ? <StatusBadge status="critical" label={`${t.absent} vardiya`} /> : '—'}</TableCell>}
+                        <TableCell>{translate('{n} gün', { n: t.days })}</TableCell>
+                        {hasPlanInfo && <TableCell>{t.late ? translate('{n} kez · {sure}', { n: t.late, sure: minutesText(t.lateMinutes) }) : '—'}</TableCell>}
+                        {hasPlanInfo && <TableCell>{t.early ? translate('{n} kez', { n: t.early }) : '—'}</TableCell>}
+                        {hasPlanInfo && <TableCell>{t.absent ? <StatusBadge status="critical" label={translate('{absent} vardiya', { absent: t.absent })} /> : '—'}</TableCell>}
                         <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                           {fmtDuration(t.minutes)}
                         </TableCell>
@@ -453,30 +454,30 @@ export function AttendancePanelPage() {
         />
       )}
       <Dialog open={!!deleting} onClose={() => setDeleting(null)} maxWidth="xs" fullWidth>
-        <DialogTitle>Kaydı sil</DialogTitle>
+        <DialogTitle>{translate('Kaydı sil')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={remove.error} />
-          <Typography sx={{ mb: 2 }}>{deleting ? `${deleting.personName} için ${fmtDay(deleting.clockInAt)} ${timeOf(deleting.clockInAt)} kaydı silinsin mi? Eski değerler düzeltme geçmişinde kalır.` : ''}</Typography>
+          <Typography sx={{ mb: 2 }}>{deleting ? translate('{personName} için {fmtDay} {timeOf} kaydı silinsin mi? Eski değerler düzeltme geçmişinde kalır.', { personName: deleting.personName, fmtDay: fmtDay(deleting.clockInAt), timeOf: timeOf(deleting.clockInAt) }) : ''}</Typography>
           <TextField
             fullWidth
             required
-            label="Silme nedeni"
+            label={translate('Silme nedeni')}
             value={deleteReason}
             onChange={(e) => setDeleteReason(e.target.value)}
-            placeholder="Örn. çift kayıt"
-            helperText="Düzeltme geçmişine yazılır."
+            placeholder={translate('Örn. çift kayıt')}
+            helperText={translate('Düzeltme geçmişine yazılır.')}
             slotProps={{ htmlInput: { maxLength: 300 } }}
           />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDeleting(null)}>Vazgeç</Button>
+          <Button onClick={() => setDeleting(null)}>{translate('Vazgeç')}</Button>
           <Button
             variant="contained"
             color="error"
             disabled={remove.isPending || deleteReason.trim().length < 3}
             onClick={() => deleting && remove.mutate({ id: deleting.id, reason: deleteReason.trim() }, { onSuccess: () => { setDeleting(null); setDeleteReason(''); } })}
           >
-            Sil
+            {translate('Sil')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -487,7 +488,7 @@ export function AttendancePanelPage() {
 /** Gelmeyenlerin ilk üç adı. */
 function names2(ms: MissedShift[]): string {
   const list = [...new Set(ms.map((m) => m.personName))];
-  return list.length > 3 ? `${list.slice(0, 3).join(', ')} ve ${list.length - 3} kişi` : list.join(', ');
+  return list.length > 3 ? translate('{kisiler} ve {n} kişi', { kisiler: list.slice(0, 3).join(', '), n: list.length - 3 }) : list.join(', ');
 }
 
 /** Bu kadar saattir açık kayıt büyük ihtimalle unutulmuş çıkıştır (Genel bakıştaki uyarıyla aynı sınır). */
@@ -501,12 +502,12 @@ export function isForgotten(r: AttendanceRecord, now: Date): boolean {
 /** İlk üç ad, fazlası sayıyla: "Ali, Bora ve 2 kişi". */
 function names(rs: AttendanceRecord[]): string {
   const list = rs.map((r) => r.personName);
-  return list.length > 3 ? `${list.slice(0, 3).join(', ')} ve ${list.length - 3} kişi` : list.join(', ');
+  return list.length > 3 ? translate('{kisiler} ve {n} kişi', { kisiler: list.slice(0, 3).join(', '), n: list.length - 3 }) : list.join(', ');
 }
 
 function qrTitle(r: AttendanceRecord) {
-  if (r.clockInMethod === 'QR' && r.clockOutMethod === 'QR') return 'Giriş ve çıkış kiosk QR ile';
-  return r.clockInMethod === 'QR' ? 'Giriş kiosk QR ile' : 'Çıkış kiosk QR ile';
+  if (r.clockInMethod === 'QR' && r.clockOutMethod === 'QR') return translate('Giriş ve çıkış kiosk QR ile');
+  return r.clockInMethod === 'QR' ? translate('Giriş kiosk QR ile') : translate('Çıkış kiosk QR ile');
 }
 
 function RecordDialog(props: {
@@ -550,19 +551,19 @@ function RecordDialog(props: {
   return (
     <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{r ? `${r.personName} · kaydı düzelt` : 'Giriş-çıkış kaydı ekle'}</DialogTitle>
+        <DialogTitle>{r ? translate('{personName} · kaydı düzelt', { personName: r.personName }) : translate('Giriş-çıkış kaydı ekle')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error ?? staff.error} />
           {missing && (
             <Alert severity="warning" sx={{ mb: 1 }}>
-              Bu kaydın çıkışı yapılmamış; süresi puantaja girmiyor. Çıkış saatini girip kaydedin.
+              {translate('Bu kaydın çıkışı yapılmamış; süresi puantaja girmiyor. Çıkış saatini girip kaydedin.')}
             </Alert>
           )}
           <Stack spacing={2} sx={{ mt: 1 }}>
             {!r && (
               <>
                 <BranchSelect branches={props.branches} businesses={props.businesses} value={branchId} onChange={(v) => { setBranchId(v); setMember(''); }} fullWidth required />
-                <TextField select label="Kişi" disabled={!branchId || staff.isPending} value={membershipId} onChange={(e) => setMember(e.target.value)} required>
+                <TextField select label={translate('Kişi')} disabled={!branchId || staff.isPending} value={membershipId} onChange={(e) => setMember(e.target.value)} required>
                   {(staff.data ?? []).map((p) => (
                     <MenuItem key={p.membershipId} value={p.membershipId}>
                       {p.fullName}
@@ -571,29 +572,29 @@ function RecordDialog(props: {
                 </TextField>
               </>
             )}
-            <TextField type="date" label="Gün" value={day} onChange={(e) => setDay(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+            <TextField type="date" label={translate('Gün')} value={day} onChange={(e) => setDay(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
             <Stack direction="row" spacing={2}>
-              <TextField fullWidth type="time" label="Giriş" value={inTime} onChange={(e) => setIn(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+              <TextField fullWidth type="time" label={translate('Giriş|mesai')} value={inTime} onChange={(e) => setIn(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
               <TextField
                 fullWidth
                 type="time"
-                label="Çıkış"
+                label={translate('Çıkış|mesai')}
                 value={outTime}
                 onChange={(e) => setOut(e.target.value)}
                 required={missing}
-                helperText={!outTime ? (missing ? 'Çıkış saatini girin.' : 'Boşsa içeride sayılır.') : outTime <= inTime ? 'Ertesi gün biter.' : ' '}
+                helperText={!outTime ? (missing ? translate('Çıkış saatini girin.') : translate('Boşsa içeride sayılır.')) : outTime <= inTime ? translate('Ertesi gün biter.') : ' '}
                 slotProps={{ inputLabel: { shrink: true } }}
               />
             </Stack>
-            <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Örn. giriş yapmayı unutmuş" />
+            <TextField label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} placeholder={translate('Örn. giriş yapmayı unutmuş')} />
             {r && (
               <TextField
-                label="Düzeltme nedeni"
+                label={translate('Düzeltme nedeni')}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 required
-                placeholder="Örn. çıkışı unutmuş, kamera kaydına göre düzeltildi"
-                helperText="Eski ve yeni saatlerle birlikte düzeltme geçmişine yazılır."
+                placeholder={translate('Örn. çıkışı unutmuş, kamera kaydına göre düzeltildi')}
+                helperText={translate('Eski ve yeni saatlerle birlikte düzeltme geçmişine yazılır.')}
                 slotProps={{ htmlInput: { maxLength: 300 } }}
               />
             )}
@@ -601,9 +602,9 @@ function RecordDialog(props: {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={props.onClose}>Vazgeç</Button>
+          <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || (!r && (!branchId || !membershipId)) || !day || !inTime || (missing && !outTime) || (!!r && reason.trim().length < 3)}>
-            Kaydet
+            {translate('Kaydet')}
           </Button>
         </DialogActions>
       </form>

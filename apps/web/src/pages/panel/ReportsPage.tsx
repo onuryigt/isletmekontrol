@@ -38,7 +38,7 @@ import { can, type PermissionKey } from '../../lib/permissions';
 import { useBranches, useBusinesses } from '../../lib/queries';
 import { useSyncSharedBranch } from '../../lib/sharedBranch';
 import { useAccess, useSession } from '../../lib/session';
-import { BranchSelect } from './BranchFilter';
+import { RegionBranchSelect } from './BranchFilter';
 import { Bar } from './SalesInsights';
 import {
   activePreset,
@@ -60,6 +60,7 @@ import {
   taskTiles,
   type TileSpec,
 } from './reportInsights';
+import { t as translate, tx } from '../../i18n';
 
 export type ReportKind = 'attendance' | 'punctuality' | 'leaves' | 'tasks';
 
@@ -73,10 +74,10 @@ export interface ReportFilters {
 }
 
 const TABS: { value: ReportKind; label: string }[] = [
-  { value: 'attendance', label: 'Mesai' },
-  { value: 'punctuality', label: 'Geç kalma ve devamsızlık' },
-  { value: 'leaves', label: 'İzin' },
-  { value: 'tasks', label: 'Görev' },
+  { value: 'attendance', label: tx('Mesai') },
+  { value: 'punctuality', label: tx('Geç kalma ve devamsızlık') },
+  { value: 'leaves', label: tx('İzin') },
+  { value: 'tasks', label: tx('Görev') },
 ];
 
 /** Son 30 gün, bugün dahil. */
@@ -99,10 +100,10 @@ export function reportQuery(kind: ReportKind, f: ReportFilters, format?: 'csv'):
 
 /** Tarih aralığı kontrolü; sunucu da aynı sınırı uygular. */
 export function rangeError(f: ReportFilters): string | null {
-  if (!f.from || !f.to) return 'Başlangıç ve bitiş gününü seçin.';
-  if (f.from > f.to) return 'Başlangıç günü bitişten sonra olamaz.';
+  if (!f.from || !f.to) return translate('Başlangıç ve bitiş gününü seçin.');
+  if (f.from > f.to) return translate('Başlangıç günü bitişten sonra olamaz.');
   const days = (new Date(`${f.to}T00:00:00Z`).getTime() - new Date(`${f.from}T00:00:00Z`).getTime()) / 86_400_000 + 1;
-  if (days > 366) return 'Bir rapor en fazla 366 günü kapsayabilir.';
+  if (days > 366) return translate('Bir rapor en fazla 366 günü kapsayabilir.');
   return null;
 }
 
@@ -119,7 +120,7 @@ export function hrReportQuery(f: ReportFilters): string {
 
 /** Artı/eksi işaretli süre: "+1 sa 30 dk", "-45 dk". */
 export function signedDuration(minutes: number): string {
-  if (minutes === 0) return '0 dk';
+  if (minutes === 0) return translate('{n} dk', { n: 0 });
   return `${minutes > 0 ? '+' : '-'}${fmtDuration(Math.abs(minutes))}`;
 }
 
@@ -188,31 +189,31 @@ export function ReportsPage() {
   return (
     <>
       <PageHeader
-        title="Raporlar"
-        subtitle="Yetkinizin kapsadığı şubeler için mesai, devam, izin ve görev özetleri."
+        title={translate('Raporlar')}
+        subtitle={translate('Yetkinizin kapsadığı şubeler için mesai, devam, izin ve görev özetleri.')}
         action={
-          <Stack direction="row" spacing={1}>
+          <Stack direction="row" spacing={1} data-tour="c-rapor-merkezi-indir">
             <Button
               variant="outlined"
               startIcon={<DownloadIcon />}
               onClick={() => void downloadHr()}
               disabled={!!invalid || downloading || hrTooLong}
-              title={hrTooLong ? `İK raporu en fazla ${HR_REPORT_MAX_DAYS} günü kapsar.` : 'Puantaj özeti, devam, işe giriş ve ayrılış; ücret izniniz varsa maliyet ve ödemeler.'}
+              title={hrTooLong ? translate('İK raporu en fazla {HR_REPORT_MAX_DAYS} günü kapsar.', { HR_REPORT_MAX_DAYS }) : translate('Puantaj özeti, devam, işe giriş ve ayrılış; ücret izniniz varsa maliyet ve ödemeler.')}
             >
-              İK raporu (PDF)
+              {translate('İK raporu (PDF)')}
             </Button>
             <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void downloadCsv()} disabled={!!invalid || downloading}>
-              CSV indir
+              {translate('CSV indir')}
             </Button>
           </Stack>
         }
       />
-      <Card sx={{ p: 2, mb: 2 }}>
-        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }} role="group" aria-label="Hazır aralıklar">
+      <Card sx={{ p: 2, mb: 2 }} data-tour="c-rapor-merkezi-suzgec">
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }} role="group" aria-label={translate('Hazır aralıklar')}>
           {RANGE_PRESETS.map((p) => (
             <Chip
               key={p.value}
-              label={p.label}
+              label={translate(p.label)}
               clickable
               aria-pressed={preset === p.value}
               color={preset === p.value ? 'primary' : 'default'}
@@ -222,11 +223,11 @@ export function ReportsPage() {
           ))}
         </Stack>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} flexWrap="wrap" useFlexGap>
-          <TextField type="date" label="Başlangıç" value={filters.from} onChange={(e) => set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField type="date" label="Bitiş" value={filters.to} onChange={(e) => set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField type="date" label={translate('Başlangıç')} value={filters.from} onChange={(e) => set({ from: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField type="date" label={translate('Bitiş')} value={filters.to} onChange={(e) => set({ to: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
           {(businesses.data?.length ?? 0) > 1 && (
-            <TextField select label="İşletme" value={filters.businessId} onChange={(e) => set({ businessId: e.target.value, branchId: '' })} sx={{ minWidth: 200 }}>
-              <MenuItem value="">Bütün işletmeler</MenuItem>
+            <TextField select label={translate('İşletme')} value={filters.businessId} onChange={(e) => set({ businessId: e.target.value, branchId: '' })} sx={{ minWidth: 200 }}>
+              <MenuItem value="">{translate('Bütün işletmeler')}</MenuItem>
               {businesses.data!.map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.name}
@@ -234,11 +235,11 @@ export function ReportsPage() {
               ))}
             </TextField>
           )}
-          <BranchSelect branches={branchList} businesses={businesses.data ?? []} value={filters.branchId} onChange={(id) => set({ branchId: id })} allLabel="Bütün şubeler" />
+          <RegionBranchSelect branches={branchList} businesses={businesses.data ?? []} value={filters.branchId} onChange={(id) => set({ branchId: id })} allLabel={translate('Bütün şubeler')} />
           {kind === 'punctuality' && (
             <TextField
               type="number"
-              label="Tolerans (dk)"
+              label={translate('Tolerans (dk)')}
               value={filters.graceMinutes}
               onChange={(e) => set({ graceMinutes: e.target.value })}
               slotProps={{ htmlInput: { min: 0, max: 120 } }}
@@ -246,16 +247,16 @@ export function ReportsPage() {
             />
           )}
           {kind === 'tasks' && (
-            <TextField select label="Gruplama" value={filters.groupBy} onChange={(e) => set({ groupBy: e.target.value as ReportFilters['groupBy'] })} sx={{ minWidth: 180 }}>
-              <MenuItem value="assignee">Kişiye göre</MenuItem>
-              <MenuItem value="branch">Şubeye göre</MenuItem>
+            <TextField select label={translate('Gruplama')} value={filters.groupBy} onChange={(e) => set({ groupBy: e.target.value as ReportFilters['groupBy'] })} sx={{ minWidth: 180 }}>
+              <MenuItem value="assignee">{translate('Kişiye göre')}</MenuItem>
+              <MenuItem value="branch">{translate('Şubeye göre')}</MenuItem>
             </TextField>
           )}
         </Stack>
       </Card>
-      <Tabs value={kind} onChange={(_, v) => setKind(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }}>
+      <Tabs data-tour="c-rapor-merkezi-tur" value={kind} onChange={(_, v) => setKind(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }}>
         {TABS.map((t) => (
-          <Tab key={t.value} value={t.value} label={t.label} />
+          <Tab key={t.value} value={t.value} label={translate(t.label)} />
         ))}
       </Tabs>
       {invalid && <Alert severity="warning" sx={{ mb: 2 }}>{invalid}</Alert>}
@@ -265,8 +266,8 @@ export function ReportsPage() {
       {report.data !== undefined && (
         <>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-            {fmtDate(filters.from)} – {fmtDate(filters.to)} · {rangeDays(filters)} gün
-            {previous.data !== undefined && `, önceki ${rangeDays(filters)} günle karşılaştırılıyor`}
+            {fmtDate(filters.from)} – {fmtDate(filters.to)} · {translate('{n} gün', { n: rangeDays(filters) })}
+            {previous.data !== undefined && ', ' + translate('önceki {n} günle karşılaştırılıyor', { n: rangeDays(filters) })}
           </Typography>
           {kind === 'attendance' && <AttendanceView data={report.data as AttendanceReport} prev={previous.data as AttendanceReport | undefined} onOpen={openPerson} />}
           {kind === 'punctuality' && <PunctualityView data={report.data as PunctualityReport} prev={previous.data as PunctualityReport | undefined} onOpen={openPerson} />}
@@ -298,7 +299,7 @@ function Highlights({ items, onOpen }: { items: Highlight[]; onOpen: OpenPerson 
   if (items.length === 0) return null;
   const dot = { good: ds.good, warn: ds.warn, crit: ds.crit, info: ds.ink3 };
   return (
-    <SectionCard title="Öne çıkanlar" padding={2}>
+    <SectionCard title={translate('Öne çıkanlar')} padding={2}>
       <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0 }}>
         {items.map((h) => {
           const link = h.membershipId && onOpen;
@@ -311,8 +312,8 @@ function Highlights({ items, onOpen }: { items: Highlight[]; onOpen: OpenPerson 
               <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: 999, bgcolor: dot[h.tone], flexShrink: 0 }} />
               <Box sx={{ flex: 1 }}>{h.text}</Box>
               {link && (
-                <Button size="small" endIcon={<ChevronRightIcon />} onClick={() => onOpen(h.membershipId!)} aria-label={`${h.text} Kişi kartını aç`}>
-                  Kart
+                <Button size="small" endIcon={<ChevronRightIcon />} onClick={() => onOpen(h.membershipId!)} aria-label={translate('{text} Kişi kartını aç', { text: h.text })}>
+                  {translate('Kart')}
                 </Button>
               )}
             </Box>
@@ -339,7 +340,7 @@ function ReportTable<T>({
   onOpen,
   footer,
   initialSort = 0,
-  searchLabel = 'Kişi ara',
+  searchLabel = translate('Kişi ara'),
 }: {
   label: string;
   rows: T[];
@@ -359,7 +360,7 @@ function ReportTable<T>({
     return sortBy(filtered, columns[sort.col].value, sort.dir);
   }, [rows, columns, sort, q]);
 
-  if (rows.length === 0) return <EmptyState title="Bu aralıkta kayıt yok" text="Tarihleri ya da şube seçimini değiştirerek tekrar bakabilirsiniz." />;
+  if (rows.length === 0) return <EmptyState title={translate('Bu aralıkta kayıt yok')} text={translate('Tarihleri ya da şube seçimini değiştirerek tekrar bakabilirsiniz.')} />;
   const toggle = (i: number) => setSort((s) => (s.col === i ? { col: i, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { col: i, dir: i === 0 ? 'asc' : 'desc' }));
   return (
     <>
@@ -402,7 +403,7 @@ function ReportTable<T>({
                             e.stopPropagation();
                             open();
                           }}
-                          aria-label={`${String(c.value(r))} kartını aç`}
+                          aria-label={translate('{String} kartını aç', { String: String(c.value(r)) })}
                           sx={{ all: 'unset', cursor: 'pointer', fontWeight: 500, '&:hover': { textDecoration: 'underline' }, '&:focus-visible': { outline: '2px solid', outlineOffset: 2 } }}
                         >
                           {c.render ? c.render(r) : c.value(r)}
@@ -420,7 +421,7 @@ function ReportTable<T>({
             {shown.length === 0 && (
               <TableRow>
                 <TableCell colSpan={columns.length} sx={{ color: 'text.secondary' }}>
-                  Aramaya uyan kayıt yok.
+                  {translate('Aramaya uyan kayıt yok.')}
                 </TableCell>
               </TableRow>
             )}
@@ -481,28 +482,28 @@ type AttRow = AttendanceReport['rows'][number];
 
 function AttendanceView({ data, prev, onOpen }: { data: AttendanceReport; prev?: AttendanceReport; onOpen: OpenPerson }) {
   const cols: Column<AttRow>[] = [
-    { label: 'Kişi', value: (r) => r.personName },
-    { label: 'Gün', value: (r) => r.daysWorked },
-    { label: 'Net çalışılan', value: (r) => r.workedMinutes, render: (r) => fmtDuration(r.workedMinutes) },
-    { label: 'Planlanan', value: (r) => r.plannedMinutes, render: (r) => fmtDuration(r.plannedMinutes) },
-    { label: 'Fark', value: (r) => r.differenceMinutes, render: (r) => signedDuration(r.differenceMinutes) },
-    { label: 'Gerçekleşme', value: (r) => fulfilment(r.workedMinutes, r.plannedMinutes), render: (r) => <RateCell pct={fulfilment(r.workedMinutes, r.plannedMinutes)} /> },
-    { label: 'Ücretsiz mola', value: (r) => r.unpaidBreakMinutes, render: (r) => fmtDuration(r.unpaidBreakMinutes) },
-    { label: 'Açık kayıt', value: (r) => r.openRecords, render: (r) => (r.openRecords ? <StatusBadge status="behind" label={String(r.openRecords)} /> : 0) },
-    { label: 'Düzeltilen', value: (r) => r.editedRecords },
+    { label: translate('Kişi'), value: (r) => r.personName },
+    { label: translate('Gün'), value: (r) => r.daysWorked },
+    { label: translate('Net çalışılan'), value: (r) => r.workedMinutes, render: (r) => fmtDuration(r.workedMinutes) },
+    { label: translate('Planlanan'), value: (r) => r.plannedMinutes, render: (r) => fmtDuration(r.plannedMinutes) },
+    { label: translate('Fark'), value: (r) => r.differenceMinutes, render: (r) => signedDuration(r.differenceMinutes) },
+    { label: translate('Gerçekleşme'), value: (r) => fulfilment(r.workedMinutes, r.plannedMinutes), render: (r) => <RateCell pct={fulfilment(r.workedMinutes, r.plannedMinutes)} /> },
+    { label: translate('Ücretsiz mola'), value: (r) => r.unpaidBreakMinutes, render: (r) => fmtDuration(r.unpaidBreakMinutes) },
+    { label: translate('Açık kayıt'), value: (r) => r.openRecords, render: (r) => (r.openRecords ? <StatusBadge status="behind" label={String(r.openRecords)} /> : 0) },
+    { label: translate('Düzeltilen'), value: (r) => r.editedRecords },
   ];
-  if (data.rows.length === 0) return <ReportTable label="Mesai raporu" rows={data.rows} columns={cols} rowKey={(r) => r.membershipId} />;
+  if (data.rows.length === 0) return <ReportTable label={translate('Mesai raporu')} rows={data.rows} columns={cols} rowKey={(r) => r.membershipId} />;
   const t = data.totals;
   return (
     <Body tiles={attendanceTiles(data, prev)} highlights={attendanceHighlights(data)} onOpen={onOpen}>
       <ReportTable
-        label="Mesai raporu"
+        label={translate('Mesai raporu')}
         rows={data.rows}
         columns={cols}
         rowKey={(r) => r.membershipId}
         rowPerson={(r) => r.membershipId}
         onOpen={onOpen}
-        footer={['Toplam', '', fmtDuration(t.workedMinutes), fmtDuration(t.plannedMinutes), signedDuration(t.workedMinutes - t.plannedMinutes), <RateCell key="r" pct={fulfilment(t.workedMinutes, t.plannedMinutes)} />, fmtDuration(t.unpaidBreakMinutes), '', '']}
+        footer={[translate('Toplam'), '', fmtDuration(t.workedMinutes), fmtDuration(t.plannedMinutes), signedDuration(t.workedMinutes - t.plannedMinutes), <RateCell key="r" pct={fulfilment(t.workedMinutes, t.plannedMinutes)} />, fmtDuration(t.unpaidBreakMinutes), '', '']}
       />
     </Body>
   );
@@ -512,26 +513,26 @@ type PunRow = PunctualityReport['rows'][number];
 
 function PunctualityView({ data, prev, onOpen }: { data: PunctualityReport; prev?: PunctualityReport; onOpen: OpenPerson }) {
   const cols: Column<PunRow>[] = [
-    { label: 'Kişi', value: (r) => r.personName },
-    { label: 'Vardiya', value: (r) => r.shifts },
-    { label: 'Dakiklik', value: (r) => punctuality(r), render: (r) => <RateCell pct={punctuality(r)} status={rateStatus(punctuality(r))} /> },
-    { label: 'Zamanında', value: (r) => r.onTime },
-    { label: 'Geç', value: (r) => r.late },
-    { label: 'Geç (toplam)', value: (r) => r.lateMinutes, render: (r) => fmtDuration(r.lateMinutes) },
-    { label: 'Gelmedi', value: (r) => r.absent },
-    { label: 'İzinli', value: (r) => r.onLeave },
-    { label: 'Erken çıkış', value: (r) => r.earlyLeave },
+    { label: translate('Kişi'), value: (r) => r.personName },
+    { label: translate('Vardiya'), value: (r) => r.shifts },
+    { label: translate('Dakiklik'), value: (r) => punctuality(r), render: (r) => <RateCell pct={punctuality(r)} status={rateStatus(punctuality(r))} /> },
+    { label: translate('Zamanında'), value: (r) => r.onTime },
+    { label: translate('Geç'), value: (r) => r.late },
+    { label: translate('Geç (toplam)'), value: (r) => r.lateMinutes, render: (r) => fmtDuration(r.lateMinutes) },
+    { label: translate('Gelmedi'), value: (r) => r.absent },
+    { label: translate('İzinli'), value: (r) => r.onLeave },
+    { label: translate('Erken çıkış'), value: (r) => r.earlyLeave },
   ];
   return (
     <>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-        Vardiya başlangıcından {data.graceMinutes} dakika sonrasına kadar giriş zamanında sayılır. Toplam {data.incidentsTotal} geç kalma, devamsızlık ya da erken çıkış var.
+        {translate('Vardiya başlangıcından {dk} dakika sonrasına kadar giriş zamanında sayılır. Toplam {n} geç kalma, devamsızlık ya da erken çıkış var.', { dk: data.graceMinutes, n: data.incidentsTotal })}
       </Typography>
       {data.rows.length === 0 ? (
-        <ReportTable label="Geç kalma raporu" rows={data.rows} columns={cols} rowKey={(r) => r.membershipId} />
+        <ReportTable label={translate('Geç kalma raporu')} rows={data.rows} columns={cols} rowKey={(r) => r.membershipId} />
       ) : (
         <Body tiles={punctualityTiles(data, prev)} highlights={punctualityHighlights(data)} onOpen={onOpen}>
-          <ReportTable label="Geç kalma raporu" rows={data.rows} columns={cols} rowKey={(r) => r.membershipId} rowPerson={(r) => r.membershipId} onOpen={onOpen} />
+          <ReportTable label={translate('Geç kalma raporu')} rows={data.rows} columns={cols} rowKey={(r) => r.membershipId} rowPerson={(r) => r.membershipId} onOpen={onOpen} />
         </Body>
       )}
     </>
@@ -543,16 +544,16 @@ type LeaveRow = LeaveReport['rows'][number];
 function LeaveView({ data, prev, onOpen }: { data: LeaveReport; prev?: LeaveReport; onOpen: OpenPerson }) {
   const types = data.types.filter((t) => data.rows.some((r) => r.approvedDays[t] > 0));
   const cols: Column<LeaveRow>[] = [
-    { label: 'Kişi', value: (r) => r.personName },
-    ...types.map((t) => ({ label: LEAVE_TYPE_LABEL[t as keyof typeof LEAVE_TYPE_LABEL] ?? t, value: (r: LeaveRow) => r.approvedDays[t] ?? 0 })),
-    { label: 'Onaylı gün', value: (r) => r.approvedTotal },
-    { label: 'Bekleyen', value: (r) => r.pending, render: (r) => (r.pending ? <StatusBadge status="behind" label={String(r.pending)} /> : 0) },
-    { label: 'Reddedilen', value: (r) => r.rejected },
+    { label: translate('Kişi'), value: (r) => r.personName },
+    ...types.map((t) => ({ label: LEAVE_TYPE_LABEL[t as keyof typeof LEAVE_TYPE_LABEL] ? translate(LEAVE_TYPE_LABEL[t as keyof typeof LEAVE_TYPE_LABEL]) : t, value: (r: LeaveRow) => r.approvedDays[t] ?? 0 })),
+    { label: translate('Onaylı gün'), value: (r) => r.approvedTotal },
+    { label: translate('Bekleyen'), value: (r) => r.pending, render: (r) => (r.pending ? <StatusBadge status="behind" label={String(r.pending)} /> : 0) },
+    { label: translate('Reddedilen'), value: (r) => r.rejected },
   ];
-  if (data.rows.length === 0) return <ReportTable label="İzin raporu" rows={data.rows} columns={cols} rowKey={(r) => r.membershipId} />;
+  if (data.rows.length === 0) return <ReportTable label={translate('İzin raporu')} rows={data.rows} columns={cols} rowKey={(r) => r.membershipId} />;
   return (
     <Body tiles={leaveTiles(data, prev)} highlights={leaveHighlights(data)} onOpen={onOpen}>
-      <ReportTable label="İzin raporu" rows={data.rows} columns={cols} rowKey={(r) => r.membershipId} rowPerson={(r) => r.membershipId} onOpen={onOpen} />
+      <ReportTable label={translate('İzin raporu')} rows={data.rows} columns={cols} rowKey={(r) => r.membershipId} rowPerson={(r) => r.membershipId} onOpen={onOpen} />
     </Body>
   );
 }
@@ -560,36 +561,36 @@ function LeaveView({ data, prev, onOpen }: { data: LeaveReport; prev?: LeaveRepo
 function TaskView({ data, prev, groupBy, onOpen }: { data: TaskReport; prev?: TaskReport; groupBy: 'assignee' | 'branch'; onOpen: OpenPerson }) {
   const rows = groupBy === 'branch' ? data.byBranch : data.byAssignee;
   const cols: Column<TaskReportRow>[] = [
-    { label: groupBy === 'branch' ? 'Şube' : 'Kişi', value: (r) => r.name },
-    { label: 'Verilen', value: (r) => r.created },
-    { label: 'Tamamlanan', value: (r) => r.done },
-    { label: 'Geç tamamlanan', value: (r) => r.doneLate },
-    { label: 'Açık', value: (r) => r.open },
-    { label: 'Süresi geçen', value: (r) => r.overdue, render: (r) => (r.overdue ? <StatusBadge status="critical" label={String(r.overdue)} /> : 0) },
-    { label: 'Tamamlanma', value: (r) => r.completionRate, render: (r) => <RateCell pct={r.completionRate} status={rateStatus(r.completionRate)} /> },
+    { label: groupBy === 'branch' ? translate('Şube') : translate('Kişi'), value: (r) => r.name },
+    { label: translate('Verilen|atama'), value: (r) => r.created },
+    { label: translate('Tamamlanan'), value: (r) => r.done },
+    { label: translate('Geç tamamlanan'), value: (r) => r.doneLate },
+    { label: translate('Açık'), value: (r) => r.open },
+    { label: translate('Süresi geçen|gecikme'), value: (r) => r.overdue, render: (r) => (r.overdue ? <StatusBadge status="critical" label={String(r.overdue)} /> : 0) },
+    { label: translate('Tamamlanma'), value: (r) => r.completionRate, render: (r) => <RateCell pct={r.completionRate} status={rateStatus(r.completionRate)} /> },
   ];
-  if (rows.length === 0) return <ReportTable label="Görev raporu" rows={rows} columns={cols} rowKey={(r) => r.key ?? '-'} />;
+  if (rows.length === 0) return <ReportTable label={translate('Görev raporu')} rows={rows} columns={cols} rowKey={(r) => r.key ?? '-'} />;
   return (
     <Body tiles={taskTiles(data, prev)} highlights={taskHighlights(rows, groupBy)} onOpen={onOpen}>
       <ReportTable
-        label="Görev raporu"
+        label={translate('Görev raporu')}
         rows={rows}
         columns={cols}
         rowKey={(r) => r.key ?? '-'}
         rowPerson={groupBy === 'assignee' ? (r) => r.key : undefined}
         onOpen={onOpen}
-        searchLabel={groupBy === 'branch' ? 'Şube ara' : 'Kişi ara'}
+        searchLabel={groupBy === 'branch' ? translate('Şube ara') : translate('Kişi ara')}
       />
     </Body>
   );
 }
 
 const OTHER: { to: string; title: string; text: string; permission: PermissionKey }[] = [
-  { to: '/panel/puantaj', title: 'Puantaj', text: 'Kişi kişi, gün gün çalışma çizelgesi.', permission: 'REPORT_VIEW' },
-  { to: '/panel/personel-maliyeti', title: 'Personel maliyeti', text: 'Ücret, maliyet ve ciroya oranı.', permission: 'PAYROLL_VIEW' },
-  { to: '/panel/satislar', title: 'Satışlar', text: 'Ciro, saat yoğunluğu, ürün ve KDV dökümü.', permission: 'SALES_VIEW' },
-  { to: '/panel/prim', title: 'Prim ve hedef', text: 'Hedefler, puanlar ve hakedişler.', permission: 'BONUS_MANAGE' },
-  { to: '/panel/sayim', title: 'Gün sonu sayım', text: 'Kasa ve stok sayım farkları.', permission: 'COUNT_MANAGE' },
+  { to: '/panel/puantaj', title: tx('Puantaj'), text: tx('Kişi kişi, gün gün çalışma çizelgesi.'), permission: 'REPORT_VIEW' },
+  { to: '/panel/personel-maliyeti', title: tx('Personel maliyeti'), text: tx('Ücret, maliyet ve ciroya oranı.'), permission: 'PAYROLL_VIEW' },
+  { to: '/panel/satislar', title: tx('Satışlar'), text: tx('Ciro, saat yoğunluğu, ürün ve KDV dökümü.'), permission: 'SALES_VIEW' },
+  { to: '/panel/prim', title: tx('Prim ve hedef'), text: tx('Hedefler, puanlar ve hakedişler.'), permission: 'BONUS_MANAGE' },
+  { to: '/panel/sayim', title: tx('Gün sonu sayım'), text: tx('Kasa ve stok sayım farkları.'), permission: 'COUNT_MANAGE' },
 ];
 
 function OtherReports() {
@@ -597,9 +598,9 @@ function OtherReports() {
   const items = OTHER.filter((o) => can(access, o.permission));
   if (items.length === 0) return null;
   return (
-    <Box component="section" aria-label="Diğer raporlar" sx={{ mt: 3 }}>
+    <Box component="section" aria-label={translate('Diğer raporlar')} sx={{ mt: 3 }} data-tour="c-rapor-merkezi-diger">
       <Typography variant="h6" component="h2" sx={{ mb: 1.5 }}>
-        Diğer raporlar
+        {translate('Diğer raporlar')}
       </Typography>
       <Grid container spacing={1.5}>
         {items.map((o) => (

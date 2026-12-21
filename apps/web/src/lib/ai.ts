@@ -5,13 +5,14 @@
 import { API_BASE } from '../config';
 import { qs } from './notices';
 import { useAccountQuery } from './queries';
+import { numberFormat, t as translate, tx } from '../i18n';
 
 export const AI_PATH = '/panel/yapay-zeka';
-export const AI_INVALIDATE = ['ai', 'ai-conversations', 'ai-conversation', 'ai-usage', 'ai-connections'];
+export const AI_INVALIDATE = ['ai', 'ai-conversations', 'ai-conversation', 'ai-usage', 'ai-connections', 'ai-own-keys', 'ai-write-actions'];
 
 export type AiCategory = 'SALES' | 'FINANCE' | 'STAFF' | 'OPERATIONS';
 export type AiFeature = 'ASSISTANT' | 'DOCUMENT' | 'SHIFT_EXPLAIN' | 'INVOICE_READ';
-export type AiCreditKind = 'MONTHLY_GRANT' | 'USAGE' | 'ADJUSTMENT' | 'EXPIRY';
+export type AiCreditKind = 'MONTHLY_GRANT' | 'USAGE' | 'ADJUSTMENT' | 'EXPIRY' | 'PURCHASE';
 
 export interface AiModel {
   key: string;
@@ -43,8 +44,25 @@ export interface AiPreset {
   featured: boolean;
 }
 
+export type ModelTask = 'ASSISTANT' | 'INVOICE_READ' | 'SHIFT_EXPLAIN';
+
+export const MODEL_TASK_LABEL: Record<ModelTask, { label: string; help: string }> = {
+  ASSISTANT: { label: tx('Asistan ve belge soruları'), help: tx('Serbest sorular ve eklenen belgeyle ilgili sorular.') },
+  INVOICE_READ: { label: tx('Fatura okuma'), help: tx('Gelen e-fatura ve fotoğraftan fatura taslağı çıkarma.') },
+  SHIFT_EXPLAIN: { label: tx('Vardiya önerisi açıklaması'), help: tx('Vardiya önerisinin gerekçesini düz metne çevirme.') },
+};
+
+/** Görevin kullanacağı model: kendi sırası varsa onun ilki, yoksa genel sıranın ilki. */
+export function taskModel(settings: Pick<AiSettings, 'modelOrder' | 'taskModelOrder'>, models: AiModel[], task: ModelTask): { key: string | null; custom: boolean } {
+  const own = settings.taskModelOrder?.[task];
+  if (own && own.length) return { key: own[0], custom: true };
+  return { key: models[0]?.key ?? null, custom: false };
+}
+
 export interface AiSettings {
   modelOrder: string[];
+  /** Görev başına model sırası; tanımsız görev genel sırayı izler. */
+  taskModelOrder?: Partial<Record<ModelTask, string[]>>;
   assistantEnabled: boolean;
   freeTextEnabled: boolean;
   documentEnabled: boolean;
@@ -60,6 +78,8 @@ export interface AiOverview {
   greeting: string;
   driver: string;
   providerAvailable: boolean;
+  /** Hesabın kendi anahtarı etkinse özeti; yoksa null. Eski sunucularda alan olmayabilir. */
+  ownKey?: OwnKeyActive | null;
   canManage: boolean;
   features: { assistant: boolean; freeText: boolean; document: boolean; shiftExplain: boolean; invoiceRead: boolean; connections: boolean };
   models: AiModel[];
@@ -70,12 +90,24 @@ export interface AiOverview {
   categories: { key: AiCategory; label: string }[];
   retentionDays: number;
   settings: AiSettings | null;
+  /** Yönetici özeti: son 30 günde yanıt puanları (yalnız yöneticide). */
+  ratings?: { up: number; down: number; byModel: { model: string; up: number; down: number }[] } | null;
 }
 
 export interface AiSource {
   label: string;
   path: string;
+  /** u-ai: numaralı kaynak kimliği (K1…); serbest soruda. */
+  ref?: string;
+  /** Model yanıtta bu kaynağa atıf yaptı mı. */
+  cited?: boolean;
+  /** k4-sadakat (78): kaynak tek bir kayıtsa türü ve kimliği; yol o kaydın ayrıntısını açar. */
+  kind?: 'person' | 'stockProduct' | 'sale' | 'invoice' | 'party';
+  id?: string;
 }
+
+/** Yanıtın dayanağı: panel verisi, eklenen belge, ikisi ya da hiçbiri. */
+export type AiGrounding = 'data' | 'document' | 'mixed' | 'none';
 
 export interface AiMessage {
   id: string;
@@ -89,29 +121,71 @@ export interface AiMessage {
   credits: number;
   attachmentName: string | null;
   createdAt: string;
+  /** 1 beğenildi, -1 beğenilmedi, null puan yok. */
+  rating?: 1 | -1 | null;
+  /** u-ai: dayanak ve verinin okunduğu an (eski yanıtlarda yok). */
+  grounding?: AiGrounding | null;
+  asOf?: string | null;
 }
+
+/** s-ai: konuşma konu sekmeleri (hazır soru kategorileri + Genel). */
+export type ConversationTopic = AiCategory | 'GENERAL';
+export const TOPIC_LABEL: Record<ConversationTopic, string> = {
+  SALES: tx('Satış ve ürünler'),
+  FINANCE: tx('Gelir ve gider'),
+  STAFF: tx('Personel'),
+  OPERATIONS: tx('Operasyon'),
+  GENERAL: tx('Genel'),
+};
+export const TOPIC_KEYS = Object.keys(TOPIC_LABEL) as ConversationTopic[];
 
 export interface AiConversationRow {
   id: string;
   title: string;
   model: string | null;
+  topic: ConversationTopic;
+  archivedAt: string | null;
   messageCount: number;
   creditsUsed: number;
   lastMessageAt: string;
   createdAt: string;
 }
 
+export interface AiConversationList {
+  retentionDays: number;
+  topics: { key: ConversationTopic; label: string; count: number }[];
+  archivedCount: number;
+  items: AiConversationRow[];
+}
+
 export interface AiConversation {
   id: string;
   title: string;
   model: string | null;
+  topic?: ConversationTopic;
+  archivedAt?: string | null;
   creditsUsed: number;
   lastMessageAt: string;
   messages: AiMessage[];
 }
 
+/** s-ai: sohbete yüklenen faturadan taslak. */
+export interface InvoiceDraftResponse {
+  conversation: { id: string; title: string; topic: ConversationTopic };
+  messages: AiMessage[];
+  via: 'XML' | 'READER';
+  result: { status: 'APPLIED' | 'FAILED'; invoiceId?: string; path?: string | null; notes?: string[]; error?: string };
+}
+
+/** s-ai: faturadan taslak için kabul edilen dosyalar (okuyucu ve e-Fatura XML). */
+export const INVOICE_FILE_ACCEPT = '.jpg,.jpeg,.png,.webp,.pdf,.xml,image/jpeg,image/png,image/webp,application/pdf,text/xml,application/xml';
+export function isInvoiceFile(f: { name: string; type?: string }): boolean {
+  const n = f.name.toLowerCase();
+  return /\.(jpe?g|png|webp|pdf|xml)$/.test(n) || /^(image\/(jpeg|png|webp)|application\/pdf|(text|application)\/xml)$/.test(f.type ?? '');
+}
+
 export interface AskResponse {
-  conversation: { id: string; title: string };
+  conversation: { id: string; title: string; topic?: ConversationTopic };
   messages: AiMessage[];
   credits: number;
   balance: AiBalance;
@@ -163,6 +237,13 @@ export interface AiConnection {
   callCount: number;
   revokedAt: string | null;
   archivedAt: string | null;
+  /** Yazma araçları açık mı (taslak ve onaylı öneri). */
+  writeEnabled?: boolean;
+  /** TOKEN: elle anahtar; OAUTH: bağlayıcı onay ekranından. */
+  clientKind?: 'TOKEN' | 'OAUTH';
+  oauthClientName?: string | null;
+  oauthRedirectHost?: string | null;
+  oauthPending?: boolean;
 }
 
 export interface AiConnectionCall {
@@ -184,29 +265,30 @@ export interface AiConnectionList {
   maxActive: number;
   maxDays: number;
   items: AiConnection[];
-  totals: { active: number; revoked: number; expired: number; archived: number };
+  totals: { active: number; revoked: number; expired: number; archived: number; pendingWrites?: number };
   recentCalls: AiConnectionCall[];
 }
 
 export const CATEGORY_LABEL: Record<AiCategory, string> = {
-  SALES: 'Satış ve ürünler',
-  FINANCE: 'Gelir ve gider',
-  STAFF: 'Personel',
-  OPERATIONS: 'Operasyon',
+  SALES: tx('Satış ve ürünler'),
+  FINANCE: tx('Gelir ve gider'),
+  STAFF: tx('Personel'),
+  OPERATIONS: tx('Operasyon'),
 };
 
 export const FEATURE_LABEL: Record<AiFeature, string> = {
-  ASSISTANT: 'Asistan',
-  DOCUMENT: 'Belge okuma',
-  SHIFT_EXPLAIN: 'Vardiya önerisi açıklaması',
-  INVOICE_READ: 'Fatura okuma',
+  ASSISTANT: tx('Asistan'),
+  DOCUMENT: tx('Belge okuma'),
+  SHIFT_EXPLAIN: tx('Vardiya önerisi açıklaması'),
+  INVOICE_READ: tx('Fatura okuma'),
 };
 
 export const KIND_LABEL: Record<AiCreditKind, string> = {
-  MONTHLY_GRANT: 'Aylık kredi',
-  USAGE: 'Kullanım',
-  ADJUSTMENT: 'Düzeltme',
-  EXPIRY: 'Süresi dolan',
+  MONTHLY_GRANT: tx('Aylık kredi'),
+  USAGE: tx('Kullanım'),
+  ADJUSTMENT: tx('Düzeltme'),
+  EXPIRY: tx('Süresi dolan'),
+  PURCHASE: tx('Satın alınan paket'),
 };
 
 // ---------------------------------------------------------------------------
@@ -214,8 +296,13 @@ export const KIND_LABEL: Record<AiCreditKind, string> = {
 // ---------------------------------------------------------------------------
 
 export const useAiOverview = (enabled = true) => useAccountQuery<AiOverview>('ai', '/ai', enabled);
-export const useConversations = (f: { q?: string; sort?: 'newest' | 'oldest' }, enabled = true) =>
-  useAccountQuery<{ retentionDays: number; items: AiConversationRow[] }>('ai-conversations', `/ai/conversations${qs(f)}`, enabled, [f.q ?? '', f.sort ?? 'newest']);
+export const useConversations = (f: { q?: string; sort?: 'newest' | 'oldest'; topic?: ConversationTopic; archived?: boolean }, enabled = true) =>
+  useAccountQuery<AiConversationList>(
+    'ai-conversations',
+    `/ai/conversations${qs({ q: f.q, sort: f.sort, topic: f.topic, archived: f.archived ? '1' : undefined })}`,
+    enabled,
+    [f.q ?? '', f.sort ?? 'newest', f.topic ?? '', f.archived ? '1' : '0'],
+  );
 export const useConversation = (id: string | null) => useAccountQuery<AiConversation>('ai-conversation', `/ai/conversations/${id}`, !!id, [id]);
 
 export interface UsageFilter {
@@ -231,22 +318,109 @@ export const useConnections = (f: { all?: boolean; archived?: boolean }, enabled
   useAccountQuery<AiConnectionList>('ai-connections', `/ai/connections${qs({ all: f.all ? 'true' : undefined, archived: f.archived ? 'true' : undefined })}`, enabled, [!!f.all, !!f.archived]);
 
 // ---------------------------------------------------------------------------
+// Yazma işlemleri (dış asistan taslakları ve onay bekleyen öneriler)
+// ---------------------------------------------------------------------------
+
+export type WriteStatus = 'PENDING' | 'APPLIED' | 'REJECTED' | 'UNDONE' | 'FAILED';
+export type WriteKind = 'INVOICE_DRAFT' | 'COLLECTION_DRAFT' | 'PARTY_CREATE' | 'PARTY_UPDATE' | 'SHIFT_DRAFT';
+
+export interface AiWriteAction {
+  id: string;
+  source: 'MCP' | 'ASSISTANT';
+  connectionId: string | null;
+  connectionName: string;
+  personName: string;
+  membershipId: string;
+  tool: string;
+  kind: WriteKind;
+  kindLabel: string;
+  status: WriteStatus;
+  statusLabel: string;
+  summary: string;
+  payload: Record<string, unknown>;
+  before: Record<string, unknown> | null;
+  entityId: string | null;
+  path: string | null;
+  error: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  undoneBy: string | null;
+  undoneAt: string | null;
+  createdAt: string;
+}
+
+export interface AiWriteActionList {
+  items: AiWriteAction[];
+  total: number;
+  page: number;
+  pageSize: number;
+  pending: number;
+  canManage: boolean;
+}
+
+export interface WriteFilter {
+  all?: boolean;
+  status?: WriteStatus | '';
+  page?: number;
+}
+
+export function writeQuery(f: WriteFilter): string {
+  return qs({ all: f.all ? 'true' : undefined, status: f.status || undefined, page: f.page && f.page > 1 ? String(f.page) : undefined });
+}
+
+export const useWriteActions = (f: WriteFilter, enabled = true) =>
+  useAccountQuery<AiWriteActionList>('ai-write-actions', `/ai/write-actions${writeQuery(f)}`, enabled, [!!f.all, f.status ?? '', f.page ?? 1]);
+
+export const WRITE_STATUS_TONE: Record<WriteStatus, 'ahead' | 'ontrack' | 'behind' | 'critical' | 'locked'> = {
+  PENDING: 'behind',
+  APPLIED: 'ahead',
+  REJECTED: 'locked',
+  UNDONE: 'locked',
+  FAILED: 'critical',
+};
+
+/** Hangi işlem geri alınabilir (sunucu ayrıca belge durumunu denetler). */
+export const canUndo = (a: Pick<AiWriteAction, 'status' | 'entityId'>) => a.status === 'APPLIED' && !!a.entityId;
+
+/** Cari güncelleme önerisinde değişen alanlar: önce → sonra. */
+export const PARTY_FIELD_LABEL: Record<string, string> = {
+  name: tx('Ad'),
+  contactName: tx('Yetkili'),
+  city: tx('Şehir'),
+  taxId: tx('Vergi no'),
+  taxOffice: tx('Vergi dairesi'),
+  phone: tx('Telefon'),
+  email: tx('E-posta'),
+  address: tx('Adres'),
+  iban: 'IBAN',
+  note: tx('Not'),
+  isSupplier: tx('Tedarikçi'),
+  isCustomer: tx('Müşteri'),
+  paymentTermDays: tx('Vade (gün)'),
+};
+
+export function partyDiff(a: Pick<AiWriteAction, 'payload' | 'before'>): { field: string; label: string; before: string; after: string }[] {
+  const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'boolean' ? (v ? translate('Evet') : translate('Hayır')) : String(v));
+  return Object.entries(a.payload ?? {}).map(([field, after]) => ({ field, label: PARTY_FIELD_LABEL[field] ? translate(PARTY_FIELD_LABEL[field]) : field, before: show(a.before?.[field]), after: show(after) }));
+}
+
+// ---------------------------------------------------------------------------
 // Ortak hesaplar
 // ---------------------------------------------------------------------------
 
-const credits = new Intl.NumberFormat('tr-TR');
+const credits = { format: (n: number) => numberFormat().format(n) };
 
 /** "1.240 kredi" */
-export const fmtCredits = (n: number) => `${credits.format(n)} kredi`;
+export const fmtCredits = (n: number) => translate('{n} kredi', { n: credits.format(n) });
 
 /** İşaretli kredi: "+500", "−12". */
 export const fmtSignedCredits = (n: number) => (n > 0 ? `+${credits.format(n)}` : n < 0 ? `−${credits.format(-n)}` : '0');
 
 /** Model hızının okunur hali. */
-export const speedLabel = (speed: number) => (speed >= 3 ? 'Hızlı' : speed === 2 ? 'Dengeli' : 'Derin');
+export const speedLabel = (speed: number) => (speed >= 3 ? translate('Hızlı') : speed === 2 ? translate('Dengeli') : translate('Derin'));
 
 /** Kredi çarpanı: "×1", "×0,5". */
-export const multiplierLabel = (m: number) => `×${m.toLocaleString('tr-TR')}`;
+export const multiplierLabel = (m: number) => `×${numberFormat().format(m)}`;
 
 /** Sağlayıcıya göre gruplanmış modeller (açılır listede başlıklarla). */
 export function modelsByProvider(models: AiModel[]): { provider: string; label: string; models: AiModel[] }[] {
@@ -319,10 +493,137 @@ export class AttachmentError extends Error {}
 export async function readAttachment(file: { name: string; size: number; text(): Promise<string> }): Promise<{ name: string; text: string }> {
   const lower = file.name.toLocaleLowerCase('tr');
   if (!ATTACHMENT_EXTENSIONS.some((e) => lower.endsWith(e))) {
-    throw new AttachmentError(`Yalnızca metin belgeleri eklenebilir (${ATTACHMENT_EXTENSIONS.join(', ')}).`);
+    throw new AttachmentError(translate('Yalnızca metin belgeleri eklenebilir ({liste}).', { liste: ATTACHMENT_EXTENSIONS.join(', ') }));
   }
-  if (file.size > ATTACHMENT_MAX_BYTES) throw new AttachmentError('Belge en çok 100 KB olabilir.');
+  if (file.size > ATTACHMENT_MAX_BYTES) throw new AttachmentError(translate('Belge en çok 100 KB olabilir.'));
   const text = await file.text();
-  if (!text.trim()) throw new AttachmentError('Belge boş.');
+  if (!text.trim()) throw new AttachmentError(translate('Belge boş.'));
   return { name: file.name.slice(0, 120), text };
+}
+
+// ---------------------------------------------------------------------------
+// Kendi yapay zekâ anahtarı
+// ---------------------------------------------------------------------------
+
+export type OwnKeyProviderId = 'claude' | 'openai' | 'xai' | 'gemini';
+export type OwnKeyStatus = 'UNTESTED' | 'OK' | 'INVALID_KEY' | 'MODEL_NOT_FOUND' | 'RATE_LIMITED' | 'PROVIDER_ERROR' | 'UNREACHABLE';
+
+export interface OwnKeyActive {
+  provider: OwnKeyProviderId;
+  label: string;
+  model: string;
+  status: OwnKeyStatus;
+  statusLabel?: string;
+}
+
+export type OwnKeyTask = 'ASSISTANT' | 'INVOICE_READ' | 'SHIFT_EXPLAIN';
+export const OWN_KEY_TASK_LABEL: Record<OwnKeyTask, string> = { ASSISTANT: tx('Asistan soruları'), INVOICE_READ: tx('Fatura okuma'), SHIFT_EXPLAIN: tx('Vardiya açıklaması') };
+
+export interface OwnKeyProvider {
+  provider: OwnKeyProviderId;
+  label: string;
+  keyUrl: string;
+  modelsUrl: string;
+  keyPlaceholder: string;
+  defaultModel: string;
+  suggestions: { id: string; label: string; cost: 1 | 2 | 3; note: string }[];
+  readsPdf: boolean;
+  configured: boolean;
+  hint: string | null;
+  model: string | null;
+  /** Görev başına model; boş görev ana modeli kullanır. */
+  taskModels?: Partial<Record<OwnKeyTask, string>>;
+  active: boolean;
+  status: OwnKeyStatus | null;
+  statusLabel: string;
+  checkedAt: string | null;
+  lastUsedAt: string | null;
+  requestCount: number;
+  errorCount: number;
+  inputUnits: number;
+  outputUnits: number;
+  lastError: { code: string; message: string; at: string | null } | null;
+  /** u-ai: aylık harcama tavanı ve bu ayki tahmini harcama. */
+  cap?: OwnKeyCap | null;
+}
+
+export interface OwnKeyCap {
+  monthlyCapUsd: number | null;
+  inputPricePerMillionUsd: number | null;
+  outputPricePerMillionUsd: number | null;
+  warnPercent: number;
+  period: string;
+  spentUsd: number;
+  percent: number | null;
+  reached: boolean;
+}
+
+export interface OwnKeyList {
+  providers: OwnKeyProvider[];
+  active: OwnKeyActive | null;
+}
+
+export interface OwnKeyTestResult {
+  ok: boolean;
+  status: OwnKeyStatus;
+  statusLabel: string;
+  message: string;
+}
+
+export function useOwnKeys(enabled = true) {
+  return useAccountQuery<OwnKeyList>('ai-own-keys', '/ai/own-keys', enabled);
+}
+
+/** Durum rozeti tonu: çalışıyor yeşil, sınanmadı nötr, kota sarı, diğer hatalar kırmızı. */
+export function ownKeyTone(status: OwnKeyStatus | null): 'ahead' | 'ontrack' | 'behind' | 'critical' | 'locked' {
+  if (status === null) return 'locked';
+  if (status === 'OK') return 'ahead';
+  if (status === 'UNTESTED') return 'ontrack';
+  if (status === 'RATE_LIMITED' || status === 'UNREACHABLE' || status === 'PROVIDER_ERROR') return 'behind';
+  return 'critical';
+}
+
+export const COST_LABEL: Record<1 | 2 | 3, string> = { 1: tx('Ucuz'), 2: tx('Orta'), 3: tx('Pahalı') };
+
+// ---------------------------------------------------------------------------
+// Asistan yanıtı: grafik, çaba, sesli soru
+// ---------------------------------------------------------------------------
+
+export type AiEffort = 'low' | 'medium' | 'high';
+export const EFFORT_LABEL: Record<AiEffort, string> = { low: tx('Kısa'), medium: tx('Dengeli'), high: tx('Ayrıntılı') };
+
+/** "1.234,56 ₺", "%12", "12,5 sa" gibi Türkçe sayıları okur; sayı değilse null. */
+export function parseTrNumber(v: string | number): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  const t = v.replace(/[\s₺%]|TL|sa|dk|adet|kişi/gi, '');
+  if (!/^-?[\d.]+(,\d+)?$/.test(t) || !/\d/.test(t)) return null;
+  const n = Number(t.replace(/\./g, '').replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+}
+
+export interface ChartData {
+  column: string;
+  points: { label: string; value: number }[];
+}
+
+/**
+ * Tablo grafiğe uygun mu: en az iki satır, ilk sütun etiket ve sayısal en az
+ * bir sütun. İlk sayısal sütun çizilir; en çok 12 satır.
+ */
+export function chartable(table: AiMessage['table']): ChartData | null {
+  if (!table || table.rows.length < 2 || table.columns.length < 2) return null;
+  const rows = table.rows.slice(0, 12);
+  for (let c = 1; c < table.columns.length; c++) {
+    const values = rows.map((r) => parseTrNumber(r[c] ?? ''));
+    if (values.every((v): v is number => v !== null)) {
+      return { column: table.columns[c]!, points: rows.map((r, i) => ({ label: String(r[0] ?? ''), value: values[i] as number })) };
+    }
+  }
+  return null;
+}
+
+/** Tarayıcının konuşma tanıma desteği (yoksa düğme gösterilmez). */
+export function speechRecognitionCtor(w: unknown = typeof window === 'undefined' ? undefined : window): (new () => unknown) | null {
+  const x = w as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown } | undefined;
+  return x?.SpeechRecognition ?? x?.webkitSpeechRecognition ?? null;
 }

@@ -6,46 +6,47 @@ import { useQuery } from '@tanstack/react-query';
 
 import { financeQs } from './finance';
 import { useSession } from './session';
+import { dateFormat, tx } from '../i18n';
 
 export type StaffLedgerKind = 'ACCRUAL' | 'PAYMENT';
 export type StaffPaymentCategory = 'SALARY' | 'BONUS' | 'PENSION' | 'OVERTIME' | 'ADVANCE' | 'TRAVEL' | 'OTHER';
 export type StaffPaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'CARD' | 'OTHER';
 export type OvertimeMode = 'APPROVED' | 'TIMESHEET' | 'NONE';
 
-export const KIND_LABEL: Record<StaffLedgerKind, string> = { ACCRUAL: 'Hak ediş', PAYMENT: 'Ödeme' };
+export const KIND_LABEL: Record<StaffLedgerKind, string> = { ACCRUAL: tx('Hak ediş'), PAYMENT: tx('Ödeme') };
 export const CATEGORY_LABEL: Record<StaffPaymentCategory, string> = {
-  SALARY: 'Maaş',
-  BONUS: 'Prim',
+  SALARY: tx('Maaş'),
+  BONUS: tx('Prim'),
   PENSION: 'BES',
-  OVERTIME: 'Fazla mesai',
-  ADVANCE: 'Avans',
-  TRAVEL: 'Yol',
-  OTHER: 'Diğer',
+  OVERTIME: tx('Fazla mesai'),
+  ADVANCE: tx('Avans'),
+  TRAVEL: tx('Yol'),
+  OTHER: tx('Diğer'),
 };
 export const CATEGORIES = Object.keys(CATEGORY_LABEL) as StaffPaymentCategory[];
-export const METHOD_LABEL: Record<StaffPaymentMethod, string> = { CASH: 'Nakit', BANK_TRANSFER: 'Havale / EFT', CARD: 'Kart', OTHER: 'Diğer' };
+export const METHOD_LABEL: Record<StaffPaymentMethod, string> = { CASH: tx('Nakit'), BANK_TRANSFER: tx('Havale / EFT'), CARD: tx('Kart'), OTHER: tx('Diğer') };
 export const METHODS = Object.keys(METHOD_LABEL) as StaffPaymentMethod[];
-export const SOURCE_LABEL: Record<string, string> = { MANUAL: 'Elle', BONUS: 'Prim', ESTIMATE: 'Tahmini maaş' };
+export const SOURCE_LABEL: Record<string, string> = { MANUAL: tx('Elle'), BONUS: tx('Prim'), ESTIMATE: tx('Tahmini maaş'), BONUS_SHARE: tx('Prim paylaşımı') };
 export const OVERTIME_MODE_LABEL: Record<OvertimeMode, string> = {
-  APPROVED: 'Onaylı fazla mesai',
-  TIMESHEET: 'Puantajda sınırı aşan süre',
-  NONE: 'Fazla mesai hariç',
+  APPROVED: tx('Onaylı fazla mesai'),
+  TIMESHEET: tx('Puantajda sınırı aşan süre'),
+  NONE: tx('Fazla mesai hariç'),
 };
 
 /** Banka adı önerileri (serbest yazılabilir). */
 export const BANK_SUGGESTIONS = [
-  'Ziraat Bankası',
+  tx('Ziraat Bankası'),
   'Halkbank',
-  'VakıfBank',
-  'İş Bankası',
+  tx('VakıfBank'),
+  tx('İş Bankası'),
   'Garanti BBVA',
   'Akbank',
-  'Yapı Kredi',
+  tx('Yapı Kredi'),
   'QNB',
   'DenizBank',
   'TEB',
   'ING',
-  'Kuveyt Türk',
+  tx('Kuveyt Türk'),
   'Enpara',
 ];
 
@@ -73,8 +74,15 @@ export interface StaffEntry {
   periodEnd: string | null;
   method: StaffPaymentMethod | null;
   bankName: string | null;
+  /** k5-finans: havale ödemesinde paranın çıktığı hazine banka hesabı. */
+  bankAccountId?: string | null;
+  bankAccountName?: string | null;
+  /** k5-finans: ödeme banka ekstresindeki bu satıra eşlendi. */
+  bankLineId?: string | null;
   description: string | null;
   source: string;
+  /** Prim paylaşımından aktarıldı; defterde değiştirilemez. */
+  locked?: boolean;
   createdByName: string;
   createdAt: string;
   updatedByName: string | null;
@@ -102,6 +110,10 @@ export interface StaffFilter {
   kind?: string;
   category?: string;
   method?: string;
+  /** k5-finans: hazine banka hesabı süzgeci. */
+  bankAccountId?: string;
+  /** k5-finans: ekstreye eşlenmemiş havale ödemeleri. */
+  bankUnmatched?: boolean;
   q?: string;
   deleted?: boolean;
   sort?: string;
@@ -247,6 +259,16 @@ export const staffListPath = (f: StaffFilter) => `/staff-payments${financeQs(f)}
 export const useStaffPayments = (f: StaffFilter, enabled = true) => useStaffQuery<StaffList>('staff-payments', staffListPath(f), enabled);
 export const useStaffBalances = (q: { to?: string; businessId?: string; includeLeft?: boolean }) =>
   useStaffQuery<StaffBalances>('staff-balances', `/staff-payments/balances${financeQs(q)}`);
+/** k5-finans A13: personel ödemesinde seçilebilecek hazine banka hesapları. */
+export interface StaffBankAccount {
+  id: string;
+  name: string;
+  bankName: string | null;
+  businessId: string;
+  currency: string;
+  archived: boolean;
+}
+export const useStaffBankAccounts = (enabled = true) => useStaffQuery<{ items: StaffBankAccount[] }>('staff-bank-accounts', '/staff-payments/bank-accounts', enabled);
 export const useStaffPerson = (membershipId: string, enabled = true) =>
   useStaffQuery<StaffPersonSummary>('staff-person', `/staff-payments/people/${membershipId}`, !!membershipId && enabled);
 export const estimatePath = (q: EstimateQuery) => `/pay-estimates${financeQs(q)}`;
@@ -266,5 +288,5 @@ export function shiftMonth(month: string, n: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
-const MONTH_FMT = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const MONTH_FMT = { format: (d: Date | number) => dateFormat({ month: 'long', year: 'numeric', timeZone: 'UTC' }).format(d) };
 export const monthLabel = (month: string) => MONTH_FMT.format(new Date(`${month}-01T00:00:00Z`));

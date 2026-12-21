@@ -35,6 +35,8 @@ import { MemberDialog } from '../PeopleDialogs';
 import { WageDialog } from '../WageDialog';
 import { PosPinSection } from '../pos/PosPinSection';
 import { Fact, FactGrid, type PersonTabProps } from './parts';
+import { t } from '../../../i18n';
+import { rich, slot } from '../richText';
 
 export function AccountTab({ id, card }: PersonTabProps) {
   const { data: access } = useAccess();
@@ -46,23 +48,23 @@ export function AccountTab({ id, card }: PersonTabProps) {
   return (
     <Stack spacing={2}>
       <SectionCard
-        title="Hesap ve rol"
-        subtitle="Rol, kişinin ne görebileceğini; birimler hangi işletme ve şubelerde çalıştığını belirler."
+        title={t('Hesap ve rol')}
+        subtitle={t('Rol, kişinin ne görebileceğini; birimler hangi işletme ve şubelerde çalıştığını belirler.')}
         action={
           card.can.manageAccount && (
-            <Button onClick={() => setDialog('member')}>Rol ve birimleri düzenle</Button>
+            <Button onClick={() => setDialog('member')}>{t('Rol ve birimleri düzenle')}</Button>
           )
         }
       >
         <FactGrid>
-          <Fact label="Durum">
-            <StatusBadge status={PERSON_STATE[p.state].status} label={PERSON_STATE[p.state].label} />
+          <Fact label={t('Durum')}>
+            <StatusBadge status={PERSON_STATE[p.state].status} label={t(PERSON_STATE[p.state].label)} />
           </Fact>
-          <Fact label="Rol">{p.role.name}</Fact>
-          <Fact label="Çalıştığı yerler">{p.allBranches ? 'Bütün hesap' : p.branches.map((b) => `${b.businessName} › ${b.name}`).join(', ')}</Fact>
-          <Fact label="Hesaba katılma">{fmtDay(p.joinedAt)}</Fact>
-          <Fact label="E-posta">{p.user.email}</Fact>
-          <Fact label="Telefon">{p.user.phone}</Fact>
+          <Fact label={t('Rol')}>{p.role.name}</Fact>
+          <Fact label={t('Çalıştığı yerler')}>{p.allBranches ? t('Bütün hesap') : p.branches.map((b) => `${b.businessName} › ${b.name}`).join(', ')}</Fact>
+          <Fact label={t('Hesaba katılma')}>{fmtDay(p.joinedAt)}</Fact>
+          <Fact label={t('E-posta')}>{p.user.email}</Fact>
+          <Fact label={t('Telefon')}>{p.user.phone}</Fact>
         </FactGrid>
       </SectionCard>
 
@@ -72,43 +74,43 @@ export function AccountTab({ id, card }: PersonTabProps) {
       <PosPinSection membershipId={id} name={p.user.fullName} self={!!p.self} active={p.state !== 'DEPARTED'} />
 
       {can(access, 'PAYROLL_VIEW') && p.state !== 'DEPARTED' && (
-        <SectionCard title="Ücret" subtitle="Saatlik ya da aylık ücret ve geçerlilik tarihleri." action={<Button onClick={() => setDialog('wage')}>Ücreti aç</Button>}>
+        <SectionCard title={t('Ücret')} subtitle={t('Saatlik ya da aylık ücret ve geçerlilik tarihleri.')} action={<Button onClick={() => setDialog('wage')}>{t('Ücreti aç')}</Button>}>
           <Typography variant="body2" color="text.secondary">
-            Ücret bilgisi personel maliyeti hesaplarında kullanılır; yalnızca ücret yetkisi olanlar görür.
+            {t('Ücret bilgisi personel maliyeti hesaplarında kullanılır; yalnızca ücret yetkisi olanlar görür.')}
           </Typography>
         </SectionCard>
       )}
 
-      <SectionCard title="İşten ayrılış" subtitle="Ayrılan kişi hesaba giremez; kartı, vardiya ve puantaj geçmişi arşivde kalır.">
+      <SectionCard title={t('İşten ayrılış')} subtitle={t('Ayrılan kişi hesaba giremez; kartı, vardiya ve puantaj geçmişi arşivde kalır.')}>
         {p.state === 'DEPARTED' ? (
           <>
             <FactGrid>
-              <Fact label="Ayrılış tarihi">{p.leftOn ? fmtDate(p.leftOn) : ''}</Fact>
-              <Fact label="Neden">{p.leaveReason ? DEPARTURE_REASON_LABEL[p.leaveReason] : ''}</Fact>
-              <Fact label="Kaydeden">{[p.departedByName, p.departedAt ? fmtDay(p.departedAt) : ''].filter(Boolean).join(' · ')}</Fact>
-              {p.leaveNote && <Fact label="Not">{p.leaveNote}</Fact>}
+              <Fact label={t('Ayrılış tarihi')}>{p.leftOn ? fmtDate(p.leftOn) : ''}</Fact>
+              <Fact label={t('Neden')}>{p.leaveReason ? t(DEPARTURE_REASON_LABEL[p.leaveReason]) : ''}</Fact>
+              <Fact label={t('Kaydeden')}>{[p.departedByName, p.departedAt ? fmtDay(p.departedAt) : ''].filter(Boolean).join(' · ')}</Fact>
+              {p.leaveNote && <Fact label={t('Not')}>{p.leaveNote}</Fact>}
             </FactGrid>
             {card.can.depart && (
               <Button variant="outlined" sx={{ mt: 2 }} onClick={() => setDialog('rehire')}>
-                Ayrılışı geri al (yeniden işe al)
+                {t('Ayrılışı geri al (yeniden işe al)')}
               </Button>
             )}
           </>
         ) : card.can.depart ? (
           <Button variant="outlined" color="error" onClick={() => setDialog('depart')}>
-            İşten ayrılışı kaydet
+            {t('İşten ayrılışı kaydet')}
           </Button>
         ) : (
           <Typography variant="body2" color="text.secondary">
-            {p.self ? 'Kendi ayrılışınızı kaydedemezsiniz.' : 'Bu kişinin ayrılışını kaydetme yetkiniz yok.'}
+            {p.self ? t('Kendi ayrılışınızı kaydedemezsiniz.') : t('Bu kişinin ayrılışını kaydetme yetkiniz yok.')}
           </Typography>
         )}
       </SectionCard>
 
       {card.can.transferOwnership && (
-        <SectionCard title="Hesap sahipliği" subtitle="Hesabın sahibi olmayı bu kişiye devredebilirsiniz. Abonelik ve hesabı kapatma yetkisi yeni sahibe geçer.">
+        <SectionCard title={t('Hesap sahipliği')} subtitle={t('Hesabın sahibi olmayı bu kişiye devredebilirsiniz. Abonelik ve hesabı kapatma yetkisi yeni sahibe geçer.')}>
           <Button variant="outlined" color="error" onClick={() => setDialog('transfer')}>
-            Sahipliği {p.user.fullName} adlı kişiye devret
+            {t('Sahipliği {kisi} adlı kişiye devret', { kisi: p.user.fullName })}
           </Button>
         </SectionCard>
       )}
@@ -133,7 +135,7 @@ function Employment({ id, person, canManage }: { id: string; person: PersonView;
   const future = hiredOn > todayKey();
 
   return (
-    <SectionCard title="Çalışma bilgileri" subtitle="İşe giriş tarihi kıdemi belirler; izin hakkı gibi hesaplar bu tarihe dayanır.">
+    <SectionCard title={t('Çalışma bilgileri')} subtitle={t('İşe giriş tarihi kıdemi belirler; izin hakkı gibi hesaplar bu tarihe dayanır.')}>
       <ErrorAlert error={save.error} />
       {notice && (
         <Alert severity="info" sx={{ mb: 2 }} onClose={() => setNotice(null)}>
@@ -143,18 +145,18 @@ function Employment({ id, person, canManage }: { id: string; person: PersonView;
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }}>
         <TextField
           type="date"
-          label="İşe giriş tarihi"
+          label={t('İşe giriş tarihi')}
           value={hiredOn}
           onChange={(e) => setHiredOn(e.target.value)}
           disabled={!canManage}
           error={future}
-          helperText={future ? 'İşe giriş tarihi bugünden ileri olamaz.' : person.seniority ? `Kıdem: ${person.seniority.text}` : 'Girilmemiş'}
+          helperText={future ? t('İşe giriş tarihi bugünden ileri olamaz.') : person.seniority ? t('Kıdem: {text}', { text: person.seniority.text }) : t('Girilmemiş')}
           slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: todayKey() } }}
           sx={{ minWidth: 220 }}
         />
         {canManage && (
           <Button variant="contained" disabled={!dirty || future || save.isPending} onClick={() => save.mutate({ hiredOn: hiredOn || null })} sx={{ mt: { sm: 1 } }}>
-            Tarihi kaydet
+            {t('Tarihi kaydet')}
           </Button>
         )}
       </Stack>
@@ -173,21 +175,20 @@ function Employment({ id, person, canManage }: { id: string; person: PersonView;
                     onSuccess: (r) =>
                       setNotice(
                         next
-                          ? 'Mesai açıldı: kişiye yeniden vardiya yazılabilir.'
+                          ? t('Mesai açıldı: kişiye yeniden vardiya yazılabilir.')
                           : r?.futureShifts
-                            ? `Mesai kapatıldı. İleri tarihli ${r.futureShifts} vardiyası duruyor; gerekirse Vardiya planından kaldırın.`
-                            : 'Mesai kapatıldı: yeni vardiya yazılamaz.',
+                            ? t('Mesai kapatıldı. İleri tarihli {n} vardiyası duruyor; gerekirse Vardiya planından kaldırın.', { n: r.futureShifts })
+                            : t('Mesai kapatıldı: yeni vardiya yazılamaz.'),
                       ),
                   },
                 );
               }}
             />
           }
-          label={person.shiftEnabled ? 'Mesai aktif' : 'Mesai kapalı'}
+          label={person.shiftEnabled ? t('Mesai aktif') : t('Mesai kapalı')}
         />
         <Typography variant="body2" color="text.secondary">
-          Kapalıyken kişiye yeni vardiya yazılamaz, açık vardiyalara seçilemez, vardiya devri alamaz ve puantajda beklenen kişiler arasında sayılmaz. Hesaba girebilir; giriş-çıkış kaydı
-          engellenmez. Muhasebeci ya da ortak gibi vardiyalı çalışmayan kişiler için kullanın.
+          {t('Kapalıyken kişiye yeni vardiya yazılamaz, açık vardiyalara seçilemez, vardiya devri alamaz ve puantajda beklenen kişiler arasında sayılmaz. Hesaba girebilir; giriş-çıkış kaydı engellenmez. Muhasebeci ya da ortak gibi vardiyalı çalışmayan kişiler için kullanın.')}
         </Typography>
       </Box>
     </SectionCard>
@@ -213,40 +214,40 @@ function DepartDialog({ id, name, hiredOn, onClose }: { id: string; name: string
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{name}: işten ayrılış</DialogTitle>
+        <DialogTitle>{name}{t(': işten ayrılış')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Kişi hesaba giremez ve Ayrılanlar listesine taşınır. Kartı ve geçmiş kayıtları silinmez; ayrılışı sonradan geri alabilirsiniz.
+            {t('Kişi hesaba giremez ve Ayrılanlar listesine taşınır. Kartı ve geçmiş kayıtları silinmez; ayrılışı sonradan geri alabilirsiniz.')}
           </Typography>
           <Stack spacing={2}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField
                 type="date"
-                label="Ayrılış tarihi"
+                label={t('Ayrılış tarihi')}
                 value={leftOn}
                 onChange={(e) => setLeftOn(e.target.value)}
                 error={future || beforeHire}
-                helperText={future ? 'Ayrılış tarihi bugünden ileri olamaz.' : beforeHire ? 'Ayrılış tarihi işe girişten önce olamaz.' : undefined}
+                helperText={future ? t('Ayrılış tarihi bugünden ileri olamaz.') : beforeHire ? t('Ayrılış tarihi işe girişten önce olamaz.') : undefined}
                 slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: todayKey() } }}
                 fullWidth
               />
-              <TextField select label="Ayrılış nedeni" value={reason} onChange={(e) => setReason(e.target.value as DepartureReason)} fullWidth>
+              <TextField select label={t('Ayrılış nedeni')} value={reason} onChange={(e) => setReason(e.target.value as DepartureReason)} fullWidth>
                 {DEPARTURE_REASONS.map((r) => (
                   <MenuItem key={r} value={r}>
-                    {DEPARTURE_REASON_LABEL[r]}
+                    {t(DEPARTURE_REASON_LABEL[r])}
                   </MenuItem>
                 ))}
               </TextField>
             </Stack>
-            <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} helperText="Yalnızca yetkili yöneticiler görür." />
-            <FormControlLabel control={<Checkbox checked={removeShifts} onChange={(e) => setRemoveShifts(e.target.checked)} />} label="İleri tarihli vardiyalarını kaldır" />
+            <TextField label={t('Not')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} helperText={t('Yalnızca yetkili yöneticiler görür.')} />
+            <FormControlLabel control={<Checkbox checked={removeShifts} onChange={(e) => setRemoveShifts(e.target.checked)} />} label={t('İleri tarihli vardiyalarını kaldır')} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" color="error" disabled={save.isPending || !leftOn || future || beforeHire}>
-            Ayrılışı kaydet
+            {t('Ayrılışı kaydet')}
           </Button>
         </DialogActions>
       </form>
@@ -261,24 +262,24 @@ function RehireDialog({ id, name, hiredOn, onClose }: { id: string; name: string
   const future = newHiredOn > todayKey();
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{name}: yeniden işe al</DialogTitle>
+      <DialogTitle>{name}{t(': yeniden işe al')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} />
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Ayrılış kaydı kaldırılır; kişi eski rolü ve birimleriyle hesaba yeniden girebilir.
+          {t('Ayrılış kaydı kaldırılır; kişi eski rolü ve birimleriyle hesaba yeniden girebilir.')}
         </Typography>
-        <TextField select label="İşe giriş tarihi" value={mode} onChange={(e) => setMode(e.target.value as 'keep' | 'new')} fullWidth>
-          <MenuItem value="keep">{hiredOn ? `Eski tarih kalsın (${fmtDate(hiredOn)})` : 'Değiştirme (girilmemiş)'}</MenuItem>
-          <MenuItem value="new">Yeni işe giriş tarihi gir</MenuItem>
+        <TextField select label={t('İşe giriş tarihi')} value={mode} onChange={(e) => setMode(e.target.value as 'keep' | 'new')} fullWidth>
+          <MenuItem value="keep">{hiredOn ? t('Eski tarih kalsın ({tarih})', { tarih: fmtDate(hiredOn) }) : t('Değiştirme (girilmemiş)')}</MenuItem>
+          <MenuItem value="new">{t('Yeni işe giriş tarihi gir')}</MenuItem>
         </TextField>
         {mode === 'new' && (
           <TextField
             type="date"
-            label="Yeni işe giriş tarihi"
+            label={t('Yeni işe giriş tarihi')}
             value={newHiredOn}
             onChange={(e) => setNewHiredOn(e.target.value)}
             error={future}
-            helperText={future ? 'İşe giriş tarihi bugünden ileri olamaz.' : 'Kıdem bu tarihten yeniden başlar.'}
+            helperText={future ? t('İşe giriş tarihi bugünden ileri olamaz.') : t('Kıdem bu tarihten yeniden başlar.')}
             slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: todayKey() } }}
             fullWidth
             sx={{ mt: 2 }}
@@ -286,9 +287,9 @@ function RehireDialog({ id, name, hiredOn, onClose }: { id: string; name: string
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={save.isPending || (mode === 'new' && (!newHiredOn || future))} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
-          Yeniden işe al
+          {t('Yeniden işe al')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -319,35 +320,34 @@ function TransferDialog({ id, name, onClose }: { id: string; name: string; onClo
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
-        <DialogTitle>Hesap sahipliğini devret</DialogTitle>
+        <DialogTitle>{t('Hesap sahipliğini devret')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={transfer.error ?? options.error} />
           {options.isPending ? (
             <Loading rows={2} />
           ) : !eligible ? (
-            <Alert severity="warning">Sahiplik yalnızca hesaba girebilen, etkin bir kişiye devredilebilir.</Alert>
+            <Alert severity="warning">{t('Sahiplik yalnızca hesaba girebilen, etkin bir kişiye devredilebilir.')}</Alert>
           ) : (
             <Stack spacing={2} sx={{ pt: 1 }}>
               <Alert severity="warning">
-                <strong>{name}</strong> hesabın sahibi olacak: aboneliği yönetir, rolleri değiştirir ve hesabı kapatabilir. Siz seçtiğiniz role geçersiniz ve bu işlemi kendiniz geri alamazsınız.
-                İkinize de bildirim gider; işlem kayda yazılır.
+                {rich(t('{kisi} hesabın sahibi olacak: aboneliği yönetir, rolleri değiştirir ve hesabı kapatabilir. Siz seçtiğiniz role geçersiniz ve bu işlemi kendiniz geri alamazsınız. İkinize de bildirim gider; işlem kayda yazılır.', { kisi: slot('kisi') }), { kisi: <strong>{name}</strong> })}
               </Alert>
-              <TextField select label="Devirden sonraki rolünüz" value={roleId} onChange={(e) => setRoleId(e.target.value)} helperText="Sahiplik dışındaki rollerden biri.">
+              <TextField select label={t('Devirden sonraki rolünüz')} value={roleId} onChange={(e) => setRoleId(e.target.value)} helperText={t('Sahiplik dışındaki rollerden biri.')}>
                 {(options.data?.roles ?? []).map((r) => (
                   <MenuItem key={r.id} value={r.id}>
                     {r.name}
                   </MenuItem>
                 ))}
               </TextField>
-              <TextField label="Parolanız" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} helperText="Güvenlik için parolanızı yeniden girin." />
-              <FormControlLabel control={<Checkbox checked={sure} onChange={(e) => setSure(e.target.checked)} />} label="Sahipliği devretmek istediğimi onaylıyorum" />
+              <TextField label={t('Parolanız')} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} helperText={t('Güvenlik için parolanızı yeniden girin.')} />
+              <FormControlLabel control={<Checkbox checked={sure} onChange={(e) => setSure(e.target.checked)} />} label={t('Sahipliği devretmek istediğimi onaylıyorum')} />
             </Stack>
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" color="error" disabled={transfer.isPending || !eligible || !roleId || !password || !sure}>
-            Sahipliği devret
+            {t('Sahipliği devret')}
           </Button>
         </DialogActions>
       </form>

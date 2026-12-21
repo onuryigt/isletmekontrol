@@ -80,6 +80,8 @@ export class RecipeQueryDto {
   @IsOptional() @IsIn(['MENU', 'SEMI']) kind?: 'MENU' | 'SEMI';
   @IsOptional() @IsIn(['all', 'recipe', 'missing', 'ignored']) status?: 'all' | 'recipe' | 'missing' | 'ignored';
   @IsOptional() @IsString() @Length(1, 80) q?: string;
+  /** Yalnız bu stok ürününü malzeme olarak kullanan reçeteler. */
+  @IsOptional() @IsUUID() ingredientId?: string;
   @IsOptional() @Transform(bool) @IsBoolean() archived?: boolean;
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
@@ -103,6 +105,8 @@ export class CostQueryDto {
   @IsOptional() @IsIn(['MENU', 'SEMI']) kind?: 'MENU' | 'SEMI';
   @IsOptional() @IsString() @Length(1, 80) q?: string;
   @IsOptional() @Transform(bool) @IsBoolean() archived?: boolean;
+  /** u-muhasebe A15: yalnız maliyeti önceki hesaplamaya göre eşiği aşanlar. */
+  @IsOptional() @Transform(bool) @IsBoolean() jump?: boolean;
   @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
 }
 
@@ -127,6 +131,10 @@ export class SaleSettingsDto {
   @IsBoolean() allowNegative!: boolean;
   @IsBoolean() restockReturns!: boolean;
   @IsOptional() @ValidateIf(nullable) @Matches(DAY_RE, DAY_MSG) deductSince?: string | null;
+  /** Sayım farkı tutarı (kuruş) bu eşiği aşan satır ikinci sayım ister (boş: kapalı). */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(1_000_000_000) recountAmount?: number | null;
+  /** Tüketim raporunda ürün sapması (%) bu eşiği aşınca "Sayım iste" ve "Reçeteyi düzelt" görünür (boş: kapalı). */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(500) usageDeviationAlert?: number | null;
 }
 
 export class SaleSyncQueryDto extends RangeQueryDto {
@@ -158,6 +166,8 @@ export class CreateCountsDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(50) @IsUUID('all', { each: true }) warehouseIds!: string[];
   @IsOptional() @Matches(DAY_RE, DAY_MSG) countDate?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) categoryIds?: string[];
+  /** Yalnız bu ürünler sayılır (ör. tüketim raporundan "Sayım iste"). */
+  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @IsUUID('all', { each: true }) productIds?: string[];
   @IsOptional() @IsString() @Length(0, 500) note?: string;
   /** Önizleme: kartlar açılmaz, kaç satır olacağı döner. */
   @IsOptional() @IsBoolean() dryRun?: boolean;
@@ -180,6 +190,12 @@ export class CountEntriesDto {
 export class CountApproveLinesDto {
   @IsArray() @ArrayMaxSize(5000) @IsUUID('all', { each: true }) productIds!: string[];
   @IsBoolean() approved!: boolean;
+}
+
+export class CountRecountDto {
+  @IsUUID() productId!: string;
+  @IsNumber(QTY, QTY_MSG) @Min(0) @Max(MAX_QUANTITY) quantity!: number;
+  @IsOptional() @IsUUID() unitId?: string;
 }
 
 export class CountApproveDto {

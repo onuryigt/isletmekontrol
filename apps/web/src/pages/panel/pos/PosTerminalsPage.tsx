@@ -45,12 +45,14 @@ import { HubSelectCard } from './HubSelectCard';
 import { TerminalSummary } from './TerminalSummary';
 import { SettingsEditor } from './SettingsEditor';
 import { colorRulesProblem, effectiveOf, type Layer, overrideCount, PREVIEW_KEYS, sameLayer, valueText } from './settingsLayers';
+import { t as translate, tx } from '../../../i18n';
+import { mark, richText } from './richText';
 
 const STATUS: Record<TerminalStatus, { label: string; status: 'ahead' | 'behind' | 'locked' | 'critical' }> = {
-  PAIRED: { label: 'Eşleşti', status: 'ahead' },
-  PAIRING: { label: 'Kod bekliyor', status: 'behind' },
-  NOT_PAIRED: { label: 'Eşleşmedi', status: 'locked' },
-  REVOKED: { label: 'Kaldırıldı', status: 'critical' },
+  PAIRED: { label: tx('Eşleşti'), status: 'ahead' },
+  PAIRING: { label: tx('Kod bekliyor'), status: 'behind' },
+  NOT_PAIRED: { label: tx('Eşleşmedi'), status: 'locked' },
+  REVOKED: { label: tx('Kaldırıldı'), status: 'critical' },
 };
 
 /** Satış ekranının adresi: tablette bu sayfa açılır, kod bir kez girilir. */
@@ -89,16 +91,16 @@ export function PosTerminalsPage() {
   return (
     <>
       <PageHeader
-        title="Terminaller ve PIN'ler"
-        subtitle="Satış ekranının açık olduğu tablet ya da bilgisayarlar ve personelin terminalde kullandığı PIN'ler."
+        title={translate('Terminaller ve PIN\'ler')}
+        subtitle={translate('Satış ekranının açık olduğu tablet ya da bilgisayarlar ve personelin terminalde kullandığı PIN\'ler.')}
         action={
           branch && (
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-              <Button variant="outlined" onClick={() => readTerminalToken() ? setPairConflict('existing') : setCreating('here')}>
-                Bu cihazı terminal yap
+              <Button data-tour="pos-terminal-bu-cihaz" variant="outlined" onClick={() => readTerminalToken() ? setPairConflict('existing') : setCreating('here')}>
+                {translate('Bu cihazı terminal yap')}
               </Button>
               <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating('code')}>
-                Terminal ekle
+                {translate('Terminal ekle')}
               </Button>
             </Stack>
           )
@@ -111,62 +113,61 @@ export function PosTerminalsPage() {
           <Stack direction="row" spacing={1.5} sx={{ mb: 2 }}>
             <BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} />
           </Stack>
-          {attached === branch.id && <Alert severity="success" onClose={() => setAttached('')} sx={{ mb: 2 }}>Cihazda işletme ve şubeyi kontrol edip eşlemeyi tamamlayın.</Alert>}
+          {attached === branch.id && <Alert severity="success" onClose={() => setAttached('')} sx={{ mb: 2 }}>{translate('Cihazda işletme ve şubeyi kontrol edip eşlemeyi tamamlayın.')}</Alert>}
           {pairConflict && (
             <Alert severity="warning" onClose={() => setPairConflict(null)} sx={{ mb: 2 }}>
-              Bu tarayıcı zaten bir terminale bağlı. Mevcut eşleme ve bekleyen işlemler korundu.
-              {pairConflict === 'created' && ' Kayıt sırasında başka bir sekme eşleme yaptı. Yeni terminali kullanmak için listeden yeni kod alın.'}
-              {' '}Bu şubeyi ayrı bir tarayıcıda veya farklı bir tarayıcı profilinde açın. Aynı tarayıcıdaki sekmeler cihaz bağlantısını paylaşır.
+              {translate('Bu tarayıcı zaten bir terminale bağlı. Mevcut eşleme ve bekleyen işlemler korundu.')}
+              {pairConflict === 'created' && translate(' Kayıt sırasında başka bir sekme eşleme yaptı. Yeni terminali kullanmak için listeden yeni kod alın.')}
+              {' '}{translate('Bu şubeyi ayrı bir tarayıcıda veya farklı bir tarayıcı profilinde açın. Aynı tarayıcıdaki sekmeler cihaz bağlantısını paylaşır.')}
             </Alert>
           )}
           {storageFailed && (
             <Alert severity="warning" sx={{ mb: 2 }}>
-              Tarayıcı cihaz anahtarını saklamaya izin vermedi (gizli pencere ya da site verisi kapalı olabilir). Terminal oluştu; bu cihazda {posScreenAddress()} adresini normal pencerede açıp "Yeni kod" ile eşleyin.
+              {translate('Tarayıcı cihaz anahtarını saklamaya izin vermedi (gizli pencere ya da site verisi kapalı olabilir). Terminal oluştu; bu cihazda {adres} adresini normal pencerede açıp "Yeni kod" ile eşleyin.', { adres: posScreenAddress() })}
             </Alert>
           )}
           <ErrorAlert error={terminals.error ?? newCode.error} />
           {settings.isError && (
             <Alert severity="warning" sx={{ mb: 2 }}>
-              Terminal profilleri ve ayarlar yüklenemedi; profil ve köprü seçimi şu an yapılamıyor.
+              {translate('Terminal profilleri ve ayarlar yüklenemedi; profil ve köprü seçimi şu an yapılamıyor.')}
             </Alert>
           )}
-          <Button onClick={()=>void terminals.refetch()} disabled={terminals.isFetching}>Terminal durumunu yenile</Button>
-          <SectionCard title="Terminaller" subtitle={`${branch.name} şubesi`}>
+          <Button onClick={()=>void terminals.refetch()} disabled={terminals.isFetching}>{translate('Terminal durumunu yenile')}</Button>
+          <SectionCard title={translate('Terminaller')} subtitle={translate('{name} şubesi', { name: branch.name })}>
             {terminals.isPending ? (
               <Loading rows={2} />
             ) : list.length === 0 ? (
-              <EmptyState title="Bu şubede terminal yok" text={`Tablette ${posScreenAddress()} adresini açın ve "Terminal ekle" ile alacağınız kodu girin. Bu bilgisayarda satış yapacaksanız "Bu cihazı terminal yap" yeter.`} />
+              <EmptyState title={translate('Bu şubede terminal yok')} text={translate('Tablette {posScreenAddress} adresini açın ve "Terminal ekle" ile alacağınız kodu girin. Bu bilgisayarda satış yapacaksanız "Bu cihazı terminal yap" yeter.', { posScreenAddress: posScreenAddress() })} />
             ) : (
-              <Stack spacing={1.5} component="ul" aria-label="Terminaller" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+              <Stack spacing={1.5} component="ul" aria-label={translate('Terminaller')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
                 {list.map((t) => (
-                  <Card key={t.id} component="li" variant="outlined" aria-label={`Terminal ${t.name}`} sx={{ p: 1.5, overflowWrap: 'anywhere', '& button': { minHeight: 44 } }}>
+                  <Card key={t.id} component="li" variant="outlined" aria-label={translate('Terminal {name}', { name: t.name })} sx={{ p: 1.5, overflowWrap: 'anywhere', '& button': { minHeight: 44 } }}>
                     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ sm: 'center' }}>
                       <Box sx={{ minWidth: 0 }}>
                         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                           <Typography fontWeight={700}>{t.name}</Typography>
-                          <StatusBadge status={STATUS[t.status].status} label={STATUS[t.status].label} />
-                          <StatusBadge status="ontrack" label={ROLE_LABEL[t.role ?? 'CASHIER']} />
+                          <StatusBadge status={STATUS[t.status].status} label={translate(STATUS[t.status].label)} />
+                          <StatusBadge status="ontrack" label={translate(ROLE_LABEL[t.role ?? 'CASHIER'])} />
                         </Stack>
                         <Typography variant="body2" color="text.secondary">
-                          {t.status === 'PAIRED' && (t.lastSeenAt ? `Son görülme: ${fmtDateTime(t.lastSeenAt)}` : t.pairedAt ? `Eşleşme: ${fmtDateTime(t.pairedAt)}` : 'Eşleşti')}
-                          {t.status === 'PAIRING' && t.pairingExpiresAt && `Kod ${fmtDateTime(t.pairingExpiresAt)} zamanına kadar geçerli.`}
-                          {t.status === 'NOT_PAIRED' && 'Cihazı eşlemek için yeni kod alın.'}
-                          {t.lastStaffName ? ` · Son kasiyer: ${t.lastStaffName}` : ''}
+                          {t.status === 'PAIRED' && (t.lastSeenAt ? translate('Son görülme: {tarih}', { tarih: fmtDateTime(t.lastSeenAt) }) : t.pairedAt ? translate('Eşleşme: {tarih}', { tarih: fmtDateTime(t.pairedAt) }) : translate('Eşleşti'))}
+                          {t.status === 'PAIRING' && t.pairingExpiresAt && translate('Kod {tarih} zamanına kadar geçerli.', { tarih: fmtDateTime(t.pairingExpiresAt) })}
+                          {t.status === 'NOT_PAIRED' && translate('Cihazı eşlemek için yeni kod alın.')}
+                          {t.lastStaffName ? ' · ' + translate('Son kasiyer: {kisi}', { kisi: t.lastStaffName }) : ''}
                         </Typography>
                         {!!t.queue?.pending && <Alert severity="warning" sx={{mt:1}}>
-                          Son cihaz bildirimi · {fmtDateTime(t.queue.reportedAt)}. Gönderilmeyen {t.queue.pending} işlem var.
-                          Bunların {t.queue.payments} tanesi ödeme. Cihazı internete bağlayın, eşitleme tamamlanınca durumu yenileyin.
+                          {translate('Son cihaz bildirimi · {tarih}. Gönderilmeyen {n} işlem var. Bunların {odeme} tanesi ödeme. Cihazı internete bağlayın, eşitleme tamamlanınca durumu yenileyin.', { tarih: fmtDateTime(t.queue.reportedAt), n: t.queue.pending, odeme: t.queue.payments })}
                         </Alert>}
                       </Box>
                       <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
-                        <Button size="small" onClick={() => setRenaming(t)} aria-label={`${t.name} adını değiştir`}>
-                          Adını değiştir
+                        <Button size="small" onClick={() => setRenaming(t)} aria-label={translate('{name} adını değiştir', { name: t.name })}>
+                          {translate('Adını değiştir')}
                         </Button>
-                        <Button size="small" disabled={newCode.isPending || !!t.queue?.pending} onClick={() => t.status==='PAIRED' ? setReplacing(t) : newCode.mutate(t, { onSuccess: setPairing })} aria-label={`${t.name} için yeni kod`}>
-                          {t.status === 'PAIRED' ? 'Cihazı değiştir' : 'Yeni kod'}
+                        <Button size="small" disabled={newCode.isPending || !!t.queue?.pending} onClick={() => t.status==='PAIRED' ? setReplacing(t) : newCode.mutate(t, { onSuccess: setPairing })} aria-label={translate('{name} için yeni kod', { name: t.name })}>
+                          {t.status === 'PAIRED' ? translate('Cihazı değiştir') : translate('Yeni kod')}
                         </Button>
-                        <Button size="small" color="error" onClick={() => setRevoking(t)} aria-label={`${t.name} terminalini kaldır`}>
-                          Kaldır
+                        <Button size="small" color="error" onClick={() => setRevoking(t)} aria-label={translate('{name} terminalini kaldır', { name: t.name })}>
+                          {translate('Kaldır')}
                         </Button>
                       </Stack>
                     </Stack>
@@ -181,7 +182,7 @@ export function PosTerminalsPage() {
           <Box sx={{ mt: 3 }}>
             <HubSelectCard branchId={branch.id} branchName={branch.name} />
           </Box>
-          <Box sx={{ mt: 3 }}>
+          <Box data-tour="pos-terminal-pinler" sx={{ mt: 3 }}>
             <StaffPins branchId={branch.id} branchName={branch.name} narrow={narrow} />
           </Box>
         </>
@@ -214,18 +215,20 @@ export function PosTerminalsPage() {
       {tuning && settings.data && <TerminalSettingsDialog terminal={tuning} settings={settings.data} onClose={() => setTuning(null)} />}
       <ConfirmDialog
         open={!!replacing && replacing.branchId===branch?.id}
-        title="Eşleşen cihazı değiştir"
-        text={replacing ? `${replacing.branchName} · ${replacing.name}. Yeni kod alırsanız mevcut cihaz bağlantısı hemen kesilir. Önce kasada bekleyen sipariş veya ödeme kalmadığını kontrol edin. Çevrimdışı işlemler son bildirime yansımamış olabilir.` : ''}
-        confirmLabel="Bağlantıyı kes ve kod al"
+        title={translate('Eşleşen cihazı değiştir')}
+        text={replacing ? translate('{branchName} · {name}. Yeni kod alırsanız mevcut cihaz bağlantısı hemen kesilir. Önce kasada bekleyen sipariş veya ödeme kalmadığını kontrol edin. Çevrimdışı işlemler son bildirime yansımamış olabilir.', { branchName: replacing.branchName, name: replacing.name }) : ''}
+        confirmLabel={translate('Bağlantıyı kes ve kod al')}
         danger busy={newCode.isPending} error={newCode.error}
         onClose={()=>{if(!newCode.isPending)setReplacing(null)}}
         onConfirm={()=>replacing && replacing.branchId===branch?.id && newCode.mutate(replacing,{onSuccess:result=>{setReplacing(null);setPairing(result)}})}
       />
       <ConfirmDialog
         open={!!revoking && revoking.branchId===branch?.id}
-        title="Terminali kaldır"
-        text={revoking ? `${revoking.name} kaldırılsın mı? Cihazın sunucuya erişimi kesilir. Geçmiş satışlar silinmez. ${revoking.queue?.pending ? `Son raporda ${revoking.queue.pending} bekleyen işlem var. ` : ''}Gönderilmeyen işlemler cihazda kalabilir. Kayıp cihaz için erişimi kesin ve destek ekibine haber verin.` : ''}
-        confirmLabel="Kaldır"
+        title={translate('Terminali kaldır')}
+        text={revoking ? (revoking.queue?.pending
+          ? translate('{ad} kaldırılsın mı? Cihazın sunucuya erişimi kesilir. Geçmiş satışlar silinmez. Son raporda {n} bekleyen işlem var. Gönderilmeyen işlemler cihazda kalabilir. Kayıp cihaz için erişimi kesin ve destek ekibine haber verin.', { ad: revoking.name, n: revoking.queue.pending })
+          : translate('{ad} kaldırılsın mı? Cihazın sunucuya erişimi kesilir. Geçmiş satışlar silinmez. Gönderilmeyen işlemler cihazda kalabilir. Kayıp cihaz için erişimi kesin ve destek ekibine haber verin.', { ad: revoking.name })) : ''}
+        confirmLabel={translate('Kaldır')}
         danger
         busy={revoke.isPending}
         error={revoke.error}
@@ -247,7 +250,7 @@ function CreateDialog(props: {
   onPairConflict(): void;
   onPairedHere(r: PosPairHereResponse): void;
 }) {
-  const [name, setName] = useState(props.mode === 'here' ? 'Kasa bilgisayarı' : 'Kasa tableti');
+  const [name, setName] = useState(props.mode === 'here' ? translate('Kasa bilgisayarı') : translate('Kasa tableti'));
   const [code, enter] = useState('');
   const attach = useAccountMutation((api, body: object) => api.post('/pos/terminals/attach', body), POS_TERMINALS_INVALIDATE);
   const [activation, setActivation] = useState('');
@@ -268,34 +271,34 @@ function CreateDialog(props: {
   return (
     <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth aria-labelledby="pos-term-create">
       <form onSubmit={submit} noValidate>
-        <DialogTitle id="pos-term-create">{props.mode === 'here' ? 'Bu cihazı terminal yap' : 'Terminal ekle'}</DialogTitle>
+        <DialogTitle id="pos-term-create">{props.mode === 'here' ? translate('Bu cihazı terminal yap') : translate('Terminal ekle')}</DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ mb: 2, overflowWrap: 'anywhere' }}>
             {props.businessName} ·
 
             {props.mode === 'here'
-              ? `Bu tarayıcı ${props.branchName} şubesinin satış terminali olur ve satış ekranı açılır. Personel burada kendi PIN'iyle satış yapar.`
-              : `${props.branchName} şubesine terminal eklemek için cihazdaki kodu ilgili alana yazın. Panelden kod almak için iki alanı da boş bırakın.`}
+              ? translate('Bu tarayıcı {branchName} şubesinin satış terminali olur ve satış ekranı açılır. Personel burada kendi PIN\'iyle satış yapar.', { branchName: props.branchName })
+              : translate('{branchName} şubesine terminal eklemek için cihazdaki kodu ilgili alana yazın. Panelden kod almak için iki alanı da boş bırakın.', { branchName: props.branchName })}
           </DialogContentText>
-          <TextField fullWidth autoFocus label="Terminal adı" value={name} onChange={(e) => setName(e.target.value)} required helperText="Örn. Bar kasası, Bahçe tableti" slotProps={{ htmlInput: { maxLength: 60 } }} />
+          <TextField fullWidth autoFocus label={translate('Terminal adı')} value={name} onChange={(e) => setName(e.target.value)} required helperText={translate('Örn. Bar kasası, Bahçe tableti')} slotProps={{ htmlInput: { maxLength: 60 } }} />
           <Box sx={{ mt: 2 }}>
             {props.mode === 'code' && <Stack spacing={2}>
-              <TextField fullWidth label="Cihaz kodu (isteğe bağlı)" value={code} disabled={busy || !!activation}
+              <TextField fullWidth label={translate('Cihaz kodu (isteğe bağlı)')} value={code} disabled={busy || !!activation}
                 onChange={e => enter(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6 } }}
-                helperText="Cihaz kodu göster ile aldığınız altı haneyi yazın. Sonra cihazda şubeyi doğrulayın." />
-              <TextField fullWidth label="Aktivasyon kodu" value={activation} disabled={busy || !!code}
+                helperText={translate('Cihaz kodu göster ile aldığınız altı haneyi yazın. Sonra cihazda şubeyi doğrulayın.')} />
+              <TextField fullWidth label={translate('Aktivasyon kodu')} value={activation} disabled={busy || !!code}
                 onChange={e => setActivation(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6 } }}
-                helperText="Aktivasyon kodu üret ile aldığınız altı haneyi yazın. Cihaz otomatik eşlenir." />
+                helperText={translate('Aktivasyon kodu üret ile aldığınız altı haneyi yazın. Cihaz otomatik eşlenir.')} />
             </Stack>}
             <ErrorAlert error={attach.error ?? confirm.error ?? create.error ?? here.error} />
           </Box>
         </DialogContent>
         <DialogActions>
-          <Button onClick={props.onClose}>Vazgeç</Button>
+          <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={busy || !name.trim() || (!!code && code.length !== 6) || (!!activation && activation.length !== 6)}>
-            {props.mode === 'here' ? 'Terminal yap ve satış ekranını aç' : code ? 'Cihaz kodunu onayla' : activation ? 'Cihazı eşle' : 'Ekle ve kod al'}
+            {props.mode === 'here' ? translate('Terminal yap ve satış ekranını aç') : code ? translate('Cihaz kodunu onayla') : activation ? translate('Cihazı eşle') : translate('Ekle ve kod al')}
           </Button>
         </DialogActions>
       </form>
@@ -315,26 +318,26 @@ function PairingDialog({ pairing, onClose, renew, busy, error }: {
   const expired = new Date(pairing.pairingExpiresAt).getTime() <= now;
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-pair-title">
-      <DialogTitle id="pos-pair-title">Eşleme kodu</DialogTitle>
+      <DialogTitle id="pos-pair-title">{translate('Eşleme kodu')}</DialogTitle>
       <DialogContent>
         <Typography sx={{ overflowWrap: 'anywhere' }}>
-          {pairing.terminal.businessName} · {pairing.terminal.name} ({pairing.terminal.branchName}) için tablette <strong>{posScreenAddress()}</strong> adresini açın ve bu kodu girin:
+          {richText(translate('{isletme} · {terminal} ({sube}) için tablette {adres} adresini açın ve bu kodu girin:', { isletme: pairing.terminal.businessName, terminal: pairing.terminal.name, sube: pairing.terminal.branchName, adres: mark('adres') }), { adres: <strong>{posScreenAddress()}</strong> })}
         </Typography>
-        <Typography aria-label="Eşleme kodu" sx={{ fontFamily: 'monospace', fontSize: { xs: 'clamp(23px, 9vw, 34px)', sm: 44 }, fontWeight: 700, letterSpacing: 4, textAlign: 'center', my: 3 }}>
+        <Typography aria-label={translate('Eşleme kodu')} sx={{ fontFamily: 'monospace', fontSize: { xs: 'clamp(23px, 9vw, 34px)', sm: 44 }, fontWeight: 700, letterSpacing: 4, textAlign: 'center', my: 3 }}>
           {pairing.pairingCode}
         </Typography>
         <Typography role="timer" aria-live="off" sx={{ textAlign: 'center', fontVariantNumeric: 'tabular-nums', color: expired ? 'error.main' : 'text.secondary' }}>
-          {expired ? 'Kodun süresi doldu. Yeni kod alın.' : `Kalan süre ${left}`}
+          {expired ? translate('Kodun süresi doldu. Yeni kod alın.') : translate('Kalan süre {left}', { left })}
         </Typography>
-        {expired && <Button disabled={busy} onClick={renew}>Yeni kod al</Button>}
+        {expired && <Button disabled={busy} onClick={renew}>{translate('Yeni kod al')}</Button>}
         <ErrorAlert error={error} />
         <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-          Kod bir kez kullanılır. Bu pencereyi kapatınca kod bir daha gösterilmez; gerekirse terminal satırından yeni kod alırsınız.
+          {translate('Kod bir kez kullanılır. Bu pencereyi kapatınca kod bir daha gösterilmez; gerekirse terminal satırından yeni kod alırsınız.')}
         </Typography>
       </DialogContent>
       <DialogActions>
         <Button variant="contained" onClick={onClose}>
-          Tamam
+          {translate('Tamam')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -353,15 +356,15 @@ function RenameDialog({ terminal, onClose }: { terminal: PosTerminal; onClose():
         }}
         noValidate
       >
-        <DialogTitle id="pos-term-rename">Terminal adı</DialogTitle>
+        <DialogTitle id="pos-term-rename">{translate('Terminal adı')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
-          <TextField autoFocus fullWidth label="Ad" value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 60 } }} sx={{ mt: 1 }} />
+          <TextField autoFocus fullWidth label={translate('Ad')} value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 60 } }} sx={{ mt: 1 }} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !name.trim()}>
-            Kaydet
+            {translate('Kaydet')}
           </Button>
         </DialogActions>
       </form>
@@ -392,33 +395,33 @@ function TerminalSetup({ terminal: t, all, settings, onTune }: { terminal: PosTe
         <TextField
           select
           size="small"
-          label="Profil"
+          label={translate('Profil')}
           value={t.profileId ?? ''}
           disabled={patch.isPending}
           onChange={(e) => patch.mutate({ profileId: e.target.value || null })}
-          helperText={profile ? ROLE_HINT[profile.role] : 'Profilsiz terminal kasa olarak çalışır ve işletme ayarlarını kullanır.'}
-          slotProps={{ htmlInput: { 'aria-label': `${t.name} profili` } }}
+          helperText={profile ? translate(ROLE_HINT[profile.role]) : translate('Profilsiz terminal kasa olarak çalışır ve işletme ayarlarını kullanır.')}
+          slotProps={{ htmlInput: { 'aria-label': translate('{name} profili', { name: t.name }) } }}
           sx={{ minWidth: 0, flex: 1 }}
         >
-          <MenuItem value="">Profilsiz (kasa)</MenuItem>
+          <MenuItem value="">{translate('Profilsiz (kasa)')}</MenuItem>
           {profiles.map((p) => (
             <MenuItem key={p.id} value={p.id}>
-              {p.name} · {ROLE_LABEL[p.role]}
+              {p.name} · {translate(ROLE_LABEL[p.role])}
             </MenuItem>
           ))}
         </TextField>
         <TextField
           select
           size="small"
-          label="Köprü terminal"
+          label={translate('Köprü terminal')}
           value={t.bridgeTerminalId ?? ''}
           disabled={patch.isPending || bridges.length === 0}
           onChange={(e) => patch.mutate({ bridgeTerminalId: e.target.value || null })}
-          helperText={bridges.length ? 'POS köprüsünü seçin. Yazdırma köprüsü Yazıcılar sayfasından seçilir.' : 'Şubede başka terminal yok.'}
-          slotProps={{ htmlInput: { 'aria-label': `${t.name} köprü terminali` } }}
+          helperText={bridges.length ? translate('POS köprüsünü seçin. Yazdırma köprüsü Yazıcılar sayfasından seçilir.') : translate('Şubede başka terminal yok.')}
+          slotProps={{ htmlInput: { 'aria-label': translate('{name} köprü terminali', { name: t.name }) } }}
           sx={{ minWidth: 0, flex: 1 }}
         >
-          <MenuItem value="">Köprü yok</MenuItem>
+          <MenuItem value="">{translate('Köprü yok')}</MenuItem>
           {bridges.map((b) => (
             <MenuItem key={b.id} value={b.id}>
               {b.name}
@@ -426,13 +429,13 @@ function TerminalSetup({ terminal: t, all, settings, onTune }: { terminal: PosTe
           ))}
         </TextField>
         <Box sx={{ flexShrink: 0 }}>
-          <Button size="small" variant="outlined" onClick={onTune} aria-label={`${t.name}: bu terminale özel ayarlar`}>
-            Özel ayarlar{own ? ` (${own})` : ''}
+          <Button size="small" variant="outlined" onClick={onTune} aria-label={translate('{name}: bu terminale özel ayarlar', { name: t.name })}>
+            {translate('Özel ayarlar')}{own ? ` (${own})` : ''}
           </Button>
         </Box>
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-        Geçerli: {PREVIEW_KEYS.map((k) => `${SHORT_LABEL[k] ?? k} ${valueText(k, eff[k]).toLocaleLowerCase('tr')}`).join(' · ')}
+        {translate('Geçerli:')}{' '}{PREVIEW_KEYS.map((k) => `${SHORT_LABEL[k] ? translate(SHORT_LABEL[k]) : k} ${valueText(k, eff[k]).toLocaleLowerCase('tr')}`).join(' · ')}
       </Typography>
       <TerminalSummary terminal={t} settings={settings} profile={profile} />
     </Box>
@@ -440,11 +443,11 @@ function TerminalSetup({ terminal: t, all, settings, onTune }: { terminal: PosTe
 }
 
 const SHORT_LABEL: Partial<Record<keyof ReturnType<typeof terminalEffective>, string>> = {
-  startPage: 'açılış',
-  afterOrder: 'kaydet sonrası',
-  autoLockSec: 'kilit',
-  tableSales: 'masalı satış',
-  quickSales: 'hızlı satış',
+  startPage: tx('açılış'),
+  afterOrder: tx('kaydet sonrası'),
+  autoLockSec: tx('kilit'),
+  tableSales: tx('masalı satış'),
+  quickSales: tx('hızlı satış'),
 };
 
 function TerminalSettingsDialog({ terminal: t, settings, onClose }: { terminal: PosTerminal; settings: PosSettingsAdmin; onClose(): void }) {
@@ -456,11 +459,11 @@ function TerminalSettingsDialog({ terminal: t, settings, onClose }: { terminal: 
   const unchanged = sameLayer(layer, t.settings ?? {});
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth scroll="paper" aria-labelledby="pos-term-settings">
-      <DialogTitle id="pos-term-settings" sx={{ overflowWrap: 'anywhere' }}>{t.name}: bu terminale özel ayarlar</DialogTitle>
+      <DialogTitle id="pos-term-settings" sx={{ overflowWrap: 'anywhere' }}>{translate('{terminal}: bu terminale özel ayarlar', { terminal: t.name })}</DialogTitle>
       <DialogContent dividers>
         <DialogContentText sx={{ mb: 2 }}>
-          {profile ? `Bu terminal "${profile.name}" profilini kullanıyor. ` : 'Bu terminalin profili yok; işletme ayarlarını kullanıyor. '}
-          Burada yalnız bu terminalde farklı olmasını istediğiniz ayarları değiştirin.
+          {profile ? translate('Bu terminal "{name}" profilini kullanıyor. ', { name: profile.name }) : translate('Bu terminalin profili yok; işletme ayarlarını kullanıyor. ')}
+          {translate('Burada yalnız bu terminalde farklı olmasını istediğiniz ayarları değiştirin.')}
         </DialogContentText>
         <SettingsEditor terminalRole={profile?.role ?? t.role ?? 'CASHIER'} layer={layer} inherited={inherited} parent={profile ? 'profile' : 'business'} keys={settings.keys} onChange={setLayer} disabled={save.isPending} />
         <Box sx={{ mt: 2 }}>
@@ -468,10 +471,10 @@ function TerminalSettingsDialog({ terminal: t, settings, onClose }: { terminal: 
         </Box>
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap' }}>
-        <Typography sx={{ flex: 1, fontSize: 13, color: 'text.secondary', px: 1 }}>{overrideCount(layer) ? `${overrideCount(layer)} ayar bu terminale özel` : 'Özel ayar yok'}</Typography>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Typography sx={{ flex: 1, fontSize: 13, color: 'text.secondary', px: 1 }}>{overrideCount(layer) ? translate('{overrideCount} ayar bu terminale özel', { overrideCount: overrideCount(layer) }) : translate('Özel ayar yok')}</Typography>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={unchanged || !!problem || save.isPending} onClick={() => save.mutate({ settings: overrideCount(layer) ? layer : null }, { onSuccess: onClose })}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -481,8 +484,8 @@ function TerminalSettingsDialog({ terminal: t, settings, onClose }: { terminal: 
 // ---- Personel PIN'leri ----
 
 function pinState(p: PosStaffRow) {
-  if (p.locked) return <StatusBadge status="critical" label={p.lockedUntil ? `Kilitli (${fmtDateTime(p.lockedUntil)} zamanına kadar)` : 'Kilitli'} />;
-  return p.hasPin ? <StatusBadge status="ahead" label="PIN var" /> : <StatusBadge status="behind" label="PIN yok" />;
+  if (p.locked) return <StatusBadge status="critical" label={p.lockedUntil ? translate('Kilitli ({tarih} zamanına kadar)', { tarih: fmtDateTime(p.lockedUntil) }) : translate('Kilitli')} />;
+  return p.hasPin ? <StatusBadge status="ahead" label={translate('PIN var')} /> : <StatusBadge status="behind" label={translate('PIN yok')} />;
 }
 
 function StaffPins({ branchId, branchName, narrow }: { branchId: string; branchName: string; narrow: boolean }) {
@@ -494,23 +497,23 @@ function StaffPins({ branchId, branchName, narrow }: { branchId: string; branchN
   const clear = useAccountMutation((api, id: string) => api.delete(`/pos/staff/${id}/pin`), POS_STAFF_INVALIDATE);
   const rows = staff.data ?? [];
   const meta = (p: PosStaffRow) =>
-    [p.pinSetAt && `PIN ${fmtDateTime(p.pinSetAt)}${p.setByName ? `, ${p.setByName}` : ''}`, p.lastUsedAt ? `son kullanım ${fmtDateTime(p.lastUsedAt)}` : p.hasPin ? 'henüz kullanılmadı' : null]
+    [p.pinSetAt && (p.setByName ? translate('PIN {tarih}, {kisi}', { tarih: fmtDateTime(p.pinSetAt), kisi: p.setByName }) : translate('PIN {tarih}', { tarih: fmtDateTime(p.pinSetAt) })), p.lastUsedAt ? translate('son kullanım {tarih}', { tarih: fmtDateTime(p.lastUsedAt) }) : p.hasPin ? translate('henüz kullanılmadı') : null]
       .filter(Boolean)
       .join(' · ');
   const actions = (p: PosStaffRow) => (
     <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap justifyContent={narrow ? 'flex-start' : 'flex-end'}>
-      <Button size="small" onClick={() => { setPin.reset(); setSetting(p); }} aria-label={`${p.name} için ${p.hasPin ? "PIN'i yenile" : 'PIN belirle'}`}>
-        {p.hasPin ? "PIN'i yenile" : 'PIN belirle'}
+      <Button size="small" onClick={() => { setPin.reset(); setSetting(p); }} aria-label={(p.hasPin ? translate('{ad} için PIN\'i yenile', { ad: p.name }) : translate('{ad} için PIN belirle', { ad: p.name }))}>
+        {p.hasPin ? translate("PIN'i yenile") : translate('PIN belirle')}
       </Button>
       {p.hasPin && (
-        <Button size="small" color="error" onClick={() => setClearing(p)} aria-label={`${p.name} PIN'ini kaldır`}>
-          PIN'i kaldır
+        <Button size="small" color="error" onClick={() => setClearing(p)} aria-label={translate('{name} PIN\'ini kaldır', { name: p.name })}>
+          {translate('PIN\'i kaldır')}
         </Button>
       )}
     </Stack>
   );
   return (
-    <SectionCard title="Personel PIN'leri" subtitle={`${branchName} şubesinde satış ekranı yetkisi olan kişiler. Herkes kendi PIN'ini panelde "PIN'im" sayfasından da belirleyebilir.`}>
+    <SectionCard title={translate('Personel PIN\'leri')} subtitle={translate('{branchName} şubesinde satış ekranı yetkisi olan kişiler. Herkes kendi PIN\'ini panelde "PIN\'im" sayfasından da belirleyebilir.', { branchName })}>
       <ErrorAlert error={staff.error} />
       {done && (
         <Alert severity="success" sx={{ mb: 2 }} onClose={() => setDone(null)}>
@@ -520,9 +523,9 @@ function StaffPins({ branchId, branchName, narrow }: { branchId: string; branchN
       {staff.isPending ? (
         <Loading rows={2} />
       ) : rows.length === 0 ? (
-        <EmptyState title="Satış yapabilen kişi yok" text={'Rollerde "Satış ekranında satış yap" iznini bu şube için verin; kişiler burada listelenir.'} />
+        <EmptyState title={translate('Satış yapabilen kişi yok')} text={translate('Rollerde "Satış ekranında satış yap" iznini bu şube için verin; kişiler burada listelenir.')} />
       ) : narrow ? (
-        <Stack spacing={1} component="ul" aria-label="Personel PIN'leri" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+        <Stack spacing={1} component="ul" aria-label={translate('Personel PIN\'leri')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
           {rows.map((p) => (
             <Card key={p.membershipId} component="li" variant="outlined" sx={{ p: 1.5 }} aria-label={p.name}>
               <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
@@ -530,11 +533,11 @@ function StaffPins({ branchId, branchName, narrow }: { branchId: string; branchN
                 {pinState(p)}
               </Stack>
               <Typography variant="body2" color="text.secondary">
-                {meta(p) || 'PIN belirlenmedi'}
+                {meta(p) || translate('PIN belirlenmedi')}
               </Typography>
               {p.locked && (
                 <Typography variant="body2" color="text.secondary">
-                  PIN'i yenileyince kilit açılır.
+                  {translate('PIN\'i yenileyince kilit açılır.')}
                 </Typography>
               )}
               {actions(p)}
@@ -543,13 +546,13 @@ function StaffPins({ branchId, branchName, narrow }: { branchId: string; branchN
         </Stack>
       ) : (
         <TableContainer>
-          <Table size="small" aria-label="Personel PIN'leri">
+          <Table size="small" aria-label={translate('Personel PIN\'leri')}>
             <TableHead>
               <TableRow>
-                <TableCell>Kişi</TableCell>
-                <TableCell>Durum</TableCell>
-                <TableCell>Ayrıntı</TableCell>
-                <TableCell align="right">İşlemler</TableCell>
+                <TableCell>{translate('Kişi')}</TableCell>
+                <TableCell>{translate('Durum')}</TableCell>
+                <TableCell>{translate('Ayrıntı')}</TableCell>
+                <TableCell align="right">{translate('İşlemler|eylem')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -560,7 +563,7 @@ function StaffPins({ branchId, branchName, narrow }: { branchId: string; branchN
                     {pinState(p)}
                     {p.locked && (
                       <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5 }}>
-                        PIN'i yenileyince kilit açılır.
+                        {translate('PIN\'i yenileyince kilit açılır.')}
                       </Typography>
                     )}
                   </TableCell>
@@ -574,11 +577,11 @@ function StaffPins({ branchId, branchName, narrow }: { branchId: string; branchN
       )}
       {setting && (
         <PinDialog
-          title={`${setting.name}: ${setting.hasPin ? "PIN'i yenile" : 'PIN belirle'}`}
+          title={`${setting.name}: ${setting.hasPin ? translate('PIN\'i yenile') : translate('PIN belirle')}`}
           intro={
             setting.locked
-              ? "Bu kişinin PIN'i çok fazla hatalı deneme yüzünden kilitli. Yeni PIN kaydedilince kilit açılır."
-              : "Yeni PIN'i kişiye kendiniz iletin. PIN değişince kişinin terminallerdeki açık oturumları kapanır."
+              ? translate('Bu kişinin PIN\'i çok fazla hatalı deneme yüzünden kilitli. Yeni PIN kaydedilince kilit açılır.')
+              : translate('Yeni PIN\'i kişiye kendiniz iletin. PIN değişince kişinin terminallerdeki açık oturumları kapanır.')
           }
           busy={setPin.isPending}
           error={setPin.error}
@@ -588,7 +591,7 @@ function StaffPins({ branchId, branchName, narrow }: { branchId: string; branchN
               { id: setting.membershipId, pin },
               {
                 onSuccess: () => {
-                  setDone(`${setting.name} için PIN kaydedildi.`);
+                  setDone(translate('{name} için PIN kaydedildi.', { name: setting.name }));
                   setSetting(null);
                 },
               },
@@ -598,9 +601,9 @@ function StaffPins({ branchId, branchName, narrow }: { branchId: string; branchN
       )}
       <ConfirmDialog
         open={!!clearing}
-        title="PIN'i kaldır"
-        text={clearing ? `${clearing.name} kişisinin PIN'i kaldırılsın mı? Yeni PIN belirlenene kadar terminalde satış yapamaz.` : ''}
-        confirmLabel="PIN'i kaldır"
+        title={translate('PIN\'i kaldır')}
+        text={clearing ? translate('{name} kişisinin PIN\'i kaldırılsın mı? Yeni PIN belirlenene kadar terminalde satış yapamaz.', { name: clearing.name }) : ''}
+        confirmLabel={translate('PIN\'i kaldır')}
         danger
         busy={clear.isPending}
         error={clear.error}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorText } from '../../../components/common';
 import type { Client } from './types';
+import { CustomFeedback, useGuestForm } from './GuestFeedbackForm';
 
 export type Receipt = { id: string; number: string; status: string };
 const stages: Record<string, string> = {
@@ -42,7 +43,8 @@ export function Tracking({ receipt, api, session, reset }: { receipt: Receipt; a
   </section>;
 }
 
-export function Feedback({ api, session }: { api: Client; session: string }) {
+export function Feedback({ api, session, lang }: { api: Client; session: string; lang?: string }) {
+  const form = useGuestForm(api); // qr2: etkin özel form varsa onu göster
   const [sent, done] = useState(false);
   const [stars, rate] = useState(0);
   const [mood, setMood] = useState('');
@@ -50,6 +52,7 @@ export function Feedback({ api, session }: { api: Client; session: string }) {
   const [comment, write] = useState('');
   const [error, fail] = useState('');
   const [busy, wait] = useState(false);
+  if (form) return <CustomFeedback form={form} api={api} session={session} lang={lang} />;
   if (sent) return <p role="status">Görüşünüz için teşekkür ederiz.</p>;
   return <details className="card"><summary>Geri bildirim ver</summary>
     <div className="stack">

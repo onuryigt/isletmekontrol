@@ -17,7 +17,7 @@ import { useUrlFilters } from '../../../components/table/useUrlFilters';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { isDay, presetRange } from '../../../lib/dateRange';
-import { fmtDateTime, fmtMoney } from '../../../lib/format';
+import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
 import {
   APPROVAL_ACTION_OPTIONS,
   APPROVAL_STATUS_LABEL,
@@ -32,6 +32,7 @@ import {
 import { APPROVAL_REASON_TEXT } from '../../../lib/posOps';
 import { channels } from '../../pos/approvals';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
+import { t as translate } from '../../../i18n';
 
 /** Sunucu 93 günden uzun aralığı kabul etmez. */
 const MAX_DAYS = 93;
@@ -73,7 +74,7 @@ export function PosApprovalsPage() {
   const personOptions = [...people.entries()].sort((a, b) => a[1].localeCompare(b[1], 'tr'));
   const personSelect = (label: string, key: 'isteyen' | 'onaylayan') => (
     <TextField select size="small" label={label} value={people.has(values[key]) || !values[key] ? values[key] : ''} onChange={(e) => set({ [key]: e.target.value })} sx={{ minWidth: 180 }}>
-      <MenuItem value="">Herkes</MenuItem>
+      <MenuItem value="">{translate('Herkes')}</MenuItem>
       {personOptions.map(([id, name]) => (
         <MenuItem key={id} value={id}>
           {name}
@@ -85,18 +86,18 @@ export function PosApprovalsPage() {
   return (
     <>
       <PageHeader
-        title="Onay geçmişi"
-        subtitle="Yerinde veya uzaktan onaylanıp uygulanan işlemler ve hatalı PIN denemeleri."
+        title={translate('Onay geçmişi')}
+        subtitle={translate('Yerinde veya uzaktan onaylanıp uygulanan işlemler ve hatalı PIN denemeleri.')}
       />
       {!businessId ? (
         <NoUnits />
       ) : (
         <>
           <Alert severity="info" icon={false} sx={{ mb: 2 }}>
-            <Typography sx={{ fontSize: 13.5 }}>Bekleyen uzaktan onay taleplerini Onay talepleri sayfasında inceleyebilirsiniz.</Typography>
+            <Typography sx={{ fontSize: 13.5 }}>{translate('Bekleyen uzaktan onay taleplerini Onay talepleri sayfasında inceleyebilirsiniz.')}</Typography>
           </Alert>
           <SectionCard>
-            <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap flexWrap="wrap" component="form" aria-label="Onay süzgeçleri" onSubmit={(e) => e.preventDefault()}>
+            <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap flexWrap="wrap" component="form" aria-label={translate('Onay süzgeçleri')} data-tour="f-onay-gecmis-suzgec" onSubmit={(e) => e.preventDefault()}>
               <BusinessPicker
                 businesses={units.businesses}
                 value={businessId}
@@ -107,8 +108,8 @@ export function PosApprovalsPage() {
               />
               <DateRangeField value={{ from: values.bas, to: values.bit }} onChange={(r) => set({ bas: r.from, bit: r.to })} maxDays={MAX_DAYS} />
               {branches.length > 1 && (
-                <TextField select size="small" label="Şube" value={branchId ?? ''} onChange={(e) => set({ sube: e.target.value })} sx={{ minWidth: 180 }}>
-                  <MenuItem value="">Bütün şubeler</MenuItem>
+                <TextField select size="small" label={translate('Şube')} value={branchId ?? ''} onChange={(e) => set({ sube: e.target.value })} sx={{ minWidth: 180 }}>
+                  <MenuItem value="">{translate('Bütün şubeler')}</MenuItem>
                   {branches.map((b) => (
                     <MenuItem key={b.id} value={b.id}>
                       {b.name}
@@ -116,49 +117,49 @@ export function PosApprovalsPage() {
                   ))}
                 </TextField>
               )}
-              <TextField select size="small" label="Durum" value={values.durum} onChange={(e) => set({ durum: e.target.value })} sx={{ minWidth: 160 }}>
-                <MenuItem value="">Hepsi</MenuItem>
+              <TextField select size="small" label={translate('Durum')} value={values.durum} onChange={(e) => set({ durum: e.target.value })} sx={{ minWidth: 160 }}>
+                <MenuItem value="">{translate('Hepsi')}</MenuItem>
                 {STATUSES.map((s) => (
                   <MenuItem key={s} value={s}>
-                    {APPROVAL_STATUS_LABEL[s]}
+                    {translate(APPROVAL_STATUS_LABEL[s])}
                   </MenuItem>
                 ))}
               </TextField>
-              <TextField select size="small" label="İşlem" value={values.islem} onChange={(e) => set({ islem: e.target.value })} sx={{ minWidth: 180 }}>
-                <MenuItem value="">Hepsi</MenuItem>
+              <TextField select size="small" label={translate('İşlem|olay')} value={values.islem} onChange={(e) => set({ islem: e.target.value })} sx={{ minWidth: 180 }}>
+                <MenuItem value="">{translate('Hepsi')}</MenuItem>
                 {APPROVAL_ACTION_OPTIONS.map((o) => (
                   <MenuItem key={o.value} value={o.value}>
                     {o.label}
                   </MenuItem>
                 ))}
               </TextField>
-              {personSelect('İsteyen', 'isteyen')}
+              {personSelect(translate('İsteyen'), 'isteyen')}
               {personSelect('Onaylayan', 'onaylayan')}
               {active > 0 && (
                 <Button onClick={reset} sx={{ minHeight: 44 }}>
-                  Süzgeçleri temizle ({active})
+                  {translate('Süzgeçleri temizle ({adet})', { adet: active })}
                 </Button>
               )}
             </Stack>
           </SectionCard>
           <Box sx={{ mt: 2 }} aria-busy={q.isFetching}>
             {values.bas > values.bit ? (
-              <Alert severity="warning">Başlangıç günü bitişten sonra olamaz.</Alert>
+              <Alert severity="warning">{translate('Başlangıç günü bitişten sonra olamaz.')}</Alert>
             ) : q.isError && !pages.length ? (
               <ErrorAlert error={q.error} onRetry={() => void q.refetch()} />
             ) : !summary ? (
-              <Loading label="Onay geçmişi yükleniyor" />
+              <Loading label={translate('Onay geçmişi yükleniyor')} />
             ) : (
               <Stack spacing={2}>
                 <SummaryCards summary={summary} />
-                <SectionCard title="Onaylar" subtitle={`${summary.total.toLocaleString('tr-TR')} kayıt, en yeniden eskiye. Ayrıntı için satırı açın.`}>
+                <SectionCard title={translate('Onaylar')} subtitle={translate('{adet} kayıt, en yeniden eskiye. Ayrıntı için satırı açın.', { adet: fmtNumber(summary.total) })}>
                   {items.length === 0 ? (
                     <EmptyState
-                      title="Bu aralıkta onay yok"
-                      text={active > 0 ? 'Süzgeçlere uyan onay bulunmadı. Süzgeçleri değiştirin ya da temizleyin.' : 'Seçilen tarihlerde satış ekranında yönetici onayı istenmemiş.'}
+                      title={translate('Bu aralıkta onay yok')}
+                      text={active > 0 ? translate('Süzgeçlere uyan onay bulunmadı. Süzgeçleri değiştirin ya da temizleyin.') : translate('Seçilen tarihlerde satış ekranında yönetici onayı istenmemiş.')}
                     />
                   ) : (
-                    <Stack component="ul" spacing={1} aria-label="Onay kayıtları" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+                    <Stack component="ul" spacing={1} aria-label={translate('Onay kayıtları')} data-tour="f-onay-gecmis-liste" sx={{ listStyle: 'none', p: 0, m: 0 }}>
                       {items.map((it) => (
                         <ApprovalRow key={it.id} it={it} />
                       ))}
@@ -168,7 +169,7 @@ export function PosApprovalsPage() {
                   {q.hasNextPage && (
                     <Box sx={{ mt: 2, textAlign: 'center' }}>
                       <Button variant="outlined" onClick={() => void q.fetchNextPage()} disabled={q.isFetchingNextPage} sx={{ minHeight: 44, minWidth: 160 }}>
-                        {q.isFetchingNextPage ? 'Yükleniyor…' : 'Daha fazla'}
+                        {q.isFetchingNextPage ? translate('Yükleniyor…') : translate('Daha fazla')}
                       </Button>
                     </Box>
                   )}
@@ -189,33 +190,33 @@ function SummaryCards({ summary }: { summary: ApprovalSummary }) {
   const maxAction = Math.max(1, ...summary.byAction.map((a) => a.count));
   return (
     <>
-      {summary.truncated && <Alert severity="warning">Bu aralıkta çok kayıt var; özet ilk 20.000 kayıttan hesaplandı. Tarih aralığını daraltın.</Alert>}
-      <Grid container spacing={1.5}>
+      {summary.truncated && <Alert severity="warning">{translate('Bu aralıkta çok kayıt var; özet ilk 20.000 kayıttan hesaplandı. Tarih aralığını daraltın.')}</Alert>}
+      <Grid container spacing={1.5} data-tour="f-onay-gecmis-ozet">
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Toplam" value={summary.total.toLocaleString('tr-TR')} />
+          <StatTile label={translate('Toplam')} value={fmtNumber(summary.total)} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Onaylanan" value={summary.approved.toLocaleString('tr-TR')} />
+          <StatTile label={translate('Onaylanan')} value={fmtNumber(summary.approved)} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Hatalı PIN" value={summary.pinFailed.toLocaleString('tr-TR')} trend={summary.pinFailed ? 'bad' : 'neutral'} note={summary.pinFailed ? 'incelemeniz önerilir' : undefined} />
+          <StatTile label={translate('Hatalı PIN')} value={fmtNumber(summary.pinFailed)} trend={summary.pinFailed ? 'bad' : 'neutral'} note={summary.pinFailed ? translate('incelemeniz önerilir') : undefined} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile
-            label="Medyan karar süresi"
+            label={translate('Medyan karar süresi')}
             value={decisionText(summary.medianDecisionSeconds)}
-            note={summary.decisionSamples ? `${summary.decisionSamples.toLocaleString('tr-TR')} onaydan` : 'ölçülmüş süre yok'}
+            note={summary.decisionSamples ? translate('{adet} onaydan', { adet: fmtNumber(summary.decisionSamples) }) : translate('ölçülmüş süre yok')}
           />
         </Grid>
       </Grid>
       <Grid container spacing={1.5}>
         <Grid size={{ xs: 12, md: 6 }}>
-          <Card variant="outlined" component="section" aria-label="En çok onaylayanlar" sx={{ p: 2, height: '100%' }}>
+          <Card variant="outlined" component="section" aria-label={translate('En çok onaylayanlar')} sx={{ p: 2, height: '100%' }}>
             <Typography fontWeight={700} sx={{ mb: 1 }}>
-              En çok onaylayanlar
+              {translate('En çok onaylayanlar')}
             </Typography>
             {summary.topApprovers.length === 0 ? (
-              <Typography sx={{ fontSize: 13.5, color: ds.ink3 }}>Onaylanan işlem yok.</Typography>
+              <Typography sx={{ fontSize: 13.5, color: ds.ink3 }}>{translate('Onaylanan işlem yok.')}</Typography>
             ) : (
               <Box component="ol" sx={{ m: 0, pl: 2.5, display: 'grid', gap: 0.5 }}>
                 {summary.topApprovers.map((a) => (
@@ -223,7 +224,7 @@ function SummaryCards({ summary }: { summary: ApprovalSummary }) {
                     <Stack direction="row" justifyContent="space-between" spacing={1}>
                       <span>{a.name}</span>
                       <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums', color: ds.ink2 }}>
-                        {a.count.toLocaleString('tr-TR')} onay
+                        {translate('{adet} onay', { adet: fmtNumber(a.count) })}
                       </Box>
                     </Stack>
                   </Box>
@@ -233,12 +234,12 @@ function SummaryCards({ summary }: { summary: ApprovalSummary }) {
           </Card>
         </Grid>
         <Grid size={{ xs: 12, md: 6 }}>
-          <Card variant="outlined" component="section" aria-label="İşlem türüne dağılım" sx={{ p: 2, height: '100%' }}>
+          <Card variant="outlined" component="section" aria-label={translate('İşlem türüne dağılım')} sx={{ p: 2, height: '100%' }}>
             <Typography fontWeight={700} sx={{ mb: 1 }}>
-              İşlem türüne dağılım
+              {translate('İşlem türüne dağılım')}
             </Typography>
             {summary.byAction.length === 0 ? (
-              <Typography sx={{ fontSize: 13.5, color: ds.ink3 }}>Kayıt yok.</Typography>
+              <Typography sx={{ fontSize: 13.5, color: ds.ink3 }}>{translate('Kayıt yok.')}</Typography>
             ) : (
               <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: 'minmax(90px, auto) 1fr auto', columnGap: 1.5, rowGap: 0.75, alignItems: 'center' }}>
                 {summary.byAction.map((a) => (
@@ -250,7 +251,7 @@ function SummaryCards({ summary }: { summary: ApprovalSummary }) {
                       <Box sx={{ height: 1, width: `${(a.count / maxAction) * 100}%`, bgcolor: ds.accent }} />
                     </Box>
                     <Box component="dd" sx={{ m: 0, fontSize: 13.5, fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>
-                      {a.count.toLocaleString('tr-TR')}
+                      {fmtNumber(a.count)}
                     </Box>
                   </Box>
                 ))}
@@ -276,7 +277,7 @@ function ApprovalRow({ it }: { it: ApprovalItem }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const failed = it.status === 'PIN_FAILED';
-  const who = `${it.requester.name ?? 'Bilinmeyen'} → ${it.approver?.name ?? '—'}`;
+  const who = `${it.requester.name ?? translate('Bilinmeyen')} → ${it.approver?.name ?? '—'}`;
   return (
     <Card component="li" variant="outlined" aria-label={`${it.actionLabel}, ${fmtDateTime(it.at)}`} sx={{ borderColor: it.flags.length ? ds.crit : undefined }}>
       <Box
@@ -302,9 +303,9 @@ function ApprovalRow({ it }: { it: ApprovalItem }) {
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
             <Typography fontWeight={700}>{it.actionLabel}</Typography>
-            <StatusBadge status={failed ? 'critical' : 'ontrack'} label={APPROVAL_STATUS_LABEL[it.status] ?? it.status} />
-            {it.method === 'REMOTE' && <Typography variant="caption">Uzaktan · {channels[it.decidedVia ?? ''] ?? 'Onay'}</Typography>}
-            {it.flags.length > 0 && <StatusBadge status="critical" label={`${it.flags.length} işaret`} />}
+            <StatusBadge status={failed ? 'critical' : 'ontrack'} label={APPROVAL_STATUS_LABEL[it.status] ? translate(APPROVAL_STATUS_LABEL[it.status]) : it.status} />
+            {it.method === 'REMOTE' && <Typography variant="caption">{translate('Uzaktan · {kanal}', { kanal: translate(channels[it.decidedVia ?? ''] ?? 'Onay') })}</Typography>}
+            {it.flags.length > 0 && <StatusBadge status="critical" label={translate('{adet} işaret', { adet: it.flags.length })} />}
           </Stack>
           <Typography variant="body2" sx={{ color: ds.ink2, mt: 0.25 }}>
             {fmtDateTime(it.at)} · {ticketText(it)} · {who}
@@ -322,7 +323,7 @@ function ApprovalRow({ it }: { it: ApprovalItem }) {
         {open ? <ExpandLessIcon aria-hidden /> : <ExpandMoreIcon aria-hidden />}
       </Box>
       <Collapse in={open} unmountOnExit>
-        <Box id={panelId} role="region" aria-label={`${it.actionLabel} bağlamı`} sx={{ px: 1.5, pb: 1.5, borderTop: `1px solid ${ds.line}`, pt: 1.5 }}>
+        <Box id={panelId} role="region" aria-label={translate('{actionLabel} bağlamı', { actionLabel: it.actionLabel })} sx={{ px: 1.5, pb: 1.5, borderTop: `1px solid ${ds.line}`, pt: 1.5 }}>
           <ContextCard it={it} />
         </Box>
       </Collapse>
@@ -339,30 +340,30 @@ function ContextCard({ it }: { it: ApprovalItem }) {
     <Grid container spacing={2}>
       <Grid size={{ xs: 12, md: 6 }}>
         <Typography component="h3" sx={{ fontWeight: 700, fontSize: 14, mb: 0.5 }}>
-          Adisyon
+          {translate('Adisyon')}
         </Typography>
         {it.ticket ? (
           <Typography variant="body2">
             {ticketText(it)}
-            {it.ticket.lineCount != null ? ` · ${it.ticket.lineCount} kalem` : ''}
-            {it.ticket.total != null ? ` · şimdiki toplam ${fmtMoney(it.ticket.total)}` : ''}
+            {it.ticket.lineCount != null ? translate(' · {adet} kalem', { adet: it.ticket.lineCount }) : ''}
+            {it.ticket.total != null ? translate(' · şimdiki toplam {tutar}', { tutar: fmtMoney(it.ticket.total) }) : ''}
           </Typography>
         ) : (
           <Typography variant="body2" color="text.secondary">
-            Adisyon bilgisi yok.
+            {translate('Adisyon bilgisi yok.')}
           </Typography>
         )}
         {it.snapshot?.ticketTotal != null && (
           <Typography variant="body2" color="text.secondary">
-            Onay anındaki toplam: {fmtMoney(it.snapshot.ticketTotal)}
+            {translate('Onay anındaki toplam: {tutar}', { tutar: fmtMoney(it.snapshot.ticketTotal) })}
           </Typography>
         )}
         {lines.length > 0 && (
-          <Box component="ul" aria-label="Onay anındaki kalemler" sx={{ m: 0, mt: 1, p: 0, listStyle: 'none', display: 'grid', gap: 0.25 }}>
+          <Box component="ul" aria-label={translate('Onay anındaki kalemler')} sx={{ m: 0, mt: 1, p: 0, listStyle: 'none', display: 'grid', gap: 0.25 }}>
             {lines.map((l) => (
               <Box component="li" key={l.lineId} sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, fontSize: 13.5 }}>
                 <span>
-                  {l.quantity.toLocaleString('tr-TR')} × {l.name}
+                  {fmtNumber(l.quantity)} × {l.name}
                   {l.treat ? ' (ikram)' : ''}
                 </span>
                 <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums', color: ds.ink2 }}>
@@ -373,22 +374,22 @@ function ContextCard({ it }: { it: ApprovalItem }) {
           </Box>
         )}
         <Typography variant="body2" sx={{ mt: 1, color: ds.ink2 }}>
-          {reasons ? `Onay nedeni: ${reasons}.` : ''}
-          {it.terminalName ? ` Terminal: ${it.terminalName}.` : ''}
+          {reasons ? translate('Onay nedeni: {neden}.', { neden: reasons }) : ''}
+          {it.terminalName ? translate(' Terminal: {terminal}.', { terminal: it.terminalName }) : ''}
         </Typography>
       </Grid>
       <Grid size={{ xs: 12, md: 6 }}>
         <Typography component="h3" sx={{ fontWeight: 700, fontSize: 14, mb: 0.5 }}>
-          {it.requester.name ?? 'İsteyen'}: o günkü işlemleri
+          {translate('{kisi}: o günkü işlemleri', { kisi: it.requester.name ?? translate('İsteyen') })}
         </Typography>
-        <Box component="dl" aria-label="İsteyenin o günkü işlemleri" sx={{ m: 0, display: 'grid', gridTemplateColumns: 'auto auto 1fr', columnGap: 1.5, rowGap: 0.25, fontSize: 13.5 }}>
+        <Box component="dl" aria-label={translate('İsteyenin o günkü işlemleri')} sx={{ m: 0, display: 'grid', gridTemplateColumns: 'auto auto 1fr', columnGap: 1.5, rowGap: 0.25, fontSize: 13.5 }}>
           {kinds.map((k) => (
             <Box key={k} sx={{ display: 'contents' }}>
               <Box component="dt" sx={{ color: 'text.secondary' }}>
-                {DAY_KIND_LABEL[k]}
+                {translate(DAY_KIND_LABEL[k])}
               </Box>
               <Box component="dd" sx={{ m: 0, fontVariantNumeric: 'tabular-nums' }}>
-                {(it.requesterDay.counts[k] ?? 0).toLocaleString('tr-TR')} adet
+                {translate('{adet} adet', { adet: fmtNumber(it.requesterDay.counts[k] ?? 0) })}
               </Box>
               <Box component="dd" sx={{ m: 0, fontVariantNumeric: 'tabular-nums', color: ds.ink2 }}>
                 {fmtMoney(it.requesterDay.amounts[k] ?? 0)}
@@ -397,17 +398,17 @@ function ContextCard({ it }: { it: ApprovalItem }) {
           ))}
         </Box>
         <Typography component="h3" sx={{ fontWeight: 700, fontSize: 14, mt: 1.5, mb: 0.5 }}>
-          Şüpheli işaretleri
+          {translate('Şüpheli işaretleri')}
         </Typography>
         {it.flags.length ? (
-          <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap aria-label="Şüpheli işaretleri">
+          <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap aria-label={translate('Şüpheli işaretleri')}>
             {it.flags.map((f) => (
               <StatusBadge key={f.key} status="critical" label={f.label} />
             ))}
           </Stack>
         ) : (
           <Typography variant="body2" color="text.secondary">
-            İşaret yok.
+            {translate('İşaret yok.')}
           </Typography>
         )}
       </Grid>

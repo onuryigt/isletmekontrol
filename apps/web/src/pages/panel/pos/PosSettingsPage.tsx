@@ -36,8 +36,11 @@ import { useAccountMutation } from '../../../lib/queries';
 import { BusinessPicker, NoUnits, usePosBusiness } from './common';
 import { useLeaveGuard } from './leaveGuard';
 import { LegacyCustomers } from './LegacyCustomers';
+import { CatalogResetCard } from './CatalogReset';
 import { SettingsEditor } from './SettingsEditor';
 import { colorRulesProblem, effectiveOf, type Layer, overrideCount, PROFILE_PRESETS, sameLayer } from './settingsLayers';
+import { t } from '../../../i18n';
+import { mark, richText } from './richText';
 
 const fold = (s: string) => s.trim().toLocaleLowerCase('tr');
 
@@ -46,7 +49,7 @@ export function PosSettingsPage() {
   const { units, businessId, setBusinessId } = usePosBusiness(params.get('isletme') ?? '');
   const settings = usePosSettings(businessId);
   const [dirty, setDirty] = useState(false);
-  const leave = useLeaveGuard(dirty, 'İşletme ayarlarında kaydedilmemiş değişiklikler var. Çıkarsanız bu değişiklikler kaybolur.');
+  const leave = useLeaveGuard(dirty, t('İşletme ayarlarında kaydedilmemiş değişiklikler var. Çıkarsanız bu değişiklikler kaybolur.'));
 
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
@@ -54,7 +57,7 @@ export function PosSettingsPage() {
 
   return (
     <>
-      <PageHeader title="Ayarlar ve profiller" subtitle="Satış ekranının işletme geneli davranışı ve terminal profilleri (kasa, el terminali, mutfak ekranı)." />
+      <PageHeader title={t('Ayarlar ve profiller')} subtitle={t('Satış ekranının işletme geneli davranışı ve terminal profilleri (kasa, el terminali, mutfak ekranı).')} />
       {!businessId ? (
         <NoUnits />
       ) : (
@@ -65,19 +68,44 @@ export function PosSettingsPage() {
           {settings.isError ? (
             <ErrorAlert error={settings.error} />
           ) : !data ? (
-            <Loading label="Ayarlar yükleniyor" />
+            <Loading label={t('Ayarlar yükleniyor')} />
           ) : (
             <Stack spacing={3}>
               <BusinessSettings key={data.business.id} data={data} onDirtyChange={setDirty} />
+              <CoveredElsewhere />
               {data.offline && <OfflineCard key={`off-${data.business.id}`} data={data} offline={data.offline} />}
               <Profiles data={data} />
               <LegacyCustomers branches={units.branches.filter(b => b.businessId === businessId)} />
+              <CatalogResetCard businessId={businessId} />
             </Stack>
           )}
         </>
       )}
       {leave.dialog}
     </>
+  );
+}
+
+// ---- Başka yerde karşılanan ayarlar ----
+
+/** Ayrı anahtar beklenen ama bizde başka bir düzenle karşılanan ayarlar; arayan kişi nereye bakacağını bilsin. */
+export function CoveredElsewhere() {
+  return (
+    <Card variant="outlined" component="section" aria-labelledby="covered-elsewhere" sx={{ p: 2 }}>
+      <Typography id="covered-elsewhere" component="h2" fontWeight={700} sx={{ mb: 1 }}>{t('Burada anahtarı olmayan ayarlar')}</Typography>
+      <Stack component="ul" spacing={1} sx={{ m: 0, pl: 2.5 }}>
+        <li>
+          <Typography variant="body2"><strong>{t('Satışta stok düşümü:')}</strong>{' '}{t('stok tarafında açılıp kapanır; eksi stoka izin, iadede stoka dönüş ve başlangıç tarihiyle birlikte.')}{' '}
+            <RouterLink to="/panel/stok/satis-dusumu">{t('Satış düşümü ayarlarına git')}</RouterLink></Typography>
+        </li>
+        <li>
+          <Typography variant="body2"><strong>{t('POS cihazı kontrolü:')}</strong>{' '}{t('satış ekranı yalnız panelden eşlenmiş terminalde açılır; eşlenmemiş cihaz sipariş ve ödeme alamaz. Ayrıca kapatılamaz.')}</Typography>
+        </li>
+        <li>
+          <Typography variant="body2"><strong>{t('Personelin ücretsiz ekstra alması:')}</strong>{' '}{t('ücretsiz ekstra ancak ikram, indirim ya da fiyat düşürme olarak verilebilir; üçü de ayrı rol yetkisine, gerekiyorsa onaya ve açıklamaya bağlıdır (Kurallar ve onaylar). Ayrı bir anahtar gerekmez.')}</Typography>
+        </li>
+      </Stack>
+    </Card>
   );
 }
 
@@ -94,24 +122,24 @@ function BusinessSettings({ data, onDirtyChange }: { data: PosSettingsAdmin; onD
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   return (
     <SectionCard
-      title="İşletme geneli"
-      subtitle={`${data.business.name} işletmesinin bütün terminalleri. Profil ya da terminal kendi ayarını yapmadıkça bu değerler geçer.${data.updatedByName && data.updatedAt ? ` Son değişiklik: ${data.updatedByName}, ${fmtDateTime(data.updatedAt)}.` : ''}`}
+      title={t('İşletme geneli')}
+      subtitle={t('{isletme} işletmesinin bütün terminalleri. Profil ya da terminal kendi ayarını yapmadıkça bu değerler geçer.', { isletme: data.business.name }) + (data.updatedByName && data.updatedAt ? t(' Son değişiklik: {kisi}, {tarih}.', { kisi: data.updatedByName, tarih: fmtDateTime(data.updatedAt) }) : '')}
     >
       <ErrorAlert error={save.error} />
       {savedAt && !dirty && (
         <Typography role="status" sx={{ fontSize: 13, color: ds.good, mb: 1.5 }}>
-          Ayarlar kaydedildi. Terminaller birkaç saniye içinde yeni ayarı alır.
+          {t('Ayarlar kaydedildi. Terminaller birkaç saniye içinde yeni ayarı alır.')}
         </Typography>
       )}
       <SettingsEditor layer={layer} inherited={data.defaults} parent="default" keys={data.keys} onChange={setLayer} disabled={save.isPending} />
       <Stack direction="row" spacing={1} justifyContent="flex-end" alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 2, position: 'sticky', bottom: 0, py: 1.5, bgcolor: ds.surface, borderTop: `1px solid ${ds.line}` }}>
-        {dirty && <StatusBadge status="behind" label="Kaydedilmemiş değişiklik var" />}
+        {dirty && <StatusBadge status="behind" label={t('Kaydedilmemiş değişiklik var')} />}
         {problem && <Typography sx={{ fontSize: 13, color: ds.crit }}>{problem}</Typography>}
         <Button disabled={!dirty || save.isPending} onClick={() => setLayer(data.settings)}>
-          Vazgeç
+          {t('Vazgeç')}
         </Button>
         <Button variant="contained" disabled={!dirty || !!problem || save.isPending} onClick={() => save.mutate(layer, { onSuccess: (r) => { setLayer(r.settings); setSavedAt(new Date().toISOString()); } })}>
-          Ayarları kaydet
+          {t('Ayarları kaydet')}
         </Button>
       </Stack>
     </SectionCard>
@@ -132,41 +160,41 @@ function OfflineCard({ data, offline }: { data: PosSettingsAdmin; offline: Offli
   const minutesBad = !Number.isInteger(v.maxMinutes) || v.maxMinutes < 30 || v.maxMinutes > 720;
   const set = (patch: Partial<OfflineSettings>) => setV((x) => ({ ...x, ...patch }));
   return (
-    <SectionCard title="Çevrimdışı satış" subtitle="İnternet kesildiğinde terminallerin ne yapabileceği. Bütün terminallere geçer; kasa bağlantı gelince kuyruğu sunucuya gönderir.">
+    <SectionCard title={t('Çevrimdışı satış')} subtitle={t('İnternet kesildiğinde terminallerin ne yapabileceği. Bütün terminallere geçer; kasa bağlantı gelince kuyruğu sunucuya gönderir.')}>
       <ErrorAlert error={save.error} />
       {savedAt && !dirty && (
         <Typography role="status" sx={{ fontSize: 13, color: ds.good, mb: 1.5 }}>
-          Çevrimdışı ayarı kaydedildi.
+          {t('Çevrimdışı ayarı kaydedildi.')}
         </Typography>
       )}
       <Stack spacing={1.5}>
-        <FormControlLabel control={<Switch checked={v.enabled} onChange={(e) => set({ enabled: e.target.checked })} />} label="Kesikken satışa devam edilsin (adisyon açma, ürün ekleme)" />
+        <FormControlLabel control={<Switch checked={v.enabled} onChange={(e) => set({ enabled: e.target.checked })} />} label={t('Kesikken satışa devam edilsin (adisyon açma, ürün ekleme)')} />
         <TextField
           size="small"
           type="number"
-          label="En uzun kesinti (dakika)"
+          label={t('En uzun kesinti (dakika)')}
           value={Number.isFinite(v.maxMinutes) ? v.maxMinutes : ''}
           onChange={(e) => set({ maxMinutes: Number.parseInt(e.target.value, 10) })}
           error={minutesBad}
-          helperText={minutesBad ? '30 ile 720 dakika arasında olmalı.' : 'Bu süreden uzun kesintide terminal yeni işlem almaz.'}
+          helperText={minutesBad ? t('30 ile 720 dakika arasında olmalı.') : t('Bu süreden uzun kesintide terminal yeni işlem almaz.')}
           disabled={!v.enabled}
           sx={{ maxWidth: 260 }}
           slotProps={{ htmlInput: { min: 30, max: 720, step: 10, inputMode: 'numeric' } }}
         />
-        <FormControlLabel disabled={!v.enabled} control={<Switch checked={v.allowCash} onChange={(e) => set({ allowCash: e.target.checked })} />} label="Kesikken nakit ödeme alınsın (para üstü cihazda; adisyon kuyrukta kapanır)" />
-        <FormControlLabel disabled={!v.enabled} control={<Switch checked={!!v.cardLater} onChange={(e) => set({ cardLater: e.target.checked })} />} label={'Kesikken kart "sonra eşle" alınsın (bağımsız ödeme cihazından çekilir; panelde eşlenir)'} />
-        <TextField select size="small" label="Bağlantı gelince mutfağa gönderme" value={v.kitchenOnSync ?? 'ASK'} onChange={(e) => set({ kitchenOnSync: e.target.value as 'AUTO' | 'ASK' })} disabled={!v.enabled} sx={{ maxWidth: 360 }}>
-          <MenuItem value="ASK">Kasiyere sor</MenuItem>
-          <MenuItem value="AUTO">Kendiliğinden gönder</MenuItem>
+        <FormControlLabel disabled={!v.enabled} control={<Switch checked={v.allowCash} onChange={(e) => set({ allowCash: e.target.checked })} />} label={t('Kesikken nakit ödeme alınsın (para üstü cihazda; adisyon kuyrukta kapanır)')} />
+        <FormControlLabel disabled={!v.enabled} control={<Switch checked={!!v.cardLater} onChange={(e) => set({ cardLater: e.target.checked })} />} label={t('Kesikken kart "sonra eşle" alınsın (bağımsız ödeme cihazından çekilir; panelde eşlenir)')} />
+        <TextField select size="small" label={t('Bağlantı gelince mutfağa gönderme')} value={v.kitchenOnSync ?? 'ASK'} onChange={(e) => set({ kitchenOnSync: e.target.value as 'AUTO' | 'ASK' })} disabled={!v.enabled} sx={{ maxWidth: 360 }}>
+          <MenuItem value="ASK">{t('Kasiyere sor')}</MenuItem>
+          <MenuItem value="AUTO">{t('Kendiliğinden gönder')}</MenuItem>
         </TextField>
       </Stack>
       <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap justifyContent="flex-end" alignItems="center" sx={{ mt: 2 }}>
-        {dirty && <StatusBadge status="behind" label="Kaydedilmemiş değişiklik var" />}
+        {dirty && <StatusBadge status="behind" label={t('Kaydedilmemiş değişiklik var')} />}
         <Button disabled={!dirty || save.isPending} onClick={() => setV(base)}>
-          Vazgeç
+          {t('Vazgeç')}
         </Button>
         <Button variant="contained" disabled={!dirty || minutesBad || save.isPending} onClick={() => save.mutate(v, { onSuccess: (r) => { if (r.offline) setV({ ...OFFLINE_FALLBACK, ...r.offline }); setSavedAt(new Date().toISOString()); } })}>
-          Çevrimdışı ayarını kaydet
+          {t('Çevrimdışı ayarını kaydet')}
         </Button>
       </Stack>
     </SectionCard>
@@ -190,17 +218,17 @@ function Profiles({ data }: { data: PosSettingsAdmin }) {
   const list = showArchived ? archived : live;
   return (
     <SectionCard
-      title="Terminal profilleri"
-      subtitle="Profil, terminalin rolünü ve işletmeden farklı ayarlarını taşır. Terminale profil Terminaller sayfasında atanır."
+      title={t('Terminal profilleri')}
+      subtitle={t('Profil, terminalin rolünü ve işletmeden farklı ayarlarını taşır. Terminale profil Terminaller sayfasında atanır.')}
       action={
         <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setEditing({ profile: null })}>
-          Profil ekle
+          {t('Profil ekle')}
         </Button>
       }
     >
       <ErrorAlert error={create.error ?? (archiving ? null : archive.error)} />
-      <Box sx={{ mb: 2 }}>
-        <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 0.75 }}>Hazır profiller</Typography>
+      <Box data-tour="pos-ayar-hazir-profil" sx={{ mb: 2 }}>
+        <Typography sx={{ fontSize: 13, fontWeight: 600, mb: 0.75 }}>{t('Hazır profiller')}</Typography>
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
           {PROFILE_PRESETS.map((p) => {
             const exists = taken.has(fold(p.name));
@@ -210,8 +238,8 @@ function Profiles({ data }: { data: PosSettingsAdmin }) {
                 variant="outlined"
                 size="small"
                 disabled={exists || create.isPending}
-                title={p.hint}
-                aria-label={exists ? `${p.name} profili zaten var` : `Hazır profil ekle: ${p.name}`}
+                title={t(p.hint)}
+                aria-label={exists ? t('{name} profili zaten var', { name: p.name }) : t('Hazır profil ekle: {name}', { name: p.name })}
                 onClick={() => create.mutate({ businessId: data.business.id, name: p.name, role: p.role, settings: p.settings })}
               >
                 {p.name}
@@ -224,42 +252,42 @@ function Profiles({ data }: { data: PosSettingsAdmin }) {
         </Stack>
       </Box>
       {archived.length > 0 && (
-        <FormControlLabel control={<Switch checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />} label={`Arşivdekileri göster (${archived.length})`} sx={{ mb: 1 }} />
+        <FormControlLabel control={<Switch checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />} label={t('Arşivdekileri göster ({n})', { n: archived.length })} sx={{ mb: 1 }} />
       )}
       {list.length === 0 ? (
         <EmptyState
-          title={showArchived ? 'Arşivde profil yok' : 'Henüz profil yok'}
-          text={showArchived ? undefined : 'Profilsiz terminaller kasa olarak çalışır ve işletme ayarlarını kullanır. Garson el terminali ya da mutfak ekranı için yukarıdaki hazır profillerden birini ekleyin.'}
+          title={showArchived ? t('Arşivde profil yok') : t('Henüz profil yok')}
+          text={showArchived ? undefined : t('Profilsiz terminaller kasa olarak çalışır ve işletme ayarlarını kullanır. Garson el terminali ya da mutfak ekranı için yukarıdaki hazır profillerden birini ekleyin.')}
         />
       ) : (
-        <Stack component="ul" spacing={1.5} aria-label={showArchived ? 'Arşivdeki profiller' : 'Profiller'} sx={{ listStyle: 'none', p: 0, m: 0 }}>
+        <Stack component="ul" spacing={1.5} aria-label={showArchived ? t('Arşivdeki profiller') : t('Profiller')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
           {list.map((p) => (
-            <Card key={p.id} component="li" variant="outlined" aria-label={`Profil ${p.name}`} sx={{ p: 1.5 }}>
+            <Card key={p.id} component="li" variant="outlined" aria-label={t('Profil {name}', { name: p.name })} sx={{ p: 1.5 }}>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ sm: 'center' }}>
                 <Box sx={{ minWidth: 0 }}>
                   <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                     <Typography fontWeight={700}>{p.name}</Typography>
-                    <StatusBadge status="ontrack" label={ROLE_LABEL[p.role]} />
+                    <StatusBadge status="ontrack" label={t(ROLE_LABEL[p.role])} />
                   </Stack>
                   <Typography variant="body2" color="text.secondary">
-                    {ROLE_HINT[p.role]}
+                    {t(ROLE_HINT[p.role])}
                   </Typography>
                   <Typography variant="body2" sx={{ color: ds.ink3, fontVariantNumeric: 'tabular-nums' }}>
-                    {p.terminalCount ? `${p.terminalCount} terminalde` : 'Terminale atanmadı'} · {overrideCount(p.settings) ? `${overrideCount(p.settings)} ayar işletmeden farklı` : 'İşletme ayarlarını kullanır'}
+                    {p.terminalCount ? t('{n} terminalde', { n: p.terminalCount }) : t('Terminale atanmadı')} · {overrideCount(p.settings) ? t('{overrideCount} ayar işletmeden farklı', { overrideCount: overrideCount(p.settings) }) : t('İşletme ayarlarını kullanır')}
                   </Typography>
                 </Box>
                 <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
                   {p.archived ? (
-                    <Button size="small" disabled={archive.isPending} onClick={() => archive.mutate({ id: p.id, archived: false })} aria-label={`${p.name} profilini arşivden geri al`}>
-                      Geri al
+                    <Button size="small" disabled={archive.isPending} onClick={() => archive.mutate({ id: p.id, archived: false })} aria-label={t('{name} profilini arşivden geri al', { name: p.name })}>
+                      {t('Geri al|arşiv')}
                     </Button>
                   ) : (
                     <>
-                      <Button size="small" onClick={() => setEditing({ profile: p })} aria-label={`${p.name} profilini düzenle`}>
-                        Düzenle
+                      <Button size="small" onClick={() => setEditing({ profile: p })} aria-label={t('{name} profilini düzenle', { name: p.name })}>
+                        {t('Düzenle')}
                       </Button>
-                      <Button size="small" color="error" onClick={() => { archive.reset(); setArchiving(p); }} aria-label={`${p.name} profilini arşivle`}>
-                        Arşivle
+                      <Button size="small" color="error" onClick={() => { archive.reset(); setArchiving(p); }} aria-label={t('{name} profilini arşivle', { name: p.name })}>
+                        {t('Arşivle')}
                       </Button>
                     </>
                   )}
@@ -270,14 +298,14 @@ function Profiles({ data }: { data: PosSettingsAdmin }) {
         </Stack>
       )}
       <Typography sx={{ fontSize: 12, color: ds.ink3, mt: 1.5 }}>
-        Terminale profil atamak ve terminale özel ayar yapmak için <Box component={RouterLink} to={POS_PATHS.terminals} sx={{ color: ds.accent }}>Terminaller</Box> sayfasına gidin.
+        {richText(t('Terminale profil atamak ve terminale özel ayar yapmak için {sayfa} sayfasına gidin.', { sayfa: mark('sayfa') }), { sayfa: <Box component={RouterLink} to={POS_PATHS.terminals} sx={{ color: ds.accent }}>{t('Terminaller')}</Box> })}
       </Typography>
       {editing && <ProfileDialog data={data} editing={editing} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!archiving}
-        title="Profili arşivle"
-        text={archiving ? `${archiving.name} profili arşivlensin mi? Kullanan terminal varsa önce o terminallerin profilini değiştirin.` : ''}
-        confirmLabel="Arşivle"
+        title={t('Profili arşivle')}
+        text={archiving ? t('{name} profili arşivlensin mi? Kullanan terminal varsa önce o terminallerin profilini değiştirin.', { name: archiving.name }) : ''}
+        confirmLabel={t('Arşivle')}
         danger
         busy={archive.isPending}
         error={archive.error}
@@ -309,16 +337,16 @@ function ProfileDialog({ data, editing, onClose }: { data: PosSettingsAdmin; edi
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth aria-labelledby="pos-profile-title" scroll="paper">
       <form onSubmit={submit} noValidate style={{ display: 'contents' }}>
-        <DialogTitle id="pos-profile-title">{p ? `${p.name} profili` : 'Profil ekle'}</DialogTitle>
+        <DialogTitle id="pos-profile-title">{p ? t('{ad} profili', { ad: p.name }) : t('Profil ekle')}</DialogTitle>
         <DialogContent dividers>
-          <DialogContentText sx={{ mb: 2 }}>Yalnız işletmeden farklı olmasını istediğiniz ayarları değiştirin; değiştirmedikleriniz işletme ayarını izler.</DialogContentText>
+          <DialogContentText sx={{ mb: 2 }}>{t('Yalnız işletmeden farklı olmasını istediğiniz ayarları değiştirin; değiştirmedikleriniz işletme ayarını izler.')}</DialogContentText>
           <Stack spacing={2}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField autoFocus label="Profil adı" value={name} onChange={(e) => setName(e.target.value)} required slotProps={{ htmlInput: { maxLength: 40 } }} sx={{ flex: 1 }} />
-              <TextField select label="Rol" value={role} onChange={(e) => setRole(e.target.value as TerminalRole)} helperText={ROLE_HINT[role]} sx={{ flex: 1.3 }}>
+              <TextField autoFocus label={t('Profil adı')} value={name} onChange={(e) => setName(e.target.value)} required slotProps={{ htmlInput: { maxLength: 40 } }} sx={{ flex: 1 }} />
+              <TextField select label={t('Rol')} value={role} onChange={(e) => setRole(e.target.value as TerminalRole)} helperText={t(ROLE_HINT[role])} sx={{ flex: 1.3 }}>
                 {TERMINAL_ROLES.map((r) => (
                   <MenuItem key={r} value={r}>
-                    {ROLE_LABEL[r]}
+                    {t(ROLE_LABEL[r])}
                   </MenuItem>
                 ))}
               </TextField>
@@ -328,10 +356,10 @@ function ProfileDialog({ data, editing, onClose }: { data: PosSettingsAdmin; edi
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Typography sx={{ flex: 1, fontSize: 13, color: 'text.secondary', px: 1 }}>{overrideCount(layer) ? `${overrideCount(layer)} ayar işletmeden farklı` : 'Bütün ayarlar işletmeden'}</Typography>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Typography sx={{ flex: 1, fontSize: 13, color: 'text.secondary', px: 1 }}>{overrideCount(layer) ? t('{overrideCount} ayar işletmeden farklı', { overrideCount: overrideCount(layer) }) : t('Bütün ayarlar işletmeden')}</Typography>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={!name.trim() || !!problem || unchanged || save.isPending}>
-            {p ? 'Profili kaydet' : 'Profili ekle'}
+            {p ? t('Profili kaydet') : t('Profili ekle')}
           </Button>
         </DialogActions>
       </form>

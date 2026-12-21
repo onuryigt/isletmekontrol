@@ -1,0 +1,346 @@
+/**
+ * Dış asistanın (MCP) yazma araçları: tanımlar, girdi şemaları ve girdi
+ * çözümleme. Saf modül; veritabanına dokunmaz.
+ *
+ * Kurallar:
+ *  - Araçlar yalnız bağlantıda "yazma" açıkken ve bağlantı sahibinin güncel
+ *    yetkisi yetiyorsa listelenir.
+ *  - Hiçbir araç kesinleşmiş kayıt üretmez: fatura ve tahsilat TASLAK olarak,
+ *    vardiya TASLAK planına yazılır; cari kart açma ve güncelleme panelde
+ *    onaylanana kadar yalnız ÖNERİ olarak bekler.
+ *  - Tutarlar TL (ondalıklı) alınır, kuruşa çevrilir.
+ */
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+
+import { CreateInvoiceDto, CreatePartyDto, UpdatePartyDto } from '../finance/ledger.dto';
+import { CreateShiftDraftDto } from '../workforce/shift-drafts.dto';
+
+export type WriteKind = 'INVOICE_DRAFT' | 'COLLECTION_DRAFT' | 'PARTY_CREATE' | 'PARTY_UPDATE' | 'SHIFT_DRAFT';
+
+export const WRITE_KIND_LABEL: Record<WriteKind, string> = {
+  INVOICE_DRAFT: 'Fatura taslağı',
+  COLLECTION_DRAFT: 'Tahsilat taslağı',
+  PARTY_CREATE: 'Cari kart açma',
+  PARTY_UPDATE: 'Cari kart güncelleme',
+  SHIFT_DRAFT: 'Vardiya taslağı',
+};
+
+export type WriteStatus = 'PENDING' | 'APPLIED' | 'REJECTED' | 'UNDONE' | 'FAILED';
+
+export const WRITE_STATUS_LABEL: Record<WriteStatus, string> = {
+  PENDING: 'Onay bekliyor',
+  APPLIED: 'Taslak yazıldı',
+  REJECTED: 'Reddedildi',
+  UNDONE: 'Geri alındı',
+  FAILED: 'Yazılamadı',
+};
+
+/** Yazma araçlarının dayandığı izinler (biri yeterli). */
+export const INVOICE_PERMS = ['INVOICE_CREATE'] as const;
+export const PARTY_PERMS = ['INVOICE_CREATE', 'FINANCE_MANAGE'] as const;
+export const SHIFT_PERMS = ['SHIFT_MANAGE'] as const;
+
+export interface WriteToolDef {
+  name: string;
+  title: string;
+  description: string;
+  /** Yazma türü; kimlik arama aracında null (salt okunur). */
+  kind: WriteKind | null;
+  /** Panelde onay bekler mi? */
+  needsApproval: boolean;
+  perms: readonly string[];
+  inputSchema: Record<string, unknown>;
+}
+
+const uuid = { type: 'string', format: 'uuid' };
+const day = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'YYYY-AA-GG' };
+const text = (max: number, description?: string) => ({ type: 'string', maxLength: max, ...(description ? { description } : {}) });
+const obj = (properties: Record<string, unknown>, required: string[]) => ({ type: 'object', properties, required, additionalProperties: false });
+
+const partyFields = {
+  isSupplier: { type: 'boolean' },
+  isCustomer: { type: 'boolean' },
+  contactName: text(80),
+  phone: text(30),
+  email: text(120),
+  address: text(300),
+  city: text(60),
+  taxOffice: text(80),
+  taxId: text(20, 'VKN (10 hane) ya da TCKN (11 hane)'),
+  iban: text(40),
+  paymentTermDays: { type: 'integer', minimum: 0, maximum: 365 },
+  note: text(1000),
+};
+
+export const WRITE_TOOLS: WriteToolDef[] = [
+  {
+    name: 'kayit_ara',
+    title: 'Şube, cari ya da personel kimliği bul',
+    description: 'Yazma araçlarına verilecek kimlikleri bulur. tur: "sube" (şube ve işletme kimlikleri), "cari" (ad ya da vergi numarasıyla), "personel" (adla). En çok 20 sonuç; yalnız yetkinizin gördüğü kayıtlar. Salt okunur.',
+    kind: null,
+    needsApproval: false,
+    perms: [...new Set([...INVOICE_PERMS, ...PARTY_PERMS, ...SHIFT_PERMS])],
+    inputSchema: obj({ tur: { type: 'string', enum: ['sube', 'cari', 'personel'] }, ara: text(60, 'Aranacak metin (isteğe bağlı)') }, ['tur']),
+  },
+  {
+    name: 'fatura_taslagi_yaz',
+    title: 'Fatura taslağı yaz',
+    description:
+      'Alış ya da satış faturasını TASLAK olarak kaydeder. Onaya gönderilmez, cari bakiyeyi ve stoğu etkilemez; panelde biri kontrol edip onaya gönderir. Tutarlar TL, KDV oranı yüzde.',
+    kind: 'INVOICE_DRAFT',
+    needsApproval: false,
+    perms: INVOICE_PERMS,
+    inputSchema: obj(
+      {
+        tur: { type: 'string', enum: ['alis', 'satis'] },
+        subeId: uuid,
+        cariId: { ...uuid, description: 'Cari kart kimliği (kayit_ara ile bulun)' },
+        belgeNo: text(60),
+        belgeTarihi: day,
+        vadeTarihi: day,
+        aciklama: text(500),
+        satirlar: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 100,
+          items: obj(
+            {
+              urun: text(160),
+              miktar: { type: 'number', exclusiveMinimum: 0 },
+              birim: text(20, 'ör. adet, kg, lt'),
+              birimFiyat: { type: 'number', minimum: 0, description: 'TL, KDV hariç' },
+              kdvOrani: { type: 'integer', minimum: 0, maximum: 100 },
+            },
+            ['urun', 'miktar', 'birim', 'birimFiyat', 'kdvOrani'],
+          ),
+        },
+      },
+      ['tur', 'subeId', 'belgeNo', 'belgeTarihi', 'satirlar'],
+    ),
+  },
+  {
+    name: 'tahsilat_taslagi_yaz',
+    title: 'Tahsilat taslağı yaz',
+    description: 'Müşteriden alınan ödemeyi TASLAK tahsilat olarak kaydeder. Onaylanana kadar cari bakiyeye ve kasaya yansımaz. Tutar TL.',
+    kind: 'COLLECTION_DRAFT',
+    needsApproval: false,
+    perms: INVOICE_PERMS,
+    inputSchema: obj(
+      {
+        subeId: uuid,
+        cariId: uuid,
+        tutar: { type: 'number', exclusiveMinimum: 0, description: 'TL' },
+        tarih: day,
+        odemeYontemi: { type: 'string', enum: ['nakit', 'kart', 'havale', 'diger'] },
+        aciklama: text(500),
+      },
+      ['subeId', 'cariId', 'tutar', 'tarih', 'odemeYontemi'],
+    ),
+  },
+  {
+    name: 'cari_kart_oner',
+    title: 'Yeni cari kart öner',
+    description: 'Yeni tedarikçi ya da müşteri kartı ÖNERİR. Kart, panelde yetkili biri onaylayınca açılır.',
+    kind: 'PARTY_CREATE',
+    needsApproval: true,
+    perms: PARTY_PERMS,
+    inputSchema: obj({ isletmeId: uuid, ad: text(120), ...partyFields }, ['isletmeId', 'ad']),
+  },
+  {
+    name: 'cari_kart_guncelleme_oner',
+    title: 'Cari kart güncellemesi öner',
+    description: 'Var olan cari kartta değişiklik ÖNERİR. Yalnız verilen alanlar değişir; panelde onaylanınca uygulanır ve geri alınabilir.',
+    kind: 'PARTY_UPDATE',
+    needsApproval: true,
+    perms: PARTY_PERMS,
+    inputSchema: obj({ cariId: uuid, ad: text(120), ...partyFields }, ['cariId']),
+  },
+  {
+    name: 'vardiya_taslagi_yaz',
+    title: 'Vardiya taslağı yaz',
+    description: 'Taslak vardiya planına bir vardiya ekler. Personele duyurulmaz; yönetici planı onaylayınca yayımlanır. Saatler ISO 8601 (ör. 2027-03-02T09:00:00+03:00).',
+    kind: 'SHIFT_DRAFT',
+    needsApproval: false,
+    perms: SHIFT_PERMS,
+    inputSchema: obj({ subeId: uuid, personelId: uuid, baslangic: text(40), bitis: text(40), not: text(200) }, ['subeId', 'personelId', 'baslangic', 'bitis']),
+  },
+];
+
+export const WRITE_TOOL_NAMES = new Set(WRITE_TOOLS.map((t) => t.name));
+
+export function writeTool(name: string): WriteToolDef | undefined {
+  return WRITE_TOOLS.find((t) => t.name === name);
+}
+
+/** Kişinin bu aracı kullanacak izni var mı? */
+export function canUseWriteTool(t: WriteToolDef, has: (perm: string) => boolean): boolean {
+  return t.perms.some((p) => has(p));
+}
+
+// ---------------------------------------------------------------------------
+// Girdi çözümleme
+// ---------------------------------------------------------------------------
+
+export class WriteInputError extends Error {}
+
+type Args = Record<string, unknown>;
+
+const str = (a: Args, k: string, required = false): string | undefined => {
+  const v = a[k];
+  if (v === undefined || v === null || v === '') {
+    if (required) throw new WriteInputError(`"${k}" alanı gerekli.`);
+    return undefined;
+  }
+  if (typeof v !== 'string') throw new WriteInputError(`"${k}" metin olmalı.`);
+  return v.trim();
+};
+
+const num = (a: Args, k: string, required = false): number | undefined => {
+  const v = a[k];
+  if (v === undefined || v === null || v === '') {
+    if (required) throw new WriteInputError(`"${k}" alanı gerekli.`);
+    return undefined;
+  }
+  const n = typeof v === 'string' ? Number(v.replace(',', '.')) : v;
+  if (typeof n !== 'number' || !Number.isFinite(n)) throw new WriteInputError(`"${k}" sayı olmalı.`);
+  return n;
+};
+
+/** TL → kuruş; en çok iki ondalık. */
+export function toKurus(tl: number, field: string): number {
+  if (!Number.isFinite(tl) || tl < 0) throw new WriteInputError(`"${field}" sıfır ya da artı bir tutar olmalı.`);
+  const k = Math.round(tl * 100);
+  if (Math.abs(k - tl * 100) > 1e-6 * Math.max(1, Math.abs(tl * 100))) throw new WriteInputError(`"${field}" en çok iki ondalık hane alır.`);
+  return k;
+}
+
+const allowedKeys = (a: Args, t: WriteToolDef) => {
+  const props = Object.keys(((t.inputSchema as { properties?: Args }).properties ?? {}) as Args);
+  const extra = Object.keys(a).filter((k) => !props.includes(k));
+  if (extra.length) throw new WriteInputError(`Tanınmayan alan: ${extra.join(', ')}.`);
+};
+
+export async function check<T extends object>(cls: new () => T, plain: Record<string, unknown>): Promise<T> {
+  const inst = plainToInstance(cls, plain);
+  const errors = await validate(inst, { whitelist: true, forbidNonWhitelisted: true });
+  if (errors.length) {
+    const msgs = errors.flatMap((e) => [...Object.values(e.constraints ?? {}), ...(e.children ?? []).flatMap((c) => (c.children ?? []).flatMap((cc) => Object.values(cc.constraints ?? {})))]);
+    throw new WriteInputError(`Girdi geçersiz: ${msgs.slice(0, 3).join(' ') || errors[0].property}`);
+  }
+  return inst;
+}
+
+const METHOD: Record<string, 'CASH' | 'CARD' | 'BANK_TRANSFER' | 'OTHER'> = { nakit: 'CASH', kart: 'CARD', havale: 'BANK_TRANSFER', diger: 'OTHER' };
+
+export const fmtTl = (k: number) => (k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' TL';
+
+export interface ParsedWrite {
+  kind: WriteKind;
+  /** Servise giden gövde (kuruşa çevrilmiş). */
+  payload: Record<string, unknown>;
+  /** Günlükte görünen kısa özet (kişisel veri içermez). */
+  summary: string;
+  /** Güncellemede hedef kart. */
+  targetId?: string;
+}
+
+function partyBody(a: Args) {
+  const body: Record<string, unknown> = {};
+  const map: Record<string, string> = { ad: 'name' };
+  for (const k of ['ad', ...Object.keys(partyFields)]) {
+    if (a[k] === undefined) continue;
+    body[map[k] ?? k] = a[k];
+  }
+  return body;
+}
+
+export async function parseWrite(t: WriteToolDef, raw: unknown): Promise<ParsedWrite> {
+  if (raw !== undefined && (typeof raw !== 'object' || raw === null || Array.isArray(raw))) throw new WriteInputError('Araç argümanları bir nesne olmalı.');
+  const a = (raw ?? {}) as Args;
+  allowedKeys(a, t);
+  switch (t.name) {
+    case 'fatura_taslagi_yaz': {
+      const tur = str(a, 'tur', true);
+      if (tur !== 'alis' && tur !== 'satis') throw new WriteInputError('"tur" alis ya da satis olmalı.');
+      const rows = a.satirlar;
+      if (!Array.isArray(rows) || !rows.length) throw new WriteInputError('En az bir satır gerekli.');
+      if (rows.length > 100) throw new WriteInputError('En çok 100 satır yazılabilir.');
+      const lines = rows.map((r, i) => {
+        if (typeof r !== 'object' || r === null || Array.isArray(r)) throw new WriteInputError(`${i + 1}. satır geçersiz.`);
+        const row = r as Args;
+        const extra = Object.keys(row).filter((k) => !['urun', 'miktar', 'birim', 'birimFiyat', 'kdvOrani'].includes(k));
+        if (extra.length) throw new WriteInputError(`${i + 1}. satırda tanınmayan alan: ${extra.join(', ')}.`);
+        return {
+          productName: str(row, 'urun', true),
+          quantity: num(row, 'miktar', true),
+          unit: str(row, 'birim', true),
+          unitPrice: toKurus(num(row, 'birimFiyat', true)!, 'birimFiyat'),
+          vatRate: num(row, 'kdvOrani', true),
+        };
+      });
+      const payload: Record<string, unknown> = {
+        branchId: str(a, 'subeId', true),
+        kind: tur === 'alis' ? 'PURCHASE' : 'SALES',
+        partyType: tur === 'alis' ? 'SUPPLIER' : 'CUSTOMER',
+        partyId: str(a, 'cariId') ?? null,
+        documentNo: str(a, 'belgeNo', true),
+        documentDate: str(a, 'belgeTarihi', true),
+        dueDate: str(a, 'vadeTarihi') ?? null,
+        description: str(a, 'aciklama') ?? null,
+        lines,
+      };
+      await check(CreateInvoiceDto, payload);
+      const net = lines.reduce((s, l) => s + Math.round((l.quantity as number) * (l.unitPrice as number)), 0);
+      return { kind: 'INVOICE_DRAFT', payload, summary: `${tur === 'alis' ? 'Alış' : 'Satış'} faturası taslağı, ${lines.length} satır, KDV hariç yaklaşık ${fmtTl(net)}` };
+    }
+    case 'tahsilat_taslagi_yaz': {
+      const yontem = str(a, 'odemeYontemi', true)!;
+      if (!METHOD[yontem]) throw new WriteInputError('"odemeYontemi" nakit, kart, havale ya da diger olmalı.');
+      const amount = toKurus(num(a, 'tutar', true)!, 'tutar');
+      if (amount < 1) throw new WriteInputError('"tutar" sıfırdan büyük olmalı.');
+      const payload: Record<string, unknown> = {
+        branchId: str(a, 'subeId', true),
+        kind: 'COLLECTION',
+        partyType: 'CUSTOMER',
+        partyId: str(a, 'cariId', true),
+        documentDate: str(a, 'tarih', true),
+        amount,
+        paymentMethod: METHOD[yontem],
+        description: str(a, 'aciklama') ?? null,
+      };
+      await check(CreateInvoiceDto, payload);
+      return { kind: 'COLLECTION_DRAFT', payload, summary: `Tahsilat taslağı, ${fmtTl(amount)}, ${yontem}` };
+    }
+    case 'cari_kart_oner': {
+      const payload: Record<string, unknown> = { businessId: str(a, 'isletmeId', true), ...partyBody(a) };
+      if (!payload.name) throw new WriteInputError('"ad" alanı gerekli.');
+      await check(CreatePartyDto, payload);
+      const role = [payload.isSupplier ? 'tedarikçi' : null, payload.isCustomer ? 'müşteri' : null].filter(Boolean).join(' ve ') || 'tedarikçi';
+      return { kind: 'PARTY_CREATE', payload, summary: `Yeni cari kart önerisi (${role})` };
+    }
+    case 'cari_kart_guncelleme_oner': {
+      const targetId = str(a, 'cariId', true)!;
+      const payload = partyBody(a);
+      if (!Object.keys(payload).length) throw new WriteInputError('Değiştirilecek en az bir alan verin.');
+      await check(UpdatePartyDto, payload);
+      return { kind: 'PARTY_UPDATE', payload, targetId, summary: `Cari kart güncelleme önerisi: ${Object.keys(payload).length} alan` };
+    }
+    case 'vardiya_taslagi_yaz': {
+      const payload: Record<string, unknown> = {
+        branchId: str(a, 'subeId', true),
+        membershipId: str(a, 'personelId', true),
+        startsAt: str(a, 'baslangic', true),
+        endsAt: str(a, 'bitis', true),
+        ...(str(a, 'not') ? { note: str(a, 'not') } : {}),
+      };
+      await check(CreateShiftDraftDto, payload);
+      return { kind: 'SHIFT_DRAFT', payload, summary: 'Vardiya taslağı' };
+    }
+    default:
+      throw new WriteInputError('Bu araç yazma aracı değil.');
+  }
+}
+
+/** Güncelleme önerisinde gösterilecek / geri dönülecek alanlar. */
+export const PARTY_EDITABLE = ['name', ...Object.keys(partyFields)] as const;

@@ -12,6 +12,7 @@ import type { BranchRule, OpsBranch } from './posApprovals';
 import { fmtMoney } from './format';
 import { parseTl } from './posHub';
 import { useSession } from './session';
+import { currentLocale, t as translate, tx } from '../i18n';
 
 // ---- Tipler ----
 
@@ -228,35 +229,35 @@ function dayEndIso(day: string): string {
 // ---- Etiketler ----
 
 export const SERVICE_CHARGE_LABEL: Record<ServiceChargeKind, string> = {
-  NONE: 'Servis ücreti yok',
-  FIXED: 'Sabit tutar (adisyon başına)',
-  PERCENT: 'Yüzde (adisyon tutarından)',
-  PER_GUEST: 'Kişi başı tutar',
+  NONE: tx('Servis ücreti yok'),
+  FIXED: tx('Sabit tutar (adisyon başına)'),
+  PERCENT: tx('Yüzde (adisyon tutarından)'),
+  PER_GUEST: tx('Kişi başı tutar'),
 };
 
 export const SERVICE_CHARGE_HINT: Record<ServiceChargeKind, string> = {
-  NONE: 'Adisyonlara servis ücreti eklenmez.',
-  FIXED: 'Her adisyona bir kez eklenir.',
-  PERCENT: 'İndirimlerden sonraki adisyon tutarı üzerinden hesaplanır.',
-  PER_GUEST: 'Adisyondaki kişi sayısıyla çarpılır; kişi sayısı girilmemişse satış ekranı sorar.',
+  NONE: tx('Adisyonlara servis ücreti eklenmez.'),
+  FIXED: tx('Her adisyona bir kez eklenir.'),
+  PERCENT: tx('İndirimlerden sonraki adisyon tutarı üzerinden hesaplanır.'),
+  PER_GUEST: tx('Adisyondaki kişi sayısıyla çarpılır; kişi sayısı girilmemişse satış ekranı sorar.'),
 };
 
 export const ORDER_TYPES: OrderType[] = ['DINE_IN', 'TAKEAWAY', 'DELIVERY'];
-export const ORDER_TYPE_TEXT: Record<OrderType, string> = { DINE_IN: 'Masada', TAKEAWAY: 'Gel-al', DELIVERY: 'Paket servis' };
+export const ORDER_TYPE_TEXT: Record<OrderType, string> = { DINE_IN: tx('Masada'), TAKEAWAY: tx('Gel-al'), DELIVERY: tx('Paket servis') };
 
 export const DISCOUNT_SCOPE_LABEL: Record<DiscountScope, string> = {
-  ANY: 'Kalemde ve adisyonda',
-  LINE: 'Yalnız kalemde',
-  TICKET: 'Yalnız adisyonun tamamında',
+  ANY: tx('Kalemde ve adisyonda'),
+  LINE: tx('Yalnız kalemde'),
+  TICKET: tx('Yalnız adisyonun tamamında'),
 };
 
 export const LIMIT_FIELDS: { key: keyof RoleLimitValues; label: string; unit: 'percent' | 'money' | 'count'; hint: string }[] = [
-  { key: 'maxDiscountPercent', label: 'İndirim en çok', unit: 'percent', hint: 'Tek seferde yapılabilecek en yüksek indirim yüzdesi.' },
-  { key: 'maxDiscountAmount', label: 'İndirim tutarı en çok', unit: 'money', hint: 'Tek seferde yapılabilecek en yüksek indirim tutarı.' },
-  { key: 'maxTreatDaily', label: 'Günlük ikram', unit: 'money', hint: 'Kişinin bir günde yapabileceği ikramların toplam tutarı.' },
-  { key: 'maxVoidCountDaily', label: 'Günlük iptal adedi', unit: 'count', hint: 'Kalem iptali, zayi ve adisyon iptali birlikte sayılır.' },
-  { key: 'maxVoidAmountDaily', label: 'Günlük iptal tutarı', unit: 'money', hint: 'Kalem iptali, zayi ve adisyon iptalinin günlük toplamı.' },
-  { key: 'maxPriceDropPercent', label: 'Fiyat düşürme en çok', unit: 'percent', hint: 'Satışta fiyat bu yüzdeden fazla düşürülemez.' },
+  { key: 'maxDiscountPercent', label: tx('İndirim en çok'), unit: 'percent', hint: tx('Tek seferde yapılabilecek en yüksek indirim yüzdesi.') },
+  { key: 'maxDiscountAmount', label: tx('İndirim tutarı en çok'), unit: 'money', hint: tx('Tek seferde yapılabilecek en yüksek indirim tutarı.') },
+  { key: 'maxTreatDaily', label: tx('Günlük ikram'), unit: 'money', hint: tx('Kişinin bir günde yapabileceği ikramların toplam tutarı.') },
+  { key: 'maxVoidCountDaily', label: tx('Günlük iptal adedi'), unit: 'count', hint: tx('Kalem iptali, zayi ve adisyon iptali birlikte sayılır.') },
+  { key: 'maxVoidAmountDaily', label: tx('Günlük iptal tutarı'), unit: 'money', hint: tx('Kalem iptali, zayi ve adisyon iptalinin günlük toplamı.') },
+  { key: 'maxPriceDropPercent', label: tx('Fiyat düşürme en çok'), unit: 'percent', hint: tx('Satışta fiyat bu yüzdeden fazla düşürülemez.') },
 ];
 
 export const LIMIT_KEYS = LIMIT_FIELDS.map((f) => f.key);
@@ -292,7 +293,7 @@ export function bpOf(text: string): number | null {
 
 /** On binde → "%12,5". */
 export function bpText(bp: number): string {
-  return `%${(bp / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`;
+  return `%${(bp / 100).toLocaleString(currentLocale(), { maximumFractionDigits: 2 })}`;
 }
 
 /** Tam yüzde girişi (0-100) → sayı; geçersizse null. */
@@ -307,13 +308,13 @@ export function wholePercentOf(text: string, min = 0): number | null {
 export function serviceChargeText(p: Pick<OpsPolicy, 'serviceChargeType' | 'serviceChargeValue'>): string {
   switch (p.serviceChargeType) {
     case 'NONE':
-      return 'Yok';
+      return translate('Yok');
     case 'PERCENT':
       return bpText(p.serviceChargeValue);
     case 'FIXED':
       return fmtMoney(p.serviceChargeValue);
     case 'PER_GUEST':
-      return `kişi başı ${fmtMoney(p.serviceChargeValue)}`;
+      return translate('kişi başı {tutar}', { tutar: fmtMoney(p.serviceChargeValue) });
   }
 }
 
@@ -324,17 +325,17 @@ export function discountValueText(d: Pick<OpsDiscount, 'type' | 'value'>): strin
 
 /** Onay kuralının eşik metni. */
 export function thresholdText(threshold: number): string {
-  return threshold > 0 ? `${fmtMoney(threshold)} ve üstü onay ister` : 'Her zaman onay ister';
+  return threshold > 0 ? translate('{tutar} ve üstü onay ister', { tutar: fmtMoney(threshold) }) : translate('Her zaman onay ister');
 }
 
 // ---- Günlük ----
 
 /** Onay nedeni (sunucudaki ApprovalReason). */
 export const APPROVAL_REASON_TEXT: Record<string, string> = {
-  ROLE: 'rol kısıtı',
-  PERMISSION: 'yetkisi yok',
-  LIMIT: 'rol limiti',
-  RULE: 'işletme kuralı',
+  ROLE: tx('rol kısıtı'),
+  PERMISSION: tx('yetkisi yok'),
+  LIMIT: tx('rol limiti'),
+  RULE: tx('işletme kuralı'),
 };
 
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -346,18 +347,18 @@ export function eventDetailText(e: Pick<OpsLogEvent, 'type' | 'detail'>): string
   const parts: string[] = [];
   const name = typeof d.name === 'string' ? d.name : null;
   const qty = typeof d.quantity === 'number' ? d.quantity : null;
-  if (name) parts.push(qty && qty !== 1 ? `${qty.toLocaleString('tr-TR')} × ${name}` : name);
+  if (name) parts.push(qty && qty !== 1 ? `${qty.toLocaleString(currentLocale())} × ${name}` : name);
   if (e.type === 'PRICE_OVERRIDE' && typeof d.from === 'number' && typeof d.to === 'number') parts.push(`${fmtMoney(d.from)} → ${fmtMoney(d.to)}`);
   if (e.type === 'DISCOUNT') {
     if (typeof d.discountName === 'string') parts.push(d.discountName);
-    if (typeof d.percent === 'number') parts.push(`%${d.percent.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}`);
-    if (d.scope === 'TICKET' && !name) parts.push('adisyonun tamamı');
+    if (typeof d.percent === 'number') parts.push(`%${d.percent.toLocaleString(currentLocale(), { maximumFractionDigits: 1 })}`);
+    if (d.scope === 'TICKET' && !name) parts.push(translate('adisyonun tamamı'));
   }
   if (e.type === 'MOVE_TABLE') {
     const from = obj(d.from);
     const to = obj(d.to);
     const toName = to && typeof to.name === 'string' ? to.name : null;
-    if (toName) parts.push(`${from && typeof from.name === 'string' ? from.name : 'Masasız'} → ${toName}`);
+    if (toName) parts.push(`${from && typeof from.name === 'string' ? from.name : translate('Masasız')} → ${toName}`);
   }
   if (e.type === 'MERGE') {
     const into = obj(d.into);
@@ -369,22 +370,23 @@ export function eventDetailText(e: Pick<OpsLogEvent, 'type' | 'detail'>): string
   }
   if (e.type === 'TAKEOVER') {
     const from = obj(d.from);
-    if (from && typeof from.name === 'string') parts.push(`${from.name} kişisinden`);
+    if (from && typeof from.name === 'string') parts.push(translate('{name} kişisinden', { name: from.name }));
   }
   return parts.join(' · ');
 }
 
 /** İşlemin gerektirdiği yetkinin adı (onay kuralı satırında). */
 export const OPS_PERMISSION_TEXT: Record<string, string> = {
-  POS_VOID: 'iptal yetkisi',
-  POS_TREAT: 'ikram yetkisi',
-  POS_PRICE_OVERRIDE: 'fiyat düşürme yetkisi',
-  POS_PRICE_INCREASE: 'fiyat artırma yetkisi',
-  POS_WASTE: 'zayi yetkisi',
-  POS_DISCOUNT: 'indirim yetkisi',
+  POS_VOID: tx('kalem iptali yetkisi'),
+  POS_TICKET_CANCEL: tx('adisyon iptali yetkisi'),
+  POS_TREAT: tx('ikram yetkisi'),
+  POS_PRICE_OVERRIDE: tx('fiyat düşürme yetkisi'),
+  POS_PRICE_INCREASE: tx('fiyat artırma yetkisi'),
+  POS_WASTE: tx('zayi yetkisi'),
+  POS_DISCOUNT: tx('indirim yetkisi'),
   // POS-5
-  POS_PAYMENT_VOID: 'ödeme silme yetkisi',
-  POS_PAYMENT_EDIT: 'ödeme düzenleme yetkisi',
-  POS_REFUND: 'iade yetkisi',
-  POS_REOPEN: 'yeniden açma yetkisi',
+  POS_PAYMENT_VOID: tx('ödeme silme yetkisi'),
+  POS_PAYMENT_EDIT: tx('ödeme düzenleme yetkisi'),
+  POS_REFUND: tx('iade yetkisi'),
+  POS_REOPEN: tx('yeniden açma yetkisi'),
 };

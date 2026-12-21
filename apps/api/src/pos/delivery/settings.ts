@@ -6,6 +6,7 @@ import type { Tx } from '../../db/prisma.service';
 import { sealConnectionSecret } from '../../pos-hub/secret';
 import { membersWithAccess } from '../members';
 import { loadMenuDefs } from '../option-defs';
+import { draftChannelPrice, priceVersioningOn } from '../price-versions.service';
 import { bridgeMode, marketplaces } from './bridge';
 import { channelPrices } from './channels';
 import { CARRIERS, BranchDto, MenuDto, PlatformDto, PriceDto, PROVIDERS } from './delivery.dto';
@@ -72,7 +73,7 @@ export async function invalidateField(tx: Tx, s: BranchScope, task: string) {
       revision=pos_field_checks.revision+1,
       status=CASE WHEN pos_field_checks.status='failed' THEN 'failed' ELSE 'pending' END`;
 }
-export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto | PlatformDto | MenuDto, drivers: DeliveryDrivers) {
+export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto | PlatformDto | MenuDto, drivers: DeliveryDrivers, access?: Access) {
   const cfg = await settings(tx, s, true);
   if ('couriers' in dto) {
     const staff = await staffList(tx, s);
@@ -89,6 +90,9 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
     if ('target' in dto) {
       if (!channelPrices(defs.items.values(), new Map()).some(t => t.target === dto.target)) throw new NotFoundException('Fiyat hedefi bulunamadı.');
       const key = { branchId: s.branchId, target: dto.target, channel: dto.channel };
+      // menu2: fiyat versiyonu açıkken ürün fiyatı taslağa gider (fark ve kaldırma hemen geçer).
+      if (dto.price != null && access && dto.target.startsWith('item:') && await priceVersioningOn(tx, s.businessId))
+        return { ok: true, draft: await draftChannelPrice(tx, access, { businessId: s.businessId, branchId: s.branchId, channel: dto.channel, itemId: dto.target.slice(5), price: dto.price }) };
       if (dto.price == null) await tx.posChannelPrice.deleteMany({ where: key });
       else await tx.posChannelPrice.upsert({ where: { branchId_channel_target: key }, create: { accountId: s.accountId, ...key, price: dto.price }, update: { price: dto.price } });
       return { ok: true };

@@ -4,8 +4,31 @@
  * açabilen kişiye gösterilir. API notları ayrı süzülebilir.
  */
 import SearchIcon from '@mui/icons-material/Search';
-import { Box, Button, Chip, InputAdornment, Link, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
-import { useEffect } from 'react';
+import TableRowsIcon from '@mui/icons-material/TableRowsOutlined';
+import ViewAgendaIcon from '@mui/icons-material/ViewAgendaOutlined';
+import {
+  Box,
+  Button,
+  Chip,
+  InputAdornment,
+  Link,
+  MenuItem,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from '@mui/material';
+import { useEffect, useState } from 'react';
 import { Link as RouterLink, useParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -16,13 +39,13 @@ import { fmtDay } from '../../../lib/format';
 import { type ReleaseNoteItem, noteBlocks, useMarkRead, useReleaseNote, useReleaseNotes } from '../../../lib/releaseNotes';
 import { useDebounced } from '../../../lib/useDebounced';
 import { srOnly } from '../srOnly';
+import { dateFormat, t, tx } from '../../../i18n';
 
-const effectiveFmt = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
 /** Yürürlük anı bir zaman damgasıdır; kullanıcının saatine göre gün olarak yazılır. */
-export const effectiveText = (iso: string) => effectiveFmt.format(new Date(iso));
+export const effectiveText = (iso: string) => dateFormat({ day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(iso));
 
 const KINDS = ['', 'NEW', 'IMPROVEMENT', 'FIX'] as const;
-const KIND_TEXT: Record<string, string> = { '': 'Hepsi', NEW: 'Yeni', IMPROVEMENT: 'İyileştirme', FIX: 'Düzeltme' };
+const KIND_TEXT: Record<string, string> = { '': tx('Hepsi'), NEW: tx('Yeni'), IMPROVEMENT: tx('İyileştirme'), FIX: tx('Düzeltme') };
 
 function NoteMeta({ n }: { n: ReleaseNoteItem }) {
   return (
@@ -30,7 +53,7 @@ function NoteMeta({ n }: { n: ReleaseNoteItem }) {
       <StatusBadge status={n.kind === 'NEW' ? 'info' : n.kind === 'FIX' ? 'ontrack' : 'ahead'} label={n.kindLabel} />
       {n.scope === 'API' && <Chip size="small" variant="outlined" label="API" />}
       {n.moduleLabel && <Chip size="small" variant="outlined" label={n.moduleLabel} />}
-      {n.breaking && <StatusBadge status="critical" label={n.effectiveAt ? `Uyumsuz değişiklik · ${effectiveText(n.effectiveAt)}` : 'Uyumsuz değişiklik'} />}
+      {n.breaking && <StatusBadge status="critical" label={n.effectiveAt ? t('Uyumsuz değişiklik · {effectiveText}', { effectiveText: effectiveText(n.effectiveAt) }) : t('Uyumsuz değişiklik')} />}
       <Typography variant="caption" color="text.secondary">
         {fmtDay(n.publishedAt)}
       </Typography>
@@ -54,7 +77,7 @@ export function NoteRow({ n }: { n: ReleaseNoteItem }) {
           {!n.read && (
             <Box component="span" sx={srOnly}>
               {' '}
-              (okunmadı)
+              {t('(okunmadı)')}
             </Box>
           )}
         </Link>
@@ -63,14 +86,14 @@ export function NoteRow({ n }: { n: ReleaseNoteItem }) {
         </Typography>
         {n.relevant && n.moduleKey && (
           <Typography variant="caption" sx={{ color: ds.good, fontWeight: 500 }} component="p">
-            Kullandığınız modülle ilgili
+            {t('Kullandığınız modülle ilgili')}
           </Typography>
         )}
       </Box>
       {n.tryPath && (
         <Box sx={{ flexShrink: 0, alignSelf: 'center' }}>
           <Button size="small" variant="outlined" component={RouterLink} to={n.tryPath}>
-            Dene
+            {t('Dene')}
           </Button>
         </Box>
       )}
@@ -78,7 +101,87 @@ export function NoteRow({ n }: { n: ReleaseNoteItem }) {
   );
 }
 
+/** Görünüm seçimi bu tarayıcıda hatırlanır. */
+export const RELEASE_VIEW_KEY = 'ik.yenilikler.gorunum';
+export type ReleaseView = 'kart' | 'tablo';
+
+export function readReleaseView(): ReleaseView {
+  try {
+    return localStorage.getItem(RELEASE_VIEW_KEY) === 'tablo' ? 'tablo' : 'kart';
+  } catch {
+    return 'kart';
+  }
+}
+
+function useReleaseView(): [ReleaseView, (v: ReleaseView) => void] {
+  const [view, setView] = useState<ReleaseView>(readReleaseView);
+  const set = (v: ReleaseView) => {
+    setView(v);
+    try {
+      localStorage.setItem(RELEASE_VIEW_KEY, v);
+    } catch {
+      // Gizli pencerede depolama kapalı olabilir: seçim yalnız bu oturumda geçerli kalır.
+    }
+  };
+  return [view, set];
+}
+
+/** Tablo görünümü: Yenilik, Tür, Modüller, Tarih. */
+export function NotesTable({ items }: { items: ReleaseNoteItem[] }) {
+  return (
+    <TableContainer>
+      <Table size="small" aria-label={t('Yenilikler tablosu')}>
+        <TableHead>
+          <TableRow>
+            <TableCell>{t('Yenilik')}</TableCell>
+            <TableCell>{t('Tür')}</TableCell>
+            <TableCell>{t('Modüller')}</TableCell>
+            <TableCell>{t('Tarih')}</TableCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {items.map((n) => (
+            <TableRow key={n.id} hover>
+              <TableCell sx={{ minWidth: 220 }}>
+                <Link component={RouterLink} to={`/panel/yenilikler/${n.slug}`} underline="hover" color="text.primary" sx={{ fontWeight: n.read ? 500 : 600 }}>
+                  {n.title}
+                  {!n.read && (
+                    <Box component="span" sx={srOnly}>
+                      {' '}
+                      {t('(okunmadı)')}
+                    </Box>
+                  )}
+                </Link>
+                <Typography variant="body2" color="text.secondary">
+                  {n.summary}
+                </Typography>
+              </TableCell>
+              <TableCell>
+                <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
+                  <StatusBadge status={n.kind === 'NEW' ? 'info' : n.kind === 'FIX' ? 'ontrack' : 'ahead'} label={n.kindLabel} />
+                  {n.breaking && <StatusBadge status="critical" label={t('Uyumsuz')} />}
+                </Stack>
+              </TableCell>
+              <TableCell>
+                <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
+                  <Chip size="small" variant="outlined" label={n.moduleLabel ?? t('Genel')} />
+                  {n.scope === 'API' && <Chip size="small" variant="outlined" label="API" />}
+                </Stack>
+              </TableCell>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDay(n.publishedAt)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </TableContainer>
+  );
+}
+
 export function ReleaseNotesPage() {
+  const theme = useTheme();
+  // Dar ekranda tablo okunmaz: seçim ne olursa olsun kart gösterilir.
+  const narrow = useMediaQuery(theme.breakpoints.down('md'));
+  const [view, setView] = useReleaseView();
   const { values, set, reset, active } = useUrlFilters({
     ara: { default: '' },
     tur: { default: '', valid: (v) => (KINDS as readonly string[]).includes(v) },
@@ -94,11 +197,11 @@ export function ReleaseNotesPage() {
   return (
     <>
       <PageHeader
-        title="Yenilikler"
-        subtitle={data ? `${data.totals.all} not · ${data.totals.unread} okunmamış` : undefined}
+        title={t('Yenilikler')}
+        subtitle={data ? t('{all} not · {unread} okunmamış', { all: data.totals.all, unread: data.totals.unread }) : undefined}
         action={
           <Button variant="contained" disabled={!data?.totals.unread || mark.isPending} onClick={() => mark.mutate('all')}>
-            Tümünü okundu say
+            {t('Tümünü okundu say')}
           </Button>
         }
       />
@@ -107,47 +210,70 @@ export function ReleaseNotesPage() {
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} sx={{ mb: 1 }}>
           <TextField
             size="small"
-            placeholder="Yeniliklerde ara"
+            placeholder={t('Yeniliklerde ara')}
             value={values.ara}
             onChange={(e) => set({ ara: e.target.value })}
-            slotProps={{ htmlInput: { 'aria-label': 'Yeniliklerde ara' }, input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
+            slotProps={{ htmlInput: { 'aria-label': t('Yeniliklerde ara') }, input: { startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> } }}
             sx={{ minWidth: 220 }}
           />
-          <ToggleButtonGroup size="small" exclusive value={values.tur} onChange={(_, v: string | null) => v !== null && set({ tur: v })} aria-label="Tür">
+          <ToggleButtonGroup size="small" exclusive value={values.tur} onChange={(_, v: string | null) => v !== null && set({ tur: v })} aria-label={t('Tür')}>
             {KINDS.map((k) => (
               <ToggleButton key={k} value={k}>
-                {KIND_TEXT[k]}
+                {t(KIND_TEXT[k])}
               </ToggleButton>
             ))}
           </ToggleButtonGroup>
-          <TextField select size="small" label="Modül" value={values.modul} onChange={(e) => set({ modul: e.target.value })} sx={{ minWidth: 160 }}>
-            <MenuItem value="">Hepsi</MenuItem>
-            <MenuItem value="GENEL">Genel</MenuItem>
+          <TextField select size="small" label={t('Modül')} value={values.modul} onChange={(e) => set({ modul: e.target.value })} sx={{ minWidth: 160 }}>
+            <MenuItem value="">{t('Hepsi')}</MenuItem>
+            <MenuItem value="GENEL">{t('Genel')}</MenuItem>
             {(data?.modules ?? []).map((m) => (
               <MenuItem key={m.key} value={m.key}>
                 {m.label}
               </MenuItem>
             ))}
           </TextField>
-          <TextField select size="small" label="Kapsam" value={values.kapsam} onChange={(e) => set({ kapsam: e.target.value })} sx={{ minWidth: 120 }}>
-            <MenuItem value="">Hepsi</MenuItem>
-            <MenuItem value="PANEL">Panel</MenuItem>
-            <MenuItem value="API">API</MenuItem>
+          <TextField select size="small" label={t('Kapsam')} value={values.kapsam} onChange={(e) => set({ kapsam: e.target.value })} sx={{ minWidth: 120 }}>
+            <MenuItem value="">{t('Hepsi')}</MenuItem>
+            <MenuItem value="PANEL">{t('Panel')}</MenuItem>
+            <MenuItem value={t('API')}>{t('API')}</MenuItem>
           </TextField>
-          <ToggleButtonGroup size="small" exclusive value={values.okunmamis} onChange={(_, v: string | null) => v !== null && set({ okunmamis: v })} aria-label="Okunma">
-            <ToggleButton value="">Hepsi</ToggleButton>
-            <ToggleButton value="1">Okunmamış</ToggleButton>
+          <ToggleButtonGroup size="small" exclusive value={values.okunmamis} onChange={(_, v: string | null) => v !== null && set({ okunmamis: v })} aria-label={t('Okunma')}>
+            <ToggleButton value="">{t('Hepsi')}</ToggleButton>
+            <ToggleButton value="1">{t('Okunmamış')}</ToggleButton>
           </ToggleButtonGroup>
           {active > 0 && (
             <Button size="small" onClick={reset}>
-              Süzgeçleri temizle
+              {t('Süzgeçleri temizle')}
             </Button>
+          )}
+          {!narrow && (
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              value={view}
+              onChange={(_, v: ReleaseView | null) => v && setView(v)}
+              aria-label={t('Görünüm|liste')}
+              sx={{ ml: { md: 'auto' } }}
+            >
+              <ToggleButton value="kart" aria-label={t('Kart görünümü')}>
+                <Tooltip title={t('Kart görünümü')}>
+                  <ViewAgendaIcon fontSize="small" />
+                </Tooltip>
+              </ToggleButton>
+              <ToggleButton value="tablo" aria-label={t('Tablo görünümü')}>
+                <Tooltip title={t('Tablo görünümü')}>
+                  <TableRowsIcon fontSize="small" />
+                </Tooltip>
+              </ToggleButton>
+            </ToggleButtonGroup>
           )}
         </Stack>
         {list.isPending ? (
           <Loading />
         ) : !data?.items.length ? (
-          <EmptyState title={active ? 'Süzgeçlere uyan yenilik yok' : 'Henüz yenilik yok'} text={active ? 'Süzgeçleri değiştirip yeniden deneyin.' : 'Yeni özellikler eklendikçe burada duyurulur.'} />
+          <EmptyState title={active ? t('Süzgeçlere uyan yenilik yok') : t('Henüz yenilik yok')} text={active ? t('Süzgeçleri değiştirip yeniden deneyin.') : t('Yeni özellikler eklendikçe burada duyurulur.')} />
+        ) : view === 'tablo' && !narrow ? (
+          <NotesTable items={data.items} />
         ) : (
           <Box>
             {data.items.map((n) => (
@@ -166,17 +292,17 @@ export function ApiReleaseNotesTab() {
   const items = list.data?.items ?? [];
   const breaking = items.filter((n) => n.breaking && n.effectiveAt && new Date(n.effectiveAt).getTime() > Date.now());
   return (
-    <SectionCard title="API yenilikleri" subtitle="Veri API'sindeki yeni uçlar, alan değişiklikleri ve yürürlük tarihleri. Uyumsuz değişiklikler hesap sahibine önceden bildirilir.">
+    <SectionCard title={t('API yenilikleri')} subtitle={t('Veri API\'sindeki yeni uçlar, alan değişiklikleri ve yürürlük tarihleri. Uyumsuz değişiklikler hesap sahibine önceden bildirilir.')}>
       {list.error && <ErrorAlert error={list.error} onRetry={() => list.refetch()} />}
       {breaking.length > 0 && (
         <Typography role="note" sx={{ mb: 1 }}>
-          Yaklaşan uyumsuz değişiklik: {breaking.map((n) => `${n.title} (${effectiveText(n.effectiveAt!)})`).join(', ')}.
+          {t('Yaklaşan uyumsuz değişiklik:')}{' '}{breaking.map((n) => `${n.title} (${effectiveText(n.effectiveAt!)})`).join(', ')}.
         </Typography>
       )}
       {list.isPending ? (
         <Loading />
       ) : !items.length ? (
-        <EmptyState title="Henüz API yeniliği yok" text="API'de bir değişiklik olduğunda burada duyurulur." />
+        <EmptyState title={t('Henüz API yeniliği yok')} text={t('API\'de bir değişiklik olduğunda burada duyurulur.')} />
       ) : (
         <Box>
           {items.map((n) => (
@@ -185,7 +311,7 @@ export function ApiReleaseNotesTab() {
         </Box>
       )}
       <Link component={RouterLink} to="/panel/yenilikler?kapsam=API" underline="hover" sx={{ display: 'inline-block', mt: 1 }}>
-        Bütün yenilikler
+        {t('Bütün yenilikler')}
       </Link>
     </SectionCard>
   );
@@ -207,10 +333,10 @@ export function ReleaseNoteDetailPage() {
   if (note.error || !n) {
     return (
       <>
-        <PageHeader title="Yenilik" />
+        <PageHeader title={t('Yenilik')} />
         <ErrorAlert error={note.error} />
         <Button component={RouterLink} to="/panel/yenilikler">
-          Yeniliklere dön
+          {t('Yeniliklere dön')}
         </Button>
       </>
     );
@@ -218,7 +344,7 @@ export function ReleaseNoteDetailPage() {
   return (
     <>
       <Link component={RouterLink} to="/panel/yenilikler" underline="hover" sx={{ fontSize: 14 }}>
-        ‹ Yenilikler
+        {t('‹ Yenilikler')}
       </Link>
       <Box sx={{ mt: 1.5 }}>
         <PageHeader
@@ -227,7 +353,7 @@ export function ReleaseNoteDetailPage() {
           action={
             n.tryPath ? (
               <Button variant="contained" component={RouterLink} to={n.tryPath}>
-                Dene
+                {t('Dene')}
               </Button>
             ) : undefined
           }
@@ -237,7 +363,7 @@ export function ReleaseNoteDetailPage() {
         <NoteMeta n={n} />
         {n.breaking && n.effectiveAt && (
           <Typography sx={{ mt: 1.5 }} role="note">
-            Bu değişiklik {effectiveText(n.effectiveAt)} tarihinde yürürlüğe girer. Bağlantınızı o tarihten önce güncelleyin.
+            {t('Bu değişiklik {tarih} tarihinde yürürlüğe girer. Bağlantınızı o tarihten önce güncelleyin.', { tarih: effectiveText(n.effectiveAt) })}
           </Typography>
         )}
         <Box sx={{ mt: 2, maxWidth: 720, '& p': { mt: 0, mb: 1.5, lineHeight: 1.6 }, '& ul': { mt: 0, mb: 1.5, pl: 3 } }}>
@@ -259,7 +385,7 @@ export function ReleaseNoteDetailPage() {
         </Box>
         {!n.tryPath && n.moduleLabel && !n.relevant && (
           <Typography variant="body2" color="text.secondary">
-            Bu yenilik {n.moduleLabel} modülüyle ilgili; modül hesabınızda kapalı.
+            {t('Bu yenilik {modul} modülüyle ilgili; modül hesabınızda kapalı.', { modul: n.moduleLabel })}
           </Typography>
         )}
       </SectionCard>

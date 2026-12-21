@@ -10,21 +10,28 @@
  *  - pending: şubede asılı bekleyen (terminal yanıtı beklenen) ödemeler;
  *  - mismatch-count: kapanmış adisyonda başarılı ödeme toplamı ≠ adisyon
  *    toplamı olanların sayısı ("POS fişleri: 0 hatalı").
+ *    adisyon2: satıra "incelendi / uzlaştırıldı" işareti ve notu; işaret
+ *    anındaki toplam ve ödenen saklanır, tutar sonradan değişirse işaret
+ *    geçersiz sayılır ve adisyon yeniden "bekleyen" olur (`review` süzgeci).
  *  - cash-diffs (POS-10b): çevrimdışı alınıp adisyona işlenemeyen nakit
  *    (kasa farkı: müşteriye iade / kasada fazla).
  * POS-10b: ödemelerde "Çevrimdışı" işareti ve süzgeci (`offline`), kart
  * "sonra eşle" durumu ve süzgeci (`match`).
  */
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
+import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
 import { tableFile } from '../finance/ledger-common';
 import { CsvColumn } from '../reports/csv';
+import { actorName } from '../stock/stock-common';
+import { dailyMethodsPdf, dailyMethodsPdfName } from './daily-methods-pdf';
 import { PAYMENT_LABEL } from '../sales/normalized';
 import { PAID_STATUSES } from './payments';
+import { priceOf } from './pricing';
 
 const PERM = 'SALES_VIEW';
 const DAY_MS = 86_400_000;
@@ -41,8 +48,23 @@ export function paymentSources(keys: string[]) {
 export const TIP_RULE_LABEL: Record<string, string> = { TAKER: 'Ödemeyi alan personel', WAITER: 'Masanın garsonu', POOL: 'Havuz (o gün ödeme alanlara eşit)' };
 const DELETED = ['VOIDED'];
 
-export type PaymentReport = 'tips' | 'refunds' | 'payments' | 'unpaid' | 'pending' | 'mismatch-count' | 'cash-diffs';
-export const PAYMENT_REPORTS: PaymentReport[] = ['tips', 'refunds', 'payments', 'unpaid', 'pending', 'mismatch-count', 'cash-diffs'];
+export type PaymentReport = 'tips' | 'refunds' | 'payments' | 'unpaid' | 'pending' | 'mismatch-count' | 'cash-diffs' | 'sold-lines' | 'daily-methods';
+export const PAYMENT_REPORTS: PaymentReport[] = ['tips', 'refunds', 'payments', 'unpaid', 'pending', 'mismatch-count', 'cash-diffs', 'sold-lines', 'daily-methods'];
+/** Satılan ürünler: kalemin durumu. */
+export const LINE_STATE_LABEL: Record<string, string> = { SOLD: 'Satıldı', TREAT: 'İkram', VOID: 'İptal edildi', WASTE: 'Atık' };
+/** Tutar hatalı: ödenen > toplam fazla, ödenen < toplam eksik ödenmiş. */
+/** Tutar hatalı: inceleme işareti. */
+export const REVIEW_STATUSES = ['REVIEWED', 'RECONCILED'] as const;
+export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
+export const REVIEW_LABEL: Record<string, string> = { REVIEWED: 'İncelendi', RECONCILED: 'Uzlaştırıldı' };
+/**
+ * İşaretlemek için gereken izinlerden biri (şube kapsamında): uzlaştırma
+ * muhasebe işidir (FINANCE_MANAGE); yalnız satış ekranı kullanan işletmede
+ * satış ekranı onay yetkisi (POS_APPROVE) de yeter. Yalnız görme yetkisi yetmez.
+ */
+const REVIEW_PERMS = ['FINANCE_MANAGE', 'POS_APPROVE'] as const;
+const canReviewBranch = (access: Access, b: { id: string; businessId: string }) => REVIEW_PERMS.some((p) => access.coversBranch(p, b));
+export const MISMATCH_SIDE_LABEL: Record<string, string> = { OVER: 'Fazla ödenmiş', UNDER: 'Eksik ödenmiş' };
 /** POS-10b: kart "sonra eşle" durumları. */
 export const MATCH_LABEL: Record<string, string> = { UNMATCHED: 'Eşlenecek', MATCHED: 'Eşlendi', NOT_FOUND: 'Cihazda bulunamadı' };
 export const CASH_DIFF_LABEL: Record<string, string> = { REFUNDED: 'Müşteriye iade edildi', KEPT: 'Kasada fazla' };
@@ -72,6 +94,20 @@ export interface PaymentReportQuery {
   offline?: 'include' | 'exclude' | 'only';
   /** POS-10b payments: kart "sonra eşle" durumu (UNMATCHED, MATCHED, NOT_FOUND). */
   match?: string;
+  /** mismatch-count: yalnız fazla (over) ya da eksik (under) ödenmiş. */
+  side?: 'over' | 'under';
+  /** mismatch-count: bu kuruşa kadarki fark yok sayılır (varsayılan 0: her kuruş). */
+  tolerance?: number;
+  /** mismatch-count: open (işaretsiz ya da işareti geçersizleşmiş), marked (geçerli işaretli), all (varsayılan). */
+  review?: 'open' | 'marked' | 'all';
+  /** sold-lines: evet/hayır süzgeçleri. */
+  treat?: 'yes' | 'no';
+  voided?: 'yes' | 'no';
+  waste?: 'yes' | 'no';
+  discounted?: 'yes' | 'no';
+  /** sold-lines: kalemi ekleyen / silen personel (ad). */
+  staff?: string;
+  removedBy?: string;
 }
 
 interface Scope {
@@ -160,6 +196,10 @@ export class PosPaymentReportsService {
           return this.mismatch(tx, access, q, exporting);
         case 'cash-diffs':
           return this.cashDiffs(tx, access, q, exporting);
+        case 'sold-lines':
+          return this.soldLines(tx, access, q, exporting);
+        case 'daily-methods':
+          return this.dailyMethods(tx, access, q);
       }
     });
   }
@@ -167,9 +207,18 @@ export class PosPaymentReportsService {
   /** CSV dosyası (Türkçe Excel uyumlu). */
   async exportCsv(access: Access, report: string, q: PaymentReportQuery, format: 'csv' | 'xlsx' = 'csv') {
     const out = await this.run(access, report, q, true);
-    const columns = CSV_COLUMNS[out.report];
+    const columns = out.report === 'daily-methods' ? dailyColumns((out.methods ?? []) as DailyMethod[]) : CSV_COLUMNS[out.report];
     const range = out.range ? `-${out.range.fromDay}_${out.range.toDay}` : '';
     return tableFile(format, `pos-${out.report}${range}`, 'Ödeme raporu', columns, out.rows, { report: out.report, ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null });
+  }
+
+  /** Günlük hesap tablosunun PDF'i (yalnız daily-methods). */
+  async exportPdf(access: Access, report: string, q: PaymentReportQuery) {
+    if (report !== 'daily-methods') throw new BadRequestException('PDF yalnız günlük hesap tablosu için hazırlanır.');
+    const out = await this.run(access, report, q, true);
+    const scopeLabel = String(out.scopeLabel ?? '');
+    const body = await dailyMethodsPdf(out, { scopeLabel, timeZone: String(out.timeZone ?? 'Europe/Istanbul'), now: this.now() });
+    return { body, filename: dailyMethodsPdfName(out, scopeLabel), meta: { report, format: 'pdf', ...out.range, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: out.rows.length } };
   }
 
   private ticketDays(s: Scope): Prisma.PosTicketWhereInput {
@@ -554,43 +603,413 @@ export class PosPaymentReportsService {
 
   // ---- tutar hatalı ----
 
+  /**
+   * Kapanmış adisyonda başarılı ödeme toplamı ≠ adisyon toplamı. Varsayılan
+   * eşik 0: kuruş farkı da yakalanır (`tolerance` ile yuvarlama payı verilebilir).
+   * Fazla / eksik ödenmiş ayrımı ve süzgeci; satırda masa, kapatan, indirim,
+   * servis ve adisyonun bütün ödemeleri (silinenler dahil, durumlarıyla).
+   */
   private async mismatch(tx: Tx, access: Access, q: PaymentReportQuery, exporting: boolean): Promise<ReportOut> {
     const s = await this.scope(tx, access, q);
+    const tol = Math.max(0, Math.trunc(q.tolerance ?? 0));
     const base = Prisma.sql`
       FROM pos_tickets t
       LEFT JOIN LATERAL (SELECT COALESCE(SUM(p.amount), 0)::int AS paid FROM pos_ticket_payments p WHERE p.ticket_id = t.id AND p.status IN (${Prisma.join(PAID_STATUSES)})) x ON true
+      LEFT JOIN pos_ticket_reviews r ON r.ticket_id = t.id
       WHERE t.status = 'PAID' AND t.branch_id = ANY(${s.branchIds}::uuid[])
         AND t.business_date BETWEEN ${s.fromDay}::date AND ${s.toDay}::date`;
+    const bad = Prisma.sql`abs(x.paid - t.total) > ${tol}`;
+    // İşaret yalnız işaretlendiği andaki tutarlar hâlâ aynıysa geçerlidir.
+    const marked = Prisma.sql`(r.id IS NOT NULL AND r.total_at = t.total AND r.paid_at = x.paid)`;
+    const review = q.review === 'open' ? Prisma.sql` AND NOT ${marked}` : q.review === 'marked' ? Prisma.sql` AND ${marked}` : Prisma.empty;
+    const side = q.side === 'over' ? Prisma.sql` AND x.paid > t.total` : q.side === 'under' ? Prisma.sql` AND x.paid < t.total` : Prisma.empty;
     const { skip, take } = this.page(q, exporting);
-    const [agg, rows] = await Promise.all([
-      tx.$queryRaw<{ checked: number; bad: number }[]>(Prisma.sql`SELECT count(*)::int AS checked, (count(*) FILTER (WHERE x.paid <> t.total))::int AS bad ${base}`),
-      tx.$queryRaw<Row[]>(Prisma.sql`
-        SELECT t.id, t.number, t.sale_id, t.branch_id, t.total, x.paid, to_char(t.business_date, 'YYYY-MM-DD') AS business_date, t.closed_at
-        ${base} AND x.paid <> t.total
+    const [agg, raw] = await Promise.all([
+      tx.$queryRaw<{ checked: number; bad: number; over: number; over_amount: number; under: number; under_amount: number; marked: number; reviewed: number; reconciled: number; stale: number }[]>(Prisma.sql`
+        SELECT count(*)::int AS checked,
+          (count(*) FILTER (WHERE ${bad}))::int AS bad,
+          (count(*) FILTER (WHERE ${bad} AND ${marked}))::int AS marked,
+          (count(*) FILTER (WHERE ${bad} AND ${marked} AND r.status = 'REVIEWED'))::int AS reviewed,
+          (count(*) FILTER (WHERE ${bad} AND ${marked} AND r.status = 'RECONCILED'))::int AS reconciled,
+          (count(*) FILTER (WHERE ${bad} AND r.id IS NOT NULL AND NOT ${marked}))::int AS stale,
+          (count(*) FILTER (WHERE ${bad} AND x.paid > t.total))::int AS over,
+          COALESCE(SUM(x.paid - t.total) FILTER (WHERE ${bad} AND x.paid > t.total), 0)::int AS over_amount,
+          (count(*) FILTER (WHERE ${bad} AND x.paid < t.total))::int AS under,
+          COALESCE(SUM(t.total - x.paid) FILTER (WHERE ${bad} AND x.paid < t.total), 0)::int AS under_amount
+        ${base}`),
+      tx.$queryRaw<{ id: string; paid: number }[]>(Prisma.sql`
+        SELECT t.id, x.paid
+        ${base} AND ${bad}${side}${review}
         ORDER BY t.closed_at DESC NULLS LAST, t.id
         LIMIT ${take} OFFSET ${skip}`),
     ]);
+    const ids = raw.map((r) => r.id);
+    const tickets = ids.length
+      ? await tx.posTicket.findMany({
+          where: { id: { in: ids } },
+          select: {
+            id: true, number: true, saleId: true, branchId: true, businessDate: true, closedAt: true, closedByName: true, openedByName: true, total: true,
+            discountTotal: true, serviceChargeTotal: true, table: { select: { name: true } },
+            review: { select: { status: true, note: true, totalAt: true, paidAt: true, reviewedByName: true, reviewedAt: true } },
+            payments: { select: { name: true, kind: true, amount: true, status: true, takenByName: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
+          },
+        })
+      : [];
+    const byId = new Map(tickets.map((t) => [t.id, t]));
     const branchName = new Map(s.branches.map((b) => [b.id, b.name]));
+    const a = agg[0];
+    // Sayı, listedeki süzgeçlerle (yön + işaret) aynı kümeyi sayar.
+    let count = q.side === 'over' ? (a?.over ?? 0) : q.side === 'under' ? (a?.under ?? 0) : (a?.bad ?? 0);
+    if (q.review === 'open' || q.review === 'marked') {
+      const c = await tx.$queryRaw<{ n: number }[]>(Prisma.sql`SELECT count(*)::int AS n ${base} AND ${bad}${side}${review}`);
+      count = c[0]?.n ?? 0;
+    }
     return {
       report: 'mismatch-count',
       range: { fromDay: s.fromDay, toDay: s.toDay },
-      count: agg[0]?.bad ?? 0,
+      count,
       /** Denetlenen kapanmış POS adisyonu sayısı. */
-      checked: agg[0]?.checked ?? 0,
-      rows: rows.map((r) => ({
-        ticketId: r.id,
-        ticketNumber: r.number,
-        saleId: r.sale_id,
-        branchId: r.branch_id,
-        branchName: branchName.get(String(r.branch_id)) ?? null,
-        businessDate: r.business_date,
-        closedAt: r.closed_at,
-        total: r.total,
-        paid: r.paid,
-        diff: Number(r.paid) - Number(r.total),
-      })),
+      checked: a?.checked ?? 0,
+      tolerance: tol,
+      totals: { over: { count: a?.over ?? 0, amount: a?.over_amount ?? 0 }, under: { count: a?.under ?? 0, amount: a?.under_amount ?? 0 } },
+      /** İşaret özeti: geçerli işaretli (incelendi / uzlaştırıldı), işaretten sonra tutarı değişen. */
+      reviews: { marked: a?.marked ?? 0, reviewed: a?.reviewed ?? 0, reconciled: a?.reconciled ?? 0, stale: a?.stale ?? 0, open: (a?.bad ?? 0) - (a?.marked ?? 0) },
+      canReview: s.branches.some((b) => canReviewBranch(access, b)),
+      rows: raw.flatMap((r) => {
+        const t = byId.get(r.id);
+        if (!t) return [];
+        const diff = Number(r.paid) - t.total;
+        const sideKey = diff > 0 ? 'OVER' : 'UNDER';
+        return [{
+          id: t.id,
+          ticketId: t.id,
+          ticketNumber: t.number,
+          saleId: t.saleId,
+          branchId: t.branchId,
+          branchName: branchName.get(t.branchId) ?? null,
+          businessDate: dayOf(t.businessDate),
+          closedAt: t.closedAt,
+          closedByName: t.closedByName,
+          openedByName: t.openedByName,
+          tableName: t.table?.name ?? null,
+          total: t.total,
+          paid: Number(r.paid),
+          diff,
+          discount: t.discountTotal,
+          serviceCharge: t.serviceChargeTotal,
+          side: sideKey,
+          sideLabel: MISMATCH_SIDE_LABEL[sideKey],
+          review: t.review
+            ? {
+                status: t.review.status,
+                statusLabel: REVIEW_LABEL[t.review.status] ?? t.review.status,
+                note: t.review.note,
+                byName: t.review.reviewedByName,
+                at: t.review.reviewedAt,
+                /** İşaretten sonra toplam ya da ödenen değişti: işaret artık geçerli değil. */
+                stale: t.review.totalAt !== t.total || t.review.paidAt !== Number(r.paid),
+              }
+            : null,
+          payments: t.payments.map((p) => ({ name: p.name, kind: p.kind, amount: p.amount, status: p.status, statusLabel: STATUS_LABEL[p.status] ?? p.status, takenByName: p.takenByName })),
+        }];
+      }),
     };
   }
+
+  /**
+   * Tutar hatalı adisyonu "incelendi" ya da "uzlaştırıldı" olarak işaretler
+   * (varsa işareti günceller). Yalnız kapanmış ve şu an tutarı tutmayan adisyon
+   * işaretlenir; işaret anındaki toplam ve ödenen saklanır. Uzlaştırmada not
+   * zorunludur (ne yapıldığı yazılmalı). İşlem kaydı tutulur.
+   */
+  async markMismatch(access: Access, ticketId: string, dto: { status: ReviewStatus; note?: string | null }) {
+    if (!access.moduleEnabled('POS')) throw moduleDisabled('POS');
+    if (!(REVIEW_STATUSES as readonly string[]).includes(dto.status)) throw new BadRequestException('İşaret geçersiz.');
+    const note = dto.note?.trim() || null;
+    if (dto.status === 'RECONCILED' && !note) throw new BadRequestException('Uzlaştırmada ne yapıldığını not olarak yazın.');
+    return this.db.run({ accountId: access.accountId }, async (tx) => {
+      const t = await this.reviewTarget(tx, access, ticketId);
+      if (t.paid === t.total) throw new ConflictException('Bu adisyonun tutarı artık tutuyor; işarete gerek yok.');
+      const byName = (await actorName(tx, access)) || 'Panel';
+      const data = { status: dto.status, note, totalAt: t.total, paidAt: t.paid, reviewedById: access.userId ?? null, reviewedByName: byName, reviewedAt: this.now() };
+      const prev = await tx.posTicketReview.findUnique({ where: { accountId_ticketId: { accountId: access.accountId, ticketId } } });
+      const saved = prev
+        ? await tx.posTicketReview.update({ where: { id: prev.id }, data })
+        : await tx.posTicketReview.create({ data: { accountId: access.accountId, ticketId, branchId: t.branchId, ...data } });
+      await audit(tx, access, {
+        action: 'pos.mismatch_reviewed',
+        entityType: 'PosTicket',
+        entityId: ticketId,
+        meta: { ticketNumber: t.number, branchId: t.branchId, status: dto.status, note, total: t.total, paid: t.paid, diff: t.paid - t.total, previous: prev ? { status: prev.status, note: prev.note } : null },
+      });
+      return { ticketId, status: saved.status, statusLabel: REVIEW_LABEL[saved.status], note: saved.note, byName: saved.reviewedByName, at: saved.reviewedAt, stale: false };
+    });
+  }
+
+  /** İşareti kaldırır (adisyon yeniden "bekleyen" olur); işlem kaydı tutulur. */
+  async clearMismatchMark(access: Access, ticketId: string) {
+    if (!access.moduleEnabled('POS')) throw moduleDisabled('POS');
+    return this.db.run({ accountId: access.accountId }, async (tx) => {
+      const t = await this.reviewTarget(tx, access, ticketId);
+      const prev = await tx.posTicketReview.findUnique({ where: { accountId_ticketId: { accountId: access.accountId, ticketId } } });
+      if (!prev) throw new NotFoundException('Bu adisyonda işaret yok.');
+      await tx.posTicketReview.delete({ where: { id: prev.id } });
+      await audit(tx, access, {
+        action: 'pos.mismatch_review_cleared',
+        entityType: 'PosTicket',
+        entityId: ticketId,
+        meta: { ticketNumber: t.number, branchId: t.branchId, status: prev.status, note: prev.note, reviewedByName: prev.reviewedByName },
+      });
+      return { ticketId, cleared: true };
+    });
+  }
+
+  private async reviewTarget(tx: Tx, access: Access, ticketId: string) {
+    const t = await tx.posTicket.findUnique({ where: { id: ticketId }, select: { id: true, number: true, status: true, total: true, branchId: true, businessId: true } });
+    if (!t || !access.coversBranch(PERM, { id: t.branchId, businessId: t.businessId })) throw new NotFoundException('Adisyon bulunamadı.');
+    if (!canReviewBranch(access, { id: t.branchId, businessId: t.businessId })) throw new ForbiddenException('Tutar hatalı adisyonu işaretleme yetkiniz yok.');
+    if (t.status !== 'PAID') throw new ConflictException('Yalnız kapanmış adisyon işaretlenebilir.');
+    const agg = await tx.posTicketPayment.aggregate({ where: { ticketId, status: { in: [...PAID_STATUSES] } }, _sum: { amount: true } });
+    return { ...t, paid: agg._sum.amount ?? 0 };
+  }
+
+  // ---- satılan ürünler ----
+
+  /**
+   * Kalem kalem satılan ürünler (Kardo "Satılan Ürünler"in karşılığı, daha
+   * fazlasıyla): ikram / iptal / atık / indirim evet-hayır süzgeçleri, ekleyen
+   * ve silen personel, ürün adı araması; satırda seçenekler, brüt, kalem
+   * indirimi (adisyonun fiyatlamasıyla, fişle aynı kuruş), net, sebepler.
+   * Hiç gönderilmeden silinen taslak kalemler (DRAFT) satış sayılmaz, gösterilmez.
+   */
+  private async soldLines(tx: Tx, access: Access, q: PaymentReportQuery, exporting: boolean): Promise<ReportOut> {
+    const s = await this.scope(tx, access, q);
+    const ticket: Prisma.PosTicketWhereInput = { ...this.ticketDays(s), status: { not: 'MERGED' } };
+    const base: Prisma.PosTicketLineWhereInput[] = [{ parentLineId: null, ticket }, { OR: [{ removeKind: null }, { removeKind: { not: 'DRAFT' } }] }];
+    const and: Prisma.PosTicketLineWhereInput[] = [...base];
+    const voided: Prisma.PosTicketLineWhereInput = { removeKind: 'VOID', removedAt: { not: null } };
+    const wasted: Prisma.PosTicketLineWhereInput = { removeKind: 'WASTE', removedAt: { not: null } };
+    const discounted: Prisma.PosTicketLineWhereInput = { OR: [{ discountType: { not: null } }, { promoDiscount: { gt: 0 } }] };
+    if (q.treat === 'yes') and.push({ treat: true });
+    if (q.treat === 'no') and.push({ treat: false });
+    if (q.voided === 'yes') and.push(voided);
+    if (q.voided === 'no') and.push({ NOT: voided });
+    if (q.waste === 'yes') and.push(wasted);
+    if (q.waste === 'no') and.push({ NOT: wasted });
+    if (q.discounted === 'yes') and.push(discounted);
+    if (q.discounted === 'no') and.push({ discountType: null, promoDiscount: 0 });
+    if (q.staff?.trim()) and.push({ addedByName: q.staff.trim() });
+    if (q.removedBy?.trim()) and.push({ removedByName: q.removedBy.trim() });
+    if (q.q?.trim()) and.push({ OR: [{ name: { contains: q.q.trim(), mode: 'insensitive' } }, { code: { contains: q.q.trim(), mode: 'insensitive' } }] });
+    const where: Prisma.PosTicketLineWhereInput = { AND: and };
+    const sumOf = (extra: Prisma.PosTicketLineWhereInput) => tx.posTicketLine.aggregate({ where: { AND: [...and, extra] }, _sum: { total: true }, _count: { _all: true } });
+    const [rows, count, all, treat, voids, waste, staffOpts, removerOpts] = await Promise.all([
+      tx.posTicketLine.findMany({
+        where,
+        include: { ticket: { select: { id: true, number: true, saleId: true, branchId: true, businessDate: true, status: true, table: { select: { name: true } } } } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        ...this.page(q, exporting),
+      }),
+      tx.posTicketLine.count({ where }),
+      tx.posTicketLine.aggregate({ where, _sum: { total: true, quantity: true } }),
+      sumOf({ treat: true }),
+      sumOf(voided),
+      sumOf(wasted),
+      tx.posTicketLine.findMany({ where: { AND: base }, distinct: ['addedByName'], select: { addedByName: true }, take: 300 }),
+      tx.posTicketLine.findMany({ where: { AND: [...base, { removedByName: { not: null } }] }, distinct: ['removedByName'], select: { removedByName: true }, take: 300 }),
+    ]);
+    // Kalem indirimi ve seçenekler: sayfadaki adisyonların bütün kalemleriyle fiyatlama.
+    const ticketIds = [...new Set(rows.map((r) => r.ticketId))];
+    const [ticketsFull, kids] = ticketIds.length
+      ? await Promise.all([
+          tx.posTicket.findMany({
+            where: { id: { in: ticketIds } },
+            select: { id: true, discountType: true, discountValue: true, discountMaxAmount: true, serviceChargeType: true, serviceChargeValue: true, guestCount: true, promoDiscount: true, lines: { select: { id: true, parentLineId: true, unitPrice: true, quantity: true, taxRateBp: true, treat: true, discountType: true, discountValue: true, discountMaxAmount: true, promoDiscount: true, removedAt: true } } },
+          }),
+          tx.posTicketLine.findMany({ where: { parentLineId: { in: rows.map((r) => r.id) } }, select: { parentLineId: true, name: true, removedAt: true }, orderBy: { sortOrder: 'asc' } }),
+        ])
+      : [[], []];
+    const tops = new Map<string, { lineDiscount: number; promo: number; net: number }>();
+    for (const t of ticketsFull) {
+      const p = priceOf(t);
+      for (const [id, v] of p.tops) tops.set(id, v);
+    }
+    const optionsOf = new Map<string, string[]>();
+    for (const k of kids) if (!k.removedAt && k.parentLineId) optionsOf.set(k.parentLineId, [...(optionsOf.get(k.parentLineId) ?? []), k.name]);
+    const branchName = new Map(s.branches.map((b) => [b.id, b.name]));
+    return {
+      report: 'sold-lines',
+      range: { fromDay: s.fromDay, toDay: s.toDay },
+      count,
+      rows: rows.map((l) => {
+        const state = l.removedAt && l.removeKind === 'VOID' ? 'VOID' : l.removedAt && l.removeKind === 'WASTE' ? 'WASTE' : l.treat ? 'TREAT' : 'SOLD';
+        const priced = tops.get(l.id);
+        const discount = state === 'SOLD' && priced ? priced.lineDiscount + priced.promo : 0;
+        return {
+          id: l.id,
+          createdAt: l.createdAt,
+          businessDate: dayOf(l.ticket.businessDate),
+          branchId: l.ticket.branchId,
+          branchName: branchName.get(l.ticket.branchId) ?? null,
+          ticketId: l.ticket.id,
+          ticketNumber: l.ticket.number,
+          saleId: l.ticket.saleId,
+          ticketStatus: l.ticket.status,
+          tableName: l.ticket.table?.name ?? null,
+          name: l.name,
+          code: l.code,
+          categoryName: l.categoryName,
+          options: optionsOf.get(l.id) ?? [],
+          quantity: Number(l.quantity),
+          unitPrice: l.unitPrice,
+          /** İndirim ve ikram öncesi (kuruş). */
+          amount: l.total,
+          discount,
+          /** Müşteriden alınan kalem payı (adisyon indirimi hariç); ikram, iptal ve atıkta 0. */
+          net: state === 'SOLD' ? Math.max(0, l.total - discount) : 0,
+          state,
+          stateLabel: LINE_STATE_LABEL[state],
+          note: l.note,
+          discountReason: l.discountReason ?? l.promoName ?? null,
+          discountName: l.discountName,
+          treatReason: l.treatReason,
+          removeReason: l.removeReason,
+          reason: state === 'VOID' || state === 'WASTE' ? l.removeReason : state === 'TREAT' ? l.treatReason : discount > 0 ? (l.discountReason ?? l.promoName ?? l.discountName) : null,
+          addedByName: l.addedByName,
+          removedByName: l.removedByName,
+          removedAt: l.removedAt,
+        };
+      }),
+      totals: {
+        count,
+        quantity: Number(all._sum.quantity ?? 0),
+        amount: all._sum.total ?? 0,
+        treat: { count: treat._count._all, amount: treat._sum.total ?? 0 },
+        voided: { count: voids._count._all, amount: voids._sum.total ?? 0 },
+        waste: { count: waste._count._all, amount: waste._sum.total ?? 0 },
+      },
+      options: {
+        staff: staffOpts.map((x) => x.addedByName).filter(Boolean).sort((a, b) => a.localeCompare(b, 'tr')),
+        removers: removerOpts.map((x) => x.removedByName).filter((x): x is string => !!x).sort((a, b) => a.localeCompare(b, 'tr')),
+      },
+    };
+  }
+
+  // ---- günlük hesap (gün × ödeme yöntemi) ----
+
+  /**
+   * İş günü başına: adisyon sayısı, satış, ödeme yöntemleri sütunları (iadeler
+   * düşülmüş), tahsilat (ödenmez hariç), KDV, KDV hariç, indirim, ikram, servis,
+   * iptal edilen ve atık kalem tutarları. Alt satırda toplam ve yöntem payı.
+   * Hücreler panelde o günün o yönteme süzülmüş ödeme listesine iner.
+   */
+  private async dailyMethods(tx: Tx, access: Access, q: PaymentReportQuery): Promise<ReportOut> {
+    const s = await this.scope(tx, access, q);
+    const inRange = Prisma.sql`t.branch_id = ANY(${s.branchIds}::uuid[]) AND t.business_date BETWEEN ${s.fromDay}::date AND ${s.toDay}::date`;
+    const [tickets, pays, removed, open] = await Promise.all([
+      tx.$queryRaw<{ d: string; n: number; total: number; tax: number; discount: number; treat: number; service: number; refunded: number }[]>(Prisma.sql`
+        SELECT to_char(t.business_date, 'YYYY-MM-DD') AS d, count(*)::int AS n, COALESCE(SUM(t.total), 0)::int AS total, COALESCE(SUM(t.tax_total), 0)::int AS tax,
+          COALESCE(SUM(t.discount_total), 0)::int AS discount, COALESCE(SUM(t.treat_total), 0)::int AS treat, COALESCE(SUM(t.service_charge_total), 0)::int AS service,
+          COALESCE(SUM(t.refunded_total), 0)::int AS refunded
+        FROM pos_tickets t WHERE t.status = 'PAID' AND ${inRange}
+        GROUP BY 1 ORDER BY 1 DESC`),
+      tx.$queryRaw<{ d: string; method_id: string | null; name: string; kind: string; amount: number; n: number }[]>(Prisma.sql`
+        SELECT to_char(t.business_date, 'YYYY-MM-DD') AS d, p.payment_method_id AS method_id, p.name, p.kind::text AS kind,
+          COALESCE(SUM(p.amount - COALESCE(p.refunded_amount, 0)), 0)::int AS amount, count(*)::int AS n
+        FROM pos_ticket_payments p JOIN pos_tickets t ON t.id = p.ticket_id
+        WHERE p.status IN (${Prisma.join(PAID_STATUSES)}) AND ${inRange}
+        GROUP BY 1, 2, 3, 4`),
+      tx.$queryRaw<{ d: string; voided: number; waste: number }[]>(Prisma.sql`
+        SELECT to_char(t.business_date, 'YYYY-MM-DD') AS d,
+          COALESCE(SUM(l.total) FILTER (WHERE l.remove_kind = 'VOID'), 0)::int AS voided,
+          COALESCE(SUM(l.total) FILTER (WHERE l.remove_kind = 'WASTE'), 0)::int AS waste
+        FROM pos_ticket_lines l JOIN pos_tickets t ON t.id = l.ticket_id
+        WHERE l.parent_line_id IS NULL AND l.removed_at IS NOT NULL AND t.status <> 'MERGED' AND ${inRange}
+        GROUP BY 1`),
+      tx.posTicket.count({ where: { branchId: { in: s.branchIds }, status: 'OPEN' } }),
+    ]);
+    // Yöntem sütunları: aynı yöntem kimliği bir sütun; kimliksizler adıyla.
+    const methodKey = (p: { method_id: string | null; name: string }) => p.method_id ?? `ad:${p.name}`;
+    const methods = new Map<string, DailyMethod>();
+    for (const p of pays) {
+      const key = methodKey(p);
+      const m = methods.get(key) ?? { key, methodId: p.method_id, name: p.name, kind: p.kind, amount: 0, count: 0, share: 0, unpaid: p.kind === 'UNPAID' };
+      m.amount += Number(p.amount);
+      m.count += Number(p.n);
+      methods.set(key, m);
+    }
+    const days = new Map<string, Row & { methods: Record<string, number> }>();
+    const dayRow = (d: string) => {
+      let r = days.get(d);
+      if (!r) {
+        r = { businessDate: d, ticketCount: 0, sales: 0, collected: 0, unpaid: 0, tax: 0, net: 0, discount: 0, treat: 0, serviceCharge: 0, refunded: 0, voided: 0, waste: 0, methods: {} };
+        days.set(d, r);
+      }
+      return r;
+    };
+    for (const t of tickets) {
+      const r = dayRow(t.d);
+      Object.assign(r, { ticketCount: Number(t.n), sales: Number(t.total), tax: Number(t.tax), net: Number(t.total) - Number(t.tax), discount: Number(t.discount), treat: Number(t.treat), serviceCharge: Number(t.service), refunded: Number(t.refunded) });
+    }
+    for (const p of pays) {
+      const r = dayRow(p.d);
+      const key = methodKey(p);
+      r.methods[key] = (r.methods[key] ?? 0) + Number(p.amount);
+      if (p.kind === 'UNPAID') r.unpaid = Number(r.unpaid) + Number(p.amount);
+      else r.collected = Number(r.collected) + Number(p.amount);
+    }
+    for (const x of removed) Object.assign(dayRow(x.d), { voided: Number(x.voided), waste: Number(x.waste) });
+    const rows = [...days.values()].sort((a, b) => String(b.businessDate).localeCompare(String(a.businessDate)));
+    const sum = (k: string) => rows.reduce((acc, r) => acc + Number(r[k] ?? 0), 0);
+    const collected = sum('collected');
+    const list = [...methods.values()]
+      .map((m) => ({ ...m, share: m.unpaid || collected <= 0 ? 0 : Math.round((m.amount * 1000) / collected) / 10 }))
+      .sort((a, b) => Number(a.unpaid) - Number(b.unpaid) || b.amount - a.amount || a.name.localeCompare(b.name, 'tr'));
+    return {
+      report: 'daily-methods',
+      range: { fromDay: s.fromDay, toDay: s.toDay },
+      count: rows.length,
+      rows,
+      methods: list,
+      totals: Object.fromEntries(['ticketCount', 'sales', 'collected', 'unpaid', 'tax', 'net', 'discount', 'treat', 'serviceCharge', 'refunded', 'voided', 'waste'].map((k) => [k, sum(k)])),
+      /** Şu an açık (kapanmamış) adisyon sayısı: iş gününe henüz yazılmadılar. */
+      openTickets: open,
+      /** PDF başlığı için: tek şubeyse adı, değilse şube sayısı. */
+      scopeLabel: s.branches.length === 1 ? s.branches[0].name : `${s.branches.length} şube`,
+      timeZone: s.branches[0]?.timezone ?? 'Europe/Istanbul',
+    };
+  }
+}
+
+export interface DailyMethod {
+  key: string;
+  methodId: string | null;
+  name: string;
+  kind: string;
+  amount: number;
+  count: number;
+  /** Tahsilattaki payı (yüzde, bir ondalık); ödenmezde 0. */
+  share: number;
+  unpaid: boolean;
+}
+
+/** Günlük hesap dışa aktarımı: sabit sütunların arasına dönemin yöntemleri. */
+export function dailyColumns(methods: DailyMethod[]): CsvColumn<Row>[] {
+  return [
+    { header: 'İş günü', value: str('businessDate') },
+    { header: 'Adisyon', value: str('ticketCount') },
+    { header: 'Satış (TL)', value: money('sales') },
+    ...methods.map((m) => ({ header: `${m.name} (TL)`, value: (r: Row) => tl(((r.methods ?? {}) as Record<string, number>)[m.key] ?? 0) })),
+    { header: 'Tahsilat (TL)', value: money('collected') },
+    { header: 'KDV (TL)', value: money('tax') },
+    { header: 'KDV hariç (TL)', value: money('net') },
+    { header: 'İndirim (TL)', value: money('discount') },
+    { header: 'İkram (TL)', value: money('treat') },
+    { header: 'Servis (TL)', value: money('serviceCharge') },
+    { header: 'İade (TL)', value: money('refunded') },
+    { header: 'İptal edilen kalem (TL)', value: money('voided') },
+    { header: 'Atık (TL)', value: money('waste') },
+  ];
 }
 
 const money = (k: string) => (r: Row) => tl(r[k] as number);
@@ -599,7 +1018,27 @@ const str = (k: string) => (r: Row) => {
   return value instanceof Date ? value.toISOString() : (value ?? '') as string | number;
 };
 
-export const CSV_COLUMNS: Record<PaymentReport, CsvColumn<Row>[]> = {
+export const CSV_COLUMNS: Record<Exclude<PaymentReport, 'daily-methods'>, CsvColumn<Row>[]> = {
+  'sold-lines': [
+    { header: 'Eklenme', value: str('createdAt') },
+    { header: 'İş günü', value: str('businessDate') },
+    { header: 'Şube', value: str('branchName') },
+    { header: 'Fiş no', value: str('ticketNumber') },
+    { header: 'Masa', value: str('tableName') },
+    { header: 'Ürün', value: str('name') },
+    { header: 'Kategori', value: str('categoryName') },
+    { header: 'Seçenekler', value: (r) => ((r.options as string[]) ?? []).join(', ') },
+    { header: 'Adet', value: (r) => String(r.quantity ?? '').replace('.', ',') },
+    { header: 'Birim fiyat (TL)', value: money('unitPrice') },
+    { header: 'Tutar (TL)', value: money('amount') },
+    { header: 'İndirim (TL)', value: money('discount') },
+    { header: 'Net (TL)', value: money('net') },
+    { header: 'Durum', value: str('stateLabel') },
+    { header: 'Sebep', value: str('reason') },
+    { header: 'Not', value: str('note') },
+    { header: 'Ekleyen', value: str('addedByName') },
+    { header: 'Silen', value: str('removedByName') },
+  ],
   payments: [
     { header: 'Tarih', value: str('createdAt') },
     { header: 'İş günü', value: str('businessDate') },
@@ -690,8 +1129,16 @@ export const CSV_COLUMNS: Record<PaymentReport, CsvColumn<Row>[]> = {
     { header: 'İş günü', value: str('businessDate') },
     { header: 'Şube', value: str('branchName') },
     { header: 'Fiş no', value: str('ticketNumber') },
+    { header: 'Masa', value: str('tableName') },
+    { header: 'Kapanış', value: str('closedAt') },
+    { header: 'Kapatan', value: str('closedByName') },
     { header: 'Toplam (TL)', value: money('total') },
     { header: 'Ödenen (TL)', value: money('paid') },
     { header: 'Fark (TL)', value: money('diff') },
+    { header: 'Tür', value: str('sideLabel') },
+    { header: 'İşaret', value: (r) => { const v = r.review as { statusLabel: string; stale: boolean } | null; return v ? (v.stale ? `${v.statusLabel} (tutar değişti)` : v.statusLabel) : ''; } },
+    { header: 'İşaret notu', value: (r) => ((r.review as { note: string | null } | null)?.note ?? '') },
+    { header: 'İşaretleyen', value: (r) => ((r.review as { byName: string } | null)?.byName ?? '') },
+    { header: 'Ödemeler', value: (r) => ((r.payments as { name: string; amount: number; statusLabel: string }[]) ?? []).map((p) => `${p.name} ${(p.amount / 100).toFixed(2).replace('.', ',')} (${p.statusLabel})`).join(', ') },
   ],
 };

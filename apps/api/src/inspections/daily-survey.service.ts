@@ -1,0 +1,187 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { dayIn } from '../workforce/dates';
+import { activeBranches, WorkBranch, workplacesOf } from '../workforce/workplace';
+import { ANY } from './inspection-common';
+import { daysBetween, matchAnswers, MAX_SUMMARY_DAYS, summarize, SurveyAnswer, withWeights } from './daily-survey';
+import { SubmitSurveyDto, SurveySummaryQueryDto } from './daily-survey.dto';
+
+/**
+ * Günlük anket (üstünlük turu, u-personel). Denetim altyapısının soru bankası
+ * ve formları kullanılır: formda "günlük anket" açıksa (yalnız evet/hayır
+ * soruları) personel çalıştığı şubede vardiya başında doldurur. Kişi başına
+ * form ve gün için tek yanıt (veritabanında tekil). Doldurmak izin istemez;
+ * özet denetim izinlerinden biri şubeyi kapsıyorsa görülür.
+ */
+@Injectable()
+export class DailySurveyService {
+  constructor(private readonly db: PrismaService) {}
+
+  private static questionsOf(form: { questionIds: string[] }, rows: { id: string; text: string; guidance: string | null; answerType: string; archivedAt: Date | null; weight: number }[]) {
+    const byId = new Map(rows.map((q) => [q.id, q]));
+    return form.questionIds
+      .map((id) => byId.get(id))
+      .filter((q): q is NonNullable<typeof q> => !!q && !q.archivedAt && q.answerType === 'YES_NO')
+      .map((q) => ({ id: q.id, text: q.text, guidance: q.guidance, weight: q.weight }));
+  }
+
+  private async forms(tx: Tx) {
+    const forms = await tx.inspectionForm.findMany({ where: { dailySurvey: true, archivedAt: null }, orderBy: { name: 'asc' } });
+    const qs = await tx.inspectionQuestion.findMany({
+      where: { id: { in: [...new Set(forms.flatMap((f) => f.questionIds))] } },
+      select: { id: true, text: true, guidance: true, answerType: true, archivedAt: true, weight: true },
+    });
+    return forms.map((f) => ({ ...f, questions: DailySurveyService.questionsOf(f, qs) })).filter((f) => f.questions.length > 0);
+  }
+
+  private static applies(f: { businessIds: string[] }, b: WorkBranch) {
+    return f.businessIds.length === 0 || f.businessIds.includes(b.businessId);
+  }
+
+  /** Personel: bugün doldurması gereken anketler (çalıştığı her şube için). */
+  async my(access: Access, now = new Date()) {
+    return this.db.run(access, async (tx) => {
+      const wp = await workplacesOf(tx, access.membershipId);
+      const forms = await this.forms(tx);
+      const pairs = wp.branches.flatMap((b) => forms.filter((f) => DailySurveyService.applies(f, b)).map((f) => ({ f, b, day: dayIn(now, b.timezone) })));
+      if (!pairs.length) return { items: [] };
+      const done = await tx.inspectionSurveyResponse.findMany({
+        where: { membershipId: access.membershipId, formId: { in: [...new Set(pairs.map((p) => p.f.id))] }, day: { in: [...new Set(pairs.map((p) => new Date(`${p.day}T00:00:00Z`)))] } },
+        select: { formId: true, branchId: true, day: true, yesCount: true, total: true, createdAt: true },
+      });
+      return {
+        items: pairs.map(({ f, b, day }) => {
+          // Aynı form aynı gün tek kez doldurulur (kişi iki şubede çalışsa da).
+          const r = done.find((d) => d.formId === f.id && d.day.toISOString().slice(0, 10) === day);
+          return {
+            formId: f.id,
+            formName: f.name,
+            description: f.description,
+            branchId: b.id,
+            branchName: b.name,
+            businessName: b.businessName,
+            day,
+            questions: f.questions,
+            answered: !!r,
+            answeredBranchId: r?.branchId ?? null,
+            answeredAt: r?.createdAt ?? null,
+            yesCount: r?.yesCount ?? null,
+            total: r?.total ?? null,
+          };
+        }),
+      };
+    });
+  }
+
+  /** Personel: anketi gönderir. Her soru yanıtlanmalı; gün şubenin yerel günüdür. */
+  async submit(access: Access, dto: SubmitSurveyDto, now = new Date()) {
+    return this.db.run(access, async (tx) => {
+      const wp = await workplacesOf(tx, access.membershipId);
+      const b = wp.branches.find((x) => x.id === dto.branchId);
+      if (!b) throw new ForbiddenException('Bu şubede çalışmıyorsunuz.');
+      const f = (await this.forms(tx)).find((x) => x.id === dto.formId);
+      if (!f || !DailySurveyService.applies(f, b)) throw new NotFoundException('Anket bulunamadı.');
+      const matched = matchAnswers(f.questions, dto.answers);
+      if (typeof matched === 'string') throw new BadRequestException(matched);
+      const day = dayIn(now, b.timezone);
+      const me = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } });
+      const yesCount = matched.filter((a) => a.yes).length;
+      try {
+        const row = await tx.inspectionSurveyResponse.create({
+          data: {
+            accountId: access.accountId,
+            formId: f.id,
+            branchId: b.id,
+            membershipId: access.membershipId,
+            personName: me?.user.fullName ?? '',
+            day: new Date(`${day}T00:00:00Z`),
+            answers: matched as unknown as Prisma.InputJsonValue,
+            yesCount,
+            total: matched.length,
+          },
+        });
+        await audit(tx, access, { action: 'inspection.survey_answered', entityType: 'InspectionForm', entityId: f.id, meta: { branchId: b.id, day, yesCount, total: matched.length } });
+        return { id: row.id, day, yesCount, total: matched.length, no: matched.filter((a) => !a.yes).map((a) => a.text) };
+      } catch (e) {
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException('Bu anketi bugün doldurdunuz.');
+        throw e;
+      }
+    });
+  }
+
+  /** Yönetici: tarih başına evet yüzdesi, soru ve kişi kırılımı, vardiyası olup yanıt vermeyen sayısı. */
+  async summary(access: Access, q: SurveySummaryQueryDto) {
+    if (!ANY.some((p) => access.has(p))) throw new ForbiddenException('Anket sonuçlarını görme yetkiniz yok.');
+    const days = daysBetween(q.from, q.to);
+    if (!days.length) throw new BadRequestException('Bitiş başlangıçtan önce olamaz.');
+    if (days.length > MAX_SUMMARY_DAYS) throw new BadRequestException(`En fazla ${MAX_SUMMARY_DAYS} günlük özet alınabilir.`);
+    return this.db.run(access, async (tx) => {
+      const form = await tx.inspectionForm.findUnique({ where: { id: q.formId }, select: { id: true, name: true, dailySurvey: true } });
+      if (!form) throw new NotFoundException('Anket bulunamadı.');
+      const branches = (await activeBranches(tx)).filter((b) => ANY.some((p) => access.coversBranch(p, b)) && (!q.branchId || b.id === q.branchId));
+      if (q.branchId && !branches.length) throw new ForbiddenException('Bu şubenin anket sonuçlarını görme yetkiniz yok.');
+      const branchIds = branches.map((b) => b.id);
+      const rows = await tx.inspectionSurveyResponse.findMany({
+        where: { formId: form.id, branchId: { in: branchIds }, day: { gte: new Date(`${q.from}T00:00:00Z`), lte: new Date(`${q.to}T00:00:00Z`) } },
+        orderBy: [{ day: 'desc' }, { createdAt: 'desc' }],
+        take: 20_000,
+      });
+      // Ağırlığı kaydedilmemiş (eski) yanıtlar için sorunun bugünkü ağırlığı.
+      const qIds = [...new Set(rows.flatMap((r) => ((r.answers ?? []) as unknown as SurveyAnswer[]).filter((a) => a.weight === undefined).map((a) => a.questionId)))];
+      const current = new Map(
+        qIds.length ? (await tx.inspectionQuestion.findMany({ where: { id: { in: qIds } }, select: { id: true, weight: true } })).map((x) => [x.id, x.weight] as const) : [],
+      );
+      const list = rows.map((r) => ({
+        day: r.day.toISOString().slice(0, 10),
+        membershipId: r.membershipId,
+        personName: r.personName,
+        branchId: r.branchId,
+        answers: withWeights((r.answers ?? []) as unknown as SurveyAnswer[], current),
+        yesCount: r.yesCount,
+        total: r.total,
+        createdAt: r.createdAt,
+      }));
+      const s = summarize(days, list);
+      // Vardiyası olup anketi doldurmayan: o gün şubede vardiyası başlayan kişi sayısından yanıt verenler düşülür.
+      const tzOf = new Map(branches.map((b) => [b.id, b.timezone]));
+      const shifts = await tx.shift.findMany({
+        where: { branchId: { in: branchIds }, startsAt: { gte: new Date(Date.parse(`${q.from}T00:00:00Z`) - 86_400_000), lt: new Date(Date.parse(`${q.to}T00:00:00Z`) + 2 * 86_400_000) } },
+        select: { membershipId: true, branchId: true, startsAt: true },
+        take: 50_000,
+      });
+      const expected = new Map<string, Set<string>>();
+      for (const sh of shifts) {
+        const d = dayIn(sh.startsAt, tzOf.get(sh.branchId) ?? 'Europe/Istanbul');
+        if (d < q.from || d > q.to) continue;
+        (expected.get(d) ?? expected.set(d, new Set()).get(d)!).add(sh.membershipId);
+      }
+      const answered = new Map<string, Set<string>>();
+      for (const r of list) (answered.get(r.day) ?? answered.set(r.day, new Set()).get(r.day)!).add(r.membershipId);
+      const branchName = new Map(branches.map((b) => [b.id, b.name]));
+      return {
+        form: { id: form.id, name: form.name, dailySurvey: form.dailySurvey },
+        from: q.from,
+        to: q.to,
+        ...s,
+        days: s.days.map((d) => {
+          const exp = expected.get(d.day) ?? new Set<string>();
+          const ans = answered.get(d.day) ?? new Set<string>();
+          return { ...d, shiftPeople: exp.size, missing: [...exp].filter((m) => !ans.has(m)).length };
+        }),
+        responses: list.slice(0, 300).map((r) => ({
+          day: r.day,
+          personName: r.personName,
+          branchName: branchName.get(r.branchId) ?? '',
+          yesCount: r.yesCount,
+          total: r.total,
+          no: r.answers.filter((a) => !a.yes).map((a) => a.text),
+          createdAt: r.createdAt,
+        })),
+      };
+    });
+  }
+}

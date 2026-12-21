@@ -220,6 +220,13 @@ export class PosStaffAccountReportsController {
     return this.out(access, 'point-sales', q, res, await this.reports.pointSales(access, q));
   }
 
+  /** t-rapor2: sadakat puanıyla alınan ürünler (ürün × adet × puan). */
+  @Get('loyalty-point-sales')
+  @RequirePermission('SALES_VIEW')
+  async loyaltyPointSales(@CurrentAccess() access: Access, @Query() q: PaymentReportQueryDto, @Res({ passthrough: true }) res: Response) {
+    return this.out(access, 'loyalty-point-sales', q, res, await this.reports.loyaltyPointSales(access, q));
+  }
+
   @Get('staff-consumption')
   @RequirePermission('SALES_VIEW')
   async staffConsumption(@CurrentAccess() access: Access, @Query() q: PaymentReportQueryDto, @Res({ passthrough: true }) res: Response) {

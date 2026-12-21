@@ -23,6 +23,8 @@ export interface RequestRow {
   local?: boolean; scheduled?: boolean;
   own?: boolean; canDecide?: boolean; decidedAt?: string; decidedName?: string; decidedVia?: string; decisionNote?: string;
   smsAt?: string; smsSentAt?: string;
+  /** u-pano: sunucu saatiyle bekleme süresi (sn) ve uzun bekleme işareti; yalnız açık talepte. */
+  waitedSeconds?: number | null; longWait?: boolean;
   snapshot?: {
     number: number; branchName: string; tableName?: string; terminalName: string; version: number; total: number; discountTotal: number;
     reason?: string; note?: string; unitPrice?: number; discountType?: string; discountValue?: number; suspicious: boolean;
@@ -32,8 +34,15 @@ export interface RequestRow {
     lines: { id: string; name: string; quantity: number; unitPrice: number; selected: boolean; requestedQuantity?: number; refundedQuantity?: number }[];
   };
 }
+export interface RequesterSummary {
+  requesterId: string; name: string; total: number; approved: number; rejected: number; expired: number; pending: number; amount: number;
+  /** Onaylanan / (onaylanan + reddedilen), yüzde; karar yoksa null. */
+  approvalRate: number | null;
+}
 export interface RequestList {
   rows: RequestRow[];
+  /** Talep edene göre özet (eski sunucularda yok). */
+  requesters?: RequesterSummary[];
   branches: { id: string; name: string; manage?: boolean }[];
 }
 export type Decide = (id: string, decision: string, note: string) => Promise<void>;
@@ -71,4 +80,27 @@ export function recentMonths(today: string, months: number) {
   const last = new Date(Date.UTC(year, month - months, 0)).getUTCDate();
   const first = new Date(Date.UTC(year, month - months - 1, Math.min(day, last) + 1));
   return { from: first.toISOString().slice(0, 10), to: today };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Sunucu süzgeci: İstanbul gününün başı ve sonu; talep eden yalnız kimlikse gönderilir. */
+export function approvalQuery(range: { from: string; to: string }, requester?: string): string {
+  const q = new URLSearchParams({ from: `${range.from}T00:00:00+03:00`, to: `${range.to}T23:59:59.999+03:00` });
+  if (requester && UUID.test(requester)) q.set('requester', requester);
+  return '?' + q.toString();
+}
+
+/** u-pano: tarih sırası; süresi dolmuş bekleyen talepler her iki sırada da açık olanların arkasında. */
+export function sortRequests(rows: RequestRow[], ascending: boolean, now: number): RequestRow[] {
+  const closed = (r: RequestRow) => r.decision !== 'PENDING' || Date.parse(r.expiresAt) <= now;
+  return rows.sort((a, b) => Number(closed(a)) - Number(closed(b)) ||
+    (Date.parse(a.createdAt!) - Date.parse(b.createdAt!)) * (ascending ? 1 : -1));
+}
+
+/** u-pano: "4 dk bekliyor" / "45 sn bekliyor"; sunucunun ölçtüğü süreye ekrandaki geçen süre eklenir. */
+export function waitText(waitedSeconds: number, elapsedMs = 0): string {
+  const s = Math.max(0, Math.floor(waitedSeconds + elapsedMs / 1000));
+  if (s < 60) return s + ' sn bekliyor';
+  const m = Math.floor(s / 60);
+  return m < 60 ? m + ' dk bekliyor' : Math.floor(m / 60) + ' sa ' + (m % 60) + ' dk bekliyor';
 }

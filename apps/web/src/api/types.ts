@@ -84,6 +84,16 @@ export interface LoginResponse {
   accessToken: string;
   user: User;
   accounts: AccountSummary[];
+  /** u-merkez G10: ikinci adım tamamlanınca "bu cihazı hatırla" jetonu. */
+  deviceToken?: string | null;
+  backupCodeUsed?: boolean;
+}
+
+/** u-merkez G10: iki adımlı doğrulama açıksa parola sonrası dönen ikinci adım. */
+export interface LoginChallenge {
+  twoFactorRequired: true;
+  challenge: string;
+  expiresInSeconds: number;
 }
 
 export interface SignupResponse {
@@ -104,6 +114,9 @@ export interface CreatedAccount {
   trialAvailable?: boolean;
 }
 
+/** Hesabın işletme türü: tek işletme, çok şubeli ya da franchise. */
+export type BusinessModel = 'SINGLE' | 'MULTI_BRANCH' | 'FRANCHISE';
+
 export interface MyAccess {
   account: {
     id: string;
@@ -112,9 +125,19 @@ export interface MyAccess {
     statusReason?: StatusReason | null;
     trialEndsAt: string | null;
     accessEndsAt?: string | null;
+    /** İşletme türü; panel menüsü buna göre çizilir. Eski sunucu göndermezse her şey görünür. */
+    businessModel?: BusinessModel;
+    /** Panel dili: hesabın varsayılanı ve kişilerin seçebileceği diller (eski sunucu göndermez). */
+    defaultLanguage?: string;
+    languages?: string[];
   };
   role: { id: string; name: string; isOwner: boolean };
   membershipId: string;
+  /** u-merkez G10: rol iki adımlı doğrulamayı zorunlu kılıyor mu, kişi açmış mı (eski sunucu göndermez). */
+  twoFactor?: { required: boolean; enabled: boolean };
+  /** Kişinin kendi seçtiği panel dili (boşsa hesabın varsayılanı) ve sonuç. */
+  myLanguage?: string | null;
+  language?: string;
   permissions: Partial<Record<string, Scope>>;
   /**
    * Hesabın modülleri (27. aşama): anahtar → açık mı. Kapalı modülün izinleri
@@ -460,6 +483,21 @@ export interface Invitation {
   createdAt: string;
   /** D1b: davette satış ekranı PIN'i belirlendi. */
   hasPosPin?: boolean;
+  /** Kaç kez gönderildi (ilk gönderim dahil) ve son gönderim (eski sunucularda yok). */
+  sendCount?: number;
+  lastSentAt?: string;
+  /** Süresi doldu mu (yeniden gönderilebilir). */
+  expired?: boolean;
+  /** u-personel: bağlantının ilk ve son açılışı, açılış sayısı ("görüldü"). */
+  firstOpenedAt?: string | null;
+  lastOpenedAt?: string | null;
+  openCount?: number;
+}
+
+export interface ResentInvitation extends CreatedInvitation {
+  sendCount: number;
+  lastSentAt: string;
+  wasExpired: boolean;
 }
 
 export interface CreatedInvitation {
@@ -991,6 +1029,8 @@ export interface TaskRecurrence {
   /** 1 = Pazartesi … 7 = Pazar */
   weekdays: number[];
   dueTime: string | null;
+  /** Seçilen günlerde güne özel saatler: { "1": "08:00" } (ISO gün → "SS:DD"). */
+  dayTimes?: Record<string, string>;
   startsOn: string;
   endsOn: string | null;
   paused: boolean;
@@ -1212,6 +1252,8 @@ export interface Leave {
   usedDaysThisYear?: number;
   /** Aynı şubeden aynı günlere düşen onaylı ya da bekleyen izinler. */
   overlaps?: LeaveOverlap[];
+  /** u-rapor-isletme (52): onaylı ve başlamış gün izninde planlanan ile gerçekleşen. */
+  actual?: LeaveActual | null;
   /** 40. aşama: iş günü (eski kayıtta boş), saatlik izin saatleri, ücret ve bakiye bilgisi. */
   workDays?: number | null;
   startTime?: string | null;
@@ -1260,6 +1302,8 @@ export interface QuoteModuleLine {
 export interface Quote {
   marketRevision?: number;
   yearlyFreeMonths?: number;
+  /** Ödeme sayfasında seçilebilecek taksitler (yalnız yıllık); vade farksız yaklaşık tutar. */
+  installments?: { count: number; perInstallmentKurus: number }[];
   discountKurus?: number;
   branches: number;
   period: BillingPeriod;
@@ -1317,8 +1361,10 @@ export interface BillingProfile {
 export interface Payment {
   id: string;
   /** CARD_UPDATE: kart değiştirirken çekilip hemen iade edilen doğrulama tutarı. */
-  kind: 'NEW' | 'RENEWAL' | 'UPGRADE' | 'CARD_UPDATE';
+  kind: 'NEW' | 'RENEWAL' | 'UPGRADE' | 'CARD_UPDATE' | 'AI_CREDITS';
   status: 'PENDING' | 'SUCCEEDED' | 'FAILED';
+  /** AI_CREDITS: yüklenen kredi. */
+  aiCredits?: number | null;
   period: BillingPeriod;
   branchCount: number;
   modules?: string[];
@@ -1341,6 +1387,19 @@ export interface PaymentInvoice {
   number: string | null;
   documentType: 'E_ARSIV' | 'E_FATURA' | null;
   issuedAt: string | null;
+}
+
+/** Sonraki yenileme faturasının dökümü (sunucu hesaplar). */
+export interface NextInvoice {
+  dueAt: string;
+  lines: { key: string; label: string; netKurus: number }[];
+  netKurus: number;
+  taxKurus: number;
+  totalKurus: number;
+  vatPercent: number;
+  changes: string[];
+  previousTotalKurus: number | null;
+  oneOff: { aiCreditsKurus: number; upgradesKurus: number };
 }
 
 export interface BillingOverview {
@@ -1374,6 +1433,8 @@ export interface BillingOverview {
   };
   renewal: Quote | null;
   renewalError?: string;
+  /** Sonraki fatura önizlemesi (üstünlük turu): satırlar, KDV, değişiklikler. Eski sunucu göndermez. */
+  nextInvoice?: NextInvoice | null;
   branches: { active: number; limit: number | null };
   profile: BillingProfile | null;
   payments: Payment[];
@@ -1402,10 +1463,14 @@ export interface NotificationItem {
   entityId: string | null;
   read: boolean;
   createdAt: string;
+  /** Bu tür sessize alınabilir mi (hesap bildirimleri alınamaz). Eski sunucu göndermez. */
+  mutable?: boolean;
 }
 
 export interface NotificationList {
   unread: number;
+  /** Kişinin bütün bildirimleri (süzgeçten bağımsız). */
+  total?: number;
   items: NotificationItem[];
 }
 
@@ -1889,6 +1954,12 @@ export interface StaffSalesRow {
   itemsPerReceipt: number;
   discount: number;
   share: number;
+  /** İkram adedi ve liste değeri; silinen kalem adedi, tutarı ve atık tutarı (kuruş). */
+  treatQty: number;
+  treatValue: number;
+  removedQty: number;
+  removedValue: number;
+  wasteValue: number;
 }
 
 /** Satış kırılımları (yoğunluk, garson, KDV, indirim). Tutarlar kuruş. */
@@ -2164,6 +2235,17 @@ export interface NotificationPreferences {
   /** Sunucuda e-posta bildirimi açık mı. */
   emailEnabled: boolean;
   quietHours: QuietHours;
+  /** Tür bazında sessize alınanlar (yalnız şu an sessiz olanlar). */
+  mutedKinds?: MutedKind[];
+}
+
+/** Sessizdeki bir bildirim türü. */
+export interface MutedKind {
+  kind: string;
+  /** Bitiş anı; null: süresiz. */
+  until: string | null;
+  /** Bu türden son gelen bildirimin başlığı. */
+  sample: string | null;
 }
 
 /** Şubenin sessiz saatleri (şubeyle ilgili bildirimler için). */
@@ -2353,6 +2435,13 @@ export interface ShiftTemplatePlan {
   existingOpen: { id: string; startsAt: string; endsAt: string; note: string | null; applicantCount: number; action: 'KEEP' | 'CANCEL' }[];
   counts: { shifts: number; openShifts: number; skipped: number; removed: number; kept: number; cancelledOpen: number; warnings: number };
   needsConfirmation: boolean;
+  /** Yalnız taslağa yazma yanıtında: yazılan taslak sayısı ve atlanan satırlar. */
+  target?: 'draft' | 'publish';
+  drafted?: number;
+  /** Yazılan taslaklardan kişisi atanmamış olanlar. */
+  draftUnassigned?: number;
+  draftSkipped?: { membershipId: string | null; personName: string | null; startsAt: string; endsAt: string; reason: string }[];
+  draftWarnings?: number;
 }
 
 // ---- Gün sonu kör sayım (33. aşama) ----
@@ -2468,7 +2557,10 @@ export type BonusPeriod = 'WEEKLY' | 'MONTHLY' | 'CUSTOM';
 /** Hedef türü (38. aşama): genel, ürün, kategori, ödeme tipi. */
 export type BonusTargetScope = 'ALL' | 'PRODUCT' | 'CATEGORY' | 'PAYMENT';
 export type BonusPlanState = 'ACTIVE' | 'PAST' | 'DELETED';
-export type BonusMetric = 'REVENUE' | 'QUANTITY' | 'RECEIPTS';
+/** LOYALTY_MEMBERS: dönemde kişinin kaydettiği yeni sadakat üyesi sayısı (SHIFT: kaydedene; BRANCH: üyeliğin açıldığı şubenin toplamı). */
+/** SUBSCRIPTIONS (kapatma turu, P14): plandaki abonelik ürünlerinin satış adedi + yeni sadakat üyesi. */
+export type BonusMetric = 'REVENUE' | 'QUANTITY' | 'RECEIPTS' | 'LOYALTY_MEMBERS' | 'SUBSCRIPTIONS';
+export type BonusUnavailable = 'SALES_MODULE_OFF' | 'LOYALTY_MODULE_OFF' | null;
 export type BonusAttribution = 'SHIFT' | 'BRANCH';
 
 /** Kademe: `min`/`max` metrik biriminde (ciroda TL). Ciroda `rate` yüzde, adet ve fişte birim başına TL. */
@@ -2531,7 +2623,7 @@ export interface BonusPlan {
     people: number;
     totalAmount: number | null;
     rewardsEarned: number | null;
-    salesUnavailable: 'SALES_MODULE_OFF' | null;
+    salesUnavailable: BonusUnavailable;
   };
 }
 
@@ -2576,7 +2668,7 @@ export interface BonusResults {
   /** Tarih aralıklı hedefte önceki dönem yoktur. */
   previous: string | null;
   next: string | null;
-  salesUnavailable: 'SALES_MODULE_OFF' | null;
+  salesUnavailable: BonusUnavailable;
   salesUnavailableText: string | null;
   unattributed: number | null;
   totals: { people: number; amount?: number; paid?: number; unpaid?: number; rewardsEarned?: number; rewardsGiven?: number };
@@ -2599,7 +2691,9 @@ export interface MyBonusPeriod {
   periodEnd: string;
   label: string;
   ended: boolean;
-  salesUnavailable: 'SALES_MODULE_OFF' | null;
+  salesUnavailable: BonusUnavailable;
+  /** Değer neden hesaplanamıyor (modül kapalı). */
+  salesUnavailableText?: string | null;
   value: number | null;
   // Hedef
   tierIndex?: number;
@@ -2643,6 +2737,12 @@ export interface MyBonusPlan {
 }
 
 export interface MyBonus {
+  plans: MyBonusPlan[];
+}
+
+/** Yönetici: bir kişinin etkin planları ve ilerlemesi (`GET /bonus/people/:id`). */
+export interface PersonBonus {
+  membershipId: string;
   plans: MyBonusPlan[];
 }
 
@@ -3378,6 +3478,8 @@ export interface DataApiKey {
   status: ApiKeyStatus;
   remainingRequests?: number | null;
   today: { requests: number; rejected: number };
+  /** Anahtar başına günlük istek tavanı; null: tavan yok. Eski sunucu göndermez. */
+  dailyLimit?: number | null;
 }
 
 export interface SalesPushKeyInfo {
@@ -3414,7 +3516,19 @@ export interface ApiUsage {
   days: number;
   series: { day: string; requests: number; rejected: number; writes: number }[];
   totals: { requests: number; rejected: number; writes: number };
-  byKey: { keyId: string; name: string; prefix: string; requests: number; rejected: number; writes: number }[];
+  /** s-ai: anahtar başına kullanım özeti; dönemde isteği olmayan etkin anahtarlar da sıfırla gelir. */
+  byKey: {
+    keyId: string;
+    name: string;
+    prefix: string;
+    scope?: ApiKeyScope;
+    status?: ApiKeyStatus;
+    archived?: boolean;
+    lastUsedAt?: string | null;
+    requests: number;
+    rejected: number;
+    writes: number;
+  }[];
   reasons: { code: string; label: string; count: number }[];
 }
 
@@ -3464,4 +3578,14 @@ export interface ApiWritePage {
   filters: { tools: { keyId: string; name: string; prefix: string; type: ApiToolType }[]; approvers: { id: string; name: string }[] };
   from: string;
   to: string;
+}
+
+/** İzinde planlanan ile gerçekleşen: izin günlerinde giriş kaydı olan gün ve dakika. */
+export interface LeaveActual {
+  plannedDays: number;
+  elapsedDays: number;
+  workedDays: number;
+  workedMinutes: number;
+  actualDays: number;
+  diffDays: number;
 }

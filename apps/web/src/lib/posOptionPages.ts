@@ -5,9 +5,11 @@
  */
 import { useQuery } from '@tanstack/react-query';
 
-import type { OptionRecipes } from './pos';
+import { categoryPath, flattenTree, type TreeCategory } from './menuTree';
+import type { OptionRecipes, OptionSourceSync } from './pos';
 import { type GroupTab, POS_PATHS } from './posPanel';
 import { useSession } from './session';
+import { t } from '../i18n';
 
 /** Seçim grubu detay sayfası. */
 export const optionGroupPath = (id: string) => `${POS_PATHS.options}/${id}`;
@@ -65,3 +67,41 @@ export const useOptionOwner = (id: string | undefined) => useAccountGet<{ kind: 
 /** Seçeneklerin malzemeleri. */
 export const useOptionRecipes = (groupId: string | undefined) => useAccountGet<OptionRecipes>('pos-option-recipes', groupId ? `/pos/option-groups/${groupId}/recipes` : null);
 export const POS_RECIPES_INVALIDATE = ['pos-option-recipes', 'pos-option-groups', 'pos-stock-options'];
+
+// ---- menu2: seçim grubunu kategoriden doldurma ----
+
+type SourceCategory = TreeCategory & { archived: boolean };
+type SourceMenuItem = { id: string; name: string; kind: string; archived: boolean; active: boolean; menuCategoryId: string | null };
+
+/** Kaynak kategori seçenekleri: ağaç sırasıyla, tam yoluyla ("Ana › Alt"). Arşivli kategori yalnız seçiliyse görünür. */
+export function sourceCategoryChoices(categories: readonly SourceCategory[], current?: string | null): { id: string; label: string; depth: number }[] {
+  return flattenTree(categories)
+    .filter(({ category: c }) => !c.archived || c.id === current)
+    .map(({ category: c, depth }) => ({ id: c.id, label: categoryPath(categories, c.id) + (c.archived ? t(' (arşivde)') : ''), depth }));
+}
+
+/** Liste rozeti: "Kategoriden: Ana › Alt". */
+export function sourceBadgeLabel(categories: readonly TreeCategory[], id: string): string {
+  return `Kategoriden: ${categoryPath(categories, id) || t('bulunamadı')}`;
+}
+
+/**
+ * Kategorinin seçenek olacak ürünleri (sunucudaki eşitlemeyle aynı kural):
+ * yalnız o kategoride doğrudan duran (alt kategoriler değil), etkin,
+ * arşivde olmayan, menü ürünü olmayan ürünler.
+ */
+export function sourceItemsOf<T extends SourceMenuItem>(items: readonly T[], categoryId: string): T[] {
+  return items.filter((i) => i.menuCategoryId === categoryId && i.kind !== 'SET' && !i.archived && i.active);
+}
+
+/** Eşitleme sonucunun kısa özeti. */
+export function syncSummary(r: OptionSourceSync): string {
+  const parts = [
+    r.created ? t('{created} seçenek eklendi', { created: r.created }) : '',
+    r.restored ? t('{restored} seçenek yeniden açıldı', { restored: r.restored }) : '',
+    r.renamed ? t('{renamed} seçeneğin adı güncellendi', { renamed: r.renamed }) : '',
+    r.archived ? t('{archived} seçenek arşivlendi', { archived: r.archived }) : '',
+  ].filter(Boolean);
+  const head = parts.length ? parts.join(', ') + '.' : t('Seçenekler kategoriyle zaten aynı.');
+  return r.skipped.length ? t('{head} Elle seçenekle aynı adı taşıdığı için atlanan: {liste}.', { head, liste: r.skipped.join(', ') }) : head;
+}

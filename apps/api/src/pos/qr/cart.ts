@@ -13,6 +13,7 @@ import { ticketPromoLines, ticketPromotions } from '../promo-ops';
 import { applyPromotions } from '../promotions';
 import { resolveSelection, SelectionError } from '../selection';
 import { livePayments, opsPolicy } from '../ticket-ops';
+import { categoryClosedText, hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories, type MenuChannel } from './visibility';
 import { autoServiceCharge } from '../tickets.service';
 
 export const unavailable = () => new BadRequestException('Ürün satışta değil veya tükendi.');
@@ -38,11 +39,23 @@ export function guestActor(term: TerminalCtx, kiosk: boolean): StaffCtx {
   };
 }
 
-export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines: CartLineDto[]) {
+export async function validateCart(tx: Tx, ctx: TerminalCtx, qr: MenuDto, lines: CartLineDto[], channel: MenuChannel = 'QR') {
   const { accountId, businessId, branchId } = ctx;
   const ids = [...new Set(lines.map(l => l.menuItemId))];
-  const count = await tx.posMenuItem.count({ where: { accountId, businessId, id: { in: ids }, active: true, archivedAt: null, openPrice: false } });
-  if (count !== ids.length || qr.products.some(p => p.hidden && ids.includes(p.itemId))) throw unavailable();
+  const rows = await tx.posMenuItem.findMany({ where: { accountId, businessId, id: { in: ids }, active: true, archivedAt: null, openPrice: false }, select: { menuCategoryId: true } });
+  if (rows.length !== ids.length || qr.products.some(p => p.hidden && ids.includes(p.itemId))) throw unavailable();
+  // M22: kanalda kapalı kategorinin (ya da üst kategorisinin) ürünü sipariş edilemez.
+  if (rows.some(r => r.menuCategoryId)) {
+    const cats = await loadVisibilityCategories(tx, businessId);
+    const hidden = hiddenCategoryIds(cats, channel);
+    if (rows.some(r => hiddenByCategory(hidden, r.menuCategoryId))) throw unavailable();
+    // M10: kategorisi saat aralığı dışında olan ürün sepete girmez.
+    const now = new Date();
+    for (const r of rows) {
+      const closed = categoryClosedText(cats, r.menuCategoryId, now, ctx.timezone);
+      if (closed) throw new BadRequestException(`Bu kategorideki ürünler yalnız şu saatlerde sipariş edilebilir: ${closed}.`);
+    }
+  }
   const defs = await loadMenuDefs(tx, businessId, branchId, ids);
   await applyChannel(tx, branchId, 'QR_ORDER', defs);
   const at = new Date();

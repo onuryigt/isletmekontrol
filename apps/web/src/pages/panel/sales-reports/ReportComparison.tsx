@@ -3,14 +3,24 @@ import { useTheme } from '@mui/material/styles';
 import { useRef, useState } from 'react';
 import { dsOf } from '../../../design/ds';
 import { extraSeriesColor } from '../../../design/tokens';
-import { saveBlob } from '../../../lib/download';
+import { ChartDownloads } from '../../../components/charts/chartExport';
 import { cellText, productKeys, productsParam, type ReportChart } from '../../../lib/salesReports';
+import { currentLocale, t as translate } from '../../../i18n';
 
 type Series = ReportChart['series'][number] & { axis?: 'right' };
 
-/** Aynı zaman diliminde tutar ve adedi, kendi ölçeklerinde gösterir. */
-export function ReportComparison({ title, labels, series, kind }: Omit<ReportChart, 'series'> & { title: string; series: Series[] }) {
+/** Serinin toplamı (yalnız sayılabilen değerler). */
+export function seriesTotal(values: number[]): number {
+  return values.reduce((a, v) => a + (Number.isFinite(v) ? v : 0), 0);
+}
+
+/**
+ * Aynı zaman diliminde tutar ve adedi, kendi ölçeklerinde gösterir. `stacked` ile seriler
+ * üst üste (yığılmış) çizilir; lejantta her serinin toplamı yazar. PNG ve SVG indirilebilir.
+ */
+export function ReportComparison({ title, labels, series, kind, stacked = false }: Omit<ReportChart, 'series'> & { title: string; series: Series[] }) {
   const [line, setLine] = useState(false);
+  const stack = stacked && !line && !series.some(s => s.axis);
   const svg = useRef<SVGSVGElement>(null);
   const theme = useTheme();
   const ds = dsOf(theme);
@@ -21,23 +31,24 @@ export function ReportComparison({ title, labels, series, kind }: Omit<ReportCha
   const step = (width - 180) / Math.max(1, labels.length);
   const x = (i: number) => 90 + (i + 0.5) * step;
   const scale = (right: boolean) => {
-    const values = series.filter(s => !!s.axis === right).flatMap(s => s.values).filter(Number.isFinite);
+    const values = stack
+      ? labels.map((_, i) => series.reduce((a, s) => a + Math.max(0, Number.isFinite(s.values[i]) ? s.values[i] : 0), 0))
+      : series.filter(s => !!s.axis === right).flatMap(s => s.values).filter(Number.isFinite);
     const max = values.reduce((a,b) => Math.max(a,b), 1);
     const min = values.reduce((a,b) => Math.min(a,b), 0);
     return { max, min, y: (v: number) => 220 - 178 * (v-min)/(max-min) };
   };
   const left = scale(false), right = scale(true);
-  const download = () => {
-    if (!svg.current) return;
-    saveBlob(new Blob([new XMLSerializer().serializeToString(svg.current)], { type: 'image/svg+xml' }), 'satis-grafigi.svg');
-  };
+  // Yığılmış çizimde her serinin sütun tabanı, önceki serilerin toplamıdır.
+  const base = (j: number, i: number) => series.slice(0, j).reduce((a, s) => a + Math.max(0, Number.isFinite(s.values[i]) ? s.values[i] : 0), 0);
+  const grand = series.filter(s => !s.axis).reduce((a, s) => a + seriesTotal(s.values), 0);
   if (!labels.length || !series.length) return null;
   return <Box sx={{ mb: 2 }}>
     <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={1}>
       <Typography variant="subtitle2">{title}</Typography>
-      <Button size="small" aria-pressed={!line} onClick={() => setLine(false)}>Çubuk</Button>
-      <Button size="small" aria-pressed={line} onClick={() => setLine(true)}>Çizgi</Button>
-      <Button size="small" onClick={download}>Grafiği indir</Button>
+      <Button size="small" aria-pressed={!line} onClick={() => setLine(false)}>{translate('Çubuk')}</Button>
+      <Button size="small" aria-pressed={line} onClick={() => setLine(true)}>{translate('Çizgi')}</Button>
+      <ChartDownloads svg={svg} title={title} background={ds.surface} />
     </Stack>
     <Box sx={{ overflowX: 'auto', bgcolor: ds.surface, borderRadius: 2 }}>
       <svg ref={svg} role="img" aria-label={title} width={width} height={302 + 20 * Math.ceil(series.length / 2)} fontSize={12} fontFamily="sans-serif" fill={ds.ink} style={{ backgroundColor: ds.surface }}>
@@ -55,13 +66,14 @@ export function ReportComparison({ title, labels, series, kind }: Omit<ReportCha
           const { y } = s.axis ? right : left;
           const size = Math.min(32, step*0.8/series.length);
           return <g key={j} fill={color}>
-            <text x={16 + (j%2)*width/2} y={302 + Math.floor(j/2)*20} fill={ds.ink}><tspan fill={color}>■</tspan> {s.name}{s.axis ? ' · sağ' : ''}</text>
+            <text x={16 + (j%2)*width/2} y={302 + Math.floor(j/2)*20} fill={ds.ink}><tspan fill={color}>■</tspan> {s.name}{s.axis ? ` · ${translate('sağ')}` : ''} · {translate('Toplam {tutar}', { tutar: cellText(s.axis ? 'money' : kind, seriesTotal(s.values)) })}{!s.axis && stack && grand ? ` (%${(Math.round(seriesTotal(s.values) / grand * 1000) / 10).toLocaleString(currentLocale())})` : ''}</text>
             {line && complete && <polyline stroke={color} strokeWidth={2} fill="none" points={s.values.map((v,i) => x(i)+','+y(v)).join(' ')}/>}
             {s.values.map((v,i) => !Number.isFinite(v) ? null : <g key={i}>
               {line && i > 0 && !complete && Number.isFinite(s.values[i-1]) &&
                 <line x1={x(i-1)} x2={x(i)} y1={y(s.values[i-1])} y2={y(v)} stroke={color} strokeWidth={2}/>}
               <title>{labels[i]} · {s.name} · {cellText(s.axis ? 'money' : kind, v)}</title>
-              {line ? <circle cx={x(i)} cy={y(v)} r={3}/> :
+              {line ? <circle cx={x(i)} cy={y(v)} r={3}/> : stack ?
+                <rect x={x(i)-Math.min(32, step*0.7)/2} width={Math.min(32, step*0.7)} y={y(base(j,i)+Math.max(0,v))} height={Math.abs(y(base(j,i)+Math.max(0,v))-y(base(j,i)))}/> :
                 <rect x={x(i)+(j-series.length/2)*size} width={size-1} y={Math.min(y(v), y(0))} height={Math.abs(y(v)-y(0))}/>}
             </g>)}
           </g>;
@@ -71,6 +83,17 @@ export function ReportComparison({ title, labels, series, kind }: Omit<ReportCha
   </Box>;
 }
 
+/** Kategori adının üst zinciri, kökten en yakın üste (döngüye karşı korumalı). */
+export function chainOf(parent: Map<string, string | null>, name: string): string[] {
+  const out: string[] = [];
+  const seen = new Set([name]);
+  for (let p = parent.get(name) ?? null; p && !seen.has(p); p = parent.get(p) ?? null) {
+    out.unshift(p);
+    seen.add(p);
+  }
+  return out;
+}
+
 export function ReportSelection({ title, options, value, parents = [], onChange }: {
   title: string; options: string[]; value: string; parents?: { name: string; parent: string | null }[]; onChange(v?: string): void;
 }) {
@@ -78,20 +101,21 @@ export function ReportSelection({ title, options, value, parents = [], onChange 
   const [query,setQuery] = useState('');
   const [pending,setPending] = useState<string[]>([]);
   const parent = new Map(parents.map(p => [p.name,p.parent]));
-  const visible = options.filter(o => [parent.get(o),o].join(' ').toLocaleLowerCase('tr').includes(query.toLocaleLowerCase('tr')));
+  const visible = options.filter(o => [...chainOf(parent, o),o].join(' ').toLocaleLowerCase('tr').includes(query.toLocaleLowerCase('tr')));
   const groups = new Map<string,string[]>();
   for (const o of visible) {
-    const key = parent.get(o) || '';
+    // Derin ağaçta grup başlığı kök kategoridir: başlık seçimi bütün alt ağacı seçer.
+    const key = chainOf(parent, o)[0] ?? '';
     groups.set(key, [...groups.get(key) ?? [],o]);
   }
   const toggle = (list: string[], yes: boolean) => setPending(yes ? [...new Set([...pending,...list])] : pending.filter(x => !list.includes(x)));
   return <Box>
-    <Button size="small" aria-expanded={open} onClick={() => { setPending(productKeys(value)); setQuery(''); setOpen(!open); }}>{title} · {value ? productKeys(value).length : 'Tümü'}</Button>
+    <Button size="small" aria-expanded={open} onClick={() => { setPending(productKeys(value)); setQuery(''); setOpen(!open); }}>{title} · {value ? productKeys(value).length : translate('Tümü')}</Button>
     {open && <Box role="group" aria-label={title} sx={{ p: 1.5, border: 1, borderColor: 'divider', borderRadius: 2, maxWidth: 320 }}>
       <TextField size="small" label={title + ' ara'} value={query} onChange={e => setQuery(e.target.value)}/>
       <Stack direction="row">
-        <Button onClick={() => setPending(visible)}>Tümünü seç</Button>
-        <Button onClick={() => setPending([])}>Temizle</Button>
+        <Button onClick={() => setPending(visible)}>{translate('Tümünü seç')}</Button>
+        <Button onClick={() => setPending([])}>{translate('Temizle')}</Button>
       </Stack>
       <Box sx={{ maxHeight: 210, overflowY: 'auto' }}>
         {[...groups].map(([group,list]) => <Stack key={group}>
@@ -99,9 +123,9 @@ export function ReportSelection({ title, options, value, parents = [], onChange 
           {list.map(o => <FormControlLabel key={o} sx={{ pl: group ? 2 : 0 }} label={o} control={<Checkbox size="small" checked={pending.includes(o)} onChange={e => toggle([o],e.target.checked)}/>}/>)}
         </Stack>)}
       </Box>
-      {pending.length > 100 && pending.length !== options.length && <Typography color="error">En fazla 100 seçim ya da tümü</Typography>}
-      <Button disabled={pending.length > 100 && pending.length !== options.length} onClick={() => { onChange(pending.length === options.length ? undefined : productsParam(pending)); setOpen(false); }}>Tamam</Button>
-      <Button onClick={() => setOpen(false)}>Kapat</Button>
+      {pending.length > 100 && pending.length !== options.length && <Typography color="error">{translate('En fazla 100 seçim ya da tümü')}</Typography>}
+      <Button disabled={pending.length > 100 && pending.length !== options.length} onClick={() => { onChange(pending.length === options.length ? undefined : productsParam(pending)); setOpen(false); }}>{translate('Tamam')}</Button>
+      <Button onClick={() => setOpen(false)}>{translate('Kapat')}</Button>
     </Box>}
   </Box>;
 }

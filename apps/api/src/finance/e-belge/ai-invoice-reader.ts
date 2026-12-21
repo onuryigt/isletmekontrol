@@ -110,8 +110,9 @@ export class AiInvoiceReader implements InvoiceReader {
 
   async read(input: InvoiceReaderInput): Promise<InvoiceDraft> {
     if (!input.access) throw new InvoiceReaderError('Okuma yapan kişi belirlenemedi.');
-    const { result, credits } = await this.ai.spendFor(input.access, 'INVOICE_READ', async (model) => {
-      const out = await this.provider.readDocument({ model: model.key, kind: 'INVOICE', fileName: input.fileName, mimeType: input.mimeType, bytes: input.bytes });
+    const { result, credits } = await this.ai.spendFor(input.access, 'INVOICE_READ', async (model, provider) => {
+      // Hesabın kendi anahtarı etkinse `provider` odur; yoksa platform sağlayıcısı.
+      const out = await provider.readDocument({ model: model.key, kind: 'INVOICE', fileName: input.fileName, mimeType: input.mimeType, bytes: input.bytes });
       // Okunamazsa burada hata fırlar ve kredi düşülmez.
       return { result: draftFromAiData(out.data), inputUnits: out.inputUnits, outputUnits: out.outputUnits };
     });

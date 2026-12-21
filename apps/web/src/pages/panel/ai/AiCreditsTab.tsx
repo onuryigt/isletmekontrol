@@ -38,17 +38,19 @@ import {
   useUsage,
 } from '../../../lib/ai';
 import { saveBlob } from '../../../lib/download';
-import { addDays, dayKey, fmtDateTime } from '../../../lib/format';
+import { addDays, dayKey, fmtDateTime, fmtNumber } from '../../../lib/format';
 import { useSession } from '../../../lib/session';
+import { AiCreditPurchase } from './AiCreditPurchase';
 import { AiPackage } from './AiPackage';
+import { t, tx } from '../../../i18n';
 
 type Preset = 'bu-ay' | 'gecen-ay' | 'son-30' | 'son-90' | 'ozel';
 const PRESETS: { key: Preset; label: string }[] = [
-  { key: 'bu-ay', label: 'Bu ay' },
-  { key: 'gecen-ay', label: 'Geçen ay' },
-  { key: 'son-30', label: 'Son 30 gün' },
-  { key: 'son-90', label: 'Son 90 gün' },
-  { key: 'ozel', label: 'Tarih seç' },
+  { key: 'bu-ay', label: tx('Bu ay') },
+  { key: 'gecen-ay', label: tx('Geçen ay') },
+  { key: 'son-30', label: tx('Son 30 gün') },
+  { key: 'son-90', label: tx('Son 90 gün') },
+  { key: 'ozel', label: tx('Tarih seç') },
 ];
 
 /** Hazır dönemin başlangıç ve bitiş günü. */
@@ -125,72 +127,73 @@ export function AiCreditsTab() {
     <Stack spacing={3}>
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, sm: 4 }}>
-          <StatTile label="Kalan kredi" value={fmtCredits(b.balance)} trend={b.exhausted ? 'bad' : 'neutral'} note={b.exhausted ? 'Bu ayın kredisi bitti' : b.low ? 'Azaldı' : `Dönem ${b.period}`} />
+          <StatTile label={t('Kalan kredi')} value={fmtCredits(b.balance)} trend={b.exhausted ? 'bad' : 'neutral'} note={b.exhausted ? t('Bu ayın kredisi bitti') : b.low ? t('Azaldı') : t('Dönem {donem}', { donem: b.period })} />
         </Grid>
         <Grid size={{ xs: 12, sm: 4 }}>
-          <StatTile label="Aylık ücretsiz kredi" value={`${b.monthly.used} / ${b.monthly.granted}`} note={`${fmtCredits(b.monthly.remaining)} kaldı`} />
+          <StatTile label={t('Aylık ücretsiz kredi')} value={`${b.monthly.used} / ${b.monthly.granted}`} note={t('{kredi} kaldı', { kredi: fmtCredits(b.monthly.remaining) })} />
           <Box sx={{ mt: 1 }}>
-            <Meter value={b.monthly.used} max={Math.max(1, b.monthly.granted)} label="Aylık ücretsiz kredi kullanımı" />
+            <Meter value={b.monthly.used} max={Math.max(1, b.monthly.granted)} label={t('Aylık ücretsiz kredi kullanımı')} />
           </Box>
         </Grid>
         <Grid size={{ xs: 12, sm: 4 }}>
-          <StatTile label="Ek kredi" value={fmtCredits(b.extra)} note="Aydan aya devreder" />
+          <StatTile label={t('Ek kredi')} value={fmtCredits(b.extra)} note={t('Aydan aya devreder')} />
         </Grid>
       </Grid>
 
       <AiPackage usage />
+      <AiCreditPurchase />
       {!!b.reserved && <Typography role="status" variant="body2">
-        Devam eden işlemler için {fmtCredits(b.reserved)} ayrıldı. Kalan kredi bu tutar düşüldükten sonraki bakiyedir.
+        {t('Devam eden işlemler için {kredi} ayrıldı. Kalan kredi bu tutar düşüldükten sonraki bakiyedir.', { kredi: fmtCredits(b.reserved) })}
       </Typography>}
       <SectionCard
-        title="Kullanım geçmişi"
-        subtitle="Her kredi hareketi: aylık yükleme, kullanım, düzeltme ve ay sonunda düşen kredi."
+        title={t('Kullanım geçmişi')}
+        subtitle={t('Her kredi hareketi: aylık yükleme, kullanım, düzeltme ve ay sonunda düşen kredi.')}
         action={
           <Stack direction="row" spacing={1}>
             <Button size="small" startIcon={<DownloadIcon />} disabled={exporting} onClick={() => download('csv')}>
-              CSV indir
+              {t('CSV indir')}
             </Button>
             <Button size="small" startIcon={<DownloadIcon />} disabled={exporting} onClick={() => download('xlsx')}>
-              Excel indir
+              {t('Excel indir')}
             </Button>
           </Stack>
         }
       >
         <ErrorAlert error={exportError} />
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
-          <TextField select size="small" label="Dönem" value={preset} onChange={(e) => set({ donem: e.target.value === 'bu-ay' ? null : e.target.value })} sx={{ minWidth: 150 }}>
+          <TextField select size="small" label={t('Dönem')} value={preset} onChange={(e) => set({ donem: e.target.value === 'bu-ay' ? null : e.target.value })} sx={{ minWidth: 150 }}>
             {PRESETS.map((p) => (
               <MenuItem key={p.key} value={p.key}>
-                {p.label}
+                {t(p.label)}
               </MenuItem>
             ))}
           </TextField>
           {preset === 'ozel' && (
             <>
-              <TextField size="small" type="date" label="Başlangıç" value={params.get('baslangic') ?? ''} onChange={(e) => set({ baslangic: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-              <TextField size="small" type="date" label="Bitiş" value={params.get('bitis') ?? ''} onChange={(e) => set({ bitis: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+              <TextField size="small" type="date" label={t('Başlangıç')} value={params.get('baslangic') ?? ''} onChange={(e) => set({ baslangic: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+              <TextField size="small" type="date" label={t('Bitiş')} value={params.get('bitis') ?? ''} onChange={(e) => set({ bitis: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
             </>
           )}
-          <TextField select size="small" label="Hareket" value={params.get('hareket') ?? ''} onChange={(e) => set({ hareket: e.target.value })} sx={{ minWidth: 150 }}>
-            <MenuItem value="">Hepsi</MenuItem>
+          <TextField select size="small" label={t('Hareket')} value={params.get('hareket') ?? ''} onChange={(e) => set({ hareket: e.target.value })} sx={{ minWidth: 150 }}>
+            <MenuItem value="">{t('Hepsi')}</MenuItem>
             {(Object.keys(KIND_LABEL) as AiCreditKind[]).map((k) => (
               <MenuItem key={k} value={k}>
-                {KIND_LABEL[k]}
+                {t(KIND_LABEL[k])}
               </MenuItem>
             ))}
           </TextField>
-          <TextField select size="small" label="Özellik" value={params.get('ozellik') ?? ''} onChange={(e) => set({ ozellik: e.target.value })} sx={{ minWidth: 170 }}>
-            <MenuItem value="">Hepsi</MenuItem>
+          <TextField select size="small" label={t('Özellik')} value={params.get('ozellik') ?? ''} onChange={(e) => set({ ozellik: e.target.value })} sx={{ minWidth: 170 }}>
+            <MenuItem value="">{t('Hepsi')}</MenuItem>
             {(Object.keys(FEATURE_LABEL) as AiFeature[]).map((k) => (
               <MenuItem key={k} value={k}>
-                {FEATURE_LABEL[k]}
+                {t(FEATURE_LABEL[k])}
               </MenuItem>
             ))}
           </TextField>
-          <TextField select size="small" label="Kullanan" value={params.get('kisi') ?? ''} onChange={(e) => set({ kisi: e.target.value })} sx={{ minWidth: 170 }}>
-            <MenuItem value="">Herkes</MenuItem>
+          <TextField select size="small" label={t('Kullanan')} value={params.get('kisi') ?? ''} onChange={(e) => set({ kisi: e.target.value })} sx={{ minWidth: 170 }}>
+            <MenuItem value="">{t('Herkes')}</MenuItem>
             {filter.membershipId && !u?.people.some(p => p.id === filter.membershipId) &&
-              <MenuItem value={filter.membershipId}>Seçili kişi</MenuItem>}
+              <MenuItem value={filter.membershipId}>{t('Seçili kişi')}</MenuItem>}
             {(u?.people ?? []).map((p) => (
               <MenuItem key={p.id} value={p.id}>
                 {p.name}
@@ -202,41 +205,41 @@ export function AiCreditsTab() {
         {usage.isPending ? (
           <Loading rows={3} />
         ) : rows.length === 0 ? (
-          <EmptyState title="Bu süzgeçte kredi hareketi yok" text="Hazır sorular kredi harcamadığı için burada görünmez." />
+          <EmptyState title={t('Bu süzgeçte kredi hareketi yok')} text={t('Hazır sorular kredi harcamadığı için burada görünmez.')} />
         ) : (
           <>
             <Stack direction="row" spacing={3} sx={{ mb: 1.5 }} useFlexGap flexWrap="wrap">
               <Typography variant="body2">
-                Harcanan: <b>{fmtCredits(u!.totals.used)}</b>
+                {t('Harcanan:')}{' '}<b>{fmtCredits(u!.totals.used)}</b>
               </Typography>
               <Typography variant="body2">
-                Yüklenen: <b>{fmtCredits(u!.totals.granted)}</b>
+                {t('Yüklenen:')}{' '}<b>{fmtCredits(u!.totals.granted)}</b>
               </Typography>
               <Typography variant="body2">
-                Düşen: <b>{fmtCredits(u!.totals.expired)}</b>
+                {t('Düşen:')}{' '}<b>{fmtCredits(u!.totals.expired)}</b>
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                {u!.totals.count} hareket
+                {t('{n} hareket', { n: fmtNumber(u!.totals.count) })}
               </Typography>
             </Stack>
             <TableContainer>
-              <Table size="small" aria-label="Kredi hareketleri">
+              <Table size="small" aria-label={t('Kredi hareketleri')}>
                 <TableHead>
                   <TableRow>
                     <TableCell sortDirection={sort.key === 'createdAt' ? sort.dir : false}>
                       <TableSortLabel active={sort.key === 'createdAt'} direction={sort.key === 'createdAt' ? sort.dir : 'desc'} onClick={() => sortBy('createdAt')}>
-                        Tarih
+                        {t('Tarih')}
                       </TableSortLabel>
                     </TableCell>
-                    <TableCell>Hareket</TableCell>
-                    <TableCell>Kullanan</TableCell>
+                    <TableCell>{t('Hareket')}</TableCell>
+                    <TableCell>{t('Kullanan')}</TableCell>
                     <TableCell align="right" sortDirection={sort.key === 'amount' ? sort.dir : false}>
                       <TableSortLabel active={sort.key === 'amount'} direction={sort.key === 'amount' ? sort.dir : 'desc'} onClick={() => sortBy('amount')}>
-                        Kredi
+                        {t('Kredi')}
                       </TableSortLabel>
                     </TableCell>
-                    <TableCell align="right">Kalan</TableCell>
-                    <TableCell>Ayrıntı</TableCell>
+                    <TableCell align="right">{t('Kalan')}</TableCell>
+                    <TableCell>{t('Ayrıntı')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -247,7 +250,7 @@ export function AiCreditsTab() {
                       <TableCell>
                         {r.membershipId ? (
                           <Button size="small" sx={{ p: 0, minWidth: 0 }} onClick={() => set({ kisi: r.membershipId })}>
-                            {r.personName ?? 'Kişi'}
+                            {r.personName ?? t('Kişi')}
                           </Button>
                         ) : (
                           (r.personName ?? '-')
@@ -267,7 +270,7 @@ export function AiCreditsTab() {
             </TableContainer>
             {u!.truncated && (
               <Typography variant="caption" color="text.secondary">
-                İlk hareketler gösteriliyor; hepsi için dosyayı indirin.
+                {t('İlk hareketler gösteriliyor; hepsi için dosyayı indirin.')}
               </Typography>
             )}
           </>
@@ -277,13 +280,13 @@ export function AiCreditsTab() {
       {u && (u.byPerson.length > 0 || u.byFeature.length > 0) && (
         <Grid container spacing={2}>
           <Grid size={{ xs: 12, md: 6 }}>
-            <SectionCard title="Kişiye göre">
-              <Table size="small" aria-label="Kişiye göre kredi">
+            <SectionCard title={t('Kişiye göre')}>
+              <Table size="small" aria-label={t('Kişiye göre kredi')}>
                 <TableBody>
                   {u.byPerson.map((p) => (
                     <TableRow key={p.membershipId}>
                       <TableCell>{p.personName}</TableCell>
-                      <TableCell align="right">{p.count} işlem</TableCell>
+                      <TableCell align="right">{t('{n} işlem', { n: fmtNumber(p.count) })}</TableCell>
                       <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                         {fmtCredits(p.credits)}
                       </TableCell>
@@ -294,13 +297,13 @@ export function AiCreditsTab() {
             </SectionCard>
           </Grid>
           <Grid size={{ xs: 12, md: 6 }}>
-            <SectionCard title="Özelliğe göre">
-              <Table size="small" aria-label="Özelliğe göre kredi">
+            <SectionCard title={t('Özelliğe göre')}>
+              <Table size="small" aria-label={t('Özelliğe göre kredi')}>
                 <TableBody>
                   {u.byFeature.map((f) => (
                     <TableRow key={f.feature}>
                       <TableCell>{f.label}</TableCell>
-                      <TableCell align="right">{f.count} kez</TableCell>
+                      <TableCell align="right">{t('{n} kez', { n: fmtNumber(f.count) })}</TableCell>
                       <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                         {fmtCredits(f.credits)}
                       </TableCell>

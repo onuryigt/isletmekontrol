@@ -38,8 +38,23 @@ Sağlayıcı gerektiren işler kapalı görünür:
 | `none` (varsayılan) | Sağlayıcı yok. `available=false`, model listesi boş. |
 | `fake` | Test ve geliştirme için. Hiçbir yere bağlanmaz, girdiye göre hep aynı yanıtı verir. Üç model sunar: Dengeli (×1, önerilen), Hızlı (×0,5), Derin (×3). `NODE_ENV=production` iken açılmaz (sunucu başlamaz). |
 
-Gerçek bir sağlayıcı istemcisi bu aşamada **yazılmadı**: anahtar, SDK ya da
-dışarıya giden istek yoktur.
+| `claude`, `openai`, `xai`, `gemini` (u-ai) | Platform anahtarıyla gerçek sağlayıcı. İstemci, müşterinin kendi anahtarındaki istemcinin aynısıdır (`own-key/providers.ts`: sabit adres, yönlendirme yok, boyut ve süre sınırı). |
+
+Gerçek sürücünün ortam değişkenleri:
+
+| Değişken | Zorunlu | Anlamı |
+| --- | --- | --- |
+| `AI_API_KEY` | hayır (panelde anahtar yoksa evet) | Platformun sağlayıcı anahtarı. Biçimi sürücüyle uyuşmazsa sunucu başlamaz. Koda, günlüğe, yanıta yazılmaz. **Tek kaynak (k4-sadakat):** Platform > Yapay zekâ panelinde bu sağlayıcı için mühürlü ve açık bir anahtar varsa sürücü onu kullanır (en geç 30 sn içinde geçerli olur); yoksa bu değişkeni. Panel kullanılmıyorsa kurulum asistanı da aynı değişkeni okur (`POS_ONBOARDING_AI_ENABLED=true` iken). Kural `apps/api/src/ai/platform-key.ts`'te. İkisi de yoksa serbest soru "platform yapılandırması" hatasıyla, kredi düşmeden döner. |
+| `AI_MODELS` | hayır | Virgüllü model listesi; ilki varsayılan. Boşsa sağlayıcının önerilen modelleri. |
+| `AI_TASK_MODELS` | hayır | Görev varsayılanı (`INVOICE_READ=…,SHIFT_EXPLAIN=…`); hesabın kendi görev sırası varsa o geçerlidir. |
+| `AI_MODEL_CREDITS` | hayır | Model başına kredi çarpanı (`model=1.5`). Boşsa öneri sınıfından: ucuz 0,5, orta 1, pahalı 3. |
+| `AI_TIMEOUT_MS` | hayır | Yanıt süresi sınırı (1000–300000 ms; varsayılan 90000). |
+
+Kredi akışı (platform sürücüsü):
+
+1. Sağlayıcıya gitmeden önce tahmini kredi (metin uzunluğu ÷ 4 + en çok çıktı) hesap kilidi altında `ai_call_holds` tablosunda ayrılır. Ayrılan tutar bakiyeden ve kişi sınırından düşülmüş görünür; aynı anda gelen istekler bakiyeyi aşamaz.
+2. Başarıda ayırma kapanır ve sağlayıcının döndürdüğü gerçek girdi/çıktı birimleriyle hesaplanan kredi tek bir kullanım hareketi olarak yazılır (ay, ayırmanın ayıdır).
+3. Sağlayıcı hatasında ya da zaman aşımında ayırma geri bırakılır; kredi düşmez, konuşmaya yazılmaz, kullanıcı `502 AI_PROVIDER_<kod>` ve "kredi düşülmedi" metnini görür. Sunucu çökerse ayırma 10 dakikada kendiliğinden düşer.
 
 ## Arayüz
 

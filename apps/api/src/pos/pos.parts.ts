@@ -52,6 +52,7 @@ import { OrdersService } from './delivery/orders.service';
 import { DeliveryDrivers } from './delivery/drivers';
 import { DeliveryClock } from './delivery/dispatch';
 import { QrController } from './qr/qr.controller';
+import { PosComplaintsController } from './complaints/complaints.controller';
 import { QrService } from './qr/qr.service';
 import { ApprovalPanelController, ApprovalTerminalController } from './remote-approval.controller';
 import { RemoteApprovalService } from './remote-approval.service';
@@ -62,7 +63,7 @@ import { PosStockOutAdminService } from './stock-out-admin.service';
 import { PosOfflineController } from './offline.controller';
 import { PosOfflineService } from './offline.service';
 
-export const POS_CONTROLLERS = [PlatformPosHealthController, DeliveryGrantController, PlatformDeliverySettingsController, PlatformAiController, ApprovalPanelController, ApprovalTerminalController, TerminalAccessController, PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosPromoAdminController, PosPromoTerminalController, PosOpsAdminController, PosOpsTerminalController, ...KITCHEN_CONTROLLERS, ...PRINTING_CONTROLLERS, ...RECEIPTS_CONTROLLERS, PlatformRolloutController, TerminalRolloutController, ReadinessController, OnboardingAiController, OnboardingApplyController, OnboardingLinkController, LegacyCustomersController, DeliveryAdminController, DeliveryTerminalController, QrController, PosD1aTerminalController, PosD1aAdminController, PosCatalogD1bController, PosOptionExtrasController, PosPanelTicketsController, PosOfflineController];
+export const POS_CONTROLLERS = [PlatformPosHealthController, DeliveryGrantController, PlatformDeliverySettingsController, PlatformAiController, ApprovalPanelController, ApprovalTerminalController, TerminalAccessController, PosAdminController, PosTerminalController, PosCatalogToolsController, PosImagesController, PosPromoAdminController, PosPromoTerminalController, PosOpsAdminController, PosOpsTerminalController, ...KITCHEN_CONTROLLERS, ...PRINTING_CONTROLLERS, ...RECEIPTS_CONTROLLERS, PlatformRolloutController, TerminalRolloutController, ReadinessController, OnboardingAiController, OnboardingApplyController, OnboardingLinkController, LegacyCustomersController, DeliveryAdminController, DeliveryTerminalController, QrController, PosD1aTerminalController, PosD1aAdminController, PosCatalogD1bController, PosOptionExtrasController, PosPanelTicketsController, PosOfflineController, PosComplaintsController];
 export const POS_PROVIDERS = [RemoteApprovalService, ApprovalDevices, PosAuthService, PosTerminalsService, PosStaffService, PosCatalogService, PosPaymentMethodsService, PosTicketsService, PosOptionsService, PosEventsService, PosFloorAdminService, PosFloorTerminalService, PosProfilesService, PosCatalogToolsService, PosOpsService, PosApprovalsService, PosPromoService, ...KITCHEN_PROVIDERS, ...PRINTING_PROVIDERS, ...RECEIPTS_PROVIDERS, OrdersService, DeliveryDrivers, DeliveryClock, MarketplaceClock, QrService, PosReceiptsService, PosDailyLimitsService, PosStockOutAdminService, PosCatalogD1bService, PosOptionRecipesService, PosPanelTicketsService, PosPaymentReportsService, PosOfflineService, { provide: CARD_TERMINAL, useFactory: () => cardTerminalFromEnv() }];
 
 // POS-5: cari hesap, sadakatle ödeme ve personel puanı (satış ekranı, personel telefonu, panel, raporlar).
@@ -82,6 +83,9 @@ import { FiscalTickets } from './edocument/fiscal-tickets';
 import { SalesDocuments } from './edocument/documents';
 import { MemoryOutgoing } from './edocument/drivers';
 (POS_CONTROLLERS as unknown[]).push(FiscalPanel, FiscalTerminal);
+// u-muhasebe A6: ileri tarihli KDV oranı değişikliği zamanlayıcısı.
+import { TaxChangeScheduler } from './edocument/tax-change';
+(POS_PROVIDERS as unknown[]).push(TaxChangeScheduler);
 (POS_PROVIDERS as unknown[]).push(MemoryOutgoing, SalesDocuments, FiscalService, { provide: PosTicketsService, useClass: FiscalTickets });
 import { FiscalOrders, FiscalPrintQueue } from './edocument/fiscal-links';
 import { PosPrintQueueService } from './printing/print-queue.service';
@@ -108,6 +112,8 @@ import { FiscalEnd } from './drawer/fiscal';
 // POS sadakat programı, kartlar ve ürün kuralları
 import { PosLoyaltyController } from './pos-loyalty.controller';
 (POS_CONTROLLERS as unknown[]).push(PosLoyaltyController);
+import { LoyaltyEmailController, PosLoyaltyControlController } from './pos-loyalty-control.controller';
+(POS_CONTROLLERS as unknown[]).push(PosLoyaltyControlController, LoyaltyEmailController);
 
 import { MobilePosController } from './mobile.controller';
 (POS_CONTROLLERS as unknown[]).push(MobilePosController);
@@ -128,3 +134,61 @@ import { PosHubAdminController, PosHubTerminalController } from './hub.controlle
 import { PosHubService } from './hub.service';
 (POS_CONTROLLERS as unknown[]).push(PosHubAdminController, PosHubTerminalController);
 (POS_PROVIDERS as unknown[]).push(PosHubService);
+
+// P1 (menü): panelden tükendi yönetimi (pano, kapatma sebebi, işletme özeti).
+import { PosStockOutPanelController } from './stock-out-panel.controller';
+(POS_CONTROLLERS as unknown[]).push(PosStockOutPanelController);
+
+// P3 (menü): katalog toplu işlemleri ve panelden günlük satış sınırı.
+import { PosCatalogBulkController } from './catalog-bulk.controller';
+import { PosCatalogBulkService } from './catalog-bulk.service';
+(POS_CONTROLLERS as unknown[]).push(PosCatalogBulkController);
+(POS_PROVIDERS as unknown[]).push(PosCatalogBulkService);
+
+// P5 (menü): Excel ile yeni ürün içe aktarma ve tam katalog dışa aktarımı.
+import { PosCatalogImportController } from './catalog-import.controller';
+import { PosCatalogImportService } from './catalog-import.service';
+import { PosCatalogExportService } from './catalog-export.service';
+(POS_CONTROLLERS as unknown[]).push(PosCatalogImportController);
+(POS_PROVIDERS as unknown[]).push(PosCatalogImportService, PosCatalogExportService);
+
+// P2 (menü): fiyat versiyonları (taslak, yayın, zamanlama, etki analizi).
+import { PosPriceVersionsController } from './price-versions.controller';
+import { PosPriceVersionsService } from './price-versions.service';
+(POS_CONTROLLERS as unknown[]).push(PosPriceVersionsController);
+(POS_PROVIDERS as unknown[]).push(PosPriceVersionsService);
+
+// qr2: QR geri bildirim formları (panel).
+import { QrFeedbackFormsController } from './qr/feedback-forms.controller';
+(POS_CONTROLLERS as unknown[]).push(QrFeedbackFormsController);
+
+// qr2: şikâyet devri (genel merkez görünümü) ve süre aşımı zamanlayıcısı.
+import { PosEscalatedComplaintsController } from './complaints/complaints.controller';
+import { ComplaintClock } from './complaints/complaint-clock';
+(POS_CONTROLLERS as unknown[]).push(PosEscalatedComplaintsController);
+(POS_PROVIDERS as unknown[]).push(ComplaintClock);
+// qr2: özel menü adresi, menü görünümleri ve basılı menü PDF'i.
+import { QrMenuAdminController } from './qr/menu-admin.controller';
+(POS_CONTROLLERS as unknown[]).push(QrMenuAdminController);
+// menu2 (M46): kataloğu temizleme (deneme verisi): önizleme ve uygulama.
+import { PosCatalogResetController } from './catalog-reset.controller';
+import { PosCatalogResetService } from './catalog-reset.service';
+(POS_CONTROLLERS as unknown[]).push(PosCatalogResetController);
+(POS_PROVIDERS as unknown[]).push(PosCatalogResetService);
+// Muhasebe programına aktarım: ayar, ödeme yöntemi eşlemesi, saatlik ve elle aktarım (deneme sağlayıcısı).
+import { PosAccountingController } from './accounting/accounting.controller';
+import { PosAccountingService } from './accounting/accounting.service';
+(POS_CONTROLLERS as unknown[]).push(PosAccountingController);
+(POS_PROVIDERS as unknown[]).push(PosAccountingService);
+// Anlaşmalı şirket / kurumsal yemek (cari hesap üstüne): panel ve satış ekranı uçları.
+import { CorporatePanelController, CorporateTerminalController } from './corporate/corporate.controller';
+import { CorporateService } from './corporate/corporate.service';
+(POS_CONTROLLERS as unknown[]).push(CorporatePanelController, CorporateTerminalController);
+(POS_PROVIDERS as unknown[]).push(CorporateService);
+
+// Üstünlük turu (menü): ön izleme, şube fiyat matrisi, versiyon ulaşma durumu, seçenek satışları, zamanlı tükendi açılışı.
+import { PosMenuInsightsController } from './menu-insights.controller';
+import { PosMenuInsightsService } from './menu-insights.service';
+import { PosStockOutReopenScheduler } from './stock-out-reopen.scheduler';
+(POS_CONTROLLERS as unknown[]).push(PosMenuInsightsController);
+(POS_PROVIDERS as unknown[]).push(PosMenuInsightsService, PosStockOutReopenScheduler);

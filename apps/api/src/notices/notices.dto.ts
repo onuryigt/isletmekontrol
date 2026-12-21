@@ -5,7 +5,7 @@ export const MAX_ANNOUNCEMENT_TITLE = 120;
 export const MAX_ANNOUNCEMENT_BODY = 2000;
 export const MAX_ANNOUNCEMENT_MEMBERS = 500;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const AUDIENCES = ['ALL', 'MEMBERS', 'ON_SHIFT'] as const;
+const AUDIENCES = ['ALL', 'MEMBERS', 'ON_SHIFT', 'CLOCKED_IN'] as const;
 
 /** Otomatik hatırlatma ayarları: verilmeyen alan değişmez. */
 export class UpdateReminderPolicyDto {

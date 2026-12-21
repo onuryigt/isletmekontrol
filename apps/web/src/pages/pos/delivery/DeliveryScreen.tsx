@@ -14,6 +14,7 @@ import { ApprovalDialog } from '../ApprovalDialog';
 import { newOpId, type PosApi } from '../posApi';
 import { MarketplaceSync, MarketplaceWatch } from './MarketplaceSync';
 import { OrderForm } from './OrderForm';
+import { t } from '../../../i18n';
 import { Detail, useBoard, useRead } from './shared';
 import { actions, carriers, panelPath, type Board, type Inbox, type Order } from './types';
 
@@ -78,7 +79,7 @@ export function ServiceNotices({ api, onFatal, onPhone, phoneBusy, children, wat
         {c.phone && onPhone && <button disabled={claiming} onClick={() => answer('/answer/' + c.id)}>Çağrıyı kapat</button>}
       </div>)}
       {data?.requests?.map(r => <div key={r.id} className="row card">
-        <strong>QR · {r.table} #{r.number}</strong>
+        <strong>QR · {r.table} #{r.number}{r.guestName && ' · ' + r.guestName}</strong>
         {(r.lines ?? [{ ...r.selection, name: r.name, saleUnit: undefined, componentText: undefined }]).map((l, i) => <span key={i}>
           {l.saleUnit === 'KG' ? kgText(l.quantity) + ' kg' : l.quantity} × {l.name} {l.note}
           {l.componentText && <small> · {l.componentText}</small>}
@@ -193,6 +194,8 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
   const { data: b, refresh, tryRefresh, error, setError, tabs, list, order, pagination, select } = useBoard(api.delivery, true, onFatal, courier);
   const [form, setForm] = useState<string>();
   const [remote, setRemote] = useState(false);
+  /** k5-kapanis (9): son açılan siparişte ayıklanan kapsam dışı hazır not. */
+  const [notice, setNotice] = useState<string>();
   const [phone, setPhone] = useState('');
   const [shifts, showShifts] = useState(courier);
   const previous = useRef<string[]>([]);
@@ -214,6 +217,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
       <nav aria-label="Paket servis navigasyonu"><a href="/satis">Masalar</a>{(courier || b?.branch.assign) && <a href={courier ? '/satis/paket' : '/m/kurye'}>{courier ? 'Paket servis' : 'Kurye'}</a>}{!courier && register && <button onClick={() => register.openTools(true)}>Personel</button>}{register && <button onClick={register.toggle} aria-label={register.mode === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}>{register.mode === 'dark' ? 'Açık tema' : 'Koyu tema'}</button>}<button onClick={onLock}>Kilitle</button></nav>
     </header>
     {error && <p role="alert">{error}</p>}
+    {notice && <p role="status" className="row spread">{notice}<button type="button" onClick={() => setNotice(undefined)}>{t('Tamam')}</button></p>}
     {!b && !error && <p>Yükleniyor…</p>}
     <FiscalBoundary api={api}>
     {b && <>
@@ -246,7 +250,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
         })}
         {!b.staff.length && <p>Teslimat ayarlarından bir personeli kurye olarak seçin.</p>}
       </section>}
-      {form !== undefined && <OrderForm key={form + remote} remote={remote} api={api.delivery} b={b} phone={form} done={id => { setRemote(false); setForm(undefined); if (id) { select(id); void refresh(); } }} />}
+      {form !== undefined && <OrderForm key={form + remote} remote={remote} api={api.delivery} b={b} phone={form} done={(id, info) => { setRemote(false); setForm(undefined); setNotice(info); if (id) { select(id); void refresh(); } }} />}
       {form === undefined && (courier ? <><div className="delivery-filters">{tabs}</div>{b.orders.filter(o => mine && o.shiftId === mine.id).map(detail)}{pagination}</> : <>
         <div className="delivery-filters">{tabs}</div>
         {!b.counts.ALL ? <section className="delivery-empty-state">

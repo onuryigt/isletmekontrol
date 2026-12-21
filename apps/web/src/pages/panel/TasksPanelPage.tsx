@@ -66,6 +66,7 @@ import {
 } from './taskForm';
 import { TaskRecurrencesSection } from './TaskRecurrences';
 import { ReviewDialog } from './TaskReview';
+import { t as translate, currentLocale, dateFormat } from '../../i18n';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** ISO → datetime-local alanının yerel değeri. */
@@ -132,14 +133,14 @@ export function TasksPanelPage() {
     t.canManage && (
       <>
         {t.status === 'DONE' && t.canReview && (
-          <Button size="small" variant={t.review ? 'text' : 'outlined'} onClick={() => setReviewing(t)} aria-label={`${t.title} ${t.review ? 'değerlendirmesini düzenle' : 'değerlendir'}`}>
-            {t.review ? 'Puanı düzenle' : 'Değerlendir'}
+          <Button size="small" variant={t.review ? 'text' : 'outlined'} onClick={() => setReviewing(t)} aria-label={`${t.title} ${t.review ? translate('değerlendirmesini düzenle') : translate('değerlendir')}`}>
+            {t.review ? translate('Puanı düzenle') : translate('Değerlendir')}
           </Button>
         )}
-        <IconButton size="small" aria-label={`${t.title} düzenle`} onClick={() => setEditing(t)}>
+        <IconButton size="small" aria-label={translate('{title} düzenle', { title: t.title })} onClick={() => setEditing(t)}>
           <EditIcon fontSize="small" />
         </IconButton>
-        <IconButton size="small" aria-label={`${t.title} sil`} onClick={() => setDeleting(t)}>
+        <IconButton size="small" aria-label={translate('{title} sil', { title: t.title })} onClick={() => setDeleting(t)}>
           <DeleteIcon fontSize="small" />
         </IconButton>
       </>
@@ -149,16 +150,16 @@ export function TasksPanelPage() {
   return (
     <>
       <PageHeader
-        title="Görevler"
-        subtitle="Şubeye ya da bir kişiye iş verin. Personel telefonundan işaretler, fotoğrafla kanıtlar."
+        title={translate('Görevler')}
+        subtitle={translate('Şubeye ya da bir kişiye iş verin. Personel telefonundan işaretler, fotoğrafla kanıtlar.')}
         action={
           canCreate && (
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap justifyContent="flex-end">
               <Button variant="outlined" color="error" startIcon={<BoltIcon />} onClick={() => setEditing('urgent')}>
-                Yeni acil görev
+                {translate('Yeni acil görev')}
               </Button>
               <Button variant="contained" startIcon={<AddIcon />} onClick={() => (recurring ? setEditingRule('new') : setEditing('new'))}>
-                {recurring ? 'Tekrarlı görev ekle' : 'Görev ekle'}
+                {recurring ? translate('Tekrarlı görev ekle') : translate('Görev ekle')}
               </Button>
             </Stack>
           )
@@ -168,46 +169,46 @@ export function TasksPanelPage() {
       {!recurring && status !== 'REVIEW' && !live.isPending && !live.error && (
         <Grid container spacing={1.5} sx={{ mb: 2 }}>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Açık görev" value={String(stats.open)} note={stats.noDue ? `${stats.noDue} tanesinin son zamanı yok` : 'hepsinin son zamanı var'} />
+            <StatTile label={translate('Açık görev')} value={String(stats.open)} note={stats.noDue ? translate('{noDue} tanesinin son zamanı yok', { noDue: stats.noDue }) : translate('hepsinin son zamanı var')} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile
-              label="Süresi geçen"
+              label={translate('Süresi geçen|gecikme')}
               value={String(stats.overdue)}
               trend={stats.overdue ? 'bad' : 'neutral'}
               change={stats.oldestOverdueHours !== null ? `en eskisi ${spanText(stats.oldestOverdueHours)} gecikti` : undefined}
-              note={stats.overdue ? undefined : 'geciken görev yok'}
+              note={stats.overdue ? undefined : translate('geciken görev yok')}
             />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Bugün bitmesi gereken" value={String(stats.dueToday)} note={`bugün ${stats.doneToday} görev tamamlandı`} />
+            <StatTile label={translate('Bugün bitmesi gereken')} value={String(stats.dueToday)} note={translate('bugün {doneToday} görev tamamlandı', { doneToday: stats.doneToday })} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
             <StatTile
-              label="Son 7 günde biten"
+              label={translate('Son 7 günde biten')}
               value={String(stats.done7)}
               trend={stats.onTimeRate7 === null ? 'neutral' : stats.onTimeRate7 >= 90 ? 'good' : stats.onTimeRate7 < 70 ? 'bad' : 'neutral'}
-              change={stats.onTimeRate7 !== null ? `%${stats.onTimeRate7} zamanında` : undefined}
-              note={stats.lateDone7 ? `${stats.lateDone7} tanesi geç bitti` : stats.onTimeRate7 === null ? 'son zamanlı görev bitmedi' : 'hepsi zamanında'}
+              change={stats.onTimeRate7 !== null ? translate('%{oran} zamanında', { oran: stats.onTimeRate7 }) : undefined}
+              note={stats.lateDone7 ? translate('{n} tanesi geç bitti', { n: stats.lateDone7 }) : stats.onTimeRate7 === null ? translate('son zamanlı görev bitmedi') : translate('hepsi zamanında')}
             />
           </Grid>
         </Grid>
       )}
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ md: 'center' }} useFlexGap flexWrap="wrap">
-        <ToggleButtonGroup exclusive size="small" value={status} onChange={(_, v) => v && setStatus(v)} aria-label="Durum">
-          <ToggleButton value="OPEN">Açık{live.data ? ` (${stats.open})` : ''}</ToggleButton>
-          <ToggleButton value="DONE">Tamamlanan</ToggleButton>
-          {canCreate && <ToggleButton value="REVIEW">Değerlendirme bekleyen{queue.data ? ` (${queue.data.summary.pending})` : ''}</ToggleButton>}
-          {canCreate && <ToggleButton value="RECURRING">Tekrarlı</ToggleButton>}
+        <ToggleButtonGroup exclusive size="small" value={status} onChange={(_, v) => v && setStatus(v)} aria-label={translate('Durum')}>
+          <ToggleButton value="OPEN">{live.data ? translate('Açık ({n})', { n: stats.open }) : translate('Açık')}</ToggleButton>
+          <ToggleButton value="DONE">{translate('Tamamlanan')}</ToggleButton>
+          {canCreate && <ToggleButton value="REVIEW">{queue.data ? translate('Değerlendirme bekleyen ({n})', { n: queue.data.summary.pending }) : translate('Değerlendirme bekleyen')}</ToggleButton>}
+          {canCreate && <ToggleButton value="RECURRING">{translate('Tekrarlı')}</ToggleButton>}
         </ToggleButtonGroup>
         {(branches.data?.length ?? 0) > 1 && (
-          <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel="Bütün şubeler" />
+          <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel={translate('Bütün şubeler')} />
         )}
         {!recurring && status !== 'REVIEW' && (
           <>
-            <TextField select size="small" label="Kime" value={filter.assignee} onChange={(e) => setFilter({ ...filter, assignee: e.target.value })} sx={{ minWidth: 180 }}>
-              <MenuItem value="">Herkes</MenuItem>
-              <MenuItem value="TEAM">Şubedeki herkese verilen</MenuItem>
+            <TextField select size="small" label={translate('Kime')} value={filter.assignee} onChange={(e) => setFilter({ ...filter, assignee: e.target.value })} sx={{ minWidth: 180 }}>
+              <MenuItem value="">{translate('Herkes')}</MenuItem>
+              <MenuItem value="TEAM">{translate('Şubedeki herkese verilen')}</MenuItem>
               {people.map((p) => (
                 <MenuItem key={p.id} value={p.id}>
                   {p.name}
@@ -216,11 +217,11 @@ export function TasksPanelPage() {
             </TextField>
             <TextField
               size="small"
-              placeholder="Görev ara"
+              placeholder={translate('Görev ara')}
               value={filter.q}
               onChange={(e) => setFilter({ ...filter, q: e.target.value })}
               slotProps={{
-                htmlInput: { 'aria-label': 'Görev ara' },
+                htmlInput: { 'aria-label': translate('Görev ara') },
                 input: {
                   startAdornment: (
                     <InputAdornment position="start">
@@ -250,14 +251,14 @@ export function TasksPanelPage() {
             <Loading />
           ) : stats.open === 0 && !filtered ? (
             <EmptyState
-              title="Açık görev yok"
-              text={canCreate ? 'Örneğin açılış ve kapanış kontrol listeleri ekleyebilirsiniz. Her gün yinelenenler için Tekrarlı sekmesini kullanın.' : undefined}
+              title={translate('Açık görev yok')}
+              text={canCreate ? translate('Örneğin açılış ve kapanış kontrol listeleri ekleyebilirsiniz. Her gün yinelenenler için Tekrarlı sekmesini kullanın.') : undefined}
             />
           ) : (
             <Grid container spacing={2}>
               <Grid size={{ xs: 12, md: 8 }}>
                 {openGroups.length === 0 ? (
-                  <EmptyState title="Bu süzgece uyan açık görev yok" />
+                  <EmptyState title={translate('Bu süzgece uyan açık görev yok')} />
                 ) : (
                   <Stack spacing={3}>
                     {openGroups.map((g) => (
@@ -288,11 +289,11 @@ export function TasksPanelPage() {
           {doneAll.isPending ? (
             <Loading />
           ) : doneList.length === 0 ? (
-            <EmptyState title={filtered ? 'Bu süzgece uyan tamamlanan görev yok' : 'Tamamlanan görev yok'} />
+            <EmptyState title={filtered ? translate('Bu süzgece uyan tamamlanan görev yok') : translate('Tamamlanan görev yok')} />
           ) : (
             <Stack spacing={3}>
               {groupDone(doneList).map((g) => (
-                <Box component="section" aria-label={`${g.label} tamamlanan (${g.tasks.length})`} key={g.day}>
+                <Box component="section" aria-label={translate('{gun} tamamlanan ({n})', { gun: g.label, n: g.tasks.length })} key={g.day}>
                   <GroupHeader label={g.label} count={g.tasks.length} note={lateNote(g.tasks)} />
                   <Grid container spacing={1.5}>
                     {g.tasks.map((t) => (
@@ -325,13 +326,13 @@ export function TasksPanelPage() {
       )}
       <ConfirmDialog
         open={!!deleting}
-        title="Görevi sil"
+        title={translate('Görevi sil')}
         text={
           deleting
-            ? `"${deleting.title}" silinsin mi? Görevin fotoğrafları, notları ve değerlendirmesi de silinir; bu işlem geri alınamaz.${deleting.recurrenceId ? ' Tekrar kuralı etkilenmez.' : ''}`
+            ? translate('"{title}" silinsin mi? Görevin fotoğrafları, notları ve değerlendirmesi de silinir; bu işlem geri alınamaz.', { title: deleting.title }) + (deleting.recurrenceId ? translate(' Tekrar kuralı etkilenmez.') : '')
             : ''
         }
-        confirmLabel="Sil"
+        confirmLabel={translate('Sil')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -344,7 +345,7 @@ export function TasksPanelPage() {
 
 function lateNote(tasks: Task[]): string | undefined {
   const late = tasks.filter(isLateDone).length;
-  return late ? `${late} tanesi geç bitti` : undefined;
+  return late ? translate('{late} tanesi geç bitti', { late }) : undefined;
 }
 
 function GroupHeader({ label, count, status, note }: { label: string; count: number; status?: 'critical' | 'behind'; note?: string }) {
@@ -376,21 +377,21 @@ function TaskMeta({ task, now, onRemind, reminding }: { task: Task; now: Date; o
       {progress && task.status === 'OPEN' && (
         <Stack direction="row" spacing={1} alignItems="center" sx={{ flex: 1, minWidth: 0 }}>
           <Box sx={{ flex: 1, maxWidth: 140 }}>
-            <Meter value={progress.done} max={progress.total} label={`${task.title} kontrol listesi`} height={6} />
+            <Meter value={progress.done} max={progress.total} label={translate('{title} kontrol listesi', { title: task.title })} height={6} />
           </Box>
           <Typography variant="caption" color="text.secondary">
-            {progress.done}/{progress.total} madde
+            {translate('{bitti}/{toplam} madde', { bitti: progress.done, toplam: progress.total })}
           </Typography>
         </Stack>
       )}
       {overdueHours !== null && (
         <Typography variant="caption" sx={{ color: ds.crit, fontWeight: 600 }}>
-          {spanText(overdueHours)} gecikti
+          {translate('{sure} gecikti', { sure: spanText(overdueHours) })}
         </Typography>
       )}
       {onRemind && overdueHours !== null && (
-        <Button size="small" onClick={onRemind} disabled={reminding || (reminded !== null && reminded < 60)} aria-label={`${task.title} hatırlat`}>
-          {reminded !== null && reminded < 60 ? `${Math.max(1, reminded)} dk önce hatırlatıldı` : 'Hatırlat'}
+        <Button size="small" onClick={onRemind} disabled={reminding || (reminded !== null && reminded < 60)} aria-label={translate('{title} hatırlat', { title: task.title })}>
+          {reminded !== null && reminded < 60 ? translate('{dk} dk önce hatırlatıldı', { dk: Math.max(1, reminded) }) : translate('Hatırlat')}
         </Button>
       )}
       {done && (
@@ -405,12 +406,12 @@ function TaskMeta({ task, now, onRemind, reminding }: { task: Task; now: Date; o
       )}
       {task.status === 'DONE' && !task.review && task.reviewPending && (
         <Typography variant="caption" sx={{ color: ds.warn, fontWeight: 600 }}>
-          değerlendirme bekliyor
+          {translate('değerlendirme bekliyor')}
         </Typography>
       )}
       {task.reportKey && task.canManage && (
-        <Button component={RouterLink} to={`/panel/gorevler/rapor/gorev?key=${encodeURIComponent(task.reportKey)}`} size="small" sx={{ ml: 'auto' }} aria-label={`${task.title} geçmişi`}>
-          Geçmiş
+        <Button component={RouterLink} to={`/panel/gorevler/rapor/gorev?key=${encodeURIComponent(task.reportKey)}`} size="small" sx={{ ml: 'auto' }} aria-label={translate('{title} geçmişi', { title: task.title })}>
+          {translate('Geçmiş')}
         </Button>
       )}
     </Stack>
@@ -427,31 +428,31 @@ function ReviewQueue({ queue, onReview }: { queue: ReturnType<typeof useTaskRevi
     <>
       <Grid container spacing={1.5} sx={{ mb: 2 }}>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Değerlendirme bekleyen" value={String(summary.pending)} note="son 30 günde tamamlanan" />
+          <StatTile label={translate('Değerlendirme bekleyen')} value={String(summary.pending)} note={translate('son 30 günde tamamlanan')} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile
-            label="Geciken değerlendirme"
+            label={translate('Geciken değerlendirme')}
             value={String(summary.late)}
             trend={summary.late ? 'bad' : 'neutral'}
-            note={`${summary.lateAfterHours} saatten uzun bekleyen`}
+            note={translate('{saat} saatten uzun bekleyen', { saat: summary.lateAfterHours })}
           />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Son 7 günde değerlendirilen" value={String(summary.reviewed7)} />
+          <StatTile label={translate('Son 7 günde değerlendirilen')} value={String(summary.reviewed7)} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile
-            label="Ortalama puan"
-            value={summary.averageRating30 === null ? '-' : summary.averageRating30.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}
-            note={summary.averageRating30 === null ? 'son 30 günde puan yok' : '5 üzerinden, son 30 gün'}
+            label={translate('Ortalama puan')}
+            value={summary.averageRating30 === null ? '-' : summary.averageRating30.toLocaleString(currentLocale(), { maximumFractionDigits: 1 })}
+            note={summary.averageRating30 === null ? translate('son 30 günde puan yok') : translate('5 üzerinden, son 30 gün')}
           />
         </Grid>
       </Grid>
       {tasks.length === 0 ? (
-        <EmptyState title="Değerlendirme bekleyen görev yok" text="Tamamlanan görevler burada sıraya girer. Kendi tamamladığınız görevler listeye düşmez." />
+        <EmptyState title={translate('Değerlendirme bekleyen görev yok')} text={translate('Tamamlanan görevler burada sıraya girer. Kendi tamamladığınız görevler listeye düşmez.')} />
       ) : (
-        <SimpleTable label="Değerlendirme bekleyen görevler" head={['Görev', 'Tamamlayan', 'Tamamlanma', 'Kanıt', 'Bekleme', '']} empty={false} emptyText="">
+        <SimpleTable label={translate('Değerlendirme bekleyen görevler')} head={[translate('Görev'), translate('Tamamlayan'), translate('Tamamlanma'), translate('Kanıt'), translate('Bekleme'), '']} empty={false} emptyText="">
           {tasks.map((t) => (
             <Row
               key={t.id}
@@ -464,10 +465,10 @@ function ReviewQueue({ queue, onReview }: { queue: ReturnType<typeof useTaskRevi
                 </span>,
                 t.completedByName ?? '-',
                 <span key="c" style={{ color: t.onTime === false ? ds.warn : undefined }}>
-                  {t.completedAt ? new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(t.completedAt)) : '-'}
-                  {t.onTime === false && ' (geç)'}
+                  {t.completedAt ? dateFormat({ day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(t.completedAt)) : '-'}
+                  {t.onTime === false && translate(' (geç)')}
                 </span>,
-                [t.photos.length ? `${t.photos.length} fotoğraf` : null, t.completionNote ? 'açıklama' : null, t.checklist.length ? `${t.checklist.filter((i) => i.done).length}/${t.checklist.length} madde` : null]
+                [t.photos.length ? translate('{n} fotoğraf', { n: t.photos.length }) : null, t.completionNote ? translate('açıklama') : null, t.checklist.length ? translate('{bitti}/{toplam} madde', { bitti: t.checklist.filter((i) => i.done).length, toplam: t.checklist.length }) : null]
                   .filter(Boolean)
                   .join(' · ') || '-',
                 (t.waitingHours ?? 0) >= summary.lateAfterHours ? (
@@ -475,8 +476,8 @@ function ReviewQueue({ queue, onReview }: { queue: ReturnType<typeof useTaskRevi
                 ) : (
                   spanText(t.waitingHours ?? 0)
                 ),
-                <Button key="b" size="small" variant="outlined" onClick={() => onReview(t)} aria-label={`${t.title} değerlendir`}>
-                  Değerlendir
+                <Button key="b" size="small" variant="outlined" onClick={() => onReview(t)} aria-label={translate('{title} değerlendir', { title: t.title })}>
+                  {translate('Değerlendir')}
                 </Button>,
               ]}
             />
@@ -489,11 +490,11 @@ function ReviewQueue({ queue, onReview }: { queue: ReturnType<typeof useTaskRevi
 
 function WorkloadCard({ rows, onOpen }: { rows: WorkloadRow[]; onOpen?: (id: string) => void }) {
   return (
-    <SectionCard title="Kimde ne var" subtitle="Açık görevler ve son 7 günde bitenler">
+    <SectionCard title={translate('Kimde ne var')} subtitle={translate('Açık görevler ve son 7 günde bitenler')}>
       {rows.length === 0 ? (
-        <Typography color="text.secondary">Görev yok.</Typography>
+        <Typography color="text.secondary">{translate('Görev yok.')}</Typography>
       ) : (
-        <SimpleTable label="Kişiye göre görevler" head={['Kişi', 'Açık', 'Geciken', '7 günde biten']} empty={false} emptyText="">
+        <SimpleTable label={translate('Kişiye göre görevler')} head={[translate('Kişi'), translate('Açık'), translate('Geciken'), translate('7 günde biten')]} empty={false} emptyText="">
           {rows.map((r) => (
             <Row
               key={r.id ?? 'TEAM'}
@@ -502,7 +503,7 @@ function WorkloadCard({ rows, onOpen }: { rows: WorkloadRow[]; onOpen?: (id: str
                 r.name,
                 r.open,
                 r.overdue ? <StatusBadge key="o" status="critical" label={String(r.overdue)} /> : '0',
-                r.lateDone7 ? `${r.done7} (${r.lateDone7} geç)` : r.done7,
+                r.lateDone7 ? translate('{biten} ({gec} geç)', { biten: r.done7, gec: r.lateDone7 }) : r.done7,
               ]}
             />
           ))}
@@ -599,40 +600,40 @@ function TaskDialog(props: {
   return (
     <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{t ? 'Görevi düzenle' : props.urgent ? 'Yeni acil görev' : 'Görev ekle'}</DialogTitle>
+        <DialogTitle>{t ? translate('Görevi düzenle') : props.urgent ? translate('Yeni acil görev') : translate('Görev ekle')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           <Stack spacing={2} sx={{ mt: 1 }}>
             {props.urgent && (
               <Typography variant="body2" color="text.secondary">
-                Acil görev kaydedildiği anda hedefteki herkese bildirilir ve görev listelerinin en üstünde durur. Son zaman yazmazsanız "şimdi" sayılır.
+                {translate('Acil görev kaydedildiği anda hedefteki herkese bildirilir ve görev listelerinin en üstünde durur. Son zaman yazmazsanız "şimdi" sayılır.')}
               </Typography>
             )}
             {!t && (
               <BranchField branches={props.branches} businesses={props.businesses} value={branchId} onChange={onBranch} fullWidth required />
             )}
-            <TextInput label="Başlık" value={title} onValue={setTitle} required autoFocus />
-            <TextInput label="Açıklama" value={description} onValue={setDescription} multiline minRows={2} />
+            <TextInput label={translate('Başlık')} value={title} onValue={setTitle} required autoFocus />
+            <TextInput label={translate('Açıklama')} value={description} onValue={setDescription} multiline minRows={2} />
             {!t ? (
               <TargetFields value={target} onChange={setTarget} staff={staff.data ?? NO_STAFF} roles={roles.data ?? NO_ROLES} urgent={flags.urgent} />
             ) : isRole ? (
               <TextField
                 select
-                label="Roller"
+                label={translate('Roller')}
                 value={roleIds}
                 onChange={(e) => setRoleIds(typeof e.target.value === 'string' ? e.target.value.split(',') : (e.target.value as unknown as string[]))}
                 slotProps={{ select: { multiple: true } }}
-                helperText="Bu rolleri taşıyan, şubede çalışan herkes görür."
+                helperText={translate('Bu rolleri taşıyan, şubede çalışan herkes görür.')}
               >
-                {(roles.data ?? (t.roleIds ?? []).map((id, i) => ({ id, name: t.roleNames?.[i] ?? 'Rol' }))).map((r) => (
+                {(roles.data ?? (t.roleIds ?? []).map((id, i) => ({ id, name: t.roleNames?.[i] ?? translate('Rol') }))).map((r) => (
                   <MenuItem key={r.id} value={r.id}>
                     {r.name}
                   </MenuItem>
                 ))}
               </TextField>
             ) : (
-              <TextField select label="Görev kimde" value={assigneeId} onChange={(e) => setAssignee(e.target.value)}>
-                <MenuItem value="">Şubedeki herkes</MenuItem>
+              <TextField select label={translate('Görev kimde')} value={assigneeId} onChange={(e) => setAssignee(e.target.value)}>
+                <MenuItem value="">{translate('Şubedeki herkes')}</MenuItem>
                 {(staff.data ?? []).map((p) => (
                   <MenuItem key={p.membershipId} value={p.membershipId}>
                     {p.fullName}
@@ -640,20 +641,20 @@ function TaskDialog(props: {
                 ))}
               </TextField>
             )}
-            <TextInput type="datetime-local" label="Son zaman" value={dueAt} onValue={setDueAt} />
+            <TextInput type="datetime-local" label={translate('Son zaman')} value={dueAt} onValue={setDueAt} />
             <ChecklistFields value={checklist} onChange={setChecklist} library onTemplate={onTemplate} />
             {templateName && (
               <Typography variant="caption" color="text.secondary">
-                "{templateName}" şablonu uygulandı; maddeleri bu görev için değiştirebilirsiniz.
+                "{templateName}{translate('" şablonu uygulandı; maddeleri bu görev için değiştirebilirsiniz.')}
               </Typography>
             )}
             <FlagFields value={flags} onChange={setFlags} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={props.onClose}>Vazgeç</Button>
+          <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" color={flags.urgent && !t ? 'error' : 'primary'} disabled={save.isPending || invalid}>
-            {props.urgent ? 'Kaydet ve bildir' : 'Kaydet'}
+            {props.urgent ? translate('Kaydet ve bildir') : translate('Kaydet')}
           </Button>
         </DialogActions>
       </form>

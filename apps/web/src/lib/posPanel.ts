@@ -11,6 +11,7 @@ import type { FloorPlanAdmin, PosSettingsAdmin } from './posFloor';
 import type { GroupCondition, MenuAdmin, MenuLinkOptions, MyPinStatus, NotePresetAdmin, OptionGroupAdmin, PosPaymentMethodsResponse, PosStaffRow, PosTerminal, SetSlotAdmin, StockOptionChoice } from './pos';
 import { parseTl } from './posHub';
 import { useSession } from './session';
+import { currentLocale, t as translate, tx } from '../i18n';
 
 export const POS_PATHS = {
   setup: '/panel/satis-ekrani/kurulum',
@@ -82,12 +83,12 @@ export const TAX_CHOICES = [0, 100, 1000, 2000] as const;
  * tekrarı ve ardışık rakamlar (1234, 9876, 7890) olmaz. Uygunsa `null`.
  */
 export function pinProblem(pin: string): string | null {
-  if (!/^\d{4,6}$/.test(pin)) return 'PIN 4 ile 6 arasında rakamdan oluşmalı.';
-  if (/^(\d)\1+$/.test(pin)) return 'PIN aynı rakamın tekrarı olamaz.';
+  if (!/^\d{4,6}$/.test(pin)) return translate('PIN 4 ile 6 arasında rakamdan oluşmalı.');
+  if (/^(\d)\1+$/.test(pin)) return translate('PIN aynı rakamın tekrarı olamaz.');
   const digits = [...pin].map(Number);
   const asc = digits.every((d, i) => i === 0 || d === (digits[i - 1] + 1) % 10);
   const desc = digits.every((d, i) => i === 0 || d === (digits[i - 1] + 9) % 10);
-  if (asc || desc) return 'PIN ardışık rakamlardan oluşamaz (ör. 1234).';
+  if (asc || desc) return translate('PIN ardışık rakamlardan oluşamaz (ör. 1234).');
   return null;
 }
 
@@ -160,7 +161,7 @@ export const usePosStockOptions = (businessId: string | undefined, enabled = tru
 export const usePosSetSlots = (businessId: string | undefined, enabled = true) =>
   usePosQuery<{ slots: SetSlotAdmin[] }>('pos-set-slots', `/pos/set-slots${financeQs({ businessId })}`, enabled && !!businessId);
 export const usePosNotePresets = (businessId: string | undefined, enabled = true) =>
-  usePosQuery<{ notes: NotePresetAdmin[] }>('pos-note-presets', `/pos/note-presets${financeQs({ businessId })}`, enabled && !!businessId);
+  usePosQuery<{ notes: NotePresetAdmin[]; usageDays?: number; top?: number }>('pos-note-presets', `/pos/note-presets${financeQs({ businessId })}`, enabled && !!businessId);
 
 /** POS-3: şubenin salonu; arşivlenmiş bölümler de gelir (`archived` alanıyla ayrılır). */
 export const usePosFloorPlan = (branchId: string | undefined) =>
@@ -178,15 +179,15 @@ export function groupTab(g: Pick<OptionGroupAdmin, 'kind' | 'minSelect'>): Group
   return g.minSelect > 0 ? 'required' : 'optional';
 }
 
-export const GROUP_TAB_LABEL: Record<GroupTab, string> = { portion: 'Porsiyon', required: 'Zorunlu', optional: 'İsteğe bağlı' };
+export const GROUP_TAB_LABEL: Record<GroupTab, string> = { portion: tx('Porsiyon'), required: tx('Zorunlu'), optional: tx('İsteğe bağlı') };
 
 /** "Tekli", "Çoklu · en az 1, en çok 3", "Çoklu · sınırsız · tekrar". */
 export function selectionText(g: { minSelect: number; maxSelect: number | null; allowRepeat: boolean }): string {
-  if (g.maxSelect === 1) return 'Tekli';
-  const parts = ['Çoklu'];
-  if (g.minSelect > 0 && g.maxSelect !== null) parts.push(g.minSelect === g.maxSelect ? `tam ${g.maxSelect}` : `en az ${g.minSelect}, en çok ${g.maxSelect}`);
-  else if (g.minSelect > 0) parts.push(`en az ${g.minSelect}, sınırsız`);
-  else parts.push(g.maxSelect === null ? 'sınırsız' : `en çok ${g.maxSelect}`);
+  if (g.maxSelect === 1) return translate('Tekli');
+  const parts = [translate('Çoklu')];
+  if (g.minSelect > 0 && g.maxSelect !== null) parts.push(g.minSelect === g.maxSelect ? `tam ${g.maxSelect}` : translate('en az {minSelect}, en çok {maxSelect}', { minSelect: g.minSelect, maxSelect: g.maxSelect }));
+  else if (g.minSelect > 0) parts.push(translate('en az {minSelect}, sınırsız', { minSelect: g.minSelect }));
+  else parts.push(g.maxSelect === null ? translate('sınırsız') : translate('en çok {maxSelect}', { maxSelect: g.maxSelect }));
   if (g.allowRepeat) parts.push('tekrar');
   return parts.join(' · ');
 }
@@ -194,7 +195,7 @@ export function selectionText(g: { minSelect: number; maxSelect: number | null; 
 /** Ek fiyat: "+5,00 ₺", "−2,50 ₺"; sıfırsa boş. */
 export function deltaText(kurus: number): string {
   if (!kurus) return '';
-  const abs = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(kurus) / 100);
+  const abs = new Intl.NumberFormat(currentLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(kurus) / 100);
   return `${kurus < 0 ? '−' : '+'}${abs} ₺`;
 }
 
@@ -233,25 +234,25 @@ export function optionRowProblems(d: GroupDraft): (string | null)[] {
   });
   return d.options.map((o, i) => {
     const k = o.name.trim().toLocaleLowerCase('tr');
-    if (!k) return 'Seçeneğin adını yazın.';
-    if (seen.get(k) !== i) return `"${o.name.trim()}" grupta iki kez var.`;
-    if (o.priceDelta === null) return 'Ek fiyatı TL olarak yazın (ör. 5 ya da 7,50).';
-    if (o.priceDelta < 0 && d.kind !== 'PORTION') return 'Eksi fiyat yalnız porsiyonda girilir (ör. küçük boy).';
+    if (!k) return translate('Seçeneğin adını yazın.');
+    if (seen.get(k) !== i) return translate('"{ad}" grupta iki kez var.', { ad: o.name.trim() });
+    if (o.priceDelta === null) return translate('Ek fiyatı TL olarak yazın (ör. 5 ya da 7,50).');
+    if (o.priceDelta < 0 && d.kind !== 'PORTION') return translate('Eksi fiyat yalnız porsiyonda girilir (ör. küçük boy).');
     return null;
   });
 }
 
 /** Grubun genel sorunu (sunucudaki checkGroup ile aynı kurallar); uygunsa null. */
 export function groupProblem(d: GroupDraft): string | null {
-  if (!d.name.trim()) return 'Grubun adını yazın.';
-  if (d.options.length === 0) return 'En az bir seçenek ekleyin.';
-  if (d.kind === 'PORTION' && (d.minSelect !== 1 || d.maxSelect !== 1 || d.allowRepeat)) return 'Porsiyon grubunda tam bir seçim yapılır.';
-  if (d.maxSelect !== null && d.minSelect > d.maxSelect) return 'En az seçim en çok seçimden büyük olamaz.';
+  if (!d.name.trim()) return translate('Grubun adını yazın.');
+  if (d.options.length === 0) return translate('En az bir seçenek ekleyin.');
+  if (d.kind === 'PORTION' && (d.minSelect !== 1 || d.maxSelect !== 1 || d.allowRepeat)) return translate('Porsiyon grubunda tam bir seçim yapılır.');
+  if (d.maxSelect !== null && d.minSelect > d.maxSelect) return translate('En az seçim en çok seçimden büyük olamaz.');
   const live = d.options.filter((o) => o.active);
   if (d.minSelect > 0 && (d.allowRepeat ? live.length === 0 : live.length < d.minSelect))
-    return d.minSelect === 1 ? 'Zorunlu grupta en az bir açık (tükenmemiş) seçenek olmalı.' : `Bu grupta en az ${d.minSelect} seçim zorunlu; o kadar açık seçenek ekleyin.`;
+    return d.minSelect === 1 ? translate('Zorunlu grupta en az bir açık (tükenmemiş) seçenek olmalı.') : translate('Bu grupta en az {minSelect} seçim zorunlu; o kadar açık seçenek ekleyin.', { minSelect: d.minSelect });
   const defaults = live.filter((o) => o.isDefault).length;
-  if (d.maxSelect !== null && defaults > d.maxSelect) return d.maxSelect === 1 ? 'Tekli seçimde yalnız bir seçenek varsayılan olabilir.' : `Varsayılan seçenek sayısı en çok seçimi (${d.maxSelect}) aşıyor.`;
+  if (d.maxSelect !== null && defaults > d.maxSelect) return d.maxSelect === 1 ? translate('Tekli seçimde yalnız bir seçenek varsayılan olabilir.') : translate('Varsayılan seçenek sayısı en çok seçimi ({maxSelect}) aşıyor.', { maxSelect: d.maxSelect });
   return null;
 }
 

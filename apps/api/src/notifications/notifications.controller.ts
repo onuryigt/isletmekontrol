@@ -1,7 +1,9 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
+  IsUUID,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -19,7 +21,7 @@ import {
 import { Access } from '../access/access';
 import { AllowWhenReadOnly, CurrentAccess, RequirePermission } from '../common/decorators';
 import { NotificationsService } from './notifications.service';
-import { CATEGORY_CODES } from './preferences';
+import { CATEGORY_CODES, MUTE_DAYS } from './preferences';
 import { QUIET_MODES, QuietModeCode } from './quiet';
 
 export class NotificationQueryDto {
@@ -38,6 +40,27 @@ export class NotificationQueryDto {
   @IsOptional()
   @IsDateString()
   before?: string;
+}
+
+export class NotificationIdsDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @IsUUID('all', { each: true })
+  ids!: string[];
+}
+
+export class DeleteNotificationsDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsUUID('all', { each: true })
+  ids?: string[];
+
+  /** READ: okunmuş bildirimlerin tümü. */
+  @IsOptional()
+  @IsIn(['READ'])
+  scope?: 'READ';
 }
 
 export class RegisterDeviceDto {
@@ -105,6 +128,51 @@ export class SetPreferencesDto {
   quietHours?: QuietHoursDto;
 }
 
+export class MuteKindDto {
+  @IsString()
+  @Matches(/^[A-Z][A-Z0-9_]{1,63}$/, { message: 'Geçersiz bildirim türü.' })
+  kind!: string;
+
+  /** Gün sayısı; verilmezse ya da null ise süresiz. */
+  @IsOptional()
+  @IsIn(MUTE_DAYS)
+  days?: number | null;
+}
+
+export class AccessNeedDto {
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @Matches(/^[A-Z][A-Z0-9_]{1,63}$/, { each: true })
+  permissions!: string[];
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Z][A-Z0-9_]{1,63}$/)
+  module?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  ownerOnly?: boolean;
+}
+
+export class AccessRequestDto extends AccessNeedDto {
+  /** Açılmak istenen panel adresi. */
+  @IsString()
+  @MaxLength(200)
+  @Matches(/^\/panel(\/[\w\-./]*)?$/, { message: 'Geçersiz sayfa adresi.' })
+  path!: string;
+
+  @IsString()
+  @MaxLength(120)
+  label!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  note?: string | null;
+}
+
 export class BranchQuietHoursDto {
   @IsBoolean()
   enabled!: boolean;
@@ -153,6 +221,37 @@ export class NotificationsController {
     return this.service.setPreferences(access, { categories: body.categories, quietHours: body.quietHours });
   }
 
+  /** "Bu sayfayı neden göremiyorum?" (izin gerekmez: kişi kendi eksiğini görür). */
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @Post('access-explain')
+  accessExplain(@CurrentAccess() access: Access, @Body() body: AccessNeedDto) {
+    return this.service.explainAccess(access, body);
+  }
+
+  /** Hesap sahibine erişim isteği gönder. */
+  @HttpCode(200)
+  @Post('access-request')
+  accessRequest(@CurrentAccess() access: Access, @Body() body: AccessRequestDto) {
+    return this.service.requestAccess(access, body);
+  }
+
+  /** Bir bildirim türünü sessize al (bildirim satırındaki "Bu türü sessize al"). */
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @Post('mute-kind')
+  muteKind(@CurrentAccess() access: Access, @Body() body: MuteKindDto) {
+    return this.service.setKindMute(access, body.kind, { days: body.days ?? null });
+  }
+
+  /** Türün sessizini kaldır. */
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @Post('unmute-kind')
+  unmuteKind(@CurrentAccess() access: Access, @Body() body: MuteKindDto) {
+    return this.service.setKindMute(access, body.kind, 'unmute');
+  }
+
   /** Şubenin sessiz saatleri: bu şubeyle ilgili bildirimler o saatlerde telefona ve e-postaya gitmez. */
   @RequirePermission('BRANCH_UPDATE')
   @Get('branch-quiet-hours/:branchId')
@@ -178,6 +277,28 @@ export class NotificationsController {
   @Post(':id/read')
   read(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.markRead(access, id);
+  }
+
+  /** Bildirimler sayfası: seçilenleri okundu yap. */
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @Post('read-selected')
+  readSelected(@CurrentAccess() access: Access, @Body() body: NotificationIdsDto) {
+    return this.service.markManyRead(access, body.ids);
+  }
+
+  /** Bildirimler sayfası: seçilenleri ya da okunmuşların tümünü sil. Yalnız kişinin kendi bildirimleri. */
+  @AllowWhenReadOnly()
+  @HttpCode(200)
+  @Post('delete')
+  removeMany(@CurrentAccess() access: Access, @Body() body: DeleteNotificationsDto) {
+    return this.service.removeMany(access, { ids: body.ids, scope: body.scope });
+  }
+
+  @AllowWhenReadOnly()
+  @Delete(':id')
+  remove(@CurrentAccess() access: Access, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.remove(access, id);
   }
 
   /** Telefon uygulaması: bu cihaza bildirim gönderilsin. */

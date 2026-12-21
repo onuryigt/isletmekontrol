@@ -5,6 +5,7 @@
  */
 import type { BonusMemberResult, BonusMetric, BonusResults, BonusTier } from '../../api/types';
 import { dayKey } from '../../lib/format';
+import { t as translate, tx } from '../../i18n';
 
 const DAY_MS = 86_400_000;
 const dayNum = (d: string) => Math.round(Date.parse(`${d}T00:00:00Z`) / DAY_MS);
@@ -63,14 +64,14 @@ export function nearReward(members: BonusMemberResult[], pct = 0.2): BonusMember
 export function tierDistribution(members: BonusMemberResult[], tiers: BonusTier[]): { label: string; count: number }[] {
   const counts = new Array(tiers.length + 1).fill(0) as number[];
   for (const m of members) counts[(m.tierIndex ?? -1) + 1] += 1;
-  return counts.map((count, i) => ({ label: i === 0 ? 'Kademe yok' : `${i}. kademe`, count }));
+  return counts.map((count, i) => ({ label: i === 0 ? translate('Kademe yok') : translate('{i}. kademe', { i }), count }));
 }
 
 export type BonusSort = 'amount' | 'value' | 'name';
 export const BONUS_SORTS: { value: BonusSort; label: string }[] = [
-  { value: 'amount', label: 'En yüksek prim / puan' },
-  { value: 'value', label: 'En yüksek değer' },
-  { value: 'name', label: 'Ada göre' },
+  { value: 'amount', label: tx('En yüksek prim / puan') },
+  { value: 'value', label: tx('En yüksek değer') },
+  { value: 'name', label: tx('Ada göre') },
 ];
 
 export function arrangeMembers(members: BonusMemberResult[], q: string, sort: BonusSort, kind: 'TARGET' | 'POINTS'): BonusMemberResult[] {

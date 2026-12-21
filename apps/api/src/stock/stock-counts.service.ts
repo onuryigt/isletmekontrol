@@ -25,7 +25,13 @@ import { countDiff } from './stock-calc';
 import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, todayIn, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { StockLedger } from './stock-ledger';
 import { ExportFile, exportFile } from './stock-products.service';
-import { CountApproveDto, CountApproveLinesDto, CountCheckQueryDto, CountEntriesDto, CountQueryDto, CreateCountsDto, ReasonDto } from './stock2.dto';
+import { CountApproveDto, CountApproveLinesDto, CountCheckQueryDto, CountEntriesDto, CountQueryDto, CountRecountDto, CreateCountsDto, ReasonDto } from './stock2.dto';
+
+/** Satır ikinci sayım ister mi: fark tutarı (mutlak, kuruş) eşiğe ulaşıyor ve henüz ikinci kez sayılmamış. */
+export function needsRecount(diffAmount: number | null, threshold: number | null, recountedAt: Date | null): boolean {
+  if (!threshold || diffAmount === null || recountedAt) return false;
+  return Math.abs(diffAmount) >= threshold;
+}
 
 const COUNT_READERS = ['STOCK_VIEW', 'STOCK_COUNT', 'STOCK_ADJUST'] as const;
 const STATUS_LABEL = { OPEN: 'Sayılıyor', SUBMITTED: 'Onay bekliyor', APPROVED: 'Onaylandı' } as const;
@@ -82,6 +88,10 @@ export class StockCountsService {
       const created: string[] = [];
       const skipped: { warehouseId: string; warehouseName: string; countId: string }[] = [];
       const preview: { warehouseId: string; warehouseName: string; branchName: string; lineCount: number }[] = [];
+      // k5-kapanis (49–50): her depo için ne olduğu. CREATED yeni kart; ADDED ürün(ler) bugünün açık kartına
+      // eklendi; ALREADY ürün(ler) kartta zaten vardı; CLOSED bugünün kartı gönderilmiş/onaylanmış (aynı gün
+      // ikinci kart açılamaz: `stock_counts_warehouse_day_key`); EXISTS ürünsüz istekte kart zaten var.
+      const results: { warehouseId: string; warehouseName: string; countId: string | null; outcome: 'CREATED' | 'ADDED' | 'ALREADY' | 'CLOSED' | 'EXISTS'; status: string | null; added: number }[] = [];
       for (const warehouseId of [...new Set(dto.warehouseIds)]) {
         const { warehouse, branch } = await coveredWarehouse(tx, access, warehouseId, ['STOCK_COUNT'], { active: true });
         const countDate = documentDay(dto.countDate, branch.tz);
@@ -90,10 +100,24 @@ export class StockCountsService {
           const cats = await tx.stockCategory.count({ where: { id: { in: categoryIds }, businessId: warehouse.businessId } });
           if (cats !== new Set(categoryIds).size) throw new BadRequestException('Kategori bu işletmeye ait değil.');
         }
-        const products = await tx.stockProduct.findMany({ where: { businessId: warehouse.businessId, archivedAt: null, ...(categoryIds.length ? { categoryId: { in: categoryIds } } : {}) }, select: { id: true } });
-        const existing = await tx.stockCount.findFirst({ where: { warehouseId, countDate, archivedAt: null }, select: { id: true } });
+        const productIds = dto.productIds ? [...new Set(dto.productIds)] : null;
+        const products = await tx.stockProduct.findMany({ where: { businessId: warehouse.businessId, archivedAt: null, ...(categoryIds.length ? { categoryId: { in: categoryIds } } : {}), ...(productIds ? { id: { in: productIds } } : {}) }, select: { id: true } });
+        if (productIds && products.length !== productIds.length) throw new BadRequestException('Ürün bu işletmede yok ya da arşivde.');
+        const existing = await tx.stockCount.findFirst({ where: { warehouseId, countDate, archivedAt: null }, select: { id: true, status: true } });
         if (existing) {
           skipped.push({ warehouseId, warehouseName: warehouse.name, countId: existing.id });
+          const base = { warehouseId, warehouseName: warehouse.name, countId: existing.id, status: existing.status };
+          if (!productIds) results.push({ ...base, outcome: 'EXISTS', added: 0 });
+          else if (existing.status !== 'OPEN') results.push({ ...base, outcome: 'CLOSED', added: 0 });
+          else {
+            const have = new Set((await tx.stockCountLine.findMany({ where: { countId: existing.id, productId: { in: products.map((p) => p.id) } }, select: { productId: true } })).map((l) => l.productId));
+            const missing = products.filter((p) => !have.has(p.id));
+            if (missing.length && !dto.dryRun) {
+              await tx.stockCountLine.createMany({ data: missing.map((p) => ({ accountId: access.accountId, countId: existing.id, productId: p.id })) });
+              await audit(tx, access, { action: 'stock.count_lines_added', entityType: 'STOCK_COUNT', entityId: existing.id, meta: { branchId: branch.id, warehouse: warehouse.name, countDate: iso(countDate), productIds: missing.map((p) => p.id) } });
+            }
+            results.push({ ...base, outcome: missing.length ? 'ADDED' : 'ALREADY', added: missing.length });
+          }
           continue;
         }
         preview.push({ warehouseId, warehouseName: warehouse.name, branchName: branch.name, lineCount: products.length });
@@ -104,9 +128,10 @@ export class StockCountsService {
         });
         await tx.stockCountLine.createMany({ data: products.map((p) => ({ accountId: access.accountId, countId: count.id, productId: p.id })) });
         created.push(count.id);
-        await audit(tx, access, { action: 'stock.count_opened', entityType: 'STOCK_COUNT', entityId: count.id, meta: { branchId: branch.id, warehouse: warehouse.name, countDate: iso(countDate), lineCount: products.length } });
+        results.push({ warehouseId, warehouseName: warehouse.name, countId: count.id, outcome: 'CREATED', status: count.status, added: products.length });
+        await audit(tx, access, { action: 'stock.count_opened', entityType: 'STOCK_COUNT', entityId: count.id, meta: { branchId: branch.id, warehouse: warehouse.name, countDate: iso(countDate), lineCount: products.length, ...(productIds ? { productIds } : {}) } });
       }
-      return { dryRun: !!dto.dryRun, created, skipped, preview };
+      return { dryRun: !!dto.dryRun, created, skipped, preview, results };
     });
   }
 
@@ -206,6 +231,7 @@ export class StockCountsService {
     const live = sees && c.status === 'OPEN' ? await this.expectedAt(tx, c.warehouseId, c.lines.map((l) => l.productId), new Date()) : null;
     const costs = live ? await tx.stockProduct.findMany({ where: { id: { in: c.lines.map((l) => l.productId) } }, select: { id: true, lastCost: true } }) : [];
     const costOf = new Map(costs.map((p) => [p.id, p.lastCost]));
+    const recountAmount = await this.recountThreshold(tx, c.businessId);
     const lines = c.lines
       .map((l) => {
         const expected = live ? (live.get(l.productId) ?? ZERO) : l.expectedQuantity;
@@ -235,6 +261,12 @@ export class StockCountsService {
           errorRate: sees && d ? d.errorRate : null,
           unitCost: sees ? num(unitCost) : null,
           correction: sees ? num(l.correction) : null,
+          /** İkinci sayım: fark tutarı eşiği aşıyor ve henüz ikinci kez sayılmadı (onay bunu bekler). */
+          needsRecount: sees && c.status === 'SUBMITTED' && needsRecount(d?.amount ?? null, recountAmount, l.recountedAt),
+          firstCountedQuantity: num(l.firstCountedQuantity),
+          firstCountedByName: l.firstCountedByName,
+          recountedAt: l.recountedAt,
+          recountedByName: l.recountedByName,
         };
       })
       .sort((a, b) => a.categoryOrder - b.categoryOrder || a.categoryName.localeCompare(b.categoryName, 'tr') || a.productName.localeCompare(b.productName, 'tr'));
@@ -269,11 +301,14 @@ export class StockCountsService {
         diffAmount: sees ? (c.status === 'APPROVED' ? c.diffAmount : counted.reduce((s, l) => s + (l.diffAmount ?? 0), 0)) : null,
         plus: sees ? counted.filter((l) => (l.diff ?? 0) > 0).length : null,
         minus: sees ? counted.filter((l) => (l.diff ?? 0) < 0).length : null,
+        recountPending: lines.filter((l) => l.needsRecount).length,
       },
+      recountAmount: sees ? recountAmount : null,
       can: {
         count: c.status === 'OPEN' && !c.archivedAt && access.coversBranch('STOCK_COUNT', branch),
         submit: c.status === 'OPEN' && !c.archivedAt && access.coversBranch('STOCK_COUNT', branch),
         approve: c.status === 'SUBMITTED' && !c.archivedAt && access.coversBranch('STOCK_ADJUST', branch),
+        recount: c.status === 'SUBMITTED' && !c.archivedAt && access.coversBranch('STOCK_COUNT', branch),
         reopen: c.status !== 'OPEN' && !c.archivedAt && access.coversBranch('STOCK_ADJUST', branch),
         archive: c.status !== 'APPROVED' && (access.coversBranch('STOCK_ADJUST', branch) || (c.status === 'OPEN' && access.coversBranch('STOCK_COUNT', branch))),
       },
@@ -369,6 +404,11 @@ export class StockCountsService {
             outOfStock: !!e.outOfStock,
             countedAt: counted === null ? null : new Date(),
             countedByName: counted === null ? null : name,
+            // Açık sayımda yeniden sayma, önceki ikinci sayım izini geçersiz kılar.
+            firstCountedQuantity: null,
+            firstCountedByName: null,
+            recountedAt: null,
+            recountedByName: null,
           },
         });
         lineOf.set(p.id, updated);
@@ -416,6 +456,60 @@ export class StockCountsService {
     });
   }
 
+  /** İkinci sayım eşiği (kuruş; stok ayarı). Boş: kapalı. */
+  private async recountThreshold(tx: Tx, businessId: string): Promise<number | null> {
+    const s = await tx.stockSettings.findUnique({ where: { businessId }, select: { recountAmount: true } });
+    return s?.recountAmount ?? null;
+  }
+
+  /**
+   * İkinci sayım (onay bekleyen sayımda): satırın sayılan miktarı yenisiyle
+   * değişir, ilk sayım ve sayan saklanır. Satır onayı kalkar (yönetici yeni
+   * farkı görüp yeniden onaylar).
+   */
+  recount(access: Access, id: string, dto: CountRecountDto) {
+    requireAny(access, ['STOCK_COUNT']);
+    return this.db.run(access, async (tx) => {
+      const c = await tx.stockCount.findUnique({ where: { id }, select: { id: true, branchId: true, businessId: true, status: true, archivedAt: true } });
+      if (!c) throw new NotFoundException('Sayım bulunamadı.');
+      const branch = await coveredBranch(tx, access, c.branchId, ['STOCK_COUNT']);
+      if (c.archivedAt) throw new BadRequestException('Arşivdeki sayım değiştirilemez.');
+      if (c.status !== 'SUBMITTED') throw new ConflictException('İkinci sayım yalnız onay bekleyen sayımda yapılır.');
+      const line = await tx.stockCountLine.findFirst({ where: { countId: id, productId: dto.productId }, include: { product: { select: { name: true, unitId: true } } } });
+      if (!line || line.countedQuantity === null) throw new BadRequestException('Bu ürün sayımda sayılmamış.');
+      const units = await unitMap(tx);
+      const unitId = dto.unitId ?? line.product.unitId;
+      const { from, to } = unitsFor(units, unitId, line.product.unitId, line.product.name);
+      let base: Dec;
+      try {
+        base = convertQuantity(dto.quantity, from, to);
+      } catch (err) {
+        if (err instanceof UnitMismatchError) throw new BadRequestException(`${line.product.name}: birim çevrilemedi.`);
+        throw err;
+      }
+      const name = await actorName(tx, access);
+      const first = line.firstCountedQuantity ?? line.countedQuantity;
+      await tx.stockCountLine.update({
+        where: { id: line.id },
+        data: {
+          firstCountedQuantity: first,
+          firstCountedByName: line.firstCountedByName ?? line.countedByName,
+          countedQuantity: base,
+          enteredQuantity: dec(dto.quantity),
+          enteredUnitId: unitId,
+          outOfStock: base.isZero() && line.outOfStock,
+          countedAt: new Date(),
+          countedByName: name,
+          recountedAt: new Date(),
+          recountedByName: name,
+          approved: false,
+        },
+      });
+      await audit(tx, access, { action: 'stock.count_recounted', entityType: 'STOCK_COUNT', entityId: id, meta: { branchId: branch.id, product: line.product.name, first: Number(first), second: Number(base) } });
+      return this.detailIn(tx, access, id);
+    });
+  }
+
   private async approvable(tx: Tx, access: Access, id: string) {
     const c = await tx.stockCount.findUnique({ where: { id } });
     if (!c) throw new NotFoundException('Sayım bulunamadı.');
@@ -448,6 +542,18 @@ export class StockCountsService {
       const lines = await tx.stockCountLine.findMany({ where: { countId: id, approved: true, countedQuantity: { not: null } } });
       if (!lines.length) throw new BadRequestException('Onaylanmış satır yok; satırları onaylayın ya da tümünü onaylayarak eşitleyin.');
       const expected = await this.expectedAt(tx, c.warehouseId, lines.map((l) => l.productId), c.snapshotAt ?? new Date());
+      // İkinci sayım zorunluluğu: fark tutarı eşiği aşan satır ikinci kez sayılmadan eşitlenmez.
+      const recountAmount = await this.recountThreshold(tx, c.businessId);
+      const pending = lines.filter((l) => needsRecount(countDiff(l.countedQuantity!, expected.get(l.productId) ?? ZERO, l.unitCost).amount, recountAmount, l.recountedAt));
+      if (pending.length) {
+        const names = await tx.stockProduct.findMany({ where: { id: { in: pending.map((l) => l.productId) } }, select: { id: true, name: true } });
+        throw new ConflictException({
+          statusCode: 409,
+          code: 'RECOUNT_REQUIRED',
+          message: `${pending.length} satırın sayım farkı ${(recountAmount! / 100).toLocaleString('tr-TR')} TL eşiğini aşıyor; eşitlemeden önce bu ürünler ikinci kez sayılmalı: ${names.map((n) => n.name).sort((a, b) => a.localeCompare(b, 'tr')).join(', ')}.`,
+          productIds: pending.map((l) => l.productId),
+        });
+      }
       const name = await actorName(tx, access);
       const inputs = [];
       let amount = 0;

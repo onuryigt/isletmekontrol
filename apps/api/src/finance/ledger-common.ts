@@ -110,6 +110,18 @@ export async function ownersWithTag(tx: Tx, ownerType: LedgerTagOwner, tagId: st
 }
 
 /**
+ * Bu etiketi belgenin kendisinde ya da kalemlerinden birinde taşıyan faturalar.
+ * Etiket çoğunlukla kaleme takılır (ör. "Hammadde"); listede etikete göre
+ * süzünce o kalemi içeren belge de görünmelidir.
+ */
+export async function invoicesWithTag(tx: Tx, tagId: string): Promise<string[]> {
+  const [own, lineIds] = await Promise.all([ownersWithTag(tx, 'INVOICE', tagId), ownersWithTag(tx, 'INVOICE_LINE', tagId)]);
+  if (lineIds.length === 0) return own;
+  const lines = await tx.ledgerInvoiceLine.findMany({ where: { id: { in: lineIds } }, select: { invoiceId: true } });
+  return [...new Set([...own, ...lines.map((l) => l.invoiceId)])];
+}
+
+/**
  * Kaydın etiketlerini verilen listeyle değiştirir. Etiketler aynı işletmeye
  * ait olmalı; arşivlenmiş etiket yeni takılamaz (zaten takılıysa kalır).
  * `fits`: etiket yönü kayda uymuyorsa hata verir.
@@ -242,7 +254,7 @@ export async function partyBalances(tx: Tx, partyIds: string[], branchIds: strin
   if (!partyIds.length || !branchIds.length) return map;
   const base = { partyId: { in: partyIds }, branchId: { in: branchIds }, deletedAt: null, status: 'APPROVED' as const };
   const [sums, overdue] = await Promise.all([
-    tx.ledgerInvoice.groupBy({ by: ['partyId', 'kind', 'isReturn'], where: base, _sum: { grandTotal: true }, _max: { documentDate: true } }),
+    tx.ledgerInvoice.groupBy({ by: ['partyId', 'kind', 'isReturn'], where: base, _sum: { grandTotal: true, settlementDiscount: true }, _max: { documentDate: true } }),
     tx.ledgerInvoice.findMany({
       where: { ...base, kind: { in: ['PURCHASE', 'SALES'] }, isReturn: false, dueDate: { lt: dbDate(today) } },
       select: { id: true, partyId: true, kind: true, grandTotal: true },
@@ -253,7 +265,7 @@ export async function partyBalances(tx: Tx, partyIds: string[], branchIds: strin
     const b = map.get(s.partyId!);
     if (!b) continue;
     const kind = s.kind as InvoiceKind;
-    const effect = balanceEffect({ kind, isReturn: s.isReturn, grandTotal: s._sum.grandTotal ?? 0 });
+    const effect = balanceEffect({ kind, isReturn: s.isReturn, grandTotal: s._sum.grandTotal ?? 0, settlementDiscount: s._sum.settlementDiscount ?? 0 });
     if (sideOf(kind) === 'PAYABLE') b.payable += effect;
     else if (sideOf(kind) === 'RECEIVABLE') b.receivable += effect;
     const last = s._max.documentDate ? dayOf(s._max.documentDate) : null;

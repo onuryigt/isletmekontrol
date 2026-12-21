@@ -3,7 +3,14 @@ import type { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import { BillingService } from '../src/billing/billing.service';
 import { FakePaymentProvider } from '../src/billing/payment-provider';
-import { as, createTestApp, signup, testEnv, uniqueVkn } from './helpers';
+import { as, createTestApp, signup as baseSignup, setBusinessModel, testEnv, uniqueVkn } from './helpers';
+
+// Şube ayarları tek işletmeli hesapta kapalı; bu testler çok şubeli hesapla çalışır.
+const signup = async (...args: Parameters<typeof baseSignup>) => {
+  const who = await baseSignup(...args);
+  await setBusinessModel(who.accountId, 'MULTI_BRANCH');
+  return who;
+};
 
 describe('30 şubelik abonelik', () => {
   let app: INestApplication;

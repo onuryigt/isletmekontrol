@@ -4,6 +4,7 @@
  * alınır. Sayılar verilirse anahtarın yanında yazar.
  */
 import { ToggleButton, ToggleButtonGroup } from '@mui/material';
+import { currentLocale, t } from '../../i18n';
 
 export type ArchiveView = 'active' | 'archived';
 
@@ -12,7 +13,7 @@ export function ArchiveToggle({
   onChange,
   counts,
   activeLabel = 'Etkin',
-  archivedLabel = 'Arşiv',
+  archivedLabel = t('Arşiv'),
 }: {
   value: ArchiveView;
   onChange(v: ArchiveView): void;
@@ -20,9 +21,9 @@ export function ArchiveToggle({
   activeLabel?: string;
   archivedLabel?: string;
 }) {
-  const withCount = (label: string, n?: number) => (n === undefined ? label : `${label} (${n.toLocaleString('tr-TR')})`);
+  const withCount = (label: string, n?: number) => (n === undefined ? label : `${label} (${n.toLocaleString(currentLocale())})`);
   return (
-    <ToggleButtonGroup size="small" exclusive value={value} onChange={(_, v: ArchiveView | null) => v && onChange(v)} aria-label="Liste görünümü">
+    <ToggleButtonGroup size="small" exclusive value={value} onChange={(_, v: ArchiveView | null) => v && onChange(v)} aria-label={t('Liste görünümü')}>
       <ToggleButton value="active">{withCount(activeLabel, counts?.active)}</ToggleButton>
       <ToggleButton value="archived">{withCount(archivedLabel, counts?.archived)}</ToggleButton>
     </ToggleButtonGroup>

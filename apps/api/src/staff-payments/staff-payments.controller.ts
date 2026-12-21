@@ -66,6 +66,13 @@ export class StaffPaymentsController {
     return this.payments.balances(access, q);
   }
 
+  /** k5-finans A13: havale ödemesinde seçilebilecek banka hesapları. */
+  @Get('bank-accounts')
+  @RequirePermission('PAYROLL_VIEW')
+  bankAccounts(@CurrentAccess() access: Access) {
+    return this.payments.bankAccounts(access);
+  }
+
   @Get('people/:membershipId')
   @RequirePermission('PAYROLL_VIEW')
   person(@CurrentAccess() access: Access, @Id('membershipId') membershipId: string) {

@@ -73,12 +73,14 @@ import { recordPriceChanges } from './sales-bridge';
 import { captureKitchenDrafts } from './kitchen/kitchen-hook';
 import { KITCHEN_COMMANDS, runKitchenCommand, runKitchenHook } from './kitchen/kitchen-hook';
 import { resolveWeighedBarcode } from './kitchen/weighed-barcode';
+import { defaultCourse } from './kitchen/default-course';
 import { randomUUID } from 'node:crypto';
 import { applyChannel } from './delivery/channels';
 import { LABELS } from './delivery/workflow';
 import type { CartLineDto } from './delivery/delivery.dto';
 import { verifyPin } from './pin-check';
 import { discardEmptyTickets } from './empty-ticket';
+import { scopeLineNote } from './note-presets';
 import { clientTime } from './offline-time';
 
 export const TICKET_INCLUDE = {
@@ -427,7 +429,7 @@ export class PosTicketsService {
   }
 
   /** POS-7: paket ve onaylanan QR kalemleri aynı seçim, stok ve fiyat motorundan geçer. */
-  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string) {
+  async orderLines(tx: Tx, ctx: StaffCtx, orderType: string, channel: string, items: CartLineDto[], customerRef: string | null, tableTicketId?: string, opts: { scopeNotes?: boolean } = {}) {
     const { accountId, branchId, businessId, terminalId, membershipId, staffName } = ctx;
     let id = tableTicketId;
     if (!id) {
@@ -454,7 +456,7 @@ export class PosTicketsService {
       const entry = await this.addItem(tx, ctx, { ...cur, lockSince: null }, {
         type: 'ADD_ITEM', clientOpId: randomUUID(), version: t.version, menuItemId: line.menuItemId,
         quantity: line.quantity, options: line.options, components: line.components, note: line.note,
-      }, effects, channel, true);
+      }, effects, channel, true, !!opts.scopeNotes);
       lines.push(entry);
     }
     const now = new Date();
@@ -471,7 +473,7 @@ export class PosTicketsService {
       this.events.publish(branchId, { type: 'ticket', ticketId: id, tableId: t.tableId, version });
       if (effects.menu) this.events.publish(branchId, { type: 'menu' });
     });
-    return { ...ticketView(await this.load(tx, ctx, id)), lineIds };
+    return { ...ticketView(await this.load(tx, ctx, id)), lineIds, ...droppedNotesOf({ lines }) };
   }
 
   /** Onaydan sonraki iptal POS-4 limitlerinden ve yerinde onaydan geçer. */
@@ -713,7 +715,7 @@ export class PosTicketsService {
       const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { ticketId: true, type: true, payload: true } });
       if (!seen) throw missing ? missing() : new ConflictException('İşlem aynı anda iki kez gönderildi; yeniden deneyin.');
       assertSameOperation(seen, type, ticketId);
-      return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true, ...addedLines(seen) };
+      return { ticket: ticketView(await this.load(tx, ctx, seen.ticketId)), duplicate: true, ...addedLines(seen), ...droppedNotesOf(seen.payload) };
     });
   }
 
@@ -1167,7 +1169,14 @@ export class PosTicketsService {
   }
 
   /** Bir kalem ekler (aynı ürün aynı seçimle notsuz varsa adedini artırır); olay günlüğü kaydını döner. */
-  private async addItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, effects: { menu: boolean }, channel = t.orderType, fromCart = false): Promise<Record<string, unknown>> {
+  /** k4-sadakat 4: kalem notunda kapsam dışı hazır notu ayıklar (bkz. note-presets.scopeLineNote). */
+  private async scopeNote(tx: Tx, ctx: StaffCtx, menuItemId: string | null, note: string | null) {
+    if (!note) return { note, dropped: [] as string[] };
+    const item = menuItemId ? await tx.posMenuItem.findFirst({ where: { id: menuItemId, businessId: ctx.businessId }, select: { id: true, menuCategoryId: true } }) : null;
+    return scopeLineNote(tx, ctx.businessId, item, note);
+  }
+
+  private async addItem(tx: Tx, ctx: StaffCtx, t: TicketRow, dto: TicketCommandDto, effects: { menu: boolean }, channel = t.orderType, fromCart = false, scopeNotes = !fromCart): Promise<Record<string, unknown>> {
     // POS-6: tartı barkodu (27/28/29 önekli EAN-13): ürün ve kg miktarı barkoddan (kitchen/weighed-barcode.ts).
     if (dto.barcode && !dto.menuItemId) {
       const w = await resolveWeighedBarcode(tx, ctx.businessId, ctx.branchId, dto.barcode);
@@ -1227,7 +1236,9 @@ export class PosTicketsService {
       listUnitPrice = r.unitPrice;
       r.unitPrice = dto.unitPrice;
     } else if (dto.unitPrice !== undefined) throw bad('POS_COMMAND_INVALID', 'Fiyat yalnız açık fiyatlı üründe girilir; fiyatı değiştirmek için kalemde "Fiyat değiştir"i kullanın.');
-    const note = dto.note?.trim() || null;
+    // k4-sadakat 4: personelin yazdığı notta bu ürünün kapsamı dışındaki hazır not ayıklanır (reddedilmez).
+    const scopedNote = scopeNotes ? await scopeLineNote(tx, ctx.businessId, item, dto.note?.trim() || null) : { note: dto.note?.trim() || null, dropped: [] };
+    const note = scopedNote.note;
     // POS-1b: kilogramla satılan ürünün her tartımı ayrı kalemdir. POS-4: yalnız bu oturumun taslak kalemiyle,
     // ikram/indirimsiz kalemle birleşir; açık fiyatlı ürün her girişte ayrı kalemdir.
     const same =
@@ -1238,10 +1249,13 @@ export class PosTicketsService {
       const q = Number(same.quantity) + qty;
       if (!isValidQuantity(q)) throw bad('POS_QUANTITY_INVALID', 'Adet çok büyük.');
       await this.setLineQuantity(tx, same, live, q);
-      return { lineId: same.id, menuItemId: item.id, name: same.name, quantity: qty, merged: true };
+      return { lineId: same.id, menuItemId: item.id, name: same.name, quantity: qty, merged: true, ...(scopedNote.dropped.length ? { droppedNotes: scopedNote.dropped } : {}) };
     } else {
+      // M23: marş sistemi açık masada ürünün (yoksa kategori zincirinin) servis sırası varsayılan marştır.
+      const course = await defaultCourse(tx, { businessId: ctx.businessId, tableId: t.tableId }, item);
       const line = await tx.posTicketLine.create({
         data: {
+          ...(course ? { course } : {}),
           accountId: ctx.accountId,
           ticketId: t.id,
           menuItemId: item.id,
@@ -1270,7 +1284,7 @@ export class PosTicketsService {
           { externalId: `pos-line:${line.id}:${dto.clientOpId}`, productName: line.name, productCode: line.code, category: line.categoryName, oldPrice: listUnitPrice, newPrice: r.unitPrice, reason: 'Açık fiyat', changedById: ctx.membershipId, changedByName: ctx.staffName, changedAt: new Date(), branchId: ctx.branchId },
         ]);
       }
-      return { lineId: line.id, menuItemId: item.id, name: r.name, quantity: qty, unitPrice: r.unitPrice, ...(r.children.length ? { selection: selectionLog(r.children) } : {}), ...(note ? { note } : {}) };
+      return { lineId: line.id, menuItemId: item.id, name: r.name, quantity: qty, unitPrice: r.unitPrice, ...(r.children.length ? { selection: selectionLog(r.children) } : {}), ...(note ? { note } : {}), ...(scopedNote.dropped.length ? { droppedNotes: scopedNote.dropped } : {}) };
     }
   }
 
@@ -1345,7 +1359,7 @@ export class PosTicketsService {
           });
         }
       }
-      return { ticket, duplicate: true, ...addedLines(seen) };
+      return { ticket, duplicate: true, ...addedLines(seen), ...droppedNotesOf(seen.payload) };
     }
     const t = await this.load(tx, ctx, id);
     // Paket durumunu, tutarını ve kurye hesabını yalnız paket komutu birlikte değiştirebilir.
@@ -1425,7 +1439,8 @@ export class PosTicketsService {
         const qty = dto.quantity ?? Number(line.quantity);
         if (!isValidQuantity(qty)) throw bad('POS_QUANTITY_INVALID', 'Adet 0\'dan büyük olmalı (en çok 3 ondalık).');
         await checkChangedQuantity(tx, ctx, line.menuItemId, qty);
-        const note = dto.note === undefined ? line.note : dto.note?.trim() || null;
+        const lineScope = dto.note === undefined ? { note: line.note, dropped: [] as string[] } : await this.scopeNote(tx, ctx, line.menuItemId, dto.note?.trim() || null);
+        const note = lineScope.note;
         // An already sent set can only change quantity or note here. Keep its
         // chosen components, prices, courses and kitchen line identities intact.
         if (line.kind === 'SET' && line.sentAt) {
@@ -1434,7 +1449,7 @@ export class PosTicketsService {
             await this.setLineQuantity(tx, line, live, qty);
           }
           if (note !== line.note) await tx.posTicketLine.update({ where: { id: line.id }, data: { note } });
-          payload = { lineId: line.id, name: line.name, from: { name: line.name, quantity: Number(line.quantity) }, quantity: qty, note };
+          payload = { lineId: line.id, name: line.name, from: { name: line.name, quantity: Number(line.quantity) }, quantity: qty, note, ...(lineScope.dropped.length ? { droppedNotes: lineScope.dropped } : {}) };
           break;
         }
         const r = await this.resolve(tx, ctx, line.menuItemId, dto, null, t.orderType);
@@ -1442,14 +1457,14 @@ export class PosTicketsService {
         await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
         await tx.posTicketLine.update({ where: { id: line.id }, data: { name: r.name, unitPrice: r.unitPrice, quantity: new Prisma.Decimal(qty), total: lineTotal(r.unitPrice, qty), configKey: r.configKey, note } });
         await this.createChildren(tx, ctx, t.id, line.id, line.categoryName, r.children, qty, t.lines.length);
-        payload = { lineId: line.id, name: r.name, from: { name: line.name, quantity: Number(line.quantity) }, quantity: qty, ...(r.children.length ? { selection: selectionLog(r.children) } : {}), note };
+        payload = { lineId: line.id, name: r.name, from: { name: line.name, quantity: Number(line.quantity) }, quantity: qty, ...(r.children.length ? { selection: selectionLog(r.children) } : {}), note, ...(lineScope.dropped.length ? { droppedNotes: lineScope.dropped } : {}) };
         break;
       }
       case 'SET_NOTE': {
         const line = this.topLine(top, live, dto.lineId);
-        const note = dto.note?.trim() || null;
+        const { note, dropped } = await this.scopeNote(tx, ctx, line.menuItemId, dto.note?.trim() || null);
         await tx.posTicketLine.update({ where: { id: line.id }, data: { note } });
-        payload = { lineId: line.id, name: line.name, from: line.note, note };
+        payload = { lineId: line.id, name: line.name, from: line.note, note, ...(dropped.length ? { droppedNotes: dropped } : {}) };
         break;
       }
       case 'SET_QUANTITY': {
@@ -1574,7 +1589,7 @@ export class PosTicketsService {
     // POS-6: mutfak kaydı ve fişler aynı işlemde (gönderim, iptal, taşıma, kapanış).
     await runKitchenHook({ tx, ctx, ticketId: t.id, type: dto.type, payload, before: { tableId: t.tableId, tableName: t.table?.name ?? null, status: t.status, number: t.number }, dto: dto as unknown as Record<string, unknown> });
     const ticket = ticketView(await this.load(tx, ctx, t.id));
-    return { ticket, duplicate: false, ...addedLines({ type: dto.type, payload }), menuChanged: effects.menu, others: effects.others, floor: effects.floor, eventId: done.eventId, result: payload, ...undoOffer(dto.type, payload, done.eventId, t.id, now) };
+    return { ticket, duplicate: false, ...addedLines({ type: dto.type, payload }), menuChanged: effects.menu, others: effects.others, floor: effects.floor, eventId: done.eventId, result: payload, ...undoOffer(dto.type, payload, done.eventId, t.id, now), ...droppedNotesOf(payload) };
   }
 
   /** `ticket-ops` için yardımcılar. */
@@ -1858,6 +1873,32 @@ export function autoServiceCharge(policy: { serviceChargeType: string; serviceCh
  * (duplicate) istekte kayıtlı olay yükünden okunur. İstemci kuyruktaki geçici
  * kalem kimliklerini (`tmp-<clientOpId>[-k]`) bunlarla eşler.
  */
+/** k5-kapanis (9): sunucunun ayıkladığı kapsam dışı hazır not; hangi satır/ürün, hangi not. */
+export interface DroppedNote {
+  lineId: string;
+  menuItemId: string | null;
+  name: string;
+  notes: string[];
+}
+
+/**
+ * k5-kapanis (9): olay yükündeki `droppedNotes` (kalem ekleme, not düzeltme,
+ * kalem değiştirme; paket siparişinde her kalem) yanıta ek alan olarak çıkar.
+ * Ayıklanan not yoksa alan hiç yazılmaz; var olan yanıt biçimi değişmez.
+ */
+export function droppedNotesOf(payload: unknown): { droppedNotes?: DroppedNote[] } {
+  const p = (payload ?? {}) as { lines?: unknown };
+  const entries = [payload, ...(Array.isArray(p.lines) ? p.lines : [])];
+  const out: DroppedNote[] = [];
+  for (const e of entries) {
+    const x = (e ?? {}) as { lineId?: unknown; menuItemId?: unknown; name?: unknown; droppedNotes?: unknown };
+    const notes = Array.isArray(x.droppedNotes) ? x.droppedNotes.filter((n): n is string => typeof n === 'string' && !!n) : [];
+    if (!notes.length || typeof x.lineId !== 'string') continue;
+    out.push({ lineId: x.lineId, menuItemId: typeof x.menuItemId === 'string' ? x.menuItemId : null, name: typeof x.name === 'string' ? x.name : '', notes });
+  }
+  return out.length ? { droppedNotes: out } : {};
+}
+
 export function addedLines(ev: { type: string; payload: unknown }): { addedLineIds?: string[] } {
   if (ev.type !== 'ADD_ITEM') return {};
   const p = (ev.payload ?? {}) as { lineIds?: unknown; lineId?: unknown; units?: { lineId?: unknown }[] };

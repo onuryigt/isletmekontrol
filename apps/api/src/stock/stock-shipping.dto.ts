@@ -1,0 +1,133 @@
+/**
+ * Kardo üstünlük turu (sevkiyat): satır satır teslim alma, teslim farkı ve
+ * şubeden ürün talebi istek gövdeleri.
+ */
+import { Transform, Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateNested } from 'class-validator';
+
+import { MAX_QUANTITY } from './stock';
+import { RangeQueryDto } from './stock.dto';
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MSG = { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' };
+const QTY = { maxDecimalPlaces: 4 } as const;
+const QTY_MSG = { message: 'Miktar en çok 4 ondalık haneli bir sayı olmalı.' };
+const bool = ({ value }: { value: unknown }) => (value === 'true' || value === '1' ? true : value === 'false' || value === '0' ? false : value);
+
+export const DIFFERENCE_REASONS = ['SHORT', 'OVER', 'DAMAGED', 'WRONG_ITEM', 'OTHER'] as const;
+export type DifferenceReason = (typeof DIFFERENCE_REASONS)[number];
+export const SHORTAGE_ACTIONS = ['RETURN_TO_SOURCE', 'WRITE_OFF'] as const;
+export type ShortageAction = (typeof SHORTAGE_ACTIONS)[number];
+
+// --- Teslim alma ---
+
+export class ReceiveLineDto {
+  @IsUUID() lineId!: string;
+  /** Sayılan miktar (satırın girilen birimiyle). */
+  @IsNumber(QTY, QTY_MSG) @Min(0) @Max(MAX_QUANTITY) receivedQuantity!: number;
+  /** Gelenlerden hasarlı olan (aynı birimle); hedef stoğa girmez. */
+  @IsOptional() @IsNumber(QTY, QTY_MSG) @Min(0) @Max(MAX_QUANTITY) damagedQuantity?: number;
+  @IsOptional() @IsIn(DIFFERENCE_REASONS) reason?: DifferenceReason;
+  @IsOptional() @IsString() @Length(0, 300) note?: string;
+}
+
+export class ReceiveTransferDto {
+  /** Verilmeyen satır gönderildiği gibi alınmış sayılır. */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ReceiveLineDto) lines?: ReceiveLineDto[];
+  /** Eksik gelen miktarın akıbeti. Eksik varsa zorunlu. */
+  @IsOptional() @IsIn(SHORTAGE_ACTIONS) shortageAction?: ShortageAction;
+  @IsOptional() @IsString() @Length(0, 500) note?: string;
+}
+
+export class TransferPhotoQueryDto {
+  @IsOptional() @IsUUID() lineId?: string;
+}
+
+export class DifferenceQueryDto extends RangeQueryDto {
+  @IsOptional() @IsUUID() warehouseId?: string;
+  @IsOptional() @IsIn(DIFFERENCE_REASONS) reason?: DifferenceReason;
+}
+
+// --- Ürün talebi ---
+
+export class RequestLineDto {
+  @IsUUID() productId!: string;
+  @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) quantity!: number;
+  @IsUUID() unitId!: string;
+  @IsOptional() @IsString() @Length(0, 200) note?: string;
+}
+
+export class RequestBodyDto {
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) neededDate?: string;
+  @IsOptional() @IsString() @Length(0, 500) note?: string;
+  @IsArray() @ArrayMinSize(1, { message: 'En az bir ürün ekleyin.' }) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => RequestLineDto) lines!: RequestLineDto[];
+}
+
+export class CreateRequestDto extends RequestBodyDto {
+  /** Talep eden depo (şubenin deposu). */
+  @IsUUID() warehouseId!: string;
+  /** Malı verecek depo (merkez ya da başka depo). */
+  @IsUUID() supplyWarehouseId!: string;
+}
+
+export class ApproveLineDto {
+  @IsUUID() lineId!: string;
+  @IsNumber(QTY, QTY_MSG) @Min(0) @Max(MAX_QUANTITY) approvedQuantity!: number;
+}
+
+export class ApproveRequestDto {
+  /** Verilmeyen satır istendiği kadar onaylanır. */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ApproveLineDto) lines?: ApproveLineDto[];
+  @IsOptional() @IsString() @Length(0, 300) note?: string;
+}
+
+export class RequestIdsDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsUUID('all', { each: true }) ids!: string[];
+}
+
+/** Kısmi sevk satırı: satırın birimiyle şimdi gönderilecek miktar (0: bu sevkte yok). */
+export class ShipLineDto {
+  @IsUUID() lineId!: string;
+  @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) @Max(MAX_QUANTITY) quantity!: number;
+}
+
+export class ShipRequestsDto extends RequestIdsDto {
+  @IsOptional() @Matches(DAY_RE, DAY_MSG) transferDate?: string;
+  /** Kısmi sevk: verilmeyen satırların kalanının tamamı gönderilir. */
+  @IsOptional() @IsArray() @ArrayMaxSize(2000) @ValidateNested({ each: true }) @Type(() => ShipLineDto) lines?: ShipLineDto[];
+  @IsOptional() @IsString() @Length(0, 500) note?: string;
+  /** Tedarik deposunda yeterli stok yoksa da gönder. */
+  @IsOptional() @IsBoolean() force?: boolean;
+}
+
+export const REQUEST_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'PARTIAL', 'SHIPPED', 'RECEIVED'] as const;
+export type RequestStatusFilter = (typeof REQUEST_STATUSES)[number];
+
+export class RequestQueryDto extends RangeQueryDto {
+  /** OUT: tedarik eden taraf (bana gelen talepler), IN: talep eden taraf. */
+  @IsOptional() @IsIn(['IN', 'OUT']) direction?: 'IN' | 'OUT';
+  @IsOptional() @IsIn(REQUEST_STATUSES) status?: RequestStatusFilter;
+  @IsOptional() @IsUUID() warehouseId?: string;
+  @IsOptional() @IsString() @Length(1, 80) q?: string;
+}
+
+export class PendingDemandQueryDto {
+  @IsOptional() @IsUUID() supplyWarehouseId?: string;
+  @IsOptional() @IsUUID() businessId?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  /** Onay bekleyenleri de say. */
+  @IsOptional() @Transform(bool) @IsBoolean() includePending?: boolean;
+  @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+}
+
+export class RequestCatalogQueryDto {
+  @IsUUID() supplyWarehouseId!: string;
+}
+
+export class RequestSourcesQueryDto {
+  @IsUUID() warehouseId!: string;
+}
+
+export class RequestNoteDto {
+  @IsOptional() @IsString() @Length(0, 300) note?: string;
+}

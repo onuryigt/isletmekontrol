@@ -29,7 +29,8 @@ import {
   valueOf,
   ZERO,
 } from './stock';
-import { actorName, assertSeesBusiness, coveredBusiness, ensureUnits, ensureWarehouses, requireAny, STOCK_PERMISSIONS, StockBranch, unitMap, UnitRow, unitView, warehousesOf } from './stock-common';
+import { actorName, assertSeesBusiness, coveredBusiness, ensureUnits, ensureWarehouses, requireAny, STOCK_LOOKUP_READERS, StockBranch, unitMap, UnitRow, unitView, warehousesOf } from './stock-common';
+import { effectiveCritical, loadBranchLevels } from './stock-branch-levels';
 import { CreateProductDto, ImportProductsDto, ProductListQueryDto, UpdateProductDto } from './stock.dto';
 
 export interface ExportFile {
@@ -76,6 +77,8 @@ export function productView(p: ProductRow, units: Map<string, UnitRow>) {
     displayUnit: display ? unitView(display) : null,
     criticalLevel: num(p.criticalLevel),
     maxLevel: num(p.maxLevel),
+    trackLots: p.trackLots,
+    requestable: p.requestable,
     listPrice: p.listPrice,
     /** Son alış fiyatı: stok birimi başına kuruş (ondalıklı olabilir). */
     lastCost: num(p.lastCost),
@@ -157,11 +160,12 @@ export class StockProductsService {
     const units = await unitMap(tx);
     const rows = await tx.stockProduct.findMany({ where: this.where(q), include: PRODUCT_INCLUDE, orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }], take: LIST_LIMIT + 1 });
     const totals = await branchTotals(tx, { product: { businessId: q.businessId }, warehouse: { branchId: { in: branches.map((b) => b.id) } } });
+    const overrides = await loadBranchLevels(tx, { businessIds: [q.businessId], branchIds: branches.map((b) => b.id) });
     const items = rows.slice(0, LIST_LIMIT).map((p) => {
       const perBranch = totals.get(p.id) ?? new Map<string, Dec>();
       const total = [...perBranch.values()].reduce((a, b) => a.add(b), ZERO);
       // Şube ürünü hiç taşımadıysa (hareketi yoksa) o şubede kritik sayılmaz.
-      const criticalBranches = branches.filter((b) => perBranch.has(b.id) && isCritical(perBranch.get(b.id)!, p.criticalLevel)).map((b) => b.id);
+      const criticalBranches = branches.filter((b) => perBranch.has(b.id) && isCritical(perBranch.get(b.id)!, effectiveCritical(overrides, b.id, p.id, p))).map((b) => b.id);
       return { ...productView(p, units), quantity: Number(total), stockValue: valueOf(total, p.lastCost), criticalBranchIds: criticalBranches, critical: criticalBranches.length > 0 };
     });
     return { branches, items: q.critical ? items.filter((i) => i.critical) : items, truncated: rows.length > LIST_LIMIT };
@@ -194,9 +198,9 @@ export class StockProductsService {
 
   /** Ürün seçiciler için hafif liste (ad, kod, barkod, birim). Her stok yetkisi okuyabilir. */
   lookup(access: Access, businessId: string) {
-    requireAny(access, STOCK_PERMISSIONS);
+    requireAny(access, STOCK_LOOKUP_READERS);
     return this.db.run(access, async (tx) => {
-      await assertSeesBusiness(tx, access, businessId, STOCK_PERMISSIONS);
+      await assertSeesBusiness(tx, access, businessId, STOCK_LOOKUP_READERS);
       await ensureUnits(tx, access.accountId);
       const units = await unitMap(tx);
       const seesCost = access.has('STOCK_VIEW');
@@ -213,6 +217,8 @@ export class StockProductsService {
           displayUnitId: p.displayUnitId,
           family: units.get(p.unitId)!.family,
           lastCost: seesCost ? num(p.lastCost) : null,
+          trackLots: p.trackLots,
+          requestable: p.requestable,
         })),
         units: [...units.values()].filter((u) => !u.archivedAt).map(unitView),
       };
@@ -250,12 +256,13 @@ export class StockProductsService {
           const q = levelOf.get(w.id)?.quantity ?? ZERO;
           return { warehouseId: w.id, warehouseName: w.name, isSales: w.isSales, branchId: w.branchId, branchName: branchOf.get(w.branchId)?.name ?? '', quantity: Number(q), stockValue: valueOf(q, p.lastCost), updatedAt: levelOf.get(w.id)?.updatedAt ?? null };
         });
+      const overrides = await loadBranchLevels(tx, { productIds: [id], branchIds: branches.map((b) => b.id) });
       const byBranch = branches
         .filter((b) => !b.archived || rows.some((r) => r.branchId === b.id && r.quantity !== 0))
         .map((b) => {
           const total = rows.filter((r) => r.branchId === b.id).reduce((s, r) => s.add(r.quantity), ZERO);
           const carried = warehouses.some((w) => w.branchId === b.id && levelOf.has(w.id));
-          return { branchId: b.id, branchName: b.name, quantity: Number(total), critical: carried && isCritical(total, p.criticalLevel), stockValue: valueOf(total, p.lastCost) };
+          return { branchId: b.id, branchName: b.name, quantity: Number(total), critical: carried && isCritical(total, effectiveCritical(overrides, b.id, p.id, p)), criticalLevel: num(effectiveCritical(overrides, b.id, p.id, p)), stockValue: valueOf(total, p.lastCost) };
         });
       const total = byBranch.reduce((s, b) => s.add(b.quantity), ZERO);
       return {
@@ -376,6 +383,8 @@ export class StockProductsService {
           displayUnitId: dto.displayUnitId ?? null,
           criticalLevel: dto.criticalLevel ?? null,
           maxLevel: dto.maxLevel ?? null,
+          trackLots: dto.trackLots ?? false,
+          requestable: dto.requestable ?? false,
           listPrice: dto.listPrice ?? null,
           brand: dto.brand?.trim() || null,
           notes: dto.notes?.trim() || null,
@@ -439,6 +448,14 @@ export class StockProductsService {
       if (dto.criticalLevel !== undefined && critical !== num(row.criticalLevel)) {
         data.criticalLevel = dto.criticalLevel;
         changed.criticalLevel = [num(row.criticalLevel), dto.criticalLevel];
+      }
+      if (dto.trackLots !== undefined && dto.trackLots !== row.trackLots) {
+        data.trackLots = dto.trackLots;
+        changed.trackLots = [row.trackLots, dto.trackLots];
+      }
+      if (dto.requestable !== undefined && dto.requestable !== row.requestable) {
+        data.requestable = dto.requestable;
+        changed.requestable = [row.requestable, dto.requestable];
       }
       if (dto.maxLevel !== undefined && max !== num(row.maxLevel)) {
         data.maxLevel = dto.maxLevel;

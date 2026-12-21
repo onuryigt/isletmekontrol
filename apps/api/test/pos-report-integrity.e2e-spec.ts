@@ -101,7 +101,7 @@ describe('E14 · raporların fişle tutarlılığı', () => {
     const discounted = await read('items',{discounted:'yes',treated:'no',deleted:'no'});
     expect(discounted.rows[0]).toMatchObject({gross:1200, total:1100, reason:'Deneme'});
     const discount = (await read('discounts')).rows[0];
-    expect(discount).toMatchObject({ label:'Manuel İndirim', applications:1, discount:100, rate:5.8 });
+    expect(discount).toMatchObject({ label:'Elle indirim (adsız)', applications:1, discount:100, rate:5.8 });
     expect((await read('items',discount._link.params)).totals.discount).toBe(discount.discount);
   });
 

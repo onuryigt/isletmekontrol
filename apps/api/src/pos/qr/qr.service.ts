@@ -1,4 +1,7 @@
 import { marketPaused } from '../../modules/market-runtime';
+import { branchWeekNow } from '../../settings/holiday-calendar';
+import { syncFeedbackComplaint } from '../complaints/complaints';
+import { formFeedback, guestForm, writeAnswers } from './feedback-forms';
 import { receiptStatus } from './receipt-tracking';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +15,8 @@ import { effectiveAccountState } from '../../billing/account-state';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { branchBlocks, branchModuleEnabled } from '../../modules/branch-policy';
 import { loadModuleState } from '../../modules/module-state';
-import { imageUrlOf } from '../catalog-extras';
+import { i18nOf, imageUrlOf } from '../catalog-extras';
+import { categoryClosedText, categoryNames, categoryNameTranslations, hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories } from './visibility';
 import { effectivePrice } from '../catalog.service';
 import { applyChannel } from '../delivery/channels';
 import { CallDto, CartLineDto, FeedbackDto, TrackDto, GuestDto, RequestDto, VisitDto } from '../delivery/delivery.dto';
@@ -21,9 +25,14 @@ import { json, settings } from '../delivery/settings';
 import { loadMenuDefs } from '../option-defs';
 import { sha256, StaffCtx, TerminalCtx } from '../pos-auth.service';
 import { applyPromotions } from '../promotions';
-import { setSellable, visibleGroups, visibleSlots, type CatalogGroup } from '../selection';
+import { pausedGroupBlocker, setSellable, visibleGroups, visibleSlots, type CatalogGroup } from '../selection';
 import { PosTicketsService } from '../tickets.service';
 import { menuToken, readBusiness, checkLocation, kitchenOpen, MenuScope, readToken, ticketToken, validTicketToken } from './menu';
+import { categoryParents, checkOrderRules, guestNameOf, hasWindow, tableView, viewAllows, viewWindow, windowOpen, windowText, withGuestName, type MenuView } from './menu-rules';
+import { guestTranslations } from './guest-i18n';
+import { resolveSlug } from './menu-slug';
+import { activeSlides } from '../printing/slides.service';
+import { guestWifi } from './wifi';
 
 const closed = () => new ForbiddenException('Bu masada açık adisyon gerekli.');
 const kioskKey = (term: TerminalCtx, session: string) => ['kiosk', term.accountId, term.branchId, term.terminalId, session].join(':');
@@ -62,8 +71,10 @@ export class QrService {
     const table = tableId ? await tx.posTable.findFirst({ where: { id: tableId, branchId, archivedAt: null, area: { archivedAt: null } } }) : null;
     if (tableId && !table) throw closed();
     const timezone = branch.timezone ?? branch.business.timezone;
-    const week = await tx.branchWorkingHours.findMany({ where: { branchId } });
-    const open = kitchenOpen(new Date(), timezone, qr.start, qr.end, week);
+    // u-merkez F4: resmi tatil ve şube istisnası bugünün saatine uygulanır.
+    const now = new Date();
+    const { week } = await branchWeekNow(tx, { id: branchId, businessId: branch.businessId }, timezone, now);
+    const open = kitchenOpen(now, timezone, qr.start, qr.end, week);
     return { qr, branch, timezone, table, open, minimum };
   }
 
@@ -88,7 +99,16 @@ export class QrService {
     });
   }
 
-  menu(token: string, term?: TerminalCtx) {
+  /** qr2: özel menü adresi. Masa bağlamı yoktur; sipariş verilemez, yalnız menü gösterilir. */
+  async slugMenu(slug: string) {
+    const target = await this.db.run({}, tx => resolveSlug(tx, slug));
+    if ('redirect' in target) return target;
+    const scope = { accountId: target.accountId, branchId: target.branchId, tableId: null };
+    const token = menuToken(scope);
+    return { ...await this.menu(token, undefined, target.viewId), token, slug };
+  }
+
+  menu(token: string, term?: TerminalCtx, forcedView?: string | null) {
     if (!term && token?.startsWith('business:')) return this.businessMenu(token);
     const s = scopeOf(token, term);
     return this.db.run(s, async tx => {
@@ -97,46 +117,89 @@ export class QrService {
       const { businessId } = branch;
       const rows = await tx.posMenuItem.findMany({
         where: { businessId, active: true, archivedAt: null, openPrice: false },
-        include: { prices: { where: { branchId: s.branchId } }, menuCategory: { select: { name: true } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }]
+        include: { prices: { where: { branchId: s.branchId } }, menuCategory: { select: { name: true, nameI18n: true } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }]
       });
       const defs = await loadMenuDefs(tx, businessId, s.branchId, null);
       await applyChannel(tx, s.branchId, 'QR_ORDER', defs);
+      // M22: kanalda kapalı kategori (ve bütün alt kategorileri) listelenmez. M11: ürün kategori yoluyla gruplanır.
+      const cats = await loadVisibilityCategories(tx, businessId);
+      const hiddenCats = hiddenCategoryIds(cats, term ? 'KIOSK' : 'QR');
+      const live = new Set(cats.filter((c) => !c.archivedAt).map((c) => c.id));
       const { promos, usage } = await ticketPromotions(tx, businessId, []);
       const now = new Date();
+      // qr2: görünüm (masa/bölüm bağlı ya da özel adresten gelen) ve ürün saatleri.
+      let view: MenuView | null = null, viewClosed = false;
+      if (forcedView) {
+        view = await tx.posQrMenuView.findFirst({ where: { id: forcedView, accountId: s.accountId, branchId: s.branchId, active: true, archivedAt: null } });
+        if (!view) throw new ForbiddenException('Menü yayında değil.');
+        viewClosed = !windowOpen(viewWindow(view), now, timezone);
+      } else if (!term) view = await tableView(tx, s, table, now, timezone);
+      const parents = view ? await categoryParents(tx, businessId) : new Map<string, string | null>();
+      const i18n = await guestTranslations(tx, defs.items.values(), rows);
       // Misafir yalnız seçim metnini görür. Stok anahtarları ve maliyetler çıkmaz.
       const groups = (values: CatalogGroup[]) => visibleGroups(values).map(({ hidden: _hidden, ...g }) => ({
         ...g, options: g.options.map(o => ({
-          id: o.id, name: o.name, priceDelta: qr.showRequestPrice ? o.priceDelta : 0, active: o.active, isDefault: o.isDefault,
+          id: o.id, name: o.name, names: i18n.options.get(o.id), priceDelta: qr.showRequestPrice ? o.priceDelta : 0, active: o.active, isDefault: o.isDefault,
         }))
       }));
       const ticket = table && await tx.posTicket.findFirst({ where: { branchId: s.branchId, tableId: table.id, status: 'OPEN' }, orderBy: { openedAt: 'desc' }, select: { id: true } });
       const items = rows.flatMap(row => {
         const def = defs.items.get(row.id);
         const meta = qr.products.find(p => p.itemId === row.id);
-        if (!def || meta?.hidden || !effectivePrice(row, row.prices[0]).available) return [];
+        if (!def || meta?.hidden || hiddenByCategory(hiddenCats, row.menuCategoryId) || !effectivePrice(row, row.prices[0]).available) return [];
+        if (!viewAllows(view, row, parents)) return [];
+        const timed = hasWindow(meta) && !windowOpen(meta, now, timezone);
+        // M10: kategorinin saat aralığı dışındaysa ürün "şu saatlerde" diye listelenir, sipariş edilemez.
+        const catClosed = categoryClosedText(cats, row.menuCategoryId, now, timezone);
+        const availableAt = viewClosed && view ? windowText(viewWindow(view)) : timed ? windowText(meta!) : (catClosed ?? undefined);
         if (def.kind === 'SET' && !setSellable(def.slots)) return [];
+        if (def.kind !== 'SET' && pausedGroupBlocker(def.groups)) return [];
         const gross = def.price;
         const promo = applyPromotions(promos, [{ id: row.id, menuItemId: row.id, categoryId: row.menuCategoryId, quantity: 1, unitGross: gross, gross, at: now, excluded: false }],
           { branchId: s.branchId, hasCustomer: false, now, timezone, usage, orderType: term ? 'TAKEAWAY' : 'DINE_IN' });
         const discount = (promo.lines.get(row.id)?.amount ?? 0) + promo.ticket.amount;
+        // M31: şube QR ayarındaki ürün bilgisi doluysa o, boşsa katalogdaki açıklama, alerjen ve kalori.
+        const ownText = meta?.description?.trim();
+        const ownAllergens = meta?.allergens?.trim();
+        const catalogText = i18nOf(row.descriptionI18n);
+        const categoryId = row.menuCategoryId && live.has(row.menuCategoryId) ? row.menuCategoryId : null;
         return [{
-          id: row.id, saleUnit: row.saleUnit, name: row.name, names: row.nameI18n, category: row.menuCategory?.name, imageUrl: imageUrlOf(row.imageKey),
-          tag: meta?.tag, rank: meta?.rank ?? row.sortOrder, description: meta?.description, allergens: meta?.allergens, calories: meta?.calories,
+          id: row.id, saleUnit: row.saleUnit, name: row.name, names: row.nameI18n, category: row.menuCategory?.name,
+          categoryNames: row.menuCategory?.nameI18n ?? undefined, ...(availableAt ? { availableAt } : {}),
+          // M11: kökten yaprağa kategori yolu (derin ağaçta misafir menüsü bununla gruplar).
+          categoryPath: categoryNames(cats, categoryId),
+          // Yol adlarının çevirileri: misafir kendi dilinde üst kategori adıyla da arayabilsin.
+          ...(() => {
+            const tr = categoryNameTranslations(cats, categoryId, i18nOf);
+            return tr.some((n) => Object.keys(n).length) ? { categoryPathNames: tr } : {};
+          })(),
+          // M40: kioskta kiosk görseli (varsa), yoksa ürün görseli.
+          imageUrl: imageUrlOf(term ? (row.kioskImageKey ?? row.imageKey) : row.imageKey),
+          tag: meta?.tag, rank: meta?.rank ?? row.sortOrder,
+          description: ownText || row.description?.trim() || undefined,
+          ...(!ownText && Object.keys(catalogText).length ? { descriptions: catalogText } : {}),
+          allergens: ownAllergens || undefined,
+          ...(!ownAllergens && row.allergens.length ? { allergenCodes: row.allergens } : {}),
+          calories: meta?.calories ?? row.calories ?? undefined,
           soldOut: defs.soldOutItems.has(row.id), price: qr.showRequestPrice ? gross - discount : null, discount: qr.showRequestPrice ? discount : 0,
           groups: groups(def.groups), slots: visibleSlots(def.slots).map(slot => ({
             ...slot, components: slot.components.map(c => ({
-              menuItemId: c.menuItemId, name: c.name, isDefault: c.isDefault, priceDelta: qr.showRequestPrice ? c.priceDelta : 0, groups: groups(c.groups),
+              menuItemId: c.menuItemId, name: c.name, names: i18n.items.get(c.menuItemId), isDefault: c.isDefault, priceDelta: qr.showRequestPrice ? c.priceDelta : 0, groups: groups(c.groups),
             }))
           }))
         }];
       }).sort((a, b) => a.rank - b.rank);
       const { products, slides, kiosk, ...style } = qr;
+      // u-sadakat-qr 53: sahip açtıysa şubenin kayıtlı Wi-Fi ağları karekoduyla.
+      const wifi = qr.wifiQr ? await guestWifi((await tx.posBranchInfo.findUnique({ where: { branchId: s.branchId }, select: { wifi: true } }))?.wifi) : [];
       if (term) {
         const session = randomUUID();
+        // k-cihaz: panelden yönetilen kiosk slaytları (görsel, video, canlı fiyatlı ürün kartı; tükenen ürünün kartı düşer).
+        const kioskSlides = (await activeSlides(tx, businessId, s.branchId, now, 'KIOSK')).map(({ id, kind, title, url, mime, durationSec, product }) => ({ id, kind, title, url, mime, durationSec, product }));
         return { name: branch.name, minimum, open, session, ticketToken: ticketToken(kioskKey(term, session)), currency: term.currency,
-          style: { ...style, kiosk: true, slides, gps: false, orders: true, direct: true, calls: false }, items };
+          style: { ...style, kiosk: true, slides, gps: false, orders: true, direct: true, calls: false }, kioskSlides, items, wifiNetworks: wifi };
       }
-      return { name: branch.name, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, items };
+      return { name: branch.name, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, items, wifiNetworks: wifi };
     });
   }
 
@@ -157,6 +220,7 @@ export class QrService {
       if (itemId) {
         const item = await tx.posMenuItem.findFirst({ where: { businessId: branch.businessId, id: itemId, archivedAt: null, active: true, openPrice: false }, include: { prices: { where: { branchId } } } });
         if (!item || !effectivePrice(item, item.prices[0]).available || qr.products.some(p => p.itemId === itemId && p.hidden)) throw unavailable();
+        if (item.menuCategoryId && hiddenByCategory(hiddenCategoryIds(await loadVisibilityCategories(tx, branch.businessId), 'QR'), item.menuCategoryId)) throw unavailable();
       }
       if (kind === 'visit') {
         // Açılış anında birden çok adisyonu olan masa da yalnız bir kez sayılır.
@@ -177,23 +241,34 @@ export class QrService {
     const s = readToken(token);
     const { accountId, branchId } = s;
     const comment = dto.comment?.trim() || null;
-    if (!dto.stars && !dto.mood && dto.recommend == null && !comment) throw new BadRequestException('En az bir yanıt verin.');
+    if (!dto.formId && !dto.stars && !dto.mood && dto.recommend == null && !comment) throw new BadRequestException('En az bir yanıt verin.');
     return this.db.run(s, async tx => {
       await this.context(tx, s);
       const key = { accountId, branchId, sessionHash: sessionOf(token, dto.session) };
-      const data = { comment, stars: dto.stars ?? null, mood: dto.mood ?? null, recommend: dto.recommend ?? null };
-      await tx.posQrFeedback.upsert({ where: { accountId_branchId_sessionHash: key }, create: { ...key, ...data }, update: data });
+      // qr2: özel form yanıtları etkin forma göre doğrulanır; yoksa sabit form aynen saklanır.
+      const custom = dto.formId ? await formFeedback(tx, s, dto.formId, dto.answers) : null;
+      const data = custom?.data ?? { comment, stars: dto.stars ?? null, mood: dto.mood ?? null, recommend: dto.recommend ?? null, formId: null };
+      const row = await tx.posQrFeedback.upsert({ where: { accountId_branchId_sessionHash: key }, create: { ...key, ...data, tableId: s.tableId ?? null }, update: data });
+      await writeAnswers(tx, s, row.id, custom?.answers ?? []);
+      // Yorumlu olumsuz görüş beklemeden şikâyet kaydına dönüşür.
+      await syncFeedbackComplaint(tx, { accountId, branchId }, row.id);
       return { ok: true };
     });
+  }
+
+  // qr2: misafir menüsünün etkin geri bildirim formu (yoksa null; sabit form gösterilir).
+  feedbackForm(token: string) {
+    const s = readToken(token);
+    return this.db.run(s, async tx => { await this.context(tx, s); return { form: await guestForm(tx, s) }; });
   }
 
   submit(token: string, dto: RequestDto, preview: boolean, term?: TerminalCtx) {
     const s = scopeOf(token, term);
     const { accountId, branchId, tableId } = s;
-    const lines = cartOf(dto);
+    let lines = cartOf(dto);
     const sessionHash = sessionOf(token, dto.session, term);
     return this.db.run(s, async tx => {
-      const { qr, branch, timezone, open, minimum } = await this.context(tx, s, term);
+      const { qr, branch, timezone, open, minimum, table } = await this.context(tx, s, term);
       if (!term && !tableId) throw closed();
       if (!term && qr.gps) checkLocation(branch, dto);
       if (!open || (!term && !qr.orders)) throw new ForbiddenException('Mutfak siparişe kapalı.');
@@ -205,6 +280,9 @@ export class QrService {
         accountId, branchId, businessId: branch.businessId, branchName: branch.name, businessName: branch.business.name,
         currency: branch.business.currency, timezone, terminalId: '', terminalName: 'QR menü',
       }, !!term);
+      // qr2: ad zorunluluğu (yalnız gönderimde; fiyat önizlemesi adsız da çalışır). Ad satır notuna yazılır.
+      const guestName = preview ? null : guestNameOf(qr, dto.guestName);
+      lines = withGuestName(lines, guestName);
       const key = { accountId, branchId, sessionHash, requestId: dto.requestId };
       if (!preview) {
         const prev = await tx.posQrRequest.findFirst({
@@ -217,7 +295,8 @@ export class QrService {
           return { id: prev.id, status: prev.status, number: prev.ticket.callNumber || String(prev.ticket.number) };
         }
       }
-      const cart = await validateCart(tx, ctx, qr, lines);
+      await checkOrderRules(tx, { businessId: branch.businessId, timezone }, qr, lines, term ? null : await tableView(tx, s, table, new Date(), timezone));
+      const cart = await validateCart(tx, ctx, qr, lines, term ? 'KIOSK' : 'QR');
       if (!validTicketToken(term ? kioskKey(term, dto.session) : ticket!.id, dto.ticketToken)) {
         throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
       }
@@ -229,7 +308,7 @@ export class QrService {
         const tips = await mobileTipOptions(tx, ctx, price.total);
         return tips.length ? { ...price, tips } : price;
       }
-      const data = { ...key, itemId: lines[0].menuItemId, selection: json(lines.length === 1 ? lines[0] : lines) };
+      const data = { ...key, guestName, itemId: lines[0].menuItemId, selection: json(lines.length === 1 ? lines[0] : lines) };
       if (!term && !qr.direct) {
         const request = await tx.posQrRequest.create({ data: { ...data, ticketId: ticket!.id } });
         await this.drivers.notify(tx, s, 'QR_ORDER', request.id);

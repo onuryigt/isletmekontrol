@@ -36,7 +36,10 @@ import { isModuleEnabled } from '../modules/module-state';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
 import { parseDay } from '../workforce/dates';
-import { SetSalesTargetDto } from './dto';
+import { ImportSalesTargetsDto, SetSalesTargetDto } from './dto';
+import { buildXlsx } from '../timesheet/xlsx';
+import { EXPORT_HEADERS, ImportBranch, planImport } from './targets-io';
+import { WEEKDAY_LABELS } from './targets';
 import {
   expectedShare,
   expectedSoFar,
@@ -308,6 +311,98 @@ export class SalesTargetsService {
       if (!r.count) throw new NotFoundException('Bu şubenin hedefi yok.');
       await audit(tx, access, { action: 'sales.target_deleted', entityType: 'BRANCH', entityId: branchId });
       return { ok: true };
+    });
+  }
+
+  /** İçe aktarma ve dışa aktarma için kapsamdaki aktif şubeler. */
+  private async ioBranches(tx: Tx, access: Access) {
+    const where = access.branchWhere(VIEW);
+    if (!where) throw new ForbiddenException('Satışları görme yetkiniz yok.');
+    return tx.branch.findMany({
+      where: { AND: [where, { archivedAt: null, business: { archivedAt: null } }] },
+      include: { business: { select: { name: true, timezone: true } }, salesTarget: true },
+      orderBy: [{ business: { name: 'asc' } }, { name: 'asc' }],
+    });
+  }
+
+  /**
+   * Hedefleri Excel'e aktarır. İkinci sayfada her şubenin son 4 haftadaki
+   * aynı günün gerçekleşen ortalama net cirosu (TL) yer alır.
+   */
+  async exportTargets(access: Access, now = new Date()) {
+    return this.db.run(access, async (tx) => {
+      const branches = await this.ioBranches(tx, access);
+      const tl = (k: number) => Math.round(k) / 100;
+      const targetRows = branches.map((b) => [
+        b.business.name,
+        b.name,
+        b.id,
+        ...(b.salesTarget ? b.salesTarget.dailyAmounts.map(tl) : WEEKDAY_LABELS.map(() => 0)),
+        b.salesTarget?.alertThresholdPct ?? 100,
+      ]);
+      const from = new Date(now.getTime() - 28 * DAY);
+      const actualRows = [];
+      for (const b of branches) {
+        const tz = b.timezone ?? b.business.timezone;
+        const rows = await tx.$queryRaw<{ dow: number; net: number }[]>(Prisma.sql`
+          SELECT EXTRACT(ISODOW FROM ((sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${tz}))::int AS dow,
+            (COALESCE(SUM(total) FILTER (WHERE type = 'SALE'), 0) - COALESCE(SUM(total) FILTER (WHERE type = 'RETURN'), 0))::float8 AS net
+          FROM sales
+          WHERE branch_id = ${b.id}::uuid AND status = 'COMPLETED'
+            AND sold_at >= (${from.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+            AND sold_at < (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+          GROUP BY 1`);
+        const byDow = new Map(rows.map((r) => [Number(r.dow), Number(r.net)]));
+        actualRows.push([b.business.name, b.name, ...WEEKDAY_LABELS.map((_, i) => tl((byDow.get(i + 1) ?? 0) / 4))]);
+      }
+      const body = buildXlsx([
+        { name: 'Ciro hedefleri', rows: [EXPORT_HEADERS, ...targetRows], widths: [22, 22, 38, ...WEEKDAY_LABELS.map(() => 14), 18] },
+        { name: 'Son 4 hafta ortalaması', rows: [['İşletme', 'Şube', ...WEEKDAY_LABELS.map((d) => `${d} (TL)`)], ...actualRows], widths: [22, 22, ...WEEKDAY_LABELS.map(() => 14)] },
+      ]);
+      return { filename: `ciro-hedefleri-${now.toISOString().slice(0, 10)}.xlsx`, body, rows: branches.length };
+    });
+  }
+
+  /**
+   * Dosyadan okunan tabloyla hedefleri günceller. `dryRun` ise yalnız
+   * önizleme döner (yeni, değişen, aynı, hatalı satırlar). Uygularken hatalı
+   * satır varsa hiçbir şey yazılmaz; saat ve gün içi uyarı ayarları korunur.
+   */
+  async importTargets(access: Access, dto: ImportSalesTargetsDto) {
+    return this.db.run(access, async (tx) => {
+      const branches = await this.ioBranches(tx, access);
+      const list: ImportBranch[] = branches.map((b) => ({
+        id: b.id,
+        name: b.name,
+        businessName: b.business.name,
+        canManage: access.coversBranch(MANAGE, { id: b.id, businessId: b.businessId }),
+        current: b.salesTarget ? { dailyAmounts: b.salesTarget.dailyAmounts, alertThresholdPct: b.salesTarget.alertThresholdPct } : null,
+      }));
+      const plan = planImport(dto.rows, list);
+      if (plan.missingColumns.length) {
+        throw new BadRequestException({ statusCode: 400, code: 'TARGET_IMPORT_COLUMNS', message: `Dosyada şu sütunlar yok: ${plan.missingColumns.join(', ')}.` });
+      }
+      const summary = {
+        created: plan.rows.filter((r) => r.status === 'NEW').length,
+        changed: plan.rows.filter((r) => r.status === 'CHANGED').length,
+        same: plan.rows.filter((r) => r.status === 'SAME').length,
+        errors: plan.rows.filter((r) => r.status === 'ERROR').length,
+      };
+      if (dto.dryRun) return { applied: false, summary, rows: plan.rows };
+      if (summary.errors) {
+        throw new BadRequestException({ statusCode: 400, code: 'TARGET_IMPORT_ERRORS', message: `${summary.errors} satırda hata var; önce düzeltin.`, rows: plan.rows });
+      }
+      for (const r of plan.rows) {
+        if (r.status !== 'NEW' && r.status !== 'CHANGED') continue;
+        const data = { dailyAmounts: r.dailyAmounts!, alertThresholdPct: r.alertThresholdPct!, updatedById: access.userId };
+        await tx.branchSalesTarget.upsert({
+          where: { accountId_branchId: { accountId: access.accountId, branchId: r.branchId! } },
+          create: { accountId: access.accountId, branchId: r.branchId!, ...data },
+          update: data,
+        });
+      }
+      await audit(tx, access, { action: 'sales.targets_imported', entityType: 'BRANCH', entityId: null, meta: { ...summary, fileName: dto.fileName ?? null } });
+      return { applied: true, summary, rows: plan.rows };
     });
   }
 

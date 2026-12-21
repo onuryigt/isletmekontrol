@@ -4,15 +4,20 @@
  * olmayan alt sayfalar ve arama için eş anlamlı sözcükler burada tutulur.
  */
 import type { MyAccess } from '../api/types';
+import { navDescription } from './navDescriptions';
 import { can, canAny, type PermissionKey } from './permissions';
+import { t, tx } from '../i18n';
 
 export interface ShellNavItem {
   to: string;
   label: string;
   keywords?: string;
+  section?: string;
+  desc?: string;
 }
 
 export interface ShellNavGroup {
+  id?: string;
   label: string;
   items: ShellNavItem[];
 }
@@ -24,9 +29,14 @@ export interface PageEntry {
   keywords: string;
   /** Ayarlar bölümünde de listelenir. */
   setting: boolean;
+  /** Grup içi alt başlık (ör. Muhasebe › "Gider ve kasa"). */
+  section?: string;
+  /** Tek satırlık sayfa açıklaması. */
+  desc?: string;
 }
 
 /** Menüdeki öğeler için aramada da tutan sözcükler. */
+// Arama sözcükleri ekranda görünmez; çevrilmez (çevrilmiş ad ve açıklama ayrıca aranır).
 export const NAV_KEYWORDS: Record<string, string> = {
   '/panel': 'pano anasayfa ana sayfa özet dashboard',
   '/panel/kisiler': 'personel çalışan ekip davet kullanıcı',
@@ -86,27 +96,27 @@ interface ExtraPage {
 
 /** Menüde olmayan ama aranınca bulunması gereken alt sayfalar. */
 export const EXTRA_PAGES: ExtraPage[] = [
-  { to: '/panel/gorevler/bugun', label: 'Günün görevleri', parent: '/panel/gorevler', permission: 'TASK_MANAGE' },
-  { to: '/panel/gorevler/rapor', label: 'Görev raporu', parent: '/panel/gorevler', permission: 'TASK_MANAGE' },
-  { to: '/panel/gorevler/sablonlar', label: 'Görev şablonları', parent: '/panel/gorevler', permission: 'TASK_MANAGE' },
-  { to: '/panel/giris-cikis/kiosk', label: 'Kiosk cihazları', parent: '/panel/giris-cikis', permission: 'ATTENDANCE_MANAGE', keywords: 'tablet qr' },
-  { to: '/panel/satis-raporlari/gruplar', label: 'Rapor grupları', parent: '/panel/satis-raporlari', permission: 'SALES_VIEW' },
-  { to: '/panel/satis-raporlari/is-gunu', label: 'İş günü kuralı', parent: '/panel/satis-raporlari', permission: 'SALES_VIEW', keywords: 'gece yarısı kapanış' },
-  { to: '/panel/yapay-zeka?sekme=baglantilar', label: 'Dış asistan bağlantıları', parent: '/panel/yapay-zeka', permission: 'AI_USE', keywords: 'chatgpt claude mcp' },
-  { to: '/panel/yapay-zeka?sekme=kredi', label: 'Yapay zekâ kredi kullanımı', parent: '/panel/yapay-zeka', permission: 'AI_MANAGE', keywords: 'kota harcama' },
+  { to: '/panel/gorevler/bugun', label: tx('Günün görevleri'), parent: '/panel/gorevler', permission: 'TASK_MANAGE' },
+  { to: '/panel/gorevler/rapor', label: tx('Görev raporu'), parent: '/panel/gorevler', permission: 'TASK_MANAGE' },
+  { to: '/panel/gorevler/sablonlar', label: tx('Görev şablonları'), parent: '/panel/gorevler', permission: 'TASK_MANAGE' },
+  { to: '/panel/giris-cikis/kiosk', label: tx('Kiosk cihazları'), parent: '/panel/giris-cikis', permission: 'ATTENDANCE_MANAGE', keywords: 'tablet qr' },
+  { to: '/panel/satis-raporlari/gruplar', label: tx('Rapor grupları'), parent: '/panel/satis-raporlari', permission: 'SALES_VIEW' },
+  { to: '/panel/satis-raporlari/is-gunu', label: tx('İş günü kuralı'), parent: '/panel/satis-raporlari', permission: 'SALES_VIEW', keywords: 'gece yarısı kapanış' },
+  { to: '/panel/yapay-zeka?sekme=baglantilar', label: tx('Dış asistan bağlantıları'), parent: '/panel/yapay-zeka', permission: 'AI_USE', keywords: 'chatgpt claude mcp' },
+  { to: '/panel/yapay-zeka?sekme=kredi', label: tx('Yapay zekâ kredi kullanımı'), parent: '/panel/yapay-zeka', permission: 'AI_MANAGE', keywords: 'kota harcama' },
 ];
 
 /** Ayrıntı sayfaları: konum satırındaki son halka. */
 const DETAIL_PATTERNS: { re: RegExp; label: string; parent: string }[] = [
-  { re: /^\/panel\/kisiler\/[^/]+$/, label: 'Kişi kartı', parent: '/panel/kisiler' },
-  { re: /^\/panel\/finans\/cariler\/[^/]+$/, label: 'Cari kartı', parent: '/panel/finans/tedarikciler' },
-  { re: /^\/panel\/stok\/urunler\/[^/]+$/, label: 'Ürün kartı', parent: '/panel/stok/urunler' },
-  { re: /^\/panel\/stok\/sayim\/kontrol$/, label: 'Sayım kontrolü', parent: '/panel/stok/sayim' },
-  { re: /^\/panel\/stok\/sayim\/[^/]+$/, label: 'Sayım', parent: '/panel/stok/sayim' },
-  { re: /^\/panel\/denetimler\/[^/]+$/, label: 'Denetim', parent: '/panel/denetimler' },
-  { re: /^\/panel\/belge-onaylari\/[^/]+$/, label: 'Belge', parent: '/panel/belge-onaylari' },
-  { re: /^\/panel\/satis-raporlari\/[^/]+$/, label: 'Rapor', parent: '/panel/satis-raporlari' },
-  { re: /^\/panel\/yenilikler\/[^/]+$/, label: 'Yenilik', parent: '/panel/yenilikler' },
+  { re: /^\/panel\/kisiler\/[^/]+$/, label: tx('Kişi kartı'), parent: '/panel/kisiler' },
+  { re: /^\/panel\/finans\/cariler\/[^/]+$/, label: tx('Cari kartı'), parent: '/panel/finans/tedarikciler' },
+  { re: /^\/panel\/stok\/urunler\/[^/]+$/, label: tx('Ürün kartı'), parent: '/panel/stok/urunler' },
+  { re: /^\/panel\/stok\/sayim\/kontrol$/, label: tx('Sayım kontrolü'), parent: '/panel/stok/sayim' },
+  { re: /^\/panel\/stok\/sayim\/[^/]+$/, label: tx('Sayım'), parent: '/panel/stok/sayim' },
+  { re: /^\/panel\/denetimler\/[^/]+$/, label: tx('Denetim'), parent: '/panel/denetimler' },
+  { re: /^\/panel\/belge-onaylari\/[^/]+$/, label: tx('Belge'), parent: '/panel/belge-onaylari' },
+  { re: /^\/panel\/satis-raporlari\/[^/]+$/, label: tx('Rapor'), parent: '/panel/satis-raporlari' },
+  { re: /^\/panel\/yenilikler\/[^/]+$/, label: tx('Yenilik'), parent: '/panel/yenilikler' },
 ];
 
 const visibleExtra = (access: MyAccess | undefined | null, e: ExtraPage) => (e.anyOf ? canAny(access, e.anyOf) : !e.permission || can(access, e.permission));
@@ -118,30 +128,39 @@ export function pageIndex(groups: ShellNavGroup[], access: MyAccess | undefined 
   for (const g of groups) {
     for (const i of g.items) {
       groupOf.set(i.to, g.label);
-      out.push({ to: i.to, label: i.label, group: g.label, keywords: [i.keywords, NAV_KEYWORDS[i.to]].filter(Boolean).join(' '), setting: SETTING_PATHS.has(i.to) });
+      out.push({ to: i.to, label: i.label, group: g.label, keywords: [i.keywords, NAV_KEYWORDS[i.to]].filter(Boolean).join(' '), setting: SETTING_PATHS.has(i.to), section: i.section, desc: navDescription(i) });
     }
   }
   for (const e of EXTRA_PAGES) {
     const group = groupOf.get(e.parent);
     if (!group || !visibleExtra(access, e)) continue;
-    out.push({ to: e.to, label: e.label, group, keywords: e.keywords ?? '', setting: false });
+    out.push({ to: e.to, label: t(e.label), group, keywords: [e.keywords, e.label].filter(Boolean).join(' '), setting: false });
   }
   return out;
 }
 
-/** Türkçe harfleri sadeleştirir: "Giriş-çıkış" ve "giris cikis" aynı aranır. */
+/**
+ * Arama için metni sadeleştirir: "Giriş-çıkış" ve "giris cikis" aynı aranır.
+ * Bütün yazı sistemlerindeki harf ve rakamlar korunur (Kiril, Arap, …).
+ * Aksan ve birleşik işaretler atılır (é → e, ё → е, Arapça hareke ve
+ * hemze/medde işaretleri); Arapça uzatma çizgisi (tatweel) silinir.
+ */
 export function fold(s: string): string {
   return s
     .toLocaleLowerCase('tr')
     .replace(/[çğıöşüâîû]/g, (c) => ({ ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' })[c] ?? c)
-    .replace(/[^a-z0-9]+/g, ' ')
+    .normalize('NFD')
+    .replace(/[\p{M}\u0640]/gu, '')
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 }
 
-/** Sayfa eşleşme puanı: 0 eşleşmez; başlangıç > sözcük başı > içerir > eş anlamlı. */
+/** Sayfa eşleşme puanı: 0 eşleşmez; başlangıç > sözcük başı > içerir > eş anlamlı. Boş sorgu her şeyle eşleşir; harfsiz sorgu hiçbir şeyle. */
 export function matchScore(e: Pick<PageEntry, 'label' | 'group' | 'keywords'>, q: string): number {
+  if (!q.trim()) return 1;
   const nq = fold(q);
-  if (!nq) return 1;
+  if (!nq) return 0;
   const label = fold(e.label);
   const words = nq.split(' ');
   if (label.startsWith(nq)) return 100;
@@ -184,7 +203,7 @@ export function crumbsFor(pathname: string, groups: ShellNavGroup[], access: MyA
   const detail = DETAIL_PATTERNS.find((d) => d.re.test(path));
   if (detail) {
     const parent = entries.find((e) => e.to === detail.parent);
-    if (parent) return [{ label: parent.group }, { label: parent.label, to: parent.to }, { label: detail.label }];
+    if (parent) return [{ label: parent.group }, { label: parent.label, to: parent.to }, { label: t(detail.label) }];
   }
   const prefix = entries.filter((e) => e.to !== '/panel' && path.startsWith(`${e.to}/`)).sort((a, b) => b.to.length - a.to.length)[0];
   if (prefix) return [{ label: prefix.group }, { label: prefix.label, to: prefix.to }];
@@ -193,12 +212,12 @@ export function crumbsFor(pathname: string, groups: ShellNavGroup[], access: MyA
 
 /** Komut paletinin kayıt türü adları (sunucu da aynısını döner). */
 export const SEARCH_TYPE_LABEL: Record<string, string> = {
-  person: 'Kişiler',
-  business: 'İşletmeler',
-  branch: 'Şubeler',
-  task: 'Görevler',
-  receipt: 'Fişler',
-  party: 'Cariler',
-  invoice: 'Faturalar',
-  product: 'Ürünler',
+  person: tx('Kişiler'),
+  business: tx('İşletmeler'),
+  branch: tx('Şubeler'),
+  task: tx('Görevler'),
+  receipt: tx('Fişler'),
+  party: tx('Cariler'),
+  invoice: tx('Faturalar'),
+  product: tx('Ürünler'),
 };

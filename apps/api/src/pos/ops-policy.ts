@@ -37,7 +37,8 @@ export type GateAction = ApprovalAction | 'MOVE_TABLE' | 'MERGE' | 'MOVE_LINES' 
 /** İşlem → gereken yetki. */
 export const ACTION_PERMISSION: Record<GateAction, string> = {
   LINE_VOID: 'POS_VOID',
-  TICKET_CANCEL: 'POS_VOID',
+  // Adisyon iptali kendi yetkisiyle (kalem iptalinden ayrı; Kardo'da da ayrı işlemdir).
+  TICKET_CANCEL: 'POS_TICKET_CANCEL',
   TREAT: 'POS_TREAT',
   PRICE_DROP: 'POS_PRICE_OVERRIDE',
   PAYMENT_DELETE: 'POS_PAYMENT_VOID',

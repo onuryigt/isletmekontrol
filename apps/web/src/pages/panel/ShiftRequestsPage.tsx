@@ -43,6 +43,7 @@ import {
   typeCounts,
   type TypeFilter,
 } from './shiftRequestInsights';
+import { t as translate, currentLocale } from '../../i18n';
 
 type TabKey = 'OPEN' | 'DONE';
 
@@ -77,22 +78,22 @@ function RequestCard({
     <Card
       ref={ref}
       component="section"
-      aria-label={`${request.requesterName} vardiya talebi`}
+      aria-label={translate('{requesterName} vardiya talebi', { requesterName: request.requesterName })}
       sx={{ borderWidth: highlighted ? 2 : 1, borderStyle: 'solid', borderColor: highlighted ? 'primary.main' : 'divider' }}
     >
       <CardContent>
         <Stack direction="row" spacing={1} alignItems="center">
           <Typography fontWeight={700} sx={{ flex: 1 }}>
-            {SHIFT_REQUEST_TYPE_LABEL[request.type]} · {request.branchName}
+            {translate(SHIFT_REQUEST_TYPE_LABEL[request.type])} · {request.branchName}
             {request.crossBranch ? ` ↔ ${request.targetBranchName}` : ''}
           </Typography>
-          {left !== null && <StatusBadge status="critical" label={`${durationText(left)} içinde kapanır`} />}
+          {left !== null && <StatusBadge status="critical" label={translate('{durationText} içinde kapanır', { durationText: durationText(left) })} />}
           <Chip size="small" color={s.color} label={s.label} />
         </Stack>
         <Typography sx={{ mt: 0.5 }}>{requestSummary(request, 'MANAGER')}</Typography>
         {openPerson && (
           <Link component="button" type="button" variant="body2" onClick={() => openPerson(request.requesterId)} sx={{ mt: 0.5 }}>
-            {request.requesterName} kişi kartı
+            {translate('{kisi} kişi kartı', { kisi: request.requesterName })}
           </Link>
         )}
         {cross && (
@@ -107,12 +108,12 @@ function RequestCard({
         )}
         {request.decisionNote && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            Karar notu: {request.decisionNote}
+            {translate('Karar notu:')} {request.decisionNote}
           </Typography>
         )}
         <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
-          Talep: {fmtDateTime(request.createdAt)}
-          {request.decidedAt ? ` · ${request.status === 'EXPIRED' ? 'Kapandı' : 'Karar'}: ${fmtDateTime(request.decidedAt)}` : ''}
+          {translate('Talep:')} {fmtDateTime(request.createdAt)}
+          {request.decidedAt ? ` · ${request.status === 'EXPIRED' ? translate('Kapandı') : translate('Karar')}: ${fmtDateTime(request.decidedAt)}` : ''}
         </Typography>
         {expiry && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
@@ -121,12 +122,12 @@ function RequestCard({
         )}
         {request.status === 'PENDING_PEER' && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            {request.targetName} henüz yanıt vermedi; kabul ederse onayınıza düşer.
+            {translate('{kisi} henüz yanıt vermedi; kabul ederse onayınıza düşer.', { kisi: request.targetName ?? '' })}
           </Typography>
         )}
         {pending && request.problem && (
           <Alert severity="warning" sx={{ mt: 1 }}>
-            Şu an onaylanamaz: {request.problem}
+            {translate('Şu an onaylanamaz:')} {request.problem}
           </Alert>
         )}
         <Box sx={{ mt: 1 }}>
@@ -136,16 +137,16 @@ function RequestCard({
           (!request.canDecide ? (
             <Typography variant="body2" color="text.secondary">
               {request.crossBranch && request.awaitingBranches?.length === 1
-                ? `Bir şube onayladı; ${request.awaitingBranches[0].name} şubesinin onayı bekleniyor.`
-                : 'Bu talebe siz karar veremezsiniz; başka bir yönetici onaylamalı.'}
+                ? translate('Bir şube onayladı; {name} şubesinin onayı bekleniyor.', { name: request.awaitingBranches[0].name })
+                : translate('Bu talebe siz karar veremezsiniz; başka bir yönetici onaylamalı.')}
             </Typography>
           ) : (
             <Stack direction="row" spacing={1} justifyContent="flex-end">
               <Button color="error" onClick={() => onReject(request)} disabled={approve.isPending}>
-                Reddet…
+                {translate('Reddet…')}
               </Button>
               <Button variant="contained" color="success" onClick={() => approve.mutate()} disabled={approve.isPending || !!request.problem}>
-                Onayla
+                {translate('Onayla')}
               </Button>
             </Stack>
           ))}
@@ -162,7 +163,7 @@ function RejectDialog({ request, onClose }: { request: ShiftRequest; onClose(): 
   );
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Talebi reddet</DialogTitle>
+      <DialogTitle>{translate('Talebi reddet')}</DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ mb: 2 }}>{requestSummary(request, 'MANAGER')}</DialogContentText>
         <ErrorAlert error={reject.error} />
@@ -171,17 +172,17 @@ function RejectDialog({ request, onClose }: { request: ShiftRequest; onClose(): 
           fullWidth
           multiline
           minRows={2}
-          label="Ret nedeni (isteğe bağlı, personel görür)"
-          placeholder="Ör. O gün kadro yetersiz"
+          label={translate('Ret nedeni (isteğe bağlı, personel görür)')}
+          placeholder={translate('Ör. O gün kadro yetersiz')}
           value={note}
           onChange={(e) => setNote(e.target.value)}
           slotProps={{ htmlInput: { maxLength: 500 } }}
         />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button color="error" variant="contained" disabled={reject.isPending} onClick={() => reject.mutate({ note: note.trim() || undefined }, { onSuccess: onClose })}>
-          Reddet
+          {translate('Reddet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -194,28 +195,28 @@ function RequestTiles({ stats }: { stats: ReturnType<typeof requestStats> }) {
     <Grid container spacing={1.5} sx={{ mb: 2 }}>
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile
-          label="Onayınızı bekleyen"
+          label={translate('Onayınızı bekleyen')}
           value={stats.toDecide}
           trend={stats.urgentToDecide ? 'bad' : 'neutral'}
-          note={stats.urgentToDecide ? `${stats.urgentToDecide} tanesi 24 saat içinde kendiliğinden kapanır` : stats.toDecide ? 'acil olan yok' : 'şu an karar bekleyen yok'}
+          note={stats.urgentToDecide ? translate('{n} tanesi 24 saat içinde kendiliğinden kapanır', { n: stats.urgentToDecide }) : stats.toDecide ? translate('acil olan yok') : translate('şu an karar bekleyen yok')}
         />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label="Başka onayda" value={stats.elsewhere} note="iş arkadaşının yanıtı ya da diğer şubenin onayı" />
+        <StatTile label={translate('Başka onayda')} value={stats.elsewhere} note={translate('iş arkadaşının yanıtı ya da diğer şubenin onayı')} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile
-          label="Onay oranı"
+          label={translate('Onay oranı')}
           value={stats.approvalPct === null ? '—' : `%${stats.approvalPct}`}
-          note={stats.decided ? `son 30 günde ${stats.approved} onay, ${stats.rejected} ret` : 'son 30 günde karar yok'}
+          note={stats.decided ? translate('son 30 günde {approved} onay, {rejected} ret', { approved: stats.approved, rejected: stats.rejected }) : translate('son 30 günde karar yok')}
         />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile
-          label="Karar süresi"
+          label={translate('Karar süresi')}
           value={stats.medianDecisionHours === null ? '—' : durationText(stats.medianDecisionHours)}
           trend={stats.expired ? 'bad' : 'neutral'}
-          note={stats.expired ? `${stats.expired} talep karar verilmeden kapandı` : 'talepten karara, ortanca'}
+          note={stats.expired ? translate('{expired} talep karar verilmeden kapandı', { expired: stats.expired }) : translate('talepten karara, ortanca')}
         />
       </Grid>
     </Grid>
@@ -261,39 +262,39 @@ export function ShiftRequestsPage() {
   return (
     <>
       <PageHeader
-        title="Vardiya talepleri"
-        subtitle="Personelin saat değişikliği, takas ve devir istekleri. Onaylanan talep vardiya planına kendiliğinden işlenir; şubeler arası talepte iki şube ayrı onaylar. Süresinde sonuçlanmayan talep kendiliğinden kapanır."
+        title={translate('Vardiya talepleri')}
+        subtitle={translate('Personelin saat değişikliği, takas ve devir istekleri. Onaylanan talep vardiya planına kendiliğinden işlenir; şubeler arası talepte iki şube ayrı onaylar. Süresinde sonuçlanmayan talep kendiliğinden kapanır.')}
         action={
           <Button component={RouterLink} to="/panel/vardiya">
-            Vardiya planı
+            {translate('Vardiya planı')}
           </Button>
         }
       />
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mb: 2 }}>
-        <Tabs value={tab} onChange={(_, v: TabKey) => setTab(v)} aria-label="Talep durumu">
-          <Tab value="OPEN" label={waiting ? `Açık (${waiting})` : 'Açık'} />
-          <Tab value="DONE" label="Sonuçlanan" />
+        <Tabs value={tab} onChange={(_, v: TabKey) => setTab(v)} aria-label={translate('Talep durumu')}>
+          <Tab value="OPEN" label={waiting ? translate('Açık ({waiting})', { waiting }) : translate('Açık')} />
+          <Tab value="DONE" label={translate('Sonuçlanan')} />
         </Tabs>
         <Box sx={{ flex: 1 }} />
         {(branches.data?.length ?? 0) > 1 && (
-          <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel="Tüm şubeler" />
+          <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel={translate('Tüm şubeler')} />
         )}
       </Stack>
       {tab === 'OPEN' && focusedDone && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          {focusedDone.requesterName} adlı kişinin bu talebi artık açık değil: {SHIFT_REQUEST_STATUS[focusedDone.status].label.toLocaleLowerCase('tr')}
+          {translate('{kisi} adlı kişinin bu talebi artık açık değil: {durum}', { kisi: focusedDone.requesterName, durum: translate(SHIFT_REQUEST_STATUS[focusedDone.status].label).toLocaleLowerCase(currentLocale()) })}
           {focusedDone.status === 'EXPIRED' && focusedDone.expiredReasonText ? ` (${focusedDone.expiredReasonText.toLocaleLowerCase('tr')})` : ''}.
         </Alert>
       )}
       {open.isSuccess && <RequestTiles stats={stats} />}
       {all.length > 0 && (
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} sx={{ mb: 2 }}>
-          <Stack direction="row" spacing={1} role="group" aria-label="Talep türü" sx={{ flexWrap: 'wrap', rowGap: 1 }}>
-            <Chip label={`Tümü (${all.length})`} color={type === 'ALL' ? 'primary' : 'default'} variant={type === 'ALL' ? 'filled' : 'outlined'} onClick={() => setType('ALL')} />
+          <Stack direction="row" spacing={1} role="group" aria-label={translate('Talep türü')} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
+            <Chip label={translate('Tümü ({n})', { n: all.length })} color={type === 'ALL' ? 'primary' : 'default'} variant={type === 'ALL' ? 'filled' : 'outlined'} onClick={() => setType('ALL')} />
             {REQUEST_TYPES.filter((t) => counts[t] > 0).map((t) => (
               <Chip
                 key={t}
-                label={`${SHIFT_REQUEST_TYPE_LABEL[t]} (${counts[t]})`}
+                label={`${translate(SHIFT_REQUEST_TYPE_LABEL[t])} (${counts[t]})`}
                 color={type === t ? 'primary' : 'default'}
                 variant={type === t ? 'filled' : 'outlined'}
                 onClick={() => setType(t)}
@@ -301,19 +302,19 @@ export function ShiftRequestsPage() {
             ))}
           </Stack>
           <Box sx={{ flex: 1 }} />
-          <TextField size="small" label="Kişi ya da şube ara" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
+          <TextField size="small" label={translate('Kişi ya da şube ara')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
         </Stack>
       )}
       <ErrorAlert error={current.error} />
       {current.isPending ? (
         <Loading />
       ) : list.length === 0 && all.length > 0 ? (
-        <EmptyState title="Eşleşen talep yok" text="Aramayı ya da tür seçimini değiştirin." />
+        <EmptyState title={translate('Eşleşen talep yok')} text={translate('Aramayı ya da tür seçimini değiştirin.')} />
       ) : list.length === 0 ? (
         tab === 'OPEN' ? (
-          <EmptyState title="Açık talep yok" text="Personel vardiya değişikliği ya da takas istediğinde burada görünür ve size bildirim gelir." />
+          <EmptyState title={translate('Açık talep yok')} text={translate('Personel vardiya değişikliği ya da takas istediğinde burada görünür ve size bildirim gelir.')} />
         ) : (
-          <EmptyState title="Henüz sonuçlanan yok" text="Son 30 günde sonuçlanan talepler burada görünür." />
+          <EmptyState title={translate('Henüz sonuçlanan yok')} text={translate('Son 30 günde sonuçlanan talepler burada görünür.')} />
         )
       ) : (
         <Stack spacing={1.5}>
@@ -324,8 +325,8 @@ export function ShiftRequestsPage() {
       )}
       {people.length > 1 && (
         <Box sx={{ mt: 3 }}>
-          <SectionCard title="Kim ne sıklıkla talep ediyor" subtitle="Açık talepler ve son 30 günde sonuçlananlar">
-            <SimpleTable head={['Kişi', 'Talep', 'Açık', 'Onaylanan', 'Reddedilen', 'Süresi dolan']} label="Talep edenler">
+          <SectionCard title={translate('Kim ne sıklıkla talep ediyor')} subtitle={translate('Açık talepler ve son 30 günde sonuçlananlar')}>
+            <SimpleTable head={[translate('Kişi'), translate('Talep'), translate('Açık'), translate('Onaylanan'), translate('Reddedilen'), translate('Süresi dolan|durum')]} label={translate('Talep edenler')}>
               {people.slice(0, 8).map((p) => (
                 <Row
                   key={p.id}

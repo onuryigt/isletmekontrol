@@ -1,6 +1,10 @@
 import {
   attribute,
+  attributeJoins,
+  attributionLabel,
+  countsJoins,
   evaluateRewards,
+  isSalesMetric,
   evaluateTiers,
   matcher,
   normalizeRewards,
@@ -187,5 +191,62 @@ describe('prim: hedef türleri (38. aşama)', () => {
   it('tarih aralığı etiketi', () => {
     expect(periodLabel({ start: '2026-12-20', end: '2027-01-15' }, 'CUSTOM')).toBe('20 Aralık 2026 – 15 Ocak 2027');
     expect(periodLabel({ start: '2027-01-15', end: '2027-01-15' }, 'CUSTOM')).toBe('15 Ocak 2027');
+  });
+
+  it('yeni sadakat üyesi: kaydedene yazılır; kaydedeni bilinmeyen ya da plan dışı kişinin üyesi yazılamaz', () => {
+    const r = attributeJoins([{ createdById: 'a' }, { createdById: 'a' }, { createdById: 'b' }, { createdById: null }, { createdById: 'disari' }], new Set(['a', 'b']));
+    expect(r.byMember.get('a')).toBe(2);
+    expect(r.byMember.get('b')).toBe(1);
+    expect(r.unattributed).toBe(2);
+    expect(r.total).toBe(5);
+  });
+
+  it('yeni sadakat üyesi kademesi: üye başına TL ve sabit prim', () => {
+    const tiers: Tier[] = [
+      { min: 0, max: 9, rate: 5, fixed: 0 },
+      { min: 10, max: null, rate: 10, fixed: 100 },
+    ];
+    expect(evaluateTiers('LOYALTY_MEMBERS', tiers, 4)).toMatchObject({ tierIndex: 0, amount: 2_000, next: { index: 1, min: 10, remaining: 6 } });
+    expect(evaluateTiers('LOYALTY_MEMBERS', tiers, 12)).toMatchObject({ tierIndex: 1, amount: 12_000 + 10_000, next: null });
+  });
+
+  it('atıf açıklaması: üye hedefinde kaydeden kişi', () => {
+    expect(attributionLabel('TARGET', 'LOYALTY_MEMBERS', 'SHIFT')).toBe('Üyeyi kaydeden kişiye yazılır');
+    expect(attributionLabel('TARGET', 'REVENUE', 'BRANCH')).toContain('Şubenin toplamı');
+  });
+
+  it('yeni üye şube toplamında açıldığı şubedeki herkese sayılır; şubesi bilinmeyen yazılamayan kalır', () => {
+    const branchMembers = new Map([['s1', ['a', 'b']], ['s2', ['c']]]);
+    const r = attributeJoins(
+      [{ createdById: 'a', branchId: 's1' }, { createdById: null, branchId: 's1' }, { createdById: 'c', branchId: null }, { createdById: 'x', branchId: 's2' }],
+      new Set(['a', 'b']),
+      { mode: 'BRANCH', branchMembers },
+    );
+    expect(r.byMember.get('a')).toBe(2);
+    expect(r.byMember.get('b')).toBe(2);
+    expect(r.byMember.has('c')).toBe(false);
+    // Şubesi bilinmeyen 1, şubesinde uygun kimse olmayan 1.
+    expect(r.unattributed).toBe(2);
+    expect(attributionLabel('TARGET', 'LOYALTY_MEMBERS', 'BRANCH')).toMatch(/açıldığı şubenin/);
+  });
+});
+
+describe('abonelik/üyelik satışı ölçütü (kapatma turu, P14)', () => {
+  it('abonelik ürünlerinin adedini sayar, iadeyi düşer; liste boşsa satıştan sayım yok', () => {
+    const m = targetMeasure('SUBSCRIPTIONS', ['Aylık kahve aboneliği', 'ABN10']);
+    expect(m(sale('b1', '2027-03-01T10:00:00Z', 900, [['Aylık kahve aboneliği', 2], ['Latte', 5]]))).toBe(2);
+    expect(m(sale('b1', '2027-03-01T10:00:00Z', 450, [['Aylık kahve aboneliği', 1]], 'RETURN'))).toBe(-1);
+    expect(targetMeasure('SUBSCRIPTIONS', [])(sale('b1', '2027-03-01T10:00:00Z', 900, [['Aylık kahve aboneliği', 2]]))).toBe(0);
+  });
+
+  it('satış verisi yalnız ürün listesi varsa gerekir; yeni üyeler her zaman sayılır', () => {
+    expect(isSalesMetric('SUBSCRIPTIONS', [])).toBe(false);
+    expect(isSalesMetric('SUBSCRIPTIONS', ['abonelik'])).toBe(true);
+    expect(isSalesMetric('LOYALTY_MEMBERS')).toBe(false);
+    expect(isSalesMetric('REVENUE')).toBe(true);
+    expect(countsJoins('SUBSCRIPTIONS')).toBe(true);
+    expect(countsJoins('LOYALTY_MEMBERS')).toBe(true);
+    expect(countsJoins('QUANTITY')).toBe(false);
+    expect(attributionLabel('TARGET', 'SUBSCRIPTIONS', 'SHIFT')).toMatch(/satana, üyeyi kaydeden/);
   });
 });

@@ -22,6 +22,7 @@ import { DAY, parseDay } from './dates';
 import { SuggestApplyDto, SuggestPreviewDto } from './phase56.dto';
 import { businessLimitsOf, loadEffectiveLimits } from './planning-limits';
 import { clockOf } from './planning-rules';
+import { DraftWriteRow, SkippedDraft, writeShiftDrafts } from './shift-drafts.service';
 import { blockingIssues, loadShiftIssues, warningIssues } from './shift-issues';
 import { SuggestPerson, suggestionSummary, suggestWeek } from './shift-suggest';
 import { activeBranches, branchTimeZone, expandUnits, loadBranch } from './workplace';
@@ -35,6 +36,24 @@ interface StoredItem {
   startsAt: string;
   endsAt: string;
 }
+
+/** Taslağa yazılan öneri kalemi (geri alma için). */
+interface StoredDraft {
+  draftId: string;
+  membershipId: string | null;
+  startsAt: string;
+  endsAt: string;
+}
+
+type RunSummary = {
+  target?: 'draft' | 'publish';
+  items?: (StoredItem | StoredDraft)[];
+  notified?: boolean;
+  minutes?: number;
+  warnings?: number;
+  kept?: number;
+  removed?: number;
+};
 
 @Injectable()
 export class ShiftSuggestService {
@@ -148,11 +167,12 @@ export class ShiftSuggestService {
     });
   }
 
-  /** Seçilen önerileri vardiya olarak yazar. */
+  /** Seçilen önerileri vardiya olarak (ya da `target: 'draft'` ile taslağa) yazar. */
   async apply(access: Access, dto: SuggestApplyDto) {
     this.assertWeek(dto.weekStart);
     if (!dto.items.length) throw new BadRequestException('Uygulanacak öneri seçilmedi.');
     if (dto.items.length > MAX_APPLY) throw new BadRequestException(`Bir seferde en çok ${MAX_APPLY} vardiya uygulanabilir.`);
+    if (dto.target === 'draft') return this.applyToDraft(access, dto);
     const now = this.now();
     return this.db.run(access, async (tx) => {
       const branch = await this.plannerBranch(tx, access, dto.branchId);
@@ -233,6 +253,72 @@ export class ShiftSuggestService {
     });
   }
 
+  /**
+   * Seçilen önerileri taslağa yazar: yayınlanmaz, kimseye bildirim gitmez.
+   * Biçimce bozuk öneri (saat, hafta dışı) isteği reddeder; saati geçmiş,
+   * çakışan, izinli, mesaisi kapalı ya da şubeden ayrılmış kişinin satırı
+   * atlanır ve nedeniyle döner. En az bir taslak yazılırsa bir uygulama kaydı
+   * tutulur; geri almak o taslaklardan hâlâ duran ve değişmemiş olanları siler.
+   */
+  private async applyToDraft(access: Access, dto: SuggestApplyDto) {
+    const now = this.now();
+    return this.db.run(access, async (tx) => {
+      const branch = await this.plannerBranch(tx, access, dto.branchId);
+      const tz = branchTimeZone(branch);
+      const weekFrom = new Date(`${dto.weekStart}T00:00:00.000Z`);
+      const lastDay = addDays(dto.weekStart, 6);
+      const rows: DraftWriteRow[] = [];
+      const early: SkippedDraft[] = [];
+      for (const item of dto.items) {
+        const startsAt = new Date(item.startsAt);
+        const endsAt = new Date(item.endsAt);
+        if (endsAt <= startsAt || endsAt.getTime() - startsAt.getTime() > DAY) throw new BadRequestException('Vardiya saatleri geçersiz.');
+        const day = localParts(startsAt, tz).day;
+        if (day < dto.weekStart || day > lastDay || startsAt < new Date(weekFrom.getTime() - DAY)) throw new BadRequestException('Önerilerden biri seçilen haftanın dışında.');
+        if (startsAt <= now) {
+          early.push({ id: null, membershipId: item.membershipId, personName: '', startsAt, endsAt, reason: 'Saati geçti.' });
+          continue;
+        }
+        rows.push({ membershipId: item.membershipId, startsAt, endsAt, stationId: item.stationId ?? null, note: item.label?.trim() || null });
+      }
+      const written = await writeShiftDrafts(tx, access, branch, rows);
+      const skipped = [...early, ...written.skipped];
+      const minutes = written.created.reduce((a, d) => a + Math.round((d.endsAt.getTime() - d.startsAt.getTime()) / 60_000), 0);
+      let runId: string | null = null;
+      if (written.created.length) {
+        const items: StoredDraft[] = written.created.map((d) => ({ draftId: d.id, membershipId: d.membershipId, startsAt: d.startsAt.toISOString(), endsAt: d.endsAt.toISOString() }));
+        const run = await tx.shiftSuggestionRun.create({
+          data: {
+            accountId: access.accountId,
+            branchId: branch.id,
+            weekStart: weekFrom,
+            shiftIds: [],
+            summary: { target: 'draft', items, minutes, notified: false, warnings: written.warnings, skipped: skipped.length } as unknown as Prisma.InputJsonValue,
+            createdById: access.userId,
+          },
+        });
+        runId = run.id;
+      }
+      await audit(tx, access, {
+        action: 'shift_suggestion.drafted',
+        entityType: runId ? 'SHIFT_SUGGESTION' : 'Branch',
+        entityId: runId ?? branch.id,
+        meta: { branchId: branch.id, weekStart: dto.weekStart, drafts: written.created.length, skipped: skipped.length, minutes },
+      });
+      return {
+        id: runId,
+        target: 'draft' as const,
+        created: written.created.length,
+        minutes,
+        notified: false,
+        warnings: [],
+        warningCount: written.warnings,
+        skipped: skipped.slice(0, 100),
+        skippedCount: skipped.length,
+      };
+    });
+  }
+
   /** Şubenin (ve haftanın) öneri uygulamaları, yeniden eskiye. */
   async runs(access: Access, branchId: string, weekStart?: string) {
     if (weekStart) this.assertWeek(weekStart);
@@ -248,12 +334,15 @@ export class ShiftSuggestService {
       const nameOf = new Map(users.map((u) => [u.id, u.fullName]));
       const latest = rows.find((r) => r.status === 'APPLIED');
       return rows.map((r) => {
-        const s = r.summary as unknown as { minutes?: number; notified?: boolean; kept?: number; removed?: number };
+        const s = r.summary as unknown as RunSummary;
+        const draft = s.target === 'draft';
         return {
           id: r.id,
           weekStart: r.weekStart.toISOString().slice(0, 10),
           status: r.status,
-          shiftCount: r.shiftIds.length,
+          /** draft: öneriler taslağa yazıldı (yayınlanmadı). */
+          target: draft ? ('draft' as const) : ('publish' as const),
+          shiftCount: draft ? (s.items?.length ?? 0) : r.shiftIds.length,
           minutes: s.minutes ?? 0,
           notified: !!s.notified,
           removed: s.removed ?? null,
@@ -279,8 +368,27 @@ export class ShiftSuggestService {
       if (run.status !== 'APPLIED') throw new ConflictException('Bu öneri zaten geri alınmış.');
       const newer = await tx.shiftSuggestionRun.findFirst({ where: { branchId: run.branchId, status: 'APPLIED', createdAt: { gt: run.createdAt } }, select: { id: true } });
       if (newer) throw new ConflictException('Yalnızca en son uygulanan öneri geri alınabilir.');
-      const summary = run.summary as unknown as { items?: StoredItem[]; notified?: boolean; minutes?: number; warnings?: number };
-      const items = summary.items ?? [];
+      const summary = run.summary as unknown as RunSummary;
+      if (summary.target === 'draft') {
+        // Taslağa yazılmış öneri: hâlâ duran ve değişmemiş taslaklar silinir. Onaylanıp
+        // yayınlanmış ya da elle değiştirilmiş taslaklar yerinde kalır; bildirim yoktur.
+        const drafts = (summary.items ?? []) as StoredDraft[];
+        const current = await tx.shiftDraft.findMany({ where: { id: { in: drafts.map((d) => d.draftId) } }, select: { id: true, membershipId: true, startsAt: true, endsAt: true } });
+        const byId = new Map(current.map((d) => [d.id, d]));
+        const removable = drafts.filter((i) => {
+          const d = byId.get(i.draftId);
+          return !!d && d.membershipId === i.membershipId && d.startsAt.toISOString() === i.startsAt && d.endsAt.toISOString() === i.endsAt;
+        });
+        if (removable.length) await tx.shiftDraft.deleteMany({ where: { id: { in: removable.map((i) => i.draftId) } } });
+        const kept = drafts.length - removable.length;
+        await tx.shiftSuggestionRun.update({
+          where: { id },
+          data: { status: 'UNDONE', undoneAt: now, undoneById: access.userId, summary: { ...summary, removed: removable.length, kept } as unknown as Prisma.InputJsonValue },
+        });
+        await audit(tx, access, { action: 'shift_suggestion.undone', entityType: 'SHIFT_SUGGESTION', entityId: id, meta: { branchId: run.branchId, target: 'draft', removed: removable.length, kept } });
+        return { id, removed: removable.length, kept };
+      }
+      const items = (summary.items ?? []) as StoredItem[];
       const current = await tx.shift.findMany({ where: { id: { in: run.shiftIds } }, select: { id: true, membershipId: true, startsAt: true, endsAt: true } });
       const byId = new Map(current.map((s) => [s.id, s]));
       const removable = items.filter((i) => {

@@ -11,6 +11,7 @@ import type { TodayOverview } from '../../api/types';
 import { SectionCard, StatusBadge } from '../../components/ui';
 import { SEVERITY_LABEL, SEVERITY_STATUS, attentionText } from '../../lib/attention';
 import { useSession } from '../../lib/session';
+import { t as translate } from '../../i18n';
 
 export function useToday(branchId = '') {
   const { api, accountId } = useSession();
@@ -28,24 +29,24 @@ export function AttentionList({ today, failed, showBranch }: { today: TodayOverv
   const items = today?.attention.items ?? [];
   const more = (today?.attention.total ?? 0) - items.length;
   return (
-    <SectionCard title="Dikkat isteyenler" subtitle={items.length ? 'Önce kritik olanlar' : undefined}>
+    <SectionCard title={translate('Dikkat isteyenler')} subtitle={items.length ? translate('Önce kritik olanlar') : undefined}>
       {failed ? (
         <Typography variant="body2" color="text.secondary">
-          Liste şu an yüklenemedi; birazdan kendiliğinden yenilenir.
+          {translate('Liste şu an yüklenemedi; birazdan kendiliğinden yenilenir.')}
         </Typography>
       ) : !today ? (
         <Typography variant="body2" color="text.secondary">
-          Yükleniyor…
+          {translate('Yükleniyor…')}
         </Typography>
       ) : items.length === 0 ? (
         <Stack direction="row" spacing={1} alignItems="center">
-          <StatusBadge status="ahead" label="Yolunda" />
+          <StatusBadge status="ahead" label={translate('Yolunda')} />
           <Typography variant="body2" color="text.secondary">
-            Şu an bakmanız gereken bir şey yok.
+            {translate('Şu an bakmanız gereken bir şey yok.')}
           </Typography>
         </Stack>
       ) : (
-        <Box component="ul" aria-label="Dikkat isteyenler listesi" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+        <Box component="ul" aria-label={translate('Dikkat isteyenler listesi')} sx={{ listStyle: 'none', m: 0, p: 0 }}>
           {items.map((item, i) => {
             const t = attentionText(item);
             return (
@@ -53,7 +54,7 @@ export function AttentionList({ today, failed, showBranch }: { today: TodayOverv
                 {i > 0 && <Divider sx={{ my: 1.25 }} />}
                 <Stack direction="row" spacing={1.25} alignItems="flex-start">
                   <Box sx={{ pt: 0.25, flexShrink: 0 }}>
-                    <StatusBadge status={SEVERITY_STATUS[item.severity]} label={SEVERITY_LABEL[item.severity]} />
+                    <StatusBadge status={SEVERITY_STATUS[item.severity]} label={translate(SEVERITY_LABEL[item.severity])} />
                   </Box>
                   <Box sx={{ minWidth: 0 }}>
                     {showBranch && item.branchName && (
@@ -74,7 +75,7 @@ export function AttentionList({ today, failed, showBranch }: { today: TodayOverv
       )}
       {more > 0 && (
         <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1.5, mb: 0 }}>
-          {more} kayıt daha var; en önemlileri gösteriliyor.
+          {translate('{n} kayıt daha var; en önemlileri gösteriliyor.', { n: more })}
         </Typography>
       )}
     </SectionCard>

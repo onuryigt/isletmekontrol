@@ -34,26 +34,90 @@ export interface CatalogNav {
   hidden: ReadonlySet<string>;
   /** Kategori → şerit rengi (renksiz alt kategori üstünün rengini alır). */
   colors: ReadonlyMap<string, string>;
+  /** M11: kategori → üst kategorisi (kök için null) ve kimlikle kategori. */
+  parents?: ReadonlyMap<string, string | null>;
+  byId?: ReadonlyMap<string, SaleCategory>;
 }
 
+/** Favoriler sekmesinin kimliği (M33). */
+export const FAVORITES = 'favorites';
+
+/**
+ * Kategori düzeni; ağaç her derinlikte olabilir (M11, en çok 5 seviye).
+ * Üstü listelenmeyen kategori de listelenmez; renksiz kategori en yakın
+ * renkli üstünün rengini alır. Bozuk veride (döngü) kategori kök sayılır.
+ */
 export function catalogNav(categories: SaleCategory[]): CatalogNav {
   const sorted = [...categories].sort((a, b) => a.sortOrder - b.sortOrder);
-  const ids = new Set(sorted.map((c) => c.id));
-  const isRoot = (c: SaleCategory) => !c.parentId || !ids.has(c.parentId);
-  const rootList = sorted.filter(isRoot);
+  const byId = new Map(sorted.map((c) => [c.id, c]));
+  const parents = new Map<string, string | null>();
+  for (const c of sorted) {
+    // Döngüye giren zincir kökte kesilir.
+    const seen = new Set([c.id]);
+    let p = c.parentId && byId.has(c.parentId) ? c.parentId : null;
+    for (let cur = p; cur; cur = byId.get(cur)?.parentId ?? null) {
+      if (seen.has(cur)) { p = null; break; }
+      seen.add(cur);
+      if (!byId.has(cur)) break;
+    }
+    parents.set(c.id, p);
+  }
+  const chain = (id: string) => {
+    const out: SaleCategory[] = [];
+    for (let cur: string | null = id; cur; cur = parents.get(cur) ?? null) out.unshift(byId.get(cur)!);
+    return out;
+  };
+  const rootList = sorted.filter((c) => parents.get(c.id) === null);
   const hidden = new Set<string>();
-  for (const c of sorted) if (c.showOnPos === false) hidden.add(c.id);
-  for (const c of sorted) if (!isRoot(c) && hidden.has(c.parentId!)) hidden.add(c.id);
+  for (const c of sorted) if (chain(c.id).some((a) => a.showOnPos === false)) hidden.add(c.id);
   const colors = new Map<string, string>();
   rootList.forEach((c, i) => colors.set(c.id, categoryColor(c.color, i)));
+  const colorOf = (c: SaleCategory): string => {
+    const known = colors.get(c.id);
+    if (known) return known;
+    const p = parents.get(c.id);
+    const color = c.color && /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : p ? colorOf(byId.get(p)!) : categoryColor(null, 0);
+    colors.set(c.id, color);
+    return color;
+  };
   const children = new Map<string, SaleCategory[]>();
   for (const c of sorted) {
-    if (isRoot(c)) continue;
-    colors.set(c.id, c.color && /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : (colors.get(c.parentId!) ?? categoryColor(null, 0)));
+    const p = parents.get(c.id);
+    if (!p) continue;
+    colorOf(c);
     if (hidden.has(c.id)) continue;
-    children.set(c.parentId!, [...(children.get(c.parentId!) ?? []), c]);
+    children.set(p, [...(children.get(p) ?? []), c]);
   }
-  return { roots: rootList.filter((c) => !hidden.has(c.id)), children, hidden, colors };
+  return { roots: rootList.filter((c) => !hidden.has(c.id)), children, hidden, colors, parents, byId };
+}
+
+/** Listelenen bütün alt kategoriler (kendisi hariç, her derinlikte). */
+export function navDescendants(nav: CatalogNav, id: string): string[] {
+  const out: string[] = [];
+  const seen = new Set([id]);
+  const walk = (pid: string) => {
+    for (const c of nav.children.get(pid) ?? []) {
+      if (seen.has(c.id)) continue;
+      seen.add(c.id);
+      out.push(c.id);
+      walk(c.id);
+    }
+  };
+  walk(id);
+  return out;
+}
+
+/** Kökten kategoriye yol (kendisi dahil). */
+export function navPath(nav: CatalogNav, id: string): SaleCategory[] {
+  const out: SaleCategory[] = [];
+  const seen = new Set<string>();
+  for (let cur: string | null = id; cur && !seen.has(cur); cur = nav.parents?.get(cur) ?? null) {
+    seen.add(cur);
+    const c = nav.byId?.get(cur);
+    if (!c) break;
+    out.unshift(c);
+  }
+  return out;
 }
 
 /** Barkod: asıl ya da ek barkodlardan biri. */
@@ -71,6 +135,7 @@ export function filterItems(items: SaleItem[], categoryId: string, query: string
       (i) => searchKey(i.name).includes(q) || (i.code && searchKey(i.code).includes(q)) || (i.barcode && i.barcode.includes(q)) || (i.barcodes?.some((b) => b.includes(q)) ?? false),
     );
   }
+  if (categoryId === FAVORITES) return items.filter((i) => i.favorite);
   if (categoryId === ALL) return opts.hidden?.size ? items.filter((i) => !i.categoryId || !opts.hidden!.has(i.categoryId)) : items;
   const target = opts.sub ?? categoryId;
   return items.filter((i) => i.categoryId === target);
@@ -96,12 +161,15 @@ export function SubcategoryChips({
   value,
   colors,
   onChange,
+  hasChildren,
 }: {
   parent: SaleCategory;
   subcategories: SaleCategory[];
   value: string | null;
   colors: ReadonlyMap<string, string>;
   onChange(id: string | null): void;
+  /** M11: alt kategorisi olan çipe basınca bir seviye inilir (çipte ok). */
+  hasChildren?(id: string): boolean;
 }) {
   const ds = useDs();
   const ring = useFocusRing();
@@ -110,11 +178,13 @@ export function SubcategoryChips({
     <Box component="nav" aria-label={`${parent.name} alt kategorileri`} sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', pb: 1 }}>
       {chips.map((c) => {
         const active = c.id === value;
+        const deeper = !!c.id && !!hasChildren?.(c.id);
         return (
           <ButtonBase
             key={c.id ?? 'parent'}
             onClick={() => onChange(c.id)}
-            aria-pressed={active}
+            aria-pressed={deeper ? undefined : active}
+            aria-label={deeper ? `${c.name}, alt kategorileri aç` : undefined}
             sx={{
               flex: 'none',
               gap: 1,
@@ -131,9 +201,43 @@ export function SubcategoryChips({
           >
             <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: c.color }} />
             {c.name}
+            {deeper && <ChevronRightIcon aria-hidden sx={{ fontSize: 18, ml: -0.5, color: ds.ink3 }} />}
           </ButtonBase>
         );
       })}
+    </Box>
+  );
+}
+
+/** M11: derin kategoride kırıntı yolu ve "Geri" (dokunmatik için 44 px hedefler). */
+export function CategoryTrail({ path, onPick, onBack }: { path: SaleCategory[]; onPick(id: string): void; onBack(): void }) {
+  const ds = useDs();
+  const ring = useFocusRing();
+  const { t } = useLanguage();
+  return (
+    <Box component="nav" aria-label={t('Kategori yolu', 'Category path')} sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, pb: 0.75 }}>
+      <Button onClick={onBack} startIcon={<ChevronLeftIcon />} color="inherit" sx={{ flex: 'none', minHeight: 44, minWidth: 44, fontWeight: 600 }} aria-label={t('Geri: üst kategori', 'Back: parent category')}>
+        {t('Geri', 'Back')}
+      </Button>
+      <Box component="ol" sx={{ display: 'flex', alignItems: 'center', gap: 0.25, m: 0, p: 0, listStyle: 'none', overflowX: 'auto', minWidth: 0, scrollbarWidth: 'none' }}>
+        {path.map((c, i) => {
+          const last = i === path.length - 1;
+          return (
+            <Box component="li" key={c.id} sx={{ display: 'flex', alignItems: 'center', flex: 'none' }}>
+              {i > 0 && <ChevronRightIcon aria-hidden sx={{ fontSize: 16, color: ds.ink3 }} />}
+              {last ? (
+                <Box component="span" aria-current="location" sx={{ px: 1, fontSize: 14, whiteSpace: 'nowrap', fontWeight: 700, color: ds.ink }}>
+                  {c.name}
+                </Box>
+              ) : (
+                <ButtonBase onClick={() => onPick(c.id)} sx={{ minHeight: 44, px: 1, borderRadius: '8px', fontSize: 14, whiteSpace: 'nowrap', fontWeight: 500, color: ds.ink2, ...ring }}>
+                  {c.name}
+                </ButtonBase>
+              )}
+            </Box>
+          );
+        })}
+      </Box>
     </Box>
   );
 }
@@ -167,11 +271,14 @@ export function CategoryRail({
   colors,
   value,
   onChange,
+  favorites = false,
 }: {
   categories: SaleCategory[];
   colors: ReadonlyMap<string, string>;
   value: string;
   onChange(id: string): void;
+  /** M33: favori ürün varsa kategori sekmelerinin başında "Favoriler". */
+  favorites?: boolean;
 }) {
   const ds = useDs();
   const ring = useFocusRing();
@@ -196,7 +303,7 @@ export function CategoryRail({
     observer.observe(node);
     for (const child of node.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [categories, t]);
+  }, [categories, t, favorites]);
   useLayoutEffect(() => {
     rail.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
   }, [value, arrows.show]);
@@ -204,7 +311,11 @@ export function CategoryRail({
     const node = rail.current;
     if (node) node.scrollBy({ left: direction * Math.max(80, node.clientWidth - 68) });
   };
-  const all = [{ id: ALL, name: t('Tümü', 'All'), color: null }, ...categories];
+  const all = [
+    { id: ALL, name: t('Tümü', 'All'), color: null },
+    ...(favorites ? [{ id: FAVORITES, name: t('Favoriler', 'Favourites'), color: null }] : []),
+    ...categories,
+  ];
   return (
     <Box component="nav" aria-label="Kategoriler" sx={{ bgcolor: ds.bg, py: 0.75, minHeight: 0, display: 'flex', alignItems: 'center' }}>
       <Box ref={rail} onScroll={measure} sx={{ minWidth: 0, flex: 1, display: 'flex', gap: 1, px: 1, overflowX: 'auto', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
@@ -325,7 +436,9 @@ const ProductGrid = memo(function ProductGrid({
         const isSet = item.kind === 'SET';
         const hasOptions = !isSet && (item.groupIds?.length ?? 0) > 0;
         const kg = item.saleUnit === 'KG';
-        const kindText = isSet ? ', menü' : hasOptions ? ', seçenekli' : kg ? ', kilogramla, miktar sorulur' : '';
+        // M26: konaklama gecelik fiyatla satılır (miktar tam gece).
+        const night = item.saleUnit === 'LODGING';
+        const kindText = isSet ? ', menü' : hasOptions ? ', seçenekli' : kg ? ', kilogramla, miktar sorulur' : night ? ', gecelik' : '';
         const soldOut = !!item.soldOut;
         const remaining = item.remaining;
         const lowStock = remaining !== undefined && remaining <= 3;
@@ -375,7 +488,7 @@ const ProductGrid = memo(function ProductGrid({
                   : undefined
               }
               disabled={readOnly || soldOut}
-              aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${daily ? ', ' + daily : ''}${soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}` : ''}`}
+              aria-label={`${item.name}, ${fmtMoney(item.price)}${kg ? ' / kg' : ''}${kindText}${daily ? ', ' + daily : ''}${soldOut ? ', tükendi' : item.remaining ? `, ${item.remaining.toLocaleString('tr-TR')} ${kg ? 'kg' : 'adet'} kaldı` : ''}${count ? `, adisyonda ${qtyText(count)}${night ? ' gece' : ''}` : ''}`}
               aria-haspopup={!readOnly && !soldOut && (isSet || hasOptions || kg) ? 'dialog' : undefined}
               sx={{
                 position: 'relative',
@@ -434,9 +547,9 @@ const ProductGrid = memo(function ProductGrid({
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5, flexWrap: 'wrap', minWidth: 0, px: 1.25, pb: 1, pt: 0.5, pr: detail ? 5.5 : 1.25 }}>
                 <Typography sx={{ ...displayNumberSx, fontSize: 18, lineHeight: 1.25, overflowWrap: 'anywhere', minWidth: 0 }}>
                   {fmtMoney(item.price)}
-                  {kg && (
+                  {(kg || night) && (
                     <Box component="span" sx={{ fontSize: 13, fontWeight: 600, color: ds.ink3, ml: 0.25 }}>
-                      /kg
+                      {kg ? '/kg' : '/gece'}
                     </Box>
                   )}
                 </Typography>
@@ -557,8 +670,18 @@ export function CatalogPane({
     }
   };
 
-  const parent = !query && nav && category && category !== ALL ? nav.roots.find((c) => c.id === category) : undefined;
-  const subs = parent ? (nav!.children.get(parent.id) ?? []) : [];
+  // M11: gezinme seviyesi. Alt kategorisi olan seçim o seviyeye iner; yaprak
+  // seçimde kardeşleri gösterilir. İki seviyeli menüde seviye hep köktür.
+  const root = !query && nav && category && category !== ALL && category !== FAVORITES ? nav.roots.find((c) => c.id === category) : undefined;
+  const kids = (id: string) => nav?.children.get(id) ?? [];
+  const pathToSub = root && sub ? navPath(nav!, sub) : [];
+  const subInTree = !!root && !!sub && (nav!.byId ? pathToSub[0]?.id === root.id : true);
+  const levelId = !root ? undefined : !subInTree ? root.id : kids(sub!).length ? sub! : (nav!.parents?.get(sub!) ?? root.id);
+  const parent = levelId ? (levelId === root!.id ? root : nav!.byId?.get(levelId)) : undefined;
+  const subs = parent ? kids(parent.id) : [];
+  const chipValue = !subInTree || sub === levelId ? null : sub!;
+  const pick = (id: string | null) => onSub?.(id === null || id === root?.id ? null : id);
+  const trail = parent && root && parent.id !== root.id ? navPath(nav!, parent.id) : [];
   const emptyText = t('Bu kategoride ürün yok.', 'No products in this category.');
 
   const body = (
@@ -637,9 +760,19 @@ export function CatalogPane({
         </Box>
       )}
       </Box>
-      {parent && subs.length > 0 && onSub && (
+      {parent && onSub && (trail.length > 0 || subs.length > 0) && (
         <Box sx={{ px: 1.5 }}>
-          <SubcategoryChips parent={parent} subcategories={subs} value={sub ?? null} colors={nav!.colors} onChange={onSub} />
+          {trail.length > 0 && <CategoryTrail path={trail} onPick={pick} onBack={() => pick(nav!.parents?.get(parent.id) ?? null)} />}
+          {subs.length > 0 && (
+            <SubcategoryChips
+              parent={parent}
+              subcategories={subs}
+              value={chipValue}
+              colors={nav!.colors}
+              onChange={(id) => pick(id ?? parent.id)}
+              hasChildren={(id) => kids(id).length > 0}
+            />
+          )}
         </Box>
       )}
       <Box ref={products} sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 1.5, pb: 1.5 }}>{body}</Box>

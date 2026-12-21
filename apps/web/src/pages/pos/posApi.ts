@@ -3,6 +3,8 @@
  * cihaz anahtarı `Authorization: Bearer ipt_...`, personel oturumu
  * `X-Pos-Session` başlığıyla gider.
  */
+import type { CorporateLookup } from './payment/CorporateCode';
+import type { StockOutReason } from '../../lib/stockOutReasons';
 import type { PrintKit } from './offline/localPrint';
 import { API_BASE } from '../../config';
 import type { RequestList } from './approvals';
@@ -117,6 +119,8 @@ export function createPosApi(deps: PosApiDeps) {
     listTickets: (view: 'OPEN' | 'RECENT') => api.get<Ticket[]>(`/pos/tickets?view=${view}`, staff()),
     getTicket: (id: string) => api.get<Ticket>(`/pos/tickets/${encodeURIComponent(id)}`, staff()),
     command: (id: string, body: CommandBody) => api.post<TicketResult>(`/pos/tickets/${encodeURIComponent(id)}/commands`, body, staff()),
+    /** k-mobil: uygulama hediyesinin teslim kodu (ürün ikram olarak eklenir). */
+    mobileGift: (id: string, code: string) => api.post<{ productName: string; memberName: string; lineId: string; ticket: Ticket }>(`/pos/tickets/${encodeURIComponent(id)}/mobile-gift`, { code }, staff()),
     /** Kesikte kasanın kendi basabilmesi için yazıcılar, yönlendirme ve şablonlar. */
     printKit: () => api.get<PrintKit>('/pos/print/kit', staff()),
     // ---- POS-10a: çevrimdışı ----
@@ -155,8 +159,8 @@ export function createPosApi(deps: PosApiDeps) {
     unlock: (id: string) => api.post<{ ticket: Ticket; released: boolean }>(`/pos/tickets/${encodeURIComponent(id)}/unlock`, {}, staff()),
     cleanTable: (tableId: string) => api.post<{ ok: true }>(`/pos/tables/${encodeURIComponent(tableId)}/clean`, {}, staff()),
     stockOuts: () => api.get<StockOutRow[]>('/pos/stock-outs', staff()),
-    setStockOut: (target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null) =>
-      api.put<{ ok: true; out: boolean; name: string; remaining: number | null }>('/pos/stock-outs', { ...target, out, ...(remaining !== undefined ? { remaining } : {}) }, staff()),
+    setStockOut: (target: { menuItemId: string } | { optionId: string }, out: boolean, remaining?: number | null, reason?: StockOutReason | null) =>
+      api.put<{ ok: true; out: boolean; name: string; remaining: number | null }>('/pos/stock-outs', { ...target, out, ...(remaining !== undefined ? { remaining } : {}), ...(reason !== undefined ? { reason } : {}) }, staff()),
     // ---- D1a ----
     /** Personel oturumunu sunucuda bitirir (verilen jetonla; o anki oturumdan bağımsız). */
     endSession: (sessionToken: string) => api.delete<{ ok: true; ended: boolean }>('/pos/session', undefined, { ...NO_ACCOUNT, headers: { 'X-Pos-Session': sessionToken } }),
@@ -174,6 +178,8 @@ export function createPosApi(deps: PosApiDeps) {
     checkPayment: (ticketId: string, paymentId: string) => api.post<TicketResult | Ticket>(`/pos/tickets/${encodeURIComponent(ticketId)}/payments/${encodeURIComponent(paymentId)}/check`, {}, staff()),
     cancelPayment: (ticketId: string, paymentId: string) => api.post<TicketResult | Ticket>(`/pos/tickets/${encodeURIComponent(ticketId)}/payments/${encodeURIComponent(paymentId)}/cancel`, {}, staff()),
     pendingPayments: () => api.get<unknown>('/pos/payments/pending', staff()),
+    /** Anlaşmalı şirket çalışanı: kod gövdede (URL'de değil). */
+    corporateLookup: (body: { code: string; ticketId?: string; amount?: number }) => api.post<CorporateLookup>('/pos/corporate/lookup', body, staff()),
     pickAccounts: (q: string) => api.get<unknown>(`/pos/accounts/pick?q=${encodeURIComponent(q)}`, staff()),
     accounts: (q: string, initial = '') => api.get<unknown>(`/pos/accounts?q=${encodeURIComponent(q)}${initial ? '&initial=' + encodeURIComponent(initial) : ''}`, staff()),
     account: (id: string) => api.get<unknown>(`/pos/accounts/${encodeURIComponent(id)}`, staff()),
@@ -218,6 +224,8 @@ export interface StockOutRow {
   menuItemId: string | null;
   optionId: string | null;
   name: string;
+  /** P1: kapatma sebebi (boş: sebepsiz). */
+  reason?: StockOutReason | null;
   setByName: string;
   createdAt: string;
 }

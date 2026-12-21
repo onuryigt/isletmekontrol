@@ -88,6 +88,20 @@ export async function markEmailVerified(userId: string, verified = true) {
 }
 
 /**
+ * Hesabın işletme türünü doğrudan yazar (franchise ve şube ayarı testleri
+ * için). Müşteri ve platform geçiş kuralları business-model.e2e-spec.ts'te.
+ */
+export async function setBusinessModel(accountId: string, model: 'SINGLE' | 'MULTI_BRANCH' | 'FRANCHISE') {
+  const db = new Client({ connectionString: testEnv().ownerUrl });
+  await db.connect();
+  try {
+    await db.query(`UPDATE accounts SET business_model = $2::"AccountBusinessModel" WHERE id = $1`, [accountId, model]);
+  } finally {
+    await db.end();
+  }
+}
+
+/**
  * Kayıt olur. Testlerin çoğu davet, abonelik gibi doğrulanmış e-posta
  * isteyen işler yaptığı için e-posta doğrulanmış sayılır; doğrulama
  * akışını deneyen testler `{ verified: false }` verir.

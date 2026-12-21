@@ -67,14 +67,15 @@ import {
   useUrlParam,
   useUrlRange,
 } from './common';
+import { t as translate, tx } from '../../../i18n';
 
 const TABS = [
-  { key: '', label: 'Tümü' },
-  { key: 'OPEN', label: 'Açık' },
-  { key: 'OVERDUE', label: 'Geciken' },
-  { key: 'COMPLETED', label: 'Tamamlanan' },
-  { key: 'CANCELLED', label: 'İptal edilen' },
-  { key: 'arsiv', label: 'Arşiv' },
+  { key: '', label: tx('Tümü') },
+  { key: 'OPEN', label: tx('Açık') },
+  { key: 'OVERDUE', label: tx('Geciken') },
+  { key: 'COMPLETED', label: tx('Tamamlanan') },
+  { key: 'CANCELLED', label: tx('İptal edilen') },
+  { key: 'arsiv', label: tx('Arşiv') },
 ] as const;
 
 const SORT_KEYS = ['day', 'branch', 'form', 'auditor', 'score', 'failed'] as const;
@@ -100,9 +101,9 @@ export function NewInspectionDialog({ meta, onClose }: { meta: InspectionMeta; o
   const effectiveMode = canPlan ? mode : 'start';
 
   const submit = () => {
-    if (!branchId) return setError('Şubeyi seçin.');
-    if (!formId) return setError('Formu seçin.');
-    if (effectiveMode === 'plan' && !plannedDay) return setError('Denetim gününü seçin.');
+    if (!branchId) return setError(translate('Şubeyi seçin.'));
+    if (!formId) return setError(translate('Formu seçin.'));
+    if (effectiveMode === 'plan' && !plannedDay) return setError(translate('Denetim gününü seçin.'));
     setError(null);
     const body = effectiveMode === 'start' ? { branchId, formId, start: true } : { branchId, formId, plannedDay, dueTime: dueTime || undefined, auditorId: auditorId || null };
     create.mutate(body, { onSuccess: (r) => (effectiveMode === 'start' ? navigate(inspectionPath(r.id)) : onClose()) });
@@ -110,35 +111,35 @@ export function NewInspectionDialog({ meta, onClose }: { meta: InspectionMeta; o
 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Yeni denetim</DialogTitle>
+      <DialogTitle>{translate('Yeni denetim')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
           <BranchPicker branches={branches} value={branchId} onChange={setBranchId} required fullWidth />
-          <TextField select size="small" label="Form" value={usable.some((f) => f.id === formId) ? formId : ''} onChange={(e) => setFormId(e.target.value)} required fullWidth helperText={forms.data && usable.length === 0 ? 'Bu şubede kullanılabilen form yok. Önce Formlar bölümünde form kurun.' : undefined}>
+          <TextField select size="small" label={translate('Form')} value={usable.some((f) => f.id === formId) ? formId : ''} onChange={(e) => setFormId(e.target.value)} required fullWidth helperText={forms.data && usable.length === 0 ? translate('Bu şubede kullanılabilen form yok. Önce Formlar bölümünde form kurun.') : undefined}>
             {usable.map((f) => (
               <MenuItem key={f.id} value={f.id}>
-                {f.name} · {f.questionCount} soru · eşik %{f.passPct}
+                {f.name} · {translate('{n} soru · eşik %{oran}', { n: f.questionCount, oran: f.passPct })}
               </MenuItem>
             ))}
           </TextField>
           {canPlan && (
-            <ToggleButtonGroup exclusive size="small" value={mode} onChange={(_, v: 'start' | 'plan' | null) => v && setMode(v)} aria-label="Denetim zamanı">
-              <ToggleButton value="start">Şimdi başlat</ToggleButton>
-              <ToggleButton value="plan">İleri güne planla</ToggleButton>
+            <ToggleButtonGroup exclusive size="small" value={mode} onChange={(_, v: 'start' | 'plan' | null) => v && setMode(v)} aria-label={translate('Denetim zamanı')}>
+              <ToggleButton value="start">{translate('Şimdi başlat')}</ToggleButton>
+              <ToggleButton value="plan">{translate('İleri güne planla')}</ToggleButton>
             </ToggleButtonGroup>
           )}
           {effectiveMode === 'start' ? (
             <Typography variant="body2" color="text.secondary">
-              Denetim bugün için açılır ve sizin adınıza başlar; soruları hemen yanıtlayabilirsiniz.
+              {translate('Denetim bugün için açılır ve sizin adınıza başlar; soruları hemen yanıtlayabilirsiniz.')}
             </Typography>
           ) : (
             <>
               <Stack direction="row" spacing={1.5}>
-                <DayField label="Denetim günü" value={plannedDay} onChange={setPlannedDay} min={todayKey()} required fullWidth />
-                <TextField size="small" type="time" label="Bitiş saati" value={dueTime} onChange={(e) => setDueTime(e.target.value)} fullWidth slotProps={{ inputLabel: { shrink: true } }} />
+                <DayField label={translate('Denetim günü')} value={plannedDay} onChange={setPlannedDay} min={todayKey()} required fullWidth />
+                <TextField size="small" type="time" label={translate('Bitiş saati')} value={dueTime} onChange={(e) => setDueTime(e.target.value)} fullWidth slotProps={{ inputLabel: { shrink: true } }} />
               </Stack>
-              <TextField select size="small" label="Denetçi" value={auditorId} onChange={(e) => setAuditorId(e.target.value)} fullWidth helperText="Boş bırakılırsa şubede denetim yapabilen herkes başlatabilir.">
-                <MenuItem value="">Atanmadı</MenuItem>
+              <TextField select size="small" label={translate('Denetçi')} value={auditorId} onChange={(e) => setAuditorId(e.target.value)} fullWidth helperText={translate('Boş bırakılırsa şubede denetim yapabilen herkes başlatabilir.')}>
+                <MenuItem value="">{translate('Atanmadı')}</MenuItem>
                 {(auditors.data ?? []).map((a) => (
                   <MenuItem key={a.id} value={a.id}>
                     {a.name} · {a.roleName}
@@ -152,9 +153,9 @@ export function NewInspectionDialog({ meta, onClose }: { meta: InspectionMeta; o
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={create.isPending}>
-          {effectiveMode === 'start' ? 'Başlat' : 'Planla'}
+          {effectiveMode === 'start' ? translate('Başlat') : translate('Planla')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -214,40 +215,40 @@ export function InspectionsPage() {
   return (
     <>
       <PageHeader
-        title="Operasyon denetimi"
-        subtitle="Ağırlıklı sorularla tarihli şube denetimleri: puan, kritik maddeler, düzeltici görevler ve şube karşılaştırması."
+        title={translate('Operasyon denetimi')}
+        subtitle={translate('Ağırlıklı sorularla tarihli şube denetimleri: puan, kritik maddeler, düzeltici görevler ve şube karşılaştırması.')}
         action={
           canCreate && (
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
-              Yeni denetim
+              {translate('Yeni denetim')}
             </Button>
           )
         }
       />
       <InspectionTabs meta={m} />
-      <Tabs value={TABS.some((t) => t.key === tab) ? tab : ''} onChange={(_, v: string) => setTab(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }} aria-label="Denetim durumu">
+      <Tabs value={TABS.some((t) => t.key === tab) ? tab : ''} onChange={(_, v: string) => setTab(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2 }} aria-label={translate('Denetim durumu')}>
         {TABS.map((t) => (
-          <Tab key={t.key} value={t.key} label={t.key === 'OVERDUE' && data && !archived && tab !== 'OVERDUE' && data.totals.overdue ? `${t.label} (${data.totals.overdue})` : t.label} />
+          <Tab key={t.key} value={t.key} label={t.key === 'OVERDUE' && data && !archived && tab !== 'OVERDUE' && data.totals.overdue ? `${translate(t.label)} (${data.totals.overdue})` : translate(t.label)} />
         ))}
       </Tabs>
       <Filters>
-        <BranchPicker branches={m?.branches ?? []} value={branchId} onChange={setBranchId} allLabel="Bütün şubeler" />
-        <TextField select size="small" label="Form" value={(forms.data?.items ?? []).some((f) => f.id === formId) ? formId : ''} onChange={(e) => setFormId(e.target.value)} sx={{ minWidth: 180 }}>
-          <MenuItem value="">Bütün formlar</MenuItem>
+        <BranchPicker branches={m?.branches ?? []} value={branchId} onChange={setBranchId} allLabel={translate('Bütün şubeler')} />
+        <TextField select size="small" label={translate('Form')} value={(forms.data?.items ?? []).some((f) => f.id === formId) ? formId : ''} onChange={(e) => setFormId(e.target.value)} sx={{ minWidth: 180 }}>
+          <MenuItem value="">{translate('Bütün formlar')}</MenuItem>
           {(forms.data?.items ?? []).map((f) => (
             <MenuItem key={f.id} value={f.id}>
               {f.name}
-              {f.archived ? ' (arşivli)' : ''}
+              {f.archived ? ` ${translate('(arşivli)')}` : ''}
             </MenuItem>
           ))}
         </TextField>
-        <TextField select size="small" label="Sonuç" value={result} onChange={(e) => setResult(e.target.value)} sx={{ minWidth: 150 }}>
-          <MenuItem value="">Bütün sonuçlar</MenuItem>
-          <MenuItem value="passed">Geçen</MenuItem>
-          <MenuItem value="failed">Kalan</MenuItem>
-          <MenuItem value="critical">Kritik uygunsuzluklu</MenuItem>
+        <TextField select size="small" label={translate('Sonuç')} value={result} onChange={(e) => setResult(e.target.value)} sx={{ minWidth: 150 }}>
+          <MenuItem value="">{translate('Bütün sonuçlar')}</MenuItem>
+          <MenuItem value="passed">{translate('Geçen')}</MenuItem>
+          <MenuItem value="failed">{translate('Kalan|denetim')}</MenuItem>
+          <MenuItem value="critical">{translate('Kritik uygunsuzluklu')}</MenuItem>
         </TextField>
-        <SearchField value={q} onChange={setQ} placeholder="Form, şube ya da not" />
+        <SearchField value={q} onChange={setQ} placeholder={translate('Form, şube ya da not')} />
         {!openTab && <RangeFields range={range} onRange={setRange} today={today} />}
       </Filters>
       {rangeError && !openTab && (
@@ -262,41 +263,41 @@ export function InspectionsPage() {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 2 }}>
-              <StatTile label="Denetim" value={data.totals.count} note={`${data.totals.completed} tamamlandı`} />
+              <StatTile label={translate('Denetim')} value={data.totals.count} note={translate('{completed} tamamlandı', { completed: data.totals.completed })} />
             </Grid>
             <Grid size={{ xs: 6, md: 2 }}>
-              <StatTile label="Ortalama puan" value={pctText(data.totals.avgPct)} note="Tamamlananlar" />
+              <StatTile label={translate('Ortalama puan')} value={pctText(data.totals.avgPct)} note={translate('Tamamlananlar')} />
             </Grid>
             <Grid size={{ xs: 6, md: 2 }}>
-              <StatTile label="Geçme oranı" value={pctText(data.totals.passRate)} note={`${data.totals.failed} denetim kaldı`} />
+              <StatTile label={translate('Geçme oranı')} value={pctText(data.totals.passRate)} note={translate('{failed} denetim kaldı', { failed: data.totals.failed })} />
             </Grid>
             <Grid size={{ xs: 6, md: 2 }}>
-              <StatTile label="Kritik uygunsuzluk" value={data.totals.criticalFails} note="Denetim sayısı" trend={data.totals.criticalFails ? 'bad' : 'neutral'} />
+              <StatTile label={translate('Kritik uygunsuzluk')} value={data.totals.criticalFails} note={translate('Denetim sayısı')} trend={data.totals.criticalFails ? 'bad' : 'neutral'} />
             </Grid>
             <Grid size={{ xs: 6, md: 2 }}>
-              <StatTile label="Açık / geciken" value={`${data.totals.open} / ${data.totals.overdue}`} note="Planlı ya da süren" />
+              <StatTile label={translate('Açık / geciken')} value={`${data.totals.open} / ${data.totals.overdue}`} note={translate('Planlı ya da süren')} />
             </Grid>
             <Grid size={{ xs: 6, md: 2 }}>
-              <StatTile label="Açık düzeltici görev" value={data.totals.openTasks} note="Tamamlananlardan" />
+              <StatTile label={translate('Açık düzeltici görev')} value={data.totals.openTasks} note={translate('Tamamlananlardan')} />
             </Grid>
           </Grid>
 
           <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }} flexWrap="wrap" useFlexGap spacing={1}>
             <Typography variant="body2" color="text.secondary">
-              {openTab ? 'Bütün günler' : `${fmtDate(range.from)} – ${fmtDate(range.to)}`} · {data.count} denetim
+              {openTab ? translate('Bütün günler') : `${fmtDate(range.from)} – ${fmtDate(range.to)}`} · {translate('{n} denetim', { n: data.count })}
             </Typography>
             <ExportButtons path={`/inspections/export${inspectionQs(filter)}`} name="denetimler" disabled={data.count === 0} />
           </Stack>
           {data.items.length === 0 ? (
             <EmptyState
-              title={filtered ? 'Süzgeçlere uyan denetim yok' : archived ? 'Arşivde denetim yok' : 'Bu görünümde denetim yok'}
-              text={canCreate && !filtered && !archived ? 'Bir form seçip denetimi hemen başlatın ya da ileri bir güne planlayın. Düzenli denetimler için Plan bölümünden zamanlama kurun.' : 'Süzgeçleri, sekmeyi ya da tarih aralığını değiştirin.'}
+              title={filtered ? translate('Süzgeçlere uyan denetim yok') : archived ? translate('Arşivde denetim yok') : translate('Bu görünümde denetim yok')}
+              text={canCreate && !filtered && !archived ? translate('Bir form seçip denetimi hemen başlatın ya da ileri bir güne planlayın. Düzenli denetimler için Plan bölümünden zamanlama kurun.') : translate('Süzgeçleri, sekmeyi ya da tarih aralığını değiştirin.')}
               action={
                 canCreate &&
                 !filtered &&
                 !archived && (
                   <Button variant="contained" onClick={() => setAdding(true)}>
-                    Yeni denetim
+                    {translate('Yeni denetim')}
                   </Button>
                 )
               }
@@ -304,30 +305,30 @@ export function InspectionsPage() {
           ) : (
             <>
               <TableContainer component={Card}>
-                <Table size="small" aria-label="Denetimler">
+                <Table size="small" aria-label={translate('Denetimler')}>
                   <TableHead>
                     <TableRow>
                       <SortCell id="day" sort={sort} onSort={toggleSort}>
-                        Gün
+                        {translate('Gün')}
                       </SortCell>
                       <SortCell id="branch" sort={sort} onSort={toggleSort}>
-                        Şube
+                        {translate('Şube')}
                       </SortCell>
                       <SortCell id="form" sort={sort} onSort={toggleSort}>
-                        Form
+                        {translate('Form')}
                       </SortCell>
                       <SortCell id="auditor" sort={sort} onSort={toggleSort} sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                        Denetçi
+                        {translate('Denetçi')}
                       </SortCell>
-                      <TableCell>Durum</TableCell>
+                      <TableCell>{translate('Durum')}</TableCell>
                       <SortCell id="score" sort={sort} onSort={toggleSort} align="right">
-                        Puan
+                        {translate('Puan|skor')}
                       </SortCell>
                       <SortCell id="failed" sort={sort} onSort={toggleSort} align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                        Uygunsuz
+                        {translate('Uygunsuz')}
                       </SortCell>
                       <TableCell align="right" sx={{ display: { xs: 'none', lg: 'table-cell' } }}>
-                        Görev
+                        {translate('Görev')}
                       </TableCell>
                     </TableRow>
                   </TableHead>
@@ -337,7 +338,7 @@ export function InspectionsPage() {
                         <TableCell sx={{ whiteSpace: 'nowrap' }}>
                           {fmtDate(r.plannedDay)}
                           <Typography variant="caption" color="text.secondary" display="block">
-                            {r.completedAt ? `Bitti ${fmtDateTime(r.completedAt)}` : r.dueAt ? `Son ${fmtDateTime(r.dueAt)}` : r.scheduled ? 'Zamanlanmış' : ''}
+                            {r.completedAt ? translate('Bitti {tarih}', { tarih: fmtDateTime(r.completedAt) }) : r.dueAt ? translate('Son {tarih}', { tarih: fmtDateTime(r.dueAt) }) : r.scheduled ? translate('Zamanlanmış') : ''}
                           </Typography>
                         </TableCell>
                         <TableCell>{r.branchName}</TableCell>
@@ -345,22 +346,22 @@ export function InspectionsPage() {
                           {r.formName}
                           {r.status !== 'COMPLETED' && r.status !== 'CANCELLED' && (
                             <Typography variant="caption" color="text.secondary" display="block">
-                              {r.answeredCount} / {r.questionCount} yanıt
+                              {translate('{yanitlanan} / {toplam} yanıt', { yanitlanan: r.answeredCount, toplam: r.questionCount })}
                             </Typography>
                           )}
                         </TableCell>
-                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{r.completedByName ?? r.auditorName ?? 'Atanmadı'}</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{r.completedByName ?? r.auditorName ?? translate('Atanmadı')}</TableCell>
                         <TableCell>
                           <ResultBadge row={r} />
                         </TableCell>
                         <TableCell align="right" sx={numCell}>
-                          {r.status === 'COMPLETED' ? pctText(r.scorePct) : r.status === 'IN_PROGRESS' ? <Typography variant="caption">{pctText(r.scorePct)} (anlık)</Typography> : '–'}
+                          {r.status === 'COMPLETED' ? pctText(r.scorePct) : r.status === 'IN_PROGRESS' ? <Typography variant="caption">{translate('{puan} (anlık)', { puan: pctText(r.scorePct) })}</Typography> : '–'}
                         </TableCell>
                         <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', sm: 'table-cell' } }}>
                           {r.status === 'COMPLETED' ? `${r.failedCount}${r.criticalFailed ? ` (${r.criticalFailed} kritik)` : ''}` : '–'}
                         </TableCell>
                         <TableCell align="right" sx={{ ...numCell, display: { xs: 'none', lg: 'table-cell' } }}>
-                          {r.taskCount ? `${r.openTaskCount} açık / ${r.taskCount}` : '–'}
+                          {r.taskCount ? translate('{openTaskCount} açık / {taskCount}', { openTaskCount: r.openTaskCount, taskCount: r.taskCount }) : '–'}
                         </TableCell>
                       </TableRow>
                     ))}

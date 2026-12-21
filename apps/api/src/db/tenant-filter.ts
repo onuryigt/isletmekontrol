@@ -152,6 +152,13 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   LedgerInvoice: 'accountId',
   LedgerInvoiceLine: 'accountId',
   LedgerAllocation: 'accountId',
+  // cari2 (B): cari ilişkileri.
+  LedgerPaymentPlan: 'accountId',
+  LedgerPaymentPlanInstallment: 'accountId',
+  LedgerPaymentPromise: 'accountId',
+  LedgerStatementRound: 'accountId',
+  LedgerStatementLetter: 'accountId',
+  LedgerInvoiceDispute: 'accountId',
   StockUnit: 'accountId',
   StockWarehouse: 'accountId',
   StockCategory: 'accountId',
@@ -175,6 +182,48 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   StockCountLine: 'accountId',
   StockTransfer: 'accountId',
   StockTransferLine: 'accountId',
+  StockLot: 'accountId',
+  StockLotAllocation: 'accountId',
+  StockRecall: 'accountId',
+  // Kardo üstünlük turu: fiyat versiyonları, kendi yapay zekâ anahtarı, vardiya taslağı.
+  PosPriceVersion: 'accountId',
+  PosPriceVersionItem: 'accountId',
+  AiOwnKey: 'accountId',
+  ShiftDraft: 'accountId',
+  AccountingPeriod: 'accountId',
+  AccountingAccountMap: 'accountId',
+  FixedAsset: 'accountId',
+  FixedAssetAssignment: 'accountId',
+  // Üretim (ikinci tur).
+  StockRecipeCategory: 'accountId',
+  StockRecipeVersion: 'accountId',
+  ProductionLine: 'accountId',
+  ProductionPlan: 'accountId',
+  ProductionPlanItem: 'accountId',
+  ProductionWorkOrder: 'accountId',
+  ProductionWorkOrderEvent: 'accountId',
+  StockRecipeStep: 'accountId',
+  ProductionWorkOrderStep: 'accountId',
+  // Kardo üstünlük turu (sevkiyat): teslim farkı fotoğrafı ve ürün talepleri.
+  StockTransferPhoto: 'accountId',
+  StockProductRequest: 'accountId',
+  StockProductRequestLine: 'accountId',
+  StockProductRequestShipment: 'accountId',
+  // İkinci tur (stok2)
+  StockRecallDocument: 'accountId',
+  StockRecallCount: 'accountId',
+  StockBranchLevel: 'accountId',
+  // Satın alma (ikinci tur)
+  PurchaseSettings: 'accountId',
+  SupplierDeliverySchedule: 'accountId',
+  PurchaseRequest: 'accountId',
+  PurchaseRequestLine: 'accountId',
+  PurchaseOrder: 'accountId',
+  PurchaseOrderLine: 'accountId',
+  PurchaseReceipt: 'accountId',
+  PurchaseReceiptLine: 'accountId',
+  PurchaseInvoiceMatch: 'accountId',
+  PurchaseInvoiceStockGuard: 'accountId',
   // 53. aşama
   WeeklySummarySend: 'accountId',
   // 54. aşama: kişiye özel izin istisnası, destek talepleri, çalışma saatleri, İK karnesi ayarı.
@@ -182,6 +231,9 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   SupportTicket: 'accountId',
   SupportMessage: 'accountId',
   SupportAttachment: 'accountId',
+  HqConversation: 'accountId',
+  HqMessage: 'accountId',
+  ProductFeedback: 'accountId',
   BranchWorkingHours: 'accountId',
   HrScoreSettings: 'accountId',
   EInvoiceSettings: 'accountId',
@@ -193,6 +245,8 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   LoyaltyTransaction: 'accountId',
   LoyaltyRedeemCode: 'accountId',
   PosLoyaltyEmailConsent: 'accountId',
+  LoyaltyAdjustRequest: 'accountId',
+  LoyaltyFraudReview: 'accountId',
   // 51. aşama: rehber ilerlemesi ve sürüm notu okundu işareti (sürüm notunun kendisi platformundur).
   GuideProgress: 'accountId',
   ReleaseNoteRead: 'accountId',
@@ -203,6 +257,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   AiMessage: 'accountId',
   AiConnection: 'accountId',
   AiConnectionCall: 'accountId',
+  AiWriteAction: 'accountId',
   PlanningLimit: 'accountId',
   ShiftSuggestionRun: 'accountId',
   // POS-1: satış ekranı (docs/pos-1.md).
@@ -220,6 +275,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosTicketLine: 'accountId',
   PosTicketPayment: 'accountId',
   PosTicketEvent: 'accountId',
+  PosTicketReview: 'accountId',
   // POS-2: seçenek, porsiyon, set menü, hazır not (docs/pos-2.md).
   PosOptionGroup: 'accountId',
   PosOption: 'accountId',
@@ -299,11 +355,125 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosQrRequest: 'accountId',
   PosQrVisit: 'accountId',
   PosQrFeedback: 'accountId',
+  // qr2: özel geri bildirim formları.
+  PosQrFeedbackForm: 'accountId',
+  PosQrFeedbackQuestion: 'accountId',
+  PosQrFeedbackAnswer: 'accountId',
+  PosComplaint: 'accountId',
+  PosComplaintEvent: 'accountId',
+  // qr2: şikâyet ayarları, şablonlar, ekler
+  PosComplaintSettings: 'accountId',
+  PosComplaintTemplate: 'accountId',
+  PosComplaintAttachment: 'accountId',
+  // qr2: QR menü görünümleri ve özel menü adresi
+  PosQrMenuView: 'accountId',
+  PosQrMenuSlug: 'accountId',
   PosServiceCall: 'accountId',
   PosCallerDevice: 'accountId',
   // POS-10a: çevrimdışı kuyruğun eşitleme raporları (docs/pos-cevrimdisi.md).
   PosSyncReport: 'accountId',
   PosCashDiff: 'accountId',
+  // rapor3: kişinin rapor kısayolları ve şube royalty oranları.
+  ReportShortcut: 'accountId',
+  BranchRoyaltyRate: 'accountId',
+  // Kapanış turu (k-ag): genel merkez ağ yönetimi.
+  NetworkRegion: 'accountId',
+  BranchFormat: 'accountId',
+  BranchProfile: 'accountId',
+  BranchStatusChange: 'accountId',
+  StoreOpeningProject: 'accountId',
+  StoreOpeningStep: 'accountId',
+  BranchDocument: 'accountId',
+  ProductLaunch: 'accountId',
+  ProductLaunchBranch: 'accountId',
+  NetworkTaskDispatch: 'accountId',
+  // s-rapor: paket platformu hakedişleri (elle girilir).
+  ChannelSettlement: 'accountId',
+  // u-rapor-satis: satış raporu eşikleri ve ödeme kesinti oranları.
+  SalesReportSettings: 'accountId',
+  // rapor3: arka plan rapor dosyaları ve e-postayla rapor aboneliği.
+  ReportFile: 'accountId',
+  ReportSubscription: 'accountId',
+  ReportDelivery: 'accountId',
+  // Kardo üstünlük turu 2 (banka): banka, çek/senet, vergi takvimi.
+  BankAccount: 'accountId',
+  BankStatementImport: 'accountId',
+  BankStatementLine: 'accountId',
+  KnownIban: 'accountId',
+  Cheque: 'accountId',
+  ChequeEvent: 'accountId',
+  TaxCalendarEntry: 'accountId',
+  // Anlaşmalı şirket / kurumsal yemek (cari hesap üstüne).
+  CorporateCompany: 'accountId',
+  CorporateEmployee: 'accountId',
+  CorporateMealUsage: 'accountId',
+  // Muhasebe programına aktarım (ayar, eşleme, günlük, adisyon başına kayıt).
+  PosAccountingSettings: 'accountId',
+  PosAccountingMapping: 'accountId',
+  PosAccountingRun: 'accountId',
+  PosAccountingTransfer: 'accountId',
+  // Kapanış turu (k-fatura): toplu fatura okuma.
+  InvoiceReadBatch: 'accountId',
+  InvoiceReadItem: 'accountId',
+  // Müşteri uygulaması (k-mobil).
+  MobileContent: 'accountId',
+  MobileMemberSession: 'accountId',
+  MobileLoginCode: 'accountId',
+  MobilePushKey: 'accountId',
+  MobilePushSubscription: 'accountId',
+  MobilePushCampaign: 'accountId',
+  MobilePushDelivery: 'accountId',
+  MobilePointGift: 'accountId',
+  MobilePayment: 'accountId',
+  MobileGiftProduct: 'accountId',
+  MobileGiftRedemption: 'accountId',
+  MobileRating: 'accountId',
+  MobileMemberProfile: 'accountId',
+  MobileAutoRule: 'accountId',
+  MobileAutoSend: 'accountId',
+  MobileOrder: 'accountId',
+  MobileBranchInfo: 'accountId',
+  MobileActivityDay: 'accountId',
+  MobileContentViewDay: 'accountId',
+  // Kapanış turu (k-egitim): eğitim modülü ve prim paylaşımı.
+  TrainingCourse: 'accountId',
+  TrainingLesson: 'accountId',
+  TrainingAudience: 'accountId',
+  TrainingQuestion: 'accountId',
+  TrainingProgress: 'accountId',
+  TrainingAttempt: 'accountId',
+  TrainingCertificate: 'accountId',
+  BonusShare: 'accountId',
+  BonusShareLine: 'accountId',
+  // k-merkez: merkez ofis carisi, ekstre onayı, ücret çizelgesi ve dönem faturası.
+  FranchiseLedgerEntry: 'accountId',
+  FranchiseStatementAck: 'accountId',
+  FranchiseFeeItem: 'accountId',
+  FranchiseFeeBill: 'accountId',
+  FranchiseOfficeSettings: 'accountId',
+  // Kapanış turu (k-egitim): yüz yüze oturum ve eğitim ihtiyacı.
+  TrainingSession: 'accountId',
+  TrainingSessionAttendee: 'accountId',
+  TrainingNeed: 'accountId',
+  // u-muhasebe: denetim eşikleri, KDV beyanname kilidi, vade hatırlatması.
+  FinanceControlSettings: 'accountId',
+  VatDeclarationLock: 'accountId',
+  LedgerDueReminder: 'accountId',
+  LedgerDueReminderSend: 'accountId',
+  // Üstünlük turu (u-rapor-isletme): aylık ciro bütçesi.
+  BranchRevenueBudget: 'accountId',
+  // Üstünlük turu (u-personel): günlük anket yanıtı.
+  InspectionSurveyResponse: 'accountId',
+  // Üstünlük turu (stok)
+  SupplierScoreAlert: 'accountId',
+  // u-merkez
+  BranchHolidayPolicy: 'accountId',
+  BranchSpecialDay: 'accountId',
+  PosAgentFault: 'accountId',
+  // k4-sadakat: üyeye doğum günü kutlaması kaydı.
+  LoyaltyBirthdaySend: 'accountId',
+  // k4-sadakat 6: mobil ödemede kısmi iade.
+  MobilePaymentRefund: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

@@ -12,10 +12,19 @@ import { LedgerSetupService } from './ledger-setup.service';
 import { LedgerController } from './ledger.controller';
 import { OtherPaymentsService } from './other-payments.service';
 import { PartiesService } from './parties.service';
+import { PartyImportController } from './party-import.controller';
+import { PartyRelationsController } from './party-relations/party-relations.controller';
+import { PartyRelationsService } from './party-relations/party-relations.service';
 import { RecurringCostsService } from './recurring.service';
+import { StatementLinkController, StatementMailController } from './party-relations/statement-mail.controller';
+import { StatementMailService } from './party-relations/statement-mail.service';
+import { FinanceControlsController } from './controls/controls.controller';
+import { DisputeMailService } from './party-relations/dispute-mail.service';
+import { DisputeLinkController, DisputeMailController } from './party-relations/statement-mail.controller';
+import { FinanceControlsService } from './controls/controls.service';
 
 /** Gider ve kasa (47. aşama), cari ve fatura (48. aşama): app.module.ts bunları tek satırla ekler. */
-export const FINANCE_CONTROLLERS = [FinanceController, LedgerController];
+export const FINANCE_CONTROLLERS = [FinanceController, LedgerController, PartyRelationsController, StatementMailController, StatementLinkController, PartyImportController, FinanceControlsController, DisputeMailController, DisputeLinkController];
 export const FINANCE_PROVIDERS = [
   FinanceDocumentStorage,
   FinanceSetupService,
@@ -30,4 +39,8 @@ export const FINANCE_PROVIDERS = [
   InvoiceEffects,
   InvoicesService,
   LedgerReportsService,
+  PartyRelationsService,
+  StatementMailService,
+  FinanceControlsService,
+  DisputeMailService,
 ];

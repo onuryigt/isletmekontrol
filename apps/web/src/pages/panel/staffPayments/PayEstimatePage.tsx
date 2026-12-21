@@ -59,14 +59,15 @@ import {
 import { ExportButtons } from '../finance/common';
 import { useUrlFilters, validId } from '../taskPages';
 import { PdfButton } from './StaffLedger';
+import { t as translate, tx } from '../../../i18n';
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MODES = Object.keys(OVERTIME_MODE_LABEL) as OvertimeMode[];
 const hours = (min: number) => (min ? fmtDuration(min) : '–');
 const money = (k: number) => (k ? fmtMoney(k) : '–');
-const STATUS_LABEL: Record<EstimateDay['status'], string> = { WORK: 'Çalıştı', LEAVE: 'İzinli', ABSENT: 'Devamsız', HOLIDAY: 'Resmi tatil', REST: 'Hafta tatili', NONE: '' };
-const WEEKDAY = ['', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
-const LEAVE_LABEL: Record<string, string> = { ANNUAL: 'yıllık izin', EXCUSE: 'mazeret izni', SICK: 'rapor', UNPAID: 'ücretsiz izin', OTHER: 'diğer izin' };
+const STATUS_LABEL: Record<EstimateDay['status'], string> = { WORK: tx('Çalıştı'), LEAVE: tx('İzinli'), ABSENT: tx('Devamsız'), HOLIDAY: tx('Resmi tatil'), REST: tx('Hafta tatili'), NONE: '' };
+const WEEKDAY = ['', tx('Pzt'), tx('Sal'), tx('Çar'), tx('Per'), tx('Cum'), tx('Cmt'), tx('Paz')];
+const LEAVE_LABEL: Record<string, string> = { ANNUAL: tx('yıllık izin'), EXCUSE: tx('mazeret izni'), SICK: tx('rapor'), UNPAID: tx('ücretsiz izin'), OTHER: tx('diğer izin') };
 
 function personFileName(name: string, month: string) {
   return `maas-dokumu_${name}_${month}`;
@@ -79,22 +80,22 @@ function PersonDrawer({ membershipId, q, onClose }: { membershipId: string; q: E
   const t = p?.totals;
   const lines: [string, number][] = t
     ? [
-        ['Taban', t.base],
-        ['Devamsızlık kesintisi', -t.absenceDeduction],
-        ['Ücretsiz izin kesintisi', -t.unpaidLeaveDeduction],
-        ['Fazla mesai', t.overtimePay],
-        ['Hafta tatilinde çalışma', t.restDayWorkPay],
-        ['Resmi tatilde çalışma', t.holidayWorkPay],
-        ['Ücretli izin', t.paidLeavePay],
-        ['Tatil günleri (saatlik)', t.paidHolidayPay],
+        [translate('Taban'), t.base],
+        [translate('Devamsızlık kesintisi'), -t.absenceDeduction],
+        [translate('Ücretsiz izin kesintisi'), -t.unpaidLeaveDeduction],
+        [translate('Fazla mesai'), t.overtimePay],
+        [translate('Hafta tatilinde çalışma'), t.restDayWorkPay],
+        [translate('Resmi tatilde çalışma'), t.holidayWorkPay],
+        [translate('Ücretli izin'), t.paidLeavePay],
+        [translate('Tatil günleri (saatlik)'), t.paidHolidayPay],
       ]
     : [];
   return (
     <Drawer anchor="right" open onClose={onClose} slotProps={{ paper: { sx: { width: { xs: '100%', md: 760 } } } }}>
-      <Box sx={{ p: 2.5 }} role="region" aria-label="Maaş dökümü">
+      <Box sx={{ p: 2.5 }} role="region" aria-label={translate('Maaş dökümü')}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-          <Typography variant="h6">{p ? p.personName : 'Maaş dökümü'}</Typography>
-          <IconButton onClick={onClose} aria-label="Kapat">
+          <Typography variant="h6">{p ? p.personName : translate('Maaş dökümü')}</Typography>
+          <IconButton onClick={onClose} aria-label={translate('Kapat')}>
             <CloseIcon />
           </IconButton>
         </Stack>
@@ -104,7 +105,7 @@ function PersonDrawer({ membershipId, q, onClose }: { membershipId: string; q: E
           <>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
               {fmtDate(d.from)} – {fmtDate(d.to)} · {d.business.name} ·{' '}
-              {p.rate ? `${p.rate.payType === 'MONTHLY' ? 'Aylık' : 'Saatlik'} ${fmtMoney(p.rate.amount)}${p.rate.payType === 'MONTHLY' ? ` (saat ${fmtMoney(p.rate.hourly)})` : ''}` : 'Ücret kaydı yok'}
+              {p.rate ? `${p.rate.payType === 'MONTHLY' ? translate('Aylık') : translate('Saatlik')} ${fmtMoney(p.rate.amount)}${p.rate.payType === 'MONTHLY' ? ` (${translate('saat {tutar}', { tutar: fmtMoney(p.rate.hourly) })})` : ''}` : translate('Ücret kaydı yok')}
             </Typography>
             {p.warnings.length > 0 && (
               <Alert severity="warning" sx={{ mb: 1.5 }}>
@@ -125,7 +126,7 @@ function PersonDrawer({ membershipId, q, onClose }: { membershipId: string; q: E
                 ))}
                 <Divider sx={{ my: 0.75 }} />
                 <Stack direction="row" justifyContent="space-between">
-                  <Typography fontWeight={600}>Tahmini toplam</Typography>
+                  <Typography fontWeight={600}>{translate('Tahmini toplam')}</Typography>
                   <Typography fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>
                     {fmtMoney(t.total)}
                   </Typography>
@@ -134,16 +135,16 @@ function PersonDrawer({ membershipId, q, onClose }: { membershipId: string; q: E
               <Grid size={{ xs: 12, sm: 5 }}>
                 {(
                   [
-                    ['Çalışılan gün', String(t.workedDays)],
-                    ['Net çalışma', hours(t.netMinutes)],
-                    ['Fazla mesai', hours(t.overtimeMinutes)],
-                    ['Onay bekleyen', hours(t.pendingOvertimeMinutes)],
-                    ['Devamsız', `${t.absentDays} gün`],
-                    ['Ücretsiz izin', `${t.unpaidLeaveDays} gün`],
-                    ['Ücretli izin', `${t.paidLeaveDays} gün`],
-                    ['Dönemde ödenen', fmtMoney(p.ledger.paidInPeriod)],
-                    ['Dönemde avans', fmtMoney(p.ledger.advancesInPeriod)],
-                    ['Kalan bakiye', fmtMoney(p.ledger.balance)],
+                    [translate('Çalışılan gün'), String(t.workedDays)],
+                    [translate('Net çalışma'), hours(t.netMinutes)],
+                    [translate('Fazla mesai'), hours(t.overtimeMinutes)],
+                    [translate('Onay bekleyen'), hours(t.pendingOvertimeMinutes)],
+                    [translate('Devamsız'), translate('{absentDays} gün', { absentDays: t.absentDays })],
+                    [translate('Ücretsiz izin'), translate('{unpaidLeaveDays} gün', { unpaidLeaveDays: t.unpaidLeaveDays })],
+                    [translate('Ücretli izin'), translate('{paidLeaveDays} gün', { paidLeaveDays: t.paidLeaveDays })],
+                    [translate('Dönemde ödenen'), fmtMoney(p.ledger.paidInPeriod)],
+                    [translate('Dönemde avans'), fmtMoney(p.ledger.advancesInPeriod)],
+                    [translate('Kalan bakiye'), fmtMoney(p.ledger.balance)],
                   ] as const
                 ).map(([k, v]) => (
                   <Stack key={k} direction="row" justifyContent="space-between" sx={{ py: 0.25 }}>
@@ -156,36 +157,36 @@ function PersonDrawer({ membershipId, q, onClose }: { membershipId: string; q: E
               </Grid>
             </Grid>
             <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
-              <PdfButton path={`/pay-estimates/${membershipId}${estimatePath(q).slice('/pay-estimates'.length)}`} name={personFileName(p.personName, q.month)} label="Döküm PDF" />
+              <PdfButton path={`/pay-estimates/${membershipId}${estimatePath(q).slice('/pay-estimates'.length)}`} name={personFileName(p.personName, q.month)} label={translate('Döküm PDF')} />
               <Button size="small" component={RouterLink} to={`${PAYMENTS_PATH}?kisi=${membershipId}`}>
-                Ödemeleri
+                {translate('Ödemeleri')}
               </Button>
             </Stack>
 
             <Typography variant="subtitle2" sx={{ mb: 1 }}>
-              Gün gün
+              {translate('Gün gün')}
             </Typography>
             <TableContainer component={Card} sx={{ mb: 2 }}>
-              <Table size="small" aria-label="Gün gün döküm">
+              <Table size="small" aria-label={translate('Gün gün döküm')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Gün</TableCell>
-                    <TableCell>Durum</TableCell>
-                    <TableCell align="right">Net</TableCell>
-                    <TableCell align="right">F. mesai</TableCell>
-                    <TableCell align="right">Tutar</TableCell>
-                    <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Not</TableCell>
+                    <TableCell>{translate('Gün')}</TableCell>
+                    <TableCell>{translate('Durum')}</TableCell>
+                    <TableCell align="right">{translate('Net')}</TableCell>
+                    <TableCell align="right">{translate('F. mesai')}</TableCell>
+                    <TableCell align="right">{translate('Tutar')}</TableCell>
+                    <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{translate('Not')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {p.days.map((day) => (
                     <TableRow key={day.day} sx={day.outside ? { opacity: 0.5 } : undefined}>
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                        {day.day.slice(8)} {WEEKDAY[day.weekday]}
+                        {day.day.slice(8)} {WEEKDAY[day.weekday] ? translate(WEEKDAY[day.weekday]) : ''}
                       </TableCell>
                       <TableCell>
-                        {day.status === 'LEAVE' && day.leaveType ? (LEAVE_LABEL[day.leaveType] ?? 'İzin') : day.holiday ? day.holiday : STATUS_LABEL[day.status]}
-                        {day.open ? ' · çıkış yok' : ''}
+                        {day.status === 'LEAVE' && day.leaveType ? translate(LEAVE_LABEL[day.leaveType] ?? 'İzin') : day.holiday ? day.holiday : STATUS_LABEL[day.status] ? translate(STATUS_LABEL[day.status]) : ''}
+                        {day.open ? ' · ' + translate('çıkış yok') : ''}
                       </TableCell>
                       <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                         {hours(day.netMinutes)}
@@ -194,7 +195,7 @@ function PersonDrawer({ membershipId, q, onClose }: { membershipId: string; q: E
                         {hours(day.overtimeMinutes)}
                       </TableCell>
                       <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                        {day.unpriced ? 'Ücret yok' : money(day.total)}
+                        {day.unpriced ? translate('Ücret yok') : money(day.total)}
                       </TableCell>
                       <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                         <Typography variant="caption" color="text.secondary">
@@ -208,18 +209,18 @@ function PersonDrawer({ membershipId, q, onClose }: { membershipId: string; q: E
             </TableContainer>
 
             <Typography variant="subtitle2" sx={{ mb: 1 }}>
-              Dönemdeki hak ediş ve ödemeler
+              {translate('Dönemdeki hak ediş ve ödemeler')}
             </Typography>
             {d.entries.length === 0 ? (
               <Typography variant="body2" color="text.secondary">
-                Bu dönemde kayıt yok.
+                {translate('Bu dönemde kayıt yok.')}
               </Typography>
             ) : (
               d.entries.map((e) => (
                 <Stack key={e.id} direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.25 }}>
                   <Typography variant="body2">
-                    {fmtDate(e.entryDate)} · {KIND_LABEL[e.kind]} · {CATEGORY_LABEL[e.category]}
-                    {e.source !== 'MANUAL' ? ` (${SOURCE_LABEL[e.source] ?? e.source})` : ''}
+                    {fmtDate(e.entryDate)} · {translate(KIND_LABEL[e.kind])} · {translate(CATEGORY_LABEL[e.category])}
+                    {e.source !== 'MANUAL' ? ` (${translate(SOURCE_LABEL[e.source] ?? e.source)})` : ''}
                   </Typography>
                   <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                     {fmtMoney(e.amount)}
@@ -256,30 +257,30 @@ export function PayEstimatePage() {
   return (
     <>
       <PageHeader
-        title="Tahmini maaş"
-        subtitle="Ücret kaydı, puantaj ve onaylı fazla mesaiden kişi bazında aylık tahmin."
+        title={translate('Tahmini maaş')}
+        subtitle={translate('Ücret kaydı, puantaj ve onaylı fazla mesaiden kişi bazında aylık tahmin.')}
         action={
           <Button component={RouterLink} to={PAYMENTS_PATH} variant="outlined">
-            Personel ödemeleri
+            {translate('Personel ödemeleri')}
           </Button>
         }
       />
       <Alert severity="info" sx={{ mb: 2 }}>
-        Tahmindir, resmi bordro değildir. Vergi, SGK primi ve yasal kesintiler hesaplanmaz; tutar, ücret kaydına girilen tutar üzerinden çıkar.
+        {translate('Tahmindir, resmi bordro değildir. Vergi, SGK primi ve yasal kesintiler hesaplanmaz; tutar, ücret kaydına girilen tutar üzerinden çıkar.')}
       </Alert>
 
-      <Stack direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap alignItems="center" role="group" aria-label="Süzgeçler">
+      <Stack direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap alignItems="center" role="group" aria-label={translate('Süzgeçler')}>
         <Stack direction="row" alignItems="center">
-          <IconButton aria-label="Önceki ay" onClick={() => patch({ ay: shiftMonth(month, -1) })}>
+          <IconButton aria-label={translate('Önceki ay')} onClick={() => patch({ ay: shiftMonth(month, -1) })}>
             <ChevronLeftIcon />
           </IconButton>
-          <TextField size="small" type="month" label="Ay" value={month} onChange={(e) => patch({ ay: MONTH_RE.test(e.target.value) ? e.target.value : null })} slotProps={{ inputLabel: { shrink: true } }} />
-          <IconButton aria-label="Sonraki ay" onClick={() => patch({ ay: shiftMonth(month, 1) })}>
+          <TextField size="small" type="month" label={translate('Ay')} value={month} onChange={(e) => patch({ ay: MONTH_RE.test(e.target.value) ? e.target.value : null })} slotProps={{ inputLabel: { shrink: true } }} />
+          <IconButton aria-label={translate('Sonraki ay')} onClick={() => patch({ ay: shiftMonth(month, 1) })}>
             <ChevronRightIcon />
           </IconButton>
         </Stack>
         {data && data.businesses.length > 1 && (
-          <TextField select size="small" label="İşletme" value={data.business.id} onChange={(e) => patch({ isletme: e.target.value, sube: null })} sx={{ minWidth: 180 }}>
+          <TextField select size="small" label={translate('İşletme')} value={data.business.id} onChange={(e) => patch({ isletme: e.target.value, sube: null })} sx={{ minWidth: 180 }}>
             {data.businesses.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
@@ -288,8 +289,8 @@ export function PayEstimatePage() {
           </TextField>
         )}
         {data && data.branches.length > 1 && (
-          <TextField select size="small" label="Şube" value={data.branches.some((b) => b.id === branchId) ? branchId : ''} onChange={(e) => patch({ sube: e.target.value || null })} sx={{ minWidth: 180 }}>
-            <MenuItem value="">Bütün şubeler</MenuItem>
+          <TextField select size="small" label={translate('Şube')} value={data.branches.some((b) => b.id === branchId) ? branchId : ''} onChange={(e) => patch({ sube: e.target.value || null })} sx={{ minWidth: 180 }}>
+            <MenuItem value="">{translate('Bütün şubeler')}</MenuItem>
             {data.branches.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
@@ -297,10 +298,10 @@ export function PayEstimatePage() {
             ))}
           </TextField>
         )}
-        <TextField select size="small" label="Fazla mesai" value={overtimeMode ?? 'APPROVED'} onChange={(e) => patch({ mesai: e.target.value === 'APPROVED' ? null : e.target.value })} sx={{ minWidth: 220 }}>
+        <TextField select size="small" label={translate('Fazla mesai')} value={overtimeMode ?? 'APPROVED'} onChange={(e) => patch({ mesai: e.target.value === 'APPROVED' ? null : e.target.value })} sx={{ minWidth: 220 }}>
           {MODES.map((m) => (
             <MenuItem key={m} value={m}>
-              {OVERTIME_MODE_LABEL[m]}
+              {translate(OVERTIME_MODE_LABEL[m])}
             </MenuItem>
           ))}
         </TextField>
@@ -313,19 +314,19 @@ export function PayEstimatePage() {
 
       <Accordion disableGutters variant="outlined" sx={{ mb: 2 }}>
         <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-          <Typography variant="body2">Nasıl hesaplanıyor?</Typography>
+          <Typography variant="body2">{translate('Nasıl hesaplanıyor?')}</Typography>
         </AccordionSummary>
         <AccordionDetails>
           <Typography variant="body2" component="div" color="text.secondary">
-            <ul style={{ margin: 0, paddingLeft: 18 }}>
-              <li>Aylık ücrette her gün için aylık ücretin o ayın gün sayısına bölünmüş payı yazılır. Devamsız gün ve ücretsiz izin (ücretsiz izin, rapor) günü bu pay kadar kesilir; hafta tatili, resmi tatil ve ücretli izin maaşa dahildir.</li>
-              <li>Saatlik ücrette olağan çalışma saati ödenir. Ücretli izin günü ile o hafta çalışılmışsa hafta tatili ve resmi tatil, günlük olağan süre kadar ödenir.</li>
-              <li>Fazla mesai süre × saat ücreti × fazla mesai katsayısıdır (aylık ücrette saat ücreti = aylık ücret / aylık saat). Varsayılan kaynak, yöneticinin onayladığı fazla mesaidir.</li>
-              <li>Hafta tatilinde ve resmi tatilde çalışma, puantaj ayarındaki katsayıyla ayrıca eklenir.</li>
-              <li>O gün geçerli ücret kaydı olmayan gün, işe girişten önceki ve ayrılıştan sonraki günler hesaba girmez.</li>
+            <ul style={{ margin: 0, paddingInlineStart: 18 }}>
+              <li>{translate('Aylık ücrette her gün için aylık ücretin o ayın gün sayısına bölünmüş payı yazılır. Devamsız gün ve ücretsiz izin (ücretsiz izin, rapor) günü bu pay kadar kesilir; hafta tatili, resmi tatil ve ücretli izin maaşa dahildir.')}</li>
+              <li>{translate('Saatlik ücrette olağan çalışma saati ödenir. Ücretli izin günü ile o hafta çalışılmışsa hafta tatili ve resmi tatil, günlük olağan süre kadar ödenir.')}</li>
+              <li>{translate('Fazla mesai süre × saat ücreti × fazla mesai katsayısıdır (aylık ücrette saat ücreti = aylık ücret / aylık saat). Varsayılan kaynak, yöneticinin onayladığı fazla mesaidir.')}</li>
+              <li>{translate('Hafta tatilinde ve resmi tatilde çalışma, puantaj ayarındaki katsayıyla ayrıca eklenir.')}</li>
+              <li>{translate('O gün geçerli ücret kaydı olmayan gün, işe girişten önceki ve ayrılıştan sonraki günler hesaba girmez.')}</li>
               {data && (
                 <li>
-                  Bu işletmede günlük olağan süre {fmtDuration(data.conditions.dailyMinutes)}, katsayılar fazla mesai %{data.settings.overtimeRatePct}, hafta tatili %{data.settings.restDayRatePct}, resmi tatil %{data.settings.holidayRatePct}.
+                  {translate('Bu işletmede günlük olağan süre {sure}, katsayılar fazla mesai %{mesai}, hafta tatili %{tatil}, resmi tatil %{resmi}.', { sure: fmtDuration(data.conditions.dailyMinutes), mesai: data.settings.overtimeRatePct, tatil: data.settings.restDayRatePct, resmi: data.settings.holidayRatePct })}
                 </li>
               )}
             </ul>
@@ -337,8 +338,8 @@ export function PayEstimatePage() {
       <ErrorAlert error={list.error} />
       {result && (
         <Alert severity={result.created + result.restored > 0 ? 'success' : 'info'} onClose={() => setResult(null)} sx={{ mb: 2 }}>
-          {result.created + result.restored > 0 ? `${result.created + result.restored} hak ediş kaydı eklendi.` : 'Yeni hak ediş eklenmedi.'}
-          {result.skipped.length > 0 && ` Atlananlar: ${result.skipped.map((s) => `${s.personName} (${s.reason})`).join(', ')}.`}
+          {result.created + result.restored > 0 ? translate('{n} hak ediş kaydı eklendi.', { n: result.created + result.restored }) : translate('Yeni hak ediş eklenmedi.')}
+          {result.skipped.length > 0 && ` ${translate('Atlananlar: {liste}.', { liste: result.skipped.map((s) => `${s.personName} (${s.reason})`).join(', ') })}`}
         </Alert>
       )}
 
@@ -346,51 +347,51 @@ export function PayEstimatePage() {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 12, sm: 3 }}>
-              <StatTile label="Tahmini toplam" value={fmtMoney(data.totals.total)} note={`${monthLabel(month)} · ${data.totals.priced}/${data.totals.people} kişi fiyatlandı`} />
+              <StatTile label={translate('Tahmini toplam')} value={fmtMoney(data.totals.total)} note={translate('{monthLabel} · {priced}/{people} kişi fiyatlandı', { monthLabel: monthLabel(month), priced: data.totals.priced, people: data.totals.people })} />
             </Grid>
             <Grid size={{ xs: 6, sm: 3 }}>
-              <StatTile label="Taban" value={fmtMoney(data.totals.base)} />
+              <StatTile label={translate('Taban')} value={fmtMoney(data.totals.base)} />
             </Grid>
             <Grid size={{ xs: 6, sm: 3 }}>
-              <StatTile label="Fazla mesai ve ekler" value={fmtMoney(data.totals.overtimePay + data.totals.extraPay)} />
+              <StatTile label={translate('Fazla mesai ve ekler')} value={fmtMoney(data.totals.overtimePay + data.totals.extraPay)} />
             </Grid>
             <Grid size={{ xs: 6, sm: 3 }}>
-              <StatTile label="Kesintiler" value={fmtMoney(data.totals.deductions)} note={`Dönemde ödenen ${fmtMoney(data.totals.paidInPeriod)}`} />
+              <StatTile label={translate('Kesintiler')} value={fmtMoney(data.totals.deductions)} note={translate('Dönemde ödenen {fmtMoney}', { fmtMoney: fmtMoney(data.totals.paidInPeriod) })} />
             </Grid>
           </Grid>
 
           {data.canManage && data.rows.length > 0 && (
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
               <Button variant="contained" onClick={() => setConfirm(true)} disabled={notAccrued === 0}>
-                Hak ediş olarak ekle
+                {translate('Hak ediş olarak ekle')}
               </Button>
               <Typography variant="body2" color="text.secondary">
-                {notAccrued === 0 ? 'Bu dönemin tahmini hak ediş olarak eklenmiş.' : `${notAccrued} kişinin tahmini henüz hak ediş olarak eklenmedi.`}
+                {notAccrued === 0 ? translate('Bu dönemin tahmini hak ediş olarak eklenmiş.') : translate('{notAccrued} kişinin tahmini henüz hak ediş olarak eklenmedi.', { notAccrued })}
               </Typography>
             </Stack>
           )}
 
           {data.rows.length === 0 ? (
-            <EmptyState title="Bu dönemde kişi yok" text="Seçilen işletmede ya da şubede bu ay çalışan kişi bulunmuyor." />
+            <EmptyState title={translate('Bu dönemde kişi yok')} text={translate('Seçilen işletmede ya da şubede bu ay çalışan kişi bulunmuyor.')} />
           ) : (
             <TableContainer component={Card}>
-              <Table size="small" aria-label="Tahmini maaş">
+              <Table size="small" aria-label={translate('Tahmini maaş')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Kişi</TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Ücret</TableCell>
+                    <TableCell>{translate('Kişi')}</TableCell>
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Ücret')}</TableCell>
                     <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                      Çalışma
+                      {translate('Çalışma')}
                     </TableCell>
                     <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                      Kesinti
+                      {translate('Kesinti')}
                     </TableCell>
                     <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                      F. mesai ve ekler
+                      {translate('F. mesai ve ekler')}
                     </TableCell>
-                    <TableCell align="right">Tahmini</TableCell>
+                    <TableCell align="right">{translate('Tahmini')}</TableCell>
                     <TableCell align="right" sx={{ display: { xs: 'none', lg: 'table-cell' } }}>
-                      Dönemde ödenen
+                      {translate('Dönemde ödenen')}
                     </TableCell>
                     <TableCell />
                   </TableRow>
@@ -403,20 +404,20 @@ export function PayEstimatePage() {
                         <TableCell>
                           {r.personName}
                           <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ mt: r.warnings.length || r.ledger.estimateAccrued ? 0.5 : 0 }}>
-                            {r.ledger.estimateAccrued && <Chip size="small" color="success" variant="outlined" label="Hak ediş eklendi" />}
+                            {r.ledger.estimateAccrued && <Chip size="small" color="success" variant="outlined" label={translate('Hak ediş eklendi')} />}
                             {r.warnings.map((w) => (
                               <Chip key={w} size="small" color="warning" variant="outlined" label={w} />
                             ))}
                           </Stack>
                         </TableCell>
                         <TableCell sx={{ display: { xs: 'none', md: 'table-cell' }, whiteSpace: 'nowrap' }}>
-                          {r.rate ? `${r.rate.payType === 'MONTHLY' ? 'Aylık' : 'Saatlik'} ${fmtMoney(r.rate.amount)}` : '–'}
+                          {r.rate ? `${r.rate.payType === 'MONTHLY' ? translate('Aylık') : translate('Saatlik')} ${fmtMoney(r.rate.amount)}` : '–'}
                         </TableCell>
                         <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' }, whiteSpace: 'nowrap' }}>
-                          {t.workedDays} gün · {hours(t.netMinutes)}
+                          {translate('{n} gün', { n: t.workedDays })} · {hours(t.netMinutes)}
                           {t.overtimeMinutes > 0 && (
                             <Typography variant="caption" color="text.secondary" component="div">
-                              F. mesai {hours(t.overtimeMinutes)}
+                              {translate('F. mesai')}{' '}{hours(t.overtimeMinutes)}
                             </Typography>
                           )}
                         </TableCell>
@@ -433,13 +434,13 @@ export function PayEstimatePage() {
                           {money(r.ledger.paidInPeriod)}
                           {r.ledger.advancesInPeriod > 0 && (
                             <Typography variant="caption" color="text.secondary" component="div">
-                              Avans {fmtMoney(r.ledger.advancesInPeriod)}
+                              {translate('Avans')}{' '}{fmtMoney(r.ledger.advancesInPeriod)}
                             </Typography>
                           )}
                         </TableCell>
                         <TableCell align="right">
-                          <Button size="small" onClick={() => setOpen(r.membershipId)} aria-label={`${r.personName} maaş dökümü`}>
-                            Döküm
+                          <Button size="small" onClick={() => setOpen(r.membershipId)} aria-label={translate('{personName} maaş dökümü', { personName: r.personName })}>
+                            {translate('Döküm')}
                           </Button>
                         </TableCell>
                       </TableRow>
@@ -455,9 +456,9 @@ export function PayEstimatePage() {
       {open && <PersonDrawer membershipId={open} q={q} onClose={() => setOpen(null)} />}
       <ConfirmDialog
         open={confirm}
-        title="Tahmin hak ediş olarak eklensin mi?"
-        text={`${monthLabel(month)} tahmini, ${notAccrued} kişiye "Maaş" ve "Fazla mesai" hak edişi olarak yazılır. Daha önce eklenenler atlanır; kayıtlar Personel ödemeleri sayfasından düzeltilip silinebilir.`}
-        confirmLabel="Ekle"
+        title={translate('Tahmin hak ediş olarak eklensin mi?')}
+        text={translate('{monthLabel} tahmini, {notAccrued} kişiye "Maaş" ve "Fazla mesai" hak edişi olarak yazılır. Daha önce eklenenler atlanır; kayıtlar Personel ödemeleri sayfasından düzeltilip silinebilir.', { monthLabel: monthLabel(month), notAccrued })}
+        confirmLabel={translate('Ekle')}
         busy={accrue.isPending}
         error={accrue.error}
         onConfirm={() =>

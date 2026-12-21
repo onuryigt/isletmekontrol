@@ -8,6 +8,8 @@
  * Formül yazılmaz: "=" ile başlayan metin Excel'de formül olarak çalışmaz,
  * CSV'de başına tek tırnak eklenir (CSV enjeksiyonu).
  */
+import { currentLocale, t as translate } from '../../i18n';
+
 export type ExportCell = string | number | null | undefined;
 
 export interface ExportColumn<T> {
@@ -221,16 +223,16 @@ export function buildXlsx(t: ExportTable): Uint8Array {
 
 /** Tarayıcının yazdırma penceresi için sade tablo sayfası (renksiz, sistem yazı tipi). */
 export function printHtml(t: ExportTable, printedAt = new Date()): string {
-  const fmt = (v: ExportCell) => (v === null || v === undefined ? '' : typeof v === 'number' ? v.toLocaleString('tr-TR') : String(v));
+  const fmt = (v: ExportCell) => (v === null || v === undefined ? '' : typeof v === 'number' ? v.toLocaleString(currentLocale()) : String(v));
   const head = t.headers.map((h) => `<th>${esc(h)}</th>`).join('');
   const body = t.rows.map((r) => `<tr>${r.map((v) => `<td${typeof v === 'number' ? ' class="n"' : ''}>${esc(fmt(v))}</td>`).join('')}</tr>`).join('');
-  const when = printedAt.toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
+  const when = printedAt.toLocaleString(currentLocale(), { dateStyle: 'medium', timeStyle: 'short' });
   return (
     `<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>${esc(t.title)}</title>` +
     '<style>body{font:12px system-ui,sans-serif;margin:24px}h1{font-size:16px;margin:0 0 4px}p{margin:0 0 12px;color:GrayText}' +
     'table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid;border-color:ButtonBorder;padding:4px 6px;text-align:left}' +
     'th{font-weight:600}td.n{text-align:right;font-variant-numeric:tabular-nums}@page{margin:12mm}</style></head><body>' +
-    `<h1>${esc(t.title)}</h1><p>${t.subtitle ? `${esc(t.subtitle)} · ` : ''}${t.rows.length} satır · ${esc(when)}</p>` +
+    `<h1>${esc(t.title)}</h1><p>${t.subtitle ? `${esc(t.subtitle)} · ` : ''}${translate('{n} satır', { n: t.rows.length })} · ${esc(when)}</p>` +
     `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></body></html>`
   );
 }

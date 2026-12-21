@@ -84,8 +84,8 @@ describe('satış raporları: yardımcılar', () => {
 });
 
 describe('satış raporları: giriş ve liste', () => {
-  it('menüde satış grubunda durur; yetkisi olmayan panele döner', async () => {
-    const group = navFor(ownerAccess()).groups.find((g) => g.label === 'Satış ve kasa')!;
+  it('menüde Raporlar grubunda durur; yetkisi olmayan panele döner', async () => {
+    const group = navFor(ownerAccess()).groups.find((g) => g.label === 'Raporlar')!;
     expect(group.items.map((i) => i.to)).toContain('/panel/satis-raporlari');
     const access = ownerAccess();
     access.role.isOwner = false;
@@ -494,9 +494,10 @@ describe('POS-2: seçim grubu raporları', () => {
     await userEvent.click(screen.getByRole('link', { name: /Seçim grubu satışları/ }));
     const table = await screen.findByRole('table', { name: 'Seçim grubu satışları' });
     expect(within(table).getByText('Evet')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('combobox', { name: 'Kırılım' }));
-    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Tümü', 'Zorunlu', 'İsteğe bağlı', 'Porsiyon']);
-    await userEvent.click(screen.getByRole('option', { name: 'Porsiyon' }));
+    // t-rapor2: tür seçimi açılır liste yerine sekme
+    const tabs = screen.getByRole('tablist', { name: 'Seçim türü' });
+    expect(within(tabs).getAllByRole('tab').map((o) => o.textContent)).toEqual(['Tümü', 'Zorunlu', 'İsteğe bağlı', 'Porsiyon']);
+    await userEvent.click(within(tabs).getByRole('tab', { name: 'Porsiyon' }));
     await waitFor(() => expect(api.find('GET', '/sales-reports/option-sales').at(-1)!.query.get('groupBy')).toBe('portion'));
   });
 });

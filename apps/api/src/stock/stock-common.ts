@@ -13,11 +13,13 @@ import { moduleDisabled } from '../modules/errors';
 import { dayIn, parseDay } from '../workforce/dates';
 import { DEFAULT_UNITS, DEFAULT_WASTE_REASONS, MAX_UNITS, nameKey, UnitFamily } from './stock';
 
-export const STOCK_PERMISSIONS = ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER'] as const;
+export const STOCK_PERMISSIONS = ['STOCK_VIEW', 'STOCK_MANAGE', 'STOCK_ENTRY', 'STOCK_WASTE', 'STOCK_ADJUST', 'STOCK_COUNT', 'STOCK_TRANSFER', 'STOCK_REQUEST'] as const;
 export type StockPermission = (typeof STOCK_PERMISSIONS)[number];
 
 /** Bakiye, fiyat ve hareketleri görenler. */
 export const STOCK_READERS = ['STOCK_VIEW'] as const satisfies readonly StockPermission[];
+/** Seçici listeleri (birim, depo, ürün araması): stok izinlerine ek olarak üretim izinleri de okur (ikinci tur, üretim). */
+export const STOCK_LOOKUP_READERS = [...STOCK_PERMISSIONS, 'PRODUCTION_MANAGE', 'PRODUCTION_APPROVE'] as const satisfies readonly PermissionKey[];
 
 /** İzinlerden en az biri gerekir. Modül kapalıysa 403 MODULE_DISABLED. */
 export function requireAny(access: Access, perms: readonly PermissionKey[]) {

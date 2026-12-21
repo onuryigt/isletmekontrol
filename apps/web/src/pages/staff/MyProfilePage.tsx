@@ -8,19 +8,20 @@ import { useNavigate } from 'react-router-dom';
 
 import { ProfilePhotoEditor } from '../../components/ProfilePhotoEditor';
 import { StaffShell } from './StaffShell';
+import { t } from '../../i18n';
 
 export { AVATAR_TYPES, MAX_AVATAR_BYTES, avatarTypeProblem, squareCrop, useMyAvatarUrl } from '../../components/ProfilePhotoEditor';
 
 export function MyProfilePage() {
   const navigate = useNavigate();
   return (
-    <StaffShell title="Profilim">
+    <StaffShell title={t('Profilim')}>
       <Stack spacing={2}>
         <Card sx={{ p: 2 }}>
           <ProfilePhotoEditor />
         </Card>
         <Button variant="text" onClick={() => navigate('/m/haftalik-ozet')} sx={{ alignSelf: 'flex-start' }}>
-          Haftalık özetim
+          {t('Haftalık özetim')}
         </Button>
       </Stack>
     </StaffShell>

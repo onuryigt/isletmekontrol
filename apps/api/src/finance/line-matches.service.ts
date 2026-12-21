@@ -10,10 +10,13 @@ import { actorName, requireAny } from './finance-common';
 import { normalizeTaxId } from './ledger';
 import { clean, coversAnyBranch } from './ledger-common';
 import { applyMultiplier, codeKeyOf, MatchBasis, pickMatch, ProductCandidate, suggestProduct, textKeyOf } from './line-matches';
-import { LineMatchQueryDto, ResolveDto, ResolveLineDto, SaveLineMatchDto, UnmatchedQueryDto } from './line-matches.dto';
+import { AcceptSuggestionsDto, ArchiveUnusedDto, LineMatchQueryDto, ResolveDto, ResolveLineDto, SaveLineMatchDto, UnmatchedQueryDto } from './line-matches.dto';
 
 /** Eşleşmeleri görmek ve yönetmek: fatura giren kişi. */
 export const LINE_MATCH_PERMS = ['INVOICE_CREATE'] as const satisfies readonly PermissionKey[];
+/** u-muhasebe B4: bu kadar gündür hiç kullanılmamış eşleşme arşive önerilir. */
+export const UNUSED_MATCH_DAYS = 90;
+const unusedBefore = (now: Date) => new Date(now.getTime() - UNUSED_MATCH_DAYS * 86_400_000);
 
 const MAX_LIST = 500;
 
@@ -227,9 +230,11 @@ export class LineMatchesService {
     return this.db.run(access, async (tx) => {
       await this.assertBusiness(tx, access, q.businessId);
       const term = clean(q.q);
+      const unusedWhere = { businessId: q.businessId, archivedAt: null, useCount: 0, createdAt: { lt: unusedBefore(new Date()) } } satisfies Prisma.InvoiceLineMatchWhereInput;
       const where: Prisma.InvoiceLineMatchWhereInput = {
         businessId: q.businessId,
         archivedAt: q.archived ? { not: null } : null,
+        ...(q.unused && !q.archived ? { useCount: 0, createdAt: unusedWhere.createdAt } : {}),
         ...(q.supplierTaxId ? { supplierTaxId: normalizeTaxId(q.supplierTaxId) } : {}),
         ...(term
           ? {
@@ -243,11 +248,12 @@ export class LineMatchesService {
             }
           : {}),
       };
-      const [total, rows] = await Promise.all([
+      const [total, rows, unused] = await Promise.all([
         tx.invoiceLineMatch.count({ where }),
         tx.invoiceLineMatch.findMany({ where, orderBy: [{ updatedAt: 'desc' }], take: q.limit ?? 100, skip: q.offset ?? 0 }),
+        tx.invoiceLineMatch.count({ where: unusedWhere }),
       ]);
-      return { total, items: await this.view(tx, rows) };
+      return { total, unused, unusedDays: UNUSED_MATCH_DAYS, items: (await this.view(tx, rows)).map((r) => ({ ...r, unused: !r.archivedAt && r.useCount === 0 && rows.find((x) => x.id === r.id)!.createdAt < unusedWhere.createdAt.lt })) };
     });
   }
 
@@ -387,6 +393,76 @@ export class LineMatchesService {
       }
       await audit(tx, access, { action: 'line_match.saved', entityType: 'LINE_MATCH', entityId: id, meta: { lineText: v.lineText, supplierTaxId: v.taxId, product: v.product.name, unit: v.unit.name, multiplier: dto.multiplier ?? 1, updated: true } });
       return (await this.view(tx, [row]))[0];
+    });
+  }
+
+  /**
+   * u-muhasebe B4: seçilen eşlenmemiş satırlar için sunucunun bulduğu öneriyi
+   * eşleşme olarak kaydeder. İstemcinin gönderdiği kart kullanılmaz: öneri
+   * yeniden hesaplanır; önerisi olmayan, artık eşleşmiş ya da çakışan satır atlanır.
+   */
+  acceptSuggestions(access: Access, dto: AcceptSuggestionsDto) {
+    requireAny(access, LINE_MATCH_PERMS);
+    requireStock(access);
+    return this.db.run(access, async (tx) => {
+      await this.assertBusiness(tx, access, dto.businessId);
+      const actor = await actorName(tx, access);
+      const byTax = new Map<string, AcceptSuggestionsDto['items']>();
+      for (const it of dto.items) {
+        const k = normalizeTaxId(it.supplierTaxId ?? null) ?? '';
+        byTax.set(k, [...(byTax.get(k) ?? []), it]);
+      }
+      const created: { name: string; productName: string }[] = [];
+      const skipped: { name: string; reason: string }[] = [];
+      for (const [tax, group] of byTax) {
+        const res = await resolveLines(tx, dto.businessId, tax || null, group.map((g) => ({ name: g.name, barcode: g.barcode ?? null, code: g.code ?? null })));
+        for (let i = 0; i < group.length; i += 1) {
+          const g = group[i];
+          const r = res[i];
+          if (r.match) { skipped.push({ name: g.name, reason: 'Zaten eşleşmiş.' }); continue; }
+          if (!r.suggestion) { skipped.push({ name: g.name, reason: 'Öneri yok.' }); continue; }
+          const lineText = clean(g.name)?.slice(0, 160) ?? null;
+          {
+            const exists = await tx.invoiceLineMatch.findFirst({ where: { businessId: dto.businessId, supplierTaxId: tax || null, textKey: textKeyOf(lineText) }, select: { id: true } });
+            if (exists) { skipped.push({ name: g.name, reason: 'Bu ad için eşleşme var (arşivde olabilir).' }); continue; }
+            await tx.invoiceLineMatch.create({
+              data: {
+                accountId: access.accountId,
+                businessId: dto.businessId,
+                supplierTaxId: tax || null,
+                lineText,
+                textKey: textKeyOf(lineText),
+                barcode: codeKeyOf(g.barcode),
+                supplierCode: codeKeyOf(g.code),
+                productId: r.suggestion.productId,
+                unitId: r.suggestion.unitId,
+                multiplier: 1,
+                source: 'MANUAL',
+                createdById: access.membershipId,
+                createdByName: actor,
+              },
+            });
+            created.push({ name: g.name, productName: r.suggestion.productName });
+          }
+        }
+      }
+      if (created.length) await audit(tx, access, { action: 'line_match.bulk_accepted', entityType: 'BUSINESS', entityId: dto.businessId, meta: { count: created.length, items: created.slice(0, 50) } });
+      return { created: created.length, skipped, items: created };
+    });
+  }
+
+  /** u-muhasebe B4: hiç kullanılmamış eşleşmeleri toplu arşive alır (kullanılmış olan atlanır). */
+  archiveUnused(access: Access, dto: ArchiveUnusedDto) {
+    requireAny(access, LINE_MATCH_PERMS);
+    requireStock(access);
+    return this.db.run(access, async (tx) => {
+      await this.assertBusiness(tx, access, dto.businessId);
+      const r = await tx.invoiceLineMatch.updateMany({
+        where: { id: { in: dto.ids }, businessId: dto.businessId, archivedAt: null, useCount: 0, createdAt: { lt: unusedBefore(new Date()) } },
+        data: { archivedAt: new Date() },
+      });
+      if (r.count) await audit(tx, access, { action: 'line_match.archived', entityType: 'BUSINESS', entityId: dto.businessId, meta: { unused: true, count: r.count } });
+      return { archived: r.count, skipped: dto.ids.length - r.count };
     });
   }
 

@@ -2,11 +2,13 @@ import { Alert, Button, Box, Checkbox, Dialog, DialogContent, DialogTitle, FormC
 import { useEffect, useRef, useState } from 'react';
 import { ErrorAlert } from '../../../../components/common';
 import { KitchenPanel, Pick, Row, Section, date, names, useRead, useSave, type BranchProps, type Printer } from '../KitchenPanel';
+import { t, tx } from '../../../../i18n';
+import { translatedOptions } from '../richText';
 
-const statuses: Record<string, string> = { PENDING: 'Bekliyor', DISPATCHED: 'Baskı onayı bekleniyor', PRINTED: 'Basıldı', FAILED: 'Hata', CANCELLED: 'İptal' };
-const filters = { ...statuses, DELIVERY_UNKNOWN: 'Teslim belirsiz' };
-const actions = { retry: 'Yeniden dene', reroute: 'Aktar', cancel: 'İptal et' };
-const success = { retry: 'İş yeniden kuyruğa alındı. Baskı onayını bekleyin.', reroute: 'İş aktarıldı. Baskı onayını bekleyin.', cancel: 'Kuyruk işi iptal edildi.' };
+const statuses: Record<string, string> = { PENDING: tx('Bekliyor'), DISPATCHED: tx('Baskı onayı bekleniyor'), PRINTED: tx('Basıldı'), FAILED: tx('Hata'), CANCELLED: tx('İptal|durum') };
+const filters = { ...statuses, DELIVERY_UNKNOWN: tx('Teslim belirsiz') };
+const actions = { retry: tx('Yeniden dene'), reroute: tx('Aktar'), cancel: tx('İptal et') };
+const success = { retry: tx('İş yeniden kuyruğa alındı. Baskı onayını bekleyin.'), reroute: tx('İş aktarıldı. Baskı onayını bekleyin.'), cancel: tx('Kuyruk işi iptal edildi.') };
 
 interface Job {
   revision: string;
@@ -26,7 +28,7 @@ function sameAttempt(a: Job, b?: Job) {
 }
 
 export function PosPrintQueuePage() {
-  return <KitchenPanel title="Yazdırma kuyruğu">{p => <Queue {...p} />}</KitchenPanel>;
+  return <KitchenPanel title={t('Yazdırma kuyruğu')}>{p => <Queue {...p} />}</KitchenPanel>;
 }
 
 function Queue({ branchId }: BranchProps) {
@@ -82,17 +84,17 @@ function Queue({ branchId }: BranchProps) {
       const result = await save.run(async api => {
         // The bridge can acknowledge a job between two polling cycles.
         const latest = await api.get<Job>(path);
-        if (!mounted.current || !sameAttempt(job, latest)) throw new Error('Baskı durumu değişti.');
+        if (!mounted.current || !sameAttempt(job, latest)) throw new Error(t('Baskı durumu değişti.'));
         sent = true;
         if (action === 'reroute') await api.post(path + '/reroute', { printerId: destination, expectedRevision: job.revision });
         else await api.post(path + '/' + action, { expectedRevision: job.revision });
         return 'accepted';
-      }, success[action]);
+      }, t(success[action]));
       if (!mounted.current) return;
       if (result !== 'accepted') {
         setWarning(sent
-          ? 'İşlem sonucu doğrulanamadı. Tekrar göndermeden önce yazıcı çıktısını, köprü kuyruğunu ve deneme geçmişini kontrol edin.'
-          : 'Güncel deneme doğrulanamadı. Komut gönderilmedi. Fişi yeniden açıp son durumu kontrol edin.');
+          ? t('İşlem sonucu doğrulanamadı. Tekrar göndermeden önce yazıcı çıktısını, köprü kuyruğunu ve deneme geçmişini kontrol edin.')
+          : t('Güncel deneme doğrulanamadı. Komut gönderilmedi. Fişi yeniden açıp son durumu kontrol edin.'));
         void q.refetch();
       }
       openJob('');
@@ -101,65 +103,65 @@ function Queue({ branchId }: BranchProps) {
     }
   }
 
-  return <Section title="Son işler">
-    <Row><Pick label="Durum" value={status} empty="Tümü" onChange={v => { filter(v); openJob(''); }} options={filters} />
-      <Pick label="Yazıcı" value={printerId} empty="Tümü" onChange={v => { pick(v); openJob(''); }} options={options} /></Row>
+  return <Section title={t('Son işler')} tour="g-yazdirma-kuyrugu-isler">
+    <Row><Pick label={t('Durum')} value={status} empty={t('Tümü')} onChange={v => { filter(v); openJob(''); }} options={translatedOptions(filters, t)} />
+      <Pick label={t('Yazıcı')} value={printerId} empty={t('Tümü')} onChange={v => { pick(v); openJob(''); }} options={options} /></Row>
     <ErrorAlert error={q.error || detail.error || printers.error} />{save.feedback}
     {warning && <Alert severity="warning" onClose={() => setWarning('')}>{warning}</Alert>}
-    {q.isPaused || detail.isPaused ? <Alert severity="warning">Bağlantı bekleniyor. Baskı durumunu kasadan kontrol edin.</Alert>
-      : q.isPending ? <Typography role="status">Kuyruk okunuyor…</Typography>
-      : !q.error && !q.data?.items.length && 'Bu seçimde iş yok.'}
+    {q.isPaused || detail.isPaused ? <Alert severity="warning">{t('Bağlantı bekleniyor. Baskı durumunu kasadan kontrol edin.')}</Alert>
+      : q.isPending ? <Typography role="status">{t('Kuyruk okunuyor…')}</Typography>
+      : !q.error && !q.data?.items.length && t('Bu seçimde iş yok.')}
     {q.data?.items.map(j => {
       const unknown = j.status === 'FAILED' && j.errorCode === 'DELIVERY_UNKNOWN';
       const automatic = j.status === 'FAILED' && !!j.nextAttemptAt;
       const active = j.status === 'FAILED' || j.status === 'PENDING' || j.status === 'DISPATCHED';
       return <Box key={j.id} sx={{ pt: 1, borderTop: 1, borderColor: 'divider', '& button': { minHeight: 44 } }}>
-        <Row><strong>{unknown ? 'Teslim belirsiz' : automatic ? 'Otomatik tekrar bekleniyor' : j.status === 'PRINTED' && j.reprint ? 'Yeniden basıldı' : statuses[j.status]}</strong>
-          {j.copies} kopya · {date(j.createdAt)} · {j.kind === 'KITCHEN' ? 'Mutfak fişi' : j.kind} · {j.printerName} · Deneme {j.attempts}/{j.maxAttempts}
-          {j.originalPrinterName && 'İlk yazıcı ' + j.originalPrinterName}
-          {j.errorCode !== 'DELIVERY_UNKNOWN' && (j.error || j.errorCode)} {j.nextAttemptAt && 'Sonraki deneme ' + date(j.nextAttemptAt)}
-          <Button aria-expanded={id === j.id} disabled={save.busy} onClick={() => openJob(j.id === id ? '' : j.id)}>{id === j.id ? 'Fişi gizle' : 'Fişi göster'}</Button>
+        <Row><strong>{unknown ? t('Teslim belirsiz') : automatic ? t('Otomatik tekrar bekleniyor') : j.status === 'PRINTED' && j.reprint ? t('Yeniden basıldı') : statuses[j.status] ? t(statuses[j.status]) : j.status}</strong>
+          {t('{n} kopya', { n: j.copies })} · {date(j.createdAt)} · {j.kind === 'KITCHEN' ? t('Mutfak fişi') : j.kind} · {j.printerName} · {t('Deneme {deneme}/{sinir}', { deneme: j.attempts, sinir: j.maxAttempts })}
+          {j.originalPrinterName && t('İlk yazıcı {yazici}', { yazici: j.originalPrinterName })}
+          {j.errorCode !== 'DELIVERY_UNKNOWN' && (j.error || j.errorCode)} {j.nextAttemptAt && t('Sonraki deneme {tarih}', { tarih: date(j.nextAttemptAt) })}
+          <Button aria-expanded={id === j.id} disabled={save.busy} onClick={() => openJob(j.id === id ? '' : j.id)}>{id === j.id ? t('Fişi gizle') : t('Fişi göster')}</Button>
         </Row>
         {unknown && <Alert severity="warning">
-          Otomatik tekrar durdu. Fiş basılmış olabilir. Yazıcı çıktısını ve köprü kuyruğunu kontrol edin.
-          {j.kind === 'KITCHEN' && ' Mutfağa siparişin ulaşıp ulaşmadığını sorun. Aynı siparişi tekrar göndermeyin.'}
+          {t('Otomatik tekrar durdu. Fiş basılmış olabilir. Yazıcı çıktısını ve köprü kuyruğunu kontrol edin.')}
+          {j.kind === 'KITCHEN' && t(' Mutfağa siparişin ulaşıp ulaşmadığını sorun. Aynı siparişi tekrar göndermeyin.')}
         </Alert>}
         {id === j.id && <>
           <Box component="pre" sx={{ overflow: 'auto' }}>{detail.data?.content}</Box>
           {!!detail.data?.history?.length && <details>
-            <summary>Deneme geçmişi</summary>
-            {detail.data.history.map((h, i) => <div key={i}>{date(h.at)} · {h.attempt}. deneme · {statuses[h.status] ?? h.status} {h.code} {h.note}</div>)}
+            <summary>{t('Deneme geçmişi')}</summary>
+            {detail.data.history.map((h, i) => <div key={i}>{date(h.at)} · {t('{n}. deneme', { n: h.attempt })} · {statuses[h.status] ? t(statuses[h.status]) : h.status} {h.code} {h.note}</div>)}
           </details>}
           {active && <Row>
-            {!ready && <Typography role="status">Liste ve fiş durumu doğrulanana kadar işlem yapılamaz.</Typography>}
+            {!ready && <Typography role="status">{t('Liste ve fiş durumu doğrulanana kadar işlem yapılamaz.')}</Typography>}
             {!unknown && !automatic && j.status !== 'DISPATCHED' && <>
-              {j.status === 'FAILED' && <Button disabled={!ready || save.busy} onClick={() => ask(j, 'retry')}>Yeniden dene</Button>}
-              <Pick label="Başka yazıcı" value={target} onChange={move} options={options} empty="Seçin" />
-              <Button disabled={!ready || !options[target] || !!printers.error || printers.isPaused || target === j.printerId || save.busy} onClick={() => ask(j, 'reroute')}>Aktar</Button>
+              {j.status === 'FAILED' && <Button disabled={!ready || save.busy} onClick={() => ask(j, 'retry')}>{t('Yeniden dene')}</Button>}
+              <Pick label={t('Başka yazıcı')} value={target} onChange={move} options={options} empty={t('Seçin')} />
+              <Button disabled={!ready || !options[target] || !!printers.error || printers.isPaused || target === j.printerId || save.busy} onClick={() => ask(j, 'reroute')}>{t('Aktar')}</Button>
             </>}
-            <Button disabled={!ready || save.busy} color="error" onClick={() => ask(j, 'cancel')}>İptal et</Button>
+            <Button disabled={!ready || save.busy} color="error" onClick={() => ask(j, 'cancel')}>{t('İptal et')}</Button>
           </Row>}
         </>}
       </Box>;
     })}
     {review && <Dialog open fullWidth maxWidth="xs" onClose={() => setReview(null)} aria-labelledby="print-action-title">
-      <DialogTitle id="print-action-title">{actions[review.action]} · {review.job.printerName}</DialogTitle>
+      <DialogTitle id="print-action-title">{t(actions[review.action])} · {review.job.printerName}</DialogTitle>
       <DialogContent>
         <Stack spacing={1.5}>
-          <Typography>{date(review.job.createdAt)} · {review.job.copies} kopya
+          <Typography>{date(review.job.createdAt)} · {t('{n} kopya', { n: review.job.copies })}
             {review.action === 'reroute' && ' → ' + options[review.destination]}</Typography>
-          {!valid ? <Alert severity="warning">İş değişti veya durumu doğrulanamadı. Fişi yeniden kontrol edin.</Alert> : <>
+          {!valid ? <Alert severity="warning">{t('İş değişti veya durumu doğrulanamadı. Fişi yeniden kontrol edin.')}</Alert> : <>
             <Typography>{review.action === 'cancel'
-              ? 'Yalnız kuyruktaki iş iptal edilir. Yazıcıya ulaşmış bir fiş yine de basılabilir. Sipariş iptal edilmez.'
-              : 'Önce yazıcı sorununu giderin. Aynı fişi iki kez basmamak için çıktıyı ve köprü kuyruğunu kontrol edin.'}</Typography>
+              ? t('Yalnız kuyruktaki iş iptal edilir. Yazıcıya ulaşmış bir fiş yine de basılabilir. Sipariş iptal edilmez.')
+              : t('Önce yazıcı sorununu giderin. Aynı fişi iki kez basmamak için çıktıyı ve köprü kuyruğunu kontrol edin.')}</Typography>
             <FormControlLabel control={<Checkbox checked={verified} onChange={e => setVerified(e.target.checked)} />}
-              label={review.action === 'cancel' ? 'Baskı durumunu kontrol ettim.' : review.job.kind === 'KITCHEN'
-                ? 'Mutfakla doğruladım. Fiş basılmadı ve köprüde beklemiyor.' : 'Fiş basılmadı ve köprüde beklemiyor.'} />
+              label={review.action === 'cancel' ? t('Baskı durumunu kontrol ettim.') : review.job.kind === 'KITCHEN'
+                ? t('Mutfakla doğruladım. Fiş basılmadı ve köprüde beklemiyor.') : t('Fiş basılmadı ve köprüde beklemiyor.')} />
           </>}
           <Row>
-            <Button sx={{ minHeight: 48 }} onClick={() => setReview(null)}>Vazgeç</Button>
+            <Button sx={{ minHeight: 48 }} onClick={() => setReview(null)}>{t('Vazgeç')}</Button>
             <Button sx={{ minHeight: 48 }} variant="contained" color={review.action === 'cancel' ? 'error' : 'primary'}
-              disabled={!valid || !verified || save.busy} onClick={() => void submit()}>{review.action === 'cancel' ? 'İptali onayla' : review.action === 'retry' ? 'Yeniden kuyruğa al' : 'Aktarımı onayla'}</Button>
+              disabled={!valid || !verified || save.busy} onClick={() => void submit()}>{review.action === 'cancel' ? t('İptali onayla') : review.action === 'retry' ? t('Yeniden kuyruğa al') : t('Aktarımı onayla')}</Button>
           </Row>
         </Stack>
       </DialogContent>

@@ -729,6 +729,7 @@ describe('müşteri portföyü', () => {
     await userEvent.click(await screen.findByRole('button', { name: '1 açık fatura' }));
     expect(document.activeElement?.id).toBe('faturalar');
     expect(screen.getByRole('link', { name: 'Tüm yönetici işlemleri' })).toHaveAttribute('href', '/yonetim/kayit?accountId=' + ACCOUNT_ID);
+    expect(screen.getByRole('link', { name: 'Tüm kaydı gör' })).toHaveAttribute('href', '/yonetim/kayit?accountId=' + ACCOUNT_ID);
     await userEvent.click(screen.getByText('← Hesaplar'));
     expect(await screen.findByLabelText('Ara')).toHaveValue('ayse');
     expect(screen.getByTestId('location').dataset.search).toBe('?filtre=trial_ending_3d');

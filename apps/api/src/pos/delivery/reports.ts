@@ -210,7 +210,7 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
         const item = names.get(l.menuItemId);
         return { ...l, name: item?.name, saleUnit: item?.saleUnit,
           componentText: l.components?.map(c => (c.quantity ?? 1) + ' × ' + (names.get(c.menuItemId)?.name ?? 'Ürün')).join(' · ') };
-      }), number: r.ticket.number, table: name(r.ticket.tableId), name: names.get(r.itemId)?.name }))
+      }), number: r.ticket.number, table: name(r.ticket.tableId), name: names.get(r.itemId)?.name, guestName: r.guestName ?? undefined }))
   };
 }
 
@@ -271,14 +271,29 @@ export async function panel(tx: Tx, s: BranchScope) {
   };
 }
 
-export async function qrReport(tx: Tx, s: BranchScope) {
+export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: string) {
   const { branchId } = s;
-  const visits = await tx.posQrVisit.findMany({ where: { branchId } });
-  const feedback = await tx.posQrFeedback.findMany({
-    where: { accountId: s.accountId, branchId }, orderBy: { createdAt: 'desc' }, take: 100,
-    select: { stars: true, mood: true, recommend: true, comment: true, createdAt: true },
+  const today = localClock(new Date(), s.timezone).day;
+  const [y, m, d] = today.split('-').map(Number);
+  const range = deliveryReportRange(from ?? (to ? undefined : new Date(Date.UTC(y, m - 1, d - 29)).toISOString().slice(0, 10)), to, s.timezone);
+  const createdAt = { gte: range.fromAt, lt: range.until };
+  const visits = await tx.posQrVisit.findMany({ where: { branchId, createdAt } });
+  const allFeedback = await tx.posQrFeedback.findMany({
+    where: { accountId: s.accountId, branchId, createdAt }, orderBy: { createdAt: 'desc' },
+    select: { id: true, stars: true, mood: true, recommend: true, comment: true, createdAt: true, tableId: true },
   });
-  const rows = await tx.posQrRequest.findMany({ where: { accountId: s.accountId, branchId, kiosk: false, status: 'APPROVED' },
+  const complaints = new Map((await tx.posComplaint.findMany({
+    where: { accountId: s.accountId, feedbackId: { in: allFeedback.slice(0, 300).map(f => f.id) } }, select: { id: true, number: true, feedbackId: true },
+  })).map(c => [c.feedbackId!, c]));
+  const tableIds = [...new Set(allFeedback.flatMap(f => f.tableId ? [f.tableId] : []))];
+  const tableNames = new Map((tableIds.length ? await tx.posTable.findMany({ where: { branchId, id: { in: tableIds } }, select: { id: true, name: true } }) : []).map(t => [t.id, t.name]));
+  const feedback = allFeedback.slice(0, 300).map(({ tableId, ...f }) => ({
+    ...f, table: tableId ? tableNames.get(tableId) ?? null : null,
+    complaint: complaints.has(f.id) ? { id: complaints.get(f.id)!.id, number: complaints.get(f.id)!.number } : null,
+  }));
+  const rated = allFeedback.filter(f => f.stars != null);
+  const recommended = allFeedback.filter(f => f.recommend != null);
+  const rows = await tx.posQrRequest.findMany({ where: { accountId: s.accountId, branchId, kiosk: false, status: 'APPROVED', createdAt },
     select: { selection: true, lineIds: true, lineId: true, sessionHash: true, ticket: { select: { status: true } } } });
   const requests = rows.flatMap(r => storedCart(r.selection).map((l, i) => ({
     itemId: l.menuItemId, lineId: r.lineIds[i] ?? r.lineId, sessionHash: r.sessionHash, ticket: r.ticket,
@@ -288,21 +303,41 @@ export async function qrReport(tx: Tx, s: BranchScope) {
       id: { in: requests.flatMap(r => r.lineId && r.ticket.status === 'PAID' ? [r.lineId] : []) }, removedAt: null, treat: false,
     }, select: { id: true }
   })).map(l => l.id));
-  const products = await tx.posMenuItem.findMany({ where: { businessId: s.businessId, id: { in: visits.flatMap(v => v.itemId ? [v.itemId] : []) } }, select: { id: true, name: true } });
-  const calls = await tx.posServiceCall.findMany({ where: { branchId, answeredAt: { not: null }, tableId: { not: null } } });
+  const products = await tx.posMenuItem.findMany({
+    where: { businessId: s.businessId, id: { in: [...new Set(visits.flatMap(v => v.itemId ? [v.itemId] : []))] } },
+    select: { id: true, name: true, menuCategory: { select: { name: true } } },
+  });
+  const calls = await tx.posServiceCall.findMany({ where: { branchId, answeredAt: { not: null }, tableId: { not: null }, createdAt } });
   const buckets = Array.from({ length: 24 }, (_, hour) => ({ hour, opens: 0, clicks: 0, occupancy: [] as number[] }));
   for (const v of visits) {
     const bucket = buckets[Math.floor(localClock(v.createdAt, s.timezone).minute / 60)];
     bucket[v.itemId ? 'clicks' : 'opens']++;
     if (v.occupancyBp !== null) bucket.occupancy.push(v.occupancyBp);
   }
-  const hours = buckets.map(({ occupancy, ...row }) => ({ ...row, occupancyBp: mean(occupancy) }));
+  const opens = visits.filter(v => !v.itemId).length;
+  const clicks = visits.length - opens;
+  const share = (n: number, total: number) => total ? Math.round(n * 10000 / total) : 0;
+  const hours = buckets.map(({ occupancy, ...row }) => ({ ...row, occupancyBp: mean(occupancy), shareBp: share(row.opens + row.clicks, visits.length) }));
+  const productRows = products.map(p => {
+    const hits = visits.filter(v => v.itemId === p.id);
+    const seen = new Set(hits.map(v => v.sessionHash));
+    const bought = new Set(requests.filter(r => r.itemId === p.id && r.lineId && paid.has(r.lineId) && seen.has(r.sessionHash)).map(r => r.sessionHash));
+    return { name: p.name, category: p.menuCategory?.name ?? null, clicks: hits.length, views: seen.size, bought: bought.size,
+      missedBp: Math.round((seen.size - bought.size) * 10000 / seen.size) };
+  }).sort((a, b) => b.clicks - a.clicks || a.name.localeCompare(b.name, 'tr'));
+  const byCategory = new Map<string, number>();
+  for (const p of productRows) byCategory.set(p.category ?? '', (byCategory.get(p.category ?? '') ?? 0) + p.clicks);
   return {
+    range: { from: range.from, to: range.to },
+    totals: {
+      opens, clicks, sessions: new Set(visits.map(v => v.sessionHash)).size, feedback: allFeedback.length,
+      avgStars: rated.length ? Math.round(rated.reduce((n, f) => n + f.stars!, 0) * 10 / rated.length) / 10 : null,
+      recommendBp: recommended.length ? share(recommended.filter(f => f.recommend).length, recommended.length) : null,
+      moods: { GOOD: allFeedback.filter(f => f.mood === 'GOOD').length, OK: allFeedback.filter(f => f.mood === 'OK').length, BAD: allFeedback.filter(f => f.mood === 'BAD').length },
+      complaints: complaints.size,
+    },
+    categories: [...byCategory].map(([name, n]) => ({ name: name || null, clicks: n, shareBp: share(n, clicks) })).sort((a, b) => b.clicks - a.clicks),
     feedback, timezone: s.timezone, hours, answerSeconds: mean(calls.map(c => (Number(c.answeredAt) - Number(c.createdAt)) / 1000)),
-    products: products.map(p => {
-      const seen = new Set(visits.filter(v => v.itemId === p.id).map(v => v.sessionHash));
-      const bought = new Set(requests.filter(r => r.itemId === p.id && r.lineId && paid.has(r.lineId) && seen.has(r.sessionHash)).map(r => r.sessionHash));
-      return { name: p.name, views: seen.size, bought: bought.size, missedBp: Math.round((seen.size - bought.size) * 10000 / seen.size) };
-    })
+    products: productRows,
   };
 }

@@ -29,6 +29,14 @@ export interface IncomingDocument {
   xml: string;
 }
 
+/** Ticari faturaya verilen uygulama yanıtı (GİB "KABUL" / "RED"). */
+export type EInvoiceDecision = 'ACCEPT' | 'REJECT';
+
+export interface EInvoiceResponseReceipt {
+  /** Entegratörün yanıt belgesine verdiği kimlik (varsa). */
+  reference: string | null;
+}
+
 export interface EInvoiceProvider {
   readonly key: string;
   readonly label: string;
@@ -36,6 +44,17 @@ export interface EInvoiceProvider {
   testConnection(creds: EInvoiceCredentials): Promise<{ ok: boolean; message: string }>;
   /** `since` sonrasında gelen e-Faturalar (en çok `limit` belge). */
   listIncoming(creds: EInvoiceCredentials, since: Date | null, limit: number): Promise<IncomingDocument[]>;
+  /**
+   * Gelen ticari e-faturaya kabul ya da ret yanıtı gönderir. `note` ret
+   * gerekçesidir (kabulde boş olabilir). Başarısızsa `EInvoiceProviderError`.
+   */
+  respondIncoming(creds: EInvoiceCredentials, uuid: string, decision: EInvoiceDecision, note: string | null): Promise<EInvoiceResponseReceipt>;
+  /**
+   * Yanıt henüz entegratörün kuyruğunda bekliyorsa (GİB'e ulaşmadıysa) geri
+   * çeker. GİB'e ulaşan kabul ya da ret geri alınamaz; bunu desteklemeyen
+   * entegratör yöntemi hiç tanımlamaz.
+   */
+  withdrawResponse?(creds: EInvoiceCredentials, uuid: string): Promise<void>;
 }
 
 export const EINVOICE_PROVIDERS = Symbol('EINVOICE_PROVIDERS');
@@ -63,6 +82,41 @@ export class FakeEInvoiceProvider implements EInvoiceProvider {
     const test = await this.testConnection(creds);
     if (!test.ok) throw new EInvoiceProviderError(test.message);
     return this.inbox.slice(0, limit);
+  }
+
+  /**
+   * Gönderilen yanıtlar (ETTN küçük harfle). `QUEUED`: entegratörün
+   * kuyruğunda, geri çekilebilir; `DELIVERED`: GİB'e ulaştı, geri alınamaz.
+   * Testler `deliver` ile kuyruğu boşaltır.
+   */
+  readonly responses = new Map<string, { decision: EInvoiceDecision; note: string | null; state: 'QUEUED' | 'DELIVERED'; reference: string }>();
+  private seq = 0;
+
+  async respondIncoming(creds: EInvoiceCredentials, uuid: string, decision: EInvoiceDecision, note: string | null): Promise<EInvoiceResponseReceipt> {
+    const test = await this.testConnection(creds);
+    if (!test.ok) throw new EInvoiceProviderError(test.message);
+    const key = uuid.toLowerCase();
+    if (!this.inbox.some((d) => d.uuid.toLowerCase() === key)) throw new EInvoiceProviderError('Entegratörde bu ETTN ile gelen bir e-Fatura yok.');
+    if (this.responses.has(key)) throw new EInvoiceProviderError('Bu e-Faturaya entegratörde zaten yanıt verilmiş.');
+    if (decision === 'REJECT' && !note?.trim()) throw new EInvoiceProviderError('Ret yanıtında gerekçe zorunludur.');
+    this.seq += 1;
+    const reference = `FAKE-YANIT-${String(this.seq).padStart(6, '0')}`;
+    this.responses.set(key, { decision, note: note?.trim() || null, state: 'QUEUED', reference });
+    return { reference };
+  }
+
+  async withdrawResponse(creds: EInvoiceCredentials, uuid: string): Promise<void> {
+    const test = await this.testConnection(creds);
+    if (!test.ok) throw new EInvoiceProviderError(test.message);
+    const r = this.responses.get(uuid.toLowerCase());
+    if (!r) throw new EInvoiceProviderError('Entegratörde bu e-Faturaya ait bekleyen bir yanıt yok.');
+    if (r.state === 'DELIVERED') throw new EInvoiceProviderError('Yanıt GİB\'e ulaştı; ulaşan kabul ya da ret geri alınamaz.');
+    this.responses.delete(uuid.toLowerCase());
+  }
+
+  /** Test yardımcısı: kuyruktaki yanıtları GİB'e ulaşmış sayar. */
+  deliver(uuid?: string) {
+    for (const [k, r] of this.responses) if (!uuid || k === uuid.toLowerCase()) r.state = 'DELIVERED';
   }
 }
 

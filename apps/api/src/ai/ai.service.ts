@@ -24,10 +24,14 @@ import { CsvColumn } from '../reports/csv';
 import { exportFile, ExportFile } from '../stock/stock-products.service';
 import { dayIn } from '../workforce/dates';
 import { ShiftSuggestService } from '../workforce/shift-suggest.service';
-import { AiFeatureKey, balanceOf, chargeCredits, ensureMonthlyGrant, FEATURE_LABEL, KIND_LABEL, memberUsage, walletLock } from './ai-ledger';
-import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UsageQueryDto } from './ai.dto';
-import { CATEGORY_LABEL, greetingFor, matchTool, TOOL_CATALOG, toolMeta } from './catalog';
+import { AiFeatureKey, balanceOf, ensureMonthlyGrant, estimateUnits, FEATURE_LABEL, KIND_LABEL, memberUsage, releaseCall, reserveCall, settleCall, walletLock } from './ai-ledger';
+import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
+import { TOPIC_LABEL, TOPICS, topicOf } from './topics';
+import { CATEGORY_LABEL, greetingFor, matchTool, TOOL_CATALOG, toolMeta, toolQuery } from './catalog';
+import { AnswerSource, applyCitations, CITATION_HINT, Grounding, groundingOf, numberSources } from './citations';
+import { canOpenRecord, RecordKind } from './record-links';
 import { completionCredits } from './credits';
+import { OwnKeysService } from './own-key/own-keys.service';
 import { AI_PROVIDER, AiModel, AiProvider } from './provider';
 import { AiToolsService, ToolResult } from './tools';
 
@@ -43,10 +47,40 @@ export const SYSTEM_PROMPT =
   'Sen bir işletme yönetim panelinin Türkçe asistanısın. Yalnızca sana verilen veriye ve belgeye dayanarak kısa, açık yanıt ver. ' +
   'Bilmediğin bir şeyi uydurma; veri yoksa bunu söyle. Kişiler hakkında tahminde bulunma, cinsiyet varsayma. Hiçbir işlem yapamazsın, yalnızca okursun.';
 
+/** Çaba seçimi: yanıt uzunluğu sınırı ve yönerge. Sağlayıcıya özel parametre gönderilmez. */
+export const EFFORT = {
+  low: { maxOutputTokens: 600, hint: ' Çok kısa yanıt ver: en çok üç cümle ya da kısa bir liste.' },
+  medium: { maxOutputTokens: 2048, hint: '' },
+  high: { maxOutputTokens: 4096, hint: ' Ayrıntılı yanıt ver: hesabı adım adım göster, varsayımlarını ve sınırlarını belirt.' },
+} as const;
+
 type SettingsRow = NonNullable<Awaited<ReturnType<Tx['aiSettings']['findUnique']>>>;
+
+/** Kendi model sırası olabilen görevler (belge soruları asistanın sırasını izler). */
+export const MODEL_TASKS = ['ASSISTANT', 'INVOICE_READ', 'SHIFT_EXPLAIN'] as const;
+export type ModelTask = (typeof MODEL_TASKS)[number];
+export type TaskModelOrder = Partial<Record<ModelTask, string[]>>;
+
+/** Veritabanındaki JSON'dan yalnız tanınan görevler ve metin dizileri alınır. */
+export function cleanTaskOrder(raw: unknown): TaskModelOrder {
+  const out: TaskModelOrder = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const t of MODEL_TASKS) {
+    const v = (raw as Record<string, unknown>)[t];
+    if (Array.isArray(v) && v.length && v.every((x) => typeof x === 'string')) out[t] = v as string[];
+  }
+  return out;
+}
+
+/** Görevin sırası; tanımlı değilse genel sıra. */
+export function orderFor(settings: { modelOrder: string[]; taskModelOrder: TaskModelOrder }, task: ModelTask): string[] {
+  const own = settings.taskModelOrder[task];
+  return own && own.length ? own : settings.modelOrder;
+}
 
 export const DEFAULT_AI_SETTINGS = {
   modelOrder: [] as string[],
+  taskModelOrder: {} as TaskModelOrder,
   assistantEnabled: true,
   freeTextEnabled: true,
   documentEnabled: true,
@@ -64,6 +98,7 @@ const settingsValue = (r: SettingsRow | null): AiSettingsValue =>
   r
     ? {
         modelOrder: r.modelOrder,
+        taskModelOrder: cleanTaskOrder(r.taskModelOrder),
         assistantEnabled: r.assistantEnabled,
         freeTextEnabled: r.freeTextEnabled,
         documentEnabled: r.documentEnabled,
@@ -80,6 +115,20 @@ export async function loadAiSettings(tx: Tx, accountId: string): Promise<AiSetti
   return settingsValue(await tx.aiSettings.findUnique({ where: { accountId } }));
 }
 
+/**
+ * Güncellemede gönderilen görevler: boş dizi o görevin özel sırasını siler,
+ * dolu dizi yazar; gönderilmeyen görev olduğu gibi kalır.
+ */
+export function mergeTaskOrder(before: TaskModelOrder, sent: Partial<Record<ModelTask, string[]>>, cleaned: TaskModelOrder): TaskModelOrder {
+  const out: TaskModelOrder = { ...before };
+  for (const t of MODEL_TASKS) {
+    if (sent[t] === undefined) continue;
+    if (cleaned[t]) out[t] = cleaned[t];
+    else delete out[t];
+  }
+  return out;
+}
+
 const featureOff = (message: string) => new ForbiddenException({ statusCode: 403, code: 'AI_FEATURE_OFF', message });
 
 @Injectable()
@@ -94,6 +143,7 @@ export class AiService {
     private readonly suggest: ShiftSuggestService,
     @Inject(AI_PROVIDER) private readonly provider: AiProvider,
     @Inject(BILLING_PRICING) private readonly pricing: PricingConfig,
+    private readonly ownKeys: OwnKeysService,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -110,8 +160,10 @@ export class AiService {
     return [...models].sort((a, b) => idx(a.key) - idx(b.key) || Number(b.recommended) - Number(a.recommended) || a.label.localeCompare(b.label, 'tr'));
   }
 
-  private resolveModel(requested: string | undefined, order: string[]): AiModel {
-    const models = this.orderedModels(order);
+  private resolveModel(requested: string | undefined, order: string[], task?: ModelTask): AiModel {
+    // Hesabın kendi sırası yoksa platformun görev varsayılanı öne alınır.
+    const platformDefault = !order.length && task ? this.provider.taskModel?.(task) : null;
+    const models = this.orderedModels(platformDefault ? [platformDefault] : order);
     if (!models.length) throw featureOff('Yapay zekâ sağlayıcısı tanımlı değil.');
     if (!requested || requested === 'auto') return models[0];
     const m = models.find((x) => x.key === requested);
@@ -150,16 +202,45 @@ export class AiService {
   }
 
   /**
+   * u-ai: platform sağlayıcısına gitmeden önce tahmini krediyi ayırır. Ayırma
+   * ayrı işlemde yapılır; sağlayıcı çağrısı boyunca kilit tutulmaz.
+   */
+  private async reserve(access: Access, settings: AiSettingsValue, feature: AiFeatureKey, model: AiModel, chars: number, maxOutput: number) {
+    const est = estimateUnits(chars, maxOutput);
+    return this.db.run(access, async (tx) => {
+      const now = this.now();
+      await this.assertCanSpend(tx, access, settings, now);
+      return reserveCall(tx, {
+        accountId: access.accountId,
+        membershipId: access.membershipId,
+        credits: completionCredits(est.input, est.output, model.creditMultiplier),
+        feature,
+        model: model.key,
+        now,
+        perUserMonthlyLimit: settings.perUserMonthlyLimit,
+      });
+    });
+  }
+
+  /** Sağlayıcı hata verdi ya da zaman aşımına uğradı: ayrılan kredi geri bırakılır. */
+  private async release(access: Access, holdId: string) {
+    await this.db.run(access, (tx) => releaseCall(tx, access.accountId, holdId, this.now())).catch(() => undefined);
+  }
+
+  /**
    * Fatura okuma bu hesapta kullanılabilir mi (55. aşamanın okuyucu durumu
    * için). Kredi bitmişse de kapalı sayılır; neden metni ekranda gösterilir.
    */
   async invoiceReadStatus(access: Access): Promise<{ enabled: boolean; reason: string | null }> {
-    if (!this.provider.available) return { enabled: false, reason: 'Yapay zekâ sağlayıcısı tanımlı değil.' };
     if (!access.moduleEnabled('AI')) return { enabled: false, reason: 'Belgeden okuma için Yapay zekâ asistanı modülü açık olmalı.' };
+    const own = await this.ownKeys.activeInfo(access);
+    if (!own && !this.provider.available) return { enabled: false, reason: 'Yapay zekâ sağlayıcısı tanımlı değil.' };
     const now = this.now();
     return this.db.run(access, async (tx) => {
       const settings = await loadAiSettings(tx, access.accountId);
       if (!settings.invoiceReadEnabled) return { enabled: false, reason: 'Fatura okuma yapay zekâ ayarlarında kapalı.' };
+      // Kendi anahtarıyla kredi gerekmez; anahtarın durumu belirleyicidir.
+      if (own) return own.status === 'OK' || own.status === 'UNTESTED' ? { enabled: true, reason: null } : { enabled: false, reason: `Kendi anahtarınız (${own.label}): ${own.statusLabel}. Yapay zekâ ayarlarından anahtarı yenileyin.` };
       const bal = await this.credit(tx, access.accountId, settings, now);
       if (bal.balance <= 0) return { enabled: false, reason: 'Bu ayın yapay zekâ kredisi bitti; belgeden okuma ay başında açılır.' };
       return { enabled: true, reason: null };
@@ -171,28 +252,44 @@ export class AiService {
    * kredi yeter mi; tamamlanınca krediyi düşer. Asistan dışındaki işler
    * bunu kullanır.
    */
-  async spendFor<T>(access: Access, feature: AiFeatureKey, work: (model: AiModel) => Promise<{ result: T; inputUnits: number; outputUnits: number }>): Promise<{ result: T; credits: number }> {
-    if (!this.provider.available) throw featureOff('Yapay zekâ sağlayıcısı tanımlı değil.');
+  async spendFor<T>(
+    access: Access,
+    feature: AiFeatureKey,
+    work: (model: AiModel, provider: AiProvider) => Promise<{ result: T; inputUnits: number; outputUnits: number }>,
+  ): Promise<{ result: T; credits: number }> {
     if (!access.moduleEnabled('AI')) throw featureOff('Yapay zekâ asistanı modülü kapalı.');
-    const now = this.now();
+    const own = await this.ownKeys.route(access, feature === 'INVOICE_READ' || feature === 'SHIFT_EXPLAIN' ? feature : 'ASSISTANT');
+    if (!own && !this.provider.available) throw featureOff('Yapay zekâ sağlayıcısı tanımlı değil.');
     const settings = await this.db.run(access, (tx) => loadAiSettings(tx, access.accountId));
     if (feature === 'INVOICE_READ' && !settings.invoiceReadEnabled) throw featureOff('Fatura okuma yapay zekâ ayarlarında kapalı.');
     if (feature === 'SHIFT_EXPLAIN' && !settings.shiftExplainEnabled) throw featureOff('Vardiya önerisi açıklaması yapay zekâ ayarlarında kapalı.');
-    await this.db.run(access, (tx) => this.assertCanSpend(tx, access, settings, now));
-    const model = this.resolveModel(undefined, settings.modelOrder);
-    const out = await work(model);
+    if (own) {
+      // Kendi anahtarı: ücreti sağlayıcı alır, kredi düşmez; kullanım anahtarın satırına yazılır.
+      const ownModel = own.client.models()[0]!;
+      const out = await this.ownKeys.run(access, own, () => work(ownModel, own.client));
+      return { result: out.result, credits: 0 };
+    }
+    const task: ModelTask = feature === 'DOCUMENT' ? 'ASSISTANT' : feature;
+    const model = this.resolveModel(undefined, orderFor(settings, task), task);
+    // Belge okumada girdi bilinmez; çıktı sınırı kadar ve bir sayfalık girdi ayrılır.
+    const hold = await this.reserve(access, settings, feature, model, 8_000, 4096);
+    let out: Awaited<ReturnType<typeof work>>;
+    try {
+      out = await work(model, this.provider);
+    } catch (e) {
+      await this.release(access, hold.holdId);
+      throw e;
+    }
     const credits = await this.db.run(access, async (tx) => {
-      await walletLock(tx, access.accountId);
       const now = this.now();
-      const bal = await this.credit(tx, access.accountId, settings, now);
-      const spent = await chargeCredits(tx, {
+      const spent = await settleCall(tx, {
         accountId: access.accountId,
         membershipId: access.membershipId,
+        holdId: hold.holdId,
         credits: completionCredits(out.inputUnits, out.outputUnits, model.creditMultiplier),
         feature,
         model: model.key,
         now,
-        balance: bal.balance,
       });
       await warnIfLow(tx, access.accountId, now, this.notifications);
       return spent;
@@ -206,28 +303,33 @@ export class AiService {
 
   async overview(access: Access) {
     const now = this.now();
+    const own = await this.ownKeys.activeInfo(access);
     return this.db.run(access, async (tx) => {
       const settings = await loadAiSettings(tx, access.accountId);
       const bal = await this.credit(tx, access.accountId, settings, now);
       const myUsage = await memberUsage(tx, access.membershipId, now);
       // Öne çıkan dört soru: yetkide olan öne çıkanlar, eksikse diğerleriyle tamamlanır.
-      const avail = this.tools.available(access);
+      const avail = this.tools.presets(access);
       const ordered = [...avail.filter((t) => t.featured), ...avail.filter((t) => !t.featured)];
       const featured = new Set(ordered.slice(0, 4).map((t) => t.key));
       const presets = ordered.map((t) => ({ key: t.key, question: t.question, category: t.category, categoryLabel: CATEGORY_LABEL[t.category], featured: featured.has(t.key) }));
       const canManage = access.has('AI_MANAGE');
-      const models = this.orderedModels(settings.modelOrder);
+      const available = !!own || this.provider.available;
+      const models = own
+        ? [{ key: own.model, label: own.model, provider: own.provider, providerLabel: `${own.label} · kendi anahtarınız`, speed: 2 as const, creditMultiplier: 0, recommended: true, description: 'Kendi anahtarınızla çalışır; yapay zekâ kredisi düşmez.' }]
+        : this.orderedModels(settings.modelOrder);
       return {
         greeting: greetingFor(now),
         driver: this.provider.driver,
-        providerAvailable: this.provider.available,
+        providerAvailable: available,
+        ownKey: own,
         canManage,
         features: {
           assistant: settings.assistantEnabled,
-          freeText: settings.freeTextEnabled && this.provider.available,
-          document: settings.documentEnabled && this.provider.available,
-          shiftExplain: settings.shiftExplainEnabled && this.provider.available,
-          invoiceRead: settings.invoiceReadEnabled && this.provider.available,
+          freeText: settings.freeTextEnabled && available,
+          document: settings.documentEnabled && available,
+          shiftExplain: settings.shiftExplainEnabled && available,
+          invoiceRead: settings.invoiceReadEnabled && available,
           connections: settings.connectionsEnabled,
         },
         models: models.map((m) => ({ ...m })),
@@ -238,21 +340,34 @@ export class AiService {
         categories: Object.entries(CATEGORY_LABEL).map(([key, label]) => ({ key, label })),
         retentionDays: CONVERSATION_RETENTION_DAYS,
         settings: canManage ? { ...settings } : null,
+        ratings: canManage ? await this.ratingSummary(tx, now) : null,
       };
     });
   }
 
   async updateSettings(access: Access, dto: UpdateAiSettingsDto) {
     const known = new Set(this.provider.models().map((m) => m.key));
-    if (dto.modelOrder) {
-      const unknown = dto.modelOrder.filter((k) => !known.has(k));
+    const checkOrder = (order: string[]) => {
+      const unknown = order.filter((k) => !known.has(k));
       if (unknown.length) throw new BadRequestException(`Bilinmeyen model: ${unknown.join(', ')}`);
-      if (new Set(dto.modelOrder).size !== dto.modelOrder.length) throw new BadRequestException('Model sırasında aynı model iki kez olamaz.');
+      if (new Set(order).size !== order.length) throw new BadRequestException('Model sırasında aynı model iki kez olamaz.');
+    };
+    if (dto.modelOrder) checkOrder(dto.modelOrder);
+    let taskModelOrder: TaskModelOrder | undefined;
+    if (dto.taskModelOrder) {
+      taskModelOrder = {};
+      for (const t of MODEL_TASKS) {
+        const o = dto.taskModelOrder[t];
+        if (o === undefined) continue;
+        checkOrder(o);
+        if (o.length) taskModelOrder[t] = o;
+      }
     }
     await this.db.run(access, async (tx) => {
       const before = await loadAiSettings(tx, access.accountId);
       const data = {
         ...(dto.modelOrder !== undefined ? { modelOrder: dto.modelOrder } : {}),
+        ...(taskModelOrder !== undefined ? { taskModelOrder: mergeTaskOrder(before.taskModelOrder, dto.taskModelOrder!, taskModelOrder) } : {}),
         ...(dto.assistantEnabled !== undefined ? { assistantEnabled: dto.assistantEnabled } : {}),
         ...(dto.freeTextEnabled !== undefined ? { freeTextEnabled: dto.freeTextEnabled } : {}),
         ...(dto.documentEnabled !== undefined ? { documentEnabled: dto.documentEnabled } : {}),
@@ -292,17 +407,35 @@ export class AiService {
     return this.db.run(access, async (tx) => {
       await this.purgeOld(tx, now);
       const term = q.q?.trim();
+      const archived = q.archived === '1';
+      const base: Prisma.AiConversationWhereInput = {
+        membershipId: access.membershipId,
+        ...(term ? { OR: [{ title: { contains: term, mode: 'insensitive' as const } }, { id: { in: await this.conversationsMatching(tx, access.membershipId, term) } }] } : {}),
+      };
       const rows = await tx.aiConversation.findMany({
-        where: {
-          membershipId: access.membershipId,
-          ...(term ? { OR: [{ title: { contains: term, mode: 'insensitive' as const } }, { id: { in: await this.conversationsMatching(tx, access.membershipId, term) } }] } : {}),
-        },
+        where: { ...base, archivedAt: archived ? { not: null } : null, ...(q.topic ? { topic: q.topic } : {}) },
         orderBy: { lastMessageAt: q.sort === 'oldest' ? 'asc' : 'desc' },
         take: 200,
       });
+      // Sekme sayıları aramaya uyar, konu süzgecinden bağımsızdır.
+      const groups = await tx.aiConversation.groupBy({ by: ['topic'], where: { ...base, archivedAt: null }, _count: { _all: true } });
+      const archivedCount = await tx.aiConversation.count({ where: { ...base, archivedAt: { not: null } } });
+      const counts = new Map(groups.map((g) => [g.topic, g._count._all]));
       return {
         retentionDays: CONVERSATION_RETENTION_DAYS,
-        items: rows.map((c) => ({ id: c.id, title: c.title, model: c.model, messageCount: c.messageCount, creditsUsed: c.creditsUsed, lastMessageAt: c.lastMessageAt, createdAt: c.createdAt })),
+        topics: TOPICS.map((t) => ({ key: t, label: TOPIC_LABEL[t], count: counts.get(t) ?? 0 })),
+        archivedCount,
+        items: rows.map((c) => ({
+          id: c.id,
+          title: c.title,
+          model: c.model,
+          topic: c.topic,
+          archivedAt: c.archivedAt,
+          messageCount: c.messageCount,
+          creditsUsed: c.creditsUsed,
+          lastMessageAt: c.lastMessageAt,
+          createdAt: c.createdAt,
+        })),
       };
     });
   }
@@ -330,7 +463,30 @@ export class AiService {
     return this.db.run(access, async (tx) => {
       const c = await this.ownConversation(tx, access, id);
       const messages = await tx.aiMessage.findMany({ where: { conversationId: id }, orderBy: { createdAt: 'asc' } });
-      return { id: c.id, title: c.title, model: c.model, creditsUsed: c.creditsUsed, lastMessageAt: c.lastMessageAt, messages: messages.map(messageView) };
+      return { id: c.id, title: c.title, model: c.model, topic: c.topic, archivedAt: c.archivedAt, creditsUsed: c.creditsUsed, lastMessageAt: c.lastMessageAt, messages: messages.map((m) => withOpenableSources(access, messageView(m))) };
+    });
+  }
+
+  /** s-ai: yeniden adlandırma, konu değiştirme, arşivleme ve arşivden çıkarma (yalnız kendi konuşması). */
+  async updateConversation(access: Access, id: string, dto: UpdateConversationDto) {
+    return this.db.run(access, async (tx) => {
+      const c = await this.ownConversation(tx, access, id);
+      const data: Prisma.AiConversationUpdateInput = {};
+      if (dto.title !== undefined && dto.title !== c.title) data.title = dto.title;
+      if (dto.topic !== undefined && dto.topic !== c.topic) data.topic = dto.topic;
+      if (dto.archived !== undefined && dto.archived !== !!c.archivedAt) data.archivedAt = dto.archived ? this.now() : null;
+      if (Object.keys(data).length) {
+        await tx.aiConversation.update({ where: { id }, data });
+        // Başlık kişinin sorusundan türer: denetim kaydına yazılmaz.
+        await audit(tx, access, {
+          action: 'ai.conversation_updated',
+          entityType: 'AI_CONVERSATION',
+          entityId: id,
+          meta: { renamed: 'title' in data, topic: (data.topic as string | undefined) ?? null, archived: 'archivedAt' in data ? !!data.archivedAt : null },
+        });
+      }
+      const r = await tx.aiConversation.findUniqueOrThrow({ where: { id } });
+      return { id: r.id, title: r.title, topic: r.topic, archivedAt: r.archivedAt };
     });
   }
 
@@ -341,6 +497,48 @@ export class AiService {
       await audit(tx, access, { action: 'ai.conversation_deleted', entityType: 'AI_CONVERSATION', entityId: id, meta: { messages: c.messageCount } });
       return { ok: true };
     });
+  }
+
+  // -------------------------------------------------------------------------
+  // Yanıt puanı
+  // -------------------------------------------------------------------------
+
+  /** Kişi kendi konuşmasındaki asistan yanıtını beğenir ya da beğenmez; aynı puan yeniden gelirse kaldırılır. */
+  async rate(access: Access, messageId: string, rating: 1 | -1, note?: string) {
+    return this.db.run(access, async (tx) => {
+      const m = await tx.aiMessage.findUnique({ where: { id: messageId }, select: { id: true, role: true, rating: true, conversationId: true } });
+      const conv = m && (await tx.aiConversation.findUnique({ where: { id: m.conversationId }, select: { membershipId: true } }));
+      if (!m || !conv || conv.membershipId !== access.membershipId) throw new NotFoundException('Yanıt bulunamadı.');
+      if (m.role !== 'ASSISTANT') throw new BadRequestException('Yalnız asistanın yanıtı puanlanabilir.');
+      const clear = m.rating === rating && !note;
+      await tx.aiMessage.update({
+        where: { id: messageId },
+        data: clear ? { rating: null, ratingNote: null, ratedAt: null } : { rating, ratingNote: note?.trim() || null, ratedAt: this.now() },
+      });
+      return { rating: clear ? null : rating };
+    });
+  }
+
+  /** Yönetici özeti: son 30 günde beğenilen ve beğenilmeyen yanıtlar, model başına. */
+  async ratingSummary(tx: Tx, now: Date) {
+    const since = new Date(now.getTime() - 30 * DAY);
+    const rows = await tx.aiMessage.groupBy({ by: ['model', 'rating'], where: { ratedAt: { gte: since }, rating: { not: null } }, _count: { _all: true } });
+    let up = 0;
+    let down = 0;
+    const byModel = new Map<string, { model: string; up: number; down: number }>();
+    for (const r of rows) {
+      const key = r.model ?? 'Hazır soru';
+      const cur = byModel.get(key) ?? { model: key, up: 0, down: 0 };
+      if (r.rating === 1) {
+        cur.up += r._count._all;
+        up += r._count._all;
+      } else {
+        cur.down += r._count._all;
+        down += r._count._all;
+      }
+      byModel.set(key, cur);
+    }
+    return { up, down, byModel: [...byModel.values()].sort((a, b) => b.up + b.down - (a.up + a.down)) };
   }
 
   // -------------------------------------------------------------------------
@@ -355,60 +553,83 @@ export class AiService {
     if (dto.conversationId) await this.db.run(access, (tx) => this.ownConversation(tx, access, dto.conversationId!));
     const attachment = dto.attachment ? { name: dto.attachment.name, text: dto.attachment.text.slice(0, DOCUMENT_LIMIT) } : null;
     const toolKey = dto.tool ?? matchTool(dto.text);
+    // k5-kapanis (78): tek kayıt aracının arama metni (fiş/belge numarası ya da cari adı).
+    const toolInput = toolKey ? { q: toolQuery(toolKey, dto.text) } : {};
 
-    let reply: { content: string; sources: ToolResult['sources']; data: unknown; intent: string; model: string | null; credits: number };
+    let reply: { content: string; sources: ToolResult['sources']; data: unknown; intent: string; model: string | null; credits: number; holdId?: string };
+    // Hazır soru sağlayıcı istemez; yalnız sağlayıcı gerektiren yolda kendi anahtarı aranır.
+    const own = toolKey && !attachment ? null : await this.ownKeys.route(access, 'ASSISTANT');
     if (toolKey && !attachment) {
       // Kural tabanlı yanıt: sağlayıcı gerekmez, kredi harcamaz.
-      const r = await this.tools.run(toolKey, access, now);
-      reply = { content: r.text, sources: r.sources, data: r.table ? { table: r.table } : null, intent: toolKey, model: null, credits: 0 };
-    } else if (!this.provider.available) {
-      reply = { content: this.helpText(access, !!attachment), sources: [], data: { suggestions: this.tools.available(access).slice(0, 6).map((t) => ({ key: t.key, question: t.question })) }, intent: 'help', model: null, credits: 0 };
+      const r = await this.tools.run(toolKey, access, now, toolInput);
+      reply = { content: r.text, sources: r.sources, data: { ...(r.table ? { table: r.table } : {}), grounding: r.denied ? 'none' : 'data', asOf: now.toISOString() }, intent: toolKey, model: null, credits: 0 };
+    } else if (!own && !this.provider.available) {
+      reply = { content: this.helpText(access, !!attachment), sources: [], data: { suggestions: this.tools.presets(access).slice(0, 6).map((t) => ({ key: t.key, question: t.question })), grounding: 'none' }, intent: 'help', model: null, credits: 0 };
     } else {
       if (attachment && !settings.documentEnabled) throw featureOff('Belge okuma yapay zekâ ayarlarında kapalı.');
       if (!attachment && !settings.freeTextEnabled) throw featureOff('Serbest soru yapay zekâ ayarlarında kapalı. Hazır soruları kullanabilirsiniz.');
-      const bal = await this.db.run(access, (tx) => this.assertCanSpend(tx, access, settings, now));
-      const model = this.resolveModel(dto.model, settings.modelOrder);
-      const context = toolKey ? await this.tools.run(toolKey, access, now) : null;
+      // Kendi anahtarıyla kredi ve kişi sınırı denetlenmez; ücreti sağlayıcı alır.
+      const model = own ? own.client.models()[0]! : this.resolveModel(dto.model, orderFor(settings, 'ASSISTANT'), 'ASSISTANT');
+      const context = toolKey ? await this.tools.run(toolKey, access, now, toolInput) : null;
+      // u-ai: kaynaklar numaralanır; model dayandığı yeri [K1] biçiminde gösterir.
+      const usable = context && !context.denied ? context : null;
+      const numbered = numberSources([...(usable ? usable.sources : []), ...(attachment ? [{ label: `Eklenen belge: ${attachment.name}`, path: '' }] : [])]);
       const history = dto.conversationId
         ? (await this.db.run(access, (tx) => tx.aiMessage.findMany({ where: { conversationId: dto.conversationId }, orderBy: { createdAt: 'desc' }, take: HISTORY }))).reverse()
         : [];
-      const out = await this.provider.complete({
+      const input = {
         model: model.key,
-        system: SYSTEM_PROMPT,
-        messages: [...history.map((m) => ({ role: m.role === 'USER' ? ('user' as const) : ('assistant' as const), content: m.content })), { role: 'user', content: dto.text }],
+        system: SYSTEM_PROMPT + EFFORT[dto.effort ?? 'medium'].hint + (numbered.list.length ? CITATION_HINT : ''),
+        maxOutputTokens: EFFORT[dto.effort ?? 'medium'].maxOutputTokens,
+        effort: dto.effort ?? 'medium',
+        messages: [...history.map((m) => ({ role: m.role === 'USER' ? ('user' as const) : ('assistant' as const), content: m.content })), { role: 'user' as const, content: dto.text }],
         document: attachment,
-        context: context && !context.denied ? { tool: context.tool, text: context.text, table: context.table ?? null, data: context.data ?? null } : null,
-      });
-      const credits = completionCredits(out.inputUnits, out.outputUnits, model.creditMultiplier);
+        context: usable || numbered.list.length ? { ...(usable ? { tool: usable.tool, text: usable.text, table: usable.table ?? null, data: usable.data ?? null } : {}), kaynaklar: numbered.list } : null,
+      };
+      // Platform yolunda kredi sağlayıcıya gitmeden ayrılır; hata ve zaman aşımında geri bırakılır.
+      const feature: AiFeatureKey = attachment ? 'DOCUMENT' : 'ASSISTANT';
+      const chars = input.system.length + input.messages.reduce((a, m) => a + m.content.length, 0) + (attachment?.text.length ?? 0) + (input.context ? Math.min(60_000, JSON.stringify(input.context).length) : 0);
+      const hold = own ? null : await this.reserve(access, settings, feature, model, chars, input.maxOutputTokens);
+      let out: Awaited<ReturnType<AiProvider['complete']>>;
+      try {
+        out = own ? await this.ownKeys.run(access, own, () => own.client.complete(input)) : await this.provider.complete(input);
+      } catch (e) {
+        if (hold) await this.release(access, hold.holdId);
+        throw e;
+      }
+      const credits = hold ? completionCredits(out.inputUnits, out.outputUnits, model.creditMultiplier) : 0;
+      const cited = applyCitations(out.text, numbered.sources);
       reply = {
-        content: out.text,
-        sources: [...(context && !context.denied ? context.sources : []), ...(attachment ? [{ label: `Eklenen belge: ${attachment.name}`, path: '' }] : [])],
-        data: null,
+        content: cited.text,
+        sources: cited.sources,
+        data: { grounding: groundingOf(!!usable, !!attachment), asOf: now.toISOString() },
         intent: attachment ? 'document' : 'free',
         model: model.key,
-        credits: Math.min(credits, bal.balance),
+        credits,
+        holdId: hold?.holdId,
       };
     }
 
     return this.db.run(access, async (tx) => {
-      if (reply.credits > 0) await walletLock(tx, access.accountId);
+      if (reply.holdId) await walletLock(tx, access.accountId);
       const now = this.now();
       await this.purgeOld(tx, now);
       const conv = dto.conversationId
         ? await tx.aiConversation.findUniqueOrThrow({ where: { id: dto.conversationId } })
-        : await tx.aiConversation.create({ data: { accountId: access.accountId, membershipId: access.membershipId, title: titleOf(dto.text), lastMessageAt: now } });
+        : await tx.aiConversation.create({
+            data: { accountId: access.accountId, membershipId: access.membershipId, title: titleOf(dto.text), topic: topicOf(dto.text, toolKey), lastMessageAt: now },
+          });
       let spent = 0;
-      if (reply.credits > 0) {
-        const bal = await this.credit(tx, access.accountId, settings, now);
-        spent = await chargeCredits(tx, {
+      if (reply.holdId) {
+        spent = await settleCall(tx, {
           accountId: access.accountId,
           membershipId: access.membershipId,
+          holdId: reply.holdId,
           credits: reply.credits,
           feature: reply.intent === 'document' ? 'DOCUMENT' : 'ASSISTANT',
           conversationId: conv.id,
-          model: reply.model,
+          model: reply.model ?? '',
           now,
-          balance: bal.balance,
         });
       }
       const userMsg = await tx.aiMessage.create({
@@ -430,16 +651,58 @@ export class AiService {
       });
       await tx.aiConversation.update({
         where: { id: conv.id },
-        data: { messageCount: { increment: 2 }, creditsUsed: { increment: spent }, lastMessageAt: now, ...(reply.model ? { model: reply.model } : {}) },
+        // Arşivdeki konuşmaya yeni soru gelirse arşivden çıkar.
+        data: { messageCount: { increment: 2 }, creditsUsed: { increment: spent }, lastMessageAt: now, archivedAt: null, ...(reply.model ? { model: reply.model } : {}) },
       });
       if (spent > 0) await warnIfLow(tx, access.accountId, now, this.notifications);
       const balance = await balanceOf(tx, now, settings.warnPercent);
-      return { conversation: { id: conv.id, title: conv.title }, messages: [messageView(userMsg), messageView(answer)], credits: spent, balance };
+      return { conversation: { id: conv.id, title: conv.title, topic: conv.topic }, messages: [messageView(userMsg), messageView(answer)], credits: spent, balance };
+    });
+  }
+
+  /** s-ai: konuşmanın sahibi mi (yoksa 404). */
+  async assertOwnConversation(access: Access, id: string) {
+    await this.db.run(access, (tx) => this.ownConversation(tx, access, id));
+  }
+
+  /**
+   * s-ai: sağlayıcıya gitmeden oluşan bir soru-yanıt çiftini (ör. faturadan
+   * taslak) konuşmaya yazar. Kredi burada düşmez; okuma kredisi okuyucuda
+   * (ya da kendi anahtarda sağlayıcıda) harcanır.
+   */
+  async appendExchange(
+    access: Access,
+    e: { conversationId?: string | null; userText: string; attachmentName: string | null; answer: string; sources: { label: string; path: string }[]; intent: string; topic: string },
+  ) {
+    return this.db.run(access, async (tx) => {
+      const now = this.now();
+      const conv = e.conversationId
+        ? await this.ownConversation(tx, access, e.conversationId)
+        : await tx.aiConversation.create({ data: { accountId: access.accountId, membershipId: access.membershipId, title: titleOf(e.userText), topic: e.topic, lastMessageAt: now } });
+      const userMsg = await tx.aiMessage.create({
+        data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: e.userText, attachmentName: e.attachmentName, createdAt: now },
+      });
+      const answer = await tx.aiMessage.create({
+        data: {
+          accountId: access.accountId,
+          conversationId: conv.id,
+          role: 'ASSISTANT',
+          content: e.answer,
+          sources: e.sources as unknown as Prisma.InputJsonValue,
+          data: Prisma.JsonNull,
+          intent: e.intent,
+          model: null,
+          credits: 0,
+          createdAt: new Date(now.getTime() + 1),
+        },
+      });
+      await tx.aiConversation.update({ where: { id: conv.id }, data: { messageCount: { increment: 2 }, lastMessageAt: now, archivedAt: null } });
+      return { conversation: { id: conv.id, title: conv.title, topic: conv.topic }, messages: [messageView(userMsg), messageView(answer)] };
     });
   }
 
   private helpText(access: Access, document: boolean): string {
-    const presets = this.tools.available(access).slice(0, 6).map((t) => `• ${t.question}`);
+    const presets = this.tools.presets(access).slice(0, 6).map((t) => `• ${t.question}`);
     const head = document
       ? 'Belge okumak için bir yapay zekâ sağlayıcısı tanımlı olmalı; şu an tanımlı değil.'
       : 'Bu soruyu hazır sorularla eşleştiremedim. Serbest soru için bir yapay zekâ sağlayıcısı tanımlı olmalı; şu an tanımlı değil.';
@@ -510,7 +773,7 @@ export class AiService {
       items,
       totals: {
         used: usage.reduce((a, u) => a - u.amount, 0),
-        granted: items.filter((i) => i.kind === 'MONTHLY_GRANT').reduce((a, i) => a + i.amount, 0),
+        granted: items.filter((i) => i.kind === 'MONTHLY_GRANT' || i.kind === 'PURCHASE').reduce((a, i) => a + i.amount, 0),
         expired: items.filter((i) => i.kind === 'EXPIRY').reduce((a, i) => a - i.amount, 0),
         count: items.length,
       },
@@ -553,9 +816,10 @@ export class AiService {
   async shiftExplain(access: Access, dto: ShiftExplainDto) {
     if (!access.has('SHIFT_MANAGE')) throw new ForbiddenException('Vardiya yönetimi yetkiniz yok.');
     const preview = await this.suggest.preview(access, { branchId: dto.branchId, weekStart: dto.weekStart });
-    const { result, credits } = await this.spendFor(access, 'SHIFT_EXPLAIN', async (model) => {
-      const out = await this.provider.complete({
-        model: dto.model && dto.model !== 'auto' ? this.resolveModel(dto.model, []).key : model.key,
+    const { result, credits } = await this.spendFor(access, 'SHIFT_EXPLAIN', async (model, provider) => {
+      const own = provider !== this.provider;
+      const out = await provider.complete({
+        model: !own && dto.model && dto.model !== 'auto' ? this.resolveModel(dto.model, []).key : model.key,
         system: `${SYSTEM_PROMPT} Kural tabanlı bir vardiya önerisini yöneticiye 3-5 cümleyle açıkla; öneriyi değiştirme.`,
         messages: [{ role: 'user', content: 'Bu haftanın vardiya önerisini açıklar mısın?' }],
         context: {
@@ -576,20 +840,29 @@ function titleOf(text: string): string {
   return t.length > 60 ? `${t.slice(0, 57)}...` : t;
 }
 
-function messageView(m: { id: string; role: string; content: string; sources: unknown; data: unknown; intent: string | null; model: string | null; credits: number; attachmentName: string | null; createdAt: Date }) {
+function messageView(m: { id: string; role: string; content: string; sources: unknown; data: unknown; intent: string | null; model: string | null; credits: number; attachmentName: string | null; createdAt: Date; rating?: number | null }) {
   return {
     id: m.id,
+    rating: m.rating ?? null,
     role: m.role,
     content: m.content,
-    sources: (m.sources ?? []) as { label: string; path: string }[],
+    sources: (m.sources ?? []) as AnswerSource[],
     table: (m.data as { table?: unknown } | null)?.table ?? null,
     suggestions: (m.data as { suggestions?: unknown } | null)?.suggestions ?? null,
+    /** u-ai: yanıtın dayanağı ve verinin okunduğu an (eski kayıtlarda yok). */
+    grounding: ((m.data as { grounding?: string } | null)?.grounding ?? null) as Grounding | null,
+    asOf: (m.data as { asOf?: string } | null)?.asOf ?? null,
     intent: m.intent,
     model: m.model,
     credits: m.credits,
     attachmentName: m.attachmentName,
     createdAt: m.createdAt,
   };
+}
+
+/** k4-sadakat (78): kayıtlı yanıtı yeniden açarken izni kalkan kaydın bağlantısı söndürülür (im etiket olarak kalır). */
+function withOpenableSources<T extends { sources: AnswerSource[] }>(access: Access, m: T): T {
+  return { ...m, sources: m.sources.map((s) => (s.kind && s.path && !canOpenRecord(access, { kind: s.kind as RecordKind }) ? { ...s, path: '' } : s)) };
 }
 
 export const ALL_TOOL_KEYS = TOOL_CATALOG.map((t) => t.key);

@@ -14,6 +14,7 @@ import type { PhoneCodeSent, PhoneConfig, User } from '../api/types';
 import { useSession } from '../lib/session';
 import { ErrorAlert, errorText } from './common';
 import { useCountdown } from './EmailVerification';
+import { t } from '../i18n';
 
 const PHONE = /^\+?[0-9 ]{10,20}$/;
 
@@ -61,7 +62,7 @@ export function PhoneCodeInput({
     onSuccess: (r) => setSent({ retryAfterSec: r.retryAfterSec, at: Date.now(), smsDelivered: r.smsDelivered }),
   });
   const phoneOk = PHONE.test(phone.trim());
-  const codeError = showError && !validPhoneCode(code) ? (sent ? 'Telefonunuza gelen 6 haneli kodu yazın.' : 'Önce "Kod gönder" ile telefonunuza kod isteyin.') : undefined;
+  const codeError = showError && !validPhoneCode(code) ? (sent ? t('Telefonunuza gelen 6 haneli kodu yazın.') : t('Önce "Kod gönder" ile telefonunuza kod isteyin.')) : undefined;
   const minutes = config?.ttlMinutes ?? 5;
 
   return (
@@ -73,22 +74,22 @@ export function PhoneCodeInput({
           disabled={!phoneOk || request.isPending || wait > 0}
           sx={{ whiteSpace: 'nowrap', minWidth: 170, height: 56 }}
         >
-          {wait > 0 ? `Yeniden gönder (${wait} sn)` : sent ? 'Kodu yeniden gönder' : 'Kod gönder'}
+          {wait > 0 ? t('Yeniden gönder ({wait} sn)', { wait }) : sent ? t('Kodu yeniden gönder') : t('Kod gönder')}
         </Button>
         <TextField
-          label="SMS kodu"
+          label={t('SMS kodu')}
           value={code}
           onChange={(e) => onCode(e.target.value.replace(/[^\d]/g, '').slice(0, 6))}
           inputProps={{ inputMode: 'numeric', autoComplete: 'one-time-code', maxLength: 6 }}
           error={!!codeError}
-          helperText={codeError ?? (sent ? `Kod ${minutes} dakika geçerli.` : 'Telefonunuza 6 haneli bir kod göndereceğiz.')}
+          helperText={codeError ?? (sent ? t('Kod {minutes} dakika geçerli.', { minutes }) : t('Telefonunuza 6 haneli bir kod göndereceğiz.'))}
           fullWidth
         />
       </Stack>
       {request.isError && <Alert severity="error">{errorText(request.error)}</Alert>}
       {sent && sent.smsDelivered === false && (
         <Alert severity="info" variant="outlined">
-          Test kurulumu: SMS gerçekten gönderilmiyor, kod sunucu günlüğüne yazıldı.
+          {t('Test kurulumu: SMS gerçekten gönderilmiyor, kod sunucu günlüğüne yazıldı.')}
         </Alert>
       )}
     </Stack>
@@ -105,22 +106,22 @@ export function PhoneSettingsCard() {
     <Card>
       <CardContent>
         <Typography variant="h6" component="h2" gutterBottom>
-          Telefonum
+          {t('Telefonum')}
         </Typography>
         <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 2 }}>
           <PhoneIphoneIcon color="action" />
-          <Typography>{user.phone ?? 'Telefon kayıtlı değil'}</Typography>
+          <Typography>{user.phone ?? t('Telefon kayıtlı değil')}</Typography>
           {user.phone && required && (
-            <Chip size="small" color={user.phoneVerified ? 'success' : 'warning'} label={user.phoneVerified ? 'Doğrulandı' : 'Doğrulanmadı'} />
+            <Chip size="small" color={user.phoneVerified ? 'success' : 'warning'} label={user.phoneVerified ? t('Doğrulandı') : t('Doğrulanmadı')} />
           )}
         </Stack>
         {user.phone && required && !user.phoneVerified && (
           <Alert severity="warning" variant="outlined" sx={{ mb: 2 }}>
-            Telefonunuz doğrulanmamış. Yeni hesap açmadan önce SMS koduyla doğrulamanız gerekir.
+            {t('Telefonunuz doğrulanmamış. Yeni hesap açmadan önce SMS koduyla doğrulamanız gerekir.')}
           </Alert>
         )}
         <Button variant="outlined" onClick={() => setOpen(true)}>
-          {!user.phone ? 'Telefon ekle' : required && !user.phoneVerified ? 'Doğrula ya da değiştir' : 'Telefonu değiştir'}
+          {!user.phone ? t('Telefon ekle') : required && !user.phoneVerified ? t('Doğrula ya da değiştir') : t('Telefonu değiştir')}
         </Button>
       </CardContent>
       {open && <ChangePhoneDialog user={user} required={required} onClose={() => setOpen(false)} />}
@@ -152,18 +153,18 @@ function ChangePhoneDialog({ user, required, onClose }: { user: User; required: 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{user.phone ? 'Telefon numaram' : 'Telefon ekle'}</DialogTitle>
+        <DialogTitle>{user.phone ? t('Telefon numaram') : t('Telefon ekle')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           <Stack spacing={2} sx={{ pt: 1 }}>
             <TextField
-              label="Cep telefonu"
+              label={t('Cep telefonu')}
               type="tel"
               autoComplete="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               error={touched && !phoneOk}
-              helperText={touched && !phoneOk ? 'Telefonu 05xx xxx xx xx biçiminde yazın.' : undefined}
+              helperText={touched && !phoneOk ? t('Telefonu 05xx xxx xx xx biçiminde yazın.') : undefined}
             />
             {required && (
               <PhoneCodeInput
@@ -176,15 +177,15 @@ function ChangePhoneDialog({ user, required, onClose }: { user: User; required: 
             )}
             <Box>
               <Typography variant="body2" color="text.secondary">
-                Ücretsiz deneme hakkı telefon numarasına bağlıdır; numaranızı değiştirmek yeni bir deneme hakkı vermez.
+                {t('Ücretsiz deneme hakkı telefon numarasına bağlıdır; numaranızı değiştirmek yeni bir deneme hakkı vermez.')}
               </Typography>
             </Box>
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
-            Kaydet
+            {t('Kaydet')}
           </Button>
         </DialogActions>
       </form>

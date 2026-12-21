@@ -48,14 +48,15 @@ import { daysLeftText, DOCUMENT_INVALIDATE, DOCUMENT_STATUS, useDocumentTracking
 import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
+import { t as translate, tx } from '../../i18n';
 
 const STATUS_FILTERS: { value: string; label: string }[] = [
-  { value: 'ATTENTION', label: 'Dikkat gerektirenler' },
-  { value: 'EXPIRED', label: 'Süresi dolanlar' },
-  { value: 'EXPIRING', label: 'Süresi yaklaşanlar' },
-  { value: 'MISSING', label: 'Eksik zorunlu belgeler' },
-  { value: 'VALID', label: 'Geçerli olanlar' },
-  { value: 'ALL', label: 'Tümü' },
+  { value: 'ATTENTION', label: tx('Dikkat gerektirenler') },
+  { value: 'EXPIRED', label: tx('Süresi dolanlar') },
+  { value: 'EXPIRING', label: tx('Süresi yaklaşanlar') },
+  { value: 'MISSING', label: tx('Eksik zorunlu belgeler') },
+  { value: 'VALID', label: tx('Geçerli olanlar') },
+  { value: 'ALL', label: tx('Tümü') },
 ];
 
 export function PersonnelDocumentsPage() {
@@ -69,10 +70,10 @@ export function PersonnelDocumentsPage() {
   };
   return (
     <>
-      <PageHeader title="Belge takibi" subtitle="Çalışanların belge ve sertifikalarının bitiş tarihleri. Süresi yaklaşan ve dolan belgeler için bildirim gider." />
-      <Tabs value={tab} onChange={(_, v: number) => setTab(v)} sx={{ mb: 2 }}>
-        <Tab label="Belgeler" />
-        <Tab label="Belge türleri" />
+      <PageHeader title={translate('Belge takibi')} subtitle={translate('Çalışanların belge ve sertifikalarının bitiş tarihleri. Süresi yaklaşan ve dolan belgeler için bildirim gider.')} />
+      <Tabs data-tour="c-belge-sekme" value={tab} onChange={(_, v: number) => setTab(v)} sx={{ mb: 2 }}>
+        <Tab label={translate('Belgeler')} />
+        <Tab label={translate('Belge türleri')} />
       </Tabs>
       {tab === 0 ? <TrackingTab onTypes={() => setTab(1)} /> : <TypesTab />}
     </>
@@ -105,7 +106,7 @@ function TrackingTab({ onTypes }: { onTypes(): void }) {
   const noTypes = types.data?.length === 0;
 
   function exportCsv() {
-    const header = ['Kişi', 'Şubeler', 'Belge türü', 'Belge no', 'Veriliş', 'Bitiş', 'Durum', 'Kalan gün'];
+    const header = [translate('Kişi'), translate('Şubeler'), translate('Belge türü'), translate('Belge no'), translate('Veriliş'), translate('Bitiş'), translate('Durum'), translate('Kalan gün')];
     const body = rows.map((r) => [
       r.personName,
       r.branches.join(', '),
@@ -113,7 +114,7 @@ function TrackingTab({ onTypes }: { onTypes(): void }) {
       r.number ?? '',
       r.issuedOn ? fmtDate(r.issuedOn) : '',
       r.expiresOn ? fmtDate(r.expiresOn) : '',
-      DOCUMENT_STATUS[r.status].label,
+      translate(DOCUMENT_STATUS[r.status].label),
       r.daysLeft === null ? '' : String(r.daysLeft),
     ]);
     const text = [header, ...body].map((r) => r.map(csvCell).join(';')).join('\r\n');
@@ -123,31 +124,31 @@ function TrackingTab({ onTypes }: { onTypes(): void }) {
   return (
     <>
       {summary && (
-        <Grid container spacing={2} sx={{ mb: 2 }}>
+        <Grid container spacing={2} sx={{ mb: 2 }} data-tour="c-belge-ozet">
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Süresi dolan" value={String(summary.expired)} />
+            <StatTile label={translate('Süresi dolan|durum')} value={String(summary.expired)} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Süresi yaklaşan" value={String(summary.expiring)} />
+            <StatTile label={translate('Süresi yaklaşan')} value={String(summary.expiring)} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Eksik zorunlu belge" value={String(summary.missing)} />
+            <StatTile label={translate('Eksik zorunlu belge')} value={String(summary.missing)} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Geçerli belge" value={String(summary.valid)} note={`${summary.people} kişi`} />
+            <StatTile label={translate('Geçerli belge')} value={String(summary.valid)} note={translate('{people} kişi', { people: summary.people })} />
           </Grid>
         </Grid>
       )}
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ md: 'center' }} useFlexGap flexWrap="wrap">
-        <TextField select label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 220 }}>
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }} alignItems={{ md: 'center' }} useFlexGap flexWrap="wrap" data-tour="c-belge-suzgec">
+        <TextField select label={translate('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 220 }}>
           {STATUS_FILTERS.map((s) => (
             <MenuItem key={s.value} value={s.value}>
-              {s.label}
+              {translate(s.label)}
             </MenuItem>
           ))}
         </TextField>
-        <TextField select label="Belge türü" value={typeId} onChange={(e) => setTypeId(e.target.value)} sx={{ minWidth: 200 }}>
-          <MenuItem value="">Tüm türler</MenuItem>
+        <TextField select label={translate('Belge türü')} value={typeId} onChange={(e) => setTypeId(e.target.value)} sx={{ minWidth: 200 }}>
+          <MenuItem value="">{translate('Tüm türler')}</MenuItem>
           {(types.data ?? []).map((t) => (
             <MenuItem key={t.id} value={t.id}>
               {t.name}
@@ -155,11 +156,11 @@ function TrackingTab({ onTypes }: { onTypes(): void }) {
           ))}
         </TextField>
         {(branches.data?.length ?? 0) > 1 && (
-          <BranchSelect branches={branches.data ?? []} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel="Tüm şubeler" />
+          <BranchSelect branches={branches.data ?? []} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} allLabel={translate('Tüm şubeler')} />
         )}
-        <TextField label="Kişi ara" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 200 }} />
+        <TextField label={translate('Kişi ara')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 200 }} />
         <Button startIcon={<DownloadIcon />} onClick={exportCsv} disabled={rows.length === 0} sx={{ ml: { md: 'auto' } }}>
-          CSV indir
+          {translate('CSV indir')}
         </Button>
       </Stack>
       <ErrorAlert error={tracking.error} onRetry={() => void tracking.refetch()} />
@@ -169,27 +170,27 @@ function TrackingTab({ onTypes }: { onTypes(): void }) {
         <Card>
           {noTypes ? (
             <EmptyState
-              title="Henüz belge türü tanımlanmamış"
-              text="Önce takip etmek istediğiniz belgeleri tanımlayın (ör. hijyen belgesi, ehliyet). Sonra belgeleri kişilerin kartından ekleyin."
-              action={<Button onClick={onTypes}>Belge türlerine git</Button>}
+              title={translate('Henüz belge türü tanımlanmamış')}
+              text={translate('Önce takip etmek istediğiniz belgeleri tanımlayın (ör. hijyen belgesi, ehliyet). Sonra belgeleri kişilerin kartından ekleyin.')}
+              action={<Button onClick={onTypes}>{translate('Belge türlerine git')}</Button>}
             />
           ) : status === 'ATTENTION' ? (
-            <EmptyState title="Dikkat gerektiren belge yok" text="Süresi dolan, yaklaşan ya da eksik zorunlu belge bulunmuyor." action={<Button onClick={() => setStatus('ALL')}>Tüm belgeleri göster</Button>} />
+            <EmptyState title={translate('Dikkat gerektiren belge yok')} text={translate('Süresi dolan, yaklaşan ya da eksik zorunlu belge bulunmuyor.')} action={<Button onClick={() => setStatus('ALL')}>{translate('Tüm belgeleri göster')}</Button>} />
           ) : (
-            <EmptyState title="Bu süzgeçlere uyan belge yok" />
+            <EmptyState title={translate('Bu süzgeçlere uyan belge yok')} />
           )}
         </Card>
       ) : (
         <Card>
           <TableContainer>
-            <Table size="small" aria-label="Belge takibi">
+            <Table size="small" aria-label={translate('Belge takibi')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Kişi</TableCell>
-                  <TableCell>Belge</TableCell>
-                  <TableCell>Bitiş</TableCell>
-                  <TableCell>Durum</TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Dosya</TableCell>
+                  <TableCell>{translate('Kişi')}</TableCell>
+                  <TableCell>{translate('Belge')}</TableCell>
+                  <TableCell>{translate('Bitiş')}</TableCell>
+                  <TableCell>{translate('Durum')}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Dosya')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -200,7 +201,7 @@ function TrackingTab({ onTypes }: { onTypes(): void }) {
             </Table>
           </TableContainer>
           <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1.25 }}>
-            {rows.length} satır
+            {translate('{n} satır', { n: rows.length })}
           </Typography>
         </Card>
       )}
@@ -216,27 +217,27 @@ function TrackingRow({ row: r }: { row: DocumentTrackingRow }) {
           {r.personName}
         </Link>
         <Typography variant="body2" color="text.secondary">
-          {r.branches.join(', ') || 'Bütün hesap'}
+          {r.branches.join(', ') || translate('Bütün hesap')}
         </Typography>
       </TableCell>
       <TableCell>
         {r.typeName}
         {r.number && (
           <Typography variant="body2" color="text.secondary">
-            No: {r.number}
+            {translate('No: {no}', { no: r.number })}
           </Typography>
         )}
       </TableCell>
       <TableCell sx={{ whiteSpace: 'nowrap' }}>{r.expiresOn ? fmtDate(r.expiresOn) : ''}</TableCell>
       <TableCell>
-        <StatusBadge status={DOCUMENT_STATUS[r.status].status} label={DOCUMENT_STATUS[r.status].label} />
+        <StatusBadge status={DOCUMENT_STATUS[r.status].status} label={translate(DOCUMENT_STATUS[r.status].label)} />
         {r.daysLeft !== null && (r.status === 'EXPIRED' || r.status === 'EXPIRING') && (
           <Typography variant="body2" color="text.secondary">
             {daysLeftText(r.daysLeft)}
           </Typography>
         )}
       </TableCell>
-      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{r.hasFile && <AttachFileIcon fontSize="small" titleAccess="Dosyası var" />}</TableCell>
+      <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{r.hasFile && <AttachFileIcon fontSize="small" titleAccess={translate('Dosyası var')} />}</TableCell>
     </TableRow>
   );
 }
@@ -255,11 +256,11 @@ function TypesTab() {
     <>
       <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2} sx={{ mb: 2 }}>
         <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 640 }}>
-          Belge türleri hesabın tamamında ortaktır. Zorunlu işaretlenen tür, belgesi olmayan her çalışan için "eksik" olarak listelenir.
+          {translate('Belge türleri hesabın tamamında ortaktır. Zorunlu işaretlenen tür, belgesi olmayan her çalışan için "eksik" olarak listelenir.')}
         </Typography>
         {canManage && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-            Belge türü ekle
+            {translate('Belge türü ekle')}
           </Button>
         )}
       </Stack>
@@ -269,40 +270,40 @@ function TypesTab() {
       ) : list.length === 0 ? (
         <Card>
           <EmptyState
-            title="Belge türü yok"
-            text="Örnek: Hijyen belgesi (bitişli, 30 gün önce uyarı), Ehliyet, İş güvenliği eğitimi sertifikası, İkametgah."
-            action={canManage && <Button onClick={() => setEditing('new')}>İlk türü ekle</Button>}
+            title={translate('Belge türü yok')}
+            text={translate('Örnek: Hijyen belgesi (bitişli, 30 gün önce uyarı), Ehliyet, İş güvenliği eğitimi sertifikası, İkametgah.')}
+            action={canManage && <Button onClick={() => setEditing('new')}>{translate('İlk türü ekle')}</Button>}
           />
         </Card>
       ) : (
         <Card>
           <TableContainer>
-            <Table size="small" aria-label="Belge türleri">
+            <Table size="small" aria-label={translate('Belge türleri')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Tür</TableCell>
-                  <TableCell>Bitiş tarihi</TableCell>
-                  <TableCell>Zorunlu</TableCell>
-                  <TableCell align="right">Kayıtlı belge</TableCell>
-                  {canManage && <TableCell align="right" aria-label="İşlemler" />}
+                  <TableCell>{translate('Tür')}</TableCell>
+                  <TableCell>{translate('Bitiş tarihi')}</TableCell>
+                  <TableCell>{translate('Zorunlu')}</TableCell>
+                  <TableCell align="right">{translate('Kayıtlı belge')}</TableCell>
+                  {canManage && <TableCell align="right" aria-label={translate('İşlemler|eylem')} />}
                 </TableRow>
               </TableHead>
               <TableBody>
                 {list.map((t) => (
                   <TableRow key={t.id}>
                     <TableCell sx={{ fontWeight: 600 }}>{t.name}</TableCell>
-                    <TableCell>{t.hasExpiry ? `Var · ${t.warnDays} gün önce uyarı` : 'Yok'}</TableCell>
-                    <TableCell>{t.required ? <StatusBadge status="info" label="Zorunlu" /> : 'İsteğe bağlı'}</TableCell>
+                    <TableCell>{t.hasExpiry ? translate('Var · {n} gün önce uyarı', { n: t.warnDays }) : translate('Yok')}</TableCell>
+                    <TableCell>{t.required ? <StatusBadge status="info" label={translate('Zorunlu')} /> : translate('İsteğe bağlı')}</TableCell>
                     <TableCell align="right">{t.documentCount ?? 0}</TableCell>
                     {canManage && (
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        <Tooltip title="Düzenle">
-                          <IconButton aria-label={`${t.name} türünü düzenle`} onClick={() => setEditing(t)}>
+                        <Tooltip title={translate('Düzenle')}>
+                          <IconButton aria-label={translate('{name} türünü düzenle', { name: t.name })} onClick={() => setEditing(t)}>
                             <EditIcon />
                           </IconButton>
                         </Tooltip>
-                        <Tooltip title="Kaldır">
-                          <IconButton aria-label={`${t.name} türünü kaldır`} onClick={() => setArchiving(t)}>
+                        <Tooltip title={translate('Kaldır')}>
+                          <IconButton aria-label={translate('{name} türünü kaldır', { name: t.name })} onClick={() => setArchiving(t)}>
                             <ArchiveIcon />
                           </IconButton>
                         </Tooltip>
@@ -318,9 +319,9 @@ function TypesTab() {
       {editing && <TypeDialog type={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!archiving}
-        title="Belge türü kaldırılsın mı?"
-        text={`"${archiving?.name}" yeni belgelerde seçilemez ve takip listesinde görünmez. Kişilerin kartındaki ${archiving?.documentCount ?? 0} kayıtlı belge silinmez.`}
-        confirmLabel="Kaldır"
+        title={translate('Belge türü kaldırılsın mı?')}
+        text={translate('"{name}" yeni belgelerde seçilemez ve takip listesinde görünmez. Kişilerin kartındaki {n} kayıtlı belge silinmez.', { name: archiving?.name ?? '', n: archiving?.documentCount ?? 0 })}
+        confirmLabel={translate('Kaldır')}
         danger
         busy={archive.isPending}
         error={archive.error}
@@ -353,29 +354,29 @@ function TypeDialog({ type, onClose }: { type: PersonnelDocumentType | null; onC
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs">
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{type ? 'Belge türünü düzenle' : 'Belge türü ekle'}</DialogTitle>
+        <DialogTitle>{type ? translate('Belge türünü düzenle') : translate('Belge türü ekle')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           <Stack spacing={2} sx={{ pt: 1 }}>
-            <TextField label="Tür adı" value={name} onChange={(e) => setName(e.target.value)} autoFocus slotProps={{ htmlInput: { maxLength: 80 } }} placeholder="Hijyen belgesi" />
-            <FormControlLabel control={<Switch checked={hasExpiry} onChange={(e) => setHasExpiry(e.target.checked)} />} label={hasExpiry ? 'Bitiş tarihi var' : 'Bitiş tarihi yok'} />
+            <TextField label={translate('Tür adı')} value={name} onChange={(e) => setName(e.target.value)} autoFocus slotProps={{ htmlInput: { maxLength: 80 } }} placeholder={translate('Hijyen belgesi')} />
+            <FormControlLabel control={<Switch checked={hasExpiry} onChange={(e) => setHasExpiry(e.target.checked)} />} label={hasExpiry ? translate('Bitiş tarihi var') : translate('Bitiş tarihi yok')} />
             {hasExpiry && (
               <TextField
-                label="Bitişten kaç gün önce uyarılsın"
+                label={translate('Bitişten kaç gün önce uyarılsın')}
                 value={warnDays}
                 onChange={(e) => setWarnDays(e.target.value.replace(/[^\d]/g, ''))}
                 error={!daysOk}
-                helperText={daysOk ? 'Kişiye ve yöneticilerine bildirim gider.' : '0 ile 365 arasında bir sayı girin.'}
+                helperText={daysOk ? translate('Kişiye ve yöneticilerine bildirim gider.') : translate('0 ile 365 arasında bir sayı girin.')}
                 slotProps={{ htmlInput: { inputMode: 'numeric' } }}
               />
             )}
-            <FormControlLabel control={<Switch checked={required} onChange={(e) => setRequired(e.target.checked)} />} label={required ? 'Her çalışan için zorunlu' : 'İsteğe bağlı'} />
+            <FormControlLabel control={<Switch checked={required} onChange={(e) => setRequired(e.target.checked)} />} label={required ? translate('Her çalışan için zorunlu') : translate('İsteğe bağlı')} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || name.trim().length < 2 || !daysOk}>
-            Kaydet
+            {translate('Kaydet')}
           </Button>
         </DialogActions>
       </form>

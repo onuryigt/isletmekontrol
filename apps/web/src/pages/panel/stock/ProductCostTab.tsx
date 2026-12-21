@@ -15,6 +15,7 @@ import { useAccountMutation } from '../../../lib/queries';
 import { fmtQty, fmtUnitCost, type Product, useProductLookup } from '../../../lib/stock';
 import { STOCK2_INVALIDATE, STOCK2_PATHS, useProductCosts, useProductInsights } from '../../../lib/stock2';
 import { DayField, kurusOf, MoneyField, numCell, todayKey, unitsOfFamily } from './common';
+import { t } from '../../../i18n';
 
 function ManualCostDialog({ product, onClose }: { product: Product; onClose(): void }) {
   const lookup = useProductLookup(product.businessId);
@@ -27,21 +28,21 @@ function ManualCostDialog({ product, onClose }: { product: Product; onClose(): v
   const save = useAccountMutation((api, body: Record<string, unknown>) => api.post(`/stock/products/${product.id}/costs`, body), STOCK2_INVALIDATE);
   const submit = () => {
     const unitCost = kurusOf(cost);
-    if (!unitCost || unitCost <= 0) return setError('Maliyeti sıfırdan büyük bir tutar olarak girin.');
+    if (!unitCost || unitCost <= 0) return setError(t('Maliyeti sıfırdan büyük bir tutar olarak girin.'));
     setError(null);
     save.mutate({ unitId, unitCost, effectiveDate: date, note: note.trim() || undefined }, { onSuccess: onClose });
   };
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Elle maliyet gir</DialogTitle>
+      <DialogTitle>{t('Elle maliyet gir')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
           <Typography variant="body2" color="text.secondary">
-            Girdiğiniz maliyet ürünün son alış fiyatı olur; stok miktarı değişmez. Ürünü kullanan reçetelerin maliyeti yeniden hesaplanır.
+            {t('Girdiğiniz maliyet ürünün son alış fiyatı olur; stok miktarı değişmez. Ürünü kullanan reçetelerin maliyeti yeniden hesaplanır.')}
           </Typography>
           <Stack direction="row" spacing={1}>
-            <MoneyField label="Birim maliyet" value={cost} onChange={setCost} required fullWidth />
-            <TextField select size="small" label="Birim" value={units.some((u) => u.id === unitId) ? unitId : ''} onChange={(e) => setUnitId(e.target.value)} sx={{ minWidth: 100 }}>
+            <MoneyField label={t('Birim maliyet')} value={cost} onChange={setCost} required fullWidth />
+            <TextField select size="small" label={t('Birim')} value={units.some((u) => u.id === unitId) ? unitId : ''} onChange={(e) => setUnitId(e.target.value)} sx={{ minWidth: 100 }}>
               {units.map((u) => (
                 <MenuItem key={u.id} value={u.id}>
                   {u.abbreviation}
@@ -49,16 +50,16 @@ function ManualCostDialog({ product, onClose }: { product: Product; onClose(): v
               ))}
             </TextField>
           </Stack>
-          <DayField label="Geçerlilik günü" value={date} onChange={setDate} max={todayKey()} required fullWidth />
-          <TextField size="small" label="Not" value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <DayField label={t('Geçerlilik günü')} value={date} onChange={setDate} max={todayKey()} required fullWidth />
+          <TextField size="small" label={t('Not')} value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} />
           {error && <Alert severity="error">{error}</Alert>}
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
-          Maliyeti kaydet
+          {t('Maliyeti kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -78,30 +79,30 @@ export function ProductCostTab({ product }: { product: Product }) {
       {i && (
         <Grid container spacing={2} sx={{ mb: 2 }}>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Son alış fiyatı" value={i.lastCost === null ? '–' : `${fmtUnitCost(i.lastCost)} / ${i.unit}`} note={i.lastCostAt ? fmtDate(i.lastCostAt) : undefined} />
+            <StatTile label={t('Son alış fiyatı')} value={i.lastCost === null ? '–' : `${fmtUnitCost(i.lastCost)} / ${i.unit}`} note={i.lastCostAt ? fmtDate(i.lastCostAt) : undefined} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="90 günlük ortalama" value={i.averageCost90 === null ? '–' : `${fmtUnitCost(i.averageCost90)} / ${i.unit}`} note={`${fmtQty(i.purchaseQuantity90)} ${i.unit} alış`} />
+            <StatTile label={t('90 günlük ortalama')} value={i.averageCost90 === null ? '–' : `${fmtUnitCost(i.averageCost90)} / ${i.unit}`} note={t('{miktar} {unit} alış', { miktar: fmtQty(i.purchaseQuantity90), unit: i.unit })} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Reçete maliyeti" value={i.recipeCost === null ? '–' : fmtMoney(i.recipeCost)} note={i.semiRecipeId ? 'Yarı mamul reçetesinden' : 'Reçetesi yok'} />
+            <StatTile label={t('Reçete maliyeti')} value={i.recipeCost === null ? '–' : fmtMoney(i.recipeCost)} note={i.semiRecipeId ? t('Yarı mamul reçetesinden') : t('Reçetesi yok')} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Kullanıldığı reçete" value={i.usedIn.length} />
+            <StatTile label={t('Kullanıldığı reçete')} value={i.usedIn.length} />
           </Grid>
         </Grid>
       )}
       {i && i.usedIn.length > 0 && (
-        <SectionCard title="Reçetelerde kullanım" subtitle="Son 90 günde satışlardan düşen miktar">
+        <SectionCard title={t('Reçetelerde kullanım')} subtitle={t('Son 90 günde satışlardan düşen miktar')}>
           <TableContainer>
-            <Table size="small" aria-label="Reçetelerde kullanım">
+            <Table size="small" aria-label={t('Reçetelerde kullanım')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Reçete</TableCell>
-                  <TableCell align="right">Miktar</TableCell>
-                  <TableCell align="right">Satılan</TableCell>
-                  <TableCell align="right">Tüketilen</TableCell>
-                  <TableCell align="right">Pay</TableCell>
+                  <TableCell>{t('Reçete')}</TableCell>
+                  <TableCell align="right">{t('Miktar')}</TableCell>
+                  <TableCell align="right">{t('Satılan')}</TableCell>
+                  <TableCell align="right">{t('Tüketilen')}</TableCell>
+                  <TableCell align="right">{t('Pay')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -111,7 +112,7 @@ export function ProductCostTab({ product }: { product: Product }) {
                       <RouterLink to={`${STOCK2_PATHS.recipes}?tur=${u.kind}&ara=${encodeURIComponent(u.recipeName)}`}>{u.recipeName}</RouterLink>
                       {u.option && (
                         <Typography variant="caption" color="text.secondary" display="block">
-                          Seçenek: {u.option}
+                          {t('Seçenek:')}{' '}{u.option}
                         </Typography>
                       )}
                     </TableCell>
@@ -137,25 +138,25 @@ export function ProductCostTab({ product }: { product: Product }) {
       {c && (
         <>
           <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mt: 2, mb: 1 }}>
-            <Typography variant="subtitle1">Maliyet geçmişi</Typography>
+            <Typography variant="subtitle1">{t('Maliyet geçmişi')}</Typography>
             {c.canManage && !product.archived && (
               <Button variant="outlined" onClick={() => setAdding(true)}>
-                Elle maliyet gir
+                {t('Elle maliyet gir')}
               </Button>
             )}
           </Stack>
           {c.items.length === 0 ? (
-            <EmptyState title="Maliyet kaydı yok" text="Onaylı stok girişi, alış faturası ya da elle maliyet girişi burada görünür." />
+            <EmptyState title={t('Maliyet kaydı yok')} text={t('Onaylı stok girişi, alış faturası ya da elle maliyet girişi burada görünür.')} />
           ) : (
             <TableContainer component={Card}>
-              <Table size="small" aria-label="Maliyet geçmişi">
+              <Table size="small" aria-label={t('Maliyet geçmişi')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Gün</TableCell>
-                    <TableCell>Kaynak</TableCell>
-                    <TableCell align="right">Birim maliyet</TableCell>
-                    <TableCell align="right">Önceki</TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Giren</TableCell>
+                    <TableCell>{t('Gün')}</TableCell>
+                    <TableCell>{t('Kaynak')}</TableCell>
+                    <TableCell align="right">{t('Birim maliyet')}</TableCell>
+                    <TableCell align="right">{t('Önceki|değer')}</TableCell>
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Giren')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>

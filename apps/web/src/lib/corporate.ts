@@ -1,0 +1,164 @@
+/**
+ * Anlaşmalı şirket / kurumsal yemek: yanıt tipleri, sorgular ve formun saf
+ * yardımcıları. Tutarlar kuruştur; sübvansiyon oranı on bindedir.
+ */
+import { useAccountQuery } from './queries';
+import { numberFormat, t as translate, tx } from '../i18n';
+
+export type SubsidyType = 'NONE' | 'PERCENT' | 'FIXED';
+export type OverLimit = 'REJECT' | 'APPROVAL';
+export type ContractState = 'ACTIVE' | 'NOT_STARTED' | 'EXPIRED' | 'PASSIVE';
+
+export interface CorporateCompany {
+  id: string;
+  businessId: string;
+  partyId: string;
+  partyName: string | null;
+  title: string;
+  taxId: string | null;
+  taxOffice: string | null;
+  contactName: string | null;
+  contactPhone: string | null;
+  contactEmail: string | null;
+  contractStart: string | null;
+  contractEnd: string | null;
+  contractState: ContractState;
+  monthlyLimit: number | null;
+  employeeMonthlyLimit: number | null;
+  dailyMealLimit: number | null;
+  subsidyType: SubsidyType;
+  subsidyValue: number;
+  overLimit: OverLimit;
+  active: boolean;
+  note: string | null;
+  balance: number;
+  used: number;
+  remaining: number | null;
+  fill: number | null;
+  meals: number;
+  employees: number;
+  activeEmployees: number;
+}
+
+export interface CorporateList {
+  month: string | null;
+  businessId?: string;
+  items: CorporateCompany[];
+  totals?: { used: number; companies: number; active: number };
+  canManage: boolean;
+  accountsEnabled: boolean;
+}
+
+export interface CorporateEmployee {
+  id: string;
+  fullName: string;
+  code: string;
+  monthlyLimit: number | null;
+  effectiveLimit: number | null;
+  usesCompanyLimit: boolean;
+  active: boolean;
+  used: number;
+  remaining: number | null;
+  fill: number | null;
+  meals: number;
+}
+
+export interface CorporateMonth {
+  month: string;
+  used: number;
+  limit: number | null;
+  fill: number | null;
+  meals: number;
+  employees: number;
+}
+
+export interface CorporateDetail {
+  month: string;
+  company: CorporateCompany;
+  employees: CorporateEmployee[];
+  months: CorporateMonth[];
+  canManage: boolean;
+}
+
+export interface CorporateUsage {
+  months: string[];
+  items: (CorporateMonth & { companyId: string; title: string })[];
+}
+
+export const CORPORATE_INVALIDATE = ['corporate-list', 'corporate-detail', 'corporate-usage', 'ledger-parties', 'ledger-party'];
+
+export const CONTRACT_STATE: Record<ContractState, { label: string; color: 'success' | 'default' | 'warning' | 'error' }> = {
+  ACTIVE: { label: tx('Geçerli'), color: 'success' },
+  NOT_STARTED: { label: tx('Başlamadı'), color: 'warning' },
+  EXPIRED: { label: tx('Süresi doldu'), color: 'error' },
+  PASSIVE: { label: tx('Pasif'), color: 'default' },
+};
+
+const qs = (p: Record<string, string | undefined>) => {
+  const s = new URLSearchParams(Object.entries(p).filter((e): e is [string, string] => !!e[1])).toString();
+  return s ? `?${s}` : '';
+};
+
+export const useCorporateList = (f: { businessId?: string; month?: string; q?: string; status?: string }, enabled = true) => {
+  const path = `/finance/corporate/companies${qs(f)}`;
+  return useAccountQuery<CorporateList>('corporate-list', path, enabled && !!f.businessId, [path]);
+};
+export const useCorporateDetail = (id: string | null, month?: string) => {
+  const path = `/finance/corporate/companies/${id}${qs({ month })}`;
+  return useAccountQuery<CorporateDetail>('corporate-detail', path, !!id, [path]);
+};
+export const useCorporateUsage = (businessId: string | undefined, from: string, to: string) => {
+  const path = `/finance/corporate/usage${qs({ businessId, from, to })}`;
+  return useAccountQuery<CorporateUsage>('corporate-usage', path, !!businessId, [path]);
+};
+
+// ---------------------------------------------------------------------------
+// Saf yardımcılar
+// ---------------------------------------------------------------------------
+
+/** "1.250,50" ya da "1250.5" → kuruş; boş → null; geçersiz → NaN. */
+export function parseTl(text: string): number | null {
+  const t = text.trim().replace(/\s|₺/g, '');
+  if (!t) return null;
+  const normalized = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t;
+  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) return Number.NaN;
+  return Math.round(Number(normalized) * 100);
+}
+
+/** Kuruş → form metni ("1250,5" değil "1250,50"); null → boş. */
+export const tlText = (k: number | null | undefined) => (k === null || k === undefined ? '' : (k / 100).toFixed(2).replace('.', ','));
+
+/** Yüzde metni → on binde ("12,5" → 1250). */
+export function parsePercent(text: string): number | null {
+  const t = text.trim().replace('%', '').replace(',', '.');
+  if (!t) return null;
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return Number.NaN;
+  const v = Math.round(Number(t) * 100);
+  return v >= 1 && v <= 10_000 ? v : Number.NaN;
+}
+
+export const percentText = (bp: number) => numberFormat({ maximumFractionDigits: 2 }).format(bp / 100);
+
+/** Doluluğa göre renk: %80'e kadar iyi, %100'e kadar uyarı, üstü aşım. */
+export function fillTone(fill: number | null): 'success' | 'warning' | 'error' | 'inherit' {
+  if (fill === null) return 'inherit';
+  if (fill > 100) return 'error';
+  if (fill >= 80) return 'warning';
+  return 'success';
+}
+
+/** Aya `n` ay ekler (YYYY-MM). */
+export function addMonths(month: string, n: number): string {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + n, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+const MONTHS = [tx('Ocak'), tx('Şubat'), tx('Mart'), tx('Nisan'), tx('Mayıs'), tx('Haziran'), tx('Temmuz'), tx('Ağustos'), tx('Eylül'), tx('Ekim'), tx('Kasım'), tx('Aralık')];
+export const monthLabel = (month: string) => `${translate(MONTHS[Number(month.slice(5, 7)) - 1] ?? '')} ${month.slice(0, 4)}`;
+
+export function subsidyLabel(c: { subsidyType: SubsidyType; subsidyValue: number }, money: (k: number) => string): string {
+  if (c.subsidyType === 'PERCENT') return translate('Şirket %{percentText} karşılar', { percentText: percentText(c.subsidyValue) });
+  if (c.subsidyType === 'FIXED') return translate('Şirket öğün başı {tutar} karşılar', { tutar: money(c.subsidyValue) });
+  return translate('Tamamı şirkete');
+}

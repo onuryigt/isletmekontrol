@@ -38,7 +38,9 @@ describe('komut paleti', () => {
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     const dialog = await screen.findByRole('dialog', { name: 'Komut paleti' });
     const input = within(dialog).getByRole('combobox', { name: 'Komut paletinde ara' });
-    expect(within(dialog).getByText('Sık kullanılanlar')).toBeInTheDocument();
+    // Kabuk: boş aramada az önce açılan sayfa (Kişiler) "Son açılanlar"da gelir.
+    expect(within(dialog).getByText('Son açılanlar')).toBeInTheDocument();
+    expect(within(dialog).getAllByRole('option')[0]).toHaveTextContent('Kişiler');
 
     await user.type(input, 'puan');
     expect(within(dialog).getAllByRole('option')[0]).toHaveTextContent('Puantaj');
@@ -144,7 +146,10 @@ describe('rehberler sayfası', () => {
       },
     });
     expect(await screen.findByRole('heading', { name: 'Rehberler', level: 1 })).toBeInTheDocument();
-    const row = (await screen.findByText('Kişiler ve davet')).closest('tr')!;
+    // Tur adı "Yarıda kalan rehberler" listesinde de geçer: satır, Personel bölümünün tablosundan alınır.
+    const table = await screen.findByRole('table', { name: 'Personel turları' });
+    expect(within(await screen.findByRole('list', { name: 'Yarıda kalan rehberler' })).getByText('Kişiler ve davet')).toBeInTheDocument();
+    const row = within(table).getByText('Kişiler ve davet').closest('tr')!;
     const resume = within(row).getByRole('button', { name: 'Kişiler ve davet turunu başlat' });
     expect(resume).toHaveTextContent('Devam et');
     expect(within(row).getByText('Yarıda kaldı (2/3)')).toBeInTheDocument();

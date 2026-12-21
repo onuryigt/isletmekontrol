@@ -5,6 +5,7 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { InvoicesService } from './invoices.service';
+import { PDF_MIME } from '../pdf/pdf';
 import { LedgerFile } from './ledger-common';
 import { LedgerReportsService } from './ledger-reports.service';
 import { LedgerSetupService } from './ledger-setup.service';
@@ -17,6 +18,7 @@ import {
   InvoiceLineQueryDto,
   InvoiceListQueryDto,
   LedgerBusinessQueryDto,
+  MoveBranchDto,
   OpenInvoicesQueryDto,
   PartyListQueryDto,
   PriceHintQueryDto,
@@ -28,6 +30,7 @@ import {
   UpdateTagDto,
   UpdateVatGroupDto,
   VatReportQueryDto,
+  ApproveInvoiceDto,
 } from './ledger.dto';
 import { PartiesService } from './parties.service';
 
@@ -239,8 +242,8 @@ export class LedgerController {
   @Post('invoices/:id/approve')
   @HttpCode(200)
   @RequirePermission('INVOICE_APPROVE')
-  approveInvoice(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.invoices.approve(access, id);
+  approveInvoice(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ApproveInvoiceDto) {
+    return this.invoices.approve(access, id, dto?.acknowledgePriceDeviation === true);
   }
 
   @Post('invoices/:id/reject')
@@ -262,6 +265,21 @@ export class LedgerController {
   @RequirePermission('INVOICE_APPROVE')
   cancelInvoice(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ReasonDto) {
     return this.invoices.cancel(access, id, dto);
+  }
+
+  /** cari2: onaysız belgeyi başka şubeye taşır (iki şubede de belge girme yetkisi gerekir). */
+  @Post('invoices/:id/move-branch')
+  @HttpCode(200)
+  @RequirePermission('INVOICE_CREATE')
+  moveInvoiceBranch(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: MoveBranchDto) {
+    return this.invoices.moveBranch(access, id, dto);
+  }
+
+  /** cari2: belge PDF'i (irsaliyede fiyatsız sevk belgesi). */
+  @Get('invoices/:id/pdf')
+  async invoicePdf(@CurrentAccess() access: Access, @Id() id: string, @Res() res: Response) {
+    const file = await this.invoices.pdf(access, id);
+    await this.send(access, res, 'ledger-invoice-pdf', { filename: file.filename, mime: PDF_MIME, body: file.body, meta: file.meta });
   }
 
   @Put('invoices/:id/allocations')

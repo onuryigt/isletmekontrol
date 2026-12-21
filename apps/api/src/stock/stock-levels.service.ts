@@ -46,6 +46,7 @@ import {
   visibleBranches,
   warehousesOf,
 } from './stock-common';
+import { effectiveCritical, effectiveLevels, levelKey, loadBranchLevels } from './stock-branch-levels';
 import { StockLedger } from './stock-ledger';
 import { ExportFile, exportFile } from './stock-products.service';
 import { AdjustDto, ImportOpeningDto, LevelQueryDto, MovementQueryDto, ResetDto, ScopeQueryDto } from './stock.dto';
@@ -124,6 +125,10 @@ export class StockLevelsService {
     }
     const shown = new Set(warehouses.map((w) => w.id));
     const activeBranches = branches.filter((b) => allWarehouses.some((w) => w.branchId === b.id));
+    const overrides = await loadBranchLevels(tx, { businessIds: [businessId], branchIds: activeBranches.map((b) => b.id) });
+    // Tek şube bağlamında (şube ya da depo süzgeci) kritik/azami sütunu o şubenin etkin değerini gösterir.
+    const focusBranchId = q.warehouseId ? warehouses[0].branchId : q.branchId && branches.length === 1 ? branches[0].id : null;
+    const purchaseUnitOf = await lastPurchaseUnits(tx, products.slice(0, PRODUCT_LIMIT).map((p) => p.id));
     let rows = products.slice(0, PRODUCT_LIMIT).map((p) => {
       const per = byProduct.get(p.id) ?? new Map<string, Dec>();
       const quantity = [...per.entries()].filter(([w]) => shown.has(w)).reduce((s, [, v]) => s.add(v), ZERO);
@@ -132,11 +137,14 @@ export class StockLevelsService {
           if (q.warehouseId && warehouses[0].branchId !== b.id) return false;
           const own = allWarehouses.filter((w) => w.branchId === b.id);
           // Şube ürünü hiç taşımadıysa (hareketi yoksa) o şubede kritik sayılmaz.
-          return own.some((w) => per.has(w.id)) && isCritical(own.reduce((s, w) => s.add(per.get(w.id) ?? ZERO), ZERO), p.criticalLevel);
+          return own.some((w) => per.has(w.id)) && isCritical(own.reduce((s, w) => s.add(per.get(w.id) ?? ZERO), ZERO), effectiveCritical(overrides, b.id, p.id, p));
         })
         .map((b) => b.id);
       const unit = units.get(p.unitId)!;
       const display = p.displayUnitId ? units.get(p.displayUnitId) : undefined;
+      const purchase = purchaseUnitOf.get(p.id);
+      const purchaseUnit = purchase ? units.get(purchase) : undefined;
+      const focus = focusBranchId ? effectiveLevels(p, overrides.get(levelKey(focusBranchId, p.id))) : null;
       return {
         productId: p.id,
         name: p.name,
@@ -144,8 +152,14 @@ export class StockLevelsService {
         category: { id: p.category.id, name: p.category.name },
         unit: unitView(unit),
         displayUnit: display ? unitView(display) : null,
-        criticalLevel: num(p.criticalLevel),
-        maxLevel: num(p.maxLevel),
+        /** Alış birimi: son etkin stok girişindeki birim (stok biriminden farklı ve aynı aileden ise). */
+        purchaseUnit: purchaseUnit && purchaseUnit.id !== unit.id && purchaseUnit.family === unit.family && !purchaseUnit.archivedAt ? unitView(purchaseUnit) : null,
+        criticalLevel: focus ? num(focus.critical) : num(p.criticalLevel),
+        maxLevel: focus ? num(focus.max) : num(p.maxLevel),
+        /** Seçili şubede kart değeri yerine şubeye özel seviye mi kullanılıyor? */
+        branchOverride: !!focus && (focus.criticalSource === 'BRANCH' || focus.maxSource === 'BRANCH'),
+        /** Şubelerden en az birinde şubeye özel seviye var mı? */
+        hasBranchLevels: activeBranches.some((b) => overrides.has(levelKey(b.id, p.id))),
         lastCost: num(p.lastCost),
         lastCostAt: p.lastCostAt ? iso(p.lastCostAt) : null,
         archived: !!p.archivedAt,
@@ -570,6 +584,7 @@ export class StockLevelsService {
         tx.stockEntry.aggregate({ where: { branchId: { in: branchIds }, status: 'ACTIVE', entryDate: { gte: monthStart, lte: todayDate } }, _sum: { totalAmount: true }, _count: { _all: true } }),
         tx.stockWarehouse.count({ where: { branchId: { in: branchIds }, archivedAt: null } }),
       ]);
+      const overrides = await loadBranchLevels(tx, { businessIds, branchIds });
       const reasons = wasteByReason.length ? await tx.stockWasteReason.findMany({ where: { id: { in: wasteByReason.map((w) => w.reasonId) } }, select: { id: true, name: true } }) : [];
       const reasonName = new Map(reasons.map((r) => [r.id, r.name]));
 
@@ -591,8 +606,9 @@ export class StockLevelsService {
           if (!total.isZero()) stocked = true;
           const v = valueOf(total, p.lastCost);
           if (v !== null) valueByBranch.set(b.id, (valueByBranch.get(b.id) ?? 0) + v);
-          if (per.has(b.id) && isCritical(total, p.criticalLevel)) {
-            critical.push({ productId: p.id, name: p.name, code: p.code, branchId: b.id, branchName: b.name, quantity: Number(total), criticalLevel: Number(p.criticalLevel), unit: p.unit.abbreviation });
+          const level = effectiveCritical(overrides, b.id, p.id, p);
+          if (per.has(b.id) && level && isCritical(total, level)) {
+            critical.push({ productId: p.id, name: p.name, code: p.code, branchId: b.id, branchName: b.name, quantity: Number(total), criticalLevel: Number(level), unit: p.unit.abbreviation });
           }
         }
         if (stocked && p.lastCost === null) unpriced++;
@@ -625,3 +641,14 @@ export class StockLevelsService {
 }
 
 export { dec };
+
+/** Ürün başına son etkin stok girişi satırının birimi (alış birimi). */
+async function lastPurchaseUnits(tx: Tx, productIds: string[]): Promise<Map<string, string>> {
+  if (!productIds.length) return new Map();
+  const rows = await tx.$queryRaw<{ product_id: string; unit_id: string }[]>(Prisma.sql`
+    SELECT DISTINCT ON (l."product_id") l."product_id"::text AS product_id, l."unit_id"::text AS unit_id
+    FROM "stock_entry_lines" l JOIN "stock_entries" e ON e."id" = l."entry_id"
+    WHERE l."product_id" = ANY(${productIds}::uuid[]) AND e."status" = 'ACTIVE'
+    ORDER BY l."product_id", l."created_at" DESC`);
+  return new Map(rows.map((r) => [r.product_id, r.unit_id]));
+}

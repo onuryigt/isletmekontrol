@@ -41,7 +41,7 @@ import { ShiftAlternatives, ShiftIssueBox, ShiftWarningDialog } from '../../comp
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { dsOf } from '../../design/ds';
 import { availabilityConflict, availabilityWarning, isWholeDay, slotText } from '../../lib/availability';
-import { addDays, dayKey, fmtDay, fmtMoney, fmtPct, shiftTimes, startOfWeek, timeOf } from '../../lib/format';
+import { addDays, dayKey, fmtDay, fmtMoney, fmtPct, shiftTimes, startOfWeek, timeOf, fmtNumber } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import {
   type ShiftCheckInput,
@@ -67,7 +67,10 @@ import type { QuickShift } from '../../api/phase41';
 import { targetText } from '../../lib/shiftSuggest';
 import { CopyShiftToWeekDialog, QuickHoursInput, QuickShiftChips, ShiftListMenu, StaffingGapsAlert, StationField } from './ShiftPlanExtras';
 import { OffDayBadge, ShiftCellLeaveMenu } from './leave/ShiftCellLeaveMenu';
+import { DraftBar, DraftBlock, DraftDialog, type DraftEditing, useShiftDrafts } from './ShiftDrafts';
+import { PlanViewSwitch, type PlanViewState, ShiftCalendarPage, usePlanView } from './ShiftCalendarViews';
 import { CoveragePanel, downloadShiftsCsv, LeaveBadge, leaveOn, offDayOn, PersonHours, WeekAlerts, WeekTiles } from './ShiftWeekInsights';
+import { t as translate } from '../../i18n';
 
 export type Editing = { shift?: Shift; day: string; membershipId: string; start?: string; end?: string };
 type AvailabilityDay = BranchAvailability['people'][number]['days'][number];
@@ -77,18 +80,18 @@ type AvailabilityLookup = (membershipId: string, day: string) => AvailabilityDay
 function AvailabilityCell({ day }: { day: AvailabilityDay | undefined }) {
   if (!day || day.slots.length === 0) {
     return (
-      <Typography variant="caption" color="text.disabled" aria-label="Müsaitlik bilgisi yok">
+      <Typography variant="caption" color="text.disabled" aria-label={translate('Müsaitlik bilgisi yok')}>
         –
       </Typography>
     );
   }
-  const detail = `${day.source === 'DATE' ? 'Tek seferlik' : 'Haftalık'}: ${day.slots.map((x) => slotText(x) + (x.note ? ` (${x.note})` : '')).join(', ')}`;
+  const detail = `${day.source === 'DATE' ? translate('Tek seferlik') : translate('Haftalık')}: ${day.slots.map((x) => slotText(x) + (x.note ? ` (${x.note})` : '')).join(', ')}`;
   return (
     <Tooltip title={detail}>
       <Box sx={{ lineHeight: 1.2 }}>
         {day.slots.map((x) => (
           <Typography key={x.id} variant="caption" component="div" sx={(t) => ({ color: x.kind === 'AVAILABLE' ? dsOf(t).good : dsOf(t).crit })} fontWeight={600}>
-            {x.kind === 'AVAILABLE' ? `${x.start}–${x.end}` : isWholeDay(x) ? 'Uygun değil' : `✕ ${x.start}–${x.end}`}
+            {x.kind === 'AVAILABLE' ? `${x.start}–${x.end}` : isWholeDay(x) ? translate('Uygun değil') : `✕ ${x.start}–${x.end}`}
           </Typography>
         ))}
       </Box>
@@ -97,7 +100,7 @@ function AvailabilityCell({ day }: { day: AvailabilityDay | undefined }) {
 }
 
 /** "7,5 sa" */
-const fmtHours = (h: number) => `${(Math.round(h * 10) / 10).toLocaleString('tr-TR')} sa`;
+const fmtHours = (h: number) => translate('{saat} sa', { saat: fmtNumber(Math.round(h * 10) / 10, 1) });
 
 /**
  * Plandaki vardiya bloğu: saat aralığı ve süre, solda ince bir şerit.
@@ -111,7 +114,7 @@ function ShiftBlock({ shift, tone, onClick }: { shift: Shift; tone: 'plain' | 'w
     <ButtonBase
       onClick={onClick}
       disabled={!onClick}
-      aria-label={onClick ? `${shift.personName} ${label} vardiyasını düzenle` : undefined}
+      aria-label={onClick ? translate('{personName} {label} vardiyasını düzenle', { personName: shift.personName, label }) : undefined}
       sx={(t) => {
         const ds = dsOf(t);
         const stripe = tone === 'crit' ? ds.crit : tone === 'warn' ? ds.warn : ds.series1;
@@ -135,7 +138,7 @@ function ShiftBlock({ shift, tone, onClick }: { shift: Shift; tone: 'plain' | 'w
         };
       }}
     >
-      {tone === 'crit' && <WarningIcon aria-label="Müsaitlik uyarısı" sx={{ fontSize: 14 }} />}
+      {tone === 'crit' && <WarningIcon aria-label={translate('Müsaitlik uyarısı')} sx={{ fontSize: 14 }} />}
       <Box component="span" sx={{ lineHeight: 1.2 }}>
         <Box component="span" sx={{ display: 'block', fontSize: 12.5, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
           {label}
@@ -148,12 +151,18 @@ function ShiftBlock({ shift, tone, onClick }: { shift: Shift; tone: 'plain' | 'w
   );
 }
 
+/** Görünüm adres çubuğunda (`?gorunum=ay|gun&tarih=`); ay ve gün görünümü ShiftCalendarViews'da. */
 export function ShiftPlanPage() {
+  const plan = usePlanView();
+  return plan.view === 'hafta' ? <ShiftWeekPlan plan={plan} /> : <ShiftCalendarPage plan={plan} ShiftDialog={ShiftDialog} />;
+}
+
+function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
   const { data: access } = useAccess();
   const branches = useBranches();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const [branchId, setBranchId] = useSharedBranch(branches.data);
-  const [week, setWeek] = useState(() => startOfWeek(new Date()));
+  const [week, setWeek] = useState(() => startOfWeek(plan.date));
   const [editing, setEditing] = useState<Editing | null>(null);
   const navigate = useNavigate();
   const canManage = can(access, 'SHIFT_MANAGE');
@@ -168,6 +177,9 @@ export function ShiftPlanPage() {
   const [savingWeek, setSavingWeek] = useState(false);
   // Hazır vardiya şeridi (56. aşama): seçiliyken hücredeki + doğrudan ekler.
   const [armed, setArmed] = useState<QuickShift | null>(null);
+  // Taslak plan: açıkken hücredeki + taslak ekler; "Tümünü onayla" yayınlar.
+  const [draftMode, setDraftMode] = useState(false);
+  const [draftEditing, setDraftEditing] = useState<DraftEditing | null>(null);
   const closeApply = () => {
     setApplying(null);
     if (search.has('sablon')) {
@@ -183,6 +195,9 @@ export function ShiftPlanPage() {
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(week, i)), [week]);
   const params = useMemo(() => ({ from: week.toISOString(), to: addDays(week, 7).toISOString(), branchId }), [week, branchId]);
   const shifts = useShifts(params, !!branchId);
+  const drafts = useShiftDrafts(branchId || undefined, week, canManage);
+  const draftList = drafts.data ?? [];
+  const unassignedDrafts = draftList.filter((x) => !x.membershipId);
   const staff = useBranchStaff(branchId || undefined, canManage);
   const requests = useShiftRequestsToDecide('OPEN', canManage && !!branchId, branchId || undefined);
   const waiting = waitingCount(requests.data);
@@ -228,46 +243,47 @@ export function ShiftPlanPage() {
 
   return (
     <>
-      <PageHeader title="Vardiya planı" subtitle="Haftalık çalışma saatleri. Personel kendi vardiyasını telefonundan görür." />
+      <PageHeader title={translate('Vardiya planı')} subtitle={translate('Haftalık çalışma saatleri. Personel kendi vardiyasını telefonundan görür.')} />
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mb: 2 }}>
         {(branches.data?.length ?? 0) > 0 && (
           <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} />
         )}
         <Stack direction="row" alignItems="center" spacing={1}>
-          <IconButton aria-label="Önceki hafta" onClick={() => setWeek(addDays(week, -7))}>
+          <IconButton aria-label={translate('Önceki hafta')} onClick={() => setWeek(addDays(week, -7))}>
             <ChevronLeftIcon />
           </IconButton>
           <Typography fontWeight={600} sx={{ minWidth: 190, textAlign: 'center' }}>
             {fmtDay(days[0])} – {fmtDay(days[6])}
           </Typography>
-          <IconButton aria-label="Sonraki hafta" onClick={() => setWeek(addDays(week, 7))}>
+          <IconButton aria-label={translate('Sonraki hafta')} onClick={() => setWeek(addDays(week, 7))}>
             <ChevronRightIcon />
           </IconButton>
           <Button size="small" onClick={() => setWeek(startOfWeek(new Date()))}>
-            Bu hafta
+            {translate('Bu hafta')}
           </Button>
         </Stack>
+        <PlanViewSwitch value="hafta" onChange={(v) => plan.go(v, days.some((d) => dayKey(d) === todayKey) ? new Date() : week)} />
         {canManage && (
-          <FormControlLabel control={<Switch checked={showAvailability} onChange={(e) => setShowAvailability(e.target.checked)} />} label="Müsaitliği göster" />
+          <FormControlLabel control={<Switch checked={showAvailability} onChange={(e) => setShowAvailability(e.target.checked)} />} label={translate('Müsaitliği göster')} />
         )}
         {canManage && branchId && (
           <FormControlLabel
             sx={{ '@media print': { display: 'none' } }}
             control={<Switch checked={quickEntry} onChange={(e) => setQuickEntry(e.target.checked)} />}
-            label="Klavyeyle saat yaz"
+            label={translate('Klavyeyle saat yaz')}
           />
         )}
         {canManage && branchId && (
           <Stack direction="row" spacing={1} sx={{ ml: { sm: 'auto' }, flexWrap: 'wrap', '@media print': { display: 'none' } }} useFlexGap>
             <SuggestPlanButton branchId={branchId} weekStart={weekStart} onApplied={setLeaveNotice} />
             <Button variant="outlined" startIcon={<ViewWeekIcon />} onClick={() => setApplying({})}>
-              Şablondan oluştur
+              {translate('Şablondan oluştur')}
             </Button>
             <Button variant="outlined" startIcon={<ContentCopyIcon />} onClick={() => setApplying({ copyFrom: dayKey(addDays(week, -7)) })}>
-              Geçen haftayı kopyala
+              {translate('Geçen haftayı kopyala')}
             </Button>
             <Button onClick={() => setSavingWeek(true)} disabled={!shifts.data?.length}>
-              Haftayı şablon yap
+              {translate('Haftayı şablon yap')}
             </Button>
           </Stack>
         )}
@@ -277,10 +293,10 @@ export function ShiftPlanPage() {
           {(shifts.data?.length ?? 0) > 0 && (
             <>
               <Button size="small" startIcon={<DownloadIcon />} onClick={() => downloadShiftsCsv(shifts.data!, people, weekStart, branchName, sum)}>
-                Listeyi indir
+                {translate('Listeyi indir')}
               </Button>
               <Button size="small" startIcon={<PrintIcon />} onClick={() => window.print()}>
-                Yazdır
+                {translate('Yazdır')}
               </Button>
             </>
           )}
@@ -289,8 +305,11 @@ export function ShiftPlanPage() {
       )}
       {quickEntry && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2, '@media print': { display: 'none' } }}>
-          Hücredeki kutuya saat aralığını yazıp Enter'a basın (örnek: 09-17 ya da 09:30-18:00). Yukarı ve aşağı oklar satır değiştirir, Esc kutuyu temizler.
+          {translate('Hücredeki kutuya saat aralığını yazıp Enter\'a basın (örnek: 09-17 ya da 09:30-18:00). Yukarı ve aşağı oklar satır değiştirir, Esc kutuyu temizler.')}
         </Typography>
+      )}
+      {canManage && branchId && (
+        <DraftBar branchId={branchId} week={week} drafts={draftList} error={drafts.error} draftMode={draftMode} onDraftMode={setDraftMode} />
       )}
       {canManage && branchId && <QuickShiftStrip businessId={businessId} armed={armed} onArm={setArmed} />}
       {quick.problem && (
@@ -315,31 +334,31 @@ export function ShiftPlanPage() {
           sx={{ mb: 2 }}
           action={
             <Button color="inherit" size="small" onClick={() => navigate('/panel/vardiya-talepleri')}>
-              Talepleri aç
+              {translate('Talepleri aç')}
             </Button>
           }
         >
-          Bu şubede onayınızı bekleyen {waiting} vardiya talebi var.
+          {translate('Bu şubede onayınızı bekleyen {n} vardiya talebi var.', { n: waiting })}
         </Alert>
       )}
       <ErrorAlert error={branches.error ?? shifts.error ?? staff.error} />
       {canManage && (availability.data?.people.length ?? 0) > 0 && !availability.data!.people.some((p) => p.hasWeekly) && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Bu şubede henüz kimse haftalık müsaitliğini girmedi. Personel telefonundaki "Müsaitliğim" ekranından girebilir.
+          {translate('Bu şubede henüz kimse haftalık müsaitliğini girmedi. Personel telefonundaki "Müsaitliğim" ekranından girebilir.')}
         </Typography>
       )}
       {branches.isPending || (branchId && shifts.isPending) ? (
         <Loading />
       ) : !branchId ? (
-        <EmptyState title="Şube yok" text="Vardiya planlamak için önce bir şube ekleyin." />
+        <EmptyState title={translate('Şube yok')} text={translate('Vardiya planlamak için önce bir şube ekleyin.')} />
       ) : people.length === 0 ? (
-        <EmptyState title="Bu şubede kimse yok" text="Kişiler sayfasından şubeye personel davet edin." />
+        <EmptyState title={translate('Bu şubede kimse yok')} text={translate('Kişiler sayfasından şubeye personel davet edin.')} />
       ) : (
         <TableContainer component={Card}>
-          <Table size="small" aria-label="Haftalık vardiya planı">
+          <Table size="small" aria-label={translate('Haftalık vardiya planı')}>
             <TableHead>
               <TableRow>
-                <TableCell sx={{ minWidth: 160 }}>Kişi</TableCell>
+                <TableCell sx={{ minWidth: 160 }}>{translate('Kişi')}</TableCell>
                 {days.map((d) => (
                   <TableCell
                     key={d.toISOString()}
@@ -397,7 +416,7 @@ export function ShiftPlanPage() {
                         {cell(p.membershipId, d).map((s) => {
                           const warn = availabilityWarning(s.availability);
                           return (
-                            <Tooltip key={s.id} title={[warn, s.note, openShiftIds.has(s.id) ? 'Bu vardiya için açık talep var' : null].filter(Boolean).join(' · ')}>
+                            <Tooltip key={s.id} title={[warn, s.note, openShiftIds.has(s.id) ? translate('Bu vardiya için açık talep var') : null].filter(Boolean).join(' · ')}>
                               <span>
                                 <ShiftBlock
                                   tone={warn ? 'crit' : openShiftIds.has(s.id) ? 'warn' : 'plain'}
@@ -408,9 +427,13 @@ export function ShiftPlanPage() {
                             </Tooltip>
                           );
                         })}
+                        {canManage &&
+                          draftList
+                            .filter((x) => x.membershipId === p.membershipId && dayKey(new Date(x.startsAt)) === dayKey(d))
+                            .map((x) => <DraftBlock key={x.id} draft={x} onClick={() => setDraftEditing({ draft: x, day: dayKey(new Date(x.startsAt)), membershipId: x.membershipId ?? '' })} />)}
                         {canManage && quickEntry && (
                           <QuickHoursInput
-                            label={`${p.fullName} ${fmtDay(d)} saat yaz`}
+                            label={translate('{fullName} {fmtDay} saat yaz', { fullName: p.fullName, fmtDay: fmtDay(d) })}
                             branchId={branchId}
                             membershipId={p.membershipId}
                             day={dayKey(d)}
@@ -422,9 +445,17 @@ export function ShiftPlanPage() {
                         {canManage && (
                           <IconButton
                             size="small"
-                            aria-label={armed ? `${p.fullName} ${fmtDay(d)} ${armed.name} ekle` : `${p.fullName} ${fmtDay(d)} vardiya ekle`}
+                            aria-label={
+                              draftMode ? translate('{fullName} {fmtDay} taslak ekle', { fullName: p.fullName, fmtDay: fmtDay(d) }) : armed ? translate('{fullName} {fmtDay} {name} ekle', { fullName: p.fullName, fmtDay: fmtDay(d), name: armed.name }) : translate('{fullName} {fmtDay} vardiya ekle', { fullName: p.fullName, fmtDay: fmtDay(d) })
+                            }
                             disabled={quick.busy}
-                            onClick={() => (armed ? quick.assign(armed, dayKey(d), p.membershipId) : setEditing({ day: dayKey(d), membershipId: p.membershipId }))}
+                            onClick={() =>
+                              draftMode
+                                ? setDraftEditing({ day: dayKey(d), membershipId: p.membershipId })
+                                : armed
+                                  ? quick.assign(armed, dayKey(d), p.membershipId)
+                                  : setEditing({ day: dayKey(d), membershipId: p.membershipId })
+                            }
                             sx={{ opacity: 0.5, '&:hover': { opacity: 1 } }}
                           >
                             <AddIcon fontSize="small" />
@@ -435,22 +466,45 @@ export function ShiftPlanPage() {
                   ))}
                 </TableRow>
               ))}
+              {canManage && unassignedDrafts.length > 0 && (
+                <TableRow data-testid="unassigned-drafts">
+                  <TableCell sx={{ verticalAlign: 'top' }}>
+                    <Typography variant="body2" fontWeight={600}>
+                      {translate('Atanmamış')}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" component="div">
+                      {translate('Kişi atayın ya da onayda açık vardiya olarak yayınlansın')}
+                    </Typography>
+                  </TableCell>
+                  {days.map((d) => (
+                    <TableCell key={d.toISOString()} align="center" sx={{ verticalAlign: 'top' }}>
+                      <Stack spacing={0.5} alignItems="center">
+                        {unassignedDrafts
+                          .filter((x) => dayKey(new Date(x.startsAt)) === dayKey(d))
+                          .map((x) => (
+                            <DraftBlock key={x.id} draft={x} onClick={() => setDraftEditing({ draft: x, day: dayKey(new Date(x.startsAt)), membershipId: '' })} />
+                          ))}
+                      </Stack>
+                    </TableCell>
+                  ))}
+                </TableRow>
+              )}
             </TableBody>
             <TableFooter>
               <TableRow>
-                <TableCell>Günlük toplam</TableCell>
+                <TableCell>{translate('Günlük toplam')}</TableCell>
                 {days.map((d) => {
                   const t = dayTotals(d);
                   return (
                     <TableCell key={d.toISOString()} align="center">
-                      {t.count ? `${t.people} kişi · ${fmtHours(t.hours)}` : '–'}
+                      {t.count ? translate('{people} kişi · {fmtHours}', { people: t.people, fmtHours: fmtHours(t.hours) }) : '–'}
                     </TableCell>
                   );
                 })}
               </TableRow>
               {sum?.costVisible && (
                 <TableRow>
-                  <TableCell>Planlanan maliyet</TableCell>
+                  <TableCell>{translate('Planlanan maliyet')}</TableCell>
                   {days.map((d) => {
                     const x = daySummary(d);
                     return (
@@ -463,7 +517,7 @@ export function ShiftPlanPage() {
               )}
               {sum?.salesVisible && (
                 <TableRow>
-                  <TableCell>Beklenen ciro</TableCell>
+                  <TableCell>{translate('Beklenen ciro')}</TableCell>
                   {days.map((d) => {
                     const x = daySummary(d);
                     return (
@@ -471,7 +525,7 @@ export function ShiftPlanPage() {
                         {x?.expectedNet != null ? fmtMoney(x.expectedNet) : '–'}
                         {x?.ratio != null && (
                           <Typography component="div" variant="caption" color="text.secondary">
-                            maliyet {fmtPct(x.ratio)}
+                            {translate('maliyet {oran}', { oran: fmtPct(x.ratio) })}
                           </Typography>
                         )}
                       </TableCell>
@@ -498,6 +552,7 @@ export function ShiftPlanPage() {
         />
       )}
       {savingWeek && branchId && <SaveWeekAsTemplateDialog branchId={branchId} weekStart={dayKey(week)} onClose={() => setSavingWeek(false)} />}
+      {draftEditing && branchId && <DraftDialog editing={draftEditing} branchId={branchId} people={people} onClose={() => setDraftEditing(null)} />}
       {editing && (
         <ShiftDialog
           editing={editing}
@@ -614,18 +669,18 @@ export function ShiftDialog({
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{s ? 'Vardiyayı düzenle' : 'Vardiya ekle'}</DialogTitle>
+        <DialogTitle>{s ? translate('Vardiyayı düzenle') : translate('Vardiya ekle')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={(handled(save.error) || raceBlocks ? null : save.error) ?? remove.error} />
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField select label="Kişi" value={membershipId} onChange={(e) => setMember(e.target.value)}>
+            <TextField select label={translate('Kişi')} value={membershipId} onChange={(e) => setMember(e.target.value)}>
               {people.map((p) => (
                 <MenuItem key={p.membershipId} value={p.membershipId}>
                   {p.fullName}
                 </MenuItem>
               ))}
             </TextField>
-            <TextField type="date" label="Gün" value={day} onChange={(e) => setDay(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+            <TextField type="date" label={translate('Gün')} value={day} onChange={(e) => setDay(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
             <QuickShiftChips
               businessId={businessId}
               onPick={(qs, qe, station) => {
@@ -635,44 +690,44 @@ export function ShiftDialog({
               }}
             />
             <Stack direction="row" spacing={2}>
-              <TextField fullWidth type="time" label="Başlangıç" value={start} onChange={(e) => setStart(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+              <TextField fullWidth type="time" label={translate('Başlangıç')} value={start} onChange={(e) => setStart(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
               <TextField
                 fullWidth
                 type="time"
-                label="Bitiş"
+                label={translate('Bitiş')}
                 value={end}
                 onChange={(e) => setEnd(e.target.value)}
-                helperText={overnight ? 'Ertesi gün biter.' : ' '}
+                helperText={overnight ? translate('Ertesi gün biter.') : ' '}
                 slotProps={{ inputLabel: { shrink: true } }}
               />
             </Stack>
             <StationField businessId={businessId} value={stationId} onChange={setStationId} />
-            <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Örn. açılış, kasa" />
-            <ShiftIssueBox tone="block" title="Bu vardiya yazılamaz" issues={blocked ? blocks : (raceBlocks ?? [])} />
-            {!blocked && <ShiftIssueBox tone="warn" title={planChanged ? 'Kaydetmeden önce bakın' : 'Bu vardiyadaki uyarılar'} issues={warns} />}
+            <TextField label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} placeholder={translate('Örn. açılış, kasa')} />
+            <ShiftIssueBox tone="block" title={translate('Bu vardiya yazılamaz')} issues={blocked ? blocks : (raceBlocks ?? [])} />
+            {!blocked && <ShiftIssueBox tone="warn" title={planChanged ? translate('Kaydetmeden önce bakın') : translate('Bu vardiyadaki uyarılar')} issues={warns} />}
             {(blocked || confirmInline) && (
               <ShiftAlternatives
-                title={blocked ? 'Bu saatte uygun olanlar' : 'Bunun yerine verebileceğiniz kişiler'}
+                title={blocked ? translate('Bu saatte uygun olanlar') : translate('Bunun yerine verebileceğiniz kişiler')}
                 people={alternatives}
                 onPick={setMember}
               />
             )}
             {blocked && !alternatives.length && (
               <Typography variant="body2" color="text.secondary">
-                Bu saatte uygun başka kişi görünmüyor. Saati değiştirebilir ya da açık vardiya olarak yayınlayabilirsiniz.
+                {translate('Bu saatte uygun başka kişi görünmüyor. Saati değiştirebilir ya da açık vardiya olarak yayınlayabilirsiniz.')}
               </Typography>
             )}
             {result && !blocked && times && (
               <Typography variant="body2" color="text.secondary">
-                Bu vardiyayla haftalık plan: {hoursText(result.weekMinutes + Math.round((times.endsAt.getTime() - times.startsAt.getTime()) / 60_000))}
+                {translate('Bu vardiyayla haftalık plan:')} {hoursText(result.weekMinutes + Math.round((times.endsAt.getTime() - times.startsAt.getTime()) / 60_000))}
               </Typography>
             )}
             {availabilityOf && (
               <Typography variant="body2" color="text.secondary">
                 {dayAvailability?.slots.length
-                  ? `Müsaitlik (${dayAvailability.source === 'DATE' ? 'tek seferlik' : 'haftalık'}): ${dayAvailability.slots.map(slotText).join(', ')}`
+                  ? (dayAvailability.source === 'DATE' ? translate('Müsaitlik (tek seferlik): {saatler}', { saatler: dayAvailability.slots.map(slotText).join(', ') }) : translate('Müsaitlik (haftalık): {saatler}', { saatler: dayAvailability.slots.map(slotText).join(', ') }))
                   : dayAvailability
-                    ? 'Bu kişi bu gün için müsaitlik bildirmedi.'
+                    ? translate('Bu kişi bu gün için müsaitlik bildirmedi.')
                     : ''}
               </Typography>
             )}
@@ -682,14 +737,14 @@ export function ShiftDialog({
           {s && (
             <Box sx={{ flex: 1 }}>
               <Button color="error" onClick={() => remove.mutate(s.id, { onSuccess: onClose })} disabled={remove.isPending}>
-                Sil
+                {translate('Sil')}
               </Button>
-              <Button onClick={() => setCopying(true)}>Haftaya kopyala</Button>
+              <Button onClick={() => setCopying(true)}>{translate('Haftaya kopyala')}</Button>
             </Box>
           )}
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || blocked || !membershipId || !day || !start || !end}>
-            {confirmInline ? 'Yine de kaydet' : 'Kaydet'}
+            {confirmInline ? translate('Yine de kaydet') : translate('Kaydet')}
           </Button>
         </DialogActions>
       </form>

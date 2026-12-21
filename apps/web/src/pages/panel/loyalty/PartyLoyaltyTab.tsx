@@ -10,6 +10,7 @@ import { StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime } from '../../../lib/format';
 import { balanceLabel, LOYALTY_PATHS, pointsLabel, TX_KIND_LABEL, usePartyLoyalty } from '../../../lib/loyalty';
 import { NUM } from '../finance/ledgerCommon';
+import { t as translate } from '../../../i18n';
 
 export function PartyLoyaltyTab({ partyId }: { partyId: string }) {
   const q = usePartyLoyalty(partyId);
@@ -22,23 +23,23 @@ export function PartyLoyaltyTab({ partyId }: { partyId: string }) {
     <Stack spacing={2}>
       {d.members.length === 0 ? (
         <EmptyState
-          title="Bu karta bağlı sadakat üyesi yok"
-          text="Sadakat üyesinin ayrıntısında Düzenle'den müşteri cari kartını seçerek bağlayabilirsiniz."
+          title={translate('Bu karta bağlı sadakat üyesi yok')}
+          text={translate('Sadakat üyesinin ayrıntısında Düzenle\'den müşteri cari kartını seçerek bağlayabilirsiniz.')}
           action={
             <Button variant="outlined" component={RouterLink} to={LOYALTY_PATHS.members}>
-              Sadakat üyelerine git
+              {translate('Sadakat üyelerine git')}
             </Button>
           }
         />
       ) : (
         <TableContainer component={Card}>
-          <Table size="small" aria-label="Bağlı sadakat üyeleri">
+          <Table size="small" aria-label={translate('Bağlı sadakat üyeleri')}>
             <TableHead>
               <TableRow>
-                <TableCell>Üye</TableCell>
-                <TableCell align="right">Bakiye</TableCell>
-                <TableCell align="right">Ziyaret</TableCell>
-                <TableCell>Son ziyaret</TableCell>
+                <TableCell>{translate('Üye')}</TableCell>
+                <TableCell align="right">{translate('Bakiye')}</TableCell>
+                <TableCell align="right">{translate('Ziyaret')}</TableCell>
+                <TableCell>{translate('Son ziyaret')}</TableCell>
                 <TableCell />
               </TableRow>
             </TableHead>
@@ -61,7 +62,7 @@ export function PartyLoyaltyTab({ partyId }: { partyId: string }) {
                   <TableCell>{m.lastVisitAt ? fmtDate(m.lastVisitAt.slice(0, 10)) : '–'}</TableCell>
                   <TableCell align="right">
                     <Button size="small" component={RouterLink} to={`${LOYALTY_PATHS.members}?uye=${m.id}`}>
-                      Aç
+                      {translate('Aç')}
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -73,20 +74,20 @@ export function PartyLoyaltyTab({ partyId }: { partyId: string }) {
       {d.transactions.length > 0 && (
         <Box>
           <Typography variant="subtitle2" sx={{ mb: 1 }}>
-            Son hareketler
+            {translate('Son hareketler')}
           </Typography>
           <TableContainer component={Card}>
-            <Table size="small" aria-label="Sadakat hareketleri">
+            <Table size="small" aria-label={translate('Sadakat hareketleri')}>
               <TableBody>
                 {d.transactions.map((t) => (
                   <TableRow key={t.id}>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDateTime(t.createdAt)}</TableCell>
                     <TableCell>{t.memberName}</TableCell>
                     <TableCell>
-                      {TX_KIND_LABEL[t.kind]}
+                      {translate(TX_KIND_LABEL[t.kind])}
                       {t.reversed && (
                         <Box component="span" sx={{ ml: 1 }}>
-                          <StatusBadge status="info" label="Geri alındı" />
+                          <StatusBadge status="info" label={translate('Geri alındı')} />
                         </Box>
                       )}
                     </TableCell>

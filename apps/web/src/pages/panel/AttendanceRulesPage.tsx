@@ -36,6 +36,7 @@ import { minutesLabel, useAttendancePolicy, useBreakAllowances, useBreakRules } 
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useBusinesses, useMembers, useRoles } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
+import { t, t as translate } from '../../i18n';
 
 const num = (v: string) => (v.trim() === '' ? null : Number(v));
 const isInt = (v: string, min: number, max: number) => /^\d+$/.test(v.trim()) && Number(v) >= min && Number(v) <= max;
@@ -61,11 +62,11 @@ export function AttendanceRulesPage() {
   return (
     <>
       <PageHeader
-        title="Mola ve mesai kuralları"
-        subtitle="Vardiya uzunluğuna göre mola hakkı, günlük toplam mola hakkı ve giriş-çıkışta sorulacak onaylar. Kişiye özel hak rolün, rol hakkı işletmenin önüne geçer."
+        title={t('Mola ve mesai kuralları')}
+        subtitle={t('Vardiya uzunluğuna göre mola hakkı, günlük toplam mola hakkı ve giriş-çıkışta sorulacak onaylar. Kişiye özel hak rolün, rol hakkı işletmenin önüne geçer.')}
         action={
           list.length > 1 && (
-            <TextField select size="small" label="İşletme" value={businessId} onChange={(e) => setParams({ isletme: e.target.value }, { replace: true })} sx={{ minWidth: 220 }}>
+            <TextField select size="small" label={t('İşletme')} value={businessId} onChange={(e) => setParams({ isletme: e.target.value }, { replace: true })} sx={{ minWidth: 220 }}>
               {list.map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.name}
@@ -76,7 +77,7 @@ export function AttendanceRulesPage() {
         }
       />
       {!businessId ? (
-        <EmptyState title="Henüz işletme yok" text="Kuralları tanımlamak için önce bir işletme ekleyin." />
+        <EmptyState title={t('Henüz işletme yok')} text={t('Kuralları tanımlamak için önce bir işletme ekleyin.')} />
       ) : (
         <Stack spacing={3}>
           <RulesSection businessId={businessId} canEdit={canEdit} />
@@ -101,16 +102,16 @@ function RulesSection({ businessId, canEdit }: { businessId: string; canEdit: bo
   const rows = rules.data ?? [];
   return (
     <SectionCard
-      title="Mola hakkı kuralları"
-      subtitle="O günkü planlı vardiyanın toplam uzunluğu hangi aralığa düşüyorsa o kuralın süresi ve mola adedi geçerli olur. Alt sınır dahil, üst sınır hariçtir."
+      title={t('Mola hakkı kuralları')}
+      subtitle={t('O günkü planlı vardiyanın toplam uzunluğu hangi aralığa düşüyorsa o kuralın süresi ve mola adedi geçerli olur. Alt sınır dahil, üst sınır hariçtir.')}
       action={
         <Stack direction="row" spacing={1}>
           <Button size="small" onClick={() => setArchived((v) => !v)} aria-pressed={archived}>
-            {archived ? 'Etkin kurallar' : 'Arşiv'}
+            {archived ? translate('Etkin kurallar') : t('Arşiv')}
           </Button>
           {canEdit && !archived && (
             <Button size="small" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-              Kural ekle
+              {t('Kural ekle')}
             </Button>
           )}
         </Stack>
@@ -121,19 +122,19 @@ function RulesSection({ businessId, canEdit }: { businessId: string; canEdit: bo
         <Loading rows={2} />
       ) : rows.length === 0 ? (
         <EmptyState
-          title={archived ? 'Arşivde kural yok' : 'Henüz mola hakkı kuralı yok'}
-          text={archived ? 'Arşivlenen kurallar burada durur ve geri alınabilir.' : 'Örnek: 4 – 8 saat arası vardiyada 30 dk, 8 saat ve üzerinde 60 dk mola. Kural yoksa işletmenin genel günlük hakkı geçerli olur.'}
+          title={archived ? t('Arşivde kural yok') : t('Henüz mola hakkı kuralı yok')}
+          text={archived ? t('Arşivlenen kurallar burada durur ve geri alınabilir.') : t('Örnek: 4 – 8 saat arası vardiyada 30 dk, 8 saat ve üzerinde 60 dk mola. Kural yoksa işletmenin genel günlük hakkı geçerli olur.')}
         />
       ) : (
-        <Table size="small" aria-label="Mola hakkı kuralları">
+        <Table size="small" aria-label={t('Mola hakkı kuralları')}>
           <TableHead>
             <TableRow>
-              <TableCell>Vardiya uzunluğu</TableCell>
-              <TableCell align="right">Alt sınır</TableCell>
-              <TableCell align="right">Üst sınır</TableCell>
-              <TableCell align="right">Mola süresi</TableCell>
-              <TableCell align="right">Mola adedi</TableCell>
-              {canEdit && <TableCell align="right">İşlem</TableCell>}
+              <TableCell>{t('Vardiya uzunluğu')}</TableCell>
+              <TableCell align="right">{t('Alt sınır')}</TableCell>
+              <TableCell align="right">{t('Üst sınır')}</TableCell>
+              <TableCell align="right">{t('Mola süresi')}</TableCell>
+              <TableCell align="right">{t('Mola adedi')}</TableCell>
+              {canEdit && <TableCell align="right">{t('İşlem|eylem')}</TableCell>}
             </TableRow>
           </TableHead>
           <TableBody>
@@ -141,21 +142,21 @@ function RulesSection({ businessId, canEdit }: { businessId: string; canEdit: bo
               <TableRow key={r.id}>
                 <TableCell>{r.rangeLabel}</TableCell>
                 <TableCell align="right">{minutesLabel(r.minShiftMinutes)}</TableCell>
-                <TableCell align="right">{r.maxShiftMinutes === null ? 've üzeri' : minutesLabel(r.maxShiftMinutes)}</TableCell>
-                <TableCell align="right">{r.breakMinutes === 0 ? 'Mola yok' : minutesLabel(r.breakMinutes)}</TableCell>
-                <TableCell align="right">{r.maxBreaks === null ? 'Sınırsız' : `En çok ${r.maxBreaks}`}</TableCell>
+                <TableCell align="right">{r.maxShiftMinutes === null ? t('ve üzeri') : minutesLabel(r.maxShiftMinutes)}</TableCell>
+                <TableCell align="right">{r.breakMinutes === 0 ? translate('Mola yok') : minutesLabel(r.breakMinutes)}</TableCell>
+                <TableCell align="right">{r.maxBreaks === null ? t('Sınırsız') : t('En çok {maxBreaks}', { maxBreaks: r.maxBreaks })}</TableCell>
                 {canEdit && (
                   <TableCell align="right">
                     {r.archived ? (
-                      <IconButton size="small" aria-label={`${r.rangeLabel} kuralını geri al`} onClick={() => move.mutate({ id: r.id, to: 'restore' })} disabled={move.isPending}>
+                      <IconButton size="small" aria-label={t('{rangeLabel} kuralını geri al', { rangeLabel: r.rangeLabel })} onClick={() => move.mutate({ id: r.id, to: 'restore' })} disabled={move.isPending}>
                         <RestoreIcon fontSize="small" />
                       </IconButton>
                     ) : (
                       <>
-                        <IconButton size="small" aria-label={`${r.rangeLabel} kuralını düzenle`} onClick={() => setEditing(r)}>
+                        <IconButton size="small" aria-label={t('{rangeLabel} kuralını düzenle', { rangeLabel: r.rangeLabel })} onClick={() => setEditing(r)}>
                           <EditIcon fontSize="small" />
                         </IconButton>
-                        <IconButton size="small" aria-label={`${r.rangeLabel} kuralını arşivle`} onClick={() => setToArchive(r)}>
+                        <IconButton size="small" aria-label={t('{rangeLabel} kuralını arşivle', { rangeLabel: r.rangeLabel })} onClick={() => setToArchive(r)}>
                           <ArchiveIcon fontSize="small" />
                         </IconButton>
                       </>
@@ -170,9 +171,9 @@ function RulesSection({ businessId, canEdit }: { businessId: string; canEdit: bo
       {editing && <RuleDialog businessId={businessId} current={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!toArchive}
-        title="Kuralı arşivle"
-        text={toArchive ? `${toArchive.rangeLabel} kuralı arşivlensin mi? Bu uzunluktaki vardiyalarda işletmenin genel mola hakkı geçerli olur. Arşivden geri alabilirsiniz.` : ''}
-        confirmLabel="Arşivle"
+        title={t('Kuralı arşivle')}
+        text={toArchive ? t('{rangeLabel} kuralı arşivlensin mi? Bu uzunluktaki vardiyalarda işletmenin genel mola hakkı geçerli olur. Arşivden geri alabilirsiniz.', { rangeLabel: toArchive.rangeLabel }) : ''}
+        confirmLabel={t('Arşivle')}
         busy={move.isPending}
         error={move.error}
         onClose={() => setToArchive(null)}
@@ -203,30 +204,30 @@ function RuleDialog({ businessId, current, onClose }: { businessId: string; curr
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{current ? 'Mola hakkı kuralını düzenle' : 'Mola hakkı kuralı ekle'}</DialogTitle>
+        <DialogTitle>{current ? t('Mola hakkı kuralını düzenle') : t('Mola hakkı kuralı ekle')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           <Stack spacing={2} sx={{ mt: 1 }}>
             <Stack direction="row" spacing={2}>
-              <TextField fullWidth required label="Alt sınır (saat)" value={min} onChange={(e) => setMin(e.target.value)} error={min !== '' && !minOk} helperText="Bu süre dahil." slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+              <TextField fullWidth required label={t('Alt sınır (saat)')} value={min} onChange={(e) => setMin(e.target.value)} error={min !== '' && !minOk} helperText={t('Bu süre dahil.')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
               <TextField
                 fullWidth
-                label="Üst sınır (saat)"
+                label={t('Üst sınır (saat)')}
                 value={max}
                 onChange={(e) => setMax(e.target.value)}
                 error={!maxOk}
-                helperText={!maxOk ? 'Alt sınırdan büyük olmalı.' : 'Boşsa "ve üzeri".'}
+                helperText={!maxOk ? t('Alt sınırdan büyük olmalı.') : t('Boşsa "ve üzeri".')}
                 slotProps={{ htmlInput: { inputMode: 'decimal' } }}
               />
             </Stack>
-            <TextField required label="Mola süresi (dk)" value={minutes} onChange={(e) => setMinutes(e.target.value)} error={minutes !== '' && !minutesOk} helperText="Günlük toplam. 0 yazarsanız bu vardiyada mola hakkı olmaz." slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
-            <TextField label="Mola adedi (en çok)" value={count} onChange={(e) => setCount(e.target.value)} error={!countOk} helperText={countOk ? 'Boşsa adet sınırı yok.' : '1 ile 20 arasında bir sayı girin.'} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+            <TextField required label={t('Mola süresi (dk)')} value={minutes} onChange={(e) => setMinutes(e.target.value)} error={minutes !== '' && !minutesOk} helperText={t('Günlük toplam. 0 yazarsanız bu vardiyada mola hakkı olmaz.')} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+            <TextField label={t('Mola adedi (en çok)')} value={count} onChange={(e) => setCount(e.target.value)} error={!countOk} helperText={countOk ? t('Boşsa adet sınırı yok.') : t('1 ile 20 arasında bir sayı girin.')} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !minOk || !maxOk || !minutesOk || !countOk}>
-            Kuralı kaydet
+            {t('Kuralı kaydet')}
           </Button>
         </DialogActions>
       </form>
@@ -246,26 +247,26 @@ function AllowancesSection({ businessId, canEdit, canPerson }: { businessId: str
   const [removing, setRemoving] = useState<{ id: string; label: string } | null>(null);
   const remove = useAccountMutation((api, id: string) => api.delete(`/break-allowances/${id}`), ['break-allowances', 'attendance-me']);
   const d = data.data;
-  const text = (r: { dailyMinutes: number; maxBreaks: number | null }) => `${r.dailyMinutes === 0 ? 'Mola hakkı yok' : minutesLabel(r.dailyMinutes)}${r.maxBreaks ? ` · en çok ${r.maxBreaks} mola` : ''}`;
+  const text = (r: { dailyMinutes: number; maxBreaks: number | null }) => `${r.dailyMinutes === 0 ? t('Mola hakkı yok') : minutesLabel(r.dailyMinutes)}${r.maxBreaks ? ` · ${t('en çok {n} mola', { n: r.maxBreaks })}` : ''}`;
   const actions = (row: BreakAllowanceRow, label: string, target: AllowanceTarget, allowed: boolean) =>
     allowed && (
       <>
-        <IconButton size="small" aria-label={`${label} hakkını düzenle`} onClick={() => setEditing({ ...target, current: row, label })}>
+        <IconButton size="small" aria-label={t('{label} hakkını düzenle', { label })} onClick={() => setEditing({ ...target, current: row, label })}>
           <EditIcon fontSize="small" />
         </IconButton>
-        <IconButton size="small" aria-label={`${label} hakkını kaldır`} onClick={() => setRemoving({ id: row.id, label })}>
+        <IconButton size="small" aria-label={t('{label} hakkını kaldır', { label })} onClick={() => setRemoving({ id: row.id, label })}>
           <DeleteIcon fontSize="small" />
         </IconButton>
       </>
     );
   return (
     <SectionCard
-      title="Günlük toplam mola hakkı"
-      subtitle="Bir kişinin gün içindeki bütün molalarının toplamı için üst sınır. Öncelik: kişiye özel, sonra rol, sonra vardiya kuralı, en son işletme geneli."
+      title={t('Günlük toplam mola hakkı')}
+      subtitle={t('Bir kişinin gün içindeki bütün molalarının toplamı için üst sınır. Öncelik: kişiye özel, sonra rol, sonra vardiya kuralı, en son işletme geneli.')}
       action={
         canPerson && (
           <Button size="small" variant="contained" startIcon={<AddIcon />} onClick={() => setEditing(canEdit ? { target: 'ROLE' } : { target: 'MEMBER' })}>
-            Hak tanımla
+            {t('Hak tanımla')}
           </Button>
         )
       }
@@ -277,47 +278,47 @@ function AllowancesSection({ businessId, canEdit, canPerson }: { businessId: str
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label="İşletme geneli" value={d.business ? text(d.business) : 'Tanımsız'} note={d.business ? 'Kural ve özel hak yoksa geçerli' : 'Yalnızca tek mola sınırı uygulanır'} />
+              <StatTile label={t('İşletme geneli')} value={d.business ? text(d.business) : translate('Tanımsız')} note={d.business ? t('Kural ve özel hak yoksa geçerli') : t('Yalnızca tek mola sınırı uygulanır')} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
-              <StatTile label="Role özel" value={d.counts.role} note="rol için ayrı hak" />
+              <StatTile label={t('Role özel')} value={d.counts.role} note={t('rol için ayrı hak')} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
-              <StatTile label="Kişiye özel" value={d.counts.member} note="kişi için ayrı hak" />
+              <StatTile label={t('Kişiye özel')} value={d.counts.member} note={t('kişi için ayrı hak')} />
             </Grid>
           </Grid>
           {canEdit && (
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
               <Typography variant="body2" color="text.secondary">
-                İşletme geneli:
+                {t('İşletme geneli:')}
               </Typography>
-              <Button size="small" onClick={() => setEditing({ target: 'BUSINESS', current: d.business ?? undefined, label: 'İşletme geneli' })}>
-                {d.business ? 'Değiştir' : 'Tanımla'}
+              <Button size="small" onClick={() => setEditing({ target: 'BUSINESS', current: d.business ?? undefined, label: t('İşletme geneli') })}>
+                {d.business ? t('Değiştir') : t('Tanımla')}
               </Button>
               {d.business && (
-                <Button size="small" color="error" onClick={() => setRemoving({ id: d.business!.id, label: 'İşletme geneli' })}>
-                  Kaldır
+                <Button size="small" color="error" onClick={() => setRemoving({ id: d.business!.id, label: t('İşletme geneli') })}>
+                  {t('Kaldır')}
                 </Button>
               )}
             </Stack>
           )}
           {d.roles.length + d.members.length === 0 ? (
-            <Typography color="text.secondary">Role ya da kişiye özel hak tanımlanmamış; herkes vardiya kuralına ya da işletme geneline bağlı.</Typography>
+            <Typography color="text.secondary">{t('Role ya da kişiye özel hak tanımlanmamış; herkes vardiya kuralına ya da işletme geneline bağlı.')}</Typography>
           ) : (
-            <Table size="small" aria-label="Role ve kişiye özel mola hakları">
+            <Table size="small" aria-label={t('Role ve kişiye özel mola hakları')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Düzey</TableCell>
-                  <TableCell>Kime</TableCell>
-                  <TableCell>Günlük hak</TableCell>
-                  <TableCell align="right">İşlem</TableCell>
+                  <TableCell>{t('Düzey')}</TableCell>
+                  <TableCell>{t('Kime')}</TableCell>
+                  <TableCell>{t('Günlük hak')}</TableCell>
+                  <TableCell align="right">{t('İşlem|eylem')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {d.roles.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell>
-                      <Chip size="small" label="Rol" />
+                      <Chip size="small" label={t('Rol')} />
                     </TableCell>
                     <TableCell>{r.roleName}</TableCell>
                     <TableCell>{text(r)}</TableCell>
@@ -327,7 +328,7 @@ function AllowancesSection({ businessId, canEdit, canPerson }: { businessId: str
                 {d.members.map((m) => (
                   <TableRow key={m.id}>
                     <TableCell>
-                      <Chip size="small" color="primary" variant="outlined" label="Kişi" />
+                      <Chip size="small" color="primary" variant="outlined" label={t('Kişi')} />
                     </TableCell>
                     <TableCell>
                       {m.personName}
@@ -350,9 +351,9 @@ function AllowancesSection({ businessId, canEdit, canPerson }: { businessId: str
       {editing && <AllowanceDialog businessId={businessId} initial={editing} canEdit={canEdit} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!removing}
-        title="Mola hakkını kaldır"
-        text={removing ? `${removing.label} için tanımlı günlük mola hakkı kaldırılsın mı? Bir alt düzeydeki hak geçerli olur.` : ''}
-        confirmLabel="Kaldır"
+        title={t('Mola hakkını kaldır')}
+        text={removing ? t('{label} için tanımlı günlük mola hakkı kaldırılsın mı? Bir alt düzeydeki hak geçerli olur.', { label: removing.label }) : ''}
+        confirmLabel={t('Kaldır')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -388,19 +389,19 @@ function AllowanceDialog(props: { businessId: string; initial: AllowanceTarget &
   return (
     <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{fixed ? `${initial.label} · günlük mola hakkı` : 'Günlük mola hakkı tanımla'}</DialogTitle>
+        <DialogTitle>{fixed ? t('{label} · günlük mola hakkı', { label: initial.label ?? '' }) : t('Günlük mola hakkı tanımla')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error ?? roles.error ?? members.error} />
           <Stack spacing={2} sx={{ mt: 1 }}>
             {!fixed && (
-              <TextField select label="Düzey" value={target} onChange={(e) => setTarget(e.target.value as typeof target)}>
-                {props.canEdit && <MenuItem value="BUSINESS">İşletme geneli</MenuItem>}
-                {props.canEdit && <MenuItem value="ROLE">Rol</MenuItem>}
-                <MenuItem value="MEMBER">Kişi</MenuItem>
+              <TextField select label={t('Düzey')} value={target} onChange={(e) => setTarget(e.target.value as typeof target)}>
+                {props.canEdit && <MenuItem value="BUSINESS">{t('İşletme geneli')}</MenuItem>}
+                {props.canEdit && <MenuItem value="ROLE">{t('Rol')}</MenuItem>}
+                <MenuItem value="MEMBER">{t('Kişi')}</MenuItem>
               </TextField>
             )}
             {!fixed && target === 'ROLE' && (
-              <TextField select required label="Rol" value={roleId} onChange={(e) => setRoleId(e.target.value)}>
+              <TextField select required label={t('Rol')} value={roleId} onChange={(e) => setRoleId(e.target.value)}>
                 {(roles.data ?? []).map((r) => (
                   <MenuItem key={r.id} value={r.id}>
                     {r.name}
@@ -409,7 +410,7 @@ function AllowanceDialog(props: { businessId: string; initial: AllowanceTarget &
               </TextField>
             )}
             {!fixed && target === 'MEMBER' && (
-              <TextField select required label="Kişi" value={membershipId} onChange={(e) => setMember(e.target.value)}>
+              <TextField select required label={t('Kişi')} value={membershipId} onChange={(e) => setMember(e.target.value)}>
                 {(members.data ?? [])
                   .filter((m) => m.status === 'ACTIVE')
                   .map((m) => (
@@ -419,14 +420,14 @@ function AllowanceDialog(props: { businessId: string; initial: AllowanceTarget &
                   ))}
               </TextField>
             )}
-            <TextField required label="Günlük toplam mola (dk)" value={minutes} onChange={(e) => setMinutes(e.target.value)} error={minutes !== '' && !minutesOk} helperText="0 ile 600 arası. 0: mola hakkı yok." slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
-            <TextField label="Mola adedi (en çok)" value={count} onChange={(e) => setCount(e.target.value)} error={!countOk} helperText={countOk ? 'Boşsa adet sınırı yok.' : '1 ile 20 arasında bir sayı girin.'} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+            <TextField required label={t('Günlük toplam mola (dk)')} value={minutes} onChange={(e) => setMinutes(e.target.value)} error={minutes !== '' && !minutesOk} helperText={t('0 ile 600 arası. 0: mola hakkı yok.')} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+            <TextField label={t('Mola adedi (en çok)')} value={count} onChange={(e) => setCount(e.target.value)} error={!countOk} helperText={countOk ? t('Boşsa adet sınırı yok.') : t('1 ile 20 arasında bir sayı girin.')} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={props.onClose}>Vazgeç</Button>
+          <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !ready}>
-            Hakkı kaydet
+            {t('Hakkı kaydet')}
           </Button>
         </DialogActions>
       </form>
@@ -465,7 +466,7 @@ function PolicySection({ businessId }: { businessId: string }) {
   useEffect(() => {
     if (policy.data) setForm(formOf(policy.data));
   }, [policy.data]);
-  if (policy.isPending || !form || !policy.data) return <SectionCard title="Giriş-çıkış kuralları">{policy.error ? <ErrorAlert error={policy.error} /> : <Loading rows={3} />}</SectionCard>;
+  if (policy.isPending || !form || !policy.data) return <SectionCard title={t('Giriş-çıkış kuralları')}>{policy.error ? <ErrorAlert error={policy.error} /> : <Loading rows={3} />}</SectionCard>;
   const p = policy.data;
   const set = <K extends keyof PolicyForm>(k: K, v: PolicyForm[K]) => {
     setSavedAt(false);
@@ -483,7 +484,7 @@ function PolicySection({ businessId }: { businessId: string }) {
       onChange={(e) => set(k as keyof PolicyForm, e.target.value as never)}
       disabled={!p.canManage || disabled}
       error={bad(k)}
-      helperText={`${ranges[k][0]} ile ${ranges[k][1]} arası`}
+      helperText={t('{en_az} ile {en_cok} arası', { en_az: ranges[k][0], en_cok: ranges[k][1] })}
       slotProps={{ htmlInput: { inputMode: 'numeric' } }}
       sx={{ width: 210 }}
     />
@@ -507,65 +508,65 @@ function PolicySection({ businessId }: { businessId: string }) {
     );
   }
   return (
-    <SectionCard title="Giriş-çıkış kuralları" subtitle="Kurallar bu işletmenin bütün şubelerinde geçerlidir.">
+    <SectionCard title={t('Giriş-çıkış kuralları')} subtitle={t('Kurallar bu işletmenin bütün şubelerinde geçerlidir.')}>
       <Box component="form" onSubmit={submit} noValidate>
         <ErrorAlert error={save.error} />
         {!p.canManage && (
           <Alert severity="info" sx={{ mb: 2 }}>
-            Bu kuralları yalnızca işletme ayarlarını düzenleyebilenler değiştirir.
+            {t('Bu kuralları yalnızca işletme ayarlarını düzenleyebilenler değiştirir.')}
           </Alert>
         )}
         <Stack spacing={2.5}>
           <Box>
-            <Typography variant="subtitle2">Mola uyarıları</Typography>
+            <Typography variant="subtitle2">{t('Mola uyarıları')}</Typography>
             <Stack spacing={1} sx={{ mt: 1 }}>
-              {toggle('breaksEnabled', 'Mola kullanımını aç')}
-              {!form.breaksEnabled && <Alert severity="info">Yeni mola başlatılamaz. Açık molalar bitirilebilir, tanımlı haklar korunur.</Alert>}
-              {toggle('breakNotifyEnabled', 'Mola hakkı aşılınca çalışana ve yöneticisine bildirim gönder')}
-              {toggle('breakBlockOnExhausted', 'Mola hakkı bitince yeni mola için yönetici onayı iste (ek mola talebi)')}
-              {numField('forgottenBreakMinutes', 'Unutulan mola uyarısı (dk)')}
+              {toggle('breaksEnabled', t('Mola kullanımını aç'))}
+              {!form.breaksEnabled && <Alert severity="info">{t('Yeni mola başlatılamaz. Açık molalar bitirilebilir, tanımlı haklar korunur.')}</Alert>}
+              {toggle('breakNotifyEnabled', t('Mola hakkı aşılınca çalışana ve yöneticisine bildirim gönder'))}
+              {toggle('breakBlockOnExhausted', t('Mola hakkı bitince yeni mola için yönetici onayı iste (ek mola talebi)'))}
+              {numField('forgottenBreakMinutes', t('Unutulan mola uyarısı (dk)'))}
             </Stack>
           </Box>
           <Box>
-            <Typography variant="subtitle2">İkinci onay</Typography>
+            <Typography variant="subtitle2">{t('İkinci onay')}</Typography>
             <Typography variant="body2" color="text.secondary">
-              Vardiyasına göre erken giren, geç ya da erken çıkan çalışana onay sorulur. Geç çıkışta süre fazla mesai olarak bildirilebilir.
+              {t('Vardiyasına göre erken giren, geç ya da erken çıkan çalışana onay sorulur. Geç çıkışta süre fazla mesai olarak bildirilebilir.')}
             </Typography>
             <Stack spacing={1.5} sx={{ mt: 1 }}>
-              {toggle('secondConfirmEnabled', 'Erken giriş, geç çıkış ve erken çıkışta ikinci onay iste')}
+              {toggle('secondConfirmEnabled', t('Erken giriş, geç çıkış ve erken çıkışta ikinci onay iste'))}
               <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
-                {numField('earlyCheckInMinutes', 'Erken giriş eşiği (dk)', !form.secondConfirmEnabled)}
-                {numField('lateCheckOutMinutes', 'Geç çıkış eşiği (dk)', !form.secondConfirmEnabled)}
-                {numField('earlyCheckOutMinutes', 'Erken çıkış eşiği (dk)', !form.secondConfirmEnabled)}
+                {numField('earlyCheckInMinutes', t('Erken giriş eşiği (dk)'), !form.secondConfirmEnabled)}
+                {numField('lateCheckOutMinutes', t('Geç çıkış eşiği (dk)'), !form.secondConfirmEnabled)}
+                {numField('earlyCheckOutMinutes', t('Erken çıkış eşiği (dk)'), !form.secondConfirmEnabled)}
               </Stack>
             </Stack>
           </Box>
           <Box>
-            <Typography variant="subtitle2">Sayısal kod</Typography>
+            <Typography variant="subtitle2">{t('Sayısal kod')}</Typography>
             <Typography variant="body2" color="text.secondary">
-              Kamerası olmayan telefonlar için kiosk ekranında dört haneli, QR ile birlikte yenilenen bir kod gösterilir.
+              {t('Kamerası olmayan telefonlar için kiosk ekranında dört haneli, QR ile birlikte yenilenen bir kod gösterilir.')}
             </Typography>
             <Stack spacing={1.5} sx={{ mt: 1 }}>
-              {toggle('codeEntryEnabled', 'Kioskta sayısal kod göster ve kodla giriş-çıkışa izin ver')}
+              {toggle('codeEntryEnabled', t('Kioskta sayısal kod göster ve kodla giriş-çıkışa izin ver'))}
               <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
-                {numField('codeMaxAttempts', 'Yanlış deneme sınırı', !form.codeEntryEnabled)}
-                {numField('codeLockSeconds', 'Kilit süresi (sn)', !form.codeEntryEnabled)}
+                {numField('codeMaxAttempts', t('Yanlış deneme sınırı'), !form.codeEntryEnabled)}
+                {numField('codeLockSeconds', t('Kilit süresi (sn)'), !form.codeEntryEnabled)}
               </Stack>
             </Stack>
           </Box>
           {p.canManage && (
             <Stack direction="row" spacing={2} alignItems="center">
               <Button type="submit" variant="contained" disabled={save.isPending || invalid || !dirty}>
-                Kuralları kaydet
+                {t('Kuralları kaydet')}
               </Button>
               {dirty && (
                 <Button onClick={() => setForm(formOf(p))} disabled={save.isPending}>
-                  Değişiklikleri geri al
+                  {t('Değişiklikleri geri al')}
                 </Button>
               )}
               {savedAt && !dirty && (
                 <Typography variant="body2" color="success.main" role="status">
-                  Kurallar kaydedildi.
+                  {t('Kurallar kaydedildi.')}
                 </Typography>
               )}
             </Stack>

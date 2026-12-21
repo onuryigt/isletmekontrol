@@ -16,12 +16,15 @@ import { useLocation, useNavigate } from 'react-router-dom';
 
 import type { MyAccess } from '../../api/types';
 import { useDs } from '../../design/ds';
-import { tourForPath } from '../../lib/guides';
+import { pageTourFor } from '../../lib/guides';
 import { useRecordSearch } from '../../lib/pano';
 import { pageIndex, SEARCH_TYPE_LABEL, searchPages, type ShellNavGroup } from '../../lib/shellIndex';
 import { useDebounced } from '../../lib/useDebounced';
+import { readRecent } from '../../lib/navMenu';
 import { settingsPaletteEntries } from '../../pages/panel/settings/settingsIndex';
 import { modKey, PALETTE_EVENT, startTour } from './events';
+import { tourTitle } from './tourText';
+import { t, useLanguage } from '../../i18n';
 
 interface Row {
   id: string;
@@ -32,10 +35,13 @@ interface Row {
   run(): void;
 }
 
-export function CommandPalette({ groups, access }: { groups: ShellNavGroup[]; access: MyAccess | undefined }) {
+export function CommandPalette({ groups, access, recentScope }: { groups: ShellNavGroup[]; access: MyAccess | undefined; recentScope?: string }) {
   const ds = useDs();
+  // Sağdan sola düzende yön gösteren ok aynalanır (dil değişince kabuk yeniden kurulur).
+  const { dir } = useLanguage();
+  const flip = dir === 'rtl' ? { transform: 'scaleX(-1)' } : undefined;
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search: locSearch } = useLocation();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
@@ -86,28 +92,43 @@ export function CommandPalette({ groups, access }: { groups: ShellNavGroup[]; ac
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = [];
     const term = q.trim();
-    const pageHits = term ? searchPages(pages.filter((p) => !p.setting), term, 6) : pages.filter((p) => !p.setting).slice(0, 6);
-    for (const p of pageHits) out.push({ id: `p:${p.to}`, section: term ? 'Sayfalar' : 'Sık kullanılanlar', title: p.label, subtitle: p.group, icon: <SubdirectoryArrowRightIcon fontSize="small" />, run: () => go(p.to) });
+    // Boş aramada kişinin son açtığı sayfalar (yetkisi kalmayanlar düşer); hiç yoksa menünün başı.
+    const recent = term || !open ? [] : readRecent(recentScope ?? '').flatMap((to) => pages.find((p) => p.to === to) ?? []);
+    const pageHits = term ? searchPages(pages.filter((p) => !p.setting), term, 6) : recent.length ? recent : pages.filter((p) => !p.setting).slice(0, 6);
+    if (term) {
+      // Aramada sonuçlar menü gruplarının başlıkları altında; grup sırası en iyi eşleşmenin sırası.
+      const order: string[] = [];
+      for (const p of pageHits) if (!order.includes(p.group)) order.push(p.group);
+      for (const g of order) {
+        for (const p of pageHits) {
+          if (p.group !== g) continue;
+          out.push({ id: `p:${p.to}`, section: g, title: p.label, subtitle: p.desc ?? (p.section ? `${p.group} › ${p.section}` : p.group), icon: <SubdirectoryArrowRightIcon fontSize="small" sx={flip} />, run: () => go(p.to) });
+        }
+      }
+    } else {
+      const pageSection = recent.length ? t('Son açılanlar') : t('Sık kullanılanlar');
+      for (const p of pageHits) out.push({ id: `p:${p.to}`, section: pageSection, title: p.label, subtitle: p.desc ? `${p.group} · ${p.desc}` : p.group, icon: <SubdirectoryArrowRightIcon fontSize="small" sx={flip} />, run: () => go(p.to) });
+    }
     const settingHits = term ? searchPages(settings, term, 5) : [];
-    for (const p of settingHits) out.push({ id: `s:${p.id}`, section: 'Ayarlar', title: p.label, subtitle: p.group, icon: <SettingsIcon fontSize="small" />, run: () => go(p.to) });
+    for (const p of settingHits) out.push({ id: `s:${p.id}`, section: t('Ayarlar'), title: p.label, subtitle: p.group, icon: <SettingsIcon fontSize="small" />, run: () => go(p.to) });
     if (term.length >= 2 && records.data && records.data.q === debounced.trim()) {
       for (const g of records.data.groups) {
         for (const h of g.items) {
-          out.push({ id: `r:${h.type}:${h.id}`, section: g.label || SEARCH_TYPE_LABEL[h.type] || 'Kayıtlar', title: h.title, subtitle: h.subtitle, icon: <ArticleIcon fontSize="small" />, run: () => go(h.link) });
+          out.push({ id: `r:${h.type}:${h.id}`, section: g.label || SEARCH_TYPE_LABEL[h.type] || t('Kayıtlar'), title: h.title, subtitle: h.subtitle, icon: <ArticleIcon fontSize="small" />, run: () => go(h.link) });
         }
       }
     }
-    const tour = tourForPath(access, pathname);
+    const tour = pageTourFor(access, pathname + locSearch, groups);
     const actions: Row[] = [
-      ...(tour ? [{ id: 'a:tour', section: 'Eylemler', title: `Bu sayfanın turunu başlat: ${tour.title}`, icon: <TourIcon fontSize="small" />, run: () => { setOpen(false); startTour(tour.key); } }] : []),
-      { id: 'a:guides', section: 'Eylemler', title: 'Rehberler', subtitle: 'Bütün turlar ve kurulum adımları', icon: <TourIcon fontSize="small" />, run: () => go('/panel/rehberler') },
-      { id: 'a:news', section: 'Eylemler', title: 'Yenilikler', icon: <ArticleIcon fontSize="small" />, run: () => go('/panel/yenilikler') },
-      { id: 'a:help', section: 'Eylemler', title: 'Yardım', icon: <HelpIcon fontSize="small" />, run: () => go('/panel/yardim') },
+      ...(tour ? [{ id: 'a:tour', section: t('Eylemler'), title: t('Bu sayfanın turunu başlat: {title}', { title: tourTitle(tour) }), icon: <TourIcon fontSize="small" />, run: () => { setOpen(false); startTour(tour.key); } }] : []),
+      { id: 'a:guides', section: t('Eylemler'), title: t('Rehberler'), subtitle: t('Bütün turlar ve kurulum adımları'), icon: <TourIcon fontSize="small" />, run: () => go('/panel/rehberler') },
+      { id: 'a:news', section: t('Eylemler'), title: t('Yenilikler'), icon: <ArticleIcon fontSize="small" />, run: () => go('/panel/yenilikler') },
+      { id: 'a:help', section: t('Eylemler'), title: t('Yardım'), icon: <HelpIcon fontSize="small" />, run: () => go('/panel/yardim') },
     ];
     for (const a of actions) if (!term || searchPages([{ to: a.id, label: a.title, group: 'Eylemler', keywords: 'tur rehber yardım yenilik destek', setting: false }], term, 1).length) out.push(a);
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, pages, settings, records.data, debounced, pathname, access]);
+  }, [q, pages, settings, records.data, debounced, pathname, locSearch, access, open, recentScope, groups]);
 
   useEffect(() => {
     if (active >= rows.length) setActive(Math.max(0, rows.length - 1));
@@ -140,7 +161,7 @@ export function CommandPalette({ groups, access }: { groups: ShellNavGroup[]; ac
       onClose={() => setOpen(false)}
       fullWidth
       maxWidth="sm"
-      slotProps={{ paper: { 'aria-label': 'Komut paleti' } as object }}
+      slotProps={{ paper: { 'aria-label': t('Komut paleti') } as object }}
       sx={{ '& .MuiDialog-container': { alignItems: 'flex-start' }, '& .MuiDialog-paper': { mt: { xs: 2, sm: 10 } } }}
     >
       <Box sx={{ px: 2, py: 1.25, borderBottom: `1px solid ${ds.line}` }}>
@@ -153,14 +174,14 @@ export function CommandPalette({ groups, access }: { groups: ShellNavGroup[]; ac
             setActive(0);
           }}
           onKeyDown={onKeyDown}
-          placeholder="Sayfa, ayar, kişi, fiş, fatura ya da ürün arayın"
-          inputProps={{ 'aria-label': 'Komut paletinde ara', role: 'combobox', 'aria-expanded': true, 'aria-controls': 'palette-list', 'aria-activedescendant': rows[active] ? `palette-${active}` : undefined }}
+          placeholder={t('Sayfa, ayar, kişi, fiş, fatura ya da ürün arayın')}
+          inputProps={{ 'aria-label': t('Komut paletinde ara'), role: 'combobox', 'aria-expanded': true, 'aria-controls': 'palette-list', 'aria-activedescendant': rows[active] ? `palette-${active}` : undefined }}
           startAdornment={
             <InputAdornment position="start">
               <SearchIcon />
             </InputAdornment>
           }
-          endAdornment={searching ? <CircularProgress size={16} aria-label="Kayıtlar aranıyor" /> : undefined}
+          endAdornment={searching ? <CircularProgress size={16} aria-label={t('Kayıtlar aranıyor')} /> : undefined}
           sx={{ fontSize: 16 }}
         />
       </Box>
@@ -191,21 +212,21 @@ export function CommandPalette({ groups, access }: { groups: ShellNavGroup[]; ac
         ))}
         {q.trim().length >= 2 && !searching && rows.length === 0 && (
           <Typography sx={{ p: 3, textAlign: 'center' }} color="text.secondary">
-            "{q.trim()}" için sonuç yok.
+            {t('"{q}" için sonuç yok.', { q: q.trim() })}
           </Typography>
         )}
         {q.trim().length === 1 && (
           <Typography sx={{ px: 2, pb: 1.5 }} variant="caption" color="text.secondary" component="p">
-            Kayıt araması için en az iki harf yazın.
+            {t('Kayıt araması için en az iki harf yazın.')}
           </Typography>
         )}
       </List>
       <Box sx={{ px: 2, py: 1, borderTop: `1px solid ${ds.line}`, display: 'flex', gap: 2, fontSize: 12, color: 'text.secondary' }}>
-        <span>↑↓ gezin</span>
-        <span>Enter aç</span>
-        <span>Esc kapat</span>
+        <span>{t('↑↓ gezin')}</span>
+        <span>{t('Enter aç')}</span>
+        <span>{t('Esc kapat')}</span>
         <Box component="span" sx={{ ml: 'auto' }}>
-          {modKey()}+K
+          {`${modKey()}+K`}
         </Box>
       </Box>
     </Dialog>

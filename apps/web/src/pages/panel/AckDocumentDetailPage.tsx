@@ -51,6 +51,7 @@ import { useSession } from '../../lib/session';
 import { useDebounced } from '../../lib/useDebounced';
 import { AckDocumentEditor } from './AckDocumentEditor';
 import { DocStatus } from './AckDocumentsPage';
+import { t as translate } from '../../i18n';
 
 type TabKey = 'people' | 'content' | 'versions' | 'responses';
 type Action = 'publish' | 'remind' | 'archive' | 'restore' | 'delete' | 'discard' | null;
@@ -71,7 +72,7 @@ export function AckDocumentDetailPage() {
       <>
         <ErrorAlert error={q.error} />
         <Button component={RouterLink} to={ACK_PANEL_PATH} startIcon={<ArrowBackIcon />}>
-          Belge onayları
+          {translate('Belge onayları')}
         </Button>
       </>
     );
@@ -84,7 +85,7 @@ export function AckDocumentDetailPage() {
   return (
     <>
       <Button component={RouterLink} to={ACK_PANEL_PATH} startIcon={<ArrowBackIcon />} size="small" color="inherit" sx={{ mb: 1, color: 'text.secondary' }}>
-        Belge onayları
+        {translate('Belge onayları')}
       </Button>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} justifyContent="space-between" alignItems={{ md: 'flex-start' }} sx={{ mb: 2.5 }}>
         <Box sx={{ minWidth: 0 }}>
@@ -94,56 +95,56 @@ export function AckDocumentDetailPage() {
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
             <DocStatus doc={doc} />
             <Typography color="text.secondary">
-              {[doc.type?.name ?? 'Tür seçilmedi', doc.currentVersion ? `Sürüm ${doc.currentVersion.number}` : null, `Hazırlayan: ${doc.createdByName}`].filter(Boolean).join(' · ')}
+              {[doc.type?.name ?? translate('Tür seçilmedi'), doc.currentVersion ? translate('Sürüm {number}', { number: doc.currentVersion.number }) : null, translate('Hazırlayan: {createdByName}', { createdByName: doc.createdByName })].filter(Boolean).join(' · ')}
             </Typography>
           </Stack>
         </Box>
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ flexShrink: 0 }}>
           {doc.canManage && doc.status === 'DRAFT' && (
             <Button color="inherit" onClick={() => setAction('delete')}>
-              Taslağı sil
+              {translate('Taslağı sil')}
             </Button>
           )}
           {doc.canManage && doc.status === 'PUBLISHED' && (
             <Button color="inherit" onClick={() => setAction('archive')}>
-              Arşivle
+              {translate('Arşivle')}
             </Button>
           )}
           {doc.canManage && doc.status === 'ARCHIVED' && (
             <Button variant="outlined" onClick={() => setAction('restore')}>
-              Arşivden çıkar
+              {translate('Arşivden çıkar')}
             </Button>
           )}
           {doc.status === 'PUBLISHED' && doc.requiresConfirmation && (doc.canManage || doc.canRemind) && (
             <Tooltip
               title={
                 doc.reminderWaitMinutes > 0
-                  ? `Son hatırlatmanın üzerinden 6 saat geçmeli. Kalan: ${fmtWait(doc.reminderWaitMinutes)}.`
+                  ? translate('Son hatırlatmanın üzerinden 6 saat geçmeli. Kalan: {fmtWait}.', { fmtWait: fmtWait(doc.reminderWaitMinutes) })
                   : doc.remindable === 0
-                    ? 'Hatırlatılacak kimse yok.'
+                    ? translate('Hatırlatılacak kimse yok.')
                     : ''
               }
             >
               <span>
                 <Button variant="outlined" onClick={() => setAction('remind')} disabled={!doc.canRemind || doc.reminderWaitMinutes > 0}>
-                  Hatırlat{doc.remindable ? ` (${doc.remindable})` : ''}
+                  {translate('Hatırlat')}{doc.remindable ? ` (${doc.remindable})` : ''}
                 </Button>
               </span>
             </Tooltip>
           )}
           {doc.canManage && doc.status !== 'ARCHIVED' && (
             <Button variant="outlined" onClick={() => setEditing(true)}>
-              Düzenle
+              {translate('Düzenle')}
             </Button>
           )}
           {doc.canManage && doc.status === 'DRAFT' && (
             <Button variant="contained" onClick={() => setAction('publish')}>
-              Yayınla
+              {translate('Yayınla')}
             </Button>
           )}
           {doc.canManage && doc.status === 'PUBLISHED' && doc.hasDraft && (
             <Button variant="contained" onClick={() => setAction('publish')}>
-              Yeni sürümü yayınla
+              {translate('Yeni sürümü yayınla')}
             </Button>
           )}
         </Stack>
@@ -156,30 +157,30 @@ export function AckDocumentDetailPage() {
       )}
       {!doc.canManage && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          Bu belgenin hedef kitlesi yetki kapsamınızdan geniş. Yalnızca kapsamınızdaki kişileri görürsünüz; belgeyi değiştiremezsiniz.
+          {translate('Bu belgenin hedef kitlesi yetki kapsamınızdan geniş. Yalnızca kapsamınızdaki kişileri görürsünüz; belgeyi değiştiremezsiniz.')}
         </Alert>
       )}
 
       {doc.status !== 'DRAFT' && (
         <Grid container spacing={2} sx={{ mb: 2 }}>
           <Grid size={{ xs: 12, md: 4 }}>
-            <Card component="section" aria-label="Onay ilerlemesi" sx={{ p: 2.25, height: '100%' }}>
+            <Card component="section" aria-label={translate('Onay ilerlemesi')} sx={{ p: 2.25, height: '100%' }}>
               <Typography component="h3" sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary' }}>
-                Onay ilerlemesi
+                {translate('Onay ilerlemesi')}
               </Typography>
               {p ? (
                 <>
                   <Typography sx={(t) => ({ fontFamily: t.typography.h1.fontFamily, fontWeight: 600, fontSize: 24, letterSpacing: '-0.02em', lineHeight: 1.1, mt: 0.75, mb: 1.25 })}>
                     %{p.percent}
                   </Typography>
-                  <Meter value={p.confirmed} max={Math.max(p.total, 1)} label="Onaylayanların oranı" />
+                  <Meter value={p.confirmed} max={Math.max(p.total, 1)} label={translate('Onaylayanların oranı')} />
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-                    {p.total} kişiden {p.confirmed} kişi onayladı
+                    {translate('{toplam} kişiden {onaylayan} kişi onayladı', { toplam: p.total, onaylayan: p.confirmed })}
                   </Typography>
                 </>
               ) : (
                 <Typography color="text.secondary" sx={{ mt: 1 }}>
-                  Bilgilendirme belgesi: onay istenmiyor. {doc.audienceCount} kişiye gösteriliyor.
+                  {translate('Bilgilendirme belgesi: onay istenmiyor.')}{' '}{translate('{n} kişiye gösteriliyor.', { n: doc.audienceCount })}
                 </Typography>
               )}
             </Card>
@@ -187,13 +188,13 @@ export function AckDocumentDetailPage() {
           {p && (
             <>
               <Grid size={{ xs: 4, md: 8 / 3 }}>
-                <StatTile label="Bekleyen" value={String(p.pending)} note={doc.dueDate ? `son gün ${fmtDate(doc.dueDate)}` : 'süre yok'} />
+                <StatTile label={translate('Bekleyen')} value={String(p.pending)} note={doc.dueDate ? translate('son gün {tarih}', { tarih: fmtDate(doc.dueDate) }) : translate('süre yok')} />
               </Grid>
               <Grid size={{ xs: 4, md: 8 / 3 }}>
-                <StatTile label="Süresi geçen" value={String(p.overdue)} note={p.overdue ? <StatusBadge status="critical" label="Gecikti" /> : 'geciken yok'} />
+                <StatTile label={translate('Süresi geçen|gecikme')} value={String(p.overdue)} note={p.overdue ? <StatusBadge status="critical" label={translate('Gecikti')} /> : translate('geciken yok')} />
               </Grid>
               <Grid size={{ xs: 4, md: 8 / 3 }}>
-                <StatTile label="İtiraz eden" value={String(p.rejected)} note={doc.openResponses ? `${doc.openResponses} yanıt bekliyor` : 'açık soru yok'} />
+                <StatTile label={translate('İtiraz eden')} value={String(p.rejected)} note={doc.openResponses ? translate('{n} yanıt bekliyor', { n: doc.openResponses }) : translate('açık soru yok')} />
               </Grid>
             </>
           )}
@@ -201,10 +202,10 @@ export function AckDocumentDetailPage() {
       )}
 
       <Tabs value={active} onChange={(_, v: TabKey) => setTab(v)} sx={{ mb: 2 }} variant="scrollable">
-        {showPeople && <Tab value="people" label="Onay durumu" />}
-        <Tab value="content" label="İçerik ve ayarlar" />
-        {doc.versions.length > 0 && <Tab value="versions" label={`Sürümler (${doc.versions.length})`} />}
-        {doc.status !== 'DRAFT' && <Tab value="responses" label={`Sorular ve itirazlar${doc.responses.length ? ` (${doc.responses.length})` : ''}`} />}
+        {showPeople && <Tab value="people" label={translate('Onay durumu')} />}
+        <Tab value="content" label={translate('İçerik ve ayarlar')} />
+        {doc.versions.length > 0 && <Tab value="versions" label={translate('Sürümler ({n})', { n: doc.versions.length })} />}
+        {doc.status !== 'DRAFT' && <Tab value="responses" label={doc.responses.length ? translate('Sorular ve itirazlar ({n})', { n: doc.responses.length }) : translate('Sorular ve itirazlar')} />}
       </Tabs>
 
       {active === 'people' && showPeople && <PeopleTab doc={doc} />}
@@ -241,23 +242,23 @@ function ActionDialog({ doc, action, onClose, onDone }: { doc: AckDocumentDetail
     switch (action) {
       case 'publish':
         await api.post(`${base}/publish`, newVersion ? { requireReconfirm: reconfirm } : {});
-        return newVersion ? `Sürüm ${doc.draft?.number ?? ''} yayınlandı.` : 'Belge yayınlandı; hedef kitleye bildirim gönderildi.';
+        return newVersion ? translate('Sürüm {surum} yayınlandı.', { surum: doc.draft?.number ?? '' }) : translate('Belge yayınlandı; hedef kitleye bildirim gönderildi.');
       case 'remind': {
         const r = await api.post<{ reminded: number }>(`${base}/remind`);
-        return `${r.reminded} kişiye hatırlatma gönderildi.`;
+        return translate('{reminded} kişiye hatırlatma gönderildi.', { reminded: r.reminded });
       }
       case 'archive':
         await api.post(`${base}/archive`);
-        return 'Belge arşivlendi. Onay kayıtları saklanıyor.';
+        return translate('Belge arşivlendi. Onay kayıtları saklanıyor.');
       case 'restore':
         await api.post(`${base}/restore`);
-        return 'Belge yeniden yayında.';
+        return translate('Belge yeniden yayında.');
       case 'discard':
         await api.post(`${base}/discard-draft`);
-        return 'Yayınlanmamış değişiklik silindi.';
+        return translate('Yayınlanmamış değişiklik silindi.');
       case 'delete':
         await api.delete(base);
-        return 'Taslak silindi.';
+        return translate('Taslak silindi.');
     }
   }, ACK_INVALIDATE);
   const go = () => run.mutate(undefined, { onSuccess: (message) => onDone(message) });
@@ -266,37 +267,37 @@ function ActionDialog({ doc, action, onClose, onDone }: { doc: AckDocumentDetail
     const content = doc.draft;
     return (
       <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-        <DialogTitle>{newVersion ? `Sürüm ${content?.number ?? ''} yayınlansın mı?` : 'Belge yayınlansın mı?'}</DialogTitle>
+        <DialogTitle>{newVersion ? translate('Sürüm {surum} yayınlansın mı?', { surum: content?.number ?? '' }) : translate('Belge yayınlansın mı?')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={run.error} />
           <Stack spacing={1.5}>
             <Typography>
               {newVersion
-                ? 'Yeni sürüm yayınlanınca personel bu sürümü görür. Önceki sürümler ve onayları geçmişte saklanır.'
-                : 'Yayınlanan belge hedef kitledeki herkesin Belgelerim ekranında görünür ve kişilere bildirim gider. Yayınlanan sürümün içeriği sonradan değiştirilemez; değişiklik yeni sürüm olarak yayınlanır.'}
+                ? translate('Yeni sürüm yayınlanınca personel bu sürümü görür. Önceki sürümler ve onayları geçmişte saklanır.')
+                : translate('Yayınlanan belge hedef kitledeki herkesin Belgelerim ekranında görünür ve kişilere bildirim gider. Yayınlanan sürümün içeriği sonradan değiştirilemez; değişiklik yeni sürüm olarak yayınlanır.')}
             </Typography>
             <Typography color="text.secondary">
-              Hedef kitle: {doc.audienceSummary}
-              {doc.dueDate ? ` · Son onay günü: ${fmtDate(doc.dueDate)}` : ''}
-              {!doc.requiresConfirmation ? ' · Onay istenmiyor (bilgilendirme)' : ''}
+              {translate('Hedef kitle: {kitle}', { kitle: doc.audienceSummary })}
+              {doc.dueDate ? ` · ${translate('Son onay günü: {tarih}', { tarih: fmtDate(doc.dueDate) })}` : ''}
+              {!doc.requiresConfirmation ? ` · ${translate('Onay istenmiyor (bilgilendirme)')}` : ''}
             </Typography>
-            {newVersion && content?.changeNote && <Alert severity="info">Değişiklik notu: {content.changeNote}</Alert>}
+            {newVersion && content?.changeNote && <Alert severity="info">{translate('Değişiklik notu: {not}', { not: content.changeNote })}</Alert>}
             {newVersion && doc.requiresConfirmation && (
               <Box>
-                <FormControlLabel control={<Checkbox checked={reconfirm} onChange={(e) => setReconfirm(e.target.checked)} />} label="Daha önce onaylayanlardan yeniden onay iste" />
+                <FormControlLabel control={<Checkbox checked={reconfirm} onChange={(e) => setReconfirm(e.target.checked)} />} label={translate('Daha önce onaylayanlardan yeniden onay iste')} />
                 <Typography variant="body2" color="text.secondary">
                   {reconfirm
-                    ? 'Herkes yeni sürümü yeniden okuyup onaylar; ilerleme sıfırdan başlar ve kişilere bildirim gider.'
-                    : 'Önceki onaylar geçerli sayılır (ör. yazım düzeltmesi); yalnızca henüz onaylamayanlar yeni sürümü onaylar.'}
+                    ? translate('Herkes yeni sürümü yeniden okuyup onaylar; ilerleme sıfırdan başlar ve kişilere bildirim gider.')
+                    : translate('Önceki onaylar geçerli sayılır (ör. yazım düzeltmesi); yalnızca henüz onaylamayanlar yeni sürümü onaylar.')}
                 </Typography>
               </Box>
             )}
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button variant="contained" onClick={go} disabled={run.isPending}>
-            Yayınla
+            {translate('Yayınla')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -305,20 +306,20 @@ function ActionDialog({ doc, action, onClose, onDone }: { doc: AckDocumentDetail
 
   const copy = {
     remind: {
-      title: 'Hatırlatma gönderilsin mi?',
-      text: `Onayı bekleyen ${doc.remindable} kişiye bildirim gider. İtiraz eden ve onaylayan kişilere gönderilmez. Aynı belge için 6 saatte bir hatırlatma gönderilebilir.`,
-      label: 'Hatırlat',
+      title: translate('Hatırlatma gönderilsin mi?'),
+      text: translate('Onayı bekleyen {remindable} kişiye bildirim gider. İtiraz eden ve onaylayan kişilere gönderilmez. Aynı belge için 6 saatte bir hatırlatma gönderilebilir.', { remindable: doc.remindable }),
+      label: translate('Hatırlat'),
       danger: false,
     },
     archive: {
-      title: 'Belge arşivlensin mi?',
-      text: 'Arşivlenen belge onaya kapanır ve bekleyen kişilerin listesinden kalkar. Verilmiş onay kayıtları saklanır; belgeyi arşivden çıkarabilirsiniz.',
-      label: 'Arşivle',
+      title: translate('Belge arşivlensin mi?'),
+      text: translate('Arşivlenen belge onaya kapanır ve bekleyen kişilerin listesinden kalkar. Verilmiş onay kayıtları saklanır; belgeyi arşivden çıkarabilirsiniz.'),
+      label: translate('Arşivle'),
       danger: false,
     },
-    restore: { title: 'Belge arşivden çıkarılsın mı?', text: 'Belge yeniden yayında olur; onaylamayan kişilerin listesine geri gelir.', label: 'Arşivden çıkar', danger: false },
-    discard: { title: 'Yayınlanmamış değişiklik silinsin mi?', text: 'Hazırlanan yeni sürüm taslağı silinir. Yayındaki sürüm değişmez.', label: 'Taslağı sil', danger: true },
-    delete: { title: 'Taslak silinsin mi?', text: 'Hiç yayınlanmamış bu taslak kalıcı olarak silinir.', label: 'Sil', danger: true },
+    restore: { title: translate('Belge arşivden çıkarılsın mı?'), text: translate('Belge yeniden yayında olur; onaylamayan kişilerin listesine geri gelir.'), label: translate('Arşivden çıkar'), danger: false },
+    discard: { title: translate('Yayınlanmamış değişiklik silinsin mi?'), text: translate('Hazırlanan yeni sürüm taslağı silinir. Yayındaki sürüm değişmez.'), label: translate('Taslağı sil'), danger: true },
+    delete: { title: translate('Taslak silinsin mi?'), text: translate('Hiç yayınlanmamış bu taslak kalıcı olarak silinir.'), label: translate('Sil'), danger: true },
   }[action];
   return <ConfirmDialog open title={copy.title} text={copy.text} confirmLabel={copy.label} danger={copy.danger} busy={run.isPending} error={run.error} onConfirm={go} onClose={onClose} />;
 }
@@ -362,35 +363,35 @@ function PeopleTab({ doc }: { doc: AckDocumentDetail }) {
       <Card sx={{ p: 2, mb: 2 }}>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap" useFlexGap>
           {doc.requiresConfirmation && (
-            <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
-              <MenuItem value="">Bütün durumlar</MenuItem>
+            <TextField select size="small" label={translate('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
+              <MenuItem value="">{translate('Bütün durumlar')}</MenuItem>
               {STATE_FILTERS.map((s) => (
                 <MenuItem key={s} value={s}>
-                  {ACK_STATE[s].label}
+                  {translate(ACK_STATE[s].label)}
                 </MenuItem>
               ))}
             </TextField>
           )}
-          <TextField select size="small" label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 170 }}>
-            <MenuItem value="">Bütün şubeler</MenuItem>
+          <TextField select size="small" label={translate('Şube')} value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 170 }}>
+            <MenuItem value="">{translate('Bütün şubeler')}</MenuItem>
             {(data?.filters.branches ?? []).map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
               </MenuItem>
             ))}
           </TextField>
-          <TextField select size="small" label="Rol" value={roleId} onChange={(e) => setRoleId(e.target.value)} sx={{ minWidth: 170 }}>
-            <MenuItem value="">Bütün roller</MenuItem>
+          <TextField select size="small" label={translate('Rol')} value={roleId} onChange={(e) => setRoleId(e.target.value)} sx={{ minWidth: 170 }}>
+            <MenuItem value="">{translate('Bütün roller')}</MenuItem>
             {(data?.filters.roles ?? []).map((r) => (
               <MenuItem key={r.id} value={r.id}>
                 {r.name}
               </MenuItem>
             ))}
           </TextField>
-          <TextField size="small" label="Kişi ara" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ minWidth: 180 }} />
+          <TextField size="small" label={translate('Kişi ara')} value={search} onChange={(e) => setSearch(e.target.value)} sx={{ minWidth: 180 }} />
           <Box sx={{ flex: 1 }} />
           <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void exportCsv()} disabled={exporting || !data?.rows.length}>
-            CSV indir
+            {translate('CSV indir')}
           </Button>
         </Stack>
       </Card>
@@ -400,8 +401,8 @@ function PeopleTab({ doc }: { doc: AckDocumentDetail }) {
       ) : !data || data.rows.length === 0 ? (
         !records.error && (
           <EmptyState
-            title={filtered ? 'Bu süzgece uyan kişi yok' : 'Hedef kitlede kimse yok'}
-            text={filtered ? 'Durum, şube, rol ya da arama seçimini değiştirin.' : 'Seçilen şube ve rollere uyan etkin kişi bulunmuyor. Hedef kitleyi düzenleyebilirsiniz.'}
+            title={filtered ? translate('Bu süzgece uyan kişi yok') : translate('Hedef kitlede kimse yok')}
+            text={filtered ? translate('Durum, şube, rol ya da arama seçimini değiştirin.') : translate('Seçilen şube ve rollere uyan etkin kişi bulunmuyor. Hedef kitleyi düzenleyebilirsiniz.')}
           />
         )
       ) : (
@@ -410,14 +411,14 @@ function PeopleTab({ doc }: { doc: AckDocumentDetail }) {
             <Table size="small">
               <TableHead>
                 <TableRow>
-                  <TableCell>Kişi</TableCell>
-                  <TableCell>Şube</TableCell>
-                  <TableCell>Durum</TableCell>
-                  <TableCell>Son gün</TableCell>
-                  <TableCell>İlk açılış</TableCell>
-                  <TableCell>Onay</TableCell>
-                  <TableCell>Kayıt no</TableCell>
-                  <TableCell align="right">Döküm</TableCell>
+                  <TableCell>{translate('Kişi')}</TableCell>
+                  <TableCell>{translate('Şube')}</TableCell>
+                  <TableCell>{translate('Durum')}</TableCell>
+                  <TableCell>{translate('Son gün')}</TableCell>
+                  <TableCell>{translate('İlk açılış')}</TableCell>
+                  <TableCell>{translate('Onay')}</TableCell>
+                  <TableCell>{translate('Kayıt no')}</TableCell>
+                  <TableCell align="right">{translate('Döküm')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -428,7 +429,7 @@ function PeopleTab({ doc }: { doc: AckDocumentDetail }) {
             </Table>
           </TableContainer>
           <Typography variant="body2" color="text.secondary" sx={{ p: 1.5 }}>
-            {data.rows.length} kişi listeleniyor{filtered ? ' (süzgeç uygulanıyor)' : ''}.
+            {filtered ? translate('{n} kişi listeleniyor (süzgeç uygulanıyor).', { n: data.rows.length }) : translate('{n} kişi listeleniyor.', { n: data.rows.length })}
           </Typography>
         </Card>
       )}
@@ -449,22 +450,21 @@ function PersonRow({ row, docId }: { row: AckRecordRow; docId: string }) {
       </TableCell>
       <TableCell>{row.branchNames.join(', ')}</TableCell>
       <TableCell>
-        <StatusBadge status={row.inAudience ? state.status : 'locked'} label={row.inAudience ? state.label : 'Hedef kitle dışı'} />
+        <StatusBadge status={row.inAudience ? state.status : 'locked'} label={row.inAudience ? state.label : translate('Hedef kitle dışı')} />
         {row.lastResponse && !row.lastResponse.answered && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            {row.lastResponse.kind === 'REJECTION' ? 'İtirazı' : 'Sorusu'} yanıt bekliyor
+            {row.lastResponse.kind === 'REJECTION' ? translate('İtirazı yanıt bekliyor') : translate('Sorusu yanıt bekliyor')}
           </Typography>
         )}
       </TableCell>
       <TableCell sx={(t) => (row.state === 'OVERDUE' ? { color: dsOf(t).crit, fontWeight: 600 } : {})}>{row.dueDate ? fmtDate(row.dueDate) : ''}</TableCell>
-      <TableCell>{row.openedAt ? fmtDateTime(row.openedAt) : 'Açmadı'}</TableCell>
+      <TableCell>{row.openedAt ? fmtDateTime(row.openedAt) : translate('Açmadı')}</TableCell>
       <TableCell>
         {c ? (
           <>
             {fmtDateTime(c.confirmedAt)}
             <Typography variant="body2" color="text.secondary">
-              Sürüm {c.versionNumber}
-              {c.outdated ? ' (eski sürüm)' : ''}
+              {c.outdated ? translate('Sürüm {surum} (eski sürüm)', { surum: c.versionNumber }) : translate('Sürüm {surum}', { surum: c.versionNumber })}
             </Typography>
           </>
         ) : (
@@ -473,14 +473,14 @@ function PersonRow({ row, docId }: { row: AckRecordRow; docId: string }) {
       </TableCell>
       <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>{c?.recordNo ?? ''}</TableCell>
       <TableCell align="right">
-        <Tooltip title="Yazdırılabilir onay kaydı">
+        <Tooltip title={translate('Yazdırılabilir onay kaydı')}>
           <IconButton
             size="small"
             component={RouterLink}
             to={`/belge-onay-kaydi/${docId}/${row.membershipId}`}
             target="_blank"
             rel="noopener"
-            aria-label={`${row.name}: yazdırılabilir onay kaydı`}
+            aria-label={translate('{name}: yazdırılabilir onay kaydı', { name: row.name })}
           >
             <PrintIcon fontSize="small" />
           </IconButton>
@@ -521,10 +521,10 @@ function FileButton({ docId, version }: { docId: string; version: Pick<AckVersio
       <ErrorAlert error={error} />
       <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
         <Button variant="outlined" startIcon={<OpenInNewIcon />} onClick={() => void open()} disabled={busy}>
-          Ek dosyayı aç
+          {translate('Ek dosyayı aç')}
         </Button>
         <Typography variant="body2" color="text.secondary">
-          {file.name} · {file.mime === 'application/pdf' ? 'PDF' : 'Resim'} · {fmtBytes(file.size)}
+          {file.name} · {file.mime === 'application/pdf' ? 'PDF' : translate('Resim')} · {fmtBytes(file.size)}
         </Typography>
       </Stack>
     </Box>
@@ -534,7 +534,7 @@ function FileButton({ docId, version }: { docId: string; version: Pick<AckVersio
 function VersionView({ docId, version }: { docId: string; version: AckVersionContent }) {
   return (
     <>
-      {version.body.trim() ? <AckBody text={version.body} /> : <Typography color="text.secondary">Bu sürümün metni yok; içerik ek dosyadadır.</Typography>}
+      {version.body.trim() ? <AckBody text={version.body} /> : <Typography color="text.secondary">{translate('Bu sürümün metni yok; içerik ek dosyadadır.')}</Typography>}
       <FileButton docId={docId} version={version} />
     </>
   );
@@ -559,11 +559,11 @@ function ContentTab({ doc, onDiscard }: { doc: AckDocumentDetail; onDiscard(): v
         <Stack spacing={2}>
           {doc.draft && !draftOnly && (
             <SectionCard
-              title={`Yayınlanmamış değişiklik (sürüm ${doc.draft.number} taslağı)`}
-              subtitle={`Son düzenleme: ${fmtDateTime(doc.draft.updatedAt)}${doc.draft.changeNote ? ` · Not: ${doc.draft.changeNote}` : ''}`}
+              title={translate('Yayınlanmamış değişiklik (sürüm {surum} taslağı)', { surum: doc.draft.number })}
+              subtitle={doc.draft.changeNote ? translate('Son düzenleme: {tarih} · Not: {not}', { tarih: fmtDateTime(doc.draft.updatedAt), not: doc.draft.changeNote }) : translate('Son düzenleme: {tarih}', { tarih: fmtDateTime(doc.draft.updatedAt) })}
               action={
                 <Button color="inherit" onClick={onDiscard}>
-                  Taslağı sil
+                  {translate('Taslağı sil')}
                 </Button>
               }
             >
@@ -575,43 +575,43 @@ function ContentTab({ doc, onDiscard }: { doc: AckDocumentDetail; onDiscard(): v
           )}
           {doc.current && (
             <SectionCard
-              title={`Yayındaki sürüm (${doc.current.number})`}
-              subtitle={`${doc.current.publishedByName ?? ''} · ${doc.current.publishedAt ? fmtDateTime(doc.current.publishedAt) : ''} · İçerik özeti ${shortHash(doc.current.contentHash)}`}
+              title={translate('Yayındaki sürüm ({surum})', { surum: doc.current.number })}
+              subtitle={translate('{yayinlayan} · {tarih} · İçerik özeti {ozet}', { yayinlayan: doc.current.publishedByName ?? '', tarih: doc.current.publishedAt ? fmtDateTime(doc.current.publishedAt) : '', ozet: shortHash(doc.current.contentHash) })}
             >
               <VersionView docId={doc.id} version={doc.current} />
             </SectionCard>
           )}
           {draftOnly && doc.draft && (
-            <SectionCard title="Taslak içerik" subtitle={`Son düzenleme: ${fmtDateTime(doc.draft.updatedAt)}`}>
+            <SectionCard title={translate('Taslak içerik')} subtitle={translate('Son düzenleme: {fmtDateTime}', { fmtDateTime: fmtDateTime(doc.draft.updatedAt) })}>
               {doc.draft.body.trim() || doc.draft.file ? (
                 <VersionView docId={doc.id} version={doc.draft} />
               ) : (
-                <Typography color="text.secondary">Belgenin metni ya da ek dosyası henüz yok. Düzenle ile ekleyin.</Typography>
+                <Typography color="text.secondary">{translate('Belgenin metni ya da ek dosyası henüz yok. Düzenle ile ekleyin.')}</Typography>
               )}
             </SectionCard>
           )}
-          {draftOnly && !doc.draft && <Alert severity="info">Bu taslağın içeriğini yalnızca belgeyi yönetebilen kişi görür.</Alert>}
+          {draftOnly && !doc.draft && <Alert severity="info">{translate('Bu taslağın içeriğini yalnızca belgeyi yönetebilen kişi görür.')}</Alert>}
         </Stack>
       </Grid>
       <Grid size={{ xs: 12, md: 4 }}>
-        <SectionCard title="Ayarlar">
+        <SectionCard title={translate('Ayarlar')}>
           <Stack spacing={1.5}>
-            <Fact label="Tür" value={doc.type?.name ?? 'Seçilmedi'} />
-            <Fact label="Hedef kitle" value={`${doc.audienceSummary}${doc.status !== 'DRAFT' ? ` (${doc.audienceCount} kişi)` : ''}`} />
-            <Fact label="Onay" value={doc.requiresConfirmation ? 'Okundu onayı isteniyor (parola yeniden girilir)' : 'İstenmiyor (bilgilendirme)'} />
+            <Fact label={translate('Tür')} value={doc.type?.name ?? translate('Seçilmedi')} />
+            <Fact label={translate('Hedef kitle')} value={doc.status !== 'DRAFT' ? translate('{kitle} ({n} kişi)', { kitle: doc.audienceSummary, n: doc.audienceCount }) : doc.audienceSummary} />
+            <Fact label={translate('Onay')} value={doc.requiresConfirmation ? translate('Okundu onayı isteniyor (parola yeniden girilir)') : translate('İstenmiyor (bilgilendirme)')} />
             {doc.requiresConfirmation && (
               <>
-                <Fact label="Son onay günü" value={doc.dueDate ? fmtDate(doc.dueDate) : 'Süre yok'} />
-                {doc.dueDate && <Fact label="Sonradan katılana tanınan süre" value={`${doc.lateJoinerDays} gün`} />}
-                <Fact label="Yeni sürümde" value={doc.reconfirmOnNewVersion ? 'Herkesten yeniden onay istenir' : 'Önceki onaylar geçerli sayılır'} />
+                <Fact label={translate('Son onay günü')} value={doc.dueDate ? fmtDate(doc.dueDate) : translate('Süre yok')} />
+                {doc.dueDate && <Fact label={translate('Sonradan katılana tanınan süre')} value={translate('{lateJoinerDays} gün', { lateJoinerDays: doc.lateJoinerDays })} />}
+                <Fact label={translate('Yeni sürümde')} value={doc.reconfirmOnNewVersion ? translate('Herkesten yeniden onay istenir') : translate('Önceki onaylar geçerli sayılır')} />
                 <Fact
-                  label="Hatırlatma"
-                  value={doc.reminderCount ? `${doc.reminderCount} kez gönderildi; son: ${doc.lastReminderAt ? fmtDateTime(doc.lastReminderAt) : ''}` : 'Gönderilmedi'}
+                  label={translate('Hatırlatma')}
+                  value={doc.reminderCount ? doc.lastReminderAt ? translate('{n} kez gönderildi; son: {tarih}', { n: doc.reminderCount, tarih: fmtDateTime(doc.lastReminderAt) }) : translate('{n} kez gönderildi', { n: doc.reminderCount }) : translate('Gönderilmedi')}
                 />
               </>
             )}
-            <Fact label="Hazırlayan" value={`${doc.createdByName} · ${fmtDateTime(doc.createdAt)}`} />
-            {doc.archivedAt && <Fact label="Arşivlenme" value={fmtDateTime(doc.archivedAt)} />}
+            <Fact label={translate('Hazırlayan')} value={`${doc.createdByName} · ${fmtDateTime(doc.createdAt)}`} />
+            {doc.archivedAt && <Fact label={translate('Arşivlenme')} value={fmtDateTime(doc.archivedAt)} />}
           </Stack>
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2 }}>
             {doc.legalNote}
@@ -635,21 +635,21 @@ function VersionsTab({ doc }: { doc: AckDocumentDetail }) {
           <Table size="small">
             <TableHead>
               <TableRow>
-                <TableCell>Sürüm</TableCell>
-                <TableCell>Yayın</TableCell>
-                <TableCell>Değişiklik notu</TableCell>
-                <TableCell>Yeniden onay</TableCell>
-                <TableCell align="right">Bu sürüme onay</TableCell>
-                <TableCell>İçerik özeti</TableCell>
-                <TableCell align="right">İçerik</TableCell>
+                <TableCell>{translate('Sürüm')}</TableCell>
+                <TableCell>{translate('Yayın|tarih')}</TableCell>
+                <TableCell>{translate('Değişiklik notu')}</TableCell>
+                <TableCell>{translate('Yeniden onay')}</TableCell>
+                <TableCell align="right">{translate('Bu sürüme onay')}</TableCell>
+                <TableCell>{translate('İçerik özeti')}</TableCell>
+                <TableCell align="right">{translate('İçerik')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {doc.versions.map((v) => (
                 <TableRow key={v.id}>
                   <TableCell>
-                    <Typography fontWeight={600}>Sürüm {v.number}</Typography>
-                    {v.number === doc.currentVersion?.number && <StatusBadge status="ahead" label="Yayında" />}
+                    <Typography fontWeight={600}>{translate('Sürüm')}{' '}{v.number}</Typography>
+                    {v.number === doc.currentVersion?.number && <StatusBadge status="ahead" label={translate('Yayında|durum')} />}
                   </TableCell>
                   <TableCell>
                     {fmtDateTime(v.publishedAt)}
@@ -657,13 +657,13 @@ function VersionsTab({ doc }: { doc: AckDocumentDetail }) {
                       {v.publishedByName}
                     </Typography>
                   </TableCell>
-                  <TableCell sx={{ maxWidth: 260, overflowWrap: 'anywhere' }}>{v.changeNote ?? (v.number === 1 ? 'İlk yayın' : '')}</TableCell>
-                  <TableCell>{v.number === 1 ? '' : v.requiresReconfirm ? 'İstendi' : 'İstenmedi'}</TableCell>
+                  <TableCell sx={{ maxWidth: 260, overflowWrap: 'anywhere' }}>{v.changeNote ?? (v.number === 1 ? translate('İlk yayın') : '')}</TableCell>
+                  <TableCell>{v.number === 1 ? '' : v.requiresReconfirm ? translate('İstendi') : translate('İstenmedi')}</TableCell>
                   <TableCell align="right">{v.confirmations}</TableCell>
                   <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }}>{shortHash(v.contentHash)}</TableCell>
                   <TableCell align="right">
                     <Button size="small" onClick={() => setOpenId(v.id)}>
-                      Görüntüle
+                      {translate('Görüntüle')}
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -687,7 +687,7 @@ function VersionDialog({ docId, versionId, onClose }: { docId: string; versionId
   const v = q.data;
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>{v ? `Sürüm ${v.number}: ${v.title}` : 'Sürüm'}</DialogTitle>
+      <DialogTitle>{v ? translate('Sürüm {number}: {title}', { number: v.number, title: v.title }) : translate('Sürüm')}</DialogTitle>
       <DialogContent dividers>
         <ErrorAlert error={q.error} />
         {!v ? (
@@ -695,14 +695,14 @@ function VersionDialog({ docId, versionId, onClose }: { docId: string; versionId
         ) : (
           <>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2, overflowWrap: 'anywhere' }}>
-              {v.publishedByName} · {v.publishedAt ? fmtDateTime(v.publishedAt) : ''} · İçerik özeti (SHA-256): {v.contentHash}
+              {v.publishedByName} · {v.publishedAt ? fmtDateTime(v.publishedAt) : ''}{' '}· {translate('İçerik özeti (SHA-256): {ozet}', { ozet: v.contentHash ?? '' })}
             </Typography>
             <VersionView docId={docId} version={v} />
           </>
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -714,7 +714,7 @@ function VersionDialog({ docId, versionId, onClose }: { docId: string; versionId
 
 function ResponsesTab({ doc }: { doc: AckDocumentDetail }) {
   if (doc.responses.length === 0) {
-    return <EmptyState title="Soru ya da itiraz yok" text="Personel belgeyi okurken soru sorabilir ya da itiraz edebilir; burada görünür ve yanıtlanır." />;
+    return <EmptyState title={translate('Soru ya da itiraz yok')} text={translate('Personel belgeyi okurken soru sorabilir ya da itiraz edebilir; burada görünür ve yanıtlanır.')} />;
   }
   const open = doc.responses.filter((r) => !r.answeredAt);
   const done = doc.responses.filter((r) => r.answeredAt);
@@ -736,17 +736,17 @@ function ResponseCard({ docId, response: r }: { docId: string; response: AckResp
     <Card sx={{ p: 2 }} component="article" aria-label={`${r.personName}: ${r.kind === 'REJECTION' ? 'itiraz' : 'soru'}`}>
       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
         <Typography fontWeight={600}>{r.personName}</Typography>
-        <StatusBadge status={r.kind === 'REJECTION' ? 'behind' : 'info'} label={r.kind === 'REJECTION' ? 'İtiraz' : 'Soru'} />
-        {!r.answeredAt && <StatusBadge status="ontrack" label="Yanıt bekliyor" />}
+        <StatusBadge status={r.kind === 'REJECTION' ? 'behind' : 'info'} label={r.kind === 'REJECTION' ? translate('İtiraz') : translate('Soru')} />
+        {!r.answeredAt && <StatusBadge status="ontrack" label={translate('Yanıt bekliyor')} />}
         <Typography variant="body2" color="text.secondary">
-          {fmtDateTime(r.createdAt)} · Sürüm {r.versionNumber}
+          {fmtDateTime(r.createdAt)} · {translate('Sürüm {surum}', { surum: r.versionNumber })}
         </Typography>
       </Stack>
       <Typography sx={{ mt: 1, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{r.note}</Typography>
       {r.answeredAt ? (
         <Box sx={{ mt: 1.5, p: 1.5, borderRadius: 2, bgcolor: ds.surface2, border: `1px solid ${ds.line}` }}>
           <Typography variant="body2" color="text.secondary">
-            {r.answeredByName} yanıtladı · {fmtDateTime(r.answeredAt)}
+            {translate('{kisi} yanıtladı · {tarih}', { kisi: r.answeredByName ?? '', tarih: fmtDateTime(r.answeredAt) })}
           </Typography>
           <Typography sx={{ mt: 0.5, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{r.answer}</Typography>
         </Box>
@@ -756,7 +756,7 @@ function ResponseCard({ docId, response: r }: { docId: string; response: AckResp
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'flex-start' }}>
             <TextField
               size="small"
-              label={`${r.personName} için yanıt`}
+              label={translate('{personName} için yanıt', { personName: r.personName ?? '' })}
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}
               multiline
@@ -765,13 +765,13 @@ function ResponseCard({ docId, response: r }: { docId: string; response: AckResp
               slotProps={{ htmlInput: { maxLength: 1000 } }}
             />
             <Button variant="outlined" disabled={answer.trim().length < 2 || send.isPending} onClick={() => send.mutate({ answer: answer.trim() })} sx={{ flexShrink: 0 }}>
-              Yanıtla
+              {translate('Yanıtla')}
             </Button>
           </Stack>
         </Box>
       ) : (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          Bu kişiyi yönetme yetkisi olan yönetici yanıtlayabilir.
+          {translate('Bu kişiyi yönetme yetkisi olan yönetici yanıtlayabilir.')}
         </Typography>
       )}
     </Card>

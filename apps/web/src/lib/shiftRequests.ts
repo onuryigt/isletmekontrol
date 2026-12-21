@@ -1,6 +1,7 @@
 /** Vardiya talepleri için ortak metinler ve saat denetimi (saf mantık). Telefon uygulamasındaki `apps/mobile/src/lib/shiftRequests.ts` ile aynı; birini değiştirirken ötekini de değiştirin. */
 import type { ShiftRequest } from '../api/types';
 import { dayKey, fmtDateTime, fmtShiftRange, shiftTimes, timeOf } from './format';
+import { t as translate } from '../i18n';
 
 export type Viewer = 'OUT' | 'IN' | 'MANAGER';
 
@@ -26,7 +27,7 @@ export function requestSummary(r: ShiftRequest, viewer: Viewer): string {
     case 'HANDOVER': {
       const place = r.crossBranch ? ` (${r.branchName})` : '';
       if (viewer === 'OUT') return `${own}${place} → ${r.targetName}`;
-      if (viewer === 'IN') return `${r.requesterName} · ${own}${place} size geçer`;
+      if (viewer === 'IN') return translate('{requesterName} · {own}{place} size geçer', { requesterName: r.requesterName, own, place });
       return `${r.requesterName} → ${r.targetName} · ${own}`;
     }
   }
@@ -35,22 +36,22 @@ export function requestSummary(r: ShiftRequest, viewer: Viewer): string {
 /** Şubeler arası talep: "Merkez ↔ Kadıköy" ve hangi şubenin onayı beklendiği. Tek şubelik talepte null. */
 export function crossBranchText(r: ShiftRequest): string | null {
   if (!r.crossBranch) return null;
-  const pair = `Şubeler arası: ${r.branchName} ↔ ${r.targetBranchName}`;
+  const pair = translate('Şubeler arası: {sube} ↔ {hedef}', { sube: r.branchName, hedef: r.targetBranchName ?? '' });
   if (r.status !== 'PENDING') return pair;
   const waiting = (r.awaitingBranches ?? []).map((b) => b.name);
   if (waiting.length === 0) return pair;
-  if (waiting.length === 2) return `${pair} · iki şubenin de onayı gerekiyor`;
-  return `${pair} · ${waiting[0]} şubesinin onayı bekleniyor`;
+  if (waiting.length === 2) return translate('{pair} · iki şubenin de onayı gerekiyor', { pair });
+  return translate('{pair} · {waiting} şubesinin onayı bekleniyor', { pair, waiting: waiting[0] });
 }
 
 /** Açık talep: ne zaman kendiliğinden kapanacağı; kapanmış talep: nedeni. */
 export function expiryText(r: ShiftRequest): string | null {
-  if (r.status === 'EXPIRED') return r.expiredReasonText ? `Kendiliğinden kapandı: ${r.expiredReasonText}.` : 'Kendiliğinden kapandı.';
+  if (r.status === 'EXPIRED') return r.expiredReasonText ? translate('Kendiliğinden kapandı: {expiredReasonText}.', { expiredReasonText: r.expiredReasonText }) : translate('Kendiliğinden kapandı.');
   if (!isOpen(r) || !r.expiresAt) return null;
   const when = fmtDateTime(r.expiresAt);
-  if (r.expiresReason === 'SHIFT_STARTED') return `Vardiya başlayınca (${when}) sonuçlanmamışsa kapanır.`;
-  if (r.expiresReason === 'PEER_TIMEOUT') return `İş arkadaşı ${when} saatine kadar yanıt vermezse kapanır.`;
-  return `${when} saatine kadar karar verilmezse kapanır.`;
+  if (r.expiresReason === 'SHIFT_STARTED') return translate('Vardiya başlayınca ({when}) sonuçlanmamışsa kapanır.', { when });
+  if (r.expiresReason === 'PEER_TIMEOUT') return translate('İş arkadaşı {when} saatine kadar yanıt vermezse kapanır.', { when });
+  return translate('{when} saatine kadar karar verilmezse kapanır.', { when });
 }
 
 export const isOpen = (r: Pick<ShiftRequest, 'status'>) => r.status === 'PENDING' || r.status === 'PENDING_PEER';
@@ -67,12 +68,12 @@ export function changeTimes(
   end: string,
   now = new Date(),
 ): { startsAt?: string; endsAt?: string; error?: string } {
-  if (!TIME.test(start.trim()) || !TIME.test(end.trim())) return { error: 'Saatleri SS:DD biçiminde yazın (ör. 09:00).' };
+  if (!TIME.test(start.trim()) || !TIME.test(end.trim())) return { error: translate('Saatleri SS:DD biçiminde yazın (ör. 09:00).') };
   const t = shiftTimes(dayKey(new Date(shift.startsAt)), start.trim(), end.trim());
-  if (t.endsAt.getTime() - t.startsAt.getTime() > 24 * 3_600_000) return { error: 'Bir vardiya en fazla 24 saat olabilir.' };
-  if (t.startsAt <= now) return { error: 'Yeni başlangıç ileri bir saat olmalı.' };
+  if (t.endsAt.getTime() - t.startsAt.getTime() > 24 * 3_600_000) return { error: translate('Bir vardiya en fazla 24 saat olabilir.') };
+  if (t.startsAt <= now) return { error: translate('Yeni başlangıç ileri bir saat olmalı.') };
   if (t.startsAt.getTime() === new Date(shift.startsAt).getTime() && t.endsAt.getTime() === new Date(shift.endsAt).getTime()) {
-    return { error: 'Yeni saatler şimdikiyle aynı.' };
+    return { error: translate('Yeni saatler şimdikiyle aynı.') };
   }
   return { startsAt: t.startsAt.toISOString(), endsAt: t.endsAt.toISOString() };
 }
