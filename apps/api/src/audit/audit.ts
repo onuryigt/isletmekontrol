@@ -418,6 +418,8 @@ export const AUDIT_ACTIONS = {
   'member.permission_override_removed': 'Kişiye özel izin istisnası kaldırıldı',
   'business.logo_updated': 'İşletme logosu değişti',
   'business.logo_removed': 'İşletme logosu kaldırıldı',
+  'business.tax_certificate_updated': 'İşletmenin vergi levhası yüklendi',
+  'business.tax_certificate_removed': 'İşletmenin vergi levhası kaldırıldı',
   'branch.working_hours_updated': 'Şubenin çalışma saatleri değişti',
   'support.ticket_created': 'Destek talebi açıldı',
   'support.message_added': 'Destek talebine yanıt yazıldı',

@@ -348,6 +348,10 @@ model Business {
   logoKey       String?   @map("logo_key")
   logoMime      String?   @map("logo_mime")
   logoUpdatedAt DateTime? @map("logo_updated_at")
+  /// Vergi levhası dosyası (PDF ya da görsel, en çok 5 MB); okuma yalnız yetkili uçtan.
+  taxCertificateKey       String?   @map("tax_certificate_key")
+  taxCertificateMime      String?   @map("tax_certificate_mime")
+  taxCertificateUpdatedAt DateTime? @map("tax_certificate_updated_at")
   /// Şirket türü: SOLE, LIMITED, JOINT_STOCK, ORDINARY_PARTNERSHIP, COOPERATIVE.
   companyType   String?   @map("company_type")
   address       String?
