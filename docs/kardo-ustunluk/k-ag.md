@@ -17,26 +17,47 @@ Sunucu: `apps/api/src/network/` (`network.logic.ts` saf kurallar, `network.servi
 | 5 | Ürün lansmanı ve şube hazırlık listesi | `product_launches` (ad, gün, isteğe bağlı kasa ürünü, hazırlık maddeleri, durum Planlandı/Satışta/İptal), `product_launch_branches` (madde işaretleri, kim/ne zaman, hazır olma anı). Şube yöneticisi yalnız kendi şubesinin maddelerini işaretler | **Bağlı kasa ürününden otomatik hazırlık denetimi (işletme açık, fiyat/satışta, reçete, görsel); lansmana 3 gün ve daha az kala hazır olmayan şubeler risk listesinde; hedef şubeleri bölge/format ile seçme** |
 | 6 | Birden çok şubeye tek seferde görev dağıtma | `network_task_dispatches`; her şubeye ayrı ekip görevi (`groupId` = dağıtım), kontrol listesi, son zaman, fotoğraf zorunluluğu, acilse anında bildirim. `TASK_MANAGE` ister | **Bölge/format ile hedefleme; planlanan, geçici kapalı ve kapanan şubeleri kendiliğinden dışlama (istenirse dahil); şube bazında tamamlanma ve gecikme özeti; bitirmeyen şubelere tek tuşla hatırlatma** |
 
-## Testler
+## İkinci adım: açık kalan üç madde kapandı
+
+Ortak dal `10a61919` ucundan birleştirildi.
+
+| İş | Yapılan | Not |
+|---|---|---|
+| Bölge kırılımlı şube seçici her yerde | Ortak bileşenler kendiliğinden bölge kırılımlı: panelin `BranchSelect`'i (`pages/panel/BranchFilter.tsx`; bu bileşeni kullanan bütün sayfalar: pano, etkinlik, personel, vardiya, puantaj, mesai, görev, satış, rapor, fiş, kiosk, prim) ve stok `BranchSelect`'i (`stock/common.tsx`; stok düzeyleri, girişler, transferler, sayım, fire, hareketler, ürün talepleri, ayarlar, partiler) ve finansın `FinanceBranchSelect`'i (`finance/common.tsx`; faturalar, e-fatura, toplu okuma, düzenli giderler, diğer ödemeler ve öbür finans raporları). Elle kurulmuş seçimler için yeni `components/BranchTextField.tsx`: satın alma, kasa kapanışı, banka hesabı, çek. Ortak kaynak `useRegionMap` (`lib/network.ts`): birden çok şube yoksa istek atmaz, bölge tanımı yoksa düz liste, hatada sessiz | Bölgesi olmayan şubeler "Bölgesiz" başlığı altında en sonda |
+| Bölgeye göre yetki | Yeni izin motoru yok. Yetki yükleyici (`access/access.service.ts`) kişinin sorumlu olduğu bölgenin (üst bölgeyse alanlarının da) şubelerini kişinin bağlı şubelerine ekler (`network/region-access.ts`). Böylece şube kapsamlı her izin (görüntüleme, düzenleme, görev, satış, stok, personel...) sunucuda bölgenin şubelerini kapsar, başka bölgenin şubesini kapsamaz. Hesap ya da işletme kapsamlı rolde değişiklik yok. Bölge yetki verdiği için şubenin bölgesini artık yalnız ağ yöneticisi değiştirir (şube müdürü kendi şubesini başka bölgeye taşıyıp o bölgenin sorumlusuna yetki veremez) | Bölge sorumlusuna şube kapsamlı rol verilmeli; hesap kapsamlı rol zaten her şeyi görür |
+| Lansmanda gerçek satışa açma | "Kasada satışa aç" (`POST /network/launches/:id/live`, ya da durumu LIVE yapmak) hedef şubelerde ürünü açar: şubedeki kapalı satış durumu (`pos_menu_item_prices.available`) açılır, tükendi işareti (`pos_stock_outs`) kalkar, terminallere menü olayı gider. Ürün işletmede kapalıysa açılır ve hedef dışındaki şubelerde kapalı tutulur. Önceki durum `pos_before`'a yazılır. "Satışı geri al" (`POST .../revert`; ya da iptal) her şeyi eski hâline döndürür; lansman planlanmışa iner ve bir daha kendiliğinden açılmaz. `ProductLaunchScheduler` (`PRODUCT_LAUNCH_CHECK_INTERVAL_MINUTES`, kurulumda 10 dk) lansman günü gelen, "kendiliğinden aç" işaretli lansmanları açar; açamadığını (ürün arşivde, hedef başka işletmede) bir daha denemez | Geri alma, satışa açıldıktan sonra o şubelerde aynı ürüne elle yapılan satış durumu değişikliğini de eski hâline döndürür |
+
+Fazlalık (Kardo'da yok): bölge sorumlusunun yetkisi rol değiştirmeden bölgeden gelir ve şube bölge değiştirince kendiliğinden güncellenir; lansmanın tek tuşla tamamen geri alınması (tükendi işaretleri dahil); hedef dışındaki şubelerin kapalı tutulması.
+
+## Testler (ikinci adımdan sonra)
 
 - Sunucu tip denetimi (`tsc --noEmit`, 8 GB): hatasız.
-- Sunucu birim testleri (`--selectProjects unit`, son birleştirmeden sonra): 238 takım, 2277/2277 geçti, 11 anlık görüntü (yeni `src/network/network.spec.ts` dahil).
-- Veritabanı testleri (PG 54461, son birleştirmeden sonra): 2 takım, 10/10 geçti. `test/network-ag.e2e-spec.ts` 7/7 (tek şube 403; bölge/format/profil/durum geçmişi ve hesap yalıtımı; bölge cirosu; açılış şablonu ve görev eşzamanlaması; belge uyumu, dosya, bildirim ve yenilemede yeniden uyarı; lansman hedefi, bağlanabilir kasa ürünleri, otomatik ve elle hazırlık; toplu görev, yönetici kapsamı, hatırlatma, başka hesap boş). `test/rls-coverage.e2e-spec.ts` 3/3 geçti.
-- Web tip denetimi (`tsc --noEmit`): hatasız.
-- Web (`vitest run src/lib/rehber.test.tsx src/design/design.test.tsx src/lib/network.test.ts src/pages/panel/sales.test.tsx src/pages/panel/reports.test.tsx`): 5 dosya, 61/61 geçti. Rehber testi (menüdeki her satırın elle yazılmış turu) ve tasarım testi (sabit renk yok) geçiyor. Web'in bütün test takımı koşulmadı.
+- Sunucu birim testleri (`--selectProjects unit`): 241 takım, 2285/2285 geçti.
+- Veritabanı testleri (PG 54461): 2 takım, 12/12 geçti. `test/network-ag.e2e-spec.ts` 9/9: ilk yedi test, artı (8) lansman kasada açılır, şube müdürü açamaz (403), hedef dışı şube kapalı tutulur, geri alma kasayı birebir eski hâline döndürür, geri alınan lansman zamanlayıcıyla yeniden açılmaz, günü gelen açılır, ileri tarihli beklemede kalır, iptal geri alır, ürünsüz lansman 400; (9) bölge sorumlusu atanınca bölgenin şubeleri görünür ve düzenlenir, başka bölgenin şubesi 404, başka bölgeye görev 403, `/me/branches` yalnız bölgenin şubeleri, bölgeyi ağ yöneticisi dışındakiler değiştiremez (403), üst bölge sorumlusu alanların şubelerini alır, sorumluluk kalkınca kapsam geri daralır. `test/rls-coverage.e2e-spec.ts` 3/3.
+- Web tip denetimi: hatasız.
+- Web bütün takım (`vitest run`): 346 dosya, 3430 testten 3429 geçti. Düşen test `kabuk2.test.tsx`'te "menü sayfalarının açıklaması var" testiydi; açıklamasız satır oranı %10'u aşıyordu, "Şube ağı" satırına açıklama eklendi. Ardından `kabuk2.test.tsx`, `rehber.test.tsx`, `design.test.tsx` ve `network.test.ts` yeniden koşuldu: 4 dosya, 47/47 geçti. Son olarak finans seçicisi de bölge kırılımlı yapıldı; ardından web tip denetimi hatasız, finans testleri ve aynı dört dosya birlikte koşuldu: 16 dosya, 139/139 geçti.
+
+### Son birleştirmeden sonra (ortak dal `a1459f13`)
+
+- Çakışma çıkmadı; `guides.ts` TOURS satırında `PART_AG_TOURS` var, satır sonunda `;` yok.
+- Sunucu tip denetimi hatasız; birim 245 takım, 2316/2316 geçti; veritabanı (`network-ag` + `rls-coverage`) 12/12 geçti.
+- Web tip denetimi hatasız. Web bütün takım: 350 dosya, 3461 testten 3448 geçti, 13 düştü:
+  - `i18n.test.ts` (7 test): 60 sarılmamış metin (`ColumnMapper.tsx`, `AssistantPanel.tsx`, `HelpBubble.tsx`; hiçbiri bu dalın dosyası değil) ve her dilde 18 çevirisi eksik menü metni. Bunlardan ikisi bizimdi ("Şube ağı" ve açıklaması); altı dile eklendi, eksik 16'ya indi. Kalan 16 başka ekiplerin menü satırları (eğitim, merkez ofis, müşteri uygulaması, toplu fatura, öneri...).
+  - `posCatalogExtras.test.tsx` ve `PosScreenD1c.test.tsx`: bu dal dokunmadı; tek başına koşulunca 2 dosya, 31/31 geçti (yük altında zamanlama).
+  - Rehber ve tasarım testleri bütün takım içinde geçti.
 
 ## Göç
 
+- `20270301151100_ag_lansman_kasa`: `product_launches`'a `auto_live`, `live_at`, `live_by_name`, `pos_before`; zamanlayıcı için `product_launch_due_account_ids()` (SECURITY DEFINER, PUBLIC'ten geri alınmış, uygulama rolüne yetki).
 - `20270301151000_ag_sube_agi`: 10 tablo, hepsi `ENABLE` + `FORCE ROW LEVEL SECURITY` + `tenant_isolation`; `tenant-filter.ts` kaydı. Belge zamanlayıcısı için `branch_document_account_ids()` (SECURITY DEFINER, PUBLIC'ten geri alınmış; uygulama rolüne `scripts/apply-app-role.js` ile yetki).
 
 ## Çakışma beklenen dosyalar (yalnız ekleme yapıldı)
 
-`apps/api/prisma/schema.prisma` (yeni modeller; son birleştirmede k-iletisim/k-mobil eklemeleriyle aynı yere düştü, ikisi de korundu), `apps/api/src/db/tenant-filter.ts`, `apps/api/src/audit/audit.ts`, `apps/api/src/app.module.ts`, `apps/api/scripts/apply-app-role.js`, `apps/web/src/pages/panel/PanelLayout.tsx` (Yönetim'de "Şubeler"in altına bir satır), `apps/web/src/routes.tsx`, `apps/web/src/lib/guides.ts`, `apps/web/src/pages/panel/BranchFilter.tsx` (isteğe bağlı `regions` ve `RegionBranchSelect`), `SalesPage.tsx` ve `ReportsPage.tsx` (seçici bileşen adı).
+`apps/api/prisma/schema.prisma` (yeni modeller; son birleştirmede k-iletisim/k-mobil eklemeleriyle aynı yere düştü, ikisi de korundu), `apps/api/src/db/tenant-filter.ts`, `apps/api/src/audit/audit.ts`, `apps/api/src/app.module.ts`, `apps/api/scripts/apply-app-role.js`, `apps/web/src/pages/panel/PanelLayout.tsx` (Yönetim'de "Şubeler"in altına bir satır), `apps/web/src/routes.tsx`, `apps/web/src/lib/guides.ts`, `apps/web/src/pages/panel/BranchFilter.tsx` (isteğe bağlı `regions` ve `RegionBranchSelect`), `SalesPage.tsx` ve `ReportsPage.tsx` (seçici bileşen adı), `access/access.service.ts` (bölge şubeleri), `pages/panel/stock/common.tsx`, `pages/panel/finance/common.tsx`, `purchasing/PurchasingPage.tsx`, `finance/CashClosingPage.tsx`, `finance/BankAccountsPage.tsx`, `finance/ChequesPage.tsx`, `lib/navDescriptions.ts`, `deploy/docker-compose.yml`, `deploy/.env.example`, `deploy/api.env.example`.
 
 ## Yapılmayanlar
 
-- Bütün sayfalardaki şube seçicileri bölge kırılımına geçirilmedi; yalnız Satışlar ve Raporlar. Diğerleri `RegionBranchSelect`'e bir satırla geçer.
-- Bölgeye göre yetki (bölge müdürü yalnız kendi bölgesini görsün) yok; kapsam bugünkü işletme/şube kapsamıyla çalışır. Bölge sorumlusu bilgi alanıdır.
-- Lansman günü gelince ürünün kasada kendiliğinden satışa açılması yok; "Satışa aç" durum işaretidir, fiyat/menü değiştirmez.
 - Belge hatırlatması e-posta/telefon kanalını bildirim tercihine bırakır; gerçek posta sağlayıcısıyla denenmedi (kodla kapanmaz).
-- Sayfa tarayıcıda gözle denenmedi; doğrulama tip denetimi, birim ve veritabanı testleriyle.
+- Lansmanın kasada açıldığı gerçek bir terminalde denenmedi; doğrulama veritabanı durumu ve hazırlık denetimi üzerinden.
+- Az sayıda elle kurulmuş şube seçimi (ör. stok zaman çizelgesi, parti sayfası içindeki ikinci seçim, düzenli gider ayrıntısı) eski düz listede kaldı; `BranchTextField`'e bir satırla geçer.
+- Sayfa tarayıcıda gözle denenmedi.

@@ -9,6 +9,12 @@
  *    onaylar ya da itiraz eder (mutabakat kaydı).
  *  - Ücret çizelgesi: tarihli royalty, hizmet, pazarlama payı ve diğer
  *    kalemler; dönem faturası taslağı, kesme (cariye borç) ve iptal.
+ *  - Merkez şubesi (ayar): ücret faturası kesilince merkez şubesinde satış,
+ *    şubede alış faturası (fatura defteri, onaylı) açılır. Tek kaynak ücret
+ *    faturasıdır: iki belge ondan yönetilir, iptalde birlikte iptal olur.
+ *  - Ekstre yanıtı şubenindir: yalnız şubeyi kendi kapsamıyla gören yetkili
+ *    (şube düzeyinde ya da merkezin dışındaki işletmede finans izni) yanıtlar;
+ *    hesap düzeyindeki merkez kullanıcısı şube adına yanıt veremez.
  *
  * Okuma `FINANCE_VIEW`, yazma `FINANCE_MANAGE` ile ve şube kapsamıyla olur;
  * tek işletmeli hesapta kapalıdır. Hareket silinmez, iptal edilir.
@@ -17,9 +23,11 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
+import { assertPeriodOpen } from '../accounting/period-lock';
 import { requireBranches } from '../accounts/business-model';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
+import { computeInvoice } from '../finance/ledger';
 import { addDays, billNumber, type BillLine, computeBill, type FeeBasis, type FeeItemInput, type FeeKind, isDay, monthBounds, type RoyaltyRate, splitAmount } from './franchise-fees';
 
 const READ = 'FINANCE_VIEW';
@@ -57,6 +65,21 @@ export function canWrite(access: Access, b: { businessId: string }): boolean {
   return access.coversBusiness(WRITE, b.businessId);
 }
 
+/**
+ * Ekstreye şube adına yanıt verebilir mi? Şubeyi finans görme izniyle kapsamalı
+ * ve merkez kullanıcısı olmamalı: hesap düzeyinde izin ya da merkez şubesinin
+ * işletmesini kapsayan işletme düzeyinde izin merkez sayılır.
+ */
+export function canAnswerStatement(access: Access, b: { id: string; businessId: string }, hq: { businessId: string } | null): boolean {
+  if (!access.coversBranch(READ, b)) return false;
+  const scope = access.scopeOf(READ);
+  if (scope === 'BRANCH') return true;
+  if (scope === 'BUSINESS') return !!hq && hq.businessId !== b.businessId;
+  return false;
+}
+
+export const HQ_MISSING = 'Önce merkez şubesini seçin (Faturalar > Fatura ayarları); ücret faturası merkezde satış, şubede alış faturası olarak yazılır.';
+
 function requireDay(s: string | undefined, label: string): string {
   if (!s || !isDay(s)) throw new BadRequestException(`${label} YYYY-AA-GG biçiminde olmalı.`);
   return s;
@@ -81,7 +104,8 @@ export class FranchiseOfficeService {
     await requireBranches(tx, access.accountId);
     const where = access.branchWhere(permission);
     if (!where) throw new ForbiddenException('Merkez ofis muhasebesini görme yetkiniz yok.');
-    const rows = (await tx.branch.findMany({ where: { AND: [where, { archivedAt: null }] }, select: { id: true, name: true, businessId: true, business: { select: { name: true } } }, orderBy: { name: 'asc' } })).filter((b) => permission !== WRITE || canWrite(access, b));
+    const hq = (await this.settings(tx)).hqBranchId;
+    const rows = (await tx.branch.findMany({ where: { AND: [where, { archivedAt: null }] }, select: { id: true, name: true, businessId: true, business: { select: { name: true } } }, orderBy: { name: 'asc' } })).filter((b) => b.id !== hq && (permission !== WRITE || canWrite(access, b)));
     return rows.map((b) => ({ id: b.id, name: b.name, businessId: b.businessId, businessName: b.business.name }));
   }
 
@@ -89,10 +113,61 @@ export class FranchiseOfficeService {
     await requireBranches(tx, access.accountId);
     const b = await tx.branch.findUnique({ where: { id: branchId }, select: { id: true, name: true, businessId: true, archivedAt: true, business: { select: { name: true } } } });
     if (!b) throw new NotFoundException('Şube bulunamadı.');
+    if ((await this.settings(tx)).hqBranchId === b.id) throw new BadRequestException('Merkez şubesinin merkez carisi tutulmaz.');
     if (!(permission === WRITE ? canWrite(access, b) : access.coversBranch(permission, { id: b.id, businessId: b.businessId }))) {
       throw new ForbiddenException(permission === WRITE ? 'Bu şubenin merkez carisine yazamazsınız.' : 'Bu şubenin merkez carisini göremezsiniz.');
     }
     return { id: b.id, name: b.name, businessId: b.businessId, businessName: b.business.name };
+  }
+
+  /** Hesabın merkez ofis ayarı (yoksa varsayılan). */
+  private async settings(tx: Tx): Promise<{ hqBranchId: string | null; vatRate: number }> {
+    const s = await tx.franchiseOfficeSettings.findFirst({ select: { hqBranchId: true, vatRate: true } });
+    return { hqBranchId: s?.hqBranchId ?? null, vatRate: s?.vatRate ?? 20 };
+  }
+
+  private async hqBranch(tx: Tx) {
+    const { hqBranchId } = await this.settings(tx);
+    return hqBranchId ? tx.branch.findUnique({ where: { id: hqBranchId }, select: { id: true, name: true, businessId: true } }) : null;
+  }
+
+  getSettings(access: Access) {
+    return this.db.run(access, async (tx) => {
+      await requireBranches(tx, access.accountId);
+      if (!access.has(READ)) throw new ForbiddenException('Merkez ofis muhasebesini görme yetkiniz yok.');
+      const s = await this.settings(tx);
+      const hq = await this.hqBranch(tx);
+      const all = access.scopeOf(READ) === 'ACCOUNT' ? await tx.branch.findMany({ where: { archivedAt: null }, select: { id: true, name: true, business: { select: { name: true } } }, orderBy: { name: 'asc' } }) : [];
+      return {
+        hqBranchId: s.hqBranchId,
+        hqBranchName: hq?.name ?? null,
+        vatRate: s.vatRate,
+        canManage: access.scopeOf(WRITE) === 'ACCOUNT',
+        branches: all.map((b) => ({ id: b.id, name: b.name, businessName: b.business.name })),
+      };
+    });
+  }
+
+  /** Merkez şubesi ve KDV oranı: yalnız hesap düzeyinde finans yöneticisi. */
+  saveSettings(access: Access, dto: { hqBranchId: string | null; vatRate: number }) {
+    if (!Number.isInteger(dto.vatRate) || dto.vatRate < 0 || dto.vatRate > 100) throw new BadRequestException('KDV oranı 0 ile 100 arasında tam sayı olmalı.');
+    return this.db.run(access, async (tx) => {
+      await requireBranches(tx, access.accountId);
+      if (access.scopeOf(WRITE) !== 'ACCOUNT') throw new ForbiddenException('Merkez ofis ayarını yalnız hesap düzeyinde finans yöneticisi değiştirir.');
+      if (dto.hqBranchId) {
+        const b = await tx.branch.findUnique({ where: { id: dto.hqBranchId }, select: { archivedAt: true } });
+        if (!b || b.archivedAt) throw new NotFoundException('Şube bulunamadı.');
+        const busy = await tx.franchiseFeeItem.count({ where: { branchId: dto.hqBranchId, archivedAt: null } });
+        if (busy) throw new ConflictException('Bu şubenin ücret kalemleri var; merkez şubesi kendine ücret faturası kesemez. Önce kalemleri arşivleyin.');
+        const entries = await tx.franchiseLedgerEntry.count({ where: { branchId: dto.hqBranchId, voidedAt: null } });
+        if (entries) throw new ConflictException('Bu şubenin merkez carisinde hareket var; merkez şubesi seçilemez.');
+      }
+      const updatedByName = await this.myName(tx, access);
+      const data = { hqBranchId: dto.hqBranchId, vatRate: dto.vatRate, updatedByName };
+      await tx.franchiseOfficeSettings.upsert({ where: { accountId: access.accountId }, create: { ...data, accountId: access.accountId }, update: data });
+      await audit(tx, access, { action: 'franchise.settings_saved', entityType: 'ACCOUNT', entityId: access.accountId, meta: { hqBranchId: dto.hqBranchId, vatRate: dto.vatRate } });
+      return { ok: true };
+    });
   }
 
   private async myName(tx: Tx, access: Access) {
@@ -226,6 +301,7 @@ export class FranchiseOfficeService {
         lines,
         ack: ack ? { status: ack.status, note: ack.note, userName: ack.userName, at: ack.updatedAt, closingBalance: ack.closingBalance, changed: ack.closingBalance !== balance } : null,
         canManage: canWrite(access, branch),
+        canAnswer: canAnswerStatement(access, branch, await this.hqBranch(tx)),
       };
     });
   }
@@ -236,6 +312,9 @@ export class FranchiseOfficeService {
     if (dto.status === 'DISPUTED' && !note) throw new BadRequestException('İtirazın nedenini yazın.');
     return this.db.run(access, async (tx) => {
       const branch = await this.branch(tx, access, branchId, READ);
+      if (!canAnswerStatement(access, branch, await this.hqBranch(tx))) {
+        throw new ForbiddenException('Ekstreye yalnız şubenin kendi yetkilisi yanıt verir; merkez kullanıcısı şube adına onaylayamaz ya da itiraz edemez.');
+      }
       const agg = await tx.franchiseLedgerEntry.aggregate({ where: { branchId, voidedAt: null, entryDate: { lte: toDate(to) } }, _sum: { amount: true } });
       const closing = agg._sum.amount ?? 0;
       const userName = await this.myName(tx, access);
@@ -547,12 +626,26 @@ export class FranchiseOfficeService {
         orderBy: [{ periodStart: 'desc' }, { createdAt: 'asc' }],
         take: 500,
       });
-      return rows.map((r) => this.billView(r, bmap.get(r.branchId), access));
+      const { vatRate } = await this.settings(tx);
+      return rows.map((r) => this.billView(r, bmap.get(r.branchId), access, vatRate));
     });
   }
 
-  private billView(r: { id: string; branchId: string; periodStart: Date; periodEnd: Date; status: string; number: string | null; netRevenue: number; total: number; lines: Prisma.JsonValue; source: string; issuedAt: Date | null; issuedByName: string | null; voidedAt: Date | null; voidReason: string | null; updatedAt: Date }, b: BranchInfo | undefined, access: Access) {
+  private billView(
+    r: { id: string; branchId: string; periodStart: Date; periodEnd: Date; status: string; number: string | null; netRevenue: number; total: number; lines: Prisma.JsonValue; source: string; issuedAt: Date | null; issuedByName: string | null; voidedAt: Date | null; voidReason: string | null; updatedAt: Date; vatRate: number; vatTotal: number; grandTotal: number; salesInvoiceId: string | null; purchaseInvoiceId: string | null },
+    b: BranchInfo | undefined,
+    access: Access,
+    vatRate: number,
+  ) {
+    // Taslakta KDV güncel ayarla tahmin edilir; kesilmiş faturada kesimdeki değer durur.
+    const draft = r.status === 'DRAFT';
+    const est = draft ? feeInvoiceCalc(r.lines as unknown as BillLine[], vatRate) : null;
     return {
+      vatRate: draft ? vatRate : r.vatRate,
+      vatTotal: est ? est.vatTotal : r.vatTotal,
+      grandTotal: est ? est.grandTotal : r.grandTotal,
+      salesInvoiceId: r.salesInvoiceId,
+      purchaseInvoiceId: r.purchaseInvoiceId,
       id: r.id,
       branchId: r.branchId,
       branchName: b?.name ?? '',
@@ -579,10 +672,15 @@ export class FranchiseOfficeService {
       const r = await tx.franchiseFeeBill.findUnique({ where: { id } });
       if (!r) throw new NotFoundException('Fatura bulunamadı.');
       const b = await this.branch(tx, access, r.branchId, READ);
-      return this.billView(r, b, access);
+      return this.billView(r, b, access, (await this.settings(tx)).vatRate);
     });
   }
 
+  /**
+   * Faturayı keser: numara alır, merkez şubesinde satış ve şubede alış
+   * faturası (onaylı, şubeler arası belge) açılır, genel toplam (KDV dahil)
+   * şubenin merkez carisine borç yazılır. Üç kayıt tek işlemdir.
+   */
   issueBill(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
       const r = await tx.franchiseFeeBill.findUnique({ where: { id } });
@@ -590,6 +688,12 @@ export class FranchiseOfficeService {
       const b = await this.branch(tx, access, r.branchId, WRITE);
       if (r.status !== 'DRAFT') throw new ConflictException('Yalnız taslak fatura kesilebilir.');
       if (r.total <= 0) throw new BadRequestException('Tutarı sıfır olan fatura kesilemez.');
+      const hq = await this.hqBranch(tx);
+      if (!hq) throw new BadRequestException(HQ_MISSING);
+      const end = dayOf(r.periodEnd);
+      await assertPeriodOpen(tx, hq.businessId, end);
+      await assertPeriodOpen(tx, b.businessId, end);
+      const { vatRate } = await this.settings(tx);
       const start = dayOf(r.periodStart);
       const prefix = billNumber(start, 0).slice(0, -4);
       const last = await tx.franchiseFeeBill.findFirst({ where: { number: { startsWith: prefix } }, orderBy: { number: 'desc' }, select: { number: true } });
@@ -598,14 +702,65 @@ export class FranchiseOfficeService {
       const by = await this.myName(tx, access);
       const claimed = await tx.franchiseFeeBill.updateMany({ where: { id, status: 'DRAFT' }, data: { status: 'ISSUED', number, issuedAt: new Date(), issuedByName: by } });
       if (!claimed.count) throw new ConflictException('Fatura bu arada değişti; sayfayı yenileyin.');
+      const lines = ((r.lines ?? []) as unknown as BillLine[]).filter((l) => l.amount > 0);
+      const calc = feeInvoiceCalc(lines, vatRate);
+      const now = new Date();
+      const description = `Merkez ofis ücret faturası ${number} (${start} – ${end})`;
+      const make = async (kind: 'SALES' | 'PURCHASE', branch: { id: string; businessId: string }, counterBranchId: string) => {
+        const inv = await tx.ledgerInvoice.create({
+          data: {
+            accountId: access.accountId,
+            businessId: branch.businessId,
+            branchId: branch.id,
+            kind,
+            status: 'APPROVED',
+            partyType: 'BRANCH',
+            counterBranchId,
+            documentNo: number,
+            documentDate: r.periodEnd,
+            description,
+            franchiseFeeBillId: r.id,
+            subtotal: calc.subtotal,
+            lineDiscountTotal: calc.lineDiscountTotal,
+            discount: calc.discount,
+            otvTotal: calc.otvTotal,
+            vatTotal: calc.vatTotal,
+            grandTotal: calc.grandTotal,
+            vatBreakdown: calc.vatBreakdown as unknown as Prisma.InputJsonValue,
+            createdById: access.membershipId,
+            createdByName: by,
+            decidedAt: now,
+            decidedById: access.membershipId,
+            decidedByName: by,
+          },
+        });
+        await tx.ledgerInvoiceLine.createMany({
+          data: lines.map((l, i) => ({
+            accountId: access.accountId,
+            invoiceId: inv.id,
+            sortOrder: i,
+            productName: `${l.name} (${l.from} – ${l.to})`.slice(0, 200),
+            quantity: 1,
+            unit: 'Adet',
+            unitPrice: l.amount,
+            vatRate,
+            ...calc.lines[i],
+          })),
+        });
+        return inv.id;
+      };
+      const salesInvoiceId = await make('SALES', hq, b.id);
+      const purchaseInvoiceId = await make('PURCHASE', b, hq.id);
+      await tx.franchiseFeeBill.update({ where: { id }, data: { vatRate, vatTotal: calc.vatTotal, grandTotal: calc.grandTotal, salesInvoiceId, purchaseInvoiceId } });
       await tx.franchiseLedgerEntry.create({
-        data: { accountId: access.accountId, branchId: r.branchId, entryDate: r.periodEnd, kind: 'FEE_BILL', amount: r.total, description: `Ücret faturası ${number} (${start} – ${dayOf(r.periodEnd)})`, reference: number, billId: r.id, createdById: access.userId, createdByName: by },
+        data: { accountId: access.accountId, branchId: r.branchId, entryDate: r.periodEnd, kind: 'FEE_BILL', amount: calc.grandTotal, description: `Ücret faturası ${number} (${start} – ${end})`, reference: number, billId: r.id, createdById: access.userId, createdByName: by },
       });
-      await audit(tx, access, { action: 'franchise.bill_issued', entityType: 'FRANCHISE_BILL', entityId: id, meta: { branch: b.name, number, total: r.total } });
-      return { id, number, total: r.total };
+      await audit(tx, access, { action: 'franchise.bill_issued', entityType: 'FRANCHISE_BILL', entityId: id, meta: { branch: b.name, hq: hq.name, number, total: r.total, vatTotal: calc.vatTotal, grandTotal: calc.grandTotal, invoices: [salesInvoiceId, purchaseInvoiceId] } });
+      return { id, number, total: r.total, vatTotal: calc.vatTotal, grandTotal: calc.grandTotal, salesInvoiceId, purchaseInvoiceId };
     });
   }
 
+  /** İptal: cari hareketi ve iki fatura belgesi birlikte iptal olur (kayıt olarak durur). */
   voidBill(access: Access, id: string, reason: string) {
     const why = reason.trim();
     if (!why) throw new BadRequestException('İptal nedenini yazın.');
@@ -614,11 +769,18 @@ export class FranchiseOfficeService {
       if (!r) throw new NotFoundException('Fatura bulunamadı.');
       const b = await this.branch(tx, access, r.branchId, WRITE);
       if (r.status === 'VOID') throw new ConflictException('Fatura zaten iptal edilmiş.');
+      const invoiceIds = [r.salesInvoiceId, r.purchaseInvoiceId].filter((x): x is string => !!x);
+      const invoices = invoiceIds.length ? await tx.ledgerInvoice.findMany({ where: { id: { in: invoiceIds } }, select: { id: true, businessId: true, documentDate: true } }) : [];
+      for (const inv of invoices) await assertPeriodOpen(tx, inv.businessId, dayOf(inv.documentDate));
       const by = await this.myName(tx, access);
-      await tx.franchiseFeeBill.update({ where: { id }, data: { status: 'VOID', voidedAt: new Date(), voidReason: why } });
-      const n = await tx.franchiseLedgerEntry.updateMany({ where: { billId: id, voidedAt: null }, data: { voidedAt: new Date(), voidedByName: by, voidReason: `Fatura iptali: ${why}` } });
-      await audit(tx, access, { action: 'franchise.bill_voided', entityType: 'FRANCHISE_BILL', entityId: id, meta: { branch: b.name, number: r.number, reason: why, ledger: n.count } });
-      return { id, ledgerVoided: n.count };
+      const now = new Date();
+      await tx.franchiseFeeBill.update({ where: { id }, data: { status: 'VOID', voidedAt: now, voidReason: why } });
+      const n = await tx.franchiseLedgerEntry.updateMany({ where: { billId: id, voidedAt: null }, data: { voidedAt: now, voidedByName: by, voidReason: `Fatura iptali: ${why}` } });
+      const inv = invoiceIds.length
+        ? await tx.ledgerInvoice.updateMany({ where: { id: { in: invoiceIds }, status: 'APPROVED' }, data: { status: 'CANCELLED', decidedAt: now, decidedById: access.membershipId, decidedByName: by, decisionReason: `Ücret faturası iptali: ${why}`.slice(0, 500) } })
+        : { count: 0 };
+      await audit(tx, access, { action: 'franchise.bill_voided', entityType: 'FRANCHISE_BILL', entityId: id, meta: { branch: b.name, number: r.number, reason: why, ledger: n.count, invoices: inv.count } });
+      return { id, ledgerVoided: n.count, invoicesCancelled: inv.count };
     });
   }
 
@@ -627,4 +789,9 @@ export class FranchiseOfficeService {
     const p = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
     return addDays(`${p.slice(0, 7)}-01`, -1).slice(0, 7);
   }
+}
+
+/** Ücret faturası satırlarından fatura hesabı: her satır KDV hariç tek kalem. */
+export function feeInvoiceCalc(lines: readonly BillLine[], vatRate: number) {
+  return computeInvoice(lines.filter((l) => l.amount > 0).map((l) => ({ quantity: 1, unitPrice: l.amount, vatRate })));
 }

@@ -4,7 +4,8 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { actorName, businessToday, coveredBranch, dbDate, requireAny } from '../finance/finance-common';
+import { assertPeriodOpen } from '../accounting/period-lock';
+import { actorName, businessToday, coveredBranch, dbDate, ensureCategories, requireAny } from '../finance/finance-common';
 import { clean, coversAnyBranch, dayOf, ledgerScope, tableFile, tl } from '../finance/ledger-common';
 import { ChequesService } from './cheques.service';
 import { MoneyDocs } from './money-docs';
@@ -30,6 +31,9 @@ import {
   tlText,
   TREASURY_READERS,
   validIban,
+  fxText,
+  rateText,
+  toTry,
 } from './treasury';
 import {
   BankAccountQueryDto,
@@ -38,6 +42,7 @@ import {
   CreateBankAccountDto,
   ImportStatementDto,
   KnownIbanDto,
+  LineExpenseDto,
   MatchLineDto,
   UpdateBankAccountDto,
 } from './treasury.dto';
@@ -92,10 +97,16 @@ export class BankService {
         name: r.name,
         bankName: r.bankName,
         iban: r.iban,
-        currency: 'TRY' as const,
+        currency: r.currency,
+        /** s-finans: döviz hesabında elle kur (1 birim = kaç TL) ve günü. */
+        fxRate: r.fxRate === null ? null : Number(r.fxRate),
+        fxRateDate: r.fxRateDate ? dayOf(r.fxRateDate) : null,
         openingBalance: r.openingBalance,
         openingDate: dayOf(r.openingDate),
+        /** Hesabın kendi para biriminde (kuruş karşılığı alt birim). */
         balance: r.openingBalance + (moves[i]._sum.amount ?? 0),
+        /** TL karşılığı; döviz hesabında kur girilmemişse null. */
+        balanceTry: toTry(r.openingBalance + (moves[i]._sum.amount ?? 0), r.currency, r.fxRate === null ? null : Number(r.fxRate)),
         lastLineDate: lastDate ? dayOf(lastDate) : null,
         lineCount: count.get(r.id) ?? 0,
         openCount: openOf.get(r.id) ?? 0,
@@ -145,6 +156,8 @@ export class BankService {
         throw new ConflictException('Bu IBAN ile açılmış bir banka hesabı zaten var.');
       }
       const actor = await actorName(tx, access);
+      const currency = dto.currency ?? 'TRY';
+      if (currency === 'TRY' && dto.fxRate) throw new BadRequestException('TL hesabına kur girilmez.');
       const row = await tx.bankAccount.create({
         data: {
           accountId: access.accountId,
@@ -153,13 +166,16 @@ export class BankService {
           name: clean(dto.name) as string,
           bankName: clean(dto.bankName ?? null),
           iban,
+          currency,
+          fxRate: currency === 'TRY' ? null : (dto.fxRate ?? null),
+          fxRateDate: currency === 'TRY' || !dto.fxRate ? null : dbDate(dto.fxRateDate ?? businessToday(branch, this.now())),
           openingBalance: dto.openingBalance ?? 0,
           openingDate: dbDate(dto.openingDate ?? '2000-01-01'),
           createdById: access.membershipId,
           createdByName: actor,
         },
       });
-      await audit(tx, access, { action: 'bank.account_saved', entityType: 'BANK_ACCOUNT', entityId: row.id, meta: { name: row.name, bankName: row.bankName, iban, branchName: branch.name, openingBalance: row.openingBalance, created: true } });
+      await audit(tx, access, { action: 'bank.account_saved', entityType: 'BANK_ACCOUNT', entityId: row.id, meta: { name: row.name, bankName: row.bankName, iban, branchName: branch.name, openingBalance: row.openingBalance, currency, fxRate: dto.fxRate ?? null, created: true } });
       return this.oneView(tx, access, row.id);
     });
   }
@@ -186,6 +202,27 @@ export class BankService {
         data.iban = changes.iban = iban;
       }
       if (dto.openingBalance !== undefined) data.openingBalance = changes.openingBalance = dto.openingBalance;
+      const currency = dto.currency ?? row.currency;
+      if (dto.currency !== undefined && dto.currency !== row.currency) {
+        if (await tx.bankStatementLine.findFirst({ where: { bankAccountId: id }, select: { id: true } })) {
+          throw new ConflictException('Ekstre satırı olan hesabın para birimi değiştirilemez; yeni hesap açın.');
+        }
+        data.currency = changes.currency = dto.currency;
+        if (dto.currency === 'TRY') {
+          data.fxRate = null;
+          data.fxRateDate = null;
+        }
+      }
+      if (dto.fxRate !== undefined) {
+        if (currency === 'TRY' && dto.fxRate !== null) throw new BadRequestException('TL hesabına kur girilmez.');
+        if (currency !== 'TRY') {
+          const old = row.fxRate === null ? null : Number(row.fxRate);
+          data.fxRate = dto.fxRate;
+          const branch = await coveredBranch(tx, access, row.branchId, ['FINANCE_MANAGE']);
+          data.fxRateDate = dto.fxRate === null ? null : dbDate(dto.fxRateDate ?? businessToday(branch, this.now()));
+          changes.fxRate = { from: old, to: dto.fxRate };
+        }
+      }
       if (dto.openingDate !== undefined) {
         data.openingDate = dbDate(dto.openingDate);
         changes.openingDate = dto.openingDate;
@@ -367,8 +404,13 @@ export class BankService {
   private async lineViews(tx: Tx, access: Access, lines: LineRow[], withSuggestions: boolean) {
     if (!lines.length) return [];
     const bankIds = [...new Set(lines.map((l) => l.bankAccountId))];
-    const banks = await tx.bankAccount.findMany({ where: { id: { in: bankIds } }, select: { id: true, name: true, branchId: true } });
+    const banks = await tx.bankAccount.findMany({ where: { id: { in: bankIds } }, select: { id: true, name: true, branchId: true, currency: true, fxRate: true } });
     const bank = new Map(banks.map((b) => [b.id, b]));
+    // s-finans: döviz hesabında öneriler TL karşılığıyla aranır; kur yoksa öneri yok.
+    const tryOf = (l: LineRow) => {
+      const b = bank.get(l.bankAccountId);
+      return b ? toTry(l.amount, b.currency, b.fxRate === null ? null : Number(b.fxRate)) : l.amount;
+    };
     const partyIds = [...new Set(lines.map((l) => l.partyId).filter(Boolean) as string[])];
     const docIds = [...new Set(lines.map((l) => l.documentId).filter(Boolean) as string[])];
     const expIds = [...new Set(lines.map((l) => l.expenseId).filter(Boolean) as string[])];
@@ -386,7 +428,12 @@ export class BankService {
     const suggestions = new Map<string, Suggestion[]>();
     if (withSuggestions) {
       const byBusiness = new Map<string, LineRow[]>();
-      for (const l of lines) if (l.status === 'OPEN') byBusiness.set(l.businessId, [...(byBusiness.get(l.businessId) ?? []), l]);
+      for (const l of lines) {
+        if (l.status !== 'OPEN') continue;
+        const amount = tryOf(l);
+        if (amount === null) continue;
+        byBusiness.set(l.businessId, [...(byBusiness.get(l.businessId) ?? []), { ...l, amount }]);
+      }
       for (const [businessId, ls] of byBusiness) {
         const ctx = await this.context(tx, businessId, ls);
         for (const l of ls) suggestions.set(l.id, suggestFor(this.facts(l), ctx));
@@ -402,6 +449,10 @@ export class BankService {
         date: dayOf(l.txnDate),
         description: l.description,
         amount: l.amount,
+        currency: b?.currency ?? 'TRY',
+        /** TL karşılığı (döviz hesabında eşlenmişse eşleme kuruyla, değilse hesabın güncel kuruyla). */
+        amountTry: l.fxRate !== null ? Math.round(l.amount * Number(l.fxRate)) : tryOf(l),
+        fxRate: l.fxRate === null ? null : Number(l.fxRate),
         balance: l.balance,
         counterpartyIban: l.counterpartyIban,
         counterpartyName: l.counterpartyName,
@@ -418,6 +469,7 @@ export class BankService {
                 documentNo: l.documentId ? (dn.get(l.documentId) ?? null) : null,
                 expenseId: l.expenseId,
                 expenseLabel: l.expenseId ? (en.get(l.expenseId) ?? null) : null,
+                expenseCreated: l.expenseCreated,
                 chequeId: l.chequeId,
                 chequeLabel: l.chequeId ? (cn.get(l.chequeId) ?? null) : null,
                 note: l.matchNote,
@@ -541,11 +593,17 @@ export class BankService {
   private async applyMatch(tx: Tx, access: Access, line: LineRow, bank: { id: string; name: string; branchId: string; businessId: string }, dto: MatchLineDto, source: string) {
     if (line.status !== 'OPEN') throw new ConflictException('Satır zaten eşlenmiş ya da yok sayılmış.');
     const actor = await actorName(tx, access);
-    const abs = Math.abs(line.amount);
+    // s-finans: döviz hesabında cari belgesi, gider ve çek TL'dir: satır hesabın güncel kuruyla çevrilir ve kur satıra yazılır.
+    const fx = await tx.bankAccount.findUniqueOrThrow({ where: { id: bank.id }, select: { currency: true, fxRate: true } });
+    const rate = fx.fxRate === null ? null : Number(fx.fxRate);
+    const converted = toTry(Math.abs(line.amount), fx.currency, rate);
+    if (converted === null) throw new BadRequestException(`Bu hesap ${fx.currency}: eşlemeden önce banka hesabına güncel kuru girin.`);
+    const abs = converted;
+    const fxNote = fx.currency === 'TRY' ? '' : ` (${fxText(Math.abs(line.amount), fx.currency)} × ${rateText(rate!)})`;
     const incoming = line.amount > 0;
     const date = dayOf(line.txnDate);
     const note = clean(dto.note ?? null);
-    const data: Prisma.BankStatementLineUncheckedUpdateManyInput = { status: 'MATCHED', matchKind: dto.kind, matchNote: note, matchedById: access.membershipId, matchedByName: actor, matchedAt: this.now() };
+    const data: Prisma.BankStatementLineUncheckedUpdateManyInput = { status: 'MATCHED', matchKind: dto.kind, matchNote: note, matchedById: access.membershipId, matchedByName: actor, matchedAt: this.now(), fxRate: fx.currency === 'TRY' ? null : rate };
     let summary = '';
     if (dto.kind === 'PARTY') {
       const party = await tx.ledgerParty.findFirst({ where: { id: dto.partyId, businessId: line.businessId } });
@@ -561,7 +619,7 @@ export class BankService {
         partyName: party.name,
         amount: abs,
         date,
-        description: `${bank.name}: ${line.description}`,
+        description: `${bank.name}: ${line.description}${fxNote}`,
         invoiceIds: dto.invoiceIds,
         prefix: 'BNK',
         actor,
@@ -569,7 +627,7 @@ export class BankService {
       data.partyId = party.id;
       data.documentId = doc.id;
       if (dto.rememberIban) await this.rememberIban(tx, access, line, party.id, actor);
-      summary = `${party.name} carisine ${tlText(abs)} ${incoming ? 'tahsilat' : 'ödeme'} (${doc.documentNo})`;
+      summary = `${party.name} carisine ${tlText(abs)}${fxNote} ${incoming ? 'tahsilat' : 'ödeme'} (${doc.documentNo})`;
     } else if (dto.kind === 'EXPENSE') {
       if (incoming) throw new BadRequestException('Giriş satırı gidere eşlenmez.');
       const exp = await tx.expense.findFirst({ where: { id: dto.expenseId, businessId: line.businessId, deletedAt: null } });
@@ -611,6 +669,64 @@ export class BankService {
     });
   }
 
+  /**
+   * s-finans: eşleşmeyen çıkış satırından gider kaydı açar ve satırı bu gidere eşlenmiş sayar.
+   * Gider banka havalesiyle ödenmiş yazılır; döviz hesabında hesabın güncel kuruyla TL'ye çevrilir.
+   * Eşleme geri alınırsa bu yolla açılan gider de silinir (silinme izi kalır).
+   */
+  createExpense(access: Access, id: string, dto: LineExpenseDto) {
+    requireAny(access, ['FINANCE_MANAGE']);
+    return this.db.run(access, async (tx) => {
+      const { line, bank } = await this.loadLine(tx, access, id, ['FINANCE_MANAGE']);
+      if (line.status !== 'OPEN') throw new ConflictException('Satır zaten eşlenmiş ya da yok sayılmış.');
+      if (line.amount >= 0) throw new BadRequestException('Yalnız çıkış satırından gider açılır.');
+      const branch = await coveredBranch(tx, access, dto.branchId ?? bank.branchId, ['FINANCE_MANAGE'], { active: true });
+      if (branch.businessId !== bank.businessId) throw new BadRequestException('Gider, banka hesabının işletmesindeki bir şubeye yazılır.');
+      const rate = bank.fxRate === null ? null : Number(bank.fxRate);
+      const amount = toTry(-line.amount, bank.currency, rate);
+      if (amount === null) throw new BadRequestException(`Bu hesap ${bank.currency}: gider açmadan önce banka hesabına güncel kuru girin.`);
+      const day = dayOf(line.txnDate);
+      await assertPeriodOpen(tx, branch.businessId, day);
+      await ensureCategories(tx, access.accountId, branch.businessId);
+      const category = await tx.expenseCategory.findFirst({ where: { id: dto.categoryId, businessId: branch.businessId } });
+      if (!category) throw new BadRequestException('Kategori bu işletmeye ait değil.');
+      if (category.archivedAt) throw new BadRequestException('Arşivlenmiş kategoriye gider yazılamaz.');
+      const actor = await actorName(tx, access);
+      const fxNote = bank.currency === 'TRY' ? '' : ` (${fxText(-line.amount, bank.currency)} × ${rateText(rate!)})`;
+      const description = (clean(dto.description ?? null) ?? `${bank.name}: ${line.description}`).slice(0, 280) + fxNote;
+      const exp = await tx.expense.create({
+        data: {
+          accountId: access.accountId,
+          businessId: branch.businessId,
+          branchId: branch.id,
+          categoryId: category.id,
+          businessDate: dbDate(day),
+          description,
+          amount,
+          paymentMethod: 'BANK_TRANSFER',
+          supplierName: clean(dto.supplierName ?? null) ?? line.counterpartyName ?? null,
+          source: 'MANUAL',
+          createdById: access.membershipId,
+          createdByName: actor,
+        },
+      });
+      await audit(tx, access, { action: 'finance.expense_created', entityType: 'EXPENSE', entityId: exp.id, meta: { branchName: branch.name, businessDate: day, category: category.name, amount, paymentMethod: 'BANK_TRANSFER', source: 'BANK_LINE' } });
+      const note = clean(dto.note ?? null);
+      const moved = await tx.bankStatementLine.updateMany({
+        where: { id: line.id, status: 'OPEN' },
+        data: { status: 'MATCHED', matchKind: 'EXPENSE', expenseId: exp.id, expenseCreated: true, matchNote: note, fxRate: bank.currency === 'TRY' ? null : rate, matchedById: access.membershipId, matchedByName: actor, matchedAt: this.now() },
+      });
+      if (!moved.count) throw new ConflictException('Satır bu arada değişti; sayfayı yenileyin.');
+      await audit(tx, access, {
+        action: 'bank.line_expense_created',
+        entityType: 'BANK_LINE',
+        entityId: line.id,
+        meta: { bankAccount: bank.name, date: day, amount: line.amount, amountTry: amount, expenseId: exp.id, category: category.name, branchName: branch.name, note },
+      });
+      return (await this.lineViews(tx, access, [await tx.bankStatementLine.findUniqueOrThrow({ where: { id } })], false))[0];
+    });
+  }
+
   ignore(access: Access, id: string, note: string) {
     requireAny(access, ['FINANCE_MANAGE']);
     return this.db.run(access, async (tx) => {
@@ -636,9 +752,20 @@ export class BankService {
       let effect: string | null = null;
       if (line.documentId) effect = await this.docs.cancel(tx, access, line.documentId, `Banka eşlemesi geri alındı: ${reason}`, actor);
       if (line.chequeId) await this.cheques.undoSettlement(tx, access, line.chequeId, reason);
+      if (line.expenseId && line.expenseCreated) {
+        if (!access.coversBranch('FINANCE_MANAGE', { id: bank.branchId, businessId: bank.businessId })) throw new ForbiddenException('Satırdan açılan gideri silmek için gider yönetme yetkisi gerekir.');
+        // s-finans: satırdan açılan gider eşlemeyle birlikte silinir (kayıt kalır, raporlara girmez).
+        const exp = await tx.expense.findUnique({ where: { id: line.expenseId }, select: { businessId: true, businessDate: true, deletedAt: true, amount: true } });
+        if (exp && !exp.deletedAt) {
+          await assertPeriodOpen(tx, exp.businessId, dayOf(exp.businessDate));
+          await tx.expense.update({ where: { id: line.expenseId }, data: { deletedAt: this.now(), deletedById: access.membershipId, deletedByName: actor } });
+          await audit(tx, access, { action: 'finance.expense_deleted', entityType: 'EXPENSE', entityId: line.expenseId, meta: { businessDate: dayOf(exp.businessDate), amount: exp.amount, reason: `Banka eşlemesi geri alındı: ${reason}` } });
+          effect = 'Satırdan açılan gider silindi.';
+        }
+      }
       await tx.bankStatementLine.update({
         where: { id },
-        data: { status: 'OPEN', matchKind: null, partyId: null, documentId: null, expenseId: null, chequeId: null, matchNote: null, matchedById: null, matchedByName: null, matchedAt: null },
+        data: { status: 'OPEN', matchKind: null, partyId: null, documentId: null, expenseId: null, chequeId: null, matchNote: null, matchedById: null, matchedByName: null, matchedAt: null, fxRate: null, expenseCreated: false },
       });
       await audit(tx, access, { action: 'bank.line_unmatched', entityType: 'BANK_LINE', entityId: id, meta: { bankAccount: bank.name, date: dayOf(line.txnDate), amount: line.amount, kind: line.matchKind, reason, effect } });
       return (await this.lineViews(tx, access, [await tx.bankStatementLine.findUniqueOrThrow({ where: { id } })], true))[0];

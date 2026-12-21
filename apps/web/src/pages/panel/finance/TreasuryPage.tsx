@@ -149,7 +149,11 @@ export function TreasuryPage() {
               <StatTile label="Kasa" value={fmtMoney(d.cash.total)} note={`${d.cash.branches.length} şube`} />
             </Grid>
             <Grid size={{ xs: 6, md: 4, lg: 2 }}>
-              <StatTile label="Banka" value={fmtMoney(d.banks.total)} note={`${d.banks.accounts.length} hesap`} />
+              <StatTile
+                label="Banka"
+                value={fmtMoney(d.banks.total)}
+                note={d.banks.withoutRate?.length ? `Kur girilmeyen döviz hesabı katılmadı: ${d.banks.withoutRate.join(', ')}` : `${d.banks.accounts.length} hesap${d.banks.accounts.some((b) => b.currency && b.currency !== 'TRY') ? ' · döviz TL karşılığıyla' : ''}`}
+              />
             </Grid>
             <Grid size={{ xs: 6, md: 4, lg: 2 }}>
               <StatTile label="Portföydeki çek" value={fmtMoney(d.cheques.receivedPortfolio)} note={`${d.cheques.receivedCount} adet`} />

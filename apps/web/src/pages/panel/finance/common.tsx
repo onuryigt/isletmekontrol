@@ -4,13 +4,14 @@
  */
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import DownloadIcon from '@mui/icons-material/Download';
-import { Box, Button, Chip, InputAdornment, MenuItem, Stack, TextField, type TextFieldProps, Typography } from '@mui/material';
+import { Box, Button, Chip, InputAdornment, ListSubheader, MenuItem, Stack, TextField, type TextFieldProps, Typography } from '@mui/material';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 
 import { ErrorAlert } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
 import { type FinanceBranchSetting, type FinanceDocument, FINANCE_INVALIDATE, monthStart, type RangeFilter, shiftDay, useFinanceBranches } from '../../../lib/finance';
 import { dayKey, fmtMoney } from '../../../lib/format';
+import { regionOptions, useRegionMap } from '../../../lib/network';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSharedBranch } from '../../../lib/sharedBranch';
 import { useSession } from '../../../lib/session';
@@ -45,6 +46,8 @@ export function FinanceBranchSelect(props: {
   fullWidth?: boolean;
   disabled?: boolean;
 }) {
+  // Bölge tanımı varsa şubeler bölge › alan başlıkları altında (k-ag).
+  const regions = useRegionMap(props.branches.length);
   return (
     <TextField
       select
@@ -58,11 +61,11 @@ export function FinanceBranchSelect(props: {
       sx={props.fullWidth ? undefined : { minWidth: 200 }}
     >
       {props.allLabel !== undefined && <MenuItem value="">{props.allLabel}</MenuItem>}
-      {props.branches.map((b) => (
+      {regionOptions(props.branches, regions, (b) => (
         <MenuItem key={b.id} value={b.id}>
           {branchLabel(b, props.branches)}
         </MenuItem>
-      ))}
+      ), (label) => <ListSubheader key={`h:${label}`}>{label}</ListSubheader>)}
     </TextField>
   );
 }
@@ -178,7 +181,15 @@ export function ExportButtons({ path, name, disabled }: { path: string; name: st
 const EXT: Record<string, string> = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 
 /** Kayda ekli fiş ve faturalar: indir, kaldır, yenisini ekle (en çok 3 belge). */
-export function Documents(props: { ownerType: 'EXPENSE' | 'RECURRING_COST' | 'OTHER_PAYMENT' | 'INVOICE'; ownerId: string; documents: FinanceDocument[]; canManage: boolean }) {
+export function Documents(props: {
+  ownerType: 'EXPENSE' | 'RECURRING_COST' | 'OTHER_PAYMENT' | 'INVOICE' | 'CHEQUE';
+  ownerId: string;
+  documents: FinanceDocument[];
+  canManage: boolean;
+  /** Yenilenecek ek sorgular (ör. çek ayrıntısı). */
+  invalidate?: string[];
+}) {
+  const keys = props.invalidate ? [...FINANCE_INVALIDATE, ...props.invalidate] : FINANCE_INVALIDATE;
   const { api } = useSession();
   const input = useRef<HTMLInputElement | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -186,8 +197,8 @@ export function Documents(props: { ownerType: 'EXPENSE' | 'RECURRING_COST' | 'OT
     const form = new FormData();
     form.append('file', file);
     return a.upload(`/finance/documents/${props.ownerType}/${props.ownerId}`, form);
-  }, FINANCE_INVALIDATE);
-  const remove = useAccountMutation((a, id: string) => a.delete(`/finance/documents/${id}`), FINANCE_INVALIDATE);
+  }, keys);
+  const remove = useAccountMutation((a, id: string) => a.delete(`/finance/documents/${id}`), keys);
   const open = async (d: FinanceDocument) => {
     setError(null);
     try {

@@ -106,6 +106,11 @@ export function JournalTab({ businessId }: { businessId: string }) {
       <Typography variant="caption" color="text.secondary">
         {LAYOUT_HINT[layout]} İlk aktarımda muhasebe programınızın şablonuyla sütunları karşılaştırın.
       </Typography>
+      {layout !== 'GENEL' && (
+        <Alert severity="warning" data-testid="duzen-denenmedi">
+          Denenmedi: bu düzen programın yaygın fiş aktarım şablonuna göre hazırlandı, gerçek {layout === 'LUCA' ? 'Luca' : layout === 'LOGO' ? 'Logo' : 'Mikro'} kurulumuna yüklenerek doğrulanmadı. İlk aktarımı deneme şirketinde yapın.
+        </Alert>
+      )}
       {rangeError && <Alert severity="warning">{rangeError}</Alert>}
       {journal.isPending && !rangeError && <Loading label="Fişler hazırlanıyor" />}
       <ErrorAlert error={journal.error} />

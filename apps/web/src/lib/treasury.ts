@@ -29,6 +29,23 @@ export const TREASURY_PATHS = {
 // Banka hesapları ve ekstre
 // ---------------------------------------------------------------------------
 
+export const BANK_CURRENCIES = ['TRY', 'USD', 'EUR', 'GBP', 'CHF'] as const;
+export type BankCurrency = (typeof BANK_CURRENCIES)[number];
+export const CURRENCY_LABEL: Record<BankCurrency, string> = { TRY: 'Türk lirası (TL)', USD: 'ABD doları (USD)', EUR: 'Avro (EUR)', GBP: 'İngiliz sterlini (GBP)', CHF: 'İsviçre frangı (CHF)' };
+
+/** Döviz tutarı metni: 123456, USD → "1.234,56 USD"; TL'de fmtMoney kullanılır. */
+export function fmtFx(minor: number, currency: string): string {
+  return `${(minor / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
+}
+
+/** Kur yazımı: "32,5" ya da "32.5" → 32.5; geçersizse null. */
+export function parseRate(raw: string): number | null {
+  const t = raw.trim().replace(/\s/g, '');
+  if (!t) return null;
+  const n = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t);
+  return Number.isFinite(n) && n > 0 && n <= 10_000 ? Math.round(n * 1_000_000) / 1_000_000 : null;
+}
+
 export interface BankAccount {
   id: string;
   businessId: string;
@@ -38,10 +55,17 @@ export interface BankAccount {
   name: string;
   bankName: string | null;
   iban: string | null;
-  currency: 'TRY';
+  /** s-finans: TRY ya da döviz (USD, EUR, GBP, CHF). */
+  currency: BankCurrency;
+  /** Döviz hesabında elle kur (1 birim = kaç TL) ve günü. */
+  fxRate?: number | null;
+  fxRateDate?: string | null;
   openingBalance: number;
   openingDate: string;
+  /** Hesabın kendi para biriminde. */
   balance: number;
+  /** TL karşılığı; döviz hesabında kur yoksa null. */
+  balanceTry?: number | null;
   lastLineDate: string | null;
   lineCount: number;
   openCount: number;
@@ -111,6 +135,8 @@ export interface LineMatch {
   expenseLabel: string | null;
   chequeId: string | null;
   chequeLabel: string | null;
+  /** s-finans: gider bu satırdan açıldı (eşleme geri alınınca silinir). */
+  expenseCreated?: boolean;
   note: string | null;
   byName: string;
   at: string;
@@ -124,6 +150,10 @@ export interface BankLine {
   date: string;
   description: string;
   amount: number;
+  /** s-finans: satırın para birimi ve TL karşılığı (döviz hesabında). */
+  currency?: BankCurrency;
+  amountTry?: number | null;
+  fxRate?: number | null;
   balance: number | null;
   counterpartyIban: string | null;
   counterpartyName: string | null;
@@ -244,6 +274,8 @@ export interface Cheque {
   createdAt: string;
   next: { to: ChequeStatus; label: string; needs: ChequeNeed[] }[];
   canApprove: boolean;
+  /** s-finans: ekli görüntü sayısı (listede). */
+  imageCount?: number;
 }
 
 export interface ChequeHistory {
@@ -260,6 +292,9 @@ export interface ChequeHistory {
 
 export interface ChequeDetail extends Cheque {
   history: ChequeHistory[];
+  /** s-finans: taranmış çek/senet görüntüleri. */
+  documents?: { id: string; mimeType: string; sizeBytes: number; uploadedByName: string; createdAt: string }[];
+  canAttach?: boolean;
 }
 
 export interface ChequeList {
@@ -377,7 +412,7 @@ export interface Treasury {
   asOf: string;
   businessId: string | null;
   cash: { total: number; branches: { branchId: string; branchName: string; amount: number; date: string | null }[] };
-  banks: { total: number; accounts: { id: string; name: string; balance: number; lastLineDate: string | null }[] };
+  banks: { total: number; withoutRate?: string[]; accounts: { id: string; name: string; balance: number; currency?: BankCurrency; balanceFx?: number | null; fxRate?: number | null; lastLineDate: string | null }[] };
   cheques: { receivedPortfolio: number; receivedCount: number; issuedOutstanding: number; issuedCount: number };
   receivables: { open: number; overdue: number };
   payables: { open: number; overdue: number };
@@ -414,6 +449,8 @@ export interface TaxEntry {
   title: string;
   dueDate: string;
   originalDueDate: string;
+  /** s-finans: son günün neden kaydığı (hafta sonu, resmî tatil, bayram). */
+  shiftReason?: string | null;
   status: 'OPEN' | 'DONE';
   state: TaxState;
   daysLeft: number;

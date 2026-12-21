@@ -709,6 +709,7 @@ export const AUDIT_ACTIONS = {
   'bank.line_matched': 'Ekstre satırı eşlendi',
   'bank.line_ignored': 'Ekstre satırı yok sayıldı',
   'bank.line_unmatched': 'Ekstre satırının eşlemesi geri alındı',
+  'bank.line_expense_created': 'Ekstre satırından gider kaydı açıldı',
   'bank.known_iban_saved': 'Bilinen IBAN eklendi ya da değişti',
   'bank.known_iban_removed': 'Bilinen IBAN silindi',
   'cheque.created': 'Çek ya da senet kaydedildi',
@@ -743,6 +744,8 @@ export const AUDIT_ACTIONS = {
   'network.launch_saved': 'Ürün lansmanı kaydedildi',
   'network.launch_check_set': 'Lansman hazırlık maddesi işaretlendi',
   'network.tasks_dispatched': 'Şubelere toplu görev dağıtıldı',
+  'network.launch_live': 'Ürün lansmanı kasada satışa açıldı',
+  'network.launch_reverted': 'Ürün lansmanının satışa açılması geri alındı',
   // Kapanış turu (k-fatura): gelen kutusu dökümü, toplu fatura okuma, mutabakat e-postası.
   'einvoice.incoming_exported': 'Gelen e-Fatura kutusu dışa aktarıldı',
   'invoice_read.batch_created': 'Toplu fatura okuma partisi açıldı',
@@ -793,6 +796,7 @@ export const AUDIT_ACTIONS = {
   'franchise.bills_generated': 'Dönem ücret faturası taslakları hesaplandı',
   'franchise.bill_issued': 'Şube ücret faturası kesildi ve cariye yazıldı',
   'franchise.bill_voided': 'Şube ücret faturası iptal edildi',
+  'franchise.settings_saved': 'Merkez ofis ayarı (merkez şubesi, KDV) değişti',
   // Kapanış turu (k-egitim): yüz yüze oturum ve eğitim ihtiyacı
   'training.session_created': 'Eğitim oturumu planlandı',
   'training.session_updated': 'Eğitim oturumu değişti',

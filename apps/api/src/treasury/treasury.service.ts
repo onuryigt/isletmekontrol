@@ -57,7 +57,9 @@ export class TreasuryService {
       const cashTotal = cashBranches.reduce((a, b) => a + b.amount, 0);
 
       const bankViews = await this.banks.balances(tx, access, businessIds, branchIds);
-      const bankTotal = bankViews.reduce((a, b) => a + b.balance, 0);
+      // s-finans: döviz hesapları TL karşılığıyla toplanır; kuru girilmemiş hesap toplama girmez, ayrıca bildirilir.
+      const bankTotal = bankViews.reduce((a, b) => a + (b.balanceTry ?? 0), 0);
+      const banksWithoutRate = bankViews.filter((b) => b.balanceTry === null).map((b) => b.name);
 
       // Açık çekler.
       const cheques = await tx.cheque.findMany({ where: { businessId: { in: businessIds }, branchId: { in: branchIds }, status: { in: ['PORTFOLIO', 'ISSUED'] } }, orderBy: { dueDate: 'asc' } });
@@ -170,7 +172,7 @@ export class TreasuryService {
         asOf: today,
         businessId: q.businessId ?? null,
         cash: { total: cashTotal, branches: cashBranches },
-        banks: { total: bankTotal, accounts: bankViews.map((b) => ({ id: b.id, name: b.name, balance: b.balance, lastLineDate: b.lastLineDate })) },
+        banks: { total: bankTotal, withoutRate: banksWithoutRate, accounts: bankViews.map((b) => ({ id: b.id, name: b.name, balance: b.balanceTry ?? 0, currency: b.currency, balanceFx: b.currency === 'TRY' ? null : b.balance, fxRate: b.fxRate, lastLineDate: b.lastLineDate })) },
         cheques: chq,
         receivables,
         payables,

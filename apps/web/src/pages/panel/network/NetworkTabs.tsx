@@ -36,7 +36,7 @@ import {
 } from '@mui/material';
 import { FormEvent, useMemo, useRef, useState } from 'react';
 
-import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
+import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
 import { saveBlob } from '../../../lib/download';
@@ -547,7 +547,7 @@ function DocActions({ d, onEdit, onRemove, onUpload, onDownload }: { d: BranchDo
 export function LaunchesTab({ data }: { data: NetworkOverview }) {
   const q = useLaunches();
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: '', launchOn: shiftDay(todayKey(), 14), itemId: '', description: '', checklist: 'Personel eğitimi\nAfiş ve menü kartı\nİlk malzeme sevkiyatı' });
+  const [form, setForm] = useState({ name: '', launchOn: shiftDay(todayKey(), 14), itemId: '', description: '', checklist: 'Personel eğitimi\nAfiş ve menü kartı\nİlk malzeme sevkiyatı', autoLive: true });
   const [target, setTarget] = useState<Target>({});
   const items = useLaunchItems(open);
   const create = useAccountMutation((api, body: unknown) => api.post('/network/launches', body), NETWORK_KEYS);
@@ -562,7 +562,7 @@ export function LaunchesTab({ data }: { data: NetworkOverview }) {
       {open && (
         <Dialog open onClose={() => setOpen(false)} fullWidth maxWidth="sm" component="form" onSubmit={(e: FormEvent) => {
           e.preventDefault();
-          create.mutate({ ...target, name: form.name, launchOn: form.launchOn, itemId: form.itemId || null, description: form.description || null, checklist: form.checklist.split('\n').map((s) => s.trim()).filter(Boolean) }, { onSuccess: () => setOpen(false) });
+          create.mutate({ ...target, name: form.name, launchOn: form.launchOn, itemId: form.itemId || null, autoLive: !!form.itemId && form.autoLive, description: form.description || null, checklist: form.checklist.split('\n').map((s) => s.trim()).filter(Boolean) }, { onSuccess: () => setOpen(false) });
         }}>
           <DialogTitle>Ürün lansmanı</DialogTitle>
           <DialogContent>
@@ -574,6 +574,9 @@ export function LaunchesTab({ data }: { data: NetworkOverview }) {
                 <MenuItem value="">Bağlama</MenuItem>
                 {(items.data ?? []).map((i) => <MenuItem key={i.id} value={i.id}>{i.name} · {i.businessName}</MenuItem>)}
               </TextField>
+              {form.itemId && (
+                <FormControlLabel control={<Switch checked={form.autoLive} onChange={(e) => setForm({ ...form, autoLive: e.target.checked })} />} label="Lansman günü ürünü hedef şubelerde kasada kendiliğinden satışa aç" />
+              )}
               <TextField label="Açıklama" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
               <TextField label="Şube hazırlık maddeleri (her satıra bir madde)" value={form.checklist} onChange={(e) => setForm({ ...form, checklist: e.target.value })} multiline minRows={3} />
               <TargetPicker data={data} value={target} onChange={setTarget} />
@@ -592,6 +595,8 @@ export function LaunchesTab({ data }: { data: NetworkOverview }) {
 function LaunchCard({ l }: { l: Launch }) {
   const mark = useAccountMutation((api, v: { branchId: string; item: string; done: boolean }) => api.put(`/network/launches/${l.id}/branches/${v.branchId}/checks`, { item: v.item, done: v.done }), NETWORK_KEYS);
   const status = useAccountMutation((api, s: string) => api.patch(`/network/launches/${l.id}`, { status: s }), NETWORK_KEYS);
+  const live = useAccountMutation((api, action: 'live' | 'revert') => api.post(`/network/launches/${l.id}/${action}`), NETWORK_KEYS);
+  const [confirm, setConfirm] = useState<'live' | 'revert' | null>(null);
   return (
     <Card sx={{ p: 2 }}>
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
@@ -603,12 +608,28 @@ function LaunchCard({ l }: { l: Launch }) {
         </Box>
         <Stack direction="row" spacing={1} alignItems="center">
           <StatusBadge status={l.status === 'LIVE' ? 'ahead' : l.status === 'CANCELLED' ? 'locked' : 'info'} label={l.status === 'LIVE' ? 'Satışta' : l.status === 'CANCELLED' ? 'İptal' : 'Planlandı'} />
-          {l.canManage && l.status === 'PLANNED' && <Button size="small" onClick={() => status.mutate('LIVE')}>Satışa aç</Button>}
+          {l.canManage && l.status === 'PLANNED' && l.itemId && <Button size="small" variant="outlined" disabled={live.isPending} onClick={() => setConfirm('live')}>Kasada satışa aç</Button>}
+          {l.canManage && l.status === 'PLANNED' && !l.itemId && <Button size="small" onClick={() => status.mutate('LIVE')}>Satışta say</Button>}
+          {l.canManage && l.status === 'LIVE' && l.liveAt && <Button size="small" color="inherit" disabled={live.isPending} onClick={() => setConfirm('revert')}>Satışı geri al</Button>}
           {l.canManage && l.status === 'PLANNED' && <Button size="small" color="inherit" onClick={() => status.mutate('CANCELLED')}>İptal</Button>}
         </Stack>
       </Stack>
+      {l.status === 'PLANNED' && l.itemId && l.autoLive && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>Lansman günü ürün hedef şubelerde kasada kendiliğinden satışa açılır.</Typography>}
+      {l.liveAt && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>Kasada satışa açıldı: {fmtDateTime(l.liveAt)}{l.liveByName ? ` · ${l.liveByName}` : ''}</Typography>}
       {l.atRisk.length > 0 && <Typography variant="body2" color="error" sx={{ mt: 1 }}>Hazır olmayan şubeler: {l.atRisk.join(', ')}</Typography>}
-      {(mark.error || status.error) && <ErrorAlert error={mark.error ?? status.error} />}
+      {(mark.error || status.error || live.error) && <ErrorAlert error={mark.error ?? status.error ?? live.error} />}
+      <ConfirmDialog
+        open={!!confirm}
+        title={confirm === 'revert' ? 'Satışı geri al' : 'Kasada satışa aç'}
+        text={confirm === 'revert'
+          ? 'Ürünün hedef şubelerdeki satış durumu, tükendi işaretleri ve işletmedeki açıklığı satışa açmadan önceki hâline döner. Lansman planlanmış olarak kalır ve kendiliğinden açılmaz.'
+          : `${l.itemName ?? 'Ürün'} ${l.branchCount} hedef şubede kasada satışa açılır; tükendi işareti kalkar. Ürün işletmede kapalıysa açılır, hedef dışındaki şubelerde kapalı tutulur. Geri alabilirsiniz.`}
+        confirmLabel={confirm === 'revert' ? 'Geri al' : 'Satışa aç'}
+        busy={live.isPending}
+        error={live.error}
+        onClose={() => setConfirm(null)}
+        onConfirm={() => { if (confirm) live.mutate(confirm, { onSuccess: () => setConfirm(null) }); }}
+      />
       <Stack spacing={1} sx={{ mt: 1.5 }}>
         {l.branches.map((b) => (
           <Card key={b.branchId} variant="outlined" sx={{ p: 1.5 }}>

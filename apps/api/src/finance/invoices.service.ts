@@ -72,6 +72,7 @@ import {
 
 /** 50. aşama: depo transferinden oluşan belge yalnızca transferden yönetilir. */
 const TRANSFER_LOCKED = 'Bu belge depo transferinden oluştu; değiştirmek için transferi iptal edin.';
+const FEE_LOCKED = 'Bu belge merkez ofis ücret faturasından oluştu; iptal etmek için ücret faturasını iptal edin.';
 
 /** 50. aşama: kalemin stok kartı işletmeye ait olmalı; birim kartın birimiyle aynı aileden olmalı. */
 async function validStockLinks(tx: Tx, businessId: string, lines: InvoiceLineDto[]) {
@@ -150,7 +151,7 @@ export class InvoicesService {
   // Görünüm
   // -------------------------------------------------------------------------
 
-  private can(access: Access, i: { branchId: string; businessId: string; status: string; kind: string; stockTransferId?: string | null }) {
+  private can(access: Access, i: { branchId: string; businessId: string; status: string; kind: string; stockTransferId?: string | null; franchiseFeeBillId?: string | null }) {
     const ref = { id: i.branchId, businessId: i.businessId };
     const creator = access.coversBranch('INVOICE_CREATE', ref);
     const approver = access.coversBranch('INVOICE_APPROVE', ref);
@@ -161,8 +162,8 @@ export class InvoicesService {
       submit: creator && (i.status === 'DRAFT' || i.status === 'REJECTED'),
       approve: approver && (i.status === 'DRAFT' || i.status === 'PENDING'),
       reject: approver && i.status === 'PENDING',
-      unapprove: approver && i.status === 'APPROVED',
-      cancel: approver && i.status === 'APPROVED',
+      unapprove: approver && i.status === 'APPROVED' && !i.franchiseFeeBillId,
+      cancel: approver && i.status === 'APPROVED' && !i.franchiseFeeBillId,
       delete: deleter && editable,
       allocate: isMoneyDoc(i.kind as InvoiceKind) && ((i.status === 'APPROVED' && approver) || (editable && creator)),
       /** cari2: onaysız belgeyi başka şubeye taşıma (hedef şubede de yazma yetkisi serviste denetlenir). */
@@ -1258,6 +1259,7 @@ export class InvoicesService {
       const row = await this.load(tx, id);
       const branch = await coveredBranch(tx, access, row.branchId, ['INVOICE_APPROVE']);
       if (row.stockTransferId) throw new ConflictException(TRANSFER_LOCKED);
+      if (row.franchiseFeeBillId) throw new ConflictException(FEE_LOCKED);
       if (row.status !== 'APPROVED') throw new ConflictException(cancel ? 'Yalnızca onaylı belge iptal edilir. Onaylanmamış belgeyi silebilirsiniz.' : 'Belge onaylı değil.');
       await assertPeriodOpen(tx, row.businessId, dayOf(row.documentDate));
       const reason = clean(dto.reason) as string;

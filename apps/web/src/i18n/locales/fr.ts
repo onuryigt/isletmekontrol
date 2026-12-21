@@ -823,6 +823,8 @@ const dict: Dictionary = {
   'Şu an {email} ile giriş yaptınız. Bu davet başka bir e-posta adresine gönderildi.': 'Vous êtes connecté en tant que {email}. Cette invitation a été envoyée à une autre adresse e-mail.',
   'Şubeler': 'Établissements',
   'Şubeler ve şube ayarları': 'Établissements et paramètres des établissements',
+  'Şube ağı': 'Réseau de succursales',
+  'Bölgeler, şube durumu, açılışlar, belgeler, lansman, toplu görev': 'Régions, statut, ouvertures, documents, lancements, tâches groupées',
   'Şubelerden gelen modül talepleri': 'Demandes de modules des établissements',
   'Şubeleri ayrı yönetirim; şube listesi ve şubeye özel ayarlar açık olur.': 'Je gère les établissements séparément ; la liste des établissements et leurs paramètres propres sont affichés.',
   '↑↓ gezin': '↑↓ naviguer',

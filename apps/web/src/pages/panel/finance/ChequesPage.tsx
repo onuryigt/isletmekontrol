@@ -26,12 +26,13 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
+import { BranchTextField } from '../../../components/BranchTextField';
 import { useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { StatTile, StatusBadge } from '../../../components/ui';
-import { financeQs, kurusOf } from '../../../lib/finance';
+import { type FinanceDocument, financeQs, kurusOf } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { invoicePath, partyPath } from '../../../lib/ledger';
 import { useAccountMutation } from '../../../lib/queries';
@@ -54,7 +55,7 @@ import {
   useCheque,
   useCheques,
 } from '../../../lib/treasury';
-import { DayField, ExportButtons, MoneyField, todayKey } from './common';
+import { DayField, Documents, ExportButtons, MoneyField, todayKey } from './common';
 import { BusinessSelect, NUM, PartySelect, useLedgerBranches } from './ledgerCommon';
 
 type View = 'calendar' | 'list';
@@ -119,13 +120,7 @@ function ChequeFormDialog(props: { direction: ChequeDirection; businessId: strin
           </ToggleButtonGroup>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <PartySelect businessId={props.businessId} role={received ? 'CUSTOMER' : 'SUPPLIER'} value={partyId} onChange={(p) => setPartyId(p?.id ?? null)} label={received ? 'Müşteri (veren)' : 'Tedarikçi (alan)'} required />
-            <TextField select size="small" label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} required fullWidth>
-              {props.branches.map((b) => (
-                <MenuItem key={b.id} value={b.id}>
-                  {b.name}
-                </MenuItem>
-              ))}
-            </TextField>
+            <BranchTextField branches={props.branches} size="small" label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} required fullWidth />
           </Stack>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField size="small" label="Seri no" value={serialNo} onChange={(e) => setSerialNo(e.target.value)} required fullWidth slotProps={{ htmlInput: { maxLength: 40 } }} />
@@ -327,6 +322,17 @@ function ChequeDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
                 ))}
               </Stack>
             )}
+            {(c.canAttach || (c.documents?.length ?? 0) > 0) && (
+              <Box>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                  Çek / senet görüntüsü
+                </Typography>
+                <Documents ownerType="CHEQUE" ownerId={c.id} documents={(c.documents ?? []) as FinanceDocument[]} canManage={!!c.canAttach} invalidate={['treasury-cheque', 'treasury-cheques']} />
+                <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5 }}>
+                  Ön ve arka yüzün fotoğrafını ya da taramasını ekleyin (PNG, JPEG, WEBP ya da PDF; en çok 3).
+                </Typography>
+              </Box>
+            )}
             <Box>
               <Typography variant="subtitle2" sx={{ mb: 1 }}>
                 Geçmiş
@@ -402,6 +408,11 @@ function ChequeCard({ c, onOpen }: { c: Cheque; onOpen(): void }) {
           </Stack>
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
             <StatusBadge status={CHEQUE_STATUS_BADGE[c.status]} label={c.statusLabel || CHEQUE_STATUS_LABEL[c.status]} />
+            {(c.imageCount ?? 0) > 0 && (
+              <Typography variant="caption" color="text.secondary" aria-label={`${c.imageCount} görüntü ekli`}>
+                {c.imageCount} görüntü
+              </Typography>
+            )}
             {chequeIsOpen(c) && (
               <Typography variant="caption" color={c.daysToDue < 0 ? 'error.main' : 'text.secondary'}>
                 {daysText(c.daysToDue)}

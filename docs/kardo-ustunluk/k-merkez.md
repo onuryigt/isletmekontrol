@@ -66,12 +66,20 @@ Son koşular `origin/kardo/ustunluk` birleştirildikten sonra (`b1d7090e`):
 - `apps/web/src/routes.tsx` (iki lazy içe aktarma, iki rota)
 - `apps/web/src/lib/guides.ts` (tur dosyası içe aktarma ve `TOURS` dizisine ekleme; diğer k-* ekipleri de aynı satıra ekleyecek)
 
+## İkinci geçiş: kapatılan "yapılmayanlar" (koordinatör isteği)
+
+Göç: `20270301150100_merkez_ofis_fatura_defteri` (yeni tablo `franchise_office_settings` RLS + FORCE + `tenant_isolation`; `franchise_fee_bills`'e KDV, genel toplam ve iki belge kimliği; `ledger_invoices.franchise_fee_bill_id`). Yıkıcı değil; eski faturalarda `grand_total = total`.
+
+1. **Ücret faturası fatura defterinde.** Yeni ayar: *merkez şubesi* ve KDV oranı (Faturalar > Fatura ayarları; yalnız hesap düzeyinde finans yöneticisi). Fatura kesilince tek işlemde: merkez şubesinde **satış**, şubede **alış** faturası (onaylı, şubeler arası belge, `partyType = BRANCH`; cari bakiyesi oluşmaz, çift kayıt yok), KDV dahil genel toplam şubenin merkez carisine borç. Merkez şubesi seçilmeden fatura kesilmez; merkez şubesine ücret kalemi ve cari hareketi yazılmaz, cari listesinde görünmez. İki belge fatura ekranından iptal edilemez (`FEE_LOCKED`, onay kaldır/iptal düğmeleri gizli); ücret faturası iptal edilince cari hareketiyle birlikte ikisi de `CANCELLED` olur. Kesme ve iptalde iki işletmenin muhasebe dönemi kilidi denetlenir.
+2. **Ekstre yanıtı şubenin.** Sunucuda zorlanır: yanıtı yalnız şubeyi finans görme izniyle kendi kapsamında gören kullanıcı verir — şube düzeyinde izin ya da merkez şubesinin işletmesi dışındaki (franchise alan) işletmede işletme düzeyinde izin. Hesap düzeyindeki merkez kullanıcısı 403 alır; ekranda yanıt düğmeleri yerine açıklama çıkar (`canAnswer`).
+3. **Yevmiyede şube kırılımlı fiş.** Var olan yevmiye üreticisine (`accounting/journal.ts`) eklendi, aynı aktarım düzenleriyle (CSV/Excel/SAP) dosyaya girer. Yeni kaynak `FRANCHISE` ("Merkez–şube cari") ve iki sistem hesabı (eşlenebilir): **136 Şubelerden alacaklar** (merkez tarafı), **336 Merkeze borçlar** (şube tarafı). Her cari hareket şubenin işletmesinde şube adıyla; merkez şubesinin işletmesinde merkez adıyla ve karşı şube adı cari olarak, ayna kayıtla yazılır. Mahsup merkez tarafına yazılmaz (merkezin kasası ve geliri değişmez). Ücret faturası hareketi ayrıca yazılmaz: iki fatura belgesi zaten girer, cari hesapları 136/336 olur. İptal edilen hareket ve belge yevmiyeden düşer.
+4. **Finans modülü kapalıyken** menü satırı gizlenir (`needsModule: 'FINANCE'`), bağlantıyla gelince sayfa 403 yerine "Gider ve kasa modülü bu hesapta kapalı" anlatır ve Modüller sayfasına yol gösterir; franchise günlük raporu (satış izni) açık kalır. Tur da aynı koşulla görünür.
+**İkinci geçiş testleri (21 Ara):** sunucu ve web tip denetimi temiz; sunucu birim 31/31 (`franchise-fees`, yeni `franchise-journal`, `digest`, `accounting`); veritabanı 84/84 (`franchise-office` 10 test — merkez yanıtı 403, fatura defteri iki belge ve iptal, fatura ekranından iptal 409, yevmiye 136/336 ve şube kırılımı, modül kapalı —, `rls-coverage`, `report-delivery`, `report-network`, `ledger`, `ledger-cari2`, `ledger-tag-filter`, `accounting-close`); web `merkezOfis.test.tsx` 4/4, `rehber.test.tsx` + `design.test.tsx` geçti (üçü birlikte 36/36), `navMenu` ve `modules` geçti. `kabuk2.test.tsx`'teki "menü açıklaması" testi ortak dalın ucunda da düşüyor (açıklamasız 16 satır, hiçbiri bu dalın değil); dokunulmadı.
+
 ## Yapılmayanlar
 
-- **Muhasebe yevmiyesine (`accounting/journal`) şube kırılımlı fiş aktarımı** yapılmadı; merkez carisi ayrı defterdir. Denetimdeki "yevmiyede şube kırılımlı fiş" önerisi açık kalır.
 - Ücret faturası **e-Fatura/e-Arşiv** olarak gönderilmez; iç belge numarası ve yazdırma var. Gerçek e-belge gönderimi dış hesap ister: kodla kapanmaz.
-- Ücret faturası şubenin fatura defterine (`LedgerInvoice`) satış faturası olarak yazılmaz; yalnız merkez carisine borç yazılır.
-- Ekstre onayı ayrı "şube tarafı" rolüne bağlanmadı: şubeyi finans görme izniyle kapsayan herkes (merkez dahil) yanıt verebilir; yanıtlayanın adı kaydedilir.
-- Gider ve kasa modülü kapalı hesapta merkez ofis sayfası 403 verir (izin modüle bağlı); franchise günlük raporu satış izniyle çalışır.
+- Şubelerin ayrı bir "şube kodu" alanı yok; yevmiyede şube kırılımı şube adıyla (dosyadaki şube sütunu) yapılır, cari hesap kodu şube başına alt hesaba bölünmez (136/336 tek hesap, eşlemeyle değiştirilebilir).
+- Mahsup ve merkez cari hareketlerinin karşı hesapları sabittir (borç/ortak gider/düzeltme → genel gider 770 ya da satış 600, ödeme → banka 102, mahsup → stok 153); hareket başına hesap seçimi yok.
 - E-posta gönderimi gerçek posta sağlayıcısıyla denenmedi; önizleme (aynı metin üreticisi) testte sınandı.
 - Tarayıcıda elle tıklayarak deneme yapılmadı; ekranlar tip denetimi ve rehber testiyle doğrulandı.

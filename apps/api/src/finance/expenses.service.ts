@@ -33,7 +33,7 @@ export interface UploadedDocument {
   size: number;
 }
 
-export type DocumentOwner = 'EXPENSE' | 'RECURRING_COST' | 'OTHER_PAYMENT' | 'INVOICE';
+export type DocumentOwner = 'EXPENSE' | 'RECURRING_COST' | 'OTHER_PAYMENT' | 'INVOICE' | 'CHEQUE';
 
 interface DocOwner {
   id: string;
@@ -42,6 +42,8 @@ interface DocOwner {
   source?: string;
   /** Fatura belgesinde durum: iptal edilen faturaya belge eklenmez. */
   invoiceStatus?: string;
+  /** s-finans: çek/senet görüntüsü; yazma INVOICE_APPROVE ya da FINANCE_MANAGE, okuma hazine okuyucuları. */
+  cheque?: boolean;
 }
 
 const DOCUMENT_WRITERS = ['FINANCE_MANAGE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT', 'INVOICE_CREATE', 'INVOICE_APPROVE'] as const;
@@ -384,6 +386,11 @@ export class ExpensesService {
       if (!i || i.deletedAt) throw new NotFoundException('Belge bulunamadı.');
       return { id: i.branchId, businessId: i.businessId, createdById: i.createdById, invoiceStatus: i.status };
     }
+    if (ownerType === 'CHEQUE') {
+      const c = await tx.cheque.findUnique({ where: { id: ownerId }, select: { branchId: true, businessId: true, createdById: true } });
+      if (!c) throw new NotFoundException('Çek ya da senet bulunamadı.');
+      return { id: c.branchId, businessId: c.businessId, createdById: c.createdById, cheque: true };
+    }
     if (ownerType === 'EXPENSE') {
       const e = await tx.expense.findUnique({ where: { id: ownerId }, select: { branchId: true, businessId: true, createdById: true, deletedAt: true, source: true } });
       if (!e || e.deletedAt) throw new NotFoundException('Gider bulunamadı.');
@@ -400,6 +407,7 @@ export class ExpensesService {
   }
 
   private canWriteDocument(access: Access, owner: DocOwner) {
+    if (owner.cheque) return access.coversBranch('INVOICE_APPROVE', owner) || access.coversBranch('FINANCE_MANAGE', owner);
     if (owner.invoiceStatus) {
       // Faturaya ekli dosya: giren kişi onaya kadar, onaylayan iptal edilmediği sürece ekleyip kaldırabilir.
       if (owner.invoiceStatus === 'CANCELLED') return false;
@@ -462,7 +470,9 @@ export class ExpensesService {
       const d = await tx.financeDocument.findUnique({ where: { id } });
       if (!d) throw new NotFoundException('Belge bulunamadı.');
       const owner = await this.ownerBranch(tx, d.ownerType, d.ownerId);
-      const sees = owner.invoiceStatus ? LEDGER_READERS.some((p) => access.coversBranch(p, owner)) : access.coversBranch('FINANCE_VIEW', owner) || this.canWriteDocument(access, owner);
+      const sees = owner.cheque
+        ? ['FINANCE_VIEW', 'FINANCE_MANAGE', 'INVOICE_APPROVE'].some((p) => access.coversBranch(p as never, owner))
+        : owner.invoiceStatus ? LEDGER_READERS.some((p) => access.coversBranch(p, owner)) : access.coversBranch('FINANCE_VIEW', owner) || this.canWriteDocument(access, owner);
       if (!sees) throw new ForbiddenException('Bu belgeyi görme yetkiniz yok.');
       return d;
     });

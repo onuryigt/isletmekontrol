@@ -10,6 +10,7 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import { NetworkDocumentsService } from '../src/network/network-documents.service';
+import { NetworkService } from '../src/network/network.service';
 import { as, createTestApp, setBusinessModel, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
@@ -234,5 +235,100 @@ describe('genel merkez ağ yönetimi', () => {
     expect(mine[0]).toMatchObject({ visible: 1, done: 1 });
     expect((await api(A).post(`/network/dispatches/${d.id}/remind`).expect(200)).body.reminded).toBe(2);
     expect((await api(B, B).get('/network/dispatches').expect(200)).body).toEqual([]);
+  });
+
+  it('lansman kasada satışa açılır, geri alınır; lansman gününde kendiliğinden açılır', async () => {
+    const item = (await db.query(
+      `INSERT INTO pos_menu_items (id, account_id, business_id, name, product_key, price, active, updated_at) VALUES (gen_random_uuid(), $1, $2, 'Bahar Kurabiyesi', 'n:bahar kurabiyesi', 4500, false, now()) RETURNING id`,
+      [A.accountId, A.businessId],
+    )).rows[0].id;
+    // Kadıköy'de tükendi işareti, İzmir'de kapalı ama fiyatlı satır var.
+    await db.query(`INSERT INTO pos_stock_outs (id, account_id, branch_id, menu_item_id, name, set_by_name) VALUES (gen_random_uuid(), $1, $2, $3, 'Bahar Kurabiyesi', 'Test')`, [A.accountId, kadikoy, item]);
+    await db.query(`INSERT INTO pos_menu_item_prices (id, account_id, item_id, branch_id, price, available, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, 4800, false, now())`, [A.accountId, item, izmir]);
+    const state = async () => ({
+      active: (await db.query(`SELECT active FROM pos_menu_items WHERE id = $1`, [item])).rows[0].active,
+      prices: (await db.query(`SELECT branch_id, price, available FROM pos_menu_item_prices WHERE item_id = $1 ORDER BY branch_id`, [item])).rows,
+      outs: (await db.query(`SELECT branch_id FROM pos_stock_outs WHERE menu_item_id = $1`, [item])).rows.map((r: any) => r.branch_id),
+    });
+    const before = await state();
+
+    const l = (await api(A).post('/network/launches').send({ name: 'Bahar', itemId: item, launchOn: dayOf(0), branchIds: [kadikoy, izmir], autoLive: false }).expect(201)).body;
+    expect(l.autoLive).toBe(false);
+    await api(mgr).post(`/network/launches/${l.id}/live`).expect(403);
+    const live = (await api(A).post(`/network/launches/${l.id}/live`).expect(200)).body;
+    expect(live.status).toBe('LIVE');
+    expect(live.liveAt).toBeTruthy();
+    for (const b of live.branches) expect(b.auto.find((c: any) => c.key === 'auto:price').ok).toBe(true);
+    const on = await state();
+    expect(on.active).toBe(true);
+    expect(on.outs).toEqual([]);
+    // Hedef dışındaki merkez şube kapalı tutulur; İzmir'in fiyatı korunarak açılır.
+    expect(on.prices).toEqual(expect.arrayContaining([
+      { branch_id: A.branchId, price: null, available: false },
+      { branch_id: izmir, price: 4800, available: true },
+    ]));
+
+    // Geri alma: kasa eski hâline döner, lansman planlanmışa iner, kendiliğinden açılmaz.
+    const back = (await api(A).post(`/network/launches/${l.id}/revert`).expect(200)).body;
+    expect(back).toMatchObject({ status: 'PLANNED', liveAt: null, autoLive: false });
+    expect(await state()).toEqual(before);
+    const svc = app.get(NetworkService);
+    await svc.openDueLaunches();
+    expect((await db.query(`SELECT status FROM product_launches WHERE id = $1`, [l.id])).rows[0].status).toBe('PLANNED');
+
+    // Zamanlayıcı: günü gelen açılır, ileri tarihli beklemede kalır.
+    const due = (await api(A).post('/network/launches').send({ name: 'Bahar bugün', itemId: item, launchOn: dayOf(0), branchIds: [kadikoy] }).expect(201)).body;
+    const later = (await api(A).post('/network/launches').send({ name: 'Bahar sonra', itemId: item, launchOn: dayOf(5), branchIds: [izmir] }).expect(201)).body;
+    expect(due.autoLive).toBe(true);
+    expect(await svc.openDueLaunches()).toBeGreaterThanOrEqual(1);
+    const st = async (id: string) => (await db.query(`SELECT status, live_by_name FROM product_launches WHERE id = $1`, [id])).rows[0];
+    expect(await st(due.id)).toEqual({ status: 'LIVE', live_by_name: 'Lansman günü (kendiliğinden)' });
+    expect((await st(later.id)).status).toBe('PLANNED');
+    expect((await state()).outs).toEqual([]);
+    // İptal de geri alır.
+    await api(A).patch(`/network/launches/${due.id}`).send({ status: 'CANCELLED' }).expect(200);
+    expect((await st(due.id)).status).toBe('CANCELLED');
+    expect(await state()).toEqual(before);
+    // Ürünü olmayan lansman kasada açılamaz.
+    const bare = (await api(A).post('/network/launches').send({ name: 'Ürünsüz', launchOn: dayOf(1), branchIds: [kadikoy] }).expect(201)).body;
+    await api(A).post(`/network/launches/${bare.id}/live`).expect(400);
+  });
+
+  it('bölge sorumlusu yalnız kendi bölgesinin şubelerini görür ve yönetir', async () => {
+    const bornova = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Bornova' }).expect(201)).body.id;
+    const ov = (await api(A).get('/network/overview').expect(200)).body;
+    const ege = ov.regions.find((r: any) => r.name === 'Ege');
+    const marmara = ov.regions.find((r: any) => r.name === 'Marmara');
+    await api(A).put(`/network/branches/${bornova}/profile`).send({ regionId: ege.id }).expect(200);
+    const rm = await invite('Şube Müdürü', bornova, 'Ege Sorumlusu');
+    const ids = async () => (await api(rm).get('/network/overview').expect(200)).body.branches.map((b: any) => b.branchName).sort();
+    expect(await ids()).toEqual(['Bornova']);
+
+    await api(A).put(`/network/regions/${ege.id}`).send({ name: 'Ege', managerMembershipId: rm.membershipId }).expect(200);
+    // Bölgenin şubeleri kapsama girer, başka bölge girmez.
+    expect(await ids()).toEqual(['Bornova', 'İzmir']);
+    await api(rm).put(`/network/branches/${izmir}/profile`).send({ phone: '0232 000 00 00' }).expect(200);
+    await api(rm).put(`/network/branches/${kadikoy}/profile`).send({ phone: '1' }).expect(404);
+    await api(rm).get(`/network/branches/${kadikoy}/status-history`).expect(404);
+    // Yalnız ağ yöneticisi şubenin bölgesini değiştirir (bölge yetki verir).
+    await api(rm).put(`/network/branches/${izmir}/profile`).send({ regionId: marmara.id }).expect(403);
+    await api(mgr).put(`/network/branches/${kadikoy}/profile`).send({ regionId: ege.id }).expect(403);
+    // Ağ dışı işlerde de aynı kapsam: bölgedeki şubeye görev verir, başka bölgeye veremez.
+    await api(rm).post('/network/dispatches').send({ title: 'Ege vitrin', branchIds: [izmir, bornova] }).expect(201);
+    await api(rm).post('/network/dispatches').send({ title: 'Yasak', branchIds: [kadikoy] }).expect(403);
+    // Ağ modülü dışındaki şube listesi de bölgeye göre süzülür.
+    const mine = (await api(rm).get('/me/branches?permission=TASK_MANAGE').expect(200)).body;
+    const mineIds = (Array.isArray(mine) ? mine : mine.branches).map((b: any) => b.id ?? b.branchId).sort();
+    expect(mineIds).toEqual([izmir, bornova].sort());
+
+    // Üst bölgenin sorumlusu alanlarının şubelerini de alır.
+    await api(A).put(`/network/regions/${ege.id}`).send({ name: 'Ege', managerMembershipId: null }).expect(200);
+    expect(await ids()).toEqual(['Bornova']);
+    await api(A).put(`/network/regions/${marmara.id}`).send({ name: 'Marmara', code: 'MAR', managerMembershipId: rm.membershipId }).expect(200);
+    const names = await ids();
+    expect(names).toContain('Kadıköy');
+    expect(names).not.toContain('İzmir');
+    await api(A).put(`/network/regions/${marmara.id}`).send({ name: 'Marmara', code: 'MAR', managerMembershipId: null }).expect(200);
+    expect(await ids()).toEqual(['Bornova']);
   });
 });

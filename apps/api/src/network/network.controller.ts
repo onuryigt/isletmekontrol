@@ -25,7 +25,7 @@ import {
   UpdateOpeningProjectDto,
   UpdateOpeningStepDto,
 } from './network.dto';
-import { NetworkService } from './network.service';
+import { NetworkService, ProductLaunchScheduler } from './network.service';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -196,6 +196,20 @@ export class NetworkController {
     return this.svc.updateLaunch(a, id, dto);
   }
 
+  /** Lansmanı hedef şubelerde kasada satışa açar. */
+  @Post('launches/:id/live')
+  @HttpCode(200)
+  launchLive(@CurrentAccess() a: Access, @Id() id: string) {
+    return this.svc.launchLive(a, id);
+  }
+
+  /** Satışa açmayı geri alır; kasa eski hâline döner. */
+  @Post('launches/:id/revert')
+  @HttpCode(200)
+  launchRevert(@CurrentAccess() a: Access, @Id() id: string) {
+    return this.svc.launchRevert(a, id);
+  }
+
   @Post('launches/:id/branches')
   addLaunchBranches(@CurrentAccess() a: Access, @Id() id: string, @Body() dto: TargetDto) {
     return this.svc.addLaunchBranches(a, id, dto);
@@ -238,4 +252,4 @@ export class NetworkBranchRegionsController {
 }
 
 export const NETWORK_CONTROLLERS = [NetworkController, NetworkBranchRegionsController];
-export const NETWORK_PROVIDERS = [NetworkService, NetworkDocumentsService, BranchFileStorage, BranchDocumentScheduler];
+export const NETWORK_PROVIDERS = [NetworkService, NetworkDocumentsService, BranchFileStorage, BranchDocumentScheduler, ProductLaunchScheduler];

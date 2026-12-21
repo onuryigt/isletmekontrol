@@ -3,6 +3,7 @@ import {
   Alert,
   Button,
   Card,
+  CardContent,
   Chip,
   Dialog,
   DialogActions,
@@ -24,7 +25,7 @@ import { useState } from 'react';
 import { EmptyState, ErrorAlert } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { fmtDate, fmtMoney } from '../../../lib/format';
-import { type Bill, BILL_STATUS_LABEL, FEE_KIND_LABEL, MERKEZ_INVALIDATE, previousMonth, todayLocal, useBills } from '../../../lib/franchiseOffice';
+import { type Bill, BILL_STATUS_LABEL, FEE_KIND_LABEL, MERKEZ_INVALIDATE, type OfficeSettings, previousMonth, todayLocal, useBills, useOfficeSettings } from '../../../lib/franchiseOffice';
 import { useAccountMutation } from '../../../lib/queries';
 import { ReasonDialog } from '../finance/ledgerCommon';
 
@@ -49,9 +50,11 @@ export function BillsTab() {
   const [result, setResult] = useState<GenResult | null>(null);
   const gen = useAccountMutation((api, body: { month: string }) => api.post<GenResult>('/franchise-office/bills/generate', body), MERKEZ_INVALIDATE);
   const bills = q.data ?? [];
-  const total = bills.filter((b) => b.status !== 'VOID').reduce((a, b) => a + b.total, 0);
+  const total = bills.filter((b) => b.status !== 'VOID').reduce((a, b) => a + b.grandTotal, 0);
+  const settings = useOfficeSettings();
   return (
     <Stack spacing={2}>
+      {settings.data && <SettingsCard s={settings.data} />}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} role="group" aria-label="Süzgeçler">
         <TextField size="small" type="month" label="Dönem" value={month} onChange={(e) => setMonth(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
         <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
@@ -71,7 +74,7 @@ export function BillsTab() {
         </Alert>
       )}
       <Typography variant="body2" color="text.secondary">
-        Dönem bitince taslaklar zamanlayıcıyla da hazırlanır; kesme her zaman elle yapılır. Dönem toplamı (iptaller hariç): {fmtMoney(total)}
+        Dönem bitince taslaklar zamanlayıcıyla da hazırlanır; kesme her zaman elle yapılır. Dönem toplamı (KDV dahil, iptaller hariç): {fmtMoney(total)}
       </Typography>
       <ResponsiveTable
         label="Dönem faturaları"
@@ -84,9 +87,14 @@ export function BillsTab() {
         card={(b) => ({
           title: b.branchName,
           subtitle: `${fmtDate(b.periodStart)} – ${fmtDate(b.periodEnd)}${b.number ? ` · ${b.number}` : ''}`,
-          amount: fmtMoney(b.total),
+          amount: fmtMoney(b.grandTotal),
+          amountLabel: 'KDV dahil',
           badge: <StatusChip b={b} />,
-          fields: [{ label: 'Net ciro', value: fmtMoney(b.netRevenue) }, { label: 'Kalem', value: String(b.lines.length) }],
+          fields: [
+            { label: 'Net ciro', value: fmtMoney(b.netRevenue) },
+            { label: 'KDV hariç', value: fmtMoney(b.total) },
+            { label: 'Kalem', value: String(b.lines.length) },
+          ],
           onOpen: () => setOpen(b),
         })}
       >
@@ -99,7 +107,8 @@ export function BillsTab() {
                 <TableCell>Numara</TableCell>
                 <TableCell>Durum</TableCell>
                 <TableCell align="right">Net ciro</TableCell>
-                <TableCell align="right">Tutar</TableCell>
+                <TableCell align="right">KDV hariç</TableCell>
+                <TableCell align="right">KDV dahil</TableCell>
                 <TableCell />
               </TableRow>
             </TableHead>
@@ -116,6 +125,7 @@ export function BillsTab() {
                   </TableCell>
                   <TableCell align="right">{fmtMoney(b.netRevenue)}</TableCell>
                   <TableCell align="right">{fmtMoney(b.total)}</TableCell>
+                  <TableCell align="right">{fmtMoney(b.grandTotal)}</TableCell>
                   <TableCell align="right">
                     <Button size="small" onClick={() => setOpen(b)} aria-label={`${b.branchName} faturasını aç`}>
                       Aç
@@ -149,6 +159,16 @@ function BillDialog({ bill, onClose }: { bill: Bill; onClose(): void }) {
             <Typography variant="body2">Dönem net cirosu: {fmtMoney(bill.netRevenue)}</Typography>
           </Stack>
           {bill.voidReason && <Alert severity="error">İptal nedeni: {bill.voidReason}</Alert>}
+          {bill.status === 'DRAFT' && (
+            <Typography variant="body2" color="text.secondary">
+              Kesince merkez şubesinde satış, şubede alış faturası (fatura defteri) açılır ve genel toplam şubenin merkez carisine borç yazılır. Bu belgeler yalnız buradan iptal edilir.
+            </Typography>
+          )}
+          {bill.salesInvoiceId && (
+            <Typography variant="body2" color="text.secondary">
+              Fatura defterinde: merkezde satış, şubede alış faturası {bill.number}.
+            </Typography>
+          )}
           <TableContainer>
             <Table size="small" aria-label="Fatura kalemleri">
               <TableHead>
@@ -180,11 +200,19 @@ function BillDialog({ bill, onClose }: { bill: Bill; onClose(): void }) {
                   </TableRow>
                 ))}
                 <TableRow>
+                  <TableCell colSpan={4}>Toplam (KDV hariç)</TableCell>
+                  <TableCell align="right">{fmtMoney(bill.total)}</TableCell>
+                </TableRow>
+                <TableRow>
+                  <TableCell colSpan={4}>KDV %{bill.vatRate}</TableCell>
+                  <TableCell align="right">{fmtMoney(bill.vatTotal)}</TableCell>
+                </TableRow>
+                <TableRow>
                   <TableCell colSpan={4} sx={{ fontWeight: 700 }}>
-                    Toplam
+                    Genel toplam
                   </TableCell>
                   <TableCell align="right" sx={{ fontWeight: 700 }}>
-                    {fmtMoney(bill.total)}
+                    {fmtMoney(bill.grandTotal)}
                   </TableCell>
                 </TableRow>
               </TableBody>
@@ -209,7 +237,7 @@ function BillDialog({ bill, onClose }: { bill: Bill; onClose(): void }) {
       <ReasonDialog
         open={voiding}
         title="Faturayı iptal et"
-        text={bill.status === 'ISSUED' ? 'Kesilmiş fatura iptal edilince şube carisindeki borç hareketi de iptal edilir.' : 'Taslak iptal edilir; dönem taslakları yeniden hesaplanabilir.'}
+        text={bill.status === 'ISSUED' ? 'Kesilmiş fatura iptal edilince şube carisindeki borç hareketi ve fatura defterindeki iki belge (merkezde satış, şubede alış) de iptal edilir.' : 'Taslak iptal edilir; dönem taslakları yeniden hesaplanabilir.'}
         confirmLabel="İptal et"
         danger
         busy={voidM.isPending}
@@ -218,5 +246,45 @@ function BillDialog({ bill, onClose }: { bill: Bill; onClose(): void }) {
         onClose={() => setVoiding(false)}
       />
     </Dialog>
+  );
+}
+
+/** Merkez şubesi ve KDV oranı: yalnız hesap düzeyinde finans yöneticisi değiştirir. */
+function SettingsCard({ s }: { s: OfficeSettings }) {
+  const [hq, setHq] = useState(s.hqBranchId ?? '');
+  const [vat, setVat] = useState(String(s.vatRate));
+  const save = useAccountMutation((api, body: { hqBranchId: string | null; vatRate: number }) => api.put('/franchise-office/settings', body), MERKEZ_INVALIDATE);
+  const vatNum = Number(vat);
+  const vatOk = Number.isInteger(vatNum) && vatNum >= 0 && vatNum <= 100;
+  return (
+    <Card variant="outlined" data-tour="merkez-fatura-ayari">
+      <CardContent>
+        <Stack spacing={1.5}>
+          <Typography variant="subtitle1">Fatura ayarları</Typography>
+          {!s.hqBranchId && <Alert severity="warning">Merkez şubesi seçilmedi: fatura kesilemez. Ücret faturası merkez şubesinde satış, şubede alış faturası olarak yazılır.</Alert>}
+          {s.canManage ? (
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+              <TextField select size="small" label="Merkez şubesi" value={hq} onChange={(e) => setHq(e.target.value)} sx={{ minWidth: 240 }}>
+                <MenuItem value="">Seçilmedi</MenuItem>
+                {s.branches.map((b) => (
+                  <MenuItem key={b.id} value={b.id}>
+                    {b.name} · {b.businessName}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField size="small" label="KDV %" value={vat} onChange={(e) => setVat(e.target.value)} error={!vatOk} sx={{ width: 110 }} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+              <Button variant="outlined" disabled={save.isPending || !vatOk} onClick={() => save.mutate({ hqBranchId: hq || null, vatRate: vatNum })}>
+                Kaydet
+              </Button>
+            </Stack>
+          ) : (
+            <Typography variant="body2">
+              Merkez şubesi: {s.hqBranchName ?? 'seçilmedi'} · KDV %{s.vatRate}
+            </Typography>
+          )}
+          <ErrorAlert error={save.error} />
+        </Stack>
+      </CardContent>
+    </Card>
   );
 }

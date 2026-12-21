@@ -25,6 +25,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { BranchTextField } from '../../../components/BranchTextField';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
@@ -61,8 +62,8 @@ function NewClosingDialog({ branches, initialBranch, onPick, onClose }: { branch
       <DialogTitle>Kapanış gir</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          {branches.length === 1 && branch ? <Typography>Şube · {branch.name}</Typography> : <TextField
-            select
+          {branches.length === 1 && branch ? <Typography>Şube · {branch.name}</Typography> : <BranchTextField
+            branches={branches}
             size="small"
             label="Şube"
             value={branchId}
@@ -71,13 +72,7 @@ function NewClosingDialog({ branches, initialBranch, onPick, onClose }: { branch
               setDay(branches.find((b) => b.id === e.target.value)?.today ?? '');
             }}
             fullWidth
-          >
-            {branches.map((b) => (
-              <MenuItem key={b.id} value={b.id}>
-                {b.name}
-              </MenuItem>
-            ))}
-          </TextField>}
+          />}
           <DayField label="İş günü" value={day} onChange={setDay} max={branch?.today} fullWidth />
           <Typography variant="body2" color="text.secondary">
             Kapanış, gün bittikten sonra girilir. Düzenleme yetkisi olmayanlar en fazla 2 gün geriye girebilir.
