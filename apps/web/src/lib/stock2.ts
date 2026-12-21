@@ -8,6 +8,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { useSession } from './session';
 import { STOCK_INVALIDATE, stockQs } from './stock';
+import { tx } from '../i18n';
 
 // ---------------------------------------------------------------------------
 // Reçeteler ve maliyet
@@ -258,20 +259,20 @@ export interface BackfillResult {
 }
 
 export const SYNC_STATUS_LABEL: Record<SaleSyncStatus, string> = {
-  DEDUCTED: 'Düşüldü',
-  PARTIAL: 'Kısmen düşüldü',
-  NO_RECIPE: 'Reçetesiz',
-  SKIPPED: 'Atlandı',
-  REVERSED: 'Geri alındı',
+  DEDUCTED: tx('Düşüldü'),
+  PARTIAL: tx('Kısmen düşüldü'),
+  NO_RECIPE: tx('Reçetesiz'),
+  SKIPPED: tx('Atlandı'),
+  REVERSED: tx('Geri alındı'),
 };
 
 export const LINE_STATUS_LABEL: Record<SaleLineStatus, string> = {
-  DEDUCTED: 'Reçeteyle düşüldü',
-  OPTION: 'Opsiyon olarak düşüldü',
-  NO_RECIPE: 'Reçete yok',
-  IGNORED: 'Yok sayılıyor',
-  INSUFFICIENT: 'Stok yetersiz',
-  SKIPPED: 'Atlandı',
+  DEDUCTED: tx('Reçeteyle düşüldü'),
+  OPTION: tx('Opsiyon olarak düşüldü'),
+  NO_RECIPE: tx('Reçete yok'),
+  IGNORED: tx('Yok sayılıyor'),
+  INSUFFICIENT: tx('Stok yetersiz'),
+  SKIPPED: tx('Atlandı'),
 };
 
 // ---------------------------------------------------------------------------
@@ -280,7 +281,7 @@ export const LINE_STATUS_LABEL: Record<SaleLineStatus, string> = {
 
 export type CountStatus = 'OPEN' | 'SUBMITTED' | 'APPROVED';
 
-export const COUNT_STATUS_LABEL: Record<CountStatus, string> = { OPEN: 'Sayılıyor', SUBMITTED: 'Onay bekliyor', APPROVED: 'Onaylandı' };
+export const COUNT_STATUS_LABEL: Record<CountStatus, string> = { OPEN: tx('Sayılıyor'), SUBMITTED: tx('Onay bekliyor'), APPROVED: tx('Onaylandı') };
 
 export interface CountRow {
   id: string;
@@ -399,7 +400,7 @@ export interface CountCheck {
 
 export type TransferStatus = 'IN_TRANSIT' | 'RECEIVED' | 'CANCELLED';
 
-export const TRANSFER_STATUS_LABEL: Record<TransferStatus, string> = { IN_TRANSIT: 'Yolda', RECEIVED: 'Teslim alındı', CANCELLED: 'İptal edildi' };
+export const TRANSFER_STATUS_LABEL: Record<TransferStatus, string> = { IN_TRANSIT: tx('Yolda'), RECEIVED: tx('Teslim alındı'), CANCELLED: tx('İptal edildi') };
 
 export interface TransferRow {
   id: string;
@@ -488,8 +489,8 @@ export interface TransferDetail extends TransferRow {
 // Teslim farkı (satır satır teslim alma)
 export type DifferenceReason = 'SHORT' | 'OVER' | 'DAMAGED' | 'WRONG_ITEM' | 'OTHER';
 export type ShortageAction = 'RETURN_TO_SOURCE' | 'WRITE_OFF';
-export const DIFFERENCE_REASON_LABEL: Record<DifferenceReason, string> = { SHORT: 'Eksik geldi', OVER: 'Fazla geldi', DAMAGED: 'Hasarlı geldi', WRONG_ITEM: 'Yanlış ürün', OTHER: 'Diğer' };
-export const SHORTAGE_ACTION_LABEL: Record<ShortageAction, string> = { RETURN_TO_SOURCE: 'Kaynağa geri al', WRITE_OFF: 'Yolda kayıp say' };
+export const DIFFERENCE_REASON_LABEL: Record<DifferenceReason, string> = { SHORT: tx('Eksik geldi'), OVER: tx('Fazla geldi'), DAMAGED: tx('Hasarlı geldi'), WRONG_ITEM: tx('Yanlış ürün'), OTHER: tx('Diğer') };
+export const SHORTAGE_ACTION_LABEL: Record<ShortageAction, string> = { RETURN_TO_SOURCE: tx('Kaynağa geri al'), WRITE_OFF: tx('Yolda kayıp say') };
 
 export interface TransferPhoto {
   id: string;
@@ -542,7 +543,7 @@ export interface TransferTargets {
   financeActive: boolean;
 }
 
-export const INVOICE_KIND_LABEL: Record<string, string> = { SALES: 'Satış faturası', PURCHASE: 'Alış faturası', DISPATCH: 'İrsaliye' };
+export const INVOICE_KIND_LABEL: Record<string, string> = { SALES: tx('Satış faturası'), PURCHASE: tx('Alış faturası'), DISPATCH: tx('İrsaliye') };
 
 // ---------------------------------------------------------------------------
 // Raporlar

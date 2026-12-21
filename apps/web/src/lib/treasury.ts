@@ -10,6 +10,7 @@ import type { Status } from '../components/ui';
 import { FINANCE_INVALIDATE, financeQs } from './finance';
 import { LEDGER_INVALIDATE } from './ledger';
 import { useSession } from './session';
+import { currentLocale, t as translate, tx } from '../i18n';
 
 // ---------------------------------------------------------------------------
 // İzinler ve yollar
@@ -31,11 +32,11 @@ export const TREASURY_PATHS = {
 
 export const BANK_CURRENCIES = ['TRY', 'USD', 'EUR', 'GBP', 'CHF'] as const;
 export type BankCurrency = (typeof BANK_CURRENCIES)[number];
-export const CURRENCY_LABEL: Record<BankCurrency, string> = { TRY: 'Türk lirası (TL)', USD: 'ABD doları (USD)', EUR: 'Avro (EUR)', GBP: 'İngiliz sterlini (GBP)', CHF: 'İsviçre frangı (CHF)' };
+export const CURRENCY_LABEL: Record<BankCurrency, string> = { TRY: tx('Türk lirası (TL)'), USD: tx('ABD doları (USD)'), EUR: tx('Avro (EUR)'), GBP: tx('İngiliz sterlini (GBP)'), CHF: tx('İsviçre frangı (CHF)') };
 
 /** Döviz tutarı metni: 123456, USD → "1.234,56 USD"; TL'de fmtMoney kullanılır. */
 export function fmtFx(minor: number, currency: string): string {
-  return `${(minor / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
+  return `${(minor / 100).toLocaleString(currentLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
 }
 
 /** Kur yazımı: "32,5" ya da "32.5" → 32.5; geçersizse null. */
@@ -196,28 +197,28 @@ export interface KnownIban {
   canManage: boolean;
 }
 
-export const LINE_STATUS_LABEL: Record<LineStatus, string> = { OPEN: 'Eşlenmedi', MATCHED: 'Eşlendi', IGNORED: 'Yok sayıldı' };
+export const LINE_STATUS_LABEL: Record<LineStatus, string> = { OPEN: tx('Eşlenmedi'), MATCHED: tx('Eşlendi'), IGNORED: tx('Yok sayıldı') };
 export const LINE_STATUS_BADGE: Record<LineStatus, Status> = { OPEN: 'behind', MATCHED: 'ahead', IGNORED: 'locked' };
-export const CONFIDENCE_LABEL: Record<Confidence, string> = { HIGH: 'Güçlü', MEDIUM: 'Orta', LOW: 'Zayıf' };
+export const CONFIDENCE_LABEL: Record<Confidence, string> = { HIGH: tx('Güçlü'), MEDIUM: tx('Orta'), LOW: tx('Zayıf') };
 export const CONFIDENCE_COLOR: Record<Confidence, 'success' | 'warning' | 'default'> = { HIGH: 'success', MEDIUM: 'warning', LOW: 'default' };
-export const MATCH_KIND_LABEL: Record<MatchKind | 'IGNORED', string> = { PARTY: 'Cari', EXPENSE: 'Gider', CHEQUE: 'Çek / senet', IGNORED: 'Yok sayıldı' };
+export const MATCH_KIND_LABEL: Record<MatchKind | 'IGNORED', string> = { PARTY: tx('Cari'), EXPENSE: tx('Gider'), CHEQUE: tx('Çek / senet'), IGNORED: tx('Yok sayıldı') };
 
 /** Önerinin kısa metni: "Tahsilat · Deniz Ltd · F-12". */
 export function suggestionTitle(s: Suggestion, amount: number): string {
   if (s.kind === 'PARTY') {
-    const side = amount >= 0 ? 'Tahsilat' : 'Ödeme';
+    const side = amount >= 0 ? translate('Tahsilat') : translate('Ödeme');
     return [side, s.partyName, s.invoiceNo].filter(Boolean).join(' · ');
   }
-  if (s.kind === 'EXPENSE') return `Gider · ${s.expenseLabel ?? ''}`.trim();
-  return `Çek · ${s.chequeLabel ?? ''}`.trim();
+  if (s.kind === 'EXPENSE') return translate('Gider · {deger}', { deger: s.expenseLabel ?? '' }).trim();
+  return translate('Çek · {deger}', { deger: s.chequeLabel ?? '' }).trim();
 }
 
 /** Eşlenmiş satırın kısa açıklaması. */
 export function matchTitle(m: LineMatch): string {
-  if (m.kind === 'IGNORED') return 'Yok sayıldı';
-  if (m.kind === 'PARTY') return [m.partyName, m.documentNo].filter(Boolean).join(' · ') || 'Cari';
-  if (m.kind === 'EXPENSE') return m.expenseLabel ?? 'Gider';
-  return m.chequeLabel ?? 'Çek / senet';
+  if (m.kind === 'IGNORED') return translate('Yok sayıldı');
+  if (m.kind === 'PARTY') return [m.partyName, m.documentNo].filter(Boolean).join(' · ') || translate('Cari');
+  if (m.kind === 'EXPENSE') return m.expenseLabel ?? translate('Gider');
+  return m.chequeLabel ?? translate('Çek / senet');
 }
 
 /** "TR12 0006 2000 ..." biçimi: dörtlü gruplar. */
@@ -230,12 +231,12 @@ export function formatIban(iban: string | null | undefined): string {
 export function ibanHint(text: string): string | null {
   const v = text.replace(/\s+/g, '').toUpperCase();
   if (!v) return null;
-  if (!/^TR\d{24}$/.test(v)) return 'IBAN TR ile başlamalı ve 26 karakter olmalı.';
+  if (!/^TR\d{24}$/.test(v)) return translate('IBAN TR ile başlamalı ve 26 karakter olmalı.');
   const moved = v.slice(4) + v.slice(0, 4);
   const digits = moved.replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55));
   let rem = 0;
   for (const ch of digits) rem = (rem * 10 + Number(ch)) % 97;
-  return rem === 1 ? null : 'IBAN sağlama hanesi tutmuyor; harfleri ve rakamları kontrol edin.';
+  return rem === 1 ? null : translate('IBAN sağlama hanesi tutmuyor; harfleri ve rakamları kontrol edin.');
 }
 
 // ---------------------------------------------------------------------------
@@ -320,13 +321,13 @@ export interface ChequeFilter {
 }
 
 export const CHEQUE_STATUS_LABEL: Record<ChequeStatus, string> = {
-  PORTFOLIO: 'Portföyde',
-  ENDORSED: 'Ciro edildi',
-  COLLECTED: 'Tahsil edildi',
-  BOUNCED: 'Karşılıksız',
-  RETURNED: 'İade edildi',
-  ISSUED: 'Ödenecek',
-  PAID: 'Ödendi',
+  PORTFOLIO: tx('Portföyde'),
+  ENDORSED: tx('Ciro edildi'),
+  COLLECTED: tx('Tahsil edildi'),
+  BOUNCED: tx('Karşılıksız'),
+  RETURNED: tx('İade edildi'),
+  ISSUED: tx('Ödenecek'),
+  PAID: tx('Ödendi'),
 };
 
 export const CHEQUE_STATUS_BADGE: Record<ChequeStatus, Status> = {
@@ -345,19 +346,19 @@ export const CHEQUE_STATUSES_OF: Record<ChequeDirection, ChequeStatus[]> = {
   ISSUED: ['ISSUED', 'PAID', 'BOUNCED', 'RETURNED'],
 };
 
-export const INSTRUMENT_LABEL: Record<Instrument, string> = { CHEQUE: 'Çek', NOTE: 'Senet' };
-export const DIRECTION_LABEL: Record<ChequeDirection, string> = { RECEIVED: 'Alınan', ISSUED: 'Verilen' };
+export const INSTRUMENT_LABEL: Record<Instrument, string> = { CHEQUE: tx('Çek'), NOTE: tx('Senet') };
+export const DIRECTION_LABEL: Record<ChequeDirection, string> = { RECEIVED: tx('Alınan'), ISSUED: tx('Verilen') };
 
 /** Hâlâ açık (vadesi takip edilen) mi: alınan portföyde ya da verilen ödenecek. */
 export const chequeIsOpen = (c: Pick<Cheque, 'status'>) => c.status === 'PORTFOLIO' || c.status === 'ISSUED';
 
 export type DueBucket = 'OVERDUE' | 'WEEK' | 'MONTH' | 'LATER' | 'CLOSED';
 export const DUE_BUCKET_LABEL: Record<DueBucket, string> = {
-  OVERDUE: 'Vadesi geçmiş',
-  WEEK: 'Bu hafta',
-  MONTH: 'Bu ay',
-  LATER: 'Sonra',
-  CLOSED: 'Kapanmış',
+  OVERDUE: tx('Vadesi geçmiş'),
+  WEEK: tx('Bu hafta'),
+  MONTH: tx('Bu ay'),
+  LATER: tx('Sonra'),
+  CLOSED: tx('Kapanmış'),
 };
 export const DUE_BUCKETS: DueBucket[] = ['OVERDUE', 'WEEK', 'MONTH', 'LATER', 'CLOSED'];
 
@@ -379,9 +380,9 @@ export function groupByDue<T extends Pick<Cheque, 'status' | 'daysToDue' | 'dueD
 
 /** Vadeye kalan günün metni. */
 export function daysText(days: number): string {
-  if (days === 0) return 'Bugün';
-  if (days < 0) return `${-days} gün geçti`;
-  return `${days} gün kaldı`;
+  if (days === 0) return translate('Bugün');
+  if (days < 0) return translate('{deger} gün geçti', { deger: -days });
+  return translate('{days} gün kaldı', { days });
 }
 
 // ---------------------------------------------------------------------------
@@ -424,10 +425,10 @@ export interface Treasury {
 }
 
 export const TREASURY_SOURCE_LABEL: Record<TreasuryItem['source'], string> = {
-  INVOICE: 'Fatura',
-  CHEQUE: 'Çek / senet',
-  RECURRING: 'Sabit maliyet',
-  TAX: 'Vergi',
+  INVOICE: tx('Fatura'),
+  CHEQUE: tx('Çek / senet'),
+  RECURRING: tx('Sabit maliyet'),
+  TAX: tx('Vergi'),
 };
 
 export const WEEK_OPTIONS = [4, 8, 12, 26] as const;
@@ -469,11 +470,11 @@ export interface TaxCalendar {
   summary: { overdue: number; soon: number; open: number; done: number };
 }
 
-export const TAX_STATE_LABEL: Record<TaxState, string> = { OVERDUE: 'Gecikti', SOON: 'Yaklaşıyor', LATER: 'Bekliyor', DONE: 'Tamamlandı' };
+export const TAX_STATE_LABEL: Record<TaxState, string> = { OVERDUE: tx('Gecikti'), SOON: tx('Yaklaşıyor'), LATER: tx('Bekliyor'), DONE: tx('Tamamlandı') };
 export const TAX_STATE_BADGE: Record<TaxState, Status> = { OVERDUE: 'critical', SOON: 'behind', LATER: 'ontrack', DONE: 'ahead' };
 
-const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
-export const monthLabel = (ym: string) => `${MONTHS[Number(ym.slice(5, 7)) - 1] ?? ym} ${ym.slice(0, 4)}`;
+const MONTHS = [tx('Ocak'), tx('Şubat'), tx('Mart'), tx('Nisan'), tx('Mayıs'), tx('Haziran'), tx('Temmuz'), tx('Ağustos'), tx('Eylül'), tx('Ekim'), tx('Kasım'), tx('Aralık')];
+export const monthLabel = (ym: string) => `${MONTHS[Number(ym.slice(5, 7)) - 1] ? translate(MONTHS[Number(ym.slice(5, 7)) - 1]) : ym} ${ym.slice(0, 4)}`;
 
 /** Vade ayına göre gruplar (ay sırasıyla). */
 export function groupByMonth<T extends { dueDate: string }>(items: T[]): { month: string; label: string; items: T[] }[] {

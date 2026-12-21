@@ -26,89 +26,90 @@ import type {
 } from '../api/types';
 import type { Status } from '../components/ui';
 import { useSession } from './session';
+import { numberFormat, t, tx } from '../i18n';
 
 export const DEPARTURE_REASON_LABEL: Record<DepartureReason, string> = {
-  RESIGNED: 'İstifa',
-  DISMISSED: 'İşten çıkarma',
-  CONTRACT_END: 'Sözleşme bitimi',
-  MUTUAL: 'Karşılıklı anlaşma',
-  RETIRED: 'Emeklilik',
-  OTHER: 'Diğer',
+  RESIGNED: tx('İstifa'),
+  DISMISSED: tx('İşten çıkarma'),
+  CONTRACT_END: tx('Sözleşme bitimi'),
+  MUTUAL: tx('Karşılıklı anlaşma'),
+  RETIRED: tx('Emeklilik'),
+  OTHER: tx('Diğer'),
 };
 export const DEPARTURE_REASONS = Object.keys(DEPARTURE_REASON_LABEL) as DepartureReason[];
 
 export const PERSON_STATE: Record<PersonState, { label: string; status: Status }> = {
-  ACTIVE: { label: 'Çalışıyor', status: 'ontrack' },
-  PASSIVE: { label: 'Pasif', status: 'locked' },
-  DEPARTED: { label: 'Ayrıldı', status: 'locked' },
+  ACTIVE: { label: tx('Çalışıyor'), status: 'ontrack' },
+  PASSIVE: { label: tx('Pasif'), status: 'locked' },
+  DEPARTED: { label: tx('Ayrıldı'), status: 'locked' },
 };
 
 export const RECORD_KIND: Record<MemberRecordKind, { label: string; status: Status; hint: string }> = {
-  NOTE: { label: 'Not', status: 'info', hint: 'Görüşme, gözlem ya da hatırlatma.' },
-  WARNING: { label: 'Uyarı', status: 'behind', hint: 'Sözlü ya da yazılı uyarı.' },
-  REPRIMAND: { label: 'İkaz', status: 'critical', hint: 'Tekrarlayan ya da ciddi durumlar için resmi ikaz.' },
-  COMMENDATION: { label: 'Teşekkür', status: 'ahead', hint: 'Takdir ve teşekkür.' },
+  NOTE: { label: tx('Not'), status: 'info', hint: tx('Görüşme, gözlem ya da hatırlatma.') },
+  WARNING: { label: tx('Uyarı'), status: 'behind', hint: tx('Sözlü ya da yazılı uyarı.') },
+  REPRIMAND: { label: tx('İkaz'), status: 'critical', hint: tx('Tekrarlayan ya da ciddi durumlar için resmi ikaz.') },
+  COMMENDATION: { label: tx('Teşekkür'), status: 'ahead', hint: tx('Takdir ve teşekkür.') },
 };
 export const RECORD_KINDS = Object.keys(RECORD_KIND) as MemberRecordKind[];
 
 export const DOCUMENT_STATUS: Record<DocumentStatus | 'MISSING', { label: string; status: Status }> = {
-  VALID: { label: 'Geçerli', status: 'ontrack' },
-  EXPIRING: { label: 'Süresi yaklaşıyor', status: 'behind' },
-  EXPIRED: { label: 'Süresi doldu', status: 'critical' },
-  NO_EXPIRY: { label: 'Süresiz', status: 'info' },
-  MISSING: { label: 'Eksik', status: 'critical' },
+  VALID: { label: tx('Geçerli'), status: 'ontrack' },
+  EXPIRING: { label: tx('Süresi yaklaşıyor'), status: 'behind' },
+  EXPIRED: { label: tx('Süresi doldu'), status: 'critical' },
+  NO_EXPIRY: { label: tx('Süresiz'), status: 'info' },
+  MISSING: { label: tx('Eksik'), status: 'critical' },
 };
 
 export const CHANGE_STATUS: Record<ProfileChangeStatus, { label: string; status: Status }> = {
-  PENDING: { label: 'Onay bekliyor', status: 'behind' },
-  APPROVED: { label: 'Onaylandı', status: 'ontrack' },
-  REJECTED: { label: 'Reddedildi', status: 'critical' },
-  CANCELLED: { label: 'Geri çekildi', status: 'locked' },
+  PENDING: { label: tx('Onay bekliyor'), status: 'behind' },
+  APPROVED: { label: tx('Onaylandı'), status: 'ontrack' },
+  REJECTED: { label: tx('Reddedildi'), status: 'critical' },
+  CANCELLED: { label: tx('Geri çekildi'), status: 'locked' },
 };
 
 /** Belgenin kalan gününü anlatır: "12 gün kaldı", "bugün doluyor", "5 gün önce doldu". */
 export function daysLeftText(daysLeft: number | null): string {
   if (daysLeft === null) return '';
-  if (daysLeft === 0) return 'Bugün doluyor';
-  if (daysLeft > 0) return `${daysLeft} gün kaldı`;
-  return `${-daysLeft} gün önce doldu`;
+  if (daysLeft === 0) return t('Bugün doluyor');
+  if (daysLeft > 0) return t('{daysLeft} gün kaldı', { daysLeft });
+  return t('{deger} gün önce doldu', { deger: -daysLeft });
 }
 
-export const GENDER_LABEL: Record<string, string> = { FEMALE: 'Kadın', MALE: 'Erkek', UNDISCLOSED: 'Belirtmek istemiyor' };
-export const MARITAL_LABEL: Record<string, string> = { SINGLE: 'Bekar', MARRIED: 'Evli', DIVORCED: 'Boşanmış', WIDOWED: 'Eşi vefat etmiş' };
-export const EDUCATION_STATUS_LABEL: Record<string, string> = { GRADUATE: 'Mezun', STUDENT: 'Öğrenci' };
+export const GENDER_LABEL: Record<string, string> = { FEMALE: tx('Kadın'), MALE: tx('Erkek'), UNDISCLOSED: tx('Belirtmek istemiyor') };
+export const MARITAL_LABEL: Record<string, string> = { SINGLE: tx('Bekar'), MARRIED: tx('Evli'), DIVORCED: tx('Boşanmış'), WIDOWED: tx('Eşi vefat etmiş') };
+export const EDUCATION_STATUS_LABEL: Record<string, string> = { GRADUATE: tx('Mezun'), STUDENT: tx('Öğrenci') };
 export const EDUCATION_LEVEL_LABEL: Record<string, string> = {
-  PRIMARY: 'İlkokul',
-  MIDDLE: 'Ortaokul',
-  HIGH: 'Lise',
-  ASSOCIATE: 'Ön lisans',
-  BACHELOR: 'Lisans',
-  MASTER: 'Yüksek lisans',
-  DOCTORATE: 'Doktora',
+  PRIMARY: tx('İlkokul'),
+  MIDDLE: tx('Ortaokul'),
+  HIGH: tx('Lise'),
+  ASSOCIATE: tx('Ön lisans'),
+  BACHELOR: tx('Lisans'),
+  MASTER: tx('Yüksek lisans'),
+  DOCTORATE: tx('Doktora'),
 };
-export const BANK_ACCOUNT_TYPE_LABEL: Record<string, string> = { DEMAND: 'Vadesiz', TIME: 'Vadeli', OTHER: 'Diğer' };
+export const BANK_ACCOUNT_TYPE_LABEL: Record<string, string> = { DEMAND: tx('Vadesiz'), TIME: tx('Vadeli'), OTHER: tx('Diğer') };
 
 /** Sık kullanılan ülkeler; listede olmayan için iki harfli kod yazılabilir. */
 export const COUNTRIES: { code: string; name: string }[] = [
-  { code: 'TR', name: 'Türkiye' },
-  { code: 'AZ', name: 'Azerbaycan' },
-  { code: 'DE', name: 'Almanya' },
-  { code: 'AF', name: 'Afganistan' },
-  { code: 'BG', name: 'Bulgaristan' },
-  { code: 'GE', name: 'Gürcistan' },
-  { code: 'IQ', name: 'Irak' },
-  { code: 'IR', name: 'İran' },
-  { code: 'KZ', name: 'Kazakistan' },
-  { code: 'KG', name: 'Kırgızistan' },
-  { code: 'CY', name: 'Kıbrıs' },
-  { code: 'MD', name: 'Moldova' },
-  { code: 'UZ', name: 'Özbekistan' },
-  { code: 'RU', name: 'Rusya' },
-  { code: 'SY', name: 'Suriye' },
-  { code: 'TM', name: 'Türkmenistan' },
-  { code: 'UA', name: 'Ukrayna' },
-  { code: 'GB', name: 'Birleşik Krallık' },
-  { code: 'US', name: 'Amerika Birleşik Devletleri' },
+  { code: 'TR', name: tx('Türkiye') },
+  { code: 'AZ', name: tx('Azerbaycan') },
+  { code: 'DE', name: tx('Almanya') },
+  { code: 'AF', name: tx('Afganistan') },
+  { code: 'BG', name: tx('Bulgaristan') },
+  { code: 'GE', name: tx('Gürcistan') },
+  { code: 'IQ', name: tx('Irak') },
+  { code: 'IR', name: tx('İran') },
+  { code: 'KZ', name: tx('Kazakistan') },
+  { code: 'KG', name: tx('Kırgızistan') },
+  { code: 'CY', name: tx('Kıbrıs') },
+  { code: 'MD', name: tx('Moldova') },
+  { code: 'UZ', name: tx('Özbekistan') },
+  { code: 'RU', name: tx('Rusya') },
+  { code: 'SY', name: tx('Suriye') },
+  { code: 'TM', name: tx('Türkmenistan') },
+  { code: 'UA', name: tx('Ukrayna') },
+  { code: 'GB', name: tx('Birleşik Krallık') },
+  { code: 'US', name: tx('Amerika Birleşik Devletleri') },
 ];
 export const countryName = (code: string | null | undefined) => (code ? (COUNTRIES.find((c) => c.code === code)?.name ?? code) : '');
 
@@ -129,50 +130,50 @@ export interface ProfileFieldDef {
 export const PROFILE_SECTIONS: { key: string; title: string; hint?: string; fields: ProfileFieldDef[] }[] = [
   {
     key: 'personal',
-    title: 'Kişisel bilgiler',
+    title: tx('Kişisel bilgiler'),
     fields: [
-      { field: 'birthDate', label: 'Doğum tarihi', kind: 'date' },
-      { field: 'nationality', label: 'Uyruk', kind: 'country' },
-      { field: 'nationalId', label: 'Kimlik numarası', kind: 'text', sensitive: true, helper: 'T.C. kimlik numarası 11 hanedir. Şifreli saklanır.' },
-      { field: 'gender', label: 'Cinsiyet', kind: 'select', options: GENDER_LABEL },
-      { field: 'maritalStatus', label: 'Medeni durum', kind: 'select', options: MARITAL_LABEL },
-      { field: 'childCount', label: 'Çocuk sayısı', kind: 'number', min: 0, max: 20 },
-      { field: 'educationStatus', label: 'Eğitim durumu', kind: 'select', options: EDUCATION_STATUS_LABEL },
-      { field: 'educationLevel', label: 'Tamamlanan en yüksek eğitim', kind: 'select', options: EDUCATION_LEVEL_LABEL },
-      { field: 'lastSchool', label: 'Son tamamlanan eğitim kurumu', kind: 'text' },
+      { field: 'birthDate', label: tx('Doğum tarihi'), kind: 'date' },
+      { field: 'nationality', label: tx('Uyruk'), kind: 'country' },
+      { field: 'nationalId', label: tx('Kimlik numarası'), kind: 'text', sensitive: true, helper: tx('T.C. kimlik numarası 11 hanedir. Şifreli saklanır.') },
+      { field: 'gender', label: tx('Cinsiyet'), kind: 'select', options: GENDER_LABEL },
+      { field: 'maritalStatus', label: tx('Medeni durum'), kind: 'select', options: MARITAL_LABEL },
+      { field: 'childCount', label: tx('Çocuk sayısı'), kind: 'number', min: 0, max: 20 },
+      { field: 'educationStatus', label: tx('Eğitim durumu'), kind: 'select', options: EDUCATION_STATUS_LABEL },
+      { field: 'educationLevel', label: tx('Tamamlanan en yüksek eğitim'), kind: 'select', options: EDUCATION_LEVEL_LABEL },
+      { field: 'lastSchool', label: tx('Son tamamlanan eğitim kurumu'), kind: 'text' },
     ],
   },
   {
     key: 'address',
-    title: 'Adres ve iletişim',
+    title: tx('Adres ve iletişim'),
     fields: [
-      { field: 'addressLine', label: 'Adres', kind: 'multiline' },
-      { field: 'district', label: 'İlçe', kind: 'text' },
-      { field: 'city', label: 'Şehir', kind: 'text' },
-      { field: 'postalCode', label: 'Posta kodu', kind: 'text' },
-      { field: 'country', label: 'Ülke', kind: 'country' },
-      { field: 'homePhone', label: 'Ev telefonu', kind: 'phone' },
+      { field: 'addressLine', label: tx('Adres'), kind: 'multiline' },
+      { field: 'district', label: tx('İlçe'), kind: 'text' },
+      { field: 'city', label: tx('Şehir'), kind: 'text' },
+      { field: 'postalCode', label: tx('Posta kodu'), kind: 'text' },
+      { field: 'country', label: tx('Ülke'), kind: 'country' },
+      { field: 'homePhone', label: tx('Ev telefonu'), kind: 'phone' },
     ],
   },
   {
     key: 'bank',
-    title: 'Banka bilgileri',
-    hint: 'Maaş tutarı burada tutulmaz; ücret bilgisi Ücret bölümündedir.',
+    title: tx('Banka bilgileri'),
+    hint: tx('Maaş tutarı burada tutulmaz; ücret bilgisi Ücret bölümündedir.'),
     fields: [
-      { field: 'salaryDay', label: 'Maaş ödeme günü', kind: 'number', min: 1, max: 31, helper: 'Ayın kaçıncı günü (1 ile 31 arası).' },
-      { field: 'bankName', label: 'Banka adı', kind: 'text' },
-      { field: 'bankAccountType', label: 'Hesap türü', kind: 'select', options: BANK_ACCOUNT_TYPE_LABEL },
-      { field: 'iban', label: 'IBAN', kind: 'text', sensitive: true, helper: 'Şifreli saklanır.' },
-      { field: 'accountNumber', label: 'Hesap numarası', kind: 'text', sensitive: true, helper: 'Şifreli saklanır.' },
+      { field: 'salaryDay', label: tx('Maaş ödeme günü'), kind: 'number', min: 1, max: 31, helper: tx('Ayın kaçıncı günü (1 ile 31 arası).') },
+      { field: 'bankName', label: tx('Banka adı'), kind: 'text' },
+      { field: 'bankAccountType', label: tx('Hesap türü'), kind: 'select', options: BANK_ACCOUNT_TYPE_LABEL },
+      { field: 'iban', label: 'IBAN', kind: 'text', sensitive: true, helper: tx('Şifreli saklanır.') },
+      { field: 'accountNumber', label: tx('Hesap numarası'), kind: 'text', sensitive: true, helper: tx('Şifreli saklanır.') },
     ],
   },
   {
     key: 'emergency',
-    title: 'Acil durumda aranacak kişi',
+    title: tx('Acil durumda aranacak kişi'),
     fields: [
-      { field: 'emergencyName', label: 'Ad soyad', kind: 'text' },
-      { field: 'emergencyRelation', label: 'Yakınlık derecesi', kind: 'text' },
-      { field: 'emergencyPhone', label: 'Telefon', kind: 'phone' },
+      { field: 'emergencyName', label: tx('Ad soyad'), kind: 'text' },
+      { field: 'emergencyRelation', label: tx('Yakınlık derecesi'), kind: 'text' },
+      { field: 'emergencyPhone', label: tx('Telefon'), kind: 'phone' },
     ],
   },
 ];
@@ -238,7 +239,7 @@ export function profileFormError(form: ProfileForm): string | null {
     if (!v || f.kind !== 'number') continue;
     const n = Number(v);
     if (!Number.isInteger(n) || (f.min !== undefined && n < f.min) || (f.max !== undefined && n > f.max)) {
-      return `${f.label} ${f.min} ile ${f.max} arasında bir tam sayı olmalı.`;
+      return t('{label} {min} ile {max} arasında bir tam sayı olmalı.', { label: t(f.label), min: f.min ?? '', max: f.max ?? '' });
     }
   }
   return null;
@@ -332,7 +333,7 @@ export function initialsOf(name: string) {
 export function fileSizeText(bytes: number | null | undefined): string {
   if (!bytes) return '';
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / (1024 * 1024)).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB`;
+  return `${numberFormat({ maximumFractionDigits: 1 }).format(bytes / (1024 * 1024))} MB`;
 }
 
 /** "YYYY-AA-GG" bugünün tarihi (tarayıcının saatine göre). */

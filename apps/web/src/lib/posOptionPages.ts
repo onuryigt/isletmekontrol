@@ -9,6 +9,7 @@ import { categoryPath, flattenTree, type TreeCategory } from './menuTree';
 import type { OptionRecipes, OptionSourceSync } from './pos';
 import { type GroupTab, POS_PATHS } from './posPanel';
 import { useSession } from './session';
+import { t } from '../i18n';
 
 /** Seçim grubu detay sayfası. */
 export const optionGroupPath = (id: string) => `${POS_PATHS.options}/${id}`;
@@ -76,12 +77,12 @@ type SourceMenuItem = { id: string; name: string; kind: string; archived: boolea
 export function sourceCategoryChoices(categories: readonly SourceCategory[], current?: string | null): { id: string; label: string; depth: number }[] {
   return flattenTree(categories)
     .filter(({ category: c }) => !c.archived || c.id === current)
-    .map(({ category: c, depth }) => ({ id: c.id, label: categoryPath(categories, c.id) + (c.archived ? ' (arşivde)' : ''), depth }));
+    .map(({ category: c, depth }) => ({ id: c.id, label: categoryPath(categories, c.id) + (c.archived ? t(' (arşivde)') : ''), depth }));
 }
 
 /** Liste rozeti: "Kategoriden: Ana › Alt". */
 export function sourceBadgeLabel(categories: readonly TreeCategory[], id: string): string {
-  return `Kategoriden: ${categoryPath(categories, id) || 'bulunamadı'}`;
+  return `Kategoriden: ${categoryPath(categories, id) || t('bulunamadı')}`;
 }
 
 /**
@@ -96,11 +97,11 @@ export function sourceItemsOf<T extends SourceMenuItem>(items: readonly T[], cat
 /** Eşitleme sonucunun kısa özeti. */
 export function syncSummary(r: OptionSourceSync): string {
   const parts = [
-    r.created ? `${r.created} seçenek eklendi` : '',
-    r.restored ? `${r.restored} seçenek yeniden açıldı` : '',
-    r.renamed ? `${r.renamed} seçeneğin adı güncellendi` : '',
-    r.archived ? `${r.archived} seçenek arşivlendi` : '',
+    r.created ? t('{created} seçenek eklendi', { created: r.created }) : '',
+    r.restored ? t('{restored} seçenek yeniden açıldı', { restored: r.restored }) : '',
+    r.renamed ? t('{renamed} seçeneğin adı güncellendi', { renamed: r.renamed }) : '',
+    r.archived ? t('{archived} seçenek arşivlendi', { archived: r.archived }) : '',
   ].filter(Boolean);
-  const head = parts.length ? parts.join(', ') + '.' : 'Seçenekler kategoriyle zaten aynı.';
-  return r.skipped.length ? `${head} Elle seçenekle aynı adı taşıdığı için atlanan: ${r.skipped.join(', ')}.` : head;
+  const head = parts.length ? parts.join(', ') + '.' : t('Seçenekler kategoriyle zaten aynı.');
+  return r.skipped.length ? t('{head} Elle seçenekle aynı adı taşıdığı için atlanan: {liste}.', { head, liste: r.skipped.join(', ') }) : head;
 }

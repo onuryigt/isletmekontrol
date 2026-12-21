@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 /**
  * Code 128 barkodu (B kümesi; yalnız rakamdan oluşan çift uzunluklu kodlarda
  * daha kısa olan C kümesi). Çıktı, çizgi ve boşluk genişliklerinin dizisidir
@@ -22,13 +23,13 @@ const STOP = 106;
 
 /** Kodun sembol değerleri (başlangıç, veri, sağlama; bitiş hariç). */
 export function code128Values(text: string): number[] {
-  if (!text) throw new Error('Boş kod çizilemez.');
+  if (!text) throw new Error(t('Boş kod çizilemez.'));
   const digits = /^\d+$/.test(text) && text.length % 2 === 0 && text.length >= 4;
   const values = digits
     ? [START_C, ...text.match(/\d\d/g)!.map(Number)]
     : [START_B, ...[...text].map((ch) => {
       const c = ch.charCodeAt(0);
-      if (c < 32 || c > 126) throw new Error('Barkodda yalnız ASCII harf, rakam ve işaret kullanılabilir.');
+      if (c < 32 || c > 126) throw new Error(t('Barkodda yalnız ASCII harf, rakam ve işaret kullanılabilir.'));
       return c - 32;
     })];
   const check = values.reduce((sum, v, i) => sum + v * (i || 1), 0) % 103;

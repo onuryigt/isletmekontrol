@@ -12,6 +12,7 @@ import { ApiError } from '../api/client';
 import { fmtMoney } from './format';
 import type { DiscountType, Ticket, TicketCommand, TicketLine } from './pos';
 import type { PosSettingsValues } from './posFloor';
+import { currentLocale, t as translate, tx } from '../i18n';
 
 // ---- Tipler (GET /pos/terminal/ops) ----
 
@@ -19,12 +20,12 @@ export const REASON_KINDS = ['VOID', 'WASTE', 'TREAT', 'CANCEL', 'DISCOUNT', 'PR
 export type ReasonKind = (typeof REASON_KINDS)[number];
 
 export const REASON_KIND_LABEL: Record<ReasonKind, string> = {
-  VOID: 'İptal',
-  WASTE: 'Zayi',
-  TREAT: 'İkram',
-  CANCEL: 'Adisyon iptali',
-  DISCOUNT: 'İndirim',
-  PRICE: 'Fiyat değişikliği',
+  VOID: tx('İptal'),
+  WASTE: tx('Zayi'),
+  TREAT: tx('İkram'),
+  CANCEL: tx('Adisyon iptali'),
+  DISCOUNT: tx('İndirim'),
+  PRICE: tx('Fiyat değişikliği'),
 };
 
 export interface OpsReason {
@@ -127,10 +128,10 @@ export interface ApprovalRequest {
 }
 
 export const APPROVAL_REASON_LABEL: Record<ApprovalRequest['reasons'][number], string> = {
-  PERMISSION: 'Yetki',
-  LIMIT: 'Rol limiti',
-  RULE: 'İşletme kuralı',
-  ROLE: 'Rol kısıtı',
+  PERMISSION: tx('Yetki'),
+  LIMIT: tx('Rol limiti'),
+  RULE: tx('İşletme kuralı'),
+  ROLE: tx('Rol kısıtı'),
 };
 
 // ---- Taslak kalem ----
@@ -221,7 +222,7 @@ export function ticketDiscountBase(ticket: Pick<Ticket, 'lines' | 'promoTotal'>)
 }
 
 /** "%10", "%12,5" (on binde değerden). */
-export const percentText = (bp: number) => `%${(bp / 100).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`;
+export const percentText = (bp: number) => `%${(bp / 100).toLocaleString(currentLocale(), { maximumFractionDigits: 2 })}`;
 
 /** İndirim etiketi: "-%10", "-₺15,00". */
 export function discountLabel(d: { type: DiscountType | string; value: number }): string {
@@ -241,7 +242,7 @@ export function serviceChargeText(p: { serviceChargeType: string; serviceChargeV
   const type = 'type' in p ? p.type : p.serviceChargeType;
   const value = 'value' in p ? p.value : p.serviceChargeValue;
   if (type === 'PERCENT') return percentText(value);
-  if (type === 'PER_GUEST') return `kişi başı ${fmtMoney(value)}`;
+  if (type === 'PER_GUEST') return translate('kişi başı {tutar}', { tutar: fmtMoney(value) });
   if (type === 'FIXED') return `${fmtMoney(value)} sabit`;
   return '';
 }
@@ -275,18 +276,18 @@ export const ACTION_CAN: Record<Exclude<ApprovalAction, 'PAYMENT_DELETE' | 'PAYM
  */
 export function approvalHint(ops: TerminalOps | null | undefined, action: keyof typeof ACTION_CAN, amount = 0, percent?: number): string | null {
   if (!ops) return null;
-  if (!ops.can[ACTION_CAN[action]]) return 'Yetkiniz yok: yönetici onayı gerekir.';
+  if (!ops.can[ACTION_CAN[action]]) return translate('Yetkiniz yok: yönetici onayı gerekir.');
   // Onaycı kendi işleminde kural ve limitlerden muaftır.
   if (ops.can.approve) return null;
   const rule = ops.rules.find((r) => r.action === action);
-  if (rule && amount > 0 && amount >= rule.threshold) return rule.threshold > 0 ? `${fmtMoney(rule.threshold)} ve üstü yönetici onayı ister.` : 'Bu işlem her zaman yönetici onayı ister.';
+  if (rule && amount > 0 && amount >= rule.threshold) return rule.threshold > 0 ? translate('{tutar} ve üstü yönetici onayı ister.', { tutar: fmtMoney(rule.threshold) }) : translate('Bu işlem her zaman yönetici onayı ister.');
   const l = ops.limit;
   if (l && action === 'DISCOUNT') {
-    if (l.maxDiscountPercent !== null && percent !== undefined && percent > l.maxDiscountPercent) return `Rol limitiniz en çok %${l.maxDiscountPercent}: yönetici onayı gerekir.`;
-    if (l.maxDiscountAmount !== null && amount > l.maxDiscountAmount) return `Rol limitiniz en çok ${fmtMoney(l.maxDiscountAmount)}: yönetici onayı gerekir.`;
+    if (l.maxDiscountPercent !== null && percent !== undefined && percent > l.maxDiscountPercent) return translate('Rol limitiniz en çok %{maxDiscountPercent}: yönetici onayı gerekir.', { maxDiscountPercent: l.maxDiscountPercent });
+    if (l.maxDiscountAmount !== null && amount > l.maxDiscountAmount) return translate('Rol limitiniz en çok {tutar}: yönetici onayı gerekir.', { tutar: fmtMoney(l.maxDiscountAmount) });
   }
   if (l && action === 'PRICE_DROP' && l.maxPriceDropPercent !== null && percent !== undefined && percent > l.maxPriceDropPercent) {
-    return `Fiyat en çok %${l.maxPriceDropPercent} düşürülebilir: yönetici onayı gerekir.`;
+    return translate('Fiyat en çok %{maxPriceDropPercent} düşürülebilir: yönetici onayı gerekir.', { maxPriceDropPercent: l.maxPriceDropPercent });
   }
   return null;
 }
@@ -303,7 +304,7 @@ export function approvalRequest(err: unknown): ApprovalRequest | null {
   const d = detailsOf(err);
   return {
     action: (d.action as ApprovalAction) ?? 'DISCOUNT',
-    actionLabel: typeof d.actionLabel === 'string' ? d.actionLabel : 'Bu işlem',
+    actionLabel: typeof d.actionLabel === 'string' ? d.actionLabel : translate('Bu işlem'),
     amount: typeof d.amount === 'number' ? d.amount : 0,
     reasons: Array.isArray(d.reasons) ? (d.reasons as ApprovalRequest['reasons']) : [],
     details: Array.isArray(d.details) ? (d.details as string[]).filter((x) => typeof x === 'string') : [],
@@ -330,82 +331,84 @@ export function conflictTickets(err: unknown): { id: string; number: number; tot
 export const isNetworkError = (err: unknown) => (err instanceof ApiError ? err.status === 0 : err instanceof TypeError);
 
 const FIXED: Record<string, string> = {
-  POS_APPROVER_INVALID: 'Seçilen kişi bu işlemi onaylayamaz. Başka bir yönetici seçin.',
-  POS_APPROVER_SELF: 'Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.',
-  POS_REASON_REQUIRED: 'Sebep seçin.',
-  POS_REASON_INVALID: 'Seçilen sebep artık listede yok; sebep listesi güncellendi, yeniden seçin.',
-  POS_LINE_SENT: 'Bu kalem kayda geçti; çıkarmak için iptal ya da zayi seçin.',
-  POS_PRICE_REQUIRED: 'Açık fiyatlı ürün: satış fiyatını girin.',
-  POS_TARGET_AMBIGUOUS: 'Hedef masada birden çok adisyon var; adisyonu seçin.',
-  POS_MERGE_DISCOUNT: 'Bu adisyonda indirim var. Birleştirmeden önce indirimi kaldırın; birleşen adisyonda hedefin indirimi geçerli olur.',
-  POS_UNDO_STALE: 'Birleştirmeden sonra ürünler taşındığı için geri alınamıyor.',
-  POS_UNDO_INVALID: 'Bu birleştirme zaten geri alınmış.',
-  POS_TICKET_PAID: 'Ödemesi alınmış adisyon iptal edilemez ya da birleştirilemez; iade ile geri alınır.',
-  TICKET_CLOSED: 'Adisyon kapanmış (ödendi, iptal edildi ya da birleştirildi). Güncel hali yüklendi.',
-  TICKET_VERSION: 'Adisyon başka bir terminalde değişti; güncel hali yüklendi. İşlemi yeniden deneyin.',
-  POS_DISCOUNT_DEFINED_ONLY: 'Yalnız tanımlı indirimler uygulanabilir.',
-  POS_DISCOUNT_INVALID: 'İndirim tutarı geçersiz.',
-  POS_DISCOUNT_NOT_FOUND: 'İndirim türü bulunamadı; liste güncellendi.',
-  POS_LINE_TREAT: 'İkram edilen kaleme indirim yapılamaz; önce ikramı kaldırın.',
-  POS_ALREADY_TREAT: 'Bu kalem zaten ikram.',
-  POS_NOT_TREAT: 'Bu kalem ikram değil.',
-  POS_TREAT_NOT_ALLOWED: 'İkramı kaldırma yetkiniz yok.',
-  POS_PRICE_SAME: 'Yeni fiyat eskisiyle aynı.',
-  POS_PRICE_SET: 'Menü ürününün fiyatı değiştirilemez; bileşenlerin fiyatı menüden gelir.',
-  POS_SERVICE_CHARGE_OFF: 'İşletmede servis ücreti tanımlı değil.',
-  POS_NO_SERVICE_CHARGE: 'Adisyonda servis ücreti yok.',
-  POS_NO_DISCOUNT: 'Kaldırılacak indirim yok.',
-  POS_TABLE_SAME: 'Adisyon zaten bu masada.',
-  POS_TABLE_SALES_OFF: 'Bu terminalde masalı satış kapalı.',
-  POS_TABLE_NOT_FOUND: 'Masa bulunamadı; masa planı güncellendi.',
-  POS_TARGET_SAME: 'Hedef aynı adisyon.',
-  POS_QUANTITY_INVALID: 'Adet geçersiz.',
-  POS_LINE_NOT_FOUND: 'Kalem bulunamadı; adisyon güncellendi.',
-  POS_LINE_CHILD: 'Seçenek satırı ayrıca değiştirilemez; kalemi seçin.',
+  POS_APPROVER_INVALID: tx('Seçilen kişi bu işlemi onaylayamaz. Başka bir yönetici seçin.'),
+  POS_APPROVER_SELF: tx('Kendi işleminizi onaylayamazsınız; başka bir yetkili PIN girmeli.'),
+  POS_REASON_REQUIRED: tx('Sebep seçin.'),
+  POS_REASON_INVALID: tx('Seçilen sebep artık listede yok; sebep listesi güncellendi, yeniden seçin.'),
+  POS_LINE_SENT: tx('Bu kalem kayda geçti; çıkarmak için iptal ya da zayi seçin.'),
+  POS_PRICE_REQUIRED: tx('Açık fiyatlı ürün: satış fiyatını girin.'),
+  POS_TARGET_AMBIGUOUS: tx('Hedef masada birden çok adisyon var; adisyonu seçin.'),
+  POS_MERGE_DISCOUNT: tx('Bu adisyonda indirim var. Birleştirmeden önce indirimi kaldırın; birleşen adisyonda hedefin indirimi geçerli olur.'),
+  POS_UNDO_STALE: tx('Birleştirmeden sonra ürünler taşındığı için geri alınamıyor.'),
+  POS_UNDO_INVALID: tx('Bu birleştirme zaten geri alınmış.'),
+  POS_TICKET_PAID: tx('Ödemesi alınmış adisyon iptal edilemez ya da birleştirilemez; iade ile geri alınır.'),
+  TICKET_CLOSED: tx('Adisyon kapanmış (ödendi, iptal edildi ya da birleştirildi). Güncel hali yüklendi.'),
+  TICKET_VERSION: tx('Adisyon başka bir terminalde değişti; güncel hali yüklendi. İşlemi yeniden deneyin.'),
+  POS_DISCOUNT_DEFINED_ONLY: tx('Yalnız tanımlı indirimler uygulanabilir.'),
+  POS_DISCOUNT_INVALID: tx('İndirim tutarı geçersiz.'),
+  POS_DISCOUNT_NOT_FOUND: tx('İndirim türü bulunamadı; liste güncellendi.'),
+  POS_LINE_TREAT: tx('İkram edilen kaleme indirim yapılamaz; önce ikramı kaldırın.'),
+  POS_ALREADY_TREAT: tx('Bu kalem zaten ikram.'),
+  POS_NOT_TREAT: tx('Bu kalem ikram değil.'),
+  POS_TREAT_NOT_ALLOWED: tx('İkramı kaldırma yetkiniz yok.'),
+  POS_PRICE_SAME: tx('Yeni fiyat eskisiyle aynı.'),
+  POS_PRICE_SET: tx('Menü ürününün fiyatı değiştirilemez; bileşenlerin fiyatı menüden gelir.'),
+  POS_SERVICE_CHARGE_OFF: tx('İşletmede servis ücreti tanımlı değil.'),
+  POS_NO_SERVICE_CHARGE: tx('Adisyonda servis ücreti yok.'),
+  POS_NO_DISCOUNT: tx('Kaldırılacak indirim yok.'),
+  POS_TABLE_SAME: tx('Adisyon zaten bu masada.'),
+  POS_TABLE_SALES_OFF: tx('Bu terminalde masalı satış kapalı.'),
+  POS_TABLE_NOT_FOUND: tx('Masa bulunamadı; masa planı güncellendi.'),
+  POS_TARGET_SAME: tx('Hedef aynı adisyon.'),
+  POS_QUANTITY_INVALID: tx('Adet geçersiz.'),
+  POS_LINE_NOT_FOUND: tx('Kalem bulunamadı; adisyon güncellendi.'),
+  POS_LINE_CHILD: tx('Seçenek satırı ayrıca değiştirilemez; kalemi seçin.'),
   // ---- POS-4b ----
-  POS_NO_APPROVER: 'Bu işlem yönetici onayı istiyor, ancak bu şubede onay verebilecek kimse yok (satış ekranı PIN\'i ve onay yetkisi olan). Yöneticinize başvurun.',
-  POS_PROMO_NOT_FOUND: 'Promosyon bulunamadı; liste güncellendi.',
-  POS_PROMO_NOT_MANUAL: 'Bu promosyon otomatik uygulanır; seçmeye gerek yok.',
-  POS_PROMO_ALREADY_SELECTED: 'Bu promosyon adisyonda zaten seçili.',
-  POS_PROMO_NOT_SELECTED: 'Bu promosyon adisyonda seçili değil.',
-  POS_UNDO_NOT_YOURS: 'Yalnız işlemi yapan kişi geri alabilir.',
-  POS_GUEST_COUNT_REQUIRED: 'Kişi başı servis ücreti için kişi sayısını girin.',
-  POS_DISCOUNT_INACTIVE: 'Bu indirim türü pasif; liste güncellendi.',
-  POS_DISCOUNT_ROLE: 'Bu indirim türünü rolünüz kullanamaz; bu türe yetkili biri uygulamalı.',
-  POS_PRICE_INCREASE_NOT_ALLOWED: 'Fiyat artırma yetkiniz yok.',
+  POS_NO_APPROVER: tx('Bu işlem yönetici onayı istiyor, ancak bu şubede onay verebilecek kimse yok (satış ekranı PIN\'i ve onay yetkisi olan). Yöneticinize başvurun.'),
+  POS_PROMO_NOT_FOUND: tx('Promosyon bulunamadı; liste güncellendi.'),
+  POS_PROMO_NOT_MANUAL: tx('Bu promosyon otomatik uygulanır; seçmeye gerek yok.'),
+  POS_PROMO_ALREADY_SELECTED: tx('Bu promosyon adisyonda zaten seçili.'),
+  POS_PROMO_NOT_SELECTED: tx('Bu promosyon adisyonda seçili değil.'),
+  POS_UNDO_NOT_YOURS: tx('Yalnız işlemi yapan kişi geri alabilir.'),
+  POS_GUEST_COUNT_REQUIRED: tx('Kişi başı servis ücreti için kişi sayısını girin.'),
+  POS_DISCOUNT_INACTIVE: tx('Bu indirim türü pasif; liste güncellendi.'),
+  POS_DISCOUNT_ROLE: tx('Bu indirim türünü rolünüz kullanamaz; bu türe yetkili biri uygulamalı.'),
+  POS_PRICE_INCREASE_NOT_ALLOWED: tx('Fiyat artırma yetkiniz yok.'),
 };
 
 /** POS-4b: 400 POS_COUPON_INVALID / POS_PROMO_UNAVAILABLE `reason` → Türkçe. */
 export const COUPON_REASON_TEXT: Record<string, string> = {
-  NOT_FOUND: 'Bu kodla bir kupon yok. Kodu kontrol edin.',
-  CODE_REQUIRED: 'Bu kampanya kupon koduyla uygulanır; kodu girin.',
-  ARCHIVED: 'Kupon artık geçerli değil.',
-  INACTIVE: 'Kupon şu an kapalı.',
-  EXPIRED: 'Kuponun süresi dolmuş.',
-  NOT_STARTED: 'Kupon henüz başlamadı.',
-  WRONG_BRANCH: 'Kupon bu şubede geçerli değil.',
-  LIMIT_REACHED: 'Kuponun kullanım sınırı doldu.',
+  NOT_FOUND: tx('Bu kodla bir kupon yok. Kodu kontrol edin.'),
+  CODE_REQUIRED: tx('Bu kampanya kupon koduyla uygulanır; kodu girin.'),
+  ARCHIVED: tx('Kupon artık geçerli değil.'),
+  INACTIVE: tx('Kupon şu an kapalı.'),
+  EXPIRED: tx('Kuponun süresi dolmuş.'),
+  NOT_STARTED: tx('Kupon henüz başlamadı.'),
+  WRONG_BRANCH: tx('Kupon bu şubede geçerli değil.'),
+  LIMIT_REACHED: tx('Kuponun kullanım sınırı doldu.'),
 };
 
 /** POS-4 işlem hatasının Türkçe metni (koddan; bilinmiyorsa sunucunun mesajı). */
 export function opsErrorText(err: unknown): string {
-  if (isNetworkError(err)) return 'Bağlantı yok: işlem gönderilemedi. Bağlantı gelince yeniden deneyin.';
-  if (!(err instanceof ApiError)) return 'Bir sorun oluştu. Lütfen tekrar deneyin.';
+  if (isNetworkError(err)) return translate('Bağlantı yok: işlem gönderilemedi. Bağlantı gelince yeniden deneyin.');
+  if (!(err instanceof ApiError)) return translate('Bir sorun oluştu. Lütfen tekrar deneyin.');
   const d = detailsOf(err);
   switch (err.code) {
     case 'POS_APPROVAL_REQUIRED':
-      return `${typeof d.actionLabel === 'string' ? d.actionLabel : 'Bu işlem'} için yönetici onayı gerekli.`;
+      return typeof d.actionLabel === 'string' ? translate('{islem} için yönetici onayı gerekli.', { islem: d.actionLabel }) : translate('Bu işlem için yönetici onayı gerekli.');
     case 'POS_APPROVER_PIN_INVALID':
-      return typeof d.attemptsLeft === 'number' ? `Onay PIN'i hatalı. ${d.attemptsLeft} deneme hakkı kaldı.` : "Onay PIN'i hatalı.";
+      return typeof d.attemptsLeft === 'number' ? translate('Onay PIN\'i hatalı. {attemptsLeft} deneme hakkı kaldı.', { attemptsLeft: d.attemptsLeft }) : translate('Onay PIN\'i hatalı.');
     case 'POS_PIN_LOCKED': {
       const until = typeof d.lockedUntil === 'string' ? new Date(d.lockedUntil) : null;
-      const at = until && !Number.isNaN(until.getTime()) ? ` ${until.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}'e kadar` : '';
-      return `Çok fazla hatalı deneme: bu yöneticinin PIN'i${at} kilitli. Başka bir yönetici seçin.`;
+      const at = until && !Number.isNaN(until.getTime()) ? until.toLocaleTimeString(currentLocale(), { hour: '2-digit', minute: '2-digit' }) : '';
+      return at
+        ? translate('Çok fazla hatalı deneme: bu yöneticinin PIN\'i {saat}\'e kadar kilitli. Başka bir yönetici seçin.', { saat: at })
+        : translate('Çok fazla hatalı deneme: bu yöneticinin PIN\'i kilitli. Başka bir yönetici seçin.');
     }
     case 'NOTE_REQUIRED':
-      return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : 'Bu işlemde açıklama zorunlu.';
+      return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : translate('Bu işlemde açıklama zorunlu.');
     case 'POS_UNDO_EXPIRED':
-      return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : 'Geri alma süresi doldu.';
+      return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : translate('Geri alma süresi doldu.');
     case 'POS_UNDO_STALE':
     case 'POS_DISCOUNT_ROLE':
       // Sunucu nedenini söyler (kalem değişti, taşındı, masa doldu…).
@@ -415,8 +418,8 @@ export function opsErrorText(err: unknown): string {
     case 'POS_COUPON_INVALID':
     case 'POS_PROMO_UNAVAILABLE': {
       // Sunucu metni tarih/sayı ayrıntısı taşır ("… 14 Haziran'da bitti"); yoksa nedene göre.
-      const r = typeof d.reason === 'string' ? COUPON_REASON_TEXT[d.reason] : undefined;
-      return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : (r ?? 'Kupon uygulanamadı.');
+      const r = typeof d.reason === 'string' && COUPON_REASON_TEXT[d.reason] ? translate(COUPON_REASON_TEXT[d.reason]) : undefined;
+      return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : (r ?? translate('Kupon uygulanamadı.'));
     }
     case 'TABLE_OCCUPIED':
     case 'TICKET_LOCKED':
@@ -426,7 +429,7 @@ export function opsErrorText(err: unknown): string {
       return err.message;
   }
   if (err.code && FIXED[err.code]) return FIXED[err.code];
-  return err.message || 'Bir sorun oluştu. Lütfen tekrar deneyin.';
+  return err.message || translate('Bir sorun oluştu. Lütfen tekrar deneyin.');
 }
 
 // ---- Komut ve işlem adları ----

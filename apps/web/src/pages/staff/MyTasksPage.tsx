@@ -13,11 +13,12 @@ import { useAccountMutation, useTasks } from '../../lib/queries';
 import { StaffShell } from './StaffShell';
 import { completionGap, dueText, sortByUrgency, taskCounts, urgencyOf } from './myTaskInsights';
 import { TaskPhotos } from './TaskPhotos';
+import { t as translate } from '../../i18n';
 
 /** 1 ile 5 arası puanı yıldızla gösterir. */
 export function Stars({ rating, size = 'small' }: { rating: number; size?: 'small' | 'medium' }) {
   return (
-    <Box component="span" role="img" aria-label={`5 üzerinden ${rating} puan`} sx={{ display: 'inline-flex', color: 'warning.main', verticalAlign: 'middle' }}>
+    <Box component="span" role="img" aria-label={translate('5 üzerinden {rating} puan', { rating })} sx={{ display: 'inline-flex', color: 'warning.main', verticalAlign: 'middle' }}>
       {[1, 2, 3, 4, 5].map((n) => (n <= rating ? <StarIcon key={n} fontSize={size} /> : <StarBorderIcon key={n} fontSize={size} />))}
     </Box>
   );
@@ -25,8 +26,8 @@ export function Stars({ rating, size = 'small' }: { rating: number; size?: 'smal
 
 /** Kimin göreceğini anlatan kısa metin. Eski sunucu yanıtında hedef türü yoktur. */
 export function targetText(task: Pick<Task, 'targetKind' | 'roleNames' | 'assigneeName'>): string {
-  if (task.targetKind === 'ROLE') return task.roleNames?.length ? `rol: ${task.roleNames.join(', ')}` : 'rol tabanlı';
-  return task.assigneeName ?? 'şubedeki herkes';
+  if (task.targetKind === 'ROLE') return task.roleNames?.length ? `rol: ${task.roleNames.join(', ')}` : translate('rol tabanlı');
+  return task.assigneeName ?? translate('şubedeki herkes');
 }
 
 /** Kontrol listesi satırı: işaret, (istenirse) fotoğraf ve not. */
@@ -56,10 +57,10 @@ function ChecklistRow({ task, item, index }: { task: Task; item: ChecklistItem; 
           }
           label={item.text}
         />
-        {item.photoRequired && open && <Chip size="small" variant="outlined" color={needsPhoto ? 'warning' : 'default'} label={needsPhoto ? 'Fotoğraf gerekli' : 'Fotoğraflı'} />}
+        {item.photoRequired && open && <Chip size="small" variant="outlined" color={needsPhoto ? 'warning' : 'default'} label={needsPhoto ? translate('Fotoğraf gerekli') : translate('Fotoğraflı')} />}
         {editable && (
-          <Tooltip title={item.note ? 'Notu düzenle' : 'Not ekle'}>
-            <IconButton size="small" aria-label={`${item.text} not ${item.note ? 'düzenle' : 'ekle'}`} onClick={() => setNoteOpen((v) => !v)}>
+          <Tooltip title={item.note ? translate('Notu düzenle') : translate('Not ekle')}>
+            <IconButton size="small" aria-label={translate('{text} not {deger}', { text: item.text, deger: item.note ? 'düzenle' : 'ekle' })} onClick={() => setNoteOpen((v) => !v)}>
               <NotesIcon fontSize="small" color={item.note ? 'primary' : 'inherit'} />
             </IconButton>
           </Tooltip>
@@ -68,7 +69,7 @@ function ChecklistRow({ task, item, index }: { task: Task; item: ChecklistItem; 
       <Box sx={{ pl: 4 }}>
         {item.note && !noteOpen && (
           <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
-            Not: {item.note}
+            {translate('Not:')}{' '}{item.note}
           </Typography>
         )}
         {noteOpen && (
@@ -77,13 +78,13 @@ function ChecklistRow({ task, item, index }: { task: Task; item: ChecklistItem; 
               size="small"
               fullWidth
               multiline
-              label={`${item.text} notu`}
+              label={translate('{text} notu', { text: item.text })}
               value={note}
               onChange={(e) => setNote(e.target.value)}
               slotProps={{ htmlInput: { maxLength: 500 } }}
             />
             <Button size="small" variant="outlined" disabled={save.isPending} onClick={() => save.mutate({ note: note.trim() || null }, { onSuccess: () => setNoteOpen(false) })}>
-              Kaydet
+              {translate('Kaydet')}
             </Button>
           </Stack>
         )}
@@ -118,17 +119,17 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
           <Typography fontWeight={700} sx={{ textDecoration: done ? 'line-through' : 'none', flex: 1 }}>
             {task.title}
           </Typography>
-          {task.urgent && !done && <Chip size="small" color="error" label="Acil" />}
-          {done && <Chip size="small" color="success" label="Tamamlandı" />}
-          {overdue && <Chip size="small" color="error" variant={task.urgent ? 'outlined' : 'filled'} label="Gecikti" />}
-          {task.photoRequired && !done && <Chip size="small" color={needsPhoto ? 'warning' : 'default'} variant="outlined" label="Fotoğraf gerekli" />}
-          {task.noteRequired && !done && <Chip size="small" variant="outlined" label="Açıklama gerekli" />}
-          {task.recurrenceLabel && <Chip size="small" variant="outlined" label={`Tekrarlı · ${task.recurrenceLabel}`} />}
+          {task.urgent && !done && <Chip size="small" color="error" label={translate('Acil')} />}
+          {done && <Chip size="small" color="success" label={translate('Tamamlandı')} />}
+          {overdue && <Chip size="small" color="error" variant={task.urgent ? 'outlined' : 'filled'} label={translate('Gecikti')} />}
+          {task.photoRequired && !done && <Chip size="small" color={needsPhoto ? 'warning' : 'default'} variant="outlined" label={translate('Fotoğraf gerekli')} />}
+          {task.noteRequired && !done && <Chip size="small" variant="outlined" label={translate('Açıklama gerekli')} />}
+          {task.recurrenceLabel && <Chip size="small" variant="outlined" label={translate('Tekrarlı · {recurrenceLabel}', { recurrenceLabel: task.recurrenceLabel })} />}
           {actions}
         </Stack>
         <Typography variant="body2" color="text.secondary">
           {task.branchName}
-          {task.dueAt && ` · son: ${fmtDateTime(task.dueAt)}`}
+          {task.dueAt && ` · ${translate('son: {zaman}', { zaman: fmtDateTime(task.dueAt) })}`}
           {task.dueAt && !done && (
             <Typography component="span" variant="body2" color={overdue ? 'error.main' : urgencyOf(task) === 'today' ? 'warning.main' : 'text.secondary'} fontWeight={600}>
               {` (${dueText(task.dueAt)})`}
@@ -140,10 +141,10 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
         {task.checklist.length > 0 && !done && (
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}>
             <Box sx={{ flex: 1 }}>
-              <Meter value={doneItems} max={task.checklist.length} label={`${task.title} kontrol listesi`} height={6} />
+              <Meter value={doneItems} max={task.checklist.length} label={translate('{title} kontrol listesi', { title: task.title })} height={6} />
             </Box>
             <Typography variant="caption" color="text.secondary">
-              Kontrol listesi: {doneItems} / {task.checklist.length}
+              {translate('Kontrol listesi:')}{' '}{doneItems} / {task.checklist.length}
             </Typography>
           </Stack>
         )}
@@ -158,7 +159,7 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
         {done && task.completionNote && (
           <Typography variant="body2" sx={{ mt: 1, whiteSpace: 'pre-line' }}>
             <Typography component="span" variant="body2" color="text.secondary">
-              Açıklama:{' '}
+              {translate('Açıklama:')}{' '}
             </Typography>
             {task.completionNote}
           </Typography>
@@ -173,11 +174,11 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
                 multiline
                 minRows={task.noteRequired ? 2 : 1}
                 required={!!task.noteRequired}
-                label={task.noteRequired ? 'Açıklama (zorunlu)' : 'Açıklama (isteğe bağlı)'}
-                placeholder={task.noteRequired ? 'Ne yaptığınızı kısaca yazın' : undefined}
+                label={task.noteRequired ? translate('Açıklama (zorunlu)') : translate('Açıklama (isteğe bağlı)')}
+                placeholder={task.noteRequired ? translate('Ne yaptığınızı kısaca yazın') : undefined}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                slotProps={{ htmlInput: { maxLength: 1000, 'aria-label': `${task.title} açıklaması` } }}
+                slotProps={{ htmlInput: { maxLength: 1000, 'aria-label': translate('{title} açıklaması', { title: task.title }) } }}
                 sx={{ mb: 1 }}
               />
             )}
@@ -189,7 +190,7 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
             {done ? (
               canReopen && (
                 <Button size="small" onClick={() => complete.mutate({ done: false })} disabled={complete.isPending}>
-                  Yeniden aç
+                  {translate('Yeniden aç')}
                 </Button>
               )
             ) : (
@@ -199,7 +200,7 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
                 onClick={() => complete.mutate(note.trim() ? { done: true, note: note.trim() } : { done: true })}
                 disabled={complete.isPending || !!gap}
               >
-                Tamamladım
+                {translate('Tamamladım')}
               </Button>
             )}
           </Box>
@@ -210,14 +211,14 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
           </Typography>
         )}
         {done && task.review && (
-          <Box role="group" aria-label={`${task.title} değerlendirmesi`} sx={{ mt: 1, p: 1.25, borderRadius: 1, bgcolor: 'action.hover' }}>
+          <Box role="group" aria-label={translate('{title} değerlendirmesi', { title: task.title })} sx={{ mt: 1, p: 1.25, borderRadius: 1, bgcolor: 'action.hover' }}>
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
               <Stars rating={task.review.rating} />
               <Typography variant="body2" fontWeight={600}>
                 {task.review.rating} / 5
               </Typography>
               <Typography variant="caption" color="text.secondary">
-                {task.review.reviewedByName ?? 'Yönetici'} değerlendirdi{task.review.reviewedAt && ` · ${fmtDateTime(task.review.reviewedAt)}`}
+                {translate('{kisi} değerlendirdi', { kisi: task.review.reviewedByName ?? translate('Yönetici') })}{task.review.reviewedAt && ` · ${fmtDateTime(task.review.reviewedAt)}`}
               </Typography>
             </Stack>
             {task.review.comment && (
@@ -229,7 +230,7 @@ export function TaskCard({ task, actions }: { task: Task; actions?: React.ReactN
         )}
         {done && !task.review && task.reviewPending && task.completedByMe && (
           <Typography variant="caption" color="text.secondary" component="p">
-            Yönetici değerlendirmesi bekleniyor.
+            {translate('Yönetici değerlendirmesi bekleniyor.')}
           </Typography>
         )}
       </CardContent>
@@ -244,34 +245,34 @@ export function MyTasksPage() {
   const counts = taskCounts(tasks.data ?? []);
   const urgent = open.filter((t) => t.urgent).length;
   return (
-    <StaffShell title="Görevlerim">
+    <StaffShell title={translate('Görevlerim')}>
       <ErrorAlert error={tasks.error} />
       {tasks.isPending ? (
         <Loading />
       ) : open.length === 0 && done.length === 0 ? (
-        <EmptyState title="Açık görev yok" text="Size, rolünüze ya da şubenize görev verilince burada görünür." />
+        <EmptyState title={translate('Açık görev yok')} text={translate('Size, rolünüze ya da şubenize görev verilince burada görünür.')} />
       ) : (
         <Stack spacing={1.5}>
           {open.length > 0 && (
-            <Typography aria-label="Görev özeti" component="p" fontWeight={600}>
+            <Typography aria-label={translate('Görev özeti')} component="p" fontWeight={600}>
               {[
-                `${counts.open} açık görev`,
+                translate('{open} açık görev', { open: counts.open }),
                 urgent && `${urgent} acil`,
-                counts.overdue && `${counts.overdue} gecikmiş`,
-                counts.today && `${counts.today} bugün bitmeli`,
-                counts.doneToday && `bugün ${counts.doneToday} tamamlandı`,
+                counts.overdue && translate('{overdue} gecikmiş', { overdue: counts.overdue }),
+                counts.today && translate('{today} bugün bitmeli', { today: counts.today }),
+                counts.doneToday && translate('bugün {doneToday} tamamlandı', { doneToday: counts.doneToday }),
               ]
                 .filter(Boolean)
                 .join(' · ')}
             </Typography>
           )}
-          {open.length === 0 && <Typography color="text.secondary">Açık görev kalmadı.</Typography>}
+          {open.length === 0 && <Typography color="text.secondary">{translate('Açık görev kalmadı.')}</Typography>}
           {open.map((t) => (
             <TaskCard key={t.id} task={t} />
           ))}
           {done.length > 0 && (
             <Typography variant="subtitle1" fontWeight={700} sx={{ pt: 1 }}>
-              Son tamamlananlar
+              {translate('Son tamamlananlar')}
             </Typography>
           )}
           {done.map((t) => (

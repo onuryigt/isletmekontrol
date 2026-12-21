@@ -48,6 +48,7 @@ import { OfflineBanner } from '../../components/OfflineBanner';
 import { touchTargetsSx } from '../../design/touch';
 import { MySurveyCard } from './MySurveyPage';
 import { MyTargetCard } from './MyTargetCard';
+import { t as translate, tx } from '../../i18n';
 
 interface StaffCard {
   key: string;
@@ -63,26 +64,26 @@ interface StaffCard {
 
 /** Personelin ana ekranındaki kartlar. Her kart, kişinin rolünde ilgili izin varsa görünür. */
 export const STAFF_CARDS: StaffCard[] = [
-  { key: 'attendance', title: 'Giriş - çıkış', text: 'İşe başlarken ve çıkarken dokunun.', icon: <AccessTimeIcon />, permission: 'ATTENDANCE_SELF', to: '/m/giris-cikis' },
-  { key: 'shift', title: 'Vardiyam', text: 'Bu haftaki çalışma saatleriniz.', icon: <CalendarMonthIcon />, permission: 'SHIFT_VIEW', to: '/m/vardiya' },
-  { key: 'openShifts', title: 'Açık vardiyalar', text: 'Boş vardiyalara başvurun.', icon: <EventAvailableIcon />, permission: 'SHIFT_VIEW', to: '/m/acik-vardiyalar' },
-  { key: 'availability', title: 'Müsaitliğim', text: 'Hangi gün ve saatlerde çalışabileceğinizi bildirin.', icon: <EventBusyIcon />, permission: 'SHIFT_VIEW', to: '/m/musaitlik' },
-  { key: 'tasks', title: 'Görevlerim', text: 'Size verilen işler ve kontrol listeleri.', icon: <AssignmentIcon />, permission: 'TASK_VIEW', to: '/m/gorevler' },
-  { key: 'leave', title: 'İzin talebi', text: 'Yıllık izin veya mazeret izni isteyin.', icon: <BeachAccessIcon />, permission: 'LEAVE_REQUEST', to: '/m/izin' },
-  { key: 'count', title: 'Gün sonu sayım', text: 'Kasayı ve ürünleri sayıp girin.', icon: <FactCheckIcon />, permission: 'COUNT_SUBMIT', to: '/m/sayim' },
+  { key: 'attendance', title: tx('Giriş - çıkış'), text: tx('İşe başlarken ve çıkarken dokunun.'), icon: <AccessTimeIcon />, permission: 'ATTENDANCE_SELF', to: '/m/giris-cikis' },
+  { key: 'shift', title: tx('Vardiyam'), text: tx('Bu haftaki çalışma saatleriniz.'), icon: <CalendarMonthIcon />, permission: 'SHIFT_VIEW', to: '/m/vardiya' },
+  { key: 'openShifts', title: tx('Açık vardiyalar'), text: tx('Boş vardiyalara başvurun.'), icon: <EventAvailableIcon />, permission: 'SHIFT_VIEW', to: '/m/acik-vardiyalar' },
+  { key: 'availability', title: tx('Müsaitliğim'), text: tx('Hangi gün ve saatlerde çalışabileceğinizi bildirin.'), icon: <EventBusyIcon />, permission: 'SHIFT_VIEW', to: '/m/musaitlik' },
+  { key: 'tasks', title: tx('Görevlerim'), text: tx('Size verilen işler ve kontrol listeleri.'), icon: <AssignmentIcon />, permission: 'TASK_VIEW', to: '/m/gorevler' },
+  { key: 'leave', title: tx('İzin talebi'), text: tx('Yıllık izin veya mazeret izni isteyin.'), icon: <BeachAccessIcon />, permission: 'LEAVE_REQUEST', to: '/m/izin' },
+  { key: 'count', title: tx('Gün sonu sayım'), text: tx('Kasayı ve ürünleri sayıp girin.'), icon: <FactCheckIcon />, permission: 'COUNT_SUBMIT', to: '/m/sayim' },
   // Kapanış formu panelde açılır; dar ekranda tam ekran çalışır (47. aşama).
-  { key: 'closing', title: 'Kasa kapanışı', text: 'Gün sonunda kasayı sayıp kapanışı gönderin.', icon: <PointOfSaleIcon />, permission: 'CASH_CLOSE_SUBMIT', to: '/panel/finans/kasa-kapanisi' },
+  { key: 'closing', title: tx('Kasa kapanışı'), text: tx('Gün sonunda kasayı sayıp kapanışı gönderin.'), icon: <PointOfSaleIcon />, permission: 'CASH_CLOSE_SUBMIT', to: '/panel/finans/kasa-kapanisi' },
   // Onay kutusu panelde açılır; dar ekranda da çalışır (41. aşama). Mesai, vardiya ya da izin onayı olan görür.
-  { key: 'approvals', title: 'Onay kutusu', text: 'İzin, vardiya, fazla mesai ve gün içi talepleri yanıtlayın.', icon: <InboxIcon />, permission: 'ATTENDANCE_MANAGE', anyOf: ['ATTENDANCE_MANAGE', 'SHIFT_MANAGE', 'LEAVE_APPROVE'], to: '/panel/onaylar' },
+  { key: 'approvals', title: tx('Onay kutusu'), text: tx('İzin, vardiya, fazla mesai ve gün içi talepleri yanıtlayın.'), icon: <InboxIcon />, permission: 'ATTENDANCE_MANAGE', anyOf: ['ATTENDANCE_MANAGE', 'SHIFT_MANAGE', 'LEAVE_APPROVE'], to: '/panel/onaylar' },
   // Zayi kaydı panelde açılır; dar ekranda tam ekran çalışır (49. aşama).
-  { key: 'waste', title: 'Zayi kaydı', text: 'Bozulan ya da dökülen ürünü kaydedin.', icon: <DeleteSweepIcon />, permission: 'STOCK_WASTE', to: '/panel/stok/zayi' },
-  { key: 'inspections', title: 'Denetimlerim', text: 'Şube denetimini telefondan yapın: yanıt, not ve fotoğraf.', icon: <ChecklistRtlIcon />, permission: 'INSPECTION_PERFORM', to: '/m/denetimler' },
+  { key: 'waste', title: tx('Zayi kaydı'), text: tx('Bozulan ya da dökülen ürünü kaydedin.'), icon: <DeleteSweepIcon />, permission: 'STOCK_WASTE', to: '/panel/stok/zayi' },
+  { key: 'inspections', title: tx('Denetimlerim'), text: tx('Şube denetimini telefondan yapın: yanıt, not ve fotoğraf.'), icon: <ChecklistRtlIcon />, permission: 'INSPECTION_PERFORM', to: '/m/denetimler' },
   // Envanter sayımı panelde açılır; dar ekranda da çalışır (50. aşama).
-  { key: 'stockCount', title: 'Envanter sayımı', text: 'Depodaki ürünleri sayıp girin.', icon: <InventoryIcon />, permission: 'STOCK_COUNT', to: '/panel/stok/sayim' },
-  { key: 'loyalty', title: 'Sadakat', text: 'Müşteriye puan verin, ödülünü kullandırın.', icon: <LoyaltyIcon />, permission: 'LOYALTY_OPERATE', anyOf: ['LOYALTY_OPERATE', 'LOYALTY_MANAGE'], to: '/m/sadakat' },
-  { key: 'bonus', title: 'Primim', text: 'Hedef ilerlemeniz, priminiz ve puanınız.', icon: <EmojiEventsIcon />, permission: 'BONUS_SELF', to: '/m/prim' },
+  { key: 'stockCount', title: tx('Envanter sayımı'), text: tx('Depodaki ürünleri sayıp girin.'), icon: <InventoryIcon />, permission: 'STOCK_COUNT', to: '/panel/stok/sayim' },
+  { key: 'loyalty', title: tx('Sadakat'), text: tx('Müşteriye puan verin, ödülünü kullandırın.'), icon: <LoyaltyIcon />, permission: 'LOYALTY_OPERATE', anyOf: ['LOYALTY_OPERATE', 'LOYALTY_MANAGE'], to: '/m/sadakat' },
+  { key: 'bonus', title: tx('Primim'), text: tx('Hedef ilerlemeniz, priminiz ve puanınız.'), icon: <EmojiEventsIcon />, permission: 'BONUS_SELF', to: '/m/prim' },
   // POS-5: personel puanıyla ücretsiz ürün (satış ekranı kullanan personel).
-  { key: 'staffPoints', title: 'Puanım', text: 'Kalan puanınız ve puanla alabileceğiniz ürünler.', icon: <StarsIcon />, permission: 'POS_SELL', to: '/m/puanim' },
+  { key: 'staffPoints', title: tx('Puanım'), text: tx('Kalan puanınız ve puanla alabileceğiniz ürünler.'), icon: <StarsIcon />, permission: 'POS_SELL', to: '/m/puanim' },
 ];
 
 export function visibleCards(access: MyAccess | undefined) {
@@ -91,10 +92,10 @@ export function visibleCards(access: MyAccess | undefined) {
 
 function greeting(now = new Date()) {
   const h = now.getHours();
-  if (h < 5) return 'İyi geceler';
-  if (h < 12) return 'Günaydın';
-  if (h < 18) return 'İyi günler';
-  return 'İyi akşamlar';
+  if (h < 5) return translate('İyi geceler');
+  if (h < 12) return translate('Günaydın');
+  if (h < 18) return translate('İyi günler');
+  return translate('İyi akşamlar');
 }
 
 export function StaffHome() {
@@ -151,7 +152,7 @@ export function StaffHome() {
             {accounts.length > 1 && (
               <IconButton
                 color="inherit"
-                aria-label="Hesap değiştir"
+                aria-label={translate('Hesap değiştir')}
                 onClick={() => {
                   selectAccount(null);
                   navigate('/hesaplar');
@@ -162,7 +163,7 @@ export function StaffHome() {
             )}
             <IconButton
               color="inherit"
-              aria-label="Çıkış yap"
+              aria-label={translate('Çıkış yap')}
               onClick={() => {
                 logout();
                 navigate('/giris', { replace: true });
@@ -200,9 +201,9 @@ export function StaffHome() {
                     <DashboardIcon />
                   </IconBox>
                   <Box>
-                    <Typography fontWeight={600}>Yönetim paneli</Typography>
+                    <Typography fontWeight={600}>{translate('Yönetim paneli')}</Typography>
                     <Typography variant="body2" color="text.secondary">
-                      İşletmeler, şubeler ve ekip
+                      {translate('İşletmeler, şubeler ve ekip')}
                     </Typography>
                   </Box>
                 </Stack>
@@ -210,19 +211,19 @@ export function StaffHome() {
             </Card>
           )}
           {announcementCount > 0 && (
-            <Card component="section" aria-label="Duyurular">
+            <Card component="section" aria-label={translate('Duyurular')}>
               <CardActionArea onClick={() => navigate(MY_ANNOUNCEMENTS_PATH)} sx={{ p: 2 }}>
                 <Stack direction="row" spacing={2} alignItems="center">
                   <IconBox>
                     <CampaignIcon />
                   </IconBox>
                   <Box sx={{ flex: 1 }}>
-                    <Typography fontWeight={600}>Duyurular</Typography>
+                    <Typography fontWeight={600}>{translate('Duyurular')}</Typography>
                     <Typography variant="body2" color="text.secondary">
-                      {announcementsUnread > 0 ? `${announcementsUnread} okunmamış duyuru var.` : 'Yöneticinizin gönderdiği duyurular.'}
+                      {announcementsUnread > 0 ? translate('{announcementsUnread} okunmamış duyuru var.', { announcementsUnread }) : translate('Yöneticinizin gönderdiği duyurular.')}
                     </Typography>
                   </Box>
-                  {announcementsUnread > 0 && <StatusBadge status="info" label="Yeni" />}
+                  {announcementsUnread > 0 && <StatusBadge status="info" label={translate('Yeni')} />}
                 </Stack>
               </CardActionArea>
             </Card>
@@ -231,39 +232,39 @@ export function StaffHome() {
           {can(access, 'BONUS_SELF') && <MyTargetCard />}
           <MySurveyCard />
           {trainingCount > 0 && (
-            <Card component="section" aria-label="Eğitimlerim">
+            <Card component="section" aria-label={translate('Eğitimlerim')}>
               <CardActionArea onClick={() => navigate(MY_TRAINING_PATH)} sx={{ p: 2 }}>
                 <Stack direction="row" spacing={2} alignItems="center">
                   <IconBox>
                     <SchoolIcon />
                   </IconBox>
                   <Box sx={{ flex: 1 }}>
-                    <Typography fontWeight={600}>Eğitimlerim</Typography>
+                    <Typography fontWeight={600}>{translate('Eğitimlerim')}</Typography>
                     <Typography variant="body2" color="text.secondary">
-                      {trainingOpen > 0 ? `${trainingOpen} eğitim sizi bekliyor${trainingOverdue ? `, ${trainingOverdue} eğitimin süresi geçti` : ''}.` : 'Tamamladığınız eğitimler ve sertifikalarınız.'}
+                      {trainingOpen > 0 ? (trainingOverdue ? translate('{n} eğitim sizi bekliyor, {gecen} eğitimin süresi geçti.', { n: trainingOpen, gecen: trainingOverdue }) : translate('{n} eğitim sizi bekliyor.', { n: trainingOpen })) : translate('Tamamladığınız eğitimler ve sertifikalarınız.')}
                     </Typography>
                   </Box>
-                  {trainingOpen > 0 && <StatusBadge status={trainingOverdue ? 'critical' : 'behind'} label="Bekliyor" />}
+                  {trainingOpen > 0 && <StatusBadge status={trainingOverdue ? 'critical' : 'behind'} label={translate('Bekliyor')} />}
                 </Stack>
               </CardActionArea>
             </Card>
           )}
           {docCount > 0 && (
-            <Card component="section" aria-label="Belgelerim">
+            <Card component="section" aria-label={translate('Belgelerim')}>
               <CardActionArea onClick={() => navigate('/m/belgelerim')} sx={{ p: 2 }}>
                 <Stack direction="row" spacing={2} alignItems="center">
                   <IconBox>
                     <DescriptionIcon />
                   </IconBox>
                   <Box sx={{ flex: 1 }}>
-                    <Typography fontWeight={600}>Belgelerim</Typography>
+                    <Typography fontWeight={600}>{translate('Belgelerim')}</Typography>
                     <Typography variant="body2" color="text.secondary">
                       {docsPending > 0
-                        ? `${docsPending} belge onayınızı bekliyor${myDocs.data?.overdueCount ? `, ${myDocs.data.overdueCount} belgenin süresi geçti` : ''}.`
-                        : 'Size sunulan sözleşme, yönetmelik ve talimatlar.'}
+                        ? (myDocs.data?.overdueCount ? translate('{n} belge onayınızı bekliyor, {gecen} belgenin süresi geçti.', { n: docsPending, gecen: myDocs.data.overdueCount }) : translate('{n} belge onayınızı bekliyor.', { n: docsPending }))
+                        : translate('Size sunulan sözleşme, yönetmelik ve talimatlar.')}
                     </Typography>
                   </Box>
-                  {docsPending > 0 && <StatusBadge status={myDocs.data?.overdueCount ? 'critical' : 'behind'} label="Onay bekliyor" />}
+                  {docsPending > 0 && <StatusBadge status={myDocs.data?.overdueCount ? 'critical' : 'behind'} label={translate('Onay bekliyor')} />}
                 </Stack>
               </CardActionArea>
             </Card>
@@ -277,65 +278,65 @@ export function StaffHome() {
                     {c.title}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {c.key === 'openShifts' && openCount > 0 ? `${openCount} vardiya başvuruya açık.` : c.text}
+                    {c.key === 'openShifts' && openCount > 0 ? translate('{openCount} vardiya başvuruya açık.', { openCount }) : c.text}
                   </Typography>
                 </CardActionArea>
               </Card>
             ))}
           </Box>
-          <Card component="section" aria-label="Dosyam">
+          <Card component="section" aria-label={translate('Dosyam')}>
             <CardActionArea onClick={() => navigate('/m/dosyam')} sx={{ p: 2 }}>
               <Stack direction="row" spacing={2} alignItems="center">
                 <IconBox>
                   <FolderSharedIcon />
                 </IconBox>
                 <Box>
-                  <Typography fontWeight={600}>Dosyam</Typography>
+                  <Typography fontWeight={600}>{translate('Dosyam')}</Typography>
                   <Typography variant="body2" color="text.secondary">
-                    Özlük bilgileriniz, belgeleriniz ve dosyanızdaki kayıtlar.
+                    {translate('Özlük bilgileriniz, belgeleriniz ve dosyanızdaki kayıtlar.')}
                   </Typography>
                 </Box>
               </Stack>
             </CardActionArea>
           </Card>
-          <Card component="section" aria-label="Haftalık özetim">
+          <Card component="section" aria-label={translate('Haftalık özetim')}>
             <CardActionArea onClick={() => navigate('/m/haftalik-ozet')} sx={{ p: 2 }}>
               <Stack direction="row" spacing={2} alignItems="center">
                 <IconBox>
                   <InsightsIcon />
                 </IconBox>
                 <Box>
-                  <Typography fontWeight={600}>Haftalık özetim</Typography>
+                  <Typography fontWeight={600}>{translate('Haftalık özetim')}</Typography>
                   <Typography variant="body2" color="text.secondary">
-                    Geçen hafta çalıştığınız saatler, vardiyalar ve görevler.
+                    {translate('Geçen hafta çalıştığınız saatler, vardiyalar ve görevler.')}
                   </Typography>
                 </Box>
               </Stack>
             </CardActionArea>
           </Card>
-          <Card component="section" aria-label="Profilim">
+          <Card component="section" aria-label={translate('Profilim')}>
             <CardActionArea onClick={() => navigate('/m/profil')} sx={{ p: 2 }}>
               <Stack direction="row" spacing={2} alignItems="center">
                 <IconBox>
                   <AccountCircleIcon />
                 </IconBox>
                 <Box>
-                  <Typography fontWeight={600}>Profilim</Typography>
+                  <Typography fontWeight={600}>{translate('Profilim')}</Typography>
                   <Typography variant="body2" color="text.secondary">
-                    Profil fotoğrafınızı yükleyin ya da değiştirin.
+                    {translate('Profil fotoğrafınızı yükleyin ya da değiştirin.')}
                   </Typography>
                 </Box>
               </Stack>
             </CardActionArea>
           </Card>
           {cards.length === 0 && docCount === 0 && !isManager(access) && (
-            <Alert severity="info">Rolünüzde bu ekranda gösterilecek bir iş yok. Yöneticinizle görüşebilirsiniz.</Alert>
+            <Alert severity="info">{translate('Rolünüzde bu ekranda gösterilecek bir iş yok. Yöneticinizle görüşebilirsiniz.')}</Alert>
           )}
           <Button variant="text" color="inherit" startIcon={<ManageAccountsIcon />} onClick={() => navigate('/m/hesabim')} sx={{ alignSelf: 'center', color: 'text.secondary' }}>
-            Hesabım, şifre ve oturumlar
+            {translate('Hesabım, şifre ve oturumlar')}
           </Button>
           <Button variant="text" color="inherit" startIcon={<PrivacyIcon />} onClick={() => navigate('/m/verilerim')} sx={{ alignSelf: 'center', color: 'text.secondary' }}>
-            Verilerim ve hesabım
+            {translate('Verilerim ve hesabım')}
           </Button>
           {install.kind && (
             <Card sx={{ p: 2 }}>
@@ -344,16 +345,16 @@ export function StaffHome() {
                   <AddToHomeScreenIcon />
                 </IconBox>
                 <Box sx={{ flex: 1 }}>
-                  <Typography fontWeight={600}>Ana ekrana ekleyin</Typography>
+                  <Typography fontWeight={600}>{translate('Ana ekrana ekleyin')}</Typography>
                   <Typography variant="body2" color="text.secondary">
                     {install.kind === 'ios'
-                      ? 'Safari\'de Paylaş düğmesine, sonra "Ana Ekrana Ekle"ye dokunun. Uygulama gibi açılır.'
-                      : 'Telefonunuza indirmeden uygulama gibi kullanın.'}
+                      ? translate('Safari\'de Paylaş düğmesine, sonra "Ana Ekrana Ekle"ye dokunun. Uygulama gibi açılır.')
+                      : translate('Telefonunuza indirmeden uygulama gibi kullanın.')}
                   </Typography>
                 </Box>
                 {install.kind === 'prompt' && (
                   <Button variant="contained" onClick={() => void install.install()}>
-                    Ekle
+                    {translate('Ekle')}
                   </Button>
                 )}
               </Stack>

@@ -3,21 +3,22 @@
  * (k-merkez) için türler ve sorgular. Tutarlar kuruştur.
  */
 import { useAccountQuery } from './queries';
+import { t as translate, tx } from '../i18n';
 
 export const MERKEZ_PATHS = { office: '/panel/finans/merkez-ofis', daily: '/panel/raporlar/franchise-gunluk' } as const;
 export const MERKEZ_INVALIDATE = ['merkez-balances', 'merkez-statement', 'merkez-fees', 'merkez-bills', 'merkez-bill-preview', 'merkez-settings'];
 
 export const KIND_LABEL: Record<string, string> = {
-  CHARGE: 'Borç',
-  PAYMENT: 'Ödeme',
-  TRANSFER: 'Şubeler arası mahsup',
-  SHARED_COST: 'Ortak gider payı',
-  ADJUSTMENT: 'Düzeltme',
-  FEE_BILL: 'Ücret faturası',
+  CHARGE: tx('Borç'),
+  PAYMENT: tx('Ödeme'),
+  TRANSFER: tx('Şubeler arası mahsup'),
+  SHARED_COST: tx('Ortak gider payı'),
+  ADJUSTMENT: tx('Düzeltme'),
+  FEE_BILL: tx('Ücret faturası'),
 };
 
-export const FEE_KIND_LABEL: Record<FeeKind, string> = { ROYALTY: 'Royalty', SERVICE: 'Hizmet bedeli', MARKETING: 'Pazarlama payı', OTHER: 'Diğer' };
-export const BILL_STATUS_LABEL: Record<string, string> = { DRAFT: 'Taslak', ISSUED: 'Kesildi', VOID: 'İptal' };
+export const FEE_KIND_LABEL: Record<FeeKind, string> = { ROYALTY: tx('Royalty'), SERVICE: tx('Hizmet bedeli'), MARKETING: tx('Pazarlama payı'), OTHER: tx('Diğer') };
+export const BILL_STATUS_LABEL: Record<string, string> = { DRAFT: tx('Taslak'), ISSUED: tx('Kesildi'), VOID: tx('İptal') };
 
 export type FeeKind = 'ROYALTY' | 'SERVICE' | 'MARKETING' | 'OTHER';
 export type FeeBasis = 'PERCENT_NET' | 'FIXED';
@@ -218,10 +219,10 @@ export function statementCsv(s: Statement): string {
   const money = (k: number) => (k / 100).toFixed(2).replace('.', ',');
   const esc = (v: string) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   const rows = [
-    ['Tarih', 'Tür', 'Açıklama', 'Belge', 'Borç', 'Alacak', 'Bakiye', 'Durum'],
-    [s.from, '', 'Devir', '', '', '', money(s.opening), ''],
-    ...s.lines.map((l) => [l.date, l.kindLabel, l.description, l.reference ?? '', l.debit ? money(l.debit) : '', l.credit ? money(l.credit) : '', l.balance === null ? '' : money(l.balance), l.voided ? `İptal: ${l.voidReason ?? ''}` : '']),
-    [s.to, '', 'Kapanış', '', money(s.debit), money(s.credit), money(s.closing), ''],
+    [translate('Tarih'), translate('Tür'), translate('Açıklama'), translate('Belge'), translate('Borç'), translate('Alacak'), translate('Bakiye'), translate('Durum')],
+    [s.from, '', translate('Devir'), '', '', '', money(s.opening), ''],
+    ...s.lines.map((l) => [l.date, l.kindLabel, l.description, l.reference ?? '', l.debit ? money(l.debit) : '', l.credit ? money(l.credit) : '', l.balance === null ? '' : money(l.balance), l.voided ? translate('İptal: {deger}', { deger: l.voidReason ?? '' }) : '']),
+    [s.to, '', translate('Kapanış'), '', money(s.debit), money(s.credit), money(s.closing), ''],
   ];
   return '\uFEFF' + rows.map((r) => r.map(esc).join(';')).join('\r\n');
 }

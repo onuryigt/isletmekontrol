@@ -12,6 +12,7 @@ import { crossBranchText, expiryText, isOpen, requestSummary } from '../../lib/s
 import { useAccess } from '../../lib/session';
 import { hoursText, nextShift, shiftMinutes, untilText, weekTotals } from './myShiftInsights';
 import { StaffShell } from './StaffShell';
+import { t } from '../../i18n';
 
 /**
  * Vardiyayı onaylama (42. aşama): kişi vardiyasını gördüğünü bildirir.
@@ -21,12 +22,12 @@ function ConfirmShift({ shift }: { shift: Shift }) {
   const confirm = useAccountMutation((x, id: string) => x.post(`/shifts/${id}/confirm`), ['shifts', 'attendance-me']);
   const label = `${fmtLongDay(shift.startsAt)} ${timeOf(shift.startsAt)}`;
   if (shift.confirmedAt) {
-    return <Chip size="small" color="success" variant="outlined" label="Onayladınız" aria-label={`${label} vardiyasını onayladınız`} sx={{ mt: 0.5, mr: 1 }} />;
+    return <Chip size="small" color="success" variant="outlined" label={t('Onayladınız')} aria-label={t('{label} vardiyasını onayladınız', { label })} sx={{ mt: 0.5, mr: 1 }} />;
   }
   return (
     <Box component="span" sx={{ display: 'inline-flex', flexDirection: 'column', mr: 1 }}>
-      <Button size="small" variant="outlined" onClick={() => confirm.mutate(shift.id)} disabled={confirm.isPending} aria-label={`${label} vardiyasını onayla`} sx={{ mt: 0.5 }}>
-        Vardiyayı onayla
+      <Button size="small" variant="outlined" onClick={() => confirm.mutate(shift.id)} disabled={confirm.isPending} aria-label={t('{label} vardiyasını onayla', { label })} sx={{ mt: 0.5 }}>
+        {t('Vardiyayı onayla')}
       </Button>
       <ErrorAlert error={confirm.error} />
     </Box>
@@ -49,10 +50,10 @@ function IncomingOffer({ request, highlighted }: { request: ShiftRequest; highli
   const ref = useScrollIntoView(highlighted);
   const respond = useAccountMutation((api, accept: boolean) => api.post(`/shift-requests/${request.id}/respond`, { accept }), SHIFT_REQUEST_INVALIDATE);
   return (
-    <Card ref={ref} component="section" aria-label={`${request.requesterName} teklifi`} sx={frame(highlighted)}>
+    <Card ref={ref} component="section" aria-label={t('{requesterName} teklifi', { requesterName: request.requesterName })} sx={frame(highlighted)}>
       <CardContent>
         <Typography fontWeight={700}>
-          {request.requesterName} · {SHIFT_REQUEST_TYPE_LABEL[request.type]}
+          {request.requesterName} · {t(SHIFT_REQUEST_TYPE_LABEL[request.type])}
         </Typography>
         <Typography sx={{ mt: 0.5 }}>{requestSummary(request, 'IN')}</Typography>
         {request.note && (
@@ -67,18 +68,18 @@ function IncomingOffer({ request, highlighted }: { request: ShiftRequest; highli
         )}
         <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
           {request.crossBranch
-            ? 'Kabul ederseniz iki şubenin yöneticisinin onayına gider; ikisi de onaylayınca plan değişir.'
-            : 'Kabul ederseniz yöneticinin onayına gider; onaylanınca plan değişir.'}
+            ? t('Kabul ederseniz iki şubenin yöneticisinin onayına gider; ikisi de onaylayınca plan değişir.')
+            : t('Kabul ederseniz yöneticinin onayına gider; onaylanınca plan değişir.')}
         </Typography>
         <Box sx={{ mt: 1 }}>
           <ErrorAlert error={respond.error} />
         </Box>
         <Stack direction="row" spacing={1} justifyContent="flex-end">
           <Button onClick={() => respond.mutate(false)} disabled={respond.isPending}>
-            Geri çevir
+            {t('Geri çevir')}
           </Button>
           <Button variant="contained" color="success" onClick={() => respond.mutate(true)} disabled={respond.isPending}>
-            Kabul et
+            {t('Kabul et')}
           </Button>
         </Stack>
       </CardContent>
@@ -93,14 +94,14 @@ function RequestRow({ request, highlighted }: { request: ShiftRequest; highlight
   const s = SHIFT_REQUEST_STATUS[request.status];
   const viewer = request.direction === 'IN' ? 'IN' : 'OUT';
   return (
-    <Card ref={ref} component="section" aria-label={`${SHIFT_REQUEST_TYPE_LABEL[request.type]} talebi`} sx={frame(highlighted)}>
+    <Card ref={ref} component="section" aria-label={t('{tur} talebi', { tur: t(SHIFT_REQUEST_TYPE_LABEL[request.type]) })} sx={frame(highlighted)}>
       <CardContent>
         <Stack direction="row" spacing={1} alignItems="center">
           <Typography fontWeight={700} sx={{ flex: 1 }}>
-            {SHIFT_REQUEST_TYPE_LABEL[request.type]}
+            {t(SHIFT_REQUEST_TYPE_LABEL[request.type])}
             {viewer === 'IN' ? ` · ${request.requesterName}` : ''}
           </Typography>
-          <Chip size="small" color={s.color} label={s.label} />
+          <Chip size="small" color={s.color} label={t(s.label)} />
         </Stack>
         <Typography sx={{ mt: 0.5 }}>{requestSummary(request, viewer)}</Typography>
         {crossBranchText(request) && (
@@ -115,17 +116,17 @@ function RequestRow({ request, highlighted }: { request: ShiftRequest; highlight
         )}
         {request.decisionNote && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            Yönetici notu: {request.decisionNote}
+            {t('Yönetici notu:')}{' '}{request.decisionNote}
           </Typography>
         )}
         <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
-          Talep: {fmtDateTime(request.createdAt)}
+          {t('Talep:')}{' '}{fmtDateTime(request.createdAt)}
         </Typography>
         <ErrorAlert error={cancel.error} />
         {request.canCancel && (
           <Stack direction="row" justifyContent="flex-end">
             <Button onClick={() => cancel.mutate()} disabled={cancel.isPending}>
-              Geri çek
+              {t('Geri çek')}
             </Button>
           </Stack>
         )}
@@ -172,25 +173,25 @@ export function MyShiftsPage() {
   const totals = weekShifts.data ? weekTotals(weekShifts.data, me) : null;
 
   return (
-    <StaffShell title="Vardiyam">
+    <StaffShell title={t('Vardiyam')}>
       <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
         <Button variant="outlined" size="small" component={RouterLink} to="/m/acik-vardiyalar">
-          {openCount > 0 ? `Açık vardiyalar (${openCount})` : 'Açık vardiyalar'}
+          {openCount > 0 ? t('Açık vardiyalar ({openCount})', { openCount }) : t('Açık vardiyalar')}
         </Button>
         <Button variant="outlined" size="small" component={RouterLink} to="/m/musaitlik">
-          Müsaitliğim
+          {t('Müsaitliğim')}
         </Button>
       </Stack>
       <ErrorAlert error={requests.error} />
       {focusMissing && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          Bu talep artık listede yok; vardiya silinmiş olabilir.
+          {t('Bu talep artık listede yok; vardiya silinmiş olabilir.')}
         </Alert>
       )}
       {incoming.length > 0 && (
         <Box sx={{ mb: 3 }}>
           <Typography variant="subtitle1" component="h2" fontWeight={700} sx={{ mb: 1 }}>
-            Size gelen teklifler
+            {t('Size gelen teklifler')}
           </Typography>
           <Stack spacing={1.5}>
             {incoming.map((r) => (
@@ -201,13 +202,13 @@ export function MyShiftsPage() {
       )}
 
       {(next || totals) && (
-        <Card component="section" aria-label="Özet" sx={{ mb: 3 }}>
+        <Card component="section" aria-label={t('Özet')} sx={{ mb: 3 }}>
           <CardContent>
             {next && (
               <Typography fontWeight={700}>
                 {next.state === 'now'
-                  ? `Şu an vardiyadasınız; bitişe ${untilText(next.minutesLeft)} var.`
-                  : `Sıradaki vardiyanız ${untilText(next.minutesUntil)} sonra başlıyor.`}
+                  ? t('Şu an vardiyadasınız; bitişe {untilText} var.', { untilText: untilText(next.minutesLeft) })
+                  : t('Sıradaki vardiyanız {untilText} sonra başlıyor.', { untilText: untilText(next.minutesUntil) })}
               </Typography>
             )}
             {next && (
@@ -218,14 +219,14 @@ export function MyShiftsPage() {
             {totals && (
               <Stack direction="row" spacing={3} sx={{ mt: next ? 1.5 : 0 }}>
                 {totals.map((w) => (
-                  <Box key={w.label} aria-label={`${w.label} planlı`} component="section">
+                  <Box key={w.label} aria-label={t('{label} planlı', { label: w.label })} component="section">
                     <Typography variant="caption" color="text.secondary">
                       {w.label}
                     </Typography>
-                    <Typography fontWeight={700}>{w.minutes ? hoursText(w.minutes) : 'Vardiya yok'}</Typography>
+                    <Typography fontWeight={700}>{w.minutes ? hoursText(w.minutes) : t('Vardiya yok')}</Typography>
                     {w.days > 0 && (
                       <Typography variant="caption" color="text.secondary">
-                        {w.days} gün · {7 - w.days} gün boş
+                        {t('{n} gün · {bos} gün boş', { n: w.days, bos: 7 - w.days })}
                       </Typography>
                     )}
                   </Box>
@@ -237,13 +238,13 @@ export function MyShiftsPage() {
       )}
 
       <Typography variant="subtitle1" component="h2" fontWeight={700} sx={{ mb: 1 }}>
-        Önümüzdeki iki hafta
+        {t('Önümüzdeki iki hafta')}
       </Typography>
       <ErrorAlert error={shifts.error} />
       {shifts.isPending ? (
         <Loading />
       ) : groups.size === 0 ? (
-        <EmptyState title="Planlanmış vardiya yok" text="Yöneticiniz vardiya yazınca burada görünür." />
+        <EmptyState title={t('Planlanmış vardiya yok')} text={t('Yöneticiniz vardiya yazınca burada görünür.')} />
       ) : (
         <Stack spacing={1.5}>
           {[...groups.entries()].map(([day, list]) => (
@@ -251,7 +252,7 @@ export function MyShiftsPage() {
               <CardContent>
                 <Stack direction="row" spacing={1} alignItems="center">
                   <Typography fontWeight={700}>{fmtLongDay(list[0].startsAt)}</Typography>
-                  {day === today && <Chip size="small" color="primary" label="Bugün" />}
+                  {day === today && <Chip size="small" color="primary" label={t('Bugün')} />}
                 </Stack>
                 {list.map((s) => {
                   const open = openByShift.get(s.id);
@@ -277,16 +278,16 @@ export function MyShiftsPage() {
                       )}
                       {me && s.membershipId === me && new Date(s.endsAt).getTime() > now && <ConfirmShift shift={s} />}
                       {open ? (
-                        <Chip size="small" color="warning" variant="outlined" label={`${SHIFT_REQUEST_TYPE_LABEL[open.type]} talebi açık`} sx={{ mt: 0.5 }} />
+                        <Chip size="small" color="warning" variant="outlined" label={t('{tur} talebi açık', { tur: t(SHIFT_REQUEST_TYPE_LABEL[open.type]) })} sx={{ mt: 0.5 }} />
                       ) : canAsk ? (
                         <Button
                           size="small"
                           component={RouterLink}
                           to={`/m/vardiya/talep?vardiya=${encodeURIComponent(s.id)}`}
-                          aria-label={`${fmtLongDay(s.startsAt)} ${timeOf(s.startsAt)} vardiyası için değişiklik iste`}
+                          aria-label={t('{tarih} {saat} vardiyası için değişiklik iste', { tarih: fmtLongDay(s.startsAt), saat: timeOf(s.startsAt) })}
                           sx={{ mt: 0.5, px: 0 }}
                         >
-                          Değişiklik iste
+                          {t('Değişiklik iste')}
                         </Button>
                       ) : null}
                     </Box>
@@ -301,7 +302,7 @@ export function MyShiftsPage() {
       {others.length > 0 && (
         <Box sx={{ mt: 3 }}>
           <Typography variant="subtitle1" component="h2" fontWeight={700} sx={{ mb: 1 }}>
-            Talepler
+            {t('Talepler')}
           </Typography>
           <Stack spacing={1.5}>
             {others.map((r) => (

@@ -4,6 +4,7 @@
  */
 import { addDays, dayKey, fmtDuration } from '../../lib/format';
 import { useAccountQuery } from '../../lib/queries';
+import { dateFormat, t } from '../../i18n';
 
 export interface WeeklySummary {
   weekStart: string;
@@ -43,25 +44,25 @@ export function localDay(day: string): Date {
   return new Date(y, m - 1, d);
 }
 
-const shortFmt = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short' });
-const weekdayFmt = new Intl.DateTimeFormat('tr-TR', { weekday: 'short' });
+const shortFmt = { format: (d: Date | number) => dateFormat({ day: 'numeric', month: 'short' }).format(d) };
+const weekdayFmt = { format: (d: Date | number) => dateFormat({ weekday: 'short' }).format(d) };
 
 export const shortDay = (day: string) => shortFmt.format(localDay(day));
 export const weekdayOf = (day: string) => weekdayFmt.format(localDay(day));
 
 /** Hafta seçicideki ad: "Bu hafta", "Geçen hafta" ya da "7 Ara haftası". */
 export function weekLabel(week: string, currentWeek: string): string {
-  if (week === currentWeek) return 'Bu hafta';
-  if (week === dayKey(addDays(localDay(currentWeek), -7))) return 'Geçen hafta';
-  return `${shortDay(week)} haftası`;
+  if (week === currentWeek) return t('Bu hafta');
+  if (week === dayKey(addDays(localDay(currentWeek), -7))) return t('Geçen hafta');
+  return t('{tarih} haftası', { tarih: shortDay(week) });
 }
 
 /** Önceki haftayla fark cümlesi; önceki hafta yoksa null. */
 export function workedChange(now: number, before: number | null | undefined): string | null {
   if (before === null || before === undefined) return null;
   const diff = now - before;
-  if (diff === 0) return 'Önceki haftayla aynı';
-  return `Önceki haftaya göre ${diff > 0 ? '+' : '-'}${fmtDuration(Math.abs(diff))}`;
+  if (diff === 0) return t('Önceki haftayla aynı');
+  return t('Önceki haftaya göre {deger}{sure}', { deger: diff > 0 ? '+' : '-', sure: fmtDuration(Math.abs(diff)) });
 }
 
 export const isWeekParam = (v: string | null): v is string => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);

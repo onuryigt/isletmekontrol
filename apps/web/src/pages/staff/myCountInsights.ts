@@ -1,6 +1,7 @@
 /** Gün sonu kör sayım (personel): ilerleme, kasadan çıkan toplamı, son sayımlar. Beklenen değer hiç kullanılmaz. */
 import type { MyCounts } from '../../api/types';
 import { EntryDraft, parseNumber } from '../../lib/counts';
+import { t as translate } from '../../i18n';
 
 type Template = MyCounts['branches'][number]['templates'][number];
 
@@ -15,7 +16,7 @@ export function missingText(missing: string[], show = 3): string | null {
   if (missing.length === 0) return null;
   const head = missing.slice(0, show).join(', ');
   const rest = missing.length - show;
-  return `Boş kalan: ${head}${rest > 0 ? ` ve ${rest} kalem daha` : ''}`;
+  return rest > 0 ? translate('Boş kalan: {liste} ve {n} kalem daha', { liste: head, n: rest }) : translate('Boş kalan: {liste}', { liste: head });
 }
 
 /** Kasadan çıkan paraların toplamı (TL); geçersiz satırlar sayılmaz. */

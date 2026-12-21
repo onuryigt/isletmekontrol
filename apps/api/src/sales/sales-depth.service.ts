@@ -81,6 +81,8 @@ export interface ReportResult {
   range?: DayRange;
   /** u-rapor-satis (37): raporun ortalama hesabının tabanı; başlıkta gösterilir. */
   basis?: string;
+  /** Kapatma turu (37): ortalamadan hariç tutulan ödeme türleri ve fişler (ayar açıksa); başlıkta ve dışa aktarımda. */
+  averageExcluded?: string[];
 }
 
 export interface CatalogEntry {
@@ -461,9 +463,15 @@ export class SalesDepthService {
         return String(v);
       };
       const header = (col: Col) => (col.kind === 'money' ? `${col.label} (TL)` : col.kind === 'percent' ? `${col.label} (%)` : col.kind === 'minutes' ? `${col.label} (dk)` : col.label);
-      const rows = res.totals ? [...res.rows, { ...res.totals, [res.columns[0].key]: 'Toplam' }] : res.rows;
+      const rows = res.totals ? [...res.rows, { ...res.totals, [res.columns[0].key]: 'Toplam' }] : [...res.rows];
       const base = `satis-${entry.slug}-${res.range ? `${res.range.fromDay}_${res.range.toDay}` : this.now().toISOString().slice(0, 10)}`;
       const meta = { slug: entry.slug, rows: res.rows.length, from: res.range?.fromDay ?? null, to: res.range?.toDay ?? null, businessId: q.businessId ?? null, branchId: q.branchId ?? null };
+      // Kapatma turu (37): ortalamanın tabanı ve hariç tutulanlar dışa aktarımda da yazılır.
+      const footer: Row[] = [
+        ...(res.basis ? [{ [res.columns[0].key]: res.basis }] : []),
+        ...(res.averageExcluded?.length ? [{ [res.columns[0].key]: `Ortalamadan hariç: ${res.averageExcluded.join(', ')}` }] : []),
+      ];
+      if (footer.length) rows.push({}, ...footer);
       if (format === 'xlsx') {
         const cells: XlsxCell[][] = [res.columns.map(header), ...rows.map((r) => res.columns.map((col) => cell(col, r)))];
         const sheets = q.sheets === 'day' && entry.slug === 'matrix' ? this.daySheets(res) : [{ name: entry.title, rows: cells }];
@@ -901,6 +909,8 @@ export class SalesDepthService {
     };
     let basketGross = 0;
     let basketReceipts = 0;
+    let allGross = 0;
+    let allReceipts = 0;
     const rows = ctx.scope.branches
       .filter((b) => !b.archived || now.rows.has(b.id))
       .map((b) => {
@@ -912,9 +922,14 @@ export class SalesDepthService {
         const basket = basketOf(b, num(r.gross), receipts);
         basketGross += basket.gross;
         basketReceipts += basket.receipts;
+        allGross += num(r.gross);
+        allReceipts += receipts;
         const row: Row = {
           branch: b.name, business: b.businessName, receipts, guests, gross: num(r.gross), returns: num(r.returns), net, share: pct(net, totalNet),
-          avgBasket: basket.receipts ? Math.round(basket.gross / basket.receipts) : 0, perGuest: guests ? Math.round(net / guests) : null, discount: num(r.discount), treat: num(r.treat),
+          avgBasket: basket.receipts ? Math.round(basket.gross / basket.receipts) : 0,
+          // Kapatma turu (37): hariç tutulanlar dahil ortalama (bütün fişler), yan yana.
+          avgBasketAll: receipts ? Math.round(num(r.gross) / receipts) : 0,
+          perGuest: guests ? Math.round(net / guests) : null, discount: num(r.discount), treat: num(r.treat),
           service: num(r.service), waste: num(r.waste),
           cancelled: num(r.cancelled), prevNet, change: change(net, prevNet), _link: { slug: 'ledger', params: { branchId: b.id } },
         };
@@ -922,23 +937,29 @@ export class SalesDepthService {
         return row;
       })
       .sort((a, b) => num(b.net) - num(a.net));
+    const businesses = new Set(ctx.scope.branches.map((b) => b.businessId));
+    const excluded = [...businesses].filter((id) => excluding.has(id)).length;
+    // Ayar hiçbir işletmede açık değilse iki ortalama aynıdır; tek sütun kalır.
+    const avgColumns = excluded
+      ? [c('avgBasket', 'Ortalama hesap (hariç tutulanlar olmadan)', 'money'), c('avgBasketAll', 'Ortalama hesap (bütün fişler)', 'money')]
+      : [c('avgBasket', 'Ortalama hesap', 'money')];
     const columns = [
       c('branch', 'Şube'), c('business', 'İşletme'), c('receipts', 'Fiş', 'number'), c('guests', 'Kişi', 'number'), c('gross', 'Brüt satış', 'money'), c('returns', 'İade', 'money'), c('net', 'Net ciro', 'money'),
-      c('share', 'Pay', 'percent'), c('avgBasket', 'Ortalama hesap', 'money'), c('perGuest', 'Kişi başı', 'money'), c('discount', 'İndirim', 'money'), c('treat', 'İkram', 'money'),
+      c('share', 'Pay', 'percent'), ...avgColumns, c('perGuest', 'Kişi başı', 'money'), c('discount', 'İndirim', 'money'), c('treat', 'İkram', 'money'),
       c('service', 'Servis ücreti', 'money'), c('waste', 'Zayi', 'money'), c('cancelled', 'İptal', 'money'),
       ...METHODS.map((m) => c(`pay_${m}`, PAYMENT_LABEL[m], 'money')), c('prevNet', 'Önceki dönem', 'money'), c('change', 'Değişim', 'percent'),
     ];
-    const totals = this.sum(rows, columns.filter((col) => !['avgBasket', 'perGuest'].includes(col.key)));
+    const totals = this.sum(rows, columns.filter((col) => !['avgBasket', 'avgBasketAll', 'perGuest'].includes(col.key)));
     const prevTotal = num(totals.prevNet);
     totals.change = change(totalNet, prevTotal);
     totals.share = totalNet ? 100 : 0;
     totals.avgBasket = basketReceipts ? Math.round(basketGross / basketReceipts) : 0;
+    if (excluded) totals.avgBasketAll = allReceipts ? Math.round(allGross / allReceipts) : 0;
     totals.perGuest = num(totals.guests) ? Math.round(totalNet / num(totals.guests)) : null;
-    const businesses = new Set(ctx.scope.branches.map((b) => b.businessId));
-    const excluded = [...businesses].filter((id) => excluding.has(id)).length;
     return {
       range,
       basis: averageBasis(excluded, businesses.size),
+      ...(excluded ? { averageExcluded: [...AVERAGE_EXCLUDED] } : {}),
       columns,
       rows,
       totals,
@@ -2316,6 +2337,13 @@ export class SalesDepthService {
  * ayarı (Ödeme › "Cari ödemeler ve ikramlar ortalamaya katılmasın") kaç
  * işletmede açıksa ona göre tek cümle.
  */
+/**
+ * Kapatma turu (37): "Cari ödemeler ve ikramlar ortalamaya katılmasın" açıkken
+ * ortalamadan düşen fişler (yukarıdaki sorgu: `p.method = 'ACCOUNT'` ödemesi olan
+ * ve toplamı 0 olan fişler).
+ */
+export const AVERAGE_EXCLUDED = ['Cariye yazılan (veresiye) ödemesi olan fişler', 'Tamamı ikram (0 TL) fişler'] as const;
+
 export function averageBasis(excluded: number, total: number): string {
   if (!excluded) return 'Ortalama hesap: bütün tamamlanmış satış fişleri';
   const text = 'cariye yazılan ve tamamı ikram fişler hariç (işletme ayarı)';

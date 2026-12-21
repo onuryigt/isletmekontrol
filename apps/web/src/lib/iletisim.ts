@@ -1,6 +1,7 @@
 /** Genel merkez ↔ şube yazışması ve öneri kutusu: türler, sorgular, sabitler. */
 import type { PermissionKey } from './permissions';
 import { useAccountQuery } from './queries';
+import { t, tx } from '../i18n';
 
 export type HqSide = 'HQ' | 'BRANCH';
 
@@ -67,15 +68,15 @@ export const HQ_PERMS: readonly PermissionKey[] = ['ANNOUNCEMENT_MANAGE', 'TASK_
 export const HQ_KEYS = ['hq-messages', 'hq-message', 'hq-branches'];
 
 export const HQ_CATEGORY_OPTIONS = [
-  { value: 'GENERAL', label: 'Genel' },
-  { value: 'OPERATIONS', label: 'Operasyon' },
-  { value: 'STOCK', label: 'Stok ve sevkiyat' },
-  { value: 'STAFF', label: 'Personel' },
-  { value: 'FINANCE', label: 'Finans' },
-  { value: 'TECHNICAL', label: 'Teknik' },
+  { value: 'GENERAL', label: tx('Genel') },
+  { value: 'OPERATIONS', label: tx('Operasyon') },
+  { value: 'STOCK', label: tx('Stok ve sevkiyat') },
+  { value: 'STAFF', label: tx('Personel') },
+  { value: 'FINANCE', label: tx('Finans') },
+  { value: 'TECHNICAL', label: tx('Teknik') },
 ];
 
-export const SIDE_LABEL: Record<HqSide, string> = { HQ: 'Genel merkez', BRANCH: 'Şube' };
+export const SIDE_LABEL: Record<HqSide, string> = { HQ: tx('Genel merkez'), BRANCH: tx('Şube') };
 
 export function qs(params: Record<string, string | undefined | null>) {
   const p = new URLSearchParams();
@@ -93,8 +94,8 @@ export const useHqBranches = () => useAccountQuery<{ items: { id: string; name: 
 /** Yazışma satırındaki durum metni: kim bekliyor, gecikti mi. */
 export function waitText(c: Pick<HqConversation, 'status' | 'waitingOn' | 'waitingOnMe' | 'overdue' | 'mySide'>): string | null {
   if (c.status !== 'OPEN' || !c.waitingOn) return null;
-  if (c.waitingOnMe) return c.overdue ? 'Yanıtınız gecikti' : 'Yanıtınızı bekliyor';
-  return `${SIDE_LABEL[c.waitingOn]} yanıtı bekleniyor${c.overdue ? ' (gecikti)' : ''}`;
+  if (c.waitingOnMe) return c.overdue ? t('Yanıtınız gecikti') : t('Yanıtınızı bekliyor');
+  return c.overdue ? t('{taraf} yanıtı bekleniyor (gecikti)', { taraf: t(SIDE_LABEL[c.waitingOn]) }) : t('{taraf} yanıtı bekleniyor', { taraf: t(SIDE_LABEL[c.waitingOn]) });
 }
 
 // ---- Öneri ve geri bildirim ----
@@ -117,10 +118,10 @@ export interface Feedback {
 
 export const FEEDBACK_PATH = '/panel/oneriler';
 export const FEEDBACK_KINDS = [
-  { value: 'IDEA', label: 'Öneri', hint: 'Yeni bir özellik ya da iyileştirme' },
-  { value: 'BUG', label: 'Hata bildirimi', hint: 'Bir şey beklendiği gibi çalışmıyor' },
-  { value: 'PRAISE', label: 'Beğeni', hint: 'Beğendiğiniz bir şey' },
-  { value: 'OTHER', label: 'Diğer', hint: '' },
+  { value: 'IDEA', label: tx('Öneri'), hint: tx('Yeni bir özellik ya da iyileştirme') },
+  { value: 'BUG', label: tx('Hata bildirimi'), hint: tx('Bir şey beklendiği gibi çalışmıyor') },
+  { value: 'PRAISE', label: tx('Beğeni'), hint: tx('Beğendiğiniz bir şey') },
+  { value: 'OTHER', label: tx('Diğer'), hint: '' },
 ];
 export const FEEDBACK_STATUS_COLOR: Record<string, 'default' | 'info' | 'warning' | 'success' | 'error'> = {
   NEW: 'default',
@@ -130,11 +131,11 @@ export const FEEDBACK_STATUS_COLOR: Record<string, 'default' | 'info' | 'warning
   DECLINED: 'default',
 };
 export const FEEDBACK_STATUS_OPTIONS = [
-  { value: 'NEW', label: 'Yeni' },
-  { value: 'REVIEWING', label: 'İnceleniyor' },
-  { value: 'PLANNED', label: 'Planlandı' },
-  { value: 'DONE', label: 'Yayında' },
-  { value: 'DECLINED', label: 'Şimdilik yok' },
+  { value: 'NEW', label: tx('Yeni') },
+  { value: 'REVIEWING', label: tx('İnceleniyor') },
+  { value: 'PLANNED', label: tx('Planlandı') },
+  { value: 'DONE', label: tx('Yayında') },
+  { value: 'DECLINED', label: tx('Şimdilik yok') },
 ];
 export const FEEDBACK_KEYS = ['feedback'];
 export const useFeedback = () => useAccountQuery<{ items: Feedback[]; seesAll: boolean }>('feedback', '/feedback');

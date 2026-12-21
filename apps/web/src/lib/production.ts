@@ -9,6 +9,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { PermissionKey } from './permissions';
 import { useSession } from './session';
 import { STOCK_INVALIDATE, stockQs } from './stock';
+import { t, tx } from '../i18n';
 
 // ---------------------------------------------------------------------------
 // Adres ve izinler
@@ -18,12 +19,12 @@ export const PRODUCTION_PATH = '/panel/stok/uretim';
 export const PRODUCTION_READERS = ['STOCK_VIEW', 'PRODUCTION_MANAGE', 'PRODUCTION_APPROVE'] as const satisfies readonly PermissionKey[];
 
 export const PRODUCTION_TABS = [
-  { key: 'is-emirleri', label: 'İş emirleri' },
-  { key: 'plan', label: 'Üretim planı' },
-  { key: 'receteler', label: 'Reçeteler' },
-  { key: 'onay', label: 'Onay bekleyenler' },
-  { key: 'hatlar', label: 'Hatlar' },
-  { key: 'kategoriler', label: 'Kategoriler' },
+  { key: 'is-emirleri', label: tx('İş emirleri') },
+  { key: 'plan', label: tx('Üretim planı') },
+  { key: 'receteler', label: tx('Reçeteler') },
+  { key: 'onay', label: tx('Onay bekleyenler') },
+  { key: 'hatlar', label: tx('Hatlar') },
+  { key: 'kategoriler', label: tx('Kategoriler') },
 ] as const;
 export type ProductionTab = (typeof PRODUCTION_TABS)[number]['key'];
 
@@ -38,23 +39,23 @@ export type VersionStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUPERSEDED';
 export type PlanStatus = 'DRAFT' | 'LOCKED';
 
 export const WORK_ORDER_STATUS_LABEL: Record<WorkOrderStatus, string> = {
-  PLANNED: 'Planlandı',
-  IN_PROGRESS: 'Üretimde',
-  PAUSED: 'Durduruldu',
-  COMPLETED: 'Tamamlandı',
-  CANCELLED: 'İptal edildi',
-  REVERSED: 'Geri alındı',
+  PLANNED: tx('Planlandı'),
+  IN_PROGRESS: tx('Üretimde'),
+  PAUSED: tx('Durduruldu'),
+  COMPLETED: tx('Tamamlandı'),
+  CANCELLED: tx('İptal edildi'),
+  REVERSED: tx('Geri alındı'),
 };
 
 export const WORK_ORDER_FILTERS: { key: WorkOrderFilter; label: string }[] = [
-  { key: 'OPEN', label: 'Açık' },
-  { key: 'PLANNED', label: 'Planlandı' },
-  { key: 'IN_PROGRESS', label: 'Üretimde' },
-  { key: 'PAUSED', label: 'Durduruldu' },
-  { key: 'COMPLETED', label: 'Tamamlandı' },
-  { key: 'CANCELLED', label: 'İptal edildi' },
-  { key: 'REVERSED', label: 'Geri alındı' },
-  { key: 'ALL', label: 'Tümü' },
+  { key: 'OPEN', label: tx('Açık') },
+  { key: 'PLANNED', label: tx('Planlandı') },
+  { key: 'IN_PROGRESS', label: tx('Üretimde') },
+  { key: 'PAUSED', label: tx('Durduruldu') },
+  { key: 'COMPLETED', label: tx('Tamamlandı') },
+  { key: 'CANCELLED', label: tx('İptal edildi') },
+  { key: 'REVERSED', label: tx('Geri alındı') },
+  { key: 'ALL', label: tx('Tümü') },
 ];
 
 export const STATUS_TONE: Record<WorkOrderStatus, 'default' | 'info' | 'warning' | 'success' | 'error'> = {
@@ -70,15 +71,15 @@ export const STATUS_TONE: Record<WorkOrderStatus, 'default' | 'info' | 'warning'
 export const ACTION_ORDER: WorkOrderAction[] = ['start', 'record', 'complete', 'stop', 'cancel', 'reverse'];
 
 export const EVENT_LABEL: Record<string, string> = {
-  START: 'Başlatıldı',
-  STOP: 'Durduruldu',
-  RECORD: 'Üretim kaydedildi',
-  COMPLETE: 'Tamamlandı',
-  CANCEL: 'İptal edildi',
-  REVERSE: 'Geri alındı',
-  STEP_START: 'Adım başladı',
-  STEP_DONE: 'Adım bitti',
-  STEP_SKIP: 'Adım atlandı',
+  START: tx('Başlatıldı'),
+  STOP: tx('Durduruldu'),
+  RECORD: tx('Üretim kaydedildi'),
+  COMPLETE: tx('Tamamlandı'),
+  CANCEL: tx('İptal edildi'),
+  REVERSE: tx('Geri alındı'),
+  STEP_START: tx('Adım başladı'),
+  STEP_DONE: tx('Adım bitti'),
+  STEP_SKIP: tx('Adım atlandı'),
 };
 
 // --- Operasyon rotası (son tur) ---
@@ -86,7 +87,7 @@ export const EVENT_LABEL: Record<string, string> = {
 export type StepStatus = 'PENDING' | 'IN_PROGRESS' | 'DONE' | 'SKIPPED';
 export type StepAction = 'start' | 'done' | 'skip';
 export const STEP_TONE: Record<StepStatus, 'default' | 'info' | 'success' | 'warning'> = { PENDING: 'default', IN_PROGRESS: 'info', DONE: 'success', SKIPPED: 'warning' };
-export const STEP_ACTION_LABEL: Record<StepAction, string> = { start: 'Başlat', done: 'Bitir', skip: 'Atla' };
+export const STEP_ACTION_LABEL: Record<StepAction, string> = { start: tx('Başlat'), done: tx('Bitir'), skip: tx('Atla') };
 
 export interface RecipeStep {
   stepNo: number;
@@ -105,9 +106,9 @@ export interface StepChange {
 }
 
 export const STEP_CHANGE: Record<StepChange['kind'], { label: string; tone: 'success' | 'error' | 'warning' }> = {
-  added: { label: 'Eklendi', tone: 'success' },
-  removed: { label: 'Silindi', tone: 'error' },
-  changed: { label: 'Değişti', tone: 'warning' },
+  added: { label: tx('Eklendi'), tone: 'success' },
+  removed: { label: tx('Silindi'), tone: 'error' },
+  changed: { label: tx('Değişti'), tone: 'warning' },
 };
 
 /** Süre farkı: "+15 dk" (gecikme) ya da "−10 dk" (erken); 0 ise "planda". */
@@ -146,7 +147,7 @@ export interface WorkOrderStep {
   actions: StepAction[];
 }
 
-export const PLAN_STATUS_LABEL: Record<PlanStatus, string> = { DRAFT: 'Taslak', LOCKED: 'Kilitli' };
+export const PLAN_STATUS_LABEL: Record<PlanStatus, string> = { DRAFT: tx('Taslak'), LOCKED: tx('Kilitli') };
 
 // ---------------------------------------------------------------------------
 // Tipler
@@ -478,8 +479,8 @@ export function fmtMinutes(min: number | null | undefined): string {
   if (min === null || min === undefined) return '–';
   const h = Math.floor(min / 60);
   const m = min % 60;
-  if (!h) return `${m} dk`;
-  return m ? `${h} sa ${m} dk` : `${h} sa`;
+  if (!h) return t('{n} dk', { n: m });
+  return m ? t('{h} sa {m} dk', { h, m }) : t('{h} sa', { h });
 }
 
 /** API hata kodu (ör. INSUFFICIENT_STOCK). */

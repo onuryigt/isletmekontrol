@@ -12,26 +12,27 @@ import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { fmtDateTime } from '../../lib/format';
 import { dailyLeft, type MyStaffPoints, spendable, STAFF_TX_TEXT, useMyStaffPoints } from '../../lib/posPayments';
 import { StaffShell } from './StaffShell';
+import { currentLocale, t } from '../../i18n';
 
-const pts = (n: number) => `${n.toLocaleString('tr-TR')} puan`;
+const pts = (n: number) => t('{n} puan', { n: n.toLocaleString(currentLocale()) });
 
 /** Hareket başlığı: alınan ürünler ya da hareket türü. */
 function txTitle(h: MyStaffPoints['transactions'][number]): string {
   const items = Array.isArray(h.items) ? (h.items as { name?: string; quantity?: number }[]).filter((i) => i.name) : [];
   if (items.length) return items.map((i) => (i.quantity && i.quantity > 1 ? `${i.quantity} × ${i.name}` : i.name)).join(', ');
-  return STAFF_TX_TEXT[h.kind] ?? h.kind;
+  return STAFF_TX_TEXT[h.kind] ? t(STAFF_TX_TEXT[h.kind]) : h.kind;
 }
 
 export function MyStaffPointsPage() {
   const my = useMyStaffPoints();
   const notSet = (my.error instanceof ApiError && (my.error.status === 404 || my.error.status === 403)) || (my.data && !my.data.business);
   return (
-    <StaffShell title="Puanım">
+    <StaffShell title={t('Puanım')}>
       {my.isPending ? (
         <Loading />
       ) : notSet || !my.data ? (
         notSet ? (
-          <EmptyState title="Personel puanı tanımlı değil" text="İşletmeniz personel puanını açınca kalan puanınız ve puanla alabileceğiniz ürünler burada görünür." />
+          <EmptyState title={t('Personel puanı tanımlı değil')} text={t('İşletmeniz personel puanını açınca kalan puanınız ve puanla alabileceğiniz ürünler burada görünür.')} />
         ) : (
           <ErrorAlert error={my.error} />
         )
@@ -48,7 +49,7 @@ function Body({ data }: { data: MyStaffPoints }) {
   const items = [...data.items].sort((a, b) => a.points - b.points);
   return (
     <Stack spacing={2}>
-      <Button variant="contained" component={Link} to="/m/qr?alim=1">Personel alımı QR’ını tara</Button>
+      <Button variant="contained" component={Link} to="/m/qr?alim=1">{t('Personel alımı QR’ını tara')}</Button>
       <Card>
         <CardContent>
           {data.business && (data.businesses?.length ?? 0) > 1 && (
@@ -59,42 +60,42 @@ function Body({ data }: { data: MyStaffPoints }) {
           <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2, m: 0 }}>
             <Box>
               <Typography component="dt" variant="body2" color="text.secondary">
-                Kalan puan
+                {t('Kalan puan')}
               </Typography>
               <Typography component="dd" sx={{ m: 0, fontSize: 28, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                {Math.max(0, data.balance).toLocaleString('tr-TR')}
+                {Math.max(0, data.balance).toLocaleString(currentLocale())}
               </Typography>
             </Box>
             <Box>
               <Typography component="dt" variant="body2" color="text.secondary">
-                Bugünkü günlük puan
+                {t('Bugünkü günlük puan')}
               </Typography>
               <Typography component="dd" sx={{ m: 0, fontSize: 28, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                {left.toLocaleString('tr-TR')}
+                {left.toLocaleString(currentLocale())}
                 <Box component="span" sx={{ fontSize: 14, fontWeight: 400, color: 'text.secondary' }}>
                   {' '}
-                  / {data.dailyPoints.toLocaleString('tr-TR')}
+                  / {data.dailyPoints.toLocaleString(currentLocale())}
                 </Box>
               </Typography>
             </Box>
           </Box>
           {data.dailyPoints > 0 && (
-            <LinearProgress variant="determinate" value={Math.min(100, (left / data.dailyPoints) * 100)} aria-label="Bugün kalan günlük puan" sx={{ mt: 1.5, height: 8, borderRadius: 4 }} />
+            <LinearProgress variant="determinate" value={Math.min(100, (left / data.dailyPoints) * 100)} aria-label={t('Bugün kalan günlük puan')} sx={{ mt: 1.5, height: 8, borderRadius: 4 }} />
           )}
           <Typography variant="body2" sx={{ mt: 1.5 }}>
-            Şu an harcayabileceğiniz: <b>{pts(total)}</b>. Önce günlük puan harcanır; günlük puan ertesi güne geçmez.
+            {t('Şu an harcayabileceğiniz:')}{' '}<b>{pts(total)}</b>.{' '}{t('Önce günlük puan harcanır; günlük puan ertesi güne geçmez.')}
           </Typography>
         </CardContent>
       </Card>
 
       <Box component="section" aria-labelledby="my-sp-items">
         <Typography id="my-sp-items" variant="h6" component="h2" sx={{ mb: 1 }}>
-          Puanla alabilecekleriniz
+          {t('Puanla alabilecekleriniz')}
         </Typography>
         {items.length === 0 ? (
-          <EmptyState title="Puanla alınabilen ürün yok" text="Yöneticiniz ürünlere personel puanı tanımlayınca burada görünür." />
+          <EmptyState title={t('Puanla alınabilen ürün yok')} text={t('Yöneticiniz ürünlere personel puanı tanımlayınca burada görünür.')} />
         ) : (
-          <Stack component="ul" spacing={1} sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="Puanla alınabilen ürünler">
+          <Stack component="ul" spacing={1} sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label={t('Puanla alınabilen ürünler')}>
             {items.map((i) => {
               const drink = i.menuItemId === data.drinkItemId;
               const missing = drink && !data.drinkUsed ? 0 : i.missing ?? Math.max(0, i.points - total);
@@ -112,10 +113,10 @@ function Body({ data }: { data: MyStaffPoints }) {
                       </Box>
                       <Stack alignItems="flex-end" spacing={0.5} sx={{ flexShrink: 0 }}>
                         <Typography fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                          {drink && !data.drinkUsed ? (data.freeItemLeft && data.freeItemLeft > 1 ? 'Bugün ' + data.freeItemLeft + ' adet ücretsiz' : 'Bugün bir adet ücretsiz') : pts(i.points)}
-                          {drink && data.drinkUsed && ' · Günlük hak kullanıldı'}
+                          {drink && !data.drinkUsed ? (data.freeItemLeft && data.freeItemLeft > 1 ? t('Bugün {n} adet ücretsiz', { n: data.freeItemLeft }) : t('Bugün bir adet ücretsiz')) : pts(i.points)}
+                          {drink && data.drinkUsed && t(' · Günlük hak kullanıldı')}
                         </Typography>
-                        {missing > 0 ? <Chip size="small" color="warning" variant="outlined" label={`${missing.toLocaleString('tr-TR')} puan eksik`} /> : <Chip size="small" color="success" variant="outlined" label="Alabilirsiniz" />}
+                        {missing > 0 ? <Chip size="small" color="warning" variant="outlined" label={t('{n} puan eksik', { n: missing.toLocaleString(currentLocale()) })} /> : <Chip size="small" color="success" variant="outlined" label={t('Alabilirsiniz')} />}
                       </Stack>
                     </Stack>
                   </CardContent>
@@ -128,20 +129,20 @@ function Body({ data }: { data: MyStaffPoints }) {
 
       <Box component="section" aria-labelledby="my-sp-history">
         <Typography id="my-sp-history" variant="h6" component="h2" sx={{ mb: 1 }}>
-          Son hareketler
+          {t('Son hareketler')}
         </Typography>
         {data.transactions.length === 0 ? (
           <Typography variant="body2" color="text.secondary">
-            Henüz puan hareketi yok.
+            {t('Henüz puan hareketi yok.')}
           </Typography>
         ) : (
-          <Stack component="ul" spacing={0.75} sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="Son puan hareketleri">
+          <Stack component="ul" spacing={0.75} sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label={t('Son puan hareketleri')}>
             {data.transactions.map((h) => (
               <Stack component="li" key={h.id} direction="row" justifyContent="space-between" spacing={1} sx={{ py: 0.75, borderBottom: '1px solid', borderColor: 'divider' }}>
                 <Box sx={{ minWidth: 0 }}>
                   <Typography variant="body2" fontWeight={600}>
                     {txTitle(h)}
-                    {h.reversed && ' (geri alındı)'}
+                    {h.reversed && t(' (geri alındı)')}
                   </Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12 }}>
                     {[fmtDateTime(h.createdAt), h.ticketNumber ? `Adisyon #${h.ticketNumber}` : null, h.note, h.byName].filter(Boolean).join(' · ')}
@@ -149,7 +150,7 @@ function Body({ data }: { data: MyStaffPoints }) {
                 </Box>
                 <Typography variant="body2" fontWeight={600} color={h.points < 0 ? 'error.main' : 'success.main'} sx={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
                   {h.points > 0 ? '+' : ''}
-                  {h.points.toLocaleString('tr-TR')}
+                  {h.points.toLocaleString(currentLocale())}
                 </Typography>
               </Stack>
             ))}

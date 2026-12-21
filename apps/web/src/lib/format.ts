@@ -3,7 +3,7 @@
  * her şeyi UTC saklar.
  */
 import type { LeaveStatus, LeaveType, ShiftRequestStatus, ShiftRequestType } from '../api/types';
-import { dateFormat, numberFormat, t } from '../i18n';
+import { dateFormat, numberFormat, t, tx } from '../i18n';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -69,34 +69,34 @@ export function shiftTimes(day: string, start: string, end: string): { startsAt:
 }
 
 export const LEAVE_TYPE_LABEL: Record<LeaveType, string> = {
-  ANNUAL: 'Yıllık izin',
-  SICK: 'Hastalık / rapor',
-  EXCUSE: 'Mazeret izni',
-  UNPAID: 'Ücretsiz izin',
-  OTHER: 'Diğer',
+  ANNUAL: tx('Yıllık izin'),
+  SICK: tx('Hastalık / rapor'),
+  EXCUSE: tx('Mazeret izni'),
+  UNPAID: tx('Ücretsiz izin'),
+  OTHER: tx('Diğer'),
 };
 
 export const LEAVE_STATUS: Record<LeaveStatus, { label: string; color: 'warning' | 'success' | 'error' | 'default' }> = {
-  PENDING: { label: 'Bekliyor', color: 'warning' },
-  APPROVED: { label: 'Onaylandı', color: 'success' },
-  REJECTED: { label: 'Reddedildi', color: 'error' },
-  CANCELLED: { label: 'Geri çekildi', color: 'default' },
+  PENDING: { label: tx('Bekliyor'), color: 'warning' },
+  APPROVED: { label: tx('Onaylandı'), color: 'success' },
+  REJECTED: { label: tx('Reddedildi'), color: 'error' },
+  CANCELLED: { label: tx('Geri çekildi'), color: 'default' },
 };
 
 export const SHIFT_REQUEST_TYPE_LABEL: Record<ShiftRequestType, string> = {
-  CHANGE: 'Saat değişikliği',
-  SWAP: 'Takas',
-  HANDOVER: 'Devir',
+  CHANGE: tx('Saat değişikliği'),
+  SWAP: tx('Takas'),
+  HANDOVER: tx('Devir'),
 };
 
 export const SHIFT_REQUEST_STATUS: Record<ShiftRequestStatus, { label: string; color: 'warning' | 'success' | 'error' | 'default' }> = {
-  PENDING_PEER: { label: 'İş arkadaşının yanıtı bekleniyor', color: 'warning' },
-  PENDING: { label: 'Yönetici onayı bekleniyor', color: 'warning' },
-  APPROVED: { label: 'Onaylandı', color: 'success' },
-  REJECTED: { label: 'Reddedildi', color: 'error' },
-  DECLINED: { label: 'Kabul edilmedi', color: 'error' },
-  CANCELLED: { label: 'Geri çekildi', color: 'default' },
-  EXPIRED: { label: 'Süresi doldu', color: 'default' },
+  PENDING_PEER: { label: tx('İş arkadaşının yanıtı bekleniyor'), color: 'warning' },
+  PENDING: { label: tx('Yönetici onayı bekleniyor'), color: 'warning' },
+  APPROVED: { label: tx('Onaylandı'), color: 'success' },
+  REJECTED: { label: tx('Reddedildi'), color: 'error' },
+  DECLINED: { label: tx('Kabul edilmedi'), color: 'error' },
+  CANCELLED: { label: tx('Geri çekildi'), color: 'default' },
+  EXPIRED: { label: tx('Süresi doldu'), color: 'default' },
 };
 
 /** "Pzt 15 Ara 09:00–17:00" (bitiş ertesi güne sarkarsa yine yalnız saat). */
