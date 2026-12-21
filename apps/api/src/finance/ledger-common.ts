@@ -110,6 +110,18 @@ export async function ownersWithTag(tx: Tx, ownerType: LedgerTagOwner, tagId: st
 }
 
 /**
+ * Bu etiketi belgenin kendisinde ya da kalemlerinden birinde taşıyan faturalar.
+ * Etiket çoğunlukla kaleme takılır (ör. "Hammadde"); listede etikete göre
+ * süzünce o kalemi içeren belge de görünmelidir.
+ */
+export async function invoicesWithTag(tx: Tx, tagId: string): Promise<string[]> {
+  const [own, lineIds] = await Promise.all([ownersWithTag(tx, 'INVOICE', tagId), ownersWithTag(tx, 'INVOICE_LINE', tagId)]);
+  if (lineIds.length === 0) return own;
+  const lines = await tx.ledgerInvoiceLine.findMany({ where: { id: { in: lineIds } }, select: { invoiceId: true } });
+  return [...new Set([...own, ...lines.map((l) => l.invoiceId)])];
+}
+
+/**
  * Kaydın etiketlerini verilen listeyle değiştirir. Etiketler aynı işletmeye
  * ait olmalı; arşivlenmiş etiket yeni takılamaz (zaten takılıysa kalır).
  * `fits`: etiket yönü kayda uymuyorsa hata verir.
