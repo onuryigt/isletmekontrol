@@ -579,6 +579,7 @@ function ExpenseChart({ params }: { params: Record<string, string> }) {
 function ClosingExpenses({ params }: { params: Record<string, string> }) {
   const q = useFinanceReport<ClosingExpensesReport>('closing-expenses', params);
   const d = q.data;
+  const [by, setBy] = useState<'category' | 'description'>('category');
   return (
     <>
       {q.isPending && <Loading />}
@@ -595,11 +596,20 @@ function ClosingExpenses({ params }: { params: Record<string, string> }) {
             <EmptyState title="Bu aralıkta kasadan ödenen gider yok" text="Kasa kapanışı formunda eklenen ve ödeme şekli kasadan olan giderler burada listelenir." />
           ) : (
             <>
-              <SectionCard title="Kategoriye göre">
-                {d.byCategory.map((c) => (
+              <Tabs value={by} onChange={(_, v: 'category' | 'description') => setBy(v)} aria-label="Gider dağılımı" sx={{ mb: 1 }}>
+                <Tab value="category" label="Kategoriye göre" />
+                <Tab value="description" label="Açıklamaya göre" />
+              </Tabs>
+              <SectionCard title={by === 'category' ? 'Kategoriye göre' : 'Açıklamaya göre'}>
+                {(by === 'category' ? d.byCategory.map((c) => ({ ...c, note: '' })) : (d.byDescription ?? []).map((c) => ({ ...c, note: c.categories.join(', ') }))).map((c) => (
                   <Stack key={c.name} direction="row" justifyContent="space-between" sx={{ py: 0.25 }}>
                     <Typography variant="body2">
                       {c.name} ({c.count})
+                      {c.note && (
+                        <Typography variant="caption" color="text.secondary" component="span" sx={{ ml: 1 }}>
+                          {c.note}
+                        </Typography>
+                      )}
                     </Typography>
                     <Typography variant="body2" sx={num}>
                       {fmtMoney(c.amount)}

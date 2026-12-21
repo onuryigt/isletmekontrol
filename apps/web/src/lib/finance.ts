@@ -588,6 +588,8 @@ export interface ClosingExpensesReport {
   }[];
   total: { amount: number; count: number };
   byCategory: { categoryId?: string; name: string; amount: number; count: number }[];
+  /** Açıklamaya göre dağılım (aynı açıklama büyük/küçük harften bağımsız birleşir). */
+  byDescription?: { name: string; amount: number; count: number; categories: string[]; sharePct: number }[];
 }
 
 export interface ProfitRow {
