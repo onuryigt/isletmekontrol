@@ -1,0 +1,94 @@
+/**
+ * s-ai: asistan sohbetine fotoğraf ya da PDF fatura yükleyip taslak çıkarma.
+ *
+ *  - Okuma, fatura formundaki okuyucuyla aynı yoldan geçer
+ *    (`EInvoiceService.readDocument`): yetki ve işletme denetimi, sürücü,
+ *    kredi ya da hesabın kendi yapay zekâ anahtarı orada seçilir.
+ *  - Okunan taslak, dış asistanın `fatura_taslagi_yaz` aracıyla aynı yoldan
+ *    TASLAK olarak yazılır: hiçbir bakiyeyi ya da stoğu etkilemez, yazma
+ *    günlüğüne "Asistan" kaynağıyla düşer ve geri alınabilir.
+ *  - Soru ve yanıt konuşmaya yazılır (konu: Gelir ve gider).
+ */
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+
+import { Access } from '../access/access';
+import { PrismaService } from '../db/prisma.service';
+import { EInvoiceService, UploadedXml } from '../finance/e-belge/einvoice.service';
+import type { InvoiceDraft } from '../finance/e-belge/ubl';
+import { CreateInvoiceDto } from '../finance/ledger.dto';
+import { dayIn } from '../workforce/dates';
+import { InvoiceDraftQueryDto } from './ai.dto';
+import { AiService } from './ai.service';
+import { draftToInvoiceBody } from './invoice-draft';
+import { AiWriteActionsService } from './write-actions.service';
+import { check, INVOICE_PERMS, WriteInputError } from './write-tools';
+
+const TOOL = 'asistan_fatura_taslagi';
+
+@Injectable()
+export class AiInvoiceDraftService {
+  now: () => Date = () => new Date();
+
+  constructor(
+    private readonly db: PrismaService,
+    private readonly einvoice: EInvoiceService,
+    private readonly ai: AiService,
+    private readonly writes: AiWriteActionsService,
+  ) {}
+
+  async fromUpload(access: Access, q: InvoiceDraftQueryDto, file: UploadedXml | undefined) {
+    if (!INVOICE_PERMS.every((p) => access.has(p))) throw new ForbiddenException('Fatura taslağı için fatura oluşturma yetkisi gerekir.');
+    if (!file?.buffer?.length) throw new BadRequestException('Dosya seçilmedi.');
+    if (q.conversationId) await this.ai.assertOwnConversation(access, q.conversationId);
+    const branch = await this.db.run(access, (tx) => tx.branch.findUnique({ where: { id: q.branchId }, select: { id: true, businessId: true, archivedAt: true } }));
+    if (!branch || branch.archivedAt) throw new NotFoundException('Şube bulunamadı.');
+    // Şube kapsamı fatura servisinde (taslak yazılırken) denetlenir; işletme kapsamı okuyucuda.
+
+    const fileName = (file.originalname ?? 'belge').slice(0, 120);
+    // Okuyucu: yetki, işletme kapsamı, sürücü ve kredi / kendi anahtar burada.
+    const read = (await this.einvoice.readDocument(access, branch.businessId, file)) as { via: 'XML' | 'READER'; draft: InvoiceDraft; party: { id: string; name: string } | null };
+    const kind = q.kind ?? 'PURCHASE';
+    const now = this.now();
+    const userText = `Bu faturadan ${kind === 'PURCHASE' ? 'alış' : 'satış'} faturası taslağı çıkar.`;
+
+    let answer: string;
+    let sources: { label: string; path: string }[] = [];
+    let result: Record<string, unknown>;
+    try {
+      const body = draftToInvoiceBody({ draft: read.draft, branchId: branch.id, kind, partyId: read.party?.id ?? null, fileName, today: dayIn(now, 'Europe/Istanbul'), now });
+      await check(CreateInvoiceDto, body.payload);
+      const w = await this.writes.writeAssistantDraft(access, TOOL, 'INVOICE_DRAFT', body.payload, body.summary);
+      if (w.ok) {
+        const notes = [...body.notes, ...w.warnings];
+        answer = [
+          `${body.summary} yazıldı. Taslak kesinleşmedi; bakiye ve stok etkilenmez.`,
+          read.party ? `Cari: ${read.party.name}.` : '',
+          notes.length ? `Kontrol edin:\n${notes.map((n) => `• ${n}`).join('\n')}` : '',
+          'Taslağı açıp kontrol ettikten sonra onaya gönderebilirsiniz. Yanlışsa Yapay zekâ ▸ Bağlantı ▸ Son yazma işlemleri’nden geri alabilirsiniz.',
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+        sources = w.path ? [{ label: 'Taslak faturayı aç', path: w.path }] : [];
+        result = { status: 'APPLIED', actionId: w.actionId, invoiceId: w.entityId, path: w.path, notes };
+      } else {
+        answer = `Taslak yazılamadı: ${w.error}`;
+        result = { status: 'FAILED', actionId: w.actionId, error: w.error };
+      }
+    } catch (e) {
+      const message = e instanceof WriteInputError || e instanceof Error ? e.message : 'Taslak yazılamadı.';
+      answer = `Taslak yazılamadı: ${message}`;
+      result = { status: 'FAILED', error: message };
+    }
+
+    const exchange = await this.ai.appendExchange(access, {
+      conversationId: q.conversationId ?? null,
+      userText,
+      attachmentName: fileName,
+      answer,
+      sources,
+      intent: 'invoice_draft',
+      topic: 'FINANCE',
+    });
+    return { ...exchange, via: read.via, result };
+  }
+}

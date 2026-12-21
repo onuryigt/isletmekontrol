@@ -265,7 +265,13 @@ export class ApiAccessService {
         c.writes += r.writes;
         perKey.set(r.keyId, c);
       }
-      const keys = perKey.size ? await tx.apiKey.findMany({ where: { id: { in: [...perKey.keys()] } }, select: { id: true, name: true, prefix: true } }) : [];
+      // s-ai: kullanım özeti anahtar başına; dönemde hiç istek almamış (arşivde olmayan) anahtarlar da sıfırla görünür.
+      const keys = q.keyId
+        ? await tx.apiKey.findMany({ where: { id: q.keyId }, select: { id: true, name: true, prefix: true, scope: true, lastUsedAt: true, revokedAt: true, expiresAt: true, archivedAt: true } })
+        : await tx.apiKey.findMany({
+            where: { OR: [{ archivedAt: null }, ...(perKey.size ? [{ id: { in: [...perKey.keys()] } }] : [])] },
+            select: { id: true, name: true, prefix: true, scope: true, lastUsedAt: true, revokedAt: true, expiresAt: true, archivedAt: true },
+          });
       // Ret nedenleri satır kaydından (90 gün).
       const since = new Date(Math.max(start.getTime() - 3 * 3_600_000, now.getTime() - API_LOG_RETENTION_DAYS * DAY_MS));
       const reasons = await tx.apiRequestLog.groupBy({
@@ -278,8 +284,17 @@ export class ApiAccessService {
         series,
         totals,
         byKey: keys
-          .map((k) => ({ keyId: k.id, name: k.name, prefix: k.prefix, ...perKey.get(k.id)! }))
-          .sort((a, b) => b.requests - a.requests),
+          .map((k) => ({
+            keyId: k.id,
+            name: k.name,
+            prefix: k.prefix,
+            scope: k.scope,
+            status: apiKeyStatus(k, now),
+            archived: !!k.archivedAt,
+            lastUsedAt: k.lastUsedAt,
+            ...(perKey.get(k.id) ?? { requests: 0, rejected: 0, writes: 0 }),
+          }))
+          .sort((a, b) => b.requests - a.requests || (b.lastUsedAt?.getTime() ?? 0) - (a.lastUsedAt?.getTime() ?? 0)),
         reasons: reasons
           .map((r) => ({ code: r.reason ?? 'ERROR', label: reasonLabel(r.reason), count: r._count._all }))
           .sort((a, b) => b.count - a.count),
