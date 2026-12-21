@@ -71,43 +71,44 @@ import { useAccess, useSession } from '../../../lib/session';
 import { useWarehouses } from '../../../lib/stock';
 import { DayField, FinanceBranchSelect } from './common';
 import { BusinessSelect, type LedgerBranch, NUM, PartySelect, useLedgerBranches } from './ledgerCommon';
+import { t as translate, tx } from '../../../i18n';
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
 /** Faturadaki ödeme şeklini ödeme türüne bağlayan tablo (ayarlarda). */
 function MappingEditor({ value, types, onChange }: { value: PaymentMapping[]; types: EInvoiceSettings['paymentTypes']; onChange(v: PaymentMapping[]): void }) {
   return (
-    <Box role="group" aria-label="Ödeme şekli eşlemesi">
+    <Box role="group" aria-label={translate('Ödeme şekli eşlemesi')}>
       <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-        Ödeme şekli eşlemesi
+        {translate('Ödeme şekli eşlemesi')}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        Faturada yazan ödeme şeklini (kod ya da açıklama, ör. "48" ya da "Kredi kartı") bir ödeme türüne bağlayın. Aktarırken bu türle taslak ödeme de eklenebilir.
+        {translate('Faturada yazan ödeme şeklini (kod ya da açıklama, ör. "48" ya da "Kredi kartı") bir ödeme türüne bağlayın. Aktarırken bu türle taslak ödeme de eklenebilir.')}
       </Typography>
       {value.map((m, i) => (
         <Stack key={i} direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
           <TextField
             size="small"
-            label="Faturadaki ödeme şekli"
+            label={translate('Faturadaki ödeme şekli')}
             value={m.method}
             onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, method: e.target.value } : x)))}
             slotProps={{ htmlInput: { maxLength: 80 } }}
             sx={{ flex: 2 }}
           />
-          <TextField select size="small" label="Ödeme türü" value={m.type} onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, type: e.target.value as PaymentType } : x)))} sx={{ flex: 1, minWidth: 150 }}>
+          <TextField select size="small" label={translate('Ödeme türü')} value={m.type} onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, type: e.target.value as PaymentType } : x)))} sx={{ flex: 1, minWidth: 150 }}>
             {types.map((t) => (
               <MenuItem key={t.key} value={t.key}>
                 {t.label}
               </MenuItem>
             ))}
           </TextField>
-          <IconButton size="small" aria-label={`${i + 1}. eşlemeyi kaldır`} onClick={() => onChange(value.filter((_, j) => j !== i))}>
+          <IconButton size="small" aria-label={translate('{v}. eşlemeyi kaldır', { v: i + 1 })} onClick={() => onChange(value.filter((_, j) => j !== i))}>
             <DeleteOutlineIcon fontSize="small" />
           </IconButton>
         </Stack>
       ))}
       <Button size="small" onClick={() => onChange([...value, { method: '', type: 'CARD' }])} disabled={value.length >= 40}>
-        Eşleme ekle
+        {translate('Eşleme ekle')}
       </Button>
     </Box>
   );
@@ -152,31 +153,31 @@ function SettingsSection({ settings }: { settings: EInvoiceSettings }) {
   };
   const connected = provider !== 'NONE';
   return (
-    <SectionCard title="Entegratör ayarları" subtitle="Parola şifreli saklanır, hiçbir ekranda ve kayıtta görünmez.">
+    <SectionCard title={translate('Entegratör ayarları')} subtitle={translate('Parola şifreli saklanır, hiçbir ekranda ve kayıtta görünmez.')}>
       <Stack spacing={2}>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
-          <TextField select size="small" label="Entegratör" value={provider} onChange={(e) => setProvider(e.target.value)} fullWidth>
+          <TextField select size="small" label={translate('Entegratör')} value={provider} onChange={(e) => setProvider(e.target.value)} fullWidth>
             {settings.providers.map((p) => (
               <MenuItem key={p.key} value={p.key}>
                 {p.label}
               </MenuItem>
             ))}
-            {!settings.providers.some((p) => p.key === provider) && <MenuItem value={provider}>{provider} (bu sunucuda kullanılamıyor)</MenuItem>}
+            {!settings.providers.some((p) => p.key === provider) && <MenuItem value={provider}>{provider}{' '}{translate('(bu sunucuda kullanılamıyor)')}</MenuItem>}
           </TextField>
           {connected && (
             <>
-              <TextField size="small" label="Kullanıcı adı" value={username} onChange={(e) => setUsername(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 120, autoComplete: 'off' } }} />
+              <TextField size="small" label={translate('Kullanıcı adı')} value={username} onChange={(e) => setUsername(e.target.value)} fullWidth slotProps={{ htmlInput: { maxLength: 120, autoComplete: 'off' } }} />
               <TextField
                 size="small"
                 type="password"
-                label="Parola ya da API anahtarı"
+                label={translate('Parola ya da API anahtarı')}
                 value={secret}
                 onChange={(e) => {
                   setSecret(e.target.value);
                   setClearSecret(false);
                 }}
-                placeholder={settings.hasSecret ? 'Değiştirmek için yazın' : ''}
-                helperText={settings.hasSecret && !clearSecret ? `Kayıtlı (${settings.secretHint ?? 'gizli'}). Boş bırakırsanız değişmez.` : clearSecret ? 'Kaydedince silinir.' : 'Henüz girilmedi.'}
+                placeholder={settings.hasSecret ? translate('Değiştirmek için yazın') : ''}
+                helperText={settings.hasSecret && !clearSecret ? translate('Kayıtlı ({v}). Boş bırakırsanız değişmez.', { v: settings.secretHint ?? 'gizli' }) : clearSecret ? translate('Kaydedince silinir.') : translate('Henüz girilmedi.')}
                 fullWidth
                 slotProps={{ htmlInput: { maxLength: 500, autoComplete: 'new-password' } }}
               />
@@ -184,31 +185,31 @@ function SettingsSection({ settings }: { settings: EInvoiceSettings }) {
           )}
         </Stack>
         {connected && settings.hasSecret && !secret && (
-          <FormControlLabel control={<Checkbox checked={clearSecret} onChange={(e) => setClearSecret(e.target.checked)} />} label="Kayıtlı parolayı sil" />
+          <FormControlLabel control={<Checkbox checked={clearSecret} onChange={(e) => setClearSecret(e.target.checked)} />} label={translate('Kayıtlı parolayı sil')} />
         )}
-        {!connected && <Alert severity="info">Entegratör bağlı değil. Gelen e-Faturaları XML dosyası yükleyerek alabilirsiniz.</Alert>}
-        {!settings.providerAvailable && <Alert severity="warning">Seçili entegratör bu sunucuda kullanılamıyor. Başka bir entegratör seçin ya da XML yükleyin.</Alert>}
+        {!connected && <Alert severity="info">{translate('Entegratör bağlı değil. Gelen e-Faturaları XML dosyası yükleyerek alabilirsiniz.')}</Alert>}
+        {!settings.providerAvailable && <Alert severity="warning">{translate('Seçili entegratör bu sunucuda kullanılamıyor. Başka bir entegratör seçin ya da XML yükleyin.')}</Alert>}
         <MappingEditor value={mappings} types={settings.paymentTypes} onChange={setMappings} />
         {settings.lastTestAt && (
           <Alert severity={settings.lastTestOk ? 'success' : 'error'}>
-            Son bağlantı denemesi {fmtDateTime(settings.lastTestAt)}: {settings.lastTestOk ? 'bağlantı kuruldu.' : (settings.lastTestMessage ?? 'bağlantı kurulamadı.')}
+            {translate('Son bağlantı denemesi')}{' '}{fmtDateTime(settings.lastTestAt)}: {settings.lastTestOk ? translate('bağlantı kuruldu.') : (settings.lastTestMessage ?? translate('bağlantı kurulamadı.'))}
           </Alert>
         )}
-        {saved && <Alert severity="success">Ayarlar kaydedildi.</Alert>}
+        {saved && <Alert severity="success">{translate('Ayarlar kaydedildi.')}</Alert>}
         <ErrorAlert error={save.error ?? test.error} />
         <Stack direction="row" spacing={1} justifyContent="flex-end">
           {settings.provider !== 'NONE' && (
             <Button onClick={() => test.mutate(settings.businessId)} disabled={test.isPending}>
-              Bağlantıyı dene
+              {translate('Bağlantıyı dene')}
             </Button>
           )}
           <Button variant="outlined" onClick={submit} disabled={save.isPending}>
-            Ayarları kaydet
+            {translate('Ayarları kaydet')}
           </Button>
         </Stack>
         {settings.updatedByName && settings.updatedAt && (
           <Typography variant="caption" color="text.secondary">
-            Son değiştiren {settings.updatedByName}, {fmtDateTime(settings.updatedAt)}
+            {translate('Son değiştiren')}{' '}{settings.updatedByName}, {fmtDateTime(settings.updatedAt)}
           </Typography>
         )}
       </Stack>
@@ -259,41 +260,41 @@ function ConvertForm({ detail, branches, onDone, onCancel }: { detail: IncomingD
   };
   const suggestions = detail.lines.filter((l) => !l.match && l.suggestion);
   return (
-    <Stack spacing={2} role="region" aria-label="Alış faturasına aktar">
+    <Stack spacing={2} role="region" aria-label={translate('Alış faturasına aktar')}>
       <Divider />
-      <Typography variant="subtitle1">Alış faturasına aktar</Typography>
+      <Typography variant="subtitle1">{translate('Alış faturasına aktar')}</Typography>
       <Typography variant="body2" color="text.secondary">
-        Taslak alış faturası açılır. Taslak stoğa, maliyete ve cari bakiyeye dokunmaz; etkisi fatura onaylanınca başlar.
+        {translate('Taslak alış faturası açılır. Taslak stoğa, maliyete ve cari bakiyeye dokunmaz; etkisi fatura onaylanınca başlar.')}
       </Typography>
       {writable.length === 0 ? (
-        <Alert severity="warning">Bu işletmede fatura girebildiğiniz şube yok.</Alert>
+        <Alert severity="warning">{translate('Bu işletmede fatura girebildiğiniz şube yok.')}</Alert>
       ) : (
         <FinanceBranchSelect branches={writable} value={branchId} onChange={setBranchId} required fullWidth />
       )}
       <Box>
-        <Typography variant="subtitle2">Tedarikçi</Typography>
+        <Typography variant="subtitle2">{translate('Tedarikçi')}</Typography>
         <RadioGroup value={partyMode} onChange={(e) => setPartyMode(e.target.value as typeof partyMode)}>
-          {supplierOk && <FormControlLabel value="found" control={<Radio />} label={`${detail.supplier!.name} (vergi numarasıyla bulundu)`} />}
-          {!detail.supplier && <FormControlLabel value="create" control={<Radio />} label={`Yeni tedarikçi kartı aç: ${detail.senderName} (VKN ${detail.senderTaxId})`} />}
-          <FormControlLabel value="pick" control={<Radio />} label="Başka bir tedarikçi seç" />
+          {supplierOk && <FormControlLabel value="found" control={<Radio />} label={translate('{name} (vergi numarasıyla bulundu)', { name: detail.supplier!.name })} />}
+          {!detail.supplier && <FormControlLabel value="create" control={<Radio />} label={translate('Yeni tedarikçi kartı aç: {senderName} (VKN {senderTaxId})', { senderName: detail.senderName, senderTaxId: detail.senderTaxId })} />}
+          <FormControlLabel value="pick" control={<Radio />} label={translate('Başka bir tedarikçi seç')} />
         </RadioGroup>
         {detail.supplier && !supplierOk && (
           <Alert severity="warning" sx={{ mb: 1 }}>
-            {detail.supplier.name} kartı {detail.supplier.archived ? 'arşivde' : 'tedarikçi olarak işaretli değil'}. Kartı düzeltin ya da başka bir tedarikçi seçin.
+            {detail.supplier.archived ? translate('{ad} kartı arşivde. Kartı düzeltin ya da başka bir tedarikçi seçin.', { ad: detail.supplier.name }) : translate('{ad} kartı tedarikçi olarak işaretli değil. Kartı düzeltin ya da başka bir tedarikçi seçin.', { ad: detail.supplier.name })}
           </Alert>
         )}
-        {partyMode === 'pick' && <PartySelect businessId={detail.businessId} role="SUPPLIER" value={pickedParty} onChange={(p) => setPickedParty(p?.id ?? null)} label="Tedarikçi" required />}
+        {partyMode === 'pick' && <PartySelect businessId={detail.businessId} role="SUPPLIER" value={pickedParty} onChange={(p) => setPickedParty(p?.id ?? null)} label={translate('Tedarikçi')} required />}
       </Box>
       {stockOk && (
         <TextField
           select
           size="small"
-          label="Stoğa giriş deposu"
+          label={translate('Stoğa giriş deposu')}
           value={branchWarehouses.some((w) => w.id === warehouseId) ? warehouseId : ''}
           onChange={(e) => setWarehouseId(e.target.value)}
-          helperText="Fatura onaylanınca eşleşen kalemler bu depoya giriş olarak yazılır."
+          helperText={translate('Fatura onaylanınca eşleşen kalemler bu depoya giriş olarak yazılır.')}
         >
-          <MenuItem value="">Stoğa işleme</MenuItem>
+          <MenuItem value="">{translate('Stoğa işleme')}</MenuItem>
           {branchWarehouses.map((w) => (
             <MenuItem key={w.id} value={w.id}>
               {w.name}
@@ -302,8 +303,8 @@ function ConvertForm({ detail, branches, onDone, onCancel }: { detail: IncomingD
         </TextField>
       )}
       {stockOk && suggestions.length > 0 && (
-        <Box role="group" aria-label="Önerilen eşleşmeler">
-          <Typography variant="subtitle2">Önerilen stok kartları</Typography>
+        <Box role="group" aria-label={translate('Önerilen eşleşmeler')}>
+          <Typography variant="subtitle2">{translate('Önerilen stok kartları')}</Typography>
           {suggestions.map((l) => (
             <FormControlLabel
               key={l.index}
@@ -312,21 +313,21 @@ function ConvertForm({ detail, branches, onDone, onCancel }: { detail: IncomingD
             />
           ))}
           <Typography variant="caption" color="text.secondary" component="div">
-            Seçtikleriniz bu faturaya uygulanır; fatura onaylanınca eşleşme olarak öğrenilir.
+            {translate('Seçtikleriniz bu faturaya uygulanır; fatura onaylanınca eşleşme olarak öğrenilir.')}
           </Typography>
         </Box>
       )}
       {paymentOk && (
         <FormControlLabel
           control={<Checkbox checked={createPayment} onChange={(e) => setCreatePayment(e.target.checked)} />}
-          label={`Ödemesini de taslak olarak ekle (${detail.paymentTypeLabel})`}
+          label={translate('Ödemesini de taslak olarak ekle ({paymentTypeLabel})', { paymentTypeLabel: detail.paymentTypeLabel ?? '' })}
         />
       )}
       <ErrorAlert error={convert.error} />
       <Stack direction="row" spacing={1} justifyContent="flex-end">
-        <Button onClick={onCancel}>Vazgeç</Button>
+        <Button onClick={onCancel}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={convert.isPending || !branchId || (partyMode === 'pick' && !pickedParty)}>
-          Taslak faturayı aç
+          {translate('Taslak faturayı aç')}
         </Button>
       </Stack>
     </Stack>
@@ -361,15 +362,15 @@ export interface ResponseFields {
 }
 type WithResponse<T> = T & ResponseFields;
 
-export const RESPONSE_LABEL: Record<ResponseStatus, string> = { NONE: 'Yanıt yok', ACCEPTED: 'Kabul edildi', REJECTED: 'Reddedildi' };
+export const RESPONSE_LABEL: Record<ResponseStatus, string> = { NONE: tx('Yanıt yok'), ACCEPTED: 'Kabul edildi', REJECTED: 'Reddedildi' };
 const RESPONSE_BADGE: Record<ResponseStatus, Status> = { NONE: 'behind', ACCEPTED: 'ahead', REJECTED: 'critical' };
 export const RESPONSE_FILTERS: { value: ResponseFilter | ''; label: string }[] = [
-  { value: '', label: 'Tümü' },
-  { value: 'AWAITING', label: 'Yanıt bekleyen (süresi dolmamış)' },
-  { value: 'NONE', label: 'Yanıt verilmemiş' },
-  { value: 'ACCEPTED', label: 'Kabul edilen' },
-  { value: 'REJECTED', label: 'Reddedilen' },
-  { value: 'UNSENT', label: 'Entegratöre iletilmemiş' },
+  { value: '', label: tx('Tümü') },
+  { value: 'AWAITING', label: tx('Yanıt bekleyen (süresi dolmamış)') },
+  { value: 'NONE', label: tx('Yanıt verilmemiş') },
+  { value: 'ACCEPTED', label: tx('Kabul edilen') },
+  { value: 'REJECTED', label: tx('Reddedilen') },
+  { value: 'UNSENT', label: tx('Entegratöre iletilmemiş') },
 ];
 
 const HOUR = 3_600_000;
@@ -377,12 +378,12 @@ const HOUR = 3_600_000;
 /** Kalan yanıt süresi metni: "3 gün 4 saat kaldı", "45 dakika kaldı", "Süre doldu". */
 export function remainingText(ms: number | null | undefined): string | null {
   if (ms === null || ms === undefined) return null;
-  if (ms <= 0) return 'Yanıt süresi doldu';
+  if (ms <= 0) return translate('Yanıt süresi doldu');
   const days = Math.floor(ms / (24 * HOUR));
   const hours = Math.floor((ms % (24 * HOUR)) / HOUR);
-  if (days > 0) return `${days} gün${hours ? ` ${hours} saat` : ''} kaldı`;
-  if (hours > 0) return `${hours} saat kaldı`;
-  return `${Math.max(1, Math.floor(ms / 60_000))} dakika kaldı`;
+  if (days > 0) return translate('{days} gün{v} kaldı', { days, v: hours ? ` ${hours} saat` : '' });
+  if (hours > 0) return translate('{hours} saat kaldı', { hours });
+  return translate('{max} dakika kaldı', { max: Math.max(1, Math.floor(ms / 60_000)) });
 }
 
 /** Kalan süre az mı (son 2 gün)? */
@@ -394,7 +395,7 @@ function ResponseBadge({ i }: { i: WithResponse<Incoming> }) {
   if (i.responseApplicable === false) {
     return (
       <Typography variant="caption" color="text.secondary">
-        Yanıt verilmez
+        {translate('Yanıt verilmez')}
       </Typography>
     );
   }
@@ -409,7 +410,7 @@ function ResponseBadge({ i }: { i: WithResponse<Incoming> }) {
       )}
       {status !== 'NONE' && i.responseSent === false && (
         <Typography variant="caption" color={i.responseError ? 'error' : 'warning.main'}>
-          {i.responseError ? 'İletilemedi' : 'Entegratöre iletilmedi'}
+          {i.responseError ? translate('İletilemedi') : translate('Entegratöre iletilmedi')}
         </Typography>
       )}
     </Stack>
@@ -430,7 +431,7 @@ function ResponseConfirmDialog({ action, onClose }: { action: ResponseAction; on
   const revert = useAccountMutation((api, _: void) => api.post(`/finance/e-belge/incoming/${i.id}/response/revert`, {}), EBELGE_INVALIDATE);
   const local = i.responseChannel !== 'PROVIDER';
   const pending = respond.isPending || revert.isPending;
-  const title = kind === 'ACCEPT' ? 'e-Faturayı kabul et' : kind === 'REJECT' ? 'e-Faturayı reddet' : 'Yanıtı geri al';
+  const title = kind === 'ACCEPT' ? translate('e-Faturayı kabul et') : kind === 'REJECT' ? translate('e-Faturayı reddet') : translate('Yanıtı geri al');
   const submit = () => {
     if (kind === 'REVERT') revert.mutate(undefined, { onSuccess: onClose });
     else respond.mutate(kind === 'REJECT' ? { decision: 'REJECT', note: note.trim() } : { decision: 'ACCEPT' }, { onSuccess: (r) => setResult(r) });
@@ -448,30 +449,30 @@ function ResponseConfirmDialog({ action, onClose }: { action: ResponseAction; on
           ) : kind === 'REVERT' ? (
             <Alert severity="info">
               {i.responseSent
-                ? 'Yanıt entegratörün kuyruğundan geri çekilecek. Kuyruk GİB\'e ulaştırdıysa geri alma reddedilir.'
-                : 'Yanıt yalnız burada kayıtlıydı; geri alınca fatura yeniden yanıt bekler.'}
+                ? translate('Yanıt entegratörün kuyruğundan geri çekilecek. Kuyruk GİB\'e ulaştırdıysa geri alma reddedilir.')
+                : translate('Yanıt yalnız burada kayıtlıydı; geri alınca fatura yeniden yanıt bekler.')}
             </Alert>
           ) : (
             <>
               <Alert severity={local ? 'warning' : 'info'}>
                 {local
-                  ? "Entegratör bağlı değil: yanıt yalnız burada kaydedilir, GİB'e ve gönderene iletilmez. Yanıtı entegratörünüzün ya da GİB'in portalından ayrıca verin."
-                  : "Yanıt entegratöre iletilir. GİB'e ulaşan kabul ya da ret geri alınamaz."}
+                  ? translate('Entegratör bağlı değil: yanıt yalnız burada kaydedilir, GİB\'e ve gönderene iletilmez. Yanıtı entegratörünüzün ya da GİB\'in portalından ayrıca verin.')
+                  : translate('Yanıt entegratöre iletilir. GİB\'e ulaşan kabul ya da ret geri alınamaz.')}
               </Alert>
               {i.responseDeadline && (
                 <Typography variant="body2" color="text.secondary">
-                  Son yanıt anı {fmtDateTime(i.responseDeadline)} ({remainingText(i.responseRemainingMs) ?? 'yanıt verildi'}).
+                  {translate('Son yanıt anı')}{' '}{fmtDateTime(i.responseDeadline)} ({remainingText(i.responseRemainingMs) ?? translate('yanıt verildi')}).
                 </Typography>
               )}
               {kind === 'REJECT' && (
                 <TextField
-                  label="Ret gerekçesi"
+                  label={translate('Ret gerekçesi')}
                   required
                   multiline
                   minRows={2}
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  helperText={`Gönderene iletilir. ${note.length}/500`}
+                  helperText={translate('Gönderene iletilir. {length}/500', { length: note.length })}
                   slotProps={{ htmlInput: { maxLength: 500 } }}
                   autoFocus
                   fullWidth
@@ -479,7 +480,7 @@ function ResponseConfirmDialog({ action, onClose }: { action: ResponseAction; on
               )}
               {kind === 'REJECT' && i.status === 'NEW' && (
                 <Typography variant="body2" color="text.secondary">
-                  Reddedilen e-Fatura alış faturasına aktarılamaz.
+                  {translate('Reddedilen e-Fatura alış faturasına aktarılamaz.')}
                 </Typography>
               )}
             </>
@@ -490,12 +491,12 @@ function ResponseConfirmDialog({ action, onClose }: { action: ResponseAction; on
       <DialogActions>
         {result ? (
           <Button variant="contained" onClick={onClose}>
-            Tamam
+            {translate('Tamam')}
           </Button>
         ) : (
           <>
             <Button onClick={onClose} disabled={pending}>
-              Vazgeç
+              {translate('Vazgeç')}
             </Button>
             <Button
               variant="contained"
@@ -503,7 +504,7 @@ function ResponseConfirmDialog({ action, onClose }: { action: ResponseAction; on
               onClick={submit}
               disabled={pending || (kind === 'REJECT' && !note.trim())}
             >
-              {kind === 'ACCEPT' ? 'Kabul et' : kind === 'REJECT' ? 'Reddet' : 'Yanıtı geri al'}
+              {kind === 'ACCEPT' ? 'Kabul et' : kind === 'REJECT' ? 'Reddet' : translate('Yanıtı geri al')}
             </Button>
           </>
         )}
@@ -520,19 +521,19 @@ function ResponseButtons({ i, onAction, size = 'small' }: { i: WithResponse<Inco
     if (i.acceptBlockedReason && i.rejectBlockedReason) return null;
     return (
       <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
-        <Button size={size} onClick={() => onAction({ kind: 'ACCEPT', incoming: i })} disabled={!!i.acceptBlockedReason} title={i.acceptBlockedReason ?? undefined} aria-label={`${label} e-Faturasını kabul et`}>
-          Kabul et
+        <Button size={size} onClick={() => onAction({ kind: 'ACCEPT', incoming: i })} disabled={!!i.acceptBlockedReason} title={i.acceptBlockedReason ?? undefined} aria-label={translate('{label} e-Faturasını kabul et', { label })}>
+          {translate('Kabul et')}
         </Button>
-        <Button size={size} color="error" onClick={() => onAction({ kind: 'REJECT', incoming: i })} disabled={!!i.rejectBlockedReason} title={i.rejectBlockedReason ?? undefined} aria-label={`${label} e-Faturasını reddet`}>
-          Reddet
+        <Button size={size} color="error" onClick={() => onAction({ kind: 'REJECT', incoming: i })} disabled={!!i.rejectBlockedReason} title={i.rejectBlockedReason ?? undefined} aria-label={translate('{label} e-Faturasını reddet', { label })}>
+          {translate('Reddet')}
         </Button>
       </Stack>
     );
   }
   if (i.revertBlockedReason) return null;
   return (
-    <Button size={size} onClick={() => onAction({ kind: 'REVERT', incoming: i })} aria-label={`${label} e-Faturasının yanıtını geri al`}>
-      Yanıtı geri al
+    <Button size={size} onClick={() => onAction({ kind: 'REVERT', incoming: i })} aria-label={translate('{label} e-Faturasının yanıtını geri al', { label })}>
+      {translate('Yanıtı geri al')}
     </Button>
   );
 }
@@ -542,42 +543,42 @@ function ResponseSection({ d, canRespond, onAction }: { d: WithResponse<Incoming
   if (!d.responseStatus) return null;
   const status = d.responseStatus;
   return (
-    <Box role="region" aria-label="Kabul ya da ret yanıtı">
+    <Box role="region" aria-label={translate('Kabul ya da ret yanıtı')}>
       <Typography variant="subtitle1" sx={{ mb: 1 }}>
-        Kabul / ret yanıtı
+        {translate('Kabul / ret yanıtı')}
       </Typography>
       {d.responseApplicable === false ? (
-        <Alert severity="info">{d.acceptBlockedReason ?? 'Bu fatura senaryosunda kabul ya da ret yanıtı verilmez.'}</Alert>
+        <Alert severity="info">{d.acceptBlockedReason ?? translate('Bu fatura senaryosunda kabul ya da ret yanıtı verilmez.')}</Alert>
       ) : (
         <Stack spacing={1}>
           <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
             <ResponseBadge i={d} />
             {d.responseDeadline && (
               <Typography variant="body2" color="text.secondary">
-                Son yanıt anı {fmtDateTime(d.responseDeadline)} (alıştan itibaren 8 gün)
+                {translate('Son yanıt anı')}{' '}{fmtDateTime(d.responseDeadline)}{' '}{translate('(alıştan itibaren 8 gün)')}
               </Typography>
             )}
           </Stack>
           {status !== 'NONE' && (
             <Alert severity={d.responseSent ? 'success' : 'warning'}>
-              {d.respondedByName ?? 'Bir kişi'} {status === 'ACCEPTED' ? 'kabul etti' : 'reddetti'}
+              {d.respondedByName ?? translate('Bir kişi')} {status === 'ACCEPTED' ? 'kabul etti' : 'reddetti'}
               {d.respondedAt ? `, ${fmtDateTime(d.respondedAt)}` : ''}.
-              {d.responseNote ? ` Gerekçe: ${d.responseNote}.` : ''}{' '}
+              {d.responseNote ? translate(' Gerekçe: {responseNote}.', { responseNote: d.responseNote }) : ''}{' '}
               {d.responseSent
-                ? `Entegratöre iletildi${d.responseSentAt ? ` (${fmtDateTime(d.responseSentAt)})` : ''}${d.responseReference ? `, belge ${d.responseReference}` : ''}.`
+                ? translate('Entegratöre iletildi{v}{v2}.', { v: d.responseSentAt ? ` (${fmtDateTime(d.responseSentAt)})` : '', v2: d.responseReference ? `, belge ${d.responseReference}` : '' })
                 : d.responseError
-                  ? `Entegratöre iletilemedi: ${d.responseError} Aynı kararı yeniden göndererek tekrar deneyebilir ya da yanıtı geri alabilirsiniz.`
-                  : "Entegratör bağlı olmadığı için yalnız burada kayıtlı; GİB'e iletilmedi."}
+                  ? translate('Entegratöre iletilemedi: {responseError} Aynı kararı yeniden göndererek tekrar deneyebilir ya da yanıtı geri alabilirsiniz.', { responseError: d.responseError })
+                  : translate('Entegratör bağlı olmadığı için yalnız burada kayıtlı; GİB\'e iletilmedi.')}
             </Alert>
           )}
           {status === 'NONE' && d.acceptBlockedReason && d.rejectBlockedReason && <Alert severity="info">{d.rejectBlockedReason}</Alert>}
-          {status === 'NONE' && !d.acceptBlockedReason && d.rejectBlockedReason && <Alert severity="info">Ret kapalı: {d.rejectBlockedReason}</Alert>}
+          {status === 'NONE' && !d.acceptBlockedReason && d.rejectBlockedReason && <Alert severity="info">{translate('Ret kapalı:')}{' '}{d.rejectBlockedReason}</Alert>}
           {status !== 'NONE' && d.revertBlockedReason && <Alert severity="info">{d.revertBlockedReason}</Alert>}
           {canRespond && (
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
               <ResponseButtons i={d} onAction={onAction} size="medium" />
               {status !== 'NONE' && !d.responseSent && d.responseError && (
-                <Button onClick={() => onAction({ kind: status === 'ACCEPTED' ? 'ACCEPT' : 'REJECT', incoming: d })}>Yeniden ilet</Button>
+                <Button onClick={() => onAction({ kind: status === 'ACCEPTED' ? 'ACCEPT' : 'REJECT', incoming: d })}>{translate('Yeniden ilet')}</Button>
               )}
             </Stack>
           )}
@@ -607,7 +608,7 @@ function IncomingExportButton({ filter, disabled }: { filter: Record<string, str
   return (
     <>
       <Button variant="outlined" onClick={() => void run()} disabled={disabled || busy}>
-        {busy ? 'Hazırlanıyor…' : "Excel'e aktar"}
+        {busy ? translate('Hazırlanıyor…') : "Excel'e aktar"}
       </Button>
       {error ? <ErrorAlert error={error} /> : null}
     </>
@@ -644,23 +645,23 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
             <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
               <StatusBadge status={INCOMING_STATUS_BADGE[d.status]} label={INCOMING_STATUS_LABEL[d.status]} />
               <Typography variant="body2" color="text.secondary">
-                VKN {d.senderTaxId} · {fmtDate(d.issueDate)}
-                {d.dueDate ? ` · vade ${fmtDate(d.dueDate)}` : ''} · {d.source === 'UPLOAD' ? 'XML yüklendi' : 'Entegratörden geldi'}
+                {translate('VKN')}{' '}{d.senderTaxId} · {fmtDate(d.issueDate)}
+                {d.dueDate ? ` · vade ${fmtDate(d.dueDate)}` : ''} · {d.source === 'UPLOAD' ? translate('XML yüklendi') : translate('Entegratörden geldi')}
                 {d.typeCode ? ` · ${d.typeCode}` : ''}
               </Typography>
             </Stack>
             <Grid container spacing={2}>
               <Grid size={{ xs: 6, md: 3 }}>
-                <StatTile label="Ödenecek tutar" value={fmtMoney(d.payableAmount)} note={d.currency !== 'TRY' ? d.currency : undefined} />
+                <StatTile label={translate('Ödenecek tutar')} value={fmtMoney(d.payableAmount)} note={d.currency !== 'TRY' ? d.currency : undefined} />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
                 <StatTile label="KDV" value={fmtMoney(d.taxTotal)} />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
-                <StatTile label="Ödeme şekli" value={d.paymentTypeLabel ?? '–'} note={d.paymentMeans ?? 'Belgede yazmıyor'} />
+                <StatTile label={translate('Ödeme şekli')} value={d.paymentTypeLabel ?? '–'} note={d.paymentMeans ?? translate('Belgede yazmıyor')} />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
-                <StatTile label="Tedarikçi kartı" value={d.supplier ? d.supplier.name : 'Yok'} note={d.supplier ? undefined : 'Aktarırken açılabilir'} />
+                <StatTile label={translate('Tedarikçi kartı')} value={d.supplier ? d.supplier.name : 'Yok'} note={d.supplier ? undefined : translate('Aktarırken açılabilir')} />
               </Grid>
             </Grid>
             {d.status === 'CONVERTED' && d.invoiceId && (
@@ -668,37 +669,37 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
                 severity="success"
                 action={
                   <Button color="inherit" size="small" component={RouterLink} to={invoicePath(d.invoiceId)}>
-                    Faturayı aç
+                    {translate('Faturayı aç')}
                   </Button>
                 }
               >
-                {d.convertedByName ? `${d.convertedByName} aktardı` : 'Aktarıldı'}
+                {d.convertedByName ? translate('{convertedByName} aktardı', { convertedByName: d.convertedByName }) : translate('Aktarıldı')}
                 {d.convertedAt ? `, ${fmtDateTime(d.convertedAt)}` : ''}.
               </Alert>
             )}
             {d.status === 'IGNORED' && (
               <Alert severity="info">
-                {d.ignoredByName ?? 'Bir kişi'} yok saydı{d.ignoredAt ? `, ${fmtDateTime(d.ignoredAt)}` : ''}. Geri alırsanız aktarılmayı bekleyenlere döner.
+                {translate('{kisi} yok saydı', { kisi: d.ignoredByName ?? translate('Bir kişi') })}{d.ignoredAt ? `, ${fmtDateTime(d.ignoredAt)}` : ''}. {translate('Geri alırsanız aktarılmayı bekleyenlere döner.')}
               </Alert>
             )}
             {d.note && (
               <Typography variant="body2" color="text.secondary">
-                Not: {d.note}
+                {translate('Not:')}{' '}{d.note}
               </Typography>
             )}
             <ResponseSection d={d} canRespond={canRespond} onAction={setResponseAction} />
-            {rejected && d.status === 'NEW' && <Alert severity="warning">Bu e-Faturayı reddettiniz; alış faturasına aktarılamaz. Ret yanlışsa önce yanıtı geri alın.</Alert>}
-            {!d.stockEnabled && <Alert severity="info">Stok modülü kapalı: kalemler stok kartına bağlanmaz.</Alert>}
+            {rejected && d.status === 'NEW' && <Alert severity="warning">{translate('Bu e-Faturayı reddettiniz; alış faturasına aktarılamaz. Ret yanlışsa önce yanıtı geri alın.')}</Alert>}
+            {!d.stockEnabled && <Alert severity="info">{translate('Stok modülü kapalı: kalemler stok kartına bağlanmaz.')}</Alert>}
             <TableContainer component={Card} variant="outlined">
-              <Table size="small" aria-label="Kalemler">
+              <Table size="small" aria-label={translate('Kalemler')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Kalem</TableCell>
-                    <TableCell align="right">Miktar</TableCell>
-                    <TableCell align="right">Birim fiyat</TableCell>
-                    <TableCell align="right">KDV</TableCell>
-                    <TableCell align="right">Tutar</TableCell>
-                    {d.stockEnabled && <TableCell>Stok kartı</TableCell>}
+                    <TableCell>{translate('Kalem')}</TableCell>
+                    <TableCell align="right">{translate('Miktar')}</TableCell>
+                    <TableCell align="right">{translate('Birim fiyat')}</TableCell>
+                    <TableCell align="right">{translate('KDV')}</TableCell>
+                    <TableCell align="right">{translate('Tutar')}</TableCell>
+                    {d.stockEnabled && <TableCell>{translate('Stok kartı')}</TableCell>}
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -730,15 +731,15 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
                             <>
                               {matchSummary(l.match)}
                               <Typography variant="caption" color="text.secondary" component="div">
-                                Eşleşme {MATCH_BASIS_LABEL[l.match.basis]}
+                                {translate('Eşleşme')}{' '}{MATCH_BASIS_LABEL[l.match.basis]}
                               </Typography>
                             </>
                           ) : l.suggestion ? (
                             <Typography variant="body2" color="text.secondary">
-                              Öneri: {l.suggestion.productName}
+                              {translate('Öneri:')}{' '}{l.suggestion.productName}
                             </Typography>
                           ) : (
-                            <StatusBadge status="behind" label="Eşlenmedi" />
+                            <StatusBadge status="behind" label={translate('Eşlenmedi')} />
                           )}
                         </TableCell>
                       )}
@@ -763,21 +764,21 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
         )}
       </DialogContent>
       <DialogActions>
-        {d?.hasXml && <Button onClick={() => void download()}>XML indir</Button>}
+        {d?.hasXml && <Button onClick={() => void download()}>{translate('XML indir')}</Button>}
         {d && canConvert && d.status === 'NEW' && (
           <Button onClick={() => toggle.mutate(true)} disabled={toggle.isPending}>
-            Yok say
+            {translate('Yok say')}
           </Button>
         )}
         {d && canConvert && d.status === 'IGNORED' && (
           <Button onClick={() => toggle.mutate(false)} disabled={toggle.isPending}>
-            Geri al
+            {translate('Geri al')}
           </Button>
         )}
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
         {d && canConvert && d.status === 'NEW' && !converting && !rejected && (
           <Button variant="contained" onClick={() => setConverting(true)}>
-            Alış faturasına aktar
+            {translate('Alış faturasına aktar')}
           </Button>
         )}
       </DialogActions>
@@ -811,7 +812,7 @@ export function EInvoicePage() {
     setParams(next, { replace: true });
   };
   const openId = UUID.test(params.get('belge') ?? '') ? params.get('belge') : null;
-  const rangeError = filter.from && filter.to && filter.from > filter.to ? 'Başlangıç günü bitişten sonra olamaz.' : null;
+  const rangeError = filter.from && filter.to && filter.from > filter.to ? translate('Başlangıç günü bitişten sonra olamaz.') : null;
   const settings = useEInvoiceSettings(businessId);
   const list = useIncoming(filter, !rangeError);
   const canConvert = can(access, 'INVOICE_CREATE');
@@ -834,23 +835,23 @@ export function EInvoicePage() {
     <>
       <PageHeader
         title="e-Belge"
-        subtitle="Gelen e-Faturalar ve entegratör ayarları. Aktarılan fatura taslak açılır; stoğa, maliyete ve bakiyeye onaylanınca işler."
+        subtitle={translate('Gelen e-Faturalar ve entegratör ayarları. Aktarılan fatura taslak açılır; stoğa, maliyete ve bakiyeye onaylanınca işler.')}
         action={
           <Stack data-tour="muh-ebelge-islemler" direction="row" spacing={1} useFlexGap flexWrap="wrap">
             {businessId && <IncomingExportButton filter={filter} disabled={!!rangeError || !list.data?.total} />}
             {matchesOk && (
               <Button variant="outlined" component={RouterLink} to={EBELGE_PATHS.matches}>
-                Satır eşleşmeleri
+                {translate('Satır eşleşmeleri')}
               </Button>
             )}
             {canConvert && businessId && (
               <Button component="label" variant="outlined" startIcon={<CloudUploadIcon />} disabled={upload.isPending}>
-                XML yükle
+                {translate('XML yükle')}
                 <input
                   type="file"
                   hidden
                   accept=".xml,application/xml,text/xml"
-                  aria-label="e-Fatura XML dosyası"
+                  aria-label={translate('e-Fatura XML dosyası')}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     e.target.value = '';
@@ -858,7 +859,7 @@ export function EInvoicePage() {
                     setUploadNote(null);
                     upload.mutate(f, {
                       onSuccess: (r) => {
-                        setUploadNote(r.duplicate ? `${r.incoming.documentNo} numaralı e-Fatura zaten listede.` : `${r.incoming.senderName} e-Faturası eklendi.`);
+                        setUploadNote(r.duplicate ? translate('{documentNo} numaralı e-Fatura zaten listede.', { documentNo: r.incoming.documentNo }) : translate('{senderName} e-Faturası eklendi.', { senderName: r.incoming.senderName }));
                         setParam('belge', r.incoming.id);
                       },
                     });
@@ -868,7 +869,7 @@ export function EInvoicePage() {
             )}
             {s && s.provider !== 'NONE' && (
               <Button variant="contained" startIcon={<SyncIcon />} onClick={() => businessId && sync.mutate(businessId)} disabled={sync.isPending || !s.providerAvailable}>
-                Yenile
+                {translate('Yenile')}
               </Button>
             )}
           </Stack>
@@ -881,7 +882,7 @@ export function EInvoicePage() {
       <ErrorAlert error={scope.scope.error ?? settings.error} />
       {sync.data && (
         <Alert severity={sync.data.ok ? 'success' : 'error'} sx={{ mb: 2 }}>
-          {sync.data.ok ? `${sync.data.added} yeni e-Fatura alındı${sync.data.skipped ? `, ${sync.data.skipped} zaten vardı` : ''}${sync.data.failed ? `, ${sync.data.failed} okunamadı` : ''}.` : sync.data.message}
+          {sync.data.ok ? translate('{added} yeni e-Fatura alındı{v}{v2}.', { added: sync.data.added, v: sync.data.skipped ? `, ${sync.data.skipped} zaten vardı` : '', v2: sync.data.failed ? `, ${sync.data.failed} okunamadı` : '' }) : sync.data.message}
         </Alert>
       )}
       {uploadNote && (
@@ -894,37 +895,37 @@ export function EInvoicePage() {
       {s && (
         <Grid container spacing={2} sx={{ mb: 2 }}>
           <Grid size={{ xs: 6, sm: 4, md: 'grow' }}>
-            <StatTile label="Aktarılmayı bekleyen" value={String(counts?.NEW ?? 0)} />
+            <StatTile label={translate('Aktarılmayı bekleyen')} value={String(counts?.NEW ?? 0)} />
           </Grid>
           <Grid size={{ xs: 6, sm: 4, md: 'grow' }}>
-            <StatTile label="Aktarılan" value={String(counts?.CONVERTED ?? 0)} />
+            <StatTile label={translate('Aktarılan')} value={String(counts?.CONVERTED ?? 0)} />
           </Grid>
           {responseCounts && (
             <Grid size={{ xs: 6, sm: 4, md: 'grow' }}>
-              <StatTile label="Yanıt bekleyen" value={String(responseCounts.AWAITING)} note="Ticari fatura, 8 günlük süresi dolmamış" />
+              <StatTile label={translate('Yanıt bekleyen')} value={String(responseCounts.AWAITING)} note={translate('Ticari fatura, 8 günlük süresi dolmamış')} />
             </Grid>
           )}
           <Grid size={{ xs: 6, sm: 4, md: 'grow' }}>
-            <StatTile label="Entegratör" value={s.providers.find((p) => p.key === s.provider)?.label.split(' (')[0] ?? s.provider} note={s.provider === 'NONE' ? 'XML yükleyerek' : s.lastTestOk === false ? 'Son deneme başarısız' : undefined} />
+            <StatTile label={translate('Entegratör')} value={s.providers.find((p) => p.key === s.provider)?.label.split(' (')[0] ?? s.provider} note={s.provider === 'NONE' ? translate('XML yükleyerek') : s.lastTestOk === false ? translate('Son deneme başarısız') : undefined} />
           </Grid>
           <Grid size={{ xs: 6, sm: 4, md: 'grow' }}>
-            <StatTile label="Son yenileme" value={s.lastSyncAt ? fmtDateTime(s.lastSyncAt) : '–'} note={s.lastSyncMessage ?? undefined} />
+            <StatTile label={translate('Son yenileme')} value={s.lastSyncAt ? fmtDateTime(s.lastSyncAt) : '–'} note={s.lastSyncMessage ?? undefined} />
           </Grid>
         </Grid>
       )}
 
-      <Tabs data-tour="muh-ebelge-sekmeler" value={status} onChange={(_, v: string) => setParam('durum', v === 'NEW' ? '' : v)} variant="scrollable" sx={{ mb: 2 }} aria-label="e-Fatura durumu">
+      <Tabs data-tour="muh-ebelge-sekmeler" value={status} onChange={(_, v: string) => setParam('durum', v === 'NEW' ? '' : v)} variant="scrollable" sx={{ mb: 2 }} aria-label={translate('e-Fatura durumu')}>
         {tabs.map((t) => (
           <Tab key={t.value} value={t.value} label={t.count ? `${t.label} (${t.count})` : t.label} />
         ))}
       </Tabs>
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label="Süzgeçler">
-        <TextField size="small" label="Ara" placeholder="Gönderen ya da fatura no" value={filter.q} onChange={(e) => setParam('q', e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
-        <TextField size="small" label="Gönderen VKN" value={filter.senderTaxId} onChange={(e) => setParam('vkn', e.target.value.replace(/\D/g, ''))} slotProps={{ htmlInput: { maxLength: 11, inputMode: 'numeric' } }} sx={{ width: 160 }} />
-        <PartySelect businessId={businessId} role="SUPPLIER" value={filter.partyId || null} onChange={(p) => setParam('cari', p?.id ?? '')} label="Tedarikçi" sx={{ width: 220 }} />
-        <DayField label="Başlangıç" value={filter.from} onChange={(v) => setParam('bas', v)} />
-        <DayField label="Bitiş" value={filter.to} onChange={(v) => setParam('bit', v)} />
-        <TextField select size="small" label="Yanıt" value={filter.response} onChange={(e) => setParam('yanit', e.target.value)} sx={{ minWidth: 200 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 2 }} role="group" aria-label={translate('Süzgeçler')}>
+        <TextField size="small" label={translate('Ara')} placeholder={translate('Gönderen ya da fatura no')} value={filter.q} onChange={(e) => setParam('q', e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+        <TextField size="small" label={translate('Gönderen VKN')} value={filter.senderTaxId} onChange={(e) => setParam('vkn', e.target.value.replace(/\D/g, ''))} slotProps={{ htmlInput: { maxLength: 11, inputMode: 'numeric' } }} sx={{ width: 160 }} />
+        <PartySelect businessId={businessId} role="SUPPLIER" value={filter.partyId || null} onChange={(p) => setParam('cari', p?.id ?? '')} label={translate('Tedarikçi')} sx={{ width: 220 }} />
+        <DayField label={translate('Başlangıç')} value={filter.from} onChange={(v) => setParam('bas', v)} />
+        <DayField label={translate('Bitiş')} value={filter.to} onChange={(v) => setParam('bit', v)} />
+        <TextField select size="small" label={translate('Yanıt')} value={filter.response} onChange={(e) => setParam('yanit', e.target.value)} sx={{ minWidth: 200 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
           {RESPONSE_FILTERS.map((f) => (
             <MenuItem key={f.value || 'all'} value={f.value}>
               {f.label}
@@ -942,21 +943,21 @@ export function EInvoicePage() {
       {list.data &&
         (list.data.items.length === 0 ? (
           <EmptyState
-            title={status === 'NEW' && !filter.response ? 'Aktarılmayı bekleyen e-Fatura yok' : 'Bu süzgeçlere uyan e-Fatura yok'}
-            text={s?.provider === 'NONE' ? 'Entegratör bağlı değil. Tedarikçinizden gelen e-Fatura XML dosyasını yükleyerek ekleyebilirsiniz.' : 'Yeni e-Faturalar için Yenile düğmesine basın.'}
+            title={status === 'NEW' && !filter.response ? translate('Aktarılmayı bekleyen e-Fatura yok') : translate('Bu süzgeçlere uyan e-Fatura yok')}
+            text={s?.provider === 'NONE' ? translate('Entegratör bağlı değil. Tedarikçinizden gelen e-Fatura XML dosyasını yükleyerek ekleyebilirsiniz.') : translate('Yeni e-Faturalar için Yenile düğmesine basın.')}
           />
         ) : (
           <TableContainer component={Card}>
-            <Table data-tour="muh-ebelge-tablo" size="small" aria-label="Gelen e-Faturalar">
+            <Table data-tour="muh-ebelge-tablo" size="small" aria-label={translate('Gelen e-Faturalar')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Tarih</TableCell>
-                  <TableCell>Gönderen</TableCell>
-                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Fatura no</TableCell>
-                  <TableCell align="right">Tutar</TableCell>
-                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Ödeme</TableCell>
-                  <TableCell>Durum</TableCell>
-                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Yanıt</TableCell>
+                  <TableCell>{translate('Tarih')}</TableCell>
+                  <TableCell>{translate('Gönderen')}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{translate('Fatura no')}</TableCell>
+                  <TableCell align="right">{translate('Tutar')}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Ödeme')}</TableCell>
+                  <TableCell>{translate('Durum')}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{translate('Yanıt')}</TableCell>
                   <TableCell />
                 </TableRow>
               </TableHead>
@@ -971,7 +972,7 @@ export function EInvoicePage() {
                         i.senderName
                       )}
                       <Typography variant="caption" color="text.secondary" component="div">
-                        VKN {i.senderTaxId} · {i.lineCount} kalem
+                        {translate('VKN')}{' '}{i.senderTaxId} · {translate('{n} kalem', { n: i.lineCount })}
                       </Typography>
                     </TableCell>
                     <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{i.documentNo}</TableCell>
@@ -992,8 +993,8 @@ export function EInvoicePage() {
                     <TableCell align="right">
                       <Stack direction={{ xs: 'column', md: 'row' }} spacing={0.5} alignItems="flex-end" justifyContent="flex-end">
                         {canRespond && <ResponseButtons i={i} onAction={setResponseAction} />}
-                        <Button size="small" onClick={() => setParam('belge', i.id)} aria-label={`${i.senderName} ${i.documentNo} e-Faturasını aç`}>
-                          Aç
+                        <Button size="small" onClick={() => setParam('belge', i.id)} aria-label={translate('{senderName} {documentNo} e-Faturasını aç', { senderName: i.senderName, documentNo: i.documentNo })}>
+                          {translate('Aç')}
                         </Button>
                       </Stack>
                     </TableCell>
@@ -1011,7 +1012,7 @@ export function EInvoicePage() {
       )}
       {s && !s.canManage && s.provider === 'NONE' && (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-          Entegratör ayarlarını işletmenin tamamında gider ve kasa yöneten kişi değiştirir.
+          {translate('Entegratör ayarlarını işletmenin tamamında gider ve kasa yöneten kişi değiştirir.')}
         </Typography>
       )}
       {openId && <IncomingDialog key={openId} id={openId} branches={scope.branches} canConvert={canConvert} canRespond={canRespond} onClose={() => setParam('belge', '')} />}

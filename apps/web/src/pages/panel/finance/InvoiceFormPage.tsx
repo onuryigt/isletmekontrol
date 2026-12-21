@@ -10,6 +10,7 @@ import { ErrorAlert, Loading } from '../../../components/common';
 import { invoicePath, type InvoiceKind, useInvoice } from '../../../lib/ledger';
 import { InvoiceFormDialog } from './InvoiceFormDialog';
 import { useLedgerBranches } from './ledgerCommon';
+import { t } from '../../../i18n';
 
 const KIND_OF: Record<string, InvoiceKind> = { alis: 'PURCHASE', satis: 'SALES' };
 
@@ -30,16 +31,16 @@ export function InvoiceFormPage() {
         severity="info"
         action={
           <Button color="inherit" size="small" component={RouterLink} to={invoicePath(id)}>
-            Belgeyi aç
+            {t('Belgeyi aç')}
           </Button>
         }
       >
-        Bu belge düzenlenemez: yalnızca taslak, onay bekleyen ya da reddedilen belgeyi girmeye yetkili kişi düzenler.
+        {t('Bu belge düzenlenemez: yalnızca taslak, onay bekleyen ya da reddedilen belgeyi girmeye yetkili kişi düzenler.')}
       </Alert>
     );
   }
   if (!id && !scope.branches.some((b) => b.canCreate)) {
-    return <Alert severity="info">Belge girebildiğiniz şube yok.</Alert>;
+    return <Alert severity="info">{t('Belge girebildiğiniz şube yok.')}</Alert>;
   }
   return (
     <InvoiceFormDialog

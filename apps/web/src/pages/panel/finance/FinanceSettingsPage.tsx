@@ -41,6 +41,7 @@ import {
 } from '../../../lib/finance';
 import { useAccountMutation } from '../../../lib/queries';
 import { MoneyField } from './common';
+import { t as translate } from '../../../i18n';
 
 const SETTINGS_INVALIDATE = ['finance-branch-settings', 'finance-categories', 'finance-payment-lines', 'finance-closings', 'finance-closing-form', 'finance-expenses'];
 
@@ -58,9 +59,9 @@ function BranchCard({ s }: { s: FinanceBranchSetting }) {
     const stale = Number(staleAfterHours);
     const tol = kurusOf(tolerance);
     setSaved(false);
-    if (!Number.isInteger(hour) || hour < 0 || hour > 23) return setError('Hatırlatma saati 0 ile 23 arasında olmalı.');
-    if (!Number.isInteger(stale) || stale < 1 || stale > 168) return setError('Veri tazeliği süresi 1 ile 168 saat arasında olmalı.');
-    if (tol === null) return setError('Kabul edilen fark geçerli bir tutar olmalı.');
+    if (!Number.isInteger(hour) || hour < 0 || hour > 23) return setError(translate('Hatırlatma saati 0 ile 23 arasında olmalı.'));
+    if (!Number.isInteger(stale) || stale < 1 || stale > 168) return setError(translate('Veri tazeliği süresi 1 ile 168 saat arasında olmalı.'));
+    if (tol === null) return setError(translate('Kabul edilen fark geçerli bir tutar olmalı.'));
     setError(null);
     save.mutate({ closingRequired, dailyEmailEnabled, reminderHour: hour, staleAfterHours: stale, closingTolerance: tol }, { onSuccess: () => setSaved(true) });
   };
@@ -69,42 +70,42 @@ function BranchCard({ s }: { s: FinanceBranchSetting }) {
       <Stack spacing={2}>
         <FormControlLabel
           control={<Switch checked={closingRequired} onChange={(e) => setClosingRequired(e.target.checked)} disabled={!s.canManage} />}
-          label="Her gün kasa kapanışı beklenir (girilmeyen gün eksik sayılır ve hatırlatılır)"
+          label={translate('Her gün kasa kapanışı beklenir (girilmeyen gün eksik sayılır ve hatırlatılır)')}
         />
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
           <TextField
             size="small"
-            label="Hatırlatma saati"
+            label={translate('Hatırlatma saati')}
             value={reminderHour}
             onChange={(e) => setReminderHour(e.target.value)}
             disabled={!s.canManage}
             fullWidth
-            helperText="Ertesi gün bu saatte, dünün kapanışı girilmediyse bildirim gider (0–23)."
+            helperText={translate('Ertesi gün bu saatte, dünün kapanışı girilmediyse bildirim gider (0–23).')}
             slotProps={{ htmlInput: { inputMode: 'numeric' } }}
           />
           <TextField
             size="small"
-            label="Satış verisi kaç saat eskiyse uyarılsın"
+            label={translate('Satış verisi kaç saat eskiyse uyarılsın')}
             value={staleAfterHours}
             onChange={(e) => setStaleAfterHours(e.target.value)}
             disabled={!s.canManage}
             fullWidth
-            helperText="Kasa bağlantısından bu süredir veri gelmediyse kapanışta uyarı çıkar."
+            helperText={translate('Kasa bağlantısından bu süredir veri gelmediyse kapanışta uyarı çıkar.')}
             slotProps={{ htmlInput: { inputMode: 'numeric' } }}
           />
-          <MoneyField label="Kabul edilen kasa farkı" value={tolerance} onChange={setTolerance} disabled={!s.canManage} fullWidth helperText="Bu tutara kadar fark sorun sayılmaz." />
+          <MoneyField label={translate('Kabul edilen kasa farkı')} value={tolerance} onChange={setTolerance} disabled={!s.canManage} fullWidth helperText={translate('Bu tutara kadar fark sorun sayılmaz.')} />
         </Stack>
         <FormControlLabel
           control={<Switch checked={dailyEmailEnabled} onChange={(e) => setDailyEmailEnabled(e.target.checked)} disabled={!s.canManage} />}
-          label="Kapanış gönderilince gün sonu özetini e-postayla gönder (finans görüntüleme yetkisi olan, e-postası doğrulanmış kişilere)"
+          label={translate('Kapanış gönderilince gün sonu özetini e-postayla gönder (finans görüntüleme yetkisi olan, e-postası doğrulanmış kişilere)')}
         />
         {error && <Alert severity="error">{error}</Alert>}
-        {saved && <Alert severity="success">Ayarlar kaydedildi.</Alert>}
+        {saved && <Alert severity="success">{translate('Ayarlar kaydedildi.')}</Alert>}
         <ErrorAlert error={save.error} />
         {s.canManage && (
           <Box>
-            <Button variant="contained" onClick={submit} disabled={save.isPending} aria-label={`${s.branchName} ayarlarını kaydet`}>
-              Kaydet
+            <Button variant="contained" onClick={submit} disabled={save.isPending} aria-label={translate('{branchName} ayarlarını kaydet', { branchName: s.branchName })}>
+              {translate('Kaydet')}
             </Button>
           </Box>
         )}
@@ -127,9 +128,9 @@ function NameDialog(props: { title: string; initial: string; label: string; extr
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>Vazgeç</Button>
+        <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={!name.trim() || props.busy} onClick={() => props.onSave(name.trim(), extra)}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -148,7 +149,7 @@ function ItemRow({ name, detail, archived, canManage, onEdit, onToggle, busy }: 
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Typography color={archived ? 'text.secondary' : undefined}>
           {name}
-          {archived ? ' (arşivli)' : ''}
+          {archived ? translate(' (arşivli)') : ''}
         </Typography>
         {detail && (
           <Typography variant="body2" color="text.secondary">
@@ -157,13 +158,13 @@ function ItemRow({ name, detail, archived, canManage, onEdit, onToggle, busy }: 
         )}
       </Box>
       {canManage && !archived && (
-        <Button size="small" onClick={onEdit} aria-label={`${name}: düzenle`}>
-          Düzenle
+        <Button size="small" onClick={onEdit} aria-label={translate('{name}: düzenle', { name })}>
+          {translate('Düzenle')}
         </Button>
       )}
       {canManage && onToggle && (
-        <Button size="small" onClick={onToggle} disabled={busy} aria-label={`${name}: ${archived ? 'geri al' : 'arşivle'}`}>
-          {archived ? 'Geri al' : 'Arşivle'}
+        <Button size="small" onClick={onToggle} disabled={busy} aria-label={`${name}: ${archived ? translate('geri al') : translate('arşivle')}`}>
+          {archived ? 'Geri al' : translate('Arşivle')}
         </Button>
       )}
     </Stack>
@@ -178,12 +179,12 @@ function UndoArchive({ name, busy, onUndo, onClose }: { name: string; busy: bool
       onClose={onClose}
       action={
         <Button color="inherit" size="small" onClick={onUndo} disabled={busy}>
-          Geri al
+          {translate('Geri al')}
         </Button>
       }
       sx={{ mb: 1 }}
     >
-      {name} arşivlendi.
+      {translate('{ad} arşivlendi.', { ad: name })}
     </Alert>
   );
 }
@@ -192,7 +193,7 @@ function UndoArchive({ name, busy, onUndo, onClose }: { name: string; busy: bool
 function EmptyLine({ archive, count }: { archive: boolean; count: number }) {
   return (
     <Typography color="text.secondary" sx={{ py: 1 }}>
-      {archive ? 'Arşivde kayıt yok.' : count ? 'Kullanımda kayıt yok; hepsi arşivde.' : 'Henüz kayıt yok.'}
+      {archive ? translate('Arşivde kayıt yok.') : count ? translate('Kullanımda kayıt yok; hepsi arşivde.') : translate('Henüz kayıt yok.')}
     </Typography>
   );
 }
@@ -211,13 +212,13 @@ function Categories({ businessId, archive }: { businessId: string; archive: bool
   const flip = (c: FinanceCategory) => toggle.mutate(c, { onSuccess: () => setUndo(c.archivedAt ? null : c) });
   return (
     <SectionCard
-      title="Gider kategorileri"
-      subtitle="Arşivlenen kategori yeni giderde seçilemez; eski giderlerde görünmeye devam eder."
+      title={translate('Gider kategorileri')}
+      subtitle={translate('Arşivlenen kategori yeni giderde seçilemez; eski giderlerde görünmeye devam eder.')}
       action={
         data?.canManage &&
         !archive && (
           <Button size="small" variant="outlined" onClick={() => setEditing('new')}>
-            Kategori ekle
+            {translate('Kategori ekle')}
           </Button>
         )
       }
@@ -230,13 +231,13 @@ function Categories({ businessId, archive }: { businessId: string; archive: bool
         rows.map((c) => <ItemRow key={c.id} name={c.name} archived={!!c.archivedAt} canManage={data.canManage} busy={toggle.isPending} onEdit={() => setEditing(c)} onToggle={() => flip(c)} />)}
       {data && !data.canManage && (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          Kategorileri, işletmenin tamamında gider yönetme yetkisi olanlar değiştirebilir.
+          {translate('Kategorileri, işletmenin tamamında gider yönetme yetkisi olanlar değiştirebilir.')}
         </Typography>
       )}
       {editing && (
         <NameDialog
-          title={editing === 'new' ? 'Kategori ekle' : 'Kategoriyi yeniden adlandır'}
-          label="Kategori adı"
+          title={editing === 'new' ? translate('Kategori ekle') : translate('Kategoriyi yeniden adlandır')}
+          label={translate('Kategori adı')}
           initial={editing === 'new' ? '' : editing.name}
           busy={save.isPending}
           error={save.error}
@@ -268,13 +269,13 @@ function PaymentLines({ businessId, archive }: { businessId: string; archive: bo
   const flip = (l: FinancePaymentLine) => toggle.mutate(l, { onSuccess: () => setUndo(l.archivedAt ? null : l) });
   return (
     <SectionCard
-      title="Kasa kapanışındaki ödeme kalemleri"
-      subtitle="Kapanış formunda beyan edilen satırlar. Kasadan gelen ödeme adları kalemle eşleşirse sistem tutarı o kaleme yazılır."
+      title={translate('Kasa kapanışındaki ödeme kalemleri')}
+      subtitle={translate('Kapanış formunda beyan edilen satırlar. Kasadan gelen ödeme adları kalemle eşleşirse sistem tutarı o kaleme yazılır.')}
       action={
         data?.canManage &&
         !archive && (
           <Stack direction="row" spacing={1}>
-            <TextField select size="small" label="Tür" value={kind} onChange={(e) => setKind(e.target.value as LineKind)} sx={{ minWidth: 150 }}>
+            <TextField select size="small" label={translate('Tür')} value={kind} onChange={(e) => setKind(e.target.value as LineKind)} sx={{ minWidth: 150 }}>
               {(meta.data?.lineKinds ?? []).filter((k) => k.key !== 'CASH').map((k) => (
                 <MenuItem key={k.key} value={k.key}>
                   {k.label}
@@ -282,7 +283,7 @@ function PaymentLines({ businessId, archive }: { businessId: string; archive: bo
               ))}
             </TextField>
             <Button size="small" variant="outlined" onClick={() => setEditing('new')}>
-              Kalem ekle
+              {translate('Kalem ekle')}
             </Button>
           </Stack>
         )
@@ -306,18 +307,18 @@ function PaymentLines({ businessId, archive }: { businessId: string; archive: bo
       ))}
       {data && !data.canManage && (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          Ödeme kalemlerini, işletmenin tamamında gider yönetme yetkisi olanlar değiştirebilir.
+          {translate('Ödeme kalemlerini, işletmenin tamamında gider yönetme yetkisi olanlar değiştirebilir.')}
         </Typography>
       )}
       {editing && (
         <NameDialog
-          title={editing === 'new' ? 'Ödeme kalemi ekle' : 'Ödeme kalemini düzenle'}
-          label="Kalem adı"
+          title={editing === 'new' ? translate('Ödeme kalemi ekle') : translate('Ödeme kalemini düzenle')}
+          label={translate('Kalem adı')}
           initial={editing === 'new' ? '' : editing.name}
           extra={{
-            label: 'Kasadaki ödeme adları',
+            label: translate('Kasadaki ödeme adları'),
             initial: editing === 'new' ? '' : editing.labelMatch.join(', '),
-            helper: 'Virgülle ayırın (ör. Getir, Yemeksepeti). Kasadan bu adlarla gelen ödemeler bu kaleme yazılır.',
+            helper: translate('Virgülle ayırın (ör. Getir, Yemeksepeti). Kasadan bu adlarla gelen ödemeler bu kaleme yazılır.'),
           }}
           busy={save.isPending}
           error={save.error}
@@ -361,10 +362,10 @@ export function FinanceSettingsPage() {
     );
   return (
     <>
-      <PageHeader title="Gider ve kasa ayarları" subtitle="Şubelerin kapanış ayarları, ödeme kalemleri ve gider kategorileri." />
-      <Tabs value={tab} onChange={(_, v: SettingsTab) => put({ sekme: v === 'lists' ? 'kalemler' : null, arsiv: null })} sx={{ mb: 2 }} aria-label="Ayar grubu">
-        <Tab value="branches" label="Şube ayarları" />
-        <Tab value="lists" label="Kalemler ve kategoriler" />
+      <PageHeader title={translate('Gider ve kasa ayarları')} subtitle={translate('Şubelerin kapanış ayarları, ödeme kalemleri ve gider kategorileri.')} />
+      <Tabs value={tab} onChange={(_, v: SettingsTab) => put({ sekme: v === 'lists' ? 'kalemler' : null, arsiv: null })} sx={{ mb: 2 }} aria-label={translate('Ayar grubu')}>
+        <Tab value="branches" label={translate('Şube ayarları')} />
+        <Tab value="lists" label={translate('Kalemler ve kategoriler')} />
       </Tabs>
       {settings.isPending && <Loading />}
       <ErrorAlert error={settings.error} />
@@ -379,7 +380,7 @@ export function FinanceSettingsPage() {
         <Stack spacing={2}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }}>
             {businesses.length > 1 && (
-              <TextField select size="small" label="İşletme" value={business} onChange={(e) => put({ isletme: e.target.value })} sx={{ minWidth: 240, maxWidth: 320 }}>
+              <TextField select size="small" label={translate('İşletme')} value={business} onChange={(e) => put({ isletme: e.target.value })} sx={{ minWidth: 240, maxWidth: 320 }}>
                 {businesses.map(([id, name]) => (
                   <MenuItem key={id} value={id}>
                     {name}
@@ -387,14 +388,14 @@ export function FinanceSettingsPage() {
                 ))}
               </TextField>
             )}
-            <Tabs value={archive ? 'archive' : 'active'} onChange={(_, v: string) => put({ arsiv: v === 'archive' ? '1' : null })} aria-label="Kayıt görünümü">
-              <Tab value="active" label={categories.data && lines.data ? `Kullanımda (${activeCount})` : 'Kullanımda'} />
-              <Tab value="archive" label={categories.data && lines.data ? `Arşiv (${archivedCount})` : 'Arşiv'} />
+            <Tabs value={archive ? 'archive' : 'active'} onChange={(_, v: string) => put({ arsiv: v === 'archive' ? '1' : null })} aria-label={translate('Kayıt görünümü')}>
+              <Tab value="active" label={categories.data && lines.data ? translate('Kullanımda ({activeCount})', { activeCount }) : translate('Kullanımda')} />
+              <Tab value="archive" label={categories.data && lines.data ? translate('Arşiv ({archivedCount})', { archivedCount }) : translate('Arşiv')} />
             </Tabs>
           </Stack>
           {archive && (
             <Typography variant="body2" color="text.secondary">
-              Arşivdeki kalem ve kategoriler yeni kayıtlarda seçilemez; eski kayıtlarda görünmeye devam eder. Geri alınca yeniden seçilebilir.
+              {translate('Arşivdeki kalem ve kategoriler yeni kayıtlarda seçilemez; eski kayıtlarda görünmeye devam eder. Geri alınca yeniden seçilebilir.')}
             </Typography>
           )}
           <PaymentLines key={`kalem-${business}`} businessId={business} archive={archive} />

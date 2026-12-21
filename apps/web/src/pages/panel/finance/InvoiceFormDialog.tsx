@@ -65,6 +65,7 @@ import { ProductPicker, unitsOfFamily } from '../stock/common';
 import { DayField, Documents, FinanceBranchSelect, MoneyField, todayKey } from './common';
 import { type LedgerBranch, NUM, PartySelect, TagPicker } from './ledgerCommon';
 import { type Cari2Fields, discountOf, rateFromDiscount, splitError, updateSplit } from './settlementDiscount';
+import { t as translate } from '../../../i18n';
 
 interface LineDraft {
   key: number;
@@ -360,10 +361,10 @@ export function InvoiceFormDialog(props: {
       stockWarehouseId: warehouse,
     });
     const notes = [...draft.warnings];
-    if (!party && draft.supplierName) notes.push(`${draft.supplierName}${draft.supplierTaxId ? ` (VKN ${draft.supplierTaxId})` : ''} için tedarikçi kartı bulunamadı; tedarikçiyi seçin.`);
+    if (!party && draft.supplierName) notes.push(translate('{supplierName}{v} için tedarikçi kartı bulunamadı; tedarikçiyi seçin.', { supplierName: draft.supplierName, v: draft.supplierTaxId ? ` (VKN ${draft.supplierTaxId})` : '' }));
     setImportInfo({
       severity: notes.length ? 'warning' : 'success',
-      text: `${source}: ${resolved.length} kalem dolduruldu${applied ? `, ${applied} kalem stok kartına eşlendi` : ''}. Kontrol edip kaydedin; kaydedene kadar hiçbir şey yazılmaz.`,
+      text: translate('{source}: {length} kalem dolduruldu{v}. Kontrol edip kaydedin; kaydedene kadar hiçbir şey yazılmaz.', { source, length: resolved.length, v: applied ? `, ${applied} kalem stok kartına eşlendi` : '' }),
       warnings: notes,
     });
   };
@@ -377,7 +378,7 @@ export function InvoiceFormDialog(props: {
       form.append('file', f);
       const r = await api.upload<UploadResult>(`/finance/e-belge/upload?businessId=${businessId}`, form);
       if (r.incoming.status === 'CONVERTED') {
-        setImportInfo({ severity: 'warning', text: `${r.incoming.documentNo} numaralı e-Fatura zaten bir faturaya aktarılmış. Aynı faturayı ikinci kez girmeyin.`, warnings: [] });
+        setImportInfo({ severity: 'warning', text: translate('{documentNo} numaralı e-Fatura zaten bir faturaya aktarılmış. Aynı faturayı ikinci kez girmeyin.', { documentNo: r.incoming.documentNo }), warnings: [] });
         return;
       }
       setIncomingId(r.incoming.status === 'NEW' ? r.incoming.id : null);
@@ -410,7 +411,7 @@ export function InvoiceFormDialog(props: {
     try {
       const r = await resolveMatches(d.lines, { partyId: d.partyId });
       set({ lines: r.lines });
-      setImportInfo({ severity: r.applied ? 'success' : 'info', text: r.applied ? `${r.applied} kalem stok kartına eşlendi.` : 'Eşleşen kalem bulunamadı. Stok kartlarını elle seçebilir, eşleşmeyi fatura satırı eşleşmelerine ekleyebilirsiniz.', warnings: [] });
+      setImportInfo({ severity: r.applied ? 'success' : 'info', text: r.applied ? translate('{applied} kalem stok kartına eşlendi.', { applied: r.applied }) : translate('Eşleşen kalem bulunamadı. Stok kartlarını elle seçebilir, eşleşmeyi fatura satırı eşleşmelerine ekleyebilirsiniz.'), warnings: [] });
     } catch (e) {
       setImportError(e);
     }
@@ -537,12 +538,12 @@ export function InvoiceFormDialog(props: {
   };
 
   const submit = (send: boolean) => {
-    if (!d.branchId) return setError('Şubeyi seçin.');
-    if (hasParty && !d.partyId) return setError(`${PARTY_TYPE_LABEL[d.partyType]} seçin.`);
-    if (!hasParty && !d.counterBranchId) return setError('Karşı şubeyi seçin.');
-    if (!d.documentDate) return setError('Belge tarihini seçin.');
-    if (!money && !d.documentNo.trim()) return setError('Belge numarasını yazın.');
-    if (d.dueDate && d.dueDate < d.documentDate) return setError('Vade tarihi belge tarihinden önce olamaz.');
+    if (!d.branchId) return setError(translate('Şubeyi seçin.'));
+    if (hasParty && !d.partyId) return setError(translate('{PARTY_TYPE_LABEL} seçin.', { PARTY_TYPE_LABEL: PARTY_TYPE_LABEL[d.partyType] }));
+    if (!hasParty && !d.counterBranchId) return setError(translate('Karşı şubeyi seçin.'));
+    if (!d.documentDate) return setError(translate('Belge tarihini seçin.'));
+    if (!money && !d.documentNo.trim()) return setError(translate('Belge numarasını yazın.'));
+    if (d.dueDate && d.dueDate < d.documentDate) return setError(translate('Vade tarihi belge tarihinden önce olamaz.'));
     const body: Record<string, unknown> = {
       ...(invoice ? {} : { branchId: d.branchId, kind: d.kind }),
       partyType: d.partyType,
@@ -556,18 +557,18 @@ export function InvoiceFormDialog(props: {
     };
     if (d.documentNo.trim()) body.documentNo = d.documentNo.trim();
     if (money) {
-      if (!amount) return setError('Tutarı girin.');
-      if (allocated > closing) return setError(settlementDiscount ? 'Faturalara ayrılan tutar, tutar ile iskontonun toplamını aşamaz.' : 'Faturalara ayrılan tutar belge tutarını aşamaz.');
-      if (settlementOn && kurusOf(d.settlementDiscount ?? '') === null && (d.settlementDiscount ?? '').trim()) return setError('İskonto tutarı geçersiz.');
+      if (!amount) return setError(translate('Tutarı girin.'));
+      if (allocated > closing) return setError(settlementDiscount ? translate('Faturalara ayrılan tutar, tutar ile iskontonun toplamını aşamaz.') : translate('Faturalara ayrılan tutar belge tutarını aşamaz.'));
+      if (settlementOn && kurusOf(d.settlementDiscount ?? '') === null && (d.settlementDiscount ?? '').trim()) return setError(translate('İskonto tutarı geçersiz.'));
       const splitProblem = splitError({ amount, discount: settlementDiscount, selectedOpen });
       if (splitProblem) return setError(splitProblem);
       const allocations = [];
       for (const [invoiceId, text] of Object.entries(d.allocations)) {
         if (!text.trim()) continue;
         const v = kurusOf(text);
-        if (v === null) return setError('Eşleme tutarlarından biri geçersiz.');
+        if (v === null) return setError(translate('Eşleme tutarlarından biri geçersiz.'));
         const target = open.data?.items.find((o) => o.id === invoiceId);
-        if (target && v > target.open) return setError(`${target.documentNo} numaralı faturanın açık tutarı ${fmtMoney(target.open)}; daha fazlası ayrılamaz.`);
+        if (target && v > target.open) return setError(translate('{documentNo} numaralı faturanın açık tutarı {fmtMoney}; daha fazlası ayrılamaz.', { documentNo: target.documentNo, fmtMoney: fmtMoney(target.open) }));
         if (v > 0) allocations.push({ invoiceId, amount: v });
       }
       body.amount = amount;
@@ -582,12 +583,12 @@ export function InvoiceFormDialog(props: {
         const l = d.lines[i];
         const p = parsed[i];
         const no = `${i + 1}. kalem`;
-        if (!l.productName.trim()) return setError(`${no}: ürün adını yazın.`);
-        if (p.quantity === null) return setError(`${no}: miktar geçersiz (en çok üç ondalık hane).`);
-        if (!l.unit.trim()) return setError(`${no}: birimi yazın.`);
-        if (p.unitPrice === null && d.kind !== 'DISPATCH') return setError(`${no}: birim fiyat geçersiz.`);
-        if (p.vatRate === null) return setError(`${no}: KDV oranını seçin.`);
-        if (p.discount === null || p.otv === null) return setError(`${no}: iskonto ya da ÖTV tutarı geçersiz.`);
+        if (!l.productName.trim()) return setError(translate('{no}: ürün adını yazın.', { no }));
+        if (p.quantity === null) return setError(translate('{no}: miktar geçersiz (en çok üç ondalık hane).', { no }));
+        if (!l.unit.trim()) return setError(translate('{no}: birimi yazın.', { no }));
+        if (p.unitPrice === null && d.kind !== 'DISPATCH') return setError(translate('{no}: birim fiyat geçersiz.', { no }));
+        if (p.vatRate === null) return setError(translate('{no}: KDV oranını seçin.', { no }));
+        if (p.discount === null || p.otv === null) return setError(translate('{no}: iskonto ya da ÖTV tutarı geçersiz.', { no }));
         lines.push({
           productName: l.productName.trim(),
           quantity: p.quantity,
@@ -603,8 +604,8 @@ export function InvoiceFormDialog(props: {
         });
       }
       const rounding = signedKurus(d.rounding);
-      if (rounding === null || Math.abs(rounding) > 100) return setError('Yuvarlama farkı en çok 1,00 TL olabilir.');
-      if (d.kind !== 'DISPATCH' && calc.grandTotal <= 0) return setError('Belge toplamı sıfır olamaz.');
+      if (rounding === null || Math.abs(rounding) > 100) return setError(translate('Yuvarlama farkı en çok 1,00 TL olabilir.'));
+      if (d.kind !== 'DISPATCH' && calc.grandTotal <= 0) return setError(translate('Belge toplamı sıfır olamaz.'));
       body.lines = lines;
       body.discount = kurusOf(d.discount) ?? 0;
       body.shipping = kurusOf(d.shipping) ?? 0;
@@ -628,7 +629,7 @@ export function InvoiceFormDialog(props: {
   const close = () => (dirty && !save.isPending ? setLeaving(true) : props.onClose());
   const vatOptions = (l: LineDraft) => {
     const opts = groupItems.map((g) => ({ value: `g:${g.id}`, label: `${g.name} (%${g.rate})` }));
-    if (!opts.some((o) => o.value === l.vat)) opts.push({ value: l.vat, label: l.vat.startsWith('r:') ? `%${l.vat.slice(2)}` : 'Arşivli KDV grubu' });
+    if (!opts.some((o) => o.value === l.vat)) opts.push({ value: l.vat, label: l.vat.startsWith('r:') ? `%${l.vat.slice(2)}` : translate('Arşivli KDV grubu') });
     return opts;
   };
   const kindLabel = KIND_OPTIONS.find((k) => k.key === d.kind)?.label ?? '';
@@ -654,7 +655,7 @@ export function InvoiceFormDialog(props: {
                   setStored(null);
                 }}
               >
-                Geri yükle
+                {translate('Geri yükle')}
               </Button>
               <Button
                 color="inherit"
@@ -664,16 +665,16 @@ export function InvoiceFormDialog(props: {
                   setStored(null);
                 }}
               >
-                Sil
+                {translate('Sil')}
               </Button>
             </Stack>
           }
         >
-          Kaydedilmemiş bir belge taslağınız var{stored.savedAt ? ` (${fmtDate(stored.savedAt.slice(0, 10))})` : ''}.
+          {translate('Kaydedilmemiş bir belge taslağınız var')}{stored.savedAt ? ` (${fmtDate(stored.savedAt.slice(0, 10))})` : ''}.
         </Alert>
       )}
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
-        <TextField select size="small" label="Belge türü" value={d.kind} onChange={(e) => pickKind(e.target.value as InvoiceKind)} fullWidth disabled={!!invoice}>
+        <TextField select size="small" label={translate('Belge türü')} value={d.kind} onChange={(e) => pickKind(e.target.value as InvoiceKind)} fullWidth disabled={!!invoice}>
           {KIND_OPTIONS.map((k) => (
             <MenuItem key={k.key} value={k.key}>
               {k.label}
@@ -682,7 +683,7 @@ export function InvoiceFormDialog(props: {
         </TextField>
         <FinanceBranchSelect branches={invoice ? props.branches : writable} value={d.branchId} onChange={(branchId) => set({ branchId, partyId: null, partyName: null, allocations: {} })} required fullWidth disabled={!!invoice} />
         {PARTY_TYPES_OF[d.kind].length > 1 && (
-          <TextField select size="small" label="Karşı taraf" value={d.partyType} onChange={(e) => set({ partyType: e.target.value as PartyType, partyId: null, partyName: null })} fullWidth>
+          <TextField select size="small" label={translate('Karşı taraf')} value={d.partyType} onChange={(e) => set({ partyType: e.target.value as PartyType, partyId: null, partyName: null })} fullWidth>
             {PARTY_TYPES_OF[d.kind].map((t) => (
               <MenuItem key={t} value={t}>
                 {PARTY_TYPE_LABEL[t]}
@@ -703,7 +704,7 @@ export function InvoiceFormDialog(props: {
             required
           />
         ) : (
-          <TextField select size="small" label="Karşı şube" value={d.counterBranchId} onChange={(e) => set({ counterBranchId: e.target.value })} required fullWidth>
+          <TextField select size="small" label={translate('Karşı şube')} value={d.counterBranchId} onChange={(e) => set({ counterBranchId: e.target.value })} required fullWidth>
             {props.branches
               .filter((b) => b.businessId === businessId && b.id !== d.branchId)
               .map((b) => (
@@ -715,30 +716,30 @@ export function InvoiceFormDialog(props: {
         )}
         <TextField
           size="small"
-          label="Belge no"
+          label={translate('Belge no')}
           value={d.documentNo}
           onChange={(e) => set({ documentNo: e.target.value })}
           required={!money}
           fullWidth
-          helperText={money ? 'Boş bırakılırsa numara kendiliğinden verilir.' : undefined}
+          helperText={money ? translate('Boş bırakılırsa numara kendiliğinden verilir.') : undefined}
           slotProps={{ htmlInput: { maxLength: 60 } }}
         />
-        <DayField label="Belge tarihi" value={d.documentDate} onChange={(documentDate) => set({ documentDate })} max={todayKey()} required fullWidth />
-        {!money && d.kind !== 'DISPATCH' && <DayField label="Vade tarihi" value={d.dueDate} onChange={(dueDate) => set({ dueDate })} min={d.documentDate} fullWidth />}
+        <DayField label={translate('Belge tarihi')} value={d.documentDate} onChange={(documentDate) => set({ documentDate })} max={todayKey()} required fullWidth />
+        {!money && d.kind !== 'DISPATCH' && <DayField label={translate('Vade tarihi')} value={d.dueDate} onChange={(dueDate) => set({ dueDate })} min={d.documentDate} fullWidth />}
       </Stack>
       {(d.kind === 'SALES' || d.kind === 'PURCHASE') && (
-        <FormControlLabel control={<Checkbox checked={d.isReturn} onChange={(e) => set({ isReturn: e.target.checked })} />} label="İade faturası (bakiyeyi ters yönde etkiler)" />
+        <FormControlLabel control={<Checkbox checked={d.isReturn} onChange={(e) => set({ isReturn: e.target.checked })} />} label={translate('İade faturası (bakiyeyi ters yönde etkiler)')} />
       )}
       {importOk && (
-        <Box role="group" aria-label="Belgeden doldur">
+        <Box role="group" aria-label={translate('Belgeden doldur')}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
             <Button component="label" size="small" variant="outlined" disabled={importing || !businessId}>
-              XML'den aktar
+              {translate('XML\'den aktar')}
               <input
                 type="file"
                 hidden
                 accept=".xml,application/xml,text/xml"
-                aria-label="e-Fatura XML dosyası"
+                aria-label={translate('e-Fatura XML dosyası')}
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   e.target.value = '';
@@ -747,12 +748,12 @@ export function InvoiceFormDialog(props: {
               />
             </Button>
             <Button component="label" size="small" variant="outlined" disabled={importing || !businessId || reader.data?.enabled === false}>
-              Belgeden oku
+              {translate('Belgeden oku')}
               <input
                 type="file"
                 hidden
                 accept="image/png,image/jpeg,image/webp,application/pdf"
-                aria-label="Okunacak fatura görseli ya da PDF"
+                aria-label={translate('Okunacak fatura görseli ya da PDF')}
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   e.target.value = '';
@@ -764,8 +765,8 @@ export function InvoiceFormDialog(props: {
               {importing
                 ? 'Okunuyor…'
                 : reader.data?.enabled === false
-                  ? `${reader.data.reason ?? 'Belge okuyucu bağlı değil.'} e-Fatura XML'ini aktarabilir ya da kalemleri elle girebilirsiniz.`
-                  : 'Okunan kalemleri kontrol edin; kaydedene kadar hiçbir şey yazılmaz.'}
+                  ? `${reader.data.reason ?? translate('Belge okuyucu bağlı değil.')} e-Fatura XML'ini aktarabilir ya da kalemleri elle girebilirsiniz.`
+                  : translate('Okunan kalemleri kontrol edin; kaydedene kadar hiçbir şey yazılmaz.')}
             </Typography>
           </Stack>
           {importInfo && (
@@ -780,7 +781,7 @@ export function InvoiceFormDialog(props: {
           )}
           {incomingId && (
             <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5 }}>
-              Kaydedince gelen e-Fatura bu faturaya bağlanır ve aktarılmış sayılır.
+              {translate('Kaydedince gelen e-Fatura bu faturaya bağlanır ve aktarılmış sayılır.')}
             </Typography>
           )}
           <ErrorAlert error={importError} />
@@ -791,14 +792,14 @@ export function InvoiceFormDialog(props: {
         <>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <MoneyField
-              label={d.kind === 'COLLECTION' ? 'Tutar (tahsil edilen)' : 'Tutar (ödenen)'}
+              label={d.kind === 'COLLECTION' ? translate('Tutar (tahsil edilen)') : translate('Tutar (ödenen)')}
               value={d.amount}
               onChange={(v) => (settlementOn ? changeSplit('amount', v) : set({ amount: v }))}
               required
               fullWidth
-              helperText={settlementOn ? 'Kasaya / bankaya giren tutar.' : undefined}
+              helperText={settlementOn ? translate('Kasaya / bankaya giren tutar.') : undefined}
             />
-            <TextField select size="small" label="Ödeme şekli" value={d.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value as PaymentMethodKey })} fullWidth>
+            <TextField select size="small" label={translate('Ödeme şekli')} value={d.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value as PaymentMethodKey })} fullWidth>
               {(meta.data?.paymentMethods ?? []).map((m) => (
                 <MenuItem key={m.key} value={m.key}>
                   {m.label}
@@ -806,39 +807,39 @@ export function InvoiceFormDialog(props: {
               ))}
             </TextField>
           </Stack>
-          <Box role="group" aria-label="İskonto">
+          <Box role="group" aria-label={translate('İskonto')}>
             <FormControlLabel
               control={<Checkbox checked={!!d.settlementOn} onChange={(e) => set({ settlementOn: e.target.checked, ...(e.target.checked ? {} : { settlementDiscount: '', settlementRate: '' }) })} />}
-              label={d.kind === 'COLLECTION' ? 'İskonto yap (müşterinin borcundan düşülür)' : 'Alınan iskonto (tedarikçiye borcumuzdan düşülür)'}
+              label={d.kind === 'COLLECTION' ? translate('İskonto yap (müşterinin borcundan düşülür)') : translate('Alınan iskonto (tedarikçiye borcumuzdan düşülür)')}
             />
             {settlementOn && (
               <Stack spacing={1.5} sx={{ mt: 1 }}>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
                   <TextField
                     size="small"
-                    label="İskonto oranı (%)"
+                    label={translate('İskonto oranı (%)')}
                     value={shownRate || (rateHint !== null ? String(rateHint).replace('.', ',') : '')}
                     onChange={(e) => changeSplit('rate', e.target.value)}
                     disabled={selectedOpen === null}
-                    helperText={selectedOpen === null ? 'Oran için aşağıdan açık fatura seçin.' : `Seçilen açık tutar ${fmtMoney(selectedOpen)}`}
+                    helperText={selectedOpen === null ? translate('Oran için aşağıdan açık fatura seçin.') : translate('Seçilen açık tutar {fmtMoney}', { fmtMoney: fmtMoney(selectedOpen) })}
                     fullWidth
                     slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 6 } }}
                   />
-                  <MoneyField label="İskonto tutarı" value={d.settlementDiscount ?? ''} onChange={(v) => changeSplit('discount', v)} fullWidth />
+                  <MoneyField label={translate('İskonto tutarı')} value={d.settlementDiscount ?? ''} onChange={(v) => changeSplit('discount', v)} fullWidth />
                 </Stack>
                 <Typography variant="body2" color="text.secondary" role="status">
-                  {d.kind === 'COLLECTION' ? 'Tahsil edilen' : 'Ödenen'} {fmtMoney(amount)} + iskonto {fmtMoney(settlementDiscount)} = hesaptan kapanan {fmtMoney(closing)}
+                  {d.kind === 'COLLECTION' ? translate('Tahsil edilen {tutar} + iskonto {iskonto} = hesaptan kapanan {kapanan}', { tutar: fmtMoney(amount), iskonto: fmtMoney(settlementDiscount), kapanan: fmtMoney(closing) }) : translate('Ödenen {tutar} + iskonto {iskonto} = hesaptan kapanan {kapanan}', { tutar: fmtMoney(amount), iskonto: fmtMoney(settlementDiscount), kapanan: fmtMoney(closing) })}
                 </Typography>
                 {d.kind === 'COLLECTION' ? (
                   <TextField
                     select
                     size="small"
-                    label="İskonto gider kategorisi"
+                    label={translate('İskonto gider kategorisi')}
                     value={(categories.data?.items ?? []).some((c) => c.id === d.expenseCategoryId) ? d.expenseCategoryId : ''}
                     onChange={(e) => set({ expenseCategoryId: e.target.value })}
-                    helperText="Onaylanınca verilen iskonto bu kategoriye gider olarak yazılır; onay kalkınca silinir."
+                    helperText={translate('Onaylanınca verilen iskonto bu kategoriye gider olarak yazılır; onay kalkınca silinir.')}
                   >
-                    <MenuItem value="">Hazır &quot;İskonto&quot; kategorisi</MenuItem>
+                    <MenuItem value="">{translate('Hazır &quot;İskonto&quot; kategorisi')}</MenuItem>
                     {(categories.data?.items ?? []).map((c) => (
                       <MenuItem key={c.id} value={c.id}>
                         {c.name}
@@ -847,23 +848,23 @@ export function InvoiceFormDialog(props: {
                   </TextField>
                 ) : (
                   <Typography variant="caption" color="text.secondary">
-                    Alınan iskonto gelir olarak yazılmaz; yalnızca tedarikçiye olan borcu kapatır.
+                    {translate('Alınan iskonto gelir olarak yazılmaz; yalnızca tedarikçiye olan borcu kapatır.')}
                   </Typography>
                 )}
               </Stack>
             )}
           </Box>
           {d.partyId && (
-            <Box role="group" aria-label="Fatura eşleme">
+            <Box role="group" aria-label={translate('Fatura eşleme')}>
               <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-                <Typography variant="subtitle2">Açık faturalarla eşle</Typography>
+                <Typography variant="subtitle2">{translate('Açık faturalarla eşle')}</Typography>
                 <Button size="small" onClick={autoAllocate} disabled={!closing || !(open.data?.items.length ?? 0)}>
-                  Eski vadeden başlayarak dağıt
+                  {translate('Eski vadeden başlayarak dağıt')}
                 </Button>
               </Stack>
               {open.data && open.data.items.length === 0 && (
                 <Typography variant="body2" color="text.secondary">
-                  Bu carinin açık faturası yok. Belge bakiyeden düşer; sonradan bir faturayla eşleyebilirsiniz.
+                  {translate('Bu carinin açık faturası yok. Belge bakiyeden düşer; sonradan bir faturayla eşleyebilirsiniz.')}
                 </Typography>
               )}
               {(open.data?.items ?? []).map((o) => (
@@ -873,22 +874,22 @@ export function InvoiceFormDialog(props: {
                       {o.documentNo} · {fmtDate(o.documentDate)}
                     </Typography>
                     <Typography variant="caption" color={o.overdue ? 'error' : 'text.secondary'}>
-                      Açık {fmtMoney(o.open)}
-                      {o.dueDate ? ` · vade ${fmtDate(o.dueDate)}${o.overdue ? ' (geçti)' : ''}` : ''}
+                      {translate('Açık')}{' '}{fmtMoney(o.open)}
+                      {o.dueDate ? ` · ${translate('vade {tarih}', { tarih: fmtDate(o.dueDate) })}${o.overdue ? ` (${translate('geçti')})` : ''}` : ''}
                     </Typography>
                   </Box>
                   <MoneyField
-                    label="Ayrılan"
+                    label={translate('Ayrılan')}
                     value={d.allocations[o.id] ?? ''}
                     onChange={(v) => set({ allocations: { ...d.allocations, [o.id]: v } })}
                     sx={{ width: 150 }}
-                    slotProps={{ htmlInput: { 'aria-label': `${o.documentNo} faturasına ayrılan tutar` } }}
+                    slotProps={{ htmlInput: { 'aria-label': translate('{documentNo} faturasına ayrılan tutar', { documentNo: o.documentNo }) } }}
                   />
                 </Stack>
               ))}
               {closing > 0 && (
                 <Typography variant="body2" color={allocated > closing ? 'error' : 'text.secondary'} sx={{ mt: 1 }}>
-                  Faturalara ayrılan {fmtMoney(allocated)} · boşta kalan {fmtMoney(Math.max(0, closing - allocated))}
+                  {translate('Faturalara ayrılan {ayrilan} · boşta kalan {kalan}', { ayrilan: fmtMoney(allocated), kalan: fmtMoney(Math.max(0, closing - allocated)) })}
                 </Typography>
               )}
               <ErrorAlert error={open.error} />
@@ -902,15 +903,15 @@ export function InvoiceFormDialog(props: {
             <TextField
               select
               size="small"
-              label="Stoğa giriş deposu"
+              label={translate('Stoğa giriş deposu')}
               value={branchWarehouses.some((w) => w.id === d.stockWarehouseId) ? d.stockWarehouseId : ''}
               onChange={(e) => {
                 set({ stockWarehouseId: e.target.value });
                 if (e.target.value && matchOk && d.lines.some((l) => !l.stockProductId && l.productName.trim())) void applyMatchesNow();
               }}
-              helperText="Seçerseniz fatura onaylanınca stok kartı bağlı kalemler bu depoya giriş olarak yazılır, son alış fiyatı güncellenir. Taslak fatura stoğa dokunmaz."
+              helperText={translate('Seçerseniz fatura onaylanınca stok kartı bağlı kalemler bu depoya giriş olarak yazılır, son alış fiyatı güncellenir. Taslak fatura stoğa dokunmaz.')}
             >
-              <MenuItem value="">Stoğa işleme</MenuItem>
+              <MenuItem value="">{translate('Stoğa işleme')}</MenuItem>
               {branchWarehouses.map((w) => (
                 <MenuItem key={w.id} value={w.id}>
                   {w.name}
@@ -918,14 +919,14 @@ export function InvoiceFormDialog(props: {
               ))}
             </TextField>
           )}
-          <Box role="group" aria-label="Kalemler">
+          <Box role="group" aria-label={translate('Kalemler')}>
             {d.lines.map((l, i) => {
               const hint = hintOf(l.productName);
               const price = parsed[i].unitPrice;
               const net = price !== null && parsed[i].vatRate !== null && l.vatIncluded ? price / (1 + (parsed[i].vatRate as number) / 100) : price;
               const change = hint && net ? changePct(Math.round(net), hint.unitNet) : null;
               return (
-                <Box key={l.key} sx={{ py: 1.25, borderBottom: '1px solid', borderColor: 'divider' }} role="group" aria-label={`${i + 1}. kalem`}>
+                <Box key={l.key} sx={{ py: 1.25, borderBottom: '1px solid', borderColor: 'divider' }} role="group" aria-label={translate('{v}. kalem', { v: i + 1 })}>
                   <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'flex-start' }}>
                     <Autocomplete
                       freeSolo
@@ -940,9 +941,9 @@ export function InvoiceFormDialog(props: {
                         setLine(l.key, h ? { productName: v, unit: h.unit, unitPrice: unitPriceInput(h.unitPrice), vatIncluded: h.vatIncluded, vat: h.vatGroupId && groupItems.some((g) => g.id === h.vatGroupId) ? `g:${h.vatGroupId}` : `r:${h.vatRate}` } : { productName: v });
                       }}
                       sx={{ flex: 3, minWidth: 180 }}
-                      renderInput={(params) => <TextField {...params} label="Ürün ya da hizmet" required slotProps={{ htmlInput: { ...params.inputProps, maxLength: 160 } }} />}
+                      renderInput={(params) => <TextField {...params} label={translate('Ürün ya da hizmet')} required slotProps={{ htmlInput: { ...params.inputProps, maxLength: 160 } }} />}
                     />
-                    <TextField size="small" label="Miktar" value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} sx={{ flex: 1, minWidth: 80 }} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+                    <TextField size="small" label={translate('Miktar')} value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} sx={{ flex: 1, minWidth: 80 }} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
                     <Autocomplete
                       freeSolo
                       size="small"
@@ -950,9 +951,9 @@ export function InvoiceFormDialog(props: {
                       inputValue={l.unit}
                       onInputChange={(_, v) => setLine(l.key, { unit: v })}
                       sx={{ flex: 1, minWidth: 100 }}
-                      renderInput={(params) => <TextField {...params} label="Birim" slotProps={{ htmlInput: { ...params.inputProps, maxLength: 20 } }} />}
+                      renderInput={(params) => <TextField {...params} label={translate('Birim')} slotProps={{ htmlInput: { ...params.inputProps, maxLength: 20 } }} />}
                     />
-                    <MoneyField label={l.vatIncluded ? 'Birim fiyat (KDV dahil)' : 'Birim fiyat'} value={l.unitPrice} onChange={(v) => setLine(l.key, { unitPrice: v })} sx={{ flex: 1.5, minWidth: 130 }} />
+                    <MoneyField label={l.vatIncluded ? translate('Birim fiyat (KDV dahil)') : translate('Birim fiyat')} value={l.unitPrice} onChange={(v) => setLine(l.key, { unitPrice: v })} sx={{ flex: 1.5, minWidth: 130 }} />
                     <TextField select size="small" label="KDV" value={l.vat} onChange={(e) => setLine(l.key, { vat: e.target.value })} sx={{ flex: 1.5, minWidth: 130 }}>
                       {vatOptions(l).map((o) => (
                         <MenuItem key={o.value} value={o.value}>
@@ -961,21 +962,21 @@ export function InvoiceFormDialog(props: {
                       ))}
                     </TextField>
                     <Box sx={{ flex: 1, minWidth: 110, textAlign: 'right', pt: 1 }}>
-                      <Typography sx={NUM} aria-label={`${i + 1}. kalem toplamı`}>
+                      <Typography sx={NUM} aria-label={translate('{v}. kalem toplamı', { v: i + 1 })}>
                         {fmtMoney(calc.lines[i]?.total ?? 0)}
                       </Typography>
                     </Box>
-                    <IconButton size="small" onClick={() => set({ lines: d.lines.filter((x) => x.key !== l.key) })} aria-label={`${i + 1}. kalemi sil`} disabled={d.lines.length === 1}>
+                    <IconButton size="small" onClick={() => set({ lines: d.lines.filter((x) => x.key !== l.key) })} aria-label={translate('{v}. kalemi sil', { v: i + 1 })} disabled={d.lines.length === 1}>
                       <DeleteOutlineIcon fontSize="small" />
                     </IconButton>
                   </Stack>
                   <Stack direction="row" spacing={2} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mt: 0.5 }}>
                     <Button size="small" onClick={() => setLine(l.key, { open: !l.open })} aria-expanded={l.open}>
-                      {l.open ? 'Ayrıntıyı gizle' : 'İskonto, ÖTV, etiket'}
+                      {l.open ? translate('Ayrıntıyı gizle') : translate('İskonto, ÖTV, etiket')}
                     </Button>
                     {hint && (
                       <Typography variant="caption" color={change && change > 0 ? 'error' : 'text.secondary'}>
-                        Son alış: {fmtMoney(hint.unitNet)} ({fmtDate(hint.date)}){change !== null ? ` · ${changeLabel(change)}` : ''}
+                        {translate('Son alış:')}{' '}{fmtMoney(hint.unitNet)} ({fmtDate(hint.date)}){change !== null ? ` · ${changeLabel(change)}` : ''}
                       </Typography>
                     )}
                   </Stack>
@@ -986,7 +987,7 @@ export function InvoiceFormDialog(props: {
                           products={stockProducts}
                           value={l.stockProductId}
                           onChange={(p) => setLine(l.key, { stockProductId: p?.id ?? '', stockUnitId: p ? (p.displayUnitId ?? p.unitId) : '' })}
-                          label={`${i + 1}. kalemin stok kartı`}
+                          label={translate('{v}. kalemin stok kartı', { v: i + 1 })}
                           fullWidth
                         />
                       </Box>
@@ -994,7 +995,7 @@ export function InvoiceFormDialog(props: {
                         const card = stockProducts.find((p) => p.id === l.stockProductId);
                         const opts = card ? unitsOfFamily(stockUnits, card.family, card.displayUnitId ?? card.unitId) : [];
                         return (
-                          <TextField select size="small" label="Stok birimi" value={opts.some((u) => u.id === l.stockUnitId) ? l.stockUnitId : ''} onChange={(e) => setLine(l.key, { stockUnitId: e.target.value })} disabled={!card} sx={{ flex: 1, minWidth: 110 }}>
+                          <TextField select size="small" label={translate('Stok birimi')} value={opts.some((u) => u.id === l.stockUnitId) ? l.stockUnitId : ''} onChange={(e) => setLine(l.key, { stockUnitId: e.target.value })} disabled={!card} sx={{ flex: 1, minWidth: 110 }}>
                             {opts.map((u) => (
                               <MenuItem key={u.id} value={u.id}>
                                 {u.abbreviation}
@@ -1004,17 +1005,17 @@ export function InvoiceFormDialog(props: {
                         );
                       })()}
                       <Typography variant="caption" color="text.secondary" sx={{ flex: 2 }}>
-                        Boş bırakılırsa bu kalem stoğa işlenmez.
+                        {translate('Boş bırakılırsa bu kalem stoğa işlenmez.')}
                       </Typography>
                     </Stack>
                   )}
                   {l.open && (
                     <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mt: 1 }} alignItems={{ md: 'center' }}>
-                      <MoneyField label="Satır iskontosu" value={l.discount} onChange={(v) => setLine(l.key, { discount: v })} sx={{ flex: 1 }} />
-                      <MoneyField label="ÖTV" value={l.otv} onChange={(v) => setLine(l.key, { otv: v })} sx={{ flex: 1 }} />
-                      <FormControlLabel control={<Checkbox checked={l.vatIncluded} onChange={(e) => setLine(l.key, { vatIncluded: e.target.checked })} />} label="Fiyata KDV dahil" />
+                      <MoneyField label={translate('Satır iskontosu')} value={l.discount} onChange={(v) => setLine(l.key, { discount: v })} sx={{ flex: 1 }} />
+                      <MoneyField label={translate('ÖTV')} value={l.otv} onChange={(v) => setLine(l.key, { otv: v })} sx={{ flex: 1 }} />
+                      <FormControlLabel control={<Checkbox checked={l.vatIncluded} onChange={(e) => setLine(l.key, { vatIncluded: e.target.checked })} />} label={translate('Fiyata KDV dahil')} />
                       <Box sx={{ flex: 2 }}>
-                        <TagPicker businessId={businessId} kind={d.kind} value={l.tags} onChange={(tags) => setLine(l.key, { tags })} label="Kalem etiketleri" />
+                        <TagPicker businessId={businessId} kind={d.kind} value={l.tags} onChange={(tags) => setLine(l.key, { tags })} label={translate('Kalem etiketleri')} />
                       </Box>
                     </Stack>
                   )}
@@ -1022,11 +1023,11 @@ export function InvoiceFormDialog(props: {
               );
             })}
             <Button size="small" startIcon={<AddIcon />} sx={{ mt: 1 }} onClick={() => set({ lines: [...d.lines, emptyLine(d.lines[d.lines.length - 1]?.vat ?? 'r:20')] })} disabled={d.lines.length >= 200}>
-              Kalem ekle
+              {translate('Kalem ekle')}
             </Button>
             {matchOk && d.stockWarehouseId && (
               <Button size="small" sx={{ mt: 1, ml: 1 }} onClick={() => void applyMatchesNow()}>
-                Eşleşmeleri uygula
+                {translate('Eşleşmeleri uygula')}
               </Button>
             )}
           </Box>
@@ -1034,21 +1035,21 @@ export function InvoiceFormDialog(props: {
           <Stack direction={{ xs: 'column', md: 'row' }} spacing={3} alignItems={{ md: 'flex-start' }}>
             <Stack spacing={2} sx={{ flex: 1 }}>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                <MoneyField label="Fatura iskontosu" value={d.discount} onChange={(v) => set({ discount: v })} fullWidth />
-                <MoneyField label="Kargo / nakliye" value={d.shipping} onChange={(v) => set({ shipping: v })} fullWidth />
-                <TextField size="small" label="Kargo KDV (%)" value={d.shippingVatRate} onChange={(e) => set({ shippingVatRate: e.target.value })} fullWidth slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 3 } }} />
+                <MoneyField label={translate('Fatura iskontosu')} value={d.discount} onChange={(v) => set({ discount: v })} fullWidth />
+                <MoneyField label={translate('Kargo / nakliye')} value={d.shipping} onChange={(v) => set({ shipping: v })} fullWidth />
+                <TextField size="small" label={translate('Kargo KDV (%)')} value={d.shippingVatRate} onChange={(e) => set({ shippingVatRate: e.target.value })} fullWidth slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 3 } }} />
               </Stack>
-              <MoneyField label="Yuvarlama farkı" value={d.rounding} onChange={(v) => set({ rounding: v })} helperText="Kâğıt faturadaki toplamla kuruş farkı varsa: en çok 1,00 TL, eksi olabilir." />
+              <MoneyField label={translate('Yuvarlama farkı')} value={d.rounding} onChange={(v) => set({ rounding: v })} helperText={translate('Kâğıt faturadaki toplamla kuruş farkı varsa: en çok 1,00 TL, eksi olabilir.')} />
               {expenseOk && (
                 <TextField
                   select
                   size="small"
-                  label="Gider kategorisi"
+                  label={translate('Gider kategorisi')}
                   value={(categories.data?.items ?? []).some((c) => c.id === d.expenseCategoryId) ? d.expenseCategoryId : ''}
                   onChange={(e) => set({ expenseCategoryId: e.target.value })}
-                  helperText="Seçerseniz fatura onaylanınca gider listesine de düşer. Seçmezseniz yalnızca cari bakiyeyi etkiler."
+                  helperText={translate('Seçerseniz fatura onaylanınca gider listesine de düşer. Seçmezseniz yalnızca cari bakiyeyi etkiler.')}
                 >
-                  <MenuItem value="">Gider kaydı açma</MenuItem>
+                  <MenuItem value="">{translate('Gider kaydı açma')}</MenuItem>
                   {(categories.data?.items ?? []).map((c) => (
                     <MenuItem key={c.id} value={c.id}>
                       {c.name}
@@ -1057,16 +1058,16 @@ export function InvoiceFormDialog(props: {
                 </TextField>
               )}
             </Stack>
-            <Box sx={{ minWidth: 280 }} role="region" aria-label="Toplamlar">
+            <Box sx={{ minWidth: 280 }} role="region" aria-label={translate('Toplamlar')}>
               {(
                 [
                   ['Ara toplam', calc.subtotal],
-                  ...(calc.lineDiscountTotal ? [['Satır iskontoları (düşüldü)', calc.lineDiscountTotal] as [string, number]] : []),
+                  ...(calc.lineDiscountTotal ? [[translate('Satır iskontoları (düşüldü)'), calc.lineDiscountTotal] as [string, number]] : []),
                   ...(calc.discount ? [['Fatura iskontosu', -calc.discount] as [string, number]] : []),
-                  ...(calc.otvTotal ? [['ÖTV', calc.otvTotal] as [string, number]] : []),
+                  ...(calc.otvTotal ? [[translate('ÖTV'), calc.otvTotal] as [string, number]] : []),
                   ...(calc.shipping ? [['Kargo', calc.shipping] as [string, number]] : []),
                   ...calc.vatBreakdown.map((b) => [`KDV %${b.rate}`, b.vat] as [string, number]),
-                  ...(calc.rounding ? [['Yuvarlama farkı', calc.rounding] as [string, number]] : []),
+                  ...(calc.rounding ? [[translate('Yuvarlama farkı'), calc.rounding] as [string, number]] : []),
                 ] as [string, number][]
               ).map(([k, v]) => (
                 <Stack key={k} direction="row" justifyContent="space-between" spacing={2} sx={{ py: 0.25 }}>
@@ -1080,8 +1081,8 @@ export function InvoiceFormDialog(props: {
               ))}
               <Divider sx={{ my: 0.75 }} />
               <Stack direction="row" justifyContent="space-between" spacing={2}>
-                <Typography sx={{ fontWeight: 700 }}>Genel toplam</Typography>
-                <Typography sx={{ ...NUM, fontWeight: 700 }} aria-label="Genel toplam">
+                <Typography sx={{ fontWeight: 700 }}>{translate('Genel toplam')}</Typography>
+                <Typography sx={{ ...NUM, fontWeight: 700 }} aria-label={translate('Genel toplam')}>
                   {fmtMoney(calc.grandTotal)}
                 </Typography>
               </Stack>
@@ -1090,35 +1091,35 @@ export function InvoiceFormDialog(props: {
         </>
       )}
 
-      <TagPicker businessId={businessId} kind={d.kind} value={d.tags} onChange={(tags) => set({ tags })} label="Belge etiketleri" />
-      <TextField size="small" label="Açıklama" value={d.description} onChange={(e) => set({ description: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
+      <TagPicker businessId={businessId} kind={d.kind} value={d.tags} onChange={(tags) => set({ tags })} label={translate('Belge etiketleri')} />
+      <TextField size="small" label={translate('Açıklama')} value={d.description} onChange={(e) => set({ description: e.target.value })} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
       {invoice ? (
         <Documents ownerType="INVOICE" ownerId={invoice.id} documents={invoice.documents} canManage={invoice.can.edit} />
       ) : (
         <Stack direction="row" spacing={1} alignItems="center">
           <Button component="label" size="small" variant="outlined">
-            Belge dosyası seç
-            <input type="file" hidden accept="image/png,image/jpeg,image/webp,application/pdf" aria-label="Fatura dosyası" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            {translate('Belge dosyası seç')}
+            <input type="file" hidden accept="image/png,image/jpeg,image/webp,application/pdf" aria-label={translate('Fatura dosyası')} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           </Button>
           <Typography variant="body2" color="text.secondary" noWrap>
-            {file ? file.name : 'İsteğe bağlı: görsel ya da PDF'}
+            {file ? file.name : translate('İsteğe bağlı: görsel ya da PDF')}
           </Typography>
         </Stack>
       )}
-      <Alert severity="info">Taslak ve onay bekleyen belge hiçbir bakiyeyi değiştirmez. Etkisi onaylanınca başlar.</Alert>
+      <Alert severity="info">{translate('Taslak ve onay bekleyen belge hiçbir bakiyeyi değiştirmez. Etkisi onaylanınca başlar.')}</Alert>
       {error && <Alert severity="error">{error}</Alert>}
       <ErrorAlert error={save.error ?? groups.error ?? hints.error} />
     </Stack>
   );
   const actions = (
     <>
-      <Button onClick={close}>Vazgeç</Button>
+      <Button onClick={close}>{translate('Vazgeç')}</Button>
       <Button onClick={() => submit(false)} disabled={save.isPending}>
         {invoice && invoice.status === 'PENDING' ? 'Kaydet' : 'Taslak kaydet'}
       </Button>
       {(!invoice || invoice.status !== 'PENDING') && (
         <Button variant="contained" onClick={() => submit(true)} disabled={save.isPending}>
-          Kaydet ve onaya gönder
+          {translate('Kaydet ve onaya gönder')}
         </Button>
       )}
     </>
@@ -1126,9 +1127,9 @@ export function InvoiceFormDialog(props: {
   const leaveConfirm = (
     <ConfirmDialog
       open={leaving}
-      title="Kaydedilmemiş değişiklikler var"
-      text="Formu kapatırsanız yazdıklarınız kaybolur."
-      confirmLabel="Kaydetmeden kapat"
+      title={translate('Kaydedilmemiş değişiklikler var')}
+      text={translate('Formu kapatırsanız yazdıklarınız kaybolur.')}
+      confirmLabel={translate('Kaydetmeden kapat')}
       danger
       onConfirm={leave}
       onClose={() => setLeaving(false)}
@@ -1139,10 +1140,10 @@ export function InvoiceFormDialog(props: {
     return (
       <>
         <PageHeader
-          title={invoice ? `${kindLabel}: düzenle` : d.kind === 'SALES' ? 'Yeni satış faturası' : d.kind === 'PURCHASE' ? 'Yeni alış faturası' : 'Yeni belge'}
-          subtitle="Taslak ve onay bekleyen belge hiçbir bakiyeyi değiştirmez."
+          title={invoice ? translate('{kindLabel}: düzenle', { kindLabel }) : d.kind === 'SALES' ? translate('Yeni satış faturası') : d.kind === 'PURCHASE' ? translate('Yeni alış faturası') : translate('Yeni belge')}
+          subtitle={translate('Taslak ve onay bekleyen belge hiçbir bakiyeyi değiştirmez.')}
         />
-        <Card sx={{ p: { xs: 2, md: 3 } }} component="section" aria-label="Belge formu">
+        <Card sx={{ p: { xs: 2, md: 3 } }} component="section" aria-label={translate('Belge formu')}>
           {body}
           <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mt: 3 }}>
             {actions}
@@ -1156,7 +1157,7 @@ export function InvoiceFormDialog(props: {
   return (
     <>
       <Dialog open onClose={close} maxWidth="lg" fullWidth aria-labelledby="invoice-form-title">
-        <DialogTitle id="invoice-form-title">{invoice ? `${kindLabel}: düzenle` : 'Belge ekle'}</DialogTitle>
+        <DialogTitle id="invoice-form-title">{invoice ? translate('{kindLabel}: düzenle', { kindLabel }) : 'Belge ekle'}</DialogTitle>
         <DialogContent>{body}</DialogContent>
         <DialogActions>{actions}</DialogActions>
       </Dialog>
