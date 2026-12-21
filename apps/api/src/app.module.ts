@@ -44,6 +44,7 @@ import { RolesController } from './roles/roles.controller';
 import { RolesService } from './roles/roles.service';
 import { FINANCE_CONTROLLERS, FINANCE_PROVIDERS } from './finance/finance.parts';
 import { STOCK_CONTROLLERS, STOCK_PROVIDERS } from './stock/stock.parts';
+import { ACCOUNTING_CONTROLLERS, ACCOUNTING_PROVIDERS } from './accounting/accounting.parts';
 import { EBELGE_CONTROLLERS, EBELGE_PROVIDERS } from './finance/e-belge/ebelge.parts';
 import { LOYALTY_CONTROLLERS, LOYALTY_PROVIDERS } from './loyalty/loyalty.parts';
 import { INSPECTION_CONTROLLERS, INSPECTION_PROVIDERS } from './inspections/inspections.parts';
@@ -154,7 +155,7 @@ import { DownloadStorage } from './downloads/download-storage';
       }),
     }),
   ],
-  controllers: [DownloadsController, PlatformDownloadsController, ProductRolloutController, ChannelProfilesController, ProductStudioController, PlatformSupportMailController, PlatformChannelsController, PlatformSettingsController, HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, AccountBusinessModelController, OnboardingController, ModulesController, MarketInstallController, FranchiseRequestsController, FranchiseController, FranchiseAdminController, PlatformMarketController, PlatformBillingController, PlatformCouponsController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS, ...EBELGE_CONTROLLERS, ...LOYALTY_CONTROLLERS, ...INSPECTION_CONTROLLERS, ...STAFF_PAYMENT_CONTROLLERS, ...LEAVE_TERMS_CONTROLLERS, ...API_ACCESS_CONTROLLERS, BranchKeysController, ExternalReadController, ...PHASE51_CONTROLLERS, ...PHASE54_CONTROLLERS, ...PHASE53_CONTROLLERS, ...PHASE56_PLANNING_CONTROLLERS, ...AI_CONTROLLERS, ...POS_CONTROLLERS],
+  controllers: [DownloadsController, PlatformDownloadsController, ProductRolloutController, ChannelProfilesController, ProductStudioController, PlatformSupportMailController, PlatformChannelsController, PlatformSettingsController, HealthController, AuthController, BusinessesController, RolesController, MembersController, BillingController, NotificationsController, ReportsController, TimesheetController, CountsController, MyAckDocumentsController, AckDocumentsController, ReminderSettingsController, MyAnnouncementsController, AnnouncementTemplatesController, AnnouncementsController, BonusController, SalesSourcesController, SalesController, SalesDepthController, SalesReportGroupsController, SaleAlertsController, SalesIngestController, PayrollController, LaborReportController, SalesTargetsController, PosHubController, OverviewController, MePrivacyController, AccountPrivacyController, AccountBusinessModelController, OnboardingController, ModulesController, MarketInstallController, FranchiseRequestsController, FranchiseController, FranchiseAdminController, PlatformMarketController, PlatformBillingController, PlatformCouponsController, PlatformController, PlatformViewController, ...WORKFORCE_CONTROLLERS, ...PHASE41_CONTROLLERS, ...FINANCE_CONTROLLERS, ...PERSONNEL_CONTROLLERS, ...STOCK_CONTROLLERS, ...ACCOUNTING_CONTROLLERS, ...EBELGE_CONTROLLERS, ...LOYALTY_CONTROLLERS, ...INSPECTION_CONTROLLERS, ...STAFF_PAYMENT_CONTROLLERS, ...LEAVE_TERMS_CONTROLLERS, ...API_ACCESS_CONTROLLERS, BranchKeysController, ExternalReadController, ...PHASE51_CONTROLLERS, ...PHASE54_CONTROLLERS, ...PHASE53_CONTROLLERS, ...PHASE56_PLANNING_CONTROLLERS, ...AI_CONTROLLERS, ...POS_CONTROLLERS],
   providers: [
     PrismaService,
     DownloadsService,
@@ -222,6 +223,7 @@ import { DownloadStorage } from './downloads/download-storage';
     PlatformViewService,
     ...FINANCE_PROVIDERS,
     ...STOCK_PROVIDERS,
+    ...ACCOUNTING_PROVIDERS,
     ...EBELGE_PROVIDERS,
     ...LOYALTY_PROVIDERS,
     ...INSPECTION_PROVIDERS,
