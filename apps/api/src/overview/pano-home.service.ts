@@ -371,7 +371,7 @@ export class PanoHomeService {
         kind: 'ANNOUNCEMENT_BIRTHDAY',
         title: 'Doğum gününüz kutlu olsun!',
         body: text ? `${text}${sender ? ` · ${sender}` : ''}` : sender ? `${sender} doğum gününüzü kutladı.` : 'Ekibiniz doğum gününüzü kutladı.',
-        entityType: 'Membership',
+        entityType: 'MEMBER',
         entityId: membershipId,
         recipients: [membershipId],
       });
