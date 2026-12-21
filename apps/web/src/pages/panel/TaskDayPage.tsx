@@ -266,11 +266,11 @@ export function TaskDayPage() {
                 value={String(s.open)}
                 change={s.overdue ? `${s.overdue} gecikti` : undefined}
                 trend="bad"
-                note={s.overdue ? undefined : 'geciken yok'}
+                note={s.overdue ? undefined : translate('geciken yok')}
               />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label={translate('Acil')} value={String(s.urgent)} note={s.carried ? translate('{carried} görev önceki günden devretti', { carried: s.carried }) : 'devreden yok'} />
+              <StatTile label={translate('Acil')} value={String(s.urgent)} note={s.carried ? translate('{n} görev önceki günden devretti', { n: s.carried }) : translate('devreden yok')} />
             </Grid>
             <Grid size={{ xs: 12, md: 2.4 }}>
               <StatTile label={translate('Değerlendirme bekleyen')} value={String(s.reviewPending)} note={translate('tamamlanıp puanlanmayan')} />

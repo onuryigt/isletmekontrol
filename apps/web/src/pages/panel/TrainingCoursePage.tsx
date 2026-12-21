@@ -75,7 +75,7 @@ function CourseEditor({ course: c }: { course: TrainingCourseDetail }) {
   const confirmText = {
     publish: t('Kurs hedef kitleye atanır ve kişilere bildirim gider. Sonradan katılanlara da kendiliğinden atanır.'),
     archive: t('Kurs personelin listesinden kalkar; verilen sertifikalar ve rapor geçmişi kalır.'),
-    delete: 'Taslak kurs ve dersleri silinir.',
+    delete: t('Taslak kurs ve dersleri silinir.'),
   } as const;
   return (
     <>

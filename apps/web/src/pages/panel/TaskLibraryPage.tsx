@@ -178,7 +178,7 @@ function Templates({ archived, query }: { archived: boolean; query: string }) {
             }
           />
         ) : (
-          <SimpleTable label={archived ? translate('Arşivdeki şablonlar') : translate('Şablonlar')} head={[translate('Şablon'), 'Madde', translate('Fotoğraf isteyen'), translate('Kullanım'), translate('Son değişiklik'), translate('İşlem')]}>
+          <SimpleTable label={archived ? translate('Arşivdeki şablonlar') : translate('Şablonlar')} head={[translate('Şablon'), translate('Madde'), translate('Fotoğraf isteyen'), translate('Kullanım'), translate('Son değişiklik'), translate('İşlem')]}>
             {rows.map((t) => (
               <Row
                 key={t.id}

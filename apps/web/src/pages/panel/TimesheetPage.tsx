@@ -546,16 +546,16 @@ function MonthTiles({ data, prev, partial }: { data: Timesheet; prev?: Timesheet
       <MuiGrid size={{ xs: 6, md: 3 }}>
         <StatTile
           label={translate('Net çalışma')}
-          value={`${hoursText(t.netMinutes)} saat`}
+          value={translate('{saat} saat', { saat: hoursText(t.netMinutes) })}
           note={[translate('{people} kişi, {workedDays} gün', { people: t.people, workedDays: t.workedDays }), t.people ? translate('kişi başı {hoursText} saat', { hoursText: hoursText(avg) }) : null, compareNote(t.netMinutes, prev?.totals.netMinutes, partial)].filter(Boolean).join(' · ')}
         />
       </MuiGrid>
       <MuiGrid size={{ xs: 6, md: 3 }}>
         <StatTile
           label={translate('Fazla mesai ve tatil çalışması')}
-          value={`${hoursText(extra)} saat`}
+          value={translate('{saat} saat', { saat: hoursText(extra) })}
           note={[
-            extra ? `fazla mesai ${hm(t.overtimeMinutes)} · hafta tatili ${hm(t.restDayWorkMinutes)} · resmi tatil ${hm(t.holidayWorkMinutes)}` : 'yok',
+            extra ? translate('fazla mesai {fazla} · hafta tatili {hafta} · resmi tatil {resmi}', { fazla: hm(t.overtimeMinutes), hafta: hm(t.restDayWorkMinutes), resmi: hm(t.holidayWorkMinutes) }) : translate('yok'),
             compareNote(extra, prevExtra, partial),
           ]
             .filter(Boolean)
@@ -565,7 +565,7 @@ function MonthTiles({ data, prev, partial }: { data: Timesheet; prev?: Timesheet
       <MuiGrid size={{ xs: 6, md: 3 }}>
         <StatTile
           label={translate('İzin ve devamsızlık')}
-          value={`${t.leaveDays + t.absentDays} gün`}
+          value={translate('{n} gün', { n: t.leaveDays + t.absentDays })}
           note={[translate('{leaveDays} gün izin · {absentDays} gün devamsız', { leaveDays: t.leaveDays, absentDays: t.absentDays }), prev ? translate('geçen ay {absentDays} gün devamsız', { absentDays: prev.totals.absentDays }) : null].filter(Boolean).join(' · ')}
         />
       </MuiGrid>
@@ -653,7 +653,7 @@ function Summary({ data }: { data: Timesheet }) {
   const head = [
     translate('Kişi'),
     translate('Çalışılan gün'),
-    'Net (saat)',
+    translate('Net (saat)'),
     'Normal',
     'Fazla mesai',
     translate('Hafta tatili çalışması'),

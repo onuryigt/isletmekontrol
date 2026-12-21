@@ -59,7 +59,7 @@ export function taskStats(tasks: Task[], now = new Date()): TaskStats {
 /** "3 saat", "2 gün" gibi kısa süre. */
 export function spanText(hours: number): string {
   if (hours < 1) return '1 saatten az';
-  if (hours < 24) return `${hours} saat`;
+  if (hours < 24) return translate('{n} saat', { n: hours });
   return translate('{floor} gün', { floor: Math.floor(hours / 24) });
 }
 

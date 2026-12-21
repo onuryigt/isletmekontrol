@@ -136,7 +136,7 @@ export function RolesPage() {
                           .slice(0, 4)
                           .map((p) => labelOf.get(p.permission) ?? p.permission)
                           .join(', ')}
-                        {role.permissions.length > 4 && ` ve ${role.permissions.length - 4} izin daha`}
+                        {role.permissions.length > 4 && t(' ve {n} izin daha', { n: role.permissions.length - 4 })}
                       </Typography>
                     )}
                     {sensitiveOf(role).length > 0 && (

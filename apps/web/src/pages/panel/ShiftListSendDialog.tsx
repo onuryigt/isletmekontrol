@@ -65,7 +65,7 @@ export function ShiftListSendDialog({ range, branchId, onClose }: { range: { fro
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{result ? 'Kapat' : t('Vazgeç')}</Button>
+        <Button onClick={onClose}>{result ? t('Kapat') : t('Vazgeç')}</Button>
         {!result && (
           <Button variant="contained" startIcon={<SendIcon />} onClick={send} disabled={busy}>
             {busy ? t('Gönderiliyor…') : t('Gönder')}

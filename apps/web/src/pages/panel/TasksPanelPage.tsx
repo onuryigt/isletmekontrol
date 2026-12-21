@@ -654,7 +654,7 @@ function TaskDialog(props: {
         <DialogActions>
           <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" color={flags.urgent && !t ? 'error' : 'primary'} disabled={save.isPending || invalid}>
-            {props.urgent ? 'Kaydet ve bildir' : 'Kaydet'}
+            {props.urgent ? translate('Kaydet ve bildir') : translate('Kaydet')}
           </Button>
         </DialogActions>
       </form>

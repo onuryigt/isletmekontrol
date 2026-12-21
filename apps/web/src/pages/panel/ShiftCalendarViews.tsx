@@ -203,14 +203,14 @@ export function dayExtras(day: string, summaries: (ShiftWeekSummary | undefined)
       }
     }
     const h = (s.offDays ?? []).find((o: OffDay) => o.day === day && o.reason === 'HOLIDAY');
-    if (h && !holiday) holiday = h.name || 'Resmî tatil';
+    if (h && !holiday) holiday = h.name || translate('Resmî tatil');
   }
   return { leaves, holiday, gaps: gaps.flatMap((g) => (g?.items ?? []).filter((i) => i.day === day && i.kind === 'UNDER')) };
 }
 
 /** Ay görünümünde gün hücresinin ekran okuyucu metni. */
 export function dayCellLabel(d: Date, t: DayTotals | undefined, x: DayExtras, drafts = 0): string {
-  const parts = [t?.count ? translate('{count} vardiya, {people} kişi, {fmtHours}', { count: t.count, people: t.people, fmtHours: fmtHours(t.hours) }) : 'plan yok'];
+  const parts = [t?.count ? translate('{count} vardiya, {people} kişi, {saat}', { count: t.count, people: t.people, saat: fmtHours(t.hours) }) : translate('plan yok')];
   if (drafts) parts.push(`${drafts} taslak`);
   const approved = x.leaves.filter((l) => l.status === 'APPROVED').length;
   const pending = x.leaves.length - approved;
@@ -464,7 +464,7 @@ export function ShiftMonthView({
 
   return (
     <Box component="section" aria-label={translate('Aylık vardiya takvimi')}>
-      <NavBar label={fmtMonth(date)} prev={translate('Önceki ay')} next="Sonraki ay" onPrev={() => go(-1)} onNext={() => go(1)} onToday={() => onDate(new Date())} today="Bu ay" />
+      <NavBar label={fmtMonth(date)} prev={translate('Önceki ay')} next={translate('Sonraki ay')} onPrev={() => go(-1)} onNext={() => go(1)} onToday={() => onDate(new Date())} today={translate('Bu ay')} />
       <ErrorAlert error={shifts.error ?? extras.error ?? drafts.error} />
       {shifts.isPending ? (
         <Loading label={translate('Ay yükleniyor')} />

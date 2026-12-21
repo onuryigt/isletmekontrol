@@ -198,7 +198,7 @@ function RequestTiles({ stats }: { stats: ReturnType<typeof requestStats> }) {
           label={translate('Onayınızı bekleyen')}
           value={stats.toDecide}
           trend={stats.urgentToDecide ? 'bad' : 'neutral'}
-          note={stats.urgentToDecide ? translate('{urgentToDecide} tanesi 24 saat içinde kendiliğinden kapanır', { urgentToDecide: stats.urgentToDecide }) : stats.toDecide ? 'acil olan yok' : translate('şu an karar bekleyen yok')}
+          note={stats.urgentToDecide ? translate('{n} tanesi 24 saat içinde kendiliğinden kapanır', { n: stats.urgentToDecide }) : stats.toDecide ? translate('acil olan yok') : translate('şu an karar bekleyen yok')}
         />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>

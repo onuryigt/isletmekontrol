@@ -185,7 +185,7 @@ export function DraftBar({
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }} useFlexGap flexWrap="wrap">
         <FormControlLabel control={<Switch checked={draftMode} onChange={(e) => onDraftMode(e.target.checked)} />} label={translate('Taslak olarak planla')} />
         <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 180 }} role="status">
-          {drafts.length ? translate('Bu hafta {n} taslak vardiya var. Personel onaylayana kadar görmez.', { n: drafts.length }) : draftMode ? translate('Eklediğiniz vardiyalar taslak olur; onaylayana kadar personele görünmez.') : 'Taslak yok.'}
+          {drafts.length ? translate('Bu hafta {n} taslak vardiya var. Personel onaylayana kadar görmez.', { n: drafts.length }) : draftMode ? translate('Eklediğiniz vardiyalar taslak olur; onaylayana kadar personele görünmez.') : translate('Taslak yok.')}
         </Typography>
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
           <Button size="small" variant="outlined" startIcon={<ContentCopyIcon />} onClick={runCopy} disabled={busy}>
@@ -354,7 +354,7 @@ export function DraftDialog({ editing, branchId, people, onClose }: { editing: D
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="draft-dialog-title">
       <form onSubmit={submit} noValidate>
-        <DialogTitle id="draft-dialog-title">{d ? translate('Taslağı düzenle') : 'Taslak vardiya ekle'}</DialogTitle>
+        <DialogTitle id="draft-dialog-title">{d ? translate('Taslağı düzenle') : translate('Taslak vardiya ekle')}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <TextField

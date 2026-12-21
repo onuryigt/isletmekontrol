@@ -69,13 +69,13 @@ export function parseDailyAmounts(values: string[]): number[] | null {
 /** Hedef özeti: hepsi aynıysa "Her gün 10.000 TL", değilse hafta toplamı. */
 export function targetSummary(amounts: number[]): string {
   const set = new Set(amounts);
-  if (set.size === 1) return amounts[0] ? translate('Her gün {fmtMoney}', { fmtMoney: fmtMoney(amounts[0]) }) : 'Hedef yok';
+  if (set.size === 1) return amounts[0] ? translate('Her gün {tutar}', { tutar: fmtMoney(amounts[0]) }) : translate('Hedef yok');
   return translate('Haftalık {fmtMoney}', { fmtMoney: fmtMoney(amounts.reduce((a, b) => a + b, 0)) });
 }
 
 const hourLabel = (h: number) => `${String(h).padStart(2, '0')}:00`;
 export const NO_SALES_OPTIONS = [0, 30, 45, 60, 90, 120, 180, 240];
-const noSalesLabel = (m: number) => (m === 0 ? translate('Kapalı') : m < 120 ? `${m} dakika` : `${m / 60} saat`);
+const noSalesLabel = (m: number) => (m === 0 ? translate('Kapalı') : m < 120 ? translate('{n} dakika', { n: m }) : translate('{n} saat', { n: fmtNumber(m / 60) }));
 
 /** Kapanış açılıştan önceyse şube gece yarısını geçer (ör. 18:00 – 02:00). */
 export const crossesMidnight = (h: { openHour: number; closeHour: number }) => h.closeHour < h.openHour;

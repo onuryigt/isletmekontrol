@@ -438,6 +438,7 @@ function ImportDialog({ source, onClose }: { source: SalesSource; onClose(): voi
         {step === 'file' && (
           <Stack spacing={2} sx={{ mt: 1 }}>
             <Typography>
+              {/* i18n-ignore-next-line: dosya biçimi ve API alan adları çevrilmez */}
               {withParts(translate('Kasanızdan satış ya da fiş raporunu {excel} veya {csv} olarak indirip seçin. Dosya önce bilgisayarınızda okunur, ön izlemeden sonra kaydedilir.'), { excel: <b>Excel (.xlsx)</b>, csv: <b>CSV</b> })}
             </Typography>
             {fileError && <Alert severity="error">{fileError}</Alert>}
@@ -575,7 +576,7 @@ function ImportDialog({ source, onClose }: { source: SalesSource; onClose(): voi
             </Button>
           </>
         )}
-        <Button onClick={onClose}>{step === 'done' ? 'Kapat' : translate('Vazgeç')}</Button>
+        <Button onClick={onClose}>{step === 'done' ? translate('Kapat') : translate('Vazgeç')}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -794,6 +795,7 @@ function KeyDialog({ source, branches, onClose }: { source: SalesSource; branche
             </Stack>
             <Typography variant="subtitle2">{translate('Kasa firmasına verilecek bilgi')}</Typography>
             <Typography variant="body2">
+              {/* i18n-ignore-next-line: dosya biçimi ve API alan adları çevrilmez */}
               {withParts(translate('Satışlar {adres} adresine, {baslik} başlığıyla JSON olarak gönderilir. Bir istekte en fazla 500 fiş olabilir. Aynı fiş (externalId) yeniden gönderilirse güncellenir; iptal için {iptal}, iade için {iade} gönderilir. Tutarlar TL ve KDV dahildir.'), { adres: <code>POST {endpoint}</code>, baslik: <code>Authorization: Bearer &lt;{translate('anahtar')}&gt;</code>, iptal: <code>status: &quot;CANCELLED&quot;</code>, iade: <code>type: &quot;RETURN&quot;</code> })}
             </Typography>
             <Box component="pre" sx={{ m: 0, p: 1.5, bgcolor: 'action.hover', borderRadius: 1, fontSize: 12, overflow: 'auto', maxHeight: 260 }}>

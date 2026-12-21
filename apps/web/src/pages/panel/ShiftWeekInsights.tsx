@@ -212,7 +212,7 @@ export function CoveragePanel({ summary, initialDay }: { summary: WeekSummary; i
         label={translate('Saat saat kapsama')}
         empty={rows.length === 0}
         emptyText={translate('Bu gün için vardiya ya da geçmiş satış yok.')}
-        head={withSales ? ['Saat', translate('Planlı kişi'), 'Beklenen ciro', '', translate('Kişi başı'), 'Durum'] : ['Saat', translate('Planlı kişi')]}
+        head={withSales ? [translate('Saat'), translate('Planlı kişi'), translate('Beklenen ciro'), '', translate('Kişi başı'), translate('Durum')] : [translate('Saat'), translate('Planlı kişi')]}
       >
         {rows.map((r) => (
           <Row

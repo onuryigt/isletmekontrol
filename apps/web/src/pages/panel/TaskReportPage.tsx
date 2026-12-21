@@ -84,7 +84,7 @@ function PeopleTable({ r, query, sort, onSort }: { r: TaskGeneralReport; query: 
       ]}
       empty={rows.length === 0}
       emptyText={query ? translate('Aramaya uyan kişi yok.') : translate('Bu aralıkta görev tamamlayan ya da görev atanan kişi yok.')}
-      footer={rows.length > 1 ? ['Toplam', sum((p) => p.assigned), sum((p) => p.completed), '', '', sum((p) => p.late), '', '', sum((p) => p.photos)] : undefined}
+      footer={rows.length > 1 ? [translate('Toplam'), sum((p) => p.assigned), sum((p) => p.completed), '', '', sum((p) => p.late), '', '', sum((p) => p.photos)] : undefined}
     >
       {rows.map((p) => (
         <Row
@@ -120,7 +120,7 @@ function TasksTable({ r, query, sort, onSort }: { r: TaskGeneralReport; query: s
       label={translate('Görev bazında rapor')}
       head={[
         h('title', translate('Görev')),
-        'Hedef',
+        translate('Hedef'),
         h('total', 'Toplam'),
         h('done', translate('Yapıldı')),
         h('open', translate('Yapılmadı')),
@@ -131,7 +131,7 @@ function TasksTable({ r, query, sort, onSort }: { r: TaskGeneralReport; query: s
       ]}
       empty={rows.length === 0}
       emptyText={query ? translate('Aramaya uyan görev yok.') : translate('Bu aralıkta görev yok.')}
-      footer={rows.length > 1 ? ['Toplam', '', sum((t) => t.total), sum((t) => t.done), sum((t) => t.open), '', '', '', ''] : undefined}
+      footer={rows.length > 1 ? [translate('Toplam'), '', sum((t) => t.total), sum((t) => t.done), sum((t) => t.open), '', '', '', ''] : undefined}
     >
       {rows.map((t) => (
         <Row
@@ -191,7 +191,7 @@ function ReviewersTable({ r }: { r: TaskGeneralReport }) {
     <>
       <SimpleTable
         label={translate('Değerlendirenler')}
-        head={[translate('Değerlendiren'), translate('Değerlendirme'), 'Ortalama puan', '1', '2', '3', '4', '5']}
+        head={[translate('Değerlendiren'), translate('Değerlendirme'), translate('Ortalama puan'), '1', '2', '3', '4', '5']}
         empty={r.reviewers.length === 0}
         emptyText={translate('Bu aralıkta değerlendirilen görev yok. Tamamlanan görevleri Görevler sayfasındaki \'Değerlendirme bekleyen\' sekmesinden puanlayabilirsiniz.')}
       >
@@ -317,7 +317,7 @@ export function TaskReportPage() {
               <StatTile label={translate('Zamanında')} value={rateText(t.onTimeRate)} change={onTime.text} trend={onTime.trend} note={onTime.text ? prevNote : translate('{late} geç tamamlandı', { late: t.late })} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label={translate('Geciken açık görev')} value={String(t.overdue)} note={t.overdue ? translate('son zamanı geçti, hâlâ açık') : 'geciken yok'} />
+              <StatTile label={translate('Geciken açık görev')} value={String(t.overdue)} note={t.overdue ? translate('son zamanı geçti, hâlâ açık') : translate('geciken yok')} />
             </Grid>
             <Grid size={{ xs: 12, md: 2.4 }}>
               <StatTile

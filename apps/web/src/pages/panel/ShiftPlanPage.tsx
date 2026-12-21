@@ -669,7 +669,7 @@ export function ShiftDialog({
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{s ? translate('Vardiyayı düzenle') : 'Vardiya ekle'}</DialogTitle>
+        <DialogTitle>{s ? translate('Vardiyayı düzenle') : translate('Vardiya ekle')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={(handled(save.error) || raceBlocks ? null : save.error) ?? remove.error} />
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -744,7 +744,7 @@ export function ShiftDialog({
           )}
           <Button onClick={onClose}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || blocked || !membershipId || !day || !start || !end}>
-            {confirmInline ? 'Yine de kaydet' : 'Kaydet'}
+            {confirmInline ? translate('Yine de kaydet') : translate('Kaydet')}
           </Button>
         </DialogActions>
       </form>

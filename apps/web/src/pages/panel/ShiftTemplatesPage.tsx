@@ -393,7 +393,7 @@ function TemplateDepth({ template: t }: { template: ShiftTemplate }) {
       )}
       {people.length > 0 && (
         <Box sx={{ mt: 1.5 }}>
-          <SimpleTable head={[translate('Kişi'), translate('Gün'), translate('Haftalık'), 'Durum']} label={translate('{name} kişi başı saat', { name: t.name })}>
+          <SimpleTable head={[translate('Kişi'), translate('Gün'), translate('Haftalık'), translate('Durum')]} label={translate('{name} kişi başı saat', { name: t.name })}>
             {people.map((p) => (
               <TableRow
                 key={p.membershipId}

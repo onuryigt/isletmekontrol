@@ -148,7 +148,7 @@ export function teamSummary(t: TeamDay): string {
   const c = t.counts;
   if (!c) return '';
   if (c.planned === 0 && c.unplanned === 0) return t.isToday ? translate('Bugün için vardiya yazılmamış') : translate('Bu gün için vardiya yazılmamış');
-  const parts = [`${c.planned} vardiya`];
+  const parts = [translate('{n} vardiya', { n: c.planned })];
   if (t.statusKnown) {
     if (c.working) parts.push(translate('{working} kişi içeride', { working: c.working }));
     if (c.onBreak) parts.push(`${c.onBreak} molada`);

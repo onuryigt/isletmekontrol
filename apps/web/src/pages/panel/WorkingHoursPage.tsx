@@ -221,7 +221,7 @@ export function WorkingHoursPage() {
               <StatTile label={translate('Tanımlı vardiya')} value={hoursLabel(shown.plannedMinutes)} note={translate('{n} kişi', { n: rows.length })} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label={translate('Aktif çalışma')} value={hoursLabel(shown.activeMinutes)} note={`Mola ${hoursLabel(shown.breakMinutes)}`} />
+              <StatTile label={translate('Aktif çalışma')} value={hoursLabel(shown.activeMinutes)} note={translate('Mola {sure}', { sure: hoursLabel(shown.breakMinutes) })} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
               <StatTile label={translate('Vardiyayla sınırlı')} value={hoursLabel(shown.limitedMinutes)} note={translate('Plan saatleri içinde')} />
@@ -315,7 +315,7 @@ function PersonRows({ row, open, onToggle, canOpenPerson }: { row: WorkingHoursR
             </Typography>
           )}
           <Typography variant="caption" color="text.secondary" component="div">
-            {[row.roleName, row.branchNames.join(', '), `${row.shiftCount} vardiya`, row.missedShifts ? translate('{missedShifts} gün gelinmedi', { missedShifts: row.missedShifts }) : null].filter(Boolean).join(' · ')}
+            {[row.roleName, row.branchNames.join(', '), translate('{n} vardiya', { n: row.shiftCount }), row.missedShifts ? translate('{n} gün gelinmedi', { n: row.missedShifts }) : null].filter(Boolean).join(' · ')}
           </Typography>
         </TableCell>
         {COLUMNS.map((c) => (

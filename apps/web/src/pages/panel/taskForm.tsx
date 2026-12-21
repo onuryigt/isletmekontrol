@@ -413,7 +413,7 @@ function PoolPicker(props: { existing: string[]; onClose(): void; onAdd(items: T
           disabled={picked.length === 0}
           onClick={() => props.onAdd((pool.data ?? []).filter((i) => picked.includes(i.id)).map((i) => ({ text: i.text, photoRequired: i.photoRequired })))}
         >
-          {picked.length ? `${picked.length} madde ekle` : 'Ekle'}
+          {picked.length ? translate('{n} madde ekle', { n: picked.length }) : translate('Ekle')}
         </Button>
       </DialogActions>
     </Dialog>

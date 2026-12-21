@@ -198,7 +198,7 @@ export function SalesPage() {
           {tab === 'days' && <DaysTable data={data} />}
           {tab === 'hours' && <HoursPanel filters={filters} hours={data.hours} />}
           {tab === 'payments' && (
-            <SimpleTable label={translate('Ödeme tipleri')} empty={data.payments.length === 0} head={[translate('Ödeme tipi'), 'Tutar', 'Pay', translate('Fiş')]}>
+            <SimpleTable label={translate('Ödeme tipleri')} empty={data.payments.length === 0} head={[translate('Ödeme tipi'), translate('Tutar'), translate('Pay'), translate('Fiş')]}>
               {data.payments.map((p) => (
                 <Row key={p.method} cells={[p.label, fmtMoney(p.amount), `%${p.share.toLocaleString(currentLocale())}`, p.count]} />
               ))}
@@ -236,7 +236,7 @@ export function SalesPage() {
                 label={translate('Ürünler')}
                 empty={products.length === 0}
                 emptyText={data.products.length ? translate('Aramaya uyan ürün yok.') : translate('Ürün bilgisi, kasa ya da dosya ürün satırlarını gönderdiğinde görünür.')}
-                head={[translate('Ürün'), 'Kategori', 'Miktar', 'Ciro', translate('Ciro payı'), translate('Fiş')]}
+                head={[translate('Ürün'), translate('Kategori'), translate('Miktar'), translate('Ciro'), translate('Ciro payı'), translate('Fiş')]}
               >
                 {products.map((p) => (
                   <Row
@@ -263,7 +263,7 @@ export function SalesPage() {
             </>
           )}
           {tab === 'categories' && (
-            <SimpleTable label={translate('Kategoriler')} empty={data.categories.length === 0} emptyText={translate('Kategori bilgisi, ürün satırlarıyla birlikte gelir.')} head={['Kategori', 'Miktar', 'Ciro', 'Pay', '']}>
+            <SimpleTable label={translate('Kategoriler')} empty={data.categories.length === 0} emptyText={translate('Kategori bilgisi, ürün satırlarıyla birlikte gelir.')} head={[translate('Kategori'), translate('Miktar'), translate('Ciro'), translate('Pay'), '']}>
               {data.categories.map((c) => (
                 <Row
                   key={c.category}
@@ -339,10 +339,10 @@ function Kpis({ data }: { data: SalesSummary }) {
           <StatTile label={translate('Ortalama sepet')} value={fmtMoney(t.avgBasket)} {...changeProps(c?.change.avgBasket, cmpNote)} note={changeNote(c?.change.avgBasket, cmpNote)} />
         </Grid>
         <Grid size={{ xs: 6, md: 'grow' }}>
-          <StatTile label={translate('İndirim')} value={fmtMoney(t.discount)} note={t.discount ? translate('indirimsiz tutarın {fmtPct}', { fmtPct: fmtPct(discountRate(t)) }) : 'indirim yok'} />
+          <StatTile label={translate('İndirim')} value={fmtMoney(t.discount)} note={t.discount ? translate('indirimsiz tutarın {oran}', { oran: fmtPct(discountRate(t)) }) : translate('indirim yok')} />
         </Grid>
         <Grid size={{ xs: 12, md: 'grow' }}>
-          <StatTile label={translate('İptal ve iade')} value={`${t.cancelledCount} iptal · ${t.returnCount} iade`} note={t.cancelledCount || t.returnCount ? `${fmtMoney(t.cancelledTotal)} iptal · ${fmtMoney(t.returns)} iade` : 'iptal ve iade yok'} />
+          <StatTile label={translate('İptal ve iade')} value={translate('{iptal} iptal · {iade} iade', { iptal: t.cancelledCount, iade: t.returnCount })} note={t.cancelledCount || t.returnCount ? translate('{iptal} iptal · {iade} iade', { iptal: fmtMoney(t.cancelledTotal), iade: fmtMoney(t.returns) }) : translate('iptal ve iade yok')} />
         </Grid>
       </Grid>
     </>
@@ -360,7 +360,7 @@ function ChangeText({ value }: { value: number | null }) {
 type UnitRow = { key: string; name: string; gross: number; returns: number; net: number; receipts: number; avgBasket: number; cancelledCount: number; previousNet: number | null; change: number | null };
 
 function UnitTable({ first, rows, compare }: { first: string; rows: UnitRow[]; compare: boolean }) {
-  const head = [first, translate('Brüt'), translate('İade'), 'Net', translate('Fiş'), 'Ort. sepet', translate('İptal'), ...(compare ? [translate('Önceki net'), translate('Değişim')] : [])];
+  const head = [first, translate('Brüt'), translate('İade'), translate('Net'), translate('Fiş'), translate('Ort. sepet'), translate('İptal'), ...(compare ? [translate('Önceki net'), translate('Değişim')] : [])];
   return (
     <SimpleTable empty={rows.length === 0} head={head}>
       {rows.map((r) => (
@@ -387,7 +387,7 @@ const compactMoney = { format: (n: number) => numberFormat({ notation: 'compact'
 function DaysTable({ data }: { data: SalesSummary }) {
   const max = Math.max(0, ...data.days.map((d) => d.net));
   return (
-    <SimpleTable empty={data.days.length === 0} head={[translate('Gün'), 'Net ciro', translate('Fiş'), '']}>
+    <SimpleTable empty={data.days.length === 0} head={[translate('Gün'), translate('Net ciro'), translate('Fiş'), '']}>
       {data.days.map((d) => (
         <Row key={d.day} cells={[fmtDate(d.day), fmtMoney(d.net), d.receipts, <Bar key="b" value={d.net} max={max} />]} />
       ))}

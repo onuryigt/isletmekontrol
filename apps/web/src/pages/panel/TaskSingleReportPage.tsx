@@ -272,7 +272,7 @@ export function TaskSingleReportPage() {
               <StatTile label={translate('Yapıldı')} value={String(t.done)} note={`${rateText(t.completionRate)} tamamlanma`} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
-              <StatTile label={translate('Yapılmadı')} value={String(t.notDone)} change={t.overdue ? `${t.overdue} gecikti` : undefined} trend="bad" note={t.overdue ? undefined : 'geciken yok'} />
+              <StatTile label={translate('Yapılmadı')} value={String(t.notDone)} change={t.overdue ? translate('{n} gecikti', { n: t.overdue }) : undefined} trend="bad" note={t.overdue ? undefined : translate('geciken yok')} />
             </Grid>
             <Grid size={{ xs: 6, md: 2.4 }}>
               <StatTile label={translate('Zamanında')} value={rateText(t.onTimeRate)} note={translate('{late} geç yapıldı', { late: t.late })} />
@@ -291,7 +291,7 @@ export function TaskSingleReportPage() {
                   <SectionCard title={translate('Kim yaptı')} subtitle={translate('Tamamlayan kişilere göre dağılım')}>
                     <SimpleTable
                       label={translate('Kişi bazında tamamlama')}
-                      head={[translate('Kişi'), translate('Tamamladığı'), translate('Zamanında'), translate('Geç'), translate('Payı'), 'Ortalama puan']}
+                      head={[translate('Kişi'), translate('Tamamladığı'), translate('Zamanında'), translate('Geç'), translate('Payı'), translate('Ortalama puan')]}
                       empty={r.people.length === 0}
                       emptyText={translate('Bu aralıkta görevi tamamlayan olmadı.')}
                     >
