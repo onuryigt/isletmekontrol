@@ -28,8 +28,8 @@ const TABS = [
   { value: 'gruplar', label: tx('Ürün KDV grupları') },
   { value: 'beyanname', label: tx('Beyanname kilidi') },
 ];
-const MONTHS = ['Ocak', tx('Şubat'), 'Mart', 'Nisan', tx('Mayıs'), 'Haziran', 'Temmuz', tx('Ağustos'), tx('Eylül'), 'Ekim', tx('Kasım'), tx('Aralık')];
-const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+const MONTHS = [tx('Ocak'), tx('Şubat'), tx('Mart'), tx('Nisan'), tx('Mayıs'), tx('Haziran'), tx('Temmuz'), tx('Ağustos'), tx('Eylül'), tx('Ekim'), tx('Kasım'), tx('Aralık')];
+const monthLabel = (m: string) => `${translate(MONTHS[Number(m.slice(5, 7)) - 1])} ${m.slice(0, 4)}`;
 const rateOf = (t: VatTotals, rate: number) => t.byRate.find((b) => b.rate === rate);
 
 function Report({ side }: { side: 'SUPPLIER' | 'CUSTOMER' }) {
@@ -395,7 +395,7 @@ export function VatReportsPage() {
         aria-label={translate('KDV raporu bölümleri')}
       >
         {tabs.map((t) => (
-          <Tab key={t.value} value={t.value} label={t.label} />
+          <Tab key={t.value} value={t.value} label={translate(t.label)} />
         ))}
       </Tabs>
       {tab === 'tedarikci' && <Report key="s" side="SUPPLIER" />}

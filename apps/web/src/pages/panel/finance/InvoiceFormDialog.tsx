@@ -539,7 +539,7 @@ export function InvoiceFormDialog(props: {
 
   const submit = (send: boolean) => {
     if (!d.branchId) return setError(translate('Şubeyi seçin.'));
-    if (hasParty && !d.partyId) return setError(translate('{PARTY_TYPE_LABEL} seçin.', { PARTY_TYPE_LABEL: PARTY_TYPE_LABEL[d.partyType] }));
+    if (hasParty && !d.partyId) return setError(translate('{tur} seçin.', { tur: translate(PARTY_TYPE_LABEL[d.partyType]) }));
     if (!hasParty && !d.counterBranchId) return setError(translate('Karşı şubeyi seçin.'));
     if (!d.documentDate) return setError(translate('Belge tarihini seçin.'));
     if (!money && !d.documentNo.trim()) return setError(translate('Belge numarasını yazın.'));
@@ -686,7 +686,7 @@ export function InvoiceFormDialog(props: {
           <TextField select size="small" label={translate('Karşı taraf')} value={d.partyType} onChange={(e) => set({ partyType: e.target.value as PartyType, partyId: null, partyName: null })} fullWidth>
             {PARTY_TYPES_OF[d.kind].map((t) => (
               <MenuItem key={t} value={t}>
-                {PARTY_TYPE_LABEL[t]}
+                {translate(PARTY_TYPE_LABEL[t])}
               </MenuItem>
             ))}
           </TextField>
@@ -700,7 +700,7 @@ export function InvoiceFormDialog(props: {
             value={d.partyId}
             fallbackName={d.partyName}
             onChange={pickParty}
-            label={PARTY_TYPE_LABEL[d.partyType]}
+            label={translate(PARTY_TYPE_LABEL[d.partyType])}
             required
           />
         ) : (

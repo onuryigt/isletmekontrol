@@ -66,7 +66,7 @@ const SCHEDULES: { value: ScheduleKind; label: string }[] = [
   { value: 'NONE', label: tx('Takvimsiz (kendim eklerim)') },
 ];
 
-const MONTHS = ['Ocak', tx('Şubat'), 'Mart', 'Nisan', tx('Mayıs'), 'Haziran', 'Temmuz', tx('Ağustos'), tx('Eylül'), 'Ekim', tx('Kasım'), tx('Aralık')];
+const MONTHS = [tx('Ocak'), tx('Şubat'), tx('Mart'), tx('Nisan'), tx('Mayıs'), tx('Haziran'), tx('Temmuz'), tx('Ağustos'), tx('Eylül'), tx('Ekim'), tx('Kasım'), tx('Aralık')];
 
 /** "1, 15" → [1, 15]; geçersizse null. */
 export function parseMonthDays(text: string): number[] | null {
@@ -220,7 +220,7 @@ export function CostDialog({ cost, branches, initialBranch, onClose }: { cost: R
           <TextField select size="small" label={translate('Ödeme takvimi')} value={d.schedule} onChange={(e) => set({ schedule: e.target.value as ScheduleKind })} fullWidth>
             {SCHEDULES.map((s) => (
               <MenuItem key={s.value} value={s.value}>
-                {s.label}
+                {translate(s.label)}
               </MenuItem>
             ))}
           </TextField>
@@ -242,7 +242,7 @@ export function CostDialog({ cost, branches, initialBranch, onClose }: { cost: R
                   <TextField select size="small" label={translate('Ay')} value={y.month} onChange={(e) => set({ yearDates: d.yearDates.map((x, j) => (j === i ? { ...x, month: Number(e.target.value) } : x)) })} sx={{ flex: 1 }}>
                     {MONTHS.map((m, k) => (
                       <MenuItem key={m} value={k + 1}>
-                        {m}
+                        {translate(m)}
                       </MenuItem>
                     ))}
                   </TextField>

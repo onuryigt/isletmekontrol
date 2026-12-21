@@ -429,7 +429,7 @@ export function PartyDetailPage() {
           )}
           <Tabs value={tab} onChange={(_, v: string) => setParam('sekme', v === 'ozet' ? null : v)} variant="scrollable" sx={{ my: 2, displayPrint: 'none' }} aria-label={translate('Cari sayfası bölümleri')}>
             {tabs.map((t) => (
-              <Tab key={t.value} value={t.value} label={t.label} />
+              <Tab key={t.value} value={t.value} label={translate(t.label)} />
             ))}
           </Tabs>
           {tab === 'ozet' && <Summary p={p} />}

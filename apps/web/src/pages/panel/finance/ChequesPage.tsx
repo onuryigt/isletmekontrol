@@ -186,7 +186,7 @@ function TransitionDialog(props: { cheque: ChequeDetail; step: ChequeDetail['nex
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <Typography variant="body2">
-            {INSTRUMENT_LABEL[cheque.instrument]} {cheque.serialNo} · {fmtMoney(cheque.amount)} · {CHEQUE_STATUS_LABEL[cheque.status]} → {CHEQUE_STATUS_LABEL[step.to]}
+            {translate(INSTRUMENT_LABEL[cheque.instrument])} {cheque.serialNo} · {fmtMoney(cheque.amount)} · {translate(CHEQUE_STATUS_LABEL[cheque.status])} → {translate(CHEQUE_STATUS_LABEL[step.to])}
           </Typography>
           {needsParty && <PartySelect businessId={cheque.businessId} role="SUPPLIER" value={partyId} onChange={(p) => setPartyId(p?.id ?? null)} label={translate('Ciro edilen tedarikçi')} required />}
           {needsBank && (
@@ -255,14 +255,14 @@ function ChequeDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
   const c = detail.data;
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="cheque-title">
-      <DialogTitle id="cheque-title">{c ? `${INSTRUMENT_LABEL[c.instrument]} ${c.serialNo}` : translate('Çek ayrıntısı')}</DialogTitle>
+      <DialogTitle id="cheque-title">{c ? `${translate(INSTRUMENT_LABEL[c.instrument])} ${c.serialNo}` : translate('Çek ayrıntısı')}</DialogTitle>
       <DialogContent>
         {detail.isPending && <Loading rows={2} />}
         <ErrorAlert error={detail.error} />
         {c && (
           <Stack spacing={2}>
             <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
-              <StatusBadge status={CHEQUE_STATUS_BADGE[c.status]} label={c.statusLabel || CHEQUE_STATUS_LABEL[c.status]} />
+              <StatusBadge status={CHEQUE_STATUS_BADGE[c.status]} label={c.statusLabel || translate(CHEQUE_STATUS_LABEL[c.status])} />
               <Typography variant="h6" component="p" sx={NUM}>
                 {fmtMoney(c.amount)}
               </Typography>
@@ -385,7 +385,7 @@ function ChequeDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
 function ChequeCard({ c, onOpen }: { c: Cheque; onOpen(): void }) {
   return (
     <Card variant="outlined" component="li" sx={{ listStyle: 'none' }}>
-      <CardActionArea onClick={onOpen} aria-label={translate('{tur} {serialNo}, {partyName}, {tutar}: ayrıntı', { tur: INSTRUMENT_LABEL[c.instrument], serialNo: c.serialNo, partyName: c.partyName, tutar: fmtMoney(c.amount) })}>
+      <CardActionArea onClick={onOpen} aria-label={translate('{tur} {serialNo}, {partyName}, {tutar}: ayrıntı', { tur: translate(INSTRUMENT_LABEL[c.instrument]), serialNo: c.serialNo, partyName: c.partyName, tutar: fmtMoney(c.amount) })}>
         <CardContent sx={{ py: 1.25, '&:last-child': { pb: 1.25 } }}>
           <Stack direction="row" justifyContent="space-between" spacing={1}>
             <Box sx={{ minWidth: 0 }}>
@@ -393,7 +393,7 @@ function ChequeCard({ c, onOpen }: { c: Cheque; onOpen(): void }) {
                 {c.partyName}
               </Typography>
               <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere' }}>
-                {INSTRUMENT_LABEL[c.instrument]} {c.serialNo}
+                {translate(INSTRUMENT_LABEL[c.instrument])} {c.serialNo}
                 {c.bankName ? ` · ${c.bankName}` : ''}
                 {c.endorsedToName ? ` · ${translate('ciro: {kime}', { kime: c.endorsedToName })}` : ''}
               </Typography>
@@ -408,7 +408,7 @@ function ChequeCard({ c, onOpen }: { c: Cheque; onOpen(): void }) {
             </Box>
           </Stack>
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
-            <StatusBadge status={CHEQUE_STATUS_BADGE[c.status]} label={c.statusLabel || CHEQUE_STATUS_LABEL[c.status]} />
+            <StatusBadge status={CHEQUE_STATUS_BADGE[c.status]} label={c.statusLabel || translate(CHEQUE_STATUS_LABEL[c.status])} />
             {(c.imageCount ?? 0) > 0 && (
               <Typography variant="caption" color="text.secondary" aria-label={translate('{n} görüntü ekli', { n: c.imageCount ?? 0 })}>
                 {translate('{n} görüntü', { n: c.imageCount ?? 0 })}
@@ -469,7 +469,7 @@ export function ChequesPage() {
           <MenuItem value="">{translate('Bütün durumlar')}</MenuItem>
           {CHEQUE_STATUSES_OF[direction].map((s) => (
             <MenuItem key={s} value={s}>
-              {CHEQUE_STATUS_LABEL[s]}
+              {translate(CHEQUE_STATUS_LABEL[s])}
             </MenuItem>
           ))}
         </TextField>
@@ -526,10 +526,10 @@ export function ChequesPage() {
           ) : view === 'calendar' ? (
             <Stack spacing={2}>
               {groups.map((g) => (
-                <Box key={g.bucket} component="section" aria-label={DUE_BUCKET_LABEL[g.bucket]}>
+                <Box key={g.bucket} component="section" aria-label={translate(DUE_BUCKET_LABEL[g.bucket])}>
                   <Stack direction="row" spacing={1} alignItems="baseline" sx={{ mb: 1 }}>
                     <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 650, color: g.bucket === 'OVERDUE' ? 'error.main' : undefined }}>
-                      {DUE_BUCKET_LABEL[g.bucket]}
+                      {translate(DUE_BUCKET_LABEL[g.bucket])}
                     </Typography>
                     <Typography variant="body2" color="text.secondary" sx={NUM}>
                       {translate('{n} adet', { n: g.items.length })} · {fmtMoney(g.items.reduce((s, c) => s + c.amount, 0))}

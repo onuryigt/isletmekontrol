@@ -53,7 +53,7 @@ const COPY: Record<PartyRole, { title: string; subtitle: string; add: string; em
     subtitle: tx('Mal ve hizmet aldığınız firmalar: iletişim, vergi bilgileri ve güncel borç.'),
     add: tx('Tedarikçi ekle'),
     empty: tx('Henüz tedarikçi kartı yok'),
-    balance: 'Borcumuz',
+    balance: tx('Borcumuz'),
     file: 'tedarikciler',
   },
   CUSTOMER: {
@@ -160,7 +160,7 @@ export function PartyDialog({ party, role, businessId, onClose, onSaved }: { par
   );
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{party ? translate('Cari kartı düzenle') : COPY[role].add}</DialogTitle>
+      <DialogTitle>{party ? translate('Cari kartı düzenle') : translate(COPY[role].add)}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <TextField size="small" label={translate('Firma adı')} value={d.name} onChange={(e) => set({ name: e.target.value })} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 120 } }} />
@@ -240,15 +240,15 @@ export function PartyDialog({ party, role, businessId, onClose, onSaved }: { par
 
 /** Cari içe aktarma alanları (başlıklar dışa aktarılan listeyle aynı; sunucu: finance/party-import.ts). */
 const PARTY_IMPORT_COLUMNS = [
-  { key: 'name', header: 'Ad' },
+  { key: 'name', header: tx('Ad') },
   { key: 'kind', header: tx('Tür') },
   { key: 'contactName', header: tx('İlgili kişi') },
-  { key: 'phone', header: 'Telefon' },
-  { key: 'email', header: 'E-posta' },
-  { key: 'address', header: 'Adres' },
+  { key: 'phone', header: tx('Telefon') },
+  { key: 'email', header: tx('E-posta') },
+  { key: 'address', header: tx('Adres') },
   { key: 'city', header: tx('Şehir') },
-  { key: 'taxOffice', header: 'Vergi dairesi' },
-  { key: 'taxId', header: 'Vergi no' },
+  { key: 'taxOffice', header: tx('Vergi dairesi') },
+  { key: 'taxId', header: tx('Vergi no') },
   { key: 'iban', header: 'IBAN' },
   { key: 'paymentTermDays', header: tx('Vade (gün)') },
 ];
@@ -303,8 +303,8 @@ export function PartiesPage({ role }: { role: PartyRole }) {
   return (
     <>
       <PageHeader
-        title={copy.title}
-        subtitle={copy.subtitle}
+        title={translate(copy.title)}
+        subtitle={translate(copy.subtitle)}
         action={
           <Stack direction="row" spacing={1}>
             <Button data-tour="muh-cari-kdv" variant="outlined" component={RouterLink} to={vatReportPath(role)}>
@@ -371,7 +371,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
           </Stack>
           {data.items.length === 0 ? (
             <EmptyState
-              title={archived ? translate('Arşivde kart yok') : q || city || tagId || balance ? translate('Süzgeçlere uyan kart yok') : copy.empty}
+              title={archived ? translate('Arşivde kart yok') : q || city || tagId || balance ? translate('Süzgeçlere uyan kart yok') : translate(copy.empty)}
               text={data.canCreate && !archived ? translate('Kart açınca faturaları ve ödemeleri bu firmaya bağlayabilirsiniz.') : undefined}
               action={
                 data.canCreate &&
@@ -386,14 +386,14 @@ export function PartiesPage({ role }: { role: PartyRole }) {
           ) : (
             <Box data-tour="muh-cari-tablo">
               <ResponsiveTable
-                label={copy.title}
+                label={translate(copy.title)}
                 rows={rows}
                 rowKey={(p) => p.id}
                 toolbar={
                   <CardSortControl
                     options={[
                       { key: 'name', label: translate('Firma') },
-                      { key: 'balance', label: copy.balance },
+                      { key: 'balance', label: translate(copy.balance) },
                       { key: 'overdue', label: translate('Vadesi geçen') },
                       { key: 'lastDocument', label: translate('Son belge') },
                     ]}
@@ -416,7 +416,7 @@ export function PartiesPage({ role }: { role: PartyRole }) {
                     .filter(Boolean)
                     .join(' · '),
                   amount: fmtMoney(amountOf(p)),
-                  amountLabel: copy.balance,
+                  amountLabel: translate(copy.balance),
                   tone: overdueOf(p) > 0 ? 'error' : undefined,
                   badge: <TagChips tags={p.tags} />,
                   fields: [
@@ -429,14 +429,14 @@ export function PartiesPage({ role }: { role: PartyRole }) {
                 })}
               >
                 <TableContainer component={Card}>
-                  <Table size="small" aria-label={copy.title}>
+                  <Table size="small" aria-label={translate(copy.title)}>
                     <TableHead>
                       <TableRow>
                         <TableCell sortDirection={sort?.key === 'name' ? sort.dir : false}>{sortHead('name', 'Firma')}</TableCell>
                         <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Vergi bilgisi')}</TableCell>
                         <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{translate('İletişim')}</TableCell>
                         <TableCell align="right" sortDirection={sort?.key === 'balance' ? sort.dir : false}>
-                          {sortHead('balance', copy.balance)}
+                          {sortHead('balance', translate(copy.balance))}
                         </TableCell>
                         <TableCell align="right" sortDirection={sort?.key === 'overdue' ? sort.dir : false} sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                           {sortHead('overdue', translate('Vadesi geçen'))}

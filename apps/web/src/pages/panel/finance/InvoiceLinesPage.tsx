@@ -121,7 +121,7 @@ export function InvoiceLinesPage() {
         <TextField select size="small" label={t('Belge türü')} value={kind} onChange={(e) => setKind(e.target.value)} sx={{ minWidth: 160 }}>
           {KINDS.map((k) => (
             <MenuItem key={k.value} value={k.value}>
-              {k.label}
+              {t(k.label)}
             </MenuItem>
           ))}
         </TextField>

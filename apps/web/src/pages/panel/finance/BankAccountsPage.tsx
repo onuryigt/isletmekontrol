@@ -161,7 +161,7 @@ function AccountDialog(props: { account: BankAccount | null; branches: { id: str
             >
               {BANK_CURRENCIES.map((c) => (
                 <MenuItem key={c} value={c}>
-                  {CURRENCY_LABEL[c]}
+                  {t(CURRENCY_LABEL[c])}
                 </MenuItem>
               ))}
             </TextField>
@@ -269,10 +269,10 @@ function SuggestionRow(props: { line: BankLine; s: Suggestion; canApprove: boole
             size="small"
             variant={s.confidence === 'LOW' ? 'outlined' : 'filled'}
             color={CONFIDENCE_COLOR[s.confidence]}
-            label={`${title} · ${CONFIDENCE_LABEL[s.confidence]} %${Math.round(s.score)}`}
+            label={`${title} · ${t(CONFIDENCE_LABEL[s.confidence])} %${Math.round(s.score)}`}
             onClick={() => setOpen((x) => !x)}
             aria-expanded={open}
-            aria-label={t('Öneri: {title}, {toLocaleLowerCase} güven. Nedenini göster', { title, toLocaleLowerCase: CONFIDENCE_LABEL[s.confidence].toLocaleLowerCase('tr') })}
+            aria-label={t('Öneri: {title}, {guven} güven. Nedenini göster', { title, guven: t(CONFIDENCE_LABEL[s.confidence]).toLocaleLowerCase(currentLocale()) })}
             sx={{ maxWidth: '100%', height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal', py: 0.25 } }}
           />
         </Tooltip>
@@ -663,10 +663,10 @@ function LineCard(props: {
             </Stack>
           ) : (
             <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
-              <StatusBadge status={LINE_STATUS_BADGE[line.status]} label={LINE_STATUS_LABEL[line.status]} />
+              <StatusBadge status={LINE_STATUS_BADGE[line.status]} label={t(LINE_STATUS_LABEL[line.status])} />
               {line.match && (
                 <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-                  {line.match.kind !== 'IGNORED' ? `${MATCH_KIND_LABEL[line.match.kind]}: ` : ''}
+                  {line.match.kind !== 'IGNORED' ? `${t(MATCH_KIND_LABEL[line.match.kind])}: ` : ''}
                   {matchTitle(line.match)}
                   {line.match.note ? ` · “${line.match.note}”` : ''}
                   {line.match.expenseCreated ? ` · ${t('gider bu satırdan açıldı')}` : ''} · {line.match.byName}, {fmtDateTime(line.match.at)}

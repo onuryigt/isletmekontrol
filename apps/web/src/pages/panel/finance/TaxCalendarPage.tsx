@@ -182,7 +182,7 @@ function EntryCard(props: { e: TaxEntry; onDone(): void; onEdit(): void; onReope
       variant="outlined"
       component="li"
       sx={{ listStyle: 'none', borderColor: overdue ? 'error.main' : e.state === 'SOON' ? 'warning.main' : undefined, borderLeftWidth: overdue || e.state === 'SOON' ? 4 : 1 }}
-      aria-label={t('{title}, vade {tarih}, {TAX_STATE_LABEL}', { title: e.title, tarih: fmtDate(e.dueDate), TAX_STATE_LABEL: TAX_STATE_LABEL[e.state] })}
+      aria-label={t('{title}, vade {tarih}, {durum}', { title: e.title, tarih: fmtDate(e.dueDate), durum: t(TAX_STATE_LABEL[e.state]) })}
     >
       <CardContent sx={{ py: 1.25, '&:last-child': { pb: 1.25 } }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
@@ -196,7 +196,7 @@ function EntryCard(props: { e: TaxEntry; onDone(): void; onEdit(): void; onReope
               {e.originalDueDate !== e.dueDate ? ` (${t('yasal {tarih}', { tarih: fmtDate(e.originalDueDate) })}${e.shiftReason ? `, ${e.shiftReason}` : ''})` : ''}
             </Typography>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }} useFlexGap flexWrap="wrap">
-              <StatusBadge status={TAX_STATE_BADGE[e.state]} label={TAX_STATE_LABEL[e.state]} />
+              <StatusBadge status={TAX_STATE_BADGE[e.state]} label={t(TAX_STATE_LABEL[e.state])} />
               {e.status === 'OPEN' && (
                 <Typography variant="caption" color={overdue ? 'error.main' : 'text.secondary'}>
                   {e.daysLeft === 0 ? t('Bugün son gün') : e.daysLeft < 0 ? t('{n} gün gecikti', { n: -e.daysLeft }) : t('{n} gün kaldı', { n: e.daysLeft })}

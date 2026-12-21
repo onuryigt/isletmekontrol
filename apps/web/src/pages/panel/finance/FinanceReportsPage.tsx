@@ -455,7 +455,7 @@ function GroupToggle({ value, onChange, options = BUCKETS }: { value: FinanceBuc
     <ToggleButtonGroup size="small" exclusive value={value} onChange={(_, v: FinanceBucket | null) => v && onChange(v)} aria-label={translate('Dönem')}>
       {options.map((b) => (
         <ToggleButton key={b.value} value={b.value}>
-          {b.label}
+          {translate(b.label)}
         </ToggleButton>
       ))}
     </ToggleButtonGroup>
@@ -760,7 +760,7 @@ function Profit({ params }: { params: Record<string, string> }) {
           </Alert>
           {STAFF_NOTE[d.staffCostStatus] && (
             <Alert severity="warning" sx={{ mb: 2 }}>
-              {STAFF_NOTE[d.staffCostStatus]}
+              {translate(STAFF_NOTE[d.staffCostStatus] ?? '')}
             </Alert>
           )}
           <Grid container spacing={2} sx={{ mb: 2 }}>

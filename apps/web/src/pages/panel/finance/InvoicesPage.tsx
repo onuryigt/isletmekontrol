@@ -157,7 +157,7 @@ export function InvoicesPage() {
 
       <Tabs value={status} onChange={(_, v: string) => setStatus(v)} variant="scrollable" sx={{ mb: 2 }} aria-label={translate('Belge durumu')}>
         {STATUS_TABS.map((t) => (
-          <Tab key={t.value} value={t.value} label={t.value === 'PENDING' && s?.counts.pending ? `${t.label} (${s.counts.pending})` : t.value === 'DRAFT' && s?.counts.draft ? `${t.label} (${s.counts.draft})` : t.label} />
+          <Tab key={t.value} value={t.value} label={t.value === 'PENDING' && s?.counts.pending ? `${translate(t.label)} (${s.counts.pending})` : t.value === 'DRAFT' && s?.counts.draft ? `${translate(t.label)} (${s.counts.draft})` : translate(t.label)} />
         ))}
       </Tabs>
 
@@ -174,7 +174,7 @@ export function InvoicesPage() {
         <TextField select size="small" label={translate('Vade')} value={due} onChange={(e) => setDue(e.target.value)} sx={{ minWidth: 170 }}>
           {DUE_OPTIONS.map((o) => (
             <MenuItem key={o.value} value={o.value}>
-              {o.label}
+              {translate(o.label)}
             </MenuItem>
           ))}
         </TextField>

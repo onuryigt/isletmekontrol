@@ -41,10 +41,10 @@ function TagDialog({ tag, businessId, onClose }: { tag: LedgerTagRow | null; bus
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <TextField size="small" label={translate('Etiket adı')} value={name} onChange={(e) => setName(e.target.value)} required fullWidth autoFocus slotProps={{ htmlInput: { maxLength: 40 } }} />
-          <TextField select size="small" label={translate('Yön')} value={direction} onChange={(e) => setDirection(e.target.value as TagDirection)} fullWidth helperText={DIRECTIONS.find((x) => x.value === direction)?.hint}>
+          <TextField select size="small" label={translate('Yön')} value={direction} onChange={(e) => setDirection(e.target.value as TagDirection)} fullWidth helperText={translate(DIRECTIONS.find((x) => x.value === direction)?.hint ?? '')}>
             {DIRECTIONS.map((x) => (
               <MenuItem key={x.value} value={x.value}>
-                {x.label}
+                {translate(x.label)}
               </MenuItem>
             ))}
           </TextField>

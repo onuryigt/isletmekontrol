@@ -362,7 +362,7 @@ export interface ResponseFields {
 }
 type WithResponse<T> = T & ResponseFields;
 
-export const RESPONSE_LABEL: Record<ResponseStatus, string> = { NONE: tx('Yanıt yok'), ACCEPTED: 'Kabul edildi', REJECTED: 'Reddedildi' };
+export const RESPONSE_LABEL: Record<ResponseStatus, string> = { NONE: tx('Yanıt yok'), ACCEPTED: tx('Kabul edildi'), REJECTED: tx('Reddedildi') };
 const RESPONSE_BADGE: Record<ResponseStatus, Status> = { NONE: 'behind', ACCEPTED: 'ahead', REJECTED: 'critical' };
 export const RESPONSE_FILTERS: { value: ResponseFilter | ''; label: string }[] = [
   { value: '', label: tx('Tümü') },
@@ -402,7 +402,7 @@ function ResponseBadge({ i }: { i: WithResponse<Incoming> }) {
   const left = status === 'NONE' ? remainingText(i.responseRemainingMs) : null;
   return (
     <Stack spacing={0.25} alignItems="flex-start">
-      <StatusBadge status={RESPONSE_BADGE[status]} label={RESPONSE_LABEL[status]} />
+      <StatusBadge status={RESPONSE_BADGE[status]} label={translate(RESPONSE_LABEL[status])} />
       {left && (
         <Typography variant="caption" color={urgent(i.responseRemainingMs) || (i.responseRemainingMs ?? 1) <= 0 ? 'error' : 'text.secondary'}>
           {left}
@@ -643,7 +643,7 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
         {d && (
           <Stack spacing={2}>
             <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
-              <StatusBadge status={INCOMING_STATUS_BADGE[d.status]} label={INCOMING_STATUS_LABEL[d.status]} />
+              <StatusBadge status={INCOMING_STATUS_BADGE[d.status]} label={translate(INCOMING_STATUS_LABEL[d.status])} />
               <Typography variant="body2" color="text.secondary">
                 {translate('VKN')}{' '}{d.senderTaxId} · {fmtDate(d.issueDate)}
                 {d.dueDate ? ` · ${translate('vade {tarih}', { tarih: fmtDate(d.dueDate) })}` : ''} · {d.source === 'UPLOAD' ? translate('XML yüklendi') : translate('Entegratörden geldi')}
@@ -731,7 +731,7 @@ function IncomingDialog({ id, branches, canConvert, canRespond, onClose }: { id:
                             <>
                               {matchSummary(l.match)}
                               <Typography variant="caption" color="text.secondary" component="div">
-                                {translate('Eşleşme')}{' '}{MATCH_BASIS_LABEL[l.match.basis]}
+                                {translate('Eşleşme')}{' '}{translate(MATCH_BASIS_LABEL[l.match.basis])}
                               </Typography>
                             </>
                           ) : l.suggestion ? (
@@ -928,7 +928,7 @@ export function EInvoicePage() {
         <TextField select size="small" label={translate('Yanıt')} value={filter.response} onChange={(e) => setParam('yanit', e.target.value)} sx={{ minWidth: 200 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
           {RESPONSE_FILTERS.map((f) => (
             <MenuItem key={f.value || 'all'} value={f.value}>
-              {f.label}
+              {translate(f.label)}
             </MenuItem>
           ))}
         </TextField>
@@ -981,7 +981,7 @@ export function EInvoicePage() {
                     </TableCell>
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{i.paymentTypeLabel ?? i.paymentMeans ?? '–'}</TableCell>
                     <TableCell>
-                      <StatusBadge status={INCOMING_STATUS_BADGE[i.status]} label={INCOMING_STATUS_LABEL[i.status]} />
+                      <StatusBadge status={INCOMING_STATUS_BADGE[i.status]} label={translate(INCOMING_STATUS_LABEL[i.status])} />
                       {/* Dar ekranda yanıt durumu durum hücresinde. */}
                       {i.responseStatus && (
                         <Box sx={{ display: { xs: 'block', sm: 'none' }, mt: 0.5 }}>

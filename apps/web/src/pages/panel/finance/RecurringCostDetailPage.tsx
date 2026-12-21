@@ -208,7 +208,7 @@ export function RecurringCostDetailPage() {
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 1.5 }} role="group" aria-label={t('Ödeme durumu')}>
           {FILTERS.map((f) => {
             const active = f.value === filter;
-            return <Chip key={f.slug || 'all'} label={`${f.label} (${countOf(f.value)})`} color={active ? 'primary' : 'default'} variant={active ? 'filled' : 'outlined'} aria-pressed={active} onClick={() => pickFilter(f.slug)} />;
+            return <Chip key={f.slug || 'all'} label={`${t(f.label)} (${countOf(f.value)})`} color={active ? 'primary' : 'default'} variant={active ? 'filled' : 'outlined'} aria-pressed={active} onClick={() => pickFilter(f.slug)} />;
           })}
         </Stack>
         {rows.length === 0 ? (

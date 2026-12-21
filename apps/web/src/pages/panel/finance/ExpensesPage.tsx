@@ -251,7 +251,7 @@ export function ExpensesPage() {
         <TextField data-tour="muh-gider-kaynak" select size="small" label={translate('Kaynak')} value={source} onChange={(e) => setSource(e.target.value)} sx={{ minWidth: 160 }}>
           {SOURCES.map((s) => (
             <MenuItem key={s.value} value={s.value}>
-              {s.label}
+              {translate(s.label)}
             </MenuItem>
           ))}
         </TextField>

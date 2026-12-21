@@ -271,7 +271,7 @@ export function TreasuryPage() {
                         )}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
-                        {fmtDate(it.date)} · {TREASURY_SOURCE_LABEL[it.source]}
+                        {fmtDate(it.date)} · {t(TREASURY_SOURCE_LABEL[it.source])}
                         {it.partyName ? ` · ${it.partyName}` : ''}
                       </Typography>
                     </Box>

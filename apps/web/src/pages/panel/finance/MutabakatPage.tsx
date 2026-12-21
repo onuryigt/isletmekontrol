@@ -719,7 +719,7 @@ export function MutabakatPage() {
       <PageHeader title={translate('Cari mutabakat')} subtitle={translate('Mutabakat mektupları ve cevapları, vadesi geçen ödeme sözleri, itirazlı faturalar.')} />
       <Tabs value={tab} onChange={(_, v: string) => set({ sekme: v === 'turlar' ? null : v, tur: null })} variant="scrollable" sx={{ mb: 2 }} aria-label={translate('Cari mutabakat bölümleri')}>
         {TABS.map((t) => (
-          <Tab key={t.value} value={t.value} label={t.label} />
+          <Tab key={t.value} value={t.value} label={translate(t.label)} />
         ))}
       </Tabs>
       {tab === 'turlar' && (roundId ? <RoundView id={roundId} onBack={() => set({ tur: null })} /> : <Rounds onOpen={(id) => set({ tur: id })} />)}
