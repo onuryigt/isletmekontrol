@@ -54,8 +54,9 @@ import { fmtDateTime } from '../../lib/format';
 import { ago } from '../../lib/posHub';
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
+import { AgentFaultsSection } from './posAgentFaults';
 
-const AGENT_KEYS = ['pos-agents', 'pos-hub', 'sales-sources'];
+const AGENT_KEYS = ['pos-agents', 'pos-hub', 'sales-sources', 'pos-agent-faults'];
 
 // ---------------------------------------------------------------------------
 // Yerel ajan
@@ -185,6 +186,7 @@ export function AgentsTab({ sources, businesses, branches, focus }: { sources: P
           </TableContainer>
         </>
       )}
+      <AgentFaultsSection />
       {setup && <AgentSetupDialog sources={sources} businesses={businesses} branches={branches} onClose={() => setSetup(false)} />}
       <ConfirmDialog
         open={!!removing}

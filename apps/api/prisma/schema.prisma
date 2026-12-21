@@ -13483,3 +13483,24 @@ model BranchSpecialDay {
   @@index([accountId])
   @@map("branch_special_days")
 }
+
+/// u-merkez F12: yerel kasa ajanı arıza kaydı ("koptu" olunca açılır, sinyal dönünce kapanır).
+model PosAgentFault {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  branchId    String    @map("branch_id") @db.Uuid
+  sourceId    String    @map("source_id") @db.Uuid
+  agentId     String?   @map("agent_id") @db.Uuid
+  agentName   String    @map("agent_name")
+  hostname    String?
+  downSince   DateTime  @map("down_since")
+  detectedAt  DateTime  @map("detected_at")
+  closedAt    DateTime? @map("closed_at")
+  closeReason String?   @map("close_reason")
+  lastError   String?   @map("last_error")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([accountId, branchId, downSince])
+  @@index([agentId])
+  @@map("pos_agent_faults")
+}

@@ -76,3 +76,10 @@ export class SourceEventsQueryDto {
 export class PauseSourceDto {
   @IsOptional() @IsString() @MaxLength(300) reason?: string;
 }
+
+/** u-merkez F12: arıza kayıtları süzgeci. */
+export class AgentFaultsQueryDto {
+  @IsOptional() @IsDateString() from?: string;
+  @IsOptional() @IsDateString() to?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+}

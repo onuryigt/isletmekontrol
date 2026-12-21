@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Qu
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
-import { AgentListQueryDto, AgentSetupDto, PauseSourceDto, SourceEventsQueryDto } from './agent.dto';
+import { AgentFaultsQueryDto, AgentListQueryDto, AgentSetupDto, PauseSourceDto, SourceEventsQueryDto } from './agent.dto';
 import { PosAgentsService } from './agents.service';
 
 /** Kasa bağlantı merkezi: yerel ajan, olay günlüğü ve kaynak duraklatma (52. aşama). */
@@ -47,6 +47,12 @@ export class PosAgentsController {
   pkg(@CurrentAccess() access: Access) {
     const zip = this.agents.package(access);
     return new StreamableFile(zip, { type: 'application/zip', disposition: 'attachment; filename="kasa-ajani.zip"', length: zip.length });
+  }
+
+  /** u-merkez F12: ajan arıza kayıtları ve şube bazında arıza özeti. */
+  @Get('faults')
+  faults(@CurrentAccess() access: Access, @Query() q: AgentFaultsQueryDto) {
+    return this.agents.faults(access, q);
   }
 
   @Delete('agents/:id')

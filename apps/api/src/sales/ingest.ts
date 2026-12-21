@@ -18,6 +18,7 @@
  * çözülür; sonraki bütün işler o hesabın bağlamında, RLS altında yapılır.
  */
 import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, HttpException, Injectable, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
+import { closeAgentFaults } from '../pos-hub/agent-faults';
 import { Prisma, SalesSourceEventKind, SaleStatus, SaleType } from '@prisma/client';
 import type { Request } from 'express';
 
@@ -541,6 +542,8 @@ export class SalesIngestService {
         const agent = prev
           ? await tx.posAgent.update({ where: { id: prev.id }, data })
           : await tx.posAgent.create({ data: { ...data, accountId: key.account_id, sourceId: key.source_id, branchId: key.branch_id, keyId: key.key_id, instanceId: dto.instanceId } });
+        // u-merkez F12: koptu sonrası ilk sinyal açık arızayı kapatır (kesinti süresi ölçülür).
+        if (prev?.downNotifiedAt) await closeAgentFaults(tx, prev.id, now, 'RECOVERED');
         // Her kalp atışı satır açmaz: yeni ajan, hata durumu değişimi, uzun sessizlik sonrası dönüş ya da 15 dakikada bir.
         const quietFor = prev?.lastHeartbeatAt ? now.getTime() - prev.lastHeartbeatAt.getTime() : Infinity;
         const lastLogged = await tx.salesSourceEvent.findFirst({
