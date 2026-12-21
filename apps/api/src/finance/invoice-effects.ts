@@ -3,7 +3,10 @@ import { Injectable, Optional } from '@nestjs/common';
 import { Access } from '../access/access';
 import type { Tx } from '../db/prisma.service';
 import { StockInvoiceEffect } from '../stock/stock-invoices';
-import { balanceEffect, InvoiceKind, PartyType, sideOf } from './ledger';
+import { balanceEffect, closingTotal, InvoiceKind, isMoneyDoc, PartyType, sideOf } from './ledger';
+
+/** cari2: tahsilatta verilen iskontonun hazır gider kategorisi anahtarı. */
+export const SETTLEMENT_DISCOUNT_KEY = 'SETTLEMENT_DISCOUNT';
 
 /** Onay etkilerinin gördüğü belge (kalemleriyle). */
 export interface EffectInvoice {
@@ -20,6 +23,8 @@ export interface EffectInvoice {
   documentDate: Date;
   description: string | null;
   grandTotal: number;
+  /** cari2: ödeme / tahsilatta iskonto (kuruş). */
+  settlementDiscount?: number;
   expenseCategoryId: string | null;
   /** 50. aşama: stok kalemlerinin gireceği depo (boşsa şubenin satış deposu) ve transfer bağlantısı. */
   stockWarehouseId?: string | null;
@@ -67,14 +72,20 @@ export class InvoiceEffects {
     const balance = this.balanceEffectOf(inv);
     if (balance) applied.push(balance);
 
-    if (this.createsExpense(inv)) {
+    const discountExpense = this.createsDiscountExpense(inv);
+    if (this.createsExpense(inv) || discountExpense) {
+      const amount = discountExpense ? (inv.settlementDiscount ?? 0) : inv.grandTotal;
       const data = {
-        categoryId: inv.expenseCategoryId as string,
+        categoryId: discountExpense ? await this.discountCategory(tx, inv) : (inv.expenseCategoryId as string),
         businessDate: inv.documentDate,
-        description: `Fatura ${inv.documentNo}${inv.description ? `: ${inv.description}` : ''}`.slice(0, 300),
-        amount: inv.grandTotal,
-        supplierId: inv.partyId,
-        supplierName: inv.partyName,
+        description: (discountExpense
+          ? `Tahsilat ${inv.documentNo}: verilen iskonto${inv.partyName ? ` (${inv.partyName})` : ''}`
+          : `Fatura ${inv.documentNo}${inv.description ? `: ${inv.description}` : ''}`
+        ).slice(0, 300),
+        amount,
+        // Tahsilat iskontosu müşteriye verilir: tedarikçi alanı boş kalır.
+        supplierId: discountExpense ? null : inv.partyId,
+        supplierName: discountExpense ? null : inv.partyName,
         deletedAt: null,
         deletedById: null,
         deletedByName: null,
@@ -82,7 +93,7 @@ export class InvoiceEffects {
       // Onayı kaldırılıp yeniden onaylanan faturada aynı gider satırı geri açılır.
       const existing = await tx.expense.findUnique({ where: { invoiceId: inv.id }, select: { id: true } });
       const expense = existing
-        ? await tx.expense.update({ where: { id: existing.id }, data: { ...data, updatedById: access.membershipId, updatedByName: actor } })
+        ? await tx.expense.update({ where: { id: existing.id }, data: { ...data, branchId: inv.branchId, updatedById: access.membershipId, updatedByName: actor } })
         : await tx.expense.create({
             data: {
               ...data,
@@ -96,7 +107,11 @@ export class InvoiceEffects {
               createdByName: actor,
             },
           });
-      applied.push({ key: 'EXPENSE', text: `Gider kaydı açıldı: ${money(inv.grandTotal)}.`, meta: { expenseId: expense.id, amount: inv.grandTotal } });
+      applied.push({
+        key: 'EXPENSE',
+        text: discountExpense ? `Verilen iskonto gider olarak yazıldı: ${money(amount)}.` : `Gider kaydı açıldı: ${money(amount)}.`,
+        meta: { expenseId: expense.id, amount },
+      });
     }
 
     // 50. aşama: tedarikçi alış faturasının stok kartına bağlı kalemleri stoğa girer.
@@ -124,13 +139,19 @@ export class InvoiceEffects {
   }
 
   /** Onayın ne yapacağını (ya da yaptığını) düz cümlelerle anlatır: onay penceresinde ve ayrıntıda gösterilir. */
-  describe(inv: Pick<EffectInvoice, 'kind' | 'isReturn' | 'partyType' | 'grandTotal' | 'expenseCategoryId' | 'partyName'>): string[] {
+  describe(inv: Pick<EffectInvoice, 'kind' | 'isReturn' | 'partyType' | 'grandTotal' | 'expenseCategoryId' | 'partyName' | 'settlementDiscount'>): string[] {
     const out: string[] = [];
     const balance = this.balanceEffectOf(inv);
     if (balance) out.push(balance.text);
     else if (inv.kind === 'DISPATCH') out.push('İrsaliye cari bakiyeyi değiştirmez.');
     else out.push('Kendi şubeniz karşı taraf olduğu için cari bakiye değişmez.');
     if (this.createsExpense(inv)) out.push(`Gider listesine ${money(inv.grandTotal)} tutarında gider kaydı açılır.`);
+    const discount = inv.settlementDiscount ?? 0;
+    if (isMoneyDoc(inv.kind) && discount > 0) {
+      out.push(`Kasaya / bankaya ${inv.kind === 'COLLECTION' ? 'giren' : 'çıkan'} tutar ${money(inv.grandTotal)}, iskonto ${money(discount)}; hesaptan kapanan ${money(closingTotal(inv))}.`);
+      if (this.createsDiscountExpense(inv)) out.push(`Verilen iskonto (${money(discount)}) gider listesine yazılır.`);
+      else out.push('Alınan iskonto gelir olarak yazılmaz; yalnızca borcu kapatır.');
+    }
     return out;
   }
 
@@ -138,7 +159,27 @@ export class InvoiceEffects {
     return inv.kind === 'PURCHASE' && inv.partyType === 'SUPPLIER' && !inv.isReturn && !!inv.expenseCategoryId;
   }
 
-  private balanceEffectOf(inv: Pick<EffectInvoice, 'kind' | 'isReturn' | 'partyType' | 'grandTotal' | 'partyName'>): AppliedEffect | null {
+  /** Tahsilatta verilen iskonto gider kaydı olarak yazılır (müşteri cari, iskonto > 0). */
+  private createsDiscountExpense(inv: Pick<EffectInvoice, 'kind' | 'partyType' | 'settlementDiscount'>): boolean {
+    return inv.kind === 'COLLECTION' && inv.partyType !== 'BRANCH' && (inv.settlementDiscount ?? 0) > 0;
+  }
+
+  /** Seçilen kategori; seçilmediyse işletmenin hazır "İskonto" kategorisi (yoksa açılır). */
+  private async discountCategory(tx: Tx, inv: Pick<EffectInvoice, 'accountId' | 'businessId' | 'expenseCategoryId'>): Promise<string> {
+    if (inv.expenseCategoryId) return inv.expenseCategoryId;
+    const found = await tx.expenseCategory.findUnique({ where: { businessId_systemKey: { businessId: inv.businessId, systemKey: SETTLEMENT_DISCOUNT_KEY } }, select: { id: true, archivedAt: true } });
+    if (found) {
+      if (found.archivedAt) await tx.expenseCategory.update({ where: { id: found.id }, data: { archivedAt: null } });
+      return found.id;
+    }
+    const created = await tx.expenseCategory.create({
+      data: { accountId: inv.accountId, businessId: inv.businessId, name: 'İskonto', systemKey: SETTLEMENT_DISCOUNT_KEY, sortOrder: 900 },
+      select: { id: true },
+    });
+    return created.id;
+  }
+
+  private balanceEffectOf(inv: Pick<EffectInvoice, 'kind' | 'isReturn' | 'partyType' | 'grandTotal' | 'partyName' | 'settlementDiscount'>): AppliedEffect | null {
     const side = sideOf(inv.kind);
     if (!side || inv.partyType === 'BRANCH') return null;
     const effect = balanceEffect(inv);

@@ -102,10 +102,47 @@ export const settles = (kind: InvoiceKind): InvoiceKind | null => (kind === 'PAY
  * Onaylı belgenin bakiyeye etkisi (kuruş, kendi tarafında). Fatura bakiyeyi
  * artırır, iade faturası ve ödeme / tahsilat azaltır. İrsaliye 0.
  */
-export function balanceEffect(d: { kind: InvoiceKind; isReturn: boolean; grandTotal: number }): number {
+export function balanceEffect(d: { kind: InvoiceKind; isReturn: boolean; grandTotal: number; settlementDiscount?: number | null }): number {
   if (d.kind === 'DISPATCH') return 0;
-  if (isMoneyDoc(d.kind)) return -d.grandTotal;
+  if (isMoneyDoc(d.kind)) return -closingTotal(d);
   return d.isReturn ? -d.grandTotal : d.grandTotal;
+}
+
+// ---------------------------------------------------------------------------
+// Ödeme / tahsilatta iskonto
+// ---------------------------------------------------------------------------
+
+/**
+ * Ödeme ya da tahsilatın carinin hesabından kapattığı tutar: kasaya / bankaya
+ * giren (ya da çıkan) tutar + iskonto. Diğer belgelerde genel toplamdır.
+ * Bakiye, açık tutar ve eşleme sınırı bu tek hesaptan beslenir.
+ */
+export function closingTotal(d: { kind: InvoiceKind; grandTotal: number; settlementDiscount?: number | null }): number {
+  return isMoneyDoc(d.kind) ? d.grandTotal + Math.max(0, d.settlementDiscount ?? 0) : d.grandTotal;
+}
+
+/** Yüzde (iki ondalık) → iskonto tutarı (kuruş, yarım yukarı). */
+export function discountFromRate(base: number, ratePct: number): number {
+  if (base <= 0 || !(ratePct > 0)) return 0;
+  return Math.min(base, Math.round((base * Math.round(ratePct * 100)) / 10_000));
+}
+
+/** İskonto tutarı → yüzde (iki ondalık). Taban yoksa null. */
+export function rateFromDiscount(base: number, discount: number): number | null {
+  if (base <= 0) return null;
+  return Math.round((discount / base) * 10_000) / 100;
+}
+
+/**
+ * İskonto doğrulaması. `selectedOpen`: eşlenen faturaların açık tutarı
+ * toplamı (eşleme yoksa null: carinin genel bakiyesine iskonto yapılır).
+ */
+export function settlementDiscountError(o: { amount: number; discount: number; selectedOpen: number | null }): string | null {
+  if (!Number.isInteger(o.discount) || o.discount < 0) return 'İskonto eksi olamaz.';
+  if (o.discount === 0) return null;
+  if (o.amount + o.discount > MAX_DOC_AMOUNT) return 'Tutar ile iskontonun toplamı belge sınırını aşıyor.';
+  if (o.selectedOpen !== null && o.amount + o.discount > o.selectedOpen) return 'Tahsil edilen tutar ile iskontonun toplamı seçilen faturaların açık tutarını aşamaz.';
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -357,6 +394,8 @@ export interface StatementDoc {
   isReturn: boolean;
   status: InvoiceStatus;
   grandTotal: number;
+  /** Ödeme / tahsilatta iskonto (alacak sütununa tutarla birlikte girer). */
+  settlementDiscount?: number | null;
 }
 
 export interface StatementRow<T extends StatementDoc> {

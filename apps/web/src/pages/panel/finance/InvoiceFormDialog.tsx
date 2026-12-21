@@ -64,6 +64,7 @@ import { useProductLookup, useWarehouses } from '../../../lib/stock';
 import { ProductPicker, unitsOfFamily } from '../stock/common';
 import { DayField, Documents, FinanceBranchSelect, MoneyField, todayKey } from './common';
 import { type LedgerBranch, NUM, PartySelect, TagPicker } from './ledgerCommon';
+import { type Cari2Fields, discountOf, rateFromDiscount, splitError, updateSplit } from './settlementDiscount';
 
 interface LineDraft {
   key: number;
@@ -109,6 +110,10 @@ interface Draft {
   stockWarehouseId: string;
   /** Eşleme: fatura kimliği → TL metni. */
   allocations: Record<string, string>;
+  /** cari2: ödeme / tahsilatta iskonto (TL metni) ve oranı (%). */
+  settlementOn?: boolean;
+  settlementDiscount?: string;
+  settlementRate?: string;
 }
 
 /** "33,3333" TL → 3333.33 kuruş (kuruşun yüzde birine kadar). */
@@ -213,6 +218,9 @@ export function InvoiceFormDialog(props: {
         })),
         stockWarehouseId: invoice.stockWarehouseId ?? '',
         allocations: Object.fromEntries(invoice.allocations.map((a) => [a.invoiceId, tlInput(a.amount)])),
+        settlementOn: discountOf(invoice as InvoiceDetail & Cari2Fields) > 0,
+        settlementDiscount: discountOf(invoice as InvoiceDetail & Cari2Fields) ? tlInput(discountOf(invoice as InvoiceDetail & Cari2Fields)) : '',
+        settlementRate: '',
       };
     }
     const kind = props.initial?.kind ?? 'PURCHASE';
@@ -267,7 +275,8 @@ export function InvoiceFormDialog(props: {
   const hints = usePriceHints(hasParty ? d.partyId : null, !money);
   const hintOf = (name: string) => hints.data?.items.find((h) => h.productName.toLocaleLowerCase('tr-TR') === name.trim().toLocaleLowerCase('tr-TR'));
   const expenseOk = d.kind === 'PURCHASE' && d.partyType === 'SUPPLIER' && !d.isReturn;
-  const categories = useFinanceCategories(businessId, false, expenseOk);
+  // cari2: tahsilatta verilen iskonto da bir gider kategorisine yazılır.
+  const categories = useFinanceCategories(businessId, false, expenseOk || (d.kind === 'COLLECTION' && !!d.settlementOn));
   // Stok bağlantısı (50. aşama): tedarikçiden alış faturası, stok modülü açık ve stok yetkisi varsa.
   const { data: access } = useAccess();
   const stockOk = expenseOk && canAny(access, ['STOCK_VIEW', 'STOCK_ENTRY']) && !invoice?.stockTransferId;
@@ -453,6 +462,27 @@ export function InvoiceFormDialog(props: {
   );
   const amount = kurusOf(d.amount) ?? 0;
   const allocated = Object.values(d.allocations).reduce((a, t) => a + (kurusOf(t) ?? 0), 0);
+  // cari2: iskonto. Borcu kapatan = tutar + iskonto; oran, eşleme için seçilen açık faturaların toplamına göre.
+  const settlementOn = money && !!d.settlementOn;
+  const settlementDiscount = settlementOn ? (kurusOf(d.settlementDiscount ?? '') ?? 0) : 0;
+  const closing = amount + settlementDiscount;
+  const selectedOpen = (() => {
+    const picked = (open.data?.items ?? []).filter((o) => (kurusOf(d.allocations[o.id] ?? '') ?? 0) > 0);
+    return picked.length ? picked.reduce((a, o) => a + o.open, 0) : null;
+  })();
+  const shownRate = d.settlementRate ?? '';
+  const rateHint = selectedOpen !== null && settlementDiscount > 0 && !shownRate ? rateFromDiscount(selectedOpen, settlementDiscount) : null;
+  /** Oran ↔ iskonto ↔ tahsil edilen: biri değişince diğerleri seçilen açık tutara göre güncellenir. */
+  const changeSplit = (field: 'rate' | 'discount' | 'amount', text: string) => {
+    const value = field === 'rate' ? (text.trim() ? Number(text.replace(',', '.')) : null) : text.trim() ? kurusOf(text) : null;
+    if (field === 'rate' && value !== null && !Number.isFinite(value)) return set({ settlementRate: text });
+    const next = updateSplit(field, value, selectedOpen, { amount: kurusOf(d.amount), discount: settlementDiscount, rate: null });
+    set({
+      settlementRate: field === 'rate' ? text : next.rate !== null ? String(next.rate).replace('.', ',') : '',
+      settlementDiscount: field === 'discount' ? text : next.discount ? tlInput(next.discount) : '',
+      amount: field === 'amount' ? text : next.amount !== null && next.amount !== undefined ? tlInput(next.amount) : d.amount,
+    });
+  };
 
   const save = useAccountMutation(async (api, body: Record<string, unknown>) => {
     const saved = invoice ? await api.patch<InvoiceDetail>(`/finance/invoices/${invoice.id}`, body) : await api.post<InvoiceDetail>('/finance/invoices', body);
@@ -495,7 +525,7 @@ export function InvoiceFormDialog(props: {
   };
   /** Eski vadeden başlayarak açık faturalara dağıtır. */
   const autoAllocate = () => {
-    let left = amount;
+    let left = closing;
     const next: Record<string, string> = {};
     for (const o of open.data?.items ?? []) {
       if (left <= 0) break;
@@ -527,7 +557,10 @@ export function InvoiceFormDialog(props: {
     if (d.documentNo.trim()) body.documentNo = d.documentNo.trim();
     if (money) {
       if (!amount) return setError('Tutarı girin.');
-      if (allocated > amount) return setError('Faturalara ayrılan tutar belge tutarını aşamaz.');
+      if (allocated > closing) return setError(settlementDiscount ? 'Faturalara ayrılan tutar, tutar ile iskontonun toplamını aşamaz.' : 'Faturalara ayrılan tutar belge tutarını aşamaz.');
+      if (settlementOn && kurusOf(d.settlementDiscount ?? '') === null && (d.settlementDiscount ?? '').trim()) return setError('İskonto tutarı geçersiz.');
+      const splitProblem = splitError({ amount, discount: settlementDiscount, selectedOpen });
+      if (splitProblem) return setError(splitProblem);
       const allocations = [];
       for (const [invoiceId, text] of Object.entries(d.allocations)) {
         if (!text.trim()) continue;
@@ -540,6 +573,8 @@ export function InvoiceFormDialog(props: {
       body.amount = amount;
       body.paymentMethod = d.paymentMethod;
       body.allocations = allocations;
+      body.settlementDiscount = settlementDiscount;
+      if (d.kind === 'COLLECTION') body.expenseCategoryId = settlementDiscount && d.expenseCategoryId ? d.expenseCategoryId : null;
     } else {
       if (!d.lines.length) return setError('En az bir kalem ekleyin.');
       const lines = [];
@@ -755,7 +790,14 @@ export function InvoiceFormDialog(props: {
       {money ? (
         <>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <MoneyField label="Tutar" value={d.amount} onChange={(v) => set({ amount: v })} required fullWidth />
+            <MoneyField
+              label={d.kind === 'COLLECTION' ? 'Tutar (tahsil edilen)' : 'Tutar (ödenen)'}
+              value={d.amount}
+              onChange={(v) => (settlementOn ? changeSplit('amount', v) : set({ amount: v }))}
+              required
+              fullWidth
+              helperText={settlementOn ? 'Kasaya / bankaya giren tutar.' : undefined}
+            />
             <TextField select size="small" label="Ödeme şekli" value={d.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value as PaymentMethodKey })} fullWidth>
               {(meta.data?.paymentMethods ?? []).map((m) => (
                 <MenuItem key={m.key} value={m.key}>
@@ -764,11 +806,58 @@ export function InvoiceFormDialog(props: {
               ))}
             </TextField>
           </Stack>
+          <Box role="group" aria-label="İskonto">
+            <FormControlLabel
+              control={<Checkbox checked={!!d.settlementOn} onChange={(e) => set({ settlementOn: e.target.checked, ...(e.target.checked ? {} : { settlementDiscount: '', settlementRate: '' }) })} />}
+              label={d.kind === 'COLLECTION' ? 'İskonto yap (müşterinin borcundan düşülür)' : 'Alınan iskonto (tedarikçiye borcumuzdan düşülür)'}
+            />
+            {settlementOn && (
+              <Stack spacing={1.5} sx={{ mt: 1 }}>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                  <TextField
+                    size="small"
+                    label="İskonto oranı (%)"
+                    value={shownRate || (rateHint !== null ? String(rateHint).replace('.', ',') : '')}
+                    onChange={(e) => changeSplit('rate', e.target.value)}
+                    disabled={selectedOpen === null}
+                    helperText={selectedOpen === null ? 'Oran için aşağıdan açık fatura seçin.' : `Seçilen açık tutar ${fmtMoney(selectedOpen)}`}
+                    fullWidth
+                    slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 6 } }}
+                  />
+                  <MoneyField label="İskonto tutarı" value={d.settlementDiscount ?? ''} onChange={(v) => changeSplit('discount', v)} fullWidth />
+                </Stack>
+                <Typography variant="body2" color="text.secondary" role="status">
+                  {d.kind === 'COLLECTION' ? 'Tahsil edilen' : 'Ödenen'} {fmtMoney(amount)} + iskonto {fmtMoney(settlementDiscount)} = hesaptan kapanan {fmtMoney(closing)}
+                </Typography>
+                {d.kind === 'COLLECTION' ? (
+                  <TextField
+                    select
+                    size="small"
+                    label="İskonto gider kategorisi"
+                    value={(categories.data?.items ?? []).some((c) => c.id === d.expenseCategoryId) ? d.expenseCategoryId : ''}
+                    onChange={(e) => set({ expenseCategoryId: e.target.value })}
+                    helperText="Onaylanınca verilen iskonto bu kategoriye gider olarak yazılır; onay kalkınca silinir."
+                  >
+                    <MenuItem value="">Hazır &quot;İskonto&quot; kategorisi</MenuItem>
+                    {(categories.data?.items ?? []).map((c) => (
+                      <MenuItem key={c.id} value={c.id}>
+                        {c.name}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                ) : (
+                  <Typography variant="caption" color="text.secondary">
+                    Alınan iskonto gelir olarak yazılmaz; yalnızca tedarikçiye olan borcu kapatır.
+                  </Typography>
+                )}
+              </Stack>
+            )}
+          </Box>
           {d.partyId && (
             <Box role="group" aria-label="Fatura eşleme">
               <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
                 <Typography variant="subtitle2">Açık faturalarla eşle</Typography>
-                <Button size="small" onClick={autoAllocate} disabled={!amount || !(open.data?.items.length ?? 0)}>
+                <Button size="small" onClick={autoAllocate} disabled={!closing || !(open.data?.items.length ?? 0)}>
                   Eski vadeden başlayarak dağıt
                 </Button>
               </Stack>
@@ -797,9 +886,9 @@ export function InvoiceFormDialog(props: {
                   />
                 </Stack>
               ))}
-              {amount > 0 && (
-                <Typography variant="body2" color={allocated > amount ? 'error' : 'text.secondary'} sx={{ mt: 1 }}>
-                  Faturalara ayrılan {fmtMoney(allocated)} · boşta kalan {fmtMoney(Math.max(0, amount - allocated))}
+              {closing > 0 && (
+                <Typography variant="body2" color={allocated > closing ? 'error' : 'text.secondary'} sx={{ mt: 1 }}>
+                  Faturalara ayrılan {fmtMoney(allocated)} · boşta kalan {fmtMoney(Math.max(0, closing - allocated))}
                 </Typography>
               )}
               <ErrorAlert error={open.error} />

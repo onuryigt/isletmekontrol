@@ -318,6 +318,30 @@ export class PdfReport {
     d.text(t, tx, y + (size - fs) / 2, { lineBreak: false });
   }
 
+  /**
+   * İmza kutuları (ör. "Teslim eden" / "Teslim alan"): her kutuda başlık,
+   * ad soyad ve imza çizgisi. Kutular aynı satırda yan yana durur.
+   */
+  signatures(labels: string[]) {
+    const gap = 16;
+    const n = Math.max(1, labels.length);
+    const w = (this.width - gap * (n - 1)) / n;
+    const h = 70;
+    this.ensure(h + 10);
+    const y = this.doc.y + 4;
+    labels.forEach((label, i) => {
+      const x = this.left + i * (w + gap);
+      this.doc.roundedRect(x, y, w, h, 4).lineWidth(0.6).strokeColor(PDF_COLORS.line).stroke();
+      this.doc.font('B').fontSize(8.5).fillColor(PDF_COLORS.ink).text(label, x + 8, y + 6, { width: w - 16, lineBreak: false, ellipsis: true });
+      this.doc.font('R').fontSize(7.5).fillColor(PDF_COLORS.ink3).text('Ad soyad:', x + 8, y + 24, { width: w - 16, lineBreak: false });
+      this.doc.font('R').fontSize(7.5).fillColor(PDF_COLORS.ink3).text('İmza:', x + 8, y + 46, { width: w - 16, lineBreak: false });
+      this.doc.moveTo(x + 46, y + 56).lineTo(x + w - 10, y + 56).lineWidth(0.4).strokeColor(PDF_COLORS.line2).stroke();
+    });
+    this.doc.x = this.left;
+    this.doc.y = y + h + 8;
+    this.doc.fillColor(PDF_COLORS.ink);
+  }
+
   /** Lejant: kısaltma ve açıklaması yan yana. */
   legend(items: [string, string][]) {
     this.ensure(16);
