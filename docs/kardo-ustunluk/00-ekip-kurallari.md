@@ -79,3 +79,7 @@ TZ=UTC LC_ALL=en_US.UTF-8 NODE_OPTIONS=--max-old-space-size=6144 PG_BIN="$(brew 
 ## 5. Alt ekip
 
 İş büyükse ve `Agent` aracın varsa alt ekip kur (model: `opus`): bir inceleme alt ekibi (Kardo sayfalarını gezip fark listesini rapor dosyasına yazar) ve birbirine dokunmayan dosyalarda çalışan uygulama alt ekipleri. Alt ekiplere bu dosyanın yolunu ver; hepsi bu kurallara uyar. Aracın yoksa işi kendin yap. Alt ekibin sözünü doğrulamadan "bitti" deme: diff'e bak, testleri kendin koştur.
+
+## Ek (21 Aralık): seçenek tıklamak da yasak
+
+Kardo'da seçenek kartlarına, radyo düğmelerine, anahtarlara ve açılır liste seçeneklerine de tıklanmaz; kaydetmeden geri alınsa bile. Yalnız gezinme, kaydırma ve okuma yapılır; ekleme penceresi açılıp Esc ile kapatılabilir. Alt ekiplere aynen iletilir.
