@@ -24,7 +24,7 @@ import { readRecent } from '../../lib/navMenu';
 import { settingsPaletteEntries } from '../../pages/panel/settings/settingsIndex';
 import { modKey, PALETTE_EVENT, startTour } from './events';
 import { tourTitle } from './tourText';
-import { t } from '../../i18n';
+import { t, useLanguage } from '../../i18n';
 
 interface Row {
   id: string;
@@ -37,6 +37,9 @@ interface Row {
 
 export function CommandPalette({ groups, access, recentScope }: { groups: ShellNavGroup[]; access: MyAccess | undefined; recentScope?: string }) {
   const ds = useDs();
+  // Sağdan sola düzende yön gösteren ok aynalanır (dil değişince kabuk yeniden kurulur).
+  const { dir } = useLanguage();
+  const flip = dir === 'rtl' ? { transform: 'scaleX(-1)' } : undefined;
   const navigate = useNavigate();
   const { pathname, search: locSearch } = useLocation();
   const [open, setOpen] = useState(false);
@@ -99,12 +102,12 @@ export function CommandPalette({ groups, access, recentScope }: { groups: ShellN
       for (const g of order) {
         for (const p of pageHits) {
           if (p.group !== g) continue;
-          out.push({ id: `p:${p.to}`, section: g, title: p.label, subtitle: p.desc ?? (p.section ? `${p.group} › ${p.section}` : p.group), icon: <SubdirectoryArrowRightIcon fontSize="small" />, run: () => go(p.to) });
+          out.push({ id: `p:${p.to}`, section: g, title: p.label, subtitle: p.desc ?? (p.section ? `${p.group} › ${p.section}` : p.group), icon: <SubdirectoryArrowRightIcon fontSize="small" sx={flip} />, run: () => go(p.to) });
         }
       }
     } else {
       const pageSection = recent.length ? t('Son açılanlar') : t('Sık kullanılanlar');
-      for (const p of pageHits) out.push({ id: `p:${p.to}`, section: pageSection, title: p.label, subtitle: p.desc ? `${p.group} · ${p.desc}` : p.group, icon: <SubdirectoryArrowRightIcon fontSize="small" />, run: () => go(p.to) });
+      for (const p of pageHits) out.push({ id: `p:${p.to}`, section: pageSection, title: p.label, subtitle: p.desc ? `${p.group} · ${p.desc}` : p.group, icon: <SubdirectoryArrowRightIcon fontSize="small" sx={flip} />, run: () => go(p.to) });
     }
     const settingHits = term ? searchPages(settings, term, 5) : [];
     for (const p of settingHits) out.push({ id: `s:${p.id}`, section: t('Ayarlar'), title: p.label, subtitle: p.group, icon: <SettingsIcon fontSize="small" />, run: () => go(p.to) });

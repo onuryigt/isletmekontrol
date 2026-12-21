@@ -58,7 +58,7 @@ export function SearchButton({ compact }: { compact?: boolean }) {
       startIcon={<SearchIcon />}
       sx={{ mr: 1, color: 'text.secondary', border: `1px solid ${ds.line}`, bgcolor: ds.surface2, px: 1.5, minWidth: 200, justifyContent: 'flex-start', fontWeight: 400 }}
     >
-      {'Ara'}
+      {translate('Ara')}
       <Box component="kbd" sx={{ ml: 'auto', pl: 2, fontFamily: 'inherit', fontSize: 11.5, color: 'text.secondary' }}>
         {`${modKey()} K`}
       </Box>

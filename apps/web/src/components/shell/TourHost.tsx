@@ -121,13 +121,16 @@ function TourBalloon({ tour, step, onStep, onFinish, onClose, onSnooze, onDismis
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Sağdan sola düzende "ileri" sola doğrudur: oklar yer değiştirir.
+      const forward = direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+      const back = direction === 'rtl' ? 'ArrowRight' : 'ArrowLeft';
       if (e.key === 'Escape') onClose();
-      else if (e.key === 'ArrowRight') (last ? onFinish : () => go(step + 1))();
-      else if (e.key === 'ArrowLeft' && step > 0) go(step - 1);
+      else if (e.key === forward) (last ? onFinish : () => go(step + 1))();
+      else if (e.key === back && step > 0) go(step - 1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [step, last, onClose, onFinish, go]);
+  }, [step, last, onClose, onFinish, go, direction]);
 
   // İsteğe bağlı adımın öğesi aranırken balon gösterilmez; bulunamazsa adım atlanır.
   if (skip) return null;

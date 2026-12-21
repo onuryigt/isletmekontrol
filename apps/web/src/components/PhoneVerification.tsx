@@ -121,7 +121,7 @@ export function PhoneSettingsCard() {
           </Alert>
         )}
         <Button variant="outlined" onClick={() => setOpen(true)}>
-          {!user.phone ? 'Telefon ekle' : required && !user.phoneVerified ? t('Doğrula ya da değiştir') : t('Telefonu değiştir')}
+          {!user.phone ? t('Telefon ekle') : required && !user.phoneVerified ? t('Doğrula ya da değiştir') : t('Telefonu değiştir')}
         </Button>
       </CardContent>
       {open && <ChangePhoneDialog user={user} required={required} onClose={() => setOpen(false)} />}
@@ -153,7 +153,7 @@ function ChangePhoneDialog({ user, required, onClose }: { user: User; required: 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{user.phone ? 'Telefon numaram' : 'Telefon ekle'}</DialogTitle>
+        <DialogTitle>{user.phone ? t('Telefon numaram') : t('Telefon ekle')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           <Stack spacing={2} sx={{ pt: 1 }}>

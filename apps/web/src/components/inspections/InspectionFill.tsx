@@ -207,7 +207,7 @@ function QuestionCard({ inspectionId, a, highlight }: { inspectionId: string; a:
               {a.answerType === 'NUMBER' && translate(' · Uygun aralık: {rangeText}', { rangeText: rangeText(a.numberMin, a.numberMax, a.numberUnit) })}
               {a.photoRule === 'ALWAYS' && translate(' · Fotoğraf zorunlu')}
               {a.photoRule === 'ON_FAIL' && translate(' · Uygunsuzsa fotoğraf')}
-              {a.noteOnFail && ' · Uygunsuzsa not'}
+              {a.noteOnFail && translate(' · Uygunsuzsa not')}
               {a.previousPassed === false && translate(' · Önceki denetimde uygunsuzdu')}
             </Typography>
           </Box>

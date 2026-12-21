@@ -53,7 +53,7 @@ interface Common {
 function NewChip() {
   return (
     <Box component="span" sx={{ ml: 0.75, px: 0.75, py: 0.1, borderRadius: 999, fontSize: 10.5, fontWeight: 700, lineHeight: 1.6, letterSpacing: 0.2, color: 'info.contrastText', bgcolor: 'info.main', flexShrink: 0 }}>
-      {'Yeni'}
+      {t('Yeni')}
     </Box>
   );
 }
@@ -195,7 +195,7 @@ export function NavMenu({ groups, badge, onNavigate, scope, footer }: Common & {
             {t('Menüde "{trim}" ile eşleşen sayfa yok.', { trim: q.trim() })}
           </Typography>
           <Button size="small" sx={{ mt: 1, px: 0 }} onClick={() => { openPalette(); setQ(''); }}>
-            {`Her yerde ara (${modKey()}+K)`}
+            {t('Her yerde ara ({kisayol})', { kisayol: `${modKey()}+K` })}
           </Button>
         </Box>
       )}

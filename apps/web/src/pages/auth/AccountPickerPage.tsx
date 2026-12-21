@@ -30,7 +30,7 @@ export function AccountPickerPage() {
   }
 
   return (
-    <AuthShell title={t('Hesap seçin')} subtitle={user ? `${user.fullName}, hangi hesapla devam etmek istersiniz?` : undefined} wide>
+    <AuthShell title={t('Hesap seçin')} subtitle={user ? t('{ad}, hangi hesapla devam etmek istersiniz?', { ad: user.fullName }) : undefined} wide>
       {accounts.length === 0 ? (
         <EmptyState
           title={t('Henüz bir hesaba üye değilsiniz')}

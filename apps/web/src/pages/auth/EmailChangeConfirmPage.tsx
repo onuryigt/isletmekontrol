@@ -31,7 +31,7 @@ export function EmailChangeConfirmPage() {
 
   const next = (
     <Button component={RouterLink} to={signedIn ? '/' : '/giris'} variant={confirm.isSuccess ? 'contained' : 'text'} fullWidth sx={{ mt: 1 }}>
-      {signedIn ? 'Panele git' : t('Giriş yap')}
+      {signedIn ? t('Panele git') : t('Giriş yap')}
     </Button>
   );
 

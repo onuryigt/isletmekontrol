@@ -166,4 +166,23 @@ describe('sağdan sola: tur balonu hedefin yanında', () => {
     expect(dialog).toHaveStyle({ left: '560px', top: '152px' });
     expect(screen.getByTestId('tour-highlight')).toHaveStyle({ left: '594px', top: '94px' });
   });
+
+  it('Arapçada sol ok ileri, sağ ok geri götürür', async () => {
+    await setLanguage('ar', { remember: false });
+    // jsdom'da öğelerin boyutu yok; isteğe bağlı adımların hedefi "görünür" sayılsın.
+    const box = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ top: 10, bottom: 50, left: 10, right: 210, width: 200, height: 40, x: 10, y: 10, toJSON: () => ({}) } as DOMRect);
+    render(
+      <MemoryRouter initialEntries={[TOUR.path]}>
+        <main><h1>x</h1><div role="group" aria-label="التصفيات" /><table><tbody><tr><td>1</td></tr></tbody></table></main>
+        <TourHost access={ownerAccess()} />
+      </MemoryRouter>,
+    );
+    act(() => startTour(TOUR.key, 0));
+    expect(await screen.findByText(/1 \/ 3/)).toBeInTheDocument();
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' })); });
+    expect(await screen.findByText(/2 \/ 3/)).toBeInTheDocument();
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' })); });
+    expect(await screen.findByText(/1 \/ 3/)).toBeInTheDocument();
+    box.mockRestore();
+  });
 });

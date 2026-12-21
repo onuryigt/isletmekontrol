@@ -99,7 +99,7 @@ export function CardSortControl<K extends string>(props: { options: { key: K; la
         aria-label={t('Sıralama yönü: {v}. Değiştir', { v: props.dir === 'asc' ? 'artan' : 'azalan' })}
         startIcon={props.dir === 'asc' ? <ArrowUpwardIcon fontSize="small" /> : <ArrowDownwardIcon fontSize="small" />}
       >
-        {props.dir === 'asc' ? 'Artan' : 'Azalan'}
+        {props.dir === 'asc' ? t('Artan') : t('Azalan')}
       </Button>
     </Stack>
   );
