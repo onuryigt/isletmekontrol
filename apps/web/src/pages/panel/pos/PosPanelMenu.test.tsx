@@ -39,7 +39,7 @@ it('yetkisi olmayan grupları ve kasa kısayolunu göstermez; panel dilini izler
   </MemoryRouter>);
   expect(screen.getByRole('button', { name: 'Menu and pricing' })).toHaveAttribute('aria-expanded', 'true');
   expect(screen.queryByText('Delivery')).toBeNull();
-  expect(screen.getByRole('navigation', { name: 'Point of sale' })).toBeInTheDocument();
+  expect(screen.getByRole('navigation', { name: 'Sales screen' })).toBeInTheDocument();
   expect(screen.getByRole('link')).toHaveAttribute('href', POS_PATHS.catalog);
 });
 
