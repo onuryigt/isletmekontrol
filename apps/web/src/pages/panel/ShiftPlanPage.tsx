@@ -196,6 +196,7 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
   const shifts = useShifts(params, !!branchId);
   const drafts = useShiftDrafts(branchId || undefined, week, canManage);
   const draftList = drafts.data ?? [];
+  const unassignedDrafts = draftList.filter((x) => !x.membershipId);
   const staff = useBranchStaff(branchId || undefined, canManage);
   const requests = useShiftRequestsToDecide('OPEN', canManage && !!branchId, branchId || undefined);
   const waiting = waitingCount(requests.data);
@@ -428,7 +429,7 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
                         {canManage &&
                           draftList
                             .filter((x) => x.membershipId === p.membershipId && dayKey(new Date(x.startsAt)) === dayKey(d))
-                            .map((x) => <DraftBlock key={x.id} draft={x} onClick={() => setDraftEditing({ draft: x, day: dayKey(new Date(x.startsAt)), membershipId: x.membershipId })} />)}
+                            .map((x) => <DraftBlock key={x.id} draft={x} onClick={() => setDraftEditing({ draft: x, day: dayKey(new Date(x.startsAt)), membershipId: x.membershipId ?? '' })} />)}
                         {canManage && quickEntry && (
                           <QuickHoursInput
                             label={`${p.fullName} ${fmtDay(d)} saat yaz`}
@@ -464,6 +465,29 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
                   ))}
                 </TableRow>
               ))}
+              {canManage && unassignedDrafts.length > 0 && (
+                <TableRow data-testid="unassigned-drafts">
+                  <TableCell sx={{ verticalAlign: 'top' }}>
+                    <Typography variant="body2" fontWeight={600}>
+                      Atanmamış
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" component="div">
+                      Kişi atayın ya da onayda açık vardiya olarak yayınlansın
+                    </Typography>
+                  </TableCell>
+                  {days.map((d) => (
+                    <TableCell key={d.toISOString()} align="center" sx={{ verticalAlign: 'top' }}>
+                      <Stack spacing={0.5} alignItems="center">
+                        {unassignedDrafts
+                          .filter((x) => dayKey(new Date(x.startsAt)) === dayKey(d))
+                          .map((x) => (
+                            <DraftBlock key={x.id} draft={x} onClick={() => setDraftEditing({ draft: x, day: dayKey(new Date(x.startsAt)), membershipId: '' })} />
+                          ))}
+                      </Stack>
+                    </TableCell>
+                  ))}
+                </TableRow>
+              )}
             </TableBody>
             <TableFooter>
               <TableRow>

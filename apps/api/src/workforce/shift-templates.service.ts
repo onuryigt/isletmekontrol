@@ -11,7 +11,7 @@ import { memberAccesses } from '../notifications/recipients';
 import { addDays, AvailabilityCheck, checkAvailability, formatClock, localParts } from './availability';
 import { loadSlots, needsConfirmation } from './availability.service';
 import { DAY, parseDay } from './dates';
-import { writeShiftDrafts } from './shift-drafts.service';
+import { DraftWriteRow, writeShiftDrafts } from './shift-drafts.service';
 import { ApplyShiftTemplateDto, CopyShiftWeekDto, CreateShiftTemplateDto, ShiftTemplateFromHistoryDto, ShiftTemplateFromWeekDto, ShiftTemplateQueryDto, UpdateShiftTemplateDto } from './dto';
 import {
   expandTemplate,
@@ -526,30 +526,31 @@ export class ShiftTemplatesService {
   }
 
   /**
-   * Planın kişili satırlarını taslağa yazar. Hiçbir vardiya silinmez, açık
-   * vardiya yayınlanmaz, bildirim gitmez. Kişisiz ya da kişiye yazılamayan
-   * satır, atlanan satır ve taslak denetimine takılan satır nedeniyle döner.
-   * Uygun olmadığını bildiren kişiye taslak yazılır (yayınlamadan önce görülür).
+   * Planı taslağa yazar. Hiçbir vardiya silinmez, açık vardiya yayınlanmaz,
+   * bildirim gitmez. Kişili satır kişiye, açık vardiya olacak satır (kişisiz
+   * ya da kişisi artık yazılamayan) "atanmamış" taslak olarak yazılır; onayda
+   * açık vardiya olarak yayınlanır ya da önce kişi atanır. Atlanan satır ve
+   * taslak denetimine takılan satır nedeniyle döner. Uygun olmadığını
+   * bildiren kişiye taslak yazılır (yayınlamadan önce görülür).
    */
   private async writeDraftPlan(tx: Tx, access: Access, plan: TemplatePlan, branch: PlanBranch) {
     const skipped: DraftPlanSkip[] = [];
-    const rows = [];
+    const rows: DraftWriteRow[] = [];
     for (const it of plan.items) {
       if (it.action === 'SHIFT') {
         rows.push({ membershipId: it.membershipId!, personName: it.personName, startsAt: it.startsAt, endsAt: it.endsAt, note: it.label });
         continue;
       }
-      const reason =
-        it.action === 'OPEN'
-          ? it.reason
-            ? it.reason.replace(/; açık vardiya olarak yayınlanır\.$/, '.')
-            : 'Kişisiz satır; açık vardiya taslağa yazılmaz, yayınlamak için "Hemen yayınla"yı seçin.'
-          : (it.reason ?? 'Atlandı.');
-      skipped.push({ membershipId: it.membershipId, personName: it.personName, startsAt: it.startsAt, endsAt: it.endsAt, reason });
+      if (it.action === 'OPEN') {
+        rows.push({ membershipId: null, startsAt: it.startsAt, endsAt: it.endsAt, note: it.label });
+        continue;
+      }
+      skipped.push({ membershipId: it.membershipId, personName: it.personName, startsAt: it.startsAt, endsAt: it.endsAt, reason: it.reason ?? 'Atlandı.' });
     }
     const written = await writeShiftDrafts(tx, access, branch, rows);
     for (const s of written.skipped) skipped.push({ membershipId: s.membershipId, personName: s.personName, startsAt: s.startsAt, endsAt: s.endsAt, reason: s.reason });
-    return { target: 'draft' as const, drafted: written.created.length, draftSkipped: skipped, draftWarnings: written.warnings };
+    const unassigned = written.created.filter((d) => !d.membershipId).length;
+    return { target: 'draft' as const, drafted: written.created.length, draftUnassigned: unassigned, draftSkipped: skipped, draftWarnings: written.warnings };
   }
 
   /** Önizlenen planı yazar: silinecekleri siler, vardiya ve açık vardiyaları açar, kişilere haber verir. */

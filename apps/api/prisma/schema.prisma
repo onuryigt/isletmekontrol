@@ -10441,7 +10441,8 @@ model ShiftDraft {
   id           String   @id @default(uuid()) @db.Uuid
   accountId    String   @map("account_id") @db.Uuid
   branchId     String   @map("branch_id") @db.Uuid
-  membershipId String   @map("membership_id") @db.Uuid
+  /// Boş: kişisi atanmamış taslak; onaylanınca açık vardiya olarak yayınlanır.
+  membershipId String?  @map("membership_id") @db.Uuid
   startsAt     DateTime @map("starts_at")
   endsAt       DateTime @map("ends_at")
   note         String?
