@@ -54,6 +54,17 @@ export class PaymentReportQueryDto {
   @IsOptional() @IsIn(['include', 'exclude', 'only']) offline?: 'include' | 'exclude' | 'only';
   /** POS-10b: kart "sonra eşle" durumu. */
   @IsOptional() @IsIn(['UNMATCHED', 'MATCHED', 'NOT_FOUND']) match?: string;
+  /** Tutar hatalı: fazla ya da eksik ödenmiş. */
+  @IsOptional() @IsIn(['over', 'under']) side?: 'over' | 'under';
+  /** Tutar hatalı: yok sayılacak fark (kuruş, en çok 100 TL). */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(10_000) tolerance?: number;
+  /** Satılan ürünler: evet/hayır süzgeçleri. */
+  @IsOptional() @IsIn(['yes', 'no']) treat?: 'yes' | 'no';
+  @IsOptional() @IsIn(['yes', 'no']) voided?: 'yes' | 'no';
+  @IsOptional() @IsIn(['yes', 'no']) waste?: 'yes' | 'no';
+  @IsOptional() @IsIn(['yes', 'no']) discounted?: 'yes' | 'no';
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 120) staff?: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 120) removedBy?: string;
 }
 
 /** POS-10b: "sonra eşle" kart ödemesinin eşlenmesi (cihaz gün sonu raporuyla karşılaştırıldı). */
