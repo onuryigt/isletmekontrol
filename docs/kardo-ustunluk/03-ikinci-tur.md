@@ -54,3 +54,50 @@ Madde 12, 13 (şubeye taşıma ve irsaliye PDF'i), 14, 19. Taksitli ödeme plan�
 
 ### adisyon2
 Madde 17, 20, 22, 26. Adisyon düzeltmede satılmış kalemin ürününü değiştirme (fiyat farkı, stok etkisi, denetim kaydı, yetki). Tutar hatalı adisyonda "incelendi/uzlaştırıldı" işareti ve not; işaretlenenleri gizleyen süzgeç. Günlük hesap tablosuna PDF. Muhasebe ve stok listelerinde dar ekranda kart görünümü (ortak bir tablo bileşeni varsa orada çöz; yoksa en çok kullanılan listelerde).
+
+## İkinci dalga ekipleri (denetim A ve C + ilk turun açık maddeleri)
+
+Kurallar yukarıdakiyle aynı. Kaynak: `denetim-a.md` ve `denetim-c.md` 1. bölüm (C'de satır numarası var; A'da satırlar Kardo sayfa adıyla anılır) ve kendi alanının ilk tur raporu ("açık / yapılmayan" maddeleri). Denetimin 4. bölümünde alanınla ilgili "yanlış ya da abartılı hüküm" varsa onu da kapat.
+
+| Kısa ad | Göç aralığı | PG_PORT |
+|---|---|---|
+| ai2 | 20270301128000–128999 | 54429 |
+| qr2 | 20270301129000–129999 | 54430 |
+| paket | 20270301130000–130999 | 54431 |
+| rapor2 | 20270301131000–131999 | 54432 |
+| rapor3 | 20270301132000–132999 | 54433 |
+| loyalty2 | 20270301133000–133999 | 54434 |
+| kabuk2 | 20270301134000–134999 | 54435 |
+| rehber | 20270301135000–135999 | 54436 |
+| personel2 | 20270301136000–136999 | 54437 |
+| menu2 | 20270301137000–137999 | 54438 |
+
+### ai2
+Denetim A: "Yapay Zekâ Bağlantısı / AI - MCP", "Kardo Asistan", "AI Ayarları", "Ayarlar ▸ API" satırları; ilk tur `ai.md` açıkları. Dış asistan bağlantısına yazma araçları (fatura taslağı, cari kart aç/güncelle, tahsilat kaydı, vardiya taslağı): her biri izin denetimli, taslak ya da onay adımlı, denetim kaydına ve "son yazma işlemleri" günlüğüne yazar; bağlantı başına "yalnız okuma / yazma açık" anahtarı. Dış asistanlar için yetki onay ekranı (kapsam seçimi, iptal). Panel asistanında: sesle soru (tarayıcı konuşma tanıma, yoksa gizle), grafikli cevap, mesaj puanlama, çaba seçici, faturadan taslak. Görev başına model sırası (fatura okuma, asistan, menü içe aktarma ayrı). Herkese açık API'de yazma olayları günlüğü ve değişiklik günlüğü sayfası. Ayrıca: `apps/api/src/pos/onboarding/ai.ts` zorunlu araç seçimi (`tool_choice`) gönderiyor; kullanılan modelin bunu kabul ettiğini sağlayıcının güncel belgesinden doğrula; doğrulayamazsan dokunma, rapora yaz. Gerçek sağlayıcıya canlı çağrı yapma.
+
+### qr2
+Denetim A: "Şikâyetler", "QR Menü ▸ Geri Bildirimler", "QR Menü ▸ QR Ayarları / Menüler" satırları; ilk tur `qr.md` açıkları. Şikâyette yanıt şablonları, ayar sayfası, fotoğraf/PDF eki, süre aşımında genel merkeze devir. Birden çok özel geri bildirim formu (sıralı sorular, etkin/pasif, soru bazlı rapor). Siparişte ad zorunluluğu, özel menü adresi, ürün başına saat aralığı, basılı menü PDF'i, çoklu QR menü, menü Excel içe aktarma, misafir sayfasında seçim grubu soru çevirisinin gösterimi.
+
+### paket
+Denetim A: "Paket Siparişler", "WEGS Ayarları", "anlaşmalı şirketler", "İşletme Ayarları ▸ Ödeme", "İşletme Ayarları ▸ Genel", "İşletme Bilgileri", "Abonelik" satırları. Süzgeçli geçmiş paket sipariş listesi (tüm zamanlar, kaynak, durum, kurye durumu; istatistik; ödeme atama). Ödeme yöntemi → muhasebe aktarım tipi → kasa/banka eşleme tablosu ve zamanlanmış aktarım (sahte sağlayıcıyla). Anlaşmalı şirket / kurumsal yemek hesabı (şirket, çalışan kartı, aylık kullanım ve limit; cari hesap üstüne). İşletme ayarı anahtarları (ortalamadan hariç tutma, ücretsiz ekstra yasağı, satışta stok düşümü, mutfak ekranında ayrı gösterim; var olanı yeniden yazma, önce ara). Vergi levhası dosyası. Abonelik önizlemesinde taksit seçenekleri (sağlayıcı test kipi).
+
+### rapor2
+Denetim C satır 4–17. Mevcut rapor sayfalarının derinleştirilmesi: ikramda reçete maliyeti ve kapsama göstergesi, personel satışında ortalama adisyon/ikram/zayi, silinenlerde personel × gün matrisi, saatlik eksenin iş gününe göre başlaması ve pay sütunu, çoklu seçimli süzgeçler + etkin süzgeç çipleri + tümünü temizle, KDV göstergesi ve gelir kaynağı ayrımı, kanal payları, günlük satışta adet+tutar ve iki Excel çıktısı, zorunlu/opsiyonel sekmeleri, masa raporunda bugün sütunu, elle indirim satırı, açıklamaya göre dağılım, puanla satışlar, toplamlı lejant ve her grafikte görsel indirme.
+
+### rapor3
+Denetim C satır 2, 3, 18, 19, 32, 33. Arka planda üretilen rapor dosyaları listesi ve e-postayla rapor aboneliği (alıcılar, önizleme, teslim kaydı; gönderim mevcut posta altyapısıyla, testte sahte). Anasayfa stok nabzı ayrımı ve maliyet kapsaması; izinler kartı, doğum günleri, tazelik rozeti, son muhasebe kayıtları. Şube gelir raporu sayfası. Personel demografisi, şube satış adetleri, genel merkez ağı raporları (royalty, olağandışı ikram, personel-saat başı satış). Kişinin kendi rapor kısayolları.
+
+### loyalty2
+Denetim C satır 1, 20–23 ve 4. bölümdeki sadakat hükümleri; ilk tur `loyalty.md` açıkları (gerçek cüzdan kartı hariç; o dış hesap ister). E-posta doğrulamasının gerçekten uygulanması ve `verifiedAt`; 12 tema ve barkod sembolojisi; hesap dondurma, onaylı bakiye düzeltmesi, sahtecilik işaretleri ve incelemesi, seviye dağılımı, içgörüler; kurulum boş durumu, program özeti, sunucuda kurulumu sıfırlama; gerçek XLSX dışa aktarma (kartlar, adisyonlar, hareketler).
+
+### kabuk2
+Denetim C satır 24, 27–31; Denetim B madde 25; ilk tur `kabuk.md` açıkları. `NAV_GROUPS` öğelerine tek satır açıklama ve ⌘K'da gösterimi, sonuçların grup başlıklı olması; gider + cari → tek "Muhasebe" grubu ve ayrı menü satırları (Adisyonlar, Hesaplar, Satılan Ürünler, Ödemeler, Tutar Hatalı, Satış/Alış Faturaları); raporların tek grupta toplanması; sağ altta bağlama göre yardım balonu; bildirimler sayfası (toplu okundu, toplu silme); destek talebinde iptal ve sayaç; yenilikler tablo görünümü; ek paket mağazasında kategori çipleri. Grupları yeniden düzenleyen tek ekip sensin; diğer ekipler kendi satırını ekler.
+
+### rehber
+Denetim C satır 25 ve Denetim A "Her sayfa (Rehber)" satırı. Etkileşimli turu menüdeki her sayfaya yay (`apps/web/src/lib/guides.ts`, `data-tour` çapaları): Başlangıç, Anasayfa, Menü, Stok, Salon, POS ayarları, Sadakat, Abonelik, Muhasebe, Personel, Raporlar. Turu olmayan sayfada da çip görünsün (en azından kısa sayfa tanıtımı). Bitmemiş rehber uyarısı ve tamamlanma izleme. Yalnız çapa ekle; sayfa davranışını değiştirme.
+
+### personel2
+İlk tur `personel.md` açıkları: vardiya takviminde ay/gün görünümü, "Plan öner" ve şablonun taslağa yazması, taslak hücresinde uyarı rozeti, personel kartında etkin hedefler, çoklu rol süzgeci, satış ekranı izinlerinin ayrıntılandırılması, abonelik satış hedefi.
+
+### menu2
+İlk tur `menu.md` ve `menu-fark.md` açıkları: derin kategori ağacı, kategori düzeyinde QR/kiosk görünürlüğü, servis sırası, konaklama tipi, katalogda alerjen, favori, kiosk görseli, demo veri silme, seçim grubunu kategoriden doldurma, versiyon kaleminde paket servis fiyatı. (Sürümlü reçete "uretim" ekibinde.)
