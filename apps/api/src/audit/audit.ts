@@ -741,6 +741,8 @@ export const AUDIT_ACTIONS = {
   'network.launch_saved': 'Ürün lansmanı kaydedildi',
   'network.launch_check_set': 'Lansman hazırlık maddesi işaretlendi',
   'network.tasks_dispatched': 'Şubelere toplu görev dağıtıldı',
+  'network.launch_live': 'Ürün lansmanı kasada satışa açıldı',
+  'network.launch_reverted': 'Ürün lansmanının satışa açılması geri alındı',
   // Kapanış turu (k-fatura): gelen kutusu dökümü, toplu fatura okuma, mutabakat e-postası.
   'einvoice.incoming_exported': 'Gelen e-Fatura kutusu dışa aktarıldı',
   'invoice_read.batch_created': 'Toplu fatura okuma partisi açıldı',

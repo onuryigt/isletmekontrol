@@ -131,6 +131,8 @@ export class LaunchDto extends TargetDto {
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() itemId?: string | null;
   @Matches(DAY, DAY_MSG) launchOn!: string;
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(120, { each: true }) checklist?: string[];
+  /** Lansman günü gelince ürünü hedef şubelerde kasada kendiliğinden satışa aç (varsayılan açık). */
+  @IsOptional() @IsBoolean() autoLive?: boolean;
 }
 
 export class UpdateLaunchDto {
@@ -140,6 +142,7 @@ export class UpdateLaunchDto {
   @IsOptional() @Matches(DAY, DAY_MSG) launchOn?: string;
   @IsOptional() @IsIn(['PLANNED', 'LIVE', 'CANCELLED']) status?: 'PLANNED' | 'LIVE' | 'CANCELLED';
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(120, { each: true }) checklist?: string[];
+  @IsOptional() @IsBoolean() autoLive?: boolean;
 }
 
 export class LaunchCheckDto {

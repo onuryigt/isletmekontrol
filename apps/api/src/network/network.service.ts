@@ -9,7 +9,7 @@
  * BRANCH_UPDATE ile değişir; toplu görev her hedef şubede TASK_MANAGE ister.
  * Tek işletmeli hesapta kapalıdır.
  */
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
@@ -18,6 +18,7 @@ import { requireBranches } from '../accounts/business-model';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { PosEventsService } from '../pos/events.service';
 import { newChecklist, readItemDefs } from '../workforce/task-model';
 import { branchPeople, targetMembers } from '../workforce/task-targets';
 import {
@@ -56,6 +57,15 @@ import {
   todayIn,
 } from './network.logic';
 
+/** Satışa açmadan önceki kasa durumu (geri alma için). */
+interface LaunchPosBefore {
+  itemId: string;
+  itemActive: boolean;
+  touched: string[];
+  prices: { branchId: string; price: number | null; available: boolean; staffPoints: number | null }[];
+  stockOuts: { branchId: string; name: string; remaining: number | null; remainingMilli: number; reason: string | null; setByMembershipId: string | null; setByName: string }[];
+}
+
 const VIEW = 'BRANCH_VIEW';
 const EDIT = 'BRANCH_UPDATE';
 /** Toplu görevde ve lansmanda varsayılan olarak dışarıda kalan durumlar. */
@@ -76,6 +86,7 @@ export class NetworkService {
   constructor(
     private readonly db: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly events: PosEventsService,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -317,6 +328,12 @@ export class NetworkService {
     return this.db.run(access, async (tx) => {
       await requireBranches(tx, access.accountId);
       const branch = await this.branchFor(tx, access, branchId, EDIT, 'Bu şubenin bilgilerini değiştiremezsiniz.');
+      // Bölge yetki verir (bölge sorumlusu bölgenin şubelerini kapsar): şubenin
+      // bölgesini yalnız ağ yöneticisi değiştirir.
+      if (dto.regionId !== undefined && !NetworkService.canManageNetwork(access)) {
+        const cur = await tx.branchProfile.findUnique({ where: { branchId }, select: { regionId: true } });
+        if ((cur?.regionId ?? null) !== (dto.regionId ?? null)) throw new ForbiddenException('Şubenin bölgesini yalnız ağ yöneticisi değiştirir.');
+      }
       if (dto.regionId) {
         const r = await tx.networkRegion.findUnique({ where: { id: dto.regionId } });
         if (!r || r.archivedAt) throw new BadRequestException('Bölge bulunamadı.');
@@ -872,6 +889,9 @@ export class NetworkService {
       launchOn: isoDay(l.launchOn),
       daysLeft,
       status: l.status,
+      autoLive: l.autoLive,
+      liveAt: l.liveAt,
+      liveByName: l.liveByName,
       checklist: manual,
       branchCount: rows.length,
       readyCount: rows.filter((r) => r.ready).length,
@@ -927,7 +947,7 @@ export class NetworkService {
       await this.assertItem(tx, dto.itemId);
       const target = await this.resolveTarget(tx, access, dto, VIEW);
       const l = await tx.productLaunch.create({
-        data: { accountId: access.accountId, name: dto.name, description: dto.description ?? null, itemId: dto.itemId ?? null, launchOn: dayDate(dto.launchOn), checklist: cleanChecklist(dto.checklist ?? []), createdById: access.userId },
+        data: { accountId: access.accountId, name: dto.name, description: dto.description ?? null, itemId: dto.itemId ?? null, launchOn: dayDate(dto.launchOn), checklist: cleanChecklist(dto.checklist ?? []), autoLive: dto.autoLive ?? true, createdById: access.userId },
       });
       await tx.productLaunchBranch.createMany({ data: target.branches.map((b) => ({ accountId: access.accountId, launchId: l.id, branchId: b.id })) });
       await audit(tx, access, { action: 'network.launch_saved', entityType: 'ProductLaunch', entityId: l.id, meta: { name: l.name, branches: target.branches.length } });
@@ -935,14 +955,25 @@ export class NetworkService {
     });
   }
 
-  updateLaunch(access: Access, id: string, dto: UpdateLaunchDto) {
-    return this.db.run(access, async (tx) => {
+  updateLaunch(access: Access, id: string, dto: UpdateLaunchDto, now = new Date()) {
+    let touched: string[] = [];
+    const res = this.db.run(access, async (tx) => {
       await requireBranches(tx, access.accountId);
       this.assertNetworkManager(access);
-      const l = await tx.productLaunch.findUnique({ where: { id } });
+      const l = await tx.productLaunch.findUnique({ where: { id }, include: { branches: true } });
       if (!l) throw new NotFoundException('Lansman bulunamadı.');
       if (dto.launchOn && !isRealDay(dto.launchOn)) throw new BadRequestException('Geçersiz tarih.');
+      if (l.status === 'LIVE' && dto.itemId !== undefined && dto.itemId !== l.itemId) throw new BadRequestException('Satıştaki lansmanın ürünü değişmez; önce satışı geri alın.');
       await this.assertItem(tx, dto.itemId);
+      const by = await this.actor(tx, access);
+      // Durum değişikliği kasaya yansır: LIVE ürünü açar, LIVE'dan çıkış geri alır.
+      if (dto.status === 'LIVE' && l.status !== 'LIVE') {
+        touched = await this.goLive(tx, access.accountId, { ...l, itemId: dto.itemId !== undefined ? dto.itemId : l.itemId }, by, now);
+        await audit(tx, access, { action: 'network.launch_live', entityType: 'ProductLaunch', entityId: id, meta: { branches: touched.length } });
+      } else if (dto.status && dto.status !== 'LIVE' && l.status === 'LIVE') {
+        touched = await this.revertLive(tx, access.accountId, l);
+        await audit(tx, access, { action: 'network.launch_reverted', entityType: 'ProductLaunch', entityId: id, meta: { branches: touched.length } });
+      }
       await tx.productLaunch.update({
         where: { id },
         data: {
@@ -950,13 +981,124 @@ export class NetworkService {
           description: dto.description,
           itemId: dto.itemId,
           launchOn: dto.launchOn ? dayDate(dto.launchOn) : undefined,
-          status: dto.status,
+          status: dto.status === 'LIVE' ? undefined : dto.status,
           checklist: dto.checklist ? cleanChecklist(dto.checklist) : undefined,
+          autoLive: dto.autoLive,
         },
       });
       await audit(tx, access, { action: 'network.launch_saved', entityType: 'ProductLaunch', entityId: id, meta: { name: dto.name ?? l.name, status: dto.status ?? l.status } });
       return this.oneLaunch(tx, access, id);
     });
+    return res.then((r) => {
+      if (touched.length) this.events.publish(touched, { type: 'menu' });
+      return r;
+    });
+  }
+
+  /** Lansmanı hedef şubelerde kasada satışa açar. */
+  launchLive(access: Access, id: string, now = new Date()) {
+    return this.updateLaunch(access, id, { status: 'LIVE' }, now);
+  }
+
+  /** Satışa açmayı geri alır: kasa eski hâline döner, lansman planlanmışa iner ve kendiliğinden açılmaz. */
+  launchRevert(access: Access, id: string, now = new Date()) {
+    return this.updateLaunch(access, id, { status: 'PLANNED', autoLive: false }, now);
+  }
+
+  private async actor(tx: Tx, access: Access): Promise<string | null> {
+    const m = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } });
+    return m?.user.fullName ?? null;
+  }
+
+  /**
+   * Ürünü hedef şubelerde satışa açar: şubedeki kapalı satış durumu açılır,
+   * tükendi işareti kalkar. Ürün işletmede kapalıysa açılır, hedef dışındaki
+   * şubelerde ise kapalı tutulur (lansman yalnız hedefte başlar). Önceki
+   * durum `posBefore`'a yazılır; dokunulan şubeleri döner.
+   */
+  private async goLive(tx: Tx, accountId: string, l: { id: string; itemId: string | null; branches: { branchId: string }[] }, by: string | null, now: Date): Promise<string[]> {
+    if (!l.itemId) throw new BadRequestException('Kasada satışa açmak için lansmana kasa ürünü bağlayın.');
+    const item = await tx.posMenuItem.findUnique({ where: { id: l.itemId }, select: { id: true, businessId: true, active: true, archivedAt: true } });
+    if (!item || item.archivedAt) throw new BadRequestException('Bağlı kasa ürünü bulunamadı ya da arşivde.');
+    const all = await tx.branch.findMany({ where: { businessId: item.businessId, archivedAt: null }, select: { id: true } });
+    const wanted = new Set(l.branches.map((b) => b.branchId));
+    const targets = all.filter((b) => wanted.has(b.id)).map((b) => b.id);
+    if (!targets.length) throw new BadRequestException('Hedef şubelerden hiçbiri ürünün işletmesinde değil.');
+    const others = item.active ? [] : all.map((b) => b.id).filter((b) => !wanted.has(b));
+    const touched = [...targets, ...others];
+    const prices = await tx.posMenuItemPrice.findMany({ where: { itemId: item.id, branchId: { in: touched } }, select: { branchId: true, price: true, available: true, staffPoints: true } });
+    const outs = await tx.posStockOut.findMany({ where: { menuItemId: item.id, branchId: { in: targets } } });
+    const before: LaunchPosBefore = {
+      itemId: item.id,
+      itemActive: item.active,
+      touched,
+      prices: prices.map((p) => ({ branchId: p.branchId, price: p.price, available: p.available, staffPoints: p.staffPoints })),
+      stockOuts: outs.map((o) => ({ branchId: o.branchId, name: o.name, remaining: o.remaining, remainingMilli: o.remainingMilli, reason: o.reason, setByMembershipId: o.setByMembershipId, setByName: o.setByName })),
+    };
+    if (!item.active) await tx.posMenuItem.update({ where: { id: item.id }, data: { active: true } });
+    for (const branchId of others) {
+      await tx.posMenuItemPrice.upsert({
+        where: { itemId_branchId: { itemId: item.id, branchId } },
+        create: { accountId, itemId: item.id, branchId, price: null, available: false, updatedByName: by },
+        update: { available: false, updatedByName: by },
+      });
+    }
+    for (const branchId of targets) {
+      const row = prices.find((p) => p.branchId === branchId);
+      if (!row || row.available) continue;
+      if (row.price === null && row.staffPoints === null) await tx.posMenuItemPrice.deleteMany({ where: { itemId: item.id, branchId } });
+      else await tx.posMenuItemPrice.update({ where: { itemId_branchId: { itemId: item.id, branchId } }, data: { available: true, updatedByName: by } });
+    }
+    if (outs.length) await tx.posStockOut.deleteMany({ where: { id: { in: outs.map((o) => o.id) } } });
+    await tx.productLaunch.update({ where: { id: l.id }, data: { status: 'LIVE', liveAt: now, liveByName: by, posBefore: before as unknown as Prisma.InputJsonValue } });
+    return touched;
+  }
+
+  /** `goLive`'ın yaptığını geri alır (dokunulan şubelerin satış durumu, tükendi işaretleri, ürünün açıklığı). */
+  private async revertLive(tx: Tx, accountId: string, l: { id: string; posBefore: Prisma.JsonValue }): Promise<string[]> {
+    const before = l.posBefore as unknown as LaunchPosBefore | null;
+    if (before?.itemId) {
+      const item = await tx.posMenuItem.findUnique({ where: { id: before.itemId }, select: { id: true } });
+      if (item) {
+        await tx.posMenuItem.update({ where: { id: item.id }, data: { active: before.itemActive } });
+        await tx.posMenuItemPrice.deleteMany({ where: { itemId: item.id, branchId: { in: before.touched } } });
+        const live = new Set((await tx.branch.findMany({ where: { id: { in: before.touched } }, select: { id: true } })).map((b) => b.id));
+        const rows = before.prices.filter((p) => live.has(p.branchId));
+        if (rows.length) await tx.posMenuItemPrice.createMany({ data: rows.map((p) => ({ accountId, itemId: item.id, branchId: p.branchId, price: p.price, available: p.available, staffPoints: p.staffPoints })) });
+        const outs = before.stockOuts.filter((o) => live.has(o.branchId));
+        if (outs.length) await tx.posStockOut.createMany({ data: outs.map((o) => ({ accountId, menuItemId: item.id, ...o })), skipDuplicates: true });
+      }
+    }
+    await tx.productLaunch.update({ where: { id: l.id }, data: { liveAt: null, liveByName: null, posBefore: Prisma.DbNull } });
+    return before?.touched ?? [];
+  }
+
+  /** Lansman günü gelmiş, kendiliğinden açılacak lansmanları bütün hesaplarda satışa açar (zamanlayıcı). */
+  async openDueLaunches(now = new Date()): Promise<number> {
+    const rows = await this.db.run({}, (tx) => tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT product_launch_due_account_ids AS id FROM product_launch_due_account_ids()`));
+    let opened = 0;
+    for (const { id: accountId } of rows) {
+      const touched: string[] = [];
+      try {
+        opened += await this.db.run({ accountId }, async (tx) => {
+          const due = await tx.productLaunch.findMany({ where: { status: 'PLANNED', autoLive: true, itemId: { not: null }, launchOn: { lte: dayDate(todayIn(now)) } }, include: { branches: true } });
+          let n = 0;
+          for (const l of due) {
+            try {
+              touched.push(...(await this.goLive(tx, accountId, l, 'Lansman günü (kendiliğinden)', now)));
+              n += 1;
+            } catch {
+              // Açılamayan lansman (ürün arşivde, hedef başka işletmede) bir daha denenmesin.
+              await tx.productLaunch.update({ where: { id: l.id }, data: { autoLive: false } });
+            }
+          }
+          return n;
+        });
+      } finally {
+        if (touched.length) this.events.publish(touched, { type: 'menu' });
+      }
+    }
+    return opened;
   }
 
   addLaunchBranches(access: Access, id: string, t: TargetDto) {
@@ -995,5 +1137,45 @@ export class NetworkService {
       await audit(tx, access, { action: 'network.launch_check_set', entityType: 'ProductLaunch', entityId: id, meta: { branch: branch.name, item, done } });
       return this.oneLaunch(tx, access, id, now);
     });
+  }
+}
+
+/**
+ * Lansman gününde ürünü hedef şubelerde kasada satışa açar.
+ * `PRODUCT_LAUNCH_CHECK_INTERVAL_MINUTES` verilmezse kapalıdır (testler için).
+ */
+@Injectable()
+export class ProductLaunchScheduler implements OnApplicationBootstrap, OnApplicationShutdown {
+  private readonly logger = new Logger('ProductLaunches');
+  private timer?: NodeJS.Timeout;
+  private running = false;
+
+  constructor(private readonly network: NetworkService) {}
+
+  onApplicationBootstrap() {
+    const minutes = Number(process.env.PRODUCT_LAUNCH_CHECK_INTERVAL_MINUTES ?? 0);
+    if (!Number.isFinite(minutes) || minutes <= 0) return;
+    this.timer = setInterval(() => void this.tick(), minutes * 60_000);
+    this.timer.unref();
+    setTimeout(() => void this.tick(), 30_000).unref();
+  }
+
+  onApplicationShutdown() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  async tick(now = new Date()) {
+    if (this.running) return 0;
+    this.running = true;
+    try {
+      const opened = await this.network.openDueLaunches(now);
+      if (opened) this.logger.log(`${opened} ürün lansmanı kasada satışa açıldı.`);
+      return opened;
+    } catch (e) {
+      this.logger.error(`Lansman kontrolü çalışmadı: ${(e as Error).message}`);
+      return 0;
+    } finally {
+      this.running = false;
+    }
   }
 }
