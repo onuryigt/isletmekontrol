@@ -153,7 +153,7 @@ function ShiftBlock({ shift, tone, onClick }: { shift: Shift; tone: 'plain' | 'w
 /** Görünüm adres çubuğunda (`?gorunum=ay|gun&tarih=`); ay ve gün görünümü ShiftCalendarViews'da. */
 export function ShiftPlanPage() {
   const plan = usePlanView();
-  return plan.view === 'hafta' ? <ShiftWeekPlan plan={plan} /> : <ShiftCalendarPage plan={plan} />;
+  return plan.view === 'hafta' ? <ShiftWeekPlan plan={plan} /> : <ShiftCalendarPage plan={plan} ShiftDialog={ShiftDialog} />;
 }
 
 function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
