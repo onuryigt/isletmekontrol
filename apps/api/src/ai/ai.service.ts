@@ -26,8 +26,9 @@ import { dayIn } from '../workforce/dates';
 import { ShiftSuggestService } from '../workforce/shift-suggest.service';
 import { AiFeatureKey, balanceOf, ensureMonthlyGrant, estimateUnits, FEATURE_LABEL, KIND_LABEL, memberUsage, releaseCall, reserveCall, settleCall, walletLock } from './ai-ledger';
 import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
+import { analysisTool, conversationScope, savedScope } from './conversation-scope';
 import { TOPIC_LABEL, TOPICS, topicOf } from './topics';
-import { CATEGORY_LABEL, greetingFor, matchTool, TOOL_CATALOG, toolMeta, toolQuery } from './catalog';
+import { CATEGORY_LABEL, greetingFor, matchTool, suggestedQuestions, TOOL_CATALOG, toolMeta, toolQuery } from './catalog';
 import { AnswerSource, applyCitations, CITATION_HINT, Grounding, groundingOf, numberSources } from './citations';
 import { canOpenRecord, RecordKind } from './record-links';
 import { completionCredits } from './credits';
@@ -413,7 +414,7 @@ export class AiService {
       const archived = q.archived === '1';
       const base: Prisma.AiConversationWhereInput = {
         membershipId: access.membershipId,
-        ...(term ? { OR: [{ title: { contains: term, mode: 'insensitive' as const } }, { id: { in: await this.conversationsMatching(tx, access.membershipId, term) } }] } : {}),
+        ...(term ? { OR: [{ title: { contains: term, mode: 'insensitive' as const } }, { id: { in: await this.conversationsMatching(tx, access, term) } }] } : {}),
       };
       const rows = await tx.aiConversation.findMany({
         where: { ...base, archivedAt: archived ? { not: null } : null, ...(q.topic ? { topic: q.topic } : {}) },
@@ -443,11 +444,13 @@ export class AiService {
     });
   }
 
-  private async conversationsMatching(tx: Tx, membershipId: string, term: string): Promise<string[]> {
+  private async conversationsMatching(tx: Tx, access: Access, term: string): Promise<string[]> {
+    const membershipId = access.membershipId;
     const mine = await tx.aiConversation.findMany({ where: { membershipId }, select: { id: true } });
     if (!mine.length) return [];
     const hits = await tx.aiMessage.findMany({
-      where: { conversationId: { in: mine.map((m) => m.id) }, content: { contains: term, mode: 'insensitive' } },
+      where: { conversationId: { in: mine.map((m) => m.id) }, content: { contains: term, mode: 'insensitive' },
+        OR: [{ role: 'USER' }, { data: { path: ['scope'], equals: conversationScope(access) } }] },
       select: { conversationId: true },
       distinct: ['conversationId'],
       take: 200,
@@ -466,7 +469,15 @@ export class AiService {
     return this.db.run(access, async (tx) => {
       const c = await this.ownConversation(tx, access, id);
       const messages = await tx.aiMessage.findMany({ where: { conversationId: id }, orderBy: { createdAt: 'asc' } });
-      return { id: c.id, title: c.title, model: c.model, topic: c.topic, archivedAt: c.archivedAt, creditsUsed: c.creditsUsed, lastMessageAt: c.lastMessageAt, messages: messages.map((m) => withOpenableSources(access, messageView(m))) };
+      const scope = conversationScope(access);
+      const visible = messages.map(m => {
+        const previous = savedScope(m.data);
+        if (m.role === 'ASSISTANT' && previous && previous !== scope) {
+          return messageView({ ...m, content: 'Erişim kapsamınız değişti. Güncel veriler için soruyu tekrar sorun.', data: null, sources: [] });
+        }
+        return withOpenableSources(access, messageView(m));
+      });
+      return { id: c.id, title: c.title, model: c.model, topic: c.topic, archivedAt: c.archivedAt, creditsUsed: c.creditsUsed, lastMessageAt: c.lastMessageAt, messages: visible };
     });
   }
 
@@ -554,6 +565,7 @@ export class AiService {
     if (!settings.assistantEnabled) throw featureOff('Asistan yapay zekâ ayarlarında kapalı.');
     if (dto.tool && !toolMeta(dto.tool)) throw new BadRequestException('Hazır soru bulunamadı.');
     if (dto.conversationId) await this.db.run(access, (tx) => this.ownConversation(tx, access, dto.conversationId!));
+    const scope = conversationScope(access);
     const attachment = dto.attachment ? { name: dto.attachment.name, text: dto.attachment.text.slice(0, DOCUMENT_LIMIT) } : null;
     const toolKey = dto.tool ?? matchTool(dto.text);
     // k5-kapanis (78): tek kayıt aracının arama metni (fiş/belge numarası ya da cari adı).
@@ -565,7 +577,14 @@ export class AiService {
     if (toolKey && !attachment) {
       // Kural tabanlı yanıt: sağlayıcı gerekmez, kredi harcamaz.
       const r = await this.tools.run(toolKey, access, now, toolInput);
-      reply = { content: r.text, sources: r.sources, data: { ...(r.table ? { table: r.table } : {}), grounding: r.denied ? 'none' : 'data', asOf: now.toISOString() }, intent: toolKey, model: null, credits: 0 };
+      const suggestions = r.denied ? [] : suggestedQuestions(toolKey, this.tools.presets(access), r.followUps);
+      reply = {
+        content: r.text, sources: r.sources, intent: toolKey, model: null, credits: 0,
+        data: {
+          ...(r.table ? { table: r.table } : {}), ...(suggestions.length ? { suggestions } : {}),
+          grounding: r.denied ? 'none' : 'data', asOf: now.toISOString(),
+        },
+      };
     } else if (!own && !this.provider.available) {
       reply = { content: this.helpText(access, !!attachment), sources: [], data: { suggestions: this.tools.presets(access).slice(0, 6).map((t) => ({ key: t.key, question: t.question })), grounding: 'none' }, intent: 'help', model: null, credits: 0 };
     } else {
@@ -573,13 +592,16 @@ export class AiService {
       if (!attachment && !settings.freeTextEnabled) throw featureOff('Serbest soru yapay zekâ ayarlarında kapalı. Hazır soruları kullanabilirsiniz.');
       // Kendi anahtarıyla kredi ve kişi sınırı denetlenmez; ücreti sağlayıcı alır.
       const model = own ? own.client.models()[0]! : this.resolveModel(dto.model, orderFor(settings, 'ASSISTANT'), 'ASSISTANT');
-      const context = toolKey ? await this.tools.run(toolKey, access, now, toolInput) : null;
+      const history = dto.conversationId
+        ? (await this.db.run(access, (tx) => tx.aiMessage.findMany({ where: { conversationId: dto.conversationId }, orderBy: { createdAt: 'desc' }, take: HISTORY })))
+          .filter(m => savedScope(m.data) === scope).reverse()
+        : [];
+      const followUp = !toolKey && !attachment ? analysisTool(dto.text, history.at(-1)?.intent) : null;
+      const selected = toolKey ?? followUp;
+      const context = selected ? await this.tools.run(selected, access, now, toolInput) : null;
       // u-ai: kaynaklar numaralanır; model dayandığı yeri [K1] biçiminde gösterir.
       const usable = context && !context.denied ? context : null;
       const numbered = numberSources([...(usable ? usable.sources : []), ...(attachment ? [{ label: `Eklenen belge: ${attachment.name}`, path: '' }] : [])]);
-      const history = dto.conversationId
-        ? (await this.db.run(access, (tx) => tx.aiMessage.findMany({ where: { conversationId: dto.conversationId }, orderBy: { createdAt: 'desc' }, take: HISTORY }))).reverse()
-        : [];
       const input = {
         model: model.key,
         system: SYSTEM_PROMPT + EFFORT[dto.effort ?? 'medium'].hint + (numbered.list.length ? CITATION_HINT : ''),
@@ -587,7 +609,7 @@ export class AiService {
         effort: dto.effort ?? 'medium',
         messages: [...history.map((m) => ({ role: m.role === 'USER' ? ('user' as const) : ('assistant' as const), content: m.content })), { role: 'user' as const, content: dto.text }],
         document: attachment,
-        context: usable || numbered.list.length ? { ...(usable ? { tool: usable.tool, text: usable.text, table: usable.table ?? null, data: usable.data ?? null } : {}), kaynaklar: numbered.list } : null,
+        context: usable || numbered.list.length ? { ...(usable ? { tool: usable.tool, text: usable.text, table: usable.table ?? null, data: followUp ? null : usable.data ?? null } : {}), kaynaklar: numbered.list } : null,
       };
       // Platform yolunda kredi sağlayıcıya gitmeden ayrılır; hata ve zaman aşımında geri bırakılır.
       const feature: AiFeatureKey = attachment ? 'DOCUMENT' : 'ASSISTANT';
@@ -636,7 +658,7 @@ export class AiService {
         });
       }
       const userMsg = await tx.aiMessage.create({
-        data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: dto.text, attachmentName: attachment?.name ?? null, createdAt: now },
+        data: { accountId: access.accountId, conversationId: conv.id, role: 'USER', content: dto.text, data: { scope }, attachmentName: attachment?.name ?? null, createdAt: now },
       });
       const answer = await tx.aiMessage.create({
         data: {
@@ -645,7 +667,7 @@ export class AiService {
           role: 'ASSISTANT',
           content: reply.content,
           sources: reply.sources as unknown as Prisma.InputJsonValue,
-          data: reply.data === null ? Prisma.JsonNull : (reply.data as Prisma.InputJsonValue),
+          data: { ...(reply.data as Prisma.InputJsonObject), scope },
           intent: reply.intent,
           model: reply.model,
           credits: spent,

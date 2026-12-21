@@ -32,6 +32,7 @@ import { audit } from '../audit/audit';
 import { hashPassword, verifyPassword } from '../auth/password';
 import { PAYMENT_PROVIDER, PaymentProvider } from '../billing/payment-provider';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { BRIEF_KIND } from '../notifications/assistant-brief';
 import { NotificationsService } from '../notifications/notifications.service';
 import { accountPersonnelExport, ownPersonnelFile } from '../personnel/personnel-export';
 import { PersonnelFileStorage } from '../personnel/personnel-file-storage';
@@ -202,6 +203,9 @@ export class PrivacyService {
                 mutedInApp: true,
                 mutedPush: true,
                 emailOn: true,
+                assistantBriefHour: true,
+                assistantBriefRisksOnly: true,
+                assistantBriefNextAt: true,
                 quietEnabled: true,
                 quietStart: true,
                 quietEnd: true,
@@ -292,7 +296,8 @@ export class PrivacyService {
             leaveBalanceAdjustments: leaveAdjustments,
             weeklyOffDays,
             shiftRequests: shiftRequests.map(({ branch, requesterId, ...r }) => ({ ...r, branch: branch.name, mine: requesterId === mid })),
-            notifications,
+            // Kişisel dışa aktarma üyelik kapandıktan sonra da açıktır. Şube cirosunu taşıma.
+            notifications: notifications.map(n => n.kind === BRIEF_KIND ? { ...n, title: BRIEF_KIND, body: null } : n),
             announcements,
             payRates,
             notificationPreferences,

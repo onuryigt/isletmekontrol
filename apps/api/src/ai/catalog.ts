@@ -29,6 +29,8 @@ export interface ToolMeta {
   match: string[][];
   /** Panelde öne çıkarılan dört sorudan biri mi? */
   featured?: boolean;
+  /** Birden fazla grubu birleştiren özetler kısıtlı MCP bağlantılarında sunulmaz. */
+  combined?: boolean;
   /**
    * k5-kapanis (78): tek kayıt arayan araç bir arama metni ister (`q`).
    * `id`: metinde rakam içeren bir numara geçmeli (fiş, belge numarası);
@@ -40,34 +42,80 @@ export interface ToolMeta {
 
 export const TOOL_CATALOG: ToolMeta[] = [
   {
+    key: 'daily_priorities',
+    question: 'Bugün neye öncelik vermeliyim?',
+    description: 'Yetkili olduğunuz alanlarda iş günü cirosu, kritik stok, eksik personel, gecikmiş faturalar ve bekleyen kararlar.',
+    category: 'OPERATIONS',
+    match: [['gunluk ozet'], ['gunun ozet'], ['bugun', 'ozet'], ['bugun', 'oncelik'], ['bugun', 'yapmali'], ['bugun', 'dikkat'], ['oncelikler'], ['neye odaklan'], ['isletme', 'ne durumda'], ['gunluk durum']],
+    featured: true,
+    combined: true,
+  },
+  {
+    key: 'setup_status',
+    question: 'İşletme kurulumunda neler eksik?',
+    description: 'Hesap sihirbazı ve yönetebildiğiniz şubelerde deneme satışı için zorunlu kurulum adımları.',
+    category: 'OPERATIONS',
+    match: [['kurulum', 'eksik'], ['kurulum', 'kontrol'], ['kurulum', 'durum'], ['kurulum', 'kaldi'], ['kurulum', 'tamam'], ['satis', 'hazir'], ['kasa', 'hazir'], ['isletme', 'eksik'], ['deneme', 'hazir'], ['nasil kurarim'], ['nereden basla']],
+    featured: true,
+    combined: true,
+  },
+  {
+    key: 'revenue_today',
+    question: 'Bugünkü ciro ne kadar?',
+    description: 'Şube iş günü bazında net ciro, iadeler, fiş sayısı ve geçen haftanın aynı saatine göre fark.',
+    category: 'SALES',
+    match: [['bugun', 'ciro'], ['bugun', 'satis'], ['bugun', 'hasilat'], ['bugun', 'ne kadar satt'], ['sube', 'ciro'], ['sube', 'karsilastir'], ['hangi sube', 'satti'], ['ciro ne kadar'], ['gunluk ciro'], ['bugun', 'kac fis']],
+    featured: true,
+  },
+  {
+    key: 'top_products_today',
+    question: 'Bugün en çok hangi ürünler satıldı?',
+    description: 'Bugün iade ve ikramlar düşüldükten sonra net satış miktarı en yüksek ürünler ve ciroları.',
+    category: 'SALES',
+    match: [['en cok', 'sat'], ['en iyi', 'sat'], ['cok satan'], ['populer urun'], ['bugun', 'hangi urun'], ['urun', 'siralama']],
+    featured: true,
+  },
+  {
+    key: 'payments_today',
+    question: 'Bugünkü ödemeler ve indirimler nasıl dağılıyor?',
+    description: 'Bugünün tamamlanmış fişlerinde ödeme yöntemlerine göre iade sonrası tutarlar ve satış indirimleri.',
+    category: 'SALES',
+    match: [['bugun', 'odeme'], ['bugun', 'indirim'], ['bugun', 'nakit'], ['bugun', 'kartla'], ['nakit', 'kart'], ['odeme dagilim'], ['odeme yontem', 'dagil']],
+  },
+  {
+    key: 'covers_today',
+    question: 'Bugün kaç misafir ağırladık?',
+    description: 'Bugün kişi sayısı girilmiş satışlarda toplam kuver ve kişi başına satış tutarı, şubelere göre dağılım.',
+    category: 'SALES',
+    match: [['bugun', 'misafir'], ['bugun', 'kuver'], ['bugun', 'musteri geldi'], ['kac kisi agirla'], ['kisi basi', 'harca'], ['kisi basi', 'ciro']],
+  },
+  {
     key: 'late_today',
     question: 'Bugün kim geç kaldı?',
     description: 'Bugünün vardiyalarında geç kalan, henüz gelmeyen ve gelmeyen kişiler (şube, gecikme dakikası).',
     category: 'STAFF',
     match: [['gec', 'kal'], ['gecik'], ['gelmeyen'], ['gelmedi']],
-    featured: true,
   },
   {
     key: 'working_now',
     question: 'Şu an kim çalışıyor?',
     description: 'Şu an içeride olan, molada olan ve vardiyası olduğu halde gelmeyen kişiler.',
     category: 'STAFF',
-    match: [['su an', 'calis'], ['iceride'], ['kim', 'calisiyor'], ['molada']],
+    match: [['su an', 'calis'], ['iceride'], ['kim', 'calisiyor'], ['molada'], ['bugun', 'kim', 'iste'], ['su an', 'ekip'], ['su an', 'personel'], ['bugun', 'kim', 'calis']],
   },
   {
     key: 'revenue_yesterday',
     question: 'Dünkü ciro ne kadar?',
     description: 'Dünün net cirosu, fiş sayısı ve ortalama sepet; önceki gün ve geçen haftanın aynı günüyle karşılaştırma, şube kırılımı.',
     category: 'SALES',
-    match: [['dun', 'ciro'], ['dun', 'satis'], ['dunku']],
-    featured: true,
+    match: [['dun', 'ciro'], ['dun', 'satis'], ['dun', 'hasilat']],
   },
   {
     key: 'revenue_week',
     question: 'Bu haftanın cirosu geçen haftaya göre nasıl?',
     description: 'Bu haftanın bugüne kadarki net cirosu ile geçen haftanın aynı dönemi, şube kırılımı ve değişim yüzdesi.',
     category: 'SALES',
-    match: [['hafta', 'ciro'], ['hafta', 'satis'], ['gecen hafta']],
+    match: [['hafta', 'ciro'], ['hafta', 'satis']],
   },
   {
     key: 'pending_approvals',
@@ -75,15 +123,13 @@ export const TOOL_CATALOG: ToolMeta[] = [
     description: 'Karar verebileceğiniz bekleyen onaylar: izin, vardiya talebi, açık vardiya başvurusu, fazla mesai, mesai düzeltmesi, gün içi talepler.',
     category: 'OPERATIONS',
     match: [['onay'], ['bekleyen']],
-    featured: true,
   },
   {
     key: 'critical_stock',
     question: 'Kritik seviyedeki stoklar hangileri?',
     description: 'Kritik seviyenin altına düşen stok ürünleri (şube, kalan miktar, kritik seviye).',
     category: 'OPERATIONS',
-    match: [['kritik'], ['stok'], ['azalan'], ['biten']],
-    featured: true,
+    match: [['kritik'], ['stok'], ['azalan'], ['biten'], ['tukenmek'], ['biten urun'], ['bitmek uzere']],
   },
   {
     key: 'week_hours',
@@ -146,7 +192,7 @@ export const TOOL_CATALOG: ToolMeta[] = [
     question: 'Vadesi geçen faturalar ne kadar?',
     description: 'Vadesi geçen ve yaklaşan tedarikçi borçları ile müşteri alacakları, onay bekleyen belge sayısı.',
     category: 'FINANCE',
-    match: [['vade'], ['fatura'], ['borc'], ['alacak']],
+    match: [['vade'], ['fatura'], ['borc'], ['alacak'], ['gecik', 'tahsilat'], ['gecik', 'odeme']],
   },
   {
     key: 'find_sale',
@@ -210,6 +256,28 @@ export function toolQuery(key: string, text: string): string {
     .slice(0, 80);
 }
 
+const FOLLOW_UPS: Record<string, string[]> = {
+  setup_status: ['daily_priorities', 'working_now', 'critical_stock'],
+  revenue_today: ['top_products_today', 'payments_today', 'covers_today'],
+  payments_today: ['revenue_today', 'covers_today', 'top_products_today'],
+  covers_today: ['top_products_today', 'revenue_today'],
+  top_products_today: ['critical_stock', 'revenue_today', 'payments_today'],
+  critical_stock: ['top_products_today', 'overdue_tasks'],
+  working_now: ['late_today', 'tomorrow_shifts', 'staffing_gaps'],
+  overdue_invoices: ['expenses_month', 'revenue_today'],
+  expenses_month: ['overdue_invoices', 'revenue_week'],
+  revenue_yesterday: ['revenue_today', 'revenue_week'],
+  revenue_week: ['revenue_today', 'revenue_yesterday'],
+};
+
+/** Preserve priority order without suggesting a disabled module or a tool
+ * requiring user-provided record identifiers. */
+export function suggestedQuestions(key: string, presets: ToolMeta[], ranked?: string[]) {
+  const visible = new Map(presets.filter(t => !t.input).map(t => [t.key, t.question]));
+  return (ranked ?? FOLLOW_UPS[key] ?? []).filter(k => visible.has(k) && k !== key)
+    .slice(0, 3).map(k => ({ key: k, question: visible.get(k)! }));
+}
+
 export const TOOL_KEYS = TOOL_CATALOG.map((t) => t.key);
 const BY_KEY = new Map(TOOL_CATALOG.map((t) => [t.key, t]));
 
@@ -244,8 +312,11 @@ export function matchTool(text: string): string | null {
   const n = normalizeTr(text);
   if (!n) return null;
   for (const t of TOOL_CATALOG) if (normalizeTr(t.question) === n) return t.key;
+  // Sabit bir iş gününe bakan araç, farklı dönem için yanlış rakam vermesin.
+  const otherPeriod = /\b(dun\w*|yarin\w*|hafta\w*|aylik|gecen ay|bu ay|gecen yil|bu yil|son \d+|\d{1,2} \d{1,2} \d{2,4})\b/.test(n);
   let best: { key: string; score: number } | null = null;
   for (const t of TOOL_CATALOG) {
+    if (otherPeriod && (t.key === 'daily_priorities' || (t.category === 'SALES' && t.key.endsWith('_today')))) continue;
     // k5-kapanis (78): tek kayıt aracı ancak metinde numara/ad varsa eşleşir; varsa daha özgüldür.
     if (t.input && !toolQuery(t.key, text)) continue;
     for (const group of t.match) {
