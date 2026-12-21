@@ -560,10 +560,11 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   const needsFile = answer?.role === 'ASSISTANT' && question?.role === 'USER' && !attachment && !invoiceFile &&
     !!(question.attachmentName || answer.attachmentName || answer.intent === 'invoice_draft' || answer.intent === 'document');
   const duplicateWithoutFile = needsFile && text.trim() === question?.content.trim();
-  // Sağlayıcısız hesaplarda metinden hazır soru eşleştirmesi çalışır.
-  const presetOnly = o.providerAvailable && !canFree && !attachment;
-  const inputTool = repeatTool ?? (presetOnly ? o.presets.find(p => p.question.trim() === text.trim())?.key : undefined);
-  const cannotSubmit = duplicateWithoutFile || (presetOnly && !inputTool) || (!!attachment && !canDoc);
+  // Fiş numarası ve cari adı gibi hazır düğmesi olmayan metinleri de sunucu
+  // ücretsiz eşleştirebilir. Serbest soru yetkisini yalnız sunucu değerlendirir.
+  const inputTool = repeatTool ?? (!attachment && !editing ? o.presets.find(p => p.question.trim() === text.trim())?.key : undefined);
+  const cannotSubmit = duplicateWithoutFile || (!!attachment && !canDoc);
+  const canReattach = answer?.intent === 'invoice_draft' ? canInvoice : canDoc;
 
   const send = (body: { text: string; tool?: string }, fromInput = false) => {
     if (disabled || composingInvoice || (fromInput && cannotSubmit)) return;
@@ -572,8 +573,8 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     ask.mutate({ fromInput, body: {
       ...body,
       ...(conversationId ? { conversationId } : {}),
-      ...(!body.tool && model !== 'auto' ? { model } : {}),
-      ...(!body.tool && effort !== 'medium' ? { effort } : {}),
+      ...(!body.tool && (canFree || attachment) && model !== 'auto' ? { model } : {}),
+      ...(!body.tool && (canFree || attachment) && effort !== 'medium' ? { effort } : {}),
       ...(!body.tool && attachment ? { attachment } : {}),
     } });
   };
@@ -707,12 +708,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
         <>
           <Stack spacing={1.5} useFlexGap sx={{ flex: 1, minHeight: compact ? 0 : 280, overflowY: 'auto', overflowX: 'hidden',
             overscrollBehavior: compact ? 'contain' : 'auto', '& > *': { flexShrink: 0 } }}>
-            {conversationId && !messages.length && conversation.isFetching ? (
-              <Loading rows={2} />
-            ) : messages.length === 0 ? (
-              <AssistantStart overview={o} name={firstName} disabled={disabled || composingInvoice}
-                onAsk={(p) => send({ text: p.question, tool: p.key })} />
-            ) : (
+            {!!messages.length && (
               <Stack spacing={1.5} aria-live="polite">
                 {messages.map((m) => (
                   <MessageBubble
@@ -731,7 +727,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
             )}
             {last && !supportView && !conversation.error && (
               <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-                {canFree && !invoiceFile && !attachment && !text && !listening && (
+                {!invoiceFile && !attachment && !text && !listening && (
                   <Button startIcon={<EditIcon />} disabled={disabled} sx={{ minHeight: 44 }} onClick={() => {
                     setText(last.question.content);
                     setEditingId(last.question.id);
@@ -741,9 +737,11 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
                 <CompareAnswers key={last.answer.id} messages={messages} models={o.models} />
               </Stack>
             )}
-            <Box sx={{ order: messages.length ? 0 : -1 }}>
-              <AssistantActions compact={compact} enabled={o.features.assistant} />
-            </Box>
+            <AssistantActions compact={compact} enabled={o.features.assistant} />
+            {!messages.length && (conversationId && conversation.isFetching ? <Loading rows={2} /> : (
+              <AssistantStart overview={o} name={firstName} disabled={disabled || composingInvoice}
+                onAsk={(p) => send({ text: p.question, tool: p.key })} />
+            ))}
             {ask.isPending && <Typography variant="body2" role="status">{translate('Hazırlanıyor…')}</Typography>}
 
             <ErrorAlert error={ask.error ?? conversation.error ?? rate.error} />
@@ -842,13 +840,16 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
             {needsFile && !supportView && !conversation.error && (
               <Typography variant="caption" display="block" role="status" sx={{ mb: 1 }}
                 color={duplicateWithoutFile ? 'warning.main' : 'text.secondary'}>
-                {translate('Bu soruyu tekrar sormak için belgeyi yeniden ekleyin.')}
+                {canReattach ? translate('Bu soruyu tekrar sormak için belgeyi yeniden ekleyin.')
+                  : translate('Bu belgeli soru mevcut izinlerle tekrarlanamıyor. Başka bir soru yazabilirsiniz.')}
               </Typography>
             )}
             {editing && text && !composingInvoice && (
               <Stack direction="row" alignItems="center" sx={{ mb: 1, gap: 1 }}>
                 <Typography variant="caption" role="status" color="text.secondary" sx={{ flex: 1 }}>
-                  {repeatTool ? translate('Hazır sorular kredi harcamaz.') : translate('Önceki yanıt korunur. Tekrar göndermek kredi harcayabilir.')}
+                  {inputTool ? translate('Hazır sorular kredi harcamaz.') : !canFree && !attachment
+                    ? translate('Soru ücretsiz eşleştirme için kontrol edilir.')
+                    : translate('Önceki yanıt korunur. Tekrar göndermek kredi harcayabilir.')}
                 </Typography>
                 <Button sx={{ minHeight: 44 }} disabled={busy} onClick={() => { setEditingId(null); setText(''); }}>
                   {translate('Vazgeç')}
