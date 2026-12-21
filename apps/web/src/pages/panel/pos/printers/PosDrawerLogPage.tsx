@@ -11,7 +11,7 @@ function LogView({ branchId }: BranchProps) {
   const s = q.data?.summary;
   return <>
     <ErrorAlert error={q.error} />
-    {s && <Section title={'Satışsız açılış · ' + s.noSaleOpened}>
+    {s && <Section title={'Satışsız açılış · ' + s.noSaleOpened} tour="g-cekmece-kaydi-liste">
       <strong>{s.total} istek · {s.opened} açılış · {s.failed} hata</strong>
       <GridList columns={['Tarih', 'Terminal', 'Personel', 'Neden', 'Not', 'Sonuç']} rows={q.data!.items.map(i => [date(i.at), i.terminalName, i.staffName, reasons[i.reason], i.note, i.error || (i.status === 'OK' ? 'Açıldı' : i.status)])} />
     </Section>}
