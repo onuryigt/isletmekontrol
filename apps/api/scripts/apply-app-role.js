@@ -135,6 +135,8 @@ async function applyAppRole(databaseUrl, role) {
       // Muhasebe aktarımı: zamanlayıcı yalnız otomatik aktarımı açık hesapları görür; günlük ve aktarım kaydı silinmez.
       `GRANT EXECUTE ON FUNCTION pos_accounting_due_accounts() TO ${r}`,
       `REVOKE DELETE, TRUNCATE ON TABLE "pos_accounting_runs", "pos_accounting_transfers" FROM ${r}`,
+      // Müşteri uygulaması: zamanlayıcı yalnız kuyrukta kampanyası, etkin otomatik kuralı ya da süresi dolmuş hediye kodu olan hesapları görür.
+      `GRANT EXECUTE ON FUNCTION mobile_due_accounts() TO ${r}`,
     ];
     for (const sql of statements) await db.$executeRawUnsafe(sql);
   } finally {

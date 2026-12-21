@@ -4,6 +4,7 @@ import request from 'supertest';
 
 import { MemorySmsSender } from '../src/phone/sms';
 import { MOBILE_PUSH_SENDER, MemoryPushSender } from '../src/mobile-app/web-push';
+import { MobileClock } from '../src/mobile-app/mobile-clock';
 import { as, createTestApp, signup, SignedUp } from './helpers';
 
 jest.setTimeout(120_000);
@@ -125,9 +126,13 @@ describe('Müşteri uygulaması', () => {
     const count = (await admin().get('/mobile-admin/audience').query({ businessId: a.businessId, audience: 'MIN_BALANCE', audienceValue: 40_000 }).expect(200)).body;
     expect(count).toEqual({ members: 1, withDevice: 1 });
     const c = (await admin().post('/mobile-admin/campaigns').send({ businessId: a.businessId, title: 'Size özel', body: 'Puanınız tatlıya yetiyor', audience: 'MIN_BALANCE', audienceValue: 40_000 }).expect(201)).body;
-    const sent = (await admin().post(`/mobile-admin/campaigns/${c.id}/send`).send({ businessId: a.businessId }).expect(200)).body;
-    expect(sent).toEqual(expect.objectContaining({ status: 'SENT', targeted: 1, delivered: 1, failed: 0 }));
+    // Gönderim kuyruğa alınır; zamanlayıcı parça parça gönderir (istek içinde üye sınırı yok).
+    const queued = (await admin().post(`/mobile-admin/campaigns/${c.id}/send`).send({ businessId: a.businessId }).expect(200)).body;
+    expect(queued).toEqual(expect.objectContaining({ status: 'QUEUED', targeted: 0 }));
     await admin().post(`/mobile-admin/campaigns/${c.id}/send`).send({ businessId: a.businessId }).expect(409);
+    await app.get(MobileClock).tick();
+    const sent = (await admin().get('/mobile-admin').query({ businessId: a.businessId }).expect(200)).body.campaigns.find((x: { id: string }) => x.id === c.id);
+    expect(sent).toEqual(expect.objectContaining({ status: 'SENT', targeted: 1, delivered: 1, failed: 0 }));
     const payload = JSON.parse(push.sent.at(-1)!.payload);
     await pub().post('/mobile-app/push/opened').send({ token: payload.open }).expect(200);
     await pub().post('/mobile-app/push/opened').send({ token: payload.open.slice(0, -2) + 'aa' }).expect(400);
@@ -139,6 +144,7 @@ describe('Müşteri uygulaması', () => {
     // Biten abonelik kapatıldı: ikinci kampanyada tek cihaz.
     const c2 = (await admin().post('/mobile-admin/campaigns').send({ businessId: a.businessId, title: 'İkinci', body: 'Metin', audience: 'MIN_BALANCE', audienceValue: 40_000 }).expect(201)).body;
     await admin().post(`/mobile-admin/campaigns/${c2.id}/send`).send({ businessId: a.businessId }).expect(200);
+    await app.get(MobileClock).tick();
     const log2 = (await admin().get('/mobile-admin/deliveries').query({ businessId: a.businessId, campaignId: c2.id }).expect(200)).body.items;
     expect(log2[0].devices).toBe(1);
   });

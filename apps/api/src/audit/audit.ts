@@ -762,6 +762,11 @@ export const AUDIT_ACTIONS = {
   'mobile.campaign_sent': 'Bildirim kampanyası gönderildi',
   'mobile.payment_refunded': 'Uygulama ödemesi iade edildi',
   'mobile.payment_cancelled': 'Uygulama ödemesi iptal edildi',
+  'mobile.gift_product_saved': 'Uygulama hediye ürünü kaydedildi',
+  'mobile.gift_product_deleted': 'Uygulama hediye ürünü kaldırıldı',
+  'mobile.gift_redeemed': 'Uygulama hediye kodu teslim edildi',
+  'mobile.rating_replied': 'Uygulama değerlendirmesine yanıt verildi',
+  'mobile.auto_rule_saved': 'Otomatik bildirim kuralı kaydedildi',
   // Kapanış turu (k-egitim): eğitim modülü ve prim paylaşımı
   'training.course_created': 'Eğitim kursu oluşturuldu',
   'training.course_updated': 'Eğitim kursu değişti',

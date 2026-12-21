@@ -11,8 +11,9 @@ import { Alert, BottomNavigation, BottomNavigationAction, Box, Button, Checkbox,
 import CardGiftcardIcon from '@mui/icons-material/CardGiftcard';
 import CloseIcon from '@mui/icons-material/Close';
 import HistoryIcon from '@mui/icons-material/History';
-import LocalOfferIcon from '@mui/icons-material/LocalOffer';
 import LoyaltyIcon from '@mui/icons-material/Loyalty';
+import RestaurantMenuIcon from '@mui/icons-material/RestaurantMenu';
+import StorefrontIcon from '@mui/icons-material/Storefront';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -24,6 +25,7 @@ import { SectionCard } from '../../components/ui';
 import { kurusOf } from '../../lib/finance';
 import { fmtDateTime, fmtMoney } from '../../lib/format';
 import { useSession } from '../../lib/session';
+import { BadgesCard, BranchesSection, CatalogSection, OrderSection, ProfileCard, RateBox, SuggestionsCard, useExtras } from './MemberAppExtras';
 
 interface Content { id: string; title: string; body: string | null; imageUrl: string | null; frames: { imageUrl: string; caption?: string | null }[]; linkUrl: string | null; updatedAt: string }
 interface Home {
@@ -276,9 +278,13 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
   const init = { account: false, headers: { 'x-member-session': session } };
   const [tab, setTab] = useState(0);
   const me = useQuery({ queryKey: ['uye-me', token, session], retry: false, queryFn: () => api.get<Me>('/mobile-app/me', init) });
+  const extras = useExtras(session);
+  const x = extras.data;
+  const visitRatings = new Map((x?.ratings ?? []).filter((r) => r.kind === 'VISIT').map((r) => [r.refId, r]));
+  const rateSince = Date.now() - (x?.rateWindowDays ?? 14) * 86_400_000;
   const status = (me.error as { status?: number } | null)?.status;
   useEffect(() => { if (status === 401) onExpired(); }, [status, onExpired]);
-  const refresh = () => void qc.invalidateQueries({ queryKey: ['uye-me'] });
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ['uye-me'] }); void qc.invalidateQueries({ queryKey: ['uye-extras'] }); };
   if (me.isPending) return <Loading />;
   if (!me.data) return <ErrorAlert error={me.error} />;
   const d = me.data;
@@ -300,13 +306,23 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
               <Typography variant="caption" color="text.secondary">Kasada bu kodu gösterin.</Typography>
             </Stack>
           </SectionCard>
+          {x && <BadgesCard extras={x} />}
+          {x && <SuggestionsCard extras={x} />}
+          <Campaigns home={home} />
           <SectionCard title="Bildirimler"><PushToggle session={session} publicKey={home.pushPublicKey} devices={d.devices} /></SectionCard>
           <PayCard session={session} onDone={refresh} fake={home.payments === 'FAKE'} />
+          {x && <ProfileCard session={session} extras={x} />}
           <Button onClick={() => { void api.post('/mobile-app/logout', {}, init).finally(onExpired); }}>Çıkış yap</Button>
         </Stack>
       )}
-      {tab === 1 && <Campaigns home={home} />}
-      {tab === 2 && (
+      {tab === 1 && (
+        <Stack spacing={2}>
+          {x && <CatalogSection session={session} extras={x} balance={d.member.balance} type={type} />}
+          <GiftCard session={session} me={d} onDone={refresh} />
+        </Stack>
+      )}
+      {tab === 2 && (x ? <OrderSection session={session} extras={x} fakePay={home.payments === 'FAKE'} /> : <Loading />)}
+      {tab === 3 && (
         <Stack spacing={2}>
           <SectionCard title="Siparişlerim">
             {d.orders.length === 0 ? <Typography variant="body2" color="text.secondary">Kartla yapılmış sipariş yok.</Typography> : (
@@ -315,6 +331,7 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
                   <Box key={o.id} role="listitem">
                     <Stack direction="row" justifyContent="space-between"><Typography fontWeight={600}>{fmtDateTime(o.soldAt)}</Typography><Typography>{fmtMoney(o.total)}</Typography></Stack>
                     <Typography variant="body2" color="text.secondary">{[o.branchName, o.items.map((i) => `${i.quantity} × ${i.name}`).join(', ')].filter(Boolean).join(' · ')}</Typography>
+                    {x && (visitRatings.has(o.id) || new Date(o.soldAt).getTime() >= rateSince) && <RateBox session={session} kind="VISIT" refId={o.id} existing={visitRatings.get(o.id)} />}
                   </Box>
                 ))}
               </Stack>
@@ -337,12 +354,13 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
           )}
         </Stack>
       )}
-      {tab === 3 && <GiftCard session={session} me={d} onDone={refresh} />}
+      {tab === 4 && <BranchesSection token={token} />}
       <BottomNavigation showLabels value={tab} onChange={(_, v: number) => setTab(v)} sx={{ position: 'fixed', bottom: 0, left: 0, right: 0, borderTop: 1, borderColor: 'divider' }}>
         <BottomNavigationAction label="Kartım" icon={<LoyaltyIcon />} />
-        <BottomNavigationAction label="Kampanyalar" icon={<LocalOfferIcon />} />
-        <BottomNavigationAction label="Geçmiş" icon={<HistoryIcon />} />
         <BottomNavigationAction label="Hediye" icon={<CardGiftcardIcon />} />
+        <BottomNavigationAction label="Sipariş" icon={<RestaurantMenuIcon />} />
+        <BottomNavigationAction label="Geçmiş" icon={<HistoryIcon />} />
+        <BottomNavigationAction label="Şubeler" icon={<StorefrontIcon />} />
       </BottomNavigation>
     </>
   );
