@@ -28,7 +28,13 @@ export const TARGET_SCOPES: TargetScope[] = ['ALL', 'PRODUCT', 'CATEGORY', 'PAYM
 export const PAYMENT_METHODS = ['CASH', 'CARD', 'MEAL_CARD', 'ONLINE', 'OTHER'] as const;
 /** Serbest aralıklı hedef en çok kaç gün sürer. */
 export const MAX_CUSTOM_DAYS = 366;
-export type BonusMetric = 'REVENUE' | 'QUANTITY' | 'RECEIPTS';
+/**
+ * LOYALTY_MEMBERS (abonelik/üyelik hedefi): dönemde kişinin kaydettiği yeni
+ * sadakat üyesi sayısı. Satışa değil `LoyaltyMember.createdById` alanına bakar;
+ * üye kaydında şube tutulmadığı için yalnız "kaydedene" (SHIFT) atfıyla
+ * kullanılır, şube toplamı (BRANCH) bu ölçütte kapalıdır.
+ */
+export type BonusMetric = 'REVENUE' | 'QUANTITY' | 'RECEIPTS' | 'LOYALTY_MEMBERS';
 export type BonusAttribution = 'BRANCH' | 'SHIFT';
 
 export const MAX_TIERS = 10;
@@ -61,6 +67,7 @@ export const METRIC_LABEL: Record<BonusMetric, string> = {
   REVENUE: 'Ciro (TL)',
   QUANTITY: 'Satılan ürün adedi',
   RECEIPTS: 'Fiş (adisyon) sayısı',
+  LOYALTY_MEMBERS: 'Yeni sadakat üyesi',
 };
 
 export const ATTRIBUTION_LABEL: Record<BonusAttribution, string> = {
@@ -68,12 +75,41 @@ export const ATTRIBUTION_LABEL: Record<BonusAttribution, string> = {
   BRANCH: 'Şubenin toplamı herkese sayılır (takım hedefi)',
 };
 
+/** Ölçüt satışa bağlı mı? Yeni üye hedefi satış verisi istemez. */
+export const isSalesMetric = (metric: BonusMetric) => metric !== 'LOYALTY_MEMBERS';
+
+/** Planın atıf açıklaması; yeni üye hedefinde üye, kaydı açan kişiye yazılır. */
+export function attributionLabel(kind: BonusPlanKind, metric: BonusMetric, attribution: BonusAttribution): string {
+  if (kind === 'TARGET' && metric === 'LOYALTY_MEMBERS') return 'Üyeyi kaydeden kişiye yazılır';
+  return ATTRIBUTION_LABEL[attribution];
+}
+
+/** Sadakat üyesi kaydı: kaydı açan personel (katılım bağlantısıyla gelen üyede boş). */
+export interface MemberJoinFact {
+  createdById: string | null;
+}
+
+/**
+ * Yeni üyeleri kaydeden kişiye yazar. Kaydedeni bilinmeyen (katılım
+ * bağlantısı) ya da plana dahil olmayan kişinin kaydettiği üye
+ * "yazılamayan" sayılır.
+ */
+export function attributeJoins(joins: MemberJoinFact[], eligible: Set<string>): AttributionResult {
+  const byMember = new Map<string, number>();
+  let unattributed = 0;
+  for (const j of joins) {
+    if (j.createdById && eligible.has(j.createdById)) byMember.set(j.createdById, (byMember.get(j.createdById) ?? 0) + 1);
+    else unattributed += 1;
+  }
+  return { byMember, unattributed, total: joins.length };
+}
+
 /** Kademe. `min`/`max` metrik biriminde (ciroda TL). */
 export interface Tier {
   min: number;
   /** Boş: üst sınır yok. */
   max: number | null;
-  /** Ciroda yüzde (ör. 2.5 = %2,5); adet ve fişte birim başına TL. */
+  /** Ciroda yüzde (ör. 2.5 = %2,5); adet, fiş ve yeni üyede birim başına TL. */
   rate: number;
   /** Kademeye ulaşınca eklenen sabit prim (TL). */
   fixed: number;

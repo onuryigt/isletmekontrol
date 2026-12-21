@@ -120,9 +120,22 @@ export interface SuggestionRun {
   undoneAt: string | null;
   undoneByName: string | null;
   canUndo: boolean;
+  /** draft: öneriler taslağa yazıldı (yayınlanmadı). Eski kayıtlarda yok. */
+  target?: 'draft' | 'publish';
 }
 
-export const SUGGEST_INVALIDATE = ['shift-suggestion-runs', 'shifts', 'shift-week-summary', 'shift-issues', 'planning-limits'];
+/** Öneriyi taslağa yazma sonucu. */
+export interface SuggestionDraftResult {
+  id: string | null;
+  target: 'draft';
+  created: number;
+  minutes: number;
+  warningCount: number;
+  skipped: { membershipId: string; personName: string; startsAt: string; endsAt: string; reason: string }[];
+  skippedCount: number;
+}
+
+export const SUGGEST_INVALIDATE = ['shift-suggestion-runs', 'shifts', 'shift-week-summary', 'shift-issues', 'planning-limits', 'shift-drafts'];
 
 export const usePersonLimits = (membershipId: string | undefined, enabled = true) =>
   useAccountQuery<PersonLimits>('planning-limits', `/planning/limits/people/${membershipId}`, !!membershipId && enabled, ['person', membershipId]);

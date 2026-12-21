@@ -54,6 +54,7 @@ import {
   formToBody,
   KIND_LABEL,
   METRIC_LABEL,
+  metricUnit,
   targetText,
   newReward,
   newRule,
@@ -215,7 +216,7 @@ function PlanCard({ plan, onOpen }: { plan: BonusPlan; onOpen(): void }) {
           {c && <PeriodMeter start={c.periodStart} end={c.periodEnd} ended={plan.state === 'PAST'} />}
           {c?.salesUnavailable && (
             <Typography variant="body2" color="warning.main" sx={{ mt: 1 }}>
-              Satış modülü kapalı, satışa bağlı değer hesaplanmıyor.
+              {c.salesUnavailable === 'LOYALTY_MODULE_OFF' ? 'Sadakat modülü kapalı, yeni üye sayısı hesaplanmıyor.' : 'Satış modülü kapalı, satışa bağlı değer hesaplanmıyor.'}
             </Typography>
           )}
         </CardContent>
@@ -366,7 +367,7 @@ function PlanRules({ plan: p }: { plan: BonusPlan }) {
     return (
       <Stack spacing={0.5}>
         <Typography variant="body2">
-          <b>Ölçülen:</b> {targetText(p)} · {ATTRIBUTION_LABEL[p.attribution]}
+          <b>Ölçülen:</b> {targetText(p)}{p.metric === 'LOYALTY_MEMBERS' ? '' : ` · ${ATTRIBUTION_LABEL[p.attribution]}`}
         </Typography>
         {p.tiers.map((t, i) => (
           <Typography variant="body2" key={i}>
@@ -930,7 +931,8 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
   const setTier = (i: number, patch: Partial<PlanForm['tiers'][number]>) => set({ tiers: f.tiers.map((t, j) => (j === i ? { ...t, ...patch } : t)) });
   const setRule = (i: number, patch: Partial<PlanForm['rules'][number]>) => set({ rules: f.rules.map((t, j) => (j === i ? { ...t, ...patch } : t)) });
   const setReward = (i: number, patch: Partial<PlanForm['rewards'][number]>) => set({ rewards: f.rewards.map((t, j) => (j === i ? { ...t, ...patch } : t)) });
-  const unit = f.metric === 'REVENUE' ? 'TL' : f.metric === 'QUANTITY' ? 'adet' : 'fiş';
+  const unit = metricUnit(f.metric);
+  const membersTarget = kind === 'TARGET' && f.metric === 'LOYALTY_MEMBERS';
 
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
@@ -1000,14 +1002,18 @@ function PlanDialog({ kind, plan, onClose, onSaved }: { kind: BonusPlanKind; pla
 
             <TextField
               select
-              label="Satış kime yazılır"
+              label={membersTarget ? 'Üye kime yazılır' : 'Satış kime yazılır'}
               value={f.attribution}
               onChange={(e) => set({ attribution: e.target.value as PlanForm['attribution'] })}
-              helperText="Kasa garson bilgisi göndermediği için satış, giriş-çıkış kayıtlarına göre dağıtılır."
+              helperText={
+                membersTarget
+                  ? 'Yeni üye, kaydı açan kişiye yazılır. Üyenin şubesi tutulmadığı için şube toplamı seçilemez.'
+                  : 'Kasa garson bilgisi göndermediği için satış, giriş-çıkış kayıtlarına göre dağıtılır.'
+              }
             >
               {(['SHIFT', 'BRANCH'] as const).map((k) => (
-                <MenuItem key={k} value={k}>
-                  {ATTRIBUTION_LABEL[k]}
+                <MenuItem key={k} value={k} disabled={membersTarget && k === 'BRANCH'}>
+                  {membersTarget && k === 'SHIFT' ? 'Üyeyi kaydeden kişiye' : ATTRIBUTION_LABEL[k]}
                 </MenuItem>
               ))}
             </TextField>

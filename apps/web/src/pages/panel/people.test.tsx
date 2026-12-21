@@ -265,7 +265,7 @@ describe('personel kartı', () => {
 describe('kişi yardımcıları', () => {
   it('süzgeç: arama, şube, rol ve durum', () => {
     const ov = new Map(overview.people.map((r) => [r.membershipId, r]));
-    const f = { query: '', branchId: '', roleId: '', state: 'all' as const };
+    const f = { query: '', branchId: '', roleIds: [] as string[], state: 'all' as const };
     expect(filterMembers(members, f, ov)).toHaveLength(3);
     expect(filterMembers(members, { ...f, query: 'AYŞE' }, ov).map((m) => m.id)).toEqual(['m-1']);
     expect(filterMembers(members, { ...f, query: 'm-2@ornek' }, ov).map((m) => m.id)).toEqual(['m-2']);
@@ -273,7 +273,7 @@ describe('kişi yardımcıları', () => {
     expect(filterMembers(members, { ...f, state: 'working' }, ov).map((m) => m.id)).toEqual(['m-1']);
     expect(filterMembers(members, { ...f, state: 'leave' }, ov).map((m) => m.id)).toEqual(['m-2']);
     expect(filterMembers(members, { ...f, state: 'disabled' }, ov).map((m) => m.id)).toEqual(['m-3']);
-    expect(filterMembers(members, { ...f, roleId: 'baska' }, ov)).toHaveLength(0);
+    expect(filterMembers(members, { ...f, roleIds: ['baska'] }, ov)).toHaveLength(0);
   });
 
   it('ay satırı ve süre yazıları', () => {

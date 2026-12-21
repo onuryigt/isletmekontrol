@@ -41,6 +41,7 @@ import { HistoryTemplateDialog } from './ShiftHistoryTemplate';
 import { BranchSelect } from './BranchFilter';
 import { Row as TableRow, SimpleTable } from './SalesInsights';
 import { busiestDay, personLoads, slotHours, templateWarnings, weekLoad, WEEKLY_LIMIT_H } from './templateInsights';
+import { DraftOutcome, type WriteTarget, WriteTargetChoice } from './ShiftDraftTarget';
 
 export const WEEKDAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 const SHORT_WEEKDAYS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
@@ -464,6 +465,9 @@ export function ApplyTemplateDialog({
   const templates = useShiftTemplates(branchId, !copying);
   const [templateId, setTemplateId] = useState(initialTemplateId ?? '');
   const [mode, setMode] = useState<ShiftTemplateMode>('ADD');
+  // Varsayılan: taslağa yaz (yalnız "Üzerine ekle"; açık vardiya yayınlanmaz, bildirim gitmez).
+  const [target, setTarget] = useState<WriteTarget>('draft');
+  const toDraft = target === 'draft';
   const [keep, setKeep] = useState<Set<string>>(new Set());
   const [plan, setPlan] = useState<ShiftTemplatePlan | null>(null);
   const [done, setDone] = useState<ShiftTemplatePlan | null>(null);
@@ -472,11 +476,19 @@ export function ApplyTemplateDialog({
     if (copyFrom) return api.post<ShiftTemplatePlan>('/shift-templates/copy-week/preview', { ...rest, branchId, fromWeek: copyFrom });
     return api.post<ShiftTemplatePlan>(`/shift-templates/${id}/preview`, rest);
   }, []);
-  const apply = useAccountMutation((api, body: { id: string; weekStart: string; mode: ShiftTemplateMode; keepShiftIds: string[]; allowUnavailable: boolean }) => {
-    const { id, ...rest } = body;
-    if (copyFrom) return api.post<ShiftTemplatePlan>('/shift-templates/copy-week/apply', { ...rest, branchId, fromWeek: copyFrom });
-    return api.post<ShiftTemplatePlan>(`/shift-templates/${id}/apply`, rest);
-  }, SHIFT_TEMPLATE_INVALIDATE);
+  const apply = useAccountMutation(
+    (api, body: { id: string; weekStart: string; mode: ShiftTemplateMode; keepShiftIds: string[]; allowUnavailable?: boolean; target?: 'draft' }) => {
+      const { id, ...rest } = body;
+      if (copyFrom) return api.post<ShiftTemplatePlan>('/shift-templates/copy-week/apply', { ...rest, branchId, fromWeek: copyFrom });
+      return api.post<ShiftTemplatePlan>(`/shift-templates/${id}/apply`, rest);
+    },
+    [...SHIFT_TEMPLATE_INVALIDATE, 'shift-drafts'],
+  );
+  const chooseTarget = (t: WriteTarget) => {
+    setTarget(t);
+    // Taslakta mevcut vardiyalar silinmez.
+    if (t === 'draft' && mode === 'REPLACE') setMode('ADD');
+  };
 
   useEffect(() => {
     if (!templateId && templates.data?.length) setTemplateId(templates.data[0].id);
@@ -498,6 +510,27 @@ export function ApplyTemplateDialog({
       else n.add(id);
       return n;
     });
+
+  if (done?.target === 'draft') {
+    return (
+      <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+        <DialogTitle>{copying ? 'Hafta taslağa kopyalandı' : 'Şablon taslağa yazıldı'}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5}>
+            <DraftOutcome created={done.drafted ?? 0} skipped={done.draftSkipped ?? []} warnings={done.draftWarnings} />
+            <Typography variant="body2" color="text.secondary">
+              Taslaklar plandaki hücrelerde kesik çizgiyle görünür. Gözden geçirip "Tümünü onayla" ile yayınlarsınız.
+            </Typography>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="contained" onClick={onClose}>
+            Taslakları göster
+          </Button>
+        </DialogActions>
+      </Dialog>
+    );
+  }
 
   if (done) {
     return (
@@ -541,9 +574,19 @@ export function ApplyTemplateDialog({
                 ))}
               </TextField>
             )}
+            <WriteTargetChoice
+              value={target}
+              onChange={chooseTarget}
+              draftHint={`Kişili satırlar taslağa yazılır; personel görmez, bildirim gitmez, açık vardiya yayınlanmaz. Mevcut vardiyalara dokunulmaz. Plandaki taslakları "Tümünü onayla" ile yayınlarsınız.`}
+            />
             <RadioGroup aria-label="Haftadaki mevcut vardiyalar" value={mode} onChange={(e) => setMode(e.target.value as ShiftTemplateMode)}>
               <FormControlLabel value="ADD" control={<Radio />} label={`Üzerine ekle: mevcut vardiyalar kalır, ${copying ? 'kopyalananlar' : 'şablondakiler'} eklenir`} />
-              <FormControlLabel value="REPLACE" control={<Radio />} label="Temizleyip yeniden kur: korunmayan vardiyalar silinir" />
+              <FormControlLabel
+                value="REPLACE"
+                control={<Radio />}
+                disabled={toDraft}
+                label={toDraft ? 'Temizleyip yeniden kur (yalnız hemen yayınlarken)' : 'Temizleyip yeniden kur: korunmayan vardiyalar silinir'}
+              />
             </RadioGroup>
             {!plan ? (
               preview.isPending && <Loading label="Önizleme hazırlanıyor" />
@@ -552,9 +595,11 @@ export function ApplyTemplateDialog({
                 <Alert severity={nothing ? 'info' : 'success'} icon={false}>
                   {nothing
                     ? `Bu haftada değişecek bir şey yok; ${copying ? 'kaynak haftadaki' : 'şablondaki'} her şey zaten planda.`
-                    : planSummary(plan)}
+                    : toDraft
+                      ? draftPlanSummary(plan)
+                      : planSummary(plan)}
                 </Alert>
-                {plan.needsConfirmation && (
+                {plan.needsConfirmation && !toDraft && (
                   <Alert severity="warning">
                     {plan.counts.warnings} vardiya, uygun olmadığını bildiren birine yazılacak. Uygularsanız yine de yazılır
                     {copying ? '.' : '; isterseniz önce şablonu değiştirin.'}
@@ -567,7 +612,7 @@ export function ApplyTemplateDialog({
                       <ListItem key={i} disableGutters>
                         <ListItemText
                           primary={`${fmtDay(it.startsAt)} ${timeOf(it.startsAt)}–${timeOf(it.endsAt)} · ${it.personName ?? 'Açık vardiya'}${it.label ? ` · ${it.label}` : ''}`}
-                          secondary={[ACTION_TEXT[it.action], it.reason, it.availability?.message].filter(Boolean).join(' · ')}
+                          secondary={[toDraft ? DRAFT_ACTION_TEXT[it.action] : ACTION_TEXT[it.action], it.reason, it.availability?.message].filter(Boolean).join(' · ')}
                           slotProps={{ secondary: { color: it.availability?.message ? 'error' : it.action === 'SKIP' ? 'text.disabled' : 'text.secondary' } }}
                         />
                       </ListItem>
@@ -618,21 +663,40 @@ export function ApplyTemplateDialog({
         <Button onClick={onClose}>Vazgeç</Button>
         <Button
           variant="contained"
-          color={plan?.needsConfirmation ? 'warning' : 'primary'}
-          disabled={!plan || !!nothing || apply.isPending}
+          color={plan?.needsConfirmation && !toDraft ? 'warning' : 'primary'}
+          disabled={!plan || !!nothing || apply.isPending || (toDraft && !!c && c.shifts === 0)}
           onClick={() =>
             plan &&
             apply.mutate(
-              { id: sourceId, weekStart, mode, keepShiftIds: [...keep], allowUnavailable: plan.needsConfirmation },
+              toDraft
+                ? { id: sourceId, weekStart, mode: 'ADD', keepShiftIds: [], target: 'draft' }
+                : { id: sourceId, weekStart, mode, keepShiftIds: [...keep], allowUnavailable: plan.needsConfirmation },
               { onSuccess: setDone },
             )
           }
         >
-          {plan?.needsConfirmation ? 'Yine de uygula' : 'Uygula'}
+          {toDraft ? 'Taslağa yaz' : plan?.needsConfirmation ? 'Yine de uygula' : 'Uygula'}
         </Button>
       </DialogActions>
     </Dialog>
   );
+}
+
+const DRAFT_ACTION_TEXT: Record<ShiftTemplatePlan['items'][number]['action'], string> = {
+  SHIFT: 'Taslağa yazılır',
+  OPEN: 'Taslağa yazılmaz (kişisiz)',
+  SKIP: 'Atlanır',
+};
+
+/** Taslağa yazarken önizleme özeti: yalnız kişili satırlar yazılır. */
+function draftPlanSummary(p: ShiftTemplatePlan): string {
+  const c = p.counts;
+  const parts = [
+    c.shifts ? `${c.shifts} vardiya taslağa yazılır` : 'Taslağa yazılacak kişili satır yok',
+    c.openShifts && `${c.openShifts} kişisiz satır taslağa yazılmaz (açık vardiya için "Hemen yayınla")`,
+    c.skipped && `${c.skipped} satır atlanır`,
+  ].filter(Boolean);
+  return `${parts.join(', ')}. Mevcut vardiyalara dokunulmaz; kimseye bildirim gitmez.`;
 }
 
 function planSummary(p: ShiftTemplatePlan): string {

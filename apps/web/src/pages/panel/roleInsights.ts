@@ -120,3 +120,52 @@ export function membersOfRole(members: Member[], roleId: string): { id: string; 
     .map((m) => ({ id: m.id, name: m.user.fullName }))
     .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
 }
+
+/** Satış ekranı izinlerinin alt başlıkları (rol penceresinde gruplu gösterim). */
+export const POS_PERMISSION_GROUP = 'Satış ekranı';
+export const POS_SUBGROUPS = ['Genel ve onay', 'Adisyon', 'Masa', 'İndirim ve ikram', 'İptal ve iade', 'Kasa ve ödeme'] as const;
+export type PosSubgroup = (typeof POS_SUBGROUPS)[number] | 'Diğer';
+
+const POS_SUBGROUP_OF: Record<string, PosSubgroup> = {
+  POS_SELL: 'Genel ve onay',
+  POS_MANAGE: 'Genel ve onay',
+  POS_APPROVE: 'Genel ve onay',
+  POS_REPORTS_VIEW: 'Genel ve onay',
+  POS_ORDER_NOTIFY: 'Genel ve onay',
+  POS_PAYMENT_NOTIFY: 'Genel ve onay',
+  POS_STOCK_OUT: 'Adisyon',
+  POS_REOPEN: 'Adisyon',
+  POS_REPRINT: 'Adisyon',
+  POS_TABLE_TAKEOVER: 'Masa',
+  POS_ASSIGN_WAITER: 'Masa',
+  POS_MOVE_TABLE: 'Masa',
+  POS_MERGE_TABLE: 'Masa',
+  POS_MOVE_LINES: 'Masa',
+  POS_DISCOUNT: 'İndirim ve ikram',
+  POS_TREAT: 'İndirim ve ikram',
+  POS_PRICE_OVERRIDE: 'İndirim ve ikram',
+  POS_PRICE_INCREASE: 'İndirim ve ikram',
+  POS_LOYALTY: 'İndirim ve ikram',
+  POS_VOID: 'İptal ve iade',
+  POS_TICKET_CANCEL: 'İptal ve iade',
+  POS_WASTE: 'İptal ve iade',
+  POS_REFUND: 'İptal ve iade',
+  POS_UNPAID: 'İptal ve iade',
+  POS_PAYMENT_VOID: 'İptal ve iade',
+  POS_TAKE_PAYMENT: 'Kasa ve ödeme',
+  POS_PAYMENT_EDIT: 'Kasa ve ödeme',
+  POS_ACCOUNT_MANAGE: 'Kasa ve ödeme',
+  POS_CASH_DRAWER: 'Kasa ve ödeme',
+};
+
+export const posSubgroupOf = (key: string): PosSubgroup => POS_SUBGROUP_OF[key] ?? 'Diğer';
+
+/**
+ * Grubun izinlerini alt başlıklara ayırır. Yalnız satış ekranı grubu alt
+ * başlık alır; diğer gruplar tek parça (başlıksız) döner. Boş alt başlık atlanır.
+ */
+export function subgroupsOf(group: string, defs: PermissionDef[]): { title: PosSubgroup | null; defs: PermissionDef[] }[] {
+  if (group !== POS_PERMISSION_GROUP) return [{ title: null, defs }];
+  const order: PosSubgroup[] = [...POS_SUBGROUPS, 'Diğer'];
+  return order.map((title) => ({ title, defs: defs.filter((d) => posSubgroupOf(d.key) === title) })).filter((g) => g.defs.length > 0);
+}

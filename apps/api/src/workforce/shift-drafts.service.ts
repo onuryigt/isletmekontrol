@@ -11,13 +11,15 @@ import { DAY } from './dates';
 import { blockingIssues, loadShiftIssues, warningIssues } from './shift-issues';
 import { parseShiftTimes } from './shift-rules';
 import { isMonday } from './shift-template';
-import { CopyWeekToDraftDto, CreateShiftDraftDto, ShiftDraftRangeDto, UpdateShiftDraftDto } from './shift-drafts.dto';
+import { CopyWeekToDraftDto, CreateShiftDraftDto, ListShiftDraftsDto, ShiftDraftRangeDto, UpdateShiftDraftDto } from './shift-drafts.dto';
 import { assertCoversBranch, branchTimeZone, loadBranch, loadShiftMember, workplacesOf, worksAt } from './workplace';
 
 /** Bir seferde bakılan en uzun aralık (gün). */
 const MAX_RANGE_DAYS = 62;
 /** Bir şubede bir aralıkta en fazla bu kadar taslak işlenir. */
 const MAX_DRAFTS = 2000;
+/** Listede uyarısı yeniden hesaplanan en fazla taslak sayısı. */
+const MAX_ISSUE_CHECKS = 400;
 
 type Branch = Awaited<ReturnType<typeof loadBranch>>;
 
@@ -115,16 +117,34 @@ export class ShiftDraftsService {
     if (!s || s.archivedAt || s.businessId !== branch.businessId) throw new BadRequestException('İstasyon bu işletmede bulunamadı.');
   }
 
-  async list(access: Access, dto: ShiftDraftRangeDto) {
+  /**
+   * Aralıktaki taslaklar. `withIssues=true` ise her taslak bugünkü duruma
+   * göre yeniden denetlenir (onaylı vardiyalar, izin, müsaitlik, kurallar)
+   * ve `issues` alanında engel ve uyarıları döner; planlayıcı hücrede rozet
+   * görür. Denetim taslak başına sorgu attığı için ilk MAX_ISSUE_CHECKS
+   * taslakla sınırlıdır; ötekilerde `issues` null döner.
+   */
+  async list(access: Access, dto: ListShiftDraftsDto) {
     const { from, to } = range(dto);
     return this.db.run(access, async (tx) => {
-      await this.branch(tx, access, dto.branchId);
+      const branch = await this.branch(tx, access, dto.branchId);
       const rows = await tx.shiftDraft.findMany({
         where: { branchId: dto.branchId, startsAt: { lt: to }, endsAt: { gt: from } },
         orderBy: { startsAt: 'asc' },
         take: MAX_DRAFTS,
       });
-      return (await withNames(tx, rows)).map(view);
+      const named = await withNames(tx, rows);
+      if (dto.withIssues !== 'true') return named.map(view);
+      const out = [];
+      for (const [i, d] of named.entries()) {
+        if (i >= MAX_ISSUE_CHECKS) {
+          out.push({ ...view(d), issues: null });
+          continue;
+        }
+        const found = (await loadShiftIssues(tx, [{ membershipId: d.membershipId, name: d.personName }], d.startsAt, d.endsAt, branch)).get(d.membershipId)!;
+        out.push({ ...view(d), issues: found.issues.map((x) => ({ kind: x.kind, severity: x.severity, message: x.message })) });
+      }
+      return out;
     });
   }
 
@@ -343,4 +363,95 @@ export class ShiftDraftsService {
       return { created, skipped };
     });
   }
+}
+
+// ---------------------------------------------------------------------------
+// Başka akışlardan ("Plan öner", şablon uygulama, hafta kopyalama) taslağa yazma
+// ---------------------------------------------------------------------------
+
+/** Taslağa yazılacak bir satır. */
+export interface DraftWriteRow {
+  membershipId: string;
+  personName?: string | null;
+  startsAt: Date;
+  endsAt: Date;
+  note?: string | null;
+  stationId?: string | null;
+}
+
+/** Yazılan taslak (geri alma için saklanır). */
+export interface WrittenDraft {
+  id: string;
+  membershipId: string;
+  personName: string;
+  startsAt: Date;
+  endsAt: Date;
+}
+
+/**
+ * Satırları sırayla taslağa yazar; yazılamayanı hata atmadan nedeniyle döndürür.
+ * Denetimler `create` ile aynıdır: kişi etkin, mesaisi açık ve şubede çalışıyor
+ * olmalı; aynı saatte başka taslağı (bu çağrıda yazılanlar dahil) olmamalı;
+ * onaylı vardiya çakışması, izin ya da Engelle kuralı olmamalı. İstasyon
+ * işletmede yoksa satır atlanır. Bildirim göndermez; şube yetkisini ve denetim
+ * kaydını çağıran yapar.
+ */
+export async function writeShiftDrafts(
+  tx: Tx,
+  access: Access,
+  branch: Parameters<typeof loadShiftIssues>[4],
+  rows: DraftWriteRow[],
+): Promise<{ created: WrittenDraft[]; skipped: SkippedDraft[]; warnings: number }> {
+  const created: WrittenDraft[] = [];
+  const skipped: SkippedDraft[] = [];
+  let warnings = 0;
+  const people = new Map<string, { ok: string | null; name: string }>();
+  const stations = new Map<string, boolean>();
+  for (const r of rows.slice(0, MAX_DRAFTS)) {
+    if (!people.has(r.membershipId)) {
+      const m = await tx.membership.findUnique({ where: { id: r.membershipId }, select: { status: true, shiftEnabled: true, user: { select: { fullName: true } } } });
+      const why = !m || m.status !== 'ACTIVE' ? 'Kişi artık etkin değil.' : !m.shiftEnabled ? 'Kişinin mesaisi kapalı.' : !worksAt(await workplacesOf(tx, r.membershipId), branch.id) ? 'Kişi bu şubede çalışmıyor.' : null;
+      people.set(r.membershipId, { ok: why, name: m?.user.fullName ?? r.personName ?? '' });
+    }
+    const person = people.get(r.membershipId)!;
+    const skip = (reason: string) => skipped.push({ id: null, membershipId: r.membershipId, personName: person.name, startsAt: r.startsAt, endsAt: r.endsAt, reason });
+    if (person.ok) {
+      skip(person.ok);
+      continue;
+    }
+    if (r.stationId && !stations.has(r.stationId)) {
+      const s = await tx.station.findUnique({ where: { id: r.stationId }, select: { businessId: true, archivedAt: true } });
+      stations.set(r.stationId, !!s && !s.archivedAt && s.businessId === branch.businessId);
+    }
+    if (r.stationId && !stations.get(r.stationId)) {
+      skip('İstasyon bu işletmede bulunamadı.');
+      continue;
+    }
+    if (await tx.shiftDraft.findFirst({ where: { membershipId: r.membershipId, startsAt: { lt: r.endsAt }, endsAt: { gt: r.startsAt } }, select: { id: true } })) {
+      skip('Bu saatlerde taslağı var.');
+      continue;
+    }
+    const found = (await loadShiftIssues(tx, [{ membershipId: r.membershipId, name: person.name }], r.startsAt, r.endsAt, branch)).get(r.membershipId)!;
+    const blocks = blockingIssues(found.issues);
+    if (blocks.length) {
+      skip(blocks[0].message);
+      continue;
+    }
+    warnings += warningIssues(found.issues).length;
+    const d = await tx.shiftDraft.create({
+      data: {
+        accountId: access.accountId,
+        branchId: branch.id,
+        membershipId: r.membershipId,
+        startsAt: r.startsAt,
+        endsAt: r.endsAt,
+        note: r.note || null,
+        stationId: r.stationId ?? null,
+        createdById: access.userId,
+      },
+      select: { id: true },
+    });
+    created.push({ id: d.id, membershipId: r.membershipId, personName: person.name, startsAt: r.startsAt, endsAt: r.endsAt });
+  }
+  return { created, skipped, warnings };
 }

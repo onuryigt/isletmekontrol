@@ -1,5 +1,7 @@
 import {
   attribute,
+  attributeJoins,
+  attributionLabel,
   evaluateRewards,
   evaluateTiers,
   matcher,
@@ -187,5 +189,27 @@ describe('prim: hedef türleri (38. aşama)', () => {
   it('tarih aralığı etiketi', () => {
     expect(periodLabel({ start: '2026-12-20', end: '2027-01-15' }, 'CUSTOM')).toBe('20 Aralık 2026 – 15 Ocak 2027');
     expect(periodLabel({ start: '2027-01-15', end: '2027-01-15' }, 'CUSTOM')).toBe('15 Ocak 2027');
+  });
+
+  it('yeni sadakat üyesi: kaydedene yazılır; kaydedeni bilinmeyen ya da plan dışı kişinin üyesi yazılamaz', () => {
+    const r = attributeJoins([{ createdById: 'a' }, { createdById: 'a' }, { createdById: 'b' }, { createdById: null }, { createdById: 'disari' }], new Set(['a', 'b']));
+    expect(r.byMember.get('a')).toBe(2);
+    expect(r.byMember.get('b')).toBe(1);
+    expect(r.unattributed).toBe(2);
+    expect(r.total).toBe(5);
+  });
+
+  it('yeni sadakat üyesi kademesi: üye başına TL ve sabit prim', () => {
+    const tiers: Tier[] = [
+      { min: 0, max: 9, rate: 5, fixed: 0 },
+      { min: 10, max: null, rate: 10, fixed: 100 },
+    ];
+    expect(evaluateTiers('LOYALTY_MEMBERS', tiers, 4)).toMatchObject({ tierIndex: 0, amount: 2_000, next: { index: 1, min: 10, remaining: 6 } });
+    expect(evaluateTiers('LOYALTY_MEMBERS', tiers, 12)).toMatchObject({ tierIndex: 1, amount: 12_000 + 10_000, next: null });
+  });
+
+  it('atıf açıklaması: üye hedefinde kaydeden kişi', () => {
+    expect(attributionLabel('TARGET', 'LOYALTY_MEMBERS', 'SHIFT')).toBe('Üyeyi kaydeden kişiye yazılır');
+    expect(attributionLabel('TARGET', 'REVENUE', 'BRANCH')).toContain('Şubenin toplamı');
   });
 });

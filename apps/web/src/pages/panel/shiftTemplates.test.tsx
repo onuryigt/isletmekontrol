@@ -126,6 +126,7 @@ describe('vardiya şablonları', () => {
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Sonraki hafta' }));
     await userEvent.click(screen.getByRole('button', { name: 'Şablondan oluştur' }));
+    await userEvent.click(await screen.findByLabelText('Hemen yayınla'));
     expect(await screen.findByText('1 vardiya yazılır.')).toBeInTheDocument();
     expect(screen.getByText(/uygun olmadığını bildiren birine yazılacak/)).toBeInTheDocument();
     expect(api.find('POST', '/shift-templates/t1/preview')[0].body).toEqual({ weekStart: nextMonday, mode: 'ADD', keepShiftIds: [] });
@@ -154,12 +155,56 @@ describe('vardiya şablonları', () => {
         },
       },
     });
-    await userEvent.click(await screen.findByLabelText(/Temizleyip yeniden kur/));
+    // Taslakta temizleme kapalı; önce "Hemen yayınla".
+    expect(await screen.findByLabelText(/Temizleyip yeniden kur/)).toBeDisabled();
+    await userEvent.click(screen.getByLabelText('Hemen yayınla'));
+    await userEvent.click(screen.getByLabelText(/Temizleyip yeniden kur/));
     expect(await screen.findByText('1 vardiya yazılır, 1 vardiya silinir.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('checkbox', { name: /Can Demir .* korunsun/ }));
     expect(await screen.findByText('1 vardiya yazılır.')).toBeInTheDocument();
     const last = api.find('POST', '/shift-templates/t1/preview').at(-1)!;
     expect(last.body).toEqual({ weekStart: expect.any(String), mode: 'REPLACE', keepShiftIds: ['x1'] });
+  });
+
+  it('varsayılan olarak taslağa yazar: bildirim yok, atlananlar nedeniyle görünür', async () => {
+    const twoRows = plan({
+      items: [
+        plan().items[0],
+        { ...plan().items[0], startsAt: at(nextMonday, '18:00'), endsAt: at(nextMonday, '23:00'), membershipId: null, personName: null, label: null, action: 'OPEN' },
+      ],
+      counts: { ...plan().counts, openShifts: 1 },
+    });
+    const { api } = renderApp('/panel/vardiya?sablon=t1', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /shifts': [],
+        [`GET /branches/${BRANCH_ID}/staff`]: staff,
+        'GET /shift-templates': [template()],
+        'POST /shift-templates/t1/preview': twoRows,
+        'POST /shift-templates/t1/apply': {
+          applied: true,
+          ...twoRows,
+          target: 'draft',
+          drafted: 1,
+          draftWarnings: 0,
+          draftSkipped: [{ membershipId: null, personName: null, startsAt: at(nextMonday, '18:00'), endsAt: at(nextMonday, '23:00'), reason: 'Kişisiz satır; açık vardiya taslağa yazılmaz.' }],
+        },
+      },
+    });
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('Taslağa yaz (önerilen)')).toBeChecked();
+    expect(await within(dialog).findByText(/1 vardiya taslağa yazılır, 1 kişisiz satır taslağa yazılmaz/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Taslağa yazılmaz \(kişisiz\)/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Taslağa yaz' }));
+    await waitFor(() => expect(api.find('POST', '/shift-templates/t1/apply')).toHaveLength(1));
+    expect(api.find('POST', '/shift-templates/t1/apply')[0].body).toEqual({ weekStart: expect.any(String), mode: 'ADD', keepShiftIds: [], target: 'draft' });
+    const done = await screen.findByRole('dialog', { name: 'Şablon taslağa yazıldı' });
+    expect(within(done).getByText(/1 vardiya taslağa yazıldı\. 1 satır atlandı\./)).toBeInTheDocument();
+    expect(within(done).getByText(/Kimseye bildirim gitmedi/)).toBeInTheDocument();
+    expect(within(within(done).getByRole('list', { name: 'Atlanan satırlar' })).getByText(/Kişisiz satır, .*açık vardiya taslağa yazılmaz/)).toBeInTheDocument();
+    await userEvent.click(within(done).getByRole('button', { name: 'Taslakları göster' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('haftayı şablon olarak kaydeder', async () => {

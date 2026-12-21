@@ -36,7 +36,8 @@ import { fmtDateTime, fmtDay, shiftTimes } from '../../lib/format';
 import { useQuickShifts } from '../../lib/phase41';
 import { useAccountMutation } from '../../lib/queries';
 import { shiftBlockConflict, shiftWarningConflict } from '../../lib/shiftIssues';
-import { fmtHours, SUGGEST_INVALIDATE, type SuggestionItem, type SuggestionPreview, useSuggestionRuns } from '../../lib/shiftSuggest';
+import { fmtHours, SUGGEST_INVALIDATE, type SuggestionDraftResult, type SuggestionItem, type SuggestionPreview, useSuggestionRuns } from '../../lib/shiftSuggest';
+import { DraftOutcome, type WriteTarget, WriteTargetChoice } from './ShiftDraftTarget';
 
 const SHIFT_INVALIDATE = [...SUGGEST_INVALIDATE, 'attendance-me'];
 
@@ -44,15 +45,20 @@ const SHIFT_INVALIDATE = [...SUGGEST_INVALIDATE, 'attendance-me'];
 export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplied }: { open: boolean; onClose(): void; branchId: string; weekStart: string; onApplied(text: string): void }) {
   const [fillTargets, setFillTargets] = useState(true);
   const [notify, setNotify] = useState(false);
+  // Varsayılan: taslağa yaz. Yayın, "Tümünü onayla" ile yöneticinin elinde kalır.
+  const [target, setTarget] = useState<WriteTarget>('draft');
+  const [drafted, setDrafted] = useState<SuggestionDraftResult | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const preview = useAccountMutation((api, body: object) => api.post<SuggestionPreview>('/shift-suggestions/preview', body), []);
   const apply = useAccountMutation(
-    (api, body: object) => api.post<{ id: string; created: number; minutes: number; notified: number; warningCount: number }>('/shift-suggestions/apply', body),
+    (api, body: object) =>
+      api.post<{ id: string | null; created: number; minutes: number; notified: number | boolean; warningCount: number } & Partial<SuggestionDraftResult>>('/shift-suggestions/apply', body),
     SHIFT_INVALIDATE,
   );
   const undo = useAccountMutation((api, id: string) => api.post<{ removed: number; kept: number }>(`/shift-suggestions/${id}/undo`), SHIFT_INVALIDATE);
   const runs = useSuggestionRuns(branchId, weekStart, open);
   const [undoing, setUndoing] = useState<string | null>(null);
+  const undoingDraft = runs.data?.find((r) => r.id === undoing)?.target === 'draft';
 
   const run = (fill = fillTargets) =>
     preview.mutate({ branchId, weekStart, fillTargets: fill }, { onSuccess: (r) => setPicked(new Set(r.items.map((i) => i.key))) });
@@ -60,6 +66,7 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
   useEffect(() => {
     if (open) {
       apply.reset();
+      setDrafted(null);
       run();
     }
     // Pencere her açıldığında yeni önizleme.
@@ -80,16 +87,23 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
     else next.add(key);
     setPicked(next);
   };
+  const toDraft = target === 'draft';
   const doApply = () =>
     apply.mutate(
       {
         branchId,
         weekStart,
-        notify,
+        ...(toDraft ? { target: 'draft' } : { notify }),
         items: chosen.map((i) => ({ membershipId: i.membershipId, startsAt: i.startsAt, endsAt: i.endsAt, stationId: i.stationId, label: i.label })),
       },
       {
         onSuccess: (r) => {
+          if (r.target === 'draft') {
+            const d = r as SuggestionDraftResult;
+            setDrafted(d);
+            onApplied(`${d.created} önerilen vardiya taslağa yazıldı (${fmtHours(d.minutes)})${d.skippedCount ? `, ${d.skippedCount} satır atlandı` : ''}. Kimseye bildirim gitmedi; taslakları onaylayınca yayınlanır.`);
+            return;
+          }
           onApplied(
             `${r.created} önerilen vardiya eklendi (${fmtHours(r.minutes)})${r.notified ? `, ${r.notified} kişiye bildirim gitti` : ''}${r.warningCount ? `. ${r.warningCount} planlama uyarısı var, plandaki uyarılara bakın` : ''}.`,
           );
@@ -103,6 +117,14 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
       <DialogTitle>Plan öner</DialogTitle>
       <DialogContent>
+        {drafted ? (
+          <Stack spacing={2}>
+            <DraftOutcome created={drafted.created} skipped={drafted.skipped} skippedCount={drafted.skippedCount} warnings={drafted.warningCount} />
+            <Typography variant="body2" color="text.secondary">
+              Taslaklar plandaki hücrelerde kesik çizgiyle görünür. Gözden geçirip "Tümünü onayla" ile yayınlayabilir, gerekirse "Önerilere dön" ile bu öneriyi geri alabilirsiniz.
+            </Typography>
+          </Stack>
+        ) : (
         <Stack spacing={2}>
           <Typography variant="body2" color="text.secondary">
             Öneri; kadro kurallarındaki eksikleri, kişilerin müsaitliğini, iznini, haftalık hedef ve sınırlarını, dinlenme ve üst üste gün kurallarını, istasyonlarını ve hazır vardiyaları hesaba katar. Hiçbir şey siz onaylamadan eklenmez.
@@ -239,8 +261,10 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
                 {runs.data!.map((r) => (
                   <Stack key={r.id} direction="row" alignItems="center" spacing={1} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, px: 1.5, py: 0.75 }}>
                     <Typography variant="body2" sx={{ flex: 1 }}>
-                      {fmtDateTime(r.createdAt)} · {r.createdByName ?? 'Bilinmeyen kişi'} · {r.shiftCount} vardiya, {fmtHours(r.minutes)}
-                      {r.status === 'UNDONE' ? ` · geri alındı (${r.removed} silindi${r.kept ? `, ${r.kept} değiştirildiği için kaldı` : ''})` : ''}
+                      {fmtDateTime(r.createdAt)} · {r.createdByName ?? 'Bilinmeyen kişi'} · {r.shiftCount} {r.target === 'draft' ? 'taslak' : 'vardiya'}, {fmtHours(r.minutes)}
+                      {r.status === 'UNDONE'
+                        ? ` · geri alındı (${r.removed} silindi${r.kept ? `, ${r.kept} ${r.target === 'draft' ? 'onaylandığı ya da değiştirildiği' : 'değiştirildiği'} için kaldı` : ''})`
+                        : ''}
                     </Typography>
                     {r.canUndo && (
                       <Button size="small" onClick={() => setUndoing(r.id)}>
@@ -252,21 +276,36 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
               </Stack>
             </Box>
           )}
+          <WriteTargetChoice value={target} onChange={setTarget} />
         </Stack>
+        )}
       </DialogContent>
-      <DialogActions sx={{ justifyContent: 'space-between', px: 3 }}>
-        <FormControlLabel control={<Switch checked={notify} onChange={(e) => setNotify(e.target.checked)} />} label="Kişilere bildir" />
+      {drafted ? (
+        <DialogActions sx={{ px: 3 }}>
+          <Button onClick={() => setDrafted(null)}>Önerilere dön</Button>
+          <Button variant="contained" onClick={onClose}>
+            Taslakları göster
+          </Button>
+        </DialogActions>
+      ) : (
+      <DialogActions sx={{ justifyContent: 'space-between', px: 3, flexWrap: 'wrap', gap: 1 }}>
+        {toDraft ? <span /> : <FormControlLabel control={<Switch checked={notify} onChange={(e) => setNotify(e.target.checked)} />} label="Kişilere bildir" />}
         <Stack direction="row" spacing={1}>
           <Button onClick={onClose}>Kapat</Button>
           <Button variant="contained" disabled={!chosen.length || apply.isPending || preview.isPending} onClick={doApply}>
-            {chosen.length ? `${chosen.length} vardiyayı ekle (${fmtHours(chosenMinutes)})` : 'Vardiya seçin'}
+            {chosen.length ? `${chosen.length} vardiyayı ${toDraft ? 'taslağa yaz' : 'ekle'} (${fmtHours(chosenMinutes)})` : 'Vardiya seçin'}
           </Button>
         </Stack>
       </DialogActions>
+      )}
       <ConfirmDialog
         open={!!undoing}
         title="Öneri geri alınsın mı?"
-        text="Bu öneriyle eklenen vardiyalar silinir. Sonradan değiştirilen ya da mesaisi başlamış vardiyalar yerinde kalır."
+        text={
+          undoingDraft
+            ? 'Bu öneriyle yazılan taslaklar silinir. Onaylanıp yayınlanmış ya da sonradan değiştirilmiş taslaklar yerinde kalır. Kimseye bildirim gitmez.'
+            : 'Bu öneriyle eklenen vardiyalar silinir. Sonradan değiştirilen ya da mesaisi başlamış vardiyalar yerinde kalır.'
+        }
         confirmLabel="Geri al"
         danger
         busy={undo.isPending}
@@ -276,7 +315,9 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
           undo.mutate(undoing, {
             onSuccess: (r) => {
               setUndoing(null);
-              onApplied(`Öneri geri alındı: ${r.removed} vardiya silindi${r.kept ? `, ${r.kept} vardiya değiştirildiği için yerinde kaldı` : ''}.`);
+              const what = undoingDraft ? 'taslak' : 'vardiya';
+              onApplied(`Öneri geri alındı: ${r.removed} ${what} silindi${r.kept ? `, ${r.kept} ${what} ${undoingDraft ? 'onaylandığı ya da değiştirildiği' : 'değiştirildiği'} için yerinde kaldı` : ''}.`);
+              setDrafted(null);
               run();
             },
           })

@@ -3,7 +3,7 @@
  * durum göstergesi), idempotent yazdırma istekleri (POS-10a çevrimdışı
  * sözleşmesi, docs/pos-6.md §3.2), işi yeniden deneme ve başka yazıcıya gönderme.
  */
-import { BadRequestException, HttpException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, HttpException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { PosPrinter, PosPrintJob } from '@prisma/client';
 
 import { PrismaService, type Tx } from '../../db/prisma.service';
@@ -302,6 +302,10 @@ export class PosPrintTerminalService {
           break;
         }
         case 'REPRINT_BILL': {
+          // Hesap fişini yeniden basmak ayrı yetki (fişle ikinci tahsilat/ödeme kanıtı riskine karşı).
+          if (!ctx.access.coversBranch('POS_REPRINT', { id: ctx.branchId, businessId: ctx.businessId })) {
+            throw new ForbiddenException({ statusCode: 403, code: 'POS_REPRINT_NOT_ALLOWED', message: 'Hesap fişini yeniden yazdırma yetkiniz yok.' });
+          }
           const t = await this.ticket(tx, ctx, dto.ticketId);
           const settings = await this.receipts.printSettings(tx, ctx.businessId);
           const rule = targetsFor(settings.rules, 'BILL', channelOf(t.orderType, !!t.tableId))[0];

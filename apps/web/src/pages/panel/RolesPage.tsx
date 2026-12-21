@@ -41,7 +41,7 @@ import { useAccess } from '../../lib/session';
 import { overrideCountByMember, useAccountOverrides } from '../../lib/phase54';
 import type { AccountOverride } from '../../api/phase54';
 import { posRolePresets } from '../pos/rolePresets';
-import { copyPermissions, groupState, matchesPermission, membersOfRole, permissionMatrix, SCOPE_SHORT, sensitiveOf, toggleGroup } from './roleInsights';
+import { copyPermissions, groupState, matchesPermission, membersOfRole, permissionMatrix, SCOPE_SHORT, sensitiveOf, subgroupsOf, toggleGroup } from './roleInsights';
 
 /** Bir izin için seçilebilecek kapsamlar: katalogun izin verdikleri ve (sahip değilse) kişinin kendi kapsamından geniş olmayanlar. */
 export function scopeOptions(def: PermissionDef, access: Pick<MyAccess, 'permissions' | 'role'> | undefined): Scope[] {
@@ -337,8 +337,15 @@ export function RoleDialog({
                   }
                 />
               </Stack>
+              {subgroupsOf(group, defs).map((sub) => (
+              <Box key={sub.title ?? 'all'} component={sub.title ? 'section' : 'div'} aria-label={sub.title ? `${group}: ${sub.title}` : undefined} sx={sub.title ? { mb: 1.5 } : undefined}>
+              {sub.title && (
+                <Typography variant="overline" component="h4" color="text.secondary" sx={{ display: 'block', lineHeight: 2 }}>
+                  {sub.title}
+                </Typography>
+              )}
               <Stack spacing={1}>
-                {defs.map((def) => {
+                {sub.defs.map((def) => {
                   const options = scopeOptions(def, access);
                   const value = perms[def.key] ?? '';
                   const locked = options.length === 0 && !value;
@@ -365,6 +372,8 @@ export function RoleDialog({
                   );
                 })}
               </Stack>
+              </Box>
+              ))}
             </Box>
             );
           })}

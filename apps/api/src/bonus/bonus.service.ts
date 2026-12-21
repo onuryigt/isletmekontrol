@@ -10,13 +10,15 @@ import { dayIn, parseDay } from '../workforce/dates';
 import { expandUnits } from '../workforce/workplace';
 import {
   attribute,
-  ATTRIBUTION_LABEL,
+  attributeJoins,
+  attributionLabel,
   BonusAttribution,
   BonusMetric,
   BonusPeriod,
   BonusPlanKind,
   evaluateRewards,
   evaluateTiers,
+  isSalesMetric,
   KIND_LABEL,
   MAX_CUSTOM_DAYS,
   MAX_PLANS_PER_BUSINESS,
@@ -60,9 +62,13 @@ const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00
 /** Personelin göreceği geçmiş dönem sayısı (içinde bulunulan hariç). */
 const STAFF_HISTORY = 2;
 
-/** Satış verisi neden yok? */
-type SalesUnavailable = 'SALES_MODULE_OFF' | null;
-const SALES_UNAVAILABLE_TEXT = 'Satış ve kasa modülü kapalı olduğu için satışa bağlı değer hesaplanamıyor.';
+/** Satış (ya da yeni üye hedefinde sadakat) verisi neden yok? */
+type SalesUnavailable = 'SALES_MODULE_OFF' | 'LOYALTY_MODULE_OFF' | null;
+const UNAVAILABLE_TEXT: Record<Exclude<SalesUnavailable, null>, string> = {
+  SALES_MODULE_OFF: 'Satış ve kasa modülü kapalı olduğu için satışa bağlı değer hesaplanamıyor.',
+  LOYALTY_MODULE_OFF: 'Sadakat modülü kapalı olduğu için yeni üye sayısı hesaplanamıyor.',
+};
+const unavailableText = (u: SalesUnavailable) => (u ? UNAVAILABLE_TEXT[u] : null);
 
 interface MemberInfo {
   id: string;
@@ -246,7 +252,7 @@ export class BonusService {
         previous: p.period === 'CUSTOM' ? null : previousPeriod(c.period, p.period).start,
         next: p.period !== 'CUSTOM' && c.period.start < current.start ? addDays(c.period.end, 1) : null,
         salesUnavailable: c.salesUnavailable,
-        salesUnavailableText: c.salesUnavailable ? SALES_UNAVAILABLE_TEXT : null,
+        salesUnavailableText: unavailableText(c.salesUnavailable),
         unattributed: c.unattributed,
         totals: this.totals(p, c),
         members: c.members,
@@ -411,57 +417,78 @@ export class BonusService {
     return this.db.run(access, async (tx) => {
       const me = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { roleId: true, role: { select: { isOwner: true } } } });
       if (!me) return { plans: [] };
-      const rows = await tx.bonusPlan.findMany({ where: { archivedAt: null }, include: PLAN_INCLUDE, orderBy: { createdAt: 'asc' } });
-      const plans = [];
-      for (const p of rows) {
-        const members = await this.eligibleMembers(tx, p);
-        if (!members.some((m) => m.id === access.membershipId)) continue;
-        const current = this.currentPeriod(p);
-        // Tarih aralıklı hedef bittikten bir süre sonra personelin listesinden düşer.
-        if (p.period === 'CUSTOM' && daysBetween(current.end, dayIn(this.now(), p.business.timezone)) > STAFF_CUSTOM_DAYS) continue;
-        const periods = [current];
-        if (p.period !== 'CUSTOM') for (let i = 1; i <= STAFF_HISTORY; i++) periods.push(previousPeriod(current, p.period, i));
-        const results = [];
-        for (const period of periods) {
-          const c = await this.compute(tx, access, p, period, { only: access.membershipId, members });
-          const m = c.members.find((x) => x.membershipId === access.membershipId)!;
-          results.push({
-            periodStart: c.period.start,
-            periodEnd: c.period.end,
-            label: c.label,
-            ended: c.ended,
-            salesUnavailable: c.salesUnavailable,
-            ...this.staffResult(p, m),
-          });
-        }
-        plans.push({
-          id: p.id,
-          name: p.name,
-          kind: p.kind,
-          kindLabel: KIND_LABEL[p.kind],
-          period: p.period,
-          periodLabel: PERIOD_LABEL[p.period],
-          metric: p.kind === 'TARGET' ? p.metric : null,
-          metricLabel: p.kind === 'TARGET' ? METRIC_LABEL[p.metric] : null,
-          attribution: p.attribution,
-          attributionLabel: ATTRIBUTION_LABEL[p.attribution],
-          businessName: p.business.name,
-          branchName: p.branch?.name ?? null,
-          productMatch: p.productMatch,
-          targetScope: p.kind === 'TARGET' ? this.scopeOf(p) : null,
-          targetScopeLabel: p.kind === 'TARGET' ? SCOPE_LABEL[this.scopeOf(p)] : null,
-          categoryMatch: p.categoryMatch,
-          paymentMethods: p.paymentMethods,
-          tiers: p.kind === 'TARGET' ? this.tiersOf(p) : [],
-          pointsPerTask: p.kind === 'POINTS' ? p.pointsPerTask : 0,
-          productPoints: p.kind === 'POINTS' ? this.pointRulesOf(p) : [],
-          rewards: p.kind === 'POINTS' ? this.rewardsOf(p) : [],
-          current: results[0],
-          history: results.slice(1),
+      return { plans: await this.personPlans(tx, access, access.membershipId, () => true) };
+    });
+  }
+
+  /**
+   * Yönetici: bir kişinin o an etkin planları ve ilerlemesi (personel kartı).
+   * Yalnız yöneticinin BONUS_MANAGE kapsamındaki (işletme/şube) planlar
+   * listelenir; kişi kapsam dışında bir plandaysa o plan gösterilmez.
+   * Tarihi geçmiş aralıklı hedef "etkin" sayılmaz.
+   */
+  async person(access: Access, membershipId: string) {
+    return this.db.run(access, async (tx) => {
+      const m = await tx.membership.findUnique({ where: { id: membershipId }, select: { id: true } });
+      if (!m) throw new NotFoundException('Kişi bulunamadı.');
+      const plans = await this.personPlans(tx, access, membershipId, (p) => this.coversPlan(access, p) && this.stateOf(p) === 'ACTIVE');
+      return { membershipId, plans };
+    });
+  }
+
+  private async personPlans(tx: Tx, access: Access, membershipId: string, include: (p: PlanRow) => boolean) {
+    const rows = await tx.bonusPlan.findMany({ where: { archivedAt: null }, include: PLAN_INCLUDE, orderBy: { createdAt: 'asc' } });
+    const plans = [];
+    for (const p of rows) {
+      if (!include(p)) continue;
+      const members = await this.eligibleMembers(tx, p);
+      if (!members.some((m) => m.id === membershipId)) continue;
+      const current = this.currentPeriod(p);
+      // Tarih aralıklı hedef bittikten bir süre sonra personelin listesinden düşer.
+      if (p.period === 'CUSTOM' && daysBetween(current.end, dayIn(this.now(), p.business.timezone)) > STAFF_CUSTOM_DAYS) continue;
+      const periods = [current];
+      if (p.period !== 'CUSTOM') for (let i = 1; i <= STAFF_HISTORY; i++) periods.push(previousPeriod(current, p.period, i));
+      const results = [];
+      for (const period of periods) {
+        const c = await this.compute(tx, access, p, period, { only: membershipId, members });
+        const m = c.members.find((x) => x.membershipId === membershipId)!;
+        results.push({
+          periodStart: c.period.start,
+          periodEnd: c.period.end,
+          label: c.label,
+          ended: c.ended,
+          salesUnavailable: c.salesUnavailable,
+          salesUnavailableText: unavailableText(c.salesUnavailable),
+          ...this.staffResult(p, m),
         });
       }
-      return { plans };
-    });
+      plans.push({
+        id: p.id,
+        name: p.name,
+        kind: p.kind,
+        kindLabel: KIND_LABEL[p.kind],
+        period: p.period,
+        periodLabel: PERIOD_LABEL[p.period],
+        metric: p.kind === 'TARGET' ? p.metric : null,
+        metricLabel: p.kind === 'TARGET' ? METRIC_LABEL[p.metric] : null,
+        attribution: p.attribution,
+        attributionLabel: attributionLabel(p.kind, p.metric, p.attribution),
+        businessName: p.business.name,
+        branchName: p.branch?.name ?? null,
+        productMatch: p.productMatch,
+        targetScope: p.kind === 'TARGET' ? this.scopeOf(p) : null,
+        targetScopeLabel: p.kind === 'TARGET' ? SCOPE_LABEL[this.scopeOf(p)] : null,
+        categoryMatch: p.categoryMatch,
+        paymentMethods: p.paymentMethods,
+        tiers: p.kind === 'TARGET' ? this.tiersOf(p) : [],
+        pointsPerTask: p.kind === 'POINTS' ? p.pointsPerTask : 0,
+        productPoints: p.kind === 'POINTS' ? this.pointRulesOf(p) : [],
+        rewards: p.kind === 'POINTS' ? this.rewardsOf(p) : [],
+        current: results[0],
+        history: results.slice(1),
+      });
+    }
+    return plans;
   }
 
   // ---------------------------------------------------------------------------
@@ -486,8 +513,13 @@ export class BonusService {
     const scopeBranchIds = await this.scopeBranchIds(tx, p);
 
     const rules = this.pointRulesOf(p);
-    const needSales = p.kind === 'TARGET' || rules.length > 0;
-    const salesUnavailable: SalesUnavailable = needSales && !access.moduleEnabled('SALES') ? 'SALES_MODULE_OFF' : null;
+    const joinsTarget = p.kind === 'TARGET' && !isSalesMetric(p.metric);
+    const needSales = (p.kind === 'TARGET' && !joinsTarget) || rules.length > 0;
+    const salesUnavailable: SalesUnavailable = needSales && !access.moduleEnabled('SALES')
+      ? 'SALES_MODULE_OFF'
+      : joinsTarget && !access.moduleEnabled('LOYALTY')
+        ? 'LOYALTY_MODULE_OFF'
+        : null;
     const scope = this.scopeOf(p);
     const needItems = p.kind === 'POINTS' || p.metric === 'QUANTITY' || scope === 'PRODUCT' || scope === 'CATEGORY';
     const needPayments = p.kind === 'TARGET' && scope === 'PAYMENT';
@@ -502,6 +534,11 @@ export class BonusService {
       const measure =
         p.kind === 'TARGET' ? targetMeasure(p.metric, p.productMatch, { scope, categoryMatch: p.categoryMatch, paymentMethods: p.paymentMethods }) : pointsMeasure(rules);
       const r = attribute(sales, measure, { mode: p.attribution, eligible, shifts, branchMembers });
+      byMember = r.byMember;
+      unattributed = r.unattributed;
+    }
+    if (joinsTarget && !salesUnavailable && from < until) {
+      const r = attributeJoins(await this.loadJoins(tx, p.businessId, from, until), eligible);
       byMember = r.byMember;
       unattributed = r.unattributed;
     }
@@ -620,6 +657,19 @@ export class BonusService {
       items: bySale.get(r.id) ?? [],
       ...(payments ? { payments: paidBySale.get(r.id) ?? [] } : {}),
     }));
+  }
+
+  /**
+   * Dönemde işletmede açılan sadakat üyeleri (kaydedenle). Silinmiş
+   * (anonimleşmiş) üye sayılmaz: sahte kaydın silinmesi primi de düşürür.
+   * Üyede şube tutulmadığından plan şubeye bağlı olsa da sayım işletme
+   * düzeyindedir; kişi kapsamı plana dahil olanlarla sınırlanır.
+   */
+  private async loadJoins(tx: Tx, businessId: string, from: Date, to: Date) {
+    return tx.loyaltyMember.findMany({
+      where: { businessId, deletedAt: null, createdAt: { gte: from, lt: to } },
+      select: { createdById: true },
+    });
   }
 
   private async loadShifts(tx: Tx, branchIds: string[], from: Date, to: Date, now: Date): Promise<ShiftFact[]> {
@@ -788,6 +838,9 @@ export class BonusService {
       if (scope === 'CATEGORY' && categoryMatch.length === 0) throw new BadRequestException('Kategori hedefinde en az bir kategori girin.');
       if (scope === 'PAYMENT' && paymentMethods.length === 0) throw new BadRequestException('Ödeme tipi hedefinde en az bir ödeme tipi seçin.');
       if (scope === 'PAYMENT' && metric === 'QUANTITY') throw new BadRequestException('Ödeme tipi hedefi ciro ya da fiş sayısıyla ölçülür.');
+      if (metric === 'LOYALTY_MEMBERS' && scope !== 'ALL') throw new BadRequestException('Yeni sadakat üyesi hedefi ürün, kategori ya da ödeme tipiyle daraltılamaz.');
+      if (metric === 'LOYALTY_MEMBERS' && attribution === 'BRANCH')
+        throw new BadRequestException('Sadakat üyesinin hangi şubede kaydedildiği tutulmadığı için yeni üye hedefi yalnız "kaydedene" atfıyla kurulur; şube toplamı seçilemez.');
       const input: Tier[] | undefined = dto.tiers?.map((t) => ({ min: t.min, max: t.max ?? null, rate: t.rate ?? 0, fixed: t.fixed ?? 0 }));
       const tiers = input ?? (prev ? this.tiersOf(prev) : []);
       const { tiers: sorted, error } = normalizeTiers(tiers);
@@ -852,7 +905,7 @@ export class BonusService {
       metric: p.metric,
       metricLabel: METRIC_LABEL[p.metric],
       attribution: p.attribution,
-      attributionLabel: ATTRIBUTION_LABEL[p.attribution],
+      attributionLabel: attributionLabel(p.kind, p.metric, p.attribution),
       productMatch: p.productMatch,
       targetScope: this.scopeOf(p),
       targetScopeLabel: p.kind === 'TARGET' ? SCOPE_LABEL[this.scopeOf(p)] : null,

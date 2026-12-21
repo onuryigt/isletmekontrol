@@ -38,4 +38,6 @@ export class SuggestApplyDto extends SuggestQueryDto {
   @IsArray() @ArrayMaxSize(400) @ValidateNested({ each: true }) @Type(() => SuggestApplyItemDto) items!: SuggestApplyItemDto[];
   /** Kişilere "yeni vardiya" bildirimi gitsin mi (varsayılan hayır: taslak gibi sessiz yazılır). */
   @IsOptional() @IsBoolean() notify?: boolean;
+  /** draft: seçilenler taslağa yazılır (yayınlanmaz, bildirim gitmez); publish (varsayılan): vardiya olarak yazılır. */
+  @IsOptional() @IsIn(['draft', 'publish']) target?: 'draft' | 'publish';
 }

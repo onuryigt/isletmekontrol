@@ -75,7 +75,7 @@ function TargetCard({ plan }: { plan: MyBonusPlan }) {
         <Header plan={plan} />
         {c.salesUnavailable ? (
           <Alert severity="info" sx={{ mt: 2 }}>
-            {SALES_OFF}
+            {c.salesUnavailable === 'LOYALTY_MODULE_OFF' ? 'Sadakat verisi şu an hesaplanmıyor.' : SALES_OFF}
           </Alert>
         ) : (
           <>

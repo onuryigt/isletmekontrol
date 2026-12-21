@@ -184,6 +184,8 @@ describe('vardiya planı: geçen haftayı kopyala', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Geçen haftayı kopyala' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Kopyalanacaklar')).toBeInTheDocument();
+    // Varsayılan taslağa yazmaktır; bu sınama hemen yayınlama yolunu dener.
+    await userEvent.click(within(dialog).getByLabelText('Hemen yayınla'));
     expect(await within(dialog).findByText('1 vardiya yazılır.')).toBeInTheDocument();
     expect(within(dialog).queryByLabelText('Şablon')).not.toBeInTheDocument();
     expect(api.find('POST', '/shift-templates/copy-week/preview')[0].body).toEqual({ weekStart: nextMonday, mode: 'ADD', keepShiftIds: [], branchId: BRANCH_ID, fromWeek: monday });

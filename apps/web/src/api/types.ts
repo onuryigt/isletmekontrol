@@ -2368,6 +2368,11 @@ export interface ShiftTemplatePlan {
   existingOpen: { id: string; startsAt: string; endsAt: string; note: string | null; applicantCount: number; action: 'KEEP' | 'CANCEL' }[];
   counts: { shifts: number; openShifts: number; skipped: number; removed: number; kept: number; cancelledOpen: number; warnings: number };
   needsConfirmation: boolean;
+  /** Yalnız taslağa yazma yanıtında: yazılan taslak sayısı ve atlanan satırlar. */
+  target?: 'draft' | 'publish';
+  drafted?: number;
+  draftSkipped?: { membershipId: string | null; personName: string | null; startsAt: string; endsAt: string; reason: string }[];
+  draftWarnings?: number;
 }
 
 // ---- Gün sonu kör sayım (33. aşama) ----
@@ -2483,7 +2488,9 @@ export type BonusPeriod = 'WEEKLY' | 'MONTHLY' | 'CUSTOM';
 /** Hedef türü (38. aşama): genel, ürün, kategori, ödeme tipi. */
 export type BonusTargetScope = 'ALL' | 'PRODUCT' | 'CATEGORY' | 'PAYMENT';
 export type BonusPlanState = 'ACTIVE' | 'PAST' | 'DELETED';
-export type BonusMetric = 'REVENUE' | 'QUANTITY' | 'RECEIPTS';
+/** LOYALTY_MEMBERS: dönemde kişinin kaydettiği yeni sadakat üyesi sayısı (yalnız SHIFT atfı). */
+export type BonusMetric = 'REVENUE' | 'QUANTITY' | 'RECEIPTS' | 'LOYALTY_MEMBERS';
+export type BonusUnavailable = 'SALES_MODULE_OFF' | 'LOYALTY_MODULE_OFF' | null;
 export type BonusAttribution = 'SHIFT' | 'BRANCH';
 
 /** Kademe: `min`/`max` metrik biriminde (ciroda TL). Ciroda `rate` yüzde, adet ve fişte birim başına TL. */
@@ -2546,7 +2553,7 @@ export interface BonusPlan {
     people: number;
     totalAmount: number | null;
     rewardsEarned: number | null;
-    salesUnavailable: 'SALES_MODULE_OFF' | null;
+    salesUnavailable: BonusUnavailable;
   };
 }
 
@@ -2591,7 +2598,7 @@ export interface BonusResults {
   /** Tarih aralıklı hedefte önceki dönem yoktur. */
   previous: string | null;
   next: string | null;
-  salesUnavailable: 'SALES_MODULE_OFF' | null;
+  salesUnavailable: BonusUnavailable;
   salesUnavailableText: string | null;
   unattributed: number | null;
   totals: { people: number; amount?: number; paid?: number; unpaid?: number; rewardsEarned?: number; rewardsGiven?: number };
@@ -2614,7 +2621,9 @@ export interface MyBonusPeriod {
   periodEnd: string;
   label: string;
   ended: boolean;
-  salesUnavailable: 'SALES_MODULE_OFF' | null;
+  salesUnavailable: BonusUnavailable;
+  /** Değer neden hesaplanamıyor (modül kapalı). */
+  salesUnavailableText?: string | null;
   value: number | null;
   // Hedef
   tierIndex?: number;
@@ -2658,6 +2667,12 @@ export interface MyBonusPlan {
 }
 
 export interface MyBonus {
+  plans: MyBonusPlan[];
+}
+
+/** Yönetici: bir kişinin etkin planları ve ilerlemesi (`GET /bonus/people/:id`). */
+export interface PersonBonus {
+  membershipId: string;
   plans: MyBonusPlan[];
 }
 
