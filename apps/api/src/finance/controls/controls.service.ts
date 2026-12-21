@@ -10,20 +10,25 @@
  *   varken konmaz ve beyannamenin dayandığı KDV toplamlarını saklar.
  * - B13: vadesi gelen taksit ve ödeme sözü için bildirim (tekil kayıtla bir kez).
  */
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../../access/access';
 import { periodLabel } from '../../accounting/accounting';
 import { audit } from '../../audit/audit';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { MAIL_SENDER, MailSender } from '../../mail/mail';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { memberAccesses } from '../../notifications/recipients';
+import { asciiOnly } from '../../phone/phone-code';
+import { maskPhone, SMS_SENDER, SmsSender } from '../../phone/sms';
+import { normalizePhone } from '../../trial/trial';
+import { EMAIL_RE } from '../party-relations/letter-mail';
 import { dayIn } from '../../workforce/dates';
 import { actorName, financeRuns, requireAny } from '../finance-common';
 import { readBreakdown } from '../ledger';
 import { dayOf, LEDGER_READERS } from '../ledger-common';
-import { DEFAULT_CONTROLS, deviationPct, monthsBetween, overThreshold, plusDaysIso, VatCadence, vatPeriodRange } from './controls';
+import { comparablePrevious, DEFAULT_CONTROLS, deviationPct, dueReminderText, monthsBetween, overThreshold, plusDaysIso, VatCadence, vatPeriodRange } from './controls';
 
 const TZ = 'Europe/Istanbul';
 const dbDay = (day: string) => new Date(`${day}T00:00:00.000Z`);
@@ -34,6 +39,18 @@ export interface ControlSettingsInput {
   costJumpPct?: number;
   vatCadence?: VatCadence;
   dueReminderDays?: number;
+  dueReminderEmail?: boolean;
+  dueReminderSms?: boolean;
+}
+
+/** k4-muhasebe B13: işlem bittikten sonra borçluya gidecek hatırlatma. */
+interface PendingSend {
+  accountId: string;
+  id: string;
+  channel: 'EMAIL' | 'SMS';
+  to: string;
+  subject: string;
+  text: string;
 }
 
 /** İşletmenin denetim eşikleri (kayıt yoksa varsayılanlar). */
@@ -44,6 +61,8 @@ export async function controlsOf(tx: Tx, businessId: string) {
     costJumpPct: row?.costJumpPct ?? DEFAULT_CONTROLS.costJumpPct,
     vatCadence: (row?.vatCadence ?? DEFAULT_CONTROLS.vatCadence) as VatCadence,
     dueReminderDays: row?.dueReminderDays ?? DEFAULT_CONTROLS.dueReminderDays,
+    dueReminderEmail: row?.dueReminderEmail ?? DEFAULT_CONTROLS.dueReminderEmail,
+    dueReminderSms: row?.dueReminderSms ?? DEFAULT_CONTROLS.dueReminderSms,
     updatedByName: row?.updatedByName ?? null,
     updatedAt: row?.updatedAt ?? null,
   };
@@ -75,7 +94,7 @@ const unitNetOf = (l: { net: number; quantity: Prisma.Decimal | number }) => {
 export async function priceDeviations(tx: Tx, invoiceId: string, threshold?: number): Promise<{ threshold: number; items: PriceDeviation[] }> {
   const inv = await tx.ledgerInvoice.findUnique({
     where: { id: invoiceId },
-    select: { id: true, kind: true, isReturn: true, businessId: true, partyId: true, documentDate: true, lines: { select: { id: true, productName: true, net: true, quantity: true, stockProductId: true } } },
+    select: { id: true, kind: true, isReturn: true, businessId: true, partyId: true, documentDate: true, lines: { select: { id: true, productName: true, net: true, quantity: true, unit: true, stockUnitId: true, stockProductId: true } } },
   });
   const pct = threshold ?? (inv ? (await controlsOf(tx, inv.businessId)).priceDeviationPct : DEFAULT_CONTROLS.priceDeviationPct);
   if (!inv || inv.kind !== 'PURCHASE' || inv.isReturn || !inv.lines.length) return { threshold: pct, items: [] };
@@ -91,10 +110,13 @@ export async function priceDeviations(tx: Tx, invoiceId: string, threshold?: num
       OR: or,
       invoice: { businessId: inv.businessId, kind: 'PURCHASE', isReturn: false, status: 'APPROVED', deletedAt: null, documentDate: { lte: inv.documentDate } },
     },
-    select: { productName: true, net: true, quantity: true, stockProductId: true, invoice: { select: { documentNo: true, documentDate: true, createdAt: true, partyId: true, party: { select: { name: true } } } } },
+    select: { productName: true, net: true, quantity: true, unit: true, stockUnitId: true, stockProductId: true, invoice: { select: { documentNo: true, documentDate: true, createdAt: true, partyId: true, party: { select: { name: true } } } } },
     orderBy: [{ invoice: { documentDate: 'desc' } }, { invoice: { createdAt: 'desc' } }],
     take: 2000,
   });
+  const unitIds = [...new Set([...inv.lines, ...history].map((l) => l.stockUnitId).filter((x): x is string => !!x))];
+  const units = new Map((unitIds.length ? await tx.stockUnit.findMany({ where: { id: { in: unitIds } }, select: { id: true, family: true, ratio: true } }) : []).map((u) => [u.id, { family: String(u.family), ratio: Number(u.ratio) }]));
+  const priceUnit = (l: { net: number; quantity: Prisma.Decimal | number; unit: string; stockUnitId: string | null }) => ({ unitNet: unitNetOf(l), unit: l.unit, stock: l.stockUnitId ? (units.get(l.stockUnitId) ?? null) : null });
   const items: PriceDeviation[] = [];
   for (const l of inv.lines) {
     const prev = l.stockProductId
@@ -102,7 +124,9 @@ export async function priceDeviations(tx: Tx, invoiceId: string, threshold?: num
       : history.find((h) => h.invoice.partyId === inv.partyId && h.productName.toLocaleLowerCase('tr-TR') === l.productName.toLocaleLowerCase('tr-TR'));
     if (!prev) continue;
     const unitNet = unitNetOf(l);
-    const previousUnitNet = unitNetOf(prev);
+    // Önceki fiyat bu satırın birimine çevrilir (g ↔ kg); çevrilemiyorsa sapma hesaplanmaz.
+    const previousUnitNet = comparablePrevious(priceUnit(l), priceUnit(prev));
+    if (previousUnitNet === null) continue;
     const change = deviationPct(unitNet, previousUnitNet);
     if (!overThreshold(change, pct)) continue;
     items.push({
@@ -158,6 +182,8 @@ export class FinanceControlsService {
   constructor(
     private readonly db: PrismaService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
+    @Optional() @Inject(MAIL_SENDER) private readonly mail?: MailSender,
+    @Optional() @Inject(SMS_SENDER) private readonly sms?: SmsSender,
   ) {}
 
   private async business(tx: Tx, access: Access, businessId: string, permission: string) {
@@ -186,10 +212,12 @@ export class FinanceControlsService {
         costJumpPct: dto.costJumpPct ?? cur.costJumpPct,
         vatCadence: dto.vatCadence ?? cur.vatCadence,
         dueReminderDays: dto.dueReminderDays ?? cur.dueReminderDays,
+        dueReminderEmail: dto.dueReminderEmail ?? cur.dueReminderEmail,
+        dueReminderSms: dto.dueReminderSms ?? cur.dueReminderSms,
         updatedByName: await actorName(tx, access),
       };
       await tx.financeControlSettings.upsert({ where: { businessId }, create: { accountId: access.accountId, businessId, ...next }, update: next });
-      await audit(tx, access, { action: 'finance.control_settings_saved', entityType: 'BUSINESS', entityId: businessId, meta: { ...next, previous: { priceDeviationPct: cur.priceDeviationPct, costJumpPct: cur.costJumpPct, vatCadence: cur.vatCadence, dueReminderDays: cur.dueReminderDays } } });
+      await audit(tx, access, { action: 'finance.control_settings_saved', entityType: 'BUSINESS', entityId: businessId, meta: { ...next, previous: { priceDeviationPct: cur.priceDeviationPct, costJumpPct: cur.costJumpPct, vatCadence: cur.vatCadence, dueReminderDays: cur.dueReminderDays, dueReminderEmail: cur.dueReminderEmail, dueReminderSms: cur.dueReminderSms } } });
       return { ...(await controlsOf(tx, businessId)), canManage: true };
     });
   }
@@ -344,19 +372,81 @@ export class FinanceControlsService {
     const ids = await this.db.run({}, (tx) => tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT finance_account_ids AS id FROM finance_account_ids()`));
     const out: { accountId: string; kind: string; refId: string; notified: number }[] = [];
     for (const { id: accountId } of ids) {
+      let sends: PendingSend[] = [];
       try {
-        out.push(...(await this.db.run({ accountId }, (tx) => this.remindAccount(tx, accountId, today, now))));
+        const r = await this.db.run({ accountId }, (tx) => this.remindAccount(tx, accountId, today, now));
+        out.push(...r.items);
+        sends = r.sends;
       } catch (e) {
         this.logger.error(`Vade hatırlatması çalışmadı (${accountId}): ${(e as Error).message}`);
       }
+      // Kayıt işlemi bittikten sonra gönderilir; sonuç aynı satıra yazılır.
+      for (const job of sends) await this.deliver(job);
     }
     return out;
   }
 
-  private async remindAccount(tx: Tx, accountId: string, today: string, now: Date) {
-    if (!(await financeRuns(tx, accountId, now))) return [];
+  /** k4-muhasebe B13: borçluya e-posta/SMS gönderir ve sonucu kayda yazar. */
+  private async deliver(job: PendingSend) {
+    let status: 'SENT' | 'FAILED' = 'SENT';
+    let error: string | null = null;
+    try {
+      if (job.channel === 'EMAIL') {
+        if (!this.mail) throw new Error('E-posta gönderimi yapılandırılmamış.');
+        await this.mail.send({ to: job.to, subject: job.subject, text: job.text });
+      } else {
+        if (!this.sms || !this.sms.enabled) throw new Error('SMS gönderimi kapalı.');
+        await this.sms.send({ to: job.to, text: job.text });
+      }
+    } catch (e) {
+      status = 'FAILED';
+      error = ((e as Error).message || 'Gönderilemedi.').slice(0, 300);
+    }
+    try {
+      await this.db.run({ accountId: job.accountId }, (tx) => tx.ledgerDueReminderSend.update({ where: { id: job.id }, data: { status, error, sentAt: status === 'SENT' ? this.now() : null } }));
+    } catch (e) {
+      this.logger.error(`Vade hatırlatması sonucu yazılamadı (${job.id}): ${(e as Error).message}`);
+    }
+  }
+
+  /** k4-muhasebe B13: borçluya giden hatırlatmaların geçmişi (son 200). */
+  dueReminderSends(access: Access, businessId: string, partyId?: string) {
+    requireAny(access, LEDGER_READERS);
+    return this.db.run(access, async (tx) => {
+      const b = await tx.business.findUnique({ where: { id: businessId }, select: { id: true } });
+      if (!b) throw new NotFoundException('İşletme bulunamadı.');
+      if (!LEDGER_READERS.some((p) => access.coversBusiness(p, businessId))) throw new ForbiddenException('Bu işletme için yetkiniz yok.');
+      const rows = await tx.ledgerDueReminderSend.findMany({ where: { businessId, ...(partyId ? { partyId } : {}) }, orderBy: { createdAt: 'desc' }, take: 200 });
+      const parties = rows.length ? await tx.ledgerParty.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.partyId))] } }, select: { id: true, name: true } }) : [];
+      const nameOf = new Map(parties.map((p) => [p.id, p.name]));
+      return {
+        items: rows.map((r) => ({ id: r.id, partyId: r.partyId, partyName: nameOf.get(r.partyId) ?? null, kind: r.kind, dueDate: dayOf(r.dueDate), channel: r.channel, recipient: r.recipient, amount: r.amount, status: r.status, error: r.error, createdAt: r.createdAt, sentAt: r.sentAt })),
+      };
+    });
+  }
+
+  /** k4-muhasebe B13: cari bazında "hatırlatma gönderme" işareti. */
+  setPartyNoDueReminder(access: Access, partyId: string, noDueReminder: boolean) {
+    requireAny(access, ['FINANCE_MANAGE', 'FINANCE_APPROVE']);
+    return this.db.run(access, async (tx) => {
+      const p = await tx.ledgerParty.findUnique({ where: { id: partyId }, select: { id: true, businessId: true, noDueReminder: true } });
+      if (!p) throw new NotFoundException('Cari bulunamadı.');
+      if (!access.coversBusiness('FINANCE_MANAGE', p.businessId) && !access.coversBusiness('FINANCE_APPROVE', p.businessId)) throw new ForbiddenException('Bu işletme için yetkiniz yok.');
+      await tx.ledgerParty.update({ where: { id: partyId }, data: { noDueReminder } });
+      await audit(tx, access, { action: 'finance.party_due_reminder_set', entityType: 'BUSINESS', entityId: p.businessId, meta: { partyId, noDueReminder, previous: p.noDueReminder } });
+      return { id: partyId, noDueReminder };
+    });
+  }
+
+  private async remindAccount(tx: Tx, accountId: string, today: string, now: Date): Promise<{ items: { accountId: string; kind: string; refId: string; notified: number }[]; sends: PendingSend[] }> {
+    if (!(await financeRuns(tx, accountId, now))) return { items: [], sends: [] };
     const res: { accountId: string; kind: string; refId: string; notified: number }[] = [];
-    const settings = await tx.financeControlSettings.findMany({ select: { businessId: true, dueReminderDays: true } });
+    const sends: PendingSend[] = [];
+    const settings = await tx.financeControlSettings.findMany({ select: { businessId: true, dueReminderDays: true, dueReminderEmail: true, dueReminderSms: true } });
+    const channelsOf = (businessId: string) => {
+      const row = settings.find((x) => x.businessId === businessId);
+      return { email: row?.dueReminderEmail ?? false, sms: row?.dueReminderSms ?? false };
+    };
     const daysOf = (businessId: string) => settings.find((s) => s.businessId === businessId)?.dueReminderDays ?? DEFAULT_CONTROLS.dueReminderDays;
     const horizon = dbDay(plusDaysIso(today, 14));
     const accesses = await memberAccesses(tx, accountId);
@@ -371,8 +461,12 @@ export class FinanceControlsService {
       select: { id: true, businessId: true, partyId: true, side: true, amount: true, promiseDate: true },
     });
     const partyIds = [...new Set([...installments.map((i) => i.plan.partyId), ...promises.map((p) => p.partyId)])];
-    const parties = partyIds.length ? await tx.ledgerParty.findMany({ where: { id: { in: partyIds } }, select: { id: true, name: true } }) : [];
+    const parties = partyIds.length ? await tx.ledgerParty.findMany({ where: { id: { in: partyIds } }, select: { id: true, name: true, email: true, phone: true, noDueReminder: true } }) : [];
     const nameOf = new Map(parties.map((p) => [p.id, p.name]));
+    const partyOf = new Map(parties.map((p) => [p.id, p]));
+    const businessIds = [...new Set(items0BusinessIds(installments, promises))];
+    const businesses = businessIds.length ? await tx.business.findMany({ where: { id: { in: businessIds } }, select: { id: true, name: true } }) : [];
+    const businessName = new Map(businesses.map((b) => [b.id, b.name]));
 
     const items = [
       ...installments.map((i) => ({ kind: 'INSTALLMENT', refId: i.id, due: dayOf(i.dueDate), businessId: i.plan.businessId, partyId: i.plan.partyId, side: i.plan.side, amount: i.amount, what: `${i.plan.title} · ${i.seq}. taksit` })),
@@ -394,7 +488,27 @@ export class FinanceControlsService {
       });
       await tx.ledgerDueReminder.update({ where: { accountId_kind_refId_dueDate: { accountId, kind: it.kind, refId: it.refId, dueDate: dbDay(it.due) } }, data: { notified } });
       res.push({ accountId, kind: it.kind, refId: it.refId, notified });
+      // k4-muhasebe B13: borçlu cari (alacak tarafı) için e-posta/SMS; ayar kapalıysa ya da cari istemiyorsa gitmez.
+      const ch = channelsOf(it.businessId);
+      const p = partyOf.get(it.partyId);
+      if (!collect || !p || p.noDueReminder || (!ch.email && !ch.sms)) continue;
+      const msg = dueReminderText({ businessName: businessName.get(it.businessId) ?? '', partyName: p.name, amount: money(it.amount), due: it.due, today, what: it.what });
+      const email = p.email?.trim();
+      const phone = normalizePhone(p.phone);
+      const targets: { channel: 'EMAIL' | 'SMS'; to: string; recipient: string; subject: string; text: string }[] = [];
+      if (ch.email && email && EMAIL_RE.test(email)) targets.push({ channel: 'EMAIL', to: email, recipient: email, subject: msg.subject, text: msg.text });
+      if (ch.sms && phone) targets.push({ channel: 'SMS', to: phone, recipient: maskPhone(phone), subject: '', text: asciiOnly(msg.sms.replace(/₺/g, 'TL ')).slice(0, 160) });
+      for (const target of targets) {
+        const row = await tx.ledgerDueReminderSend.createManyAndReturn({
+          data: [{ accountId, businessId: it.businessId, partyId: it.partyId, kind: it.kind, refId: it.refId, dueDate: dbDay(it.due), channel: target.channel, recipient: target.recipient, amount: it.amount }],
+          skipDuplicates: true,
+          select: { id: true },
+        });
+        if (row[0]) sends.push({ accountId, id: row[0].id, channel: target.channel, to: target.to, subject: target.subject, text: target.text });
+      }
     }
-    return res;
+    return { items: res, sends };
   }
 }
+
+const items0BusinessIds = (installments: { plan: { businessId: string } }[], promises: { businessId: string }[]) => [...installments.map((i) => i.plan.businessId), ...promises.map((p) => p.businessId)];

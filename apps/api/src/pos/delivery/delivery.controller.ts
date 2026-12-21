@@ -177,7 +177,7 @@ export class DeliveryTerminalController {
   @Get('inbox')
   inbox(@Headers() h: Head) { return this.run(h, inbox, false); }
   @Post('orders')
-  create(@Headers() h: Head, @Body() dto: OrderDto) { return this.run(h, (tx, c) => this.orders.create(tx, c, dto)); }
+  create(@Headers() h: Head, @Body() dto: OrderDto) { return this.run(h, (tx, c) => this.orders.create(tx, c, dto, undefined, { staffForm: true })); }
   @Post('watch/:platform')
   watch(@Headers() h: Head, @Param('platform') platform: string) {
     return this.receive(h, platform, true);

@@ -101,6 +101,9 @@ export interface AiSource {
   ref?: string;
   /** Model yanıtta bu kaynağa atıf yaptı mı. */
   cited?: boolean;
+  /** k4-sadakat (78): kaynak tek bir kayıtsa türü ve kimliği; yol o kaydın ayrıntısını açar. */
+  kind?: 'person' | 'stockProduct' | 'sale' | 'invoice' | 'party';
+  id?: string;
 }
 
 /** Yanıtın dayanağı: panel verisi, eklenen belge, ikisi ya da hiçbiri. */

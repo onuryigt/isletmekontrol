@@ -22,7 +22,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncE
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
 import { useDs } from '../../design/ds';
-import { notesForItem } from '../../lib/noteScope';
+import { notesForMenuItem } from '../../lib/noteScope';
 import { type SaleItem, type StaffSession, type TerminalHome, type Ticket, type TicketCommand, type TicketResult, type UnitSelection } from '../../lib/pos';
 import { assistantDestination, PanelMember } from './assistantAccess';
 import { canTakePayment, DEFAULT_SETTINGS, durationText, minutesSince, type TerminalSettings } from '../../lib/posFloor';
@@ -162,7 +162,7 @@ export function SaleScreen({
   const notePresets = useMemo(() => pkg?.notePresets ?? [], [pkg]);
   // u-sadakat-qr 9: kapsamlı not yalnız kendi ürün/kategorisinde; adisyon geneli notunda kapsamsızlar.
   const notesFor = useCallback((menuItemId: string | null | undefined) =>
-    notesForItem(notePresets, menuItemId ? items.find((i) => i.id === menuItemId) ?? null : null, categories), [notePresets, items, categories]);
+    notesForMenuItem(notePresets, items, categories, menuItemId), [notePresets, items, categories]);
   const ticketNotes = useMemo(() => notesFor(null), [notesFor]);
   useEffect(() => rt.setItemNames(items), [rt, items]);
 

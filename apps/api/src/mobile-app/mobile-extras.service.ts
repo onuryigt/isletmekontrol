@@ -17,6 +17,7 @@ import { applyTx } from '../loyalty/loyalty.service';
 import { sha256 } from '../pos/pos-auth.service';
 import { readToken } from '../pos/qr/menu';
 import { joinScope } from '../pos/loyalty-join.controller';
+import { cardLocation, mapUrl } from '../pos/loyalty-location';
 import { maskCustomer } from '../pos/tickets.service';
 import { MobileAppService } from './mobile-app.service';
 import { MobilePosService, pickupStage } from './mobile-pos.service';
@@ -126,12 +127,19 @@ export class MobileExtrasService {
 
   // ---------- Uygulama (müşteri) ----------
 
-  /** Şube listesi: adres, saat, açık mı, yol tarifi, telefon. Oturumsuz da görünür. */
+  /**
+   * Şube listesi: adres, saat, açık mı, yol tarifi, telefon. Oturumsuz da görünür.
+   * k4-sadakat 15: `card` sadakat kartı ayarındaki konum metni ve seçili şube;
+   * üye konum izni vermezse liste bu şubeyle başlar. Üyenin konumu sunucuya gelmez.
+   */
   branches(appToken: string | undefined, now = new Date()) {
     const { accountId, businessId } = joinScope(appToken);
     return this.db.run({ accountId }, async (tx) => {
       await this.app.open(tx, accountId, businessId);
-      return { items: await this.branchList(tx, businessId, now) };
+      const policy = await tx.posOpsPolicy.findUnique({ where: { businessId }, select: { loyaltyRules: true } });
+      const card = await cardLocation(tx, businessId, policy?.loyaltyRules);
+      const items = await this.branchList(tx, businessId, now);
+      return { items, card: { location: card.location, branchId: items.some((b) => b.id === card.branchId) ? card.branchId : null } };
     });
   }
 
@@ -149,7 +157,7 @@ export class MobileExtrasService {
       const effective = hoursForToday(hours, today, local.weekday);
       const state = { ...openState(effective, now, b.timezone), ...(overridden(today) ? { known: true } : {}), holiday: today.holidayName, special: overridden(today) ? today.source : null };
       if (overridden(today) && today.closed) Object.assign(state, { open: false, closesInMin: null });
-      out.push({ id: b.id, name: b.name, address: b.address, latitude: b.latitude, longitude: b.longitude, phone: info?.phone ?? null, note: info?.note ?? null, hours, state, directionsUrl: directionsUrl(b) });
+      out.push({ id: b.id, name: b.name, address: b.address, latitude: b.latitude, longitude: b.longitude, phone: info?.phone ?? null, note: info?.note ?? null, hours, state, directionsUrl: directionsUrl(b), mapUrl: mapUrl(b) });
     }
     return out;
   }

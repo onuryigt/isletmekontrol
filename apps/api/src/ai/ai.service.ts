@@ -29,6 +29,7 @@ import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, Upd
 import { TOPIC_LABEL, TOPICS, topicOf } from './topics';
 import { CATEGORY_LABEL, greetingFor, matchTool, TOOL_CATALOG, toolMeta } from './catalog';
 import { AnswerSource, applyCitations, CITATION_HINT, Grounding, groundingOf, numberSources } from './citations';
+import { canOpenRecord, RecordKind } from './record-links';
 import { completionCredits } from './credits';
 import { OwnKeysService } from './own-key/own-keys.service';
 import { AI_PROVIDER, AiModel, AiProvider } from './provider';
@@ -462,7 +463,7 @@ export class AiService {
     return this.db.run(access, async (tx) => {
       const c = await this.ownConversation(tx, access, id);
       const messages = await tx.aiMessage.findMany({ where: { conversationId: id }, orderBy: { createdAt: 'asc' } });
-      return { id: c.id, title: c.title, model: c.model, topic: c.topic, archivedAt: c.archivedAt, creditsUsed: c.creditsUsed, lastMessageAt: c.lastMessageAt, messages: messages.map(messageView) };
+      return { id: c.id, title: c.title, model: c.model, topic: c.topic, archivedAt: c.archivedAt, creditsUsed: c.creditsUsed, lastMessageAt: c.lastMessageAt, messages: messages.map((m) => withOpenableSources(access, messageView(m))) };
     });
   }
 
@@ -855,6 +856,11 @@ function messageView(m: { id: string; role: string; content: string; sources: un
     attachmentName: m.attachmentName,
     createdAt: m.createdAt,
   };
+}
+
+/** k4-sadakat (78): kayıtlı yanıtı yeniden açarken izni kalkan kaydın bağlantısı söndürülür (im etiket olarak kalır). */
+function withOpenableSources<T extends { sources: AnswerSource[] }>(access: Access, m: T): T {
+  return { ...m, sources: m.sources.map((s) => (s.kind && s.path && !canOpenRecord(access, { kind: s.kind as RecordKind }) ? { ...s, path: '' } : s)) };
 }
 
 export const ALL_TOOL_KEYS = TOOL_CATALOG.map((t) => t.key);

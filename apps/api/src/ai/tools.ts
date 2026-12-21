@@ -29,6 +29,7 @@ import { businessLimitsOf, loadEffectiveLimits } from '../workforce/planning-lim
 import { PlanningService } from '../workforce/planning.service';
 import { hoursText } from '../workforce/shift-issues';
 import { TOOL_CATALOG, ToolMeta } from './catalog';
+import { recordSources, ToolRecord } from './record-links';
 
 export interface ToolSource {
   label: string;
@@ -52,6 +53,9 @@ export interface ToolResult {
   data?: unknown;
 }
 
+/** Aracın iç çıktısı: dayandığı kayıtlar `run` içinde yetkiye göre bağlantıya çevrilir. */
+type RunnerResult = Omit<ToolResult, 'tool'> & { records?: (Omit<ToolRecord, 'branch'> & { branchId?: string })[] };
+
 const DEFAULT_TZ = 'Europe/Istanbul';
 const ROW_LIMIT = 15;
 
@@ -62,7 +66,7 @@ interface ToolBranch {
   timezone: string;
 }
 
-type Runner = (access: Access, now: Date) => Promise<Omit<ToolResult, 'tool'>>;
+type Runner = (access: Access, now: Date) => Promise<RunnerResult>;
 
 /** Yönetici kapsamındaki (OWN değil) izin. */
 const managerScope = (access: Access, perm: string) => {
@@ -133,7 +137,10 @@ export class AiToolsService {
     if (!meta || !runner) return { tool: key, text: 'Bu soruyu tanımıyorum.', sources: [], denied: true };
     if (!this.needs[key](access)) return { tool: key, ...this.deniedResult(key, access) };
     try {
-      return { tool: key, ...(await runner(access, now)) };
+      const { records, ...out } = await runner(access, now);
+      // k4-sadakat (78): kayıt kaynakları; kimliği ham çıktıda olmayan ya da açma izni olmayan düşer.
+      const linked = recordSources(access, await this.withBranches(access, records), out.data);
+      return { tool: key, ...out, sources: [...out.sources, ...linked] };
     } catch (e) {
       if (e instanceof ForbiddenException || (e instanceof HttpException && e.getStatus() === 403)) return { tool: key, ...this.deniedResult(key, access) };
       throw e;
@@ -148,6 +155,20 @@ export class AiToolsService {
       return { text: `${getModule(module)?.label ?? module} modülü kapalı olduğu için bu soruyu yanıtlayamıyorum. Hesap sahibi Ayarlar > Modüller sayfasından açabilir.`, sources: [], denied: true };
     }
     return { text: 'Bu bilgiyi görme yetkiniz yok. Asistan yalnızca sizin panelde görebildiğiniz veriyi okur.', sources: [], denied: true };
+  }
+
+  /** Kayıtların şubesine işletmesini ekler (izin şube kapsamıyla denetlenir). */
+  private async withBranches(access: Access, records: RunnerResult['records']): Promise<ToolRecord[]> {
+    if (!records?.length) return [];
+    const ids = [...new Set(records.map((r) => r.branchId).filter((b): b is string => !!b))];
+    const rows = ids.length ? await this.db.run(access, (tx) => tx.branch.findMany({ where: { id: { in: ids } }, select: { id: true, businessId: true } })) : [];
+    const biz = new Map(rows.map((b) => [b.id, b.businessId]));
+    return records.flatMap(({ branchId, ...r }) => {
+      if (!branchId) return [r];
+      const businessId = biz.get(branchId);
+      // Şubesi okunamayan kayda bağlantı verilmez.
+      return businessId ? [{ ...r, branch: { id: branchId, businessId } }] : [];
+    });
   }
 
   /** İzinle kapsanan aktif şubeler (OWN kapsamı hariç). */
@@ -189,7 +210,8 @@ export class AiToolsService {
             .map((s) => [s.personName, s.branchName, `${clock(s.startsAt, tz)}–${clock(s.endsAt, tz)}`, s.firstClockIn ? clock(s.firstClockIn, tz) : '-', stateText(s)]),
         },
         sources,
-        data: { day: t.day, late: late.map((s) => ({ person: s.personName, branch: s.branchName, startsAt: s.startsAt, lateMinutes: s.lateMinutes, state: s.state })) },
+        data: { day: t.day, late: late.map((s) => ({ membershipId: s.membershipId, person: s.personName, branch: s.branchName, startsAt: s.startsAt, lateMinutes: s.lateMinutes, state: s.state })) },
+        records: personRecords(late),
       };
     },
 
@@ -212,7 +234,14 @@ export class AiToolsService {
         : notArrived.length
           ? `Şu an içeride kimse yok; vardiyası başladığı halde ${notArrived.length} kişi henüz gelmedi.`
           : 'Şu an içeride kimse yok.';
-      return { text, table: rows.length ? { columns: ['Kişi', 'Şube', 'Giriş', 'Durum'], rows: rows.slice(0, ROW_LIMIT) } : undefined, sources, data: { inside: total, onBreak, notArrived: notArrived.length } };
+      const people = [...inside, ...unplanned, ...notArrived];
+      return {
+        text,
+        table: rows.length ? { columns: ['Kişi', 'Şube', 'Giriş', 'Durum'], rows: rows.slice(0, ROW_LIMIT) } : undefined,
+        sources,
+        data: { inside: total, onBreak, notArrived: notArrived.length, people: people.map((p) => ({ membershipId: p.membershipId, person: p.personName })) },
+        records: personRecords(people),
+      };
     },
 
     revenue_yesterday: async (access, now) => {
@@ -292,7 +321,8 @@ export class AiToolsService {
         text: `${o.criticalCount} ürün kritik seviyenin altında.${o.criticalCount > o.critical.length ? ` En acil ${o.critical.length} tanesi aşağıda.` : ''}`,
         table: { columns: ['Ürün', 'Şube', 'Kalan', 'Kritik seviye'], rows: o.critical.map((c) => [c.name, c.branchName, `${c.quantity.toLocaleString('tr-TR')} ${c.unit}`, `${c.criticalLevel.toLocaleString('tr-TR')} ${c.unit}`]) },
         sources,
-        data: { count: o.criticalCount, critical: o.critical.map((c) => ({ product: c.name, branch: c.branchName, quantity: c.quantity, criticalLevel: c.criticalLevel, unit: c.unit })) },
+        data: { count: o.criticalCount, critical: o.critical.map((c) => ({ productId: c.productId, product: c.name, branch: c.branchName, quantity: c.quantity, criticalLevel: c.criticalLevel, unit: c.unit })) },
+        records: o.critical.map((c) => ({ kind: 'stockProduct' as const, id: c.productId, label: c.name, branchId: c.branchId })),
       };
     },
 
@@ -360,7 +390,8 @@ export class AiToolsService {
           text: rows.length ? `Son 30 günde onay bekleyen ${rows.length} fazla mesai kaydı var; toplam ${hoursText(total)}.` : 'Onay bekleyen fazla mesai kaydı yok.',
           table: rows.length ? { columns: ['Kişi', 'Gün', 'Şube', 'Süre'], rows: rows.slice(0, ROW_LIMIT).map((r) => [person.get(r.membershipId) ?? '', dmy(r.workDate.toISOString().slice(0, 10)), name.get(r.branchId) ?? '', hoursText(r.declaredMinutes)]) } : undefined,
           sources,
-          data: { count: rows.length, totalMinutes: total },
+          data: { count: rows.length, totalMinutes: total, people: [...person.keys()] },
+          records: rows.map((r) => ({ kind: 'person' as const, id: r.membershipId, label: person.get(r.membershipId) ?? '', branchId: r.branchId })).filter((r) => r.label),
         };
       }),
 
@@ -405,7 +436,7 @@ export class AiToolsService {
         const tomorrow = addDays(dayIn(now, tz), 1);
         const rows = await tx.shift.findMany({
           where: { branchId: { in: branches.map((b) => b.id) }, startsAt: { gte: zoned(tomorrow, tz), lt: zoned(addDays(tomorrow, 1), tz) } },
-          select: { startsAt: true, endsAt: true, branchId: true, membership: { select: { user: { select: { fullName: true } } } } },
+          select: { startsAt: true, endsAt: true, branchId: true, membershipId: true, membership: { select: { user: { select: { fullName: true } } } } },
           orderBy: { startsAt: 'asc' },
         });
         const name = new Map(branches.map((b) => [b.id, b.name]));
@@ -414,7 +445,8 @@ export class AiToolsService {
           text: rows.length ? `Yarın (${dmy(tomorrow)}) ${rows.length} vardiyada ${people} kişi çalışıyor.` : `Yarın (${dmy(tomorrow)}) için planlanmış vardiya yok.`,
           table: rows.length ? { columns: ['Kişi', 'Saat', 'Şube'], rows: rows.slice(0, ROW_LIMIT * 2).map((r) => [r.membership.user.fullName, formatShiftRange(r.startsAt, r.endsAt, tz), name.get(r.branchId) ?? '']) } : undefined,
           sources,
-          data: { day: tomorrow, shifts: rows.length, people },
+          data: { day: tomorrow, shifts: rows.length, people, membershipIds: [...new Set(rows.map((r) => r.membershipId))] },
+          records: personRecords(rows.map((r) => ({ membershipId: r.membershipId, personName: r.membership.user.fullName, branchId: r.branchId }))),
         };
       }),
 
@@ -521,6 +553,16 @@ export class AiToolsService {
       };
     },
   };
+}
+
+/** Kişi kayıtları (aynı kişi bir kez; ilk görüldüğü şubeyle). */
+function personRecords(rows: { membershipId: string; personName: string; branchId: string }[]) {
+  const seen = new Set<string>();
+  return rows.flatMap((r) => {
+    if (seen.has(r.membershipId)) return [];
+    seen.add(r.membershipId);
+    return [{ kind: 'person' as const, id: r.membershipId, label: r.personName, branchId: r.branchId }];
+  });
 }
 
 /** Yerel günün başlangıcı (şubenin saat dilimine göre). */

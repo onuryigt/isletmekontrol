@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, IsUUID, Length, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { RequestDto } from '../pos/delivery/delivery.dto';
 
 const nullable = (_: unknown, v: unknown) => v !== null;
@@ -69,6 +69,17 @@ export class DeliveriesQueryDto extends BusinessQueryDto {
 }
 export class ClosePaymentDto extends BusinessQueryDto {
   @IsIn(['REFUND', 'CANCEL']) action!: 'REFUND' | 'CANCEL';
+  @IsString() @Length(2, 200) reason!: string;
+}
+
+// k4-sadakat 6: kısmi iade (tutar ya da adisyon kalemi).
+export class PartialRefundLineDto {
+  @IsUUID() lineId!: string;
+  @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) quantity!: number;
+}
+export class PartialRefundDto extends BusinessQueryDto {
+  @IsOptional() @IsInt() @Min(1) @Max(100_000_000) amount?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => PartialRefundLineDto) lines?: PartialRefundLineDto[];
   @IsString() @Length(2, 200) reason!: string;
 }
 

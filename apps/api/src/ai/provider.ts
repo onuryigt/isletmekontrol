@@ -15,14 +15,16 @@
  *
  *  - `claude`, `openai`, `xai`, `gemini` (u-ai): platform anahtarıyla gerçek
  *    sağlayıcı. İstemci, müşterinin kendi anahtarındaki istemcinin aynısıdır
- *    (`own-key/providers.ts`); anahtar yalnız `AI_API_KEY` ortam
- *    değişkeninden okunur, koda, günlüğe ya da yanıta yazılmaz.
+ *    (`own-key/providers.ts`). Anahtar (k4-sadakat 5) tek kuraldan seçilir
+ *    (`platform-key.ts`): platform panelinde o sağlayıcı için mühürlü açık
+ *    anahtar varsa o, yoksa `AI_API_KEY`. Koda, günlüğe ya da yanıta yazılmaz.
  *    Ayarlar: `AI_MODELS` (virgüllü model listesi, ilki varsayılan),
  *    `AI_TASK_MODELS` (`INVOICE_READ=model,SHIFT_EXPLAIN=model`),
  *    `AI_MODEL_CREDITS` (`model=1.5,...` kredi çarpanı), `AI_TIMEOUT_MS`.
  */
 import { HttpException, HttpStatus } from '@nestjs/common';
 
+import { driverPlatformKey, envPlatformKey, PanelKeys } from './platform-key';
 import { fetchTransport, HttpTransport, isOwnKeyProvider, MODEL_ID, OwnKeyClient, OwnKeyError, OwnKeyErrorCode, OwnKeyProvider, PROVIDER_INFO } from './own-key/providers';
 
 export const AI_PROVIDER = Symbol('AI_PROVIDER');
@@ -230,19 +232,25 @@ function parsePairs(raw: string | undefined): Map<string, string> {
 
 export interface PlatformAiConfig {
   provider: OwnKeyProvider;
-  apiKey: string;
+  /** Ortamdaki anahtar (`AI_API_KEY`); panel anahtarı varsa o önce gelir. */
+  apiKey: string | null;
   models: string[];
   taskModels: Record<string, string>;
   multipliers: Record<string, number>;
   timeoutMs: number | null;
 }
 
-/** Ortam değişkenlerinden platform sağlayıcısı ayarı; hatalı ayar sunucuyu başlatmaz. */
-export function platformConfigFromEnv(provider: OwnKeyProvider, env: NodeJS.ProcessEnv): PlatformAiConfig {
+/**
+ * Ortam değişkenlerinden platform sağlayıcısı ayarı; hatalı ayar sunucuyu
+ * başlatmaz. `panelKeys` verilmişse (sunucu) anahtar panelden de gelebilir;
+ * o zaman `AI_API_KEY` zorunlu değildir.
+ */
+export function platformConfigFromEnv(provider: OwnKeyProvider, env: NodeJS.ProcessEnv, opts: { panelKeys?: boolean } = {}): PlatformAiConfig {
   const info = PROVIDER_INFO[provider];
-  const apiKey = (env.AI_API_KEY ?? '').trim();
-  if (!apiKey) throw new Error(`AI_DRIVER=${provider} için AI_API_KEY tanımlı olmalı.`);
-  if (!info.keyPattern.test(apiKey)) throw new Error(`AI_API_KEY bir ${info.label} anahtarına benzemiyor.`);
+  // Çağıran sağlayıcıyı seçmiştir (AI_DRIVER); ortam okuması platform-key.ts'teki tek kuraldan.
+  const apiKey = envPlatformKey(provider, { ...env, AI_DRIVER: provider }) ?? null;
+  if (!apiKey && !opts.panelKeys) throw new Error(`AI_DRIVER=${provider} için AI_API_KEY tanımlı olmalı.`);
+  if (apiKey && !info.keyPattern.test(apiKey)) throw new Error(`AI_API_KEY bir ${info.label} anahtarına benzemiyor.`);
   const listed = (env.AI_MODELS ?? '').split(',').map((m) => m.trim()).filter(Boolean);
   const models = [...new Set(listed.length ? listed : info.suggestions.map((s) => s.id))];
   const bad = models.find((m) => !MODEL_ID.test(m));
@@ -275,7 +283,27 @@ export class PlatformAiProvider implements AiProvider {
   /** Testler sahte taşıyıcıyla değiştirir; gerçek çağrı yapılmaz. */
   transport: HttpTransport = fetchTransport;
 
-  constructor(private readonly config: PlatformAiConfig) {}
+  /**
+   * @param panel k4-sadakat (5): panelde mühürlü anahtarları okur (sunucuda
+   *   `PlatformKeyStore`). Verilmezse yalnız ortam anahtarı kullanılır.
+   */
+  constructor(
+    private readonly config: PlatformAiConfig,
+    private readonly panel?: () => Promise<PanelKeys | null>,
+  ) {}
+
+  /** Bu çağrının anahtarı: panel önce, sonra ortam. Yoksa platform yapılandırma hatası. */
+  private async apiKey(): Promise<string> {
+    let panel: PanelKeys | null = null;
+    try {
+      panel = this.panel ? await this.panel() : null;
+    } catch {
+      panel = null;
+    }
+    const picked = driverPlatformKey(this.config.provider, panel, { AI_DRIVER: this.config.provider, AI_API_KEY: this.config.apiKey ?? '' });
+    if (!picked || !PROVIDER_INFO[this.config.provider].keyPattern.test(picked.key)) throw platformError('INVALID_KEY');
+    return picked.key;
+  }
 
   get driver(): OwnKeyProvider {
     return this.config.provider;
@@ -303,11 +331,11 @@ export class PlatformAiProvider implements AiProvider {
     return this.config.taskModels[task] ?? null;
   }
 
-  private client(model: string): OwnKeyClient {
+  private async client(model: string): Promise<OwnKeyClient> {
     if (!this.config.models.includes(model)) throw platformError('MODEL_NOT_FOUND');
     const timeout = this.config.timeoutMs;
     const transport: HttpTransport = timeout ? (req) => this.transport({ ...req, timeoutMs: timeout }) : (req) => this.transport(req);
-    return new OwnKeyClient(this.config.provider, this.config.apiKey, model, transport);
+    return new OwnKeyClient(this.config.provider, await this.apiKey(), model, transport);
   }
 
   private async guard<T>(work: () => Promise<T>): Promise<T> {
@@ -320,15 +348,20 @@ export class PlatformAiProvider implements AiProvider {
   }
 
   complete(input: AiCompletionInput): Promise<AiCompletion> {
-    return this.guard(() => this.client(input.model).complete(input));
+    return this.guard(async () => (await this.client(input.model)).complete(input));
   }
 
   readDocument(input: AiDocumentReadInput): Promise<AiDocumentRead> {
-    return this.guard(() => this.client(input.model).readDocument(input));
+    return this.guard(async () => (await this.client(input.model)).readDocument(input));
   }
 }
 
-export function aiProviderFromEnv(env: NodeJS.ProcessEnv = process.env): AiProvider {
+/**
+ * @param panel k4-sadakat (5): sunucuda panel okuyucusu verilir; anahtar
+ *   panelde ya da ortamda olabilir (ikisi de yoksa çağrı "platform
+ *   yapılandırması" hatasıyla, kredi düşmeden döner).
+ */
+export function aiProviderFromEnv(env: NodeJS.ProcessEnv = process.env, panel?: () => Promise<PanelKeys | null>): AiProvider {
   const driver = (env.AI_DRIVER ?? 'none').trim().toLowerCase();
   switch (driver) {
     case '':
@@ -338,7 +371,7 @@ export function aiProviderFromEnv(env: NodeJS.ProcessEnv = process.env): AiProvi
       if (env.NODE_ENV === 'production') throw new Error('AI_DRIVER=fake üretimde kullanılamaz.');
       return new FakeAiProvider();
     default:
-      if (isOwnKeyProvider(driver)) return new PlatformAiProvider(platformConfigFromEnv(driver, env));
+      if (isOwnKeyProvider(driver)) return new PlatformAiProvider(platformConfigFromEnv(driver, env, { panelKeys: !!panel }), panel);
       throw new Error(`Bilinmeyen AI_DRIVER: ${driver}. Geçerli değerler: none, fake, claude, openai, xai, gemini.`);
   }
 }

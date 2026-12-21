@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { createApi } from '../../api/client';
 import { ErrorAlert, Loading } from '../../components/common';
-import { SectionCard, StatusBadge } from '../../components/ui';
+import { SectionCard } from '../../components/ui';
 import { fmtDateTime, fmtMoney } from '../../lib/format';
 import { useSession } from '../../lib/session';
 import { GuestMenu, type Menu } from './delivery/MobileMenu';
@@ -20,6 +20,7 @@ export interface BranchItem {
   hours: { day: number; open: string; close: string }[];
   state: { known: boolean; open: boolean; closesInMin: number | null; opensAt: string | null };
   directionsUrl: string | null;
+  mapUrl?: string | null;
 }
 export interface Extras {
   catalog: { id: string; name: string; description: string | null; imageUrl: string | null; points: number; validDays: number; minVisits: number; soldOut: boolean; limitReached: boolean; locked: boolean; missing: number }[];
@@ -35,7 +36,6 @@ export interface Extras {
 type ProgramType = 'STAMP' | 'POINTS' | 'DISCOUNT';
 const unitOf = (type: ProgramType, n: number) => (type === 'STAMP' ? `${n} damga` : type === 'POINTS' ? fmtMoney(n) + ' puan' : String(n));
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
-const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 const STATUS_TEXT: Record<string, string> = { ISSUED: 'Kullanılabilir', REDEEMED: 'Teslim edildi', CANCELLED: 'İptal edildi (puan iade)', EXPIRED: 'Süresi doldu (puan iade)' };
 
 export function useExtras(session: string) {
@@ -363,51 +363,5 @@ export function OrderSection({ session, extras, fakePay, appToken = '' }: { sess
         </SectionCard>
       )}
     </Stack>
-  );
-}
-
-const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
-  const r = (x: number) => (x * Math.PI) / 180;
-  const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
-  return 12742 * Math.asin(Math.sqrt(h));
-};
-
-/** Şubeler: açık mı, kapanışa kalan süre, adres, yol tarifi, telefon; konum izni varsa en yakın üstte. */
-export function BranchesSection({ token }: { token: string }) {
-  const { api } = useSession();
-  const list = useQuery({ queryKey: ['uye-subeler', token], retry: false, queryFn: () => api.get<{ items: BranchItem[] }>('/mobile-app/branches', { account: false, headers: { 'x-app-token': token } }) });
-  const [here, setHere] = useState<{ lat: number; lng: number } | null>(null);
-  const locate = () => navigator.geolocation?.getCurrentPosition((p) => setHere({ lat: p.coords.latitude, lng: p.coords.longitude }), () => undefined, { timeout: 8000 });
-  if (list.isPending) return <Loading />;
-  if (!list.data) return <ErrorAlert error={list.error} />;
-  const items = list.data.items.map((b) => ({ ...b, distance: here && b.latitude != null && b.longitude != null ? km(here, { lat: b.latitude, lng: b.longitude }) : null }));
-  items.sort((x, y) => (x.distance ?? Infinity) - (y.distance ?? Infinity) || x.name.localeCompare(y.name, 'tr'));
-  return (
-    <SectionCard title="Şubeler" subtitle={here ? 'Size en yakın üstte.' : undefined}>
-      <Stack spacing={2}>
-        {!here && typeof navigator !== 'undefined' && !!navigator.geolocation && <Button size="small" onClick={locate}>En yakını göster</Button>}
-        {items.length === 0 && <Typography variant="body2" color="text.secondary">Şube bilgisi yok.</Typography>}
-        <Stack spacing={2} role="list" aria-label="Şubeler">
-          {items.map((b) => (
-            <Box key={b.id} role="listitem">
-              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-                <Typography fontWeight={600}>{b.name}</Typography>
-                {b.state.known && <StatusBadge status={b.state.open ? 'ahead' : 'behind'} label={b.state.open ? 'Açık' : 'Kapalı'} />}
-                {b.distance !== null && <Typography variant="caption" color="text.secondary">{b.distance < 1 ? `${Math.round(b.distance * 1000)} m` : `${b.distance.toFixed(1)} km`}</Typography>}
-              </Stack>
-              {b.state.open && b.state.closesInMin !== null && b.state.closesInMin <= 90 && <Typography variant="caption" color="warning.main">{b.state.closesInMin} dk sonra kapanıyor</Typography>}
-              {!b.state.open && b.state.opensAt && <Typography variant="caption" color="text.secondary">Açılış: {b.state.opensAt}</Typography>}
-              {b.address && <Typography variant="body2" color="text.secondary">{b.address}</Typography>}
-              {b.hours.length > 0 && <Typography variant="caption" color="text.secondary" display="block">{[0, 1, 2, 3, 4, 5, 6].map((d) => { const h = b.hours.filter((x) => x.day === d); return `${DAYS[d]!.slice(0, 3)} ${h.length ? h.map((x) => `${x.open}-${x.close}`).join(', ') : 'kapalı'}`; }).join(' · ')}</Typography>}
-              {b.note && <Typography variant="caption" display="block">{b.note}</Typography>}
-              <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
-                {b.directionsUrl && <Button size="small" variant="outlined" href={b.directionsUrl} target="_blank" rel="noopener noreferrer">Yol tarifi</Button>}
-                {b.phone && <Button size="small" href={`tel:${b.phone.replace(/[^\d+]/g, '')}`}>Ara</Button>}
-              </Stack>
-            </Box>
-          ))}
-        </Stack>
-      </Stack>
-    </SectionCard>
   );
 }

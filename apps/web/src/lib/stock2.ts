@@ -214,6 +214,8 @@ export interface SaleSettings {
   deductSince: string | null;
   /** Sayımda ikinci sayım eşiği (kuruş; boş: kapalı). */
   recountAmount?: number | null;
+  /** Tüketim raporunda ürün sapma eşiği (%; boş: kapalı). */
+  usageDeviationAlert?: number | null;
   updatedByName: string | null;
   updatedAt: string | null;
   canManage: boolean;
@@ -598,7 +600,9 @@ export interface UsageReport {
   to: string;
   period: UsagePeriod;
   periods: (UsageCells & { period: string })[];
-  items: (UsageCells & { productId: string; productName: string; productCode: string; unit: string })[];
+  /** Ürün sapma eşiği (%; boş: kapalı). Eşiği aşan satırda "Sayım iste" ve "Reçeteyi düzelt" görünür. */
+  threshold?: number | null;
+  items: (UsageCells & { productId: string; productName: string; productCode: string; unit: string; overThreshold?: boolean })[];
   total: { recipeValue: number; wasteValue: number; countValue: number; actualValue: number; deviation: number | null } | null;
 }
 
@@ -688,7 +692,7 @@ function useQ<T>(name: string, path: string, enabled = true, keep = false) {
   });
 }
 
-export const useRecipes = (f: { businessId?: string; kind: RecipeKind; status?: string; q?: string; archived?: boolean }) =>
+export const useRecipes = (f: { businessId?: string; kind: RecipeKind; status?: string; q?: string; archived?: boolean; ingredientId?: string }) =>
   useQ<RecipeList>('stock-recipes', `/stock/recipes${stockQs(f)}`, !!f.businessId, true);
 export const useRecipe = (id: string | null) => useQ<RecipeDetail>('stock-recipe', `/stock/recipes/${id}`, !!id);
 export const useSaleProducts = (businessId: string | undefined, q: string, enabled = true) =>

@@ -111,6 +111,8 @@ async function applyAppRole(databaseUrl, role) {
       // Doğrudan yetki yazılamaz. Personel değişikliği yalnızca ADMIN denetimli fonksiyondan geçer.
       `GRANT EXECUTE ON FUNCTION platform_staff_list(), platform_staff_save(text, uuid, text, boolean) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION onboarding_ai_prices(), onboarding_ai_config(uuid) TO ${r}`,
+      // k4-sadakat (5): sürücü panelde mühürlü platform anahtarını okur.
+      `GRANT EXECUTE ON FUNCTION platform_ai_key_sealed() TO ${r}`,
       `REVOKE INSERT, DELETE, TRUNCATE ON TABLE "platform_ai_settings" FROM ${r}`,
       `GRANT EXECUTE ON FUNCTION platform_is_admin(), platform_require_admin() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION release_note_account_ids() TO ${r}`,
@@ -146,6 +148,8 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION pos_tax_change_due_accounts(date) TO ${r}`,
       // Menü: tükendi işaretinin kendiliğinden açılması; zamanlayıcı yalnız açılma zamanı gelmiş hesapları görür.
       `GRANT EXECUTE ON FUNCTION pos_stock_out_reopen_account_ids() TO ${r}`,
+      // k4-sadakat: doğum günü kutlaması zamanlayıcısı yalnız kutlaması açık programı olan hesapları görür.
+      `GRANT EXECUTE ON FUNCTION loyalty_birthday_due_accounts() TO ${r}`,
     ];
     for (const sql of statements) await db.$executeRawUnsafe(sql);
   } finally {

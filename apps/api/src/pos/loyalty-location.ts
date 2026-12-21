@@ -41,5 +41,5 @@ export async function cardLocation(tx: Tx, businessId: string, rules: unknown) {
   const text = typeof r.location === 'string' ? r.location : '';
   const branchId = typeof r.locationBranchId === 'string' ? r.locationBranchId : null;
   const b = branchId ? await tx.branch.findFirst({ where: { id: branchId, businessId, archivedAt: null }, select }) : null;
-  return { location: text, mapUrl: mapUrl(b) };
+  return { location: text, mapUrl: mapUrl(b), branchId: b?.id ?? null };
 }

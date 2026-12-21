@@ -135,7 +135,7 @@ export class OrdersService {
     if (pending && !pending.externalOrders.some(row=>wasCancelled(row.raw))) await this.act(tx, ctx, id, { action: 'approve', minutes: cfg.minutes });
   }
 
-  async create(tx: Tx, ctx: StaffCtx, input: OrderDto | PullDto, received?: RemoteOrder) {
+  async create(tx: Tx, ctx: StaffCtx, input: OrderDto | PullDto, received?: RemoteOrder, opts: { staffForm?: boolean } = {}) {
     const { accountId, branchId, businessId } = ctx;
     const cfg = await settings(tx, ctx, true);
     const now = new Date();
@@ -177,7 +177,8 @@ export class OrdersService {
     const channel = platform ?? dto.orderType;
     if (!platform && dto.promisedLocal && !cfg.branch.scheduledOrders) throw new ForbiddenException('İleri tarihli sipariş kapalı.');
     const promised = promisedAt(dto.promisedLocal, ctx.timezone, now);
-    const ticket = await this.tickets.orderLines(tx, ctx, dto.orderType, channel, dto.items, customer ? 'p:' + customer.phoneHash : null);
+    // k4-sadakat 4: kapsam dışı hazır not yalnız personelin doldurduğu formda ayıklanır; platform ve uygulama siparişinin notu müşterinindir.
+    const ticket = await this.tickets.orderLines(tx, ctx, dto.orderType, channel, dto.items, customer ? 'p:' + customer.phoneHash : null, undefined, { scopeNotes: !!opts.staffForm && !platform });
     if (!platform && dto.paymentChannel === 'ONLINE' && dto.confirmedOnlineKurus !== ticket.total) {
       throw new ConflictException({ statusCode: 409, code: 'DELIVERY_ONLINE_CONFIRMATION',
         message: 'Bu siparişin çevrimiçi tahsilatı doğrulanmadı. Güncel sepet tutarını ve ödemeyi kontrol edin.' });

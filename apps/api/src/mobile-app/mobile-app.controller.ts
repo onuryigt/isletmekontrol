@@ -16,6 +16,7 @@ import {
   BusinessQueryDto,
   CampaignDto,
   ClosePaymentDto,
+  PartialRefundDto,
   ContentDto,
   DeliveriesQueryDto,
 } from './mobile-app.dto';
@@ -172,5 +173,18 @@ export class MobileAdminController {
     // Adisyona işlenmiş ödeme önce adisyondan silinir (kullanıcının kendi yetkisiyle), sonra iade edilir.
     await this.pos.beforeRefund(access, dto.businessId, id, dto.reason);
     return this.app.closePayment(access, dto.businessId, id, dto.action, dto.reason);
+  }
+
+  /** k4-sadakat 6: kısmi iade penceresi bilgisi (kalan, kalemler, geçmiş). */
+  @Get('payments/:id/refunds')
+  refundInfo(@CurrentAccess() access: Access, @Id() id: string, @Query() q: BusinessQueryDto) {
+    return this.pos.refundInfo(access, q.businessId, id);
+  }
+
+  /** k4-sadakat 6: tutar ya da kalem bazında kısmi iade. */
+  @Post('payments/:id/refunds')
+  @HttpCode(200)
+  partialRefund(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: PartialRefundDto) {
+    return this.pos.partialRefund(access, dto.businessId, id, dto);
   }
 }

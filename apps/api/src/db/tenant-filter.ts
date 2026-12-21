@@ -459,6 +459,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   FinanceControlSettings: 'accountId',
   VatDeclarationLock: 'accountId',
   LedgerDueReminder: 'accountId',
+  LedgerDueReminderSend: 'accountId',
   // Üstünlük turu (u-rapor-isletme): aylık ciro bütçesi.
   BranchRevenueBudget: 'accountId',
   // Üstünlük turu (u-personel): günlük anket yanıtı.
@@ -469,6 +470,10 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   BranchHolidayPolicy: 'accountId',
   BranchSpecialDay: 'accountId',
   PosAgentFault: 'accountId',
+  // k4-sadakat: üyeye doğum günü kutlaması kaydı.
+  LoyaltyBirthdaySend: 'accountId',
+  // k4-sadakat 6: mobil ödemede kısmi iade.
+  MobilePaymentRefund: 'accountId',
 };
 
 /** Hesap seçilmeden, yalnızca kişinin kendisi için okunabilen modeller. */

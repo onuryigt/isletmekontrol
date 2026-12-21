@@ -3,7 +3,7 @@
  * ve tahsilatlar, cari ekstre (devreden bakiye, yürüyen bakiye, tarih
  * aralığı, dışa aktarma ve yazdırma).
  */
-import { Alert, Box, Button, Card, Grid, Link, MenuItem, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, FormControlLabel, Grid, Link, MenuItem, Stack, Switch, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Link as RouterLink, useParams, useSearchParams } from 'react-router-dom';
 
@@ -13,7 +13,7 @@ import { financeQs } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
 import { useAccess } from '../../../lib/session';
-import { type Invoice, INVOICE_STATUS_BADGE, type InvoiceKind, isMoneyKind, type PartyDetail, type Statement, useInvoices, useParty, useStatement } from '../../../lib/ledger';
+import { type Invoice, INVOICE_STATUS_BADGE, type InvoiceKind, isMoneyKind, LEDGER_INVALIDATE, type PartyDetail, type Statement, useInvoices, useParty, useStatement } from '../../../lib/ledger';
 import { DayField, ExportButtons } from './common';
 import { InvoiceDetailDialog } from './InvoiceDetailDialog';
 import { InvoiceFormDialog } from './InvoiceFormDialog';
@@ -23,6 +23,9 @@ import { PartyLoyaltyTab } from '../loyalty/PartyLoyaltyTab';
 import { PartyDisputesTab } from './PartyDisputesTab';
 import { PartyPlansTab } from './PartyPlansTab';
 import { PartyPromisesTab } from './PartyPromisesTab';
+import { DueReminderSendsCard } from './VatLockTab';
+import { useAccountMutation } from '../../../lib/queries';
+import { CONTROLS_INVALIDATE } from '../../../lib/controls';
 import { t as translate, tx } from '../../../i18n';
 
 const TABS = [
@@ -119,6 +122,7 @@ function Summary({ p }: { p: PartyDetail }) {
           </Grid>
         )}
       </Grid>
+      {p.isCustomer && <PartyDueReminder p={p} />}
     </>
   );
 }
@@ -176,6 +180,24 @@ function Documents({ partyId, money, onOpen }: { partyId: string; money: boolean
         </TableBody>
       </Table>
     </TableContainer>
+  );
+}
+
+/** k4-muhasebe B13: bu cariye vade hatırlatması gitsin mi; gidenlerin geçmişi. */
+function PartyDueReminder({ p }: { p: PartyDetail }) {
+  const set = useAccountMutation((api, noDueReminder: boolean) => api.put(`/finance/parties/${p.id}/due-reminder`, { noDueReminder }), [...LEDGER_INVALIDATE, ...CONTROLS_INVALIDATE]);
+  const off = set.isPending ? !!set.variables : !!p.noDueReminder;
+  return (
+    <Stack spacing={2} sx={{ mt: 2 }}>
+      <SectionCard title={translate('Vade hatırlatması')} subtitle={translate('İşletme ayarında açıksa vadesi gelen taksit ve ödeme sözü için bu cariye e-posta ya da SMS gider.')}>
+        <FormControlLabel
+          control={<Switch checked={off} disabled={!p.canManage || set.isPending} onChange={(e) => set.mutate(e.target.checked)} />}
+          label={translate('Bu cariye vade hatırlatması gönderme')}
+        />
+        <ErrorAlert error={set.error} />
+      </SectionCard>
+      <DueReminderSendsCard businessId={p.businessId} partyId={p.id} />
+    </Stack>
   );
 }
 
