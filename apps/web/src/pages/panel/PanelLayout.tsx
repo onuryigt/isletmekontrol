@@ -95,6 +95,8 @@ import NewReleasesIcon from '@mui/icons-material/NewReleasesOutlined';
 import DownloadForOfflineIcon from '@mui/icons-material/DownloadForOfflineOutlined';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import QrCodeIcon from '@mui/icons-material/QrCode2';
+import SchoolIcon from '@mui/icons-material/SchoolOutlined';
+import VolunteerActivismIcon from '@mui/icons-material/VolunteerActivismOutlined';
 import {
   Alert,
   AppBar,
@@ -320,6 +322,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/panel/kisiler', label: 'Kişiler', icon: <GroupIcon />, permission: 'MEMBER_VIEW', section: 'Ekip' },
       { to: '/panel/belgeler', label: 'Belge takibi', icon: <FolderSharedIcon />, permission: 'PERSONNEL_VIEW', section: 'Ekip' },
+      { to: '/panel/egitim', label: 'Eğitimler', icon: <SchoolIcon />, anyOf: ['PERSONNEL_MANAGE', 'PERSONNEL_VIEW'], section: 'Ekip' },
       { to: '/panel/vardiya', label: 'Vardiya planı', icon: <CalendarIcon />, permission: 'SHIFT_MANAGE', section: 'Planlama' },
       { to: '/panel/vardiya-sablonlari', label: 'Vardiya şablonları', icon: <ViewWeekIcon />, permission: 'SHIFT_MANAGE', section: 'Planlama' },
       { to: '/panel/vardiya-talepleri', label: 'Vardiya talepleri', icon: <SyncAltIcon />, permission: 'SHIFT_MANAGE', badge: 'shiftRequests', section: 'Planlama' },
@@ -335,6 +338,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/panel/personel-odemeleri', label: 'Personel ödemeleri', icon: <RequestPageIcon />, permission: 'PAYROLL_VIEW', section: 'Ücret ve prim' },
       { to: '/panel/tahmini-maas', label: 'Tahmini maaş', icon: <CalculateIcon />, permission: 'PAYROLL_VIEW', section: 'Ücret ve prim' },
       { to: '/panel/prim', label: 'Prim ve hedef', icon: <EmojiEventsIcon />, permission: 'BONUS_MANAGE', section: 'Ücret ve prim' },
+      { to: '/panel/prim-paylasimi', label: 'Prim paylaşımı', icon: <VolunteerActivismIcon />, permission: 'BONUS_MANAGE', section: 'Ücret ve prim' },
       { to: '/panel/belge-onaylari', label: 'Belge onayları', icon: <HistoryEduIcon />, anyOf: ['DOC_ACK_MANAGE', 'DOC_ACK_VIEW'], section: 'İletişim' },
       { to: '/panel/duyurular', label: 'Duyurular', icon: <CampaignIcon />, permission: 'ANNOUNCEMENT_MANAGE', section: 'İletişim' },
       { to: '/panel/hatirlatmalar', label: 'Otomatik hatırlatmalar', icon: <NotificationsActiveIcon />, permission: 'BUSINESS_UPDATE', section: 'İletişim' },

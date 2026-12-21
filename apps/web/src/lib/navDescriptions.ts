@@ -76,6 +76,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   // Personel
   '/panel/kisiler': 'Personel kartları, roller ve davetler',
   '/panel/belgeler': 'Personel belgeleri ve süresi dolanlar',
+  '/panel/egitim': 'Kurs, sınav, sertifika ve tamamlama raporu',
   '/panel/vardiya': 'Haftalık vardiya planı',
   '/panel/vardiya-sablonlari': 'Tekrar kullanılan vardiya kalıpları',
   '/panel/vardiya-talepleri': 'Değişim ve izin talepleri',
@@ -91,6 +92,7 @@ export const NAV_DESCRIPTIONS: Record<string, string> = {
   '/panel/personel-odemeleri': 'Maaş, avans ve diğer personel ödemeleri',
   '/panel/tahmini-maas': 'Çalışılan saate göre tahmini maaş',
   '/panel/prim': 'Satış hedefleri ve prim hesapları',
+  '/panel/prim-paylasimi': 'Prim havuzunu ekibe saate ya da role göre dağıtın',
   '/panel/belge-onaylari': 'Personelin okuyup onaylaması gereken belgeler',
   '/panel/duyurular': 'Ekibe duyuru gönderin',
   '/panel/hatirlatmalar': 'Zamanlanmış otomatik hatırlatmalar',
