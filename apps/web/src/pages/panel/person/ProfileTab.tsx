@@ -51,6 +51,7 @@ import {
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { Fact, FactGrid, type PersonTabProps } from './parts';
+import { t } from '../../../i18n';
 
 export function ProfileTab({ id, card }: PersonTabProps) {
   const [reveal, setReveal] = useState(false);
@@ -79,18 +80,18 @@ export function ProfileTab({ id, card }: PersonTabProps) {
         data && (
           <>
             <SectionCard
-              title="Özlük bilgileri"
-              subtitle={data.updatedAt ? `Son güncelleme ${fmtDateTime(data.updatedAt)}` : 'Henüz bilgi girilmemiş.'}
+              title={t('Özlük bilgileri')}
+              subtitle={data.updatedAt ? t('Son güncelleme {zaman}', { zaman: fmtDateTime(data.updatedAt) }) : t('Henüz bilgi girilmemiş.')}
               action={
                 <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', justifyContent: 'flex-end', rowGap: 1 }}>
                   {card.can.sensitive && (
                     <Button startIcon={reveal ? <VisibilityOffIcon /> : <VisibilityIcon />} onClick={() => setReveal((v) => !v)}>
-                      {reveal ? 'Hassas bilgileri gizle' : 'Hassas bilgileri göster'}
+                      {reveal ? t('Hassas bilgileri gizle') : t('Hassas bilgileri göster')}
                     </Button>
                   )}
                   {card.can.fileManage && (
                     <Button variant="contained" startIcon={<EditIcon />} onClick={() => setEditing(true)}>
-                      Bilgileri düzenle
+                      {t('Bilgileri düzenle')}
                     </Button>
                   )}
                 </Stack>
@@ -99,15 +100,15 @@ export function ProfileTab({ id, card }: PersonTabProps) {
               <PhotoBlock id={id} name={card.person.user.fullName} hasPhoto={data.hasPhoto} canManage={card.can.fileManage} version={data.updatedAt} />
               {reveal && card.can.sensitive && (
                 <Alert severity="info" sx={{ mt: 2 }}>
-                  Kimlik numarası, IBAN ve hesap numarası açık gösteriliyor. Bu görüntüleme işlem kaydına yazıldı.
+                  {t('Kimlik numarası, IBAN ve hesap numarası açık gösteriliyor. Bu görüntüleme işlem kaydına yazıldı.')}
                 </Alert>
               )}
             </SectionCard>
             {PROFILE_SECTIONS.map((s) => (
-              <SectionCard key={s.key} title={s.title} subtitle={s.hint}>
+              <SectionCard key={s.key} title={t(s.title)} subtitle={s.hint ? t(s.hint) : s.hint}>
                 <FactGrid>
                   {s.fields.map((f) => (
-                    <Fact key={f.field} label={f.label}>
+                    <Fact key={f.field} label={t(f.label)}>
                       {f.sensitive ? <SensitiveText profile={data} field={f.field} /> : fieldText(data, f.field)}
                     </Fact>
                   ))}
@@ -118,23 +119,23 @@ export function ProfileTab({ id, card }: PersonTabProps) {
         )
       )}
       {history.length > 0 && (
-        <SectionCard title="Geçmiş düzeltme istekleri" subtitle="Karar verildikten sonra istenen değerler saklanmaz; yalnızca hangi alanların değiştiği kalır.">
+        <SectionCard title={t('Geçmiş düzeltme istekleri')} subtitle={t('Karar verildikten sonra istenen değerler saklanmaz; yalnızca hangi alanların değiştiği kalır.')}>
           <Stack spacing={1.25}>
             {history.map((c) => (
               <Box key={c.id}>
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
-                  <StatusBadge status={CHANGE_STATUS[c.status].status} label={CHANGE_STATUS[c.status].label} />
+                  <StatusBadge status={CHANGE_STATUS[c.status].status} label={t(CHANGE_STATUS[c.status].label)} />
                   <Typography variant="body2" color="text.secondary">
                     {c.decidedAt ? fmtDay(c.decidedAt) : fmtDay(c.updatedAt)}
                     {c.decidedByName ? ` · ${c.decidedByName}` : ''}
                   </Typography>
                 </Stack>
                 <Typography variant="body2" sx={{ mt: 0.25 }}>
-                  {c.status === 'APPROVED' && c.appliedFields.length > 0 ? `Karta işlenen: ${c.appliedFields.map((f) => f.label).join(', ')}` : `İstenen: ${c.fields.map((f) => f.label).join(', ')}`}
+                  {c.status === 'APPROVED' && c.appliedFields.length > 0 ? t('Karta işlenen: {alanlar}', { alanlar: c.appliedFields.map((f) => f.label).join(', ') }) : t('İstenen: {alanlar}', { alanlar: c.fields.map((f) => f.label).join(', ') })}
                 </Typography>
                 {c.decisionNote && (
                   <Typography variant="body2" color="text.secondary">
-                    Not: {c.decisionNote}
+                    {t('Not: {not}', { not: c.decisionNote })}
                   </Typography>
                 )}
               </Box>
@@ -150,8 +151,8 @@ export function ProfileTab({ id, card }: PersonTabProps) {
 function fieldText(profile: PersonnelProfile, field: string) {
   const v = (profile as unknown as Record<string, string | number | null>)[field];
   const text = profileValueText(field, v);
-  if (field === 'birthDate' && text && profile.age !== null) return `${text} (${profile.age} yaş)`;
-  if (field === 'salaryDay' && text) return `Her ayın ${text}. günü`;
+  if (field === 'birthDate' && text && profile.age !== null) return t('{text} ({age} yaş)', { text, age: profile.age });
+  if (field === 'salaryDay' && text) return t('Her ayın {text}. günü', { text });
   return text;
 }
 
@@ -184,7 +185,7 @@ function ProfileEditDialog({ id, name, profile, sensitive, onClose }: { id: stri
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md">
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{name}: özlük bilgileri</DialogTitle>
+        <DialogTitle>{name}{t(': özlük bilgileri')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           {localError && (
@@ -194,7 +195,7 @@ function ProfileEditDialog({ id, name, profile, sensitive, onClose }: { id: stri
           )}
           {!sensitive && (
             <Alert severity="info" sx={{ mb: 2 }}>
-              Kimlik numarası, IBAN ve hesap numarasını yalnızca hassas veri yetkisi olan kişiler değiştirebilir.
+              {t('Kimlik numarası, IBAN ve hesap numarasını yalnızca hassas veri yetkisi olan kişiler değiştirebilir.')}
             </Alert>
           )}
           <Box sx={{ pt: 1 }}>
@@ -209,9 +210,9 @@ function ProfileEditDialog({ id, name, profile, sensitive, onClose }: { id: stri
           </Box>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || Object.keys(body).length === 0}>
-            Kaydet
+            {t('Kaydet')}
           </Button>
         </DialogActions>
       </form>
@@ -249,22 +250,22 @@ function PendingChange({ change, onDecided }: { change: ProfileChangeRow; onDeci
 
   const approvedText = (r: ApproveResult) =>
     [
-      r.applied?.length ? `Karta işlendi: ${r.applied.map(labelOf).join(', ')}.` : 'Karta işlenen alan olmadı.',
-      r.declined?.length ? `Onaylanmadı: ${r.declined.map(labelOf).join(', ')}.` : '',
-      r.carried?.length ? `Hassas veri yetkisi olan bir yöneticinin onayını bekliyor: ${r.carried.map(labelOf).join(', ')}.` : '',
+      r.applied?.length ? t('Karta işlendi: {alanlar}.', { alanlar: r.applied.map(labelOf).join(', ') }) : t('Karta işlenen alan olmadı.'),
+      r.declined?.length ? t('Onaylanmadı: {alanlar}.', { alanlar: r.declined.map(labelOf).join(', ') }) : '',
+      r.carried?.length ? t('Hassas veri yetkisi olan bir yöneticinin onayını bekliyor: {alanlar}.', { alanlar: r.carried.map(labelOf).join(', ') }) : '',
     ]
       .filter(Boolean)
       .join(' ');
 
   return (
     <SectionCard
-      title="Onay bekleyen düzeltme"
-      subtitle={`${change.source === 'INVITATION' ? 'Davet kabul edilirken girildi' : 'Kişi kendi dosyasından gönderdi'} · ${fmtDateTime(change.updatedAt)}`}
+      title={t('Onay bekleyen düzeltme')}
+      subtitle={`${change.source === 'INVITATION' ? t('Davet kabul edilirken girildi') : t('Kişi kendi dosyasından gönderdi')} · ${fmtDateTime(change.updatedAt)}`}
       action={
         hasSensitive &&
         change.can.reveal && (
           <Button startIcon={reveal ? <VisibilityOffIcon /> : <VisibilityIcon />} onClick={() => setReveal((v) => !v)}>
-            {reveal ? 'Hassas değerleri gizle' : 'Hassas değerleri göster'}
+            {reveal ? t('Hassas değerleri gizle') : t('Hassas değerleri göster')}
           </Button>
         )
       }
@@ -272,17 +273,17 @@ function PendingChange({ change, onDecided }: { change: ProfileChangeRow; onDeci
       <ErrorAlert error={approve.error ?? revealed.error} />
       {change.note && (
         <Typography variant="body2" sx={{ mb: 1.5 }}>
-          Kişinin notu: {change.note}
+          {t('Kişinin notu: {not}', { not: change.note })}
         </Typography>
       )}
       <TableContainer sx={{ border: '1px solid', borderColor: ds.line, borderRadius: 1.5 }}>
-        <Table size="small" aria-label="İstenen değişiklikler">
+        <Table size="small" aria-label={t('İstenen değişiklikler')}>
           <TableHead>
             <TableRow>
-              {change.can.decide && <TableCell padding="checkbox" aria-label="Onayla" />}
-              <TableCell>Alan</TableCell>
-              <TableCell>Kartta kayıtlı</TableCell>
-              <TableCell>İstenen</TableCell>
+              {change.can.decide && <TableCell padding="checkbox" aria-label={t('Onayla')} />}
+              <TableCell>{t('Alan')}</TableCell>
+              <TableCell>{t('Kartta kayıtlı')}</TableCell>
+              <TableCell>{t('İstenen')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -294,13 +295,13 @@ function PendingChange({ change, onDecided }: { change: ProfileChangeRow; onDeci
                       checked={picked.includes(i.field)}
                       disabled={!decidable(i.sensitive)}
                       onChange={(e) => setPicked((p) => (e.target.checked ? [...p, i.field] : p.filter((x) => x !== i.field)))}
-                      slotProps={{ input: { 'aria-label': `${i.label} değişikliğini onayla` } }}
+                      slotProps={{ input: { 'aria-label': t('{alan} değişikliğini onayla', { alan: i.label }) } }}
                     />
                   </TableCell>
                 )}
                 <TableCell sx={{ fontWeight: 600 }}>{i.label}</TableCell>
-                <TableCell sx={{ color: ds.ink2 }}>{profileValueText(i.field, i.from) || 'Boş'}</TableCell>
-                <TableCell>{i.clears || i.to === null ? <em>Silinsin</em> : profileValueText(i.field, i.to)}</TableCell>
+                <TableCell sx={{ color: ds.ink2 }}>{profileValueText(i.field, i.from) || t('Boş')}</TableCell>
+                <TableCell>{i.clears || i.to === null ? <em>{t('Silinsin')}</em> : profileValueText(i.field, i.to)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -308,44 +309,44 @@ function PendingChange({ change, onDecided }: { change: ProfileChangeRow; onDeci
       </TableContainer>
       {blockedSensitive && (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          Kimlik numarası, IBAN ve hesap numarası değişikliklerini yalnızca hassas veri yetkisi olan bir yönetici onaylayabilir. Onayladığınızda bu alanlar beklemede kalır.
+          {t('Kimlik numarası, IBAN ve hesap numarası değişikliklerini yalnızca hassas veri yetkisi olan bir yönetici onaylayabilir. Onayladığınızda bu alanlar beklemede kalır.')}
         </Typography>
       )}
       {change.can.decide ? (
         <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
           <Button variant="contained" disabled={approve.isPending || picked.length === 0} onClick={() => approve.mutate(undefined, { onSuccess: (r) => onDecided(approvedText(r)) })}>
-            Seçilenleri onayla ({picked.length})
+            {t('Seçilenleri onayla ({n})', { n: picked.length })}
           </Button>
           <Button color="error" onClick={() => setRejecting(true)}>
-            Reddet
+            {t('Reddet')}
           </Button>
         </Stack>
       ) : (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-          Bu isteği siz karara bağlayamazsınız.
+          {t('Bu isteği siz karara bağlayamazsınız.')}
         </Typography>
       )}
       {rejecting && (
         <Dialog open onClose={() => setRejecting(false)} fullWidth maxWidth="xs">
-          <DialogTitle>Düzeltme reddedilsin mi?</DialogTitle>
+          <DialogTitle>{t('Düzeltme reddedilsin mi?')}</DialogTitle>
           <DialogContent>
             <ErrorAlert error={reject.error} />
             <TextField
-              label="Reddetme nedeni"
+              label={t('Reddetme nedeni')}
               value={note}
               onChange={(e) => setNote(e.target.value)}
               multiline
               minRows={2}
               autoFocus
-              helperText="Kişiye bildirimde gösterilir."
+              helperText={t('Kişiye bildirimde gösterilir.')}
               slotProps={{ htmlInput: { maxLength: 300 } }}
               sx={{ mt: 1 }}
             />
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setRejecting(false)}>Vazgeç</Button>
-            <Button color="error" variant="contained" disabled={reject.isPending || note.trim().length < 2} onClick={() => reject.mutate(undefined, { onSuccess: () => onDecided('Düzeltme isteği reddedildi; kişiye bildirildi.') })}>
-              Reddet
+            <Button onClick={() => setRejecting(false)}>{t('Vazgeç')}</Button>
+            <Button color="error" variant="contained" disabled={reject.isPending || note.trim().length < 2} onClick={() => reject.mutate(undefined, { onSuccess: () => onDecided(t('Düzeltme isteği reddedildi; kişiye bildirildi.')) })}>
+              {t('Reddet')}
             </Button>
           </DialogActions>
         </Dialog>

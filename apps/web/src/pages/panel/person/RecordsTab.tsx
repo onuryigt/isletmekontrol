@@ -32,6 +32,7 @@ import { fmtDate, fmtDay } from '../../../lib/format';
 import { RECORD_INVALIDATE, RECORD_KIND, RECORD_KINDS, todayKey, usePersonRecords } from '../../../lib/personnel';
 import { useAccountMutation } from '../../../lib/queries';
 import { type PersonTabProps, TabToolbar } from './parts';
+import { currentLocale, t } from '../../../i18n';
 
 export function RecordsTab({ id, card }: PersonTabProps) {
   const [kind, setKind] = useState<MemberRecordKind | ''>('');
@@ -47,20 +48,20 @@ export function RecordsTab({ id, card }: PersonTabProps) {
   return (
     <>
       <TabToolbar
-        summary={counts ? RECORD_KINDS.filter((k) => counts[k] > 0).map((k) => `${counts[k]} ${RECORD_KIND[k].label.toLocaleLowerCase('tr')}`).join(' · ') || undefined : undefined}
+        summary={counts ? RECORD_KINDS.filter((k) => counts[k] > 0).map((k) => `${counts[k]} ${t(RECORD_KIND[k].label).toLocaleLowerCase(currentLocale())}`).join(' · ') || undefined : undefined}
       >
-        <TextField select label="Kayıt türü" value={kind} onChange={(e) => setKind(e.target.value as MemberRecordKind | '')} sx={{ minWidth: 200 }}>
-          <MenuItem value="">Tümü{counts ? ` (${total})` : ''}</MenuItem>
+        <TextField select label={t('Kayıt türü')} value={kind} onChange={(e) => setKind(e.target.value as MemberRecordKind | '')} sx={{ minWidth: 200 }}>
+          <MenuItem value="">{t('Tümü')}{counts ? ` (${total})` : ''}</MenuItem>
           {RECORD_KINDS.map((k) => (
             <MenuItem key={k} value={k}>
-              {RECORD_KIND[k].label}
+              {t(RECORD_KIND[k].label)}
               {counts ? ` (${counts[k] ?? 0})` : ''}
             </MenuItem>
           ))}
         </TextField>
         {canManage && (
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-            Kayıt ekle
+            {t('Kayıt ekle')}
           </Button>
         )}
       </TabToolbar>
@@ -70,22 +71,22 @@ export function RecordsTab({ id, card }: PersonTabProps) {
       ) : list.length === 0 ? (
         <Card>
           <EmptyState
-            title={kind ? `${RECORD_KIND[kind].label} kaydı yok` : 'Henüz kayıt yok'}
-            text="Görüşme notları, uyarılar, ikazlar ve teşekkürler tarihleriyle burada tutulur. Kayıtları yalnızca yetkili yöneticiler görür."
+            title={kind ? t('{label} kaydı yok', { label: RECORD_KIND[kind].label }) : t('Henüz kayıt yok')}
+            text={t('Görüşme notları, uyarılar, ikazlar ve teşekkürler tarihleriyle burada tutulur. Kayıtları yalnızca yetkili yöneticiler görür.')}
           />
         </Card>
       ) : (
         <Stack spacing={1.5}>
           {list.map((r) => (
-            <Card key={r.id} component="article" aria-label={`${RECORD_KIND[r.kind].label}: ${r.title}`} sx={{ p: 2 }}>
+            <Card key={r.id} component="article" aria-label={`${t(RECORD_KIND[r.kind].label)}: ${r.title}`} sx={{ p: 2 }}>
               <Stack direction="row" spacing={2} alignItems="flex-start">
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
-                    <StatusBadge status={RECORD_KIND[r.kind].status} label={RECORD_KIND[r.kind].label} />
+                    <StatusBadge status={RECORD_KIND[r.kind].status} label={t(RECORD_KIND[r.kind].label)} />
                     <Typography variant="body2" color="text.secondary">
                       {fmtDate(r.occurredOn)}
                     </Typography>
-                    {r.visibleToMember && <StatusBadge status="info" label={r.seenAt ? 'Kişi gördü' : 'Kişiye açık'} />}
+                    {r.visibleToMember && <StatusBadge status="info" label={r.seenAt ? t('Kişi gördü') : t('Kişiye açık')} />}
                   </Stack>
                   <Typography sx={{ fontWeight: 600, mt: 0.75 }}>{r.title}</Typography>
                   {r.body && (
@@ -94,19 +95,19 @@ export function RecordsTab({ id, card }: PersonTabProps) {
                     </Typography>
                   )}
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-                    {r.createdByName ? `${r.createdByName} ekledi` : 'Eklendi'} · {fmtDay(r.createdAt)}
-                    {r.updatedAt !== r.createdAt ? ' · sonradan düzenlendi' : ''}
+                    {r.createdByName ? t('{kisi} ekledi', { kisi: r.createdByName }) : t('Eklendi')} · {fmtDay(r.createdAt)}
+                    {r.updatedAt !== r.createdAt ? ' · ' + t('sonradan düzenlendi') : ''}
                   </Typography>
                 </Box>
                 {canManage && (
                   <Stack direction="row">
-                    <Tooltip title="Düzenle">
-                      <IconButton aria-label={`${r.title} kaydını düzenle`} onClick={() => setEditing(r)}>
+                    <Tooltip title={t('Düzenle')}>
+                      <IconButton aria-label={t('{title} kaydını düzenle', { title: r.title })} onClick={() => setEditing(r)}>
                         <EditIcon />
                       </IconButton>
                     </Tooltip>
-                    <Tooltip title="Sil">
-                      <IconButton aria-label={`${r.title} kaydını sil`} onClick={() => setDeleting(r)}>
+                    <Tooltip title={t('Sil')}>
+                      <IconButton aria-label={t('{title} kaydını sil', { title: r.title })} onClick={() => setDeleting(r)}>
                         <DeleteIcon />
                       </IconButton>
                     </Tooltip>
@@ -121,9 +122,9 @@ export function RecordsTab({ id, card }: PersonTabProps) {
       {editing && <RecordDialog membershipId={id} record={editing === 'new' ? null : editing} personName={card.person.user.fullName} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!deleting}
-        title="Kayıt silinsin mi?"
-        text={`"${deleting?.title}" kaydı kalıcı olarak silinir. Silme işlemi işlem kaydına yazılır.`}
-        confirmLabel="Sil"
+        title={t('Kayıt silinsin mi?')}
+        text={t('"{baslik}" kaydı kalıcı olarak silinir. Silme işlemi işlem kaydına yazılır.', { baslik: deleting?.title ?? '' })}
+        confirmLabel={t('Sil')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -156,44 +157,44 @@ function RecordDialog({ membershipId, record, personName, onClose }: { membershi
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{record ? 'Kaydı düzenle' : `${personName} için kayıt ekle`}</DialogTitle>
+        <DialogTitle>{record ? t('Kaydı düzenle') : t('{kisi} için kayıt ekle', { kisi: personName })}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={save.error} />
           <Stack spacing={2} sx={{ pt: 1 }}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField select label="Kayıt türü" value={kind} onChange={(e) => setKind(e.target.value as MemberRecordKind)} helperText={RECORD_KIND[kind].hint} fullWidth>
+              <TextField select label={t('Kayıt türü')} value={kind} onChange={(e) => setKind(e.target.value as MemberRecordKind)} helperText={RECORD_KIND[kind].hint} fullWidth>
                 {RECORD_KINDS.map((k) => (
                   <MenuItem key={k} value={k}>
-                    {RECORD_KIND[k].label}
+                    {t(RECORD_KIND[k].label)}
                   </MenuItem>
                 ))}
               </TextField>
               <TextField
                 type="date"
-                label="Tarih"
+                label={t('Tarih')}
                 value={occurredOn}
                 onChange={(e) => setOccurredOn(e.target.value)}
                 slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: todayKey() } }}
                 fullWidth
               />
             </Stack>
-            <TextField label="Başlık" value={title} onChange={(e) => setTitle(e.target.value)} slotProps={{ htmlInput: { maxLength: 160 } }} autoFocus={!record} />
-            <TextField label="Açıklama" value={body} onChange={(e) => setBody(e.target.value)} multiline minRows={3} slotProps={{ htmlInput: { maxLength: 4000 } }} />
+            <TextField label={t('Başlık')} value={title} onChange={(e) => setTitle(e.target.value)} slotProps={{ htmlInput: { maxLength: 160 } }} autoFocus={!record} />
+            <TextField label={t('Açıklama')} value={body} onChange={(e) => setBody(e.target.value)} multiline minRows={3} slotProps={{ htmlInput: { maxLength: 4000 } }} />
             <FormControlLabel
               control={<Switch checked={visible} onChange={(e) => setVisible(e.target.checked)} />}
-              label={visible ? 'Kişi bu kaydı kendi dosyasında görür' : 'Yalnızca yetkili yöneticiler görür'}
+              label={visible ? t('Kişi bu kaydı kendi dosyasında görür') : t('Yalnızca yetkili yöneticiler görür')}
             />
             {visible && !record?.visibleToMember && (
               <Typography variant="body2" color="text.secondary">
-                Kaydedince kişiye bildirim gider.
+                {t('Kaydedince kişiye bildirim gider.')}
               </Typography>
             )}
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || title.trim().length < 2 || !occurredOn}>
-            Kaydet
+            {t('Kaydet')}
           </Button>
         </DialogActions>
       </form>

@@ -3,6 +3,7 @@
  * sapma, dönem kıyası, kişi arama/sıralama. Tutarlar kuruş, süreler dakika.
  */
 import type { LaborCell, LaborCostReport } from '../../api/types';
+import { numberFormat, t, tx } from '../../i18n';
 
 type Costed = Pick<LaborCell, 'cost' | 'minutes' | 'plannedCost' | 'plannedMinutes'>;
 export type LaborPerson = LaborCostReport['people'][number];
@@ -34,7 +35,7 @@ export function planGap(c: Costed): PlanGap | null {
 /** "+2 sa 30 dk" / "−45 dk" / "plana uygun". */
 export function gapText(g: PlanGap | null, fmtDuration: (m: number) => string): string {
   if (!g) return '–';
-  if (g.unplanned) return 'plansız çalışma';
+  if (g.unplanned) return t('plansız çalışma');
   if (Math.abs(g.minutes) < 15) return 'plana uygun';
   return `${g.minutes > 0 ? '+' : '−'}${fmtDuration(Math.abs(g.minutes))}`;
 }
@@ -63,10 +64,10 @@ export function planDeviants(people: LaborPerson[], limit = 6): (LaborPerson & {
 
 export type LaborPeopleSort = 'cost' | 'minutes' | 'gap' | 'name';
 export const LABOR_PEOPLE_SORTS: { value: LaborPeopleSort; label: string }[] = [
-  { value: 'cost', label: 'En yüksek maliyet' },
-  { value: 'minutes', label: 'En çok çalışan' },
-  { value: 'gap', label: 'Plandan en çok sapan' },
-  { value: 'name', label: 'Ada göre' },
+  { value: 'cost', label: tx('En yüksek maliyet') },
+  { value: 'minutes', label: tx('En çok çalışan') },
+  { value: 'gap', label: tx('Plandan en çok sapan') },
+  { value: 'name', label: tx('Ada göre') },
 ];
 
 export function arrangePeople(people: LaborPerson[], q: string, sort: LaborPeopleSort): LaborPerson[] {
@@ -89,6 +90,6 @@ export function sharePct(part: number, total: number): number {
 
 /** "%12,5" — işaretli: "+%12,5" / "−%4". */
 export function signedPct(pct: number): string {
-  const v = Math.abs(pct).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
+  const v = numberFormat({ maximumFractionDigits: 1 }).format(Math.abs(pct));
   return `${pct > 0 ? '+' : pct < 0 ? '−' : ''}%${v}`;
 }

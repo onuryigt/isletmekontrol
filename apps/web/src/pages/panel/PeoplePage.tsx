@@ -59,6 +59,7 @@ import { BranchSelect } from './BranchFilter';
 import { InviteDialog, MemberDialog, PendingInvitations } from './PeopleDialogs';
 import { hoursText, NowBadge } from './personShared';
 import { rateText, WageDialog } from './WageDialog';
+import { t as translate, tx } from '../../i18n';
 
 export { inviteLink, MemberDialog } from './PeopleDialogs';
 
@@ -154,12 +155,12 @@ export function filterMembers(
 /** Liste sıralaması; "default" sunucunun verdiği sırayı korur. */
 export type PeopleSort = 'default' | 'name' | 'nameDesc' | 'role' | 'hiredNew' | 'hiredOld';
 export const PEOPLE_SORT_LABEL: Record<PeopleSort, string> = {
-  default: 'Varsayılan',
-  name: 'Ad (A–Z)',
-  nameDesc: 'Ad (Z–A)',
-  role: 'Rol',
-  hiredNew: 'İşe giriş (yeni önce)',
-  hiredOld: 'İşe giriş (eski önce)',
+  default: tx('Varsayılan'),
+  name: tx('Ad (A–Z)'),
+  nameDesc: tx('Ad (Z–A)'),
+  role: tx('Rol'),
+  hiredNew: tx('İşe giriş (yeni önce)'),
+  hiredOld: tx('İşe giriş (eski önce)'),
 };
 
 /** Kişileri seçilen ölçüte göre sıralar (saf mantık); işe giriş tarihi olmayanlar sona kalır. */
@@ -183,10 +184,10 @@ export function sortMembers(list: Member[], by: PeopleSort): Member[] {
 /** Satırın ay özeti: "Bu ay 112 sa / 120 sa planlı · 2 geç · 1 gelmedi". */
 export function monthLine(r: MemberOverviewRow | undefined): string | null {
   if (!r) return null;
-  if (!r.workedMinutes && !r.plannedMinutes) return 'Bu ay kayıt yok';
-  const parts = [`Bu ay ${hoursText(r.workedMinutes)}${r.plannedMinutes ? ` / ${hoursText(r.plannedMinutes)} planlı` : ''}`];
-  if (r.late) parts.push(`${r.late} geç`);
-  if (r.absent) parts.push(`${r.absent} gelmedi`);
+  if (!r.workedMinutes && !r.plannedMinutes) return translate('Bu ay kayıt yok');
+  const parts = [r.plannedMinutes ? translate('Bu ay {calisilan} / {planli} planlı', { calisilan: hoursText(r.workedMinutes), planli: hoursText(r.plannedMinutes) }) : translate('Bu ay {calisilan}', { calisilan: hoursText(r.workedMinutes) })];
+  if (r.late) parts.push(translate('{n} geç', { n: r.late }));
+  if (r.absent) parts.push(translate('{n} gelmedi', { n: r.absent }));
   return parts.join(' · ');
 }
 
@@ -253,10 +254,10 @@ export function PeoplePage() {
   const filter: PeopleFilter = { ...localFilter, roleIds };
 
   const tabs: { key: TabKey; label: string }[] = [
-    { key: 'team', label: `Ekip (${team.length})` },
-    ...(departed.length > 0 || params.get('sekme') === TAB_SLUG.departed ? [{ key: 'departed' as const, label: `Ayrılanlar (${departed.length})` }] : []),
-    ...(canManage ? [{ key: 'invitations' as const, label: `Bekleyen davetler (${pendingInvites})` }] : []),
-    ...(canFile ? [{ key: 'changes' as const, label: `Onay bekleyenler (${pendingChanges.length})` }] : []),
+    { key: 'team', label: translate('Ekip ({n})', { n: team.length }) },
+    ...(departed.length > 0 || params.get('sekme') === TAB_SLUG.departed ? [{ key: 'departed' as const, label: translate('Ayrılanlar ({n})', { n: departed.length }) }] : []),
+    ...(canManage ? [{ key: 'invitations' as const, label: translate('Bekleyen davetler ({n})', { n: pendingInvites }) }] : []),
+    ...(canFile ? [{ key: 'changes' as const, label: translate('Onay bekleyenler ({n})', { n: pendingChanges.length }) }] : []),
   ];
   const wanted = (Object.keys(TAB_SLUG) as TabKey[]).find((k) => TAB_SLUG[k] === params.get('sekme'));
   const tab: TabKey = wanted && tabs.some((t) => t.key === wanted) ? wanted : 'team';
@@ -293,7 +294,7 @@ export function PeoplePage() {
   const label = (u: Member['units'][number]) => unitLabel(u, businesses.data, branches.data);
 
   function exportCsv() {
-    const header = ['Ad soyad', 'E-posta', 'Telefon', 'Rol', 'Çalıştığı yerler', 'İşe giriş', 'Durum', 'Mesai', 'Bu ay çalışılan (dk)', 'Bu ay planlanan (dk)', 'Ayrılış tarihi', 'Ayrılış nedeni'];
+    const header = [translate('Ad soyad'), translate('E-posta'), translate('Telefon'), translate('Rol'), translate('Çalıştığı yerler'), translate('İşe giriş'), translate('Durum'), translate('Mesai'), translate('Bu ay çalışılan (dk)'), translate('Bu ay planlanan (dk)'), translate('Ayrılış tarihi'), translate('Ayrılış nedeni')];
     const rows = shown.map((m) => {
       const state = memberState(m);
       const month = ov.get(m.id);
@@ -302,10 +303,10 @@ export function PeoplePage() {
         m.user.email,
         m.user.phone ?? '',
         m.role.name,
-        m.units.length ? m.units.map(label).join(', ') : 'Bütün hesap',
+        m.units.length ? m.units.map(label).join(', ') : translate('Bütün hesap'),
         m.hiredOn ? fmtDate(m.hiredOn) : '',
-        state === 'ACTIVE' ? 'Çalışıyor' : state === 'PASSIVE' ? 'Pasif' : 'Ayrıldı',
-        m.shiftEnabled === false ? 'Kapalı' : 'Aktif',
+        state === 'ACTIVE' ? translate('Çalışıyor') : state === 'PASSIVE' ? translate('Pasif') : translate('Ayrıldı'),
+        m.shiftEnabled === false ? translate('Kapalı') : translate('Aktif'),
         month ? String(month.workedMinutes) : '',
         month ? String(month.plannedMinutes) : '',
         m.leftOn ? fmtDate(m.leftOn) : '',
@@ -319,12 +320,12 @@ export function PeoplePage() {
   return (
     <>
       <PageHeader
-        title="Kişiler"
-        subtitle="Ekibinizi davet edin; her kişinin rolü ve çalıştığı şubeler ne görebileceğini belirler. Satıra basınca personel kartı açılır."
+        title={translate('Kişiler')}
+        subtitle={translate('Ekibinizi davet edin; her kişinin rolü ve çalıştığı şubeler ne görebileceğini belirler. Satıra basınca personel kartı açılır.')}
         action={
           canManage && (
             <Button variant="contained" startIcon={<PersonAddIcon />} onClick={() => setInviting(true)}>
-              Kişi davet et
+              {translate('Kişi davet et')}
             </Button>
           )
         }
@@ -346,8 +347,8 @@ export function PeoplePage() {
             <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 1.5 }}>
               <TextField
                 size="small"
-                label="Ara"
-                placeholder="İsim, e-posta ya da telefon"
+                label={translate('Ara')}
+                placeholder={translate('İsim, e-posta ya da telefon')}
                 value={filter.query}
                 onChange={(e) => setFilter((f) => ({ ...f, query: e.target.value }))}
                 sx={{ flex: 1 }}
@@ -358,14 +359,14 @@ export function PeoplePage() {
                   businesses={businesses.data ?? []}
                   value={filter.branchId}
                   onChange={(branchId) => setFilter((f) => ({ ...f, branchId }))}
-                  allLabel="Bütün şubeler"
+                  allLabel={translate('Bütün şubeler')}
                 />
               )}
               {roleOptions.length > 0 && (
                 <TextField
                   select
                   size="small"
-                  label="Rol"
+                  label={translate('Rol')}
                   value={roleIds}
                   onChange={(e) => {
                     const v = e.target.value as unknown as string[] | string;
@@ -378,9 +379,9 @@ export function PeoplePage() {
                       displayEmpty: true,
                       renderValue: (v) => {
                         const ids = v as string[];
-                        if (ids.length === 0) return 'Bütün roller';
-                        if (ids.length === 1) return roleName.get(ids[0]) ?? '1 rol';
-                        return `${ids.length} rol seçili`;
+                        if (ids.length === 0) return translate('Bütün roller');
+                        if (ids.length === 1) return roleName.get(ids[0]) ?? translate('1 rol');
+                        return translate('{n} rol seçili', { n: ids.length });
                       },
                     },
                     inputLabel: { shrink: true },
@@ -394,74 +395,74 @@ export function PeoplePage() {
                   ))}
                 </TextField>
               )}
-              <TextField select size="small" label="Sırala" value={sortBy} onChange={(e) => setSortBy(e.target.value as PeopleSort)} sx={{ minWidth: 190 }}>
+              <TextField select size="small" label={translate('Sırala')} value={sortBy} onChange={(e) => setSortBy(e.target.value as PeopleSort)} sx={{ minWidth: 190 }}>
                 {(Object.keys(PEOPLE_SORT_LABEL) as PeopleSort[]).map((k) => (
                   <MenuItem key={k} value={k}>
-                    {PEOPLE_SORT_LABEL[k]}
+                    {translate(PEOPLE_SORT_LABEL[k])}
                   </MenuItem>
                 ))}
               </TextField>
             </Stack>
             {filtering && (
-              <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ flexWrap: 'wrap', mb: 1.5 }} role="group" aria-label="Etkin süzgeçler">
-                {filter.query.trim() && <Chip size="small" label={`Arama: ${filter.query.trim()}`} onDelete={() => setFilter((f) => ({ ...f, query: '' }))} />}
+              <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ flexWrap: 'wrap', mb: 1.5 }} role="group" aria-label={translate('Etkin süzgeçler')}>
+                {filter.query.trim() && <Chip size="small" label={translate('Arama: {arama}', { arama: filter.query.trim() })} onDelete={() => setFilter((f) => ({ ...f, query: '' }))} />}
                 {filter.branchId && (
                   <Chip
                     size="small"
-                    label={`Şube: ${branches.data?.find((b) => b.id === filter.branchId)?.name ?? 'seçili'}`}
+                    label={translate('Şube: {sube}', { sube: branches.data?.find((b) => b.id === filter.branchId)?.name ?? translate('seçili') })}
                     onDelete={() => setFilter((f) => ({ ...f, branchId: '' }))}
                   />
                 )}
                 {roleIds.map((id) => (
-                  <Chip key={id} size="small" label={`Rol: ${roleName.get(id) ?? 'bilinmeyen'}`} onDelete={() => setRoleIds(roleIds.filter((x) => x !== id))} />
+                  <Chip key={id} size="small" label={translate('Rol: {rol}', { rol: roleName.get(id) ?? translate('bilinmeyen') })} onDelete={() => setRoleIds(roleIds.filter((x) => x !== id))} />
                 ))}
                 <Button size="small" onClick={clearFilters}>
-                  Temizle
+                  {translate('Temizle')}
                 </Button>
               </Stack>
             )}
             <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ flexWrap: 'wrap', mb: 2 }}>
               {tab === 'team' && (
                 <>
-                  {stateChip('all', `Hepsi ${team.length}`)}
-                  {overview.data && stateChip('working', `Şu an işte ${counts.working}`)}
-                  {overview.data && stateChip('leave', `Bugün izinde ${counts.leave}`)}
-                  {counts.disabled > 0 && stateChip('disabled', `Pasif ${counts.disabled}`)}
-                  {counts.shiftOff > 0 && stateChip('shiftOff', `Mesai kapalı ${counts.shiftOff}`)}
-                  {counts.docs > 0 && stateChip('docs', `Belge uyarısı ${counts.docs}`)}
+                  {stateChip('all', translate('Hepsi {n}', { n: team.length }))}
+                  {overview.data && stateChip('working', translate('Şu an işte {n}', { n: counts.working }))}
+                  {overview.data && stateChip('leave', translate('Bugün izinde {n}', { n: counts.leave }))}
+                  {counts.disabled > 0 && stateChip('disabled', translate('Pasif {n}', { n: counts.disabled }))}
+                  {counts.shiftOff > 0 && stateChip('shiftOff', translate('Mesai kapalı {n}', { n: counts.shiftOff }))}
+                  {counts.docs > 0 && stateChip('docs', translate('Belge uyarısı {n}', { n: counts.docs }))}
                 </>
               )}
               <Box sx={{ flex: 1 }} />
               <Typography variant="body2" color="text.secondary" aria-live="polite">
-                {filtering ? `${shown.length} / ${base.length} kişi` : `${shown.length} kişi`}
+                {filtering ? translate('{n} / {toplam} kişi', { n: shown.length, toplam: base.length }) : translate('{n} kişi', { n: shown.length })}
               </Typography>
               <Button size="small" startIcon={<DownloadIcon />} onClick={exportCsv} disabled={shown.length === 0}>
-                CSV indir
+                {translate('CSV indir')}
               </Button>
             </Stack>
             {shown.length === 0 ? (
               base.length ? (
                 <EmptyState
-                  title="Bu süzgece uyan kişi yok"
-                  text="Aramayı ya da seçimleri değiştirerek tekrar bakabilirsiniz."
-                  action={<Button onClick={clearFilters}>Süzgeçleri temizle</Button>}
+                  title={translate('Bu süzgece uyan kişi yok')}
+                  text={translate('Aramayı ya da seçimleri değiştirerek tekrar bakabilirsiniz.')}
+                  action={<Button onClick={clearFilters}>{translate('Süzgeçleri temizle')}</Button>}
                 />
               ) : tab === 'departed' ? (
-                <EmptyState title="Ayrılan kişi yok" text="İşten ayrılan kişiler, ayrılış tarihi ve nedeniyle burada arşivlenir." />
+                <EmptyState title={translate('Ayrılan kişi yok')} text={translate('İşten ayrılan kişiler, ayrılış tarihi ve nedeniyle burada arşivlenir.')} />
               ) : (
-                <EmptyState title="Henüz ekipte kimse yok" text="Kişi davet ederek ekibinizi kurabilirsiniz." />
+                <EmptyState title={translate('Henüz ekipte kimse yok')} text={translate('Kişi davet ederek ekibinizi kurabilirsiniz.')} />
               )
             ) : tab === 'departed' ? (
               <Card>
                 <TableContainer>
-                  <Table size="small" aria-label="Ayrılanlar">
+                  <Table size="small" aria-label={translate('Ayrılanlar')}>
                     <TableHead>
                       <TableRow>
-                        <TableCell>Kişi</TableCell>
-                        <TableCell>Rol ve çalıştığı yer</TableCell>
-                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Ayrılış</TableCell>
-                        <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Durum</TableCell>
-                        <TableCell align="right" aria-label="İşlemler" />
+                        <TableCell>{translate('Kişi')}</TableCell>
+                        <TableCell>{translate('Rol ve çalıştığı yer')}</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{translate('Ayrılış')}</TableCell>
+                        <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{translate('Durum')}</TableCell>
+                        <TableCell align="right" aria-label={translate('İşlemler')} />
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -486,7 +487,7 @@ export function PeoplePage() {
               </Card>
             ) : (
               <Card>
-                <List disablePadding aria-label="Ekip">
+                <List disablePadding aria-label={translate('Ekip')}>
                   {shown.map((m, i) => {
                     const self = m.id === access?.membershipId;
                     const editable = canManage && (!self || access?.role.isOwner) && (!m.role.isOwner || access?.role.isOwner);
@@ -505,22 +506,22 @@ export function PeoplePage() {
                           (editable || pay) && (
                             <Stack direction="row">
                               {pay && (
-                                <Tooltip title="Ücret">
-                                  <IconButton onClick={() => setWage(m)} aria-label={`${m.user.fullName} ücreti`}>
+                                <Tooltip title={translate('Ücret')}>
+                                  <IconButton onClick={() => setWage(m)} aria-label={translate('{fullName} ücreti', { fullName: m.user.fullName })}>
                                     <PaymentsIcon />
                                   </IconButton>
                                 </Tooltip>
                               )}
                               {editable && (
-                                <Tooltip title="Düzenle">
-                                  <IconButton onClick={() => setEditing(m)} aria-label={`${m.user.fullName} düzenle`}>
+                                <Tooltip title={translate('Düzenle')}>
+                                  <IconButton onClick={() => setEditing(m)} aria-label={translate('{fullName} düzenle', { fullName: m.user.fullName })}>
                                     <EditIcon />
                                   </IconButton>
                                 </Tooltip>
                               )}
                               {editable && !self && (
-                                <Tooltip title="Hesaptan çıkar">
-                                  <IconButton onClick={() => setRemoving(m)} aria-label={`${m.user.fullName} çıkar`}>
+                                <Tooltip title={translate('Hesaptan çıkar')}>
+                                  <IconButton onClick={() => setRemoving(m)} aria-label={translate('{fullName} çıkar', { fullName: m.user.fullName })}>
                                     <DeleteIcon />
                                   </IconButton>
                                 </Tooltip>
@@ -531,7 +532,7 @@ export function PeoplePage() {
                       >
                         <ListItemButton
                           onClick={() => navigate(`/panel/kisiler/${m.id}`)}
-                          aria-label={`${m.user.fullName} kartını aç`}
+                          aria-label={translate('{fullName} kartını aç', { fullName: m.user.fullName })}
                           sx={{ pr: 2 + 6 * ((pay ? 1 : 0) + (editable ? (self ? 1 : 2) : 0)), py: 1.25 }}
                         >
                           <ListItemAvatar>
@@ -550,13 +551,13 @@ export function PeoplePage() {
                             primary={
                               <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
                                 <span>{m.user.fullName}</span>
-                                {self && <Chip size="small" label="Siz" />}
-                                {m.status === 'DISABLED' && <StatusBadge status="locked" label="Pasif" />}
+                                {self && <Chip size="small" label={translate('Siz')} />}
+                                {m.status === 'DISABLED' && <StatusBadge status="locked" label={translate('Pasif')} />}
                                 <NowBadge now={row?.now} />
-                                {m.status === 'ACTIVE' && m.shiftEnabled === false && <StatusBadge status="info" label="Mesai kapalı" />}
-                                {docIssues > 0 && <StatusBadge status="critical" label={`${docIssues} belge eksik ya da süresi dolmuş`} />}
-                                {docs && docs.expiring > 0 && <StatusBadge status="behind" label={`${docs.expiring} belgenin süresi yaklaşıyor`} />}
-                                {extra?.pendingChange && <StatusBadge status="behind" label="Düzeltme onay bekliyor" />}
+                                {m.status === 'ACTIVE' && m.shiftEnabled === false && <StatusBadge status="info" label={translate('Mesai kapalı')} />}
+                                {docIssues > 0 && <StatusBadge status="critical" label={translate('{docIssues} belge eksik ya da süresi dolmuş', { docIssues })} />}
+                                {docs && docs.expiring > 0 && <StatusBadge status="behind" label={translate('{expiring} belgenin süresi yaklaşıyor', { expiring: docs.expiring })} />}
+                                {extra?.pendingChange && <StatusBadge status="behind" label={translate('Düzeltme onay bekliyor')} />}
                               </Stack>
                             }
                             secondary={
@@ -568,7 +569,7 @@ export function PeoplePage() {
                                 {m.hiredOn && (
                                   <>
                                     <br />
-                                    {`İşe giriş ${fmtDate(m.hiredOn)}${extra?.seniority ? ` · kıdem ${extra.seniority.text}` : ''}`}
+                                    {translate('İşe giriş {tarih}', { tarih: fmtDate(m.hiredOn) }) + (extra?.seniority ? ' · ' + translate('kıdem {sure}', { sure: extra.seniority.text }) : '')}
                                   </>
                                 )}
                                 {line && (
@@ -580,8 +581,8 @@ export function PeoplePage() {
                                 {pay && (
                                   <>
                                     <br />
-                                    {pay.current ? rateText(pay.current) : 'Ücret girilmemiş'}
-                                    {pay.upcoming && ` · ${fmtDate(pay.upcoming.effectiveFrom)} gününden yeni ücret`}
+                                    {pay.current ? rateText(pay.current) : translate('Ücret girilmemiş')}
+                                    {pay.upcoming && ' · ' + translate('{tarih} gününden yeni ücret', { tarih: fmtDate(pay.upcoming.effectiveFrom) })}
                                   </>
                                 )}
                               </>
@@ -605,9 +606,9 @@ export function PeoplePage() {
       {editing && <MemberDialog member={editing} roles={roles.data ?? []} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={!!removing}
-        title="Hesaptan çıkarılsın mı?"
-        text={`${removing?.user.fullName} artık bu hesaba giremeyecek ve özlük dosyası silinecek. Kişi işten ayrıldıysa silmek yerine kartından ayrılışını kaydedin; geçmişi arşivde kalır. Kişinin kendi kullanıcı hesabı ve başka hesaplardaki üyelikleri silinmez.`}
-        confirmLabel="Çıkar"
+        title={translate('Hesaptan çıkarılsın mı?')}
+        text={translate('{kisi} artık bu hesaba giremeyecek ve özlük dosyası silinecek. Kişi işten ayrıldıysa silmek yerine kartından ayrılışını kaydedin; geçmişi arşivde kalır. Kişinin kendi kullanıcı hesabı ve başka hesaplardaki üyelikleri silinmez.', { kisi: removing?.user.fullName ?? '' })}
+        confirmLabel={translate('Çıkar')}
         danger
         busy={remove.isPending}
         error={remove.error}
@@ -657,7 +658,7 @@ function PersonRow(props: {
               <Link component={RouterLink} to={`/panel/kisiler/${m.id}`} underline="hover" color="inherit" sx={{ fontWeight: 600 }}>
                 {m.user.fullName}
               </Link>
-              {props.self && <Chip size="small" label="Siz" />}
+              {props.self && <Chip size="small" label={translate('Siz')} />}
             </Stack>
             <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>
               {m.user.email}
@@ -671,7 +672,7 @@ function PersonRow(props: {
           {m.role.name}
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          {props.units || 'Bütün hesap'}
+          {props.units || translate('Bütün hesap')}
         </Typography>
         {props.payText && (
           <Typography variant="body2" color="text.secondary">
@@ -698,38 +699,38 @@ function PersonRow(props: {
           </>
         ) : (
           <Typography variant="body2" color="text.secondary">
-            Girilmemiş
+            {translate('Girilmemiş')}
           </Typography>
         )}
       </TableCell>
       <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
         <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
-          {state === 'PASSIVE' && <StatusBadge status="locked" label="Pasif" />}
-          {state === 'DEPARTED' && <StatusBadge status="locked" label="Ayrıldı" />}
-          {state === 'ACTIVE' && m.shiftEnabled === false && <StatusBadge status="info" label="Mesai kapalı" />}
-          {state === 'ACTIVE' && docIssues > 0 && <StatusBadge status="critical" label={`${docIssues} belge eksik ya da süresi dolmuş`} />}
-          {state === 'ACTIVE' && docs && docs.expiring > 0 && <StatusBadge status="behind" label={`${docs.expiring} belgenin süresi yaklaşıyor`} />}
-          {extra?.pendingChange && <StatusBadge status="behind" label="Düzeltme onay bekliyor" />}
+          {state === 'PASSIVE' && <StatusBadge status="locked" label={translate('Pasif')} />}
+          {state === 'DEPARTED' && <StatusBadge status="locked" label={translate('Ayrıldı')} />}
+          {state === 'ACTIVE' && m.shiftEnabled === false && <StatusBadge status="info" label={translate('Mesai kapalı')} />}
+          {state === 'ACTIVE' && docIssues > 0 && <StatusBadge status="critical" label={translate('{docIssues} belge eksik ya da süresi dolmuş', { docIssues })} />}
+          {state === 'ACTIVE' && docs && docs.expiring > 0 && <StatusBadge status="behind" label={translate('{expiring} belgenin süresi yaklaşıyor', { expiring: docs.expiring })} />}
+          {extra?.pendingChange && <StatusBadge status="behind" label={translate('Düzeltme onay bekliyor')} />}
         </Stack>
       </TableCell>
       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
         {props.onWage && (
-          <Tooltip title="Ücret">
-            <IconButton onClick={props.onWage} aria-label={`${m.user.fullName} ücreti`}>
+          <Tooltip title={translate('Ücret')}>
+            <IconButton onClick={props.onWage} aria-label={translate('{fullName} ücreti', { fullName: m.user.fullName })}>
               <PaymentsIcon />
             </IconButton>
           </Tooltip>
         )}
         {props.onEdit && (
-          <Tooltip title="Rol ve birimleri düzenle">
-            <IconButton onClick={props.onEdit} aria-label={`${m.user.fullName} düzenle`}>
+          <Tooltip title={translate('Rol ve birimleri düzenle')}>
+            <IconButton onClick={props.onEdit} aria-label={translate('{fullName} düzenle', { fullName: m.user.fullName })}>
               <EditIcon />
             </IconButton>
           </Tooltip>
         )}
         {props.onRemove && (
-          <Tooltip title="Hesaptan çıkar">
-            <IconButton onClick={props.onRemove} aria-label={`${m.user.fullName} çıkar`}>
+          <Tooltip title={translate('Hesaptan çıkar')}>
+            <IconButton onClick={props.onRemove} aria-label={translate('{fullName} çıkar', { fullName: m.user.fullName })}>
               <DeleteIcon />
             </IconButton>
           </Tooltip>
@@ -745,20 +746,20 @@ function PendingChanges({ changes, loading }: { changes: ProfileChangeRow[]; loa
   if (changes.length === 0) {
     return (
       <Card>
-        <EmptyState title="Onay bekleyen düzeltme yok" text="Çalışanların kendi dosyalarından gönderdiği bilgi düzeltmeleri ve davetle gelen bilgiler burada listelenir." />
+        <EmptyState title={translate('Onay bekleyen düzeltme yok')} text={translate('Çalışanların kendi dosyalarından gönderdiği bilgi düzeltmeleri ve davetle gelen bilgiler burada listelenir.')} />
       </Card>
     );
   }
   return (
     <Card>
       <TableContainer>
-        <Table size="small" aria-label="Onay bekleyen düzeltmeler">
+        <Table size="small" aria-label={translate('Onay bekleyen düzeltmeler')}>
           <TableHead>
             <TableRow>
-              <TableCell>Kişi</TableCell>
-              <TableCell>Değişen alanlar</TableCell>
-              <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Gönderim</TableCell>
-              <TableCell align="right" aria-label="İşlemler" />
+              <TableCell>{translate('Kişi')}</TableCell>
+              <TableCell>{translate('Değişen alanlar')}</TableCell>
+              <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{translate('Gönderim')}</TableCell>
+              <TableCell align="right" aria-label={translate('İşlemler')} />
             </TableRow>
           </TableHead>
           <TableBody>
@@ -776,14 +777,14 @@ function PendingChanges({ changes, loading }: { changes: ProfileChangeRow[]; loa
                   <Typography variant="body2">{c.fields.map((f) => f.label).join(', ')}</Typography>
                   {c.source === 'INVITATION' && (
                     <Typography variant="body2" color="text.secondary">
-                      Davet kabul edilirken girildi
+                      {translate('Davet kabul edilirken girildi')}
                     </Typography>
                   )}
                 </TableCell>
                 <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' }, whiteSpace: 'nowrap' }}>{fmtDay(c.updatedAt)}</TableCell>
                 <TableCell align="right">
                   <Button component={RouterLink} to={`/panel/kisiler/${c.membershipId}?sekme=ozluk`} size="small">
-                    İncele
+                    {translate('İncele')}
                   </Button>
                 </TableCell>
               </TableRow>
