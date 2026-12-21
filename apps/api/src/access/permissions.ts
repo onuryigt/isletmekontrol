@@ -109,6 +109,8 @@ export const PERMISSIONS = [
   // Üretim (ikinci tur): merkez mutfak. Yürütme ve onay ayrı izinlerdir (dört göz).
   { key: 'PRODUCTION_MANAGE', label: 'Üretim hattı, plan ve iş emri oluştur; iş emrini yürüt (başlat, üretim kaydet, durdur, tamamla, iptal et); reçete sürümü öner', group: 'Stok', scopes: ABR },
   { key: 'PRODUCTION_APPROVE', label: 'Reçete sürümünü onayla ya da reddet, üretim planını kilitle ve kilidini aç, tamamlanan iş emrini geri al', group: 'Stok', scopes: ABR },
+  // Kardo üstünlük turu (sevkiyat): şubenin merkezden ya da depodan ürün istemesi; onay ve sevk STOCK_TRANSFER ister.
+  { key: 'STOCK_REQUEST', label: 'Merkezden ya da depodan ürün talebi oluştur, düzelt ve geri çek', group: 'Stok', scopes: ABR },
   // 54. aşama: işlem geçmişi ekranı ve destek talepleri.
   { key: 'AUDIT_VIEW', label: 'İşlem geçmişini gör ve dışa aktar (kim, ne zaman, neyi değiştirdi)', group: 'Hesap', scopes: A },
   { key: 'SUPPORT_CREATE', label: 'Destek talebi aç ve yazışmayı sürdür', group: 'Hesap', scopes: ABR },

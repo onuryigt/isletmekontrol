@@ -1,0 +1,224 @@
+/**
+ * Kardo üstünlük turu (sevkiyat): teslim farkı fotoğrafları ve fark raporu.
+ *
+ * Fotoğraf yalnız teslim alınmış transfere, hedef şubede transfer yetkisi
+ * olan kişi tarafından eklenir (transfer başına en çok 20). Dosyalar zayi
+ * fotoğraflarıyla aynı kökte durur; API yetkiyi denetleyip kendisi okur.
+ *
+ * Fark raporu: farkla teslim alınmış transferlerin farklı satırları;
+ * gönderilen, sayılan, hasarlı, fark, neden, akıbet ve kayıp değeri.
+ */
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+
+import { Access } from '../access/access';
+import { audit } from '../audit/audit';
+import { PrismaService, Tx } from '../db/prisma.service';
+import { CsvColumn } from '../reports/csv';
+import { detectImage, maxPhotoBytes } from '../workforce/task-photo-storage';
+import { coveredBranch, iso, requireAny, resolveRange, stockReportDay, visibleBranches } from './stock-common';
+import { StockPhotoStorage } from './stock-photo-storage';
+import { ExportFile, exportFile } from './stock-products.service';
+import { lossValue, REASON_LABEL, SHORTAGE_LABEL } from './stock-shipping';
+import type { DifferenceQueryDto } from './stock-shipping.dto';
+import type { UploadedPhoto } from './stock-wastes.service';
+
+const READERS = ['STOCK_VIEW', 'STOCK_TRANSFER'] as const;
+const MAX_PHOTOS = 20;
+const tl = (kurus: number) => kurus / 100;
+
+@Injectable()
+export class StockShippingService {
+  constructor(
+    private readonly db: PrismaService,
+    private readonly photos: StockPhotoStorage,
+  ) {}
+
+  // -------------------------------------------------------------------------
+  // Fark fotoğrafı
+  // -------------------------------------------------------------------------
+
+  async addPhoto(access: Access, transferId: string, lineId: string | undefined, file: UploadedPhoto | undefined) {
+    requireAny(access, ['STOCK_TRANSFER']);
+    if (!file || !file.buffer?.length) throw new BadRequestException('Fotoğraf seçin.');
+    if (file.size > maxPhotoBytes()) throw new BadRequestException(`Fotoğraf en fazla ${Math.round(maxPhotoBytes() / 1024 / 1024)} MB olabilir.`);
+    const kind = detectImage(file.buffer);
+    if (!kind) throw new BadRequestException({ statusCode: 400, code: 'PHOTO_TYPE', message: 'Yalnızca JPEG, PNG ya da WebP görsel yüklenebilir.' });
+    const photoId = randomUUID();
+    const key = StockPhotoStorage.keyFor(access.accountId, transferId, photoId, kind.ext);
+    let written = false;
+    try {
+      return await this.db.run(access, async (tx) => {
+        const t = await tx.stockTransfer.findUnique({ where: { id: transferId }, select: { id: true, documentNo: true, status: true, targetBranchId: true } });
+        if (!t) throw new NotFoundException('Transfer bulunamadı.');
+        await coveredBranch(tx, access, t.targetBranchId, ['STOCK_TRANSFER']);
+        if (t.status !== 'RECEIVED') throw new ConflictException('Fark fotoğrafı yalnız teslim alınmış transfere eklenir.');
+        if (lineId && !(await tx.stockTransferLine.findFirst({ where: { id: lineId, transferId }, select: { id: true } }))) throw new BadRequestException('Satır bu transfere ait değil.');
+        if ((await tx.stockTransferPhoto.count({ where: { transferId } })) >= MAX_PHOTOS) throw new ConflictException(`Bir transfere en çok ${MAX_PHOTOS} fotoğraf eklenir.`);
+        const me = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } });
+        const row = await tx.stockTransferPhoto.create({
+          data: { id: photoId, accountId: access.accountId, transferId, lineId: lineId ?? null, photoKey: key, photoMime: kind.mime, photoSize: file.size, createdById: access.userId, createdByName: me?.user.fullName ?? '' },
+          select: { id: true, lineId: true, createdByName: true, createdAt: true },
+        });
+        await audit(tx, access, { action: 'stock.transfer_photo_added', entityType: 'STOCK_TRANSFER', entityId: transferId, meta: { documentNo: t.documentNo, photoId, lineId: lineId ?? null } });
+        // Dosya işlem içinde yazılır: yazılamazsa kayıt da geri alınır.
+        await this.photos.save(key, file.buffer);
+        written = true;
+        return row;
+      });
+    } catch (e) {
+      if (written) await this.photos.remove(key);
+      throw e;
+    }
+  }
+
+  async photo(access: Access, transferId: string, photoId: string): Promise<{ data: Buffer; mimeType: string }> {
+    requireAny(access, READERS);
+    const row = await this.db.run(access, async (tx) => {
+      const p = await tx.stockTransferPhoto.findFirst({ where: { id: photoId, transferId } });
+      if (!p) throw new NotFoundException('Fotoğraf bulunamadı.');
+      await this.assertSees(tx, access, transferId);
+      return p;
+    });
+    try {
+      return { data: await this.photos.read(row.photoKey), mimeType: row.photoMime };
+    } catch {
+      throw new NotFoundException('Fotoğraf dosyası bulunamadı.');
+    }
+  }
+
+  async removePhoto(access: Access, transferId: string, photoId: string) {
+    requireAny(access, ['STOCK_TRANSFER']);
+    const key = await this.db.run(access, async (tx) => {
+      const p = await tx.stockTransferPhoto.findFirst({ where: { id: photoId, transferId } });
+      if (!p) throw new NotFoundException('Fotoğraf bulunamadı.');
+      const t = await tx.stockTransfer.findUniqueOrThrow({ where: { id: transferId }, select: { documentNo: true, targetBranchId: true } });
+      await coveredBranch(tx, access, t.targetBranchId, ['STOCK_TRANSFER']);
+      await tx.stockTransferPhoto.delete({ where: { id: p.id } });
+      await audit(tx, access, { action: 'stock.transfer_photo_removed', entityType: 'STOCK_TRANSFER', entityId: transferId, meta: { documentNo: t.documentNo, photoId } });
+      return p.photoKey;
+    });
+    await this.photos.remove(key);
+  }
+
+  private async assertSees(tx: Tx, access: Access, transferId: string) {
+    const t = await tx.stockTransfer.findUnique({ where: { id: transferId }, select: { sourceBranchId: true, targetBranchId: true } });
+    if (!t) throw new NotFoundException('Transfer bulunamadı.');
+    const seen = new Set((await visibleBranches(tx, access, READERS, { includeArchived: true })).map((b) => b.id));
+    if (!seen.has(t.sourceBranchId) && !seen.has(t.targetBranchId)) throw new ForbiddenException('Bu transfer yetki alanınızda değil.');
+  }
+
+  // -------------------------------------------------------------------------
+  // Fark raporu
+  // -------------------------------------------------------------------------
+
+  private async rows(tx: Tx, access: Access, q: DifferenceQueryDto, take: number) {
+    const branches = await visibleBranches(tx, access, READERS, { businessId: q.businessId, branchId: q.branchId, includeArchived: true });
+    const ids = branches.map((b) => b.id);
+    const range = resolveRange(q.from, q.to, stockReportDay(branches), 30);
+    const where: Prisma.StockTransferWhereInput = {
+      hasDifference: true,
+      status: 'RECEIVED',
+      transferDate: { gte: range.from, lte: range.to },
+      OR: [{ sourceBranchId: { in: ids } }, { targetBranchId: { in: ids } }],
+      ...(q.warehouseId ? { AND: [{ OR: [{ sourceWarehouseId: q.warehouseId }, { targetWarehouseId: q.warehouseId }] }] } : {}),
+    };
+    const list = await tx.stockTransfer.findMany({
+      where,
+      include: {
+        sourceWarehouse: { select: { name: true } },
+        targetWarehouse: { select: { name: true } },
+        lines: { orderBy: { sortOrder: 'asc' }, include: { product: { select: { name: true, code: true } }, unit: { select: { abbreviation: true } } } },
+      },
+      orderBy: [{ transferDate: 'desc' }, { createdAt: 'desc' }],
+      take,
+    });
+    const branchIds = [...new Set(list.flatMap((t) => [t.sourceBranchId, t.targetBranchId]))];
+    const names = new Map((branchIds.length ? await tx.branch.findMany({ where: { id: { in: branchIds } }, select: { id: true, name: true } }) : []).map((b) => [b.id, b.name]));
+    const photoCounts = list.length ? await tx.stockTransferPhoto.groupBy({ by: ['transferId'], where: { transferId: { in: list.map((t) => t.id) } }, _count: { _all: true } }) : [];
+    const photosOf = new Map(photoCounts.map((p) => [p.transferId, p._count._all]));
+    const items = [];
+    for (const t of list)
+      for (const l of t.lines) {
+        const sent = Number(l.quantity);
+        const received = l.receivedQuantity === null ? sent : Number(l.receivedQuantity);
+        const damaged = l.damagedQuantity === null ? 0 : Number(l.damagedQuantity);
+        if (received === sent && damaged === 0) continue;
+        if (q.reason && l.differenceReason !== q.reason) continue;
+        items.push({
+          transferId: t.id,
+          lineId: l.id,
+          documentNo: t.documentNo,
+          transferDate: iso(t.transferDate),
+          receivedAt: t.receivedAt,
+          receivedByName: t.receivedByName,
+          source: `${names.get(t.sourceBranchId) ?? ''} / ${t.sourceWarehouse.name}`,
+          target: `${names.get(t.targetBranchId) ?? ''} / ${t.targetWarehouse.name}`,
+          productId: l.productId,
+          productName: l.product.name,
+          productCode: l.product.code,
+          unit: l.unit.abbreviation,
+          sent,
+          received,
+          damaged,
+          difference: Math.round((received - sent) * 10_000) / 10_000,
+          reason: l.differenceReason,
+          reasonLabel: l.differenceReason ? REASON_LABEL[l.differenceReason as keyof typeof REASON_LABEL] : '',
+          note: l.differenceNote,
+          shortageAction: t.shortageAction,
+          shortageActionLabel: t.shortageAction ? SHORTAGE_LABEL[t.shortageAction as keyof typeof SHORTAGE_LABEL] : '',
+          lossAmount: lossValue(l, t.shortageAction),
+          photoCount: photosOf.get(t.id) ?? 0,
+        });
+      }
+    return { items, range };
+  }
+
+  differences(access: Access, q: DifferenceQueryDto) {
+    requireAny(access, READERS);
+    return this.db.run(access, async (tx) => {
+      const { items, range } = await this.rows(tx, access, q, 1000);
+      const transfers = new Set(items.map((i) => i.transferId)).size;
+      return {
+        from: range.fromDay,
+        to: range.toDay,
+        items,
+        total: {
+          transfers,
+          lines: items.length,
+          short: items.filter((i) => i.difference < 0).length,
+          over: items.filter((i) => i.difference > 0).length,
+          damaged: items.filter((i) => i.damaged > 0).length,
+          lossAmount: items.reduce((s, i) => s + i.lossAmount, 0),
+        },
+      };
+    });
+  }
+
+  async exportDifferences(access: Access, q: DifferenceQueryDto): Promise<ExportFile> {
+    requireAny(access, READERS);
+    const { items, range } = await this.db.run(access, (tx) => this.rows(tx, access, q, 5000));
+    type Row = (typeof items)[number];
+    const columns: CsvColumn<Row>[] = [
+      { header: 'Tarih', value: (r) => r.transferDate },
+      { header: 'Belge no', value: (r) => r.documentNo },
+      { header: 'Kaynak', value: (r) => r.source },
+      { header: 'Hedef', value: (r) => r.target },
+      { header: 'Stok kodu', value: (r) => r.productCode },
+      { header: 'Ürün', value: (r) => r.productName },
+      { header: 'Birim', value: (r) => r.unit },
+      { header: 'Gönderilen', value: (r) => r.sent },
+      { header: 'Sayılan', value: (r) => r.received },
+      { header: 'Hasarlı', value: (r) => r.damaged },
+      { header: 'Fark', value: (r) => r.difference },
+      { header: 'Neden', value: (r) => r.reasonLabel },
+      { header: 'Açıklama', value: (r) => r.note ?? '' },
+      { header: 'Eksiğin akıbeti', value: (r) => r.shortageActionLabel },
+      { header: 'Kayıp değeri (TL)', value: (r) => tl(r.lossAmount) },
+      { header: 'Fotoğraf', value: (r) => r.photoCount },
+      { header: 'Teslim alan', value: (r) => r.receivedByName ?? '' },
+    ];
+    return exportFile(`transfer-farklari-${range.fromDay}_${range.toDay}`, 'Transfer farkları', q.format, columns, items, { from: range.fromDay, to: range.toDay });
+  }
+}

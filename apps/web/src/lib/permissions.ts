@@ -65,6 +65,7 @@ export type PermissionKey =
   | 'STOCK_TRANSFER'
   | 'PRODUCTION_MANAGE'
   | 'PRODUCTION_APPROVE'
+  | 'STOCK_REQUEST'
   | 'AUDIT_VIEW'
   | 'SUPPORT_CREATE'
   | 'LOYALTY_MANAGE'

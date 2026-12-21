@@ -30,6 +30,8 @@ import { StockCostsService } from './stock-costs.service';
 import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CreateTransferDto, ReasonDto, TransferBodyDto, TransferQueryDto, TransferTargetsQueryDto } from './stock2.dto';
+import { countReceipt, lossValue, REASON_LABEL, SHORTAGE_LABEL } from './stock-shipping';
+import type { ReceiveTransferDto } from './stock-shipping.dto';
 
 const READERS = ['STOCK_VIEW', 'STOCK_TRANSFER'] as const;
 const STATUS_LABEL = { IN_TRANSIT: 'Yolda', RECEIVED: 'Teslim alındı', CANCELLED: 'İptal' } as const;
@@ -270,51 +272,54 @@ export class StockTransfersService {
 
   create(access: Access, dto: CreateTransferDto) {
     requireAny(access, ['STOCK_TRANSFER']);
-    return this.db.run(access, async (tx) => {
-      const { warehouse: source, branch: sb } = await coveredWarehouse(tx, access, dto.sourceWarehouseId, ['STOCK_TRANSFER'], { active: true });
-      const { warehouse: target, branch: tb } = await this.resolveTarget(tx, access, source, dto.targetWarehouseId);
-      const canReceive = access.coversBranch('STOCK_TRANSFER', tb);
-      const receiveNow = dto.receiveNow ?? (tb.id === sb.id && canReceive);
-      if (receiveNow && !canReceive) throw new ForbiddenException('Hedef şubede teslim alma yetkiniz yok; transfer yolda olarak gönderilsin.');
-      if (dto.invoiced) await this.assertInvoiceable(tx, sb.id, tb.id);
-      const day = documentDay(dto.transferDate, sb.tz);
-      const lines = await this.prepare(tx, source, target, dto);
-      const name = await actorName(tx, access);
-      const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
-      const documentNo = await this.nextNo(tx, iso(day));
-      const t = await tx.stockTransfer.create({
-        data: {
-          accountId: access.accountId,
-          documentNo,
-          sourceBusinessId: source.businessId,
-          sourceBranchId: sb.id,
-          sourceWarehouseId: source.id,
-          targetBusinessId: target.businessId,
-          targetBranchId: tb.id,
-          targetWarehouseId: target.id,
-          transferDate: day,
-          note: dto.note?.trim() || null,
-          vatRate: dto.vatRate ?? 0,
-          totalAmount: lines.reduce((s, l) => s + l.lineTotal, 0),
-          sentById: access.userId,
-          sentByName: name,
-        },
-      });
-      await this.writeLines(tx, access.accountId, t.id, lines);
-      await this.ledger.post(tx, actor, this.outMovements(t, lines, day), { allowNegative: !!dto.force });
-      if (receiveNow) {
-        await this.receiveIn(tx, actor, t, lines, day);
-        await tx.stockTransfer.update({ where: { id: t.id }, data: { status: 'RECEIVED', receivedAt: new Date(), receivedByName: name } });
-      }
-      await audit(tx, access, {
-        action: 'stock.transfer_sent',
-        entityType: 'STOCK_TRANSFER',
-        entityId: t.id,
-        meta: { documentNo, from: `${sb.name} / ${source.name}`, to: `${tb.name} / ${target.name}`, lineCount: lines.length, totalAmount: t.totalAmount, received: receiveNow },
-      });
-      if (dto.invoiced) await this.createInvoices(tx, access, t.id, name);
-      return this.detailIn(tx, access, t.id);
+    return this.db.run(access, async (tx) => this.detailIn(tx, access, (await this.createIn(tx, access, dto)).id));
+  }
+
+  /** İşlem içinde transfer gönderir (ürün talebinden sevk de bunu kullanır). */
+  async createIn(tx: Tx, access: Access, dto: CreateTransferDto): Promise<{ id: string; documentNo: string }> {
+    const { warehouse: source, branch: sb } = await coveredWarehouse(tx, access, dto.sourceWarehouseId, ['STOCK_TRANSFER'], { active: true });
+    const { warehouse: target, branch: tb } = await this.resolveTarget(tx, access, source, dto.targetWarehouseId);
+    const canReceive = access.coversBranch('STOCK_TRANSFER', tb);
+    const receiveNow = dto.receiveNow ?? (tb.id === sb.id && canReceive);
+    if (receiveNow && !canReceive) throw new ForbiddenException('Hedef şubede teslim alma yetkiniz yok; transfer yolda olarak gönderilsin.');
+    if (dto.invoiced) await this.assertInvoiceable(tx, sb.id, tb.id);
+    const day = documentDay(dto.transferDate, sb.tz);
+    const lines = await this.prepare(tx, source, target, dto);
+    const name = await actorName(tx, access);
+    const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
+    const documentNo = await this.nextNo(tx, iso(day));
+    const t = await tx.stockTransfer.create({
+      data: {
+        accountId: access.accountId,
+        documentNo,
+        sourceBusinessId: source.businessId,
+        sourceBranchId: sb.id,
+        sourceWarehouseId: source.id,
+        targetBusinessId: target.businessId,
+        targetBranchId: tb.id,
+        targetWarehouseId: target.id,
+        transferDate: day,
+        note: dto.note?.trim() || null,
+        vatRate: dto.vatRate ?? 0,
+        totalAmount: lines.reduce((s, l) => s + l.lineTotal, 0),
+        sentById: access.userId,
+        sentByName: name,
+      },
     });
+    await this.writeLines(tx, access.accountId, t.id, lines);
+    await this.ledger.post(tx, actor, this.outMovements(t, lines, day), { allowNegative: !!dto.force });
+    if (receiveNow) {
+      await this.receiveIn(tx, actor, t, lines, day);
+      await tx.stockTransfer.update({ where: { id: t.id }, data: { status: 'RECEIVED', receivedAt: new Date(), receivedByName: name } });
+    }
+    await audit(tx, access, {
+      action: 'stock.transfer_sent',
+      entityType: 'STOCK_TRANSFER',
+      entityId: t.id,
+      meta: { documentNo, from: `${sb.name} / ${source.name}`, to: `${tb.name} / ${target.name}`, lineCount: lines.length, totalAmount: t.totalAmount, received: receiveNow },
+    });
+    if (dto.invoiced) await this.createInvoices(tx, access, t.id, name);
+    return { id: t.id, documentNo };
   }
 
   private async writeLines(tx: Tx, accountId: string, transferId: string, lines: Prepared[]) {
@@ -374,7 +379,14 @@ export class StockTransfersService {
       .map((n) => ({ warehouseId, productId: n.productId, type: 'TRANSFER_REVERSAL' as const, quantity: (n._sum.quantity ?? ZERO).neg(), businessDate: t.transferDate, sourceType: 'STOCK_TRANSFER', sourceId: t.id, note: `${t.documentNo}: ${note}` }));
   }
 
-  receive(access: Access, id: string) {
+  /**
+   * Teslim alma. Satır verilmezse gönderildiği gibi alınır. Satır satır
+   * sayılan ve hasarlı miktar verilirse hedefe yalnız sağlam gelen girer;
+   * eksik kısım kaynağa geri girer ya da yolda kayıp sayılır, fazla gelen
+   * kaynaktan ek çıkış olarak yazılır. Fark kaydı denetime ve fark raporuna
+   * düşer.
+   */
+  receive(access: Access, id: string, dto: ReceiveTransferDto = {}) {
     requireAny(access, ['STOCK_TRANSFER']);
     return this.db.run(access, async (tx) => {
       const t = await tx.stockTransfer.findUnique({ where: { id }, include: TRANSFER_INCLUDE });
@@ -383,7 +395,9 @@ export class StockTransfersService {
       if (t.status !== 'IN_TRANSIT') throw new ConflictException(t.status === 'RECEIVED' ? 'Transfer zaten teslim alındı.' : 'İptal edilen transfer teslim alınamaz.');
       const name = await actorName(tx, access);
       const day = documentDay(undefined, tb.tz);
+      const counted = countReceipt(t.lines, dto);
       const lines = this.preparedOf(t);
+      for (const [i, c] of counted.entries()) lines[i].targetQuantity = c.targetIn;
       // Başka işletmeye gönderimde hedef maliyet: transfer fiyatı, hedef kartın birimine çevrilmiş.
       if (t.targetBusinessId !== t.sourceBusinessId) {
         const units = await unitMap(tx);
@@ -393,9 +407,59 @@ export class StockTransfersService {
           lines[i].targetCost = l.baseCost ? roundCost(convertUnitPrice(l.baseCost, from, to)) : null;
         }
       }
-      await this.receiveIn(tx, { accountId: access.accountId, userId: access.userId, name }, t, lines, day.getTime() < t.transferDate.getTime() ? t.transferDate : day);
-      await tx.stockTransfer.update({ where: { id }, data: { status: 'RECEIVED', receivedAt: new Date(), receivedByName: name } });
-      await audit(tx, access, { action: 'stock.transfer_received', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, branchId: tb.id, lineCount: t.lines.length } });
+      const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
+      const receiveDay = day.getTime() < t.transferDate.getTime() ? t.transferDate : day;
+      const differs = counted.some((c) => c.differs);
+      const short = counted.some((c) => c.short.gt(0));
+      if (short && !dto.shortageAction) throw new BadRequestException('Eksik gelen ürün var: eksik miktarın kaynağa geri mi alınacağını yoksa yolda kayıp mı sayılacağını seçin.');
+      const shortageAction = short ? dto.shortageAction! : null;
+      // Sağlam gelen miktar hedefe girer (sıfır kalan satır yazılmaz).
+      await this.receiveIn(tx, actor, t, lines.filter((l) => !l.targetQuantity.isZero()), receiveDay);
+      // Kaynak düzeltmesi: eksik geri alınırsa kaynağa giriş, fazla gelense kaynaktan ek çıkış.
+      const fixes: MovementInput[] = [];
+      for (const [i, c] of counted.entries()) {
+        const l = t.lines[i];
+        const delta = (shortageAction === 'RETURN_TO_SOURCE' ? c.shortBase : ZERO).minus(c.overBase);
+        if (delta.isZero()) continue;
+        fixes.push({
+          warehouseId: t.sourceWarehouseId,
+          productId: l.productId,
+          type: 'TRANSFER_REVERSAL',
+          quantity: delta,
+          businessDate: receiveDay,
+          sourceType: 'STOCK_TRANSFER',
+          sourceId: t.id,
+          note: `${t.documentNo}: ${delta.gt(0) ? 'eksik teslim kaynağa geri alındı' : 'fazla teslim kaynaktan düşüldü'}`,
+        });
+      }
+      if (fixes.length) await this.ledger.post(tx, actor, fixes, { allowNegative: true });
+      for (const [i, c] of counted.entries()) {
+        if (!c.recorded) continue;
+        await tx.stockTransferLine.update({
+          where: { id: t.lines[i].id },
+          data: { receivedQuantity: c.received, damagedQuantity: c.damaged, differenceReason: c.differs ? c.reason : null, differenceNote: c.note },
+        });
+      }
+      await tx.stockTransfer.update({
+        where: { id },
+        data: { status: 'RECEIVED', receivedAt: new Date(), receivedByName: name, hasDifference: differs, shortageAction, receiveNote: dto.note?.trim() || null },
+      });
+      await audit(tx, access, { action: 'stock.transfer_received', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, branchId: tb.id, lineCount: t.lines.length, difference: differs } });
+      if (differs) {
+        await audit(tx, access, {
+          action: 'stock.transfer_difference',
+          entityType: 'STOCK_TRANSFER',
+          entityId: id,
+          meta: {
+            documentNo: t.documentNo,
+            shortageAction,
+            lines: counted
+              .map((c, i) => ({ c, l: t.lines[i] }))
+              .filter(({ c }) => c.differs)
+              .map(({ c, l }) => ({ product: l.product.name, sent: Number(l.quantity), received: Number(c.received), damaged: Number(c.damaged), reason: c.reason })),
+          },
+        });
+      }
       return this.detailIn(tx, access, id);
     });
   }
@@ -418,7 +482,9 @@ export class StockTransfersService {
         data: { status: 'CANCELLED', decidedAt: new Date(), decidedById: access.membershipId, decidedByName: name, decisionReason: `Transfer iptal edildi: ${reason}`.slice(0, 300) },
       });
       await tx.stockTransfer.update({ where: { id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledByName: name, cancelReason: reason } });
-      await audit(tx, access, { action: 'stock.transfer_cancelled', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, from: t.status, reason, invoicesCancelled: invoices.count } });
+      // Sevkiyat: bu transferle sevk edilen ürün talepleri yeniden sevk edilebilsin diye onaylı duruma döner.
+      const reopened = await tx.stockProductRequest.updateMany({ where: { transferId: id, status: 'SHIPPED' }, data: { status: 'APPROVED', transferId: null } });
+      await audit(tx, access, { action: 'stock.transfer_cancelled', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, from: t.status, reason, invoicesCancelled: invoices.count, requestsReopened: reopened.count } });
       return this.detailIn(tx, access, id);
     });
   }
@@ -555,6 +621,7 @@ export class StockTransfersService {
       targetWarehouseName: t.targetWarehouse.name,
       crossBusiness: t.sourceBusinessId !== t.targetBusinessId,
       invoiced: t.invoiced,
+      hasDifference: t.hasDifference,
       vatRate: t.vatRate,
       totalAmount: t.totalAmount,
       lineCount: t.lines.length,
@@ -660,11 +727,23 @@ export class StockTransfersService {
         discountBp: l.discountBp,
         lineTotal: l.lineTotal,
         baseCost: num(l.baseCost),
+        receivedQuantity: l.receivedQuantity === null ? null : Number(l.receivedQuantity),
+        damagedQuantity: l.damagedQuantity === null ? null : Number(l.damagedQuantity),
+        differenceReason: l.differenceReason,
+        differenceReasonLabel: l.differenceReason ? REASON_LABEL[l.differenceReason as keyof typeof REASON_LABEL] : null,
+        differenceNote: l.differenceNote,
+        lossAmount: t.status === 'RECEIVED' ? lossValue(l, t.shortageAction) : 0,
       })),
+      shortageAction: t.shortageAction,
+      shortageActionLabel: t.shortageAction ? SHORTAGE_LABEL[t.shortageAction as keyof typeof SHORTAGE_LABEL] : null,
+      receiveNote: t.receiveNote,
+      photos: await tx.stockTransferPhoto.findMany({ where: { transferId: id }, select: { id: true, lineId: true, createdByName: true, createdAt: true }, orderBy: { createdAt: 'asc' } }),
+      requests: await tx.stockProductRequest.findMany({ where: { transferId: id }, select: { id: true, documentNo: true }, orderBy: { documentNo: 'asc' } }),
       invoices: invoices.filter((i) => seen.has(i.branchId)),
       can: {
         edit: t.status === 'IN_TRANSIT' && !t.invoiced && coversSource,
         receive: t.status === 'IN_TRANSIT' && coversTarget,
+        addPhoto: t.status === 'RECEIVED' && coversTarget,
         cancel: t.status !== 'CANCELLED' && coversSource && (t.status !== 'RECEIVED' || coversTarget),
         invoice: t.status !== 'CANCELLED' && !t.invoiced && coversSource && t.sourceBranchId !== t.targetBranchId,
       },

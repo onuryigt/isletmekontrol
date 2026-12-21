@@ -4829,6 +4829,8 @@ model StockProduct {
   lastCostAt    DateTime?        @map("last_cost_at") @db.Date
   /// Parti (lot) ve son kullanma takibi: girişte parti sorulur, çıkışlar en yakın son kullanma tarihli partiden düşer.
   trackLots     Boolean          @default(false) @map("track_lots")
+  /// Kardo üstünlük turu (sevkiyat): şubeler bu kartı merkezden ya da depodan talep edebilir.
+  requestable   Boolean          @default(false)
   archivedAt    DateTime?        @map("archived_at")
   createdById   String?          @map("created_by_id") @db.Uuid
   createdByName String           @map("created_by_name")
@@ -6119,6 +6121,11 @@ model StockTransfer {
   cancelledAt       DateTime?           @map("cancelled_at")
   cancelledByName   String?             @map("cancelled_by_name")
   cancelReason      String?             @map("cancel_reason")
+  /// Sevkiyat: teslimde gönderilenden farklı miktar ya da hasar kaydedildi.
+  hasDifference     Boolean             @default(false) @map("has_difference")
+  /// Eksik gelen miktarın akıbeti: RETURN_TO_SOURCE (kaynağa geri girer) ya da WRITE_OFF (yolda kayıp).
+  shortageAction    String?             @map("shortage_action")
+  receiveNote       String?             @map("receive_note")
   createdAt         DateTime            @default(now()) @map("created_at")
   updatedAt         DateTime            @updatedAt @map("updated_at")
 
@@ -6155,6 +6162,13 @@ model StockTransferLine {
   /// Stok birimi başına kuruş (indirim sonrası).
   baseCost        Decimal? @map("base_cost") @db.Decimal(18, 6)
   sortOrder       Int      @default(0) @map("sort_order")
+  /// Sevkiyat: teslimde sayılan miktar (girilen birimle). Boşsa gönderilen kadar alındı.
+  receivedQuantity Decimal? @map("received_quantity") @db.Decimal(18, 4)
+  /// Gelenlerden hasarlı olan (girilen birimle); hedef stoğa girmez.
+  damagedQuantity  Decimal? @map("damaged_quantity") @db.Decimal(18, 4)
+  /// SHORT, OVER, DAMAGED, WRONG_ITEM, OTHER
+  differenceReason String?  @map("difference_reason")
+  differenceNote   String?  @map("difference_note")
   createdAt       DateTime @default(now()) @map("created_at")
 
   account       Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -10701,4 +10715,80 @@ model ProductionWorkOrderEvent {
   @@index([accountId])
   @@index([workOrderId, at])
   @@map("production_work_order_events")
+}
+
+// ---------------------------------------------------------------------------
+// Kardo üstünlük turu (sevkiyat): teslim farkı fotoğrafları ve şubeden ürün
+// talepleri. Tablolar ilişki alanı taşımaz; yabancı anahtarlar göçte yazılıdır.
+// ---------------------------------------------------------------------------
+
+/// Transfer teslim farkının fotoğrafı (satıra ya da transferin tamamına).
+model StockTransferPhoto {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  transferId    String   @map("transfer_id") @db.Uuid
+  lineId        String?  @map("line_id") @db.Uuid
+  photoKey      String   @map("photo_key")
+  photoMime     String   @map("photo_mime")
+  photoSize     Int      @map("photo_size")
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([transferId])
+  @@map("stock_transfer_photos")
+}
+
+/// Şubenin (talep eden depo) merkezden ya da başka depodan (tedarik deposu) ürün talebi.
+model StockProductRequest {
+  id                String    @id @default(uuid()) @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  documentNo        String    @map("document_no")
+  businessId        String    @map("business_id") @db.Uuid
+  branchId          String    @map("branch_id") @db.Uuid
+  warehouseId       String    @map("warehouse_id") @db.Uuid
+  supplyBusinessId  String    @map("supply_business_id") @db.Uuid
+  supplyBranchId    String    @map("supply_branch_id") @db.Uuid
+  supplyWarehouseId String    @map("supply_warehouse_id") @db.Uuid
+  /// PENDING, APPROVED, REJECTED, CANCELLED, SHIPPED
+  status            String    @default("PENDING")
+  neededDate        DateTime? @map("needed_date") @db.Date
+  note              String?
+  requestedById     String?   @map("requested_by_id") @db.Uuid
+  requestedByName   String    @map("requested_by_name")
+  decidedAt         DateTime? @map("decided_at")
+  decidedByName     String?   @map("decided_by_name")
+  decisionNote      String?   @map("decision_note")
+  transferId        String?   @map("transfer_id") @db.Uuid
+  mergedIntoId      String?   @map("merged_into_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  @@unique([accountId, id])
+  @@unique([accountId, documentNo], map: "stock_product_requests_document_no_key")
+  @@index([accountId])
+  @@index([branchId, createdAt])
+  @@index([supplyBranchId, status])
+  @@index([transferId])
+  @@map("stock_product_requests")
+}
+
+/// Talep satırı. Ürün, tedarik deposunun işletmesindeki karttır.
+model StockProductRequestLine {
+  id               String   @id @default(uuid()) @db.Uuid
+  accountId        String   @map("account_id") @db.Uuid
+  requestId        String   @map("request_id") @db.Uuid
+  productId        String   @map("product_id") @db.Uuid
+  unitId           String   @map("unit_id") @db.Uuid
+  quantity         Decimal  @db.Decimal(18, 4)
+  /// Onaylanan miktar (aynı birimle); onaydan önce boş.
+  approvedQuantity Decimal? @map("approved_quantity") @db.Decimal(18, 4)
+  note             String?
+  sortOrder        Int      @default(0) @map("sort_order")
+
+  @@index([accountId])
+  @@index([requestId])
+  @@index([productId])
+  @@map("stock_product_request_lines")
 }

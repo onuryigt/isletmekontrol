@@ -1,0 +1,296 @@
+/**
+ * Ürün talepleri: şubenin ya da deponun başka bir depodan ürün istemesi,
+ * tedarik eden tarafın onayı ya da reddi, talepleri birleştirme ve onaylı
+ * talepleri depo transferine dönüştürme (sevk). Miktarlar satırın birimiyle,
+ * mevcutlar tedarik deposunun stok birimiyle gelir.
+ */
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+
+import { useSession } from './session';
+import { stockQs, type UnitFamily } from './stock';
+import { STOCK2_INVALIDATE } from './stock2';
+
+export type RequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'SHIPPED' | 'RECEIVED';
+export type RequestRole = 'REQUESTER' | 'SUPPLIER' | 'BOTH';
+export type RequestDirection = 'IN' | 'OUT';
+
+export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = {
+  PENDING: 'Onay bekliyor',
+  APPROVED: 'Onaylandı',
+  SHIPPED: 'Sevk edildi',
+  RECEIVED: 'Teslim alındı',
+  REJECTED: 'Reddedildi',
+  CANCELLED: 'Geri çekildi',
+};
+
+/** Durum rengi (MUI renk adı). */
+export const REQUEST_STATUS_COLOR: Record<RequestStatus, 'warning' | 'info' | 'primary' | 'success' | 'default' | 'error'> = {
+  PENDING: 'warning',
+  APPROVED: 'info',
+  SHIPPED: 'primary',
+  RECEIVED: 'success',
+  REJECTED: 'error',
+  CANCELLED: 'default',
+};
+
+export interface RequestCan {
+  edit: boolean;
+  cancel: boolean;
+  approve: boolean;
+  reject: boolean;
+  revert: boolean;
+  ship: boolean;
+  merge: boolean;
+}
+
+export interface RequestTransferRef {
+  id: string;
+  documentNo: string;
+  status: string;
+  hasDifference: boolean;
+}
+
+export interface RequestView {
+  id: string;
+  documentNo: string;
+  status: RequestStatus;
+  statusLabel: string;
+  createdAt: string;
+  neededDate: string | null;
+  branchId: string;
+  branchName: string;
+  businessName: string;
+  warehouseId: string;
+  warehouseName: string;
+  supplyBranchId: string;
+  supplyBranchName: string;
+  supplyBusinessName: string;
+  supplyWarehouseId: string;
+  supplyWarehouseName: string;
+  crossBusiness: boolean;
+  note: string | null;
+  requestedByName: string;
+  decidedAt: string | null;
+  decidedByName: string | null;
+  decisionNote: string | null;
+  mergedIntoId: string | null;
+  transfer: RequestTransferRef | null;
+  lineCount: number;
+  role: RequestRole;
+  can: RequestCan;
+}
+
+export interface RequestList {
+  from: string;
+  to: string;
+  items: RequestView[];
+  total: { count: number; pending: number; approved: number; shipped: number };
+  canCreate: boolean;
+  canSupply: boolean;
+}
+
+export interface RequestLine {
+  id: string;
+  productId: string;
+  productName: string;
+  productCode: string;
+  unitId: string;
+  unit: string;
+  stockUnit: string;
+  quantity: number;
+  approvedQuantity: number | null;
+  /** Tedarik deposundaki mevcut, stok birimiyle. */
+  available: number;
+  note: string | null;
+}
+
+export interface RequestDetail extends RequestView {
+  merged: { id: string; documentNo: string }[];
+  lines: RequestLine[];
+}
+
+export interface RequestSource {
+  id: string;
+  name: string;
+  branchId: string;
+  branchName: string;
+  businessId: string;
+  businessName: string;
+  sameBranch: boolean;
+  crossBusiness: boolean;
+  requestableCount: number;
+}
+
+export interface CatalogProduct {
+  id: string;
+  name: string;
+  code: string;
+  categoryName: string;
+  barcodes: string[];
+  /** Varsayılan talep birimi. */
+  unitId: string;
+  stockUnitId: string;
+  stockUnit: string;
+  family: UnitFamily;
+  available: number;
+}
+
+export interface CatalogUnit {
+  id: string;
+  name: string;
+  abbreviation: string;
+  family: UnitFamily;
+}
+
+export interface RequestCatalog {
+  items: CatalogProduct[];
+  units: CatalogUnit[];
+}
+
+export interface ShipResult {
+  transfers: { transferId: string; transferNo: string; requests: { id: string; documentNo: string }[] }[];
+}
+
+export interface PendingDemand {
+  supplyWarehouseId: string;
+  supplyWarehouseName: string;
+  productId: string;
+  productName: string;
+  productCode: string;
+  unit: string;
+  quantity: number;
+  approved: number;
+  pending: number;
+  available: number;
+  shortage: number;
+  requestCount: number;
+  requestIds: string[];
+  branches: string[];
+  neededDate: string | null;
+}
+
+export interface PendingDemandList {
+  items: PendingDemand[];
+  total: { products: number; short: number; requests: number };
+}
+
+export interface RequestFilter {
+  from?: string;
+  to?: string;
+  businessId?: string;
+  branchId?: string;
+  direction?: string;
+  status?: string;
+  warehouseId?: string;
+  q?: string;
+}
+
+export interface DemandFilter {
+  supplyWarehouseId?: string;
+  businessId?: string;
+  branchId?: string;
+  includePending?: boolean;
+}
+
+export interface RequestLineInput {
+  productId: string;
+  quantity: number;
+  unitId: string;
+  note?: string;
+}
+
+export interface RequestCreateBody {
+  warehouseId: string;
+  supplyWarehouseId: string;
+  neededDate?: string;
+  note?: string;
+  lines: RequestLineInput[];
+}
+
+export interface RequestUpdateBody {
+  neededDate?: string;
+  note?: string;
+  lines: RequestLineInput[];
+}
+
+export interface ApproveBody {
+  lines?: { lineId: string; approvedQuantity: number }[];
+  note?: string;
+}
+
+export interface ShipBody {
+  ids: string[];
+  transferDate?: string;
+  note?: string;
+  force?: boolean;
+}
+
+/** Sayfayı açabilen izinler. */
+export const REQUEST_READERS = ['STOCK_VIEW', 'STOCK_TRANSFER', 'STOCK_REQUEST'] as const;
+
+export const REQUEST_PATH = '/panel/stok/urun-talepleri';
+
+/** Talepler transferi, stok bakiyesini ve birbirini etkiler. */
+export const REQUEST_INVALIDATE = [...STOCK2_INVALIDATE, 'stock-requests', 'stock-request', 'stock-request-demands', 'stock-request-catalog'];
+
+const BASE = '/stock/product-requests';
+
+export const requestPaths = {
+  list: (f: RequestFilter) => `${BASE}${stockQs(f)}`,
+  export: (f: RequestFilter) => `${BASE}/export${stockQs(f)}`,
+  detail: (id: string) => `${BASE}/${id}`,
+  sources: (warehouseId: string) => `${BASE}/sources${stockQs({ warehouseId })}`,
+  catalog: (supplyWarehouseId: string) => `${BASE}/catalog${stockQs({ supplyWarehouseId })}`,
+  demands: (f: DemandFilter) => `${BASE}/pending-demands${stockQs({ ...f, includePending: f.includePending === undefined ? undefined : String(f.includePending) })}`,
+  demandsExport: (f: DemandFilter) => `${BASE}/pending-demands/export${stockQs({ ...f, includePending: f.includePending === undefined ? undefined : String(f.includePending) })}`,
+};
+
+function useQ<T>(name: string, path: string, enabled = true, keep = false) {
+  const { api, accountId } = useSession();
+  return useQuery({
+    queryKey: [name, accountId, path],
+    queryFn: () => api.get<T>(path),
+    enabled: !!accountId && enabled,
+    placeholderData: keep ? keepPreviousData : undefined,
+  });
+}
+
+export const useProductRequests = (f: RequestFilter) => useQ<RequestList>('stock-requests', requestPaths.list(f), true, true);
+export const useProductRequest = (id: string | null) => useQ<RequestDetail>('stock-request', requestPaths.detail(id ?? ''), !!id);
+export const useRequestSources = (warehouseId: string) => useQ<{ items: RequestSource[] }>('stock-request-sources', requestPaths.sources(warehouseId), !!warehouseId);
+export const useRequestCatalog = (supplyWarehouseId: string) => useQ<RequestCatalog>('stock-request-catalog', requestPaths.catalog(supplyWarehouseId), !!supplyWarehouseId);
+export const usePendingDemands = (f: DemandFilter, enabled = true) => useQ<PendingDemandList>('stock-request-demands', requestPaths.demands(f), enabled, true);
+
+type Api = ReturnType<typeof useSession>['api'];
+
+/** Yazma çağrıları; `useAccountMutation` ile birlikte kullanılır. */
+export const requestApi = {
+  create: (api: Api, body: RequestCreateBody) => api.post<RequestDetail>(BASE, body),
+  update: (api: Api, id: string, body: RequestUpdateBody) => api.put<RequestDetail>(`${BASE}/${id}`, body),
+  approve: (api: Api, id: string, body: ApproveBody) => api.post<RequestDetail>(`${BASE}/${id}/approve`, body),
+  reject: (api: Api, id: string, reason: string) => api.post<RequestDetail>(`${BASE}/${id}/reject`, { reason }),
+  revert: (api: Api, id: string) => api.post<RequestDetail>(`${BASE}/${id}/revert`, {}),
+  cancel: (api: Api, id: string, note?: string) => api.post<RequestDetail>(`${BASE}/${id}/cancel`, note ? { note } : {}),
+  merge: (api: Api, ids: string[]) => api.post<RequestDetail>(`${BASE}/merge`, { ids }),
+  ship: (api: Api, body: ShipBody) => api.post<ShipResult>(`${BASE}/ship`, body),
+};
+
+/** Seçili taleplerden sevk edilebilenler (onaylı ve `can.ship`). */
+export function shippableIds(items: RequestView[], selected: ReadonlySet<string>): string[] {
+  return items.filter((r) => selected.has(r.id) && r.status === 'APPROVED' && r.can.ship).map((r) => r.id);
+}
+
+/**
+ * Seçili taleplerden birleştirilebilenler: onay bekleyen, `can.merge`, aynı
+ * talep eden depo ve aynı tedarik deposu. Uygun değilse nedeni döner.
+ */
+export function mergeable(items: RequestView[], selected: ReadonlySet<string>): { ids: string[]; reason: string | null } {
+  const picked = items.filter((r) => selected.has(r.id));
+  const ok = picked.filter((r) => r.status === 'PENDING' && r.can.merge);
+  if (ok.length < 2) return { ids: [], reason: 'Birleştirmek için en az iki onay bekleyen talep seçin.' };
+  const first = ok[0];
+  if (ok.some((r) => r.warehouseId !== first.warehouseId || r.supplyWarehouseId !== first.supplyWarehouseId)) {
+    return { ids: [], reason: 'Yalnız aynı depodan aynı tedarik deposuna açılmış talepler birleştirilebilir.' };
+  }
+  return { ids: ok.map((r) => r.id), reason: null };
+}
