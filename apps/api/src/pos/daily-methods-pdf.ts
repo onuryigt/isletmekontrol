@@ -1,0 +1,116 @@
+/**
+ * Günlük hesap tablosunun PDF çıktısı (denetim-b madde 22).
+ *
+ * Yatay A4: üstte dönem özeti (adisyon, satış, tahsilat, ödenmez, ortalama
+ * adisyon), ardından gün gün tablo. Ödeme yöntemleri sütun olur; sayfaya
+ * sığması için en büyük altı yöntem ayrı, kalanı "Diğer" sütununda toplanır
+ * (her yöntemin tutarı ve payı alttaki yöntem tablosunda eksiksiz durur).
+ * Alt satır dönem toplamıdır. Açık adisyon varsa uyarı yazılır: o adisyonlar
+ * kapanana kadar iş gününe girmez.
+ */
+import type { DailyMethod, ReportOut } from './payment-reports.service';
+import { fileSlug, PdfColumn, pdfDate, pdfMoney, PdfReport } from '../pdf/pdf';
+
+type Day = Record<string, unknown> & { methods?: Record<string, number> };
+
+/** Ayrı sütun olarak gösterilecek en çok yöntem sayısı (kalanı "Diğer"). */
+export const PDF_METHOD_COLUMNS = 6;
+
+const n = (v: unknown) => Number(v ?? 0);
+
+/** Yöntemleri sütunlara böler: ilk `max` tahsilat yöntemi ayrı, kalanı "Diğer". Ödenmez her zaman ayrıdır. */
+export function splitMethods(methods: DailyMethod[], max = PDF_METHOD_COLUMNS) {
+  const paid = methods.filter((m) => !m.unpaid);
+  const unpaid = methods.filter((m) => m.unpaid);
+  if (paid.length <= max) return { shown: [...paid, ...unpaid], other: [] as DailyMethod[] };
+  return { shown: [...paid.slice(0, max - 1), ...unpaid], other: paid.slice(max - 1) };
+}
+
+export function dailyMethodsPdfName(out: Pick<ReportOut, 'range'>, scopeLabel: string) {
+  const range = out.range ? `-${out.range.fromDay}_${out.range.toDay}` : '';
+  return `gunluk-hesap-${fileSlug(scopeLabel)}${range}.pdf`;
+}
+
+export async function dailyMethodsPdf(out: ReportOut, opts: { scopeLabel: string; timeZone: string; now: Date }): Promise<Buffer> {
+  const methods = (out.methods ?? []) as DailyMethod[];
+  const rows = out.rows as Day[];
+  const totals = (out.totals ?? {}) as Record<string, number>;
+  const { shown, other } = splitMethods(methods);
+  const otherKeys = new Set(other.map((m) => m.key));
+  const range = out.range;
+  const pdf = new PdfReport({
+    title: 'Günlük hesap',
+    subtitle: range ? (range.fromDay === range.toDay ? pdfDate(range.fromDay) : `${pdfDate(range.fromDay)} – ${pdfDate(range.toDay)}`) : undefined,
+    meta: [
+      ['Kapsam', opts.scopeLabel],
+      ['Gün', String(rows.length)],
+    ],
+    landscape: true,
+    footerNote: 'Kapanmış adisyonlar iş gününe göre; tutarlar KDV dahil, iadeler düşülmüş tahsilattır.',
+    generatedAt: opts.now,
+    timeZone: opts.timeZone,
+  });
+
+  const tickets = n(totals.ticketCount);
+  pdf.stats([
+    { label: 'Adisyon', value: String(tickets) },
+    { label: 'Satış', value: pdfMoney(n(totals.sales)) },
+    { label: 'Tahsilat', value: pdfMoney(n(totals.collected)) },
+    { label: 'Ortalama adisyon', value: tickets > 0 ? pdfMoney(Math.round(n(totals.sales) / tickets)) : '—' },
+    { label: 'KDV', value: pdfMoney(n(totals.tax)) },
+    { label: 'Ödenmez', value: pdfMoney(n(totals.unpaid)) },
+    { label: 'İade', value: pdfMoney(n(totals.refunded)) },
+    { label: 'İptal + atık', value: pdfMoney(n(totals.voided) + n(totals.waste)) },
+  ]);
+  const open = n(out.openTickets);
+  if (open > 0) pdf.paragraph(`Şu an ${open} açık adisyon var; kapanana kadar bu tabloya girmez.`, { muted: true });
+
+  const money = (k: string): PdfColumn<Day>['value'] => (r) => pdfMoney(n(r[k]));
+  const methodOf = (r: Day, key: string) => n(r.methods?.[key]);
+  const columns: PdfColumn<Day>[] = [
+    { header: 'İş günü', width: 1.5, value: (r) => pdfDate(String(r.businessDate), false) },
+    { header: 'Adisyon', width: 0.8, align: 'right', value: (r) => String(n(r.ticketCount)) },
+    { header: 'Satış', width: 1.3, align: 'right', value: money('sales') },
+    ...shown.map((m) => ({ header: m.name, width: 1.2, align: 'right' as const, value: (r: Day) => pdfMoney(methodOf(r, m.key)) })),
+    ...(other.length ? [{ header: 'Diğer', width: 1.1, align: 'right' as const, value: (r: Day) => pdfMoney([...otherKeys].reduce((a, k) => a + methodOf(r, k), 0)) }] : []),
+    { header: 'Tahsilat', width: 1.3, align: 'right', value: money('collected') },
+    { header: 'KDV', width: 1.1, align: 'right', value: money('tax') },
+    { header: 'İndirim', width: 1.1, align: 'right', value: money('discount') },
+    { header: 'İkram', width: 1.1, align: 'right', value: money('treat') },
+    { header: 'İade', width: 1.1, align: 'right', value: money('refunded') },
+    { header: 'İptal', width: 1.1, align: 'right', value: money('voided') },
+    { header: 'Atık', width: 1.1, align: 'right', value: money('waste') },
+  ];
+  const methodTotal = (m: DailyMethod) => pdfMoney(m.amount);
+  const totalsRow = [
+    'Toplam',
+    String(tickets),
+    pdfMoney(n(totals.sales)),
+    ...shown.map(methodTotal),
+    ...(other.length ? [pdfMoney(other.reduce((a, m) => a + m.amount, 0))] : []),
+    pdfMoney(n(totals.collected)),
+    pdfMoney(n(totals.tax)),
+    pdfMoney(n(totals.discount)),
+    pdfMoney(n(totals.treat)),
+    pdfMoney(n(totals.refunded)),
+    pdfMoney(n(totals.voided)),
+    pdfMoney(n(totals.waste)),
+  ];
+  pdf.heading('Günler');
+  pdf.table<Day>(columns, rows, { fontSize: 7.5, totals: totalsRow, empty: 'Bu dönemde kapanmış adisyon yok.' });
+
+  if (methods.length) {
+    pdf.heading('Ödeme yöntemleri');
+    pdf.table<DailyMethod>(
+      [
+        { header: 'Yöntem', width: 3, value: (m) => (m.unpaid ? `${m.name} (ödenmez)` : m.name) },
+        { header: 'İşlem', width: 1, align: 'right', value: (m) => String(m.count) },
+        { header: 'Tutar', width: 1.5, align: 'right', value: (m) => pdfMoney(m.amount) },
+        { header: 'Tahsilattaki pay', width: 1.5, align: 'right', value: (m) => (m.unpaid ? '—' : `%${m.share.toLocaleString('tr-TR')}`) },
+      ],
+      methods,
+      { fontSize: 8.5, tone: (m) => (m.unpaid ? 'muted' : null) },
+    );
+  }
+  return pdf.toBuffer();
+}
