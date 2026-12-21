@@ -36,7 +36,7 @@ interface Row {
 export function CommandPalette({ groups, access, recentScope }: { groups: ShellNavGroup[]; access: MyAccess | undefined; recentScope?: string }) {
   const ds = useDs();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search: locSearch } = useLocation();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
@@ -113,7 +113,7 @@ export function CommandPalette({ groups, access, recentScope }: { groups: ShellN
         }
       }
     }
-    const tour = pageTourFor(access, pathname, groups);
+    const tour = pageTourFor(access, pathname + locSearch, groups);
     const actions: Row[] = [
       ...(tour ? [{ id: 'a:tour', section: 'Eylemler', title: `Bu sayfanın turunu başlat: ${tour.title}`, icon: <TourIcon fontSize="small" />, run: () => { setOpen(false); startTour(tour.key); } }] : []),
       { id: 'a:guides', section: 'Eylemler', title: 'Rehberler', subtitle: 'Bütün turlar ve kurulum adımları', icon: <TourIcon fontSize="small" />, run: () => go('/panel/rehberler') },
@@ -123,7 +123,7 @@ export function CommandPalette({ groups, access, recentScope }: { groups: ShellN
     for (const a of actions) if (!term || searchPages([{ to: a.id, label: a.title, group: 'Eylemler', keywords: 'tur rehber yardım yenilik destek', setting: false }], term, 1).length) out.push(a);
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, pages, settings, records.data, debounced, pathname, access, open, recentScope, groups]);
+  }, [q, pages, settings, records.data, debounced, pathname, locSearch, access, open, recentScope, groups]);
 
   useEffect(() => {
     if (active >= rows.length) setActive(Math.max(0, rows.length - 1));
