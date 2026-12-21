@@ -14,6 +14,7 @@ import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile } from '../../../components/ui';
 import { fmtDate, fmtMoney, fmtSignedPct } from '../../../lib/format';
 import { type DailyRow, shiftDay, todayLocal, useFranchiseDaily } from '../../../lib/franchiseOffice';
+import { currentLocale, t } from '../../../i18n';
 
 function Alerts({ r }: { r: DailyRow }) {
   if (!r.alerts.length) return <>—</>;
@@ -37,57 +38,57 @@ export function FranchiseDailyPage() {
   return (
     <>
       <PageHeader
-        title="Franchise günlük raporu"
-        subtitle="Bütün şubelerin günlük özeti: net ciro, fiş, ortalama hesap, indirim, ikram, iptal ve iade; geçen haftanın aynı günüyle kıyas ve uyarılar."
+        title={t('Franchise günlük raporu')}
+        subtitle={t('Bütün şubelerin günlük özeti: net ciro, fiş, ortalama hesap, indirim, ikram, iptal ve iade; geçen haftanın aynı günüyle kıyas ve uyarılar.')}
         action={
           <Button component={RouterLink} to="/panel/raporlar/dosyalar" size="small">
-            E-postayla abone ol
+            {t('E-postayla abone ol')}
           </Button>
         }
       />
       <Stack spacing={2}>
-        <Stack direction="row" spacing={1} alignItems="center" role="group" aria-label="Süzgeçler">
-          <IconButton aria-label="Önceki gün" onClick={() => setDay(shiftDay(day, -1))}>
+        <Stack direction="row" spacing={1} alignItems="center" role="group" aria-label={t('Süzgeçler')}>
+          <IconButton aria-label={t('Önceki gün')} onClick={() => setDay(shiftDay(day, -1))}>
             <ChevronLeftIcon />
           </IconButton>
-          <TextField size="small" type="date" label="Gün" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-          <IconButton aria-label="Sonraki gün" disabled={day >= todayLocal()} onClick={() => setDay(shiftDay(day, 1))}>
+          <TextField size="small" type="date" label={t('Gün')} value={day} onChange={(e) => e.target.value && setDay(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          <IconButton aria-label={t('Sonraki gün')} disabled={day >= todayLocal()} onClick={() => setDay(shiftDay(day, 1))}>
             <ChevronRightIcon />
           </IconButton>
           <Button startIcon={<PrintIcon />} onClick={() => window.print()}>
-            Yazdır
+            {t('Yazdır')}
           </Button>
         </Stack>
         {r && (
           <Typography variant="body2" color="text.secondary">
-            {fmtDate(r.day)} · kıyas: {fmtDate(r.compareDay)} (geçen haftanın aynı günü)
+            {fmtDate(r.day)} · {t('kıyas: {gun} (geçen haftanın aynı günü)', { gun: fmtDate(r.compareDay) })}
           </Typography>
         )}
         {r && (
           <Grid container spacing={2}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Ağ net cirosu" value={fmtMoney(r.totals.net)} change={fmtSignedPct(r.totals.change)} trend={r.totals.change === null ? 'neutral' : r.totals.change >= 0 ? 'good' : 'bad'} note="geçen haftanın aynı gününe göre" />
+              <StatTile label={t('Ağ net cirosu')} value={fmtMoney(r.totals.net)} change={fmtSignedPct(r.totals.change)} trend={r.totals.change === null ? 'neutral' : r.totals.change >= 0 ? 'good' : 'bad'} note={t('geçen haftanın aynı gününe göre')} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Fiş" value={r.totals.receipts.toLocaleString('tr-TR')} note={`Ortalama ${fmtMoney(r.totals.avgBasket)}`} />
+              <StatTile label={t('Fiş')} value={r.totals.receipts.toLocaleString(currentLocale())} note={t('Ortalama {tutar}', { tutar: fmtMoney(r.totals.avgBasket) })} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Uyarılı şube" value={String(r.alertCount)} />
+              <StatTile label={t('Uyarılı şube')} value={String(r.alertCount)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label="Satışsız şube" value={String(r.silentCount)} />
+              <StatTile label={t('Satışsız şube')} value={String(r.silentCount)} />
             </Grid>
           </Grid>
         )}
-        {r && r.alertCount > 0 && <Alert severity="warning">{r.alertCount} şubede dikkat edilecek bir durum var: satış yok, ciro geçen haftanın %30'undan fazla altında ya da iptal oranı yüksek.</Alert>}
+        {r && r.alertCount > 0 && <Alert severity="warning">{t('{n} şubede dikkat edilecek bir durum var: satış yok, ciro geçen haftanın %30\'undan fazla altında ya da iptal oranı yüksek.', { n: r.alertCount })}</Alert>}
         <ResponsiveTable
-          label="Şube günlük özeti"
+          label={t('Şube günlük özeti')}
           rows={rows}
           rowKey={(x) => x.branchId}
           loading={q.isPending}
           error={q.error}
           onRetry={() => void q.refetch()}
-          empty={<EmptyState title="Şube yok" text="Rapor şubeli işletmelerde, satış raporu izniyle açılır." />}
+          empty={<EmptyState title={t('Şube yok')} text={t('Rapor şubeli işletmelerde, satış raporu izniyle açılır.')} />}
           card={(x) => ({
             title: `${x.rank}. ${x.branch}`,
             subtitle: x.business,
@@ -95,32 +96,32 @@ export function FranchiseDailyPage() {
             amountLabel: 'Net ciro',
             tone: x.alerts.length ? 'warning' : undefined,
             fields: [
-              { label: 'Fiş', value: String(x.receipts) },
-              { label: 'Ort. hesap', value: fmtMoney(x.avgBasket) },
-              { label: 'Geçen hafta', value: `${fmtMoney(x.prevNet)} (${fmtSignedPct(x.change)})` },
-              { label: 'İptal / iade', value: `${x.cancelledCount} / ${x.returnCount}` },
-              { label: 'Ağ payı', value: `%${x.share.toLocaleString('tr-TR')}` },
-              x.alerts.length ? { label: 'Uyarı', value: <Alerts r={x} /> } : null,
+              { label: t('Fiş'), value: String(x.receipts) },
+              { label: t('Ort. hesap'), value: fmtMoney(x.avgBasket) },
+              { label: t('Geçen hafta'), value: `${fmtMoney(x.prevNet)} (${fmtSignedPct(x.change)})` },
+              { label: t('İptal / iade'), value: `${x.cancelledCount} / ${x.returnCount}` },
+              { label: t('Ağ payı'), value: `%${x.share.toLocaleString(currentLocale())}` },
+              x.alerts.length ? { label: t('Uyarı'), value: <Alerts r={x} /> } : null,
             ],
           })}
         >
           <TableContainer component={Card}>
-            <Table size="small" aria-label="Şube günlük özeti">
+            <Table size="small" aria-label={t('Şube günlük özeti')}>
               <TableHead>
                 <TableRow>
                   <TableCell>#</TableCell>
-                  <TableCell>Şube</TableCell>
-                  <TableCell align="right">Net ciro</TableCell>
-                  <TableCell align="right">Pay</TableCell>
-                  <TableCell align="right">Fiş</TableCell>
-                  <TableCell align="right">Ort. hesap</TableCell>
-                  <TableCell align="right">İndirim</TableCell>
-                  <TableCell align="right">İkram</TableCell>
-                  <TableCell align="right">İptal</TableCell>
-                  <TableCell align="right">İade</TableCell>
-                  <TableCell align="right">Geçen hafta</TableCell>
-                  <TableCell align="right">Değişim</TableCell>
-                  <TableCell>Uyarı</TableCell>
+                  <TableCell>{t('Şube')}</TableCell>
+                  <TableCell align="right">{t('Net ciro')}</TableCell>
+                  <TableCell align="right">{t('Pay')}</TableCell>
+                  <TableCell align="right">{t('Fiş')}</TableCell>
+                  <TableCell align="right">{t('Ort. hesap')}</TableCell>
+                  <TableCell align="right">{t('İndirim')}</TableCell>
+                  <TableCell align="right">{t('İkram')}</TableCell>
+                  <TableCell align="right">{t('İptal')}</TableCell>
+                  <TableCell align="right">{t('İade')}</TableCell>
+                  <TableCell align="right">{t('Geçen hafta')}</TableCell>
+                  <TableCell align="right">{t('Değişim')}</TableCell>
+                  <TableCell>{t('Uyarı')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -134,7 +135,7 @@ export function FranchiseDailyPage() {
                       </Typography>
                     </TableCell>
                     <TableCell align="right">{fmtMoney(x.net)}</TableCell>
-                    <TableCell align="right">%{x.share.toLocaleString('tr-TR')}</TableCell>
+                    <TableCell align="right">%{x.share.toLocaleString(currentLocale())}</TableCell>
                     <TableCell align="right">{x.receipts}</TableCell>
                     <TableCell align="right">{fmtMoney(x.avgBasket)}</TableCell>
                     <TableCell align="right">{fmtMoney(x.discount)}</TableCell>
@@ -156,7 +157,7 @@ export function FranchiseDailyPage() {
                 {r && rows.length > 1 && (
                   <TableRow>
                     <TableCell />
-                    <TableCell sx={{ fontWeight: 700 }}>Toplam</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>{t('Toplam')}</TableCell>
                     <TableCell align="right" sx={{ fontWeight: 700 }}>
                       {fmtMoney(r.totals.net)}
                     </TableCell>

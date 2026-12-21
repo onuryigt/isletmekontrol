@@ -36,8 +36,9 @@ import { useDs } from '../../../design/ds';
 import { useAccountMutation } from '../../../lib/queries';
 import { type ReportGroup, REPORTS_PATH, SALES_REPORT_INVALIDATE, useGroupProducts, useReportGroups } from '../../../lib/salesReports';
 import { useDebounced } from '../../../lib/useDebounced';
+import { t, tx } from '../../../i18n';
 
-const types = { PRODUCT: 'Ürün sayısı', OPTION: 'Opsiyon sayısı', BOTH: 'Her ikisi' } as const;
+const types = { PRODUCT: tx('Ürün sayısı'), OPTION: tx('Opsiyon sayısı'), BOTH: tx('Her ikisi') } as const;
 interface Draft {
   reportType: keyof typeof types;
   id: string | null;
@@ -62,20 +63,20 @@ function GroupDialog({ initial, onClose }: { initial: Draft; onClose(): void }) 
   }, SALES_REPORT_INVALIDATE);
   const picked = new Set(draft.items.map((i) => i.key));
   const toggle = (p: { key: string; name: string }) => setDraft((d) => ({ ...d, items: picked.has(p.key) ? d.items.filter((i) => i.key !== p.key) : [...d.items, { key: p.key, name: p.name }] }));
-  const nameError = draft.name.trim() ? null : 'Grup adı yazın.';
+  const nameError = draft.name.trim() ? null : t('Grup adı yazın.');
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{draft.id ? 'Rapor grubunu düzenle' : 'Yeni rapor grubu'}</DialogTitle>
+      <DialogTitle>{draft.id ? t('Rapor grubunu düzenle') : 'Yeni rapor grubu'}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
-          <TextField label="Grup adı" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} required autoFocus slotProps={{ htmlInput: { maxLength: 80 } }} />
-          <TextField select label="Rapor türü" value={draft.reportType} onChange={e => setDraft({ ...draft, reportType: e.target.value as Draft['reportType'] })}>
-            {Object.entries(types).map(([key, label]) => <MenuItem key={key} value={key}>{label}</MenuItem>)}
+          <TextField label={t('Grup adı')} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} required autoFocus slotProps={{ htmlInput: { maxLength: 80 } }} />
+          <TextField select label={t('Rapor türü')} value={draft.reportType} onChange={e => setDraft({ ...draft, reportType: e.target.value as Draft['reportType'] })}>
+            {Object.entries(types).map(([key, label]) => <MenuItem key={key} value={key}>{t(label)}</MenuItem>)}
           </TextField>
-          <TextField label="Muhasebe grup kodu" value={draft.accountingCode} onChange={(e) => setDraft({ ...draft, accountingCode: e.target.value })} helperText="İsteğe bağlı. Ör. 600.01" slotProps={{ htmlInput: { maxLength: 40 } }} />
-          <TextField label="Açıklama" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
+          <TextField label={t('Muhasebe grup kodu')} value={draft.accountingCode} onChange={(e) => setDraft({ ...draft, accountingCode: e.target.value })} helperText={t('İsteğe bağlı. Ör. 600.01')} slotProps={{ htmlInput: { maxLength: 40 } }} />
+          <TextField label={t('Açıklama')} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
           <Box>
-            <Typography sx={{ fontWeight: 600, fontSize: 14, mb: 1 }}>Gruptaki ürünler ({draft.items.length})</Typography>
+            <Typography sx={{ fontWeight: 600, fontSize: 14, mb: 1 }}>{t('Gruptaki ürünler (')}{draft.items.length})</Typography>
             {draft.items.length > 0 && (
               <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mb: 1.5 }}>
                 {draft.items.map((i) => (
@@ -83,10 +84,10 @@ function GroupDialog({ initial, onClose }: { initial: Draft; onClose(): void }) 
                 ))}
               </Stack>
             )}
-            <TextField size="small" fullWidth label="Ürün ara" value={q} onChange={(e) => setQ(e.target.value)} helperText="Son 180 günde satışı olan ürünler listelenir." />
-            <Box sx={{ mt: 1, maxHeight: 220, overflowY: 'auto', border: `1px solid ${ds.line}`, borderRadius: 2, px: 1.5 }} role="group" aria-label="Ürünler">
-              {products.isLoading && <Typography sx={{ py: 1.5, color: 'text.secondary' }}>Yükleniyor</Typography>}
-              {products.data?.length === 0 && <Typography sx={{ py: 1.5, color: 'text.secondary' }}>Bu aramaya uyan ürün yok.</Typography>}
+            <TextField size="small" fullWidth label={t('Ürün ara')} value={q} onChange={(e) => setQ(e.target.value)} helperText={t('Son 180 günde satışı olan ürünler listelenir.')} />
+            <Box sx={{ mt: 1, maxHeight: 220, overflowY: 'auto', border: `1px solid ${ds.line}`, borderRadius: 2, px: 1.5 }} role="group" aria-label={t('Ürünler')}>
+              {products.isLoading && <Typography sx={{ py: 1.5, color: 'text.secondary' }}>{t('Yükleniyor')}</Typography>}
+              {products.data?.length === 0 && <Typography sx={{ py: 1.5, color: 'text.secondary' }}>{t('Bu aramaya uyan ürün yok.')}</Typography>}
               {(products.data ?? []).map((p) => (
                 <FormControlLabel
                   key={p.key}
@@ -111,9 +112,9 @@ function GroupDialog({ initial, onClose }: { initial: Draft; onClose(): void }) 
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={!!nameError || save.isPending} onClick={() => save.mutate(draft, { onSuccess: onClose })}>
-          Kaydet
+          {t('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -135,50 +136,50 @@ export function ReportGroupsPage() {
   return (
     <Box>
       <Button component={RouterLink} to={REPORTS_PATH} size="small" startIcon={<ArrowBackIcon />} sx={{ mb: 0.5, ml: -0.5 }}>
-        Satış raporları
+        {t('Satış raporları')}
       </Button>
       <PageHeader
-        title="Ürün rapor grupları"
-        subtitle="Ürünleri kendi başlıklarınız altında toplayın (ör. sıcak içecekler, kampanya ürünleri) ve muhasebe grup kodu verin. Satış sayıları, zaman kırılımı ve personel satış tablosunda süzgeç ve gruplama olarak kullanılır."
+        title={t('Ürün rapor grupları')}
+        subtitle={t('Ürünleri kendi başlıklarınız altında toplayın (ör. sıcak içecekler, kampanya ürünleri) ve muhasebe grup kodu verin. Satış sayıları, zaman kırılımı ve personel satış tablosunda süzgeç ve gruplama olarak kullanılır.')}
         action={
           canManage ? (
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => setDraft(emptyDraft())}>
-              Yeni grup
+              {t('Yeni grup')}
             </Button>
           ) : undefined
         }
       />
       <details>
-        <summary>Rapor grubu rehberi</summary>
-        <Typography variant="body2">Satış kategorisi kasadaki yerleşimi belirler. Bir rapor grubuna farklı kategorilerden ürünler ekleyebilirsiniz. Rapor türünde ürünleri, opsiyonları veya ikisini birlikte izleme tercihinizi belirtin.</Typography>
+        <summary>{t('Rapor grubu rehberi')}</summary>
+        <Typography variant="body2">{t('Satış kategorisi kasadaki yerleşimi belirler. Bir rapor grubuna farklı kategorilerden ürünler ekleyebilirsiniz. Rapor türünde ürünleri, opsiyonları veya ikisini birlikte izleme tercihinizi belirtin.')}</Typography>
       </details>
       <Tabs value={archived ? 1 : 0} onChange={(_, value) => setArchived(value === 1)} sx={{ mb: 2 }}>
-        <Tab label="Aktif" />
-        <Tab label="Arşiv" />
+        <Tab label={t('Aktif')} />
+        <Tab label={t('Arşiv')} />
       </Tabs>
       {list.isLoading && <Loading />}
       <ErrorAlert error={list.error ?? restore.error} onRetry={list.error ? () => void list.refetch() : undefined} />
       {list.data && !canManage && (
         <Typography color="text.secondary" sx={{ mb: 2 }}>
-          Rapor grupları hesap genelindedir; düzenlemek için satış yönetimi yetkisinin hesap kapsamında olması gerekir.
+          {t('Rapor grupları hesap genelindedir; düzenlemek için satış yönetimi yetkisinin hesap kapsamında olması gerekir.')}
         </Typography>
       )}
       {list.data && groups.length === 0 && (
         <EmptyState
-          title={archived ? 'Arşivde grup yok' : 'Henüz rapor grubu yok'}
-          text={archived ? 'Arşivlediğiniz gruplar burada durur ve geri alınabilir.' : 'İlk grubunuzu kurun; ürün raporlarını o gruba göre süzebilir ve toplayabilirsiniz.'}
-          action={!archived && canManage ? <Button variant="contained" onClick={() => setDraft(emptyDraft())}>Yeni grup</Button> : undefined}
+          title={archived ? t('Arşivde grup yok') : t('Henüz rapor grubu yok')}
+          text={archived ? t('Arşivlediğiniz gruplar burada durur ve geri alınabilir.') : t('İlk grubunuzu kurun; ürün raporlarını o gruba göre süzebilir ve toplayabilirsiniz.')}
+          action={!archived && canManage ? <Button variant="contained" onClick={() => setDraft(emptyDraft())}>{t('Yeni grup')}</Button> : undefined}
         />
       )}
       {groups.length > 0 && (
         <TableContainer sx={{ border: `1px solid ${ds.line}`, borderRadius: 2, bgcolor: 'background.paper' }}>
-          <Table size="small" aria-label="Rapor grupları">
+          <Table size="small" aria-label={t('Rapor grupları')}>
             <TableHead>
               <TableRow>
-                <TableCell sortDirection={desc ? 'desc' : 'asc'}><Button onClick={() => setDesc(!desc)}>Ada göre {desc ? '↓' : '↑'}</Button></TableCell>
-                <TableCell>Muhasebe kodu</TableCell>
-                <TableCell>Ürünler</TableCell>
-                <TableCell align="right">İşlem</TableCell>
+                <TableCell sortDirection={desc ? 'desc' : 'asc'}><Button onClick={() => setDesc(!desc)}>{t('Ada göre')}{' '}{desc ? '↓' : '↑'}</Button></TableCell>
+                <TableCell>{t('Muhasebe kodu')}</TableCell>
+                <TableCell>{t('Ürünler')}</TableCell>
+                <TableCell align="right">{t('İşlem')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -186,42 +187,42 @@ export function ReportGroupsPage() {
                 <TableRow key={g.id}>
                   <TableCell>
                     <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{g.name}</Typography>
-                    <Chip size="small" label={types[g.reportType ?? 'PRODUCT']} />
+                    <Chip size="small" label={t(types[g.reportType ?? 'PRODUCT'])} />
                     {g.description && <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>{g.description}</Typography>}
                   </TableCell>
                   <TableCell>{g.accountingCode ?? '–'}</TableCell>
                   <TableCell sx={{ maxWidth: 420 }}>
                     {g.items.length === 0 ? (
-                      <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>Ürün eklenmemiş</Typography>
+                      <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>{t('Ürün eklenmemiş')}</Typography>
                     ) : (
                       <Typography sx={{ fontSize: 13 }}>
                         {g.items.slice(0, 6).map((i) => i.name).join(', ')}
-                        {g.items.length > 6 ? ` ve ${g.items.length - 6} ürün daha` : ''}
+                        {g.items.length > 6 ? ' ' + t('ve {n} ürün daha', { n: g.items.length - 6 }) : ''}
                       </Typography>
                     )}
                   </TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     {!archived && g.reportType !== 'OPTION' && (
                       <Button size="small" component={RouterLink} to={`${REPORTS_PATH}/sell-counts?groupId=${g.id}`}>
-                        Raporu aç
+                        {t('Raporu aç')}
                       </Button>
                     )}
                     {!archived && (g.reportType === 'OPTION' || g.reportType === 'BOTH') && (
-                      <Button size="small" component={RouterLink} to={`${REPORTS_PATH}/product-options?groupId=${g.id}`}>Opsiyonları aç</Button>
+                      <Button size="small" component={RouterLink} to={`${REPORTS_PATH}/product-options?groupId=${g.id}`}>{t('Opsiyonları aç')}</Button>
                     )}
                     {canManage && !archived && (
                       <>
                         <Button size="small" onClick={() => setDraft(draftOf(g))}>
-                          Düzenle
+                          {t('Düzenle')}
                         </Button>
                         <Button size="small" color="inherit" onClick={() => setToArchive(g)}>
-                          Arşivle
+                          {t('Arşivle')}
                         </Button>
                       </>
                     )}
                     {canManage && archived && (
                       <Button size="small" disabled={restore.isPending} onClick={() => restore.mutate(g.id)}>
-                        Geri al
+                        {t('Geri al')}
                       </Button>
                     )}
                   </TableCell>
@@ -234,9 +235,9 @@ export function ReportGroupsPage() {
       {draft && <GroupDialog initial={draft} onClose={() => setDraft(null)} />}
       <ConfirmDialog
         open={!!toArchive}
-        title="Grup arşivlensin mi?"
-        text={toArchive ? `"${toArchive.name}" raporlarda süzgeç ve gruplama olarak görünmez. Arşiv sekmesinden geri alabilirsiniz.` : ''}
-        confirmLabel="Arşivle"
+        title={t('Grup arşivlensin mi?')}
+        text={toArchive ? t('"{name}" raporlarda süzgeç ve gruplama olarak görünmez. Arşiv sekmesinden geri alabilirsiniz.', { name: toArchive.name }) : ''}
+        confirmLabel={t('Arşivle')}
         busy={archive.isPending}
         error={archive.error}
         onConfirm={() => toArchive && archive.mutate(toArchive.id, { onSuccess: () => setToArchive(null) })}

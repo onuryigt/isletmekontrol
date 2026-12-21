@@ -45,12 +45,13 @@ import {
 import { activePreset, presetRange, RANGE_PRESETS } from '../reportInsights';
 import { useUrlFilters, validDay, validId } from '../taskPages';
 import { StaffLedgerList } from './StaffLedger';
+import { t, tx } from '../../../i18n';
 
 type View = 'kayitlar' | 'bakiyeler' | 'silinenler';
 const VIEWS: { value: View; label: string }[] = [
-  { value: 'kayitlar', label: 'Kayıtlar' },
-  { value: 'bakiyeler', label: 'Kişi bakiyeleri' },
-  { value: 'silinenler', label: 'Silinenler' },
+  { value: 'kayitlar', label: tx('Kayıtlar') },
+  { value: 'bakiyeler', label: tx('Kişi bakiyeleri') },
+  { value: 'silinenler', label: tx('Silinenler') },
 ];
 
 const pick = <T extends string>(v: string | null, allowed: readonly T[]): T | undefined => (v && (allowed as readonly string[]).includes(v) ? (v as T) : undefined);
@@ -63,25 +64,25 @@ function Balances({ to, businessId, onPerson }: { to?: string; businessId?: stri
     <>
       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }} spacing={2}>
         <Typography variant="body2" color="text.secondary">
-          {to ? `${fmtDate(to)} gününe kadarki kayıtlar.` : 'Bütün kayıtlar.'} Kalan = hak ediş − ödeme.
+          {to ? t('{fmtDate} gününe kadarki kayıtlar.', { fmtDate: fmtDate(to) }) : t('Bütün kayıtlar.')}{' '}{t('Kalan = hak ediş − ödeme.')}
         </Typography>
-        <FormControlLabel control={<Checkbox checked={includeLeft} onChange={(e) => setIncludeLeft(e.target.checked)} />} label="Ayrılanları da göster" />
+        <FormControlLabel control={<Checkbox checked={includeLeft} onChange={(e) => setIncludeLeft(e.target.checked)} />} label={t('Ayrılanları da göster')} />
       </Stack>
       {balances.isPending && <Loading />}
       <ErrorAlert error={balances.error} />
       {data &&
         (data.rows.length === 0 ? (
-          <EmptyState title="Kişi yok" text="Yetki alanınızda bu süzgece uyan kişi bulunmuyor." />
+          <EmptyState title={t('Kişi yok')} text={t('Yetki alanınızda bu süzgece uyan kişi bulunmuyor.')} />
         ) : (
           <TableContainer component={Card}>
-            <Table size="small" aria-label="Kişi bakiyeleri">
+            <Table size="small" aria-label={t('Kişi bakiyeleri')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Kişi</TableCell>
-                  <TableCell align="right">Hak ediş</TableCell>
-                  <TableCell align="right">Ödeme</TableCell>
-                  <TableCell align="right">Kalan</TableCell>
-                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>Son ödeme</TableCell>
+                  <TableCell>{t('Kişi')}</TableCell>
+                  <TableCell align="right">{t('Hak ediş')}</TableCell>
+                  <TableCell align="right">{t('Ödeme')}</TableCell>
+                  <TableCell align="right">{t('Kalan')}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{t('Son ödeme')}</TableCell>
                   <TableCell />
                 </TableRow>
               </TableHead>
@@ -93,7 +94,7 @@ function Balances({ to, businessId, onPerson }: { to?: string; businessId?: stri
                       {r.left && (
                         <Typography variant="caption" color="text.secondary" component="span">
                           {' '}
-                          (ayrıldı)
+                          {t('(ayrıldı)')}
                         </Typography>
                       )}
                     </TableCell>
@@ -104,18 +105,18 @@ function Balances({ to, businessId, onPerson }: { to?: string; businessId?: stri
                       {fmtMoney(r.paid)}
                     </TableCell>
                     <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600, color: r.balance < 0 ? 'warning.main' : undefined }}>
-                      {r.balance < 0 ? `${fmtMoney(-r.balance)} fazla ödendi` : fmtMoney(r.balance)}
+                      {r.balance < 0 ? t('{fmtMoney} fazla ödendi', { fmtMoney: fmtMoney(-r.balance) }) : fmtMoney(r.balance)}
                     </TableCell>
                     <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>{r.lastPaymentDate ? fmtDate(r.lastPaymentDate) : '–'}</TableCell>
                     <TableCell align="right">
-                      <Button size="small" onClick={() => onPerson(r.membershipId)} aria-label={`${r.personName} kayıtlarını aç`}>
-                        Kayıtlar
+                      <Button size="small" onClick={() => onPerson(r.membershipId)} aria-label={t('{personName} kayıtlarını aç', { personName: r.personName })}>
+                        {t('Kayıtlar')}
                       </Button>
                     </TableCell>
                   </TableRow>
                 ))}
                 <TableRow>
-                  <TableCell sx={{ fontWeight: 600 }}>Toplam</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>{t('Toplam')}</TableCell>
                   <TableCell align="right" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
                     {fmtMoney(data.totals.accrued)}
                   </TableCell>
@@ -168,34 +169,34 @@ export function StaffPaymentsPage() {
   return (
     <>
       <PageHeader
-        title="Personel ödemeleri"
-        subtitle="Kişilere yazılan hak edişler (maaş, prim, BES, fazla mesai, yol) ve yapılan ödemeler. Kalan, işletmenin kişiye borcudur."
+        title={t('Personel ödemeleri')}
+        subtitle={t('Kişilere yazılan hak edişler (maaş, prim, BES, fazla mesai, yol) ve yapılan ödemeler. Kalan, işletmenin kişiye borcudur.')}
         action={
           <Button component={RouterLink} to={ESTIMATE_PATH} variant="outlined">
-            Tahmini maaş
+            {t('Tahmini maaş')}
           </Button>
         }
       />
-      <Tabs value={view} onChange={(_, v: View) => patch({ gorunum: v === 'kayitlar' ? null : v })} sx={{ mb: 2 }} aria-label="Görünüm">
+      <Tabs value={view} onChange={(_, v: View) => patch({ gorunum: v === 'kayitlar' ? null : v })} sx={{ mb: 2 }} aria-label={t('Görünüm')}>
         {VIEWS.map((v) => (
-          <Tab key={v.value} value={v.value} label={v.label} />
+          <Tab key={v.value} value={v.value} label={t(v.label)} />
         ))}
       </Tabs>
 
-      <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap role="group" aria-label="Hazır aralıklar">
-        <Chip label="Bütün kayıtlar" clickable color={!from && !to ? 'primary' : 'default'} variant={!from && !to ? 'filled' : 'outlined'} onClick={() => patch({ from: null, to: null })} />
+      <Stack direction="row" spacing={1} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap role="group" aria-label={t('Hazır aralıklar')}>
+        <Chip label={t('Bütün kayıtlar')} clickable color={!from && !to ? 'primary' : 'default'} variant={!from && !to ? 'filled' : 'outlined'} onClick={() => patch({ from: null, to: null })} />
         {RANGE_PRESETS.map((p) => (
-          <Chip key={p.value} label={p.label} clickable color={preset === p.value ? 'primary' : 'default'} variant={preset === p.value ? 'filled' : 'outlined'} onClick={() => patch(presetRange(p.value))} />
+          <Chip key={p.value} label={t(p.label)} clickable color={preset === p.value ? 'primary' : 'default'} variant={preset === p.value ? 'filled' : 'outlined'} onClick={() => patch(presetRange(p.value))} />
         ))}
       </Stack>
-      <Stack direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap role="group" aria-label="Süzgeçler">
+      <Stack direction="row" spacing={1.5} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap role="group" aria-label={t('Süzgeçler')}>
         {view !== 'bakiyeler' && (
-          <TextField size="small" label="Başlangıç" type="date" value={from} onChange={(e) => patch({ from: validDay(e.target.value) || null })} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField size="small" label={t('Başlangıç')} type="date" value={from} onChange={(e) => patch({ from: validDay(e.target.value) || null })} slotProps={{ inputLabel: { shrink: true } }} />
         )}
-        <TextField size="small" label={view === 'bakiyeler' ? 'Bu güne kadar' : 'Bitiş'} type="date" value={to} onChange={(e) => patch({ to: validDay(e.target.value) || null })} slotProps={{ inputLabel: { shrink: true } }} />
+        <TextField size="small" label={view === 'bakiyeler' ? t('Bu güne kadar') : t('Bitiş')} type="date" value={to} onChange={(e) => patch({ to: validDay(e.target.value) || null })} slotProps={{ inputLabel: { shrink: true } }} />
         {(businesses.data?.length ?? 0) > 1 && (
-          <TextField select size="small" label="İşletme" value={businessId} onChange={(e) => patch({ isletme: e.target.value || null })} sx={{ minWidth: 180 }}>
-            <MenuItem value="">Bütün işletmeler</MenuItem>
+          <TextField select size="small" label={t('İşletme')} value={businessId} onChange={(e) => patch({ isletme: e.target.value || null })} sx={{ minWidth: 180 }}>
+            <MenuItem value="">{t('Bütün işletmeler')}</MenuItem>
             {(businesses.data ?? []).map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
@@ -205,43 +206,43 @@ export function StaffPaymentsPage() {
         )}
         {view !== 'bakiyeler' && (
           <>
-            <TextField select size="small" label="Kişi" value={person ? person.membershipId : ''} onChange={(e) => patch({ kisi: e.target.value || null })} sx={{ minWidth: 200 }}>
-              <MenuItem value="">Bütün kişiler</MenuItem>
+            <TextField select size="small" label={t('Kişi')} value={person ? person.membershipId : ''} onChange={(e) => patch({ kisi: e.target.value || null })} sx={{ minWidth: 200 }}>
+              <MenuItem value="">{t('Bütün kişiler')}</MenuItem>
               {people.map((p) => (
                 <MenuItem key={p.membershipId} value={p.membershipId}>
                   {p.personName}
-                  {p.left ? ' (ayrıldı)' : ''}
+                  {p.left ? t(' (ayrıldı)') : ''}
                 </MenuItem>
               ))}
             </TextField>
-            <TextField select size="small" label="Tür" value={filter.kind ?? ''} onChange={(e) => patch({ tur: e.target.value || null })} sx={{ minWidth: 140 }}>
-              <MenuItem value="">Hak ediş ve ödeme</MenuItem>
+            <TextField select size="small" label={t('Tür')} value={filter.kind ?? ''} onChange={(e) => patch({ tur: e.target.value || null })} sx={{ minWidth: 140 }}>
+              <MenuItem value="">{t('Hak ediş ve ödeme')}</MenuItem>
               {(['ACCRUAL', 'PAYMENT'] as const).map((k) => (
                 <MenuItem key={k} value={k}>
-                  {KIND_LABEL[k]}
+                  {t(KIND_LABEL[k])}
                 </MenuItem>
               ))}
             </TextField>
-            <TextField select size="small" label="Kalem" value={filter.category ?? ''} onChange={(e) => patch({ kalem: e.target.value || null })} sx={{ minWidth: 150 }}>
-              <MenuItem value="">Bütün kalemler</MenuItem>
+            <TextField select size="small" label={t('Kalem')} value={filter.category ?? ''} onChange={(e) => patch({ kalem: e.target.value || null })} sx={{ minWidth: 150 }}>
+              <MenuItem value="">{t('Bütün kalemler')}</MenuItem>
               {CATEGORIES.map((c) => (
                 <MenuItem key={c} value={c}>
-                  {CATEGORY_LABEL[c]}
+                  {t(CATEGORY_LABEL[c])}
                 </MenuItem>
               ))}
             </TextField>
-            <TextField select size="small" label="Ödeme şekli" value={filter.method ?? ''} onChange={(e) => patch({ sekil: e.target.value || null })} sx={{ minWidth: 150 }}>
-              <MenuItem value="">Bütün şekiller</MenuItem>
+            <TextField select size="small" label={t('Ödeme şekli')} value={filter.method ?? ''} onChange={(e) => patch({ sekil: e.target.value || null })} sx={{ minWidth: 150 }}>
+              <MenuItem value="">{t('Bütün şekiller')}</MenuItem>
               {METHODS.map((m) => (
                 <MenuItem key={m} value={m}>
-                  {METHOD_LABEL[m]}
+                  {t(METHOD_LABEL[m])}
                 </MenuItem>
               ))}
             </TextField>
-            <TextField size="small" label="Ara" placeholder="Kişi, açıklama ya da banka" value={params.get('ara') ?? ''} onChange={(e) => patch({ ara: e.target.value || null })} slotProps={{ htmlInput: { maxLength: 80 } }} />
+            <TextField size="small" label={t('Ara')} placeholder={t('Kişi, açıklama ya da banka')} value={params.get('ara') ?? ''} onChange={(e) => patch({ ara: e.target.value || null })} slotProps={{ htmlInput: { maxLength: 80 } }} />
             {activeCount > 0 && (
               <Button size="small" onClick={() => patch({ kisi: null, tur: null, kalem: null, sekil: null, ara: null, from: null, to: null, isletme: null })}>
-                Süzgeçleri temizle ({activeCount})
+                {t('Süzgeçleri temizle (')}{activeCount})
               </Button>
             )}
           </>
@@ -249,7 +250,7 @@ export function StaffPaymentsPage() {
       </Stack>
       {from && to && from > to && (
         <Typography color="warning.main" variant="body2" sx={{ mb: 2 }}>
-          Başlangıç günü bitişten sonra olamaz.
+          {t('Başlangıç günü bitişten sonra olamaz.')}
         </Typography>
       )}
 

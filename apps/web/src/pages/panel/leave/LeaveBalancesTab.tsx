@@ -105,7 +105,7 @@ function BalanceRow({ r, onOpen }: { r: LeaveBalanceRow; onOpen?: (id: string) =
             {[r.branchNames.join(', ') || translate('Bütün şubeler'), r.onLeaveToday ? translate('bugün izinde ({fmtDate} tarihine kadar)', { fmtDate: fmtDate(r.onLeaveToday.until) }) : null].filter(Boolean).join(' · ')}
           </Typography>
         </Box>,
-        known ? translate('{serviceYears} yıl', { serviceYears: r.serviceYears }) : translate('Girilmemiş'),
+        known ? translate('{serviceYears} yıl', { serviceYears: r.serviceYears ?? '' }) : translate('Girilmemiş'),
         known ? `${fmtNum(r.entitled ?? 0)}${r.personalEntitlement ? ' ' + translate('(kişiye özel)') : ''}` : '–',
         known ? fmtNum(r.carriedIn ?? 0) : '–',
         known ? fmtNum(r.adjustments ?? 0) : '–',

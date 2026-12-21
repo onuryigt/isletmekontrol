@@ -10,6 +10,7 @@ import { useLocation } from 'react-router-dom';
 
 import { ErrorAlert } from '../../../components/common';
 import { MAX_SHORTCUTS, shortcutPath, useReportShortcuts, useShortcutMutations } from '../../../lib/reportShortcuts';
+import { t } from '../../../i18n';
 
 export function ReportShortcutStar({ title }: { title: string }) {
   const location = useLocation();
@@ -19,10 +20,10 @@ export function ReportShortcutStar({ title }: { title: string }) {
   const mine = list.data?.find((s) => s.path === path);
   const full = !mine && (list.data?.length ?? 0) >= MAX_SHORTCUTS;
   const busy = add.isPending || remove.isPending || list.isLoading;
-  const label = mine ? `Kısayollardan çıkar: ${title}` : full ? `En çok ${MAX_SHORTCUTS} kısayol eklenebilir` : `Kısayola ekle: ${title}`;
+  const label = mine ? t('Kısayollardan çıkar: {title}', { title }) : full ? t('En çok {MAX_SHORTCUTS} kısayol eklenebilir', { MAX_SHORTCUTS }) : t('Kısayola ekle: {title}', { title });
   return (
     <>
-      <Tooltip title={mine ? 'Kısayollardan çıkar' : full ? `En çok ${MAX_SHORTCUTS} kısayol` : 'Kısayola ekle (Genel bakışta görünür)'}>
+      <Tooltip title={mine ? t('Kısayollardan çıkar') : full ? t('En çok {MAX_SHORTCUTS} kısayol', { MAX_SHORTCUTS }) : t('Kısayola ekle (Genel bakışta görünür)')}>
         <span>
           <IconButton
             size="small"

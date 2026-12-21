@@ -12,9 +12,10 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../.
 import { useDs } from '../../../design/ds';
 import { useAccountMutation } from '../../../lib/queries';
 import { type DayRule, dayRuleText, REPORTS_PATH, SALES_REPORT_INVALIDATE, useDayRules } from '../../../lib/salesReports';
+import { t } from '../../../i18n';
 
 const AUTO = 'auto';
-const hourLabel = (h: number) => (h === 0 ? '00:00 (takvim günü)' : `${String(h).padStart(2, '0')}:00`);
+const hourLabel = (h: number) => (h === 0 ? t('00:00 (takvim günü)') : `${String(h).padStart(2, '0')}:00`);
 
 export function DayRulePage() {
   const ds = useDs();
@@ -26,23 +27,23 @@ export function DayRulePage() {
   return (
     <Box>
       <Button component={RouterLink} to={REPORTS_PATH} size="small" startIcon={<ArrowBackIcon />} sx={{ mb: 0.5, ml: -0.5 }}>
-        Satış raporları
+        {t('Satış raporları')}
       </Button>
       <PageHeader
-        title="İş günü kuralı"
-        subtitle="Gece yarısından sonra kapanan şubelerde, sabaha karşı yapılan satışın önceki güne yazılması için kesim saati seçin. Bütün satış raporları iş gününe göre toplar."
+        title={t('İş günü kuralı')}
+        subtitle={t('Gece yarısından sonra kapanan şubelerde, sabaha karşı yapılan satışın önceki güne yazılması için kesim saati seçin. Bütün satış raporları iş gününe göre toplar.')}
       />
       {rules.isLoading && <Loading />}
       <ErrorAlert error={rules.error} onRetry={() => void rules.refetch()} />
-      {rules.data?.length === 0 && <EmptyState title="Şube yok" text="Kapsamınızda aktif şube bulunmuyor." />}
+      {rules.data?.length === 0 && <EmptyState title={t('Şube yok')} text={t('Kapsamınızda aktif şube bulunmuyor.')} />}
       {!!rules.data?.length && (
         <TableContainer sx={{ border: `1px solid ${ds.line}`, borderRadius: 2, bgcolor: 'background.paper' }}>
-          <Table size="small" aria-label="Şubelerin iş günü kuralı">
+          <Table size="small" aria-label={t('Şubelerin iş günü kuralı')}>
             <TableHead>
               <TableRow>
-                <TableCell>Şube</TableCell>
-                <TableCell>Kesim saati</TableCell>
-                <TableCell>Geçerli kural</TableCell>
+                <TableCell>{t('Şube')}</TableCell>
+                <TableCell>{t('Kesim saati')}</TableCell>
+                <TableCell>{t('Geçerli kural')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -57,9 +58,9 @@ export function DayRulePage() {
                       disabled={!r.canManage || save.isPending}
                       onChange={(e) => setPending({ rule: r, cutoffHour: e.target.value === AUTO ? null : Number(e.target.value) })}
                       sx={{ minWidth: 230 }}
-                      slotProps={{ htmlInput: { 'aria-label': `${r.branchName} kesim saati` } }}
+                      slotProps={{ htmlInput: { 'aria-label': t('{branchName} kesim saati', { branchName: r.branchName }) } }}
                     >
-                      <MenuItem value={AUTO}>Çalışma saatlerinden belirle</MenuItem>
+                      <MenuItem value={AUTO}>{t('Çalışma saatlerinden belirle')}</MenuItem>
                       {Array.from({ length: 13 }, (_, h) => (
                         <MenuItem key={h} value={String(h)}>
                           {hourLabel(h)}
@@ -77,17 +78,17 @@ export function DayRulePage() {
         </TableContainer>
       )}
       <Typography color="text.secondary" sx={{ mt: 2, fontSize: 13, maxWidth: 760 }}>
-        Kasa fişle birlikte iş gününü kendisi gönderiyorsa o gün esas alınır. "Çalışma saatlerinden belirle" seçiliyken, ciro hedefindeki çalışma saatleri gece yarısını geçiyorsa kapanış saati kesim sayılır.
+        {t('Kasa fişle birlikte iş gününü kendisi gönderiyorsa o gün esas alınır. "Çalışma saatlerinden belirle" seçiliyken, ciro hedefindeki çalışma saatleri gece yarısını geçiyorsa kapanış saati kesim sayılır.')}
       </Typography>
       <ConfirmDialog
         open={!!pending}
-        title="İş günü kuralı değişsin mi?"
+        title={t('İş günü kuralı değişsin mi?')}
         text={
           pending
-            ? `${pending.rule.branchName} şubesinin geçmiş fişleri yeni kurala göre yeniden günlenir (${pending.cutoffHour === null ? 'çalışma saatlerinden belirlenir' : hourLabel(pending.cutoffHour)}). Raporlardaki günlük toplamlar buna göre değişir. İstediğiniz zaman eski kurala dönebilirsiniz.`
+            ? t('{branchName} şubesinin geçmiş fişleri yeni kurala göre yeniden günlenir ({v}). Raporlardaki günlük toplamlar buna göre değişir. İstediğiniz zaman eski kurala dönebilirsiniz.', { branchName: pending.rule.branchName, v: pending.cutoffHour === null ? t('çalışma saatlerinden belirlenir') : hourLabel(pending.cutoffHour) })
             : ''
         }
-        confirmLabel="Değiştir"
+        confirmLabel={t('Değiştir')}
         busy={save.isPending}
         error={save.error}
         onConfirm={() => pending && save.mutate({ branchId: pending.rule.branchId, cutoffHour: pending.cutoffHour }, { onSuccess: () => setPending(null) })}

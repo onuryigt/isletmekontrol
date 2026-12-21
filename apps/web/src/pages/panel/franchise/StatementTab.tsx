@@ -29,6 +29,7 @@ import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { MERKEZ_INVALIDATE, monthRange, previousMonth, type StatementLine, statementCsv, todayLocal, useBalances, useStatement } from '../../../lib/franchiseOffice';
 import { useAccountMutation } from '../../../lib/queries';
 import { ReasonDialog } from '../finance/ledgerCommon';
+import { t } from '../../../i18n';
 
 export function StatementTab() {
   const [params, setParams] = useSearchParams();
@@ -53,72 +54,72 @@ export function StatementTab() {
 
   return (
     <Stack spacing={2}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} role="group" aria-label="Süzgeçler">
-        <TextField select size="small" label="Şube" value={branchId} onChange={(e) => set('sube', e.target.value)} sx={{ minWidth: 220 }}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} role="group" aria-label={t('Süzgeçler')}>
+        <TextField select size="small" label={t('Şube')} value={branchId} onChange={(e) => set('sube', e.target.value)} sx={{ minWidth: 220 }}>
           {branches.map((b) => (
             <MenuItem key={b.branchId} value={b.branchId}>
               {b.branchName}
             </MenuItem>
           ))}
         </TextField>
-        <TextField size="small" type="date" label="Başlangıç" value={from} onChange={(e) => set('baslangic', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-        <TextField size="small" type="date" label="Bitiş" value={to} onChange={(e) => set('bitis', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        <TextField size="small" type="date" label={t('Başlangıç')} value={from} onChange={(e) => set('baslangic', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        <TextField size="small" type="date" label={t('Bitiş')} value={to} onChange={(e) => set('bitis', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
         <Button startIcon={<DownloadIcon />} disabled={!s} onClick={() => s && saveBlob(new Blob([statementCsv(s)], { type: 'text/csv;charset=utf-8' }), `ekstre-${s.branch.name}-${from}-${to}.csv`)}>
-          CSV
+          {t('CSV')}
         </Button>
         <Button startIcon={<PrintIcon />} disabled={!s} onClick={() => window.print()}>
-          Yazdır
+          {t('Yazdır')}
         </Button>
       </Stack>
       {s && (
         <Grid container spacing={2}>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Devir" value={fmtMoney(s.opening)} note={fmtDate(s.from)} />
+            <StatTile label={t('Devir')} value={fmtMoney(s.opening)} note={fmtDate(s.from)} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Dönem borcu" value={fmtMoney(s.debit)} />
+            <StatTile label={t('Dönem borcu')} value={fmtMoney(s.debit)} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Dönem alacağı" value={fmtMoney(s.credit)} />
+            <StatTile label={t('Dönem alacağı')} value={fmtMoney(s.credit)} />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <StatTile label="Kapanış bakiyesi" value={fmtMoney(s.closing)} note={fmtDate(s.to)} />
+            <StatTile label={t('Kapanış bakiyesi')} value={fmtMoney(s.closing)} note={fmtDate(s.to)} />
           </Grid>
         </Grid>
       )}
       <ResponsiveTable
-        label="Ekstre hareketleri"
+        label={t('Ekstre hareketleri')}
         rows={lines}
         rowKey={(l) => l.id}
         loading={q.isPending && !!branchId}
         error={q.error}
         onRetry={() => void q.refetch()}
-        empty={<EmptyState title="Bu dönemde hareket yok" />}
+        empty={<EmptyState title={t('Bu dönemde hareket yok')} />}
         card={(l) => ({
           title: l.description,
           subtitle: `${fmtDate(l.date)} · ${l.kindLabel}`,
           amount: l.debit ? fmtMoney(l.debit) : `−${fmtMoney(l.credit)}`,
           tone: l.voided ? 'error' : undefined,
-          badge: l.voided ? <Chip size="small" color="error" label="İptal" /> : undefined,
-          fields: [l.reference ? { label: 'Belge', value: l.reference } : null, { label: 'Bakiye', value: l.balance === null ? '—' : fmtMoney(l.balance) }, { label: 'Yazan', value: l.createdByName }, l.voidReason ? { label: 'İptal nedeni', value: l.voidReason } : null],
+          badge: l.voided ? <Chip size="small" color="error" label={t('İptal')} /> : undefined,
+          fields: [l.reference ? { label: t('Belge'), value: l.reference } : null, { label: t('Bakiye'), value: l.balance === null ? '—' : fmtMoney(l.balance) }, { label: t('Yazan'), value: l.createdByName }, l.voidReason ? { label: t('İptal nedeni'), value: l.voidReason } : null],
           actions: s?.canManage && !l.voided && l.kind !== 'FEE_BILL' ? (
-            <Button size="small" color="error" onClick={() => setVoiding(l)} aria-label={`${l.description} hareketini iptal et`}>
-              İptal et
+            <Button size="small" color="error" onClick={() => setVoiding(l)} aria-label={t('{description} hareketini iptal et', { description: l.description })}>
+              {t('İptal et')}
             </Button>
           ) : undefined,
         })}
       >
         <TableContainer component={Card}>
-          <Table size="small" aria-label="Ekstre hareketleri">
+          <Table size="small" aria-label={t('Ekstre hareketleri')}>
             <TableHead>
               <TableRow>
-                <TableCell>Tarih</TableCell>
-                <TableCell>Tür</TableCell>
-                <TableCell>Açıklama</TableCell>
-                <TableCell>Belge</TableCell>
-                <TableCell align="right">Borç</TableCell>
-                <TableCell align="right">Alacak</TableCell>
-                <TableCell align="right">Bakiye</TableCell>
+                <TableCell>{t('Tarih')}</TableCell>
+                <TableCell>{t('Tür')}</TableCell>
+                <TableCell>{t('Açıklama')}</TableCell>
+                <TableCell>{t('Belge')}</TableCell>
+                <TableCell align="right">{t('Borç')}</TableCell>
+                <TableCell align="right">{t('Alacak')}</TableCell>
+                <TableCell align="right">{t('Bakiye')}</TableCell>
                 <TableCell />
               </TableRow>
             </TableHead>
@@ -126,7 +127,7 @@ export function StatementTab() {
               {s && (
                 <TableRow>
                   <TableCell>{fmtDate(s.from)}</TableCell>
-                  <TableCell colSpan={5}>Devir</TableCell>
+                  <TableCell colSpan={5}>{t('Devir')}</TableCell>
                   <TableCell align="right">{fmtMoney(s.opening)}</TableCell>
                   <TableCell />
                 </TableRow>
@@ -139,7 +140,7 @@ export function StatementTab() {
                     {l.description}
                     {l.voided && (
                       <Typography variant="caption" display="block" color="error.main">
-                        İptal: {l.voidReason}
+                        {t('İptal:')}{' '}{l.voidReason}
                       </Typography>
                     )}
                   </TableCell>
@@ -149,8 +150,8 @@ export function StatementTab() {
                   <TableCell align="right">{l.balance === null ? '—' : fmtMoney(l.balance)}</TableCell>
                   <TableCell align="right">
                     {s?.canManage && !l.voided && l.kind !== 'FEE_BILL' && (
-                      <Button size="small" color="error" onClick={() => setVoiding(l)} aria-label={`${l.description} hareketini iptal et`}>
-                        İptal et
+                      <Button size="small" color="error" onClick={() => setVoiding(l)} aria-label={t('{description} hareketini iptal et', { description: l.description })}>
+                        {t('İptal et')}
                       </Button>
                     )}
                   </TableCell>
@@ -164,30 +165,30 @@ export function StatementTab() {
         <Card variant="outlined" data-tour="merkez-mutabakat">
           <CardContent>
             <Stack spacing={1.5}>
-              <Typography variant="subtitle1">Şube mutabakatı</Typography>
+              <Typography variant="subtitle1">{t('Şube mutabakatı')}</Typography>
               {s.ack ? (
                 <Alert severity={s.ack.status === 'CONFIRMED' ? 'success' : 'warning'}>
-                  {s.ack.status === 'CONFIRMED' ? 'Onaylandı' : 'İtiraz edildi'} · {s.ack.userName} · {fmtDateTime(s.ack.at)} · yanıttaki bakiye {fmtMoney(s.ack.closingBalance)}
+                  {s.ack.status === 'CONFIRMED' ? t('Onaylandı') : t('İtiraz edildi')} · {s.ack.userName} · {fmtDateTime(s.ack.at)} · {t('yanıttaki bakiye {tutar}', { tutar: fmtMoney(s.ack.closingBalance) })}
                   {s.ack.note ? ` · “${s.ack.note}”` : ''}
-                  {s.ack.changed && ' · Yanıttan sonra bakiye değişti; yeniden yanıt isteyin.'}
+                  {s.ack.changed && t(' · Yanıttan sonra bakiye değişti; yeniden yanıt isteyin.')}
                 </Alert>
               ) : (
                 <Typography variant="body2" color="text.secondary">
-                  Şube bu dönemin ekstresine henüz yanıt vermedi.
+                  {t('Şube bu dönemin ekstresine henüz yanıt vermedi.')}
                 </Typography>
               )}
               {!s.canAnswer && (
                 <Typography variant="body2" color="text.secondary">
-                  Ekstreye şubenin kendi yetkilisi yanıt verir; merkez kullanıcısı şube adına onaylayamaz ya da itiraz edemez.
+                  {t('Ekstreye şubenin kendi yetkilisi yanıt verir; merkez kullanıcısı şube adına onaylayamaz ya da itiraz edemez.')}
                 </Typography>
               )}
-              {s.canAnswer && <TextField size="small" label="Not (itirazda zorunlu)" value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 1000 } }} />}
+              {s.canAnswer && <TextField size="small" label={t('Not (itirazda zorunlu)')} value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} slotProps={{ htmlInput: { maxLength: 1000 } }} />}
               {s.canAnswer && <Stack direction="row" spacing={1}>
                 <Button variant="contained" color="success" disabled={answer.isPending} onClick={() => answer.mutate({ status: 'CONFIRMED' })}>
-                  Ekstreyi onayla
+                  {t('Ekstreyi onayla')}
                 </Button>
                 <Button variant="outlined" color="warning" disabled={answer.isPending || !note.trim()} onClick={() => answer.mutate({ status: 'DISPUTED' })}>
-                  İtiraz et
+                  {t('İtiraz et')}
                 </Button>
               </Stack>}
               {answer.error ? <Alert severity="error">{(answer.error as Error).message}</Alert> : null}
@@ -197,9 +198,9 @@ export function StatementTab() {
       )}
       <ReasonDialog
         open={!!voiding}
-        title="Hareketi iptal et"
-        text={voiding?.groupId ? 'Bu hareket bir fişin parçası; fişin bütün satırları birlikte iptal edilir.' : 'Hareket silinmez; iptal edilmiş olarak ekstrede kalır.'}
-        confirmLabel="İptal et"
+        title={t('Hareketi iptal et')}
+        text={voiding?.groupId ? t('Bu hareket bir fişin parçası; fişin bütün satırları birlikte iptal edilir.') : t('Hareket silinmez; iptal edilmiş olarak ekstrede kalır.')}
+        confirmLabel={t('İptal et')}
         danger
         busy={voidM.isPending}
         error={voidM.error}

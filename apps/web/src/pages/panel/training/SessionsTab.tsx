@@ -54,6 +54,14 @@ import {
   useTrainingSessions,
 } from '../../../lib/trainingSessions';
 import { useUrlParam } from '../stock/common';
+import { t } from '../../../i18n';
+
+const MARK = '\u0000';
+
+function withStrong(sentence: string, value: string) {
+  const [before, after = ''] = sentence.split(MARK);
+  return <>{before}<strong>{value}</strong>{after}</>;
+}
 
 export function SessionsTab() {
   const { data: access } = useAccess();
@@ -66,28 +74,28 @@ export function SessionsTab() {
   return (
     <Stack spacing={2}>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} justifyContent="space-between">
-        <TextField select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 180 }} data-tour="egitim-oturum-suzgec">
-          <MenuItem value="">Tümü</MenuItem>
+        <TextField select size="small" label={t('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 180 }} data-tour="egitim-oturum-suzgec">
+          <MenuItem value="">{t('Tümü')}</MenuItem>
           {(Object.keys(SESSION_STATUS_LABEL) as (keyof typeof SESSION_STATUS_LABEL)[]).map((k) => (
             <MenuItem key={k} value={k}>
-              {SESSION_STATUS_LABEL[k]}
+              {t(SESSION_STATUS_LABEL[k])}
             </MenuItem>
           ))}
         </TextField>
         {canManage && (
           <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setCreating(true)} data-tour="egitim-oturum-ekle">
-            Yeni oturum
+            {t('Yeni oturum')}
           </Button>
         )}
       </Stack>
       {q.isPending ? (
-        <Loading label="Oturumlar yükleniyor" />
+        <Loading label={t('Oturumlar yükleniyor')} />
       ) : q.isError ? (
         <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
       ) : !rows.length ? (
         <EmptyState
-          title="Henüz oturum yok"
-          text="Yüz yüze eğitim için oturum açın: tarih, yer, eğitmen ve kontenjanı girip ekibi davet edin. Kişiler telefonlarından katılıp katılmayacaklarını bildirir, oturumda kodla yoklamaya yazılır."
+          title={t('Henüz oturum yok')}
+          text={t('Yüz yüze eğitim için oturum açın: tarih, yer, eğitmen ve kontenjanı girip ekibi davet edin. Kişiler telefonlarından katılıp katılmayacaklarını bildirir, oturumda kodla yoklamaya yazılır.')}
         />
       ) : (
         <SessionList rows={rows} onOpen={(s) => setOpenId(s.id)} />
@@ -105,36 +113,36 @@ function seatText(s: SessionRow) {
 function SessionList({ rows, onOpen }: { rows: SessionRow[]; onOpen(s: SessionRow): void }) {
   return (
     <ResponsiveTable
-      label="Oturumlar"
+      label={t('Oturumlar')}
       rows={rows}
       rowKey={(s) => s.id}
       card={(s) => ({
         title: s.title,
         subtitle: `${sessionWhen(s)} · ${s.location}`,
-        badge: <StatusBadge status={sessionTone(s)} label={SESSION_STATUS_LABEL[s.status]} />,
+        badge: <StatusBadge status={sessionTone(s)} label={t(SESSION_STATUS_LABEL[s.status])} />,
         amount: seatText(s),
-        amountLabel: 'Katılacak',
+        amountLabel: t('Katılacak'),
         fields: [
-          { label: 'Eğitmen', value: s.trainerName },
-          !!s.courseTitle && { label: 'Kurs', value: s.courseTitle },
-          s.counts.waitlist > 0 && { label: 'Bekleme listesi', value: s.counts.waitlist },
-          s.status === 'DONE' && { label: 'Katılan', value: s.counts.attended },
+          { label: t('Eğitmen'), value: s.trainerName },
+          !!s.courseTitle && { label: t('Kurs'), value: s.courseTitle },
+          s.counts.waitlist > 0 && { label: t('Bekleme listesi'), value: s.counts.waitlist },
+          s.status === 'DONE' && { label: t('Katılan'), value: s.counts.attended },
         ],
         onOpen: () => onOpen(s),
       })}
     >
       <TableContainer>
-        <Table size="small" aria-label="Oturumlar">
+        <Table size="small" aria-label={t('Oturumlar')}>
           <TableHead>
             <TableRow>
-              <TableCell>Oturum</TableCell>
-              <TableCell>Zaman</TableCell>
-              <TableCell>Yer</TableCell>
-              <TableCell>Eğitmen</TableCell>
-              <TableCell>Durum</TableCell>
-              <TableCell align="right">Katılacak</TableCell>
-              <TableCell align="right">Bekleyen</TableCell>
-              <TableCell align="right">Katılan</TableCell>
+              <TableCell>{t('Oturum')}</TableCell>
+              <TableCell>{t('Zaman')}</TableCell>
+              <TableCell>{t('Yer')}</TableCell>
+              <TableCell>{t('Eğitmen')}</TableCell>
+              <TableCell>{t('Durum')}</TableCell>
+              <TableCell align="right">{t('Katılacak')}</TableCell>
+              <TableCell align="right">{t('Bekleyen')}</TableCell>
+              <TableCell align="right">{t('Katılan')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -154,7 +162,7 @@ function SessionList({ rows, onOpen }: { rows: SessionRow[]; onOpen(s: SessionRo
                 <TableCell>{s.location}</TableCell>
                 <TableCell>{s.trainerName}</TableCell>
                 <TableCell>
-                  <StatusBadge status={sessionTone(s)} label={SESSION_STATUS_LABEL[s.status]} />
+                  <StatusBadge status={sessionTone(s)} label={t(SESSION_STATUS_LABEL[s.status])} />
                 </TableCell>
                 <TableCell align="right">{seatText(s)}</TableCell>
                 <TableCell align="right">{s.counts.waitlist || '–'}</TableCell>
@@ -238,47 +246,47 @@ export function SessionFormDialog({ session, need, onClose, onCreated }: { sessi
   const valid = (f.title.trim().length >= 3 || !!f.courseId) && f.location.trim().length >= 2 && f.trainerName.trim().length >= 2 && !!f.startsAt && !!f.endsAt;
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth component="form" onSubmit={submit}>
-      <DialogTitle>{session ? 'Oturumu düzenle' : 'Yeni oturum'}</DialogTitle>
+      <DialogTitle>{session ? t('Oturumu düzenle') : 'Yeni oturum'}</DialogTitle>
       <DialogContent>
         {need && (
           <Alert severity="info" sx={{ mb: 2 }}>
-            "{need.subject}" ihtiyacı için. Kaydedince ihtiyaç bu oturuma bağlanır ve "Planlandı" olur{need.personName ? `; ${need.personName} davet edilir` : ''}.
+            {need.personName ? t('"{konu}" ihtiyacı için. Kaydedince ihtiyaç bu oturuma bağlanır ve "Planlandı" olur; {kisi} davet edilir.', { konu: need.subject, kisi: need.personName }) : t('"{konu}" ihtiyacı için. Kaydedince ihtiyaç bu oturuma bağlanır ve "Planlandı" olur.', { konu: need.subject })}
           </Alert>
         )}
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField select label="Kurs (isteğe bağlı)" value={f.courseId} onChange={(e) => set({ courseId: e.target.value })} helperText="Kursa bağlı oturumda katılan kişi kursu da tamamlamış sayılır.">
-            <MenuItem value="">Bağımsız oturum</MenuItem>
+          <TextField select label={t('Kurs (isteğe bağlı)')} value={f.courseId} onChange={(e) => set({ courseId: e.target.value })} helperText={t('Kursa bağlı oturumda katılan kişi kursu da tamamlamış sayılır.')}>
+            <MenuItem value="">{t('Bağımsız oturum')}</MenuItem>
             {courseList.map((c) => (
               <MenuItem key={c.id} value={c.id}>
                 {c.title}
               </MenuItem>
             ))}
           </TextField>
-          <TextField label={f.courseId ? 'Oturum adı (boşsa kurs adı)' : 'Oturum adı'} value={f.title} onChange={(e) => set({ title: e.target.value })} inputProps={{ maxLength: 160 }} />
+          <TextField label={f.courseId ? t('Oturum adı (boşsa kurs adı)') : t('Oturum adı')} value={f.title} onChange={(e) => set({ title: e.target.value })} inputProps={{ maxLength: 160 }} />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField label="Başlangıç" type="datetime-local" value={f.startsAt} onChange={(e) => set({ startsAt: e.target.value })} required fullWidth slotProps={{ inputLabel: { shrink: true } }} />
-            <TextField label="Bitiş" type="datetime-local" value={f.endsAt} onChange={(e) => set({ endsAt: e.target.value })} required fullWidth slotProps={{ inputLabel: { shrink: true } }} />
+            <TextField label={t('Başlangıç')} type="datetime-local" value={f.startsAt} onChange={(e) => set({ startsAt: e.target.value })} required fullWidth slotProps={{ inputLabel: { shrink: true } }} />
+            <TextField label={t('Bitiş')} type="datetime-local" value={f.endsAt} onChange={(e) => set({ endsAt: e.target.value })} required fullWidth slotProps={{ inputLabel: { shrink: true } }} />
           </Stack>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField label="Yer" value={f.location} onChange={(e) => set({ location: e.target.value })} required fullWidth inputProps={{ maxLength: 200 }} placeholder="Mutfak, toplantı odası…" />
-            <TextField label="Eğitmen" value={f.trainerName} onChange={(e) => set({ trainerName: e.target.value })} required fullWidth inputProps={{ maxLength: 120 }} />
+            <TextField label={t('Yer')} value={f.location} onChange={(e) => set({ location: e.target.value })} required fullWidth inputProps={{ maxLength: 200 }} placeholder={t('Mutfak, toplantı odası…')} />
+            <TextField label={t('Eğitmen')} value={f.trainerName} onChange={(e) => set({ trainerName: e.target.value })} required fullWidth inputProps={{ maxLength: 120 }} />
           </Stack>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <TextField select label="Şube" value={f.branchId} onChange={(e) => set({ branchId: e.target.value })} fullWidth>
-              <MenuItem value="">Şubesiz</MenuItem>
+            <TextField select label={t('Şube')} value={f.branchId} onChange={(e) => set({ branchId: e.target.value })} fullWidth>
+              <MenuItem value="">{t('Şubesiz')}</MenuItem>
               {(options.data?.branches ?? []).map((b) => (
                 <MenuItem key={b.id} value={b.id}>
                   {b.businessName} › {b.name}
                 </MenuItem>
               ))}
             </TextField>
-            <TextField label="Kontenjan" type="number" value={f.capacity} onChange={(e) => set({ capacity: e.target.value })} fullWidth helperText="Boşsa sınırsız" inputProps={{ min: 1, max: 1000 }} />
+            <TextField label={t('Kontenjan')} type="number" value={f.capacity} onChange={(e) => set({ capacity: e.target.value })} fullWidth helperText={t('Boşsa sınırsız')} inputProps={{ min: 1, max: 1000 }} />
           </Stack>
           <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
-            <FormControlLabel control={<Switch checked={f.waitlist} onChange={(e) => set({ waitlist: e.target.checked })} />} label="Kontenjan dolunca bekleme listesi" />
-            <FormControlLabel control={<Switch checked={f.certificate} onChange={(e) => set({ certificate: e.target.checked })} />} label="Katılana sertifika" />
+            <FormControlLabel control={<Switch checked={f.waitlist} onChange={(e) => set({ waitlist: e.target.checked })} />} label={t('Kontenjan dolunca bekleme listesi')} />
+            <FormControlLabel control={<Switch checked={f.certificate} onChange={(e) => set({ certificate: e.target.checked })} />} label={t('Katılana sertifika')} />
           </Stack>
-          <TextField label="Açıklama (isteğe bağlı)" value={f.description} onChange={(e) => set({ description: e.target.value })} multiline minRows={2} inputProps={{ maxLength: 2000 }} />
+          <TextField label={t('Açıklama (isteğe bağlı)')} value={f.description} onChange={(e) => set({ description: e.target.value })} multiline minRows={2} inputProps={{ maxLength: 2000 }} />
           {!session && (
             <Autocomplete
               multiple
@@ -294,16 +302,16 @@ export function SessionFormDialog({ session, need, onClose, onCreated }: { sessi
                   {o.name}
                 </li>
               )}
-              renderInput={(p) => <TextField {...p} label="Davet edilecekler" helperText="Sonradan da davet edebilirsiniz." />}
+              renderInput={(p) => <TextField {...p} label={t('Davet edilecekler')} helperText={t('Sonradan da davet edebilirsiniz.')} />}
             />
           )}
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button type="submit" variant="contained" disabled={save.isPending || !valid}>
-          {session ? 'Kaydet' : 'Oturumu aç'}
+          {session ? 'Kaydet' : t('Oturumu aç')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -340,58 +348,58 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
         ) : (
           <Stack spacing={2}>
             <Typography color="text.secondary">
-              {sessionWhen(s)} · {s.location} · Eğitmen: {s.trainerName}
+              {sessionWhen(s)} · {s.location} · {t('Eğitmen: {kisi}', { kisi: s.trainerName })}
               {s.courseTitle ? ` · Kurs: ${s.courseTitle}` : ''}
               {s.branchName ? ` · ${s.branchName}` : ''}
             </Typography>
             {s.description && <Typography variant="body2">{s.description}</Typography>}
-            {s.status === 'CANCELLED' && <Alert severity="warning">İptal edildi: {s.cancelReason}</Alert>}
+            {s.status === 'CANCELLED' && <Alert severity="warning">{t('İptal edildi:')}{' '}{s.cancelReason}</Alert>}
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)' }, gap: 1.5 }}>
-              <StatTile label="Katılacak" value={s.capacity ? `${s.counts.accepted}/${s.capacity}` : s.counts.accepted} />
-              <StatTile label="Yanıt bekleyen" value={s.counts.pending} />
-              <StatTile label="Bekleme listesi" value={s.counts.waitlist} trend={s.counts.waitlist ? 'neutral' : undefined} />
-              <StatTile label="Yoklamada" value={s.counts.attended} trend={s.counts.attended ? 'good' : undefined} />
+              <StatTile label={t('Katılacak')} value={s.capacity ? `${s.counts.accepted}/${s.capacity}` : s.counts.accepted} />
+              <StatTile label={t('Yanıt bekleyen')} value={s.counts.pending} />
+              <StatTile label={t('Bekleme listesi')} value={s.counts.waitlist} trend={s.counts.waitlist ? 'neutral' : undefined} />
+              <StatTile label={t('Yoklamada')} value={s.counts.attended} trend={s.counts.attended ? 'good' : undefined} />
             </Box>
             {s.checkInCode && (
-              <SectionCard title="Yoklama kodu">
+              <SectionCard title={t('Yoklama kodu')}>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} data-tour="egitim-oturum-kod">
-                  <Typography component="p" variant="h4" sx={{ fontFamily: 'monospace', letterSpacing: '0.2em' }} aria-label="Yoklama kodu">
+                  <Typography component="p" variant="h4" sx={{ fontFamily: 'monospace', letterSpacing: '0.2em' }} aria-label={t('Yoklama kodu')}>
                     {s.checkInCode}
                   </Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
-                    Kodu ekrana yansıtın ya da söyleyin. Davetliler Eğitimlerim ekranına yazarak yoklamaya girer; kod oturumdan bir saat önce açılır, bittikten bir saat sonra kapanır.
-                    {!s.checkInOpen && ' Şu an kapalı.'}
+                    {t('Kodu ekrana yansıtın ya da söyleyin. Davetliler Eğitimlerim ekranına yazarak yoklamaya girer; kod oturumdan bir saat önce açılır, bittikten bir saat sonra kapanır.')}
+                    {!s.checkInOpen && t(' Şu an kapalı.')}
                   </Typography>
                   <Button size="small" onClick={() => code.mutate()} disabled={code.isPending}>
-                    Yeni kod
+                    {t('Yeni kod')}
                   </Button>
                 </Stack>
               </SectionCard>
             )}
-            <SectionCard title="Davetliler ve yoklama">
+            <SectionCard title={t('Davetliler ve yoklama')}>
               {s.attendees.length === 0 ? (
-                <Typography color="text.secondary">Henüz davetli yok.</Typography>
+                <Typography color="text.secondary">{t('Henüz davetli yok.')}</Typography>
               ) : (
                 <ResponsiveTable
-                  label="Davetliler"
+                  label={t('Davetliler')}
                   rows={s.attendees}
                   rowKey={(a) => a.membershipId}
                   card={(a) => ({
                     title: a.personName,
                     badge: <StatusBadge status={rsvpTone(a.rsvp)} label={a.rsvpLabel} />,
                     fields: [
-                      !!a.checkedInAt && { label: 'Yoklama', value: `${fmtDateTime(a.checkedInAt)} · ${a.checkInMethod === 'CODE' ? 'kodla' : 'panelden'}` },
-                      !!a.declineReason && { label: 'Neden', value: a.declineReason },
-                      !!a.certificateId && { label: 'Sertifika', value: 'Verildi' },
+                      !!a.checkedInAt && { label: t('Yoklama'), value: `${fmtDateTime(a.checkedInAt)} · ${a.checkInMethod === 'CODE' ? t('kodla') : t('panelden')}` },
+                      !!a.declineReason && { label: t('Neden'), value: a.declineReason },
+                      !!a.certificateId && { label: t('Sertifika'), value: 'Verildi' },
                     ],
                     actions: manage ? (
                       <Stack direction="row" spacing={1}>
                         <Button size="small" variant={a.checkedInAt ? 'outlined' : 'contained'} onClick={() => checkIn.mutate({ membershipId: a.membershipId, present: !a.checkedInAt })}>
-                          {a.checkedInAt ? 'Yoklamadan çıkar' : 'Geldi'}
+                          {a.checkedInAt ? t('Yoklamadan çıkar') : 'Geldi'}
                         </Button>
                         {!a.checkedInAt && (
                           <Button size="small" color="error" onClick={() => remove.mutate(a.membershipId)}>
-                            Çıkar
+                            {t('Çıkar')}
                           </Button>
                         )}
                       </Stack>
@@ -399,14 +407,14 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
                   })}
                 >
                   <TableContainer data-tour="egitim-oturum-yoklama">
-                    <Table size="small" aria-label="Davetliler">
+                    <Table size="small" aria-label={t('Davetliler')}>
                       <TableHead>
                         <TableRow>
-                          <TableCell>Kişi</TableCell>
-                          <TableCell>Yanıt</TableCell>
-                          <TableCell>Yoklama</TableCell>
-                          <TableCell>Sertifika</TableCell>
-                          {manage && <TableCell align="right">İşlem</TableCell>}
+                          <TableCell>{t('Kişi')}</TableCell>
+                          <TableCell>{t('Yanıt')}</TableCell>
+                          <TableCell>{t('Yoklama')}</TableCell>
+                          <TableCell>{t('Sertifika')}</TableCell>
+                          {manage && <TableCell align="right">{t('İşlem')}</TableCell>}
                         </TableRow>
                       </TableHead>
                       <TableBody>
@@ -421,16 +429,16 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
                                 </Typography>
                               )}
                             </TableCell>
-                            <TableCell>{a.checkedInAt ? `${fmtDateTime(a.checkedInAt)} · ${a.checkInMethod === 'CODE' ? 'kodla' : 'panelden'}` : '–'}</TableCell>
-                            <TableCell>{a.certificateId ? 'Verildi' : a.completedAt ? 'Tamamladı' : '–'}</TableCell>
+                            <TableCell>{a.checkedInAt ? `${fmtDateTime(a.checkedInAt)} · ${a.checkInMethod === 'CODE' ? t('kodla') : t('panelden')}` : '–'}</TableCell>
+                            <TableCell>{a.certificateId ? 'Verildi' : a.completedAt ? t('Tamamladı') : '–'}</TableCell>
                             {manage && (
                               <TableCell align="right">
                                 <Button size="small" variant={a.checkedInAt ? 'outlined' : 'contained'} onClick={() => checkIn.mutate({ membershipId: a.membershipId, present: !a.checkedInAt })}>
-                                  {a.checkedInAt ? 'Yoklamadan çıkar' : 'Geldi'}
+                                  {a.checkedInAt ? t('Yoklamadan çıkar') : 'Geldi'}
                                 </Button>
                                 {!a.checkedInAt && (
                                   <Button size="small" color="error" onClick={() => remove.mutate(a.membershipId)} sx={{ ml: 1 }}>
-                                    Çıkar
+                                    {t('Çıkar')}
                                   </Button>
                                 )}
                               </TableCell>
@@ -454,23 +462,23 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
                     isOptionEqualToValue={(a, b) => a.id === b.id}
                     value={invitees}
                     onChange={(_, v) => setInvitees(v)}
-                    renderInput={(p) => <TextField {...p} label="Davet et" />}
+                    renderInput={(p) => <TextField {...p} label={t('Davet et')} />}
                   />
                   <Button variant="outlined" disabled={!invitees.length || invite.isPending} onClick={() => invite.mutate(invitees.map((p) => p.id), { onSuccess: () => setInvitees([]) })}>
-                    Davet gönder
+                    {t('Davet gönder')}
                   </Button>
                 </Stack>
               )}
               <ErrorAlert error={invite.error} />
             </SectionCard>
             {s.status === 'DONE' && (
-              <SectionCard title="Değerlendirme">
+              <SectionCard title={t('Değerlendirme')}>
                 {s.feedback.count === 0 ? (
-                  <Typography color="text.secondary">Henüz değerlendirme yok. Katılanlara bildirim gitti.</Typography>
+                  <Typography color="text.secondary">{t('Henüz değerlendirme yok. Katılanlara bildirim gitti.')}</Typography>
                 ) : (
                   <Stack spacing={1}>
                     <Typography>
-                      Ortalama <strong>{s.feedback.average}</strong> / 5 · {s.feedback.count} kişi · dağılım (1–5): {s.feedback.counts.join(' · ')}
+                      {withStrong(t('Ortalama {puan} / 5', { puan: MARK }), String(s.feedback.average))} · {t('{n} kişi · dağılım (1–5): {dagilim}', { n: s.feedback.count, dagilim: s.feedback.counts.join(' · ') })}
                     </Typography>
                     {s.feedback.comments.map((c, i) => (
                       <Typography key={i} variant="body2" color="text.secondary">
@@ -483,7 +491,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
             )}
             {s.needs.length > 0 && (
               <Typography variant="body2" color="text.secondary">
-                Bağlı ihtiyaçlar: {s.needs.map((n) => `${n.subject} (${NEED_STATUS_LABEL[n.status]})`).join(', ')}
+                {t('Bağlı ihtiyaçlar:')}{' '}{s.needs.map((n) => `${n.subject} (${t(NEED_STATUS_LABEL[n.status])})`).join(', ')}
               </Typography>
             )}
             <ErrorAlert error={close.error ?? code.error} />
@@ -494,41 +502,41 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
         {manage && (
           <>
             <Button color="error" onClick={() => setConfirm('cancel')}>
-              İptal et
+              {t('İptal et')}
             </Button>
-            <Button onClick={() => setEditing(true)}>Düzenle</Button>
+            <Button onClick={() => setEditing(true)}>{t('Düzenle')}</Button>
             <Button variant="contained" onClick={() => setConfirm('close')} data-tour="egitim-oturum-bitir">
-              Oturumu bitir
+              {t('Oturumu bitir')}
             </Button>
           </>
         )}
         <SessionIcsButton id={id} />
-        <Button onClick={onClose}>Kapat</Button>
+        <Button onClick={onClose}>{t('Kapat')}</Button>
       </DialogActions>
       {editing && s && <SessionFormDialog session={s} onClose={() => setEditing(false)} />}
       <ConfirmDialog
         open={confirm === 'close'}
-        title="Oturum bitirilsin mi?"
-        text={s ? `Yoklamadaki ${s.counts.attended} kişi eğitimi tamamlamış sayılır${s.certificate ? ' ve sertifika alır' : ''}${s.courseTitle ? `; "${s.courseTitle}" kursu da tamamlanır` : ''}. Bitirilen oturum değiştirilemez.` : ''}
-        confirmLabel="Bitir"
+        title={t('Oturum bitirilsin mi?')}
+        text={s ? [s.certificate ? t('Yoklamadaki {n} kişi eğitimi tamamlamış sayılır ve sertifika alır', { n: s.counts.attended }) : t('Yoklamadaki {n} kişi eğitimi tamamlamış sayılır', { n: s.counts.attended }), s.courseTitle ? t('"{kurs}" kursu da tamamlanır', { kurs: s.courseTitle }) : ''].filter(Boolean).join('; ') + '. ' + t('Bitirilen oturum değiştirilemez.') : ''}
+        confirmLabel={t('Bitir')}
         busy={close.isPending}
         error={close.error}
         onConfirm={() => close.mutate(undefined, { onSuccess: () => setConfirm(null) })}
         onClose={() => setConfirm(null)}
       />
       <Dialog open={confirm === 'cancel'} onClose={() => setConfirm(null)} maxWidth="xs" fullWidth>
-        <DialogTitle>Oturum iptal edilsin mi?</DialogTitle>
+        <DialogTitle>{t('Oturum iptal edilsin mi?')}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <Typography variant="body2">Davetlilere iptal bildirimi gider. Bu oturuma bağlı ihtiyaçlar yeniden açılır.</Typography>
-            <TextField label="Neden" value={reason} onChange={(e) => setReason(e.target.value)} required inputProps={{ maxLength: 300 }} />
+            <Typography variant="body2">{t('Davetlilere iptal bildirimi gider. Bu oturuma bağlı ihtiyaçlar yeniden açılır.')}</Typography>
+            <TextField label={t('Neden')} value={reason} onChange={(e) => setReason(e.target.value)} required inputProps={{ maxLength: 300 }} />
             <ErrorAlert error={cancel.error} />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setConfirm(null)}>Vazgeç</Button>
+          <Button onClick={() => setConfirm(null)}>{t('Vazgeç')}</Button>
           <Button color="error" variant="contained" disabled={reason.trim().length < 3 || cancel.isPending} onClick={() => cancel.mutate(undefined, { onSuccess: () => setConfirm(null) })}>
-            İptal et
+            {t('İptal et')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -552,7 +560,7 @@ function SessionIcsButton({ id }: { id: string }) {
   return (
     <>
       {error != null && <ErrorAlert error={error} />}
-      <Button onClick={download}>Takvim dosyası (.ics)</Button>
+      <Button onClick={download}>{t('Takvim dosyası (.ics)')}</Button>
     </>
   );
 }

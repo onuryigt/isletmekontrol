@@ -1,5 +1,5 @@
 import type { PermissionKey } from '../../../lib/permissions';
-import { t, tx } from '../../../i18n';
+import { tx } from '../../../i18n';
 
 export interface MarketItem {
   open?: boolean;

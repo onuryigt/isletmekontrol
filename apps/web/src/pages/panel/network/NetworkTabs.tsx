@@ -60,6 +60,7 @@ import {
 } from '../../../lib/network';
 import { useAccountMutation, useMembers } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
+import { t as translate } from '../../../i18n';
 
 const todayKey = () => new Date().toISOString().slice(0, 10);
 const shiftDay = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -74,23 +75,23 @@ function TargetPicker({ data, value, onChange }: { data: NetworkOverview; value:
   return (
     <Stack spacing={2}>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-        <TextField select fullWidth label="Bölgeler" value={value.regionIds ?? []} slotProps={{ select: { multiple: true } }}
+        <TextField select fullWidth label={translate('Bölgeler')} value={value.regionIds ?? []} slotProps={{ select: { multiple: true } }}
           onChange={(e) => onChange({ ...value, regionIds: e.target.value as unknown as string[] })}>
           {data.regions.map((r) => <MenuItem key={r.id} value={r.id}>{r.parentId ? `— ${r.name}` : r.name}</MenuItem>)}
         </TextField>
-        <TextField select fullWidth label="Formatlar" value={value.formatIds ?? []} slotProps={{ select: { multiple: true } }}
+        <TextField select fullWidth label={translate('Formatlar')} value={value.formatIds ?? []} slotProps={{ select: { multiple: true } }}
           onChange={(e) => onChange({ ...value, formatIds: e.target.value as unknown as string[] })}>
           {data.formats.map((f) => <MenuItem key={f.id} value={f.id}>{f.name}</MenuItem>)}
         </TextField>
       </Stack>
-      <TextField select fullWidth label="Şubeler" value={value.branchIds ?? []} slotProps={{ select: { multiple: true } }}
+      <TextField select fullWidth label={translate('Şubeler')} value={value.branchIds ?? []} slotProps={{ select: { multiple: true } }}
         onChange={(e) => onChange({ ...value, branchIds: e.target.value as unknown as string[] })}>
         {groups.flatMap((g) => [
           ...(g.label ? [<ListSubheader key={`h:${g.label}`}>{g.label}</ListSubheader>] : []),
           ...g.items.map((b) => <MenuItem key={b.id} value={b.id}>{b.name}</MenuItem>),
         ])}
       </TextField>
-      <FormControlLabel control={<Switch checked={!!value.includeInactive} onChange={(e) => onChange({ ...value, includeInactive: e.target.checked })} />} label="Planlanan, geçici kapalı ve kapanan şubeler de girsin" />
+      <FormControlLabel control={<Switch checked={!!value.includeInactive} onChange={(e) => onChange({ ...value, includeInactive: e.target.checked })} />} label={translate('Planlanan, geçici kapalı ve kapanan şubeler de girsin')} />
     </Stack>
   );
 }
@@ -123,11 +124,11 @@ export function RegionsTab({ data }: { data: NetworkOverview }) {
     <Stack spacing={3}>
       <Card sx={{ p: 2 }} data-tour="ag-bolge">
         <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-          <Typography variant="h6" component="h2">Bölgeler ve alanlar</Typography>
-          {data.canManageNetwork && <Button startIcon={<AddIcon />} onClick={() => setRegion({ name: '', code: '', parentId: '', managerMembershipId: '' })}>Bölge ekle</Button>}
+          <Typography variant="h6" component="h2">{translate('Bölgeler ve alanlar')}</Typography>
+          {data.canManageNetwork && <Button startIcon={<AddIcon />} onClick={() => setRegion({ name: '', code: '', parentId: '', managerMembershipId: '' })}>{translate('Bölge ekle')}</Button>}
         </Stack>
         {(saveRegion.error || archiveRegion.error) && <ErrorAlert error={saveRegion.error ?? archiveRegion.error} />}
-        {!data.regions.length ? <Typography color="text.secondary">Henüz bölge yok. Bölge ekleyin, alanları bir bölgenin altına koyun.</Typography> : (
+        {!data.regions.length ? <Typography color="text.secondary">{translate('Henüz bölge yok. Bölge ekleyin, alanları bir bölgenin altına koyun.')}</Typography> : (
           <Stack spacing={1}>
             {tops.map((r) => (
               <Box key={r.id}>
@@ -145,57 +146,57 @@ export function RegionsTab({ data }: { data: NetworkOverview }) {
 
       <Card sx={{ p: 2 }}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-          <Typography variant="h6" component="h2">Şube formatları</Typography>
-          {data.canManageNetwork && <Button startIcon={<AddIcon />} onClick={() => setFormat({ name: '', description: '' })}>Format ekle</Button>}
+          <Typography variant="h6" component="h2">{translate('Şube formatları')}</Typography>
+          {data.canManageNetwork && <Button startIcon={<AddIcon />} onClick={() => setFormat({ name: '', description: '' })}>{translate('Format ekle')}</Button>}
         </Stack>
         {(saveFormat.error || archiveFormat.error) && <ErrorAlert error={saveFormat.error ?? archiveFormat.error} />}
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
           {data.formats.map((f) => (
-            <Chip key={f.id} label={`${f.name} · ${f.branchCount} şube`} onClick={data.canManageNetwork ? () => setFormat({ id: f.id, name: f.name, description: f.description ?? '' }) : undefined}
+            <Chip key={f.id} label={translate('{name} · {branchCount} şube', { name: f.name, branchCount: f.branchCount })} onClick={data.canManageNetwork ? () => setFormat({ id: f.id, name: f.name, description: f.description ?? '' }) : undefined}
               onDelete={data.canManageNetwork ? () => archiveFormat.mutate(f.id) : undefined} />
           ))}
-          {!data.formats.length && <Typography color="text.secondary">Henüz format yok (cadde, AVM, kiosk ...).</Typography>}
+          {!data.formats.length && <Typography color="text.secondary">{translate('Henüz format yok (cadde, AVM, kiosk ...).')}</Typography>}
         </Stack>
       </Card>
 
       <Card sx={{ p: 2 }} data-tour="ag-ciro">
-        <Typography variant="h6" component="h2" sx={{ mb: 1 }}>Bölge kırılımlı ciro</Typography>
+        <Typography variant="h6" component="h2" sx={{ mb: 1 }}>{translate('Bölge kırılımlı ciro')}</Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
-          <TextField label="Başlangıç" type="date" value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField label="Bitiş" type="date" value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField label={translate('Başlangıç')} type="date" value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField label={translate('Bitiş')} type="date" value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
         </Stack>
         {sales.isLoading ? <Loading /> : sales.error ? <ErrorAlert error={sales.error} onRetry={() => sales.refetch()} /> : sales.data && (
           <>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-              Toplam {fmtMoney(sales.data.total)} · Kıyas: {fmtDate(sales.data.previous.from)} – {fmtDate(sales.data.previous.to)}
+              {translate('Toplam {tutar}', { tutar: fmtMoney(sales.data.total) })} · {translate('Kıyas: {aralik}', { aralik: `${fmtDate(sales.data.previous.from)} – ${fmtDate(sales.data.previous.to)}` })}
             </Typography>
             <ResponsiveTable
-              label="Bölge cirosu"
+              label={translate('Bölge cirosu')}
               rows={[...sales.data.regions, ...sales.data.areas]}
               rowKey={(r) => `${r.areaName ? 'a' : 'r'}:${r.key}`}
-              empty="Bu aralıkta satış yok."
+              empty={translate('Bu aralıkta satış yok.')}
               card={(r) => ({
                 title: r.areaName ? `${r.regionName} › ${r.areaName}` : r.regionName,
                 amount: fmtMoney(r.revenue),
                 fields: [
-                  { label: 'Şube', value: r.branches },
-                  { label: 'Şube başına', value: fmtMoney(r.averagePerBranch) },
-                  { label: 'Pay', value: `%${r.sharePct}` },
-                  { label: 'Önceki döneme göre', value: fmtChange(r.changePct) },
+                  { label: translate('Şube'), value: r.branches },
+                  { label: translate('Şube başına'), value: fmtMoney(r.averagePerBranch) },
+                  { label: translate('Pay'), value: `%${r.sharePct}` },
+                  { label: translate('Önceki döneme göre'), value: fmtChange(r.changePct) },
                 ],
               })}
             >
               <TableContainer>
-                <Table size="small" aria-label="Bölge cirosu">
+                <Table size="small" aria-label={translate('Bölge cirosu')}>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Bölge / alan</TableCell>
-                      <TableCell align="right">Şube</TableCell>
-                      <TableCell align="right">Ciro</TableCell>
-                      <TableCell align="right">Şube başına</TableCell>
-                      <TableCell align="right">Ortalama fiş</TableCell>
-                      <TableCell align="right">Pay</TableCell>
-                      <TableCell align="right">Önceki döneme göre</TableCell>
+                      <TableCell>{translate('Bölge / alan')}</TableCell>
+                      <TableCell align="right">{translate('Şube')}</TableCell>
+                      <TableCell align="right">{translate('Ciro')}</TableCell>
+                      <TableCell align="right">{translate('Şube başına')}</TableCell>
+                      <TableCell align="right">{translate('Ortalama fiş')}</TableCell>
+                      <TableCell align="right">{translate('Pay')}</TableCell>
+                      <TableCell align="right">{translate('Önceki döneme göre')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -220,41 +221,41 @@ export function RegionsTab({ data }: { data: NetworkOverview }) {
 
       {region && (
         <Dialog open onClose={() => setRegion(null)} fullWidth maxWidth="xs" component="form" onSubmit={(e: FormEvent) => { e.preventDefault(); saveRegion.mutate(region, { onSuccess: () => setRegion(null) }); }}>
-          <DialogTitle>{region.id ? 'Bölgeyi düzenle' : 'Bölge ekle'}</DialogTitle>
+          <DialogTitle>{region.id ? translate('Bölgeyi düzenle') : translate('Bölge ekle')}</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
               {saveRegion.error && <ErrorAlert error={saveRegion.error} />}
-              <TextField required label="Ad" value={region.name} onChange={(e) => setRegion({ ...region, name: e.target.value })} />
-              <TextField label="Kod" value={region.code} onChange={(e) => setRegion({ ...region, code: e.target.value })} />
-              <TextField select label="Üst bölge" value={region.parentId} onChange={(e) => setRegion({ ...region, parentId: e.target.value })} helperText="Seçerseniz bu kayıt o bölgenin alanı olur." slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
-                <MenuItem value="">Yok (bölge)</MenuItem>
+              <TextField required label={translate('Ad')} value={region.name} onChange={(e) => setRegion({ ...region, name: e.target.value })} />
+              <TextField label={translate('Kod')} value={region.code} onChange={(e) => setRegion({ ...region, code: e.target.value })} />
+              <TextField select label={translate('Üst bölge')} value={region.parentId} onChange={(e) => setRegion({ ...region, parentId: e.target.value })} helperText={translate('Seçerseniz bu kayıt o bölgenin alanı olur.')} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+                <MenuItem value="">{translate('Yok (bölge)')}</MenuItem>
                 {tops.filter((t) => t.id !== region.id).map((t) => <MenuItem key={t.id} value={t.id}>{t.name}</MenuItem>)}
               </TextField>
-              <TextField select label="Bölge sorumlusu" value={region.managerMembershipId} onChange={(e) => setRegion({ ...region, managerMembershipId: e.target.value })} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
-                <MenuItem value="">Seçilmedi</MenuItem>
+              <TextField select label={translate('Bölge sorumlusu')} value={region.managerMembershipId} onChange={(e) => setRegion({ ...region, managerMembershipId: e.target.value })} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+                <MenuItem value="">{translate('Seçilmedi')}</MenuItem>
                 {(members.data ?? []).filter((m) => m.status === 'ACTIVE').map((m) => <MenuItem key={m.id} value={m.id}>{m.user.fullName}</MenuItem>)}
               </TextField>
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setRegion(null)}>Vazgeç</Button>
-            <Button type="submit" variant="contained" disabled={saveRegion.isPending}>Kaydet</Button>
+            <Button onClick={() => setRegion(null)}>{translate('Vazgeç')}</Button>
+            <Button type="submit" variant="contained" disabled={saveRegion.isPending}>{translate('Kaydet')}</Button>
           </DialogActions>
         </Dialog>
       )}
       {format && (
         <Dialog open onClose={() => setFormat(null)} fullWidth maxWidth="xs" component="form" onSubmit={(e: FormEvent) => { e.preventDefault(); saveFormat.mutate(format, { onSuccess: () => setFormat(null) }); }}>
-          <DialogTitle>{format.id ? 'Formatı düzenle' : 'Format ekle'}</DialogTitle>
+          <DialogTitle>{format.id ? translate('Formatı düzenle') : 'Format ekle'}</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
               {saveFormat.error && <ErrorAlert error={saveFormat.error} />}
-              <TextField required label="Ad" value={format.name} onChange={(e) => setFormat({ ...format, name: e.target.value })} />
-              <TextField label="Açıklama" value={format.description} onChange={(e) => setFormat({ ...format, description: e.target.value })} />
+              <TextField required label={translate('Ad')} value={format.name} onChange={(e) => setFormat({ ...format, name: e.target.value })} />
+              <TextField label={translate('Açıklama')} value={format.description} onChange={(e) => setFormat({ ...format, description: e.target.value })} />
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setFormat(null)}>Vazgeç</Button>
-            <Button type="submit" variant="contained" disabled={saveFormat.isPending}>Kaydet</Button>
+            <Button onClick={() => setFormat(null)}>{translate('Vazgeç')}</Button>
+            <Button type="submit" variant="contained" disabled={saveFormat.isPending}>{translate('Kaydet')}</Button>
           </DialogActions>
         </Dialog>
       )}
@@ -267,10 +268,10 @@ function RegionLine({ r, canEdit, onEdit, onArchive }: { r: NetworkOverview['reg
     <Stack direction="row" alignItems="center" spacing={1} sx={{ py: 0.5 }}>
       <Typography fontWeight={r.parentId ? 400 : 600}>{r.name}</Typography>
       {r.code && <Chip size="small" label={r.code} />}
-      <Typography variant="body2" color="text.secondary">{r.branchCount} şube{r.managerName ? ` · ${r.managerName}` : ''}</Typography>
+      <Typography variant="body2" color="text.secondary">{translate('{n} şube', { n: r.branchCount })}{r.managerName ? ` · ${r.managerName}` : ''}</Typography>
       <Box sx={{ flex: 1 }} />
-      {canEdit && <Button size="small" onClick={onEdit}>Düzenle</Button>}
-      {canEdit && <IconButton size="small" aria-label={`${r.name} arşivle`} onClick={onArchive}><ArchiveIcon fontSize="small" /></IconButton>}
+      {canEdit && <Button size="small" onClick={onEdit}>{translate('Düzenle')}</Button>}
+      {canEdit && <IconButton size="small" aria-label={translate('{name} arşivle', { name: r.name })} onClick={onArchive}><ArchiveIcon fontSize="small" /></IconButton>}
     </Stack>
   );
 }
@@ -289,34 +290,34 @@ export function OpeningsTab({ data }: { data: NetworkOverview }) {
   return (
     <Stack spacing={2} data-tour="ag-acilis">
       <Stack direction="row" justifyContent="flex-end">
-        {editable.length > 0 && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen(true)}>Açılış projesi</Button>}
+        {editable.length > 0 && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen(true)}>{translate('Açılış projesi')}</Button>}
       </Stack>
       {q.isLoading ? <Loading /> : q.error ? <ErrorAlert error={q.error} onRetry={() => q.refetch()} /> : !q.data?.length ? (
-        <EmptyState title="Açılış projesi yok" text="Yeni şube için proje açın: hazır aşama listesi hedef güne göre takvimlenir, adımları şubede göreve çevirebilirsiniz." />
+        <EmptyState title={translate('Açılış projesi yok')} text={translate('Yeni şube için proje açın: hazır aşama listesi hedef güne göre takvimlenir, adımları şubede göreve çevirebilirsiniz.')} />
       ) : q.data.map((p) => <ProjectCard key={p.id} p={p} />)}
       {open && (
         <Dialog open onClose={() => setOpen(false)} fullWidth maxWidth="xs" component="form" onSubmit={(e: FormEvent) => {
           e.preventDefault();
           create.mutate({ branchId: form.branchId, name: form.name, targetOn: form.targetOn || null, ownerMembershipId: form.ownerMembershipId || null }, { onSuccess: () => setOpen(false) });
         }}>
-          <DialogTitle>Açılış projesi</DialogTitle>
+          <DialogTitle>{translate('Açılış projesi')}</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
               {create.error && <ErrorAlert error={create.error} />}
-              <TextField select required label="Şube" value={form.branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })}>
+              <TextField select required label={translate('Şube')} value={form.branchId} onChange={(e) => setForm({ ...form, branchId: e.target.value })}>
                 {editable.map((b) => <MenuItem key={b.branchId} value={b.branchId}>{b.branchName}</MenuItem>)}
               </TextField>
-              <TextField required label="Proje adı" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-              <TextField label="Hedef açılış günü" type="date" value={form.targetOn} onChange={(e) => setForm({ ...form, targetOn: e.target.value })} helperText="Verilirse adımların son günü bu tarihten geriye sayılır." slotProps={{ inputLabel: { shrink: true } }} />
-              <TextField select label="Proje sorumlusu" value={form.ownerMembershipId} onChange={(e) => setForm({ ...form, ownerMembershipId: e.target.value })} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
-                <MenuItem value="">Seçilmedi</MenuItem>
+              <TextField required label={translate('Proje adı')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <TextField label={translate('Hedef açılış günü')} type="date" value={form.targetOn} onChange={(e) => setForm({ ...form, targetOn: e.target.value })} helperText={translate('Verilirse adımların son günü bu tarihten geriye sayılır.')} slotProps={{ inputLabel: { shrink: true } }} />
+              <TextField select label={translate('Proje sorumlusu')} value={form.ownerMembershipId} onChange={(e) => setForm({ ...form, ownerMembershipId: e.target.value })} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+                <MenuItem value="">{translate('Seçilmedi')}</MenuItem>
                 {(members.data ?? []).filter((m) => m.status === 'ACTIVE').map((m) => <MenuItem key={m.id} value={m.id}>{m.user.fullName}</MenuItem>)}
               </TextField>
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setOpen(false)}>Vazgeç</Button>
-            <Button type="submit" variant="contained" disabled={create.isPending}>Oluştur</Button>
+            <Button onClick={() => setOpen(false)}>{translate('Vazgeç')}</Button>
+            <Button type="submit" variant="contained" disabled={create.isPending}>{translate('Oluştur')}</Button>
           </DialogActions>
         </Dialog>
       )}
@@ -340,17 +341,17 @@ function ProjectCard({ p }: { p: OpeningProject }) {
         <Box>
           <Typography variant="h6" component="h2">{p.name}</Typography>
           <Typography variant="body2" color="text.secondary">
-            {p.branchName}{p.targetOn ? ` · Hedef ${fmtDate(p.targetOn)}` : ''}{p.progress.daysToTarget !== null ? ` (${p.progress.daysToTarget} gün)` : ''}{p.ownerName ? ` · ${p.ownerName}` : ''}
+            {p.branchName}{p.targetOn ? ` · ${translate('Hedef {tarih}', { tarih: fmtDate(p.targetOn) })}` : ''}{p.progress.daysToTarget !== null ? ` (${translate('{n} gün', { n: p.progress.daysToTarget })})` : ''}{p.ownerName ? ` · ${p.ownerName}` : ''}
           </Typography>
         </Box>
         <Stack direction="row" spacing={1} alignItems="center">
-          {p.status !== 'ACTIVE' ? <StatusBadge status={p.status === 'DONE' ? 'ahead' : 'locked'} label={p.status === 'DONE' ? 'Tamamlandı' : 'İptal'} />
-            : p.progress.atRisk ? <StatusBadge status="critical" label={`Riskte · ${p.progress.overdueCount} adım gecikti`} /> : <StatusBadge status="ontrack" label="Planda" />}
-          {p.canEdit && p.status === 'ACTIVE' && <Button size="small" disabled={p.progress.done < p.progress.total} onClick={() => finish.mutate('DONE')}>Bitir</Button>}
+          {p.status !== 'ACTIVE' ? <StatusBadge status={p.status === 'DONE' ? 'ahead' : 'locked'} label={p.status === 'DONE' ? translate('Tamamlandı') : translate('İptal')} />
+            : p.progress.atRisk ? <StatusBadge status="critical" label={translate('Riskte · {overdueCount} adım gecikti', { overdueCount: p.progress.overdueCount })} /> : <StatusBadge status="ontrack" label={translate('Planda')} />}
+          {p.canEdit && p.status === 'ACTIVE' && <Button size="small" disabled={p.progress.done < p.progress.total} onClick={() => finish.mutate('DONE')}>{translate('Bitir')}</Button>}
         </Stack>
       </Stack>
-      <LinearProgress variant="determinate" value={p.progress.percent} sx={{ my: 1.5 }} aria-label={`${p.name} ilerleme`} />
-      <Typography variant="caption" color="text.secondary">%{p.progress.percent} · {p.progress.done}/{p.progress.total} adım{p.progress.maxLateDays ? ` · en uzun gecikme ${p.progress.maxLateDays} gün` : ''}</Typography>
+      <LinearProgress variant="determinate" value={p.progress.percent} sx={{ my: 1.5 }} aria-label={translate('{name} ilerleme', { name: p.name })} />
+      <Typography variant="caption" color="text.secondary">%{p.progress.percent} · {translate('{yapilan}/{toplam} adım', { yapilan: p.progress.done, toplam: p.progress.total })}{p.progress.maxLateDays ? ` · ${translate('en uzun gecikme {n} gün', { n: p.progress.maxLateDays })}` : ''}</Typography>
       {err && <ErrorAlert error={err} />}
       {phases.map((phase) => (
         <Box key={phase} sx={{ mt: 1.5 }}>
@@ -361,9 +362,9 @@ function ProjectCard({ p }: { p: OpeningProject }) {
               <Typography variant="body2" sx={{ textDecoration: s.doneAt ? 'line-through' : undefined, flex: 1, minWidth: 160 }}>{s.title}</Typography>
               {s.dueOn && <Typography variant="caption" color={s.late ? 'error' : 'text.secondary'}>{fmtDate(s.dueOn)}</Typography>}
               {s.assigneeName && <Chip size="small" label={s.assigneeName} />}
-              {s.taskId && <Chip size="small" color="info" label="Görevde" />}
-              {p.canEdit && !s.doneAt && !s.taskId && p.status === 'ACTIVE' && <Button size="small" onClick={() => toTask.mutate(s.id)}>Göreve çevir</Button>}
-              {p.canEdit && p.status === 'ACTIVE' && <IconButton size="small" aria-label={`${s.title} sil`} onClick={() => remove.mutate(s.id)}><DeleteIcon fontSize="small" /></IconButton>}
+              {s.taskId && <Chip size="small" color="info" label={translate('Görevde')} />}
+              {p.canEdit && !s.doneAt && !s.taskId && p.status === 'ACTIVE' && <Button size="small" onClick={() => toTask.mutate(s.id)}>{translate('Göreve çevir')}</Button>}
+              {p.canEdit && p.status === 'ACTIVE' && <IconButton size="small" aria-label={translate('{title} sil', { title: s.title })} onClick={() => remove.mutate(s.id)}><DeleteIcon fontSize="small" /></IconButton>}
             </Stack>
           ))}
         </Box>
@@ -373,14 +374,14 @@ function ProjectCard({ p }: { p: OpeningProject }) {
           e.preventDefault();
           add.mutate({ phase: step.phase, title: step.title, dueOn: step.dueOn || null, assigneeMembershipId: step.assigneeMembershipId || null }, { onSuccess: () => setStep({ phase: step.phase, title: '', dueOn: '', assigneeMembershipId: '' }) });
         }}>
-          <TextField size="small" required label="Aşama" value={step.phase} onChange={(e) => setStep({ ...step, phase: e.target.value })} />
-          <TextField size="small" required label="Adım" value={step.title} onChange={(e) => setStep({ ...step, title: e.target.value })} sx={{ flex: 1 }} />
-          <TextField size="small" type="date" label="Son gün" value={step.dueOn} onChange={(e) => setStep({ ...step, dueOn: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField size="small" select label="Sorumlu" value={step.assigneeMembershipId} onChange={(e) => setStep({ ...step, assigneeMembershipId: e.target.value })} sx={{ minWidth: 160 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+          <TextField size="small" required label={translate('Aşama')} value={step.phase} onChange={(e) => setStep({ ...step, phase: e.target.value })} />
+          <TextField size="small" required label={translate('Adım')} value={step.title} onChange={(e) => setStep({ ...step, title: e.target.value })} sx={{ flex: 1 }} />
+          <TextField size="small" type="date" label={translate('Son gün')} value={step.dueOn} onChange={(e) => setStep({ ...step, dueOn: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField size="small" select label={translate('Sorumlu')} value={step.assigneeMembershipId} onChange={(e) => setStep({ ...step, assigneeMembershipId: e.target.value })} sx={{ minWidth: 160 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
             <MenuItem value="">—</MenuItem>
             {(members.data ?? []).filter((m) => m.status === 'ACTIVE').map((m) => <MenuItem key={m.id} value={m.id}>{m.user.fullName}</MenuItem>)}
           </TextField>
-          <Button type="submit" disabled={add.isPending}>Adım ekle</Button>
+          <Button type="submit" disabled={add.isPending}>{translate('Adım ekle')}</Button>
         </Stack>
       )}
     </Card>
@@ -420,20 +421,20 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
   return (
     <Stack spacing={2} data-tour="ag-belge">
       <Grid container spacing={2}>
-        <Grid size={{ xs: 4 }}><StatTile label="Süresi dolan" value={docs.counts.expired} trend={docs.counts.expired ? 'bad' : 'neutral'} /></Grid>
-        <Grid size={{ xs: 4 }}><StatTile label="Süresi yaklaşan" value={docs.counts.expiring} /></Grid>
-        <Grid size={{ xs: 4 }}><StatTile label="Belge" value={docs.counts.total} /></Grid>
+        <Grid size={{ xs: 4 }}><StatTile label={translate('Süresi dolan')} value={docs.counts.expired} trend={docs.counts.expired ? 'bad' : 'neutral'} /></Grid>
+        <Grid size={{ xs: 4 }}><StatTile label={translate('Süresi yaklaşan')} value={docs.counts.expiring} /></Grid>
+        <Grid size={{ xs: 4 }}><StatTile label={translate('Belge')} value={docs.counts.total} /></Grid>
       </Grid>
       <Card sx={{ p: 2 }} data-tour="ag-uyum">
-        <Typography variant="h6" component="h2">Zorunlu belge uyumu</Typography>
+        <Typography variant="h6" component="h2">{translate('Zorunlu belge uyumu')}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-          Zorunlu türler: {docs.kinds.filter((k) => k.required).map((k) => k.label).join(', ')}.
+          {translate('Zorunlu türler: {turler}.', { turler: docs.kinds.filter((k) => k.required).map((k) => k.label).join(', ') })}
         </Typography>
         <Stack spacing={1}>
           {docs.compliance.map((c) => (
             <Stack key={c.branchId} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
               <Typography sx={{ minWidth: 160 }} fontWeight={600}>{c.branchName}</Typography>
-              <LinearProgress variant="determinate" value={c.percent} sx={{ flex: 1 }} color={c.percent === 100 ? 'success' : c.percent >= 50 ? 'warning' : 'error'} aria-label={`${c.branchName} uyum`} />
+              <LinearProgress variant="determinate" value={c.percent} sx={{ flex: 1 }} color={c.percent === 100 ? 'success' : c.percent >= 50 ? 'warning' : 'error'} aria-label={translate('{branchName} uyum', { branchName: c.branchName })} />
               <Typography variant="body2" sx={{ minWidth: 48 }}>%{c.percent}</Typography>
               <Typography variant="caption" color="text.secondary">
                 {[...c.missing.map((m) => `Eksik: ${m}`), ...c.expired.map((m) => `Doldu: ${m}`)].join(' · ')}
@@ -443,11 +444,11 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
         </Stack>
       </Card>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} justifyContent="space-between">
-        <TextField select label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 220 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
-          <MenuItem value="">Tümü</MenuItem>
+        <TextField select label={translate('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 220 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+          <MenuItem value="">{translate('Tümü')}</MenuItem>
           {Object.entries(DOC_STATUS).map(([k, v]) => <MenuItem key={k} value={k}>{v.label}</MenuItem>)}
         </TextField>
-        {editable.length > 0 && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEdit({ branchId: editable[0].branchId, kind: docs.kinds[0].key, title: docs.kinds[0].label, warnDays: 30 })}>Belge ekle</Button>}
+        {editable.length > 0 && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEdit({ branchId: editable[0].branchId, kind: docs.kinds[0].key, title: docs.kinds[0].label, warnDays: 30 })}>{translate('Belge ekle')}</Button>}
       </Stack>
       {(remove.error || upload.error) && <ErrorAlert error={remove.error ?? upload.error} />}
       <input ref={fileRef} type="file" hidden accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => {
@@ -456,27 +457,27 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
         e.target.value = '';
       }} />
       <ResponsiveTable
-        label="Şube belgeleri"
+        label={translate('Şube belgeleri')}
         rows={rows}
         rowKey={(d) => d.id}
         empty="Belge yok."
         card={(d) => ({
           title: d.title,
           subtitle: `${d.branchName} · ${d.kindLabel}`,
-          badge: <StatusBadge status={DOC_STATUS[d.status].tone} label={DOC_STATUS[d.status].label} />,
-          fields: [!!d.expiresOn && { label: 'Bitiş', value: `${fmtDate(d.expiresOn)}${d.daysLeft !== null ? ` (${d.daysLeft} gün)` : ''}` }, !!d.number && { label: 'No', value: d.number }],
+          badge: <StatusBadge status={DOC_STATUS[d.status].tone} label={translate(DOC_STATUS[d.status].label)} />,
+          fields: [!!d.expiresOn && { label: translate('Bitiş'), value: `${fmtDate(d.expiresOn)}${d.daysLeft !== null ? ` (${translate('{n} gün', { n: d.daysLeft })})` : ''}` }, !!d.number && { label: translate('No'), value: d.number }],
           actions: <DocActions d={d} onEdit={() => setEdit({ ...d })} onRemove={() => remove.mutate(d.id)} onUpload={() => { setUploadFor(d.id); fileRef.current?.click(); }} onDownload={() => void download(d)} />,
         })}
       >
         <TableContainer component={Card}>
-          <Table size="small" aria-label="Şube belgeleri">
+          <Table size="small" aria-label={translate('Şube belgeleri')}>
             <TableHead>
               <TableRow>
-                <TableCell>Şube</TableCell>
-                <TableCell>Tür</TableCell>
-                <TableCell>Belge</TableCell>
-                <TableCell>Bitiş</TableCell>
-                <TableCell>Durum</TableCell>
+                <TableCell>{translate('Şube')}</TableCell>
+                <TableCell>{translate('Tür')}</TableCell>
+                <TableCell>{translate('Belge')}</TableCell>
+                <TableCell>{translate('Bitiş')}</TableCell>
+                <TableCell>{translate('Durum')}</TableCell>
                 <TableCell align="right" />
               </TableRow>
             </TableHead>
@@ -486,8 +487,8 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
                   <TableCell>{d.branchName}</TableCell>
                   <TableCell>{d.kindLabel}</TableCell>
                   <TableCell>{d.title}{d.number ? ` · ${d.number}` : ''}</TableCell>
-                  <TableCell>{d.expiresOn ? `${fmtDate(d.expiresOn)}${d.daysLeft !== null ? ` (${d.daysLeft} gün)` : ''}` : '—'}</TableCell>
-                  <TableCell><StatusBadge status={DOC_STATUS[d.status].tone} label={DOC_STATUS[d.status].label} /></TableCell>
+                  <TableCell>{d.expiresOn ? `${fmtDate(d.expiresOn)}${d.daysLeft !== null ? ` (${translate('{n} gün', { n: d.daysLeft })})` : ''}` : '—'}</TableCell>
+                  <TableCell><StatusBadge status={DOC_STATUS[d.status].tone} label={translate(DOC_STATUS[d.status].label)} /></TableCell>
                   <TableCell align="right"><DocActions d={d} onEdit={() => setEdit({ ...d })} onRemove={() => remove.mutate(d.id)} onUpload={() => { setUploadFor(d.id); fileRef.current?.click(); }} onDownload={() => void download(d)} /></TableCell>
                 </TableRow>
               ))}
@@ -497,31 +498,31 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
       </ResponsiveTable>
       {edit && (
         <Dialog open onClose={() => setEdit(null)} fullWidth maxWidth="sm" component="form" onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(edit, { onSuccess: () => setEdit(null) }); }}>
-          <DialogTitle>{edit.id ? 'Belgeyi düzenle' : 'Belge ekle'}</DialogTitle>
+          <DialogTitle>{edit.id ? translate('Belgeyi düzenle') : 'Belge ekle'}</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
               {save.error && <ErrorAlert error={save.error} />}
               {!edit.id && (
-                <TextField select required label="Şube" value={edit.branchId} onChange={(e) => setEdit({ ...edit, branchId: e.target.value })}>
+                <TextField select required label={translate('Şube')} value={edit.branchId} onChange={(e) => setEdit({ ...edit, branchId: e.target.value })}>
                   {editable.map((b) => <MenuItem key={b.branchId} value={b.branchId}>{b.branchName}</MenuItem>)}
                 </TextField>
               )}
-              <TextField select required label="Tür" value={edit.kind ?? ''} onChange={(e) => setEdit({ ...edit, kind: e.target.value, title: edit.title || docs.kinds.find((k) => k.key === e.target.value)?.label })}>
+              <TextField select required label={translate('Tür')} value={edit.kind ?? ''} onChange={(e) => setEdit({ ...edit, kind: e.target.value, title: edit.title || docs.kinds.find((k) => k.key === e.target.value)?.label })}>
                 {docs.kinds.map((k) => <MenuItem key={k.key} value={k.key}>{k.label}{k.required ? ' (zorunlu)' : ''}</MenuItem>)}
               </TextField>
-              <TextField required label="Belge adı" value={edit.title ?? ''} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
-              <TextField label="Belge no" value={edit.number ?? ''} onChange={(e) => setEdit({ ...edit, number: e.target.value })} />
+              <TextField required label={translate('Belge adı')} value={edit.title ?? ''} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
+              <TextField label={translate('Belge no')} value={edit.number ?? ''} onChange={(e) => setEdit({ ...edit, number: e.target.value })} />
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                <TextField fullWidth label="Veriliş" type="date" value={edit.issuedOn ?? ''} onChange={(e) => setEdit({ ...edit, issuedOn: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-                <TextField fullWidth label="Son geçerlilik" type="date" value={edit.expiresOn ?? ''} onChange={(e) => setEdit({ ...edit, expiresOn: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-                <TextField fullWidth label="Kaç gün önce hatırlat" value={edit.warnDays ?? 30} onChange={(e) => setEdit({ ...edit, warnDays: Number(e.target.value) || 0 })} inputMode="numeric" />
+                <TextField fullWidth label={translate('Veriliş')} type="date" value={edit.issuedOn ?? ''} onChange={(e) => setEdit({ ...edit, issuedOn: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+                <TextField fullWidth label={translate('Son geçerlilik')} type="date" value={edit.expiresOn ?? ''} onChange={(e) => setEdit({ ...edit, expiresOn: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+                <TextField fullWidth label={translate('Kaç gün önce hatırlat')} value={edit.warnDays ?? 30} onChange={(e) => setEdit({ ...edit, warnDays: Number(e.target.value) || 0 })} inputMode="numeric" />
               </Stack>
-              <TextField label="Not" value={edit.note ?? ''} onChange={(e) => setEdit({ ...edit, note: e.target.value })} multiline minRows={2} />
+              <TextField label={translate('Not')} value={edit.note ?? ''} onChange={(e) => setEdit({ ...edit, note: e.target.value })} multiline minRows={2} />
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setEdit(null)}>Vazgeç</Button>
-            <Button type="submit" variant="contained" disabled={save.isPending}>Kaydet</Button>
+            <Button onClick={() => setEdit(null)}>{translate('Vazgeç')}</Button>
+            <Button type="submit" variant="contained" disabled={save.isPending}>{translate('Kaydet')}</Button>
           </DialogActions>
         </Dialog>
       )}
@@ -532,10 +533,10 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
 function DocActions({ d, onEdit, onRemove, onUpload, onDownload }: { d: BranchDoc; onEdit(): void; onRemove(): void; onUpload(): void; onDownload(): void }) {
   return (
     <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-      {d.hasFile && <Button size="small" onClick={onDownload}>Dosya</Button>}
-      {d.canEdit && <Tooltip title="Dosya yükle (PDF ya da görsel)"><IconButton size="small" aria-label={`${d.title} dosya yükle`} onClick={onUpload}><AttachFileIcon fontSize="small" /></IconButton></Tooltip>}
-      {d.canEdit && <Button size="small" onClick={onEdit}>Düzenle</Button>}
-      {d.canEdit && <IconButton size="small" aria-label={`${d.title} sil`} onClick={onRemove}><DeleteIcon fontSize="small" /></IconButton>}
+      {d.hasFile && <Button size="small" onClick={onDownload}>{translate('Dosya')}</Button>}
+      {d.canEdit && <Tooltip title={translate('Dosya yükle (PDF ya da görsel)')}><IconButton size="small" aria-label={translate('{title} dosya yükle', { title: d.title })} onClick={onUpload}><AttachFileIcon fontSize="small" /></IconButton></Tooltip>}
+      {d.canEdit && <Button size="small" onClick={onEdit}>{translate('Düzenle')}</Button>}
+      {d.canEdit && <IconButton size="small" aria-label={translate('{title} sil', { title: d.title })} onClick={onRemove}><DeleteIcon fontSize="small" /></IconButton>}
     </Stack>
   );
 }
@@ -547,44 +548,44 @@ function DocActions({ d, onEdit, onRemove, onUpload, onDownload }: { d: BranchDo
 export function LaunchesTab({ data }: { data: NetworkOverview }) {
   const q = useLaunches();
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: '', launchOn: shiftDay(todayKey(), 14), itemId: '', description: '', checklist: 'Personel eğitimi\nAfiş ve menü kartı\nİlk malzeme sevkiyatı', autoLive: true });
+  const [form, setForm] = useState({ name: '', launchOn: shiftDay(todayKey(), 14), itemId: '', description: '', checklist: translate('Personel eğitimi\nAfiş ve menü kartı\nİlk malzeme sevkiyatı'), autoLive: true });
   const [target, setTarget] = useState<Target>({});
   const items = useLaunchItems(open);
   const create = useAccountMutation((api, body: unknown) => api.post('/network/launches', body), NETWORK_KEYS);
   return (
     <Stack spacing={2} data-tour="ag-lansman">
       <Stack direction="row" justifyContent="flex-end">
-        {data.canManageNetwork && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen(true)}>Lansman planla</Button>}
+        {data.canManageNetwork && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen(true)}>{translate('Lansman planla')}</Button>}
       </Stack>
       {q.isLoading ? <Loading /> : q.error ? <ErrorAlert error={q.error} onRetry={() => q.refetch()} /> : !q.data?.length ? (
-        <EmptyState title="Lansman yok" text="Yeni ürünü şubelerde planlı açın: fiyat, reçete ve görsel hazırlığı otomatik denetlenir; şubeler kendi maddelerini işaretler." />
+        <EmptyState title={translate('Lansman yok')} text={translate('Yeni ürünü şubelerde planlı açın: fiyat, reçete ve görsel hazırlığı otomatik denetlenir; şubeler kendi maddelerini işaretler.')} />
       ) : q.data.map((l) => <LaunchCard key={l.id} l={l} />)}
       {open && (
         <Dialog open onClose={() => setOpen(false)} fullWidth maxWidth="sm" component="form" onSubmit={(e: FormEvent) => {
           e.preventDefault();
           create.mutate({ ...target, name: form.name, launchOn: form.launchOn, itemId: form.itemId || null, autoLive: !!form.itemId && form.autoLive, description: form.description || null, checklist: form.checklist.split('\n').map((s) => s.trim()).filter(Boolean) }, { onSuccess: () => setOpen(false) });
         }}>
-          <DialogTitle>Ürün lansmanı</DialogTitle>
+          <DialogTitle>{translate('Ürün lansmanı')}</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
               {create.error && <ErrorAlert error={create.error} />}
-              <TextField required label="Lansman adı" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-              <TextField required label="Lansman günü" type="date" value={form.launchOn} onChange={(e) => setForm({ ...form, launchOn: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-              <TextField select label="Kasa ürünü" value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value })} helperText="Seçerseniz şubede fiyat, reçete ve görsel hazırlığı otomatik denetlenir." slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
-                <MenuItem value="">Bağlama</MenuItem>
+              <TextField required label={translate('Lansman adı')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <TextField required label={translate('Lansman günü')} type="date" value={form.launchOn} onChange={(e) => setForm({ ...form, launchOn: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+              <TextField select label={translate('Kasa ürünü')} value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value })} helperText={translate('Seçerseniz şubede fiyat, reçete ve görsel hazırlığı otomatik denetlenir.')} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+                <MenuItem value="">{translate('Bağlama')}</MenuItem>
                 {(items.data ?? []).map((i) => <MenuItem key={i.id} value={i.id}>{i.name} · {i.businessName}</MenuItem>)}
               </TextField>
               {form.itemId && (
-                <FormControlLabel control={<Switch checked={form.autoLive} onChange={(e) => setForm({ ...form, autoLive: e.target.checked })} />} label="Lansman günü ürünü hedef şubelerde kasada kendiliğinden satışa aç" />
+                <FormControlLabel control={<Switch checked={form.autoLive} onChange={(e) => setForm({ ...form, autoLive: e.target.checked })} />} label={translate('Lansman günü ürünü hedef şubelerde kasada kendiliğinden satışa aç')} />
               )}
-              <TextField label="Açıklama" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-              <TextField label="Şube hazırlık maddeleri (her satıra bir madde)" value={form.checklist} onChange={(e) => setForm({ ...form, checklist: e.target.value })} multiline minRows={3} />
+              <TextField label={translate('Açıklama')} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+              <TextField label={translate('Şube hazırlık maddeleri (her satıra bir madde)')} value={form.checklist} onChange={(e) => setForm({ ...form, checklist: e.target.value })} multiline minRows={3} />
               <TargetPicker data={data} value={target} onChange={setTarget} />
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setOpen(false)}>Vazgeç</Button>
-            <Button type="submit" variant="contained" disabled={create.isPending || emptyTarget(target)}>Planla</Button>
+            <Button onClick={() => setOpen(false)}>{translate('Vazgeç')}</Button>
+            <Button type="submit" variant="contained" disabled={create.isPending || emptyTarget(target)}>{translate('Planla')}</Button>
           </DialogActions>
         </Dialog>
       )}
@@ -603,28 +604,28 @@ function LaunchCard({ l }: { l: Launch }) {
         <Box>
           <Typography variant="h6" component="h2">{l.name}</Typography>
           <Typography variant="body2" color="text.secondary">
-            {fmtDate(l.launchOn)} ({l.daysLeft >= 0 ? `${l.daysLeft} gün kaldı` : `${-l.daysLeft} gün önce`}){l.itemName ? ` · ${l.itemName}` : ''} · {l.readyCount}/{l.branchCount} şube hazır
+            {fmtDate(l.launchOn)} ({l.daysLeft >= 0 ? translate('{daysLeft} gün kaldı', { daysLeft: l.daysLeft }) : translate('{n} gün önce', { n: -l.daysLeft })}){l.itemName ? ` · ${l.itemName}` : ''} · {translate('{hazir}/{toplam} şube hazır', { hazir: l.readyCount, toplam: l.branchCount })}
           </Typography>
         </Box>
         <Stack direction="row" spacing={1} alignItems="center">
-          <StatusBadge status={l.status === 'LIVE' ? 'ahead' : l.status === 'CANCELLED' ? 'locked' : 'info'} label={l.status === 'LIVE' ? 'Satışta' : l.status === 'CANCELLED' ? 'İptal' : 'Planlandı'} />
-          {l.canManage && l.status === 'PLANNED' && l.itemId && <Button size="small" variant="outlined" disabled={live.isPending} onClick={() => setConfirm('live')}>Kasada satışa aç</Button>}
-          {l.canManage && l.status === 'PLANNED' && !l.itemId && <Button size="small" onClick={() => status.mutate('LIVE')}>Satışta say</Button>}
-          {l.canManage && l.status === 'LIVE' && l.liveAt && <Button size="small" color="inherit" disabled={live.isPending} onClick={() => setConfirm('revert')}>Satışı geri al</Button>}
-          {l.canManage && l.status === 'PLANNED' && <Button size="small" color="inherit" onClick={() => status.mutate('CANCELLED')}>İptal</Button>}
+          <StatusBadge status={l.status === 'LIVE' ? 'ahead' : l.status === 'CANCELLED' ? 'locked' : 'info'} label={l.status === 'LIVE' ? translate('Satışta') : l.status === 'CANCELLED' ? translate('İptal') : translate('Planlandı')} />
+          {l.canManage && l.status === 'PLANNED' && l.itemId && <Button size="small" variant="outlined" disabled={live.isPending} onClick={() => setConfirm('live')}>{translate('Kasada satışa aç')}</Button>}
+          {l.canManage && l.status === 'PLANNED' && !l.itemId && <Button size="small" onClick={() => status.mutate('LIVE')}>{translate('Satışta say')}</Button>}
+          {l.canManage && l.status === 'LIVE' && l.liveAt && <Button size="small" color="inherit" disabled={live.isPending} onClick={() => setConfirm('revert')}>{translate('Satışı geri al')}</Button>}
+          {l.canManage && l.status === 'PLANNED' && <Button size="small" color="inherit" onClick={() => status.mutate('CANCELLED')}>{translate('İptal')}</Button>}
         </Stack>
       </Stack>
-      {l.status === 'PLANNED' && l.itemId && l.autoLive && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>Lansman günü ürün hedef şubelerde kasada kendiliğinden satışa açılır.</Typography>}
-      {l.liveAt && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>Kasada satışa açıldı: {fmtDateTime(l.liveAt)}{l.liveByName ? ` · ${l.liveByName}` : ''}</Typography>}
-      {l.atRisk.length > 0 && <Typography variant="body2" color="error" sx={{ mt: 1 }}>Hazır olmayan şubeler: {l.atRisk.join(', ')}</Typography>}
+      {l.status === 'PLANNED' && l.itemId && l.autoLive && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{translate('Lansman günü ürün hedef şubelerde kasada kendiliğinden satışa açılır.')}</Typography>}
+      {l.liveAt && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{translate('Kasada satışa açıldı:')}{' '}{fmtDateTime(l.liveAt)}{l.liveByName ? ` · ${l.liveByName}` : ''}</Typography>}
+      {l.atRisk.length > 0 && <Typography variant="body2" color="error" sx={{ mt: 1 }}>{translate('Hazır olmayan şubeler:')}{' '}{l.atRisk.join(', ')}</Typography>}
       {(mark.error || status.error || live.error) && <ErrorAlert error={mark.error ?? status.error ?? live.error} />}
       <ConfirmDialog
         open={!!confirm}
-        title={confirm === 'revert' ? 'Satışı geri al' : 'Kasada satışa aç'}
+        title={confirm === 'revert' ? translate('Satışı geri al') : translate('Kasada satışa aç')}
         text={confirm === 'revert'
-          ? 'Ürünün hedef şubelerdeki satış durumu, tükendi işaretleri ve işletmedeki açıklığı satışa açmadan önceki hâline döner. Lansman planlanmış olarak kalır ve kendiliğinden açılmaz.'
-          : `${l.itemName ?? 'Ürün'} ${l.branchCount} hedef şubede kasada satışa açılır; tükendi işareti kalkar. Ürün işletmede kapalıysa açılır, hedef dışındaki şubelerde kapalı tutulur. Geri alabilirsiniz.`}
-        confirmLabel={confirm === 'revert' ? 'Geri al' : 'Satışa aç'}
+          ? translate('Ürünün hedef şubelerdeki satış durumu, tükendi işaretleri ve işletmedeki açıklığı satışa açmadan önceki hâline döner. Lansman planlanmış olarak kalır ve kendiliğinden açılmaz.')
+          : translate('{urun} {n} hedef şubede kasada satışa açılır; tükendi işareti kalkar. Ürün işletmede kapalıysa açılır, hedef dışındaki şubelerde kapalı tutulur. Geri alabilirsiniz.', { urun: l.itemName ?? translate('Ürün'), n: l.branchCount })}
+        confirmLabel={confirm === 'revert' ? translate('Geri al') : translate('Satışa aç')}
         busy={live.isPending}
         error={live.error}
         onClose={() => setConfirm(null)}
@@ -636,10 +637,10 @@ function LaunchCard({ l }: { l: Launch }) {
             <Stack direction="row" alignItems="center" spacing={1}>
               <Typography fontWeight={600} sx={{ flex: 1 }}>{b.branchName}</Typography>
               <Typography variant="body2">%{b.percent}</Typography>
-              {b.ready && <StatusBadge status="ahead" label="Hazır" />}
+              {b.ready && <StatusBadge status="ahead" label={translate('Hazır')} />}
             </Stack>
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
-              {b.auto.map((c) => <Tooltip key={c.key} title={c.hint ?? 'Otomatik denetim'}><Chip size="small" color={c.ok ? 'success' : 'warning'} variant="outlined" label={c.label} /></Tooltip>)}
+              {b.auto.map((c) => <Tooltip key={c.key} title={c.hint ?? translate('Otomatik denetim')}><Chip size="small" color={c.ok ? 'success' : 'warning'} variant="outlined" label={c.label} /></Tooltip>)}
               {b.manual.map((m) => (
                 <FormControlLabel key={m.item} sx={{ mr: 1 }}
                   control={<Checkbox size="small" checked={m.done} disabled={!b.canMark || l.status === 'CANCELLED'} onChange={(e) => mark.mutate({ branchId: b.branchId, item: m.item, done: e.target.checked })} />}
@@ -670,7 +671,7 @@ export function DispatchTab({ data }: { data: NetworkOverview }) {
       { ...target, title: form.title, description: form.description || undefined, checklist: form.checklist.split('\n').map((s) => s.trim()).filter(Boolean), dueAt: form.dueAt ? new Date(form.dueAt).toISOString() : undefined, urgent: form.urgent, photoRequired: form.photoRequired },
       {
         onSuccess: (r) => {
-          setResult(`${r.created} şubeye görev açıldı.${r.skipped.length ? ` Kapalı olduğu için atlananlar: ${r.skipped.map((s) => s.branchName).join(', ')}.` : ''}`);
+          setResult(translate('{n} şubeye görev açıldı.', { n: r.created }) + (r.skipped.length ? ' ' + translate('Kapalı olduğu için atlananlar: {subeler}.', { subeler: r.skipped.map((s) => s.branchName).join(', ') }) : ''));
           setForm({ title: '', description: '', checklist: '', dueAt: '', urgent: false, photoRequired: false });
         },
       },
@@ -679,25 +680,25 @@ export function DispatchTab({ data }: { data: NetworkOverview }) {
   return (
     <Stack spacing={3}>
       <Card sx={{ p: 2 }} component="form" onSubmit={submit} data-tour="ag-gorev">
-        <Typography variant="h6" component="h2" sx={{ mb: 1 }}>Şubelere görev dağıt</Typography>
+        <Typography variant="h6" component="h2" sx={{ mb: 1 }}>{translate('Şubelere görev dağıt')}</Typography>
         <Stack spacing={2}>
           {send.error && <ErrorAlert error={send.error} />}
           {result && <Typography color="success.main">{result}</Typography>}
-          <TextField required label="Görev" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
-          <TextField label="Açıklama" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} multiline minRows={2} />
-          <TextField label="Kontrol listesi (her satıra bir madde)" value={form.checklist} onChange={(e) => setForm({ ...form, checklist: e.target.value })} multiline minRows={2} />
+          <TextField required label={translate('Görev')} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+          <TextField label={translate('Açıklama')} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} multiline minRows={2} />
+          <TextField label={translate('Kontrol listesi (her satıra bir madde)')} value={form.checklist} onChange={(e) => setForm({ ...form, checklist: e.target.value })} multiline minRows={2} />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }}>
-            <TextField label="Son zaman" type="datetime-local" value={form.dueAt} onChange={(e) => setForm({ ...form, dueAt: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
-            <FormControlLabel control={<Switch checked={form.urgent} onChange={(e) => setForm({ ...form, urgent: e.target.checked })} />} label="Acil (şubelere hemen bildirim)" />
-            <FormControlLabel control={<Switch checked={form.photoRequired} onChange={(e) => setForm({ ...form, photoRequired: e.target.checked })} />} label="Fotoğraf zorunlu" />
+            <TextField label={translate('Son zaman')} type="datetime-local" value={form.dueAt} onChange={(e) => setForm({ ...form, dueAt: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+            <FormControlLabel control={<Switch checked={form.urgent} onChange={(e) => setForm({ ...form, urgent: e.target.checked })} />} label={translate('Acil (şubelere hemen bildirim)')} />
+            <FormControlLabel control={<Switch checked={form.photoRequired} onChange={(e) => setForm({ ...form, photoRequired: e.target.checked })} />} label={translate('Fotoğraf zorunlu')} />
           </Stack>
           <TargetPicker data={data} value={target} onChange={setTarget} />
-          <Box><Button type="submit" variant="contained" disabled={send.isPending || emptyTarget(target)}>Dağıt</Button></Box>
+          <Box><Button type="submit" variant="contained" disabled={send.isPending || emptyTarget(target)}>{translate('Dağıt')}</Button></Box>
         </Stack>
       </Card>
-      {remind.data && <Typography color="text.secondary">{remind.data.reminded} şubeye hatırlatma gitti.</Typography>}
+      {remind.data && <Typography color="text.secondary">{translate('{n} şubeye hatırlatma gitti.', { n: remind.data.reminded })}</Typography>}
       {q.isLoading ? <Loading /> : q.error ? <ErrorAlert error={q.error} onRetry={() => q.refetch()} /> : !q.data?.length ? (
-        <EmptyState title="Dağıtılmış görev yok" text="Bir görevi bölgeye, formata ya da seçtiğiniz şubelere tek seferde verin; tamamlanmayı şube şube izleyin." />
+        <EmptyState title={translate('Dağıtılmış görev yok')} text={translate('Bir görevi bölgeye, formata ya da seçtiğiniz şubelere tek seferde verin; tamamlanmayı şube şube izleyin.')} />
       ) : q.data.map((d) => (
         <Card key={d.id} sx={{ p: 2 }}>
           <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
@@ -706,11 +707,11 @@ export function DispatchTab({ data }: { data: NetworkOverview }) {
               <Typography variant="body2" color="text.secondary">{d.targetLabel} · {fmtDateTime(d.createdAt)}{d.createdByName ? ` · ${d.createdByName}` : ''}{d.dueAt ? ` · Son: ${fmtDateTime(d.dueAt)}` : ''}</Typography>
             </Box>
             <Stack direction="row" spacing={1} alignItems="center">
-              <Typography variant="body2">{d.done}/{d.visible} tamam{d.late ? ` · ${d.late} gecikti` : ''}</Typography>
-              {d.done < d.visible && <Button size="small" onClick={() => remind.mutate(d.id)}>Hatırlat</Button>}
+              <Typography variant="body2">{translate('{yapilan}/{toplam} tamam', { yapilan: d.done, toplam: d.visible })}{d.late ? ` · ${translate('{n} gecikti', { n: d.late })}` : ''}</Typography>
+              {d.done < d.visible && <Button size="small" onClick={() => remind.mutate(d.id)}>{translate('Hatırlat')}</Button>}
             </Stack>
           </Stack>
-          <LinearProgress variant="determinate" value={d.percent} sx={{ my: 1 }} aria-label={`${d.title} tamamlanma`} />
+          <LinearProgress variant="determinate" value={d.percent} sx={{ my: 1 }} aria-label={translate('{title} tamamlanma', { title: d.title })} />
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
             {d.branches.map((b) => <Chip key={b.taskId} size="small" color={b.status === 'DONE' ? 'success' : b.late ? 'error' : 'default'} label={`${b.branchName}${b.status === 'DONE' ? ' ✓' : ''}`} />)}
           </Stack>
