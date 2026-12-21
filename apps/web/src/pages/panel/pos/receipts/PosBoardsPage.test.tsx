@@ -6,6 +6,8 @@ import { PosBoardsPage } from './PosBoardsPage';
 
 const { read, patch, post, sound } = vi.hoisted(() => ({ read: vi.fn(), patch: vi.fn(), post: vi.fn(), sound: vi.fn() }));
 vi.mock('../../../../lib/boardLook', async importOriginal => ({ ...(await importOriginal<object>()), playBoardSound: sound }));
+const { sessionApi } = vi.hoisted(() => ({ sessionApi: { download: async () => ({ blob: new Blob([]), filename: 'logo' }) } }));
+vi.mock('../../../../lib/session', () => ({ useSession: () => ({ api: sessionApi }) }));
 vi.mock('../KitchenPanel', () => ({
   KitchenPanel: ({ children }: { children: (p: { branchId: string; businessId: string }) => ReactNode }) => children({ branchId: 'şube', businessId: 'iş' }),
   Section: ({ title, children }: { title: string; children: ReactNode }) => <section aria-label={title}>{children}</section>,
