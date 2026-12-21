@@ -146,6 +146,7 @@ const FULL_STOCK_MENU = [
   'Tüketim',
   'Partiler ve geri çağırma',
   'Stok tanımları',
+  'Üretim',
 ];
 
 describe('stok menüsü', () => {

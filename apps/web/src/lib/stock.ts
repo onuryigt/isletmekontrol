@@ -26,7 +26,10 @@ export type MovementType =
   | 'COUNT_CORRECTION'
   | 'TRANSFER_OUT'
   | 'TRANSFER_IN'
-  | 'TRANSFER_REVERSAL';
+  | 'TRANSFER_REVERSAL'
+  | 'PRODUCTION_CONSUME'
+  | 'PRODUCTION_OUTPUT'
+  | 'PRODUCTION_REVERSAL';
 export type RecordStatus = 'ACTIVE' | 'CANCELLED';
 
 export interface UnitRef {
