@@ -960,7 +960,7 @@ const dict: Dictionary = {
   'Kodu gönder': 'Send the code',
   'Konu ya da kişi adıyla arayın, tek şubenin yazışmalarına bakın.': 'Search by subject or person name, or view a single branch\'s correspondence.',
   'Konu, mesaj ve isterseniz dosya ekleyin. Genel merkez aynı konuyu birden çok şubeye tek seferde açabilir; her şubeye ayrı yazışma açılır. Yanıt beklenen zaman verirseniz geçince yazışma gecikti olarak görünür.': 'Add a subject, message and, if you like, a file. Head office can open the same subject with several branches at once; a separate conversation is opened for each branch. If you set an expected reply time, the conversation shows as overdue once it passes.',
-  'Konuşmaya eklenen metin belgesini özetler, kredi harcar.': 'Summarizes a text document added to the conversation; uses credit.',
+  'Konuşmaya eklenen metin belgesini özetler, yüklenen dosya hakkındaki soruyu yanıtlar; kredi harcar.': 'Summarizes a text document added to the conversation and answers a question about an uploaded file; uses credit.',
   'Konuya basınca yazışma açılır: karşı yanın mesajı ne zaman gördüğü, dosyalar, göreve ya da destek talebine çevirme orada.': 'Click a subject to open the conversation: when the other side saw the message, files, and converting it to a task or support request are there.',
   'Kopyala': 'Copy',
   'Kopyalandı': 'Copied',

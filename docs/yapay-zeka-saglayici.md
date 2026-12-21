@@ -29,6 +29,7 @@ Sağlayıcı gerektiren işler kapalı görünür:
 | Hazır sorulara uymayan serbest soru | Asistan hazır soruları önerir (kredisiz). |
 | Belge okuma (eklenen .txt, .csv, .md, .json) | Ekleme düğmesi açıklamayla devre dışı. |
 | Vardiya önerisinin açıklaması (`POST /ai/shift-explain`) | `403 AI_FEATURE_OFF`. |
+| Dosyaya soru (`POST /ai/file-questions`) | `403 AI_FEATURE_OFF`, neden `NO_PROVIDER`. |
 | Fatura okuma (`AiService.spendFor(..., 'INVOICE_READ', ...)`) | `403 AI_FEATURE_OFF`. |
 
 ## Sürücüler
@@ -49,6 +50,7 @@ Gerçek sürücünün ortam değişkenleri:
 | `AI_TASK_MODELS` | hayır | Görev varsayılanı (`INVOICE_READ=…,SHIFT_EXPLAIN=…`); hesabın kendi görev sırası varsa o geçerlidir. |
 | `AI_MODEL_CREDITS` | hayır | Model başına kredi çarpanı (`model=1.5`). Boşsa öneri sınıfından: ucuz 0,5, orta 1, pahalı 3. |
 | `AI_TIMEOUT_MS` | hayır | Yanıt süresi sınırı (1000–300000 ms; varsayılan 90000). |
+| `AI_PDF_COUNT_VERIFIED` | hayır | `true` yalnız `AI_DRIVER=claude` ile kabul edilir ve PDF'e soruyu açar. Varsayılan kapalıdır; aşağıdaki "PDF neden kapalı" bölümünü okumadan açmayın. |
 
 Kredi akışı (platform sürücüsü):
 
@@ -65,6 +67,8 @@ interface AiProvider {
   models(): AiModel[];                  // anahtar, ad, sağlayıcı, hız (1–3), kredi çarpanı, önerilen mi, açıklama
   complete(input: AiCompletionInput): Promise<AiCompletion>;
   readDocument(input: AiDocumentReadInput): Promise<AiDocumentRead>;
+  askDocument?(input: AiDocumentQuestionInput): Promise<AiDocumentAnswer>;   // dosyaya soru
+  countDocument?(input: AiDocumentQuestionInput): Promise<AiDocumentCount>;  // aynı isteğin girdi birimi
 }
 ```
 
@@ -77,6 +81,54 @@ birimler. Uygulama JSON'u doğrulayıp kendi biçimine çevirir
 mesajları, varsa eklenen belgenin metni ve gerekiyorsa araçların ürettiği
 hazır veri (JSON). Çıktı: yanıt metni, kullanılan model ve sağlayıcının
 saydığı girdi/çıktı birimleri. Kredi bu birimlerden hesaplanır.
+
+`askDocument` bir fotoğraf ya da PDF hakkındaki tek soruyu yanıtlar; istekte
+yalnız yönerge, soru ve dosya bulunur. Yanıt çıktı sınırında kesildiyse
+`truncated` döner. `countDocument` aynı isteği göndermeden birimlerini sayar.
+`askDocument` yoksa dosyaya soru, `countDocument` yoksa yalnız PDF kapalıdır.
+
+## Dosyaya soru
+
+Kullanıcı bir dosya hakkında soru sorar ve harcanabilecek en çok krediyi
+önceden onaylar. Kurallar `apps/api/src/ai/file-question.service.ts` içindedir.
+
+1. **Denetim** (`POST /ai/file-questions`): dosya gönderilmez, yalnız özeti
+   (SHA-256), boyutu ve türü gelir. Sağlayıcıya gidilmez, kredi ayrılmaz.
+   Yanıttaki `maxCredits` azami tutardır; onay `ai_call_holds` tablosunda
+   `quoted` durumunda 10 dakika bekler.
+2. **Çalıştırma** (`POST /ai/file-questions/:id/run`): dosya, soru ve onaylanan
+   tutar gelir. Bir bayt bile farklıysa `409 AI_APPROVAL_MISMATCH`. Dosya
+   denetlenir, onay tek kazananla `reserved` olur, sağlayıcıya bir kez gidilir.
+   Yanıt, mesajlar ve tek kullanım hareketi (`call:<onay>`) aynı işlemde
+   yazılır. Düşen kredi gerçek kullanımdır, onaylanan tutarı aşamaz.
+3. **Durum** (`GET /ai/file-questions/:id`): bağlantı koptuğunda sonuç buradan
+   okunur. `FAILED` ve `EXPIRED` için kredi düşmemiştir.
+
+Azami tutar = girdi bütçesi + 3 × çıktı sınırı, 400'e bölünüp yukarı
+yuvarlanır ve modelin çarpanıyla çarpılır. Girdi bütçesi fotoğrafta 4 000,
+PDF'te 40 000 birimdir (5 sayfa × 8 000); üstüne yönergenin ve sorunun bayt
+sayısı eklenir. Çıktı sınırı düşünme dahil 2 048 birimdir. Bütçeler tahmindir:
+yayından önce gerçek fiş, fatura ve sözleşmelerle model başına ölçülmelidir.
+
+- Dosya yalnız bellekte durur; diske, günlüğe ya da veritabanına yazılmaz.
+  Fotoğraf en çok 1 568 piksele küçültülüp JPEG olarak yeniden yazılır (konum
+  bilgisi kalmaz). Sınırlar: 8 MB, 50 megapiksel, kısa kenar en az 32 piksel.
+- Yalnız platform sağlayıcısı kullanılır. Hesabın kendi anahtarı etkinse
+  özellik kapalıdır (`OWN_KEY`).
+- Dosya sorusu ve yanıtı konuşmada görünür ama sonraki soruların geçmişine
+  girmez; yeni soru için dosya ve onay yeniden gerekir.
+- Kişi başına 15 dakikada 30 denetim ve 20 çalıştırma yapılabilir. Sayaç sunucu
+  başınadır; birden çok sunucuda sınır o kadar katına çıkar.
+
+### PDF neden kapalı
+
+PDF'in kaç birim tutacağı dosyadan güvenle bilinemez. Bu yüzden PDF yalnız,
+soru gönderilmeden önce sağlayıcının birim sayma ucuyla denetlenebiliyorsa
+sunulur. Claude için istek yazıldı (`/v1/messages/count_tokens`), ama gerçek
+sağlayıcıyla denenmedi. Açmadan önce gerçek anahtarla şunlar doğrulanmalıdır:
+uç PDF belge bloğunu kabul ediyor, sayım ücretsiz, dönen sayı aynı isteğin
+kullanımındaki girdi birimiyle uyuşuyor. Sonra `AI_PDF_COUNT_VERIFIED=true`
+verilir. OpenAI, xAI ve Gemini'de PDF kapalıdır; fotoğraf hepsinde çalışır.
 
 ## Yeni sağlayıcı bağlamak
 
