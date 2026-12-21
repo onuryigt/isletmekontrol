@@ -1,5 +1,6 @@
 import { Box, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
+import { POS_BOARD_BADGE_COLORS } from '../../../design/tokens';
 import { badgeFor, badgesOf, paletteOf, type BoardColumns, type BoardEntry, type BoardLook } from '../../../lib/boardLook';
 
 const COLUMNS = { queued: 'Sırada', preparing: 'Hazırlanıyor', ready: 'Hazır' } as const;
@@ -21,7 +22,7 @@ export function BoardView({ title, look, columns, logoUrl, now = Date.now(), com
     return <Box key={r.ticketId} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: compact ? 0.5 : 1.5, py: compact ? 0.25 : 0.5 }}>
       <Box component="span" sx={{ fontSize: num, fontWeight: 800, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{r.number}</Box>
       {r.table && <Box component="span" sx={{ fontSize: compact ? '12px' : '3vh', opacity: 0.85 }}>{r.table}</Box>}
-      {badge && <Box component="span" sx={{ fontSize: compact ? '10px' : '2.2vh', fontWeight: 700, px: compact ? 0.75 : 1.25, py: 0.25, borderRadius: 99, bgcolor: badge.color, color: '#FFFFFF', textShadow: '0 0 2px rgba(0,0,0,.6)' }}>{badge.label}</Box>}
+      {badge && <Box component="span" sx={{ fontSize: compact ? '10px' : '2.2vh', fontWeight: 700, px: compact ? 0.75 : 1.25, py: 0.25, borderRadius: 99, bgcolor: badge.color, color: POS_BOARD_BADGE_COLORS.ink, textShadow: '0 0 2px rgba(0,0,0,.6)' }}>{badge.label}</Box>}
     </Box>;
   };
   return <Box sx={{ bgcolor: bg, color: ink, p: compact ? 1.5 : '3vh', textAlign: 'center', minHeight: compact ? 0 : '100dvh', borderRadius: compact ? 1 : 0 }}>

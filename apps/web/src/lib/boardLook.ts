@@ -3,7 +3,7 @@
  * "hazır" sesleri, logodan renk önerisi ve panel önizlemesi için örnek veri.
  * Sunucudaki karşılığı: apps/api/src/pos/kitchen/board-look.ts.
  */
-import { contrastRatio, POS_BOARD_COLORS } from '../design/tokens';
+import { contrastRatio, POS_BOARD_BADGE_COLORS, POS_BOARD_COLORS, POS_BOARD_SUGGEST } from '../design/tokens';
 
 export interface BoardColors { bg: string; ink: string; ready: string }
 export interface BoardBadge { enabled: boolean; label: string; color: string }
@@ -29,10 +29,10 @@ export const BADGE_CHANNELS: BadgeChannel[] = ['TAKEAWAY', 'DINE_IN', 'DELIVERY'
 export const DEFAULT_BADGES: BoardBadges = {
   placement: 'NONE',
   items: {
-    TAKEAWAY: { enabled: true, label: 'Gel-al', color: '#E07A1F' },
-    DINE_IN: { enabled: true, label: 'Masada', color: '#2E9E6B' },
-    DELIVERY: { enabled: true, label: 'Paket', color: '#7C5CE0' },
-    KIOSK: { enabled: true, label: 'Kiosk', color: '#2F7FD8' },
+    TAKEAWAY: { enabled: true, label: 'Gel-al', color: POS_BOARD_BADGE_COLORS.TAKEAWAY },
+    DINE_IN: { enabled: true, label: 'Masada', color: POS_BOARD_BADGE_COLORS.DINE_IN },
+    DELIVERY: { enabled: true, label: 'Paket', color: POS_BOARD_BADGE_COLORS.DELIVERY },
+    KIOSK: { enabled: true, label: 'Kiosk', color: POS_BOARD_BADGE_COLORS.KIOSK },
   },
 };
 export const BADGE_NAMES: Record<BadgeChannel, string> = { TAKEAWAY: 'Gel-al', DINE_IN: 'Masalı', DELIVERY: 'Paket', KIOSK: 'Kiosk' };
@@ -85,7 +85,8 @@ function mix(hex: string, to: string, t: number) {
 }
 /** Rengi okunur olana dek zeminden uzaklaştırır (açığa ya da koyuya). */
 function readableOn(color: string, bg: string): string {
-  const toward = contrastRatio('#FFFFFF', bg) >= contrastRatio('#000000', bg) ? '#FFFFFF' : '#000000';
+  const { white, black } = POS_BOARD_SUGGEST;
+  const toward = contrastRatio(white, bg) >= contrastRatio(black, bg) ? white : black;
   for (let t = 0; t <= 1.0001; t += 0.1) {
     const c = mix(color, toward, t);
     if (contrastRatio(c, bg) >= 4.5) return c;
@@ -100,13 +101,13 @@ function readableOn(color: string, bg: string): string {
 export function suggestColors(dominant: string): BoardColors {
   if (!isHex(dominant)) return paletteOf({ theme: 'DARK' });
   const d = dominant.toUpperCase();
-  const dark = contrastRatio(d, '#FFFFFF') >= 4.5;
+  const dark = contrastRatio(d, POS_BOARD_SUGGEST.white) >= 4.5;
   if (dark) {
-    const bg = mix(d, '#000000', 0.35);
-    return { bg, ink: '#FFFFFF', ready: readableOn('#FFD166', bg) };
+    const bg = mix(d, POS_BOARD_SUGGEST.black, 0.35);
+    return { bg, ink: POS_BOARD_SUGGEST.white, ready: readableOn(POS_BOARD_SUGGEST.ready, bg) };
   }
-  const bg = '#101820';
-  return { bg, ink: '#F4F6F9', ready: readableOn(d, bg) };
+  const { bg, ink } = POS_BOARD_COLORS.DARK;
+  return { bg, ink, ready: readableOn(d, bg) };
 }
 
 /** Pikselden baskın renk: saydam, neredeyse beyaz/siyah ve gri pikseller sayılmaz. */
