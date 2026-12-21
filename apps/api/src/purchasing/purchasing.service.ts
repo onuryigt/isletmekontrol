@@ -29,7 +29,7 @@ import { convertQuantity, convertUnitPrice, Dec, dec } from '../stock/stock';
 import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, StockBranch, todayIn, unitMap, UnitRow, unitsFor, visibleBranches } from '../stock/stock-common';
 import { StockEntriesService } from '../stock/stock-entries.service';
 import { LedgerActor } from '../stock/stock-ledger';
-import { CloseOrderDto, CreateOrderDto, CreateRequestDto, DecisionDto, MatchDto, OrderLineDto, OrderQueryDto, ReceiveDto, RequestQueryDto, RequestsToOrdersDto, ScheduleDto, ScopeQueryDto, SettingsDto, UpdateOrderDto } from './purchasing.dto';
+import { CloseOrderDto, CreateOrderDto, CreateRequestDto, DecisionDto, MatchDto, OrderLineDto, OrderQueryDto, ReceiveDto, RequestQueryDto, RequestsToOrdersDto, ScheduleDto, ScopeQueryDto, SettingsDto, UnmatchQueryDto, UpdateOrderDto } from './purchasing.dto';
 import {
   compareInvoice,
   CompareInvoiceLine,
@@ -997,6 +997,8 @@ export class PurchasingService {
           matchedByName: name,
         },
       });
+      // Eşleme yeniden kurulunca önceki kaldırmanın stok koruması gereksizdir (eşleme kendisi korur).
+      await tx.purchaseInvoiceStockGuard.deleteMany({ where: { invoiceId: inv.id } });
       // Mal teslimle stoğa girdiyse, faturanın kendi stok girişi mükerrerdir.
       let stockEntryCancelled = false;
       const received = order.receipts.some((r) => r.status === 'ACTIVE' && r.stockEntryId);
@@ -1018,14 +1020,43 @@ export class PurchasingService {
     });
   }
 
-  unmatch(access: Access, matchId: string) {
+  /**
+   * Eşlemeyi kaldırır. Sipariş teslimle stoğa girmişse (mal faturadan değil
+   * teslimden girdi) kaldırma önce uyarı döner (409 `UNMATCH_STOCK_WARNING`);
+   * `confirm` ile yinelenir. `stock` KEEP (varsayılan) ise faturaya stok
+   * koruması yazılır: fatura yeniden onaylansa da mal ikinci kez girmez.
+   * RELEASE ise koruma yazılmaz (fatura bu siparişin malı değildir).
+   */
+  unmatch(access: Access, matchId: string, q: UnmatchQueryDto = {}) {
     return this.db.run(access, async (tx) => {
       const m = await tx.purchaseInvoiceMatch.findUnique({ where: { id: matchId } });
       if (!m) throw new NotFoundException('Eşleme bulunamadı.');
       const { order } = await this.loadOrder(tx, access, m.orderId, ['STOCK_MANAGE'], true);
+      const received = order.receipts.some((r) => r.status === 'ACTIVE' && r.stockEntryId);
+      const inv = await tx.ledgerInvoice.findUnique({ where: { id: m.invoiceId }, select: { documentNo: true, status: true } });
+      const stock = q.stock ?? 'KEEP';
+      if (received && !q.confirm) {
+        throw new ConflictException({
+          statusCode: 409,
+          code: 'UNMATCH_STOCK_WARNING',
+          message: `${orderNo(order.number)} siparişinin malı teslimle stoğa girdi. Eşleme kaldırılınca ${inv?.documentNo ?? 'fatura'} faturası onaylandığında (ya da onayı kaldırılıp yeniden onaylandığında) mal ikinci kez stoğa girebilir. Koruma açık kalırsa girmez; fatura bu siparişin malı değilse korumayı kaldırarak devam edin.`,
+          invoiceStatus: inv?.status ?? null,
+        });
+      }
+      const name = await actorName(tx, access);
       await tx.purchaseInvoiceMatch.delete({ where: { id: matchId } });
-      await audit(tx, access, { action: 'purchase.invoice_unmatched', entityType: 'PURCHASE_ORDER', entityId: order.id, meta: { no: orderNo(order.number), invoiceId: m.invoiceId } });
-      return this.orderView(tx, access, await tx.purchaseOrder.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_INCLUDE }));
+      const guarded = received && stock === 'KEEP';
+      if (guarded) {
+        await tx.purchaseInvoiceStockGuard.upsert({
+          where: { invoiceId: m.invoiceId },
+          create: { accountId: access.accountId, invoiceId: m.invoiceId, orderId: order.id, reason: `${orderNo(order.number)} teslimle stoğa girdi; eşleme kaldırıldı.`, createdById: access.userId, createdByName: name },
+          update: { orderId: order.id, reason: `${orderNo(order.number)} teslimle stoğa girdi; eşleme kaldırıldı.`, createdById: access.userId, createdByName: name },
+        });
+      } else {
+        await tx.purchaseInvoiceStockGuard.deleteMany({ where: { invoiceId: m.invoiceId } });
+      }
+      await audit(tx, access, { action: 'purchase.invoice_unmatched', entityType: 'PURCHASE_ORDER', entityId: order.id, meta: { no: orderNo(order.number), invoiceId: m.invoiceId, documentNo: inv?.documentNo ?? null, received, stockGuard: guarded } });
+      return { ...(await this.orderView(tx, access, await tx.purchaseOrder.findUniqueOrThrow({ where: { id: order.id }, include: ORDER_INCLUDE }))), stockGuard: guarded };
     });
   }
 

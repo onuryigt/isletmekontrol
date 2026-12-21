@@ -7,6 +7,7 @@ import { CurrentAccess } from '../common/decorators';
 import type { ExportFile } from '../stock/stock-products.service';
 import { PurchasingInsightsService } from './purchasing-insights.service';
 import {
+  UnmatchQueryDto,
   CloseOrderDto,
   CreateOrderDto,
   CreateRequestDto,
@@ -170,8 +171,8 @@ export class PurchasingController {
   }
 
   @Delete('matches/:id')
-  unmatch(@CurrentAccess() access: Access, @Id() id: string) {
-    return this.purchasing.unmatch(access, id);
+  unmatch(@CurrentAccess() access: Access, @Id() id: string, @Query() q: UnmatchQueryDto) {
+    return this.purchasing.unmatch(access, id, q);
   }
 
   // --- Öneri ve karne ---

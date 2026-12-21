@@ -206,6 +206,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   StockTransferPhoto: 'accountId',
   StockProductRequest: 'accountId',
   StockProductRequestLine: 'accountId',
+  StockProductRequestShipment: 'accountId',
   // İkinci tur (stok2)
   StockRecallDocument: 'accountId',
   StockRecallCount: 'accountId',
@@ -220,6 +221,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PurchaseReceipt: 'accountId',
   PurchaseReceiptLine: 'accountId',
   PurchaseInvoiceMatch: 'accountId',
+  PurchaseInvoiceStockGuard: 'accountId',
   // 53. aşama
   WeeklySummarySend: 'accountId',
   // 54. aşama: kişiye özel izin istisnası, destek talepleri, çalışma saatleri, İK karnesi ayarı.
