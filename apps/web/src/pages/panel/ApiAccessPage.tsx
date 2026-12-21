@@ -48,7 +48,7 @@ import { ago } from '../../lib/posHub';
 import { useAccountMutation, useBranches } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { ApiReleaseNotesTab } from './help/ReleaseNotesPage';
-import { t as translate, tx } from '../../i18n';
+import { currentLocale, t as translate, tx } from '../../i18n';
 
 type TabKey = 'anahtarlar' | 'kullanim' | 'yazma' | 'yenilikler';
 const TABS: { key: TabKey; label: string }[] = [
@@ -140,10 +140,10 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
               <StatTile label={translate('Etkin anahtar')} value={data.keys.filter((k) => k.status === 'ACTIVE').length} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label={translate('Bugünkü istek')} value={data.keys.reduce((a, k) => a + k.today.requests, 0).toLocaleString('tr-TR')} />
+              <StatTile label={translate('Bugünkü istek')} value={data.keys.reduce((a, k) => a + k.today.requests, 0).toLocaleString(currentLocale())} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label={translate('İstek sınırı')} value={data.limits.perMinute ? `${data.limits.perMinute} / dk` : translate('Sınırsız')} note={translate('API kredisi her anahtar için dakikada yenilenir.')} />
+              <StatTile label={translate('İstek sınırı')} value={data.limits.perMinute ? translate('{n} / dk', { n: data.limits.perMinute }) : translate('Sınırsız')} note={translate('API kredisi her anahtar için dakikada yenilenir.')} />
             </Grid>
           </Grid>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
@@ -214,9 +214,9 @@ function KeysTab({ showArchived, onArchived }: { showArchived: boolean; onArchiv
                         {k.remainingRequests !== undefined && <Typography variant="caption" display="block">
                           {k.remainingRequests === null ? translate('API kredisi · Sınırsız') : translate('API kredisi · {n} istek kaldı', { n: k.remainingRequests })}
                         </Typography>}
-                        {k.today.requests.toLocaleString('tr-TR')}
-                        {k.dailyLimit ? ` / ${k.dailyLimit.toLocaleString('tr-TR')}` : ''}
-                        {k.today.rejected ? ` (${k.today.rejected} ret)` : ''}
+                        {k.today.requests.toLocaleString(currentLocale())}
+                        {k.dailyLimit ? ` / ${k.dailyLimit.toLocaleString(currentLocale())}` : ''}
+                        {k.today.rejected ? ` ${translate('({n} ret)', { n: k.today.rejected })}` : ''}
                         {k.dailyLimit && dailyCapReached(k) && (
                           <Typography variant="caption" color="error" display="block">{translate('Günlük tavan doldu; gece yarısı açılır')}</Typography>
                         )}
@@ -371,7 +371,7 @@ function DailyLimitField({ value, onChange }: { value: string; onChange(v: strin
       inputProps={{ inputMode: 'numeric', maxLength: 12 }}
       error={bad}
       helperText={bad
-        ? translate('1 ile {toLocaleString} arasında bir sayı yazın.', { toLocaleString: DAILY_LIMIT_MAX.toLocaleString('tr-TR') })
+        ? translate('1 ile {n} arasında bir sayı yazın.', { n: DAILY_LIMIT_MAX.toLocaleString(currentLocale()) })
         : translate('Gün içinde (İstanbul saati) bu sayıya ulaşan anahtar gece yarısına kadar 429 DAILY_LIMIT yanıtı alır. Boş bırakılırsa tavan yok.')}
     />
   );
@@ -578,25 +578,25 @@ function UsageTab({ params, go }: { params: URLSearchParams; go: Go }) {
         <>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label={translate('İstek')} value={u.totals.requests.toLocaleString('tr-TR')} />
+              <StatTile label={translate('İstek')} value={u.totals.requests.toLocaleString(currentLocale())} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label={translate('Reddedilen')} value={u.totals.rejected.toLocaleString('tr-TR')} trend={u.totals.rejected ? 'bad' : 'neutral'} />
+              <StatTile label={translate('Reddedilen')} value={u.totals.rejected.toLocaleString(currentLocale())} trend={u.totals.rejected ? 'bad' : 'neutral'} />
             </Grid>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label={translate('Yazma')} value={u.totals.writes.toLocaleString('tr-TR')} />
+              <StatTile label={translate('Yazma')} value={u.totals.writes.toLocaleString(currentLocale())} />
             </Grid>
           </Grid>
           <SectionCard>
             <BarChart
               title={translate('Günlük istek')}
-              axis={(v) => v.toLocaleString('tr-TR')}
+              axis={(v) => v.toLocaleString(currentLocale())}
               points={u.series.map((d) => ({
                 key: d.day,
                 label: shortDay(d.day),
                 value: d.requests,
                 title: shortDay(d.day),
-                detail: `${d.requests.toLocaleString('tr-TR')} istek · ${d.rejected.toLocaleString('tr-TR')} ret`,
+                detail: translate('{istek} istek · {ret} ret', { istek: fmtNumber(d.requests), ret: fmtNumber(d.rejected) }),
               }))}
             />
           </SectionCard>
@@ -630,8 +630,8 @@ function UsageTab({ params, go }: { params: URLSearchParams; go: Go }) {
                           </Typography>
                         </TableCell>
                         <TableCell>{k.status ? <StatusBadge status={KEY_STATUS[k.status].status} label={translate(KEY_STATUS[k.status].label)} /> : '—'}</TableCell>
-                        <TableCell align="right">{k.requests.toLocaleString('tr-TR')}</TableCell>
-                        <TableCell align="right">{k.rejected.toLocaleString('tr-TR')}</TableCell>
+                        <TableCell align="right">{k.requests.toLocaleString(currentLocale())}</TableCell>
+                        <TableCell align="right">{k.rejected.toLocaleString(currentLocale())}</TableCell>
                         <TableCell align="right">{fmtNumber(k.writes)}</TableCell>
                         <TableCell>{k.lastUsedAt ? <span title={fmtDateTime(k.lastUsedAt)}>{ago(k.lastUsedAt)}</span> : translate('hiç')}</TableCell>
                       </TableRow>
@@ -646,7 +646,7 @@ function UsageTab({ params, go }: { params: URLSearchParams; go: Go }) {
               <Stack spacing={0.5}>
                 {u.reasons.map((r) => (
                   <Typography key={r.code} variant="body2">
-                    {r.label || r.code} ({r.code}): {r.count.toLocaleString('tr-TR')}
+                    {r.label || r.code} ({r.code}): {r.count.toLocaleString(currentLocale())}
                   </Typography>
                 ))}
               </Stack>
@@ -791,7 +791,7 @@ function WritesTab({ params, go }: { params: URLSearchParams; go: Go }) {
                   <TableCell>
                     {translate(EVENT_KIND_LABEL[r.kind])}
                     <Typography variant="caption" color="text.secondary" component="div">
-                      {[r.rows !== null ? translate('{rows} kayıt', { rows: r.rows }) : null, r.created ? `${r.created} yeni` : null, r.updated ? translate('{updated} güncellenen', { updated: r.updated }) : null].filter(Boolean).join(', ')}
+                      {[r.rows !== null ? translate('{n} kayıt', { n: r.rows }) : null, r.created ? translate('{n} yeni', { n: r.created }) : null, r.updated ? translate('{n} güncellenen', { n: r.updated }) : null].filter(Boolean).join(', ')}
                     </Typography>
                   </TableCell>
                   <TableCell>{r.tool.type === 'DATA_API' ? translate('Veri API\'si') : translate('Kasa anahtarı')}</TableCell>

@@ -735,7 +735,7 @@ function ManageCard({ o }: { o: BillingOverview }) {
                 {modulesChanged && <ErrorAlert error={upgradeQuote.error} />}
                 {modulesChanged && (
                   <Typography variant="body2" color="text.secondary">
-                    {added.length ? t('Eklenecek: {moduleList}. Hemen açılır; dönemin kalanı için fark kayıtlı karttan çekilir. ', { moduleList: moduleList(added, list) }) : ''}
+                    {added.length ? `${t('Eklenecek: {moduleList}. Hemen açılır; dönemin kalanı için fark kayıtlı karttan çekilir.', { moduleList: moduleList(added, list) })} ` : ''}
                     {removed.length ? t('Çıkarılacak: {moduleList}. {day} tarihine kadar çalışır, sonra kilitlenir.', { moduleList: moduleList(removed, list), day: day(s.currentPeriodEnd) }) : ''}
                     {upgradeQuote.data ? ` ${t('Yenilemeden itibaren dönem tutarı {tutar} (KDV dahil).', { tutar: tl(upgradeQuote.data.totalKurus) })}` : ''}
                   </Typography>

@@ -464,8 +464,7 @@ function PersonRow({ row, docId }: { row: AckRecordRow; docId: string }) {
           <>
             {fmtDateTime(c.confirmedAt)}
             <Typography variant="body2" color="text.secondary">
-              {translate('Sürüm')}{' '}{c.versionNumber}
-              {c.outdated ? translate(' (eski sürüm)') : ''}
+              {c.outdated ? translate('Sürüm {surum} (eski sürüm)', { surum: c.versionNumber }) : translate('Sürüm {surum}', { surum: c.versionNumber })}
             </Typography>
           </>
         ) : (
@@ -598,7 +597,7 @@ function ContentTab({ doc, onDiscard }: { doc: AckDocumentDetail; onDiscard(): v
         <SectionCard title={translate('Ayarlar')}>
           <Stack spacing={1.5}>
             <Fact label={translate('Tür')} value={doc.type?.name ?? translate('Seçilmedi')} />
-            <Fact label={translate('Hedef kitle')} value={`${doc.audienceSummary}${doc.status !== 'DRAFT' ? translate(' ({audienceCount} kişi)', { audienceCount: doc.audienceCount }) : ''}`} />
+            <Fact label={translate('Hedef kitle')} value={doc.status !== 'DRAFT' ? translate('{kitle} ({n} kişi)', { kitle: doc.audienceSummary, n: doc.audienceCount }) : doc.audienceSummary} />
             <Fact label={translate('Onay')} value={doc.requiresConfirmation ? translate('Okundu onayı isteniyor (parola yeniden girilir)') : translate('İstenmiyor (bilgilendirme)')} />
             {doc.requiresConfirmation && (
               <>
@@ -607,7 +606,7 @@ function ContentTab({ doc, onDiscard }: { doc: AckDocumentDetail; onDiscard(): v
                 <Fact label={translate('Yeni sürümde')} value={doc.reconfirmOnNewVersion ? translate('Herkesten yeniden onay istenir') : translate('Önceki onaylar geçerli sayılır')} />
                 <Fact
                   label={translate('Hatırlatma')}
-                  value={doc.reminderCount ? translate('{reminderCount} kez gönderildi; son: {v}', { reminderCount: doc.reminderCount, v: doc.lastReminderAt ? fmtDateTime(doc.lastReminderAt) : '' }) : translate('Gönderilmedi')}
+                  value={doc.reminderCount ? doc.lastReminderAt ? translate('{n} kez gönderildi; son: {tarih}', { n: doc.reminderCount, tarih: fmtDateTime(doc.lastReminderAt) }) : translate('{n} kez gönderildi', { n: doc.reminderCount }) : translate('Gönderilmedi')}
                 />
               </>
             )}

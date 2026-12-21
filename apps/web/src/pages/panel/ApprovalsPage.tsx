@@ -49,9 +49,9 @@ export function approvalWhen(i: Pick<ApprovalItem, 'startsAt' | 'endsAt' | 'date
 /** Ne kadardır bekliyor / ne kadar süre kaldı. */
 export function spanText(ms: number): string {
   const min = Math.max(0, Math.round(ms / 60_000));
-  if (min < 60) return `${min} dk`;
-  if (min < 48 * 60) return `${Math.floor(min / 60)} sa${min % 60 ? ` ${min % 60} dk` : ''}`;
-  return translate('{floor} gün', { floor: Math.floor(min / 1440) });
+  if (min < 60) return translate('{n} dk', { n: min });
+  if (min < 48 * 60) return min % 60 ? translate('{saat} sa {dakika} dk', { saat: Math.floor(min / 60), dakika: min % 60 }) : translate('{n} sa', { n: Math.floor(min / 60) });
+  return translate('{n} gün', { n: Math.floor(min / 1440) });
 }
 
 const key = (i: Pick<ApprovalItem, 'tab' | 'id'>) => `${i.tab}:${i.id}`;

@@ -217,7 +217,7 @@ export function AckDocumentEditor({ doc, onClose, onSaved }: { doc?: AckDocument
                   </Typography>
                 ) : (
                   <Typography variant="body2" color="text.secondary">
-                    {translate('PDF, JPEG, PNG ya da WebP; en fazla')}{' '}{opts.maxFileMb}{' '}{translate('MB.')}
+                    {translate('PDF, JPEG, PNG ya da WebP; en fazla {n} MB.', { n: opts.maxFileMb })}
                   </Typography>
                 )}
                 {(file || (existingFile && !removeFile)) && (

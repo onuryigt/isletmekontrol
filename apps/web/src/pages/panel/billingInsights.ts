@@ -1,9 +1,9 @@
 /** Abonelik ekranı için saf hesaplar (derinlik turu): dönem ilerlemesi, şube kullanımı, ödeme özeti. */
 import type { BillingOverview, Payment } from '../../api/types';
-import { t } from '../../i18n';
+import { numberFormat, t } from '../../i18n';
 
 const DAY = 86_400_000;
-const money = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' });
+const money = { format: (n: number) => numberFormat({ style: 'currency', currency: 'TRY' }).format(n) };
 
 export interface PeriodProgress {
   total: number;

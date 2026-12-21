@@ -411,7 +411,7 @@ function PeriodMeter({ start, end, ended }: { start: string; end: string; ended:
     <Box sx={{ mt: 1.5 }}>
       <Meter value={pct} max={100} label={translate('Dönemin %{pct}\'i geçti', { pct })} height={6} />
       <Typography variant="caption" color="text.secondary">
-        {translate('Dönemin %')}{pct}{translate('\'i geçti')}
+        {translate('Dönemin %{pct}\'i geçti', { pct })}
       </Typography>
     </Box>
   );

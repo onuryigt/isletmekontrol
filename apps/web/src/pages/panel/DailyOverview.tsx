@@ -190,7 +190,7 @@ function BranchCard({ o, id, name }: { o: Overview; id: string; name: string }) 
         <Box sx={{ mt: 1.25 }}>
           <Meter value={t.net} max={t.target} expected={t.expectedNow && t.target > 0 ? t.expectedNow / t.target : undefined} label={translate('{name} hedefe ilerleme', { name })} height={6} />
           <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.5 }}>
-            {translate('Hedefin')}{' '}{fmtPct(t.achievement, 0)}{translate('\'i · hedef')}{' '}{fmtMoneyWhole(t.target)}
+            {translate('Hedefin {oran}\'i · hedef {tutar}', { oran: fmtPct(t.achievement, 0), tutar: fmtMoneyWhole(t.target) })}
           </Typography>
         </Box>
       )}

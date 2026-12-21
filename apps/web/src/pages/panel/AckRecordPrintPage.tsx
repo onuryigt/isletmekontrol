@@ -13,12 +13,12 @@ import { AckBody } from '../../components/AckBody';
 import { ErrorAlert, Loading } from '../../components/common';
 import { useDs } from '../../design/ds';
 import { useAckPersonRecord } from '../../lib/queries';
-import { t, t as translate } from '../../i18n';
+import { currentLocale, t, t as translate } from '../../i18n';
 
 /** Zaman, hesabın saat diliminde ve saniyesiyle yazılır. */
 function instant(value: string | null | undefined, timeZone: string): string {
   if (!value) return t('Kayıt yok');
-  return new Intl.DateTimeFormat('tr-TR', { timeZone, day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(value));
+  return new Intl.DateTimeFormat(currentLocale(), { timeZone, day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(value));
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -140,7 +140,7 @@ function Confirmation({ c, timeZone, latest }: { c: AckPersonRecord['confirmatio
         </Row>
         {c.versionFile && (
           <Row label={t('Ek dosya')}>
-            {c.versionFile.name}{' '}{translate('(SHA-256:')}{' '}<Box component="span" sx={{ fontFamily: 'monospace', fontSize: 12 }}>{c.versionFile.sha256}</Box>)
+            {c.versionFile.name}{' (SHA-256: '}<Box component="span" sx={{ fontFamily: 'monospace', fontSize: 12 }}>{c.versionFile.sha256}</Box>)
           </Row>
         )}
       </Box>

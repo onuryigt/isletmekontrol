@@ -289,7 +289,7 @@ export function AttendancePanelPage() {
                         </Typography>
                         <Typography variant="body2" color="text.secondary" component="span">
                           {' '}
-                          · {translate('{kisi} kişi · {sure} net', { kisi: d.people, sure: fmtDuration(d.netMinutes) })}
+                          · {translate('{n} kişi · {sure} net', { n: d.people, sure: fmtDuration(d.netMinutes) })}
                         </Typography>
                       </TableCell>
                     </TableRow>
