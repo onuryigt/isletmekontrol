@@ -68,6 +68,7 @@ import { targetText } from '../../lib/shiftSuggest';
 import { CopyShiftToWeekDialog, QuickHoursInput, QuickShiftChips, ShiftListMenu, StaffingGapsAlert, StationField } from './ShiftPlanExtras';
 import { OffDayBadge, ShiftCellLeaveMenu } from './leave/ShiftCellLeaveMenu';
 import { DraftBar, DraftBlock, DraftDialog, type DraftEditing, useShiftDrafts } from './ShiftDrafts';
+import { PlanViewSwitch, type PlanViewState, ShiftCalendarPage, usePlanView } from './ShiftCalendarViews';
 import { CoveragePanel, downloadShiftsCsv, LeaveBadge, leaveOn, offDayOn, PersonHours, WeekAlerts, WeekTiles } from './ShiftWeekInsights';
 
 export type Editing = { shift?: Shift; day: string; membershipId: string; start?: string; end?: string };
@@ -149,12 +150,18 @@ function ShiftBlock({ shift, tone, onClick }: { shift: Shift; tone: 'plain' | 'w
   );
 }
 
+/** Görünüm adres çubuğunda (`?gorunum=ay|gun&tarih=`); ay ve gün görünümü ShiftCalendarViews'da. */
 export function ShiftPlanPage() {
+  const plan = usePlanView();
+  return plan.view === 'hafta' ? <ShiftWeekPlan plan={plan} /> : <ShiftCalendarPage plan={plan} />;
+}
+
+function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
   const { data: access } = useAccess();
   const branches = useBranches();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const [branchId, setBranchId] = useSharedBranch(branches.data);
-  const [week, setWeek] = useState(() => startOfWeek(new Date()));
+  const [week, setWeek] = useState(() => startOfWeek(plan.date));
   const [editing, setEditing] = useState<Editing | null>(null);
   const navigate = useNavigate();
   const canManage = can(access, 'SHIFT_MANAGE');
@@ -253,6 +260,7 @@ export function ShiftPlanPage() {
             Bu hafta
           </Button>
         </Stack>
+        <PlanViewSwitch value="hafta" onChange={(v) => plan.go(v, days.some((d) => dayKey(d) === todayKey) ? new Date() : week)} />
         {canManage && (
           <FormControlLabel control={<Switch checked={showAvailability} onChange={(e) => setShowAvailability(e.target.checked)} />} label="Müsaitliği göster" />
         )}

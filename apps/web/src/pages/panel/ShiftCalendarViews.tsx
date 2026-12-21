@@ -1,0 +1,826 @@
+/**
+ * Vardiya planının ay ve gün görünümleri. Haftalık ızgara `ShiftPlanPage`'de;
+ * görünüm ve gün adres çubuğunda durur (`?gorunum=ay|gun&tarih=YYYY-AA-GG`),
+ * böylece bağlantı paylaşılabilir ve geri tuşu önceki görünüme döner.
+ *
+ * Veri: mevcut vardiya listesi (`/shifts`, tarih aralığıyla), haftalık özet
+ * (izinler, tatiller) ve kadro açıkları (`/planning/staffing-gaps`); yeni
+ * sunucu ucu yok. Özet ve açıklar hafta başına gelir; ay görünümü ızgaradaki
+ * her hafta için ayrı sorar (en çok 6).
+ */
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import WarningIcon from '@mui/icons-material/WarningAmber';
+import {
+  Alert,
+  Box,
+  Button,
+  ButtonBase,
+  Card,
+  Chip,
+  IconButton,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from '@mui/material';
+import { useQueries } from '@tanstack/react-query';
+import { useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
+
+import type { StaffingGaps } from '../../api/phase41';
+import type { Shift, ShiftWeekSummary } from '../../api/types';
+import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../components/common';
+import { dsOf } from '../../design/ds';
+import { availabilityWarning } from '../../lib/availability';
+import { addDays, dayKey, fmtLongDay, LEAVE_TYPE_LABEL, startOfWeek, timeOf } from '../../lib/format';
+import { can } from '../../lib/permissions';
+import { useBranches, useBranchStaff, useBusinesses, useShifts, useShiftWeekSummary } from '../../lib/queries';
+import { useSharedBranch } from '../../lib/sharedBranch';
+import { useAccess, useSession } from '../../lib/session';
+import { BranchSelect } from './BranchFilter';
+import { LeaveBadge } from './ShiftWeekInsights';
+
+// ---------------------------------------------------------------------------
+// Görünüm seçimi (adres çubuğunda)
+// ---------------------------------------------------------------------------
+
+export type PlanView = 'hafta' | 'ay' | 'gun';
+
+export interface PlanViewState {
+  view: PlanView;
+  /** Görünümün günü (ay görünümünde ayın herhangi bir günü). */
+  date: Date;
+  /** Görünümü ve isteğe bağlı olarak günü değiştirir; geçmişe yeni kayıt düşer. */
+  go(view: PlanView, date?: Date): void;
+}
+
+/** "YYYY-AA-GG" → yerel gece yarısı; okunamazsa null. */
+export function parseDay(text: string | null | undefined): Date | null {
+  if (!text || !/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+  const [y, m, d] = text.split('-').map(Number);
+  const x = new Date(y, m - 1, d);
+  return x.getFullYear() === y && x.getMonth() === m - 1 && x.getDate() === d ? x : null;
+}
+
+export function usePlanView(): PlanViewState {
+  const [search, setSearch] = useSearchParams();
+  const raw = search.get('gorunum');
+  const view: PlanView = raw === 'ay' || raw === 'gun' ? raw : 'hafta';
+  const dateText = search.get('tarih');
+  const date = useMemo(() => {
+    const now = new Date();
+    return parseDay(dateText) ?? new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }, [dateText]);
+  const go = (next: PlanView, d?: Date) => {
+    const p = new URLSearchParams(search);
+    if (next === 'hafta') p.delete('gorunum');
+    else p.set('gorunum', next);
+    if (d) p.set('tarih', dayKey(d));
+    setSearch(p);
+  };
+  return { view, date, go };
+}
+
+/** Hafta / Ay / Gün seçici. */
+export function PlanViewSwitch({ value, onChange }: { value: PlanView; onChange(view: PlanView): void }) {
+  return (
+    <ToggleButtonGroup
+      exclusive
+      size="small"
+      value={value}
+      aria-label="Görünüm"
+      onChange={(_, v: PlanView | null) => v && v !== value && onChange(v)}
+      sx={{ '@media print': { display: 'none' } }}
+    >
+      <ToggleButton value="ay">Ay</ToggleButton>
+      <ToggleButton value="hafta">Hafta</ToggleButton>
+      <ToggleButton value="gun">Gün</ToggleButton>
+    </ToggleButtonGroup>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Saf hesaplar
+// ---------------------------------------------------------------------------
+
+const hoursOf = (s: { startsAt: string; endsAt: string }) => (new Date(s.endsAt).getTime() - new Date(s.startsAt).getTime()) / 3_600_000;
+
+/** "7,5 sa" */
+export const fmtHours = (h: number) => `${(Math.round(h * 10) / 10).toLocaleString('tr-TR')} sa`;
+
+const monthFmt = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric' });
+/** "Aralık 2026" */
+export const fmtMonth = (d: Date) => monthFmt.format(d);
+
+/** Ayın takvim ızgarası: ayın ilk gününün Pazartesisinden son gününün Pazarına (35 ya da 42 gün). */
+export function monthGrid(date: Date): Date[] {
+  const first = new Date(date.getFullYear(), date.getMonth(), 1);
+  const last = new Date(date.getFullYear(), date.getMonth() + 1, 0);
+  const start = startOfWeek(first);
+  const end = addDays(startOfWeek(last), 6);
+  const out: Date[] = [];
+  for (let d = start; d <= end; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+export interface DayTotals {
+  count: number;
+  people: number;
+  hours: number;
+}
+
+/** Gün başına vardiya sayısı, kişi ve toplam saat (vardiya başladığı güne yazılır, haftalık ızgaradaki gibi). */
+export function dayTotalsOf(shifts: Shift[]): Map<string, DayTotals> {
+  const acc = new Map<string, { count: number; people: Set<string>; hours: number }>();
+  for (const s of shifts) {
+    const k = dayKey(new Date(s.startsAt));
+    const x = acc.get(k) ?? { count: 0, people: new Set<string>(), hours: 0 };
+    x.count++;
+    x.people.add(s.membershipId);
+    x.hours += hoursOf(s);
+    acc.set(k, x);
+  }
+  return new Map([...acc].map(([k, v]) => [k, { count: v.count, people: v.people.size, hours: v.hours }]));
+}
+
+type Leave = ShiftWeekSummary['leaves'][number];
+type OffDay = NonNullable<ShiftWeekSummary['offDays']>[number];
+type Gap = StaffingGaps['items'][number];
+
+/** Bir günün izinleri, tatil adı ve kadro açığı; birkaç haftanın özetinden toplanır. */
+export interface DayExtras {
+  leaves: Leave[];
+  holiday: string | null;
+  gaps: Gap[];
+}
+
+export function dayExtras(day: string, summaries: (ShiftWeekSummary | undefined)[], gaps: (StaffingGaps | undefined)[]): DayExtras {
+  const seen = new Set<string>();
+  const leaves: Leave[] = [];
+  let holiday: string | null = null;
+  for (const s of summaries) {
+    if (!s) continue;
+    for (const l of s.leaves) {
+      if (l.days.includes(day) && !seen.has(l.id)) {
+        seen.add(l.id);
+        leaves.push(l);
+      }
+    }
+    const h = (s.offDays ?? []).find((o: OffDay) => o.day === day && o.reason === 'HOLIDAY');
+    if (h && !holiday) holiday = h.name || 'Resmî tatil';
+  }
+  return { leaves, holiday, gaps: gaps.flatMap((g) => (g?.items ?? []).filter((i) => i.day === day && i.kind === 'UNDER')) };
+}
+
+/** Ay görünümünde gün hücresinin ekran okuyucu metni. */
+export function dayCellLabel(d: Date, t: DayTotals | undefined, x: DayExtras): string {
+  const parts = [t?.count ? `${t.count} vardiya, ${t.people} kişi, ${fmtHours(t.hours)}` : 'plan yok'];
+  const approved = x.leaves.filter((l) => l.status === 'APPROVED').length;
+  const pending = x.leaves.length - approved;
+  if (approved) parts.push(`${approved} kişi izinli`);
+  if (pending) parts.push(`${pending} izin talebi`);
+  if (x.holiday) parts.push(x.holiday);
+  if (x.gaps.length) parts.push('kadro eksik');
+  return `${fmtLongDay(d)}: ${parts.join(', ')}. Günü aç`;
+}
+
+export interface TimelineBlock {
+  shift: Shift;
+  /** Gün içindeki dakika (0–1440), güne kırpılmış. */
+  from: number;
+  to: number;
+  /** Önceki günden sarkıyor / ertesi güne sarkıyor. */
+  before: boolean;
+  after: boolean;
+  /** Aynı kişinin başka bir vardiyasıyla çakışıyor. */
+  overlap: boolean;
+  /** Bildirilen müsaitliğin dışında (sunucunun yazdığı metin). */
+  availability: string | null;
+}
+
+export interface TimelineRow {
+  membershipId: string;
+  personName: string;
+  blocks: TimelineBlock[];
+  minutes: number;
+}
+
+export interface DayTimeline {
+  rows: TimelineRow[];
+  /** Eksenin başladığı ve bittiği saat (0–24). */
+  startHour: number;
+  endHour: number;
+  /** Eksendeki her saat için o saatte çalışan kişi sayısı. */
+  coverage: number[];
+  totals: DayTotals;
+}
+
+/**
+ * Günün zaman çizelgesi: güne değen her vardiya, kişi satırlarına dağıtılır.
+ * Eksen vardiyaların kapsadığı saatlere göre (en az 8 saat) ayarlanır.
+ */
+export function dayTimeline(shifts: Shift[], day: Date): DayTimeline {
+  const start = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+  const end = addDays(new Date(start), 1).getTime();
+  const rows = new Map<string, TimelineRow>();
+  for (const s of shifts) {
+    const a = new Date(s.startsAt).getTime();
+    const b = new Date(s.endsAt).getTime();
+    if (b <= start || a >= end) continue;
+    const row = rows.get(s.membershipId) ?? { membershipId: s.membershipId, personName: s.personName, blocks: [], minutes: 0 };
+    const from = Math.max(0, Math.round((a - start) / 60_000));
+    const to = Math.min(1440, Math.round((b - start) / 60_000));
+    row.blocks.push({ shift: s, from, to, before: a < start, after: b > end, overlap: false, availability: availabilityWarning(s.availability) });
+    row.minutes += to - from;
+    rows.set(s.membershipId, row);
+  }
+  for (const row of rows.values()) {
+    row.blocks.sort((x, y) => x.from - y.from);
+    for (const x of row.blocks)
+      for (const y of row.blocks) if (x !== y && x.from < y.to && y.from < x.to) x.overlap = true;
+  }
+  const list = [...rows.values()].sort((x, y) => x.blocks[0].from - y.blocks[0].from || x.personName.localeCompare(y.personName, 'tr'));
+  const blocks = list.flatMap((r) => r.blocks);
+  let startHour = blocks.length ? Math.floor(Math.min(...blocks.map((b) => b.from)) / 60) : 8;
+  let endHour = blocks.length ? Math.ceil(Math.max(...blocks.map((b) => b.to)) / 60) : 22;
+  while (endHour - startHour < 8) {
+    if (endHour < 24) endHour++;
+    else startHour--;
+  }
+  const coverage = Array.from({ length: endHour - startHour }, (_, i) => {
+    const h0 = (startHour + i) * 60;
+    return list.filter((r) => r.blocks.some((b) => b.from < h0 + 60 && b.to > h0)).length;
+  });
+  return {
+    rows: list,
+    startHour,
+    endHour,
+    coverage,
+    totals: { count: blocks.length, people: list.length, hours: list.reduce((sum, r) => sum + r.minutes, 0) / 60 },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Hafta başına özet ve kadro açığı (ay görünümü için)
+// ---------------------------------------------------------------------------
+
+function useWeekExtras(branchId: string, weekStarts: string[], enabled: boolean) {
+  const { api, accountId } = useSession();
+  const q = (path: string, k: Record<string, string>) => `${path}?${new URLSearchParams(k)}`;
+  const summaries = useQueries({
+    queries: weekStarts.map((w) => ({
+      // Anahtar useShiftWeekSummary ile aynı: haftalık görünümle önbellek ortak.
+      queryKey: ['shifts', accountId, 'week-summary', branchId, w],
+      queryFn: () => api.get<ShiftWeekSummary>(q('/shifts/week-summary', { branchId, weekStart: w })),
+      enabled: !!accountId && !!branchId && enabled,
+    })),
+  });
+  const gaps = useQueries({
+    queries: weekStarts.map((w) => ({
+      queryKey: ['shifts', accountId, 'staffing-gaps', branchId, w],
+      queryFn: () => api.get<StaffingGaps>(q('/planning/staffing-gaps', { branchId, weekStart: w })),
+      enabled: !!accountId && !!branchId && enabled,
+    })),
+  });
+  return {
+    summaries: summaries.map((r) => r.data),
+    gaps: gaps.map((r) => r.data),
+    error: summaries.find((r) => r.error)?.error ?? gaps.find((r) => r.error)?.error ?? null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Sayfa (ay ve gün görünümü için ortak çerçeve)
+// ---------------------------------------------------------------------------
+
+/** Ay ya da gün görünümündeki vardiya planı: şube seçimi, görünüm seçici ve görünüm. */
+export function ShiftCalendarPage({ plan }: { plan: PlanViewState }) {
+  const { data: access } = useAccess();
+  const branches = useBranches();
+  const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
+  const [branchId, setBranchId] = useSharedBranch(branches.data);
+  const canManage = can(access, 'SHIFT_MANAGE');
+
+  useEffect(() => {
+    if (!branchId && branches.data?.length) setBranchId(branches.data[0].id, { remember: false });
+  }, [branchId, branches.data]);
+
+  return (
+    <>
+      <PageHeader
+        title="Vardiya planı"
+        subtitle={plan.view === 'ay' ? 'Aylık takvim: her günün vardiya, kişi ve saat özeti.' : 'Günün zaman çizelgesi: kim hangi saatte çalışıyor.'}
+      />
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
+        {(branches.data?.length ?? 0) > 0 && <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} />}
+        <PlanViewSwitch value={plan.view} onChange={(v) => plan.go(v, plan.date)} />
+      </Stack>
+      <ErrorAlert error={branches.error} />
+      {branches.isPending ? (
+        <Loading />
+      ) : !branchId ? (
+        <EmptyState title="Şube yok" text="Vardiya planlamak için önce bir şube ekleyin." />
+      ) : plan.view === 'ay' ? (
+        <ShiftMonthView
+          branchId={branchId}
+          date={plan.date}
+          canManage={canManage}
+          onDate={(d) => plan.go('ay', d)}
+          onOpenDay={(d) => plan.go('gun', d)}
+        />
+      ) : (
+        <ShiftDayView branchId={branchId} date={plan.date} canManage={canManage} onDate={(d) => plan.go('gun', d)} onOpenWeek={(d) => plan.go('hafta', d)} />
+      )}
+    </>
+  );
+}
+
+function NavBar({ label, prev, next, onPrev, onNext, onToday, today }: { label: string; prev: string; next: string; onPrev(): void; onNext(): void; onToday(): void; today: string }) {
+  return (
+    <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2, flexWrap: 'wrap' }} useFlexGap>
+      <IconButton aria-label={prev} onClick={onPrev}>
+        <ChevronLeftIcon />
+      </IconButton>
+      <Typography component="h2" fontWeight={600} sx={{ minWidth: { xs: 150, sm: 210 }, textAlign: 'center', fontSize: 16, '&::first-letter': { textTransform: 'uppercase' } }} aria-live="polite">
+        {label}
+      </Typography>
+      <IconButton aria-label={next} onClick={onNext}>
+        <ChevronRightIcon />
+      </IconButton>
+      <Button size="small" onClick={onToday}>
+        {today}
+      </Button>
+    </Stack>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Ay görünümü
+// ---------------------------------------------------------------------------
+
+const WEEKDAY_SHORT = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+
+export function ShiftMonthView({
+  branchId,
+  date,
+  canManage,
+  onDate,
+  onOpenDay,
+}: {
+  branchId: string;
+  date: Date;
+  canManage: boolean;
+  onDate(d: Date): void;
+  onOpenDay(d: Date): void;
+}) {
+  const theme = useTheme();
+  const compact = useMediaQuery(theme.breakpoints.down('sm'));
+  const monthKey = `${date.getFullYear()}-${date.getMonth()}`;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const grid = useMemo(() => monthGrid(date), [monthKey]);
+  const params = useMemo(() => ({ from: grid[0].toISOString(), to: addDays(grid[grid.length - 1], 1).toISOString(), branchId }), [grid, branchId]);
+  const shifts = useShifts(params, !!branchId);
+  const weekStarts = useMemo(() => Array.from({ length: grid.length / 7 }, (_, i) => dayKey(grid[i * 7])), [grid]);
+  const extras = useWeekExtras(branchId, weekStarts, canManage);
+  const totals = useMemo(() => dayTotalsOf(shifts.data ?? []), [shifts.data]);
+  const todayKey = dayKey(new Date());
+  const month = date.getMonth();
+  const inMonth = grid.filter((d) => d.getMonth() === month);
+
+  const monthShifts = (shifts.data ?? []).filter((s) => new Date(s.startsAt).getMonth() === month);
+  const monthPeople = new Set(monthShifts.map((s) => s.membershipId)).size;
+  const monthHours = monthShifts.reduce((sum, s) => sum + hoursOf(s), 0);
+  const emptyDays = inMonth.filter((d) => !totals.get(dayKey(d))?.count).length;
+  const gapDays = canManage ? inMonth.filter((d) => dayExtras(dayKey(d), extras.summaries, extras.gaps).gaps.length > 0).length : 0;
+
+  const go = (n: number) => onDate(new Date(date.getFullYear(), date.getMonth() + n, 1));
+  const cells = (compact ? inMonth : grid).map((d) => {
+    const k = dayKey(d);
+    return { d, k, t: totals.get(k), x: dayExtras(k, extras.summaries, extras.gaps), out: d.getMonth() !== month, today: k === todayKey };
+  });
+
+  return (
+    <Box component="section" aria-label="Aylık vardiya takvimi">
+      <NavBar label={fmtMonth(date)} prev="Önceki ay" next="Sonraki ay" onPrev={() => go(-1)} onNext={() => go(1)} onToday={() => onDate(new Date())} today="Bu ay" />
+      <ErrorAlert error={shifts.error ?? extras.error} />
+      {shifts.isPending ? (
+        <Loading label="Ay yükleniyor" />
+      ) : shifts.error ? null : (
+        <>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }} role="status" data-testid="month-totals">
+            {monthShifts.length
+              ? `Bu ay ${monthShifts.length} vardiya · ${monthPeople} kişi · ${fmtHours(monthHours)}. ${emptyDays ? `${emptyDays} günde plan yok.` : 'Her günde plan var.'}${gapDays ? ` ${gapDays} günde kadro eksik.` : ''}`
+              : 'Bu ay için henüz vardiya yazılmadı. Bir güne tıklayıp gün görünümünden ya da haftalık ızgaradan plan yapabilirsiniz.'}
+          </Typography>
+          {compact ? (
+            <Card component="ul" aria-label="Ayın günleri" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+              {cells.map((c) => (
+                <Box component="li" key={c.k} sx={(t) => ({ borderTop: `1px solid ${dsOf(t).line}`, '&:first-of-type': { borderTop: 0 } })}>
+                  <ButtonBase
+                    onClick={() => onOpenDay(c.d)}
+                    aria-label={dayCellLabel(c.d, c.t, c.x)}
+                    aria-current={c.today ? 'date' : undefined}
+                    sx={(t) => ({
+                      width: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 1.5,
+                      px: 1.5,
+                      py: 1,
+                      textAlign: 'left',
+                      bgcolor: c.today ? dsOf(t).surface2 : undefined,
+                      '&.Mui-focusVisible': { outline: `2px solid ${dsOf(t).accent}`, outlineOffset: -2 },
+                    })}
+                  >
+                    <Box sx={{ width: 44, flexShrink: 0, textAlign: 'center' }}>
+                      <Typography fontWeight={700} sx={{ fontSize: 18, lineHeight: 1.1 }}>
+                        {c.d.getDate()}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {WEEKDAY_SHORT[(c.d.getDay() + 6) % 7]}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <DaySummaryText t={c.t} />
+                      <DayBadges x={c.x} />
+                    </Box>
+                  </ButtonBase>
+                </Box>
+              ))}
+            </Card>
+          ) : (
+            <Card variant="outlined" sx={{ overflow: 'hidden' }}>
+              <Box role="grid" aria-label={`${fmtMonth(date)} takvimi`} aria-readonly="true">
+                <Box role="row" sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))' }}>
+                  {WEEKDAY_SHORT.map((w) => (
+                    <Box key={w} role="columnheader" sx={(t) => ({ px: 1, py: 0.75, fontSize: 12, fontWeight: 600, color: 'text.secondary', borderBottom: `1px solid ${dsOf(t).line}` })}>
+                      {w}
+                    </Box>
+                  ))}
+                </Box>
+                {Array.from({ length: cells.length / 7 }, (_, w) => (
+                  <Box role="row" key={w} sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))' }}>
+                    {cells.slice(w * 7, w * 7 + 7).map((c) => (
+                      <Box role="gridcell" key={c.k} aria-current={c.today ? 'date' : undefined} sx={(t) => ({ borderRight: `1px solid ${dsOf(t).line}`, borderBottom: `1px solid ${dsOf(t).line}`, '&:last-of-type': { borderRight: 0 } })}>
+                        <ButtonBase
+                          onClick={() => onOpenDay(c.d)}
+                          aria-label={dayCellLabel(c.d, c.t, c.x)}
+                          sx={(t) => {
+                            const ds = dsOf(t);
+                            return {
+                              width: '100%',
+                              minHeight: 104,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'stretch',
+                              justifyContent: 'flex-start',
+                              gap: 0.5,
+                              p: 1,
+                              textAlign: 'left',
+                              opacity: c.out ? 0.5 : 1,
+                              bgcolor: c.today ? ds.surface2 : undefined,
+                              boxShadow: c.x.gaps.length ? `inset 3px 0 0 ${ds.warn}` : undefined,
+                              '&:hover': { bgcolor: ds.surface2 },
+                              '&.Mui-focusVisible': { outline: `2px solid ${ds.accent}`, outlineOffset: -2 },
+                            };
+                          }}
+                        >
+                          <Typography component="span" sx={{ fontWeight: c.today ? 700 : 600, fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
+                            {c.d.getDate()}
+                          </Typography>
+                          <DaySummaryText t={c.t} />
+                          <DayBadges x={c.x} />
+                        </ButtonBase>
+                      </Box>
+                    ))}
+                  </Box>
+                ))}
+              </Box>
+            </Card>
+          )}
+        </>
+      )}
+    </Box>
+  );
+}
+
+function DaySummaryText({ t }: { t: DayTotals | undefined }) {
+  if (!t?.count)
+    return (
+      <Typography component="span" variant="caption" color="text.disabled">
+        Plan yok
+      </Typography>
+    );
+  return (
+    <Box component="span" sx={{ display: 'block', lineHeight: 1.25 }}>
+      <Typography component="span" variant="caption" sx={{ display: 'block', fontWeight: 600 }}>
+        {t.count} vardiya
+      </Typography>
+      <Typography component="span" variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+        {t.people} kişi · {fmtHours(t.hours)}
+      </Typography>
+    </Box>
+  );
+}
+
+function DayBadges({ x }: { x: DayExtras }) {
+  const approved = x.leaves.filter((l) => l.status === 'APPROVED');
+  const pending = x.leaves.filter((l) => l.status !== 'APPROVED');
+  if (!approved.length && !pending.length && !x.holiday && !x.gaps.length) return null;
+  const chip = { height: 18, fontSize: 10.5, fontWeight: 600, maxWidth: '100%' } as const;
+  return (
+    <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ mt: 0.25 }}>
+      {x.holiday && <Chip size="small" label={x.holiday} sx={chip} />}
+      {approved.length > 0 && (
+        <Tooltip title={approved.map((l) => `${l.personName} (${LEAVE_TYPE_LABEL[l.type]})`).join(', ')}>
+          <Chip size="small" label={`${approved.length} izinli`} sx={chip} />
+        </Tooltip>
+      )}
+      {pending.length > 0 && (
+        <Tooltip title={pending.map((l) => l.personName).join(', ')}>
+          <Chip size="small" variant="outlined" label={`${pending.length} izin talebi`} sx={chip} />
+        </Tooltip>
+      )}
+      {x.gaps.length > 0 && (
+        <Tooltip title={x.gaps.map((g) => g.message).join(' · ')}>
+          <Chip size="small" color="warning" icon={<WarningIcon aria-hidden />} label="Kadro eksik" sx={chip} />
+        </Tooltip>
+      )}
+    </Stack>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Gün görünümü
+// ---------------------------------------------------------------------------
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+export function ShiftDayView({
+  branchId,
+  date,
+  canManage,
+  onDate,
+  onOpenWeek,
+}: {
+  branchId: string;
+  date: Date;
+  canManage: boolean;
+  onDate(d: Date): void;
+  onOpenWeek(d: Date): void;
+}) {
+  const key = dayKey(date);
+  const params = useMemo(() => {
+    const start = parseDay(key)!;
+    return { from: start.toISOString(), to: addDays(start, 1).toISOString(), branchId };
+  }, [key, branchId]);
+  const shifts = useShifts(params, !!branchId);
+  const staff = useBranchStaff(branchId, canManage);
+  const summary = useShiftWeekSummary(branchId, dayKey(startOfWeek(date)), canManage);
+  const sum = summary.data?.branchId === branchId ? summary.data : undefined;
+  const timeline = useMemo(() => dayTimeline(shifts.data ?? [], date), [shifts.data, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const leaves = dayExtras(key, [sum], []).leaves;
+  const leaveOf = (membershipId: string) => leaves.find((l) => l.membershipId === membershipId && l.status === 'APPROVED') ?? leaves.find((l) => l.membershipId === membershipId);
+  const offOf = (membershipId: string) => (sum?.offDays ?? []).find((o) => o.membershipId === membershipId && o.day === key);
+  const roleOf = (membershipId: string) => staff.data?.find((p) => p.membershipId === membershipId)?.roleName ?? '';
+  const holiday = dayExtras(key, [sum], []).holiday;
+  const working = new Set(timeline.rows.map((r) => r.membershipId));
+  const offList = leaves.filter((l) => !working.has(l.membershipId));
+  const span = timeline.endHour - timeline.startHour;
+  const pct = (minute: number) => `${((minute - timeline.startHour * 60) / (span * 60)) * 100}%`;
+  const conflicts = timeline.rows.filter((r) => r.blocks.some((b) => b.overlap) || (leaveOf(r.membershipId)?.status === 'APPROVED' && !leaveOf(r.membershipId)?.startTime)).length;
+
+  return (
+    <Box component="section" aria-label="Günlük vardiya çizelgesi">
+      <NavBar label={fmtLongDay(date)} prev="Önceki gün" next="Sonraki gün" onPrev={() => onDate(addDays(date, -1))} onNext={() => onDate(addDays(date, 1))} onToday={() => onDate(new Date())} today="Bugün" />
+      <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: 'wrap', '@media print': { display: 'none' } }} useFlexGap>
+        <Button size="small" variant="outlined" onClick={() => onOpenWeek(date)}>
+          Haftada düzenle
+        </Button>
+      </Stack>
+      <ErrorAlert error={shifts.error} />
+      {holiday && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          {holiday}
+        </Alert>
+      )}
+      {shifts.isPending ? (
+        <Loading label="Gün yükleniyor" />
+      ) : shifts.error ? null : timeline.rows.length === 0 ? (
+        <>
+          <EmptyState
+            title="Bu gün plan yok"
+            text="Bu güne henüz vardiya yazılmadı. Haftalık ızgaradan ekleyebilirsiniz."
+            action={
+              <Button variant="contained" onClick={() => onOpenWeek(date)}>
+                Haftaya git
+              </Button>
+            }
+          />
+          <OffList leaves={offList} />
+        </>
+      ) : (
+        <>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }} role="status" data-testid="day-totals">
+            {timeline.totals.count} vardiya · {timeline.totals.people} kişi · {fmtHours(timeline.totals.hours)}
+            {conflicts ? ` · ${conflicts} kişide çakışma ya da izin var` : ''}
+          </Typography>
+          <Card variant="outlined" sx={{ mb: 2, overflowX: 'auto' }}>
+            <Box sx={{ minWidth: 560 }} role="img" aria-label={`Zaman çizelgesi, ${pad(timeline.startHour)}:00 ile ${pad(timeline.endHour % 24)}:00 arası`}>
+              <Box sx={{ display: 'flex', alignItems: 'flex-end' }}>
+                <Box sx={{ width: 140, flexShrink: 0 }} />
+                <Box sx={{ position: 'relative', flex: 1, height: 22 }}>
+                  {Array.from({ length: span + 1 }, (_, i) => (
+                    <Typography
+                      key={i}
+                      component="span"
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{ position: 'absolute', left: `${(i / span) * 100}%`, transform: i === 0 ? 'none' : i === span ? 'translateX(-100%)' : 'translateX(-50%)', fontSize: 11, fontVariantNumeric: 'tabular-nums' }}
+                    >
+                      {pad((timeline.startHour + i) % 24)}
+                    </Typography>
+                  ))}
+                </Box>
+              </Box>
+              {timeline.rows.map((r) => (
+                <Box key={r.membershipId} sx={(t) => ({ display: 'flex', alignItems: 'center', borderTop: `1px solid ${dsOf(t).line}` })}>
+                  <Box sx={(t) => ({ width: 140, flexShrink: 0, px: 1, py: 0.75, position: 'sticky', left: 0, bgcolor: dsOf(t).surface, zIndex: 1 })}>
+                    <Typography variant="body2" fontWeight={600} noWrap title={r.personName}>
+                      {r.personName}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" noWrap component="div">
+                      {fmtHours(r.minutes / 60)}
+                    </Typography>
+                  </Box>
+                  <Box
+                    sx={(t) => ({
+                      position: 'relative',
+                      flex: 1,
+                      height: 40,
+                      backgroundImage: `repeating-linear-gradient(to right, ${dsOf(t).line} 0 1px, transparent 1px calc(100% / ${span}))`,
+                    })}
+                  >
+                    {r.blocks.map((b) => {
+                      const tone = b.overlap ? 'crit' : b.availability ? 'warn' : 'plain';
+                      return (
+                        <Tooltip key={b.shift.id} title={blockTitle(b)}>
+                          <Box
+                            sx={(t) => {
+                              const ds = dsOf(t);
+                              const stripe = tone === 'crit' ? ds.crit : tone === 'warn' ? ds.warn : ds.series1;
+                              return {
+                                position: 'absolute',
+                                top: 6,
+                                bottom: 6,
+                                left: pct(b.from),
+                                width: `calc(${pct(b.to)} - ${pct(b.from)})`,
+                                minWidth: 4,
+                                borderRadius: 1,
+                                border: `1px solid ${ds.line}`,
+                                borderLeft: `3px solid ${stripe}`,
+                                bgcolor: tone === 'crit' ? ds.critSoft : tone === 'warn' ? ds.warnSoft : ds.surface2,
+                                px: 0.5,
+                                overflow: 'hidden',
+                                whiteSpace: 'nowrap',
+                                fontSize: 11.5,
+                                fontWeight: 600,
+                                lineHeight: '26px',
+                                fontVariantNumeric: 'tabular-nums',
+                              };
+                            }}
+                          >
+                            {b.before ? '← ' : ''}
+                            {timeOf(b.shift.startsAt)}–{timeOf(b.shift.endsAt)}
+                            {b.after ? ' →' : ''}
+                          </Box>
+                        </Tooltip>
+                      );
+                    })}
+                  </Box>
+                </Box>
+              ))}
+              <Box sx={(t) => ({ display: 'flex', alignItems: 'center', borderTop: `1px solid ${dsOf(t).line2}` })}>
+                <Box sx={{ width: 140, flexShrink: 0, px: 1, py: 0.5 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    Çalışan kişi
+                  </Typography>
+                </Box>
+                <Box sx={{ flex: 1, display: 'grid', gridTemplateColumns: `repeat(${span}, minmax(0, 1fr))` }}>
+                  {timeline.coverage.map((n, i) => (
+                    <Typography key={i} component="span" variant="caption" sx={{ textAlign: 'center', fontVariantNumeric: 'tabular-nums', color: n ? 'text.primary' : 'text.disabled' }}>
+                      {n}
+                    </Typography>
+                  ))}
+                </Box>
+              </Box>
+            </Box>
+          </Card>
+          <TableContainer component={Card} variant="outlined">
+            <Table size="small" aria-label="Günün vardiyaları">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Kişi</TableCell>
+                  <TableCell>Saat</TableCell>
+                  <TableCell>Süre</TableCell>
+                  <TableCell>Durum</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {timeline.rows.flatMap((r) =>
+                  r.blocks.map((b) => {
+                    const leave = leaveOf(r.membershipId);
+                    const off = offOf(r.membershipId);
+                    return (
+                      <TableRow key={b.shift.id}>
+                        <TableCell>
+                          <Typography variant="body2" fontWeight={600}>
+                            {r.personName}
+                          </Typography>
+                          {roleOf(r.membershipId) && (
+                            <Typography variant="caption" color="text.secondary">
+                              {roleOf(r.membershipId)}
+                            </Typography>
+                          )}
+                        </TableCell>
+                        <TableCell sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                          {timeOf(b.shift.startsAt)}–{timeOf(b.shift.endsAt)}
+                          {b.after ? ' (ertesi gün)' : b.before ? ' (önceki günden)' : ''}
+                        </TableCell>
+                        <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtHours(hoursOf(b.shift))}</TableCell>
+                        <TableCell>
+                          <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" alignItems="center">
+                            {b.overlap && <Chip size="small" color="error" label="Çakışma" sx={{ height: 20, fontSize: 11, fontWeight: 600 }} />}
+                            {leave && <LeaveBadge leave={leave} />}
+                            {!leave && off && <Chip size="small" variant="outlined" label={off.reason === 'HOLIDAY' ? off.name || 'Resmî tatil' : 'Hafta tatili'} sx={{ height: 20, fontSize: 11, fontWeight: 600 }} />}
+                            {b.availability && (
+                              <Tooltip title={b.availability}>
+                                <Chip size="small" color="warning" label="Müsaitlik dışı" sx={{ height: 20, fontSize: 11, fontWeight: 600 }} />
+                              </Tooltip>
+                            )}
+                            {b.shift.note && (
+                              <Typography variant="caption" color="text.secondary">
+                                {b.shift.note}
+                              </Typography>
+                            )}
+                            {!b.overlap && !leave && !off && !b.availability && !b.shift.note && (
+                              <Typography variant="caption" color="text.disabled">
+                                –
+                              </Typography>
+                            )}
+                          </Stack>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  }),
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+          <OffList leaves={offList} />
+        </>
+      )}
+    </Box>
+  );
+}
+
+function blockTitle(b: TimelineBlock): string {
+  return [
+    `${b.shift.personName} ${timeOf(b.shift.startsAt)}–${timeOf(b.shift.endsAt)}`,
+    b.overlap ? 'Aynı saatte başka vardiyası var' : null,
+    b.availability,
+    b.shift.note,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** O gün vardiyası olmayan izinliler. */
+function OffList({ leaves }: { leaves: Leave[] }) {
+  if (!leaves.length) return null;
+  return (
+    <Box sx={{ mt: 2 }} component="section" aria-label="Bu gün izinli olanlar">
+      <Typography variant="subtitle2" sx={{ mb: 1 }}>
+        İzinli olanlar
+      </Typography>
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+        {leaves.map((l) => (
+          <Stack key={l.id} direction="row" spacing={0.5} alignItems="center">
+            <Typography variant="body2">{l.personName}</Typography>
+            <LeaveBadge leave={l} />
+          </Stack>
+        ))}
+      </Stack>
+    </Box>
+  );
+}

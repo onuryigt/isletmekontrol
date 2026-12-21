@@ -3,8 +3,10 @@
  * "Tümünü onayla" ile yayınlar. Taslak personele görünmez, bildirim gitmez.
  * Engel çıkan taslak nedeniyle birlikte taslakta kalır.
  */
+import BlockIcon from '@mui/icons-material/Block';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import DoneAllIcon from '@mui/icons-material/DoneAll';
+import WarningIcon from '@mui/icons-material/WarningAmber';
 import {
   Alert,
   Box,
@@ -20,15 +22,19 @@ import {
   Stack,
   Switch,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useId, useState } from 'react';
 
-import type { StaffPerson } from '../../api/types';
+import type { ShiftIssueKind, StaffPerson } from '../../api/types';
+import { ShiftIssueBox } from '../../components/ShiftIssues';
 import { errorText } from '../../components/common';
 import { dsOf } from '../../design/ds';
 import { addDays, dayKey, fmtDay, shiftTimes, timeOf } from '../../lib/format';
 import { useAccountMutation, useAccountQuery } from '../../lib/queries';
+import { issueLabel, type ShownIssue } from '../../lib/shiftIssues';
+import { srOnly } from './srOnly';
 
 export interface ShiftDraft {
   id: string;
@@ -39,6 +45,36 @@ export interface ShiftDraft {
   endsAt: string;
   note: string | null;
   stationId: string | null;
+  /**
+   * Taslağın bugünkü duruma göre engel ve uyarıları (`withIssues=true` ile
+   * listelenince). `null`: sunucu bu taslağı denetlemedi (çok taslak); yoksa eski sunucu.
+   */
+  issues?: DraftIssue[] | null;
+}
+
+/** Sunucunun taslak için döndürdüğü sorun; tür listesi sunucuda web'dekinden geniş olabilir. */
+export interface DraftIssue {
+  kind: string;
+  severity: 'BLOCK' | 'WARN';
+  message: string;
+}
+
+const EXTRA_ISSUE_LABEL: Record<string, string> = { DAILY_HOURS: 'Günlük süre', WORK_DAY: 'Çalışma günü' };
+const draftIssueLabel = (i: DraftIssue): string | null => issueLabel({ ...i, kind: i.kind as ShiftIssueKind }) ?? EXTRA_ISSUE_LABEL[i.kind] ?? null;
+
+/** Taslak hücresindeki rozet: en ağır sorun belirler. Sorun yoksa null. */
+export function draftBadge(issues: DraftIssue[] | null | undefined): { tone: 'crit' | 'warn'; text: string; detail: string } | null {
+  if (!issues?.length) return null;
+  const blocks = issues.filter((i) => i.severity === 'BLOCK');
+  const warns = issues.filter((i) => i.severity === 'WARN');
+  const detail = [...blocks, ...warns].map((i) => (draftIssueLabel(i) ? `${draftIssueLabel(i)}: ${i.message}` : i.message)).join(' · ');
+  if (blocks.length) {
+    const leave = blocks.find((i) => i.kind === 'LEAVE');
+    const text = leave ? 'İzinli' : blocks.some((i) => i.kind === 'OVERLAP') ? 'Çakışma' : blocks.some((i) => i.kind === 'AVAILABILITY') ? 'Müsait değil' : 'Engel';
+    return { tone: 'crit', text, detail: `Onayda yayınlanmaz. ${detail}` };
+  }
+  const onlyAvailability = warns.every((i) => i.kind === 'AVAILABILITY');
+  return { tone: 'warn', text: onlyAvailability ? 'Müsait değil' : warns.length === 1 ? '1 uyarı' : `${warns.length} uyarı`, detail };
 }
 
 export interface SkippedDraft {
@@ -68,7 +104,8 @@ const INVALIDATE = ['shift-drafts', 'shifts', 'shift-week-summary'];
 export function useShiftDrafts(branchId: string | undefined, week: Date, enabled: boolean) {
   const from = week.toISOString();
   const to = addDays(week, 7).toISOString();
-  const q = new URLSearchParams({ branchId: branchId ?? '', from, to });
+  // Uyarılar listeyle gelir: hücredeki rozet yüklenir yüklenmez görünür.
+  const q = new URLSearchParams({ branchId: branchId ?? '', from, to, withIssues: 'true' });
   return useAccountQuery<ShiftDraft[]>('shift-drafts', `/shift-drafts?${q}`, enabled && !!branchId, [branchId, from]);
 }
 
@@ -204,13 +241,20 @@ export function DraftBar({
   );
 }
 
-/** Plan hücresinde taslak: kesik çizgili kutu ve "Taslak" etiketi (renk tek başına anlam taşımaz). */
+/**
+ * Plan hücresinde taslak: kesik çizgili kutu ve "Taslak" etiketi (renk tek
+ * başına anlam taşımaz). Sunucu engel ya da uyarı bildirdiyse altında rozet
+ * durur; ayrıntı ipucunda ve ekran okuyucu için düğmenin açıklamasında.
+ */
 export function DraftBlock({ draft, onClick }: { draft: ShiftDraft; onClick(): void }) {
   const label = `${timeOf(draft.startsAt)}–${timeOf(draft.endsAt)}`;
-  return (
+  const badge = draftBadge(draft.issues);
+  const descId = useId();
+  const block = (
     <ButtonBase
       onClick={onClick}
       aria-label={`${draft.personName} ${label} taslağını düzenle`}
+      aria-describedby={badge ? descId : undefined}
       sx={(t) => {
         const ds = dsOf(t);
         return {
@@ -222,7 +266,7 @@ export function DraftBlock({ draft, onClick }: { draft: ShiftDraft; onClick(): v
           px: 1,
           py: 0.5,
           borderRadius: 1.5,
-          border: `1px dashed ${ds.line2}`,
+          border: `1px dashed ${badge?.tone === 'crit' ? ds.crit : badge?.tone === 'warn' ? ds.warn : ds.line2}`,
           color: ds.ink,
           textAlign: 'left',
           '&.Mui-focusVisible': { outline: `2px solid ${ds.accent}`, outlineOffset: 1 },
@@ -235,7 +279,43 @@ export function DraftBlock({ draft, onClick }: { draft: ShiftDraft; onClick(): v
       <Box component="span" sx={{ fontSize: 11, color: 'text.secondary' }}>
         Taslak
       </Box>
+      {badge && (
+        <Box
+          component="span"
+          data-testid="draft-badge"
+          sx={(t) => {
+            const ds = dsOf(t);
+            return {
+              mt: 0.25,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 0.25,
+              px: 0.5,
+              borderRadius: 1,
+              fontSize: 10.5,
+              fontWeight: 700,
+              color: badge.tone === 'crit' ? ds.crit : ds.ink,
+              bgcolor: badge.tone === 'crit' ? ds.critSoft : ds.warnSoft,
+            };
+          }}
+        >
+          {badge.tone === 'crit' ? <BlockIcon aria-hidden sx={{ fontSize: 12 }} /> : <WarningIcon aria-hidden sx={{ fontSize: 12 }} />}
+          {badge.text}
+        </Box>
+      )}
+      {badge && (
+        <Box component="span" id={descId} sx={srOnly}>
+          {badge.detail}
+        </Box>
+      )}
     </ButtonBase>
+  );
+  return badge ? (
+    <Tooltip title={badge.detail}>
+      <span style={{ display: 'block', width: '100%' }}>{block}</span>
+    </Tooltip>
+  ) : (
+    block
   );
 }
 
@@ -281,6 +361,12 @@ export function DraftDialog({ editing, branchId, people, onClose }: { editing: D
               <TextField fullWidth type="time" label="Bitiş" value={end} onChange={(e) => setEnd(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} required />
             </Stack>
             <TextField label="Not" value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 200 } }} />
+            {d?.issues && (
+              <>
+                <ShiftIssueBox tone="block" title="Onayda yayınlanmaz" issues={d.issues.filter((i) => i.severity === 'BLOCK') as ShownIssue[]} />
+                <ShiftIssueBox tone="warn" title="Bu taslaktaki uyarılar" issues={d.issues.filter((i) => i.severity === 'WARN') as ShownIssue[]} />
+              </>
+            )}
             <Typography variant="caption" color="text.secondary">
               Taslak, "Tümünü onayla" ile yayınlanana kadar personele görünmez ve bildirim gitmez.
             </Typography>

@@ -138,6 +138,24 @@ describe('taslak vardiyalar', () => {
       expect(assigned[0].title).toBe('2 yeni vardiya');
     });
 
+    it('listede istenirse taslağın güncel engel ve uyarılarını döndürür', async () => {
+      // Mehmet'in kalan taslağı sonradan yazılan onaylı vardiyayla çakışıyor.
+      const plain = await api(mgr).get('/shift-drafts').query(weekRange(week1)).expect(200);
+      expect(plain.body[0]).not.toHaveProperty('issues');
+      const res = await api(mgr)
+        .get('/shift-drafts')
+        .query({ ...weekRange(week1), withIssues: 'true' })
+        .expect(200);
+      expect(res.body).toHaveLength(1);
+      const issues = res.body[0].issues as { kind: string; severity: string; message: string }[];
+      expect(issues.find((i) => i.kind === 'OVERLAP')).toMatchObject({ severity: 'BLOCK' });
+      expect(issues.every((i) => typeof i.message === 'string' && i.message.length > 0)).toBe(true);
+      await api(mgr)
+        .get('/shift-drafts')
+        .query({ ...weekRange(week1), withIssues: 'evet' })
+        .expect(400);
+    });
+
     it('aralığı silmek kalan taslakları kaldırır, vardiyalara dokunmaz', async () => {
       const res = await api(mgr).post('/shift-drafts/discard').send(weekRange(week1)).expect(200);
       expect(res.body.discarded).toBe(1);

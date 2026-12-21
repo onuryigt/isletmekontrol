@@ -3,7 +3,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, P
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
-import { CopyWeekToDraftDto, CreateShiftDraftDto, ShiftDraftRangeDto, UpdateShiftDraftDto } from './shift-drafts.dto';
+import { CopyWeekToDraftDto, CreateShiftDraftDto, ListShiftDraftsDto, ShiftDraftRangeDto, UpdateShiftDraftDto } from './shift-drafts.dto';
 import { ShiftDraftsService } from './shift-drafts.service';
 
 @Controller('shift-drafts')
@@ -12,7 +12,7 @@ export class ShiftDraftsController {
 
   @RequirePermission('SHIFT_MANAGE')
   @Get()
-  list(@CurrentAccess() access: Access, @Query() q: ShiftDraftRangeDto) {
+  list(@CurrentAccess() access: Access, @Query() q: ListShiftDraftsDto) {
     return this.service.list(access, q);
   }
 
