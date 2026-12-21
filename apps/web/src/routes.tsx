@@ -200,6 +200,7 @@ const MyAccountPage = lazy(() => import('./pages/staff/MyAccountPage').then((m) 
 const MyHrScorePage = lazy(() => import('./pages/staff/MyHrScorePage').then((m) => ({ default: m.MyHrScorePage })));
 const SettingsHubPage = lazy(() => import('./pages/panel/settings/SettingsHubPage').then((m) => ({ default: m.SettingsHubPage })));
 const AuditTrailPage = lazy(() => import('./pages/panel/AuditTrailPage').then((m) => ({ default: m.AuditTrailPage })));
+const NotificationsPage = lazy(() => import('./pages/panel/notifications/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
 const SupportPage = lazy(() => import('./pages/panel/support/SupportPage').then((m) => ({ default: m.SupportPage })));
 const SupportTicketPage = lazy(() => import('./pages/panel/support/SupportTicketPage').then((m) => ({ default: m.SupportTicketPage })));
 const HrScorePage = lazy(() => import('./pages/panel/HrScorePage').then((m) => ({ default: m.HrScorePage })));
@@ -595,6 +596,7 @@ export function AppRoutes() {
           <Route path="yapay-zeka" element={<RequirePermission permission="AI_USE"><AiPage /></RequirePermission>} />
           <Route path="hesabim" element={<AccountPage />} />
           <Route path="islem-gecmisi" element={<RequirePermission permission="AUDIT_VIEW"><AuditTrailPage /></RequirePermission>} />
+          <Route path="bildirimler" element={<NotificationsPage />} />
           <Route path="destek" element={<RequirePermission permission="SUPPORT_CREATE"><SupportPage /></RequirePermission>} />
           <Route path="destek/:id" element={<RequirePermission permission="SUPPORT_CREATE"><SupportTicketPage /></RequirePermission>} />
           <Route path="ik-karnesi" element={<RequirePermission permission="REPORT_VIEW"><HrScorePage /></RequirePermission>} />

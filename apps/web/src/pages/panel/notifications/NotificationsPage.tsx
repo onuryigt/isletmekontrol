@@ -1,0 +1,350 @@
+/**
+ * Bildirimler sayfası: zilin açılır listesinden "Tümünü gör" ile gelinir.
+ * Okunmamış/tümü süzgeci, satır seçimi, seçilenleri okundu sayma ve silme,
+ * okunmuşların tümünü silme. Silme her zaman onay penceresinden geçer ve
+ * sunucu yalnız kişinin kendi bildirimlerini siler.
+ */
+import DeleteIcon from '@mui/icons-material/DeleteOutline';
+import DoneAllIcon from '@mui/icons-material/DoneAll';
+import NotificationsIcon from '@mui/icons-material/NotificationsNone';
+import SettingsIcon from '@mui/icons-material/SettingsOutlined';
+import {
+  Box,
+  Button,
+  Card,
+  Checkbox,
+  IconButton,
+  Stack,
+  Tab,
+  Tabs,
+  Tooltip,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from '@mui/material';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+
+import type { NotificationItem, NotificationList } from '../../../api/types';
+import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
+import { notificationTarget } from '../../../components/NotificationBell';
+import { NotificationSettingsDialog } from '../../../components/NotificationSettings';
+import { fmtDateTime } from '../../../lib/format';
+import { useSession } from '../../../lib/session';
+
+/** Sayfanın adresi; menü satırı ve zil bağlantısı bunu kullanır. */
+export const NOTIFICATIONS_PATH = '/panel/bildirimler';
+
+const PAGE_SIZE = 50;
+
+type Filter = 'okunmamis' | 'tumu';
+
+/** Onay penceresinde ne silineceği. */
+type PendingDelete = { kind: 'one'; item: NotificationItem } | { kind: 'selected'; ids: string[] } | { kind: 'read' };
+
+export function deleteConfirmText(p: PendingDelete): { title: string; text: string } {
+  if (p.kind === 'one') return { title: 'Bildirim silinsin mi?', text: `"${p.item.title}" bildirimi silinir. Bu işlem geri alınamaz.` };
+  if (p.kind === 'selected') return { title: `${p.ids.length} bildirim silinsin mi?`, text: 'Seçilen bildirimler silinir. Bu işlem geri alınamaz.' };
+  return { title: 'Okunmuş bildirimler silinsin mi?', text: 'Okunmuş bildirimlerin tümü silinir; okunmamışlar kalır. Bu işlem geri alınamaz.' };
+}
+
+export function NotificationsPage() {
+  const { api, accountId } = useSession();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const theme = useTheme();
+  const narrow = useMediaQuery(theme.breakpoints.down('sm'));
+  const [params, setParams] = useSearchParams();
+  const filter: Filter = params.get('durum') === 'okunmamis' ? 'okunmamis' : 'tumu';
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [pending, setPending] = useState<PendingDelete | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const list = useInfiniteQuery({
+    queryKey: ['notifications', accountId, 'page', filter],
+    queryFn: ({ pageParam }) =>
+      api.get<NotificationList>(
+        `/notifications?limit=${PAGE_SIZE}${filter === 'okunmamis' ? '&unread=true' : ''}${pageParam ? `&before=${encodeURIComponent(pageParam)}` : ''}`,
+      ),
+    initialPageParam: '' as string,
+    getNextPageParam: (last) => (last.items.length === PAGE_SIZE ? last.items[last.items.length - 1].createdAt : undefined),
+    enabled: !!accountId,
+  });
+  const items = useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
+  const first = list.data?.pages[0];
+  const unread = first?.unread ?? 0;
+  const total = first?.total;
+  const readCount = total === undefined ? undefined : total - unread;
+
+  const refresh = () =>
+    Promise.all([qc.invalidateQueries({ queryKey: ['notifications-count'] }), qc.invalidateQueries({ queryKey: ['notifications'] })]);
+
+  const markOne = useMutation({ mutationFn: (id: string) => api.post(`/notifications/${id}/read`), onSuccess: refresh });
+  const markSelected = useMutation({
+    mutationFn: (ids: string[]) => api.post('/notifications/read-selected', { ids }),
+    onSuccess: async () => {
+      setSelected(new Set());
+      await refresh();
+    },
+  });
+  const markAll = useMutation({ mutationFn: () => api.post('/notifications/read-all'), onSuccess: refresh });
+  const remove = useMutation({
+    mutationFn: (p: PendingDelete) =>
+      p.kind === 'one'
+        ? api.delete(`/notifications/${p.item.id}`)
+        : api.post('/notifications/delete', p.kind === 'selected' ? { ids: p.ids } : { scope: 'READ' }),
+    onSuccess: async () => {
+      setPending(null);
+      setSelected(new Set());
+      await refresh();
+    },
+  });
+
+  // Görünmeyen (süzgeçle gizlenen ya da silinen) satırlar seçimde kalmasın.
+  const visibleSelected = items.filter((n) => selected.has(n.id)).map((n) => n.id);
+  const allChecked = items.length > 0 && visibleSelected.length === items.length;
+  const someChecked = visibleSelected.length > 0 && !allChecked;
+  const selectedUnread = items.filter((n) => selected.has(n.id) && !n.read).map((n) => n.id);
+
+  function toggle(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleAll() {
+    setSelected(allChecked ? new Set() : new Set(items.map((n) => n.id)));
+  }
+
+  function setFilter(f: Filter) {
+    const next = new URLSearchParams(params);
+    if (f === 'okunmamis') next.set('durum', f);
+    else next.delete('durum');
+    setParams(next, { replace: true });
+    setSelected(new Set());
+  }
+
+  function open(n: NotificationItem) {
+    if (!n.read) markOne.mutate(n.id);
+    const to = notificationTarget(n, 'panel');
+    if (to) navigate(to);
+  }
+
+  const confirm = pending ? deleteConfirmText(pending) : null;
+  const busy = markSelected.isPending || markAll.isPending || remove.isPending;
+
+  return (
+    <Box sx={{ maxWidth: 900 }}>
+      <PageHeader
+        title="Bildirimler"
+        subtitle="Size gelen bütün bildirimler. Seçip okundu sayabilir ya da silebilirsiniz."
+        action={
+          <Button startIcon={<SettingsIcon />} onClick={() => setSettingsOpen(true)}>
+            Bildirim ayarları
+          </Button>
+        }
+      />
+      <Tabs value={filter} onChange={(_, v: Filter) => setFilter(v)} sx={{ mb: 2 }} aria-label="Bildirim süzgeci">
+        <Tab value="tumu" label={total === undefined ? 'Tümü' : `Tümü (${total})`} />
+        <Tab value="okunmamis" label={`Okunmamış (${unread})`} />
+      </Tabs>
+      <ErrorAlert error={list.error ?? markSelected.error ?? markAll.error ?? markOne.error} />
+
+      {list.isPending ? (
+        <Loading label="Bildirimler yükleniyor" />
+      ) : list.isError ? null : items.length === 0 ? (
+        <EmptyState
+          icon={<NotificationsIcon />}
+          title={filter === 'okunmamis' ? 'Okunmamış bildirim yok' : 'Henüz bildirim yok'}
+          text={filter === 'okunmamis' ? 'Bütün bildirimlerinizi okudunuz.' : 'Size bir şey atandığında ya da onayınız gerektiğinde burada görünür.'}
+          action={
+            filter === 'okunmamis' ? (
+              <Button onClick={() => setFilter('tumu')}>Tümünü göster</Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
+          <Card
+            variant="outlined"
+            sx={{ px: 1, py: 0.5, mb: 1.5, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
+            role="toolbar"
+            aria-label="Toplu işlemler"
+          >
+            <Checkbox
+              checked={allChecked}
+              indeterminate={someChecked}
+              onChange={toggleAll}
+              inputProps={{ 'aria-label': allChecked ? 'Seçimi kaldır' : 'Görünen bildirimlerin tümünü seç' }}
+            />
+            <Typography variant="body2" sx={{ flex: '1 1 auto', minWidth: 90 }} aria-live="polite">
+              {visibleSelected.length ? `${visibleSelected.length} seçili` : `${items.length} bildirim`}
+            </Typography>
+            {visibleSelected.length > 0 ? (
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                <Button size="small" startIcon={<DoneAllIcon />} disabled={busy || selectedUnread.length === 0} onClick={() => markSelected.mutate(selectedUnread)}>
+                  Okundu say
+                </Button>
+                <Button size="small" color="error" startIcon={<DeleteIcon />} disabled={busy} onClick={() => setPending({ kind: 'selected', ids: visibleSelected })}>
+                  Seçilenleri sil
+                </Button>
+              </Stack>
+            ) : (
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                {unread > 0 && (
+                  <Button size="small" startIcon={<DoneAllIcon />} disabled={busy} onClick={() => markAll.mutate()}>
+                    Tümünü okundu say
+                  </Button>
+                )}
+                {(readCount === undefined || readCount > 0) && (
+                  <Button size="small" color="error" startIcon={<DeleteIcon />} disabled={busy} onClick={() => setPending({ kind: 'read' })}>
+                    Okunmuşları sil
+                  </Button>
+                )}
+              </Stack>
+            )}
+          </Card>
+
+          <Stack component="ul" aria-label="Bildirim listesi" spacing={narrow ? 1 : 0} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+            {items.map((n) => (
+              <NotificationRow
+                key={n.id}
+                n={n}
+                narrow={narrow}
+                checked={selected.has(n.id)}
+                onToggle={() => toggle(n.id)}
+                onOpen={() => open(n)}
+                onDelete={() => setPending({ kind: 'one', item: n })}
+                canOpen={!!notificationTarget(n, 'panel')}
+              />
+            ))}
+          </Stack>
+          {list.hasNextPage && (
+            <Box sx={{ textAlign: 'center', mt: 2 }}>
+              <Button onClick={() => list.fetchNextPage()} disabled={list.isFetchingNextPage}>
+                {list.isFetchingNextPage ? 'Yükleniyor…' : 'Daha eski bildirimler'}
+              </Button>
+            </Box>
+          )}
+        </>
+      )}
+
+      <ConfirmDialog
+        open={!!pending}
+        title={confirm?.title ?? ''}
+        text={confirm?.text ?? ''}
+        confirmLabel="Sil"
+        danger
+        busy={remove.isPending}
+        error={remove.error}
+        onConfirm={() => pending && remove.mutate(pending)}
+        onClose={() => {
+          setPending(null);
+          remove.reset();
+        }}
+      />
+      {settingsOpen && <NotificationSettingsDialog onClose={() => setSettingsOpen(false)} />}
+    </Box>
+  );
+}
+
+function NotificationRow({
+  n,
+  narrow,
+  checked,
+  canOpen,
+  onToggle,
+  onOpen,
+  onDelete,
+}: {
+  n: NotificationItem;
+  narrow: boolean;
+  checked: boolean;
+  canOpen: boolean;
+  onToggle(): void;
+  onOpen(): void;
+  onDelete(): void;
+}) {
+  const content = (
+    <Box sx={{ flex: 1, minWidth: 0 }}>
+      <Stack direction="row" spacing={1} alignItems="center">
+        {!n.read && (
+          <Box component="span" aria-label="Okunmadı" role="img" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'info.main', flexShrink: 0 }} />
+        )}
+        {canOpen ? (
+          <Typography
+            component="button"
+            type="button"
+            onClick={onOpen}
+            sx={{
+              all: 'unset',
+              cursor: 'pointer',
+              fontWeight: n.read ? 400 : 600,
+              overflowWrap: 'anywhere',
+              '&:hover': { textDecoration: 'underline' },
+              '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2, borderRadius: 0.5 },
+            }}
+          >
+            {n.title}
+          </Typography>
+        ) : (
+          <Typography fontWeight={n.read ? 400 : 600} sx={{ overflowWrap: 'anywhere' }}>
+            {n.title}
+          </Typography>
+        )}
+      </Stack>
+      {n.body && (
+        <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+          {n.body}
+        </Typography>
+      )}
+      <Typography variant="caption" color="text.secondary">
+        {fmtDateTime(n.createdAt)}
+      </Typography>
+    </Box>
+  );
+  const check = <Checkbox checked={checked} onChange={onToggle} inputProps={{ 'aria-label': `Seç: ${n.title}` }} sx={{ mt: -0.5 }} />;
+  const del = (
+    <Tooltip title="Sil">
+      <IconButton aria-label={`Sil: ${n.title}`} onClick={onDelete} size="small">
+        <DeleteIcon fontSize="small" />
+      </IconButton>
+    </Tooltip>
+  );
+
+  if (narrow) {
+    return (
+      <Card component="li" variant="outlined" data-testid="notification-card" sx={{ p: 1, bgcolor: n.read ? undefined : 'action.hover' }}>
+        <Stack direction="row" alignItems="flex-start" spacing={0.5}>
+          {check}
+          {content}
+          {del}
+        </Stack>
+      </Card>
+    );
+  }
+  return (
+    <Box
+      component="li"
+      data-testid="notification-row"
+      sx={{
+        display: 'flex',
+        alignItems: 'flex-start',
+        gap: 1,
+        px: 1,
+        py: 1,
+        borderBottom: '1px solid',
+        borderColor: 'divider',
+        bgcolor: n.read ? undefined : 'action.hover',
+      }}
+    >
+      {check}
+      {content}
+      {del}
+    </Box>
+  );
+}

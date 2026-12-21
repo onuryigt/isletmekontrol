@@ -332,8 +332,10 @@ export class NotificationsService {
         take: limit,
       });
       const unread = await tx.notification.count({ where: { membershipId: access.membershipId, readAt: null } });
+      const total = await tx.notification.count({ where: { membershipId: access.membershipId } });
       return {
         unread,
+        total,
         items: rows.map((r) => ({
           id: r.id,
           kind: r.kind,
@@ -371,6 +373,49 @@ export class NotificationsService {
         data: { readAt: new Date() },
       });
       return { updated: r.count };
+    });
+  }
+
+  /** Seçilen bildirimleri okundu yapar. Başkasının bildirimi sessizce atlanır. */
+  async markManyRead(access: Access, ids: string[]) {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return { updated: 0 };
+    return this.db.run(access, async (tx) => {
+      const r = await tx.notification.updateMany({
+        where: { id: { in: unique }, membershipId: access.membershipId, readAt: null },
+        data: { readAt: new Date() },
+      });
+      return { updated: r.count };
+    });
+  }
+
+  /** Kişi yalnız kendi bildirimini siler; başkasınınki "bulunamadı" sayılır. */
+  async remove(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const r = await tx.notification.deleteMany({ where: { id, membershipId: access.membershipId } });
+      if (r.count === 0) throw new NotFoundException('Bildirim bulunamadı.');
+      return { deleted: 1 };
+    });
+  }
+
+  /**
+   * Toplu silme: seçilen bildirimler ya da okunmuşların tümü. İkisinden
+   * yalnız biri verilir. Kişinin kendi bildirimleri dışında hiçbir şey silinmez.
+   */
+  async removeMany(access: Access, input: { ids?: string[]; scope?: 'READ' }) {
+    const hasIds = !!input.ids?.length;
+    if (hasIds === (input.scope === 'READ')) {
+      throw new BadRequestException('Silinecek bildirimleri seçin ya da "okunmuşların tümü"nü seçin.');
+    }
+    return this.db.run(access, async (tx) => {
+      const r = await tx.notification.deleteMany({
+        where: {
+          membershipId: access.membershipId,
+          ...(hasIds ? { id: { in: [...new Set(input.ids)] } } : { readAt: { not: null } }),
+        },
+      });
+      const unread = await tx.notification.count({ where: { membershipId: access.membershipId, readAt: null } });
+      return { deleted: r.count, unread };
     });
   }
 

@@ -1413,6 +1413,8 @@ export interface NotificationItem {
 
 export interface NotificationList {
   unread: number;
+  /** Kişinin bütün bildirimleri (süzgeçten bağımsız). */
+  total?: number;
   items: NotificationItem[];
 }
 
