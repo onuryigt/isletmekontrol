@@ -8,6 +8,7 @@ import { RateLimit } from '../common/rate-limit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { newMemberCode } from '../loyalty/loyalty';
 import { loadModuleState } from '../modules/module-state';
+import { cardLocation } from './loyalty-location';
 
 export function joinToken(accountId: string, businessId: string) {
   const key = process.env.JWT_SECRET;
@@ -57,7 +58,11 @@ export class LoyaltyJoinController {
 
   @Get()
   info(@Headers('x-join-token') token: string) {
-    return this.run(token, async (_, __, business, program, codeFormat) => ({ business, program, codeFormat }));
+    return this.run(token, async (tx, scope, business, program, codeFormat) => {
+      // u-sadakat-qr 15: kart ayarındaki konum metni ve seçilen şubenin harita bağlantısı.
+      const policy = await tx.posOpsPolicy.findUnique({ where: { businessId: scope.businessId }, select: { loyaltyRules: true } });
+      return { business, program, codeFormat, ...await cardLocation(tx, scope.businessId, policy?.loyaltyRules) };
+    });
   }
 
   @Post()

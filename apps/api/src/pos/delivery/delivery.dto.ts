@@ -134,6 +134,8 @@ export class MenuDto {
   @IsOptional() @Matches(/^(https:\/\/[^\s]+)?$/) @MaxLength(400) facebook?: string;
   @IsOptional() @Matches(/^(https:\/\/[^\s]+)?$/) @MaxLength(400) website?: string;
   @IsString() @MaxLength(120) wifi!: string;
+  /** u-sadakat-qr 53: şubenin kayıtlı Wi-Fi ağlarını menüde karekodla göster (şifre misafire görünür). */
+  @IsOptional() @IsBoolean() wifiQr?: boolean;
   @Matches(/^(https:\/\/[^\s]+)?$/) @MaxLength(400) social!: string;
   @Matches(/^(https:\/\/[^\s]+)?$/) @MaxLength(400) reviews!: string;
   @Matches(/^(\/pos\/images\/[\w./-]+)?$/) @MaxLength(200) logo!: string;

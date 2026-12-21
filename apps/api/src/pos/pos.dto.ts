@@ -485,11 +485,16 @@ export class ItemSetSlotsDto {
 export class CreateNotePresetDto {
   @IsUUID() businessId!: string;
   @Transform(trim) @IsString() @Length(1, 60) text!: string;
+  /** u-sadakat-qr 9: kapsam (boş: her üründe). */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) itemIds?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) categoryIds?: string[];
 }
 
 export class UpdateNotePresetDto {
   @IsOptional() @Transform(trim) @IsString() @Length(1, 60) text?: string;
   @IsOptional() @IsBoolean() archived?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) itemIds?: string[];
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('all', { each: true }) categoryIds?: string[];
 }
 
 // ---- Adisyon ----

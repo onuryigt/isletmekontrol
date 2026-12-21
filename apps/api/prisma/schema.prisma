@@ -8554,6 +8554,9 @@ model PosNotePreset {
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
+  /// u-sadakat-qr 9: not yalnız bu ürünlerde ve kategorilerde (alt kategoriler dahil) çıkar; ikisi de boşsa her üründe.
+  itemIds     String[] @default([]) @map("item_ids") @db.Uuid
+  categoryIds String[] @default([]) @map("category_ids") @db.Uuid
 
   account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   business Business @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
@@ -10517,6 +10520,8 @@ model LoyaltyAdjustRequest {
   decisionNote    String?   @map("decision_note")
   transactionId   String?   @map("transaction_id") @db.Uuid
   createdAt       DateTime  @default(now()) @map("created_at")
+  /// u-sadakat-qr 18: hareket satırından açılan talepte düzeltilen hareket.
+  sourceTransactionId String? @map("source_transaction_id") @db.Uuid
   member          LoyaltyMember @relation(fields: [accountId, memberId], references: [accountId, id], onDelete: Cascade, map: "loyalty_adjust_requests_member_fkey")
 
   @@index([accountId])
