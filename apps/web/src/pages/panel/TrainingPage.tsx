@@ -52,13 +52,14 @@ import {
 import { useUrlParam } from './stock/common';
 import { NeedsTab } from './training/NeedsTab';
 import { SessionsTab } from './training/SessionsTab';
+import { t as translate, tx } from '../../i18n';
 
 const TABS = [
-  { key: 'kurslar', label: 'Kurslar' },
-  { key: 'oturumlar', label: 'Oturumlar' },
-  { key: 'ihtiyaclar', label: 'İhtiyaçlar' },
-  { key: 'rapor', label: 'Tamamlama raporu' },
-  { key: 'dogrula', label: 'Sertifika doğrula' },
+  { key: 'kurslar', label: tx('Kurslar') },
+  { key: 'oturumlar', label: tx('Oturumlar') },
+  { key: 'ihtiyaclar', label: tx('İhtiyaçlar') },
+  { key: 'rapor', label: tx('Tamamlama raporu') },
+  { key: 'dogrula', label: tx('Sertifika doğrula') },
 ] as const;
 
 export function TrainingPage() {
@@ -70,19 +71,19 @@ export function TrainingPage() {
   return (
     <>
       <PageHeader
-        title="Eğitimler"
-        subtitle="Kurs hazırlayın, ekibe atayın; kim tamamladı, kimin süresi geçti, kimin sertifikası dolmak üzere görün."
+        title={translate('Eğitimler')}
+        subtitle={translate('Kurs hazırlayın, ekibe atayın; kim tamamladı, kimin süresi geçti, kimin sertifikası dolmak üzere görün.')}
         action={
           canManage ? (
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(true)}>
-              Yeni kurs
+              {translate('Yeni kurs')}
             </Button>
           ) : undefined
         }
       />
-      <Tabs value={current} onChange={(_, v) => setTab(v)} aria-label="Eğitim bölümleri" sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile>
+      <Tabs value={current} onChange={(_, v) => setTab(v)} aria-label={translate('Eğitim bölümleri')} sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile>
         {TABS.map((t) => (
-          <Tab key={t.key} value={t.key} label={t.label} />
+          <Tab key={t.key} value={t.key} label={translate(t.label)} />
         ))}
       </Tabs>
       <Box role="tabpanel">
@@ -101,13 +102,13 @@ function CoursesTab() {
   const q = useTrainingCourses();
   const navigate = useNavigate();
   const open = (c: TrainingCourseRow) => navigate(`${TRAINING_PATH}/${c.id}`);
-  if (q.isPending) return <Loading label="Kurslar yükleniyor" />;
+  if (q.isPending) return <Loading label={translate('Kurslar yükleniyor')} />;
   if (q.isError) return <ErrorAlert error={q.error} onRetry={() => q.refetch()} />;
   const rows = q.data ?? [];
-  if (!rows.length) return <EmptyState title="Henüz kurs yok" text="Yeni kurs düğmesiyle ilk eğitimi hazırlayın: ders ekleyin, isterseniz kısa bir sınav yazın, kime atanacağını seçip yayınlayın." />;
+  if (!rows.length) return <EmptyState title={translate('Henüz kurs yok')} text={translate('Yeni kurs düğmesiyle ilk eğitimi hazırlayın: ders ekleyin, isterseniz kısa bir sınav yazın, kime atanacağını seçip yayınlayın.')} />;
   return (
     <ResponsiveTable
-      label="Kurslar"
+      label={translate('Kurslar')}
       rows={rows}
       rowKey={(c) => c.id}
       card={(c) => ({
@@ -117,26 +118,26 @@ function CoursesTab() {
         amount: `${c.counts.completed}/${c.counts.assigned}`,
         amountLabel: 'Tamamlayan',
         fields: [
-          { label: 'Ders', value: `${c.lessonCount} ders · ${minutesText(c.minutes)}` },
-          { label: 'Sınav', value: c.questionCount ? `${c.questionCount} soru` : 'Yok' },
-          c.counts.overdue > 0 && { label: 'Süresi geçen', value: c.counts.overdue },
+          { label: translate('Ders'), value: `${c.lessonCount} ders · ${minutesText(c.minutes)}` },
+          { label: translate('Sınav'), value: c.questionCount ? `${c.questionCount} soru` : 'Yok' },
+          c.counts.overdue > 0 && { label: translate('Süresi geçen'), value: c.counts.overdue },
         ],
         onOpen: () => open(c),
         tone: c.counts.overdue > 0 ? 'warning' : undefined,
       })}
     >
       <TableContainer>
-        <Table size="small" aria-label="Kurslar">
+        <Table size="small" aria-label={translate('Kurslar')}>
           <TableHead>
             <TableRow>
-              <TableCell>Kurs</TableCell>
-              <TableCell>Durum</TableCell>
-              <TableCell>Hedef kitle</TableCell>
-              <TableCell align="right">Ders</TableCell>
-              <TableCell align="right">Sınav</TableCell>
-              <TableCell align="right">Tamamlayan</TableCell>
-              <TableCell align="right">Süren</TableCell>
-              <TableCell align="right">Süresi geçen</TableCell>
+              <TableCell>{translate('Kurs')}</TableCell>
+              <TableCell>{translate('Durum')}</TableCell>
+              <TableCell>{translate('Hedef kitle')}</TableCell>
+              <TableCell align="right">{translate('Ders')}</TableCell>
+              <TableCell align="right">{translate('Sınav')}</TableCell>
+              <TableCell align="right">{translate('Tamamlayan')}</TableCell>
+              <TableCell align="right">{translate('Süren')}</TableCell>
+              <TableCell align="right">{translate('Süresi geçen')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -187,21 +188,21 @@ function CreateCourseDialog({ onClose }: { onClose(): void }) {
   }
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth component="form" onSubmit={submit}>
-      <DialogTitle>Yeni kurs</DialogTitle>
+      <DialogTitle>{translate('Yeni kurs')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField label="Kurs adı" value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus inputProps={{ maxLength: 160, minLength: 3 }} />
-          <TextField label="Kategori (isteğe bağlı)" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Hijyen, servis, kasa…" inputProps={{ maxLength: 60 }} />
+          <TextField label={translate('Kurs adı')} value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus inputProps={{ maxLength: 160, minLength: 3 }} />
+          <TextField label={translate('Kategori (isteğe bağlı)')} value={category} onChange={(e) => setCategory(e.target.value)} placeholder={translate('Hijyen, servis, kasa…')} inputProps={{ maxLength: 60 }} />
           <Typography variant="body2" color="text.secondary">
-            Kurs taslak olarak açılır. Dersleri, sınavı ve hedef kitleyi sonraki ekranda belirleyip yayınlarsınız.
+            {translate('Kurs taslak olarak açılır. Dersleri, sınavı ve hedef kitleyi sonraki ekranda belirleyip yayınlarsınız.')}
           </Typography>
           <ErrorAlert error={create.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button type="submit" variant="contained" disabled={create.isPending || title.trim().length < 3}>
-          Oluştur
+          {translate('Oluştur')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -232,17 +233,17 @@ function ReportTab() {
   const published = (courses.data ?? []).filter((c) => c.status === 'PUBLISHED');
   return (
     <Stack spacing={2}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} role="group" aria-label="Süzgeçler" data-tour="egitim-rapor-suzgec">
-        <TextField select size="small" label="Kurs" value={courseId} onChange={(e) => setCourseId(e.target.value)} sx={{ minWidth: 220 }}>
-          <MenuItem value="">Bütün kurslar</MenuItem>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} role="group" aria-label={translate('Süzgeçler')} data-tour="egitim-rapor-suzgec">
+        <TextField select size="small" label={translate('Kurs')} value={courseId} onChange={(e) => setCourseId(e.target.value)} sx={{ minWidth: 220 }}>
+          <MenuItem value="">{translate('Bütün kurslar')}</MenuItem>
           {published.map((c) => (
             <MenuItem key={c.id} value={c.id}>
               {c.title}
             </MenuItem>
           ))}
         </TextField>
-        <TextField select size="small" label="Şube" value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200 }}>
-          <MenuItem value="">Bütün şubeler</MenuItem>
+        <TextField select size="small" label={translate('Şube')} value={branchId} onChange={(e) => setBranchId(e.target.value)} sx={{ minWidth: 200 }}>
+          <MenuItem value="">{translate('Bütün şubeler')}</MenuItem>
           {(options.data?.branches ?? []).map((b) => (
             <MenuItem key={b.id} value={b.id}>
               {b.businessName} › {b.name}
@@ -251,44 +252,44 @@ function ReportTab() {
         </TextField>
         <Box sx={{ flex: 1 }} />
         <Button startIcon={<DownloadIcon />} disabled={busy || !q.data?.people.length} onClick={() => download('csv')}>
-          CSV
+          {translate('CSV')}
         </Button>
         <Button startIcon={<DownloadIcon />} disabled={busy || !q.data?.people.length} onClick={() => download('pdf')}>
-          PDF
+          {translate('PDF')}
         </Button>
       </Stack>
       <ErrorAlert error={error} />
       {q.isPending ? (
-        <Loading label="Rapor hazırlanıyor" />
+        <Loading label={translate('Rapor hazırlanıyor')} />
       ) : q.isError || !q.data ? (
         <ErrorAlert error={q.error} onRetry={() => q.refetch()} />
       ) : !q.data.people.length ? (
-        <EmptyState title="Raporda kimse yok" text="Yayında bir kurs ve ona atanmış kişi olunca tamamlama durumu burada görünür." />
+        <EmptyState title={translate('Raporda kimse yok')} text={translate('Yayında bir kurs ve ona atanmış kişi olunca tamamlama durumu burada görünür.')} />
       ) : (
         <>
           <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' } }}>
-            <StatTile label="Tamamlama oranı" value={`%${q.data.totals.rate}`} note={`${q.data.totals.completed} / ${q.data.totals.assigned} atama`} />
-            <StatTile label="Süren" value={q.data.totals.inProgress} />
-            <StatTile label="Süresi geçen" value={q.data.totals.overdue} trend={q.data.totals.overdue ? 'bad' : 'neutral'} />
-            <StatTile label="30 günde dolacak sertifika" value={q.data.expiringSoon.length} />
+            <StatTile label={translate('Tamamlama oranı')} value={`%${q.data.totals.rate}`} note={`${q.data.totals.completed} / ${q.data.totals.assigned} atama`} />
+            <StatTile label={translate('Süren')} value={q.data.totals.inProgress} />
+            <StatTile label={translate('Süresi geçen')} value={q.data.totals.overdue} trend={q.data.totals.overdue ? 'bad' : 'neutral'} />
+            <StatTile label={translate('30 günde dolacak sertifika')} value={q.data.expiringSoon.length} />
           </Box>
           {q.data.branches.length > 1 && (
             <ResponsiveTable
-              label="Şube kırılımı"
+              label={translate('Şube kırılımı')}
               rows={q.data.branches}
               rowKey={(b) => b.id || 'all'}
-              card={(b) => ({ title: b.name, subtitle: b.businessName, amount: `%${b.rate}`, amountLabel: 'Tamamlama', fields: [{ label: 'Atama', value: b.assigned }, { label: 'Süresi geçen', value: b.overdue }] })}
+              card={(b) => ({ title: b.name, subtitle: b.businessName, amount: `%${b.rate}`, amountLabel: 'Tamamlama', fields: [{ label: translate('Atama'), value: b.assigned }, { label: translate('Süresi geçen'), value: b.overdue }] })}
             >
               <TableContainer>
-                <Table size="small" aria-label="Şube kırılımı">
+                <Table size="small" aria-label={translate('Şube kırılımı')}>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Şube</TableCell>
-                      <TableCell align="right">Atama</TableCell>
-                      <TableCell align="right">Tamamlayan</TableCell>
-                      <TableCell align="right">Başlamayan</TableCell>
-                      <TableCell align="right">Süresi geçen</TableCell>
-                      <TableCell align="right">Oran</TableCell>
+                      <TableCell>{translate('Şube')}</TableCell>
+                      <TableCell align="right">{translate('Atama')}</TableCell>
+                      <TableCell align="right">{translate('Tamamlayan')}</TableCell>
+                      <TableCell align="right">{translate('Başlamayan')}</TableCell>
+                      <TableCell align="right">{translate('Süresi geçen')}</TableCell>
+                      <TableCell align="right">{translate('Oran')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -308,7 +309,7 @@ function ReportTab() {
             </ResponsiveTable>
           )}
           <ResponsiveTable
-            label="Kişiler"
+            label={translate('Kişiler')}
             rows={q.data.people}
             rowKey={(p) => `${p.courseId}:${p.membershipId}`}
             card={(p) => ({
@@ -316,20 +317,20 @@ function ReportTab() {
               subtitle: p.courseTitle,
               badge: <StatusBadge status={stateTone(p)} label={p.stateLabel} />,
               amount: `%${p.percent}`,
-              fields: [{ label: 'Son gün', value: p.dueDay ? fmtDate(p.dueDay) : '–' }, p.certificate && { label: 'Sertifika', value: p.certificate.number }],
+              fields: [{ label: translate('Son gün'), value: p.dueDay ? fmtDate(p.dueDay) : '–' }, p.certificate && { label: translate('Sertifika'), value: p.certificate.number }],
             })}
           >
             <TableContainer>
-              <Table size="small" aria-label="Kişiler">
+              <Table size="small" aria-label={translate('Kişiler')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Kişi</TableCell>
-                    <TableCell>Kurs</TableCell>
-                    <TableCell>Durum</TableCell>
-                    <TableCell align="right">İlerleme</TableCell>
-                    <TableCell align="right">Puan</TableCell>
-                    <TableCell>Son gün</TableCell>
-                    <TableCell>Sertifika</TableCell>
+                    <TableCell>{translate('Kişi')}</TableCell>
+                    <TableCell>{translate('Kurs')}</TableCell>
+                    <TableCell>{translate('Durum')}</TableCell>
+                    <TableCell align="right">{translate('İlerleme')}</TableCell>
+                    <TableCell align="right">{translate('Puan')}</TableCell>
+                    <TableCell>{translate('Son gün')}</TableCell>
+                    <TableCell>{translate('Sertifika')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -355,7 +356,7 @@ function ReportTab() {
                             {p.certificate.number}
                             {p.certificate.expiresAt && (
                               <Typography variant="caption" color="text.secondary" display="block">
-                                {fmtDate(p.certificate.expiresAt.slice(0, 10))} tarihine kadar
+                                {translate('{tarih} tarihine kadar', { tarih: fmtDate(p.certificate.expiresAt.slice(0, 10)) })}
                               </Typography>
                             )}
                           </>
@@ -397,12 +398,12 @@ function VerifyTab() {
   return (
     <Stack spacing={2} sx={{ maxWidth: 560 }}>
       <Typography variant="body2" color="text.secondary">
-        Sertifikanın üstündeki numarayı yazın. Doğrulama kodu belgedekiyle aynı değilse belge üzerinde oynanmıştır.
+        {translate('Sertifikanın üstündeki numarayı yazın. Doğrulama kodu belgedekiyle aynı değilse belge üzerinde oynanmıştır.')}
       </Typography>
       <Stack direction="row" spacing={1} component="form" onSubmit={submit} data-tour="egitim-dogrula">
-        <TextField size="small" label="Sertifika numarası" placeholder="EGT-2027-XXXXXXXX" value={number} onChange={(e) => setNumber(e.target.value)} sx={{ flex: 1 }} inputProps={{ maxLength: 24 }} />
+        <TextField size="small" label={translate('Sertifika numarası')} placeholder="EGT-2027-XXXXXXXX" value={number} onChange={(e) => setNumber(e.target.value)} sx={{ flex: 1 }} inputProps={{ maxLength: 24 }} />
         <Button type="submit" variant="outlined" disabled={busy || number.trim().length < 10}>
-          Doğrula
+          {translate('Doğrula')}
         </Button>
       </Stack>
       <ErrorAlert error={error} />
@@ -412,11 +413,11 @@ function VerifyTab() {
             {result.personName} · {result.courseTitle}
           </Typography>
           <Typography variant="body2">
-            {result.validity}. Veriliş: {fmtDate(result.issuedAt.slice(0, 10))}
-            {result.expiresAt ? ` · Geçerlilik: ${fmtDate(result.expiresAt.slice(0, 10))}` : ' · Süresiz'}
-            {result.score !== null ? ` · Puan: ${result.score}` : ''}
+            {translate('{durum}. Veriliş: {tarih}', { durum: result.validity, tarih: fmtDate(result.issuedAt.slice(0, 10)) })}
+            {result.expiresAt ? translate(' · Geçerlilik: {tarih}', { tarih: fmtDate(result.expiresAt.slice(0, 10)) }) : translate(' · Süresiz')}
+            {result.score !== null ? translate(' · Puan: {puan}', { puan: result.score }) : ''}
           </Typography>
-          <Typography variant="body2">Doğrulama kodu: {result.verification}</Typography>
+          <Typography variant="body2">{translate('Doğrulama kodu:')} {result.verification}</Typography>
         </Alert>
       )}
     </Stack>
