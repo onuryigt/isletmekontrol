@@ -40,7 +40,7 @@ Dal `kardo/u-stok`. Göç: `20270301167000_u_stok`. PG kapısı 54477.
 
 ## Sınama
 
-- `apps/api`: `tsc --noEmit` temiz; birim 252 dosya / 2367 test geçti (yeni `src/stock/u-stok.spec.ts`).
-- Veritabanı (PG 54477): yeni `test/u-stok.e2e-spec.ts` 9 test (C6, B20, B21, C7, D9+D3 kasadan gerçek satışla, D4, D7, 61, olay günlüğü silme) ve `production-routing` (maliyet notu kuralına göre güncellendi) geçti. Ayrıca stok girişi yapan ve dokunulan alanlardaki 22 dosya + `rls-coverage`: 23 dosya / 247 test, 246 geçti, 1 düştü (`pos-options` yukarıda).
+- `apps/api`: `tsc --noEmit` temiz; birim 259 dosya / 2401 test geçti (ortak dalla son birleştirmeden sonra; yeni `src/stock/u-stok.spec.ts`).
+- Veritabanı (PG 54477), son birleştirmeden sonra: `u-stok`, `production-routing`, `rls-coverage` 3 dosya / 19 test geçti. Yeni `test/u-stok.e2e-spec.ts` 9 test (C6, B20, B21, C7, D9+D3 kasadan gerçek satışla, D4, D7, 61, olay günlüğü silme) ve `production-routing` (maliyet notu kuralına göre güncellendi) geçti. Birleştirmeden önce stok girişi yapan ve dokunulan alanlardaki 22 dosya + `rls-coverage`: 23 dosya / 247 test, 246 geçti, 1 düştü (`pos-options`, yukarıda).
 - `apps/web`: `tsc --noEmit` temiz; `vitest run src/pages/panel/stock src/pages/panel/purchasing src/pages/panel/production src/lib/rehber.test.tsx src/design/design.test.tsx src/pages/panel/kabuk2.test.tsx src/i18n` 18 dosya / 188 test geçti (yeni `stock/u-stok.test.tsx`: fiyat sapması onayı, kritik hücreden sevk talebi).
 - Yeni menü ya da ortak bileşen metni yok; `src/i18n` testleri yukarıdaki koşuda.
