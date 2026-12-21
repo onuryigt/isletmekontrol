@@ -2,7 +2,6 @@ import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import CheckIcon from '@mui/icons-material/Check';
 import { Box, Button, Stack, Typography } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { t } from '../../i18n';
@@ -11,14 +10,15 @@ import { useSession } from '../../lib/session';
 
 const services = ['tables', 'counter', 'delivery', 'qr'] as const;
 export type OpeningService = typeof services[number];
-type Plan = { suggestions: OpeningService[]; choices: Partial<Record<OpeningService, boolean>> };
-const empty: Plan = { suggestions: [], choices: {} };
+type Plan = { editing: boolean; suggestions: OpeningService[]; choices: Partial<Record<OpeningService, boolean>> };
+const empty: Plan = { editing: false, suggestions: [], choices: {} };
 
 export function serviceNames() {
   return { tables: t('Masalar ve salonlar'), delivery: t('Paket servis'), counter: t('Hızlı satış'), qr: t('QR menü') };
 }
 
-/** Sadece açık panelin belleğinde dört seçim saklanır. Açıklama, ad ve iletişim
+/** Sekmeye dönünce şube kontrolü yenilenir ve seçici yeniden kurulur.
+ * Açık panelin belleğinde dört seçim ve seçicinin açık olup olmadığı saklanır. Ad ve iletişim
  * bilgileri tutulmaz. Oturum veya hesap değişiminde sorgu belleği boşaltılır. */
 export function useOpeningServices(businessId?: string, branchId?: string) {
   const { accountId, user, view } = useSession();
@@ -30,9 +30,16 @@ export function useOpeningServices(businessId?: string, branchId?: string) {
   const selected = services.filter(id => plan.choices[id] ?? plan.suggestions.includes(id));
   return {
     selected,
+    editing: plan.editing,
+    toggleEditor() {
+      if (active) client.setQueryData<Plan>(key, old => {
+        const current = old ?? empty;
+        return { ...current, editing: !current.editing };
+      });
+    },
     suggest(ids: OpeningService[]) {
       if (active) client.setQueryData<Plan>(key, old => ({
-        suggestions: services.filter(id => ids.includes(id)), choices: old?.choices ?? {},
+        ...(old ?? empty), suggestions: services.filter(id => ids.includes(id)),
       }));
     },
     toggle(id: OpeningService) {
@@ -74,7 +81,7 @@ type ServiceProps = {
 
 export function OpeningServices({ businessId, branchId, checks }: ServiceProps) {
   const plan = useOpeningServices(businessId, branchId);
-  const [edit, setEdit] = useState(false);
+  const edit = plan.editing;
   const names = serviceNames();
   const scope = '?' + new URLSearchParams({ sube: branchId, isletme: businessId, rehber: '1' });
   const stage = (adim: string) => POS_PATHS.setup + '?' + new URLSearchParams({ sube: branchId, adim });
@@ -87,7 +94,7 @@ export function OpeningServices({ businessId, branchId, checks }: ServiceProps) 
   return <Stack spacing={1}>
     <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
       {!!plan.selected.length && <Typography variant="subtitle2">{t('Önerilen kurulum adımları')}</Typography>}
-      <Button onClick={() => setEdit(v => !v)} aria-expanded={edit} sx={{ minHeight: 44 }}>
+      <Button onClick={plan.toggleEditor} aria-expanded={edit} sx={{ minHeight: 44 }}>
         {edit ? t('Kapat') : plan.selected.length ? t('Hizmetleri düzenle') : t('Hizmet seçin')}
       </Button>
     </Stack>

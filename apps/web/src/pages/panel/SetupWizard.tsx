@@ -101,6 +101,10 @@ function BusinessStep({ state, onNext, actions }: StepProps) {
   const save = useOnboardingSave((api) => api.put<OnboardingState>('/onboarding/business', f));
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((cur) => ({ ...cur, [k]: e.target.value }));
   const nameError = f.name.trim().length < 2;
+  const allowSuggestion = access?.modules?.AI && access.modules.POS && can(access, 'POS_MANAGE') && (can(access, 'AI_USE') || can(access, 'AI_MANAGE'));
+  // İşletme adını elle değiştiren kullanıcı önerilen adı ayrıca seçebilir.
+  const [nameEdited, setNameEdited] = useState(false);
+  const [suggestedName, setSuggestedName] = useState('');
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!nameError) save.mutate(undefined, { onSuccess: onNext });
@@ -112,9 +116,10 @@ function BusinessStep({ state, onNext, actions }: StepProps) {
           {t('İşletme bilgilerinizi girin, ekibinizi ekleyin. Ardından menüyü hazırlayıp kasayı birlikte kontrol edelim.')}
         </Typography>
       )}
-      {state.branch && access?.modules?.AI && access.modules.POS && can(access, 'POS_MANAGE') && (can(access, 'AI_USE') || can(access, 'AI_MANAGE')) && (
+      {state.branch && allowSuggestion && (
         <BusinessIntake key={state.branch.id} branchId={state.branch.id} onApply={(draft, services) => {
-          setF(cur => ({ ...cur, ...draft }));
+          setSuggestedName(nameEdited ? draft.name ?? '' : '');
+          setF(cur => ({ ...cur, ...draft, name: nameEdited ? cur.name : draft.name ?? cur.name }));
           plan.suggest(services);
         }} />
       )}
@@ -126,7 +131,20 @@ function BusinessStep({ state, onNext, actions }: StepProps) {
           {t('Şube açmanız gerekmez: işletmeniz bir şubeyle açıldı ve şube işletmenin adını taşır. Başka şubeniz varsa Şubeler sayfasından ekleyebilirsiniz.')}
         </Alert>
         <Stack spacing={2}>
-          <TextField label={t('İşletme adı')} value={f.name} onChange={set('name')} required error={nameError} helperText={nameError ? t('İşletme adını yazın.') : undefined} />
+          <TextField label={t('İşletme adı')} value={f.name} onChange={e => {
+            setNameEdited(true);
+            set('name')(e);
+          }} required error={nameError} helperText={nameError ? t('İşletme adını yazın.') : undefined} />
+          {state.branch && allowSuggestion && suggestedName && suggestedName !== f.name && (
+            <Stack direction="row" alignItems="center" spacing={1}>
+              <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{t('Öneri')} · {suggestedName}</Typography>
+              <Button type="button" sx={{ minHeight: 44 }} onClick={() => {
+                setF(cur => ({ ...cur, name: suggestedName }));
+                setSuggestedName('');
+                setNameEdited(false);
+              }}>{t('Uygula')}</Button>
+            </Stack>
+          )}
           <TextField label={t('Sektör')} value={f.sector} onChange={set('sector')} placeholder={t('Kafe, restoran, mağaza…')} />
           {b && state.branch && access?.modules?.POS && can(access, 'POS_MANAGE') && <ServicePicker plan={plan} />}
           <TextField label={t('Ticari unvan')} value={f.legalName} onChange={set('legalName')} />
