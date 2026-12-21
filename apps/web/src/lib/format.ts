@@ -86,7 +86,7 @@ export const LEAVE_STATUS: Record<LeaveStatus, { label: string; color: 'warning'
 export const SHIFT_REQUEST_TYPE_LABEL: Record<ShiftRequestType, string> = {
   CHANGE: tx('Saat değişikliği'),
   SWAP: tx('Takas'),
-  HANDOVER: tx('Devir'),
+  HANDOVER: tx('Devir|vardiya'),
 };
 
 export const SHIFT_REQUEST_STATUS: Record<ShiftRequestStatus, { label: string; color: 'warning' | 'success' | 'error' | 'default' }> = {

@@ -18,7 +18,7 @@ export const KIND_LABEL: Record<string, string> = {
 };
 
 export const FEE_KIND_LABEL: Record<FeeKind, string> = { ROYALTY: tx('Royalty'), SERVICE: tx('Hizmet bedeli'), MARKETING: tx('Pazarlama payı'), OTHER: tx('Diğer') };
-export const BILL_STATUS_LABEL: Record<string, string> = { DRAFT: tx('Taslak'), ISSUED: tx('Kesildi'), VOID: tx('İptal') };
+export const BILL_STATUS_LABEL: Record<string, string> = { DRAFT: tx('Taslak'), ISSUED: tx('Kesildi'), VOID: tx('İptal|durum') };
 
 export type FeeKind = 'ROYALTY' | 'SERVICE' | 'MARKETING' | 'OTHER';
 export type FeeBasis = 'PERCENT_NET' | 'FIXED';

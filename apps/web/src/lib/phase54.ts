@@ -178,7 +178,7 @@ export const SUPPORT_KEYS = ['support-tickets', 'support-ticket'];
 export const SUPPORT_CATEGORY_OPTIONS: { value: string; label: string; hint: string }[] = [
   { value: 'URGENT', label: tx('Acil'), hint: tx('İşiniz durduysa (giriş yapılamıyor, kasa veri göndermiyor).') },
   { value: 'TECHNICAL', label: tx('Teknik destek'), hint: tx('Bir ekran beklendiği gibi çalışmıyor.') },
-  { value: 'SETUP', label: tx('Kurulum'), hint: tx('Hesap, şube, kasa ya da cihaz kurulumu.') },
+  { value: 'SETUP', label: tx('Kurulum|destek'), hint: tx('Hesap, şube, kasa ya da cihaz kurulumu.') },
   { value: 'TRAINING', label: tx('Eğitim'), hint: tx('Bir özelliğin nasıl kullanıldığını öğrenmek.') },
   { value: 'FEATURE', label: tx('Yeni özellik isteği'), hint: tx('Olmasını istediğiniz bir şey.') },
   { value: 'BILLING', label: tx('Muhasebe ve ödeme'), hint: tx('Abonelik, fatura ve ödeme.') },

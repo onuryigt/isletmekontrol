@@ -20,7 +20,7 @@ export const EVENT_KIND_LABEL: Record<SourceEventKind, string> = {
 export const EVENT_KINDS = Object.keys(EVENT_KIND_LABEL) as SourceEventKind[];
 
 export const OUTCOME_LABEL: Record<SourceEventOutcome, string> = {
-  ACCEPTED: tx('Kabul'),
+  ACCEPTED: tx('Kabul|durum'),
   REJECTED: tx('Ret'),
   DRY_RUN: tx('Deneme'),
 };
