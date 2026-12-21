@@ -49,28 +49,29 @@ import {
 } from '../../../lib/iletisim';
 import { fileSizeText, SUPPORT_FILE_ACCEPT, useSupportLimitMb } from '../../../lib/phase54';
 import { useSession } from '../../../lib/session';
+import { t, tx } from '../../../i18n';
 
 const FILTERS = [
-  { key: 'active', label: 'Süren' },
-  { key: 'waiting', label: 'Yanıtınızı bekleyen' },
-  { key: 'unread', label: 'Okunmamış' },
-  { key: 'closed', label: 'Kapanan' },
-  { key: 'all', label: 'Hepsi' },
+  { key: 'active', label: tx('Süren') },
+  { key: 'waiting', label: tx('Yanıtınızı bekleyen') },
+  { key: 'unread', label: tx('Okunmamış') },
+  { key: 'closed', label: tx('Kapanan') },
+  { key: 'all', label: tx('Hepsi') },
 ];
 
 function filterLabel(key: string, label: string, c: { open: number; unread: number; waitingOnMe: number } | undefined) {
-  if (!c) return label;
+  if (!c) return t(label);
   const n = key === 'active' ? c.open : key === 'waiting' ? c.waitingOnMe : key === 'unread' ? c.unread : null;
-  return n === null ? label : `${label} (${n})`;
+  return n === null ? t(label) : `${t(label)} (${n})`;
 }
 
 function StatusChips({ c }: { c: HqConversation }) {
   const wait = waitText(c);
   return (
     <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
-      {c.unread && <Chip size="small" color="info" label="Yeni mesaj" />}
-      {c.urgent && <Chip size="small" color="error" variant="outlined" label="Acil" />}
-      {c.status === 'CLOSED' && <Chip size="small" label="Kapandı" />}
+      {c.unread && <Chip size="small" color="info" label={t('Yeni mesaj')} />}
+      {c.urgent && <Chip size="small" color="error" variant="outlined" label={t('Acil')} />}
+      {c.status === 'CLOSED' && <Chip size="small" label={t('Kapandı')} />}
       {wait && <Chip size="small" variant="outlined" color={c.overdue && c.waitingOnMe ? 'error' : c.waitingOnMe ? 'warning' : 'default'} label={wait} />}
     </Stack>
   );
@@ -99,28 +100,28 @@ export function HqMessagesPage() {
   return (
     <Box sx={{ maxWidth: 1100 }}>
       <PageHeader
-        title={counts?.unread ? `Şube yazışmaları (${counts.unread} okunmamış)` : 'Şube yazışmaları'}
+        title={counts?.unread ? t('Şube yazışmaları ({unread} okunmamış)', { unread: counts.unread }) : t('Şube yazışmaları')}
         subtitle={
           isHq
-            ? 'Şubelerle iki yönlü yazışın: okundu bilgisi, dosya, yanıt beklenen zaman; yazışmayı göreve ya da destek talebine çevirin.'
-            : 'Genel merkezle yazışın: sorun, istek ve bilgileri tek yerde tutun; okunduğunu görün.'
+            ? t('Şubelerle iki yönlü yazışın: okundu bilgisi, dosya, yanıt beklenen zaman; yazışmayı göreve ya da destek talebine çevirin.')
+            : t('Genel merkezle yazışın: sorun, istek ve bilgileri tek yerde tutun; okunduğunu görün.')
         }
         action={
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setParam('yeni', '1')} disabled={!branches.data?.items.length}>
-            Yeni yazışma
+            {t('Yeni yazışma')}
           </Button>
         }
       />
       {counts && counts.overdue > 0 && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          {counts.overdue} yazışmada sizden beklenen yanıt gecikti.
+          {t('{n} yazışmada sizden beklenen yanıt gecikti.', { n: counts.overdue })}
         </Alert>
       )}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 1 }} data-tour="k-hq-suzgec">
-        <TextField size="small" label="Konu ya da kişi ara" value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
+        <TextField size="small" label={t('Konu ya da kişi ara')} value={q} onChange={(e) => setQ(e.target.value)} sx={{ minWidth: 220 }} />
         {(branches.data?.items.length ?? 0) > 1 && (
-          <TextField select size="small" label="Şube" value={branchId ?? ''} onChange={(e) => setParam('sube', e.target.value || null)} sx={{ minWidth: 200 }}>
-            <MenuItem value="">Bütün şubeler</MenuItem>
+          <TextField select size="small" label={t('Şube')} value={branchId ?? ''} onChange={(e) => setParam('sube', e.target.value || null)} sx={{ minWidth: 200 }}>
+            <MenuItem value="">{t('Bütün şubeler')}</MenuItem>
             {branches.data!.items.map((b) => (
               <MenuItem key={b.id} value={b.id}>
                 {b.name}
@@ -135,35 +136,35 @@ export function HqMessagesPage() {
         ))}
       </Tabs>
       <ResponsiveTable
-        label="Şube yazışmaları"
+        label={t('Şube yazışmaları')}
         rows={rows}
         rowKey={(c) => c.id}
         loading={list.isPending}
         error={list.error}
         onRetry={() => list.refetch()}
-        empty={status === 'active' ? 'Süren yazışma yok. Yeni yazışma açabilirsiniz.' : 'Bu süzgece uyan yazışma yok.'}
+        empty={status === 'active' ? t('Süren yazışma yok. Yeni yazışma açabilirsiniz.') : t('Bu süzgece uyan yazışma yok.')}
         card={(c) => ({
           title: `#${c.number} ${c.subject}`,
           subtitle: `${c.branchName} · ${c.categoryLabel}`,
           badge: <StatusChips c={c} />,
           fields: [
-            { label: 'Son mesaj', value: `${fmtDateTime(c.lastMessageAt)} · ${SIDE_LABEL[c.lastMessageSide]}` },
-            { label: 'Mesaj', value: c.messageCount },
-            c.replyDueAt ? { label: 'Yanıt beklenen', value: fmtDateTime(c.replyDueAt) } : null,
+            { label: t('Son mesaj'), value: `${fmtDateTime(c.lastMessageAt)} · ${t(SIDE_LABEL[c.lastMessageSide])}` },
+            { label: t('Mesaj'), value: c.messageCount },
+            c.replyDueAt ? { label: t('Yanıt beklenen'), value: fmtDateTime(c.replyDueAt) } : null,
           ],
           tone: c.overdue && c.waitingOnMe ? 'error' : c.unread ? 'info' : undefined,
           onOpen: () => navigate(`${HQ_PATH}/${c.id}`),
         })}
       >
         <Card>
-          <Table size="small" aria-label="Şube yazışmaları">
+          <Table size="small" aria-label={t('Şube yazışmaları')}>
             <TableHead>
               <TableRow>
-                <TableCell>Konu</TableCell>
-                <TableCell>Şube</TableCell>
-                <TableCell>Durum</TableCell>
-                <TableCell>Son mesaj</TableCell>
-                <TableCell align="right">Mesaj</TableCell>
+                <TableCell>{t('Konu')}</TableCell>
+                <TableCell>{t('Şube')}</TableCell>
+                <TableCell>{t('Durum')}</TableCell>
+                <TableCell>{t('Son mesaj')}</TableCell>
+                <TableCell align="right">{t('Mesaj')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -175,8 +176,8 @@ export function HqMessagesPage() {
                     </Link>
                     <Typography variant="caption" color="text.secondary" component="div">
                       {c.categoryLabel} · {c.createdByName}
-                      {c.taskId ? ' · göreve çevrildi' : ''}
-                      {c.supportTicketId ? ' · destek talebi açıldı' : ''}
+                      {c.taskId ? ' · ' + t('göreve çevrildi') : ''}
+                      {c.supportTicketId ? ' · ' + t('destek talebi açıldı') : ''}
                     </Typography>
                   </TableCell>
                   <TableCell>{c.branchName}</TableCell>
@@ -186,7 +187,7 @@ export function HqMessagesPage() {
                   <TableCell>
                     {fmtDateTime(c.lastMessageAt)}
                     <Typography variant="caption" color="text.secondary" component="div">
-                      {SIDE_LABEL[c.lastMessageSide]}
+                      {t(SIDE_LABEL[c.lastMessageSide])}
                     </Typography>
                   </TableCell>
                   <TableCell align="right">{c.messageCount}</TableCell>
@@ -262,7 +263,7 @@ function NewConversationDialog({
     if (!f) return;
     if (f.size > maxMb * 1024 ** 2) {
       setFile(null);
-      setFileError('Dosya en fazla ' + maxMb + ' MB olabilir.');
+      setFileError(t('Dosya en fazla {mb} MB olabilir.', { mb: maxMb }));
       return;
     }
     setFileError(null);
@@ -279,19 +280,19 @@ function NewConversationDialog({
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
-        <DialogTitle>{isHq ? 'Şubelere yazın' : 'Genel merkeze yazın'}</DialogTitle>
+        <DialogTitle>{isHq ? t('Şubelere yazın') : t('Genel merkeze yazın')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={create.error} />
           <Stack spacing={2} sx={{ pt: 1 }}>
             {isHq ? (
               <TextField
                 select
-                label="Şubeler"
+                label={t('Şubeler')}
                 value={selected}
                 onChange={(e) => setSelected(typeof e.target.value === 'string' ? e.target.value.split(',') : (e.target.value as string[]))}
                 SelectProps={{ multiple: true, renderValue: (v) => (v as string[]).map((id) => options.find((b) => b.id === id)?.name).join(', ') }}
                 error={touched && !branchOk}
-                helperText={touched && !branchOk ? 'En az bir şube seçin.' : 'Birden çok şube seçerseniz her şubeye ayrı yazışma açılır; yanıtlar karışmaz.'}
+                helperText={touched && !branchOk ? t('En az bir şube seçin.') : t('Birden çok şube seçerseniz her şubeye ayrı yazışma açılır; yanıtlar karışmaz.')}
               >
                 {options.map((b) => (
                   <MenuItem key={b.id} value={b.id}>
@@ -302,7 +303,7 @@ function NewConversationDialog({
               </TextField>
             ) : (
               options.length > 1 && (
-                <TextField select label="Şube" value={selected[0] ?? ''} onChange={(e) => setSelected([e.target.value])}>
+                <TextField select label={t('Şube')} value={selected[0] ?? ''} onChange={(e) => setSelected([e.target.value])}>
                   {options.map((b) => (
                     <MenuItem key={b.id} value={b.id}>
                       {b.name}
@@ -311,7 +312,7 @@ function NewConversationDialog({
                 </TextField>
               )
             )}
-            <TextField select label="Konu türü" value={category} onChange={(e) => setCategory(e.target.value)}>
+            <TextField select label={t('Konu türü')} value={category} onChange={(e) => setCategory(e.target.value)}>
               {HQ_CATEGORY_OPTIONS.map((o) => (
                 <MenuItem key={o.value} value={o.value}>
                   {o.label}
@@ -319,25 +320,25 @@ function NewConversationDialog({
               ))}
             </TextField>
             <TextField
-              label="Konu"
+              label={t('Konu')}
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               error={touched && !subjectOk}
-              helperText={touched && !subjectOk ? 'Konu 3 ile 150 karakter arasında olmalı.' : undefined}
+              helperText={touched && !subjectOk ? t('Konu 3 ile 150 karakter arasında olmalı.') : undefined}
             />
-            <TextField label="Mesaj" multiline minRows={4} value={body} onChange={(e) => setBody(e.target.value)} error={touched && !bodyOk} helperText={touched && !bodyOk ? 'Mesaj yazın.' : undefined} />
+            <TextField label={t('Mesaj')} multiline minRows={4} value={body} onChange={(e) => setBody(e.target.value)} error={touched && !bodyOk} helperText={touched && !bodyOk ? t('Mesaj yazın.') : undefined} />
             <TextField
-              label="Yanıt beklenen zaman (isteğe bağlı)"
+              label={t('Yanıt beklenen zaman (isteğe bağlı)')}
               type="datetime-local"
               value={due}
               onChange={(e) => setDue(e.target.value)}
               InputLabelProps={{ shrink: true }}
-              helperText="Bu zamana kadar yanıt gelmezse yazışma iki yanda da gecikti olarak görünür."
+              helperText={t('Bu zamana kadar yanıt gelmezse yazışma iki yanda da gecikti olarak görünür.')}
             />
-            <FormControlLabel control={<Checkbox checked={urgent} onChange={(e) => setUrgent(e.target.checked)} />} label="Acil" />
+            <FormControlLabel control={<Checkbox checked={urgent} onChange={(e) => setUrgent(e.target.checked)} />} label={t('Acil')} />
             <Stack direction="row" spacing={1} alignItems="center">
               <Button startIcon={<AttachFileIcon />} onClick={() => input.current?.click()}>
-                {file ? 'Dosyayı değiştir' : 'Dosya ekle'}
+                {file ? t('Dosyayı değiştir') : t('Dosya ekle')}
               </Button>
               {file && <Chip label={`${file.name} (${fileSizeText(file.size)})`} onDelete={() => setFile(null)} />}
               <input ref={input} type="file" accept={SUPPORT_FILE_ACCEPT} hidden onChange={pick} data-testid="hq-file" />
@@ -346,9 +347,9 @@ function NewConversationDialog({
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={create.isPending}>
-            {selected.length > 1 ? `${selected.length} şubeye gönder` : 'Gönder'}
+            {selected.length > 1 ? t('{length} şubeye gönder', { length: selected.length }) : t('Gönder')}
           </Button>
         </DialogActions>
       </form>

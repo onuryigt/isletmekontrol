@@ -15,6 +15,7 @@ import { DailyOverview } from './DailyOverview';
 import { SetupCard } from './SetupWizard';
 import { TeamSection } from './TeamToday';
 import { PanoSection } from './pano/PanoSection';
+import { t as translate } from '../../i18n';
 
 /** Sade sayaç kartı: sayı, ne olduğu ve yönetim sayfasına bağlantı. */
 function Stat({ label, value, to }: { label: string; value: number | string; to?: string }) {
@@ -29,7 +30,7 @@ function Stat({ label, value, to }: { label: string; value: number | string; to?
         </Box>
         {to && (
           <Button component={RouterLink} to={to} size="small" variant="outlined">
-            Yönet
+            {translate('Yönet')}
           </Button>
         )}
       </Stack>
@@ -80,29 +81,29 @@ export function OverviewPage() {
   const steps = [
     {
       done: (branches.data ?? []).some((b) => !!b.address),
-      text: 'Şubenizin adresini ve konumunu girin',
-      hint: 'Personel giriş-çıkışında konum kontrolü için gerekecek.',
+      text: translate('Şubenizin adresini ve konumunu girin'),
+      hint: translate('Personel giriş-çıkışında konum kontrolü için gerekecek.'),
       to: '/panel/subeler',
       show: can(access, 'BRANCH_UPDATE'),
     },
     {
       done: (members.data ?? []).length > 1,
-      text: 'Ekip arkadaşlarınızı davet edin',
-      hint: 'Bir bağlantı gönderin, telefonlarından katılsınlar.',
+      text: translate('Ekip arkadaşlarınızı davet edin'),
+      hint: translate('Bir bağlantı gönderin, telefonlarından katılsınlar.'),
       to: '/panel/kisiler',
       show: can(access, 'MEMBER_MANAGE'),
     },
     {
       done: (businesses.data ?? []).some((b) => !!b.taxNumber),
-      text: 'İşletme ve vergi bilgilerini tamamlayın',
-      hint: 'Faturalarda ve raporlarda kullanılacak.',
+      text: translate('İşletme ve vergi bilgilerini tamamlayın'),
+      hint: translate('Faturalarda ve raporlarda kullanılacak.'),
       to: '/panel/isletmeler',
       show: can(access, 'BUSINESS_UPDATE'),
     },
     {
       done: false,
-      text: 'Rolleri gözden geçirin',
-      hint: 'Hazır roller çoğu işletmeye uyar; isterseniz değiştirin.',
+      text: translate('Rolleri gözden geçirin'),
+      hint: translate('Hazır roller çoğu işletmeye uyar; isterseniz değiştirin.'),
       to: '/panel/roller',
       show: can(access, 'ROLE_MANAGE'),
     },
@@ -110,7 +111,7 @@ export function OverviewPage() {
 
   return (
     <>
-      <PageHeader title={`Merhaba ${firstName}`} subtitle={access ? `${access.account.name} · ${accountStatusText(access.account.status, access.account.trialEndsAt)}` : undefined} />
+      <PageHeader title={translate('Merhaba {ad}', { ad: firstName })} subtitle={access ? `${access.account.name} · ${accountStatusText(access.account.status, access.account.trialEndsAt)}` : undefined} />
       {owner && <SetupCard />}
       {can(access, 'ACCOUNT_MANAGE') && !moduleOn(access, 'SALES') && !salesHintClosed && (
         <Alert
@@ -119,15 +120,15 @@ export function OverviewPage() {
           action={
             <Stack direction="row" spacing={0.5} alignItems="center">
               <Button component={RouterLink} to={MODULES_PATH} color="inherit" size="small">
-                Modüller
+                {translate('Modüller')}
               </Button>
-              <IconButton color="inherit" size="small" aria-label="Öneriyi kapat" onClick={closeSalesHint}>
+              <IconButton color="inherit" size="small" aria-label={translate('Öneriyi kapat')} onClick={closeSalesHint}>
                 <CloseIcon fontSize="small" />
               </IconButton>
             </Stack>
           }
         >
-          Kasanızdaki satışları, ciroyu ve hedefleri de burada görmek isterseniz Satış ve kasa modülünü açın. Kasanız uygun değilse kapalı kalabilir.
+          {translate('Kasanızdaki satışları, ciroyu ve hedefleri de burada görmek isterseniz Satış ve kasa modülünü açın. Kasanız uygun değilse kapalı kalabilir.')}
         </Alert>
       )}
       {can(access, 'SALES_VIEW') || can(access, 'PAYROLL_VIEW') ? (
@@ -142,17 +143,17 @@ export function OverviewPage() {
       <Grid container spacing={2} sx={{ mb: 3 }}>
         {can(access, 'BUSINESS_VIEW') && (
           <Grid size={{ xs: 12, sm: 4 }}>
-            <Stat label="İşletme" value={businesses.data?.length ?? '–'} to="/panel/isletmeler" />
+            <Stat label={translate('İşletme')} value={businesses.data?.length ?? '–'} to="/panel/isletmeler" />
           </Grid>
         )}
         {can(access, 'BRANCH_VIEW') && (
           <Grid size={{ xs: 12, sm: 4 }}>
-            <Stat label="Şube" value={branches.data?.length ?? '–'} to="/panel/subeler" />
+            <Stat label={translate('Şube')} value={branches.data?.length ?? '–'} to="/panel/subeler" />
           </Grid>
         )}
         {can(access, 'MEMBER_VIEW') && (
           <Grid size={{ xs: 12, sm: 4 }}>
-            <Stat label="Kişi" value={members.data?.length ?? '–'} to="/panel/kisiler" />
+            <Stat label={translate('Kişi')} value={members.data?.length ?? '–'} to="/panel/kisiler" />
           </Grid>
         )}
       </Grid>
@@ -160,7 +161,7 @@ export function OverviewPage() {
         <Card>
           <CardContent>
             <Typography variant="h6" gutterBottom>
-              Başlarken
+              {translate('Başlarken')}
             </Typography>
             <List disablePadding>
               {steps.map((s) => (
@@ -170,7 +171,7 @@ export function OverviewPage() {
                   secondaryAction={
                     !s.done && (
                       <Button component={RouterLink} to={s.to} size="small">
-                        Git
+                        {translate('Git')}
                       </Button>
                     )
                   }

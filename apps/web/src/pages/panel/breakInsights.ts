@@ -1,5 +1,6 @@
 /** Mola özetleri: oranlar, türlere ve saatlere göre dağılım. */
 import type { BreakListRow } from '../../api/types';
+import { t as translate } from '../../i18n';
 
 type BreakLike = Pick<BreakListRow, 'minutes' | 'long' | 'paid' | 'typeName' | 'limitMinutes' | 'startedAt' | 'membershipId'>;
 
@@ -39,7 +40,7 @@ export interface TypeRow {
 export function byType(rows: BreakLike[]): TypeRow[] {
   const map = new Map<string, { name: string; paid: boolean; minutes: number; count: number; limit: number; long: number }>();
   for (const r of rows) {
-    const name = r.typeName ?? 'Genel mola';
+    const name = r.typeName ?? translate('Genel mola');
     const key = `${name}|${r.paid}`;
     const t = map.get(key) ?? { name, paid: r.paid, minutes: 0, count: 0, limit: r.limitMinutes, long: 0 };
     t.minutes += r.minutes;

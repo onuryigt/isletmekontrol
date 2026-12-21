@@ -81,8 +81,11 @@ import {
   useUrlParam,
   useUrlRange,
   WarehouseSelect,
+  BOLD_MARK,
+  withBold,
 } from './common';
 import { ReceiptSummary, ReceiveDialog, ReceivedNote, TransferDifferencesView } from './TransferShipping';
+import { t as translate } from '../../../i18n';
 
 const TONE: Record<TransferStatus, 'behind' | 'ahead' | 'info'> = { IN_TRANSIT: 'behind', RECEIVED: 'ahead', CANCELLED: 'info' };
 
@@ -160,21 +163,21 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
   }, 0);
 
   const submit = (force: boolean) => {
-    if (!sourceId || (!editing && !source)) return setError('Kaynak depoyu seçin.');
-    if (!editing && !targetId) return setError('Hedef depoyu seçin.');
-    if (filled.length === 0) return setError('En az bir ürün satırı ekleyin.');
+    if (!sourceId || (!editing && !source)) return setError(translate('Kaynak depoyu seçin.'));
+    if (!editing && !targetId) return setError(translate('Hedef depoyu seçin.'));
+    if (filled.length === 0) return setError(translate('En az bir ürün satırı ekleyin.'));
     const vatRate = Number(vat);
-    if (!Number.isInteger(vatRate) || vatRate < 0 || vatRate > 100) return setError('KDV oranını 0 ile 100 arasında tam sayı olarak girin.');
+    if (!Number.isInteger(vatRate) || vatRate < 0 || vatRate > 100) return setError(translate('KDV oranını 0 ile 100 arasında tam sayı olarak girin.'));
     const out: Record<string, unknown>[] = [];
     for (const [i, l] of filled.entries()) {
-      const name = products.find((p) => p.id === l.productId)?.name ?? `${i + 1}. satır`;
+      const name = products.find((p) => p.id === l.productId)?.name ?? translate('{sira}. satır', { sira: i + 1 });
       const quantity = parseQty(l.quantity);
-      if (!quantity || quantity <= 0) return setError(`${name}: miktarı sıfırdan büyük bir sayı olarak girin.`);
-      if (!l.unitId) return setError(`${name}: birimi seçin.`);
+      if (!quantity || quantity <= 0) return setError(translate('{name}: miktarı sıfırdan büyük bir sayı olarak girin.', { name }));
+      if (!l.unitId) return setError(translate('{name}: birimi seçin.', { name }));
       const unitPrice = l.price.trim() ? kurusOf(l.price) : null;
-      if (l.price.trim() && unitPrice === null) return setError(`${name}: birim fiyatı geçerli bir tutar olarak girin.`);
+      if (l.price.trim() && unitPrice === null) return setError(translate('{name}: birim fiyatı geçerli bir tutar olarak girin.', { name }));
       const discountBp = discountBpOf(l.discount);
-      if (discountBp === null) return setError(`${name}: iskontoyu 0 ile 100 arasında yüzde olarak girin.`);
+      if (discountBp === null) return setError(translate('{name}: iskontoyu 0 ile 100 arasında yüzde olarak girin.', { name }));
       out.push({ productId: l.productId, quantity, unitId: l.unitId, unitPrice, discountBp });
     }
     setError(null);
@@ -198,12 +201,12 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
 
   return (
     <Dialog open onClose={onClose} maxWidth="lg" fullWidth>
-      <DialogTitle>{editing ? `Transferi düzenle: ${editing.documentNo}` : 'Depo transferi'}</DialogTitle>
+      <DialogTitle>{editing ? translate('Transferi düzenle: {belge}', { belge: editing.documentNo }) : translate('Depo transferi')}</DialogTitle>
       <DialogContent>
         <Grid container spacing={2} sx={{ mt: 0 }}>
           <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             <WarehouseSelect
-              label="Kaynak depo"
+              label={translate('Kaynak depo')}
               warehouses={warehouses}
               value={sourceId}
               onChange={(id) => {
@@ -219,9 +222,9 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
           </Grid>
           <Grid size={{ xs: 12, sm: 6, md: 4 }}>
             {editing ? (
-              <TextField size="small" label="Hedef depo" value={`${editing.targetBranchName} · ${editing.targetWarehouseName}`} disabled fullWidth />
+              <TextField size="small" label={translate('Hedef depo')} value={`${editing.targetBranchName} · ${editing.targetWarehouseName}`} disabled fullWidth />
             ) : (
-              <TextField select size="small" label="Hedef depo" value={targetList.some((t) => t.id === targetId) ? targetId : ''} onChange={(e) => setTargetId(e.target.value)} required fullWidth disabled={!sourceId}>
+              <TextField select size="small" label={translate('Hedef depo')} value={targetList.some((t) => t.id === targetId) ? targetId : ''} onChange={(e) => setTargetId(e.target.value)} required fullWidth disabled={!sourceId}>
                 {targetList.map((t) => (
                   <MenuItem key={t.id} value={t.id}>
                     {t.sameBranch ? t.name : `${t.crossBusiness ? `${t.businessName} · ` : ''}${t.branchName} · ${t.name}`}
@@ -231,45 +234,45 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
             )}
           </Grid>
           <Grid size={{ xs: 6, md: 2 }}>
-            <DayField label="Transfer günü" value={transferDate} onChange={setTransferDate} max={todayKey()} required fullWidth />
+            <DayField label={translate('Transfer günü')} value={transferDate} onChange={setTransferDate} max={todayKey()} required fullWidth />
           </Grid>
           <Grid size={{ xs: 6, md: 2 }}>
-            <TextField size="small" label="KDV (%)" value={vat} onChange={(e) => setVat(e.target.value)} fullWidth slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+            <TextField size="small" label={translate('KDV (%)')} value={vat} onChange={(e) => setVat(e.target.value)} fullWidth slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
           </Grid>
         </Grid>
         {target?.crossBusiness && (
           <Alert severity="info" sx={{ mt: 2 }}>
-            Hedef başka işletmede. Ürünler hedef işletmede önce stok koduyla, bulunamazsa adıyla eşleştirilir; eşleşen kart yoksa önce hedef işletmede kartı açın.
+            {translate('Hedef başka işletmede. Ürünler hedef işletmede önce stok koduyla, bulunamazsa adıyla eşleştirilir; eşleşen kart yoksa önce hedef işletmede kartı açın.')}
           </Alert>
         )}
         <Typography variant="subtitle2" sx={{ mt: 2.5, mb: 1 }}>
-          Ürünler
+          {translate('Ürünler')}
         </Typography>
         {!source ? (
-          <Alert severity="info">Ürün eklemek için önce kaynak depoyu seçin.</Alert>
+          <Alert severity="info">{translate('Ürün eklemek için önce kaynak depoyu seçin.')}</Alert>
         ) : lookup.isPending ? (
           <Loading rows={2} />
         ) : (
-          <Stack spacing={1.25} role="group" aria-label="Transfer satırları">
+          <Stack spacing={1.25} role="group" aria-label={translate('Transfer satırları')}>
             {lines.map((l, i) => {
               const p = products.find((x) => x.id === l.productId);
               const options = p ? unitsOfFamily(units, p.family, p.unitId) : [];
               return (
                 <Box key={l.key} sx={{ display: 'grid', gap: 1, alignItems: 'start', gridTemplateColumns: { xs: '1fr 1fr', md: 'minmax(200px, 3fr) 110px 100px 130px 100px 40px' } }}>
                   <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}>
-                    <ProductPicker products={products} value={l.productId} onChange={(prod) => pick(l.key, prod)} label={`${i + 1}. ürün`} fullWidth />
+                    <ProductPicker products={products} value={l.productId} onChange={(prod) => pick(l.key, prod)} label={translate('{sira}. ürün', { sira: i + 1 })} fullWidth />
                   </Box>
-                  <QtyField label="Miktar" value={l.quantity} onChange={(quantity) => setLine(l.key, { quantity })} disabled={!p} slotProps={{ htmlInput: { 'aria-label': `${i + 1}. satır miktar` } }} />
-                  <TextField select size="small" label="Birim" value={options.some((u) => u.id === l.unitId) ? l.unitId : ''} onChange={(e) => setLine(l.key, { unitId: e.target.value })} disabled={!p}>
+                  <QtyField label={translate('Miktar')} value={l.quantity} onChange={(quantity) => setLine(l.key, { quantity })} disabled={!p} slotProps={{ htmlInput: { 'aria-label': translate('{sira}. satır miktar', { sira: i + 1 }) } }} />
+                  <TextField select size="small" label={translate('Birim')} value={options.some((u) => u.id === l.unitId) ? l.unitId : ''} onChange={(e) => setLine(l.key, { unitId: e.target.value })} disabled={!p}>
                     {options.map((u) => (
                       <MenuItem key={u.id} value={u.id}>
                         {u.abbreviation}
                       </MenuItem>
                     ))}
                   </TextField>
-                  <MoneyField label="Birim fiyat" value={l.price} onChange={(price) => setLine(l.key, { price })} disabled={!p} slotProps={{ htmlInput: { 'aria-label': `${i + 1}. satır birim fiyat` } }} />
-                  <TextField size="small" label="İskonto %" value={l.discount} onChange={(e) => setLine(l.key, { discount: e.target.value })} disabled={!p} slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': `${i + 1}. satır iskonto` } }} />
-                  <IconButton size="small" aria-label={`${i + 1}. satırı sil`} disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((x) => x.key !== l.key))} sx={{ mt: 0.25 }}>
+                  <MoneyField label={translate('Birim fiyat')} value={l.price} onChange={(price) => setLine(l.key, { price })} disabled={!p} slotProps={{ htmlInput: { 'aria-label': translate('{sira}. satır birim fiyat', { sira: i + 1 }) } }} />
+                  <TextField size="small" label={translate('İskonto %')} value={l.discount} onChange={(e) => setLine(l.key, { discount: e.target.value })} disabled={!p} slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': translate('{sira}. satır iskonto', { sira: i + 1 }) } }} />
+                  <IconButton size="small" aria-label={translate('{sira}. satırı sil', { sira: i + 1 })} disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((x) => x.key !== l.key))} sx={{ mt: 0.25 }}>
                     <DeleteOutlineIcon fontSize="small" />
                   </IconButton>
                 </Box>
@@ -277,29 +280,29 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
             })}
             <Stack direction="row" justifyContent="space-between" alignItems="center">
               <Button size="small" startIcon={<AddIcon />} onClick={() => setLines((all) => [...all, emptyLine()])} disabled={lines.length >= 200}>
-                Satır ekle
+                {translate('Satır ekle')}
               </Button>
               <Typography variant="body2">
-                {filled.length} ürün · Tutar (KDV hariç) <strong>{fmtMoney(preview)}</strong>
+                {withBold(translate('{n} ürün · Tutar (KDV hariç) {tutar}', { n: filled.length, tutar: BOLD_MARK }), fmtMoney(preview))}
               </Typography>
             </Stack>
             <Typography variant="caption" color="text.secondary">
-              Barkod okuyucuyla ürün kutusuna okutun ya da stok kodunu yazın: ürün seçilir ve yeni satır açılır.
+              {translate('Barkod okuyucuyla ürün kutusuna okutun ya da stok kodunu yazın: ürün seçilir ve yeni satır açılır.')}
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              Birim fiyat boş bırakılırsa ürünün son alış fiyatı kullanılır. Hedef depoda maliyet bu fiyattan yazılır.
+              {translate('Birim fiyat boş bırakılırsa ürünün son alış fiyatı kullanılır. Hedef depoda maliyet bu fiyattan yazılır.')}
             </Typography>
           </Stack>
         )}
         <Stack spacing={0.5} sx={{ mt: 2 }}>
-          <TextField size="small" label="Not" value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 500 } }} />
+          <TextField size="small" label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 500 } }} />
           {!editing && target && (
             <FormControlLabel
               control={<Checkbox checked={effectiveReceive} onChange={(e) => setReceiveNow(e.target.checked)} />}
-              label={sameBranch ? 'Hedef depoya hemen gir' : 'Hedef şube teslim almış say (beklemeden girer)'}
+              label={sameBranch ? translate('Hedef depoya hemen gir') : translate('Hedef şube teslim almış say (beklemeden girer)')}
             />
           )}
-          {canInvoice && <FormControlLabel control={<Checkbox checked={invoiced} onChange={(e) => setInvoiced(e.target.checked)} />} label="İrsaliye ve faturaları da oluştur (kaynakta satış faturası ve irsaliye, hedefte alış faturası)" />}
+          {canInvoice && <FormControlLabel control={<Checkbox checked={invoiced} onChange={(e) => setInvoiced(e.target.checked)} />} label={translate('İrsaliye ve faturaları da oluştur (kaynakta satış faturası ve irsaliye, hedefte alış faturası)')} />}
         </Stack>
         <Box sx={{ mt: 2 }}>
           {error && <Alert severity="error">{error}</Alert>}
@@ -308,20 +311,20 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
               severity="warning"
               action={
                 <Button color="inherit" size="small" disabled={save.isPending} onClick={() => submit(true)}>
-                  Yine de gönder
+                  {translate('Yine de gönder')}
                 </Button>
               }
             >
-              {shortage} Kaynak depoda kayıtlı stok yetersiz görünüyor. Ürün gerçekten gönderildiyse yine de kaydedebilirsiniz; bakiye eksiye düşer ve sayımla düzeltilir.
+              {shortage}{' '}{translate('Kaynak depoda kayıtlı stok yetersiz görünüyor. Ürün gerçekten gönderildiyse yine de kaydedebilirsiniz; bakiye eksiye düşer ve sayımla düzeltilir.')}
             </Alert>
           )}
           <ErrorAlert error={saveError ?? lookup.error ?? targets.error} />
         </Box>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={() => submit(false)} disabled={save.isPending}>
-          {editing ? 'Değişiklikleri kaydet' : 'Transferi kaydet'}
+          {editing ? translate('Değişiklikleri kaydet') : translate('Transferi kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -355,7 +358,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
         '& tr': { breakInside: 'avoid' },
       },
     } : undefined}>
-      <DialogTitle>{t ? `Transfer ${t.documentNo}` : 'Transfer'}</DialogTitle>
+      <DialogTitle>{t ? translate('Transfer {belge}', { belge: t.documentNo }) : translate('Transfer')}</DialogTitle>
       <DialogContent>
         {transfer.isPending && <Loading />}
         <ErrorAlert error={transfer.error ?? act.error} />
@@ -363,7 +366,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
           <Stack spacing={2}>
             <Stack direction="row" spacing={1} alignItems="center">
               <StatusBadge status={TONE[t.status]} label={t.statusLabel} />
-              {t.hasDifference && <Chip size="small" color="warning" label="Farklı teslim" />}
+              {t.hasDifference && <Chip size="small" color="warning" label={translate('Farklı teslim')} />}
               <Typography variant="body2" color="text.secondary">
                 {fmtDate(t.transferDate)} · {t.sentByName}
               </Typography>
@@ -371,7 +374,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
             <Grid container spacing={2}>
               <Grid size={{ xs: 12, sm: 6 }}>
                 <Typography variant="caption" color="text.secondary">
-                  Kaynak
+                  {translate('Kaynak')}
                 </Typography>
                 <Typography>
                   {t.crossBusiness ? `${t.sourceBusinessName} · ` : ''}
@@ -380,7 +383,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
               </Grid>
               <Grid size={{ xs: 12, sm: 6 }}>
                 <Typography variant="caption" color="text.secondary">
-                  Hedef
+                  {translate('Hedef')}
                 </Typography>
                 <Typography>
                   {t.crossBusiness ? `${t.targetBusinessName} · ` : ''}
@@ -390,23 +393,23 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
             </Grid>
             {t.receivedAt && (
               <Typography variant="body2">
-                {t.receivedByName} {fmtDateTime(t.receivedAt)} teslim aldı.
+                {translate('{kisi} {zaman} teslim aldı.', { kisi: t.receivedByName ?? '', zaman: fmtDateTime(t.receivedAt) })}
               </Typography>
             )}
             {t.cancelledAt && (
               <Alert severity="info">
-                {t.cancelledByName} {fmtDateTime(t.cancelledAt)} iptal etti. Gerekçe: {t.cancelReason}
+                {translate('{kisi} {zaman} iptal etti. Gerekçe: {gerekce}', { kisi: t.cancelledByName ?? '', zaman: fmtDateTime(t.cancelledAt), gerekce: t.cancelReason ?? '' })}
               </Alert>
             )}
             <TableContainer component={Card} variant="outlined">
-              <Table size="small" aria-label="Transfer satırları">
+              <Table size="small" aria-label={translate('Transfer satırları')}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Ürün</TableCell>
-                    <TableCell align="right">Miktar</TableCell>
-                    <TableCell align="right">Birim fiyat</TableCell>
-                    <TableCell align="right">İskonto</TableCell>
-                    <TableCell align="right">Tutar</TableCell>
+                    <TableCell>{translate('Ürün')}</TableCell>
+                    <TableCell align="right">{translate('Miktar')}</TableCell>
+                    <TableCell align="right">{translate('Birim fiyat')}</TableCell>
+                    <TableCell align="right">{translate('İskonto')}</TableCell>
+                    <TableCell align="right">{translate('Tutar')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -416,7 +419,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
                         {l.productName}
                         {l.targetProductName !== l.productName && (
                           <Typography variant="caption" color="text.secondary" display="block">
-                            Hedefte: {l.targetProductName} ({fmtQty(l.targetQuantity)} {l.targetUnit})
+                            {translate('Hedefte: {urun} ({miktar})', { urun: l.targetProductName, miktar: `${fmtQty(l.targetQuantity)} ${l.targetUnit}` })}
                           </Typography>
                         )}
                       </TableCell>
@@ -437,7 +440,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
                   ))}
                   <TableRow>
                     <TableCell colSpan={4}>
-                      <strong>Toplam (KDV hariç, KDV %{t.vatRate})</strong>
+                      <strong>{translate('Toplam (KDV hariç, KDV %{oran})', { oran: t.vatRate })}</strong>
                     </TableCell>
                     <TableCell align="right" sx={numCell}>
                       <strong>{fmtMoney(t.totalAmount)}</strong>
@@ -450,78 +453,78 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
             {t.invoices.length > 0 && (
               <>
                 <Divider />
-                <Typography variant="subtitle2">Belgeler</Typography>
+                <Typography variant="subtitle2">{translate('Belgeler')}</Typography>
                 {t.invoices.map((inv) => (
                   <Typography key={inv.id} variant="body2">
-                    {INVOICE_KIND_LABEL[inv.kind]} {inv.documentNo} · {fmtMoney(inv.grandTotal)}
-                    {inv.status === 'CANCELLED' ? ' · İptal' : ''}
+                    {translate(INVOICE_KIND_LABEL[inv.kind])} {inv.documentNo} · {fmtMoney(inv.grandTotal)}
+                    {inv.status === 'CANCELLED' ? translate(' · İptal') : ''}
                   </Typography>
                 ))}
               </>
             )}
             {(t.differenceInvoices ?? []).length > 0 && (
-              <Stack spacing={0.5} aria-label="Fark faturası taslakları">
-                <Typography variant="subtitle2">Fark (iade) faturası</Typography>
+              <Stack spacing={0.5} aria-label={translate('Fark faturası taslakları')}>
+                <Typography variant="subtitle2">{translate('Fark (iade) faturası')}</Typography>
                 {(t.differenceInvoices ?? []).map((inv) => (
                   <Typography key={inv.id} variant="body2">
-                    {inv.kind === 'PURCHASE' ? 'Alış iadesi' : 'Satış iadesi'} {inv.documentNo} · {fmtMoney(inv.grandTotal)} · {inv.status === 'DRAFT' ? 'Taslak (onayınızı bekliyor)' : inv.status === 'CANCELLED' ? 'İptal' : inv.status === 'APPROVED' ? 'Onaylı' : inv.status}
+                    {inv.kind === 'PURCHASE' ? translate('Alış iadesi') : translate('Satış iadesi')} {inv.documentNo} · {fmtMoney(inv.grandTotal)} · {inv.status === 'DRAFT' ? translate('Taslak (onayınızı bekliyor)') : inv.status === 'CANCELLED' ? translate('İptal') : inv.status === 'APPROVED' ? translate('Onaylı') : inv.status}
                   </Typography>
                 ))}
               </Stack>
             )}
             {(note.error || draft.error) && <ErrorAlert error={note.error ?? draft.error} />}
-            {draft.data && <Alert severity="success">Fark faturası taslağı açıldı; tutanak taslağa eklendi. Onay için fatura ekranına geçin.</Alert>}
+            {draft.data && <Alert severity="success">{translate('Fark faturası taslağı açıldı; tutanak taslağa eklendi. Onay için fatura ekranına geçin.')}</Alert>}
             {t.handover && (
               <Stack sx={{ display: 'none', displayPrint: 'flex', mt: 3, breakInside: 'avoid' }} spacing={4}>
-                <Typography variant="h6">Teslim ve gönderim formu</Typography>
-                <Typography>Gönderen · Adı, tarih ve imza __________________________</Typography>
-                <Typography>Teslim alan · Adı, tarih ve imza ________________________</Typography>
+                <Typography variant="h6">{translate('Teslim ve gönderim formu')}</Typography>
+                <Typography>{translate('Gönderen · Adı, tarih ve imza __________________________')}</Typography>
+                <Typography>{translate('Teslim alan · Adı, tarih ve imza ________________________')}</Typography>
               </Stack>
             )}
             {t.note && (
               <Typography variant="body2" color="text.secondary">
-                Not: {t.note}
+                {translate('Not:')}{' '}{t.note}
               </Typography>
             )}
           </Stack>
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Kapat</Button>
-        {t?.handover && <Button onClick={() => window.print()}>Teslim ve gönderim formu</Button>}
-        {t?.can.edit && <Button onClick={() => setEditing(true)}>Düzenle</Button>}
+        <Button onClick={onClose}>{translate('Kapat')}</Button>
+        {t?.handover && <Button onClick={() => window.print()}>{translate('Teslim ve gönderim formu')}</Button>}
+        {t?.can.edit && <Button onClick={() => setEditing(true)}>{translate('Düzenle')}</Button>}
         {t?.status === 'RECEIVED' && t.hasDifference && (
           <Button onClick={() => note.mutate()} disabled={note.isPending}>
-            İade tutanağı (PDF)
+            {translate('İade tutanağı (PDF)')}
           </Button>
         )}
         {t?.can.differenceInvoice && !(t.differenceInvoices ?? []).some((i) => i.status !== 'CANCELLED') && (
           <Button onClick={() => draft.mutate()} disabled={draft.isPending}>
-            Fark faturası taslağı
+            {translate('Fark faturası taslağı')}
           </Button>
         )}
         {t?.can.invoice && (
           <Button onClick={() => act.mutate({ path: 'invoice' })} disabled={act.isPending}>
-            Fatura oluştur
+            {translate('Fatura oluştur')}
           </Button>
         )}
         {t?.can.cancel && (
           <Button color="error" onClick={() => setCancelling(true)}>
-            İptal et
+            {translate('İptal et')}
           </Button>
         )}
         {t?.can.receive && (
           <Button variant="contained" onClick={() => setReceiving(true)} disabled={act.isPending}>
-            Teslim al
+            {translate('Teslim al')}
           </Button>
         )}
       </DialogActions>
       {receiving && t && <ReceiveDialog transfer={t} onClose={() => setReceiving(false)} />}
       {cancelling && t && (
         <ReasonDialog
-          title="Transferi iptal et"
-          text={`${t.status === 'RECEIVED' ? 'Hedef depodaki giriş ve kaynak depodaki çıkış' : 'Kaynak depodaki çıkış'} ters hareketle geri alınır${t.invoices.length ? ', bağlı irsaliye ve faturalar iptal edilir' : ''}.`}
-          confirmLabel="Transferi iptal et"
+          title={translate('Transferi iptal et')}
+          text={translate('{deger} ters hareketle geri alınır{v2}.', { deger: t.status === 'RECEIVED' ? 'Hedef depodaki giriş ve kaynak depodaki çıkış' : 'Kaynak depodaki çıkış', v2: t.invoices.length ? ', bağlı irsaliye ve faturalar iptal edilir' : '' })}
+          confirmLabel={translate('Transferi iptal et')}
           minLength={5}
           busy={act.isPending}
           error={act.error}
@@ -558,39 +561,39 @@ export function StockTransfersPage() {
   return (
     <>
       <PageHeader
-        title="Depo transferi"
-        subtitle="Depolar, şubeler ve işletmeler arasında ürün gönderin; çıkış ve giriş tek belgede izlenir."
+        title={translate('Depo transferi')}
+        subtitle={translate('Depolar, şubeler ve işletmeler arasında ürün gönderin; çıkış ve giriş tek belgede izlenir.')}
         action={
           data?.canCreate && (
             <Button data-tour="stok-transfer-yeni" variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
-              Transfer yap
+              {translate('Transfer yap')}
             </Button>
           )
         }
       />
       <Tabs value={differencesView ? 'fark' : ''} onChange={(_, v: string) => setView(v)} sx={{ mb: 2 }} variant="scrollable" allowScrollButtonsMobile>
-        <Tab value="" label="Transferler" />
-        <Tab value="fark" label="Teslim farkları" />
+        <Tab value="" label={translate('Transferler')} />
+        <Tab value="fark" label={translate('Teslim farkları')} />
       </Tabs>
       <Filters>
-        <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel="Bütün şubeler" />
-        <WarehouseSelect warehouses={warehouses} value={validWarehouse} onChange={setWarehouseId} allLabel="Bütün depolar" />
+        <BranchSelect branches={scope.branches} value={scope.branchId} onChange={scope.setBranchId} allLabel={translate('Bütün şubeler')} />
+        <WarehouseSelect warehouses={warehouses} value={validWarehouse} onChange={setWarehouseId} allLabel={translate('Bütün depolar')} />
         {!differencesView && (<>
-        <TextField data-tour="stok-transfer-yon" select size="small" label="Yön" value={direction} onChange={(e) => setDirection(e.target.value)} sx={{ minWidth: 130 }}>
-          <MenuItem value="">Hepsi</MenuItem>
-          <MenuItem value="OUT">Giden</MenuItem>
-          <MenuItem value="IN">Gelen</MenuItem>
+        <TextField data-tour="stok-transfer-yon" select size="small" label={translate('Yön')} value={direction} onChange={(e) => setDirection(e.target.value)} sx={{ minWidth: 130 }}>
+          <MenuItem value="">{translate('Hepsi')}</MenuItem>
+          <MenuItem value="OUT">{translate('Giden')}</MenuItem>
+          <MenuItem value="IN">{translate('Gelen')}</MenuItem>
         </TextField>
-        <TextField data-tour="stok-transfer-durum" select size="small" label="Durum" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 150 }}>
-          <MenuItem value="">Hepsi</MenuItem>
+        <TextField data-tour="stok-transfer-durum" select size="small" label={translate('Durum')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 150 }}>
+          <MenuItem value="">{translate('Hepsi')}</MenuItem>
           {(Object.keys(TRANSFER_STATUS_LABEL) as TransferStatus[]).map((k) => (
             <MenuItem key={k} value={k}>
-              {TRANSFER_STATUS_LABEL[k]}
+              {translate(TRANSFER_STATUS_LABEL[k])}
             </MenuItem>
           ))}
         </TextField>
-        <SearchField value={q} onChange={setQ} placeholder="Belge no ya da ürün ara" />
-        <FormControlLabel control={<Checkbox checked={group === '1'} onChange={(e) => setGroup(e.target.checked ? '1' : '')} />} label="Ürüne göre grupla" />
+        <SearchField value={q} onChange={setQ} placeholder={translate('Belge no ya da ürün ara')} />
+        <FormControlLabel control={<Checkbox checked={group === '1'} onChange={(e) => setGroup(e.target.checked ? '1' : '')} />} label={translate('Ürüne göre grupla')} />
         </>)}
         <RangeFields range={range} onRange={setRange} today={today} />
       </Filters>
@@ -606,13 +609,13 @@ export function StockTransfersPage() {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label="Transfer" value={data.total.count} />
+              <StatTile label={translate('Transfer')} value={data.total.count} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
-              <StatTile label="Yolda" value={data.total.inTransit} />
+              <StatTile label={translate('Yolda')} value={data.total.inTransit} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
-              <StatTile label="Tutar (KDV hariç)" value={fmtMoney(data.total.amount)} />
+              <StatTile label={translate('Tutar (KDV hariç)')} value={fmtMoney(data.total.amount)} />
             </Grid>
           </Grid>
           <Stack data-tour="stok-transfer-disa-aktar" direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
@@ -620,19 +623,19 @@ export function StockTransfersPage() {
           </Stack>
           {data.items.length === 0 ? (
             <EmptyState
-              title="Bu aralıkta transfer yok"
-              text={data.canCreate ? 'Kaynak ve hedef depoyu seçip ürünleri ekleyerek ilk transferi yapın.' : 'Süzgeçleri ya da tarih aralığını değiştirin.'}
+              title={translate('Bu aralıkta transfer yok')}
+              text={data.canCreate ? translate('Kaynak ve hedef depoyu seçip ürünleri ekleyerek ilk transferi yapın.') : translate('Süzgeçleri ya da tarih aralığını değiştirin.')}
               action={
                 data.canCreate && (
                   <Button variant="contained" onClick={() => setAdding(true)}>
-                    Transfer yap
+                    {translate('Transfer yap')}
                   </Button>
                 )
               }
             />
           ) : data.groups ? (
             <ResponsiveTable
-              label="Ürüne göre transferler"
+              label={translate('Ürüne göre transferler')}
               rows={data.groups}
               rowKey={(g) => g.productId}
               card={(g) => ({
@@ -640,21 +643,21 @@ export function StockTransfersPage() {
                 title: g.productName,
                 subtitle: g.productCode,
                 amount: <Money v={g.amount} />,
-                amountLabel: 'Tutar',
+                amountLabel: translate('Tutar'),
                 fields: [
-                  { label: 'Miktar', value: `${fmtQty(g.quantity)} ${g.unit}` },
-                  { label: 'Transfer', value: g.transfers },
+                  { label: translate('Miktar'), value: `${fmtQty(g.quantity)} ${g.unit}` },
+                  { label: translate('Transfer'), value: g.transfers },
                 ],
               })}
             >
               <TableContainer component={Card}>
-                <Table size="small" aria-label="Ürüne göre transferler">
+                <Table size="small" aria-label={translate('Ürüne göre transferler')}>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Ürün</TableCell>
-                      <TableCell align="right">Miktar</TableCell>
-                      <TableCell align="right">Transfer</TableCell>
-                      <TableCell align="right">Tutar</TableCell>
+                      <TableCell>{translate('Ürün')}</TableCell>
+                      <TableCell align="right">{translate('Miktar')}</TableCell>
+                      <TableCell align="right">{translate('Transfer')}</TableCell>
+                      <TableCell align="right">{translate('Tutar')}</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -684,34 +687,34 @@ export function StockTransfersPage() {
           ) : (
             <Box data-tour="stok-transfer-tablo">
               <ResponsiveTable
-                label="Transferler"
+                label={translate('Transferler')}
                 rows={data.items}
                 rowKey={(t) => t.id}
                 card={(t) => ({
-                  label: `Transfer ${t.documentNo}`,
+                  label: translate('Transfer {documentNo}', { documentNo: t.documentNo }),
                   title: `${side(t, 'source')} → ${side(t, 'target')}`,
-                  subtitle: [fmtDate(t.transferDate), t.documentNo, t.invoiced ? 'Faturalı' : null].filter(Boolean).join(' · '),
+                  subtitle: [fmtDate(t.transferDate), t.documentNo, t.invoiced ? translate('Faturalı') : null].filter(Boolean).join(' · '),
                   amount: <Money v={t.totalAmount} />,
-                  amountLabel: 'Tutar',
+                  amountLabel: translate('Tutar'),
                   badge: (
                     <>
                       <StatusBadge status={TONE[t.status]} label={t.statusLabel} />
-                      {t.hasDifference && <Chip size="small" color="warning" variant="outlined" label="Farklı teslim" sx={{ ml: 0.5 }} />}
+                      {t.hasDifference && <Chip size="small" color="warning" variant="outlined" label={translate('Farklı teslim')} sx={{ ml: 0.5 }} />}
                     </>
                   ),
                   onOpen: () => setOpenId(t.id),
                 })}
               >
                 <TableContainer component={Card}>
-                  <Table size="small" aria-label="Transferler">
+                  <Table size="small" aria-label={translate('Transferler')}>
                     <TableHead>
                       <TableRow>
-                        <TableCell>Gün</TableCell>
-                        <TableCell>Belge</TableCell>
-                        <TableCell>Kaynak</TableCell>
-                        <TableCell>Hedef</TableCell>
-                        <TableCell>Durum</TableCell>
-                        <TableCell align="right">Tutar</TableCell>
+                        <TableCell>{translate('Gün')}</TableCell>
+                        <TableCell>{translate('Belge')}</TableCell>
+                        <TableCell>{translate('Kaynak')}</TableCell>
+                        <TableCell>{translate('Hedef')}</TableCell>
+                        <TableCell>{translate('Durum')}</TableCell>
+                        <TableCell align="right">{translate('Tutar')}</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -722,7 +725,7 @@ export function StockTransfersPage() {
                             {t.documentNo}
                             {t.invoiced && (
                               <Typography variant="caption" color="text.secondary" display="block">
-                                Faturalı
+                                {translate('Faturalı')}
                               </Typography>
                             )}
                           </TableCell>
@@ -730,7 +733,7 @@ export function StockTransfersPage() {
                           <TableCell>{side(t, 'target')}</TableCell>
                           <TableCell>
                             <StatusBadge status={TONE[t.status]} label={t.statusLabel} />
-                            {t.hasDifference && <Chip size="small" color="warning" variant="outlined" label="Farklı teslim" sx={{ ml: 0.5 }} />}
+                            {t.hasDifference && <Chip size="small" color="warning" variant="outlined" label={translate('Farklı teslim')} sx={{ ml: 0.5 }} />}
                           </TableCell>
                           <TableCell align="right" sx={numCell}>
                             <Money v={t.totalAmount} />

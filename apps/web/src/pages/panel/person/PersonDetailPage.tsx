@@ -22,6 +22,7 @@ import { tenureText } from '../PersonProfilePage';
 import { NowBadge } from '../personShared';
 import { LockedTab } from './parts';
 import { visibleTabs } from './tabRegistry';
+import { t as translate } from '../../../i18n';
 
 export function PersonDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -36,7 +37,7 @@ export function PersonDetailPage() {
 
   const back = (
     <Button component={RouterLink} to="/panel/kisiler" startIcon={<ArrowBackIcon />} sx={{ mb: 1.5, ml: -1 }}>
-      Kişiler
+      {translate('Kişiler')}
     </Button>
   );
 
@@ -55,7 +56,7 @@ export function PersonDetailPage() {
       <>
         {back}
         {missing ? (
-          <EmptyState title="Kişi bulunamadı" text="Bu kişi hesapta yok ya da kartını görme yetkiniz yok." action={<Button component={RouterLink} to="/panel/kisiler">Kişilere dön</Button>} />
+          <EmptyState title={translate('Kişi bulunamadı')} text={translate('Bu kişi hesapta yok ya da kartını görme yetkiniz yok.')} action={<Button component={RouterLink} to="/panel/kisiler">{translate('Kişilere dön')}</Button>} />
         ) : (
           <ErrorAlert error={card.error} onRetry={() => void card.refetch()} />
         )}
@@ -98,29 +99,29 @@ export function PersonDetailPage() {
             <Typography variant="h4" component="h1" sx={{ m: 0 }}>
               {p.user.fullName}
             </Typography>
-            {p.self && <Chip size="small" label="Siz" />}
-            <StatusBadge status={PERSON_STATE[p.state].status} label={PERSON_STATE[p.state].label} />
-            {p.state === 'ACTIVE' && !p.shiftEnabled && <StatusBadge status="info" label="Mesai kapalı" />}
+            {p.self && <Chip size="small" label={translate('Siz')} />}
+            <StatusBadge status={PERSON_STATE[p.state].status} label={translate(PERSON_STATE[p.state].label)} />
+            {p.state === 'ACTIVE' && !p.shiftEnabled && <StatusBadge status="info" label={translate('Mesai kapalı')} />}
             {p.state === 'ACTIVE' && <NowBadge now={month.data?.now} />}
           </Stack>
           <Typography color="text.secondary" sx={{ mt: 0.5 }}>
             <strong>{p.role.name}</strong>
             {' · '}
             {p.allBranches
-              ? 'Bütün şubeler'
-              : (month.data?.person.units.length ? month.data.person.units.map((u) => u.label) : p.branches.map((b) => b.name)).join(', ') || 'Şube atanmamış'}
+              ? translate('Bütün şubeler')
+              : (month.data?.person.units.length ? month.data.person.units.map((u) => u.label) : p.branches.map((b) => b.name)).join(', ') || translate('Şube atanmamış')}
           </Typography>
           <Typography variant="body2" sx={{ color: ds.ink3, mt: 0.25 }}>
             {[
               p.user.email,
               p.user.phone,
               p.state === 'DEPARTED'
-                ? `${p.leftOn ? fmtDate(p.leftOn) : ''} tarihinde ayrıldı${p.leaveReason ? ` · ${DEPARTURE_REASON_LABEL[p.leaveReason]}` : ''}${p.seniority ? ` · ${p.seniority.text} çalıştı` : ''}`
+                ? translate('{tarih} tarihinde ayrıldı', { tarih: p.leftOn ? fmtDate(p.leftOn) : '' }) + (p.leaveReason ? ` · ${translate(DEPARTURE_REASON_LABEL[p.leaveReason])}` : '') + (p.seniority ? ` · ${translate('{sure} çalıştı', { sure: p.seniority.text })}` : '')
                 : p.hiredOn
-                  ? `İşe giriş ${fmtDate(p.hiredOn)}${p.seniority ? ` · kıdem ${p.seniority.text}` : ''}`
+                  ? translate('İşe giriş {tarih}', { tarih: fmtDate(p.hiredOn) }) + (p.seniority ? ` · ${translate('kıdem {sure}', { sure: p.seniority.text })}` : '')
                   : month.data
                     ? tenureText(month.data.person.memberSince, month.data.today)
-                    : 'İşe giriş tarihi girilmemiş',
+                    : translate('İşe giriş tarihi girilmemiş'),
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -133,7 +134,7 @@ export function PersonDetailPage() {
         onChange={(_, slug: string) => goTo(slug)}
         variant="scrollable"
         allowScrollButtonsMobile
-        aria-label="Personel kartı sekmeleri"
+        aria-label={translate('Personel kartı sekmeleri')}
         sx={{ mb: 2.5, borderBottom: '1px solid', borderColor: 'divider' }}
       >
         {tabs.map((t) => {
@@ -144,8 +145,8 @@ export function PersonDetailPage() {
               value={t.def.slug}
               label={
                 <Stack direction="row" spacing={0.75} alignItems="center">
-                  <span>{t.def.label}</span>
-                  {t.state === 'locked' && <LockIcon sx={{ fontSize: 14 }} titleAccess="Modül kapalı" />}
+                  <span>{translate(t.def.label)}</span>
+                  {t.state === 'locked' && <LockIcon sx={{ fontSize: 14 }} titleAccess={translate('Modül kapalı')} />}
                   {badge && (
                     <Box component="span" sx={{ fontSize: 11, fontWeight: 700, lineHeight: '18px', minWidth: 18, px: 0.5, borderRadius: 999, bgcolor: ds.warnSoft, color: ds.warn, textAlign: 'center' }}>
                       {badge}
@@ -158,7 +159,7 @@ export function PersonDetailPage() {
         })}
       </Tabs>
 
-      <Box role="tabpanel" aria-label={current?.def.label}>
+      <Box role="tabpanel" aria-label={current ? translate(current.def.label) : undefined}>
         {current &&
           (current.state === 'locked' ? (
             <LockedTab module={current.module} canManage={can(access, 'ACCOUNT_MANAGE')} />

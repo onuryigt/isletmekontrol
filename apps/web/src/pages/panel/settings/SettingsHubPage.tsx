@@ -35,6 +35,7 @@ import { useSettingsOverview } from '../../../lib/phase54';
 import { useAccess } from '../../../lib/session';
 import { levelText, searchSettings, SETTINGS_TABS, type SettingsEntry, type SettingsTab, visibleSettings } from './settingsIndex';
 import { WorkingHoursDialog } from './WorkingHoursDialog';
+import { t as translate } from '../../../i18n';
 
 export function SettingsHubPage() {
   const { data: access } = useAccess();
@@ -57,20 +58,20 @@ export function SettingsHubPage() {
 
   return (
     <Box>
-      <PageHeader title="Ayarlar" subtitle="Bütün ayarlar tek yerde. Bir ayarı adıyla ya da ne işe yaradığıyla arayın." />
+      <PageHeader title={translate('Ayarlar')} subtitle={translate('Bütün ayarlar tek yerde. Bir ayarı adıyla ya da ne işe yaradığıyla arayın.')} />
       <TextField
         data-tour="c-ayarlar-ara"
         fullWidth
-        placeholder="Ayar ara (ör. mola, logo, kesim saati, parola)"
+        placeholder={translate('Ayar ara (ör. mola, logo, kesim saati, parola)')}
         value={query}
         onChange={(e) => setParam('ara', e.target.value || null)}
-        slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment> }, htmlInput: { 'aria-label': 'Ayar ara' } }}
+        slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment> }, htmlInput: { 'aria-label': translate('Ayar ara') } }}
         sx={{ mb: 2, maxWidth: 560 }}
       />
       {!query.trim() && tabs.length > 0 && (
         <Tabs value={tab} onChange={(_, v: string) => setParam('sekme', v)} variant="scrollable" scrollButtons="auto" sx={{ mb: 2 }}>
           {tabs.map((t) => (
-            <Tab key={t.key} value={t.key} label={t.label} />
+            <Tab key={t.key} value={t.key} label={translate(t.label)} />
           ))}
         </Tabs>
       )}
@@ -78,12 +79,12 @@ export function SettingsHubPage() {
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, lg: 8 }} data-tour="c-ayarlar-kartlar">
           {shown.length === 0 ? (
-            <EmptyState title="Eşleşen ayar yok" text="Başka bir sözcükle arayın." />
+            <EmptyState title={translate('Eşleşen ayar yok')} text={translate('Başka bir sözcükle arayın.')} />
           ) : (
             <Stack spacing={2}>
               {query.trim() && (
                 <Typography color="text.secondary" role="status">
-                  {shown.length} ayar bulundu.
+                  {translate('{n} ayar bulundu.', { n: shown.length })}
                 </Typography>
               )}
               {shown.map((e) => (
@@ -106,45 +107,45 @@ function SettingCard({ entry: e, overview, searching, onHours }: { entry: Settin
   const count = e.countKey ? overview?.counts[e.countKey] : undefined;
   const tabLabel = SETTINGS_TABS.find((t) => t.key === e.tab)?.label;
   return (
-    <Card component="section" aria-label={e.title}>
+    <Card component="section" aria-label={translate(e.title)}>
       <CardContent>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
           <Typography variant="h6" component="h2">
-            {e.title}
+            {translate(e.title)}
           </Typography>
           <Chip size="small" variant="outlined" label={levelText(e.level, branches.length, overview?.counts.businesses)} />
-          {count !== undefined && <Chip size="small" label={`${count} ${e.countLabel ?? ''}`.trim()} />}
-          {searching && tabLabel && <Chip size="small" variant="outlined" color="primary" label={tabLabel} />}
+          {count !== undefined && <Chip size="small" label={`${count} ${e.countLabel ? translate(e.countLabel) : ''}`.trim()} />}
+          {searching && tabLabel && <Chip size="small" variant="outlined" color="primary" label={translate(tabLabel)} />}
         </Stack>
         <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-          {e.description}
+          {translate(e.description)}
         </Typography>
         {e.inline === 'workingHours' && (
-          <List dense disablePadding sx={{ mt: 1 }} aria-label="Şubelerin çalışma saatleri">
+          <List dense disablePadding sx={{ mt: 1 }} aria-label={translate('Şubelerin çalışma saatleri')}>
             {branches.map((b) => (
               <ListItem
                 key={b.id}
                 disableGutters
                 secondaryAction={
                   <Button size="small" onClick={() => onHours(b.id)}>
-                    {b.workingHoursConfigured ? 'Saatleri gör' : 'Saatleri gir'}
+                    {b.workingHoursConfigured ? translate('Saatleri gör') : translate('Saatleri gir')}
                   </Button>
                 }
               >
                 <ListItemText
                   primary={b.name}
-                  secondary={`${b.workingHoursConfigured ? 'Haftalık saatler girili' : 'Saatler girilmedi'} · Kesim saati: ${b.dayCutoffHour === null ? 'otomatik' : `${String(b.dayCutoffHour).padStart(2, '0')}:00`}`}
+                  secondary={translate('{saatler} · Kesim saati: {kesim}', { saatler: b.workingHoursConfigured ? translate('Haftalık saatler girili') : translate('Saatler girilmedi'), kesim: b.dayCutoffHour === null ? translate('otomatik') : `${String(b.dayCutoffHour).padStart(2, '0')}:00` })}
                 />
               </ListItem>
             ))}
-            {branches.length === 0 && <Typography color="text.secondary">Görebildiğiniz şube yok.</Typography>}
+            {branches.length === 0 && <Typography color="text.secondary">{translate('Görebildiğiniz şube yok.')}</Typography>}
           </List>
         )}
       </CardContent>
       {!e.inline && (
         <CardActions sx={{ px: 2, pb: 2, pt: 0 }}>
           <Button component={RouterLink} to={e.to} variant="outlined" size="small">
-            Aç
+            {translate('Aç')}
           </Button>
         </CardActions>
       )}
@@ -155,24 +156,24 @@ function SettingCard({ entry: e, overview, searching, onHours }: { entry: Settin
 function RecentChanges({ overview }: { overview?: SettingsOverview }) {
   if (!overview || overview.recentChanges === null) return null;
   return (
-    <Card component="section" aria-label="Son ayar değişiklikleri">
+    <Card component="section" aria-label={translate('Son ayar değişiklikleri')}>
       <CardContent>
         <Typography variant="h6" component="h2" gutterBottom>
-          Son değişiklikler
+          {translate('Son değişiklikler')}
         </Typography>
         {overview.recentChanges.length === 0 ? (
-          <Typography color="text.secondary">Henüz ayar değişikliği kaydı yok.</Typography>
+          <Typography color="text.secondary">{translate('Henüz ayar değişikliği kaydı yok.')}</Typography>
         ) : (
           <List dense disablePadding>
             {overview.recentChanges.map((c) => (
               <ListItem key={c.id} disableGutters>
-                <ListItemText primary={c.label} secondary={`${c.actorName ?? 'Sistem'} · ${fmtDateTime(c.createdAt)}`} />
+                <ListItemText primary={c.label} secondary={`${c.actorName ?? translate('Sistem')} · ${fmtDateTime(c.createdAt)}`} />
               </ListItem>
             ))}
           </List>
         )}
         <Link component={RouterLink} to="/panel/islem-gecmisi" variant="body2">
-          Bütün işlem geçmişi
+          {translate('Bütün işlem geçmişi')}
         </Link>
       </CardContent>
     </Card>

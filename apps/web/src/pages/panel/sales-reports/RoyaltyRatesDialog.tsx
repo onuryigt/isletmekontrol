@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { fmtDate } from '../../../lib/format';
 import { type RoyaltyRate, useRoyaltyRates, useSetRoyaltyRate } from '../../../lib/reportShortcuts';
+import { t as translate } from '../../../i18n';
 
 const parse = (text: string): number | null | 'invalid' => {
   const t = text.trim().replace(',', '.');
@@ -25,7 +26,7 @@ const pct = (n: number) => `%${String(n).replace('.', ',')}`;
 export function historyText(r: Pick<RoyaltyRate, 'history'>): string | null {
   const h = r.history ?? [];
   if (h.length < 2 && !h.some((x) => x.validFrom)) return null;
-  return h.map((x) => (x.validFrom ? `${pct(x.percent)}, ${fmtDate(x.validFrom)}'den` : `${pct(x.percent)} (bütün dönemler)`)).join(' → ');
+  return h.map((x) => (x.validFrom ? translate('{oran}, {tarih} tarihinden itibaren', { oran: pct(x.percent), tarih: fmtDate(x.validFrom) }) : translate('{pct} (bütün dönemler)', { pct: pct(x.percent) }))).join(' → ');
 }
 
 export function RoyaltyRatesDialog({ open, onClose }: { open: boolean; onClose(): void }) {
@@ -44,25 +45,25 @@ export function RoyaltyRatesDialog({ open, onClose }: { open: boolean; onClose()
   };
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="royalty-title">
-      <DialogTitle id="royalty-title">Royalty oranları</DialogTitle>
+      <DialogTitle id="royalty-title">{translate('Royalty oranları')}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Şubenin net cirosundan genel merkeze düşen pay. Boş bırakılan şube rapor toplamına katılmaz. Değişiklikler işlem geçmişine yazılır.
+          {translate('Şubenin net cirosundan genel merkeze düşen pay. Boş bırakılan şube rapor toplamına katılmaz. Değişiklikler işlem geçmişine yazılır.')}
         </Typography>
         <TextField
           size="small"
           type="date"
-          label="Geçerlilik başlangıcı"
+          label={translate('Geçerlilik başlangıcı')}
           value={validFrom}
           onChange={(e) => setValidFrom(e.target.value)}
           disabled={save.isPending}
-          helperText={validFrom ? 'Yeni oran bu günden itibaren uygulanır; önceki günler eski oranla hesaplanır.' : 'Boş bırakılırsa oran bütün dönemlere uygulanır.'}
+          helperText={validFrom ? translate('Yeni oran bu günden itibaren uygulanır; önceki günler eski oranla hesaplanır.') : translate('Boş bırakılırsa oran bütün dönemlere uygulanır.')}
           slotProps={{ inputLabel: { shrink: true } }}
           sx={{ mb: 2 }}
         />
         {rates.isLoading && <Loading rows={3} />}
         <ErrorAlert error={rates.error} onRetry={() => void rates.refetch()} />
-        {rates.data && rates.data.length === 0 && <EmptyState title="Şube yok" text="Görebildiğiniz etkin şube bulunmuyor." />}
+        {rates.data && rates.data.length === 0 && <EmptyState title={translate('Şube yok')} text={translate('Görebildiğiniz etkin şube bulunmuyor.')} />}
         <Stack spacing={1.5}>
           {(rates.data ?? []).map((r) => {
             const bad = parse(draft[r.branchId] ?? '') === 'invalid';
@@ -76,7 +77,7 @@ export function RoyaltyRatesDialog({ open, onClose }: { open: boolean; onClose()
                 disabled={!r.canManage || save.isPending}
                 onChange={(e) => setDraft((d) => ({ ...d, [r.branchId]: e.target.value }))}
                 error={bad}
-                helperText={bad ? '0 ile 50 arasında, en çok iki ondalık' : !r.canManage ? 'Bu şubenin oranını değiştirme yetkiniz yok' : past ? `Geçmiş: ${past}` : undefined}
+                helperText={bad ? translate('0 ile 50 arasında, en çok iki ondalık') : !r.canManage ? translate('Bu şubenin oranını değiştirme yetkiniz yok') : past ? translate('Geçmiş: {past}', { past }) : undefined}
                 slotProps={{ input: { startAdornment: <InputAdornment position="start">%</InputAdornment> }, htmlInput: { inputMode: 'decimal' } }}
               />
             );
@@ -85,9 +86,9 @@ export function RoyaltyRatesDialog({ open, onClose }: { open: boolean; onClose()
         <ErrorAlert error={save.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={!changed.length || invalid || save.isPending} onClick={() => void submit()}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>

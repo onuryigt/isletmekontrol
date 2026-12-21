@@ -10,21 +10,22 @@ import { KitchenPanel, useRead, useSave, type BranchProps } from '../KitchenPane
 import { ComplaintSettingsPanel, ComplaintTemplatesPanel, fillTemplate, type Templates } from './ComplaintSetup';
 import { Link as RouterLink } from 'react-router-dom';
 import { needFromSourcePath } from '../../../../lib/trainingSessions';
+import { t as translate, tx, currentLocale } from '../../../../i18n';
 
-export const sources: Record<string, string> = { QR: 'QR menü', PHONE: 'Telefon', WHATSAPP: 'WhatsApp', EMAIL: 'E-posta', GOOGLE: 'Google yorumu', IN_PERSON: 'Yüz yüze', OTHER: 'Diğer' };
-export const categories: Record<string, string> = { UNCLASSIFIED: 'Sınıflanmadı', FOOD_SAFETY: 'Gıda güvenliği', PRODUCT: 'Ürün', SERVICE: 'Hizmet', WAITING: 'Bekleme', BILLING: 'Hesap ve ödeme', HYGIENE: 'Temizlik', OTHER: 'Diğer' };
-export const statuses: Record<string, string> = { NEW: 'Açıklama bekliyor', IN_PROGRESS: 'Müşteriye dönülecek', AWAITING_CLOSURE: 'Kapatma onayında', CLOSED: 'Kapandı' };
-const tabsFor = (single: boolean): [string, string][] => [['NEW', 'Açıklama bekleyen'], ['IN_PROGRESS', 'Müşteriye dönüş'], ['AWAITING_CLOSURE', 'Kapatma onayında'], ['CRITICAL', 'Kritik'], ['OVERDUE', 'Süresi geçen'],
-  ['ESCALATED', single ? 'Sahibe yükseltilen' : 'Devredilen'], ['CLOSED', 'Kapanan'], ['ALL', 'Tümü']];
+export const sources: Record<string, string> = { QR: tx('QR menü'), PHONE: tx('Telefon'), WHATSAPP: tx('WhatsApp'), EMAIL: tx('E-posta'), GOOGLE: tx('Google yorumu'), IN_PERSON: tx('Yüz yüze'), OTHER: tx('Diğer') };
+export const categories: Record<string, string> = { UNCLASSIFIED: tx('Sınıflanmadı'), FOOD_SAFETY: tx('Gıda güvenliği'), PRODUCT: tx('Ürün'), SERVICE: tx('Hizmet'), WAITING: tx('Bekleme'), BILLING: tx('Hesap ve ödeme'), HYGIENE: tx('Temizlik'), OTHER: tx('Diğer') };
+export const statuses: Record<string, string> = { NEW: tx('Açıklama bekliyor'), IN_PROGRESS: tx('Müşteriye dönülecek'), AWAITING_CLOSURE: tx('Kapatma onayında'), CLOSED: tx('Kapandı') };
+const tabsFor = (single: boolean): [string, string][] => [['NEW', translate('Açıklama bekleyen')], ['IN_PROGRESS', translate('Müşteriye dönüş')], ['AWAITING_CLOSURE', translate('Kapatma onayında')], ['CRITICAL', translate('Kritik')], ['OVERDUE', translate('Süresi geçen')],
+  ['ESCALATED', single ? translate('Sahibe yükseltilen') : translate('Devredilen')], ['CLOSED', translate('Kapanan')], ['ALL', translate('Tümü')]];
 const TAB_KEYS = ['NEW', 'IN_PROGRESS', 'AWAITING_CLOSURE', 'CRITICAL', 'OVERDUE', 'ESCALATED', 'CLOSED', 'ALL'];
-const escalatedLabel = (to: string | null | undefined, single: boolean) => to === 'MEMBER' ? 'Seçilen kişiye devredildi' : single || to === 'OWNER' ? 'İşletme sahibine yükseltildi' : 'Genel merkeze devredildi';
-const fileLabel = (mime: string) => mime === 'application/pdf' ? 'PDF' : 'Fotoğraf';
+const escalatedLabel = (to: string | null | undefined, single: boolean) => to === 'MEMBER' ? translate('Seçilen kişiye devredildi') : single || to === 'OWNER' ? translate('İşletme sahibine yükseltildi') : translate('Genel merkeze devredildi');
+const fileLabel = (mime: string) => mime === 'application/pdf' ? 'PDF' : translate('Fotoğraf');
 const ACCEPT = 'image/png,image/jpeg,image/webp,application/pdf';
 const MAX_ATTACHMENTS = 5;
-const consents: Record<string, string> = { EXPLICIT_CONSENT: 'Açık rıza', CONTRACT: 'Sözleşmenin ifası', LEGITIMATE_INTEREST: 'Meşru menfaat' };
-const channels: Record<string, string> = { PHONE: 'Telefonla arandı', WHATSAPP: 'WhatsApp ile yazıldı', EMAIL: 'E-posta gönderildi', IN_PERSON: 'Yüz yüze konuşuldu', NO_CONTACT: 'İletişim izni yok, kayıt düşüldü' };
-const kinds: Record<string, string> = { OPENED: 'Açıldı', CLASSIFIED: 'Sınıflandırıldı', EXPLAINED: 'Şube açıklaması', ASSIGNED: 'Görevli değişti', REPLIED: 'Müşteriye dönüldü', CLOSED: 'Kapatıldı', REOPENED: 'Yeniden açıldı', NOTE: 'Not', UPDATED: 'İletişim bilgisi güncellendi',
-  ESCALATED: 'Süre doldu, devredildi', ATTACHED: 'Ek eklendi', ATTACHMENT_REMOVED: 'Ek kaldırıldı' };
+const consents: Record<string, string> = { EXPLICIT_CONSENT: tx('Açık rıza'), CONTRACT: tx('Sözleşmenin ifası'), LEGITIMATE_INTEREST: tx('Meşru menfaat') };
+const channels: Record<string, string> = { PHONE: tx('Telefonla arandı'), WHATSAPP: tx('WhatsApp ile yazıldı'), EMAIL: tx('E-posta gönderildi'), IN_PERSON: tx('Yüz yüze konuşuldu'), NO_CONTACT: tx('İletişim izni yok, kayıt düşüldü') };
+const kinds: Record<string, string> = { OPENED: tx('Açıldı'), CLASSIFIED: tx('Sınıflandırıldı'), EXPLAINED: tx('Şube açıklaması'), ASSIGNED: tx('Görevli değişti'), REPLIED: tx('Müşteriye dönüldü'), CLOSED: tx('Kapatıldı'), REOPENED: tx('Yeniden açıldı'), NOTE: tx('Not'), UPDATED: tx('İletişim bilgisi güncellendi'),
+  ESCALATED: tx('Süre doldu, devredildi'), ATTACHED: tx('Ek eklendi'), ATTACHMENT_REMOVED: tx('Ek kaldırıldı') };
 
 interface Row { id: string; number: number; source: string; category: string; critical: boolean; status: string; summary: string; stars: number | null; table: string | null; assignee: string | null; createdAt: string; dueAt: string; overdue: boolean; responseMinutes: number | null; escalatedAt?: string | null; escalatedTo?: string | null }
 interface List { counts: Record<string, number>; responseHours: number; criticalHours?: number; model?: string; items: Row[] }
@@ -35,15 +36,15 @@ interface Detail extends Omit<Row, 'responseMinutes'> { explanation: string | nu
 interface EscalatedRow { id: string; branchId: string; branch: string; number: number; source: string; category: string; critical: boolean; status: string; summary: string; createdAt: string; dueAt: string; escalatedAt: string; escalatedTo: string | null }
 interface Escalated { model: string; hq: boolean; items: EscalatedRow[] }
 
-const when = (v?: string | null) => v ? new Date(v).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+const when = (v?: string | null) => v ? new Date(v).toLocaleString(currentLocale(), { dateStyle: 'short', timeStyle: 'short' }) : '—';
 function left(due: string) {
   const min = Math.round((new Date(due).getTime() - Date.now()) / 60000);
-  if (min <= 0) return `Süre ${Math.round(-min / 60)} sa önce doldu`;
-  return min >= 60 ? `${Math.floor(min / 60)} sa ${min % 60} dk kaldı` : `${min} dk kaldı`;
+  if (min <= 0) return translate('Süre {n} sa önce doldu', { n: Math.round(-min / 60) });
+  return min >= 60 ? translate('{sa} sa {dk} dk kaldı', { sa: Math.floor(min / 60), dk: min % 60 }) : translate('{dk} dk kaldı', { dk: min });
 }
 
 export function ComplaintsPage() {
-  return <KitchenPanel title="Şikâyetler" subtitle="Önce sınıflandırın ve şube açıklamasını yazın, sonra müşteriye dönüp kapatın. Açıklama süresi dolan şikâyet kendiliğinden devredilir; süre, devir ve şablonlar bu sayfadan yönetilir.">
+  return <KitchenPanel title={translate('Şikâyetler')} subtitle={translate('Önce sınıflandırın ve şube açıklamasını yazın, sonra müşteriye dönüp kapatın. Açıklama süresi dolan şikâyet kendiliğinden devredilir; süre, devir ve şablonlar bu sayfadan yönetilir.')}>
     {p => <ComplaintArea {...p} />}
   </KitchenPanel>;
 }
@@ -51,10 +52,10 @@ export function ComplaintsPage() {
 function ComplaintArea(p: BranchProps) {
   const [view, setView] = useState<'list' | 'templates' | 'settings'>('list');
   return <>
-    <ToggleButtonGroup exclusive size="small" value={view} onChange={(_, v) => v && setView(v)} aria-label="Şikâyet bölümü" sx={{ flexWrap: 'wrap' }}>
-      <ToggleButton value="list">Şikâyetler</ToggleButton>
-      <ToggleButton value="templates">Yanıt şablonları</ToggleButton>
-      <ToggleButton value="settings">Ayarlar</ToggleButton>
+    <ToggleButtonGroup exclusive size="small" value={view} onChange={(_, v) => v && setView(v)} aria-label={translate('Şikâyet bölümü')} sx={{ flexWrap: 'wrap' }}>
+      <ToggleButton value="list">{translate('Şikâyetler')}</ToggleButton>
+      <ToggleButton value="templates">{translate('Yanıt şablonları')}</ToggleButton>
+      <ToggleButton value="settings">{translate('Ayarlar')}</ToggleButton>
     </ToggleButtonGroup>
     {view === 'list' && <Complaints {...p} />}
     {view === 'templates' && <ComplaintTemplatesPanel branchId={p.branchId} />}
@@ -74,33 +75,33 @@ function Complaints({ branchId }: BranchProps) {
   const across = tab === 'ESCALATED' && !!list.data && !single;
   return <>
     <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }} useFlexGap>
-      <TextField data-tour="c-sikayet-ara" size="small" type="search" label="Numara ya da özetle ara" value={query} onChange={e => setQuery(e.target.value)} sx={{ minWidth: 200, flex: 1 }} />
-      <Button data-tour="c-sikayet-kaydet" variant="contained" onClick={() => create(true)}>Şikâyet kaydet</Button>
+      <TextField data-tour="c-sikayet-ara" size="small" type="search" label={translate('Numara ya da özetle ara')} value={query} onChange={e => setQuery(e.target.value)} sx={{ minWidth: 200, flex: 1 }} />
+      <Button data-tour="c-sikayet-kaydet" variant="contained" onClick={() => create(true)}>{translate('Şikâyet kaydet')}</Button>
     </Stack>
-    <Tabs data-tour="c-sikayet-durum" value={tab} onChange={(_, v) => { setTab(v); select(''); }} variant="scrollable" allowScrollButtonsMobile aria-label="Şikâyet durumları">
+    <Tabs data-tour="c-sikayet-durum" value={tab} onChange={(_, v) => { setTab(v); select(''); }} variant="scrollable" allowScrollButtonsMobile aria-label={translate('Şikâyet durumları')}>
       {tabsFor(single).map(([key, label]) => <Tab key={key} value={key} label={`${label}${list.data && !(across && key === 'ESCALATED') ? ' · ' + (list.data.counts[key] ?? 0) : ''}`} />)}
     </Tabs>
     {list.data && tab !== 'ESCALATED' && <Typography variant="body2" color="text.secondary">
-      Açıklama süresi {list.data.responseHours} saat{list.data.criticalHours && list.data.criticalHours < list.data.responseHours ? `, kritik ve gıda güvenliğinde ${list.data.criticalHours} saat` : ''}. Süre dolunca şikâyet {single ? 'işletme sahibine yükseltilir' : 'genel merkeze devredilir'}.
+      {translate('Açıklama süresi {n} saat', { n: list.data.responseHours })}{list.data.criticalHours && list.data.criticalHours < list.data.responseHours ? translate(', kritik ve gıda güvenliğinde {n} saat', { n: list.data.criticalHours }) : ''}{'. '}{single ? translate('Süre dolunca şikâyet işletme sahibine yükseltilir.') : translate('Süre dolunca şikâyet genel merkeze devredilir.')}
     </Typography>}
     <ErrorAlert error={list.error} />
     {across ? <EscalatedAcross selected={selected} select={select} /> : list.isPending ? <Loading /> : <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: selected ? 'minmax(0,1fr) minmax(0,1.1fr)' : '1fr' } }}>
-      <Stack data-tour="c-sikayet-liste" spacing={1} component="ul" aria-label="Şikâyet listesi" sx={{ listStyle: 'none', p: 0, m: 0 }}>
-        {!list.data?.items.length && <Alert severity="info">{tab === 'ESCALATED' && !query ? 'Sahibe yükseltilen açık şikâyet yok.' : query || tab !== 'ALL' ? 'Bu süzgece uyan şikâyet yok.' : 'Henüz şikâyet yok. QR menüde yorumlu olumsuz görüşler buraya kendiliğinden düşer; telefon, Google ya da yüz yüze gelenleri “Şikâyet kaydet” ile ekleyin.'}</Alert>}
+      <Stack data-tour="c-sikayet-liste" spacing={1} component="ul" aria-label={translate('Şikâyet listesi')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
+        {!list.data?.items.length && <Alert severity="info">{tab === 'ESCALATED' && !query ? translate('Sahibe yükseltilen açık şikâyet yok.') : query || tab !== 'ALL' ? translate('Bu süzgece uyan şikâyet yok.') : translate('Henüz şikâyet yok. QR menüde yorumlu olumsuz görüşler buraya kendiliğinden düşer; telefon, Google ya da yüz yüze gelenleri “Şikâyet kaydet” ile ekleyin.')}</Alert>}
         {list.data?.items.map(r => <Card component="li" key={r.id} variant="outlined" sx={{ borderColor: selected === r.id ? 'primary.main' : undefined }}>
           <CardContent sx={{ cursor: 'pointer', '&:last-child': { pb: 2 } }} onClick={() => select(r.id)}>
             <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }} useFlexGap>
-              <Typography component="h3" variant="subtitle2"><Button size="small" onClick={() => select(r.id)} aria-label={`Şikâyet ${r.number} ayrıntısı`}>#{r.number}</Button></Typography>
-              <Chip size="small" label={statuses[r.status]} color={r.status === 'CLOSED' ? 'default' : 'primary'} variant="outlined" />
-              <Chip size="small" label={categories[r.category]} />
-              {r.critical && <Chip size="small" color="error" label="Kritik" />}
-              {r.overdue && <Chip size="small" color="warning" label="Süresi geçti" />}
-              {r.escalatedAt && <Chip size="small" color="secondary" label={single ? 'Sahibe yükseltildi' : 'Devredildi'} />}
+              <Typography component="h3" variant="subtitle2"><Button size="small" onClick={() => select(r.id)} aria-label={translate('Şikâyet {no} ayrıntısı', { no: r.number })}>#{r.number}</Button></Typography>
+              <Chip size="small" label={translate(statuses[r.status])} color={r.status === 'CLOSED' ? 'default' : 'primary'} variant="outlined" />
+              <Chip size="small" label={translate(categories[r.category])} />
+              {r.critical && <Chip size="small" color="error" label={translate('Kritik')} />}
+              {r.overdue && <Chip size="small" color="warning" label={translate('Süresi geçti')} />}
+              {r.escalatedAt && <Chip size="small" color="secondary" label={single ? translate('Sahibe yükseltildi') : translate('Devredildi')} />}
             </Stack>
             <Typography sx={{ mt: 1, overflowWrap: 'anywhere' }}>{r.summary}</Typography>
             <Typography variant="caption" color="text.secondary">
-              {sources[r.source]}{r.table ? ' · Masa ' + r.table : ''}{r.stars ? ` · ${r.stars}/5` : ''} · {when(r.createdAt)}
-              {r.status === 'NEW' ? ' · ' + left(r.dueAt) : r.responseMinutes != null ? ` · İlk açıklama ${r.responseMinutes} dk` : ''}{r.assignee ? ' · ' + r.assignee : ''}
+              {translate(sources[r.source])}{r.table ? ' · ' + translate('Masa {masa}', { masa: r.table }) : ''}{r.stars ? ` · ${r.stars}/5` : ''} · {when(r.createdAt)}
+              {r.status === 'NEW' ? ' · ' + left(r.dueAt) : r.responseMinutes != null ? translate(' · İlk açıklama {dk} dk', { dk: r.responseMinutes }) : ''}{r.assignee ? ' · ' + r.assignee : ''}
             </Typography>
           </CardContent>
         </Card>)}
@@ -117,19 +118,19 @@ function EscalatedAcross({ selected, select }: { selected: string; select: (id: 
   if (q.error) return <ErrorAlert error={q.error} />;
   if (!q.data) return <Loading />;
   return <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: row ? 'minmax(0,1fr) minmax(0,1.1fr)' : '1fr' } }}>
-    <Stack spacing={1} component="ul" aria-label="Devredilen şikâyetler" sx={{ listStyle: 'none', p: 0, m: 0 }}>
-      <Typography variant="body2" color="text.secondary">Yönettiğiniz bütün şubelerde süresi içinde açıklanmadığı için devredilen ve henüz kapanmamış şikâyetler.</Typography>
-      {!q.data.items.length && <Alert severity="success">Devredilen açık şikâyet yok.</Alert>}
+    <Stack spacing={1} component="ul" aria-label={translate('Devredilen şikâyetler')} sx={{ listStyle: 'none', p: 0, m: 0 }}>
+      <Typography variant="body2" color="text.secondary">{translate('Yönettiğiniz bütün şubelerde süresi içinde açıklanmadığı için devredilen ve henüz kapanmamış şikâyetler.')}</Typography>
+      {!q.data.items.length && <Alert severity="success">{translate('Devredilen açık şikâyet yok.')}</Alert>}
       {q.data.items.map(r => <Card component="li" key={r.id} variant="outlined" sx={{ borderColor: selected === r.id ? 'primary.main' : undefined }}>
         <CardContent sx={{ '&:last-child': { pb: 2 } }}>
           <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }} useFlexGap>
-            <Button size="small" onClick={() => select(r.id)} aria-label={`${r.branch} şikâyet ${r.number} ayrıntısı`}>#{r.number}</Button>
+            <Button size="small" onClick={() => select(r.id)} aria-label={translate('{sube} şikâyet {no} ayrıntısı', { sube: r.branch, no: r.number })}>#{r.number}</Button>
             <Chip size="small" label={r.branch} />
-            <Chip size="small" label={statuses[r.status]} variant="outlined" />
-            {r.critical && <Chip size="small" color="error" label="Kritik" />}
+            <Chip size="small" label={translate(statuses[r.status])} variant="outlined" />
+            {r.critical && <Chip size="small" color="error" label={translate('Kritik')} />}
           </Stack>
           <Typography sx={{ mt: 1, overflowWrap: 'anywhere' }}>{r.summary}</Typography>
-          <Typography variant="caption" color="text.secondary">{categories[r.category]} · Açıldı {when(r.createdAt)} · {escalatedLabel(r.escalatedTo, false)} {when(r.escalatedAt)}</Typography>
+          <Typography variant="caption" color="text.secondary">{translate('{sinif} · Açıldı {tarih}', { sinif: translate(categories[r.category]), tarih: when(r.createdAt) })} · {escalatedLabel(r.escalatedTo, false)} {when(r.escalatedAt)}</Typography>
         </CardContent>
       </Card>)}
     </Stack>
@@ -182,102 +183,102 @@ function ComplaintDetail({ branchId, id, close }: { branchId: string; id: string
       saveBlob(f.blob, f.filename);
     } catch (e) { setDownloadError(e); }
   };
-  return <Card variant="outlined" component="section" aria-label={`Şikâyet ${d.number}`}>
+  return <Card variant="outlined" component="section" aria-label={translate('Şikâyet {number}', { number: d.number })}>
     <CardContent>
       <Stack spacing={2}>
         <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
-          <Typography component="h2" variant="h6">Şikâyet #{d.number}</Typography>
-          <Button onClick={close}>Kapat</Button>
+          <Typography component="h2" variant="h6">{translate('Şikâyet #')}{d.number}</Typography>
+          <Button onClick={close}>{translate('Kapat')}</Button>
         </Stack>
         <Typography>{d.summary}</Typography>
-        {canOpenNeed && <Box><Button component={RouterLink} to={needFromSourcePath('COMPLAINT', d.id, `Şikâyet #${d.number}: ${d.summary.slice(0, 80)}`)} size="small" variant="outlined">Eğitim ihtiyacı aç</Button></Box>}
+        {canOpenNeed && <Box><Button component={RouterLink} to={needFromSourcePath('COMPLAINT', d.id, translate('Şikâyet #{no}: {ozet}', { no: d.number, ozet: d.summary.slice(0, 80) }))} size="small" variant="outlined">{translate('Eğitim ihtiyacı aç')}</Button></Box>}
         <Typography variant="body2" color="text.secondary">
-          {sources[d.source]}{d.table ? ' · Masa ' + d.table : ''}{d.stars ? ` · ${d.stars}/5` : ''} · {statuses[d.status]} · {when(d.createdAt)}
-          {d.satisfied != null && (d.satisfied ? ' · Müşteri memnun' : ' · Müşteri memnun değil')}
+          {translate(sources[d.source])}{d.table ? ' · ' + translate('Masa {masa}', { masa: d.table }) : ''}{d.stars ? ` · ${d.stars}/5` : ''} · {translate(statuses[d.status])} · {when(d.createdAt)}
+          {d.satisfied != null && (d.satisfied ? translate(' · Müşteri memnun') : translate(' · Müşteri memnun değil'))}
         </Typography>
-        {d.overdue && <Alert severity="warning">Şube açıklaması için verilen süre doldu. Önce sınıflandırıp açıklamayı yazın.</Alert>}
-        {d.escalatedAt && <Alert severity="info">{escalatedLabel(d.escalatedTo, single)} ({when(d.escalatedAt)}). Şube açıklaması yine bu ekrandan yazılır.</Alert>}
-        {d.critical && <Alert severity="error">Kritik şikâyet. Gıda güvenliği kayıtları kendiliğinden kritik işaretlenir.</Alert>}
+        {d.overdue && <Alert severity="warning">{translate('Şube açıklaması için verilen süre doldu. Önce sınıflandırıp açıklamayı yazın.')}</Alert>}
+        {d.escalatedAt && <Alert severity="info">{translate('{durum} ({tarih}). Şube açıklaması yine bu ekrandan yazılır.', { durum: escalatedLabel(d.escalatedTo, single), tarih: when(d.escalatedAt) })}</Alert>}
+        {d.critical && <Alert severity="error">{translate('Kritik şikâyet. Gıda güvenliği kayıtları kendiliğinden kritik işaretlenir.')}</Alert>}
         {save.feedback}
         {open && <>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-            <TextField select size="small" label="Sınıf" value={category || d.category} onChange={e => setCategory(e.target.value)} sx={{ minWidth: 200 }}>
-              {Object.entries(categories).filter(([k]) => k !== 'UNCLASSIFIED' || d.category === 'UNCLASSIFIED').map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}
+            <TextField select size="small" label={translate('Sınıf')} value={category || d.category} onChange={e => setCategory(e.target.value)} sx={{ minWidth: 200 }}>
+              {Object.entries(categories).filter(([k]) => k !== 'UNCLASSIFIED' || d.category === 'UNCLASSIFIED').map(([k, v]) => <MenuItem key={k} value={k}>{translate(v)}</MenuItem>)}
             </TextField>
-            <Button disabled={save.busy || !category || category === d.category || category === 'UNCLASSIFIED'} onClick={() => act({ action: 'CLASSIFY', category }, 'Sınıf kaydedildi.')}>Sınıflandır</Button>
-            <TextField select size="small" label="Görevli" value={d.assigneeId ?? ''} sx={{ minWidth: 200 }}
-              onChange={e => act({ action: 'ASSIGN', assigneeId: e.target.value || null }, 'Görevli kaydedildi.')}>
-              <MenuItem value="">Atanmadı</MenuItem>
+            <Button disabled={save.busy || !category || category === d.category || category === 'UNCLASSIFIED'} onClick={() => act({ action: 'CLASSIFY', category }, translate('Sınıf kaydedildi.'))}>{translate('Sınıflandır')}</Button>
+            <TextField select size="small" label={translate('Görevli')} value={d.assigneeId ?? ''} sx={{ minWidth: 200 }}
+              onChange={e => act({ action: 'ASSIGN', assigneeId: e.target.value || null }, translate('Görevli kaydedildi.'))}>
+              <MenuItem value="">{translate('Atanmadı')}</MenuItem>
               {staff.data?.map(m => <MenuItem key={m.membershipId} value={m.membershipId}>{m.name}</MenuItem>)}
             </TextField>
           </Stack>
-          {choices.length > 0 && <TextField select size="small" label="Şablondan ekle" value="" onChange={e => insert(e.target.value)} sx={{ maxWidth: { sm: 360 } }}
-            helperText={templateId ? 'Şablon metne eklendi; göndermeden önce düzenleyebilirsiniz.' : undefined}>
+          {choices.length > 0 && <TextField select size="small" label={translate('Şablondan ekle')} value="" onChange={e => insert(e.target.value)} sx={{ maxWidth: { sm: 360 } }}
+            helperText={templateId ? translate('Şablon metne eklendi; göndermeden önce düzenleyebilirsiniz.') : undefined}>
             {choices.map(t => <MenuItem key={t.id} value={t.id}>{t.name}</MenuItem>)}
           </TextField>}
-          <TextField multiline minRows={2} label={d.status === 'NEW' ? 'Şube açıklaması' : d.status === 'IN_PROGRESS' ? 'Müşteriye verilen yanıt ya da açıklama' : 'Kapatma notu'}
-            value={note} onChange={e => { setNote(e.target.value); if (!e.target.value) setTemplateId(''); }} inputProps={{ maxLength: 2000 }} helperText={d.explanation ? 'Kayıtlı açıklama: ' + d.explanation : 'Ne olduğunu ve alınan önlemi yazın.'} />
+          <TextField multiline minRows={2} label={d.status === 'NEW' ? translate('Şube açıklaması') : d.status === 'IN_PROGRESS' ? translate('Müşteriye verilen yanıt ya da açıklama') : translate('Kapatma notu')}
+            value={note} onChange={e => { setNote(e.target.value); if (!e.target.value) setTemplateId(''); }} inputProps={{ maxLength: 2000 }} helperText={d.explanation ? translate('Kayıtlı açıklama: ') + d.explanation : translate('Ne olduğunu ve alınan önlemi yazın.')} />
           <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
-            <Button variant={d.status === 'NEW' ? 'contained' : 'text'} disabled={save.busy || !note.trim() || d.category === 'UNCLASSIFIED'} onClick={() => act({ action: 'EXPLAIN', note }, 'Açıklama kaydedildi.')}>Açıklamayı kaydet</Button>
+            <Button variant={d.status === 'NEW' ? 'contained' : 'text'} disabled={save.busy || !note.trim() || d.category === 'UNCLASSIFIED'} onClick={() => act({ action: 'EXPLAIN', note }, translate('Açıklama kaydedildi.'))}>{translate('Açıklamayı kaydet')}</Button>
             {d.status === 'IN_PROGRESS' && <>
-              <TextField select size="small" label="Müşteriye nasıl dönüldü" value={channel} onChange={e => setChannel(e.target.value)} sx={{ minWidth: 220 }}>
-                {Object.entries(channels).map(([k, v]) => <MenuItem key={k} value={k} disabled={!d.contact && !['IN_PERSON', 'NO_CONTACT'].includes(k)}>{v}</MenuItem>)}
+              <TextField select size="small" label={translate('Müşteriye nasıl dönüldü')} value={channel} onChange={e => setChannel(e.target.value)} sx={{ minWidth: 220 }}>
+                {Object.entries(channels).map(([k, v]) => <MenuItem key={k} value={k} disabled={!d.contact && !['IN_PERSON', 'NO_CONTACT'].includes(k)}>{translate(v)}</MenuItem>)}
               </TextField>
-              <Button variant="contained" disabled={save.busy || !channel || !note.trim()} onClick={() => act({ action: 'REPLY', channel, note }, 'Müşteriye dönüş kaydedildi.')}>Dönüşü kaydet</Button>
+              <Button variant="contained" disabled={save.busy || !channel || !note.trim()} onClick={() => act({ action: 'REPLY', channel, note }, translate('Müşteriye dönüş kaydedildi.'))}>{translate('Dönüşü kaydet')}</Button>
             </>}
             {d.status === 'AWAITING_CLOSURE' && <>
-              <Button variant="contained" disabled={save.busy} onClick={() => act({ action: 'CLOSE', satisfied: true, note }, 'Şikâyet kapatıldı.')}>Memnun, kapat</Button>
-              <Button disabled={save.busy} onClick={() => act({ action: 'CLOSE', satisfied: false, note }, 'Şikâyet kapatıldı.')}>Memnun değil, kapat</Button>
+              <Button variant="contained" disabled={save.busy} onClick={() => act({ action: 'CLOSE', satisfied: true, note }, translate('Şikâyet kapatıldı.'))}>{translate('Memnun, kapat')}</Button>
+              <Button disabled={save.busy} onClick={() => act({ action: 'CLOSE', satisfied: false, note }, translate('Şikâyet kapatıldı.'))}>{translate('Memnun değil, kapat')}</Button>
             </>}
-            <Button disabled={save.busy || !note.trim()} onClick={() => act({ action: 'NOTE', note }, 'Not eklendi.')}>Yalnız not ekle</Button>
+            <Button disabled={save.busy || !note.trim()} onClick={() => act({ action: 'NOTE', note }, translate('Not eklendi.'))}>{translate('Yalnız not ekle')}</Button>
           </Stack>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-            <TextField size="small" label={d.contact ? 'Kayıtlı iletişim: ' + d.contact : 'Müşteri iletişim bilgisi'} value={contact} onChange={e => setContact(e.target.value)} inputProps={{ maxLength: 200 }} />
-            <TextField select size="small" label="Hukuki dayanak" value={consent} onChange={e => setConsent(e.target.value)} sx={{ minWidth: 180 }}>
-              {Object.entries(consents).map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}
+            <TextField size="small" label={d.contact ? translate('Kayıtlı iletişim: ') + d.contact : translate('Müşteri iletişim bilgisi')} value={contact} onChange={e => setContact(e.target.value)} inputProps={{ maxLength: 200 }} />
+            <TextField select size="small" label={translate('Hukuki dayanak')} value={consent} onChange={e => setConsent(e.target.value)} sx={{ minWidth: 180 }}>
+              {Object.entries(consents).map(([k, v]) => <MenuItem key={k} value={k}>{translate(v)}</MenuItem>)}
             </TextField>
-            <Button disabled={save.busy || !contact.trim()} onClick={() => save.run(async a => { await a.post('/pos/complaints/' + branchId + '/' + id + '/action', { action: 'CONTACT', contact, consent }); setContact(''); }, 'İletişim bilgisi şifreli kaydedildi.')}>İletişimi kaydet</Button>
-            {d.contact && <Button color="error" disabled={save.busy} onClick={() => act({ action: 'CONTACT' }, 'İletişim bilgisi silindi.')}>İletişimi sil</Button>}
+            <Button disabled={save.busy || !contact.trim()} onClick={() => save.run(async a => { await a.post('/pos/complaints/' + branchId + '/' + id + '/action', { action: 'CONTACT', contact, consent }); setContact(''); }, translate('İletişim bilgisi şifreli kaydedildi.'))}>{translate('İletişimi kaydet')}</Button>
+            {d.contact && <Button color="error" disabled={save.busy} onClick={() => act({ action: 'CONTACT' }, translate('İletişim bilgisi silindi.'))}>{translate('İletişimi sil')}</Button>}
           </Stack>
         </>}
         {(d.status === 'CLOSED' || d.status === 'AWAITING_CLOSURE') && <Stack direction="row" spacing={1}>
-          {d.status === 'CLOSED' && <TextField size="small" label="Yeniden açma nedeni" value={note} onChange={e => setNote(e.target.value)} sx={{ flex: 1 }} />}
-          <Button disabled={save.busy || !note.trim()} onClick={() => act({ action: 'REOPEN', note }, 'Şikâyet yeniden açıldı.')}>Yeniden aç</Button>
+          {d.status === 'CLOSED' && <TextField size="small" label={translate('Yeniden açma nedeni')} value={note} onChange={e => setNote(e.target.value)} sx={{ flex: 1 }} />}
+          <Button disabled={save.busy || !note.trim()} onClick={() => act({ action: 'REOPEN', note }, translate('Şikâyet yeniden açıldı.'))}>{translate('Yeniden aç')}</Button>
         </Stack>}
-        <Box component="section" aria-label="Ekler">
-          <Typography variant="subtitle2" component="h3">Ekler</Typography>
+        <Box component="section" aria-label={translate('Ekler')}>
+          <Typography variant="subtitle2" component="h3">{translate('Ekler')}</Typography>
           <ErrorAlert error={downloadError} />
           <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center', mt: 0.5 }} useFlexGap>
-            {!attachments.length && <Typography variant="body2" color="text.secondary">Ek yok.</Typography>}
+            {!attachments.length && <Typography variant="body2" color="text.secondary">{translate('Ek yok.')}</Typography>}
             {attachments.map((att, i) => <Chip key={att.id} size="small" label={`${fileLabel(att.mimeType)} ${i + 1}`} onClick={() => void download(att, i)}
-              aria-label={`${fileLabel(att.mimeType)} ${i + 1}: indir`}
-              onDelete={open ? () => save.run(a => a.delete('/pos/complaints/' + branchId + '/' + id + '/attachments/' + att.id), 'Ek kaldırıldı.') : undefined} />)}
+              aria-label={translate('{tur} {n}: indir', { tur: fileLabel(att.mimeType), n: i + 1 })}
+              onDelete={open ? () => save.run(a => a.delete('/pos/complaints/' + branchId + '/' + id + '/attachments/' + att.id), translate('Ek kaldırıldı.')) : undefined} />)}
             {open && attachments.length < MAX_ATTACHMENTS && <>
-              <Button size="small" disabled={save.busy} onClick={() => file.current?.click()}>Fotoğraf ya da PDF ekle</Button>
-              <input ref={file} type="file" hidden accept={ACCEPT} aria-label="Eklenecek dosya" onChange={e => {
+              <Button size="small" disabled={save.busy} onClick={() => file.current?.click()}>{translate('Fotoğraf ya da PDF ekle')}</Button>
+              <input ref={file} type="file" hidden accept={ACCEPT} aria-label={translate('Eklenecek dosya')} onChange={e => {
                 const picked = e.target.files?.[0];
                 e.target.value = '';
                 if (!picked) return;
                 const form = new FormData();
                 form.append('file', picked);
-                void save.run(a => a.upload('/pos/complaints/' + branchId + '/' + id + '/attachments', form), 'Ek eklendi.');
+                void save.run(a => a.upload('/pos/complaints/' + branchId + '/' + id + '/attachments', form), translate('Ek eklendi.'));
               }} />
             </>}
           </Stack>
-          <Typography variant="caption" color="text.secondary">JPEG, PNG, WebP ya da PDF; en çok {MAX_ATTACHMENTS} dosya, dosya başına 8 MB. Yalnız şubeyi yönetebilenler indirebilir.</Typography>
+          <Typography variant="caption" color="text.secondary">{translate('JPEG, PNG, WebP ya da PDF; en çok {n} dosya, dosya başına 8 MB. Yalnız şubeyi yönetebilenler indirebilir.', { n: MAX_ATTACHMENTS })}</Typography>
         </Box>
-        <Box component="ol" aria-label="Zaman çizelgesi" sx={{ pl: 2, m: 0 }}>
+        <Box component="ol" aria-label={translate('Zaman çizelgesi')} sx={{ pl: 2, m: 0 }}>
           {d.events.map(e => <li key={e.id}>
-            <Typography variant="body2"><strong>{e.kind === 'ESCALATED' ? escalatedLabel(String(e.data?.to ?? ''), single) : kinds[e.kind] ?? e.kind}</strong> · {when(e.createdAt)} · {e.actor ?? (e.kind === 'OPENED' || e.kind === 'ESCALATED' ? 'Sistem' : '—')}
-              {e.kind === 'CLASSIFIED' && e.data?.to ? ' · ' + categories[String(e.data.to)] : ''}
-              {e.kind === 'REPLIED' && e.data?.channel ? ' · ' + channels[String(e.data.channel)] : ''}
-              {e.kind === 'CLOSED' && e.data?.satisfied != null ? (e.data.satisfied ? ' · Memnun' : ' · Memnun değil') : ''}
-              {e.kind === 'EXPLAINED' && e.data?.late ? ' · Süre aşımıyla' : ''}
-              {e.kind === 'ASSIGNED' && e.data?.automatic ? ' · Varsayılan görevli: ' + String(e.data.assignee ?? '') : ''}
+            <Typography variant="body2"><strong>{e.kind === 'ESCALATED' ? escalatedLabel(String(e.data?.to ?? ''), single) : kinds[e.kind] ? translate(kinds[e.kind]) : e.kind}</strong> · {when(e.createdAt)} · {e.actor ?? (e.kind === 'OPENED' || e.kind === 'ESCALATED' ? translate('Sistem') : '—')}
+              {e.kind === 'CLASSIFIED' && e.data?.to ? ' · ' + translate(categories[String(e.data.to)]) : ''}
+              {e.kind === 'REPLIED' && e.data?.channel ? ' · ' + translate(channels[String(e.data.channel)]) : ''}
+              {e.kind === 'CLOSED' && e.data?.satisfied != null ? (e.data.satisfied ? translate(' · Memnun') : translate(' · Memnun değil')) : ''}
+              {e.kind === 'EXPLAINED' && e.data?.late ? translate(' · Süre aşımıyla') : ''}
+              {e.kind === 'ASSIGNED' && e.data?.automatic ? translate(' · Varsayılan görevli: {kisi}', { kisi: String(e.data.assignee ?? '') }) : ''}
               {e.kind === 'ESCALATED' && e.data?.person ? ' · ' + String(e.data.person) : ''}
-              {e.kind === 'ESCALATED' && e.data?.hours ? ` · ${String(e.data.hours)} saatlik süre` : ''}
+              {e.kind === 'ESCALATED' && e.data?.hours ? translate(' · {n} saatlik süre', { n: String(e.data.hours) }) : ''}
               {(e.kind === 'ATTACHED' || e.kind === 'ATTACHMENT_REMOVED') && e.data?.mimeType ? ' · ' + fileLabel(String(e.data.mimeType)) : ''}
-              {e.data?.template ? ' · Şablon: ' + String(e.data.template) : ''}</Typography>
+              {e.data?.template ? translate(' · Şablon: {sablon}', { sablon: String(e.data.template) }) : ''}</Typography>
             {e.note && <Typography variant="body2" color="text.secondary">{e.note}</Typography>}
           </li>)}
         </Box>
@@ -292,35 +293,35 @@ function NewComplaint({ branchId, close }: { branchId: string; close: (id?: stri
   const [f, set] = useState({ source: 'PHONE', summary: '', category: 'UNCLASSIFIED', tableId: '', contact: '', consent: 'EXPLICIT_CONSENT' });
   const tables = floor.data?.areas.flatMap(a => a.tables) ?? [];
   return <Dialog open onClose={() => close()} fullWidth maxWidth="sm" aria-labelledby="new-complaint">
-    <DialogTitle id="new-complaint">Şikâyet kaydet</DialogTitle>
+    <DialogTitle id="new-complaint">{translate('Şikâyet kaydet')}</DialogTitle>
     <DialogContent>
       <Stack spacing={2} sx={{ pt: 1 }}>
-        <TextField select label="Nereden geldi" value={f.source} onChange={e => set({ ...f, source: e.target.value })}>
-          {Object.entries(sources).filter(([k]) => k !== 'QR').map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}
+        <TextField select label={translate('Nereden geldi')} value={f.source} onChange={e => set({ ...f, source: e.target.value })}>
+          {Object.entries(sources).filter(([k]) => k !== 'QR').map(([k, v]) => <MenuItem key={k} value={k}>{translate(v)}</MenuItem>)}
         </TextField>
-        <TextField required multiline minRows={3} label="Şikâyet özeti" value={f.summary} onChange={e => set({ ...f, summary: e.target.value })} inputProps={{ maxLength: 1000 }} />
-        <TextField select label="Sınıf" value={f.category} onChange={e => set({ ...f, category: e.target.value })}>
-          {Object.entries(categories).map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}
+        <TextField required multiline minRows={3} label={translate('Şikâyet özeti')} value={f.summary} onChange={e => set({ ...f, summary: e.target.value })} inputProps={{ maxLength: 1000 }} />
+        <TextField select label={translate('Sınıf')} value={f.category} onChange={e => set({ ...f, category: e.target.value })}>
+          {Object.entries(categories).map(([k, v]) => <MenuItem key={k} value={k}>{translate(v)}</MenuItem>)}
         </TextField>
-        <TextField select label="Masa (isteğe bağlı)" value={f.tableId} onChange={e => set({ ...f, tableId: e.target.value })}>
-          <MenuItem value="">Masa yok</MenuItem>
+        <TextField select label={translate('Masa (isteğe bağlı)')} value={f.tableId} onChange={e => set({ ...f, tableId: e.target.value })}>
+          <MenuItem value="">{translate('Masa yok')}</MenuItem>
           {tables.map(t => <MenuItem key={t.id} value={t.id}>{t.name}</MenuItem>)}
         </TextField>
-        <TextField label="Müşteri iletişim bilgisi (isteğe bağlı)" value={f.contact} onChange={e => set({ ...f, contact: e.target.value })} inputProps={{ maxLength: 200 }}
-          helperText="Şifreli saklanır; zaman çizelgesine yazılmaz." />
-        {f.contact.trim() && <TextField select label="Hukuki dayanak" value={f.consent} onChange={e => set({ ...f, consent: e.target.value })}>
-          {Object.entries(consents).map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}
+        <TextField label={translate('Müşteri iletişim bilgisi (isteğe bağlı)')} value={f.contact} onChange={e => set({ ...f, contact: e.target.value })} inputProps={{ maxLength: 200 }}
+          helperText={translate('Şifreli saklanır; zaman çizelgesine yazılmaz.')} />
+        {f.contact.trim() && <TextField select label={translate('Hukuki dayanak')} value={f.consent} onChange={e => set({ ...f, consent: e.target.value })}>
+          {Object.entries(consents).map(([k, v]) => <MenuItem key={k} value={k}>{translate(v)}</MenuItem>)}
         </TextField>}
         {save.feedback}
       </Stack>
     </DialogContent>
     <DialogActions>
-      <Button onClick={() => close()}>Vazgeç</Button>
+      <Button onClick={() => close()}>{translate('Vazgeç')}</Button>
       <Button variant="contained" disabled={save.busy || !f.summary.trim()} onClick={async () => {
         const body = { source: f.source, summary: f.summary, category: f.category, ...(f.tableId ? { tableId: f.tableId } : {}), ...(f.contact.trim() ? { contact: f.contact, consent: f.consent } : {}) };
-        const r = await save.run(a => a.post<{ id: string }>('/pos/complaints/' + branchId, body), 'Şikâyet kaydedildi.');
+        const r = await save.run(a => a.post<{ id: string }>('/pos/complaints/' + branchId, body), translate('Şikâyet kaydedildi.'));
         if (r) close(r.id);
-      }}>Kaydet</Button>
+      }}>{translate('Kaydet')}</Button>
     </DialogActions>
   </Dialog>;
 }

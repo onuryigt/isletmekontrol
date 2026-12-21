@@ -36,12 +36,14 @@ import { useAccountMutation, useModules } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { branchUsageText, paymentsSummary, periodProgress, periodText } from './billingInsights';
 import { NextInvoiceCard } from './NextInvoiceCard';
+import { currentLocale, numberFormat, t, t as translate, tx } from '../../i18n';
+import { fmtNumber } from '../../lib/format';
 
-const money = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' });
+const money = { format: (n: number) => numberFormat({ style: 'currency', currency: 'TRY' }).format(n) };
 export const tl = (kurus: number) => money.format(kurus / 100);
 /** "12/2030". */
 const monthYear = (iso: string) =>
-  new Date(iso).toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul', month: '2-digit', year: 'numeric' }).replace('.', '/');
+  new Date(iso).toLocaleDateString(currentLocale(), { timeZone: 'Europe/Istanbul', month: '2-digit', year: 'numeric' }).replace('.', '/');
 
 /** Kartın süresi 30 gün içinde mi doluyor. */
 const cardExpiresSoon = (iso: string) => {
@@ -53,20 +55,20 @@ const cardExpiresSoon = (iso: string) => {
 function invoiceText(p: Payment): string {
   const i = p.invoice;
   if (!i) return '–';
-  if (i.status === 'ISSUED' && i.number) return `${i.documentType === 'E_FATURA' ? 'e-Fatura' : 'e-Arşiv'} ${i.number}`;
-  return 'Hazırlanıyor';
+  if (i.status === 'ISSUED' && i.number) return `${i.documentType === 'E_FATURA' ? 'e-Fatura' : t('e-Arşiv')} ${i.number}`;
+  return t('Hazırlanıyor');
 }
 
-const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
+const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'long', year: 'numeric' }) : '');
 
-const PERIOD_LABEL: Record<BillingPeriod, string> = { MONTHLY: 'Aylık', YEARLY: 'Yıllık' };
-const KIND_LABEL: Record<Payment['kind'], string> = { NEW: 'Abonelik', RENEWAL: 'Yenileme', UPGRADE: 'Abonelik farkı', CARD_UPDATE: 'Kart doğrulama', AI_CREDITS: 'Yapay zekâ kredisi' };
+const PERIOD_LABEL: Record<BillingPeriod, string> = { MONTHLY: tx('Aylık'), YEARLY: tx('Yıllık') };
+const KIND_LABEL: Record<Payment['kind'], string> = { NEW: tx('Abonelik'), RENEWAL: tx('Yenileme'), UPGRADE: tx('Abonelik farkı'), CARD_UPDATE: tx('Kart doğrulama'), AI_CREDITS: tx('Yapay zekâ kredisi') };
 
-const moduleName = (key: string, list?: AccountModule[]) => list?.find((m) => m.key === key)?.label ?? MODULE_LABEL[key as ModuleKey] ?? key;
+const moduleName = (key: string, list?: AccountModule[]) => list?.find((m) => m.key === key)?.label ?? (MODULE_LABEL[key as ModuleKey] ? t(MODULE_LABEL[key as ModuleKey]) : key);
 
 /** "Satış ve kasa, Prim ve hedef" ya da "yalnızca temel paket". */
 export function moduleList(keys: string[] | null | undefined, list?: AccountModule[]): string {
-  return keys?.length ? keys.map((k) => moduleName(k, list)).join(', ') : 'Yalnızca temel paket';
+  return keys?.length ? keys.map((k) => moduleName(k, list)).join(', ') : t('Yalnızca temel paket');
 }
 
 /**
@@ -95,9 +97,9 @@ export function toggleModule(selected: string[], key: string, on: boolean, list:
 }
 
 const PAYMENT_STATUS: Record<Payment['status'], { label: string; color: 'default' | 'success' | 'error' }> = {
-  PENDING: { label: 'Bekliyor', color: 'default' },
-  SUCCEEDED: { label: 'Ödendi', color: 'success' },
-  FAILED: { label: 'Alınamadı', color: 'error' },
+  PENDING: { label: tx('Bekliyor'), color: 'default' },
+  SUCCEEDED: { label: tx('Ödendi'), color: 'success' },
+  FAILED: { label: tx('Alınamadı'), color: 'error' },
 };
 
 function useOverview() {
@@ -125,16 +127,16 @@ export function BillingPage() {
 
   return (
     <>
-      <PageHeader title="Abonelik" subtitle="Plan, şube sayısı, fatura bilgileri ve ödemeler. Bu sayfayı yalnızca hesap sahibi görür." />
+      <PageHeader title={t('Abonelik')} subtitle={t('Plan, şube sayısı, fatura bilgileri ve ödemeler. Bu sayfayı yalnızca hesap sahibi görür.')} />
       <PaymentReturnNotice />
       {o.provider.testMode && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          Test ödeme sistemi açık: gerçek kart istenmez ve para çekilmez.
+          {t('Test ödeme sistemi açık: gerçek kart istenmez ve para çekilmez.')}
         </Alert>
       )}
       {!o.provider.enabled && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          Ödeme altyapısı henüz bağlanmadı. Abonelik şimdilik başlatılamıyor.
+          {t('Ödeme altyapısı henüz bağlanmadı. Abonelik şimdilik başlatılamıyor.')}
         </Alert>
       )}
       <Grid container spacing={2}>
@@ -161,13 +163,13 @@ export function returnMessage(result: string | null, kind: string | null): { sev
   const card = kind === 'kart';
   switch (result) {
     case 'basarili':
-      return { severity: 'success', text: card ? 'Kartınız değişti. Doğrulama için çekilen tutar iade edildi.' : 'Ödemeniz alındı. Aboneliğiniz başladı.' };
+      return { severity: 'success', text: card ? t('Kartınız değişti. Doğrulama için çekilen tutar iade edildi.') : t('Ödemeniz alındı. Aboneliğiniz başladı.') };
     case 'basarisiz':
-      return { severity: 'error', text: card ? 'Kart değiştirilemedi. Ayrıntı aşağıdaki ödemeler listesinde.' : 'Ödeme alınamadı. Ayrıntı aşağıdaki ödemeler listesinde; tekrar deneyebilirsiniz.' };
+      return { severity: 'error', text: card ? t('Kart değiştirilemedi. Ayrıntı aşağıdaki ödemeler listesinde.') : t('Ödeme alınamadı. Ayrıntı aşağıdaki ödemeler listesinde; tekrar deneyebilirsiniz.') };
     case 'bekliyor':
-      return { severity: 'info', text: 'Ödemenin sonucu henüz kesinleşmedi. Birkaç dakika içinde bu sayfada görünür.' };
+      return { severity: 'info', text: t('Ödemenin sonucu henüz kesinleşmedi. Birkaç dakika içinde bu sayfada görünür.') };
     case 'hata':
-      return { severity: 'error', text: 'Ödemenin sonucu alınamadı. Kartınızdan para çekildiyse birkaç dakika içinde burada görünür; görünmezse destekle iletişime geçin.' };
+      return { severity: 'error', text: t('Ödemenin sonucu alınamadı. Kartınızdan para çekildiyse birkaç dakika içinde burada görünür; görünmezse destekle iletişime geçin.') };
     default:
       return null;
   }
@@ -191,37 +193,37 @@ export function statusLine(o: BillingOverview): { label: string; color: 'default
   const s = o.subscription;
   if (o.account.status === 'TRIAL') {
     return {
-      label: 'Deneme',
+      label: t('Deneme'),
       color: 'default',
       text: s
-        ? `Ödemeniz alındı. Ücretli dönem ${day(s.currentPeriodStart)} tarihinde, deneme bitince başlar.`
-        : `Denemenin bitmesine ${o.trialDaysLeft} gün var (${day(o.account.trialEndsAt)}).`,
+        ? t('Ödemeniz alındı. Ücretli dönem {day} tarihinde, deneme bitince başlar.', { day: day(s.currentPeriodStart) })
+        : t('Denemenin bitmesine {n} gün var ({tarih}).', { n: o.trialDaysLeft ?? 0, tarih: day(o.account.trialEndsAt) }),
     };
   }
   if (o.account.status === 'READ_ONLY') {
     const text =
       o.account.reason === 'TRIAL_ENDED'
-        ? 'Deneme süresi bitti. Hesap salt okunur; abone olunca kaldığınız yerden devam edersiniz.'
+        ? t('Deneme süresi bitti. Hesap salt okunur; abone olunca kaldığınız yerden devam edersiniz.')
         : o.account.reason === 'TRIAL_NOT_AVAILABLE'
-          ? 'Bu telefon ya da vergi numarasıyla daha önce ücretsiz deneme kullanıldı. Abone olarak hemen başlayabilirsiniz.'
+          ? t('Bu telefon ya da vergi numarasıyla daha önce ücretsiz deneme kullanıldı. Abone olarak hemen başlayabilirsiniz.')
         : o.account.reason === 'SUBSCRIPTION_ENDED'
-          ? 'Abonelik sona erdi. Hesap salt okunur; yeniden abone olunca devam edersiniz.'
-          : 'Hesap salt okunur. Destekle iletişime geçin.';
-    return { label: 'Salt okunur', color: 'warning', text };
+          ? translate('Abonelik sona erdi. Hesap salt okunur; yeniden abone olunca devam edersiniz.')
+          : t('Hesap salt okunur. Destekle iletişime geçin.');
+    return { label: t('Salt okunur'), color: 'warning', text };
   }
-  if (o.account.status === 'SUSPENDED') return { label: 'Askıda', color: 'error', text: 'Hesap askıda. Destekle iletişime geçin.' };
-  if (!s) return { label: 'Etkin', color: 'success', text: 'Hesap etkin.' };
+  if (o.account.status === 'SUSPENDED') return { label: t('Askıda'), color: 'error', text: t('Hesap askıda. Destekle iletişime geçin.') };
+  if (!s) return { label: t('Etkin'), color: 'success', text: t('Hesap etkin.') };
   if (s.cancelAtPeriodEnd) {
-    return { label: 'İptal edildi', color: 'warning', text: `Abonelik ${day(s.currentPeriodEnd)} tarihinde sona erecek ve yenilenmeyecek.` };
+    return { label: t('İptal edildi'), color: 'warning', text: t('Abonelik {day} tarihinde sona erecek ve yenilenmeyecek.', { day: day(s.currentPeriodEnd) }) };
   }
   if (s.status === 'PAST_DUE') {
     return {
-      label: 'Ödeme alınamadı',
+      label: t('Ödeme alınamadı'),
       color: 'error',
-      text: `Yenileme ödemesi alınamadı. Birkaç saatte bir tekrar denenir; kartı değiştirebilir ya da hemen tekrar deneyebilirsiniz. ${day(o.account.accessEndsAt)} tarihine kadar alınamazsa hesap salt okunur olur.`,
+      text: t('Yenileme ödemesi alınamadı. Birkaç saatte bir tekrar denenir; kartı değiştirebilir ya da hemen tekrar deneyebilirsiniz. {day} tarihine kadar alınamazsa hesap salt okunur olur.', { day: day(o.account.accessEndsAt) }),
     };
   }
-  return { label: 'Etkin', color: 'success', text: `${PERIOD_LABEL[s.period]} abonelik. Sonraki yenileme ${day(s.currentPeriodEnd)}.` };
+  return { label: t('Etkin'), color: 'success', text: t('{donem} abonelik. Sonraki yenileme {tarih}.', { donem: t(PERIOD_LABEL[s.period]), tarih: day(s.currentPeriodEnd) }) };
 }
 
 function StatusCard({ o }: { o: BillingOverview }) {
@@ -235,60 +237,60 @@ function StatusCard({ o }: { o: BillingOverview }) {
   const invalidate = ['billing', 'me-access'];
   const updateCard = useAccountMutation<void, { status: 'UPDATED' | 'REDIRECT'; redirectUrl?: string }>((api) => api.post('/billing/card'), invalidate);
   const retry = useAccountMutation<void, { status: 'ACTIVE' }>((api) => api.post('/billing/retry'), invalidate);
-  const check = o.provider.cardCheckKurus ? tl(o.provider.cardCheckKurus) : 'küçük bir tutar';
+  const check = o.provider.cardCheckKurus ? tl(o.provider.cardCheckKurus) : t('küçük bir tutar');
 
   return (
     <Card sx={{ height: '100%' }}>
       <CardContent>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
           <Typography variant="h6" component="h2" sx={{ flex: 1 }}>
-            Durum
+            {t('Durum')}
           </Typography>
           <Chip label={st.label} color={st.color} size="small" />
         </Stack>
         <Typography color="text.secondary">{st.text}</Typography>
         <Divider sx={{ my: 2 }} />
         <Stack spacing={1}>
-          <Row label="Etkin şube" value={o.branches.limit === null ? String(o.branches.active) : `${o.branches.active} / ${o.branches.limit}`} />
+          <Row label={t('Etkin şube')} value={o.branches.limit === null ? String(o.branches.active) : `${o.branches.active} / ${o.branches.limit}`} />
           {o.branches.limit !== null && (
             <Box>
-              <Meter value={o.branches.active} max={o.branches.limit} label="Şube kullanımı" height={6} />
+              <Meter value={o.branches.active} max={o.branches.limit} label={t('Şube kullanımı')} height={6} />
               <Typography variant="caption" color="text.secondary">
                 {branchUsageText(o.branches)}
               </Typography>
             </Box>
           )}
-          {s && <Row label="Ödeme dönemi" value={PERIOD_LABEL[s.period]} />}
+          {s && <Row label={t('Ödeme dönemi')} value={t(PERIOD_LABEL[s.period])} />}
           {s && progress && (
             <Box>
-              <Meter value={progress.elapsed} max={progress.total} label="Dönem ilerlemesi" height={6} />
+              <Meter value={progress.elapsed} max={progress.total} label={t('Dönem ilerlemesi')} height={6} />
               <Typography variant="caption" color="text.secondary">
                 {periodText(progress, s.cancelAtPeriodEnd)}
               </Typography>
             </Box>
           )}
-          {s?.modules && <Row label="Modüller" value={moduleList(s.modules)} />}
-          {s?.nextModules && !s.cancelAtPeriodEnd && <Row label={`${day(s.currentPeriodEnd)} sonrası modüller`} value={moduleList(s.nextModules)} />}
+          {s?.modules && <Row label={t('Modüller')} value={moduleList(s.modules)} />}
+          {s?.nextModules && !s.cancelAtPeriodEnd && <Row label={t('{day} sonrası modüller', { day: day(s.currentPeriodEnd) })} value={moduleList(s.nextModules)} />}
           {s?.paymentMethodLabel && (
             <Row
-              label="Kayıtlı kart"
+              label={t('Kayıtlı kart')}
               value={s.paymentMethodExpiresAt ? `${s.paymentMethodLabel} (son kullanma ${monthYear(s.paymentMethodExpiresAt)})` : s.paymentMethodLabel}
             />
           )}
           {s?.paymentMethodExpiresAt && !s.cancelAtPeriodEnd && cardExpiresSoon(s.paymentMethodExpiresAt) && (
             <Alert severity="warning" sx={{ mt: 1 }}>
-              Kayıtlı kartın süresi {monthYear(s.paymentMethodExpiresAt)} sonunda doluyor. Yenilemenin aksamaması için kartı değiştirebilirsiniz.
+              {t('Kayıtlı kartın süresi {ay} sonunda doluyor. Yenilemenin aksamaması için kartı değiştirebilirsiniz.', { ay: monthYear(s.paymentMethodExpiresAt) })}
             </Alert>
           )}
           {o.renewalError && <Alert severity="warning">{o.renewalError}</Alert>}
           {!o.renewalError && o.renewal && s && (
-            <Row label={`${day(s.currentPeriodEnd)} ödemesi`} value={`${tl(o.renewal.totalKurus)} (${o.renewal.branches} şube, ${PERIOD_LABEL[o.renewal.period].toLocaleLowerCase('tr')})`} />
+            <Row label={t('{tarih} ödemesi', { tarih: day(s.currentPeriodEnd) })} value={t('{tutar} ({subeler} şube, {donem})', { tutar: tl(o.renewal.totalKurus), subeler: o.renewal.branches, donem: t(PERIOD_LABEL[o.renewal.period]).toLocaleLowerCase(currentLocale()) })} />
           )}
         </Stack>
         {!o.renewalError && o.nextInvoice && s && !s.cancelAtPeriodEnd && <NextInvoiceCard invoice={o.nextInvoice} />}
         {paid && !s?.paymentMethodLabel && !s?.cancelAtPeriodEnd && (
           <Alert severity="warning" sx={{ mt: 2 }}>
-            Kayıtlı kart yok; abonelik kendiliğinden yenilenemez.{canUpdateCard ? ' Kart ekleyin.' : ''}
+            {t('Kayıtlı kart yok; abonelik kendiliğinden yenilenemez.')}{canUpdateCard ? ' Kart ekleyin.' : ''}
           </Alert>
         )}
         {notice && (
@@ -300,13 +302,13 @@ function StatusCard({ o }: { o: BillingOverview }) {
         {(canUpdateCard || (paid && s?.status === 'PAST_DUE')) && (
           <Stack direction="row" spacing={1} sx={{ mt: 2 }} flexWrap="wrap" useFlexGap>
             {paid && s?.status === 'PAST_DUE' && (
-              <Button variant="contained" disabled={retry.isPending} onClick={() => retry.mutate(undefined, { onSuccess: () => setNotice('Ödeme alındı. Abonelik yenilendi.') })}>
-                Şimdi tekrar dene
+              <Button variant="contained" disabled={retry.isPending} onClick={() => retry.mutate(undefined, { onSuccess: () => setNotice(t('Ödeme alındı. Abonelik yenilendi.')) })}>
+                {t('Şimdi tekrar dene')}
               </Button>
             )}
             {canUpdateCard && (
               <Button variant="outlined" onClick={() => setConfirmCard(true)}>
-                {s?.paymentMethodLabel ? 'Kartı değiştir' : 'Kart ekle'}
+                {s?.paymentMethodLabel ? t('Kartı değiştir') : translate('Kart ekle')}
               </Button>
             )}
           </Stack>
@@ -314,9 +316,9 @@ function StatusCard({ o }: { o: BillingOverview }) {
       </CardContent>
       <ConfirmDialog
         open={confirmCard}
-        title={s?.paymentMethodLabel ? 'Kartı değiştir' : 'Kart ekle'}
-        text={`Ödeme sayfasında yeni kartınızı girin. Kartı doğrulamak için ${check} çekilir ve hemen iade edilir. Sonraki ödemeler bu karttan alınır.${s?.status === 'PAST_DUE' ? ' Bekleyen yenileme ödemesi yeni karttan hemen denenir.' : ''}${o.provider.testMode ? ' Test ödemesi: para çekilmez.' : ''}`}
-        confirmLabel="Devam et"
+        title={s?.paymentMethodLabel ? t('Kartı değiştir') : t('Kart ekle')}
+        text={t('Ödeme sayfasında yeni kartınızı girin. Kartı doğrulamak için {tutar} çekilir ve hemen iade edilir. Sonraki ödemeler bu karttan alınır.', { tutar: check }) + (s?.status === 'PAST_DUE' ? ` ${t('Bekleyen yenileme ödemesi yeni karttan hemen denenir.')}` : '') + (o.provider.testMode ? ` ${t('Test ödemesi: para çekilmez.')}` : '')}
+        confirmLabel={t('Devam et')}
         busy={updateCard.isPending}
         error={updateCard.error}
         onConfirm={() =>
@@ -324,7 +326,7 @@ function StatusCard({ o }: { o: BillingOverview }) {
             onSuccess: (res) => {
               setConfirmCard(false);
               if (res.status === 'REDIRECT' && res.redirectUrl) window.location.assign(res.redirectUrl);
-              else setNotice('Kartınız değişti.');
+              else setNotice(t('Kartınız değişti.'));
             },
           })
         }
@@ -354,7 +356,7 @@ export function QuoteBox({ q }: { q: Quote | undefined }) {
       <Stack spacing={0.5}>
         {q.moduleLines?.length ? (
           <>
-            <Row label={`Temel paket, ${q.branches} şube`} value={`${tl(q.baseMonthlyNetKurus ?? 0)} / ay`} />
+            <Row label={t('Temel paket, {branches} şube', { branches: q.branches })} value={`${tl(q.baseMonthlyNetKurus ?? 0)} / ay`} />
             {q.moduleLines.map((l) => (
               <Row key={l.key} label={`${moduleName(l.key)} (${q.branches} × ${tl(l.perBranchMonthlyKurus)})`} value={`${tl(l.monthlyNetKurus)} / ay`} />
             ))}
@@ -363,27 +365,29 @@ export function QuoteBox({ q }: { q: Quote | undefined }) {
         ) : null}
         {!!q.discountKurus && (
           <>
-            <Row label="İndirim öncesi tutar" value={tl(q.netKurus + q.discountKurus)} />
-            <Row label="İlk ödeme indirimi" value={`−${tl(q.discountKurus)}`} />
-            <Typography variant="caption">Kupon yalnızca ilk ödemede geçerlidir. Yenilemede uygulanmaz. Şubeye özel kuponlarda indirim, ilgili modülün tek şubelik tutarı üzerinden hesaplanır.</Typography>
+            <Row label={t('İndirim öncesi tutar')} value={tl(q.netKurus + q.discountKurus)} />
+            <Row label={t('İlk ödeme indirimi')} value={`−${tl(q.discountKurus)}`} />
+            <Typography variant="caption">{t('Kupon yalnızca ilk ödemede geçerlidir. Yenilemede uygulanmaz. Şubeye özel kuponlarda indirim, ilgili modülün tek şubelik tutarı üzerinden hesaplanır.')}</Typography>
           </>
         )}
-        <Row label={`${q.branches} şube, ${PERIOD_LABEL[q.period].toLocaleLowerCase('tr')}`} value={tl(q.netKurus)} />
-        <Row label={`KDV (%${q.vatPercent})`} value={tl(q.taxKurus)} />
+        <Row label={t('{subeler} şube, {donem}', { subeler: q.branches, donem: t(PERIOD_LABEL[q.period]).toLocaleLowerCase(currentLocale()) })} value={tl(q.netKurus)} />
+        <Row label={t('KDV (%{vatPercent})', { vatPercent: q.vatPercent })} value={tl(q.taxKurus)} />
         <Divider sx={{ my: 0.5 }} />
-        <Row label="Toplam" value={tl(q.totalKurus)} />
+        <Row label={t('Toplam')} value={tl(q.totalKurus)} />
         <Typography variant="caption" color="text.secondary">
-          {q.discountKurus ? 'Kupon öncesi şube başına aylık ortalama' : 'Şube başına aylık ortalama'} {tl(q.perBranchMonthlyKurus)} + KDV{q.moduleLines?.length ? ' (modüller dahil)' : ''}.
-          {q.savingKurus > 0 ? ` Yıllık ödemede ${tl(q.savingKurus)} + KDV daha az ödersiniz.` : ''}
+          {q.discountKurus
+                  ? q.moduleLines?.length ? t('Kupon öncesi şube başına aylık ortalama {tutar} + KDV (modüller dahil).', { tutar: tl(q.perBranchMonthlyKurus) }) : t('Kupon öncesi şube başına aylık ortalama {tutar} + KDV.', { tutar: tl(q.perBranchMonthlyKurus) })
+                  : q.moduleLines?.length ? t('Şube başına aylık ortalama {tutar} + KDV (modüller dahil).', { tutar: tl(q.perBranchMonthlyKurus) }) : t('Şube başına aylık ortalama {tutar} + KDV.', { tutar: tl(q.perBranchMonthlyKurus) })}
+          {q.savingKurus > 0 ? ` ${t('Yıllık ödemede {tutar} + KDV daha az ödersiniz.', { tutar: tl(q.savingKurus) })}` : ''}
         </Typography>
         {!!q.installments?.length && (
-          <Box component="section" aria-label="Taksit seçenekleri" sx={{ pt: 0.5 }}>
-            <Typography variant="body2" fontWeight={600}>Kartla taksit seçenekleri</Typography>
+          <Box component="section" aria-label={t('Taksit seçenekleri')} sx={{ pt: 0.5 }}>
+            <Typography variant="body2" fontWeight={600}>{t('Kartla taksit seçenekleri')}</Typography>
             <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', my: 0.5 }}>
               {q.installments.map((i) => <Chip key={i.count} size="small" variant="outlined" label={`${i.count} × ~${tl(i.perInstallmentKurus)}`} />)}
             </Stack>
             <Typography variant="caption" color="text.secondary">
-              Taksidi ödeme sayfasında kartınıza göre seçersiniz. Tutarlar vade farkı olmadan yaklaşık hesaplanmıştır; vade farkını kartınızın bankası belirler ve ödeme sayfasında gösterilir.
+              {t('Taksidi ödeme sayfasında kartınıza göre seçersiniz. Tutarlar vade farkı olmadan yaklaşık hesaplanmıştır; vade farkını kartınızın bankası belirler ve ödeme sayfasında gösterilir.')}
             </Typography>
           </Box>
         )}
@@ -395,12 +399,12 @@ export function QuoteBox({ q }: { q: Quote | undefined }) {
 function BranchCountField({ value, min, onChange }: { value: number; min: number; onChange(n: number): void }) {
   return (
     <TextField
-      label="Şube sayısı"
+      label={t('Şube sayısı')}
       type="number"
       value={Number.isFinite(value) ? value : ''}
       onChange={(e) => onChange(Math.floor(Number(e.target.value)))}
       inputProps={{ min, step: 1, inputMode: 'numeric' }}
-      helperText={min > 1 ? `Hesapta ${min} etkin şube var; en az ${min} seçin.` : undefined}
+      helperText={min > 1 ? t('Hesapta {min} etkin şube var; en az {min2} seçin.', { min, min2: min }) : undefined}
       sx={{ maxWidth: 220 }}
     />
   );
@@ -408,9 +412,9 @@ function BranchCountField({ value, min, onChange }: { value: number; min: number
 
 function PeriodToggle({ value, onChange, free }: { value: BillingPeriod; free?: number; onChange(p: BillingPeriod): void }) {
   return (
-    <ToggleButtonGroup exclusive value={value} onChange={(_, v) => v && onChange(v)} size="small" aria-label="Ödeme dönemi">
-      <ToggleButton value="MONTHLY">Aylık</ToggleButton>
-      <ToggleButton value="YEARLY">Yıllık{free ? ' (' + free + ' ay bedava)' : ''}</ToggleButton>
+    <ToggleButtonGroup exclusive value={value} onChange={(_, v) => v && onChange(v)} size="small" aria-label={t('Ödeme dönemi')}>
+      <ToggleButton value="MONTHLY">{t('Aylık')}</ToggleButton>
+      <ToggleButton value="YEARLY">{t('Yıllık')}{free ? ' (' + free + ' ay bedava)' : ''}</ToggleButton>
     </ToggleButtonGroup>
   );
 }
@@ -431,10 +435,10 @@ function ModulePicker({
   return (
     <Box>
       <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-        Modüller
+        {t('Modüller')}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        Personel, vardiya, puantaj, izin ve görevler temel pakette. Ek özellikleri işletmenize göre seçin.
+        {t('Personel, vardiya, puantaj, izin ve görevler temel pakette. Ek özellikleri işletmenize göre seçin.')}
       </Typography>
       <FormGroup>
         {list.map((m) => {
@@ -460,13 +464,13 @@ function ModulePicker({
                     {typeof m.monthlyPerBranchKurus === 'number' && (
                       <Typography component="span" color="text.secondary" fontWeight={400}>
                         {' '}
-                        · şube başına {tl(m.monthlyPerBranchKurus)} / ay
+                        · {t('şube başına {tutar} / ay', { tutar: tl(m.monthlyPerBranchKurus) })}
                       </Typography>
                     )}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
                     {m.description}
-                    {closed ? ' Yeni satışlara kapalı.' : !checked && needs.length ? ` ${needs.map((r) => moduleName(r, list)).join(', ')} de eklenir.` : ''}
+                    {closed ? ` ${t('Yeni satışlara kapalı.')}` : !checked && needs.length ? ` ${t('{moduller} de eklenir.', { moduller: needs.map((r) => moduleName(r, list)).join(', ') })}` : ''}
                   </Typography>
                 </Box>
               }
@@ -519,7 +523,7 @@ function SubscribeCard({ o }: { o: BillingOverview }) {
       const result = await api.post<Quote>('/billing/discount-quote', plan);
       if (!(result.discountKurus && result.discountKurus > 0) || !Number.isSafeInteger(result.totalKurus) ||
           result.branches !== branches || result.period !== period) {
-        throw new Error('İndirim doğrulanamadı. Kodu yeniden uygulayın.');
+        throw new Error(t('İndirim doğrulanamadı. Kodu yeniden uygulayın.'));
       }
       return result;
     },
@@ -556,7 +560,7 @@ function SubscribeCard({ o }: { o: BillingOverview }) {
     <Card sx={{ height: '100%' }}>
       <CardContent>
         <Typography variant="h6" component="h2" sx={{ mb: 2 }}>
-          Abone ol
+          {t('Abone ol')}
         </Typography>
         <Stack spacing={2}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }}>
@@ -566,46 +570,52 @@ function SubscribeCard({ o }: { o: BillingOverview }) {
           <ModulePicker list={list} value={selected} onChange={setMods} />
           {!o.subscription && (
             <Stack direction="row" alignItems="flex-start" spacing={1}>
-            <TextField size="small" fullWidth label="Kupon kodu" value={draft} disabled={!!coupon}
+            <TextField size="small" fullWidth label={t('Kupon kodu')} value={draft} disabled={!!coupon}
               onChange={e => setDraft(e.target.value)} inputProps={{ maxLength: 40 }}
               error={!!code && !couponValid}
-              helperText={code && !couponValid ? '4–40 karakter kullanın. İngilizce harf, rakam, kısa çizgi ve alt çizgi kabul edilir.' : code && !coupon ? 'Tutarı görmek için kodu uygulayın veya temizleyin.' : 'İsteğe bağlı, yalnızca ilk ödeme için.'} />
+              helperText={code && !couponValid ? t('4–40 karakter kullanın. İngilizce harf, rakam, kısa çizgi ve alt çizgi kabul edilir.') : code && !coupon ? t('Tutarı görmek için kodu uygulayın veya temizleyin.') : t('İsteğe bağlı, yalnızca ilk ödeme için.')} />
             <Button variant="outlined" disabled={!coupon && !couponValid} onClick={() => {
               if (coupon) { setCoupon(''); setDraft(''); }
               else setCoupon(code);
-            }}>{coupon ? 'Kaldır' : 'Uygula'}</Button>
+            }}>{coupon ? t('Kaldır') : translate('Uygula')}</Button>
             </Stack>
           )}
           {valid && <ErrorAlert error={quote.error} />}
-          {valid && quote.isFetching && <Typography role="status">Tutar hesaplanıyor…</Typography>}
+          {valid && quote.isFetching && <Typography role="status">{t('Tutar hesaplanıyor…')}</Typography>}
           <QuoteBox q={valid && quote.isSuccess && !quote.isFetching ? quote.data : undefined} />
           {o.account.status === 'TRIAL' && list.some((m) => (m.switchedOn ?? m.enabled) && !selected.includes(m.key)) && (
             <Alert severity="warning">
-              Seçmediğiniz modüller ({list.filter((m) => (m.switchedOn ?? m.enabled) && !selected.includes(m.key)).map((m) => m.label).join(', ')}) ücretli dönem
-              başlayınca kilitlenir. Ayarları silinmez; sonradan ekleyebilirsiniz.
+              {t('Seçmediğiniz modüller ({moduller}) ücretli dönem başlayınca kilitlenir. Ayarları silinmez; sonradan ekleyebilirsiniz.', { moduller: list.filter((m) => (m.switchedOn ?? m.enabled) && !selected.includes(m.key)).map((m) => m.label).join(', ') })}
             </Alert>
           )}
           {o.account.status === 'TRIAL' && (
             <Typography variant="body2" color="text.secondary">
-              Şimdi abone olursanız ücretli dönem deneme bitince başlar; kalan deneme günleriniz kaybolmaz.
+              {t('Şimdi abone olursanız ücretli dönem deneme bitince başlar; kalan deneme günleriniz kaybolmaz.')}
             </Typography>
           )}
-          {o.checkoutOpen === false && <Alert severity="warning">Yeni abonelikler geçici olarak kapalı.</Alert>}
-          {!o.profile && <Alert severity="info">Abone olmadan önce aşağıdaki fatura bilgilerini doldurun.</Alert>}
+          {o.checkoutOpen === false && <Alert severity="warning">{t('Yeni abonelikler geçici olarak kapalı.')}</Alert>}
+          {!o.profile && <Alert severity="info">{t('Abone olmadan önce aşağıdaki fatura bilgilerini doldurun.')}</Alert>}
           <Box>
             <Button variant="contained" size="large" disabled={!ready} onClick={() => { checkout.reset(); setConfirm(total ?? null); }}>
-              {o.provider.testMode ? 'Test ödemesiyle abone ol' : 'Abone ol'}
+              {o.provider.testMode ? t('Test ödemesiyle abone ol') : translate('Abone ol')}
             </Button>
           </Box>
         </Stack>
       </CardContent>
       <ConfirmDialog
         open={confirm !== null}
-        title="Aboneliği başlat"
-        text={`${branches} şube, ${PERIOD_LABEL[period].toLocaleLowerCase('tr')} ödeme. Modüller: ${selected.length ? moduleList(selected, list) : 'yok, yalnızca temel paket'}. Toplam ${confirm !== null ? tl(confirm) : ''} (KDV dahil).${coupon ? ' Kupon yalnızca ilk ödemeye uygulanır.' : ''} Dönem sonunda kayıtlı karttan otomatik yenilenir; istediğiniz zaman iptal edebilirsiniz.${o.provider.testMode ? ' Test ödemesi: para çekilmez.' : ''}`}
-        confirmLabel="Öde ve başlat"
+        title={t('Aboneliği başlat')}
+        text={[
+            t('{subeler} şube, {donem} ödeme.', { subeler: branches, donem: t(PERIOD_LABEL[period]).toLocaleLowerCase(currentLocale()) }),
+            t('Modüller: {moduller}.', { moduller: selected.length ? moduleList(selected, list) : t('yok, yalnızca temel paket') }),
+            t('Toplam {tutar} (KDV dahil).', { tutar: confirm !== null ? tl(confirm) : '' }),
+            coupon ? t('Kupon yalnızca ilk ödemeye uygulanır.') : '',
+            t('Dönem sonunda kayıtlı karttan otomatik yenilenir; istediğiniz zaman iptal edebilirsiniz.'),
+            o.provider.testMode ? t('Test ödemesi: para çekilmez.') : '',
+          ].filter(Boolean).join(' ')}
+        confirmLabel={t('Öde ve başlat')}
         busy={!ready || stale}
-        error={stale ? new Error('Tutar değişti. Pencereyi kapatıp yeni tutarı kontrol edin.') : checkout.error}
+        error={stale ? new Error(t('Tutar değişti. Pencereyi kapatıp yeni tutarı kontrol edin.')) : checkout.error}
         onConfirm={pay}
         onClose={() => {
           if (checkout.isPending) return;
@@ -673,10 +683,10 @@ function ManageCard({ o }: { o: BillingOverview }) {
   const changed = preview.variables && preview.variables.selection !== selection;
   const validCap = cap && Number.isSafeInteger(cap.maximumChargeKurus) && cap.maximumChargeKurus >= 0
     && Number.isSafeInteger(cap.subscriptionRevision) && Number.isSafeInteger(cap.marketRevision);
-  const previewError = changed ? new Error('Seçim değişti. Pencereyi kapatıp yeniden kontrol edin.')
-    : preview.error ?? (preview.isSuccess && !validCap ? new Error('Dönem farkı doğrulanamadı.') : null);
-  const limitText = preview.isPending ? 'Dönem farkı hesaplanıyor…'
-    : validCap && !changed ? 'Şimdi çekilecek tutar KDV dahil en fazla ' + tl(cap.maximumChargeKurus) + '.'
+  const previewError = changed ? new Error(t('Seçim değişti. Pencereyi kapatıp yeniden kontrol edin.'))
+    : preview.error ?? (preview.isSuccess && !validCap ? new Error(t('Dönem farkı doğrulanamadı.')) : null);
+  const limitText = preview.isPending ? t('Dönem farkı hesaplanıyor…')
+    : validCap && !changed ? t('Şimdi çekilecek tutar KDV dahil en fazla {tutar}.', { tutar: tl(cap.maximumChargeKurus) })
     : '';
 
   useEffect(() => setPeriod(s.nextPeriod ?? s.period), [s.nextPeriod, s.period]);
@@ -685,7 +695,7 @@ function ManageCard({ o }: { o: BillingOverview }) {
     <Card sx={{ height: '100%' }}>
       <CardContent>
         <Typography variant="h6" component="h2" sx={{ mb: 2 }}>
-          Aboneliği yönet
+          {t('Aboneliği yönet')}
         </Typography>
         {notice && (
           <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice('')}>
@@ -695,27 +705,27 @@ function ManageCard({ o }: { o: BillingOverview }) {
         <ErrorAlert error={changePeriod.error ?? resume.error} />
         {s.cancelAtPeriodEnd ? (
           <Stack spacing={2}>
-            <Typography color="text.secondary">Abonelik {day(s.currentPeriodEnd)} tarihinde sona erecek. Vazgeçerseniz kayıtlı karttan yenilenmeye devam eder.</Typography>
+            <Typography color="text.secondary">{t('Abonelik {tarih} tarihinde sona erecek. Vazgeçerseniz kayıtlı karttan yenilenmeye devam eder.', { tarih: day(s.currentPeriodEnd) })}</Typography>
             <Box>
-              <Button variant="contained" disabled={resume.isPending} onClick={() => resume.mutate(undefined, { onSuccess: () => setNotice('Abonelik devam edecek.') })}>
-                İptalden vazgeç
+              <Button variant="contained" disabled={resume.isPending} onClick={() => resume.mutate(undefined, { onSuccess: () => setNotice(translate('Abonelik devam edecek.')) })}>
+                {t('İptalden vazgeç')}
               </Button>
             </Box>
           </Stack>
         ) : (
           <Stack spacing={2.5}>
             <Stack spacing={1}>
-              <Typography variant="subtitle2">Şube sayısı</Typography>
+              <Typography variant="subtitle2">{t('Şube sayısı')}</Typography>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }}>
                 <BranchCountField value={branches} min={min} onChange={setBranches} />
                 <Button variant="outlined" disabled={changeBranches.isPending || !valid || branches === targetBranches || (increase && (!branchQuote.isSuccess || branchQuote.isFetching))}
                   onClick={() => prepare('branches', branchQuote.data?.marketRevision)} sx={{ mt: { sm: 1 } }}>
-                  Değiştir
+                  {t('Değiştir')}
                 </Button>
               </Stack>
               <Typography variant="caption" color="text.secondary">
-                {increase && branchQuote.data && 'Mevcut modüllerle tam dönem tutarı ' + tl(branchQuote.data.totalKurus) + ' (KDV dahil). '}
-                Artırma hemen geçerli olur; dönemin kalanı için fark kayıtlı karttan çekilir. Azaltma bir sonraki dönemde geçerli olur.
+                {increase && branchQuote.data && `${t('Mevcut modüllerle tam dönem tutarı {tutar} (KDV dahil).', { tutar: tl(branchQuote.data.totalKurus) })} `}
+                {t('Artırma hemen geçerli olur; dönemin kalanı için fark kayıtlı karttan çekilir. Azaltma bir sonraki dönemde geçerli olur.')}
               </Typography>
             </Stack>
             {increase && <ErrorAlert error={branchQuote.error} />}
@@ -725,39 +735,39 @@ function ManageCard({ o }: { o: BillingOverview }) {
                 {modulesChanged && <ErrorAlert error={upgradeQuote.error} />}
                 {modulesChanged && (
                   <Typography variant="body2" color="text.secondary">
-                    {added.length ? `Eklenecek: ${moduleList(added, list)}. Hemen açılır; dönemin kalanı için fark kayıtlı karttan çekilir. ` : ''}
-                    {removed.length ? `Çıkarılacak: ${moduleList(removed, list)}. ${day(s.currentPeriodEnd)} tarihine kadar çalışır, sonra kilitlenir.` : ''}
-                    {upgradeQuote.data ? ` Yenilemeden itibaren dönem tutarı ${tl(upgradeQuote.data.totalKurus)} (KDV dahil).` : ''}
+                    {added.length ? `${t('Eklenecek: {moduleList}. Hemen açılır; dönemin kalanı için fark kayıtlı karttan çekilir.', { moduleList: moduleList(added, list) })} ` : ''}
+                    {removed.length ? t('Çıkarılacak: {moduleList}. {day} tarihine kadar çalışır, sonra kilitlenir.', { moduleList: moduleList(removed, list), day: day(s.currentPeriodEnd) }) : ''}
+                    {upgradeQuote.data ? ` ${t('Yenilemeden itibaren dönem tutarı {tutar} (KDV dahil).', { tutar: tl(upgradeQuote.data.totalKurus) })}` : ''}
                   </Typography>
                 )}
                 <Box>
                   <Button variant="outlined" disabled={!modulesChanged || changeModules.isPending || (!!added.length && (!upgradeQuote.isSuccess || upgradeQuote.isFetching))}
                     onClick={() => prepare('modules', added.length ? upgradeQuote.data?.marketRevision : undefined)}>
-                    Modülleri güncelle
+                    {t('Modülleri güncelle')}
                   </Button>
                 </Box>
               </Stack>
             )}
             <Stack spacing={1}>
-              <Typography variant="subtitle2">Ödeme dönemi</Typography>
+              <Typography variant="subtitle2">{t('Ödeme dönemi')}</Typography>
               <Stack direction="row" spacing={2} alignItems="center">
                 <PeriodToggle value={period} onChange={setPeriod} free={upgradeQuote.data?.yearlyFreeMonths} />
                 <Button
                   variant="outlined"
                   disabled={period === (s.nextPeriod ?? s.period) || changePeriod.isPending}
-                  onClick={() => changePeriod.mutate(period, { onSuccess: () => setNotice(`Ödeme dönemi ${day(s.currentPeriodEnd)} tarihinden itibaren ${PERIOD_LABEL[period].toLocaleLowerCase('tr')} olacak.`) })}
+                  onClick={() => changePeriod.mutate(period, { onSuccess: () => setNotice(t('Ödeme dönemi {tarih} tarihinden itibaren {donem} olacak.', { tarih: day(s.currentPeriodEnd), donem: t(PERIOD_LABEL[period]).toLocaleLowerCase(currentLocale()) })) })}
                 >
-                  Kaydet
+                  {t('Kaydet')}
                 </Button>
               </Stack>
               <Typography variant="caption" color="text.secondary">
-                Dönem değişikliği bir sonraki yenilemede geçerli olur.
+                {t('Dönem değişikliği bir sonraki yenilemede geçerli olur.')}
               </Typography>
             </Stack>
             <Divider />
             <Box>
               <Button color="error" onClick={() => setDialog('cancel')}>
-                Aboneliği iptal et
+                {t('Aboneliği iptal et')}
               </Button>
             </Box>
           </Stack>
@@ -765,20 +775,20 @@ function ManageCard({ o }: { o: BillingOverview }) {
       </CardContent>
       <ConfirmDialog
         open={dialog === 'branches'}
-        title="Şube sayısını değiştir"
+        title={t('Şube sayısını değiştir')}
         text={
           increase
-            ? `Şube sayısı ${s.branchLimit} → ${branches}. ${limitText} Dönemin kalanı için fark kayıtlı karttan hemen çekilir.${o.provider.testMode ? ' Test ödemesi: para çekilmez.' : ''}`
-            : `Şube sayısı ${day(s.currentPeriodEnd)} tarihinden itibaren ${branches} olacak. Bu dönem ${s.branchLimit} şube kullanmaya devam edersiniz.`
+            ? t('Şube sayısı {eski} → {yeni}. {limitText} Dönemin kalanı için fark kayıtlı karttan hemen çekilir.', { eski: s.branchLimit, yeni: branches, limitText }) + (o.provider.testMode ? ` ${t('Test ödemesi: para çekilmez.')}` : '')
+            : t('Şube sayısı {day} tarihinden itibaren {branches} olacak. Bu dönem {branchLimit} şube kullanmaya devam edersiniz.', { day: day(s.currentPeriodEnd), branches, branchLimit: s.branchLimit })
         }
-        confirmLabel={increase ? 'Öde ve artır' : 'Kaydet'}
+        confirmLabel={increase ? t('Öde ve artır') : t('Kaydet')}
         busy={changeBranches.isPending || !!changed || (increase && !validCap)}
         error={previewError ?? changeBranches.error}
         onConfirm={() =>
           changeBranches.mutate(branches, {
             onSuccess: (res) => {
               setDialog(null);
-              setNotice(res.chargedKurus ? `Şube sayısı ${branches} oldu. ${tl(res.chargedKurus)} çekildi.` : 'Şube sayısı güncellendi.');
+              setNotice(res.chargedKurus ? t('Şube sayısı {branches} oldu. {tl} çekildi.', { branches, tl: tl(res.chargedKurus) }) : t('Şube sayısı güncellendi.'));
             },
           })
         }
@@ -786,17 +796,17 @@ function ManageCard({ o }: { o: BillingOverview }) {
       />
       <ConfirmDialog
         open={dialog === 'modules'}
-        title="Modülleri güncelle"
+        title={t('Modülleri güncelle')}
         text={[
           added.length
-            ? `${moduleList(added, list)} hemen açılır. ${limitText} Dönemin kalanı için fark kayıtlı karttan çekilir.${o.provider.testMode ? ' Test ödemesi: para çekilmez.' : ''}`
+            ? t('{moduleList} hemen açılır. {limitText} Dönemin kalanı için fark kayıtlı karttan çekilir.', { moduleList: moduleList(added, list), limitText }) + (o.provider.testMode ? ` ${t('Test ödemesi: para çekilmez.')}` : '')
             : '',
-          removed.length ? `${moduleList(removed, list)} ${day(s.currentPeriodEnd)} tarihine kadar çalışır, sonraki dönemde ücretlendirilmez. Verileri silinmez.` : '',
-          !added.length && !removed.length ? 'Planlanan değişiklik geri alınır; modülleriniz olduğu gibi yenilenir.' : '',
+          removed.length ? t('{moduleList} {day} tarihine kadar çalışır, sonraki dönemde ücretlendirilmez. Verileri silinmez.', { moduleList: moduleList(removed, list), day: day(s.currentPeriodEnd) }) : '',
+          !added.length && !removed.length ? t('Planlanan değişiklik geri alınır; modülleriniz olduğu gibi yenilenir.') : '',
         ]
           .filter(Boolean)
           .join(' ')}
-        confirmLabel={added.length ? 'Öde ve ekle' : 'Kaydet'}
+        confirmLabel={added.length ? t('Öde ve ekle') : t('Kaydet')}
         busy={changeModules.isPending || !!changed || (!!added.length && !validCap)}
         error={previewError ?? changeModules.error}
         onConfirm={() =>
@@ -805,11 +815,11 @@ function ManageCard({ o }: { o: BillingOverview }) {
               setDialog(null);
               setNotice(
                 [
-                  added.length ? `${moduleList(added, list)} açıldı.${res.chargedKurus ? ` ${tl(res.chargedKurus)} çekildi.` : ''}` : '',
-                  removed.length ? `${moduleList(removed, list)} ${day(s.currentPeriodEnd)} sonrasında kapanacak.` : '',
+                  added.length ? res.chargedKurus ? t('{moduleList} açıldı. {tutar} çekildi.', { moduleList: moduleList(added, list), tutar: tl(res.chargedKurus) }) : t('{moduleList} açıldı.', { moduleList: moduleList(added, list) }) : '',
+                  removed.length ? t('{moduleList} {day} sonrasında kapanacak.', { moduleList: moduleList(removed, list), day: day(s.currentPeriodEnd) }) : '',
                 ]
                   .filter(Boolean)
-                  .join(' ') || 'Modüller güncellendi.',
+                  .join(' ') || t('Modüller güncellendi.'),
               );
             },
           })
@@ -819,9 +829,9 @@ function ManageCard({ o }: { o: BillingOverview }) {
       <ConfirmDialog
         open={dialog === 'cancel'}
         danger
-        title="Aboneliği iptal et"
-        text={`Abonelik ${day(s.currentPeriodEnd)} tarihine kadar sürer, sonra yenilenmez ve hesap salt okunur olur. Verileriniz silinmez; yeniden abone olunca devam edersiniz.`}
-        confirmLabel="İptal et"
+        title={t('Aboneliği iptal et')}
+        text={t('Abonelik {day} tarihine kadar sürer, sonra yenilenmez ve hesap salt okunur olur. Verileriniz silinmez; yeniden abone olunca devam edersiniz.', { day: day(s.currentPeriodEnd) })}
+        confirmLabel={t('İptal et')}
         busy={cancel.isPending}
         error={cancel.error}
         onConfirm={() => cancel.mutate(undefined, { onSuccess: () => setDialog(null) })}
@@ -857,18 +867,18 @@ export function isValidTckn(v: string): boolean {
 
 export function validateProfile(f: ProfileForm) {
   const e: Partial<Record<keyof ProfileForm, string>> = {};
-  if (f.name.trim().length < 2) e.name = f.partyType === 'CORPORATE' ? 'Şirket unvanını yazın.' : 'Adınızı ve soyadınızı yazın.';
+  if (f.name.trim().length < 2) e.name = f.partyType === 'CORPORATE' ? t('Şirket unvanını yazın.') : t('Adınızı ve soyadınızı yazın.');
   if (f.partyType === 'CORPORATE') {
-    if (!/^\d{10}$/.test(f.taxId.trim())) e.taxId = 'Vergi kimlik numarası 10 haneli olmalı.';
-    if (f.taxOffice.trim().length < 2) e.taxOffice = 'Vergi dairesini yazın.';
+    if (!/^\d{10}$/.test(f.taxId.trim())) e.taxId = t('Vergi kimlik numarası 10 haneli olmalı.');
+    if (f.taxOffice.trim().length < 2) e.taxOffice = t('Vergi dairesini yazın.');
   } else if (!isValidTckn(f.taxId.trim())) {
-    e.taxId = 'Geçerli bir T.C. kimlik numarası yazın.';
+    e.taxId = t('Geçerli bir T.C. kimlik numarası yazın.');
   }
-  if (f.address.trim().length < 5) e.address = 'Fatura adresini yazın.';
-  if (f.city.trim().length < 2) e.city = 'İli yazın.';
-  if (f.postalCode.trim() && !/^\d{5}$/.test(f.postalCode.trim())) e.postalCode = 'Posta kodu 5 haneli olmalı.';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) e.email = 'Faturanın gideceği e-posta adresini yazın.';
-  if (f.phone.trim() && !/^\+?[0-9 ]{10,20}$/.test(f.phone.trim())) e.phone = 'Telefonu 05xx xxx xx xx biçiminde yazın.';
+  if (f.address.trim().length < 5) e.address = t('Fatura adresini yazın.');
+  if (f.city.trim().length < 2) e.city = t('İli yazın.');
+  if (f.postalCode.trim() && !/^\d{5}$/.test(f.postalCode.trim())) e.postalCode = t('Posta kodu 5 haneli olmalı.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) e.email = t('Faturanın gideceği e-posta adresini yazın.');
+  if (f.phone.trim() && !/^\+?[0-9 ]{10,20}$/.test(f.phone.trim())) e.phone = t('Telefonu 05xx xxx xx xx biçiminde yazın.');
   return e;
 }
 
@@ -927,27 +937,27 @@ function ProfileCard({ profile }: { profile: BillingProfile | null }) {
     <Card>
       <CardContent>
         <Typography variant="h6" component="h2">
-          Fatura bilgileri
+          {t('Fatura bilgileri')}
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Faturalar bu bilgilerle kesilir.
+          {t('Faturalar bu bilgilerle kesilir.')}
         </Typography>
         <form onSubmit={submit} noValidate>
           <ErrorAlert error={save.error} />
           {saved && (
             <Alert severity="success" sx={{ mb: 2 }}>
-              Fatura bilgileri kaydedildi.
+              {t('Fatura bilgileri kaydedildi.')}
             </Alert>
           )}
           <Stack spacing={2}>
-            <RadioGroup row value={f.partyType} onChange={set('partyType')} aria-label="Fatura türü">
-              <FormControlLabel value="CORPORATE" control={<Radio />} label="Şirket" />
-              <FormControlLabel value="INDIVIDUAL" control={<Radio />} label="Şahıs" />
+            <RadioGroup row value={f.partyType} onChange={set('partyType')} aria-label={t('Fatura türü')}>
+              <FormControlLabel value="CORPORATE" control={<Radio />} label={t('Şirket')} />
+              <FormControlLabel value="INDIVIDUAL" control={<Radio />} label={t('Şahıs')} />
             </RadioGroup>
-            <TextField label={corporate ? 'Şirket unvanı' : 'Ad soyad'} value={f.name} onChange={set('name')} error={!!show('name')} helperText={show('name')} />
+            <TextField label={corporate ? t('Şirket unvanı') : t('Ad soyad')} value={f.name} onChange={set('name')} error={!!show('name')} helperText={show('name')} />
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField
-                label={corporate ? 'Vergi kimlik numarası' : 'T.C. kimlik numarası'}
+                label={corporate ? t('Vergi kimlik numarası') : t('T.C. kimlik numarası')}
                 value={f.taxId}
                 onChange={set('taxId')}
                 error={!!show('taxId')}
@@ -955,21 +965,21 @@ function ProfileCard({ profile }: { profile: BillingProfile | null }) {
                 inputProps={{ inputMode: 'numeric', maxLength: corporate ? 10 : 11 }}
                 fullWidth
               />
-              {corporate && <TextField label="Vergi dairesi" value={f.taxOffice} onChange={set('taxOffice')} error={!!show('taxOffice')} helperText={show('taxOffice')} fullWidth />}
+              {corporate && <TextField label={t('Vergi dairesi')} value={f.taxOffice} onChange={set('taxOffice')} error={!!show('taxOffice')} helperText={show('taxOffice')} fullWidth />}
             </Stack>
-            <TextField label="Adres" value={f.address} onChange={set('address')} error={!!show('address')} helperText={show('address')} multiline minRows={2} />
+            <TextField label={t('Adres')} value={f.address} onChange={set('address')} error={!!show('address')} helperText={show('address')} multiline minRows={2} />
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField label="İlçe" value={f.district} onChange={set('district')} fullWidth />
-              <TextField label="İl" value={f.city} onChange={set('city')} error={!!show('city')} helperText={show('city')} fullWidth />
-              <TextField label="Posta kodu" value={f.postalCode} onChange={set('postalCode')} error={!!show('postalCode')} helperText={show('postalCode')} inputProps={{ inputMode: 'numeric', maxLength: 5 }} fullWidth />
+              <TextField label={t('İlçe')} value={f.district} onChange={set('district')} fullWidth />
+              <TextField label={t('İl')} value={f.city} onChange={set('city')} error={!!show('city')} helperText={show('city')} fullWidth />
+              <TextField label={t('Posta kodu')} value={f.postalCode} onChange={set('postalCode')} error={!!show('postalCode')} helperText={show('postalCode')} inputProps={{ inputMode: 'numeric', maxLength: 5 }} fullWidth />
             </Stack>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField label="Fatura e-postası" type="email" value={f.email} onChange={set('email')} error={!!show('email')} helperText={show('email')} fullWidth />
-              <TextField label="Telefon (isteğe bağlı)" type="tel" value={f.phone} onChange={set('phone')} error={!!show('phone')} helperText={show('phone')} fullWidth />
+              <TextField label={t('Fatura e-postası')} type="email" value={f.email} onChange={set('email')} error={!!show('email')} helperText={show('email')} fullWidth />
+              <TextField label={t('Telefon (isteğe bağlı)')} type="tel" value={f.phone} onChange={set('phone')} error={!!show('phone')} helperText={show('phone')} fullWidth />
             </Stack>
             <Box>
               <Button type="submit" variant="contained" disabled={save.isPending}>
-                Kaydet
+                {t('Kaydet')}
               </Button>
             </Box>
           </Stack>
@@ -984,26 +994,26 @@ function PaymentsCard({ payments }: { payments: Payment[] }) {
     <Card>
       <CardContent>
         <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
-          Ödemeler
+          {t('Ödemeler')}
         </Typography>
         {paymentsSummary(payments, new Date()).length > 0 && (
-          <Typography variant="body2" color="text.secondary" aria-label="Ödeme özeti" sx={{ mb: 1.5 }}>
+          <Typography variant="body2" color="text.secondary" aria-label={t('Ödeme özeti')} sx={{ mb: 1.5 }}>
             {paymentsSummary(payments, new Date()).join(' ')}
           </Typography>
         )}
         {payments.length === 0 ? (
-          <Typography color="text.secondary">Henüz ödeme yok.</Typography>
+          <Typography color="text.secondary">{t('Henüz ödeme yok.')}</Typography>
         ) : (
           <Box sx={{ overflowX: 'auto' }}>
-            <Table size="small" aria-label="Ödemeler">
+            <Table size="small" aria-label={t('Ödemeler')}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Tarih</TableCell>
-                  <TableCell>Açıklama</TableCell>
-                  <TableCell>Dönem</TableCell>
-                  <TableCell align="right">Tutar (KDV dahil)</TableCell>
-                  <TableCell>Durum</TableCell>
-                  <TableCell>Fatura</TableCell>
+                  <TableCell>{t('Tarih')}</TableCell>
+                  <TableCell>{t('Açıklama')}</TableCell>
+                  <TableCell>{t('Dönem')}</TableCell>
+                  <TableCell align="right">{t('Tutar (KDV dahil)')}</TableCell>
+                  <TableCell>{t('Durum')}</TableCell>
+                  <TableCell>{t('Fatura')}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -1012,10 +1022,10 @@ function PaymentsCard({ payments }: { payments: Payment[] }) {
                     <TableCell>{day(p.createdAt)}</TableCell>
                     <TableCell>
                       {p.kind === 'CARD_UPDATE'
-                        ? `${KIND_LABEL[p.kind]}${p.refundedAt ? ' (iade edildi)' : ''}`
+                        ? p.refundedAt ? t('{tur} (iade edildi)', { tur: t(KIND_LABEL[p.kind]) }) : t(KIND_LABEL[p.kind])
                         : p.kind === 'AI_CREDITS'
-                        ? `${KIND_LABEL[p.kind]}, ${(p.aiCredits ?? 0).toLocaleString('tr-TR')} kredi`
-                        : `${KIND_LABEL[p.kind]}, ${p.branchCount} şube${p.modules?.length ? ` + ${moduleList(p.modules)}` : ''}`}
+                        ? t('{tur}, {n} kredi', { tur: t(KIND_LABEL[p.kind]), n: fmtNumber(p.aiCredits ?? 0) })
+                        : (t('{tur}, {n} şube', { tur: t(KIND_LABEL[p.kind]), n: p.branchCount }) + (p.modules?.length ? ` + ${moduleList(p.modules)}` : ''))}
                       {p.failureReason && (
                         <Typography variant="caption" color="error" component="div">
                           {p.failureReason}
@@ -1025,7 +1035,7 @@ function PaymentsCard({ payments }: { payments: Payment[] }) {
                     <TableCell>{p.kind === 'CARD_UPDATE' || p.kind === 'AI_CREDITS' ? '–' : `${day(p.periodStart)} – ${day(p.periodEnd)}`}</TableCell>
                     <TableCell align="right">{tl(p.totalKurus)}</TableCell>
                     <TableCell>
-                      <Chip size="small" label={PAYMENT_STATUS[p.status].label} color={PAYMENT_STATUS[p.status].color} />
+                      <Chip size="small" label={t(PAYMENT_STATUS[p.status].label)} color={PAYMENT_STATUS[p.status].color} />
                     </TableCell>
                     <TableCell>{invoiceText(p)}</TableCell>
                   </TableRow>

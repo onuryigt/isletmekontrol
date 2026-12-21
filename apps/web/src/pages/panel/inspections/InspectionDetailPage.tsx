@@ -37,7 +37,7 @@ import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../../compone
 import { NeedFromSourceButton } from '../training/NeedFromSourceButton';
 import { InspectionFill, PhotoThumb } from '../../../components/inspections/InspectionFill';
 import { Meter, SectionCard, StatTile, StatusBadge } from '../../../components/ui';
-import { fmtDate, fmtDateTime } from '../../../lib/format';
+import { fmtDate, fmtDateTime, fmtNumber } from '../../../lib/format';
 import {
   answerText,
   deltaText,
@@ -53,11 +53,12 @@ import {
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { DayField, numCell, ReasonDialog, ResultBadge, todayKey } from './common';
+import { t, t as translate } from '../../../i18n';
 
 function TaskDialog({ inspection, answer, onClose }: { inspection: InspectionDetail; answer: InspectionAnswer; onClose(): void }) {
   const { api, accountId } = useSession();
   const people = useQuery({ queryKey: ['inspection-people', accountId, inspection.id], queryFn: () => api.get<{ id: string; name: string; roleName: string }[]>(`/inspections/${inspection.id}/people`) });
-  const [title, setTitle] = useState(`Düzelt: ${answer.text}`.slice(0, 160));
+  const [title, setTitle] = useState(t('Düzelt: {text}', { text: answer.text }).slice(0, 160));
   const [assigneeId, setAssigneeId] = useState('');
   const [dueDay, setDueDay] = useState('');
   const [urgent, setUrgent] = useState(answer.critical);
@@ -70,35 +71,35 @@ function TaskDialog({ inspection, answer, onClose }: { inspection: InspectionDet
     );
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Düzeltici görev</DialogTitle>
+      <DialogTitle>{t('Düzeltici görev')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
           <Typography variant="body2" color="text.secondary">
-            {answer.sortOrder}. {answer.text} · Yanıt: {answerText(answer)}
-            {answer.note ? ` · Not: ${answer.note}` : ''}
+            {answer.sortOrder}. {answer.text} · {t('Yanıt: {yanit}', { yanit: answerText(answer) })}
+            {answer.note ? ` · ${t('Not: {not}', { not: answer.note })}` : ''}
           </Typography>
-          <TextField size="small" label="Görev başlığı" value={title} onChange={(e) => setTitle(e.target.value)} required fullWidth slotProps={{ htmlInput: { maxLength: 160 } }} />
-          <TextField select size="small" label="Kime" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} fullWidth helperText="Kişi seçilmezse şubedeki ekibe görev olarak açılır.">
-            <MenuItem value="">Şube ekibi</MenuItem>
+          <TextField size="small" label={t('Görev başlığı')} value={title} onChange={(e) => setTitle(e.target.value)} required fullWidth slotProps={{ htmlInput: { maxLength: 160 } }} />
+          <TextField select size="small" label={t('Kime')} value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} fullWidth helperText={t('Kişi seçilmezse şubedeki ekibe görev olarak açılır.')}>
+            <MenuItem value="">{t('Şube ekibi')}</MenuItem>
             {(people.data ?? []).map((p) => (
               <MenuItem key={p.id} value={p.id}>
                 {p.name} · {p.roleName}
               </MenuItem>
             ))}
           </TextField>
-          <DayField label="Son gün" value={dueDay} onChange={setDueDay} min={todayKey()} fullWidth />
+          <DayField label={t('Son gün')} value={dueDay} onChange={setDueDay} min={todayKey()} fullWidth />
           <Typography variant="caption" color="text.secondary">
-            Son gün boş bırakılırsa formda tanımlı görev süresi kullanılır.
+            {t('Son gün boş bırakılırsa formda tanımlı görev süresi kullanılır.')}
           </Typography>
-          <FormControlLabel control={<Switch checked={urgent} onChange={(e) => setUrgent(e.target.checked)} />} label="Acil" />
-          <FormControlLabel control={<Switch checked={photoRequired} onChange={(e) => setPhotoRequired(e.target.checked)} />} label="Tamamlarken fotoğraf istensin" />
+          <FormControlLabel control={<Switch checked={urgent} onChange={(e) => setUrgent(e.target.checked)} />} label={t('Acil')} />
+          <FormControlLabel control={<Switch checked={photoRequired} onChange={(e) => setPhotoRequired(e.target.checked)} />} label={t('Tamamlarken fotoğraf istensin')} />
           <ErrorAlert error={create.error ?? people.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={create.isPending || title.trim().length < 3}>
-          Görevi aç
+          {t('Görevi aç')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -113,12 +114,12 @@ function PlanDialog({ inspection, onClose }: { inspection: InspectionDetail; onC
   const planned = inspection.status === 'PLANNED';
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Planı değiştir</DialogTitle>
+      <DialogTitle>{t('Planı değiştir')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
-          {planned && <DayField label="Denetim günü" value={plannedDay} onChange={setPlannedDay} min={todayKey()} fullWidth />}
-          <TextField select size="small" label="Denetçi" value={auditorId} onChange={(e) => setAuditorId(e.target.value)} fullWidth>
-            <MenuItem value="">Atanmadı</MenuItem>
+          {planned && <DayField label={t('Denetim günü')} value={plannedDay} onChange={setPlannedDay} min={todayKey()} fullWidth />}
+          <TextField select size="small" label={t('Denetçi')} value={auditorId} onChange={(e) => setAuditorId(e.target.value)} fullWidth>
+            <MenuItem value="">{t('Atanmadı')}</MenuItem>
             {(auditors.data ?? []).map((a) => (
               <MenuItem key={a.id} value={a.id}>
                 {a.name} · {a.roleName}
@@ -129,9 +130,9 @@ function PlanDialog({ inspection, onClose }: { inspection: InspectionDetail; onC
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={save.isPending} onClick={() => save.mutate({ ...(planned ? { plannedDay } : {}), auditorId: auditorId || null }, { onSuccess: onClose })}>
-          Kaydet
+          {t('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -147,32 +148,32 @@ function Result({ d, onTask }: { d: InspectionDetail; onTask(a: InspectionAnswer
       <Grid container spacing={2}>
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile
-            label="Puan"
+            label={t('Puan')}
             value={pctText(d.status === 'COMPLETED' ? d.scorePct : d.live.pct)}
             change={deltaText(delta)}
             trend={delta === null ? 'neutral' : delta >= 0 ? 'good' : 'bad'}
-            note={d.previous ? `önceki denetim ${fmtDate(d.previous.plannedDay)}: ${pctText(d.previous.scorePct)}` : `eşik %${d.passPct}`}
+            note={d.previous ? t('önceki denetim {tarih}: {puan}', { tarih: fmtDate(d.previous.plannedDay), puan: pctText(d.previous.scorePct) }) : t('eşik %{oran}', { oran: d.passPct })}
           />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Kazanılan puan" value={`${d.earned.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} / ${d.possible.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`} note={`${d.questionCount} soru`} />
+          <StatTile label={t('Kazanılan puan')} value={`${fmtNumber(d.earned)} / ${fmtNumber(d.possible)}`} note={`${d.questionCount} soru`} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Uygunsuz madde" value={d.failedCount} note={d.criticalFailed ? `${d.criticalFailed} kritik` : 'Kritik yok'} trend={d.criticalFailed ? 'bad' : 'neutral'} />
+          <StatTile label={t('Uygunsuz madde')} value={d.failedCount} note={d.criticalFailed ? `${d.criticalFailed} kritik` : translate('Kritik yok')} trend={d.criticalFailed ? 'bad' : 'neutral'} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Düzeltici görev" value={d.taskCount ? `${d.openTaskCount} açık / ${d.taskCount}` : '–'} note={d.taskCount ? 'Görevler ekranında' : 'Açılmadı'} />
+          <StatTile label={t('Düzeltici görev')} value={d.taskCount ? translate('{openTaskCount} açık / {taskCount}', { openTaskCount: d.openTaskCount, taskCount: d.taskCount }) : '–'} note={d.taskCount ? t('Görevler ekranında') : t('Açılmadı')} />
         </Grid>
       </Grid>
       {d.sections.length > 1 && (
-        <SectionCard title="Bölümler">
+        <SectionCard title={t('Bölümler')}>
           <Stack spacing={1.25}>
             {d.sections.map((s) => (
               <div key={s.name}>
                 <Stack direction="row" justifyContent="space-between">
                   <Typography variant="body2">{s.name}</Typography>
                   <Typography variant="body2" sx={numCell}>
-                    {pctText(s.pct)} · {s.failed} uygunsuz
+                    {pctText(s.pct)} · {t('{n} uygunsuz', { n: s.failed })}
                   </Typography>
                 </Stack>
                 {s.pct !== null && <Meter value={s.pct} max={100} label={`${s.name}: ${pctText(s.pct)}`} height={6} />}
@@ -183,16 +184,16 @@ function Result({ d, onTask }: { d: InspectionDetail; onTask(a: InspectionAnswer
       )}
       {groups.map((g) => (
         <TableContainer key={g.name} component={Card}>
-          <Table size="small" aria-label={`${g.name} yanıtları`}>
+          <Table size="small" aria-label={t('{name} yanıtları', { name: g.name })}>
             <TableHead>
               <TableRow>
                 <TableCell colSpan={2}>
                   <Typography variant="subtitle2">{g.name}</Typography>
                 </TableCell>
-                <TableCell>Yanıt</TableCell>
-                <TableCell align="right">Puan</TableCell>
-                <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>Not ve fotoğraf</TableCell>
-                <TableCell>Düzeltici görev</TableCell>
+                <TableCell>{t('Yanıt')}</TableCell>
+                <TableCell align="right">{t('Puan')}</TableCell>
+                <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{t('Not ve fotoğraf')}</TableCell>
+                <TableCell>{t('Düzeltici görev')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -202,22 +203,22 @@ function Result({ d, onTask }: { d: InspectionDetail; onTask(a: InspectionAnswer
                   <TableCell sx={{ verticalAlign: 'top' }}>
                     {a.text}
                     <Stack direction="row" spacing={0.5} sx={{ mt: 0.5 }} flexWrap="wrap" useFlexGap>
-                      {a.critical && <StatusBadge status="critical" label="Kritik" />}
-                      {a.previousPassed === false && a.passed === false && <StatusBadge status="behind" label="Tekrarlayan" />}
+                      {a.critical && <StatusBadge status="critical" label={t('Kritik')} />}
+                      {a.previousPassed === false && a.passed === false && <StatusBadge status="behind" label={t('Tekrarlayan')} />}
                     </Stack>
                   </TableCell>
                   <TableCell sx={{ verticalAlign: 'top' }}>
                     {a.passed === false ? <StatusBadge status="behind" label={answerText(a)} /> : a.passed === true ? <StatusBadge status="ahead" label={answerText(a)} /> : <Typography variant="body2">{answerText(a)}</Typography>}
                   </TableCell>
                   <TableCell align="right" sx={{ ...numCell, verticalAlign: 'top' }}>
-                    {a.earned === null ? '–' : `${a.earned.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} / ${a.possible}`}
+                    {a.earned === null ? '–' : `${fmtNumber(a.earned)} / ${a.possible}`}
                   </TableCell>
                   <TableCell sx={{ display: { xs: 'none', md: 'table-cell' }, verticalAlign: 'top', maxWidth: 320 }}>
                     {a.note && <Typography variant="body2">{a.note}</Typography>}
                     {a.photos.length > 0 && (
                       <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
                         {a.photos.map((p, i) => (
-                          <PhotoThumb key={p.id} inspectionId={d.id} photoId={p.id} label={`${a.sortOrder}. soru fotoğraf ${i + 1}`} />
+                          <PhotoThumb key={p.id} inspectionId={d.id} photoId={p.id} label={t('{soru}. soru fotoğraf {n}', { soru: a.sortOrder, n: i + 1 })} />
                         ))}
                       </Stack>
                     )}
@@ -226,15 +227,15 @@ function Result({ d, onTask }: { d: InspectionDetail; onTask(a: InspectionAnswer
                   <TableCell sx={{ verticalAlign: 'top' }}>
                     {a.task ? (
                       <Box>
-                        <StatusBadge status={a.task.status === 'DONE' ? 'ahead' : a.task.urgent ? 'critical' : 'info'} label={a.task.status === 'DONE' ? 'Tamamlandı' : a.task.urgent ? 'Açık, acil' : 'Açık'} />
+                        <StatusBadge status={a.task.status === 'DONE' ? 'ahead' : a.task.urgent ? 'critical' : 'info'} label={a.task.status === 'DONE' ? t('Tamamlandı') : a.task.urgent ? t('Açık, acil') : t('Açık')} />
                         <Typography variant="caption" color="text.secondary" display="block">
-                          {a.task.assigneeName ?? 'Şube ekibi'}
+                          {a.task.assigneeName ?? t('Şube ekibi')}
                           {a.task.dueAt ? ` · son ${fmtDateTime(a.task.dueAt)}` : ''}
                         </Typography>
                       </Box>
                     ) : a.passed === false && d.canManage && d.status === 'COMPLETED' ? (
-                      <Button size="small" onClick={() => onTask(a)} aria-label={`${a.sortOrder}. soru için görev aç`}>
-                        Görev aç
+                      <Button size="small" onClick={() => onTask(a)} aria-label={t('{sortOrder}. soru için görev aç', { sortOrder: a.sortOrder })}>
+                        {t('Görev aç')}
                       </Button>
                     ) : (
                       '–'
@@ -270,7 +271,7 @@ export function InspectionDetailPage() {
   return (
     <>
       <Button component={Link} to={INSPECTION_PATHS.list} startIcon={<ArrowBackIcon />} size="small" sx={{ mb: 1 }}>
-        Denetimler
+        {t('Denetimler')}
       </Button>
       <PageHeader
         title={d.formName}
@@ -278,27 +279,27 @@ export function InspectionDetailPage() {
         action={
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap justifyContent="flex-end">
             <Button component={Link} to={`/denetim-raporu/${d.id}`} target="_blank" startIcon={<PrintIcon />} variant="outlined" size="small">
-              Yazdır / PDF
+              {t('Yazdır / PDF')}
             </Button>
-            {d.status === 'COMPLETED' && <NeedFromSourceButton sourceType="INSPECTION" sourceId={d.id} label={`Denetim: ${d.formName} · ${fmtDate(d.plannedDay)}`} />}
+            {d.status === 'COMPLETED' && <NeedFromSourceButton sourceType="INSPECTION" sourceId={d.id} label={t('Denetim: {formName} · {fmtDate}', { formName: d.formName, fmtDate: fmtDate(d.plannedDay) })} />}
             {open && d.canManage && !d.archived && (
               <Button size="small" variant="outlined" onClick={() => setDialog('plan')}>
-                Planı değiştir
+                {t('Planı değiştir')}
               </Button>
             )}
             {d.status === 'COMPLETED' && d.canOversee && !d.archived && (
               <Button size="small" variant="outlined" onClick={() => setDialog('reopen')}>
-                Yeniden aç
+                {t('Yeniden aç')}
               </Button>
             )}
             {open && d.canManage && !d.archived && (
               <Button size="small" color="error" variant="outlined" onClick={() => setDialog('cancel')}>
-                İptal et
+                {t('İptal et')}
               </Button>
             )}
             {!open && (d.status === 'COMPLETED' ? d.canOversee : d.canManage) && (
               <Button size="small" variant="outlined" onClick={() => (d.archived ? archive.mutate(false) : setDialog('archive'))}>
-                {d.archived ? 'Arşivden çıkar' : 'Arşivle'}
+                {d.archived ? t('Arşivden çıkar') : t('Arşivle')}
               </Button>
             )}
           </Stack>
@@ -306,11 +307,11 @@ export function InspectionDetailPage() {
       />
       <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
         <ResultBadge row={d} />
-        {d.archived && <StatusBadge status="locked" label="Arşivde" />}
+        {d.archived && <StatusBadge status="locked" label={t('Arşivde')} />}
         <Typography variant="body2" color="text.secondary">
-          Denetçi: {d.completedByName ?? d.auditorName ?? 'Atanmadı'}
-          {d.completedAt ? ` · tamamlandı ${fmtDateTime(d.completedAt)}` : d.startedAt ? ` · başladı ${fmtDateTime(d.startedAt)}` : ''}
-          {` · geçme eşiği %${d.passPct}`}
+          {t('Denetçi: {kisi}', { kisi: d.completedByName ?? d.auditorName ?? t('Atanmadı') })}
+          {d.completedAt ? ` · ${t('tamamlandı {tarih}', { tarih: fmtDateTime(d.completedAt) })}` : d.startedAt ? ` · ${t('başladı {tarih}', { tarih: fmtDateTime(d.startedAt) })}` : ''}
+          {` · ${t('geçme eşiği %{oran}', { oran: d.passPct })}`}
         </Typography>
       </Stack>
       {done && (
@@ -320,40 +321,40 @@ export function InspectionDetailPage() {
       )}
       {d.cancelReason && d.status === 'CANCELLED' && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          İptal gerekçesi: {d.cancelReason}
+          {t('İptal gerekçesi: {neden}', { neden: d.cancelReason ?? '' })}
         </Alert>
       )}
       {d.summary && d.status === 'COMPLETED' && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          Denetçinin notu: {d.summary}
+          {t('Denetçinin notu: {not}', { not: d.summary ?? '' })}
         </Alert>
       )}
       <ErrorAlert error={archive.error ?? start.error} />
       {fill ? (
         <>
           {d.status === 'PLANNED' && (
-            <Alert severity="info" sx={{ mb: 2 }} action={<Button onClick={() => start.mutate(undefined)}>Başlat</Button>}>
-              Denetim planlandı; ilk yanıtla kendiliğinden başlar.
+            <Alert severity="info" sx={{ mb: 2 }} action={<Button onClick={() => start.mutate(undefined)}>{t('Başlat')}</Button>}>
+              {t('Denetim planlandı; ilk yanıtla kendiliğinden başlar.')}
             </Alert>
           )}
           <InspectionFill
             inspection={d}
             onCompleted={(r) =>
-              setDone(`Denetim tamamlandı: ${pctText(r.scorePct)}, ${r.passed ? 'geçti' : 'kaldı'}.${r.taskId ? ' Uygunsuz maddeler için şube ekibine düzeltici görev açıldı.' : ''}`)
+              setDone((r.passed ? t('Denetim tamamlandı: {puan}, geçti.', { puan: pctText(r.scorePct) }) : t('Denetim tamamlandı: {puan}, kaldı.', { puan: pctText(r.scorePct) })) + (r.taskId ? ` ${t('Uygunsuz maddeler için şube ekibine düzeltici görev açıldı.')}` : ''))
             }
           />
         </>
       ) : open ? (
-        <Alert severity="info">Denetim henüz tamamlanmadı. {d.live.answered} / {d.live.total} soru yanıtlandı; anlık puan {pctText(d.live.pct)}.</Alert>
+        <Alert severity="info">{t('Denetim henüz tamamlanmadı.')}{' '}{t('{yanitlanan} / {toplam} soru yanıtlandı; anlık puan {puan}.', { yanitlanan: d.live.answered, toplam: d.live.total, puan: pctText(d.live.pct) })}</Alert>
       ) : (
         <Result d={d} onTask={setTask} />
       )}
 
       {dialog === 'reopen' && (
         <ReasonDialog
-          title="Denetim yeniden açılsın mı?"
-          text="Sonuç geri alınır ve denetçi yanıtları değiştirebilir. Açılmış düzeltici görevler olduğu gibi kalır. Gerekçe denetim kaydına yazılır."
-          confirmLabel="Yeniden aç"
+          title={t('Denetim yeniden açılsın mı?')}
+          text={t('Sonuç geri alınır ve denetçi yanıtları değiştirebilir. Açılmış düzeltici görevler olduğu gibi kalır. Gerekçe denetim kaydına yazılır.')}
+          confirmLabel={t('Yeniden aç')}
           busy={reopen.isPending}
           error={reopen.error}
           onConfirm={(reason) => reopen.mutate(reason, { onSuccess: () => setDialog(null) })}
@@ -365,9 +366,9 @@ export function InspectionDetailPage() {
       )}
       {dialog === 'cancel' && (
         <ReasonDialog
-          title="Denetim iptal edilsin mi?"
-          text="Denetim silinmez; iptal edildi olarak listede kalır ve puanlara katılmaz."
-          confirmLabel="Denetimi iptal et"
+          title={t('Denetim iptal edilsin mi?')}
+          text={t('Denetim silinmez; iptal edildi olarak listede kalır ve puanlara katılmaz.')}
+          confirmLabel={t('Denetimi iptal et')}
           busy={cancel.isPending}
           error={cancel.error}
           onConfirm={(reason) => cancel.mutate(reason, { onSuccess: () => setDialog(null) })}
@@ -379,9 +380,9 @@ export function InspectionDetailPage() {
       )}
       <ConfirmDialog
         open={dialog === 'archive'}
-        title="Denetim arşivlensin mi?"
-        text="Arşivdeki denetim listelerde, raporlarda ve şube karşılaştırmasında sayılmaz. Arşiv sekmesinden geri alınabilir."
-        confirmLabel="Arşivle"
+        title={t('Denetim arşivlensin mi?')}
+        text={t('Arşivdeki denetim listelerde, raporlarda ve şube karşılaştırmasında sayılmaz. Arşiv sekmesinden geri alınabilir.')}
+        confirmLabel={t('Arşivle')}
         busy={archive.isPending}
         error={archive.error}
         onConfirm={() => archive.mutate(true, { onSuccess: () => setDialog(null) })}

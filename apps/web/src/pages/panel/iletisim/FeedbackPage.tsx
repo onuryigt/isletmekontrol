@@ -33,6 +33,7 @@ import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { fmtDateTime } from '../../../lib/format';
 import { Feedback, FEEDBACK_KEYS, FEEDBACK_KINDS, FEEDBACK_STATUS_COLOR, useFeedback } from '../../../lib/iletisim';
 import { useSession } from '../../../lib/session';
+import { t } from '../../../i18n';
 
 export function FeedbackPage() {
   const [params, setParams] = useSearchParams();
@@ -50,47 +51,47 @@ export function FeedbackPage() {
   return (
     <Box sx={{ maxWidth: 1000 }}>
       <PageHeader
-        title="Öneri ve geri bildirim"
-        subtitle="Ürün ekibine fikrinizi yazın. Ekibin verdiği durum ve not burada görünür; durum değişince bildirim gelir."
+        title={t('Öneri ve geri bildirim')}
+        subtitle={t('Ürün ekibine fikrinizi yazın. Ekibin verdiği durum ve not burada görünür; durum değişince bildirim gelir.')}
         action={
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setParams({ yeni: '1' }, { replace: true })}>
-            Öneri gönder
+            {t('Öneri gönder')}
           </Button>
         }
       />
       {list.data?.seesAll && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-          Hesaptaki herkesin gönderdiklerini görüyorsunuz.
+          {t('Hesaptaki herkesin gönderdiklerini görüyorsunuz.')}
         </Typography>
       )}
       <ResponsiveTable
-        label="Gönderilen öneriler"
+        label={t('Gönderilen öneriler')}
         rows={rows}
         rowKey={(f) => f.id}
         loading={list.isPending}
         error={list.error}
         onRetry={() => list.refetch()}
-        empty="Henüz öneri göndermediniz."
+        empty={t('Henüz öneri göndermediniz.')}
         card={(f) => ({
           title: f.title,
           subtitle: `${f.kindLabel} · ${fmtDateTime(f.createdAt)}`,
           badge: <Chip size="small" color={FEEDBACK_STATUS_COLOR[f.status]} label={f.statusLabel} />,
           fields: [
-            { label: 'Açıklama', value: f.body },
-            f.teamNote ? { label: 'Ekibin notu', value: f.teamNote } : null,
-            list.data?.seesAll ? { label: 'Gönderen', value: f.createdByName } : null,
+            { label: t('Açıklama'), value: f.body },
+            f.teamNote ? { label: t('Ekibin notu'), value: f.teamNote } : null,
+            list.data?.seesAll ? { label: t('Gönderen'), value: f.createdByName } : null,
           ],
         })}
       >
         <Card>
-          <Table size="small" aria-label="Gönderilen öneriler">
+          <Table size="small" aria-label={t('Gönderilen öneriler')}>
             <TableHead>
               <TableRow>
-                <TableCell>Öneri</TableCell>
-                <TableCell>Tür</TableCell>
-                <TableCell>Durum</TableCell>
-                <TableCell>Ekibin notu</TableCell>
-                <TableCell>Tarih</TableCell>
+                <TableCell>{t('Öneri')}</TableCell>
+                <TableCell>{t('Tür')}</TableCell>
+                <TableCell>{t('Durum')}</TableCell>
+                <TableCell>{t('Ekibin notu')}</TableCell>
+                <TableCell>{t('Tarih')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -151,44 +152,44 @@ function NewFeedbackDialog({ fromPage, onClose }: { fromPage: string | null; onC
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
-        <DialogTitle>Öneri gönder</DialogTitle>
+        <DialogTitle>{t('Öneri gönder')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={create.error} />
           <Stack spacing={2} sx={{ pt: 1 }}>
-            <TextField select label="Tür" value={kind} onChange={(e) => setKind(e.target.value)} helperText={FEEDBACK_KINDS.find((k) => k.value === kind)?.hint}>
+            <TextField select label={t('Tür')} value={kind} onChange={(e) => setKind(e.target.value)} helperText={FEEDBACK_KINDS.find((k) => k.value === kind)?.hint}>
               {FEEDBACK_KINDS.map((k) => (
                 <MenuItem key={k.value} value={k.value}>
                   {k.label}
                 </MenuItem>
               ))}
             </TextField>
-            <TextField label="Başlık" value={title} onChange={(e) => setTitle(e.target.value)} error={touched && !titleOk} helperText={touched && !titleOk ? 'Başlık 3 ile 150 karakter arasında olmalı.' : undefined} />
+            <TextField label={t('Başlık')} value={title} onChange={(e) => setTitle(e.target.value)} error={touched && !titleOk} helperText={touched && !titleOk ? t('Başlık 3 ile 150 karakter arasında olmalı.') : undefined} />
             <TextField
-              label="Açıklama"
+              label={t('Açıklama')}
               multiline
               minRows={4}
               value={body}
               onChange={(e) => setBody(e.target.value)}
               error={touched && !bodyOk}
-              helperText={touched && !bodyOk ? 'Birkaç kelimeyle anlatın.' : 'Ne istediğinizi ve neden işinize yarayacağını yazın.'}
+              helperText={touched && !bodyOk ? t('Birkaç kelimeyle anlatın.') : t('Ne istediğinizi ve neden işinize yarayacağını yazın.')}
             />
             <Stack direction="row" spacing={1} alignItems="center">
               <Typography variant="body2" id="memnuniyet">
-                Genel memnuniyetiniz (isteğe bağlı)
+                {t('Genel memnuniyetiniz (isteğe bağlı)')}
               </Typography>
               <Rating value={rating} onChange={(_, v) => setRating(v)} aria-labelledby="memnuniyet" />
             </Stack>
             {fromPage && (
               <Typography variant="body2" color="text.secondary">
-                Gönderildiği sayfa öneriye eklenecek: {fromPage}
+                {t('Gönderildiği sayfa öneriye eklenecek:')}{' '}{fromPage}
               </Typography>
             )}
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Vazgeç</Button>
+          <Button onClick={onClose}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={create.isPending}>
-            Gönder
+            {t('Gönder')}
           </Button>
         </DialogActions>
       </form>

@@ -13,12 +13,13 @@ import { BarChart } from '../../components/charts/BarChart';
 import { ErrorAlert, Loading } from '../../components/common';
 import { SectionCard } from '../../components/ui';
 import { useDs } from '../../design/ds';
-import { fmtChange, fmtDay, fmtMoneyWhole } from '../../lib/format';
+import { fmtChange, fmtDay, fmtMoneyWhole, fmtNumber } from '../../lib/format';
 import { useSession } from '../../lib/session';
+import { dateFormat, t as translate, tx } from '../../i18n';
 
 export type PeriodKey = '7' | '30' | 'month';
 
-const PERIOD_LABEL: Record<PeriodKey, string> = { '7': 'Son 7 gün', '30': 'Son 30 gün', month: 'Bu ay' };
+const PERIOD_LABEL: Record<PeriodKey, string> = { '7': tx('Son 7 gün'), '30': tx('Son 30 gün'), month: tx('Bu ay') };
 
 /** Seçilen güne göre dönem: o gün dahil geriye doğru. "YYYY-AA-GG" ile çalışır, saat dilimine bakmaz. */
 export function periodRange(end: string, key: PeriodKey): { from: string; to: string } {
@@ -31,7 +32,6 @@ export function periodRange(end: string, key: PeriodKey): { from: string; to: st
   return { from: back(Number(key) - 1), to: end };
 }
 
-const SHORT_DAY = new Intl.DateTimeFormat('tr-TR', { day: 'numeric' });
 
 export function PeriodSales({ day, branchId }: { day: string; branchId: string }) {
   const ds = useDs();
@@ -52,31 +52,31 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
 
   return (
     <SectionCard
-      title="Satış eğilimi"
-      subtitle={key === 'month' ? `Ayın başından ${fmtDay(to + 'T12:00:00')} gününe kadar` : `${fmtDay(from + 'T12:00:00')} – ${fmtDay(to + 'T12:00:00')}`}
+      title={translate('Satış eğilimi')}
+      subtitle={key === 'month' ? translate('Ayın başından {gun} gününe kadar', { gun: fmtDay(to + 'T12:00:00') }) : `${fmtDay(from + 'T12:00:00')} – ${fmtDay(to + 'T12:00:00')}`}
       action={
         <Stack direction="row" spacing={1} alignItems="center">
-          <ToggleButtonGroup size="small" exclusive value={key} onChange={(_, v) => v && setKey(v)} aria-label="Dönem">
+          <ToggleButtonGroup size="small" exclusive value={key} onChange={(_, v) => v && setKey(v)} aria-label={translate('Dönem')}>
             {(Object.keys(PERIOD_LABEL) as PeriodKey[]).map((k) => (
               <ToggleButton key={k} value={k} sx={{ px: 1.25, py: 0.25, fontSize: 12.5 }}>
-                {PERIOD_LABEL[k]}
+                {translate(PERIOD_LABEL[k])}
               </ToggleButton>
             ))}
           </ToggleButtonGroup>
           <Button component={RouterLink} to="/panel/satislar" size="small" sx={{ display: { xs: 'none', md: 'inline-flex' } }}>
-            Satış raporu
+            {translate('Satış raporu')}
           </Button>
         </Stack>
       }
     >
       <ErrorAlert error={q.error} />
-      {q.isPending && <Loading label="Satış eğilimi yükleniyor" />}
+      {q.isPending && <Loading label={translate('Satış eğilimi yükleniyor')} />}
       {s && (
         <Grid container spacing={3}>
           <Grid size={{ xs: 12, md: 7 }}>
             <Stack direction="row" spacing={{ xs: 2.5, sm: 4 }} sx={{ mb: 2, flexWrap: 'wrap', rowGap: 1.5 }}>
               <Box>
-                <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>Net ciro</Typography>
+                <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{translate('Net ciro')}</Typography>
                 <Stack direction="row" spacing={1} alignItems="baseline">
                   <Typography sx={(t) => ({ fontFamily: t.typography.h1.fontFamily, fontSize: 26, fontWeight: 600, letterSpacing: '-0.02em' })}>
                     {fmtMoneyWhole(s.totals.net)}
@@ -88,51 +88,51 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
                   )}
                 </Stack>
                 <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>
-                  {s.compare ? `önceki dönem ${fmtMoneyWhole(s.compare.totals.net)}` : ''}
+                  {s.compare ? translate('önceki dönem {tutar}', { tutar: fmtMoneyWhole(s.compare.totals.net) }) : ''}
                 </Typography>
               </Box>
               <Box>
-                <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>Fiş</Typography>
-                <Typography sx={{ fontSize: 18, fontWeight: 600, mt: 0.5 }}>{s.totals.receipts.toLocaleString('tr-TR')}</Typography>
+                <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{translate('Fiş')}</Typography>
+                <Typography sx={{ fontSize: 18, fontWeight: 600, mt: 0.5 }}>{fmtNumber(s.totals.receipts, 3)}</Typography>
               </Box>
               <Box>
-                <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>Ortalama sepet</Typography>
+                <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{translate('Ortalama sepet')}</Typography>
                 <Typography sx={{ fontSize: 18, fontWeight: 600, mt: 0.5 }}>{fmtMoneyWhole(s.totals.avgBasket)}</Typography>
               </Box>
               {s.totals.discount > 0 && (
                 <Box>
-                  <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>İndirim</Typography>
+                  <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{translate('İndirim')}</Typography>
                   <Typography sx={{ fontSize: 18, fontWeight: 600, mt: 0.5 }}>{fmtMoneyWhole(s.totals.discount)}</Typography>
                 </Box>
               )}
             </Stack>
             {s.days.length > 0 ? (
               <BarChart
-                title="Günlere göre net ciro"
+                title={translate('Günlere göre net ciro')}
                 axis={(v) => fmtMoneyWhole(v)}
                 points={s.days.map((d) => {
                   const at = d.day + 'T12:00:00';
-                  return { key: d.day, label: SHORT_DAY.format(new Date(at)), value: d.net, title: fmtDay(at), detail: `${fmtMoneyWhole(d.net)} · ${d.receipts} fiş` };
+                  return { key: d.day, label: dateFormat({ day: 'numeric' }).format(new Date(at)), value: d.net, title: fmtDay(at), detail: translate('{tutar} · {n} fiş', { tutar: fmtMoneyWhole(d.net), n: d.receipts }) };
                 })}
               />
             ) : (
               <Typography variant="body2" color="text.secondary">
-                Bu dönemde satış yok.
+                {translate('Bu dönemde satış yok.')}
               </Typography>
             )}
             {best && best.net > 0 && (
               <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 1 }}>
-                En iyi gün {fmtDay(best.day + 'T12:00:00')}, {fmtMoneyWhole(best.net)}.
-                {s.totals.returnCount > 0 && ` ${s.totals.returnCount} iade, ${fmtMoneyWhole(s.totals.returns)}.`}
-                {s.totals.cancelledCount > 0 && ` ${s.totals.cancelledCount} iptal fiş (${fmtMoneyWhole(s.totals.cancelledTotal)}) ciroya katılmadı.`}
+                {translate('En iyi gün {gun}, {tutar}.', { gun: fmtDay(best.day + 'T12:00:00'), tutar: fmtMoneyWhole(best.net) })}
+                {s.totals.returnCount > 0 && ' ' + translate('{n} iade, {tutar}.', { n: s.totals.returnCount, tutar: fmtMoneyWhole(s.totals.returns) })}
+                {s.totals.cancelledCount > 0 && ' ' + translate('{n} iptal fiş ({tutar}) ciroya katılmadı.', { n: s.totals.cancelledCount, tutar: fmtMoneyWhole(s.totals.cancelledTotal) })}
               </Typography>
             )}
           </Grid>
           <Grid size={{ xs: 12, md: 5 }}>
             {top.length > 0 && (
-              <Box component="section" aria-label="En çok satanlar">
+              <Box component="section" aria-label={translate('En çok satanlar')}>
                 <Typography component="h3" sx={{ fontSize: 13, fontWeight: 600, mb: 1 }}>
-                  En çok satanlar
+                  {translate('En çok satanlar')}
                 </Typography>
                 <Box component="ol" sx={{ listStyle: 'none', m: 0, p: 0 }}>
                   {top.map((x, i) => (
@@ -147,7 +147,7 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
                         <Box sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                           {fmtMoneyWhole(x.revenue)}
                           <Box component="span" sx={{ color: 'text.secondary', ml: 0.75, fontSize: 12 }}>
-                            {x.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} adet
+                            {translate('{n} adet', { n: fmtNumber(x.quantity, 1) })}
                           </Box>
                         </Box>
                       </Stack>
@@ -159,15 +159,15 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
                 </Box>
                 {productTotal > 0 && s.totals.gross > 0 && (
                   <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.75 }}>
-                    İlk {top.length} ürün satışların %{Math.min(100, Math.round((top.reduce((a, x) => a + x.revenue, 0) / s.totals.gross) * 100))}'i.
+                    {translate('İlk {n} ürün satışların %{oran}\'i.', { n: top.length, oran: Math.min(100, Math.round((top.reduce((a, x) => a + x.revenue, 0) / s.totals.gross) * 100)) })}
                   </Typography>
                 )}
               </Box>
             )}
             {payments.length > 0 && (
-              <Box component="section" aria-label="Ödeme dağılımı" sx={{ mt: top.length ? 2.5 : 0 }}>
+              <Box component="section" aria-label={translate('Ödeme dağılımı')} sx={{ mt: top.length ? 2.5 : 0 }}>
                 <Typography component="h3" sx={{ fontSize: 13, fontWeight: 600, mb: 1 }}>
-                  Ödeme dağılımı
+                  {translate('Ödeme dağılımı')}
                 </Typography>
                 <Stack direction="row" sx={{ height: 10, borderRadius: 999, overflow: 'hidden', gap: '2px' }} aria-hidden>
                   {payments.map((x, i) => (

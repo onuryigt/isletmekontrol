@@ -55,6 +55,7 @@ import {
 } from '../../../lib/inspections';
 import { useAccountMutation } from '../../../lib/queries';
 import { Filters, InspectionTabs, numCell, SearchField, SortCell, sortRows, useSort, useUrlParam } from './common';
+import { t as translate } from '../../../i18n';
 
 // ---------------------------------------------------------------------------
 // Bölümler
@@ -69,27 +70,27 @@ function SectionDialog({ section, onClose }: { section: Section | null; onClose(
   const valid = name.trim().length >= 1 && name.trim().length <= 60;
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{section ? 'Bölümü yeniden adlandır' : 'Yeni bölüm'}</DialogTitle>
+      <DialogTitle>{section ? translate('Bölümü yeniden adlandır') : translate('Yeni bölüm')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
           <TextField
             size="small"
-            label="Bölüm adı"
+            label={translate('Bölüm adı')}
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
             fullWidth
             autoFocus
-            helperText="Örneğin Mutfak hijyeni, Servis, Kasa, Depo."
+            helperText={translate('Örneğin Mutfak hijyeni, Servis, Kasa, Depo.')}
             slotProps={{ htmlInput: { maxLength: 60 } }}
           />
           <ErrorAlert error={save.error} />
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={!valid || save.isPending} onClick={() => save.mutate(name.trim(), { onSuccess: onClose })}>
-          Kaydet
+          {translate('Kaydet')}
         </Button>
       </DialogActions>
     </Dialog>
@@ -113,17 +114,17 @@ function SectionsCard({ sections, canEdit, unsectioned, selected, onSelect }: { 
   return (
     <Card sx={{ p: 2, height: '100%' }}>
       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-        <Typography variant="subtitle2">Bölümler</Typography>
+        <Typography variant="subtitle2">{translate('Bölümler')}</Typography>
         {canEdit && (
           <Button size="small" startIcon={<AddIcon />} onClick={() => setEdit('new')}>
-            Bölüm
+            {translate('Bölüm')}
           </Button>
         )}
       </Stack>
-      <Stack spacing={0.5} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="Bölümler">
+      <Stack spacing={0.5} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label={translate('Bölümler')}>
         <Box component="li">
           <Button fullWidth size="small" variant={selected === '' ? 'contained' : 'text'} onClick={() => onSelect('')} sx={{ justifyContent: 'space-between' }}>
-            <span>Tüm sorular</span>
+            <span>{translate('Tüm sorular')}</span>
           </Button>
         </Box>
         {active.map((s, i) => (
@@ -138,10 +139,10 @@ function SectionsCard({ sections, canEdit, unsectioned, selected, onSelect }: { 
             </Button>
             {canEdit && (
               <>
-                <IconButton size="small" aria-label={`${s.name} yukarı`} disabled={i === 0 || reorder.isPending} onClick={() => move(i, -1)}>
+                <IconButton size="small" aria-label={translate('{name} yukarı', { name: s.name })} disabled={i === 0 || reorder.isPending} onClick={() => move(i, -1)}>
                   <ArrowUpIcon fontSize="inherit" />
                 </IconButton>
-                <IconButton size="small" aria-label={`${s.name} aşağı`} disabled={i === active.length - 1 || reorder.isPending} onClick={() => move(i, 1)}>
+                <IconButton size="small" aria-label={translate('{name} aşağı', { name: s.name })} disabled={i === active.length - 1 || reorder.isPending} onClick={() => move(i, 1)}>
                   <ArrowDownIcon fontSize="inherit" />
                 </IconButton>
               </>
@@ -151,7 +152,7 @@ function SectionsCard({ sections, canEdit, unsectioned, selected, onSelect }: { 
         {unsectioned > 0 && (
           <Box component="li">
             <Button fullWidth size="small" variant={selected === 'none' ? 'contained' : 'text'} onClick={() => onSelect('none')} sx={{ justifyContent: 'space-between' }}>
-              <span>Bölümsüz</span>
+              <span>{translate('Bölümsüz')}</span>
               <Box component="span" sx={numCell}>
                 {unsectioned}
               </Box>
@@ -162,26 +163,26 @@ function SectionsCard({ sections, canEdit, unsectioned, selected, onSelect }: { 
       {canEdit && selected && selected !== 'none' && active.some((s) => s.id === selected) && (
         <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
           <Button size="small" variant="outlined" onClick={() => setEdit(active.find((s) => s.id === selected) ?? null)}>
-            Yeniden adlandır
+            {translate('Yeniden adlandır')}
           </Button>
           <Button size="small" variant="outlined" onClick={() => setArchiving(active.find((s) => s.id === selected) ?? null)}>
-            Arşivle
+            {translate('Arşivle')}
           </Button>
         </Stack>
       )}
       {archived.length > 0 && (
         <Box sx={{ mt: 2 }}>
           <Typography variant="caption" color="text.secondary">
-            Arşivdeki bölümler
+            {translate('Arşivdeki bölümler')}
           </Typography>
           <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
             {archived.map((s) => (
               <Chip
                 key={s.id}
                 size="small"
-                label={canEdit ? `${s.name} · geri al` : s.name}
+                label={canEdit ? translate('{name} · geri al', { name: s.name }) : s.name}
                 variant="outlined"
-                aria-label={canEdit ? `${s.name} bölümünü arşivden çıkar` : s.name}
+                aria-label={canEdit ? translate('{name} bölümünü arşivden çıkar', { name: s.name }) : s.name}
                 onClick={canEdit ? () => archive.mutate({ id: s.id, archived: false }) : undefined}
               />
             ))}
@@ -192,9 +193,9 @@ function SectionsCard({ sections, canEdit, unsectioned, selected, onSelect }: { 
       {edit && <SectionDialog section={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
       <ConfirmDialog
         open={!!archiving}
-        title="Bölüm arşivlensin mi?"
-        text={`"${archiving?.name ?? ''}" bölümü listelerden kalkar. Bölümde etkin soru varsa önce soruları başka bölüme taşıyın ya da arşivleyin.`}
-        confirmLabel="Arşivle"
+        title={translate('Bölüm arşivlensin mi?')}
+        text={translate('"{bolum}" bölümü listelerden kalkar. Bölümde etkin soru varsa önce soruları başka bölüme taşıyın ya da arşivleyin.', { bolum: archiving?.name ?? '' })}
+        confirmLabel={translate('Arşivle')}
         busy={archive.isPending}
         error={archive.error}
         onConfirm={() =>
@@ -266,18 +267,18 @@ function draftOf(q: Question | null, sectionId: string): Draft {
 export function questionErrors(d: Draft): Partial<Record<keyof Draft, string>> {
   const e: Partial<Record<keyof Draft, string>> = {};
   const text = d.text.trim();
-  if (text.length < 3) e.text = 'Soru en az 3 karakter olmalı.';
-  else if (text.length > 300) e.text = 'Soru en fazla 300 karakter olabilir.';
+  if (text.length < 3) e.text = translate('Soru en az 3 karakter olmalı.');
+  else if (text.length > 300) e.text = translate('Soru en fazla 300 karakter olabilir.');
   const w = Number(d.weight);
-  if (!Number.isInteger(w) || w < 1 || w > 100) e.weight = 'Ağırlık 1 ile 100 arasında tam sayı olmalı.';
+  if (!Number.isInteger(w) || w < 1 || w > 100) e.weight = translate('Ağırlık 1 ile 100 arasında tam sayı olmalı.');
   if (d.answerType === 'NUMBER') {
     const min = parseNum(d.numberMin);
     const max = parseNum(d.numberMax);
-    if (min === 'bad') e.numberMin = 'Geçerli bir sayı girin.';
-    if (max === 'bad') e.numberMax = 'Geçerli bir sayı girin.';
-    if (typeof min === 'number' && typeof max === 'number' && min > max) e.numberMax = 'Üst sınır alt sınırdan küçük olamaz.';
+    if (min === 'bad') e.numberMin = translate('Geçerli bir sayı girin.');
+    if (max === 'bad') e.numberMax = translate('Geçerli bir sayı girin.');
+    if (typeof min === 'number' && typeof max === 'number' && min > max) e.numberMax = translate('Üst sınır alt sınırdan küçük olamaz.');
   }
-  if (d.answerType === 'TEXT' && d.critical) e.critical = 'Puansız soru kritik olamaz.';
+  if (d.answerType === 'TEXT' && d.critical) e.critical = translate('Puansız soru kritik olamaz.');
   return e;
 }
 
@@ -317,17 +318,17 @@ function QuestionDrawer({ meta, question, sections, defaultSection, onClose }: {
   const typeHelp = meta.answerTypes.find((t) => t.key === d.answerType)?.help;
   return (
     <Drawer anchor="right" open onClose={onClose} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 460 } } } }}>
-      <Box component="form" noValidate sx={{ p: 2.5 }} aria-label={question ? 'Soruyu düzenle' : 'Yeni soru'} onSubmit={(e) => (e.preventDefault(), submit())}>
+      <Box component="form" noValidate sx={{ p: 2.5 }} aria-label={question ? translate('Soruyu düzenle') : translate('Yeni soru')} onSubmit={(e) => (e.preventDefault(), submit())}>
         <Typography variant="h6" sx={{ mb: 2 }}>
-          {question ? 'Soruyu düzenle' : 'Yeni soru'}
+          {question ? translate('Soruyu düzenle') : translate('Yeni soru')}
         </Typography>
         <Stack spacing={2}>
           {question && question.answeredCount > 0 && (
-            <Alert severity="info">Bu soru {question.answeredCount} denetimde yanıtlandı. Değişiklik yalnız bundan sonra açılan denetimlere yansır.</Alert>
+            <Alert severity="info">{translate('Bu soru {n} denetimde yanıtlandı. Değişiklik yalnız bundan sonra açılan denetimlere yansır.', { n: question.answeredCount })}</Alert>
           )}
           <TextField
             size="small"
-            label="Soru"
+            label={translate('Soru')}
             value={d.text}
             onChange={(e) => set('text', e.target.value)}
             required
@@ -341,17 +342,17 @@ function QuestionDrawer({ meta, question, sections, defaultSection, onClose }: {
           />
           <TextField
             size="small"
-            label="Denetçiye açıklama"
+            label={translate('Denetçiye açıklama')}
             value={d.guidance}
             onChange={(e) => set('guidance', e.target.value)}
             fullWidth
             multiline
             minRows={2}
-            helperText="Neye bakılacağı, uygun sayılma ölçütü."
+            helperText={translate('Neye bakılacağı, uygun sayılma ölçütü.')}
             slotProps={{ htmlInput: { maxLength: 500 } }}
           />
-          <TextField select size="small" label="Bölüm" value={d.sectionId} onChange={(e) => set('sectionId', e.target.value)} fullWidth>
-            <MenuItem value="">Bölümsüz</MenuItem>
+          <TextField select size="small" label={translate('Bölüm')} value={d.sectionId} onChange={(e) => set('sectionId', e.target.value)} fullWidth>
+            <MenuItem value="">{translate('Bölümsüz')}</MenuItem>
             {sections
               .filter((s) => !s.archived)
               .map((s) => (
@@ -360,7 +361,7 @@ function QuestionDrawer({ meta, question, sections, defaultSection, onClose }: {
                 </MenuItem>
               ))}
           </TextField>
-          <TextField select size="small" label="Yanıt tipi" value={d.answerType} onChange={(e) => set('answerType', e.target.value as AnswerType)} fullWidth helperText={typeHelp}>
+          <TextField select size="small" label={translate('Yanıt tipi')} value={d.answerType} onChange={(e) => set('answerType', e.target.value as AnswerType)} fullWidth helperText={typeHelp}>
             {meta.answerTypes.map((t) => (
               <MenuItem key={t.key} value={t.key}>
                 {t.label}
@@ -370,52 +371,52 @@ function QuestionDrawer({ meta, question, sections, defaultSection, onClose }: {
           {d.answerType === 'NUMBER' && (
             <Grid container spacing={1.5}>
               <Grid size={4}>
-                <TextField size="small" label="En az" value={d.numberMin} onChange={(e) => set('numberMin', e.target.value)} fullWidth error={!!show('numberMin')} helperText={show('numberMin')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+                <TextField size="small" label={translate('En az')} value={d.numberMin} onChange={(e) => set('numberMin', e.target.value)} fullWidth error={!!show('numberMin')} helperText={show('numberMin')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
               </Grid>
               <Grid size={4}>
-                <TextField size="small" label="En çok" value={d.numberMax} onChange={(e) => set('numberMax', e.target.value)} fullWidth error={!!show('numberMax')} helperText={show('numberMax')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
+                <TextField size="small" label={translate('En çok')} value={d.numberMax} onChange={(e) => set('numberMax', e.target.value)} fullWidth error={!!show('numberMax')} helperText={show('numberMax')} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
               </Grid>
               <Grid size={4}>
-                <TextField size="small" label="Birim" value={d.numberUnit} onChange={(e) => set('numberUnit', e.target.value)} fullWidth placeholder="°C" slotProps={{ htmlInput: { maxLength: 12 } }} />
+                <TextField size="small" label={translate('Birim')} value={d.numberUnit} onChange={(e) => set('numberUnit', e.target.value)} fullWidth placeholder="°C" slotProps={{ htmlInput: { maxLength: 12 } }} />
               </Grid>
               <Grid size={12}>
                 <Typography variant="caption" color="text.secondary">
-                  Aralık verilirse değer aralıktaysa uygun sayılır ve puanlanır. Aralık yoksa yalnız kayıt tutulur.
+                  {translate('Aralık verilirse değer aralıktaysa uygun sayılır ve puanlanır. Aralık yoksa yalnız kayıt tutulur.')}
                 </Typography>
               </Grid>
             </Grid>
           )}
           <TextField
             size="small"
-            label="Ağırlık"
+            label={translate('Ağırlık')}
             type="number"
             value={d.weight}
             onChange={(e) => set('weight', e.target.value)}
             fullWidth
             disabled={d.answerType === 'TEXT'}
             error={!!show('weight')}
-            helperText={show('weight') ?? 'Puandaki payı. 1 ile 100 arası; önemli sorulara daha yüksek ağırlık verin.'}
+            helperText={show('weight') ?? translate('Puandaki payı. 1 ile 100 arası; önemli sorulara daha yüksek ağırlık verin.')}
             slotProps={{ htmlInput: { min: 1, max: 100, step: 1 } }}
           />
           <FormControlLabel
             control={<Checkbox checked={d.critical} onChange={(e) => set('critical', e.target.checked)} disabled={d.answerType === 'TEXT'} />}
-            label="Kritik soru: uygunsuzsa denetim puandan bağımsız olarak kalır"
+            label={translate('Kritik soru: uygunsuzsa denetim puandan bağımsız olarak kalır')}
           />
           {show('critical') && <Alert severity="error">{show('critical')}</Alert>}
-          <TextField select size="small" label="Fotoğraf" value={d.photoRule} onChange={(e) => set('photoRule', e.target.value as PhotoRule)} fullWidth>
+          <TextField select size="small" label={translate('Fotoğraf')} value={d.photoRule} onChange={(e) => set('photoRule', e.target.value as PhotoRule)} fullWidth>
             {meta.photoRules.map((r) => (
               <MenuItem key={r.key} value={r.key}>
                 {r.label}
               </MenuItem>
             ))}
           </TextField>
-          <FormControlLabel control={<Checkbox checked={d.noteOnFail} onChange={(e) => set('noteOnFail', e.target.checked)} />} label="Uygunsuzsa not zorunlu" />
-          <FormControlLabel control={<Checkbox checked={d.allowNa} onChange={(e) => set('allowNa', e.target.checked)} />} label="Uygulanmaz seçilebilir (puana katılmaz)" />
+          <FormControlLabel control={<Checkbox checked={d.noteOnFail} onChange={(e) => set('noteOnFail', e.target.checked)} />} label={translate('Uygunsuzsa not zorunlu')} />
+          <FormControlLabel control={<Checkbox checked={d.allowNa} onChange={(e) => set('allowNa', e.target.checked)} />} label={translate('Uygulanmaz seçilebilir (puana katılmaz)')} />
           <ErrorAlert error={save.error} />
           <Stack direction="row" spacing={1} justifyContent="flex-end">
-            <Button onClick={onClose}>Vazgeç</Button>
+            <Button onClick={onClose}>{translate('Vazgeç')}</Button>
             <Button type="submit" variant="contained" disabled={save.isPending || (touched && !valid)}>
-              Kaydet
+              {translate('Kaydet')}
             </Button>
           </Stack>
         </Stack>
@@ -434,27 +435,27 @@ function BulkDialog({ sections, defaultSection, onClose }: { sections: Section[]
   const bulk = useAccountMutation((api, body: Record<string, unknown>) => api.post<{ created: number; skipped: number }>('/inspections/questions/bulk', body), INSPECTION_INVALIDATE);
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Toplu soru ekle</DialogTitle>
+      <DialogTitle>{translate('Toplu soru ekle')}</DialogTitle>
       <DialogContent>
         {result ? (
           <Alert severity="success" sx={{ mt: 0.5 }}>
-            {result.created} soru eklendi.{result.skipped ? ` ${result.skipped} satır bankada zaten olduğu için atlandı.` : ''} Yanıt tipi Evet / Hayır; gerekirse soruyu açıp değiştirin.
+            {translate('{n} soru eklendi.', { n: result.created })}{result.skipped ? ` ${translate('{n} satır bankada zaten olduğu için atlandı.', { n: result.skipped })}` : ''}{' '}{translate('Yanıt tipi Evet / Hayır; gerekirse soruyu açıp değiştirin.')}
           </Alert>
         ) : (
           <Stack spacing={2} sx={{ mt: 0.5 }}>
             <TextField
-              label="Sorular"
+              label={translate('Sorular')}
               value={text}
               onChange={(e) => setText(e.target.value)}
               fullWidth
               multiline
               minRows={8}
               autoFocus
-              helperText={`Her satıra bir soru yazın. Baştaki madde işaretleri ve numaralar atılır. ${lines} soru.`}
+              helperText={translate('Her satıra bir soru yazın. Baştaki madde işaretleri ve numaralar atılır. {lines} soru.', { lines })}
             />
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-              <TextField select size="small" label="Bölüm" value={sectionId} onChange={(e) => setSectionId(e.target.value)} fullWidth>
-                <MenuItem value="">Bölümsüz</MenuItem>
+              <TextField select size="small" label={translate('Bölüm')} value={sectionId} onChange={(e) => setSectionId(e.target.value)} fullWidth>
+                <MenuItem value="">{translate('Bölümsüz')}</MenuItem>
                 {sections
                   .filter((s) => !s.archived)
                   .map((s) => (
@@ -463,21 +464,21 @@ function BulkDialog({ sections, defaultSection, onClose }: { sections: Section[]
                     </MenuItem>
                   ))}
               </TextField>
-              <TextField size="small" type="number" label="Ağırlık" value={weight} onChange={(e) => setWeight(e.target.value)} sx={{ width: { sm: 140 } }} error={!Number.isInteger(w) || w < 1 || w > 100} />
+              <TextField size="small" type="number" label={translate('Ağırlık')} value={weight} onChange={(e) => setWeight(e.target.value)} sx={{ width: { sm: 140 } }} error={!Number.isInteger(w) || w < 1 || w > 100} />
             </Stack>
             <ErrorAlert error={bulk.error} />
           </Stack>
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{result ? 'Kapat' : 'Vazgeç'}</Button>
+        <Button onClick={onClose}>{result ? translate('Kapat') : translate('Vazgeç')}</Button>
         {!result && (
           <Button
             variant="contained"
             disabled={bulk.isPending || lines === 0 || !Number.isInteger(w) || w < 1 || w > 100}
             onClick={() => bulk.mutate({ text, sectionId: sectionId || null, weight: w }, { onSuccess: (r) => setResult(r) })}
           >
-            {lines} soruyu ekle
+            {translate('{n} soruyu ekle', { n: lines })}
           </Button>
         )}
       </DialogActions>
@@ -563,39 +564,39 @@ export function QuestionBankPage() {
   return (
     <>
       <PageHeader
-        title="Soru bankası"
-        subtitle="Denetim formlarında kullanılan sorular. Ağırlık puandaki payı, kritik soru ise tek başına denetimi kaldırır."
+        title={translate('Soru bankası')}
+        subtitle={translate('Denetim formlarında kullanılan sorular. Ağırlık puandaki payı, kritik soru ise tek başına denetimi kaldırır.')}
         action={
           canEdit ? (
             <Stack direction="row" spacing={1}>
               <Button variant="outlined" onClick={() => setBulk(true)}>
-                Toplu ekle
+                {translate('Toplu ekle')}
               </Button>
               <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEdit('new')}>
-                Yeni soru
+                {translate('Yeni soru')}
               </Button>
             </Stack>
           ) : undefined
         }
       />
       <InspectionTabs meta={m} />
-      {!canEdit && <Alert severity="info" sx={{ mb: 2 }}>Soru bankasını yalnız işletme ya da hesap genelinde denetim yöneten kişiler değiştirebilir.</Alert>}
+      {!canEdit && <Alert severity="info" sx={{ mb: 2 }}>{translate('Soru bankasını yalnız işletme ya da hesap genelinde denetim yöneten kişiler değiştirebilir.')}</Alert>}
       {t && (
         <Grid container spacing={2} sx={{ mb: 2 }}>
           <Grid size={{ xs: 6, md: 2.4 }}>
-            <StatTile label="Etkin soru" value={t.count} note={`${t.archived} arşivde`} />
+            <StatTile label={translate('Etkin soru')} value={t.count} note={translate('{archived} arşivde', { archived: t.archived })} />
           </Grid>
           <Grid size={{ xs: 6, md: 2.4 }}>
-            <StatTile label="Kritik soru" value={t.critical} />
+            <StatTile label={translate('Kritik soru')} value={t.critical} />
           </Grid>
           <Grid size={{ xs: 6, md: 2.4 }}>
-            <StatTile label="Toplam ağırlık" value={t.weight} note="Puanlanan sorular" />
+            <StatTile label={translate('Toplam ağırlık')} value={t.weight} note={translate('Puanlanan sorular')} />
           </Grid>
           <Grid size={{ xs: 6, md: 2.4 }}>
-            <StatTile label="Fotoğraflı soru" value={t.photo} />
+            <StatTile label={translate('Fotoğraflı soru')} value={t.photo} />
           </Grid>
           <Grid size={{ xs: 12, md: 2.4 }}>
-            <StatTile label="Hiçbir formda yok" value={t.unused} trend={t.unused ? 'bad' : 'neutral'} />
+            <StatTile label={translate('Hiçbir formda yok')} value={t.unused} trend={t.unused ? 'bad' : 'neutral'} />
           </Grid>
         </Grid>
       )}
@@ -605,24 +606,24 @@ export function QuestionBankPage() {
         </Grid>
         <Grid size={{ xs: 12, md: 9 }}>
           <Tabs data-tour="i-soru-durum" value={archivedTab ? 'arsiv' : ''} onChange={(_, v: string) => setTab(v)} sx={{ mb: 1 }}>
-            <Tab value="" label="Etkin" />
-            <Tab value="arsiv" label="Arşiv" />
+            <Tab value="" label={translate('Etkin')} />
+            <Tab value="arsiv" label={translate('Arşiv')} />
           </Tabs>
           <Filters>
-            <SearchField value={q} onChange={setQ} placeholder="Soru ara" />
-            <TextField select size="small" label="Yanıt tipi" value={type} onChange={(e) => setType(e.target.value)} sx={{ minWidth: 150 }}>
-              <MenuItem value="">Tümü</MenuItem>
+            <SearchField value={q} onChange={setQ} placeholder={translate('Soru ara')} />
+            <TextField select size="small" label={translate('Yanıt tipi')} value={type} onChange={(e) => setType(e.target.value)} sx={{ minWidth: 150 }}>
+              <MenuItem value="">{translate('Tümü')}</MenuItem>
               {m.answerTypes.map((x) => (
                 <MenuItem key={x.key} value={x.key}>
                   {x.label}
                 </MenuItem>
               ))}
             </TextField>
-            <TextField select size="small" label="Özellik" value={flag} onChange={(e) => setFlag(e.target.value)} sx={{ minWidth: 170 }}>
-              <MenuItem value="">Tümü</MenuItem>
-              <MenuItem value="kritik">Kritik</MenuItem>
-              <MenuItem value="fotograf">Fotoğraf isteyen</MenuItem>
-              <MenuItem value="kullanilmiyor">Hiçbir formda yok</MenuItem>
+            <TextField select size="small" label={translate('Özellik')} value={flag} onChange={(e) => setFlag(e.target.value)} sx={{ minWidth: 170 }}>
+              <MenuItem value="">{translate('Tümü')}</MenuItem>
+              <MenuItem value="kritik">{translate('Kritik')}</MenuItem>
+              <MenuItem value="fotograf">{translate('Fotoğraf isteyen')}</MenuItem>
+              <MenuItem value="kullanilmiyor">{translate('Hiçbir formda yok')}</MenuItem>
             </TextField>
           </Filters>
           <ErrorAlert error={questions.error ?? reorder.error} />
@@ -630,36 +631,36 @@ export function QuestionBankPage() {
             <Loading />
           ) : rows.length === 0 ? (
             <EmptyState
-              title={archivedTab ? 'Arşivde soru yok' : q || type || flag || sectionId ? 'Süzgece uyan soru yok' : 'Soru bankası boş'}
-              text={archivedTab || q || type || flag || sectionId ? undefined : 'Denetimde sorulacak maddeleri ekleyin; toplu ekle ile bir listeyi tek seferde aktarabilirsiniz.'}
+              title={archivedTab ? translate('Arşivde soru yok') : q || type || flag || sectionId ? translate('Süzgece uyan soru yok') : translate('Soru bankası boş')}
+              text={archivedTab || q || type || flag || sectionId ? undefined : translate('Denetimde sorulacak maddeleri ekleyin; toplu ekle ile bir listeyi tek seferde aktarabilirsiniz.')}
             />
           ) : (
             <TableContainer component={Card}>
-              <Table size="small" aria-label="Sorular">
+              <Table size="small" aria-label={translate('Sorular')}>
                 <TableHead>
                   <TableRow>
                     <SortCell id="order" sort={sort} onSort={onSort} align="right" sx={{ width: 48 }}>
-                      Sıra
+                      {translate('Sıra')}
                     </SortCell>
                     <SortCell id="text" sort={sort} onSort={onSort}>
-                      Soru
+                      {translate('Soru')}
                     </SortCell>
                     <SortCell id="section" sort={sort} onSort={onSort} sx={{ display: { xs: 'none', lg: 'table-cell' } }}>
-                      Bölüm
+                      {translate('Bölüm')}
                     </SortCell>
                     <SortCell id="type" sort={sort} onSort={onSort}>
-                      Tip
+                      {translate('Tip')}
                     </SortCell>
                     <SortCell id="weight" sort={sort} onSort={onSort} align="right">
-                      Ağırlık
+                      {translate('Ağırlık')}
                     </SortCell>
                     <SortCell id="forms" sort={sort} onSort={onSort} align="right">
-                      Form
+                      {translate('Form')}
                     </SortCell>
                     <SortCell id="failRate" sort={sort} onSort={onSort} align="right">
-                      Uygunsuzluk
+                      {translate('Uygunsuzluk')}
                     </SortCell>
-                    {canEdit && <TableCell align="right">İşlem</TableCell>}
+                    {canEdit && <TableCell align="right">{translate('İşlem')}</TableCell>}
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -671,7 +672,7 @@ export function QuestionBankPage() {
                       <TableCell>
                         <Typography variant="body2">{x.text}</Typography>
                         <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 0.25 }}>
-                          {x.critical && <StatusBadge status="critical" label="Kritik" />}
+                          {x.critical && <StatusBadge status="critical" label={translate('Kritik')} />}
                           <Typography variant="caption" color="text.secondary">
                             {ruleSummary(x)}
                           </Typography>
@@ -692,25 +693,25 @@ export function QuestionBankPage() {
                         <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                           {canReorder && (
                             <>
-                              <IconButton size="small" aria-label={`${x.sortOrder}. soruyu yukarı taşı`} disabled={i === 0 || reorder.isPending} onClick={() => move(x.id, -1)}>
+                              <IconButton size="small" aria-label={translate('{sortOrder}. soruyu yukarı taşı', { sortOrder: x.sortOrder })} disabled={i === 0 || reorder.isPending} onClick={() => move(x.id, -1)}>
                                 <ArrowUpIcon fontSize="inherit" />
                               </IconButton>
-                              <IconButton size="small" aria-label={`${x.sortOrder}. soruyu aşağı taşı`} disabled={i === rows.length - 1 || reorder.isPending} onClick={() => move(x.id, 1)}>
+                              <IconButton size="small" aria-label={translate('{sortOrder}. soruyu aşağı taşı', { sortOrder: x.sortOrder })} disabled={i === rows.length - 1 || reorder.isPending} onClick={() => move(x.id, 1)}>
                                 <ArrowDownIcon fontSize="inherit" />
                               </IconButton>
                             </>
                           )}
                           {x.archived ? (
                             <Button size="small" onClick={() => archive.mutate({ id: x.id, archived: false })}>
-                              Geri al
+                              {translate('Geri al')}
                             </Button>
                           ) : (
                             <>
                               <Button size="small" onClick={() => setEdit(x)}>
-                                Düzenle
+                                {translate('Düzenle')}
                               </Button>
                               <Button size="small" onClick={() => setArchiving(x)}>
-                                Arşivle
+                                {translate('Arşivle')}
                               </Button>
                             </>
                           )}
@@ -723,7 +724,7 @@ export function QuestionBankPage() {
             </TableContainer>
           )}
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-            {rows.length} soru listeleniyor.{canEdit && !canReorder && !archivedTab ? ' Sırayı değiştirmek için süzgeçleri temizleyip sıra sütununa göre sıralayın.' : ''}
+            {translate('{n} soru listeleniyor.', { n: rows.length })}{canEdit && !canReorder && !archivedTab ? ` ${translate('Sırayı değiştirmek için süzgeçleri temizleyip sıra sütununa göre sıralayın.')}` : ''}
           </Typography>
         </Grid>
       </Grid>
@@ -731,13 +732,15 @@ export function QuestionBankPage() {
       {bulk && <BulkDialog sections={sections.data.items} defaultSection={defaultSection} onClose={() => setBulk(false)} />}
       <ConfirmDialog
         open={!!archiving}
-        title="Soru arşivlensin mi?"
+        title={translate('Soru arşivlensin mi?')}
         text={
           archiving
-            ? `"${archiving.text}" yeni denetimlere girmez${archiving.formCount ? ` ve ${archiving.formCount} formda atlanır` : ''}. Eski denetimlerin puanı değişmez. Arşiv sekmesinden geri alınabilir.`
+            ? archiving.formCount
+              ? translate('"{soru}" yeni denetimlere girmez ve {n} formda atlanır. Eski denetimlerin puanı değişmez. Arşiv sekmesinden geri alınabilir.', { soru: archiving.text, n: archiving.formCount })
+              : translate('"{soru}" yeni denetimlere girmez. Eski denetimlerin puanı değişmez. Arşiv sekmesinden geri alınabilir.', { soru: archiving.text })
             : ''
         }
-        confirmLabel="Arşivle"
+        confirmLabel={translate('Arşivle')}
         busy={archive.isPending}
         error={archive.error}
         onConfirm={() => archiving && archive.mutate({ id: archiving.id, archived: true }, { onSuccess: () => setArchiving(null) })}
