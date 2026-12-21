@@ -15,6 +15,13 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
+  FormControlLabel,
   Grid,
   Link,
   List,
@@ -26,6 +33,7 @@ import {
   TableCell,
   TableHead,
   TableRow,
+  TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
@@ -51,6 +59,8 @@ import { RecipeDialog, type RecipeTarget } from '../stock/RecipesPage';
 import { BarcodesField, barcodeTaken, ItemImageField, ScheduledPrices } from './CatalogExtras';
 import { useArchiveUndo } from './CatalogD1b';
 import { ColorDot } from './common';
+import { type BranchDailyLimit, groupBody, inGroup, limitSummary, parseLimit, useItemDailyLimits, useSaveDailyLimit, useSaveReportGroup, WEEK_DAYS } from '../../../lib/posCatalogBulk';
+import { REPORTS_PATH, useReportGroups } from '../../../lib/salesReports';
 import { OptionGroupLinks, SetSlotLinks, type SlotLink } from './ItemLinks';
 import { BranchPricesDialog, ItemDialog } from './PosCatalogPage';
 
@@ -185,6 +195,8 @@ function ItemDetail({ menu, item }: { menu: MenuAdmin; item: PosMenuItem }) {
             <SalesCard itemId={item.id} unit={item.saleUnit === 'KG' ? 'kg' : item.saleUnit === 'LODGING' ? 'gece' : 'adet'} />
             <PriceCard menu={menu} item={item} canEdit={canEdit} />
             <InfoCard menu={menu} item={item} onPrices={() => setPrices(true)} />
+            {!item.archived && <DailyLimitCard item={item} />}
+            <ReportGroupsCard item={item} />
           </Stack>
         </Grid>
         <Grid size={{ xs: 12, lg: 6 }}>
@@ -560,6 +572,158 @@ export function BarcodesCard({ businessId, item, canEdit }: { businessId: string
           </List>
         )
       )}
+    </SectionCard>
+  );
+}
+
+// ---- P3: günlük satış sınırı (panelden) ----
+
+export function DailyLimitCard({ item }: { item: PosMenuItem }) {
+  const q = useItemDailyLimits(item.id);
+  const [editing, setEditing] = useState<BranchDailyLimit | null>(null);
+  const unit = item.saleUnit === 'KG' ? 'kg' : 'adet';
+  return (
+    <SectionCard title="Günlük satış sınırı" subtitle={`Şube bir günde en çok bu kadar ${unit} satar; sınır dolunca ürün satış ekranında tükendi görünür. Boş gün sınırsızdır.`}>
+      {q.isPending ? (
+        <Loading />
+      ) : q.isError ? (
+        <ErrorAlert error={q.error} />
+      ) : !q.data.branches.length ? (
+        <Typography color="text.secondary">Görebildiğiniz şube yok.</Typography>
+      ) : (
+        <List dense disablePadding aria-label="Şubelere göre günlük sınır">
+          {q.data.branches.map((b) => (
+            <ListItem
+              key={b.branchId}
+              disableGutters
+              secondaryAction={
+                b.canEdit && (
+                  <Button size="small" onClick={() => setEditing(b)} aria-label={`${b.branchName} şubesinin günlük sınırını düzenle`} sx={{ minHeight: 40 }}>
+                    Düzenle
+                  </Button>
+                )
+              }
+              sx={{ pr: b.canEdit ? 11 : 0 }}
+            >
+              <ListItemText
+                primary={b.branchName}
+                secondary={limitSummary(b.limits) + (b.remaining !== null ? ` · bugün kalan ${b.remaining.toLocaleString('tr-TR')} ${unit}` : '')}
+                slotProps={{ secondary: { sx: { overflowWrap: 'anywhere' } } }}
+              />
+            </ListItem>
+          ))}
+        </List>
+      )}
+      {editing && <DailyLimitDialog itemId={item.id} itemName={item.name} row={editing} onClose={() => setEditing(null)} />}
+    </SectionCard>
+  );
+}
+
+function DailyLimitDialog({ itemId, itemName, row, onClose }: { itemId: string; itemName: string; row: BranchDailyLimit; onClose(): void }) {
+  const [values, setValues] = useState(() => row.limits.map((l) => (l ? String(l) : '')));
+  const save = useSaveDailyLimit(itemId);
+  const parsed = values.map(parseLimit);
+  const invalid = parsed.some((v) => v === null);
+  const setDay = (i: number, v: string) => setValues((all) => all.map((x, j) => (j === i ? v : x)));
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-daily-limit-title">
+      <DialogTitle id="pos-daily-limit-title">Günlük satış sınırı</DialogTitle>
+      <DialogContent>
+        <DialogContentText sx={{ mb: 2 }}>
+          {itemName} · {row.branchName}. Boş bırakılan gün sınırsızdır. Gün, şubenin iş günü kesim saatine göre başlar.
+        </DialogContentText>
+        <Grid container spacing={1.5}>
+          {WEEK_DAYS.map((d, i) => (
+            <Grid key={d} size={{ xs: 6 }}>
+              <TextField
+                fullWidth
+                size="small"
+                label={d}
+                value={values[i]}
+                onChange={(e) => setDay(i, e.target.value)}
+                error={parsed[i] === null}
+                helperText={parsed[i] === null ? '0–99999 arası tam sayı' : undefined}
+                slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+              />
+            </Grid>
+          ))}
+        </Grid>
+        <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>
+          <Button size="small" disabled={!values[0].trim() || parsed[0] === null} onClick={() => setValues(Array(7).fill(values[0]))}>
+            Pazartesiyi her güne uygula
+          </Button>
+          <Button size="small" onClick={() => setValues(Array(7).fill(''))}>
+            Sınırı kaldır
+          </Button>
+        </Stack>
+        <ErrorAlert error={save.error} />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Vazgeç</Button>
+        <Button variant="contained" disabled={invalid || save.isPending} onClick={() => save.mutate({ branchId: row.branchId, limits: parsed as number[] }, { onSuccess: onClose })}>
+          Kaydet
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+// ---- P3: ürünün rapor grupları ----
+
+export function ReportGroupsCard({ item }: { item: PosMenuItem }) {
+  const { data: access } = useAccess();
+  const allowed = can(access, 'SALES_VIEW');
+  const q = useReportGroups(false, allowed);
+  const save = useSaveReportGroup();
+  if (!allowed) return null;
+  const groups = q.data?.groups ?? [];
+  const canManage = !!q.data?.canManage;
+  const mine = groups.filter((g) => inGroup(g, item.productKey));
+  return (
+    <SectionCard title="Rapor grupları" subtitle="Satış raporlarında ürünü kendi kümelerinizle (ör. sıcak içecekler) birlikte görmek için.">
+      {q.isPending ? (
+        <Loading />
+      ) : q.isError ? (
+        <ErrorAlert error={q.error} />
+      ) : !groups.length ? (
+        <Typography color="text.secondary">
+          Henüz rapor grubu yok.{' '}
+          <Link component={RouterLink} to={REPORTS_PATH + '/gruplar'}>
+            Rapor grupları sayfasında
+          </Link>{' '}
+          açabilirsiniz.
+        </Typography>
+      ) : canManage ? (
+        <Stack role="group" aria-label={`${item.name} ürününün rapor grupları`}>
+          {groups.map((g) => (
+            <FormControlLabel
+              key={g.id}
+              control={
+                <Checkbox
+                  checked={inGroup(g, item.productKey)}
+                  disabled={save.isPending}
+                  onChange={(e) => save.mutate({ id: g.id, body: groupBody(g, item, e.target.checked) })}
+                />
+              }
+              label={g.accountingCode ? `${g.name} (${g.accountingCode})` : g.name}
+            />
+          ))}
+          <ErrorAlert error={save.error} />
+        </Stack>
+      ) : mine.length ? (
+        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+          {mine.map((g) => (
+            <StatusBadge key={g.id} status="info" label={g.name} />
+          ))}
+        </Stack>
+      ) : (
+        <Typography color="text.secondary">Bu ürün hiçbir rapor grubunda değil. Grupları hesap genelinde satış yönetimi yetkisi olan kişi düzenler.</Typography>
+      )}
+      <Typography variant="body2" sx={{ mt: 1 }}>
+        <Link component={RouterLink} to={REPORTS_PATH + '/gruplar'}>
+          Bütün rapor grupları
+        </Link>
+      </Typography>
     </SectionCard>
   );
 }
