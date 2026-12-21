@@ -6,47 +6,47 @@ import { useQuery } from '@tanstack/react-query';
 
 import { financeQs } from './finance';
 import { useSession } from './session';
-import { dateFormat } from '../i18n';
+import { dateFormat, tx } from '../i18n';
 
 export type StaffLedgerKind = 'ACCRUAL' | 'PAYMENT';
 export type StaffPaymentCategory = 'SALARY' | 'BONUS' | 'PENSION' | 'OVERTIME' | 'ADVANCE' | 'TRAVEL' | 'OTHER';
 export type StaffPaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'CARD' | 'OTHER';
 export type OvertimeMode = 'APPROVED' | 'TIMESHEET' | 'NONE';
 
-export const KIND_LABEL: Record<StaffLedgerKind, string> = { ACCRUAL: 'Hak ediş', PAYMENT: 'Ödeme' };
+export const KIND_LABEL: Record<StaffLedgerKind, string> = { ACCRUAL: tx('Hak ediş'), PAYMENT: tx('Ödeme') };
 export const CATEGORY_LABEL: Record<StaffPaymentCategory, string> = {
-  SALARY: 'Maaş',
-  BONUS: 'Prim',
+  SALARY: tx('Maaş'),
+  BONUS: tx('Prim'),
   PENSION: 'BES',
-  OVERTIME: 'Fazla mesai',
-  ADVANCE: 'Avans',
-  TRAVEL: 'Yol',
-  OTHER: 'Diğer',
+  OVERTIME: tx('Fazla mesai'),
+  ADVANCE: tx('Avans'),
+  TRAVEL: tx('Yol'),
+  OTHER: tx('Diğer'),
 };
 export const CATEGORIES = Object.keys(CATEGORY_LABEL) as StaffPaymentCategory[];
-export const METHOD_LABEL: Record<StaffPaymentMethod, string> = { CASH: 'Nakit', BANK_TRANSFER: 'Havale / EFT', CARD: 'Kart', OTHER: 'Diğer' };
+export const METHOD_LABEL: Record<StaffPaymentMethod, string> = { CASH: tx('Nakit'), BANK_TRANSFER: 'Havale / EFT', CARD: tx('Kart'), OTHER: tx('Diğer') };
 export const METHODS = Object.keys(METHOD_LABEL) as StaffPaymentMethod[];
-export const SOURCE_LABEL: Record<string, string> = { MANUAL: 'Elle', BONUS: 'Prim', ESTIMATE: 'Tahmini maaş', BONUS_SHARE: 'Prim paylaşımı' };
+export const SOURCE_LABEL: Record<string, string> = { MANUAL: tx('Elle'), BONUS: tx('Prim'), ESTIMATE: tx('Tahmini maaş'), BONUS_SHARE: tx('Prim paylaşımı') };
 export const OVERTIME_MODE_LABEL: Record<OvertimeMode, string> = {
-  APPROVED: 'Onaylı fazla mesai',
-  TIMESHEET: 'Puantajda sınırı aşan süre',
-  NONE: 'Fazla mesai hariç',
+  APPROVED: tx('Onaylı fazla mesai'),
+  TIMESHEET: tx('Puantajda sınırı aşan süre'),
+  NONE: tx('Fazla mesai hariç'),
 };
 
 /** Banka adı önerileri (serbest yazılabilir). */
 export const BANK_SUGGESTIONS = [
-  'Ziraat Bankası',
+  tx('Ziraat Bankası'),
   'Halkbank',
-  'VakıfBank',
-  'İş Bankası',
+  tx('VakıfBank'),
+  tx('İş Bankası'),
   'Garanti BBVA',
   'Akbank',
-  'Yapı Kredi',
+  tx('Yapı Kredi'),
   'QNB',
   'DenizBank',
   'TEB',
   'ING',
-  'Kuveyt Türk',
+  tx('Kuveyt Türk'),
   'Enpara',
 ];
 

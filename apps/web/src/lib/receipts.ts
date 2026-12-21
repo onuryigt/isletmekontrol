@@ -252,7 +252,7 @@ export function alertExportPath(f: ReceiptFilters, table: AlertExportTable): str
 // ---- Yazılar ve rozetler ----
 
 /** Satış türü (kasanın gönderdiği): masada, gel-al, paket servis. */
-export const ORDER_TYPE_LABEL: Record<string, string> = { DINE_IN: 'Masada', TAKEAWAY: 'Gel-al', DELIVERY: 'Paket servis' };
+export const ORDER_TYPE_LABEL: Record<string, string> = { DINE_IN: tx('Masada'), TAKEAWAY: tx('Gel-al'), DELIVERY: tx('Paket servis') };
 
 /** Fiş satırının masa hücresi: "Bahçe / B4"; masa yoksa satış türü ya da boş. */
 export function receiptTableText(r: { tableName?: string | null; tableSection?: string | null; orderType?: string | null }): string | null {

@@ -359,13 +359,13 @@ export const FLAG_LABEL: Record<CompareFlag, { label: string; tone: 'warning' | 
 };
 
 export const WEEKDAYS: { n: number; short: string; label: string }[] = [
-  { n: 1, short: 'Pzt', label: tx('Pazartesi') },
-  { n: 2, short: 'Sal', label: tx('Salı') },
+  { n: 1, short: tx('Pzt'), label: tx('Pazartesi') },
+  { n: 2, short: tx('Sal'), label: tx('Salı') },
   { n: 3, short: tx('Çar'), label: tx('Çarşamba') },
-  { n: 4, short: 'Per', label: tx('Perşembe') },
-  { n: 5, short: 'Cum', label: tx('Cuma') },
-  { n: 6, short: 'Cmt', label: tx('Cumartesi') },
-  { n: 7, short: 'Paz', label: tx('Pazar') },
+  { n: 4, short: tx('Per'), label: tx('Perşembe') },
+  { n: 5, short: tx('Cum'), label: tx('Cuma') },
+  { n: 6, short: tx('Cmt'), label: tx('Cumartesi') },
+  { n: 7, short: tx('Paz'), label: tx('Pazar') },
 ];
 
 const pctFmt = { format: (n: number) => numberFormat({ maximumFractionDigits: 1 }).format(n) };

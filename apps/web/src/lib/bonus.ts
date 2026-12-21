@@ -13,7 +13,7 @@ const num = { format: (n: number) => numberFormat({ maximumFractionDigits: 3 }).
 export const fmtTl = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `${tl.format(v)} TL`);
 export const fmtNum = (v: number | null | undefined) => (v === null || v === undefined ? '–' : num.format(v));
 
-export const KIND_LABEL: Record<BonusPlanKind, string> = { TARGET: 'Kademeli hedef primi', POINTS: tx('Puan ve ödül') };
+export const KIND_LABEL: Record<BonusPlanKind, string> = { TARGET: tx('Kademeli hedef primi'), POINTS: tx('Puan ve ödül') };
 export const PERIOD_LABEL: Record<BonusPeriod, string> = { WEEKLY: tx('Haftalık'), MONTHLY: tx('Aylık'), CUSTOM: tx('Tarih aralığı') };
 /** Hedef türleri (38. aşama). */
 export const SCOPE_LABEL: Record<BonusTargetScope, string> = {
@@ -22,7 +22,7 @@ export const SCOPE_LABEL: Record<BonusTargetScope, string> = {
   CATEGORY: tx('Kategori satış hedefi'),
   PAYMENT: tx('Ödeme tipi hedefi'),
 };
-export const BONUS_PAYMENT_LABEL: Record<string, string> = { CASH: 'Nakit', CARD: tx('Kredi/banka kartı'), MEAL_CARD: tx('Yemek kartı'), ONLINE: 'Online / paket platformu', OTHER: tx('Diğer') };
+export const BONUS_PAYMENT_LABEL: Record<string, string> = { CASH: tx('Nakit'), CARD: tx('Kredi/banka kartı'), MEAL_CARD: tx('Yemek kartı'), ONLINE: tx('Online / paket platformu'), OTHER: tx('Diğer') };
 /** Hedef türünde seçilebilen ölçüler. */
 export const SCOPE_METRICS: Record<BonusTargetScope, BonusMetric[]> = {
   ALL: ['REVENUE', 'QUANTITY', 'RECEIPTS'],
@@ -61,7 +61,7 @@ export function targetText(
   const metric = METRIC_LABEL[p.metric];
   if (p.metric === 'LOYALTY_MEMBERS') return `${metric} · ${p.attribution === 'BRANCH' ? translate('üyeliğin açıldığı şubenin toplamı herkese') : translate('üyeyi kaydeden kişiye')}`;
   if (scope === 'PRODUCT') return translate('{metric} · ürün: {liste}', { metric, liste: p.productMatch.join(', ') });
-  if (scope === 'CATEGORY') return `${metric} · kategori: ${(p.categoryMatch ?? []).join(', ')}`;
+  if (scope === 'CATEGORY') return translate('{metric} · kategori: {liste}', { metric, liste: (p.categoryMatch ?? []).join(', ') });
   if (scope === 'PAYMENT') return translate('{metric} · ödeme tipi: {liste}', { metric, liste: (p.paymentMethods ?? []).map((m) => BONUS_PAYMENT_LABEL[m] ?? m).join(', ') });
   return metric;
 }
@@ -271,7 +271,7 @@ export function formToBody(f: PlanForm, mode: 'create' | 'update'): Result {
       if (!rate && !fixed) return { error: translate('{n}. kademe için oran ya da sabit prim girin.', { n }) };
       tiers.push({ min, max, rate: rate ?? 0, fixed: fixed ?? 0 });
     }
-    if (tiers.length === 0) return { error: 'En az bir kademe girin.' };
+    if (tiers.length === 0) return { error: translate('En az bir kademe girin.') };
     body.tiers = tiers;
   } else {
     const ppt = parseAmount(f.pointsPerTask);

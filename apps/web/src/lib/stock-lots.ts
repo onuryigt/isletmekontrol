@@ -6,6 +6,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { useSession } from './session';
 import { stockQs } from './stock';
+import { t, tx } from '../i18n';
 
 export type ExpiryState = 'EXPIRED' | 'SOON' | 'OK' | 'NONE';
 export type LotState = 'ACTIVE' | 'SOON' | 'EXPIRED' | 'RECALLED' | 'EMPTY' | 'ALL';
@@ -98,37 +99,37 @@ export interface RecallDetail {
 }
 
 export const RECALL_SOURCE_OPTIONS: { key: RecallSource; label: string }[] = [
-  { key: 'SUPPLIER', label: 'Tedarikçi bildirimi' },
-  { key: 'INTERNAL', label: 'İç kalite kontrol' },
-  { key: 'OFFICIAL', label: 'Resmî talep' },
+  { key: 'SUPPLIER', label: tx('Tedarikçi bildirimi') },
+  { key: 'INTERNAL', label: tx('İç kalite kontrol') },
+  { key: 'OFFICIAL', label: tx('Resmî talep') },
 ];
 
 export const DISPOSITION_OPTIONS: { key: RecallDisposition; label: string; help: string }[] = [
-  { key: 'WASTED', label: 'Kalan miktarı zayi yaz', help: 'Her depodaki kalan miktar o partiden zayi olarak düşülür ve zayi listesinde görünür.' },
-  { key: 'RETURNED', label: 'Tedarikçiye iade edildi', help: 'Kalan miktar elle düzeltmeyle stoktan düşülür.' },
-  { key: 'RELEASED', label: 'Sorun yok, kullanıma aç', help: 'Stok değişmez; parti yeniden satış ve transferde kullanılır.' },
+  { key: 'WASTED', label: tx('Kalan miktarı zayi yaz'), help: tx('Her depodaki kalan miktar o partiden zayi olarak düşülür ve zayi listesinde görünür.') },
+  { key: 'RETURNED', label: tx('Tedarikçiye iade edildi'), help: tx('Kalan miktar elle düzeltmeyle stoktan düşülür.') },
+  { key: 'RELEASED', label: tx('Sorun yok, kullanıma aç'), help: tx('Stok değişmez; parti yeniden satış ve transferde kullanılır.') },
 ];
 
 export const LOT_STATE_OPTIONS: { key: LotState; label: string }[] = [
-  { key: 'ACTIVE', label: 'Stokta olanlar' },
-  { key: 'SOON', label: 'Son kullanması yaklaşanlar' },
-  { key: 'EXPIRED', label: 'Son kullanması geçenler' },
-  { key: 'RECALLED', label: 'Geri çağrılanlar' },
-  { key: 'EMPTY', label: 'Tükenenler' },
-  { key: 'ALL', label: 'Tümü' },
+  { key: 'ACTIVE', label: tx('Stokta olanlar') },
+  { key: 'SOON', label: tx('Son kullanması yaklaşanlar') },
+  { key: 'EXPIRED', label: tx('Son kullanması geçenler') },
+  { key: 'RECALLED', label: tx('Geri çağrılanlar') },
+  { key: 'EMPTY', label: tx('Tükenenler') },
+  { key: 'ALL', label: tx('Tümü') },
 ];
 
 /** Son kullanma durumunun kısa metni ve rengi. */
 export function expiryText(lot: Pick<Lot, 'expiryState' | 'daysLeft'>): { label: string; tone: 'error' | 'warning' | 'success' | 'default' } {
   switch (lot.expiryState) {
     case 'EXPIRED':
-      return { label: `${Math.abs(lot.daysLeft ?? 0)} gün geçti`, tone: 'error' };
+      return { label: t('{n} gün geçti', { n: Math.abs(lot.daysLeft ?? 0) }), tone: 'error' };
     case 'SOON':
-      return { label: lot.daysLeft === 0 ? 'Bugün bitiyor' : `${lot.daysLeft} gün kaldı`, tone: 'warning' };
+      return { label: lot.daysLeft === 0 ? t('Bugün bitiyor') : t('{n} gün kaldı', { n: lot.daysLeft ?? 0 }), tone: 'warning' };
     case 'OK':
-      return { label: `${lot.daysLeft} gün kaldı`, tone: 'success' };
+      return { label: t('{n} gün kaldı', { n: lot.daysLeft ?? 0 }), tone: 'success' };
     default:
-      return { label: 'Tarih yok', tone: 'default' };
+      return { label: t('Tarih yok'), tone: 'default' };
   }
 }
 

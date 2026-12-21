@@ -509,13 +509,13 @@ export function tagFitsKind(tag: { direction: TagDirection }, kind: InvoiceKind)
 const tone = (c: { 100: string; 900: string }, label: string) => ({ bg: c[100], fg: c[900], label });
 export const TAG_COLOR: Record<string, { bg: string; fg: string; label: string }> = {
   green: tone(muiGreen, tx('Yeşil')),
-  blue: tone(muiBlue, 'Mavi'),
-  purple: tone(muiPurple, 'Mor'),
-  pink: tone(muiPink, 'Pembe'),
+  blue: tone(muiBlue, tx('Mavi')),
+  purple: tone(muiPurple, tx('Mor')),
+  pink: tone(muiPink, tx('Pembe')),
   red: tone(muiRed, tx('Kırmızı')),
   amber: tone(muiAmber, tx('Sarı')),
   teal: tone(muiTeal, tx('Camgöbeği')),
-  gray: tone(muiGrey, 'Gri'),
+  gray: tone(muiGrey, tx('Gri')),
 };
 
 /** Cari sayfası ve fatura ekranı adresleri: bildirimler ve bağlantılar aynı adresi kullanır. */

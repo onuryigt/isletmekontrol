@@ -1,4 +1,4 @@
-import { t } from '../i18n';
+import { t, tx } from '../i18n';
 /**
  * AB 14 alerjen listesi (1169/2011 sayılı tüzük, Ek II) — M31.
  * Ürün kartında kodlar saklanır; ekranda Türkçe ad gösterilir.
@@ -9,15 +9,15 @@ import { t } from '../i18n';
 export const ALLERGENS = [
   { code: 'GLUTEN', name: 'Gluten içeren tahıllar' },
   { code: 'CRUSTACEANS', name: 'Kabuklu deniz ürünleri' },
-  { code: 'EGGS', name: 'Yumurta' },
+  { code: 'EGGS', name: tx('Yumurta') },
   { code: 'FISH', name: 'Balık' },
   { code: 'PEANUTS', name: 'Yer fıstığı' },
-  { code: 'SOY', name: 'Soya' },
+  { code: 'SOY', name: tx('Soya') },
   { code: 'MILK', name: 'Süt (laktoz dahil)' },
   { code: 'NUTS', name: 'Sert kabuklu yemişler' },
-  { code: 'CELERY', name: 'Kereviz' },
-  { code: 'MUSTARD', name: 'Hardal' },
-  { code: 'SESAME', name: 'Susam' },
+  { code: 'CELERY', name: tx('Kereviz') },
+  { code: 'MUSTARD', name: tx('Hardal') },
+  { code: 'SESAME', name: tx('Susam') },
   { code: 'SULPHITES', name: 'Kükürt dioksit ve sülfitler' },
   { code: 'LUPIN', name: 'Acı bakla (lupin)' },
   { code: 'MOLLUSCS', name: 'Yumuşakçalar' },

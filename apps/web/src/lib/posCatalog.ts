@@ -15,7 +15,7 @@ export const KG_DECIMALS = 3;
 /** Bir kalemde en çok miktar (sunucu üst sınırı). */
 export const MAX_QUANTITY = 9999;
 
-export const SALE_UNIT_LABEL: Record<SaleUnit, string> = { PIECE: 'Adet', KG: 'Kilogram', LODGING: 'Konaklama' };
+export const SALE_UNIT_LABEL: Record<SaleUnit, string> = { PIECE: tx('Adet'), KG: tx('Kilogram'), LODGING: tx('Konaklama') };
 
 /**
  * Kg girişi → kilogram. "0,350" ve "0.35" → 0.35; "350 g" → 0.35;
@@ -255,7 +255,7 @@ export function parentChoices<T extends Pick<MenuCategory, 'id' | 'parentId' | '
 /** D1b: Hollandaca (nl) eklendi; Kardo'nun yedi dilinin hepsi ve Türkçe. */
 export const LANGS = ['en', 'ru', 'uz', 'pl', 'ro', 'sr', 'nl'] as const;
 export type Lang = (typeof LANGS)[number];
-export const LANG_LABEL: Record<Lang, string> = { en: tx('İngilizce'), ru: tx('Rusça'), uz: tx('Özbekçe'), pl: tx('Lehçe'), ro: 'Romence', sr: tx('Sırpça'), nl: 'Hollandaca' };
+export const LANG_LABEL: Record<Lang, string> = { en: tx('İngilizce'), ru: tx('Rusça'), uz: tx('Özbekçe'), pl: tx('Lehçe'), ro: tx('Romence'), sr: tx('Sırpça'), nl: tx('Hollandaca') };
 
 /** Dil adlarının gönderilecek hali: boş dil "" gider (sunucu siler); değişmeyenler yine gönderilir. */
 export function i18nPayload(draft: Partial<Record<Lang, string>>, initial: Record<string, string>): Record<string, string> | null {

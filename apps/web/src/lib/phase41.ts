@@ -101,8 +101,8 @@ export const usePlanningRules = (businessId?: string, enabled = true) =>
   useAccountQuery<PlanningRules>('planning', `/planning/rules${qs({ businessId })}`, !!businessId && enabled, ['rules', businessId]);
 export const useStaffingGaps = (branchId?: string, weekStart?: string, enabled = true) =>
   useAccountQuery<StaffingGaps>('shifts', `/planning/staffing-gaps${qs({ branchId, weekStart })}`, !!branchId && !!weekStart && enabled, ['staffing-gaps', branchId, weekStart]);
-export const MODE_LABEL = { WARN: 'Uyar', BLOCK: 'Engelle' } as const;
-export const WEEKDAYS = ['Pazartesi', tx('Salı'), tx('Çarşamba'), tx('Perşembe'), 'Cuma', 'Cumartesi', 'Pazar'];
+export const MODE_LABEL = { WARN: tx('Uyar'), BLOCK: tx('Engelle') } as const;
+export const WEEKDAYS = [tx('Pazartesi'), tx('Salı'), tx('Çarşamba'), tx('Perşembe'), tx('Cuma'), tx('Cumartesi'), tx('Pazar')];
 /** "08:30" → 510; okunamazsa null. */
 export function minuteOf(clock: string): number | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec(clock);

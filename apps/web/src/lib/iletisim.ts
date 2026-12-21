@@ -76,7 +76,7 @@ export const HQ_CATEGORY_OPTIONS = [
   { value: 'TECHNICAL', label: tx('Teknik') },
 ];
 
-export const SIDE_LABEL: Record<HqSide, string> = { HQ: 'Genel merkez', BRANCH: tx('Şube') };
+export const SIDE_LABEL: Record<HqSide, string> = { HQ: tx('Genel merkez'), BRANCH: tx('Şube') };
 
 export function qs(params: Record<string, string | undefined | null>) {
   const p = new URLSearchParams();

@@ -5,7 +5,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useSession } from './session';
-import { currentLocale } from '../i18n';
+import { currentLocale, t } from '../i18n';
 
 export interface ReportShortcut {
   id: string;
@@ -92,7 +92,7 @@ export function freshnessLabel(generatedAt: string | undefined, now = new Date()
   if (Number.isNaN(at.getTime())) return null;
   const time = at.toLocaleTimeString(currentLocale(), { hour: '2-digit', minute: '2-digit' });
   const sameDay = at.toDateString() === now.toDateString();
-  return sameDay ? `Güncel · ${time}` : `Güncel · ${String(at.getDate()).padStart(2, '0')}.${String(at.getMonth() + 1).padStart(2, '0')} ${time}`;
+  return sameDay ? t('Güncel · {time}', { time }) : t('Güncel · {padStart}.{padStart2} {time}', { padStart: String(at.getDate()).padStart(2, '0'), padStart2: String(at.getMonth() + 1).padStart(2, '0'), time });
 }
 
 /** u-rapor-satis: satış raporu eşikleri ve ödeme kesinti oranları (hesap başına). */

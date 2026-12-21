@@ -24,7 +24,7 @@ export const STATUS_LABEL: Record<BranchStatus, string> = {
   PLANNED: tx('Planlandı'),
   OPENING: tx('Açılış hazırlığında'),
   ACTIVE: tx('Açık'),
-  RENOVATION: 'Tadilatta',
+  RENOVATION: tx('Tadilatta'),
   TEMP_CLOSED: tx('Geçici kapalı'),
   CLOSED: tx('Kapandı'),
 };

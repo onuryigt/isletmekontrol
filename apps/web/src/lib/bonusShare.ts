@@ -25,7 +25,7 @@ export const SHARE_METHOD_HELP: Record<ShareMethod, string> = {
   HOURS_ROLE: tx('Çalışılan süre rol katsayısıyla çarpılır.'),
   MANUAL: tx('Her kişiye elle yüzde verin; toplam 100 olmalı.'),
 };
-export const HOURS_SOURCE_LABEL: Record<HoursSource, string> = { ATTENDANCE: tx('Giriş-çıkış kayıtları'), SHIFTS: 'Planlanan vardiyalar' };
+export const HOURS_SOURCE_LABEL: Record<HoursSource, string> = { ATTENDANCE: tx('Giriş-çıkış kayıtları'), SHIFTS: tx('Planlanan vardiyalar') };
 
 export interface BonusShareRow {
   id: string;

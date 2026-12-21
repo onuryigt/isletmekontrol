@@ -12,6 +12,7 @@ import { adminPath } from './staffSite';
 
 import { Api, createApi } from '../api/client';
 import type { AccountSummary, LoginChallenge, LoginResponse, MyAccess, SignupResponse, User } from '../api/types';
+import { t } from '../i18n';
 
 const TOKEN_KEY = 'ik.token';
 /** u-merkez G10: "bu cihazı hatırla" jetonu (girişte ikinci adımı atlatır). */
@@ -295,7 +296,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
 
 export function useSession(): SessionValue {
   const ctx = useContext(SessionContext);
-  if (!ctx) throw new Error('useSession, SessionProvider içinde kullanılmalı.');
+  if (!ctx) throw new Error(t('useSession, SessionProvider içinde kullanılmalı.'));
   return ctx;
 }
 

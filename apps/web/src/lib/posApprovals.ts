@@ -164,7 +164,7 @@ export const APPROVAL_ACTION_OPTIONS: { value: string; label: string }[] = [
 
 export const APPROVAL_STATUS_LABEL: Record<ApprovalStatus, string> = { APPROVED: tx('Onaylandı'), PIN_FAILED: tx('PIN hatalı') };
 
-export const DAY_KIND_LABEL: Record<ApprovalDayKind, string> = { VOID: tx('İptal'), WASTE: 'Zayi', TREAT: tx('İkram') };
+export const DAY_KIND_LABEL: Record<ApprovalDayKind, string> = { VOID: tx('İptal'), WASTE: tx('Zayi'), TREAT: tx('İkram') };
 
 /** Karar süresi: "8,4 sn", "2 dk 5 sn". */
 export function decisionText(seconds: number | null): string {

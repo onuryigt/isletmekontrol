@@ -9,7 +9,7 @@ import type { Status } from '../components/ui';
 import { financeQs } from './finance';
 import { LEDGER_INVALIDATE } from './ledger';
 import { useSession } from './session';
-import { tx } from '../i18n';
+import { numberFormat, t, tx } from '../i18n';
 
 export type IncomingStatus = 'NEW' | 'CONVERTED' | 'IGNORED';
 export type PaymentType = 'CASH' | 'CARD' | 'MEAL_CARD' | 'BANK_TRANSFER' | 'OPEN_ACCOUNT';
@@ -221,11 +221,11 @@ export const INCOMING_TABS: { value: IncomingStatus | 'ALL'; label: string }[] =
   { value: 'IGNORED', label: tx('Yok sayılanlar') },
   { value: 'ALL', label: tx('Tümü') },
 ];
-export const MATCH_BASIS_LABEL: Record<ResolvedMatch['basis'], string> = { BARCODE: 'barkodla', CODE: 'stok koduyla', TEXT: tx('satır adıyla') };
+export const MATCH_BASIS_LABEL: Record<ResolvedMatch['basis'], string> = { BARCODE: 'barkodla', CODE: tx('stok koduyla'), TEXT: tx('satır adıyla') };
 
 /** Satırda gösterilecek stok bağlantısı: "Süt · 12 x Lt". */
 export function matchSummary(m: Pick<ResolvedMatch, 'productName' | 'unitName' | 'multiplier'>): string {
-  return m.multiplier !== 1 ? `${m.productName} · 1 birim = ${String(m.multiplier).replace('.', ',')} ${m.unitName}` : `${m.productName} (${m.unitName})`;
+  return m.multiplier !== 1 ? t('{urun} · 1 birim = {carpan} {birim}', { urun: m.productName, carpan: numberFormat({ maximumFractionDigits: 20, useGrouping: false }).format(m.multiplier), birim: m.unitName }) : `${m.productName} (${m.unitName})`;
 }
 
 /** Çarpan metni: "12", "0,5" → sayı; geçersizse null. */

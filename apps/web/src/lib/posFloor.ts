@@ -16,7 +16,7 @@ export const ROLE_LABEL: Record<TerminalRole, string> = {
   ORDER: tx('Sipariş terminali (ödeme alamaz)'),
   CUSTOMER_DISPLAY: tx('Müşteri ekranı'),
   KDS: tx('Mutfak ekranı'),
-  KIOSK: 'Kiosk',
+  KIOSK: tx('Kiosk'),
   PRINT_BRIDGE: tx('Yazdırma köprüsü'),
 };
 
@@ -112,7 +112,7 @@ export type SettingSource = 'default' | 'business' | 'profile' | 'terminal';
 /** Sunucuya ulaşılamadığında ya da eski sunucuda (POS-1 davranışı). */
 export const DEFAULT_SETTINGS: PosSettingsValues = {
   languages: [...POS_LANGUAGES],
-  selfServiceTable: 'Self Servis',
+  selfServiceTable: tx('Self Servis'),
   tableSales: true,
   quickSales: true,
   deliveryShortcut: true,
@@ -186,7 +186,7 @@ export const SETTING_META: { key: SettingKey; label: string; hint?: string; grou
   { key: 'colorBase', label: tx('Renk zamanlayıcısı neye göre saysın'), hint: tx('Son siparişten: masa yeni sipariş verince renk sıfırlanır. Hesap istenen masada renk nötr kalır.'), group: tx('Masa') },
   { key: 'layout', label: tx('Ekran yerleşimi'), group: tx('Cihaz') },
   { key: 'showImages', label: tx('Ürün görseli göster'), hint: tx('Satış ekranında ürün kartlarındaki fotoğrafları gösterir.'), group: tx('Cihaz') },
-  { key: 'marketplaceWatch', label: tx('Yemek platformu siparişlerini otomatik eşitle'), group: 'Cihaz',
+  { key: 'marketplaceWatch', label: tx('Yemek platformu siparişlerini otomatik eşitle'), group: tx('Cihaz'),
     hint: tx('Bu terminalde satış ekranı açık ve görünürken test köprüsü üzerinden siparişler alınır. Kanalda otomatik kabul açıksa gelen siparişler otomatik kabul edilir.') },
   { key: 'orderBell', label: tx('Yeni siparişte zil'), hint: tx('Mutfak ve paket siparişleriyle (POS-6/7) çalışır.'), group: tx('Cihaz') },
   { key: 'hideSoftKeyboard', label: tx('Ekran klavyesini gizle'), hint: tx('Barkod okuyuculu kasalarda sistem klavyesi açılmaz.'), group: tx('Cihaz') },
@@ -231,9 +231,9 @@ export const PRINT_LINKS = [
 ];
 
 export const START_PAGE_LABEL = { TABLES: tx('Masa planı'), QUICK: tx('Hızlı satış') } as const;
-export const AFTER_ORDER_LABEL = { PIN: tx('PIN ekranı'), TABLES: tx('Masa planı'), STAY: 'Adisyonda kal' } as const;
+export const AFTER_ORDER_LABEL = { PIN: tx('PIN ekranı'), TABLES: tx('Masa planı'), STAY: tx('Adisyonda kal') } as const;
 export const AFTER_PAYMENT_LABEL = { AUTO: tx('Masadan geldiyse masa planı, değilse yeni satış'), TABLES: tx('Masa planı'), PIN: tx('PIN ekranı') } as const;
-export const LAYOUT_LABEL = { AUTO: tx('Ekrana göre'), DESKTOP: 'Bilgisayar', TABLET: 'Tablet', PHONE: 'Telefon' } as const;
+export const LAYOUT_LABEL = { AUTO: tx('Ekrana göre'), DESKTOP: tx('Bilgisayar'), TABLET: tx('Tablet'), PHONE: tx('Telefon') } as const;
 /** Kardo'nun 10–180 sn seçenekleri ve POS-1'in 5 dk'sı; 0 = kapalı. */
 export const AUTO_LOCK_CHOICES = [0, 10, 20, 30, 60, 90, 120, 180, 300, 600, 900] as const;
 
@@ -302,20 +302,20 @@ export const FIXTURE_KINDS = ['UMBRELLA', 'CASHIER', 'DOOR_OPEN', 'POOL', 'EXTIN
 export type FixtureKind = (typeof FIXTURE_KINDS)[number];
 export const FIXTURE_LABEL: Record<FixtureKind, string> = {
   UMBRELLA: tx('Şemsiye'),
-  CASHIER: 'Kasa',
+  CASHIER: tx('Kasa'),
   DOOR_OPEN: tx('Kapı (açık)'),
-  POOL: 'Havuz',
+  POOL: tx('Havuz'),
   EXTINGUISHER: tx('Yangın söndürücü'),
   DOOR_CLOSED: tx('Kapı (kapalı)'),
-  PALLET: 'Palet',
+  PALLET: tx('Palet'),
   DIVIDER_H: tx('Bölücü (yatay)'),
   DIVIDER_V: tx('Bölücü (dikey)'),
-  WC: 'Tuvalet',
-  BAR: 'Bar',
-  KITCHEN: 'Mutfak',
-  PLANT: 'Bitki',
-  STAIRS: 'Merdiven',
-  WINDOW: 'Pencere',
+  WC: tx('Tuvalet'),
+  BAR: tx('Bar'),
+  KITCHEN: tx('Mutfak'),
+  PLANT: tx('Bitki'),
+  STAIRS: tx('Merdiven'),
+  WINDOW: tx('Pencere'),
   LABEL: tx('Yazı'),
 };
 /** Kardo'daki ızgara seçenekleri (satır × sütun); bizde 3–30 arası serbest. */
@@ -438,10 +438,10 @@ export const TABLE_STATES = ['EMPTY', 'DIRTY', 'WAITING', 'OPEN', 'BILL', 'PAYIN
 export type TableState = (typeof TABLE_STATES)[number];
 export const TABLE_STATE_LABEL: Record<TableState, string> = {
   EMPTY: tx('Boş'),
-  DIRTY: 'Temizlenecek',
+  DIRTY: tx('Temizlenecek'),
   WAITING: tx('Sipariş bekliyor'),
   OPEN: tx('Açık'),
-  BILL: 'Hesap istendi',
+  BILL: tx('Hesap istendi'),
   PAYING: tx('Ödeme alınıyor'),
 };
 
@@ -605,7 +605,7 @@ export const STALE_MINUTES = 12 * 60;
 export type TicketWarning = 'STALE' | 'NEGATIVE' | 'ZERO';
 export const TICKET_WARNING_LABEL: Record<TicketWarning, string> = {
   STALE: tx('12 saatten uzun açık'),
-  NEGATIVE: 'Toplam eksi',
+  NEGATIVE: tx('Toplam eksi'),
   ZERO: tx('Kalemli ama toplam sıfır'),
 };
 
@@ -631,11 +631,11 @@ export const TABLE_SORT_LABEL: Record<TableSort, string> = {
   STATE: tx('Durum (dolu önce)'),
   LAST_ORDER: tx('Son sipariş'),
   OPEN_LONGEST: tx('En uzun açık'),
-  TOTAL: 'Tutar',
+  TOTAL: tx('Tutar'),
 };
 export const TABLE_FILTERS = ['ALL', 'OPEN', 'EMPTY', 'BILL', 'ALERT'] as const;
 export type TableFilter = (typeof TABLE_FILTERS)[number];
-export const TABLE_FILTER_LABEL: Record<TableFilter, string> = { ALL: tx('Tümü'), OPEN: 'Dolu', EMPTY: tx('Boş'), BILL: 'Hesap istendi', ALERT: tx('Uyarılı') };
+export const TABLE_FILTER_LABEL: Record<TableFilter, string> = { ALL: tx('Tümü'), OPEN: tx('Dolu'), EMPTY: tx('Boş'), BILL: tx('Hesap istendi'), ALERT: tx('Uyarılı') };
 
 const STATE_ORDER: Record<TableState, number> = { PAYING: 0, BILL: 1, OPEN: 2, WAITING: 3, DIRTY: 4, EMPTY: 5 };
 

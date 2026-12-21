@@ -134,7 +134,7 @@ export function birthdayText(b: { monthDay: string; inDays: number }): string {
   return `${d} ${MONTHS[m - 1]}`;
 }
 
-const MONTHS = ['Ocak', tx('Şubat'), 'Mart', 'Nisan', tx('Mayıs'), 'Haziran', 'Temmuz', tx('Ağustos'), tx('Eylül'), 'Ekim', tx('Kasım'), tx('Aralık')];
+const MONTHS = [tx('Ocak'), tx('Şubat'), tx('Mart'), tx('Nisan'), tx('Mayıs'), tx('Haziran'), tx('Temmuz'), tx('Ağustos'), tx('Eylül'), tx('Ekim'), tx('Kasım'), tx('Aralık')];
 
 /** "ss:dd" (yerel saat). */
 export const clockOf = (at: number | string | Date) => dateFormat({ hour: '2-digit', minute: '2-digit' }).format(new Date(at));

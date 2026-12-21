@@ -3,7 +3,7 @@ import { tx } from '../i18n';
 
 type Patch = Partial<PosSettingsValues>;
 export const profiles = [
-  { id: 'cafe', name: 'Kafe', description: tx('Masalar ve hızlı satış. Kişi sayısı sormadan başla.'),
+  { id: 'cafe', name: tx('Kafe'), description: tx('Masalar ve hızlı satış. Kişi sayısı sormadan başla.'),
     settings: { tableSales: true, quickSales: true, startPage: 'TABLES', askGuestCount: false, deliveryShortcut: false, showImages: true, fastPayment: true } },
   { id: 'restaurant', name: tx('Restoran'), description: tx('Masa, kişi sayısı, ayrı adisyonlar ve paket servis.'),
     settings: { tableSales: true, quickSales: true, startPage: 'TABLES', askGuestCount: true, deliveryShortcut: true, showImages: true, multiTicket: true, fastPayment: false } },

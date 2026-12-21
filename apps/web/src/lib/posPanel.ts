@@ -179,11 +179,11 @@ export function groupTab(g: Pick<OptionGroupAdmin, 'kind' | 'minSelect'>): Group
   return g.minSelect > 0 ? 'required' : 'optional';
 }
 
-export const GROUP_TAB_LABEL: Record<GroupTab, string> = { portion: 'Porsiyon', required: 'Zorunlu', optional: tx('İsteğe bağlı') };
+export const GROUP_TAB_LABEL: Record<GroupTab, string> = { portion: tx('Porsiyon'), required: tx('Zorunlu'), optional: tx('İsteğe bağlı') };
 
 /** "Tekli", "Çoklu · en az 1, en çok 3", "Çoklu · sınırsız · tekrar". */
 export function selectionText(g: { minSelect: number; maxSelect: number | null; allowRepeat: boolean }): string {
-  if (g.maxSelect === 1) return 'Tekli';
+  if (g.maxSelect === 1) return translate('Tekli');
   const parts = [translate('Çoklu')];
   if (g.minSelect > 0 && g.maxSelect !== null) parts.push(g.minSelect === g.maxSelect ? `tam ${g.maxSelect}` : translate('en az {minSelect}, en çok {maxSelect}', { minSelect: g.minSelect, maxSelect: g.maxSelect }));
   else if (g.minSelect > 0) parts.push(translate('en az {minSelect}, sınırsız', { minSelect: g.minSelect }));

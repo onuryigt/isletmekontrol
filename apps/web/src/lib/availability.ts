@@ -5,10 +5,10 @@ import { t, tx } from '../i18n';
 
 /** 1 = Pazartesi … 7 = Pazar (sunucuyla aynı). */
 export const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const;
-export const WEEKDAY_LONG = ['', 'Pazartesi', tx('Salı'), tx('Çarşamba'), tx('Perşembe'), 'Cuma', 'Cumartesi', 'Pazar'];
+export const WEEKDAY_LONG = ['', tx('Pazartesi'), tx('Salı'), tx('Çarşamba'), tx('Perşembe'), tx('Cuma'), tx('Cumartesi'), tx('Pazar')];
 
 export const KIND_LABEL: Record<AvailabilityKind, string> = {
-  AVAILABLE: 'Uygunum',
+  AVAILABLE: tx('Uygunum'),
   UNAVAILABLE: tx('Uygun değilim'),
 };
 
@@ -28,7 +28,7 @@ export const rangeText = (s: Pick<AvailabilitySlot, 'start' | 'end'>) => (isWhol
 
 /** Bir kaydın kısa yazısı: "Uygun değil · tüm gün", "Uygun · 09:00–17:00". */
 export function slotText(s: Pick<AvailabilitySlot, 'start' | 'end' | 'kind'>): string {
-  const what = s.kind === 'AVAILABLE' ? 'Uygun' : t('Uygun değil');
+  const what = s.kind === 'AVAILABLE' ? t('Uygun') : t('Uygun değil');
   return isWholeDay(s) ? t('{what} · tüm gün', { what }) : `${what} · ${s.start}–${s.end}`;
 }
 

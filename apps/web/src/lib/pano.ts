@@ -182,8 +182,8 @@ export const useRecordSearch = (q: string, enabled = true) => useAccountQuery<Se
 
 export const FRESHNESS_LABEL: Record<FreshnessState, string> = {
   FRESH: tx('Güncel'),
-  LATE: 'Gecikmeli',
-  STALE: 'Veri gelmiyor',
+  LATE: tx('Gecikmeli'),
+  STALE: tx('Veri gelmiyor'),
   NEVER: tx('Hiç veri gelmedi'),
   ERROR: tx('Bağlantı hatası'),
 };

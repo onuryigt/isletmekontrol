@@ -154,7 +154,7 @@ export function addMonths(month: string, n: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
-const MONTHS = ['Ocak', tx('Şubat'), 'Mart', 'Nisan', tx('Mayıs'), 'Haziran', 'Temmuz', tx('Ağustos'), tx('Eylül'), 'Ekim', tx('Kasım'), tx('Aralık')];
+const MONTHS = [tx('Ocak'), tx('Şubat'), tx('Mart'), tx('Nisan'), tx('Mayıs'), tx('Haziran'), tx('Temmuz'), tx('Ağustos'), tx('Eylül'), tx('Ekim'), tx('Kasım'), tx('Aralık')];
 export const monthLabel = (month: string) => `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
 
 export function subsidyLabel(c: { subsidyType: SubsidyType; subsidyValue: number }, money: (k: number) => string): string {

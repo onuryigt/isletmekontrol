@@ -47,7 +47,7 @@ export const useSettingsOverview = () => useAccountQuery<SettingsOverview>('sett
 export const useBranchWorkingHours = (branchId: string | undefined) =>
   useAccountQuery<BranchWorkingHours>('branch-working-hours', `/branches/${branchId}/working-hours`, !!branchId, [branchId]);
 
-export const WEEKDAY_LABELS = ['Pazartesi', tx('Salı'), tx('Çarşamba'), tx('Perşembe'), 'Cuma', 'Cumartesi', 'Pazar'];
+export const WEEKDAY_LABELS = [tx('Pazartesi'), tx('Salı'), tx('Çarşamba'), tx('Perşembe'), tx('Cuma'), tx('Cumartesi'), tx('Pazar')];
 
 /** 540 → "09:00" */
 export function minuteToTime(m: number): string {
@@ -75,7 +75,7 @@ export function dayLabel(d: WorkingDay): string {
 
 /** Haftayı kısa özetler: aynı saatli ardışık günleri birleştirir ("Pzt-Cum 09:00 - 22:00"). */
 export function weekSummary(days: WorkingDay[]): string {
-  const short = ['Pzt', 'Sal', translate('Çar'), 'Per', 'Cum', 'Cmt', 'Paz'];
+  const short = [translate('Pzt'), translate('Sal'), translate('Çar'), translate('Per'), translate('Cum'), translate('Cmt'), translate('Paz')];
   const sorted = [...days].sort((a, b) => a.weekday - b.weekday);
   const parts: string[] = [];
   let i = 0;

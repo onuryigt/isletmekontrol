@@ -18,13 +18,13 @@ import { currentLocale, t as translate, tx } from '../i18n';
 export type PosPayKind = 'CASH' | 'CARD' | 'MEAL_CARD' | 'ONLINE' | 'OTHER' | 'MOBILE' | 'ACCOUNT' | 'LOYALTY' | 'UNPAID' | 'STAFF_POINTS';
 
 const KIND_FALLBACK: Record<PosPayKind, string> = {
-  CASH: 'Nakit',
+  CASH: tx('Nakit'),
   CARD: tx('Kredi/banka kartı'),
   MEAL_CARD: tx('Yemek kartı'),
-  ONLINE: 'Online / paket platformu',
+  ONLINE: tx('Online / paket platformu'),
   OTHER: tx('Diğer'),
   MOBILE: tx('Mobil ödeme'),
-  ACCOUNT: 'Cari hesap (veresiye)',
+  ACCOUNT: tx('Cari hesap (veresiye)'),
   LOYALTY: tx('Sadakat puanı'),
   UNPAID: tx('Ödenmez'),
   STAFF_POINTS: tx('Personel puanı'),
@@ -353,10 +353,10 @@ export const PAYMENT_STATUS_TEXT: Record<AdminPaymentStatus, { label: string; st
 export const PAYMENT_SOURCE_TEXT: Record<string, string> = {
   POS: tx('Satış ekranı'),
   TERMINAL: tx('Kart cihazı'),
-  MANUAL: 'Elle onay',
+  MANUAL: tx('Elle onay'),
   QR: 'QR',
-  PANEL: 'Panel',
-  STAFF_QR: 'Personel QR',
+  PANEL: tx('Panel'),
+  STAFF_QR: tx('Personel QR'),
 };
 
 /** Kalan: sunucu vermediyse toplam − ödenen − bekleyen (≥ 0). */
@@ -376,7 +376,7 @@ export function closeBlocker(t: AdminTicket): string | null {
 /** Kalem panelden kaldırılabilir mi (14 gün, ödenmemiş adet); değilse neden. */
 export function lineRemoveBlocker(l: AdminTicketLine, status: AdminTicketStatus, panel: AdminPanelState | undefined): string | null {
   if (!panel) return translate('Sunucu düzeltme durumunu bildirmedi.');
-  if (!panel.can.removeLine) return 'Kalem iptali yetkiniz yok.';
+  if (!panel.can.removeLine) return translate('Kalem iptali yetkiniz yok.');
   if (panel.closingLocked) return translate('Günün kasa kapanışı onaylı.');
   if (!panel.editable) return translate('Kapanıştan sonra {editWindowDays} gün geçti; kalem değiştirilemez.', { editWindowDays: panel.editWindowDays });
   if (status !== 'OPEN' && status !== 'PAID') return translate('Adisyon iptal edilmiş ya da birleştirilmiş.');
@@ -387,12 +387,12 @@ export function lineRemoveBlocker(l: AdminTicketLine, status: AdminTicketStatus,
 /** Olay günlüğündeki tür adları (sunucu `label` verirse o kullanılır). */
 export const EVENT_TEXT: Record<string, string> = {
   OPEN: tx('Adisyon açıldı'),
-  ADD_LINE: 'Kalem eklendi',
-  ADD_LINES: 'Kalem eklendi',
+  ADD_LINE: tx('Kalem eklendi'),
+  ADD_LINES: tx('Kalem eklendi'),
   REMOVE_LINE: tx('Kalem kaldırıldı'),
   RESTORE_LINE: tx('Kalem geri alındı'),
-  VOID_LINE: 'Kalem iptal',
-  WASTE_LINE: 'Zayi',
+  VOID_LINE: tx('Kalem iptal'),
+  WASTE_LINE: tx('Zayi'),
   TREAT: tx('İkram'),
   DISCOUNT: tx('İndirim'),
   PRICE_OVERRIDE: tx('Fiyat değişti'),
@@ -408,7 +408,7 @@ export const EVENT_TEXT: Record<string, string> = {
   CLOSED: tx('Adisyon kapandı'),
   REOPEN: tx('Yeniden açıldı'),
   REFUND: tx('İade'),
-  CANCEL_TICKET: 'Adisyon iptal',
+  CANCEL_TICKET: tx('Adisyon iptal'),
   MOVE_TABLE: tx('Masa taşındı'),
   MERGE: tx('Birleştirildi'),
   MOVE_LINES: tx('Kalem taşındı'),
@@ -425,7 +425,7 @@ export const ADMIN_ERROR_TEXT: Record<string, string> = {
   PAYMENT_PENDING: tx('Bekleyen kart ödemesi var.'),
   POS_EDIT_WINDOW: tx('14 günden eski adisyon değiştirilemez.'),
   LINE_PAID: tx('Kalemin ödenmiş adedi kaldırılamaz; önce ödemeyi silin.'),
-  PAYMENT_EXCEEDS_REMAINING: 'Tutar kalandan fazla olamaz.',
+  PAYMENT_EXCEEDS_REMAINING: tx('Tutar kalandan fazla olamaz.'),
   TICKET_OVERPAID: tx('Ödenen tutar toplamı aşıyor; önce ödemeyi silin.'),
 };
 
@@ -541,7 +541,7 @@ export const STAFF_TX_TEXT: Record<string, string> = {
   GRANT: tx('Puan yüklendi'),
   USE: tx('Ürün alımı'),
   DAILY: tx('Günlük puan'),
-  SPEND: 'Harcama',
+  SPEND: tx('Harcama'),
   PURCHASE: tx('Ürün alımı'),
   REVERSE: tx('Geri alındı'),
   REFUND: tx('İade'),
@@ -916,14 +916,14 @@ export interface PosAccountEntry {
 export const ACCOUNT_ENTRY_TEXT: Record<string, string> = {
   SPEND: tx('POS harcaması'),
   CHARGE: tx('POS harcaması'),
-  PAYMENT: 'Tahsilat',
-  COLLECTION: 'Tahsilat',
+  PAYMENT: tx('Tahsilat'),
+  COLLECTION: tx('Tahsilat'),
   REVERSAL: tx('Geri alındı'),
   REFUND: tx('İade'),
   ADJUST: tx('Düzeltme'),
 };
 
-export const COLLECTION_METHOD_TEXT: Record<string, string> = { CASH: 'Nakit', CARD: 'Kart', EFT: 'Havale/EFT', PAID_TO_ACCOUNT: tx('Hesaba ödendi'), OTHER: tx('Diğer') };
+export const COLLECTION_METHOD_TEXT: Record<string, string> = { CASH: tx('Nakit'), CARD: tx('Kart'), EFT: 'Havale/EFT', PAID_TO_ACCOUNT: tx('Hesaba ödendi'), OTHER: tx('Diğer') };
 
 /** Tutar hatalı adisyon: inceleme işareti. */
 export type MismatchReviewStatus = 'REVIEWED' | 'RECONCILED';

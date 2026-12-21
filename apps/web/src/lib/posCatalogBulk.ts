@@ -69,8 +69,8 @@ export function restoreText(r: BulkRestoreResult) {
 
 // ---- Günlük satış sınırı ----
 
-export const WEEK_DAYS = ['Pazartesi', tx('Salı'), tx('Çarşamba'), tx('Perşembe'), 'Cuma', 'Cumartesi', 'Pazar'] as const;
-export const WEEK_SHORT = ['Pzt', 'Sal', tx('Çar'), 'Per', 'Cum', 'Cmt', 'Paz'] as const;
+export const WEEK_DAYS = [tx('Pazartesi'), tx('Salı'), tx('Çarşamba'), tx('Perşembe'), tx('Cuma'), tx('Cumartesi'), tx('Pazar')] as const;
+export const WEEK_SHORT = [tx('Pzt'), tx('Sal'), tx('Çar'), tx('Per'), tx('Cum'), tx('Cmt'), tx('Paz')] as const;
 
 export interface BranchDailyLimit {
   branchId: string;

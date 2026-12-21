@@ -20,11 +20,11 @@ export function fmtSignedTl(tl: number): string {
 export const MAPPING_KINDS: PosMappingKind[] = ['CATEGORY', 'PRODUCT', 'TAX', 'PAYMENT', 'STAFF'];
 
 export const MAPPING_KIND_LABEL: Record<PosMappingKind, string> = {
-  CATEGORY: 'Kategori',
+  CATEGORY: tx('Kategori'),
   PRODUCT: tx('Ürün'),
   TAX: 'KDV',
   PAYMENT: tx('Ödeme türü'),
-  STAFF: 'Garson',
+  STAFF: tx('Garson'),
 };
 
 /** Eşlenmemiş kayıt sayısı (yoksayılanlar sayılmaz). */

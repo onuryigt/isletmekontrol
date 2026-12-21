@@ -6,7 +6,7 @@
 import type { AttentionItem, AttentionSeverity } from '../api/types';
 import type { Status } from '../components/ui';
 import { fmtDateTime, fmtDay, fmtDuration, fmtMoneyWhole, fmtPct, timeOf } from './format';
-import { t } from '../i18n';
+import { t, tx } from '../i18n';
 
 export interface AttentionText {
   /** Satırın cümlesi; şube adı ayrıca gösterilir. */
@@ -101,7 +101,7 @@ export function attentionText(item: AttentionItem, now = new Date()): AttentionT
       const name = str(d.productName);
       return {
         text: count === 1 && name ? t('{name} kritik seviyenin altında', { name }) : name ? t('{count} ürün kritik seviyenin altında, ilki {name}', { count, name }) : t('{count} ürün kritik seviyenin altında', { count }),
-        action: 'Stok durumuna bak',
+        action: t('Stok durumuna bak'),
       };
     }
     case 'INVOICE_OVERDUE': {
@@ -140,4 +140,4 @@ export function attentionText(item: AttentionItem, now = new Date()): AttentionT
 }
 
 export const SEVERITY_STATUS: Record<AttentionSeverity, Status> = { critical: 'critical', warning: 'behind', info: 'info' };
-export const SEVERITY_LABEL: Record<AttentionSeverity, string> = { critical: 'Kritik', warning: 'Dikkat', info: 'Onay bekliyor' };
+export const SEVERITY_LABEL: Record<AttentionSeverity, string> = { critical: tx('Kritik'), warning: tx('Dikkat'), info: tx('Onay bekliyor') };

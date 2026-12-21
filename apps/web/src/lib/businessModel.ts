@@ -13,7 +13,7 @@ import { tx } from '../i18n';
 export const BUSINESS_MODEL_LABEL: Record<BusinessModel, string> = {
   SINGLE: tx('Tek işletme'),
   MULTI_BRANCH: tx('Çok şubeli'),
-  FRANCHISE: 'Franchise',
+  FRANCHISE: tx('Franchise'),
 };
 
 export function businessModelOf(access: MyAccess | undefined | null): BusinessModel {

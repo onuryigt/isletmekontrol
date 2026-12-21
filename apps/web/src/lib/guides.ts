@@ -73,7 +73,7 @@ const CORE_TOURS: TourDef[] = [
     key: 'genel-bakis',
     title: tx('Genel bakış'),
     path: '/panel',
-    section: 'Anasayfa',
+    section: tx('Anasayfa'),
     summary: tx('Dönem seçimi, kartlar ve dikkat listesi.'),
     steps: [
       { target: TITLE, title: tx('Genel bakış'), text: tx('Günün özeti ve dikkat isteyen işler burada. Kartlar yalnızca yetkinizin yettiği şubeleri sayar.') },
@@ -86,7 +86,7 @@ const CORE_TOURS: TourDef[] = [
     key: 'kisiler',
     title: tx('Kişiler ve davet'),
     path: '/panel/kisiler',
-    section: 'Personel',
+    section: tx('Personel'),
     summary: tx('Ekibi davet etme, rol ve şube atama.'),
     permission: 'MEMBER_VIEW',
     steps: [
@@ -99,7 +99,7 @@ const CORE_TOURS: TourDef[] = [
     key: 'vardiya',
     title: tx('Vardiya planı'),
     path: '/panel/vardiya',
-    section: 'Personel',
+    section: tx('Personel'),
     summary: tx('Haftalık plan, şablonlar ve yayınlama.'),
     permission: 'SHIFT_MANAGE',
     steps: [
@@ -112,7 +112,7 @@ const CORE_TOURS: TourDef[] = [
     key: 'giris-cikis',
     title: tx('Giriş-çıkış ve düzeltme'),
     path: '/panel/giris-cikis',
-    section: 'Personel',
+    section: tx('Personel'),
     summary: tx('Kim içeride, eksik çıkışlar ve düzeltmeler.'),
     permission: 'ATTENDANCE_MANAGE',
     steps: [
@@ -124,7 +124,7 @@ const CORE_TOURS: TourDef[] = [
     key: 'izinler',
     title: tx('İzinler'),
     path: '/panel/izinler',
-    section: 'Personel',
+    section: tx('Personel'),
     summary: tx('İzin onayı, bakiye ve takvim.'),
     permission: 'LEAVE_APPROVE',
     steps: [
@@ -136,7 +136,7 @@ const CORE_TOURS: TourDef[] = [
     key: 'gorevler',
     title: tx('Görevler'),
     path: '/panel/gorevler',
-    section: 'Personel',
+    section: tx('Personel'),
     summary: tx('Tekrarlı görevler, günün listesi ve değerlendirme.'),
     permission: 'TASK_MANAGE',
     steps: [
@@ -148,7 +148,7 @@ const CORE_TOURS: TourDef[] = [
     key: 'puantaj',
     title: tx('Puantaj'),
     path: '/panel/puantaj',
-    section: 'Personel',
+    section: tx('Personel'),
     summary: tx('Ay sonu çalışma çizelgesi ve dışa aktarma.'),
     permission: 'REPORT_VIEW',
     steps: [
@@ -160,7 +160,7 @@ const CORE_TOURS: TourDef[] = [
     key: 'onaylar',
     title: tx('Onay kutusu'),
     path: '/panel/onaylar',
-    section: 'Personel',
+    section: tx('Personel'),
     summary: tx('İzin, mesai, düzeltme ve vardiya taleplerini tek yerden onaylama.'),
     anyOf: ['LEAVE_APPROVE', 'SHIFT_MANAGE', 'ATTENDANCE_MANAGE'],
     steps: [
@@ -172,7 +172,7 @@ const CORE_TOURS: TourDef[] = [
     key: 'satislar',
     title: tx('Satışlar'),
     path: '/panel/satislar',
-    section: 'Raporlar',
+    section: tx('Raporlar'),
     summary: tx('Ciro, fiş sayısı, sepet ortalaması ve hedefler.'),
     permission: 'SALES_VIEW',
     steps: [
@@ -184,7 +184,7 @@ const CORE_TOURS: TourDef[] = [
     key: 'fisler',
     title: tx('Fişler'),
     path: '/panel/fisler',
-    section: 'Raporlar',
+    section: tx('Raporlar'),
     summary: tx('Fiş arama, iptal ve indirim incelemesi.'),
     permission: 'SALES_VIEW',
     steps: [
@@ -196,7 +196,7 @@ const CORE_TOURS: TourDef[] = [
     key: 'faturalar',
     title: tx('Faturalar'),
     path: '/panel/finans/faturalar',
-    section: 'Muhasebe',
+    section: tx('Muhasebe'),
     summary: tx('Alış ve satış faturaları, vade ve ödeme.'),
     anyOf: LEDGER_READERS,
     steps: [
@@ -208,8 +208,8 @@ const CORE_TOURS: TourDef[] = [
     key: 'stok-durumu',
     title: tx('Stok durumu'),
     path: '/panel/stok/durum',
-    section: 'Stok',
-    summary: 'Depo depo miktar, kritik seviye ve hareketler.',
+    section: tx('Stok'),
+    summary: tx('Depo depo miktar, kritik seviye ve hareketler.'),
     permission: 'STOCK_VIEW',
     steps: [
       { target: TITLE, title: tx('Stok durumu'), text: tx('Her ürünün depolardaki miktarı. Kritik seviyenin altına düşenler işaretlenir.') },
@@ -221,7 +221,7 @@ const CORE_TOURS: TourDef[] = [
     title: tx('Operasyon denetimi'),
     path: '/panel/denetimler',
     section: tx('Yönetim'),
-    summary: 'Denetim formu, plan ve rapor.',
+    summary: tx('Denetim formu, plan ve rapor.'),
     anyOf: INSPECTION_ANY,
     steps: [
       { target: TITLE, title: tx('Denetimler'), text: tx('Şube denetimlerini başlatın, puanları ve bulguları takip edin.') },
@@ -245,7 +245,7 @@ const CORE_TOURS: TourDef[] = [
     key: 'salon',
     title: tx('Salon ve masalar'),
     path: '/panel/satis-ekrani/salon',
-    section: 'Salon',
+    section: tx('Salon'),
     summary: tx('Bölüm ekleyin, masaları yerleştirin, krokiyi kaydedin.'),
     permission: 'POS_MANAGE',
     steps: [
@@ -256,7 +256,7 @@ const CORE_TOURS: TourDef[] = [
   },
   {
     key: 'fiyat-degisiklikleri', path: '/panel/satis-raporlari/price-changes', title: tx('Fiyat değişiklikleri'),
-    section: 'Raporlar', permission: 'SALES_VIEW', summary: tx('Bir dakikada fiyat farkını ve satış adedini inceleyin.'),
+    section: tx('Raporlar'), permission: 'SALES_VIEW', summary: tx('Bir dakikada fiyat farkını ve satış adedini inceleyin.'),
     steps: [
       { target: '[data-tour="rapor-donem"]', title: tx('Dönemi seçin'), text: tx('Bu ayın değişiklikleriyle başlarsınız. İki tarih seçip Tarihi uygula düğmesine basın.') },
       { target: '[data-tour="rapor-ara"]', title: tx('Değişikliği bulun'), text: tx('Ürün adı, kodu veya fiyatı değiştiren kişiyle arayın.') },
@@ -265,7 +265,7 @@ const CORE_TOURS: TourDef[] = [
   },
   {
     key: 'kalem-dokumu', path: '/panel/satis-raporlari/items', title: tx('Kalem dökümü'),
-    section: 'Raporlar', permission: 'SALES_VIEW', summary: tx('Silinen kalemi bulun ve fişine gidin.'),
+    section: tx('Raporlar'), permission: 'SALES_VIEW', summary: tx('Silinen kalemi bulun ve fişine gidin.'),
     steps: [
       { target: '[data-tour="rapor-donem"]', title: tx('Kalemleri daraltın'), text: tx('Şubeyi ve tarih aralığını seçin. İkram, indirim ve atık süzgeçlerini birlikte kullanabilirsiniz.') },
       { target: '[data-tour="kalem-mutfak"]', title: tx('Gönderimi kontrol edin'), text: tx('Masaya eklenmedi ile gönderilmeden silinenleri bulun. Gönderim bilgisi eksik olanları ayrıca süzebilirsiniz.') },
@@ -274,7 +274,7 @@ const CORE_TOURS: TourDef[] = [
   },
   {
     key: 'salon-bolum', path: '/panel/satis-ekrani/salon', title: tx('Bölümün yerleşimi'),
-    section: 'Salon', permission: 'POS_MANAGE', summary: tx('Seçili bölümde masa ve aksesuarları yerleştirin.'),
+    section: tx('Salon'), permission: 'POS_MANAGE', summary: tx('Seçili bölümde masa ve aksesuarları yerleştirin.'),
     steps: [
       { target: '[data-tour="bolum-masalar"]', title: tx('Bölümün masaları'), text: tx('Masa sırasını ve doluluğu kontrol edin. Liste sırası satış ekranındaki düz görünümü belirler.') },
       { target: '[data-tour="bolum-havuz"]', title: tx('Masayı konumlandırın'), text: tx('Krokide bir masa seçip beklemeye alın. Masa çipini ve ardından boş bir hücreyi seçerek taşıyın.') },
@@ -419,7 +419,7 @@ export const GUIDE_STATUS_TEXT: Record<GuideStatus, string> = {
   STARTED: tx('Yarıda kaldı'),
   DONE: tx('Tamamlandı'),
   SKIPPED: tx('Atlandı'),
-  SNOOZED: 'Ertelendi',
+  SNOOZED: tx('Ertelendi'),
   DISMISSED: tx('Gösterilmiyor'),
 };
 

@@ -214,7 +214,7 @@ export function accountStatusText(status: MyAccess['account']['status'], trialEn
       return t('Denemenin bitmesine {days} gün var', { days });
     }
     case 'ACTIVE':
-      return 'Abonelik etkin';
+      return t('Abonelik etkin');
     case 'READ_ONLY':
       return t('Salt okunur: değişiklik yapılamaz');
     case 'SUSPENDED':

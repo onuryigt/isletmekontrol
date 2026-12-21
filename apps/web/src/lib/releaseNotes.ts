@@ -4,11 +4,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { qs } from './pano';
 import { useAccountQuery } from './queries';
 import { useSession } from './session';
+import { tx } from '../i18n';
 
 export type ReleaseKind = 'NEW' | 'IMPROVEMENT' | 'FIX';
 export type ReleaseScope = 'PANEL' | 'API';
 
-export const KIND_LABEL: Record<ReleaseKind, string> = { NEW: 'Yeni', IMPROVEMENT: 'İyileştirme', FIX: 'Düzeltme' };
+export const KIND_LABEL: Record<ReleaseKind, string> = { NEW: tx('Yeni'), IMPROVEMENT: tx('İyileştirme'), FIX: tx('Düzeltme') };
 export const SCOPE_LABEL: Record<ReleaseScope, string> = { PANEL: 'Panel', API: 'API' };
 
 export interface ReleaseNoteItem {

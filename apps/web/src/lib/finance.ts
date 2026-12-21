@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { Status } from '../components/ui';
 import { parseTl } from './posHub';
 import { useSession } from './session';
+import { t } from '../i18n';
 
 // ---------------------------------------------------------------------------
 // Tipler
@@ -700,7 +701,7 @@ export function closingSummary(d: ClosingDraft) {
 /** Kasa farkı metni: "₺25,00 fazla", "₺10,00 eksik", "Fark yok". */
 export function diffLabel(diff: number | null | undefined, fmt: (kurus: number) => string): string {
   if (diff === null || diff === undefined) return '–';
-  if (diff === 0) return 'Fark yok';
+  if (diff === 0) return t('Fark yok');
   return `${fmt(Math.abs(diff))} ${diff > 0 ? 'fazla' : 'eksik'}`;
 }
 

@@ -16,7 +16,7 @@ import { tx } from '../i18n';
 // ---- Kategori tipi ----
 
 export const CATEGORY_KINDS: CategoryKind[] = ['MAIN', 'EXTRA', 'EXCLUDED'];
-export const CATEGORY_KIND_LABEL: Record<CategoryKind, string> = { MAIN: tx('Ana ürünler'), EXTRA: 'Ekstralar', EXCLUDED: tx('Ciro dışı') };
+export const CATEGORY_KIND_LABEL: Record<CategoryKind, string> = { MAIN: tx('Ana ürünler'), EXTRA: tx('Ekstralar'), EXCLUDED: tx('Ciro dışı') };
 export const CATEGORY_KIND_HINT: Record<CategoryKind, string> = {
   MAIN: tx('Satış ve ciro raporlarında olağan ürün olarak sayılır.'),
   EXTRA: tx('Ek ürünler (sos, ekstra malzeme). Ciroya girer; raporlarda ayrı görülebilir.'),

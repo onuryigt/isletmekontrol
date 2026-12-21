@@ -66,7 +66,7 @@ export function newRow(kind: CountItemKind = 'ITEM'): ItemRow {
   return {
     key: `r${++rowSeq}`,
     kind,
-    name: kind === 'CASH' ? 'Kasa (nakit)' : '',
+    name: kind === 'CASH' ? translate('Kasa (nakit)') : '',
     unit: '',
     expectation: kind === 'CASH' ? 'SALES' : 'NONE',
     productMatch: '',
@@ -104,7 +104,7 @@ export function formFromTemplate(t: CountTemplate): TemplateForm {
 
 /** Satırları API gövdesine çevirir; hata varsa ilk hatayı verir. */
 export function rowsToItems(rows: ItemRow[]): { items?: object[]; error?: string } {
-  if (rows.length === 0) return { error: 'En az bir kalem ekleyin.' };
+  if (rows.length === 0) return { error: translate('En az bir kalem ekleyin.') };
   const items: object[] = [];
   const names = new Set<string>();
   for (const [idx, r] of rows.entries()) {

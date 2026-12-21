@@ -83,7 +83,7 @@ export function leaveLength(l: Pick<Leave, 'days' | 'workDays' | 'startTime' | '
 
 export const paidLabel = (paid: boolean | null | undefined) => (paid === null || paid === undefined ? '' : paid ? translate('Ücretli') : translate('Ücretsiz'));
 
-export const OFF_REASON_LABEL: Record<OffReason, string> = { REST: 'Hafta tatili', WEEKLY_OFF: tx('Hafta tatili (işaretli)'), HOLIDAY: 'Resmi tatil' };
+export const OFF_REASON_LABEL: Record<OffReason, string> = { REST: tx('Hafta tatili'), WEEKLY_OFF: tx('Hafta tatili (işaretli)'), HOLIDAY: tx('Resmi tatil') };
 
 export const ADJUSTMENT_KIND_LABEL: Record<'OPENING' | 'CORRECTION' | 'PAID_OUT', string> = {
   OPENING: tx('Açılış bakiyesi'),
@@ -91,7 +91,7 @@ export const ADJUSTMENT_KIND_LABEL: Record<'OPENING' | 'CORRECTION' | 'PAID_OUT'
   PAID_OUT: tx('Ücreti ödenen gün'),
 };
 
-const WEEKDAY_LONG = ['', 'Pazartesi', tx('Salı'), tx('Çarşamba'), tx('Perşembe'), 'Cuma', 'Cumartesi', 'Pazar'];
+const WEEKDAY_LONG = ['', tx('Pazartesi'), tx('Salı'), tx('Çarşamba'), tx('Perşembe'), tx('Cuma'), tx('Cumartesi'), tx('Pazar')];
 export const weekdayName = (isoWeekday: number) => WEEKDAY_LONG[isoWeekday] ?? '';
 
 /** "Haftada 6 gün · günde 7,5 sa · hafta tatili ücretli". */
@@ -130,7 +130,7 @@ const csvCell = (v: string | number | null) => {
 };
 /** Ekip bakiyesini Excel'in açtığı noktalı virgüllü CSV'ye çevirir. */
 export function balancesCsv(rows: LeaveBalanceRow[]): string {
-  const head = [translate('Kişi'), translate('Şube'), translate('İşe giriş'), translate('Kıdem (yıl)'), translate('İzin yılı'), 'Hak', 'Devreden', translate('Düzeltme'), translate('Kullanılan'), 'Bekleyen', 'Kalan', 'Sonraki hak'];
+  const head = [translate('Kişi'), translate('Şube'), translate('İşe giriş'), translate('Kıdem (yıl)'), translate('İzin yılı'), translate('Hak'), translate('Devreden'), translate('Düzeltme'), translate('Kullanılan'), translate('Bekleyen'), translate('Kalan'), translate('Sonraki hak')];
   const lines = rows.map((r) =>
     [
       r.personName,
@@ -184,8 +184,8 @@ export const leaveTypeOption = (t: LeaveType, settings?: LeaveSettings) => {
 /** Bakiye kartındaki kısa cümle. */
 export function balanceSentence(b: Pick<PersonLeaveBalance, 'status' | 'current' | 'pendingTotal' | 'nextAccrual'>): string {
   if (b.status !== 'OK' || !b.current) return translate('İşe giriş tarihi girilmediği için yıllık izin bakiyesi hesaplanamıyor.');
-  const parts = [`Kalan ${fmtDays(b.current.remaining)}`];
-  if (b.pendingTotal) parts.push(`${fmtDays(b.pendingTotal)} onay bekliyor`);
-  if (b.nextAccrual) parts.push(`${fmtDate(b.nextAccrual.date)} tarihinde ${fmtDays(b.nextAccrual.days)} eklenecek`);
+  const parts = [translate('Kalan {gun}', { gun: fmtDays(b.current.remaining) })];
+  if (b.pendingTotal) parts.push(translate('{gun} onay bekliyor', { gun: fmtDays(b.pendingTotal) }));
+  if (b.nextAccrual) parts.push(translate('{tarih} tarihinde {gun} eklenecek', { tarih: fmtDate(b.nextAccrual.date), gun: fmtDays(b.nextAccrual.days) }));
   return parts.join(' · ');
 }

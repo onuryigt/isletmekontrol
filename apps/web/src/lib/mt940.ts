@@ -11,7 +11,7 @@
 import type { Table } from './sheet';
 import { t, tx } from '../i18n';
 
-export const MT940_HEADERS = ['Tarih', tx('Valör'), tx('Açıklama'), 'Tutar', 'Bakiye', 'Referans', tx('Karşı IBAN'), tx('Karşı taraf')] as const;
+export const MT940_HEADERS = [tx('Tarih'), tx('Valör'), tx('Açıklama'), tx('Tutar'), tx('Bakiye'), tx('Referans'), tx('Karşı IBAN'), tx('Karşı taraf')] as const;
 
 export interface Mt940Line {
   date: string;

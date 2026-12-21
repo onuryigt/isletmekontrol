@@ -269,7 +269,7 @@ export const useNoticeLog = (f: { from?: string; to?: string; kind?: string; bra
 // ---------------------------------------------------------------------------
 
 export const AUDIENCE_LABEL: Record<AnnouncementAudience, string> = {
-  ALL: 'Herkes',
+  ALL: tx('Herkes'),
   MEMBERS: tx('Seçili kişiler'),
   ON_SHIFT: tx('O gün vardiyası olanlar'),
   CLOCKED_IN: tx('Şu an mesaide olanlar'),
@@ -285,7 +285,7 @@ export const AUDIENCE_HELP: Record<AnnouncementAudience, string> = {
 export const BUCKET_LABEL: Record<AnnouncementBucket, string> = {
   SENT: tx('Gönderilenler'),
   SCHEDULED: tx('Zamanlanmış'),
-  DRAFT: 'Taslaklar',
+  DRAFT: tx('Taslaklar'),
   ARCHIVED: tx('Arşiv'),
 };
 

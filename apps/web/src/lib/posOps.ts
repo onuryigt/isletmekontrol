@@ -237,7 +237,7 @@ export const SERVICE_CHARGE_LABEL: Record<ServiceChargeKind, string> = {
 
 export const SERVICE_CHARGE_HINT: Record<ServiceChargeKind, string> = {
   NONE: tx('Adisyonlara servis ücreti eklenmez.'),
-  FIXED: 'Her adisyona bir kez eklenir.',
+  FIXED: tx('Her adisyona bir kez eklenir.'),
   PERCENT: tx('İndirimlerden sonraki adisyon tutarı üzerinden hesaplanır.'),
   PER_GUEST: tx('Adisyondaki kişi sayısıyla çarpılır; kişi sayısı girilmemişse satış ekranı sorar.'),
 };
@@ -308,7 +308,7 @@ export function wholePercentOf(text: string, min = 0): number | null {
 export function serviceChargeText(p: Pick<OpsPolicy, 'serviceChargeType' | 'serviceChargeValue'>): string {
   switch (p.serviceChargeType) {
     case 'NONE':
-      return 'Yok';
+      return translate('Yok');
     case 'PERCENT':
       return bpText(p.serviceChargeValue);
     case 'FIXED':
@@ -325,7 +325,7 @@ export function discountValueText(d: Pick<OpsDiscount, 'type' | 'value'>): strin
 
 /** Onay kuralının eşik metni. */
 export function thresholdText(threshold: number): string {
-  return threshold > 0 ? translate('{tutar} ve üstü onay ister', { tutar: fmtMoney(threshold) }) : 'Her zaman onay ister';
+  return threshold > 0 ? translate('{tutar} ve üstü onay ister', { tutar: fmtMoney(threshold) }) : translate('Her zaman onay ister');
 }
 
 // ---- Günlük ----
@@ -333,7 +333,7 @@ export function thresholdText(threshold: number): string {
 /** Onay nedeni (sunucudaki ApprovalReason). */
 export const APPROVAL_REASON_TEXT: Record<string, string> = {
   ROLE: tx('rol kısıtı'),
-  PERMISSION: 'yetkisi yok',
+  PERMISSION: tx('yetkisi yok'),
   LIMIT: 'rol limiti',
   RULE: tx('işletme kuralı'),
 };
@@ -379,14 +379,14 @@ export function eventDetailText(e: Pick<OpsLogEvent, 'type' | 'detail'>): string
 export const OPS_PERMISSION_TEXT: Record<string, string> = {
   POS_VOID: 'kalem iptali yetkisi',
   POS_TICKET_CANCEL: 'adisyon iptali yetkisi',
-  POS_TREAT: 'ikram yetkisi',
+  POS_TREAT: tx('ikram yetkisi'),
   POS_PRICE_OVERRIDE: tx('fiyat düşürme yetkisi'),
   POS_PRICE_INCREASE: tx('fiyat artırma yetkisi'),
   POS_WASTE: 'zayi yetkisi',
-  POS_DISCOUNT: 'indirim yetkisi',
+  POS_DISCOUNT: tx('indirim yetkisi'),
   // POS-5
   POS_PAYMENT_VOID: tx('ödeme silme yetkisi'),
   POS_PAYMENT_EDIT: tx('ödeme düzenleme yetkisi'),
-  POS_REFUND: 'iade yetkisi',
+  POS_REFUND: tx('iade yetkisi'),
   POS_REOPEN: tx('yeniden açma yetkisi'),
 };

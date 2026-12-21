@@ -233,7 +233,7 @@ export interface GroupState {
 export function ruleBadge(min: number, max: number | null): string {
   if (min > 0) {
     if (max === min) return t('Zorunlu · {min} seçin', { min });
-    if (max === null) return `Zorunlu · en az ${min}`;
+    if (max === null) return t('Zorunlu · en az {min}', { min });
     return t('Zorunlu · {min}–{max} seçin', { min, max });
   }
   return max === null ? t('İsteğe bağlı') : t('İsteğe bağlı · en çok {max}', { max });

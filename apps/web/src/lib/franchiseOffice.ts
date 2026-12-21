@@ -17,8 +17,8 @@ export const KIND_LABEL: Record<string, string> = {
   FEE_BILL: tx('Ücret faturası'),
 };
 
-export const FEE_KIND_LABEL: Record<FeeKind, string> = { ROYALTY: 'Royalty', SERVICE: 'Hizmet bedeli', MARKETING: tx('Pazarlama payı'), OTHER: tx('Diğer') };
-export const BILL_STATUS_LABEL: Record<string, string> = { DRAFT: 'Taslak', ISSUED: 'Kesildi', VOID: tx('İptal') };
+export const FEE_KIND_LABEL: Record<FeeKind, string> = { ROYALTY: tx('Royalty'), SERVICE: tx('Hizmet bedeli'), MARKETING: tx('Pazarlama payı'), OTHER: tx('Diğer') };
+export const BILL_STATUS_LABEL: Record<string, string> = { DRAFT: tx('Taslak'), ISSUED: tx('Kesildi'), VOID: tx('İptal') };
 
 export type FeeKind = 'ROYALTY' | 'SERVICE' | 'MARKETING' | 'OTHER';
 export type FeeBasis = 'PERCENT_NET' | 'FIXED';
@@ -219,8 +219,8 @@ export function statementCsv(s: Statement): string {
   const money = (k: number) => (k / 100).toFixed(2).replace('.', ',');
   const esc = (v: string) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   const rows = [
-    ['Tarih', translate('Tür'), translate('Açıklama'), 'Belge', translate('Borç'), 'Alacak', 'Bakiye', 'Durum'],
-    [s.from, '', 'Devir', '', '', '', money(s.opening), ''],
+    [translate('Tarih'), translate('Tür'), translate('Açıklama'), translate('Belge'), translate('Borç'), translate('Alacak'), translate('Bakiye'), translate('Durum')],
+    [s.from, '', translate('Devir'), '', '', '', money(s.opening), ''],
     ...s.lines.map((l) => [l.date, l.kindLabel, l.description, l.reference ?? '', l.debit ? money(l.debit) : '', l.credit ? money(l.credit) : '', l.balance === null ? '' : money(l.balance), l.voided ? translate('İptal: {deger}', { deger: l.voidReason ?? '' }) : '']),
     [s.to, '', translate('Kapanış'), '', money(s.debit), money(s.credit), money(s.closing), ''],
   ];

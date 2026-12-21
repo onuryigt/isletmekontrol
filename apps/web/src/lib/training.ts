@@ -8,6 +8,7 @@
  */
 import type { PermissionKey } from './permissions';
 import { useAccountMutation, useAccountQuery } from './queries';
+import { t, tx } from '../i18n';
 
 export const TRAINING_PATH = '/panel/egitim';
 export const MY_TRAINING_PATH = '/m/egitim';
@@ -18,8 +19,8 @@ export type CourseStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 export type LessonKind = 'TEXT' | 'LINK' | 'FILE';
 export type TrainingState = 'NOT_STARTED' | 'IN_PROGRESS' | 'QUIZ' | 'FAILED' | 'COMPLETED' | 'EXPIRED';
 
-export const COURSE_STATUS_LABEL: Record<CourseStatus, string> = { DRAFT: 'Taslak', PUBLISHED: 'Yayında', ARCHIVED: 'Arşivde' };
-export const LESSON_KIND_LABEL: Record<LessonKind, string> = { TEXT: 'Metin', LINK: 'Bağlantı', FILE: 'Dosya' };
+export const COURSE_STATUS_LABEL: Record<CourseStatus, string> = { DRAFT: tx('Taslak'), PUBLISHED: tx('Yayında'), ARCHIVED: tx('Arşivde') };
+export const LESSON_KIND_LABEL: Record<LessonKind, string> = { TEXT: tx('Metin'), LINK: tx('Bağlantı'), FILE: tx('Dosya') };
 
 export interface TrainingAudience {
   all: boolean;
@@ -226,4 +227,4 @@ export function stateTone(s: { state: TrainingState; overdue: boolean }): 'ahead
   }
 }
 
-export const minutesText = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} sa${m % 60 ? ` ${m % 60} dk` : ''}` : `${m} dk`);
+export const minutesText = (m: number) => (m >= 60 ? (m % 60 ? t('{h} sa {m} dk', { h: Math.floor(m / 60), m: m % 60 }) : t('{h} sa', { h: Math.floor(m / 60) })) : t('{n} dk', { n: m }));

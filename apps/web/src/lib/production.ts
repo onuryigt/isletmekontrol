@@ -41,7 +41,7 @@ export type PlanStatus = 'DRAFT' | 'LOCKED';
 export const WORK_ORDER_STATUS_LABEL: Record<WorkOrderStatus, string> = {
   PLANNED: tx('Planlandı'),
   IN_PROGRESS: tx('Üretimde'),
-  PAUSED: 'Durduruldu',
+  PAUSED: tx('Durduruldu'),
   COMPLETED: tx('Tamamlandı'),
   CANCELLED: tx('İptal edildi'),
   REVERSED: tx('Geri alındı'),
@@ -72,7 +72,7 @@ export const ACTION_ORDER: WorkOrderAction[] = ['start', 'record', 'complete', '
 
 export const EVENT_LABEL: Record<string, string> = {
   START: tx('Başlatıldı'),
-  STOP: 'Durduruldu',
+  STOP: tx('Durduruldu'),
   RECORD: tx('Üretim kaydedildi'),
   COMPLETE: tx('Tamamlandı'),
   CANCEL: tx('İptal edildi'),
@@ -87,7 +87,7 @@ export const EVENT_LABEL: Record<string, string> = {
 export type StepStatus = 'PENDING' | 'IN_PROGRESS' | 'DONE' | 'SKIPPED';
 export type StepAction = 'start' | 'done' | 'skip';
 export const STEP_TONE: Record<StepStatus, 'default' | 'info' | 'success' | 'warning'> = { PENDING: 'default', IN_PROGRESS: 'info', DONE: 'success', SKIPPED: 'warning' };
-export const STEP_ACTION_LABEL: Record<StepAction, string> = { start: tx('Başlat'), done: 'Bitir', skip: 'Atla' };
+export const STEP_ACTION_LABEL: Record<StepAction, string> = { start: tx('Başlat'), done: tx('Bitir'), skip: tx('Atla') };
 
 export interface RecipeStep {
   stepNo: number;
@@ -147,7 +147,7 @@ export interface WorkOrderStep {
   actions: StepAction[];
 }
 
-export const PLAN_STATUS_LABEL: Record<PlanStatus, string> = { DRAFT: 'Taslak', LOCKED: 'Kilitli' };
+export const PLAN_STATUS_LABEL: Record<PlanStatus, string> = { DRAFT: tx('Taslak'), LOCKED: tx('Kilitli') };
 
 // ---------------------------------------------------------------------------
 // Tipler

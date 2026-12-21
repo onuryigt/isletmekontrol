@@ -33,20 +33,20 @@ export const BADGE_CHANNELS: BadgeChannel[] = ['TAKEAWAY', 'DINE_IN', 'DELIVERY'
 export const DEFAULT_BADGES: BoardBadges = {
   placement: 'NONE',
   items: {
-    TAKEAWAY: { enabled: true, label: 'Gel-al', color: POS_BOARD_BADGE_COLORS.TAKEAWAY },
+    TAKEAWAY: { enabled: true, label: tx('Gel-al'), color: POS_BOARD_BADGE_COLORS.TAKEAWAY },
     DINE_IN: { enabled: true, label: tx('Masada'), color: POS_BOARD_BADGE_COLORS.DINE_IN },
     DELIVERY: { enabled: true, label: tx('Paket'), color: POS_BOARD_BADGE_COLORS.DELIVERY },
     KIOSK: { enabled: true, label: tx('Kiosk'), color: POS_BOARD_BADGE_COLORS.KIOSK },
   },
 };
-export const BADGE_NAMES: Record<BadgeChannel, string> = { TAKEAWAY: 'Gel-al', DINE_IN: tx('Masalı'), DELIVERY: 'Paket', KIOSK: 'Kiosk' };
+export const BADGE_NAMES: Record<BadgeChannel, string> = { TAKEAWAY: tx('Gel-al'), DINE_IN: tx('Masalı'), DELIVERY: tx('Paket'), KIOSK: tx('Kiosk') };
 export const PLACEMENTS: Record<BadgePlacement, string> = { NONE: tx('Rozet gösterme'), ALL: tx('Tüm sütunlarda'), READY: tx('Yalnız “Hazır”da') };
 export const DELIVERY_MODES: Record<DeliveryMode, string> = { INLINE: tx('Diğer siparişlerle aynı sütunlarda'), STRIP: tx('Hazır olunca ayrı şeritte'), HIDDEN: tx('Gösterme') };
 export const SOUNDS: Record<BoardSound, string> = {
-  BELL: 'Zil', CHIME: tx('Çan (iki ton)'), DING: tx('Kısa “ding”'), TRIPLE: tx('Üç kısa bip'), DOORBELL: tx('Kapı zili (ding-dong)'), MARIMBA: 'Marimba',
-  ARPEGGIO: tx('Yükselen üç nota'), FANFARE: tx('Kısa fanfar'), GONG: 'Gong', SWEEP: tx('Yükselen ıslık'),
+  BELL: tx('Zil'), CHIME: tx('Çan (iki ton)'), DING: tx('Kısa “ding”'), TRIPLE: tx('Üç kısa bip'), DOORBELL: tx('Kapı zili (ding-dong)'), MARIMBA: tx('Marimba'),
+  ARPEGGIO: tx('Yükselen üç nota'), FANFARE: tx('Kısa fanfar'), GONG: tx('Gong'), SWEEP: tx('Yükselen ıslık'),
 };
-export const SOUND_REPEATS: Record<string, string> = { 1: 'Bir kez', 2: tx('İki kez'), 3: tx('Üç kez') };
+export const SOUND_REPEATS: Record<string, string> = { 1: tx('Bir kez'), 2: tx('İki kez'), 3: tx('Üç kez') };
 /** Uzaktan okunan büyük yazı için en az karşıtlık (WCAG, büyük metin). */
 export const MIN_CONTRAST = 3;
 

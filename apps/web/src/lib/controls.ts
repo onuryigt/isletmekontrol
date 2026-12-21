@@ -73,7 +73,7 @@ export const useVatLocks = (businessId: string | undefined, period: string) =>
 
 /** Beyanname dönemi seçenekleri: son 12 ay (aylık) ya da son 4 çeyrek. */
 export function vatPeriodOptions(cadence: 'MONTHLY' | 'QUARTERLY', today = new Date()): { value: string; label: string }[] {
-  const names = ['Ocak', t('Şubat'), 'Mart', 'Nisan', t('Mayıs'), 'Haziran', 'Temmuz', t('Ağustos'), t('Eylül'), 'Ekim', t('Kasım'), t('Aralık')];
+  const names = [t('Ocak'), t('Şubat'), t('Mart'), t('Nisan'), t('Mayıs'), t('Haziran'), t('Temmuz'), t('Ağustos'), t('Eylül'), t('Ekim'), t('Kasım'), t('Aralık')];
   const out: { value: string; label: string }[] = [];
   let y = today.getFullYear();
   let m = today.getMonth() + 1;

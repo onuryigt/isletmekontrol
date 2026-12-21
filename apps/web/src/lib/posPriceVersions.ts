@@ -16,7 +16,7 @@ export const priceVersionPath = (id: string) => `${PRICE_VERSIONS_PATH}/${id}`;
 
 export const VERSION_STATUSES: VersionStatus[] = ['DRAFT', 'SCHEDULED', 'PUBLISHED', 'FAILED', 'DISCARDED'];
 export const VERSION_STATUS_LABEL: Record<VersionStatus, string> = {
-  DRAFT: 'Taslak',
+  DRAFT: tx('Taslak'),
   SCHEDULED: tx('Zamanlandı'),
   PUBLISHED: tx('Yayında'),
   FAILED: tx('Başarısız'),
@@ -99,9 +99,9 @@ export type LineScope = 'all' | 'base' | 'channel' | string;
 /** menu2: fiyat versiyonuna yazılabilen satış kanalları (sunucudaki `CHANNELS`). */
 export const PRICE_CHANNELS = ['DELIVERY', 'TAKEAWAY', 'DINE_IN', 'QR_ORDER', 'GETIR', 'YEMEKSEPETI', 'DELIVERY_HERO', 'TRENDYOL', 'MIGROS', 'FUUDY', 'MOBILE'] as const;
 export const CHANNEL_LABEL: Record<string, string> = {
-  DELIVERY: 'Paket servis',
-  TAKEAWAY: 'Gel-al',
-  DINE_IN: 'Salon',
+  DELIVERY: tx('Paket servis'),
+  TAKEAWAY: tx('Gel-al'),
+  DINE_IN: tx('Salon'),
   QR_ORDER: tx('QR sipariş'),
   GETIR: 'Getir',
   YEMEKSEPETI: 'Yemeksepeti',
@@ -109,7 +109,7 @@ export const CHANNEL_LABEL: Record<string, string> = {
   TRENDYOL: 'Trendyol Yemek',
   MIGROS: 'Migros Yemek',
   FUUDY: 'Fuudy',
-  MOBILE: 'Mobil uygulama',
+  MOBILE: tx('Mobil uygulama'),
 };
 export const channelLabel = (c: string) => CHANNEL_LABEL[c] ?? c;
 

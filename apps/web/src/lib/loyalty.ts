@@ -140,7 +140,7 @@ export const LOYALTY_PATHS = {
 
 export const LOYALTY_INVALIDATE = ['loyalty-scope', 'loyalty-program', 'loyalty-members', 'loyalty-member', 'loyalty-transactions', 'loyalty-report', 'loyalty-party'];
 
-export const PROGRAM_TYPE_LABEL: Record<ProgramType, string> = { STAMP: tx('Damga kartı'), POINTS: 'Para puan', DISCOUNT: tx('Yüzde indirim') };
+export const PROGRAM_TYPE_LABEL: Record<ProgramType, string> = { STAMP: tx('Damga kartı'), POINTS: tx('Para puan'), DISCOUNT: tx('Yüzde indirim') };
 export const PROGRAM_TYPE_TEXT: Record<ProgramType, string> = {
   STAMP: tx('Her uygun alışverişte bir damga; eşik dolunca bir ödül.'),
   POINTS: tx('Harcamanın yüzdesi kadar para puan birikir; sonraki alışverişte indirim olarak kullanılır.'),

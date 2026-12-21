@@ -7,14 +7,14 @@ import { numberFormat, tx } from '../i18n';
 export type PaymentKind = 'CASH' | 'CARD' | 'MEAL_CARD' | 'ONLINE' | 'OTHER' | 'MOBILE' | 'ACCOUNT' | 'LOYALTY' | 'UNPAID' | 'STAFF_POINTS';
 
 export const PAYMENT_KIND_LABEL: Record<PaymentKind, string> = {
-  CASH: 'Nakit',
+  CASH: tx('Nakit'),
   CARD: tx('Kredi/banka kartı'),
   MEAL_CARD: tx('Yemek kartı'),
-  ONLINE: 'Online / paket platformu',
+  ONLINE: tx('Online / paket platformu'),
   OTHER: tx('Diğer'),
   // ---- POS-5 ----
   MOBILE: tx('Mobil ödeme'),
-  ACCOUNT: 'Cari hesap',
+  ACCOUNT: tx('Cari hesap'),
   LOYALTY: tx('Sadakat puanı'),
   UNPAID: tx('Ödenmez'),
   STAFF_POINTS: tx('Personel puanı'),

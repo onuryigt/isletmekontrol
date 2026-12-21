@@ -99,7 +99,7 @@ export interface VersionReach {
   branches: { id: string; name: string; reached: number; total: number; terminals: { id: string; name: string; catalogFetchedAt: string | null; state: ReachState }[] }[];
   relabel: { items: number; branchIds: (string | null)[] };
 }
-export const REACH_LABEL: Record<ReachState, string> = { REACHED: tx('Ulaştı'), WAITING: 'Bekliyor', OFFLINE: tx('Kasa çevrimdışı olabilir') };
+export const REACH_LABEL: Record<ReachState, string> = { REACHED: tx('Ulaştı'), WAITING: tx('Bekliyor'), OFFLINE: tx('Kasa çevrimdışı olabilir') };
 
 /** M16: seçenek satışları. */
 export interface OptionSales {

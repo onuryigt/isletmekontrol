@@ -408,10 +408,10 @@ export function ruleSummary(q: Pick<Question, 'weight' | 'critical' | 'photoRule
   else if (q.answerType === 'NUMBER' && q.numberMin === null && q.numberMax === null) parts.push(t('Puansız (aralık yok)'));
   else parts.push(t('Ağırlık {weight}', { weight: q.weight }));
   if (q.answerType === 'NUMBER' && (q.numberMin !== null || q.numberMax !== null)) parts.push(`Uygun: ${rangeText(q.numberMin, q.numberMax, q.numberUnit)}`);
-  if (q.critical) parts.push('Kritik');
+  if (q.critical) parts.push(t('Kritik'));
   if (q.photoRule === 'ALWAYS') parts.push(t('Fotoğraf zorunlu'));
   if (q.photoRule === 'ON_FAIL') parts.push(t('Uygunsuzsa fotoğraf'));
-  if (q.noteOnFail) parts.push('Uygunsuzsa not');
+  if (q.noteOnFail) parts.push(t('Uygunsuzsa not'));
   if (!q.allowNa) parts.push(t('Uygulanmaz seçilemez'));
   return parts.join(' · ');
 }
@@ -420,7 +420,7 @@ export function rangeText(min: number | null, max: number | null, unit: string |
   const u = unit ? ` ${unit}` : '';
   const n = (v: number) => numberFormat({ maximumFractionDigits: 2 }).format(v);
   if (min !== null && max !== null) return `${n(min)}–${n(max)}${u}`;
-  if (min !== null) return `en az ${n(min)}${u}`;
+  if (min !== null) return t('en az {n}{u}', { n: n(min), u });
   if (max !== null) return t('en çok {n}{u}', { n: n(max), u });
   return t('aralık yok');
 }
@@ -428,14 +428,14 @@ export function rangeText(min: number | null, max: number | null, unit: string |
 /** Yanıtın kısa metni: "Evet", "4 / 5", "6,5 °C", "Uygulanmaz". */
 export function answerText(a: Pick<InspectionAnswer, 'answered' | 'na' | 'answerType' | 'yes' | 'scale' | 'number' | 'numberUnit' | 'textValue'>): string {
   if (!a.answered) return t('Yanıtlanmadı');
-  if (a.na) return 'Uygulanmaz';
+  if (a.na) return t('Uygulanmaz');
   if (a.answerType === 'YES_NO') return a.yes ? t('Evet') : t('Hayır');
   if (a.answerType === 'SCALE') return `${a.scale} / 5`;
   if (a.answerType === 'NUMBER') return `${numberFormat({ maximumFractionDigits: 2 }).format(a.number ?? 0)}${a.numberUnit ? ` ${a.numberUnit}` : ''}`;
   return a.textValue ?? '';
 }
 
-export const WEEKDAYS = ['Pzt', 'Sal', tx('Çar'), 'Per', 'Cum', 'Cmt', 'Paz'];
+export const WEEKDAYS = [tx('Pzt'), tx('Sal'), tx('Çar'), tx('Per'), tx('Cum'), tx('Cmt'), tx('Paz')];
 
 export function inspectionQs(params: object): string {
   const p = new URLSearchParams();
@@ -451,7 +451,7 @@ export function inspectionQs(params: object): string {
 export function groupBySection<T extends { sectionName: string | null }>(rows: T[]): { name: string; rows: T[] }[] {
   const out: { name: string; rows: T[] }[] = [];
   for (const r of rows) {
-    const name = r.sectionName ?? 'Genel';
+    const name = r.sectionName ?? t('Genel');
     const g = out.find((x) => x.name === name);
     if (g) g.rows.push(r);
     else out.push({ name, rows: [r] });

@@ -85,7 +85,7 @@ export function categoryPath(cats: readonly TreeCategory[], id: string, separato
  */
 export function moveError(cats: readonly TreeCategory[], id: string | null, parentId: string | null, max: number = MAX_CATEGORY_DEPTH): string | null {
   if (!parentId) return null;
-  if (id && parentId === id) return 'Kategori kendisinin alt kategorisi olamaz.';
+  if (id && parentId === id) return t('Kategori kendisinin alt kategorisi olamaz.');
   const parent = cats.find((c) => c.id === parentId);
   if (!parent) return t('Üst kategori bulunamadı.');
   if (id && descendants(cats, id).some((c) => c.id === parentId)) {

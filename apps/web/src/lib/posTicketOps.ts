@@ -21,9 +21,9 @@ export type ReasonKind = (typeof REASON_KINDS)[number];
 
 export const REASON_KIND_LABEL: Record<ReasonKind, string> = {
   VOID: tx('İptal'),
-  WASTE: 'Zayi',
+  WASTE: tx('Zayi'),
   TREAT: tx('İkram'),
-  CANCEL: 'Adisyon iptali',
+  CANCEL: tx('Adisyon iptali'),
   DISCOUNT: tx('İndirim'),
   PRICE: tx('Fiyat değişikliği'),
 };
@@ -128,8 +128,8 @@ export interface ApprovalRequest {
 }
 
 export const APPROVAL_REASON_LABEL: Record<ApprovalRequest['reasons'][number], string> = {
-  PERMISSION: 'Yetki',
-  LIMIT: 'Rol limiti',
+  PERMISSION: tx('Yetki'),
+  LIMIT: tx('Rol limiti'),
   RULE: tx('İşletme kuralı'),
   ROLE: tx('Rol kısıtı'),
 };
@@ -348,7 +348,7 @@ const FIXED: Record<string, string> = {
   POS_DISCOUNT_INVALID: tx('İndirim tutarı geçersiz.'),
   POS_DISCOUNT_NOT_FOUND: tx('İndirim türü bulunamadı; liste güncellendi.'),
   POS_LINE_TREAT: tx('İkram edilen kaleme indirim yapılamaz; önce ikramı kaldırın.'),
-  POS_ALREADY_TREAT: 'Bu kalem zaten ikram.',
+  POS_ALREADY_TREAT: tx('Bu kalem zaten ikram.'),
   POS_NOT_TREAT: tx('Bu kalem ikram değil.'),
   POS_TREAT_NOT_ALLOWED: tx('İkramı kaldırma yetkiniz yok.'),
   POS_PRICE_SAME: tx('Yeni fiyat eskisiyle aynı.'),
@@ -356,7 +356,7 @@ const FIXED: Record<string, string> = {
   POS_SERVICE_CHARGE_OFF: tx('İşletmede servis ücreti tanımlı değil.'),
   POS_NO_SERVICE_CHARGE: tx('Adisyonda servis ücreti yok.'),
   POS_NO_DISCOUNT: tx('Kaldırılacak indirim yok.'),
-  POS_TABLE_SAME: 'Adisyon zaten bu masada.',
+  POS_TABLE_SAME: tx('Adisyon zaten bu masada.'),
   POS_TABLE_SALES_OFF: tx('Bu terminalde masalı satış kapalı.'),
   POS_TABLE_NOT_FOUND: tx('Masa bulunamadı; masa planı güncellendi.'),
   POS_TARGET_SAME: tx('Hedef aynı adisyon.'),
@@ -378,7 +378,7 @@ const FIXED: Record<string, string> = {
 
 /** POS-4b: 400 POS_COUPON_INVALID / POS_PROMO_UNAVAILABLE `reason` → Türkçe. */
 export const COUPON_REASON_TEXT: Record<string, string> = {
-  NOT_FOUND: 'Bu kodla bir kupon yok. Kodu kontrol edin.',
+  NOT_FOUND: tx('Bu kodla bir kupon yok. Kodu kontrol edin.'),
   CODE_REQUIRED: tx('Bu kampanya kupon koduyla uygulanır; kodu girin.'),
   ARCHIVED: tx('Kupon artık geçerli değil.'),
   INACTIVE: tx('Kupon şu an kapalı.'),
@@ -400,8 +400,10 @@ export function opsErrorText(err: unknown): string {
       return typeof d.attemptsLeft === 'number' ? translate('Onay PIN\'i hatalı. {attemptsLeft} deneme hakkı kaldı.', { attemptsLeft: d.attemptsLeft }) : translate('Onay PIN\'i hatalı.');
     case 'POS_PIN_LOCKED': {
       const until = typeof d.lockedUntil === 'string' ? new Date(d.lockedUntil) : null;
-      const at = until && !Number.isNaN(until.getTime()) ? ` ${until.toLocaleTimeString(currentLocale(), { hour: '2-digit', minute: '2-digit' })}'e kadar` : '';
-      return translate('Çok fazla hatalı deneme: bu yöneticinin PIN\'i{at} kilitli. Başka bir yönetici seçin.', { at });
+      const at = until && !Number.isNaN(until.getTime()) ? until.toLocaleTimeString(currentLocale(), { hour: '2-digit', minute: '2-digit' }) : '';
+      return at
+        ? translate('Çok fazla hatalı deneme: bu yöneticinin PIN\'i {saat}\'e kadar kilitli. Başka bir yönetici seçin.', { saat: at })
+        : translate('Çok fazla hatalı deneme: bu yöneticinin PIN\'i kilitli. Başka bir yönetici seçin.');
     }
     case 'NOTE_REQUIRED':
       return err.message && err.message !== 'Bilgileri kontrol edin.' ? err.message : translate('Bu işlemde açıklama zorunlu.');

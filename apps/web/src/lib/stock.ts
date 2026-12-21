@@ -6,7 +6,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { useSession } from './session';
-import { numberFormat } from '../i18n';
+import { numberFormat, t as translate, tx } from '../i18n';
 
 // ---------------------------------------------------------------------------
 // Tipler
@@ -464,10 +464,10 @@ export function shiftDay(day: string, n: number): string {
 
 export type RangePreset = 'today' | 'week' | 'month' | 'last30';
 export const RANGE_PRESETS: { key: RangePreset; label: string }[] = [
-  { key: 'today', label: 'Bugün' },
-  { key: 'week', label: 'Bu hafta' },
-  { key: 'month', label: 'Bu ay' },
-  { key: 'last30', label: 'Son 30 gün' },
+  { key: 'today', label: tx('Bugün') },
+  { key: 'week', label: tx('Bu hafta') },
+  { key: 'month', label: tx('Bu ay') },
+  { key: 'last30', label: tx('Son 30 gün') },
 ];
 
 /** Hazır tarih aralıkları (hafta pazartesi başlar). */
@@ -541,12 +541,12 @@ export function guessImportColumns(head: (string | number | null)[], columns: { 
 
 /** İçe aktarma raporu (CSV): satır, sonuç ve açıklama. */
 export function importReportCsv(rows: ImportRow[]): string {
-  const label: Record<ImportRow['action'], string> = { CREATE: 'Eklenecek', UPDATE: 'Güncellenecek', SKIP: 'Atlanacak', ERROR: 'Hata' };
+  const label: Record<ImportRow['action'], string> = { CREATE: translate('Eklenecek'), UPDATE: translate('Güncellenecek'), SKIP: translate('Atlanacak'), ERROR: translate('Hata') };
   const esc = (v: string) => (/[";\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  return ['Satır;Stok kodu;Ürün adı;Sonuç;Açıklama', ...rows.map((r) => [String(r.row), r.code, r.name, label[r.action], r.messages.join(' ')].map(esc).join(';'))].join('\r\n');
+  return [translate('Satır;Stok kodu;Ürün adı;Sonuç;Açıklama'), ...rows.map((r) => [String(r.row), r.code, r.name, label[r.action], r.messages.join(' ')].map(esc).join(';'))].join('\r\n');
 }
 
-export const IMPORT_ACTION_LABEL: Record<ImportRow['action'], string> = { CREATE: 'Eklenecek', UPDATE: 'Güncellenecek', SKIP: 'Atlanacak', ERROR: 'Hata' };
+export const IMPORT_ACTION_LABEL: Record<ImportRow['action'], string> = { CREATE: tx('Eklenecek'), UPDATE: tx('Güncellenecek'), SKIP: tx('Atlanacak'), ERROR: tx('Hata') };
 
 // ---------------------------------------------------------------------------
 // İzin grupları ve adresler

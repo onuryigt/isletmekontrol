@@ -13,16 +13,16 @@ export const EVENT_KIND_LABEL: Record<SourceEventKind, string> = {
   Z_REPORTS: tx('Gün sonu raporu'),
   ROWS: tx('Dosya satırları'),
   PULL: tx('Çekme'),
-  HEARTBEAT: 'Ajan sinyali',
+  HEARTBEAT: tx('Ajan sinyali'),
   API_WRITE: "Veri API'si yazma",
 };
 
 export const EVENT_KINDS = Object.keys(EVENT_KIND_LABEL) as SourceEventKind[];
 
 export const OUTCOME_LABEL: Record<SourceEventOutcome, string> = {
-  ACCEPTED: 'Kabul',
-  REJECTED: 'Ret',
-  DRY_RUN: 'Deneme',
+  ACCEPTED: tx('Kabul'),
+  REJECTED: tx('Ret'),
+  DRY_RUN: tx('Deneme'),
 };
 
 export const OUTCOME_STATUS: Record<SourceEventOutcome, Status> = {
@@ -39,9 +39,9 @@ export const AGENT_STATUS: Record<PosAgentStatus, { status: Status; label: strin
 };
 
 export const SCOPE_LABEL: Record<ApiKeyScope | 'SALES_PUSH', string> = {
-  READ: 'Okuma',
+  READ: tx('Okuma'),
   POS_READ: tx('Yalnızca POS okuma'),
-  READ_WRITE: 'Okuma ve yazma',
+  READ_WRITE: tx('Okuma ve yazma'),
   SALES_PUSH: tx('Yazma (satış gönderme)'),
 };
 

@@ -71,7 +71,7 @@ export function shiftTimes(day: string, start: string, end: string): { startsAt:
 export const LEAVE_TYPE_LABEL: Record<LeaveType, string> = {
   ANNUAL: tx('Yıllık izin'),
   SICK: tx('Hastalık / rapor'),
-  EXCUSE: 'Mazeret izni',
+  EXCUSE: tx('Mazeret izni'),
   UNPAID: tx('Ücretsiz izin'),
   OTHER: tx('Diğer'),
 };
@@ -85,8 +85,8 @@ export const LEAVE_STATUS: Record<LeaveStatus, { label: string; color: 'warning'
 
 export const SHIFT_REQUEST_TYPE_LABEL: Record<ShiftRequestType, string> = {
   CHANGE: tx('Saat değişikliği'),
-  SWAP: 'Takas',
-  HANDOVER: 'Devir',
+  SWAP: tx('Takas'),
+  HANDOVER: tx('Devir'),
 };
 
 export const SHIFT_REQUEST_STATUS: Record<ShiftRequestStatus, { label: string; color: 'warning' | 'success' | 'error' | 'default' }> = {

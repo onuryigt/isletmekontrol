@@ -1,15 +1,16 @@
 /** Vardiya çakışma ve uyarıları için ortak metinler ve denetimler (saf mantık, 36. aşama). */
 import { ApiError } from '../api/client';
 import type { ShiftIssue, ShiftIssueKind } from '../api/types';
+import { t, tx } from '../i18n';
 
 export const ISSUE_LABEL: Record<ShiftIssueKind, string> = {
-  OVERLAP: 'Aynı saatte vardiya',
-  LEAVE: 'Onaylı izin',
-  REST: 'Kısa dinlenme',
-  WEEKLY_HOURS: 'Haftalık süre',
-  AVAILABILITY: 'Müsaitlik',
-  CONSECUTIVE_DAYS: 'Ardışık gün',
-  STAFFING: 'Kadro kuralı',
+  OVERLAP: tx('Aynı saatte vardiya'),
+  LEAVE: tx('Onaylı izin'),
+  REST: tx('Kısa dinlenme'),
+  WEEKLY_HOURS: tx('Haftalık süre'),
+  AVAILABILITY: tx('Müsaitlik'),
+  CONSECUTIVE_DAYS: tx('Ardışık gün'),
+  STAFFING: tx('Kadro kuralı'),
 };
 
 /** Ekranda gösterilen sorun: sunucu ayrıntı vermediyse yalnız önemi ve metni bilinir. */
@@ -25,8 +26,8 @@ export const warningIssues = (issues: ShiftIssue[]) => issues.filter((i) => i.se
 export function hoursText(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  if (!h) return `${m} dk`;
-  return m ? `${h} saat ${m} dk` : `${h} saat`;
+  if (!h) return t('{n} dk', { n: m });
+  return m ? t('{h} saat {m} dk', { h, m }) : t('{n} saat', { n: h });
 }
 
 function issuesIn(details: unknown): ShiftIssue[] {

@@ -47,7 +47,7 @@ export interface AiPreset {
 export type ModelTask = 'ASSISTANT' | 'INVOICE_READ' | 'SHIFT_EXPLAIN';
 
 export const MODEL_TASK_LABEL: Record<ModelTask, { label: string; help: string }> = {
-  ASSISTANT: { label: tx('Asistan ve belge soruları'), help: 'Serbest sorular ve eklenen belgeyle ilgili sorular.' },
+  ASSISTANT: { label: tx('Asistan ve belge soruları'), help: tx('Serbest sorular ve eklenen belgeyle ilgili sorular.') },
   INVOICE_READ: { label: tx('Fatura okuma'), help: tx('Gelen e-fatura ve fotoğraftan fatura taslağı çıkarma.') },
   SHIFT_EXPLAIN: { label: tx('Vardiya önerisi açıklaması'), help: tx('Vardiya önerisinin gerekçesini düz metne çevirme.') },
 };
@@ -129,10 +129,10 @@ export interface AiMessage {
 export type ConversationTopic = AiCategory | 'GENERAL';
 export const TOPIC_LABEL: Record<ConversationTopic, string> = {
   SALES: tx('Satış ve ürünler'),
-  FINANCE: 'Gelir ve gider',
-  STAFF: 'Personel',
-  OPERATIONS: 'Operasyon',
-  GENERAL: 'Genel',
+  FINANCE: tx('Gelir ve gider'),
+  STAFF: tx('Personel'),
+  OPERATIONS: tx('Operasyon'),
+  GENERAL: tx('Genel'),
 };
 export const TOPIC_KEYS = Object.keys(TOPIC_LABEL) as ConversationTopic[];
 
@@ -268,16 +268,16 @@ export interface AiConnectionList {
 
 export const CATEGORY_LABEL: Record<AiCategory, string> = {
   SALES: tx('Satış ve ürünler'),
-  FINANCE: 'Gelir ve gider',
-  STAFF: 'Personel',
-  OPERATIONS: 'Operasyon',
+  FINANCE: tx('Gelir ve gider'),
+  STAFF: tx('Personel'),
+  OPERATIONS: tx('Operasyon'),
 };
 
 export const FEATURE_LABEL: Record<AiFeature, string> = {
-  ASSISTANT: 'Asistan',
-  DOCUMENT: 'Belge okuma',
+  ASSISTANT: tx('Asistan'),
+  DOCUMENT: tx('Belge okuma'),
   SHIFT_EXPLAIN: tx('Vardiya önerisi açıklaması'),
-  INVOICE_READ: 'Fatura okuma',
+  INVOICE_READ: tx('Fatura okuma'),
 };
 
 export const KIND_LABEL: Record<AiCreditKind, string> = {
@@ -381,16 +381,16 @@ export const canUndo = (a: Pick<AiWriteAction, 'status' | 'entityId'>) => a.stat
 
 /** Cari güncelleme önerisinde değişen alanlar: önce → sonra. */
 export const PARTY_FIELD_LABEL: Record<string, string> = {
-  name: 'Ad',
-  contactName: 'Yetkili',
+  name: tx('Ad'),
+  contactName: tx('Yetkili'),
   city: tx('Şehir'),
-  taxId: 'Vergi no',
-  taxOffice: 'Vergi dairesi',
-  phone: 'Telefon',
+  taxId: tx('Vergi no'),
+  taxOffice: tx('Vergi dairesi'),
+  phone: tx('Telefon'),
   email: 'E-posta',
-  address: 'Adres',
+  address: tx('Adres'),
   iban: 'IBAN',
-  note: 'Not',
+  note: tx('Not'),
   isSupplier: tx('Tedarikçi'),
   isCustomer: tx('Müşteri'),
   paymentTermDays: tx('Vade (gün)'),
@@ -514,7 +514,7 @@ export interface OwnKeyActive {
 }
 
 export type OwnKeyTask = 'ASSISTANT' | 'INVOICE_READ' | 'SHIFT_EXPLAIN';
-export const OWN_KEY_TASK_LABEL: Record<OwnKeyTask, string> = { ASSISTANT: tx('Asistan soruları'), INVOICE_READ: 'Fatura okuma', SHIFT_EXPLAIN: tx('Vardiya açıklaması') };
+export const OWN_KEY_TASK_LABEL: Record<OwnKeyTask, string> = { ASSISTANT: tx('Asistan soruları'), INVOICE_READ: tx('Fatura okuma'), SHIFT_EXPLAIN: tx('Vardiya açıklaması') };
 
 export interface OwnKeyProvider {
   provider: OwnKeyProviderId;
@@ -580,14 +580,14 @@ export function ownKeyTone(status: OwnKeyStatus | null): 'ahead' | 'ontrack' | '
   return 'critical';
 }
 
-export const COST_LABEL: Record<1 | 2 | 3, string> = { 1: 'Ucuz', 2: 'Orta', 3: tx('Pahalı') };
+export const COST_LABEL: Record<1 | 2 | 3, string> = { 1: tx('Ucuz'), 2: tx('Orta'), 3: tx('Pahalı') };
 
 // ---------------------------------------------------------------------------
 // Asistan yanıtı: grafik, çaba, sesli soru
 // ---------------------------------------------------------------------------
 
 export type AiEffort = 'low' | 'medium' | 'high';
-export const EFFORT_LABEL: Record<AiEffort, string> = { low: tx('Kısa'), medium: 'Dengeli', high: tx('Ayrıntılı') };
+export const EFFORT_LABEL: Record<AiEffort, string> = { low: tx('Kısa'), medium: tx('Dengeli'), high: tx('Ayrıntılı') };
 
 /** "1.234,56 ₺", "%12", "12,5 sa" gibi Türkçe sayıları okur; sayı değilse null. */
 export function parseTrNumber(v: string | number): number | null {

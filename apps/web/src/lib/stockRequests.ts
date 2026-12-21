@@ -9,19 +9,20 @@ import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 import { useSession } from './session';
 import { stockQs, type UnitFamily } from './stock';
 import { STOCK2_INVALIDATE } from './stock2';
+import { t, tx } from '../i18n';
 
 export type RequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'PARTIAL' | 'SHIPPED' | 'RECEIVED';
 export type RequestRole = 'REQUESTER' | 'SUPPLIER' | 'BOTH';
 export type RequestDirection = 'IN' | 'OUT';
 
 export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = {
-  PENDING: 'Onay bekliyor',
-  APPROVED: 'Onaylandı',
-  PARTIAL: 'Kısmen sevk edildi',
-  SHIPPED: 'Sevk edildi',
-  RECEIVED: 'Teslim alındı',
-  REJECTED: 'Reddedildi',
-  CANCELLED: 'Geri çekildi',
+  PENDING: tx('Onay bekliyor'),
+  APPROVED: tx('Onaylandı'),
+  PARTIAL: tx('Kısmen sevk edildi'),
+  SHIPPED: tx('Sevk edildi'),
+  RECEIVED: tx('Teslim alındı'),
+  REJECTED: tx('Reddedildi'),
+  CANCELLED: tx('Geri çekildi'),
 };
 
 /** Durum rengi (MUI renk adı). */
@@ -308,10 +309,10 @@ export function shippableIds(items: RequestView[], selected: ReadonlySet<string>
 export function mergeable(items: RequestView[], selected: ReadonlySet<string>): { ids: string[]; reason: string | null } {
   const picked = items.filter((r) => selected.has(r.id));
   const ok = picked.filter((r) => r.status === 'PENDING' && r.can.merge);
-  if (ok.length < 2) return { ids: [], reason: 'Birleştirmek için en az iki onay bekleyen talep seçin.' };
+  if (ok.length < 2) return { ids: [], reason: t('Birleştirmek için en az iki onay bekleyen talep seçin.') };
   const first = ok[0];
   if (ok.some((r) => r.warehouseId !== first.warehouseId || r.supplyWarehouseId !== first.supplyWarehouseId)) {
-    return { ids: [], reason: 'Yalnız aynı depodan aynı tedarik deposuna açılmış talepler birleştirilebilir.' };
+    return { ids: [], reason: t('Yalnız aynı depodan aynı tedarik deposuna açılmış talepler birleştirilebilir.') };
   }
   return { ids: ok.map((r) => r.id), reason: null };
 }

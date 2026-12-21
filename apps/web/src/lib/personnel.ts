@@ -33,7 +33,7 @@ export const DEPARTURE_REASON_LABEL: Record<DepartureReason, string> = {
   DISMISSED: tx('İşten çıkarma'),
   CONTRACT_END: tx('Sözleşme bitimi'),
   MUTUAL: tx('Karşılıklı anlaşma'),
-  RETIRED: 'Emeklilik',
+  RETIRED: tx('Emeklilik'),
   OTHER: tx('Diğer'),
 };
 export const DEPARTURE_REASONS = Object.keys(DEPARTURE_REASON_LABEL) as DepartureReason[];
@@ -75,17 +75,17 @@ export function daysLeftText(daysLeft: number | null): string {
   return t('{deger} gün önce doldu', { deger: -daysLeft });
 }
 
-export const GENDER_LABEL: Record<string, string> = { FEMALE: tx('Kadın'), MALE: 'Erkek', UNDISCLOSED: 'Belirtmek istemiyor' };
-export const MARITAL_LABEL: Record<string, string> = { SINGLE: 'Bekar', MARRIED: 'Evli', DIVORCED: tx('Boşanmış'), WIDOWED: tx('Eşi vefat etmiş') };
-export const EDUCATION_STATUS_LABEL: Record<string, string> = { GRADUATE: 'Mezun', STUDENT: tx('Öğrenci') };
+export const GENDER_LABEL: Record<string, string> = { FEMALE: tx('Kadın'), MALE: tx('Erkek'), UNDISCLOSED: tx('Belirtmek istemiyor') };
+export const MARITAL_LABEL: Record<string, string> = { SINGLE: tx('Bekar'), MARRIED: tx('Evli'), DIVORCED: tx('Boşanmış'), WIDOWED: tx('Eşi vefat etmiş') };
+export const EDUCATION_STATUS_LABEL: Record<string, string> = { GRADUATE: tx('Mezun'), STUDENT: tx('Öğrenci') };
 export const EDUCATION_LEVEL_LABEL: Record<string, string> = {
   PRIMARY: tx('İlkokul'),
-  MIDDLE: 'Ortaokul',
-  HIGH: 'Lise',
+  MIDDLE: tx('Ortaokul'),
+  HIGH: tx('Lise'),
   ASSOCIATE: tx('Ön lisans'),
-  BACHELOR: 'Lisans',
+  BACHELOR: tx('Lisans'),
   MASTER: tx('Yüksek lisans'),
-  DOCTORATE: 'Doktora',
+  DOCTORATE: tx('Doktora'),
 };
 export const BANK_ACCOUNT_TYPE_LABEL: Record<string, string> = { DEMAND: tx('Vadesiz'), TIME: tx('Vadeli'), OTHER: tx('Diğer') };
 

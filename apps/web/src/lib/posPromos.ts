@@ -13,7 +13,7 @@ import { bpInput, bpOf, bpText, kurusInput, kurusOf, type OrderType, ORDER_TYPE_
 import { useSession } from './session';
 import { dateFormat, t as translate, tx } from '../i18n';
 
-export const PROMO_KINDS = { CAMPAIGN: 'Kampanya', HAPPY_HOUR: 'Happy Hour', TIMED: tx('Süreli indirim') };
+export const PROMO_KINDS = { CAMPAIGN: tx('Kampanya'), HAPPY_HOUR: 'Happy Hour', TIMED: tx('Süreli indirim') };
 export type PromoKind = keyof typeof PROMO_KINDS;
 export type PromoEffect = 'PERCENT' | 'AMOUNT' | 'FIXED_PRICE' | 'BUY_X_PAY_Y' | 'CONDITIONS';
 export type PromoScope = 'LINE' | 'TICKET';
@@ -148,31 +148,31 @@ export interface SimulateResult {
 // ---- Etiketler ----
 
 export const WEEKDAYS: { n: number; short: string; long: string }[] = [
-  { n: 1, short: 'Pzt', long: 'Pazartesi' },
-  { n: 2, short: 'Sal', long: tx('Salı') },
+  { n: 1, short: tx('Pzt'), long: tx('Pazartesi') },
+  { n: 2, short: tx('Sal'), long: tx('Salı') },
   { n: 3, short: tx('Çar'), long: tx('Çarşamba') },
-  { n: 4, short: 'Per', long: tx('Perşembe') },
-  { n: 5, short: 'Cum', long: 'Cuma' },
-  { n: 6, short: 'Cmt', long: 'Cumartesi' },
-  { n: 7, short: 'Paz', long: 'Pazar' },
+  { n: 4, short: tx('Per'), long: tx('Perşembe') },
+  { n: 5, short: tx('Cum'), long: tx('Cuma') },
+  { n: 6, short: tx('Cmt'), long: tx('Cumartesi') },
+  { n: 7, short: tx('Paz'), long: tx('Pazar') },
 ];
 
 export const EFFECT_LABEL: Record<PromoEffect, string> = {
   PERCENT: tx('Yüzde indirim'),
-  AMOUNT: 'Tutar indirimi',
-  FIXED_PRICE: 'Sabit fiyat',
+  AMOUNT: tx('Tutar indirimi'),
+  FIXED_PRICE: tx('Sabit fiyat'),
   BUY_X_PAY_Y: tx('X al Y öde'),
   CONDITIONS: tx('Kampanya koşulları (kural kurucu)'),
 };
 
-export const COND_EFFECT_LABEL: Record<CondEffect, string> = { PERCENT: tx('Yüzde'), AMOUNT: 'Tutar indirimi', FIXED_PRICE: 'Sabit fiyat' };
+export const COND_EFFECT_LABEL: Record<CondEffect, string> = { PERCENT: tx('Yüzde'), AMOUNT: tx('Tutar indirimi'), FIXED_PRICE: tx('Sabit fiyat') };
 
 export const SCOPE_LABEL: Record<PromoScope, string> = {
   LINE: tx('Kalemlere (ürün başına)'),
   TICKET: tx('Adisyonun toplamına'),
 };
 
-export const APPLY_MODE_LABEL: Record<ApplyMode, string> = { AUTO: 'Otomatik', MANUAL: tx('Elle seçilir'), COUPON: 'Kupon kodu' };
+export const APPLY_MODE_LABEL: Record<ApplyMode, string> = { AUTO: tx('Otomatik'), MANUAL: tx('Elle seçilir'), COUPON: tx('Kupon kodu') };
 export const APPLY_MODE_HINT: Record<ApplyMode, string> = {
   AUTO: tx('Koşullar tutunca satış ekranında kendiliğinden uygulanır.'),
   MANUAL: tx('Kasiyer adisyonda "Kampanyalar"dan seçince uygulanır; ürün eklerken uygun kampanya önerilir.'),
@@ -452,7 +452,7 @@ export function promoBody(d: PromoDraft, tz = DEFAULT_TZ): { body: PromoBody; pr
   if (priority === null) return fail(translate('Öncelik -1000 ile 1000 arasında tam sayı olmalı.'));
   // Uygulama biçimi
   const code = d.couponCode.trim();
-  if (d.applyMode === 'COUPON' && !code) return fail('Kupon kodunu girin.');
+  if (d.applyMode === 'COUPON' && !code) return fail(translate('Kupon kodunu girin.'));
   if (d.applyMode === 'COUPON' && !COUPON.test(code)) return fail(translate('Kupon kodu 3–32 karakter olmalı (harf, rakam, - ve _).'));
   let usageLimit: number | null = null;
   if (d.usageLimit.trim()) {
@@ -529,7 +529,7 @@ export function promoBody(d: PromoDraft, tz = DEFAULT_TZ): { body: PromoBody; pr
         if (!x.itemIds.length && !x.categoryIds.length) return translate('"{title}": {label} ürün için en az bir ürün ya da kategori seçin.', { title, label });
         return { qty, itemIds: x.itemIds, categoryIds: x.categoryIds };
       };
-      const primary = side(c.primary, 'Birincil');
+      const primary = side(c.primary, translate('Birincil'));
       if (typeof primary === 'string') return fail(primary);
       const secondary = side(c.secondary, translate('İkincil'));
       if (typeof secondary === 'string') return fail(secondary);
@@ -587,7 +587,7 @@ export function weekdaysText(days: number[]): string {
   const s = [...new Set(days)].sort((a, b) => a - b);
   if (!s.length || s.length === 7) return translate('Her gün');
   if (s.join() === '1,2,3,4,5') return translate('Hafta içi');
-  if (s.join() === '6,7') return 'Hafta sonu';
+  if (s.join() === '6,7') return translate('Hafta sonu');
   return s.map((n) => WEEKDAYS[n - 1]?.short ?? String(n)).join(', ');
 }
 
@@ -673,7 +673,7 @@ export const PROMO_TEMPLATES: PromoTemplate[] = [
     key: 'happy-hour',
     label: tx('Happy hour'),
     hint: tx('Hafta içi 17:00–19:00 arası seçtiğiniz ürünlerde %20.'),
-    draft: () => ({ ...EMPTY_DRAFT, kind: 'HAPPY_HOUR', name: 'Happy hour', weekdays: [1, 2, 3, 4, 5], dailyStart: '17:00', dailyEnd: '19:00', effectType: 'PERCENT', effectValue: '20' }),
+    draft: () => ({ ...EMPTY_DRAFT, kind: 'HAPPY_HOUR', name: translate('Happy hour'), weekdays: [1, 2, 3, 4, 5], dailyStart: '17:00', dailyEnd: '19:00', effectType: 'PERCENT', effectValue: '20' }),
   },
   {
     key: 'timed',
@@ -689,7 +689,7 @@ export const PROMO_TEMPLATES: PromoTemplate[] = [
     key: 'campaign',
     label: tx('Kampanya (X alana Y indirimli)'),
     hint: tx('Tetikleyen ürünü (ör. burger) alana seçtiğiniz üründe (ör. içecek) %50.'),
-    draft: () => ({ ...EMPTY_DRAFT, requiresPair: true, name: 'Kampanya', triggerQty: '1', effectType: 'PERCENT', effectValue: '50' }),
+    draft: () => ({ ...EMPTY_DRAFT, requiresPair: true, name: translate('Kampanya'), triggerQty: '1', effectType: 'PERCENT', effectValue: '50' }),
   },
   {
     key: 'buy3pay2',

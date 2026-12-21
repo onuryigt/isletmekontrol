@@ -10,7 +10,7 @@ export type ColorPref = 'light' | 'dark' | 'system';
 
 export const COLOR_PREF_KEY = 'gorunum';
 
-const PREF_LABEL: Record<ColorPref, string> = { light: tx('Açık'), dark: 'Koyu', system: tx('Cihaz ayarı') };
+const PREF_LABEL: Record<ColorPref, string> = { light: tx('Açık'), dark: tx('Koyu'), system: tx('Cihaz ayarı') };
 export const colorPrefLabel = (p: ColorPref) => PREF_LABEL[p];
 
 interface Ctx {
