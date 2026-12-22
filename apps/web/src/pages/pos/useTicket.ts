@@ -558,11 +558,11 @@ export function useTicket(
     return rt.hub.withLocalPrint(opId, async () => {
       const view = optimisticNow();
       const local = await printLocally(opId, view, staff.name, null, {
-        beforeKitchen: async (marks, lines) => {
+        beforeKitchen: async (marks, lines, routes) => {
           // Sırayı ayır. Yazıcı sonucu alınmadan bu kayıt tamamlanmış
           // bir gönderim olarak görünmez ve başka kasaya iletilemez.
           await rt.enqueue({ ...entry, cmd: undefined, hubPrint: {
-            localSend: true, state: 'printing', marks, lines: lines.map(({ id, quantity }) => ({ id, quantity })),
+            localSend: true, state: 'printing', marks, routes, lines: lines.map(({ id, quantity }) => ({ id, quantity })),
             label: view.tableName || staff.name, at: Date.now(),
           } });
         },
