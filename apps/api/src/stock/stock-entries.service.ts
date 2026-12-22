@@ -8,6 +8,7 @@ import { onCommit } from '../db/request-context';
 import { PosEventsService } from '../pos/events.service';
 import { CsvColumn } from '../reports/csv';
 import { convertQuantity, convertUnitPrice, Dec, dec, num, UnitMismatchError } from './stock';
+import { seesCost, seesRecipeCost } from './cost-access';
 import { actorName, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, UnitRow, unitsFor, visibleBranches, WarehouseRow } from './stock-common';
 import { CostChange, StockCostsService } from './stock-costs.service';
 import { LedgerActor, StockLedger } from './stock-ledger';
@@ -85,7 +86,7 @@ export class StockEntriesService {
     return this.db.run(access, async (tx) => {
       const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ENTRY'], { active: true });
       const entryDate = documentDay(dto.entryDate, branch.tz);
-      const deviations = await this.checkPrices(tx, warehouse.businessId, dto);
+      const deviations = await this.checkPrices(tx, warehouse.businessId, dto, seesCost(access, [branch]));
       const name = await actorName(tx, access);
       const entry = await this.createIn(tx, { accountId: access.accountId, userId: access.userId, name }, { warehouse, branchId: branch.id, entryDate, supplierName: dto.supplierName, invoiceNo: dto.invoiceNo, note: dto.note, lines: dto.lines });
       await audit(tx, access, {
@@ -104,7 +105,7 @@ export class StockEntriesService {
    * satırlar döner; kullanıcı görüp `confirmPriceDeviation` ile yineler.
    * Satın alma siparişinin teslim alımı da aynı denetimi çağırır (k4-muhasebe C6).
    */
-  async checkPrices(tx: Tx, businessId: string, dto: { lines: { productId: string; unitId: string; unitPrice?: number | null }[]; confirmPriceDeviation?: boolean }) {
+  async checkPrices(tx: Tx, businessId: string, dto: { lines: { productId: string; unitId: string; unitPrice?: number | null }[]; confirmPriceDeviation?: boolean }, showCost = true) {
     const settings = await tx.purchaseSettings.findUnique({ where: { businessId }, select: { entryPriceAlert: true } });
     const threshold = settings ? settings.entryPriceAlert : 20;
     if (!threshold) return [];
@@ -125,7 +126,8 @@ export class StockEntriesService {
         code: 'PRICE_DEVIATION',
         message: tmsg('{sayi} satırda fiyat son alış fiyatından %{threshold} ya da daha fazla sapıyor; kontrol edip onaylayın.', { sayi: deviations.length, threshold }),
         threshold,
-        deviations,
+        // Son alış fiyatı ve onu ele veren yüzde, maliyeti görmeyene boş döner; uyarı ve satır kalır.
+        deviations: showCost ? deviations : deviations.map((d) => ({ ...d, lastCost: null, pct: null })),
       });
     }
     return deviations;
@@ -271,7 +273,9 @@ export class StockEntriesService {
     return { where, entry, branches, range };
   }
 
-  private view(l: LineRow, branches: Map<string, StockBranch>) {
+  private view(l: LineRow, branches: Map<string, StockBranch>, access: Access) {
+    const branch = branches.get(l.entry.branchId);
+    const show = !!branch && seesCost(access, [branch]);
     return {
       id: l.id,
       entryId: l.entryId,
@@ -285,10 +289,10 @@ export class StockEntriesService {
       unit: l.unit.abbreviation,
       baseQuantity: Number(l.baseQuantity),
       baseUnit: l.product.unit.abbreviation,
-      unitPrice: l.unitPrice,
-      lineTotal: l.lineTotal,
-      baseCost: num(l.baseCost),
-      previousCost: num(l.previousCost),
+      unitPrice: show ? l.unitPrice : null,
+      lineTotal: show ? l.lineTotal : null,
+      baseCost: show ? num(l.baseCost) : null,
+      previousCost: show ? num(l.previousCost) : null,
       warehouseId: l.entry.warehouseId,
       warehouseName: l.entry.warehouse.name,
       branchId: l.entry.branchId,
@@ -322,8 +326,8 @@ export class StockEntriesService {
         page,
         pageSize: PAGE_SIZE,
         count,
-        items: rows.map((l) => this.view(l, branchOf)),
-        total: { lineCount: sum._count._all, entryCount: entryIds.length, amount: sum._sum.lineTotal ?? 0 },
+        items: rows.map((l) => this.view(l, branchOf, access)),
+        total: { lineCount: sum._count._all, entryCount: entryIds.length, amount: seesCost(access, branches) ? (sum._sum.lineTotal ?? 0) : null },
         suppliers: suppliers.map((s) => s.supplierName!),
         canCreate: access.has('STOCK_ENTRY'),
       };
@@ -332,11 +336,11 @@ export class StockEntriesService {
 
   async export(access: Access, q: EntryQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     requireAny(access, ['STOCK_VIEW', 'STOCK_ENTRY']);
-    const { rows, range } = await this.db.run(access, async (tx) => {
+    const { rows, range, priced } = await this.db.run(access, async (tx) => {
       const { where, branches, range } = await this.where(tx, access, q);
       const lines = await tx.stockEntryLine.findMany({ where, include: LINE_INCLUDE, orderBy: [{ entry: { entryDate: 'desc' } }, { entry: { createdAt: 'desc' } }, { sortOrder: 'asc' }], take: EXPORT_LIMIT });
       const branchOf = new Map(branches.map((b) => [b.id, b]));
-      return { rows: lines.map((l) => this.view(l, branchOf)), range };
+      return { rows: lines.map((l) => this.view(l, branchOf, access)), range, priced: !branches.length || seesRecipeCost(access, branches) };
     });
     type Row = (typeof rows)[number];
     const columns: CsvColumn<Row>[] = [
@@ -348,8 +352,12 @@ export class StockEntriesService {
       { header: t(lang, 'Marka'), value: (r) => r.brand ?? '' },
       { header: t(lang, 'Miktar'), value: (r) => r.quantity },
       { header: t(lang, 'Birim'), value: (r) => r.unit },
-      { header: t(lang, 'Birim fiyat (TL)'), value: (r) => tl(r.unitPrice) },
-      { header: t(lang, 'Tutar (TL)'), value: (r) => tl(r.lineTotal) },
+      ...(priced
+        ? [
+            { header: t(lang, 'Birim fiyat (TL)'), value: (r: Row) => tl(r.unitPrice) },
+            { header: t(lang, 'Tutar (TL)'), value: (r: Row) => tl(r.lineTotal) },
+          ]
+        : []),
       { header: t(lang, 'Tedarikçi'), value: (r) => r.supplierName ?? '' },
       { header: t(lang, 'Fatura no'), value: (r) => r.invoiceNo ?? '' },
       { header: t(lang, 'Not'), value: (r) => r.note ?? '' },
@@ -367,6 +375,7 @@ export class StockEntriesService {
     if (!e) throw new NotFoundException('Stok girişi bulunamadı.');
     const branches = await visibleBranches(tx, access, ['STOCK_VIEW', 'STOCK_ENTRY'], { branchId: e.branchId });
     const branch = branches[0];
+    const show = seesCost(access, [branch]);
     return {
       id: e.id,
       entryDate: iso(e.entryDate),
@@ -378,7 +387,7 @@ export class StockEntriesService {
       supplierName: e.supplierName,
       invoiceNo: e.invoiceNo,
       note: e.note,
-      totalAmount: e.totalAmount,
+      totalAmount: show ? e.totalAmount : null,
       createdByName: e.createdByName,
       createdAt: e.createdAt,
       cancelledAt: e.cancelledAt,
@@ -395,11 +404,11 @@ export class StockEntriesService {
         unit: l.unit.abbreviation,
         baseQuantity: Number(l.baseQuantity),
         baseUnit: l.product.unit.abbreviation,
-        unitPrice: l.unitPrice,
-        lineTotal: l.lineTotal,
+        unitPrice: show ? l.unitPrice : null,
+        lineTotal: show ? l.lineTotal : null,
         // Maliyete etki: bu girişten önceki ve bu girişteki stok birimi fiyatı.
-        baseCost: num(l.baseCost),
-        previousCost: num(l.previousCost),
+        baseCost: show ? num(l.baseCost) : null,
+        previousCost: show ? num(l.previousCost) : null,
       })),
     };
   }

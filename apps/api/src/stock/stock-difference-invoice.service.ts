@@ -18,6 +18,7 @@ import { FinanceDocumentStorage } from '../finance/finance-document-storage';
 import { computeInvoice, LineInput } from '../finance/ledger';
 import { isModuleEnabled } from '../modules/module-state';
 import { actorName, requireAny } from './stock-common';
+import { seesTransferCost } from './cost-access';
 import { differenceNotePdf, differenceOf } from './stock-difference-note';
 import { StockTransfersService } from './stock-transfers.service';
 
@@ -31,7 +32,7 @@ export class StockDifferenceInvoiceService {
 
   async createDraft(access: Access, transferId: string) {
     requireAny(access, ['STOCK_TRANSFER']);
-    const t = await this.transfers.detail(access, transferId);
+    const t = await this.transfers.fullDetail(access, transferId);
     if (!access.coversBranch('STOCK_TRANSFER', { id: t.targetBranchId, businessId: t.targetBusinessId }))
       throw new ForbiddenException('Fark faturası taslağını teslim alan şube açar.');
     if (t.status !== 'RECEIVED') throw new ConflictException('Fark faturası yalnız teslim alınmış transferde açılır.');
@@ -105,7 +106,9 @@ export class StockDifferenceInvoiceService {
         const purchase = await make('PURCHASE', t.targetBusinessId, t.targetBranchId, t.sourceBranchId);
         const sales = await make('SALES', t.sourceBusinessId, t.sourceBranchId, t.targetBranchId);
         await audit(tx, access, { action: 'stock.transfer_difference_invoice_drafted', entityType: 'STOCK_TRANSFER', entityId: transferId, meta: { documentNo: t.documentNo, grandTotal: calc.grandTotal, invoices: [purchase.id, sales.id], lines: rows.length } });
-        return { invoices: [purchase, sales], documentAttached: written.length > 0 };
+        // Fatura tutarı transfer fiyatından gelir; maliyeti görmeyene dönmez.
+        const showCost = seesTransferCost(access, t);
+        return { invoices: [purchase, sales].map((i) => ({ ...i, grandTotal: showCost ? i.grandTotal : null })), documentAttached: written.length > 0 };
       });
     } catch (e) {
       if (written.length && this.docs) await this.docs.remove(written);

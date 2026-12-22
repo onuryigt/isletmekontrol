@@ -29,6 +29,7 @@ import {
   valueOf,
   ZERO,
 } from './stock';
+import { seesRecipeCost } from './cost-access';
 import { actorName, assertSeesBusiness, coveredBusiness, ensureUnits, ensureWarehouses, requireAny, STOCK_LOOKUP_READERS, StockBranch, unitMap, UnitRow, unitView, warehousesOf } from './stock-common';
 import { effectiveCritical, loadBranchLevels } from './stock-branch-levels';
 import { CreateProductDto, ImportProductsDto, ProductListQueryDto, UpdateProductDto } from './stock.dto';
@@ -205,10 +206,10 @@ export class StockProductsService {
   lookup(access: Access, businessId: string) {
     requireAny(access, STOCK_LOOKUP_READERS);
     return this.db.run(access, async (tx) => {
-      await assertSeesBusiness(tx, access, businessId, STOCK_LOOKUP_READERS);
+      const branches = await assertSeesBusiness(tx, access, businessId, STOCK_LOOKUP_READERS);
       await ensureUnits(tx, access.accountId);
       const units = await unitMap(tx);
-      const seesCost = access.has('STOCK_VIEW');
+      const seesCost = seesRecipeCost(access, branches);
       const rows = await tx.stockProduct.findMany({ where: { businessId, archivedAt: null }, include: PRODUCT_INCLUDE, orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }], take: LIST_LIMIT });
       return {
         items: rows.map((p) => ({

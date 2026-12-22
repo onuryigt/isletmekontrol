@@ -47,6 +47,7 @@ import {
   warehousesOf,
 } from './stock-common';
 import { effectiveCritical, effectiveLevels, levelKey, loadBranchLevels } from './stock-branch-levels';
+import { seesCost } from './cost-access';
 import { StockLedger } from './stock-ledger';
 import { ExportFile, exportFile } from './stock-products.service';
 import { AdjustDto, ImportOpeningDto, LevelQueryDto, MovementQueryDto, ResetDto, ScopeQueryDto } from './stock.dto';
@@ -305,7 +306,7 @@ export class StockLevelsService {
         const valueBefore = levels.reduce((s, l) => s + (valueOf(l.quantity, l.product.lastCost) ?? 0), 0);
         const count = movements.filter(Boolean).length;
         await audit(tx, access, { action: 'stock.reset', entityType: 'STOCK_WAREHOUSE', entityId: warehouse.id, meta: { warehouse: warehouse.name, branchId: branch.id, branch: branch.name, productCount: count, valueBefore, reason: dto.reason.trim(), batchId } });
-        return { productCount: count, valueBefore, batchId };
+        return { productCount: count, valueBefore: seesCost(access, [branch]) ? valueBefore : null, batchId };
       },
       { timeoutMs: 120_000 },
     );
