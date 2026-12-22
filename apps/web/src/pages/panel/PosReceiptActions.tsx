@@ -492,7 +492,7 @@ function AddPaymentDrawer({ ticket, branchId, currency, given, remaining, onClos
     e.preventDefault();
     const k = positiveKurus(amount);
     if (!picked) return setProblem(translate('Ödeme yöntemi seçin.'));
-    if (k === null) return setProblem(foreign ? translate('Geçerli bir tutar yazın (ör. 250 ya da 99,90).') : translate('Tutarı TL olarak yazın (ör. 120 ya da 85,50).'));
+    if (k === null) return setProblem(foreign || currency === '' ? translate('Geçerli bir tutar yazın (ör. 250 ya da 99,90).') : translate('Tutarı TL olarak yazın (ör. 120 ya da 85,50).'));
     if (k > remaining) return setProblem(translate('Tutar kalandan ({kalan}) fazla olamaz.', { kalan: fmtMoney(remaining, currency) }));
     setProblem(null);
     save.mutate({ paymentMethodId: picked, amount: k, note: note.trim() || null }, { onSuccess: onClose });

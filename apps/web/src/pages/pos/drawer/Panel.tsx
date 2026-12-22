@@ -44,7 +44,7 @@ export function PulseCard({ item }: { item: Pulse }) {
         {mixed ? <>
           <MixedCurrencyNotice compact currencies={item.currencies}/>
           {item.currencyTotals?.map(row => <Chip variant="outlined" key={row.currency} label={row.currency + ' · ' + fmtMoney(row.total, row.currency)}/>)}
-        </> : item.channels.map(c => <Chip variant="outlined" key={c.name} label={c.name + ' · %' + c.percent + ' · ' + (c.total == null ? '–' : fmtMoney(c.total, item.currency ?? ''))}/>)}
+        </> : item.channels.map(c => <Chip variant="outlined" key={c.name} label={c.name + (c.percent == null ? '' : ' · %' + c.percent) + ' · ' + (c.total == null ? '–' : fmtMoney(c.total, item.currency ?? ''))}/>)}
         {item.untracked != null && <Chip label={'Takipsiz ürün · ' + item.untracked}/>}
         <Button href="/panel/stok/satis-dusumu">Reçetesiz satış · {item.missing} ürün</Button>
         <Chip label={'Tutar uyuşmazlığı · ' + item.issues.length}/>

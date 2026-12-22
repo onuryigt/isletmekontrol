@@ -8,23 +8,13 @@ import { Box, Button, Stack, Table, TableBody, TableCell, TableHead, TableRow, T
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useDs } from '../../design/ds';
-import { fmtMoneyWhole } from '../../lib/format';
-import { numberFormat, t } from '../../i18n';
+import { fmtMoneyCompact, fmtMoneyWhole } from '../../lib/format';
+import { t } from '../../i18n';
 
 const HEIGHT = 168;
 const PAD_BOTTOM = 22;
 const PAD_TOP = 8;
 
-/** Eksen etiketleri de tablo ve bilgi kutusuyla aynı para biriminde. */
-function axisMoney(kurus: number, currency?: string | null) {
-  const code = currency ?? 'TRY';
-  if (!/^[A-Z]{3}$/.test(code)) return fmtMoneyWhole(kurus, currency);
-  try {
-    return numberFormat({ style: 'currency', currency: code, notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 1 }).format(kurus / 100);
-  } catch {
-    return fmtMoneyWhole(kurus, currency);
-  }
-}
 const hh = (h: number) => `${String(h).padStart(2, '0')}:00`;
 
 /** Gösterilecek saat aralığı: verisi olan ilk ve son saat, en az 8 saat. */
@@ -106,7 +96,7 @@ export function HourlyChart({
   const [first, last] = visibleHours(day, lastWeek, currentHour);
   const hours = Array.from({ length: last - first + 1 }, (_, i) => first + i);
   const max = niceMax(Math.max(...hours.map((h) => Math.max(day[h] ?? 0, lastWeek[h] ?? 0))));
-  const ticks = [0, 0.5, 1].map((f) => ({ value: max * f, label: axisMoney(max * f, currency) }));
+  const ticks = [0, 0.5, 1].map((f) => ({ value: max * f, label: fmtMoneyCompact(max * f, currency) }));
   const padLeft = Math.max(48, ...ticks.map(({ label }) => 10 + label.length * 6));
   const plotW = Math.max(120, width - padLeft);
   const plotH = HEIGHT - PAD_BOTTOM - PAD_TOP;
