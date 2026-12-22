@@ -222,6 +222,34 @@ const mixed = () => many(60, (i) => {
   };
 });
 
+/**
+ * #185'in son sürümü: `sunucu()` yanıtına işletme adını, terminalin şubesini ve
+ * kaldırılıp kaldırılmadığını ekler. `sunucu()` tek başına bu alanlar olmadan
+ * önceki sürümdür; yukarıdaki testler orada da çalıştığını gösterir.
+ */
+function adliSunucu(rows: Row[], businesses: Record<string, string> = {}, removed: string[] = []) {
+  const answer = sunucu(rows);
+  const businessName = (branchId: string) => businesses[branchId] ?? business.name;
+  return (req: FakeRequest) => {
+    const body = answer(req);
+    if (!('options' in body)) return body;
+    return {
+      ...body,
+      options: {
+        ...body.options,
+        terminals: body.options.terminals.map((s) => ({
+          ...s, branchId: terminals[s.id].branchId, businessName: businessName(terminals[s.id].branchId), removed: removed.includes(s.id),
+        })),
+      },
+      items: body.items.map((r) => ({ ...r, businessName: businessName(r.branchId) })),
+    };
+  };
+}
+/** `GET /me/branches` saat dilimiyle: şubeninki, yoksa işletmeninki. */
+const zonedUnits = (merkez = 'Europe/Istanbul', kadikoy = 'Europe/Istanbul') => [{ ...units[0], timezone: kadikoy }, { ...units[1], timezone: merkez }];
+const texts = (nodes: HTMLElement[]) => nodes.map((n) => n.textContent);
+const cellsOf = (n: number) => texts(within(bodyRows()[n]).getAllByRole('cell'));
+
 describe('süzgeç ve sayfa', () => {
   it('ilk istek seçili şubenin ilk sayfasını ister, süzgeç ve tarih göndermez', async () => {
     open(sunucu(mixed()));
@@ -704,6 +732,426 @@ describe('gün aralığı', () => {
     expect(last()).toEqual({ ...FIRST, offset: '25', from: '2026-06-10T21:00:00.000Z', to: '2026-06-11T21:00:00.000Z' });
     fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2026-06-10' } });
     await waitFor(() => expect(last()).toEqual({ ...FIRST, from: '2026-06-09T21:00:00.000Z', to: '2026-06-11T21:00:00.000Z' }));
+  });
+});
+
+describe('seçimler, odak ve adlar', () => {
+  it('başka şubeye geçince dönem ve neden seçimi korunur', async () => {
+    open(sunucu(mixed()));
+    await totals(30, 14, 8);
+    await choose('Tarih aralığı', 'Dün');
+    await screen.findByText('Kayıt yok');
+    await choose('Şube', 'Yılmaz Kafe · Merkez');
+    await waitFor(() => expect(last().branchId).toBe(MERKEZ));
+    expect(field('Tarih aralığı')).toHaveTextContent('Dün');
+    expect(last()).toMatchObject({ from: '2026-06-09T21:00:00.000Z', to: '2026-06-10T21:00:00.000Z' });
+  });
+
+  it('iki işletmenin aynı adlı şubeleri tabloda ve terminal süzgecinde ayrılır', async () => {
+    branchNames[KADIKOY] = 'Merkez';
+    try {
+      open(adliSunucu([row(1), row(2, { branchId: MERKEZ })], { [KADIKOY]: 'Kafe', [MERKEZ]: 'Restoran' }), { routes: { 'GET /me/branches': [
+        { ...units[0], name: 'Merkez', businessName: 'Kafe' }, { ...units[1], businessId: uid(3), businessName: 'Restoran' },
+      ] } });
+      await totals(1, 1, 0);
+      await choose('Şube', 'Tüm şubeler');
+      await totals(2, 2, 0);
+      const names = bodyRows().map((r) => within(r).getAllByRole('cell')[1].textContent);
+      const tills = (await options('Terminal')).slice(1).map((o) => o.textContent);
+      expect({ names: new Set(names).size, tills: new Set(tills).size, gorunen: [names, tills] }).toMatchObject({ names: 2, tills: 2 });
+    } finally { branchNames[KADIKOY] = 'Kadıköy'; }
+  });
+
+  it('aynı şubede kaldırılıp yeniden eklenen aynı adlı terminal ayrılır', async () => {
+    terminals[uid(24)] = { name: 'Kasa 1', branchId: KADIKOY };
+    open(sunucu([row(1), row(2, { terminalId: uid(24), staffId: uid(13) })]));
+    await totals(2, 2, 0);
+    const tills = (await options('Terminal')).map((o) => o.textContent);
+    expect(new Set(tills).size, tills.join(', ')).toBe(3);
+  });
+  it('aynı adlı iki kişi ayrılır', async () => {
+    open(sunucu([row(1), row(2, { staffId: uid(13) })]));
+    await totals(2, 2, 0);
+    const people = (await options('Personel')).map((o) => o.textContent);
+    expect(new Set(people).size, people.join(', ')).toBe(3);
+  });
+
+  it('sayfa çevrilince klavye odağı kaybolmaz', async () => {
+    open(sunucu(many(80)));
+    await pageText('1–25 / 80');
+    screen.getByLabelText('Sonraki sayfaya git').focus();
+    next();
+    await pageText('26–50 / 80');
+    // Öğeler karşılaştırılırsa hata iletisi bütün sayfayı yazmaya çalışır ve test asılır.
+    expect(document.activeElement === document.body).toBe(false);
+  });
+
+  it('yanıt beklenirken seçilen personelin adı görünür', async () => {
+    const answer = sunucu(mixed());
+    open((req: FakeRequest) => (req.query.has('staffId') ? new Promise(() => undefined) : answer(req)));
+    await totals(30, 14, 8);
+    await choose('Personel', 'Mehmet');
+    await waitFor(() => expect(last().staffId).toBe(MEHMET));
+    expect(field('Personel')).toHaveTextContent('Mehmet');
+  });
+
+  it('dönem değişince seçili personel korunur', async () => {
+    open(sunucu(mixed()));
+    await totals(30, 14, 8);
+    await choose('Personel', 'Mehmet');
+    await screen.findByRole('table');
+    await choose('Tarih aralığı', 'Son 7 gün');
+    await waitFor(() => expect(last().from).toBeDefined());
+    expect(last().staffId).toBe(MEHMET);
+  });
+
+  it('sayfa açıkken sunucu yenilenirse sayfa 25 satır gösterir', async () => {
+    let answer: (req: FakeRequest) => unknown = eskiSunucu(many(60));
+    open((req: FakeRequest) => answer(req));
+    await totals(60, 60, 0);
+    answer = sunucu(many(60));
+    wait(1000);
+    await refresh();
+    await waitFor(() => expect(screen.getByLabelText('Personel', { selector: '[role="combobox"]' })).toBeVisible());
+    await pageText('1–25 / 60');
+    expect(bodyRows()).toHaveLength(25);
+  });
+
+  it('sayfa açıkken sunucu önceki sürüme dönerse Yenile kaydı getirir', async () => {
+    let answer: (req: FakeRequest) => unknown = sunucu(many(5));
+    open((req: FakeRequest) => answer(req));
+    await totals(5, 5, 0);
+    answer = eskiSunucu(many(5));
+    wait(1000);
+    await refresh();
+    await waitFor(() => expect(queries().length).toBeGreaterThan(1));
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'Yükleniyor' })).toBeNull());
+    expect(screen.queryByRole('alert')?.textContent ?? '').toBe('');
+  });
+
+  it('şube ve işletme görme yetkisi olmayan yöneticide Bugün şube saatiyle başlar', async () => {
+    const access = managerAccess();
+    delete access.permissions.BRANCH_VIEW;
+    delete access.permissions.BUSINESS_VIEW;
+    open(sunucu([]), { access, routes: { 'GET /me/branches': zonedUnits() } });
+    await screen.findByText('Kayıt yok');
+    await choose('Tarih aralığı', 'Bugün');
+    await waitFor(() => expect(last().from).toBeDefined());
+    expect(last().from).toBe('2026-06-10T21:00:00.000Z');
+  });
+
+  it('gece yarısı geçince süzgeç değişimi Bugün için yeni günü sorar', async () => {
+    vi.setSystemTime(Date.parse('2026-06-11T20:50:00.000Z'));
+    open(sunucu(many(3)));
+    await totals(3, 3, 0);
+    await choose('Tarih aralığı', 'Bugün');
+    await totals(3, 3, 0);
+    wait(20 * 60_000);
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await choose('Neden', 'Satışsız');
+    await waitFor(() => expect(last().reason).toBe('NO_SALE'));
+    expect(last().from).toBe('2026-06-11T21:00:00.000Z');
+  });
+
+  it('bütün şubeler aynı saat dilimindeyken Bugün o dilimle başlar', async () => {
+    open(sunucu(mixed()));
+    await totals(30, 14, 8);
+    await choose('Şube', 'Tüm şubeler');
+    await totals(60, 26, 17);
+    await choose('Tarih aralığı', 'Bugün');
+    await waitFor(() => expect(last().from).toBeDefined());
+    expect(last().from).toBe('2026-06-10T21:00:00.000Z');
+  });
+
+  it('fiş bağlantısı verilmeyen satırda adisyon numarası görünür', async () => {
+    open(sunucu([row(2, { reason: 'SALE', ticketId: uid(302), ticketNumber: 9002 })]));
+    await totals(1, 1, 0);
+    expect(bodyRows()[0]).toHaveTextContent('9002');
+  });
+
+  it('yalnız şubeleri görebilen yöneticide saat dilimi işletmeden gelen şube Bugün için o dilimi kullanır', async () => {
+    // GET /branches şubenin kendi alanını (null) verir; işletmeninki yalnız GET /me/branches ile gelir.
+    const access = managerAccess();
+    delete access.permissions.BUSINESS_VIEW;
+    open(sunucu([]), { access, routes: { 'GET /me/branches': zonedUnits() } });
+    await screen.findByText('Kayıt yok');
+    await choose('Tarih aralığı', 'Bugün');
+    await waitFor(() => expect(last().from).toBeDefined());
+    expect(last().from).toBe('2026-06-10T21:00:00.000Z');
+  });
+
+  it('seçilen şubenin kaydı açılamazsa Tüm şubeler seçeneği kaybolmaz', async () => {
+    const answer = sunucu(mixed());
+    open((req: FakeRequest) => (req.query.get('branchId') === MERKEZ ? reply(500, { statusCode: 500, message: 'Internal server error' }) : answer(req)));
+    await totals(30, 14, 8);
+    await choose('Şube', 'Yılmaz Kafe · Merkez');
+    await screen.findByText('Sistemde geçici bir sorun var. Biraz sonra tekrar deneyin.');
+    expect((await options('Şube')).map((o) => o.textContent)).toContain('Tüm şubeler');
+  });
+});
+
+describe('ayırt edici alanlar', () => {
+  const KASA_1B = uid(24);
+  const KASA_1C = uid(25);
+  /** Kadıköy'de üç "Kasa 1": biri kullanımda, ikisi kaldırılmış. */
+  function withRemoved(test: () => Promise<void>) {
+    terminals[KASA_1B] = { name: 'Kasa 1', branchId: KADIKOY };
+    terminals[KASA_1C] = { name: 'Kasa 1', branchId: KADIKOY };
+    return test().finally(() => { delete terminals[KASA_1B]; delete terminals[KASA_1C]; });
+  }
+
+  it('kaldırılmış terminal işaretlenir, doğru kimlikle süzülür; kaldırılmış iki aynı ad da ayrılır', () => withRemoved(async () => {
+    const rows = [row(1), row(2, { terminalId: KASA_1B }), row(3, { terminalId: KASA_1C })];
+    open(adliSunucu(rows, {}, [KASA_1B]));
+    await totals(3, 3, 0);
+    // Kullanımdaki iki "Kasa 1" kimlikle, kaldırılmış olan işaretiyle ayrılır.
+    expect(texts(await options('Terminal'))).toEqual(['Tümü', 'Kasa 1 · 0021', 'Kasa 1 · Kaldırıldı', 'Kasa 1 · 0025']);
+    fireEvent.click(screen.getByRole('option', { name: 'Kasa 1 · Kaldırıldı' }));
+    await waitFor(() => expect(last()).toEqual({ ...FIRST, terminalId: KASA_1B }));
+    await totals(1, 1, 0);
+    expect(field('Terminal')).toHaveTextContent('Kasa 1 · Kaldırıldı');
+  }));
+
+  it('kaldırılmış iki aynı adlı terminal listede ve satırda ayrılır', () => withRemoved(async () => {
+    open(adliSunucu([row(1), row(2, { terminalId: KASA_1B }), row(3, { terminalId: KASA_1C })], {}, [KASA_1B, KASA_1C]));
+    await totals(3, 3, 0);
+    expect([0, 1, 2].map((n) => cellsOf(n)[3])).toEqual(['Kasa 1', 'Kasa 1 · 0024', 'Kasa 1 · 0025']);
+    expect(texts(await options('Terminal'))).toEqual(['Tümü', 'Kasa 1', 'Kasa 1 · 0024 · Kaldırıldı', 'Kasa 1 · 0025 · Kaldırıldı']);
+  }));
+
+  it('işletme adı yalnız Tüm şubelerde yazılır', async () => {
+    open(adliSunucu(mixed(), { [ARSIV]: 'Restoran' }));
+    await totals(30, 14, 8);
+    expect(texts(await options('Terminal'))).toEqual(['Tümü', 'Kasa 1']);
+    fireEvent.click(screen.getByRole('option', { name: 'Tümü' }));
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    await choose('Şube', 'Tüm şubeler');
+    await totals(60, 26, 17);
+    expect([0, 1, 5].map((n) => cellsOf(n)[1])).toEqual(['Yılmaz Kafe · Kadıköy', 'Yılmaz Kafe · Merkez', 'Restoran · Eski Şube']);
+    expect(texts(await options('Terminal'))).toEqual(['Tümü', 'Restoran · Eski Şube · Eski Kasa', 'Yılmaz Kafe · Kadıköy · Kasa 1', 'Yılmaz Kafe · Merkez · Kasa 1']);
+  });
+
+  it('kimliklerinin sonu da aynı olan iki kişi ayrılır; satırdaki ad listedekiyle eşleşir', async () => {
+    const [a, b] = ['00000000-0000-4000-8000-00000aa05555', '00000000-0000-4000-8000-00000bb05555'];
+    open(sunucu([row(1, { staffId: a }), row(2, { staffId: b }), row(3, { staffId: MEHMET, staffName: 'Mehmet' })]));
+    await totals(3, 3, 0);
+    expect(texts(await options('Personel')).sort()).toEqual(['Ayşe · a05555', 'Ayşe · b05555', 'Mehmet', 'Tümü']);
+    fireEvent.click(screen.getByRole('option', { name: 'Ayşe · b05555' }));
+    await waitFor(() => expect(last().staffId).toBe(b));
+    await totals(1, 1, 0);
+    expect(cellsOf(0)[2]).toBe('Ayşe · b05555');
+  });
+});
+
+describe('saat dilimi', () => {
+  it('şubenin GET /me/branches dilimi kullanılır; Tüm şubelerde dilimler ayrıysa cihazınki yazılır', async () => {
+    const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    open(sunucu([]), { routes: { 'GET /me/branches': zonedUnits('Asia/Tokyo') } });
+    await screen.findByText('Kayıt yok');
+    expect(screen.getByText('Europe/Istanbul')).toBeVisible();
+    await choose('Tarih aralığı', 'Bugün');
+    await waitFor(() => expect(last().from).toBe('2026-06-10T21:00:00.000Z'));
+    await choose('Şube', 'Yılmaz Kafe · Merkez');
+    await waitFor(() => expect(last()).toMatchObject({ branchId: MERKEZ, from: '2026-06-10T15:00:00.000Z', to: '2026-06-11T15:00:00.000Z' }));
+    expect(screen.getByText('Asia/Tokyo')).toBeVisible();
+    await choose('Şube', 'Tüm şubeler');
+    expect(await screen.findByText(device)).toBeVisible();
+  });
+
+  it('dilimler aynıysa şube listesini göremeyen yöneticide de Tüm şubeler o dilimle sorar', async () => {
+    const access = managerAccess();
+    delete access.permissions.BRANCH_VIEW;
+    delete access.permissions.BUSINESS_VIEW;
+    open(sunucu(mixed()), { access, routes: { 'GET /me/branches': zonedUnits('Asia/Tokyo', 'Asia/Tokyo') } });
+    await totals(30, 14, 8);
+    await choose('Şube', 'Tüm şubeler');
+    await choose('Tarih aralığı', 'Bugün');
+    await waitFor(() => expect(last()).toEqual({ limit: '25', offset: '0', from: '2026-06-10T15:00:00.000Z', to: '2026-06-11T15:00:00.000Z' }));
+  });
+
+  it('gece yarısı gelince ekrana dokunulmasa da Bugün yeni güne geçer ve ilk sayfaya döner', async () => {
+    vi.setSystemTime(Date.parse('2026-06-11T20:50:00.000Z'));
+    open(sunucu(many(60)));
+    await pageText('1–25 / 60');
+    const timers = vi.spyOn(window, 'setTimeout');
+    await choose('Tarih aralığı', 'Bugün');
+    await pageText('1–25 / 60');
+    next();
+    await pageText('26–50 / 60');
+    // Gece yarısına on dakika kala kurulan süreölçer; gerçek bekleme olmadan çalıştırılır.
+    const midnight = timers.mock.calls.filter(([, ms]) => ms! >= 10 * 60_000 && ms! < 11 * 60_000);
+    expect(midnight).toHaveLength(1);
+    wait(midnight[0][1]!);
+    act(() => { (midnight[0][0] as () => void)(); });
+    await waitFor(() => expect(last()).toEqual({ ...FIRST, from: '2026-06-11T21:00:00.000Z', to: '2026-06-12T21:00:00.000Z' }));
+    // Yeni günün ikinci sayfası hiç sorulmaz.
+    expect(queries().filter((q) => q.from === '2026-06-11T21:00:00.000Z').map((q) => q.offset)).toEqual(['0']);
+  });
+
+  it('gece yarısı Son 24 saat ve Özel aralık seçimini değiştirmez', async () => {
+    vi.setSystemTime(Date.parse('2026-06-11T20:50:00.000Z'));
+    open(sunucu(many(60)));
+    await pageText('1–25 / 60');
+    next();
+    await pageText('26–50 / 60');
+    let sent = queries().length;
+    const back = async () => {
+      wait(20 * 60_000);
+      act(() => { window.dispatchEvent(new Event('focus')); });
+      await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+    };
+    await back();
+    expect(queries()).toHaveLength(sent);
+    expect(screen.getByText('26–50 / 60')).toBeVisible();
+    await choose('Tarih aralığı', 'Özel aralık');
+    await waitFor(() => expect(last().from).toBeDefined());
+    await screen.findByText(/istek ·/);
+    sent = queries().length;
+    wait(24 * HOUR);
+    await back();
+    expect(queries()).toHaveLength(sent);
+  });
+});
+
+describe('sayfa beklerken', () => {
+  it('önceki sayfa soluk kalır, fişi açılmaz ve ikinci basış sayfa atlatmaz', async () => {
+    const answer = sunucu(many(80, (i) => ({ note: 'not-' + i, reason: 'SALE', ticketId: uid(300 + i), ticketNumber: 100 + i, saleId: uid(500 + i) })));
+    const slow = gate();
+    open(async (req: FakeRequest) => { if (req.query.get('offset') === '25') await slow.opened; return answer(req); });
+    await screen.findByText('not-0');
+    next();
+    await waitFor(() => expect(last().offset).toBe('25'));
+    expect(screen.getByText('not-0')).toBeInTheDocument();
+    expect(screen.getByRole('table').parentElement).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: 'Fişi aç #100' })).toBeDisabled();
+    expect(screen.getByText('1–25 / 80')).toBeVisible();
+    next();
+    await act(async () => { slow.release(); });
+    await screen.findByText('not-25');
+    expect(screen.queryByText('not-0')).toBeNull();
+    expect(screen.getByRole('table').parentElement).toHaveAttribute('aria-busy', 'false');
+    expect(screen.getByRole('button', { name: 'Fişi aç #125' })).toBeEnabled();
+    expect(last().offset).toBe('25');
+    await pageText('26–50 / 80');
+  });
+
+  it('fiş yetkisi olmayan kişide sunucu fiş gönderse de yalnız adisyon numarası kalır', async () => {
+    open(sunucu([row(1, { reason: 'SALE', ticketId: uid(301), ticketNumber: 418, saleId: uid(501) })]), { access: managerAccess(false) });
+    await totals(1, 1, 0);
+    expect(within(bodyRows()[0]).getByText('#418')).toBeVisible();
+    expect(within(bodyRows()[0]).queryByRole('button')).toBeNull();
+  });
+});
+
+describe('sayfa açıkken sürüm değişimi', () => {
+  const UNSUPPORTED = 'Bu sürüm seçili süzgeçleri desteklemiyor. Bir şube seçip süzgeçleri temizleyin.';
+  type Answer = (req: FakeRequest) => unknown;
+
+  it('kişi süzgeciyle önceki sürüme dönülürse nedenini söyler; temizleyince kayıt gelir', async () => {
+    let answer: Answer = sunucu(many(5));
+    open((req: FakeRequest) => answer(req));
+    await totals(5, 5, 0);
+    await choose('Personel', 'Ayşe');
+    await totals(5, 5, 0);
+    answer = eskiSunucu(many(5));
+    wait(1000);
+    await refresh();
+    expect(await screen.findByText(UNSUPPORTED)).toBeVisible();
+    expect(screen.queryByRole('table')).toBeNull();
+    fireEvent.click(screen.getByText('Süzgeçleri temizle'));
+    await totals(5, 5, 0);
+    expect(last()).toEqual({ branchId: KADIKOY });
+  });
+
+  it('Tüm şubelerde önceki sürüme dönülürse nedenini söyler; şube seçince kayıt gelir', async () => {
+    let answer: Answer = sunucu(mixed());
+    open((req: FakeRequest) => answer(req));
+    await totals(30, 14, 8);
+    await choose('Şube', 'Tüm şubeler');
+    await totals(60, 26, 17);
+    answer = eskiSunucu(mixed());
+    wait(1000);
+    await refresh();
+    expect(await screen.findByText(UNSUPPORTED)).toBeVisible();
+    await choose('Şube', 'Yılmaz Kafe · Kadıköy');
+    await totals(30, 14, 8);
+    expect(last()).toEqual({ branchId: KADIKOY });
+  });
+
+  it('serbest aramadayken sunucu yenilenirse aramayı sessizce yok saymaz; temizleyince 25 satır gelir', async () => {
+    let answer: Answer = eskiSunucu(many(60));
+    open((req: FakeRequest) => answer(req));
+    await totals(60, 60, 0);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Personel, terminal veya not' }), { target: { value: 'ayşe' } });
+    answer = sunucu(many(60));
+    wait(1000);
+    await refresh();
+    expect(await screen.findByText(UNSUPPORTED)).toBeVisible();
+    wait(1000);
+    fireEvent.click(screen.getByText('Süzgeçleri temizle'));
+    await pageText('1–25 / 60');
+    expect(bodyRows()).toHaveLength(25);
+  });
+
+  it('önceki sürümde şube değişince neden seçimi korunur ve ekranda süzer', async () => {
+    open(eskiSunucu(mixed()));
+    await totals(30, 14, 8);
+    await choose('Neden', 'Satışsız');
+    await choose('Şube', 'Yılmaz Kafe · Merkez');
+    // Sürüm öğrenilince kayıt eski biçimde bir kez daha okunur.
+    await waitFor(() => expect(bodyRows()).toHaveLength(4));
+    await totals(20, 8, 6);
+    expect(last()).toEqual({ branchId: MERKEZ });
+    expect(field('Neden')).toHaveTextContent('Satışsız');
+  });
+
+  it.each(LANGUAGES)('%s dilinde sürüm iletisi ve rehber metni çevrilmiştir', async (language) => {
+    const { default: dict } = await import(`../../../../i18n/locales/${language}/drawer-log.ts`) as { default: Record<string, string> };
+    for (const key of [UNSUPPORTED, 'Şubeyi, tarih aralığını ve açılış nedenini seçerek çekmece kayıtlarını inceleyin.']) {
+      expect(dict[key]).toBeTruthy();
+      expect(dict[key]).not.toBe(key);
+    }
+  });
+});
+
+describe('açık kalanlar', () => {
+  it('A1 aynı adlı kaldırılmış ve kullanımdaki terminal satırlarda da ayrılır', async () => {
+    terminals[uid(24)] = { name: 'Kasa 1', branchId: KADIKOY };
+    try {
+      open(adliSunucu([row(1), row(2, { terminalId: uid(24) })], {}, [uid(24)]));
+      await totals(2, 2, 0);
+      expect(cellsOf(0)[3]).not.toBe(cellsOf(1)[3]);
+    } finally { delete terminals[uid(24)]; }
+  });
+
+  it('A2 sayfa boyu değişince liste yüklenirken sayfalama yerinde kalır', async () => {
+    const answer = sunucu(many(120));
+    open((req: FakeRequest) => (req.query.get('limit') === '50' ? new Promise(() => undefined) : answer(req)));
+    await pageText('1–25 / 120');
+    await choose('Sayfa başına satır', '50');
+    await waitFor(() => expect(last().limit).toBe('50'));
+    expect(screen.queryByLabelText('Sonraki sayfaya git')).not.toBeNull();
+  });
+
+  it('A3 son sayfaya geçince klavye odağı kaybolmaz', async () => {
+    open(sunucu(many(40)));
+    await pageText('1–25 / 40');
+    screen.getByLabelText('Sonraki sayfaya git').focus();
+    next();
+    await pageText('26–40 / 40');
+    expect(screen.getByLabelText('Sonraki sayfaya git')).toBeDisabled();
+    // Tarayıcı kapanan düğmeden odağı alır; jsdom almaz.
+    expect(document.activeElement === screen.getByLabelText('Sonraki sayfaya git')).toBe(false);
+    expect(document.activeElement === document.body).toBe(false);
+  });
+
+  it('A4 Son 24 saat açıkken gün değişirse Özel aralık yeni günle başlar', async () => {
+    vi.setSystemTime(Date.parse('2026-06-11T20:50:00.000Z'));
+    open(sunucu(many(3)));
+    await totals(3, 3, 0);
+    wait(20 * 60_000);
+    await choose('Tarih aralığı', 'Özel aralık');
+    expect(screen.getByLabelText('Başlangıç')).toHaveValue('2026-06-12');
   });
 });
 
