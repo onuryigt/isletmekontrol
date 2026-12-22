@@ -108,6 +108,22 @@ describe('gizli ve bilinmeyen maliyet', () => {
       expect(await kayit(t.id)).toMatchObject({ totalAmount: 33_900, lines: [{ lineTotal: 11_100 }, { lineTotal: 22_800 }] });
     });
 
+    it('büyük miktarın hatası gizli fiyatı ele vermez', async () => {
+      // Tutar 32 bitlik sütunu 107.374 kg'da aşar; stok hatası iki yanda da aynı olmalı.
+      const line = (quantity: number, x: object = {}) => ({ productId: un, quantity, unitId: unit.kg, ...x });
+      const yeni = (who: { token: string }, quantity: number) => api(who).post('/stock/transfers').send({ sourceWarehouseId: depo1, targetWarehouseId: depo2, lines: [line(quantity)] });
+      const t = await gonder([line(1)]);
+      const answers = [];
+      for (const q of [107_300, 107_500]) {
+        const r = [await yeni(gizli, q), await duzelt(gizli, t.id, [line(q, { id: t.lines[0].id })])];
+        answers.push(r.map((x) => [x.status, x.body.code]));
+      }
+      expect(answers[0].map((x) => x[0])).toEqual([409, 409]);
+      expect(answers[1]).toEqual(answers[0]);
+      expect((await yeni(A, 107_500).expect(400)).body.message).toBe('Tutar çok büyük.');
+      expect(await kayit(t.id)).toMatchObject({ totalAmount: 20_000 });
+    });
+
     it('satır kimliğiyle: silinen, yeri değişen ve miktarı değişen satırlar kendi fiyatında kalır', async () => {
       const t = await gonder([{ productId: un, quantity: 1, unitId: unit.kg, unitPrice: 5_000 }, { productId: un, quantity: 2, unitId: unit.kg, unitPrice: 8_000 }]);
       const [a, b] = t.lines;

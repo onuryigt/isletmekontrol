@@ -77,6 +77,20 @@ interface Prepared {
   unitAbbr: string;
 }
 
+/** Tutar sütunları 32 bitliktir. */
+const MAX_AMOUNT = 2_147_483_647;
+
+/**
+ * Tutarı sütuna sığmayan belge. Maliyeti görmeyen kişiye hata dönseydi hangi
+ * miktarda döndüğünden fiyat hesaplanabilirdi; onun satırları fiyatsız yazılır.
+ */
+function fitAmounts(lines: Prepared[], seesCost: boolean): Prepared[] {
+  const total = lines.reduce((s, l) => s + l.lineTotal, 0);
+  if (total <= MAX_AMOUNT && lines.every((l) => l.unitPrice <= MAX_AMOUNT)) return lines;
+  if (seesCost) throw new BadRequestException('Tutar çok büyük.');
+  return lines.map((l) => ({ ...l, unitPrice: 0, exactUnitPrice: null, unpriced: true, lineTotal: 0, baseCost: null, targetCost: null }));
+}
+
 /** Fiyatı bilinmeyen satır sayısı; toplam bu satırları içermez. */
 const unpricedIn = (lines: readonly { unpriced: boolean }[]) => lines.filter((l) => l.unpriced).length;
 
@@ -312,7 +326,8 @@ export class StockTransfersService {
     if (receiveNow && !canReceive) throw new ForbiddenException('Hedef şubede teslim alma yetkiniz yok; transfer yolda olarak gönderilsin.');
     if (dto.invoiced) await this.assertInvoiceable(tx, sb.id, tb.id);
     const day = documentDay(dto.transferDate, sb.tz);
-    const lines = await this.prepare(tx, source, target, { lines: dto.lines.map(({ id: _id, ...l }) => l) });
+    const seesCost = seesTransferCost(access, { sourceBranchId: sb.id, sourceBusinessId: source.businessId, targetBranchId: tb.id, targetBusinessId: target.businessId });
+    const lines = fitAmounts(await this.prepare(tx, source, target, { lines: dto.lines.map(({ id: _id, ...l }) => l) }), seesCost);
     const name = await actorName(tx, access);
     const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
     const documentNo = await this.nextNo(tx, iso(day));
@@ -389,8 +404,9 @@ export class StockTransfersService {
       if (t.invoiced) throw new ConflictException('Faturalı transfer düzeltilemez; iptal edip yeniden gönderin.');
       const day = documentDay(dto.transferDate ?? iso(t.transferDate), sb.tz);
       const nameOf = (productId: string) => t.lines.find((l) => l.productId === productId)?.product.name ?? '';
-      const kept = keepStoredPrices(dto.lines, t.lines, await unitMap(tx), { seesCost: seesTransferCost(access, t), nameOf });
-      const lines = await this.prepare(tx, { businessId: t.sourceBusinessId }, { businessId: t.targetBusinessId }, { lines: kept });
+      const seesCost = seesTransferCost(access, t);
+      const kept = keepStoredPrices(dto.lines, t.lines, await unitMap(tx), { seesCost, nameOf });
+      const lines = fitAmounts(await this.prepare(tx, { businessId: t.sourceBusinessId }, { businessId: t.targetBusinessId }, { lines: kept }), seesCost);
       const name = await actorName(tx, access);
       const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
       await this.ledger.post(tx, actor, await this.reversals(tx, t, 'source', 'Transfer düzeltildi'), { allowNegative: true });
