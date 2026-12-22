@@ -41,7 +41,7 @@ import { ApiError } from '../../../api/client';
 import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
-import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { fmtDate, fmtDateTime } from '../../../lib/format';
 import { saveBlob } from '../../../lib/download';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
@@ -65,6 +65,7 @@ import {
   ExportButtons,
   Filters,
   kurusOf,
+  amountTotal,
   Money,
   MoneyField,
   numCell,
@@ -156,11 +157,12 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
       return p && last.key === key && next.length < 200 ? [...next, emptyLine()] : next;
     });
   const filled = lines.filter((l) => l.productId);
-  const preview = filled.reduce((s, l) => {
-    const q = parseQty(l.quantity) ?? 0;
-    const price = kurusOf(l.price) ?? 0;
-    return s + transferLineTotal(q, price, discountBpOf(l.discount) ?? 0);
-  }, 0);
+  const preview = amountTotal(filled.map(l => {
+    const quantity = parseQty(l.quantity);
+    const price = kurusOf(l.price);
+    const discount = discountBpOf(l.discount);
+    return quantity == null || price == null || discount == null ? null : transferLineTotal(quantity, price, discount);
+  }));
 
   const submit = (force: boolean) => {
     if (!sourceId || (!editing && !source)) return setError(translate('Kaynak depoyu seçin.'));
@@ -283,7 +285,7 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
                 {translate('Satır ekle')}
               </Button>
               <Typography variant="body2">
-                {withBold(translate('{n} ürün · Tutar (KDV hariç) {tutar}', { n: filled.length, tutar: BOLD_MARK }), fmtMoney(preview))}
+                {withBold(translate('{n} ürün · Tutar (KDV hariç) {tutar}', { n: filled.length, tutar: BOLD_MARK }), <Money v={preview} />)}
               </Typography>
             </Stack>
             <Typography variant="caption" color="text.secondary">
@@ -443,7 +445,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
                       <strong>{translate('Toplam (KDV hariç, KDV %{oran})', { oran: t.vatRate })}</strong>
                     </TableCell>
                     <TableCell align="right" sx={numCell}>
-                      <strong>{fmtMoney(t.totalAmount)}</strong>
+                      <strong><Money v={t.totalAmount} /></strong>
                     </TableCell>
                   </TableRow>
                 </TableBody>
@@ -456,7 +458,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
                 <Typography variant="subtitle2">{translate('Belgeler')}</Typography>
                 {t.invoices.map((inv) => (
                   <Typography key={inv.id} variant="body2">
-                    {translate(INVOICE_KIND_LABEL[inv.kind])} {inv.documentNo} · {fmtMoney(inv.grandTotal)}
+                    {translate(INVOICE_KIND_LABEL[inv.kind])} {inv.documentNo} · <Money v={inv.grandTotal} />
                     {inv.status === 'CANCELLED' ? translate(' · İptal') : ''}
                   </Typography>
                 ))}
@@ -467,7 +469,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
                 <Typography variant="subtitle2">{translate('Fark (iade) faturası')}</Typography>
                 {(t.differenceInvoices ?? []).map((inv) => (
                   <Typography key={inv.id} variant="body2">
-                    {inv.kind === 'PURCHASE' ? translate('Alış iadesi') : translate('Satış iadesi')} {inv.documentNo} · {fmtMoney(inv.grandTotal)} · {inv.status === 'DRAFT' ? translate('Taslak (onayınızı bekliyor)') : inv.status === 'CANCELLED' ? translate('İptal|durum') : inv.status === 'APPROVED' ? translate('Onaylı') : inv.status}
+                    {inv.kind === 'PURCHASE' ? translate('Alış iadesi') : translate('Satış iadesi')} {inv.documentNo} · <Money v={inv.grandTotal} /> · {inv.status === 'DRAFT' ? translate('Taslak (onayınızı bekliyor)') : inv.status === 'CANCELLED' ? translate('İptal|durum') : inv.status === 'APPROVED' ? translate('Onaylı') : inv.status}
                   </Typography>
                 ))}
               </Stack>
@@ -615,7 +617,7 @@ export function StockTransfersPage() {
               <StatTile label={translate('Yolda')} value={data.total.inTransit} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
-              <StatTile label={translate('Tutar (KDV hariç)')} value={fmtMoney(data.total.amount)} />
+              <StatTile label={translate('Tutar (KDV hariç)')} value={<Money v={data.total.amount} />} />
             </Grid>
           </Grid>
           <Stack data-tour="stok-transfer-disa-aktar" direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>

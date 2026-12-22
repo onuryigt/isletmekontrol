@@ -570,7 +570,9 @@ function ReceiveDialog({ order, onClose, onDone }: { order: PurchaseOrder; onClo
               <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 2.5 }} aria-label={t('Sapan satırlar')}>
                 {deviation.rows.map((r) => (
                   <Typography key={`${r.line}-${r.productId}`} component="li" variant="body2">
-                    {t('{name}: son alış {last} / {unit}, girilen {next} / {unit} ({pct})', {
+                    {r.lastCost == null || r.pct == null ? (
+                      <>{r.name} · {fmtUnitCost(r.newCost)} / {r.unit}</>
+                    ) : t('{name}: son alış {last} / {unit}, girilen {next} / {unit} ({pct})', {
                       name: r.name,
                       last: fmtUnitCost(r.lastCost),
                       next: fmtUnitCost(r.newCost),
@@ -607,9 +609,9 @@ interface ReceiveDeviation {
   productId: string;
   name: string;
   unit: string;
-  lastCost: number;
+  lastCost: number | null;
   newCost: number;
-  pct: number;
+  pct: number | null;
 }
 
 // ---------------------------------------------------------------------------

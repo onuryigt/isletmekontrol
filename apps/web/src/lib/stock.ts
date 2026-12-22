@@ -288,7 +288,7 @@ export interface EntryList {
   pageSize: number;
   count: number;
   items: EntryLineRow[];
-  total: { lineCount: number; entryCount: number; amount: number };
+  total: { lineCount: number; entryCount: number; amount: number | null };
   suppliers: string[];
   canCreate: boolean;
 }
@@ -304,7 +304,7 @@ export interface EntryDetail {
   supplierName: string | null;
   invoiceNo: string | null;
   note: string | null;
-  totalAmount: number;
+  totalAmount: number | null;
   createdByName: string;
   createdAt: string;
   cancelledAt: string | null;
