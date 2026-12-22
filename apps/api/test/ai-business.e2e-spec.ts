@@ -115,8 +115,11 @@ describe('İşletme asistanı · yetki, iş günü, iade ve bölünmüş ödeme'
     const hidden = (await api(token).get('/ai/conversations/' + conv).expect(200)).body;
     expect(JSON.stringify(hidden)).not.toContain('80,00 TL');
     expect((await api(token).get('/ai/conversations').query({ q: '80,00 TL' }).expect(200)).body.items).toEqual([]);
-    await request('Bu sonucu yorumla', conv);
-    expect(provider.calls.at(-1)?.context).toBeNull();
-    expect(provider.calls.at(-1)?.messages).toEqual([{ role: 'user', content: 'Bu sonucu yorumla' }]);
+    const calls = provider.calls.length;
+    const refused = (await request('Bu sonucu yorumla', conv)).body;
+    expect(refused).toMatchObject({ credits: 0, messages: [{}, { intent: 'revenue_today', model: null, sources: [] }] });
+    expect(refused.messages[1].content).toContain('Erişim kapsamınız değişti');
+    expect(JSON.stringify(refused)).not.toContain('80,00 TL');
+    expect(provider.calls).toHaveLength(calls);
   });
 });

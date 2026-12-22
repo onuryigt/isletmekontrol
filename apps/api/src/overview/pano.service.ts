@@ -129,10 +129,10 @@ export class PanoService {
   private async sales(tx: Tx, branches: PBranch[], p: ResolvedPeriod, now: Date, elapsed: number | undefined) {
     const values: Prisma.Sql[] = [];
     for (const b of branches) {
-      const cur = this.win(b, p.from, p.to, now);
-      const prev = this.win(b, p.previous.from, p.previous.to, now, elapsed);
-      for (const [k, w] of [['cur', cur], ['prev', prev]] as const) {
-        values.push(Prisma.sql`(${b.id}::uuid, ${k}::text, ${b.timezone}::text, (${w.start.toISOString()}::timestamptz AT TIME ZONE 'UTC'), (${w.end.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
+      // Günleri satışın iş günü belirler; saat yalnız "şu ana kadar" ve "aynı saate kadar" için kesilir.
+      const same = elapsed === undefined ? now : this.win(b, p.previous.from, p.previous.to, now, elapsed).end;
+      for (const [k, r, until] of [['cur', p, now], ['prev', p.previous, same]] as const) {
+        values.push(Prisma.sql`(${b.id}::uuid, ${k}::text, ${r.from}::date, ${r.to}::date, (${until.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
       }
     }
     type Fig = { net: number; receipts: number; gross: number; basketGross: number; basketReceipts: number };
@@ -140,16 +140,16 @@ export class PanoService {
     const daily = new Map<string, number>();
     if (values.length) {
       const rows = await tx.$queryRaw<{ branch_id: string; k: string; gross: number; returns: number; receipts: number; plain_gross: number; plain_receipts: number }[]>(Prisma.sql`
-        WITH w(branch_id, k, tz, ws, we) AS (VALUES ${Prisma.join(values)})
+        WITH w(branch_id, k, d1, d2, until) AS (VALUES ${Prisma.join(values)})
         SELECT w.branch_id, w.k,
-          COALESCE(SUM(s.total) FILTER (WHERE s.type = 'SALE'), 0)::float8 AS gross,
-          COALESCE(SUM(s.total) FILTER (WHERE s.type = 'RETURN'), 0)::float8 AS returns,
+          COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.type = 'SALE'), 0)::float8 AS gross,
+          COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.type = 'RETURN'), 0)::float8 AS returns,
           COUNT(s.id) FILTER (WHERE s.type = 'SALE')::int AS receipts,
-          COALESCE(SUM(s.total) FILTER (WHERE s.type = 'SALE' AND s.total > 0
+          COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.type = 'SALE' AND s.total > 0
             AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT')), 0)::float8 AS plain_gross,
           COUNT(s.id) FILTER (WHERE s.type = 'SALE' AND s.total > 0
             AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT'))::int AS plain_receipts
-        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.ws AND s.sold_at < w.we AND s.status = 'COMPLETED'
+        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date BETWEEN w.d1 AND w.d2 AND s.sold_at < w.until AND s.status = 'COMPLETED'
         GROUP BY 1, 2`);
       // İşletme ayarı açıksa ortalama sepet cariye yazılan ve tamamı ikram adisyonlar olmadan (bkz. overview.service.ts).
       const businessIds = [...new Set(branches.map((b) => b.businessId))];
@@ -166,10 +166,10 @@ export class PanoService {
         per.set(r.branch_id, m);
       }
       const days = await tx.$queryRaw<{ d: string; net: number }[]>(Prisma.sql`
-        WITH w(branch_id, k, tz, ws, we) AS (VALUES ${Prisma.join(values)})
-        SELECT to_char((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE w.tz, 'YYYY-MM-DD') AS d,
-          SUM(CASE WHEN s.type = 'SALE' THEN s.total ELSE -s.total END)::float8 AS net
-        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.ws AND s.sold_at < w.we AND s.status = 'COMPLETED'
+        WITH w(branch_id, k, d1, d2, until) AS (VALUES ${Prisma.join(values)})
+        SELECT to_char(s.business_date, 'YYYY-MM-DD') AS d,
+          SUM((CASE WHEN s.type = 'SALE' THEN 1 ELSE -1 END) * (s.total - s.non_revenue_total))::float8 AS net
+        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date BETWEEN w.d1 AND w.d2 AND s.sold_at < w.until AND s.status = 'COMPLETED'
         GROUP BY 1`);
       for (const d of days) daily.set(d.d, Math.round(num(d.net)));
     }
@@ -283,21 +283,20 @@ export class PanoService {
     const elapsed = now.getTime() - dayStartIn(fromDay(thisMonday), timeZone).getTime();
     for (const b of branches) {
       for (const w of weeks) {
-        const win = this.win(b, w, addDays(w, 6), now);
-        values.push(Prisma.sql`(${b.id}::uuid, ${w}::text, (${win.start.toISOString()}::timestamptz AT TIME ZONE 'UTC'), (${win.end.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
+        values.push(Prisma.sql`(${b.id}::uuid, ${w}::text, ${w}::date, ${addDays(w, 6)}::date, (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
       }
       // Geçen haftanın aynı anına kadar (bu haftayla adil karşılaştırma).
       const lw = addDays(thisMonday, -7);
       const s = dayStartIn(fromDay(lw), b.timezone);
-      values.push(Prisma.sql`(${b.id}::uuid, ${'same'}::text, (${s.toISOString()}::timestamptz AT TIME ZONE 'UTC'), (${new Date(s.getTime() + elapsed).toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
+      values.push(Prisma.sql`(${b.id}::uuid, ${'same'}::text, ${lw}::date, ${addDays(lw, 6)}::date, (${new Date(s.getTime() + elapsed).toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
     }
     const byWeek = new Map<string, number>();
     const byBranchWeek = new Map<string, number>();
     if (values.length) {
       const rows = await tx.$queryRaw<{ branch_id: string; k: string; net: number }[]>(Prisma.sql`
-        WITH w(branch_id, k, ws, we) AS (VALUES ${Prisma.join(values)})
-        SELECT w.branch_id, w.k, SUM(CASE WHEN s.type = 'SALE' THEN s.total ELSE -s.total END)::float8 AS net
-        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.ws AND s.sold_at < w.we AND s.status = 'COMPLETED'
+        WITH w(branch_id, k, d1, d2, until) AS (VALUES ${Prisma.join(values)})
+        SELECT w.branch_id, w.k, SUM((CASE WHEN s.type = 'SALE' THEN 1 ELSE -1 END) * (s.total - s.non_revenue_total))::float8 AS net
+        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date BETWEEN w.d1 AND w.d2 AND s.sold_at < w.until AND s.status = 'COMPLETED'
         GROUP BY 1, 2`);
       for (const r of rows) {
         byWeek.set(r.k, (byWeek.get(r.k) ?? 0) + num(r.net));
@@ -380,14 +379,11 @@ export class PanoService {
       if (sales) {
         todayNet = 0;
         if (sales.length) {
-          const values = sales.map((b) => {
-            const start = dayStartIn(fromDay(dayIn(now, b.timezone)), b.timezone);
-            return Prisma.sql`(${b.id}::uuid, (${start.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`;
-          });
+          const values = sales.map((b) => Prisma.sql`(${b.id}::uuid, ${dayIn(now, b.timezone)}::date)`);
           const [row] = await tx.$queryRaw<{ net: number | null; last: Date | null }[]>(Prisma.sql`
-            WITH w(branch_id, ws) AS (VALUES ${Prisma.join(values)})
-            SELECT SUM(CASE WHEN s.type = 'SALE' THEN s.total ELSE -s.total END)::float8 AS net, MAX(s.sold_at) AS last
-            FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.ws AND s.status = 'COMPLETED'`);
+            WITH w(branch_id, d) AS (VALUES ${Prisma.join(values)})
+            SELECT SUM((CASE WHEN s.type = 'SALE' THEN 1 ELSE -1 END) * (s.total - s.non_revenue_total))::float8 AS net, MAX(s.sold_at) AS last
+            FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date = w.d AND s.status = 'COMPLETED'`);
           todayNet = Math.round(num(row?.net));
           lastSaleAt = row?.last ? new Date(row.last).toISOString() : null;
         }

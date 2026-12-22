@@ -26,7 +26,8 @@ import { dayIn } from '../workforce/dates';
 import { ShiftSuggestService } from '../workforce/shift-suggest.service';
 import { AiFeatureKey, balanceOf, ensureMonthlyGrant, estimateUnits, FEATURE_LABEL, KIND_LABEL, memberUsage, releaseCall, reserveCall, settleCall, walletLock } from './ai-ledger';
 import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
-import { analysisTool, conversationScope, savedScope } from './conversation-scope';
+import { analysisTool, answeredScope, conversationScope, savedScope } from './conversation-scope';
+import { rangeText } from './period';
 import { TOPIC_LABEL, TOPICS, topicOf } from './topics';
 import { CATEGORY_LABEL, greetingFor, suggestedQuestions, TOOL_CATALOG, toolMeta, toolQuery } from './catalog';
 import { AnswerSource, applyCitations, CITATION_HINT, Grounding, groundingOf, numberSources } from './citations';
@@ -45,6 +46,12 @@ export const CONVERSATION_RETENTION_DAYS = 90;
 const DOCUMENT_LIMIT = 100_000;
 /** Sağlayıcıya giden konuşma geçmişi (mesaj). */
 const HISTORY = 10;
+interface Reply { content: string; sources: ToolResult['sources']; data: unknown; intent: string; model: string | null; credits: number; holdId?: string }
+/** Metindeki "bugün" ve "geçen ay" sözlerinin hangi güne göre yazıldığı. */
+const datedNote = (at: Date) => {
+  const day = dayIn(at, 'Europe/Istanbul');
+  return `Yorumlanan yanıt ${rangeText({ from: day, to: day })} tarihinde verildi; "bugün" ve "geçen ay" gibi sözler o güne göredir.`;
+};
 const DAY = 86_400_000;
 
 export const SYSTEM_PROMPT =
@@ -572,7 +579,7 @@ export class AiService {
     // Rapor araçları dönemi ve şube adını sorunun kendisinden okur.
     const toolInput = toolKey ? { q: toolQuery(toolKey, dto.text), text: dto.text } : {};
 
-    let reply: { content: string; sources: ToolResult['sources']; data: unknown; intent: string; model: string | null; credits: number; holdId?: string };
+    let reply: Reply;
     // Hazır soru sağlayıcı istemez; yalnız sağlayıcı gerektiren yolda kendi anahtarı aranır.
     const own = toolKey && !attachment ? null : await this.ownKeys.route(access, 'ASSISTANT');
     if (toolKey && !attachment) {
@@ -584,6 +591,7 @@ export class AiService {
         data: {
           ...(r.table ? { table: r.table } : {}), ...(suggestions.length ? { suggestions } : {}),
           grounding: r.denied ? 'none' : 'data', asOf: now.toISOString(),
+          ...(r.answered ? { answered: r.answered } : {}),
         },
       };
     } else if (!own && !this.provider.available) {
@@ -591,19 +599,24 @@ export class AiService {
     } else {
       if (attachment && !settings.documentEnabled) throw featureOff('Belge okuma yapay zekâ ayarlarında kapalı.');
       if (!attachment && !settings.freeTextEnabled) throw featureOff('Serbest soru yapay zekâ ayarlarında kapalı. Hazır soruları kullanabilirsiniz.');
+      const stored = dto.conversationId
+        ? await this.db.run(access, (tx) => tx.aiMessage.findMany({ where: { conversationId: dto.conversationId }, orderBy: { createdAt: 'desc' }, take: HISTORY }))
+        : [];
+      const last = stored[0];
+      const permitted = savedScope(last?.data) === scope;
+      // Kapsam değiştiyse aradaki yorumlar da modele gitmez; konuşmadaki son rapor aranır.
+      const report = permitted ? last : stored.find((m) => analysisTool(dto.text, m.intent));
+      const previous = !toolKey && !attachment ? analysisTool(dto.text, report?.intent) : null;
+      // Yorum, önceki yanıtın saklanan tarihi ve şubesiyle yapılır; soru yeniden okunmaz.
+      const answered = previous && permitted ? answeredScope(previous, last.data, now) : null;
+      // Kişi adı taşıyan rapor, ekli belgeyle birlikte sorulsa da modele gitmez.
+      const selected = (toolKey && !toolMeta(toolKey)?.personal ? toolKey : null) ?? (answered && previous);
+      const context = selected ? await this.tools.run(selected, access, answered && !answered.answered ? answered.at : now, answered ? { answered: answered.answered } : toolInput) : null;
+      // Kapsam bilinmiyor ya da artık görülemiyorsa tahmin edilmez: kredi ayrılmadan yeni soru istenir.
+      if (previous && (!context || context.denied)) return this.saveReply(access, dto, scope, settings, toolKey, attachment, this.askAgain(access, previous, !!savedScope(last?.data) && (!permitted || !!context?.denied)));
+      const history = stored.filter(m => savedScope(m.data) === scope).reverse();
       // Kendi anahtarıyla kredi ve kişi sınırı denetlenmez; ücreti sağlayıcı alır.
       const model = own ? own.client.models()[0]! : this.resolveModel(dto.model, orderFor(settings, 'ASSISTANT'), 'ASSISTANT');
-      const history = dto.conversationId
-        ? (await this.db.run(access, (tx) => tx.aiMessage.findMany({ where: { conversationId: dto.conversationId }, orderBy: { createdAt: 'desc' }, take: HISTORY })))
-          .filter(m => savedScope(m.data) === scope).reverse()
-        : [];
-      const previous = !toolKey && !attachment ? analysisTool(dto.text, history.at(-1)?.intent) : null;
-      const asked = history.at(-2)?.role === 'USER' ? history.at(-2) : undefined;
-      const followUp = previous && toolMeta(previous)?.period && !asked ? null : previous;
-      // Kişi adı taşıyan rapor, ekli belgeyle birlikte sorulsa da modele gitmez.
-      const selected = (toolKey && !toolMeta(toolKey)?.personal ? toolKey : null) ?? followUp;
-      // Yorum, önceki yanıtın dönemi ve şubesiyle yapılır: o yanıtın sorusu yeniden okunur.
-      const context = selected ? await this.tools.run(selected, access, now, followUp ? { text: asked?.content } : toolInput) : null;
       // u-ai: kaynaklar numaralanır; model dayandığı yeri [K1] biçiminde gösterir.
       const usable = context && !context.denied ? context : null;
       const numbered = numberSources([...(usable ? usable.sources : []), ...(attachment ? [{ label: `Eklenen belge: ${attachment.name}`, path: '' }] : [])]);
@@ -614,7 +627,7 @@ export class AiService {
         effort: dto.effort ?? 'medium',
         messages: [...history.map((m) => ({ role: m.role === 'USER' ? ('user' as const) : ('assistant' as const), content: m.content })), { role: 'user' as const, content: dto.text }],
         document: attachment,
-        context: usable || numbered.list.length ? { ...(usable ? { tool: usable.tool, text: usable.text, table: usable.table ?? null, data: followUp ? null : usable.data ?? null } : {}), kaynaklar: numbered.list } : null,
+        context: usable || numbered.list.length ? { ...(usable ? { tool: usable.tool, text: usable.text, table: usable.table ?? null, data: answered ? null : usable.data ?? null, ...(answered ? { tarih: datedNote(answered.at) } : {}) } : {}), kaynaklar: numbered.list } : null,
       };
       // Platform yolunda kredi sağlayıcıya gitmeden ayrılır; hata ve zaman aşımında geri bırakılır.
       const feature: AiFeatureKey = attachment ? 'DOCUMENT' : 'ASSISTANT';
@@ -640,6 +653,27 @@ export class AiService {
       };
     }
 
+    return this.saveReply(access, dto, scope, settings, toolKey, attachment, reply);
+  }
+
+  /** Yorumlanacak yanıtın kapsamı yoksa ya da görülemiyorsa verilen ücretsiz yanıt. */
+  private askAgain(access: Access, key: string, changed: boolean): Reply {
+    const presets = this.tools.presets(access);
+    const same = presets.filter((t) => t.key === key).map((t) => ({ key: t.key, question: t.question }));
+    const suggestions = [...same, ...suggestedQuestions(key, presets)].slice(0, 3);
+    return {
+      content: changed
+        ? 'Erişim kapsamınız değişti ya da önceki yanıtın şubeleri artık aynı değil; o yanıtı yorumlayamıyorum. Sorunuzu yeniden sorun, ardından yorumlamamı isteyin; başka bir konu için yeni sohbet açın. Kredi harcanmadı.'
+        : 'Önceki yanıtın hangi tarih ve şube için olduğu artık bilinmiyor; tahmin ederek yorum yapmayayım. Sorunuzu tarihiyle yeniden sorun, ardından yorumlamamı isteyin; başka bir konu için yeni sohbet açın. Kredi harcanmadı.',
+      sources: [], intent: key, model: null, credits: 0,
+      data: { ...(suggestions.length ? { suggestions } : {}), grounding: 'none' },
+    };
+  }
+
+  private saveReply(
+    access: Access, dto: AskDto, scope: string, settings: Awaited<ReturnType<typeof loadAiSettings>>,
+    toolKey: string | null | undefined, attachment: { name: string } | null, reply: Reply,
+  ) {
     return this.db.run(access, async (tx) => {
       if (reply.holdId) await walletLock(tx, access.accountId);
       const now = this.now();

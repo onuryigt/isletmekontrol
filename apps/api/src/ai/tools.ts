@@ -15,6 +15,7 @@ import { addDays, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { ExpensesService } from '../finance/expenses.service';
 import { tl } from '../finance/finance';
+import { dbDate } from '../finance/finance-common';
 import { InvoicesService } from '../finance/invoices.service';
 import { LEDGER_READERS } from '../finance/ledger-common';
 import { PartiesService } from '../finance/parties.service';
@@ -33,6 +34,7 @@ import { dailyPriorities, PRIORITY_KEYS, setupStatus } from './business-brief';
 import { reportToday } from './business-day';
 import { matchTool, TOOL_CATALOG, ToolMeta } from './catalog';
 import { recordSources, ToolRecord } from './record-links';
+import type { Period } from './period';
 import { AiReportAnswers, REPORT_PERMISSION } from './report-answers';
 
 export interface ToolSource {
@@ -46,6 +48,15 @@ export interface ToolTable {
   rows: (string | number)[][];
 }
 
+/** Rapor yanıtının çözülmüş kapsamı: takip sorusu soruyu yeniden okumaz, bunu kullanır. */
+export interface AnsweredScope {
+  period: Period;
+  branchId?: string;
+  businessId?: string;
+  /** Yanıtın kapsadığı şubelerin özeti; değiştiyse kapsam aynı değildir. */
+  units: string;
+}
+
 export interface ToolResult {
   tool: string;
   text: string;
@@ -55,6 +66,8 @@ export interface ToolResult {
   denied?: boolean;
   /** Öneri anahtarları, gösterilmeden önce erişilebilir hazır sorularla kesişir. */
   followUps?: string[];
+  /** Dönem okuyan raporun çözülmüş kapsamı; yalnız iletiyle saklanır, dışarı verilmez. */
+  answered?: AnsweredScope;
   /** Ham veri (dış asistan için yapılandırılmış çıktı). */
   data?: unknown;
 }
@@ -79,6 +92,8 @@ export interface ToolInput {
   text?: string;
   /** Yalnız dönem metni (dış asistan); okunamazsa varsayılana düşülmez. */
   period?: string;
+  /** Takip sorusu: önceki yanıtın kapsamı. Verilince metin okunmaz; şubeler yine izinle denetlenir. */
+  answered?: AnsweredScope;
   /** Dış bağlantının izinli grupları; boşsa hepsi. Rapor, izinsiz grubun verisini yanıta katmaz. */
   categories?: string[];
 }
@@ -355,17 +370,18 @@ export class AiToolsService {
         const thisFrom = zoned(monday, tz);
         const lastFrom = zoned(addDays(monday, -7), tz);
         const lastTo = new Date(lastFrom.getTime() + Math.max(0, now.getTime() - thisFrom.getTime()));
-        const sum = async (from: Date, to: Date) => {
+        // Satış raporu gibi: gün kayıtlı iş günüdür, ciro dışı tutar sayılmaz; saat yalnız sonu keser.
+        const sum = async (from: string, until: Date) => {
           const rows = await tx.sale.groupBy({
             by: ['branchId', 'type'],
-            where: { branchId: { in: branches.map((b) => b.id) }, status: 'COMPLETED', soldAt: { gte: from, lt: to } },
-            _sum: { total: true },
+            where: { branchId: { in: branches.map((b) => b.id) }, status: 'COMPLETED', businessDate: { gte: dbDate(from), lte: dbDate(addDays(from, 6)) }, soldAt: { lt: until } },
+            _sum: { total: true, nonRevenueTotal: true },
           });
           const out = new Map<string, number>();
-          for (const r of rows) out.set(r.branchId, (out.get(r.branchId) ?? 0) + (r.type === 'RETURN' ? -1 : 1) * (r._sum.total ?? 0));
+          for (const r of rows) out.set(r.branchId, (out.get(r.branchId) ?? 0) + (r.type === 'RETURN' ? -1 : 1) * ((r._sum.total ?? 0) - (r._sum.nonRevenueTotal ?? 0)));
           return out;
         };
-        const [cur, prev] = [await sum(thisFrom, now), await sum(lastFrom, lastTo)];
+        const [cur, prev] = [await sum(monday, now), await sum(addDays(monday, -7), lastTo)];
         const total = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
         const c = total(cur);
         const p = total(prev);
