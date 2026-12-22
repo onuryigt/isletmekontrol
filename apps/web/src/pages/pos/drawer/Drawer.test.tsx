@@ -1,10 +1,15 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { saveBlob } from '../../../lib/download';
+import { ACCOUNT_ID, BRANCH_ID, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
+import { renderApp } from '../../../test/render';
 import { ClosingResult, Drawer, type DrawerView } from './Drawer';
 import { ClosingLink, PulseCard, paymentsCsv } from './Panel';
 import { Report, Timeline, ZReport } from './Report';
 import { FiscalZ, kurus, localInput, Pulse, State, Stats } from './types';
 import type { PosApi } from '../posApi';
+
+vi.mock('../../../lib/download', () => ({ saveBlob: vi.fn() }));
 
 const from = '2026-01-02T02:00:00Z';
 const to = '2026-01-03T02:00:00Z';
@@ -208,4 +213,223 @@ it('Aynı isimli iki kasiyeri ayrı tutar, eski adla alınan ödemeyi aynı kiş
   expect(table.querySelectorAll('tbody tr')).toHaveLength(2);
   expect(table).toHaveTextContent('Ece · 12₺12,00₺0,50');
   expect(table).toHaveTextContent('Ece · 21₺5,00₺0,50');
+});
+
+describe('kasada kayıtlı para birimi', () => {
+  type Money = { currency?: string | null; currencies?: string[]; openCurrency?: string };
+  const MONEY_SIGN = /[₺€$£]|TL|TRY|EUR/;
+  const NOTICE = /Birden çok para birimi\. Toplam hesaplanmadı\./;
+  const lira: Money = { currency: 'TRY', currencies: ['TRY'], openCurrency: 'TRY' };
+  const euro: Money = { currency: 'EUR', currencies: ['EUR'], openCurrency: 'EUR' };
+  // İşletme avroya geçti: açık adisyonlar avro, kapanmış satışlar lira.
+  const switched: Money = { currency: 'TRY', currencies: ['TRY'], openCurrency: 'EUR' };
+  const mixed: Money = { currency: null, currencies: ['EUR', 'TRY'], openCurrency: 'EUR' };
+  const single: [string, Money, string, string][] = [
+    ['TRY', lira, '₺', '€'],
+    ['EUR', euro, '€', '₺'],
+  ];
+
+  const table = { id: 't1', openedAt: from, name: 'Masa 2', total: 45_000, unpaid: 5_000, stale: false };
+  const pulse = (money: Money, over: Partial<Pulse> = {}): Pulse => ({
+    timezone, branchId: BRANCH_ID, name: 'Kadıköy', day: '2026-01-02', open: [table], openTables: 1, total: 45_000, unpaid: 5_000,
+    channels: [{ name: 'Masa', quantity: 3, total: 90_000, percent: 75 }, { name: 'Paket', quantity: 1, total: 30_000, percent: 25 }],
+    noSale: 0, ratio: 0, past: 0, alerts: [], missing: 0, issues: [], staleMinutes: 60, diff: -1_500, z: [{ zNo: 'Z-9', total: 77_700 }], ...money, ...over,
+  });
+  const mixedPulse = (over: Partial<Pulse> = {}) => pulse(mixed, {
+    channels: [{ name: 'Masa', quantity: 3, total: null, percent: 75 }, { name: 'Paket', quantity: 1, total: null, percent: 25 }],
+    currencyTotals: [{ currency: 'EUR', total: 20_000 }, { currency: 'TRY', total: 100_000 }], ...over,
+  });
+  const group = (name: string, total: number) => [{ name, quantity: 2, total, percent: 100 }];
+  const stats = (money: Money): Stats => ({
+    day: '2026-01-02', from, to, timezone, kg: 0, tableMinutes: null, open: [table], average: 61_000, ...money,
+    cards: [
+      { label: 'Toplam ciro', value: 122_000 }, { label: 'Açık masa tutarı', value: 45_000 }, { label: 'Ürün adedi', value: 7, count: true },
+      { label: 'İkram', value: 1_300 }, { label: 'Ödeme tutarı', value: 123_000 },
+    ],
+    categories: group('İçecek', 11_100), methods: group('Nakit', 11_200), staff: group('Ece', 11_300), hours: group('10:00', 11_400), platforms: group('Site', 11_500),
+    channels: group('Masa', 11_600), tables: group('Masa 1', 11_700), covers: group('2500', 11_800), waste: group('Süt', 11_900), reasons: group('Kırıldı', 12_100),
+    coverHours: [{ name: '11:00', quantity: 2, total: 5_000, percent: 100, average: 2_600 }], seating: [],
+    staffDetail: [{ name: 'Ece', receipts: 2, items: 4, total: 21_100, treat: 21_200, discount: 21_300, waste: 21_400, average: 21_500, perReceipt: 2 }],
+    operations: [{ type: 'TREAT', name: 'Çay', reason: 'Misafir', quantity: 1, staff: 'Ece', total: 31_100, cost: 31_200 }],
+    payments: [{ ticket: { number: 7 }, takenByName: 'Ece', createdAt: from, amount: 41_100, tip: 41_200, name: 'Nakit' }],
+  });
+  const text = (node: HTMLElement) => node.textContent ?? '';
+  const openCard = () => screen.getByRole('button', { name: /açık adisyon ·/ });
+
+  beforeEach(() => vi.mocked(saveBlob).mockClear());
+
+  describe('şube kartı', () => {
+    it.each(single)('%s: açık toplam, ödenmemiş, açık liste ve kanallar aynı birimde', (_, money, symbol, other) => {
+      const { container } = render(<PulseCard item={pulse(money)}/>);
+      expect(openCard()).toHaveTextContent(`1 açık adisyon · ${symbol}450,00`);
+      expect(screen.getByText(`Ödenmemiş ${symbol}50,00`)).toBeVisible();
+      expect(screen.getByText(`Masa · %75 · ${symbol}900,00`)).toBeVisible();
+      expect(screen.getByText(`Paket · %25 · ${symbol}300,00`)).toBeVisible();
+      fireEvent.click(openCard());
+      expect(screen.getByRole('alert')).toHaveTextContent(`Masa 2 · ${symbol}450,00 · Kalan ${symbol}50,00`);
+      expect(container).not.toHaveTextContent(other);
+    });
+
+    it('açık avro adisyonlar ile kayıtlı lira satışlar aynı kartta kendi işaretini taşır', () => {
+      render(<PulseCard item={pulse(switched)}/>);
+      expect(openCard()).toHaveTextContent('€450,00');
+      expect(screen.getByText('Ödenmemiş €50,00')).toBeVisible();
+      fireEvent.click(openCard());
+      expect(screen.getByRole('alert')).toHaveTextContent('Masa 2 · €450,00 · Kalan €50,00');
+      expect(screen.getByText('Masa · %75 · ₺900,00')).toBeVisible();
+      expect(screen.getByText('Paket · %25 · ₺300,00')).toBeVisible();
+      expect(screen.queryByText(NOTICE)).toBeNull();
+    });
+
+    it('karma satışta kanal tutarı ve ortak toplam yok; her birim kendi satırında, açık adisyonlar kendi biriminde', () => {
+      const { container } = render(<PulseCard item={mixedPulse()}/>);
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+      expect(screen.getByRole('alert')).toHaveTextContent(/^Birden çok para birimi\. Toplam hesaplanmadı\. \(EUR, TRY\)$/);
+      expect(screen.getByText('EUR · €200,00')).toBeVisible();
+      expect(screen.getByText('TRY · ₺1.000,00')).toBeVisible();
+      expect(screen.queryByText(/%75|%25/)).toBeNull();
+      expect(container).not.toHaveTextContent('1.200,00');
+      expect(openCard()).toHaveTextContent('€450,00');
+      expect(screen.getByText('Ödenmemiş €50,00')).toBeVisible();
+    });
+
+    it('birim toplamları gelmese de karma kart uyarıyı gösterir, açık adisyona işaret uydurmaz', () => {
+      const { container } = render(<PulseCard item={mixedPulse({ currencyTotals: undefined, currencies: undefined, openCurrency: undefined })}/>);
+      expect(screen.getByRole('alert')).toHaveTextContent(NOTICE);
+      expect(openCard()).toHaveTextContent('· 450,00');
+      expect(text(container)).not.toMatch(MONEY_SIGN);
+    });
+
+    it('para birimi bildirmeyen eski sunucuda tutarlar işaretsiz sayı kalır', () => {
+      const { container } = render(<PulseCard item={pulse({})}/>);
+      fireEvent.click(openCard());
+      for (const amount of ['1 açık adisyon · 450,00', 'Ödenmemiş 50,00', 'Masa · %75 · 900,00', 'Paket · %25 · 300,00', 'Masa 2 · 450,00 · Kalan 50,00']) expect(container).toHaveTextContent(amount);
+      expect(text(container)).not.toMatch(MONEY_SIGN);
+      expect(screen.queryByText(NOTICE)).toBeNull();
+    });
+  });
+
+  describe('X raporu', () => {
+    it.each(single)('%s: kartlar, bütün kırılımlar, personel, tahsilat ve işlemler aynı birimde', (_, money, symbol, other) => {
+      const { container } = render(<Report data={stats(money)}/>);
+      for (const amount of ['1.220,00', '450,00', '13,00', '1.230,00', '610,00', '311,00', '312,00']) expect(container).toHaveTextContent(symbol + amount);
+      expect(screen.getByText('Ürün adedi').parentElement).toHaveTextContent(/^Ürün adedi7$/);
+      expect(screen.getByRole('alert')).toHaveTextContent(`1 açık adisyon · Kalan ${symbol}50,00`);
+      const groups: Record<string, string[]> = {
+        Kategoriler: ['111,00'], 'Ödeme türleri': ['112,00'], Saatler: ['114,00'], 'Paket platformları': ['115,00'], Kanallar: ['116,00'], Masalar: ['117,00'],
+        Zayi: ['119,00'], Sebepler: ['121,00'], Kuver: ['118,00', '25,00', '26,00'],
+        Personel: ['113,00', '211,00', '212,00', '213,00', '214,00', '215,00', '411,00', '412,00'],
+      };
+      for (const [name, amounts] of Object.entries(groups)) {
+        fireEvent.click(screen.getByRole('button', { name }));
+        for (const amount of amounts) expect(container).toHaveTextContent(symbol + amount);
+        expect(container).not.toHaveTextContent(other);
+      }
+      expect(paymentsCsv(stats(money))).toContain('"41100"');
+    });
+
+    it('yalnız açık masa kartı, kalan ve açık liste açık adisyonun biriminde; satışlar lira kalır', () => {
+      render(<Report data={stats(switched)}/>);
+      const card = (label: string) => screen.getByText(label).parentElement!;
+      expect(card('Açık masa tutarı')).toHaveTextContent('€450,00');
+      expect(card('Toplam ciro')).toHaveTextContent('₺1.220,00');
+      expect(card('Ödeme tutarı')).toHaveTextContent('₺1.230,00');
+      expect(screen.getByRole('alert')).toHaveTextContent('Kalan €50,00');
+      fireEvent.click(screen.getByRole('button', { name: 'Göster' }));
+      expect(screen.getByText(/Masa 2/)).toHaveTextContent('Masa 2 · €450,00 · Kalan €50,00');
+      expect(screen.getByRole('table')).toHaveTextContent('₺111,00');
+    });
+
+    it.each([['birim boş', mixed], ['birden çok birim', { ...mixed, currency: 'TRY' }]])('karma satışta (%s) sayılar gelse de toplamlar gösterilmez ve ödeme dosyası oluşmaz', (_, money) => {
+      const { container } = render(<Report data={stats(money)}/>);
+      const [notice, open] = screen.getAllByRole('alert');
+      expect(notice).toHaveTextContent('Birden çok para birimi. Toplam hesaplanmadı. (EUR, TRY)Tek para birimi içeren bir işletme, şube veya tarih aralığı seçin.');
+      expect(open).toHaveTextContent('Masa 2 · €450,00 · Kalan €50,00');
+      expect(screen.getByText('1 açık adisyon')).toBeVisible();
+      expect(screen.queryByRole('table')).toBeNull();
+      expect(text(container).match(/\d[\d.]*,\d\d/g)).toEqual(['450,00', '50,00']);
+      expect(() => paymentsCsv(stats(money))).toThrow(/Farklı para birimleri/);
+    });
+
+    it('eski sunucuda rapor açılır, hiçbir tutara işaret konmaz', () => {
+      const { container } = render(<Report data={stats({})}/>);
+      expect(container).toHaveTextContent('1.220,00');
+      fireEvent.click(screen.getByRole('button', { name: 'Göster' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Personel' }));
+      for (const amount of ['Masa 2 · 450,00 · Kalan 50,00', '411,00', '311,00']) expect(container).toHaveTextContent(amount);
+      expect(text(container)).not.toMatch(MONEY_SIGN);
+      expect(paymentsCsv(stats({}))).toContain('"41100"');
+    });
+  });
+
+  it('genel bakışta her şubenin kartı kendi biriminde kalır, karma şube öbürlerini etkilemez', async () => {
+    const access = ownerAccess();
+    access.permissions.POS_REPORTS_VIEW = 'ACCOUNT';
+    renderApp('/panel', { token: 'tok', accountId: ACCOUNT_ID, routes: { ...signedInRoutes(access), 'GET /pos-admin/drawers': [
+      pulse(euro, { branchId: 'b1', name: 'Mitte' }), pulse(lira, { branchId: 'b2', name: 'Moda' }), mixedPulse({ branchId: 'b3', name: 'Karma' }), pulse({}, { branchId: 'b4', name: 'Eski' }),
+    ] } });
+    const card = async (name: string) => (await screen.findByText(`${name} · 2026-01-02`, undefined, { timeout: 15_000 })).closest<HTMLElement>('.MuiCard-root')!;
+    const [mitte, moda, karma, eski] = [await card('Mitte'), await card('Moda'), await card('Karma'), await card('Eski')];
+    expect(mitte).toHaveTextContent('Masa · %75 · €900,00');
+    expect(mitte).not.toHaveTextContent('₺');
+    expect(moda).toHaveTextContent('Masa · %75 · ₺900,00');
+    expect(moda).not.toHaveTextContent('€');
+    expect(within(karma).getByRole('alert')).toHaveTextContent('(EUR, TRY)');
+    for (const other of [mitte, moda, eski]) expect(within(other).queryByText(NOTICE)).toBeNull();
+    expect(eski).toHaveTextContent('Masa · %75 · 900,00');
+    expect(text(eski)).not.toMatch(MONEY_SIGN);
+  });
+
+  describe('panelde kasa sayfası', () => {
+    const count = { cash: 51_100, card: 51_200, mobile: 51_300, totalDiff: 51_400, banks: [{ name: 'Banka', amount: 51_500 }], diff: { cash: 51_600, card: 51_700, mobile: 51_800 },
+      system: { cash: 52_100, card: 52_200, mobile: 52_300, courier: 52_400, cashPayout: 52_500, collections: 52_600, expenses: 52_700, flow: 52_800, refund: 52_900 },
+      fiscalZ: { status: 'OK', expected: 53_100, amount: 53_200, difference: 53_300, devices: [{ deviceId: 'd', name: 'Ön kasa', number: 'Z-1', status: 'OK', expected: 53_400, amount: 53_400, difference: 53_500 }] } };
+    const recorded = ['500,00', '511,00', '512,00', '513,00', '514,00', '515,00', '516,00', '517,00', '518,00', '521,00', '522,00', '523,00', '524,00', '525,00', '526,00', '527,00', '528,00', '529,00',
+      '531,00', '532,00', '533,00', '534,00', '535,00', '541,00', '-542,00'];
+    const open = async (item: Pulse, money: Money) => {
+      const access = ownerAccess();
+      access.permissions.POS_REPORTS_VIEW = 'ACCOUNT';
+      renderApp('/panel/satis-ekrani/kasa', { token: 'tok', accountId: ACCOUNT_ID, routes: {
+        ...signedInRoutes(access),
+        'GET /pos-admin/drawers': [item],
+        [`GET /pos-admin/drawers/${item.branchId}`]: {
+          stats: stats(money), manage: false,
+          sessions: [{ id: 's', openedAt: from, openedBy: 'Ece', opening: 50_000, closedBy: 'Can', status: 'SUBMITTED', businessDate: '2026-01-02T00:00:00.000Z', snapshot: count }],
+          timeline: [{ id: 'g', kind: 'IN', actor: 'Ece', createdAt: from, amount: 54_100, reason: 'Bozuk' }],
+          issues: [{ id: 'i', receipt: 'F-9', types: ['PAYMENTS'], diff: -54_200 }],
+        },
+      } });
+      await screen.findByText('Kasa açılışları ve Z kayıtları', undefined, { timeout: 15_000 });
+      return screen.getByRole('main');
+    };
+    const amounts = (main: HTMLElement) => text(main).replace(/−/g, '-');
+    const download = () => screen.getByRole('button', { name: 'Ödeme işlemlerini indir' });
+
+    it.each(single)('%s: açılış, sayım, Z, hareket ve uyuşmazlık aynı birimde; ödeme dosyası iner', async (_, money, symbol, other) => {
+      const main = await open(pulse(money), money);
+      for (const amount of recorded) expect(amounts(main)).toContain(amount.replace(/^-?/, (sign) => sign + symbol));
+      expect(main).not.toHaveTextContent(other);
+      expect(download()).toBeEnabled();
+      fireEvent.click(download());
+      expect(saveBlob).toHaveBeenCalledWith(expect.any(Blob), 'kasa-odemeleri.csv');
+    });
+
+    it('karma günde kasa sayımları işaretsiz kalır, toplamlar ve ödeme dosyası kapanır', async () => {
+      const main = await open(mixedPulse(), mixed);
+      for (const amount of recorded) expect(amounts(main)).toMatch(new RegExp(`(^|[^₺€\\d.])${amount.replace('.', '\\.')}`));
+      expect(amounts(main)).not.toMatch(/[₺€]5[1-4]\d,00/);
+      expect(within(main).getAllByText(NOTICE)).toHaveLength(2);
+      expect(main).not.toHaveTextContent('1.220,00');
+      expect(download()).toBeDisabled();
+      fireEvent.click(download());
+      expect(saveBlob).not.toHaveBeenCalled();
+    });
+
+    it('eski sunucuda sayfanın hiçbir tutarında para işareti yok', async () => {
+      const main = await open(pulse({}), {});
+      for (const amount of recorded) expect(amounts(main)).toContain(amount);
+      expect(amounts(main)).not.toMatch(/[₺€$£]/);
+      expect(download()).toBeEnabled();
+    });
+  });
 });

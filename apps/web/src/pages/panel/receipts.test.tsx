@@ -1138,6 +1138,98 @@ describe('fişlerde kayıtlı para birimi', () => {
     expect(dialog).not.toHaveTextContent('₺');
   });
 
+  it.each([
+    ['EUR', '₺', '€'],
+    ['TRY', '€', '₺'],
+    [undefined, 'yok', ''],
+  ])('iade fişinden açılan adisyon asıl satışın biriminde; alan yoksa işaret konmaz (%s)', async (original, other, symbol) => {
+    // İade fişinin kendi birimi asıl satıştan farklı kaydedilmiş olabilir.
+    const refund = original === 'EUR' ? 'TRY' : 'EUR';
+    const own = refund === 'EUR' ? '€' : '₺';
+    renderApp(`${WEEK}&fis=${SALE_2}`, {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        ...setting(refund),
+        [`GET /sales/${SALE_2}`]: detail({ currency: refund, type: 'RETURN', sourceKind: 'POS', status: 'COMPLETED', cancelledAt: null, cancelledAfterClose: false, flags: [] }),
+        [`GET /pos-admin/tickets/by-sale/${SALE_2}`]: {
+          ...(original && { currency: original }),
+          ticket: { id: 'a1', number: 43, status: 'OPEN', total: 61_000, paidTotal: 25_000, remaining: 36_000, tipTotal: 1_500, refundedTotal: 2_000, lines: [{ id: 'l1', name: 'Latte', quantity: 2, unitPrice: 4_600, total: 9_200 }], payments: [{ id: 'p1', kind: 'CASH', name: 'Nakit', amount: 25_000, tip: 1_500, status: 'SUCCESS' }] },
+          events: [{ id: 'e1', at: '2026-12-12T10:20:00Z', type: 'PAY', label: 'Ödeme alındı', actorName: 'Can Demir', terminalName: null, amount: 25_000, panel: false, payload: null }],
+          refunds: [{ id: 'r1', amount: 2_000, createdAt: '2026-12-12T10:20:00Z' }],
+          paymentMethods: [{ id: 'm1', name: 'Nakit', kind: 'CASH' }],
+          panel: { closingLocked: false, editWindowDays: 14, editable: true, restorable: [], can: { addPayment: true, close: true, removeLine: true, reopen: true, voidPayment: true } },
+        },
+      }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: /Fiş 1043/ });
+    const actions = await within(dialog).findByRole('region', { name: 'Adisyon düzeltme' });
+    for (const amount of ['610,00', '250,00', '360,00', '92,00', '20,00', '15,00']) expect(actions).toHaveTextContent(symbol + amount);
+    expect(actions).toHaveTextContent(`Kalan ${symbol}360,00 ödenmeden adisyon kapatılamaz.`);
+    expect(actions).not.toHaveTextContent(other);
+    if (!original) expect(actions.textContent).not.toMatch(/[₺€]|TL|TRY|EUR/);
+    // Fişin kendi tutarı iadenin kayıtlı biriminde kalır.
+    expect(dialog).toHaveTextContent(`${own}120,00`);
+
+    await userEvent.click(within(actions).getByRole('button', { name: 'Ödeme ekle' }));
+    const form = await screen.findByRole('dialog', { name: 'Ödeme ekle' });
+    const label = { EUR: /^Tutar \(EUR\)/, TRY: /^Tutar \(TL\)/ }[original ?? ''] ?? /^Tutar(?! \()/;
+    expect(within(form).getByRole('textbox', { name: label })).toBeInTheDocument();
+    expect(form).toHaveTextContent(`${symbol}360,00`);
+    if (!original) expect(form.textContent).not.toMatch(/[₺€]|TL|TRY|EUR/);
+  });
+
+  it('normal satış fişinde eski sunucu birim göndermezse satışın kendi birimi kullanılır', async () => {
+    renderApp(`${WEEK}&fis=${SALE_2}`, {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        ...setting('TRY'),
+        [`GET /sales/${SALE_2}`]: detail({ currency: 'EUR', sourceKind: 'POS', status: 'OPEN', cancelledAt: null, cancelledAfterClose: false, flags: [] }),
+        [`GET /pos-admin/tickets/by-sale/${SALE_2}`]: { ticket: { id: 'a1', number: 43, status: 'OPEN', total: 61_000, paidTotal: 0, remaining: 61_000, lines: [], payments: [] } },
+      }),
+    });
+    const actions = await screen.findByRole('region', { name: 'Adisyon düzeltme' });
+    expect(actions).toHaveTextContent('€610,00');
+    expect(actions).not.toHaveTextContent('₺');
+  });
+
+  it.each([
+    ['EUR', '€', { total: 111_000, discountTotal: 2_000, guests: 9 }],
+    ['TRY', '₺', { total: 111_000, discountTotal: 2_000, guests: 9 }],
+    ['karma', '', { total: null, discountTotal: null, guests: 9 }],
+    [undefined, '₺', { total: 111_000, discountTotal: 2_000, guests: 9 }],
+  ])('dosya karma dönünce boşalan alt toplam, süzgeç değişince yeni liste gelene kadar geri gelmez (%s)', async (next, symbol, sums) => {
+    const first = inCurrency('EUR');
+    first.sums.guests = 5;
+    const late = gate({ ...salesList(), sums, ...(next === 'karma' ? { currency: null, currencies: ['EUR', 'TRY'] } : next && { currency: next, currencies: [next] }) });
+    const { api } = renderApp(WEEK, {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        'GET /sales': (req: FakeRequest) => (req.query.get('type') || req.query.get('kind') || req.query.get('status') || req.query.get('method') ? late.route() : first),
+        'GET /sales/receipts/export': mixedCurrency('EUR', 'TRY'),
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'CSV' }));
+    expect(await screen.findByText(/Birden çok para birimi\. Toplam hesaplanmadı\./)).toBeInTheDocument();
+    expect(footer()).toHaveTextContent(/––$/);
+
+    const before = api.find('GET', '/sales').length;
+    await pick('Ödeme tipi', 'Nakit');
+    await waitFor(() => expect(api.find('GET', '/sales').length).toBeGreaterThan(before));
+    // Eski satırlar soluk durur; eski alt toplam ve misafir sayısı geri yazılmaz.
+    expect(receiptRow('1042')).toHaveTextContent('€450,00');
+    expect(footer()).toHaveTextContent(/^Toplam \(3 fiş\)–––$/);
+    expect(screen.queryByText(/iptal ve iade fişlerinin tutarını da içerir/)).not.toBeInTheDocument();
+    for (const button of screen.getAllByRole('button', { name: /^(CSV|Excel)$/ })) expect(button).toBeDisabled();
+
+    late.open();
+    await waitFor(() => expect(footer()).toHaveTextContent(next === 'karma' ? /^Toplam \(3 fiş\)9––$/ : `9${symbol}1.110,00${symbol}20,00`));
+    if (next === 'karma') expect(screen.getByRole('button', { name: 'CSV' })).toBeDisabled();
+    else {
+      expect(screen.getByRole('button', { name: 'CSV' })).toBeEnabled();
+      expect(screen.queryByText(/Birden çok para birimi/)).not.toBeInTheDocument();
+    }
+  });
+
   const alertsIn = (list: ReturnType<typeof alerts>, codes: string[]) => ({
     ...list, rows: list.rows.map((r, i) => ({ ...r, currency: codes[i % codes.length] })), currency: codes.length === 1 ? codes[0] : null, currencies: codes,
   });

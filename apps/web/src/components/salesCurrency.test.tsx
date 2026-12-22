@@ -6,6 +6,7 @@ import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../api/client';
+import { currentDictionary, PANEL_LANGUAGES, setLanguage, t } from '../i18n';
 import { fmtMoney, fmtMoneyCompact, fmtMoneyWhole } from '../lib/format';
 import { canCompareLabor } from '../lib/pano';
 import { cellsForCurrency } from '../lib/salesReports';
@@ -42,6 +43,17 @@ describe('tutar biçimi', () => {
     for (const text of [fmtMoney(123_456, 'ZZZ'), fmtMoneyWhole(123_456, 'ZZZ'), fmtMoneyCompact(123_456, 'ZZZ')]) {
       expect(text).toContain('ZZZ');
       expect(text).not.toContain('₺');
+    }
+  });
+
+  it.each(PANEL_LANGUAGES)('%s dilinde dolar birimleri, lira ve avro birbirine benzemez; tam ve kısa yazımda da ayrılır', async (language) => {
+    await setLanguage(language, { remember: false });
+    const codes = ['USD', 'CAD', 'AUD', 'NZD', 'HKD', 'SGD', 'MXN', 'TRY', 'EUR', 'GBP', 'JPY', 'CNY'];
+    for (const write of [fmtMoney, fmtMoneyWhole, fmtMoneyCompact]) {
+      expect(new Set(codes.map((code) => write(123_456, code))).size).toBe(codes.length);
+      expect(write(123_456, 'TRY')).toContain('₺');
+      expect(write(123_456, 'TRY')).toBe(write(123_456));
+      expect(write(123_456, '')).not.toMatch(/[₺€$£]|TRY|TL/);
     }
   });
 
@@ -118,6 +130,28 @@ describe('karma para birimi uyarısı', () => {
     mixed.unmount();
     show(<ErrorAlert error={conflict({ code: 'BASKA' })} onRetry={retry} />);
     expect(screen.getByRole('button', { name: 'Tekrar dene' })).toBeInTheDocument();
+  });
+
+  it.each(PANEL_LANGUAGES)('%s dilinde uyarı ve birim toplamları çevrilir, ekran okuyucuya duyurulur', async (language) => {
+    await setLanguage(language, { remember: false });
+    const texts = ['Birden çok para birimi. Toplam hesaplanmadı.', 'Tek para birimi içeren bir işletme, şube veya tarih aralığı seçin.', 'Birden çok para birimi', 'Tek toplam için şube seçin.'];
+    if (language !== 'tr') for (const text of texts) {
+      expect(currentDictionary()[text]?.trim()).toBeTruthy();
+      expect(t(text)).not.toBe(text);
+    }
+    const notice = show(<MixedCurrencyNotice currencies={['TRY', 'EUR']} />);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(`${t(texts[0])} (EUR, TRY)${t(texts[1])}`);
+    // Kodlar sağdan sola yazılan dilde de soldan sağa kalır; simge yalnız süstür.
+    expect(alert.querySelector('bdi')).toHaveAttribute('dir', 'ltr');
+    expect(alert.querySelector('bdi')).toHaveTextContent('(EUR, TRY)');
+    for (const icon of alert.querySelectorAll('svg')) expect(icon).toHaveAttribute('aria-hidden', 'true');
+    notice.unmount();
+    const { container } = show(<CurrencyTotals totals={[{ currency: 'EUR', net: 120_000, receipts: 4 }, { currency: 'TRY', net: 300_000, receipts: 6 }]} />);
+    expect(container).toHaveTextContent(t(texts[2]));
+    expect(container).toHaveTextContent(t(texts[3]));
+    const amounts = [...container.querySelectorAll('bdi')].map((x) => x.textContent);
+    expect(amounts).toEqual(['EUR', fmtMoney(120_000, 'EUR'), 'TRY', fmtMoney(300_000, 'TRY')]);
   });
 
   it('her birimin toplamı kendi satırında; tanınmayan kod da satırını korur, ortak toplam yok', () => {
