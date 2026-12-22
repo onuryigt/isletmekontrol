@@ -647,7 +647,7 @@ describe('Kesintide ekranın gösterdiği tutar sunucunun tutarıdır', () => {
     await expectSame(base, [entry(new Date(), add(id.tost)), entry(new Date(), { type: 'SET_QUANTITY', lineId: base.lines[0].id, quantity: 1 }), entry(new Date(), pay(12_000))], 12_000);
   });
 
-  it('kısmi ödemeden sonra eklenen aynı yalın ürün: ekranda tek kalem, sunucuda iki; adet değişince tutar ayrılır', async () => {
+  it('kısmi ödemeden sonra eklenen aynı yalın ürün ödenmiş kaleme katılmaz: adet değişince ekran ile sunucu aynı tutardadır', async () => {
     const [first, again] = [entry(ago(5), add(id.simit)), entry(ago(3), add(id.simit))];
     await expectSame(sale(6), [first, entry(ago(4), { ...pay(100), expectedRemaining: 333 }), again, entry(ago(2), { type: 'SET_QUANTITY', lineId: tmp(first), quantity: 3 })]);
   });
@@ -682,7 +682,7 @@ describe('Kesintide ekranın gösterdiği tutar sunucunun tutarıdır', () => {
     expect((await sync(base.id, t.version, [a, b, less])).total).toBe(own.total);
   });
 
-  it('kasa saati 4 dakika ileri, kampanya gerçekte sürüyor: kasa bitti sayıp nakit alıyorsa sunucu aynı tutarı bulmalı', async () => {
+  it('kasa saati 4 dakika ileri, kampanya gerçekte sürüyor: kasa bitti sayıp nakit almaz', async () => {
     await promo({ itemIds: [id.cay], startsAt: ago(60).toISOString(), endsAt: ago(-2).toISOString() });
     const k = await known();
     const base = sale(6);
@@ -694,7 +694,7 @@ describe('Kesintide ekranın gösterdiği tutar sunucunun tutarıdır', () => {
     const t = await openOffline(base.id, new Date(base.openedAt));
     const server = await sync(base.id, t.version, queue);
     expect(server.total).toBe(1_000);
-    if (open) expect(own.total).toBe(server.total);
+    expect({ open, ekran: own.total }).toEqual({ open: false, ekran: 2_000 });
   });
 
   /** Kasanın saati `skew` dakika kayıkken ürün eklenir; ekran ve ödeme kararı o saatle, eşitleme gerçek saatle. */
@@ -817,5 +817,31 @@ describe('Kesintide ekranın gösterdiği tutar sunucunun tutarıdır', () => {
     expect(payable(own, k)).toBe(true);
     const { server } = await expectSame(base, [...queue, { ...entry(ago(5), pay(1_465)), createdAt: at }], 1_665);
     expect(server).toMatchObject({ status: 'PAID', remaining: 0 });
+  });
+
+  it('kesintide eklenen kalemin seçimi, notu ve tartısı düzenlenince: ekrandaki tutar sunucunundur', async () => {
+    const kg = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Peynir', price: 33_333, taxRateBp: 100, menuCategoryId: id.yemek, saleUnit: 'KG' }).expect(201)).body.id;
+    await promo({ itemIds: [id.latte, kg], effectValue: 1111 });
+    const orta = (await api(A).get('/pos/option-groups').query({ businessId: A.businessId }).expect(200)).body.groups.flatMap((g: any) => g.options).find((o: any) => o.name === 'Orta').id;
+    const [latte, cay, peynir] = [entry(ago(9), add(id.latte, 1, { options: [{ optionId: buyuk }] })), entry(ago(8), add(id.cay, 1, { note: 'Açık' })), entry(ago(7), add(kg, 0.333))];
+    const base = sale(10);
+    const queue = [
+      latte, cay, peynir, entry(ago(6), add(id.cay)),
+      entry(ago(5), { type: 'UPDATE_LINE', lineId: tmp(latte), options: [{ optionId: orta }], quantity: 3, note: 'Köpüksüz' }),
+      entry(ago(4), { type: 'SET_QUANTITY', lineId: tmp(peynir), quantity: 0.125 }),
+      // Notu silinen çay yalın sayılır: sonraki çay ilk uygun kaleme katılır.
+      entry(ago(3), { type: 'SET_NOTE', lineId: tmp(cay), note: null }), entry(ago(2), add(id.cay)),
+    ];
+    const k = await known();
+    const own = screens(base, queue, k).own;
+    // Latte 150,00 − 16,67; peynir 41,67 − 4,63; çay 2 × 20,00 + 20,00.
+    expect(own.total).toBe(13_333 + 3_704 + 6_000);
+    expect(own.lines.map((l: any) => l.quantity)).toEqual([3, 2, 0.125, 1]);
+    expect(payable(own, k)).toBe(true);
+    const t = await openOffline(base.id, new Date(base.openedAt));
+    const server = await sync(base.id, t.version, [...queue, entry(ago(1), pay(own.total))]);
+    expect(money(server)).toEqual(money(own));
+    expect(server.status).toBe('PAID');
+    expect(server.lines.map((l: any) => l.quantity)).toEqual([3, 2, 0.125, 1]);
   });
 });
