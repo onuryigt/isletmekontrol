@@ -13,8 +13,43 @@ import { EmptyState, PageHeader } from '../../../components/common';
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile } from '../../../components/ui';
 import { fmtDate, fmtMoney, fmtSignedPct } from '../../../lib/format';
-import { type DailyRow, shiftDay, todayLocal, useFranchiseDaily } from '../../../lib/franchiseOffice';
+import { type DailyCurrencyTotal, type DailyRow, shiftDay, todayLocal, useFranchiseDaily } from '../../../lib/franchiseOffice';
 import { currentLocale, t } from '../../../i18n';
+
+// Eski yanıtta birim alanı yoksa TL. Açıkça null ise ortak birim yoktur.
+function amount(value: number | null, currency: string | null | undefined) {
+  return value == null || currency === null ? '—' : fmtMoney(value, currency);
+}
+
+function currencySummary(part: DailyCurrencyTotal) {
+  const money = (value: number | null) => amount(value, part.currency);
+  const fields = [
+    [t('Fiş'), part.receipts.toLocaleString(currentLocale())],
+    [t('Ort. hesap'), money(part.avgBasket)],
+    [t('İndirim'), money(part.discount)],
+    [t('İkram'), money(part.treat)],
+    [t('İptal|sayı'), part.cancelledCount.toLocaleString(currentLocale())],
+    [t('İade'), part.returnCount.toLocaleString(currentLocale())],
+    [t('Geçen hafta'), money(part.prevNet)],
+    [t('Değişim'), fmtSignedPct(part.change)],
+  ];
+  return (
+    <Grid key={part.currency} size={{ xs: 12, md: 6 }}>
+      <Card component="section" aria-label={part.currency} sx={{ p: 2, breakInside: 'avoid' }}>
+        <Typography variant="subtitle2">{t('Ağ net cirosu')} · {part.currency}</Typography>
+        <Typography variant="h6">{money(part.net)}</Typography>
+        <Grid container spacing={1} sx={{ mt: 1 }}>
+          {fields.map(([label, value]) => (
+            <Grid key={label} size={{ xs: 6, sm: 3 }}>
+              <Typography variant="caption" color="text.secondary">{label}</Typography>
+              <Typography variant="body2">{value}</Typography>
+            </Grid>
+          ))}
+        </Grid>
+      </Card>
+    </Grid>
+  );
+}
 
 function Alerts({ r }: { r: DailyRow }) {
   if (!r.alerts.length) return <>—</>;
@@ -34,7 +69,13 @@ export function FranchiseDailyPage() {
   const setDay = (d: string) => setParams(new URLSearchParams({ gun: d }), { replace: true });
   const q = useFranchiseDaily(day);
   const r = q.data;
-  const rows = r?.rows ?? [];
+  const mixed = !!r?.currencyTotals?.length;
+  // Aynı şubede farklı birimler varsa tutarları ayrı satırlarda göster.
+  const rows = (r?.rows ?? []).flatMap((row) =>
+    row.currencyTotals?.length ? row.currencyTotals.map((part, index) => ({ ...row, ...part, alerts: index === 0 ? row.alerts : [] })) : [row],
+  );
+  const share = (x: DailyRow) => x.currencyTotals?.length || x.currency === null ? '—' : `%${x.share.toLocaleString(currentLocale())}`;
+  const branch = (x: DailyRow) => mixed || x.currencyTotals?.length ? `${x.branch} · ${x.currency ?? '—'}` : `${x.rank}. ${x.branch}`;
   return (
     <>
       <PageHeader
@@ -67,10 +108,10 @@ export function FranchiseDailyPage() {
         {r && (
           <Grid container spacing={2}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={t('Ağ net cirosu')} value={fmtMoney(r.totals.net)} change={fmtSignedPct(r.totals.change)} trend={r.totals.change === null ? 'neutral' : r.totals.change >= 0 ? 'good' : 'bad'} note={t('geçen haftanın aynı gününe göre')} />
+              <StatTile label={t('Ağ net cirosu')} value={amount(r.totals.net, r.currency)} change={fmtSignedPct(r.totals.change)} trend={r.totals.change === null ? 'neutral' : r.totals.change >= 0 ? 'good' : 'bad'} note={t('geçen haftanın aynı gününe göre')} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={t('Fiş')} value={r.totals.receipts.toLocaleString(currentLocale())} note={t('Ortalama {tutar}', { tutar: fmtMoney(r.totals.avgBasket) })} />
+              <StatTile label={t('Fiş')} value={r.totals.receipts.toLocaleString(currentLocale())} note={t('Ortalama {tutar}', { tutar: amount(r.totals.avgBasket, r.currency) })} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label={t('Uyarılı şube')} value={String(r.alertCount)} />
@@ -80,27 +121,30 @@ export function FranchiseDailyPage() {
             </Grid>
           </Grid>
         )}
+        {mixed && <Grid container spacing={2}>{r.currencyTotals.map(currencySummary)}</Grid>}
         {r && r.alertCount > 0 && <Alert severity="warning">{t('{n} şubede dikkat edilecek bir durum var: satış yok, ciro geçen haftanın %30\'undan fazla altında ya da iptal oranı yüksek.', { n: r.alertCount })}</Alert>}
         <ResponsiveTable
           label={t('Şube günlük özeti')}
           rows={rows}
-          rowKey={(x) => x.branchId}
+          rowKey={(x) => `${x.branchId}:${x.currency}`}
           loading={q.isPending}
           error={q.error}
           onRetry={() => void q.refetch()}
           empty={<EmptyState title={t('Şube yok')} text={t('Rapor şubeli işletmelerde, satış raporu izniyle açılır.')} />}
           card={(x) => ({
-            title: `${x.rank}. ${x.branch}`,
+            title: branch(x),
             subtitle: x.business,
-            amount: fmtMoney(x.net),
+            amount: amount(x.net, x.currency),
             amountLabel: t('Net ciro'),
             tone: x.alerts.length ? 'warning' : undefined,
             fields: [
               { label: t('Fiş'), value: String(x.receipts) },
-              { label: t('Ort. hesap'), value: fmtMoney(x.avgBasket) },
-              { label: t('Geçen hafta'), value: `${fmtMoney(x.prevNet)} (${fmtSignedPct(x.change)})` },
+              { label: t('Ort. hesap'), value: amount(x.avgBasket, x.currency) },
+              { label: t('İndirim'), value: amount(x.discount, x.currency) },
+              { label: t('İkram'), value: amount(x.treat, x.currency) },
+              { label: t('Geçen hafta'), value: x.prevNet == null ? '—' : `${amount(x.prevNet, x.currency)} (${fmtSignedPct(x.change)})` },
               { label: t('İptal / iade'), value: `${x.cancelledCount} / ${x.returnCount}` },
-              { label: t('Ağ payı'), value: `%${x.share.toLocaleString(currentLocale())}` },
+              { label: mixed && x.currency ? `${t('Pay')} · ${x.currency}` : t('Ağ payı'), value: share(x) },
               x.alerts.length ? { label: t('Uyarı'), value: <Alerts r={x} /> } : null,
             ],
           })}
@@ -126,26 +170,26 @@ export function FranchiseDailyPage() {
               </TableHead>
               <TableBody>
                 {rows.map((x) => (
-                  <TableRow key={x.branchId} hover>
-                    <TableCell>{x.rank}</TableCell>
+                  <TableRow key={`${x.branchId}:${x.currency}`} hover>
+                    <TableCell>{mixed ? '—' : x.rank}</TableCell>
                     <TableCell>
-                      {x.branch}
+                      {mixed || x.currencyTotals?.length ? branch(x) : x.branch}
                       <Typography variant="caption" display="block" color="text.secondary">
                         {x.business}
                       </Typography>
                     </TableCell>
-                    <TableCell align="right">{fmtMoney(x.net)}</TableCell>
-                    <TableCell align="right">%{x.share.toLocaleString(currentLocale())}</TableCell>
+                    <TableCell align="right">{amount(x.net, x.currency)}</TableCell>
+                    <TableCell align="right">{share(x)}</TableCell>
                     <TableCell align="right">{x.receipts}</TableCell>
-                    <TableCell align="right">{fmtMoney(x.avgBasket)}</TableCell>
-                    <TableCell align="right">{fmtMoney(x.discount)}</TableCell>
-                    <TableCell align="right">{fmtMoney(x.treat)}</TableCell>
+                    <TableCell align="right">{amount(x.avgBasket, x.currency)}</TableCell>
+                    <TableCell align="right">{amount(x.discount, x.currency)}</TableCell>
+                    <TableCell align="right">{amount(x.treat, x.currency)}</TableCell>
                     <TableCell align="right">
                       {x.cancelledCount}
-                      {x.cancelledCount ? ` · ${fmtMoney(x.cancelledTotal)}` : ''}
+                      {x.cancelledCount ? ` · ${amount(x.cancelledTotal, x.currency)}` : ''}
                     </TableCell>
                     <TableCell align="right">{x.returnCount}</TableCell>
-                    <TableCell align="right">{fmtMoney(x.prevNet)}</TableCell>
+                    <TableCell align="right">{amount(x.prevNet, x.currency)}</TableCell>
                     <TableCell align="right" sx={{ color: x.change === null ? undefined : x.change < 0 ? 'error.main' : 'success.main' }}>
                       {fmtSignedPct(x.change)}
                     </TableCell>
@@ -159,16 +203,16 @@ export function FranchiseDailyPage() {
                     <TableCell />
                     <TableCell sx={{ fontWeight: 700 }}>{t('Toplam')}</TableCell>
                     <TableCell align="right" sx={{ fontWeight: 700 }}>
-                      {fmtMoney(r.totals.net)}
+                      {amount(r.totals.net, r.currency)}
                     </TableCell>
                     <TableCell />
                     <TableCell align="right">{r.totals.receipts}</TableCell>
-                    <TableCell align="right">{fmtMoney(r.totals.avgBasket)}</TableCell>
-                    <TableCell align="right">{fmtMoney(r.totals.discount)}</TableCell>
-                    <TableCell align="right">{fmtMoney(r.totals.treat)}</TableCell>
+                    <TableCell align="right">{amount(r.totals.avgBasket, r.currency)}</TableCell>
+                    <TableCell align="right">{amount(r.totals.discount, r.currency)}</TableCell>
+                    <TableCell align="right">{amount(r.totals.treat, r.currency)}</TableCell>
                     <TableCell align="right">{r.totals.cancelledCount}</TableCell>
                     <TableCell align="right">{r.totals.returnCount}</TableCell>
-                    <TableCell align="right">{fmtMoney(r.totals.prevNet)}</TableCell>
+                    <TableCell align="right">{amount(r.totals.prevNet, r.currency)}</TableCell>
                     <TableCell align="right">{fmtSignedPct(r.totals.change)}</TableCell>
                     <TableCell />
                   </TableRow>
