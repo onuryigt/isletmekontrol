@@ -516,7 +516,7 @@ Sunucuya ulaşılamadığında fişi sunucu bastıramaz. Windows kasa uygulamas�
 - `localPrinted` yalnız kuyruktan gelen (`offline: true`) ve bir kasadan yapılan işlemde dikkate alınır.
 - Mutfak işaretindeki adet, sunucunun o yazıcıya göndereceği toplam adetle aynı değilse işaret yok sayılır ve fiş basılır. Yanlış taraf çift fiştir, eksik fiş değil.
 - Kasa aynı işi iki kez basmaz (`basildi.txt`, `baslandi.txt`). Yazıcıya ulaşıp ulaşmadığı bilinmeyen iş yeniden gönderilmez ve "basılmadı" sayılır; o fiş bağlantı gelince sunucudan çıkar.
-- Sayfanın oluşturmasından sonra 45 saniye içinde yazıcıya gönderilemeyen iş basılmaz, `TIMEOUT` yazılır (sayfa aldığı işin sonucunu 60 saniye bekler; ret ondan önce ulaşır). Kasa işi 8 saniyede almazsa sayfa işi geri çeker.
+- Sayfanın oluşturmasından sonra 45 saniye içinde yazıcıya gönderilemeyen iş basılmaz, `TIMEOUT` yazılır; yanıt vermeyen ağ yazıcısını arama da aynı anda kesilir (`OFFLINE`). Sayfa kasanın aldığı işin sonucunu 60 saniye bekler; iki ret de ondan önce ulaşır. Kasa işi 8 saniyede almazsa sayfa işi geri çeker.
 - Yazıcı ayrıntısı işin içindedir: kasa internetsiz açılmış olsa da basar.
 
 **Sınırlar**

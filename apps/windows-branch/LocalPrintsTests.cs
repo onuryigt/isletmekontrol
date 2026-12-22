@@ -41,7 +41,16 @@ static class LocalPrintsTests
         public Task Network(string host, int port, byte[] bytes, CancellationToken stop) { return Send("ag"); }
         public Task Queue(string printer, byte[] bytes, string title, CancellationToken stop) { return Send(title); }
         public IList<string> Installed() { return new List<string> { "POS-80" }; }
-        public Task<bool> Reachable(string host, int port, CancellationToken stop) { if (Checking != null) Checking(); return Task.FromResult(true); }
+        /// <summary>The search for the printer ends only when it is cancelled.</summary>
+        public volatile bool Endless;
+        public volatile int Searches;
+        public async Task<bool> Reachable(string host, int port, CancellationToken stop)
+        {
+            Searches++;
+            if (Checking != null) Checking();
+            if (Endless) await Task.Delay(Timeout.Infinite, stop);
+            return true;
+        }
         public string Mac(string host) { return null; }
         public IList<string> Networks() { return new List<string> { "10.0.0" }; }
         public Task<List<string>> Discover(CancellationToken stop) { return Task.FromResult(new List<string>()); }
@@ -232,6 +241,27 @@ static class LocalPrintsTests
             Until(() => { till.Turn("unreachable printer"); return till.Result("ag") != null; }, "outcome");
             Check(till.Result("ag") == "OFFLINE" && till.Ports.Count == 1, "no second attempt after the page's time");
 
+            // --- "not printed" is certain here, so it must be told while the page still waits (60 s)
+            till = open();
+            till.Page.Set("ik.pos.lp.q", "[" + Job("ag", till.Now, "NETWORK") + "]");
+            till.Pass(44000);
+            till.Ports.Fail = () => { till.Pass(3000); return new PrintException("OFFLINE", "yanıt yok"); };
+            till.Turn("printer off, last moment");
+            Until(() => { till.Turn("printer off, last moment"); return till.Result("ag") != null; }, "outcome at the last moment");
+            Check(till.Result("ag") == "OFFLINE" && till.Ports.Searches == 0, "no search for the printer once the time is over");
+            till = open();
+            till.Page.Set("ik.pos.lp.q", "[" + Job("ag", till.Now, "NETWORK") + "]");
+            till.Pass(40000);
+            till.Ports.Fail = () => new PrintException("OFFLINE", "yanıt yok");
+            till.Ports.Endless = true;
+            till.Turn("printer looked for");
+            Until(() => till.Ports.Searches == 1, "the search begins");
+            till.Turn("searching");
+            Check(till.Result("ag") == null, "still looked for within its time");
+            till.Pass(6000);
+            Until(() => { till.Turn("search cut"); return till.Result("ag") != null; }, "the search ends when the job's time is over");
+            Check(till.Result("ag") == "OFFLINE" && till.Ports.Count == 1, "told as not printed at 46 s");
+
             // --- page away or reloaded: the outcome waits; a lost answer writes it again, same value
             till = open();
             till.Ask("a", "b");
@@ -270,6 +300,29 @@ static class LocalPrintsTests
             broken.Absorb(Json.Parse("{\"jobs\":[{\"id\":\"x\",\"at\":5},{\"no\":1}]}"), (job, late) => { throw new Exception("beklenmeyen"); });
             Until(() => broken.Args(true).Contains("DELIVERY_UNKNOWN"), "an unexpected failure is unknown, never success");
             Check(broken.Args(false).EndsWith(",false,false"), "an unpaired till leaves no mark and takes nothing, but still writes outcomes");
+
+            // --- each outcome asks for an early turn; storing an older outcome does not drop a newer one
+            var first = new TaskCompletionSource<bool>();
+            var second = new TaskCompletionSource<bool>();
+            var wakes = 0;
+            var calls = 0;
+            var twice = new LocalPrints(null) { Clock = () => 5 };
+            twice.Wanted += () => Interlocked.Increment(ref wakes);
+            twice.Args(true);
+            twice.Absorb(Json.Parse("{\"jobs\":[{\"id\":\"x\",\"at\":5},{\"id\":\"x\",\"at\":5}]}"), async (job, late) => {
+                var nth = Interlocked.Increment(ref calls);
+                await (nth == 1 ? first : second).Task;
+                return new Dictionary<string, object> { { "ok", true }, { "nth", nth } };
+            });
+            first.SetResult(true);
+            Until(() => Volatile.Read(ref wakes) == 1, "an outcome asks for a turn");
+            Check(twice.Args(true).Contains("\"nth\":1"), "the older outcome is being written");
+            second.SetResult(true);
+            Until(() => Volatile.Read(ref wakes) == 2, "one request for a turn per outcome");
+            twice.Absorb(Json.Parse("{\"saved\":true}"), null);
+            Check(twice.Args(true).Contains("\"nth\":2"), "the newer outcome is still to be written");
+            twice.Absorb(Json.Parse("{\"saved\":true}"), null);
+            Check(twice.Args(true).StartsWith("{},"), "and is dropped only once stored");
 
             // --- closing: the delivery under way ends, nothing else starts
             till = open();
