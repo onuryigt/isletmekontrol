@@ -26,8 +26,8 @@ export function currentPortal() {
  * aynı sunucudan yayınlanırken kişi oturumunun olmadığı adrese gitmez. Hedef
  * sabittir; istekteki ad bağlantıya yazılmaz. İstek dışında (zamanlayıcı) `APP_URL`.
  */
-export function customerUrl() {
-  return currentRequestMeta().roofHost ? 'https://app.roofpos.com' : appUrl();
+export function customerUrl(roof = !!currentRequestMeta().roofHost) {
+  return roof ? 'https://app.roofpos.com' : appUrl();
 }
 
 export function isTeamEmail(email: string) {

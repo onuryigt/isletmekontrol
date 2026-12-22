@@ -545,7 +545,8 @@ export class BillingService {
         reference: paymentId,
         currency: 'TRY',
         returnUrl: `${customerUrl()}${returnPath}`,
-        callbackUrl: `${apiPublicUrl()}/billing/return/${this.provider.key}`,
+        // Dönüş isteği sağlayıcıdan gelir; ödemenin başladığı adres yolun sonunda taşınır.
+        callbackUrl: `${apiPublicUrl()}/billing/return/${this.provider.key}${currentRequestMeta().roofHost ? '/roof' : ''}`,
         buyerIp: currentRequestMeta().ip,
       });
     } catch (e) {
@@ -863,11 +864,13 @@ export class BillingService {
   /**
    * Sağlayıcının ödeme sayfasından dönüş (tarayıcı POST eder). Sonuç
    * sağlayıcıya sorularak doğrulanır; kullanıcı abonelik sayfasına sonucu
-   * gösteren bir adresle yönlendirilir.
+   * gösteren bir adresle yönlendirilir. `roof`: ödeme bir roofpos.com
+   * adresinden başladı. Hedef iki sabit adresten biridir; istekten ad alınmaz.
    */
-  async handleReturn(providerKey: string, body: unknown, now = new Date()): Promise<string> {
+  async handleReturn(providerKey: string, body: unknown, now = new Date(), roof = false): Promise<string> {
     if (providerKey !== this.provider.key || !this.provider.completeReturn) throw new NotFoundException();
-    const page = `${appUrl()}/panel/abonelik`;
+    const site = customerUrl(roof);
+    const page = `${site}/panel/abonelik`;
     let outcome;
     try {
       outcome = await this.provider.completeReturn(body);
@@ -880,7 +883,7 @@ export class BillingService {
     const payment = await this.findEventPayment(outcome);
     if (!payment || !CHECKOUT_KINDS.includes(payment.kind as PaymentKindKey)) return `${page}?odeme=hata`;
     if (payment.kind === 'AI_CREDITS') {
-      const aiPage = `${appUrl()}${AI_CREDITS_PAGE}`;
+      const aiPage = `${site}${AI_CREDITS_PAGE}`;
       if (outcome.result.ok && payment.status === 'FAILED') {
         this.logger.error(`Ödeme ${payment.id} sağlayıcıda başarılı görünüyor ama kayıtta başarısız. Elle inceleyin.`);
         return `${aiPage}&odeme=hata`;
