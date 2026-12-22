@@ -37,6 +37,8 @@ anahtar sayesinde aynı istek yeniden gönderilebilir; ikinci bir kayıt oluşma
 - Eşzamanlı kopyalar ilk işlemin bitmesini bekler. İlki kaydedildiyse aynı
   kaydı alırlar, geri alındıysa biri kaydı oluşturur.
 - Hata alan istek anahtar bırakmaz; düzeltilip aynı anahtarla gönderilebilir.
+- İşlem 5 saniyelik süreyi aşarsa istek ve onu bekleyen kopyalar 500 alır; ne
+  kayıt ne anahtar kalır. 5xx ve bağlantı hatasında aynı anahtarla yinelenir.
 
 ## Kararlar
 
@@ -50,7 +52,8 @@ anahtar sayesinde aynı istek yeniden gönderilebilir; ikinci bir kayıt oluşma
   yanıtı kaybolan istemci bunun kendi ödemesi olduğunu bilemiyordu; eşzamanlı
   istekler ise birden çok gider yazabiliyordu. Anahtarlı istekler aynı ödemede
   sıraya girer (ayrı anahtarlı iki istekten ikincisi 409 alır). **Anahtarsız
-  eşzamanlı isteklerde bu açık sürer.**
+  eşzamanlı isteklerde, biri anahtarlı olsa bile, bu açık sürer.** Ödemesi geri
+  alınan ve sonra sabit maliyetle birlikte silinen beklenen ödemede yineleme 404 alır.
 - **Saklama:** en az 30 gün. Daha eski anahtarları finans zamanlayıcısı
   (`FINANCE_JOBS_INTERVAL_MINUTES`) siler; kayıtlara dokunmaz. Zamanlayıcı
   kapalıysa satırlar birikir. Silinmiş anahtarla gelen istek yeni kayıttır.

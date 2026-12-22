@@ -218,6 +218,31 @@ describe('mali kayıt isteğinin yinelenmesi', () => {
       }
     });
 
+    it('işlem süresi (5 sn) aşılırsa ne kayıt ne anahtar kalır; aynı anahtarla yeniden gönderilir', async () => {
+      const key = randomUUID();
+      const body = expense('Süresi aşılan');
+      const lock = new Client({ connectionString: testEnv().ownerUrl });
+      await lock.connect();
+      let sent!: Promise<request.Response[]>;
+      try {
+        // İşlem kaydı yazılamadığı için ilk istek ortada kalır, kopyası onu bekler.
+        await lock.query('BEGIN');
+        await lock.query('LOCK TABLE audit_logs IN SHARE MODE');
+        sent = Promise.all([send('/finance/expenses', body, key), send('/finance/expenses', body, key)]);
+        await new Promise((r) => setTimeout(r, 6500));
+      } finally {
+        await lock.end();
+      }
+      for (const r of await sent) {
+        expect(r.status).toBe(500);
+        expect(r.headers['idempotent-replayed']).toBeUndefined();
+      }
+      expect([await byText('expenses', 'description', 'Süresi aşılan'), await keyCount(key)]).toEqual([0, 0]);
+      await send('/finance/expenses', body, key).expect(201);
+      expect((await send('/finance/expenses', body, key).expect(201)).headers['idempotent-replayed']).toBe('true');
+      expect(await byText('expenses', 'description', 'Süresi aşılan')).toBe(1);
+    });
+
     it('kayıt sonradan silindiyse 409 REQUEST_RECORD_REMOVED; yenisi oluşmaz', async () => {
       const key = randomUUID();
       const first = await send('/finance/expenses', expense('Silinen gider'), key).expect(201);
@@ -387,6 +412,41 @@ describe('mali kayıt isteğinin yinelenmesi', () => {
       for (const r of all()) expect((await r).status).toBe(403);
       await api(A).patch(`/roles/${roleId}`).send({ permissions: PERMS }).expect(200);
       for (const r of all()) expect((await r).headers['idempotent-replayed']).toBe('true');
+    });
+
+    it('modül kapalıyken ve salt okunur hesapta yineleme 403; açılınca yine ilk kayıt', async () => {
+      const key = randomUUID();
+      const body = expense('Kapalı modül');
+      const first = await send('/finance/expenses', body, key).expect(201);
+      const blocked = async (code: string) => {
+        const res = await send('/finance/expenses', body, key).expect(403);
+        expect(res.body.code).toBe(code);
+        expect(res.headers['idempotent-replayed']).toBeUndefined();
+      };
+      try {
+        await api(A).put('/modules/FINANCE').send({ enabled: false }).expect(200);
+        await blocked('MODULE_DISABLED');
+        await api(A).put('/modules/FINANCE').send({ enabled: true }).expect(200);
+        await db.query(`UPDATE accounts SET status = 'READ_ONLY' WHERE id = $1`, [A.accountId]);
+        await blocked('ACCOUNT_READ_ONLY');
+      } finally {
+        await db.query(`UPDATE accounts SET status = 'ACTIVE' WHERE id = $1`, [A.accountId]);
+        await api(A).put('/modules/FINANCE').send({ enabled: true });
+      }
+      expect((await send('/finance/expenses', body, key).expect(201)).body.id).toBe(first.body.id);
+    });
+
+    it('hesap kalıcı silinince anahtarları da silinir', async () => {
+      const { PrivacyService } = await import('../src/privacy/privacy.service');
+      const C = await signup(app, 'Kapanan Kafe');
+      await api(C, C).put('/modules/FINANCE').send({ enabled: true }).expect(200);
+      const catC = (await api(C, C).get('/finance/categories').query({ businessId: C.businessId }).expect(200)).body.items[0].id;
+      const key = randomUUID();
+      await send('/finance/expenses', expense('Kapanan', { branchId: C.branchId, categoryId: catC }), key, C, C).expect(201);
+      expect(await keyCount(key)).toBe(1);
+      await db.query(`UPDATE accounts SET deletion_scheduled_for = now() - interval '1 day' WHERE id = $1`, [C.accountId]);
+      expect(await app.get(PrivacyService).purgeDueAccounts()).toContain(C.accountId);
+      expect(await keyCount(key)).toBe(0);
     });
 
     it('anahtar satırları satır düzeyi güvenlik altındadır ve istek içeriği tutmaz', async () => {
