@@ -8,6 +8,7 @@ import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
+import * as password from '../src/auth/password';
 import { createTestApp, signup, SignedUp, testEnv } from './helpers';
 import { Person, posKit } from './pos-helpers';
 
@@ -147,6 +148,47 @@ describe('PIN tahmin sınırı (paralel istekler)', () => {
     expect(res.filter((r) => r.status === 403).map((r) => r.body.attemptsLeft).sort()).toEqual([0, 1, 2, 3, 4]);
     expect(res.filter((r) => r.status === 423)).toHaveLength(5);
     expect((await staffPay(list[0], '2468')).status).toBe(423);
+  });
+
+  describe('doğrudan PIN karşılaştırması sürerken', () => {
+    const direct = (pin: string) => terminal(deviceToken).post('/pos/session/pin').send({ pin });
+    /** PIN'ler okunduktan sonra, karşılaştırma bitmeden `change` çalışır. */
+    const during = (change: () => Promise<unknown>) => {
+      const real = password.verifyPassword;
+      let changed: Promise<unknown> | undefined;
+      return jest.spyOn(password, 'verifyPassword').mockImplementation(async (pin, hash) => {
+        await (changed ??= change());
+        return real(pin, hash);
+      });
+    };
+    const sessions = async () => (await db.query('SELECT count(*)::int AS n FROM pos_access_grants WHERE membership_id = $1', [waiter.membershipId])).rows[0].n;
+    afterEach(() => jest.restoreAllMocks());
+
+    it('kişi kilitlenirse doğru PIN oturum açmaz ve kilidi kaldırmaz', async () => {
+      const before = await sessions();
+      const spy = during(() => db.query(`UPDATE pos_staff_pins SET locked_until = now() + interval '15 minutes' WHERE membership_id = $1`, [waiter.membershipId]));
+      const r = await direct('2468');
+      expect(spy).toHaveBeenCalled();
+      expect([r.status, r.body.code]).toEqual([401, 'POS_PIN_INVALID']);
+      expect((await pinRow(waiter)).locked_until.getTime()).toBeGreaterThan(Date.now());
+      expect(await sessions()).toBe(before);
+    });
+
+    it('PIN değişirse eski PIN oturum açmaz', async () => {
+      const setPin = (pin: string) => api(A).put(`/pos/staff/${waiter.membershipId}/pin`).send({ pin }).expect(200);
+      const before = await sessions();
+      const spy = during(async () => { await setPin('7391'); });
+      try {
+        const r = await direct('2468');
+        expect(spy).toHaveBeenCalled();
+        expect([r.status, r.body.code]).toEqual([401, 'POS_PIN_INVALID']);
+        expect(await sessions()).toBe(before);
+      } finally {
+        await setPin('2468');
+      }
+      jest.restoreAllMocks();
+      expect((await direct('2468')).status).toBe(200);
+    });
   });
 
   it('doğrudan PIN: 16 paralel yanlış denemede terminal sayacı 10’da kapanır', async () => {
