@@ -175,13 +175,14 @@ function sameChoices(a: TicketChildLine[], b: TicketChildLine[]): boolean {
 
 // Ekran ve ana kasanın yayını aynı birleştirme kuralını kullanır. İlk kalemin
 // eklenme anını koru. Mutfağa giden satırın adedi sonradan değişmez.
-function appendItem(lines: ViewLine[], item: SaleItem, next: ViewLine, entry: PendingOp, customPrice: boolean) {
-  // Sunucu kesintide seçimli kalemleri yalnız aynı sipariş anında birleştirir.
-  // Sonraki adet değişikliği önceki siparişin satırını da değiştirmemeli.
+function appendItem(lines: ViewLine[], item: SaleItem, next: ViewLine, entry: PendingOp, customPrice: boolean,
+  settled: ReadonlySet<string>, commandStart = lines.length) {
+  // İleri saatli iki ayrı işlem aynı hesap anına çekilebilir. Seçimli üründe
+  // yalnız bu komutta eklenen adetler birleşir, saatin eşit olması yetmez.
   const sameOrderOnly = (entry.offline ?? (entry.outbox || entry.queued)) && needsDialog(item);
   const same = customPrice || item.openPrice || item.saleUnit === 'KG' || next.note ? -1 :
-    lines.findIndex(l => l.menuItemId === item.id && l.name === next.name && l.unitPrice === next.unitPrice &&
-      (!sameOrderOnly || (l.orderedAt && next.orderedAt && Date.parse(l.orderedAt) === Date.parse(next.orderedAt))) &&
+    lines.findIndex((l, i) => l.menuItemId === item.id && l.name === next.name && l.unitPrice === next.unitPrice &&
+      (!sameOrderOnly || i >= commandStart) && !settled.has(l.id) &&
       (l.sent === false || (l.sent == null && l.localAdd)) &&
       l.taxRateBp === next.taxRateBp && !l.note && !l.treat && !l.discount && !l.localTaxIncomplete &&
       sameChoices(l.children ?? [], next.children));
@@ -205,13 +206,14 @@ export function applyOptimistic(
   // eski ödemeye kampanya kazandıramaz, saat geçince ödenmiş fiş açılamaz.
   const first = pending.findIndex(p => p.outbox && p.cmd.type === 'PAY');
   if (first < 0) return applyBatch(ticket, pending, items, groups, pricing);
-  const paid = applyBatch(ticket, pending.slice(0, first + 1), items, groups, pricing, pending[first].createdAt);
+  const settled = new Set<string>();
+  const paid = applyBatch(ticket, pending.slice(0, first + 1), items, groups, pricing, settled, pending[first].createdAt);
   if (!paid || first + 1 === pending.length) return paid;
-  return applyBatch(paid, pending.slice(first + 1), items, groups, pricing);
+  return applyBatch(paid, pending.slice(first + 1), items, groups, pricing, settled);
 }
 
 function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: ReadonlyMap<string, SaleItem>,
-  groups: ReadonlyMap<string, SaleOptionGroup>, pricing?: PriceRules | null, firstPaymentAt?: string): TicketView | null {
+  groups: ReadonlyMap<string, SaleOptionGroup>, pricing?: PriceRules | null, settled = new Set<string>(), firstPaymentAt?: string): TicketView | null {
   if (!ticket && !pending.some((p) => p.cmd.type === 'ADD_ITEM' && p.cmd.menuItemId)) return ticket;
   let unknown = false;
   let base = ticket ?? EMPTY;
@@ -221,6 +223,12 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
   let touched = false;
   for (const entry of pending) {
     const { opId, cmd, queued } = entry;
+    if (cmd.type === 'PAY' && entry.outbox) {
+      // Tahsilattan önceki kalemler kayda geçer. Yeni ürünleri bunlara
+      // katma. Ödemeyi mutfağa gönderim sayıp fiş basımını engelleme.
+      for (const line of lines) settled.add(line.id);
+      continue;
+    }
     if (kitchenSend(cmd)) {
       lines = markKitchenLines(lines, cmd);
       touched = true;
@@ -238,10 +246,11 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       // POS-2b: adet boyunca dağıtılan ekleme; aynı seçimli adetler tek kalem.
       const item = items.get(cmd.menuItemId);
       if (!item) { unknown = true; continue; }
+      const commandStart = lines.length;
       mergeUnits(cmd.units).forEach(({ unit, quantity }, k) => {
         const p = configuredLine(item, unit, groups, quantity);
         missing.delete(`tmp-${opId}-${k}`);
-        appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}-${k}`, p, quantity, unit.note, mark), createdAt: entry.createdAt, orderedAt: clock(entry.createdAt) }, entry, false);
+        appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}-${k}`, p, quantity, unit.note, mark), createdAt: entry.createdAt, orderedAt: clock(entry.createdAt) }, entry, false, settled, commandStart);
       });
       touched = true;
     } else if (cmd.type === 'ADD_ITEM' && cmd.menuItemId) {
@@ -252,7 +261,7 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       const configured = !!(cmd.options || cmd.components || cmd.note?.trim()) || needsDialog(item);
       const price = cmd.unitPrice ?? item.price;
       const p = configured ? configuredLine(item, cmd, groups, qty) : { name: item.name, unitPrice: price, unit: price, children: [] };
-      appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}`, p, qty, cmd.note, mark), createdAt: entry.createdAt, orderedAt: clock(entry.createdAt) }, entry, cmd.unitPrice !== undefined);
+      appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}`, p, qty, cmd.note, mark), createdAt: entry.createdAt, orderedAt: clock(entry.createdAt) }, entry, cmd.unitPrice !== undefined, settled);
       touched = true;
     } else if (cmd.type === 'UPDATE_LINE') {
       lines = lines.map((l) => {
