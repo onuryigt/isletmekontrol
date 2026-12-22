@@ -426,7 +426,7 @@ function wrongNeighbour(key: string, n: string, unnamed: string, namesUnit: bool
   if (namesUnit && NO_UNIT.includes(key)) return true;
   if (key === 'late_today' && NOT_LATE_STAFF.test(n)) return true;
   if (STAFF_TODAY.includes(key) && OTHER_PERIOD.test(n.replace(/\bgecen \w+ gore\b/g, ''))) return true;
-  if (key === 'tomorrow_shifts' && !asksTomorrow(n)) return true;
+  if (key === 'tomorrow_shifts' && !asksTomorrow(unnamed)) return true;
   return key === 'overdue_invoices' && !asksOpenDebt(unnamed);
 }
 

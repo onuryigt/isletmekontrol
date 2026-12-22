@@ -40,6 +40,26 @@ describe('ciro soruları', () => {
     ]);
   });
 
+  it('bitmiş dönemin "bu saate kadar" cirosu, dönemin tamamıyla yanıtlanmaz', () => {
+    none(['dün bu saate kadar ne kadar sattık', 'dün bu saate kadar ne kadar satmıştık', 'dün şu ana kadar ciro', 'geçen hafta bu saate kadar ciro', 'geçen ay şu ana kadar ne kadar sattık']);
+  });
+
+  it('gereken, kalan ve ileride olacak ciro sorusu bugüne kadarki ciroyu almaz', () => {
+    none([
+      'bu ay ne kadar ciro lazım', 'BU AY NE KADAR CİRO LAZIM', 'bu ay kaç lira ciro lazım', 'kaç lira ciro gerekli', 'ne kadar satış gerekiyor', 'bugün ne kadar satış lazım', 'bu ay ciro ne kadar lazım', 'ciro için ne lazım', 'bu ay daha çok ciro lazım', 'bugün daha fazla satış lazım', 'ciro artışı lazım', 'ciro lazım mı', 'ciroya gerek yok',
+      'bu ay ciro ne kadar olur', 'bu ay ciro ne kadar olur?', 'bu yıl ciro ne kadar olur', 'bugün ciro kaç olur', 'bu hafta ne kadar satış olur', 'ciro artışı nasıl olur', 'bu ay ciro iyi olur mu', 'ciro ne kadar olacak', 'bu ay ne kadar ciro olmalı', 'bu ay ne kadar ciro ederiz', 'bu ay ne kadar ciro çıkar', 'bugün ciro ne kadar çıkar',
+      'satışa ne kadar kaldı', 'bu ay ne kadar ciro kaldı', 'ciroya kaç lira kaldı',
+    ]);
+    none(['Kadıköy bu ay ne kadar ciro lazım', "Kadıköy'de bugün ciro ne kadar olur", 'Bostancı şubesinde bu ay ciro ne kadar olur', 'bu ay ne kadar olur şube cirosu'], NAMES);
+  });
+
+  it('raporu isteyen "lazım" ve rica olan "olur" yanıtlanır', () => {
+    for (const [q, key] of [
+      ['ciro lazım', 'revenue_today'], ['ciro raporu lazım', 'revenue_today'], ['bana bugünkü ciro lazım', 'revenue_today'], ['bugünün cirosu lazım söyler misin', 'revenue_today'], ['bu ayın cirosu lazım', 'revenue_period'], ['bu ay ne kadar sattık raporu lazım', 'revenue_period'], ['geçen ay ne kadar ciro yaptığımız lazım', 'revenue_period'],
+      ['bu ay şu ana kadar ciro lazım', 'revenue_period'], ['şubelerin bu ayki ciroları gerekli', 'revenue_period'], ['bugünkü ciroyu söylesen olur mu', 'revenue_today'], ['dünkü ciroyu gösterirseniz iyi olur', 'revenue_yesterday'], ['bu ayın ciro raporunu çıkar', 'revenue_period'],
+    ] as const) expect([q, matchTool(q)]).toEqual([q, key]);
+  });
+
   it('dışarıda bırakma, tek ürün, kategori, ödeme türü, kanal ve kişi toplam ciroyu almaz', () => {
     const totals = ['revenue_today', 'revenue_yesterday', 'revenue_week', 'revenue_period', 'branch_change'];
     const wrong: unknown[] = [];
@@ -93,6 +113,11 @@ describe('eski hazır sorular yanlış komşuya düşmez', () => {
       'geciken sipariş var mı', 'geciken siparişler', 'siparişim gecikti', 'teslimat gecikti', 'gelmeyen siparişler', 'mal gelmedi', 'geciken maaşlar', 'dün kim geç kaldı', 'geçen hafta geç kalanlar', 'dün kim çalışıyordu',
       'elektrik faturası ne kadar', 'geçen ayın faturaları', "Hal Sebze'ye borcum ne kadar", 'kredi kartı borcum', 'personele borcum',
     ]);
+  });
+
+  it('yarının vardiyası şube adıyla da sorulur', () => {
+    for (const q of ['Kadıköy yarın kim çalışıyor', "Kadıköy'de yarın kimler çalışıyor", 'Kadıköy şubesinde yarın kim çalışıyor', 'yarın Kadıköy şubesinde kim var', 'KADIKÖY YARIN KİM ÇALIŞIYOR', 'Lezzet Dünyası yarın vardiyalar', 'yarın kim çalışıyor']) expect([q, matchTool(q, NAMES)]).toEqual([q, 'tomorrow_shifts']);
+    none(['Kadıköy yarın hava nasıl', 'Kadıköy yarınki ciro', 'Bostancı yarın kim çalışıyor'], NAMES);
   });
 
   it('adı yazılan şubeye bütün hesabın rakamı verilmez', () => {

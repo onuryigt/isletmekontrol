@@ -25,7 +25,7 @@ import { hoursText } from '../workforce/shift-issues';
 import { money, periodView, revenueAnswer, revenueRows, windows } from './business-day';
 import { normalizeTr, reportText } from './catalog';
 import { DayRange, Period, PeriodSpec, parsePeriod, rangeText, resolvePeriod, spanDays } from './period';
-import { asksRevenue, EXCLUDING, FIXED_REVENUE, isRevenue, NamedUnit, reportPeriodOf, takeNames, unitName, unknownWords } from './report-questions';
+import { asksFutureRevenue, asksRevenue, EXCLUDING, FIXED_REVENUE, isRevenue, NamedUnit, reportPeriodOf, takeNames, unitName, unknownWords } from './report-questions';
 import type { AnsweredScope, ToolInput, ToolResult, ToolSource } from './tools';
 
 /** Aracın dayandığı izin; panel raporuyla aynı. */
@@ -159,6 +159,7 @@ export class AiReportAnswers {
     const fixed = FIXED_REVENUE[key];
     if (fixed && !asksRevenue(rest)) return { ...unitOrAll(unitOf(found, visible)), spec: fixed };
     const rule = fixed ? 'revenue_period' : key;
+    if (isRevenue(rule) && asksFutureRevenue(rest)) return 'Gereken, kalan ya da ileride olacak ciroyu hesaplayamıyorum; bugüne kadarki ciroyu da onun yerine vermeyeyim. Gerçekleşen ciro için "bu ay ciro" gibi yazabilirsiniz.';
     const read = reportPeriodOf(rule, rest);
     const spec = read && fixed && !parsePeriod(rest)?.spec ? fixed : read;
     if (!spec || (input.period !== undefined && !parsePeriod(rest)?.spec)) {

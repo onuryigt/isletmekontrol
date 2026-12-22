@@ -179,7 +179,7 @@ describe('asistan ciro soruları', () => {
     expect((await run('revenue_today')).data).toMatchObject({ totals: [{ currency: 'TRY', net: 11_000, receipts: 2, returns: 1_000, lastWeek: 9_000, lastCount: 1 }] });
     expect((await run('revenue_today', { text: "Today's revenue" })).text).toContain(tl(11_000));
     expect((await run('revenue_week', { text: 'Geçen hafta ciro' })).data).toMatchObject({ from: '2026-12-14', to: '2026-12-20', net: 73_700 });
-    for (const text of ['Kadıköy hariç ciro', 'kahve cirosu', 'geçen yıl ciro', 'nakit ciro']) {
+    for (const text of ['Kadıköy hariç ciro', 'kahve cirosu', 'geçen yıl ciro', 'nakit ciro', 'bu ay ne kadar ciro lazım', 'bu hafta ciro ne kadar olur']) {
       for (const tool of ['revenue_today', 'revenue_week', 'revenue_period']) {
         const r = await run(tool, { text });
         expect([text, tool, r.denied, r.table]).toEqual([text, tool, true, undefined]);
@@ -190,6 +190,16 @@ describe('asistan ciro soruları', () => {
     expect((await run('revenue_period', { period: 'geçen ay' })).data).toMatchObject({ from: '2026-11-01', net: NOV });
     expect((await run('revenue_period', { period: 'geçen yaz' })).denied).toBe(true);
     expect((await run('revenue_period')).data).toMatchObject({ from: '2026-12-23', to: '2026-12-23', net: 11_000 });
+  });
+
+  it('dünün iadesi cirodan düşülür, ortalama sepeti değiştirmez', async () => {
+    const id = await sale(A.branchId, '2026-12-22', '15:00', 2_000, { type: 'RETURN' });
+    try {
+      // Fişler 200 + 30; iade 20. Sepet (200 + 30) / 2 = 115, net 210.
+      expect((await run('revenue_yesterday')).data).toMatchObject({ net: 21_000, receipts: 2, avgBasket: 11_500, results: [{ returns: 2_000 }] });
+    } finally {
+      await db.query('DELETE FROM sales WHERE id = $1', [id]);
+    }
   });
 
   it('dar yetkili kişi yalnız kendi şubesini görür', async () => {
@@ -234,11 +244,19 @@ describe('asistan ciro soruları', () => {
     expect(a.content).toContain(`Net ciro ${tl(23_000)}`);
     // Bir şubenin günü erken döner: her şube kendi iş gününde, tarihi tabloda.
     await db.query('UPDATE branches SET day_cutoff_hour = 0 WHERE id = $1', [kadikoy]);
+    // Geçen hafta 02.00'ye kadar: Merkez'in 15'i 80 + 20, Kadıköy'ün 16'sı 7. Sonraki satışlar karşılaştırmaya girmez.
+    const ids = [
+      await sale(A.branchId, '2026-12-16', '01:00', 2_000, { businessDate: '2026-12-15' }),
+      await sale(A.branchId, '2026-12-16', '03:00', 1_500, { businessDate: '2026-12-15' }),
+      await sale(kadikoy, '2026-12-16', '01:00', 700),
+      await sale(kadikoy, '2026-12-16', '03:00', 900),
+    ];
     try {
       const b = await ask('bugün ciro');
-      expect(b.table.rows.map((r: string[]) => [r[0].split(' · ')[1], r[1], r[2]])).toEqual(expect.arrayContaining([['Merkez', '2026-12-22', tl(23_000)], ['Kadıköy', '2026-12-23', tl(4_000)]]));
+      expect(b.table.rows.map((r: string[]) => [r[0].split(' · ')[1], r[1], r[2], r[4]])).toEqual(expect.arrayContaining([['Merkez', '2026-12-22', tl(23_000), tl(10_000)], ['Kadıköy', '2026-12-23', tl(4_000), tl(700)]]));
       expect(b.content).toContain('kendi iş gününe');
     } finally {
+      await db.query('DELETE FROM sales WHERE id = ANY($1::uuid[])', [ids]);
       await db.query('UPDATE branches SET day_cutoff_hour = 4 WHERE id = $1', [kadikoy]);
     }
   });

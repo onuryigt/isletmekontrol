@@ -185,11 +185,24 @@ function revenueText(normalized: string): string {
 /** "En çok satan", "hangisi": yalnız şubeler dönemiyle sıralanır; yoksa ürün, gün ya da kişi soruluyor olabilir. */
 const RANKED = /\b(?:en|satan\w*|satilan\w*|hangisi)\b/;
 
+/** Rica: "söylesen olur mu", "gösterirseniz iyi olur". Rapor isteği: "raporu lazım", "yaptığımız lazım". */
+const ASKING = /(?<=\w[rle]s[ae]n(?:iz)?)(?: iyi)? olur(?: mu)?\b|(?<=\b(?:rapor|tablo|liste|dokum|ozet|bilgi|rakam|tutar)\w*|\w[dt][iu]g\w*) (?:lazim|gerek(?:li|iyor)?)\b(?! (?:yok|m[iu])\b)/g;
+/** "Ne kadar olur", "ne kadar kaldı", "ne kadar ciro çıkar": gerçekleşen ciro sorulmuyor. */
+const NOT_YET = /\b(?:olur|eder|ederiz|kal(?:di|dik|mis))\b|\b(?:ne kadar|kac)(?: (?:lira|para|tl))?(?: (?:ciro|satis|hasilat)\w*)? cikar\b/;
+const NEED = /\b(?:lazim|gerek(?:li|iyor)?)\b/;
+/** "Ciro lazım" raporu ister; yanında miktar, soru ya da artış varsa gereken ciro soruluyordur. */
+const NEED_AMOUNT = /\b(?:ne|kac|kadar|nasil|hangi\w*|daha|icin|artis\w*)\b|(?<!\ben )\b(?:cok|fazla|yuksek|iyi|buyuk)\b|\bgerek yok\b|\b(?:lazim|gerek(?:li|iyor)?) m[iu]\b/;
+/** Gereken, kalan ya da ileride olacak ciroyu soruyor; bugüne kadarki ciro yanıt değildir. */
+export function asksFutureRevenue(normalized: string): boolean {
+  const n = revenueText(normalized).replace(ASKING, '');
+  return NOT_YET.test(n) || (NEED.test(n) && NEED_AMOUNT.test(n));
+}
+
 /** Metin yalnız bir dönemin (ve şubenin) cirosunu soruyorsa aracı; başka bir şey de soruyorsa `null`. */
 function revenueKey(normalized: string): string | null {
   const { all, not } = BY_KEY.get(REVENUE)!;
   const n = revenueText(normalized);
-  if (!all[0].test(n) || not!.test(normalized) || EXCLUDING.test(n)) return null;
+  if (!all[0].test(n) || not!.test(normalized) || EXCLUDING.test(n) || asksFutureRevenue(normalized)) return null;
   const spec = reportPeriodOf(REVENUE, normalized);
   if (!spec) return null;
   if (RANKED.test(n) && !(new RegExp(`(?<!; )\\b${UNIT}`).test(n) && parsePeriod(n)?.spec)) return null;
@@ -373,5 +386,5 @@ export function asksOpenDebt(normalized: string): boolean {
 }
 
 const TOMORROW_WORDS = only('yarin\\w*|kim(?:ler\\w*|in|e)?|calis\\w*|vardiya\\w*|ekip\\w*|kisi\\w*|is(?:te|e|i)|gelecek|gelen|plan\\w*|program\\w*|mesai\\w*|saat\\w*|sabah\\w*|aksam\\w*|gun\\w*', STAFF);
-/** "Yarın hava nasıl", "yarınki ciro" vardiya sorusu değildir. */
-export const asksTomorrow = (normalized: string) => normalized.split(' ').every((w) => PLAIN.test(w) || TOMORROW_WORDS.test(w));
+/** "Yarın hava nasıl", "yarınki ciro" vardiya sorusu değildir. Metin şube adları çıkarılmış gelir; yerlerinde ";" kalır. */
+export const asksTomorrow = (normalized: string) => (normalized.match(/[a-z0-9]+/g) ?? []).every((w) => PLAIN.test(w) || TOMORROW_WORDS.test(w));
