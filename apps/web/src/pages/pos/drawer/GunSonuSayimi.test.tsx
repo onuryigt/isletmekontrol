@@ -284,6 +284,57 @@ describe('Gün sonu sayımı', () => {
     expect(post.mock.calls[0][1]).toMatchObject({ denominations: [{ value: 50000, count: 42949 }, { value: 50, count: 0 }] });
   });
 
+  it('listeden kalkan küpürün adedi geri gelince canlanmaz ve tuş takımı görünen küpüre yazar', async () => {
+    const { get, post, next } = await show();
+    key('3');
+    next({ denominations: [50] });
+    await refresh(get);
+    expect(screen.queryByLabelText('₺500,00 × adet')).toBeNull();
+    key('7');
+    expect(field('₺0,50 × adet')).toHaveValue('7');
+    next({ denominations: [50000, 50] });
+    await refresh(get);
+    expect(field('₺500,00 × adet')).toHaveValue('');
+    fireEvent.click(save());
+    await screen.findByText(/Toplam fark/);
+    expect(post.mock.calls[0][1]).toMatchObject({ denominations: [{ value: 50000, count: 0 }, { value: 50, count: 7 }] });
+  });
+
+  it('kasa oturumu değişince yarım kalan kasa hareketi ve gider yeni oturuma yazılmaz', async () => {
+    const { get, post, next } = await show('cash');
+    fireEvent.click(screen.getByText('Para çıkışı'));
+    type('Tutar (₺)', '75');
+    type('Neden', 'Eski neden');
+    fireEvent.click(screen.getByRole('tab', { name: 'Giderler' }));
+    type('Gider tutarı (₺)', '30');
+    type(/^Açıklama/, 'Buz');
+    next({ session: { ...state.session!, id: 's2' } });
+    await refresh(get);
+    expect(await screen.findByText(/Kasa oturumu değişti/)).toBeVisible();
+    expect(field('Tutar (₺)')).toHaveValue('');
+    expect(field('Neden')).toHaveValue('');
+    fireEvent.click(screen.getByRole('tab', { name: 'Giderler' }));
+    expect(field('Gider tutarı (₺)')).toHaveValue('');
+    expect(field(/^Açıklama/)).toHaveValue('');
+    // İşlem türü de başa döner: yeni tutar kasadan çıkış diye yazılmaz.
+    fireEvent.click(screen.getByRole('tab', { name: 'Kasa' }));
+    type('Tutar (₺)', '10');
+    type('Neden', 'Bozuk para');
+    fireEvent.click(screen.getByText('Kaydet'));
+    await waitFor(() => expect(post).toHaveBeenCalledExactlyOnceWith('/drawers/d/movements', { kind: 'IN', reason: 'Bozuk para', amount: 1000 }));
+  });
+
+  it('sekme değişince "bilerek kapat" yeniden sorulur, sayım durur', async () => {
+    await show('close', { control: { ...control, offline } });
+    type('₺500,00 × adet', '3');
+    fireEvent.click(screen.getByLabelText('Bekleyemiyorum, bilerek kapat'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Giderler' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Gün sonu' }));
+    expect(screen.getByLabelText('Bekleyemiyorum, bilerek kapat')).not.toBeChecked();
+    expect(save()).toBeDisabled();
+    expect(field('₺500,00 × adet')).toHaveValue('3');
+  });
+
   it('dil değişince yazılan sayım korunur ve sayım alanları seçilen dilde görünür', async () => {
     await show();
     type('₺500,00 × adet', '3');
