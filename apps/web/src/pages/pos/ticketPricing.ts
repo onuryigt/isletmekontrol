@@ -1,4 +1,5 @@
-import type { LineDiscount, Ticket, TicketLine } from '../../lib/pos';
+import { evaluateAutomatic, type PriceRules } from './automaticPricing';
+import type { LineDiscount, SaleItem, Ticket, TicketLine } from '../../lib/pos';
 import { priceTicket, type Pricing } from '../../lib/posPricing/pricing';
 
 type Row = Pick<TicketLine, 'id' | 'quantity' | 'taxRateBp' | 'total' | 'discount' | 'treat' | 'promo'>
@@ -35,12 +36,12 @@ export function rowNet(p: Pricing, id: string, promo = 0) {
 }
 
 // Eski bir kopyada yalnız sonuç varsa dağıtımı tahmin etmeyelim.
-export function missingRules(t: Ticket) {
+export function missingRules(t: Ticket, refreshed = false) {
   const lineDiscount = t.lines.reduce((sum, l) => sum + (l.discount?.amount ?? 0), 0);
   const unknownLimit = (d: LineDiscount | null | undefined) => d?.type === 'PERCENT' && d.maxAmount === undefined;
   // Yüzde tavanını ve dinamik kupon koşullarını eski adisyondan tahmin edemeyiz.
   return !!t.localPriceIssue || unknownLimit(t.discount) || t.lines.some(l => unknownLimit(l.discount)) ||
-    (t.promoTotal ?? 0) > 0 || !!t.selectedPromotionIds?.length || t.lines.some(l => !!l.promo) ||
+    (!refreshed && ((t.promoTotal ?? 0) > 0 || t.lines.some(l => !!l.promo))) || !!t.selectedPromotionIds?.length ||
     ((t.discountTotal ?? 0) > lineDiscount && !t.discount) ||
     ((t.serviceChargeTotal ?? 0) > 0 && !t.serviceCharge) ||
     t.lines.some(l => !l.treat && !l.discount && !l.promo && l.netTotal != null && l.netTotal !== (l.displayTotal ?? l.total)) ||
@@ -52,10 +53,16 @@ export function changesPrice(cmd: { type: string; quantity?: unknown; options?: 
     || (cmd.type === 'UPDATE_LINE' && (cmd.quantity != null || !!cmd.options || !!cmd.components));
 }
 
-export function reprice<T extends TicketLine>(lines: T[], base: Ticket) {
-  const p = priceRows(lines, base, ticketPromo(base));
+export function reprice<T extends TicketLine>(lines: T[], base: Ticket, items: ReadonlyMap<string, SaleItem>, rules?: PriceRules | null) {
+  const { valid, result } = evaluateAutomatic(base, lines, items, rules);
+  if (result) lines = lines.map(l => {
+    const promo = result.lines.get(l.id);
+    return { ...l, promo: promo ? { amount: promo.amount, name: promo.name } : null };
+  });
+  const p = priceRows(lines, base, result?.ticket.amount ?? ticketPromo(base));
   return {
-    ...(missingRules(base) ? { localPriceIssue: base.localPriceIssue ?? 'INCOMPLETE' as const } : {}),
+    ...(result ? { promotions: result.notes } : {}),
+    ...(!valid || missingRules(base, !!result) ? { localPriceIssue: base.localPriceIssue ?? 'INCOMPLETE' as const } : {}),
     lines: lines.map(l => {
       const row = p.tops.get(l.id)!;
       return {

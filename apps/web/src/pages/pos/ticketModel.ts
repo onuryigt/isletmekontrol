@@ -1,3 +1,4 @@
+import type { PriceRules } from './automaticPricing';
 /**
  * Adisyonun iyimser görünümü: sunucu yanıtı gelene kadar bekleyen komutlar
  * ekranda uygulanmış gösterilir. Sunucu yanıtı her zaman esastır; bu yalnızca
@@ -24,6 +25,7 @@ import { changesPrice, reprice } from './ticketPricing';
 export { vatOf } from '../../lib/posPricing/money';
 
 export interface PendingOp {
+  createdAt?: string;
   opId: string;
   cmd: TicketCommand;
   /** POS-10a: kalıcı kuyrukta bekliyor (gönderilmiyor; kalem düzenlenebilir, "Kuyrukta" rozeti). */
@@ -166,6 +168,7 @@ export function applyOptimistic(
   pending: PendingOp[],
   items: ReadonlyMap<string, SaleItem>,
   groups: ReadonlyMap<string, SaleOptionGroup> = NO_GROUPS,
+  pricing?: PriceRules | null,
 ): TicketView | null {
   if (!ticket && !pending.some((p) => p.cmd.type === 'ADD_ITEM' && p.cmd.menuItemId)) return ticket;
   let lines: ViewLine[] = [...(ticket?.lines ?? [])];
@@ -173,10 +176,11 @@ export function applyOptimistic(
   let unknown = false;
   let base = ticket ?? EMPTY;
   const missing = new Set(base.hubUnpricedLines);
-  for (const { opId, cmd, queued } of pending) {
+  for (const { opId, cmd, queued, createdAt } of pending) {
     const mark: Pick<ViewLine, 'pending' | 'queued'> = queued ? { queued: true } : { pending: true };
-    if (cmd.type === 'SET_INFO' && cmd.guestCount !== undefined) {
-      base = { ...base, guestCount: cmd.guestCount };
+    if (cmd.type === 'SET_INFO') {
+      base = { ...base, ...(cmd.guestCount !== undefined ? { guestCount: cmd.guestCount } : {}),
+        ...(cmd.customerName !== undefined ? { customerName: cmd.customerName } : {}) };
       touched = true;
     } else if (cmd.type === 'ADD_ITEM' && cmd.menuItemId && cmd.units?.length) {
       // POS-2b: adet boyunca dağıtılan ekleme; aynı seçimli adetler tek kalem.
@@ -185,7 +189,7 @@ export function applyOptimistic(
       mergeUnits(cmd.units).forEach(({ unit, quantity }, k) => {
         const p = configuredLine(item, unit, groups, quantity);
         missing.delete(`tmp-${opId}-${k}`);
-        lines.push(pendingLine(item, `tmp-${opId}-${k}`, p, quantity, unit.note, mark));
+        lines.push({ ...pendingLine(item, `tmp-${opId}-${k}`, p, quantity, unit.note, mark), createdAt });
       });
       touched = true;
     } else if (cmd.type === 'ADD_ITEM' && cmd.menuItemId) {
@@ -208,7 +212,7 @@ export function applyOptimistic(
       } else {
         const price = cmd.unitPrice ?? item.price;
         const p = configured ? configuredLine(item, cmd, groups, qty) : { name: item.name, unitPrice: price, unit: price, children: [] };
-        lines.push(pendingLine(item, `tmp-${opId}`, p, qty, cmd.note, mark));
+        lines.push({ ...pendingLine(item, `tmp-${opId}`, p, qty, cmd.note, mark), createdAt });
       }
       touched = true;
     } else if (cmd.type === 'UPDATE_LINE') {
@@ -255,7 +259,7 @@ export function applyOptimistic(
   }
   if (!touched && !pays.length) return base;
   // Not değişikliği sunucunun net tutarını ve dağıtımını aynen korur.
-  const totals = touched && pending.some(p => changesPrice(p.cmd)) ? reprice(lines, base) : null;
+  const totals = touched && pending.some(p => changesPrice(p.cmd)) ? reprice(lines, base, items, pricing) : null;
   // Sunucunun `remaining`'i eski toplamdandır: kuyruktaki ürünlerle kalan yeniden hesaplanır (ödeme tutarı bundan).
   const next: TicketView = totals ? { ...base, ...totals, ...(typeof base.remaining === 'number' ? { remaining: Math.max(0, totals.total - (base.paidTotal ?? 0) - (base.pendingTotal ?? 0)) } : {}) } : touched ? { ...base, lines } : base;
   return pays.length ? applyQueuedPayments(next, pays) : next;

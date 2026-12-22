@@ -15,7 +15,7 @@ import { printLocally } from './offline/localPrint';
 import { fromHubTicket } from './offline/hub/adapt';
 import { relayablePay } from './offline/hub/protocol';
 import { fmtMoney } from '../../lib/format';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { ApiError } from '../../api/client';
 import type { SaleItem, SaleOptionGroup, Ticket, TicketCommand } from '../../lib/pos';
@@ -75,6 +75,7 @@ export function useTicket(
 ): UseTicket {
   const off = useOffline();
   const rt = off.rt;
+  const pricing = useSyncExternalStore(rt.onPricing, () => rt.pricing);
   const [ticketId, setTicketIdState] = useState<string | null>(initial?.id ?? null);
   const [server, setServer] = useState<LocalTicket | null>(initial);
   const [direct, setDirect] = useState<PendingOp[]>([]);
@@ -200,7 +201,7 @@ export function useTicket(
   );
 
   const opsOf = useCallback(
-    (entries: OutboxEntry[]): PendingOp[] => entries.filter((e) => e.kind === 'COMMAND' && e.cmd).map((e) => ({ opId: e.opId, cmd: e.cmd!, queued: !inFlight(e), outbox: true, ...(e.cmd!.type === 'PAY' ? { closes: !!e.closes } : {}) })),
+    (entries: OutboxEntry[]): PendingOp[] => entries.filter((e) => e.kind === 'COMMAND' && e.cmd).map((e) => ({ opId: e.opId, cmd: e.cmd!, createdAt: e.createdAt, queued: !inFlight(e), outbox: true, ...(e.cmd!.type === 'PAY' ? { closes: !!e.closes } : {}) })),
     [inFlight],
   );
 
@@ -208,7 +209,7 @@ export function useTicket(
   const optimisticNow = useCallback((): Ticket => {
     const id = idRef.current;
     const entries = id ? rt.outbox.forTicket(id) : [];
-    const v = applyOptimistic(baseOf(entries), opsOf(entries), itemsRef.current, groupsRef.current);
+    const v = applyOptimistic(baseOf(entries), opsOf(entries), itemsRef.current, groupsRef.current, rt.pricing);
     return (v ?? baseOf(entries)) as Ticket;
   }, [rt, baseOf, opsOf]);
 
@@ -282,6 +283,7 @@ export function useTicket(
       const tid = rt.engine.ticketAlias(tid0);
       const before = optimisticNow();
       // Para alınmadan, ayırmadan, fiş basılmadan ve kuyruğa yazılmadan önce son denetim.
+      if (before.needsGuestCount) throw new ApiError(409, 'Servis bedeli için kişi sayısını girin.', 'POS_GUEST_COUNT_REQUIRED');
       if (before.localPriceIssue) {
         throw new ApiError(409, 'Net tutar doğrulanamadı. Ana kasadan kontrol etmeden ödeme almayın.', 'POS_HUB_PRICE_UNKNOWN');
       }
@@ -468,9 +470,9 @@ export function useTicket(
     if (server && !server.localOnly) return server;
     const open = ticketEntries.find((e) => e.kind === 'OPEN');
     return open ? rt.localTicket(open) : server;
-  }, [server, ticketEntries, rt]);
+  }, [server, ticketEntries, rt, pricing]);
   const pendingOps = useMemo(() => [...opsOf(ticketEntries), ...direct], [ticketEntries, direct, opsOf]);
-  const view = useMemo(() => applyOptimistic(base, pendingOps, items, groups), [base, pendingOps, items, groups]);
+  const view = useMemo(() => applyOptimistic(base, pendingOps, items, groups, pricing), [base, pendingOps, items, groups, pricing]);
   const busy = direct.length > 0 || ticketEntries.some(inFlight);
   const queued = ticketEntries.filter((e) => !inFlight(e)).length;
   // D1-15: bu adisyonun gönderilmeyi bekleyen bütün komutları (kalıcı kuyruk + sunucuya giden).

@@ -1,3 +1,4 @@
+import { evaluateAutomatic, type PriceRules } from '../../automaticPricing';
 /**
  * Yerel merkez: `HubTicket` ↔ ekran adisyonu dönüşümünün TEK yeri.
  *
@@ -29,6 +30,7 @@ export const pendingLineId = (opId: string) => `tmp-${opId}`;
  */
 /** Ana kasanın kendi menü paketi (başka cihazın eklediği kalemi tamamlamak için). */
 export interface HubMenu {
+  pricing?: PriceRules | null;
   items: ReadonlyMap<string, SaleItem>;
   groups: ReadonlyMap<string, SaleOptionGroup>;
 }
@@ -90,6 +92,7 @@ function rowTerms(l: HubLine) {
 }
 
 export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxEntry[], itemName: (id: string) => string | undefined, menu?: HubMenu): HubTicketView {
+  const addedAt = new Map(base.lines.map(l => [l.id, l.createdAt]));
   let lines: HubLine[] = base.lines.map((l) => ({
     ...(l.discount ? { discount: shareDiscount(l.discount) } : {}),
     ...(l.treat ? { treat: true as const } : {}),
@@ -111,7 +114,9 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     if (c.type === 'SET_INFO' && c.guestCount !== undefined) {
       base = { ...base, guestCount: c.guestCount as number | null };
     } else if (c.type === 'ADD_ITEM') {
-      lines = [...lines, ...addedLines(e, c as AddItem, itemName, menu)];
+      const added = addedLines(e, c as AddItem, itemName, menu);
+      for (const l of added) addedAt.set(l.id, e.createdAt);
+      lines = [...lines, ...added];
     } else if (c.type === 'SET_QUANTITY' && 'lineId' in c) {
       lines = c.quantity <= 0 ? lines.filter((l) => l.id !== c.lineId) : lines.map((l) => (l.id === c.lineId ? scaled(l, c.quantity) : l));
     } else if (c.type === 'UPDATE_LINE' && 'lineId' in c) {
@@ -135,15 +140,20 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
       if (e.closes) open = false;
     }
   }
-  const p = priceRows(lines.map(l => ({
-    id: l.id, quantity: l.quantity, total: l.total ?? 0, taxRateBp: l.taxRateBp ?? 0, ...rowTerms(l),
-  })), base, ticketPromo(base));
   const changed = entries.some(e => e.cmd && changesPrice(e.cmd));
   const priced = lines.every(l => !l.incomplete && l.total != null);
+  const auto = changed && menu ? evaluateAutomatic(base,
+    lines.map(l => ({ ...l, createdAt: addedAt.get(l.id) })), menu.items, menu.pricing) : null;
+  const result = auto?.result;
+  if (result) for (const l of lines) l.promo = result.lines.get(l.id)?.amount;
+  const p = priceRows(lines.map(l => ({
+    id: l.id, quantity: l.quantity, total: l.total ?? 0, taxRateBp: l.taxRateBp ?? 0, ...rowTerms(l),
+  })), base, result?.ticket.amount ?? ticketPromo(base));
   const requiresRules = !!(base.discount || base.discountTotal || base.treatTotal || base.serviceCharge
     || base.serviceChargeTotal || base.promoTotal || base.selectedPromotionIds?.length
     || base.lines.some(l => l.treat || l.discount || l.promo || l.netTotal != null && l.netTotal !== (l.displayTotal ?? l.total)));
-  const unverified = (changed && missingRules(base)) || (!priced && requiresRules);
+  const unverified = (changed && (auto?.valid === false || missingRules(base, !!result))) ||
+    p.guestCountMissing || (!priced && (requiresRules || !!menu?.pricing?.autoPromotions?.items.length));
   // Ödeme ve not, son doğrulanmış adisyon tutarını değiştirmez.
   const total = !changed && Number.isSafeInteger(base.total) ? base.total : p.total;
   const taxTotal = !changed && Number.isSafeInteger(base.taxTotal) ? base.taxTotal : p.taxTotal;

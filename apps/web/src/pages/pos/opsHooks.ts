@@ -70,5 +70,9 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
     });
   }, [enabled, refresh, live]);
 
+  useEffect(() => {
+    if (enabled && !loading) rt?.notePricing(error ? null : ops);
+  }, [enabled, loading, rt, error, ops]);
+
   return { ops, supported, loading, error, refresh };
 }
