@@ -86,7 +86,8 @@ describe('iki kasa, aynı adisyon: kesintide nakit', () => {
     expect(await ayir(s, id, IKINCI, 6000, 6000)).toMatchObject({ result: 'accepted' });
     expect(await kesinKayit(s, id, IKINCI, 6000, 6000)).toMatchObject({ result: 'accepted' });
     expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, 6000]]);
-    expect(s.kabuk.isler).toEqual([]);
+    // İkinci kasa yalnız çekmeceyi açtığını bildirdi: müşteri fişini ana kasa basar, çekmeceyi yeniden açmaz.
+    await waitFor(() => expect(s.kabuk.isler.map((j) => j.kind)).toEqual(['RECEIPT']), UZUN);
   });
 
   it('ana kasanın yazıcısı basamazsa alınan para kaybolmaz ve öbür kasa kalanı hemen alır', async () => {

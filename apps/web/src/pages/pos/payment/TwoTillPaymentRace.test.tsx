@@ -54,7 +54,8 @@ describe('öbür kasa ödeme alırken ana kasa', () => {
     expect(await kesinKayit(s, id, IKINCI, 6000, 6000)).toMatchObject({ result: 'accepted' });
     await bekle(300);
     expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, 6000]]);
-    expect(s.kabuk.isler).toEqual([]);
+    // İkinci kasa yalnız çekmeceyi açtığını bildirdi: müşteri fişini ana kasa basar, çekmeceyi yeniden açmaz.
+    expect(s.kabuk.isler.map((j) => j.kind)).toEqual(['RECEIPT']);
   });
 
   it('öbür kasa bitirmezse uyarı süreyle kalkar: ana kasa sonra uyarısız alır', async () => {
