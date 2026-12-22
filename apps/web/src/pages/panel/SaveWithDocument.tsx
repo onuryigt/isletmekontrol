@@ -7,11 +7,14 @@ import { ErrorAlert } from '../../components/common';
 import { t } from '../../i18n';
 import { useSession } from '../../lib/session';
 import { duringTransfer, reportMissingDocument } from './DocumentNotices';
-import { confirmedFinancialRecord, useFinancialRecord } from './useFinancialRecord';
+import { confirmedFinancialRecord, type FinancialRetry, useFinancialRecord } from './useFinancialRecord';
 
 type Body = Record<string, unknown>;
 type Options<T> = {
   create?: boolean;
+  resume?: FinancialRetry;
+  beforeCreate?(retry: FinancialRetry, body: Body): void;
+  onRejected?(): void;
   write(api: Api, body: Body, init?: RequestInitExtra): Promise<T>;
   path(id: string): string;
   documentLink?(id: string): string;
@@ -85,6 +88,9 @@ export function useSaveWithDocument<T extends { id: string }>(options: Options<T
   // da dosya gider. Ekrana özgü kapanış ise yalnız açık formda çalışır.
   const record = useFinancialRecord({
     create: !!options.create,
+    resume: options.resume,
+    beforeCreate: options.beforeCreate,
+    onRejected: options.onRejected,
     invalidate: options.invalidate,
     handlesRefresh: true,
     onClose: options.onClose,
