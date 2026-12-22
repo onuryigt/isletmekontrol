@@ -146,7 +146,7 @@ export function OrdersPanel({ api, download }: { api: Client; download?: (from: 
       </section>
     </>}
     {(b.branch.assign || !!b.closing?.cashFromCouriers) && <div className="card">Kurye nakit devri<p className="amount">{fmtMoney(b.closing?.cashFromCouriers ?? 0)}</p><small>Bugünkü ve açık kurye vardiyalarını kapsar.</small></div>}
-    {b.couriers.length > 0 && <h2>Kurye teslim süreleri</h2>}{b.couriers.map(c => <p key={c.id}>{c.name} · {c.averageMinutes ?? '—'} dk · {c.daily} paket · {fmtMoney(c.cash)} {c.closedAt ? 'devredildi' : 'kuryede'}</p>)}
+    {b.couriers.length > 0 && <h2>Kurye teslim süreleri</h2>}{b.couriers.map(c => <p key={c.id}>{c.name} · {c.averageMinutes ?? '—'} dk · {c.daily} paket{c.cash != null && <> · {fmtMoney(c.cash)} {c.closedAt ? 'devredildi' : 'kuryede'}</>}</p>)}
   </>;
 }
 const moods: Record<string, string> = { GOOD: '🙂 İyi', OK: '😐 Orta', BAD: '🙁 Kötü' };

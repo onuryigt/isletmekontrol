@@ -124,6 +124,27 @@ describe('Paket panosu', () => {
     fireEvent.click(screen.getByText('Yeniden dene'));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
+  it.each([[null, ''], [0, ' · ₺0,00 nakit'], [12345, ' · ₺123,45 nakit']] as const)(
+    'kurye hesabında gizli nakdi gerçek sıfırdan ayırır (%s)', async (cash, suffix) => {
+      const { api } = setup(undefined, {
+        ...board, couriers: [{ id: 'v', membershipId: 'other', cash, active: 1, daily: 3 }],
+        staff: [{ membershipId: 'other', name: 'Kurye B' }],
+      });
+      render(<DeliveryScreen {...props} api={api} />);
+      fireEvent.click(await screen.findByText('Kurye hesabı'));
+      expect(screen.getByText(/1 aktif · bugün 3 paket/).textContent).toBe('1 aktif · bugün 3 paket' + suffix);
+    });
+
+  it.each([[null, ''], [0, ' · ₺0,00'], [12345, ' · ₺123,45']] as const)(
+    'müşteri kartında gizli tutarı sıfır göstermez ve tekrarı korur (%s)', async (total, suffix) => {
+      const customer = { id: '1', phone: '905000000000', name: 'Örnek', kind: 'Bireysel', addresses: [], last: { ticket: { total } } };
+      const repeat = vi.fn();
+      render(<AddressBook api={{ post: vi.fn().mockResolvedValue([customer]), get: vi.fn() }} onRepeat={repeat} phone={customer.phone} />);
+      expect((await screen.findByText(/^Son sipariş/)).textContent).toBe('Son sipariş' + suffix);
+      fireEvent.click(screen.getByText('Aynısını tekrarla'));
+      expect(repeat).toHaveBeenCalledWith(customer);
+    });
+
   it('kurye kendi vardiyasını ve atanmış siparişi görür', async () => {
     const { api } = setup(undefined, {
       ...board, couriers: [{ id: 'v', membershipId: 'm', cash: 0, active: 1, daily: 1 }], staff: [{ membershipId: 'm', name: 'Kurye A' }],
@@ -192,6 +213,17 @@ describe('Paket panosu', () => {
       expect(screen.getByText('Kanal raporunu CSV indir')).toBeDisabled();
       expect(screen.queryByText(/Kanal performansı/)).not.toBeInTheDocument();
     }
+  });
+  it('kurye raporunda tutar yoksa devri yazmaz, gerçek sıfırı gösterir', async () => {
+    const { api } = setup(undefined, {
+      ...board, couriers: [
+        { id: '1', name: 'Kurye A', daily: 3, cash: null },
+        { id: '2', name: 'Kurye B', daily: 4, cash: 0 },
+      ],
+    });
+    render(<OrdersPanel api={api.delivery} />);
+    expect((await screen.findByText(/^Kurye A/)).textContent).toBe('Kurye A · — dk · 3 paket');
+    expect(screen.getByText(/^Kurye B/).textContent).toBe('Kurye B · — dk · 4 paket · ₺0,00 kuryede');
   });
   it('panelde nakit devri ve eksik maliyetli kanal', async () => {
     const { api } = setup(undefined, {

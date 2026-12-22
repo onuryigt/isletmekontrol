@@ -244,7 +244,7 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
         {b.staff.filter(m => !courier || m.membershipId === membershipId).map(m => {
           const c = b.couriers.find(c => c.membershipId === m.membershipId && !c.closedAt);
           return <div key={m.membershipId} className="row spread"><strong>{m.name}</strong>
-            {c && <span>{c.active} aktif · bugün {c.daily} paket · {fmtMoney(c.cash)} nakit</span>}
+            {c && <span>{c.active} aktif · bugün {c.daily} paket{c.cash != null && <> · {fmtMoney(c.cash)} nakit</>}</span>}
             {(b.canManage || m.membershipId === membershipId) && <button disabled={!!c?.active} onClick={() => send('/shift/' + (c ? 'close' : 'open'), { membershipId: m.membershipId })}>{c ? 'Nakdi devret ve kapat' : 'Vardiya aç'}</button>}
           </div>;
         })}
