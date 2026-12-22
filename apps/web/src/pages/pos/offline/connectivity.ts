@@ -238,7 +238,8 @@ export class Connectivity {
     const next: ConnSnapshot = { ...inputs, state, reason, since: prev.state === state ? prev.since : now, lastOnlineAt: this.lastSuccessAt ?? prev.lastOnlineAt };
     const changed = next.internet !== prev.internet || next.cloud !== prev.cloud || next.state !== prev.state || next.reason !== prev.reason || next.testMode !== prev.testMode || next.live !== prev.live || next.browserOnline !== prev.browserOnline;
     // Kimlik yalnız değişince yenilenir (React useSyncExternalStore).
-    if (!changed) return;
+    // İlk gerçek yanıt, açılışta bekleyen kuyruğu serbest bırakır.
+    if (!changed && !(prev.lastOnlineAt === null && next.lastOnlineAt !== null)) return;
     this.snap = next;
     for (const fn of [...this.listeners]) fn(next);
   }

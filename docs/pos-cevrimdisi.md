@@ -516,7 +516,7 @@ Sunucuya ulaşılamadığında fişi sunucu bastıramaz. Windows kasa uygulamas�
 - `localPrinted` yalnız kuyruktan gelen (`offline: true`) ve bir kasadan yapılan işlemde dikkate alınır.
 - Mutfak işaretindeki adet, sunucunun o yazıcıya göndereceği toplam adetle aynı değilse işaret yok sayılır ve fiş basılır. Yanlış taraf çift fiştir, eksik fiş değil.
 - Kasa aynı işi iki kez basmaz (`basildi.txt`, `baslandi.txt`). Yazıcıya ulaşıp ulaşmadığı bilinmeyen iş yeniden gönderilmez ve "basılmadı" sayılır; o fiş bağlantı gelince sunucudan çıkar.
-- 60 saniyeden eski iş basılmaz. Kasa işi 8 saniyede almazsa sayfa işi geri çeker.
+- Sayfanın oluşturmasından sonra 45 saniye içinde yazıcıya gönderilemeyen iş basılmaz, `TIMEOUT` yazılır; yanıt vermeyen ağ yazıcısını arama da aynı anda kesilir (`OFFLINE`). Sayfa kasanın aldığı işin sonucunu 60 saniye bekler; iki ret de ondan önce ulaşır. Kasa işi 8 saniyede almazsa sayfa işi geri çeker.
 - Yazıcı ayrıntısı işin içindedir: kasa internetsiz açılmış olsa da basar.
 
 **Sınırlar**
@@ -564,7 +564,9 @@ cihazlara yayınlar. İnternet gelince kendi kuyruğunu bugünkü eşitleyiciyle
   konuşur: terminal anahtarını `ik.pos.terminal`'dan 5 sn'de bir, yazdırma
   işini `ik.pos.lp.q`'dan saniyede bir `ExecuteScriptAsync` ile okur, sonucu
   `ik.pos.lp.r`'ye yazar. Sayfadan mesaj (`WebMessage`) kabul etmez. Merkez
-  kanalı da bu kalıba uyar.
+  kanalı da bu kalıba uyar. Bu tur yazıcıyı beklemez: fişler arka planda sırayla
+  basılırken (`LocalPrints.cs`) kalp atışı ve merkez kanalı saniyede bir sürer;
+  o sırada gelen yeni yazdırma işi sayfanın kuyruğunda bekler.
 - Kasa uygulaması `asInvoker` çalışır (`app.manifest`); yönetici yalnız ilk
   kurulumda `Setup.cs` ile `HKLM\SOFTWARE\IsletmeKontrol\Kasa\Origin` yazar.
   Derleme `dotnet` üstünde Roslyn ile .NET Framework 4.8 başvurularına yapılır

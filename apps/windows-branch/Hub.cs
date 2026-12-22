@@ -936,12 +936,14 @@ internal sealed class HubServer : IDisposable
                             var left = ReadTimeoutMs - (int)watch.ElapsedMilliseconds;
                             try { deadline.CancelAfter(Math.Max(1, left)); } catch (ObjectDisposedException) { }
                         }).ConfigureAwait(false);
-                    } catch (HubWireException e) {
-                        reply = Error(e.Status, e.Code, e.Message, null);
                     } catch (Exception) when (timedOut) {
+                        // First: closing the socket may end the read as "request cut short" as well.
                         Bump("timeout");
                         return;
+                    } catch (HubWireException e) {
+                        reply = Error(e.Status, e.Code, e.Message, null);
                     }
+                    if (request == null && reply == null && timedOut) Bump("timeout");
                 }
             }
             if (request == null && reply == null) return;

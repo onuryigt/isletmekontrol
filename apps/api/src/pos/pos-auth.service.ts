@@ -21,7 +21,9 @@ import { PrismaService } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
 import { loadModuleState } from '../modules/module-state';
 import { requirePosBranch } from './branch-availability';
-import { issuedAt, pinVersion, sessionRevoked, verifyStaffSession } from './pin';
+import { PosEventsService } from './events.service';
+import { issuedAt, pinVersion, sessionRevoked, type StaffSessionClaims, verifyStaffSession } from './pin';
+import { releaseSessionLocks } from './session-locks';
 import { tmsg } from '../i18n/msg';
 
 export const TERMINAL_TOKEN_PREFIX = 'ipt_';
@@ -49,6 +51,8 @@ export interface StaffCtx extends TerminalCtx {
   userId: string;
   staffName: string;
   access: Access;
+  /** İsteği yapan personel oturumunun kaydı; panel ve yerel merkez aktarımında yoktur. */
+  sessionDigest?: string;
 }
 
 function bearer(header: unknown): string | null {
@@ -59,7 +63,7 @@ function bearer(header: unknown): string | null {
 
 const notPaired = (message = 'Bu cihaz satış terminali olarak eşlenmemiş.') =>
   new UnauthorizedException({ statusCode: 401, code: 'POS_TERMINAL_NOT_PAIRED', message });
-const noSession = (message = 'Personel girişi gerekli. PIN ile giriş yapın.') =>
+export const noSession = (message = 'Personel girişi gerekli. PIN ile giriş yapın.') =>
   new UnauthorizedException({ statusCode: 401, code: 'POS_SESSION_REQUIRED', message });
 
 @Injectable()
@@ -67,6 +71,7 @@ export class PosAuthService {
   constructor(
     private readonly db: PrismaService,
     private readonly accessService: AccessService,
+    private readonly events: PosEventsService,
   ) {}
 
   /** Cihaz anahtarı → terminal; hesap, modül ve şube durumu denetlenir. */
@@ -128,10 +133,22 @@ export class PosAuthService {
     });
   }
 
+  /** Oturum düşünce (401) ekranın gönderdiği çıkış. Masa kilidi `endSession` ile aynı kuralla bırakılır. */
   async logout(authorization: unknown, session: string | undefined) {
-    const { accountId, terminalId } = await this.resolveTerminal(authorization, {}, true);
+    const now = Date.now();
+    const { accountId, terminalId } = await this.resolveTerminal(authorization, { now }, true);
     await this.db.run({ accountId }, tx => tx.posAccessGrant.deleteMany({ where: { terminalId, kind: 'SESSION', digest: sha256(session ?? '') } }));
+    const claims = verifyStaffSession(session, now, { allowExpired: true });
+    if (claims && claims.t === terminalId && claims.a === accountId) await this.releaseLocks(claims, now);
     return { ok: true };
+  }
+
+  /** Biten oturumun masa kilitlerini bırakır; öbür ekranlara işlem tamamlanınca haber verir. */
+  private async releaseLocks(claims: StaffSessionClaims, now: number) {
+    const released = await this.db.run({ accountId: claims.a }, (tx) =>
+      releaseSessionLocks(tx, { accountId: claims.a, terminalId: claims.t, membershipId: claims.m, issuedAt: issuedAt(claims) }, now),
+    );
+    for (const t of released) this.events.publish(t.branchId, { type: 'ticket', ticketId: t.id, tableId: t.tableId, version: t.version });
   }
 
   /**
@@ -140,21 +157,32 @@ export class PosAuthService {
    * terminale yazılır; o an ve öncesinde bu terminalde verilmiş jetonlar
    * geçersiz olur, sonra giriş yapanınki etkilenmez. Süresi dolmuş ya da
    * zaten geçersiz jeton sessizce kabul edilir (istek tekrar edilebilir).
+   *
+   * Personelin bu terminaldeki masa kilitleri de bırakılır (session-locks.ts).
+   * Ayrı işlemdir: adisyonu tutan uzun bir işlem oturumun bitmesini
+   * geciktirmez. Yarıda kalırsa isteğin tekrarı bırakır.
    */
   async endSession(authorization: unknown, session: unknown, now = Date.now()): Promise<{ ok: true; ended: boolean }> {
     const term = await this.resolveTerminal(authorization, { now }, true);
     const claims = verifyStaffSession(session, now, { allowExpired: true });
     if (!claims || claims.t !== term.terminalId || claims.a !== term.accountId) return { ok: true, ended: false };
+    const ended = await this.revokeSession(term, claims, String(session));
+    await this.releaseLocks(claims, now);
+    return { ok: true, ended };
+  }
+
+  /** Oturumu geçersiz kılar; zaten bitmişse `false`. */
+  private async revokeSession(term: TerminalCtx, claims: StaffSessionClaims, session: string): Promise<boolean> {
     const at = issuedAt(claims);
-    if (term.sessionsValidAfter && term.sessionsValidAfter.getTime() >= at) return { ok: true, ended: false };
+    // Terminal eşiği daha önce yükselmiş olsa da kayıt silinir: yoldaki istek kira almasın (session-locks.ts).
     const result = await this.db.run({ accountId: term.accountId }, async (tx) => {
-      await tx.posAccessGrant.deleteMany({ where: { accountId: term.accountId, terminalId: term.terminalId, membershipId: claims.m, kind: 'SESSION', digest: sha256(String(session)) } });
+      await tx.posAccessGrant.deleteMany({ where: { accountId: term.accountId, terminalId: term.terminalId, membershipId: claims.m, kind: 'SESSION', digest: sha256(session) } });
       return tx.posTerminal.updateMany({
         where: { id: term.terminalId, OR: [{ staffSessionsValidAfter: null }, { staffSessionsValidAfter: { lt: new Date(at) } }] },
         data: { staffSessionsValidAfter: new Date(at) },
       });
     });
-    return { ok: true, ended: result.count === 1 };
+    return result.count === 1;
   }
 
   /** Terminal + personel oturumu. */
@@ -179,6 +207,6 @@ export class PosAuthService {
     if (!loaded.ok || !loaded.access.coversBranch('POS_SELL', { id: term.branchId, businessId: term.businessId })) {
       throw new ForbiddenException({ statusCode: 403, code: 'POS_NOT_ALLOWED', message: 'Bu şubede satış yapma yetkiniz yok.' });
     }
-    return { ...term, membershipId: member.id, userId: member.userId, staffName: member.user.fullName, access: loaded.access };
+    return { ...term, membershipId: member.id, userId: member.userId, staffName: member.user.fullName, access: loaded.access, sessionDigest: sha256(String(session)) };
   }
 }

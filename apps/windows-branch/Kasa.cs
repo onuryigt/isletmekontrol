@@ -75,6 +75,8 @@ internal sealed class Kasa : Form
     private bool ready;
     // Local hub carrier (docs/pos-cevrimdisi.md §23): hub or client role, run in the same turn as local printing.
     private readonly HubShell hub;
+    // Receipts of the sale screen: taken in the turn, delivered in the background.
+    private readonly LocalPrints prints;
     private readonly Button hubButton = ActionButton("Ana kasa", 130);
     private bool navigating;
 
@@ -163,53 +165,49 @@ internal sealed class Kasa : Form
         }
     }
 
-    // The sale screen cannot reach a printer and this window accepts no messages from the page.
-    // So the page leaves receipts it built while the server was unreachable in its own storage;
-    // the till reads them here, prints, and writes the outcome back. The mark tells the page a till is present.
-    private const string LocalRead =
-        "(function(){try{localStorage.setItem('ik.pos.till',JSON.stringify({at:Date.now()}));" +
-        "var q=JSON.parse(localStorage.getItem('ik.pos.lp.q')||'[]');if(!q.length)return '';" +
-        "localStorage.setItem('ik.pos.lp.q','[]');return JSON.stringify({now:Date.now(),jobs:q});}catch(e){return '';}})()";
-
     /// <summary>
-    /// One script per turn: local receipts (when the till is paired) and the hub channel
-    /// (HubShell.PageFunction) are read and written in the same call on the page's thread.
+    /// The sale screen cannot reach a printer and this window accepts no messages from the page, so
+    /// both sides use the page's own storage. One script per turn: local receipts
+    /// (LocalPrints.PageFunction) and the hub channel (HubShell.PageFunction) are read and written in
+    /// the same call on the page's thread, and only when the page there is really this site.
     /// </summary>
-    private static string TurnScript(bool print, string ops, bool hubRole, bool clientRole)
+    private static string TurnScript(string origin, string prints, string ops, bool hubRole, bool clientRole)
     {
-        return "(function(){var o={};" + (print ? "o.lp=" + LocalRead + ";" : "") +
+        return "(function(){if(location.origin!==" + Json.Write(origin) + ")return '';var o={};" +
+            "try{o.lp=(" + LocalPrints.PageFunction + ")(" + prints + ");}catch(e){}" +
             "try{o.hub=(" + HubShell.PageFunction + ")(" + ops + "," + (hubRole ? "true" : "false") + "," + (clientRole ? "true" : "false") + ");}catch(e){}" +
             "return JSON.stringify(o);})()";
     }
 
-    /// <summary>The page as HubShell sees it; keeps the receipts part of the same answer for printing.</summary>
+    /// <summary>The page as HubShell sees it; keeps the receipts part of the same answer for LocalPrints.</summary>
     private sealed class WindowPage : IShellPage
     {
         private readonly CoreWebView2 core;
         private readonly Policy site;
-        private readonly bool print;
-        public string Receipts;
+        private readonly string prints;
+        public object Receipts;
 
-        public WindowPage(CoreWebView2 core, Policy site, bool print) { this.core = core; this.site = site; this.print = print; }
+        public WindowPage(CoreWebView2 core, Policy site, string prints) { this.core = core; this.site = site; this.prints = prints; }
 
         public async Task<string> Turn(string ops, bool hubRole, bool clientRole)
         {
             if (!site.Screen(core.Source)) return null;
-            var raw = Json.Parse(await core.ExecuteScriptAsync(TurnScript(print, ops, hubRole, clientRole))) as string;
+            var raw = Json.Parse(await core.ExecuteScriptAsync(TurnScript(site.Origin, prints, ops, hubRole, clientRole))) as string;
             if (string.IsNullOrEmpty(raw) || raw.Length > 12000000) return null;
             var answer = Json.Object(Json.Parse(raw));
-            Receipts = Json.Text(answer, "lp");
+            Receipts = Json.Get(answer, "lp");
             var read = Json.Get(answer, "hub");
             return read == null ? null : Json.Write(read);
         }
     }
 
-    /// <summary>Runs a turn soon (the hub has something to write); never a second timer.</summary>
+    /// <summary>Runs a turn soon (the hub or a finished receipt has something to write); never a second timer.</summary>
     private void Soon()
     {
         try { if (!IsDisposed && IsHandleCreated) BeginInvoke(new Action(() => Tick(null, EventArgs.Empty))); } catch (Exception) { }
     }
 
+    /// <summary>One turn at a time, on the window's thread. It never waits for a printer.</summary>
     private async void Tick(object sender, EventArgs args)
     {
         if (ticking) { tickAgain = true; return; }
@@ -221,38 +219,14 @@ internal sealed class Kasa : Form
                 var core = view.CoreWebView2;
                 if (core == null || !site.Screen(core.Source)) return;
                 var b = bridge;
-                var page = new WindowPage(core, site, b != null);
+                var page = new WindowPage(core, site, prints.Args(b != null));
                 await hub.Turn(page);
-                if (b != null && !string.IsNullOrEmpty(page.Receipts) && page.Receipts.Length <= 4000000) await PrintLocal(b, page.Receipts);
+                prints.Absorb(page.Receipts, b == null ? null : new Func<object, Func<bool>, Task<Dictionary<string, object>>>(b.PrintLocal));
             } while (tickAgain && ready && !navigating && !IsDisposed);
         } catch (Exception e) {
             Log("Kasa turu tamamlanamadı: " + e.GetType().Name + ".");
         } finally {
             ticking = false;
-        }
-    }
-
-    private async Task PrintLocal(Bridge b, string taken)
-    {
-        try {
-            var batch = Json.Parse(taken);
-            var now = Json.Number(batch, "now") ?? 0;
-            foreach (var job in Json.Array(Json.Get(batch, "jobs")) ?? new List<object>()) {
-                var id = Json.Text(job, "id");
-                if (string.IsNullOrEmpty(id)) continue;
-                Dictionary<string, object> result;
-                // A receipt left by a page that has since gone away is not printed late.
-                if (Math.Abs(now - (Json.Number(job, "at") ?? 0)) > 60000)
-                    result = new Dictionary<string, object> { { "ok", false }, { "code", "TIMEOUT" }, { "error", "Fiş zamanında alınamadı." } };
-                else
-                    result = await b.PrintLocal(job);
-                if (IsDisposed || view.CoreWebView2 == null || !site.Screen(view.CoreWebView2.Source)) return;
-                await view.CoreWebView2.ExecuteScriptAsync(
-                    "(function(id,res){try{res.at=Date.now();var r=JSON.parse(localStorage.getItem('ik.pos.lp.r')||'{}');r[id]=res;" +
-                    "localStorage.setItem('ik.pos.lp.r',JSON.stringify(r));}catch(e){}})(" + Json.Write(id) + "," + Json.Write(result) + ")");
-            }
-        } catch (Exception e) {
-            Log("Yerel fiş okunamadı: " + e.Message);
         }
     }
 
@@ -360,6 +334,8 @@ internal sealed class Kasa : Form
         hub = new HubShell(Log) { HubPort = Setup.HubPort() };
         try { hub.ManualAddress = new Notes(Path.Combine(Path.GetDirectoryName(DataFolder), "pencere.txt")).Get("ana-kasa-adres"); } catch (Exception) { }
         hub.Wanted += Soon;
+        prints = new LocalPrints(Log);
+        prints.Wanted += Soon;
         hub.Changed += () => { try { if (!IsDisposed && IsHandleCreated) BeginInvoke(new Action(ShowHubState)); } catch (Exception) { } };
         controls.Controls.Add(retry);
         retry.Enabled = false;
@@ -373,6 +349,7 @@ internal sealed class Kasa : Form
         FormClosed += (_, e) => {
             keyTimer.Stop();
             localTimer.Stop();
+            prints.Stop();
             hub.PageUp(false);
             hub.Dispose();
             StopBridge();

@@ -195,6 +195,7 @@ static class HubTests
     public static void Main(string[] args)
     {
         Console.WriteLine("Passed {0} hub checks.", Run());
+        Console.WriteLine("Passed {0} local print checks.", LocalPrintsTests.Run());
     }
 
     public static int Run()
@@ -847,7 +848,7 @@ static class SignatureVectors
 static class ShellTests
 {
     private static int count;
-    private static readonly byte[] Secret = Enumerable.Range(101, 32).Select(i => (byte)i).ToArray();
+    internal static readonly byte[] Secret = Enumerable.Range(101, 32).Select(i => (byte)i).ToArray();
     private static readonly CancellationToken None = CancellationToken.None;
 
     static void Check(bool condition, string what)
@@ -869,7 +870,7 @@ static class ShellTests
     }
 
     /// <summary>localStorage of one page, with the semantics of HubShell.PageFunction.</summary>
-    sealed class MemoryPage : IShellPage
+    internal sealed class MemoryPage : IShellPage
     {
         public readonly Dictionary<string, string> Store = new Dictionary<string, string>();
         public volatile bool Gone;
@@ -928,7 +929,7 @@ static class ShellTests
     }
 
     /// <summary>Stand-in for the sale page in the hub role (server.ts via channel.ts).</summary>
-    sealed class HubPageSim
+    internal sealed class HubPageSim
     {
         public readonly MemoryPage Page;
         public readonly List<Dictionary<string, object>> Entries = new List<Dictionary<string, object>>();
@@ -997,7 +998,7 @@ static class ShellTests
         public void Dispose() { stop.Cancel(); try { loop.Wait(5000); } catch (AggregateException) { } }
     }
 
-    static HubShell Shell(List<string> log)
+    internal static HubShell Shell(List<string> log)
     {
         return new HubShell(line => { lock (log) log.Add(line); }) {
             HubPort = 0, ListenAddress = IPAddress.Loopback, DiscoveryPort = -1, App = "test",
@@ -1007,9 +1008,9 @@ static class ShellTests
     }
 
     /// <summary>A made-up operation key per till (in the cloud it is not derived from the branch secret).</summary>
-    static byte[] OpKey(string self) { return HubCrypto.Hmac(Enumerable.Range(160, 32).Select(i => (byte)i).ToArray(), "shell-op:" + self); }
+    internal static byte[] OpKey(string self) { return HubCrypto.Hmac(Enumerable.Range(160, 32).Select(i => (byte)i).ToArray(), "shell-op:" + self); }
 
-    static string HubConfig(long epoch, byte[] secret, string branch = "sube-1", long? prevEpoch = null, byte[] prevSecret = null)
+    internal static string HubConfig(long epoch, byte[] secret, string branch = "sube-1", long? prevEpoch = null, byte[] prevSecret = null)
     {
         return "{\"v\":1,\"terminalId\":\"hub-1\",\"branchId\":\"" + branch + "\",\"hub\":{\"role\":\"hub\",\"terminalId\":\"hub-1\",\"name\":\"Ana kasa\",\"epoch\":" + epoch +
             ",\"addresses\":[],\"port\":47820,\"secret\":\"" + HubCrypto.Base64Url(secret) + "\",\"opKey\":\"" + HubCrypto.Base64Url(OpKey("hub-1")) + "\"" +
@@ -1024,9 +1025,9 @@ static class ShellTests
             (prevEpoch != null ? ",\"prev\":{\"epoch\":" + prevEpoch.Value + ",\"deviceKey\":\"" + HubCrypto.Base64Url(HubCrypto.DeviceKey(prevSecret, self)) + "\"}" : "") + "}}";
     }
 
-    static string Uuid(int n) { return "6f1c1d2e-0000-4000-8000-" + n.ToString("000000000000"); }
+    internal static string Uuid(int n) { return "6f1c1d2e-0000-4000-8000-" + n.ToString("000000000000"); }
 
-    static Dictionary<string, object> SendEntry(string opId, string device)
+    internal static Dictionary<string, object> SendEntry(string opId, string device)
     {
         return Json.Object(Json.Parse("{\"opId\":\"" + opId + "\",\"ticketId\":\"" + Uuid(900) + "\",\"kind\":\"COMMAND\"," +
             "\"cmd\":{\"type\":\"SEND\",\"note\":\"Acısız, \\\"çabuk\\\"\",\"lines\":[{\"lineId\":\"tmp-" + Uuid(901) + "\",\"quantity\":1.5}]}," +
