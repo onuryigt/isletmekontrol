@@ -40,6 +40,7 @@ import type { PosPairHereResponse, PosPairingResponse, PosStaffRow, PosTerminal,
 import { type PosSettingsAdmin, ROLE_HINT, ROLE_LABEL } from '../../../lib/posFloor';
 import { countdownText, POS_PATHS, POS_SETTINGS_INVALIDATE, POS_STAFF_INVALIDATE, POS_TERMINALS_INVALIDATE, saveTerminalToken, usePosSettings, usePosStaff, usePosTerminals } from '../../../lib/posPanel';
 import { readTerminalToken } from '../../../lib/posTerminal';
+import { useSession } from '../../../lib/session';
 import { useAccountMutation } from '../../../lib/queries';
 import { BranchPicker, NoUnits, PinDialog, useNarrow, usePosBranch } from './common';
 import { HubSelectCard } from './HubSelectCard';
@@ -63,7 +64,13 @@ export function posScreenAddress(origin = typeof window !== 'undefined' ? window
 }
 
 export function PosTerminalsPage() {
-  const { units, branch, setBranchId } = usePosBranch();
+  const { accountId } = useSession();
+  const scope = usePosBranch();
+  // Şube değişince eski formlar, PIN bildirimleri ve bekleyen yanıtların dinleyicileri birlikte kapanır.
+  return <BranchTerminals key={JSON.stringify([accountId, scope.branch?.businessId, scope.branch?.id])} {...scope} />;
+}
+
+function BranchTerminals({ units, branch, setBranchId }: ReturnType<typeof usePosBranch>) {
   const terminals = usePosTerminals(branch?.id);
   const settings = usePosSettings(branch?.businessId);
   const [tuning, setTuning] = useState<PosTerminal | null>(null);
@@ -82,13 +89,18 @@ export function PosTerminalsPage() {
   const revoke = useAccountMutation((api, id: string) => api.delete(`/pos/terminals/${id}`), POS_TERMINALS_INVALIDATE);
   const narrow = useNarrow();
 
-  useEffect(() => {
-    setReplacing(null); setRevoking(null); setRenaming(null); setTuning(null); setPairing(null); setCreating(null);
-  }, [branch?.id]);
+  const [mismatch, setMismatch] = useState(false);
+  const matches = (terminal: PosTerminal | undefined) => !!branch && !!terminal?.id &&
+    terminal.businessId === branch.businessId && terminal.branchId === branch.id;
+  function showCode(response: PosPairingResponse, expectedId?: string) {
+    const valid = matches(response?.terminal) && (!expectedId || response.terminal.id === expectedId);
+    setMismatch(!valid);
+    setPairing(valid ? response : null);
+  }
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
 
-  const list = (terminals.data ?? []).filter((t) => !branch || t.branchId === branch.id);
+  const list = (terminals.data ?? []).filter(matches);
 
   return (
     <>
@@ -117,6 +129,9 @@ export function PosTerminalsPage() {
             <PinCoverButton key={branch.id} branch={branch} />
           </Stack>
           {attached === branch.id && <Alert severity="success" onClose={() => setAttached('')} sx={{ mb: 2 }}>{translate('Cihazda işletme ve şubeyi kontrol edip eşlemeyi tamamlayın.')}</Alert>}
+          {mismatch && <Alert severity="error" onClose={() => setMismatch(false)} sx={{ mb: 2 }}>
+            {translate('Kasa ayarları veya eşleme değişti. Şubeyi yeniden kontrol edin.')}
+          </Alert>}
           {pairConflict && (
             <Alert severity="warning" onClose={() => setPairConflict(null)} sx={{ mb: 2 }}>
               {translate('Bu tarayıcı zaten bir terminale bağlı. Mevcut eşleme ve bekleyen işlemler korundu.')}
@@ -166,7 +181,7 @@ export function PosTerminalsPage() {
                         <Button size="small" onClick={() => setRenaming(t)} aria-label={translate('{name} adını değiştir', { name: t.name })}>
                           {translate('Adını değiştir')}
                         </Button>
-                        <Button size="small" disabled={newCode.isPending || !!t.queue?.pending} onClick={() => t.status==='PAIRED' ? setReplacing(t) : newCode.mutate(t, { onSuccess: setPairing })} aria-label={translate('{name} için yeni kod', { name: t.name })}>
+                        <Button size="small" disabled={newCode.isPending || !!t.queue?.pending} onClick={() => t.status==='PAIRED' ? setReplacing(t) : newCode.mutate(t, { onSuccess: result => showCode(result, t.id) })} aria-label={translate('{name} için yeni kod', { name: t.name })}>
                           {t.status === 'PAIRED' ? translate('Cihazı değiştir') : translate('Yeni kod')}
                         </Button>
                         <Button size="small" color="error" onClick={() => setRevoking(t)} aria-label={translate('{name} terminalini kaldır', { name: t.name })}>
@@ -200,20 +215,24 @@ export function PosTerminalsPage() {
           onAttached={() => { setCreating(null); setAttached(branch.id); }}
           onPairing={(p) => {
             setCreating(null);
-            setPairing(p);
+            showCode(p);
           }}
           onPairConflict={() => { setCreating(null); setPairConflict('existing'); }}
           onPairedHere={(r) => {
             setCreating(null);
             // A second tab may have paired the device while the server was responding.
             if (readTerminalToken()) { setPairConflict('created'); return; }
+            if (!matches(r?.terminal) || r.terminal.status !== 'PAIRED' || typeof r.deviceToken !== 'string' || !r.deviceToken.trim()) {
+              setMismatch(true);
+              return;
+            }
             if (saveTerminalToken(r.deviceToken)) navigate(POS_PATHS.screen);
             else setStorageFailed(true);
           }}
         />
       )}
       {pairing && pairing.terminal.branchId === branch?.id && <PairingDialog pairing={pairing} busy={newCode.isPending} error={newCode.error}
-        renew={() => newCode.mutate({...pairing.terminal,pairingExpiresAt:pairing.pairingExpiresAt}, { onSuccess: setPairing })} onClose={() => setPairing(null)} />}
+        renew={() => newCode.mutate({...pairing.terminal,pairingExpiresAt:pairing.pairingExpiresAt}, { onSuccess: result => showCode(result, pairing.terminal.id) })} onClose={() => setPairing(null)} />}
       {renaming && <RenameDialog terminal={renaming} onClose={() => setRenaming(null)} />}
       {tuning && settings.data && <TerminalSettingsDialog terminal={tuning} settings={settings.data} onClose={() => setTuning(null)} />}
       <ConfirmDialog
@@ -223,7 +242,7 @@ export function PosTerminalsPage() {
         confirmLabel={translate('Bağlantıyı kes ve kod al')}
         danger busy={newCode.isPending} error={newCode.error}
         onClose={()=>{if(!newCode.isPending)setReplacing(null)}}
-        onConfirm={()=>replacing && replacing.branchId===branch?.id && newCode.mutate(replacing,{onSuccess:result=>{setReplacing(null);setPairing(result)}})}
+        onConfirm={()=>replacing && replacing.branchId===branch?.id && newCode.mutate(replacing,{onSuccess:result=>{setReplacing(null);showCode(result, replacing.id)}})}
       />
       <ConfirmDialog
         open={!!revoking && revoking.branchId===branch?.id}
