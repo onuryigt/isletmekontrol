@@ -6,6 +6,7 @@ import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../api/client';
+import { currentDictionary, PANEL_LANGUAGES, setLanguage, t } from '../i18n';
 import { fmtMoney, fmtMoneyCompact, fmtMoneyWhole } from '../lib/format';
 import { canCompareLabor } from '../lib/pano';
 import { cellsForCurrency } from '../lib/salesReports';
@@ -45,6 +46,17 @@ describe('tutar biçimi', () => {
     }
   });
 
+  it.each(PANEL_LANGUAGES)('%s dilinde dolar birimleri, lira ve avro birbirine benzemez; tam ve kısa yazımda da ayrılır', async (language) => {
+    await setLanguage(language, { remember: false });
+    const codes = ['USD', 'CAD', 'AUD', 'NZD', 'HKD', 'SGD', 'MXN', 'TRY', 'EUR', 'GBP', 'JPY', 'CNY'];
+    for (const write of [fmtMoney, fmtMoneyWhole, fmtMoneyCompact]) {
+      expect(new Set(codes.map((code) => write(123_456, code))).size).toBe(codes.length);
+      expect(write(123_456, 'TRY')).toContain('₺');
+      expect(write(123_456, 'TRY')).toBe(write(123_456));
+      expect(write(123_456, '')).not.toMatch(/[₺€$£]|TRY|TL/);
+    }
+  });
+
   it('rapor hücresinde yalnız tutarlar raporun birimini alır', () => {
     const cell = cellsForCurrency('EUR');
     expect(cell('money', 123_456)).toBe('€1.234,56');
@@ -70,6 +82,19 @@ describe('tutar biçimi', () => {
     const odd = show(<HourlyChart day={day} lastWeek={day} currentHour={null} currency="E1R" />);
     expect([...odd.container.querySelectorAll('svg text')].filter((x) => x.textContent?.endsWith(' E1R'))).toHaveLength(3);
     expect(odd.container).not.toHaveTextContent('₺');
+  });
+
+  it('saatlik grafiğin ekseni ABD, Kanada ve Avustralya dolarını birbirinden ayırır', () => {
+    const day = new Array<number>(24).fill(0);
+    day[9] = 40_000;
+    const axis = ['USD', 'CAD', 'AUD'].map((currency) => {
+      const { container, unmount } = show(<HourlyChart day={day} lastWeek={day} currentHour={null} currency={currency} />);
+      const top = [...container.querySelectorAll('svg text')].map((x) => x.textContent ?? '').find((x) => x.includes('500'));
+      unmount();
+      return top;
+    });
+    expect(axis[0]).toBe('$500');
+    expect(new Set(axis).size).toBe(3);
   });
 });
 
@@ -118,6 +143,28 @@ describe('karma para birimi uyarısı', () => {
     mixed.unmount();
     show(<ErrorAlert error={conflict({ code: 'BASKA' })} onRetry={retry} />);
     expect(screen.getByRole('button', { name: 'Tekrar dene' })).toBeInTheDocument();
+  });
+
+  it.each(PANEL_LANGUAGES)('%s dilinde uyarı ve birim toplamları çevrilir, ekran okuyucuya duyurulur', async (language) => {
+    await setLanguage(language, { remember: false });
+    const texts = ['Birden çok para birimi. Toplam hesaplanmadı.', 'Tek para birimi içeren bir işletme, şube veya tarih aralığı seçin.', 'Birden çok para birimi', 'Tek toplam için şube seçin.'];
+    if (language !== 'tr') for (const text of texts) {
+      expect(currentDictionary()[text]?.trim()).toBeTruthy();
+      expect(t(text)).not.toBe(text);
+    }
+    const notice = show(<MixedCurrencyNotice currencies={['TRY', 'EUR']} />);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(`${t(texts[0])} (EUR, TRY)${t(texts[1])}`);
+    // Kodlar sağdan sola yazılan dilde de soldan sağa kalır; simge yalnız süstür.
+    expect(alert.querySelector('bdi')).toHaveAttribute('dir', 'ltr');
+    expect(alert.querySelector('bdi')).toHaveTextContent('(EUR, TRY)');
+    for (const icon of alert.querySelectorAll('svg')) expect(icon).toHaveAttribute('aria-hidden', 'true');
+    notice.unmount();
+    const { container } = show(<CurrencyTotals totals={[{ currency: 'EUR', net: 120_000, receipts: 4 }, { currency: 'TRY', net: 300_000, receipts: 6 }]} />);
+    expect(container).toHaveTextContent(t(texts[2]));
+    expect(container).toHaveTextContent(t(texts[3]));
+    const amounts = [...container.querySelectorAll('bdi')].map((x) => x.textContent);
+    expect(amounts).toEqual(['EUR', fmtMoney(120_000, 'EUR'), 'TRY', fmtMoney(300_000, 'TRY')]);
   });
 
   it('her birimin toplamı kendi satırında; tanınmayan kod da satırını korur, ortak toplam yok', () => {

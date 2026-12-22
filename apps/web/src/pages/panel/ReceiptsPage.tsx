@@ -30,6 +30,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
@@ -348,11 +349,37 @@ const SM = { display: { xs: 'none', sm: 'table-cell' } } as const;
 const MD = { display: { xs: 'none', md: 'table-cell' } } as const;
 const LG = { display: { xs: 'none', lg: 'table-cell' } } as const;
 
+/** Sayfa ve sıralama değişse de aynı hesap ve süzgecin toplamı ortaktır. */
+function receiptScope(path: unknown) {
+  if (typeof path !== 'string' || !path.startsWith('/sales?')) return null;
+  const params = new URLSearchParams(path.slice('/sales?'.length));
+  for (const key of ['limit', 'offset', 'sort', 'dir']) params.delete(key);
+  params.sort();
+  return params.toString();
+}
+
 function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: SalesList; filters: ReceiptFilters; stale: boolean; onPage(p: number): void; onSort(s: ReceiptSort): void; onOpen(id: string): void }) {
-  // Liste açıldıktan sonra başka para birimli bir satış gelmiş olabilir.
-  // Yanıt eski filtreye aitse o tablo artık bağlı değildir.
-  const [exportConflict, setExportConflict] = useState<unknown>(null);
-  const mixed = !!exportConflict || (data.currencies?.length ?? 0) > 1 || data.sums.total === null || data.sums.discountTotal === null;
+  const client = useQueryClient();
+  const { accountId } = useSession();
+  // Dosya oluşturulurken farklı birim saptandıysa eski toplam süzgeçten dönünce de gösterilmemeli.
+  // Satırlar kendi birimlerinde geçerlidir. Sonraki başarılı liste yanıtı toplamı yeniden belirler.
+  const markMixed = (error: unknown) => {
+    if (!isMixedCurrency(error)) return;
+    const scope = receiptScope(salesListPath(filters));
+    const match = {
+      queryKey: ['sales-list', accountId],
+      predicate: ({ queryKey }: { queryKey: readonly unknown[] }) => receiptScope(queryKey[2]) === scope,
+    };
+    const codes = (error.details as { currencies?: unknown } | undefined)?.currencies;
+    const currencies = Array.isArray(codes) ? codes.filter((c): c is string => typeof c === 'string' && /^[A-Z]{3}$/.test(c)) : [];
+    void client.cancelQueries(match);
+    client.setQueriesData<SalesList>(match, old => old && ({
+      ...old, currency: null, currencies,
+      sums: { ...old.sums, total: null, discountTotal: null },
+    }));
+    void client.invalidateQueries({ ...match, refetchType: 'none' });
+  };
+  const mixed = (data.currencies?.length ?? 0) > 1 || data.sums.total === null || data.sums.discountTotal === null;
   const exportPath = salesListExportPath(filters);
   const exportDisabled = stale || mixed || data.total === 0;
   const hasOther = filters.kind === 'ALL' && data.rows.some((r) => r.status === 'CANCELLED' || r.type === 'RETURN');
@@ -391,8 +418,8 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
           {translate('Kapanışa göre sırala')}{' '}{filters.sort === 'closedAt' && (filters.dir === 'asc' ? '↑' : '↓')}
         </Button>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-          <EAdisyonButton key={exportPath} onMixedCurrency={setExportConflict} disabled={exportDisabled} rows={data.rows} selected={selected} onDone={() => setPicked(new Set())} />
-          <ExportButtons onMixedCurrency={setExportConflict} path={exportPath} name="fisler" disabled={exportDisabled} />
+          <EAdisyonButton key={exportPath} onMixedCurrency={markMixed} disabled={exportDisabled} rows={data.rows} selected={selected} onDone={() => setPicked(new Set())} />
+          <ExportButtons onMixedCurrency={markMixed} path={exportPath} name="fisler" disabled={exportDisabled} />
         </Stack>
       </Stack>
       <TableContainer>
@@ -473,7 +500,7 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
           </TableFooter>
         </Table>
       </TableContainer>
-      {mixed && <MixedCurrencyNotice compact={!exportConflict} error={exportConflict} currencies={exportConflict ? undefined : data.currencies} />}
+      {mixed && <MixedCurrencyNotice currencies={data.currencies} />}
       {!stale && !mixed && hasOther && (
         <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1 }}>
           {rich(translate('Toplam, iptal ve iade fişlerinin tutarını da içerir. Net ciro için {sayfa} sayfasına bakın.', { sayfa: slot('sayfa') }), { sayfa: <RouterLink to="/panel/satislar">{translate('Satışlar')}</RouterLink> })}

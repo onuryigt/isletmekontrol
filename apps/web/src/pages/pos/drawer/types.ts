@@ -8,6 +8,7 @@ export interface FiscalZ {
   devices: { deviceId: string; name: string; status: ZStatus; expected: number; number?: string; amount?: number; difference?: number; message?: string }[];
 }
 export interface State {
+  currency?: string;
   fiscalZ?: FiscalZ;
   unmatched?: { id: string; number: number; reason?: string }[];
   id: string; session: { id: string; opening: number; cashierId: string; cashier: string } | null;
@@ -17,6 +18,7 @@ export interface State {
   expenses: Expense[]; categories: Choice[]; denominations: number[]; timeline: Entry[];
 }
 export interface Count {
+  currency?: string;
   receipts?: number;
   zNo?: string | null; fiscalZ?: FiscalZ;
   cash: number; card: number; mobile: number; banks: { name: string; amount: number }[];
@@ -49,7 +51,7 @@ export interface Pulse {
   currencyTotals?: { currency: string; total: number }[];
   openTables?: number; untracked?: number;
   timezone: string;
-  branchId: string; name: string; day: string; open: OpenTicket[]; total: number; unpaid: number; channels: (Omit<Group, 'total'> & { total: number | null })[];
+  branchId: string; name: string; day: string; open: OpenTicket[]; total: number; unpaid: number; channels: (Omit<Group, 'total' | 'percent'> & { total: number | null; percent: number | null })[];
   noSale: number; ratio: number; past: number; alerts: string[]; missing: number; issues: Issue[]; drawer?: Rules; staleMinutes: number;
   diff: number; closing?: string; z: { zNo: string | null; total: number }[];
 }

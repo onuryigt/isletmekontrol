@@ -588,6 +588,31 @@ describe('raporlarda kayıtlı para birimi', () => {
     expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['EUR', '€'],
+    ['TRY', '₺'],
+    [undefined, '₺'],
+  ])('yalnız Kalem listesi XLSX karma dönerse defter, tutarları ve öbür dosyalar yerinde kalır (%s)', async (currency, symbol) => {
+    const { api } = renderApp(`/panel/satis-raporlari/ledger?${RANGE}`, { ...signedIn, routes: routes({
+      'GET /sales-reports/ledger': currency ? inCurrency(ledger(), currency) : ledger(),
+      'GET /sales-reports/items/export': mixedCurrency('EUR', 'TRY'),
+      'GET /sales-reports/ledger/export': 'dosya',
+    }) });
+    expect(await table()).toHaveTextContent(`${symbol}5.700,00`);
+    await userEvent.click(screen.getByRole('button', { name: 'Kalem listesi XLSX' }));
+    const notice = await screen.findByText(NOTICE);
+    expect(notice.closest('[role="alert"]')).toHaveTextContent('(EUR, TRY)');
+    expect(saveBlob).not.toHaveBeenCalled();
+    expect(await table()).toHaveTextContent(`${symbol}5.700,00`);
+    expect(screen.getByRole('region', { name: 'Fiş ortalaması' })).toHaveTextContent(`${symbol}438,46`);
+    for (const button of outputs()) expect(button).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Günlük rapor XLSX' }));
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledWith(expect.anything(), 'ledger.xlsx'));
+    expect(api.find('GET', '/sales-reports/items/export')).toHaveLength(1);
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    expect(await table()).toHaveTextContent(`${symbol}5.700,00`);
+  });
+
   it('gün başına sayfalı Excel karma dönerse dosya kaydedilmez, matris kalkar', async () => {
     const matrix: CatalogEntry = { slug: 'matrix', title: 'Matris', group: 'Karşılaştırma', description: '', filters: ['range'] };
     renderApp(`/panel/satis-raporlari/matrix?${RANGE}`, { ...signedIn, routes: routes({ 'GET /sales-reports': [...catalog, matrix], 'GET /sales-reports/matrix': inCurrency({ ...ledger(), slug: 'matrix', title: 'Matris' }, 'EUR'), 'GET /sales-reports/matrix/export': mixedCurrency('EUR', 'TRY') }) });
