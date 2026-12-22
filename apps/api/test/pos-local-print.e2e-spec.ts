@@ -33,6 +33,11 @@ describe('Kasanın bağlantı yokken bastığı fişler', () => {
 
   const replay = (t: { id: string; version: number }, command: Record<string, unknown>) =>
     s.M().post('/pos/replay').send({ ops: [{ kind: 'COMMAND', ticketId: t.id, body: { clientOpId: randomUUID(), version: t.version, offline: true, clientAt: new Date().toISOString(), ...command } }] }).expect(200);
+  /** Sunucunun çekmece isteği yazdırma işi değil cihaz komutudur; ödeme kaydedildikten SONRA yazılır. */
+  const drawers = async (bekle = 1500) => {
+    await new Promise((r) => setTimeout(r, bekle));
+    return (await k.db.query(`SELECT count(*)::int AS n FROM pos_device_commands WHERE branch_id = $1 AND type = 'DRAWER_OPEN'`, [s.A.branchId])).rows[0].n as number;
+  };
   const jobsOf = async (id: string) => (await printJobs(k.db, id)).map((j) => [j.kind, j.printer, j.status]);
 
   it('yazdırma paketi kasanın basabileceği yazıcıları, yönlendirmeyi ve şablonları verir', async () => {
@@ -76,11 +81,19 @@ describe('Kasanın bağlantı yokken bastığı fişler', () => {
 
   it('kesikte alınan nakit ödemede kasada basılan fiş ve mutfak fişi yeniden basılmaz, çekmece yeniden açılmaz', async () => {
     const t = await s.ticket(s.M(), [pide], { save: false });
-    const before = (await k.db.query(`SELECT count(*)::int AS n FROM pos_print_jobs WHERE kind = 'DRAWER' OR dedupe_key LIKE '%DRAWER%'`)).rows[0].n;
+    const before = await drawers(0);
     const r = await replay(t, { type: 'PAY', paymentMethodId: cash.id, amount: 12000, expectedRemaining: 12000, localPrinted: [`${ovenPrinter}:KITCHEN:1000`, `${billPrinter}:RECEIPT`, 'DRAWER'] });
     expect(r.body.results[0]).toMatchObject({ status: 'ok' });
     expect((await jobsOf(t.id)).sort()).toEqual([['KITCHEN', 'Fırın yazıcısı', 'PRINTED'], ['RECEIPT', 'Kasa yazıcısı', 'PRINTED']]);
-    const after = (await k.db.query(`SELECT count(*)::int AS n FROM pos_print_jobs WHERE kind = 'DRAWER' OR dedupe_key LIKE '%DRAWER%'`)).rows[0].n;
+    const after = await drawers();
     expect(after).toBe(before);
+  });
+
+  it('çekmece işareti yoksa sunucu çekmeceyi ister', async () => {
+    const t = await s.ticket(s.M(), [pide], { save: false });
+    const before = await drawers(0);
+    const r = await replay(t, { type: 'PAY', paymentMethodId: cash.id, amount: 12000, expectedRemaining: 12000, localPrinted: [`${ovenPrinter}:KITCHEN:1000`, `${billPrinter}:RECEIPT`] });
+    expect(r.body.results[0]).toMatchObject({ status: 'ok' });
+    expect(await drawers()).toBe(before + 1);
   });
 });
