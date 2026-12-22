@@ -383,7 +383,12 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
     const at = (minutes: number) => new Date(Date.now() - minutes * MIN);
     await k.db.query(`UPDATE pos_terminals SET paired_at = now() - interval '2 days' WHERE id = $1`, [kasa2.id]);
     await k.db.query(`UPDATE pos_staff_logins SET last_at = now() - interval '3 hours', recent = ARRAY[now() - interval '3 hours']::timestamp[] WHERE terminal_id = $1`, [kasa2.id]);
-    const promo = async (start: Date, end: Date) => (await s.admin().post('/pos/ops/promotions').send({ businessId: s.A.businessId, name: 'Saatli', effectType: 'PERCENT', effectValue: 5000, itemIds: [pide], startsAt: start.toISOString(), endsAt: end.toISOString() }).expect(201)).body.id;
+    const promo = async (start: Date, end: Date) => {
+      const promoId = (await s.admin().post('/pos/ops/promotions').send({ businessId: s.A.businessId, name: 'Saatli', effectType: 'PERCENT', effectValue: 5000, itemIds: [pide], startsAt: start.toISOString(), endsAt: end.toISOString() }).expect(201)).body.id;
+      // Kampanya dünden beri var: otomatik kampanya, açılmadan önce verilmiş siparişe uygulanmaz.
+      await k.db.query(`UPDATE pos_promotions SET created_at = created_at - interval '1 day' WHERE id = $1`, [promoId]);
+      return promoId;
+    };
     const skew = 20 * MIN; // Ana kasanın saati 20 dk ileri.
     const send = async (o: unknown) => (await s.kit.terminal(s.till.deviceToken).post('/pos/hub/replay').send({ ops: [o], sentAt: Date.now() + skew }).expect(200)).body.results[0];
     const sale = async (clientAt: Date, hubAt: Date) => {

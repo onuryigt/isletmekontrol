@@ -400,9 +400,9 @@ export class PosPromoService {
           selected.add(p.id);
         }
       }
-      // Şube verilmezse şube kısıtı denetlenmez.
+      // Şube verilmezse şube kısıtı denetlenmez. Deneme geçmiş bir saatle de yapılır; kampanyanın açıldığı ana bakılmaz.
       const branchId = dto.branchId ?? '';
-      const evalDefs = dto.branchId ? defs : defs.map((d) => ({ ...d, branchIds: [] }));
+      const evalDefs = defs.map((d) => ({ ...d, createdAt: null, ...(!dto.branchId && { branchIds: [] }) }));
       const promoLines: PromoLine[] = lines.map((l) => ({ id: l.key, menuItemId: l.item.id, categoryId: l.categoryId, quantity: l.quantity, unitGross: l.unitPrice, gross: l.gross, at: l.at, excluded: l.excluded }));
       const res = applyPromotions(evalDefs, promoLines, { now: at, timezone, orderType: dto.orderType ?? 'DINE_IN', branchId, hasCustomer: !!dto.hasCustomer, selectedIds: [...selected], usage, explainAll: true });
       const pricing = priceTicket(
