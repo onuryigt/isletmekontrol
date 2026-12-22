@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Oran girilmedi': 'Rate not set',
   ' · {n} dosya': ' · {n} files',
   ' · {receipts} fiş': ' · {receipts} receipts',
   ' · Aralık çok geniş: ilk faturalar sayıldı, aralığı daraltın.': ' · Range too wide: only the first invoices were counted, narrow the range.',

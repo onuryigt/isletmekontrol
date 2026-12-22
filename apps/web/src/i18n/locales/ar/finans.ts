@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Oran girilmedi': 'لم تُحدَّد النسبة',
   ' · {n} dosya': ' · الملفات: {n}',
   ' · {receipts} fiş': ' · {receipts} إيصال',
   ' · Aralık çok geniş: ilk faturalar sayıldı, aralığı daraltın.': ' · النطاق واسع جدًا: احتُسبت الفواتير الأولى فقط، ضيّقوا النطاق.',
