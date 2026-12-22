@@ -109,6 +109,37 @@ describe('Ara sayım', () => {
     await panel.get('/pos-admin/drawers/' + k.A.branchId).expect(404);
   });
 
+  it('aynı hesabın başka şubesindeki cihaz bu şubenin kasasını sayamaz; sayım denetim kaydına ve bildirime yazılmaz', async () => {
+    const { kit, A, db } = k;
+    const branch = (await kit.api(A).post('/branches').send({ businessId: A.businessId, name: 'İkinci şube' }).expect(201)).body;
+    const { deviceToken } = await kit.pairedTerminal(A, branch.id, 'İkinci kasa');
+    const boss = await kit.invite('Şube Müdürü', [{ branchId: branch.id }], 'Öteki Müdür');
+    await kit.api(A).put('/pos/staff/' + boss.membershipId + '/pin').send({ pin: '2648' }).expect(200);
+    const t = kit.terminal(deviceToken, await kit.login(deviceToken, boss.membershipId, '2648'));
+    const [first] = await rows();
+    // Bilinen bir istek kimliği de öteki şubenin kaydını döndürmez.
+    await t.post(url + '/spot-counts').send({ clientRequestId: first.reference, cash: 1 }).expect(404);
+    expect((await t.get('/pos/day-end').expect(200)).body.spotCounts).toEqual([]);
+    await kit.api(boss).get('/pos-admin/drawers/' + A.branchId).expect(403);
+    for (const table of ['audit_logs', 'notifications', 'pos_print_jobs']) {
+      const all = JSON.stringify((await db.query(`SELECT * FROM ${table} WHERE account_id = $1`, [A.accountId])).rows);
+      for (const leak of ['79000', '-4000', 'courierOutside']) expect(all).not.toContain(leak);
+    }
+  });
+
+  it('sayım gün sonuyla yarışırsa ya kapanıştan önce yazılır ya da kasa kapalı yanıtı alır', async () => {
+    const { W, M } = k;
+    const before = (await rows()).length;
+    // Kapanış gerekçesiz farkla reddedilir; bekleyen sayım etkilenmez.
+    const [refused, counted] = await Promise.all([
+      W().post(url + '/close').send({ sessionId, cash: 1, banks: [], mobile: 0, carryOver: 0 }),
+      M().post(url + '/spot-counts').send(spot({ cash: 79000 })),
+    ]);
+    expect(refused.status).toBe(422);
+    expect(counted.body).toMatchObject({ expected: 79000, diff: 0 });
+    expect(await rows()).toHaveLength(before + 1);
+  });
+
   it('panelde sayımlar vardiyanın altında; gün sonu sayımdan etkilenmez', async () => {
     const { W, kit, A } = k;
     const all = await rows();
@@ -120,7 +151,17 @@ describe('Ara sayım', () => {
     expect(s.spotCounts[0]).toEqual({ id: all[0].id, actor: 'Ali Kasa', cash: 75000, createdAt: expect.any(String), expected: 79000, diff: -4000, note: 'Öğlen sayımı' });
     expect(panel.timeline.filter((r: { kind: string }) => r.kind === 'COUNT').map((r: { diff: number }) => r.diff)).toEqual(all.map(r => r.detail.diff));
 
-    const done = (await W().post(url + '/close').send({ sessionId, cash: 79000, banks: [{ name: 'Banka', amount: 2000 }], mobile: 0, carryOver: 0 }).expect(200)).body;
+    const [closing, ...late] = await Promise.all([
+      W().post(url + '/close').send({ sessionId, cash: 79000, banks: [{ name: 'Banka', amount: 2000 }], mobile: 0, carryOver: 0 }),
+      ...[1, 2, 3].map(() => k.M().post(url + '/spot-counts').send(spot({ cash: 79000 }))),
+    ]);
+    expect(closing.status).toBe(200);
+    for (const r of late) {
+      if (r.status === 200) expect(r.body).toMatchObject({ expected: 79000, diff: 0 });
+      else expect(r.body.code).toBe('DRAWER_REQUIRED');
+    }
+    expect((await rows()).length).toBe(all.length + late.filter(r => r.status === 200).length);
+    const done = closing.body;
     expect(done).toMatchObject({ totalDiff: 0, system: { cash: 79000, card: 2000 } });
     expect(JSON.stringify(done)).not.toContain('spotCounts');
     // Yanıtı alamayan cihazın yinelediği istek kasa kapandıktan sonra da ilk kaydı bulur.

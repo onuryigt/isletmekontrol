@@ -10,7 +10,8 @@
  */
 export type NotificationCategory = 'SALES' | 'COMPLAINTS' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'AI' | 'ASSISTANT_BRIEF' | 'INSPECTIONS' | 'REMINDERS' | 'ANNOUNCEMENTS' | 'RELEASE_NOTES' | 'SUPPORT' | 'WEEKLY_SUMMARY' | 'ACCOUNT';
 
-export const CATEGORIES: { code: NotificationCategory; label: string; description: string; locked?: boolean; permission?: string }[] = [
+/** `permission`: kategori bu izinlerden biri olana gösterilir; verilmezse herkese. */
+export const CATEGORIES: { code: NotificationCategory; label: string; description: string; locked?: boolean; permission?: string | string[] }[] = [
   {
     code: 'SALES',
     label: 'Satış ve ciro uyarıları',
@@ -50,8 +51,9 @@ export const CATEGORIES: { code: NotificationCategory; label: string; descriptio
   {
     code: 'FINANCE',
     label: 'Gider ve kasa',
-    description: 'Girilmeyen gün sonu kasa kapanışı, onay bekleyen kapanış, kapanışta çıkan kasa farkı, onay bekleyen ve sonuçlanan faturalar, aktarılmayı bekleyen yeni e-Faturalar.',
-    permission: 'CASH_CLOSE_SUBMIT',
+    description: 'Girilmeyen gün sonu kasa kapanışı, onay bekleyen kapanış, kapanışta çıkan kasa farkı, iş günü bittiği halde açık kalan kasa, onay bekleyen ve sonuçlanan faturalar, aktarılmayı bekleyen yeni e-Faturalar.',
+    // Açık kalan kasa bildirimi satış ekranı yöneticisine gider; finans modülü kapalı olsa da kapatabilmeli.
+    permission: ['CASH_CLOSE_SUBMIT', 'POS_MANAGE'],
   },
   {
     code: 'STOCK',

@@ -218,5 +218,6 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 - `GET /pos-admin/drawers` her şubeye `tills` ve `openTooLong` ekler. Kasa iş günü bitince ya da `drawer.maxOpenHours` dolunca hemen `alerts` içine `POS_TILL_OPEN` girer. Ana sayfanın dikkat satırı aynı türdedir (`data`: `count`, `names`, `hours`).
 - `PUT /pos-admin/drawers/:branchId/rules` isteğe bağlı `maxOpenHours` alır (1–48, `null` kapatır). Gönderilmezse kayıtlı değer kalır. Başlangıçta kapalıdır.
 - Bildirim, iş gününün bitişinden 60 dakika sonra ya da seçilen süre dolunca şubenin satış ekranı yöneticilerine bir kez gider. `pos_drawer_sessions.open_warned_at` ikinci bildirimi ve iki sunucunun aynı anda göndermesini engeller.
+- Bildirim "Gider ve kasa" kategorisindedir. Kategori, finans modülü kapalı olsa da satış ekranı yöneticisinin (`POS_MANAGE`) bildirim ayarlarında görünür; kişi oradan kapatabilir.
 - Zamanlayıcı `POS_TILL_WARN_INTERVAL_MINUTES` ile çalışır (kurulumda 5; 0 ya da boş kapatır). Kapalıyken yalnız bildirim gitmez, uyarı ekranda kalır.
 - Kasa adı şimdilik her yerde "Ana kasa"dır. Kasa adları, birden çok kasa ve gün sonundan ayrı kasa kapatma sonraki dilimlerdedir.
