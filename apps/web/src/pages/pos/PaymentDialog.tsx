@@ -137,7 +137,15 @@ export function PaymentDialog({
       slotProps={{ paper: { sx: { m: { xs: 1, sm: 3 }, width: 'calc(100% - 16px)', maxHeight: 'calc(100% - 16px)' } }, transition: { onEntered: () => { if (!cash || !touchKeyboardDevice()) (cashRef.current ?? confirmRef.current)?.focus(); } } }}
     >
       {s && method && (
-        <Box component="form" onSubmit={submit} noValidate sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+        <Box component="form" onSubmit={submit} noValidate
+          onKeyDownCapture={(e) => {
+            // Pencereyi açan Enter basılı kalırsa ikinci bir onay saymayın.
+            if (e.key === 'Enter' && e.repeat) {
+              e.preventDefault();
+              e.stopPropagation();
+            }
+          }}
+          sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <DialogTitle id="pos-pay-title" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, pb: 0.5 }}>
             {method.name} ile ödeme
           </DialogTitle>
@@ -249,7 +257,7 @@ export function PaymentDialog({
               </Alert>
             )}
 
-            {!!error && (error as { code?: string }).code === 'POS_HUB_PAY_BUSY' ? (
+            {!!error && s.mode !== 'SPLIT' && (error as { code?: string }).code === 'POS_HUB_PAY_BUSY' ? (
               // §24: bilgi, engel değil: kasiyer önce öteki kasaya sorar, gerekirse yine de alır.
               <Alert
                 severity="warning"
