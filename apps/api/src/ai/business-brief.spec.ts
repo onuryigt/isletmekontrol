@@ -64,6 +64,8 @@ describe('İşletme asistanı', () => {
     expect(scoped.scopeOf('ATTENDANCE_VIEW')).toBe('OWN');
     expect(scoped.coversBranch('SALES_VIEW', { id: 'a', businessId: 'x' })).toBe(true);
     expect(scoped.coversBranch('SALES_VIEW', { id: 'b', businessId: 'x' })).toBe(false);
+    expect(access.scopeCoversBranch('SALES_VIEW', { id: 'b', businessId: 'x' })).toBe(true);
+    expect(scoped.scopeCoversBranch('SALES_VIEW', { id: 'b', businessId: 'x' })).toBe(false);
     expect(scoped.coversBranch('SALES_VIEW', { id: 'outside', businessId: 'x' })).toBe(false);
     expect(scoped.branchWhere('SALES_VIEW')).toMatchObject({ AND: [expect.anything(), { id: { notIn: ['b', 'c'] } }] });
   });

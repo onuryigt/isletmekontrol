@@ -14,6 +14,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { verifyPassword } from '../auth/password';
 import { PrismaService } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { emailText, loginTypeOf, PANEL_USERS } from '../members/login-type';
 import { NotificationsService } from '../notifications/notifications.service';
 import { TransferOwnershipDto } from './personnel.dto';
@@ -52,7 +53,10 @@ export class OwnershipService {
 
     return this.db.run(access, async (tx) => {
       // Aynı anda iki devir ya da sahip değişikliği yarışmasın.
-      await tx.$queryRaw(Prisma.sql`SELECT id FROM accounts WHERE id = ${access.accountId}::uuid FOR UPDATE`);
+      // NO KEY UPDATE: kişiyi kilitleyip işlem kaydı yazan istek (hesaba yabancı anahtar) beklemez, iki işlem birbirini kilitlemez.
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM accounts WHERE id = ${access.accountId}::uuid FOR NO KEY UPDATE`);
+      // Kişiler kilitlendikten sonra okunur: o sırada ayrılışı ya da pasifliği kaydedilen kişiye sahiplik geçmez.
+      for (const id of [access.membershipId, dto.membershipId.toLowerCase()].sort()) await lockRow(tx, 'memberships', id);
       const [me, target, ownerRole, newRole, account] = await Promise.all([
         tx.membership.findUnique({ where: { id: access.membershipId }, include: { role: true, user: { select: { fullName: true, email: true } }, units: true } }),
         tx.membership.findUnique({ where: { id: dto.membershipId }, include: { role: true, user: { select: { fullName: true, email: true, tillAccountId: true } } } }),

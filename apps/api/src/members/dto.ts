@@ -19,6 +19,8 @@ export class UpdateMemberDto {
   @IsOptional() @IsEnum(MembershipStatus) status?: MembershipStatus;
   /** Yalnız kasa personelinde: panel üyesi adını kendi hesabından değiştirir. */
   @IsOptional() @Transform(trim) @IsString() @Length(2, 120) @Matches(PLAIN_NAME, { message: 'Ad geçersiz karakter içeriyor.' }) fullName?: string;
+  /** Formun açıldığı kişinin `version` değeri; kişi o günden beri değiştiyse 409 MEMBER_CHANGED. */
+  @IsOptional() @IsString() @Length(1, 100) expectedVersion?: string;
 }
 
 /** Kasa personeli ekleme. `id` form açılınca üretilir ve üyeliğin kimliği olur. */
