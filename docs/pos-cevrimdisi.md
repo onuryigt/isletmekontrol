@@ -1248,6 +1248,10 @@ Kural: kampanya, işlemin sunucuya ulaştığı ana değil **yapıldığı ana**
   katılır ve onun anını taşır. Seçeneği ya da bileşeni olan ürünün her
   eklemesi ayrı kalemdir ve kendi anını taşır; yalnız tek eklemede dağıtılan
   aynı seçimler birleşir. Kasa bu kuralı değiştirirse sunucu da değişmelidir.
+- **Kuyrukta azaltma ve silme:** kira kesintide dolmuş ya da araya öteki kasa
+  girmiş olsa da, kayda geçmemiş ve aynı kişinin eklediği kalem taslak sayılır.
+  Kayda geçmiş ya da başkasının eklediği kalem kuyruktan da azaltılamaz;
+  iptal ya da zayi gerekir. Çevrimiçi kural değişmedi.
 - **Hesap anı** (`promotionsAt`): kampanyalar her komutta o komutun anıyla
   hesaplanır. Kalem kampanyası kalemin sipariş anına, adisyon kampanyası hesap
   anına bakar. Hesap anı adisyonda geriye gitmez: geç gelen eski komut, sonra
@@ -1260,6 +1264,9 @@ Kural: kampanya, işlemin sunucuya ulaştığı ana değil **yapıldığı ana**
   çevrimiçi yapılan işlemlerde ve çevrimdışı satışı kapalı kasada sunucu saati.
 - **Biten kampanya:** süresi dolan otomatik kampanyayı şubenin açık adisyonunda
   bir kalem taşıyorsa, o adisyon kapanana dek `autoPromotions` paketinde kalır.
+  Ayrıca bitişten sonra 12 saat her kasaya verilir: kuyruğu gönderilmemiş
+  siparişi sunucu bilmez, kural düşerse kasa indirimsiz tutar gösterir, sunucu
+  indirimli kaydederdi.
 - **Sınırlar** (`offline-time.ts`): yalnız `offline: true` komutta. Beyan yoksa
   ya da bozuksa, 5 dk'dan ileri, 12 saatten eski veya adisyonun açılışından
   5 dk'dan öncesiyse sunucu saati geçerlidir. Cihazın açılış saati yalnız

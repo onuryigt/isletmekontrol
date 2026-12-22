@@ -6,6 +6,8 @@
  * anı, cihaz saati güvenli sınırlar içindeyse cihaz saatidir — gece yarısını
  * aşan kesintide satış, internet varken düşeceği güne düşsün. Aynı sınırlar
  * kesintide verilen siparişin kampanya saatini de belirler (§25).
+ * Kalem kapsamlı kampanya kalemin sipariş anına (`orderedAt`), adisyon kapsamlı
+ * kampanya adisyonun değerlendirme anına (`promoAt`) bakar.
  */
 
 /** Cihaz saati en çok bu kadar ileride olabilir; fazlası sunucu saatine çekilir (reddedilmez). */

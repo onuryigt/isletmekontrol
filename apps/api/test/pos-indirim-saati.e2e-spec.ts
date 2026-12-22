@@ -324,13 +324,89 @@ describe('Kesintide kampanya saati', () => {
   it('süresi biten kampanya, onu taşıyan açık adisyon durdukça kasaya verilir', async () => {
     const p = await promo({ name: 'Bitmek üzere', itemIds: [kolaId], startsAt: ago(60).toISOString(), endsAt: ago(30).toISOString() });
     const given = async () => (await W().get('/pos/terminal/ops').expect(200)).body.autoPromotions.items.map((x: any) => x.id);
-    expect(await given()).toEqual([]);
     const id = randomUUID();
     const t = (await replay([openOp(id, ago(46)), op(id, 1, ago(45), add(kolaId))]))[1].ticket;
     expect(t.promoTotal).toBe(2_000);
+    // Bitişin üstünden 12 saatten çok geçse de adisyon açıkken kural elde kalır.
+    await db.query(`UPDATE pos_promotions SET starts_at = $2::timestamp, ends_at = $3::timestamp WHERE id = $1`, [p.id, ago(24 * 60).toISOString(), ago(13 * 60).toISOString()]);
     expect(await given()).toEqual([p.id]);
     await cmd(W(), t, pay(2_000));
     expect(await given()).toEqual([]);
+  });
+
+  it('yeni biten kampanya 12 saat daha kasaya verilir: kuyruk gitmeden yenilenen kasa indirimi düşürmez', async () => {
+    const given = async () => (await W().get('/pos/terminal/ops').expect(200)).body.autoPromotions.items.map((x: any) => x.id);
+    const p = await promo({ name: 'Az önce bitti', itemIds: [kolaId], startsAt: ago(60).toISOString(), endsAt: ago(30).toISOString() });
+    const old = await promo({ name: 'Çoktan bitti', itemIds: [kolaId], startsAt: ago(24 * 60).toISOString(), endsAt: ago(12 * 60 + 5).toISOString() });
+    // Kuyruk daha gönderilmedi: sunucu bu adisyonu bilmiyor.
+    expect(await given()).toEqual([p.id]);
+    const id = randomUUID();
+    const r = await replay([openOp(id, ago(46)), op(id, 1, ago(45), add(kolaId))]);
+    expect(r[1].ticket).toMatchObject({ promoTotal: 2_000, total: 2_000 });
+    // Bitişten sonra verilen sipariş indirim almaz.
+    const late = randomUUID();
+    const after = await replay([openOp(late, ago(21)), op(late, 1, ago(20), add(kolaId))]);
+    expect(after[1].ticket).toMatchObject({ promoTotal: 0, total: 4_000 });
+    expect(await given()).not.toContain(old.id);
+  });
+
+  describe('kuyruktaki azaltma ve silme', () => {
+    const less = (lineId: string, quantity = 1) => ({ type: 'SET_QUANTITY', lineId, quantity });
+    const lapse = (id: string) => db.query(`UPDATE pos_tickets SET lock_expires_at = (now() AT TIME ZONE 'UTC') - interval '1 hour' WHERE id = $1`, [id]);
+    const shape = (r: any[]) => r.map((x) => [x.status, x.error?.code]);
+    const ok = ['ok', undefined];
+    const cola2 = async () => (await cmd(W(), await openOnline(), add(kolaId, { quantity: 2 }))).ticket;
+
+    it('düzenleme kirası kesintide dolmuşsa da taslak kalem azalır, silinir ve alınan nakit adisyonu kapatır', async () => {
+      const t = await cola2();
+      const extra = (await cmd(W(), t, add(tostId, { note: 'Kesik' }))).ticket;
+      const [kola, tost] = extra.lines;
+      await lapse(t.id);
+      const r = await replay([
+        op(t.id, 3, ago(3), add(tostId)),
+        op(t.id, 4, ago(2), less(kola.id)),
+        op(t.id, 5, ago(2), { type: 'REMOVE_LINE', lineId: tost.id }),
+        op(t.id, 6, ago(1), pay(14_000)),
+      ]);
+      expect(shape(r)).toEqual([ok, ok, ok, ok]);
+      expect(r[3].ticket).toMatchObject({ status: 'PAID', total: 14_000 });
+      const ev = (await db.query(`SELECT count(*)::int AS n FROM pos_ticket_events WHERE ticket_id = $1 AND type IN ('SET_QUANTITY', 'REMOVE_LINE')`, [t.id])).rows;
+      expect(ev).toEqual([{ n: 2 }]);
+    });
+
+    it('bağlantı varken kural aynı: kira dolduktan sonra kayda geçmiş sayılan kalem azaltılamaz', async () => {
+      const t = await cola2();
+      await lapse(t.id);
+      const next = (await cmd(W(), t, add(tostId))).ticket;
+      expect((await cmd(W(), next, less(t.lines[0].id), 400)).code).toBe('POS_LINE_SENT');
+    });
+
+    it('mutfağa gönderilmiş ya da başkasının eklediği kalem kuyruktan da azaltılamaz', async () => {
+      const saved = await cola2();
+      await W().post(`/pos/tickets/${saved.id}/unlock`).send({}).expect(200);
+      const other = await cola2();
+      await lapse(other.id);
+      await db.query(`UPDATE pos_ticket_lines SET added_by_membership_id = $2 WHERE ticket_id = $1`, [other.id, randomUUID()]);
+      for (const t of [saved, other]) {
+        const { version } = (await db.query(`SELECT version FROM pos_tickets WHERE id = $1`, [t.id])).rows[0];
+        const [r] = await replay([op(t.id, version, ago(1), less(t.lines[0].id))]);
+        expect([r.status, r.error?.code]).toEqual(['error', 'POS_LINE_SENT']);
+      }
+    });
+
+    it('çevrimdışı satışı kapalı kasada kesinti beyanı bu kuralı gevşetmez', async () => {
+      const t = await cola2();
+      await lapse(t.id);
+      const next = (await cmd(W(), t, add(tostId))).ticket;
+      await api(A).put('/pos/settings').send({ businessId: A.businessId, offline: { enabled: false } }).expect(200);
+      try {
+        const body = { ...op(t.id, next.version, ago(1), less(t.lines[0].id)).body, version: next.version } as any;
+        const res = await W().post(`/pos/tickets/${t.id}/commands`).send(body);
+        expect([res.status, res.body.code]).toEqual([400, 'POS_LINE_SENT']);
+      } finally {
+        await api(A).put('/pos/settings').send({ businessId: A.businessId, offline: { enabled: true } }).expect(200);
+      }
+    });
   });
 
   it('kategorisi arşivlenmiş üründe kasa ile sunucu aynı kampanyayı bulur: kapsam, tetik ve koşul', async () => {

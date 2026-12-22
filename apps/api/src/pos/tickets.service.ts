@@ -1414,6 +1414,9 @@ export class PosTicketsService {
     // Kesintide yapılan komutun kendi anı: yeni kalemin sipariş anı ve kampanya hesabı (§25). Çevrimdışı satışı
     // kapalı kasanın ve kuyruğa hiç girmeyen komutların (kampanya seçme, taşıma, birleştirme…) beyanı okunmaz.
     const at = cfg.offline?.enabled && !POS4_COMMANDS.has(dto.type) ? offlineCommandAt(dto, now, t, relayedAt) : null;
+    // Kesintide azaltılan ya da silinen kalem: kira kesintide dolsa ya da öteki kasa araya girse de, kayda geçmemiş
+    // ve aynı kişinin eklediği kalem taslak kalır. Yoksa kasanın gösterdiği tutarla alınan nakit takılırdı (§25).
+    const draft = (l: LineRow) => isDraft(l, t, ctx.membershipId) || (!!at && !l.sentAt && l.addedByMembershipId === ctx.membershipId);
     if (approver?.request && POS5_COMMANDS.has(dto.type) && !canTakePayment(cfg.role)) throw roleError(cfg.role, 'ödeme alamaz');
     let payload: Record<string, unknown> = {};
     const active = t.lines.filter((l) => !l.removedAt);
@@ -1467,7 +1470,7 @@ export class PosTicketsService {
       }
       case 'UPDATE_LINE': {
         const line = this.topLine(top, live, dto.lineId);
-        if (!isDraft(line, t, ctx.membershipId) && (dto.quantity === undefined || dto.quantity < Number(line.quantity) || dto.options || dto.components)) throw sentError(line);
+        if (!draft(line) && (dto.quantity === undefined || dto.quantity < Number(line.quantity) || dto.options || dto.components)) throw sentError(line);
         if (!line.menuItemId) throw bad('POS_COMMAND_INVALID', tmsg('Bu kalemin seçimi değiştirilemez.'));
         paidGuard(line, Number(line.quantity));
         const qty = dto.quantity ?? Number(line.quantity);
@@ -1505,7 +1508,7 @@ export class PosTicketsService {
         const line = this.topLine(top, live, dto.lineId);
         const qty = dto.quantity;
         // POS-4: kayda geçmiş kalemin adedi düşürülemez; iptal ya da zayi ile çıkar.
-        if (qty !== undefined && qty < Number(line.quantity) && !isDraft(line, t, ctx.membershipId)) throw sentError(line);
+        if (qty !== undefined && qty < Number(line.quantity) && !draft(line)) throw sentError(line);
         // POS-5: ödenmiş adet düşürülemez.
         if (qty !== undefined && qty < Number(line.quantity)) paidGuard(line, Number(line.quantity) - qty);
         if (line.menuItemId && qty !== undefined) await this.consume(tx, ctx, line.menuItemId, line.name, qty - Number(line.quantity), effects, line.createdAt);
@@ -1529,7 +1532,7 @@ export class PosTicketsService {
       }
       case 'REMOVE_LINE': {
         const line = this.topLine(top, live, dto.lineId);
-        if (!isDraft(line, t, ctx.membershipId)) throw sentError(line);
+        if (!draft(line)) throw sentError(line);
         paidGuard(line, Number(line.quantity));
         if (line.menuItemId) await this.consume(tx, ctx, line.menuItemId, line.name, -Number(line.quantity), effects);
         const childIds = await this.removeDescendants(tx, line.id, live, now, ctx.staffName);
