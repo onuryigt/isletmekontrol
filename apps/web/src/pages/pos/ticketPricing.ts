@@ -47,8 +47,8 @@ export function missingRules(t: Ticket) {
     ((t.treatTotal ?? 0) > 0 && !t.lines.some(l => l.treat));
 }
 
-export function changesPrice(cmd: { type: string; quantity?: unknown; options?: unknown; components?: unknown }) {
-  return cmd.type === 'ADD_ITEM' || cmd.type === 'SET_QUANTITY' || cmd.type === 'REMOVE_LINE'
+export function changesPrice(cmd: { type: string; quantity?: unknown; options?: unknown; components?: unknown; guestCount?: unknown }) {
+  return (cmd.type === 'SET_INFO' && cmd.guestCount !== undefined) || cmd.type === 'ADD_ITEM' || cmd.type === 'SET_QUANTITY' || cmd.type === 'REMOVE_LINE'
     || (cmd.type === 'UPDATE_LINE' && (cmd.quantity != null || !!cmd.options || !!cmd.components));
 }
 

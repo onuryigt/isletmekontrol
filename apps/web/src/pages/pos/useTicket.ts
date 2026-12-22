@@ -301,9 +301,11 @@ export function useTicket(
           const h = r.response.ticket;
           const own = new Set(rt.outbox.entries().map((e) => e.opId));
           const seen = h ? fromHubTicket(h, own) : null;
-          const rest = seen ? amountsOf(seen).remaining : null;
+          const rest = seen && !seen.localPriceIssue ? amountsOf(seen).remaining : null;
           const busy = r.response.code === 'PAY_BUSY';
-          const text = busy
+          const text = seen?.localPriceIssue && r.response.code === 'PAY_STALE'
+            ? r.response.message ?? 'Ana kasa hesap tutarını doğrulayamadı. Para almayın.'
+            : busy
             ? (r.response.message ?? 'Başka kasada ödeme alınıyor olabilir. Önce oraya sorun.')
             : r.response.code === 'TICKET_CLOSED' || rest === 0
               ? 'Bu adisyon ana kasada kapanmış ya da hesabı ödenmiş. Para almayın.'

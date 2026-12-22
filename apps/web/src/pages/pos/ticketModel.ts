@@ -77,6 +77,9 @@ const scaledNet = (l: Pick<TicketLine, 'netTotal' | 'quantity'>, quantity: numbe
   l.netTotal == null ? l.netTotal : l.quantity > 0 ? Math.round((l.netTotal * quantity) / l.quantity) : undefined;
 export const shownUnitPrice = (l: Pick<TicketLine, 'unitPrice' | 'displayUnitPrice'>) => l.displayUnitPrice ?? l.unitPrice;
 
+// Tartılı yalın üründe displayUnitPrice, yuvarlanmış satır toplamından türetilebilir.
+export const pricingUnit = (l: TicketLine) => l.children?.length || l.kind === 'SET' ? shownUnitPrice(l) : l.unitPrice;
+
 const NO_GROUPS: ReadonlyMap<string, SaleOptionGroup> = new Map();
 
 let tmpSeq = 0;
@@ -167,20 +170,28 @@ export function applyOptimistic(
   if (!ticket && !pending.some((p) => p.cmd.type === 'ADD_ITEM' && p.cmd.menuItemId)) return ticket;
   let lines: ViewLine[] = [...(ticket?.lines ?? [])];
   let touched = false;
+  let unknown = false;
+  let base = ticket ?? EMPTY;
+  const missing = new Set(base.hubUnpricedLines);
   for (const { opId, cmd, queued } of pending) {
     const mark: Pick<ViewLine, 'pending' | 'queued'> = queued ? { queued: true } : { pending: true };
-    if (cmd.type === 'ADD_ITEM' && cmd.menuItemId && cmd.units?.length) {
+    if (cmd.type === 'SET_INFO' && cmd.guestCount !== undefined) {
+      base = { ...base, guestCount: cmd.guestCount };
+      touched = true;
+    } else if (cmd.type === 'ADD_ITEM' && cmd.menuItemId && cmd.units?.length) {
       // POS-2b: adet boyunca dağıtılan ekleme; aynı seçimli adetler tek kalem.
       const item = items.get(cmd.menuItemId);
-      if (!item) continue;
+      if (!item) { unknown = true; continue; }
       mergeUnits(cmd.units).forEach(({ unit, quantity }, k) => {
         const p = configuredLine(item, unit, groups, quantity);
+        missing.delete(`tmp-${opId}-${k}`);
         lines.push(pendingLine(item, `tmp-${opId}-${k}`, p, quantity, unit.note, mark));
       });
       touched = true;
     } else if (cmd.type === 'ADD_ITEM' && cmd.menuItemId) {
       const item = items.get(cmd.menuItemId);
-      if (!item) continue;
+      if (!item) { unknown = true; continue; }
+      missing.delete(`tmp-${opId}`);
       const qty = cmd.quantity ?? 1;
       const configured = !!(cmd.options || cmd.components || cmd.note?.trim()) || needsDialog(item);
       // Seçimsiz ürün aynı seçimsiz kalemle birleşir; seçimli kalemin birleşmesine sunucu karar verir.
@@ -193,7 +204,7 @@ export function applyOptimistic(
       if (same >= 0) {
         const l = lines[same];
         const quantity = l.quantity + qty;
-        lines[same] = { ...l, quantity, total: lineTotal(l.unitPrice, quantity), displayTotal: lineTotal(shownUnitPrice(l), quantity), ...(queued ? { queued: true } : {}) };
+        lines[same] = { ...l, quantity, total: lineTotal(l.unitPrice, quantity), displayTotal: lineTotal(pricingUnit(l), quantity), ...(queued ? { queued: true } : {}) };
       } else {
         const price = cmd.unitPrice ?? item.price;
         const p = configured ? configuredLine(item, cmd, groups, qty) : { name: item.name, unitPrice: price, unit: price, children: [] };
@@ -207,11 +218,13 @@ export function applyOptimistic(
         const item = l.menuItemId ? items.get(l.menuItemId) : undefined;
         const note = cmd.note !== undefined ? { note: cmd.note?.trim() || null } : {};
         // Seçim değiştiyse ad, fiyat ve alt satırlar yeniden; yalnız adet değiştiyse ölçeklenir.
+        if (!item && (cmd.options || cmd.components)) unknown = true;
         if (item && (cmd.options || cmd.components)) {
+          missing.delete(l.id);
           const p = configuredLine(item, cmd, groups, quantity);
           return { ...l, ...note, ...mark, name: p.name, unitPrice: p.unitPrice, quantity, total: lineTotal(p.unitPrice, quantity), children: p.children, displayUnitPrice: p.unit, displayTotal: lineTotal(p.unit, quantity), netTotal: undefined };
         }
-        return { ...l, ...note, ...mark, quantity, total: lineTotal(l.unitPrice, quantity), displayTotal: lineTotal(shownUnitPrice(l), quantity), netTotal: scaledNet(l, quantity), children: scaleChildren(l.children ?? [], quantity) };
+        return { ...l, ...note, ...mark, quantity, total: lineTotal(l.unitPrice, quantity), displayTotal: lineTotal(pricingUnit(l), quantity), netTotal: scaledNet(l, quantity), children: scaleChildren(l.children ?? [], quantity) };
       });
       touched = true;
     } else if (cmd.type === 'SET_NOTE') {
@@ -223,7 +236,7 @@ export function applyOptimistic(
           ? lines.filter((l) => l.id !== cmd.lineId)
           : lines.map((l) =>
               l.id === cmd.lineId
-                ? { ...l, quantity: cmd.quantity, total: lineTotal(l.unitPrice, cmd.quantity), displayTotal: lineTotal(shownUnitPrice(l), cmd.quantity), netTotal: scaledNet(l, cmd.quantity), children: scaleChildren(l.children ?? [], cmd.quantity), ...(queued ? { queued: true } : {}) }
+                ? { ...l, quantity: cmd.quantity, total: lineTotal(l.unitPrice, cmd.quantity), displayTotal: lineTotal(pricingUnit(l), cmd.quantity), netTotal: scaledNet(l, cmd.quantity), children: scaleChildren(l.children ?? [], cmd.quantity), ...(queued ? { queued: true } : {}) }
                 : l,
             );
       touched = true;
@@ -232,8 +245,14 @@ export function applyOptimistic(
       touched = true;
     }
   }
-  const base = ticket ?? EMPTY;
+  if (base.hubUnpricedLines?.length && !missing.size && base.localPriceIssue === 'INCOMPLETE') {
+    base = { ...base, localPriceIssue: undefined, hubUnpricedLines: undefined };
+  }
   const pays = pending.filter((p): p is PendingOp & { cmd: Extract<TicketCommand, { type: 'PAY' }> } => p.cmd.type === 'PAY' && !!p.outbox);
+  if (unknown) {
+    const unpriced: TicketView = { ...base, lines, total: 0, remaining: 0, localPriceIssue: 'INCOMPLETE' };
+    return pays.length ? applyQueuedPayments(unpriced, pays) : unpriced;
+  }
   if (!touched && !pays.length) return base;
   // Not değişikliği sunucunun net tutarını ve dağıtımını aynen korur.
   const totals = touched && pending.some(p => changesPrice(p.cmd)) ? reprice(lines, base) : null;
@@ -280,7 +299,7 @@ export function applyQueuedPayments(t: TicketView, pays: { opId: string; cmd: Ex
   }
   const pendingTotal = t.pendingTotal ?? 0;
   const remaining = Math.max(0, t.total - paid - pendingTotal);
-  const closed = t.status === 'OPEN' && remaining === 0 && pendingTotal === 0 && t.total > 0 && pays.some((p) => p.closes !== false);
+  const closed = !t.localPriceIssue && t.status === 'OPEN' && remaining === 0 && pendingTotal === 0 && t.total > 0 && pays.some((p) => p.closes !== false);
   return {
     ...t,
     payments,
