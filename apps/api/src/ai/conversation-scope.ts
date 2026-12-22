@@ -4,7 +4,7 @@ import { moduleOfPermission } from '../modules/modules';
 import { dayIn } from '../workforce/dates';
 import { normalizeTr, toolMeta } from './catalog';
 import { isRevenue } from './report-questions';
-import type { AnsweredScope } from './tools';
+import type { AnsweredScope, AnsweredUnits } from './tools';
 
 /** A previously authorised report must not be passed to a model after a
  * change of role, branch, enabled module or branch module policy. */
@@ -40,22 +40,45 @@ const LIVE_ONLY = ['daily_priorities', 'overdue_invoices'];
 
 /**
  * Yorumlanacak yanıtın çözülmüş kapsamı: raporlarda saklanan dönem ve şube,
- * günlük özetlerde yanıtın verildiği an. Soru metni yeni saatle yeniden
+ * günlük özetlerde yanıtın verildiği an ve kapsadığı şubeler. Soru metni yeni saatle yeniden
  * okunmaz; kapsam bilinmiyorsa `null` döner ve yeni soru istenir.
  */
-export function answeredScope(tool: string, data: unknown, now: Date): { at: Date; answered?: AnsweredScope } | null {
+export function answeredScope(tool: string, data: unknown, now: Date): { at: Date; answered: AnsweredUnits | AnsweredScope } | null {
   const d = (data ?? {}) as { answered?: Partial<AnsweredScope>; asOf?: unknown; grounding?: unknown };
   const at = new Date(typeof d.asOf === 'string' ? d.asOf : NaN);
   if (Number.isNaN(at.getTime()) || d.grounding !== 'data') return null;
-  // Ciro araçlarının dönemi ve şubesi de saklanır; kapsamı saklanmamış eski yanıt verildiği anla kurulur.
-  if (toolMeta(tool)?.period || (isRevenue(tool) && d.answered)) {
-    const a = d.answered;
-    const p = a?.period;
-    if (!p || !isRange(p) || !isRange(p.previous) || typeof p.label !== 'string' || typeof a?.units !== 'string') return null;
+  const a = d.answered;
+  if (typeof a?.units !== 'string') return null;
+  // Ciro araçları tek hesaptan geçer; hepsinin dönemi ve şubesi saklanır.
+  if (toolMeta(tool)?.period || isRevenue(tool)) {
+    const p = a.period;
+    if (!p || !isRange(p) || !isRange(p.previous) || typeof p.label !== 'string') return null;
     return { at, answered: a as AnsweredScope };
   }
   if (LIVE_ONLY.includes(tool) && dayIn(at, 'Europe/Istanbul') !== dayIn(now, 'Europe/Istanbul')) return null;
-  return { at };
+  return { at, answered: { units: a.units } };
+}
+
+interface Stored { role: string; intent: string | null; data: unknown }
+/** Yorumun dayandığı rapor: yorum iletisinde raporun kapsamıyla birlikte saklanır. */
+export interface Basis { tool: string; at: string }
+const basisOf = (data: unknown) => (data as { basis?: Basis } | null)?.basis;
+
+/**
+ * Yorumlanacak rapor. Son yanıt da bir yorumsa onun dayandığı rapora gidilir;
+ * dayanağı saklanmamış eski yorumlar atlanır. Araya başka konu girdiyse
+ * `null` döner. İletiler yeniden eskiye sıralıdır.
+ */
+export function commentedReport(messages: Stored[]): { tool: string; data: unknown } | null {
+  for (const m of messages) {
+    if (m.role !== 'ASSISTANT') continue;
+    const basis = basisOf(m.data);
+    if (basis) return { tool: basis.tool, data: { ...(m.data as object), asOf: basis.at } };
+    if (m.intent !== 'free') return m.intent ? { tool: m.intent, data: m.data } : null;
+    // Verisiz serbest yanıt yorum değildir; önceki raporla ilgisi yoktur.
+    if ((m.data as { grounding?: unknown } | null)?.grounding !== 'data') return null;
+  }
+  return null;
 }
 
 /** A follow-up analysis gets fresh aggregates, not a stale transcript, IDs

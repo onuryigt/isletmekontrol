@@ -6,7 +6,6 @@
  * yoktur. Aynı dönem ve şubelerle açılan rapor aynı rakamı gösterir. Erişim
  * nesnesi asistan sınırıyla daraltılmış gelir (`AiToolsService.run`).
  */
-import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -24,6 +23,7 @@ import { dayIn } from '../workforce/dates';
 import { hoursText } from '../workforce/shift-issues';
 import { money, periodView, revenueAnswer, revenueRows, windows } from './business-day';
 import { normalizeTr, reportText } from './catalog';
+import { UNITS_CHANGED, unitsOf } from './coverage';
 import { DayRange, Period, PeriodSpec, parsePeriod, rangeText, resolvePeriod, spanDays } from './period';
 import { asksFutureRevenue, asksRevenue, EXCLUDING, FIXED_REVENUE, isRevenue, NamedUnit, reportPeriodOf, takeNames, unitName, unknownWords } from './report-questions';
 import type { AnsweredScope, ToolInput, ToolResult, ToolSource } from './tools';
@@ -98,7 +98,6 @@ const nf = (v: number) => v.toLocaleString('tr-TR');
 const pctText = (v: number) => `%${nf(v || 0)}`;
 const signedPct = (v: number) => `${v > 0 ? '+' : ''}${nf(v)}%`;
 const NO_SHARE = 'İadeler düşülünce satış tutarı sıfır ya da altında kaldığı için pay hesaplanmadı.';
-const SCOPE_CHANGED = 'Önceki yanıtın kapsadığı şubeler değişti.';
 const deny = (text: string): Answer => ({ text, sources: [], denied: true });
 
 @Injectable()
@@ -111,7 +110,7 @@ export class AiReportAnswers {
     private readonly breaks: BreaksService,
   ) {}
 
-  async answer(key: string, access: Access, now: Date, input: ToolInput): Promise<Answer> {
+  async answer(key: string, access: Access, now: Date, input: Omit<ToolInput, 'answered'> & { answered?: AnsweredScope }): Promise<Answer> {
     const perm = REPORT_PERMISSION[key] ?? 'SALES_VIEW';
     const { branches: visible, days, counts } = await this.db.run(access, (tx) => this.branches(tx, access, perm, now));
     if (!visible.length) return deny('Bu bilgiyi görebildiğiniz şube yok.');
@@ -121,8 +120,9 @@ export class AiReportAnswers {
     // Görülen her yer zaten bu işletmedeyse süzgeç gerekmez.
     const business = visible.some((b) => b.businessId !== picked.business?.id) ? picked.business : undefined;
     const branches = branch ? [branch] : business ? visible.filter((b) => b.businessId === business.id) : visible;
-    const units = unitsOf(branches);
-    if (input.answered && input.answered.units !== units) return deny(SCOPE_CHANGED);
+    // Satışı olmayan arşiv ciro tablosundan düşer: ciroda arşivlenen şube de kapsamı değiştirir.
+    const units = unitsOf(branches.map((b) => (isRevenue(key) && !b.active ? `${b.id}:arşiv` : b.id)));
+    if (input.answered && input.answered.units !== units) return deny(UNITS_CHANGED);
     // Mola ve giriş-çıkış ekranı takvim gününe, satış ve finans raporları iş gününe bakar.
     // Arşivdeki şube günü belirlemez; kapsamda yalnız arşiv varsa belirler.
     const live = branches.some((b) => b.active) ? branches.filter((b) => b.active) : branches;
@@ -139,7 +139,7 @@ export class AiReportAnswers {
       : business
         ? `${business.name}${partial ? ' (görebildiğiniz şubeler)' : ''}`
         : visible.length === 1 ? visible[0].name : partial ? 'Görebildiğiniz şubeler' : 'Tüm şubeler';
-    const ctx: Ctx = { access, partial, period, branches, branch, business, when: `${where} · ${period.label} (${rangeText(period)})`, categories: input.categories ?? [], now, replay: !!input.answered || !!input.replay };
+    const ctx: Ctx = { access, partial, period, branches, branch, business, when: `${where} · ${period.label} (${rangeText(period)})`, categories: input.categories ?? [], now, replay: !!input.answered };
     const out = await this.answerOf(key, ctx);
     if (out.denied) return out;
     const answered: AnsweredScope = { period, ...(branch ? { branchId: branch.id } : {}), ...(business ? { businessId: business.id } : {}), units };
@@ -621,13 +621,11 @@ function notFound(asked: string, unknown: string[]): string {
 type Unit = { branch?: Branch; business?: { id: string; name: string } };
 type Picked = Unit & { spec?: PeriodSpec };
 
-const unitsOf = (branches: Branch[]) => createHash('sha256').update(branches.map((b) => b.id).sort().join()).digest('hex').slice(0, 16);
-
 /** Saklanan şube ya da işletme, kişinin şimdi görebildikleri arasında yeniden bulunur. */
 function unitAgain(s: AnsweredScope, all: Branch[]): Picked | string {
   const branch = s.branchId ? all.find((b) => b.id === s.branchId) : undefined;
   const of = s.businessId ? all.find((b) => b.businessId === s.businessId) : undefined;
-  if ((s.branchId && !branch) || (s.businessId && !of)) return SCOPE_CHANGED;
+  if ((s.branchId && !branch) || (s.businessId && !of)) return UNITS_CHANGED;
   return { branch, business: of && { id: of.businessId, name: of.business } };
 }
 

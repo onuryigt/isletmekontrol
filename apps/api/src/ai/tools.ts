@@ -32,6 +32,7 @@ import { dailyPriorities, PRIORITY_KEYS, setupStatus } from './business-brief';
 import { money, reportToday } from './business-day';
 import { matchTool, TOOL_CATALOG, ToolMeta } from './catalog';
 import { recordSources, ToolRecord } from './record-links';
+import { COVERAGE, UNITS_CHANGED, unitsOf } from './coverage';
 import type { Period } from './period';
 import { AiReportAnswers, REPORT_PERMISSION } from './report-answers';
 import { FIXED_REVENUE } from './report-questions';
@@ -47,13 +48,15 @@ export interface ToolTable {
   rows: (string | number)[][];
 }
 
+/** Yanıtın kapsadığı şubelerin özeti; değiştiyse kapsam aynı değildir. */
+export interface AnsweredUnits {
+  units: string;
+}
 /** Rapor yanıtının çözülmüş kapsamı: takip sorusu soruyu yeniden okumaz, bunu kullanır. */
-export interface AnsweredScope {
+export interface AnsweredScope extends AnsweredUnits {
   period: Period;
   branchId?: string;
   businessId?: string;
-  /** Yanıtın kapsadığı şubelerin özeti; değiştiyse kapsam aynı değildir. */
-  units: string;
 }
 
 export interface ToolResult {
@@ -65,8 +68,8 @@ export interface ToolResult {
   denied?: boolean;
   /** Öneri anahtarları, gösterilmeden önce erişilebilir hazır sorularla kesişir. */
   followUps?: string[];
-  /** Dönem okuyan raporun çözülmüş kapsamı; yalnız iletiyle saklanır, dışarı verilmez. */
-  answered?: AnsweredScope;
+  /** Yorumlanabilen yanıtın çözülmüş kapsamı; yalnız iletiyle saklanır, dışarı verilmez. */
+  answered?: AnsweredUnits | AnsweredScope;
   /** Ham veri (dış asistan için yapılandırılmış çıktı). */
   data?: unknown;
 }
@@ -92,9 +95,7 @@ export interface ToolInput {
   /** Yalnız dönem metni (dış asistan); okunamazsa varsayılana düşülmez. */
   period?: string;
   /** Takip sorusu: önceki yanıtın kapsamı. Verilince metin okunmaz; şubeler yine izinle denetlenir. */
-  answered?: AnsweredScope;
-  /** Takip sorusu, kapsamı saklanmamış eski yanıt için: araç yanıtın verildiği anla çalışır. */
-  replay?: boolean;
+  answered?: AnsweredUnits | AnsweredScope;
   /** Dış bağlantının izinli grupları; boşsa hepsi. Rapor, izinsiz grubun verisini yanıta katmaz. */
   categories?: string[];
 }
@@ -209,14 +210,30 @@ export class AiToolsService {
     if (!meta || !runner) return { tool: key, text: 'Bu soruyu tanımıyorum.', sources: [], denied: true };
     if (!this.needs[key](access)) return { tool: key, ...this.deniedResult(key, access) };
     try {
+      const units = await this.coverage(key, access);
+      if (units && input.answered && input.answered.units !== units) return { tool: key, text: UNITS_CHANGED, sources: [], denied: true };
       const { records, ...out } = await runner(access, now, input);
       // k4-sadakat (78): kayıt kaynakları; kimliği ham çıktıda olmayan ya da açma izni olmayan düşer.
       const linked = recordSources(access, await this.withBranches(access, records), out.data);
-      return { tool: key, ...out, sources: [...out.sources, ...linked] };
+      return { tool: key, ...out, sources: [...out.sources, ...linked], ...(units && !out.denied ? { answered: { units } } : {}) };
     } catch (e) {
       if (e instanceof ForbiddenException || (e instanceof HttpException && e.getStatus() === 403)) return { tool: key, ...this.deniedResult(key, access) };
       throw e;
     }
+  }
+
+  /** Günlük yanıtın kapsadığı şubelerin özeti; başka araçta null. */
+  private async coverage(key: string, access: Access): Promise<string | null> {
+    const c = COVERAGE[key];
+    if (!c) return null;
+    const ors = c.perms.filter((p) => managerScope(access, p)).map((p) => access.branchWhere(p)).filter((w): w is Record<string, unknown> => !!w);
+    if (!ors.length) return unitsOf([]);
+    const rows = await this.db.run(access, (tx) =>
+      tx.branch.findMany({
+        where: { AND: [anyBranchWhere(ors), c.archived ? {} : { archivedAt: null, business: { archivedAt: null } }] },
+        select: { id: true },
+      }));
+    return unitsOf(rows.map((b) => b.id));
   }
 
   private deniedResult(key: string, access: Access): Omit<ToolResult, 'tool'> {
@@ -274,8 +291,6 @@ export class AiToolsService {
     daily_priorities: (access, now) => dailyPriorities(key => this.run(key, access, now)),
     setup_status: (access, now) => this.db.run(access, async tx =>
       setupStatus(tx, access, now, await this.assistantBranches(tx, access, 'POS_MANAGE'))),
-    // Ciro soruları tek hesaptan geçer; araçlar yalnız dönem yazılmadığında gösterdikleri dönemle ayrılır.
-    ...Object.fromEntries(Object.keys(FIXED_REVENUE).map((key): [string, Runner] => [key, (access, now, input) => this.reports.answer(key, access, now, input)])),
     top_products_today: this.salesToday('top_products_today'),
     payments_today: this.salesToday('payments_today'),
     covers_today: this.salesToday('covers_today'),
@@ -680,8 +695,9 @@ export class AiToolsService {
       };
     },
 
-    // Dönemi sorudan okuyan rapor araçları (report-answers.ts).
-    ...Object.fromEntries(Object.keys(REPORT_PERMISSION).map((key) => [key, ((access, now, input) => this.reports.answer(key, access, now, input)) as Runner])),
+    // Dönemi sorudan okuyan rapor araçları (report-answers.ts). Ciro soruları tek hesaptan geçer;
+    // ciro araçları yalnız dönem yazılmadığında gösterdikleri dönemle ayrılır.
+    ...Object.fromEntries([...Object.keys(FIXED_REVENUE), ...Object.keys(REPORT_PERMISSION)].map((key) => [key, ((access, now, input) => this.reports.answer(key, access, now, { ...input, answered: input.answered as AnsweredScope | undefined })) as Runner])),
   };
 }
 

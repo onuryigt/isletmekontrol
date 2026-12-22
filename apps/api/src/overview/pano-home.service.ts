@@ -17,6 +17,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import type { PermissionKey } from '../access/permissions';
+import { recordedClock, recordedDayShift } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { INVOICE_KIND_LABEL, INVOICE_STATUS_LABEL } from '../finance/ledger';
 import { LEDGER_READERS } from '../finance/ledger-common';
@@ -32,7 +33,7 @@ import { dayIn } from '../workforce/dates';
 import { clockText } from '../workforce/leave-terms';
 import { activeBranches, coversPerson, expandUnits } from '../workforce/workplace';
 import { costOnDay, groupCostHistory, nextBirthday, PulseEntry, pulseCoverage, pulseLine, STAFF_DISCOUNT_NAME, UnitCost, weekOf } from './pano-home';
-import { addDays, fromDay, mondayOf, PeriodPreset, resolvePeriod } from './period-range';
+import { addDays, fromDay, mondayOf, PeriodPreset, periodsFor } from './period-range';
 import { t } from '../i18n/dictionary';
 import { notifyLocalized } from '../notices/localized-notify';
 
@@ -56,6 +57,9 @@ interface HBranch {
   name: string;
   businessId: string;
   timezone: string;
+  /** Süren kayıtlı iş günü ve takvim günü. */
+  today: string;
+  calendar: string;
 }
 
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
@@ -68,17 +72,20 @@ export class PanoHomeService {
     private readonly notifications: NotificationsService,
   ) {}
 
-  private async branches(tx: Tx, access: Access, permission: string, q: HomeQuery): Promise<HBranch[] | null> {
+  private async branches(tx: Tx, access: Access, permission: string, q: HomeQuery, now: Date): Promise<HBranch[] | null> {
     const scope = access.scopeOf(permission);
     if (!scope || scope === 'OWN') return null;
     const where = access.branchWhere(permission);
     if (!where) return null;
     const rows = await tx.branch.findMany({
       where: { AND: [where, { archivedAt: null, business: { archivedAt: null } }] },
-      include: { business: { select: { timezone: true } } },
+      include: { business: { select: { timezone: true } }, salesTarget: { select: { openHour: true, closeHour: true } } },
       orderBy: [{ business: { name: 'asc' } }, { name: 'asc' }],
     });
-    let list = rows.map((b) => ({ id: b.id, name: b.name, businessId: b.businessId, timezone: b.timezone ?? b.business.timezone ?? DEFAULT_TZ }));
+    let list = rows.map((b) => {
+      const timezone = b.timezone ?? b.business.timezone ?? DEFAULT_TZ;
+      return { id: b.id, name: b.name, businessId: b.businessId, timezone, today: recordedClock(now, timezone, recordedDayShift(b.dayCutoffHour, b.salesTarget)).day, calendar: dayIn(now, timezone) };
+    });
     if (q.businessId) list = list.filter((b) => b.businessId === q.businessId);
     if (q.branchId) list = list.filter((b) => b.id === q.branchId);
     return list;
@@ -97,11 +104,12 @@ export class PanoHomeService {
     if (!access.has('STOCK_VIEW')) throw new ForbiddenException('Stoku görme yetkiniz yok.');
     return this.db.run(access, async (tx) => {
       await this.checkFilter(tx, q);
-      const branches = await this.branches(tx, access, 'STOCK_VIEW', q);
+      const branches = await this.branches(tx, access, 'STOCK_VIEW', q, now);
       if (!branches) throw new ForbiddenException('Stoku yönetici olarak görme yetkiniz yok.');
       const timeZone = branches[0]?.timezone ?? DEFAULT_TZ;
-      const p = resolvePeriod(q.preset ?? 'today', dayIn(now, timeZone), { from: q.from, to: q.to });
-      if ('error' in p) throw new BadRequestException(p.error);
+      const resolved = periodsFor(q.preset ?? 'today', branches, dayIn(now, timeZone), { from: q.from, to: q.to });
+      if ('error' in resolved) throw new BadRequestException(resolved.error);
+      const p = resolved.period;
       const costAvailable = await isModuleEnabled(tx, 'STOCK');
       const salesAllowed = access.has('SALES_VIEW');
       const salesBranches = salesAllowed ? branches.filter((b) => access.coversBranch('SALES_VIEW', b)) : [];
@@ -165,15 +173,15 @@ export class PanoHomeService {
       const groups: Record<'sale' | 'treat' | 'staff' | 'waste', PulseEntry[]> = { sale: [], treat: [], staff: [], waste: [] };
       if (salesBranches.length) {
         const rows = await tx.$queryRaw<{ business_id: string; key: string | null; name: string; kind: 'sale' | 'treat' | 'staff'; day: string; qty: number; list: number; revenue: number }[]>(Prisma.sql`
-          WITH x AS (
+          WITH w(branch_id, d1, d2) AS (VALUES ${Prisma.join(salesBranches.map((b) => Prisma.sql`(${b.id}::uuid, ${resolved.of(b).from}::date, ${resolved.of(b).to}::date)`))}),
+          x AS (
             SELECT s.business_id, i.product_key AS key, i.name, s.business_date::text AS day,
               CASE WHEN NOT i.treat THEN 'sale' WHEN i.discount_name = ${STAFF_DISCOUNT_NAME} THEN 'staff' ELSE 'treat' END AS kind,
               CASE WHEN s.type = 'RETURN' THEN -1 ELSE 1 END AS sign, i.quantity,
               COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::int) AS list,
               CASE WHEN i.non_revenue OR i.treat THEN 0 ELSE i.total END AS revenue
-            FROM sales s JOIN sale_items i ON i.sale_id = s.id
-            WHERE s.branch_id = ANY(${salesBranches.map((b) => b.id)}::uuid[]) AND s.status = 'COMPLETED'
-              AND s.business_date BETWEEN ${p.from}::date AND ${p.to}::date AND s.sold_at < (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+            FROM w JOIN sales s ON s.branch_id = w.branch_id JOIN sale_items i ON i.sale_id = s.id
+            WHERE s.status = 'COMPLETED' AND s.business_date BETWEEN w.d1 AND w.d2 AND s.sold_at < (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')
           )
           SELECT business_id, key, MAX(name) AS name, kind, day,
             SUM(sign * quantity)::float8 AS qty, SUM(sign * list)::float8 AS list, SUM(sign * revenue)::float8 AS revenue
@@ -189,10 +197,15 @@ export class PanoHomeService {
           });
         }
       }
+      // Zayi takvim gününe yazılır: süren iş gününde gece yarısından sonraki kayıt da sayılır.
+      const wasteDays = (b: HBranch) => {
+        const own = resolved.of(b);
+        return { gte: fromDay(own.from), lte: fromDay(own.includesToday && b.calendar > own.to ? b.calendar : own.to) };
+      };
       const wastes = branches.length
         ? await tx.stockWaste.groupBy({
             by: ['productId'],
-            where: { branchId: { in: branches.map((b) => b.id) }, status: 'ACTIVE', wasteDate: { gte: fromDay(p.from), lte: fromDay(p.to) } },
+            where: { status: 'ACTIVE', OR: branches.map((b) => ({ branchId: b.id, wasteDate: wasteDays(b) })) },
             _sum: { costAmount: true, quantity: true, baseQuantity: true },
             _count: { _all: true, costAmount: true },
           })

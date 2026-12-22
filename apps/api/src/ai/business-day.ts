@@ -11,7 +11,8 @@ export const money = (minor: number, currency: string) =>
 
 /**
  * Match sale_set_business_date, including the overnight fallback for branches
- * with no explicit cut-off. A till-supplied business_date remains authoritative.
+ * with no explicit cut-off: the SQL form of recordedClock/recordedDayShift
+ * (common/clock.ts). A till-supplied business_date remains authoritative.
  * Compare to the same local wall time, not a full day, even across DST changes.
  * Callers pass only active branches visible under SALES_VIEW.
  */

@@ -228,13 +228,42 @@ describe('asistan ciro soruları', () => {
       expect(context.text).toBe(first.content);
       await db.query('DELETE FROM sales WHERE id = $1', [late]);
     }
-    // Kapsamı saklanmamış eski yanıt, verildiği anla kurulur.
+  });
+
+  it('kapsamı saklanmamış ya da şubesi arşivlenmiş ciro yanıtı yorumlanmaz; kredi ve sağlayıcı kullanılmaz', async () => {
+    for (const [q, tool] of [['bugün ciro', 'revenue_today'], ['dün ciro', 'revenue_yesterday'], ['bu hafta ciro', 'revenue_week'], ['bu ay ciro', 'revenue_period']]) {
+      for (const change of ['kapsam', 'arşiv']) {
+        clock = NOW;
+        const old = await ask(q);
+        if (change === 'kapsam') await db.query("UPDATE ai_messages SET data = data - 'answered' WHERE id = $1", [old.id]);
+        else await db.query('UPDATE branches SET archived_at = now() WHERE id = $1', [kadikoy]);
+        try {
+          clock = new Date('2026-12-24T12:00:00+03:00');
+          const calls = provider.calls.length;
+          const r = await post({ text: 'Bunu yorumla', conversationId: old.conversationId });
+          expect([q, change, r.credits, provider.calls.length - calls]).toEqual([q, change, 0, 0]);
+          expect(r.messages[1]).toMatchObject({ intent: tool, grounding: 'none', table: null, credits: 0 });
+          expect(r.messages[1].content).toMatch(/yeniden sorun/);
+        } finally {
+          await db.query('UPDATE branches SET archived_at = NULL WHERE id = $1', [kadikoy]);
+        }
+      }
+    }
+  });
+
+  it('art arda ciro yorumları ilk yanıtın dönemini, şubesini ve anını kullanır', async () => {
     clock = NOW;
-    const old = await ask('bugün ciro');
-    await db.query("UPDATE ai_messages SET data = data - 'answered' WHERE id = $1", [old.id]);
-    clock = new Date('2026-12-24T12:00:00+03:00');
-    await post({ text: 'Bunu yorumla', conversationId: old.conversationId });
-    expect((provider.calls.at(-1)!.context as { table: unknown }).table).toEqual(old.table);
+    const first = await ask('Kadıköy bu ay ciro');
+    const late = await sale(kadikoy, '2026-12-23', '22:00', 77_700);
+    try {
+      for (const [i, text] of ['Bunu yorumla', 'Neden böyle?', 'Ne yapmalıyım?'].entries()) {
+        clock = new Date(Date.parse('2027-01-02T12:00:00+03:00') + i * 60_000);
+        expect((await post({ text, conversationId: first.conversationId })).credits).toBeGreaterThan(0);
+        expect(provider.calls.at(-1)!.context).toMatchObject({ tool: 'revenue_period', text: first.content, table: first.table });
+      }
+    } finally {
+      await db.query('DELETE FROM sales WHERE id = $1', [late]);
+    }
   });
 
   it('gece yarısından sonra kesim saatine kadar "bugün" önceki iş günüdür', async () => {

@@ -7,7 +7,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import type { PermissionKey } from '../access/permissions';
-import { addDays, businessDayShift, localClock, zonedInstant } from '../common/clock';
+import { addDays, recordedClock, recordedDayShift, zonedInstant } from '../common/clock';
 import type { Tx } from '../db/prisma.service';
 import { currentRequestMeta } from '../db/request-context';
 import { effectiveAccountState } from '../billing/account-state';
@@ -70,7 +70,7 @@ const toFinBranch = (b: BranchRow): FinBranch => ({
   businessId: b.businessId,
   businessName: b.business.name,
   tz: b.timezone ?? b.business.timezone,
-  shift: b.dayCutoffHour != null ? b.dayCutoffHour * 60 : b.salesTarget ? businessDayShift({ openHour: b.salesTarget.openHour, closeHour: b.salesTarget.closeHour }) : 0,
+  shift: recordedDayShift(b.dayCutoffHour, b.salesTarget),
   archived: !!(b.archivedAt || b.business.archivedAt),
 });
 
@@ -173,8 +173,7 @@ export function mustDay(value: string, label = 'Tarih'): string {
 
 /** Şubenin şu anki iş günü ve o günün bittiği an. */
 export function businessToday(b: FinBranch, now: Date): string {
-  const c = localClock(now, b.tz);
-  return c.minute < b.shift ? addDays(c.day, -1) : c.day;
+  return recordedClock(now, b.tz, b.shift).day;
 }
 
 export const dayStart = (b: FinBranch, day: string) => zonedInstant(day, b.shift, b.tz);
