@@ -32,7 +32,14 @@ export type ConflictOption =
   /** Tutarın tamamı kasa farkı: müşteriye geri verildi. */
   | 'pay_diff_refunded'
   /** Tutarın tamamı kasa farkı: kasada fazla olarak kaldı. */
-  | 'pay_diff_kept';
+  | 'pay_diff_kept'
+  | 'verify_payment';
+
+/** Eski sürümde saklanmış seçimleri de geçersiz kıl. Yalnızca mevcut kaydı oku. */
+export function paymentReview(code?: string): string | undefined {
+  if (code === 'POS_OP_APPLIED') return 'Bu ödeme adisyona işlenmiş. Tekrar ödeme almayın veya iade yapmayın.';
+  if (code === 'POS_PAYMENT_HELD_RESOLVED') return 'Kasa farkı için daha önce karar verilmiş. Tekrar ödeme almayın veya iade yapmayın.';
+}
 
 /** POS-10b: ödeme çakışmasının tutarları (seçenek metinleri bunlarla yazılır). */
 export interface PayConflictInfo {
@@ -218,6 +225,8 @@ function rebasePayment(cmd: Extract<TicketCommand, { type: 'PAY' }>, err: OpErro
   const pay: PayConflictInfo = { amount, remaining, expectedRemaining: cmd.expectedRemaining ?? (typeof d.expectedRemaining === 'number' ? d.expectedRemaining : null), closed };
   const diffs: ConflictOption[] = ['pay_diff_refunded', 'pay_diff_kept'];
   const conflict = (message: string, options: ConflictOption[]): RebaseDecision => ({ action: 'conflict', ticket, conflict: { ...base, kind: 'payment', message, options, pay } });
+  const review = paymentReview(err.code);
+  if (review) return conflict(review, ['verify_payment']);
   if (err.code === 'TICKET_LOCKED' || err.status === 423) {
     const lock = (err.details as { lock?: TicketLock } | undefined)?.lock;
     return conflict(`Ödeme işlenemedi: adisyonu ${lock?.name ?? 'başka bir personel'} düzenliyor.`, [...(opts.canTakeover ? (['takeover'] as const) : []), 'retry', ...diffs]);
@@ -254,6 +263,7 @@ export const OPTION_LABEL: Record<ConflictOption, string> = {
   pay_part_refunded: 'Kalanı işle, fazlasını müşteriye iade et',
   pay_diff_refunded: 'Para müşteriye geri verildi (kasa farkı)',
   pay_diff_kept: 'Para kasada kaldı (kasa farkı)',
+  verify_payment: 'Ödeme sonucunu kontrol et',
 };
 
 /** Seçeneğin kısa açıklaması. */
@@ -269,6 +279,7 @@ export const OPTION_HINT: Record<ConflictOption, string> = {
   pay_part_refunded: 'Adisyonun güncel kalanı kadarı işlenir; fazlası müşteriye geri verilir ve kasa farkı olarak kaydedilir.',
   pay_diff_refunded: 'Ödeme adisyona işlenmez; tutar müşteriye geri verildi diye kasa farkı kaydı yazılır.',
   pay_diff_kept: 'Ödeme adisyona işlenmez; tutar kasada fazla olarak kaydedilir (gün sonunda görünür).',
+  verify_payment: 'Sadece kayıt sorgulanır. Yeni tahsilat veya iade yapılmaz.',
 };
 
 /** POS-10b: ödeme çakışmasında seçeneğin tutarlı metni ("Alınan 120,00 ₺'yi işle; kalan 30,00 ₺ kalır"). */
@@ -278,7 +289,7 @@ export function payOptionText(o: ConflictOption, p: PayConflictInfo, money: (k: 
     case 'pay_apply':
       return { label: `Alınan ${money(p.amount)} nakdi bu adisyona işle`, hint: p.amount === rem ? 'Adisyon kapanır. Başka tutar alınmaz.' : `Adisyon açık kalır: kalan ${money(rem - p.amount)}. Başka tutar alınmaz.` };
     case 'pay_part_refunded':
-      return { label: `Kalanı (${money(rem)}) işle, fazlasını (${money(p.amount - rem)}) müşteriye iade et`, hint: 'Fazla tutar kasa farkı olarak kaydedilir; müşteriye nakit geri verin.' };
+      return { label: `Kalanı (${money(rem)}) işle, fazlasını (${money(p.amount - rem)}) müşteriye iade et`, hint: 'Fazla tutar kasa farkı olarak kaydedilir. Onay gelmeden para vermeyin.' };
     case 'pay_diff_refunded':
       return { label: `${money(p.amount)} müşteriye geri verildi`, hint: 'Ödeme adisyona işlenmez; kasa farkı (iade) kaydı yazılır.' };
     case 'pay_diff_kept':

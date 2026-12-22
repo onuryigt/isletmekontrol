@@ -141,6 +141,8 @@ interface DeviceOpts {
   role: 'hub' | 'client' | null;
   cloud: ReturnType<typeof fakeCloud>;
   clock: { t: number };
+  /** Verilirse bekleme süresi de bu saatle ölçülür; yavaş makinede deneme sayısı değişmez. */
+  engineClock?: { t: number };
   shell?: boolean;
   transport?: RelayTransport;
   assignment?: HubAssignment;
@@ -155,6 +157,8 @@ interface DeviceOpts {
   printWait?: HubLinkDeps['printWait'];
   terminalName?: string;
   notify?: HubLinkDeps['notify'];
+  /** Verilirse bağlantının beklemeleri testin elindedir. */
+  sleep?: HubLinkDeps['sleep'];
 }
 
 function device(o: DeviceOpts): Device {
@@ -179,6 +183,7 @@ function device(o: DeviceOpts): Device {
     newId: uuid,
     assignTempNumber: async () => ++temp,
     backoffBaseMs: 1,
+    ...(o.engineClock ? { now: () => o.engineClock!.t } : {}),
     holdEntry: (e) => holder.link?.holds(e) ?? false,
     isHub: () => holder.link?.role === 'hub',
   });
@@ -193,7 +198,7 @@ function device(o: DeviceOpts): Device {
     app: 'test',
     store,
     now: () => o.clock.t,
-    sleep: async () => undefined,
+    sleep: o.sleep ?? (async () => undefined),
     terminalId: () => (o.role === 'hub' ? 'hub-1' : 'kasa-2'),
     fetchAssignment: async () => {
       dev.fetched++;
@@ -803,7 +808,7 @@ describe('aktarılan kaydın çakışması asıl cihazda çözülür', () => {
   it('§24: aktarılmış ödemenin kalıcı reddi kaydı takılı bırakmaz (yöneticide, kuyruktan çıkar); yarış sınırlı denenir', async () => {
     const clock = { t: Date.now() };
     const cloud = fakeCloud();
-    const hub = device({ role: 'hub', cloud, clock });
+    const hub = device({ role: 'hub', cloud, clock, engineClock: clock });
     await hub.outbox.ready;
     const payCmd = { type: 'PAY', paymentMethodId: 'nakit', amount: 100, mode: 'AMOUNT', tendered: 100, expectedRemaining: 100, offline: true } as never;
     const P1 = '77777777-7777-4777-8777-777777777771';
@@ -1086,6 +1091,56 @@ const sendResponse = (k: { sent: CommandRequest[]; hub: Device }, opId: string) 
 };
 
 describe('ana kasa: kesintide mutfak fişi', () => {
+  it('ana kasanın bastığı ikinci kasa ürünü istemcinin kuyruğundan çekilemez; basılmamış ürün çekilir', async () => {
+    const k = await kitchenPair();
+    await orderAndSend(k);
+    expect(k.till.jobs.flat().length).toBeGreaterThan(0);
+    const adds = () => k.client.outbox.entries().filter((e) => e.cmd?.type === 'ADD_ITEM').map((e) => (e.cmd as { menuItemId: string }).menuItemId);
+    const pide = k.client.outbox.entries().find((e) => e.cmd?.type === 'ADD_ITEM')!;
+    // Ret biçimi serbest (false ya da hata); kalem kuyruktan düşmez.
+    const sonuc = await k.client.engine.cancelQueuedAdd(`tmp-${pide.opId}`).catch(() => false);
+    expect(sonuc).toBe(false);
+    expect(adds()).toEqual(['pide', 'ayran']);
+    expect(k.client.outbox.entries().some((e) => e.cmd?.type === 'SEND')).toBe(true);
+    // Gönderimden sonra eklenen ürün basılmadı.
+    const yeni = await k.client.engine.enqueue(entry({ ticketId: 'tk1', cmd: { type: 'ADD_ITEM', menuItemId: 'pide', quantity: 1 } }));
+    expect(await k.client.engine.cancelQueuedAdd(`tmp-${yeni.opId}`)).toBe(true);
+    expect(adds()).toEqual(['pide', 'ayran']);
+  });
+
+  it('ikinci kasadan gelen silme ve azaltma basılmış üründe reddedilir, ana kasanın kuyruğuna girmez', async () => {
+    const k = await kitchenPair();
+    await orderAndSend(k);
+    const pide = k.client.outbox.entries().find((e) => e.cmd?.type === 'ADD_ITEM')!;
+    const lineId = `tmp-${pide.opId}`;
+    for (const cmd of [{ type: 'REMOVE_LINE', lineId }, { type: 'SET_QUANTITY', lineId, quantity: 1 }, { type: 'UPDATE_LINE', lineId, quantity: 1 }, { type: 'DISCARD' }]) {
+      // Ekran koruması atlanmış (eski sürüm ikinci kasa) gibi doğrudan kuyruğa yazılır.
+      const op = await k.client.engine.enqueue(entry({ ticketId: 'tk1', cmd: cmd as never }));
+      await k.client.link.slow();
+      expect(sendResponse(k, op.opId)).toMatchObject({ result: 'rejected', message: 'Bu ürün mutfağa basıldı. İptali internet gelince yapılır.' });
+      expect(k.hub.outbox.byOp(op.opId)).toBeUndefined();
+      await k.client.outbox.remove(op.seq);
+    }
+  });
+
+  it('ikinci kasada basılmış ürünün adedi artınca ana kasa yalnız artışı basar ya da işlemi reddeder; sessiz kalmaz', async () => {
+    const k = await kitchenPair();
+    await orderAndSend(k);
+    const pide = k.client.outbox.entries().find((e) => e.cmd?.type === 'ADD_ITEM')!;
+    const artis = await k.client.engine.enqueue(entry({ ticketId: 'tk1', cmd: { type: 'SET_QUANTITY', lineId: `tmp-${pide.opId}`, quantity: 3 } }));
+    const op = await k.client.engine.enqueue(entry({ ticketId: 'tk1', cmd: { type: 'SEND', holdCourses: false } as never }));
+    await k.client.link.slow();
+    if (sendResponse(k, artis.opId)?.result === 'rejected') {
+      // Sıra reddedilen işlemde durur: arkasındaki gönderim yola çıkmaz, ana kasa yeni fiş basmaz, istemci uyarır.
+      expect(k.sent.filter((r) => r.entry.opId === op.opId)).toEqual([]);
+      expect(k.till.jobs.slice(1)).toEqual([]);
+      expect(k.client.outbox.byOp(artis.opId)?.state).toBe('conflict');
+      return;
+    }
+    const eksikBildirildi = sendResponse(k, op.opId)?.print?.missed?.length > 0;
+    if (!eksikBildirildi) expect(k.till.jobs.slice(1).flat().map((j) => [j.printer.id, j.qty])).toEqual([[OVEN, 1]]);
+  });
+
   it('istemci kendisi bastıysa (localPrinted) ana kasa basmaz; işaret olduğu gibi buluta gider, sunucu yeniden basmaz', async () => {
     const k = await kitchenPair();
     const marks = [`${OVEN}:KITCHEN:2000`, `${BAR}:KITCHEN:1000`];
@@ -1386,6 +1441,63 @@ describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () =
     expect((await take(k2, payEntry('s2', 10000, 10000))).kind).toBe('accepted');
   });
 
+  /** %10 indirimli: 300,00 yerine 270,00. */
+  const discounted = (id: string) => ({ ...cloudTicket(id), total: 27000, remaining: 27000, discountTotal: 3000, discount: { type: 'PERCENT', value: 1000, maxAmount: null, amount: 3000, name: 'Öğrenci', reason: null, byName: null } }) as unknown as Ticket;
+
+  it('indirimli adisyonda ayırma ve ödeme net tutarla geçer; istemci komuta eski ana kasanın bilmediği alan eklemez', async () => {
+    const k = await kitchenPair();
+    k.hub.engine.noteTicket(discounted('s6'));
+    k.client.engine.noteTicket(discounted('s6'));
+    await k.client.link.slow();
+    expect(await k.client.link.payCheck(payEntry('s6', 30000, 30000))).toMatchObject({ kind: 'rejected', response: { code: 'PAY_STALE', ticket: { net: 27000, remaining: 27000 } } });
+    expect(await take(k, payEntry('s6', 27000, 27000))).toMatchObject({ kind: 'accepted', response: { ticket: { net: 27000 } } });
+    // Yayındaki (3b00f26a) ana kasanın kabul ettiği alanlar; fazlası 400 ile reddedilir.
+    const known3b00 = {
+      entry: ['opId', 'ticketId', 'kind', 'open', 'cmd', 'base', 'membershipId', 'staffName', 'createdAt', 'origin'],
+      cmd: ['type', 'paymentMethodId', 'amount', 'mode', 'tendered', 'tip', 'expectedRemaining', 'localPrinted', 'reserve'],
+      origin: ['terminalId', 'deviceTime', 'sig', 'epoch', 'terminalName'],
+    };
+    const pays = k.sent.filter((r) => r.entry.cmd?.type === 'PAY');
+    expect(pays).toHaveLength(3);
+    for (const r of pays) {
+      expect(known3b00.entry).toEqual(expect.arrayContaining(Object.keys(r.entry)));
+      expect(known3b00.cmd).toEqual(expect.arrayContaining(Object.keys(r.entry.cmd!)));
+      expect(known3b00.origin).toEqual(expect.arrayContaining(Object.keys(r.entry.origin)));
+    }
+  });
+
+  it('eski ana kasa: adisyonu yalnız yayından bilen kasada tutar kesin değildir; kendi sunucu kopyası olan kasa ondan öder', async () => {
+    const clock = { t: Date.parse('2026-12-20T10:00:00Z') };
+    const cloud = fakeCloud();
+    // 3b00f26a ana kasası: net yok, kalan = indirimsiz satır toplamı − ödenen.
+    const old: HubTicket = { id: 's7', tableId: null, label: '#7', number: 7, version: 3, total: 30000, paid: 0, lockedBy: null, lines: [{ id: 'L1', name: 'Kebap', quantity: 1, note: null, total: 30000, menuItemId: 'kebap', unitPrice: 30000, taxRateBp: 1000 }] };
+    const oldHub: RelayTransport = {
+      async send(r) {
+        const c = r.entry.cmd as { amount: number; expectedRemaining: number };
+        const ok = c.expectedRemaining === 30000 && c.amount <= 30000;
+        return { kind: 'response', latencyMs: 5, body: { v: 1, app: 'eski', opId: r.entry.opId, boot: 'eski', stateVersion: 1, ticket: old, ...(ok ? { result: 'accepted' } : { result: 'rejected', code: 'PAY_STALE', message: 'Hesap değişmiş: kalan 30000.' }) } };
+      },
+    };
+    const client = device({ role: 'client', cloud, clock, transport: oldHub });
+    await client.outbox.ready;
+    await client.link.refresh();
+    client.store.setItem(HUB_KEYS.relayLink, JSON.stringify({ at: clock.t, ok: true, hubTerminalId: 'hub-1' }));
+    client.store.setItem(HUB_KEYS.relayState, JSON.stringify({ v: 1, app: 'eski', boot: 'eski', version: 1, full: true, hub: { terminalId: 'hub-1', cloud: 'offline', pending: 0, conflicts: 0 }, tickets: [old], removed: [] }));
+    await client.link.slow();
+    expect(client.link.route).toBe('hub');
+    expect(client.link.hubTicket('s7')).toMatchObject({ total: 30000, localPriceIssue: 'OLD_HUB' });
+    // İndirimsiz olduğunu kendi kopyasından bilen kasa satışı durdurmaz.
+    client.engine.noteTicket(cloudTicket('s7'));
+    expect(client.link.hubTicket('s7')).toBeNull();
+    expect((await client.link.payCheck(payEntry('s7', 30000, 30000))).kind).toBe('accepted');
+    // Kopyasında indirim olan kasa net tutarı ister; eski ana kasa onaylayamaz, para alınmaz.
+    client.engine.noteTicket({ ...discounted('s7'), version: 4 });
+    const r = await client.link.payCheck(payEntry('s7', 27000, 27000));
+    expect(r).toMatchObject({ kind: 'rejected', response: { code: 'PAY_STALE' } });
+    // Yanıttaki brüt tutar ekrana kesin tutar olarak geçmez.
+    expect(r.kind === 'rejected' && fromHubTicket(r.response.ticket!).localPriceIssue).toBe('OLD_HUB');
+  });
+
   it('ana kasa yanıt vermezse kasiyer bekletilmez: kısa süre sonra "ulaşılamadı", ödeme cihaz kuyruğunda kalır', async () => {
     const clock = { t: Date.parse('2026-12-20T10:00:00Z') };
     const cloud = fakeCloud();
@@ -1448,5 +1560,115 @@ describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () =
     k3.clock.t += HUB_LIMITS.payMarkWaitMs + 1;
     expect(k3.hub.link.holds(held)).toBe(false);
     expect(k3.notes.hub.join('\n')).toMatch(/Fiş belirsiz/);
+  });
+});
+
+describe('ikinci kasanın ekranı yeniden kurulurken geciken ana kasa yanıtı', () => {
+  /** Beklemeler elle ilerler: hangi ekranın önce baktığı makinenin hızına bağlı değildir. */
+  function bekleme() {
+    const sirada: (() => void)[] = [];
+    return {
+      sleep: () => new Promise<void>((r) => { sirada.push(r); }),
+      ilerlet: async () => { for (const r of sirada.splice(0)) r(); await dur(); },
+    };
+  }
+  const dur = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
+
+  async function sahne() {
+    const clock = { t: Date.parse('2026-12-20T10:00:00Z') };
+    const cloud = fakeCloud();
+    const hub = device({ role: 'hub', cloud, clock });
+    await hub.outbox.ready;
+    await hub.link.refresh();
+    hub.engine.noteTicket({ id: 's9', number: 9, status: 'OPEN', version: 3, total: 7500, paidTotal: 0, pendingTotal: 0, tableId: null, orderType: 'TAKEAWAY', openedAt: '2026-12-20T09:00:00.000Z', lines: [{ id: 'L1', menuItemId: 'tost', name: 'Tost', quantity: 1, note: null, unitPrice: 7500, total: 7500, displayTotal: 7500, taxRateBp: 1000, children: [] }] } as unknown as Ticket);
+    await hub.link.fast();
+    const db = memoryDb();
+    const store = memStore();
+    /** Aynı kasada (aynı depo ve kayıtlar) ekranı kurar; gerçek `localStorage` kanalı kullanılır. */
+    const ekran = async () => {
+      const b = bekleme();
+      shellUp(store, clock.t);
+      const d = device({ role: 'client', cloud, clock, db, store, sleep: b.sleep });
+      await d.outbox.ready;
+      // Bekleyen kayıt varsa bu turlar ana kasa yanıtını bekler; test onları ayrıca ilerletir.
+      void d.link.refresh();
+      await dur();
+      feed(d, hub, clock);
+      void d.link.slow();
+      await dur();
+      expect(d.link.route).toBe('hub');
+      return { ...d, ilerlet: b.ilerlet };
+    };
+    const kuyruk = () => JSON.parse(store.getItem(HUB_KEYS.relayQueue) ?? '[]') as { opId: string; request: CommandRequest }[];
+    /** Kabuk isteği alır ve ana kasaya götürür; yanıt `teslim` çağrılana kadar yoldadır. */
+    const al = async () => {
+      const q = kuyruk();
+      store.setItem(HUB_KEYS.relayQueue, '[]');
+      const yanit: Record<string, unknown> = {};
+      for (const { opId, request } of q) {
+        const body = { ...request, entry: { ...request.entry, origin: { ...request.entry.origin, sig: SIG } } };
+        hub.store.setItem(HUB_KEYS.inbox, JSON.stringify([{ requestId: request.requestId, path: '/v1/komut', device: 'kasa-2', body, at: clock.t }]));
+        await hub.link.fast();
+        yanit[opId] = JSON.parse(hub.store.getItem(HUB_KEYS.outbox)!)[request.requestId].body;
+      }
+      return { sayi: q.length, teslim: () => store.setItem(HUB_KEYS.relayResults, JSON.stringify(Object.fromEntries(Object.entries(yanit).map(([id, body]) => [id, { kind: 'response', body, latencyMs: 5, at: clock.t }])))) };
+    };
+    const odeme = entry({ ticketId: 's9', cmd: { type: 'PAY', paymentMethodId: 'nakit', amount: 2500, mode: 'AMOUNT', tendered: 2500, expectedRemaining: 7500, localPrinted: [] } as never });
+    return { clock, hub, store, ekran, kuyruk, al, odeme };
+  }
+
+  it('kapanan ekran, yeni ekranın beklediği ödeme yanıtını tüketmez; ana kasada tek ödeme kalır', async () => {
+    const k = await sahne();
+    const eski = await k.ekran();
+    await eski.outbox.add(k.odeme);
+    void eski.link.sendPay(k.odeme.opId);
+    await dur();
+    const ilk = await k.al();
+    expect(ilk.sayi).toBe(1);
+    eski.link.stop();
+
+    const yeni = await k.ekran();
+    void yeni.link.sendPay(k.odeme.opId);
+    await dur();
+    expect(k.kuyruk().map((q) => q.opId)).toEqual([k.odeme.opId]);
+    const ikinci = await k.al();
+    ikinci.teslim();
+    // En kötü sıra: önce kapanmış ekranın okuyucusu uyanır.
+    await eski.ilerlet();
+    await yeni.ilerlet();
+    expect(yeni.outbox.byOp(k.odeme.opId)!.relay?.relayState).toBe('relayed');
+    expect(k.hub.outbox.entries().filter((e) => e.cmd?.type === 'PAY').map((e) => e.opId)).toEqual([k.odeme.opId]);
+  });
+
+  it('kapanan ekranın süresi dolunca yeni ekranın kuyruktaki isteği geri çekilmez', async () => {
+    const k = await sahne();
+    const eski = await k.ekran();
+    await eski.outbox.add(k.odeme);
+    void eski.link.sendPay(k.odeme.opId);
+    await dur();
+    eski.link.stop();
+    k.clock.t += 7_000;
+    const yeni = await k.ekran();
+    void yeni.link.sendPay(k.odeme.opId);
+    await dur();
+    k.clock.t += 1_500;
+    await eski.ilerlet();
+    expect(k.kuyruk().map((q) => q.opId)).toEqual([k.odeme.opId]);
+    (await k.al()).teslim();
+    await yeni.ilerlet();
+    expect(yeni.outbox.byOp(k.odeme.opId)!.relay?.relayState).toBe('relayed');
+  });
+
+  it('kapanan ekran yanıtsız kalan ödemeyi kendi başına yeniden göndermez', async () => {
+    const k = await sahne();
+    const eski = await k.ekran();
+    await eski.outbox.add(k.odeme);
+    void eski.link.sendPay(k.odeme.opId);
+    await dur();
+    expect((await k.al()).sayi).toBe(1);
+    eski.link.stop();
+    k.clock.t += 20_000;
+    for (let i = 0; i < 4; i++) await eski.ilerlet();
+    expect(k.kuyruk()).toEqual([]);
   });
 });

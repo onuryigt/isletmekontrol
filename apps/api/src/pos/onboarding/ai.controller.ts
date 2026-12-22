@@ -18,6 +18,7 @@ import { textModelCode, isCustom } from '../../platform/ai-model';
 import { platformAiConnection, platformAiKey, platformAiOffers, type AiProvider } from '../../platform/ai-settings.controller';
 import { adminScope } from '../delivery/settings';
 import { isPracticeAi, practiceMenu, extractMenu, maxDataUrl, readPhoto, stylePhoto, styles } from './ai';
+import { descriptionForSetup, suggestBusiness } from './business-intake';
 import { practiceGuide, guideBranch, safeQuestion } from './ai-guide';
 import { readiness } from './readiness.controller';
 
@@ -33,6 +34,10 @@ class RequestDto {
 class GuideDto extends RequestDto {
   @IsString() @MaxLength(64) @Matches(textModelCode) model!: string;
   @IsOptional() @IsString() @MaxLength(400) question?: string;
+}
+class BusinessDto extends RequestDto {
+  @IsString() @MaxLength(64) @Matches(textModelCode) model!: string;
+  @IsString() @MaxLength(400) description!: string;
 }
 class ExtractDto extends RequestDto {
   @IsString() @MaxLength(64) @Matches(textModelCode) model!: string;
@@ -67,7 +72,7 @@ export class OnboardingAiController {
       ['ACTIVE', 'TRIAL'].includes(effectiveAccountState(account).status));
   }
 
-  private async execute<T>(access: Access, id: string, feature: Feature, dto: GuideDto | ExtractDto | StyleDto,
+  private async execute<T>(access: Access, id: string, feature: Feature, dto: GuideDto | BusinessDto | ExtractDto | StyleDto,
     pages: number, work: (key: string, provider: AiProvider, baseUrl?:string) => Promise<T>, practice?: () => Promise<T>) {
     const branchId = id.toLowerCase();
     const requestId = dto.requestId.toLowerCase();
@@ -140,6 +145,18 @@ export class OnboardingAiController {
     return this.execute(access, id, 'guide', dto, 1,
       async (key,provider,baseUrl) => guideBranch(key, await checks(), question, dto.model,provider,baseUrl),
       async () => practiceGuide(await checks()));
+  }
+
+  // A second kind of setup guidance. Same model, price, shared quota and ledger as the guide.
+  @Post('business')
+  @HttpCode(200)
+  @RateLimit({ name: 'business-intake', limit: 4, windowSec: 60, by: ['user'] })
+  @Header('Cache-Control', 'no-store')
+  async business(@CurrentAccess() access: Access, @branch() id: string, @Body() dto: BusinessDto) {
+    const text = descriptionForSetup(dto.description);
+    return this.execute(access, id, 'guide', dto, 1,
+      (key, provider, baseUrl) => suggestBusiness(key, text, dto.model, provider, baseUrl),
+      async () => ({ name: 'Örnek Kafe', sector: 'Kafe', services: ['tables' as const] }));
   }
 
   @Post('extract')
