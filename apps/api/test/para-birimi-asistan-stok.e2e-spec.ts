@@ -153,6 +153,21 @@ describe('asistan finans yanıtları ve stok kartında para birimi', () => {
     expect((await ask(M, 'overdue_invoices', manager)).content).toContain('1 tedarikçi faturası (10,10 TL borç)');
   });
 
+  it('aranan fatura ve cari kendi işletmesinin birimiyle yazılır', async () => {
+    const find = async (who: SignedUp, text: string, tool: string) => {
+      const m = (await api(who).post('/ai/ask').send({ text }).expect(200)).body.messages[1];
+      expect(m.intent).toBe(tool);
+      return m;
+    };
+    const no = async (who: SignedUp) => (await api(who).get('/finance/invoices').expect(200)).body.items[0].documentNo;
+    expect((await find(L, `${await no(L)} numaralı fatura`, 'find_invoice')).content).toContain('10,10 TL');
+    const invoice = await find(E, `${await no(E)} numaralı fatura`, 'find_invoice');
+    expect(invoice.content).toContain('10,10 EUR');
+    expect(JSON.stringify(invoice)).not.toMatch(LIRA);
+    const parties = await find(M, 'Toptancı carisi', 'find_party');
+    expect(parties.table.rows.map((r: string[]) => r[2]).sort()).toEqual(['10,10 EUR', '10,10 TL']);
+  });
+
   it('gider başka birimdeki satışa oranlanmaz', async () => {
     const e = await ask(C, 'expenses_month');
     expect(e.content).toContain('1 gider kaydı, toplam 100,00 EUR.');

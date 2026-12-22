@@ -15,7 +15,6 @@ import type { PermissionKey } from '../access/permissions';
 import { addDays, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { ExpensesService } from '../finance/expenses.service';
-import { tl } from '../finance/finance';
 import { dbDate, type FinBranch, visibleBranches } from '../finance/finance-common';
 import { InvoicesService } from '../finance/invoices.service';
 import { LEDGER_READERS } from '../finance/ledger-common';
@@ -305,6 +304,14 @@ export class AiToolsService {
     const branches = await visibleBranches(tx, access, perms, { includeArchived: true });
     const settings = await tx.business.findMany({ where: { id: { in: [...new Set(branches.map((b) => b.businessId))] } }, select: { currency: true } });
     return { branches, money: resolve(settings.map((b) => b.currency), []) };
+  }
+
+  /** Belge ve cari kendi birimini saklamaz: tutar işletmesinin ayarıyla yazılır. */
+  private async moneyOf(access: Access, businessIds: string[]) {
+    const rows = await this.db.run(access, (tx) => tx.business.findMany({ where: { id: { in: [...new Set(businessIds)] } }, select: { id: true, currency: true } }));
+    const codes = new Map(rows.map((b) => [b.id, currencyCode(b.currency)]));
+    const code = (businessId: string) => codes.get(businessId) ?? 'TRY';
+    return { code, tl: (businessId: string, kurus: number) => money(kurus, code(businessId)) };
   }
 
   private salesToday(key: Parameters<typeof reportToday>[3]): Runner {
@@ -786,17 +793,18 @@ export class AiToolsService {
       const rows = (exact.length ? exact : l.items).slice(0, FIND_LIMIT);
       if (!rows.length) return { text: `"${q}" ile eşleşen fatura görebildiğiniz şubelerde bulunamadı.`, sources, data: { query: q, invoices: [] } };
       const one = rows[0];
-      const openText = (i: (typeof rows)[number]) => (i.open === null ? '' : i.open > 0 ? `, açık ${tl(i.open)}` : ', kapandı');
+      const { code, tl } = await this.moneyOf(access, rows.map((i) => i.businessId));
+      const openText = (i: (typeof rows)[number]) => (i.open === null ? '' : i.open > 0 ? `, açık ${tl(i.businessId, i.open)}` : ', kapandı');
       return {
         text:
           rows.length === 1
-            ? `${one.documentNo ?? 'Numarasız'} numaralı ${one.kindLabel.toLocaleLowerCase('tr-TR')}: ${one.partyName ?? '-'}, ${dmy(one.documentDate)}, ${tl(one.grandTotal)}${openText(one)} (${one.statusLabel.toLocaleLowerCase('tr-TR')}, ${one.branchName}).`
+            ? `${one.documentNo ?? 'Numarasız'} numaralı ${one.kindLabel.toLocaleLowerCase('tr-TR')}: ${one.partyName ?? '-'}, ${dmy(one.documentDate)}, ${tl(one.businessId, one.grandTotal)}${openText(one)} (${one.statusLabel.toLocaleLowerCase('tr-TR')}, ${one.branchName}).`
             : `"${q}" ile eşleşen ${rows.length} belge bulundu.`,
-        table: rows.length > 1 ? { columns: ['Belge', 'Tür', 'Cari', 'Tarih', 'Tutar', 'Durum'], rows: rows.map((i) => [i.documentNo ?? '-', i.kindLabel, i.partyName ?? '-', dmy(i.documentDate), tl(i.grandTotal), i.statusLabel]) } : undefined,
+        table: rows.length > 1 ? { columns: ['Belge', 'Tür', 'Cari', 'Tarih', 'Tutar', 'Durum'], rows: rows.map((i) => [i.documentNo ?? '-', i.kindLabel, i.partyName ?? '-', dmy(i.documentDate), tl(i.businessId, i.grandTotal), i.statusLabel]) } : undefined,
         sources,
         data: {
           query: q,
-          invoices: rows.map((i) => ({ invoiceId: i.id, documentNo: i.documentNo, kind: i.kind, party: i.partyName, documentDate: i.documentDate, dueDate: i.dueDate, total: i.grandTotal, open: i.open, status: i.status, branch: i.branchName, unit: 'kuruş' })),
+          invoices: rows.map((i) => ({ invoiceId: i.id, documentNo: i.documentNo, kind: i.kind, party: i.partyName, documentDate: i.documentDate, dueDate: i.dueDate, total: i.grandTotal, open: i.open, currency: code(i.businessId), status: i.status, branch: i.branchName, unit: 'kuruş' })),
         },
         records: rows.map((i) => ({ kind: 'invoice' as const, id: i.id, label: i.documentNo ?? i.partyName ?? 'Belge', branchId: i.branchId })),
       };
@@ -811,18 +819,19 @@ export class AiToolsService {
       const rows = l.items.slice(0, FIND_LIMIT);
       if (!rows.length) return { text: `"${q}" ile eşleşen cari kart bulunamadı.`, sources, data: { query: q, parties: [] } };
       const one = rows[0];
-      const balance = (p: (typeof rows)[number]) => `borç ${tl(p.payable)}, alacak ${tl(p.receivable)}`;
+      const { code, tl } = await this.moneyOf(access, rows.map((p) => p.businessId));
+      const balance = (p: (typeof rows)[number]) => `borç ${tl(p.businessId, p.payable)}, alacak ${tl(p.businessId, p.receivable)}`;
       return {
         text:
           rows.length === 1
-            ? `${one.name} (${one.businessName}): ${balance(one)}${one.overduePayable || one.overdueReceivable ? `; vadesi geçen borç ${tl(one.overduePayable)}, alacak ${tl(one.overdueReceivable)}` : ''}.${l.partialScope ? ' Bakiye yalnız görebildiğiniz şubelerin belgelerinden hesaplandı.' : ''}`
+            ? `${one.name} (${one.businessName}): ${balance(one)}${one.overduePayable || one.overdueReceivable ? `; vadesi geçen borç ${tl(one.businessId, one.overduePayable)}, alacak ${tl(one.businessId, one.overdueReceivable)}` : ''}.${l.partialScope ? ' Bakiye yalnız görebildiğiniz şubelerin belgelerinden hesaplandı.' : ''}`
             : `"${q}" ile eşleşen ${rows.length} cari kart bulundu.`,
-        table: rows.length > 1 ? { columns: ['Cari', 'İşletme', 'Borç', 'Alacak'], rows: rows.map((p) => [p.name, p.businessName, tl(p.payable), tl(p.receivable)]) } : undefined,
+        table: rows.length > 1 ? { columns: ['Cari', 'İşletme', 'Borç', 'Alacak'], rows: rows.map((p) => [p.name, p.businessName, tl(p.businessId, p.payable), tl(p.businessId, p.receivable)]) } : undefined,
         sources,
         data: {
           query: q,
           partialScope: l.partialScope,
-          parties: rows.map((p) => ({ partyId: p.id, name: p.name, business: p.businessName, payable: p.payable, receivable: p.receivable, overduePayable: p.overduePayable, overdueReceivable: p.overdueReceivable, unit: 'kuruş' })),
+          parties: rows.map((p) => ({ partyId: p.id, name: p.name, business: p.businessName, payable: p.payable, receivable: p.receivable, overduePayable: p.overduePayable, overdueReceivable: p.overdueReceivable, currency: code(p.businessId), unit: 'kuruş' })),
         },
         records: rows.map((p) => ({ kind: 'party' as const, id: p.id, label: p.name })),
       };
