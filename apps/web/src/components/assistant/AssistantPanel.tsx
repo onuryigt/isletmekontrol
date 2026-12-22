@@ -503,12 +503,12 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   });
 
   const ask = useMutation({
-    mutationFn: (body: { text: string; tool?: string }) => api.post<AskResponse>('/ai/ask', body),
-    onSuccess: async (res, body) => {
+    mutationFn: ({ body }: { body: { text: string; tool?: string }; fromInput: boolean }) => api.post<AskResponse>('/ai/ask', body),
+    onSuccess: async (res, { fromInput }) => {
       setConversationId(res.conversation.id);
       setPending(res.messages);
-      if (!body.tool || editingId) {
-        setEditingId(null);
+      setEditingId(null);
+      if (fromInput) {
         setText('');
         setAttachment(null);
       }
@@ -555,24 +555,33 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   const editing = last && editingId === last.question.id ? last : null;
   const repeatTool = editing && text.trim() === editing.question.content.trim() && !attachment
     ? o.presets.find((p) => p.key === editing.answer.intent)?.key : undefined;
+  const answer = messages.at(-1);
+  const question = messages.at(-2);
+  const needsFile = answer?.role === 'ASSISTANT' && question?.role === 'USER' && !attachment && !invoiceFile &&
+    !!(question.attachmentName || answer.attachmentName || answer.intent === 'invoice_draft' || answer.intent === 'document');
+  const duplicateWithoutFile = needsFile && text.trim() === question?.content.trim();
+  // Sağlayıcısız hesaplarda metinden hazır soru eşleştirmesi çalışır.
+  const presetOnly = o.providerAvailable && !canFree && !attachment;
+  const inputTool = repeatTool ?? (presetOnly ? o.presets.find(p => p.question.trim() === text.trim())?.key : undefined);
+  const cannotSubmit = duplicateWithoutFile || (presetOnly && !inputTool) || (!!attachment && !canDoc);
 
-  const send = (body: { text: string; tool?: string }) => {
-    if (disabled || composingInvoice || (!body.tool && attachment && !canDoc)) return;
+  const send = (body: { text: string; tool?: string }, fromInput = false) => {
+    if (disabled || composingInvoice || (fromInput && cannotSubmit)) return;
     // Hazır soruyu daima kredisiz çalıştır. Eki sadece yazılı soruyla gönder.
     if (body.tool && !o.presets.some((p) => p.key === body.tool)) return;
-    ask.mutate({
+    ask.mutate({ fromInput, body: {
       ...body,
       ...(conversationId ? { conversationId } : {}),
       ...(!body.tool && model !== 'auto' ? { model } : {}),
       ...(!body.tool && effort !== 'medium' ? { effort } : {}),
       ...(!body.tool && attachment ? { attachment } : {}),
-    });
+    } });
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const t = text.trim();
-    if (!t) return;
-    send({ text: t, ...(repeatTool ? { tool: repeatTool } : {}) });
+    if (!t || cannotSubmit) return;
+    send({ text: t, ...(inputTool ? { tool: inputTool } : {}) }, true);
   };
   const onInvoiceFile = (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -656,21 +665,21 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
         <Typography component="h2" variant="h6" sx={{ flex: 1 }}>
           {translate('Asistan')}
         </Typography>
-        <Tooltip title={translate('Bu ay kalan: {fmtCredits} (aylık {fmtCredits2})', { fmtCredits: fmtCredits(o.balance.balance), fmtCredits2: fmtCredits(o.balance.monthly.granted) })}>
+        {!o.ownKey && <Tooltip disableInteractive placement="top" title={translate('Bu ay kalan: {fmtCredits} (aylık {fmtCredits2})', { fmtCredits: fmtCredits(o.balance.balance), fmtCredits2: fmtCredits(o.balance.monthly.granted) })}>
           <span>
             <StatusBadge status={balanceTone(o.balance)} label={fmtCredits(o.balance.balance)} />
           </span>
-        </Tooltip>
+        </Tooltip>}
         {!supportView && (
           <>
-            <Tooltip title={translate('Yeni konuşma')}>
+            <Tooltip disableInteractive placement="left" title={translate('Yeni konuşma')}>
               <span>
                 <IconButton aria-label={translate('Yeni konuşma')} disabled={busy} onClick={() => selectConversation(null)}>
                   <AddCommentIcon fontSize="small" />
                 </IconButton>
               </span>
             </Tooltip>
-            <Tooltip title={translate('Geçmiş')}>
+            <Tooltip disableInteractive placement="left" title={translate('Geçmiş')}>
               <span>
                 <IconButton aria-label={translate('Konuşma geçmişi')} disabled={busy} aria-pressed={view === 'history'} onClick={() => setView(view === 'history' ? 'chat' : 'history')}>
                   <HistoryIcon fontSize="small" />
@@ -696,9 +705,8 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
         </Box>
       ) : (
         <>
-          <Stack spacing={1.5} sx={{ flex: 1, minHeight: compact ? 0 : 280, overflowY: 'auto', overflowX: 'hidden',
+          <Stack spacing={1.5} useFlexGap sx={{ flex: 1, minHeight: compact ? 0 : 280, overflowY: 'auto', overflowX: 'hidden',
             overscrollBehavior: compact ? 'contain' : 'auto', '& > *': { flexShrink: 0 } }}>
-            {!messages.length && <AssistantActions compact={compact} enabled={o.features.assistant} />}
             {conversationId && !messages.length && conversation.isFetching ? (
               <Loading rows={2} />
             ) : messages.length === 0 ? (
@@ -733,7 +741,9 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
                 <CompareAnswers key={last.answer.id} messages={messages} models={o.models} />
               </Stack>
             )}
-            {!!messages.length && <AssistantActions compact={compact} enabled={o.features.assistant} />}
+            <Box sx={{ order: messages.length ? 0 : -1 }}>
+              <AssistantActions compact={compact} enabled={o.features.assistant} />
+            </Box>
             {ask.isPending && <Typography variant="body2" role="status">{translate('Hazırlanıyor…')}</Typography>}
 
             <ErrorAlert error={ask.error ?? conversation.error ?? rate.error} />
@@ -829,6 +839,12 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
             <div ref={endRef} />
           </Stack>
           <Box component="form" onSubmit={submit} sx={{ flexShrink: 0 }}>
+            {needsFile && !supportView && !conversation.error && (
+              <Typography variant="caption" display="block" role="status" sx={{ mb: 1 }}
+                color={duplicateWithoutFile ? 'warning.main' : 'text.secondary'}>
+                {translate('Bu soruyu tekrar sormak için belgeyi yeniden ekleyin.')}
+              </Typography>
+            )}
             {editing && text && !composingInvoice && (
               <Stack direction="row" alignItems="center" sx={{ mb: 1, gap: 1 }}>
                 <Typography variant="caption" role="status" color="text.secondary" sx={{ flex: 1 }}>
@@ -878,7 +894,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
                           </span>
                         </Tooltip>
                       )}
-                      <IconButton type="submit" aria-label={translate('Gönder')} disabled={!text.trim() || disabled || composingInvoice || (!!attachment && !canDoc)}>
+                      <IconButton type="submit" aria-label={translate('Gönder')} disabled={!text.trim() || disabled || composingInvoice || cannotSubmit}>
                         <SendIcon fontSize="small" />
                       </IconButton>
                     </InputAdornment>

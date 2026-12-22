@@ -13,7 +13,7 @@ import { t } from '../../i18n';
 import { datePresets, REPORTS_PATH, useSalesReportCatalog } from '../../lib/salesReports';
 import { fold } from '../../lib/shellIndex';
 import { ErrorAlert, Loading } from '../common';
-import { ReportAnswer, reportQuestions } from './ReportAnswers';
+import { businessDate, ReportAnswer, reportQuestions, type ReportSelection } from './ReportAnswers';
 /** Arama cihazda kalır. Yalnız katalog alınır, kayıtlar rapor sayfasında açılır. */
 function ReportList({ close }: { close(): void }) {
   const { api, accountId } = useSession();
@@ -25,16 +25,18 @@ function ReportList({ close }: { close(): void }) {
     queryFn: () => api.get<NotificationPreferences>('/notifications/preferences'),
     enabled: !!accountId && !!access.data?.membershipId, gcTime: 0, retry: false,
   });
-  const branches = scope.isSuccess && !scope.isFetching ? scope.data.assistantBriefBranches ?? [] : [];
+  // Yeniden kontrol sırasında açık yanıtı koru. Hata veya yetki kaybında eski kapsamı kullanma.
+  const branches = scope.isSuccess ? scope.data.assistantBriefBranches ?? [] : [];
   const catalog = useSalesReportCatalog();
   const [term, setTerm] = useState('');
   const [range, setRange] = useState('month');
   const [slug, setSlug] = useState('');
-  const [chosen, setChosen] = useState('');
+  const [chosen, setChosen] = useState<ReportSelection | null>(null);
   const questions = branches.length && !catalog.error ? reportQuestions().filter(q =>
     catalog.data?.some(r => r.slug === q.slug && !r.hidden && r.filters.includes('range'))) : [];
-  const question = questions.find(q => q.title === chosen);
-  if (question) return <ReportAnswer branches={branches} question={question} back={() => setChosen('')} close={close} />;
+  const question = questions.find(q => q.title === chosen?.title);
+  if (chosen && question) return <ReportAnswer branches={branches} question={question} selection={chosen}
+    update={setChosen} back={() => setChosen(null)} close={close} />;
   const words = fold(term).split(/\s+/).filter(Boolean);
   const matched = questions.filter(q => words.every(w => fold(q.title).includes(w)));
   const rows = (catalog.data ?? []).filter((r) => {
@@ -43,7 +45,8 @@ function ReportList({ close }: { close(): void }) {
     return words.every((w) => haystack.includes(w));
   });
   const selected = rows.find((r) => r.slug === slug);
-  const ranges = datePresets().filter((p) => ['today', 'yesterday', '7', '30', 'month', 'prevMonth'].includes(p.key));
+  const single = branches.length === 1 ? branches[0] : undefined;
+  const ranges = datePresets(single ? businessDate(single) : undefined).filter((p) => ['today', 'yesterday', '7', '30', 'month', 'prevMonth'].includes(p.key));
   const dates = selected?.filters.includes('range') ? ranges.find((p) => p.key === range) : null;
   const target = selected && REPORTS_PATH + '/' + selected.slug + (dates ? '?from=' + dates.from + '&to=' + dates.to : '');
   return (
@@ -55,11 +58,13 @@ function ReportList({ close }: { close(): void }) {
             onChange={(e) => { setTerm(e.target.value); setSlug(''); }} />
           {catalog.isPending && <Loading rows={3} />}
           <ErrorAlert error={catalog.error} onRetry={() => void catalog.refetch()} />
+          <ErrorAlert error={scope.error} onRetry={() => void scope.refetch()} />
           {catalog.data && !rows.length && !matched.length && <Typography role="status" variant="body2">{t('Bu aramaya uyan rapor yok')}</Typography>}
           <Stack component="nav" aria-label={t('Rapor seçin')} sx={{ maxHeight: '36dvh', overflowY: 'auto' }}>
             {!!matched.length && <Typography variant="caption" color="text.secondary">{t('Hazır sorular kredi harcamaz.')}</Typography>}
             {matched.map(q => (
-              <ListItemButton key={q.title} onClick={() => setChosen(q.title)} sx={{ flexShrink: 0, minHeight: 48, px: 1 }}>
+              <ListItemButton key={q.title} onClick={() => setChosen({ title: q.title, period: q.period ?? 'month', branchId: single?.id ?? '' })}
+                sx={{ flexShrink: 0, minHeight: 48, px: 1 }}>
                 <ListItemText primary={q.title} />
               </ListItemButton>
             ))}
