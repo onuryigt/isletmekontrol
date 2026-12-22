@@ -59,6 +59,7 @@ import {
 } from '../../../lib/ledger';
 import { can, canAny } from '../../../lib/permissions';
 import { useSaveWithDocument } from '../SaveWithDocument';
+import { type FinancialRetry, recent } from '../useFinancialRecord';
 import { useAccess, useSession } from '../../../lib/session';
 import { useProductLookup, useWarehouses } from '../../../lib/stock';
 import { ProductPicker, unitsOfFamily } from '../stock/common';
@@ -135,12 +136,15 @@ export function unitPriceInput(kurus: number): string {
 
 /** Tam sayfa formda yazılan yeni belge tarayıcıda saklanır; sayfa kapanırsa geri yüklenebilir. */
 const draftKey = (accountId: string | null, kind: string) => `ik.invoiceDraft.${accountId ?? '-'}.${kind}`;
-function readStoredDraft(key: string): { d: Draft; incomingId: string | null; savedAt: string } | null {
+type DraftAttempt = FinancialRetry & { owner: string; submit: boolean };
+function readStoredDraft(key: string, owner?: string): { d: Draft; incomingId: string | null; savedAt: string; retry?: DraftAttempt } | null {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
-    const v = JSON.parse(raw) as { d?: Draft; incomingId?: string | null; savedAt?: string };
-    return v?.d && Array.isArray(v.d.lines) ? { d: v.d, incomingId: v.incomingId ?? null, savedAt: v.savedAt ?? '' } : null;
+    const v = JSON.parse(raw) as { d?: Draft; incomingId?: string | null; savedAt?: string; retry?: DraftAttempt };
+    if (v?.retry && (!owner || v.retry.owner !== owner || !Number.isFinite(v.retry.started) ||
+      typeof v.retry.submit !== 'boolean' || !/^[0-9a-f-]{36}$/i.test(v.retry.key))) return null;
+    return v?.d && Array.isArray(v.d.lines) ? { d: v.d, incomingId: v.incomingId ?? null, savedAt: v.savedAt ?? '', retry: v.retry } : null;
   } catch {
     return null;
   }
@@ -180,7 +184,7 @@ export function InvoiceFormDialog(props: {
 }) {
   const { invoice } = props;
   const page = props.mode === 'page';
-  const { accountId } = useSession();
+  const { accountId, user } = useSession();
   const writable = props.branches.filter((b) => b.canCreate);
   const meta = useLedgerMeta();
   const [d, setD] = useState<Draft>(() => {
@@ -265,7 +269,8 @@ export function InvoiceFormDialog(props: {
   const [importError, setImportError] = useState<unknown>(null);
   const [importing, setImporting] = useState(false);
   const storeKey = draftKey(accountId, props.initial?.kind ?? 'PURCHASE');
-  const [stored, setStored] = useState(() => (page && !invoice ? readStoredDraft(storeKey) : null));
+  const [stored, setStored] = useState(() => (page && !invoice ? readStoredDraft(storeKey, user?.id) : null));
+  const [retry, setRetry] = useState<DraftAttempt>();
   const set = (patch: Partial<Draft>) => {
     if (recorded.current) return;
     setDirty(true);
@@ -429,13 +434,25 @@ export function InvoiceFormDialog(props: {
   useEffect(() => {
     if (!page || invoice || !dirty || recorded.current) return;
     try {
-      const snapshot = JSON.stringify({ d, incomingId, savedAt: new Date().toISOString() });
+      const snapshot = JSON.stringify({ d, incomingId, savedAt: new Date().toISOString(), retry });
       localStorage.setItem(storeKey, snapshot);
       lastDraft.current = snapshot;
     } catch {
       // Depolama doluysa ya da kapalıysa saklanmaz; form yine çalışır.
     }
-  }, [page, invoice, dirty, d, incomingId, storeKey]);
+  }, [page, invoice, dirty, d, incomingId, storeKey, retry]);
+
+  // İstek yola çıkmadan önce mevcut taslağa sadece işlem bilgisi eklenir.
+  // Başka sekmede değişen taslağa dokunma. Dosya ve ikinci bir belge kopyası tutulmaz.
+  const markDraft = (attempt?: DraftAttempt) => {
+    if (!page || invoice || !lastDraft.current) return;
+    try {
+      if (localStorage.getItem(storeKey) !== lastDraft.current) return;
+      const updated = JSON.stringify({ ...JSON.parse(lastDraft.current), retry: attempt });
+      localStorage.setItem(storeKey, updated);
+      lastDraft.current = updated;
+    } catch { /* Tarayıcı saklamaya izin vermiyorsa açık formdan devam edilir. */ }
+  };
   useLayoutEffect(() => {
     if (!page || !dirty) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -497,6 +514,14 @@ export function InvoiceFormDialog(props: {
 
   const save = useSaveWithDocument<InvoiceDetail>({
     create: !invoice,
+    resume: retry,
+    beforeCreate: (attempt, body) => {
+      if (user) markDraft({ ...attempt, owner: user.id, submit: body.submit === true });
+    },
+    onRejected: () => {
+      markDraft();
+      setRetry(undefined);
+    },
     waitFor: invoice ? 'ledger-invoice' : undefined,
     file,
     path: id => `/finance/documents/INVOICE/${id}`,
@@ -514,7 +539,7 @@ export function InvoiceFormDialog(props: {
     write: async (api, body, init) => {
       const submitted = lastDraft.current;
       const saved = invoice ? await api.patch<InvoiceDetail>(`/finance/invoices/${invoice.id}`, body) : await api.post<InvoiceDetail>('/finance/invoices', body, init);
-      if (page && !invoice && saved?.id && submitted) clearStoredDraft(storeKey, submitted);
+      if (page && !invoice && typeof saved?.id === 'string' && saved.id.trim() && submitted) clearStoredDraft(storeKey, submitted);
       return saved;
     },
     afterWrite: async (api, saved) => {
@@ -643,6 +668,7 @@ export function InvoiceFormDialog(props: {
       body.expenseCategoryId = expenseOk && d.expenseCategoryId ? d.expenseCategoryId : null;
       if (stockOk) body.stockWarehouseId = d.stockWarehouseId || null;
     }
+    if (retry && (retry.owner !== user?.id || !recent(retry.started) || send !== retry.submit)) return;
     setError(null);
     save.mutate(body);
   };
@@ -665,13 +691,15 @@ export function InvoiceFormDialog(props: {
     <Stack spacing={2} sx={{ mt: 1 }}>
       {stored && !dirty && (
         <Alert
-          severity="info"
+          severity={stored.retry ? 'warning' : 'info'}
           action={
             <Stack direction="row" spacing={1}>
               <Button
                 color="inherit"
                 size="small"
+                disabled={!!stored.retry && (!recent(stored.retry.started) || stored.retry.owner !== user?.id)}
                 onClick={() => {
+                  setRetry(stored.retry);
                   setD({ ...stored.d, lines: stored.d.lines.map((l) => ({ ...l, key: ++lineKey })) });
                   setIncomingId(stored.incomingId);
                   setDirty(true);
@@ -693,7 +721,11 @@ export function InvoiceFormDialog(props: {
             </Stack>
           }
         >
-          {translate('Kaydedilmemiş bir belge taslağınız var')}{stored.savedAt ? ` (${fmtDate(stored.savedAt.slice(0, 10))})` : ''}.
+          {stored.retry
+            ? recent(stored.retry.started)
+              ? translate('İlk istek kaydedilmiş olabilir. Tekrar denediğinizde aynı işlem numarası kullanılır. Yeni kayıt açmadan önce listeyi kontrol edin.')
+              : translate('Yeni kayıt açmadan önce işlemi yaptığınız hesaptaki listeyi kontrol edin.')
+            : translate('Kaydedilmemiş bir belge taslağınız var')}{stored.savedAt ? ` (${fmtDate(stored.savedAt.slice(0, 10))})` : ''}.
         </Alert>
       )}
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
@@ -1128,7 +1160,15 @@ export function InvoiceFormDialog(props: {
       <ErrorAlert error={save.error ?? groups.error ?? hints.error} />
     </Stack>
   );
-  const actions = (
+  const actions = retry ? (
+    <>
+      <Button onClick={close} disabled={save.isPending}>{translate('Vazgeç')}</Button>
+      <Button variant="contained" onClick={() => submit(retry.submit)}
+        disabled={save.isPending || importing || (money && paymentChoice.blocked) || !recent(retry.started) || retry.owner !== user?.id}>
+        {translate('Tekrar dene')}
+      </Button>
+    </>
+  ) : (
     <>
       <Button onClick={close} disabled={save.isPending}>{translate('Vazgeç')}</Button>
       <Button onClick={() => submit(false)} disabled={save.isPending || (money && paymentChoice.blocked)}>
@@ -1162,7 +1202,18 @@ export function InvoiceFormDialog(props: {
           subtitle={translate('Taslak ve onay bekleyen belge hiçbir bakiyeyi değiştirmez.')}
         />
         <Card sx={{ p: { xs: 2, md: 3 } }} component="section" aria-label={translate('Belge formu')}>
-          {body}
+          {retry ? (
+            <Stack spacing={2}>
+              <Alert severity="warning">{translate('İlk istek kaydedilmiş olabilir. Tekrar denediğinizde aynı işlem numarası kullanılır. Yeni kayıt açmadan önce listeyi kontrol edin.')}</Alert>
+              <Stack spacing={0.5}>
+                <Typography fontWeight={700}>{[kindLabel, d.documentNo, fmtDate(d.documentDate)].filter(Boolean).join(' · ')}</Typography>
+                <Typography>{[branch?.name, hasParty ? d.partyName : props.branches.find(b => b.id === d.counterBranchId)?.name].filter(Boolean).join(' · ')}</Typography>
+                <Typography sx={{ ...NUM, fontWeight: 700 }}>{fmtMoney(money ? amount : calc.grandTotal)}</Typography>
+              </Stack>
+              {error && <Alert severity="error">{error}</Alert>}
+              <ErrorAlert error={save.error ?? groups.error ?? hints.error} />
+            </Stack>
+          ) : <Box inert={save.isPending}>{body}</Box>}
           <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mt: 3 }}>
             {actions}
           </Stack>

@@ -1,17 +1,21 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, Stack } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import { ApiError, type Api, type RequestInitExtra } from '../../api/client';
 import { ErrorAlert } from '../../components/common';
 import { t } from '../../i18n';
 import { useSession } from '../../lib/session';
 import { newOpId } from '../pos/posApi';
-import { duringTransfer } from './DocumentNotices';
+import { duringTransfer, reportUnconfirmedRecord } from './DocumentNotices';
 
 type Body = Record<string, unknown>;
+export type FinancialRetry = { key: string; started: number };
 type Options<T> = {
   create: boolean;
+  resume?: FinancialRetry;
+  beforeCreate?(retry: FinancialRetry, body: Body): void;
+  onRejected?(): void;
   write(api: Api, body: Body, init?: RequestInitExtra): Promise<T>;
   invalidate: string[];
   handlesRefresh?: boolean;
@@ -30,9 +34,9 @@ type Attempt<T> = {
 
 // Sunucu başlığı en az 30 gün hatırlıyor. Açık kalmış eski bir formda
 // aynı anahtar yeni kayıt oluşturabileceğinden yeniden göndermeyi durdur.
-function recent(started: number) {
+export function recent(started: number) {
   const age = Date.now() - started;
-  return age >= 0 && age < 29 * 86_400_000;
+  return age >= -300_000 && age < 29 * 86_400_000;
 }
 
 function ambiguous(error: unknown) {
@@ -57,17 +61,16 @@ export function useFinancialRecord<T>(options: Options<T>) {
   const scope = JSON.stringify([accountId, user?.id]);
   const client = useQueryClient();
   const busy = useRef(false);
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [unconfirmed, setUnconfirmed] = useState<Attempt<T> | null>(null);
-  async function refresh(attempt: Attempt<T>) {
+  function refresh(attempt: Attempt<T>) {
     if (!attempt.current()) return;
     // Yanıt gelmişse geç yenilenen liste para kaydını yeniden göndermeye yol açmamalı.
-    const pending = attempt.options.invalidate.map(key => client.invalidateQueries({ queryKey: [key] }));
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([Promise.allSettled(pending), new Promise<void>(resolve => { timer = setTimeout(resolve, 4000); })]);
-    } finally {
-      clearTimeout(timer);
-    }
+    for (const key of attempt.options.invalidate) void client.invalidateQueries({ queryKey: [key] });
   }
 
   const request = useMutation({
@@ -77,12 +80,23 @@ export function useFinancialRecord<T>(options: Options<T>) {
         throw new ApiError(409, t('Kayıt doğrulanamadı'), 'REQUEST_EXPIRED');
       }
       const init = attempt.key ? { headers: { 'Idempotency-Key': attempt.key } } : undefined;
+      if (attempt.key) attempt.options.beforeCreate?.({ key: attempt.key, started: attempt.started }, attempt.body);
       const saved = await duringTransfer(() => attempt.options.write(api, attempt.body, init));
       if (attempt.key && saved == null) throw new ApiError(0, t('Kayıt doğrulanamadı'));
       return saved;
     },
-    onSuccess: async (_saved, attempt) => {
-      if (!attempt.options.handlesRefresh) await refresh(attempt);
+    onSuccess: (_saved, attempt) => {
+      if (!attempt.options.handlesRefresh) refresh(attempt);
+    },
+    onError: (error, attempt) => {
+      if (!attempt.current()) return;
+      if (error instanceof ApiError && (error.status === 400 || error.status === 422) && !error.code?.startsWith('REQUEST_')) {
+        attempt.options.onRejected?.();
+      }
+      if (attempt.key && !mounted.current && (ambiguous(error) || attempt.options.resume || unconfirmed)) {
+        reportUnconfirmedRecord(client);
+        refresh(attempt);
+      }
     },
   });
 
@@ -99,9 +113,11 @@ export function useFinancialRecord<T>(options: Options<T>) {
       onError: (error) => {
         busy.current = false;
         const conflict = error instanceof ApiError && error.code?.startsWith('REQUEST_');
-        if (attempt.key && (unconfirmed || conflict || ambiguous(error) || !attempt.current())) {
+        const invalid = error instanceof ApiError && (error.status === 400 || error.status === 422);
+        if (attempt.key && (conflict || ambiguous(error) || !attempt.current() || (!invalid && (unconfirmed || attempt.options.resume)))) {
           setUnconfirmed(attempt);
         } else {
+          setUnconfirmed(null);
           attempt.onError?.();
         }
       },
@@ -110,12 +126,14 @@ export function useFinancialRecord<T>(options: Options<T>) {
 
   function mutate(body: Body, callbacks: Pick<Attempt<T>, 'onSuccess' | 'onError'>) {
     if (busy.current || unconfirmed) return;
-    send({ ...callbacks, options, scope, current: isCurrentSession, started: Date.now(), key: options.create ? newOpId() : undefined,
+    send({ ...callbacks, options, scope, current: isCurrentSession, started: options.resume?.started ?? Date.now(),
+      key: options.create ? options.resume?.key ?? newOpId() : undefined,
       body: JSON.parse(JSON.stringify(body)) });
   }
 
   const sameScope = unconfirmed?.scope === scope && unconfirmed.current();
-  const retryable = unconfirmed && sameScope && recent(unconfirmed.started) && ambiguous(request.error);
+  const retryable = unconfirmed && sameScope && recent(unconfirmed.started)
+    && (ambiguous(request.error) || (request.error instanceof ApiError && request.error.status === 429));
   const dialog = unconfirmed && (
     <Dialog open fullWidth maxWidth="xs" aria-labelledby="unconfirmed-title">
       <DialogTitle id="unconfirmed-title">{t('Kayıt doğrulanamadı')}</DialogTitle>
@@ -131,7 +149,9 @@ export function useFinancialRecord<T>(options: Options<T>) {
       <DialogActions>
         <Button disabled={request.isPending} onClick={() => {
           if (busy.current) return;
-          void refresh(unconfirmed);
+          refresh(unconfirmed);
+          setUnconfirmed(null);
+          request.reset();
           unconfirmed.options.onClose();
         }}>{t('Kapat')}</Button>
         {retryable && <Button variant="contained" disabled={request.isPending} onClick={() => send(unconfirmed)}>{t('Tekrar dene')}</Button>}
