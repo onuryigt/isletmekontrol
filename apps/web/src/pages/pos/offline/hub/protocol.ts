@@ -246,6 +246,8 @@ export interface HubTicket {
   total: number;
   /** §24: ödenen (sunucu + bekleyen + ana kasa kuyruğundaki ödemeler). Eski ana kasa yollamaz. */
   paid?: number;
+  /** Ödenenin tamamı kesinleşmiş. Önceki sürümde yok, bekleyen tutar içeriyor olabilir. */
+  paidConfirmed?: true;
   /** `paid` içindeki kuyruk ödemeleri (`opId` → tutar): cihaz kendi ödemesini iki kez saymasın. */
   paidOps?: Record<string, number>;
   lockedBy: HubLease | null;

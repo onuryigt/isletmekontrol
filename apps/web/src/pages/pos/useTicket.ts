@@ -449,6 +449,7 @@ export function useTicket(
           });
           if (local?.marks.length) cmd = { ...cmd, localPrinted: local.marks };
           const alerts: string[] = [];
+          if (local.receiptDeferred) alerts.push('Önceki ödeme tutarı doğrulanamadı. Bu cihaz kapanış fişi basmadı. Adisyonu ana kasadan kontrol edin.');
           if (local.pendingPayment) {
             draft.pendingPaymentPrint = local.pendingPayment;
             const message = local.pendingPayment.some(p => p.marks.some(m => m.endsWith(':RECEIPT')))
