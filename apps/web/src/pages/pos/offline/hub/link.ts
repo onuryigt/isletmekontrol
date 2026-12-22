@@ -890,6 +890,18 @@ export class HubLink {
     return false;
   }
 
+  /** Ana kasanın kendi ödemesi cihazlar arası ayırmayı atlayamaz. */
+  async localPayment<T>(draft: NewOutboxEntry, print: () => Promise<void>, commit: () => Promise<T>) {
+    const server = this.server;
+    if (!server || this.info?.role !== 'hub') return null;
+    const entry = toHubEntry(draft);
+    entry.origin.terminalName = this.info.name ?? 'Ana kasa';
+    return server.localPayment(entry, print, async () => {
+      if (server !== this.server) return null;
+      return commit();
+    });
+  }
+
   /**
    * §24 istemci, 1. aşama: kasiyer parayı almadan ÖNCE ana kasadan kısa süreli
    * ödeme ayırması istenir (ayrı kimlikle; ana kasada ödeme oluşmaz, kuyruğa yazılmaz).
