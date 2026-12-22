@@ -11,10 +11,14 @@ import { useSession } from '../../lib/session';
 // anahtarı bildirimle taşınmaz ve tarayıcı deposuna yazılmaz.
 type Notice = { name: string; path: string; href?: string; invalidate: string[] };
 const receivers = new WeakMap<QueryClient, (notice: Notice) => void>();
-const financialWarnings = new WeakMap<QueryClient, () => void>();
+const financialWarnings = new WeakMap<QueryClient, (type: 'unknown' | 'rejected') => void>();
+
+export function reportRejectedRecord(client: QueryClient) {
+  financialWarnings.get(client)?.('rejected');
+}
 
 export function reportUnconfirmedRecord(client: QueryClient) {
-  financialWarnings.get(client)?.();
+  financialWarnings.get(client)?.('unknown');
 }
 
 export function reportMissingDocument(client: QueryClient, notice: Notice) {
@@ -86,12 +90,16 @@ export function DocumentNotices() {
   const client = useQueryClient();
   const [notices, setNotices] = useState<Notice[]>([]);
   const [uncertain, setUncertain] = useState(false);
+  const [rejected, setRejected] = useState(false);
   useLayoutEffect(() => {
     receivers.set(client, n => setNotices(prev => [...prev.filter(p => p.path !== n.path), n]));
-    financialWarnings.set(client, () => setUncertain(true));
+    financialWarnings.set(client, type => type === 'rejected' ? setRejected(true) : setUncertain(true));
     return () => { receivers.delete(client); financialWarnings.delete(client); };
   }, [client]);
   return <>
+    {rejected && <Alert severity="error" onClose={() => setRejected(false)}>
+      {t('Sayfadan ayrılırken gönderdiğiniz işlem kaydedilmedi.')}
+    </Alert>}
     {uncertain && <Alert severity="warning" onClose={() => setUncertain(false)}>
       {t('Kayıt doğrulanamadı')} · {t('Yeni kayıt açmadan önce işlemi yaptığınız hesaptaki listeyi kontrol edin.')}
     </Alert>}
