@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { ApprovalPinDto } from '../pos.dto';
 import { REPORT_SECTIONS, type ReportSection } from '../printing/print-types';
 import { POS_LANGUAGES, type PosLanguage } from '../settings';
@@ -52,6 +52,14 @@ export class DayEnd {
   @IsOptional() @IsString() @MaxLength(300) reason?: string;
   @IsOptional() @IsBoolean() print?: boolean;
   /** POS-10b: cihaz kuyruğunda gönderilmemiş çevrimdışı ödeme olduğu bilinerek kapat. */
+  @IsOptional() @IsBoolean() offlineQueueAck?: boolean;
+  /** false: yalnız bu kasa sayılır, gün sürer. Verilmezse kasayla birlikte gün sonu da alınır. */
+  @IsOptional() @IsBoolean() endDay?: boolean;
+}
+/** Kasaları sayılmış günün gün sonu. `businessDate` yalnız unutulan gün için gönderilir. */
+export class FinishDay {
+  @IsOptional() @Matches(/^\d{4}-\d\d-\d\d$/) @IsISO8601({ strict: true }) businessDate?: string;
+  @IsOptional() @IsBoolean() print?: boolean;
   @IsOptional() @IsBoolean() offlineQueueAck?: boolean;
 }
 

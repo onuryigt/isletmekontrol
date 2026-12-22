@@ -5,7 +5,7 @@ import { CurrentAccess, Public, RequirePermission } from '../../common/decorator
 import { FinanceDocumentUploadInterceptor } from '../../finance/finance-document-upload.interceptor';
 import { PosAuthService } from '../pos-auth.service';
 import type { PosHeaders } from '../remote-approval.controller';
-import { DayEnd, DrawerRules, ExpenseInput, Movement, Opening, ReportFilter, ReportPrint, Resolution, SpotCount } from './drawer.dto';
+import { DayEnd, DrawerRules, ExpenseInput, FinishDay, Movement, Opening, ReportFilter, ReportPrint, Resolution, SpotCount } from './drawer.dto';
 import { DrawerService } from './drawer.service';
 import { conflict } from './rules';
 import { tmsg } from '../../i18n/msg';
@@ -20,6 +20,7 @@ export class DrawerErrors implements NestInterceptor {
       if (error instanceof Error && error.name.startsWith('PrismaClient')) {
         if (error.message.includes('POS8_DRAWER_REQUIRED')) conflict('DRAWER_REQUIRED', tmsg('Nakit işlem için kasayı başlatın.'));
         if (error.message.includes('POS8_DAY_CLOSED')) conflict('DAY_CLOSED', tmsg('Bu iş günü kapandı.'));
+        if (error.message.includes('POS8_TILL_CLOSED')) conflict('TILL_CLOSED', tmsg('Bu ödemenin kasası sayılıp kapandı. Ödemeyi silmek yerine iade yapın.'));
       }
       throw error;
     }));
@@ -67,6 +68,9 @@ export class DrawerController {
 
   @Post('day-end') @HttpCode(200)
   async end(@Headers() h: PosHeaders, @Body() b: DayEnd) { return this.service.close(await this.staff(h), b); }
+
+  @Post('day-end/finish') @HttpCode(200)
+  async finish(@Headers() h: PosHeaders, @Body() b: FinishDay) { return this.service.finish(await this.staff(h), b); }
 }
 
 @Controller('pos-admin/drawers')
