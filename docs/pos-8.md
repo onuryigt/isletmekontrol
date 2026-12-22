@@ -220,4 +220,56 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 - Bildirim, iş gününün bitişinden 60 dakika sonra ya da seçilen süre dolunca şubenin satış ekranı yöneticilerine bir kez gider. `pos_drawer_sessions.open_warned_at` ikinci bildirimi ve iki sunucunun aynı anda göndermesini engeller.
 - Bildirim "Gider ve kasa" kategorisindedir. Kategori, finans modülü kapalı olsa da satış ekranı yöneticisinin (`POS_MANAGE`) bildirim ayarlarında görünür; kişi oradan kapatabilir.
 - Zamanlayıcı `POS_TILL_WARN_INTERVAL_MINUTES` ile çalışır (kurulumda 5; 0 ya da boş kapatır). Kapalıyken yalnız bildirim gitmez, uyarı ekranda kalır.
-- Kasa adı şimdilik her yerde "Ana kasa"dır. Kasa adları, birden çok kasa ve gün sonundan ayrı kasa kapatma sonraki dilimlerdedir.
+- Kasa adı şimdilik her yerde "Ana kasa"dır. Kasa adları ve birden çok kasa sonraki dilimlerdedir.
+
+## Kasa ve gün
+
+Çok kasa sözleşmesinin 3. dilimi. Şubede hâlâ tek kasa vardır. "Kasayı kapat" bir açılışı sayar, "gün sonu" iş gününü kapatır; ikisi artık ayrı yapılabilir. Göç: `20270301187000_pos_kasa_ve_gun`.
+
+Tek adımlı gün sonu değişmez: `endDay` gönderilmezse kasa sayılır, gün kapanır, hesap eskisi gibi gün aralığından yapılır. `pos-tek-kasa-altin` testi bu günün finans kapanışını, kalemlerini, Z kaydını ve yanıtını önceki kodda üretilmiş değerlerle karşılaştırır. O dosyadaki beklenen değerler yeni kodla yeniden üretilmez.
+
+### Kayıtlar
+
+- `pos_drawer_sessions`: aynı kasa aynı gün birden çok kez açılabilir, aynı anda tek açılışı olur.
+- `pos_drawer_days`: kapanmış iş gününün satırı. `part` şimdilik hep 1'dir; `reopened_*` alanları 4. dilim içindir.
+- `pos_ticket_payments`, `pos_refunds`, `pos_account_entries` ve `expenses` paranın sayıldığı açılışı `drawer_session_id` ile taşır. Açılış silinirse yalnız bu alan boşalır. Tamamlanmış iadenin öteki alanları değiştirilemez.
+
+### Satış kapısı (`pos_check_drawer`)
+
+Her adisyon, ödeme, iade ve cari tahsilatta sırayla:
+
+1. İşlemin iş günü ya da adisyonun kendi günü kapalıysa `DAY_CLOSED`. Gün satırı olmayan ama gün sonu kaydı taşıyan kapalı açılış da kapanmış gündür: yayın sırasında çalışan önceki sürüm gün satırı yazmaz. Eksik satırlar sunucu her açıldığında `pos_drawer_days_backfill()` ile tamamlanır.
+2. Ödemenin türü, durumu ya da tutarı değişiyorsa ve açılışı sayılmışsa `TILL_CLOSED`.
+3. Nakit için bu iş gününde açık kasa yoksa `DRAWER_REQUIRED`.
+4. Para kesinleşince (`SUCCESS`) açık olan açılışa yazılır. Kasa kapalıyken alınan kart boş kalır, sonraki sayım onu üstlenir.
+
+Cihaz iadesi banka onaylayınca yazılır. Gün o sırada kapalıysa iade durdurulmaz; sonraki sayıma girer ve `lateRefunds` alanında görünür.
+
+Cihazsız alınan nakit dışı ödeme (panel, müşteri uygulaması) ve sağlayıcının tahsil ettiği çevrimiçi paket hiçbir kasaya girmez. Tek adımlı gün sonunda eskisi gibi o sayımın içindedir. Kasa ayrıca sayıldıysa `noTill` satırında gün toplamına katılır, beyanı sistem tutarına eşittir ve kasanın yeniden sayılmasını istemez.
+
+### Uçlar
+
+- `POST /pos/day-end` ve `POST /pos/drawers/:id/close` isteğe bağlı `endDay` alır. `false` yalnız kasayı sayar: açık adisyon ve bekleyen onay durdurmaz; bekleyen ödeme, kuryedeki nakit ve gönderilmemiş çevrimdışı ödeme durdurur. Finans kapanışı ve Z oluşmaz.
+- `POST /pos/day-end/finish`, gövde `{"businessDate":"2026-12-21","print":false,"offlineQueueAck":false}`. Kasa yeniden sayılmaz; günün sayımları birleşir. `businessDate` yalnız unutulan gün için gerekir. Hatalar: `DAY_CLOSED`, `TILLS_OPEN` (`tills`), `NO_SESSION`, `UNCOUNTED_PAYMENTS` (`tills`: `count`, `amount`, `currencyTotals`) ve gün sonunun bilinen hataları.
+- Gün sonu yanıtına `dayEnded`, `part`, `tills`, `unassignedExpenses`, `noTill` ve `dayDifference` eklenir.
+- `GET /pos/day-end` şunları ekler: `drawer`, `part`, `tills`, `canFinishDay`, `finishBlock`, `unfinishedDays`, `tillControl`. `tillControl.lateOffline`, cihaz saati bu açılıştan önce olan çevrimdışı ödemelerdir.
+- `GET /pos-admin/mobile/notices` yanıtına, kasası sayılmış ama gün sonu alınmamış gün varsa `unfinishedDays` eklenir.
+
+### Günün toplamı
+
+- Aynı kasa ikinci kez açılınca bir önceki sayımda bırakılan para iki kez toplanmaz: finans kapanışında açılış ve sayılan nakitten düşülür. `countedCash − openingFloat` bütün sayımların `sayılan − açılış` toplamına eşittir. Bırakılan para açılıştan fazlaysa en çok açılış kadar düşülür, çünkü finans kapanışında açılış eksi olamaz.
+- `share` açılışın Z payıdır: adisyon ödemeleri, bahşiş ve cari tahsilat hariç, iadeler düşülmüş. Paylar ve `noTill` toplamı fiş toplamına eşittir. Fişi başka günde kalan geç ödeme ya da geç iade varsa fark `dayDifference` satırındadır.
+- Farklı para birimleri toplanmaz: karışık payda tutarlar ve `dayDifference` null gelir, birim başına toplam `currencyTotals` içindedir. Çekmecedeki nakit bugünkü kuralla sayılır.
+- Panelden sonradan girilen kasa gideri, sayım yapılmışsa hiçbir kasaya yazılmaz; `unassignedExpenses` olarak gün toplamından düşer ve günün nakit farkında görünür.
+- Birden çok sayımda kapanışın banknot dökümü boştur. Sayımların ayrıntısı `systemSnapshot.tills` içindedir.
+
+### Gün sonu alınmadan kalan gün
+
+Kasa sayılmış, gün sonu alınmamışsa şube ve satış ekranı modülü kapatılamaz, aynı günün finans kapanışı panelden kaydedilemez. Sayılmış kasanın gideri gün sonuna kadar değiştirilemez (`TILL_CLOSED`).
+
+Unutulan gün yeni günün satışını durdurmaz: bugünün kasası açılır, dünün gün sonu `businessDate` ile ayrıca alınır. Geçmiş günün kasası yeniden açılamaz. O gün kasa kapalıyken alınmış kart ödemesi bu yüzden `noTill` satırına girer.
+
+### Yayın
+
+- Göç beş tabloyu kısa süre kilitler. Satış o anda bekler, hata almaz.
+- Önceki sürüm göçten sonra da satış yapar ve gün kapatır. Kasayı yalnız sayan `endDay=false` çağrısını bütün sunucular yeni sürüme geçtikten sonra kullanın; önceki sürüm sayılmış kasayı kapanmış gün sanar.
