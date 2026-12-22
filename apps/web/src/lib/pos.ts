@@ -876,6 +876,8 @@ export interface Ticket {
   localPriceIssue?: 'OLD_HUB' | 'INCOMPLETE';
   /** Yalnız cihazda. Ana kasanın menüsünde olmayan ve bu cihazın netleştirebileceği kalemler. */
   hubUnpricedLines?: string[];
+  /** Ana kasada sonradan değiştirilen satırın içinde tüketilmiş yerel eklemeler. */
+  hubAdjustedAdds?: string[];
   hubManualPromotion?: boolean;
   id: string;
   number: number;

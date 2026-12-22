@@ -248,6 +248,8 @@ export interface HubTicket {
   paid?: number;
   /** `paid` içindeki kuyruk ödemeleri (`opId` → tutar): cihaz kendi ödemesini iki kez saymasın. */
   paidOps?: Record<string, number>;
+  /** Birleşen satıra kesin adet verildi veya satır silindi. Bu eklemeyi yeniden uygulama. */
+  adjustedAdds?: string[];
   lockedBy: HubLease | null;
 }
 

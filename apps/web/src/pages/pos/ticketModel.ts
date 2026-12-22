@@ -196,6 +196,12 @@ export function applyOptimistic(
   groups: ReadonlyMap<string, SaleOptionGroup> = NO_GROUPS,
   pricing?: PriceRules | null,
 ): TicketView | null {
+  // Ana kasada birleşip ardından silinen veya adedi değiştirilen ekleme
+  // artık ayrı bir satır değildir. Yalnız yerel görüntüde tekrarını önle.
+  if (ticket?.hubAdjustedAdds?.length) {
+    const applied = new Set(ticket.hubAdjustedAdds);
+    pending = pending.filter(op => op.cmd.type !== 'ADD_ITEM' || !applied.has(op.opId));
+  }
   // İlk kuyruk tahsilatı fiyatlandırma sınırıdır. Daha sonra eklenen ürünler
   // eski ödemeye kampanya kazandıramaz, saat geçince ödenmiş fiş açılamaz.
   const first = pending.findIndex(p => p.outbox && p.cmd.type === 'PAY');
@@ -213,8 +219,23 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
   const missing = new Set(base.hubUnpricedLines);
   let lines: ViewLine[] = [...(ticket?.lines ?? [])];
   let touched = false;
+  const adjusted = new Set(base.hubAdjustedAdds);
   for (const entry of pending) {
     const { opId, cmd, queued } = entry;
+    if (cmd.type === 'REMOVE_LINE' || cmd.type === 'SET_QUANTITY' ||
+        (cmd.type === 'UPDATE_LINE' && cmd.quantity !== undefined)) {
+      const row = lines.find(line => line.id === cmd.lineId);
+      if (row?.mergedAdds?.length) {
+        const keep = row.mergedAdds.filter(add => {
+          // Birden fazla seçeneğe dağıtılmış eklemenin diğer parçalarını silme.
+          const source = pending.find(op => op.opId === add.opId)?.cmd;
+          if (source?.type !== 'ADD_ITEM' || source.units?.length) return true;
+          adjusted.add(add.opId);
+          return false;
+        });
+        lines = lines.map(line => line === row ? { ...row, mergedAdds: keep.length ? keep : undefined } : line);
+      }
+    }
     if (kitchenSend(cmd)) {
       lines = markKitchenLines(lines, cmd);
       touched = true;
@@ -295,7 +316,8 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
   const totals = touched && pending.some(p => changesPrice(p.cmd)) ? reprice(lines, base, items, pricing, paidAt) : null;
   // Sunucunun `remaining`'i eski toplamdandır: kuyruktaki ürünlerle kalan yeniden hesaplanır (ödeme tutarı bundan).
   const next: TicketView = totals ? { ...base, ...totals, ...(typeof base.remaining === 'number' ? { remaining: Math.max(0, totals.total - (base.paidTotal ?? 0) - (base.pendingTotal ?? 0)) } : {}) } : touched ? { ...base, lines } : base;
-  return pays.length ? applyQueuedPayments(next, pays) : next;
+  const view = adjusted.size ? { ...next, hubAdjustedAdds: [...adjusted] } : next;
+  return pays.length ? applyQueuedPayments(view, pays) : view;
 }
 
 /**
