@@ -124,7 +124,26 @@ it('eksik oranı ayrı bildirir ve çelişen tahmini reddeder', async () => {
   api.post.mockResolvedValueOnce({ rows: [{ ...missing, estimatedCommission: null }] });
   compare();
   expect(await screen.findByText(/Komisyon oranı eksik/)).toBeVisible();
+  expect(screen.getByText(/kayıtları da karşılaştırın/)).toBeVisible();
   api.post.mockResolvedValueOnce({ rows: [missing] });
+  compare();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Hakediş raporu doğrulanamadı');
+});
+
+it.each([true, false])('eksik oranın yanında sipariş çelişkisini ayrı gösterir (%s)', async receiptConflict => {
+  const { api, compare } = await setup();
+  api.post.mockResolvedValueOnce({ rows: [{
+    ...row, issues: ['CONFLICT'], rateMissing: true, estimatedCommission: null, receiptConflict,
+  }] });
+  compare();
+  expect(await screen.findByText(/Komisyon oranı eksik/)).toBeVisible();
+  expect(!!screen.queryByText(/çelişen kayıt/)).toBe(receiptConflict);
+  expect(screen.queryByText(/kayıtları da karşılaştırın/)).toBeNull();
+});
+
+it('sipariş çelişkisini sorunsuz gösteren yanıtı reddeder', async () => {
+  const { api, compare } = await setup();
+  api.post.mockResolvedValueOnce({ rows: [{ ...row, receiptConflict: true }] });
   compare();
   expect(await screen.findByRole('alert')).toHaveTextContent('Hakediş raporu doğrulanamadı');
 });

@@ -17,7 +17,7 @@ const issues = {
 };
 type Input = ReturnType<typeof parseSettlement>[number];
 type Row = Input & {
-  localGross: number | null; localRefund: number | null; estimatedCommission: number | null; rateMissing?: boolean;
+  localGross: number | null; localRefund: number | null; estimatedCommission: number | null; rateMissing?: boolean; receiptConflict?: boolean;
   calculatedNet: number; issues: (keyof typeof issues)[];
 };
 const columns = ['gross', 'refund', 'commission', 'deductions', 'net'] as const;
@@ -37,6 +37,8 @@ function verified(rows: Row[], submitted: Input[]) {
     if (!source || columns.some(key => source[key] !== row[key]) ||
         ![row.localGross, row.localRefund, row.estimatedCommission].every(validAmount) ||
         !Array.isArray(row.issues) || !row.issues.every(code => typeof code === 'string' && Object.hasOwn(issues, code)) ||
+        (row.receiptConflict !== undefined && (typeof row.receiptConflict !== 'boolean' ||
+          (row.receiptConflict && !row.issues.includes('CONFLICT')))) ||
         (row.rateMissing !== undefined && (row.rateMissing !== true || row.estimatedCommission !== null ||
           row.localGross === null || !row.issues.includes('CONFLICT'))) ||
         new Set(row.issues).size !== row.issues.length ||
@@ -148,7 +150,14 @@ function SettlementResult({ rows }: { rows: Row[] }) {
         {partial(row) && <span className="band warn">Kısmi iade</span>}
         {negative(row) && <span className="band warn">Negatif hakediş</span>}
         {!needsReview(row) && <span>Hesap tutarlı</span>}
-        {row.issues.map(code => <p key={code} style={{ color: 'var(--crit)' }}>{row.rateMissing && code === 'CONFLICT' ? 'Komisyon oranı eksik. Sipariş ve dönem ayarlarını kontrol edin.' : issues[code]}</p>)}
+        {row.rateMissing && <p style={{ color: 'var(--crit)' }}>Komisyon oranı eksik. Dönem ayarlarını kontrol edin.</p>}
+        {row.issues.map(code => {
+          if (code === 'CONFLICT' && row.rateMissing && row.receiptConflict === false) return null;
+          const uncertain = code === 'CONFLICT' && row.rateMissing && row.receiptConflict === undefined;
+          return <p key={code} style={{ color: 'var(--crit)' }}>
+            {uncertain ? 'Aynı sipariş numarasına ait kayıtları da karşılaştırın.' : issues[code]}
+          </p>;
+        })}
       </li>)}
     </ul>
   </div>;
