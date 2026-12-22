@@ -1223,6 +1223,12 @@ export class SyncEngine {
         // POS-10b: ödemeler de yeni adisyona taşınır (tutarı tutmazsa orada ödeme çakışması olarak sorulur; asla düşmez).
         const keep = all.filter((x) => x.kind === 'COMMAND' && (x.cmd?.type === 'ADD_ITEM' || x.cmd?.type === 'PAY' || isTmpLine(cmdLineId(x.cmd))));
         const drop = all.filter((x) => !keep.includes(x));
+        // Taşıma saati eski ürünleri açılıştan önceye düşürüp indirimlerini
+        // değiştirmesin. Geleceği ve geçersiz saatleri açılış kabul etme.
+        const openedAt = keep.reduce((earliest, row) => {
+          const at = Date.parse(row.createdAt);
+          return Number.isFinite(at) && at < earliest ? at : earliest;
+        }, this.now());
         const id = this.d.newId();
         const tempNumber = await this.d.assignTempNumber();
         // Yeni açılış ve taşınan kayıtlar eskilerin silinmesiyle TEK işlemde yazılır: arada çökse de ürün kaybolmaz.
@@ -1237,7 +1243,7 @@ export class SyncEngine {
               open: { id, tempNumber },
               membershipId: e.membershipId,
               staffName: e.staffName,
-              createdAt: new Date(this.now()).toISOString(),
+              createdAt: new Date(openedAt).toISOString(),
               offline: true,
             },
             ...keep.map((k) => ({
