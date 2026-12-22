@@ -547,12 +547,21 @@ class Kurulum:
         bos = bellek()['MemAvailable']
         gerek(bos >= ORNEK_MB + YAPI_DUR_MB, f'Örnek işletme için boş bellek yetersiz: {bos} MB, en az {ORNEK_MB + YAPI_DUR_MB} MB gerekli. '
               'Deneme kapalı biçimde duruyor; sonra aynı komutu yineleyin')
-        try:
-            self.dc('run', '--rm', '--no-deps', '-T', '--pull', 'never', '-e', 'DEMO_SEED=evet', '-e', 'NODE_ENV=staging', 'api',
-                    'node', 'dist/demo/seed-cli.js', '--parola-stdin', *(['--sifirla'] if sifirla else []), girdi=f'{sahip}\n{personel}\n', sure=5400, ek={'API_SINIRI': f'{ORNEK_MB}m'},
-                    gunluk=self.dizin / 'ornek-isletme.log')
-        finally:
-            self.yarim_isi_durdur()
+        gunluk = self.dizin / 'ornek-isletme.log'
+        for kalan in (3, 2, 1, 0):
+            try:
+                self.dc('run', '--rm', '--no-deps', '-T', '--pull', 'never', '-e', 'DEMO_SEED=evet', '-e', 'NODE_ENV=staging', 'api',
+                        'node', 'dist/demo/seed-cli.js', '--parola-stdin', *(['--sifirla'] if sifirla else []), girdi=f'{sahip}\n{personel}\n',
+                        sure=5400, ek={'API_SINIRI': f'{ORNEK_MB}m'}, gunluk=gunluk)
+                break
+            except Dur:
+                # Eski örnek silinirken API'nin zamanlayıcısıyla çakışabilir. Veritabanı silmeyi bütünüyle geri alır; yinelemek güvenlidir.
+                if not kalan or not gunluk.is_file() or 'deadlock detected' not in gunluk.read_text():
+                    raise
+                yaz('  veritabanı meşguldü, yeniden deneniyor…')
+                time.sleep(5)
+            finally:
+                self.yarim_isi_durdur()
         self.giris_sina(kapi, sahip, personel)
         self.doluluk_sina()
         self.yaz_dosya(self.dizin / 'ornek-isletme', time.strftime('%Y-%m-%dT%H:%M:%SZ\n', time.gmtime()))

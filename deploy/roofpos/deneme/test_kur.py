@@ -374,6 +374,22 @@ class Dosyalar(unittest.TestCase):
         self.assertEqual(silinen, [('docker', 'rm', '-f', 'r1')])
         self.assertFalse((self.k.dizin / 'ornek-isletme').exists())
 
+    def test_veritabani_cakismasi_yinelenir_baska_hata_yinelenmez(self):
+        for metin, sonuc, sayi in (('deadlock detected', 'tamam', 3), ('deadlock detected', 'hep', 4), ('başka hata', 'hep', 1)):
+            cagri = []
+
+            def dc(*komut, gunluk, ek, **_):
+                cagri.append(ek)
+                gunluk.write_text(metin)
+                if sonuc == 'hep' or len(cagri) < 3:
+                    raise kur.Dur('dolum başarısız')
+            with self.subTest(metin=metin, sonuc=sonuc), mock.patch.multiple(self.k, dc=dc, yarim_isi_durdur=lambda: None, giris_sina=mock.Mock(), doluluk_sina=mock.Mock()), \
+                    mock.patch.object(kur, 'bellek', lambda: {'MemAvailable': 5000}), mock.patch.object(kur.time, 'sleep'), contextlib.redirect_stdout(io.StringIO()):
+                with contextlib.nullcontext() if sonuc == 'tamam' else self.assertRaisesRegex(kur.Dur, 'dolum başarısız'):
+                    self.k.ornek_isletme(8120, ('mavi kapi 4412', 'sari pencere 87'))
+                self.assertEqual(cagri, [{'API_SINIRI': '1024m'}] * sayi)
+                self.assertEqual((self.k.dizin / 'ornek-isletme').exists(), sonuc == 'tamam')
+
     def test_hata_gunlugunde_parola_kalmaz(self):
         yol = self.k.dizin / 'x.log'
         with self.assertRaisesRegex(kur.Dur, 'Ayrıntı: ') as h:
