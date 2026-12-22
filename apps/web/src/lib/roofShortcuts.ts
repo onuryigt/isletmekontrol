@@ -9,7 +9,7 @@ export const roofShortcuts = {
   pos: { name: 'Roof POS Kasa', start: '/satis' },
   delivery: { name: 'Roof POS Paket', start: '/satis/paket' },
   courier: { name: 'Roof POS Kurye', start: '/m/kurye' },
-  staff: { name: 'Roof POS Personel', start: '/m?kaynak=ana-ekran' },
+  staff: { name: 'Roof POS Personel', start: '/m/?kaynak=ana-ekran' },
   kitchen: { name: 'Roof POS Mutfak', start: '/mutfak' },
   kiosk: { name: 'Roof POS Kiosk', start: '/kiosk' },
   display: { name: 'Roof POS Müşteri Ekranı', start: '/satis/musteri-ekrani' },
