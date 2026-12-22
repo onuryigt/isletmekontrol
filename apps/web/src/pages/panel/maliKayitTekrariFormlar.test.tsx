@@ -80,23 +80,29 @@ const routes: Record<string, Route> = {
 };
 
 type User = ReturnType<typeof userEvent.setup>;
-/** kayip: kaydedilir, yanıt gelmez. ulasmadi: sunucuya varmaz. yarim: gövdenin yarısı gelir. Sayı: kaydedilmeden o durum kodu. */
-type Fault = 'kayip' | 'ulasmadi' | '502' | 'yarim' | { status: number; code?: string; message: string };
+/** kayip: kaydedilir, yanıt gelmez. ulasmadi: sunucuya varmaz. yarim: gövdenin yarısı gelir. govde: kaydedilir, 201 ama bu gövdeyle döner. Sayı: kaydedilmeden o durum kodu. */
+type Fault = 'kayip' | 'ulasmadi' | '502' | 'yarim' | { govde: string } | { status: number; code?: string; message: string };
 interface Sent { url: string; key?: string; raw: string }
 
 /** İstek anahtarını sözleşmedeki gibi uygulayan sahte sunucu; kayıtları kendisi sayar. */
-function open(path: string, collection: string, faults: Fault[] = [], opts: { ignoresKey?: boolean; more?: Record<string, Route> } = {}) {
+function open(path: string, collection: string, faults: Fault[] = [], opts: { ignoresKey?: boolean; more?: Record<string, Route>; refusals?: number[] } = {}) {
   localStorage.setItem('ik.token', 'tok');
   localStorage.setItem('ik.account', ACCOUNT_ID);
   const sent: Sent[] = [];
   const records: { id: string; raw: string; key?: string }[] = [];
   const uploads: string[] = [];
+  /** Sunucunun kabul ettiği dosyalar. */
+  const documents: string[] = [];
+  const refusals = [...(opts.refusals ?? [])];
   const api = fakeApi({ ...routes, ...opts.more });
   const json = (status: number, text: string) => new Response(text, { status, headers: { 'Content-Type': 'application/json' } });
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://test.local').pathname.replace(/^\/api/, '');
     if (init?.method === 'POST' && init.body instanceof FormData) {
       uploads.push(url);
+      const refusal = refusals.shift();
+      if (refusal) return json(refusal, JSON.stringify({ statusCode: refusal, message: `Dosya reddi ${refusal}` }));
+      documents.push(`${url} ${(init.body.get('file') as File).name}`);
       return json(201, '{}');
     }
     if (init?.method !== 'POST' || url !== collection) return api.fetchImpl(input, init);
@@ -105,12 +111,14 @@ function open(path: string, collection: string, faults: Fault[] = [], opts: { ig
     sent.push({ url, key, raw });
     const fault = faults.shift();
     if (fault === 'ulasmadi') throw new TypeError('Failed to fetch');
-    if (typeof fault === 'object') return json(fault.status, JSON.stringify({ statusCode: fault.status, code: fault.code, message: fault.message }));
+    if (typeof fault === 'object' && 'status' in fault) return json(fault.status, JSON.stringify({ statusCode: fault.status, code: fault.code, message: fault.message }));
     let record = opts.ignoresKey ? undefined : records.find((r) => r.key === key);
     if (record && record.raw !== raw) return json(409, JSON.stringify({ statusCode: 409, code: 'REQUEST_KEY_USED', message: 'Başka bilgilerle gönderilmiş.' }));
     if (!record) records.push((record = { id: `k${records.length + 1}`, raw, key }));
-    const body = JSON.stringify(invoice({ id: record.id }));
+    // Sabit maliyet ödemesi ayrı kayıt numarası değil, ödenen dönemin kendisini döndürür.
+    const body = JSON.stringify(collection === PAY ? { id: 'o1', status: 'PAID', expenseId: record.id } : invoice({ id: record.id }));
     if (fault === 'kayip') throw new TypeError('Failed to fetch');
+    if (typeof fault === 'object') return json(201, fault.govde);
     if (fault === '502') return new Response('<html>Bad gateway</html>', { status: 502 });
     return json(201, fault === 'yarim' ? body.slice(0, body.length / 2) : body);
   }) as typeof fetch;
@@ -121,7 +129,7 @@ function open(path: string, collection: string, faults: Fault[] = [], opts: { ig
       </MemoryRouter>
     </CacheProvider>,
   );
-  return { sent, records, uploads, api };
+  return { sent, records, uploads, documents, api };
 }
 
 const type = (root: HTMLElement, label: RegExp, value: string) => fireEvent.change(within(root).getByLabelText(label), { target: { value } });
@@ -358,6 +366,72 @@ describe('yanıtı kaybolan mali kayıt', { timeout: 90_000 }, () => {
     } finally {
       clock.mockRestore();
     }
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each(FORMS)('$name: boş, eksik ya da başka kayda ait başarılı yanıt kaydı onaylamaz', async (form) => {
+    const user = userEvent.setup();
+    const wrong = ['', 'null', '[]', '{}', '{"id":""}', '{"id":"   "}', '{"id":7}', '{"id":null}'];
+    // Ödeme yanıtı istenen dönemin kendisi ve ödenmiş durumda olmalı.
+    if (form.collection === PAY) wrong.push('{"id":"o2","status":"PAID"}', '{"id":"o1","status":"PENDING"}', '{"id":"o1","status":"SKIPPED"}', '{"id":"o1"}');
+    const { sent, records, uploads } = open(form.page, form.collection, wrong.map((govde) => ({ govde })));
+    const root = await form.fill(user);
+    if (form.file) await user.upload(within(root).getByLabelText(form.file.label), new File(['%PDF-1.4'], 'fis.pdf', { type: 'application/pdf' }));
+    await user.click(press(root, form.save));
+    for (let n = 1; n <= wrong.length; n += 1) {
+      await waitFor(() => expect(sent).toHaveLength(n));
+      await waitFor(async () => expect(press(await unsure(), 'Tekrar dene'), wrong[n - 1]).toBeEnabled());
+      expect(within(await unsure()).getByText(MAYBE)).toBeInTheDocument();
+      expect(uploads).toEqual([]);
+      act(() => press(screen.getByRole('dialog', { name: UNSURE }), 'Tekrar dene').click());
+    }
+    await gone();
+    expect(sent).toHaveLength(wrong.length + 1);
+    expect(new Set(sent.map((s) => `${s.key} ${s.raw}`)).size).toBe(1);
+    expect(records).toHaveLength(1);
+    await waitFor(() => expect(uploads).toEqual(form.file ? [form.file.path] : []));
+  });
+
+  it.each(FORMS.filter((f) => f.file))('$name: yanıt kaybı, aynı anahtarla onay ve belge reddinden sonra yalnız belge yeniden gider', async (form) => {
+    const user = userEvent.setup();
+    const { sent, records, uploads, documents } = open(form.page, form.collection, ['kayip'], { refusals: [503, 413] });
+    const root = await form.fill(user);
+    await user.upload(within(root).getByLabelText(form.file!.label), new File(['%PDF-1.4'], 'fis.pdf', { type: 'application/pdf' }));
+    await user.click(press(root, form.save));
+    const dialog = await unsure();
+    expect(uploads).toEqual([]);
+    await user.click(press(dialog, 'Tekrar dene'));
+    for (const [n, status] of [503, 413].entries()) {
+      await screen.findByText(new RegExp(`Dosya reddi ${status}`));
+      const saved = screen.getByRole('dialog', { name: 'Kayıt tamamlandı' });
+      expect(screen.queryByRole('dialog', { name: UNSURE })).not.toBeInTheDocument();
+      expect(within(saved).getByText('fis.pdf')).toBeInTheDocument();
+      expect([sent.length, records.length, uploads.length, documents.length]).toEqual([2, 1, n + 1, 0]);
+      const retry = press(saved, 'Tekrar dene');
+      act(() => {
+        retry.click();
+        retry.click();
+      });
+    }
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Kayıt tamamlandı' })).not.toBeInTheDocument());
+    await pause(300);
+    expect(sent.map((s) => s.key)).toEqual([sent[0].key, sent[0].key]);
+    expect(records).toHaveLength(1);
+    expect(uploads).toEqual(Array(3).fill(form.file!.path));
+    expect(documents).toEqual([`${form.file!.path} fis.pdf`]);
+  });
+
+  it.each([FORMS[1], FORMS[3], FORMS[4]])('$name: kayıt tamamlanınca takılan liste pencereyi birkaç saniyeden fazla tutmaz', async (form) => {
+    const user = userEvent.setup();
+    let stuck = false;
+    const lists = Object.entries(routes).filter(([k]) => k.startsWith('GET /finance/'));
+    const { sent, records } = open(form.page, form.collection, [], { more: Object.fromEntries(lists.map(([k, v]) => [k, () => (stuck ? new Promise(() => undefined) : v)])) });
+    const root = await form.fill(user);
+    stuck = true;
+    await user.click(press(root, form.save));
+    await waitFor(() => expect(records).toHaveLength(1));
+    if (form.page === CLOSING) expect(await screen.findByLabelText('200 TL', {}, { timeout: 8000 })).toBeEnabled();
+    else await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument(), { timeout: 8000 });
     expect(sent).toHaveLength(1);
   });
 });
