@@ -24,9 +24,10 @@ describe('G1 · terminal ve tahsilat', () => {
     const run = jest.fn((_ctx, fn) => fn(tx));
     const tickets = new PosTicketsService({ run } as never, {} as never, {} as never, {} as never);
     const ctx = { accountId: 'hesap', branchId: 'şube' };
-    await expect(tickets.lock({ ...ctx, branchId: 'diğer' } as never, 'fiş')).rejects.toMatchObject({ status: 404 });
+    const access = { coversBranch: () => true };
+    await expect(tickets.lock({ ...ctx, access, branchId: 'diğer' } as never, 'fiş')).rejects.toMatchObject({ status: 404 });
     expect(findFirst).not.toHaveBeenCalled();
-    await expect(tickets.lock(ctx as never, 'fiş', true)).rejects.toMatchObject({
+    await expect(tickets.lock({ ...ctx, access } as never, 'fiş', true)).rejects.toMatchObject({
       status: 423, response: { code: 'TICKET_FISCAL_LOCKED', message: 'Kasa cihazı' },
     });
     expect(run.mock.calls[1][0]).toEqual({ accountId: 'hesap' });

@@ -11,6 +11,7 @@ import { conflict } from './rules';
 import { tmsg } from '../../i18n/msg';
 import { PrismaService } from '../../db/prisma.service';
 import { assertDayEnd, drawerReportFor, drawerStateFor } from '../drawer-scope';
+import { seesAll } from '../ticket-scope';
 
 const Id = () => Param('id', new ParseUUIDPipe());
 
@@ -42,7 +43,7 @@ export class DrawerController {
   @Get(['drawers','day-end'])
   async state(@Headers() h: PosHeaders) {
     const ctx = await this.staff(h), state = await this.service.state(ctx);
-    return this.db.run(ctx, tx => drawerStateFor(tx, ctx, state));
+    return seesAll(ctx) ? state : this.db.run(ctx, tx => drawerStateFor(tx, ctx, state));
   }
 
   @Post('drawers/:id/open') @HttpCode(200)
@@ -63,7 +64,7 @@ export class DrawerController {
   @Get('reports/x')
   async x(@Headers() h: PosHeaders, @Query() q: ReportFilter) {
     const ctx = await this.staff(h), report = await this.service.x(ctx, q);
-    return this.db.run(ctx, tx => drawerReportFor(tx, ctx, report));
+    return seesAll(ctx) ? report : this.db.run(ctx, tx => drawerReportFor(tx, ctx, report));
   }
 
   @Post('reports/x/print') @HttpCode(200)

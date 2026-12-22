@@ -67,7 +67,7 @@ describe('delivery channel reporting range/export', () => {
 });
 
 describe('Pazaryeri gelen kutusu', () => {
-  const ctx = { accountId: 'account', branchId: 'branch', businessId: 'business', terminalId: 'terminal' } as StaffCtx;
+  const ctx = { accountId: 'account', branchId: 'branch', businessId: 'business', terminalId: 'terminal', access: { coversBranch: () => true } } as unknown as StaffCtx;
   const connection = { enabled: true, platform: 'GETIR', driver: 'bridge', secret: 'never-return', remoteBranch: 'private-store' };
   afterEach(() => { jest.restoreAllMocks(); });
 
