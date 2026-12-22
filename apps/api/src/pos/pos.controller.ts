@@ -36,6 +36,7 @@ import {
   SetPinDto,
   StaffQueryDto,
   TerminalQueryDto,
+  RefundPreviewDto,
   TicketCommandDto,
   TicketListQueryDto,
   UpdateCategoryDto,
@@ -563,6 +564,14 @@ export class PosTerminalController {
   async get(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string) {
     const ctx = await this.auth.staff(authorization, session);
     return this.tickets.get(ctx, id);
+  }
+
+  /** İadeden önce: tutar, servis payı ve ödeme türlerine dağılım (yazmaz). */
+  @Post('tickets/:id/refund-preview')
+  @HttpCode(200)
+  async refundPreview(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Id() id: string, @Body() dto: RefundPreviewDto) {
+    const ctx = await this.auth.staff(authorization, session);
+    return this.tickets.refundPreview(ctx, id, dto);
   }
 
   @Post('tickets/:id/commands')

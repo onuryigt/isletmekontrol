@@ -138,4 +138,19 @@ describe('k4-sadakat · mobil ödemede kısmi iade', () => {
     const last = (await a.api.post(refunds(paymentId)).send({ ...q(), lines: [{ lineId, quantity: 1 }], reason: 'İkinci de soğuk' }).expect(200)).body;
     expect(last.payment).toMatchObject({ status: 'REFUNDED', refundedAmount: 20000 });
   });
+
+  it('kapalı adisyonda servis ücreti varsa kalem iadesi servis payıyla yapılır; ödeme, adisyon ve sağlayıcı aynı tutarı görür', async () => {
+    const policy = (type: string, value: number, auto: boolean) => a.api.put('/pos/ops/policy').send({ ...q(), serviceChargeType: type, serviceChargeValue: value, serviceChargeAuto: auto, serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [], onlyDefinedDiscounts: false }).expect(200);
+    await policy('PERCENT', 1000, true);
+    const { ticketId, paymentId } = await tablePaid(2);
+    await policy('NONE', 0, false);
+    expect((await payment(paymentId)).amount).toBe(22000);
+    const lineId = (await a.api.get(refunds(paymentId)).query(q()).expect(200)).body.lines[0].id;
+    for (const refundedAmount of [11000, 22000]) {
+      const done = (await a.api.post(refunds(paymentId)).send({ ...q(), lines: [{ lineId, quantity: 1 }], reason: 'Soğuk geldi' }).expect(200)).body;
+      expect(done).toMatchObject({ refund: { amount: 11000, ticketAction: 'TICKET_REFUND' }, payment: { refundedAmount } });
+    }
+    expect((await db.query(`SELECT amount FROM pos_refunds WHERE ticket_id = $1`, [ticketId])).rows).toEqual([{ amount: 11000 }, { amount: 11000 }]);
+    expect((await payment(paymentId)).status).toBe('REFUNDED');
+  });
 });

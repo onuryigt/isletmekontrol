@@ -9,6 +9,8 @@ import type { report } from './report';
 import { tmsg } from '../../i18n/msg';
 
 export const json = (data: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(data));
+/** Kasa kalemine girmeyen ödeme türleri. */
+const POINT_KINDS = ['UNPAID', 'STAFF_POINTS', 'LOYALTY'];
 type Stats = Awaited<ReturnType<typeof report>>['stats'];
 
 export async function saveClosing(tx: Tx, ctx: StaffCtx, session: PosDrawerSession, stats: Stats,
@@ -39,12 +41,13 @@ export async function saveClosing(tx: Tx, ctx: StaffCtx, session: PosDrawerSessi
     if (l) map.set(l.id, money((map.get(l.id) ?? 0) + amount));
   };
   for (const t of stats.payments) {
-    if (['UNPAID','STAFF_POINTS','LOYALTY'].includes(t.kind)) continue;
+    if (POINT_KINDS.includes(t.kind)) continue;
     const kind = t.kind === 'MOBILE' ? 'ONLINE' : ['OTHER','ACCOUNT'].includes(t.kind) ? 'TRANSFER' : t.kind;
     add(actual, kind, t.amount, t.bankName ?? t.name);
     if (!['CASH','CARD','MOBILE'].includes(t.kind)) add(declared, kind, t.amount, t.name);
   }
-  for (const r of stats.refunds.filter(r => r.status === 'SUCCESS')) {
+  // Puan olarak dönen iade, puanla ödeme gibi kasa kalemlerine girmez.
+  for (const r of stats.refunds.filter(r => r.status === 'SUCCESS' && !POINT_KINDS.includes(r.kind))) {
     const kind = r.kind === 'MOBILE' ? 'ONLINE' : ['OTHER','ACCOUNT'].includes(r.kind) ? 'TRANSFER' : r.kind;
     add(actual, kind, -r.amount);
     if (!['CASH','CARD','MOBILE'].includes(r.kind)) add(declared, kind, -r.amount);

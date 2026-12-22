@@ -320,6 +320,7 @@ Komutlar `tickets.service.ts` `apply` içinde kira, sürüm ve terminal rolü de
 
 | Uç | İş | Dosya |
 | --- | --- | --- |
+| `POST /pos/tickets/:id/refund-preview` | İadeden önce tutar, servis payı ve ödemelere dağılım (yazmaz) | `pos.controller.ts`, `tickets.service.ts` `refundPreview` |
 | `POST /pos/tickets/:id/payments/:paymentId/check` | Bekleyen ödemeyi yokla ("Kontrol et"; QR'da 60 sn zaman aşımı) | `pos.controller.ts`, `tickets.service.ts` `checkPayment` |
 | `POST /pos/tickets/:id/payments/:paymentId/cancel` | Bekleyen ödemeyi iptal et (ödeme FAILED) | `tickets.service.ts` `cancelPayment` |
 | `GET /pos/payments/pending` | Şubenin bekleyen ödemeleri (`canCheck`, `canClose`, QR'da `expiresAt`) | `tickets.service.ts` `pendingPayments` |
@@ -406,9 +407,11 @@ Panel işlemleri satış ekranı motorundan geçer (`panel-tickets.service.ts`):
 
 **İade:**
 - Yalnız PAID adisyonda; açık adisyonda ödeme silinir (400 `POS_REFUND_INVALID`).
-- Tutar: kısmide kalemlerin net payı, tam iadede kalan tahsilatın tamamı (servis ücreti dahil). İade yalnız tahsil edilenden: ödenmez ve personel puanı tutarı azaltmaz.
+- Tutar (`refund-quote.ts`): kısmide kalemlerin net payı ve servis ücretinden payı, tam iadede kalan tahsilatın tamamı. Servis kalemlere net tutarlarıyla bir kez paylaştırılır ve birikimli adetle iade edilir; parçaların toplamı sıradan bağımsız olarak ödenene eşittir. Tutarı olan bütün kalemleri kapatan kısmi iade kalanın tamamını verir. İade yalnız tahsil edilenden: Ödenmez ve personel puanı yazılan pay ile bahşiş geri verilmez.
+- Onaydan önce gösterilecek tutar, servis ve ödeme dağılımı: `POST /pos/tickets/:id/refund-preview`.
 - Dağıtım sondan başa. Kart/QR → terminal `refund`; cihaz reddederse belge durur, ekranda "elle iade edin" uyarısı (`refundIssues`). Nakit → kasadan. Cari → alacak. Sadakat → puan geri.
-- Satış kaydı: ayrı fiş, `type: RETURN`, `externalId: <ticketId>:refund:<seq>`, fiş no `<no>-İ<seq>`. `restock` kapalıysa satırda adet 0 yazılır (stok dönmez, para iadesi raporda kalır). Satırlar satıştakiyle aynıdır: set menü bileşenlerine, ücretli seçenek kendi satırına ayrılır, tutar satıştaki paylarıyla bölünür. Böylece stok, maliyet ve ürün adedi satışta yazılanı geri alır. Bu düzenden önce yazılan menü iadeleri tek satır kalır.
+- Satış kaydı: ayrı fiş, `type: RETURN`, `externalId: <ticketId>:refund:<seq>`, fiş no `<no>-İ<seq>`. `restock` kapalıysa satırda adet 0 yazılır (stok dönmez, para iadesi raporda kalır). Satırlar satıştakiyle aynıdır: set menü bileşenlerine, ücretli seçenek kendi satırına ayrılır, tutar satıştaki paylarıyla bölünür. Böylece stok, maliyet ve ürün adedi satışta yazılanı geri alır. Bu düzenden önce yazılan menü iadeleri tek satır kalır. Servis ücreti `serviceCharge` alanındadır, ürünlere binmez. Puan olarak dönen pay satıştaki gibi fişe girmez.
+- Stok: kasadaki seçim geçerlidir; `restockReturns` ayarı yalnız dışarıdan gelen satışların iadesinedir. İade raporundaki "Stoğa döndü" yazılmış stok hareketinden okunur.
 - Sadakat kazanımı iade oranında `ADJUST` hareketiyle düşülür (`reverseLoyaltyEarn`).
 - Ödenmiş adisyon silinemez ve iptal edilemez; yalnız iade.
 
