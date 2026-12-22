@@ -438,6 +438,7 @@ export function useTicket(
         // Kesikte fiş ve mutfak fişi kasadan basılır; sonuç ödemeyle birlikte kuyruğa yazılır.
         if (rt.offline && !cmd.localPrinted) {
           const local = await printLocally(opId, before, staff.name, { methodId: cmd.paymentMethodId, amount: cmd.amount ?? left, tendered: cmd.tendered, closes }, {
+            earlier: rt.outbox.forTicket(tid),
             beforePayment: async () => {
               await rt.printReviews.begin({
                 opId, ticketId: tid, terminalId: draft.terminalId, ticket: rt.ticketName(tid),
@@ -537,6 +538,7 @@ export function useTicket(
     return rt.hub.withLocalPrint(opId, async () => {
       const view = optimisticNow();
       const local = await printLocally(opId, view, staff.name, null, {
+        earlier: rt.outbox.forTicket(view.id),
         beforeKitchen: async (marks, lines) => {
           // Sırayı ayır. Yazıcı sonucu alınmadan bu kayıt tamamlanmış
           // bir gönderim olarak görünmez ve başka kasaya iletilemez.
