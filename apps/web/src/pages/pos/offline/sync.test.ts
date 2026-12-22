@@ -618,6 +618,41 @@ describe('eşitleyici (sync)', () => {
     expect(s.srv.tickets.get('tk-9')!.lines.map((l) => l.menuItemId)).toEqual(['cay']);
   });
 
+  it('gönderilen her kayıt yapıldığı anı milisaniyesiyle taşır: tekrar deneme ve masadaki adisyona aktarma yeni an yazmaz', async () => {
+    const s = setup();
+    await s.srv.transport.open({ clientOpId: uuid(), id: 'tk-9', tableId: 'tb-1' });
+    const realOpen = s.srv.transport.open;
+    s.srv.transport.open = async (body) => {
+      if (body.tableId === 'tb-1') throw new ApiError(409, 'Masa dolu.', 'TABLE_OCCUPIED', { ticket: { id: 'tk-9', number: 50 } });
+      return realOpen(body);
+    };
+    const sent: ReplayCommandBody[] = [];
+    const command = s.srv.transport.command;
+    let lost = true;
+    s.srv.transport.command = async (id, body) => {
+      sent.push(body);
+      if (lost) {
+        lost = false;
+        throw new TypeError('Yanıt kayıp');
+      }
+      return command(id, body);
+    };
+    s.srv.st.replaySupported = false;
+    const id = uuid();
+    const times = ['2026-12-21T14:59:59.999Z', '2026-12-21T15:00:00.001Z'];
+    await s.engine.enqueue(s.base({ kind: 'OPEN', ticketId: id, open: { id, tempNumber: 1, tableId: 'tb-1' }, createdAt: times[0] }));
+    for (const createdAt of times) await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'cay' }, createdAt }));
+    s.flags.offline = false;
+    await s.engine.drain();
+    await s.engine.resolve(s.outbox.entries()[0].seq, 'add_to_table_ticket');
+    await vi.waitFor(async () => {
+      await s.engine.drain();
+      expect(s.outbox.size).toBe(0);
+    });
+    expect(sent.map((b) => b.clientAt)).toEqual([times[0], ...times]);
+    expect(sent.every((b) => b.offline === true)).toBe(true);
+  });
+
   it('401: kayıtlar PIN bekler (auth); jeton yoksa da; personel PIN girince sürer', async () => {
     const s = setup({ tokens: {} });
     await s.openOffline([{ type: 'ADD_ITEM', menuItemId: 'cay' }]);

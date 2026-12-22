@@ -659,12 +659,12 @@ export function resizeUnits<T>(units: readonly T[], n: number, make: () => T): T
   return [...units, ...Array.from({ length: want - units.length }, make)];
 }
 
-/** Aynı seçimli ve aynı notlu adetler tek kalem (sunucu böyle birleştirir); ilk görünüş sırasıyla. */
-export function mergeUnits(units: readonly UnitSelection[]): { unit: UnitSelection; quantity: number }[] {
+/** Yalnız notsuz ve sabit fiyatlı eş seçimler birleşir. Sıra sunucunun kalem kimlikleriyle eşleşir. */
+export function mergeUnits(units: readonly UnitSelection[], customPrice = false): { unit: UnitSelection; quantity: number }[] {
   const out: { key: string; unit: UnitSelection; quantity: number }[] = [];
   for (const u of units) {
-    const key = `${selectionKey({ options: u.options, components: u.components })}#${u.note?.trim() ?? ''}`;
-    const hit = out.find((x) => x.key === key);
+    const key = selectionKey({ options: u.options, components: u.components });
+    const hit = customPrice || u.note?.trim() ? undefined : out.find(x => !x.unit.note?.trim() && x.key === key);
     if (hit) hit.quantity += 1;
     else out.push({ key, unit: u, quantity: 1 });
   }

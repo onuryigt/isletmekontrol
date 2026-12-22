@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as server from '../../../../../../api/src/pos/promotions';
 import * as till from '../../../../lib/posPricing/promotions';
 import { localTaxes, toLocalLines } from '../localPrint';
+import { requiresOnlinePrice } from '../../automaticPricing';
 import { type AutoPromo, autoPromo } from './fiyatOrnekleri';
 import { amounts, items, type Op, type Row, rulesOf, seen, serverDef, serverPrice, serverTaxes, serverTicket, type Terms, tills } from './sunucuModeli';
 
@@ -33,6 +34,10 @@ function random(seed: number) {
 type Random = ReturnType<typeof random>;
 
 const TIMES = [NOW, '2026-12-21T14:59:00.000Z', '2026-12-21T13:00:00.000Z', '2026-12-20T22:30:00.000Z'];
+/** Kesintideki işlemler: hepsi `NOW`da eşitlenince 12 saat sınırının içinde. */
+const OP_TIMES = [...TIMES.slice(0, 3), '2026-12-21T04:00:00.000Z'];
+/** Gece eşitlemesi: Pazartesi 02:30; işlemler Pazar akşamı ve gece yarısından sonra. */
+const NIGHT = { now: '2026-12-20T23:30:00.000Z', times: ['2026-12-20T23:30:00.000Z', '2026-12-20T14:59:59.000Z', '2026-12-20T20:59:59.000Z', '2026-12-20T21:00:00.000Z'] };
 const NAMES = ['tost', 'cay', 'simit', 'sarap'];
 
 function promos(r: Random, timed: boolean): AutoPromo[] {
@@ -55,9 +60,12 @@ const discounts = [
   { type: 'PERCENT', value: 1250, maxAmount: null }, { type: 'PERCENT', value: 5000, maxAmount: 777 }, { type: 'AMOUNT', value: 123, maxAmount: null },
 ] as const;
 
-function sample(seed: number, o: { timed?: boolean; children?: boolean }) {
+type Options = { timed?: boolean; children?: boolean; rowTimes?: string[]; opTimes?: string[] };
+
+function sample(seed: number, o: Options) {
   const r = random(seed);
-  const at = () => (o.timed ? r.pick(TIMES) : NOW);
+  const at = () => (o.timed ? r.pick(o.rowTimes ?? TIMES) : NOW);
+  const opAt = () => (o.timed ? r.pick(o.opTimes ?? OP_TIMES) : NOW);
   const rows: Row[] = Array.from({ length: r.int(0, 3) }, (_, i) => {
     const item = items.get(r.pick(NAMES))!;
     return {
@@ -80,16 +88,16 @@ function sample(seed: number, o: { timed?: boolean; children?: boolean }) {
     const line = rows.length ? r.pick(rows) : null;
     const kind = line ? r.pick(['ADD', 'ADD', 'QTY', 'REMOVE', 'GUESTS']) : 'ADD';
     // Aynı ürün bir kez eklenir; iki kez eklenmesi ayrı testtedir (net-kalan-bulgular).
-    if (kind === 'ADD' && fresh.length) return { at: at(), cmd: { type: 'ADD_ITEM', menuItemId: fresh.splice(r.int(0, fresh.length - 1), 1)[0], quantity: r.int(1, 3) } };
-    if (kind === 'REMOVE') return { at: at(), cmd: { type: 'REMOVE_LINE', lineId: line!.id } };
-    if (kind === 'QTY') return { at: at(), cmd: { type: 'SET_QUANTITY', lineId: line!.id, quantity: r.int(1, 5) } };
-    return { at: at(), cmd: { type: 'SET_INFO', guestCount: r.int(1, 6) } };
+    if (kind === 'ADD' && fresh.length) return { at: opAt(), cmd: { type: 'ADD_ITEM', menuItemId: fresh.splice(r.int(0, fresh.length - 1), 1)[0], quantity: r.int(1, 3) } };
+    if (kind === 'REMOVE') return { at: opAt(), cmd: { type: 'REMOVE_LINE', lineId: line!.id } };
+    if (kind === 'QTY') return { at: opAt(), cmd: { type: 'SET_QUANTITY', lineId: line!.id, quantity: r.int(1, 5) } };
+    return { at: opAt(), cmd: { type: 'SET_INFO', guestCount: r.int(1, 6) } };
   });
   return { rows, terms, ops, defs: promos(r, !!o.timed) };
 }
 
 /** Örneklerin gerçekten kampanya, indirim ve servis içerdiğini de sayar. */
-function compare(count: number, from: number, o: { timed?: boolean; children?: boolean }, check: (x: { want: ReturnType<typeof serverPrice>; t: ReturnType<typeof tills>; name: string }) => void) {
+function compare(count: number, from: number, o: Options, check: (x: { want: ReturnType<typeof serverPrice>; t: ReturnType<typeof tills>; name: string }) => void) {
   const hit = { promo: 0, discount: 0, service: 0 };
   for (let seed = from; seed < from + count; seed++) {
     const { rows, terms, ops, defs } = sample(seed, o);
@@ -116,18 +124,39 @@ describe('kasa ile sunucunun hesabı aynıdır (rastgele adisyonlar)', () => {
     });
   });
 
-  it('saatli kampanyalarla: kalemin eklendiği an her kasada korunur; saati bilmeyen kasa yanlış tutar göstermez, durur', () => {
-    let exact = 0;
-    compare(1_000, 10_001, { timed: true }, ({ want, t, name }) => {
-      const all = amounts(want);
-      expect(t.hub.ticket.net, name).toBe(all.total);
-      expect(seen(t.own), name).toEqual(all);
-      expect(seen(t.second), name).toEqual(all);
-      if (t.secondOwn.localPriceIssue) return;
-      exact++;
-      expect(seen(t.secondOwn), name).toEqual(all);
-    });
-    expect(exact).toBeGreaterThan(100);
+  /** Kalemin ve son işlemin anı üç ekranda da sunucudakiyle aynı sonucu verir. */
+  const exact = ({ want, t, name }: { want: ReturnType<typeof serverPrice>; t: ReturnType<typeof tills>; name: string }) => {
+    const all = amounts(want);
+    expect(t.hub.ticket.net, name).toBe(all.total);
+    for (const view of [t.own, t.second, t.secondOwn]) {
+      expect(view.localPriceIssue, name).toBeUndefined();
+      expect(seen(view), name).toEqual(all);
+    }
+  };
+
+  it('saatli kampanyalarla: kalemin eklendiği an ve son işlemin anı her kasada korunur', () => {
+    compare(1_000, 10_001, { timed: true }, exact);
+  });
+
+  it('saatli kampanyalarla gece yarısını geçen kesinti: takvim günü ve saat işlemin anındadır', () => {
+    vi.setSystemTime(new Date(NIGHT.now));
+    // Kampanyaların tarihi ve günü Pazartesidir; Pazar 23:59:59 ile Pazartesi 00:00 ayrılır.
+    compare(1_000, 10_001, { timed: true, rowTimes: NIGHT.times, opTimes: NIGHT.times }, exact);
+  });
+
+  it('örnek 10065: 01:30 eklemesi 12 saat içinde eşitlenirse kendi anında, 17 saat sonra eşitlenirse sunucunun saatinde hesaplanır', () => {
+    const { rows, terms, ops, defs } = sample(10_065, { timed: true, opTimes: TIMES });
+    expect([rows, ops]).toEqual([[], [{ at: '2026-12-20T22:30:00.000Z', cmd: { type: 'ADD_ITEM', menuItemId: 'cay', quantity: 2 } }]]);
+    const screen = () => tills(serverTicket(rows, terms, defs), ops, rulesOf(defs));
+    vi.setSystemTime(new Date('2026-12-21T06:00:00.000Z'));
+    const want = serverPrice(rows, terms, defs, ops);
+    expect(want.price.total).toBe(667);
+    exact({ want, t: screen(), name: '7,5 saat' });
+    vi.setSystemTime(new Date(NOW));
+    expect(serverPrice(rows, terms, defs, ops).price.total).toBe(4_000);
+    // Ekran satış anındaki ya da sunucunun tutarını gösterir; ikisi ayrılabildiği için ödeme açılmaz.
+    expect([667, 4_000]).toContain(screen().own.total);
+    expect(requiresOnlinePrice(rulesOf(defs), 'DINE_IN', screen().own.lines, items)).toBe(true);
   });
 
   it('seçenekli kalem ve kendi KDV oranı olan menü bileşeniyle: net, indirim, kampanya ve servis', () => {
