@@ -318,3 +318,55 @@ describe('Asistan başlığındaki ipuçları', () => {
     expect(tooltip).toHaveStyle({ pointerEvents: 'none' });
   });
 });
+
+describe('İnceleme sonrası düzeltmeler', () => {
+  it('kredi ipucu "Rapor ara" düğmesini örtmez ve tıklamayı engellemez', async () => {
+    await openPanel();
+    await userEvent.hover(screen.getByText('98 kredi'));
+    const tooltip = await screen.findByRole('tooltip', { name: /Bu ay kalan/ });
+    expect(tooltip).toHaveStyle({ pointerEvents: 'none' });
+    await waitFor(() => expect(tooltip.getAttribute('data-popper-placement')).toMatch(/^(left|right|top)/));
+  });
+
+  it('klavyeyle Uygula seçilince odak pencerenin içinde kalır', async () => {
+    const r = await open(CIRO);
+    await r.answer();
+    await r.period('Özel aralık');
+    r.apply().focus();
+    await userEvent.keyboard('{Enter}');
+    await r.answer();
+    expect(screen.getByRole('dialog', { name: CIRO.title })).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it('hatalı aralıkta tarih alanları hatalı işaretlenir ve açıklamaya bağlanır', async () => {
+    const r = await open(CIRO);
+    await r.period('Özel aralık');
+    r.dates('2026-12-10', '2026-12-09');
+    for (const key of ['Başlangıç', 'Bitiş'] as const) {
+      expect(r.field(key)).toBeInvalid();
+      expect(r.field(key)).toHaveAccessibleDescription('Bitiş tarihi başlangıçtan önce olamaz.');
+    }
+  });
+
+  it('yılı yarım yazılmış tarihi gün sayısı olarak okumaz', async () => {
+    const r = await open(CIRO);
+    await r.period('Özel aralık');
+    fireEvent.change(r.field('Başlangıç'), { target: { value: '0002-02-10' } });
+    expect(r.dialog.getByRole('alert')).toHaveTextContent('Tarih seçin.');
+    expect(r.apply()).toBeDisabled();
+  });
+
+  it('seçili dönem yeni şubenin iş gününde sınırı aşınca dönem alanı açıklamasız boş kalmaz', async () => {
+    // Kadıköy'de 29 Mayıs sürer: son üç ay 90 gün. Moda'da 30 Mayıs başlamıştır: 91 gün.
+    setNow('2027-05-30T00:30:00Z');
+    const early = scoped('sube-2', 'Moda', 0);
+    const r = await open(SILINEN, [kadikoy, early]);
+    await r.choose(kadikoy);
+    await r.period('Son 3 ay');
+    await r.answer();
+    await r.choose(early);
+    await settle();
+    expect(r.dialog.getByRole('combobox', { name: 'Tarih aralığı' })).toHaveTextContent(/[a-zığüşöç]/i);
+    expect(r.dialog.queryByText('Yanıt sube-2') ?? r.dialog.queryByRole('alert')).not.toBeNull();
+  });
+});
