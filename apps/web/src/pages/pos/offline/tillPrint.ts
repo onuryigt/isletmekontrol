@@ -54,6 +54,43 @@ const read = <T>(store: Store, key: string, fallback: T): T => {
   }
 };
 
+/** Başka bir işin veya bozuk bir kaydın yanıtı baskı kararı veremez. */
+function resultsOf(store: Store): Record<string, TillResult> {
+  const results = read<Record<string, TillResult>>(store, RESULT_KEY, {});
+  return results && typeof results === 'object' && !Array.isArray(results) ? results : {};
+}
+
+function validResult(r: TillResult | undefined): r is TillResult {
+  // Eşleştirme tekil iş kimliğiyle yapılır. İş sürerken sistem saati düzeltilebilir.
+  return !!r && typeof r.ok === 'boolean' && Number.isFinite(r.at);
+}
+
+// Kasa bu kodları yalnız teslim başlamadıysa bildirir. Yeni bir kodun
+// güvenli olduğu doğrulanana kadar fişi ya da çekmeceyi tekrarlama.
+const NOT_DELIVERED = new Set(['TIMEOUT', 'OFFLINE', 'PRINTER_OFFLINE', 'NO_TILL', 'NO_PRINTER', 'PAPER_OUT', 'COVER_OPEN', 'DRIVER_ERROR']);
+export function notDelivered(r: TillResult | undefined): boolean {
+  return validResult(r) && !r.ok && typeof r.code === 'string' && NOT_DELIVERED.has(r.code);
+}
+
+/** Kişi, yazıcı adresi ve fiş içeriği olmadan yalnız bu işlemin tekrar önleme bilgisi. */
+export interface PendingPaymentPrint {
+  id: string;
+  at: number;
+  marks: string[];
+}
+
+/** Geç gelen yanıt yalnız ilk aktarımdan önce değerlendirilir. Belirsiz iş otomatik tekrarlanmaz. */
+export function paymentPrintMarks(marks: string[], pending: PendingPaymentPrint[], store: Store = localStorage): string[] {
+  const results = resultsOf(store);
+  const keep = new Set(marks);
+  for (const job of pending) {
+    if (notDelivered(results[job.id])) {
+      for (const mark of job.marks) keep.delete(mark);
+    }
+  }
+  return [...keep];
+}
+
 /** Kasa uygulaması açık ve yerel basıma hazır mı. */
 export function tillAlive(store: Store = localStorage, now = Date.now()): boolean {
   const mark = read<{ at?: number } | null>(store, TILL_KEY, null);
@@ -93,27 +130,34 @@ export async function printOnTill(jobs: TillJob[], o: TillOptions = {}): Promise
   }
   // Kasa işi aldığında kuyruktan çıkarır. Alınmamış iş kısa sürede geri çekilir; alınmış iş
   // (yazıcı yanıtı bekleniyor olabilir) daha uzun beklenir ki aynı fişi sonra sunucu da basmasın.
-  const start = now();
-  const pickBy = start + (o.timeoutMs ?? 8000);
-  const hardBy = start + (o.claimedTimeoutMs ?? 60000);
+  const start = performance.now();
+  const pickBy = o.timeoutMs ?? 8000;
+  const hardBy = o.claimedTimeoutMs ?? 60000;
+  const poll = Math.max(1, o.pollMs ?? 250);
+  // Gerçek geçen süre arka planda geciken yoklamayı, toplam bekleme
+  // ise uyku sırasında duran sayacı da hesaba katar.
+  let waited = 0;
   const want = new Set(jobs.map((j) => j.id));
-  while (want.size && now() < hardBy) {
-    const results = read<Record<string, TillResult>>(store, RESULT_KEY, {});
+  // Son uyku sırasında (tam süre sınırında) gelen yanıtı da oku.
+  while (want.size) {
+    const results = resultsOf(store);
     for (const id of [...want]) {
-      if (results[id]) {
+      if (validResult(results[id])) {
         out[id] = results[id];
         want.delete(id);
       }
     }
     if (!want.size) break;
-    if (now() >= pickBy) {
+    const elapsed = Math.max(waited, performance.now() - start);
+    if (elapsed >= pickBy) {
       const waiting = read<TillJob[]>(store, QUEUE_KEY, []);
-      const untouched = waiting.filter((q) => want.has(q.id));
+      const untouched = Array.isArray(waiting) ? waiting.filter((q) => q && want.has(q.id)) : [];
       if (untouched.length) {
         try {
-          store.setItem(QUEUE_KEY, JSON.stringify(waiting.filter((q) => !want.has(q.id))));
+          store.setItem(QUEUE_KEY, JSON.stringify(waiting.filter((q) => q && !want.has(q.id))));
         } catch {
-          /* depo yazılamıyorsa yapılacak bir şey yok */
+          // İş hâlâ kuyrukta olabilir. Yeniden bastırılmasına izin verme.
+          break;
         }
         for (const q of untouched) {
           out[q.id] = { ok: false, code: 'TIMEOUT', error: 'Kasa uygulaması yanıt vermedi.', at: now() };
@@ -122,13 +166,19 @@ export async function printOnTill(jobs: TillJob[], o: TillOptions = {}): Promise
         if (!want.size) break;
       }
     }
-    await sleep(o.pollMs ?? 250);
+    if (elapsed >= hardBy) break;
+    const delay = Math.min(poll, (elapsed < pickBy ? Math.min(pickBy, hardBy) : hardBy) - elapsed);
+    await sleep(delay);
+    waited += delay;
   }
   for (const id of want) out[id] = { ok: false, code: 'DELIVERY_UNKNOWN', error: 'Yazıcıdan yanıt gelmedi; fiş basılmış olabilir.', at: now() };
   // Okunan sonuçları temizle (liste büyümesin).
   try {
-    const rest = read<Record<string, TillResult>>(store, RESULT_KEY, {});
-    for (const j of jobs) delete rest[j.id];
+    const rest = resultsOf(store);
+    for (const j of jobs) {
+      // Henüz okunmamış geç sonucu veya daha yeni bir yazımı silme.
+      if (!want.has(j.id) && out[j.id]?.at === rest[j.id]?.at && out[j.id]?.ok === rest[j.id]?.ok) delete rest[j.id];
+    }
     const cutoff = now() - 24 * 3600 * 1000;
     for (const [id, r] of Object.entries(rest)) if (!r || r.at < cutoff) delete rest[id];
     store.setItem(RESULT_KEY, JSON.stringify(rest));

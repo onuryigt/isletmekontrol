@@ -29,7 +29,7 @@ export function OfflineSplit({ ticket, methods, available, busy, shared, onPay, 
   const [parts, setParts] = useState(0);
   const [paid, setPaid] = useState(0);
   const [left, setLeft] = useState(start.remaining);
-  const [last, setLast] = useState<{ amount: number; change: number } | null>(null);
+  const [last, setLast] = useState<{ amount: number; change: number; warning?: string } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState('');
@@ -77,7 +77,7 @@ export function OfflineSplit({ ticket, methods, available, busy, shared, onPay, 
           }
           if (left === share) return onClose();
           setPaid(paid + 1);
-          setLast({ amount: share, change: tendered - share });
+          setLast({ amount: share, change: tendered - share, warning: next.localPrintWarning });
           setLeft(left - share);
         } finally {
           lock.current = false;
@@ -92,6 +92,7 @@ export function OfflineSplit({ ticket, methods, available, busy, shared, onPay, 
       </DialogTitle>
       <DialogContent>
         <Stack spacing={2}>
+          {last?.warning && <Alert severity="warning">{last.warning}</Alert>}
           {changed && paid > 0 && <Typography role="status">{progress}</Typography>}
           {changed ? (
             <Alert severity="warning">{t('Ödeme koşulları değişti. Yeniden para almadan önce adisyonu ve ödemeleri kontrol edin.', 'Payment conditions changed. Check the ticket and payments before taking more cash.')}</Alert>

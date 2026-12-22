@@ -1157,8 +1157,14 @@ export class OfflineRuntime {
     };
   }
 
-  private emitKitchen() {
-    this.kitchenSnap = [...this.kitchenWait];
+  private kitchenReady(id: string) {
+    const ticketId = this.engine.ticketAlias(id);
+    return this.kitchenWait.has(id) && !this.printReviews.inProgress(this.terminalId, ticketId) &&
+      !this.outbox.entries().some(e => this.engine.ticketAlias(e.ticketId) === ticketId);
+  }
+
+  private emitKitchen(ready = this.kitchenSnap) {
+    this.kitchenSnap = ready.filter(id => this.kitchenReady(id));
     for (const fn of [...this.kitchenListeners]) fn();
   }
 
@@ -1180,20 +1186,37 @@ export class OfflineRuntime {
     void this.refreshPrints();
     void this.refreshDrawer();
     void this.checkLostOps();
-    const ready = [...this.kitchenWait].filter((id) => !this.outbox.entries().some((e) => e.ticketId === id));
-    if (!ready.length) return this.emitKitchen();
+    if (!this.kitchenWait.size) return this.emitKitchen([]);
+    // Ödeme fişi sonuçlanmadan PAY kuyruğa girmez. Bu aralıkta veya
+    // yarım kalan bir ödemede aynı ürünleri yeniden gönderme ya da önerme.
+    const terminalId = this.terminalId;
+    const reviews = await this.printReviews.list(terminalId).catch(() => null);
+    if (!reviews || this.conn.offline || terminalId !== this.terminalId) return this.emitKitchen([]);
+    const held = new Set(reviews.map(row => this.engine.ticketAlias(row.ticketId)));
+    const ready = [...this.kitchenWait].filter(id => !held.has(this.engine.ticketAlias(id)) && this.kitchenReady(id));
     if (this.policy.kitchenOnSync === 'AUTO') {
       for (const id of ready) await this.sendKitchen(id).catch(() => undefined);
-    } else this.ui({ type: 'kitchen', ticketIds: ready });
-    this.emitKitchen();
+    } else if (ready.length) this.ui({ type: 'kitchen', ticketIds: ready });
+    this.emitKitchen(ready);
   }
 
   /** Adisyonun kayda geçmemiş ürünlerini mutfağa gönderir (POS-6 `SEND`; anahtar yazdırma kuyruğunda izlenir). */
   async sendKitchen(ticketId: string): Promise<void> {
     const token = this.o.getSessionToken();
     if (this.conn.offline) throw new ApiError(0, 'İnternet gerekli: mutfağa gönderme bağlantı gelince yapılır.', 'OFFLINE');
+    if (!this.kitchenReady(ticketId)) return this.emitKitchen();
     const api = this.api(token);
+    const terminalId = this.terminalId;
     const t = await api.getTicket(ticketId);
+    // Sunucu yanıtı beklenirken ödeme başlamış ya da başka bir eşitleme
+    // bu adisyonu göndermiş olabilir. Komuttan hemen önce yeniden doğrula.
+    try {
+      await this.printReviews.verify(terminalId, ticketId);
+    } catch (err) {
+      this.emitKitchen(this.kitchenSnap.filter(id => id !== ticketId));
+      throw err;
+    }
+    if (this.conn.offline || terminalId !== this.terminalId || !this.kitchenReady(ticketId)) return this.emitKitchen();
     this.kitchenWait.delete(ticketId);
     if (t.status !== 'OPEN') return this.emitKitchen();
     const opId = newOpId();

@@ -10,6 +10,7 @@
  * sırayla (tek zincir) IndexedDB'ye gider.
  */
 import type { TicketCommand } from '../../../lib/pos';
+import { paymentPrintMarks, type PendingPaymentPrint } from './tillPrint';
 import type { PosDb } from './idb';
 import type { CashDiffBody } from './sync';
 import type { ConflictInfo } from './rebase';
@@ -93,6 +94,8 @@ export interface OutboxEntry {
   relay?: OutboxRelay;
   /** Ana kasada: aktarılan gönderimin fiş niyeti ve sonucu. */
   hubPrint?: HubPrintIntent;
+  /** Geç gelen sonucu ilk aktarımdan önce okunacak ödeme fişi veya çekmece. */
+  pendingPaymentPrint?: PendingPaymentPrint[];
   /**
    * §24 ana kasa: işaretsiz kabul edilen ödemenin fiş sonucunu bekleme başlangıcı
    * (bu sürece buluta gitmez; `PAY_MARK_WAIT_MS` dolunca bekleme biter, fişi sunucu basar).
@@ -224,6 +227,15 @@ export function relinkPatch(
  */
 export function movedFromHub(e: Pick<OutboxEntry, 'relay' | 'noRelay'>): Partial<Pick<OutboxEntry, 'relay' | 'noRelay'>> {
   return e.relay?.maybeRelayed || e.relay?.relayState === 'relayed' || e.noRelay ? { relay: undefined, noRelay: true } : {};
+}
+
+/** İlk gönderimde kesinleştir. Tekrar aynı içerikle gitmeli. */
+export function resolvePaymentPrint(e: OutboxEntry, store?: Pick<Storage, 'getItem' | 'setItem'>) {
+  const jobs = e.pendingPaymentPrint;
+  const cmd = e.cmd;
+  if (!jobs?.length || cmd?.type !== 'PAY' || !cmd.localPrinted || e.maybeSent || e.relay?.maybeRelayed) return {};
+  const localPrinted = paymentPrintMarks(cmd.localPrinted, jobs, store);
+  return { cmd: { ...cmd, localPrinted }, pendingPaymentPrint: undefined };
 }
 
 export type NewOutboxEntry = Omit<OutboxEntry, 'seq' | 'state' | 'attempts'> & Partial<Pick<OutboxEntry, 'state' | 'attempts'>>;
