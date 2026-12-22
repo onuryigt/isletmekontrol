@@ -37,6 +37,10 @@ Hesap 60 günlük denemede, Satış, Prim, Kasa bağlantısı ve Stok modülleri
 Bütün kişiler `ad.soyad@kiyikahve.test` biçiminde, Türkçe harfler sadeleşir. `.test` alan adı gerçek değildir;
 hiçbir e-posta dışarı gitmez.
 
+Tablodaki parola herkesçe bilinir. `APP_ENVIRONMENT=demo` olan internete açık denemede kabul edilmez: `seed-cli` o ortamda
+yalnız `--parola-stdin` ile çalışır, iki satırda sahip ve personel parolasını okur ve ekrana yazmaz. Kurulum betiği
+bunu kendisi sorar (`deploy/roofpos/deneme/README.md`).
+
 ## Çalıştırma (test sitesi)
 
 ```bash

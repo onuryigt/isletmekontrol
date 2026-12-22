@@ -55,6 +55,8 @@ export interface DemoSeedOptions {
   scale?: number;
   /** Var olan demo hesabını silip baştan kur. */
   reset?: boolean;
+  /** Kişilerin parolaları; verilmezse belgelerdeki örnek parola (yalnız kapalı test sitesi). */
+  passwords?: { owner: string; staff: string };
   log?: (line: string) => void;
 }
 
@@ -224,6 +226,7 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
   const now = options.now ?? new Date();
   const days = options.days ?? 28;
   const scale = options.scale ?? 1;
+  const passwords = options.passwords ?? { owner: DEMO_PASSWORD, staff: DEMO_PASSWORD };
   const r = rng(20261213);
   const counts: Record<string, number> = {};
   const bump = (k: string, n = 1) => (counts[k] = (counts[k] ?? 0) + n);
@@ -234,7 +237,7 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
   const state = await demoState(db);
   if (state.kind === 'complete' && !options.reset) {
     log('Demo hesabı zaten var; dokunulmadı. Baştan kurmak için --sifirla verin.');
-    return { created: false, email: DEMO_OWNER_EMAIL, password: DEMO_PASSWORD, accountId: state.accountId, counts };
+    return { created: false, email: DEMO_OWNER_EMAIL, password: passwords.owner, accountId: state.accountId, counts };
   }
   if (state.kind === 'partial' && !options.reset) {
     log('Önceki demo kurulumu yarıda kalmış (bitti kaydı yok). Yarım hesap silinip baştan kuruluyor.');
@@ -253,7 +256,7 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
       fullName: DEMO_OWNER_NAME,
       email: DEMO_OWNER_EMAIL,
       phone: DEMO_OWNER_PHONE,
-      password: DEMO_PASSWORD,
+      password: passwords.owner,
       businessName: DEMO_BUSINESS,
       branchName: first.name,
       acceptTerms: true,
@@ -316,7 +319,7 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
     const email = demoEmail(name);
     const inv = await call(owner, 'POST', '/invitations', { email, roleId, units });
     const acc = await api.call('POST', '/invitations/accept', {
-      body: { token: inv.token, fullName: name, password: DEMO_PASSWORD, acceptTerms: true, acceptPrivacyNotice: true },
+      body: { token: inv.token, fullName: name, password: passwords.staff, acceptTerms: true, acceptPrivacyNotice: true },
     });
     const userId = acc.body.user?.id ?? acc.body.userId;
     const session: Session = { token: acc.body.accessToken, accountId };
@@ -914,7 +917,7 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
     tx.auditLog.create({ data: { accountId, action: 'demo.seeded', entityType: 'account', entityId: accountId, meta: { days, scale, counts } } }),
   );
   log(`Bitti: ${api.requests} istek.`);
-  return { created: true, email: DEMO_OWNER_EMAIL, password: DEMO_PASSWORD, accountId, counts };
+  return { created: true, email: DEMO_OWNER_EMAIL, password: passwords.owner, accountId, counts };
 }
 
 type DemoState = { kind: 'none' } | { kind: 'partial' } | { kind: 'complete'; accountId: string };
