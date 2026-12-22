@@ -110,6 +110,11 @@ describe('KIRMIZI · satış ekranının kalem birleştirmesi sunucudan farklı'
     expect.soft(t.hub.ticket.net).toBe(7_777);
     const acili: Op = { at: NOW, cmd: { type: 'ADD_ITEM', menuItemId: 'durum', quantity: 1, options: [{ optionId: 'aci' }] } };
     expect(serverPrice([], {}, [autoPromo({ effectValue: 5000 })], [acili, acili]).price.total).toBe(7_776);
+    // Ekran da ayrı komutları ayrı tutar: her birinin yarısı ayrı yuvarlanır.
+    const second: Op = { ...acili, at: '2026-12-21T15:29:00.000Z' };
+    const twice = run([], {}, [autoPromo({ effectValue: 5000 })], [second, acili]).t;
+    expect([twice.own.total, twice.hub.ticket.net, twice.second.total, twice.secondOwn.total]).toEqual([7_776, 7_776, 7_776, 7_776]);
+    expect(twice.own.lines.map((l) => l.quantity)).toEqual([1, 1]);
   });
 });
 

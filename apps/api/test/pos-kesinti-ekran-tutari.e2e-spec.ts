@@ -512,10 +512,12 @@ describe('Kesintide ekranın gösterdiği tutar sunucunun tutarıdır', () => {
           const target = alive.length ? pick(alive) : null;
           const kind = target ? pick(['ADD', 'ADD', 'ADD', 'QTY', 'REMOVE', 'CUSTOMER', 'NOTE', 'SEND', 'PAY']) : 'ADD';
           if (kind === 'ADD') {
-            const e = entry(when, add(pick([id.tost, id.cay, id.simit, id.sarap]), 1 + Math.floor(next() * 3), next() < 0.7 ? { note: `Ayrı ${i}` } : {}));
+            const item = pick([id.tost, id.cay, id.simit, id.sarap, id.latte]);
+            const choice = item === id.latte ? { options: [{ optionId: buyuk }] } : {};
+            const e = entry(when, add(item, 1 + Math.floor(next() * 3), { ...choice, ...(next() < 0.7 ? { note: `Ayrı ${i}` } : {}) }));
             queue.push(e);
             // Yalın eklemenin katıldığı kalemin kimliği değişebilir: yalnız notlular sonradan değiştirilir.
-            if (e.cmd.note) alive.push(e);
+            if (e.cmd.note || item === id.latte) alive.push(e);
           } else if (kind === 'QTY' && !paid) queue.push(entry(when, { type: 'SET_QUANTITY', lineId: tmp(target!), quantity: 1 + Math.floor(next() * 5) }));
           else if (kind === 'REMOVE' && !paid && alive.length > 1) {
             queue.push(entry(when, { type: 'REMOVE_LINE', lineId: tmp(target!) }));
@@ -580,5 +582,26 @@ describe('Kesintide ekranın gösterdiği tutar sunucunun tutarıdır', () => {
     expect(hit.partPaid).toBeGreaterThan(5);
     expect(hit.relayed).toBeGreaterThan(20);
     expect(hit.reloads).toBeGreaterThan(200);
+  });
+
+  it('aynı seçimli ürün iki kez eklenip adet değişince ekran ile sunucu aynı adedi satar', async () => {
+    const latte = () => add(id.latte, 1, { options: [{ optionId: buyuk }] });
+    const [a, b] = [entry(ago(5), latte()), entry(ago(4), latte())];
+    const base = sale(6);
+    // Kasiyer ekranda "2 × Latte" satırını 3 yapar.
+    const line = screens(base, [a, b], await known()).own.lines[0];
+    await expectSame(base, [a, b, entry(ago(3), { type: 'SET_QUANTITY', lineId: line.id, quantity: 3 })]);
+  });
+
+  it('indirimli saatten sonra eklenen aynı seçimli ürün ilkinin saatini almaz: 30,00 + 60,00', async () => {
+    await between(60, 30, { itemIds: [id.latte] });
+    const latte = () => add(id.latte, 1, { options: [{ optionId: buyuk }] });
+    await expectSame(sale(46), [entry(ago(45), latte()), entry(ago(20), latte())], 9_000);
+  });
+
+  it('saat ne olursa olsun: seçimli üründe kuruş yuvarlaması kalem kalemdir', async () => {
+    await promo({ itemIds: [id.latte], effectValue: 1111 });
+    const orta = () => add(id.latte, 1, { options: [{ optionId: buyuk }] });
+    await expectSame(sale(6), [entry(ago(5), orta()), entry(ago(4), orta()), entry(ago(3), orta())]);
   });
 });

@@ -955,4 +955,23 @@ describe('eşitleyici (sync)', () => {
     expect(asked).toEqual([PAY, PAY2]);
     expect(sentPays).toEqual([PAY, PAY2]);
   });
+
+  it('yeni adisyona aktarma: açılış anı en eski ürünün anından geç olamaz (sunucu açılıştan önceki saati kabul etmez)', async () => {
+    const s = setup();
+    const { id } = await s.openOffline([]);
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.flags.offline = true;
+    const at = '2026-12-13T10:30:00.000Z';
+    await s.engine.enqueue(s.base({ ticketId: id, cmd: { type: 'ADD_ITEM', menuItemId: 'cay' }, createdAt: at }));
+    s.srv.edit(id, (t) => ({ ...t, status: 'PAID' }));
+    s.flags.offline = false;
+    await s.engine.drain();
+    s.srv.replays.length = 0;
+    await s.engine.resolve(s.outbox.entries()[0].seq, 'to_new_ticket');
+    await s.engine.drain();
+    const [open, item] = s.srv.replays.flat().map((o) => o.body as { clientAt?: string });
+    expect(item.clientAt).toBe(at);
+    expect(Date.parse(open.clientAt!)).toBeLessThanOrEqual(Date.parse(at));
+  });
 });
