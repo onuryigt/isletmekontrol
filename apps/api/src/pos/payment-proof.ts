@@ -1,0 +1,45 @@
+/**
+ * Ödemeyle gelen personel PIN'i ve sadakat kodu, ödeme işleminden önce ayrı
+ * bir işlemde denenir: ödeme reddedilip geri alınsa da hatalı deneme sayılır.
+ * Ödeme işlemi PIN ve kodu yeniden denemez, yalnız buradaki sonucu kullanır.
+ */
+import type { PrismaService } from '../db/prisma.service';
+import { checkRedeemCode } from '../loyalty/redeem-code';
+import { activeProgram, memberOfRef } from './loyalty-pay';
+import type { TicketCommandDto } from './pos.dto';
+import type { StaffCtx } from './pos-auth.service';
+import { staffByPin } from './staff-points';
+
+export interface PaymentProof {
+  /** PIN'i doğrulanan personel. */
+  staff?: { membershipId: string; name: string };
+  /** Doğru girilen, henüz harcanmamış sadakat kodunun kaydı. */
+  loyaltyCodeId?: string;
+}
+
+export async function paymentProof(db: PrismaService, ctx: StaffCtx, ticketId: string, dto: TicketCommandDto): Promise<PaymentProof> {
+  if (dto.type !== 'PAY' || dto.offline || !dto.paymentMethodId || !(dto.staffPin || dto.loyaltyCode)) return {};
+  const r = await db.run({ accountId: ctx.accountId }, async (tx): Promise<PaymentProof | Error> => {
+    // Tekrar gelen, bayat ya da başka nedenle reddedilecek ödeme PIN'i denemez; nedenini ödeme işlemi söyler.
+    const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { id: true } });
+    if (seen) return {};
+    const t = await tx.posTicket.findUnique({ where: { id: ticketId }, select: { branchId: true, status: true, version: true, customerRef: true } });
+    if (!t || t.branchId !== ctx.branchId || t.status !== 'OPEN' || t.version !== dto.version) return {};
+    if (!ctx.access.coversBranch('POS_TAKE_PAYMENT', { id: ctx.branchId, businessId: ctx.businessId })) return {};
+    const method = await tx.posPaymentMethod.findUnique({ where: { id: dto.paymentMethodId }, select: { businessId: true, archivedAt: true, kind: true } });
+    if (!method || method.businessId !== ctx.businessId || method.archivedAt) return {};
+    if (method.kind === 'STAFF_POINTS' && dto.staffMembershipId && dto.staffPin) {
+      const staff = await staffByPin(tx, dto.staffMembershipId, dto.staffPin, ctx.terminalId);
+      return staff instanceof Error ? staff : { staff };
+    }
+    if (method.kind === 'LOYALTY' && dto.loyaltyCode && !t.customerRef?.startsWith('c:')) {
+      const member = (await activeProgram(tx, ctx.businessId)) && (await memberOfRef(tx, ctx.businessId, t.customerRef));
+      if (!member || member.frozenAt) return {};
+      const code = await checkRedeemCode(tx, member.id, dto.loyaltyCode);
+      return code instanceof Error ? code : { loyaltyCodeId: code.id };
+    }
+    return {};
+  });
+  if (r instanceof Error) throw r;
+  return r;
+}
