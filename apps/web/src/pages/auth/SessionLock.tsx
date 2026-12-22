@@ -12,6 +12,26 @@ type Props = {
   logout(): void;
 };
 
+/** BrowserRouter dinleyicisinden önce kurulmalı. Kilit açıldıktan sonra
+ * normal gezinmeye karışmaz ve geçmişe fazladan kayıt eklemez. */
+export function useLockHistory(locked: boolean) {
+  const index = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    index.current = locked ? window.history.state?.idx : undefined;
+  }, [locked]);
+  useLayoutEffect(() => {
+    const keepForm = (event: PopStateEvent) => {
+      const from = index.current;
+      const next = event.state?.idx;
+      if (from === undefined || !Number.isSafeInteger(from) || !Number.isSafeInteger(next)) return;
+      event.stopImmediatePropagation();
+      if (next !== from) window.history.go(from - next);
+    };
+    window.addEventListener('popstate', keepForm, true);
+    return () => window.removeEventListener('popstate', keepForm, true);
+  }, []);
+}
+
 /** Alttaki form bellekte kalır. Kişi doğrulanmadan form görünmez ve kapanmaz. */
 export function SessionLock({ authenticate, logout, email }: Props) {
   const { t } = useLanguage();
@@ -27,13 +47,19 @@ export function SessionLock({ authenticate, logout, email }: Props) {
     const hidden = new Set<HTMLElement>();
     const shield = () => {
       for (const node of Array.from(document.body.children)) {
-        if (!(node instanceof HTMLElement) || node.hasAttribute('data-session-lock') || node.hasAttribute('inert')) continue;
+        if (!(node instanceof HTMLElement)) continue;
+        if (node.hasAttribute('data-session-lock')) {
+          // Geç açılan bir diyalog, en üstteki parola alanını gizleyemez.
+          if (node.getAttribute('aria-hidden') === 'true') node.removeAttribute('aria-hidden');
+          continue;
+        }
+        if (node.hasAttribute('inert')) continue;
         node.setAttribute('inert', '');
         hidden.add(node);
       }
     };
     const observer = new MutationObserver(shield);
-    observer.observe(document.body, { childList: true });
+    observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['aria-hidden'] });
     document.documentElement.setAttribute('data-session-locked', '');
     shield();
     const guard = (event: KeyboardEvent) => {

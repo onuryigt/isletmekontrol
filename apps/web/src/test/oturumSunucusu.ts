@@ -110,3 +110,27 @@ export function sekmeleriBagla() {
     if (this === localStorage) bildir(k, eski, null);
   });
 }
+
+/** Ağın kesilip geri gelmesi ve pencereye dönülmesi. */
+export function agDondu() {
+  act(() => {
+    window.dispatchEvent(new Event('offline'));
+    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+}
+
+/**
+ * Sayfadaki baskı kurallarını ekranda uygular; `toBeVisible` ile kâğıtta neyin
+ * görüneceği sınanır. Dönen işlev kuralları geri alır.
+ */
+export function baskiyiUygula() {
+  const kurallar = Array.from(document.styleSheets).flatMap((s) => Array.from(s.cssRules))
+    .filter((k): k is CSSMediaRule => k.type === CSSRule.MEDIA_RULE && (k as CSSMediaRule).media.mediaText === 'print')
+    .flatMap((k) => Array.from(k.cssRules, (r) => r.cssText));
+  const stil = document.createElement('style');
+  stil.textContent = kurallar.join('\n');
+  document.head.append(stil);
+  return () => stil.remove();
+}

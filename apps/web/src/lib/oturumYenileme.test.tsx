@@ -5,7 +5,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ACCOUNT_ID, type FakeRequest, reply, type Route } from '../test/fakeApi';
+import { ACCOUNT_ID, type FakeRequest, reply, type Route, user } from '../test/fakeApi';
 import { baskaSekmeYazar, DK, dokun, ilerlet, jetonIcerigi, KAPATILDI, oturumSunucusu, SAAT, saatiKur, sekmeleriBagla, SN, SURESI_DOLDU } from '../test/oturumSunucusu';
 import { renderApp } from '../test/render';
 import { VIEW_KEY } from './session';
@@ -14,7 +14,7 @@ const YENILE = '/auth/session/renew';
 const SAYAC = '/notifications/unread-count';
 const KILIT = 'Oturumunuz sona erdi. Lütfen yeniden giriş yapın.';
 
-beforeAll(async () => { await import('../pages/panel/BusinessesPage'); await import('../pages/pos/PosScreenPage'); }, 120_000);
+beforeAll(async () => { await import('../pages/panel/BusinessesPage'); await import('../pages/pos/PosScreenPage'); await import('../pages/auth/LoginPage'); }, 120_000);
 beforeEach(saatiKur);
 afterEach(() => {
   vi.useRealTimers();
@@ -123,6 +123,89 @@ describe('çalışmayan kişinin oturumu', () => {
     await dokun();
     await ilerlet(10 * DK);
     expect(api.calls).toHaveLength(son);
+  });
+});
+
+describe('cihaz saati sunucununkinden farklıysa', () => {
+  it.each([70, 120])('saat %i dakika ileriyken giriş yapan kilitlenmez; bir saat boşta kalınca kilitlenir', async (dakika) => {
+    // Arka plan istekleri yanıtsız kalır: süreyi yalnız cihaz ölçer.
+    const { api } = renderApp('/giris', { routes: oturumSunucusu({ saatFarki: dakika * DK }).yollar({ 'GET /notifications/unread-count': () => new Promise(() => undefined) }) });
+    fireEvent.change(await screen.findByLabelText(/E-posta/), { target: { value: user.email } });
+    fireEvent.change(screen.getByLabelText(/Parola/), { target: { value: 'dogru-parola' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Giriş yap' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel'));
+    await ilerlet(58 * DK);
+    expect(kilit()).toBeNull();
+    expect(api.find('POST', '/auth/login')).toHaveLength(1);
+    await ilerlet(2 * DK);
+    expect(kilit()).toBeInTheDocument();
+  });
+
+  it('saat 10 dakika ileriyken her tuşta yenileme istenmez', async () => {
+    const { yenilemeler } = await panel(oturumSunucusu({ saatFarki: 10 * DK }));
+    for (let i = 0; i < 12; i += 1) {
+      fireEvent.keyDown(document.body, { key: 'a' });
+      await ilerlet(SN);
+    }
+    expect(yenilemeler()).toHaveLength(0);
+    await ilerlet(5 * DK);
+    expect(yenilemeler()).toHaveLength(1);
+  });
+
+  it.each([58, 120])('saat %i dakika geriyken de çalışan kişinin oturumu yenilenir', async (dakika) => {
+    const { yenilemeler } = await panel(oturumSunucusu({ saatFarki: -dakika * DK }));
+    for (let i = 0; i < 7; i += 1) {
+      await ilerlet(10 * DK);
+      await dokun();
+    }
+    expect(yenilemeler()).toHaveLength(7);
+    expect(kilit()).toBeNull();
+  });
+
+  it('sayfayı yenilemek bir saati baştan başlatmaz', async () => {
+    const sunucu = oturumSunucusu({ saatFarki: 2 * SAAT });
+    const sessiz = { 'GET /notifications/unread-count': () => new Promise(() => undefined) };
+    const ilk = await panel(sunucu, sessiz);
+    await ilerlet(6 * DK);
+    await dokun();
+    expect(ilk.yenilemeler()).toHaveLength(1);
+    await ilerlet(50 * DK);
+    ilk.unmount();
+    await panel(sunucu, sessiz, jeton());
+    expect(kilit()).toBeNull();
+    await ilerlet(11 * DK);
+    expect(kilit()).toBeInTheDocument();
+  });
+});
+
+describe('uyku ve gizli sekme', () => {
+  it('uzun uykudan sonraki ilk hareket kilitler; tuş sayfaya ulaşmaz', async () => {
+    const { yenilemeler } = await panel(oturumSunucusu());
+    const sayfa = vi.fn();
+    document.addEventListener('keydown', sayfa);
+    // Uykuda saat ilerler, bekleyen zamanlayıcılar çalışmaz.
+    vi.setSystemTime(Date.now() + 5 * SAAT);
+    expect(kilit()).toBeNull();
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    document.removeEventListener('keydown', sayfa);
+    expect(kilit()).toBeInTheDocument();
+    expect(sayfa).not.toHaveBeenCalled();
+    expect(yenilemeler()).toHaveLength(0);
+  });
+
+  it('son hareketten sonra gizlenen sekme bir saat dolmadan kilitlenmez', async () => {
+    const { yenilemeler } = await panel(oturumSunucusu());
+    const gorunum = vi.spyOn(document, 'visibilityState', 'get');
+    await ilerlet(4 * DK);
+    await dokun();
+    gorunum.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await ilerlet(57 * DK);
+    gorunum.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await ilerlet(SN);
+    expect(yenilemeler()).toHaveLength(1);
+    expect(kilit()).toBeNull();
   });
 });
 

@@ -5,10 +5,11 @@
  * Grup başına tek tıkla ya da seçilenlerden toplu taslak sipariş.
  */
 import { Alert, Box, Button, Card, Checkbox, Chip, Collapse, Stack, TextField, Typography } from '@mui/material';
-import { useEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { fmtDate, fmtMoney } from '../../../lib/format';
+import { useSession } from '../../../lib/session';
 import { type PurchaseOrder, type SuggestionItem, useSuggestions } from '../../../lib/purchasing';
 import { fmtQty, parseQty, qtyInput } from '../../../lib/stock';
 import { Filters, QtyField, useUrlParam, WarehouseSelect } from '../stock/common';
@@ -21,6 +22,14 @@ interface SuggestionPick {
   qty: string;
   supplierId: string;
 }
+
+interface DraftPick extends Partial<SuggestionPick> {
+  unit: string;
+  supplier: string | null;
+  suggested: number;
+}
+
+type Drafts = { scope: string; rows: Record<string, DraftPick> };
 
 function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: boolean; ctx: PurchasingCtx; businessId: string; onPick(p: Partial<SuggestionPick>): void }) {
   const { item: i, pick } = props;
@@ -111,6 +120,7 @@ function ItemRow(props: { item: SuggestionItem; pick: SuggestionPick; canOrder: 
 
 export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
   const { meta } = ctx;
+  const { accountId } = useSession();
   const warehouses = meta.warehouses.filter((w) => (!ctx.businessId || w.businessId === ctx.businessId) && (!ctx.branchId || w.branchId === ctx.branchId));
   const fallback = warehouses.length === 1 ? warehouses[0].id : (warehouses.filter((w) => w.isSales).length === 1 ? warehouses.find((w) => w.isSales)!.id : '');
   const [depo, setDepo] = useUrlParam('depo');
@@ -118,18 +128,46 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
   const [days, setDays] = useUrlParam('gun');
   const coverDays = Number(days) >= 1 && Number(days) <= 90 ? Number(days) : undefined;
   const q = useSuggestions({ warehouseId: warehouseId || undefined, coverDays });
-  const [picks, setPicks] = useState<Record<string, SuggestionPick>>({});
+  const [drafts, setDrafts] = useState<Drafts>({ scope: '', rows: {} });
   const [created, setCreated] = useState<PurchaseOrder[] | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const create = usePurchaseMutation((api, body: unknown) => api.post<{ orders: PurchaseOrder[] }>('/purchasing/suggestions/order', body));
   const data = q.data;
   const businessId = meta.warehouses.find((w) => w.id === warehouseId)?.businessId ?? '';
 
-  // Yeni öneri listesinde önerilen miktarlar düzenleme alanına yazılır.
-  useEffect(() => {
-    if (!data) return;
-    setPicks(Object.fromEntries(data.items.map((i) => [i.product.id, { checked: false, qty: qtyInput(i.quantity), supplierId: i.supplier?.id ?? '' }])));
-  }, [data]);
+  // Yalnız elle değiştirilen alanları sakla. Yeniden bağlanınca dokunulmamış
+  // miktarlar güncel öneriyi izler; farklı depoya veya birime taslak taşınmaz.
+  const scope = JSON.stringify([accountId, businessId, ctx.branchId, warehouseId, coverDays]);
+  useLayoutEffect(() => {
+    setDrafts((current) => {
+      if (current.scope !== scope || (data && !data.canOrder)) return { scope, rows: {} };
+      if (!data) return current;
+      const rows: Drafts['rows'] = {};
+      for (const i of data.items) {
+        const row = current.rows[i.product.id];
+        if (!row || row.unit !== i.unit.id || row.supplier !== (i.supplier?.id ?? null)) continue;
+        const valid = !row.supplierId || meta.suppliers.some(s => s.businessId === businessId && s.id === row.supplierId);
+        const changed = row.qty === undefined && row.suggested !== i.quantity;
+        rows[i.product.id] = { ...row, suggested: i.quantity, supplierId: valid ? row.supplierId : undefined,
+          checked: !changed && valid && row.checked };
+      }
+      return { scope, rows };
+    });
+  }, [data, meta.suppliers, businessId, scope]);
+
+  const picks: Record<string, SuggestionPick> = {};
+  for (const i of data?.items ?? []) {
+    const row = drafts.scope === scope ? drafts.rows[i.product.id] : undefined;
+    picks[i.product.id] = { checked: row?.checked ?? false, qty: row?.qty ?? qtyInput(i.quantity),
+      supplierId: i.supplier?.id ?? row?.supplierId ?? '' };
+  }
+  const edit = (i: SuggestionItem, patch: Partial<SuggestionPick>) => {
+    setDrafts((current) => {
+      const rows = current.scope === scope ? current.rows : {};
+      return { scope, rows: { ...rows, [i.product.id]: { ...rows[i.product.id], ...patch,
+        unit: i.unit.id, supplier: i.supplier?.id ?? null, suggested: i.quantity } } };
+    });
+  };
 
   const groups = useMemo(() => {
     if (!data) return [];
@@ -149,7 +187,15 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
       lines.push({ productId: i.product.id, supplierId, quantity });
     }
     if (!lines.length) return setFormError(t('En az bir öneri seçin.'));
-    create.mutate({ warehouseId, lines }, { onSuccess: (res) => setCreated(res.orders) });
+    create.mutate({ warehouseId, lines }, { onSuccess: (res) => {
+      setCreated(res.orders);
+      setDrafts((current) => {
+        if (current.scope !== scope) return current;
+        const rows = { ...current.rows };
+        for (const item of items) delete rows[item.product.id];
+        return { scope, rows };
+      });
+    } });
   };
 
   const selected = data ? data.items.filter((i) => picks[i.product.id]?.checked) : [];
@@ -249,8 +295,8 @@ export function SuggestionsTab({ ctx }: { ctx: PurchasingCtx }) {
                       ctx={ctx}
                       businessId={businessId}
                       canOrder={data.canOrder}
-                      pick={picks[i.product.id] ?? { checked: false, qty: qtyInput(i.quantity), supplierId: '' }}
-                      onPick={(p) => setPicks((all) => ({ ...all, [i.product.id]: { ...(all[i.product.id] ?? { checked: false, qty: qtyInput(i.quantity), supplierId: '' }), ...p } }))}
+                      pick={picks[i.product.id]}
+                      onPick={(p) => edit(i, p)}
                     />
                   ))}
                 </Box>
