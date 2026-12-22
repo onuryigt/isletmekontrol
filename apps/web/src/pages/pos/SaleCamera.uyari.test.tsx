@@ -104,4 +104,25 @@ describe('satış kamerası: uyarının ekranda kalma süresi', () => {
     await wait(1);
     expect(screen.queryByText(invalidText)).toBeNull();
   });
+
+  it.each(['pencere kapanırsa', 'sekme gizlenirse'])('uyarı dururken %s süren okuma satışa dönüşmez', async way => {
+    const scan = await mount();
+    await show(INVALID);
+    let finish!: (result: Frame) => void;
+    detect.mockImplementationOnce(() => new Promise<Frame>(resolve => { finish = resolve; }));
+    await wait(130);
+    expect(finish).toBeDefined();
+    if (way === 'pencere kapanırsa') fireEvent.click(screen.getByText('Kapat'));
+    else {
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      fireEvent(document, new Event('visibilitychange'));
+      hidden.mockReturnValue(false);
+    }
+    const calls = detect.mock.calls.length;
+    await act(async () => finish([{ rawValue: '8690000000012' }]));
+    await wait(3000);
+    expect(scan).not.toHaveBeenCalled();
+    expect(detect).toHaveBeenCalledTimes(calls);
+    expect(track.stop).toHaveBeenCalledTimes(1);
+  });
 });
