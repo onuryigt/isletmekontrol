@@ -44,6 +44,8 @@ type BriefBranch = Awaited<ReturnType<typeof briefBranches>>[number];
 export function briefView(pref: BriefPref | null, branches: BriefBranch[]) {
   const branchId = branches.find(b => b.id === pref?.assistantBriefBranchId)?.id ?? null;
   return {
+    /** Kayıtlı bir şube var ama şu an ulaşılamıyor (modül, izin, arşiv, asistan ayarı). Hangi şube olduğu dönmez. */
+    assistantBriefPaused: !!pref?.assistantBriefBranchId && !branchId,
     assistantBriefBranches: branches,
     assistantBrief: {
       enabled: !!branchId, branchId,
@@ -54,15 +56,23 @@ export function briefView(pref: BriefPref | null, branches: BriefBranch[]) {
   };
 }
 
-/** İstemci başka bir şube, saat dilimi veya gönderim tarihi belirleyemez. */
+/**
+ * İstemci başka bir şube, saat dilimi veya gönderim tarihi belirleyemez.
+ * Seçim yalnız yeni bir şube açılınca ya da kapatma isteği şubeyi de taşıyınca
+ * bırakılır. Şubesiz kapalı değerler, ekranın seçimi göremediğini gösterir
+ * (duraklamış ya da eski görünüm): saat ve tercih kaydedilir, seçim kalır.
+ * Erişim o arada geri gelmiş olabilir; bu yüzden şu anki duruma bakılmaz.
+ */
 export function briefUpdate(input: BriefInput, branches: BriefBranch[], previous: BriefPref | null, now: Date) {
-  const selected = input.enabled ? branches.find(b => b.id === input.branchId) : undefined;
-  if (input.enabled && !selected) throw new BadRequestException('Asistan özeti için erişebildiğiniz bir şube seçin.');
+  const kept = !input.enabled && !input.branchId ? previous?.assistantBriefBranchId : null;
+  const branch = branches.find(b => b.id === (input.enabled ? input.branchId : kept));
+  if (input.enabled && !branch) throw new BadRequestException('Asistan özeti için erişebildiğiniz bir şube seçin.');
   return {
-    assistantBriefBranchId: selected?.id ?? null,
+    assistantBriefBranchId: branch?.id ?? kept ?? null,
     assistantBriefHour: input.sendHour,
     assistantBriefRisksOnly: input.risksOnly,
-    assistantBriefNextAt: selected ? nextBrief(selected, input.sendHour, now, previous?.assistantBriefLastDay) : null,
+    assistantBriefNextAt: branch ? nextBrief(branch, input.sendHour, now, previous?.assistantBriefLastDay)
+      : kept ? previous?.assistantBriefNextAt ?? null : null,
   };
 }
 
