@@ -249,7 +249,7 @@ interface Waiter {
 
 /** Eklemenin ürettiği geçici kalem kimlikleri (iyimser görünümle aynı sıra). */
 export function tmpIdsOf(cmd: Extract<TicketCommand, { type: 'ADD_ITEM' }>, opId: string): string[] {
-  return cmd.units?.length ? mergeUnits(cmd.units).map((_, k) => `tmp-${opId}-${k}`) : [`tmp-${opId}`];
+  return cmd.units?.length ? mergeUnits(cmd.units, cmd.unitPrice !== undefined).map((_, k) => `tmp-${opId}-${k}`) : [`tmp-${opId}`];
 }
 
 /**
@@ -281,7 +281,7 @@ export function lineMapFor(
 
 /** Ekleme sonrası geçici kalem kimliklerinin sunucudaki karşılıkları (fark ile; eski sunucu yedeği). */
 export function mapAddedLines(prev: Ticket | null | undefined, next: Ticket, cmd: Extract<TicketCommand, { type: 'ADD_ITEM' }>, opId: string): Record<string, string> {
-  const tmpIds = cmd.units?.length ? mergeUnits(cmd.units).map((_, k) => `tmp-${opId}-${k}`) : [`tmp-${opId}`];
+  const tmpIds = tmpIdsOf(cmd, opId);
   const prevQty = new Map((prev?.lines ?? []).map((l) => [l.id, l.quantity]));
   const sameItem = (l: { menuItemId: string | null }) => !cmd.menuItemId || l.menuItemId === cmd.menuItemId;
   const fresh = next.lines.filter((l) => !prevQty.has(l.id) && sameItem(l));
@@ -1126,7 +1126,7 @@ export class SyncEngine {
     const owner = tmpOwner(lineId);
     const add = owner ? this.d.outbox.byOp(owner) : undefined;
     if (!add || add.cmd?.type !== 'ADD_ITEM') return false;
-    const single = !add.cmd.units?.length || mergeUnits(add.cmd.units).length === 1;
+    const single = !add.cmd.units?.length || mergeUnits(add.cmd.units, add.cmd.unitPrice !== undefined).length === 1;
     if (!single || add.maybeSent || add.state === 'sending' || this.waiters.has(add.opId)) return false;
     const deps = this.d.outbox.entries().filter((x) => x.ticketId === add.ticketId && (cmdLineId(x.cmd) ?? '').startsWith(`tmp-${owner}`));
     await this.d.outbox.remove([add.seq, ...deps.map((x) => x.seq)]);

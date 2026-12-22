@@ -69,7 +69,7 @@ function addedLines(e: OutboxEntry, a: AddItem, itemName: (id: string) => string
   }
   const name = (a.menuItemId && itemName(a.menuItemId)) || 'Ürün';
   const base = { name, note: a.note?.trim() || null, menuItemId: a.menuItemId ?? null, incomplete: true as const };
-  if (a.units?.length) return mergeUnits(a.units).map(({ unit, quantity }, k) => ({ ...base, id: `${pendingLineId(e.opId)}-${k}`, quantity, note: unit.note?.trim() || null }));
+  if (a.units?.length) return mergeUnits(a.units, a.unitPrice !== undefined).map(({ unit, quantity }, k) => ({ ...base, id: `${pendingLineId(e.opId)}-${k}`, quantity, note: unit.note?.trim() || null }));
   return [{ ...base, id: pendingLineId(e.opId), quantity: a.quantity ?? 1 }];
 }
 
