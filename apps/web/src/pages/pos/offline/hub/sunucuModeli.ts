@@ -2,7 +2,7 @@
  * Kesinti neti testlerinin beklenen tutarı: sunucunun kendi para, fiyat ve kampanya
  * dosyalarıyla (`apps/api/src/pos`) hesaplanır, ekrandaki kopyayla değil. Buradaki
  * tek ek, komutların sunucudaki satırlara etkisidir (`tickets.service.ts`):
- * notsuz aynı ürün (aynı seçimle) taslak kalemle birleşir, seçim alt satır olur,
+ * notsuz aynı ürün (aynı seçimle) mutfağa gitmemiş taslak kalemle birleşir, seçim alt satır olur,
  * ilk ödemeden sonra kampanya donar. Yalnız testlerde kullanılır.
  */
 import { allocate, lineTotal, vatOf } from '../../../../../../api/src/pos/money';
@@ -70,6 +70,7 @@ export function applyRows(rows: Row[], ops: Op[]): Row[] {
       if (same) return out.map((r) => (r === same ? { ...r, qty: r.qty + qty } : r));
       return [...out, { id: `tmp-${opId(k)}`, item: item.id, unit: item.price, qty, tax: item.taxRateBp, at, ...(c.note ? { note: c.note } : {}), ...(children.length ? { children } : {}) }];
     }
+    if (c.type === 'SEND') return out.map((r) => (!c.lineIds?.length || c.lineIds.includes(r.id) ? { ...r, sent: true } : r));
     if (c.type === 'REMOVE_LINE') return out.filter((r) => r.id !== c.lineId);
     if (c.type === 'SET_QUANTITY') return c.quantity <= 0 ? out.filter((r) => r.id !== c.lineId) : out.map((r) => (r.id === c.lineId ? { ...r, qty: c.quantity } : r));
     return out;
@@ -78,6 +79,9 @@ export function applyRows(rows: Row[], ops: Op[]): Row[] {
 
 const guestsAfter = (t: Terms, ops: Op[]): number | null | undefined =>
   ops.reduce((g, { cmd }) => (cmd.type === 'SET_INFO' && cmd.guestCount !== undefined ? cmd.guestCount : g), t.guests);
+
+const customerAfter = (t: Terms, ops: Op[]): string | null | undefined =>
+  ops.reduce<string | null | undefined>((v, { cmd }) => (cmd.type === 'SET_CUSTOMER' ? cmd.customer?.trim() || null : v), t.customer);
 
 export interface Priced { price: Pricing; promo: PromoResult; rows: Row[]; guests: number | null | undefined }
 
@@ -89,7 +93,7 @@ export function serverPrice(rows0: Row[], t: Terms, defs: AutoPromo[], ops: Op[]
     const g = gross(r);
     return { id: r.id, menuItemId: r.item, categoryId: items.get(r.item)?.categoryId ?? null, quantity: r.qty, unitGross: Math.round(g / r.qty), gross: g, at: new Date(r.at), excluded: !!r.treat || !!r.discount };
   }), {
-    now: new Date(), timezone, orderType: t.orderType ?? 'DINE_IN', branchId: 'sube', hasCustomer: !!t.customer,
+    now: new Date(), timezone, orderType: t.orderType ?? 'DINE_IN', branchId: 'sube', hasCustomer: !!customerAfter(t, ops),
     usage: new Map(defs.flatMap((d) => (d.used == null ? [] : [[d.id, d.used] as [string, number]]))),
   });
   const lines: PriceLine[] = rows.flatMap((r) => [
