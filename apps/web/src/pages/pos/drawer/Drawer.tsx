@@ -5,9 +5,10 @@ import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
 import { newOpId, PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
+import { RegisterReport } from './RegisterReport';
 import { DrawerHistory } from './DrawerHistory';
-import { OpenList, Report, Result, wrap, ZReport } from './Report';
-import { Count, decimal, Expense, kurus, localInput, OfflineDay, State, Stats } from './types';
+import { OpenList, Result, wrap, ZReport } from './Report';
+import { Count, decimal, Expense, kurus, localInput, OfflineDay, State } from './types';
 
 export type DrawerView = 'cash' | 'expense' | 'close' | 'report' | 'history';
 type Props = { api: PosApi; memberId: string; initial: DrawerView; dismiss(): void; lock(): void; onDayEnd(request: Promise<Count>): Promise<void> };
@@ -29,7 +30,7 @@ export function ClosingResult({ data, dismiss }: { data: Count | 'pending'; dism
   return <Dialog open maxWidth="md" fullWidth onClose={dismiss} aria-labelledby="closing-title">
     <DialogTitle id="closing-title">{t('Kasa ve gün sonu', 'Register and day end')}</DialogTitle>
     <DialogContent dividers>
-      {data === 'pending' ? <Typography role="status">{t('Kapanış sonucu bekleniyor…', 'Waiting for closing result…')}</Typography> : <Result data={data}/>}
+      {data === 'pending' ? <Typography role="status">{t('Kapanış sonucu bekleniyor…', 'Waiting for closing result…')}</Typography> : <Result data={data} currency={data.currency}/>}
     </DialogContent>
     <DialogActions><Button onClick={dismiss}>{t('PIN ekranına dön', 'Return to PIN')}</Button></DialogActions>
   </Dialog>;
@@ -42,8 +43,6 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [stats, setStats] = useState<Stats>();
-  const [filter, setFilter] = useState({ from: '', to: '', terminalId: '', memberId: '' });
   const [values, setValues] = useState<Record<string,string>>({});
   const [focus, setFocus] = useState('opening');
   const [move, setMove] = useState('IN');
@@ -60,14 +59,12 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
   const [print, setPrint] = useState(false);
   const [diffReason, setDiffReason] = useState('');
   const [queueAck, setQueueAck] = useState(false);
-  const [scope, setScope] = useState('shift');
 
   const refresh = useCallback(async () => {
     const data = await api.drawer.get<State>('/day-end');
     setState(data);
     setFocus(!data.session ? 'opening' : initial === 'expense' ? 'expense' : initial === 'close' ? 'coin0' : 'movement');
     setValues(old => ({ opening: decimal(data.suggested ?? 0), ...old }));
-    setFilter(old => old.from ? old : { ...old, from: localInput(data.from, data.timezone), to: localInput(data.to, data.timezone) });
   }, [api, initial]);
   const run = useCallback(async (work: () => Promise<void>) => {
     setError(''); setNotice(''); setBusy(true);
@@ -76,6 +73,12 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
   useEffect(() => { void run(refresh); }, [run, refresh]);
 
   const set = (key: string, value: string) => setValues(old => ({ ...old, [key]: value }));
+  // Eski kasa yanıtında alan yoksa lira gösterimi korunur. Bilinmeyen kodu liraya çevirme.
+  const code = state?.currency === undefined ? 'TRY' : state.currency;
+  const currency = /^[A-Z]{3}$/.test(code) ? code : '';
+  const unit = currency === 'TRY' ? '₺' : currency;
+  const amountLabel = (label: string) => unit ? `${label} (${unit})` : label;
+  const money = (amount: number) => fmtMoney(amount, currency);
   const input = (key: string, label: string) => <TextField key={key} label={label} size="small" value={values[key] ?? ''}
     onFocus={() => setFocus(key)} onChange={e => set(key, e.target.value)} inputProps={{ inputMode: 'decimal' }}
     sx={{ minWidth: 105, flex: 1, '& input': { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } }}/>;
@@ -111,18 +114,10 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
     {!state.expenses.length && <Typography color="text.secondary">{t('Henüz gider yok.','No expenses yet.')}</Typography>}
     {state.expenses.map(r => <Box key={r.id} sx={{ ...wrap, borderBottom: 1, borderColor: 'divider', py: 1 }}>
       <Box sx={{ flex: 1 }}><b>{r.description}</b><Typography variant="body2">{r.createdByName} · {localInput(r.createdAt,state.timezone).replace('T',' ')}</Typography></Box>
-      <b>{fmtMoney(r.amount)}</b>
+      <b>{money(r.amount)}</b>
       {r.source === 'POS' && <Button onClick={() => changeExpense(r)}>{t('Düzenle','Edit')}</Button>}
     </Box>)}
   </Stack>;
-  const x = (printing = false, mode = scope) => run(async () => {
-    const q = new URLSearchParams({ scope: mode });
-    if (mode === 'branch') for (const [k,v] of Object.entries(filter)) if (v) q.set(k,v);
-    if (printing) q.set('print','yes');
-    setStats(await api.drawer.get<Stats>('/reports/x?' + q));
-    setScope(mode);
-    if (printing) setNotice('X raporu yazdırma kuyruğunda.');
-  });
   const s = state?.session;
   const control = state?.control;
   const queued = control?.offline?.queues ?? [];
@@ -133,13 +128,17 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
     await onDayEnd(api.drawer.post<Count>('/day-end', {
       sessionId: s?.id, reason: diffReason, print, banks: rows, ...(queued.length && queueAck ? { offlineQueueAck: true } : {}), carryOver: kurus(values.carry || '0'), mobile: kurus(values.mobile || '0'),
       ...(count ? { denominations: coins } : { cash: kurus(values.cash ?? '') }),
-    }));
+    }).then(result => ({ ...result, currency: result.currency ?? currency })));
   });
 
-  return <Dialog open maxWidth="lg" fullWidth onClose={busy ? undefined : dismiss} aria-labelledby="drawer-title">
+  return <Dialog open maxWidth="lg" fullWidth sx={view === 'report' ? {
+    '& .MuiDialog-paper': { m: { xs: 0, sm: 4 }, width: { xs: '100%', sm: 'calc(100% - 64px)' },
+      maxHeight: { xs: '100dvh', sm: 'calc(100% - 64px)' }, height: { xs: '100dvh', sm: 'auto' } },
+    '& .MuiDialogContent-root': { px: { xs: 1.75, sm: 3 } },
+  } : undefined} onClose={busy ? undefined : dismiss} aria-labelledby="drawer-title">
     <DialogTitle id="drawer-title">{t('Kasa ve gün sonu','Register and day end')} {state && ' · ' + state.day}
-      {s && <Chip sx={{ ml: 1 }} label={s.cashier + ' · ' + t('Açılış','Opening') + ' ' + fmtMoney(s.opening)}/>}</DialogTitle>
-    {state && <Tabs variant="scrollable" value={view} onChange={(_,v: DrawerView) => { switchTab(v); if (v === 'report') void x(); }}>
+      {s && <Chip sx={{ ml: 1 }} label={s.cashier + ' · ' + t('Açılış','Opening') + ' ' + money(s.opening)}/>}</DialogTitle>
+    {state && <Tabs variant="scrollable" value={view} onChange={(_, v: DrawerView) => switchTab(v)}>
       <Tab value="cash" label={t('Kasa','Register')}/><Tab disabled={!s} value="expense" label={t('Giderler','Expenses')}/>
       <Tab disabled={!s} value="close" label={t('Gün sonu','Day end')}/>
       {state.canReport && <Tab value="report" label={t('X raporu','X report')}/>}
@@ -150,26 +149,17 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
       {error && <Alert severity="error" role="alert" sx={{ mb: 1 }}>{error}</Alert>}
       {notice && <Alert severity="success">{notice}</Alert>}
       {state && <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
-        {view === 'report' && <Stack spacing={2}>
-          <Box sx={wrap}>
-            {(['from','to'] as const).map((k,i) => <TextField key={k} type="datetime-local" label={i ? 'Bitiş' : 'Başlangıç'} value={filter[k]} onChange={e => setFilter({ ...filter, [k]: e.target.value })}/>)}
-            {(['memberId','terminalId'] as const).map((k,i) => <TextField key={k} select sx={{ minWidth: 140 }} label={i ? 'Terminal' : 'Personel'} value={filter[k]} onChange={e => setFilter({ ...filter, [k]: e.target.value })}>
-              <MenuItem value="">{t('Tümü','All')}</MenuItem>{(i ? state.terminals : state.people).map(p => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
-            </TextField>)}
-            <Button variant="contained" onClick={() => x(false, 'branch')}>{t('Filtrele','Filter')}</Button>
-            <Button onClick={() => x(false,'shift')}>{t('Vardiyam','My shift')}</Button><Button onClick={() => x(true)}>{t('Yazdır','Print')}</Button>
-          </Box>
-          {stats && <Report data={stats}/>}
-        </Stack>}
-        {view === 'history' && <DrawerHistory rows={state.timeline} tz={state.timezone}/>}
+        {view === 'report' && state.canReport && <RegisterReport key={JSON.stringify([state.id, memberId, state.day, state.session?.id])}
+          api={api} state={state} memberId={memberId} lock={lock}/>}
+        {view === 'history' && <DrawerHistory currency={currency} rows={state.timeline} tz={state.timezone}/>}
         {view !== 'history' && view !== 'report' && <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) 236px' } }}>
           <Stack spacing={2}>
-            {view === 'cash' && (!s ? state.closed ? state.fiscalZ ? <ZReport z={state.fiscalZ}/> :
+            {view === 'cash' && (!s ? state.closed ? state.fiscalZ ? <ZReport currency={currency} z={state.fiscalZ}/> :
               <Alert severity="info">{t('Bu iş günü kapandı.','This business day is closed.')}</Alert> : <>
               <Typography variant="h6">{t('Kasayı başlat','Start register')}</Typography>
-              {input('opening', t('Açılış tutarı (₺)','Opening amount (₺)'))}
+              {input('opening', amountLabel(t('Açılış tutarı', 'Opening amount')))}
               {state.suggested !== null && <Alert severity={decimal(state.suggested) === values.opening ? 'info' : 'warning'}>
-                {decimal(state.suggested) !== values.opening && 'Açılış tutarı farklı. '}Önceki kapanışta bırakılan {fmtMoney(state.suggested)}</Alert>}
+                {decimal(state.suggested) !== values.opening && 'Açılış tutarı farklı. '}Önceki kapanışta bırakılan {money(state.suggested)}</Alert>}
               <Button variant="contained" onClick={() => run(async () => {
                 await api.drawer.post(path + '/open', { opening: kurus(values.opening) });
                 await refresh(); setNotice(t('Kasa açıldı. Nakit ödeme alabilirsiniz.','Register open. Cash payments are available.'));
@@ -181,7 +171,7 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
               </Box>
               {move === 'HANDOVER' ? <TextField select label={t('Yeni kasiyer','New cashier')} value={next} onChange={e => setNext(e.target.value)}>
                 {state.people.filter(p => p.id !== s.cashierId).map(p => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
-              </TextField> : move !== 'NO_SALE' && input('movement',t('Tutar (₺)','Amount (₺)'))}
+              </TextField> : move !== 'NO_SALE' && input('movement',amountLabel(t('Tutar', 'Amount')))}
               <NoteKeyboard value={why} onChange={setWhy} label={t('Neden','Reason')} maxLength={move === 'NO_SALE' ? 200 : 300}>
                 <TextField label={t('Neden','Reason')} value={why} onChange={e => setWhy(e.target.value)}/>
               </NoteKeyboard>
@@ -203,7 +193,7 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
               <NoteKeyboard value={description} onChange={setDescription} label={t('Açıklama','Description')} maxLength={300}>
                 <TextField label={t('Açıklama','Description')} required value={description} onChange={e => setDescription(e.target.value)}/>
               </NoteKeyboard>
-              {input('expense',t('Gider tutarı (₺)','Expense amount (₺)'))}
+              {input('expense',amountLabel(t('Gider tutarı', 'Expense amount')))}
               <Button component="label">{photo?.name ?? t('Fiş fotoğrafı ekle','Add receipt photo')}<input hidden type="file" accept="image/*" capture="environment" onChange={e => setPhoto(e.target.files?.[0])}/></Button>
               {expense && <>
                 <NoteKeyboard value={why} onChange={setWhy} label={t('Değişiklik / silme gerekçesi','Reason for editing or deleting')} maxLength={300}>
@@ -224,7 +214,7 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
             </>}
             {view === 'close' && control && <>
               <Typography variant="h6">{t('1 · Kapanış kontrolleri','1 · Closing checks')}</Typography>
-              <OpenList rows={control.open}/>
+              <OpenList currency={currency} rows={control.open}/>
               <Box sx={wrap}>{[t('Bekleyen ödeme / iade','Pending payment / refund'),t('Cihaz iptali','Device reversal'),t('Yönetici onayı','Manager approval'),t('Kurye nakdi bekliyor','Pending courier cash'),t('Tutarı tutmayan fiş','Receipt mismatch'),t('Entegrasyonsuz ödeme','Manual payment')].map((label,i) => {
                 const n = [control.pending, control.pendingVoid, control.approvals, control.couriers ?? 0, control.issues, control.manual][i];
                 return <Chip key={label} color={n ? i < 4 ? 'error' : 'warning' : 'success'} label={label + ' · ' + n}/>;
@@ -233,20 +223,20 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
                 ÖKC ile eşlenmemiş adisyonlar · {state.unmatched.length}
                 {state.unmatched.map(row => <Typography variant="body2" key={row.id}>#{row.number} · {row.reason}</Typography>)}
               </Alert>}
-              {control.offline && <OfflineChecks data={control.offline} ack={queueAck} onAck={setQueueAck} t={t}/>}
+              {control.offline && <OfflineChecks currency={currency} data={control.offline} ack={queueAck} onAck={setQueueAck} t={t}/>}
               {blocked && <Alert severity="warning">{t('Kırmızı satırları ve açık adisyonları sonuçlandırın.','Resolve pending items and open tickets.')}</Alert>}
               {expenseList}<Button onClick={() => switchTab('expense')}>{t('Gider ekle','Add expense')}</Button>
               <Typography variant="h6">{t('2 · Kör sayım','2 · Blind count')}</Typography>
               <FormControlLabel control={<Checkbox checked={count} onChange={e => { setCount(e.target.checked); setFocus(e.target.checked ? 'coin0' : 'cash'); }}/>} label={t('Küpür adediyle say','Count by denomination')}/>
               {count ? <><Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: 1.5 }}>
-                {coins.map((c,i) => input('coin'+i, fmtMoney(c.value) + ' × adet'))}
-              </Box><b>Sayılan nakit {fmtMoney(coins.reduce((a,c) => a + c.value * (c.count || 0),0))}</b></> : input('cash',t('Nakit (₺)','Cash (₺)'))}
+                {coins.map((c,i) => input('coin'+i, money(c.value) + ' × adet'))}
+              </Box><b>Sayılan nakit {money(coins.reduce((a,c) => a + c.value * (c.count || 0),0))}</b></> : input('cash',amountLabel(t('Nakit', 'Cash')))}
               {banks.map((b,i) => <Box key={i} sx={wrap}>
                 <TextField size="small" label={t('Banka adı','Bank name')} value={b} onChange={e => setBanks(banks.map((v,j) => i === j ? e.target.value : v))}/>
-                {input('bank'+i,t('Kart (₺)','Card (₺)'))}
+                {input('bank'+i,amountLabel(t('Kart', 'Card')))}
               </Box>)}
               <Box sx={wrap}><Button onClick={() => setBanks([...banks,''])}>{t('Banka ekle','Add bank')}</Button>{banks.length > 1 && <Button onClick={() => setBanks(banks.slice(0,-1))}>{t('Son bankayı kaldır','Remove last bank')}</Button>}</Box>
-              {input('mobile',t('Mobil ödeme (₺)','Mobile payment (₺)'))}{input('carry',t('Kasada bırakılan (₺)','Float left (₺)'))}
+              {input('mobile',amountLabel(t('Mobil ödeme', 'Mobile payment')))}{input('carry',amountLabel(t('Kasada bırakılan', 'Float left')))}
               <Typography variant="h6">{t('3 · Gün sonu','3 · Day end')}</Typography>
               <NoteKeyboard value={diffReason} onChange={setDiffReason} label={t('Fark varsa gerekçesi','Reason for any difference')} maxLength={300}>
                 <TextField label={t('Fark varsa gerekçesi','Reason for any difference')} value={diffReason} onChange={e => setDiffReason(e.target.value)}/>
@@ -260,27 +250,27 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
       </Box>}
     </DialogContent>
     <DialogActions>
-      <Button disabled={busy} onClick={() => run(refresh)}>{t('Yenile','Refresh')}</Button>
+      {view !== 'report' && <Button disabled={busy} onClick={() => run(refresh)}>{t('Yenile','Refresh')}</Button>}
       <Button disabled={busy} onClick={dismiss}>{t('Kapat','Close')}</Button>
     </DialogActions>
   </Dialog>;
 }
 
 /** POS-10b: gün sonunda çevrimdışı ödemeler (docs/pos-cevrimdisi.md §16). */
-function OfflineChecks({ data, ack, onAck, t }: { data: OfflineDay; ack: boolean; onAck(v: boolean): void; t(tr: string, en: string): string }) {
+function OfflineChecks({ data, ack, onAck, t, currency }: { currency: string; data: OfflineDay; ack: boolean; onAck(v: boolean): void; t(tr: string, en: string): string }) {
   const { queues, payments, unmatched, diffs } = data;
   if (!queues.length && !payments.count && !unmatched.count && !diffs.count) return null;
   return <Stack spacing={1}>
     {!!queues.length && <Alert severity="error" role="alert">
       <b>{t('Cihazda gönderilmemiş çevrimdışı ödeme var','Unsent offline payments on a device')}</b>
-      {queues.map(q => <Typography variant="body2" key={q.terminalId}>{q.name} · {q.payments} {t('ödeme','payments')} · {fmtMoney(q.amount)}</Typography>)}
+      {queues.map(q => <Typography variant="body2" key={q.terminalId}>{q.name} · {q.payments} {t('ödeme','payments')} · {fmtMoney(q.amount, currency)}</Typography>)}
       <Typography variant="body2">{t('Cihazı internete bağlayıp kuyruğun gitmesini bekleyin. Z alınırsa bu ödemeler bu güne yazılamaz; cihazda kasa farkı olarak kaydedilir.','Connect the device and wait for its queue. After Z these payments cannot be written to this day and become cash differences.')}</Typography>
       <FormControlLabel control={<Checkbox checked={ack} onChange={e => onAck(e.target.checked)}/>} label={t('Bekleyemiyorum, bilerek kapat','Close anyway')}/>
     </Alert>}
     {(!!payments.count || !!unmatched.count || !!diffs.count) && <Alert severity={unmatched.count ? 'warning' : 'info'}>
-      {!!payments.count && <Typography variant="body2">{t('Çevrimdışı alınan ödemeler','Offline payments')}: {payments.count} · {fmtMoney(payments.amount)} ({t('beklenen tutara dahil','included in expected')})</Typography>}
-      {!!unmatched.count && <Typography variant="body2">{t('Eşlenecek kart ("sonra eşle")','Cards to match')}: {unmatched.count} · {fmtMoney(unmatched.amount)}</Typography>}
-      {!!diffs.count && <Typography variant="body2">{t('Kasa farkı (çevrimdışı)','Offline cash differences')}: {t('kasada fazla','kept')} {fmtMoney(diffs.kept)} · {t('iade','refunded')} {fmtMoney(diffs.refunded)}</Typography>}
+      {!!payments.count && <Typography variant="body2">{t('Çevrimdışı alınan ödemeler','Offline payments')}: {payments.count} · {fmtMoney(payments.amount, currency)} ({t('beklenen tutara dahil','included in expected')})</Typography>}
+      {!!unmatched.count && <Typography variant="body2">{t('Eşlenecek kart ("sonra eşle")','Cards to match')}: {unmatched.count} · {fmtMoney(unmatched.amount, currency)}</Typography>}
+      {!!diffs.count && <Typography variant="body2">{t('Kasa farkı (çevrimdışı)','Offline cash differences')}: {t('kasada fazla','kept')} {fmtMoney(diffs.kept, currency)} · {t('iade','refunded')} {fmtMoney(diffs.refunded, currency)}</Typography>}
     </Alert>}
   </Stack>;
 }

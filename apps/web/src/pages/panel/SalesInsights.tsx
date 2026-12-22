@@ -42,7 +42,7 @@ import { useSession } from '../../lib/session';
 import { salesQuery, type SalesFilters } from './salesFilters';
 import { t as translate, tx, currentLocale, numberFormat } from '../../i18n';
 
-const compactMoney = { format: (n: number) => numberFormat({ notation: 'compact', maximumFractionDigits: 1 }).format(n) };
+const compactNumber = { format: (n: number) => numberFormat({ notation: 'compact', maximumFractionDigits: 1 }).format(n) };
 const SHORT_DAYS = [tx('Pzt'), tx('Sal'), tx('Çar'), tx('Per'), tx('Cum'), tx('Cmt'), tx('Paz')];
 const hh = (h: number) => String(h).padStart(2, '0');
 
@@ -95,7 +95,7 @@ function Heatmap({ data }: { data: SalesBreakdown }) {
           </Typography>
         </Box>
         <Typography variant="body2" sx={{ color: ds.ink2, minHeight: 20, whiteSpace: 'nowrap' }} aria-live="polite">
-          {hover ? `${data.weekdays[hw - 1]?.label ?? ''} ${hh(hh2)}:00 · ${hovered ? translate('{tutar} · {fis} fiş (ortalama)', { tutar: fmtMoney(hovered.avgNet), fis: fmtNumber(hovered.avgReceipts) }) : translate('satış yok')}` : ''}
+          {hover ? `${data.weekdays[hw - 1]?.label ?? ''} ${hh(hh2)}:00 · ${hovered ? translate('{tutar} · {fis} fiş (ortalama)', { tutar: fmtMoney(hovered.avgNet, data.currency), fis: fmtNumber(hovered.avgReceipts) }) : translate('satış yok')}` : ''}
         </Typography>
       </Stack>
       <Box sx={{ overflowX: 'auto' }}>
@@ -124,7 +124,7 @@ function Heatmap({ data }: { data: SalesBreakdown }) {
                     key={key}
                     role="gridcell"
                     tabIndex={0}
-                    aria-label={`${data.weekdays[i]?.label} ${hh(h)}:00 ${c ? fmtMoney(c.avgNet) : translate('satış yok')}`}
+                    aria-label={`${data.weekdays[i]?.label} ${hh(h)}:00 ${c ? fmtMoney(c.avgNet, data.currency) : translate('satış yok')}`}
                     onMouseEnter={() => setHover(key)}
                     onMouseLeave={() => setHover(null)}
                     onFocus={() => setHover(key)}
@@ -159,9 +159,8 @@ function Heatmap({ data }: { data: SalesBreakdown }) {
   );
 }
 
-export function HoursPanel({ filters, hours }: { filters: SalesFilters; hours: { hour: number; net: number; receipts: number }[] }) {
-  const q = useBreakdown(filters, true);
-  const data = q.data;
+export function HoursPanel({ q, hours }: { q: ReturnType<typeof useBreakdown>; hours: { hour: number; net: number; receipts: number }[] }) {
+  const data = q.isError ? undefined : q.data;
   const peaks = data ? peakCells(data.heatmap) : [];
   const best = data ? [...data.weekdays].filter((w) => w.days > 0).sort((a, b) => b.avgNet - a.avgNet)[0] : undefined;
   const maxWd = data ? Math.max(0, ...data.weekdays.map((w) => w.avgNet)) : 0;
@@ -185,7 +184,7 @@ export function HoursPanel({ filters, hours }: { filters: SalesFilters; hours: {
                       <b>
                         {data.weekdays[c.weekday - 1]?.label} {hh(c.hour)}:00
                       </b>{' '}
-                      ({fmtMoney(c.avgNet)})
+                      ({fmtMoney(c.avgNet, data.currency)})
                     </span>
                   ))}
                   .{' '}
@@ -193,7 +192,7 @@ export function HoursPanel({ filters, hours }: { filters: SalesFilters; hours: {
               )}
               {best && (
                 <>
-                  {translate('Ortalamada en iyi gün')} <b>{best.label}</b> ({fmtMoney(best.avgNet)}).
+                  {translate('Ortalamada en iyi gün')} <b>{best.label}</b> ({fmtMoney(best.avgNet, data.currency)}).
                 </>
               )}
             </Alert>
@@ -203,14 +202,14 @@ export function HoursPanel({ filters, hours }: { filters: SalesFilters; hours: {
             <Grid size={{ xs: 12, md: 6 }}>
               <SimpleTable label={translate('Haftanın günleri')} head={[translate('Gün'), translate('Günlük ort. ciro'), translate('Günlük ort. fiş'), '']}>
                 {data.weekdays.map((w) => (
-                  <Row key={w.weekday} cells={[`${w.label}${w.days ? translate(' ({days} gün)', { days: w.days }) : ''}`, w.days ? fmtMoney(w.avgNet) : '–', w.days ? w.avgReceipts.toLocaleString(currentLocale()) : '–', <Bar key="b" value={w.avgNet} max={maxWd} />]} />
+                  <Row key={w.weekday} cells={[`${w.label}${w.days ? translate(' ({days} gün)', { days: w.days }) : ''}`, w.days ? fmtMoney(w.avgNet, data.currency) : '–', w.days ? w.avgReceipts.toLocaleString(currentLocale()) : '–', <Bar key="b" value={w.avgNet} max={maxWd} />]} />
                 ))}
               </SimpleTable>
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
               <SimpleTable label={translate('Saatler')} head={[translate('Saat'), translate('Net ciro'), translate('Fiş'), '']}>
                 {hourRows.map((h) => (
-                  <Row key={h.hour} cells={[`${hh(h.hour)}:00–${hh(h.hour + 1)}:00`, fmtMoney(h.net), h.receipts, <Bar key="b" value={h.net} max={maxHour} />]} />
+                  <Row key={h.hour} cells={[`${hh(h.hour)}:00–${hh(h.hour + 1)}:00`, fmtMoney(h.net, data.currency), h.receipts, <Bar key="b" value={h.net} max={maxHour} />]} />
                 ))}
               </SimpleTable>
             </Grid>
@@ -223,9 +222,9 @@ export function HoursPanel({ filters, hours }: { filters: SalesFilters; hours: {
 
 // ---- Personel (garson) ----
 
-export function StaffPanel({ filters, canManage }: { filters: SalesFilters; canManage: boolean }) {
-  const q = useBreakdown(filters, true);
-  const rows = q.data?.staff ?? [];
+export function StaffPanel({ q, canManage }: { q: ReturnType<typeof useBreakdown>; canManage: boolean }) {
+  const data = q.isError ? undefined : q.data;
+  const rows = data?.staff ?? [];
   const unmapped = rows.filter((r) => !r.mapped && r.name !== 'Garson bilgisi yok');
   const noInfo = rows.find((r) => r.name === 'Garson bilgisi yok');
   const max = Math.max(0, ...rows.map((r) => r.net));
@@ -233,8 +232,8 @@ export function StaffPanel({ filters, canManage }: { filters: SalesFilters; canM
     <>
       <ErrorAlert error={q.error} />
       {q.isPending && <Loading />}
-      {q.data && rows.length === 0 && <EmptyState title={translate('Bu aralıkta satış yok')} text={translate('Tarihleri ya da şube seçimini değiştirerek tekrar bakabilirsiniz.')} />}
-      {q.data && rows.length > 0 && (
+      {data && rows.length === 0 && <EmptyState title={translate('Bu aralıkta satış yok')} text={translate('Tarihleri ya da şube seçimini değiştirerek tekrar bakabilirsiniz.')} />}
+      {data && rows.length > 0 && (
         <>
           {unmapped.length > 0 && (
             <Alert severity="warning" sx={{ mb: 2 }}>
@@ -258,18 +257,18 @@ export function StaffPanel({ filters, canManage }: { filters: SalesFilters; canM
                     <span>{r.name}</span>
                     {!r.mapped && r.name !== 'Garson bilgisi yok' && <StatusBadge status="behind" label={translate('Eşlenmedi')} />}
                   </Stack>,
-                  <b key="net">{fmtMoney(r.net)}</b>,
+                  <b key="net">{fmtMoney(r.net, data.currency)}</b>,
                   <Stack key="s" direction="row" spacing={1} alignItems="center" justifyContent="flex-end">
                     <Bar value={r.net} max={max} width={80} />
                     <span>{fmtPct(r.share)}</span>
                   </Stack>,
                   r.receipts,
-                  r.receipts ? fmtMoney(r.avgBasket) : '–',
+                  r.receipts ? fmtMoney(r.avgBasket, data.currency) : '–',
                   r.receipts ? r.itemsPerReceipt.toLocaleString(currentLocale()) : '–',
-                  r.discount ? fmtMoney(r.discount) : '–',
-                  r.treatQty ? translate('{n} adet · {tutar}', { n: fmtNumber(r.treatQty), tutar: fmtMoney(r.treatValue) }) : '–',
-                  r.removedQty ? translate('{n} adet · {tutar}', { n: fmtNumber(r.removedQty), tutar: fmtMoney(r.removedValue) }) : '–',
-                  r.wasteValue ? fmtMoney(r.wasteValue) : '–',
+                  r.discount ? fmtMoney(r.discount, data.currency) : '–',
+                  r.treatQty ? translate('{n} adet · {tutar}', { n: fmtNumber(r.treatQty), tutar: fmtMoney(r.treatValue, data.currency) }) : '–',
+                  r.removedQty ? translate('{n} adet · {tutar}', { n: fmtNumber(r.removedQty), tutar: fmtMoney(r.removedValue, data.currency) }) : '–',
+                  r.wasteValue ? fmtMoney(r.wasteValue, data.currency) : '–',
                 ]}
               />
             ))}
@@ -282,9 +281,8 @@ export function StaffPanel({ filters, canManage }: { filters: SalesFilters; canM
 
 // ---- KDV ----
 
-export function TaxPanel({ filters }: { filters: SalesFilters }) {
-  const q = useBreakdown(filters, true);
-  const d = q.data;
+export function TaxPanel({ q }: { q: ReturnType<typeof useBreakdown> }) {
+  const d = q.isError ? undefined : q.data;
   return (
     <>
       <ErrorAlert error={q.error} />
@@ -294,30 +292,30 @@ export function TaxPanel({ filters }: { filters: SalesFilters }) {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={translate('KDV dahil')} value={fmtMoney(d.taxTotals.gross)} note={translate('ürün satırlarından')} />
+              <StatTile label={translate('KDV dahil')} value={fmtMoney(d.taxTotals.gross, d.currency)} note={translate('ürün satırlarından')} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={translate('KDV hariç')} value={fmtMoney(d.taxTotals.base)} note={d.taxTotals.unknownGross ? translate('oranı bilinenler') : undefined} />
+              <StatTile label={translate('KDV hariç')} value={fmtMoney(d.taxTotals.base, d.currency)} note={d.taxTotals.unknownGross ? translate('oranı bilinenler') : undefined} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={translate('Toplam KDV')} value={fmtMoney(d.taxTotals.tax)} />
+              <StatTile label={translate('Toplam KDV')} value={fmtMoney(d.taxTotals.tax, d.currency)} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <StatTile label={translate('İndirim')} value={fmtMoney(d.discount.total)} note={d.discount.total ? translate('{receipts} fiş · indirimsiz tutarın {oran}', { receipts: d.discount.receipts, oran: fmtPct(d.discount.rate) }) : translate('indirim yok')} />
+              <StatTile label={translate('İndirim')} value={fmtMoney(d.discount.total, d.currency)} note={d.discount.total ? translate('{receipts} fiş · indirimsiz tutarın {oran}', { receipts: d.discount.receipts, oran: fmtPct(d.discount.rate) }) : translate('indirim yok')} />
             </Grid>
           </Grid>
           {d.taxTotals.unknownGross > 0 && (
             <Alert severity="info" sx={{ mb: 2 }}>
-              {translate('{tutar} tutarındaki satırların KDV oranı gelmedi. Oranı kasa bağlantı merkezindeki KDV eşlemesinden tanımlayabilirsiniz.', { tutar: fmtMoney(d.taxTotals.unknownGross) })}
+              {translate('{tutar} tutarındaki satırların KDV oranı gelmedi. Oranı kasa bağlantı merkezindeki KDV eşlemesinden tanımlayabilirsiniz.', { tutar: fmtMoney(d.taxTotals.unknownGross, d.currency) })}
             </Alert>
           )}
           <SimpleTable
             label={translate('KDV dökümü')}
             head={[translate('KDV oranı'), 'KDV dahil', translate('KDV hariç'), 'KDV']}
-            footer={[translate('Toplam'), fmtMoney(d.taxTotals.gross), fmtMoney(d.taxTotals.base), fmtMoney(d.taxTotals.tax)]}
+            footer={[translate('Toplam'), fmtMoney(d.taxTotals.gross, d.currency), fmtMoney(d.taxTotals.base, d.currency), fmtMoney(d.taxTotals.tax, d.currency)]}
           >
             {d.tax.map((t) => (
-              <Row key={t.label} cells={[t.label, fmtMoney(t.gross), t.base === null ? '–' : fmtMoney(t.base), t.tax === null ? '–' : fmtMoney(t.tax)]} />
+              <Row key={t.label} cells={[t.label, fmtMoney(t.gross, d.currency), t.base === null ? '–' : fmtMoney(t.base, d.currency), t.tax === null ? '–' : fmtMoney(t.tax, d.currency)]} />
             ))}
           </SimpleTable>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
@@ -397,7 +395,7 @@ export function ReceiptsPanel({ filters, initialKind = 'ALL' }: { filters: Sales
                 <TableCell align="right">{s.itemCount || '–'}</TableCell>
                 <TableCell align="right">
                   {s.type === 'RETURN' ? '−' : ''}
-                  {fmtMoney(s.total)}
+                  {fmtMoney(s.total, s.currency)}
                 </TableCell>
                 <TableCell align="right">{s.payments.map((p) => p.label).join(', ') || '–'}</TableCell>
                 <TableCell align="right">
@@ -464,9 +462,9 @@ function ReceiptDrawer({ id, onClose }: { id: string | null; onClose: () => void
             <Facts
               rows={[
                 [translate('Garson'), s.staffName ? `${s.staffName}${s.staffMapped ? '' : translate(' (eşlenmedi)')}` : '–'],
-                [translate('Toplam'), `${s.type === 'RETURN' ? '−' : ''}${fmtMoney(s.total)}`],
-                ...(s.discountTotal ? ([[translate('İndirim'), fmtMoney(s.discountTotal)]] as [string, string][]) : []),
-                ...(s.taxTotal !== null ? ([['KDV', fmtMoney(s.taxTotal)]] as [string, string][]) : []),
+                [translate('Toplam'), `${s.type === 'RETURN' ? '−' : ''}${fmtMoney(s.total, s.currency)}`],
+                ...(s.discountTotal ? ([[translate('İndirim'), fmtMoney(s.discountTotal, s.currency)]] as [string, string][]) : []),
+                ...(s.taxTotal !== null ? ([['KDV', fmtMoney(s.taxTotal, s.currency)]] as [string, string][]) : []),
                 ...(s.cancelledAt ? ([[translate('İptal|durum'), fmtDateTime(s.cancelledAt)]] as [string, string][]) : []),
               ]}
             />
@@ -499,7 +497,7 @@ function ReceiptDrawer({ id, onClose }: { id: string | null; onClose: () => void
                       </TableCell>
                       <TableCell align="right">{i.quantity.toLocaleString(currentLocale())}</TableCell>
                       <TableCell align="right">{i.taxRateBp === null ? '–' : fmtPct(i.taxRateBp / 100)}</TableCell>
-                      <TableCell align="right">{fmtMoney(i.total)}</TableCell>
+                      <TableCell align="right">{fmtMoney(i.total, s.currency)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -512,7 +510,7 @@ function ReceiptDrawer({ id, onClose }: { id: string | null; onClose: () => void
                 {translate('Ödeme bilgisi yok.')}
               </Typography>
             ) : (
-              <Facts rows={s.payments.map((p) => [p.label, fmtMoney(p.amount)] as [string, string])} />
+              <Facts rows={s.payments.map((p) => [p.label, fmtMoney(p.amount, s.currency)] as [string, string])} />
             )}
           </>
         )}
@@ -523,11 +521,14 @@ function ReceiptDrawer({ id, onClose }: { id: string | null; onClose: () => void
 
 // ---- Ürün ayrıntısı ----
 
-export function ProductDrawer({ name, filters, onClose }: { name: string | null; filters: SalesFilters; onClose: () => void }) {
+export function useProductDetail(filters: SalesFilters, name: string | null) {
   const { api, accountId } = useSession();
   const path = `/sales/product?${salesQuery(filters, name ? { name } : {})}`;
-  const q = useQuery({ queryKey: ['sales-product', accountId, path], queryFn: () => api.get<SalesProductDetail>(path), enabled: !!accountId && !!name });
-  const p = q.data;
+  return useQuery({ queryKey: ['sales-product', accountId, path], queryFn: () => api.get<SalesProductDetail>(path), enabled: !!accountId && !!name });
+}
+
+export function ProductDrawer({ name, q, onClose }: { name: string | null; q: ReturnType<typeof useProductDetail>; onClose: () => void }) {
+  const p = q.isError ? undefined : q.data;
   const topHours = useMemo(() => (p ? [...p.hours].filter((h) => h.quantity > 0).sort((a, b) => b.quantity - a.quantity).slice(0, 3) : []), [p]);
   const prevNote = p ? translate('önceki dönem ({baslangic} – {bitis})', { baslangic: fmtDate(p.previousPeriod.from), bitis: fmtDate(p.previousPeriod.to) }) : '';
   return (
@@ -564,14 +565,17 @@ export function ProductDrawer({ name, filters, onClose }: { name: string | null;
               <Grid size={6}>
                 <StatTile
                   label={translate('Ciro')}
-                  value={fmtMoney(p.revenue)}
+                  value={fmtMoney(p.revenue, p.currency)}
                   change={fmtChange(p.change.revenue)}
                   trend={p.change.revenue === null ? 'neutral' : p.change.revenue >= 0 ? 'good' : 'bad'}
-                  note={translate('net cironun {oran}', { oran: fmtPct(p.revenueShare) })}
+                  note={[
+                    translate('net cironun {oran}', { oran: fmtPct(p.revenueShare) }),
+                    translate('önceki dönem {tutar}', { tutar: p.previous.revenue == null ? '–' : fmtMoney(p.previous.revenue, p.currency) }),
+                  ].join(' · ')}
                 />
               </Grid>
               <Grid size={6}>
-                <StatTile label={translate('Ortalama fiyat')} value={p.quantity ? fmtMoney(p.avgPrice) : '–'} note={translate('indirimler düşülmüş')} />
+                <StatTile label={translate('Ortalama fiyat')} value={p.quantity ? fmtMoney(p.avgPrice, p.currency) : '–'} note={translate('indirimler düşülmüş')} />
               </Grid>
               <Grid size={6}>
                 <StatTile label={translate('Fişlerde geçme')} value={fmtPct(p.receiptShare)} note={translate('{n} fiş', { n: fmtNumber(p.receipts) })} />
@@ -581,8 +585,8 @@ export function ProductDrawer({ name, filters, onClose }: { name: string | null;
               <Card variant="outlined" sx={{ p: 2, mb: 2 }}>
                 <BarChart
                   title={translate('Günlere göre satılan adet')}
-                  axis={(v) => compactMoney.format(v)}
-                  points={p.days.map((d) => ({ key: d.day, label: d.day.slice(8), value: d.quantity, title: fmtDate(d.day), detail: translate('{n} adet · {tutar}', { n: fmtNumber(d.quantity), tutar: fmtMoney(d.revenue) }) }))}
+                  axis={(v) => compactNumber.format(v)}
+                  points={p.days.map((d) => ({ key: d.day, label: d.day.slice(8), value: d.quantity, title: fmtDate(d.day), detail: translate('{n} adet · {tutar}', { n: fmtNumber(d.quantity), tutar: fmtMoney(d.revenue, p.currency) }) }))}
                 />
               </Card>
             )}
@@ -594,13 +598,13 @@ export function ProductDrawer({ name, filters, onClose }: { name: string | null;
             {p.branches.length > 1 && (
               <Box sx={{ mb: 2 }}>
                 <Typography sx={{ fontWeight: 600, mb: 1 }}>{translate('Şubeler')}</Typography>
-                <Facts rows={p.branches.map((b) => [b.branchName, translate('{n} adet · {tutar}', { n: fmtNumber(b.quantity), tutar: fmtMoney(b.revenue) })] as [string, string])} />
+                <Facts rows={p.branches.map((b) => [b.branchName, translate('{n} adet · {tutar}', { n: fmtNumber(b.quantity), tutar: fmtMoney(b.revenue, p.currency) })] as [string, string])} />
               </Box>
             )}
             {p.staff.length > 0 && (
               <Box>
                 <Typography sx={{ fontWeight: 600, mb: 1 }}>{translate('En çok satan personel')}</Typography>
-                <Facts rows={p.staff.map((s) => [s.mapped || s.name === 'Garson bilgisi yok' ? translate(s.name) : translate('{name} (eşlenmedi)', { name: s.name }), translate('{n} adet · {tutar}', { n: fmtNumber(s.quantity), tutar: fmtMoney(s.revenue) })] as [string, string])} />
+                <Facts rows={p.staff.map((s) => [s.mapped || s.name === 'Garson bilgisi yok' ? translate(s.name) : translate('{name} (eşlenmedi)', { name: s.name }), translate('{n} adet · {tutar}', { n: fmtNumber(s.quantity), tutar: fmtMoney(s.revenue, p.currency) })] as [string, string])} />
               </Box>
             )}
           </>

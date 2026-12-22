@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { dsOf } from '../../../design/ds';
 import { extraSeriesColor } from '../../../design/tokens';
 import { ChartDownloads } from '../../../components/charts/chartExport';
-import { cellText, productKeys, productsParam, type ReportChart } from '../../../lib/salesReports';
+import { cellsForCurrency, productKeys, productsParam, type ReportChart } from '../../../lib/salesReports';
 import { currentLocale, t as translate } from '../../../i18n';
 
 type Series = ReportChart['series'][number] & { axis?: 'right' };
@@ -18,7 +18,8 @@ export function seriesTotal(values: number[]): number {
  * Aynı zaman diliminde tutar ve adedi, kendi ölçeklerinde gösterir. `stacked` ile seriler
  * üst üste (yığılmış) çizilir; lejantta her serinin toplamı yazar. PNG ve SVG indirilebilir.
  */
-export function ReportComparison({ title, labels, series, kind, stacked = false }: Omit<ReportChart, 'series'> & { title: string; series: Series[] }) {
+export function ReportComparison({ currency, title, labels, series, kind, stacked = false }: Omit<ReportChart, 'series'> & { title: string; series: Series[]; currency?: string | null }) {
+  const cellText = cellsForCurrency(currency);
   const [line, setLine] = useState(false);
   const stack = stacked && !line && !series.some(s => s.axis);
   const svg = useRef<SVGSVGElement>(null);

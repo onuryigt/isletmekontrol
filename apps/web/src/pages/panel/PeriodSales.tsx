@@ -42,7 +42,7 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
   if (branchId) p.set('branchId', branchId);
   const path = `/sales/summary?${p}`;
   const q = useQuery({ queryKey: ['sales-summary', accountId, path], queryFn: () => api.get<SalesSummary>(path), enabled: !!accountId });
-  const s = q.data;
+  const s = q.isError ? undefined : q.data;
   const change = s?.compare?.change.net ?? null;
   const productTotal = s ? s.products.reduce((a, x) => a + x.revenue, 0) : 0;
   const top = s?.products.slice(0, 5) ?? [];
@@ -79,7 +79,7 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
                 <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{translate('Net ciro')}</Typography>
                 <Stack direction="row" spacing={1} alignItems="baseline">
                   <Typography sx={(t) => ({ fontFamily: t.typography.h1.fontFamily, fontSize: 26, fontWeight: 600, letterSpacing: '-0.02em' })}>
-                    {fmtMoneyWhole(s.totals.net)}
+                    {fmtMoneyWhole(s.totals.net, s.currency)}
                   </Typography>
                   {change !== null && (
                     <Typography component="span" sx={{ fontSize: 12.5, fontWeight: 600, color: change >= 0 ? ds.good : ds.crit }}>
@@ -88,7 +88,7 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
                   )}
                 </Stack>
                 <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>
-                  {s.compare ? translate('önceki dönem {tutar}', { tutar: fmtMoneyWhole(s.compare.totals.net) }) : ''}
+                  {s.compare ? translate('önceki dönem {tutar}', { tutar: fmtMoneyWhole(s.compare.totals.net, s.currency) }) : translate('Para birimleri farklı olduğu için dönemler karşılaştırılmadı.')}
                 </Typography>
               </Box>
               <Box>
@@ -97,22 +97,22 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
               </Box>
               <Box>
                 <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{translate('Ortalama sepet')}</Typography>
-                <Typography sx={{ fontSize: 18, fontWeight: 600, mt: 0.5 }}>{fmtMoneyWhole(s.totals.avgBasket)}</Typography>
+                <Typography sx={{ fontSize: 18, fontWeight: 600, mt: 0.5 }}>{fmtMoneyWhole(s.totals.avgBasket, s.currency)}</Typography>
               </Box>
               {s.totals.discount > 0 && (
                 <Box>
                   <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{translate('İndirim')}</Typography>
-                  <Typography sx={{ fontSize: 18, fontWeight: 600, mt: 0.5 }}>{fmtMoneyWhole(s.totals.discount)}</Typography>
+                  <Typography sx={{ fontSize: 18, fontWeight: 600, mt: 0.5 }}>{fmtMoneyWhole(s.totals.discount, s.currency)}</Typography>
                 </Box>
               )}
             </Stack>
             {s.days.length > 0 ? (
               <BarChart
                 title={translate('Günlere göre net ciro')}
-                axis={(v) => fmtMoneyWhole(v)}
+                axis={(v) => fmtMoneyWhole(v, s.currency)}
                 points={s.days.map((d) => {
                   const at = d.day + 'T12:00:00';
-                  return { key: d.day, label: dateFormat({ day: 'numeric' }).format(new Date(at)), value: d.net, title: fmtDay(at), detail: translate('{tutar} · {n} fiş', { tutar: fmtMoneyWhole(d.net), n: d.receipts }) };
+                  return { key: d.day, label: dateFormat({ day: 'numeric' }).format(new Date(at)), value: d.net, title: fmtDay(at), detail: translate('{tutar} · {n} fiş', { tutar: fmtMoneyWhole(d.net, s.currency), n: d.receipts }) };
                 })}
               />
             ) : (
@@ -122,9 +122,9 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
             )}
             {best && best.net > 0 && (
               <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 1 }}>
-                {translate('En iyi gün {gun}, {tutar}.', { gun: fmtDay(best.day + 'T12:00:00'), tutar: fmtMoneyWhole(best.net) })}
-                {s.totals.returnCount > 0 && ' ' + translate('{n} iade, {tutar}.', { n: s.totals.returnCount, tutar: fmtMoneyWhole(s.totals.returns) })}
-                {s.totals.cancelledCount > 0 && ' ' + translate('{n} iptal fiş ({tutar}) ciroya katılmadı.', { n: s.totals.cancelledCount, tutar: fmtMoneyWhole(s.totals.cancelledTotal) })}
+                {translate('En iyi gün {gun}, {tutar}.', { gun: fmtDay(best.day + 'T12:00:00'), tutar: fmtMoneyWhole(best.net, s.currency) })}
+                {s.totals.returnCount > 0 && ' ' + translate('{n} iade, {tutar}.', { n: s.totals.returnCount, tutar: fmtMoneyWhole(s.totals.returns, s.currency) })}
+                {s.totals.cancelledCount > 0 && ' ' + translate('{n} iptal fiş ({tutar}) ciroya katılmadı.', { n: s.totals.cancelledCount, tutar: fmtMoneyWhole(s.totals.cancelledTotal, s.currency) })}
               </Typography>
             )}
           </Grid>
@@ -145,7 +145,7 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
                           {x.name}
                         </Box>
                         <Box sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                          {fmtMoneyWhole(x.revenue)}
+                          {fmtMoneyWhole(x.revenue, s.currency)}
                           <Box component="span" sx={{ color: 'text.secondary', ml: 0.75, fontSize: 12 }}>
                             {translate('{n} adet', { n: fmtNumber(x.quantity, 1) })}
                           </Box>
@@ -182,7 +182,7 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
                         <span>{x.label}</span>
                       </Stack>
                       <Box sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                        {fmtMoneyWhole(x.amount)}
+                        {fmtMoneyWhole(x.amount, s.currency)}
                         <Box component="span" sx={{ color: 'text.secondary', ml: 0.75, fontSize: 12 }}>
                           %{Math.round(x.share)}
                         </Box>
