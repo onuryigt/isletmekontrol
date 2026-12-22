@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { signup } from './helpers';
 import { Pos5, pos5Setup } from './pos5-kit';
+import { PosEventsService } from '../src/pos/events.service';
 
 jest.setTimeout(120000);
 
@@ -30,6 +31,9 @@ describe('POS-8 kasa vardiyası', () => {
     const { W, M, kit, A } = k;
     await kit.api(A).put('/modules/FINANCE').send({ enabled: false }).expect(200);
     expect((await W().get('/pos/drawers/status').expect(200)).body.open).toBe(false);
+    // Kapanış uyarısı masa planını gören herkese gider; tutar taşımaz.
+    const dayClosed = async (t: ReturnType<typeof W>) => (await t.get('/pos/floor').expect(200)).body.dayClosed;
+    expect(await dayClosed(W())).toBe(false);
     const state = (await W().get('/pos/day-end').expect(200)).body;
     const url = '/pos/drawers/' + state.id;
     const pay = { type: 'PAY', paymentMethodId: k.methods.cash.id, tendered: 5000 };
@@ -38,6 +42,9 @@ describe('POS-8 kasa vardiyası', () => {
     const s = (await W().post(url + '/open').send({ opening: 50050 }).expect(200)).body;
     expect((await W().get('/pos/drawers/status').expect(200)).body.open).toBe(true);
     await M().post(url + '/open').send({ opening: 1 }).expect(409);
+    expect(await dayClosed(W())).toBe(false);
+    const events: { type: string }[] = [];
+    const off = k.app.get(PosEventsService).subscribe(A.branchId, (e) => events.push(e));
     const end = { sessionId: s.id, mobile: 0, carryOver: 5000, banks: [],
       denominations: [{ value: 50000,count: 1 },{ value: 50,count: 1 },{ value: 2000,count: 3 }] };
     expect((await W().post('/pos/day-end').send(end).expect(409)).body.code).toBe('OPEN_TICKETS');
@@ -54,6 +61,9 @@ describe('POS-8 kasa vardiyası', () => {
     expect(wrong.body.code).toBe('REASON_REQUIRED');
     const done = (await W().post(url + '/close').send(end).expect(200)).body;
     expect(done).toMatchObject({ cash: 56050, system: { cash: 56050 }, totalDiff: 0, z: { total: 6000, receiptCount: 3 } });
+    // Açık ekranlar kapanışı beklemeden öğrenir.
+    expect(events).toContainEqual(expect.objectContaining({ type: 'floor' }));
+    off();
     await W().get('/pos/day-end').expect(401);
     const panel = kit.api(A);
     const rows = (await panel.get('/pos-admin/drawers').expect(200)).body;
@@ -63,6 +73,10 @@ describe('POS-8 kasa vardiyası', () => {
     const session = await kit.login(k.deviceToken,k.manager.membershipId,'8642');
     const retry = await kit.terminal(k.deviceToken,session).post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(409);
     expect(retry.body.code).toBe('DAY_CLOSED');
+    expect(await dayClosed(kit.terminal(k.deviceToken,session))).toBe(true);
+    // Dünkü kapanış bugünü kapatmaz.
+    await k.db.query('UPDATE pos_drawer_sessions SET business_date = business_date - 1 WHERE branch_id = $1', [A.branchId]);
+    expect(await dayClosed(kit.terminal(k.deviceToken,session))).toBe(false);
   });
 });
 

@@ -58,6 +58,13 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
   const [count, setCount] = useState(true);
   const [print, setPrint] = useState(false);
   const [diffReason, setDiffReason] = useState('');
+  const [confirmClose, setConfirmClose] = useState<'waiting' | 'ready' | null>(null);
+  // İkinci dokunuş, açılan pencerede aynı konuma gelen gün sonu düğmesine düşebilir.
+  useEffect(() => {
+    if (confirmClose !== 'waiting') return;
+    const timer = setTimeout(() => setConfirmClose('ready'), 600);
+    return () => clearTimeout(timer);
+  }, [confirmClose]);
   const [queueAck, setQueueAck] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -242,13 +249,30 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
                 <TextField label={t('Fark varsa gerekçesi','Reason for any difference')} value={diffReason} onChange={e => setDiffReason(e.target.value)}/>
               </NoteKeyboard>
               <FormControlLabel control={<Checkbox checked={print} onChange={e => setPrint(e.target.checked)}/>} label={t('Kapanış fişini yazdır','Print closing receipt')}/>
-              <Button color="primary" variant="contained" disabled={!!blocked} onClick={end}>{t('Sayımı kaydet ve Z al','Save count and close')}</Button>
+              <Button color="primary" variant="contained" disabled={!!blocked || busy || state.closed} onClick={() => setConfirmClose('waiting')}>{t('Sayımı kaydet ve Z al','Save count and close')}</Button>
             </>}
           </Stack>
           {!state.closed && <Box sx={{ position: { md: 'sticky' }, top: 0, alignSelf: 'start' }}>{keypad}</Box>}
         </Box>}
       </Box>}
     </DialogContent>
+    {confirmClose && state && <Dialog open maxWidth="xs" fullWidth
+      onClose={(_, reason) => {
+        if (reason === 'backdropClick' && confirmClose !== 'ready') return;
+        setConfirmClose(null);
+      }}
+      aria-labelledby="end-day-title" aria-describedby="end-day-message">
+      <DialogTitle id="end-day-title">{t('İş günü kapatılsın mı?', 'Close this business day?')}</DialogTitle>
+      <DialogContent id="end-day-message">
+        <Typography>{state.day} · {s?.cashier}</Typography>
+        <Alert severity="warning" sx={{ mt: 2 }}>{t('Gün sonu alındığında bu şubede aynı iş günü içinde tekrar satış yapılamaz.', 'After closing, this branch cannot make more sales for this business day.')}</Alert>
+      </DialogContent>
+      <DialogActions>
+        <Button autoFocus onClick={() => setConfirmClose(null)}>{t('Vazgeç','Cancel')}</Button>
+        <Button color="error" variant="contained" disabled={confirmClose !== 'ready' || busy || !!blocked || !s || state.closed}
+          onClick={() => { setConfirmClose(null); void end(); }}>{t('Günü kapat','Close day')}</Button>
+      </DialogActions>
+    </Dialog>}
     <DialogActions>
       {view !== 'report' && <Button disabled={busy} onClick={() => run(refresh)}>{t('Yenile','Refresh')}</Button>}
       <Button disabled={busy} onClick={dismiss}>{t('Kapat','Close')}</Button>

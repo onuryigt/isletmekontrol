@@ -6,7 +6,7 @@
 import { unzipSync } from 'fflate';
 import request from 'supertest';
 
-import { as, signup, SignedUp } from './helpers';
+import { as, signup, SignedUp, secretScan } from './helpers';
 import { istDay, pos5Setup, Pos5 } from './pos5-kit';
 import { ReportFilesService } from '../src/report-delivery/report-files.service';
 import * as costData from '../src/sales/product-cost-data';
@@ -208,7 +208,7 @@ describe('ürün satış raporunda maliyet', () => {
       expect(keys(r).filter((x: string) => COST_KEYS.includes(x))).toEqual([]);
       expect(r.cards.map((x: any) => x.key)).not.toContain('grossProfit');
       expect(r.totals).not.toHaveProperty('cost');
-      for (const text of [JSON.stringify(r), await file(p), await xlsx(p), JSON.stringify(await csv({}, p))]) {
+      for (const text of [secretScan(r), await file(p), await xlsx(p), JSON.stringify(await csv({}, p))]) {
         expect(text).toContain('Latte');
         expect(text).toContain(NO_PERMISSION);
         expect(text).not.toMatch(SECRET);
@@ -285,6 +285,10 @@ describe('ürün satış raporunda maliyet', () => {
     for (const m of ['SALES', 'STOCK']) await own.put(`/modules/${m}`).send({ enabled: true }).expect(200);
     const r = (await own.get('/sales-reports/sell-counts').query({ ...RANGE, cost: 'yes' }).expect(200)).body;
     expect(r.rows).toEqual([]);
-    expect(JSON.stringify(r)).not.toMatch(SECRET);
+    expect(r.generatedAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+    expect(secretScan(r)).not.toMatch(SECRET);
+    // Denetimin kendisi: saat aranmaz, aynı tutar başka alanda yakalanır.
+    expect(secretScan({ ...r, generatedAt: '2026-12-22T19:44:29.174Z' })).not.toMatch(SECRET);
+    for (const leak of [{ total: 2917 }, { note: '29,17' }, { note: '2026-12-22T19:44:00.000Z 29.17' }]) expect(secretScan({ ...r, ...leak })).toMatch(SECRET);
   });
 });

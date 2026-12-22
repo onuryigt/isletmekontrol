@@ -3,10 +3,13 @@ import { NestFactory } from '@nestjs/core';
 
 import { AppModule } from './app.module';
 import { configureApp } from './bootstrap';
+import { installDemoEgressGuard } from './common/demo-egress';
 import { AppLogger } from './observability/app-logger';
 import { ErrorReporter } from './observability/error-reporter';
 
 async function main() {
+  // Deneme kurulumunda dış bağlantı kapısı; her şeyden önce, başka ortamda etkisiz.
+  installDemoEgressGuard();
   // Hata takibi yalnızca SENTRY_DSN verilmişse açık (docs/asama-14.md).
   const reporter = ErrorReporter.fromEnv();
   if (reporter) {

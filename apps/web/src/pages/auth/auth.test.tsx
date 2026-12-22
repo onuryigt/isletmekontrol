@@ -202,3 +202,30 @@ describe('yasal metinler', () => {
     expect(screen.getAllByText(/\[ŞİRKET UNVANI\]/).length).toBeGreaterThan(0);
   });
 });
+
+describe('Deneme ortamında hesap erişimi', () => {
+  it.each([['/kayit', 'Hesabımı oluştur'], ['/sifremi-unuttum', 'Bağlantı gönder']])('standart kurulumda %s açık kalır', async (path, name) => {
+    renderApp(path, { routes: {} });
+    expect(await screen.findByRole('button', { name })).toBeVisible();
+  });
+  it.each(['/kayit', '/sifremi-unuttum', '/giris'])('%s kullanılmayan hesap işlemlerini sunmaz', async path => {
+    const env = window as Window & { __APP_ENV__?: string };
+    const initial = env.__APP_ENV__;
+    env.__APP_ENV__ = 'demo';
+    try {
+      renderApp(path, { routes: {} });
+      if (path === '/giris') {
+        expect(await screen.findByRole('button', { name: 'Giriş yap' })).toBeVisible();
+        expect(document.querySelector('a[href="/kayit"],a[href="/sifremi-unuttum"]')).toBeNull();
+      } else {
+        expect(await screen.findByText(path === '/kayit' ? /yeni hesap oluşturulamaz/ : /parola yenileme e-postası gönderilmez/)).toBeVisible();
+        expect(document.querySelector('form')).toBeNull();
+        expect(screen.getByRole('link', { name: 'Giriş yap' })).toHaveAttribute('href', '/giris');
+      }
+    } finally {
+      if (initial === undefined) delete env.__APP_ENV__;
+      else env.__APP_ENV__ = initial;
+      localStorage.removeItem('ik.demo.last');
+    }
+  });
+});

@@ -1,3 +1,4 @@
+import { readDemo } from '../../components/DemoNotice';
 import { Alert, Button, FormControl, FormControlLabel, FormLabel, Link, MenuItem, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
 import { FormEvent, useState } from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
@@ -8,7 +9,7 @@ import type { BusinessModel, PhoneCodeSent } from '../../api/types';
 import { planIntentFromSearch, savePlanIntent } from '../../lib/planIntent';
 import { useSession } from '../../lib/session';
 import { consentBody, consentGiven, LegalConsent, type Consent } from '../legal/LegalConsent';
-import { AuthShell } from './AuthShell';
+import { AuthShell, DemoLogin } from './AuthShell';
 import { t, tx, useLanguage } from '../../i18n';
 
 export const SECTORS = [tx('Kafe'), tx('Restoran'), tx('Pastane / Fırın'), tx('Perakende mağaza'), tx('Market'), tx('Güzellik / Kuaför'), tx('Spor salonu'), tx('Otel / Konaklama'), tx('Diğer')];
@@ -35,7 +36,14 @@ export function validateSignup(v: { fullName: string; email: string; password: s
 }
 
 export function SignupPage() {
-  useLanguage(); // dil değişince sayfa yeniden çizilsin
+  useLanguage();
+  if (readDemo()) return <AuthShell title={t('Deneme ortamı')} subtitle={t('Bu deneme ortamında yeni hesap oluşturulamaz.')}>
+    <DemoLogin />
+  </AuthShell>;
+  return <SignupPageForm />;
+}
+
+function SignupPageForm() {
   const { signup, api } = useSession();
   const phoneRequired = usePhoneVerificationRequired();
   const [phoneCode, setPhoneCode] = useState('');

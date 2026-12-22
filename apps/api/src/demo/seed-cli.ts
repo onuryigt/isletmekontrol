@@ -1,7 +1,11 @@
 /**
  * Demo hesabını kurar (test sitesi için). Ayrıntı: docs/demo-verisi.md
  *
- *   DEMO_SEED=evet node dist/demo/seed-cli.js [--sifirla] [--gun 28]
+ *   DEMO_SEED=evet node dist/demo/seed-cli.js [--sifirla] [--gun 28] [--parola-stdin]
+ *
+ * `--parola-stdin`: parolalar standart girdiden okunur (ilk satır hesap sahibi,
+ * ikinci satır personel) ve ekrana yazılmaz. İnternete açık deneme kurulumunda
+ * (APP_ENVIRONMENT=demo) zorunludur: belgelerdeki örnek parola orada kullanılmaz.
  *
  * Uygulamayı bu süreçte, yalnızca 127.0.0.1'de açar ve kendi uçlarına istek
  * atarak veriyi yazar. E-posta, SMS, bildirim ve ödeme bu çalıştırmada
@@ -10,6 +14,7 @@
  */
 import 'reflect-metadata';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { AddressInfo } from 'node:net';
 
 function arg(name: string): string | undefined {
@@ -26,6 +31,14 @@ async function main() {
     console.error('Üretim ortamında (NODE_ENV=production) demo verisi kurulmaz.');
     process.exit(2);
   }
+  const { installDemoEgressGuard, isDemoEnvironment } = await import('../common/demo-egress');
+  const { readDemoPasswords } = await import('./demo-passwords');
+  if (isDemoEnvironment() && !process.argv.includes('--parola-stdin')) {
+    console.error('Deneme kurulumunda (APP_ENVIRONMENT=demo) parolalar --parola-stdin ile verilmeli; örnek parola kullanılmaz.');
+    process.exit(2);
+  }
+  const passwords = process.argv.includes('--parola-stdin') ? readDemoPasswords(readFileSync(0, 'utf8')) : undefined;
+  installDemoEgressGuard();
   // Bu çalıştırmada dışarı hiçbir şey gitmesin; zamanlanmış işler de çalışmasın.
   Object.assign(process.env, {
     RATE_LIMIT_ENABLED: 'false',
@@ -64,13 +77,19 @@ async function main() {
       db: app.get(PrismaService),
       days,
       reset: process.argv.includes('--sifirla'),
+      passwords,
       log: (line) => console.log(line),
     });
     console.log('');
     console.log(res.created ? 'Demo hesabı hazır.' : 'Demo hesabı zaten vardı (değiştirilmedi).');
     console.log(`  Giriş: ${res.email}`);
-    console.log(`  Parola: ${res.password}`);
-    console.log('  Şube müdürü ve personel girişleri: ad.soyad@kiyikahve.test, aynı parola (ör. mert.yilmaz@kiyikahve.test).');
+    if (passwords) {
+      console.log('  Parola: kurulumda girilen hesap sahibi parolası.');
+      console.log('  Şube müdürü ve personel girişleri: ad.soyad@kiyikahve.test, kurulumda girilen personel parolası (ör. mert.yilmaz@kiyikahve.test).');
+    } else {
+      console.log(`  Parola: ${res.password}`);
+      console.log('  Şube müdürü ve personel girişleri: ad.soyad@kiyikahve.test, aynı parola (ör. mert.yilmaz@kiyikahve.test).');
+    }
     if (res.created) {
       console.log(`  Süre: ${Math.round((Date.now() - started) / 1000)} sn`);
       console.log(`  Kayıtlar: ${Object.entries(res.counts).map(([k, v]) => `${k} ${v}`).join(', ')}`);

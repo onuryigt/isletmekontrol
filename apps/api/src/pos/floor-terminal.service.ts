@@ -11,6 +11,8 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
+import { finBranch } from '../finance/finance-common';
+import { period } from './drawer/report';
 import { PosEventsService } from './events.service';
 import { discardEmptyTickets } from './empty-ticket';
 import { readColorBase, readFixtures, readRules } from './floor-admin.service';
@@ -66,6 +68,10 @@ export class PosFloorTerminalService {
           },
         }),
       ]);
+      const { day } = await period(tx, await finBranch(tx, ctx.branchId), new Date(now));
+      const dayClosed = !!(await tx.posDrawerSession.findFirst({
+        where: { branchId: ctx.branchId, businessDate: new Date(day), closedAt: { not: null } }, select: { id: true },
+      }));
       const summary = (t: (typeof tickets)[number]) => ({
         id: t.id,
         number: t.number,
@@ -99,6 +105,8 @@ export class PosFloorTerminalService {
       return {
         swept: swept.length,
         serverNow: new Date(now).toISOString(),
+        /** Bugünün gün sonu alındı: şube yeni iş gününe kadar satış yapamaz. Tutar taşımaz. */
+        dayClosed,
         settingsVersion: cfg.version,
         areas: areas.map((a) => ({
           id: a.id,
