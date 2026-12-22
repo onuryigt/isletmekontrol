@@ -9806,8 +9806,9 @@ model PosDelivery {
   note           String
   reason         String?
   timeline       Json
-  /// Sipariş günündeki oran; boş: kanalın oranı girilmemiş (yüzde 0 değil).
-  commissionBp   Int?               @map("commission_bp")
+  /// Sipariş günündeki oran. Pazaryerinde 0, `commissionZero` yoksa "girilmedi" demektir (bkz. commission.ts).
+  commissionBp   Int                @map("commission_bp")
+  commissionZero Boolean            @default(false) @map("commission_zero")
   cost           Int?
   promisedAt     DateTime?          @map("promised_at")
   acceptedAt     DateTime?          @map("accepted_at")

@@ -16,7 +16,7 @@ import { storedCart } from '../qr/cart';
 import { menuLinks } from '../qr/menu';
 import { bridgeMode, bridgeReasons, marketplaces } from './bridge';
 import { channelPrices } from './channels';
-import { commissionView } from './commission';
+import { commissionView, orderRate } from './commission';
 import { lastCourierReceipt } from './courier';
 import { addressContact } from './customers';
 import { PAYMENTS, PROVIDERS } from './delivery.dto';
@@ -125,8 +125,8 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     const gross = sum(delivered.map(d => d.ticket.total));
     // isletme-48: oranı girilmemiş tek sipariş bile varsa kanalın komisyonu ve neti
     // bilinmez (null); yüzde 0 sayılıp net şişirilmez.
-    const commissionMissing = delivered.filter(d => d.commissionBp === null).length;
-    const commission = commissionMissing ? null : sum(delivered.map(d => Math.round(d.ticket.total * (d.commissionBp ?? 0) / 10000)));
+    const commissionMissing = delivered.filter(d => orderRate(d) === null).length;
+    const commission = commissionMissing ? null : sum(delivered.map(d => Math.round(d.ticket.total * (orderRate(d) ?? 0) / 10000)));
     const net = commission === null ? null : gross - commission;
     const cancelled = list.filter(d => d.status === 'CANCELLED');
     return {

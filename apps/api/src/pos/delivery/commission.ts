@@ -1,10 +1,12 @@
 /**
  * Pazaryeri komisyon oranı (isletme-48). Oran şube ve kanal başına başlangıç
  * günüyle saklanır; sipariş, geldiği günün oranını taşır. Oran girilmemişse
- * sipariş `null` taşır: raporlar "girilmedi" der, yüzde 0 saymaz.
+ * siparişin oranı `orderRate` ile `null` okunur: raporlar "girilmedi" der,
+ * yüzde 0 saymaz.
  */
 import { BadRequestException } from '@nestjs/common';
-import { IsIn, IsInt, IsOptional, Matches, Max, Min } from 'class-validator';
+import { Prisma } from '@prisma/client';
+import { IsIn, IsInt, IsOptional, Matches, Max, Min, ValidateIf } from 'class-validator';
 import { randomUUID } from 'node:crypto';
 
 import { zonedInstant } from '../../common/clock';
@@ -17,14 +19,21 @@ import type { Connection, Scope } from './drivers';
 export const COMMISSION_PLATFORMS = PLATFORMS.filter((p) => p !== 'MOBILE');
 /** Eski tek oranlı ayar, geçmişin başlangıç satırı olur. */
 const BASE_DAY = '2000-01-01';
+
+/** Siparişin oranı; pazaryerinde işaretsiz 0 "girilmedi" demektir (null). */
+export const orderRate = (d: { channel: string; commissionBp: number; commissionZero: boolean }) =>
+  d.commissionBp || (d.commissionZero || !COMMISSION_PLATFORMS.includes(d.channel) ? 0 : null);
+/** Aynı kural ham sorguda (`d`: pos_deliveries). */
+export const ORDER_RATE = Prisma.sql`CASE WHEN d.commission_bp = 0 AND NOT d.commission_zero AND d.channel IN (${Prisma.join(COMMISSION_PLATFORMS)}) THEN NULL ELSE d.commission_bp END`;
+const rateData = (rate: number | null) => ({ commissionBp: rate ?? 0, commissionZero: rate === 0 });
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export class CommissionDto {
   @IsIn(COMMISSION_PLATFORMS) platform!: string;
   /** Oranın geçerli olduğu ilk gün (şube günü); verilmezse bugün. */
   @IsOptional() @Matches(DAY, { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' }) from?: string;
-  /** On binde oran (100 = %1); 0 gerçekten komisyonsuz, null: girilmedi. */
-  @IsOptional() @IsInt() @Min(0) @Max(10000) rateBp!: number | null;
+  /** On binde oran (100 = %1); 0 gerçekten komisyonsuz, null: girilmedi. Alan zorunludur: unutulursa kayıtlı oran silinmez. */
+  @ValidateIf((_dto, value) => value !== null) @IsInt() @Min(0) @Max(10000) rateBp!: number | null;
 }
 
 type Where = Scope & { timezone: string };
@@ -36,6 +45,9 @@ const legacy = (c?: Pick<Connection, 'commissionBp'> | null) => (c?.commissionBp
 const historyOf = (tx: Tx, s: Scope, platform: string) =>
   tx.posChannelCommission.findMany({ where: { accountId: s.accountId, branchId: s.branchId, platform }, orderBy: { validFrom: 'desc' } });
 const rateOn = (rows: { validFrom: Date; rateBp: number | null }[], on: string) => rows.find((r) => day(r.validFrom) <= on)?.rateBp ?? null;
+
+/** Yeni siparişin oran alanları. */
+export const orderCommission = async (...args: Parameters<typeof commissionOf>) => rateData(await commissionOf(...args));
 
 /** Siparişin geldiği gündeki oran; girilmediyse null. */
 export async function commissionOf(tx: Tx, s: Where, platform: string | null, connection: Connection | null | undefined, at: Date): Promise<number | null> {
@@ -56,7 +68,7 @@ export async function setCommission(tx: Tx, s: Where, connection: Connection | u
   }
   const { accountId, branchId } = s;
   const { platform } = dto;
-  const rateBp = dto.rateBp ?? null;
+  const { rateBp } = dto;
   const base = legacy(connection);
   if (base !== null && !(await tx.posChannelCommission.count({ where: { branchId, platform } }))) {
     await tx.posChannelCommission.create({ data: { accountId, branchId, platform, validFrom: asDate(BASE_DAY), rateBp: base, createdByName: 'Önceki ayar' } });
@@ -66,8 +78,8 @@ export async function setCommission(tx: Tx, s: Where, connection: Connection | u
   if (rateBp === null) return 0;
   const next = await tx.posChannelCommission.findFirst({ where: { branchId, platform, validFrom: { gt: asDate(from) } }, orderBy: { validFrom: 'asc' } });
   const { count } = await tx.posDelivery.updateMany({
-    where: { branchId, channel: platform, commissionBp: null, createdAt: { gte: startOf(from, s.timezone), ...(next ? { lt: startOf(day(next.validFrom), s.timezone) } : {}) } },
-    data: { commissionBp: rateBp },
+    where: { branchId, channel: platform, commissionBp: 0, commissionZero: false, createdAt: { gte: startOf(from, s.timezone), ...(next ? { lt: startOf(day(next.validFrom), s.timezone) } : {}) } },
+    data: rateData(rateBp),
   });
   return count;
 }

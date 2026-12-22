@@ -1,15 +1,10 @@
 -- isletme-48: girilmemiş komisyon oranı yüzde 0 sayılmaz; oran başlangıç
 -- tarihiyle saklanır, her sipariş kendi gününün oranını taşır.
 
--- Boş oran: "girilmedi". Gerçek yüzde 0 yine 0 olarak yazılır.
-ALTER TABLE "pos_deliveries" ALTER COLUMN "commission_bp" DROP NOT NULL;
-
--- Bugüne dek kanal ayarında oran girilmeyince 0 yazılıyordu; pazaryeri siparişindeki
--- 0 "girilmedi" demektir. Sıfırdan farklı kayıtlı oranlara dokunulmaz.
-ALTER TABLE "pos_deliveries" NO FORCE ROW LEVEL SECURITY;
-UPDATE "pos_deliveries" SET "commission_bp" = NULL
-WHERE "commission_bp" = 0 AND "channel" IN ('GETIR', 'YEMEKSEPETI', 'DELIVERY_HERO', 'TRENDYOL', 'MIGROS', 'FUUDY');
-ALTER TABLE "pos_deliveries" FORCE ROW LEVEL SECURITY;
+-- Pazaryeri siparişindeki 0 bugüne dek "girilmedi" demekti; öyle kalır. Gerçek
+-- yüzde 0 bu işaretle ayrılır. Eski satırlar değişmez ve oran sütunu boşalmaz:
+-- geçiş sırasında ya da geri dönüşte çalışan eski sürüm satırları okuyabilir.
+ALTER TABLE "pos_deliveries" ADD COLUMN "commission_zero" BOOLEAN NOT NULL DEFAULT false;
 
 -- Oranın geçmişi: `valid_from` gününden bir sonraki satıra kadar geçerlidir.
 CREATE TABLE "pos_channel_commissions" (

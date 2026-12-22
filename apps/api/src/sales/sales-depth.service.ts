@@ -38,6 +38,7 @@ import { OPTION_REPORT_MAX_DAYS, OptionReportCtx, optionGroups, optionSales, pro
 import { CostInfo, CostPart, costRow, CostState, type CostTotals, noCostInfo, productCosts, recipeLink } from './product-cost';
 import { loadCostParts } from './product-cost-data';
 import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL } from './normalized';
+import { COMMISSION_PLATFORMS, ORDER_RATE } from '../pos/delivery/commission';
 import { readLayer } from '../pos/settings';
 import { DayRange, NO_STAFF, SalesReportsService, SalesScope, SNAPSHOT } from './sales-reports.service';
 import { discountAlert, feeOf, loadThresholds, netCollection, type PaymentFee } from './sales-report-settings';
@@ -2305,20 +2306,29 @@ export class SalesDepthService {
   private async channels(ctx: Ctx): Promise<ReportResult> {
     const range = await this.range(ctx, 92);
     const W = and([this.ids(ctx.scope), this.days(range), DONE, ...this.saleFilters(ctx.q)]);
+    const EXTERNAL_MARKET = sql`lower(COALESCE(s.channel, '')) ~ '(yemeksepeti|getir|trendyol|migros|uber|glovo)'`;
     // Satış ekranından gelen paket siparişin platformu ve komisyon oranı (varsa).
     const DV = sql`LEFT JOIN LATERAL (
-      SELECT o.platform, d.channel AS dchannel, d.commission_bp
+      SELECT o.platform, d.channel AS dchannel, ${ORDER_RATE} AS commission_bp
       FROM pos_tickets t JOIN pos_deliveries d ON d.account_id=t.account_id AND d.ticket_id=t.id AND d.branch_id=t.branch_id
       LEFT JOIN pos_external_orders o ON o.account_id=d.account_id AND o.delivery_id=d.id AND o.branch_id=d.branch_id
       WHERE t.account_id=s.account_id AND t.branch_id=s.branch_id AND t.sale_id=s.id ORDER BY o.created_at LIMIT 1) dv ON true
       LEFT JOIN LATERAL (
         -- Dış kasadan gelen pazaryeri satışı: şubenin o günkü kanal oranı.
-        SELECT h.rate_bp FROM pos_channel_commissions h
-        WHERE dv.dchannel IS NULL AND h.account_id=s.account_id AND h.branch_id=s.branch_id AND h.valid_from <= s.business_date
-          AND position(lower(h.platform) IN lower(COALESCE(s.channel, ''))) > 0
+        -- Oran geçmişi yoksa kanal ayarındaki eski tek oran geçerlidir (0: girilmedi).
+        SELECT h.rate_bp FROM (
+          SELECT c.platform, c.valid_from, c.rate_bp FROM pos_channel_commissions c WHERE c.account_id=s.account_id AND c.branch_id=s.branch_id
+          UNION ALL
+          SELECT p.platform, DATE '2000-01-01', NULLIF((ds.settings->'platforms'->p.platform->>'commissionBp')::int, 0)
+          FROM pos_delivery_settings ds CROSS JOIN unnest(${COMMISSION_PLATFORMS}::text[]) AS p(platform)
+          WHERE ds.account_id=s.account_id AND ds.branch_id=s.branch_id
+            AND NOT EXISTS (SELECT 1 FROM pos_channel_commissions x WHERE x.account_id=s.account_id AND x.branch_id=s.branch_id AND x.platform=p.platform)
+        ) h
+        WHERE dv.dchannel IS NULL AND ${EXTERNAL_MARKET} AND h.valid_from <= s.business_date
+          AND position(lower(h.platform) IN lower(s.channel)) > 0
         ORDER BY h.valid_from DESC LIMIT 1) cr ON true`;
     const MARKET = sql`(dv.platform IS NOT NULL OR COALESCE(dv.commission_bp, 0) > 0
-      OR (dv.dchannel IS NULL AND lower(COALESCE(s.channel, '')) ~ '(yemeksepeti|getir|trendyol|migros|uber|glovo)'))`;
+      OR (dv.dchannel IS NULL AND ${EXTERNAL_MARKET}))`;
     const IS_DELIVERY = sql`(s.order_type = 'DELIVERY' OR dv.dchannel IS NOT NULL)`;
     const GROUP = sql`CASE WHEN ${IS_DELIVERY} THEN (CASE WHEN ${MARKET} THEN 'market' ELSE 'own' END)
       WHEN lower(COALESCE(s.channel, '')) ~ '(kiosk|qr|self)' THEN 'self'

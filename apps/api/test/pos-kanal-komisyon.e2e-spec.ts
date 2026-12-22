@@ -2,6 +2,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { PrismaService } from '../src/db/prisma.service';
+import { orderRate } from '../src/pos/delivery/commission';
 import { as, createTestApp } from './helpers';
 import { deliveryKit, type DeliveryKit } from './pos-delivery-kit';
 
@@ -20,7 +21,7 @@ describe('Pazaryeri komisyon oranı', () => {
     return id;
   };
   const db = <T>(fn: (tx: Parameters<Parameters<PrismaService['run']>[1]>[0]) => Promise<T>) => app.get(PrismaService).run(k.owner, fn);
-  const rate = async (id: string) => (await db(tx => tx.posDelivery.findFirstOrThrow({ where: { id } }))).commissionBp;
+  const rate = async (id: string) => orderRate(await db(tx => tx.posDelivery.findFirstOrThrow({ where: { id } })));
   const board = async () => (await k.api.get(k.panel + '/orders').query({ from: day(-10), to: today }).expect(200)).body.channels as Record<string, unknown>[];
   const channel = async (name: string) => (await board()).find(c => c.channel === name);
   const report = async () => (await k.api.get('/sales-reports/channels').query({ from: today, to: today }).expect(200)).body;
@@ -121,6 +122,31 @@ describe('Pazaryeri komisyon oranı', () => {
     expect(await channel('YEMEKSEPETI')).toMatchObject({ commission: 0, net: 10000, commissionMissing: 0 });
   });
 
+  it('eski sürümün yazdığı ve okuyacağı satır bozulmaz: oran sütunu boşalmaz, işaretsiz 0 girilmedi sayılır', async () => {
+    await k.platform({ platform: 'FUUDY', commissionBp: 0 });
+    const id = await sell('FUUDY', 'F1');
+    // Eski sürüm sütunu boş olamaz diye okur; geçişte ve geri dönüşte panel açık kalmalı.
+    expect(await db(tx => tx.$queryRaw`SELECT commission_bp AS bp, commission_zero AS zero FROM pos_deliveries WHERE id=${id}::uuid`)).toEqual([{ bp: 0, zero: false }]);
+    expect(await db(tx => tx.$queryRaw`SELECT is_nullable AS n FROM information_schema.columns WHERE table_name='pos_deliveries' AND column_name='commission_bp'`)).toEqual([{ n: 'NO' }]);
+    expect(await channel('FUUDY')).toMatchObject({ commission: null, net: null, commissionMissing: 1 });
+    // Sonradan gerçek %0 girilince boş sipariş de "komisyonsuz" olur.
+    expect((await commission({ platform: 'FUUDY', from: day(-1), rateBp: 0 })).body).toMatchObject({ rateBp: 0, filled: 1 });
+    expect(await channel('FUUDY')).toMatchObject({ commission: 0, net: 10000, commissionMissing: 0 });
+  });
+
+  it('oran alanı unutulan istek kayıtlı oranı silmez', async () => {
+    const before = (await platformView('MIGROS')).commission;
+    await commission({ platform: 'MIGROS' }, 400);
+    expect((await platformView('MIGROS')).commission).toEqual(before);
+  });
+
+  it('aynı anda gelen iki oran kaydı tek satır bırakır', async () => {
+    const send = (rateBp: number) => k.api.post(k.panel + '/commission').send({ platform: 'TRENDYOL', from: day(-1), rateBp });
+    const res = await Promise.all([send(1100), send(1100), send(1300)]);
+    expect(res.map(r => r.status)).toEqual([200, 200, 200]);
+    expect((await platformView('TRENDYOL')).commission.history).toHaveLength(1);
+  });
+
   it('dış kasadan gelen pazaryeri satışı da şubenin günlük oranını kullanır; oran yoksa boş kalır', async () => {
     const api = as(app, other.owner.token, other.owner.accountId);
     const source = await api.post('/sales-sources').send({ businessId: other.businessId, name: 'Deneme kasa', kind: 'API' }).expect(201);
@@ -129,6 +155,10 @@ describe('Pazaryeri komisyon oranı', () => {
       .send({ sales: [{ externalId: 'dis', soldAt: new Date().toISOString(), orderType: 'DELIVERY', channel: 'Getir', total: 100, items: [{ name: 'Paket', unitPrice: 100, quantity: 1 }] }] }).expect(200);
     const row = async () => (await api.get('/sales-reports/channels').query({ from: today, to: today }).expect(200)).body.sections[0].rows[0];
     expect(await row()).toMatchObject({ net: 10000, commission: null, after: null, commissionMissing: 1 });
+    // Oran geçmişi henüz yokken kanal ayarındaki eski oran geçerlidir.
+    await other.platform({ platform: 'GETIR', commissionBp: 1500 });
+    await app.get(PrismaService).run(other.owner, tx => tx.posChannelCommission.deleteMany({ where: { platform: 'GETIR' } }));
+    expect(await row()).toMatchObject({ commission: 1500, after: 8500 });
     await other.api.post(other.panel + '/commission').send({ platform: 'GETIR', from: day(-1), rateBp: 1200 }).expect(200);
     expect(await row()).toMatchObject({ commission: 1200, after: 8800 });
   });
