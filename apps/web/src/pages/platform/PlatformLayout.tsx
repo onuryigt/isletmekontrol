@@ -147,7 +147,7 @@ export function PlatformLayout() {
       </Box>
       <Box sx={{ maxWidth: 1550, mx: 'auto', display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: '250px minmax(0,1fr)' }, alignItems: 'start' }}>
         <Stack component="nav" ref={nav} aria-label="Yönetici menüsü" direction={{ xs: 'row', lg: 'column' }} gap={0.5}
-          sx={{ p: { xs: 1, lg: 1.5 }, overflow: 'auto', overscrollBehavior: 'contain', scrollbarWidth: 'thin', borderRight: theme => ({ lg: '1px solid ' + theme.palette.divider }), bgcolor: 'background.paper', position: 'sticky', top: 0, zIndex: 2, maxHeight: '100vh', borderBottom: 1, borderColor: 'divider' }}>
+          sx={{ p: { xs: 1, lg: 1.5 }, overflow: 'auto', overscrollBehavior: 'contain', scrollbarWidth: 'thin', borderRight: theme => ({ lg: '1px solid ' + theme.palette.divider }), bgcolor: 'background.paper', position: 'sticky', top: 'var(--rp-demo-height, 0px)', zIndex: 2, maxHeight: 'var(--rp-screen-height, 100vh)', borderBottom: 1, borderColor: 'divider' }}>
           {menu.map(({ to, label, icon: Icon }) => (
             <Fragment key={to}>
             {GROUPS[to] && <Typography variant="overline" sx={{ display: { xs: 'none', lg: 'block' }, px: 1.5, mt: 1, color: 'text.secondary', fontWeight: 700 }}>{GROUPS[to]}</Typography>}

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { ApiError } from './api/client';
+import { DemoFrame } from './components/DemoNotice';
 import { PlatformViewBanner } from './components/PlatformViewBanner';
 import { ColorModeProvider } from './lib/colorMode';
 import { SessionProvider } from './lib/session';
@@ -24,10 +25,12 @@ export function App({ fetchImpl, queryClient }: { fetchImpl?: typeof fetch; quer
   return (
     <QueryClientProvider client={qc}>
       <ColorModeProvider>
-        <SessionProvider fetchImpl={fetchImpl}>
-          <AppRoutes />
-          <PlatformViewBanner />
-        </SessionProvider>
+        <DemoFrame>
+          <SessionProvider fetchImpl={fetchImpl}>
+            <AppRoutes />
+            <PlatformViewBanner />
+          </SessionProvider>
+        </DemoFrame>
       </ColorModeProvider>
     </QueryClientProvider>
   );

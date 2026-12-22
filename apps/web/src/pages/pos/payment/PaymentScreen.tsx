@@ -356,7 +356,7 @@ export function PaymentScreen(p: PaymentScreenProps) {
     </Box>
   );
   return (
-    <Dialog open={p.open} fullScreen onClose={p.onClose} aria-labelledby={titleId} slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
+    <Dialog className="rp-terminal-full" open={p.open} fullScreen onClose={p.onClose} aria-labelledby={titleId} slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
       <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ px: { xs: 1.5, md: '3vw' }, flexShrink: 0, minHeight: 'clamp(56px, 8vh, 72px)', '@media (max-height: 480px)': { minHeight: 46 }, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
         <Typography id={titleId} component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: { xs: 16, sm: 20 }, flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
           Ödeme{t ? ` · ${t.tableName ? `${t.tableName} · ` : ''}#${t.number}` : ''}

@@ -620,6 +620,7 @@ const dict: Dictionary = {
   'Deneme hakkınız bitti. Yöneticiniz yeni hak tanıyınca sınava yeniden girebilirsiniz.': 'انتهت محاولاتكم. يمكنكم دخول الاختبار مجددًا عندما يمنحكم مديركم محاولة جديدة.',
   'Deneme süresi bitti': 'انتهت الفترة التجريبية',
   'Deneme süresi bitti. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.{fix}': 'انتهت الفترة التجريبية. يمكنكم عرض المعلومات دون إجراء تغييرات.{fix}',
+  'Deneme ortamı · Yalnızca örnek veri kullanın': 'بيئة تجريبية · استخدم بيانات تجريبية فقط',
   'Deneme sürümü': 'نسخة تجريبية',
   'Denemenin bitmesine {days} gün var': 'بقي {days} يوم على انتهاء التجربة',
   'Denetim başlat': 'بدء التفتيش',

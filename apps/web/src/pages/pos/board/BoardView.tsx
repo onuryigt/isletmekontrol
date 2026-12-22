@@ -25,7 +25,7 @@ export function BoardView({ title, look, columns, logoUrl, now = Date.now(), com
       {badge && <Box component="span" sx={{ fontSize: compact ? '10px' : '2.2vh', fontWeight: 700, px: compact ? 0.75 : 1.25, py: 0.25, borderRadius: 99, bgcolor: badge.color, color: POS_BOARD_BADGE_COLORS.ink, textShadow: '0 0 2px rgba(0,0,0,.6)' }}>{badge.label}</Box>}
     </Box>;
   };
-  return <Box sx={{ bgcolor: bg, color: ink, p: compact ? 1.5 : '3vh', textAlign: 'center', minHeight: compact ? 0 : '100dvh', borderRadius: compact ? 1 : 0 }}>
+  return <Box sx={{ bgcolor: bg, color: ink, p: compact ? 1.5 : '3vh', textAlign: 'center', minHeight: compact ? 0 : 'var(--rp-screen-height, 100dvh)', borderRadius: compact ? 1 : 0 }}>
     {top}
     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2, flexWrap: 'wrap' }}>
       {logoUrl && <Box component="img" src={logoUrl} alt="" sx={{ maxHeight: compact ? 32 : '10vh', maxWidth: compact ? 96 : '25vw', objectFit: 'contain' }} />}

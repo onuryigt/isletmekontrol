@@ -134,8 +134,8 @@ export function HistoryScreen({
   }, [filter, timeZone]);
 
   return (
-    <Dialog open={open} onClose={onClose} fullScreen aria-labelledby="pos-history-title" slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
-      <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto auto minmax(0,1fr) auto' }}>
+    <Dialog className="rp-terminal-full" open={open} onClose={onClose} fullScreen aria-labelledby="pos-history-title" slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
+      <Box sx={{ height: 'var(--rp-screen-height, 100dvh)', display: 'grid', gridTemplateRows: 'auto auto minmax(0,1fr) auto' }}>
         <Stack direction="row" alignItems="center" spacing={1} component="header" sx={{ px: { xs: 1.5, sm: 2 }, minHeight: 60, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
           <ReceiptLongOutlinedIcon sx={{ color: ds.ink2 }} />
           <Typography id="pos-history-title" component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 20, flex: 1 }} noWrap>
