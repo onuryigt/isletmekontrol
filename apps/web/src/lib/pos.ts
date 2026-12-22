@@ -644,6 +644,8 @@ export type TicketStatus = 'OPEN' | 'PAID' | 'CANCELLED' | 'MERGED';
 
 export interface TicketLine {
   localTaxIncomplete?: boolean;
+  /** Yayında bileşen adlarını ve kimliklerini taşımadan KDV paylarını koru. */
+  localTaxParts?: { unit: number; rate: number }[];
   measuredKg?: number;
   id: string;
   menuItemId: string | null;
@@ -874,6 +876,7 @@ export interface Ticket {
   localPriceIssue?: 'OLD_HUB' | 'INCOMPLETE';
   /** Yalnız cihazda. Ana kasanın menüsünde olmayan ve bu cihazın netleştirebileceği kalemler. */
   hubUnpricedLines?: string[];
+  hubManualPromotion?: boolean;
   id: string;
   number: number;
   status: TicketStatus;
