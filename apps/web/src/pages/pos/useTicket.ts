@@ -361,9 +361,6 @@ export function useTicket(
       if (rt.offline && rt.hub.route === 'hub' && relayablePay(cmd as unknown as Record<string, unknown>)) {
         // "Yine de al": kasiyer başka kasaya sordu; ayırma uyarısı atlanır (kesin kayıt yine ana kasaya gider).
         const r = force ? ({ kind: 'accepted' } as const) : await rt.hub.payCheck(draft);
-        if (r.kind === 'waiting') {
-          throw new ApiError(409, 'Önceki ödeme ana kasaya iletiliyor. Bu payı henüz almayın. Bağlantıyı kontrol edip tekrar deneyin.', 'POS_HUB_PAY_WAITING');
-        }
         if (r.kind === 'rejected') {
           const h = r.response.ticket?.id === tid ? r.response.ticket : null;
           const own = new Set(rt.outbox.entries().map((e) => e.opId));
@@ -384,6 +381,9 @@ export function useTicket(
               : `Hesap ana kasada değişmiş${rest !== null ? `: kalan ${fmtMoney(rest)}` : ''}. Para almadan tutarı yeniden girin.`;
           const code = busy ? 'POS_HUB_PAY_BUSY' : r.response.code === 'TICKET_CLOSED' ? 'POS_HUB_TICKET_CLOSED' : 'POS_HUB_PAY_STALE';
           throw new ApiError(409, text, code, seen ? { ticket: seen } : undefined);
+        }
+        if (r.kind === 'waiting') {
+          throw new ApiError(409, 'Önceki ödeme ana kasaya iletiliyor. Bu payı henüz almayın. Bağlantıyı kontrol edip tekrar deneyin.', 'POS_HUB_PAY_WAITING');
         }
         if (checkBalance(optimisticNow()) !== left) {
           throw new ApiError(409, 'Hesap değişti. Para almadan tutarı yeniden girin.', 'POS_HUB_PAY_STALE');
