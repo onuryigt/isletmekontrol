@@ -84,7 +84,7 @@ export function installDemoEgressGuard(env: NodeJS.ProcessEnv = process.env): bo
   const named = <T extends (...a: never[]) => unknown>(original: T) =>
     ((...args: unknown[]) => {
       const host = clean(String(args[0]));
-      return permitted(host) ? (original as (...a: unknown[]) => unknown)(...args) : Promise.reject(refuse(host));
+      return permitted(host) ? (original as unknown as (...a: unknown[]) => unknown)(...args) : Promise.reject(refuse(host));
     }) as unknown as T;
   resolver.lookup = named(lookup);
   resolver.resolve4 = named(resolve4);
