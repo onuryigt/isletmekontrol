@@ -306,6 +306,7 @@ const sozluk: Record<string, string> = {
   "Kendi açtığınız talebi onaylayamaz ya da reddedemezsiniz; başka bir yetkili karar vermeli.": "Sie können Ihre eigene Anfrage weder freigeben noch ablehnen; eine andere berechtigte Person muss entscheiden.",
   "Kritik": "Kritisch",
   "Kritik seviye": "Kritischer Bestand",
+  "Kritik seviye yok": "Kein kritischer Bestand festgelegt",
   "Kritik seviye azami seviyeden büyük olamaz.": "Der kritische Bestand darf nicht über dem Höchstbestand liegen.",
   "Kritik seviyeye tamamlama": "Auffüllen auf kritischen Bestand",
   "Kritik soru puanlanabilir olmalı (metin sorusu ya da aralıksız sayı sorusu kritik olamaz).": "Eine kritische Frage muss bewertbar sein (Textfragen oder Zahlenfragen ohne Bereich können nicht kritisch sein).",

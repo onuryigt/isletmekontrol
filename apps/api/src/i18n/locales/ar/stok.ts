@@ -306,6 +306,7 @@ const sozluk: Record<string, string> = {
   "Kendi açtığınız talebi onaylayamaz ya da reddedemezsiniz; başka bir yetkili karar vermeli.": "لا يمكنكم اعتماد أو رفض طلب فتحتموه بأنفسكم؛ يجب أن يقرر مسؤول مخوَّل آخر.",
   "Kritik": "حرج",
   "Kritik seviye": "الحد الحرج",
+  "Kritik seviye yok": "لا يوجد حد حرج",
   "Kritik seviye azami seviyeden büyük olamaz.": "لا يمكن أن يكون الحد الحرج أكبر من الحد الأقصى.",
   "Kritik seviyeye tamamlama": "الإكمال حتى الحد الحرج",
   "Kritik soru puanlanabilir olmalı (metin sorusu ya da aralıksız sayı sorusu kritik olamaz).": "يجب أن يكون السؤال الحرج قابلًا للتقييم (لا يمكن أن يكون سؤال النص أو سؤال الرقم بلا نطاق حرجًا).",
