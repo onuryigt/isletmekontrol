@@ -8,6 +8,9 @@ export type PriceRules = Pick<TerminalOps, 'autoPromotions'> & {
   policy: Pick<OpsPolicy, 'serviceChargeType' | 'serviceChargeValue' | 'serviceChargeOrderTypes' | 'serviceChargeAuto'>;
 };
 
+// Sunucu, ilerideki sipariş saatini eşitleme anına çekebilir.
+const CLOCK_SKEW_MS = 5 * 60_000;
+
 type AutoRule = NonNullable<PriceRules['autoPromotions']>['items'][number];
 type BasketLine = {
   menuItemId?: string | null; quantity: number; total?: number; displayTotal?: number;
@@ -78,7 +81,10 @@ export function requiresOnlinePrice(pricing: PriceRules | undefined | null, orde
     if (p.usageLimit != null && p.used != null && Number.isSafeInteger(p.used) && p.used >= p.usageLimit) return false;
     if (p.endsAt && lines.length) {
       const end = Date.parse(p.endsAt);
-      if (Number.isFinite(end) && end < now) {
+      // Cihaz beş dakika önde olsa bile aktarım anının bitişi geçtiği kesin olmalı.
+      // Saat güvenliyse sunucunun bitişten sonraki bir satırı geri çekebileceği
+      // en erken an da bitişten sonradır. Eski ürünler için ilk siparişi ayrıca denetle.
+      if (Number.isFinite(end) && end < now - CLOCK_SKEW_MS) {
         firstOrder ??= lines.reduce((min, line) => {
           const at = line.orderedAt ? Date.parse(line.orderedAt) : NaN;
           // Sınır dışı bir siparişin hesap saati şimdiye çekilebilir. Bu saat
@@ -127,7 +133,7 @@ export function promotionClock(base: Ticket, firstPaymentAt?: string) {
   // Ödeme anı yalnız süre sınırını dondurur, kampanya saati değildir.
   const paidAt = firstPaymentAt ? Date.parse(firstPaymentAt) : NaN;
   const now = Number.isFinite(paidAt) ? paidAt : Date.now();
-  const earliest = Math.max(now - 12 * 60 * 60_000, (Date.parse(promotionOpening(base)) || 0) - 5 * 60_000);
+  const earliest = Math.max(now - 12 * 60 * 60_000, (Date.parse(promotionOpening(base)) || 0) - CLOCK_SKEW_MS);
   return (raw?: string) => {
     if (!raw) return raw;
     const at = Date.parse(raw);
