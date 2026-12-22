@@ -5,16 +5,17 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { MyAccess, Role } from '../../api/types';
 import { setLanguage, t } from '../../i18n';
 import { PANEL_LANGUAGES } from '../../i18n/languages';
-import { SessionProvider, VIEW_KEY } from '../../lib/session';
-import { ACCOUNT_ID, BRANCH_ID, fakeApi, ownerAccess, reply, signedInRoutes, staffAccess, STAFF_ROLE, type FakeRequest } from '../../test/fakeApi';
-import { InviteDialog, PendingInviteAction } from './PeopleDialogs';
+import { useInvitations } from '../../lib/queries';
+import { SessionProvider, useSession, VIEW_KEY } from '../../lib/session';
+import { ACCOUNT_ID, BRANCH_ID, fakeApi, ownerAccess, reply, signedInRoutes, staffAccess, STAFF_ROLE, user, type FakeRequest } from '../../test/fakeApi';
+import { InviteDialog, PendingInvitations, PendingInviteAction } from './PeopleDialogs';
 import { TeamIntake } from './TeamIntake';
 
 const MANAGE = 'Bekleyen daveti yönet';
@@ -263,5 +264,365 @@ describe('ekip listesinde bekleyen davet', () => {
     await waitFor(() => expect(screen.getAllByText('Bu adres zaten üye veya davetli.')).toHaveLength(2));
     expect(screen.getAllByRole('button', { name: MANAGE })).toHaveLength(1);
     expect(writes()).toEqual([]);
+  });
+});
+
+const LINK = 'Yeni davet bağlantısı';
+const RESEND = 'POST /invitations/i-ali/resend';
+const GONE = 'Davet az önce kabul veya iptal edilmiş olabilir.';
+const linkOf = (token: string) => `${window.location.origin}/davet#${token}`;
+const resent = (token: string, over: object = {}) => ({
+  id: 'i-ali', email: 'ali@ornek.com', token, expiresAt: ali.expiresAt, sendCount: 2, lastSentAt: ali.lastSentAt, wasExpired: false, emailed: false, ...over,
+});
+const down = reply(503, { statusCode: 503, message: 'Sunucu şu an yanıt vermiyor.' });
+const resendButton = () => screen.findByRole('button', { name: 'ali@ornek.com davetini yeniden gönder' });
+const listCalls = (api: ReturnType<typeof fakeApi>) => api.find('GET', '/invitations').length;
+
+/** Yanıtı testin istediği anda veren yol. */
+function held() {
+  const waiting: ((value: unknown) => void)[] = [];
+  return {
+    route: () => new Promise((resolve) => { waiting.push(resolve); }),
+    count: () => waiting.length,
+    answer: async (value: unknown) => { await act(async () => { waiting.splice(0).forEach((done) => done(value)); await new Promise((r) => setTimeout(r, 20)); }); },
+  };
+}
+
+/** Adresi ve kilidi üst form gibi dışarıdan değiştirir. */
+function Holder() {
+  const [email, setEmail] = useState('ali@ornek.com');
+  const [locked, setLocked] = useState(false);
+  const [shown, setShown] = useState(true);
+  return (
+    <>
+      {shown && <PendingInviteAction email={email} disabled={locked} onResolved={() => undefined} />}
+      <button onClick={() => setLocked(!locked)}>kilit</button>
+      <button onClick={() => setShown(!shown)}>pencere</button>
+      <button onClick={() => setEmail(email === 'ali@ornek.com' ? 'veli@ornek.com' : 'ali@ornek.com')}>adres</button>
+    </>
+  );
+}
+/** Kişiler sayfasının bekleyen davetler sekmesi. */
+function People() {
+  // Panel, kişi bilgisi yüklenmeden sayfayı açmaz.
+  const { user: signedIn } = useSession();
+  const invitations = useInvitations();
+  if (!signedIn) return null;
+  return <PendingInvitations invitations={invitations.data} loading={invitations.isPending} roles={[staff]} label={() => 'Kıyı'} />;
+}
+const press = (name: string) => userEvent.click(screen.getByRole('button', { name }));
+
+async function resendAli() {
+  await openWithKeyboard();
+  await userEvent.click(await resendButton());
+  expect(await screen.findByLabelText(LINK)).toHaveValue(linkOf('yeni'));
+}
+
+describe('yeniden gönderilen davetin yeni bağlantısı', () => {
+  it('liste yenilenemezse kaybolmaz, tekrar deneme başarılı olunca da durur', async () => {
+    let broken = false;
+    const { api, writes } = mount(<Holder />, {
+      'GET /invitations': () => (broken ? down : [...others, ali]),
+      [RESEND]: () => { broken = true; return resent('yeni'); },
+    });
+    await resendAli();
+    expect(await screen.findByText('Sunucu şu an yanıt vermiyor.')).toBeInTheDocument();
+    expect(screen.getByLabelText(LINK)).toHaveValue(linkOf('yeni'));
+    const before = listCalls(api);
+    await press('Tekrar dene');
+    await waitFor(() => expect(listCalls(api)).toBe(before + 1));
+    expect(screen.getByLabelText(LINK)).toHaveValue(linkOf('yeni'));
+    broken = false;
+    await press('Tekrar dene');
+    await waitFor(() => expect(screen.queryByText('Sunucu şu an yanıt vermiyor.')).not.toBeInTheDocument());
+    expect(await resendButton()).toBeEnabled();
+    expect(screen.getByLabelText(LINK)).toHaveValue(linkOf('yeni'));
+    expect(writes()).toEqual([RESEND]);
+  });
+
+  it('form kısa süre kilitlenip açılınca durur, kilitliyken davet işlemi sunulmaz', async () => {
+    const { writes } = mount(<Holder />, { [RESEND]: resent('yeni') });
+    await resendAli();
+    await press('kilit');
+    expect(screen.getByLabelText(LINK)).toHaveValue(linkOf('yeni'));
+    expect(screen.queryByRole('button', { name: 'İptal et' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kapat' })).toBeDisabled();
+    await press('kilit');
+    expect(await resendButton()).toBeEnabled();
+    expect(screen.getByLabelText(LINK)).toHaveValue(linkOf('yeni'));
+    expect(writes()).toEqual([RESEND]);
+  });
+
+  it('liste arkada yenilenirken satır yerinde kalır, klavye odağı düğmeden düşmez', async () => {
+    const list = held();
+    let slow = false;
+    const { api } = mount(<Holder />, {
+      'GET /invitations': () => (slow ? list.route() : [...others, ali]),
+      [RESEND]: () => { slow = true; return resent('yeni'); },
+    });
+    await openWithKeyboard();
+    const button = await resendButton();
+    act(() => button.focus());
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByLabelText(LINK)).toHaveValue(linkOf('yeni'));
+    await waitFor(() => expect(list.count()).toBe(1));
+    expect(button).toBeInTheDocument();
+    expect(button).toHaveFocus();
+    expect(screen.queryByRole('status', { name: 'Yükleniyor' })).not.toBeInTheDocument();
+    await list.answer([...others, { ...ali, sendCount: 2 }]);
+    expect(await screen.findByText(/2 kez gönderildi/)).toBeInTheDocument();
+    expect(button).toHaveFocus();
+    expect(listCalls(api)).toBe(2);
+  });
+
+  it('yavaş yanıtta çift tıklama bir istek gönderir, sonuç ekran okuyucuya bildirilir', async () => {
+    const slow = held();
+    const { writes } = mount(<Holder />, { [RESEND]: slow.route });
+    await openWithKeyboard();
+    const button = await resendButton();
+    await userEvent.dblClick(button);
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(screen.getByRole('button', { name: 'İptal et' })).toBeDisabled();
+    fireEvent.click(button);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await slow.answer(resent('yeni'));
+    expect(screen.getByRole('alert')).toHaveTextContent('ali@ornek.com için yeni bağlantı hazır; kişiye siz iletin. Eski bağlantı artık çalışmaz.');
+    expect(screen.getByLabelText(LINK)).toHaveValue(linkOf('yeni'));
+    expect(writes()).toEqual([RESEND]);
+  });
+
+  it('adres değişince ve eski adrese dönünce gösterilmez', async () => {
+    mount(<Holder />, { 'GET /invitations': [...others, ali], [RESEND]: resent('yeni') });
+    await resendAli();
+    await press('adres');
+    expect(screen.queryByLabelText(LINK)).not.toBeInTheDocument();
+    await openWithKeyboard();
+    expect(await screen.findByRole('button', { name: 'veli@ornek.com davetini yeniden gönder' })).toBeInTheDocument();
+    expect(screen.queryByLabelText(LINK)).not.toBeInTheDocument();
+    await press('adres');
+    await openWithKeyboard();
+    await resendButton();
+    expect(screen.queryByLabelText(LINK)).not.toBeInTheDocument();
+  });
+
+  it('eski adresin geç gelen yanıtı yeni adresin altında görünmez', async () => {
+    const slow = held();
+    mount(<Holder />, { [RESEND]: slow.route });
+    await openWithKeyboard();
+    await userEvent.click(await resendButton());
+    await waitFor(() => expect(slow.count()).toBe(1));
+    await press('adres');
+    await openWithKeyboard();
+    const other = await screen.findByRole('button', { name: 'veli@ornek.com davetini yeniden gönder' });
+    await slow.answer(resent('yeni'));
+    expect(other).toBeEnabled();
+    expect(screen.queryByLabelText(LINK)).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('ali@ornek.com');
+  });
+
+  it('yetki kalkınca silinir, yetki geri gelince yeniden görünmez', async () => {
+    const { client } = mount(<Holder />, { [RESEND]: resent('yeni') });
+    await resendAli();
+    act(() => client.setQueryData(['access', ACCOUNT_ID], staffAccess()));
+    await waitFor(() => expect(screen.queryByLabelText(LINK)).not.toBeInTheDocument());
+    act(() => client.setQueryData(['access', ACCOUNT_ID], ownerAccess()));
+    await openWithKeyboard();
+    await resendButton();
+    expect(screen.queryByLabelText(LINK)).not.toBeInTheDocument();
+  });
+
+  it('liste yetki hatası dönerse gösterilmez', async () => {
+    let denied = false;
+    mount(<Holder />, {
+      'GET /invitations': () => (denied ? reply(403, { statusCode: 403, message: 'Bu işlem için yetkiniz yok.' }) : [ali]),
+      [RESEND]: () => { denied = true; return resent('yeni'); },
+    });
+    await openWithKeyboard();
+    await userEvent.click(await resendButton());
+    expect(await screen.findByText('Bu işlem için yetkiniz yok.')).toBeInTheDocument();
+    expect(screen.queryByLabelText(LINK)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'İptal et' })).not.toBeInTheDocument();
+  });
+
+  it('pencere kapanıp açılınca, çıkışta ve başka kişi girince kalmaz', async () => {
+    function Person() {
+      const { logout, adoptToken } = useSession();
+      return <><button onClick={logout}>çık</button><button onClick={() => void adoptToken('tok2', ACCOUNT_ID)}>öbür kişi</button></>;
+    }
+    const accounts = [{ ...ownerAccess().account, role: ownerAccess().role }];
+    mount(<><Holder /><Person /></>, {
+      'GET /me': ({ headers }: FakeRequest) => ({ user: headers.Authorization === 'Bearer tok2' ? { ...user, id: 'u2', email: 'fatma@ornek.com' } : user, accounts }),
+      'POST /auth/logout': {},
+      [RESEND]: resent('yeni'),
+    });
+    await resendAli();
+    await press('pencere');
+    await press('pencere');
+    await openWithKeyboard();
+    await resendButton();
+    expect(screen.queryByLabelText(LINK)).not.toBeInTheDocument();
+
+    await userEvent.click(await resendButton());
+    await screen.findByLabelText(LINK);
+    // Oturum doğrudan başka kişiye geçer.
+    await press('öbür kişi');
+    await openWithKeyboard();
+    await resendButton();
+    expect(screen.queryByLabelText(LINK)).not.toBeInTheDocument();
+
+    await userEvent.click(await resendButton());
+    await screen.findByLabelText(LINK);
+    await press('çık');
+    expect(screen.queryByLabelText(LINK)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: MANAGE })).not.toBeInTheDocument();
+    await press('öbür kişi');
+    await openWithKeyboard();
+    await resendButton();
+    expect(screen.queryByLabelText(LINK)).not.toBeInTheDocument();
+  });
+
+  it('tarayıcı deposuna, adrese ve sorgu önbelleğine yazılmaz', async () => {
+    const { client } = mount(<Holder />, { [RESEND]: resent('cok-gizli-jeton') });
+    await openWithKeyboard();
+    await userEvent.click(await resendButton());
+    expect(await screen.findByLabelText(LINK)).toHaveValue(linkOf('cok-gizli-jeton'));
+    const kept = JSON.stringify([
+      { ...localStorage }, { ...sessionStorage }, document.cookie, window.location.href,
+      client.getQueryCache().getAll().map((q) => [q.queryKey, q.state.data]),
+    ]);
+    expect(kept).toContain('i-ali');
+    expect(kept).not.toContain('cok-gizli-jeton');
+  });
+
+  it('davet iptal edilince silinir, iptal başarısızsa durur', async () => {
+    let fail = true;
+    let list = [...others, ali];
+    const { writes } = mount(<Holder />, {
+      'GET /invitations': () => list,
+      [RESEND]: resent('yeni'),
+      'DELETE /invitations/i-ali': () => { if (fail) return down; list = others; return { revoked: true }; },
+    });
+    await resendAli();
+    await press('İptal et');
+    expect(await screen.findByText('Sunucu şu an yanıt vermiyor.')).toBeInTheDocument();
+    expect(screen.getByLabelText(LINK)).toHaveValue(linkOf('yeni'));
+    fail = false;
+    await press('İptal et');
+    await waitFor(() => expect(screen.queryByLabelText(LINK)).not.toBeInTheDocument());
+    expect(await screen.findByText(GONE)).toBeInTheDocument();
+    expect(writes()).toEqual([RESEND, 'DELETE /invitations/i-ali', 'DELETE /invitations/i-ali']);
+  });
+
+  it.each([
+    [409, true, true], [404, false, true], [403, false, true], [429, true, false],
+  ])('ikinci yeniden gönderme %i dönerse bağlantı kalır: %s, liste yenilenir: %s', async (status, stays, refreshed) => {
+    let answer: unknown = resent('yeni');
+    const { api } = mount(<Holder />, { [RESEND]: () => answer });
+    await resendAli();
+    await waitFor(() => expect(listCalls(api)).toBe(2));
+    answer = reply(status, { statusCode: status, message: `Neden ${status}` });
+    await userEvent.click(await resendButton());
+    expect(await screen.findByText(`Neden ${status}`)).toBeInTheDocument();
+    if (refreshed) await waitFor(() => expect(listCalls(api)).toBe(3));
+    else { await act(() => new Promise((r) => setTimeout(r, 50))); expect(listCalls(api)).toBe(2); }
+    if (stays) expect(screen.getByLabelText(LINK)).toHaveValue(linkOf('yeni'));
+    else expect(screen.queryByLabelText(LINK)).not.toBeInTheDocument();
+  });
+
+  it.each(['davet penceresinde', 'Kişiler sayfasında'])('%s kişi bilgisi arada boş kalmadan değişse de eski kişinin bağlantısı kalmaz', async (place) => {
+    const inDialog = place === 'davet penceresinde';
+    const { client } = mount(inDialog ? <Holder /> : <People />, { [RESEND]: resent('yeni') });
+    if (inDialog) await openWithKeyboard();
+    await userEvent.click(await resendButton());
+    await screen.findByLabelText(LINK);
+    act(() => { client.setQueryData(['me', 'tok'], (old: object) => ({ ...old, user: { ...user, id: 'u2' } })); });
+    await waitFor(() => expect(screen.queryByLabelText(LINK)).not.toBeInTheDocument());
+    if (inDialog) await openWithKeyboard();
+    expect(await resendButton()).toBeEnabled();
+    expect(screen.queryByLabelText(LINK)).not.toBeInTheDocument();
+  });
+});
+
+describe('bekleyen davet listesi güncel değilse', () => {
+  it.each([
+    ['yeniden gönderme', RESEND, 404], ['yeniden gönderme', RESEND, 409],
+    ['iptal', 'DELETE /invitations/i-ali', 404], ['iptal', 'DELETE /invitations/i-ali', 409],
+  ])('%s (%s) %i dönünce listeyi yeniler ve davetin kalktığını söyler', async (_name, route, status) => {
+    let list = [...others, ali];
+    const { api, writes } = mount(<Holder />, {
+      'GET /invitations': () => list,
+      [route]: () => { list = others; return reply(status, { statusCode: status, message: 'Davet bulunamadı.' }); },
+    });
+    await openWithKeyboard();
+    await userEvent.click(route === RESEND ? await resendButton() : await screen.findByRole('button', { name: 'İptal et' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(GONE);
+    expect(screen.queryByText('Bekleyen davet yok')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'İptal et' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(LINK)).not.toBeInTheDocument();
+    expect(listCalls(api)).toBe(2);
+    expect(writes()).toEqual([route]);
+  });
+
+  it('409 gelince ekranda zaten açık olan davet listesi de yenilenir', async () => {
+    function Open() {
+      const { data } = useInvitations();
+      return <p>açık liste: {data?.length ?? '-'}</p>;
+    }
+    let list: unknown[] = others;
+    await inviteBeside(<Open />, () => list, () => { list = [...others, ali]; });
+    expect(await screen.findByText(PENDING)).toBeInTheDocument();
+    expect(await screen.findByText('açık liste: 4')).toBeInTheDocument();
+  });
+
+  it.each(PANEL_LANGUAGES.filter((code) => code !== 'tr'))('%s dilinde davetin listede olmadığını anlatan metin çevrilidir', async (code) => {
+    await setLanguage(code, { remember: false });
+    expect(t(GONE)).not.toBe(GONE);
+  });
+});
+
+async function inviteBeside(beside: ReactElement, list: () => unknown, onConflict: () => void) {
+  const { api } = mount(<>{beside}<InviteDialog roles={[staff]} onClose={() => undefined} /></>, {
+    'GET /invitations': list, 'POST /invitations': () => { onConflict(); return conflict; },
+  });
+  await screen.findByText('açık liste: 3');
+  await waitFor(() => expect(api.find('GET', '/branches').length).toBeGreaterThan(0));
+  const field = screen.getByLabelText('E-posta');
+  await userEvent.type(field, 'ali@ornek.com');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Davet oluştur', hidden: true })).toBeEnabled());
+  await userEvent.type(field, '{Enter}');
+}
+
+describe('Kişiler sayfasındaki bekleyen davetler', () => {
+  it('liste yenilenemese de yeni bağlantı durur, başka kişi girince kalmaz', async () => {
+    function Person() {
+      const { adoptToken } = useSession();
+      return <button onClick={() => void adoptToken('tok2', ACCOUNT_ID)}>öbür kişi</button>;
+    }
+    const accounts = [{ ...ownerAccess().account, role: ownerAccess().role }];
+    let broken = false;
+    const { api } = mount(<><People /><Person /></>, {
+      'GET /me': ({ headers }: FakeRequest) => ({ user: headers.Authorization === 'Bearer tok2' ? { ...user, id: 'u2' } : user, accounts }),
+      'GET /invitations': () => (broken ? down : [...others, ali]),
+      [RESEND]: () => { broken = true; return resent('yeni'); },
+    });
+    await userEvent.click(await resendButton());
+    expect(await screen.findByLabelText(LINK)).toHaveValue(linkOf('yeni'));
+    await waitFor(() => expect(listCalls(api)).toBeGreaterThan(1));
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect(screen.getByLabelText(LINK)).toHaveValue(linkOf('yeni'));
+    expect(await resendButton()).toBeEnabled();
+    broken = false;
+    await press('öbür kişi');
+    await resendButton();
+    expect(screen.queryByLabelText(LINK)).not.toBeInTheDocument();
+  });
+
+  it('davet kalmayınca boş liste metni gösterir, tekrar deneme sunmaz', async () => {
+    let list = [ali];
+    mount(<People />, { 'GET /invitations': () => list, 'DELETE /invitations/i-ali': () => { list = []; return { revoked: true }; } });
+    await userEvent.click(await screen.findByRole('button', { name: 'İptal et' }));
+    expect(await screen.findByText('Bekleyen davet yok')).toBeInTheDocument();
+    expect(screen.queryByText(GONE)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tekrar dene' })).not.toBeInTheDocument();
   });
 });
