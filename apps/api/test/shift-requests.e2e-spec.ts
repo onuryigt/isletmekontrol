@@ -53,8 +53,9 @@ describe('vardiya talepleri', () => {
     return { token: acc.body.accessToken, membershipId: acc.body.membershipId };
   }
 
+  /** Hazırlık vardiyası. Günler bugüne göre kaydığı için bazı haftalar 45 saati aşar; o uyarı burada denenmez. */
   async function shift(person: Person, s: { startsAt: string; endsAt: string }, branchId = A.branchId) {
-    const res = await api(A).post('/shifts').send({ branchId, membershipId: person.membershipId, ...s }).expect(201);
+    const res = await api(A).post('/shifts').send({ branchId, membershipId: person.membershipId, ...s, allowWarnings: true }).expect(201);
     return res.body.id as string;
   }
 
