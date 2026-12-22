@@ -480,7 +480,7 @@ export async function printLocally(
   view: ViewLike,
   staffName: string,
   payment: { methodId: string; amount: number; tendered?: number | null; closes: boolean } | null,
-  o: TillOptions & { kitStore?: Store; beforeKitchen?: (marks: string[], lines: LocalLine[]) => Promise<void> } = {},
+  o: TillOptions & { kitStore?: Store; beforePayment?: () => Promise<void>; beforeKitchen?: (marks: string[], lines: LocalLine[]) => Promise<void> } = {},
 ): Promise<LocalPrintOutcome> {
   const store = (o.kitStore ?? o.store ?? localStorage) as Store;
   const kit = loadKit(store);
@@ -497,6 +497,7 @@ export async function printLocally(
     jobs.push(...receiptJobs(kit, opId, view, toLocalLines(view.lines), [{ name: m?.name ?? 'Ödeme', amount: payment.amount, tendered: payment.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: m?.openDrawer ?? false }], staffName, payment.closes, now));
   }
   if (!jobs.length) return none;
+  if (payment) await o.beforePayment?.();
   if (!payment && o.beforeKitchen) {
     // Basım niyeti diske yazılmadan fiziksel yazıcıya tek satır gönderme.
     const planned = printedMarks(jobs, Object.fromEntries(jobs.map(j => [j.id, { ok: true }])));

@@ -14,6 +14,7 @@ import { readCachedPackage } from '../../../lib/posTerminal';
 import { createPosApi, newOpId, POS_VERSION, type PosApi, validPrintRevision } from '../posApi';
 import { Connectivity, type ConnectivityOptions, type ConnSnapshot } from './connectivity';
 import { createPosDb, type PosDb } from './idb';
+import { PrintReviews } from './printReview';
 import { clearPins } from './offlinePin';
 import { type NewOutboxEntry, Outbox, OUTBOX_LIMIT, OUTBOX_WARN, type OutboxEntry, OutboxFullError } from './outbox';
 import { ticketLabel } from './labels';
@@ -207,6 +208,7 @@ export function deviceLock(locks: LockManager | undefined = typeof navigator !==
 
 export class OfflineRuntime {
   readonly db: PosDb;
+  readonly printReviews: PrintReviews;
   readonly outbox: Outbox;
   readonly snapshots: Snapshots;
   readonly log: SyncLog;
@@ -253,6 +255,7 @@ export class OfflineRuntime {
   private revokes = new Map<string, string>();
   private lastState: ConnSnapshot['state'];
   private started = false;
+  get running() { return this.started; }
   terminalId = '';
   staff: { membershipId: string; name: string } | null = null;
   policy: OfflinePolicy = DEFAULT_OFFLINE_POLICY;
@@ -269,6 +272,7 @@ export class OfflineRuntime {
   constructor(private readonly o: RuntimeOptions) {
     const raw = o.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
     this.db = createPosDb(o.idbFactory);
+    this.printReviews = new PrintReviews(this.db, id => this.engine.ticketAlias(id));
     this.outbox = new Outbox(this.db);
     this.snapshots = new Snapshots(this.db);
     this.log = new SyncLog(this.db);
@@ -334,6 +338,11 @@ export class OfflineRuntime {
       enqueueRelayed: async (e) => {
         try {
           await this.engine.enqueue(e);
+          if (e.hubExcess && e.cmd?.type === 'PAY') {
+            const text = `${this.ticketName(e.ticketId)} · ${fmtMoney(e.hubExcess)} fazla tahsilat. ${e.origin?.terminalName ?? 'Diğer kasa'} üzerinden ${fmtMoney(e.cmd.amount ?? 0)} alındı. İki kasayı kontrol edin. Tekrar para almayın.`;
+            void this.log.add('conflict', `${text} · Adisyon ${e.ticketId} · İşlem ${e.opId}`);
+            this.ui({ type: 'toast', severity: 'warning', text });
+          }
         } catch (err) {
           throw this.fullError(err);
         }
@@ -1066,6 +1075,7 @@ export class OfflineRuntime {
   /** A new tap on an unresolved ticket only checks the old operation. Never turn
    * that same gesture into a second PAY, even if the old response has just arrived. */
   async verifyBeforePayment(ticketId: string) {
+    await this.printReviews.verify(this.terminalId, ticketId);
     const blocked = () => new ApiError(409, 'Önceki ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin. Bağlantıyı ve ödeme geçmişini kontrol edin.', 'POS_PAY_UNKNOWN');
     const unresolved = async () => {
       try { return (await this.listLost()).some(op => op.ticketId === ticketId); }

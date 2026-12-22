@@ -86,6 +86,8 @@ export interface OutboxEntry {
    * ile `origin` (asıl cihaz, imza) taşıyarak gönderir.
    */
   relayed?: true;
+  /** Kayıtlı nakdin adisyonu aşan bölümü. İmzalı komut eşitleme için aynen korunur. */
+  hubExcess?: number;
   origin?: OutboxOrigin;
   /** İkinci kasada: ana kasaya iletim işareti (`relayed` olunca kendi eşitleyicisi göndermez). */
   relay?: OutboxRelay;
