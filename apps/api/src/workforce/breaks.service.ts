@@ -216,8 +216,11 @@ export class BreaksService {
   // Yönetici
   // ---------------------------------------------------------------------------
 
-  /** Molalar ve kişi başına özet. Varsayılan: son 24 saat. */
-  async list(access: Access, q: BreakQueryDto) {
+  /**
+   * Molalar ve kişi başına özet. Varsayılan: son 24 saat. `opts.branchIds`
+   * verilirse yalnız bu şubeler sayılır (yetki süzgecine ek olarak).
+   */
+  async list(access: Access, q: BreakQueryDto, opts: { branchIds?: string[] } = {}) {
     const now = new Date();
     const range = parseRange(q.from, q.to, { from: new Date(now.getTime() - DAY), to: new Date(now.getTime() + 60_000) }, MAX_RANGE_DAYS);
     return this.db.run(access, async (tx) => {
@@ -227,6 +230,7 @@ export class BreaksService {
         AND: [
           vis.kind === 'own' ? { membershipId: access.membershipId } : branchFilter(vis)!,
           q.branchId ? { branchId: q.branchId } : {},
+          opts.branchIds ? { branchId: { in: opts.branchIds } } : {},
         ],
       };
       const rows = await tx.attendanceBreak.findMany({

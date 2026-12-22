@@ -61,8 +61,12 @@ export interface NetworkCtx {
   scope: SalesScope;
   q: DepthQueryDto;
   model: BusinessModel;
-  /** Rapor aralığı (en fazla `maxDays` gün). */
-  range(maxDays?: number): DayRange;
+  /** Rapor aralığı (en fazla `maxDays` gün). Para birimini de denetler; `money: false` denetlemez. */
+  range(maxDays?: number, money?: boolean): Promise<DayRange>;
+  /** Önceki dönem raporla aynı para biriminde mi (değilse yan yana konmaz). */
+  comparable(previous: DayRange): Promise<boolean>;
+  /** Yazılardaki tutar birimi; `range` beklendikten sonra okunur. */
+  readonly unit: string;
   /** u-rapor-satis: hesabın eşikleri (olağandışı ikram varsayılanı, personel-saat alt eşiği). */
   thresholds?: SalesThresholds;
 }
@@ -152,10 +156,11 @@ export async function buildNetwork(slug: NetworkReport, ctx: NetworkCtx): Promis
 // ---------------------------------------------------------------------------
 
 async function staffHours(ctx: NetworkCtx): Promise<NetworkResult> {
-  const range = ctx.range(93);
   // Çalışma saatleri ayrı izne bağlıdır: yalnız o iznin kapsadığı şubeler sayılır.
   const branches = ctx.scope.branches.filter((b) => ctx.access.coversBranch('REPORT_VIEW', { id: b.id, businessId: b.businessId }));
   if (!branches.length) throw new ForbiddenException('Çalışma saatlerini görme yetkiniz yok.');
+  const range = await ctx.range(93);
+  const { unit } = ctx;
   const branchIds = branches.map((b) => b.id);
   const tz = branches[0].timezone;
   const start = dayStartIn(new Date(`${range.fromDay}T00:00:00.000Z`), tz);
@@ -241,7 +246,7 @@ async function staffHours(ctx: NetworkCtx): Promise<NetworkResult> {
   if (floor !== null) {
     for (const r of rows) {
       const low = r.perHour !== null && num(r.hours) > 0 && num(r.perHour) < floor;
-      r.alert = low ? `Saat başı ${tl(num(r.perHour))} TL < eşik ${tl(floor)} TL` : null;
+      r.alert = low ? `Saat başı ${tl(num(r.perHour))} ${unit} < eşik ${tl(floor)} ${unit}` : null;
       if (low) below += 1;
     }
     columns = [...columns, c('alert', 'Eşik uyarısı')];
@@ -258,12 +263,12 @@ async function staffHours(ctx: NetworkCtx): Promise<NetworkResult> {
       { key: 'net', label: 'Net ciro', value: totalNet, kind: 'money' },
       { key: 'perHour', label: 'Saat başı ciro', value: perHour(totalNet, totalMinutes), kind: 'money', hint: 'Bütün ciro / bütün çalışılan saat' },
       { key: 'receipts', label: 'Fiş', value: totalReceipts, kind: 'number' },
-      ...(floor !== null ? [{ key: 'below', label: 'Eşik altında', value: below, kind: 'number' as const, hint: `Saat başı ${tl(floor)} TL altı` }] : []),
+      ...(floor !== null ? [{ key: 'below', label: 'Eşik altında', value: below, kind: 'number' as const, hint: `Saat başı ${tl(floor)} ${unit} altı` }] : []),
     ],
     chart: rows.length > 1 ? { labels: rows.slice(0, 15).map((r) => String(byGroup === 'branch' ? r.branch : r.staff)), series: [{ name: 'Saat başı ciro', values: rows.slice(0, 15).map((r) => num(r.perHour)) }], kind: 'money' } : undefined,
     notes: [
       'Çalışılan saat, kapanmış giriş-çıkış kayıtlarından molalar düşülerek hesaplanır; giriş saati döneme düşen kayıtlar sayılır.',
-      'Kişi kırılımında ciro, fişi kapatan personele yazılır. Personeli bilinmeyen fişler kişiye yazılmaz' + (unattributed ? ` (bu dönemde ${tl(unattributed)} TL)` : '') + '; şube kırılımında şubenin bütün cirosu sayılır.',
+      'Kişi kırılımında ciro, fişi kapatan personele yazılır. Personeli bilinmeyen fişler kişiye yazılmaz' + (unattributed ? ` (bu dönemde ${tl(unattributed)} ${unit})` : '') + '; şube kırılımında şubenin bütün cirosu sayılır.',
       'Satış yapmayan (ör. mutfak) personelin saatleri kişi kırılımında görünür, şube kırılımında saat başı ciroyu düşürür; bu bilinçli bir seçimdir: şubenin toplam işgücü verimini gösterir.',
     ],
   };
@@ -274,7 +279,8 @@ async function staffHours(ctx: NetworkCtx): Promise<NetworkResult> {
 // ---------------------------------------------------------------------------
 
 async function unusualTreats(ctx: NetworkCtx): Promise<NetworkResult> {
-  const range = ctx.range(366);
+  const range = await ctx.range(366);
+  const { unit } = ctx;
   const { factor, minTreat } = treatLimits(ctx.q, ctx.thresholds);
   const raw = await ctx.tx.$queryRaw<Row[]>(sql`
     SELECT to_char(s.business_date, 'YYYY-MM-DD') AS day, s.branch_id::text AS br, ${STAFF_REF} AS ref, ${STAFF_NAME} AS staff,
@@ -301,7 +307,7 @@ async function unusualTreats(ctx: NetworkCtx): Promise<NetworkResult> {
     const byRatio = avgRatio > 0 && ratioTimes >= factor;
     if (!byAmount && !byRatio) continue;
     const reasons: string[] = [];
-    if (byAmount) reasons.push(`İkram ${tl(treat)} TL; personel-gün ortalaması ${tl(avgTreat)} TL (${times.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} kat)`);
+    if (byAmount) reasons.push(`İkram ${tl(treat)} ${unit}; personel-gün ortalaması ${tl(avgTreat)} ${unit} (${times.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} kat)`);
     if (byRatio) reasons.push(`İkram oranı %${(ratio * 100).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}; ortalama %${(avgRatio * 100).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}`);
     rows.push({
       day: r.day,
@@ -328,10 +334,10 @@ async function unusualTreats(ctx: NetworkCtx): Promise<NetworkResult> {
       { key: 'flaggedTreat', label: 'İşaretli ikram', value: flaggedTreat, kind: 'money' },
       { key: 'avgTreat', label: 'Personel-gün ortalaması', value: Math.round(avgTreat), kind: 'money' },
       { key: 'avgRatio', label: 'Ortalama ikram oranı', value: Math.round(avgRatio * 1000) / 10, kind: 'percent' },
-      { key: 'factor', label: 'Eşik', value: `${factor.toLocaleString('tr-TR')} kat · en az ${tl(minTreat)} TL`, kind: 'text' },
+      { key: 'factor', label: 'Eşik', value: `${factor.toLocaleString('tr-TR')} kat · en az ${tl(minTreat)} ${unit}`, kind: 'text' },
     ],
     notes: [
-      `Bir personelin bir iş günündeki ikramı, dönemdeki bütün personel-günlerin ortalamasının ${factor.toLocaleString('tr-TR')} katını aşarsa ya da ikram oranı ortalama oranın ${factor.toLocaleString('tr-TR')} katını aşarsa işaretlenir. ${tl(minTreat)} TL altındaki ikram işaretlenmez.`,
+      `Bir personelin bir iş günündeki ikramı, dönemdeki bütün personel-günlerin ortalamasının ${factor.toLocaleString('tr-TR')} katını aşarsa ya da ikram oranı ortalama oranın ${factor.toLocaleString('tr-TR')} katını aşarsa işaretlenir. ${tl(minTreat)} ${unit} altındaki ikram işaretlenmez.`,
       'İkram liste fiyatıyla değerlenir. Satıra tıklayınca o günün ikram kalemleri açılır.',
       ...(staffDays < 5 ? ['Dönemde 5\'ten az personel-gün var; ortalama güvenilir olmayabilir, aralığı genişletin.'] : []),
     ],
@@ -345,8 +351,9 @@ async function unusualTreats(ctx: NetworkCtx): Promise<NetworkResult> {
 const MATRIX_ROWS = 2000;
 
 async function branchSellCounts(ctx: NetworkCtx): Promise<NetworkResult> {
-  const range = ctx.range(366);
   const measure = ctx.q.measure === 'revenue' ? 'revenue' : 'quantity';
+  // Adet görünümü para toplamaz: para birimi denetlenmez.
+  const range = await ctx.range(366, measure === 'revenue');
   const parts: Sql[] = [ids(ctx.scope), days(range), DONE];
   if (ctx.q.category) parts.push(sql`COALESCE(i.category, 'Kategorisiz') = ${ctx.q.category}`);
   if (ctx.q.q?.trim()) parts.push(sql`(i.name ILIKE ${like(ctx.q.q)} OR i.product_code ILIKE ${like(ctx.q.q)})`);
@@ -358,7 +365,8 @@ async function branchSellCounts(ctx: NetworkCtx): Promise<NetworkResult> {
   const span = Math.round((Date.parse(range.toDay) - Date.parse(range.fromDay)) / DAY_MS) + 1;
   const prev: DayRange = { fromDay: shiftDay(range.fromDay, -span), toDay: shiftDay(range.fromDay, -1) };
   const prevParts: Sql[] = [ids(ctx.scope), days(prev), DONE, ...parts.slice(3)];
-  const prevRaw = await ctx.tx.$queryRaw<Row[]>(sql`
+  const compared = measure === 'quantity' || (await ctx.comparable(prev));
+  const prevRaw = !compared ? [] : await ctx.tx.$queryRaw<Row[]>(sql`
     SELECT s.branch_id::text AS br, COALESCE(SUM(${SIGNED_QTY}), 0)::float8 AS quantity, COALESCE(SUM(${SIGNED_ITEM}), 0)::float8 AS revenue
     ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${Prisma.join(prevParts, ' AND ')} GROUP BY 1`);
   const active = new Set(raw.map((r) => String(r.br)));
@@ -392,7 +400,7 @@ async function branchSellCounts(ctx: NetworkCtx): Promise<NetworkResult> {
       { key: 'total', label: measure === 'revenue' ? 'Ciro' : 'Toplam adet', value: num(totals.total), kind },
     ],
     chart: branches.length > 1 ? { labels: branches.map((b) => b.name), series: [{ name: measure === 'revenue' ? 'Ciro' : 'Adet', values: branches.map((b) => num(totals[`b_${b.id}`])) }], kind } : undefined,
-    sections: [branchChange(branches, totals, prevRaw, measure, prev)],
+    sections: compared ? [branchChange(branches, totals, prevRaw, measure, prev)] : [],
     notes: [
       'İadeler adetten düşülür; ikram adetlere katılır (cirosu 0). Adisyondan silinen kalemler satış değildir, sayılmaz.',
       ...(all.length > MATRIX_ROWS ? [`İlk ${MATRIX_ROWS} ürün gösteriliyor; toplamlar bütün ürünleri kapsar. Hepsi için Excel'i kullanın.`] : []),
@@ -540,7 +548,7 @@ async function staffDemographics(ctx: NetworkCtx): Promise<NetworkResult> {
 // ---------------------------------------------------------------------------
 
 async function royalty(ctx: NetworkCtx): Promise<NetworkResult> {
-  const range = ctx.range(366);
+  const range = await ctx.range(366);
   const [figures, rates] = await Promise.all([
     ctx.tx.$queryRaw<Row[]>(sql`
       SELECT s.branch_id::text AS br, to_char(s.business_date, 'YYYY-MM-DD') AS d,

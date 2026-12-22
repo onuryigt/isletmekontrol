@@ -76,4 +76,11 @@ describe('şüpheli işlem bildirimi metni', () => {
     expect(m.title).toBe('Kadıköy: 4 şüpheli işlem');
     expect(m.body).toBe('2 iptal, 1 iade, 1 yüksek indirim · toplam 210 TL');
   });
+
+  it('tutarı satışın para birimiyle yazar; iki birimde toplam yazmaz', () => {
+    const e = (kind: 'CANCELLED' | 'RETURN', currency: string) => ({ kind, receipt: '1', total: 10_000, discountTotal: 0, staffName: null, currency });
+    expect(alertMessage('Kadıköy', [e('RETURN', 'EUR')]).body).toBe('Fiş 1 · 100 EUR');
+    expect(alertMessage('Kadıköy', [e('RETURN', 'EUR'), e('RETURN', 'EUR')]).body).toBe('2 iade · toplam 200 EUR');
+    expect(alertMessage('Kadıköy', [e('RETURN', 'EUR'), e('CANCELLED', 'TRY')]).body).toBe('1 iptal, 1 iade');
+  });
 });

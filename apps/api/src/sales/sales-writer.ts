@@ -254,8 +254,10 @@ export async function upsert(tx: Tx, t: WriteTarget, sales: NormalizedSale[]): P
       const p = prev.get(id);
       // Tamamlanmış olarak alınmış fiş iptale döndü: "kapandıktan sonra iptal".
       const closedThenCancelled = sale.status === 'CANCELLED' && p?.status === 'COMPLETED';
+      // Para birimi ilk kayıtta yazılır: ayar sonradan değişse de tutarlar o birimdedir, yeniden gönderim değiştirmez.
+      const { currency: _currency, ...fields } = saleData(t, sale);
       const data = {
-        ...saleData(t, sale),
+        ...fields,
         cancelledAfterClose: sale.status === 'CANCELLED' ? closedThenCancelled || !!p?.cancelledAfterClose : false,
       };
       // İptal anı ilk iptal edildiği andır; tekrar gönderimde değişmez.

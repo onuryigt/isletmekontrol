@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { addDays, localClock, zonedInstant } from '../../common/clock';
 import type { Tx } from '../../db/prisma.service';
 import { businessToday, dayEnd, dayStart, FinBranch } from '../../finance/finance-common';
+import { currencyCode, resolve } from '../../sales/currency';
 import { receiptIssues } from '../../pos-hub/reconcile';
 import { PLATFORMS } from '../delivery/delivery.dto';
 import { LABELS } from '../delivery/workflow';
@@ -102,7 +103,7 @@ export function groupBy<T, K>(rows: T[], keyOf: (row: T) => K) {
  */
 export async function sales(tx: Tx, p: Period) {
   const heads = await tx.sale.findMany({ where: { branchId: p.site.id, status: 'COMPLETED', soldAt: { gte: p.from, lt: p.to } },
-    select: { id: true, externalId: true, type: true, receiptNo: true, soldAt: true, openedAt: true, closedAt: true, staffName: true, staffMembershipId: true,
+    select: { id: true, externalId: true, currency: true, type: true, receiptNo: true, soldAt: true, openedAt: true, closedAt: true, staffName: true, staffMembershipId: true,
       channel: true, orderType: true, source: { select: { kind: true, reconcileTolerance: true } }, status: true,
       total: true, nonRevenueTotal: true, serviceCharge: true, tableName: true, guestCount: true, discountTotal: true, treatTotal: true } });
   if (!heads.length) return [];
@@ -122,6 +123,15 @@ export async function sales(tx: Tx, p: Period) {
   return heads.map(s => ({ ...s, items: (items.get(s.id) ?? []) as SaleLine[], payments: (payments.get(s.id) ?? []) as SaleTender[] }));
 }
 type Sale = Awaited<ReturnType<typeof sales>>[number];
+
+/**
+ * Satışın birimi saklanan koddan, açık adisyonunki işletmenin bugünkü ayarından
+ * okunur: adisyon satışa dönüşünce o ayarla yazılır.
+ */
+export async function drawerCurrency(tx: Tx, businessId: string, rows: Pick<Sale, 'currency'>[]) {
+  const { currency } = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { currency: true } });
+  return { ...resolve(rows.map(r => r.currency), [currency]), openCurrency: currencyCode(currency) };
+}
 export const net = (s: Pick<Sale, 'type' | 'total' | 'nonRevenueTotal'>) => (s.type === 'RETURN' ? -1 : 1) * (s.total - s.nonRevenueTotal);
 
 // Kasa mutabakatında ciro dışı kalem için alınan para da fişin parçasıdır.
@@ -299,6 +309,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     .map(s => ({ name: s.tableName!, total: +s.closedAt! - +s.openedAt! })))
     .map(r => ({ name: r.name, minutes: Math.round(r.total / r.quantity / 60000) }));
   const stats = {
+    ...await drawerCurrency(tx, site.businessId, rows),
     staffDetail, duplicateStaffNames, coverHours, seating, tableMinutes: control.tableMinutes,
     day: p.day, from, to, timezone: site.tz, cards, kg, open: open.map(({ memberId: _member, ...ticket }) => ticket), revenue, receiptTotal: receiptTotal(rows), receipts: completed.length,
     average: mean(completed.map(r => ({ total: net(r), treat: !!r.treatTotal, account: r.payments.some(t => t.method === 'ACCOUNT') })), policy),
@@ -366,13 +377,19 @@ export async function pulse(tx: Tx, p: Period, now: Date) {
   const warning = await warnings(tx, p, now);
   const syncs = await tx.stockSaleSync.findMany({ where: { branchId, businessDate: new Date(day), status: { not: 'REVERSED' } }, select: { lines: true } });
   const missing = sum(syncs, r => Array.isArray(r.lines) ? r.lines.filter(l => (l as { status?: string } | null)?.status === 'NO_RECIPE').length : 0);
+  const units = await drawerCurrency(tx, site.businessId, rows);
+  const mixed = units.currencies.length > 1;
   const channels = group([...['Satış ekranı','Kasa','Pazar yeri'].map(name => ({ name, total: 0, quantity: 0 })),
     ...rows.map(s => ({ name: PLATFORMS.some(k => k === s.channel || LABELS[k] === s.channel) || (s.source.kind !== 'POS' && s.orderType === 'DELIVERY') ? 'Pazar yeri' :
-      s.source.kind === 'POS' ? 'Satış ekranı' : 'Kasa', total: net(s) }))]);
+      s.source.kind === 'POS' ? 'Satış ekranı' : 'Kasa', total: net(s) }))])
+    // Farklı birimler toplanmaz; adet kalır, tutar birim başına ayrıca verilir.
+    .map(c => mixed ? { ...c, total: null, percent: null } : c);
+  const currencyTotals = mixed ? units.currencies.map(currency => ({ currency,
+    total: money(sum(rows.filter(s => currencyCode(s.currency) === currency), net)) })) : [];
   const closing = await tx.cashClosing.findFirst({ where: { branchId, businessDate: new Date(day) }, select: { status: true } });
   const z = await tx.posDayClose.findMany({ where: { branchId, businessDate: new Date(day) }, select: { zNo: true, total: true } });
   const issues = await mismatches(tx, branchId, rows);
-  return { branchId, name: site.name, timezone: site.tz, day, open, ...pulseCounts(open, syncs), ...warning, drawer: warning.drawer && { noSaleLimit: warning.drawer.noSaleLimit, treatPoints: warning.drawer.treatPoints,
+  return { ...units, currencyTotals, branchId, name: site.name, timezone: site.tz, day, open, ...pulseCounts(open, syncs), ...warning, drawer: warning.drawer && { noSaleLimit: warning.drawer.noSaleLimit, treatPoints: warning.drawer.treatPoints,
       deviation: warning.drawer.deviation, resetStock: warning.drawer.resetStock }, total: sum(open, t => t.total), unpaid: sum(open, t => t.unpaid),
     channels, missing, z, closing: closing?.status, issues };
 }

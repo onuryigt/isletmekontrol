@@ -26,6 +26,7 @@ import { checks, mismatches, offlineChecks, period, pulse, report, sales } from 
 import { reportLists, selectCategories } from './report-lists';
 import { checkEnd, conflict, declaration, expected, reason, sum } from './rules';
 import { json, saveClosing } from './finance';
+import { currencyCode, moneyUnit } from '../../sales/currency';
 
 /** Köprünün baskı onayı süresine göre bir rapor fişinin en çok satırı. */
 const REPORT_MAX_LINES = 600;
@@ -108,7 +109,7 @@ export class DrawerService {
         select: { id: true, categoryId: true, description: true, amount: true, createdByName: true, createdAt: true, source: true }, orderBy: { createdAt: 'desc' } });
       const categories = await tx.expenseCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: { sortOrder: 'asc' } });
       const terminals = await tx.posTerminal.findMany({ where: { branchId, revokedAt: null }, select: { id: true, name: true } });
-      return { id: drawer.id, session, day: p.day, timezone: site.tz, from: p.from, to: p.to, closed: !!closed,
+      return { id: drawer.id, session, currency: currencyCode(ctx.currency), day: p.day, timezone: site.tz, from: p.from, to: p.to, closed: !!closed,
         fiscalZ: (closed?.snapshot as { fiscalZ?: unknown } | null)?.fiscalZ,
         unmatched: numbers.map(t => ({ ...t, reason: reasons.get(t.id) })), suggested: previous?.carryOver ?? null,
         canReport, canOpenDrawer: permission(ctx, 'POS_CASH_DRAWER'), canApprove: permission(ctx, 'POS_APPROVE'),
@@ -210,6 +211,9 @@ export class DrawerService {
   }
 
   private reportData(ctx: StaffCtx, stats: Stats, title: string, extra: { label: string; value: string }[] = []): ReportReceiptData {
+    // Kapanış satırları lira yazılır; kasa başka birimde çalışıyorsa kodu yazılır.
+    const unit = moneyUnit(stats.currency ?? stats.openCurrency);
+    const text = (value: string) => unit === 'TL' ? value : value.replace(/ TL$/, ' ' + unit);
     return {
       title, branchName: ctx.branchName, businessName: ctx.businessName, from: stats.from.toISOString(), to: stats.to.toISOString(),
       printedAt: new Date().toISOString(), timezone: ctx.timezone, currency: ctx.currency, categories: stats.categories, payments: stats.methods,
@@ -217,7 +221,7 @@ export class DrawerService {
         { label: 'Net fiş toplamı', value: tl(stats.receiptTotal) },
         { label: 'Açık adisyon', value: String(stats.open.length) },
         { label: 'Tartılı ürün (kg)', value: String(stats.kg) },
-        { label: 'Ödenmez', value: tl(sum(stats.payments, t => t.kind === 'UNPAID' ? t.amount : 0)) }, ...extra],
+        { label: 'Ödenmez', value: tl(sum(stats.payments, t => t.kind === 'UNPAID' ? t.amount : 0)) }, ...extra].map(l => ({ ...l, value: text(l.value) })),
     };
   }
 

@@ -40,6 +40,9 @@ export const MCP_WRITE_INSTRUCTIONS =
   'Hiçbir şeyi silemez, onaylayamaz ya da kesinleştiremezsin. Yazmadan önce kişiye ne yazacağını özetle ve onayını al; kimlikleri kayit_ara ile bul, tahmin etme. ' +
   'Yanıtları Türkçe ver; veride olmayanı uydurma ve kişiler hakkında tahminde bulunma.';
 
+/** Rapor araçlarının isteğe bağlı dönem metni; asistandaki yazılı soruyla aynı biçimde okunur. */
+const PERIOD_HINT = 'Dönem (isteğe bağlı): bugün, dün, bu hafta, geçen hafta, bu ay, geçen ay, son 7 gün, bu yıl ya da ay adı (ör. mart 2026). Verilmezse aracın varsayılan dönemi kullanılır.';
+
 /** Bağlantı başına yazma araçları sınırı (dakikada). */
 export function mcpWritePerMinute(env: NodeJS.ProcessEnv = process.env): number {
   const n = Number(env.AI_MCP_WRITE_PER_MINUTE);
@@ -122,7 +125,8 @@ export class McpController {
     if (!settings.connectionsEnabled) return this.deny(res, 403, 'AI_FEATURE_OFF', 'Dış asistan bağlantıları yapay zekâ ayarlarında kapalı.');
 
     const info = await this.connections.infoOf(conn.account_id, conn.connection_id);
-    const available = this.tools.available(access, info.categories);
+    // Kişi bazında rapor yalnız panelde yanıtlanır; adlar dış modele gitmez.
+    const available = this.tools.available(access, info.categories).filter((t) => !t.personal);
     const writeTools = info.writeEnabled ? this.writes.toolsFor(access) : [];
     const ctx: McpContext = {
       serverVersion: process.env.APP_RELEASE || '1.0.0',
@@ -135,7 +139,9 @@ export class McpController {
           // k5-kapanis (78): tek kayıt araçları arama metni ister.
           ...(t.input
             ? { inputSchema: { type: 'object', properties: { q: { type: 'string', minLength: 1, maxLength: 80, description: t.input.description } }, required: ['q'], additionalProperties: false } }
-            : {}),
+            : t.period
+              ? { inputSchema: { type: 'object', properties: { period: { type: 'string', maxLength: 60, description: PERIOD_HINT } }, additionalProperties: false } }
+              : {}),
         })),
         ...writeTools.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, readOnly: t.kind === null })),
       ],
@@ -150,7 +156,11 @@ export class McpController {
           }
         }
         try {
-          const r = await this.tools.run(name, access, this.connections.now(), { q: typeof args.q === 'string' ? args.q : undefined });
+          const r = await this.tools.run(name, access, this.connections.now(), {
+            q: typeof args.q === 'string' ? args.q : undefined,
+            period: typeof args.period === 'string' && args.period.trim() ? args.period.slice(0, 60) : undefined,
+            categories: info.categories,
+          });
           return {
             text: toolText(r),
             structured: { tool: r.tool, text: r.text, table: r.table ?? null, sources: r.sources, data: r.data ?? null },

@@ -119,6 +119,78 @@ export function businessClock(instant: Date, timeZone: string, h: OpenHours): { 
   return { day: local.day, minute: local.minute, open: local.minute >= span.open && local.minute < span.close };
 }
 
+/**
+ * Güne göre açılış ve kapanış dakikası (kapanış 1440'ı geçebilir); şube o gün
+ * kapalıysa null. Haftanın günleri farklı olabilir.
+ */
+export type OpenSpanOn = (day: string) => { open: number; close: number } | null;
+
+/** Her gün aynı çalışma saatleri. */
+export const everyDay = (h: OpenHours): OpenSpanOn => () => openSpan(h);
+
+/** Şube şu an açık mı (gece yarısını geçen dünün saatleri dahil). */
+export function openAt(now: Date, timeZone: string, spanOn: OpenSpanOn): boolean {
+  const today = localClock(now, timeZone).day;
+  return [today, addDays(today, -1)].some((day) => {
+    const span = spanOn(day);
+    return !!span && zonedInstant(day, span.open, timeZone) <= now && now < zonedInstant(day, span.close, timeZone);
+  });
+}
+
+/**
+ * Sessizliğin ölçüldüğü an: şube kapalıyken satış gelmemesi olağandır, bu
+ * yüzden kapalı saatte ve açılıştan sonraki ilk `graceMinutes` dakikada son
+ * kapanış anı, diğer zamanda (ya da çalışma saati girilmemişse) şimdi.
+ * Haftanın bütün günleri kapalıysa null.
+ */
+export function silenceReference(now: Date, timeZone: string, spanOn: OpenSpanOn | null, graceMinutes: number): Date | null {
+  if (!spanOn) return now;
+  const today = localClock(now, timeZone).day;
+  let lastClose: Date | null = null;
+  // Haftada tek gün açık şubenin son kapanışı bir hafta önceki aynı gündür.
+  for (let back = 0; back <= 7 && (back < 2 || !lastClose); back++) {
+    const day = addDays(today, -back);
+    const span = spanOn(day);
+    if (!span) continue;
+    const open = zonedInstant(day, span.open, timeZone);
+    if (open > now) continue;
+    const close = zonedInstant(day, span.close, timeZone);
+    if (now < close) {
+      if (now.getTime() - open.getTime() >= graceMinutes * 60_000) return now;
+    } else if (!lastClose || close > lastClose) lastClose = close;
+  }
+  return lastClose;
+}
+
+/**
+ * Satışın kayıtlı iş gününün takvim gününden kayması (dakika): şubenin kesim
+ * saati; yoksa gece yarısını geçen kapanış; o da yoksa 0. Satışa iş gününü
+ * yazan veritabanı kuralıyla (sale_set_business_date) aynıdır.
+ */
+export function recordedDayShift(cutoffHour: number | null | undefined, hours?: OpenHours | null): number {
+  return cutoffHour != null ? cutoffHour * 60 : hours ? businessDayShift(hours) : 0;
+}
+
+/** Bir anın kayıtlı iş günü ve o günün takvim başından itibaren dakikası (gece yarısından sonra 1440'ı geçer). */
+export function recordedClock(instant: Date, timeZone: string, shift: number): { day: string; minute: number } {
+  const local = localClock(instant, timeZone);
+  return local.minute < shift ? { day: addDays(local.day, -1), minute: local.minute + MINUTES_PER_DAY } : local;
+}
+
+/** Şube günün 24 saati açık mı (açılış ve kapanış anı yoktur). */
+export const roundTheClock = (h: OpenHours) => h.openHour === 0 && h.closeHour === 24;
+
+/**
+ * `shift` dakikasında başlayan iş gününün içindeki açık aralıklar. Kesim saati
+ * çalışma saatlerinin ortasına düşerse gün iki parça olabilir.
+ */
+export function openSpans(h: OpenHours, shift: number): { open: number; close: number }[] {
+  const { open, close } = openSpan(h);
+  return [-MINUTES_PER_DAY, 0, MINUTES_PER_DAY]
+    .map((k) => ({ open: Math.max(open + k, shift), close: Math.min(close + k, shift + MINUTES_PER_DAY) }))
+    .filter((s) => s.open < s.close);
+}
+
 /** Çalışma saatlerinin dışındaki aralık (kapanıştan açılışa), dakika olarak. 24 saat açıksa null. */
 export function closedWindow(h: OpenHours): { start: number; end: number } | null {
   const start = (h.closeHour * 60) % MINUTES_PER_DAY;

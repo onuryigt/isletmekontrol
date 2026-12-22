@@ -2,7 +2,7 @@ import { Access } from '../access/access';
 import { dailyPriorities } from './business-brief';
 import { revenueAnswer } from './business-day';
 import { matchTool, suggestedQuestions, TOOL_CATALOG } from './catalog';
-import { analysisTool, conversationScope, savedScope } from './conversation-scope';
+import { analysisTool, answeredScope, conversationScope, savedScope } from './conversation-scope';
 import { AiToolsService } from './tools';
 
 const access = new Access({
@@ -32,16 +32,17 @@ describe('İşletme asistanı', () => {
   ])('%s', (q, key) => expect(matchTool(q as string)).toBe(key));
 
   it.each([
-    'Mart ayında ciro ne kadar?', '15 Mart şube cirosu', 'Ekim şube ciroları', 'Ocak ayında en çok satan ürünler', 'Aralıkta ciro ne kadardı?',
-    'Geçen sene ciro ne kadardı?', 'Bu sene ciro ne kadar?', 'Geçen ay ciro ne kadar?', 'Pazartesi ciro ne kadardı?', 'Pazar günü ciro ne kadardı?',
+    '15 Mart şube cirosu', 'Ocak ayında en çok satan ürünler',
+    'Geçen sene ciro ne kadardı?', 'Pazartesi ciro ne kadardı?', 'Pazar günü ciro ne kadardı?',
     'Önceki gün ciro ne kadar?', 'Evvelsi gün ciro ne kadardı?', 'Ramazanda ciro ne kadardı?',
-    'En çok satış yapan garson kim?', 'En çok satan şube hangisi?',
+    'En çok satan şube hangisi?',
   ])('bugünün rakamını başka dönem ya da konu için vermez: %s', (q) => expect(matchTool(q)).toBeNull());
 
   it.each([
     ['Dünkü ciro ne kadar?', 'revenue_yesterday'], ['Dünkü fiş sayısı', 'revenue_yesterday'], ['Bugün en çok ne sattık?', 'top_products_today'],
     ['En çok satan ürün hangisi?', 'top_products_today'], ['Bu şubede en çok satan ürün hangisi?', 'top_products_today'], ['Şube cirolarını karşılaştır', 'revenue_today'], ['Bugünkü satış nasıl?', 'revenue_today'],
-    ['1234 numaralı fiş', 'find_sale'],
+    ['1234 numaralı fiş', 'find_sale'], ['En çok satış yapan garson kim?', 'staff_sales'],
+    ['Mart ayında ciro ne kadar?', 'revenue_period'], ['Ekim şube ciroları', 'revenue_period'], ['Aralıkta ciro ne kadardı?', 'revenue_period'], ['Bu sene ciro ne kadar?', 'revenue_period'], ['Geçen ay ciro ne kadar?', 'revenue_period'],
   ])('dönem denetimi doğru soruyu engellemez: %s', (q, key) => expect(matchTool(q)).toBe(key));
 
   it('kapsam özeti şubelerin veritabanından geliş sırasına bağlı değildir', () => {
@@ -97,6 +98,30 @@ describe('İşletme asistanı', () => {
     expect(analysisTool('Yorumla', 'find_party')).toBeNull();
     expect(analysisTool('Neden?', 'working_now')).toBeNull();
     expect(analysisTool('Hava nasıl?', 'revenue_today')).toBeNull();
+  });
+
+  it('yanıtın kapsamı eksik ya da bozuksa tahmin etmez; anlık özet yalnız aynı gün yorumlanır', () => {
+    const now = new Date('2026-12-31T21:30:00Z');
+    const asOf = '2026-12-31T20:30:00.000Z';
+    const answered = { period: { label: 'Geçen ay', from: '2026-11-01', to: '2026-11-30', running: false, previous: { from: '2026-10-01', to: '2026-10-31' } }, units: 'x' };
+    const full = { asOf, grounding: 'data', answered };
+    expect(answeredScope('sales_by_category', full, now)).toEqual({ at: new Date(asOf), answered });
+    for (const data of [null, {}, { asOf, grounding: 'data' }, { ...full, grounding: 'none' }, { ...full, asOf: 'dün' }, { ...full, answered: { ...answered, period: { ...answered.period, from: '2026-12-01' } } }]) {
+      expect(answeredScope('sales_by_category', data, now)).toBeNull();
+    }
+    const daily = { asOf, grounding: 'data', answered: { units: 'x' } };
+    expect(answeredScope('payments_today', daily, now)).toEqual({ at: new Date(asOf), answered: { units: 'x' } });
+    // Kapsadığı şubeler bilinmeyen günlük yanıt da yorumlanmaz.
+    expect(answeredScope('payments_today', { asOf, grounding: 'data' }, now)).toBeNull();
+    // Ciro yanıtının dönemi de saklanır; dönemi ya da şubeleri bilinmeyen ciro yanıtı yorumlanmaz.
+    for (const tool of ['revenue_today', 'revenue_yesterday', 'revenue_week', 'revenue_period']) {
+      expect(answeredScope(tool, full, now)).toEqual({ at: new Date(asOf), answered });
+      expect(answeredScope(tool, daily, now)).toBeNull();
+      expect(answeredScope(tool, { asOf, grounding: 'data' }, now)).toBeNull();
+    }
+    // İstanbul'da gün değişti.
+    expect(answeredScope('overdue_invoices', daily, now)).toBeNull();
+    expect(answeredScope('overdue_invoices', daily, new Date('2026-12-31T20:40:00Z'))).not.toBeNull();
   });
 
   it('farklı para birimlerini toplamaz ve yalnız iade olan günü atlamaz', () => {

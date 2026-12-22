@@ -18,14 +18,14 @@ const sql = (tables: { items?: unknown[]; tenders?: unknown[]; deliveries?: unkn
 
 describe('X ve Z dökümü', () => {
   it('kuver, zayi, ikram maliyeti, kupon, tartılı ürün ve paket aynı satıştan okunur', async () => {
-    const sale = { id: 's', type: 'SALE' as const, staffName: 'Görevli', tableName: 'Masa', openedAt: new Date(+now - 5400000), closedAt: now, source: { kind: 'POS' }, externalId: 'a', soldAt: now, guestCount: 3,
+    const sale = { id: 's', type: 'SALE' as const, currency: 'TRY', staffName: 'Görevli', tableName: 'Masa', openedAt: new Date(+now - 5400000), closedAt: now, source: { kind: 'POS' }, externalId: 'a', soldAt: now, guestCount: 3,
       total: 1600, serviceCharge: 600, nonRevenueTotal: 0, treatTotal: 100, discountTotal: 300 };
     const waste = { type: 'WASTE_LINE', actorName: 'Görevli', amount: 350, payload: { name: 'Ürün', quantity: 2, reason: 'Döküldü' } };
     const tx = {
       posTicket: { findMany: async ({ where }: { where: { closedAt?: unknown } }) => where.closedAt ?
         [{ id: 'a', serviceChargeType: 'PER_GUEST', serviceChargeValue: 200,
           promoNotes: [{ applied: true, name: 'Deneme', mode: 'COUPON', amount: 300 }] }] : [] },
-      sale: many([sale]), posTicketPayment: { ...many(), groupBy: async () => [], ...none },
+      business: { findUniqueOrThrow: async () => ({ currency: 'TRY' }) }, sale: many([sale]), posTicketPayment: { ...many(), groupBy: async () => [], ...none },
       posRefund: none, $queryRaw: sql({ items: [{ saleId: 's', productKey: 'p', total: 1000, quantity: 0.125 }], tenders: [{ saleId: 's', method: 'CASH' }],
         deliveries: [{ ticketId: 'a', channel: 'MOBILE' }] }), posAccountEntry: many(), posMenuItem: many([{ productKey: 'p' }]),
       posTicketEvent: many([waste,waste,{ type: 'TREAT', amount: 100, payload: { cost: 65 } }]),
@@ -46,11 +46,11 @@ describe('X ve Z dökümü', () => {
   });
 
   it('aynı adlı satıcılar, zayi işlemini yapan ve tahsilatı alan üyeler tek raporda ayrı kalır', async () => {
-    const sale = { type: 'SALE', staffName: 'Ece', source: { kind: 'POS' }, soldAt: now, externalId: 'b',
+    const sale = { type: 'SALE', currency: 'TRY', staffName: 'Ece', source: { kind: 'POS' }, soldAt: now, externalId: 'b',
       total: 100, nonRevenueTotal: 0, treatTotal: 0, discountTotal: 0 };
     const payment = { number: 1, courierShift: false, name: 'Kart', takenByName: 'Ece', amount: 100, createdAt: now };
     const tx = {
-      posTicket: many(), sale: many([
+      posTicket: many(), business: { findUniqueOrThrow: async () => ({ currency: 'TRY' }) }, sale: many([
         { ...sale, staffMembershipId: 'private-b', total: 200 },
         { ...sale, staffMembershipId: 'private-a', staffName: 'Eski', soldAt: new Date(+now - 60000) },
         { ...sale, staffMembershipId: 'private-a' },
@@ -89,7 +89,7 @@ describe('X ve Z dökümü', () => {
     const refunds = [{ kind: 'CARD', amount: 500, status: 'SUCCESS' }, { kind: 'CASH', amount: 100, status: 'SUCCESS' }];
     const query = jest.fn(sql({ refunds: refunds.map(payment => ({ payments: [payment] })) }));
     const tx = {
-      posTicket: many(), sale: many(), posTicketPayment: { ...many(), ...none, groupBy: async () => [] },
+      posTicket: many(), business: { findUniqueOrThrow: async () => ({ currency: 'TRY' }) }, sale: many(), posTicketPayment: { ...many(), ...none, groupBy: async () => [] },
       $queryRaw: query, posRefund: none, posAccountEntry: many(), posMenuItem: many(), posTicketEvent: many(),
       posOpsPolicy: none, posSettings: none, posApprovalRequest: none, posCourierShift: none,
     };
