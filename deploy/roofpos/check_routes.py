@@ -91,12 +91,16 @@ def test_routes():
                 response, body = answer('roofpos.com', uri)
                 assert (response.status, body) == (200, 'roofpos.com' + uri), uri
                 assert response.headers.get_all('Strict-Transport-Security') == ['max-age=31536000'], uri
-            for uri, host in {'/giris': 'app', '/kayit?sube=3&donem=yillik': 'app', '/panel': 'app', '/panel/market': 'app',
-                              '/satis': 'pos', '/satis/paket': 'pos'}.items():
+            moved = {'/kayit?sube=3&donem=yillik': 'app', '/panel/market': 'app', '/m/vardiya': 'app', '/satis/paket': 'pos'}
+            for path in ('/giris', '/kayit', '/sifremi-unuttum', '/sifre-yenile', '/eposta-dogrula', '/eposta-degistir',
+                         '/davet', '/hesaplar', '/panel', '/m'):
+                moved |= {path: 'app', path + '/': 'app'}
+            for uri, host in (moved | {'/satis': 'pos', '/satis/': 'pos'}).items():
                 response, _ = answer('roofpos.com', uri)
                 assert (response.status, response.getheader('Location')) == (302, f'https://{host}.roofpos.com{uri}'), uri
             # Similar names are ordinary pages of the site.
-            assert answer('roofpos.com', '/kayitlar')[0].status == 200
+            for uri in ('/kayitlar', '/menu', '/mutfak', '/musteri', '/satislar', '/fiyatlar/'):
+                assert answer('roofpos.com', uri)[0].status == 200, uri
             assert get('www', '/fiyatlar?kaynak=ilan')[:2] == (301, 'https://roofpos.com/fiyatlar?kaynak=ilan')
             print('Main site and www OK')
         finally:

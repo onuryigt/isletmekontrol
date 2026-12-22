@@ -62,7 +62,7 @@ Alt adresler çalıştıktan sonra yapın. Bu adım alt adreslere, çalışan ka
 3. DNS'te yalnız kök ve `www` kayıtlarını (A, varsa AAAA) bu sunucuya çevirin. Önce eski değerlerini not edin. MX, TXT ve diğer kayıtlar değişmez.
 4. Kontrol edin: `https://roofpos.com/api/health/ready` gövdesi `{"status":"ok","database":"ok"}` olmalı. `https://www.roofpos.com/fiyatlar` ana adrese gitmeli. `https://roofpos.com/sitemap.xml` yalnız roofpos.com adreslerini yazmalı. Kurumsal posta alımını yeniden deneyin.
 
-Ana adreste `/giris`, `/kayit` ve `/panel` app.roofpos.com'a, `/satis` pos.roofpos.com'a gider. Oturum ve kasa anahtarı tarayıcıda adrese bağlı saklandığı için bu ekranlar tek adreste kalmalı.
+Ana adreste giriş, kayıt, parola, davet, hesap seçimi, `/panel` ve personel ekranı (`/m`) app.roofpos.com'a, `/satis` pos.roofpos.com'a gider. Oturum ve kasa anahtarı tarayıcıda adrese bağlı saklandığı için bu ekranlar tek adreste kalmalı.
 
 Geri dönüş: kök ve `www` kayıtlarını eski değerlerine çevirin, `Caddyfile.site` import'unu kaldırın.
 
