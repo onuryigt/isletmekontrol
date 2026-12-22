@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { Access } from '../access/access';
 import { assertPeriodOpen } from '../accounting/period-lock';
 import { audit } from '../audit/audit';
+import { oncePerRequest, RequestKeyInfo, requestRecordRemoved } from '../common/request-key';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
@@ -824,70 +825,84 @@ export class InvoicesService {
    * gönderilir); onaylanana kadar hiçbir bakiyeyi, raporu ya da gideri
    * etkilemez.
    */
-  create(access: Access, dto: CreateInvoiceDto) {
+  create(access: Access, dto: CreateInvoiceDto, request?: RequestKeyInfo) {
     requireAny(access, ['INVOICE_CREATE']);
-    return this.db.run(access, async (tx) => {
-      const branch = await coveredBranch(tx, access, dto.branchId, ['INVOICE_CREATE'], { active: true });
-      const kind = dto.kind as InvoiceKind;
-      const h = await this.header(tx, branch, kind, dto, null);
-      if (hasLines(kind)) this.assertLines(dto.lines ?? []);
-      const t = this.totals(kind, dto, null, hasLines(kind) ? (dto.lines ?? []) : null);
-      await this.assertNoDuplicate(tx, { businessId: branch.businessId, kind, documentNo: h.documentNo, partyId: h.partyId, counterBranchId: h.counterBranchId });
-      await this.validTags(tx, branch.businessId, kind, dto.tagIds ?? []);
-      const actor = await actorName(tx, access);
-      const row = await tx.ledgerInvoice.create({
-        data: {
-          accountId: access.accountId,
-          businessId: branch.businessId,
-          branchId: branch.id,
-          kind,
-          status: 'DRAFT',
-          isReturn: h.isReturn,
-          partyType: h.partyType,
-          partyId: h.partyId,
-          counterBranchId: h.counterBranchId,
-          documentNo: h.documentNo,
-          documentDate: dbDate(h.documentDate),
-          dueDate: h.dueDate ? dbDate(h.dueDate) : null,
-          description: h.description,
-          paymentMethod: h.paymentMethod,
-          expenseCategoryId: h.expenseCategoryId,
-          stockWarehouseId: await validStockWarehouse(tx, branch.businessId, dto.stockWarehouseId ?? null),
-          ...t.data,
-          createdById: access.membershipId,
-          createdByName: actor,
-        },
-      });
-      if (t.calc) await this.writeLines(tx, access.accountId, branch.businessId, row.id, kind, dto.lines ?? [], t.calc);
-      await setTags(tx, access.accountId, branch.businessId, 'INVOICE', row.id, dto.tagIds);
-      let allocated = 0;
-      if (isMoneyDoc(kind) && (dto.allocations?.length || dto.autoAllocate)) {
-        allocated = await this.writeAllocations(
-          tx,
-          access,
-          { id: row.id, kind, businessId: branch.businessId, partyId: h.partyId as string, grandTotal: t.data.grandTotal, settlementDiscount: t.data.settlementDiscount },
-          dto.autoAllocate && !dto.allocations?.length ? 'AUTO' : (dto.allocations ?? []),
-        );
-      }
-      await audit(tx, access, {
-        action: 'ledger.invoice_created',
-        entityType: 'INVOICE',
-        entityId: row.id,
-        meta: {
-          kind,
-          documentNo: h.documentNo,
-          documentDate: h.documentDate,
-          partyName: h.partyName,
-          branchName: branch.name,
-          grandTotal: t.data.grandTotal,
-          ...(t.data.settlementDiscount ? { settlementDiscount: t.data.settlementDiscount } : {}),
-          lines: dto.lines?.length ?? 0,
-          allocated,
-        },
-      });
-      if (dto.submit) await this.doSubmit(tx, access, await this.load(tx, row.id), branch, actor);
-      return this.detailOf(tx, access, await this.load(tx, row.id));
+    return this.db.run(access, (tx) =>
+      oncePerRequest(tx, access, request, (id) => this.createIn(tx, access, dto, id), (id) => this.createdBefore(tx, access, id)),
+    );
+  }
+
+  private async createIn(tx: Tx, access: Access, dto: CreateInvoiceDto, id?: string) {
+    const branch = await coveredBranch(tx, access, dto.branchId, ['INVOICE_CREATE'], { active: true });
+    const kind = dto.kind as InvoiceKind;
+    const h = await this.header(tx, branch, kind, dto, null);
+    if (hasLines(kind)) this.assertLines(dto.lines ?? []);
+    const t = this.totals(kind, dto, null, hasLines(kind) ? (dto.lines ?? []) : null);
+    await this.assertNoDuplicate(tx, { businessId: branch.businessId, kind, documentNo: h.documentNo, partyId: h.partyId, counterBranchId: h.counterBranchId });
+    await this.validTags(tx, branch.businessId, kind, dto.tagIds ?? []);
+    const actor = await actorName(tx, access);
+    const row = await tx.ledgerInvoice.create({
+      data: {
+        id,
+        accountId: access.accountId,
+        businessId: branch.businessId,
+        branchId: branch.id,
+        kind,
+        status: 'DRAFT',
+        isReturn: h.isReturn,
+        partyType: h.partyType,
+        partyId: h.partyId,
+        counterBranchId: h.counterBranchId,
+        documentNo: h.documentNo,
+        documentDate: dbDate(h.documentDate),
+        dueDate: h.dueDate ? dbDate(h.dueDate) : null,
+        description: h.description,
+        paymentMethod: h.paymentMethod,
+        expenseCategoryId: h.expenseCategoryId,
+        stockWarehouseId: await validStockWarehouse(tx, branch.businessId, dto.stockWarehouseId ?? null),
+        ...t.data,
+        createdById: access.membershipId,
+        createdByName: actor,
+      },
     });
+    if (t.calc) await this.writeLines(tx, access.accountId, branch.businessId, row.id, kind, dto.lines ?? [], t.calc);
+    await setTags(tx, access.accountId, branch.businessId, 'INVOICE', row.id, dto.tagIds);
+    let allocated = 0;
+    if (isMoneyDoc(kind) && (dto.allocations?.length || dto.autoAllocate)) {
+      allocated = await this.writeAllocations(
+        tx,
+        access,
+        { id: row.id, kind, businessId: branch.businessId, partyId: h.partyId as string, grandTotal: t.data.grandTotal, settlementDiscount: t.data.settlementDiscount },
+        dto.autoAllocate && !dto.allocations?.length ? 'AUTO' : (dto.allocations ?? []),
+      );
+    }
+    await audit(tx, access, {
+      action: 'ledger.invoice_created',
+      entityType: 'INVOICE',
+      entityId: row.id,
+      meta: {
+        kind,
+        documentNo: h.documentNo,
+        documentDate: h.documentDate,
+        partyName: h.partyName,
+        branchName: branch.name,
+        grandTotal: t.data.grandTotal,
+        ...(t.data.settlementDiscount ? { settlementDiscount: t.data.settlementDiscount } : {}),
+        lines: dto.lines?.length ?? 0,
+        allocated,
+      },
+    });
+    if (dto.submit) await this.doSubmit(tx, access, await this.load(tx, row.id), branch, actor);
+    return this.detailOf(tx, access, await this.load(tx, row.id));
+  }
+
+  /** Yinelenen istek: ilk belgenin güncel hali (iptal edildiyse iptal durumuyla). Girme yetkisi yeniden aranır. */
+  private async createdBefore(tx: Tx, access: Access, id: string) {
+    const row = await tx.ledgerInvoice.findUnique({ where: { id }, include: INVOICE_INCLUDE });
+    if (!row) throw requestRecordRemoved();
+    await coveredBranch(tx, access, row.branchId, ['INVOICE_CREATE']);
+    if (row.deletedAt) throw requestRecordRemoved();
+    return this.detailOf(tx, access, row);
   }
 
   /** Taslak, onay bekleyen ya da reddedilen belgeyi düzeltir. Onaylı belge düzeltilemez: önce onayı kaldırılır. */

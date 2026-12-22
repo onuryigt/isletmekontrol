@@ -22,6 +22,7 @@ import { Prisma, StaffLedgerEntry } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { oncePerRequest, RequestKeyInfo, requestRecordRemoved } from '../common/request-key';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { detectDocument, maxDocumentBytes } from '../finance/finance-document-storage';
 import { CsvColumn, toCsv } from '../reports/csv';
@@ -461,43 +462,59 @@ export class StaffPaymentsService {
     return { periodStart: dbDay(start), periodEnd: dbDay(end) };
   }
 
-  async create(access: Access, dto: CreateStaffPaymentDto) {
+  async create(access: Access, dto: CreateStaffPaymentDto, request?: RequestKeyInfo) {
     this.requireManage(access);
     this.assertNotSelf(access, dto.membershipId);
     if (!parseDay(dto.entryDate)) throw new BadRequestException('Tarih geçersiz.');
     const period = this.period(dto.periodStart, dto.periodEnd);
+    return this.db.run(access, (tx) =>
+      oncePerRequest(tx, access, request, (id) => this.createIn(tx, access, dto, period, id), (id) => this.createdBefore(tx, access, id)),
+    );
+  }
+
+  private async createIn(tx: Tx, access: Access, dto: CreateStaffPaymentDto, period: { periodStart: Date | null; periodEnd: Date | null }, id?: string) {
     const payment = dto.kind === 'PAYMENT';
-    return this.db.run(access, async (tx) => {
-      const m = await this.person(tx, access, PAYROLL_MANAGE, dto.membershipId);
-      const name = await this.actorName(tx, access);
-      const bankAccountId = await this.bankAccountFor(tx, access, dto.bankAccountId, dto.kind, payment ? (dto.method ?? null) : null);
-      const row = await tx.staffLedgerEntry.create({
-        data: {
-          accountId: access.accountId,
-          membershipId: dto.membershipId,
-          kind: dto.kind,
-          category: dto.category,
-          amount: dto.amount,
-          entryDate: dbDay(dto.entryDate),
-          ...period,
-          method: payment ? (dto.method ?? null) : null,
-          bankName: payment ? (dto.bankName ?? null) : null,
-          bankAccountId,
-          description: dto.description ?? null,
-          source: 'MANUAL',
-          createdById: access.membershipId,
-          createdByName: name,
-        },
-      });
-      await audit(tx, access, {
-        action: 'staff_payment.created',
-        entityType: 'STAFF_PAYMENT',
-        entityId: row.id,
-        meta: { membershipId: dto.membershipId, member: m.user.fullName, kind: dto.kind, category: dto.category, entryDate: dto.entryDate, bankAccountId },
-      });
-      const bx = await this.bankExtras(tx, [row]);
-      return this.view(row, m.user.fullName, [], true, { name: bankAccountId ? (bx.names.get(bankAccountId) ?? null) : null, lineId: null });
+    const m = await this.person(tx, access, PAYROLL_MANAGE, dto.membershipId);
+    const name = await this.actorName(tx, access);
+    const bankAccountId = await this.bankAccountFor(tx, access, dto.bankAccountId, dto.kind, payment ? (dto.method ?? null) : null);
+    const row = await tx.staffLedgerEntry.create({
+      data: {
+        id,
+        accountId: access.accountId,
+        membershipId: dto.membershipId,
+        kind: dto.kind,
+        category: dto.category,
+        amount: dto.amount,
+        entryDate: dbDay(dto.entryDate),
+        ...period,
+        method: payment ? (dto.method ?? null) : null,
+        bankName: payment ? (dto.bankName ?? null) : null,
+        bankAccountId,
+        description: dto.description ?? null,
+        source: 'MANUAL',
+        createdById: access.membershipId,
+        createdByName: name,
+      },
     });
+    await audit(tx, access, {
+      action: 'staff_payment.created',
+      entityType: 'STAFF_PAYMENT',
+      entityId: row.id,
+      meta: { membershipId: dto.membershipId, member: m.user.fullName, kind: dto.kind, category: dto.category, entryDate: dto.entryDate, bankAccountId },
+    });
+    const bx = await this.bankExtras(tx, [row]);
+    return this.view(row, m.user.fullName, [], true, { name: bankAccountId ? (bx.names.get(bankAccountId) ?? null) : null, lineId: null });
+  }
+
+  /** Yinelenen istek: ilk kaydın güncel hali. Kişiye ödeme girme yetkisi yeniden aranır. */
+  private async createdBefore(tx: Tx, access: Access, id: string) {
+    const row = await tx.staffLedgerEntry.findUnique({ where: { id } });
+    if (!row) throw requestRecordRemoved();
+    const m = await this.person(tx, access, PAYROLL_MANAGE, row.membershipId);
+    if (row.deletedAt) throw requestRecordRemoved();
+    const docs = await this.docsOf(tx, [id]);
+    const bx = await this.bankExtras(tx, [row]);
+    return this.view(row, m.user.fullName, docs.get(id) ?? [], true, { name: row.bankAccountId ? (bx.names.get(row.bankAccountId) ?? null) : null, lineId: bx.lines.get(id) ?? null });
   }
 
   private async load(tx: Tx, id: string) {

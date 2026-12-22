@@ -16,6 +16,7 @@ import { PartyImportController } from './party-import.controller';
 import { PartyRelationsController } from './party-relations/party-relations.controller';
 import { PartyRelationsService } from './party-relations/party-relations.service';
 import { RecurringCostsService } from './recurring.service';
+import { RequestKeysService } from './request-keys.service';
 import { StatementLinkController, StatementMailController } from './party-relations/statement-mail.controller';
 import { StatementMailService } from './party-relations/statement-mail.service';
 import { FinanceControlsController } from './controls/controls.controller';
@@ -33,6 +34,7 @@ export const FINANCE_PROVIDERS = [
   OtherPaymentsService,
   ClosingsService,
   FinanceReportsService,
+  RequestKeysService,
   FinanceScheduler,
   LedgerSetupService,
   PartiesService,
