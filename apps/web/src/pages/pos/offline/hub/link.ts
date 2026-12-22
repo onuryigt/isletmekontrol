@@ -174,7 +174,7 @@ export class HubLink {
   private dirty = true;
   private lastStatus = '';
   private epochSeenAt: number | null = null;
-  private pumping = false;
+  private pumping: Promise<void> | null = null;
   /** Ana kasa: fişi basılmakta olan aktarılmış SEND'ler (bitene kadar buluta gönderilmez). */
   private printing = new Set<string>();
   private recovering = false;
@@ -797,23 +797,50 @@ export class HubLink {
 
   /** Ana kasa yolunda: aktarılabilir kayıtları sırayla iletir (adisyon başına sıra korunur). */
   async pump(): Promise<void> {
-    if (this.pumping || this.info?.role !== 'client') return;
-    this.pumping = true;
+    if (this.info?.role !== 'client') return;
+    if (this.pumping) return this.pumping;
+    this.pumping = this.flushQueue();
     try {
-      const stopped = new Set<string>();
-      for (const e of this.d.outbox.entries()) {
-        if (this.routeNow !== 'hub') break;
-        if (stopped.has(e.ticketId)) continue;
-        if (e.relay?.relayState === 'relayed') continue;
-        if (e.state !== 'queued' || !relayable(e)) {
-          stopped.add(e.ticketId);
-          continue;
-        }
-        const ok = await this.relayOne(e);
-        if (!ok) stopped.add(e.ticketId);
-      }
+      await this.pumping;
     } finally {
-      this.pumping = false;
+      this.pumping = null;
+    }
+  }
+
+  private async flushQueue(): Promise<void> {
+    const stopped = new Set<string>();
+    for (const e of this.d.outbox.entries()) {
+      if (this.routeNow !== 'hub') break;
+      if (stopped.has(e.ticketId)) continue;
+      if (e.relay?.relayState === 'relayed') continue;
+      if (e.state !== 'queued' || !relayable(e)) {
+        stopped.add(e.ticketId);
+        continue;
+      }
+      const ok = await this.relayOne(e);
+      if (!ok) stopped.add(e.ticketId);
+    }
+  }
+
+  /** Yeni payı ayırmadan önce bu adisyonun önceki ödemesinin ana kasaya ulaşmasını bekle. */
+  private async previousPaymentSent(ticketId: string, timeoutMs: number): Promise<boolean> {
+    const waiting = () => this.d.outbox.forTicket(ticketId).some(e =>
+      e.cmd?.type === 'PAY' && relayable(e) && e.relay?.relayState !== 'relayed');
+    if (!waiting()) return true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const flush = async () => {
+      // Sürmekte olan tur ödemeden önce başlamış olabilir. Bitince kuyruğu tekrar oku.
+      if (this.pumping) await this.pumping;
+      if (waiting()) await this.pump();
+      return this.routeNow === 'hub' && !waiting();
+    };
+    try {
+      return await Promise.race([
+        flush().catch(() => false),
+        new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), timeoutMs); }),
+      ]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -889,8 +916,10 @@ export class HubLink {
     | { kind: 'accepted'; response: CommandResponse }
     | { kind: 'rejected'; response: CommandResponse }
     | { kind: 'unreachable' }
+    | { kind: 'waiting' }
   > {
     if (this.info?.role !== 'client' || this.routeNow !== 'hub' || !e.cmd || !relayablePay(e.cmd as unknown as Record<string, unknown>)) return { kind: 'unreachable' };
+    if (!await this.previousPaymentSent(e.ticketId, timeoutMs)) return { kind: 'waiting' };
     const entry = toHubEntry({ ...e, opId: this.d.newId(), cmd: { ...e.cmd, reserve: true } as unknown as TicketCommand });
     const name = this.d.terminalName?.()?.trim();
     if (name) entry.origin.terminalName = name.slice(0, 80);
@@ -920,7 +949,10 @@ export class HubLink {
   async sendPay(opId: string): Promise<void> {
     const e = this.d.outbox.byOp(opId);
     if (!e?.cmd || e.cmd.type !== 'PAY' || e.state !== 'queued' || e.relay?.relayState === 'relayed' || this.routeNow !== 'hub') return;
-    await this.relayOne(e).catch(() => false);
+    // afterAdd aynı anda sırayı çalıştırabilir. Ödemeyi ikinci bir yoldan göndermeyin.
+    if (this.pumping) await this.pumping.catch(() => undefined);
+    const latest = this.d.outbox.byOp(opId);
+    if (latest?.state === 'queued' && latest.relay?.relayState !== 'relayed') await this.pump().catch(() => undefined);
   }
 
   /**

@@ -910,7 +910,7 @@ export function SaleScreen({
     isDraft: (l) => (opsCtl.available ? opsCtl.isDraft(l) : false),
     run: ticket.run,
     runPay: ticket.runPay,
-    queue: { active: queueActive, allowCash: rt.policy.allowCash && drawerOk && !missingPrice, cardLater: rt.policy.cardLater && !missingPrice, cashBlock: missingPrice ?? cashBlock },
+    queue: { active: queueActive, shared: rt.hub.role === 'hub' || rt.hub.route === 'hub', allowCash: rt.policy.allowCash && drawerOk && !missingPrice, cardLater: rt.policy.cardLater && !missingPrice, cashBlock: missingPrice ?? cashBlock },
     onDrawerStatus: (open: boolean) => rt.noteDrawer(open ? 'open' : 'closed'),
     view: queueActive ? (view as Ticket | null) : null,
     adopt: ticket.adopt,
@@ -1318,7 +1318,12 @@ export function SaleScreen({
     if (view?.customerLabel) quickPay(loyalty);
     else setCustomerOpen(true);
   }
-  const showPayment = (split = false) => (!payGate() ? undefined : held ? setWaiting(true) : split ? payments.openSplit() : payments.openScreen());
+  const showPayment = (split = false) => {
+    if (!(split && payments.offlineSplit) && !payGate()) return;
+    if (held) return setWaiting(true);
+    if (split) payments.openSplit();
+    else payments.openScreen();
+  };
   // An item-level minus must unambiguously address a single plain draft.
   const subtract = useMemo(() => {
     if (!view || view.status !== 'OPEN' || readOnly || orderBlocked || multiplier != null || multDraft ||
@@ -1593,6 +1598,7 @@ export function SaleScreen({
           title={tableMode && ticket.server ? `${ticket.server.tableName ?? tr('Masa', 'Table')} · ${ticketLabel(ticket.server)}` : ticket.server?.localOnly && ticket.server.tempNumber ? `${tr('Adisyon', 'Ticket')} ${ticketLabel(ticket.server)}` : undefined}
           offlineHint={payHint}
           offlineOk={payments.offlineOk}
+          offlineSplit={payments.offlineSplit}
           onLineActions={opsCtl.available ? lineActions : undefined}
           isDraft={opsCtl.available ? opsCtl.isDraft : undefined}
           onPromotions={opsOn ? opsCtl.openPromotions : undefined}
