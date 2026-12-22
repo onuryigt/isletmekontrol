@@ -204,18 +204,21 @@ describe('ek dosyalı kayıt: ekrandan ayrılma ve oturum', () => {
     expect(api.find('POST', '/bir')).toHaveLength(1);
   });
 
-  it('başka sekmede başka kişi girse de bu sekmenin dosyası kendi oturumuyla gider', async () => {
+  it.each([['açık', false], ['kapanmış', true]])('başka sekmede başka kişi girerse, %s formun dosyası ne eski ne yeni oturumla gönderilir', async (_, left) => {
     const record = held();
     const { api } = await open({ 'POST /bir': () => record.promise });
     await press('bir kaydet');
-    await press('ekrandan çık');
+    if (left) await press('ekrandan çık');
     localStorage.setItem('ik.token', 'öteki');
     localStorage.setItem('ik.account', 'B');
     await act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: 'ik.token', newValue: 'öteki' })));
     await act(async () => record.release(reply(201, { id: 'k1' })));
-    await waitFor(() => expect(api.find('POST', DOC)).toHaveLength(1));
-    const sent = api.find('POST', DOC)[0];
-    expect([sent.headers.Authorization, sent.headers['X-Account-Id']]).toEqual(['Bearer ilk', 'A']);
+    await settle(200);
+    // Kayıt eski kişinin isteğiyle bir kez gitti; dosya hiç kimse adına gitmez.
+    expect(api.find('POST', '/bir').map((r) => r.headers.Authorization)).toEqual(['Bearer ilk']);
+    expect(api.find('POST', DOC)).toEqual([]);
+    // Öteki sekmenin oturumu bu sekmeden silinmez, değiştirilmez.
+    expect([localStorage.getItem('ik.token'), localStorage.getItem('ik.account')]).toEqual(['öteki', 'B']);
   });
 
   it('destek görüntülemesinde istekler görüntüleme anahtarıyla gider, kişinin kayıtlı oturumu değişmez', async () => {
