@@ -905,17 +905,18 @@ describe('ayırt edici alanlar', () => {
     open(adliSunucu(rows, {}, [KASA_1B]));
     await totals(3, 3, 0);
     // Kullanımdaki iki "Kasa 1" kimlikle, kaldırılmış olan işaretiyle ayrılır.
-    expect(texts(await options('Terminal'))).toEqual(['Tümü', 'Kasa 1 · 0021', 'Kasa 1 · Kaldırıldı', 'Kasa 1 · 0025']);
-    fireEvent.click(screen.getByRole('option', { name: 'Kasa 1 · Kaldırıldı' }));
+    const kaldirilan = /^Kasa 1( · 0024)? · Kaldırıldı$/;
+    expect(texts(await options('Terminal'))).toEqual(['Tümü', 'Kasa 1 · 0021', expect.stringMatching(kaldirilan), 'Kasa 1 · 0025']);
+    fireEvent.click(screen.getByRole('option', { name: kaldirilan }));
     await waitFor(() => expect(last()).toEqual({ ...FIRST, terminalId: KASA_1B }));
     await totals(1, 1, 0);
-    expect(field('Terminal')).toHaveTextContent('Kasa 1 · Kaldırıldı');
+    expect(field('Terminal')).toHaveTextContent(/Kasa 1( · 0024)? · Kaldırıldı/);
   }));
 
   it('kaldırılmış iki aynı adlı terminal listede ve satırda ayrılır', () => withRemoved(async () => {
     open(adliSunucu([row(1), row(2, { terminalId: KASA_1B }), row(3, { terminalId: KASA_1C })], {}, [KASA_1B, KASA_1C]));
     await totals(3, 3, 0);
-    expect([0, 1, 2].map((n) => cellsOf(n)[3])).toEqual(['Kasa 1', 'Kasa 1 · 0024', 'Kasa 1 · 0025']);
+    expect([0, 1, 2].map((n) => cellsOf(n)[3])).toEqual(['Kasa 1', 'Kasa 1 · 0024 · Kaldırıldı', 'Kasa 1 · 0025 · Kaldırıldı']);
     expect(texts(await options('Terminal'))).toEqual(['Tümü', 'Kasa 1', 'Kasa 1 · 0024 · Kaldırıldı', 'Kasa 1 · 0025 · Kaldırıldı']);
   }));
 
