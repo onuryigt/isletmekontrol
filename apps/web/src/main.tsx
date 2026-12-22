@@ -5,6 +5,7 @@ import '@fontsource-variable/inter-tight';
 import { BrowserRouter } from 'react-router-dom';
 
 import { App } from './App';
+import { RoofShortcut } from './RoofShortcut';
 import { BRAND, isRoofDomain } from './config';
 import { roofPortal } from './lib/staffSite';
 import { initErrorReporting, reportError } from './lib/error-reporting';
@@ -29,6 +30,7 @@ createRoot(document.getElementById('root')!, {
 }).render(
   <StrictMode>
     <BrowserRouter>
+      {isRoofDomain && <RoofShortcut />}
       <App />
     </BrowserRouter>
   </StrictMode>,
