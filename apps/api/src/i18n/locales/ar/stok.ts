@@ -742,6 +742,11 @@ const sozluk: Record<string, string> = {
   "Şubede bir satış deposu olmalı. Satış deposunu değiştirmek için diğer depoyu satış deposu yapın.": "يجب أن يكون في الفرع مستودع بيع. لتغيير مستودع البيع اجعلوا المستودع الآخر مستودعَ البيع.",
   "Şubeye özel": "خاص بالفرع",
   "Tek seferde en çok {sayi} satır düzeltilebilir.": "يمكن تصحيح {sayi} صفًا كحد أقصى في المرة الواحدة.",
+  "{ad}: bu transferde aynı ürünün farklı fiyatlı satırları var; hangisinin değiştiği anlaşılamadığı için kaydedilmedi. Düzeltmeyi maliyeti görebilen biri yapsın.": "{ad}: يحتوي هذا التحويل على أسطر للمنتج نفسه بأسعار مختلفة. تعذّر تحديد السطر الذي تغيّر، لذلك لم يُحفظ شيء. اطلبوا إجراء التصحيح ممن يمكنه رؤية التكلفة.",
+  "Transferin satırları bu arada değişti. Sayfayı yenileyip yeniden deneyin.": "تغيّرت أسطر التحويل في هذه الأثناء. حدّثوا الصفحة وحاولوا مرة أخرى.",
+  "Aynı transfer satırı iki kez gönderildi.": "أُرسل سطر التحويل نفسه مرتين.",
+  "Fiyatı belli olmayan satır: {sayi}. Toplam bu satırları içermez.": "أسطر بلا سعر: {sayi}. لا يشملها الإجمالي.",
+  "Fiyatsız satır": "أسطر بلا سعر",
 };
 
 export default sozluk;

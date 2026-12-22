@@ -1,3 +1,5 @@
+import type { CourierList, ProductList } from './ReportLists.types';
+
 export interface Choice { id: string; name: string; approve?: boolean }
 export interface OpenTicket extends Choice { openedAt: string; total: number; unpaid: number; stale: boolean }
 export interface Entry { terminal?: string; note?: string; status?: string; errorCode?: string; id: string; actor: string; kind: string; amount: number; reason?: string; createdAt: string }
@@ -8,6 +10,7 @@ export interface FiscalZ {
   devices: { deviceId: string; name: string; status: ZStatus; expected: number; number?: string; amount?: number; difference?: number; message?: string }[];
 }
 export interface State {
+  currency?: string;
   fiscalZ?: FiscalZ;
   unmatched?: { id: string; number: number; reason?: string }[];
   id: string; session: { id: string; opening: number; cashierId: string; cashier: string } | null;
@@ -17,6 +20,7 @@ export interface State {
   expenses: Expense[]; categories: Choice[]; denominations: number[]; timeline: Entry[];
 }
 export interface Count {
+  currency?: string;
   receipts?: number;
   zNo?: string | null; fiscalZ?: FiscalZ;
   cash: number; card: number; mobile: number; banks: { name: string; amount: number }[];
@@ -27,6 +31,15 @@ export interface Count {
 export interface Issue { types: string[]; id: string; receipt: string; diff: number; note?: string }
 export interface Group { name: string; quantity: number; total: number; percent: number }
 export interface Stats {
+  applied?: { scope: 'shift' | 'branch'; memberName: string | null; terminalName: string | null };
+  products?: ProductList;
+  couriers?: CourierList;
+  currency?: string | null;
+  currencies?: string[];
+  currencyTotals?: { currency: string; total: number }[];
+  paymentCurrencies?: string[];
+  voidCurrencies?: string[];
+  openCurrency?: string;
   kg?: number;
   duplicateStaffNames?: boolean;
   staffDetail: { name: string; receipts: number; items: number; total: number; treat: number; discount: number; waste: number; average: number; perReceipt: number }[];
@@ -40,9 +53,13 @@ export interface Stats {
 }
 export interface Rules { noSaleLimit: number; treatPoints: number; deviation: number; resetStock: boolean }
 export interface Pulse {
+  currency?: string | null;
+  currencies?: string[];
+  openCurrency?: string;
+  currencyTotals?: { currency: string; total: number }[];
   openTables?: number; untracked?: number;
   timezone: string;
-  branchId: string; name: string; day: string; open: OpenTicket[]; total: number; unpaid: number; channels: Group[];
+  branchId: string; name: string; day: string; open: OpenTicket[]; total: number; unpaid: number; channels: (Omit<Group, 'total' | 'percent'> & { total: number | null; percent: number | null })[];
   noSale: number; ratio: number; past: number; alerts: string[]; missing: number; issues: Issue[]; drawer?: Rules; staleMinutes: number;
   diff: number; closing?: string; z: { zNo: string | null; total: number }[];
 }
@@ -68,3 +85,21 @@ export interface OfflineDay {
   unmatched: { count: number; amount: number };
   diffs: { count: number; kept: number; refunded: number };
 }
+
+// null toplanamaz, boş kod ise eski raporda birimin kaydedilmediğini gösterir.
+// Bir listenin kendi birimi, raporun geneliyle aynı olmak zorunda değildir.
+export function reportCurrency(
+  { currency, currencies }: { currency?: string | null; currencies?: string[] },
+  totals?: { currency: string }[],
+  fallback: string | null = '',
+): string | null {
+  if (currency === null || (currencies?.length ?? 0) > 1 || (totals?.length ?? 0) > 1) return null;
+  const codes = new Set([currency, currencies?.[0], totals?.[0]?.currency].filter(Boolean));
+  if (codes.size > 1) return null;
+  return currency || currencies?.[0] || totals?.[0]?.currency || fallback;
+}
+
+export const salesCurrency = (s: Stats) => reportCurrency(s, s.currencyTotals);
+export const mixedStats = (s: Stats) => salesCurrency(s) === null;
+export const paymentCurrency = (s: Stats) => mixedStats(s) ? null
+  : reportCurrency({ currencies: s.paymentCurrencies }, undefined, salesCurrency(s));

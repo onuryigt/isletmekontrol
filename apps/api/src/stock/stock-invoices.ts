@@ -22,6 +22,7 @@ import { convertQuantity, ZERO } from './stock';
 import { unitsFor, unitMap } from './stock-common';
 import { StockEntriesService } from './stock-entries.service';
 import { LedgerActor, StockLedger } from './stock-ledger';
+import { lockRows } from './stock-locks';
 
 @Injectable()
 export class StockInvoiceEffect {
@@ -53,11 +54,14 @@ export class StockInvoiceEffect {
     // Satın alma: fatura, teslim alınmış (stoğa girmiş) bir siparişle eşliyse mal ikinci kez girmez.
     if (!inv.isReturn) {
       const match = await tx.purchaseInvoiceMatch.findUnique({ where: { invoiceId: inv.id }, select: { orderId: true } });
+      // Sipariş o sırada teslim alınıyorsa sonucu beklenir (faturayı onaylayan işlem zaten kilitledi).
+      if (match) await lockRows(tx, 'purchase_orders', [match.orderId]);
       const receipt = match ? await tx.purchaseReceipt.findFirst({ where: { orderId: match.orderId, status: 'ACTIVE', stockEntryId: { not: null } }, select: { order: { select: { number: true } } } }) : null;
       if (receipt) return { key: 'STOCK', text: `Kalemler S-${String(receipt.order.number).padStart(5, '0')} siparişinin teslim alımıyla stoğa girmişti; ikinci kez girilmedi.`, meta: { purchaseOrderMatched: true } };
       // Eşleme kaldırılmış ama mal teslimle girmişti (koruma): yine girmez.
       if (!match) {
         const guard = await tx.purchaseInvoiceStockGuard.findUnique({ where: { invoiceId: inv.id }, select: { orderId: true } });
+        if (guard) await lockRows(tx, 'purchase_orders', [guard.orderId]);
         const guarded = guard ? await tx.purchaseReceipt.findFirst({ where: { orderId: guard.orderId, status: 'ACTIVE', stockEntryId: { not: null } }, select: { order: { select: { number: true } } } }) : null;
         if (guarded)
           return {

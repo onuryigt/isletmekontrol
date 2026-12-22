@@ -22,7 +22,7 @@ uçlar `403 MODULE_DISABLED` döner, menüde görünmez.
 | `STOCK_VIEW` | Reçeteleri, birim maliyetleri, satıştan düşüm listesini, sayımları (beklenen miktar ve farkla), transferleri ve tüketim raporunu görür. |
 | `STOCK_MANAGE` | Reçete yazar, arşivler, kasa ürününü yok sayar; satıştan düşüm ayarını değiştirir; elle maliyet girer, maliyetleri yeniden hesaplatır. Reçete ve ayar işletmenin tamamını kapsayan yetki ister. |
 | `STOCK_ADJUST` | Sayımı onaylar ("stokları eşitle"), satır satır onaylar, onayı gerekçeyle kaldırır; geriye dönük satış düşümünü çalıştırır. |
-| `STOCK_COUNT` (yeni) | Sayım kartı açar, sayar (elle ya da barkodla), onaya gönderir. Stok görme yetkisi yoksa **kör sayar**: beklenen miktar ve fark ona gösterilmez. |
+| `STOCK_COUNT` (yeni) | Sayım kartı açar, sayar (elle ya da barkodla), onaya gönderir. Stok görme yetkisi yoksa **kör sayar**: beklenen miktar ve fark ona gösterilmez. `STOCK_MANAGE` körlüğü kaldırmaz, yalnız birim maliyeti gösterir. |
 | `STOCK_TRANSFER` (yeni) | Kapsadığı şubenin deposundan transfer gönderir, kendi şubesine gelen transferi teslim alır, transferi düzeltir, iptal eder, fatura oluşturur. |
 
 Hazır rollerde: hesap sahibi ve işletme müdürü hepsi; şube müdürü
@@ -147,6 +147,20 @@ kartı çıkar.
   bakiyeleri iki şubede de görünür), belgeler onaylı gelir ve **stoğu ikinci
   kez oynatmaz**. Transfere bağlı belgeler fatura ekranından düzenlenemez ve
   onayı kaldırılamaz (409); transfer iptal edilince belgeler de iptal olur.
+- **Düzeltmede fiyat:** yanıttaki satır `id`si düzeltmede geri gönderilir; satır
+  kimliği düzeltmeden sonra da aynı kalır. Maliyeti görmeyen kişi (iki şubeden
+  birinde `STOCK_VIEW` ya da `STOCK_MANAGE` yok) fiyatı boş gönderir ve kayıtlı
+  birim fiyat korunur; birim değişirse fiyat çevrilir (kuruşun altı
+  `exactUnitPrice` ile saklanır). Kimliksiz istekte aynı ürünün satırları farklı
+  fiyatlıysa ve satırlar aynen durmuyorsa `409 TRANSFER_PRICE_AMBIGUOUS` döner.
+  Transferde olmayan satır kimliği `409 TRANSFER_LINES_CHANGED` döner.
+- **Bilinmeyen fiyat:** fiyat yazılmamış ve kartın maliyeti yoksa satır fiyatsızdır
+  (`unpriced`, fiyat ve tutar boş); yazılan 0 gerçek sıfırdır. Toplamın yanında
+  `unpricedCount` gelir. Bu ayrım 20270301188000 göçünden sonraki satırlarda
+  vardır; daha eski 0'ların hangisinin bilinmeyen olduğu bilinemez.
+- Tutarı 32 bitlik sütuna sığmayan transfer, maliyeti görene `400 Tutar çok büyük.`
+  döner. Görmeyene bu hata verilmez (sınırın yerinden fiyat hesaplanırdı);
+  satırları fiyatsız yazılır.
 - Yoldaki transfer düzeltilebilir (fatura oluşturulmamışsa); teslim alınmış
   transfer düzeltilmez, iptal edilir (ters hareket). Belge numarası
   `TRF-YYYYAAGG-NNN`.
@@ -162,6 +176,32 @@ kartı çıkar.
   güncellenir; onay kaldırılınca giriş iptal edilir (ters hareket). Faturadan
   gelen giriş stok girişi ekranından ayrıca iptal edilemez (409).
 - İade faturası, satış faturası ve irsaliye stoğu oynatmaz.
+
+## Aynı anda gelen istekler
+
+Belgenin durumunu değiştiren her istek önce belgenin satırını kilitler, durumu
+ve satırları sonra okur (`src/stock/stock-locks.ts`). Aynı belgeye aynı anda
+gelen ikinci istek, birincinin bıraktığı durumu görür ve o durumun 409'unu
+alır; stok bir kez değişir. Kapsam: transfer, stok girişi, zayi, sayım, depo
+sıfırlama, açılış aktarımı, ürün talebi, geri çağırma, satış düşümü, sipariş
+teslimi ve iptali, alış ve iade faturası, fatura eşleme.
+
+- Kilit sırası her yerde aynıdır: fatura, sipariş, stok belgesi ya da satış
+  fişi, ürün talepleri, depo (sayım), belge numarası, ürün kartları. Aynı
+  türden satırlar kimlik sırasıyla kilitlenir. Yeni bir işlem bu sırayı bozarsa
+  iki istek birbirini kilitler.
+- Bir işlem birden çok kez hareket yazacaksa bütün ürünlerini baştan kilitler.
+  400 fişten büyük satış aktarımı parça parça işlenir; o işletmelerin bütün
+  kartları baştan kilitlenir.
+- Kısmi teslim ve kısmi sevk belgeyi açık bırakır; yinelenen istek durumdan
+  anlaşılmaz. Beklerken miktar değiştiyse 409 "Belge bu arada değişti; sayfayı
+  yenileyip yeniden deneyin." döner. Sonradan yinelenen istek için ekran
+  gördüğü miktarı gönderir: teslimde `lines[].receivedBefore`, talep sevkinde
+  `lines[].shippedBefore` (isteğe bağlı; güncel miktardan farklıysa aynı 409).
+- Yeni belge açan istek (giriş, zayi, transfer) iki kez gelirse iki belge
+  açılır; bunu ayırt edecek bir istek anahtarı yoktur.
+
+Testler: `test/stok-cift-istek.e2e-spec.ts`, `test/satinalma-cift-istek.e2e-spec.ts`.
 
 ## Ekranlar
 

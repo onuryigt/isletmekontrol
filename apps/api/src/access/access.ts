@@ -149,6 +149,11 @@ export class Access {
     return this.modules.has(module);
   }
 
+  /** Modül yalnız bu şubede mi kapatılmış? Hesap sahibi için de geçerlidir. */
+  moduleBlockedAt(module: ModuleKey, branchId: string): boolean {
+    return !!this.excluded.get(module)?.has(branchId.toLowerCase());
+  }
+
   /** Açık modüller → true/false. Arayüz "modül kapalı" durumunu buna göre gösterir. */
   moduleMap(): Record<ModuleKey, boolean> {
     return Object.fromEntries(MODULE_KEYS.map((k) => [k, this.modules.has(k)])) as Record<ModuleKey, boolean>;

@@ -448,6 +448,10 @@ export class DepthQueryDto extends SalesQueryDto {
   @IsOptional() @Type(() => Number) @IsNumber() @Min(1.2) @Max(10) factor?: number;
   /** rapor3, olağandışı ikram: bu tutarın (TL) altındaki ikram işaretlenmez (varsayılan 50). */
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1_000_000) minTreat?: number;
+  /** Satış sayılarında maliyet ve brüt kâr sütunları. */
+  @IsOptional() @IsIn(['yes', 'no']) cost?: 'yes' | 'no';
+  /** Maliyet yöntemi: şimdilik yalnız son alış fiyatı. */
+  @IsOptional() @IsIn(['LAST']) costMethod?: 'LAST';
   @IsOptional() @IsString() @MaxLength(80) q?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) limit?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(1_000_000) offset?: number;

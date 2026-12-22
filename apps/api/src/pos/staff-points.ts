@@ -8,15 +8,14 @@
  * staffPin) ya da QR'la (`PosStaffPurchase`, telefondan onay) tanınır.
  * Ödeme ciroya girmez; satış kaydında personel tüketimi olarak yansır.
  */
-import { BadRequestException, ForbiddenException, HttpException, HttpStatus, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
-import { verifyPassword } from '../auth/password';
 import type { Tx } from '../db/prisma.service';
 import { dayIn } from '../workforce/dates';
 import { lineTotal } from './money';
 import type { AllocationRow, KindInput, KindResult, PaymentRef } from './payment-kinds';
-import { PIN_LOCK_MS, PIN_MAX_FAILS } from './pin';
+import { lockPin, pinLockedUntil, tryPin } from './pin-guard';
 import type { StaffCtx } from './pos-auth.service';
 import { tmsg } from '../i18n/msg';
 
@@ -109,20 +108,21 @@ export async function staffItems(tx: Tx, businessId: string, branchId: string, r
 const extrasError = (name: string) =>
   new UnprocessableEntityException({ statusCode: 422, code: 'STAFF_NOT_ALLOWED', reason: 'EXTRAS', message: tmsg('"{name}" kalemindeki ek ücretli seçenekler personel puanıyla alınamaz (işletme ayarı).', { name }) });
 
-/** Personel PIN'i (personel alımı). 5 hatalı denemede PIN 15 dk kilitlenir. */
-async function staffByPin(tx: Tx, membershipId: string, pin: string, now = Date.now()): Promise<{ membershipId: string; name: string }> {
-  const p = await tx.posStaffPin.findUnique({ where: { membershipId } });
+/**
+ * Personel PIN'i (personel alımı). 5 hatalı denemede PIN 15 dk kilitlenir.
+ * Hata döndürülür, fırlatılmaz: ödeme işleminden önce, kendi işleminde
+ * çağrılır (`payment-proof`) ki hatalı deneme sayısı kalsın.
+ */
+export async function staffByPin(tx: Tx, membershipId: string, pin: string, terminalId: string | null, now = Date.now()): Promise<{ membershipId: string; name: string } | Error> {
+  const p = await lockPin(tx, membershipId);
   const m = await tx.membership.findUnique({ where: { id: membershipId }, select: { id: true, status: true, user: { select: { fullName: true } } } });
-  if (!p || !m || m.status !== 'ACTIVE') throw new ForbiddenException({ statusCode: 403, code: 'STAFF_PIN_INVALID', message: 'Personel bulunamadı ya da PIN tanımlı değil.' });
-  if (p.lockedUntil && p.lockedUntil.getTime() > now) {
-    throw new HttpException({ statusCode: 423, code: 'POS_PIN_LOCKED', lockedUntil: p.lockedUntil, message: tmsg('{fullName} için PIN kilitli: çok fazla hatalı deneme.', { fullName: m.user.fullName }) }, HttpStatus.LOCKED);
+  if (!p || !m || m.status !== 'ACTIVE') return new ForbiddenException({ statusCode: 403, code: 'STAFF_PIN_INVALID', message: 'Personel bulunamadı ya da PIN tanımlı değil.' });
+  const until = pinLockedUntil(p, now);
+  if (until) {
+    return new HttpException({ statusCode: 423, code: 'POS_PIN_LOCKED', lockedUntil: until, message: tmsg('{fullName} için PIN kilitli: çok fazla hatalı deneme.', { fullName: m.user.fullName }) }, HttpStatus.LOCKED);
   }
-  if (!(await verifyPassword(pin, p.pinHash))) {
-    const fails = p.failedAttempts + 1;
-    const lockedUntil = fails >= PIN_MAX_FAILS ? new Date(now + PIN_LOCK_MS) : null;
-    await tx.posStaffPin.update({ where: { id: p.id }, data: { failedAttempts: lockedUntil ? 0 : fails, lockedUntil } });
-    throw new ForbiddenException({ statusCode: 403, code: 'STAFF_PIN_INVALID', attemptsLeft: PIN_MAX_FAILS - fails, message: 'Personel PIN\'i hatalı.' });
-  }
+  const tried = await tryPin(tx, p, pin, now, { terminalId, payment: true });
+  if (!tried.ok) return new ForbiddenException({ statusCode: 403, code: 'STAFF_PIN_INVALID', attemptsLeft: tried.attemptsLeft, message: 'Personel PIN\'i hatalı.' });
   return { membershipId: m.id, name: m.user.fullName };
 }
 
@@ -199,7 +199,9 @@ export async function prepareStaffPointsPayment(i: KindInput): Promise<KindResul
   let purchase: Prisma.PosStaffPurchaseGetPayload<object> | null = null;
   if (i.dto.staffMembershipId) {
     if (!i.dto.staffPin) throw new BadRequestException({ statusCode: 400, code: 'STAFF_PIN_REQUIRED', message: 'Personelin PIN\'ini girin.' });
-    staff = await staffByPin(tx, i.dto.staffMembershipId, i.dto.staffPin);
+    // PIN bu işlemden önce denendi (`payment-proof`); denenmediyse adisyon o sırada değişmiştir.
+    if (i.proof?.staff?.membershipId !== i.dto.staffMembershipId) throw new ConflictException('İşlem aynı anda iki kez gönderildi; yeniden deneyin.');
+    staff = i.proof.staff;
   } else {
     await tx.$queryRawUnsafe("SELECT id FROM pos_staff_purchases WHERE account_id=$1::uuid AND ticket_id=$2::uuid AND id=$3::uuid AND status='CONFIRMED' FOR UPDATE", ctx.accountId, ticket.id, i.dto.clientOpId);
     purchase = await tx.posStaffPurchase.findFirst({ where: { id: i.dto.clientOpId, ticketId: ticket.id, status: 'CONFIRMED', paymentId: null, expiresAt: { gt: new Date() } }, orderBy: { decidedAt: 'desc' } });

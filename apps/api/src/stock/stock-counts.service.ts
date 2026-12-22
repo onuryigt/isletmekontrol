@@ -21,9 +21,11 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
 import { convertQuantity, Dec, dec, num, roundQty, UnitMismatchError, ZERO } from './stock';
+import { seesCost } from './cost-access';
 import { countDiff } from './stock-calc';
 import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, todayIn, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { StockLedger } from './stock-ledger';
+import { lockProducts } from './stock-locks';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CountApproveDto, CountApproveLinesDto, CountCheckQueryDto, CountEntriesDto, CountQueryDto, CountRecountDto, CreateCountsDto, ReasonDto } from './stock2.dto';
 import { tmsg } from '../i18n/msg';
@@ -256,13 +258,15 @@ export class StockCountsService {
         archived: !!r.archivedAt,
       };
     });
-    return { items, range };
+    // Görülmeyen şubenin onaylı farkı toplama 0 diye girmez: o zaman toplam da gizlidir.
+    const hiddenTotal = (branches.length > 0 && !branches.some((b) => access.coversBranch('STOCK_VIEW', b))) || rows.some((r) => r.diffAmount !== null && !access.coversBranch('STOCK_VIEW', branchOf.get(r.branchId)!));
+    return { items, range, hiddenTotal };
   }
 
   list(access: Access, q: CountQueryDto) {
     requireAny(access, COUNT_READERS);
     return this.db.run(access, async (tx) => {
-      const { items, range } = await this.listRows(tx, access, q);
+      const { items, range, hiddenTotal } = await this.listRows(tx, access, q);
       return {
         from: range.fromDay,
         to: range.toDay,
@@ -272,7 +276,7 @@ export class StockCountsService {
           open: items.filter((i) => i.status === 'OPEN').length,
           submitted: items.filter((i) => i.status === 'SUBMITTED').length,
           approved: items.filter((i) => i.status === 'APPROVED').length,
-          diffAmount: items.reduce((s, i) => s + (i.diffAmount ?? 0), 0),
+          diffAmount: hiddenTotal ? null : items.reduce((s, i) => s + (i.diffAmount ?? 0), 0),
         },
         canCreate: access.has('STOCK_COUNT'),
       };
@@ -301,17 +305,19 @@ export class StockCountsService {
   private async detailIn(tx: Tx, access: Access, id: string) {
     const c = await this.load(tx, id);
     const branch = await this.branchFor(tx, access, c, COUNT_READERS);
+    // Beklenen miktar ve fark stok görme yetkisi ister (kör sayım). Birim maliyet ayrı: stok ekranlarının maliyet kuralı.
     const sees = access.coversBranch('STOCK_VIEW', branch);
+    const showCost = seesCost(access, [branch]);
     const units = await unitMap(tx);
     // Açık sayımda beklenen miktar canlıdır (bugünkü bakiye); gönderilmiş sayımda gönderim anınınki.
     const live = sees && c.status === 'OPEN' ? await this.expectedAt(tx, c.warehouseId, c.lines.map((l) => l.productId), new Date()) : null;
-    const costs = live ? await tx.stockProduct.findMany({ where: { id: { in: c.lines.map((l) => l.productId) } }, select: { id: true, lastCost: true } }) : [];
+    const costs = c.status === 'OPEN' && showCost ? await tx.stockProduct.findMany({ where: { id: { in: c.lines.map((l) => l.productId) } }, select: { id: true, lastCost: true } }) : [];
     const costOf = new Map(costs.map((p) => [p.id, p.lastCost]));
     const recountAmount = await this.recountThreshold(tx, c.businessId);
     const lines = c.lines
       .map((l) => {
         const expected = live ? (live.get(l.productId) ?? ZERO) : l.expectedQuantity;
-        const unitCost = live ? (costOf.get(l.productId) ?? null) : l.unitCost;
+        const unitCost = c.status === 'OPEN' ? (costOf.get(l.productId) ?? null) : l.unitCost;
         const d = l.countedQuantity !== null && expected !== null ? countDiff(l.countedQuantity, expected, unitCost) : null;
         return {
           id: l.id,
@@ -335,7 +341,7 @@ export class StockCountsService {
           diff: sees && d ? Number(d.diff) : null,
           diffAmount: sees && d ? d.amount : null,
           errorRate: sees && d ? d.errorRate : null,
-          unitCost: sees ? num(unitCost) : null,
+          unitCost: showCost ? num(unitCost) : null,
           correction: sees ? num(l.correction) : null,
           /** İkinci sayım: fark tutarı eşiği aşıyor ve henüz ikinci kez sayılmadı (onay bunu bekler). */
           needsRecount: sees && c.status === 'SUBMITTED' && needsRecount(d?.amount ?? null, recountAmount, l.recountedAt),
@@ -526,6 +532,8 @@ export class StockCountsService {
       const measured = lines.filter(l => l.countedQuantity !== null).map(l => l.productId);
       if (!measured.length) throw new BadRequestException('Henüz hiçbir ürün sayılmadı.');
       if (await this.pendingCard(tx, c, measured)) throw new ConflictException('Önce bu depoda bekleyen sayımı onaylayın veya arşivleyin.');
+      // Bakiye ve hareketler aynı andan okunsun: ürünlere o sırada başka hareket yazılmaz.
+      await lockProducts(tx, lines.map((l) => l.productId));
       const now = new Date();
       const expected = await this.expectedAt(tx, c.warehouseId, lines.map((l) => l.productId), now);
       const costs = await tx.stockProduct.findMany({ where: { id: { in: lines.map((l) => l.productId) } }, select: { id: true, lastCost: true } });
@@ -625,6 +633,7 @@ export class StockCountsService {
       if (dto.approveAll) await tx.stockCountLine.updateMany({ where: { countId: id, countedQuantity: { not: null } }, data: { approved: true } });
       const lines = await tx.stockCountLine.findMany({ where: { countId: id, approved: true, countedQuantity: { not: null } } });
       if (!lines.length) throw new BadRequestException('Onaylanmış satır yok; satırları onaylayın ya da tümünü onaylayarak eşitleyin.');
+      await lockProducts(tx, lines.map((l) => l.productId));
       await this.requireCurrentSnapshot(tx, c, lines.map(l => l.productId));
       const expected = await this.expectedAt(tx, c.warehouseId, lines.map((l) => l.productId), c.snapshotAt!);
       // İkinci sayım zorunluluğu: fark tutarı eşiği aşan satır ikinci kez sayılmadan eşitlenmez.

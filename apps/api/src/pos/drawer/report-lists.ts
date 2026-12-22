@@ -38,7 +38,8 @@ export interface OptionLine {
 
 export interface RefundDoc {
   saleId: string;
-  lines: { name: string; productKey: string; quantity: number; amount: number }[];
+  /** İade edilen kalemler ve (tutarı ayrı yazılmayan) menü bileşenleri. */
+  lines: { name: string; productKey: string; quantity: number; amount: number | null }[];
 }
 
 const NO_CATEGORY = 'Kategorisiz';
@@ -116,6 +117,14 @@ export function productList(rows: Rows, optionLines: OptionLine[], refundDocs: R
     if (sale.type === 'RETURN') {
       const open = [...(docs.get(sale.id) ?? [])];
       for (const item of sale.items) {
+        // Seçeneğin iadesi satıştaki gibi üst ürünün tutarındadır; notu üst ürünün adıyla başlar.
+        const parent = lines.find(l => l.asSaleLine && l.productKey === item.productKey && item.note?.startsWith(`${optionNote(l.parentName)} · `));
+        if (parent) {
+          const entry = entryOf(parent.parentCategory, parent.parentKey, parent.parentName);
+          rename(entry, baseName(lines, parent.parentKey, parent.parentName), 0);
+          entry.returnedTotal += item.total;
+          continue;
+        }
         // Stoğa alınmayan iadede kalem adedi 0 yazılır; gerçek adet iade belgesindedir.
         const same = (l: RefundDoc['lines'][number]) => l.productKey === item.productKey && l.name === item.name;
         let at = open.findIndex(l => same(l) && l.amount === item.total);
@@ -188,16 +197,16 @@ export function productList(rows: Rows, optionLines: OptionLine[], refundDocs: R
 async function loadProducts(tx: Tx, p: Period, rows: Rows, setting: string) {
   const branchId = p.site.id;
   if (!rows.length) return productList(rows, [], [], new Map(), setting);
-  // Eski fişin bu aralıktaki iadesi için de boy satırları gerekir: iki boy tek üründür, adı boysuz yazılır.
+  // Eski fişin bu aralıktaki iadesi için de boy ve seçenek satırları gerekir: iki boy tek üründür, adı boysuz yazılır; seçenek üst ürününe eklenir.
   const optionLines = await tx.$queryRaw<OptionLine[]>(Prisma.sql`
     SELECT l.ticket_id AS "ticketId", l.kind, l.name, l.group_name AS "groupName", l.product_key AS "productKey",
       l.quantity::float8 AS quantity, l.as_sale_line AS "asSaleLine",
       u.id AS "parentId", u.name AS "parentName", u.product_key AS "parentKey", u.category_name AS "parentCategory"
     FROM (
-      SELECT id, account_id, true AS sold FROM pos_tickets
+      SELECT id, account_id FROM pos_tickets
       WHERE branch_id = ${branchId}::uuid AND closed_at >= ${p.from} AND closed_at < ${p.to}
       UNION ALL
-      SELECT DISTINCT r.ticket_id, r.account_id, false
+      SELECT DISTINCT r.ticket_id, r.account_id
       FROM pos_refunds r
       JOIN sales s ON s.id = r.sale_id AND s.branch_id = r.branch_id
       JOIN pos_tickets o ON o.id = r.ticket_id AND o.account_id = r.account_id
@@ -206,11 +215,16 @@ async function loadProducts(tx: Tx, p: Period, rows: Rows, setting: string) {
     ) t
     JOIN pos_ticket_lines l ON l.ticket_id = t.id AND l.account_id = t.account_id
     JOIN pos_ticket_lines u ON u.id = l.parent_line_id AND u.account_id = l.account_id
-    WHERE l.removed_at IS NULL AND (l.kind = 'PORTION' OR (l.kind = 'OPTION' AND t.sold))
+    WHERE l.removed_at IS NULL AND l.kind IN ('PORTION', 'OPTION')
     ORDER BY l.ticket_id, l.sort_order, l.created_at, l.id
   `);
   const refundDocs = await tx.$queryRaw<RefundDoc[]>(Prisma.sql`
-    SELECT r.sale_id AS "saleId", r.lines
+    SELECT r.sale_id AS "saleId", r.lines || COALESCE((
+      SELECT jsonb_agg(jsonb_build_object('name', c.name, 'productKey', c.product_key, 'quantity', ROUND(c.quantity * (x ->> 'quantity')::numeric / u.quantity, 3), 'amount', NULL) ORDER BY c.sort_order, c.id)
+      FROM jsonb_array_elements(r.lines) x
+      JOIN pos_ticket_lines u ON u.id = (x ->> 'lineId')::uuid AND u.account_id = r.account_id AND u.kind = 'SET' AND u.quantity > 0
+      JOIN pos_ticket_lines c ON c.parent_line_id = u.id AND c.account_id = u.account_id AND c.kind = 'COMPONENT' AND c.removed_at IS NULL
+    ), '[]'::jsonb) AS lines
     FROM pos_refunds r
     JOIN sales s ON s.id = r.sale_id AND s.branch_id = r.branch_id
     WHERE r.branch_id = ${branchId}::uuid AND s.sold_at >= ${p.from} AND s.sold_at < ${p.to}

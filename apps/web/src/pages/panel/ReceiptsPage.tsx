@@ -30,17 +30,20 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import type { SaleListRow, SalesList } from '../../api/types';
 import { EmptyState, ErrorAlert, errorText, Loading, PageHeader } from '../../components/common';
+import { isMixedCurrency, MixedCurrencyNotice } from '../../components/MixedCurrencyNotice';
 import { StatusBadge } from '../../components/ui';
 import { fmtDate, fmtDateTime, fmtDuration, fmtMoney, fmtNumber, fmtPct, timeOf } from '../../lib/format';
 import { can } from '../../lib/permissions';
 import { useBranches, useBusinesses, useMembers, useSaleAlertSummary, useSalesList } from '../../lib/queries';
 import {
   alertSummaryPath,
+  discountsPath,
   eAdisyonExportRequest,
   type EAdisyonPdfMode,
   parseReceiptFilters,
@@ -68,7 +71,7 @@ import { useSyncSharedBranch } from '../../lib/sharedBranch';
 import { useDebounced } from '../../lib/useDebounced';
 import { BranchSelect } from './BranchFilter';
 import { ExportButtons } from './finance/common';
-import { ReceiptAlerts, ReceiptPager } from './ReceiptAlerts';
+import { ReceiptAlerts, ReceiptPager, useReceiptExportScope } from './ReceiptAlerts';
 import { ReceiptDetailDialog } from './ReceiptDetail';
 import { ReceiptDiscounts } from './ReceiptDiscounts';
 import { salesRangeError } from './salesFilters';
@@ -84,6 +87,7 @@ const keepsPage = (patch: Partial<ReceiptFilters>) => Object.keys(patch).every((
 export function ReceiptsPage() {
   const [search, setSearch] = useSearchParams();
   const access = useAccess();
+  const { accountId } = useSession();
   const businesses = useBusinesses();
   const branches = useBranches();
   const members = useMembers(can(access.data, 'MEMBER_VIEW'));
@@ -110,16 +114,18 @@ export function ReceiptsPage() {
     if (branches.data && filters.branchId && !branches.data.some((b) => b.id === filters.branchId)) setBranch('');
   }, [branches.data, filters.branchId, setBranch]);
 
+  // Bir önceki kapsama ait kişi ve sayaçları yeni filtre sonuçları gibi göstermeyin.
+  const currentSummary = enabled && !summary.error && !summary.isPlaceholderData ? summary.data : undefined;
   const staffOptions = useMemo(() => {
     const names = new Map<string, string>();
     for (const m of members.data ?? []) names.set(m.id, m.user.fullName);
-    for (const s of summary.data?.staff ?? []) if (s.membershipId && s.name && !names.has(s.membershipId)) names.set(s.membershipId, s.name);
+    for (const s of currentSummary?.staff ?? []) if (s.membershipId && s.name && !names.has(s.membershipId)) names.set(s.membershipId, s.name);
     if (filters.staffId && !names.has(filters.staffId)) names.set(filters.staffId, 'Seçili personel');
     return [...names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-  }, [members.data, summary.data, filters.staffId]);
+  }, [members.data, currentSummary, filters.staffId]);
 
   const presets = rangePresets();
-  const pending = summary.data?.totals.pending ?? 0;
+  const pending = currentSummary?.totals.pending ?? 0;
   const dirty = !!(filters.businessId || filters.branchId || filters.staffId || filters.kind !== 'ALL' || filters.method || filters.q || filters.alertKind !== 'ALL' || filters.review !== 'ALL');
 
   return (
@@ -192,10 +198,10 @@ export function ReceiptsPage() {
           ))}
         </Stack>
       )}
-      {filters.tab === 'fisler' && <ReceiptList filters={filters} update={update} enabled={enabled} canManage={can(access.data, 'SALES_MANAGE')} />}
-      {filters.tab === 'supheli' && <ReceiptAlerts filters={filters} update={update} summary={summary} enabled={enabled} membershipId={access.data?.membershipId} />}
-      {filters.tab === 'indirim' && <ReceiptDiscounts filters={filters} update={update} enabled={enabled} />}
-      {filters.saleId && <ReceiptDetailDialog saleId={filters.saleId} onClose={() => update({ saleId: '' })} />}
+      {filters.tab === 'fisler' && <ReceiptList key={accountId} filters={filters} update={update} enabled={enabled} canManage={can(access.data, 'SALES_MANAGE')} />}
+      {filters.tab === 'supheli' && <ReceiptAlerts key={accountId + alertSummaryPath(filters)} filters={filters} update={update} summary={summary} enabled={enabled} membershipId={access.data?.membershipId} />}
+      {filters.tab === 'indirim' && <ReceiptDiscounts key={accountId + discountsPath(filters)} filters={filters} update={update} enabled={enabled} />}
+      {filters.saleId && <ReceiptDetailDialog key={accountId + '/' + filters.saleId} saleId={filters.saleId} onClose={() => update({ saleId: '' })} />}
     </>
   );
 }
@@ -251,7 +257,7 @@ function ReceiptList({ filters, update, enabled, canManage }: { filters: Receipt
       </Stack>
       <ErrorAlert error={list.error} />
       {enabled && list.isPending && <Loading label={translate('Fişler yükleniyor')} />}
-      {list.data &&
+      {enabled && !list.error && list.data &&
         (list.data.rows.length === 0 ? (
           <EmptyState
             title={narrowed ? translate('Bu süzgeçlere uyan fiş yok') : translate('Bu aralıkta fiş yok')}
@@ -272,9 +278,10 @@ function ReceiptList({ filters, update, enabled, canManage }: { filters: Receipt
           />
         ) : (
           <ReceiptTable
+            key={salesListExportPath({ ...filters, sort: 'soldAt', dir: 'desc' })}
             data={list.data}
             filters={filters}
-            stale={list.isPlaceholderData}
+            stale={list.isPlaceholderData || text.trim() !== filters.q}
             onPage={(page) => update({ page })}
             onSort={(sort) => update(sort === filters.sort ? { dir: filters.dir === 'desc' ? 'asc' : 'desc' } : { sort, dir: sort === 'table' || sort === 'receipt' ? 'asc' : 'desc' })}
             onOpen={(id) => update({ saleId: id })}
@@ -342,7 +349,39 @@ const SM = { display: { xs: 'none', sm: 'table-cell' } } as const;
 const MD = { display: { xs: 'none', md: 'table-cell' } } as const;
 const LG = { display: { xs: 'none', lg: 'table-cell' } } as const;
 
+/** Sayfa ve sıralama değişse de aynı hesap ve süzgecin toplamı ortaktır. */
+function receiptScope(path: unknown) {
+  if (typeof path !== 'string' || !path.startsWith('/sales?')) return null;
+  const params = new URLSearchParams(path.slice('/sales?'.length));
+  for (const key of ['limit', 'offset', 'sort', 'dir']) params.delete(key);
+  params.sort();
+  return params.toString();
+}
+
 function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: SalesList; filters: ReceiptFilters; stale: boolean; onPage(p: number): void; onSort(s: ReceiptSort): void; onOpen(id: string): void }) {
+  const client = useQueryClient();
+  const { accountId } = useSession();
+  // Dosya oluşturulurken farklı birim saptandıysa eski toplam süzgeçten dönünce de gösterilmemeli.
+  // Satırlar kendi birimlerinde geçerlidir. Sonraki başarılı liste yanıtı toplamı yeniden belirler.
+  const markMixed = (error: unknown) => {
+    if (!isMixedCurrency(error)) return;
+    const scope = receiptScope(salesListPath(filters));
+    const match = {
+      queryKey: ['sales-list', accountId],
+      predicate: ({ queryKey }: { queryKey: readonly unknown[] }) => receiptScope(queryKey[2]) === scope,
+    };
+    const codes = (error.details as { currencies?: unknown } | undefined)?.currencies;
+    const currencies = Array.isArray(codes) ? codes.filter((c): c is string => typeof c === 'string' && /^[A-Z]{3}$/.test(c)) : [];
+    void client.cancelQueries(match);
+    client.setQueriesData<SalesList>(match, old => old && ({
+      ...old, currency: null, currencies,
+      sums: { ...old.sums, total: null, discountTotal: null },
+    }));
+    void client.invalidateQueries({ ...match, refetchType: 'none' });
+  };
+  const mixed = (data.currencies?.length ?? 0) > 1 || data.sums.total === null || data.sums.discountTotal === null;
+  const exportPath = salesListExportPath(filters);
+  const exportDisabled = stale || mixed || data.total === 0;
   const hasOther = filters.kind === 'ALL' && data.rows.some((r) => r.status === 'CANCELLED' || r.type === 'RETURN');
   const sortKey = RECEIPT_SORTS.find((o) => o.value === filters.sort)?.label;
   const sortLabel = sortKey ? translate(sortKey) : translate('Satış zamanı');
@@ -379,8 +418,8 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
           {translate('Kapanışa göre sırala')}{' '}{filters.sort === 'closedAt' && (filters.dir === 'asc' ? '↑' : '↓')}
         </Button>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-          <EAdisyonButton rows={data.rows} selected={selected} onDone={() => setPicked(new Set())} />
-          <ExportButtons path={salesListExportPath(filters)} name="fisler" disabled={data.total === 0} />
+          <EAdisyonButton key={exportPath} onMixedCurrency={markMixed} disabled={exportDisabled} rows={data.rows} selected={selected} onDone={() => setPicked(new Set())} />
+          <ExportButtons onMixedCurrency={markMixed} path={exportPath} name="fisler" disabled={exportDisabled} />
         </Stack>
       </Stack>
       <TableContainer>
@@ -392,7 +431,7 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
                   size="small"
                   checked={allPicked}
                   indeterminate={selected.length > 0 && !allPicked}
-                  disabled={selectable.length === 0}
+                  disabled={exportDisabled || selectable.length === 0}
                   onChange={togglePage}
                   slotProps={{ input: { 'aria-label': translate('Sayfadaki kapalı adisyonların hepsini seç') } }}
                 />
@@ -433,7 +472,7 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
           </TableHead>
           <TableBody>
             {data.rows.map((r) => (
-              <ReceiptRow key={r.id} row={r} onOpen={onOpen} selectable={selectable.includes(r.id)} checked={picked.has(r.id)} onToggle={() => toggle(r.id)} />
+              <ReceiptRow key={r.id} row={r} onOpen={onOpen} selectable={!exportDisabled && selectable.includes(r.id)} checked={picked.has(r.id)} onToggle={() => toggle(r.id)} />
             ))}
           </TableBody>
           <TableFooter>
@@ -444,16 +483,16 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
               <TableCell sx={MD} />
               <TableCell sx={SM} />
               <TableCell align="right" sx={{ ...SM, fontWeight: 600, color: 'text.primary', ...numeric }}>
-                {data.sums.guests ? count(data.sums.guests) : '–'}
+                {!stale && data.sums.guests ? count(data.sums.guests) : '–'}
               </TableCell>
               <TableCell sx={LG} />
               <TableCell sx={MD} />
               <TableCell sx={LG} />
               <TableCell align="right" sx={{ fontWeight: 600, color: 'text.primary', ...numeric }}>
-                {fmtMoney(data.sums.total)}
+                {stale || mixed || data.sums.total === null ? '–' : fmtMoney(data.sums.total, data.currency)}
               </TableCell>
               <TableCell align="right" sx={{ ...SM, fontWeight: 600, color: 'text.primary', ...numeric }}>
-                {fmtMoney(data.sums.discountTotal)}
+                {stale || mixed || data.sums.discountTotal === null ? '–' : fmtMoney(data.sums.discountTotal, data.currency)}
               </TableCell>
               <TableCell sx={MD} />
               <TableCell />
@@ -461,7 +500,8 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
           </TableFooter>
         </Table>
       </TableContainer>
-      {hasOther && (
+      {mixed && <MixedCurrencyNotice currencies={data.currencies} />}
+      {!stale && !mixed && hasOther && (
         <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1 }}>
           {rich(translate('Toplam, iptal ve iade fişlerinin tutarını da içerir. Net ciro için {sayfa} sayfasına bakın.', { sayfa: slot('sayfa') }), { sayfa: <RouterLink to="/panel/satislar">{translate('Satışlar')}</RouterLink> })}
         </Typography>
@@ -479,53 +519,65 @@ export const eAdisyonEligible = (r: SaleListRow) => r.status !== 'OPEN' && r.sta
  * arşivi olarak indirir. Seçili satırlar varsa yalnız onlar; "sayfadaki hepsi"
  * seçeneği de durur. Yalnız arşiv: GİB'e iletim yapılmaz.
  */
-export function EAdisyonButton({ rows, selected = [], onDone }: { rows: SaleListRow[]; selected?: string[]; onDone?(): void }) {
+export function EAdisyonButton({ rows, selected = [], onDone, disabled, onMixedCurrency }: {
+  rows: SaleListRow[];
+  selected?: string[];
+  onDone?(): void;
+  disabled?: boolean;
+  onMixedCurrency?(error: unknown): void;
+}) {
   const { api } = useSession();
   const access = useAccess();
   const [state, setState] = useState<{ busy: boolean; note: string | null; error: string | null }>({ busy: false, note: null, error: null });
   // k5-kapanis 6: birden çok adisyonun PDF'i tek birleşik dosya ya da zip; SAP şirket kodu boşsa sunucu 1000 yazar.
   const [pdfMode, setPdfMode] = useState<EAdisyonPdfMode>('merged');
   const [companyCode, setCompanyCode] = useState('');
+  const active = useReceiptExportScope(!disabled);
   const closed = rows.filter(eAdisyonEligible).slice(0, E_ADISYON_MAX).map((r) => r.id);
-  const run = async (ids: string[], picked: boolean) => {
-    setState({ busy: true, note: null, error: null });
-    try {
-      const { blob, filename } = await api.download('/sales/receipts/e-adisyon', 'e-adisyon.zip', { postBody: { ids } });
-      saveBlob(blob, filename);
-      setState({ busy: false, note: translate('{n} adisyon XML olarak indi.', { n: ids.length }), error: null });
-      if (picked) onDone?.();
-    } catch (e) {
-      setState({ busy: false, note: null, error: errorText(e) });
-    }
-  };
   const chosen = selected.slice(0, E_ADISYON_MAX);
   const code = companyCode.trim();
   const codeError = code !== '' && !SAP_COMPANY_CODE.test(code);
   const canSap = can(access.data, 'FINANCE_VIEW');
-  const runExtra = async (kind: 'pdf' | 'sap') => {
+  async function run(kind: 'xml' | 'pdf' | 'sap', picked = true) {
+    const ids = picked ? chosen : closed;
+    if (disabled || state.busy || !ids.length || (kind === 'sap' && (codeError || !canSap))) return;
+    const req = kind === 'xml'
+      ? { path: '/sales/receipts/e-adisyon', fallback: 'e-adisyon.zip', body: { ids } }
+      : eAdisyonExportRequest(kind, ids, { mode: pdfMode, companyCode: code });
     setState({ busy: true, note: null, error: null });
     try {
-      const req = eAdisyonExportRequest(kind, chosen, { mode: pdfMode, companyCode: code });
       const { blob, filename } = await api.download(req.path, req.fallback, { postBody: req.body });
+      if (!active.current) return;
       saveBlob(blob, filename);
-      setState({ busy: false, note: kind === 'pdf' ? translate('{n} adisyon PDF olarak indi.', { n: chosen.length }) : translate('{n} adisyon SAP Excel olarak indi.', { n: chosen.length }), error: null });
-      onDone?.();
-    } catch (e) {
-      setState({ busy: false, note: null, error: errorText(e) });
+      const note = kind === 'xml' ? translate('{n} adisyon XML olarak indi.', { n: ids.length })
+        : kind === 'pdf' ? translate('{n} adisyon PDF olarak indi.', { n: ids.length })
+          : translate('{n} adisyon SAP Excel olarak indi.', { n: ids.length });
+      setState({ busy: false, note, error: null });
+      if (picked) onDone?.();
+    } catch (error) {
+      if (!active.current) return;
+      if (onMixedCurrency && isMixedCurrency(error)) {
+        onMixedCurrency(error);
+        setState({ busy: false, note: null, error: null });
+      } else {
+        setState({ busy: false, note: null, error: errorText(error) });
+      }
+    } finally {
+      if (!active.current) setState({ busy: false, note: null, error: null });
     }
-  };
+  }
   return (
     <>
       <Button
         size="small"
         variant={chosen.length ? 'contained' : 'outlined'}
-        disabled={!chosen.length || state.busy}
-        onClick={() => void run(chosen, true)}
+        disabled={disabled || !chosen.length || state.busy}
+        onClick={() => void run('xml')}
         title={translate('Seçtiğiniz kapanmış adisyonlar; GİB\'e gönderilmez, arşiv içindir.')}
       >
         {translate('Seçilenleri e-Adisyon XML olarak indir ({n})', { n: chosen.length })}
       </Button>
-      <Button size="small" variant="text" disabled={!closed.length || state.busy} onClick={() => void run(closed, false)} title={translate('Bu sayfadaki kapanmış adisyonlar; GİB\'e gönderilmez, arşiv içindir.')}>
+      <Button size="small" variant="text" disabled={disabled || !closed.length || state.busy} onClick={() => void run('xml', false)} title={translate('Bu sayfadaki kapanmış adisyonlar; GİB\'e gönderilmez, arşiv içindir.')}>
         {translate('Sayfadaki kapalı adisyonların hepsi ({n})', { n: closed.length })}
       </Button>
       {chosen.length > 1 && (
@@ -544,8 +596,8 @@ export function EAdisyonButton({ rows, selected = [], onDone }: { rows: SaleList
       <Button
         size="small"
         variant="outlined"
-        disabled={!chosen.length || state.busy}
-        onClick={() => void runExtra('pdf')}
+        disabled={disabled || !chosen.length || state.busy}
+        onClick={() => void run('pdf')}
         title={translate('Seçtiğiniz kapanmış adisyonlar; GİB\'e gönderilmez, arşiv içindir.')}
       >
         {translate('Seçilenleri PDF olarak indir ({n})', { n: chosen.length })}
@@ -566,8 +618,8 @@ export function EAdisyonButton({ rows, selected = [], onDone }: { rows: SaleList
           <Button
             size="small"
             variant="outlined"
-            disabled={!chosen.length || state.busy || codeError}
-            onClick={() => void runExtra('sap')}
+            disabled={disabled || !chosen.length || state.busy || codeError}
+            onClick={() => void run('sap')}
             title={translate('Muhasebe aktarımındaki SAP toplu kayıt şablonu; hesap kodları hesap planı eşlemenizden gelir.')}
           >
             {translate('Seçilenleri SAP Excel olarak indir ({n})', { n: chosen.length })}
@@ -636,13 +688,13 @@ function ReceiptRow({ row, onOpen, selectable, checked, onToggle }: { row: SaleL
         {row.itemCount || '–'}
       </TableCell>
       <TableCell align="right" sx={numeric}>
-        {fmtMoney(row.total)}
+        {fmtMoney(row.total, row.currency)}
       </TableCell>
       <TableCell align="right" sx={{ ...SM, whiteSpace: 'nowrap', ...numeric }}>
-        {row.discountTotal > 0 ? `${fmtMoney(row.discountTotal)}${list > 0 ? ` (${fmtPct((row.discountTotal / list) * 100)})` : ''}` : '–'}
+        {row.discountTotal > 0 ? `${fmtMoney(row.discountTotal, row.currency)}${list > 0 ? ` (${fmtPct((row.discountTotal / list) * 100)})` : ''}` : '–'}
       </TableCell>
       <TableCell align="right" sx={{ ...MD, whiteSpace: 'nowrap', ...numeric }}>
-        {row.paidTotal === null ? '–' : fmtMoney(row.paidTotal)}
+        {row.paidTotal === null ? '–' : fmtMoney(row.paidTotal, row.currency)}
         {paidDiffers && (
           <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
             {translate('toplamdan farklı')}

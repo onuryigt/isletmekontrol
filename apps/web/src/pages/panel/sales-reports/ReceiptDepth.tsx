@@ -28,9 +28,9 @@ export function receiptDepthFacts(sale: SaleDetail): [string, ReactNode][] {
   add(translate('İş günü'), sale.businessDate && sale.businessDate.slice(0, 10) !== sale.soldAt.slice(0, 10) ? fmtDate(sale.businessDate.slice(0, 10)) : null);
   add(translate('Açılış'), sale.openedAt ? fmtDateTime(sale.openedAt) : null);
   add(translate('Kapanış'), sale.closedAt ? fmtDateTime(sale.closedAt) : null);
-  add(translate('Servis bedeli'), sale.serviceCharge ? fmtMoney(sale.serviceCharge) : null);
-  add(translate('Bahşiş'), sale.tipTotal ? `${fmtMoney(sale.tipTotal)} (${translate('toplama girmez')})` : null);
-  add(translate('İkram'), sale.treatTotal ? fmtMoney(sale.treatTotal) : null);
+  add(translate('Servis bedeli'), sale.serviceCharge ? fmtMoney(sale.serviceCharge, sale.currency) : null);
+  add(translate('Bahşiş'), sale.tipTotal ? `${fmtMoney(sale.tipTotal, sale.currency)} (${translate('toplama girmez')})` : null);
+  add(translate('İkram'), sale.treatTotal ? fmtMoney(sale.treatTotal, sale.currency) : null);
   add(translate('İndirim adı'), sale.discountName);
   add(translate('İndirim nedeni'), sale.discountReason);
   add(translate('İptal eden'), sale.cancelledByName);
@@ -48,11 +48,11 @@ function Title({ children }: { children: ReactNode }) {
 }
 
 /** Kalem adının yanına düşülecek kısa not: ikram, menü içi, kalem indirimi, not. */
-export function itemDepthNote(i: SaleDetail['items'][number]): string {
+export function itemDepthNote(i: SaleDetail['items'][number], currency?: string | null): string {
   const parts: string[] = [];
-  if (i.treat) parts.push(i.grossTotal ? translate('İkram ({fmtMoney})', { fmtMoney: fmtMoney(i.grossTotal) }) : translate('İkram'));
+  if (i.treat) parts.push(i.grossTotal ? translate('İkram ({fmtMoney})', { fmtMoney: fmtMoney(i.grossTotal, currency) }) : translate('İkram'));
   if (i.inBundle) parts.push(translate('Menü içinde'));
-  if (i.discountTotal) parts.push(`${i.discountName ?? translate('İndirim')} ${fmtMoney(i.discountTotal)}`);
+  if (i.discountTotal) parts.push(`${i.discountName ?? translate('İndirim')} ${fmtMoney(i.discountTotal, currency)}`);
   if (i.note) parts.push(i.note);
   return parts.join(' · ');
 }
@@ -119,7 +119,7 @@ export function ReceiptDepthSections({ sale }: { sale: SaleDetail }) {
                     <TableCell>{translate(VOID_STATE[p.state] ?? p.state)}</TableCell>
                     <TableCell>{p.removedByName ?? '–'}</TableCell>
                     <TableCell align="right" sx={numeric}>
-                      {fmtMoney(p.amount)}
+                      {fmtMoney(p.amount, sale.currency)}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -155,7 +155,7 @@ export function ReceiptDepthSections({ sale }: { sale: SaleDetail }) {
                       {r.quantity.toLocaleString(currentLocale())}
                     </TableCell>
                     <TableCell align="right" sx={numeric}>
-                      {fmtMoney(r.total)}
+                      {fmtMoney(r.total, sale.currency)}
                     </TableCell>
                     <TableCell>{r.waste ? translate('Zayi') : r.sentToKitchen === false ? translate('Hazırlanmadan silindi') : '–'}</TableCell>
                     <TableCell>{r.removedByName ?? '–'}</TableCell>

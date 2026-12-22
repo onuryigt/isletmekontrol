@@ -18,6 +18,11 @@ const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4
 
 /** İstanbul saatiyle (UTC+3) bir günün saati. */
 const ist = (day: string, hm: string) => new Date(`${day}T${hm}:00+03:00`).toISOString();
+/** Şu an yerel saati 12:00-12:59 olan dilim: "bir saat önce başlayan vardiya" test ne zaman koşarsa koşsun aynı günde kalır. */
+const noonZone = () => {
+  const ahead = 12 - new Date().getUTCHours();
+  return ahead === 0 ? 'Etc/GMT' : `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`;
+};
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 
 interface Person {
@@ -113,7 +118,20 @@ describe('telefonda yönetici ekranları (53. aşama)', () => {
 
   // ---------------------------------------------------------------------------
   describe('yönetici "Durum" özeti ve canlı durum', () => {
+    const setZone = async (zone: string) => {
+      const db = new Client({ connectionString: testEnv().ownerUrl });
+      await db.connect();
+      try {
+        await db.query('UPDATE branches SET timezone = $2 WHERE account_id = $1', [A.accountId, zone]);
+      } finally {
+        await db.end();
+      }
+    };
+    // Sonraki bölümler İstanbul saatiyle kurulu.
+    afterAll(() => setZone('Europe/Istanbul'));
+
     beforeAll(async () => {
+      await setZone(noonZone());
       const now = Date.now();
       // Ali şu an çalışıyor (vardiyası bir saat önce başladı, 20 dakika geç girdi).
       await api(A)

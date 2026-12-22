@@ -256,7 +256,21 @@ function salePayment(p: MirrorPayment): NormalizedPayment {
   };
 }
 
-type SaleItemOut = NormalizedSale['items'][number];
+export type SaleItemOut = NormalizedSale['items'][number];
+
+/** Bir üst kalemin satış satırları; Ödenmez, personel puanı ve sadakat payları düşülmüş tutarlarıyla. */
+export function saleItemsByLine(lines: MirrorLine[], payments: MirrorPayment[], pricing: Pricing): Map<string, SaleItemOut[]> {
+  const active = lines.filter((l) => !l.removedAt);
+  const cuts = allocationCuts(active, payments, pricing).rows;
+  const byId = new Map(active.map((l) => [l.id, l]));
+  const trees = new Map<string, MirrorLine[]>();
+  for (const l of active) {
+    let root = l;
+    while (root.parentLineId && byId.has(root.parentLineId)) root = byId.get(root.parentLineId)!;
+    if (root.id && !root.parentLineId) trees.set(root.id, [...(trees.get(root.id) ?? []), l]);
+  }
+  return new Map([...trees].map(([id, tree]) => [id, saleItems(tree, pricing, cuts)]));
+}
 
 /** Seçenek kaleminin notu. Kasa raporu seçeneği bu metinle tanır (drawer/report-lists.ts). */
 export const optionNote = (parentName: string) => `${parentName} seçeneği`;

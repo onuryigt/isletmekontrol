@@ -8,6 +8,7 @@ import { dayOf, DENOMINATIONS, MAX_DOCUMENTS_PER_OWNER, tl } from '../../finance
 import { businessToday, coveredBranch, ensureCategories, visibleBranches } from '../../finance/finance-common';
 import { detectDocument, FinanceDocumentStorage } from '../../finance/finance-document-storage';
 import { tmsg } from '../../i18n/msg';
+import { seesCost } from '../../stock/cost-access';
 import { membersWithAccess } from '../members';
 import { verifyPin } from '../pin-check';
 import type { StaffCtx } from '../pos-auth.service';
@@ -102,6 +103,9 @@ async function spotCounts(tx: Tx, branchId: string, sessionIds: string[], report
       ...(reports ? { expected: detail.expected, diff: detail.diff } : {}) } };
   });
 }
+/** Kasa raporu; stok değerini göremeyen kişiye ikramların reçete maliyeti boş gider. */
+const withCosts = <T extends { operations: { cost: number | null }[] }>(access: Access, branch: { id: string; businessId: string }, stats: T): T =>
+  (seesCost(access, [branch]) ? stats : { ...stats, operations: stats.operations.map(o => ({ ...o, cost: null })) });
 
 async function lock(tx: Tx, branchId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-kasa:' + branchId},0))`;
@@ -442,7 +446,7 @@ export class DrawerService {
       const { session: s, stats, applied, products, couriers } = await this.collect(tx, ctx, site, query);
       const job = query.print ? await this.print(tx, ctx, stats, 'X · Ara rapor') : undefined;
       await log(tx, ctx, s, 'X', logged(stats), job ? 'Yazdırıldı' : undefined, job?.id);
-      return { ...stats, applied, products, couriers, job };
+      return { ...withCosts(ctx.access, site, stats), applied, products, couriers, job };
     }, { timeoutMs: 20000 });
   }
 
@@ -728,7 +732,7 @@ export class DrawerService {
       const closings = await tx.cashClosing.findMany({ where: { branchId: id, businessDate: { in: sessions.map(s => s.businessDate) } }, select: { businessDate: true, status: true } });
       const counts = await spotCounts(tx, id, sessions.map(s => s.id), true);
       const today = businessToday(site, now);
-      return { stats: { ...stats, ...lists }, issues, sessions: sessions.map(s => ({ ...sessionView(s), overdue: !s.closedAt && overdueTill(s, today),
+      return { stats: { ...withCosts(access, site, stats), ...lists }, issues, sessions: sessions.map(s => ({ ...sessionView(s), overdue: !s.closedAt && overdueTill(s, today),
         spotCounts: counts.filter(c => c.sessionId === s.id).map(c => ({ ...c.view, note: c.note })), status: closings.find(c => +c.businessDate === +s.businessDate)?.status })),
         timeline: await history(tx, access.accountId, id, p.from, p.to), manage: access.coversBranch('POS_MANAGE', site) };
     }, { timeoutMs: 20000 });

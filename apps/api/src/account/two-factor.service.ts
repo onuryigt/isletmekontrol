@@ -22,6 +22,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { verifyPassword } from '../auth/password';
 import { PrismaService, type Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { currentRequestMeta } from '../db/request-context';
 import { platformIssuer } from '../platform/platform-auth.service';
 import { generateTotpSecret, openSecret, otpauthUri, sealSecret, verifyTotp } from '../platform/totp';
@@ -131,7 +132,7 @@ export class TwoFactorService {
   async renewBackupCodes(userId: string, password: string, code: string) {
     const user = await this.requirePassword(userId, password);
     if (!user.totpEnabledAt) throw new BadRequestException('İki adımlı doğrulama açık değil.');
-    await this.consumeCode(user, code);
+    await this.db.run({ userId }, (tx) => this.consumeCode(tx, user, code));
     const { codes, stored } = generateBackupCodes();
     await this.db.run({ userId }, async (tx) => {
       await tx.user.update({ where: { id: userId }, data: { totpBackupCodes: stored as unknown as Prisma.InputJsonValue } });
@@ -144,7 +145,7 @@ export class TwoFactorService {
   async disable(userId: string, password: string, code: string) {
     const user = await this.requirePassword(userId, password);
     if (!user.totpEnabledAt) throw new BadRequestException('İki adımlı doğrulama zaten kapalı.');
-    await this.consumeCode(user, code);
+    await this.db.run({ userId }, (tx) => this.consumeCode(tx, user, code));
     const now = this.now();
     const status = await this.db.run({ userId }, async (tx) => {
       await tx.user.update({ where: { id: userId }, data: { totpSecret: null, totpPendingSecret: null, totpEnabledAt: null, totpLastStep: null, totpBackupCodes: Prisma.DbNull } });
@@ -193,16 +194,22 @@ export class TwoFactorService {
     const payload = await this.jwt.verifyAsync<{ sub?: string; typ?: string; portal?: string }>(challenge ?? '').catch(() => null);
     if (!payload?.sub || payload.typ !== 'login-2fa' || payload.portal !== currentRequestMeta().portal) throw new UnauthorizedException('Giriş adımının süresi doldu. Yeniden giriş yapın.');
     const userId = payload.sub;
-    const user = await this.load(userId);
-    if (!user?.totpEnabledAt) throw new UnauthorizedException('Giriş adımının süresi doldu. Yeniden giriş yapın.');
-    await this.assertNotLocked(userId);
-    let backupCodeUsed = false;
-    try {
-      backupCodeUsed = (await this.consumeCode(user, code)) === 'BACKUP';
-    } catch (e) {
-      await this.db.run({ userId }, (tx) => recordSecurityEvent(tx, userId, 'TWO_FACTOR_FAILED'));
-      throw e;
-    }
+    const tried = await this.db.run({ userId }, async (tx) => {
+      // Paralel denemeler kişinin kaydında sıraya girer: sayım, deneme ve hatalı deneme kaydı bölünmez.
+      await lockRow(tx, 'users', userId);
+      const user = await tx.user.findUnique({ where: { id: userId }, select: { id: true, totpSecret: true, totpEnabledAt: true, totpLastStep: true, totpBackupCodes: true } });
+      if (!user?.totpEnabledAt) throw new UnauthorizedException('Giriş adımının süresi doldu. Yeniden giriş yapın.');
+      await this.assertNotLocked(tx, userId);
+      try {
+        return { kind: await this.consumeCode(tx, user, code) };
+      } catch (e) {
+        if (!(e instanceof BadRequestException)) throw e;
+        await recordSecurityEvent(tx, userId, 'TWO_FACTOR_FAILED');
+        return { error: e };
+      }
+    });
+    if ('error' in tried) throw tried.error;
+    const backupCodeUsed = tried.kind === 'BACKUP';
     let deviceToken: string | null = null;
     if (remember) {
       const now = this.now();
@@ -218,16 +225,16 @@ export class TwoFactorService {
     return { userId, deviceToken, backupCodeUsed };
   }
 
-  private async assertNotLocked(userId: string) {
+  private async assertNotLocked(tx: Tx, userId: string) {
     const since = new Date(this.now().getTime() - FAILED_WINDOW_MINUTES * 60_000);
-    const failed = await this.db.run({ userId }, (tx) => tx.userSecurityEvent.count({ where: { userId, kind: 'TWO_FACTOR_FAILED', createdAt: { gte: since } } }));
+    const failed = await tx.userSecurityEvent.count({ where: { userId, kind: 'TWO_FACTOR_FAILED', createdAt: { gte: since } } });
     if (failed >= MAX_FAILED_CODES) {
       throw new HttpException({ statusCode: 429, code: 'TWO_FACTOR_LOCKED', message: tmsg('Çok fazla hatalı kod. {dakika} dakika sonra yeniden deneyin.', { dakika: FAILED_WINDOW_MINUTES }) }, HttpStatus.TOO_MANY_REQUESTS);
     }
   }
 
   /** Kodu doğrular ve harcar (TOTP adımı ileri gider; yedek kod kullanıldı işaretlenir). */
-  private async consumeCode(user: TotpUser, code: string): Promise<'TOTP' | 'BACKUP'> {
+  private async consumeCode(tx: Tx, user: TotpUser, code: string): Promise<'TOTP' | 'BACKUP'> {
     const kind = codeKind(code);
     if (!kind || !user.totpSecret) throw new BadRequestException('Kod doğru değil.');
     const now = this.now();
@@ -235,26 +242,22 @@ export class TwoFactorService {
       const lastStep = user.totpLastStep === null ? null : Number(user.totpLastStep);
       const step = verifyTotp(openSecret(user.totpSecret), code, { now, lastStep });
       if (step === null) throw new BadRequestException('Kod doğru değil ya da daha önce kullanıldı. Bir sonraki kodu bekleyin.');
-      const claimed = await this.db.run({ userId: user.id }, (tx) =>
-        tx.user.updateMany({ where: { id: user.id, OR: [{ totpLastStep: null }, { totpLastStep: { lt: BigInt(step) } }] }, data: { totpLastStep: BigInt(step) } }),
-      );
+      const claimed = await tx.user.updateMany({ where: { id: user.id, OR: [{ totpLastStep: null }, { totpLastStep: { lt: BigInt(step) } }] }, data: { totpLastStep: BigInt(step) } });
       if (!claimed.count) throw new BadRequestException('Kod daha önce kullanıldı. Bir sonraki kodu bekleyin.');
       return 'TOTP';
     }
     const stored = (user.totpBackupCodes as BackupCode[] | null) ?? [];
     const i = matchBackupCode(stored, code);
     if (i < 0) throw new BadRequestException('Kod doğru değil.');
-    await this.db.run({ userId: user.id }, async (tx) => {
-      // Aynı yedek kodun iki kez kullanılmaması için: satırı kilitle, yeniden bak.
-      await tx.$executeRaw`SELECT 1 FROM users WHERE id = ${user.id}::uuid FOR UPDATE`;
-      const fresh = await tx.user.findUnique({ where: { id: user.id }, select: { totpBackupCodes: true } });
-      const list = ((fresh?.totpBackupCodes as BackupCode[] | null) ?? []).map((c) => ({ ...c }));
-      const j = matchBackupCode(list, code);
-      if (j < 0) throw new BadRequestException('Kod doğru değil.');
-      list[j].usedAt = now.toISOString();
-      await tx.user.update({ where: { id: user.id }, data: { totpBackupCodes: list as unknown as Prisma.InputJsonValue } });
-      await recordSecurityEvent(tx, user.id, 'TWO_FACTOR_BACKUP_USED', { left: backupCodesLeft(list) });
-    });
+    // Aynı yedek kodun iki kez kullanılmaması için: satırı kilitle, yeniden bak.
+    await lockRow(tx, 'users', user.id);
+    const fresh = await tx.user.findUnique({ where: { id: user.id }, select: { totpBackupCodes: true } });
+    const list = ((fresh?.totpBackupCodes as BackupCode[] | null) ?? []).map((c) => ({ ...c }));
+    const j = matchBackupCode(list, code);
+    if (j < 0) throw new BadRequestException('Kod doğru değil.');
+    list[j].usedAt = now.toISOString();
+    await tx.user.update({ where: { id: user.id }, data: { totpBackupCodes: list as unknown as Prisma.InputJsonValue } });
+    await recordSecurityEvent(tx, user.id, 'TWO_FACTOR_BACKUP_USED', { left: backupCodesLeft(list) });
     return 'BACKUP';
   }
 

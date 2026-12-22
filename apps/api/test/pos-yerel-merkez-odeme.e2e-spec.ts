@@ -376,4 +376,33 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
     expect(rc.held).toMatchObject({ amount: 12000 });
     expect((await diffs(lost.clientOpId))[0].note).toMatch(/Olası mükerrer: aynı adisyonda aynı personelin ödemesiyle karşılaştırın/);
   });
+
+  // §25: ikinci kasa indirimli saatte satar, ana kasa saat bittikten sonra aktarır.
+  it('ikinci kasanın indirimli saatte sattığı ürün geç aktarılınca indirimini korur; ana kasanın alma anından ileri beyan sayılmaz', async () => {
+    const MIN = 60_000;
+    const at = (minutes: number) => new Date(Date.now() - minutes * MIN);
+    await k.db.query(`UPDATE pos_terminals SET paired_at = now() - interval '2 days' WHERE id = $1`, [kasa2.id]);
+    await k.db.query(`UPDATE pos_staff_logins SET last_at = now() - interval '3 hours', recent = ARRAY[now() - interval '3 hours']::timestamp[] WHERE terminal_id = $1`, [kasa2.id]);
+    const promo = async (start: Date, end: Date) => (await s.admin().post('/pos/ops/promotions').send({ businessId: s.A.businessId, name: 'Saatli', effectType: 'PERCENT', effectValue: 5000, itemIds: [pide], startsAt: start.toISOString(), endsAt: end.toISOString() }).expect(201)).body.id;
+    const skew = 20 * MIN; // Ana kasanın saati 20 dk ileri.
+    const send = async (o: unknown) => (await s.kit.terminal(s.till.deviceToken).post('/pos/hub/replay').send({ ops: [o], sentAt: Date.now() + skew }).expect(200)).body.results[0];
+    const sale = async (clientAt: Date, hubAt: Date) => {
+      const id = randomUUID();
+      const extra = { hubAt: hubAt.getTime() + skew };
+      expect((await send(op(k2Key, kasa2.id, 'OPEN', id, { clientOpId: randomUUID(), id, offline: true, clientAt: at(100).toISOString() }, undefined, { hubAt: at(100).getTime() + skew }))).status).toBe('ok');
+      const r = await send(op(k2Key, kasa2.id, 'COMMAND', id, { clientOpId: randomUUID(), version: 1, type: 'ADD_ITEM', menuItemId: pide, offline: true, clientAt: clientAt.toISOString() }, undefined, extra));
+      expect(r).toMatchObject({ status: 'ok' });
+      return r.ticket;
+    };
+    const ended = await promo(at(60), at(30));
+    // Cihaz 31. dakikada sattı (geçerli), ana kasa 29. dakikada aldı: cihazın gösterdiği fiyat kalır.
+    const t = await sale(at(31), at(29));
+    expect(t.total).toBe(6000);
+    const paid = pay(t, 6000, 6000, { clientAt: at(28).toISOString() });
+    expect((await send(op(k2Key, kasa2.id, 'COMMAND', t.id, paid, undefined, { hubAt: at(28).getTime() + skew }))).ticket).toMatchObject({ status: 'PAID', total: 6000 });
+    await s.admin().patch(`/pos/ops/promotions/${ended}`).send({ archived: true }).expect(200);
+    // Cihaz saati ileri: ana kasa işlemi 80 dk önce almış, cihaz 45 dk önce diyor. Alma anı geçerli.
+    await promo(at(60), at(30));
+    expect((await sale(at(45), at(80))).total).toBe(12000);
+  });
 });
