@@ -5,7 +5,8 @@ import { ApiError } from '../../../api/client';
 import { errorText } from '../../../components/common';
 import type { PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
-import { Report, wrap } from './Report';
+import { Report, useReportView, wrap } from './Report';
+import type { PendingPrint } from './ReportPrint';
 import type { ReportQuery } from './ReportLists.types';
 import { localInput, type State, type Stats } from './types';
 
@@ -34,6 +35,10 @@ export function RegisterReport({ api, state, lock }: Props) {
   const [error, setError] = useState('');
   const [legacyBusy, setLegacyBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  // Rapor yüklenirken eski tutarlar ekrandan kalkar. İlk baskı numarası
+  // ve seçimler bu kasa ve çalışan için rapor ekranı açık kaldıkça yaşar.
+  const [pending, remember] = useState<PendingPrint>();
+  const view = useReportView();
   const sending = useRef(false);
   const data = ready?.request === request ? ready.stats : undefined;
   const loading = !data && !error;
@@ -62,7 +67,7 @@ export function RegisterReport({ api, state, lock }: Props) {
   }, [api, request, lock]);
 
   const load = (query: ReportQuery, snapshot = filter) => {
-    setExpanded(false);
+    if (query !== request.query) setExpanded(false);
     setReady(undefined);
     setNotice('');
     setError('');
@@ -106,7 +111,7 @@ export function RegisterReport({ api, state, lock }: Props) {
       <Button variant="outlined" disabled={disabled} onClick={() => load({ scope: 'shift' })}>{t('Vardiyam', 'My shift')}</Button>
       <IconButton aria-label={t('Yenile', 'Refresh')} sx={{ height: 44, width: 44 }} disabled={disabled}
         onClick={() => load(request.query, request.filter)}><RefreshIcon/></IconButton>
-      {!data?.products && <Button disabled={!data || disabled} onClick={oldPrint}>{t('Yazdır', 'Print')}</Button>}
+      {!data?.products && <Button disabled={!data || disabled || !!pending} onClick={oldPrint}>{t('Yazdır', 'Print')}</Button>}
     </Box>
     {loading && <Stack direction="row" alignItems="center" spacing={1} role="status">
       <CircularProgress size={20}/><Typography>{t('Rapor hazırlanıyor…', 'Preparing report…')}</Typography>
@@ -117,7 +122,7 @@ export function RegisterReport({ api, state, lock }: Props) {
       {dirty && <Typography color="text.secondary" variant="body2" role="status">
         {t('Fiş, ekrandaki son sonuca göre basılır.', 'The receipt uses the last displayed results.')}
       </Typography>}
-      <Report data={data} printing={{ api, query: request.query, dirty, denied }}/>
+      <Report data={data} view={view} printing={{ api, query: request.query, dirty, denied, pending, remember }}/>
     </>}
   </Stack>;
 }

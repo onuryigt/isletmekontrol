@@ -6,12 +6,33 @@ import { reportCurrency } from './types';
 import type { Reconciliation, CourierList, CourierTotals, MoneyValue, ProductList, Selection, Translate } from './ReportLists.types';
 
 const tableStyle = {
-  width: '100%', maxWidth: '100%', overflowX: 'auto', fontVariantNumeric: 'tabular-nums',
+  width: '100%', maxWidth: '100%', overflowX: 'auto', fontVariantNumeric: 'tabular-nums', containerType: 'inline-size',
   '& table': { width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem' },
   '& td, & th': { px: 1.25, py: 1.3, textAlign: 'end', verticalAlign: 'top', whiteSpace: 'nowrap', borderBottom: 1, borderColor: 'divider' },
   '& th:first-of-type': { textAlign: 'start', minWidth: 140, width: '100%', whiteSpace: 'normal', overflowWrap: 'anywhere' },
   '& thead': { color: 'text.secondary', fontSize: '0.8rem' },
   '& tfoot': { fontWeight: 700 },
+  // Kasada pano dar olabilir. Aynı satırın net tutarını ürün veya kurye
+  // adının yanına taşı, kalan hücreleri kendi başlıklarıyla altına diz.
+  '@media screen': {
+    '@container (max-width: 700px)': {
+      '& table, & tbody, & tfoot': { display: 'block' },
+      '& table': { position: 'relative' },
+      '& thead': { display: 'block', position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' },
+      '& tbody tr, & tfoot tr': {
+        display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1, p: 1.25,
+        borderBottom: 1, borderColor: 'divider',
+      },
+      '& th[scope="row"], & td[data-label]': {
+        minWidth: 0, width: 'auto', p: 0, border: 0, whiteSpace: 'normal', overflowWrap: 'anywhere', textAlign: 'start',
+      },
+      '& th[scope="row"]': { gridArea: '1 / 1', fontSize: '1rem' },
+      '& td[data-label]::before': {
+        content: 'attr(data-label)', display: 'block', color: 'text.secondary', fontWeight: 400, fontSize: '0.78rem',
+      },
+      '& td[data-label][data-total]': { gridArea: '1 / 2', textAlign: 'end', fontSize: '1rem', fontWeight: 700 },
+    },
+  },
   '@media print': {
     overflow: 'visible',
     '& tr': { breakInside: 'avoid' },
@@ -137,12 +158,13 @@ export function ProductSales(props: ProductProps) {
                 </Typography>)}
               {row.treatQuantity > 0 && <Typography variant="body2">{t('İkram', 'Complimentary')} · {qty(row.treatQuantity, row.unit)}</Typography>}
             </th>
-            <td>{qty(row.quantity, row.unit)}</td>
-            <td>{row.returnedQuantity || (currency !== null && row.returnedTotal) ? <>
+            <td data-label={t('Adet', 'Quantity')}>{qty(row.quantity, row.unit)}</td>
+            <td data-label={t('İade', 'Refund')}>{row.returnedQuantity || (currency !== null && row.returnedTotal) ? <>
               {qty(row.returnedQuantity, row.unit)}
               {currency !== null && <><br/><bdi>{money(row.returnedTotal)}</bdi></>}
             </> : '—'}</td>
-            {currency !== null && <><td><bdi>{money(row.total)}</bdi></td><td><strong><bdi>{money(row.net)}</bdi></strong></td></>}
+            {currency !== null && <><td data-label={t('Satış', 'Sale')}><bdi>{money(row.total)}</bdi></td>
+              <td data-label={t('Net', 'Net')} data-total=""><strong><bdi>{money(row.net)}</bdi></strong></td></>}
           </tr>)}</tbody>
         </table>
       </Box>
@@ -164,12 +186,15 @@ export function CourierSales(props: Common & { data: CourierList; shift: boolean
   const totals = data.totals.currencyTotals;
   const currency = reportCurrency(data, totals, props.currency);
   const money = displayMoney(currency);
+  const paymentLabels = [t('Nakit', 'Cash'), t('Kart', 'Card'), t('Çevrimiçi', 'Online'), t('Toplam', 'Total'), t('İade', 'Refund')];
   const cells = (row: CourierTotals, minutes?: number | null) => <>
-    <td>{number.format(row.delivered)}</td>
-    {currency !== null && [row.cash, row.card, row.online, row.total, row.returnedTotal].map((amount, i) => <td key={i}><bdi>{money(amount)}</bdi></td>)}
-    <td>{minutes == null ? '—' : number.format(minutes) + ' ' + t('dk', 'min')}</td>
+    <td data-label={t('Teslimat', 'Deliveries')}>{number.format(row.delivered)}</td>
+    {currency !== null && [row.cash, row.card, row.online, row.total, row.returnedTotal].map((amount, i) =>
+      <td key={i} data-label={paymentLabels[i]} data-total={i === 3 ? '' : undefined}><bdi>{money(amount)}</bdi></td>)}
+    <td data-label={t('Ortalama süre', 'Average time')}>{minutes == null ? '—' : number.format(minutes) + ' ' + t('dk', 'min')}</td>
     {currency !== null && <>
-      <td>{terminal ? '—' : money(row.cashOnHand)}</td><td>{terminal ? '—' : money(row.cashHandedOver)}</td>
+      <td data-label={t('Eldeki nakit', 'Cash on hand')}>{terminal ? '—' : money(row.cashOnHand)}</td>
+      <td data-label={t('Devredilen nakit', 'Cash handed over')}>{terminal ? '—' : money(row.cashHandedOver)}</td>
     </>}
   </>;
   const traffic = (row: CourierTotals) => <Typography variant="body2" color="text.secondary">
@@ -183,7 +208,7 @@ export function CourierSales(props: Common & { data: CourierList; shift: boolean
     <Box sx={tableStyle} tabIndex={0}>
       <table aria-label={t('Kurye özeti', 'Courier summary')}>
         <thead><tr>{[t('Kurye', 'Courier'), t('Teslimat', 'Deliveries'),
-          ...(currency === null ? [] : [t('Nakit', 'Cash'), t('Kart', 'Card'), t('Çevrimiçi', 'Online'), t('Toplam', 'Total'), t('İade', 'Refund')]),
+          ...(currency === null ? [] : paymentLabels),
           t('Ortalama süre', 'Average time'),
           ...(currency === null ? [] : [t('Eldeki nakit', 'Cash on hand'), t('Devredilen nakit', 'Cash handed over')]),
         ].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
