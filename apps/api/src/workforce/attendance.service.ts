@@ -5,6 +5,7 @@ import { BadRequestException, ConflictException, ForbiddenException, HttpExcepti
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { fitBreaksToRecord, recordDurations } from './breaks';
 import { BreakPolicyService, policyOf, policyView } from './break-policy.service';
 import { BREAK_VIEW_INCLUDE, BreaksService, breakTypeView, breakView, endAfter } from './breaks.service';
@@ -321,6 +322,8 @@ export class AttendanceService {
       const wp = await workplacesOf(tx, access.membershipId);
       const branches = dto.branchId ? wp.branches.filter((b) => b.id === dto.branchId) : wp.branches;
       if (!branches.length) return { kind: 'no-branch' as const };
+      // Sayaç satırı ilk yanlışta oluşur; paralel denemeler kişinin kaydında sıraya girer.
+      await lockRow(tx, 'memberships', access.membershipId);
       const lock = await tx.attendanceCodeLock.findUnique({ where: { membershipId: access.membershipId } });
       if (lock?.lockedUntil && lock.lockedUntil.getTime() > nowMs) return { kind: 'locked' as const, until: lock.lockedUntil };
       const policies = new Map<string, Awaited<ReturnType<typeof policyOf>>>();

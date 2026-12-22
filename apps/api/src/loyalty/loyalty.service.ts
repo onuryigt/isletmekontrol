@@ -8,7 +8,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName, coveredBranch } from '../finance/finance-common';
 import { coversAnyBranch, ledgerScope } from '../finance/ledger-common';
 import { moduleDisabled } from '../modules/errors';
-import { asciiOnly, codeHash, codeMatches, newPhoneCode, smsText } from '../phone/phone-code';
+import { asciiOnly, codeHash, newPhoneCode, smsText } from '../phone/phone-code';
 import { SMS_SENDER, SmsSender, SmsSendError } from '../phone/sms';
 import { normalizeMemberCode, normalizeMobile, phoneRefHash } from '../sales/customer-ref';
 import { dayIn } from '../workforce/dates';
@@ -25,6 +25,7 @@ import {
   TransactionQueryDto,
   UpdateMemberDto,
 } from './loyalty.dto';
+import { checkRedeemCode, spendRedeemCode } from './redeem-code';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
@@ -43,7 +44,6 @@ const FREQUENCY_LIMIT_MESSAGE = {
   MONTHLY: tmsg('İndirim ayda bir kullanılabilir; bu dönemde kullanıldı.'),
   UNLIMITED: tmsg('İndirim sınırsız kullanılabilir; bu dönemde kullanıldı.'),
 } as const;
-const MAX_CODE_ATTEMPTS = 5;
 const DELETED_NAME = 'Silinmiş üye';
 
 /** Sadakat izinlerinden biri yoksa: modül kapalıysa 403 MODULE_DISABLED, değilse 403. */
@@ -587,15 +587,10 @@ export class LoyaltyService {
       if (normalizeMemberCode(v.code) !== member.code) return new BadRequestException({ statusCode: 400, code: 'WRONG_CODE', message: 'Kart kodu bu üyenin kodu değil.' });
       return 'CARD';
     }
-    const row = await tx.loyaltyRedeemCode.findFirst({ where: { memberId: member.id, usedAt: null }, orderBy: { createdAt: 'desc' } });
-    if (!row || row.expiresAt < new Date()) return new BadRequestException({ statusCode: 400, code: 'CODE_EXPIRED', message: 'Kodun süresi doldu ya da kod istenmedi. Yeni kod gönderin.' });
-    if (row.attempts >= MAX_CODE_ATTEMPTS) return new BadRequestException({ statusCode: 400, code: 'CODE_LOCKED', message: 'Çok fazla yanlış deneme. Yeni kod gönderin.' });
-    const digits = v.code.replace(/\D/g, '');
-    if (!/^\d{6}$/.test(digits) || !codeMatches(row.id, digits, row.codeHash)) {
-      await tx.loyaltyRedeemCode.update({ where: { id: row.id }, data: { attempts: { increment: 1 } } });
-      return new BadRequestException({ statusCode: 400, code: 'WRONG_CODE', message: 'Kod yanlış.' });
-    }
-    await tx.loyaltyRedeemCode.update({ where: { id: row.id }, data: { usedAt: new Date() } });
+    const row = await checkRedeemCode(tx, member.id, v.code);
+    if (row instanceof Error) return row;
+    const spent = await spendRedeemCode(tx, member.id, row.id);
+    if (spent instanceof Error) return spent;
     return 'SMS';
   }
 
