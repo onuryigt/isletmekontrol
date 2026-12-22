@@ -25,7 +25,7 @@ it('bağlantı varken saatli kampanyalı işletmede eklenen ürünün yanıtı b
     if (t) Object.assign(t, { promotionsAt: at, lines: t.lines.map((l: object) => ({ ...l, createdAt: at, orderedAt: at })) });
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }) as typeof fetch;
-  renderPos({ ...srv, fetchImpl } as typeof srv, { signedIn: true });
+  renderPos({ ...srv, fetchImpl } as unknown as typeof srv, { signedIn: true });
   await userEvent.click(await screen.findByRole('button', { name: /^Tost, ₺/ }, slow));
   await waitFor(() => expect(srv.applied).toHaveLength(1), slow);
   await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺60,00'), slow);

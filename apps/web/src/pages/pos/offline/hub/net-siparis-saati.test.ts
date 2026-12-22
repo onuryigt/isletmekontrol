@@ -191,6 +191,59 @@ describe('saati bilinmeyen ya da sınırın dışındaki kayıtlar', () => {
   });
 });
 
+describe('biten kampanyadan sonra tahsilat', () => {
+  // Kampanya 18:00:00'da bitti (o an dahil); şimdi 18:30.
+  const line = (over: Partial<AutoPromo> = {}) => [autoPromo({ effectValue: 5000, endsAt: saat('18:00'), ...over })];
+  const ticket = (over: Partial<AutoPromo> = {}) => line({ scope: 'TICKET', ...over });
+  const blocked = (defs: AutoPromo[], ops: Op[], rows: Row[] = []) => {
+    const t = tills(serverTicket(rows, { openedAt: saat('17:00') }, defs), ops, rulesOf(defs));
+    const ask = (lines: Parameters<typeof requiresOnlinePrice>[2], at?: string | null) => requiresOnlinePrice(rulesOf(defs), 'DINE_IN', lines, items, at);
+    const all = [ask(t.own.lines, t.own.promotionsAt), ask(t.hub.ticket.lines, t.hub.ticket.promotionsAt), ask(t.second.lines, t.second.promotionsAt)];
+    expect(new Set(all).size).toBe(1);
+    return all[0];
+  };
+
+  it.each([['18:00:00', true], ['18:00:01', false], ['17:59:59', true]])('ürün %s: ödeme kapalı mı %s', (at, closed) => {
+    expect(blocked(line(), [add(saat(at), 'tost')])).toBe(closed);
+    expect(blocked(ticket(), [add(saat(at), 'tost')])).toBe(closed);
+  });
+
+  it('bitişten önce eklenmiş tek ürün ödemeyi kapatır; sunucudaki kalem de sayılır', () => {
+    expect(blocked(line(), [add(saat('18:10'), 'tost'), add(saat('17:50'), 'cay')])).toBe(true);
+    expect(blocked(line(), [add(saat('18:10'), 'cay')], [row('T', 'tost', saat('17:50'))])).toBe(true);
+    expect(blocked(line(), [add(saat('18:10'), 'cay')], [row('T', 'tost', saat('18:05'))])).toBe(false);
+  });
+
+  it('henüz bitmemiş ya da başka saatli kampanya varken istisna geçmez', () => {
+    expect(blocked(line({ endsAt: saat('18:31') }), [add(saat('18:10'), 'tost')])).toBe(true);
+    expect(blocked([...line(), ...happy], [add(saat('18:10'), 'tost')])).toBe(true);
+  });
+
+  it('kaydın kendi saati sınır dışıysa çekilen an bitişten sonraya düşse de ödeme açılmaz', () => {
+    // Ürün 17:30'da kaydedildi, adisyon 18:20'de açılmış görünüyor: hesap anı şimdiye çekilir.
+    const defs = line();
+    const base = { ...serverTicket([], {}, defs), openedAt: saat('18:20') } as Ticket;
+    for (const at of [saat('17:30'), saat('18:40')]) {
+      const t = tills(base, [add(at, 'tost')], rulesOf(defs));
+      for (const v of [t.own, t.second]) {
+        expect(v.lines[0].orderedAt).toBe(saat('18:30'));
+        expect(requiresOnlinePrice(rulesOf(defs), 'DINE_IN', v.lines, items, v.promotionsAt)).toBe(true);
+      }
+      expect(requiresOnlinePrice(rulesOf(defs), 'DINE_IN', t.hub.ticket.lines, items, t.hub.ticket.promotionsAt)).toBe(true);
+    }
+  });
+
+  it('adisyon kampanyasında hesap anı bilinmiyor ya da bitişten önceyse ödeme kapalıdır; saati olmayan kalemde de', () => {
+    const l = [{ menuItemId: 'tost', quantity: 1, total: 10_000, orderedAt: saat('18:10'), createdAt: saat('18:10') }];
+    const ask = (defs: AutoPromo[], lines: typeof l | { orderedAt?: string }[], at?: string | null) => requiresOnlinePrice(rulesOf(defs), 'DINE_IN', lines as typeof l, items, at);
+    expect(ask(ticket(), l, saat('18:10'))).toBe(false);
+    for (const at of [undefined, null, 'dün', saat('17:50'), saat('18:00'), saat('18:31')]) expect(ask(ticket(), l, at)).toBe(true);
+    expect(ask(line(), l)).toBe(false);
+    expect(ask(line(), [{ ...l[0], orderedAt: undefined }])).toBe(true);
+    expect(ask(line(), [{ ...l[0], incomplete: true } as never])).toBe(true);
+  });
+});
+
 describe('açılış ve 12 saat sınırı', () => {
   const ops = [add(saat('17:30'), 'tost')];
   const view = (base: Ticket, list: Op[] = ops) => tills(base, list, rulesOf(happy));
