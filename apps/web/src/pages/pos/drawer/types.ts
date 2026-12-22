@@ -18,6 +18,7 @@ export interface TillStatus {
 export type MoneyShare = { total: number | null; currencyTotals: { currency: string; total: number }[] };
 export interface State {
   // Alanlar birlikte gelmiyorsa eski kasanın tek aşamalı kapanışını kullan.
+  canCloseTill?: boolean; canFinalizeDay?: boolean;
   tills?: TillStatus[]; unfinishedDays?: string[]; canFinishDay?: boolean; finishBlock?: string | null;
   tillControl?: { pending: number; pendingVoid: number; couriers: number;
     offline: Pick<OfflineDay, 'queues'>; lateOffline: { count: number; cash: number } };

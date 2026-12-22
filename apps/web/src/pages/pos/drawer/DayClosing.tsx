@@ -5,13 +5,13 @@ import { useLanguage } from '../terminalLanguage';
 import { countMoney } from './countMoney';
 import type { Count, MoneyShare, State } from './types';
 
-export function splitClose(state: State, memberId: string) {
+export function splitClose(state: State) {
   // Özellikle eski sunucuda endDay alanı tanınmazsa gün yanlışlıkla kapanır.
   const checks = state.tillControl;
   return typeof state.canFinishDay === 'boolean' && (state.finishBlock === null || typeof state.finishBlock === 'string') &&
     Array.isArray(state.unfinishedDays) && !!checks && Array.isArray(checks.offline?.queues) &&
     Array.isArray(state.tills) && state.tills.some(d => d.id === state.id && d.session?.id === state.session?.id) &&
-    state.people.some(person => person.id === memberId);
+    typeof state.canCloseTill === 'boolean' && typeof state.canFinalizeDay === 'boolean';
 }
 
 export function countBlocked(state: State) {
@@ -21,7 +21,7 @@ export function countBlocked(state: State) {
 }
 
 export function finishBlocked(state: State) {
-  return !state.canFinishDay || !!state.finishBlock || state.closed || !!state.session ||
+  return !state.canFinalizeDay || !state.canFinishDay || !!state.finishBlock || state.closed || !!state.session ||
     countBlocked(state) || !!state.control.open.length || !!state.control.approvals ||
     !state.tills?.length || state.tills.some(d => !!d.session);
 }
@@ -71,6 +71,7 @@ export function ClosePrompt({ choice, busy, cancel, accept }: {
 
 export function AwaitingClose({ state, choose }: { state: State; choose(day: string): void }) {
   const { t } = useLanguage();
+  if (!state.canFinalizeDay) return null;
   const reason = state.finishBlock;
   const messages: Record<string, string> = {
     UNCOUNTED_PAYMENTS: t('Kasa kapalıyken ödeme alındı. Kasayı yeniden açıp sayın.', 'Payments received after close. Reopen and count the register.'),

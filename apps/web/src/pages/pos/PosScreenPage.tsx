@@ -189,7 +189,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
     lock(true);
     if (token && !deferred) void endSession(token, api.endSession, isNetwork, !rt.offline);
   }, [lock, api, isNetwork, rt, dismissClosing]);
-  const onDayEnd = useCallback(async (request: Promise<Count>) => {
+  const onDayEnd = useCallback(async (request: Promise<Count>, staffEnded = false) => {
     // Sunucunun oturumu iptal etmesiyle kapanış yanıtı yarışabilir.
     // 401 kilidi hemen uygular, yalnız bu istek sonuç ekranını tamamlayabilir.
     dayEndRequest.current = request;
@@ -203,7 +203,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
         lock(true);
         // Z zaten tüm eski oturumları iptal etti. Ağ hatasında geçersiz
         // jetonu çevrimdışı kilit kuyruğuna yeniden yazma.
-        void api.endSession(token).catch(() => undefined);
+        if (!staffEnded) void api.endSession(token).catch(() => undefined);
       }
       rt.onDayEnd();
       setClosing(data);
