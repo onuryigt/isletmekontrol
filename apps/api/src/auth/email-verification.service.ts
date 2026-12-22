@@ -1,6 +1,7 @@
 import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 
 import { PrismaService, type Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { onCommit } from '../db/request-context';
 import { MAIL_SENDER, MailSender, sendsRealMail } from '../mail/mail';
 import { emailVerificationMail } from '../mail/templates';
@@ -132,10 +133,13 @@ export class EmailVerificationService {
     const outcome = await this.db.run({ userId }, async (tx) => {
       const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, emailVerifiedAt: true } });
       if (user.emailVerifiedAt) return { ok: true as const };
-      const row = await tx.emailVerification.findFirst({
+      const last = await tx.emailVerification.findFirst({
         where: { userId, usedAt: null, expiresAt: { gt: now }, email: user.email },
         orderBy: { createdAt: 'desc' },
+        select: { id: true },
       });
+      if (last) await lockRow(tx, 'email_verifications', last.id);
+      const row = last && (await tx.emailVerification.findFirst({ where: { id: last.id, usedAt: null } }));
       if (!row) return { ok: false as const, attemptsLeft: 0 };
       if (code && codeMatches(userId, code, row.codeHash)) {
         await markEmailVerified(tx, userId, now);

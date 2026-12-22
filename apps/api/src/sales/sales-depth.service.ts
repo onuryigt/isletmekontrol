@@ -16,8 +16,9 @@
  *  - İkram satırının tutarı 0'dır; liste değeri ayrı sütundadır.
  *  - Silinen kalemler satış değildir: ciroya ve adetlere katılmaz.
  *  - Bahşiş fiş toplamına dahil değildir; servis ücreti dahildir.
- * Maliyet rakamları (ikramın ve atığın reçeteden maliyeti) burada yoktur:
- * stok aşamalarına bırakılmıştır, burada satış tarafındaki tutar gösterilir.
+ * Reçeteden maliyet ve brüt kâr yalnız ürün satışında (`cost=yes`) ve ikram
+ * raporundadır; ikisi aynı hesabı kullanır (product-cost.ts). Atıkta satış
+ * tarafındaki tutar gösterilir.
  */
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -26,17 +27,19 @@ import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { isModuleEnabled } from '../modules/module-state';
 import { CsvColumn, toCsv } from '../reports/csv';
-import { recipeCost } from '../stock/stock-calc';
-import { loadRecipeData, toShape } from '../stock/stock-recipe-data';
+import { COST_PERMISSION_NOTE, seesCost } from '../stock/cost-access';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { deliveryPlatform, discountKey, kitchenLabel, receiptLines, ReceiptTax, taxParts, withDraftTickets } from './receipt-integrity';
+import { comparable, CurrencyInfo, moneyHead, moneyUnit, MixedCurrencyException, NO_CURRENCY, resolve, settingDiffers, storedCurrencies } from './currency';
 import { DepthQueryDto, DepthReport, NETWORK_REPORTS, NetworkReport } from './dto';
 import { businessModelOf } from '../accounts/business-model';
 import { BRANCH_ONLY, buildNetwork, NETWORK_CATALOG } from './network-reports';
 import { OPTION_REPORT_MAX_DAYS, OptionReportCtx, optionGroups, optionSales, productOptions, setComponents } from './option-reports';
+import { CostInfo, CostPart, costRow, CostState, type CostTotals, noCostInfo, productCosts, recipeLink } from './product-cost';
+import { loadCostParts } from './product-cost-data';
 import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL } from './normalized';
 import { readLayer } from '../pos/settings';
-import { DayRange, NO_STAFF, SalesReportsService, SalesScope } from './sales-reports.service';
+import { DayRange, NO_STAFF, SalesReportsService, SalesScope, SNAPSHOT } from './sales-reports.service';
 import { discountAlert, feeOf, loadThresholds, netCollection, type PaymentFee } from './sales-report-settings';
 import { tmsg } from '../i18n/msg';
 import { t, translateText } from '../i18n/dictionary';
@@ -66,7 +69,8 @@ export interface Section {
 }
 export interface Chart {
   labels: string[];
-  series: { name: string; values: number[] }[];
+  /** Bilinmeyen değer boştur (null). */
+  series: { name: string; values: (number | null)[] }[];
   kind: ColKind;
   /** Seriler üst üste (yığılmış) çizilsin. */
   stacked?: boolean;
@@ -86,6 +90,8 @@ export interface ReportResult {
   basis?: string;
   /** Kapatma turu (37): ortalamadan hariç tutulan ödeme türleri ve fişler (ayar açıksa); başlıkta ve dışa aktarımda. */
   averageExcluded?: string[];
+  /** Ürün satışında maliyet istendiyse (`cost=yes`): durumu, kapsaması ve maliyeti eksik ürünler. */
+  costInfo?: CostInfo;
 }
 
 export interface CatalogEntry {
@@ -110,7 +116,7 @@ export const DEPTH_CATALOG: CatalogEntry[] = [
   { slug: 'branches', title: 'Şube gelir raporu (ciro)', group: GROUPS.records, description: 'Şubeler yan yana: ciro, fiş, kişi, ortalama hesap, servis ücreti, zayi, ödeme tipleri ve önceki döneme göre değişim.', filters: ['range'] },
   { slug: 'register', title: 'Kasa özeti', group: GROUPS.records, description: 'Dönemin kasası tek bakışta; ödeme tipine, kanala, satış türüne, cihaza, kasiyere ya da bankaya göre kırılım.', filters: ['range', 'groupBy'] },
   { slug: 'open-checks', title: 'Açık adisyonlar', group: GROUPS.records, description: 'Henüz kapanmamış adisyonlar: masa, kişi, garson, tutar ve ne kadar süredir açık olduğu.', filters: ['range'], paged: true },
-  { slug: 'sell-counts', title: 'Satış sayıları', group: GROUPS.products, description: 'Ürün ürün kaç adet satıldı: ikram ve menü içi adetler, indirim, ortalama fiyat, payı. Kategoriye ya da rapor grubuna göre de toplanır.', filters: ['range', 'groupBy', 'staffs', 'categories', 'group', 'channel', 'devices', 'minQty', 'q'] },
+  { slug: 'sell-counts', title: 'Satış sayıları', group: GROUPS.products, description: 'Ürün ürün kaç adet satıldı: ikram ve menü içi adetler, indirim, ortalama fiyat, payı. Kategoriye ya da rapor grubuna göre de toplanır.', filters: ['range', 'groupBy', 'staffs', 'categories', 'group', 'channel', 'devices', 'minQty', 'q', 'cost'] },
   { slug: 'channels', title: 'Kanal payları', group: GROUPS.records, description: 'Salon, gel-al, self servis ve paket servisin cirodaki payı; paket siparişlerde pazaryeri ile komisyonsuz kanal ayrımı, tahmini komisyon ve günlük yığılmış kanal grafiği.', filters: ['range'] },
   { slug: 'matrix', title: 'Zaman kırılımı', group: GROUPS.products, description: 'Ürün, kategori, garson, ödeme tipi ya da kanal; saat, haftanın günü, gün, hafta, ay ya da yıl sütunlarında. Yıllık görünüm beş yıla kadar geri gider.', filters: ['range', 'dim', 'bucket', 'measure', 'category', 'group', 'products', 'staffs', 'devices', 'minQty'] },
   { slug: 'category-compare', title: 'Kategori karşılaştırma', group: GROUPS.compare, description: 'İki serbest tarih aralığını kategori ya da ürün bazında yan yana koyar: adet, tutar, fark.', filters: ['range', 'range2', 'groupBy'] },
@@ -158,6 +164,8 @@ const SIGNED = sql`(CASE WHEN s.type = 'RETURN' THEN -${REVENUE} ELSE ${REVENUE}
 const signed = (col: Sql) => sql`(CASE WHEN s.type = 'RETURN' THEN -(${col}) ELSE (${col}) END)`;
 const RECEIPT = sql`COALESCE(s.receipt_no, s.external_id)`;
 const ITEM_STAFF = sql`COALESCE(i.staff_name, s.staff_name, ${NO_STAFF})`;
+/** Kalemin KDV hariç tutarı; oranı bilinmeyen kalemde 0. Satış ve maliyet sorgusu aynı yuvarlamayı kullanır. */
+const ITEM_BASE = sql`(CASE WHEN i.tax_rate_bp IS NOT NULL THEN ${signed(sql`ROUND(${ITEM_REVENUE}::numeric * 10000 / (10000+i.tax_rate_bp))`)} ELSE 0 END)`;
 const TREAT_VALUE = sql`COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::int)`;
 /**
  * POS-2b: menü bileşeninin adet başına ek ücreti (menü bölümündeki fiyat
@@ -194,6 +202,8 @@ function withFees<T extends { amount: number }>(rows: (T & { _raw: string })[], 
   });
   return { rows: out, fee, net, unknown };
 }
+/** Toplam satırının maliyet alanları; ortalama adet maliyeti ve durum toplamda anlamsızdır. */
+const costTotals = (r: CostTotals) => ({ unitCost: null, cost: r.cost, treatCost: r.treatCost, costBase: r.costBase, grossProfit: r.grossProfit, margin: r.margin, coverage: `${r.covered}/${r.lines}`, costStatus: null });
 const FEE_NOTE = 'Net tahsilat = tutar − POS sağlayıcısı kesintisi (Satış raporu eşikleri › Ödeme kesinti oranları). Oranı girilmeyen yöntemin kesintisi boş, net tahsilatı brüt tutardır. Kesinti bugünkü oranla tahmin edilir; bankanın gerçek kesintisi farklı olabilir.';
 
 const c = (key: string, label: string, kind: ColKind = 'text'): Col => ({ key, label, kind });
@@ -225,6 +235,7 @@ export function productKeys(raw: string | undefined): string[] {
 const and = (parts: Sql[]) => (parts.length ? Prisma.join(parts, ' AND ') : sql`TRUE`);
 
 interface Ctx {
+  slug?: DepthReport;
   accountId: string;
   access: Access;
   tx: Tx;
@@ -232,7 +243,24 @@ interface Ctx {
   q: DepthQueryDto;
   limit: number;
   offset: number;
+  /** Raporun para birimi; denetim (`check`) yapılana kadar ve para toplamayan raporda boş. */
+  money: CurrencyInfo;
 }
+
+// Kendi para birimini saklamayan tutarlar, işletme ayarı satışların biriminden farklıysa boş bırakılır.
+const COLLECTION_CURRENCY_NOTE = 'Cari tahsilatı gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.';
+const SETTLEMENT_CURRENCY_NOTE = 'Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.';
+/** Maliyet hesabı bir yılın kalemlerini okuyabilir: varsayılan işlem süresi (5 sn) yetmeyebilir. */
+const COST_TIMEOUT_MS = 30_000;
+const COST_CURRENCY_NOTE = 'Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.';
+
+/** Kalem süzgeçlerini kullanan raporlar: süzgeç hatası (400) para birimi uyarısından önce gelir. */
+const itemFiltered = (slug: string | undefined, q: DepthQueryDto) =>
+  ['items', 'sell-counts', 'category-compare', 'treats', 'staff-matrix'].includes(slug ?? '') ||
+  (slug === 'days-side' && (q.groupBy === 'category' || q.groupBy === 'product')) ||
+  (slug === 'matrix' && !!(q.dim === 'category' || q.dim === 'product' || q.category || q.product || q.products || q.categories || q.groupId));
+/** Ortak fiş süzgeçlerini okumayan raporlar. */
+const UNFILTERED = new Set<string>(['price-changes', 'option-sales', 'product-options', 'set-components', 'option-groups', ...NETWORK_REPORTS]);
 
 @Injectable()
 export class SalesDepthService {
@@ -261,8 +289,49 @@ export class SalesDepthService {
     return sql`s.business_date >= ${r.fromDay}::date AND s.business_date <= ${r.toDay}::date`;
   }
 
+  /** Rapor aralığı (`bounds`) ve para birimi denetimi; karışık dönemde 409. */
+  private async range(ctx: Ctx, maxDays = 366, from = ctx.q.from, to = ctx.q.to): Promise<DayRange> {
+    const r = this.bounds(ctx, maxDays, from, to);
+    await this.check(ctx, [r]);
+    return r;
+  }
+
+  private settings(ctx: Ctx): string[] {
+    return ctx.scope.branches.map((b) => b.currency);
+  }
+
+  /** Verilen günlerin tamamı tek para biriminde olmalı; birim `ctx.money`ye yazılır. `extra`: satış dışı birimler. */
+  private async check(ctx: Ctx, windows: DayRange[], extra: string[] = []) {
+    const found = (await storedCurrencies(ctx.tx, ctx.scope.branchIds, windows)).flat();
+    this.setMoney(ctx, [...found, ...extra]);
+  }
+
+  private setMoney(ctx: Ctx, found: string[]) {
+    const money = resolve(found, this.settings(ctx));
+    if (money.currencies.length > 1) {
+      if (!UNFILTERED.has(ctx.slug ?? '')) this.saleFilters(ctx.q);
+      if (itemFiltered(ctx.slug, ctx.q)) this.itemFilters(ctx.q);
+      throw new MixedCurrencyException(money.currencies);
+    }
+    ctx.money = money;
+  }
+
+  /**
+   * Bir işletmenin bugünkü ayarı satışların biriminden farklı mı: cari hareketi,
+   * hakediş ve alış maliyeti kendi birimini saklamaz, o zaman tutarı gösterilmez.
+   */
+  private foreign(ctx: Ctx): boolean {
+    return settingDiffers(ctx.money, this.settings(ctx));
+  }
+
+  /** Önceki dönem raporla aynı para biriminde mi; değilse kıyas boş bırakılır (hata verilmez). */
+  private async comparable(ctx: Ctx, previous: DayRange): Promise<boolean> {
+    const [found] = await storedCurrencies(ctx.tx, ctx.scope.branchIds, [previous]);
+    return comparable(ctx.money, found);
+  }
+
   /** Tarih aralığı: verilmezse son 30 gün. `maxDays` raporun kaldırabileceği en uzun aralık. */
-  private range(ctx: Ctx, maxDays = 366, from = ctx.q.from, to = ctx.q.to): DayRange {
+  private bounds(ctx: Ctx, maxDays = 366, from = ctx.q.from, to = ctx.q.to): DayRange {
     const toDay = to ?? ctx.scope.period.toDay;
     const fromDay = from ?? (to ? addDays(toDay, -29) : ctx.scope.period.fromDay);
     const r = { fromDay, toDay };
@@ -334,7 +403,7 @@ export class SalesDepthService {
 
   private async ctx(tx: Tx, access: Access, q: DepthQueryDto, exporting: boolean): Promise<Ctx> {
     const scope = await this.reports.scope(tx, access, { businessId: q.businessId, branchId: q.branchId }, this.now());
-    return { accountId: access.accountId, access, tx, scope, q, limit: exporting ? EXPORT_ROWS : (q.limit ?? 100), offset: exporting ? 0 : (q.offset ?? 0) };
+    return { accountId: access.accountId, access, tx, scope, q, limit: exporting ? EXPORT_ROWS : (q.limit ?? 100), offset: exporting ? 0 : (q.offset ?? 0), money: NO_CURRENCY };
   }
 
   private entry(slug: string): CatalogEntry {
@@ -344,6 +413,7 @@ export class SalesDepthService {
   }
 
   private async build(slug: DepthReport, ctx: Ctx): Promise<ReportResult> {
+    ctx.slug = slug;
     switch (slug) {
       case 'items':
         return this.items(ctx);
@@ -394,7 +464,7 @@ export class SalesDepthService {
       case 'set-components':
         return setComponents(await this.optionCtx(ctx));
       case 'option-groups':
-        return optionGroups({ ...(await this.optionCtx(ctx)), usage: ctx.q.usage === 'yes' });
+        return optionGroups({ ...(await this.optionCtx(ctx, ctx.q.usage === 'yes')), usage: ctx.q.usage === 'yes' });
       case 'channels':
         return this.channels(ctx);
       default:
@@ -407,20 +477,28 @@ export class SalesDepthService {
     if (!(NETWORK_REPORTS as readonly string[]).includes(slug)) throw new NotFoundException('Rapor bulunamadı.');
     const model = await businessModelOf(ctx.tx, ctx.accountId);
     const thresholds = await loadThresholds(ctx.tx, ctx.accountId);
-    return buildNetwork(slug, { tx: ctx.tx, access: ctx.access, scope: ctx.scope, q: ctx.q, model, range: (maxDays) => this.range(ctx, maxDays), thresholds });
+    return buildNetwork(slug, {
+      tx: ctx.tx, access: ctx.access, scope: ctx.scope, q: ctx.q, model, thresholds,
+      range: async (maxDays, money = true) => (money ? this.range(ctx, maxDays) : this.bounds(ctx, maxDays)),
+      comparable: (previous) => this.comparable(ctx, previous),
+      get unit() {
+        return moneyUnit(ctx.money.currency);
+      },
+    });
   }
 
-  /** POS-2 seçenek raporlarının bağlamı (bkz. option-reports.ts). */
-  private async optionCtx(ctx: Ctx): Promise<OptionReportCtx> {
+  /** POS-2 seçenek raporlarının bağlamı (bkz. option-reports.ts). `money: false`: yalnız tanımlar, para birimi denetlenmez. */
+  private async optionCtx(ctx: Ctx, money = true): Promise<OptionReportCtx> {
     const businessIds = [...new Set(ctx.scope.branches.map((b) => b.businessId))];
     const groupIds = optionGroupIds(ctx.q.optionGroups);
     if (groupIds.length) {
       const count = await ctx.tx.posOptionGroup.count({ where: { businessId: { in: businessIds }, id: { in: groupIds } } });
       if (count !== groupIds.length) throw new NotFoundException('Seçim grubu bulunamadı.');
     }
+    const range = money ? await this.range(ctx, OPTION_REPORT_MAX_DAYS) : this.bounds(ctx, OPTION_REPORT_MAX_DAYS);
     return {
       tx: ctx.tx,
-      where: and([this.ids(ctx.scope), this.days(this.range(ctx, OPTION_REPORT_MAX_DAYS)), DONE]),
+      where: and([this.ids(ctx.scope), this.days(range), DONE]),
       businessIds,
       groupBy: ctx.q.groupBy,
       q: ctx.q.q,
@@ -446,8 +524,13 @@ export class SalesDepthService {
         branchCount: ctx.scope.branches.length,
         generatedAt: this.now().toISOString(),
         ...res,
+        ...ctx.money,
       };
-    });
+    }, this.txOptions(entry.slug, q));
+  }
+
+  private txOptions(slug: string, q: DepthQueryDto) {
+    return slug === 'treats' || (slug === 'sell-counts' && q.cost === 'yes') ? { ...SNAPSHOT, timeoutMs: COST_TIMEOUT_MS } : SNAPSHOT;
   }
 
   /** CSV ya da Excel: ekrandaki sütunlar, süzgece uyan bütün satırlar (en fazla 50.000) ve toplam satırı. */
@@ -463,12 +546,12 @@ export class SalesDepthService {
         if (kind === 'money') return Math.round(num(v)) / 100;
         if (kind === 'bool') return v ? t(lang, 'Evet') : t(lang, 'Hayır');
         if (typeof v === 'number') return v;
-        return String(v);
+        return col.key === 'costStatus' ? translateText(lang, String(v)) : String(v);
       };
       // Sütun adları ekrandaki Türkçe etiketlerdir; dışa aktarımda istek diline çevrilir.
       const header = (col: Col) => {
         const label = translateText(lang, col.label);
-        return col.kind === 'money' ? `${label} (TL)` : col.kind === 'percent' ? `${label} (%)` : col.kind === 'minutes' ? t(lang, '{etiket} (dk)', { etiket: label }) : label;
+        return col.kind === 'money' ? `${label} (${moneyUnit(ctx.money.currency)})` : col.kind === 'percent' ? `${label} (%)` : col.kind === 'minutes' ? t(lang, '{etiket} (dk)', { etiket: label }) : label;
       };
       const rows = res.totals ? [...res.rows, { ...res.totals, [res.columns[0].key]: t(lang, 'Toplam') }] : [...res.rows];
       const base = `satis-${entry.slug}-${res.range ? `${res.range.fromDay}_${res.range.toDay}` : this.now().toISOString().slice(0, 10)}`;
@@ -476,24 +559,25 @@ export class SalesDepthService {
       // Kapatma turu (37): ortalamanın tabanı ve hariç tutulanlar dışa aktarımda da yazılır.
       const footer: Row[] = [
         ...(res.basis ? [{ [res.columns[0].key]: translateText(lang, res.basis) }] : []),
+        ...(res.costInfo ? [{ [res.columns[0].key]: translateText(lang, res.costInfo.text) }] : []),
         ...(res.averageExcluded?.length ? [{ [res.columns[0].key]: t(lang, 'Ortalamadan hariç: {liste}', { liste: res.averageExcluded.join(', ') }) }] : []),
       ];
       if (footer.length) rows.push({}, ...footer);
       if (format === 'xlsx') {
         const cells: XlsxCell[][] = [res.columns.map(header), ...rows.map((r) => res.columns.map((col) => cell(col, r)))];
-        const sheets = q.sheets === 'day' && entry.slug === 'matrix' ? this.daySheets(res, lang) : [{ name: translateText(lang, entry.title), rows: cells }];
+        const sheets = q.sheets === 'day' && entry.slug === 'matrix' ? this.daySheets(res, lang, ctx.money.currency) : [{ name: translateText(lang, entry.title), rows: cells }];
         return { filename: `${base}${q.sheets === 'day' ? '-gunluk' : ''}.xlsx`, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx(sheets) as Buffer | string, meta: { ...meta, sheets: sheets.length } };
       }
       const columns: CsvColumn<Row>[] = res.columns.map((col) => ({ header: header(col), value: (r: Row) => cell(col, r) }));
       return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, rows) as Buffer | string, meta };
-    });
+    }, this.txOptions(entry.slug, q));
   }
 
   /**
    * Zaman kırılımı Excel'i, gün başına sayfa: ilk sayfa bütün günler (adet ve tutar
    * yan yana), sonra her gün için ayrı sayfa. Satırsız günler atlanır.
    */
-  private daySheets(res: ReportResult, lang: Lang = 'tr'): { name: string; rows: XlsxCell[][] }[] {
+  private daySheets(res: ReportResult, lang: Lang = 'tr', currency: string | null = null): { name: string; rows: XlsxCell[][] }[] {
     const days = res.columns.filter((col) => /^b_\d{4}-\d\d-\d\d$/.test(col.key));
     const label = res.columns[0];
     const money = days[0]?.kind === 'money';
@@ -504,12 +588,12 @@ export class SalesDepthService {
       const units = money ? p : v;
       return [units === undefined || units === null ? null : qty(units), amount === undefined || amount === null ? null : Math.round(num(amount)) / 100];
     };
-    const all: XlsxCell[][] = [[translateText(lang, label.label), ...days.flatMap((d) => [t(lang, '{etiket} adet', { etiket: d.label }), t(lang, '{etiket} tutar (TL)', { etiket: d.label })])], ...res.rows.map((r) => [String(r[label.key] ?? ''), ...days.flatMap((d) => pick(r, d.key))])];
+    const all: XlsxCell[][] = [[translateText(lang, label.label), ...days.flatMap((d) => [t(lang, '{etiket} adet', { etiket: d.label }), moneyHead(t(lang, '{etiket} tutar (TL)', { etiket: d.label }), currency)])], ...res.rows.map((r) => [String(r[label.key] ?? ''), ...days.flatMap((d) => pick(r, d.key))])];
     const sheets = [{ name: t(lang, 'Bütün günler'), rows: all }];
     for (const d of days) {
       const rows = res.rows.filter((r) => num(r[d.key]) !== 0 || num(r[`pair_${d.key}`]) !== 0);
       if (!rows.length) continue;
-      sheets.push({ name: d.label, rows: [[translateText(lang, label.label), t(lang, 'Adet'), t(lang, 'Tutar (TL)')], ...rows.map((r) => [String(r[label.key] ?? ''), ...pick(r, d.key)])] });
+      sheets.push({ name: d.label, rows: [[translateText(lang, label.label), t(lang, 'Adet'), moneyHead(t(lang, 'Tutar (TL)'), currency)], ...rows.map((r) => [String(r[label.key] ?? ''), ...pick(r, d.key)])] });
     }
     return sheets;
   }
@@ -518,7 +602,7 @@ export class SalesDepthService {
   options(access: Access, q: DepthQueryDto) {
     return this.db.run(access, async (tx) => {
       const ctx = await this.ctx(tx, access, q, false);
-      const r = this.range(ctx, 1830);
+      const r = this.bounds(ctx, 1830);
       const W = sql`${this.ids(ctx.scope)} AND ${this.days(r)}`;
       const texts = async (expr: Sql, extra: Sql = sql`TRUE`) =>
         (await tx.$queryRaw<{ v: string }[]>(sql`SELECT DISTINCT ${expr} AS v ${FROM} WHERE ${W} AND ${expr} IS NOT NULL AND ${extra} ORDER BY 1 LIMIT 300`)).map((x) => x.v);
@@ -566,7 +650,9 @@ export class SalesDepthService {
   // ---- S6: kalem dökümü ----
 
   private async items(ctx: Ctx): Promise<ReportResult> {
-    const range = this.range(ctx);
+    const range = this.bounds(ctx);
+    // Açık adisyonun taslağı henüz satış değildir, işletme ayarının birimindedir.
+    await this.check(ctx, [range], this.settings(ctx));
     const q = ctx.q;
     // Tamamlanan satışlara ek olarak yalnız silinen taslakları al. Açık
     // adisyonun diğer kalemleri varsayılan satış toplamına girmemeli.
@@ -626,7 +712,7 @@ export class SalesDepthService {
   // ---- S7: ödemeler ----
 
   private async payments(ctx: Ctx): Promise<ReportResult> {
-    const range = this.range(ctx);
+    const range = await this.range(ctx);
     const P = sql`(
       SELECT p.sale_id, p.method::text AS method, p.label, p.amount, p.bank_name, p.auth_code, p.reference_no, p.terminal_id, p.batch_no, p.card_last4, p.origin, p.paid_at, p.staff_name, 'OK' AS state, NULL::text AS removed_by
       FROM sale_payments p
@@ -808,7 +894,7 @@ export class SalesDepthService {
   }
 
   private async ledger(ctx: Ctx): Promise<ReportResult> {
-    const range = this.range(ctx, 92);
+    const range = await this.range(ctx, 92);
     const f = await this.dayFigures(ctx, range, sql`to_char(s.business_date, 'YYYY-MM-DD')`);
     const metric = this.ledgerColumns(f.rates);
     const rows = [...f.rows.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([day, r]) => ({ day, ...r, _link: { slug: 'ledger-day', params: { day } } }));
@@ -835,6 +921,7 @@ export class SalesDepthService {
   private async ledgerDay(ctx: Ctx): Promise<ReportResult> {
     const day = this.oneDay(ctx, ctx.q.day);
     const range = { fromDay: day, toDay: day };
+    await this.check(ctx, [range]);
     const f = await this.dayFigures(ctx, range, sql`'d'`);
     const fig = f.rows.get('d') ?? {};
     const W = sql`${this.ids(ctx.scope)} AND ${this.days(range)} AND ${and(this.saleFilters(ctx.q))}`;
@@ -894,10 +981,13 @@ export class SalesDepthService {
   // ---- S9: şube ciroları ----
 
   private async branches(ctx: Ctx): Promise<ReportResult> {
-    const range = this.range(ctx);
+    const range = await this.range(ctx);
+    const unit = moneyUnit(ctx.money.currency);
     const span = daySpan(range);
     const prev = { fromDay: addDays(range.fromDay, -span), toDay: addDays(range.fromDay, -1) };
     const [now, before] = await Promise.all([this.dayFigures(ctx, range, sql`s.branch_id::text`), this.dayFigures(ctx, prev, sql`s.branch_id::text`)]);
+    // Önceki dönem başka para birimindeyse sıfır değil boş gösterilir.
+    const compared = await this.comparable(ctx, prev);
     const totalNet = [...now.rows.values()].reduce((a, r) => a + num(r.net), 0);
     // u-rapor-satis (37): "Cari ödemeler ve ikramlar ortalamaya katılmasın" ayarı açık işletmenin
     // şubelerinde ortalama hesap, anasayfadaki gibi cariye yazılan ve tutarı 0 (tamamı ikram) fişler olmadan.
@@ -905,7 +995,7 @@ export class SalesDepthService {
     const excluding = new Set(posSettings.filter((x) => readLayer(x.settings).averageExcludesAccountAndTreat === true).map((x) => x.businessId));
     const plain = excluding.size
       ? new Map((await ctx.tx.$queryRaw<Row[]>(sql`
-          SELECT s.branch_id::text AS b, COALESCE(SUM(s.total), 0)::float8 AS gross, COUNT(*)::int AS receipts ${FROM}
+          SELECT s.branch_id::text AS b, COALESCE(SUM(${REVENUE}), 0)::float8 AS gross, COUNT(*)::int AS receipts ${FROM}
           WHERE ${and([this.ids(ctx.scope), this.days(range), SALE, ...this.saleFilters(ctx.q), sql`s.total > 0`, sql`NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT')`])}
           GROUP BY 1`)).map((r) => [String(r.b), r]))
       : new Map<string, Row>();
@@ -925,7 +1015,7 @@ export class SalesDepthService {
         const net = num(r.net);
         const receipts = num(r.receipts);
         const guests = num(r.guests);
-        const prevNet = num(before.rows.get(b.id)?.net);
+        const prevNet = compared ? num(before.rows.get(b.id)?.net) : null;
         const basket = basketOf(b, num(r.gross), receipts);
         basketGross += basket.gross;
         basketReceipts += basket.receipts;
@@ -938,7 +1028,7 @@ export class SalesDepthService {
           avgBasketAll: receipts ? Math.round(num(r.gross) / receipts) : 0,
           perGuest: guests ? Math.round(net / guests) : null, discount: num(r.discount), treat: num(r.treat),
           service: num(r.service), waste: num(r.waste),
-          cancelled: num(r.cancelled), prevNet, change: change(net, prevNet), _link: { slug: 'ledger', params: { branchId: b.id } },
+          cancelled: num(r.cancelled), prevNet, change: prevNet === null ? null : change(net, prevNet), _link: { slug: 'ledger', params: { branchId: b.id } },
         };
         for (const m of METHODS) row[`pay_${m}`] = num(r[`pay_${m}`]);
         return row;
@@ -957,8 +1047,9 @@ export class SalesDepthService {
       ...METHODS.map((m) => c(`pay_${m}`, PAYMENT_LABEL[m], 'money')), c('prevNet', 'Önceki dönem', 'money'), c('change', 'Değişim', 'percent'),
     ];
     const totals = this.sum(rows, columns.filter((col) => !['avgBasket', 'avgBasketAll', 'perGuest'].includes(col.key)));
-    const prevTotal = num(totals.prevNet);
-    totals.change = change(totalNet, prevTotal);
+    const prevTotal = compared ? num(totals.prevNet) : null;
+    totals.prevNet = prevTotal;
+    totals.change = prevTotal === null ? null : change(totalNet, prevTotal);
     totals.share = totalNet ? 100 : 0;
     totals.avgBasket = basketReceipts ? Math.round(basketGross / basketReceipts) : 0;
     if (excluded) totals.avgBasketAll = allReceipts ? Math.round(allGross / allReceipts) : 0;
@@ -966,13 +1057,13 @@ export class SalesDepthService {
     return {
       range,
       basis: averageBasis(excluded, businesses.size),
-      ...(excluded ? { averageExcluded: [...AVERAGE_EXCLUDED] } : {}),
+      ...(excluded ? { averageExcluded: AVERAGE_EXCLUDED.map((x) => x.replace('0 TL', `0 ${unit}`)) } : {}),
       columns,
       rows,
       totals,
       cards: [
-        { key: 'net', label: 'Net ciro', value: totalNet, kind: 'money', hint: `Önceki ${span} gün: ${(prevTotal / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL` },
-        { key: 'change', label: 'Değişim', value: change(totalNet, prevTotal), kind: 'percent' },
+        { key: 'net', label: 'Net ciro', value: totalNet, kind: 'money', ...(prevTotal === null ? {} : { hint: `Önceki ${span} gün: ${(prevTotal / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${unit}` }) },
+        { key: 'change', label: 'Değişim', value: totals.change as number | null, kind: 'percent' },
         { key: 'receipts', label: 'Fiş', value: num(totals.receipts), kind: 'number' },
         { key: 'branches', label: 'Şube', value: rows.length, kind: 'number' },
       ],
@@ -1001,7 +1092,7 @@ export class SalesDepthService {
     const get = (k: string) => pays.find((p) => p.k === k);
     const rows = [
       { label: 'Satış ekranı tahsilatı', note: 'Nakit, kart, yemek kartı, online', receipts: num(get('pos')?.receipts), amount: num(get('pos')?.amount) },
-      { label: 'Cari tahsilatı', note: 'Dönemde cariden alınan ödeme (şubesi belli olan)', receipts: num(coll?.n), amount: num(coll?.amount) },
+      { label: 'Cari tahsilatı', note: 'Dönemde cariden alınan ödeme (şubesi belli olan)', receipts: num(coll?.n), amount: this.foreign(ctx) ? null : num(coll?.amount) },
       { label: 'Cariye yazılan (alınmadı)', note: 'Veresiye; tahsil edilince üstteki satıra geçer', receipts: num(get('account')?.receipts), amount: num(get('account')?.amount) },
       { label: 'Puanla ödenen', note: 'Sadakat ve personel puanı', receipts: num(get('points')?.receipts), amount: num(get('points')?.amount) },
       { label: 'Paket abonelik', note: 'Sistemde müşteriye abonelik satışı yok', receipts: 0, amount: 0 },
@@ -1014,7 +1105,8 @@ export class SalesDepthService {
   }
 
   private async register(ctx: Ctx): Promise<ReportResult> {
-    const range = this.range(ctx);
+    const range = await this.range(ctx);
+    const unit = moneyUnit(ctx.money.currency);
     const by = ['payment', 'channel', 'orderType', 'device', 'staff', 'bank', 'origin', 'section'].includes(ctx.q.groupBy ?? '') ? ctx.q.groupBy! : 'payment';
     const f = await this.dayFigures(ctx, range, sql`'d'`);
     const fig = f.rows.get('d') ?? {};
@@ -1061,8 +1153,8 @@ export class SalesDepthService {
       totals: { count: rows.reduce((a, r) => a + num(r.count), 0), amount: total, share: total ? 100 : 0, ...(feed ? { fee: feed.fee, netCollected: feed.net } : {}) },
       cards: [
         { key: 'net', label: 'Net ciro', value: net, kind: 'money', hint: `${num(fig.receipts)} fiş` },
-        ...(feed ? [{ key: 'netCollected', label: 'Net tahsilat', value: feed.net, kind: 'money' as const, hint: feed.unknown ? `Kesinti oranı girilmemiş ${(feed.unknown / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL brüt sayıldı` : `Kesinti ${(feed.fee / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL` }] : []),
-        { key: 'tax', label: 'KDV', value: num(fig.tax), kind: 'money', hint: num(fig.taxUnknown) ? `Oranı bilinmeyen ${(num(fig.taxUnknown) / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL hariç` : 'Fişteki vergi, yoksa kalem oranlarından' },
+        ...(feed ? [{ key: 'netCollected', label: 'Net tahsilat', value: feed.net, kind: 'money' as const, hint: feed.unknown ? `Kesinti oranı girilmemiş ${(feed.unknown / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${unit} brüt sayıldı` : `Kesinti ${(feed.fee / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${unit}` }] : []),
+        { key: 'tax', label: 'KDV', value: num(fig.tax), kind: 'money', hint: num(fig.taxUnknown) ? `Oranı bilinmeyen ${(num(fig.taxUnknown) / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${unit} hariç` : 'Fişteki vergi, yoksa kalem oranlarından' },
         { key: 'cash', label: PAYMENT_LABEL.CASH, value: num(fig.pay_CASH), kind: 'money' },
         { key: 'card', label: PAYMENT_LABEL.CARD, value: num(fig.pay_CARD), kind: 'money' },
         { key: 'other', label: 'Diğer ödemeler', value: num(fig.pay_MEAL_CARD) + num(fig.pay_ONLINE) + num(fig.pay_OTHER), kind: 'money', hint: 'Yemek kartı, online, diğer' },
@@ -1075,12 +1167,18 @@ export class SalesDepthService {
         { key: 'open', label: 'Açık adisyon', value: num(fig.open), kind: 'money', hint: `${num(fig.openCount)} adisyon; ciroya katılmadı` },
       ],
       chart: { labels: rows.slice(0, 12).map((r) => String(r.label)), series: [{ name: 'Tutar', values: rows.slice(0, 12).map((r) => num(r.amount)) }], kind: 'money' },
-      notes: payBased ? ['Ödeme kırılımları ödeme satırlarından hesaplanır; ödeme satırı gelmeyen fişler bu tabloda yer almaz.', ...(feed ? [FEE_NOTE] : [])] : undefined,
+      notes: payBased || this.foreign(ctx)
+        ? [
+            ...(payBased ? ['Ödeme kırılımları ödeme satırlarından hesaplanır; ödeme satırı gelmeyen fişler bu tabloda yer almaz.'] : []),
+            ...(feed ? [FEE_NOTE] : []),
+            ...(this.foreign(ctx) ? [COLLECTION_CURRENCY_NOTE] : []),
+          ]
+        : undefined,
     };
   }
 
   private async openChecks(ctx: Ctx): Promise<ReportResult> {
-    const range = this.range(ctx);
+    const range = await this.range(ctx);
     const W = sql`${this.ids(ctx.scope)} AND ${this.days(range)} AND ${and(this.saleFilters(ctx.q))} AND s.status = 'OPEN'`;
     const OPENED = sql`COALESCE(s.opened_at, s.sold_at)`;
     const [rows, [t]] = await Promise.all([
@@ -1132,7 +1230,7 @@ export class SalesDepthService {
   }
 
   private async sellCounts(ctx: Ctx): Promise<ReportResult> {
-    const range = this.range(ctx, 731);
+    const range = await this.range(ctx, 731);
     const by = ['product', 'category', 'group', 'accounting'].includes(ctx.q.groupBy ?? '') ? ctx.q.groupBy! : 'product';
     const W = and([this.ids(ctx.scope), this.days(range), sql`((${DONE} AND NOT i.deleted) OR ${ctx.q.deleted === 'yes' ? sql`i.deleted` : sql`i.waste`})`, ...this.itemFilters(ctx.q)]);
     const grouped = by === 'group' || by === 'accounting';
@@ -1149,7 +1247,7 @@ export class SalesDepthService {
         SUM(CASE WHEN i.waste THEN i.quantity ELSE 0 END)::float8 AS waste_qty,
         SUM(CASE WHEN i.waste THEN i.gross_total ELSE 0 END)::float8 AS waste_value,
         SUM(CASE WHEN i.tax_rate_bp IS NULL THEN ${signed(ITEM_REVENUE)} ELSE 0 END)::float8 AS unknown,
-        SUM(CASE WHEN i.tax_rate_bp IS NOT NULL THEN ${signed(sql`ROUND(${ITEM_REVENUE}::numeric * 10000 / (10000+i.tax_rate_bp))`)} ELSE 0 END)::float8 AS base,
+        SUM(${ITEM_BASE})::float8 AS base,
         COALESCE(SUM(${sold}), 0)::float8 AS quantity,
         COALESCE(SUM(${signed(sql`i.quantity`)}) FILTER (WHERE i.treat), 0)::float8 AS treat_qty,
         COALESCE(SUM(${signed(sql`i.quantity`)}) FILTER (WHERE i.in_bundle), 0)::float8 AS bundle_qty,
@@ -1180,20 +1278,29 @@ export class SalesDepthService {
       };
     });
     const first = { product: 'Ürün', category: 'Kategori', group: 'Rapor grubu', accounting: 'Muhasebe kodu' }[by]!;
+    // Maliyet yalnız istenince okunur ve yalnız ekrandaki satırların tamamlanmış satışlarından hesaplanır.
+    const costState = ctx.q.cost === 'yes' ? await this.costState(ctx) : null;
+    const costs = costState === 'OK'
+      ? productCosts(await this.costParts(ctx, key, and([this.ids(ctx.scope), this.days(range), DONE]), and(this.itemFilters(ctx.q)), join), rows.map((r) => String(r.label)), grouped)
+      : null;
     const columns = [
       c('label', first), ...(by === 'product' ? [c('code', 'Kod'), c('category', 'Kategori')] : [c('products', 'Ürün çeşidi', 'number')]), c('quantity', 'Adet', 'number'), c('treatQty', 'İkram adedi', 'number'),
       c('bundleQty', 'Menü içinde', 'number'), c('bundleExtra', 'Menü ek ücreti', 'money'), c('revenue', 'Tutar', 'money'), c('discount', 'İndirim', 'money'), c('treatValue', 'İkram değeri', 'money'), c('avgPrice', 'Ortalama fiyat', 'money'), c('receipts', 'Fiş', 'number'), c('share', 'Pay', 'percent'),
       c('rates', 'KDV %'), c('base', 'KDV hariç', 'money'), c('tax', 'KDV', 'money'), c('unknown', 'Oranı bilinmeyen', 'money'),
       ...(ctx.q.deleted === 'yes' ? [c('deletedQty', 'Silinen adet (atık hariç)', 'number')] : []),
       c('wasteQty', 'Atık adedi', 'number'), c('wasteValue', 'Atık değeri', 'money'),
+      ...(costs ? [
+        c('unitCost', 'Ortalama adet maliyeti', 'money'), c('cost', 'Toplam maliyet', 'money'), c('treatCost', 'Bunun ikramı', 'money'), c('costBase', 'Maliyeti bilinen satış (KDV hariç)', 'money'),
+        c('grossProfit', 'Brüt kâr', 'money'), c('margin', 'Kâr marjı', 'percent'), c('coverage', 'Maliyeti bilinen kalem'), c('costStatus', 'Maliyet durumu'),
+      ] : []),
     ];
     const top = rows[0];
     const most = [...rows].sort((a, b) => b.quantity - a.quantity)[0];
     return {
       range,
       columns,
-      rows,
-      totals: { base, tax: revenue - base - unknown, unknown, deletedQty: qty(rows.reduce((a, r) => a + r.deletedQty, 0)), wasteQty, wasteValue, quantity: qty(quantity), treatQty: qty(rows.reduce((a, r) => a + r.treatQty, 0)), bundleQty: qty(rows.reduce((a, r) => a + r.bundleQty, 0)), bundleExtra: rows.reduce((a, r) => a + r.bundleExtra, 0), revenue, discount: rows.reduce((a, r) => a + r.discount, 0), treatValue: rows.reduce((a, r) => a + r.treatValue, 0), share: revenue ? 100 : 0 },
+      rows: costs ? rows.map((r) => ({ ...r, ...costRow(costs.of(String(r.label)), by === 'product' ? String(r.label) : null) })) : rows,
+      totals: { base, tax: revenue - base - unknown, unknown, deletedQty: qty(rows.reduce((a, r) => a + r.deletedQty, 0)), wasteQty, wasteValue, quantity: qty(quantity), treatQty: qty(rows.reduce((a, r) => a + r.treatQty, 0)), bundleQty: qty(rows.reduce((a, r) => a + r.bundleQty, 0)), bundleExtra: rows.reduce((a, r) => a + r.bundleExtra, 0), revenue, discount: rows.reduce((a, r) => a + r.discount, 0), treatValue: rows.reduce((a, r) => a + r.treatValue, 0), share: revenue ? 100 : 0, ...(costs ? costTotals(costs.totals) : {}) },
       cards: [
         { key: 'quantity', label: 'Satılan adet', value: qty(quantity), kind: 'number' },
         { key: 'revenue', label: 'Tutar', value: revenue, kind: 'money' },
@@ -1204,10 +1311,17 @@ export class SalesDepthService {
         { key: 'kinds', label: first === 'Ürün' ? 'Ürün çeşidi' : first, value: rows.length, kind: 'number' },
         { key: 'top', label: 'En çok ciro', value: top ? String(top.label) : null, kind: 'text', hint: top ? `%${top.share} pay` : undefined },
         { key: 'most', label: 'En çok adet', value: most ? String(most.label) : null, kind: 'text', hint: most ? `${most.quantity} adet` : undefined },
+        ...(costs ? [
+          { key: 'cost', label: 'Toplam maliyet', value: costs.totals.cost, kind: 'money' as const },
+          { key: 'grossProfit', label: 'Brüt kâr', value: costs.totals.grossProfit, kind: 'money' as const },
+          { key: 'margin', label: 'Kâr marjı', value: costs.totals.margin, kind: 'percent' as const },
+          { key: 'costCoverage', label: 'Maliyet kapsaması', value: `${costs.totals.covered}/${costs.totals.lines} kalem`, kind: 'text' as const },
+        ] : []),
       ],
       chart: { labels: rows.slice(0, 10).map((r) => String(r.label)), series: [{ name: 'Adet', values: rows.slice(0, 10).map((r) => r.quantity) }], kind: 'number' },
       sections: [await this.receiptCheck(ctx, range, revenue)],
       notes: grouped ? ['Bir ürün birden çok rapor grubundaysa her grupta sayılır; bu yüzden toplam, ürün toplamından büyük olabilir.'] : ['Atık toplamına yalnızca atığı olan ürünler de girer. Satırlarını görmek için silinmiş ürünleri gösterin.'],
+      ...(costState ? { costInfo: costs?.info ?? noCostInfo(costState as Exclude<CostState, 'OK'>) } : {}),
     };
   }
 
@@ -1282,7 +1396,7 @@ export class SalesDepthService {
     const dim = ctx.q.dim ?? 'total';
     const long = bucket === 'week' || bucket === 'month' || bucket === 'year';
     const weekly = ctx.q.weekly === 'yes' && dim === 'product' && bucket === 'day';
-    const range = this.range(ctx, weekly ? 7 : long ? 1830 : bucket === 'day' ? 92 : 366, ctx.q.from ?? (weekly ? addDays(ctx.q.to ?? ctx.scope.period.toDay, -6) : bucket === 'year' ? addDays(ctx.scope.period.toDay, -1094) : bucket === 'month' ? addDays(ctx.scope.period.toDay, -364) : undefined));
+    const range = this.bounds(ctx, weekly ? 7 : long ? 1830 : bucket === 'day' ? 92 : 366, ctx.q.from ?? (weekly ? addDays(ctx.q.to ?? ctx.scope.period.toDay, -6) : bucket === 'year' ? addDays(ctx.scope.period.toDay, -1094) : bucket === 'month' ? addDays(ctx.scope.period.toDay, -364) : undefined));
     const itemDim = dim === 'category' || dim === 'product';
     const itemLevel = itemDim || !!(ctx.q.category || ctx.q.product || ctx.q.products || ctx.q.categories || ctx.q.groupId);
     const measure = ctx.q.measure ?? 'revenue';
@@ -1304,6 +1418,8 @@ export class SalesDepthService {
       if (methods.length) filters.push(sql`${dimKey.payment}=ANY(${methods}::text[])`);
       if (channels.length) filters.push(sql`COALESCE(${deliveryPlatform},s.channel,'Kanal bilgisi yok')=ANY(${channels}::text[])`);
     }
+    await this.check(ctx, [range]);
+    const unit = moneyUnit(ctx.money.currency);
     const W = and([this.ids(ctx.scope), this.days(range), DONE, ...filters, ...(itemLevel ? this.itemFilters(ctx.q) : this.saleFilters(ctx.q))]);
     let value: Sql;
     let join: Sql = Prisma.empty;
@@ -1400,13 +1516,14 @@ export class SalesDepthService {
         rows: [...feed.rows, { label: 'Toplam', amount: feed.rows.reduce((a, r) => a + r.amount, 0), fee: feed.fee, netCollected: feed.net }] });
     }
     // s-rapor: önceki haftanın aynı günüyle kıyas (saat ve gün kırılımında, ödeme dışı).
-    if ((bucket === 'hour' || bucket === 'day') && dim !== 'payment' && !weekly) sections.push(await this.weekAgo(ctx, range, bucket, itemLevel));
+    // O hafta başka para birimindeyse bölüm çıkmaz.
+    if ((bucket === 'hour' || bucket === 'day') && dim !== 'payment' && !weekly && (await this.comparable(ctx, { fromDay: addDays(range.fromDay, -7), toDay: addDays(range.toDay, -7) }))) sections.push(await this.weekAgo(ctx, range, bucket, itemLevel));
     const receiptsDistinct = measure === 'receipts' && (itemLevel || dim === 'payment');
     // Ödeme tipi görünümünde dönemin KDV'si (gün defteriyle aynı hesap).
     const taxCard: Card[] = [];
     if (dim === 'payment') {
       const fig = (await this.dayFigures(ctx, range, sql`'d'`)).rows.get('d') ?? {};
-      taxCard.push({ key: 'tax', label: 'KDV', value: num(fig.tax), kind: 'money', hint: `Matrah ${(num(fig.taxBase) / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL` });
+      taxCard.push({ key: 'tax', label: 'KDV', value: num(fig.tax), kind: 'money', hint: `Matrah ${(num(fig.taxBase) / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${unit}` });
     }
     // Saat görünümünde toplam satırının altında her saatin payı (%) görünür.
     if (bucket === 'hour') for (const row of rows) for (const k of keys) row[`share_b_${k}`] = pct(num(row[`b_${k}`]), num(row.total));
@@ -1447,9 +1564,10 @@ export class SalesDepthService {
   // ---- S13: iki aralık karşılaştırma ----
 
   private async categoryCompare(ctx: Ctx): Promise<ReportResult> {
-    const a = this.range(ctx);
+    const a = this.bounds(ctx);
     const span = daySpan(a);
-    const b = this.range(ctx, 366, ctx.q.from2 ?? (ctx.q.to2 ? addDays(ctx.q.to2, -(span - 1)) : addDays(a.fromDay, -span)), ctx.q.to2 ?? (ctx.q.from2 ? addDays(ctx.q.from2, span - 1) : addDays(a.fromDay, -1)));
+    const b = this.bounds(ctx, 366, ctx.q.from2 ?? (ctx.q.to2 ? addDays(ctx.q.to2, -(span - 1)) : addDays(a.fromDay, -span)), ctx.q.to2 ?? (ctx.q.from2 ? addDays(ctx.q.from2, span - 1) : addDays(a.fromDay, -1)));
+    await this.check(ctx, [a, b]);
     const by = ctx.q.groupBy === 'product' ? 'product' : 'category';
     const key = by === 'product' ? sql`i.name` : sql`COALESCE(i.category, 'Kategorisiz')`;
     const load = (r: DayRange) =>
@@ -1500,6 +1618,7 @@ export class SalesDepthService {
     const dayA = this.oneDay(ctx, ctx.q.day ?? addDays(ctx.scope.period.toDay, -7));
     const dayB = this.oneDay(ctx, ctx.q.day2);
     if (dayA > ctx.scope.period.toDay || dayB > ctx.scope.period.toDay) throw new BadRequestException('Gelecek günleri karşılaştıramazsınız.');
+    await this.check(ctx, [dayA, dayB].map((d) => ({ fromDay: d, toDay: d })));
     let until = ctx.q.until;
     if (!until && (dayA === ctx.scope.period.toDay || (!ctx.q.day && dayB === ctx.scope.period.toDay))) {
       const tz = ctx.scope.branches[0]?.timezone ?? 'Europe/Istanbul';
@@ -1553,6 +1672,7 @@ export class SalesDepthService {
     const days = ctx.q.days ? [...new Set(ctx.q.days.split(','))].sort() : Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
     if (days.some((d) => Number.isNaN(Date.parse(d)))) throw new BadRequestException('Tarih geçersiz (YYYY-AA-GG).');
     if (days.some(d => d > today)) throw new BadRequestException('Gelecek günleri karşılaştıramazsınız.');
+    await this.check(ctx, days.map((d) => ({ fromDay: d, toDay: d })));
     const W = and([this.ids(ctx.scope), sql`s.business_date = ANY(${days}::date[])`, this.untilFilter(ctx.q.until), ...this.saleFilters(ctx.q)]);
     const K = sql`to_char(s.business_date, 'YYYY-MM-DD')`;
     const [sales, pays, channels] = await Promise.all([
@@ -1630,7 +1750,7 @@ export class SalesDepthService {
 
   private async covers(ctx: Ctx): Promise<ReportResult> {
     const bucket = (['day', 'week', 'month', 'year'].includes(ctx.q.bucket ?? '') ? ctx.q.bucket! : 'day') as 'day' | 'week' | 'month' | 'year';
-    const range = this.range(ctx, bucket === 'day' ? 366 : 1830, ctx.q.from ?? (bucket === 'year' ? addDays(ctx.scope.period.toDay, -1094) : bucket === 'month' ? addDays(ctx.scope.period.toDay, -364) : bucket === 'week' ? addDays(ctx.scope.period.toDay, -83) : undefined));
+    const range = await this.range(ctx, bucket === 'day' ? 366 : 1830, ctx.q.from ?? (bucket === 'year' ? addDays(ctx.scope.period.toDay, -1094) : bucket === 'month' ? addDays(ctx.scope.period.toDay, -364) : bucket === 'week' ? addDays(ctx.scope.period.toDay, -83) : undefined));
     const bk = this.bucket(bucket);
     const W = and([this.ids(ctx.scope), this.days(range), SALE, ...this.saleFilters(ctx.q)]);
     const HAS = sql`s.guest_count IS NOT NULL AND s.guest_count > 0`;
@@ -1640,9 +1760,10 @@ export class SalesDepthService {
       ${FROM} WHERE ${w} GROUP BY 1 ORDER BY 1 DESC`);
     // u-rapor-satis (30): günlükte kişi başı ciro bir hafta önceki aynı günle kıyaslanır.
     const weekAgo: DayRange = { fromDay: addDays(range.fromDay, -7), toDay: addDays(range.toDay, -7) };
+    const compared = bucket === 'day' && (await this.comparable(ctx, weekAgo));
     const [raw, prevRaw] = await Promise.all([
       query(W),
-      bucket === 'day' ? query(and([this.ids(ctx.scope), this.days(weekAgo), SALE, ...this.saleFilters(ctx.q)])) : Promise.resolve([] as Row[]),
+      compared ? query(and([this.ids(ctx.scope), this.days(weekAgo), SALE, ...this.saleFilters(ctx.q)])) : Promise.resolve([] as Row[]),
     ]);
     const perGuestOf = (r: Row | undefined) => (r && num(r.guests) ? Math.round(num(r.gross_guests) / num(r.guests)) : null);
     const prevByDay = new Map(prevRaw.map((r) => [String(r.k), r]));
@@ -1670,6 +1791,7 @@ export class SalesDepthService {
       FROM (SELECT i.name, s.id, s.guest_count AS guests, SUM(${ITEM_REVENUE}) AS amount, SUM(i.quantity) AS units
         ${FROM} JOIN sale_items i ON i.account_id=s.account_id AND i.sale_id=s.id
         WHERE ${W} AND ${HAS} GROUP BY i.name, s.id) x GROUP BY name ORDER BY name`);
+    const unit = moneyUnit(ctx.money.currency);
     return {
       range,
       sections: [{ title: 'Ürüne göre kuver', columns: [c('name','Ürün'), c('covers','Kuver ortalaması','number'), c('price','Fiyat ortalaması','money')], rows: products }],
@@ -1682,7 +1804,7 @@ export class SalesDepthService {
       cards: [
         { key: 'guests', label: 'Ağırlanan kişi', value: guests, kind: 'number' },
         { key: 'perGuest', label: 'Kişi başı ciro', value: guests ? Math.round(gross / guests) : null, kind: 'money',
-          ...(bucket === 'day' ? { hint: prevPerGuestAll === null ? 'Bir hafta önceki aynı günlerde kişi sayısı yok' : `Bir hafta önceki aynı günler: ${(prevPerGuestAll / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL (${guests ? (change(Math.round(gross / guests), prevPerGuestAll) ?? 0).toLocaleString('tr-TR') : '—'}%)` } : {}) },
+          ...(compared ? { hint: prevPerGuestAll === null ? 'Bir hafta önceki aynı günlerde kişi sayısı yok' : `Bir hafta önceki aynı günler: ${(prevPerGuestAll / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${unit} (${guests ? (change(Math.round(gross / guests), prevPerGuestAll) ?? 0).toLocaleString('tr-TR') : '—'}%)` } : {}) },
         { key: 'perReceipt', label: 'Fiş başı kişi', value: receipts ? Math.round((guests / receipts) * 10) / 10 : null, kind: 'number' },
         { key: 'unknown', label: 'Kişi sayısı girilmemiş', value: unknown, kind: 'number', hint: 'Bu fişler kişi başı hesabına katılmaz' },
       ],
@@ -1713,7 +1835,7 @@ export class SalesDepthService {
   }
 
   private async tables(ctx: Ctx): Promise<ReportResult> {
-    const range = this.tableRange(ctx);
+    const range = await this.tableRange(ctx);
     const W = and([this.ids(ctx.scope), this.days(range), DONE, ...this.saleFilters(ctx.q)]);
     const [raw, [none], openNow] = await Promise.all([
       ctx.tx.$queryRaw<Row[]>(sql`
@@ -1780,7 +1902,7 @@ export class SalesDepthService {
 
   /** Masa raporunun "Masasız" sekmesi (57. aşama): masası olmayan fişler, satış türü ve kanal kırılımıyla. */
   private async tablesNone(ctx: Ctx): Promise<ReportResult> {
-    const range = this.tableRange(ctx);
+    const range = await this.tableRange(ctx);
     const parts = [this.ids(ctx.scope), this.days(range), DONE, sql`s.table_key IS NULL`, ...this.saleFilters(ctx.q)];
     if (ctx.q.q?.trim()) parts.push(sql`(${RECEIPT} ILIKE ${like(ctx.q.q)} OR s.staff_name ILIKE ${like(ctx.q.q)} OR s.channel ILIKE ${like(ctx.q.q)})`);
     const W = and(parts);
@@ -1838,7 +1960,7 @@ export class SalesDepthService {
   }
 
   private async tableHistory(ctx: Ctx): Promise<ReportResult> {
-    const range = this.tableRange(ctx);
+    const range = await this.tableRange(ctx);
     const W = and([this.ids(ctx.scope), this.days(range), sql`s.table_key IS NOT NULL`, ...this.saleFilters(ctx.q)]);
     const MIN = sql`CASE WHEN s.opened_at IS NOT NULL AND COALESCE(s.closed_at, s.sold_at) >= s.opened_at THEN ROUND(EXTRACT(EPOCH FROM (COALESCE(s.closed_at, s.sold_at) - s.opened_at)) / 60)::int END`;
     const [rows, [t]] = await Promise.all([
@@ -1877,7 +1999,7 @@ export class SalesDepthService {
   // ---- S16: silinen ürünler ve fiyat değişiklikleri ----
 
   private async removed(ctx: Ctx): Promise<ReportResult> {
-    const range = this.range(ctx, 90, ctx.q.from ?? addDays(this.oneDay(ctx, ctx.q.to), -7));
+    const range = await this.range(ctx, 90, ctx.q.from ?? addDays(this.oneDay(ctx, ctx.q.to), -7));
     const by = ['person', 'product', 'reason', 'matrix'].includes(ctx.q.groupBy ?? '') ? ctx.q.groupBy! : 'list';
     const parts = [this.ids(ctx.scope), this.days(range), ...this.saleFilters(ctx.q, false)];
     if (ctx.q.staff) parts.push(sql`r.removed_by_ref = ${ctx.q.staff}`);
@@ -1957,12 +2079,13 @@ export class SalesDepthService {
     const totals: Row = { count: num(t.n), total: num(t.total) };
     for (const d of days) totals[`b_${d}`] = rows.reduce((a, r) => a + num(r[`b_${d}`]), 0);
     const worst = days.reduce<string | null>((a, d) => (num(totals[`b_${d}`]) > num(a ? totals[`b_${a}`] : 0) ? d : a), null);
+    const unit = moneyUnit(ctx.money.currency);
     return {
       range,
       columns,
       rows,
       totals,
-      cards: [...cards, { key: 'worst', label: 'En çok silinen gün', value: worst, kind: 'text', hint: worst ? `${(num(totals[`b_${worst}`]) / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL` : undefined }],
+      cards: [...cards, { key: 'worst', label: 'En çok silinen gün', value: worst, kind: 'text', hint: worst ? `${(num(totals[`b_${worst}`]) / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${unit}` : undefined }],
       chart: { labels: days, series: rows.slice(0, 8).map((r) => ({ name: String(r.label), values: days.map((d) => num(r[`b_${d}`])) })), kind: 'money' },
       notes: [...notes, 'Hücrede silinen tutar, altında kalem sayısı. Hücreye tıklayınca o kişinin o gün sildiği kalemler açılır. Silen bilgisi gelmeyen satırlarda inme yapılamaz.'],
     };
@@ -1971,7 +2094,9 @@ export class SalesDepthService {
   private async priceChanges(ctx: Ctx): Promise<ReportResult> {
     // Ürün eşleştirmesi: satış satırının anahtarı (ürün kodu, yoksa adı) ya da aynı ürün kodu.
     const PC_ITEM = sql`(si.product_key = pc.product_key OR (pc.product_code IS NOT NULL AND si.product_code = pc.product_code))`;
-    const range = this.range(ctx, 365, ctx.q.from ?? (ctx.q.to ?? ctx.scope.period.toDay).slice(0, 7) + '-01');
+    const range = this.bounds(ctx, 365, ctx.q.from ?? (ctx.q.to ?? ctx.scope.period.toDay).slice(0, 7) + '-01');
+    // Fiyat değişikliğinin kendi birimi saklanmaz: işletmelerin ayarı kullanılır.
+    this.setMoney(ctx, this.settings(ctx));
     const AT = sql`((pc.changed_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(br.timezone, b.timezone))`;
     const parts = [sql`pc.branch_id = ANY(${ctx.scope.branchIds}::uuid[])`, sql`${AT}::date >= ${range.fromDay}::date AND ${AT}::date <= ${range.toDay}::date`];
     if (ctx.q.q?.trim()) parts.push(sql`(pc.product_name ILIKE ${like(ctx.q.q)} OR pc.product_code ILIKE ${like(ctx.q.q)} OR pc.changed_by_name ILIKE ${like(ctx.q.q)})`);
@@ -2021,7 +2146,8 @@ export class SalesDepthService {
   // ---- indirimler ve ikramlar ----
 
   private async discounts(ctx: Ctx): Promise<ReportResult> {
-    const range = this.range(ctx, 365);
+    const range = await this.range(ctx, 365);
+    const unit = moneyUnit(ctx.money.currency);
     const by = ['name', 'reason', 'staff'].includes(ctx.q.groupBy ?? '') ? ctx.q.groupBy! : 'name';
     const key = discountKey(by);
     const W = and([this.ids(ctx.scope), this.days(range), DONE, sql`s.discount_total > 0`, ...this.saleFilters(ctx.q)]);
@@ -2057,13 +2183,13 @@ export class SalesDepthService {
           ${FROM} WHERE ${W} GROUP BY 1 ORDER BY discount DESC LIMIT ${MAX_ROWS}`)
       : [];
     const over = perStaff
-      .map((r) => ({ label: String(r.label), receipts: num(r.n), discount: num(r.discount), before: num(r.before), rate: pct(num(r.discount), num(r.before)), alert: discountAlert(limits, num(r.discount), num(r.before)) }))
+      .map((r) => ({ label: String(r.label), receipts: num(r.n), discount: num(r.discount), before: num(r.before), rate: pct(num(r.discount), num(r.before)), alert: discountAlert(limits, num(r.discount), num(r.before), unit) }))
       .filter((r) => r.alert);
     const alertOf = new Map(over.map((r) => [r.label, r.alert]));
     const rows = raw.map((r) => ({ label: by === 'name' && r.label === 'Manuel İndirim' ? 'Elle indirim (adsız)' : r.label, applications: num(r.applications), _link: { slug: 'items', params: { discountGroup: by, discountLabel: String(r.label) } }, receipts: num(r.n), discount: num(r.discount), before: num(r.before), rate: pct(num(r.discount), num(r.before)), share: pct(num(r.discount), total), avg: num(r.n) ? Math.round(num(r.discount) / num(r.n)) : 0,
       ...(by === 'staff' && hasLimit ? { alert: alertOf.get(String(r.label)) ?? null } : {}) }));
     const pctText = (bp: number) => `%${(bp / 100).toLocaleString('tr-TR')}`;
-    const limitText = [limits.discountStaffRateBp !== null ? `oran ${pctText(limits.discountStaffRateBp)}` : '', limits.discountStaffAmount !== null ? `tutar ${(limits.discountStaffAmount / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL` : ''].filter(Boolean).join(', ');
+    const limitText = [limits.discountStaffRateBp !== null ? `oran ${pctText(limits.discountStaffRateBp)}` : '', limits.discountStaffAmount !== null ? `tutar ${(limits.discountStaffAmount / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${unit}` : ''].filter(Boolean).join(', ');
     return {
       range,
       columns: [c('label', { name: 'İndirim adı', reason: 'Sebep', staff: 'Garson' }[by]!), c('receipts', 'Fiş', 'number'), c('discount', 'İndirim', 'money'), c('applications', 'Uygulama', 'number'), c('before', 'İndirim öncesi tutar', 'money'), c('rate', 'İndirim oranı', 'percent'), c('avg', 'Fiş başı indirim', 'money'), c('share', 'Pay', 'percent'),
@@ -2097,41 +2223,37 @@ export class SalesDepthService {
   }
 
   private async treats(ctx: Ctx): Promise<ReportResult> {
-    const range = this.range(ctx);
+    const range = await this.range(ctx);
     const by = ['product', 'staff', 'day'].includes(ctx.q.groupBy ?? '') ? ctx.q.groupBy! : 'product';
     const key = by === 'product' ? sql`i.name` : by === 'staff' ? ITEM_STAFF : sql`to_char(s.business_date, 'YYYY-MM-DD')`;
     const W = and([this.ids(ctx.scope), this.days(range), DONE, sql`i.treat`, ...this.itemFilters(ctx.q)]);
-    // Satır başına ürün anahtarı da alınır; reçete maliyeti ürün düzeyinde hesaplanıp kırılıma toplanır.
-    const parts = await ctx.tx.$queryRaw<Row[]>(sql`
-      SELECT ${key} AS label, s.business_id::text AS business_id, i.product_key AS product_key, COALESCE(SUM(i.quantity), 0)::float8 AS quantity, COALESCE(SUM(${TREAT_VALUE}), 0)::float8 AS value,
-        COUNT(*)::int AS lines, array_agg(DISTINCT s.id::text) AS sales
-      ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${W} GROUP BY 1, 2, 3`);
-    const costs = await this.unitCosts(ctx, parts);
-    const groups = new Map<string, { label: unknown; quantity: number; value: number; cost: number; lines: number; known: number; sales: Set<string>; unknownKeys: Set<string> }>();
-    for (const p of parts) {
-      const g = groups.get(String(p.label)) ?? groups.set(String(p.label), { label: p.label, quantity: 0, value: 0, cost: 0, lines: 0, known: 0, sales: new Set(), unknownKeys: new Set() }).get(String(p.label))!;
-      g.quantity += num(p.quantity);
-      g.value += num(p.value);
-      g.lines += num(p.lines);
-      for (const s of (p.sales as string[]) ?? []) g.sales.add(s);
-      const unit = costs?.get(`${p.business_id}|${p.product_key}`);
-      if (unit !== undefined && unit !== null) {
-        g.cost += Math.round(unit * num(p.quantity));
-        g.known += num(p.lines);
-      } else if (p.product_key) g.unknownKeys.add(String(p.product_key));
-    }
-    const sorted = [...groups.values()].sort((a, b) => (by === 'day' ? String(b.label).localeCompare(String(a.label)) : b.value - a.value)).slice(0, MAX_ROWS);
+    const raw = await ctx.tx.$queryRaw<Row[]>(sql`
+      SELECT ${key} AS label, COALESCE(SUM(i.quantity), 0)::float8 AS quantity, COALESCE(SUM(${TREAT_VALUE}), 0)::float8 AS value, COUNT(DISTINCT s.id)::int AS receipts
+      ${FROM} JOIN sale_items i ON i.sale_id = s.id WHERE ${W} GROUP BY 1`);
+    const sorted = raw.map((r) => ({ label: String(r.label), quantity: num(r.quantity), value: num(r.value), receipts: num(r.receipts) }))
+      .sort((a, b) => (by === 'day' ? b.label.localeCompare(a.label) : b.value - a.value)).slice(0, MAX_ROWS);
     const total = sorted.reduce((a, r) => a + r.value, 0);
-    const stockOn = costs !== null;
-    const rows = sorted.map((r) => ({
-      label: r.label, quantity: qty(r.quantity), value: r.value, cost: stockOn && r.known ? r.cost : null, coverage: stockOn ? `${r.known}/${r.lines}` : null,
-      receipts: r.sales.size, share: pct(r.value, total),
-      // s-rapor: maliyeti bilinmeyen ürün satırı reçete sayfasına bağlanır (ürün adıyla aranır).
-      ...(stockOn && by === 'product' && r.known < r.lines ? { _recipe: `/panel/stok/receteler?ara=${encodeURIComponent(String(r.label))}` } : {}),
-    }));
-    const lines = sorted.reduce((a, r) => a + r.lines, 0);
-    const known = sorted.reduce((a, r) => a + r.known, 0);
-    const cost = sorted.reduce((a, r) => a + r.cost, 0);
+    const state = await this.costState(ctx);
+    const stockOn = state === 'OK' || state === 'MIXED_CURRENCY';
+    // Yetkisi yetmeyen kişinin yanıtında maliyet alanları hiç bulunmaz.
+    const hidden = state === 'NO_PERMISSION';
+    // Ürün satış raporunun `treatCost` sütunuyla aynı hesap.
+    const costs = productCosts(
+      state === 'OK' ? await this.costParts(ctx, key, and([this.ids(ctx.scope), this.days(range), DONE]), and([sql`i.treat`, ...this.itemFilters(ctx.q)])) : [],
+      sorted.map((r) => r.label),
+    );
+    const foreign = costs.totals.reasons.includes('OTHER_CURRENCY');
+    const rows = sorted.map((r) => {
+      const x = costs.of(r.label);
+      return {
+        label: r.label, quantity: qty(r.quantity), value: r.value, ...(hidden ? {} : { cost: x.cost, coverage: stockOn ? `${x.covered}/${x.lines}` : null }),
+        receipts: r.receipts, share: pct(r.value, total),
+        // s-rapor: maliyeti bilinmeyen ürün satırı reçete sayfasına bağlanır (ürün adıyla aranır).
+        ...(stockOn && by === 'product' && x.covered < x.lines ? { _recipe: recipeLink(r.label) } : {}),
+      };
+    });
+    const { covered: known, lines } = costs.totals;
+    const { cost } = costs.totals;
     return {
       range,
       columns: [c('label', { product: 'Ürün', staff: 'Garson', day: 'İş günü' }[by]!), c('quantity', 'Adet', 'number'), c('value', 'Liste değeri', 'money'),
@@ -2141,45 +2263,40 @@ export class SalesDepthService {
       cards: [
         { key: 'value', label: 'İkram değeri', value: total, kind: 'money', hint: 'Liste fiyatıyla; müşteriden alınmadı' },
         ...(stockOn ? [
-          { key: 'cost', label: 'Reçete maliyeti', value: known ? cost : null, kind: 'money' as const, hint: known < lines ? 'Yalnız maliyeti bilinen kalemler; gerçek maliyet daha yüksek' : 'Bütün kalemlerin maliyeti biliniyor' },
+          { key: 'cost', label: 'Reçete maliyeti', value: costs.totals.cost, kind: 'money' as const, hint: foreign ? 'Alış maliyeti başka para biriminde' : known < lines ? 'Yalnız maliyeti bilinen kalemler; gerçek maliyet daha yüksek' : 'Bütün kalemlerin maliyeti biliniyor' },
           { key: 'coverage', label: 'Maliyet kapsaması', value: `${known}/${lines} kalem`, kind: 'text' as const, hint: `%${pct(known, lines)} kalemin maliyeti biliniyor` },
         ] : []),
         { key: 'quantity', label: 'İkram adedi', value: qty(rows.reduce((a, r) => a + r.quantity, 0)), kind: 'number' },
       ],
-      chart: { labels: rows.slice(0, 10).map((r) => String(r.label)), series: [{ name: 'Liste değeri', values: rows.slice(0, 10).map((r) => r.value) }, ...(stockOn ? [{ name: 'Reçete maliyeti', values: rows.slice(0, 10).map((r) => num(r.cost)) }] : [])], kind: 'money' },
+      chart: { labels: rows.slice(0, 10).map((r) => r.label), series: [{ name: 'Liste değeri', values: rows.slice(0, 10).map((r) => r.value) }, ...(stockOn && known ? [{ name: 'Reçete maliyeti', values: rows.slice(0, 10).map((r) => r.cost ?? null) }] : [])], kind: 'money' },
       notes: [
         'İkram, müşteriden alınmayan üründür: ciroya katılmaz, liste fiyatıyla ayrı gösterilir.',
-        stockOn ? 'Reçete maliyeti bugünkü reçete ve son alış maliyetiyle hesaplanır. Reçetesi olmayan ya da maliyeti eksik ürünler "maliyeti bilinen kalem" sayısına girmez.' : 'Reçete maliyeti için stok modülü gerekir; açıldığında maliyet ve kapsama sütunları görünür.',
+        stockOn ? 'Reçete maliyeti tahminidir: satış günündeki son alış fiyatı ve bugünkü reçeteyle hesaplanır. Reçetesi olmayan ya da maliyeti eksik ürünler "maliyeti bilinen kalem" sayısına girmez.'
+          : hidden ? COST_PERMISSION_NOTE : 'Reçete maliyeti için stok modülü gerekir; açıldığında maliyet ve kapsama sütunları görünür.',
+        ...(foreign ? [COST_CURRENCY_NOTE] : []),
       ],
     };
   }
 
-  /**
-   * Ürün başına birim reçete maliyeti (kuruş), "işletme|ürün anahtarı" ile. Stok modülü
-   * kapalıysa null; reçetesi olmayan ya da maliyeti eksik üründe değer null.
-   */
-  private async unitCosts(ctx: Ctx, parts: Row[]): Promise<Map<string, number | null> | null> {
-    if (!(await isModuleEnabled(ctx.tx, 'STOCK'))) return null;
-    const out = new Map<string, number | null>();
-    for (const businessId of new Set(parts.map((p) => String(p.business_id)))) {
-      const data = await loadRecipeData(ctx.tx, businessId);
-      for (const p of parts.filter((x) => String(x.business_id) === businessId)) {
-        const r = data.menuByKey.get(String(p.product_key));
-        if (!r || r.ignored || !r.lines.length) {
-          out.set(`${businessId}|${p.product_key}`, null);
-          continue;
-        }
-        const rc = recipeCost(toShape(r), data.lookup);
-        out.set(`${businessId}|${p.product_key}`, rc.missing?.length ? null : rc.cost);
-      }
-    }
-    return out;
+  /** Raporda maliyet gösterilebilir mi: stok bölümü açık, kişi her şubede maliyeti görüyor, kapsam tek para biriminde. */
+  private async costState(ctx: Ctx): Promise<CostState> {
+    const { branches } = ctx.scope;
+    if (!(await isModuleEnabled(ctx.tx, 'STOCK')) || branches.some((b) => ctx.access.moduleBlockedAt('STOCK', b.id))) return 'STOCK_OFF';
+    if (!seesCost(ctx.access, branches)) return 'NO_PERMISSION';
+    // Kayıtlı satışların birimi baştan denetlenir (409); burada satışı olmayan karışık kapsam kalır.
+    return ctx.money.currency === null && branches.length ? 'MIXED_CURRENCY' : 'OK';
+  }
+
+  /** Raporun satış kalemleri, satış günündeki birim maliyetleriyle (bkz. product-cost-data.ts). */
+  private costParts(ctx: Ctx, label: Sql, sales: Sql, items: Sql, join?: Sql): Promise<CostPart[]> {
+    const businesses = [...new Map(ctx.scope.branches.map((b) => [b.businessId, { id: b.businessId, currency: b.currency }])).values()];
+    return loadCostParts(ctx.tx, { label, from: FROM, join, sales, items, revenue: signed(ITEM_REVENUE), base: ITEM_BASE }, businesses, ctx.money.currency);
   }
 
   // ---- t-rapor2: kanal payları (s-rapor: gerçekleşen hakediş) ----
 
   private async channels(ctx: Ctx): Promise<ReportResult> {
-    const range = this.range(ctx, 92);
+    const range = await this.range(ctx, 92);
     const W = and([this.ids(ctx.scope), this.days(range), DONE, ...this.saleFilters(ctx.q)]);
     // Satış ekranından gelen paket siparişin platformu ve komisyon oranı (varsa).
     const DV = sql`LEFT JOIN LATERAL (
@@ -2214,6 +2331,7 @@ export class SalesDepthService {
       select: { platform: true, periodFrom: true, periodTo: true, payoutAmount: true, commissionAmount: true },
     });
     const settle = settlementSummary(settlementRows.map((r) => ({ platform: r.platform, from: r.periodFrom.toISOString().slice(0, 10), to: r.periodTo.toISOString().slice(0, 10), payout: r.payoutAmount, commission: r.commissionAmount })), range);
+    const foreign = this.foreign(ctx);
     const LABEL: Record<string, string> = { hall: 'Salon (masada)', takeaway: 'Gel-al', self: 'Self servis (kiosk, QR)', market: 'Paket · pazaryeri', own: 'Paket · komisyonsuz' };
     const order = ['hall', 'takeaway', 'self', 'market', 'own'];
     const total = groupsRaw.reduce((a, r) => a + num(r.net), 0);
@@ -2226,6 +2344,7 @@ export class SalesDepthService {
     const delivery = num(get('market')?.net) + num(get('own')?.net);
     const days = Array.from({ length: daySpan(range) }, (_, i) => addDays(range.fromDay, i));
     const present = order.filter((g) => get(g));
+    const unit = moneyUnit(ctx.money.currency);
     return {
       range,
       columns: [c('label', 'Kanal'), c('receipts', 'Fiş', 'number'), c('guests', 'Kişi', 'number'), c('net', 'Ciro', 'money'), c('share', 'Pay', 'percent'), c('avg', 'Ortalama hesap', 'money'), c('commission', 'Tahmini komisyon', 'money'), c('after', 'Komisyon sonrası', 'money')],
@@ -2235,8 +2354,8 @@ export class SalesDepthService {
         { key: 'hall', label: 'Salon payı', value: pct(num(get('hall')?.net), total), kind: 'percent' },
         { key: 'takeaway', label: 'Gel-al payı', value: pct(num(get('takeaway')?.net), total), kind: 'percent' },
         { key: 'self', label: 'Self servis payı', value: pct(num(get('self')?.net), total), kind: 'percent' },
-        { key: 'delivery', label: 'Paket payı', value: pct(delivery, total), kind: 'percent', hint: `${(delivery / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL` },
-        { key: 'market', label: 'Pazaryeri cirosu', value: num(get('market')?.net), kind: 'money', hint: `Tahmini komisyon ${(num(get('market')?.commission) / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL` },
+        { key: 'delivery', label: 'Paket payı', value: pct(delivery, total), kind: 'percent', hint: `${(delivery / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${unit}` },
+        { key: 'market', label: 'Pazaryeri cirosu', value: num(get('market')?.net), kind: 'money', hint: `Tahmini komisyon ${(num(get('market')?.commission) / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${unit}` },
         { key: 'own', label: 'Komisyonsuz paket', value: num(get('own')?.net), kind: 'money', hint: 'Telefon, kendi sitesi, kendi kuryesi' },
       ],
       sections: [{
@@ -2251,13 +2370,13 @@ export class SalesDepthService {
             const after = num(p.net) - num(p.commission);
             return {
               label: p.label, type: p.market ? 'Pazaryeri' : 'Komisyonsuz', receipts: num(p.receipts), net: num(p.net), commission: num(p.commission), after,
-              actualCommission: st?.commission ?? null, payout: st ? st.payout : null, diff: st ? st.payout - after : null,
+              actualCommission: foreign ? null : (st?.commission ?? null), payout: st && !foreign ? st.payout : null, diff: st && !foreign ? st.payout - after : null,
             };
           }),
           // Satışı olmayan ama hakedişi girilmiş platform da görünsün.
           ...[...settle.byPlatform.entries()]
             .filter(([k]) => !platforms.some((p) => platformKey(String(p.label)) === k))
-            .map(([, st]) => ({ label: st.label, type: 'Pazaryeri', receipts: 0, net: 0, commission: 0, after: 0, actualCommission: st.commission, payout: st.payout, diff: st.payout })),
+            .map(([, st]) => ({ label: st.label, type: 'Pazaryeri', receipts: 0, net: 0, commission: 0, after: 0, actualCommission: foreign ? null : st.commission, payout: foreign ? null : st.payout, diff: foreign ? null : st.payout })),
         ],
       }],
       chart: {
@@ -2269,6 +2388,7 @@ export class SalesDepthService {
       notes: [
         'Kanal sırası: paket siparişler (satış türü paket ya da teslimat kaydı olan), self servis (kanal adında kiosk/QR), gel-al, kalan her şey salon.',
         'Pazaryeri: platformdan gelen ya da komisyon oranı tanımlı paket siparişler. "Tahmini komisyon" teslimat ayarındaki orandan hesaplanır; "Gerçekleşen hakediş" platformun ödediği ve elle girilen tutardır, fark ikisinin uyuşmazlığını gösterir.',
+        ...(foreign && settle.byPlatform.size ? [SETTLEMENT_CURRENCY_NOTE] : []),
         ...(settle.partial ? [`Dönemi rapor aralığını aşan ${settle.partial} hakediş kaydı karşılaştırmaya katılmadı; aralığı kaydın dönemini kapsayacak biçimde seçin.`] : []),
       ],
     };
@@ -2277,7 +2397,7 @@ export class SalesDepthService {
   // ---- S17: personel × kategori/ürün ----
 
   private async staffMatrix(ctx: Ctx): Promise<ReportResult> {
-    const range = this.range(ctx);
+    const range = await this.range(ctx);
     const by = ctx.q.groupBy === 'product' ? 'product' : 'category';
     const measure = ctx.q.measure === 'quantity' ? 'quantity' : 'revenue';
     const key = by === 'product' ? sql`i.name` : sql`COALESCE(i.category, 'Kategorisiz')`;

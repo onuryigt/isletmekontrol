@@ -2409,6 +2409,12 @@ model NotificationPreference {
   quietMode     QuietMode @default(DIGEST) @map("quiet_mode")
   /// Tür bazında sessize alınanlar: { "TASK_ASSIGNED": "ISO tarih" | null (süresiz) }.
   mutedKinds    Json      @default("{}") @map("muted_kinds")
+  /// Şube seçilince açılır. Bir üyelik günde en fazla bir özet alır.
+  assistantBriefBranchId  String?   @map("assistant_brief_branch_id") @db.Uuid
+  assistantBriefHour      Int       @default(9) @map("assistant_brief_hour")
+  assistantBriefRisksOnly Boolean   @default(false) @map("assistant_brief_risks_only")
+  assistantBriefNextAt    DateTime? @map("assistant_brief_next_at")
+  assistantBriefLastDay   DateTime? @map("assistant_brief_last_day") @db.Date
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
   account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -2416,6 +2422,7 @@ model NotificationPreference {
 
   @@unique([accountId, membershipId])
   @@index([accountId])
+  @@index([assistantBriefNextAt])
   @@map("notification_preferences")
 }
 
@@ -6253,6 +6260,10 @@ model StockTransferLine {
   targetQuantity  Decimal  @map("target_quantity") @db.Decimal(18, 4)
   /// Girilen birim başına kuruş (KDV hariç).
   unitPrice       Int      @map("unit_price")
+  /// Fiyat birim çevrimiyle kuruşa tam oturmuyorsa asıl değeri; unitPrice yuvarlanmışıdır.
+  exactUnitPrice  Decimal? @map("exact_unit_price") @db.Decimal(18, 6)
+  /// Gönderimde maliyet bilinmiyordu: unitPrice ve lineTotal 0'dır ama gerçek sıfır değildir.
+  unpriced        Boolean  @default(false)
   /// İndirim oranı, on binde (1250 = %12,5).
   discountBp      Int      @default(0) @map("discount_bp")
   lineTotal       Int      @map("line_total")
@@ -7947,6 +7958,8 @@ model PosTicket {
   /// Promosyon: adisyon kapsamlı promosyon indirimi ve "neden bu indirim / neden uygulanmadı" açıklamaları.
   promoDiscount        Int             @default(0) @map("promo_discount")
   promoNotes           Json?           @map("promo_notes")
+  /// Kampanyaların en son hesaplandığı an; geriye gitmez.
+  promoAt              DateTime?       @map("promo_at")
   // ---- POS-10a: çevrimdışı ----
   /// Terminal çevrimdışıyken açıldı (kuyruktan geldi).
   offline              Boolean         @default(false)
@@ -8080,6 +8093,8 @@ model PosTicketLine {
   /// Marş (kurs) numarası; boşsa ilk marşla gider.
   course                Int?
   sortOrder             Int       @default(0) @map("sort_order")
+  /// Kesintide eklenen kalemin sipariş anı (kampanya saati). Boşsa sipariş anı `createdAt`tir.
+  orderedAt             DateTime? @map("ordered_at")
   createdAt             DateTime  @default(now()) @map("created_at")
   updatedAt             DateTime  @updatedAt @map("updated_at")
 

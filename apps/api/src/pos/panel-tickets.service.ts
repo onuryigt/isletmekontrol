@@ -32,6 +32,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
+import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import { actorName } from '../stock/stock-common';
 import { effectivePrice } from './catalog.service';
 import { applyChannel } from './delivery/channels';
@@ -297,14 +298,17 @@ export class PosPanelTicketsService {
   async bySale(access: Access, saleId: string) {
     this.assertModule(access);
     return this.db.run({ accountId: access.accountId }, async (tx) => {
-      let t = await tx.posTicket.findFirst({ where: { saleId }, select: { id: true } });
+      let t = await tx.posTicket.findFirst({ where: { saleId }, select: { id: true, saleId: true } });
       if (!t) {
         // İade fişi (RETURN) → adisyon.
         const r = await tx.posRefund.findFirst({ where: { saleId }, select: { ticketId: true } });
-        if (r) t = { id: r.ticketId };
+        if (r) t = await tx.posTicket.findUnique({ where: { id: r.ticketId }, select: { id: true, saleId: true } });
       }
       if (!t) throw new NotFoundException({ statusCode: 404, code: 'POS_TICKET_NOT_FOUND', message: 'Bu fiş satış ekranından gelmiyor.' });
-      return this.detailIn(tx, access, t.id);
+      const detail = await this.detailIn(tx, access, t.id);
+      // Asıl satışın kayıtlı para birimi; iade fişinden gelindiğinde de satışınki.
+      const sale = await tx.sale.findFirst({ where: { id: t.saleId ?? saleId }, select: { currency: true } });
+      return { ...detail, currency: sale!.currency };
     });
   }
 
@@ -346,6 +350,7 @@ export class PosPanelTicketsService {
       select: { id: true, removedAt: true },
     });
     const has = (p: string) => access.coversBranch(p, { id: head.branchId, businessId: head.businessId });
+    const showCost = seesCost(access, [{ id: head.branchId, businessId: head.businessId }]);
     // Kalem geri almada toplamları yeniden hesaplatan iç komut zaman çizelgesinde gösterilmez.
     const hidden = new Set(events.filter((e) => e.type === 'RESTORE_LINE' || e.type === 'CHANGE_PRODUCT').map((e) => (e.payload as Record<string, unknown> | null)?.recalcOpId).filter((x): x is string => typeof x === 'string'));
     return {
@@ -364,7 +369,7 @@ export class PosPanelTicketsService {
           approverName: e.approvalId ? (approverOf.get(e.approvalId) ?? null) : null,
           panel: !e.terminalId || payload?.panel === true,
           version: e.versionAfter,
-          payload,
+          payload: eventPayloadFor(e.type, payload, showCost),
         };
       }),
       refunds: refunds.map((r) => ({

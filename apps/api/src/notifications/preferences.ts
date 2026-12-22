@@ -8,7 +8,7 @@
  * e-posta varsayılan kapalıdır. Hesap kategorisi (davet, hesap kapanışı,
  * abonelik) kapatılamaz; e-postası da her zaman açıktır.
  */
-export type NotificationCategory = 'SALES' | 'COMPLAINTS' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'AI' | 'INSPECTIONS' | 'REMINDERS' | 'ANNOUNCEMENTS' | 'RELEASE_NOTES' | 'SUPPORT' | 'WEEKLY_SUMMARY' | 'ACCOUNT';
+export type NotificationCategory = 'SALES' | 'COMPLAINTS' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'ATTENDANCE' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'FINANCE' | 'STOCK' | 'AI' | 'ASSISTANT_BRIEF' | 'INSPECTIONS' | 'REMINDERS' | 'ANNOUNCEMENTS' | 'RELEASE_NOTES' | 'SUPPORT' | 'WEEKLY_SUMMARY' | 'ACCOUNT';
 
 export const CATEGORIES: { code: NotificationCategory; label: string; description: string; locked?: boolean; permission?: string }[] = [
   {
@@ -58,6 +58,12 @@ export const CATEGORIES: { code: NotificationCategory; label: string; descriptio
     label: 'Stok',
     description: 'Kritik seviyenin altına düşen stok ürünleri.',
     permission: 'STOCK_VIEW',
+  },
+  {
+    code: 'ASSISTANT_BRIEF',
+    label: 'Asistan özeti',
+    description: 'Seçtiğiniz şubenin günlük satış özeti ve riskleri.',
+    permission: 'AI_USE',
   },
   {
     code: 'AI',
@@ -118,6 +124,7 @@ export function categoryOf(kind: string): NotificationCategory {
   if (kind.startsWith('DOCACK_')) return 'DOC_ACKS';
   if (kind.startsWith('FINANCE_')) return 'FINANCE';
   if (kind.startsWith('STOCK_')) return 'STOCK';
+  if (kind === 'ASSISTANT_BRIEF') return 'ASSISTANT_BRIEF';
   if (kind.startsWith('AI_')) return 'AI';
   if (kind.startsWith('INSPECTION_')) return 'INSPECTIONS';
   if (kind.startsWith('SUPPORT_')) return 'SUPPORT';

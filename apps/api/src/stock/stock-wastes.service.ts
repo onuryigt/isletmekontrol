@@ -7,10 +7,12 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
 import { detectImage, maxPhotoBytes } from '../workforce/task-photo-storage';
+import { seesCost } from './cost-access';
 import { convertQuantity, dec, valueOf } from './stock';
 import { actorName, coveredBranch, coveredWarehouse, documentDay, ensureWasteReasons, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, visibleBranches } from './stock-common';
 import { unitsFor } from './stock-entries.service';
 import { StockLedger } from './stock-ledger';
+import { lockRows } from './stock-locks';
 import { StockPhotoStorage } from './stock-photo-storage';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CancelDto, CreateWastesDto, WasteQueryDto } from './stock.dto';
@@ -125,8 +127,8 @@ export class StockWastesService {
         });
       }
       const rows = await tx.stockWaste.findMany({ where: { id: { in: prepared.map((p) => p.id) } }, include: WASTE_INCLUDE, orderBy: { createdAt: 'asc' } });
-      const seesCost = access.coversBranch('STOCK_VIEW', branch);
-      return { items: rows.map((w) => this.view(w, new Map([[branch.id, branch]]), () => seesCost, access)) };
+      const show = seesCost(access, [branch]);
+      return { items: rows.map((w) => this.view(w, new Map([[branch.id, branch]]), () => show, access)) };
     });
   }
 
@@ -155,7 +157,7 @@ export class StockWastesService {
     return { where, branches, range };
   }
 
-  private view(w: WasteRow, branches: Map<string, StockBranch>, seesCost: (branchId: string) => boolean, access: Access) {
+  private view(w: WasteRow, branches: Map<string, StockBranch>, showCost: (branchId: string) => boolean, access: Access) {
     const branch = branches.get(w.branchId);
     return {
       id: w.id,
@@ -168,8 +170,8 @@ export class StockWastesService {
       unit: w.unit.abbreviation,
       baseQuantity: Number(w.baseQuantity),
       baseUnit: w.product.unit.abbreviation,
-      // Maliyeti yalnızca stok görme yetkisi olan görür.
-      costAmount: seesCost(w.branchId) ? w.costAmount : null,
+      // Maliyeti stok değerini gören ya da stoku yöneten görür.
+      costAmount: showCost(w.branchId) ? w.costAmount : null,
       reasonId: w.reasonId,
       reasonName: w.reason.name,
       note: w.note,
@@ -202,8 +204,8 @@ export class StockWastesService {
       const page = q.page ?? 1;
       const active: Prisma.StockWasteWhereInput = { ...where, status: q.status ?? 'ACTIVE' };
       const branchOf = new Map(branches.map((b) => [b.id, b]));
-      const costBranches = new Set(branches.filter((b) => access.coversBranch('STOCK_VIEW', b)).map((b) => b.id));
-      const seesCost = (branchId: string) => costBranches.has(branchId);
+      const costBranches = new Set(branches.filter((b) => seesCost(access, [b])).map((b) => b.id));
+      const showCost = (branchId: string) => costBranches.has(branchId);
       const seesAllCost = branches.every((b) => costBranches.has(b.id));
       const [rows, count, sum, unpriced, reasons] = await Promise.all([
         tx.stockWaste.findMany({ where, include: WASTE_INCLUDE, orderBy: [{ wasteDate: 'desc' }, { createdAt: 'desc' }], skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE }),
@@ -220,7 +222,7 @@ export class StockWastesService {
         page,
         pageSize: PAGE_SIZE,
         count,
-        items: rows.map((w) => this.view(w, branchOf, seesCost, access)),
+        items: rows.map((w) => this.view(w, branchOf, showCost, access)),
         total: { count: sum._count._all, cost: seesAllCost ? (sum._sum.costAmount ?? 0) : null, unpricedCount: seesAllCost ? unpriced : null },
         groupBy,
         groups,
@@ -232,25 +234,27 @@ export class StockWastesService {
   }
 
   /** Kırılım özeti (nedene, ürüne ya da güne göre). Miktar yalnızca ürün kırılımında anlamlıdır. */
-  private async groups(tx: Tx, where: Prisma.StockWasteWhereInput, groupBy: 'reason' | 'product' | 'day', seesCost: boolean) {
-    const cost = (v: number | null | undefined) => (seesCost ? (v ?? 0) : null);
+  private async groups(tx: Tx, where: Prisma.StockWasteWhereInput, groupBy: 'reason' | 'product' | 'day', showCost: boolean) {
+    const cost = (v: number | null | undefined) => (showCost ? (v ?? 0) : null);
+    // Fiyatı bilinmeyen kayıt toplamı eksik bırakır; sayısı yalnız maliyeti görene gider.
+    const unpriced = (c: { _all: number; costAmount: number }) => (showCost ? c._all - c.costAmount : null);
     if (groupBy === 'product') {
-      const g = await tx.stockWaste.groupBy({ by: ['productId'], where, _sum: { costAmount: true, baseQuantity: true }, _count: { _all: true } });
+      const g = await tx.stockWaste.groupBy({ by: ['productId'], where, _sum: { costAmount: true, baseQuantity: true }, _count: { _all: true, costAmount: true } });
       const products = await tx.stockProduct.findMany({ where: { id: { in: g.map((x) => x.productId) } }, select: { id: true, name: true, unit: { select: { abbreviation: true } } } });
       const of = new Map(products.map((p) => [p.id, p]));
       return g
-        .map((x) => ({ key: x.productId, label: of.get(x.productId)?.name ?? '', count: x._count._all, quantity: Number(x._sum.baseQuantity ?? 0) as number | null, unit: of.get(x.productId)?.unit.abbreviation ?? (null as string | null), cost: cost(x._sum.costAmount) }))
+        .map((x) => ({ key: x.productId, label: of.get(x.productId)?.name ?? '', count: x._count._all, quantity: Number(x._sum.baseQuantity ?? 0) as number | null, unit: of.get(x.productId)?.unit.abbreviation ?? (null as string | null), cost: cost(x._sum.costAmount), unpricedCount: unpriced(x._count) }))
         .sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0) || b.count - a.count || a.label.localeCompare(b.label, 'tr'));
     }
     if (groupBy === 'day') {
-      const g = await tx.stockWaste.groupBy({ by: ['wasteDate'], where, _sum: { costAmount: true }, _count: { _all: true }, orderBy: { wasteDate: 'desc' } });
-      return g.map((x) => ({ key: iso(x.wasteDate), label: iso(x.wasteDate), count: x._count._all, quantity: null as number | null, unit: null as string | null, cost: cost(x._sum.costAmount) }));
+      const g = await tx.stockWaste.groupBy({ by: ['wasteDate'], where, _sum: { costAmount: true }, _count: { _all: true, costAmount: true }, orderBy: { wasteDate: 'desc' } });
+      return g.map((x) => ({ key: iso(x.wasteDate), label: iso(x.wasteDate), count: x._count._all, quantity: null as number | null, unit: null as string | null, cost: cost(x._sum.costAmount), unpricedCount: unpriced(x._count) }));
     }
-    const g = await tx.stockWaste.groupBy({ by: ['reasonId'], where, _sum: { costAmount: true }, _count: { _all: true } });
+    const g = await tx.stockWaste.groupBy({ by: ['reasonId'], where, _sum: { costAmount: true }, _count: { _all: true, costAmount: true } });
     const reasons = await tx.stockWasteReason.findMany({ where: { id: { in: g.map((x) => x.reasonId) } }, select: { id: true, name: true } });
     const of = new Map(reasons.map((r) => [r.id, r.name]));
     return g
-      .map((x) => ({ key: x.reasonId, label: of.get(x.reasonId) ?? '', count: x._count._all, quantity: null as number | null, unit: null as string | null, cost: cost(x._sum.costAmount) }))
+      .map((x) => ({ key: x.reasonId, label: of.get(x.reasonId) ?? '', count: x._count._all, quantity: null as number | null, unit: null as string | null, cost: cost(x._sum.costAmount), unpricedCount: unpriced(x._count) }))
       .sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0) || b.count - a.count || a.label.localeCompare(b.label, 'tr'));
   }
 
@@ -260,7 +264,7 @@ export class StockWastesService {
       const { where, branches, range } = await this.where(tx, access, q);
       const list = await tx.stockWaste.findMany({ where, include: WASTE_INCLUDE, orderBy: [{ wasteDate: 'desc' }, { createdAt: 'desc' }], take: EXPORT_LIMIT });
       const branchOf = new Map(branches.map((b) => [b.id, b]));
-      const costBranches = new Set(branches.filter((b) => access.coversBranch('STOCK_VIEW', b)).map((b) => b.id));
+      const costBranches = new Set(branches.filter((b) => seesCost(access, [b])).map((b) => b.id));
       return { rows: list.map((w) => this.view(w, branchOf, (id) => costBranches.has(id), access)), range };
     });
     type Row = (typeof rows)[number];
@@ -284,6 +288,7 @@ export class StockWastesService {
   /** Zayi kaydını iptal eder: miktar ters hareketle stoka geri yazılır. */
   cancel(access: Access, id: string, dto: CancelDto) {
     return this.db.run(access, async (tx) => {
+      await lockRows(tx, 'stock_wastes', [id]);
       const w = await tx.stockWaste.findUnique({ where: { id } });
       if (!w) throw new NotFoundException('Zayi kaydı bulunamadı.');
       const { warehouse, branch } = await coveredWarehouse(tx, access, w.warehouseId, ['STOCK_WASTE']);
@@ -308,7 +313,7 @@ export class StockWastesService {
       await tx.stockWaste.update({ where: { id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledById: access.userId, cancelledByName: name, cancelReason: dto.reason.trim() } });
       await audit(tx, access, { action: 'stock.waste_cancelled', entityType: 'STOCK_WASTE', entityId: id, meta: { branchId: branch.id, warehouse: warehouse.name, quantity: Number(w.quantity), reason: dto.reason.trim() } });
       const row = await tx.stockWaste.findUniqueOrThrow({ where: { id }, include: WASTE_INCLUDE });
-      return this.view(row, new Map([[branch.id, branch]]), () => access.coversBranch('STOCK_VIEW', branch), access);
+      return this.view(row, new Map([[branch.id, branch]]), () => seesCost(access, [branch]), access);
     });
   }
 
@@ -325,6 +330,7 @@ export class StockWastesService {
     let oldKey: string | null = null;
     try {
       await this.db.run(access, async (tx) => {
+        await lockRows(tx, 'stock_wastes', [id]);
         const w = await tx.stockWaste.findUnique({ where: { id }, select: { id: true, branchId: true, status: true, photoKey: true, createdById: true } });
         if (!w) throw new NotFoundException('Zayi kaydı bulunamadı.');
         await coveredBranch(tx, access, w.branchId, ['STOCK_WASTE']);

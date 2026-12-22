@@ -20,6 +20,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { productKeyOf } from '../sales/normalized';
+import { seesRecipeCost } from '../stock/cost-access';
 import { actorName } from '../stock/stock-common';
 import { saleProducts } from '../stock/stock-recipe-data';
 import { catalogSettings, checkTaxGroup, savePrinters } from './catalog-settings';
@@ -179,10 +180,10 @@ export class PosCatalogService {
         rows.push({ branchId, price });
         delivery.set(id, rows);
       }
-      const costs = await this.recipeCosts(tx, businessId, items.map((i) => i.productKey));
+      const costs = await this.recipeCosts(tx, businessId, items.map((i) => i.productKey), seesRecipeCost(access, branches));
       const visible = new Set(branches.map((b) => b.id));
       const { printers, taxGroups, bySource, portions, stations } = await catalogSettings(tx, { accountId: access.accountId, businessId }, access.coversBusiness(PERM, businessId));
-      const setCost = await this.setCosts(tx, businessId, items, costs);
+      const setCost = seesRecipeCost(access, branches) ? await this.setCosts(tx, businessId, items, costs) : new Map<string, { min: number; max: number; incomplete: boolean }>();
       return {
         business: { id: business.id, name: business.name, currency: business.currency },
         canEditCatalog: access.coversBusiness(PERM, businessId),
@@ -273,7 +274,7 @@ export class PosCatalogService {
     });
   }
 
-  /** Ürün anahtarına bağlı menü reçeteleri ve son maliyetleri. */
+  /** Ürün anahtarına bağlı menü reçeteleri ve son maliyetleri (`show` kapalıysa maliyet boş). */
   async deliveryCost(tx: Tx, businessId: string, ticketId: string) {
     const lines = await tx.posTicketLine.findMany({ where: { ticketId, removedAt: null, kind: { not: 'SET' }, asSaleLine: true } });
     const costs = await this.recipeCosts(tx, businessId, lines.map(l => l.productKey));
@@ -286,14 +287,14 @@ export class PosCatalogService {
     return lines.length ? total : null;
   }
 
-  private async recipeCosts(tx: Tx, businessId: string, keys: string[]) {
+  private async recipeCosts(tx: Tx, businessId: string, keys: string[], show = true) {
     const out = new Map<string, { id: string; name: string; cost: number | null; incomplete: boolean }>();
     if (!keys.length) return out;
     const recipes = await tx.stockRecipe.findMany({ where: { businessId, kind: 'MENU', archivedAt: null, ignored: false, productKey: { in: keys } }, select: { id: true, name: true, productKey: true } });
     if (!recipes.length) return out;
     const costs = await tx.stockRecipeCost.findMany({ where: { recipeId: { in: recipes.map((r) => r.id) } }, orderBy: { createdAt: 'desc' }, distinct: ['recipeId'], select: { recipeId: true, cost: true, incomplete: true } });
     const costOf = new Map(costs.map((c) => [c.recipeId, c]));
-    for (const r of recipes) out.set(r.productKey!, { id: r.id, name: r.name, cost: costOf.get(r.id)?.cost ?? null, incomplete: costOf.get(r.id)?.incomplete ?? false });
+    for (const r of recipes) out.set(r.productKey!, { id: r.id, name: r.name, cost: show ? (costOf.get(r.id)?.cost ?? null) : null, incomplete: costOf.get(r.id)?.incomplete ?? false });
     return out;
   }
 

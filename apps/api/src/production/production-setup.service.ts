@@ -47,6 +47,9 @@ export function canWriteBusiness(access: Access, businessId: string) {
   return PRODUCTION_WRITERS.some((p) => access.coversBusiness(p, businessId));
 }
 
+/** Sürümün maliyet önizlemesi; maliyeti görmeyene tutarlar boş, yüzde ve not gereği dolu döner. */
+const previewFor = (p: ReturnType<typeof costPreview>, showCost: boolean) => (showCost ? p : { ...p, current: null, proposed: null, diff: null });
+
 @Injectable()
 export class ProductionSetupService {
   constructor(
@@ -273,9 +276,10 @@ export class ProductionSetupService {
     }
     const stepView = (st: RouteStep) => ({ stepNo: st.stepNo, name: st.name, lineId: st.lineId, lineName: st.lineId ? (lineName.get(st.lineId) ?? '') : null, minutes: st.minutes, setupMinutes: st.setupMinutes, note: st.note ?? null });
     // Maliyet önizlemesi yalnız bekleyen sürüm için ve fiyatı görebilene (stok görme ya da yönetimi).
-    const seesCost = access.coversBusiness('STOCK_VIEW', r.businessId) || access.coversBusiness('STOCK_MANAGE', r.businessId) || canApprove;
+    const seesCost = access.coversBusiness('STOCK_VIEW', r.businessId) || access.coversBusiness('STOCK_MANAGE', r.businessId);
+    // Onaylayan, karar için artış yüzdesini ve not gereğini görür; tutarları yalnız maliyeti görebilen.
     const pendingRow = rows.find((v) => v.status === 'PENDING');
-    const recipeData = pendingRow && seesCost ? await loadRecipeData(tx, r.businessId) : null;
+    const recipeData = pendingRow && (seesCost || canApprove) ? await loadRecipeData(tx, r.businessId) : null;
     const menus = recipeData ? [...recipeData.menuByKey.values()].filter((m) => m.lines.some((l) => l.productId === r.stockProductId)).map((m) => m.name).sort((a, b) => a.localeCompare(b, 'tr')) : [];
     return {
       recipe: {
@@ -312,7 +316,7 @@ export class ProductionSetupService {
           /** Onaylayabilir mi: onay izni var ve öneren kişi değil (dört göz). */
           canDecide: v.status === 'PENDING' && canApprove && !mine,
           /** Bekleyen sürümde birim maliyet farkı ve kartı kullanan menü reçeteleri. */
-          cost: v.status === 'PENDING' && recipeData ? { ...this.versionCost(recipeData, r.stockProductId!, { yieldQuantity: v.yieldQuantity, lines: v.lines as unknown as VersionLine[] }), menus: menus.slice(0, 20), menuCount: menus.length } : null,
+          cost: v.status === 'PENDING' && recipeData ? { ...previewFor(this.versionCost(recipeData, r.stockProductId!, { yieldQuantity: v.yieldQuantity, lines: v.lines as unknown as VersionLine[] }), seesCost), menus: menus.slice(0, 20), menuCount: menus.length } : null,
         };
       }),
     };
@@ -584,7 +588,7 @@ export class ProductionSetupService {
       // Maliyeti belirgin artıran sürüm gerekçesiz onaylanmaz.
       const preview = this.versionCost(data0, r.stockProductId!, { yieldQuantity: v.yieldQuantity, lines });
       if (preview.noteRequired && !clean(dto.note)) {
-        throw new BadRequestException({ statusCode: 400, code: 'COST_NOTE_REQUIRED', message: tmsg('Bu sürüm birim maliyeti %{pct} artırıyor (eşik %{sayi}); onaylamak için karar notu yazın.', { pct: preview.pct, sayi: COST_NOTE_PCT }), cost: preview });
+        throw new BadRequestException({ statusCode: 400, code: 'COST_NOTE_REQUIRED', message: tmsg('Bu sürüm birim maliyeti %{pct} artırıyor (eşik %{sayi}); onaylamak için karar notu yazın.', { pct: preview.pct, sayi: COST_NOTE_PCT }), cost: previewFor(preview, access.coversBusiness('STOCK_VIEW', r.businessId) || access.coversBusiness('STOCK_MANAGE', r.businessId)) });
       }
       data0.semiByProduct.delete(r.stockProductId!);
       if (createsCycle(r.stockProductId!, lines.map((l) => l.productId), data0.semiByProduct)) throw new BadRequestException('Bu sürüm onaylanırsa reçetede döngü oluşur; reddedin.');

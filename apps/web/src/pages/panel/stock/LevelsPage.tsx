@@ -47,7 +47,7 @@ import { useAccess } from '../../../lib/session';
 import { convertQty, fmtQty, fmtUnitCost, type LevelRow, type LevelStatus, parseQty, productPath, showQty, STOCK_INVALIDATE, STOCK_PATHS, stockQs, type UnitRef, useLevels, useStockMeta, useUnits } from '../../../lib/stock';
 import { BranchMatrixView } from './BranchMatrixView';
 import { type BulkLine, BulkReasonDialog, type BulkResult, BulkSaveBar } from './BulkAdjust';
-import { BranchSelect, BusinessSelect, ExportButtons, Filters, ImportDialog, Money, numCell, QtyField, SearchField, SortCell, sortRows, unitsOfFamily, useSort, useStockScope, useUrlParam, WarehouseSelect } from './common';
+import { BranchSelect, BusinessSelect, ExportButtons, Filters, ImportDialog, Money, stockAmount, numCell, QtyField, SearchField, SortCell, sortRows, unitsOfFamily, useSort, useStockScope, useUrlParam, WarehouseSelect } from './common';
 import { CrossBranchCriticalView } from './CrossBranchCriticalView';
 import { qtyText } from './levels2';
 import { t } from '../../../i18n';
@@ -140,8 +140,8 @@ function ResetDialog({ warehouses, initialWarehouse, onClose }: { warehouses: Le
   const [warehouseId, setWarehouseId] = useState(warehouses.some((w) => w.id === initialWarehouse) ? initialWarehouse : '');
   const [confirm, setConfirm] = useState('');
   const [reason, setReason] = useState('');
-  const [done, setDone] = useState<{ productCount: number; valueBefore: number } | null>(null);
-  const reset = useAccountMutation((api, body: Record<string, unknown>) => api.post<{ productCount: number; valueBefore: number }>('/stock/reset', body), STOCK_INVALIDATE);
+  const [done, setDone] = useState<{ productCount: number; valueBefore: number | null } | null>(null);
+  const reset = useAccountMutation((api, body: Record<string, unknown>) => api.post<{ productCount: number; valueBefore: number | null }>('/stock/reset', body), STOCK_INVALIDATE);
   const warehouse = warehouses.find((w) => w.id === warehouseId);
   const ready = !!warehouseId && confirm.trim() === word && reason.trim().length >= 5;
   return (
@@ -150,7 +150,7 @@ function ResetDialog({ warehouses, initialWarehouse, onClose }: { warehouses: Le
       <DialogContent>
         {done ? (
           <Alert severity="success">
-            {t('{n} ürünün bakiyesi sıfırlandı. Sıfırlanan stok değeri: {tutar}.', { n: done.productCount, tutar: fmtMoney(done.valueBefore) })}
+            {t('{n} ürünün bakiyesi sıfırlandı. Sıfırlanan stok değeri: {tutar}.', { n: done.productCount, tutar: stockAmount(done.valueBefore) })}
           </Alert>
         ) : (
           <Stack spacing={2} sx={{ mt: 1 }}>

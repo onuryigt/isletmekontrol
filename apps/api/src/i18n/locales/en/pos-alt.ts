@@ -664,6 +664,8 @@ const sozluk: Record<string, string> = {
   "“{soru}” sorusunun yanıtları var; türü değiştirilemez. Soruyu kaldırıp yeni soru ekleyin.": "The question “{soru}” has answers; its type cannot be changed. Remove the question and add a new one.",
   "“{soru}” sorusunun yanıtı geçersiz.": "The answer to the question “{soru}” is invalid.",
   "Uygulama tahsilatı doğrulanmadı. Siparişi kontrol edin.": "Payment in the app was not confirmed. Check the order.",
+  "Bu aralıkta yazdırılacak kayıt yok.": "There is nothing to print in this period.",
+  "Liste bir fiş için çok uzun ({satir} satır, en çok {sinir}). Kategori seçin ya da seçenekleri kapatın.": "The list is too long for one receipt ({satir} lines, at most {sinir}). Select a category or turn off options.",
 };
 
 export default sozluk;

@@ -1,3 +1,4 @@
+import { samePerson, sameSession } from '../../lib/sessionClock';
 import { Box, Button, Paper, Stack, Typography } from '@mui/material';
 import { ApiError } from '../../api/client';
 import { TerminalRollout } from './TerminalRollout';
@@ -46,17 +47,30 @@ import { ErrorScreen, LoadingScreen, ModuleDisabledScreen } from './StatusScreen
 export function PosScreenPage() {
   useSalesManifest();
   const { fetchImpl, token, accountId, accounts, loading } = useSession();
-  const expected = token ? accountId : null;
+  // Panelin süresi dolduğunda açık adisyonu yeniden kurma. Kayıt yalnız
+  // cihazın hesabını sınırlar; personel yetkisini yine terminal doğrular.
+  const boundAccount = useRef(token ? accountId : null);
+  useEffect(() => {
+    if (token) boundAccount.current = accountId;
+  }, [token, accountId]);
+  const expected = token ? accountId : boundAccount.current;
   const [changed, setChanged] = useState(false);
   useEffect(() => {
     const guard = (event: StorageEvent) => {
+      if (event.key === 'ik.token' && sameSession(event.oldValue, event.newValue)) return;
+      if (event.key === 'ik.token' && event.oldValue && event.newValue && samePerson(event.oldValue, event.newValue)
+        && boundAccount.current && readTerminalToken()) {
+        try {
+          if (localStorage.getItem('ik.account') === boundAccount.current) return;
+        } catch { /* Hesap doğrulanamıyorsa cihazı yeniden kontrol et. */ }
+      }
       if (event.key === null || ['ik.account','ik.token','ik.pos.terminal'].includes(event.key)) setChanged(true);
     };
     window.addEventListener('storage', guard);
     return () => window.removeEventListener('storage', guard);
   }, []);
   const { data: access } = useAccess();
-  return <PanelMember.Provider value={token ? access?.membershipId : null}>
+  return <PanelMember.Provider value={token ? access?.membershipId : expected ? undefined : null}>
     <RegisterWorkspace>
       {changed ? <AccountNotice changed /> : token && !expected
         ? loading ? <LoadingScreen /> : <AccountNotice select />

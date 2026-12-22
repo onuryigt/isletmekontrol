@@ -40,6 +40,7 @@ import {
   sideOf,
   tagFits,
 } from './ledger';
+import { lockRows } from '../stock/stock-locks';
 import { buildInvoicePdf, invoicePdfFilename } from './invoice-pdf';
 import {
   clean,
@@ -511,7 +512,9 @@ export class InvoicesService {
   // Ayrıntı
   // -------------------------------------------------------------------------
 
-  private async load(tx: Tx, id: string) {
+  /** `lock`: durumu değiştiren işlemler belgeyi kilitleyip okur; aynı belgeye gelen ikinci istek güncel durumu görür. */
+  private async load(tx: Tx, id: string, lock = false) {
+    if (lock) await lockRows(tx, 'ledger_invoices', [id]);
     const row = await tx.ledgerInvoice.findUnique({ where: { id }, include: INVOICE_INCLUDE });
     if (!row || row.deletedAt) throw new NotFoundException('Belge bulunamadı.');
     return row;
@@ -894,7 +897,7 @@ export class InvoicesService {
   update(access: Access, id: string, dto: UpdateInvoiceDto) {
     requireAny(access, ['INVOICE_CREATE']);
     return this.db.run(access, async (tx) => {
-      const row = await this.load(tx, id);
+      const row = await this.load(tx, id, true);
       const branch = await coveredBranch(tx, access, row.branchId, ['INVOICE_CREATE']);
       if (row.stockTransferId) throw new ConflictException(TRANSFER_LOCKED);
       const status = row.status as InvoiceStatus;
@@ -989,7 +992,7 @@ export class InvoicesService {
   remove(access: Access, id: string) {
     requireAny(access, ['INVOICE_DELETE']);
     return this.db.run(access, async (tx) => {
-      const row = await this.load(tx, id);
+      const row = await this.load(tx, id, true);
       const branch = await coveredBranch(tx, access, row.branchId, ['INVOICE_DELETE']);
       if (row.stockTransferId) throw new ConflictException(TRANSFER_LOCKED);
       if (row.status === 'APPROVED') throw new ConflictException('Onaylı belge silinemez. Önce onayı kaldırın ya da belgeyi iptal edin.');
@@ -1061,7 +1064,7 @@ export class InvoicesService {
   setAllocations(access: Access, id: string, dto: AllocationsDto) {
     requireAny(access, ['INVOICE_CREATE', 'INVOICE_APPROVE']);
     return this.db.run(access, async (tx) => {
-      const row = await this.load(tx, id);
+      const row = await this.load(tx, id, true);
       const kind = row.kind as InvoiceKind;
       if (!isMoneyDoc(kind)) throw new BadRequestException('Yalnızca ödeme ve tahsilat faturalarla eşlenir.');
       if (row.status === 'CANCELLED') throw new ConflictException('İptal edilen belge eşlenemez.');
@@ -1170,7 +1173,7 @@ export class InvoicesService {
   submit(access: Access, id: string) {
     requireAny(access, ['INVOICE_CREATE']);
     return this.db.run(access, async (tx) => {
-      const row = await this.load(tx, id);
+      const row = await this.load(tx, id, true);
       const branch = await coveredBranch(tx, access, row.branchId, ['INVOICE_CREATE']);
       if (row.status !== 'DRAFT' && row.status !== 'REJECTED') throw new ConflictException('Yalnızca taslak ya da reddedilen belge onaya gönderilir.');
       await this.doSubmit(tx, access, row, branch, await actorName(tx, access));
@@ -1185,7 +1188,7 @@ export class InvoicesService {
   approve(access: Access, id: string, acknowledgePriceDeviation = false) {
     requireAny(access, ['INVOICE_APPROVE']);
     return this.db.run(access, async (tx) => {
-      const row = await this.load(tx, id);
+      const row = await this.load(tx, id, true);
       const branch = await coveredBranch(tx, access, row.branchId, ['INVOICE_APPROVE']);
       if (row.status !== 'DRAFT' && row.status !== 'PENDING') throw new ConflictException(row.status === 'APPROVED' ? 'Belge zaten onaylı.' : 'Bu belge onaylanamaz; önce düzeltilip yeniden gönderilmeli.');
       if (row.party?.archivedAt) throw new ConflictException(tmsg('{name} arşivde; onaylamak için kartı geri alın.', { name: row.party.name }));
@@ -1252,7 +1255,7 @@ export class InvoicesService {
   reject(access: Access, id: string, dto: ReasonDto) {
     requireAny(access, ['INVOICE_APPROVE']);
     return this.db.run(access, async (tx) => {
-      const row = await this.load(tx, id);
+      const row = await this.load(tx, id, true);
       const branch = await coveredBranch(tx, access, row.branchId, ['INVOICE_APPROVE']);
       if (row.status !== 'PENDING') throw new ConflictException('Yalnızca onay bekleyen belge reddedilir.');
       const reason = clean(dto.reason) as string;
@@ -1282,7 +1285,7 @@ export class InvoicesService {
   private revert(access: Access, id: string, dto: ReasonDto, cancel: boolean) {
     requireAny(access, ['INVOICE_APPROVE']);
     return this.db.run(access, async (tx) => {
-      const row = await this.load(tx, id);
+      const row = await this.load(tx, id, true);
       const branch = await coveredBranch(tx, access, row.branchId, ['INVOICE_APPROVE']);
       if (row.stockTransferId) throw new ConflictException(TRANSFER_LOCKED);
       if (row.franchiseFeeBillId) throw new ConflictException(FEE_LOCKED);
@@ -1357,7 +1360,7 @@ export class InvoicesService {
   moveBranch(access: Access, id: string, dto: MoveBranchDto) {
     requireAny(access, ['INVOICE_CREATE']);
     return this.db.run(access, async (tx) => {
-      const row = await this.load(tx, id);
+      const row = await this.load(tx, id, true);
       const from = await coveredBranch(tx, access, row.branchId, ['INVOICE_CREATE']);
       if (row.stockTransferId) throw new ConflictException(TRANSFER_LOCKED);
       if (row.status === 'APPROVED') throw new ConflictException('Onaylı belge başka şubeye taşınamaz. Taşımak için önce onayı kaldırın.');

@@ -163,6 +163,51 @@ export function recipeCost(recipe: RecipeShape, lookup: CostLookup): RecipeCost 
   return { cost: kurus(cost), min: kurus(min), max: kurus(max), base: kurus(base), incomplete: missing.size > 0, missing: [...missing].sort(), lineCosts, optionCosts };
 }
 
+/** Satılan bir adedin yuvarlanmamış maliyeti (kuruş). */
+export interface SaleUnitCost {
+  /** Bir malzemenin bile fiyatı bilinmiyorsa null. */
+  cost: Dec | null;
+  /** Fiyatı bilinmeyen malzemeler. */
+  missing: string[];
+  /** Hesaba giren hiçbir malzeme satırı yok: reçete bu satış için boş. */
+  empty: boolean;
+}
+
+function saleLinesCost(lines: RecipeLineShape[], lookup: CostLookup, replaced: boolean): SaleUnitCost {
+  const missing = new Set<string>();
+  let cost = ZERO;
+  let known = true;
+  for (const l of lines) {
+    const unit = unitCostOf(l.productId, lookup, missing);
+    if (unit) cost = cost.add(l.baseQuantity.mul(unit));
+    else known = false;
+  }
+  return { cost: known ? cost : null, missing: [...missing].sort((a, b) => a.localeCompare(b, 'tr')), empty: !lines.length && !replaced };
+}
+
+/**
+ * Menü ürününün satıştaki maliyeti; `consumeMenu` ile aynı seçim kuralı: zorunlu
+ * grupta fişte ayrı satır olarak seçilen seçenek varsa varsayılan sayılmaz (seçilenin
+ * maliyeti kendi satırındadır). Varsayılan olmayan seçeneğin eksik fiyatı ürünü eksik yapmaz.
+ */
+export function menuUnitCost(recipe: RecipeShape, lookup: CostLookup, chosenOptionIds: ReadonlySet<string>): SaleUnitCost {
+  const lines = recipe.lines.filter((l) => !l.optionId);
+  let replaced = false;
+  for (const g of recipe.groups.filter((x) => x.required)) {
+    if (g.options.some((o) => chosenOptionIds.has(o.id))) {
+      replaced = true;
+      continue;
+    }
+    const pick = defaultOption(g);
+    if (pick) lines.push(...recipe.lines.filter((l) => l.optionId === pick.id));
+  }
+  return saleLinesCost(lines, lookup, replaced);
+}
+
+/** Ayrı satır olarak satılan seçeneğin maliyeti; `consumeOption` ile aynı satırlar. */
+export const optionUnitCost = (recipe: RecipeShape, optionId: string, lookup: CostLookup): SaleUnitCost =>
+  saleLinesCost(recipe.lines.filter((l) => l.optionId === optionId), lookup, false);
+
 /** Brüt kâr, marj ve maliyet üzerine kâr. Fiyat yoksa ya da sıfırsa null. */
 export function profitOf(salePrice: number | null, cost: number): { grossProfit: number | null; margin: number | null; markup: number | null } {
   if (salePrice === null || salePrice <= 0) return { grossProfit: null, margin: null, markup: null };
@@ -291,7 +336,7 @@ export function countDiff(counted: Dec, expected: Dec, unitCost: Dec | null): Co
 // ---------------------------------------------------------------------------
 
 /** Satır tutarı: miktar × birim fiyat × (1 - indirim), kuruşa yuvarlanmış. */
-export function transferLineTotal(quantity: Dec | number, unitPrice: number, discountBp: number): number {
+export function transferLineTotal(quantity: Dec | number, unitPrice: Dec | number, discountBp: number): number {
   return kurus(dec(quantity).mul(unitPrice).mul(10_000 - discountBp).div(10_000));
 }
 

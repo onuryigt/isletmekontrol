@@ -3,7 +3,7 @@ import { SalesDepthService } from './sales-depth.service';
 
 const reports = new SalesDepthService(null as never, null as never);
 const day = '2026-01-03';
-const scope = { period: { fromDay: day, toDay: day }, branches: [{ id: 'şube' }], branchIds: ['şube'] };
+const scope = { period: { fromDay: day, toDay: day }, branches: [{ id: 'şube', currency: 'TRY' }], branchIds: ['şube'] };
 const ctx = (q: object, rows: object[] = []) => ({
   q, scope, limit: 20, offset: 0, tx: { $queryRaw: jest.fn().mockResolvedValue(rows) },
 }) as never;
@@ -90,7 +90,8 @@ it('açık masada kapanış ve süre boş, kartın kapsamı kapanan adisyonlard�
 it.each(['name', 'reason'])('eski fişin indirim kaynağını yalnız aynı hesabın aynı fişinden okur (%s)', async groupBy => {
   const query = jest.fn().mockResolvedValue([]);
   await reports['discounts']({ q: { groupBy }, scope, tx: { $queryRaw: query, salesReportSettings: { findUnique: async () => null } } } as never);
-  const sql = query.mock.calls[0][0].text;
+  // İlk sorgu para birimi denetimidir; indirim sorgusu ondan sonra gelir.
+  const sql = query.mock.calls.map(([q]) => q.text as string).find((text) => text.includes('AS applications'))!;
   expect(sql).toContain('i.account_id = s.account_id');
   expect(sql).toContain('i.sale_id = s.id');
   expect(sql).toContain('i.discount_' + groupBy);
