@@ -2202,7 +2202,7 @@ export interface BranchSalesTarget {
 }
 
 export interface NotificationCategoryPref {
-  code: 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'WEEKLY_SUMMARY' | 'ASSISTANT_BRIEF' | 'ACCOUNT';
+  code: 'SALES' | 'REPORTS' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'WEEKLY_SUMMARY' | 'ASSISTANT_BRIEF' | 'ACCOUNT';
   label: string;
   description: string;
   /** Hesapla ilgili bildirimler kapatılamaz. */

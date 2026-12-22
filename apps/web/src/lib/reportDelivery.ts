@@ -79,6 +79,19 @@ export function useReportFileCatalog() {
   });
 }
 
+/** Bildirimdeki dosya, en son 200 kaydın dışında kalmış olabilir. */
+export function useNotifiedFile(id: string | null) {
+  const { api, accountId } = useSession();
+  return useQuery<ReportFile>({
+    queryKey: [REPORT_FILES_KEY, accountId, 'notice', id],
+    enabled: !!accountId && !!id,
+    queryFn: () => api.get<ReportFile>(`/report-files/${id}`),
+    retry: false,
+    refetchOnMount: 'always',
+    refetchInterval: q => q.state.data?.status === 'PENDING' || q.state.data?.status === 'RUNNING' ? 3000 : false,
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Abonelikler
 // ---------------------------------------------------------------------------
