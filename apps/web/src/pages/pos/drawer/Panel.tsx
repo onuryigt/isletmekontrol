@@ -1,3 +1,5 @@
+import { mixedStats } from './types';
+import { MixedCurrencyNotice } from '../../../components/MixedCurrencyNotice';
 import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { useQuery } from '@tanstack/react-query';
@@ -22,22 +24,27 @@ function usePulse(branchId?: string) {
 
 export function PulseCard({ item }: { item: Pulse }) {
   const [show, setShow] = useState(false);
+  const openCurrency = item.openCurrency ?? item.currency ?? '';
+  const mixed = item.currency === null || (item.currencies?.length ?? 0) > 1;
   return <Card variant="outlined" sx={{ p: 2 }}>
     <Stack spacing={1}>
       <Box sx={wrap}>
         <Typography variant="h6">{item.name} · {item.day}</Typography>
         {item.openTables != null && <Chip label={item.openTables + ' açık masa'}/>}
-        <Button onClick={() => setShow(!show)}>{item.open.length} açık adisyon · {fmtMoney(item.total)} ›</Button>
-        <Chip label={'Ödenmemiş ' + fmtMoney(item.unpaid)}/>
+        <Button onClick={() => setShow(!show)}>{item.open.length} açık adisyon · {fmtMoney(item.total, openCurrency)} ›</Button>
+        <Chip label={'Ödenmemiş ' + fmtMoney(item.unpaid, openCurrency)}/>
         {item.open.length > 0 && <span>En uzun açık · {item.open[0].name} · {localInput(item.open[0].openedAt,item.timezone).replace('T',' ')}</span>}
         <Button href={'/panel/satis-ekrani/kasa?sube=' + item.branchId}>Kasa özeti</Button>
       </Box>
-      {(show || !item.open.length) && <OpenList rows={item.open}/>}
+      {(show || !item.open.length) && <OpenList rows={item.open} currency={openCurrency}/>}
       {item.alerts.includes('POS_LONG_OPEN') && <Alert severity="warning">{item.staleMinutes} dakikayı aşan açık adisyon var.</Alert>}
       {item.alerts.includes('POS_TREAT_RATE') && <Alert severity="warning">İkram oranı %{item.ratio.toFixed(1)} · Son dört hafta %{item.past.toFixed(1)}</Alert>}
       {item.alerts.includes('POS_NO_SALE') && <Alert severity="warning">Satışsız çekmece açılışı · {item.noSale}</Alert>}
       <Box sx={wrap}>
-        {item.channels.map(c => <Chip variant="outlined" key={c.name} label={c.name + ' · %' + c.percent + ' · ' + fmtMoney(c.total)}/>)}
+        {mixed ? <>
+          <MixedCurrencyNotice compact currencies={item.currencies}/>
+          {item.currencyTotals?.map(row => <Chip variant="outlined" key={row.currency} label={row.currency + ' · ' + fmtMoney(row.total, row.currency)}/>)}
+        </> : item.channels.map(c => <Chip variant="outlined" key={c.name} label={c.name + ' · %' + c.percent + ' · ' + (c.total == null ? '–' : fmtMoney(c.total, item.currency ?? ''))}/>)}
         {item.untracked != null && <Chip label={'Takipsiz ürün · ' + item.untracked}/>}
         <Button href="/panel/stok/satis-dusumu">Reçetesiz satış · {item.missing} ürün</Button>
         <Chip label={'Tutar uyuşmazlığı · ' + item.issues.length}/>
@@ -60,7 +67,7 @@ export function DrawerPulse({ branchId }: { branchId?: string }) {
   </Stack>;
 }
 
-function Issues({ rows, save, manage }: { rows: Issue[]; save(data: unknown): void; manage: boolean }) {
+function Issues({ rows, save, manage, currency }: { currency: string; rows: Issue[]; save(data: unknown): void; manage: boolean }) {
   const [filter, setFilter] = useState('');
   const [notes, setNotes] = useState<Record<string,string>>({});
   const types = ['İnceleme bekleyen','Fazla ödenmiş','Eksik ödenmiş','Uzlaştırılmış','Kalem uyuşmazlığı','Ödeme uyuşmazlığı'];
@@ -69,7 +76,7 @@ function Issues({ rows, save, manage }: { rows: Issue[]; save(data: unknown): vo
       <MenuItem value="">Tümü</MenuItem>{types.map(k => <MenuItem key={k} value={k}>{k}</MenuItem>)}
     </TextField>
     {rows.filter(r => !filter || [!r.note,r.diff>0,r.diff<0,!!r.note,r.types.includes('ITEMS'),r.types.includes('PAYMENTS')][types.indexOf(filter)]).map(r => <Box key={r.id} sx={wrap}>
-      <b>{r.receipt}</b> · {r.types.map(t => t === 'ITEMS' ? 'Kalem' : 'Ödeme').join(' / ')} · {fmtMoney(r.diff)}
+      <b>{r.receipt}</b> · {r.types.map(t => t === 'ITEMS' ? 'Kalem' : 'Ödeme').join(' / ')} · {fmtMoney(r.diff, currency)}
       {r.note ? 'Uzlaştırıldı · ' + r.note : manage && <>
         <NoteKeyboard value={notes[r.id] ?? ''} onChange={value => setNotes(previous => ({ ...previous, [r.id]: value }))} label="Uzlaştırma notu" maxLength={300}>
           <TextField size="small" label="Uzlaştırma notu" value={notes[r.id] ?? ''} onChange={e => setNotes({ ...notes, [r.id]: e.target.value })}/>
@@ -92,6 +99,7 @@ function Settings({ item, save }: { item: Pulse; save(rules: Rules): void }) {
 }
 
 export function paymentsCsv(stats: Stats) {
+  if (mixedStats(stats)) throw new Error('Farklı para birimleri tek ödeme listesinde birleştirilemez.');
   const quote = (s: string | number) => '"' + String(s).replace(/^([\s]*[=+@-])/, "'$1").replaceAll('"','""') + '"';
   return [['Fiş','Personel','Zaman','Yöntem','Banka','Tutar (kuruş)','Bahşiş (kuruş)'],
     ...stats.payments.map(r => [r.ticket.number,r.takenByName,r.createdAt,r.name,r.bankName ?? '',r.amount,r.tip])]
@@ -151,15 +159,15 @@ export default function DrawerPanel() {
         <Typography variant="h6" data-tour="f-kasa-z-kayitlar">Kasa açılışları ve Z kayıtları</Typography>
         {!data.sessions.length && <Alert severity="info">Bu aralıkta kasa açılmamış.</Alert>}
         {data.sessions.map(s => <Card key={s.id} variant="outlined" sx={{ p: 2 }}>
-          <Typography>{localInput(s.openedAt,data.stats.timezone).replace('T',' ')} · {s.openedBy} · Açılış {fmtMoney(s.opening)} · {s.closedBy ?? 'Kasa açık'} · {title[s.status ?? '']}</Typography>
+          <Typography>{localInput(s.openedAt,data.stats.timezone).replace('T',' ')} · {s.openedBy} · Açılış {fmtMoney(s.opening, data.stats.currency ?? '')} · {s.closedBy ?? 'Kasa açık'} · {title[s.status ?? '']}</Typography>
           {s.snapshot?.receipts === 0 && <Chip label="Satış yapılmadı" />}
           {s.snapshot && canAny(access, CLOSING_READERS) && <ClosingLink branchId={item.branchId} businessDate={s.businessDate} />}
-          {s.snapshot && <Result data={s.snapshot} retry={data.manage ? () => save('z',s.id) : undefined}/>}
+          {s.snapshot && <Result currency={data.stats.currency ?? ''} data={s.snapshot} retry={data.manage ? () => save('z',s.id) : undefined}/>}
         </Card>)}
         {canAny(access, CLOSING_READERS) && <Button href={'/panel/finans/kasa-kapanisi?sube=' + item.branchId + '&gun=' + data.stats.day}>Finans kapanışını aç</Button>}
-        <DrawerHistory rows={data.timeline} tz={data.stats.timezone}/>
-        <Issues rows={data.issues} manage={data.manage} save={v => save('resolve',v)}/>
-        <Button onClick={() => saveBlob(new Blob(['\uFEFF',paymentsCsv(data.stats)], { type: 'text/csv;charset=utf-8' }), 'kasa-odemeleri.csv')}>Ödeme işlemlerini indir</Button>
+        <DrawerHistory currency={data.stats.currency ?? ''} rows={data.timeline} tz={data.stats.timezone}/>
+        <Issues currency={data.stats.currency ?? ''} rows={data.issues} manage={data.manage} save={v => save('resolve',v)}/>
+        <Button disabled={mixedStats(data.stats)} onClick={() => saveBlob(new Blob(['\uFEFF',paymentsCsv(data.stats)], { type: 'text/csv;charset=utf-8' }), 'kasa-odemeleri.csv')}>Ödeme işlemlerini indir</Button>
         <Report data={data.stats}/>
         {data.manage && <Settings key={item.branchId} item={item} save={v => save('rules',v)}/>}
       </>}

@@ -334,7 +334,7 @@ function DetailBody({ sale }: { sale: SaleDetail }) {
 
       <ReceiptDepthSections sale={sale} />
 
-      {sale.sourceKind === 'POS' && <PosReceiptActions saleId={sale.id} branchId={sale.branchId} currency={sale.currency} />}
+      {sale.sourceKind === 'POS' && <PosReceiptActions saleId={sale.id} branchId={sale.branchId} currency={sale.type === 'RETURN' ? '' : sale.currency} />}
 
       {(sale.flags.length > 0 || sale.review) && (
         <Box component="section" aria-label={translate('İnceleme')}>

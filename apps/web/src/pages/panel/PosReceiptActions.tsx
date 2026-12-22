@@ -101,7 +101,7 @@ function usePanelMethods(branchId: string, given: PanelMethod[] | undefined, ena
 }
 
 /** Fiş ayrıntısının POS bölümü. Fiş POS adisyonu değilse ya da okunamıyorsa sessizce bilgi verir. */
-export function PosReceiptActions({ saleId, branchId, currency }: { saleId: string; branchId: string; currency?: string | null }) {
+export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: { saleId: string; branchId: string; currency?: string | null }) {
   const q = useAdminTicket(saleId, true);
   const [confirmClose, setConfirmClose] = useState('');
   const [adding, setAdding] = useState(false);
@@ -125,6 +125,7 @@ export function PosReceiptActions({ saleId, branchId, currency }: { saleId: stri
   }
   const data = q.data!;
   const t = data.ticket;
+  const currency = data.currency ?? saleCurrency;
   const panel = data.panel;
   const can = panel?.can ?? { addPayment: false, close: false, removeLine: false, reopen: false, voidPayment: false };
   const rest = remainingOf(t);
@@ -518,7 +519,7 @@ function AddPaymentDrawer({ ticket, branchId, currency, given, remaining, onClos
             </TextField>
           )}
           <ErrorAlert error={methods.error} />
-          <TextField label={foreign ? `${translate('Tutar')} (${currency})` : translate('Tutar (TL)')} value={amount} onChange={(e) => setAmount(e.target.value)} required slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} helperText={translate('Kalanın tamamı önerilir; kısmi ödeme de olur.')} />
+          <TextField label={currency === '' ? translate('Tutar') : foreign ? `${translate('Tutar')} (${currency})` : translate('Tutar (TL)')} value={amount} onChange={(e) => setAmount(e.target.value)} required slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} helperText={translate('Kalanın tamamı önerilir; kısmi ödeme de olur.')} />
           <TextField label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} multiline minRows={2} helperText={translate('İsteğe bağlı. Örn. müşteri havaleyle ödedi.')} />
           {problem && (
             <Alert severity="error" role="alert">

@@ -415,7 +415,7 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
         {has('bucket') && BUCKETS[entry.slug] && <Pick label={translate('Sütunlar')} value={v('bucket') || 'day'} onChange={one('bucket')} options={BUCKETS[entry.slug]} width={140} />}
         {has('measure') && <Pick label={translate('Ölçü')} value={v('measure') || (slug === 'branch-sell-counts' ? 'quantity' : 'revenue')} onChange={one('measure')} options={['staff-matrix', 'days-side', 'branch-sell-counts'].includes(entry.slug) ? MEASURES.slice(0, 2) : measures} width={130} />}
         {has('factor') && <TextFilter label={translate('Eşik (ortalamanın katı)')} type="number" value={v('factor')} onCommit={one('factor')} width={190} />}
-        {has('minTreat') && <TextFilter label={result?.currency ? translate('En az ikram ({code})', { code: result.currency }) : mixed ? translate('En az ikram') : translate('En az ikram (TL)')} type="number" value={v('minTreat')} onCommit={one('minTreat')} width={160} />}
+        {has('minTreat') && <TextFilter label={result?.currency ? translate('En az ikram ({code})', { code: result.currency }) : mixed || !result ? translate('En az ikram') : translate('En az ikram (TL)')} type="number" value={v('minTreat')} onCommit={one('minTreat')} width={160} />}
         {has('state') && <Pick label={translate('Fiş durumu')} value={v('state') || (withDrafts ? 'drafts' : 'done')}
           onChange={value => one('state')(value === 'drafts' ? '' : value)}
           options={withDrafts ? [{value:'drafts', label:translate('Tamamlanan ve taslak')}, ...STATES] : STATES} width={150} />}
@@ -871,7 +871,7 @@ function useSheetDownload({ disabled, onMixedCurrency }: SheetProps) {
     active.current = !disabled;
     return () => { active.current = false; };
   }, [disabled]);
-  const download = async (path: string, filename: string) => {
+  const download = async (path: string, filename: string, sameReport = true) => {
     setBusy(true);
     setError(null);
     try {
@@ -879,7 +879,7 @@ function useSheetDownload({ disabled, onMixedCurrency }: SheetProps) {
       if (active.current) saveBlob(file.blob, file.filename);
     } catch (e) {
       if (!active.current) return;
-      if (isMixedCurrency(e)) onMixedCurrency(e);
+      if (sameReport && isMixedCurrency(e)) onMixedCurrency(e);
       else setError(e);
     } finally {
       setBusy(false);
@@ -891,7 +891,8 @@ function useSheetDownload({ disabled, onMixedCurrency }: SheetProps) {
 function LedgerActions(props: SheetProps) {
   const { qs } = props;
   const { download, error, busy } = useSheetDownload(props);
-  const sheet = (slug: string) => download(`/sales-reports/${slug}/export?format=xlsx&${qs}`, `${slug}.xlsx`);
+  // Kalem listesinin kapsam hatası geçerli defteri ve diğer indirmeleri etkilemez.
+  const sheet = (slug: 'items' | 'ledger') => download(`/sales-reports/${slug}/export?format=xlsx&${qs}`, `${slug}.xlsx`, slug === 'ledger');
   return <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1} sx={{ mb: 2 }} className="no-print">
     <Button component={RouterLink} to={`${REPORTS_PATH}/open-checks?${qs}`}>{translate('Açık adisyonlar')}</Button>
     <Button disabled={busy} onClick={() => sheet('ledger')}>{translate('Günlük rapor XLSX')}</Button>

@@ -323,6 +323,8 @@ export function changeStockText(p: ChangePreview): string {
 
 /** GET /pos-admin/tickets/by-sale/:saleId */
 export interface AdminTicketResponse {
+  /** İade fişinden açılsa da asıl satışın para birimi. Eski sunucuda yok. */
+  currency?: string;
   ticket: AdminTicket;
   events?: AdminTicketEvent[];
   refunds?: AdminRefund[];

@@ -118,7 +118,7 @@ function money(kurus: number, currency: string | null | undefined, digits: 0 | 2
   const precision = { minimumFractionDigits: digits, maximumFractionDigits: digits };
   if (/^[A-Z]{3}$/.test(code)) {
     try {
-      return numberFormat({ style: 'currency', currency: code, ...precision }).format(amount);
+      return numberFormat({ style: 'currency', currency: code, currencyDisplay: code === 'TRY' ? 'narrowSymbol' : 'symbol', ...precision }).format(amount);
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
     }
@@ -156,7 +156,7 @@ export function fmtMoneyCompact(amount: number, currency?: string | null) {
   const code = currency ?? 'TRY';
   if (!/^[A-Z]{3}$/.test(code)) return fmtMoneyWhole(amount, code);
   try {
-    return numberFormat({ style: 'currency', currency: code, notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 1 }).format(amount / 100);
+    return numberFormat({ style: 'currency', currency: code, currencyDisplay: code === 'TRY' ? 'narrowSymbol' : 'symbol', notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 1 }).format(amount / 100);
   } catch {
     return fmtMoneyWhole(amount, code);
   }

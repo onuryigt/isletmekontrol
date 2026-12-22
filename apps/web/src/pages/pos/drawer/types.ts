@@ -27,6 +27,9 @@ export interface Count {
 export interface Issue { types: string[]; id: string; receipt: string; diff: number; note?: string }
 export interface Group { name: string; quantity: number; total: number; percent: number }
 export interface Stats {
+  currency?: string | null;
+  currencies?: string[];
+  openCurrency?: string;
   kg?: number;
   duplicateStaffNames?: boolean;
   staffDetail: { name: string; receipts: number; items: number; total: number; treat: number; discount: number; waste: number; average: number; perReceipt: number }[];
@@ -40,9 +43,13 @@ export interface Stats {
 }
 export interface Rules { noSaleLimit: number; treatPoints: number; deviation: number; resetStock: boolean }
 export interface Pulse {
+  currency?: string | null;
+  currencies?: string[];
+  openCurrency?: string;
+  currencyTotals?: { currency: string; total: number }[];
   openTables?: number; untracked?: number;
   timezone: string;
-  branchId: string; name: string; day: string; open: OpenTicket[]; total: number; unpaid: number; channels: Group[];
+  branchId: string; name: string; day: string; open: OpenTicket[]; total: number; unpaid: number; channels: (Omit<Group, 'total'> & { total: number | null })[];
   noSale: number; ratio: number; past: number; alerts: string[]; missing: number; issues: Issue[]; drawer?: Rules; staleMinutes: number;
   diff: number; closing?: string; z: { zNo: string | null; total: number }[];
 }
@@ -68,3 +75,5 @@ export interface OfflineDay {
   unmatched: { count: number; amount: number };
   diffs: { count: number; kept: number; refunded: number };
 }
+
+export const mixedStats = (s: Stats) => s.currency === null || (s.currencies?.length ?? 0) > 1;
