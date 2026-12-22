@@ -2079,6 +2079,7 @@ export type AttentionKind =
   | 'STOCK_CRITICAL'
   | 'INVOICE_OVERDUE'
   | 'INVOICE_AWAITING'
+  | 'POS_TILL_OPEN'
   | 'POS_LONG_OPEN'
   | 'POS_NO_SALE'
   | 'POS_TREAT_RATE'

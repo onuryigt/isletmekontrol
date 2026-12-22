@@ -117,6 +117,13 @@ export function attentionText(item: AttentionItem, now = new Date()): AttentionT
       const count = num(d.count);
       return { text: count === 1 ? t('1 fatura onay bekliyor') : t('{count} fatura onay bekliyor', { count }), action: t('Onaya git') };
     }
+    case 'POS_TILL_OPEN': {
+      const hours = num(d.hours);
+      const names = str(d.names);
+      const warning = hours > 0 ? t('{n} kasa en az {saat} saattir açık', { n: num(d.count), saat: hours })
+        : t('Kasa önceki iş gününden açık kaldı.');
+      return { text: names ? warning + ' · ' + names : warning, action: t('Kasa geçmişine bak') };
+    }
     case 'POS_LONG_OPEN':
       return { text: t('{n} adisyon {dakika} dakikadan uzun süredir açık', { n: num(d.count), dakika: num(d.minutes) }), action: t('Açık adisyonlara bak') };
     case 'POS_NO_SALE':

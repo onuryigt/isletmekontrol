@@ -1,4 +1,6 @@
 import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { t } from '../../../i18n';
+import { countMoney } from './countMoney';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -33,6 +35,10 @@ export function PulseCard({ item }: { item: Pulse }) {
         <Button href={'/panel/satis-ekrani/kasa?sube=' + item.branchId}>Kasa özeti</Button>
       </Box>
       {(show || !item.open.length) && <OpenList rows={item.open}/>}
+      {item.alerts.includes('POS_TILL_OPEN') && <Alert severity="warning">
+        {item.tills?.some(till => till.overdue) ? t('Kasa önceki iş gününden açık kaldı.') : t('Kasa açık kalma süresini aştı.')}
+        {item.tills?.filter(till => till.open).map(till => <div key={till.id}>{till.name} · {till.cashier}</div>)}
+      </Alert>}
       {item.alerts.includes('POS_LONG_OPEN') && <Alert severity="warning">{item.staleMinutes} dakikayı aşan açık adisyon var.</Alert>}
       {item.alerts.includes('POS_TREAT_RATE') && <Alert severity="warning">İkram oranı %{item.ratio.toFixed(1)} · Son dört hafta %{item.past.toFixed(1)}</Alert>}
       {item.alerts.includes('POS_NO_SALE') && <Alert severity="warning">Satışsız çekmece açılışı · {item.noSale}</Alert>}
@@ -83,11 +89,19 @@ function Issues({ rows, save, manage }: { rows: Issue[]; save(data: unknown): vo
 
 function Settings({ item, save }: { item: Pulse; save(rules: Rules): void }) {
   const [r, set] = useState<Rules>(item.drawer ?? { noSaleLimit: 3, treatPoints: 5, deviation: 50, resetStock: false });
+  const supported = item.openTooLong != null || item.drawer?.maxOpenHours !== undefined;
+  const [edited, edit] = useState<string>();
+  const hours = edited ?? String(item.drawer?.maxOpenHours ?? '');
+  const invalid = supported && !!hours && (!/^\d+$/.test(hours) || Number(hours) < 1 || Number(hours) > 48);
   return <Box sx={wrap} data-tour="f-kasa-kurallar">
+    {supported && <TextField label={t('Açık kasa uyarısı (saat)')} value={hours} inputProps={{ inputMode: 'numeric' }}
+      error={invalid} helperText={t('1–48 saat. Boş bırakırsanız yalnızca iş günü bitince uyarı verilir.')}
+      sx={{ width: '100%', maxWidth: 380 }} onChange={e => edit(e.target.value)}/>}
     {(['noSaleLimit','treatPoints','deviation'] as const).map((k,i) => <TextField key={k} type="number" label={['Satışsız açılış sınırı','İkram farkı (puan)','Dört haftadan sapma (%)'][i]}
       value={r[k]} onChange={e => set({ ...r, [k]: Number(e.target.value) })}/>)}
     <label><input type="checkbox" checked={r.resetStock} onChange={e => set({ ...r, resetStock: e.target.checked })}/>Z sonrası tükendi işaretlerini kaldır</label>
-    <Button onClick={() => save({ noSaleLimit: r.noSaleLimit, treatPoints: r.treatPoints, deviation: r.deviation, resetStock: r.resetStock })}>Kuralları kaydet</Button>
+    <Button disabled={invalid} onClick={() => save({ ...(supported && edited !== undefined && { maxOpenHours: hours ? Number(hours) : null }),
+      noSaleLimit: r.noSaleLimit, treatPoints: r.treatPoints, deviation: r.deviation, resetStock: r.resetStock })}>Kuralları kaydet</Button>
   </Box>;
 }
 
@@ -152,12 +166,20 @@ export default function DrawerPanel() {
         {!data.sessions.length && <Alert severity="info">Bu aralıkta kasa açılmamış.</Alert>}
         {data.sessions.map(s => <Card key={s.id} variant="outlined" sx={{ p: 2 }}>
           <Typography>{localInput(s.openedAt,data.stats.timezone).replace('T',' ')} · {s.openedBy} · Açılış {fmtMoney(s.opening)} · {s.closedBy ?? 'Kasa açık'} · {title[s.status ?? '']}</Typography>
+          {s.overdue && <Alert severity="warning">{t('Kasa önceki iş gününden açık kaldı.')}</Alert>}
+          {s.spotCounts?.map(row => <Box key={row.id} sx={{ ...wrap, py: 1, overflowWrap: 'anywhere' }}>
+            <Chip label={t('Ara sayım')}/>{localInput(row.createdAt, data.stats.timezone).replace('T', ' ')} · {row.actor}
+            <b>{countMoney(row.cash, data.stats.currency)}</b>
+            {row.expected != null && <span>{t('Beklenen nakit')} {countMoney(row.expected, data.stats.currency)}</span>}
+            {row.diff != null && <span>{t('Fark')} {countMoney(row.diff, data.stats.currency)}</span>}
+            {row.note && <span>{row.note}</span>}
+          </Box>)}
           {s.snapshot?.receipts === 0 && <Chip label="Satış yapılmadı" />}
           {s.snapshot && canAny(access, CLOSING_READERS) && <ClosingLink branchId={item.branchId} businessDate={s.businessDate} />}
           {s.snapshot && <Result data={s.snapshot} retry={data.manage ? () => save('z',s.id) : undefined}/>}
         </Card>)}
         {canAny(access, CLOSING_READERS) && <Button href={'/panel/finans/kasa-kapanisi?sube=' + item.branchId + '&gun=' + data.stats.day}>Finans kapanışını aç</Button>}
-        <DrawerHistory rows={data.timeline} tz={data.stats.timezone}/>
+        <DrawerHistory currency={data.stats.currency} rows={data.timeline} tz={data.stats.timezone}/>
         <Issues rows={data.issues} manage={data.manage} save={v => save('resolve',v)}/>
         <Button onClick={() => saveBlob(new Blob(['\uFEFF',paymentsCsv(data.stats)], { type: 'text/csv;charset=utf-8' }), 'kasa-odemeleri.csv')}>Ödeme işlemlerini indir</Button>
         <Report data={data.stats}/>

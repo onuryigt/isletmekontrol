@@ -263,7 +263,9 @@ export class Connectivity {
         timer = setTimeout(() => {
           timedOut = true;
           ctrl!.abort();
-        }, this.o.requestTimeoutMs);
+        // Sunucunun 20 saniyelik kapanış işlemi tamamlanmadan bağlantıyı kesme.
+        }, init?.method === 'POST' && /\/pos\/day-end(?:\/finish)?(?:\?|$)/.test(url)
+          ? Math.max(this.o.requestTimeoutMs, 30_000) : this.o.requestTimeoutMs);
       }
       const t0 = this.now();
       try {

@@ -1,3 +1,6 @@
+import { t as panelText } from '../../../i18n';
+import { CountSummary } from './DayClosing';
+import { countMoney } from './countMoney';
 import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TableSortLabel, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { fmtMoney } from '../../../lib/format';
@@ -6,13 +9,14 @@ import { Count, Entry, FiscalZ, localInput, OpenTicket, Stats } from './types';
 
 export const wrap = { display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' } as const;
 const labels: Record<string, string> = {
-  OPEN: 'Kasa açılışı', HANDOVER: 'Vardiya devri', IN: 'Giriş', OUT: 'Çıkış', DROP: 'Ara çekim', NO_SALE: 'Satışsız açılış',
+  TILL_CLOSE: 'Kasa sayıldı', OPEN: 'Kasa açılışı', HANDOVER: 'Vardiya devri', IN: 'Giriş', OUT: 'Çıkış', DROP: 'Ara çekim', NO_SALE: 'Satışsız açılış',
   X: 'X raporu', Z: 'Z raporu', EXPENSE: 'Gider', EXPENSE_DELETE: 'Gider silindi', EXPENSE_EDIT: 'Gider düzeltildi', RESOLVE: 'Uzlaştırma',
   TREAT: 'İkram', VOID_LINE: 'Ürün iptali', WASTE_LINE: 'Zayi', DISCOUNT: 'İndirim', PRICE_OVERRIDE: 'Fiyat değişikliği',
   APPLY_PROMOTION: 'Kampanya / kupon', CANCEL_TICKET: 'Adisyon iptali',
 };
 
-export function Timeline({ rows, tz }: { rows: Entry[]; tz: string }) {
+export function Timeline({ rows, tz, currency, terminal }: { rows: Entry[]; tz: string; currency?: string | null; terminal?: boolean }) {
+  const { t } = useLanguage();
   const [person, setPerson] = useState('');
   return <Stack spacing={1}>
     <TextField select label="Kasiyer" value={person} onChange={e => setPerson(e.target.value)}>
@@ -22,8 +26,11 @@ export function Timeline({ rows, tz }: { rows: Entry[]; tz: string }) {
     {!rows.length && <Alert severity="info">Bu aralıkta kasa hareketi yok.</Alert>}
     {rows.filter(r => !person || r.actor === person).map(r => <Box key={r.id} sx={{ ...wrap, py: 1, borderBottom: 1, borderColor: 'divider' }}>
       <Typography variant="body2" color="text.secondary">{localInput(r.createdAt, tz).replace('T', ' ')}</Typography>
-      <Chip label={labels[r.kind] ?? r.kind}/><b>{r.actor}</b><span>{r.reason}</span>
-      {!!r.amount && <Box sx={{ ml: 'auto' }}>{fmtMoney(r.amount)}</Box>}
+      <Chip label={r.kind === 'COUNT' ? (terminal ? t('Ara sayım', 'Spot count') : panelText('Ara sayım')) : labels[r.kind] ?? r.kind}/><b>{r.actor}</b><span>{r.reason}</span>
+      {r.kind === 'COUNT' ? <Box sx={{ marginInlineStart: 'auto' }}>
+        {countMoney(r.amount, currency)}
+        {r.diff != null && <> · {terminal ? t('Fark', 'Difference') : panelText('Fark')} {countMoney(r.diff, currency)}</>}
+      </Box> : !!r.amount && <Box sx={{ ml: 'auto' }}>{fmtMoney(r.amount)}</Box>}
     </Box>)}
   </Stack>;
 }
@@ -60,14 +67,16 @@ export function ZReport({ z, retry }: { z: FiscalZ; retry?: () => void }) {
 }
 
 export function Result({ data, retry }: { data: Count; retry?: () => void }) {
+  const money = (value: number) => value == null ? '–' : countMoney(value, data.currency);
   return <Stack spacing={1}>
+    <CountSummary data={data}/>
     {data.fiscalZ ? <ZReport z={data.fiscalZ} retry={retry}/> : data.zNo && <Typography variant="subtitle1">Z · {data.zNo}</Typography>}
-    <Alert severity={Object.values(data.diff).some(Boolean) ? 'warning' : 'success'}>Toplam fark {fmtMoney(data.totalDiff)} {data.note && ' · ' + data.note}</Alert>
+    <Alert severity={Object.values(data.diff).some(Boolean) ? 'warning' : 'success'}>Toplam fark {money(data.totalDiff)} {data.note && ' · ' + data.note}</Alert>
     {(['cash','card','mobile'] as const).map((k,i) => <Typography key={k}>
-      <b>{['Nakit','Kart','Mobil'][i]}</b> · Sayılan {fmtMoney(data[k])} · Beklenen {fmtMoney(data.system[k])} · Fark {fmtMoney(data.diff[k])}
+      <b>{['Nakit','Kart','Mobil'][i]}</b> · Sayılan {money(data[k])} · Beklenen {money(data.system[k])} · Fark {money(data.diff[k])}
     </Typography>)}
-    {data.banks.map(b => <Typography key={b.name}>{b.name} · {fmtMoney(b.amount)}</Typography>)}
-    <Typography variant="body2">Cari tahsilat {fmtMoney(data.system.collections)} · Kurye nakdi {fmtMoney(data.system.courier)} · Kasadan bahşiş {fmtMoney(data.system.cashPayout)} · Gider {fmtMoney(data.system.expenses)} · İade {fmtMoney(data.system.refund)} · Net giriş {fmtMoney(data.system.flow)}</Typography>
+    {data.banks.map(b => <Typography key={b.name}>{b.name} · {money(b.amount)}</Typography>)}
+    <Typography variant="body2">Cari tahsilat {money(data.system.collections)} · Kurye nakdi {money(data.system.courier)} · Kasadan bahşiş {money(data.system.cashPayout)} · Gider {money(data.system.expenses)} · İade {money(data.system.refund)} · Net giriş {money(data.system.flow)}</Typography>
   </Stack>;
 }
 

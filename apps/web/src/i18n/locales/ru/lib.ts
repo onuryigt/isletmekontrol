@@ -3,6 +3,14 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Beklenen nakit': 'Ожидаемая наличность',
+  'Fark': 'Разница',
+  'Ara sayım': 'Промежуточный пересчёт',
+  '1–48 saat. Boş bırakırsanız yalnızca iş günü bitince uyarı verilir.': '1–48 часов. Оставьте поле пустым для уведомления только в конце рабочего дня.',
+  'Açık kasa uyarısı (saat)': 'Предупреждение об открытой кассе (ч)',
+  'Kasa açık kalma süresini aştı.': 'Касса открыта дольше заданного времени.',
+  'Kasa önceki iş gününden açık kaldı.': 'Касса за прошлый рабочий день не закрыта.',
+  '{n} kasa en az {saat} saattir açık': 'Касс открыто не менее {saat} ч: {n}',
   ' · {limitMinutes} dakikayı geçti': ' · превышено {limitMinutes} мин',
   ' · {seatsLeft} yer kaldı': ' · осталось мест: {seatsLeft}',
   ' · Günlük hak kullanıldı': ' · дневной лимит использован',
