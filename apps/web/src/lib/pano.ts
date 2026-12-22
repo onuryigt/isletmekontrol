@@ -90,7 +90,16 @@ export interface PanoPeriod extends OverviewCurrency {
 
 export type FreshnessState = 'FRESH' | 'LATE' | 'STALE' | 'NEVER' | 'ERROR';
 
+export interface BranchSignalRow {
+  branchId: string;
+  lastSaleAt: string | null;
+  late: boolean;
+  openNow: boolean | null;
+  state: FreshnessState | 'PAUSED' | 'NO_SOURCE';
+}
+
 export interface PanoFreshness {
+  branches?: BranchSignalRow[];
   asOf: string;
   sources: {
     id: string;

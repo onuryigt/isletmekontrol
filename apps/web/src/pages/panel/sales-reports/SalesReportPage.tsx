@@ -89,6 +89,8 @@ import {
 } from '../../../lib/salesReports';
 import { useDebounced } from '../../../lib/useDebounced';
 import { ExportButtons } from '../finance/common';
+import { BranchSignal, indexSignals, SignalTime, type Signals } from '../pano/BranchSignal';
+import { usePanoFreshness } from '../../../lib/pano';
 import { freshnessLabel } from '../../../lib/reportShortcuts';
 import { can } from '../../../lib/permissions';
 import { ReportShortcutStar } from './ReportShortcutStar';
@@ -493,7 +495,7 @@ function ReportCell({ col, row, previous, currency }: { currency?: string | null
   </Box>;
 }
 
-function DataTable(props: { currency?: string | null; columns: ReportCol[]; rows: ReportRow[]; totals?: ReportRow | null; sortable?: boolean; onRow?(row: ReportRow): void; onCell?(link: ReportLink): void; label: string }) {
+function DataTable(props: { signals?: Signals; currency?: string | null; columns: ReportCol[]; rows: ReportRow[]; totals?: ReportRow | null; sortable?: boolean; onRow?(row: ReportRow): void; onCell?(link: ReportLink): void; label: string }) {
   const cellText = cellsForCurrency(props.currency);
   const ds = useDs();
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(null);
@@ -545,6 +547,7 @@ function DataTable(props: { currency?: string | null; columns: ReportCol[]; rows
                         <ReportCell currency={props.currency} row={row} col={col} previous={props.columns[i - 1]}/>
                       </Link>
                     ) : <ReportCell currency={props.currency} row={row} col={col} previous={props.columns[i - 1]}/>}
+                    {col.key === 'branch' && props.signals && <BranchSignal signals={props.signals} id={row._link?.params?.branchId} />}
                     {col.key === 'coverage' && typeof row._recipe === 'string' && (
                       <Link component={RouterLink} to={row._recipe} underline="hover" className="no-print" sx={{ display: 'block', fontSize: 12 }}
                         onClick={(e: { stopPropagation(): void }) => e.stopPropagation()}>
@@ -628,6 +631,9 @@ export function SalesReportPage() {
   const [royaltyOpen, setRoyaltyOpen] = useState(false);
   const [settleOpen, setSettleOpen] = useState(false);
   const access = useAccess();
+  const showSignals = entry?.slug === 'branches' && can(access.data, 'PANO_VIEW') && can(access.data, 'SALES_VIEW');
+  const fresh = usePanoFreshness(params.get('branchId') || undefined, showSignals);
+  const freshness = showSignals && !fresh.error && !report.isPlaceholderData ? fresh.data : undefined;
 
   const set: Setter = (patch) => {
     const next = new URLSearchParams(params);
@@ -695,7 +701,7 @@ export function SalesReportPage() {
                   variant="outlined"
                   icon={<RefreshIcon />}
                   label={report.isFetching ? translate('Yenileniyor…') : freshnessLabel(data.generatedAt)}
-                  onClick={() => void report.refetch()}
+                  onClick={() => { void report.refetch(); if (showSignals) void fresh.refetch(); }}
                   aria-label={translate('{freshnessLabel}. Raporu yenile', { freshnessLabel: freshnessLabel(data.generatedAt) ?? '' })}
                 />
               </Tooltip>
@@ -802,7 +808,8 @@ export function SalesReportPage() {
                   ))}
                 </Stack>
               )}
-              <ReportRows key={slug === 'matrix' ? qs : slug} data={data} open={open} openCell={go} />
+              <SignalTime data={freshness} />
+              <ReportRows signals={indexSignals(freshness)} key={slug === 'matrix' ? qs : slug} data={data} open={open} openCell={go} />
               {data.paged && data.count !== undefined && (
                 <TablePagination
                   className="no-print"
@@ -926,7 +933,7 @@ function MatrixChart({ title, chart, currency }: { currency?: string | null; tit
   </>;
 }
 
-function ReportRows({ data, open, openCell }: { data: SalesReport; open(r: ReportRow): void; openCell(link: ReportLink): void }) {
+function ReportRows({ data, open, openCell, signals }: { signals?: Signals; data: SalesReport; open(r: ReportRow): void; openCell(link: ReportLink): void }) {
   const [expanded, setExpanded] = useState({ open: true, version: 0 });
   const expand = (open: boolean) => setExpanded(prev => ({ open, version: prev.version + 1 }));
   const [day, setDay] = useState('');
@@ -941,7 +948,7 @@ function ReportRows({ data, open, openCell }: { data: SalesReport; open(r: Repor
       <DataTable currency={data.currency} columns={columns} rows={data.rows} totals={data.totals} label={data.title}/>
     </>;
   }
-  if (data.slug !== 'tables') return <DataTable currency={data.currency} columns={data.columns} rows={data.rows} totals={data.totals} onRow={open} onCell={openCell} label={data.title}/>;
+  if (data.slug !== 'tables') return <DataTable signals={signals} currency={data.currency} columns={data.columns} rows={data.rows} totals={data.totals} onRow={open} onCell={openCell} label={data.title}/>;
   const groups = new Map<string, ReportRow[]>();
   for (const row of data.rows) {
     const key = [row.branch, row.section || translate('Bölümsüz')].filter(Boolean).join(' / ');
