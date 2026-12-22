@@ -4,6 +4,7 @@ import ArrowForward from '@mui/icons-material/ArrowForwardRounded';
 import Close from '@mui/icons-material/CloseRounded';
 import ZoomIn from '@mui/icons-material/ZoomInRounded';
 import { Link } from 'react-router-dom';
+import { siteLinks } from '../../lib/roofLinks';
 import { brandColors, storefrontShade } from '../../design/tokens';
 
 export function StorefrontHero({ trial }: { trial: string }) {
@@ -35,7 +36,7 @@ export function StorefrontHero({ trial }: { trial: string }) {
         <Stack direction="row" useFlexGap flexWrap="wrap" justifyContent={{ xs: 'center', md: 'flex-start' }} gap={1} sx={{
           mt: 3.5, '& .MuiButton-root': { minHeight: 48, borderRadius: 99, px: { xs: 1.5, lg: 2.5 }, fontSize: { xs: 14, lg: 16 } },
         }}>
-          <Button component={Link} to="/kayit" variant="contained" endIcon={<ArrowForward />}
+          <Button component={Link} to={siteLinks.signup} variant="contained" endIcon={<ArrowForward />}
             sx={{ bgcolor: brandColors.mint, color: brandColors.ink, '&:hover': { bgcolor: 'white' } }}>Ücretsiz deneyin</Button>
           <Button component={Link} to="/#kasa" variant="outlined" sx={{ bgcolor: 'rgba(255,255,255,.1)', color: 'white',
             borderColor: 'rgba(255,255,255,.5)', backdropFilter: 'blur(14px)',
