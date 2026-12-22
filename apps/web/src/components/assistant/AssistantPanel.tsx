@@ -4,6 +4,7 @@
  * yanıtlanır; serbest soru ve belge bir sağlayıcı ve kredi ister.
  */
 import AttachFileIcon from '@mui/icons-material/AttachFile';
+import DocumentIcon from '@mui/icons-material/FindInPageOutlined';
 import CloseIcon from '@mui/icons-material/Close';
 import ArchiveIcon from '@mui/icons-material/ArchiveOutlined';
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
@@ -29,6 +30,7 @@ import {
   IconButton,
   InputAdornment,
   ListSubheader,
+  Menu,
   MenuItem,
   Select,
   Stack,
@@ -59,7 +61,7 @@ import {
   AttachmentError,
   type AiEffort,
   balanceTone,
-  chartable,
+  chartSeries,
   type ChartData,
   type ConversationTopic,
   EFFORT_LABEL,
@@ -79,6 +81,7 @@ import {
 } from '../../lib/ai';
 import { fmtDateTime } from '../../lib/format';
 import { can } from '../../lib/permissions';
+import { fold } from '../../lib/shellIndex';
 import { useBranches } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { useDebounced } from '../../lib/useDebounced';
@@ -87,6 +90,8 @@ import { StatusBadge } from '../ui';
 import { ASSISTANT_CHART_COLORS } from '../../design/tokens';
 import { currentLocale, t as translate } from '../../i18n';
 import { AssistantActions, AssistantStart } from './AssistantStart';
+import { DocumentQuestion } from './DocumentQuestion';
+import { documentLimits, pendingApproval, questionLabel } from './documentRequest';
 import { AnswerText, GroundingNote, isPanelSource, sourceLabel } from './AnswerSources';
 
 /** Ses tanıma dili: panelin etkin dili (Arapçada bölge etiketi gerekir). */
@@ -95,40 +100,47 @@ const speechLocale = () => (currentLocale() === 'ar' ? 'ar-SA' : currentLocale()
 type View = 'chat' | 'history';
 
 /** Yanıt tablosunun basit çubuk grafiği (kütüphanesiz SVG). */
-export function AnswerChart({ data }: { data: ChartData }) {
-  const max = Math.max(...data.points.map((p) => Math.abs(p.value)), 1);
-  const row = 22;
-  const labelW = 120;
-  const width = 360;
-  const barW = width - labelW - 70;
-  const fmt = new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 2 });
+export function AnswerChart({ data, display }: { data: ChartData; display?: string[] }) {
+  const values = data.points.map((p) => p.value);
+  const min = Math.min(0, ...values);
+  const max = Math.max(0, ...values);
+  const x = (value: number) => 0.5 + ((value - min) / (max - min || 1)) * 99;
+  const zero = x(0);
+  const fmt = new Intl.NumberFormat(currentLocale(), { maximumSignificantDigits: 15 });
   return (
-    <Box sx={{ mt: 1, overflowX: 'auto' }}>
-      <svg role="img" aria-label={translate('{column} grafiği', { column: data.column })} viewBox={`0 0 ${width} ${data.points.length * row + 4}`} width="100%" style={{ maxWidth: width }}>
-        {data.points.map((p, i) => {
-          const w = Math.max(1, Math.round((Math.abs(p.value) / max) * barW));
-          const y = i * row + 2;
-          return (
-            <g key={i}>
-              <text x={labelW - 6} y={y + 14} textAnchor="end" fontSize="11" fill="currentColor">
-                {p.label.length > 18 ? `${p.label.slice(0, 17)}…` : p.label}
-              </text>
-              <rect x={labelW} y={y + 3} width={w} height={row - 8} rx={3} fill={p.value < 0 ? ASSISTANT_CHART_COLORS.negative : ASSISTANT_CHART_COLORS.positive} />
-              <text x={labelW + w + 4} y={y + 14} fontSize="11" fill="currentColor">
-                {fmt.format(p.value)}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
-    </Box>
+    <Stack spacing={1.25} role="img" aria-label={translate('{column} grafiği', { column: data.column })} sx={{ mt: 1 }}>
+      {data.points.map((p, i) => {
+        const end = x(p.value);
+        const value = display?.[i] ?? fmt.format(p.value);
+        return (
+          <Box key={i}>
+            <Stack direction="row" gap={1} justifyContent="space-between" alignItems="baseline">
+              <Typography variant="body2" noWrap title={p.label}>{p.label}</Typography>
+              <Typography variant="body2" fontWeight={600} dir="auto"
+                sx={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0, maxWidth: '64%', overflowWrap: 'anywhere' }}>
+                {value}
+              </Typography>
+            </Stack>
+            <svg aria-hidden="true" width="100%" height="14" style={{ display: 'block' }}>
+              <rect x={Math.min(end, zero) + '%'} y="3" width={Math.abs(end - zero) + '%'} height="8" rx="2"
+                fill={p.value < 0 ? ASSISTANT_CHART_COLORS.negative : ASSISTANT_CHART_COLORS.positive} />
+              <line x1={zero + '%'} x2={zero + '%'} y1="1" y2="13" stroke="currentColor" strokeOpacity={0.6} />
+            </svg>
+          </Box>
+        );
+      })}
+    </Stack>
   );
 }
 
 function MessageBubble({ m, onPick, onRate, disabled }: { m: AiMessage; disabled: boolean; onPick(key: string, question: string): void; onRate?(id: string, rating: 1 | -1): void }) {
   const linked = m.sources.filter((s) => isPanelSource(s.path));
   const mine = m.role === 'USER';
-  const chart = mine ? null : chartable(m.table);
+  const locale = currentLocale();
+  const series = useMemo(() => mine ? [] : chartSeries(m.table), [mine, m.table, locale]);
+  const [column, setColumn] = useState('');
+  const selected = series.find((s) => s.data.column === column) ?? series[0];
+  const chart = selected?.data;
   const [asChart, setAsChart] = useState(false);
   return (
     <Box sx={{ alignSelf: mine ? 'flex-end' : 'stretch', maxWidth: mine ? '85%' : '100%' }} data-testid={mine ? 'ai-user-message' : 'ai-answer'}>
@@ -143,7 +155,7 @@ function MessageBubble({ m, onPick, onRate, disabled }: { m: AiMessage; disabled
         })}
       >
         {m.attachmentName && (
-          <Typography variant="caption" color="text.secondary" component="div">
+          <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere' }}>
             {translate('Eklenen belge:')}{' '}{m.attachmentName}
           </Typography>
         )}
@@ -159,7 +171,15 @@ function MessageBubble({ m, onPick, onRate, disabled }: { m: AiMessage; disabled
         )}
         {chart && asChart && (
           <>
-            <AnswerChart data={chart} />
+            {series.length > 1 ? (
+              <TextField select fullWidth size="small" sx={{ mt: 1.5 }} label={translate('Ölçü')}
+                value={chart.column} onChange={(e) => setColumn(e.target.value)}>
+                {series.map(({ data }) => <MenuItem key={data.column} value={data.column}>{data.column}</MenuItem>)}
+              </TextField>
+            ) : (
+              <Typography variant="subtitle2" sx={{ mt: 1, overflowWrap: 'anywhere' }}>{chart.column}</Typography>
+            )}
+            <AnswerChart data={chart} display={selected?.display} />
             {m.table && chart.points.length < m.table.rows.length && (
               <Typography variant="caption" color="text.secondary">
                 {translate('Grafik ilk {n} satırı gösteriyor. Tümü için tabloya geçin.', { n: chart.points.length })}
@@ -454,7 +474,10 @@ export function AssistantPanel(props: PanelProps) {
 
 function PanelSession({ onClose, compact = false }: PanelProps) {
   const overview = useAiOverview();
-  const { api, user, view: supportView } = useSession();
+  // Başka bir sekmede ödeme kaynağı değişmiş olabilir. Devam eden isteği paylaş.
+  const refreshOverview = overview.refetch;
+  useEffect(() => { void refreshOverview({ cancelRefetch: false }); }, [refreshOverview]);
+  const { api, user, accountId, view: supportView } = useSession();
   const access = useAccess();
   const qc = useQueryClient();
   const [view, setView] = useState<View>('chat');
@@ -476,6 +499,9 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   const [attachment, setAttachment] = useState<{ name: string; text: string } | null>(null);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [readingFile, setReadingFile] = useState(false);
+  const [documentOpen, setDocumentOpen] = useState(false);
+  const [otherAnswer, setOtherAnswer] = useState(false);
+  const [attachAnchor, setAttachAnchor] = useState<HTMLElement | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const invoiceRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -503,12 +529,12 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   });
 
   const ask = useMutation({
-    mutationFn: (body: { text: string; tool?: string }) => api.post<AskResponse>('/ai/ask', body),
-    onSuccess: async (res, body) => {
+    mutationFn: ({ body }: { body: { text: string; tool?: string }; fromInput: boolean }) => api.post<AskResponse>('/ai/ask', body),
+    onSuccess: async (res, { fromInput }) => {
       setConversationId(res.conversation.id);
       setPending(res.messages);
-      if (!body.tool || editingId) {
-        setEditingId(null);
+      setEditingId(null);
+      if (fromInput) {
         setText('');
         setAttachment(null);
       }
@@ -531,6 +557,22 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     const ids = new Set(saved.map((m) => m.id));
     return [...saved, ...pending.filter((m) => !ids.has(m.id))];
   }, [conversation.data, pending]);
+
+  const fileScope = !supportView && !access.error && can(access.data, 'AI_USE') && accountId && user?.id
+    && access.data?.account.id === accountId && access.data.membershipId && overview.data?.fileQuestion && !overview.error
+    ? 'ik.document.' + JSON.stringify([accountId, user.id, access.data.membershipId]) : null;
+  const limits = fileScope && overview.data ? documentLimits(overview.data) : null;
+  const resume = fileScope && pendingApproval(fileScope);
+  // Bekleyen onay sonuçlanınca kayıt silinir. Sonucu, kullanıcı kapatana kadar koru.
+  const keepQuestion = !!fileScope && !invoiceFile && !attachment && !editingId && !listening
+    && !ask.isPending && !invoiceDraft.isPending && !readingFile && view === 'chat';
+  const allowQuestion = keepQuestion && !!(limits || resume);
+  useEffect(() => {
+    if (!keepQuestion) {
+      setDocumentOpen(false);
+      setAttachAnchor(null);
+    }
+  }, [keepQuestion]);
 
   if (overview.isPending || overview.error) {
     return (
@@ -555,24 +597,45 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   const editing = last && editingId === last.question.id ? last : null;
   const repeatTool = editing && text.trim() === editing.question.content.trim() && !attachment
     ? o.presets.find((p) => p.key === editing.answer.intent)?.key : undefined;
+  const answer = messages.at(-1);
+  const question = messages.at(-2);
+  const needsFile = answer?.role === 'ASSISTANT' && question?.role === 'USER' && !attachment && !invoiceFile &&
+    !!(question.attachmentName || answer.attachmentName || answer.intent === 'invoice_draft' || answer.intent === 'document');
+  const duplicateWithoutFile = needsFile && text.trim() === question?.content.trim();
+  // Fiş numarası ve cari adı gibi hazır düğmesi olmayan metinleri de sunucu
+  // ücretsiz eşleştirebilir. Serbest soru yetkisini yalnız sunucu değerlendirir.
+  // Kapalıyken yalnız birebir yazılan hazır soruya anahtar ekle.
+  // Açıkken yazım farkı yüzünden ücretsiz bir soruyu ücretli göndermeyin.
+  const matchText = (value: string) => canFree ? fold(value) : value.trim();
+  const normalized = !attachment && matchText(text);
+  const inputTool = repeatTool ?? (normalized ? o.presets.find(p => matchText(p.question) === normalized)?.key : undefined);
+  const cannotSubmit = duplicateWithoutFile || (!!attachment && !canDoc);
+  const canReattach = answer?.intent === 'invoice_draft' ? canInvoice : canDoc;
 
-  const send = (body: { text: string; tool?: string }) => {
-    if (disabled || composingInvoice || (!body.tool && attachment && !canDoc)) return;
+  const ownBilling = o.ownKey ? translate('{saglayici} hesabınız ücretlendirilebilir. Paket kredisi kullanılmaz.', { saglayici: o.ownKey.label }) : null;
+  const usageHint = ownBilling ?? (o.me?.limit != null ? <>
+    <span>{translate('Kişisel kullanımınız {kullanilan} / {sinir} kredi.', { kullanilan: o.me.used, sinir: o.me.limit })}</span>{' '}
+    {o.me.used >= o.me.limit
+      ? translate('Kişisel sınırınız doldu. Hazır soruları ücretsiz kullanabilirsiniz.')
+      : translate('Serbest sorular ortak paketinizden kredi harcayabilir.')}
+  </> : translate('Serbest sorular ortak paketinizden kredi harcayabilir.'));
+  const send = (body: { text: string; tool?: string }, fromInput = false) => {
+    if (disabled || composingInvoice || (fromInput && cannotSubmit)) return;
     // Hazır soruyu daima kredisiz çalıştır. Eki sadece yazılı soruyla gönder.
     if (body.tool && !o.presets.some((p) => p.key === body.tool)) return;
-    ask.mutate({
+    ask.mutate({ fromInput, body: {
       ...body,
       ...(conversationId ? { conversationId } : {}),
-      ...(!body.tool && model !== 'auto' ? { model } : {}),
-      ...(!body.tool && effort !== 'medium' ? { effort } : {}),
+      ...(!body.tool && (canFree || attachment) && !o.ownKey && model !== 'auto' && o.models.some(m => m.key === model) ? { model } : {}),
+      ...(!body.tool && (canFree || attachment) && effort !== 'medium' ? { effort } : {}),
       ...(!body.tool && attachment ? { attachment } : {}),
-    });
+    } });
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const t = text.trim();
-    if (!t) return;
-    send({ text: t, ...(repeatTool ? { tool: repeatTool } : {}) });
+    if (!t || cannotSubmit) return;
+    send({ text: t, ...(inputTool ? { tool: inputTool } : {}) }, true);
   };
   const onInvoiceFile = (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -590,8 +653,8 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f || disabled) return;
-    // Fotoğraf ve PDF metin olarak okunmaz: fatura taslağı yoluna gider.
-    if (canInvoice && isInvoiceFile(f)) {
+    // Yeni sunucuda fatura okuma yalnızca açıkça seçilen fatura yolunda başlar.
+    if (!limits && canInvoice && isInvoiceFile(f)) {
       setAttachError(null);
       invoiceDraft.reset();
       setInvoiceFile(f);
@@ -635,12 +698,17 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     rec.start();
   };
   const selectConversation = (id: string | null) => {
+    setModel('auto');
+    setEffort('medium');
     setConversationId(id);
     setEditingId(null);
     setText('');
     setAttachment(null);
     setAttachError(null);
     setInvoiceFile(null);
+    setOtherAnswer(false);
+    setDocumentOpen(false);
+    setAttachAnchor(null);
     setInvoiceBranch('');
     setInvoiceKind('PURCHASE');
     invoiceDraft.reset();
@@ -656,11 +724,11 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
         <Typography component="h2" variant="h6" sx={{ flex: 1 }}>
           {translate('Asistan')}
         </Typography>
-        <Tooltip title={translate('Bu ay kalan: {fmtCredits} (aylık {fmtCredits2})', { fmtCredits: fmtCredits(o.balance.balance), fmtCredits2: fmtCredits(o.balance.monthly.granted) })}>
+        {!o.ownKey && <Tooltip disableInteractive placement="top" title={translate('Bu ay kalan: {fmtCredits} (aylık {fmtCredits2})', { fmtCredits: fmtCredits(o.balance.balance), fmtCredits2: fmtCredits(o.balance.monthly.granted) })}>
           <span>
             <StatusBadge status={balanceTone(o.balance)} label={fmtCredits(o.balance.balance)} />
           </span>
-        </Tooltip>
+        </Tooltip>}
         {!supportView && (
           <>
             <Tooltip title={translate('Yeni konuşma')}>
@@ -696,15 +764,9 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
         </Box>
       ) : (
         <>
-          <Stack spacing={1.5} sx={{ flex: 1, minHeight: compact ? 0 : 280, overflowY: 'auto', overflowX: 'hidden',
+          <Stack spacing={1.5} useFlexGap sx={{ flex: 1, minHeight: compact ? 0 : 280, overflowY: 'auto', overflowX: 'hidden',
             overscrollBehavior: compact ? 'contain' : 'auto', '& > *': { flexShrink: 0 } }}>
-            {!messages.length && <AssistantActions compact={compact} enabled={o.features.assistant} />}
-            {conversationId && !messages.length && conversation.isFetching ? (
-              <Loading rows={2} />
-            ) : messages.length === 0 ? (
-              <AssistantStart overview={o} name={firstName} disabled={disabled || composingInvoice}
-                onAsk={(p) => send({ text: p.question, tool: p.key })} />
-            ) : (
+            {!!messages.length && (
               <Stack spacing={1.5} aria-live="polite">
                 {messages.map((m) => (
                   <MessageBubble
@@ -723,7 +785,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
             )}
             {last && !supportView && !conversation.error && (
               <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-                {canFree && !invoiceFile && !attachment && !text && !listening && (
+                {!invoiceFile && !attachment && !text && !listening && (
                   <Button startIcon={<EditIcon />} disabled={disabled} sx={{ minHeight: 44 }} onClick={() => {
                     setText(last.question.content);
                     setEditingId(last.question.id);
@@ -733,7 +795,11 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
                 <CompareAnswers key={last.answer.id} messages={messages} models={o.models} />
               </Stack>
             )}
-            {!!messages.length && <AssistantActions compact={compact} enabled={o.features.assistant} />}
+            <AssistantActions compact={compact} enabled={o.features.assistant} />
+            {!messages.length && (conversationId && conversation.isFetching ? <Loading rows={2} /> : (
+              <AssistantStart overview={o} name={firstName} disabled={disabled || composingInvoice}
+                onAsk={(p) => send({ text: p.question, tool: p.key })} />
+            ))}
             {ask.isPending && <Typography variant="body2" role="status">{translate('Hazırlanıyor…')}</Typography>}
 
             <ErrorAlert error={ask.error ?? conversation.error ?? rate.error} />
@@ -744,6 +810,17 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
                   ? translate('Serbest soru yapay zekâ ayarlarında kapalı; hazır sorular çalışır.')
                   : translate('Serbest soru ve belge okuma için bir yapay zekâ sağlayıcısı tanımlı değil; hazır sorular ve onlara benzeyen sorular yanıtlanır.')}
               </Typography>
+            )}
+            {fileScope && !limits && (o.fileQuestion?.message || !globalThis.crypto?.subtle) && (
+              <Typography variant="body2" color="text.secondary">
+                {o.fileQuestion?.message || translate('Belge soruları için güvenli bağlantı gerekiyor.')}
+              </Typography>
+            )}
+            {(limits || resume) && !invoiceFile && !attachment && !editing && (
+              <Button startIcon={<DocumentIcon />} onClick={() => setDocumentOpen(true)}
+                disabled={!allowQuestion} sx={{ minHeight: 44, alignSelf: 'flex-start' }}>
+                {resume || !limits ? translate('Sonucu tekrar kontrol et') : questionLabel(limits)}
+              </Button>
             )}
             {canInvoice && !invoiceFile && !attachment && (
               <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
@@ -807,12 +884,12 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
                 </ToggleButtonGroup>
               </Stack>
             )}
-            {o.models.length > 0 && !composingInvoice && (
+            {!o.ownKey && o.models.length > 0 && !composingInvoice && (
               <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
                 <Typography variant="caption" color="text.secondary">
                   {translate('Model')}
                 </Typography>
-                <Select size="small" value={model} onChange={(e) => setModel(e.target.value)} inputProps={{ 'aria-label': translate('Model') }} sx={{ minWidth: 160, maxWidth: '100%' }}>
+                <Select size="small" value={o.models.some(m => m.key === model) ? model : 'auto'} onChange={(e) => setModel(e.target.value)} inputProps={{ 'aria-label': translate('Model') }} sx={{ minWidth: 160, maxWidth: '100%' }}>
                   <MenuItem value="auto">{translate('Otomatik')}</MenuItem>
                   {modelsByProvider(o.models).flatMap((g) => [
                     <ListSubheader key={`h-${g.provider}`}>{g.label}</ListSubheader>,
@@ -828,11 +905,60 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
             )}
             <div ref={endRef} />
           </Stack>
+          {fileScope && keepQuestion && documentOpen && (
+            <DocumentQuestion key={JSON.stringify([fileScope, conversationId, limits, model])}
+              storageKey={fileScope} model={o.models.some(m => m.key === model) ? model : 'auto'}
+              limits={limits} conversationId={conversationId} initialText={text}
+              onClose={() => setDocumentOpen(false)}
+              onAnswer={(id, resumed) => {
+                setDocumentOpen(false);
+                // Önceki bir işlemin sonucu, yeni taslağın sohbetini değiştirmesin.
+                if (resumed && id !== conversationId && text.trim()) {
+                  setOtherAnswer(true);
+                  return;
+                }
+                setOtherAnswer(false);
+                setConversationId(id);
+                setPending([]);
+                if (!resumed) setText('');
+                setAttachError(null);
+                ask.reset();
+              }} />
+          )}
+          {limits && <Menu anchorEl={attachAnchor} open={!!attachAnchor} onClose={() => setAttachAnchor(null)}>
+            <MenuItem disabled={!allowQuestion} onClick={() => { setAttachAnchor(null); setDocumentOpen(true); }}>
+              {resume ? translate('Sonucu tekrar kontrol et') : questionLabel(limits)}
+            </MenuItem>
+            <MenuItem disabled={disabled} onClick={() => { setAttachAnchor(null); fileRef.current?.click(); }}>
+              {translate('Metin dosyası ekle')}
+            </MenuItem>
+            {canInvoice && <MenuItem disabled={disabled} onClick={() => { setAttachAnchor(null); invoiceRef.current?.click(); }}>
+              {translate("Fatura fotoğrafı ya da PDF'inden taslak")}
+            </MenuItem>}
+          </Menu>}
+          {otherAnswer && <Alert severity="success" onClose={() => setOtherAnswer(false)}>
+            {translate('Belge yanıtı hazır. Taslağınız burada kaldı. Yanıtı konuşma geçmişinden açabilirsiniz.')}
+          </Alert>}
           <Box component="form" onSubmit={submit} sx={{ flexShrink: 0 }}>
+            {o.features.assistant && !supportView && !composingInvoice && !editing && !duplicateWithoutFile && (!!text.trim() || !!attachment) &&
+              (inputTool || canFree || (attachment && canDoc)) && (
+              <Typography variant="caption" display="block" sx={{ mb: 1 }} color="text.secondary">
+                {inputTool ? translate('Hazır sorular kredi harcamaz.') : usageHint}
+              </Typography>
+            )}
+            {needsFile && !supportView && !conversation.error && (
+              <Typography variant="caption" display="block" role="status" sx={{ mb: 1 }}
+                color={duplicateWithoutFile ? 'warning.main' : 'text.secondary'}>
+                {canReattach ? translate('Bu soruyu tekrar sormak için belgeyi yeniden ekleyin.')
+                  : translate('Bu belgeli soru mevcut izinlerle tekrarlanamıyor. Başka bir soru yazabilirsiniz.')}
+              </Typography>
+            )}
             {editing && text && !composingInvoice && (
               <Stack direction="row" alignItems="center" sx={{ mb: 1, gap: 1 }}>
                 <Typography variant="caption" role="status" color="text.secondary" sx={{ flex: 1 }}>
-                  {repeatTool ? translate('Hazır sorular kredi harcamaz.') : translate('Önceki yanıt korunur. Tekrar göndermek kredi harcayabilir.')}
+                  {inputTool ? translate('Hazır sorular kredi harcamaz.') : !canFree && !attachment
+                    ? translate('Soru ücretsiz eşleştirme için kontrol edilir.')
+                    : ownBilling ?? translate('Önceki yanıt korunur. Tekrar göndermek kredi harcayabilir.')}
                 </Typography>
                 <Button sx={{ minHeight: 44 }} disabled={busy} onClick={() => { setEditingId(null); setText(''); }}>
                   {translate('Vazgeç')}
@@ -862,9 +988,9 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
                 input: {
                   endAdornment: (
                     <InputAdornment position="end">
-                      <Tooltip title={canDoc ? (canInvoice ? translate('Belge ekle (.txt, .csv, .md, .json; fatura fotoğrafı ya da PDF)') : translate('Belge ekle (.txt, .csv, .md, .json)')) : canInvoice ? translate('Fatura fotoğrafı ya da PDF\'inden taslak') : translate('Belge okuma için sağlayıcı gerekir')}>
+                      <Tooltip title={limits ? translate('Belge ekle') : canDoc ? (canInvoice ? translate('Belge ekle (.txt, .csv, .md, .json; fatura fotoğrafı ya da PDF)') : translate('Belge ekle (.txt, .csv, .md, .json)')) : canInvoice ? translate('Fatura fotoğrafı ya da PDF\'inden taslak') : translate('Belge okuma için sağlayıcı gerekir')}>
                         <span>
-                          <IconButton aria-label={translate('Belge ekle')} onClick={() => fileRef.current?.click()} disabled={disabled || composingInvoice || !!editing || (!canDoc && !canInvoice) || !!attachment}>
+                          <IconButton aria-label={translate('Belge ekle')} onClick={e => limits ? setAttachAnchor(e.currentTarget) : fileRef.current?.click()} disabled={disabled || composingInvoice || !!editing || (!canDoc && !canInvoice) || !!attachment}>
                             <AttachFileIcon fontSize="small" />
                           </IconButton>
                         </span>
@@ -878,7 +1004,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
                           </span>
                         </Tooltip>
                       )}
-                      <IconButton type="submit" aria-label={translate('Gönder')} disabled={!text.trim() || disabled || composingInvoice || (!!attachment && !canDoc)}>
+                      <IconButton type="submit" aria-label={translate('Gönder')} disabled={!text.trim() || disabled || composingInvoice || cannotSubmit}>
                         <SendIcon fontSize="small" />
                       </IconButton>
                     </InputAdornment>
@@ -890,7 +1016,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
               ref={fileRef}
               type="file"
               hidden
-              accept={[canDoc && '.txt,.csv,.md,.json,text/plain,text/csv,application/json', canInvoice && INVOICE_FILE_ACCEPT].filter(Boolean).join(',')}
+              accept={[canDoc && '.txt,.csv,.md,.json,text/plain,text/csv,application/json', !limits && canInvoice && INVOICE_FILE_ACCEPT].filter(Boolean).join(',')}
               onChange={onFile}
               data-testid="ai-file"
             />
