@@ -6,10 +6,12 @@ import { clearPrint, startPrint, type ReportJob } from './pendingReportPrint';
 import { newOpId, type PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
 import { CategoryPicker } from './ReportLists';
+import type { Choice } from './types';
 import type { ProductList, ReportQuery, ReportSection, Selection } from './ReportLists.types';
 
 export type PendingPrint = { job: ReportJob; message?: string };
 export type Printing = {
+  people: Choice[]; terminals: Choice[];
   api: PosApi; query: ReportQuery; dirty: boolean; denied(e: unknown): void;
   pending?: PendingPrint; remember(value: PendingPrint | undefined): void; printKey?: string;
 };
@@ -30,7 +32,7 @@ type Status = {
 };
 const ended = (s: Status) => ['PRINTED', 'FAILED', 'CANCELLED'].includes(s.status);
 
-export function ReportPrint({ api, query, dirty, denied, active, products, couriers, selection, change, search, pending, remember, printKey }: Props) {
+export function ReportPrint({ api, query, people, terminals, dirty, denied, active, products, couriers, selection, change, search, pending, remember, printKey }: Props) {
   const { language, t } = useLanguage();
   const [open, setOpen] = useState(false);
   const [sections, setSections] = useState<ReportSection[]>([]);
@@ -38,6 +40,7 @@ export function ReportPrint({ api, query, dirty, denied, active, products, couri
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const retry = pending?.job;
+  const nameOf = (rows: Choice[], id: string) => rows.find(row => row.id === id)?.name || t('Bilinmiyor', 'Unknown');
   const [result, setResult] = useState<Status>();
   const onDenied = useRef(denied);
   onDenied.current = denied;
@@ -143,6 +146,10 @@ export function ReportPrint({ api, query, dirty, denied, active, products, couri
             {[retry.scope === 'shift' ? t('Vardiyam', 'My shift') : t('Şube', 'Branch'),
               retry.from?.replace('T', ' '), retry.to?.replace('T', ' '), ...retry.categories].filter(Boolean).join(' · ')}
           </Typography>}
+          {retry && (retry.memberId || retry.terminalId) && <Stack spacing={0.5} sx={{ overflowWrap: 'anywhere' }}>
+            {retry.memberId && <Typography variant="body2">{t('Personel', 'Staff')} · <bdi>{nameOf(people, retry.memberId)}</bdi></Typography>}
+            {retry.terminalId && <Typography variant="body2">{t('Terminal', 'Terminal')} · <bdi>{nameOf(terminals, retry.terminalId)}</bdi></Typography>}
+          </Stack>}
           {dirty && !retry && <Alert severity="info" role="status">{t('Fiş, ekrandaki son sonuca göre basılır.', 'The receipt uses the last displayed results.')}</Alert>}
           <Typography variant="body2">{t('Tutarlar yazdırma anında yeniden hesaplanır.', 'Amounts are recalculated at print time.')}</Typography>
           <Box component="fieldset" disabled={busy || !!retry} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>

@@ -5,7 +5,7 @@ import { CourierSales, ProductSales } from './ReportLists';
 import { ReportPrint, type Printing } from './ReportPrint';
 import type { ReportSection, Selection, Translate } from './ReportLists.types';
 import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TableSortLabel, TextField, Typography } from '@mui/material';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { fmtMoney } from '../../../lib/format';
 import { useLanguage } from '../terminalLanguage';
 import { Count, Entry, FiscalZ, localInput, OpenTicket, Stats } from './types';
@@ -38,7 +38,7 @@ export function OpenList({ rows, currency, t = tr => tr }: { rows: OpenTicket[];
   return <Stack spacing={1}>
     {!rows.length && <Typography>{t('Açık adisyon yok.', 'No open checks.')}</Typography>}
     {rows.map(r => <Alert key={r.id} severity={r.stale ? 'warning' : 'info'}>
-      {r.name} · {fmtMoney(r.total, currency)} · {t('Kalan', 'Remaining')} {fmtMoney(r.unpaid, currency)} {r.stale && '· ' + t('Uzun süredir açık', 'Open for a long time')}
+      {r.name} · {fmtMoney(r.total, currency)} · {t('Kalan', 'Balance due')} {fmtMoney(r.unpaid, currency)} {r.stale && '· ' + t('Uzun süredir açık', 'Open for a long time')}
     </Alert>)}
   </Stack>;
 }
@@ -170,7 +170,17 @@ export function Report({ data, panel = false, printing, view }: {
   // Hesap ve gruplama özgün anahtarı kullanır. Yalnız görünen adı çevir.
   const label = (name: string) => Object.hasOwn(reportLabels, name) ? t(name, reportLabels[name]) : name;
   const localView = useReportView();
-  const { section, setSection, selection, setSelection, search, setSearch } = view ?? localView;
+  const { section, setSection, selection: previous, setSelection, search, setSearch } = view ?? localView;
+  // Aynı seçimi hem listeye hem yeni baskıya ver. Geçersiz filtre sonradan canlanmasın.
+  const selection = useMemo(() => {
+    if (!previous.categories.length || !data.products) return previous;
+    const names = new Set(data.products.categories.map(c => c.name));
+    const categories = previous.categories.filter(name => names.has(name));
+    return categories.length === previous.categories.length ? previous : { ...previous, categories };
+  }, [previous, data.products]);
+  useEffect(() => {
+    if (selection !== previous) setSelection(current => current === previous ? selection : current);
+  }, [selection, previous, setSelection]);
   const courierView = !!data.couriers?.rows.length;
   const active = (section === 'PRODUCTS' && !data.products) || (section === 'COURIERS' && !courierView) ? 'SUMMARY' : section;
   const currency = salesCurrency(data);
@@ -236,7 +246,7 @@ export function Report({ data, panel = false, printing, view }: {
     </Box>
     {!!data.open?.length && <Alert severity={data.open.some(o => o.stale) ? 'warning' : 'info'}
       action={<Button color="inherit" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? t('Gizle', 'Hide') : t('Göster', 'Show')}</Button>}>
-      {data.open.length} {t('açık adisyon', 'open checks')} · {t('Kalan', 'Remaining')} {fmtMoney(data.open.reduce((sum,o) => sum + o.unpaid, 0), openCurrency)}
+      {data.open.length} {t('açık adisyon', 'open checks')} · {t('Kalan', 'Balance due')} {fmtMoney(data.open.reduce((sum,o) => sum + o.unpaid, 0), openCurrency)}
     </Alert>}
     {open && <OpenList rows={data.open} currency={openCurrency} t={t}/>}
     <Typography>{t('Ortalama adisyon', 'Average check')} · {money(data.average)} · {t('Tartılı ürün', 'Weighed items')} {data.kg ?? 0} kg</Typography>

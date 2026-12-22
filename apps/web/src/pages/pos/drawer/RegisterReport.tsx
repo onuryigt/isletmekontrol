@@ -127,7 +127,7 @@ export function RegisterReport({ api, state, memberId, lock }: Props) {
       {dirty && <Typography color="text.secondary" variant="body2" role="status">
         {t('Fiş, ekrandaki son sonuca göre basılır.', 'The receipt uses the last displayed results.')}
       </Typography>}
-      <Report data={data} view={view} printing={{ api, query: request.query, dirty, denied, pending, remember, printKey }}/>
+      <Report data={data} view={view} printing={{ api, query: request.query, dirty, denied, pending, remember, printKey, people: state.people, terminals: state.terminals }}/>
     </>}
   </Stack>;
 }
