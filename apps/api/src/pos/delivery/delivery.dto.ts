@@ -1,11 +1,13 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { ApprovalPinDto, UnitSelectionDto } from '../pos.dto';
 import { FormAnswerDto } from '../qr/feedback-forms.dto';
 
 export const PLATFORMS = ['GETIR', 'YEMEKSEPETI', 'DELIVERY_HERO', 'TRENDYOL', 'MIGROS', 'FUUDY', 'MOBILE'];
 export const CARRIERS = ['HESAP_KURYE', 'MAXIJETT'];
 export const PROVIDERS = [...PLATFORMS, ...CARRIERS];
+export const KIOSK_TYPES = ['DINE_IN', 'TAKEAWAY'] as const;
+export type KioskType = (typeof KIOSK_TYPES)[number];
 export const CHANNELS = ['DINE_IN', 'DELIVERY', 'TAKEAWAY', 'QR_ORDER', ...PLATFORMS];
 export const PAYMENTS = ['ONLINE', 'CASH', 'CARD'];
 
@@ -127,6 +129,8 @@ export class MenuDto {
   @Matches(/^#[a-fA-F0-9]{6}$/) color!: string;
   @IsIn(['LIGHT', 'DARK', 'OLIVE', 'SEA', 'SPICE']) theme!: string;
   @IsOptional() @IsBoolean() kiosk?: boolean;
+  /** Kioskun sunduğu türler. Boşsa bugünkü gibi yalnız paket. */
+  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayUnique() @IsIn(KIOSK_TYPES, { each: true }) kioskOrderTypes?: KioskType[];
   @IsOptional() @IsBoolean() direct?: boolean;
   /** qr2: siparişte misafir adı zorunlu. */
   @IsOptional() @IsBoolean() requireName?: boolean;
@@ -151,11 +155,16 @@ export class GuestDto {
 export class VisitDto extends GuestDto {
   @IsOptional() @IsUUID() itemId?: string;
 }
+export class KioskQueryDto {
+  @IsOptional() @IsIn(KIOSK_TYPES) orderType?: KioskType;
+}
 export class RequestDto extends GuestDto {
   @IsUUID() requestId!: string;
   @IsOptional() @IsObject() @ValidateNested() @Type(() => CartLineDto) line?: CartLineDto;
   @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(40) @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => CartLineDto) lines?: CartLineDto[];
   @IsString() @MaxLength(64) ticketToken!: string;
+  /** Yalnız kiosk: burada ye ya da paket. Masadaki QR siparişinde yok sayılır (masa her zaman salondur). */
+  @IsOptional() @IsIn(KIOSK_TYPES) orderType?: KioskType;
   /** qr2: misafirin adı (yalnız ad; telefon alınmaz). */
   @IsOptional() @IsString() @MaxLength(40) guestName?: string;
 }

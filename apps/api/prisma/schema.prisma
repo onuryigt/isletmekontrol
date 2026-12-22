@@ -9947,6 +9947,8 @@ model PosQrRequest {
   /// Misafirin siparişte yazdığı ad (yalnız ad; telefon alınmaz).
   guestName String? @map("guest_name")
   kiosk Boolean @default(false)
+  /// Kioskta müşterinin seçtiği sipariş türü; masadaki QR isteğinde boş.
+  orderType String? @map("order_type")
   lineIds String[] @default([]) @map("line_ids") @db.Uuid
   requestId   String    @map("request_id") @db.Uuid
   lineId      String?   @map("line_id") @db.Uuid

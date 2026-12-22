@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Header, Headers, HttpCode, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Header, Headers, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { RateLimit } from '../../common/rate-limit';
 import { Public } from '../../common/decorators';
 import { PosAuthService } from '../pos-auth.service';
-import { FeedbackDto, TrackDto, CallDto, RequestDto, VisitDto } from '../delivery/delivery.dto';
+import { FeedbackDto, TrackDto, CallDto, KioskQueryDto, RequestDto, VisitDto } from '../delivery/delivery.dto';
 import { QrService } from './qr.service';
 
 @Controller('pos/qr')
@@ -11,8 +11,8 @@ import { QrService } from './qr.service';
 export class QrController {
   constructor(private qr: QrService, private auth: PosAuthService) { }
   @Get('kiosk')
-  async kiosk(@Headers('authorization') auth: string) {
-    return this.qr.menu('', await this.auth.terminal(auth, { write: true }));
+  async kiosk(@Headers('authorization') auth: string, @Query() q: KioskQueryDto) {
+    return this.qr.menu('', await this.auth.terminal(auth, { write: true }), undefined, q.orderType);
   }
   @Post('kiosk/order')
   async kioskOrder(@Headers('authorization') auth: string, @Body() dto: RequestDto) {

@@ -909,6 +909,8 @@ const sozluk: Record<string, string> = {
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "Das Synchronisationsprotokoll darf maximal {SYNC_DETAIL_MAX} Einträge enthalten.",
   "\"{name}\" sadakat ödülü olarak verilmiyor. Ödül verilebilen bir ürün seçin.": "\"{name}\" wird nicht als Treueprämie ausgegeben. Wählen Sie ein Produkt, das als Prämie möglich ist.",
   "Puan yalnız seçilen ürünlerde kullanılır; bu adisyonda en çok {tutar}.": "Punkte gelten nur für die ausgewählten Produkte; auf dieser Rechnung höchstens {tutar}.",
+  "Bu sipariş türü şu an sunulmuyor. Menüyü yenileyin.": "Diese Bestellart wird gerade nicht angeboten. Aktualisieren Sie die Speisekarte.",
+  "Bu istek başka bir sipariş türü için kullanıldı.": "Diese Anfrage wurde für eine andere Bestellart verwendet.",
 };
 
 export default sozluk;

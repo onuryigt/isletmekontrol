@@ -5,7 +5,7 @@ import type { Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
 import { effectivePrice } from '../catalog.service';
 import { applyChannel } from '../delivery/channels';
-import type { CartLineDto, MenuDto, RequestDto } from '../delivery/delivery.dto';
+import type { CartLineDto, KioskType, MenuDto, RequestDto } from '../delivery/delivery.dto';
 import { lineTotal, toMilli } from '../money';
 import { loadMenuDefs } from '../option-defs';
 import type { StaffCtx, TerminalCtx } from '../pos-auth.service';
@@ -24,6 +24,17 @@ export function cartOf(input: RequestDto) {
   if (input.lines?.length && !input.line) return input.lines;
   if (input.line && !input.lines) return [input.line];
   throw new BadRequestException('Tek bir sepet gönderin.');
+}
+/** Kioskun sunduğu türler; ayar yapılmadıysa bugünkü gibi yalnız paket. */
+export function kioskTypes(qr: MenuDto): KioskType[] {
+  return qr.kioskOrderTypes?.length ? qr.kioskOrderTypes : ['TAKEAWAY'];
+}
+/** Müşterinin seçimi. Seçim göndermeyen eski sayfa paket sayılır; işletme tek tür sunuyorsa o tür geçerlidir. */
+export function kioskType(qr: MenuDto, asked?: KioskType): KioskType {
+  const offered = kioskTypes(qr);
+  if (!asked) return offered.includes('TAKEAWAY') ? 'TAKEAWAY' : offered[0];
+  if (!offered.includes(asked)) throw new BadRequestException({ statusCode: 400, code: 'POS_KIOSK_TYPE_CLOSED', message: 'Bu sipariş türü şu an sunulmuyor. Menüyü yenileyin.' });
+  return asked;
 }
 export function storedCart(selection: unknown): CartLineDto[] {
   return (Array.isArray(selection) ? selection : [selection]) as CartLineDto[];
@@ -92,7 +103,7 @@ export function checkMinimum(total: number, minimum: number) {
 }
 
 /** Ekrana yalnız yeni kalemlerin payı çıkar. Masadaki diğer kişilerin hesabını göstermeyiz. */
-export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<typeof validateCart>>, ticket?: PosTicket) {
+export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<typeof validateCart>>, ticket?: PosTicket, orderType = 'TAKEAWAY') {
   const { accountId, branchId, businessId, timezone } = ctx;
   const selectedIds = ticket?.selectedPromoIds ?? [];
   const { promos, usage } = await ticketPromotions(tx, businessId, selectedIds);
@@ -101,13 +112,13 @@ export async function quote(tx: Tx, ctx: TerminalCtx, cart: Awaited<ReturnType<t
     where: { accountId, ticketId: ticket.id }, select: { status: true },
   }) }).length > 0;
   const promo = applyPromotions(frozen ? [] : promos, [...existing, ...cart], {
-    now: new Date(), timezone, orderType: ticket?.orderType ?? 'TAKEAWAY', branchId, hasCustomer: !!ticket?.customerRef, selectedIds, usage,
+    now: new Date(), timezone, orderType: ticket?.orderType ?? orderType, branchId, hasCustomer: !!ticket?.customerRef, selectedIds, usage,
   });
   const rows = ticket ? await tx.posTicketLine.findMany({ where: { accountId, ticketId: ticket.id, removedAt: null } }) : [];
   const pricing = priceTicket([
     ...rows.map(r => ({ ...r, quantity: Number(r.quantity), promoAmount: frozen ? r.promoDiscount : promo.lines.get(r.id)?.amount })),
     ...cart.map(c => ({ id: c.id, parentLineId: null, unitPrice: c.gross, quantity: 1, taxRateBp: 0, promoAmount: promo.lines.get(c.id)?.amount })),
-  ], { ...(ticket ?? autoServiceCharge(await opsPolicy(tx, businessId), 'TAKEAWAY')), promoAmount: frozen ? ticket.promoDiscount : promo.ticket.amount });
+  ], { ...(ticket ?? autoServiceCharge(await opsPolicy(tx, businessId), orderType)), promoAmount: frozen ? ticket.promoDiscount : promo.ticket.amount });
   const lines = cart.map(c => pricing.tops.get(c.id)!);
   const sum = (key: 'gross' | 'promo' | 'net') => lines.reduce((n, l) => n + l[key], 0);
   const service = ticket ? 0 : pricing.serviceCharge;

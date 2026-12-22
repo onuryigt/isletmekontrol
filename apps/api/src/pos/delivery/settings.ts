@@ -150,7 +150,8 @@ export async function change(tx: Tx, s: BranchScope, dto: BranchDto | PriceDto |
           throw new BadRequestException('Hesabınıza ait bir görsel seçin.');
         }
       }
-      cfg.qr = dto;
+      // Alanı bilmeyen eski ayar ekranı kaydedince kioskun türleri sessizce pakete dönmesin.
+      cfg.qr = { ...dto, kioskOrderTypes: dto.kioskOrderTypes ?? cfg.qr.kioskOrderTypes };
     }
   }
   return saveSettings(tx, s, cfg);

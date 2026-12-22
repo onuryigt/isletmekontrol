@@ -900,6 +900,8 @@ const sozluk: Record<string, string> = {
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "The sync log can contain up to {SYNC_DETAIL_MAX} entries.",
   "\"{name}\" sadakat ödülü olarak verilmiyor. Ödül verilebilen bir ürün seçin.": "\"{name}\" is not given as a loyalty reward. Select a product that can be a reward.",
   "Puan yalnız seçilen ürünlerde kullanılır; bu adisyonda en çok {tutar}.": "Points can only be used on the selected products; at most {tutar} on this bill.",
+  "Bu sipariş türü şu an sunulmuyor. Menüyü yenileyin.": "This order type is not offered right now. Refresh the menu.",
+  "Bu istek başka bir sipariş türü için kullanıldı.": "This request was used for another order type.",
 };
 
 export default sozluk;

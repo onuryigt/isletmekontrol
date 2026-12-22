@@ -9,7 +9,7 @@ import { runKitchenHook } from '../kitchen/kitchen-hook';
 import { mobileTipOptions } from './mobile-tips';
 import { terminalSettings } from '../profiles.service';
 import { ticketPromotions } from '../promo-ops';
-import { cartOf, checkMinimum, guestActor, quote, storedCart, unavailable, validateCart } from './cart';
+import { cartOf, checkMinimum, guestActor, kioskType, kioskTypes, quote, storedCart, unavailable, validateCart } from './cart';
 import { BadRequestException, ConflictException, HttpException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { effectiveAccountState } from '../../billing/account-state';
 import { PrismaService, Tx } from '../../db/prisma.service';
@@ -19,7 +19,7 @@ import { i18nOf, imageUrlOf } from '../catalog-extras';
 import { categoryClosedText, categoryNames, categoryNameTranslations, hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories } from './visibility';
 import { effectivePrice } from '../catalog.service';
 import { applyChannel } from '../delivery/channels';
-import { CallDto, CartLineDto, FeedbackDto, TrackDto, GuestDto, RequestDto, VisitDto } from '../delivery/delivery.dto';
+import { CallDto, CartLineDto, FeedbackDto, TrackDto, GuestDto, KioskType, RequestDto, VisitDto } from '../delivery/delivery.dto';
 import { DeliveryDrivers, Scope } from '../delivery/drivers';
 import { json, settings } from '../delivery/settings';
 import { loadMenuDefs } from '../option-defs';
@@ -109,12 +109,14 @@ export class QrService {
     return { ...await this.menu(token, undefined, target.viewId), token, slug };
   }
 
-  menu(token: string, term?: TerminalCtx, forcedView?: string | null) {
+  menu(token: string, term?: TerminalCtx, forcedView?: string | null, asked?: KioskType) {
     if (!term && token?.startsWith('business:')) return this.businessMenu(token);
     const s = scopeOf(token, term);
     return this.db.run(s, async tx => {
       const { qr, branch, timezone, table, open, minimum: threshold, modules } = await this.context(tx, s, term);
       const minimum = qr.showRequestPrice ? threshold : undefined;
+      // Türe bağlı kampanya menü fiyatını değiştirir: kiosk seçimden sonra menüyü o türle ister.
+      const orderType = term ? kioskType(qr, asked) : 'DINE_IN';
       const { businessId } = branch;
       const rows = await tx.posMenuItem.findMany({
         where: { businessId, active: true, archivedAt: null, openPrice: false },
@@ -162,7 +164,7 @@ export class QrService {
         if (def.kind !== 'SET' && pausedGroupBlocker(def.groups)) return [];
         const gross = def.price;
         const promo = applyPromotions(promos, [{ id: row.id, menuItemId: row.id, categoryId: row.menuCategoryId, quantity: 1, unitGross: gross, gross, at: now, excluded: false }],
-          { branchId: s.branchId, hasCustomer: false, now, timezone, usage, orderType: term ? 'TAKEAWAY' : 'DINE_IN' });
+          { branchId: s.branchId, hasCustomer: false, now, timezone, usage, orderType });
         const discount = (promo.lines.get(row.id)?.amount ?? 0) + promo.ticket.amount;
         // M31: şube QR ayarındaki ürün bilgisi doluysa o, boşsa katalogdaki açıklama, alerjen ve kalori.
         const ownText = meta?.description?.trim();
@@ -196,7 +198,7 @@ export class QrService {
           }))
         }];
       }).sort((a, b) => a.rank - b.rank);
-      const { products, slides, kiosk, ...style } = qr;
+      const { products, slides, kiosk, kioskOrderTypes, ...style } = qr;
       // u-sadakat-qr 53: sahip açtıysa şubenin kayıtlı Wi-Fi ağları karekoduyla.
       const wifi = qr.wifiQr ? await guestWifi((await tx.posBranchInfo.findUnique({ where: { branchId: s.branchId }, select: { wifi: true } }))?.wifi) : [];
       const loyalty = program && scope ? { loyalty: { type: program.type, name: program.name, mode: scope.mode } } : {};
@@ -204,7 +206,7 @@ export class QrService {
         const session = randomUUID();
         // k-cihaz: panelden yönetilen kiosk slaytları (görsel, video, canlı fiyatlı ürün kartı; tükenen ürünün kartı düşer).
         const kioskSlides = (await activeSlides(tx, businessId, s.branchId, now, 'KIOSK')).map(({ id, kind, title, url, mime, durationSec, product }) => ({ id, kind, title, url, mime, durationSec, product }));
-        return { name: branch.name, ...loyalty, minimum, open, session, ticketToken: ticketToken(kioskKey(term, session)), currency: term.currency,
+        return { name: branch.name, ...loyalty, minimum, open, orderTypes: kioskTypes(qr), session, ticketToken: ticketToken(kioskKey(term, session)), currency: term.currency,
           style: { ...style, kiosk: true, slides, gps: false, orders: true, direct: true, calls: false }, kioskSlides, items, wifiNetworks: wifi };
       }
       return { name: branch.name, ...loyalty, minimum, table: table?.name, ticketToken: ticket ? ticketToken(ticket.id) : null, open, currency: branch.business.currency, style, items, wifiNetworks: wifi };
@@ -300,15 +302,18 @@ export class QrService {
         if (prev) {
           if (prev.requestId !== dto.requestId) throw new ConflictException('Yeni sipariş için oturumu yenileyin.');
           if (!isDeepStrictEqual(storedCart(prev.selection), json(lines))) throw new ConflictException('Bu istek başka bir sepet için kullanıldı.');
+          if (term && dto.orderType && prev.orderType && prev.orderType !== dto.orderType) throw new ConflictException('Bu istek başka bir sipariş türü için kullanıldı.');
           return { id: prev.id, status: prev.status, number: prev.ticket.callNumber || String(prev.ticket.number) };
         }
       }
+      // Tekrar gelen isteğin yanıtından sonra: tür bu arada kapandıysa da alınmış sipariş yeniden verdirilmez.
+      const orderType = term ? kioskType(qr, dto.orderType) : 'DINE_IN';
       await checkOrderRules(tx, { businessId: branch.businessId, timezone }, qr, lines, term ? null : await tableView(tx, s, table, new Date(), timezone));
       const cart = await validateCart(tx, ctx, qr, lines, term ? 'KIOSK' : 'QR');
       if (!validTicketToken(term ? kioskKey(term, dto.session) : ticket!.id, dto.ticketToken)) {
         throw new ForbiddenException('Oturum değişti. Menüyü yenileyin.');
       }
-      const price = minimum || (preview && qr.showRequestPrice) ? await quote(tx, ctx, cart, ticket ?? undefined) : null;
+      const price = minimum || (preview && qr.showRequestPrice) ? await quote(tx, ctx, cart, ticket ?? undefined, orderType) : null;
       if (price) checkMinimum(price.total, minimum);
       if (preview) {
         if (!qr.showRequestPrice || !price) return { total: null };
@@ -324,9 +329,9 @@ export class QrService {
       }
       // Personel kilidi veya mali kilit yanıtındaki adisyon bilgisi halka açık uca taşınmaz.
       try {
-        const order = await this.write(tx, ctx, lines, ticket?.id);
+        const order = await this.write(tx, ctx, lines, orderType, ticket?.id);
         const request = await tx.posQrRequest.create({ data: {
-          ...data, kiosk: !!term, ticketId: order.id, status: 'APPROVED', decidedAt: new Date(), lineId: order.lineIds[0], lineIds: order.lineIds,
+          ...data, kiosk: !!term, orderType: term ? orderType : null, ticketId: order.id, status: 'APPROVED', decidedAt: new Date(), lineId: order.lineIds[0], lineIds: order.lineIds,
         } });
         return { id: request.id, status: request.status, number: ticket?.callNumber || String(order.number) };
       } catch (e) {
@@ -336,8 +341,8 @@ export class QrService {
     }, { timeoutMs: 30000 });
   }
 
-  private async write(tx: Tx, ctx: StaffCtx, lines: CartLineDto[], ticketId?: string) {
-    const order = await this.tickets.orderLines(tx, ctx, ticketId ? 'DINE_IN' : 'TAKEAWAY', 'QR_ORDER', lines, null, ticketId);
+  private async write(tx: Tx, ctx: StaffCtx, lines: CartLineDto[], orderType: string, ticketId?: string) {
+    const order = await this.tickets.orderLines(tx, ctx, orderType, 'QR_ORDER', lines, null, ticketId);
     if (!ticketId) await tx.posTicketLine.updateMany({
       where: { accountId: ctx.accountId, ticketId: order.id, sentAt: null }, data: { sentAt: new Date() },
     });
@@ -366,7 +371,7 @@ export class QrService {
         if (!current) throw closed();
         checkMinimum((await quote(tx, ctx, cart, current)).total, branch.minimum);
       }
-      const ticket = await this.write(tx, ctx, lines, row.ticketId);
+      const ticket = await this.write(tx, ctx, lines, 'DINE_IN', row.ticketId);
       await tx.posQrRequest.update({ where, data: { lineId: ticket.lineIds[0], lineIds: ticket.lineIds } });
       await this.drivers.kitchen.send({ accountId, branchId, id, ticketId: row.ticketId, lineIds: ticket.lineIds, print: false });
     }
