@@ -125,6 +125,11 @@ describe('İndirme merkezi', () => {
     const qr = await tenant(user).get(`/downloads/${rel.id}/qr`).expect(200);
     expect(qr.body.url).toContain('/panel/indirme?urun=' + rel.productKey);
     expect(qr.body.svg).toContain('<svg');
+    // QR'ı açan telefon, paneli açan kişiyle aynı adreste oturum bulmalı; benzer ad bağlantıya giremez.
+    const qrAt = async (host: string) => (await tenant(user).get(`/downloads/${rel.id}/qr`).set('Host', host).expect(200)).body.url as string;
+    expect(await qrAt('app.roofpos.com')).toBe(`https://app.roofpos.com/panel/indirme?urun=${rel.productKey}`);
+    expect(await qrAt('app.roofpos.com.example.com')).toBe(qr.body.url);
+    expect(new URL(qr.body.url).host).not.toBe('app.roofpos.com');
     const link = await tenant(user).post(`/downloads/${rel.id}/link`).expect(200);
     expect(link.body.url).toMatch(/^\/downloads\/file\//);
     const file = await request(server()).get(link.body.url).buffer(true).parse(binary).expect(200);

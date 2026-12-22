@@ -6,6 +6,13 @@ Bu ek, üretim uygulamasının 8110 numaralı yerel HTTP girişini kullanır. Ç
 
 `docker-compose.yml` ya da `Caddyfile` değiştiğinde test sitesinin otomatik güncelleyicisi bilerek durur ("Dağıtım dosyası değişti. Elle inceleyin"). Bu dosyalar sunucuda elle güncellenene kadar test sitesi yeni sürüm almaz.
 
+Dosyaları güncelledikten sonra iki adım daha gerekir; yoksa güncelleyici "Çalışan ayarlar farklı: web" ya da "Başarısız sürüm tekrar denenmedi" diyerek durmayı sürdürür. Önce zamanlayıcıyı durdurun:
+
+- Yeni ayarların çalışan web konteynerine geçmesi için web'i **şu an çalışan** `IMAGE_TAG` ve sitenin bütün compose dosyalarıyla yeniden oluşturun: `up -d --no-build --no-deps web`. Yeni sürümün etiketini vermeyin. Sağlık adresini kontrol edin.
+- Günlükteki hata yalnız "Dağıtım dosyası değişti" ise `pos-ci/failed` kaydını kaldırın. Başka bir hata varsa önce onu çözün.
+
+Ardından `update.py check` çalıştırın. `SUNUCU_OK` yazarsa zamanlayıcıyı yeniden açın.
+
 1. API ve web sürümlerini birlikte test edin. Veritabanı geçişini ve uygulama izinlerini standart yayın süreciyle uygulayın. Yeni tek satırlık sahip tablosu başlangıçta boştur. Bu durumda eski yönetim adresi çalışır, yeni HQ ve Team erişimi kapalıdır.
 2. DNS bölgesini yedekleyin. Aşağıdaki 11 adı üretim HTTPS sunucusuna bağlayın. Mevcut MX, TXT, kök, www ve özel kayıtları koruyun. Kök ve www aşağıdaki ayrı adımda taşınır. Çakışan adresleri elle inceleyin. Her iki kurumsal alan adının posta alımını doğrulayın.
 3. Önce 443 portunun hangi hizmet tarafından dinlendiğini doğrulayın. Dış vekil Caddy ise bu dizindeki Caddyfile dosyasını mevcut ana yapılandırmaya import edin. İkinci dinleyici başlatmayın. Başka bir vekil varsa aynı kuralları ona uyarlayın. Durum sayfasını /srv/roofpos-status/index.html yoluna koyun. Asıl Host başlığının API’ye kadar korunduğunu, bilinmeyen hostların reddedildiğini ve TLS sertifikalarını doğrulayın. İstemciden gelen yönlendirme başlıkları ile portal seçilmez.

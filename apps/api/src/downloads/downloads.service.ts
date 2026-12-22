@@ -9,7 +9,7 @@ import type { Readable } from 'node:stream';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
-import { appUrl } from '../mail/mail';
+import { customerUrl } from '../platform/portal';
 import { loadModuleState } from '../modules/module-state';
 import type { PlatformActor } from '../platform/decorators';
 import { platformAudit } from '../platform/platform-audit';
@@ -144,7 +144,7 @@ export class DownloadsService {
    */
   async qr(access: Access, id: string) {
     const r = await this.publishedFor(access, id);
-    const url = `${appUrl()}/panel/indirme?urun=${encodeURIComponent(r.productKey)}`;
+    const url = `${customerUrl()}/panel/indirme?urun=${encodeURIComponent(r.productKey)}`;
     const svg = await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
     return { url, svg };
   }
