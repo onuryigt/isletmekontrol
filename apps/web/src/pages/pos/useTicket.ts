@@ -12,6 +12,7 @@
  *   şey eski yoldan (bellekte, 3 deneme) gider.
  */
 import { changesPrintedLine, KITCHEN_SENT_TEXT } from './offline/kitchenGuard';
+import { componentPicks, itemGroups, optionPicks, optionSelectionFromChildren, setSelectionFromChildren } from '../../lib/posOptions';
 import { printedAtTill, printLocally } from './offline/localPrint';
 import { fromHubTicket } from './offline/hub/adapt';
 import { relayablePay } from './offline/hub/protocol';
@@ -216,18 +217,23 @@ export function useTicket(
   }, [rt, baseOf, opsOf]);
 
   const printing = useRef(false);
+  const ensureNotPrinting = useCallback(() => {
+    if (printing.current || (idRef.current && rt.outbox.forTicket(idRef.current).some(e => e.hubPrint?.state === 'printing'))) {
+      throw new ApiError(409, 'Mutfak fişi basılıyor. Lütfen bekleyin.', 'POS_KITCHEN_PRINTING');
+    }
+  }, [rt]);
   const run = useCallback(
     async (input: TicketCommand): Promise<Ticket> => {
+      ensureNotPrinting();
       if (QUEUEABLE_COMMANDS.has(input.type) && !rt.policy.enabled && rt.offline) {
         throw new ApiError(0, 'Bu işletmede çevrimdışı satış kapalı: işlem kuyruğa alınmadı. Bağlantı gelince yeniden deneyin.', 'POS_OFFLINE_DISABLED');
       }
       if (!QUEUEABLE_COMMANDS.has(input.type) || !rt.policy.enabled) return runDirect(input);
       const staff = rt.staff;
       if (!staff) throw new ApiError(401, 'Oturum düştü. PIN ile yeniden giriş yapın.', 'POS_SESSION_REQUIRED');
-      const cmd = rt.engine.aliasCmd(input);
+      let cmd = rt.engine.aliasCmd(input);
       const offline = rt.offline;
-      const lineId = cmdLineId(cmd);
-      if (printing.current) throw new ApiError(409, 'Mutfak fişi basılıyor. Lütfen bekleyin.', 'POS_KITCHEN_PRINTING');
+      let lineId = cmdLineId(cmd);
       const currentId = idRef.current;
       if (currentId && (offline || rt.outbox.forTicket(currentId).length)) {
         const view = optimisticNow();
@@ -236,6 +242,24 @@ export function useTicket(
         if ((protectedLine && changesPrintedLine(cmd, row?.quantity ?? Infinity)) ||
             (cmd.type === 'DISCARD' && (view?.lines.some(l => l.sent) || printedAtTill(currentId)))) {
           throw new ApiError(409, KITCHEN_SENT_TEXT, 'POS_KITCHEN_SENT');
+        }
+        // Sunucu gönderilmiş satırın adet artışını anında basar. Basılan adedi
+        // değiştirme, farkı sonraki gönderime kadar geri alınabilir tut.
+        if (protectedLine && row && (cmd.type === 'SET_QUANTITY' || cmd.type === 'UPDATE_LINE')
+            && cmd.quantity !== undefined && cmd.quantity > row.quantity) {
+          const item = row.menuItemId && itemsRef.current.get(row.menuItemId);
+          if (!item || item.saleUnit === 'KG' || row.treat || row.discount || row.listUnitPrice != null ||
+              (cmd.type === 'UPDATE_LINE' && cmd.note !== undefined && cmd.note !== row.note)) {
+            throw new ApiError(409, 'Bu ürün mutfağa gönderildi. Ek miktarı yeni ürün olarak girin.', 'POS_KITCHEN_SENT');
+          }
+          const catalog = groupsRef.current ?? new Map<string, SaleOptionGroup>();
+          const groups = itemGroups(item, catalog);
+          const choices = item.kind === 'SET'
+            ? { components: componentPicks(item, setSelectionFromChildren(item, row.children, catalog), catalog) }
+            : row.children.length ? { options: optionPicks(groups, optionSelectionFromChildren(groups, row.children)) } : {};
+          cmd = { type: 'ADD_ITEM', menuItemId: item.id, quantity: cmd.quantity - row.quantity, ...choices,
+            ...(row.note ? { note: row.note } : {}), ...(item.openPrice ? { unitPrice: row.unitPrice } : {}) };
+          lineId = undefined;
         }
       }
 
@@ -283,7 +307,7 @@ export function useTicket(
       if (res.result) optsRef.current?.onResult?.(cmd, res.result);
       return res.ticket;
     },
-    [rt, runDirect, optimisticNow, setTicketId],
+    [rt, runDirect, optimisticNow, setTicketId, ensureNotPrinting],
   );
 
   /** POS-10b: ödemeyi kalıcı kuyruğa yazar; çevrimiçiyse sunucunun yanıtını bekler, kesikse iyimser (yerelde kapanmış) hali döner. */
@@ -355,6 +379,7 @@ export function useTicket(
       if (rt.offline && !cmd.localPrinted) {
         const local = await printLocally(opId, before, staff.name, { methodId: cmd.paymentMethodId, amount: cmd.amount ?? left, tendered: cmd.tendered, closes }).catch(() => null);
         if (local?.marks.length) cmd = { ...cmd, localPrinted: local.marks };
+        if (local?.unsure) optsRef.current?.onLocalPrint?.('Mutfak fişinin sonucu belirsiz. Mutfakta kontrol edin.');
         if (local?.error) optsRef.current?.onLocalPrint?.(`Fiş kasadan basılamadı (${local.error}). Bağlantı gelince basılacak.`);
         // §24: kesin kayıt fiş sonucunu taşır; boş liste "bu cihaz basamadı, ana kasa bassın" demektir.
         if (viaHub && !cmd.localPrinted) cmd = { ...cmd, localPrinted: [] };
@@ -376,41 +401,50 @@ export function useTicket(
     if (!staff || !tid0) throw new ApiError(409, 'Adisyonu yeniden açın.', 'POS_TICKET_EMPTY');
     if (!rt.offline || !rt.policy.enabled) throw new ApiError(0, ONLINE_ONLY_TEXT, 'OFFLINE');
     const opId = newOpId();
-    const local = await printLocally(opId, optimisticNow(), staff.name, null);
-    if ((!local.jobs || !local.marks.length) && rt.hub.route === 'hub') {
-      // Bu cihaz basamadı ama ana kasaya ulaşıyor: gönderim işaretsiz gider, fişi
-      // ana kasa kendi yazıcılarından basar; sonucu ana kasanın yanıtı bildirir (§23).
-      await rt.submit({
-        opId,
-        terminalId: rt.terminalId,
-        ticketId: rt.engine.ticketAlias(tid0),
-        kind: 'COMMAND',
-        cmd: { type: 'SEND', holdCourses: false },
-        membershipId: staff.membershipId,
-        staffName: staff.name,
-        createdAt: new Date().toISOString(),
-        offline: true,
+    const entry: NewOutboxEntry = {
+      opId, terminalId: rt.terminalId, ticketId: rt.engine.ticketAlias(tid0),
+      kind: 'COMMAND', cmd: { type: 'SEND', holdCourses: false },
+      membershipId: staff.membershipId, staffName: staff.name, createdAt: new Date().toISOString(), offline: true,
+    };
+    return rt.hub.withLocalPrint(opId, async () => {
+      const view = optimisticNow();
+      const local = await printLocally(opId, view, staff.name, null, {
+        beforeKitchen: async (marks, lines) => {
+          // Sırayı ayır. Yazıcı sonucu alınmadan bu kayıt tamamlanmış
+          // bir gönderim olarak görünmez ve başka kasaya iletilemez.
+          await rt.enqueue({ ...entry, cmd: undefined, hubPrint: {
+            localSend: true, state: 'printing', marks, lines: lines.map(({ id, quantity }) => ({ id, quantity })),
+            label: view.tableName || staff.name, at: Date.now(),
+          } });
+        },
       });
-      return { warning: null };
-    }
-    if (!local.jobs) throw new ApiError(400, 'Mutfağa gönderilecek yeni ürün yok ya da bu ürünler için yazıcı tanımlı değil.', 'POS_NOTHING_TO_SEND');
-    if (!local.marks.length) throw new ApiError(0, `Mutfak fişi basılamadı (${local.error ?? 'kasa yanıt vermedi'}). Yazıcıyı kontrol edip yeniden deneyin.`, 'POS_LOCAL_PRINT_FAILED');
-    await rt.submit({
-      opId,
-      terminalId: rt.terminalId,
-      ticketId: rt.engine.ticketAlias(tid0),
-      kind: 'COMMAND',
-      cmd: { type: 'SEND', holdCourses: false, localPrinted: local.marks },
-      membershipId: staff.membershipId,
-      staffName: staff.name,
-      createdAt: new Date().toISOString(),
-      offline: true,
+      const stored = rt.outbox.byOp(opId);
+      if (!local.jobs || !local.marks.length) {
+        if (rt.hub.route === 'hub') {
+          // Yerel yazıcı işi almadı. Aynı kayıtla ana kasanın basmasını iste.
+          if (stored) await rt.outbox.update(stored.seq, { cmd: entry.cmd, hubPrint: undefined });
+          else await rt.submit(entry);
+          return { warning: null };
+        }
+        if (stored) await rt.outbox.remove(stored.seq);
+        if (!local.jobs) throw new ApiError(400, 'Mutfağa gönderilecek yeni ürün yok ya da bu ürünler için yazıcı tanımlı değil.', 'POS_NOTHING_TO_SEND');
+        throw new ApiError(0, `Mutfak fişi basılamadı (${local.error ?? 'kasa yanıt vermedi'}). Yazıcıyı kontrol edip yeniden deneyin.`, 'POS_LOCAL_PRINT_FAILED');
+      }
+      if (!stored?.hubPrint || stored.hubPrint.state !== 'printing') {
+        return { warning: 'Mutfak fişinin sonucu kaydedilemedi. Tekrar göndermeden önce mutfağı kontrol edin.' };
+      }
+      await rt.outbox.update(stored.seq, {
+        cmd: { type: 'SEND', holdCourses: false, localPrinted: local.marks },
+        hubPrint: { ...stored.hubPrint, state: local.unsure ? 'unsure' : 'done', marks: local.marks },
+      });
+      if (local.unsure) return { warning: 'Yazıcıdan yanıt gelmedi. Fişi tekrar göndermeden önce mutfağı kontrol edin.' };
+      return { warning: local.error ? `Bir yazıcı basamadı (${local.error}). O fiş bağlantı gelince basılacak.` : null };
     });
-    return { warning: local.error ? `Bir yazıcı basamadı (${local.error}). O fiş bağlantı gelince basılacak.` : null };
   }, [rt, optimisticNow]);
 
   const runPay = useCallback(
     async (cmd: PayCommand, o: { queue: boolean; cashFallback?: boolean; label?: string; force?: boolean }): Promise<{ ticket: Ticket; queued: boolean; paymentId?: string | null }> => {
+      ensureNotPrinting();
       const ticketId = idRef.current;
       const staff = rt.staff;
       if (!ticketId || !staff) throw new ApiError(409, 'Adisyonu yeniden açın.', 'POS_TICKET_EMPTY');
@@ -469,7 +503,7 @@ export function useTicket(
         throw new ApiError(409, 'Ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin. Bağlantıyı ve ödeme geçmişini kontrol edin.', 'POS_PAY_UNKNOWN');
       }
     },
-    [rt, runDirect, queuePay],
+    [rt, runDirect, queuePay, ensureNotPrinting],
   );
 
   const switchTo = useCallback(
@@ -492,14 +526,14 @@ export function useTicket(
   );
 
   const sendLocal = useCallback(async () => {
-    if (printing.current) throw new ApiError(409, 'Mutfak fişi basılıyor. Lütfen bekleyin.', 'POS_KITCHEN_PRINTING');
+    ensureNotPrinting();
     printing.current = true;
     try {
       return await printAndQueue();
     } finally {
       printing.current = false;
     }
-  }, [printAndQueue]);
+  }, [ensureNotPrinting, printAndQueue]);
 
   // Yerel adisyonun kuyruğu tümden vazgeçildiyse ekran boş satışa döner.
   useEffect(() => {
@@ -523,7 +557,7 @@ export function useTicket(
     }
     return v;
   }, [base, pendingOps, items, groups, pricing, local]);
-  const busy = direct.length > 0 || ticketEntries.some(inFlight);
+  const busy = direct.length > 0 || ticketEntries.some(e => inFlight(e) || e.hubPrint?.state === 'printing');
   const queued = ticketEntries.filter((e) => !inFlight(e)).length;
   // D1-15: bu adisyonun gönderilmeyi bekleyen bütün komutları (kalıcı kuyruk + sunucuya giden).
   const pendingCount = ticketEntries.length + direct.length;
