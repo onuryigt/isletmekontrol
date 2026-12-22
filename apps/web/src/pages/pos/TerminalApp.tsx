@@ -28,7 +28,7 @@ import { withLocalTickets } from './offline/localFloor';
 import { withHubTickets } from './offline/hub/adapt';
 import { useOffline } from './offline/OfflineContext';
 import { offlinePolicyOf } from './offline/runtime';
-import { classifyPosError, newOpId, type PosApi } from './posApi';
+import { canReadSnapshot, classifyPosError, newOpId, type PosApi } from './posApi';
 import { SaleScreen } from './SaleScreen';
 import { RoleScreen } from './StatusScreens';
 import { GuestDialog, TicketChooser } from './TableDialogs';
@@ -196,7 +196,7 @@ export function TerminalApp({
         setView({ kind: 'sale', ticket: fresh, key: ++viewSeq });
       } catch (err) {
         if (onFatal(err)) return;
-        if (classifyPosError(err) === 'network') {
+        if (canReadSnapshot(err)) {
           const known = await lastKnown(t.id);
           if (known) {
             setView({ kind: 'sale', ticket: known, key: ++viewSeq });

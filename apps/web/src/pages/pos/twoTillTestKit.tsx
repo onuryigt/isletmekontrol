@@ -92,16 +92,27 @@ export class Kabuk {
     clearInterval(this.timer);
   }
 
-  /** Kasa uygulaması bir süre sayfaya uğramaz (yavaş yazıcıyı bekliyor, donmuş): kalp atışı eskir. */
+  /** Kasa uygulaması kapanır: son kalp atışı bayatlar, öbür kayıtları cihazda kalır. */
+  uygulamaKapandi() {
+    clearInterval(this.timer);
+    yaz(TILL_KEY, { at: Date.now() - 60_000 });
+  }
+
+  /** Kasa uygulaması sayfayla konuşmaya (yeniden) başlar. */
+  uygulamaAcildi() {
+    clearInterval(this.timer);
+    this.adim();
+    this.timer = setInterval(() => this.adim(), 20);
+  }
+
+  /** Kasa uygulaması bir süre sayfaya uğramaz (yavaş yazıcıyı bekliyor, donmuş): kalp atışı kendiliğinden eskir. */
   dur() {
     clearInterval(this.timer);
   }
 
   /** Kasa uygulaması sayfayla konuşmayı sürdürür. */
   surdur() {
-    clearInterval(this.timer);
-    this.adim();
-    this.timer = setInterval(() => this.adim(), 20);
+    this.uygulamaAcildi();
   }
 
   get bekleyenYanit() {
