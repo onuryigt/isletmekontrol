@@ -186,6 +186,9 @@ export class HubLink {
   private dirty = true;
   private lastStatus = '';
   private epochSeenAt: number | null = null;
+  // Oturum kapanır veya cihazın ana kasa bağlantısı değişirse eski aktarım
+  // aynı işlem kimliğiyle yeni ekrana gelen yanıtı okuyamaz.
+  private relaySession = new AbortController();
   private pumping: Promise<void> | null = null;
   /** Ana kasa: fişi basılmakta olan aktarılmış SEND'ler (bitene kadar buluta gönderilmez). */
   private printing = new Set<string>();
@@ -337,6 +340,10 @@ export class HubLink {
     const prev = this.info;
     this.info = info;
     if (prev?.role !== info?.role || prev?.terminalId !== info?.terminalId || prev?.epoch !== info?.epoch) {
+      if (prev?.role === 'client' && !this.relaySession.signal.aborted) {
+        this.relaySession.abort();
+        this.relaySession = new AbortController();
+      }
       this.server = null;
       this.routeNow = null;
       this.lastLinkAt = 0;
@@ -393,6 +400,7 @@ export class HubLink {
 
   start() {
     if (this.timers.length) return;
+    if (this.relaySession.signal.aborted) this.relaySession = new AbortController();
     this.unsub = this.d.outbox.subscribe(() => {
       this.dirty = true;
     });
@@ -413,6 +421,7 @@ export class HubLink {
 
   stop() {
     ++this.generation;
+    this.relaySession.abort();
     for (const t of this.timers.splice(0)) clearInterval(t);
     this.unsub?.();
     this.unsub = null;
@@ -903,9 +912,10 @@ export class HubLink {
   }
 
   private async flushQueue(): Promise<void> {
+    const { signal } = this.relaySession;
     const stopped = new Set<string>();
     for (const e of this.d.outbox.entries()) {
-      if (this.routeNow !== 'hub') break;
+      if (signal.aborted || this.routeNow !== 'hub') break;
       if (stopped.has(e.ticketId)) continue;
       if (e.relay?.relayState === 'relayed') continue;
       if (e.hubPrint?.state === 'printing' || this.printing.has(e.opId) || e.state !== 'queued' || !relayable(e)) {
@@ -946,7 +956,9 @@ export class HubLink {
     const name = this.d.terminalName?.()?.trim();
     if (name) entry.origin.terminalName = name.slice(0, 80);
     const previous = reask && e.relay ? { ...e.relay, relayState: 'sending' as const, requestId: this.d.newId(), maybeRelayed: true } : e.relay;
+    const { signal } = this.relaySession;
     const out = await relayEntry(entry, previous, {
+      signal,
       transport: this.transport,
       liveness: this.liveness,
       app: this.d.app,
@@ -960,6 +972,7 @@ export class HubLink {
       },
       keepGoing: () => (reask ? this.liveness.reachable(this.now()) : this.routeNow === 'hub') && this.d.outbox.byOp(e.opId)?.state === 'queued',
     });
+    if (signal.aborted) return false;
     this.emit();
     if (out.kind === 'relayed') {
       const cur = this.d.outbox.byOp(e.opId);
@@ -1031,12 +1044,14 @@ export class HubLink {
     | { kind: 'waiting' }
   > {
     if (this.info?.role !== 'client' || this.routeNow !== 'hub' || !e.cmd || !relayablePay(e.cmd as unknown as Record<string, unknown>)) return { kind: 'unreachable' };
-    if (!await this.previousPaymentSent(e.ticketId, timeoutMs)) return { kind: 'waiting' };
+    const { signal } = this.relaySession;
+    if (signal.aborted || !await this.previousPaymentSent(e.ticketId, timeoutMs)) return { kind: 'waiting' };
     const entry = toHubEntry({ ...e, opId: this.d.newId(), cmd: { ...e.cmd, reserve: true } as unknown as TicketCommand });
     const name = this.d.terminalName?.()?.trim();
     if (name) entry.origin.terminalName = name.slice(0, 80);
     const deadline = this.now() + timeoutMs;
     const out = await relayEntry(entry, undefined, {
+      signal,
       transport: this.transport,
       liveness: this.liveness,
       app: this.d.app,
@@ -1048,6 +1063,7 @@ export class HubLink {
       timeoutMs: Math.max(200, timeoutMs),
       retryMs: [250, 500],
     }).catch(() => null);
+    if (signal.aborted) return { kind: 'waiting' };
     this.emit();
     if (out?.kind === 'relayed') return { kind: 'accepted', response: out.response };
     if (out?.kind === 'rejected') return { kind: 'rejected', response: out.response };
@@ -1081,6 +1097,7 @@ export class HubLink {
     if (name) entry.origin.terminalName = name.slice(0, 80);
     const deadline = this.now() + HUB_LIMITS.payMarkWaitMs / 2;
     const out = await relayEntry(entry, { ...e.relay, relayState: 'sending', requestId: this.d.newId(), maybeRelayed: true }, {
+      signal: this.relaySession.signal,
       transport: this.transport,
       liveness: this.liveness,
       app: this.d.app,
