@@ -5,6 +5,7 @@ import type { Tx } from '../db/prisma.service';
 import { businessToday, FinBranch, mustDay } from '../finance/finance-common';
 import { valueOf } from '../stock/stock';
 import { LABELS } from './delivery/workflow';
+import { soldOptions } from './drawer/option-items';
 import { group, net } from './drawer/report';
 import { sum } from './drawer/rules';
 import { allocate } from './money';
@@ -106,7 +107,7 @@ export async function mobileReport(tx: Tx, accountId: string, branchId: string, 
       staffName: true, kind: true, bankName: true, cardLast4: true, createdAt: true, settledAt: true, refundedAmount: true } });
   const sales = await tx.sale.findMany({ where: { ...scope, source: { accountId, kind: 'POS' }, status: 'COMPLETED', soldAt: range },
     select: { id: true, externalId: true, type: true, total: true, nonRevenueTotal: true, channel: true, staffName: true,
-      items: { where: { accountId }, select: { name: true, total: true, quantity: true, discountTotal: true } } } });
+      items: { where: { accountId }, select: { name: true, productKey: true, note: true, total: true, quantity: true, discountTotal: true } } } });
   // İade seçili dönemde, asıl satış daha önce olabilir.
   const refunded = sales.filter(s => s.type === 'RETURN').map(s => s.externalId.split(':')[0]).filter(id => /^[0-9a-f-]{36}$/i.test(id));
   const tickets = await tx.posTicket.findMany({ where: { ...scope, OR: [{ closedAt: range }, { id: { in: refunded } }], status: 'PAID' },
@@ -115,7 +116,8 @@ export async function mobileReport(tx: Tx, accountId: string, branchId: string, 
   const completed = sales.filter(s => s.type === 'SALE');
   const soldIds = new Set(completed.map(s => s.externalId));
   const items = completed.flatMap(s => s.items.map(i => ({ ...i, quantity: Number(i.quantity) })));
-  const sold = sum(items, i => i.quantity);
+  const options = await soldOptions(tx, branchId, dates, completed);
+  const sold = sum(completed, s => sum(s.items, i => options.has(i) ? 0 : Number(i.quantity)));
   const revenue = sum(sales, net);
   const cost = showCost ? await stockCost(tx, scope, sales.map(s => s.id)) : null;
   const breakdowns = {

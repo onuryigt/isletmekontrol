@@ -102,6 +102,18 @@ describe('E11 · mobil yönetici', () => {
   });
 });
 
+it('fiş başına ürün adedi ayrı kalem yazılan seçeneği saymaz', async () => {
+  const none = { findMany: async () => [] };
+  const items = [{ name: 'Latte', productKey: 'latte', note: null, total: 300, quantity: 3, discountTotal: 0 },
+    { name: 'Yulaf', productKey: 'sec:yulaf', note: 'Latte seçeneği', total: 30, quantity: 3, discountTotal: 0 }];
+  const tx = { posTicket: none, posTable: none, posTicketEvent: none, posDelivery: none, posTicketPayment: none,
+    sale: { findMany: async () => [{ id: 's', type: 'SALE', externalId: 'f', total: 330, nonRevenueTotal: 0, items }] },
+    $queryRaw: async () => [{ ticketId: 'f', productKey: 'sec:yulaf', quantity: 3, parentName: 'Latte' }] };
+  const report = await mobileReport(tx as unknown as Tx, 'a', 's', period, false);
+  expect(report).toMatchObject({ revenue: 330, perReceipt: 3 });
+  expect(report.breakdowns['Ürünler'].map(g => g.total)).toEqual([300, 30]);
+});
+
 describe('Mobil günlük satış özeti', () => {
   beforeEach(() => { jest.useFakeTimers().setSystemTime(now); });
   afterEach(() => { jest.useRealTimers(); });
