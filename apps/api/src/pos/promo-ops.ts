@@ -20,7 +20,7 @@ import { Prisma, type PosPromotion } from '@prisma/client';
 import type { Tx } from '../db/prisma.service';
 import { lineTotal } from './money';
 import type { StaffCtx } from './pos-auth.service';
-import { applyPromotions, PromoLine, promoTouches, type PromotionDef } from './promotions';
+import { applyPromotions, conditionsOf, PromoLine, promoTouches, type PromoSide, type PromotionDef } from './promotions';
 import type { OpsEnv } from './ticket-ops';
 import { tmsg } from '../i18n/msg';
 
@@ -58,6 +58,62 @@ export async function ticketPromotions(tx: Tx, businessId: string, selectedIds: 
   return { rows, promos: rows.map(promoDefOf), usage };
 }
 
+/**
+ * Bağlantı yokken kasanın aynı hesabı yapabilmesi için otomatik kampanyalar.
+ * Kupon ve elle seçilenler verilmez; kupon kodu kasaya hiç gitmez. Süresi
+ * bitmiş ve başka şubenin kampanyaları elenir, ileride başlayacaklar kalır.
+ * Süresi biten kampanyayı şubenin açık adisyonundaki bir kalem taşıyorsa o
+ * kapanana dek verilir; yoksa kasa, sunucunun koruduğu indirimi düşürürdü.
+ *
+ * Kategorisi arşivlenmiş ürün kasaya kategorisiz gider ama sunucuda kategorinin
+ * kampanyasını almayı sürdürür. Kasa da aynı sonucu bulsun diye arşivli
+ * kategorinin ürünleri kampanyaya tek tek eklenir (docs/pos-cevrimdisi.md §25).
+ */
+export async function autoPromotions(tx: Tx, businessId: string, branchId: string, now = new Date()) {
+  const held = await tx.posTicketLine.findMany({
+    where: { promoId: { not: null }, removedAt: null, ticket: { businessId, branchId, status: 'OPEN' } }, select: { promoId: true }, distinct: ['promoId'],
+  });
+  const rows = await tx.posPromotion.findMany({
+    where: {
+      businessId, active: true, archivedAt: null, applyMode: 'AUTO',
+      AND: [{ OR: [{ endsAt: null }, { endsAt: { gte: now } }, { id: { in: held.map((l) => l.promoId!) } }] }, { OR: [{ branchIds: { isEmpty: true } }, { branchIds: { has: branchId } }] }],
+    },
+    orderBy: [{ priority: 'desc' }, { name: 'asc' }],
+  });
+  const usage = await usageCounts(tx, businessId, rows.filter((r) => r.usageLimit != null).map((r) => r.id));
+  const archived = await archivedCategoryItems(tx, businessId, rows);
+  const withArchived = (itemIds: string[], categoryIds: string[]) => [...new Set([...itemIds, ...categoryIds.flatMap((id) => archived.get(id) ?? [])])];
+  const side = (s: PromoSide): PromoSide => ({ ...s, itemIds: withArchived(s.itemIds, s.categoryIds) });
+  return {
+    timezone: await branchTimezone(tx, branchId),
+    items: rows.map((p) => ({
+      id: p.id, name: p.name, active: true, priority: p.priority, stackable: p.stackable,
+      itemIds: withArchived(p.itemIds, p.categoryIds), categoryIds: p.categoryIds,
+      triggerItemIds: withArchived(p.triggerItemIds, p.triggerCategoryIds), triggerCategoryIds: p.triggerCategoryIds, triggerQty: p.triggerQty,
+      minSubtotal: p.minSubtotal, orderTypes: p.orderTypes, branchIds: p.branchIds, requireCustomer: p.requireCustomer,
+      startsAt: p.startsAt, endsAt: p.endsAt, weekdays: p.weekdays, dailyStart: p.dailyStart, dailyEnd: p.dailyEnd,
+      effectType: p.effectType, effectValue: p.effectValue, buyQty: p.buyQty, payQty: p.payQty, scope: p.scope,
+      applyMode: 'AUTO' as const, usageLimit: p.usageLimit,
+      conditions: p.conditions && archived.size ? conditionsOf(p).map((c) => ({ ...c, primary: side(c.primary), secondary: side(c.secondary) })) : p.conditions, schedule: p.schedule,
+      /** Ödenmiş adisyonlarda kullanım; yalnız sınırı olan kampanyada. */
+      used: p.usageLimit == null ? null : (usage.get(p.id) ?? 0),
+    })),
+  };
+}
+
+/** Kampanyalarda geçen arşivli kategoriler → satıştaki ürünleri. */
+async function archivedCategoryItems(tx: Tx, businessId: string, promos: PosPromotion[]): Promise<Map<string, string[]>> {
+  const ids = [...new Set(promos.flatMap((p) => [...p.categoryIds, ...p.triggerCategoryIds, ...conditionsOf(p).flatMap((c) => [...c.primary.categoryIds, ...c.secondary.categoryIds])]))];
+  const out = new Map<string, string[]>();
+  if (!ids.length) return out;
+  const items = await tx.posMenuItem.findMany({
+    where: { businessId, archivedAt: null, menuCategoryId: { in: ids }, menuCategory: { archivedAt: { not: null } } },
+    select: { id: true, menuCategoryId: true }, orderBy: { id: 'asc' },
+  });
+  for (const i of items) out.set(i.menuCategoryId!, [...(out.get(i.menuCategoryId!) ?? []), i.id]);
+  return out;
+}
+
 /** Şubenin saat dilimi (yoksa işletmeninki). */
 export async function branchTimezone(tx: Tx, branchId: string): Promise<string> {
   const b = await tx.branch.findUnique({ where: { id: branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
@@ -77,7 +133,7 @@ export async function ticketPromoLines(tx: Tx, ticketId: string) {
   const promoLines: PromoLine[] = tops.map((l) => {
     const gross = subtreeGross(l);
     const q = Number(l.quantity);
-    return { id: l.id, menuItemId: l.menuItemId, categoryId: l.menuItemId ? (catOf.get(l.menuItemId) ?? null) : null, quantity: q, unitGross: q > 0 ? Math.round(gross / q) : gross, gross, at: l.createdAt, excluded: l.treat || !!l.discountType };
+    return { id: l.id, menuItemId: l.menuItemId, categoryId: l.menuItemId ? (catOf.get(l.menuItemId) ?? null) : null, quantity: q, unitGross: q > 0 ? Math.round(gross / q) : gross, gross, at: l.orderedAt ?? l.createdAt, excluded: l.treat || !!l.discountType };
   });
   return { tops, promoLines, catOf };
 }

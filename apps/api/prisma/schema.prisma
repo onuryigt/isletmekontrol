@@ -7954,6 +7954,8 @@ model PosTicket {
   /// Promosyon: adisyon kapsamlı promosyon indirimi ve "neden bu indirim / neden uygulanmadı" açıklamaları.
   promoDiscount        Int             @default(0) @map("promo_discount")
   promoNotes           Json?           @map("promo_notes")
+  /// Kampanyaların en son hesaplandığı an; geriye gitmez.
+  promoAt              DateTime?       @map("promo_at")
   // ---- POS-10a: çevrimdışı ----
   /// Terminal çevrimdışıyken açıldı (kuyruktan geldi).
   offline              Boolean         @default(false)
@@ -8087,6 +8089,8 @@ model PosTicketLine {
   /// Marş (kurs) numarası; boşsa ilk marşla gider.
   course                Int?
   sortOrder             Int       @default(0) @map("sort_order")
+  /// Kesintide eklenen kalemin sipariş anı (kampanya saati). Boşsa sipariş anı `createdAt`tir.
+  orderedAt             DateTime? @map("ordered_at")
   createdAt             DateTime  @default(now()) @map("created_at")
   updatedAt             DateTime  @updatedAt @map("updated_at")
 

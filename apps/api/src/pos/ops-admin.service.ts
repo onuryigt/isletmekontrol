@@ -22,6 +22,7 @@ import type { StaffCtx } from './pos-auth.service';
 import { approversFor, canApprove, opsPolicy, pinHolders, reasonOptions } from './ticket-ops';
 import { resolveRule, suspiciousFlags } from './approvals';
 import { assertCouponFree, checkPromoScope, couponClash, promoData, promotionRows } from './promo-admin';
+import { autoPromotions } from './promo-ops';
 import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
@@ -627,6 +628,8 @@ export class PosOpsService {
         discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope, maxAmount: d.maxAmount, noteRequired: d.noteRequired, restricted: d.roleIds.length > 0 && !d.roleIds.includes(ctx.access.roleId) })),
         // POS-5: cari açık mı, personel puanı ayarları (ödeme ekranı).
         policy: { ...policy, ...(await pos5Policy(tx, ctx.businessId)) },
+        /** Bağlantı yokken tutarı sunucuyla aynı kurallarla hesaplamak için. */
+        autoPromotions: await autoPromotions(tx, ctx.businessId, ctx.branchId),
         local,
         // POS-4b: terminalin şubesine göre çözülmüş etkin kurallar (şube kuralı işletme kuralını ezer).
         rules: APPROVAL_ACTIONS.flatMap((a) => {
