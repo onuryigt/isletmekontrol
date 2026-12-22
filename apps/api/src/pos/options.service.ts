@@ -15,6 +15,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { normKey } from '../sales/parse';
+import { seesRecipeCost } from '../stock/cost-access';
 import { actorName, unitMap, unitsFor } from '../stock/stock-common';
 import { convertQuantity, dec, UnitMismatchError } from '../stock/stock';
 import { I18nError, i18nOf, normalizeI18n } from './catalog-extras';
@@ -95,6 +96,10 @@ export class PosOptionsService {
     if (!b || b.archivedAt) throw new NotFoundException('İşletme bulunamadı.');
   }
 
+  private async showCost(tx: Tx, access: Access, businessId: string) {
+    return seesRecipeCost(access, await tx.branch.findMany({ where: { businessId, archivedAt: null }, select: { id: true, businessId: true } }));
+  }
+
   // ---- Seçim grupları ----
 
   /** Gruplar, seçenekleri (stok bağı ve maliyetiyle) ve kullanan ürünler. */
@@ -112,6 +117,7 @@ export class PosOptionsService {
       // menu2: kategoriden doldurulan gruplar kategoriyle tutarlı okunur.
       if (await refreshSourceGroups(tx, businessId, groups.filter((g) => !g.archivedAt))) groups = await readGroups();
       const stock = stockOptionIndex(data);
+      const showCost = await this.showCost(tx, access, businessId);
       return {
         groups: groups.map((g) => ({
           id: g.id,
@@ -132,7 +138,7 @@ export class PosOptionsService {
           sourceCategoryId: g.sourceCategoryId,
           options: g.options.map((o) => {
             const s = stock.get(o.saleKey) ?? null;
-            return { id: o.id, name: o.name, nameI18n: i18nOf(o.nameI18n), priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, barcode: o.barcode, sourceItemId: o.sourceItemId, stock: s ? { optionId: s.optionId, label: s.label, cost: s.cost } : null };
+            return { id: o.id, name: o.name, nameI18n: i18nOf(o.nameI18n), priceDelta: o.priceDelta, isDefault: o.isDefault, active: o.active, saleKey: o.saleKey, barcode: o.barcode, sourceItemId: o.sourceItemId, stock: s ? { optionId: s.optionId, label: s.label, cost: showCost ? s.cost : null } : null };
           }),
           items: links.filter((l) => l.groupId === g.id && !l.item.archivedAt).map((l) => ({ id: l.item.id, name: l.item.name })),
         })),
@@ -146,7 +152,8 @@ export class PosOptionsService {
     return this.db.run(access, async (tx) => {
       await this.business(tx, businessId);
       const data = await loadRecipeData(tx, businessId);
-      return { options: [...stockOptionList(data)] };
+      const showCost = await this.showCost(tx, access, businessId);
+      return { options: [...stockOptionList(data)].map((o) => (showCost ? o : { ...o, cost: null })) };
     });
   }
 

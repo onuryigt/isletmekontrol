@@ -18,8 +18,12 @@ import { FinanceDocumentStorage } from '../finance/finance-document-storage';
 import { computeInvoice, LineInput } from '../finance/ledger';
 import { isModuleEnabled } from '../modules/module-state';
 import { actorName, requireAny } from './stock-common';
+import { seesTransferCost } from './cost-access';
 import { differenceNotePdf, differenceOf } from './stock-difference-note';
-import { StockTransfersService } from './stock-transfers.service';
+import { dec } from './stock';
+import { transferLineTotal } from './stock-calc';
+import { lockRows } from './stock-locks';
+import { invoiceUnitPrice, StockTransfersService } from './stock-transfers.service';
 
 @Injectable()
 export class StockDifferenceInvoiceService {
@@ -31,7 +35,7 @@ export class StockDifferenceInvoiceService {
 
   async createDraft(access: Access, transferId: string) {
     requireAny(access, ['STOCK_TRANSFER']);
-    const t = await this.transfers.detail(access, transferId);
+    const t = await this.transfers.fullDetail(access, transferId);
     if (!access.coversBranch('STOCK_TRANSFER', { id: t.targetBranchId, businessId: t.targetBusinessId }))
       throw new ForbiddenException('Fark faturası taslağını teslim alan şube açar.');
     if (t.status !== 'RECEIVED') throw new ConflictException('Fark faturası yalnız teslim alınmış transferde açılır.');
@@ -44,12 +48,22 @@ export class StockDifferenceInvoiceService {
     try {
       return await this.db.run(access, async (tx) => {
         if (!(await isModuleEnabled(tx, 'FINANCE'))) throw new ConflictException({ statusCode: 409, code: 'MODULE_DISABLED', message: 'Fark faturası için ön muhasebe modülü açık olmalı.' });
+        // Aynı transfere iki taslak açılmasın; transfer bu arada iptal edildiyse açılmaz.
+        await lockRows(tx, 'stock_transfers', [transferId]);
+        const now = await tx.stockTransfer.findUniqueOrThrow({ where: { id: transferId }, select: { status: true } });
+        if (now.status !== 'RECEIVED') throw new ConflictException('Fark faturası yalnız teslim alınmış transferde açılır.');
         const open = await tx.ledgerInvoice.findFirst({ where: { differenceOfTransferId: transferId, status: { not: 'CANCELLED' } }, select: { id: true } });
         if (open) throw new ConflictException({ statusCode: 409, code: 'DIFFERENCE_DRAFT_EXISTS', message: 'Bu transfer için açık bir fark faturası taslağı zaten var.' });
         const inputs: LineInput[] = rows.map(({ l, d }) => {
           const q = d.missing + d.damaged;
-          const gross = Math.round(q * l.unitPrice);
-          return { quantity: q, unitPrice: l.unitPrice, vatRate: t.vatRate, discount: Math.round((gross * l.discountBp) / 10_000) };
+          if (l.exactUnitPrice !== null) {
+            // Kuruşun altı olan fiyat: tutar asıl fiyattan, faturadaki yuvarlama farkı iskontoya.
+            const unitPrice = invoiceUnitPrice({ unitPrice: l.unitPrice ?? 0, exactUnitPrice: l.exactUnitPrice });
+            return { quantity: q, unitPrice, vatRate: t.vatRate, discount: Math.max(0, Math.round(q * unitPrice) - transferLineTotal(q, dec(l.exactUnitPrice), l.discountBp)) };
+          }
+          const unitPrice = l.unitPrice ?? 0;
+          const gross = Math.round(q * unitPrice);
+          return { quantity: q, unitPrice, vatRate: t.vatRate, discount: Math.round((gross * l.discountBp) / 10_000) };
         });
         const calc = computeInvoice(inputs);
         const name = await actorName(tx, access);
@@ -87,7 +101,7 @@ export class StockDifferenceInvoiceService {
               productName: `${kind === 'PURCHASE' ? l.targetProductName : l.productName} (${[d.missing ? `eksik ${d.missing}` : '', d.damaged ? `hasarlı ${d.damaged}` : ''].filter(Boolean).join(', ')})`.slice(0, 200),
               quantity: inputs[i].quantity,
               unit: l.unit,
-              unitPrice: l.unitPrice,
+              unitPrice: inputs[i].unitPrice,
               vatRate: t.vatRate,
               ...calc.lines[i],
             })),
@@ -105,7 +119,9 @@ export class StockDifferenceInvoiceService {
         const purchase = await make('PURCHASE', t.targetBusinessId, t.targetBranchId, t.sourceBranchId);
         const sales = await make('SALES', t.sourceBusinessId, t.sourceBranchId, t.targetBranchId);
         await audit(tx, access, { action: 'stock.transfer_difference_invoice_drafted', entityType: 'STOCK_TRANSFER', entityId: transferId, meta: { documentNo: t.documentNo, grandTotal: calc.grandTotal, invoices: [purchase.id, sales.id], lines: rows.length } });
-        return { invoices: [purchase, sales], documentAttached: written.length > 0 };
+        // Fatura tutarı transfer fiyatından gelir; maliyeti görmeyene dönmez.
+        const showCost = seesTransferCost(access, t);
+        return { invoices: [purchase, sales].map((i) => ({ ...i, grandTotal: showCost ? i.grandTotal : null })), documentAttached: written.length > 0 };
       });
     } catch (e) {
       if (written.length && this.docs) await this.docs.remove(written);

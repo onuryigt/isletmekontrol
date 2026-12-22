@@ -32,6 +32,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { moduleDisabled } from '../modules/errors';
+import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import { actorName } from '../stock/stock-common';
 import { effectivePrice } from './catalog.service';
 import { applyChannel } from './delivery/channels';
@@ -346,6 +347,7 @@ export class PosPanelTicketsService {
       select: { id: true, removedAt: true },
     });
     const has = (p: string) => access.coversBranch(p, { id: head.branchId, businessId: head.businessId });
+    const showCost = seesCost(access, [{ id: head.branchId, businessId: head.businessId }]);
     // Kalem geri almada toplamları yeniden hesaplatan iç komut zaman çizelgesinde gösterilmez.
     const hidden = new Set(events.filter((e) => e.type === 'RESTORE_LINE' || e.type === 'CHANGE_PRODUCT').map((e) => (e.payload as Record<string, unknown> | null)?.recalcOpId).filter((x): x is string => typeof x === 'string'));
     return {
@@ -364,7 +366,7 @@ export class PosPanelTicketsService {
           approverName: e.approvalId ? (approverOf.get(e.approvalId) ?? null) : null,
           panel: !e.terminalId || payload?.panel === true,
           version: e.versionAfter,
-          payload,
+          payload: eventPayloadFor(e.type, payload, showCost),
         };
       }),
       refunds: refunds.map((r) => ({

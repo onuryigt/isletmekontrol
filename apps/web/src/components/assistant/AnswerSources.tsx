@@ -13,6 +13,17 @@ import { fmtDateTime } from '../../lib/format';
 
 const MARK = /\[(K\d{1,3})\]/g;
 
+/** Aynı kuralı yanıt içindeki imlere ve altındaki kaynak listesine uygula. */
+export function isPanelSource(path: string): boolean {
+  if (!/^\/panel(?:\/|[?#]|$)/.test(path) || path.includes('\\')) return false;
+  try {
+    const { pathname } = new URL(path, 'https://panel.invalid');
+    return pathname === '/panel' || pathname.startsWith('/panel/');
+  } catch {
+    return false;
+  }
+}
+
 /** k4-sadakat (78): kayıt kaynağının tür adı; etiket "Kişi: Ad" biçiminde gösterilir. */
 const KIND_NOUN: Record<NonNullable<AiSource['kind']>, string> = {
   person: tx('Kişi'),
@@ -41,7 +52,7 @@ export function AnswerText({ content, sources }: { content: string; sources: AiS
     const name = translate('Kaynak {ref}: {label}', { ref: m[1]!, label: sourceLabel(src) });
     parts.push(
       <sup key={`${m.index}-${m[1]}`}>
-        {src.path ? (
+        {isPanelSource(src.path) ? (
           <Link component={RouterLink} to={src.path} aria-label={name} title={sourceLabel(src)} underline="hover">
             {m[1]}
           </Link>

@@ -40,6 +40,7 @@ import QRCode from 'qrcode';
 
 import { onCommit } from '../db/request-context';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import { NotificationsService } from '../notifications/notifications.service';
 import { customerRefOf, normalizeMemberCode, normalizeMobile } from '../sales/customer-ref';
 import { checkChangedQuantity, checkNights } from './catalog-settings';
@@ -78,6 +79,7 @@ import { randomUUID } from 'node:crypto';
 import { applyChannel } from './delivery/channels';
 import { LABELS } from './delivery/workflow';
 import type { CartLineDto } from './delivery/delivery.dto';
+import { paymentProof, type PaymentProof } from './payment-proof';
 import { verifyPin } from './pin-check';
 import { discardEmptyTickets } from './empty-ticket';
 import { scopeLineNote } from './note-presets';
@@ -741,9 +743,11 @@ export class PosTicketsService {
       const head = await this.db.run({ accountId: ctx.accountId }, (tx) => tx.posTicket.findUnique({ where: { id }, select: { id: true, number: true, branchId: true } }));
       approver = await verifyPin(this.db, ctx, dto.approval.membershipId, dto.approval.pin, dto.type, head && head.branchId === ctx.branchId ? head : null);
     }
+    // Personel PIN'i ve sadakat kodu da ayrı işlemde denenir (ödeme reddedilse de sayılır).
+    const proof = await paymentProof(this.db, ctx, id, dto);
     const after = emptyAfter();
     try {
-      const res = await this.db.run({ accountId: ctx.accountId }, (tx) => this.apply(tx, ctx, id, dto, approver, after));
+      const res = await this.db.run({ accountId: ctx.accountId }, (tx) => this.apply(tx, ctx, id, dto, approver, after, proof));
       if (!res.duplicate) {
         for (const o of res.others ?? []) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: o.id, tableId: o.tableId, version: o.version });
         if (res.floor) this.events.publish(ctx.branchId, { type: 'floor' });
@@ -1340,6 +1344,7 @@ export class PosTicketsService {
     dto: TicketCommandDto,
     approver: OpsEnv['approver'] = null,
     after: AfterOps = emptyAfter(),
+    proof: PaymentProof = {},
   ): Promise<{ ticket: TicketView; duplicate: boolean; addedLineIds?: string[]; menuChanged?: boolean; others?: { id: string; tableId: string | null; version: number }[]; floor?: boolean; eventId?: string; result?: Record<string, unknown>; undo?: UndoOffer }> {
     // Satır kilidi: aynı adisyona gelen eşzamanlı komutlar sırayla işlenir. İki adisyonu değiştiren
     // komutta iki satır kimlik sırasıyla kilitlenir (karşılıklı birleştirmede kilitlenme olmasın).
@@ -1416,7 +1421,7 @@ export class PosTicketsService {
           message: 'Bu adisyon için bekleyen cihaz iadesi sonuçlandırılmalı.', ticket: ticketView(t),
         });
       }
-      const env: PayEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, cardLaterAllowed: !!cfg.offline?.enabled && cfg.offline.cardLater, terminal: this.terminal, notifications: this.notifications, after };
+      const env: PayEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, cardLaterAllowed: !!cfg.offline?.enabled && cfg.offline.cardLater, terminal: this.terminal, notifications: this.notifications, after, proof };
       payload = await runPayment(env);
     }
     // POS-6: mutfak komutları (gönder, marş, yeniden gönder, hesap fişi) ayrı dosyada.
@@ -1603,7 +1608,7 @@ export class PosTicketsService {
     // POS-6: mutfak kaydı ve fişler aynı işlemde (gönderim, iptal, taşıma, kapanış).
     await runKitchenHook({ tx, ctx, ticketId: t.id, type: dto.type, payload, before: { tableId: t.tableId, tableName: t.table?.name ?? null, status: t.status, number: t.number }, dto: dto as unknown as Record<string, unknown> });
     const ticket = ticketView(await this.load(tx, ctx, t.id));
-    return { ticket, duplicate: false, ...addedLines({ type: dto.type, payload }), menuChanged: effects.menu, others: effects.others, floor: effects.floor, eventId: done.eventId, result: payload, ...undoOffer(dto.type, payload, done.eventId, t.id, now), ...droppedNotesOf(payload) };
+    return { ticket, duplicate: false, ...addedLines({ type: dto.type, payload }), menuChanged: effects.menu, others: effects.others, floor: effects.floor, eventId: done.eventId, result: eventPayloadFor(dto.type, payload, seesCost(ctx.access, [{ id: ctx.branchId, businessId: ctx.businessId }])), ...undoOffer(dto.type, payload, done.eventId, t.id, now), ...droppedNotesOf(payload) };
   }
 
   /** `ticket-ops` için yardımcılar. */

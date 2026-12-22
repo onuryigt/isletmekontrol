@@ -26,6 +26,7 @@ import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { isModuleEnabled } from '../modules/module-state';
 import { CsvColumn, toCsv } from '../reports/csv';
+import { COST_PERMISSION_NOTE, seesCost } from '../stock/cost-access';
 import { recipeCost } from '../stock/stock-calc';
 import { loadRecipeData, toShape } from '../stock/stock-recipe-data';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
@@ -2123,8 +2124,10 @@ export class SalesDepthService {
     const sorted = [...groups.values()].sort((a, b) => (by === 'day' ? String(b.label).localeCompare(String(a.label)) : b.value - a.value)).slice(0, MAX_ROWS);
     const total = sorted.reduce((a, r) => a + r.value, 0);
     const stockOn = costs !== null;
+    // Modül açıkken maliyet gelmediyse kişinin yetkisi yetmiyordur: alanlar satırda da bulunmaz.
+    const hidden = !stockOn && (await isModuleEnabled(ctx.tx, 'STOCK'));
     const rows = sorted.map((r) => ({
-      label: r.label, quantity: qty(r.quantity), value: r.value, cost: stockOn && r.known ? r.cost : null, coverage: stockOn ? `${r.known}/${r.lines}` : null,
+      label: r.label, quantity: qty(r.quantity), value: r.value, ...(hidden ? {} : { cost: stockOn && r.known ? r.cost : null, coverage: stockOn ? `${r.known}/${r.lines}` : null }),
       receipts: r.sales.size, share: pct(r.value, total),
       // s-rapor: maliyeti bilinmeyen ürün satırı reçete sayfasına bağlanır (ürün adıyla aranır).
       ...(stockOn && by === 'product' && r.known < r.lines ? { _recipe: `/panel/stok/receteler?ara=${encodeURIComponent(String(r.label))}` } : {}),
@@ -2149,17 +2152,18 @@ export class SalesDepthService {
       chart: { labels: rows.slice(0, 10).map((r) => String(r.label)), series: [{ name: 'Liste değeri', values: rows.slice(0, 10).map((r) => r.value) }, ...(stockOn ? [{ name: 'Reçete maliyeti', values: rows.slice(0, 10).map((r) => num(r.cost)) }] : [])], kind: 'money' },
       notes: [
         'İkram, müşteriden alınmayan üründür: ciroya katılmaz, liste fiyatıyla ayrı gösterilir.',
-        stockOn ? 'Reçete maliyeti bugünkü reçete ve son alış maliyetiyle hesaplanır. Reçetesi olmayan ya da maliyeti eksik ürünler "maliyeti bilinen kalem" sayısına girmez.' : 'Reçete maliyeti için stok modülü gerekir; açıldığında maliyet ve kapsama sütunları görünür.',
+        stockOn ? 'Reçete maliyeti bugünkü reçete ve son alış maliyetiyle hesaplanır. Reçetesi olmayan ya da maliyeti eksik ürünler "maliyeti bilinen kalem" sayısına girmez.'
+          : hidden ? COST_PERMISSION_NOTE : 'Reçete maliyeti için stok modülü gerekir; açıldığında maliyet ve kapsama sütunları görünür.',
       ],
     };
   }
 
   /**
    * Ürün başına birim reçete maliyeti (kuruş), "işletme|ürün anahtarı" ile. Stok modülü
-   * kapalıysa null; reçetesi olmayan ya da maliyeti eksik üründe değer null.
+   * kapalıysa ya da kişi bütün şubelerde maliyeti göremiyorsa null; reçetesi olmayan ya da maliyeti eksik üründe değer null.
    */
   private async unitCosts(ctx: Ctx, parts: Row[]): Promise<Map<string, number | null> | null> {
-    if (!(await isModuleEnabled(ctx.tx, 'STOCK'))) return null;
+    if (!seesCost(ctx.access, ctx.scope.branches) || !(await isModuleEnabled(ctx.tx, 'STOCK'))) return null;
     const out = new Map<string, number | null>();
     for (const businessId of new Set(parts.map((p) => String(p.business_id)))) {
       const data = await loadRecipeData(ctx.tx, businessId);

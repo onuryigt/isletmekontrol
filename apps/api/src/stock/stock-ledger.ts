@@ -15,7 +15,6 @@
  * yoktur); düzeltme ters hareketle yapılır.
  */
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -25,6 +24,7 @@ import { applyLotMovement, LotInput } from './stock-lots';
 import { crossedBelowCritical, Dec, dec, formatQty, MAX_QUANTITY, MOVEMENT_TYPES, MovementType, roundQty, signFits, ZERO } from './stock';
 import { assertStockPeriodsOpen } from '../accounting/period-lock';
 import { tmsg } from '../i18n/msg';
+import { lockProducts } from './stock-locks';
 import { criticalStockNotice } from './stock-notices';
 import type { Lang } from '../i18n/dictionary';
 
@@ -93,11 +93,11 @@ export class StockLedger {
    */
   async post(tx: Tx, actor: LedgerActor, inputs: MovementInput[], opts: PostOptions = {}): Promise<{ movements: (PostedMovement | null)[]; crossings: CriticalCrossing[] }> {
     if (!inputs.length) return { movements: [], crossings: [] };
-    const productIds = [...new Set(inputs.map((i) => i.productId))].sort();
+    const productIds = [...new Set(inputs.map((i) => i.productId))];
     const warehouseIds = [...new Set(inputs.map((i) => i.warehouseId))];
 
     // Ürün kartlarını kilitle: aynı ürünün hareketleri sıraya girer.
-    await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "stock_products" WHERE "id" IN (${Prisma.join(productIds.map((id) => Prisma.sql`${id}::uuid`))}) ORDER BY "id" FOR UPDATE`);
+    await lockProducts(tx, productIds);
 
     const [products, warehouses] = await Promise.all([
       tx.stockProduct.findMany({

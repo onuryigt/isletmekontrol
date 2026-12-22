@@ -14,6 +14,7 @@ import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, 
 
 import { Access } from '../access/access';
 import { PrismaService, type Tx } from '../db/prisma.service';
+import { auditMetaWithoutCost, costBranches, seesCost } from '../stock/cost-access';
 import { toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { audit, AUDIT_ACTIONS } from './audit';
@@ -97,8 +98,10 @@ export class AuditTrailService {
   private async decorate(
     tx: Tx,
     rows: { id: string; action: string; actorUserId: string | null; entityType: string | null; entityId: string | null; meta: Prisma.JsonValue; ip: string | null; createdAt: Date }[],
+    access: Access,
     lang: Lang = 'tr',
   ) {
+    const showCost = access.isOwner || seesCost(access, await costBranches(tx));
     const actorIds = [...new Set(rows.map((r) => r.actorUserId).filter((x): x is string => !!x))];
     const actors = actorIds.length ? await tx.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, fullName: true, email: true } }) : [];
     const byId = new Map(actors.map((a) => [a.id, a]));
@@ -123,7 +126,7 @@ export class AuditTrailService {
         label: LABELS[r.action] ?? r.action,
         entityType: r.entityType,
         entityId: r.entityId,
-        meta: r.meta,
+        meta: showCost ? r.meta : auditMetaWithoutCost(r.action, r.meta),
         actor,
         branch: b ? { id: b, name: branchName.get(b) ?? null } : null,
         ip: platform ? null : r.ip,
@@ -137,7 +140,7 @@ export class AuditTrailService {
     const limit = q.limit ?? 50;
     return this.db.run(access, async (tx) => {
       const rows = await tx.auditLog.findMany({ where: this.where(q), orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit });
-      const items = await this.decorate(tx, rows);
+      const items = await this.decorate(tx, rows, access);
       return { items, nextBefore: rows.length === limit ? rows[rows.length - 1].createdAt : null };
     });
   }
@@ -175,7 +178,7 @@ export class AuditTrailService {
     const format = q.format ?? 'csv';
     return this.db.run(access, async (tx) => {
       const rows = await tx.auditLog.findMany({ where: this.where(q), orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: AUDIT_EXPORT_MAX });
-      const items = await this.decorate(tx, rows, lang);
+      const items = await this.decorate(tx, rows, access, lang);
       await audit(tx, access, {
         action: 'audit.exported',
         entityType: 'ACCOUNT',

@@ -17,6 +17,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { costJump } from '../finance/controls/controls';
 import { controlsOf } from '../finance/controls/controls.service';
 import { CsvColumn } from '../reports/csv';
+import { COST_READERS } from './cost-access';
 import { convertUnitPrice, Dec, num, ZERO } from './stock';
 import { profitOf, recipeCost, unitCostOf } from './stock-calc';
 import { actorName, assertSeesBusiness, coveredBusiness, dbDay, iso, requireAny, unitMap, unitsFor } from './stock-common';
@@ -26,7 +27,7 @@ import { CostQueryDto, CostRecordDto, RecalculateDto } from './stock2.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 
-export const COST_READERS = ['STOCK_VIEW', 'STOCK_MANAGE'] as const;
+export { COST_READERS };
 
 const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
 const money = (kurus: number) => `${(kurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;

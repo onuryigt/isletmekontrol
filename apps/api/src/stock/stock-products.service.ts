@@ -29,6 +29,7 @@ import {
   valueOf,
   ZERO,
 } from './stock';
+import { seesRecipeCost } from './cost-access';
 import { actorName, assertSeesBusiness, coveredBusiness, ensureUnits, ensureWarehouses, requireAny, STOCK_LOOKUP_READERS, StockBranch, unitMap, UnitRow, unitView, warehousesOf } from './stock-common';
 import { effectiveCritical, loadBranchLevels } from './stock-branch-levels';
 import { CreateProductDto, ImportProductsDto, ProductListQueryDto, UpdateProductDto } from './stock.dto';
@@ -205,10 +206,10 @@ export class StockProductsService {
   lookup(access: Access, businessId: string) {
     requireAny(access, STOCK_LOOKUP_READERS);
     return this.db.run(access, async (tx) => {
-      await assertSeesBusiness(tx, access, businessId, STOCK_LOOKUP_READERS);
+      const branches = await assertSeesBusiness(tx, access, businessId, STOCK_LOOKUP_READERS);
       await ensureUnits(tx, access.accountId);
       const units = await unitMap(tx);
-      const seesCost = access.has('STOCK_VIEW');
+      const seesCost = seesRecipeCost(access, branches);
       const rows = await tx.stockProduct.findMany({ where: { businessId, archivedAt: null }, include: PRODUCT_INCLUDE, orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }], take: LIST_LIMIT });
       return {
         items: rows.map((p) => ({
@@ -244,7 +245,7 @@ export class StockProductsService {
       const branchOf = new Map(branches.map((b) => [b.id, b]));
       const branchIds = branches.map((b) => b.id);
       const since30 = new Date(Date.now() - 30 * 86_400_000);
-      const [movementCount, lastEntryLine, entryCount, waste30, lastMovement] = await Promise.all([
+      const [movementCount, lastEntryLine, entryCount, waste30, waste30Unpriced, lastMovement] = await Promise.all([
         tx.stockMovement.count({ where: { productId: id, branchId: { in: branchIds } } }),
         tx.stockEntryLine.findFirst({
           where: { productId: id, entry: { status: 'ACTIVE', branchId: { in: branchIds } } },
@@ -253,6 +254,7 @@ export class StockProductsService {
         }),
         tx.stockEntryLine.count({ where: { productId: id, entry: { status: 'ACTIVE', branchId: { in: branchIds } } } }),
         tx.stockWaste.aggregate({ where: { productId: id, status: 'ACTIVE', branchId: { in: branchIds }, wasteDate: { gte: since30 } }, _sum: { baseQuantity: true, costAmount: true }, _count: { _all: true } }),
+        tx.stockWaste.count({ where: { productId: id, status: 'ACTIVE', branchId: { in: branchIds }, wasteDate: { gte: since30 }, costAmount: null } }),
         tx.stockMovement.findFirst({ where: { productId: id, branchId: { in: branchIds } }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
       ]);
       const rows = warehouses
@@ -292,7 +294,8 @@ export class StockProductsService {
                 unitPrice: lastEntryLine.unitPrice,
               }
             : null,
-          waste30: { count: waste30._count._all, quantity: Number(waste30._sum.baseQuantity ?? 0), cost: waste30._sum.costAmount ?? 0 },
+          // Tutarı bilinmeyen kayıt varsa toplam da bilinmez; 0 yazılmaz.
+          waste30: { count: waste30._count._all, quantity: Number(waste30._sum.baseQuantity ?? 0), cost: waste30Unpriced ? null : (waste30._sum.costAmount ?? 0), unpricedCount: waste30Unpriced },
         },
         canManage: access.coversBusiness('STOCK_MANAGE', p.businessId),
         // Reçeteler ve "kullanan ürünler" 50. aşamada eklenecek.
@@ -339,7 +342,8 @@ export class StockProductsService {
   }
 
   private async assertNameFree(tx: Tx, businessId: string, name: string, exceptId?: string) {
-    const same = await tx.stockProduct.findMany({ where: { businessId, archivedAt: null, name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
+    // Harf eşlemesi veritabanının yerel ayarına bağlıdır (I/ı, İ/i); karşılaştırma burada Türkçe kuralla yapılır.
+    const same = await tx.stockProduct.findMany({ where: { businessId, archivedAt: null, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
     if (same.some((s) => nameKey(s.name) === nameKey(name))) throw new ConflictException('Bu adla bir stok ürünü zaten var.');
   }
 

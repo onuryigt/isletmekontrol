@@ -291,7 +291,7 @@ export function countDiff(counted: Dec, expected: Dec, unitCost: Dec | null): Co
 // ---------------------------------------------------------------------------
 
 /** Satır tutarı: miktar × birim fiyat × (1 - indirim), kuruşa yuvarlanmış. */
-export function transferLineTotal(quantity: Dec | number, unitPrice: number, discountBp: number): number {
+export function transferLineTotal(quantity: Dec | number, unitPrice: Dec | number, discountBp: number): number {
   return kurus(dec(quantity).mul(unitPrice).mul(10_000 - discountBp).div(10_000));
 }
 

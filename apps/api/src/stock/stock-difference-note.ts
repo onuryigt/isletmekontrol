@@ -19,7 +19,7 @@ type Line = {
   damagedQuantity: number | null;
   differenceReasonLabel: string | null;
   differenceNote: string | null;
-  lossAmount: number;
+  lossAmount: number | null;
 };
 
 export interface DifferenceNoteInput {

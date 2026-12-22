@@ -216,6 +216,8 @@ export class ReasonDto {
 // --- Transfer ---
 
 export class TransferLineDto {
+  /** Düzeltmede satırın kimliği (transfer ayrıntısındaki `id`); yeni satırda ve gönderimde boş. */
+  @IsOptional() @IsUUID() id?: string;
   @IsUUID() productId!: string;
   @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) quantity!: number;
   @IsUUID() unitId!: string;

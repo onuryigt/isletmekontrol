@@ -12,6 +12,7 @@ import { Access } from '../access/access';
 import { zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { isModuleEnabled } from '../modules/module-state';
+import { COST_PERMISSION_NOTE, seesCost } from '../stock/cost-access';
 import { recipeCost } from '../stock/stock-calc';
 import { loadRecipeData, toShape } from '../stock/stock-recipe-data';
 import { tl } from '../finance/ledger-common';
@@ -52,6 +53,7 @@ export class PosStaffAccountReportsService {
       start: zonedInstant(from, 0, tz),
       end: zonedInstant(to, 24 * 60, tz),
       branchIds: allowed.map((b) => b.id),
+      branches: allowed,
       branchName: new Map(branches.map((b) => [b.id, b.name])),
       wholeBusiness: allowed.length === branches.length && !q.branchId,
     };
@@ -183,8 +185,9 @@ export class PosStaffAccountReportsService {
       }
       const txs = await this.spends(tx, s, q);
       const flat = txs.flatMap((t) => ((t.items as unknown as StaffItem[]) ?? []).filter((i) => !q.menuItemId || i.menuItemId === q.menuItemId).map((i) => ({ t, i })));
-      // Reçete maliyeti (birim, kuruş): yalnız stok modülü açıkken.
-      const stockOn = await isModuleEnabled(tx, 'STOCK');
+      // Reçete maliyeti (birim, kuruş): yalnız stok modülü açıkken ve kişi bu şubelerin hepsinde stok değerini görebiliyorsa.
+      const moduleOn = await isModuleEnabled(tx, 'STOCK');
+      const stockOn = moduleOn && seesCost(access, s.branches);
       const unitCost = new Map<string, number | null>();
       if (stockOn && flat.length) {
         const data = await loadRecipeData(tx, q.businessId);
@@ -231,7 +234,7 @@ export class PosStaffAccountReportsService {
         to: s.to,
         groupBy,
         costAvailable: stockOn,
-        note: stockOn ? null : COST_NOTE,
+        note: stockOn ? null : moduleOn ? COST_PERMISSION_NOTE : COST_NOTE,
         rows,
         detail: detail.reverse(),
         totals: {
@@ -525,14 +528,16 @@ export function reportFile(report: StaffAccountReport, data: any, format: 'csv' 
     ], data.rows, meta, ['', 'Toplam', '', '', '', qty(data.totals.quantity), data.totals.points, tl(data.totals.discount), tl(data.totals.amount)]);
   }
   if (report === 'staff-consumption') {
+    // Maliyet yetkisi olmayana sütun hiç yazılmaz; stok modülü kapalıyken sütun boş kalır.
+    const hidden = data.note === COST_PERMISSION_NOTE;
     return localizedTableFile<any>(lang, format, `personel-tuketimi-${data.from}_${data.to}`, 'Personel tüketimi', [
       { header: data.groupBy === 'STAFF' ? 'Personel' : data.groupBy === 'ITEM' ? 'Ürün' : 'Gün', value: (r) => r.label, width: 26 },
       { header: 'Adet', value: (r) => qty(r.quantity), width: 8 },
       { header: 'Puan', value: (r) => r.points, width: 8 },
       { header: 'Liste değeri (TL)', value: (r) => tl(r.listValue), width: 16 },
-      { header: 'Maliyet (TL)', value: (r) => (r.cost === null ? null : tl(r.cost)), width: 14 },
+      ...(hidden ? [] : [{ header: 'Maliyet (TL)', value: (r: any) => (r.cost === null ? null : tl(r.cost)), width: 14 }]),
       { header: 'Adisyon', value: (r) => r.ticketCount, width: 8 },
-    ], data.rows, meta, ['Toplam', qty(data.totals.quantity), data.totals.points, tl(data.totals.listValue), data.totals.cost === null ? null : tl(data.totals.cost), '']);
+    ], data.rows, meta, ['Toplam', qty(data.totals.quantity), data.totals.points, tl(data.totals.listValue), ...(hidden ? [] : [data.totals.cost === null ? null : tl(data.totals.cost)]), '']);
   }
   if (report === 'loyalty-products') {
     return localizedTableFile<any>(lang, format, `sadakat-urunleri-${data.from}_${data.to}`, 'Loyalty ürünleri', [

@@ -13,11 +13,13 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { hashPassword, verifyPassword } from '../auth/password';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { actorName } from '../stock/stock-common';
 import { loadBranch } from '../workforce/workplace';
 import { nextLoginHistory } from './hub.state';
 import { initialsOf, membersWithAccess } from './members';
-import { DIRECT_PIN_LOCK_MS, DIRECT_PIN_MAX_FAILS, PIN_LOCK_MS, PIN_MAX_FAILS, pinProblem, pinVersion, SESSION_TTL_MS, signStaffSession } from './pin';
+import { DIRECT_PIN_LOCK_MS, DIRECT_PIN_MAX_FAILS, pinProblem, pinVersion, SESSION_TTL_MS, signStaffSession } from './pin';
+import { lockPin, pinLockedUntil, tryPin } from './pin-guard';
 import { sha256, type TerminalCtx } from './pos-auth.service';
 import { randomUUID } from 'node:crypto';
 import { tmsg } from '../i18n/msg';
@@ -159,25 +161,23 @@ export class PosStaffService {
   /** Terminal: PIN ile giriş → personel oturumu. */
   login(ctx: TerminalCtx, membershipId: string, pin: string, now = Date.now()) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      const p = await tx.posStaffPin.findUnique({ where: { membershipId } });
+      // Kilit sırası doğrudan PIN'le aynı: önce terminal, sonra kişinin PIN'i.
+      await lockRow(tx, 'pos_terminals', ctx.terminalId);
+      const p = await lockPin(tx, membershipId);
       const [m] = p ? await membersWithAccess(tx, ctx.accountId, { ids: [membershipId] }) : [];
       if (!p || !m || !m.access.coversBranch(SELL, { id: ctx.branchId, businessId: ctx.businessId })) {
         throw new UnauthorizedException({ statusCode: 401, code: 'POS_PIN_INVALID', message: 'Bu kişi bu terminalde satış yapamaz.' });
       }
-      if (p.lockedUntil && p.lockedUntil.getTime() > now) throw pinLocked(p.lockedUntil);
-      if (!(await verifyPassword(pin, p.pinHash))) {
-        const fails = p.failedAttempts + 1;
-        const lockedUntil = fails >= PIN_MAX_FAILS ? new Date(now + PIN_LOCK_MS) : null;
-        await tx.posStaffPin.update({ where: { id: p.id }, data: { failedAttempts: lockedUntil ? 0 : fails, lockedUntil } });
-        if (lockedUntil) {
-          await audit(tx, { accountId: ctx.accountId }, { action: 'pos.pin_locked', entityType: 'Membership', entityId: membershipId, meta: { terminalId: ctx.terminalId } });
-          return { error: pinLocked(lockedUntil) };
-        }
+      const until = pinLockedUntil(p, now);
+      if (until) throw pinLocked(until);
+      const tried = await tryPin(tx, p, pin, now, { terminalId: ctx.terminalId });
+      if (!tried.ok) {
+        const { lockedUntil, attemptsLeft } = tried;
+        if (lockedUntil) return { error: pinLocked(lockedUntil) };
         return {
-          error: new UnauthorizedException({ statusCode: 401, code: 'POS_PIN_INVALID', attemptsLeft: PIN_MAX_FAILS - fails, message: tmsg('PIN hatalı. {PIN_MAX_FAILS} deneme hakkınız kaldı.', { PIN_MAX_FAILS: PIN_MAX_FAILS - fails }) }),
+          error: new UnauthorizedException({ statusCode: 401, code: 'POS_PIN_INVALID', attemptsLeft, message: tmsg('PIN hatalı. {PIN_MAX_FAILS} deneme hakkınız kaldı.', { PIN_MAX_FAILS: attemptsLeft }) }),
         };
       }
-      await tx.posStaffPin.update({ where: { id: p.id }, data: { failedAttempts: 0, lockedUntil: null, lastUsedAt: new Date(now) } });
       await tx.posTerminal.update({ where: { id: ctx.terminalId }, data: { lastStaffName: m.fullName } });
       return this.issue(tx, ctx, m, p.pinHash, now);
     }).then((r) => {
@@ -208,7 +208,12 @@ export class PosStaffService {
       const memberOf = new Map(members.map((m) => [m.membershipId, m]));
       const candidates = pins.filter((p) => memberOf.has(p.membershipId) && !(p.lockedUntil && p.lockedUntil.getTime() > now) && (p.pinLength === null || p.pinLength === pin.length));
       const checks = await Promise.all(candidates.map(async (p) => ((await verifyPassword(pin, p.pinHash)) ? p : null)));
-      const hits = checks.filter((p): p is NonNullable<typeof p> => !!p);
+      let hits = checks.filter((p): p is NonNullable<typeof p> => !!p);
+      if (hits.length === 1) {
+        // Karşılaştırma sürerken kişi adla denemelerde kilitlenmiş ya da PIN'i değişmiş olabilir.
+        const cur = await lockPin(tx, hits[0].membershipId);
+        hits = cur && cur.pinHash === hits[0].pinHash && !pinLockedUntil(cur, now) ? [cur] : [];
+      }
       if (!hits.length) {
         const fails = (term?.directPinFails ?? 0) + 1;
         const lockedUntil = fails >= DIRECT_PIN_MAX_FAILS ? new Date(now + DIRECT_PIN_LOCK_MS) : null;
