@@ -923,6 +923,7 @@ export function useTicketOps(d: TicketOpsDeps) {
 
   return {
     ops,
+    opsState,
     available,
     blocked,
     isDraft,

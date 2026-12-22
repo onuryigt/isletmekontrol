@@ -70,6 +70,7 @@ import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './Quantity
 import { SetMenuDialog } from './SetMenuDialog';
 import { TicketPanel } from './TicketPanel';
 import { type DrawerMode, TicketsDrawer } from './TicketsDrawer';
+import { OpsRetry } from './OpsRetry';
 import { TopBar } from './TopBar';
 import { PosShellContext, shellNav, usePosShell } from './PosShell';
 import type { ViewLine } from './ticketModel';
@@ -1454,7 +1455,7 @@ export function SaleScreen({
 
   return (
     // Kök kapsayıcı: mutlak konumlu (ekran okuyucu) öğeler sayfayı yana genişletmesin.
-    <Box sx={{ position: 'relative', height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr) auto auto', gridTemplateColumns: 'minmax(0,1fr)', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden',
+    <Box sx={{ position: 'relative', height: '100dvh', display: 'grid', gridTemplateRows: opsCtl.opsState.canRetry ? 'auto auto minmax(0,1fr) auto auto' : 'auto minmax(0,1fr) auto auto', gridTemplateColumns: 'minmax(0,1fr)', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden',
       ...(!phone && {
         '--rail-width': { xs: '88px', lg: '112px' },
         '& > main': {
@@ -1517,6 +1518,7 @@ export function SaleScreen({
         ]}
       />
       </PosShellContext.Provider>
+      {opsCtl.opsState.canRetry && <OpsRetry refresh={opsCtl.opsState.refresh} />}
       <Box
         component="main"
         sx={{
