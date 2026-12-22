@@ -53,7 +53,7 @@ export function InterruptedPayment({ rt, terminalId, member }: { rt: OfflineRunt
     <Snackbar open={!open} anchorOrigin={{ vertical: 'top', horizontal: 'center' }}>
       <Alert severity="warning" action={own ? <Button color="inherit" sx={{ minHeight: 44 }} onClick={() => setOpen(true)}>{t('Kontrol et', 'Review')}</Button> : undefined}>
         {own ? label + ' · ' + t('Ödeme belirsiz. Tekrar para almayın.', 'Payment uncertain. Do not collect again.')
-          : t('Önceki kasiyerin kontrol etmesi gereken ödeme var.', 'The previous cashier must review a payment.')}
+          : [label, entry.staffName, t('Önceki kasiyerin kontrol etmesi gereken ödeme var.', 'The previous cashier must review a payment.')].filter(Boolean).join(' · ')}
       </Alert>
     </Snackbar>
     <Dialog open={own && open} onClose={() => setOpen(false)} aria-labelledby="print-review-title">

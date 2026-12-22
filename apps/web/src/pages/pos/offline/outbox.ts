@@ -10,6 +10,7 @@
  * sırayla (tek zincir) IndexedDB'ye gider.
  */
 import type { TicketCommand } from '../../../lib/pos';
+import { paymentPrintMarks, type PendingPaymentPrint } from './tillPrint';
 import type { PosDb } from './idb';
 import type { CashDiffBody } from './sync';
 import type { ConflictInfo } from './rebase';
@@ -93,6 +94,8 @@ export interface OutboxEntry {
   relay?: OutboxRelay;
   /** Ana kasada: aktarılan gönderimin fiş niyeti ve sonucu. */
   hubPrint?: HubPrintIntent;
+  /** Geç gelen sonucu ilk aktarımdan önce okunacak ödeme fişi veya çekmece. */
+  pendingPaymentPrint?: PendingPaymentPrint[];
   /**
    * §24 ana kasa: işaretsiz kabul edilen ödemenin fiş sonucunu bekleme başlangıcı
    * (bu sürece buluta gitmez; `PAY_MARK_WAIT_MS` dolunca bekleme biter, fişi sunucu basar).
@@ -226,6 +229,15 @@ export function movedFromHub(e: Pick<OutboxEntry, 'relay' | 'noRelay'>): Partial
   return e.relay?.maybeRelayed || e.relay?.relayState === 'relayed' || e.noRelay ? { relay: undefined, noRelay: true } : {};
 }
 
+/** İlk gönderimde kesinleştir. Tekrar aynı içerikle gitmeli. */
+export function resolvePaymentPrint(e: OutboxEntry, store?: Pick<Storage, 'getItem' | 'setItem'>) {
+  const jobs = e.pendingPaymentPrint;
+  const cmd = e.cmd;
+  if (!jobs?.length || cmd?.type !== 'PAY' || !cmd.localPrinted || e.maybeSent || e.relay?.maybeRelayed) return {};
+  const localPrinted = paymentPrintMarks(cmd.localPrinted, jobs, store);
+  return { cmd: { ...cmd, localPrinted }, pendingPaymentPrint: undefined };
+}
+
 export type NewOutboxEntry = Omit<OutboxEntry, 'seq' | 'state' | 'attempts'> & Partial<Pick<OutboxEntry, 'state' | 'attempts'>>;
 
 export class OutboxFullError extends Error {
@@ -238,6 +250,15 @@ export class OutboxFullError extends Error {
 
 const TMP = /^tmp-/;
 export const isTmpLine = (id: string | undefined | null): id is string => !!id && TMP.test(id);
+
+/** Yalnız adisyona yansıyan tutar. Alınan nakit ve imza kuyrukta aynen kalır. */
+export function ticketCommand(e: Pick<OutboxEntry, 'cmd' | 'hubExcess'>): TicketCommand | undefined {
+  const cmd = e.cmd;
+  if (cmd?.type !== 'PAY' || !e.hubExcess) return cmd;
+  const amount = (cmd.amount ?? 0) - e.hubExcess;
+  if (amount <= 0) return undefined;
+  return { ...cmd, amount, ...(cmd.tendered != null ? { tendered: cmd.tendered - e.hubExcess } : {}) };
+}
 
 /** Komutun hedef kalemi (varsa). */
 export function cmdLineId(cmd: TicketCommand | undefined): string | undefined {

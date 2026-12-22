@@ -950,6 +950,8 @@ export interface Ticket {
   offline?: boolean;
   /** POS-10b: ödemesi cihazdaki kuyrukta; adisyon yerelde kapandı ("Kapandı (kuyrukta)"). */
   queuedClose?: boolean;
+  /** Yalnız ödeme sonucu ekranında. Fiş ve çekmece uyarısı komuta yazılmaz. */
+  localPrintWarning?: string;
   /** POS-4b: kişi başı servis ücreti var ama kişi sayısı yok (ücret uygulanmadı). */
   needsGuestCount?: boolean;
 }

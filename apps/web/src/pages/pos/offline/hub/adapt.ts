@@ -13,7 +13,7 @@ import type { FloorTicket, FloorView } from '../../../../lib/posFloor';
 import { kitchenSend, markKitchenLines } from '../kitchenGuard';
 import { mergeUnits } from '../../../../lib/posOptions';
 import { applyOptimistic, pricingUnit, type ViewLine } from '../../ticketModel';
-import { isTmpLine, type OutboxEntry, tmpOwner } from '../outbox';
+import { isTmpLine, type OutboxEntry, ticketCommand, tmpOwner } from '../outbox';
 import { changesPrice, missingRules, priceRows, rowNet, ticketPromo } from '../../ticketPricing';
 import type { HubDiscount, HubLine, HubTicket } from './protocol';
 import type { HubTicketView } from './server';
@@ -116,9 +116,10 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     }
     return true;
   });
-  const projected = canProject && entries.length ? applyOptimistic(base, entries.flatMap(e => e.cmd ? [{
-    cmd: e.cmd, opId: e.opId, createdAt: e.createdAt, queued: true, outbox: true, closes: !!e.closes,
-  }] : []), menu.items, menu.groups, menu.pricing) : null;
+  const projected = canProject && entries.length ? applyOptimistic(base, entries.flatMap(e => {
+    const cmd = ticketCommand(e);
+    return cmd ? [{ cmd, opId: e.opId, createdAt: e.createdAt, queued: true, outbox: true, closes: !!e.closes }] : [];
+  }), menu.items, menu.groups, menu.pricing) : null;
   if (projected) base = projected;
   const edits = projected ? [] : entries;
   const addedAt = new Map(base.lines.map(l => [l.id, l.createdAt]));
@@ -140,7 +141,11 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   }
   const paidOps: Record<string, number> = {};
   if (projected) {
-    for (const e of entries) if (e.cmd?.type === 'PAY') paidOps[e.opId] = e.cmd.amount ?? 0;
+    for (const e of entries) {
+      if (e.cmd?.type !== 'PAY') continue;
+      const cmd = ticketCommand(e);
+      paidOps[e.opId] = cmd?.type === 'PAY' ? cmd.amount ?? 0 : 0;
+    }
     if (entries.some(e => e.cmd?.type === 'PAY' && e.closes)) open = false;
   }
   for (const e of edits) {

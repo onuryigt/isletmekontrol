@@ -10,7 +10,7 @@ import { DEFAULT_PRINT_SETTINGS, targetsFor, type PrintSettingsValues } from '..
 import type { BillReceiptData, KitchenReceiptData, PrintChannel, PrintEvent, PrintRule, ReceiptBlock, ReceiptDetail } from '../../../lib/printRender/print-types';
 import { allocate, vatOf } from '../../../lib/posPricing/money';
 import { renderReceipt } from '../../../lib/printRender/receipt-render';
-import { printOnTill, tillAlive, type TillJob, type TillOptions, type TillPrinter } from './tillPrint';
+import { printOnTill, tillAlive, type TillJob, type TillOptions, type TillPrinter, type TillResult, type PendingPaymentPrint } from './tillPrint';
 
 export const KIT_KEY = 'ik.pos.printkit';
 export const SENT_KEY = 'ik.pos.lp.sent';
@@ -457,7 +457,29 @@ export function localPrintReady(store: Store = localStorage): boolean {
   return tillAlive(store) && !!loadKit(store);
 }
 
+/**
+ * Kapanış ve çekmece aynı iş olabilir. Cihaz işi aldıktan sonra yanıt
+ * kaybolduysa basıldı demeyiz. Tekrarı önleyen işaretleri ayrı izleriz.
+ */
+export function paymentPrintState(jobs: TillJob[], results: Record<string, TillResult>) {
+  const pending: PendingPaymentPrint[] = [];
+  const confirmed = printedMarks(jobs, results);
+  const marks = new Set(confirmed);
+  for (const j of jobs) {
+    if (j.kind === 'KITCHEN' || !uncertainPrint(results[j.id])) continue;
+    const prevent = printedMarks([j], { [j.id]: { ok: true } });
+    pending.push({ id: j.id, at: j.at, marks: prevent });
+    for (const mark of prevent) marks.add(mark);
+  }
+  return { marks: [...marks], pending };
+}
+
+export function uncertainPrint(result: TillResult | undefined): boolean {
+  return !result || (!result.ok && result.code === 'DELIVERY_UNKNOWN');
+}
+
 export interface LocalPrintOutcome {
+  pendingPayment?: PendingPaymentPrint[];
   unsure?: boolean;
   /** Sunucuya gidecek işaretler (`localPrinted`). */
   marks: string[];
@@ -509,10 +531,10 @@ export async function printLocally(
   if (unsure) for (const j of jobs) {
     if (j.kind === 'KITCHEN' && results[j.id]?.code === 'DELIVERY_UNKNOWN') results[j.id] = { ...results[j.id], ok: true };
   }
-  const marks = printedMarks(jobs, results);
+  const { marks, pending } = paymentPrintState(jobs, results);
   const kitchenOk = jobs.some((j) => j.kind === 'KITCHEN' && results[j.id]?.ok);
   // Bir yazıcı bile bastıysa kalemler basıldı sayılır; basamayan yazıcının fişini bağlantı gelince sunucu basar.
   if (kitchenOk) markSent(view.id, fresh, store);
-  const bad = jobs.find((j) => !results[j.id]?.ok);
-  return { marks, ...(unsure ? { unsure } : {}), error: bad ? `${bad.printer.name}: ${results[bad.id]?.error ?? 'basılamadı'}` : null, kitchen: kitchenOk ? fresh : [], jobs: jobs.length };
+  const bad = jobs.find((j) => !results[j.id]?.ok && !pending.some(p => p.id === j.id));
+  return { marks, ...(pending.length ? { pendingPayment: pending } : {}), ...(unsure ? { unsure } : {}), error: bad ? `${bad.printer.name}: ${results[bad.id]?.error ?? 'basılamadı'}` : null, kitchen: kitchenOk ? fresh : [], jobs: jobs.length };
 }

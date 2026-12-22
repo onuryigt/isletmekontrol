@@ -259,6 +259,8 @@ export interface CommandResponse extends HubEnvelope {
   /** PAY_BUSY: ana kasa kendi tahsilatını sürdürüyor, ikinci kasa uyarıyı atlayamaz. */
   paymentInProgress?: true;
   paymentTerminal?: string;
+  paymentUncertain?: true;
+  pendingAmount?: number;
   /** Ana kasanın verdiği geçici numara (OPEN). */
   tempNumber?: number;
   /** TABLE_BUSY: masadaki adisyon. */
@@ -398,9 +400,12 @@ function command(v: unknown, where: string): TicketCommand {
     optType(o, 'mode', where, ['string']);
     optType(o, 'reserve', where, ['boolean']);
     if (typeof o.amount !== 'number' || !(o.amount > 0) || !relayablePay(o)) throw new Bad('HUB_BAD_REQUEST', `${where}: yalnız tutarla nakit ödeme`);
+    // Mutfağa henüz gönderilmemiş ürünleri kasa, kapanış sırasında
+    // mutfak fişiyle birlikte basabilir. SEND yine yalnız mutfak içindir.
     const marks = o.localPrinted;
-    if (marks !== undefined && (!Array.isArray(marks) || marks.length > MAX_MARKS || marks.some((m) => typeof m !== 'string' || !PAY_MARK.test(m)))) {
-      throw new Bad('HUB_BAD_REQUEST', `${where}.localPrinted: fiş/çekmece işareti listesi bekleniyor`);
+    if (marks !== undefined && (!Array.isArray(marks) || marks.length > MAX_MARKS ||
+      marks.some(m => typeof m !== 'string' || (!PAY_MARK.test(m) && !KITCHEN_MARK.test(m))))) {
+      throw new Bad('HUB_BAD_REQUEST', `${where}.localPrinted: fiş, mutfak veya çekmece işaretleri bekleniyor`);
     }
     return o as unknown as TicketCommand;
   }

@@ -15,8 +15,8 @@
  *   gönderebilir (sunucu tek kaydeder).
  */
 import type { Ticket, TicketCommand } from '../../../../lib/pos';
-import { kitchenPlan, loadKit, receiptJobs, type LocalLine, type LocalTicket, markSent, printedMarks, unsentLines } from '../localPrint';
-import { type HubPrintIntent, isTmpLine, type NewOutboxEntry, type Outbox, type OutboxEntry, type OutboxRelay, tmpOwner } from '../outbox';
+import { paymentPrintState, uncertainPrint, kitchenPlan, loadKit, receiptJobs, type LocalLine, type LocalTicket, markSent, printedMarks, unsentLines } from '../localPrint';
+import { resolvePaymentPrint, type HubPrintIntent, isTmpLine, type NewOutboxEntry, type Outbox, type OutboxEntry, type OutboxRelay, tmpOwner } from '../outbox';
 import { printOnTill, tillAlive, type TillJob, type TillResult } from '../tillPrint';
 import type { OpError } from '../rebase';
 import { HUB_HANDOVER_CODES, HUB_READ_NEEDS_STAFF } from '../sync';
@@ -105,6 +105,7 @@ export interface HubSnapshot {
 const NONE: HubSnapshot = { role: 'none', hubName: null, light: null, route: null, devices: 0, pending: 0, conflicts: 0, waiting: 0, tickets: [], shellCode: null, shellMessage: null, printIssue: null };
 
 export interface HubLinkDeps {
+  pendingAmount?: (terminalId: string, ticketId: string) => Promise<number | undefined>;
   app: string;
   store?: Store;
   now?: () => number;
@@ -174,6 +175,7 @@ export class HubLink {
   private verifyClient = false;
   private waitingForShell = false;
   private server: HubServer | null = null;
+  private readonly paying = new Set<string>();
   readonly liveness = new HubLiveness();
   readonly mirror = new HubMirror();
   private routeNow: HubRoute | null = null;
@@ -184,6 +186,9 @@ export class HubLink {
   private dirty = true;
   private lastStatus = '';
   private epochSeenAt: number | null = null;
+  // Oturum kapanır veya cihazın ana kasa bağlantısı değişirse eski aktarım
+  // aynı işlem kimliğiyle yeni ekrana gelen yanıtı okuyamaz.
+  private relaySession = new AbortController();
   private pumping: Promise<void> | null = null;
   /** Ana kasa: fişi basılmakta olan aktarılmış SEND'ler (bitene kadar buluta gönderilmez). */
   private printing = new Set<string>();
@@ -279,6 +284,7 @@ export class HubLink {
     }
     const generation = ++this.generation;
     const current = () => generation === this.generation && this.d.terminalId() === device;
+    if (!this.available() && this.info?.role === 'hub' && this.info.terminalId === device && this.paying.size) return;
     this.waitingForShell = !this.available();
     this.restoring = false;
     if (this.waitingForShell || !device) {
@@ -334,6 +340,10 @@ export class HubLink {
     const prev = this.info;
     this.info = info;
     if (prev?.role !== info?.role || prev?.terminalId !== info?.terminalId || prev?.epoch !== info?.epoch) {
+      if (prev?.role === 'client' && !this.relaySession.signal.aborted) {
+        this.relaySession.abort();
+        this.relaySession = new AbortController();
+      }
       this.server = null;
       this.routeNow = null;
       this.lastLinkAt = 0;
@@ -344,6 +354,7 @@ export class HubLink {
       if (info?.role === 'hub') {
         clearHubInbox(this.store);
         this.server = new HubServer({
+          pendingAmount: this.d.pendingAmount,
           terminalId: info.terminalId,
           name: info.name ?? 'Ana kasa',
           app: this.d.app,
@@ -389,6 +400,7 @@ export class HubLink {
 
   start() {
     if (this.timers.length) return;
+    if (this.relaySession.signal.aborted) this.relaySession = new AbortController();
     this.unsub = this.d.outbox.subscribe(() => {
       this.dirty = true;
     });
@@ -409,6 +421,7 @@ export class HubLink {
 
   stop() {
     ++this.generation;
+    this.relaySession.abort();
     for (const t of this.timers.splice(0)) clearInterval(t);
     this.unsub?.();
     this.unsub = null;
@@ -507,6 +520,9 @@ export class HubLink {
     }
     if (!this.info) return;
     if (!this.available()) {
+      // Kasa uygulaması yazıcıyı beklerken canlılık bildirimi gecikebilir.
+      // Kimlik ve görev değişiklikleri yine setInfo üzerinden işlenir.
+      if (this.info.role === 'hub' && this.paying.size) return;
       this.waitingForShell = true;
       this.setInfo(null);
       return;
@@ -566,7 +582,9 @@ export class HubLink {
         const rec = await this.d.relayLog.get(e.opId).catch(() => undefined);
         if (rec && rec.response.result !== 'rejected') await this.d.relayLog.put({ ...rec, response: { ...rec.response, print: report } });
         this.printIssue = { at: this.now(), text: `${intent.label}: basım yarıda kaldı` };
-        this.d.notify?.('warning', `Mutfak fişi belirsiz · ${intent.label}: kasa basarken kapandı, yeniden basılmadı. Mutfakta kontrol edin.`);
+        this.d.notify?.('warning', cmd.type === 'PAY'
+          ? `Ödeme fişi belirsiz · ${intent.label}. Kasa basarken kapandı. Tekrar basmadan önce yazıcıyı kontrol edin.`
+          : `Mutfak fişi belirsiz · ${intent.label}: kasa basarken kapandı, yeniden basılmadı. Mutfakta kontrol edin.`);
         this.dirty = true;
       }
     } finally {
@@ -823,9 +841,10 @@ export class HubLink {
     if (!jobs.length) return release({ by: 'none', done: true, marks: [], missed: [] });
     const print = this.d.printTill ?? ((j: TillJob[]) => printOnTill(j, { store: this.store, now: this.now }));
     this.printing.add(opId);
-    const intent: HubPrintIntent = { state: 'printing', marks: printedMarks(jobs, Object.fromEntries(jobs.map((j) => [j.id, { ok: true }]))), lines: [], label: `${label} fişi`, at: this.now() };
+    const planned = paymentPrintState(jobs, {});
+    const intent: HubPrintIntent = { state: 'printing', marks: planned.marks, lines: [], label: `${label} fişi`, at: this.now() };
     // Niyet basımdan ÖNCE kalıcı: basarken kapanırsa yeniden basılmaz (`recoverPrints`).
-    await this.d.outbox.update(e.seq, { hubPrint: intent, awaitMarks: undefined });
+    await this.d.outbox.update(e.seq, { hubPrint: intent, pendingPaymentPrint: planned.pending, awaitMarks: undefined });
     const done = (async (): Promise<HubPrintReport> => {
       let results: Record<string, TillResult> = {};
       try {
@@ -833,11 +852,21 @@ export class HubLink {
       } catch {
         results = {};
       }
-      const printed = printedMarks(jobs, results);
+      const { marks, pending } = paymentPrintState(jobs, results);
       const cur = this.d.outbox.byOp(opId);
-      if (cur?.cmd) await this.d.outbox.update(cur.seq, { ...(printed.length ? { cmd: { ...cur.cmd, localPrinted: printed } as TicketCommand } : {}), hubPrint: { ...intent, state: 'done', marks: printed } });
-      const failed = jobs.filter((j) => !results[j.id]?.ok).map((j) => ({ station: j.printer.name, reason: 'FAILED' as const }));
-      const report: HubPrintReport = { by: 'hub', done: true, marks: printed, missed: failed };
+      if (cur?.cmd) await this.d.outbox.update(cur.seq, {
+        ...(marks.length ? { cmd: { ...cur.cmd, localPrinted: marks } as TicketCommand } : {}),
+        pendingPaymentPrint: pending.length ? pending : undefined,
+        hubPrint: { ...intent, state: pending.length ? 'unsure' : 'done', marks },
+      });
+      const failed = jobs.filter(j => !results[j.id]?.ok && !uncertainPrint(results[j.id]))
+        .map(j => ({ station: j.printer.name, reason: 'FAILED' as const }));
+      const report: HubPrintReport = { by: 'hub', done: true, marks, missed: failed, ...(pending.length ? { unsure: true } : {}) };
+      if (pending.length) {
+        const text = label + ': Fiş veya çekmece sonucu belirsiz. Tekrar göndermeden önce kontrol edin.';
+        this.printIssue = { at: this.now(), text };
+        this.d.notify?.('warning', text);
+      }
       this.notePrintIssue(label, who, report, 'Fiş');
       return report;
     })().finally(() => {
@@ -852,8 +881,9 @@ export class HubLink {
   private notePrintIssue(label: string, who: string, r: HubPrintReport, what = 'Mutfak fişi') {
     if (!r.missed.length) return;
     const text = `${label}${who ? ` (${who})` : ''}: ${missedText(r)}`;
-    this.printIssue = { at: this.now(), text };
-    this.d.notify?.('warning', `${what} · ${text}`);
+    const message = `${what} · ${text}`;
+    this.printIssue = { at: this.now(), text: message };
+    this.d.notify?.('warning', message);
     this.emit();
   }
 
@@ -896,9 +926,10 @@ export class HubLink {
   }
 
   private async flushQueue(): Promise<void> {
+    const { signal } = this.relaySession;
     const stopped = new Set<string>();
     for (const e of this.d.outbox.entries()) {
-      if (this.routeNow !== 'hub') break;
+      if (signal.aborted || this.routeNow !== 'hub') break;
       if (stopped.has(e.ticketId)) continue;
       if (e.relay?.relayState === 'relayed') continue;
       if (e.hubPrint?.state === 'printing' || this.printing.has(e.opId) || e.state !== 'queued' || !relayable(e)) {
@@ -934,12 +965,16 @@ export class HubLink {
 
   /** `reask`: iletilmiş kayıt yeniden sorulur (ana kasa aynı işleme ilk sonucunu, son fiş durumuyla verir). */
   private async relayOne(e: OutboxEntry, reask = false): Promise<boolean> {
-    const entry = toHubEntry(e);
+    // Gönderilen karar ve diske yazılan karar aynı olmalı.
+    const printPatch = resolvePaymentPrint(e, this.store);
+    const entry = toHubEntry({ ...e, ...printPatch });
     if (entry.open) entry.open = signedOpen(entry.open);
     const name = this.d.terminalName?.()?.trim();
     if (name) entry.origin.terminalName = name.slice(0, 80);
     const previous = reask && e.relay ? { ...e.relay, relayState: 'sending' as const, requestId: this.d.newId(), maybeRelayed: true } : e.relay;
+    const { signal } = this.relaySession;
     const out = await relayEntry(entry, previous, {
+      signal,
       transport: this.transport,
       liveness: this.liveness,
       app: this.d.app,
@@ -949,10 +984,14 @@ export class HubLink {
       persist: async (opId, mark) => {
         const cur = this.d.outbox.byOp(opId);
         const pending = cur?.relay?.printPending;
-        if (cur) await this.d.outbox.update(cur.seq, { relay: { ...(mark as OutboxRelay), ...(pending !== undefined ? { printPending: pending } : {}) } });
+        if (cur) await this.d.outbox.update(cur.seq, {
+          ...(cur.pendingPaymentPrint ? printPatch : {}),
+          relay: { ...(mark as OutboxRelay), ...(pending !== undefined ? { printPending: pending } : {}) },
+        });
       },
       keepGoing: () => (reask ? this.liveness.reachable(this.now()) : this.routeNow === 'hub') && this.d.outbox.byOp(e.opId)?.state === 'queued',
     });
+    if (signal.aborted) return false;
     this.emit();
     if (out.kind === 'relayed') {
       const cur = this.d.outbox.byOp(e.opId);
@@ -974,7 +1013,7 @@ export class HubLink {
           await this.d.outbox.update(after.seq, { relay: pending ? { ...relay, printPending: this.now() } : relay });
           if (!pending) this.d.kick();
         }
-        const note = describeHubPrint(print);
+        const note = describeHubPrint(print, cur?.cmd?.type === 'PAY');
         if (note && !(reask && pending)) this.d.notify?.(note.severity, note.text);
       }
       return true;
@@ -997,10 +1036,15 @@ export class HubLink {
     if (!server || this.info?.role !== 'hub') return null;
     const entry = toHubEntry(draft);
     entry.origin.terminalName = this.info.name ?? 'Ana kasa';
-    return server.localPayment(entry, print, async (remaining) => {
-      if (server !== this.server) return null;
-      return commit(remaining);
-    });
+    this.paying.add(draft.opId);
+    try {
+      return await server.localPayment(entry, print, async (remaining) => {
+        if (server !== this.server) return null;
+        return commit(remaining);
+      });
+    } finally {
+      this.paying.delete(draft.opId);
+    }
   }
 
   /**
@@ -1019,12 +1063,14 @@ export class HubLink {
     | { kind: 'waiting' }
   > {
     if (this.info?.role !== 'client' || this.routeNow !== 'hub' || !e.cmd || !relayablePay(e.cmd as unknown as Record<string, unknown>)) return { kind: 'unreachable' };
-    if (!await this.previousPaymentSent(e.ticketId, timeoutMs)) return { kind: 'waiting' };
+    const { signal } = this.relaySession;
+    if (signal.aborted || !await this.previousPaymentSent(e.ticketId, timeoutMs)) return { kind: 'waiting' };
     const entry = toHubEntry({ ...e, opId: this.d.newId(), cmd: { ...e.cmd, reserve: true } as unknown as TicketCommand });
     const name = this.d.terminalName?.()?.trim();
     if (name) entry.origin.terminalName = name.slice(0, 80);
     const deadline = this.now() + timeoutMs;
     const out = await relayEntry(entry, undefined, {
+      signal,
       transport: this.transport,
       liveness: this.liveness,
       app: this.d.app,
@@ -1036,6 +1082,7 @@ export class HubLink {
       timeoutMs: Math.max(200, timeoutMs),
       retryMs: [250, 500],
     }).catch(() => null);
+    if (signal.aborted) return { kind: 'waiting' };
     this.emit();
     if (out?.kind === 'relayed') return { kind: 'accepted', response: out.response };
     if (out?.kind === 'rejected') return { kind: 'rejected', response: out.response };
@@ -1069,6 +1116,7 @@ export class HubLink {
     if (name) entry.origin.terminalName = name.slice(0, 80);
     const deadline = this.now() + HUB_LIMITS.payMarkWaitMs / 2;
     const out = await relayEntry(entry, { ...e.relay, relayState: 'sending', requestId: this.d.newId(), maybeRelayed: true }, {
+      signal: this.relaySession.signal,
       transport: this.transport,
       liveness: this.liveness,
       app: this.d.app,
@@ -1134,7 +1182,12 @@ export function missedText(r: Pick<HubPrintReport, 'missed'>): string {
 }
 
 /** İstemci: ana kasanın yanıtındaki mutfak fişi durumu (yoksa bildirim yok). */
-export function describeHubPrint(r: HubPrintReport): { severity: 'info' | 'warning'; text: string } | null {
+export function describeHubPrint(r: HubPrintReport, payment = false): { severity: 'info' | 'warning'; text: string } | null {
+  if (payment) {
+    if (r.unsure) return { severity: 'warning', text: 'Ana kasada fiş veya çekmece sonucu belirsiz. Tekrar göndermeden önce kontrol edin.' };
+    if (r.missed.length) return { severity: 'warning', text: `Ödeme fişi (ana kasa): ${missedText(r)}` };
+    return null;
+  }
   if (r.missed.length) return { severity: 'warning', text: `Mutfak fişi (ana kasa): ${missedText(r)}` };
   if (r.unsure) return { severity: 'warning', text: 'Mutfak fişi belirsiz: ana kasa basarken kapandı. Mutfakta kontrol edin.' };
   if (r.by === 'hub') return { severity: 'info', text: r.done ? 'Mutfak fişi ana kasada basıldı.' : 'Mutfak fişi ana kasada basılıyor.' };
