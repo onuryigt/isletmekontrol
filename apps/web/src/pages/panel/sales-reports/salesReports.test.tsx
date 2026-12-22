@@ -1,11 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { saveBlob } from '../../../lib/download';
 import { cellText, type CatalogEntry, datePresets, dayRuleText, fmtMinutes, reportQs, type SalesReport, sortRows } from '../../../lib/salesReports';
-import { ACCOUNT_ID, BRANCH_ID, type FakeRequest, ownerAccess, reply, type Route, signedInRoutes } from '../../../test/fakeApi';
+import { ACCOUNT_ID, branch, BRANCH_ID, business, BUSINESS_ID, type FakeRequest, gate, mixedCurrency, ownerAccess, reply, type Route, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { navFor } from '../PanelLayout';
+
+vi.mock('../../../lib/download', () => ({ saveBlob: vi.fn() }));
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
 const GROUP_ID = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1';
@@ -517,5 +520,135 @@ describe('POS-2b: satış adetlerinde "Menü ek ücreti"', () => {
     const sufle = within(table).getByText('Sufle').closest('tr')!;
     expect(sufle).toHaveTextContent(/90,00/);
     expect(within(table).getAllByRole('row').at(-1)!).toHaveTextContent(/90,00/);
+  });
+});
+
+describe('raporlarda kayıtlı para birimi', () => {
+  const EURO_CAFE = '77777777-7777-4777-8777-777777777777';
+  const RANGE = 'from=2026-12-01&to=2026-12-13';
+  const NOTICE = /Birden çok para birimi\. Toplam hesaplanmadı\./;
+  const inCurrency = (report: SalesReport, currency: string): SalesReport => ({ ...report, currency, currencies: [currency] });
+  const table = () => screen.findByRole('table', { name: 'Gün defteri' });
+  const outputs = () => ['CSV', 'Excel', 'Arka planda hazırla', 'Yazdır / PDF', 'Günlük rapor XLSX'].map((name) => screen.getByRole('button', { name }));
+  const expectMixed = async () => {
+    expect(await screen.findByText(NOTICE)).toHaveTextContent('(EUR, TRY)');
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Özet' })).not.toBeInTheDocument();
+    expect(screen.getByRole('main')).not.toHaveTextContent(/5\.700,00/);
+  };
+
+  beforeEach(() => vi.mocked(saveBlob).mockClear());
+
+  it.each([
+    ['EUR', 'TRY', '€', '₺'],
+    ['TRY', 'EUR', '₺', '€'],
+  ])('%s satışların raporu, işletme ayarı %s olduktan sonra da kendi biriminde kalır', async (stored, now, symbol, other) => {
+    const report = inCurrency(ledger(), stored);
+    report.rows[0].tax = null;
+    report.sections = [{ title: 'Ödemeler', columns: [{ key: 'label', label: 'Tür', kind: 'text' }, { key: 'amount', label: 'Tutar', kind: 'money' }], rows: [{ label: 'Kart', amount: 80_000 }] }];
+    renderApp(`/panel/satis-raporlari/ledger?${RANGE}`, { ...signedIn, routes: routes({ 'GET /businesses': [{ ...business, currency: now }], 'GET /sales-reports/ledger': report }) });
+    const rows = within(await table()).getAllByRole('row');
+    expect(rows[1]).toHaveTextContent(`${symbol}1.200,00–4`); // hesaplanmayan KDV tire kalır
+    expect(rows[3]).toHaveTextContent(`Toplam${symbol}5.700,00${symbol}518,18`);
+    expect(screen.getByRole('region', { name: 'Fiş ortalaması' })).toHaveTextContent(`${symbol}438,46`);
+    expect(within(screen.getByRole('table', { name: 'Ödemeler' })).getByRole('row', { name: /Kart/ })).toHaveTextContent(`${symbol}800,00`);
+    // Grafik ekseni ve toplamı dahil raporda öbür birimin işareti yok.
+    expect(document.getElementById('sales-report-print')).not.toHaveTextContent(other);
+  });
+
+  it('masa raporunda bölüm toplamı da raporun biriminde', async () => {
+    const tables: CatalogEntry = { slug: 'tables', title: 'Masalar', group: 'Masa', description: '', filters: ['range'] };
+    const report = inCurrency({ ...ledger(), slug: 'tables', title: 'Masalar', cards: [], chart: undefined, totals: null, columns: [{ key: 'table', label: 'Masa', kind: 'text' }, { key: 'net', label: 'Net', kind: 'money' }], rows: [{ table: 'B1', section: 'Bahçe', net: 20_000 }, { table: 'B2', section: 'Bahçe', net: 30_000 }] }, 'EUR');
+    renderApp(`/panel/satis-raporlari/tables?${RANGE}`, { ...signedIn, routes: routes({ 'GET /sales-reports': [...catalog, tables], 'GET /sales-reports/tables': report }) });
+    expect(await screen.findByText('Bahçe · €500,00')).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /B1/ })).toHaveTextContent('€200,00');
+  });
+
+  it('tek para biriminde rapor dosyası kaydedilir', async () => {
+    renderApp(`/panel/satis-raporlari/ledger?${RANGE}`, { ...signedIn, routes: routes({ 'GET /sales-reports/ledger': inCurrency(ledger(), 'EUR'), 'GET /sales-reports/ledger/export': 'dosya' }) });
+    await table();
+    for (const [i, name] of ['CSV', 'Günlük rapor XLSX'].entries()) {
+      await userEvent.click(screen.getByRole('button', { name }));
+      await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(i + 1));
+    }
+    expect(vi.mocked(saveBlob).mock.calls.map((c) => c[1])).toEqual(['satis-ledger.csv', 'ledger.xlsx']);
+  });
+
+  it.each(['CSV', 'Excel', 'Günlük rapor XLSX'])('%s hazırlanırken ikinci para birimi gelirse dosya kaydedilmez, rapor ve bütün çıktılar kapanır', async (name) => {
+    const { api } = renderApp(`/panel/satis-raporlari/ledger?${RANGE}`, { ...signedIn, routes: routes({ 'GET /sales-reports/ledger': inCurrency(ledger(), 'EUR'), 'GET /sales-reports/ledger/export': mixedCurrency('EUR', 'TRY') }) });
+    expect(await table()).toHaveTextContent('€5.700,00');
+    await userEvent.click(screen.getByRole('button', { name }));
+    await expectMixed();
+    for (const button of outputs()) expect(button).toBeDisabled();
+    expect(saveBlob).not.toHaveBeenCalled();
+    expect(api.find('GET', '/sales-reports/ledger/export')).toHaveLength(1);
+    // Süzgeçler durur; kapsam değişince rapor yeniden açılır.
+    await userEvent.click(within(screen.getByRole('group', { name: 'Hazır aralıklar' })).getAllByRole('button')[0]);
+    expect(await table()).toHaveTextContent('€5.700,00');
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+  });
+
+  it('gün başına sayfalı Excel karma dönerse dosya kaydedilmez, matris kalkar', async () => {
+    const matrix: CatalogEntry = { slug: 'matrix', title: 'Matris', group: 'Karşılaştırma', description: '', filters: ['range'] };
+    renderApp(`/panel/satis-raporlari/matrix?${RANGE}`, { ...signedIn, routes: routes({ 'GET /sales-reports': [...catalog, matrix], 'GET /sales-reports/matrix': inCurrency({ ...ledger(), slug: 'matrix', title: 'Matris' }, 'EUR'), 'GET /sales-reports/matrix/export': mixedCurrency('EUR', 'TRY') }) });
+    expect(await screen.findByRole('table', { name: 'Matris' })).toHaveTextContent('€5.700,00');
+    await userEvent.click(screen.getByRole('button', { name: 'Excel · gün başına sayfa' }));
+    await expectMixed();
+    expect(screen.getByRole('button', { name: 'Excel · gün başına sayfa' })).toBeDisabled();
+    expect(saveBlob).not.toHaveBeenCalled();
+  });
+
+  it('yenileme karma dönerse aynı raporun önceki tutarları da ekrandan kalkar', async () => {
+    let answer: unknown = { ...inCurrency(ledger(), 'EUR'), generatedAt: new Date().toISOString() };
+    renderApp(`/panel/satis-raporlari/ledger?${RANGE}`, { ...signedIn, routes: routes({ 'GET /sales-reports/ledger': () => answer }) });
+    expect(await table()).toHaveTextContent('€5.700,00');
+    for (const button of outputs()) expect(button).toBeEnabled();
+    answer = mixedCurrency('EUR', 'TRY');
+    await userEvent.click(screen.getByRole('button', { name: /Raporu yenile/ }));
+    await expectMixed();
+    for (const button of outputs()) expect(button).toBeDisabled();
+    // Süzülecek tek kapsam bulunabilsin diye süzgeçler kalır, yeniden deneme önerilmez.
+    expect(screen.getByRole('group', { name: 'Süzgeçler' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tekrar dene' })).not.toBeInTheDocument();
+  });
+
+  it('avro işletmeden lira işletmeye geçince şube seçimi düşer, eski tutar ve yoldaki dosya yeni kapsama taşınmaz', async () => {
+    const lira = gate(inCurrency(ledger(), 'TRY'));
+    const file = gate('dosya');
+    const { api } = renderApp(`/panel/satis-raporlari/ledger?${RANGE}&businessId=${EURO_CAFE}&branchId=berlin`, {
+      ...signedIn,
+      routes: routes({
+        'GET /businesses': [business, { ...business, id: EURO_CAFE, name: 'Berlin Kafe', currency: 'EUR' }],
+        'GET /branches': [branch, { ...branch, id: 'berlin', businessId: EURO_CAFE, name: 'Mitte' }],
+        'GET /sales-reports/ledger': (req: FakeRequest) => {
+          const id = req.query.get('businessId');
+          return id === EURO_CAFE ? inCurrency(ledger(), 'EUR') : id === BUSINESS_ID ? lira.route() : mixedCurrency('EUR', 'TRY');
+        },
+        'GET /sales-reports/ledger/export': file.route,
+      }),
+    });
+    const last = () => api.find('GET', '/sales-reports/ledger').at(-1)!.query;
+    const pickBusiness = async (name: string) => {
+      await userEvent.click(screen.getByRole('combobox', { name: 'İşletme' }));
+      await userEvent.click(await screen.findByRole('option', { name }));
+    };
+    expect(await table()).toHaveTextContent('€5.700,00');
+    await userEvent.click(screen.getByRole('button', { name: 'CSV' }));
+    await waitFor(() => expect(api.find('GET', '/sales-reports/ledger/export')).toHaveLength(1));
+
+    await pickBusiness('Yılmaz Kafe');
+    await waitFor(() => expect(last().get('businessId')).toBe(BUSINESS_ID));
+    expect(last().get('branchId')).toBeNull();
+    expect(screen.queryByRole('table', { name: 'Gün defteri' })).not.toBeInTheDocument();
+    for (const button of outputs()) expect(button).toBeDisabled();
+    file.open();
+    lira.open();
+    expect(await table()).toHaveTextContent('₺5.700,00');
+    expect(document.getElementById('sales-report-print')).not.toHaveTextContent('€');
+    expect(saveBlob).not.toHaveBeenCalled();
+
+    await pickBusiness('Bütün işletmeler');
+    await expectMixed();
+    for (const button of outputs()) expect(button).toBeDisabled();
   });
 });
