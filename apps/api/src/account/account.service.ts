@@ -15,7 +15,7 @@ import { Prisma } from '@prisma/client';
 import { hashPassword, verifyPassword } from '../auth/password';
 import { PrismaService } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
-import { appUrl, MAIL_SENDER, MailSender } from '../mail/mail';
+import { MAIL_SENDER, MailSender } from '../mail/mail';
 import { formatDate } from '../mail/templates';
 import { buildInvitationToken, newInvitationSecret, parseInvitationToken, secretMatches } from '../members/invitation-token';
 import { emailChangeConfirmMail, emailChangeNoticeMail, passwordChangedMail } from './account-mail';
@@ -23,6 +23,7 @@ import { recordSecurityEvent, SECURITY_EVENT_LABEL, SessionsService } from './se
 import { describeDevice } from './device';
 import { tmsg } from '../i18n/msg';
 import { requestLanguage } from '../i18n/language';
+import { customerUrl } from '../platform/portal';
 
 export const EMAIL_CHANGE_TTL_HOURS = 24;
 const EMAIL_CHANGE_MAX_ATTEMPTS = 5;
@@ -166,7 +167,7 @@ export class AccountService {
       await recordSecurityEvent(tx, userId, 'EMAIL_CHANGE_REQUESTED', { newEmail });
       return { row, token: buildInvitationToken(userId, row.id, secret) };
     });
-    const link = `${appUrl()}/eposta-degistir#${issued.token}`;
+    const link = `${customerUrl()}/eposta-degistir#${issued.token}`;
     const lang = await requestLanguage();
     await this.send(newEmail, emailChangeConfirmMail({ name: user.fullName, newEmail, link, hours: EMAIL_CHANGE_TTL_HOURS }, lang));
     await this.send(user.email, emailChangeNoticeMail({ name: user.fullName, newEmail, stage: 'requested' }, lang));

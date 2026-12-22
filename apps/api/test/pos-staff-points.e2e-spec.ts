@@ -137,7 +137,9 @@ describe('POS-5 personel puanı', () => {
 
   it('QR yolu: istek → personel telefonundan onay → kasada tamamla; adisyon kapanır, rapora düşer', async () => {
     const t = await ticketWith([[ids.cay, 2]]);
-    const req = (await C().post(`/pos/tickets/${t.id}/staff-purchase`).send({ lines: [{ lineId: lineOf(t, 'Çay').id }] }).expect(200)).body;
+    const req = (await C().post(`/pos/tickets/${t.id}/staff-purchase`).set('Host', 'pos.roofpos.com').send({ lines: [{ lineId: lineOf(t, 'Çay').id }] }).expect(200)).body;
+    // Kasa roofpos.com'da açıksa personelin telefonu da orada açar; eski adreste oturumu yoktur.
+    expect(req.qrText).toBe(`https://app.roofpos.com/m/puanim/onay/${req.token}`);
     expect(req).toMatchObject({ points: 20, amount: 4_000, url: `/m/puanim/onay/${req.token}` });
     expect(req.svg).toMatch(/^<svg/);
     expect((await C().get(`/pos/staff-purchases/${req.id}`).expect(200)).body.status).toBe('PENDING');

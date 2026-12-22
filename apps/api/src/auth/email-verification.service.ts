@@ -2,7 +2,7 @@ import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, Log
 
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
-import { appUrl, MAIL_SENDER, MailSender, sendsRealMail } from '../mail/mail';
+import { MAIL_SENDER, MailSender, sendsRealMail } from '../mail/mail';
 import { emailVerificationMail } from '../mail/templates';
 import { secretMatches } from './reset-token';
 import {
@@ -20,6 +20,7 @@ import {
 } from './email-verification';
 import { tmsg } from '../i18n/msg';
 import { requestLanguage } from '../i18n/language';
+import { customerUrl } from '../platform/portal';
 
 const INVALID_CODE = tmsg('Kod geçersiz veya süresi dolmuş. Yeni kod isteyin.');
 const INVALID_LINK = tmsg('Bağlantı geçersiz veya süresi dolmuş. Uygulamaya girip yeni kod isteyin.');
@@ -93,7 +94,7 @@ export class EmailVerificationService {
           createdAt: now,
         },
       });
-      const link = `${appUrl()}/eposta-dogrula#${buildVerificationToken(row.id, secret)}`;
+      const link = `${customerUrl()}/eposta-dogrula#${buildVerificationToken(row.id, secret)}`;
       const mail = emailVerificationMail({ name: user.fullName, code, link, minutes: VERIFICATION_TTL_MINUTES }, lang);
       onCommit(() =>
         this.mail.send({ to: user.email, ...mail }).catch((e) => this.logger.error(`Doğrulama e-postası gönderilemedi: ${String(e)}`)),

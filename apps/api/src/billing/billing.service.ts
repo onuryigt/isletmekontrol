@@ -42,6 +42,7 @@ import { findPack, packTotals } from '../ai/credit-packs';
 import { nextInvoicePreview } from './next-invoice';
 import { addPeriod, BillingAmountError, BillingPeriodKey, PricingConfig, quote, upgradeNetKurus, vatOf } from './pricing';
 import { tmsg } from '../i18n/msg';
+import { customerUrl } from '../platform/portal';
 
 const DAY = 86_400_000;
 /** Başarısız yenileme en erken bu kadar sonra tekrar denenir. */
@@ -543,7 +544,7 @@ export class BillingService {
         accountId,
         reference: paymentId,
         currency: 'TRY',
-        returnUrl: `${appUrl()}${returnPath}`,
+        returnUrl: `${customerUrl()}${returnPath}`,
         callbackUrl: `${apiPublicUrl()}/billing/return/${this.provider.key}`,
         buyerIp: currentRequestMeta().ip,
       });
