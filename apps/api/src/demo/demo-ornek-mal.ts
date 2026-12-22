@@ -65,14 +65,14 @@ export const RECIPES: Record<string, [string, number][]> = {
   PR01: [['Filtre kahve çekirdeği', 0.25], ['Paket servis poşeti', 1]],
 };
 
-/** Tedarikçi carileri. Önceki adımın serbest metin adlarıyla aynıdır; telefon ve e-posta uydurma. */
+/** Tedarikçi carileri. Önceki adımın serbest metin adlarıyla aynıdır; e-posta uydurma, telefon hiçbir hatta ait olamaz (000 ile başlayan yerel numara). */
 const SUPPLIERS: { name: string; prefix: string; contact: string; phone: string; mail: string; term: number; vat: number; weekdays: number[]; lead: number }[] = [
-  { name: 'Ege Kavurma Evi', prefix: 'EKE', contact: 'Nihat Kavak', phone: '0232 555 10 01', mail: 'siparis@egekavurma.test', term: 15, vat: 10, weekdays: [2, 5], lead: 2 },
-  { name: 'Yeşilova Süt Çiftliği', prefix: 'YSC', contact: 'Hatice Ova', phone: '0232 555 10 02', mail: 'siparis@yesilovasut.test', term: 7, vat: 1, weekdays: [1, 3, 5], lead: 1 },
-  { name: 'Körfez Gıda Toptan', prefix: 'KGT', contact: 'Serkan Liman', phone: '0232 555 10 03', mail: 'siparis@korfezgida.test', term: 15, vat: 10, weekdays: [1, 4], lead: 2 },
-  { name: 'Hal İçi Manav', prefix: 'HIM', contact: 'Yusuf Bahçe', phone: '0232 555 10 04', mail: 'siparis@halicimanav.test', term: 7, vat: 1, weekdays: [1, 2, 3, 4, 5, 6], lead: 1 },
-  { name: 'Bornova Ambalaj', prefix: 'BAM', contact: 'Derya Koli', phone: '0232 555 10 05', mail: 'siparis@bornovaambalaj.test', term: 30, vat: 20, weekdays: [3], lead: 3 },
-  { name: FOOD_SUPPLIER, prefix: 'SES', contact: 'Kemal Deniz', phone: '0232 555 10 06', mail: 'siparis@sahilet.test', term: 15, vat: 1, weekdays: [2, 6], lead: 1 },
+  { name: 'Ege Kavurma Evi', prefix: 'EKE', contact: 'Nihat Kavak', phone: '0232 000 10 01', mail: 'siparis@egekavurma.test', term: 15, vat: 10, weekdays: [2, 5], lead: 2 },
+  { name: 'Yeşilova Süt Çiftliği', prefix: 'YSC', contact: 'Hatice Ova', phone: '0232 000 10 02', mail: 'siparis@yesilovasut.test', term: 7, vat: 1, weekdays: [1, 3, 5], lead: 1 },
+  { name: 'Körfez Gıda Toptan', prefix: 'KGT', contact: 'Serkan Liman', phone: '0232 000 10 03', mail: 'siparis@korfezgida.test', term: 15, vat: 10, weekdays: [1, 4], lead: 2 },
+  { name: 'Hal İçi Manav', prefix: 'HIM', contact: 'Yusuf Bahçe', phone: '0232 000 10 04', mail: 'siparis@halicimanav.test', term: 7, vat: 1, weekdays: [1, 2, 3, 4, 5, 6], lead: 1 },
+  { name: 'Bornova Ambalaj', prefix: 'BAM', contact: 'Derya Koli', phone: '0232 000 10 05', mail: 'siparis@bornovaambalaj.test', term: 30, vat: 20, weekdays: [3], lead: 3 },
+  { name: FOOD_SUPPLIER, prefix: 'SES', contact: 'Kemal Deniz', phone: '0232 000 10 06', mail: 'siparis@sahilet.test', term: 15, vat: 1, weekdays: [2, 6], lead: 1 },
 ];
 /** Son faturası vadesi geçtiği hâlde ödenmeyen tedarikçi: "vadesi geçen" listesi boş kalmasın. */
 const LATE_SUPPLIER = 'Hal İçi Manav';
@@ -135,7 +135,7 @@ export async function seedOrnekMal(ctx: OrnekContext) {
     bump('tedarikçi');
   }
   const service = await call<{ id: string }>(owner, 'POST', '/finance/parties', {
-    businessId, name: 'Usta Makine Servisi', isSupplier: true, isCustomer: false, contactName: 'Orhan Usta', phone: '0232 555 10 07', email: 'servis@ustamakine.test', city: 'İzmir', paymentTermDays: 15,
+    businessId, name: 'Usta Makine Servisi', isSupplier: true, isCustomer: false, contactName: 'Orhan Usta', phone: '0232 000 10 07', email: 'servis@ustamakine.test', city: 'İzmir', paymentTermDays: 15,
   });
 
   // ---- Eksik stok kartları ---------------------------------------------------
@@ -325,7 +325,9 @@ interface OrderKit {
 
 /** Satın alma: her durumda en az bir sipariş, onaylı ve bekleyen talep. */
 async function seedOrders(ctx: OrnekContext, kit: OrderKit) {
-  const { call, owner, businessId, branches, today, addDays, bump, db, accountId } = ctx;
+  const { call, owner, businessId, branches, addDays, bump, db, accountId } = ctx;
+  // Sipariş uçları saatin gününü kullanır ve geçmiş teslim gününü reddeder.
+  const today = ctx.clockDay();
   await call(owner, 'PUT', '/purchasing/settings', { businessId, approvalLimit: 2_500_000, coverDays: 7, historyDays: 28, priceTolerance: 5 });
   const depot = (i: number) => kit.warehouses.find((w) => w.branchId === branches[i % branches.length].id && w.isSales)!.id;
   type Order = { id: string; lines: { id: string }[] };

@@ -232,6 +232,8 @@ async function seedTill(ctx: OrnekContext, index: number, loyal: { name: string;
     const leave = async (s: string, t: Ticket) => (await till<{ ticket: Ticket }>(s, 'POST', `/pos/tickets/${t.id}/unlock`)).ticket;
     const take = async (s: string, t: Ticket) => (await till<any>(s, 'POST', `/pos/tickets/${t.id}/lock`)).ticket as Ticket;
     const pay = async (t: Ticket, kinds: ['CASH' | 'CARD' | 'MEAL_CARD', number][]) => {
+      // Ödenen adisyonun yemeği çıkmıştır: mutfak ekranında bekleyen iş olarak kalmasın.
+      await kitchen(screen, t.id, () => 'SERVED');
       let x = await take(C, await leave(W, t));
       for (const [i, [kind, share]] of kinds.entries()) {
         const last = i === kinds.length - 1;
@@ -299,26 +301,28 @@ async function seedTill(ctx: OrnekContext, index: number, loyal: { name: string;
     const order = async (c: number, type: 'DELIVERY' | 'TAKEAWAY', channel: 'CASH' | 'CARD', items: [string, number][], note?: string) => {
       const who = customers[c % customers.length];
       bump(type === 'DELIVERY' ? 'paket sipariş' : 'gel-al sipariş');
-      return till<{ id: string }>(C, 'POST', '/pos/terminal/delivery/orders', {
+      return till<{ id: string; ticketId: string }>(C, 'POST', '/pos/terminal/delivery/orders', {
         clientOpId: randomUUID(), orderType: type, paymentChannel: channel, customerId: who.id, ...(type === 'DELIVERY' ? { addressId: who.addresses[0].id } : {}), ...(note ? { note } : {}),
         items: items.map(([name, quantity]) => ({ menuItemId: itemId(name), quantity })),
       });
     };
-    const steps = async (id: string, ...actions: [string, object?][]) => {
+    const steps = async ({ id, ticketId }: { id: string; ticketId: string }, ...actions: [string, object?][]) => {
       for (const [action, extra] of actions) await till(C, 'POST', `/pos/terminal/delivery/orders/${id}`, { action, ...extra });
+      // Hazırlanıp yola çıkan ya da teslim edilen paket mutfakta bekliyor görünmesin.
+      if (actions.some(([action]) => action === 'prepared')) await kitchen(screen, ticketId, () => (actions.at(-1)![0] === 'prepared' ? 'READY' : 'SERVED'));
     };
     const shift = await till<{ id: string }>(W, 'POST', '/pos/terminal/delivery/shift/open', { membershipId: waiter.membershipId });
     const ready: [string, object?][] = [['approve', { minutes: 20 }], ['prepared']];
     const road: [string, object?][] = [...ready, ['call', { shiftId: shift.id }], ['handover']];
-    await steps((await order(0, 'DELIVERY', 'CASH', [['Izgara Köfte', 1], ['Ev Yapımı Limonata', 1]])).id, ...road, ['deliver']);
-    await steps((await order(1, 'TAKEAWAY', 'CARD', [['Paket Kahve 250 g', 1]])).id, ...ready, ['deliver']);
+    await steps(await order(0, 'DELIVERY', 'CASH', [['Izgara Köfte', 1], ['Ev Yapımı Limonata', 1]]), ...road, ['deliver']);
+    await steps(await order(1, 'TAKEAWAY', 'CARD', [['Paket Kahve 250 g', 1]]), ...ready, ['deliver']);
     await order(1, 'DELIVERY', 'CARD', [['Tavuklu Sezar Salata', 1], ['Buzlu Latte', 1]], 'Sos ayrı olsun.');
     if (index === 0) {
-      await steps((await order(2, 'DELIVERY', 'CARD', [['Fettuccine Alfredo', 2]])).id, ...road, ['deliver']);
-      await steps((await order(3, 'DELIVERY', 'CASH', [['Menemen', 1], ['Kruvasan', 2]], 'Kapıda para üstü gerekecek.')).id, ...road);
-      await steps((await order(4, 'DELIVERY', 'CARD', [['San Sebastian', 2]])).id, ['approve', { minutes: 30 }]);
-      await steps((await order(0, 'TAKEAWAY', 'CARD', [['Avokadolu Tost', 1], ['Americano', 1]])).id, ...ready);
-      await steps((await order(2, 'DELIVERY', 'CASH', [['Brownie', 1]])).id, ['reject', { reason: 'Müşteri vazgeçti' }]);
+      await steps(await order(2, 'DELIVERY', 'CARD', [['Fettuccine Alfredo', 2]]), ...road, ['deliver']);
+      await steps(await order(3, 'DELIVERY', 'CASH', [['Menemen', 1], ['Kruvasan', 2]], 'Kapıda para üstü gerekecek.'), ...road);
+      await steps(await order(4, 'DELIVERY', 'CARD', [['San Sebastian', 2]]), ['approve', { minutes: 30 }]);
+      await steps(await order(0, 'TAKEAWAY', 'CARD', [['Avokadolu Tost', 1], ['Americano', 1]]), ...ready);
+      await steps(await order(2, 'DELIVERY', 'CASH', [['Brownie', 1]]), ['reject', { reason: 'Müşteri vazgeçti' }]);
     }
   } finally {
     // Geçici terminaller kalkar; hesap sahibi kendi cihazını "Ana kasa" olarak eşler.

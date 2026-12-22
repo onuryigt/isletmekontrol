@@ -262,6 +262,11 @@ describe('Demo verisi', () => {
     const kitchen = await db.run({ accountId }, (tx) => tx.$queryRaw<{ status: string }[]>`
       SELECT DISTINCT i.status::text AS status FROM pos_kitchen_items i JOIN pos_kitchen_orders o ON o.id = i.order_id WHERE o.branch_id = ${alsancak.id}::uuid`);
     expect(kitchen.map((k) => k.status)).toEqual(expect.arrayContaining(['SENT', 'PREPARING', 'READY', 'SERVED']));
+    // Mutfakta yalnız sürmekte olan iş bekler: ödenen adisyon ve hazırlanıp çıkan paket kuyrukta kalmaz.
+    const stale = await db.run({ accountId }, (tx) => tx.$queryRaw<{ number: number }[]>`
+      SELECT DISTINCT t.number FROM pos_kitchen_items i JOIN pos_tickets t ON t.id = i.ticket_id LEFT JOIN pos_deliveries d ON d.ticket_id = t.id
+      WHERE i.status IN ('SENT', 'PREPARING') AND (t.status = 'PAID' OR d.status IN ('READY', 'CALLED', 'HANDOVER', 'DELIVERED'))`);
+    expect(stale).toEqual([]);
 
     // Bugün kartla kapanan satış iade edilebilir; iade ciroyu o kadar düşürür.
     const card = await db.run({ accountId }, (tx) => tx.posTicket.findFirstOrThrow({ where: { branchId: alsancak.id, status: 'PAID', tableId: { not: null }, payments: { every: { kind: 'CARD' } } }, select: { id: true, version: true, total: true } }));
@@ -329,4 +334,39 @@ describe('Demo verisi', () => {
     expect(lines.join('\n')).toMatch(/yarıda kalmış/);
     expect(await demoState(db)).toEqual({ kind: 'complete', accountId: res.accountId });
   }, 600_000);
+
+  it('gece yarısını aşan kurulum tamamlanır; sahip e-postasını değiştirse de hesaba dokunulmaz', async () => {
+    await removeDemo(db);
+    // Kurulum dün başlamış, saat bugünü gösteriyor: gece yarısını aşan kurulumun aynısı.
+    const res = await runDemoSeed({ baseUrl, db, now: new Date(now.getTime() - 86_400_000), days: 3, scale: 0.05 });
+    expect(res.created).toBe(true);
+
+    // Demo sahibi gerçek bir hesaba da davet edilmiş: sıfırlama hiçbir şey silmez.
+    const other = (await as(app, '').post('/auth/signup')
+      .send({ fullName: 'Başka Sahip', email: 'baska.sahip@ornek.test', phone: '05000000199', password: DEMO_PASSWORD, businessName: 'Başka İşletme', branchName: 'Merkez', acceptTerms: true, acceptPrivacyNotice: true })
+      .expect(201)).body;
+    const demoOwner = (await db.run({}, (tx) => tx.user.findUniqueOrThrow({ where: { email: DEMO_OWNER_EMAIL }, select: { id: true } }))).id;
+    const guest = await db.run({ accountId: other.account.id }, async (tx) => {
+      const role = await tx.role.findFirstOrThrow({ where: { accountId: other.account.id, templateKey: 'STAFF' }, select: { id: true } });
+      return tx.membership.create({ data: { accountId: other.account.id, userId: demoOwner, roleId: role.id }, select: { id: true } });
+    });
+    await expect(runDemoSeed({ baseUrl, db, now, days: 3, scale: 0.05, reset: true })).rejects.toThrow(/başka bir hesapta da üye/);
+    expect(await db.run({ accountId: other.account.id }, (tx) => tx.account.count({ where: { id: other.account.id } }))).toBe(1);
+    expect(await demoState(db)).toEqual({ kind: 'complete', accountId: res.accountId });
+    await db.run({ accountId: other.account.id }, (tx) => tx.membership.delete({ where: { id: guest.id } }));
+
+    // Sahip giriş e-postasını değiştirir (paneldeki olağan işlem). Komut yeniden çalışınca kişiler silinmemeli.
+    await db.run({ userId: demoOwner }, (tx) => tx.user.update({ where: { id: demoOwner }, data: { email: 'yeni.sahip@ornek.test' } }));
+    const people = () => db.run({ accountId: res.accountId }, (tx) => tx.membership.count({ where: { accountId: res.accountId } }));
+    const before = await people();
+    expect(before).toBe(20);
+    expect((await runDemoSeed({ baseUrl, db, now, days: 3, scale: 0.05 })).created).toBe(false);
+    expect(await people()).toBe(before);
+
+    // Açıkça istenen silme değişen e-postayla da hesabı bulur, demo telefonunu bırakır, öteki hesaba dokunmaz.
+    await removeDemo(db);
+    expect((await demoState(db)).kind).toBe('none');
+    expect(await db.run({}, (tx) => tx.user.count({ where: { phone: DEMO_OWNER_PHONE } }))).toBe(0);
+    expect(await db.run({ accountId: other.account.id }, (tx) => tx.account.count({ where: { id: other.account.id } }))).toBe(1);
+  }, 900_000);
 });

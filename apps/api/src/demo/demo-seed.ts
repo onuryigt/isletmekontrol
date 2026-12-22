@@ -115,6 +115,12 @@ function localDay(instant: Date): string {
   return new Date(instant.getTime() + TZ_OFFSET_MIN * MIN_MS).toISOString().slice(0, 10);
 }
 
+/**
+ * Saatin gösterdiği gün. Kurulum gece yarısını aşınca `today` dün kalır; geçmiş günü
+ * reddeden uçlara bu verilir.
+ */
+const clockDay = () => localDay(new Date());
+
 function addDays(day: string, n: number): string {
   return new Date(Date.parse(`${day}T00:00:00.000Z`) + n * DAY_MS).toISOString().slice(0, 10);
 }
@@ -731,7 +737,6 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
   const cakeItem = items.find((x) => x.name === 'Cheesecake');
   const milkItem = items.find((x) => x.name === 'Süt');
   const countDays = Math.min(days, 14);
-  const yesterday = addDays(today, -1);
   for (const b of BRANCHES) {
     const counter = byBranch(b.key).find((m) => m.person?.position === 'SHIFT_LEAD')!;
     const mgr = manager(b.key);
@@ -752,7 +757,8 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
       const body = {
         templateId: template.id,
         branchId: branchIds.get(b.key),
-        businessDate: yesterday,
+        // Uç yalnız bugünü ve dünü kabul eder; gün aşağıda doğrusuna çekilir.
+        businessDate: addDays(clockDay(), -1),
         note: noise < -100 ? 'Kasa açığı var, kamera kayıtlarına bakılacak.' : undefined,
         entries: [
           { itemId: cashItem.id, counted: round2(2000 + st.cash - out + noise), cashOuts },
@@ -791,7 +797,7 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
       frequency: 'DAILY',
       dueTime: '08:30',
       checklist: ['Kahve makinesi kalibrasyonu', 'Vitrin dolumu', 'Kasa avansı kontrolü', 'Masa düzeni'],
-      startsOn: today,
+      startsOn: clockDay(),
     });
     await call(owner, 'POST', '/task-recurrences', {
       branchId,
@@ -800,7 +806,7 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
       dueTime: '23:00',
       assigneeId: kitchen.membershipId,
       checklist: ['Izgara ve ocak', 'Buzdolabı sıcaklık kaydı', 'Zemin'],
-      startsOn: today,
+      startsOn: clockDay(),
     });
     await call(owner, 'POST', '/task-recurrences', {
       branchId,
@@ -810,7 +816,7 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
       dueTime: '11:00',
       assigneeId: lead.membershipId,
       photoRequired: true,
-      startsOn: today,
+      startsOn: clockDay(),
     });
     bump('tekrarlı görev', 3);
 
@@ -906,12 +912,12 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
   }
 
   await seedDemoPersonnel({ call, owner, members: [...members, businessManager], today, addDays, bump, log });
-  await seedDemoTaskDepth({ call, owner, branches: BRANCHES.map((b) => ({ branchId: branchIds.get(b.key)!, staff: byBranch(b.key).filter((m) => m.person?.position !== 'BRANCH_MANAGER') })), today, bump, log });
+  await seedDemoTaskDepth({ call, owner, branches: BRANCHES.map((b) => ({ branchId: branchIds.get(b.key)!, staff: byBranch(b.key).filter((m) => m.person?.position !== 'BRANCH_MANAGER') })), today: clockDay(), bump, log });
   await seedDemoStock({ call, owner, businessId, branchIds: BRANCHES.map((b) => branchIds.get(b.key)!), today, addDays, bump, log });
   await openOrnekModules({ call, owner });
   await seedDemoPos({ call, owner, businessId, branchIds: BRANCHES.map((b) => branchIds.get(b.key)!), bump, log });
   await seedDemoOrnek({
-    baseUrl: options.baseUrl, db, call, owner, manager: businessManager.session, accountId, businessId, members, sold: daySales, start, today, addDays, bump, log,
+    baseUrl: options.baseUrl, db, call, owner, manager: businessManager.session, accountId, businessId, members, sold: daySales, start, today, clockDay, addDays, bump, log,
     branches: BRANCHES.map((b) => ({ id: branchIds.get(b.key)!, key: b.key, name: b.name })),
   });
 
@@ -925,48 +931,71 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
 
 type DemoState = { kind: 'none' } | { kind: 'partial' } | { kind: 'complete'; accountId: string };
 
-/** Demo hesabı var mı, kurulumu tamamlanmış mı? */
-export async function demoState(db: PrismaService): Promise<DemoState> {
-  const anyUser = await db.run({}, (tx) => tx.$queryRaw<{ id: string }[]>`SELECT id FROM users WHERE email LIKE ${`%@${DEMO_DOMAIN}`} LIMIT 1`);
-  if (!anyUser.length) return { kind: 'none' };
-  const owner = await db.run({}, (tx) => tx.$queryRaw<{ id: string }[]>`SELECT id FROM users WHERE email = ${DEMO_OWNER_EMAIL}`);
-  if (!owner.length) return { kind: 'partial' };
-  const accounts = await db.run({ userId: owner[0].id }, (tx) =>
-    tx.$queryRaw<{ account_id: string }[]>`SELECT account_id FROM memberships WHERE user_id = ${owner[0].id}::uuid`,
+/** `demo.seeded` kaydı olan hesap mı? */
+const isSeeded = (db: PrismaService, accountId: string) =>
+  db.run({ accountId }, (tx) => tx.auditLog.count({ where: { accountId, action: 'demo.seeded' } })).then((n) => n > 0);
+
+/** Demo alan adındaki kullanıcılar ve üye oldukları hesaplar. */
+async function demoUsers(db: PrismaService) {
+  const users = await db.run({}, (tx) =>
+    tx.$queryRaw<{ id: string; email: string }[]>`SELECT id, email FROM users WHERE email LIKE ${`%@${DEMO_DOMAIN}`}`,
   );
-  for (const { account_id } of accounts) {
-    const done = await db.run({ accountId: account_id }, (tx) => tx.auditLog.count({ where: { accountId: account_id, action: 'demo.seeded' } }));
-    if (done > 0) return { kind: 'complete', accountId: account_id };
+  const accountsOf = new Map<string, string[]>();
+  for (const { id } of users) {
+    const rows = await db.run({ userId: id }, (tx) => tx.$queryRaw<{ account_id: string }[]>`SELECT account_id FROM memberships WHERE user_id = ${id}::uuid`);
+    accountsOf.set(id, rows.map((r) => r.account_id));
   }
+  return { users, accountsOf, accounts: [...new Set([...accountsOf.values()].flat())] };
+}
+
+/**
+ * Demo hesabı var mı, kurulumu tamamlanmış mı? Hesap sahibi giriş e-postasını
+ * değiştirmiş olabilir; bu yüzden bütün demo kişilerinin hesaplarına bakılır.
+ */
+export async function demoState(db: PrismaService): Promise<DemoState> {
+  const { users, accounts } = await demoUsers(db);
+  if (!users.length) return { kind: 'none' };
+  for (const accountId of accounts) if (await isSeeded(db, accountId)) return { kind: 'complete', accountId };
   return { kind: 'partial' };
 }
 
-/** Demo hesabını ve demo kişilerini siler (yalnızca demo alan adındaki kullanıcılar). */
+/**
+ * Demo hesabını ve demo kişilerini siler. Silinen hesap, "bitti" kaydı olan ya da
+ * (yarım kurulumda) demo sahibinin sahibi olduğu hesaptır. Demo kişilerinden biri
+ * başka bir hesapta da üyeyse hiçbir şey silinmez, hata verilir.
+ */
 export async function removeDemo(db: PrismaService, log: (line: string) => void = () => undefined) {
-  const users = await db.run({}, (tx) =>
-    tx.$queryRaw<{ id: string }[]>`SELECT id FROM users WHERE email LIKE ${`%@${DEMO_DOMAIN}`}`,
-  );
-  const owner = await db.run({}, (tx) => tx.$queryRaw<{ id: string }[]>`SELECT id FROM users WHERE email = ${DEMO_OWNER_EMAIL}`);
-  if (owner.length) {
-    const accounts = await db.run({ userId: owner[0].id }, (tx) =>
-      tx.$queryRaw<{ account_id: string }[]>`SELECT account_id FROM memberships WHERE user_id = ${owner[0].id}::uuid`,
+  const { users, accountsOf, accounts } = await demoUsers(db);
+  const ownerId = users.find((u) => u.email === DEMO_OWNER_EMAIL)?.id;
+  const ownersOf = (accountId: string) =>
+    db.run({ accountId }, (tx) => tx.membership.findMany({ where: { accountId, role: { isOwner: true } }, select: { userId: true } })).then((rows) => rows.map((r) => r.userId));
+  const seeded: string[] = [];
+  for (const id of accounts) if (await isSeeded(db, id)) seeded.push(id);
+  const mine = [...seeded];
+  if (!seeded.length && ownerId) for (const id of accountsOf.get(ownerId)!) if ((await ownersOf(id)).includes(ownerId)) mine.push(id);
+  const foreign = accounts.filter((id) => !mine.includes(id));
+  if (foreign.length) {
+    throw new Error(`@${DEMO_DOMAIN} kişilerinden biri başka bir hesapta da üye (${foreign.join(', ')}). O hesaba dokunmamak için hiçbir şey silinmedi; önce o üyeliği kaldırın.`);
+  }
+  const owners: string[] = [];
+  for (const id of mine) {
+    owners.push(...(await ownersOf(id)));
+    await db.run(
+      { accountId: id },
+      async (tx) => {
+        await tx.membership.deleteMany({});
+        await tx.account.delete({ where: { id } });
+      },
+      { timeoutMs: 120_000 },
     );
-    for (const { account_id } of accounts) {
-      await db.run(
-        { accountId: account_id },
-        async (tx) => {
-          await tx.membership.deleteMany({});
-          await tx.account.delete({ where: { id: account_id } });
-        },
-        { timeoutMs: 120_000 },
-      );
-      log(`Eski demo hesabı silindi (${account_id}).`);
-    }
+    log(`Eski demo hesabı silindi (${id}).`);
   }
   if (users.length) {
     await db.run({}, (tx) => tx.$executeRaw`DELETE FROM users WHERE email LIKE ${`%@${DEMO_DOMAIN}`}`);
     log(`${users.length} demo kullanıcısı silindi.`);
   }
+  // Sahibin e-postası değişmiş olsa da telefonu demo numarasıdır; bırakılmazsa yeni kurulumun kaydı reddedilir.
+  await db.run({}, (tx) => tx.user.updateMany({ where: { id: { in: owners }, phone: DEMO_OWNER_PHONE }, data: { phone: null } }));
 }
 
 export const demoInternals = { localInstant, localDay, addDays, isoLocal, demoEmail, demoClockOut };

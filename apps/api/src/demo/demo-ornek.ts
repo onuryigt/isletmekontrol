@@ -47,6 +47,8 @@ export interface OrnekContext {
   sold: Map<string, { qty: Map<string, number> }>;
   start: string;
   today: string;
+  /** Saatin gösterdiği gün; kurulum gece yarısını aşarsa `today`den bir gün ileridedir. */
+  clockDay(): string;
   addDays(day: string, n: number): string;
   bump(key: string, n?: number): void;
   log(line: string): void;

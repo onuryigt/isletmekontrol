@@ -38,7 +38,7 @@ Miktarlar tam ölçek (4 hafta) içindir. Tarihler kurulum gününe göredir; "b
 | Tezgâh | her şubede masasız bir açık adisyon ("Paket olacak" notlu) |
 | Bugün kapanan adisyon | Alsancak 3, diğerleri 2'şer; masada kartla ödenen satış iade edilebilir |
 | Kasa günü | her şubede açık, 2.000 TL açılış parasıyla |
-| Mutfak | 4 istasyon (Sıcak, Soğuk, Bar, Tatlı), kategori yönlendirmesi; bekleyen, hazırlanan, hazır ve servis edilmiş kalemler; "Mutfak ekranı" terminal profili |
+| Mutfak | 4 istasyon (Sıcak, Soğuk, Bar, Tatlı), kategori yönlendirmesi; bekleyen, hazırlanan, hazır ve servis edilmiş kalemler; ödenen adisyon ve hazırlanıp çıkan paket kuyrukta beklemez; "Mutfak ekranı" terminal profili |
 | Paket ve gel-al | Alsancak'ta 8 sipariş (bekleyen, hazırlanan, hazır, yolda, teslim edilmiş, reddedilmiş), diğerlerinde 3'er; 9 paket müşterisi |
 | QR menü | 3 şubede yayında, açıklama ve alerjenlerle; QR'dan sipariş ve garson çağırma kapalı |
 | Ürün görseli | 21 ürünün hepsinde |
@@ -88,7 +88,7 @@ kaynağı ve lisansı depoda yazmıyor; bu yüzden buraya alınmadı. Kullanım 
 | Kim | E-posta | Parola |
 | --- | --- | --- |
 | Hesap sahibi (Selin Kaya) | `demo@kiyikahve.test` | `Demo-Kiyi-2026` |
-| İşletme müdürü (Cem Karaca) | `cem.karaca@kiyikahve.test` | aynı |
+| İşletme müdürü (Cem Taşkın) | `cem.taskin@kiyikahve.test` | aynı |
 | Alsancak şube müdürü (Mert Yılmaz) | `mert.yilmaz@kiyikahve.test` | aynı |
 | Personel (ör. Can Şahin, barista) | `can.sahin@kiyikahve.test` | aynı |
 
@@ -104,6 +104,11 @@ dc run --rm -e DEMO_SEED=evet api node dist/demo/seed-cli.js
 
 Tam ölçekte (4 hafta, ~15.000 fiş) çok yüklü bir makinede ölçülen süre 8–9 dakikadır; yaklaşık yarısı örnek işletme
 bölümüdür. Boş bir sunucuda daha kısa sürmesi beklenir (ölçülmedi). İkinci kez çalıştırılırsa hesap zaten var der ve **hiçbir şeye dokunmaz**.
+Hesap sahibi giriş e-postasını değiştirmiş olsa da hesap tanınır.
+
+En iyi saat öğleden sonradır: o gün için o saate kadarki satışlar yazılır. Sabah 08:00'den önce kurulursa "bugün" yalnız
+satış ekranındaki birkaç adisyonu gösterir. Kurulum gece yarısını aşarsa yine tamamlanır, ama yeni gün hemen hemen boş
+kalır ve son kasa kapanışı bir gün geride olur; gece yarısına az kala başlatmayın.
 
 Kurulum yarıda kalırsa (bir adım hata verirse) bir sonraki çalıştırma bunu algılar: "bitti" kaydı olmayan yarım
 demo hesabı silinir ve baştan kurulur. Bunun için `--sifirla` gerekmez. Kurulum bittiğinde hesabın denetim
@@ -114,6 +119,9 @@ Baştan kurmak için (eski demo hesabı ve `@kiyikahve.test` kullanıcıları si
 ```bash
 dc run --rm -e DEMO_SEED=evet api node dist/demo/seed-cli.js --sifirla
 ```
+
+Demo kişilerinden biri (`@kiyikahve.test`) başka bir hesapta da üyeyse `--sifirla` hiçbir şey silmez ve bunu söyler;
+önce o üyelik kaldırılmalıdır.
 
 Geçmişin uzunluğu `--gun 28` ile değişir (1–90).
 
@@ -133,6 +141,6 @@ Geçmişin uzunluğu `--gun 28` ile değişir (1–90).
 `src/demo/demo-data.ts` işletme, kişi ve menü bilgisi; `src/demo/demo-seed.ts` kurulum;
 `src/demo/demo-ornek.ts` ve yanındaki `demo-ornek-mal.ts`, `demo-ornek-kasa.ts`, `demo-ornek-gorsel.ts` örnek işletme. Testi
 `test/demo-seed.e2e-spec.ts` (küçük ölçekte kurar, ikinci çalıştırmanın tek satıra dokunmadığını,
-raporların birbirini tuttuğunu, `--sifirla`'yı ve yarım kurulumun baştan
-kurulduğunu dener). Tam ölçek denemesi: `DEMO_FULL=1 bash scripts/test-local.sh test/demo-seed-full.e2e-spec.ts`.
+raporların birbirini tuttuğunu, `--sifirla`'yı, yarım kurulumun baştan kurulduğunu,
+gece yarısını aşan kurulumu ve sahibin e-postası değişince hesabın korunduğunu dener). Tam ölçek denemesi: `DEMO_FULL=1 bash scripts/test-local.sh test/demo-seed-full.e2e-spec.ts`.
 Büyük satış hacminde raporların çökmediğini `test/large-volume.e2e-spec.ts` dener (9.000 fiş).
