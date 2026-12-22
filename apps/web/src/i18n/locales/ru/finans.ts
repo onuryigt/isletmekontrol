@@ -1405,6 +1405,15 @@ const dict: Dictionary = {
   'Ödeme sözleri': 'Обещания оплаты',
   'Ödeme sözü ekle': 'Добавить обещание оплаты',
   'Ödeme sözü yok': 'Нет обещаний оплаты',
+  'Kasadan nakit': 'Наличные из кассы',
+  'Nakit (kasa dışı)': 'Наличные вне кассы',
+  'Kayıt tamamlandı': 'Запись сохранена',
+  'Kayıt tamamlandı ama dosya yüklenemedi.': 'Запись сохранена, но файл загрузить не удалось.',
+  'Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.': 'Сеанс изменился. Добавьте файл из учётной записи, в которой сохранили данные.',
+  'Dosya yüklenemedi. Tekrar denediğinizde yalnızca dosya gönderilir.': 'Не удалось загрузить файл. При повторной попытке будет отправлен только файл.',
+  'Ödeme yöntemi bulunamadı. Listeyi yenilemek için Tekrar dene’ye basın.': 'Способы оплаты не найдены. Нажмите «Повторить», чтобы обновить список.',
+  'Ödeme şekli kullanılamıyor. Başka bir yöntem seçin.': 'Способ оплаты недоступен. Выберите другой.',
+  'Liste yüklenemedi. Seçili ödeme şeklini kontrol edin.': 'Не удалось загрузить список. Проверьте выбранный способ оплаты.',
   'Ödeme şekli': 'Способ оплаты',
   'Ödeme şekli eşlemesi': 'Сопоставление способов оплаты',
   'Ödeme şekline göre': 'По способам оплаты',
@@ -1906,6 +1915,12 @@ const dict: Dictionary = {
   'Zayi kayıtlarını aç': 'Открыть записи о потерях',
   'Zorunlu, en az 3 karakter (ör. Kendi hesaplar arası virman).': 'Обязательно, не менее 3 символов (напр. Перевод между собственными счетами).',
   'Zorunlu, en az 3 karakter. Gerekçe kayıt altına alınır.': 'Обязательно, не менее 3 символов. Причина фиксируется в журнале.',
+  'Sayfadan ayrılırken gönderdiğiniz işlem kaydedilmedi.': 'Операция, отправленная перед уходом со страницы, не сохранена.',
+  'Taslak başka bir sekmede değişti. Yeni kayıt açmadan önce listeyi kontrol edin.': 'Черновик изменён в другой вкладке. Проверьте список перед созданием новой записи.',
+  'Dosya taslakta saklanmadı. Kayıt doğrulanınca dosyayı yeniden ekleyin.': 'Файл не сохранён в черновике. Прикрепите его повторно после подтверждения записи.',
+  'Kayıt doğrulanamadı': 'Не удалось подтвердить запись',
+  'İlk istek kaydedilmiş olabilir. Tekrar denediğinizde aynı işlem numarası kullanılır. Yeni kayıt açmadan önce listeyi kontrol edin.': 'Первый запрос мог быть сохранён. При повторе используется тот же номер операции. Проверьте список перед созданием новой записи.',
+  'Yeni kayıt açmadan önce işlemi yaptığınız hesaptaki listeyi kontrol edin.': 'Перед созданием новой записи проверьте список в исходной учётной записи.',
 };
 
 export default dict;

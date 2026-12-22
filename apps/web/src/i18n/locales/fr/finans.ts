@@ -1405,6 +1405,15 @@ const dict: Dictionary = {
   'Ödeme sözleri': 'Promesses de paiement',
   'Ödeme sözü ekle': 'Ajouter une promesse de paiement',
   'Ödeme sözü yok': 'Aucune promesse de paiement',
+  'Kasadan nakit': 'Espèces prélevées en caisse',
+  'Nakit (kasa dışı)': 'Espèces hors caisse',
+  'Kayıt tamamlandı': 'Enregistrement effectué',
+  'Kayıt tamamlandı ama dosya yüklenemedi.': 'L’enregistrement a été sauvegardé, mais le transfert du fichier a échoué.',
+  'Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.': 'Votre session a changé. Ajoutez le fichier depuis le compte où vous avez enregistré cette opération.',
+  'Dosya yüklenemedi. Tekrar denediğinizde yalnızca dosya gönderilir.': 'Échec du transfert. Si vous réessayez, seul le fichier sera envoyé.',
+  'Ödeme yöntemi bulunamadı. Listeyi yenilemek için Tekrar dene’ye basın.': 'Aucun moyen de paiement trouvé. Choisissez « Réessayer » pour actualiser la liste.',
+  'Ödeme şekli kullanılamıyor. Başka bir yöntem seçin.': 'Mode de paiement indisponible. Choisissez-en un autre.',
+  'Liste yüklenemedi. Seçili ödeme şeklini kontrol edin.': 'Impossible de charger la liste. Vérifiez le mode de paiement sélectionné.',
   'Ödeme şekli': 'Mode de paiement',
   'Ödeme şekli eşlemesi': 'Correspondance des modes de paiement',
   'Ödeme şekline göre': 'Par mode de paiement',
@@ -1906,6 +1915,12 @@ const dict: Dictionary = {
   'Zayi kayıtlarını aç': 'Ouvrir les enregistrements de perte',
   'Zorunlu, en az 3 karakter (ör. Kendi hesaplar arası virman).': 'Obligatoire, 3 caractères minimum (ex. : virement interne entre vos comptes).',
   'Zorunlu, en az 3 karakter. Gerekçe kayıt altına alınır.': 'Obligatoire, 3 caractères minimum. Le motif est consigné.',
+  'Sayfadan ayrılırken gönderdiğiniz işlem kaydedilmedi.': 'L’opération envoyée avant de quitter la page n’a pas été enregistrée.',
+  'Taslak başka bir sekmede değişti. Yeni kayıt açmadan önce listeyi kontrol edin.': 'Le brouillon a changé dans un autre onglet. Vérifiez la liste avant de créer un nouvel enregistrement.',
+  'Dosya taslakta saklanmadı. Kayıt doğrulanınca dosyayı yeniden ekleyin.': 'Le fichier n’a pas été conservé dans le brouillon. Joignez-le à nouveau après confirmation.',
+  'Kayıt doğrulanamadı': 'Impossible de confirmer l’enregistrement',
+  'İlk istek kaydedilmiş olabilir. Tekrar denediğinizde aynı işlem numarası kullanılır. Yeni kayıt açmadan önce listeyi kontrol edin.': 'La première demande a peut-être été enregistrée. Le nouvel essai utilisera le même identifiant de transaction. Vérifiez la liste avant de créer une autre entrée.',
+  'Yeni kayıt açmadan önce işlemi yaptığınız hesaptaki listeyi kontrol edin.': 'Vérifiez la liste dans le compte d’origine avant de créer une autre entrée.',
 };
 
 export default dict;

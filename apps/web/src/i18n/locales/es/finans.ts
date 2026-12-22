@@ -1405,6 +1405,15 @@ const dict: Dictionary = {
   'Ödeme sözleri': 'Promesas de pago',
   'Ödeme sözü ekle': 'Añadir promesa de pago',
   'Ödeme sözü yok': 'Sin promesas de pago',
+  'Kasadan nakit': 'Efectivo de la caja',
+  'Nakit (kasa dışı)': 'Efectivo fuera de caja',
+  'Kayıt tamamlandı': 'Registro guardado',
+  'Kayıt tamamlandı ama dosya yüklenemedi.': 'Se guardó el registro, pero no se pudo subir el archivo.',
+  'Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.': 'Tu sesión ha cambiado. Añade el archivo desde la cuenta en la que guardaste el registro.',
+  'Dosya yüklenemedi. Tekrar denediğinizde yalnızca dosya gönderilir.': 'No se pudo subir el archivo. Al reintentar solo se enviará el archivo.',
+  'Ödeme yöntemi bulunamadı. Listeyi yenilemek için Tekrar dene’ye basın.': 'No hay métodos de pago. Pulsa «Reintentar» para actualizar la lista.',
+  'Ödeme şekli kullanılamıyor. Başka bir yöntem seçin.': 'Método de pago no disponible. Selecciona otro.',
+  'Liste yüklenemedi. Seçili ödeme şeklini kontrol edin.': 'No se pudo cargar la lista. Revisa el método de pago seleccionado.',
   'Ödeme şekli': 'Forma de pago',
   'Ödeme şekli eşlemesi': 'Correspondencia de formas de pago',
   'Ödeme şekline göre': 'Por forma de pago',
@@ -1906,6 +1915,12 @@ const dict: Dictionary = {
   'Zayi kayıtlarını aç': 'Abrir los registros de merma',
   'Zorunlu, en az 3 karakter (ör. Kendi hesaplar arası virman).': 'Obligatorio, mínimo 3 caracteres (p. ej., transferencia interna entre cuentas propias).',
   'Zorunlu, en az 3 karakter. Gerekçe kayıt altına alınır.': 'Obligatorio, mínimo 3 caracteres. El motivo queda registrado.',
+  'Sayfadan ayrılırken gönderdiğiniz işlem kaydedilmedi.': 'No se guardó la operación enviada antes de salir.',
+  'Taslak başka bir sekmede değişti. Yeni kayıt açmadan önce listeyi kontrol edin.': 'El borrador cambió en otra pestaña. Revisa la lista antes de crear otro registro.',
+  'Dosya taslakta saklanmadı. Kayıt doğrulanınca dosyayı yeniden ekleyin.': 'El archivo no se guardó en el borrador. Vuelve a adjuntarlo cuando se confirme el registro.',
+  'Kayıt doğrulanamadı': 'No se pudo confirmar el registro',
+  'İlk istek kaydedilmiş olabilir. Tekrar denediğinizde aynı işlem numarası kullanılır. Yeni kayıt açmadan önce listeyi kontrol edin.': 'Es posible que la primera solicitud se haya guardado. Al reintentar se usará el mismo número de operación. Revise la lista antes de crear otro registro.',
+  'Yeni kayıt açmadan önce işlemi yaptığınız hesaptaki listeyi kontrol edin.': 'Revise la lista en la cuenta original antes de crear otro registro.',
 };
 
 export default dict;

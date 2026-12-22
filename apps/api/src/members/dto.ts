@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsEmail, IsEnum, IsOptional, IsUUID, Matches, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsOptional, IsUUID, Matches, ValidateNested } from 'class-validator';
 import { MembershipStatus } from '@prisma/client';
 
 export class UnitDto {
@@ -15,6 +15,8 @@ export class UpdateMemberDto {
 }
 
 export class CreateInvitationDto {
+  /** Kurulum yardımcısı için ek kısıt, yeni bir yetki tanımaz. */
+  @IsOptional() @IsBoolean() onboardingStaffOnly?: boolean;
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
   @IsEmail()
   email: string;

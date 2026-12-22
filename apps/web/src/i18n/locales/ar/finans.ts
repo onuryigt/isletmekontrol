@@ -1405,6 +1405,15 @@ const dict: Dictionary = {
   'Ödeme sözleri': 'وعود الدفع',
   'Ödeme sözü ekle': 'إضافة وعد دفع',
   'Ödeme sözü yok': 'لا توجد وعود دفع',
+  'Kasadan nakit': 'نقداً من الصندوق',
+  'Nakit (kasa dışı)': 'نقداً خارج الصندوق',
+  'Kayıt tamamlandı': 'تم حفظ السجل',
+  'Kayıt tamamlandı ama dosya yüklenemedi.': 'تم حفظ السجل لكن تعذر رفع الملف.',
+  'Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.': 'تغيّرت جلستك. أضف الملف من الحساب الذي حُفظ السجل فيه.',
+  'Dosya yüklenemedi. Tekrar denediğinizde yalnızca dosya gönderilir.': 'تعذّر رفع الملف. عند إعادة المحاولة سيتم إرسال الملف فقط.',
+  'Ödeme yöntemi bulunamadı. Listeyi yenilemek için Tekrar dene’ye basın.': 'لم يتم العثور على وسيلة دفع. اضغط على «إعادة المحاولة» لتحديث القائمة.',
+  'Ödeme şekli kullanılamıyor. Başka bir yöntem seçin.': 'طريقة الدفع غير متاحة. اختر طريقة أخرى.',
+  'Liste yüklenemedi. Seçili ödeme şeklini kontrol edin.': 'تعذّر تحميل القائمة. تحقّق من طريقة الدفع المحددة.',
   'Ödeme şekli': 'طريقة الدفع',
   'Ödeme şekli eşlemesi': 'مطابقة طرق الدفع',
   'Ödeme şekline göre': 'حسب طريقة الدفع',
@@ -1906,6 +1915,12 @@ const dict: Dictionary = {
   'Zayi kayıtlarını aç': 'فتح سجلات الهدر',
   'Zorunlu, en az 3 karakter (ör. Kendi hesaplar arası virman).': 'إلزامي، 3 أحرف على الأقل (مثل تحويل بين الحسابات الخاصة).',
   'Zorunlu, en az 3 karakter. Gerekçe kayıt altına alınır.': 'إلزامي، 3 أحرف على الأقل. يُسجَّل السبب.',
+  'Sayfadan ayrılırken gönderdiğiniz işlem kaydedilmedi.': 'لم تُحفظ العملية التي أرسلتها قبل مغادرة الصفحة.',
+  'Taslak başka bir sekmede değişti. Yeni kayıt açmadan önce listeyi kontrol edin.': 'تغيّرت المسودة في علامة تبويب أخرى. تحقّق من القائمة قبل إنشاء سجل جديد.',
+  'Dosya taslakta saklanmadı. Kayıt doğrulanınca dosyayı yeniden ekleyin.': 'لم يُحفظ الملف في المسودة. أرفقه مجددًا بعد تأكيد السجل.',
+  'Kayıt doğrulanamadı': 'تعذر تأكيد التسجيل',
+  'İlk istek kaydedilmiş olabilir. Tekrar denediğinizde aynı işlem numarası kullanılır. Yeni kayıt açmadan önce listeyi kontrol edin.': 'ربما تم حفظ الطلب الأول. ستستخدم إعادة المحاولة رقم العملية نفسه. تحقق من القائمة قبل إنشاء سجل جديد.',
+  'Yeni kayıt açmadan önce işlemi yaptığınız hesaptaki listeyi kontrol edin.': 'تحقق من القائمة في الحساب الأصلي قبل إنشاء سجل جديد.',
 };
 
 export default dict;

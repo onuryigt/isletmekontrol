@@ -1405,6 +1405,15 @@ const dict: Dictionary = {
   'Ödeme sözleri': 'Payment promises',
   'Ödeme sözü ekle': 'Add payment promise',
   'Ödeme sözü yok': 'No payment promise',
+  'Kasadan nakit': 'Cash from register',
+  'Nakit (kasa dışı)': 'Cash outside register',
+  'Kayıt tamamlandı': 'Record saved',
+  'Kayıt tamamlandı ama dosya yüklenemedi.': 'The record was saved, but the file upload failed.',
+  'Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.': 'Your session changed. Add the file from the account where the record was saved.',
+  'Dosya yüklenemedi. Tekrar denediğinizde yalnızca dosya gönderilir.': 'The upload failed. Trying again will only upload the file.',
+  'Ödeme yöntemi bulunamadı. Listeyi yenilemek için Tekrar dene’ye basın.': 'No payment methods found. Select Try again to refresh the list.',
+  'Ödeme şekli kullanılamıyor. Başka bir yöntem seçin.': 'Payment method unavailable. Choose another method.',
+  'Liste yüklenemedi. Seçili ödeme şeklini kontrol edin.': 'Could not load the list. Check the selected payment method.',
   'Ödeme şekli': 'Payment method',
   'Ödeme şekli eşlemesi': 'Payment method mapping',
   'Ödeme şekline göre': 'By payment method',
@@ -1906,6 +1915,12 @@ const dict: Dictionary = {
   'Zayi kayıtlarını aç': 'Open waste records',
   'Zorunlu, en az 3 karakter (ör. Kendi hesaplar arası virman).': 'Required, at least 3 characters (e.g. Transfer between own accounts).',
   'Zorunlu, en az 3 karakter. Gerekçe kayıt altına alınır.': 'Required, at least 3 characters. The reason is logged.',
+  'Sayfadan ayrılırken gönderdiğiniz işlem kaydedilmedi.': 'The transaction you submitted before leaving was not saved.',
+  'Taslak başka bir sekmede değişti. Yeni kayıt açmadan önce listeyi kontrol edin.': 'This draft changed in another tab. Check the list before creating a new record.',
+  'Dosya taslakta saklanmadı. Kayıt doğrulanınca dosyayı yeniden ekleyin.': 'The draft did not retain the file. Attach it again after the record is confirmed.',
+  'Kayıt doğrulanamadı': 'Could not confirm the record',
+  'İlk istek kaydedilmiş olabilir. Tekrar denediğinizde aynı işlem numarası kullanılır. Yeni kayıt açmadan önce listeyi kontrol edin.': 'The first request may have been saved. Retrying uses the same transaction ID. Check the list before creating another record.',
+  'Yeni kayıt açmadan önce işlemi yaptığınız hesaptaki listeyi kontrol edin.': 'Check the list in the original account before creating another record.',
 };
 
 export default dict;
