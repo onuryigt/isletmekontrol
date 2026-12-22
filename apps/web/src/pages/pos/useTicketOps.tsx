@@ -161,7 +161,7 @@ export function useTicketOps(d: TicketOpsDeps) {
   const depsRef = useRef(d);
   depsRef.current = d;
   const fatal = useCallback((err: unknown) => depsRef.current.onFatal(err), []);
-  const opsState = useTerminalOps(d.api, d.live, fatal, true);
+  const opsState = useTerminalOps(d.api, d.live, fatal, d.membershipId);
   const ops = opsState.ops;
   const opsRef = useRef(ops);
   opsRef.current = ops;

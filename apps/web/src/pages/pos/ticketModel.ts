@@ -21,6 +21,7 @@ import {
   setUnitPrice,
 } from '../../lib/posOptions';
 
+import { kitchenSend, markKitchenLines } from './offline/kitchenGuard';
 import { changesPrice, reprice } from './ticketPricing';
 export { vatOf } from '../../lib/posPricing/money';
 
@@ -207,12 +208,18 @@ export function applyOptimistic(
 function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: ReadonlyMap<string, SaleItem>,
   groups: ReadonlyMap<string, SaleOptionGroup>, pricing?: PriceRules | null, paidAt?: string): TicketView | null {
   if (!ticket && !pending.some((p) => p.cmd.type === 'ADD_ITEM' && p.cmd.menuItemId)) return ticket;
-  let lines: ViewLine[] = [...(ticket?.lines ?? [])];
-  let touched = false;
   let unknown = false;
   let base = ticket ?? EMPTY;
   const missing = new Set(base.hubUnpricedLines);
-  for (const { opId, cmd, queued, createdAt } of pending) {
+  let lines: ViewLine[] = [...(ticket?.lines ?? [])];
+  let touched = false;
+  for (const entry of pending) {
+    const { opId, cmd, queued } = entry;
+    if (kitchenSend(cmd)) {
+      lines = markKitchenLines(lines, cmd);
+      touched = true;
+      continue;
+    }
     const mark: Pick<ViewLine, 'pending' | 'queued'> = queued ? { queued: true } : { pending: true };
     if (cmd.type === 'SET_INFO') {
       base = { ...base, ...(cmd.guestCount !== undefined ? { guestCount: cmd.guestCount } : {}),
@@ -221,10 +228,6 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
     } else if (cmd.type === 'SET_CUSTOMER') {
       base = { ...base, customerLabel: cmd.customer?.trim() || null };
       touched = true;
-    } else if (cmd.type === 'SEND') {
-      const only = cmd.lineIds?.length ? new Set(cmd.lineIds) : null;
-      lines = lines.map(line => !only || only.has(line.id) ? { ...line, sent: true } : line);
-      touched = true;
     } else if (cmd.type === 'ADD_ITEM' && cmd.menuItemId && cmd.units?.length) {
       // POS-2b: adet boyunca dağıtılan ekleme; aynı seçimli adetler tek kalem.
       const item = items.get(cmd.menuItemId);
@@ -232,7 +235,7 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       mergeUnits(cmd.units).forEach(({ unit, quantity }, k) => {
         const p = configuredLine(item, unit, groups, quantity);
         missing.delete(`tmp-${opId}-${k}`);
-        appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}-${k}`, p, quantity, unit.note, mark), createdAt }, opId, false);
+        appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}-${k}`, p, quantity, unit.note, mark), createdAt: entry.createdAt }, opId, false);
       });
       touched = true;
     } else if (cmd.type === 'ADD_ITEM' && cmd.menuItemId) {
@@ -243,7 +246,7 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       const configured = !!(cmd.options || cmd.components || cmd.note?.trim()) || needsDialog(item);
       const price = cmd.unitPrice ?? item.price;
       const p = configured ? configuredLine(item, cmd, groups, qty) : { name: item.name, unitPrice: price, unit: price, children: [] };
-      appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}`, p, qty, cmd.note, mark), createdAt }, opId, cmd.unitPrice !== undefined);
+      appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}`, p, qty, cmd.note, mark), createdAt: entry.createdAt }, opId, cmd.unitPrice !== undefined);
       touched = true;
     } else if (cmd.type === 'UPDATE_LINE') {
       lines = lines.map((l) => {

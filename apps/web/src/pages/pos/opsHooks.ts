@@ -10,7 +10,27 @@ import { ApiError } from '../../api/client';
 import type { TerminalOps } from '../../lib/posTicketOps';
 import type { LiveHub } from './floorHooks';
 import { useOfflineOptional } from './offline/OfflineContext';
+import { OPS_TTL } from './offline/snapshots';
 import { classifyPosError, type PosApi } from './posApi';
+
+function useOpsPricing(enabled: boolean, membershipId: string, terminalId: string, result: LoadedOps | null, refresh: OpsState['refresh']) {
+  const rt = useOfflineOptional()?.rt;
+  // Fiyat kurallarının süresi, ilk sunucu yanıtından itibaren işler.
+  useEffect(() => {
+    if (!enabled || result?.membershipId !== membershipId || result.terminalId !== terminalId) return;
+    rt?.notePricing(result.ops?.policy && result.expiresAt
+      ? { ...result.ops, fetchedAt: result.expiresAt - OPS_TTL }
+      : null);
+  }, [enabled, result, rt, membershipId, terminalId]);
+
+  useEffect(() => {
+    if (!enabled || !rt) return;
+    const interval = window.setInterval(() => {
+      if (!rt.offline) void refresh();
+    }, Math.min(15, rt.policy.maxMinutes / 2) * 60_000);
+    return () => window.clearInterval(interval);
+  }, [enabled, refresh, rt]);
+}
 
 export interface OpsState {
   ops: TerminalOps | null;
@@ -21,75 +41,87 @@ export interface OpsState {
   refresh(): Promise<TerminalOps | null>;
 }
 
-export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknown) => boolean, enabled = true): OpsState {
-  const [ops, setOps] = useState<TerminalOps | null>(null);
-  const [fetchedAt, setFetchedAt] = useState<number>();
-  const [supported, setSupported] = useState(true);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<unknown>(null);
+interface LoadedOps {
+  membershipId: string;
+  terminalId: string;
+  ops: TerminalOps | null;
+  expiresAt?: number;
+  legacy?: boolean;
+  error?: unknown;
+}
+
+export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknown) => boolean, membershipId: string, enabled = true): OpsState {
+  const [result, setResult] = useState<LoadedOps | null>(null);
+  const generation = useRef(0);
   const fatalRef = useRef(onFatal);
   fatalRef.current = onFatal;
-
-  const rt = useOfflineOptional()?.rt;
-  const generation = useRef(0);
+  const off = useOfflineOptional();
+  const rt = off?.rt;
+  const terminalId = rt?.terminalId ?? '';
+  const setCanTest = off?.setCanTest;
   const refresh = useCallback(async () => {
     const request = ++generation.current;
-    const terminal = rt?.terminalId;
-    const current = () => request === generation.current && terminal === rt?.terminalId;
+    const current = () => request === generation.current && (!rt || rt.terminalId === terminalId);
+    const owner = { membershipId, terminalId };
     try {
       const next = await api.ops();
       if (!current()) return null;
-      if (next && typeof next === 'object' && next.can) {
-        setFetchedAt(Date.now());
-        setOps(next);
-        setSupported(true);
-        setError(null);
-        void rt?.snapshots.save('ops', next); // POS-10a: kesikken menüler (kapalı düğmeler) yine çizilir
-        return next;
-      }
-      return null;
-    } catch (err) {
+      const ops = next?.can ? next : null;
+      setResult({ ...owner, ops, expiresAt: Date.now() + OPS_TTL });
+      void rt?.snapshots.saveOps(terminalId, membershipId, ops);
+      return ops;
+    } catch (error) {
       if (!current()) return null;
-      if (err instanceof ApiError && err.status === 404) {
-        setSupported(false);
-        setOps(null);
-        return null;
-      }
-      if (fatalRef.current(err)) return null;
-      if (rt && classifyPosError(err) === 'network') {
-        const snap = await rt.snapshots.load('ops');
-        const savedAt = await rt.snapshots.savedAt('ops');
-        if (!current()) return null;
-        if (snap) {
-          setFetchedAt(savedAt ? Date.parse(savedAt) : NaN);
-          setError(null);
-          setOps(snap);
-          return snap;
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+        void rt?.snapshots.saveOps(terminalId, membershipId, null);
+        if (error.status === 404 && !error.code) {
+          setResult({ ...owner, ops: null, legacy: true });
+          return null;
         }
       }
-      setError(err);
+      if (fatalRef.current(error)) {
+        setResult(null);
+        return null;
+      }
+      if (rt && classifyPosError(error) === 'network') {
+        const snap = await rt.snapshots.loadOps(terminalId, membershipId);
+        if (!current()) return null;
+        if (snap) {
+          setResult({ ...owner, ...snap });
+          return snap.ops;
+        }
+      }
+      setResult({ ...owner, ops: null, error });
       return null;
-    } finally {
-      if (current()) setLoading(false);
     }
-  }, [api, rt]);
+  }, [api, rt, terminalId, membershipId]);
 
+  useOpsPricing(enabled, membershipId, terminalId, result, refresh);
   useEffect(() => {
     if (!enabled) return;
     void refresh();
     const unsubscribe = live.subscribe((e) => {
       if (e.type === 'settings' || e.type === 'reconnected') void refresh();
     });
-    // Açık vardiyada çevrimiçiyken kuralların yaşlanmasını önle.
-    const interval = window.setInterval(() => {
-      if (rt && !rt.offline) void refresh();
-    }, Math.min(15, (rt?.policy.maxMinutes ?? 30) / 2) * 60_000);
-    return () => { generation.current++; unsubscribe(); window.clearInterval(interval); };
+    return () => {
+      ++generation.current;
+      unsubscribe();
+    };
   }, [enabled, refresh, live]);
 
+  const active = result?.membershipId === membershipId && result.terminalId === terminalId ? result : null;
+  const valid = active && (!active.expiresAt || active.expiresAt > Date.now()) ? active : null;
   useEffect(() => {
-    if (enabled && !loading) rt?.notePricing(error || !ops?.policy ? null : { ...ops, fetchedAt });
-  }, [enabled, loading, rt, error, ops, fetchedAt]);
+    if (!enabled) return;
+    // Sadece işlem ucu olmayan eski sürümlerde deneme kipi herkese açıktı.
+    setCanTest?.(!!valid?.ops?.can.approve || !!valid?.legacy);
+    if (!active?.expiresAt || !active.ops) return;
+    const timer = setTimeout(() => {
+      setResult(prev => prev === active ? null : prev);
+      void refresh();
+    }, Math.min(OPS_TTL, Math.max(0, active.expiresAt - Date.now())));
+    return () => clearTimeout(timer);
+  }, [enabled, active, valid, refresh, setCanTest]);
 
-  return { ops, supported, loading, error, refresh };
+  return { ops: valid?.ops ?? null, supported: !valid?.legacy, loading: !active, error: active?.error ?? null, refresh };
 }
