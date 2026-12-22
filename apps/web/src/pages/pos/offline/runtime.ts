@@ -332,6 +332,11 @@ export class OfflineRuntime {
       enqueueRelayed: async (e) => {
         try {
           await this.engine.enqueue(e);
+          if (e.hubExcess && e.cmd?.type === 'PAY') {
+            const text = `${e.origin?.terminalName ?? 'Diğer kasa'} · ${fmtMoney(e.cmd.amount ?? 0)} tahsilatın ${fmtMoney(e.hubExcess)} kısmı kalanı aşıyor. Kasa farkını kontrol edin. Tekrar para almayın.`;
+            void this.log.add('conflict', `${text} · Adisyon ${e.ticketId} · İşlem ${e.opId}`);
+            this.ui({ type: 'toast', severity: 'warning', text });
+          }
         } catch (err) {
           throw this.fullError(err);
         }

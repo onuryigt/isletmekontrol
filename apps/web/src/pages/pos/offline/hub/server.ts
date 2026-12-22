@@ -532,6 +532,7 @@ export class HubServer {
 
     // 3. Masa doluluğu.
     let tempNumber: number | undefined;
+    let hubExcess = 0;
     if (e.kind === 'OPEN') {
       const tableId = e.open?.tableId;
       if (tableId) {
@@ -550,6 +551,16 @@ export class HubServer {
       if (e.cmd?.type === 'PAY') {
         const cmd = e.cmd as unknown as Record<string, unknown>;
         if (cmd.reserve === true) return { status: 200, body: this.reservePay(e, cmd, now) };
+        // Eski bir cihaz uyarıdan sonra nakdi zaten almış olabilir. Orijinal tutar ve
+        // imza aynen kayda girer. Adisyonda ve yayında yalnız kalana kadarını göster.
+        const t = this.d.ticket(e.ticketId)?.ticket;
+        const total = t?.net ?? t?.total;
+        if (t && !t.priceIncomplete && t.lines.length && !t.lines.some(l => l.incomplete) &&
+            typeof total === 'number' && Number.isSafeInteger(total) && total >= 0 &&
+            typeof t.paid === 'number' && Number.isSafeInteger(t.paid) && t.paid >= 0 &&
+            typeof cmd.amount === 'number' && Number.isSafeInteger(cmd.amount)) {
+          hubExcess = Math.max(0, cmd.amount - Math.max(0, total - t.paid));
+        }
         // Yalnız kendi ayırması bırakılır; başkasınınki süresine kadar (uyarı olarak) kalır.
         if (this.payReservations.get(e.ticketId)?.terminalId === e.origin.terminalId) this.payReservations.delete(e.ticketId);
       }
@@ -572,6 +583,7 @@ export class HubServer {
       offline: true,
       origin: { ...e.origin, hubAt: this.d.now(), ...(typeof this.d.epoch?.() === 'number' ? { hubEpoch: this.d.epoch!()! } : {}) },
       relayed: true,
+      ...(hubExcess > 0 ? { hubExcess } : {}),
     };
     try {
       await this.d.enqueue(queued);
@@ -677,7 +689,7 @@ export class HubServer {
     const held = this.payReservations.get(e.ticketId);
     // Yazıcı yanıtı beklenen gerçek bir tahsilat, geçici bir ayırmadan farklıdır.
     if (held?.localOp) {
-      return this.reject(e, 'PAY_BUSY', 'Ana kasada ödeme işlemi sürüyor. İşlem bitene kadar para almayın.', {
+      return this.reject(e, 'PAY_BUSY', `Ana kasada ödeme işlemi sürüyor (${held.name}). İşlem bitene kadar para almayın.`, {
         ticket: this.view(e.ticketId, now), paymentInProgress: true,
       });
     }
