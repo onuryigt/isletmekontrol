@@ -2,7 +2,7 @@ import { Access } from '../access/access';
 import { dailyPriorities } from './business-brief';
 import { revenueAnswer } from './business-day';
 import { matchTool, suggestedQuestions, TOOL_CATALOG } from './catalog';
-import { analysisTool, conversationScope, savedScope } from './conversation-scope';
+import { analysisTool, answeredScope, conversationScope, savedScope } from './conversation-scope';
 import { AiToolsService } from './tools';
 
 const access = new Access({
@@ -97,6 +97,21 @@ describe('İşletme asistanı', () => {
     expect(analysisTool('Yorumla', 'find_party')).toBeNull();
     expect(analysisTool('Neden?', 'working_now')).toBeNull();
     expect(analysisTool('Hava nasıl?', 'revenue_today')).toBeNull();
+  });
+
+  it('yanıtın kapsamı eksik ya da bozuksa tahmin etmez; anlık özet yalnız aynı gün yorumlanır', () => {
+    const now = new Date('2026-12-31T21:30:00Z');
+    const asOf = '2026-12-31T20:30:00.000Z';
+    const answered = { period: { label: 'Geçen ay', from: '2026-11-01', to: '2026-11-30', running: false, previous: { from: '2026-10-01', to: '2026-10-31' } }, units: 'x' };
+    const full = { asOf, grounding: 'data', answered };
+    expect(answeredScope('sales_by_category', full, now)).toEqual({ at: new Date(asOf), answered });
+    for (const data of [null, {}, { asOf, grounding: 'data' }, { ...full, grounding: 'none' }, { ...full, asOf: 'dün' }, { ...full, answered: { ...answered, period: { ...answered.period, from: '2026-12-01' } } }]) {
+      expect(answeredScope('sales_by_category', data, now)).toBeNull();
+    }
+    expect(answeredScope('revenue_today', { asOf, grounding: 'data' }, now)).toEqual({ at: new Date(asOf) });
+    // İstanbul'da gün değişti.
+    expect(answeredScope('overdue_invoices', { asOf, grounding: 'data' }, now)).toBeNull();
+    expect(answeredScope('overdue_invoices', { asOf, grounding: 'data' }, new Date('2026-12-31T20:40:00Z'))).not.toBeNull();
   });
 
   it('farklı para birimlerini toplamaz ve yalnız iade olan günü atlamaz', () => {

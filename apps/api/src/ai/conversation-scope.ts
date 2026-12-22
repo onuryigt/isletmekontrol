@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { Access } from '../access/access';
 import { moduleOfPermission } from '../modules/modules';
-import { normalizeTr } from './catalog';
+import { dayIn } from '../workforce/dates';
+import { normalizeTr, toolMeta } from './catalog';
+import type { AnsweredScope } from './tools';
 
 /** A previously authorised report must not be passed to a model after a
  * change of role, branch, enabled module or branch module policy. */
@@ -27,6 +29,31 @@ function sortedIds(_key: string, value: unknown) {
 export function savedScope(data: unknown): string | undefined {
   const scope = (data as { scope?: unknown } | null)?.scope;
   return typeof scope === 'string' ? scope : undefined;
+}
+
+const DAY = /^\d{4}-\d\d-\d\d$/;
+const isRange = (r: { from?: unknown; to?: unknown } | null | undefined) =>
+  !!r && typeof r.from === 'string' && typeof r.to === 'string' && DAY.test(r.from) && DAY.test(r.to) && r.from <= r.to;
+/** Kayıtların şu anki hâlini gösterir; geçmiş bir günün yanıtı yeniden kurulamaz. */
+const LIVE_ONLY = ['daily_priorities', 'overdue_invoices'];
+
+/**
+ * Yorumlanacak yanıtın çözülmüş kapsamı: raporlarda saklanan dönem ve şube,
+ * günlük özetlerde yanıtın verildiği an. Soru metni yeni saatle yeniden
+ * okunmaz; kapsam bilinmiyorsa `null` döner ve yeni soru istenir.
+ */
+export function answeredScope(tool: string, data: unknown, now: Date): { at: Date; answered?: AnsweredScope } | null {
+  const d = (data ?? {}) as { answered?: Partial<AnsweredScope>; asOf?: unknown; grounding?: unknown };
+  const at = new Date(typeof d.asOf === 'string' ? d.asOf : NaN);
+  if (Number.isNaN(at.getTime()) || d.grounding !== 'data') return null;
+  if (toolMeta(tool)?.period) {
+    const a = d.answered;
+    const p = a?.period;
+    if (!p || !isRange(p) || !isRange(p.previous) || typeof p.label !== 'string' || typeof a?.units !== 'string') return null;
+    return { at, answered: a as AnsweredScope };
+  }
+  if (LIVE_ONLY.includes(tool) && dayIn(at, 'Europe/Istanbul') !== dayIn(now, 'Europe/Istanbul')) return null;
+  return { at };
 }
 
 /** A follow-up analysis gets fresh aggregates, not a stale transcript, IDs

@@ -34,6 +34,7 @@ import { dailyPriorities, PRIORITY_KEYS, setupStatus } from './business-brief';
 import { reportToday } from './business-day';
 import { matchTool, TOOL_CATALOG, ToolMeta } from './catalog';
 import { recordSources, ToolRecord } from './record-links';
+import type { Period } from './period';
 import { AiReportAnswers, REPORT_PERMISSION } from './report-answers';
 
 export interface ToolSource {
@@ -47,6 +48,15 @@ export interface ToolTable {
   rows: (string | number)[][];
 }
 
+/** Rapor yanıtının çözülmüş kapsamı: takip sorusu soruyu yeniden okumaz, bunu kullanır. */
+export interface AnsweredScope {
+  period: Period;
+  branchId?: string;
+  businessId?: string;
+  /** Yanıtın kapsadığı şubelerin özeti; değiştiyse kapsam aynı değildir. */
+  units: string;
+}
+
 export interface ToolResult {
   tool: string;
   text: string;
@@ -56,6 +66,8 @@ export interface ToolResult {
   denied?: boolean;
   /** Öneri anahtarları, gösterilmeden önce erişilebilir hazır sorularla kesişir. */
   followUps?: string[];
+  /** Dönem okuyan raporun çözülmüş kapsamı; yalnız iletiyle saklanır, dışarı verilmez. */
+  answered?: AnsweredScope;
   /** Ham veri (dış asistan için yapılandırılmış çıktı). */
   data?: unknown;
 }
@@ -80,6 +92,8 @@ export interface ToolInput {
   text?: string;
   /** Yalnız dönem metni (dış asistan); okunamazsa varsayılana düşülmez. */
   period?: string;
+  /** Takip sorusu: önceki yanıtın kapsamı. Verilince metin okunmaz; şubeler yine izinle denetlenir. */
+  answered?: AnsweredScope;
   /** Dış bağlantının izinli grupları; boşsa hepsi. Rapor, izinsiz grubun verisini yanıta katmaz. */
   categories?: string[];
 }
