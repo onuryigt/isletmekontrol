@@ -82,7 +82,7 @@ export function AccountsScreen({ api, open, onClose }: { api: PosApi; open: bool
   }, [api, open, q, initial, revision]);
 
   return (
-    <Dialog className="rp-terminal-full" open={open} onClose={onClose} fullScreen aria-labelledby="pos-accounts-title" slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
+    <Dialog open={open} onClose={onClose} fullScreen aria-labelledby="pos-accounts-title" slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
       <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, minHeight: 60, bgcolor: ds.surface, borderBottom: `1px solid ${ds.line}` }}>
         {sel && (
           <IconButton aria-label="Listeye dön" onClick={() => setSel(null)} sx={{ display: { md: 'none' } }}>

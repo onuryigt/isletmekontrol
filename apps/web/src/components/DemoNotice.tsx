@@ -1,6 +1,7 @@
 import { Box, GlobalStyles } from '@mui/material';
 import { createContext, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
+import { demoColors } from '../design/tokens';
 import { useT } from '../i18n';
 
 const LAST_DEMO = 'ik.demo.last';
@@ -54,7 +55,7 @@ export function DemoNotice({ label }: { label?: string }) {
             '--rp-screen-height': 'calc(100dvh - var(--rp-demo-height, 0px))',
             scrollPaddingTop: 'var(--rp-demo-height)',
           },
-          '.MuiDialog-root.rp-terminal-full, .rp-terminal-full > .MuiBackdrop-root': {
+          ':is(.MuiDialog-root, .MuiDrawer-modal):not([data-session-lock]), :is(.MuiDialog-root, .MuiDrawer-modal):not([data-session-lock]) > :is(.MuiBackdrop-root, .MuiDrawer-paper)': {
             top: 'var(--rp-demo-height)', height: 'var(--rp-screen-height)', bottom: 'auto',
           },
           '#root .MuiAppBar-positionSticky': { top: 'var(--rp-demo-height)' },
@@ -66,7 +67,7 @@ export function DemoNotice({ label }: { label?: string }) {
       <Box ref={banner} role="note" sx={{
         position: 'sticky', top: 0, zIndex: (theme) => theme.zIndex.appBar + 1,
         pt: 'calc(2px + env(safe-area-inset-top, 0px))', pb: '2px', px: 1,
-        bgcolor: '#ffdfaf', color: '#462406', textAlign: 'center',
+        bgcolor: demoColors.background, color: demoColors.text, textAlign: 'center',
         fontSize: '0.75rem', fontWeight: 650, lineHeight: 1.6, overflowWrap: 'anywhere',
         displayPrint: 'none',
       }}>
