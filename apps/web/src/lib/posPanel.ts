@@ -129,6 +129,7 @@ function usePosQuery<T>(name: string, path: string, enabled = true) {
 }
 
 export interface PosUnitBranch {
+  timezone?: string | null;
   id: string;
   name: string;
   businessId: string;
