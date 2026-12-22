@@ -397,7 +397,7 @@ export class InvoicesService {
         { header: t(lang, 'KDV hariç (TL)'), value: (r) => tl(r.grandTotal - r.vatTotal), width: 16 },
         { header: t(lang, 'KDV (TL)'), value: (r) => tl(r.vatTotal), width: 14 },
         { header: t(lang, 'Toplam (TL)'), value: (r) => tl(r.grandTotal), width: 16 },
-        { header: t(lang, 'Kapanan (TL)'), value: (r) => (r.paid === null ? null : tl(r.paid)), width: 16 },
+        { header: t(lang, 'Kapanan (TL)'), value: (r) => (r.paid === null ? null : tl(r.paid + (r.returned ?? 0))), width: 16 },
         { header: t(lang, 'Açık (TL)'), value: (r) => (r.open === null ? null : tl(r.open)), width: 16 },
         { header: t(lang, 'Etiketler'), value: (r) => r.tags.map((t) => t.name).join(', '), width: 22 },
         { header: t(lang, 'Açıklama'), value: (r) => r.description, width: 30 },

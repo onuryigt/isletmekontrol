@@ -143,12 +143,19 @@ export class StockInvoiceEffect {
     if (!entries.length) return { key: 'STOCK', text: 'Asıl faturanın malı stoğa girmemişti; iade stoktan düşülmedi.', meta: { originalNotStocked: true } };
     const products = [...new Set(inv.lines.map((l) => l.stockProductId).filter((x): x is string => !!x))];
     await lockProducts(tx, products);
-    const [cards, units, lotRows, originals] = await Promise.all([
+    const [cards, units, lotRows, originals, gone] = await Promise.all([
       tx.stockProduct.findMany({ where: { id: { in: products } }, select: { id: true, unitId: true } }),
       unitMap(tx),
       tx.stockLotAllocation.findMany({ where: { sourceType: 'STOCK_ENTRY', sourceId: { in: entries.map((e) => e.id) }, productId: { in: products }, quantity: { gt: 0 } }, select: { lot: { select: { id: true, productId: true, warehouseId: true, remaining: true } } } }),
       tx.ledgerInvoiceLine.findMany({ where: { invoiceId: originalId }, select: { id: true, base: true, quantity: true } }),
+      tx.ledgerInvoice.findMany({ where: { returnOfId: originalId }, select: { id: true } }).then((rows) =>
+        tx.stockMovement.groupBy({ by: ['productId'], where: { sourceType: 'INVOICE', sourceId: { in: rows.map((r) => r.id) }, productId: { in: products } }, _sum: { quantity: true } }),
+      ),
     ]);
+    // Eksik teslim alınan siparişin faturasında gelmeyen mal stoktan düşmez: en çok girenin kalanı çıkar.
+    const left = new Map(
+      products.map((id) => [id, entries.flatMap((e) => e.lines).filter((l) => l.productId === id).reduce((a, l) => a.add(l.baseQuantity), gone.find((g) => g.productId === id)?._sum.quantity ?? ZERO)]),
+    );
     const lots = [...new Map(lotRows.map((r) => [r.lot.id, { ...r.lot }])).values()];
     const inputs: MovementInput[] = [];
     for (const l of inv.lines) {
@@ -158,7 +165,8 @@ export class StockInvoiceEffect {
       if (!entered.length) continue;
       const unitId = l.stockUnitId ?? card.unitId;
       const { from, to } = unitsFor(units, unitId, card.unitId, l.productName);
-      const quantity = convertQuantity(l.quantity, from, to);
+      const quantity = Prisma.Decimal.max(ZERO, Prisma.Decimal.min(convertQuantity(l.quantity, from, to), left.get(card.id)!));
+      left.set(card.id, left.get(card.id)!.sub(quantity));
       const { warehouse } = entered[0];
       const original = originals.find((o) => o.id === l.returnOfLineId);
       const post = (qty: Dec, lotId?: string) =>
@@ -186,9 +194,9 @@ export class StockInvoiceEffect {
       }
       if (rest.gt(0)) post(rest);
     }
-    if (!inputs.length) return { key: 'STOCK', text: 'Asıl faturanın malı stoğa girmemişti; iade stoktan düşülmedi.', meta: { originalNotStocked: true } };
+    if (!inputs.length) return { key: 'STOCK', text: 'Bu iadenin malı stoğa girmemişti; stoktan düşülmedi.', meta: { originalNotStocked: true } };
     await this.ledger.post(tx, { accountId: inv.accountId, userId: access.userId, name: actor }, inputs, { allowNegative: true });
-    const lines = inv.lines.filter((l) => l.stockProductId).length;
+    const lines = new Set(inputs.map((i) => i.productId)).size;
     return { key: 'STOCK', text: `${lines} kalem ${entries[0].warehouse.name} deposundan iade olarak düşüldü.`, meta: { warehouseId: entries[0].warehouse.id, lines } };
   }
 
