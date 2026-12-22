@@ -6,7 +6,7 @@ import { act, fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  adisyon, ANA, basariEkrani, bekle, type Kasa, kes, nakitAl, nakitPenceresi, odemeler, onayla, ozet, type Sahne, sahne, toplam, tutarYaz, uyarilar,
+  adisyon, ANA, basariEkrani, bekle, type Kasa, kes, nakitAl, nakitPenceresi, odemeler, onayla, ozet, type Sahne, sahne, toplam, tutarYaz, uyarilar, vazgec,
 } from '../twoTillTestKit';
 
 vi.setConfig({ testTimeout: 180_000 });
@@ -45,12 +45,12 @@ describe('iki sekme aynı hesap', () => {
     expect(toplam(kayit)).toBeLessThanOrEqual(hesap);
     expect([a, b].filter((k) => basariEkrani(k)).length).toBeLessThanOrEqual(1);
     // Duran sekme eski tutarla yeniden denerse de alamaz.
-    const duran = b.q.queryByLabelText('Toplam')?.textContent?.includes('₺60,00') && !basariEkrani(b) ? b : null;
-    if (duran && !duran.q.queryByLabelText('Kalan')) {
-      onayla(await nakitPenceresi(duran));
-      await waitFor(() => expect(uyarilar(duran).join(' ')).toMatch(/başka sekmede değişti/), { ...UZUN, interval: 10 });
-      expect(await odemeler(a, id)).toHaveLength(1);
-    }
+    const duran = [a, b].find((k) => !basariEkrani(k) && !k.q.queryByLabelText('Kalan'));
+    expect(duran).toBeTruthy();
+    await vazgec(duran!); // durduran uyarı ödeme penceresinde kalmış olabilir
+    onayla(await nakitPenceresi(duran!));
+    await waitFor(() => expect(uyarilar(duran!).join(' ')).toMatch(/başka sekmede değişti/), { ...UZUN, interval: 10 });
+    expect(await odemeler(a, id)).toHaveLength(1);
     s.srv.net.down = false;
     await waitFor(() => expect(s.srv.tickets.get(id)).toMatchObject({ paidTotal: kayit[0].tutar }), { timeout: 40_000 });
     expect(s.srv.paymentsByOp.size).toBe(1);

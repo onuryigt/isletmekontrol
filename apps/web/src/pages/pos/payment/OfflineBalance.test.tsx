@@ -82,8 +82,9 @@ it('sekmenin biri ₺60,00 aldıktan sonra aynı kasadaki öbür sekme aynı hes
   await nakitAl(s.ana);
   await waitFor(async () => expect(ozet(await odemeler(s.ana, id))).toEqual([[ANA, 6000]]), UZUN);
   await bekle(2_000);
-  if (b.q.queryByRole('button', { name: 'Nakit ile öde' })) onayla(await nakitPenceresi(b));
-  await bekle(4_000);
+  onayla(await nakitPenceresi(b));
+  await waitFor(() => expect(uyarilar(b).join(' ')).toMatch(/ödemesi başka sekmede değişti/), UZUN);
+  await bekle(2_000);
   expect(ozet(await odemeler(s.ana, id))).toEqual([[ANA, 6000]]);
 });
 
@@ -113,7 +114,7 @@ it('kesintide cihaz saati 10 dakika geri kayarsa açık hesap yine ödenir', asy
   expect({ odeme: ozet(await odemeler(s.ana, id)), uyari: uyarilar(s.ana).filter((x) => /doğrulanamadı/.test(x)) }).toEqual({ odeme: [[ANA, 6000]], uyari: [] });
 });
 
-it('₺40,00 alındıktan sonra toplamı ₺15,00 yapan silme ya durur ya da fazla ₺25,00 söylenir', async () => {
+it('₺40,00 alındıktan sonra toplamı ₺15,00 yapan silme durur, fazla ₺25,00 söylenir ve sunucuda da kalan ₺35,00 olur', async () => {
   s = await sahne();
   await kes(s);
   const id = await adisyon(s.ana, ['Tost', 'Çay'], '₺75,00');
@@ -121,8 +122,10 @@ it('₺40,00 alındıktan sonra toplamı ₺15,00 yapan silme ya durur ya da faz
   await waitFor(() => expect(s.ana.q.getByLabelText('Kalan')).toHaveTextContent('₺35,00'), UZUN);
   await bekle(1_000);
   await sil(s.ana, 'Tost');
-  await bekle(2_000);
-  const durdu = !!toplam(s.ana)?.includes('₺75,00');
-  const soylendi = uyarilar(s.ana).some((x) => x.includes('₺25,00'));
-  expect({ id: !!id, durdu, soylendi }).not.toEqual({ id: true, durdu: false, soylendi: false });
+  await waitFor(() => expect(uyarilar(s.ana).join(' ')).toMatch(/uygulanmadı\. ₺25,00 fazla ödeme kalır/), UZUN);
+  expect(toplam(s.ana)).toContain('₺75,00');
+  expect(s.ana.q.getByLabelText('Kalan')).toHaveTextContent('₺35,00');
+  s.srv.net.down = false;
+  await waitFor(() => expect(s.srv.tickets.get(id)).toMatchObject({ status: 'OPEN', total: 7500, paidTotal: 4000 }), { timeout: 40_000 });
+  expect(s.srv.tickets.get(id)!.lines).toHaveLength(2);
 });

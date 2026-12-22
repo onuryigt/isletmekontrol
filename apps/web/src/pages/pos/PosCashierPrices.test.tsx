@@ -58,18 +58,23 @@ async function girVeKilitle(srv: KorumaSunucusu, ad: 'Ayşe Yılmaz' | 'Ali Demi
 }
 
 it.each([
-  ['Ali 5 saat önce (sabah vardiyası)', 5],
-  ['Ali 26 saat önce (dün)', 26],
-])('%s girmiş, Ayşe kuralları az önce okumuş: kesintide Ali girince satış kampanyalı tutarla sürer', async (_ad, saat) => {
+  ['Ali 5 saat önce (sabah vardiyası)', 5, false],
+  ['Ali 26 saat önce (dün)', 26, false],
+  ['Kesintide ekran yenilenmiş, Ali dün', 26, true],
+])('%s girmiş, Ayşe kuralları az önce okumuş: kesintide Ali girince satış kampanyalı tutarla sürer', async (_ad, saat, yenile) => {
   const srv = korumaSunucusu({ 'm-ayse': kural(), 'm-ali': kural() });
   const ilk = ac(srv, factory);
   await girVeKilitle(srv, 'Ali Demir', 1);
   ilk.unmount();
   const k = (await ayarKaydi('m-ali'))!;
   await k.db.put('snapshots', { ...k.v, savedAt: new Date(Date.now() - saat * SAAT).toISOString() }, k.key);
-  ac(srv, factory);
+  const son = ac(srv, factory);
   await girVeKilitle(srv, 'Ayşe Yılmaz', 2);
   await kes(srv);
+  if (yenile) {
+    son.unmount();
+    ac(srv, factory);
+  }
   await gir('Ali Demir');
   await userEvent.click(screen.getByRole('button', { name: /^Tost, ₺/ }));
   await userEvent.click(screen.getByRole('button', { name: /^Çay, ₺/ }));
