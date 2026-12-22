@@ -16,7 +16,7 @@ import type { Tx } from '../db/prisma.service';
 import { applyTx, reverseTx } from '../loyalty/loyalty.service';
 import { discountFor, FREQUENCY_LABEL, ProgramRules, ProgramType, sameWindow } from '../loyalty/loyalty';
 import { isModuleEnabled } from '../modules/module-state';
-import { codeMatches } from '../phone/phone-code';
+import { spendRedeemCode } from '../loyalty/redeem-code';
 import { productRules, refundDelta, rewardsOf, tierOf } from './loyalty-products';
 import type { AllocationRow, KindInput, KindResult, PaymentRef } from './payment-kinds';
 import type { StaffCtx } from './pos-auth.service';
@@ -32,7 +32,6 @@ const FREQUENCY_LIMIT_MESSAGE = {
   UNLIMITED: tmsg('İndirim sınırsız kullanılabilir; bu dönemde kullanıldı.'),
 } as const;
 const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
-const MAX_CODE_ATTEMPTS = 5;
 
 const rulesOf = (p: LoyaltyProgram): ProgramRules => ({
   type: p.type as ProgramType,
@@ -175,20 +174,6 @@ async function redeemPlan(tx: Tx, i: KindInput, program: LoyaltyProgram, member:
   return { points: 0, note: `%${rules.discountRateBp / 100} sadakat indirimi`, allocation };
 }
 
-/** Telefonla tanınan üyede SMS kodu (loyalty.service `verify` ile aynı kural). Hata fırlatmaz, döndürür. */
-async function smsVerified(tx: Tx, memberId: string, code: string): Promise<true | Error> {
-  const row = await tx.loyaltyRedeemCode.findFirst({ where: { memberId, usedAt: null }, orderBy: { createdAt: 'desc' } });
-  if (!row || row.expiresAt < new Date()) return new BadRequestException({ statusCode: 400, code: 'CODE_EXPIRED', message: 'Kodun süresi doldu ya da kod istenmedi. Yeni kod gönderin.' });
-  if (row.attempts >= MAX_CODE_ATTEMPTS) return new BadRequestException({ statusCode: 400, code: 'CODE_LOCKED', message: 'Çok fazla yanlış deneme. Yeni kod gönderin.' });
-  const digits = code.replace(/\D/g, '');
-  if (!/^\d{6}$/.test(digits) || !codeMatches(row.id, digits, row.codeHash)) {
-    await tx.loyaltyRedeemCode.update({ where: { id: row.id }, data: { attempts: { increment: 1 } } });
-    return new BadRequestException({ statusCode: 400, code: 'WRONG_CODE', message: 'Kod yanlış.' });
-  }
-  await tx.loyaltyRedeemCode.update({ where: { id: row.id }, data: { usedAt: new Date() } });
-  return true;
-}
-
 /** Ret, geri alınmış ödemeden ayrıdır. Üye kimliği istemciye dönmez. */
 export class LoyaltyRefusal extends UnprocessableEntityException {
   constructor(readonly memberId: string, cause: UnprocessableEntityException) {
@@ -217,7 +202,8 @@ export async function prepareLoyaltyPayment(i: KindInput): Promise<KindResult> {
   let verifiedBy: string;
   if (ticket.customerRef?.startsWith('c:')) verifiedBy = 'CARD';
   else if (i.dto.loyaltyCode) {
-    const v = await smsVerified(tx, member.id, i.dto.loyaltyCode);
+    // Kod bu işlemden önce denendi (`payment-proof`); burada yalnız harcanır, ödeme olmazsa geri kalır.
+    const v = await spendRedeemCode(tx, member.id, i.proof?.loyaltyCodeId);
     if (v instanceof Error) throw v;
     verifiedBy = 'SMS';
   } else if (ctx.access.coversBranch('POS_LOYALTY', branch) || i.approver?.access.coversBranch('POS_LOYALTY', branch)) verifiedBy = 'POS_STAFF';

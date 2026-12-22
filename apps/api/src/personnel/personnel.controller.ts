@@ -96,6 +96,13 @@ export class PersonnelController {
     return this.personnel.depart(access, id, dto);
   }
 
+  /** Ayrılış penceresi: kişinin açık mesaisi, kasası ve adisyonları. */
+  @RequirePermission('MEMBER_MANAGE')
+  @Get('people/:id/departure-check')
+  departureCheck(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.personnel.departureCheck(access, id);
+  }
+
   /** Ayrılışı geri alma (yeniden işe alma). */
   @RequirePermission('MEMBER_MANAGE')
   @Post('people/:id/rehire')

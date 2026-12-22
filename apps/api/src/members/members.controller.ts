@@ -1,16 +1,19 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission, RequireVerifiedEmail } from '../common/decorators';
-import { CreateInvitationDto, MemberMonthQueryDto, UpdateMemberDto } from './dto';
+import { LIMITS, RateLimit } from '../common/rate-limit';
+import { CreateInvitationDto, CreateTillStaffDto, MemberMonthQueryDto, UpdateMemberDto } from './dto';
 import { MemberProfileService } from './member-profile.service';
 import { MembersService } from './members.service';
+import { TillStaffService } from './till-staff.service';
 
 @Controller()
 export class MembersController {
   constructor(
     private readonly service: MembersService,
     private readonly profiles: MemberProfileService,
+    private readonly till: TillStaffService,
   ) {}
 
   @RequirePermission('MEMBER_VIEW')
@@ -24,6 +27,23 @@ export class MembersController {
   @Get('members/overview')
   overview(@CurrentAccess() access: Access, @Query() q: MemberMonthQueryDto) {
     return this.profiles.overview(access, q);
+  }
+
+  // Kasa personeli uçları MEMBER_MANAGE de ister; servis şube şube denetler.
+
+  @RequirePermission('POS_MANAGE')
+  @Get('members/till/options')
+  tillOptions(@CurrentAccess() access: Access) {
+    return this.till.options(access);
+  }
+
+  /** E-postasız kasa personeli ekler; sistemin ürettiği PIN yalnız bu yanıtta döner. */
+  @RequirePermission('POS_MANAGE')
+  @RateLimit(...LIMITS.tillStaffCreate)
+  @Header('Cache-Control', 'no-store')
+  @Post('members/till')
+  createTill(@CurrentAccess() access: Access, @Body() dto: CreateTillStaffDto) {
+    return this.till.create(access, dto);
   }
 
   /** Personel kartı: kişinin seçilen aydaki mesaisi, izinleri, ücreti, satışı ve görevleri. */

@@ -5,19 +5,23 @@
  * kişinin kendisi (POS_SELL) belirler. Terminalde şubede POS_SELL yetkisi
  * olan ve PIN'i bulunan kişiler listelenir; kişi adına dokunup PIN'ini girer.
  * 5 hatalı denemede PIN 15 dakika kilitlenir; yöneticinin PIN'i yenilemesi
- * kilidi açar.
+ * kilidi açar. PIN'in şube içinde tek olması ve üretilmesi `pin-assign`dedir.
  */
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
-import { hashPassword, verifyPassword } from '../auth/password';
+import { verifyPassword } from '../auth/password';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { actorName } from '../stock/stock-common';
 import { loadBranch } from '../workforce/workplace';
 import { nextLoginHistory } from './hub.state';
 import { initialsOf, membersWithAccess } from './members';
-import { DIRECT_PIN_LOCK_MS, DIRECT_PIN_MAX_FAILS, PIN_LOCK_MS, PIN_MAX_FAILS, pinProblem, pinVersion, SESSION_TTL_MS, signStaffSession } from './pin';
+import { DIRECT_PIN_LOCK_MS, DIRECT_PIN_MAX_FAILS, pinVersion, SESSION_TTL_MS, signStaffSession } from './pin';
+import { assignPin } from './pin-assign';
+import { lockPin, pinLockedUntil, tryPin } from './pin-guard';
+import { runPinTx } from './pin-queue';
 import { sha256, type TerminalCtx } from './pos-auth.service';
 import { randomUUID } from 'node:crypto';
 import { tmsg } from '../i18n/msg';
@@ -36,11 +40,6 @@ const directLocked = (until: Date) =>
     { statusCode: 423, code: 'POS_DIRECT_PIN_LOCKED', lockedUntil: until, message: 'Çok fazla hatalı PIN: doğrudan giriş 15 dakika kapalı. Adınızı seçerek girin.' },
     HttpStatus.LOCKED,
   );
-
-function assertPin(pin: string) {
-  const problem = pinProblem(pin);
-  if (problem) throw new BadRequestException({ statusCode: 400, code: 'POS_PIN_WEAK', message: problem });
-}
 
 @Injectable()
 export class PosStaffService {
@@ -74,24 +73,38 @@ export class PosStaffService {
     });
   }
 
-  private async writePin(tx: Tx, accountId: string, membershipId: string, pin: string, setByName: string) {
-    assertPin(pin);
-    const pinHash = await hashPassword(pin);
-    await tx.posStaffPin.upsert({
-      where: { membershipId },
-      create: { accountId, membershipId, pinHash, setByName, pinLength: pin.length },
-      update: { pinHash, setByName, failedAttempts: 0, lockedUntil: null, pinLength: pin.length },
-    });
+  /**
+   * Panel: yönetici kişinin PIN'ini belirler ya da yeniler (kilidi açar, eski
+   * oturumlar düşer). Sistemin ürettiği PIN yalnız bu yanıtta bir kez döner.
+   */
+  async setPin(access: Access, membershipId: string, dto: { pin?: string; generate?: boolean }) {
+    const generate = dto.generate === true;
+    const typed = dto.pin ?? undefined;
+    if (generate === (typed !== undefined)) throw new BadRequestException({ statusCode: 400, code: 'POS_PIN_INPUT', message: tmsg('PIN yazın ya da sistemin üretmesini seçin.') });
+    const pin = await this.givePin(access, membershipId, typed);
+    return { ok: true, pin: generate ? pin : null };
   }
 
-  /** Panel: yönetici kişinin PIN'ini belirler ya da yeniler (kilidi açar, eski oturumlar düşer). */
-  setPin(access: Access, membershipId: string, pin: string) {
-    return this.db.run(access, async (tx) => {
-      await this.assertManages(tx, access, membershipId);
-      await this.writePin(tx, access.accountId, membershipId, pin, await actorName(tx, access));
-      await audit(tx, access, { action: 'pos.pin_set', entityType: 'Membership', entityId: membershipId });
-      return { ok: true };
+  private async givePin(access: Access, membershipId: string, pin: string | undefined, own = false): Promise<string> {
+    const self = membershipId === access.membershipId;
+    const r = await runPinTx(this.db, access, async (tx) => {
+      if (!own) await this.assertManages(tx, access, membershipId);
+      const given = await assignPin(tx, {
+        accountId: access.accountId,
+        membershipId,
+        pin,
+        actorUserId: access.userId,
+        setByName: await actorName(tx, access),
+        temporary: !self || pin === undefined,
+        self: own,
+      });
+      if (given instanceof Error) return given;
+      await audit(tx, access, { action: 'pos.pin_set', entityType: 'Membership', entityId: membershipId, meta: { ...(self ? { self: true } : {}), ...(pin === undefined ? { generated: true } : {}) } });
+      return given;
     });
+    // Kullanılan PIN'in denetim kaydı kalsın diye hata işlem bittikten sonra atılır.
+    if (r instanceof Error) throw r;
+    return r.pin;
   }
 
   clearPin(access: Access, membershipId: string) {
@@ -112,13 +125,10 @@ export class PosStaffService {
     });
   }
 
-  setMyPin(access: Access, pin: string) {
+  async setMyPin(access: Access, pin: string) {
     if (!access.has(SELL)) throw new ForbiddenException('Satış ekranı yetkiniz yok.');
-    return this.db.run(access, async (tx) => {
-      await this.writePin(tx, access.accountId, access.membershipId, pin, await actorName(tx, access));
-      await audit(tx, access, { action: 'pos.pin_set', entityType: 'Membership', entityId: access.membershipId, meta: { self: true } });
-      return { ok: true };
-    });
+    await this.givePin(access, access.membershipId, pin, true);
+    return { ok: true };
   }
 
   /** Yönetici, kişinin satış yaptığı şubelerden en az birini POS_MANAGE ile kapsamalı. */
@@ -159,25 +169,23 @@ export class PosStaffService {
   /** Terminal: PIN ile giriş → personel oturumu. */
   login(ctx: TerminalCtx, membershipId: string, pin: string, now = Date.now()) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
-      const p = await tx.posStaffPin.findUnique({ where: { membershipId } });
+      // Kilit sırası doğrudan PIN'le aynı: önce terminal, sonra kişinin PIN'i.
+      await lockRow(tx, 'pos_terminals', ctx.terminalId);
+      const p = await lockPin(tx, membershipId);
       const [m] = p ? await membersWithAccess(tx, ctx.accountId, { ids: [membershipId] }) : [];
       if (!p || !m || !m.access.coversBranch(SELL, { id: ctx.branchId, businessId: ctx.businessId })) {
         throw new UnauthorizedException({ statusCode: 401, code: 'POS_PIN_INVALID', message: 'Bu kişi bu terminalde satış yapamaz.' });
       }
-      if (p.lockedUntil && p.lockedUntil.getTime() > now) throw pinLocked(p.lockedUntil);
-      if (!(await verifyPassword(pin, p.pinHash))) {
-        const fails = p.failedAttempts + 1;
-        const lockedUntil = fails >= PIN_MAX_FAILS ? new Date(now + PIN_LOCK_MS) : null;
-        await tx.posStaffPin.update({ where: { id: p.id }, data: { failedAttempts: lockedUntil ? 0 : fails, lockedUntil } });
-        if (lockedUntil) {
-          await audit(tx, { accountId: ctx.accountId }, { action: 'pos.pin_locked', entityType: 'Membership', entityId: membershipId, meta: { terminalId: ctx.terminalId } });
-          return { error: pinLocked(lockedUntil) };
-        }
+      const until = pinLockedUntil(p, now);
+      if (until) throw pinLocked(until);
+      const tried = await tryPin(tx, p, pin, now, { terminalId: ctx.terminalId });
+      if (!tried.ok) {
+        const { lockedUntil, attemptsLeft } = tried;
+        if (lockedUntil) return { error: pinLocked(lockedUntil) };
         return {
-          error: new UnauthorizedException({ statusCode: 401, code: 'POS_PIN_INVALID', attemptsLeft: PIN_MAX_FAILS - fails, message: tmsg('PIN hatalı. {PIN_MAX_FAILS} deneme hakkınız kaldı.', { PIN_MAX_FAILS: PIN_MAX_FAILS - fails }) }),
+          error: new UnauthorizedException({ statusCode: 401, code: 'POS_PIN_INVALID', attemptsLeft, message: tmsg('PIN hatalı. {PIN_MAX_FAILS} deneme hakkınız kaldı.', { PIN_MAX_FAILS: attemptsLeft }) }),
         };
       }
-      await tx.posStaffPin.update({ where: { id: p.id }, data: { failedAttempts: 0, lockedUntil: null, lastUsedAt: new Date(now) } });
       await tx.posTerminal.update({ where: { id: ctx.terminalId }, data: { lastStaffName: m.fullName } });
       return this.issue(tx, ctx, m, p.pinHash, now);
     }).then((r) => {
@@ -208,7 +216,13 @@ export class PosStaffService {
       const memberOf = new Map(members.map((m) => [m.membershipId, m]));
       const candidates = pins.filter((p) => memberOf.has(p.membershipId) && !(p.lockedUntil && p.lockedUntil.getTime() > now) && (p.pinLength === null || p.pinLength === pin.length));
       const checks = await Promise.all(candidates.map(async (p) => ((await verifyPassword(pin, p.pinHash)) ? p : null)));
-      const hits = checks.filter((p): p is NonNullable<typeof p> => !!p);
+      let hits = checks.filter((p): p is NonNullable<typeof p> => !!p);
+      if (hits.length === 1) {
+        // Karşılaştırma sürerken kişi adla denemelerde kilitlenmiş, PIN'i değişmiş ya da kendisi pasif yapılmış olabilir.
+        const cur = await lockPin(tx, hits[0].membershipId);
+        const [m] = cur ? await membersWithAccess(tx, ctx.accountId, { ids: [cur.membershipId] }) : [];
+        hits = cur && m?.access.coversBranch(SELL, branch) && cur.pinHash === hits[0].pinHash && !pinLockedUntil(cur, now) ? [cur] : [];
+      }
       if (!hits.length) {
         const fails = (term?.directPinFails ?? 0) + 1;
         const lockedUntil = fails >= DIRECT_PIN_MAX_FAILS ? new Date(now + DIRECT_PIN_LOCK_MS) : null;

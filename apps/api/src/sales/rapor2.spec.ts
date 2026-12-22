@@ -21,7 +21,7 @@ const day = '2026-01-03';
 const scope = { period: { fromDay: day, toDay: day }, branches: [{ id: 'şube' }], branchIds: ['şube'] };
 type Rows = Record<string, unknown>[];
 const ctx = (q: object, route: (text: string) => Rows) => ({
-  accountId: 'hesap', q, scope, limit: 20, offset: 0,
+  accountId: 'hesap', access: { isOwner: true }, q, scope, limit: 20, offset: 0,
   tx: { $queryRaw: jest.fn(async ({ text }: { text: string }) => route(text)), channelSettlement: { findMany: jest.fn(async () => []) } },
 }) as never;
 

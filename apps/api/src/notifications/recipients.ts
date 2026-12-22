@@ -4,6 +4,7 @@
  */
 import { Access, BranchRef } from '../access/access';
 import type { Tx } from '../db/prisma.service';
+import { loginTypeOf } from '../members/login-type';
 import { activeBranches, coversPerson, expandUnits, WorkBranch } from '../workforce/workplace';
 
 export async function memberAccesses(tx: Tx, accountId: string, withOverrides = false): Promise<Access[]> {
@@ -12,6 +13,7 @@ export async function memberAccesses(tx: Tx, accountId: string, withOverrides = 
     include: {
       role: { include: { permissions: true } },
       units: { include: { branch: { select: { id: true, businessId: true } } } },
+      user: { select: { tillAccountId: true } },
     },
   });
   const overrides = withOverrides ? await tx.memberPermissionOverride.findMany({
@@ -32,6 +34,7 @@ export async function memberAccesses(tx: Tx, accountId: string, withOverrides = 
         membershipId: m.id,
         roleId: m.roleId,
         isOwner: m.role.isOwner,
+        tillOnly: loginTypeOf(m.user) === 'TILL',
         overrides: byMember.get(m.id)?.map((o) => ({ ...o, effect: o.effect === 'GRANT' ? 'GRANT' : 'REVOKE' })),
         permissions: m.role.permissions.map((p) => ({ permission: p.permission, scope: p.scope })),
         unitBusinessIds: m.units.filter((u) => u.businessId).map((u) => u.businessId!),

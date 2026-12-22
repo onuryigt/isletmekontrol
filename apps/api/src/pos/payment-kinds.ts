@@ -11,6 +11,7 @@ import type { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import type { MemberAccess } from './members';
+import type { PaymentProof } from './payment-proof';
 import type { StaffCtx } from './pos-auth.service';
 
 /** Ödenmez / sadakat / personel puanının kalemlere paylaştırılmış payı (satış kaydında indirim ya da ikram olarak yansır). */
@@ -50,6 +51,8 @@ export interface KindInput {
   dto: { clientOpId?: string; partyId?: string; staffMembershipId?: string; staffPin?: string; loyaltyCode?: string; reason?: string; reasonNote?: string | null; employeeCode?: string };
   /** Yerinde onay veren yönetici (cari limit aşımı). */
   approver: MemberAccess | null;
+  /** Ödeme işleminden önce doğrulanan personel PIN'i ya da sadakat kodu. */
+  proof?: PaymentProof;
 }
 
 /** Tür kuralının ödeme kaydına yazdırdığı alanlar ve olay günlüğü ekleri. */
