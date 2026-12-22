@@ -24,6 +24,8 @@ Ardından `update.py check` çalıştırın. `SUNUCU_OK` yazarsa zamanlayıcıy�
    TRUSTED_PROXY_ADDRESSES=<dış vekilin web konteynerinden görünen adresi>/32
    ```
 
+   Kasalar ile personel uygulaması yeni adrese **birlikte** geçmeli. Kasa pos.roofpos.com'dan, çalışan eski adresten açıksa uygulama içi tarayıcı kasanın alışveriş ve giriş kodlarını okumaz; mesai kodları her adreste çalışır.
+
    Tanınmayan ad **boş gövdeyle 200** döner; bu yüzden kontrolde `{"status":"ok","database":"ok"}` gövdesini arayın. `TRUSTED_PROXY_ADDRESSES` boş kalırsa bütün ziyaretçiler dış vekilin adresiyle görünür: IP başına giriş ve parola yenileme sınırları ortak olur, işlem kaydına yanlış IP yazılır. Değeri tahmin etmeyin; web konteynerinin erişim günlüğündeki `remote_ip` alanından okuyun ve yalnız o adresi yazın. Sonra kendi bağlantınızla bir istek yapıp aynı kayıttaki `client_ip` alanının gerçek adresiniz olduğunu doğrulayın.
 4. Şirket sahibinin doğrulanmış kurumsal adresiyle tek bir etkin ADMIN kaydı bulunmalı. Kullanıcı henüz yoksa mevcut platform-admin.js olustur akışını güvenli yönetim terminalinde kullanın. Parola belirleme bağlantısını günlüğe veya sohbete yazmayın. Eski CRM girişinde hesap sahibinin parolası ve iki adımlı doğrulaması ile giriş yaptığını doğrulayın. Yeni çalışanlara müşteri hesabı açılması gerekmez. İşletmesiz personel de platform-admin.js ile oluşturulabilir.
 5. Üretim projesinin migrate konteynerinde aşağıdaki kontrolü çalıştırın. HQ adresi yalnızca ilk kurulumda verilir. Uygulama rolü bağlamayı yazamaz.
