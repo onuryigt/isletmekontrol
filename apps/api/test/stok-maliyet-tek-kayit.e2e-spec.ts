@@ -196,6 +196,24 @@ describe('stokta maliyet ve tek kayıt', () => {
       expect(await recipeCost()).toBe(1_000);
     });
 
+    it('gece 00.00–03.00 arasında elle yazılan maliyet işletmenin gününe yazılır; yarın kabul edilmez', async () => {
+      const p = await pair('Gece baharatı', 9_000);
+      // İstanbul'da 00.30: UTC'de hâlâ dün.
+      const [local, tomorrow] = [day(), day(-1)];
+      const night = Date.parse(`${local}T00:30:00+03:00`);
+      jest.useFakeTimers({ now: night, doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+      try {
+        await post(`/stock/products/${p.to}/costs`, { unitId: unit.kg, unitCost: 750, effectiveDate: local });
+        expect(await cost(p.to)).toEqual({ cost: 750, at: local });
+        const other = await pair('Gece tuzu', 9_000);
+        await post(`/stock/products/${other.to}/costs`, { unitId: unit.kg, unitCost: 760 });
+        expect(await cost(other.to)).toEqual({ cost: 760, at: local });
+        await api(A).post(`/stock/products/${p.to}/costs`).send({ unitId: unit.kg, unitCost: 770, effectiveDate: tomorrow }).expect(400);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('transferden sonra elle yazılan maliyet kalır; kayıt yoksa transferden önceki maliyete dönülür', async () => {
       const p = await pair('Pul biber', 9_000);
       await setCost(p.to, 700);

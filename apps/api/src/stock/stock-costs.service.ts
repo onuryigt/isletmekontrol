@@ -20,7 +20,7 @@ import { CsvColumn } from '../reports/csv';
 import { COST_READERS } from './cost-access';
 import { convertUnitPrice, Dec, num, ZERO } from './stock';
 import { profitOf, recipeCost, unitCostOf } from './stock-calc';
-import { actorName, assertSeesBusiness, coveredBusiness, dbDay, iso, requireAny, unitMap, unitsFor } from './stock-common';
+import { actorName, assertSeesBusiness, coveredBusiness, dbDay, iso, requireAny, stockReportDay, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { ExportFile, exportFile } from './stock-products.service';
 import { lastSalePrices, loadRecipeData, RecipeData, RecipeRow, toShape } from './stock-recipe-data';
 import { CostQueryDto, CostRecordDto, RecalculateDto } from './stock2.dto';
@@ -388,7 +388,8 @@ export class StockCostsService {
       const { from, to } = unitsFor(units, dto.unitId, p.unitId, p.name);
       const base = convertUnitPrice(dto.unitCost, from, to);
       if (base.lte(ZERO)) throw new BadRequestException('Maliyet 0\'dan büyük olmalı.');
-      const today = iso(new Date());
+      // İşletmenin günü şubelerin yerel saatine göredir; UTC günü gece 00.00–03.00 arasında bir gün geridedir.
+      const today = stockReportDay(await visibleBranches(tx, access, ['STOCK_MANAGE'], { businessId: p.businessId }));
       const day = dto.effectiveDate ?? today;
       if (day > today) throw new BadRequestException('Tarih gelecekte olamaz.');
       const date = dbDay(day);
