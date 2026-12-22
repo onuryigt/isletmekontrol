@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { RequestKey, RequestKeyInfo } from '../common/request-key';
 import { ClosingsService } from './closings.service';
 import { DocumentOwner, ExpensesService, UploadedDocument } from './expenses.service';
 import { FinanceDocumentUploadInterceptor } from './finance-document-upload.interceptor';
@@ -165,8 +166,8 @@ export class FinanceController {
   }
 
   @Post('expenses')
-  createExpense(@CurrentAccess() access: Access, @Body() dto: CreateExpenseDto) {
-    return this.expenses.create(access, dto);
+  createExpense(@CurrentAccess() access: Access, @Body() dto: CreateExpenseDto, @RequestKey() key?: RequestKeyInfo) {
+    return this.expenses.create(access, dto, key);
   }
 
   @Patch('expenses/:id')
@@ -257,8 +258,8 @@ export class FinanceController {
   @Post('recurring-costs/occurrences/:id/pay')
   @HttpCode(200)
   @RequirePermission('FINANCE_MANAGE')
-  payOccurrence(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: PayOccurrenceDto) {
-    return this.recurring.pay(access, id, dto);
+  payOccurrence(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: PayOccurrenceDto, @RequestKey() key?: RequestKeyInfo) {
+    return this.recurring.pay(access, id, dto, key);
   }
 
   @Post('recurring-costs/occurrences/:id/skip')
@@ -289,8 +290,8 @@ export class FinanceController {
 
   @Post('other-payments')
   @RequirePermission('FINANCE_MANAGE')
-  createOther(@CurrentAccess() access: Access, @Body() dto: CreateOtherPaymentDto) {
-    return this.others.create(access, dto);
+  createOther(@CurrentAccess() access: Access, @Body() dto: CreateOtherPaymentDto, @RequestKey() key?: RequestKeyInfo) {
+    return this.others.create(access, dto, key);
   }
 
   @Patch('other-payments/:id')

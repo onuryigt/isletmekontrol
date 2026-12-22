@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit, AUDIT_ACTIONS } from '../audit/audit';
+import { oncePerRequest, RequestKeyInfo, requestRecordRemoved } from '../common/request-key';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { dayIn } from '../workforce/dates';
 import {
@@ -52,6 +53,13 @@ const OCC_INCLUDE = {
 } satisfies Prisma.RecurringCostOccurrenceInclude;
 
 type OccRow = Prisma.RecurringCostOccurrenceGetPayload<{ include: typeof OCC_INCLUDE }>;
+/** Ödeme işlemleri sabit maliyetin tamamını ister (kategori, tedarikçi, ödeme şekli). */
+const PAY_INCLUDE = { ...OCC_INCLUDE, recurringCost: { include: { category: { select: { name: true } } } } } satisfies Prisma.RecurringCostOccurrenceInclude;
+
+interface Occurrence {
+  o: Prisma.RecurringCostOccurrenceGetPayload<{ include: typeof PAY_INCLUDE }>;
+  branch: FinBranch;
+}
 
 const STATUS_LABEL = { PENDING: 'Bekliyor', PAID: 'Ödendi', SKIPPED: 'Atlandı' } as const;
 
@@ -473,58 +481,72 @@ export class RecurringCostsService {
     });
   }
 
-  private async loadOccurrence(tx: Tx, access: Access, id: string) {
-    const o = await tx.recurringCostOccurrence.findUnique({ where: { id }, include: { ...OCC_INCLUDE, recurringCost: { include: { category: { select: { name: true } } } } } });
+  private async loadOccurrence(tx: Tx, access: Access, id: string): Promise<Occurrence> {
+    const o = await tx.recurringCostOccurrence.findUnique({ where: { id }, include: PAY_INCLUDE });
     if (!o) throw new NotFoundException('Beklenen ödeme bulunamadı.');
     const branch = await coveredBranch(tx, access, o.branchId, ['FINANCE_MANAGE']);
     return { o, branch };
   }
 
   /** Ödendi işaretler: o güne bir gider kaydı oluşur ve ödemeye bağlanır. */
-  pay(access: Access, id: string, dto: PayOccurrenceDto) {
+  pay(access: Access, id: string, dto: PayOccurrenceDto, request?: RequestKeyInfo) {
     return this.db.run(access, async (tx) => {
-      const { o, branch } = await this.loadOccurrence(tx, access, id);
-      if (o.status === 'PAID') throw new ConflictException('Bu ödeme zaten ödendi olarak işaretli.');
-      const today = businessToday(branch, this.now());
-      const due = dayOf(o.dueDate);
-      const paidDate = dto.paidDate ? mustDay(dto.paidDate, 'Ödeme tarihi') : due > today ? today : due;
-      if (paidDate > today) throw new BadRequestException('İleri tarihli ödeme işaretlenemez.');
-      const method = dto.paymentMethod ?? o.recurringCost.paymentMethod;
-      if (method === 'CASH_REGISTER') await assertCashDayOpen(tx, o.branchId, paidDate);
-      const amount = dto.amount ?? o.amount;
-      const name = await actorName(tx, access);
-      const expense = await tx.expense.create({
-        data: {
-          accountId: access.accountId,
-          businessId: o.businessId,
-          branchId: o.branchId,
-          categoryId: o.recurringCost.categoryId,
-          businessDate: dbDate(paidDate),
-          description: o.recurringCost.name,
-          amount,
-          paymentMethod: method,
-          supplierName: o.recurringCost.supplierName,
-          supplierId: o.recurringCost.supplierId,
-          source: 'RECURRING',
-          createdById: access.membershipId,
-          createdByName: name,
-        },
-      });
-      // Ödemeden doğan gider, sabit maliyetin etiketlerini taşır.
-      await copyTags(tx, access.accountId, { type: 'RECURRING_COST', id: o.recurringCostId }, { type: 'EXPENSE', id: expense.id });
-      const updated = await tx.recurringCostOccurrence.update({
-        where: { id },
-        data: { status: 'PAID', expenseId: expense.id, decidedAt: this.now(), decidedById: access.membershipId, decidedByName: name, note: clean(dto.note) },
-        include: OCC_INCLUDE,
-      });
-      await audit(tx, access, {
-        action: 'finance.recurring_paid',
-        entityType: 'RECURRING_COST',
-        entityId: o.recurringCostId,
-        meta: { occurrenceId: id, name: o.recurringCost.name, branchName: branch.name, dueDate: due, paidDate, expected: o.amount, amount, expenseId: expense.id },
-      });
-      return this.occView(updated, today, true);
+      // Anahtarlı istekler aynı ödemede sıraya girer: ayrı anahtarlı iki istek iki gider yazamaz.
+      if (request) await tx.$queryRaw(Prisma.sql`SELECT id FROM recurring_cost_occurrences WHERE id = ${id}::uuid FOR UPDATE`);
+      const found = await this.loadOccurrence(tx, access, id);
+      return oncePerRequest(tx, access, request, (expenseId) => this.payIn(tx, access, found, dto, expenseId), (expenseId) => this.paidBefore(found, expenseId));
     });
+  }
+
+  private async payIn(tx: Tx, access: Access, { o, branch }: Occurrence, dto: PayOccurrenceDto, expenseId?: string) {
+    const id = o.id;
+    if (o.status === 'PAID') throw new ConflictException('Bu ödeme zaten ödendi olarak işaretli.');
+    const today = businessToday(branch, this.now());
+    const due = dayOf(o.dueDate);
+    const paidDate = dto.paidDate ? mustDay(dto.paidDate, 'Ödeme tarihi') : due > today ? today : due;
+    if (paidDate > today) throw new BadRequestException('İleri tarihli ödeme işaretlenemez.');
+    const method = dto.paymentMethod ?? o.recurringCost.paymentMethod;
+    if (method === 'CASH_REGISTER') await assertCashDayOpen(tx, o.branchId, paidDate);
+    const amount = dto.amount ?? o.amount;
+    const name = await actorName(tx, access);
+    const expense = await tx.expense.create({
+      data: {
+        id: expenseId,
+        accountId: access.accountId,
+        businessId: o.businessId,
+        branchId: o.branchId,
+        categoryId: o.recurringCost.categoryId,
+        businessDate: dbDate(paidDate),
+        description: o.recurringCost.name,
+        amount,
+        paymentMethod: method,
+        supplierName: o.recurringCost.supplierName,
+        supplierId: o.recurringCost.supplierId,
+        source: 'RECURRING',
+        createdById: access.membershipId,
+        createdByName: name,
+      },
+    });
+    // Ödemeden doğan gider, sabit maliyetin etiketlerini taşır.
+    await copyTags(tx, access.accountId, { type: 'RECURRING_COST', id: o.recurringCostId }, { type: 'EXPENSE', id: expense.id });
+    const updated = await tx.recurringCostOccurrence.update({
+      where: { id },
+      data: { status: 'PAID', expenseId: expense.id, decidedAt: this.now(), decidedById: access.membershipId, decidedByName: name, note: clean(dto.note) },
+      include: OCC_INCLUDE,
+    });
+    await audit(tx, access, {
+      action: 'finance.recurring_paid',
+      entityType: 'RECURRING_COST',
+      entityId: o.recurringCostId,
+      meta: { occurrenceId: id, name: o.recurringCost.name, branchName: branch.name, dueDate: due, paidDate, expected: o.amount, amount, expenseId: expense.id },
+    });
+    return this.occView(updated, today, true);
+  }
+
+  /** Yinelenen istek: ödemenin güncel hali. Ödeme geri alındıysa (sonradan yeniden ödense de) ilk gider yoktur. */
+  private async paidBefore({ o, branch }: Occurrence, expenseId: string) {
+    if (o.status !== 'PAID' || o.expenseId !== expenseId) throw requestRecordRemoved();
+    return this.occView(o, businessToday(branch, this.now()), true);
   }
 
   /** Bu seferlik ödenmeyecek (ör. o ay fatura gelmedi). */

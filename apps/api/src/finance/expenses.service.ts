@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { Access } from '../access/access';
 import { assertPeriodOpen } from '../accounting/period-lock';
 import { audit } from '../audit/audit';
+import { oncePerRequest, RequestKeyInfo, requestRecordRemoved } from '../common/request-key';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
@@ -225,57 +226,75 @@ export class ExpensesService {
    * giren kişi yalnızca kasadan ödenen gideri, yalnızca kapanış girebildiği
    * günlere yazabilir (kapanış formundaki gider satırı).
    */
-  create(access: Access, dto: CreateExpenseDto) {
+  create(access: Access, dto: CreateExpenseDto, request?: RequestKeyInfo) {
     requireAny(access, ['FINANCE_MANAGE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT']);
-    return this.db.run(access, async (tx) => {
-      const branch = await coveredBranch(tx, access, dto.branchId, ['FINANCE_MANAGE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT'], { active: true });
-      const day = mustDay(dto.businessDate);
-      const today = businessToday(branch, this.now());
-      if (day > today) throw new BadRequestException('İleri tarihli gider girilemez. Beklenen ödemeler için sabit maliyet tanımlayın.');
-      await assertPeriodOpen(tx, branch.businessId, day);
-      const manager = access.coversBranch('FINANCE_MANAGE', branch);
-      if (!manager) {
-        if (dto.paymentMethod !== 'CASH_REGISTER') throw new ForbiddenException('Yalnızca kasadan ödenen gideri girebilirsiniz.');
-        if (!access.coversBranch('CASH_CLOSE_EDIT', branch) && day < plusDays(today, -SUBMIT_BACK_DAYS)) {
-          throw new ForbiddenException(tmsg('En fazla {days} gün geriye gider girebilirsiniz.', { days: SUBMIT_BACK_DAYS }));
-        }
+    return this.db.run(access, (tx) =>
+      oncePerRequest(tx, access, request, (id) => this.createIn(tx, access, dto, id), (id) => this.createdBefore(tx, access, id)),
+    );
+  }
+
+  private async createIn(tx: Tx, access: Access, dto: CreateExpenseDto, id?: string) {
+    const branch = await coveredBranch(tx, access, dto.branchId, ['FINANCE_MANAGE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT'], { active: true });
+    const day = mustDay(dto.businessDate);
+    const today = businessToday(branch, this.now());
+    if (day > today) throw new BadRequestException('İleri tarihli gider girilemez. Beklenen ödemeler için sabit maliyet tanımlayın.');
+    await assertPeriodOpen(tx, branch.businessId, day);
+    const manager = access.coversBranch('FINANCE_MANAGE', branch);
+    if (!manager) {
+      if (dto.paymentMethod !== 'CASH_REGISTER') throw new ForbiddenException('Yalnızca kasadan ödenen gideri girebilirsiniz.');
+      if (!access.coversBranch('CASH_CLOSE_EDIT', branch) && day < plusDays(today, -SUBMIT_BACK_DAYS)) {
+        throw new ForbiddenException(tmsg('En fazla {days} gün geriye gider girebilirsiniz.', { days: SUBMIT_BACK_DAYS }));
       }
-      await ensureCategories(tx, access.accountId, branch.businessId);
-      const category = await tx.expenseCategory.findFirst({ where: { id: dto.categoryId, businessId: branch.businessId } });
-      if (!category) throw new BadRequestException('Kategori bu işletmeye ait değil.');
-      if (category.archivedAt) throw new BadRequestException('Arşivlenmiş kategoriye gider yazılamaz.');
-      if (dto.paymentMethod === 'CASH_REGISTER') await assertCashDayOpen(tx, branch.id, day);
-      const name = await actorName(tx, access);
-      const supplier = await resolveSupplier(tx, branch.businessId, dto);
-      if (dto.tagIds?.length && !manager) throw new ForbiddenException('Etiket takmak için gider yönetme yetkisi gerekir.');
-      const row = await tx.expense.create({
-        data: {
-          accountId: access.accountId,
-          businessId: branch.businessId,
-          branchId: branch.id,
-          categoryId: category.id,
-          businessDate: dbDate(day),
-          description: clean(dto.description),
-          amount: dto.amount,
-          paymentMethod: dto.paymentMethod,
-          supplierName: supplier?.supplierName ?? null,
-          supplierId: supplier?.supplierId ?? null,
-          source: dto.fromClosing || !manager ? 'CLOSING' : 'MANUAL',
-          createdById: access.membershipId,
-          createdByName: name,
-        },
-        include: EXPENSE_INCLUDE,
-      });
-      await audit(tx, access, {
-        action: 'finance.expense_created',
-        entityType: 'EXPENSE',
-        entityId: row.id,
-        meta: { branchName: branch.name, businessDate: day, category: category.name, amount: dto.amount, paymentMethod: dto.paymentMethod },
-      });
-      await setTags(tx, access.accountId, branch.businessId, 'EXPENSE', row.id, dto.tagIds, expenseTagFits);
-      const tags = dto.tagIds?.length ? await tagsOf(tx, 'EXPENSE', [row.id]) : new Map<string, TagView[]>();
-      return this.view(row, new Map(), manager, tags.get(row.id) ?? []);
+    }
+    await ensureCategories(tx, access.accountId, branch.businessId);
+    const category = await tx.expenseCategory.findFirst({ where: { id: dto.categoryId, businessId: branch.businessId } });
+    if (!category) throw new BadRequestException('Kategori bu işletmeye ait değil.');
+    if (category.archivedAt) throw new BadRequestException('Arşivlenmiş kategoriye gider yazılamaz.');
+    if (dto.paymentMethod === 'CASH_REGISTER') await assertCashDayOpen(tx, branch.id, day);
+    const name = await actorName(tx, access);
+    const supplier = await resolveSupplier(tx, branch.businessId, dto);
+    if (dto.tagIds?.length && !manager) throw new ForbiddenException('Etiket takmak için gider yönetme yetkisi gerekir.');
+    const row = await tx.expense.create({
+      data: {
+        id,
+        accountId: access.accountId,
+        businessId: branch.businessId,
+        branchId: branch.id,
+        categoryId: category.id,
+        businessDate: dbDate(day),
+        description: clean(dto.description),
+        amount: dto.amount,
+        paymentMethod: dto.paymentMethod,
+        supplierName: supplier?.supplierName ?? null,
+        supplierId: supplier?.supplierId ?? null,
+        source: dto.fromClosing || !manager ? 'CLOSING' : 'MANUAL',
+        createdById: access.membershipId,
+        createdByName: name,
+      },
+      include: EXPENSE_INCLUDE,
     });
+    await audit(tx, access, {
+      action: 'finance.expense_created',
+      entityType: 'EXPENSE',
+      entityId: row.id,
+      meta: { branchName: branch.name, businessDate: day, category: category.name, amount: dto.amount, paymentMethod: dto.paymentMethod },
+    });
+    await setTags(tx, access.accountId, branch.businessId, 'EXPENSE', row.id, dto.tagIds, expenseTagFits);
+    const tags = dto.tagIds?.length ? await tagsOf(tx, 'EXPENSE', [row.id]) : new Map<string, TagView[]>();
+    return this.view(row, new Map(), manager, tags.get(row.id) ?? []);
+  }
+
+  /** Yinelenen istek: ilk giderin güncel hali. Girme yetkisi yeniden aranır. */
+  private async createdBefore(tx: Tx, access: Access, id: string) {
+    const e = await tx.expense.findUnique({ where: { id }, include: EXPENSE_INCLUDE });
+    if (!e) throw requestRecordRemoved();
+    const branch = await coveredBranch(tx, access, e.branchId, ['FINANCE_MANAGE', 'CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT']);
+    const manager = access.coversBranch('FINANCE_MANAGE', branch);
+    if (!manager && e.paymentMethod !== 'CASH_REGISTER') throw new ForbiddenException('Yalnızca kasadan ödenen gideri girebilirsiniz.');
+    if (e.deletedAt) throw requestRecordRemoved();
+    const docs = await documentsOf(tx, 'EXPENSE', [id]);
+    const tags = await tagsOf(tx, 'EXPENSE', [id]);
+    return this.view(e, docs, manager, tags.get(id) ?? []);
   }
 
   /** Bu gideri değiştirebilir ya da silebilir mi? */

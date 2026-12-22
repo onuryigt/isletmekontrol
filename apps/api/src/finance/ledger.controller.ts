@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { RequestKey, RequestKeyInfo } from '../common/request-key';
 import { InvoicesService } from './invoices.service';
 import { PDF_MIME } from '../pdf/pdf';
 import { LedgerFile } from './ledger-common';
@@ -211,8 +212,8 @@ export class LedgerController {
 
   @Post('invoices')
   @RequirePermission('INVOICE_CREATE')
-  createInvoice(@CurrentAccess() access: Access, @Body() dto: CreateInvoiceDto) {
-    return this.invoices.create(access, dto);
+  createInvoice(@CurrentAccess() access: Access, @Body() dto: CreateInvoiceDto, @RequestKey() key?: RequestKeyInfo) {
+    return this.invoices.create(access, dto, key);
   }
 
   @Get('invoices/:id')
