@@ -247,7 +247,11 @@ const MyTrainingCoursePage = lazy(() => import('./pages/staff/MyTrainingPage').t
 const BonusSharePage = lazy(() => import('./pages/panel/BonusSharePage').then((m) => ({ default: m.BonusSharePage })));
 
 function RequireAuth({ children }: { children: ReactNode }) {
-  const { token, loading } = useSession();
+  const { token, loading, setInteractive } = useSession();
+  useEffect(() => {
+    setInteractive(true);
+    return () => setInteractive(false);
+  }, [setInteractive]);
   const location = useLocation();
   if (!token) return <Navigate to="/giris" replace state={{ from: moduleTarget(location.pathname + location.search) ?? location.pathname }} />;
   if (loading) return <Loading />;
@@ -256,13 +260,13 @@ function RequireAuth({ children }: { children: ReactNode }) {
 
 /** Hesap seçilmiş ve o hesaptaki yetki yüklenmiş olmalı. */
 function RequireAccount({ children, manager }: { children: ReactNode; manager?: boolean }) {
-  const { accountId, selectAccount } = useSession();
+  const { accountId, selectAccount, locked } = useSession();
   const loc = useLocation();
   const access = useAccess();
   // Hesabı olmayan işletmesiz platform yöneticisi müşteri panelinde bilgi ekranı görür.
   if (!accountId) return <PlatformOnlyCheck><Navigate to="/hesaplar" replace state={{ from: moduleTarget(loc.pathname + loc.search) }} /></PlatformOnlyCheck>;
   if (access.isPending) return <Loading />;
-  if (access.isError) {
+  if (access.isError && (!locked || !access.data)) {
     return (
       <Box sx={{ p: 3, maxWidth: 480, mx: 'auto' }}>
         <Alert severity="error" sx={{ mb: 2 }}>
