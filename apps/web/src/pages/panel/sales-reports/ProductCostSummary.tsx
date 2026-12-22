@@ -1,7 +1,7 @@
 import { Alert, Box, Link, Stack, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
 
-import { t } from '../../../i18n';
+import { currentLanguage, t } from '../../../i18n';
 import { useBusinesses } from '../../../lib/queries';
 import { cellsForCurrency, type ProductCostInfo } from '../../../lib/salesReports';
 
@@ -17,19 +17,32 @@ function reasonLabel(reason: string) {
   }
 }
 
+function summaryText(info: ProductCostInfo) {
+  if (currentLanguage() === 'tr' && info.text) return info.text;
+  switch (info.state) {
+    case 'NO_PERMISSION': return t('Maliyet sütunları gösterilmedi: raporun bütün şubelerinde stok değerini görme yetkisi gerekir.');
+    case 'STOCK_OFF': return t('Maliyet için stok modülü açık olmalıdır.');
+    case 'MIXED_CURRENCY': return t('Şubelerin para birimi farklı. Maliyet ve kârı görmek için tek işletme seçin.');
+    case 'OK': return t('Tahmini maliyet: satış günündeki son alış fiyatı ve bugünkü reçete. Maliyeti bilinen kalem {bilinen}/{toplam}.', {
+      bilinen: info.coveredLines, toplam: info.totalLines,
+    });
+    default: return t('Maliyet bilgisi bu raporda sunulmuyor.');
+  }
+}
+
 type Props = { info?: ProductCostInfo; currency?: string | null };
 
 export function ProductCostSummary({ info, currency }: Props) {
   const businesses = useBusinesses(!!info?.missing?.length);
   if (!info) return <Alert sx={{ mb: 2 }} severity="warning">{t('Maliyet bilgisi bu raporda sunulmuyor.')}</Alert>;
-  if (info.state !== 'OK') return <Alert role="status" severity="info" sx={{ mb: 2 }}>{info.text}</Alert>;
+  if (info.state !== 'OK') return <Alert role="status" severity="info" sx={{ mb: 2 }}>{summaryText(info)}</Alert>;
 
   const format = cellsForCurrency(currency);
   const incomplete = info.coveredLines < info.totalLines || info.uncoveredRevenue !== 0;
   return (
     <Box sx={{ mb: 2, overflowWrap: 'anywhere' }}>
       <Alert role="status" severity={incomplete ? 'warning' : 'info'}>
-        {info.text}
+        {summaryText(info)}
         {incomplete && (
           <Typography variant="body2" fontWeight={600}>
             {t('Kâr hesabına yalnızca maliyeti bilinen satışlar girer.')}
