@@ -49,7 +49,8 @@ export function useLease(
   const id = ticket && ticket.status === 'OPEN' ? ticket.id : null;
   const optsRef = useRef(opts);
   optsRef.current = opts;
-  const releasing = useRef(false);
+  const releasing = useRef<number | null>(null);
+  const released = useRef<string | null>(null);
   const generation = useRef(0);
   const acquiring = useRef<number | undefined>(undefined);
   const held = useRef<string | null>(null);
@@ -61,8 +62,12 @@ export function useLease(
   const connState = off?.conn.state;
 
   const acquire = useCallback(
-    async (ticketId: string, takeover = false) => {
-      if (releasing.current || offlineRef.current) return false;
+    async (ticketId: string, takeover = false, explicit = false) => {
+      if (releasing.current !== null || offlineRef.current) return false;
+      // Çıkışta ekran kapanana kadar zamanlayıcı ve bağlantı dönüşü eski masayı
+      // tekrar almasın. Kasiyer adisyonda kalırsa retry ile açıkça devralır.
+      if (released.current === ticketId && !takeover && !explicit) return false;
+      released.current = null;
       const request = ++generation.current;
       acquiring.current = request;
       try {
@@ -95,7 +100,8 @@ export function useLease(
 
   // Adisyon değişince kira al; çıkınca bırak.
   useEffect(() => {
-    releasing.current = false;
+    releasing.current = null;
+    released.current = null;
     if (!id) return;
     setReadOnly(null);
     void acquire(id);
@@ -156,17 +162,20 @@ export function useLease(
 
   // Son komutun ardından yenilemeyi durdur. Eski kilit yanıtı yeni oturuma taşınmaz.
   const sendOrder = useCallback(async (ticketId: string) => {
-    releasing.current = true;
+    if (releasing.current !== null || released.current === ticketId) throw new Error('Adisyon kilidi değişti.');
     const request = ++generation.current;
+    releasing.current = request;
     try {
       await new Promise(resolve => setTimeout(resolve, 500));
       if (request !== generation.current) throw new Error('Adisyon kilidi değişti.');
       const saved = await api.unlock(ticketId);
+      if (request !== generation.current) throw new Error('Adisyon kilidi değişti.');
       if (!saved.released) throw new Error('Sipariş kayda geçmedi. Adisyonu yeniden açın.');
+      released.current = ticketId;
       if (held.current === ticketId) held.current = null;
       return saved.ticket;
     } finally {
-      releasing.current = false;
+      if (releasing.current === request) releasing.current = null;
     }
   }, [api]);
 
@@ -174,5 +183,5 @@ export function useLease(
     if (held.current) await sendOrder(held.current);
   }, [sendOrder]);
 
-  return { sendOrder, readOnly, takingOver, takeover, markLocked, release, retry: () => (id ? acquire(id) : Promise.resolve(false)), local: !!id && !!off?.offline };
+  return { sendOrder, readOnly, takingOver, takeover, markLocked, release, retry: () => (id ? acquire(id, false, true) : Promise.resolve(false)), local: !!id && !!off?.offline };
 }
