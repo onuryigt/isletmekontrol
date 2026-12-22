@@ -338,7 +338,16 @@ export function useTicket(
         }
       };
       const submit = () => rt.submit({ ...draft, cmd });
-      const review = () => new ApiError(409, 'Ödeme sırasında hesap değişti. Tekrar para almayın. Adisyonu ve kasaları kontrol edin.', 'POS_PAY_REVIEW');
+      const review = (saved = false) => {
+        const amount = fmtMoney(cmd.amount ?? left);
+        const message = saved
+          ? `${amount} ödeme kaydedildi. Toplamı ve iki kasanın kayıtlarını kontrol edin. Tekrar para almayın.`
+          : `${amount} ödeme bu kasaya kaydedilmedi. Çıkan fiş geçersiz. ${cmd.matchLater
+            ? 'Kart cihazındaki işlemi kontrol edin. Tekrar çekim yapmayın.'
+            : 'Bu işlem için nakit aldıysanız geri verin.'} Tekrar para almayın. Adisyonu ve kasaları kontrol edin.`;
+        void rt.log.add('report', `${message} · Adisyon ${tid} · İşlem ${opId}`);
+        return new ApiError(409, message, 'POS_PAY_REVIEW');
+      };
       const collect = async () => {
         if (!draft.offline || rt.hub.role !== 'hub') {
           await print();
@@ -366,7 +375,7 @@ export function useTicket(
       if (label) void rt.trackPayPrint(stored, label);
       const res = await outcome;
       const ticket = res.status === 'ok' ? res.ticket : optimisticNow();
-      if (!ticket || (ticket.paidTotal ?? 0) + (ticket.pendingTotal ?? 0) > ticket.total) throw review();
+      if (!ticket || (ticket.paidTotal ?? 0) + (ticket.pendingTotal ?? 0) > ticket.total) throw review(true);
       return { ticket, queued: res.status !== 'ok' };
     },
     [rt, optimisticNow],
