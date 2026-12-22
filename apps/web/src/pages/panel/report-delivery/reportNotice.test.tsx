@@ -467,6 +467,38 @@ describe('Ekran açıkken', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('giris'));
     expect(saved).toEqual([]);
   });
+
+  it('indirirken süzgece geçen kişinin odağı ret gelince elinden alınmaz', async () => {
+    const dl = held();
+    renderApp(PAGE, { ...signedIn, routes: routes({ 'GET /report-files': listOf(file()), [`GET /report-files/${FILE}/download`]: dl.route }) });
+    await userEvent.click(await screen.findByRole('button', { name: DOWNLOAD }));
+    await waitFor(() => expect(dl.go).toBeTruthy());
+    await act(async () => screen.getByLabelText('Durum').focus());
+    dl.go(changed);
+    await screen.findByRole('link', { name: 'Raporu aç' });
+    await settle();
+    expect(screen.getByLabelText('Durum')).toHaveFocus();
+  });
+  it('bildirimdeki dosya geç gelirse süzgece geçmiş kişinin odağı alınmaz', async () => {
+    const one = held();
+    renderApp(link(FILE, ACCOUNT_ID), { ...signedIn, routes: routes({ [`GET /report-files/${FILE}`]: one.route }) });
+    await waitFor(() => expect(one.go).toBeTruthy());
+    await act(async () => screen.getByLabelText('Durum').focus());
+    one.go(file());
+    await screen.findByText('Bildirimdeki dosya');
+    await settle();
+    expect(screen.getByLabelText('Durum')).toHaveFocus();
+  });
+  it('dosya ilk kez süzgeç seçilince listeye gelirse odak süzgeçte kalır', async () => {
+    const one = held();
+    renderApp(link(FILE, ACCOUNT_ID), { ...signedIn, routes: routes({ 'GET /report-files': (q: FakeRequest) => (q.query.get('status') ? listOf(file()) : listOf(other)), [`GET /report-files/${FILE}`]: one.route }) });
+    await waitFor(() => expect(one.go).toBeTruthy());
+    await userEvent.click(screen.getByLabelText('Durum'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Hazır' }));
+    await screen.findByText('Bildirimdeki dosya');
+    await settle(400);
+    expect(screen.getByLabelText('Durum')).toHaveFocus();
+  });
 });
 
 describe('Rapor dosyaları bildirim tercihi', () => {
