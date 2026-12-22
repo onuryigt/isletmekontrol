@@ -62,16 +62,21 @@ export async function ticketPromotions(tx: Tx, businessId: string, selectedIds: 
  * Bağlantı yokken kasanın aynı hesabı yapabilmesi için otomatik kampanyalar.
  * Kupon ve elle seçilenler verilmez; kupon kodu kasaya hiç gitmez. Süresi
  * bitmiş ve başka şubenin kampanyaları elenir, ileride başlayacaklar kalır.
+ * Süresi biten kampanyayı şubenin açık adisyonundaki bir kalem taşıyorsa o
+ * kapanana dek verilir; yoksa kasa, sunucunun koruduğu indirimi düşürürdü.
  *
  * Kategorisi arşivlenmiş ürün kasaya kategorisiz gider ama sunucuda kategorinin
  * kampanyasını almayı sürdürür. Kasa da aynı sonucu bulsun diye arşivli
  * kategorinin ürünleri kampanyaya tek tek eklenir (docs/pos-cevrimdisi.md §25).
  */
 export async function autoPromotions(tx: Tx, businessId: string, branchId: string, now = new Date()) {
+  const held = await tx.posTicketLine.findMany({
+    where: { promoId: { not: null }, removedAt: null, ticket: { businessId, branchId, status: 'OPEN' } }, select: { promoId: true }, distinct: ['promoId'],
+  });
   const rows = await tx.posPromotion.findMany({
     where: {
       businessId, active: true, archivedAt: null, applyMode: 'AUTO',
-      AND: [{ OR: [{ endsAt: null }, { endsAt: { gte: now } }] }, { OR: [{ branchIds: { isEmpty: true } }, { branchIds: { has: branchId } }] }],
+      AND: [{ OR: [{ endsAt: null }, { endsAt: { gte: now } }, { id: { in: held.map((l) => l.promoId!) } }] }, { OR: [{ branchIds: { isEmpty: true } }, { branchIds: { has: branchId } }] }],
     },
     orderBy: [{ priority: 'desc' }, { name: 'asc' }],
   });
@@ -137,9 +142,7 @@ export async function ticketPromoLines(tx: Tx, ticketId: string) {
 
 /** APPLY_PROMOTION: elle ya da kupon koduyla promosyon seçer. */
 export async function applyPromotion(env: OpsEnv): Promise<Record<string, unknown>> {
-  const { tx, ctx, t, dto } = env;
-  // Kesintide seçilen kampanyada tarih, komutun kendi anına göre denetlenir.
-  const now = env.at ?? env.now;
+  const { tx, ctx, t, dto, now } = env;
   const selected = t.selectedPromoIds ?? [];
   const tz = await branchTimezone(tx, ctx.branchId);
   let p: PosPromotion | null = null;

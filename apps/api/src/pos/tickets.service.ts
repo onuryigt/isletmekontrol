@@ -1071,7 +1071,7 @@ export class PosTicketsService {
     return this.db.run({ accountId: ctx.accountId }, (tx) => manualChoices(tx, ctx, ticket.id, { menuItemId: id }));
   }
 
-  /** Ürünün şubedeki tanımıyla seçimi çözer; seçim hatası 400 ve açıklamalı kod. */
+  /** Ürünün şubedeki tanımıyla seçimi çözer (`choosable`: kasa seçim penceresi açar); seçim hatası 400 ve açıklamalı kod. */
   private async resolve(tx: Tx, ctx: StaffCtx, menuItemId: string, dto: TicketCommandDto, portionPick: string | null = null, channel = 'TAKEAWAY') {
     const defs = await loadMenuDefs(tx, ctx.businessId, ctx.branchId, [menuItemId]);
     await applyChannel(tx, ctx.branchId, channel, defs);
@@ -1085,7 +1085,7 @@ export class PosTicketsService {
       if (!options.some((o) => o.optionId === portionPick)) options.push({ optionId: portionPick });
     }
     try {
-      return resolveSelection(def, { options, components: dto.components });
+      return { ...resolveSelection(def, { options, components: dto.components }), choosable: def.kind === 'SET' || def.groups.length > 0 || def.slots.length > 0 };
     } catch (e) {
       if (e instanceof SelectionError) throw new BadRequestException({ statusCode: 400, code: e.code, message: e.message, menuItemId, ...(portionPick ? { portionPick } : {}), ...e.details });
       throw e;
@@ -1264,10 +1264,15 @@ export class PosTicketsService {
     const note = scopedNote.note;
     // POS-1b: kilogramla satılan ürünün her tartımı ayrı kalemdir. POS-4: yalnız bu oturumun taslak kalemiyle,
     // ikram/indirimsiz kalemle birleşir; açık fiyatlı ürün her girişte ayrı kalemdir.
-    const same =
-      item.saleUnit === 'KG' || item.openPrice
-        ? undefined
-        : top.find((l) => (!limitStart || l.createdAt >= limitStart) && l.menuItemId === item.id && l.unitPrice === r.unitPrice && l.name === r.name && (l.configKey ?? null) === r.configKey && !l.note && !note && !l.treat && !l.discountType && isDraft(l, t, ctx.membershipId));
+    const alike =
+      item.saleUnit === 'KG' || item.openPrice || note
+        ? []
+        : top.filter((l) => l.menuItemId === item.id && l.unitPrice === r.unitPrice && l.name === r.name && (l.configKey ?? null) === r.configKey && !l.note && !l.treat && !l.discountType);
+    // Kesintide kasanın gösterdiği kalemlere uyulur (§25): seçimi olan ürünün yalnız aynı komuttaki adetleri (aynı an)
+    // birleşir; yalın ürün kayda geçmemiş kaleme katılır (kira kesintide dolmuş olsa da).
+    const joins = (l: LineRow) =>
+      !orderedAt ? isDraft(l, t, ctx.membershipId) : r.choosable ? l.orderedAt?.getTime() === orderedAt.getTime() : !l.sentAt;
+    const same = alike.find((l) => (!limitStart || l.createdAt >= limitStart) && joins(l));
     if (same) {
       const q = Number(same.quantity) + qty;
       if (!isValidQuantity(q)) throw bad('POS_QUANTITY_INVALID', tmsg('Adet çok büyük.'));
@@ -1399,8 +1404,6 @@ export class PosTicketsService {
     // POS-5: ödenmiş adisyonda yalnız yeniden açma, iade ve ödeme düzeltme.
     if (t.status !== 'OPEN' && !(t.status === 'PAID' && PAID_TICKET_COMMANDS.has(dto.type))) throw closedError(t);
     const now = new Date();
-    // Kesintide yapılan komutun kendi anı: yeni kalemin sipariş anı ve kampanya hesabı (§25).
-    const at = offlineCommandAt(dto, now, t, relayedAt);
     // POS-3: başka personelin etkin kirası varsa değiştirilemez; değilse kira bu terminale alınır/yenilenir.
     // POS-5: panel (terminalsiz bağlam) kirayı denetlemez ve almaz; kapanmış adisyonda kira yoktur.
     const editable = t.status === 'OPEN' || dto.type === 'REOPEN';
@@ -1408,6 +1411,9 @@ export class PosTicketsService {
     if (ctx.terminalId && editable && held && held.membershipId !== ctx.membershipId) throw lockedError(t, held);
     const cfg = await this.settingsFor(tx, ctx);
     if (!canSell(cfg.role)) throw roleError(cfg.role, 'satış yapamaz');
+    // Kesintide yapılan komutun kendi anı: yeni kalemin sipariş anı ve kampanya hesabı (§25). Çevrimdışı satışı
+    // kapalı kasanın ve kuyruğa hiç girmeyen komutların (kampanya seçme, taşıma, birleştirme…) beyanı okunmaz.
+    const at = cfg.offline?.enabled && !POS4_COMMANDS.has(dto.type) ? offlineCommandAt(dto, now, t, relayedAt) : null;
     if (approver?.request && POS5_COMMANDS.has(dto.type) && !canTakePayment(cfg.role)) throw roleError(cfg.role, 'ödeme alamaz');
     let payload: Record<string, unknown> = {};
     const active = t.lines.filter((l) => !l.removedAt);
@@ -1418,9 +1424,7 @@ export class PosTicketsService {
     const event: { amount: number | null; approvalId: string | null } = { amount: null, approvalId: null };
     // POS-4: işlemler ayrı dosyada (ticket-ops.ts).
     if (POS4_COMMANDS.has(dto.type)) {
-      // Taşıma ve birleştirmede öbür adisyonun kampanyaları da komutun anıyla hesaplanır.
-      const host: OpsHost = at ? { ...this.host, commitOther: (tx2, ctx2, other, data, ev) => this.host.commitOther(tx2, ctx2, other, data, { ...ev, at }) } : this.host;
-      const env: OpsEnv = { tx, ctx, t, dto, now, at, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host };
+      const env: OpsEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host };
       payload = await runOp(env);
     }
     // POS-5: ödeme komutları ayrı dosyada (payments.ts).

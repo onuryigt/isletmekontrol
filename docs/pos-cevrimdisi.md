@@ -1242,8 +1242,12 @@ Kural: kampanya, işlemin sunucuya ulaştığı ana değil **yapıldığı ana**
 
 - **Kalemin sipariş anı** (`orderedAt`): kesintide eklenen kalemde komutun
   `clientAt`'i, çevrimiçinde kayıt anı. Sonradan değişmez; adet, taşıma, bölme,
-  birleştirme ve kısmi iptalde korunur. Taslak kalemle birleşen yeni adet ilk
-  kalemin anını alır (çevrimiçinde de böyle).
+  birleştirme ve kısmi iptalde korunur.
+- **Aynı ürün yeniden eklenirse** sunucu, kasanın kesintide gösterdiği kalemlere
+  uyar; yoksa alınan nakit tutmaz. Yalın ürün kayda geçmemiş kaleme
+  katılır ve onun anını taşır. Seçeneği ya da bileşeni olan ürünün her
+  eklemesi ayrı kalemdir ve kendi anını taşır; yalnız tek eklemede dağıtılan
+  aynı seçimler birleşir. Kasa bu kuralı değiştirirse sunucu da değişmelidir.
 - **Hesap anı** (`promotionsAt`): kampanyalar her komutta o komutun anıyla
   hesaplanır. Kalem kampanyası kalemin sipariş anına, adisyon kampanyası hesap
   anına bakar. Hesap anı adisyonda geriye gitmez: geç gelen eski komut, sonra
@@ -1251,6 +1255,11 @@ Kural: kampanya, işlemin sunucuya ulaştığı ana değil **yapıldığı ana**
   sonra kampanya bugünkü gibi donar.
 - Tarih, haftanın günü ve saat aynı andan, şubenin saat diliminde okunur.
   Kampanya günü takvim günüdür, iş günü kapanış saatine bakmaz (değişmedi).
+- **Hangi komutta:** yalnız kuyruğa girebilen komutta ve terminalin çevrimdışı
+  satışı açıkken. Kampanya/kupon seçme, taşıma, birleştirme gibi yalnız
+  çevrimiçi yapılan işlemlerde ve çevrimdışı satışı kapalı kasada sunucu saati.
+- **Biten kampanya:** süresi dolan otomatik kampanyayı şubenin açık adisyonunda
+  bir kalem taşıyorsa, o adisyon kapanana dek `autoPromotions` paketinde kalır.
 - **Sınırlar** (`offline-time.ts`): yalnız `offline: true` komutta. Beyan yoksa
   ya da bozuksa, 5 dk'dan ileri, 12 saatten eski veya adisyonun açılışından
   5 dk'dan öncesiyse sunucu saati geçerlidir. Cihazın açılış saati yalnız
@@ -1263,7 +1272,9 @@ Kural: kampanya, işlemin sunucuya ulaştığı ana değil **yapıldığı ana**
 - **Kalan risk:** `offline: true` cihazın beyanıdır. Eşlenmiş kasada oturum
   açmış personel, isteği elle kurarak adisyonun açılışına kadar (en çok 12 saat)
   geri bir an bildirip bitmiş indirimi alabilir. Sunucu bunu gerçek kesintiden
-  ayıramaz; olay kaydında `offline` ve `client_at` ile iz kalır.
+  ayıramaz; olay kaydında `offline` ve `client_at` ile iz kalır. Cihazın saatini
+  geri alıp interneti kesmek de aynı sonucu verir. Çevrimdışı satışı kapatmak
+  bu yolu tümüyle kapatır.
 - **Arşivli kategori:** kategorisi arşivlenen ürün satışta kalır ve kategorinin
   kampanyasını almayı sürdürür. Kasa bu ürünü kategorisiz gördüğünden sunucu,
   `autoPromotions` paketinde ürünü kampanyanın ürün listelerine (kapsam, tetik,

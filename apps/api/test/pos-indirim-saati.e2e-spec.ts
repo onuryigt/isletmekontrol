@@ -146,14 +146,14 @@ describe('Kesintide kampanya saati', () => {
     expect(after).toMatchObject({ status: 'OPEN', promoTotal: 2_000 });
   });
 
-  it('elle kampanya kesintideki anda geçerliyse seçilir; çevrimiçi istek aynı beyanla seçemez', async () => {
+  it('elle kampanya yalnız çevrimiçi seçilir: bitmiş kampanya hiçbir beyanla seçilemez', async () => {
     const manual = await promo({ name: 'Öğrenci', applyMode: 'MANUAL', itemIds: [kolaId], startsAt: ago(60).toISOString(), endsAt: ago(30).toISOString() });
     const id = randomUUID();
     const t = (await replay([openOp(id, ago(46)), op(id, 1, ago(45), add(kolaId))]))[1].ticket;
     const refused = await W().post(`/pos/tickets/${id}/commands`).send({ clientOpId: randomUUID(), version: t.version, type: 'APPLY_PROMOTION', promotionId: manual.id, clientAt: ago(44).toISOString() }).expect(400);
     expect(refused.body).toMatchObject({ code: 'POS_PROMO_UNAVAILABLE', reason: 'EXPIRED' });
     const r = await replay([op(id, t.version, ago(44), { type: 'APPLY_PROMOTION', promotionId: manual.id })]);
-    expect(r[0].ticket).toMatchObject({ promoTotal: 2_000 });
+    expect(r[0]).toMatchObject({ status: 'error', error: { code: 'POS_PROMO_UNAVAILABLE' } });
   });
 
   it('çevrimiçi istekte clientAt okunmaz: ne eklemede, ne kuyruk ucunda, ne de açılış saatiyle', async () => {
@@ -186,7 +186,7 @@ describe('Kesintide kampanya saati', () => {
     expect(none[0]).toMatchObject({ status: 'ok', ticket: { promoTotal: 0 } });
   });
 
-  it('bölerek taşıma, birleştirme ve kısmi iptal sipariş anını korur; iki adisyonda da kampanya komutun anıyla hesaplanır', async () => {
+  it('bölerek taşıma, birleştirme ve kısmi iptal sipariş anını korur; bu komutlar kuyruğa girmez, adisyon kampanyası gerçek saatle hesaplanır', async () => {
     await happy({ name: 'Saatli kola' });
     await happy({ name: 'Saatli sepet', itemIds: [tostId], scope: 'TICKET' });
     const [a, b] = [randomUUID(), randomUUID()];
@@ -196,14 +196,13 @@ describe('Kesintide kampanya saati', () => {
     const move = await replay([op(a, ra[1].ticket.version, ago(44), { type: 'MOVE_LINES', targetTicketId: b, lines: [{ lineId: line.id, quantity: 1 }] })]);
     expect(move[0]).toMatchObject({ status: 'ok', ticket: { promoTotal: 4_000 } });
     const target = (await W().get(`/pos/tickets/${b}`).expect(200)).body;
-    // Kola 2.000 + tostun adisyon kampanyası 5.000: hedef de komutun anıyla hesaplandı.
-    expect(target.promoTotal).toBe(7_000);
+    // Kola kendi anını korur; tostun adisyon kampanyasının saati bitti.
+    expect(target.promoTotal).toBe(2_000);
     expect(target.lines.map((l: any) => l.orderedAt)).toEqual([rb[1].ticket.lines[0].orderedAt, line.orderedAt]);
     const merged = await replay([op(a, move[0].ticket.version, ago(43), { type: 'MERGE', targetTicketId: b })]);
     expect(merged[0].status).toBe('ok');
     const all = (await W().get(`/pos/tickets/${b}`).expect(200)).body;
-    expect(all.promoTotal).toBe(11_000);
-    // Gerçek saatle yapılan iptal: kola kendi anını korur, saati biten adisyon kampanyası düşer.
+    expect(all.promoTotal).toBe(6_000);
     await db.query(`UPDATE pos_ticket_lines SET sent_at = now() WHERE ticket_id = $1`, [b]);
     const two = all.lines.find((l: any) => l.quantity === 2);
     const voided = (await cmd(W(), all, { type: 'VOID_LINE', lineId: two.id, quantity: 1, reason: 'Müşteri vazgeçti' })).ticket;
@@ -251,6 +250,82 @@ describe('Kesintide kampanya saati', () => {
     // İkinci ekleme taslak kalemle birleşir; üçüncü sınıra takılır.
     expect(r[2].ticket.lines).toEqual([expect.objectContaining({ quantity: 2 })]);
     expect(r[3]).toMatchObject({ status: 'error', error: { code: 'POS_ITEM_UNAVAILABLE' } });
+  });
+
+  /** Boy seçimli ürün: kasa seçimli kalemleri birleştirmez. */
+  const sized = async (name: string) => {
+    const made = (await api(A).post('/pos/option-groups').send({ businessId: A.businessId, name: `${name} boyu`, kind: 'PORTION', options: [{ name: 'Orta', isDefault: true }, { name: 'Büyük', priceDelta: 1_000 }] }).expect(201)).body;
+    const group = (await api(A).get('/pos/option-groups').query({ businessId: A.businessId }).expect(200)).body.groups.find((g: any) => g.id === made.id);
+    const itemId = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name, price: 5_000, taxRateBp: 1000 }).expect(201)).body.id;
+    await api(A).put(`/pos/menu/items/${itemId}/option-groups`).send({ groupIds: [group.id] }).expect(200);
+    return { itemId, options: [{ optionId: group.options.find((o: any) => o.name === 'Büyük').id }] };
+  };
+
+  it('kesintide saat bitmeden ve bittikten sonra eklenen aynı seçimli ürün ayrı kalemdir: kasanın aldığı tutar kapanır', async () => {
+    const { itemId, options } = await sized('Latte');
+    await happy({ itemIds: [itemId] });
+    const id = randomUUID();
+    const r = await replay([openOp(id, ago(32)), op(id, 1, ago(31), add(itemId, { options })), op(id, 2, ago(29), add(itemId, { options }))]);
+    expect(r[2].ticket.lines.map((l: any) => [l.quantity, l.promo?.amount ?? 0])).toEqual([[1, 3_000], [1, 0]]);
+    // Kasada ikinci kalemin adedi 2 yapılır: ilk kalem eksilmez.
+    expect(r[2].addedLineIds).toEqual([r[2].ticket.lines[1].id]);
+    const last = await replay([op(id, 3, ago(28), { type: 'SET_QUANTITY', lineId: r[2].addedLineIds[0], quantity: 2 }), op(id, 4, ago(27), pay(15_000))]);
+    expect(last.map((x) => [x.status, x.error?.code])).toEqual([['ok', undefined], ['ok', undefined]]);
+    expect(last[1].ticket).toMatchObject({ status: 'PAID', total: 15_000 });
+    // Tek eklemede dağıtılan aynı seçimler kasadaki gibi tek kalemde toplanır.
+    const other = randomUUID();
+    const units = await replay([openOp(other, ago(46)), op(other, 1, ago(45), { type: 'ADD_ITEM', menuItemId: itemId, units: [{ options }, { options }] })]);
+    expect(units[1].ticket.lines).toEqual([expect.objectContaining({ quantity: 2, promo: expect.objectContaining({ amount: 6_000 }) })]);
+  });
+
+  it('isteğe bağlı seçeneği olan ürün seçimsiz eklense de kasada ayrı kalemdir', async () => {
+    const itemId = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Gözleme', price: 6_000, taxRateBp: 1000 }).expect(201)).body.id;
+    const group = (await api(A).post('/pos/option-groups').send({ businessId: A.businessId, name: 'Ekstra', options: [{ name: 'Kaşar', priceDelta: 500 }] }).expect(201)).body;
+    await api(A).put(`/pos/menu/items/${itemId}/option-groups`).send({ groupIds: [group.id] }).expect(200);
+    await happy({ itemIds: [itemId] });
+    const id = randomUUID();
+    const r = await replay([openOp(id, ago(32)), op(id, 1, ago(31), add(itemId)), op(id, 2, ago(29), add(itemId)), op(id, 3, ago(28), pay(9_000))]);
+    expect(r.map((x) => [x.status, x.error?.code])).toEqual(Array(4).fill(['ok', undefined]));
+    expect(r[3].ticket).toMatchObject({ status: 'PAID', total: 9_000 });
+  });
+
+  it('kesinti öncesi eklenmiş yalın üründen kesintide bir daha eklenince kasadaki gibi o kaleme katılır', async () => {
+    await happy();
+    const t = (await cmd(W(), await openOnline(), add(kolaId))).ticket;
+    // Kola 45 dk önce çevrimiçi eklenmiş, kira kesintide dolmuş sayılır.
+    await db.query(`UPDATE pos_tickets SET opened_at = $2::timestamp, lock_since = $2::timestamp, lock_expires_at = $3::timestamp WHERE id = $1`, [t.id, ago(46).toISOString(), ago(44).toISOString()]);
+    await db.query(`UPDATE pos_ticket_lines SET created_at = $2::timestamp WHERE ticket_id = $1`, [t.id, ago(45).toISOString()]);
+    // Kasa kolayı "2 adet, 45 dk önce" gösterir: 4.000 + tost 10.000.
+    const r = await replay([op(t.id, t.version, ago(29), add(tostId)), op(t.id, t.version + 1, ago(28), add(kolaId))]);
+    expect(r[1].addedLineIds).toEqual([t.lines[0].id]);
+    // Kasadaki tek kalem 3 yapılınca sunucuda da toplam 3 kola olur.
+    const last = await replay([op(t.id, t.version + 2, ago(27), { type: 'SET_QUANTITY', lineId: t.lines[0].id, quantity: 3 }), op(t.id, t.version + 3, ago(26), pay(16_000))]);
+    expect(last.map((x) => [x.status, x.error?.code])).toEqual(Array(2).fill(['ok', undefined]));
+    expect(last[1].ticket).toMatchObject({ status: 'PAID', total: 16_000, promoTotal: 6_000 });
+  });
+
+  it('çevrimdışı satış kapalıysa cihazın bildirdiği saat kampanyaya etki etmez', async () => {
+    await happy();
+    await api(A).put('/pos/settings').send({ businessId: A.businessId, offline: { enabled: false } }).expect(200);
+    try {
+      const id = randomUUID();
+      const r = await replay([openOp(id, ago(46)), op(id, 1, ago(45), add(kolaId))]);
+      expect(r[1]).toMatchObject({ status: 'ok', ticket: { promoTotal: 0, total: 4_000 } });
+    } finally {
+      await api(A).put('/pos/settings').send({ businessId: A.businessId, offline: { enabled: true } }).expect(200);
+    }
+  });
+
+  it('süresi biten kampanya, onu taşıyan açık adisyon durdukça kasaya verilir', async () => {
+    const p = await promo({ name: 'Bitmek üzere', itemIds: [kolaId], startsAt: ago(60).toISOString(), endsAt: ago(30).toISOString() });
+    const given = async () => (await W().get('/pos/terminal/ops').expect(200)).body.autoPromotions.items.map((x: any) => x.id);
+    expect(await given()).toEqual([]);
+    const id = randomUUID();
+    const t = (await replay([openOp(id, ago(46)), op(id, 1, ago(45), add(kolaId))]))[1].ticket;
+    expect(t.promoTotal).toBe(2_000);
+    expect(await given()).toEqual([p.id]);
+    await cmd(W(), t, pay(2_000));
+    expect(await given()).toEqual([]);
   });
 
   it('kategorisi arşivlenmiş üründe kasa ile sunucu aynı kampanyayı bulur: kapsam, tetik ve koşul', async () => {

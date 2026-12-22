@@ -82,8 +82,6 @@ export interface OpsEnv {
   t: TicketRowLike;
   dto: TicketCommandDto;
   now: Date;
-  /** Kesintide yapılan komutun kampanya anı (bkz. `offlineCommandAt`); çevrimiçinde boş. */
-  at?: Date | null;
   settings: PosSettingsValues;
   live: LineRow[];
   top: LineRow[];
