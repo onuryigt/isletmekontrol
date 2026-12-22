@@ -814,7 +814,7 @@ async function refund(env: PayEnv) {
   const approvalId = await gate(env, { action: 'REFUND', amount, summary: `İade #${t.number} ${tl(amount)} · ${r.reason ?? ''}` });
 
   const refundId = randomUUID();
-  const dist = distributeRefund(amount, rewardRefundOrder(collectible, lines));
+  const dist = distributeRefund(amount, rewardRefundOrder(collectible, lines, new Map([...doneByLine].map(([id, d]) => [id, d.amount]))));
   const parts: RefundPart[] = dist.parts.map((part) => {
     const p = collectible.find((x) => x.id === part.id)!;
     const device = TERMINAL_SOURCES.includes(p.source);

@@ -118,7 +118,10 @@ export function returnedPoints(snapshot: LoyaltySnapshot, prior: number, amount:
 export function rewardRefundOrder(
   payments: Pick<PosTicketPayment, 'id' | 'kind' | 'allocation' | 'amount' | 'refundedAmount'>[],
   lines: { lineId: string; amount: number }[],
+  /** Kalemin önceki iadelerde dönen tutarı. */
+  before: ReadonlyMap<string, number> = new Map(),
 ) {
+  const past = new Map(before);
   const amounts = new Map(lines.map((l) => [l.lineId, l.amount]));
   type Part = { id: string; available: number };
   const ordinary: Part[] = [];
@@ -135,7 +138,10 @@ export function rewardRefundOrder(
     let take = 0;
     for (const row of rows[0].points ? rows.slice(0, 1) : rows) {
       const left = amounts.get(row.lineId) ?? 0;
-      const part = Math.min(left, available - take, rows[0].points ? Infinity : row.amount);
+      // Bu payın önceki iadede dönen bölümü tekrar verilmez; yoksa başka kalemin ödülü yanlış iadede döner.
+      const done = Math.min(row.amount, past.get(row.lineId) ?? 0);
+      past.set(row.lineId, (past.get(row.lineId) ?? 0) - done);
+      const part = Math.min(left, available - take, rows[0].points ? Infinity : row.amount - done);
       take += part;
       amounts.set(row.lineId, left - part);
     }

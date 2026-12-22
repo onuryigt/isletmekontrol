@@ -51,8 +51,10 @@ export async function saveScope(
   };
   const same = (a: ScopeSide | null, b: ScopeSide | null) => a === b || (!!a && !!b && a.itemIds.join() === b.itemIds.join() && a.categoryIds.join() === b.categoryIds.join());
   if (same(cur.earn, next.earn) && same(cur.reward, next.reward)) return next;
-  const itemIds = [...new Set([...(next.earn?.itemIds ?? []), ...(next.reward?.itemIds ?? [])])];
-  const categoryIds = [...new Set([...(next.earn?.categoryIds ?? []), ...(next.reward?.categoryIds ?? [])])];
+  // Yalnız gönderilen taraf denetlenir: öbür tarafta sonradan silinmiş ürün kalmışsa kayıt takılmaz.
+  const sent = [dto.earnScope && next.earn, dto.rewardScope && next.reward].filter((s): s is ScopeSide => !!s);
+  const itemIds = [...new Set(sent.flatMap((s) => s.itemIds))];
+  const categoryIds = [...new Set(sent.flatMap((s) => s.categoryIds))];
   if (itemIds.length !== (await tx.posMenuItem.count({ where: { businessId, id: { in: itemIds } } }))) throw new BadRequestException('Seçilen ürün bu işletmede bulunamadı. Listeyi yenileyin.');
   if (categoryIds.length !== (await tx.posMenuCategory.count({ where: { businessId, id: { in: categoryIds } } }))) throw new BadRequestException('Seçilen kategori bu işletmede bulunamadı. Listeyi yenileyin.');
   const json = (v: ScopeSide | null) => v ?? Prisma.DbNull;

@@ -260,6 +260,71 @@ describe('Sadakat: kazandıran ve ödül olabilen ürünler', () => {
     expect(await quote(only)).toMatchObject({ canPay: false, suggestedAmount: 0, products: { rewardLines: [] } });
   });
 
+  it('ödül iki ürüne dağıldıysa parça parça iadede puan ve nakit kendi kalemine göre döner', async () => {
+    await zero();
+    await program({ type: 'POINTS', earnRateBp: 1000, earnScope: { itemIds: [cake], categoryIds: [] }, rewardScope: DRINKS() });
+    await zero(14_000);
+    // İki latte (200,00) ve iki kola (80,00): 140,00 puan latte'ye 100,00, kolaya 40,00 düşer.
+    let t = await open([[latte, 2], [cola, 2]]);
+    t = await pay((await cmd(M(), t, { type: 'PAY', paymentMethodId: loyalty, mode: 'AMOUNT', amount: 14_000 })).ticket);
+    expect(await balance()).toBe(0);
+    const refund = async (id: string) => { t = (await cmd(M(), t, { type: 'REFUND', reason: 'Müşteri iade etti', lines: [{ lineId: lineOf(t, id).id, quantity: 1 }] })).ticket; };
+    await refund(latte);
+    expect(await balance()).toBe(10_000);
+    await refund(latte);
+    expect(await balance()).toBe(10_000);
+    expect(t.payments.find((p: any) => p.kind === 'CASH').refundedAmount).toBe(10_000);
+    await refund(cola);
+    await refund(cola);
+    expect(await balance()).toBe(14_000);
+    expect(t.payments.find((p: any) => p.kind === 'CASH').refundedAmount).toBe(14_000);
+  });
+
+  it('indirim, ikram, yeniden açma ve aynı anda gelen ödüller', async () => {
+    await zero();
+    await program({ type: 'POINTS', earnRateBp: 1000, earnScope: DRINKS(), rewardScope: null });
+    // 3 latte + pasta = 500,00; %10 adisyon indirimi: lattelerin payı 270,00 → 27,00 puan.
+    let t = await open([[latte, 3], [cake, 1]]);
+    t = (await cmd(M(), t, { type: 'DISCOUNT', discountType: 'PERCENT', discountValue: 1000, reason: 'Sadık müşteri' })).ticket;
+    t = await pay(t);
+    expect(await earned(t)).toEqual([{ points: 2_700, amount: 45_000 }]);
+    // Yeniden açılıp seçim değişmişken kapanınca açılıştaki seçim ve tek kazanım kalır.
+    await program({ type: 'POINTS', earnRateBp: 1000, earnScope: { itemIds: [cake], categoryIds: [] } });
+    t = (await cmd(M(), t, { type: 'REOPEN', reason: 'Yanlış kapatıldı' })).ticket;
+    expect(await balance()).toBe(0);
+    for (const p of t.payments.filter((x: any) => x.status === 'SUCCESS')) t = (await cmd(M(), t, { type: 'PAYMENT_VOID', paymentId: p.id, reason: 'Yanlış yöntem' })).ticket;
+    t = await pay(t);
+    expect(await earned(t)).toEqual([{ points: 2_700, amount: 45_000 }]);
+    expect(await balance()).toBe(2_700);
+
+    await zero();
+    await program({ type: 'STAMP', stampThreshold: 3, earnScope: DRINKS(), rewardScope: DRINKS() });
+    await zero(3);
+    let treat = await open([[latte, 1], [cake, 1]]);
+    treat = (await cmd(M(), treat, { type: 'TREAT', lineId: lineOf(treat, latte).id, reason: 'İşletme ikramı' })).ticket;
+    expect((await quote(treat)).canPay).toBe(false);
+    expect(await earned(await pay(treat))).toEqual([{ points: 0, amount: 20_000 }]);
+    // Bakiye tek ödüle yeter: iki adisyonda aynı anda istenince biri alır; tekrar gönderilen istek ikinci kez düşmez.
+    const two = [await open([[latte, 1], [cake, 1]]), await open([[latte, 1], [cake, 1]])];
+    const ops = two.map((x) => ({ x, body: { clientOpId: randomUUID(), version: x.version, type: 'PAY', paymentMethodId: loyalty, mode: 'AMOUNT', amount: 10_000 } }));
+    const send = ({ x, body }: (typeof ops)[number]) => M().post(`/pos/tickets/${x.id}/commands`).send(body);
+    const res = await Promise.all(ops.map(send));
+    expect(res.map((r) => r.status).sort()).toEqual([200, 422]);
+    expect(await balance()).toBe(0);
+    expect((await send(ops[res.findIndex((r) => r.status === 200)])).status).toBe(200);
+    expect(await balance()).toBe(0);
+  });
+
+  it('silinmiş ürün bir tarafta kaldıysa öbür tarafın kaydı takılmaz; aynı anda gelen kayıtlar bozulmaz', async () => {
+    const gone = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Geçici', price: 100, taxRateBp: 1000, menuCategoryId: food }).expect(201)).body.id;
+    await program({ type: 'STAMP', stampThreshold: 3, earnScope: null, rewardScope: { itemIds: [gone], categoryIds: [] } });
+    await db.query('DELETE FROM pos_menu_items WHERE id = $1', [gone]);
+    expect((await program({ type: 'STAMP', stampThreshold: 3, earnScope: DRINKS() })).products).toMatchObject({ earn: { all: false }, reward: { all: false, items: [] } });
+    const save = (earnScope: object) => api(A).put('/loyalty/program').send({ businessId: A.businessId, active: true, name: 'Kart', type: 'STAMP', stampThreshold: 3, earnScope });
+    const res = await Promise.all([save({ itemIds: [latte], categoryIds: [] }), save({ itemIds: [cola], categoryIds: [] })]);
+    expect(res.map((r) => r.status)).toEqual([200, 200]);
+  });
+
   it('başka kasadan gelen satışta yalnız eşleşen seçili ürünün tutarı kazandırır', async () => {
     await zero();
     await program({ type: 'POINTS', earnRateBp: 1000, earnScope: DRINKS(), rewardScope: null });
