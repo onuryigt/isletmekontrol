@@ -16,6 +16,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import type { Plans } from '../../api/types';
 import { BRAND } from '../../config';
+import { siteLinks } from '../../lib/roofLinks';
 import { usePageMeta } from '../../lib/pageMeta';
 import { AUDIENCES, faq, type FaqItem, STEPS } from './content';
 import { freeMonthsText, lira, lowestPerBranch, tierLabel, usePlans } from './pricing';
@@ -164,7 +165,7 @@ export function LandingPage({ page }: { page?: SitePath }) {
             Bugün başlayın
           </Typography>
           <Typography sx={{ mt: 1.5, opacity: 0.9 }}>{trialLine(p)}</Typography>
-          <Button component={RouterLink} to="/kayit" variant="contained" color="inherit" size="large" sx={{ mt: 3, borderRadius: 99, color: brandColors.ink, bgcolor: brandColors.mint, '&:hover': { bgcolor: 'white' } }}>
+          <Button component={RouterLink} to={siteLinks.signup} variant="contained" color="inherit" size="large" sx={{ mt: 3, borderRadius: 99, color: brandColors.ink, bgcolor: brandColors.mint, '&:hover': { bgcolor: 'white' } }}>
             Ücretsiz hesap açın
           </Button>
         </Box>
