@@ -105,7 +105,7 @@ export class StockEntriesService {
    * satırlar döner; kullanıcı görüp `confirmPriceDeviation` ile yineler.
    * Satın alma siparişinin teslim alımı da aynı denetimi çağırır (k4-muhasebe C6).
    */
-  async checkPrices(tx: Tx, businessId: string, dto: { lines: { productId: string; unitId: string; unitPrice?: number | null }[]; confirmPriceDeviation?: boolean }, showCost = true) {
+  async checkPrices(tx: Tx, businessId: string, dto: { lines: { productId: string; unitId: string; unitPrice?: number | null; storedPrice?: boolean }[]; confirmPriceDeviation?: boolean }, showCost = true) {
     const settings = await tx.purchaseSettings.findUnique({ where: { businessId }, select: { entryPriceAlert: true } });
     const threshold = settings ? settings.entryPriceAlert : 20;
     if (!threshold) return [];
@@ -127,7 +127,8 @@ export class StockEntriesService {
         message: tmsg('{sayi} satırda fiyat son alış fiyatından %{threshold} ya da daha fazla sapıyor; kontrol edip onaylayın.', { sayi: deviations.length, threshold }),
         threshold,
         // Son alış fiyatı ve onu ele veren yüzde, maliyeti görmeyene boş döner; uyarı ve satır kalır.
-        deviations: showCost ? deviations : deviations.map((d) => ({ ...d, lastCost: null, pct: null })),
+        // Yeni fiyatı kendisi yazmadıysa (`storedPrice`: siparişten geldi) o da boştur.
+        deviations: showCost ? deviations : deviations.map((d) => ({ ...d, lastCost: null, newCost: dto.lines[d.line - 1].storedPrice ? null : d.newCost, pct: null })),
       });
     }
     return deviations;
