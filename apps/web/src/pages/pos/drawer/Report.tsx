@@ -5,6 +5,7 @@ import { CourierSales, ProductSales } from './ReportLists';
 import { ReportPrint, type Printing } from './ReportPrint';
 import type { ReportSection, Selection, Translate } from './ReportLists.types';
 import { t as panelText } from '../../../i18n';
+import { CountSummary } from './DayClosing';
 import { countMoney } from './countMoney';
 import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TableSortLabel, TextField, Typography } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
@@ -14,7 +15,7 @@ import { Count, Entry, FiscalZ, localInput, OpenTicket, Stats } from './types';
 
 export const wrap = { display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' } as const;
 const labels: Record<string, string> = {
-  OPEN: 'Kasa açılışı', HANDOVER: 'Vardiya devri', IN: 'Giriş', OUT: 'Çıkış', DROP: 'Ara çekim', NO_SALE: 'Satışsız açılış',
+  TILL_CLOSE: 'Kasa sayıldı', OPEN: 'Kasa açılışı', HANDOVER: 'Vardiya devri', IN: 'Giriş', OUT: 'Çıkış', DROP: 'Ara çekim', NO_SALE: 'Satışsız açılış',
   X: 'X raporu', Z: 'Z raporu', EXPENSE: 'Gider', EXPENSE_DELETE: 'Gider silindi', EXPENSE_EDIT: 'Gider düzeltildi', RESOLVE: 'Uzlaştırma',
   TREAT: 'İkram', VOID_LINE: 'Ürün iptali', WASTE_LINE: 'Zayi', DISCOUNT: 'İndirim', PRICE_OVERRIDE: 'Fiyat değişikliği',
   APPLY_PROMOTION: 'Kampanya / kupon', CANCEL_TICKET: 'Adisyon iptali',
@@ -73,9 +74,10 @@ export function ZReport({ z, retry, currency }: { currency?: string; z: FiscalZ;
 }
 
 export function Result({ data, retry, currency }: { currency?: string; data: Count; retry?: () => void }) {
-  const money = (amount: number) => fmtMoney(amount, currency);
+  const money = (amount: number) => amount == null ? '–' : countMoney(amount, currency ?? data.currency);
   return <Stack spacing={1}>
-    {data.fiscalZ ? <ZReport currency={currency} z={data.fiscalZ} retry={retry}/> : data.zNo && <Typography variant="subtitle1">Z · {data.zNo}</Typography>}
+    <CountSummary data={data}/>
+    {data.fiscalZ ? <ZReport currency={currency ?? data.currency} z={data.fiscalZ} retry={retry}/> : data.zNo && <Typography variant="subtitle1">Z · {data.zNo}</Typography>}
     <Alert severity={Object.values(data.diff).some(Boolean) ? 'warning' : 'success'}>Toplam fark {money(data.totalDiff)} {data.note && ' · ' + data.note}</Alert>
     {(['cash','card','mobile'] as const).map((k,i) => <Typography key={k}>
       <b>{['Nakit','Kart','Mobil'][i]}</b> · Sayılan {money(data[k])} · Beklenen {money(data.system[k])} · Fark {money(data.diff[k])}

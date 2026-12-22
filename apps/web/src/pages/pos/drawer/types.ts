@@ -13,18 +13,31 @@ export interface SpotCount {
   id: string; createdAt: string; cash: number; actor?: string; note?: string;
   expected?: number; diff?: number; courierOutside?: number;
 }
+export interface TillStatus {
+  id: string; name: string; countedToday: number;
+  session: { id: string; cashier: string; openedAt: string; businessDate: string; overdue: boolean } | null;
+}
+export type MoneyShare = { total: number | null; currencyTotals: { currency: string; total: number }[] };
 export interface State {
+  // Alanların hiçbiri gelmiyorsa eski kasanın tek aşamalı kapanışını kullan.
+  canCloseTill?: boolean; canFinalizeDay?: boolean;
+  tills?: TillStatus[]; unfinishedDays?: string[]; canFinishDay?: boolean; finishBlock?: string | null;
+  tillControl?: { pending: number; pendingVoid: number; couriers: number;
+    offline: Pick<OfflineDay, 'queues'>; lateOffline: { count: number; cash: number } };
   canSpotCount?: boolean; spotCounts?: SpotCount[]; currency?: string;
   fiscalZ?: FiscalZ;
   unmatched?: { id: string; number: number; reason?: string }[];
-  id: string; session: { id: string; opening: number; cashierId: string; cashier: string; overdue?: boolean; openedMinutes?: number } | null;
+  id: string; session: { id: string; opening: number; cashierId: string; cashier: string; previousCarryOver?: number | null; openingDifference?: number | null; overdue?: boolean; openedMinutes?: number } | null;
   closed: boolean; day: string; timezone: string; from: string; to: string; suggested: number | null;
   canReport: boolean; canOpenDrawer: boolean; canApprove: boolean; people: Choice[]; terminals: Choice[];
   control: { open: OpenTicket[]; pending: number; pendingVoid: number; approvals: number; couriers?: number; manual: number; issues: number; offline?: OfflineDay };
   expenses: Expense[]; categories: Choice[]; denominations: number[]; timeline: Entry[];
 }
 export interface Count {
-  currency?: string;
+  unassignedExpenses?: number; dayEnded?: boolean; currency?: string; businessDate?: string; share?: MoneyShare; dayDifference?: number | null;
+  tills?: { name: string; cashier: string; sessionId: string; share: MoneyShare }[];
+  noTill?: { count: number; share: MoneyShare } | null;
+  lateRefunds?: { count: number; amount: number | null; currencyTotals: MoneyShare['currencyTotals'] };
   receipts?: number;
   zNo?: string | null; fiscalZ?: FiscalZ;
   cash: number; card: number; mobile: number; banks: { name: string; amount: number }[];
