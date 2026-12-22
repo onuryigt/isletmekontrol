@@ -4,6 +4,12 @@ Bu ek, üretim uygulamasının 8110 numaralı yerel HTTP girişini kullanır. Ç
 
 ## Geçiş sırası
 
+Başlamadan önce sunucunun durumunu okuyun. Betik hiçbir şeyi değiştirmez, parola ve anahtar yazmaz:
+
+```sh
+sudo bash deploy/roofpos/sunucu-kontrol.sh
+```
+
 `docker-compose.yml` ya da `Caddyfile` değiştiğinde test sitesinin otomatik güncelleyicisi bilerek durur ("Dağıtım dosyası değişti. Elle inceleyin"). Bu dosyalar sunucuda elle güncellenene kadar test sitesi yeni sürüm almaz.
 
 1. API ve web sürümlerini birlikte test edin. Veritabanı geçişini ve uygulama izinlerini standart yayın süreciyle uygulayın. Yeni tek satırlık sahip tablosu başlangıçta boştur. Bu durumda eski yönetim adresi çalışır, yeni HQ ve Team erişimi kapalıdır.
