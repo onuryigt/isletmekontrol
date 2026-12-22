@@ -327,3 +327,40 @@ Slice 4, separate migration: ALTER TABLE pos_tickets ADD COLUMN helpers JSONB NO
 No new index at first. Open checks per branch are few and history is already limited by branch and date. Add (branch_id, waiter_membership_id, closed_at) only if measurement shows a slow history query.
 
 Going back: old server code ignores the extra permission rows and the extra column. Going back to old code removes the restriction, so roles that were limited would see all checks again.
+
+## Kurulan hali: `sunucu/kendi-adisyonu` `9379742c`
+
+Sunucu bitti ve bağımsız denetlendi. Alan ve kod adları aynen geçerlidir. Bu bölüm yukarıdaki taslakla çelişirse bu bölüm geçerlidir.
+
+### Alanlar ve yanıtlar
+
+- GET /pos/terminal/settings: can.allTickets and can.totals (booleans). allTickets=false means OWN mode; totals=false means hide totals and the day-end button.
+- GET /pos/floor: top-level scope 'ALL'|'OWN'. In OWN mode each table has others:{count,waiterNames:string[]} for hidden tickets, and tickets/quickTickets hold only visible ones. A table is taken if tickets.length>0 or others.count>0. Ticket summaries carry helpers:[{membershipId,name}].
+- Any ticket endpoint: 403 {code:'POS_TICKET_NOT_YOURS',message}, never with a ticket. Close the open ticket and refresh the table plan.
+- Command, replay and ops answers may carry access:'LOST'. ticket is then either the last view (after the person's own hand-over, or a queued operation on a ticket they worked on in the last 24 hours) or null (repeated operation). Show it once, close the ticket and drop it from the offline copy. The client may still call POST /pos/tickets/:id/unlock.
+- GET /pos/ops/:clientOpId for a ticket that is not visible: {applied:true, ticket:null, payment}. For another person's operation payment and ticketId are null too.
+- 409 TABLE_OCCUPIED can now include others:{count,waiterNames}, and tickets can be []. Show message as it comes.
+- Shared table: POST /pos/tickets/:id/commands {clientOpId,version,type:'SET_HELPERS',helperIds:uuid[]}. The full list replaces the old one and [] ends sharing; at most 5, not the waiter. ticket.helpers:[{membershipId,name}]. Errors: 400 POS_COMMAND_INVALID, 400 POS_WAITER_INVALID, 403 POS_HELPERS_NOT_ALLOWED. Show it to the waiter, or when can.assignWaiter is true.
+- GET /pos/receipts summary has three shapes. No totals: {paidCount,total:null,paidTotal:null,refundedTotal:null,netTotal:null,hidden:true}. Report permission only: today's fields plus scope:'BRANCH' (rows are still only their own). Sees all: unchanged, refundedTotal and netTotal only when there is a refund. Hide the staff filter in OWN mode.
+- GET /pos/stream: a change on a hidden ticket arrives as a 'floor' event without ids; reload the table plan. A 'settings' event also comes when the person's permissions changed; reload settings.
+- GET /pos/drawers and /pos/day-end for a limited person: limited:true, and control.open/unmatched hold only their own tickets. Without totals also session.opening:null, suggested:null, expenses:[], timeline:[]. POST /pos/day-end and /pos/drawers/:id/close: 403 {code:'POS_TOTALS_NOT_ALLOWED',message}.
+- POST /roles and PATCH /roles/:id: optional ownTickets:boolean. Send true when a role gets POS_SELL and must stay limited. To limit an existing role, PATCH its permissions without POS_TICKETS_ALL. Suggested switch text: 'Yalnız kendi adisyonlarını görsün'.
+- The personal permission exception request also takes optional ownTickets:boolean when granting POS_SELL.
+- Kiosk menu: GET /pos/qr/kiosk?orderType=DINE_IN|TAKEAWAY (optional). The answer has orderTypes:('DINE_IN'|'TAKEAWAY')[]. Ask only when there are two. After the choice, load the menu again with that type because campaign prices can differ. Each GET returns a new session and ticketToken; use the latest.
+- Kiosk order: POST /pos/qr/kiosk/quote and /pos/qr/kiosk/order take optional orderType in today's body. 400 {code:'POS_KIOSK_TYPE_CLOSED',message}: reload the menu. 409 if the same requestId is sent with another type.
+- Panel menu settings (the /menu save under /pos/delivery/:branchId): optional kioskOrderTypes, 1 or 2 unique values of 'DINE_IN'|'TAKEAWAY'. If the field is missing, the saved value is kept.
+- Label for the new history event SET_HELPERS ('Yardımcılar değişti') and for the POS_TICKETS_ALL permission in the web's six languages.
+
+### Denetimden gelen düzeltmeler
+
+- POST /pos/terminal/delivery/customers: [].last.ticket is { orderType: string, total: number | null }. null means the last order is on a ticket this person cannot see. apps/web/src/pages/pos/delivery/AddressBook.tsx:106 calls fmtMoney(total), which by its code would show 0.00 for null: hide the amount instead. Repeating the order needs no change.
+- GET /pos/terminal/delivery: couriers[].cash is number | null. null means another courier's cash is hidden. DeliveryScreen.tsx:247 calls fmtMoney(c.cash), which would also show 0.00: hide that part. The Shift type in types.ts needs cash: number | null. The panel board (/pos/delivery/:branchId) still always returns a number.
+- POST /pos/tickets/:id/commands with { clientOpId, version, type: 'SET_WAITER', membershipId: <self> }: can now answer 403 { statusCode: 403, code: 'POS_ASSIGN_NOT_ALLOWED', message } for a limited person when the ticket has another waiter and they lack POS_ASSIGN_WAITER. Do not offer 'take the table' to a helper in that case; tickets without a waiter can still be taken.
+- POST /pos/replay: a queued SET_WAITER or SET_HELPERS for a ticket the person can no longer see returns { opId, status: 'error', error: { status: 403, code: 'POS_TICKET_NOT_YOURS', message } }. Show it as final, not as something to retry.
+
+### Açık kalan küçük maddeler
+
+- A new role made after the update with refund or payment permissions but without POS_SELL does not get POS_TICKETS_ALL automatically.
+- The cash difference record returns the ticket number without a visibility check.
+- People with POS_ACCOUNT_MANAGE see customer account entries that are linked to other people's tickets.
+- After a hand-over the former waiter cannot finish or cancel a staff-points purchase already in progress.
