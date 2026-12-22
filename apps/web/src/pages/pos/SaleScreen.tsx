@@ -324,7 +324,11 @@ export function SaleScreen({
   const sendLocal = async () => {
     setSendingLocal(true);
     try {
-      const { warning } = await ticket.sendLocal();
+      const { warning, queuedForHub } = await ticket.sendLocal();
+      if (queuedForHub) {
+        setNotice({ severity: 'info', text: tr('Ana kasadan baskı onayı bekleniyor. Fiş henüz doğrulanmadı.', 'Waiting for the main till to confirm printing.') });
+        return;
+      }
       setNotice(warning ? { severity: 'warning', text: warning } : { severity: 'success', text: tr('Mutfak fişi kasadan basıldı. Bağlantı gelince sunucuya işlenecek.', 'Kitchen ticket printed at the till.') });
     } catch (err) {
       setNotice({ severity: 'error', text: err instanceof ApiError ? err.message : tr('Mutfak fişi basılamadı.', 'Kitchen ticket could not be printed.') });
