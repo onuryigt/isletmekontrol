@@ -5,7 +5,7 @@
  */
 import { Alert, Box, Button, Chip, FormControlLabel, LinearProgress, MenuItem, Rating, Stack, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { createApi } from '../../api/client';
 import { dateFormat, t, tx, useT } from '../../i18n';
@@ -258,6 +258,8 @@ interface Detector { detect(src: CanvasImageSource): Promise<{ rawValue: string 
 function QrScan({ onCode }: { onCode(v: string): void }) {
   const [on, setOn] = useState(false);
   const [err, setErr] = useState('');
+  const onRead = useRef(onCode);
+  useEffect(() => { onRead.current = onCode; }, [onCode]);
   const supported = typeof window !== 'undefined' && 'BarcodeDetector' in window && !!navigator.mediaDevices?.getUserMedia;
   useEffect(() => {
     if (!on) return;
@@ -278,7 +280,7 @@ function QrScan({ onCode }: { onCode(v: string): void }) {
         while (!stop) {
           const hits = await det.detect(video).catch(() => []);
           if (stop) return;
-          if (hits[0]?.rawValue) { onCode(hits[0].rawValue); setOn(false); break; }
+          if (hits[0]?.rawValue) { onRead.current(hits[0].rawValue); setOn(false); break; }
           await new Promise((r) => setTimeout(r, 300));
         }
       } catch {
@@ -288,9 +290,9 @@ function QrScan({ onCode }: { onCode(v: string): void }) {
       }
     })();
     return () => { stop = true; stream?.getTracks().forEach((t) => t.stop()); };
-  }, [on, onCode]);
+  }, [on]);
   if (!supported) return null;
-  return <>{err && <Alert severity="info">{t(err)}</Alert>}<Button variant="outlined" onClick={() => setOn((v) => !v)}>{on ? t('Taramayı durdur') : t('Masadaki kodu okut')}</Button></>;
+  return <>{err && <Alert severity="info">{t(err)}</Alert>}<Button variant="outlined" onClick={() => { setErr(''); setOn((v) => !v); }}>{on ? t('Taramayı durdur') : t('Masadaki kodu okut')}</Button></>;
 }
 
 function TableMenu({ session, menuToken, payMode, onLinked }: { session: string; menuToken: string; payMode: 'CASHIER' | 'APP'; onLinked(r: { cardLinked: boolean; paymentError?: string }): void }) {

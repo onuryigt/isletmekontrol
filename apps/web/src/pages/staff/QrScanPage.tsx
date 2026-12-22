@@ -11,6 +11,7 @@ import { errorText } from '../../components/common';
 import { fmtDuration, timeOf } from '../../lib/format';
 import { confirmRequired, minutesLabel } from '../../lib/phase41';
 import { extractQrToken, makeQrReader, QR_ERROR_TEXT } from '../../lib/qr';
+import { normalizeHost } from '../../lib/staffSite';
 import { useAccountMutation } from '../../lib/queries';
 import { AllowanceLine, CodeEntry, scanResultText, SecondConfirmDialog } from './AttendanceExtras';
 import { StaffShell } from './StaffShell';
@@ -29,8 +30,14 @@ function readStaffCode(value: string) {
   } catch {
     return null;
   }
-  const sites = ['https://app.roofpos.com', 'https://pos.roofpos.com'];
-  if (url.origin !== window.location.origin && !(sites.includes(url.origin) && sites.includes(window.location.origin))) return null;
+  if (url.origin !== window.location.origin) {
+    // Geçiş boyunca sunucu eski kasa adresiyle kod üretebilir. Yalnız
+    // bu iki uygulama o kodu alır. Başka kurulumun izinleri genişlemez.
+    const sites = ['https://app.roofpos.com', 'https://pos.roofpos.com'];
+    if (!sites.includes(window.location.origin)) return null;
+    const site = normalizeHost(window.__APP_SITE_HOST__);
+    if (!sites.includes(url.origin) && (!site || url.origin !== 'https://' + site)) return null;
+  }
   if (url.search || url.username || url.password) return null;
   const purchase = /^\/m\/puanim\/onay\/([A-Za-z0-9_-]{32})$/.exec(url.pathname);
   if (purchase && !url.hash) return { kind: 'purchase' as const, token: purchase[1] };
@@ -185,7 +192,11 @@ export function QrScanPage() {
                   <Typography color="text.secondary">
                     {shopping ? translate('Kasada gösterilen personel alımı QR kodunu okutun.') : translate('Şubedeki kiosk ekranında görünen QR\'ı okutun. İçerideyseniz çıkış, değilseniz giriş yapılır.')}
                   </Typography>
-                  <Button size="large" variant="contained" startIcon={<QrCodeScannerIcon />} onClick={() => setScanning(true)}>
+                  <Button size="large" variant="contained" startIcon={<QrCodeScannerIcon />} onClick={() => {
+                    scan.reset();
+                    setLocalError(null);
+                    setScanning(true);
+                  }}>
                     {translate('Kamerayı aç')}
                   </Button>
                   <Typography variant="body2" color="text.secondary">
