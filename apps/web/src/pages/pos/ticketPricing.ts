@@ -79,15 +79,15 @@ export function changesPrice(cmd: { type: string; quantity?: unknown; options?: 
     || (cmd.type === 'UPDATE_LINE' && (cmd.quantity != null || !!cmd.options || !!cmd.components));
 }
 
-export function reprice<T extends TicketLine>(lines: T[], base: Ticket, items: ReadonlyMap<string, SaleItem>, rules?: PriceRules | null, paidAt?: string) {
-  const { valid, result } = evaluateAutomatic(base, lines, items, rules, paidAt);
+export function reprice<T extends TicketLine>(lines: T[], base: Ticket, items: ReadonlyMap<string, SaleItem>, rules: PriceRules | null | undefined, promotionsAt: string | null) {
+  const { valid, result } = evaluateAutomatic(base, lines, items, rules, promotionsAt);
   if (result) lines = lines.map(l => {
     const promo = result.lines.get(l.id);
     return { ...l, promo: promo ? { amount: promo.amount, name: promo.name } : null };
   });
   const p = priceRows(lines, base, result?.ticket.amount ?? ticketPromo(base));
   return {
-    ...(result ? { promotions: result.notes } : {}),
+    ...(result ? { promotions: result.notes, promotionsAt } : {}),
     ...(!valid || missingRules(base, !!result) ? { localPriceIssue: base.localPriceIssue ?? 'INCOMPLETE' as const } : {}),
     lines: lines.map(l => {
       const row = p.tops.get(l.id)!;

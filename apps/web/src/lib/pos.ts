@@ -673,6 +673,8 @@ export interface TicketLine {
   netTotal?: number;
   addedByMembershipId?: string | null;
   createdAt?: string;
+  /** Sipariş anı. Kesintide girilen ürün sunucuda daha sonra kaydedilebilir. */
+  orderedAt?: string | null;
   /** Kayda geçti: çıkarmak iptal ya da zayi ister. */
   sent?: boolean;
   treat?: { reason: string | null; note: string | null; byName: string | null } | null;
@@ -872,6 +874,8 @@ export interface TicketRefund {
 }
 
 export interface Ticket {
+  /** Son kampanya değerlendirmesi. İlk tahsilattan sonra ilerlemez. */
+  promotionsAt?: string | null;
   /** Yalnız yerel hesapta. Doğrulanmamış tutardan ödeme oluşturulamaz. */
   localPriceIssue?: 'OLD_HUB' | 'INCOMPLETE';
   /** Yalnız cihazda. Ana kasanın menüsünde olmayan ve bu cihazın netleştirebileceği kalemler. */
@@ -948,6 +952,7 @@ export interface Ticket {
   // ---- POS-10a/10b ----
   /** Adisyon terminal çevrimdışıyken açıldı (sunucu işareti). */
   offline?: boolean;
+  clientOpenedAt?: string | null;
   /** POS-10b: ödemesi cihazdaki kuyrukta; adisyon yerelde kapandı ("Kapandı (kuyrukta)"). */
   queuedClose?: boolean;
   /** POS-4b: kişi başı servis ücreti var ama kişi sayısı yok (ücret uygulanmadı). */

@@ -1,4 +1,4 @@
-import type { PriceRules } from './automaticPricing';
+import { hasTimedPromotions, promotionClock, promotionTime, type PriceRules } from './automaticPricing';
 /**
  * Adisyonun iyimser görünümü: sunucu yanıtı gelene kadar bekleyen komutlar
  * ekranda uygulanmış gösterilir. Sunucu yanıtı her zaman esastır; bu yalnızca
@@ -27,6 +27,7 @@ export { vatOf } from '../../lib/posPricing/money';
 
 export interface PendingOp {
   createdAt?: string;
+  offline?: boolean;
   opId: string;
   cmd: TicketCommand;
   /** POS-10a: kalıcı kuyrukta bekliyor (gönderilmiyor; kalem düzenlenebilir, "Kuyrukta" rozeti). */
@@ -174,9 +175,13 @@ function sameChoices(a: TicketChildLine[], b: TicketChildLine[]): boolean {
 
 // Ekran ve ana kasanın yayını aynı birleştirme kuralını kullanır. İlk kalemin
 // eklenme anını koru. Mutfağa giden satırın adedi sonradan değişmez.
-function appendItem(lines: ViewLine[], item: SaleItem, next: ViewLine, opId: string, customPrice: boolean) {
+function appendItem(lines: ViewLine[], item: SaleItem, next: ViewLine, entry: PendingOp, customPrice: boolean) {
+  // Sunucu kesintide seçimli kalemleri yalnız aynı sipariş anında birleştirir.
+  // Sonraki adet değişikliği önceki siparişin satırını da değiştirmemeli.
+  const sameOrderOnly = (entry.offline ?? (entry.outbox || entry.queued)) && needsDialog(item);
   const same = customPrice || item.openPrice || item.saleUnit === 'KG' || next.note ? -1 :
     lines.findIndex(l => l.menuItemId === item.id && l.name === next.name && l.unitPrice === next.unitPrice &&
+      (!sameOrderOnly || (l.orderedAt && next.orderedAt && Date.parse(l.orderedAt) === Date.parse(next.orderedAt))) &&
       (l.sent === false || (l.sent == null && l.localAdd)) &&
       l.taxRateBp === next.taxRateBp && !l.note && !l.treat && !l.discount && !l.localTaxIncomplete &&
       sameChoices(l.children ?? [], next.children));
@@ -185,7 +190,7 @@ function appendItem(lines: ViewLine[], item: SaleItem, next: ViewLine, opId: str
   const quantity = row.quantity + next.quantity;
   lines[same] = { ...row, quantity, total: lineTotal(row.unitPrice, quantity), displayTotal: lineTotal(pricingUnit(row), quantity),
     children: scaleChildren(row.children ?? [], quantity), ...(next.queued ? { queued: true } : {}),
-    mergedAdds: [...(row.mergedAdds ?? []), { opId, quantity: next.quantity }] };
+    mergedAdds: [...(row.mergedAdds ?? []), { opId: entry.opId, quantity: next.quantity }] };
 }
 
 /** Sunucu adisyonu + bekleyen komutlar → ekranda gösterilecek adisyon. */
@@ -206,10 +211,11 @@ export function applyOptimistic(
 }
 
 function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: ReadonlyMap<string, SaleItem>,
-  groups: ReadonlyMap<string, SaleOptionGroup>, pricing?: PriceRules | null, paidAt?: string): TicketView | null {
+  groups: ReadonlyMap<string, SaleOptionGroup>, pricing?: PriceRules | null, firstPaymentAt?: string): TicketView | null {
   if (!ticket && !pending.some((p) => p.cmd.type === 'ADD_ITEM' && p.cmd.menuItemId)) return ticket;
   let unknown = false;
   let base = ticket ?? EMPTY;
+  const clock = promotionClock(base, firstPaymentAt);
   const missing = new Set(base.hubUnpricedLines);
   let lines: ViewLine[] = [...(ticket?.lines ?? [])];
   let touched = false;
@@ -235,7 +241,7 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       mergeUnits(cmd.units).forEach(({ unit, quantity }, k) => {
         const p = configuredLine(item, unit, groups, quantity);
         missing.delete(`tmp-${opId}-${k}`);
-        appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}-${k}`, p, quantity, unit.note, mark), createdAt: entry.createdAt }, opId, false);
+        appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}-${k}`, p, quantity, unit.note, mark), createdAt: entry.createdAt, orderedAt: clock(entry.createdAt) }, entry, false);
       });
       touched = true;
     } else if (cmd.type === 'ADD_ITEM' && cmd.menuItemId) {
@@ -246,7 +252,7 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       const configured = !!(cmd.options || cmd.components || cmd.note?.trim()) || needsDialog(item);
       const price = cmd.unitPrice ?? item.price;
       const p = configured ? configuredLine(item, cmd, groups, qty) : { name: item.name, unitPrice: price, unit: price, children: [] };
-      appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}`, p, qty, cmd.note, mark), createdAt: entry.createdAt }, opId, cmd.unitPrice !== undefined);
+      appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}`, p, qty, cmd.note, mark), createdAt: entry.createdAt, orderedAt: clock(entry.createdAt) }, entry, cmd.unitPrice !== undefined);
       touched = true;
     } else if (cmd.type === 'UPDATE_LINE') {
       lines = lines.map((l) => {
@@ -291,8 +297,10 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
     return pays.length ? applyQueuedPayments(unpriced, pays) : unpriced;
   }
   if (!touched && !pays.length) return base;
-  // Not değişikliği sunucunun net tutarını ve dağıtımını aynen korur.
-  const totals = touched && pending.some(p => changesPrice(p.cmd)) ? reprice(lines, base, items, pricing, paidAt) : null;
+  // Gönderim ve not işlemi de ilk tahsilata kadar saatli kampanyayı ilerletir.
+  const timed = !base.paidTotal && !base.pendingTotal && hasTimedPromotions(pricing);
+  const totals = touched && (timed || pending.some(p => changesPrice(p.cmd)))
+    ? reprice(lines, base, items, pricing, promotionTime(base, pending, clock)) : null;
   // Sunucunun `remaining`'i eski toplamdandır: kuyruktaki ürünlerle kalan yeniden hesaplanır (ödeme tutarı bundan).
   const next: TicketView = totals ? { ...base, ...totals, ...(typeof base.remaining === 'number' ? { remaining: Math.max(0, totals.total - (base.paidTotal ?? 0) - (base.pendingTotal ?? 0)) } : {}) } : touched ? { ...base, lines } : base;
   return pays.length ? applyQueuedPayments(next, pays) : next;
