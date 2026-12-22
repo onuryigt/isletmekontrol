@@ -324,13 +324,30 @@ describe('Kesintide kampanya saati', () => {
   it('süresi biten kampanya, onu taşıyan açık adisyon durdukça kasaya verilir', async () => {
     const p = await promo({ name: 'Bitmek üzere', itemIds: [kolaId], startsAt: ago(60).toISOString(), endsAt: ago(30).toISOString() });
     const given = async () => (await W().get('/pos/terminal/ops').expect(200)).body.autoPromotions.items.map((x: any) => x.id);
-    expect(await given()).toEqual([]);
     const id = randomUUID();
     const t = (await replay([openOp(id, ago(46)), op(id, 1, ago(45), add(kolaId))]))[1].ticket;
     expect(t.promoTotal).toBe(2_000);
+    // Bitişin üstünden 12 saatten çok geçse de adisyon açıkken kural elde kalır.
+    await db.query(`UPDATE pos_promotions SET starts_at = $2::timestamp, ends_at = $3::timestamp WHERE id = $1`, [p.id, ago(24 * 60).toISOString(), ago(13 * 60).toISOString()]);
     expect(await given()).toEqual([p.id]);
     await cmd(W(), t, pay(2_000));
     expect(await given()).toEqual([]);
+  });
+
+  it('yeni biten kampanya 12 saat daha kasaya verilir: kuyruk gitmeden yenilenen kasa indirimi düşürmez', async () => {
+    const given = async () => (await W().get('/pos/terminal/ops').expect(200)).body.autoPromotions.items.map((x: any) => x.id);
+    const p = await promo({ name: 'Az önce bitti', itemIds: [kolaId], startsAt: ago(60).toISOString(), endsAt: ago(30).toISOString() });
+    const old = await promo({ name: 'Çoktan bitti', itemIds: [kolaId], startsAt: ago(24 * 60).toISOString(), endsAt: ago(12 * 60 + 5).toISOString() });
+    // Kuyruk daha gönderilmedi: sunucu bu adisyonu bilmiyor.
+    expect(await given()).toEqual([p.id]);
+    const id = randomUUID();
+    const r = await replay([openOp(id, ago(46)), op(id, 1, ago(45), add(kolaId))]);
+    expect(r[1].ticket).toMatchObject({ promoTotal: 2_000, total: 2_000 });
+    // Bitişten sonra verilen sipariş indirim almaz.
+    const late = randomUUID();
+    const after = await replay([openOp(late, ago(21)), op(late, 1, ago(20), add(kolaId))]);
+    expect(after[1].ticket).toMatchObject({ promoTotal: 0, total: 4_000 });
+    expect(await given()).not.toContain(old.id);
   });
 
   it('kategorisi arşivlenmiş üründe kasa ile sunucu aynı kampanyayı bulur: kapsam, tetik ve koşul', async () => {

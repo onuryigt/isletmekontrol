@@ -19,6 +19,7 @@ import { Prisma, type PosPromotion } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import { lineTotal } from './money';
+import { OFFLINE_CLOSE_MAX_AGE_MS } from './offline-time';
 import type { StaffCtx } from './pos-auth.service';
 import { applyPromotions, conditionsOf, PromoLine, promoTouches, type PromoSide, type PromotionDef } from './promotions';
 import type { OpsEnv } from './ticket-ops';
@@ -60,8 +61,10 @@ export async function ticketPromotions(tx: Tx, businessId: string, selectedIds: 
 
 /**
  * Bağlantı yokken kasanın aynı hesabı yapabilmesi için otomatik kampanyalar.
- * Kupon ve elle seçilenler verilmez; kupon kodu kasaya hiç gitmez. Süresi
- * bitmiş ve başka şubenin kampanyaları elenir, ileride başlayacaklar kalır.
+ * Kupon ve elle seçilenler verilmez; kupon kodu kasaya hiç gitmez. Başka
+ * şubenin kampanyaları elenir, ileride başlayacaklar kalır. Biten kampanya 12
+ * saat daha verilir: sunucu bu sürede kuyruktan gelen siparişe sipariş anının
+ * kampanyasını uygular, kuralı erken unutan kasa ise fazla tutar gösterirdi.
  * Süresi biten kampanyayı şubenin açık adisyonundaki bir kalem taşıyorsa o
  * kapanana dek verilir; yoksa kasa, sunucunun koruduğu indirimi düşürürdü.
  *
@@ -73,10 +76,11 @@ export async function autoPromotions(tx: Tx, businessId: string, branchId: strin
   const held = await tx.posTicketLine.findMany({
     where: { promoId: { not: null }, removedAt: null, ticket: { businessId, branchId, status: 'OPEN' } }, select: { promoId: true }, distinct: ['promoId'],
   });
+  const since = new Date(now.getTime() - OFFLINE_CLOSE_MAX_AGE_MS);
   const rows = await tx.posPromotion.findMany({
     where: {
       businessId, active: true, archivedAt: null, applyMode: 'AUTO',
-      AND: [{ OR: [{ endsAt: null }, { endsAt: { gte: now } }, { id: { in: held.map((l) => l.promoId!) } }] }, { OR: [{ branchIds: { isEmpty: true } }, { branchIds: { has: branchId } }] }],
+      AND: [{ OR: [{ endsAt: null }, { endsAt: { gte: since } }, { id: { in: held.map((l) => l.promoId!) } }] }, { OR: [{ branchIds: { isEmpty: true } }, { branchIds: { has: branchId } }] }],
     },
     orderBy: [{ priority: 'desc' }, { name: 'asc' }],
   });

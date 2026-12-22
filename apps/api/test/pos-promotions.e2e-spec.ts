@@ -117,7 +117,8 @@ describe('POS-4b promosyonlar', () => {
     await create({ name: 'Elle', applyMode: 'MANUAL' });
     await create({ name: 'Kuponlu', applyMode: 'COUPON', couponCode: 'GIZLI77' });
     await create({ name: 'Kapalı', active: false });
-    await create({ name: 'Biten', startsAt: minutesFromNow(-60), endsAt: minutesFromNow(-1) });
+    // Bitişten sonraki 12 saatte kuyruktaki satışlar için hâlâ verilir (docs/pos-cevrimdisi.md §25).
+    await create({ name: 'Biten', startsAt: minutesFromNow(-24 * 60), endsAt: minutesFromNow(-12 * 60 - 5) });
     await create({ name: 'Kadıköy', branchIds: [kadikoyId] });
     const used = await ticketWith(M(), [[burgerId, 1]]);
     expect((await pay(M(), used)).promoTotal).toBe(2_000);

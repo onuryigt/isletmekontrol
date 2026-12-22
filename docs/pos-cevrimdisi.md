@@ -1260,6 +1260,9 @@ Kural: kampanya, işlemin sunucuya ulaştığı ana değil **yapıldığı ana**
   çevrimiçi yapılan işlemlerde ve çevrimdışı satışı kapalı kasada sunucu saati.
 - **Biten kampanya:** süresi dolan otomatik kampanyayı şubenin açık adisyonunda
   bir kalem taşıyorsa, o adisyon kapanana dek `autoPromotions` paketinde kalır.
+  Ayrıca bitişten sonra 12 saat her kasaya verilir: kuyruğu gönderilmemiş
+  siparişi sunucu bilmez, kural düşerse kasa indirimsiz tutar gösterir, sunucu
+  indirimli kaydederdi.
 - **Sınırlar** (`offline-time.ts`): yalnız `offline: true` komutta. Beyan yoksa
   ya da bozuksa, 5 dk'dan ileri, 12 saatten eski veya adisyonun açılışından
   5 dk'dan öncesiyse sunucu saati geçerlidir. Cihazın açılış saati yalnız
