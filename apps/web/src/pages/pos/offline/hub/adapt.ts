@@ -127,7 +127,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     }
     if (kitchenSend(c)) lines = markKitchenLines(lines, c);
     if (c.type === 'PAY') {
-      const amount = typeof c.amount === 'number' ? c.amount : 0;
+      const amount = typeof c.amount === 'number' ? Math.max(0, c.amount - (e.hubExcess ?? 0)) : 0;
       paid += amount;
       paidOps[e.opId] = amount;
       if (e.closes) open = false;
