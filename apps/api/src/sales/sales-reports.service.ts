@@ -217,7 +217,7 @@ export class SalesReportsService {
    * Dönemin para birimi; birden çoksa 409. `previous` verilirse karşılaştırma
    * döneminin aynı birimde olup olmadığı da döner (hata vermez).
    */
-  private async currency(tx: Tx, scope: SalesScope, previous?: DayRange | null): Promise<CurrencyInfo & { comparable: boolean }> {
+  async currency(tx: Tx, scope: SalesScope, previous?: DayRange | null): Promise<CurrencyInfo & { comparable: boolean }> {
     const [found, before = []] = await storedCurrencies(tx, scope.branchIds, [scope.period, ...(previous ? [previous] : [])]);
     const info = one(found, scope.branches.map((b) => b.currency));
     return { ...info, comparable: comparable(info, before) };

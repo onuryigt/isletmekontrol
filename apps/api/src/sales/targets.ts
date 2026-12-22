@@ -47,9 +47,9 @@ export function localDayHour(instant: Date, timeZone: string): { day: string; ho
   return { day: `${get('year')}-${get('month')}-${get('day')}`, hour: Number(get('hour')) };
 }
 
-/** Kuruşu "18.450 TL" ya da "18.450,50 TL" biçiminde yazar. */
-export function formatTl(kurus: number): string {
+/** Kuruşu "18.450 TL" ya da "18.450,50 TL" biçiminde yazar; `unit` başka para biriminin yazısıdır. */
+export function formatTl(kurus: number, unit = 'TL'): string {
   const tl = kurus / 100;
   const s = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: Number.isInteger(tl) ? 0 : 2, maximumFractionDigits: 2 }).format(tl);
-  return `${s} TL`;
+  return `${s} ${unit}`;
 }

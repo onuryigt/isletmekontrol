@@ -19,7 +19,7 @@ import { Access, type BranchRef } from '../access/access';
 import { AccessService } from '../access/access.service';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
-import { franchiseDaily } from '../franchise-office/franchise-daily';
+import { alertsFor, franchiseDaily } from '../franchise-office/franchise-daily';
 import { appName, appUrl, MAIL_SENDER, MAX_ATTACHMENT_BYTES, type MailAttachment, type MailSender } from '../mail/mail';
 import { buildXlsx } from '../timesheet/xlsx';
 import { SalesReportsService } from '../sales/sales-reports.service';
@@ -27,7 +27,7 @@ import { businessModelOf } from '../accounts/business-model';
 import type { DepthQueryDto } from '../sales/dto';
 import { buildNetwork, treatLimits } from '../sales/network-reports';
 import { loadThresholds } from '../sales/sales-report-settings';
-import { moneyUnit } from '../sales/currency';
+import { comparable, type CurrencyInfo, moneyUnit, settingDiffers, storedCurrencies } from '../sales/currency';
 import { SalesBudgetsService } from '../sales/budgets.service';
 import { MONTH_LABELS } from '../sales/budgets';
 import type { WorkingHoursQueryDto } from '../workforce/phase41.dto';
@@ -351,7 +351,11 @@ export class ReportSubscriptionsService {
 
   private async digestData(owner: Access, s: { businessId: string | null; branchId: string | null; sections?: string[] }, period: { from: string; to: string }): Promise<DigestData> {
     const res = await this.sales.summary(owner, { from: period.from, to: period.to, businessId: s.businessId ?? undefined, branchId: s.branchId ?? undefined, compare: 'previous', top: 10 });
+    // Birden çok para birimi olan dönemde yukarıdaki özet 409 verir; aşağıdaki bölümler tek birimlidir.
+    const money: CurrencyInfo = { currency: res.currency, currencies: res.currencies };
+    const withBudget = !!s.sections?.includes('budget') && (await this.budgetComparable(owner, s, period.to, money));
     return {
+      currency: res.currency,
       period: { from: res.period.from, to: res.period.to },
       compare: res.compare ? { from: res.compare.from, to: res.compare.to, change: { net: res.compare.change.net, receipts: res.compare.change.receipts, avgBasket: res.compare.change.avgBasket } } : null,
       totals: res.totals,
@@ -362,10 +366,11 @@ export class ReportSubscriptionsService {
       hours: res.hours,
       days: res.days.map((d) => ({ day: d.day, net: d.net })),
       alerts: s.sections?.includes('alerts') ? await this.alertsOf(owner, s, period, res.currency) : null,
-      franchise: await this.franchiseOf(owner, s, period.to),
+      franchise: await this.franchiseOf(owner, s, period.to, money),
       // u-rapor-isletme: yalnız seçilen bölüm hesaplanır.
-      budget: s.sections?.includes('budget') ? await this.budgetOf(owner, s, period.to) : null,
-      mobile: s.sections?.includes('mobile') ? await this.mobileOf(owner, s, period) : null,
+      budget: withBudget ? await this.budgetOf(owner, s, period.to) : null,
+      budgetHidden: !!s.sections?.includes('budget') && !withBudget,
+      mobile: s.sections?.includes('mobile') ? await this.mobileOf(owner, s, period, res.currency) : null,
     };
   }
 
@@ -398,8 +403,8 @@ export class ReportSubscriptionsService {
         } else skipped.push('Personel-saat alt eşiği tanımlı değil.');
         const t = treatLimits(q, thresholds);
         const limits = [
-          `ikram ${t.factor.toLocaleString('tr-TR')} kat, en az ${(t.minTreat / 100).toLocaleString('tr-TR')} TL`,
-          ...(thresholds.staffHourMin !== null ? [`saat başı en az ${(thresholds.staffHourMin / 100).toLocaleString('tr-TR')} TL`] : []),
+          `ikram ${t.factor.toLocaleString('tr-TR')} kat, en az ${(t.minTreat / 100).toLocaleString('tr-TR')} ${moneyUnit(currency)}`,
+          ...(thresholds.staffHourMin !== null ? [`saat başı en az ${(thresholds.staffHourMin / 100).toLocaleString('tr-TR')} ${moneyUnit(currency)}`] : []),
           ...(thresholds.workHoursDiffMin !== null ? [workHoursLimitText(thresholds.workHoursDiffMin)] : []),
         ].join(' · ');
         return { limits, rows, skipped, diffMin: thresholds.workHoursDiffMin, branchIds: scope.branches.map((b) => b.id) };
@@ -422,6 +427,20 @@ export class ReportSubscriptionsService {
     return alerts;
   }
 
+  /**
+   * Bütçe işletme ayarındaki para birimindedir. Ayar özetin biriminden farklıysa
+   * ya da ayın satışları başka birim de içeriyorsa bölüm yazılmaz.
+   */
+  private budgetComparable(owner: Access, s: { businessId: string | null; branchId: string | null }, day: string, money: CurrencyInfo): Promise<boolean> {
+    return this.db.run(owner, async (tx) => {
+      const { branches } = await this.sales.scope(tx, owner, { businessId: s.businessId ?? undefined, branchId: s.branchId ?? undefined }, new Date());
+      const active = branches.filter((b) => !b.archived);
+      if (settingDiffers(money, active.map((b) => b.currency))) return false;
+      const [month] = await storedCurrencies(tx, active.map((b) => b.id), [{ fromDay: `${day.slice(0, 7)}-01`, toDay: day }]);
+      return comparable(money, month);
+    });
+  }
+
   /** u-rapor-isletme: dönemin son gününün ayındaki bütçe ilerlemesi; yetki yoksa null. */
   private async budgetOf(owner: Access, s: { businessId: string | null; branchId: string | null }, day: string): Promise<DigestData['budget']> {
     const year = Number(day.slice(0, 4));
@@ -441,16 +460,22 @@ export class ReportSubscriptionsService {
   }
 
   /** u-rapor-isletme: müşteri uygulaması göstergeleri; yetki yoksa null. */
-  private async mobileOf(owner: Access, s: { businessId: string | null; branchId: string | null }, period: { from: string; to: string }): Promise<DigestData['mobile']> {
-    return this.db.run(owner, (tx) => mobileDigest(tx, owner, s, period));
+  private async mobileOf(owner: Access, s: { businessId: string | null; branchId: string | null }, period: { from: string; to: string }, currency: string | null): Promise<DigestData['mobile']> {
+    return this.db.run(owner, (tx) => mobileDigest(tx, owner, s, period, currency));
   }
 
-  /** k-merkez: dönemin son gününün franchise özeti; tek işletmede ya da yetki yoksa boş. */
-  private async franchiseOf(owner: Access, s: { businessId: string | null; branchId: string | null }, day: string): Promise<DigestData['franchise']> {
+  /** k-merkez: dönemin son gününün franchise özeti; tek işletmede ya da yetki yoksa boş. Kıyas günü başka para birimindeyse kıyas yazılmaz. */
+  private async franchiseOf(owner: Access, s: { businessId: string | null; branchId: string | null }, day: string, money: CurrencyInfo): Promise<DigestData['franchise']> {
     try {
-      const f = await this.db.run(owner, (tx) => franchiseDaily(tx, owner, day));
-      const rows = f.rows.filter((r) => (!s.branchId || r.branchId === s.branchId) && (!s.businessId || r.businessId === s.businessId));
-      return { day: f.day, compareDay: f.compareDay, rows: rows.map((r) => ({ branch: r.branch, net: r.net, receipts: r.receipts, avgBasket: r.avgBasket, prevNet: r.prevNet, change: r.change, alerts: r.alerts })) };
+      const { f, rows, compared } = await this.db.run(owner, async (tx) => {
+        const f = await franchiseDaily(tx, owner, day);
+        const rows = f.rows.filter((r) => (!s.branchId || r.branchId === s.branchId) && (!s.businessId || r.businessId === s.businessId));
+        const [before] = await storedCurrencies(tx, rows.map((r) => r.branchId), [{ fromDay: f.compareDay, toDay: f.compareDay }]);
+        return { f, rows, compared: comparable(money, before) };
+      }, { snapshot: true });
+      // "Satış yok" uyarısı tutara bakmaz, kalır; düşüş uyarısı başka birimle hesaplanamaz.
+      const alerts = (r: (typeof rows)[number]) => (compared || r.receipts === 0 ? r.alerts : alertsFor(r, 0));
+      return { day: f.day, compareDay: f.compareDay, rows: rows.map((r) => ({ branch: r.branch, net: r.net, receipts: r.receipts, avgBasket: r.avgBasket, prevNet: compared ? r.prevNet : null, change: compared ? r.change : null, alerts: alerts(r) })) };
     } catch (e) {
       if (e instanceof HttpException) return null;
       throw e;

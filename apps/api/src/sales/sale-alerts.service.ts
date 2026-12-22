@@ -17,6 +17,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { membersCoveringBranch } from '../notifications/recipients';
 import { toCsv } from '../reports/csv';
+import { currencyCode, moneyHead, resolve, storedCurrencies } from './currency';
 import { ReviewSaleDto, SaleAlertExport, SaleAlertsQueryDto, SaleAlertsSummaryQueryDto, SetSaleAlertSettingsDto } from './dto';
 import { SalesReportsService, SalesScope } from './sales-reports.service';
 import type { SaleWatch } from './sales-writer';
@@ -107,6 +108,7 @@ export async function notifySuspicious(tx: Tx, notifications: NotificationsServi
     cancelledAfterClose: boolean;
     staffName: string | null;
     staffMembershipId: string | null;
+    currency: string;
   }[] = [];
   for (let i = 0; i < ids.length; i += CHUNK) {
     sales.push(
@@ -126,6 +128,7 @@ export async function notifySuspicious(tx: Tx, notifications: NotificationsServi
           cancelledAfterClose: true,
           staffName: true,
           staffMembershipId: true,
+          currency: true,
         },
       })),
     );
@@ -143,7 +146,7 @@ export async function notifySuspicious(tx: Tx, notifications: NotificationsServi
     // Var olan fişte yalnızca "tamamlanmışken iptale döndü" haber değeri taşır.
     if (isLate && kind !== 'CANCELLED_AFTER_CLOSE') continue;
     const e = perBranch.get(s.branchId) ?? { businessId: s.businessId, events: [] };
-    e.events.push({ saleId: s.id, kind, receipt: s.receiptNo || s.externalId, total: s.total, discountTotal: s.discountTotal, staffName: s.staffName, staffMembershipId: s.staffMembershipId });
+    e.events.push({ saleId: s.id, kind, receipt: s.receiptNo || s.externalId, total: s.total, discountTotal: s.discountTotal, staffName: s.staffName, staffMembershipId: s.staffMembershipId, currency: currencyCode(s.currency) });
     perBranch.set(s.branchId, e);
   }
   if (!perBranch.size) return 0;
@@ -184,6 +187,7 @@ interface AlertRow {
   status: 'COMPLETED' | 'CANCELLED' | 'OPEN';
   total: number;
   discount_total: number;
+  currency: string;
   cancelled_at: Date | null;
   cancelled_after_close: boolean;
   staff_name: string | null;
@@ -228,7 +232,7 @@ export class SaleAlertsService {
 
   private async rows(tx: Tx, scope: SalesScope, q: SaleAlertsQueryDto, limit: number, offset: number) {
     const rows = await tx.$queryRaw<AlertRow[]>(Prisma.sql`
-      SELECT s.id, s.external_id, s.receipt_no, s.branch_id, s.sold_at, s.type::text AS type, s.status::text AS status, s.total, s.discount_total,
+      SELECT s.id, s.external_id, s.receipt_no, s.branch_id, s.sold_at, s.type::text AS type, s.status::text AS status, s.total, s.discount_total, s.currency,
         s.cancelled_at, s.cancelled_after_close, s.staff_name, s.staff_membership_id,
         rv.status::text AS review_status, rv.note AS review_note, rv.reviewer_name, rv.reviewed_at,
         ${F_RETURN} AS f_return
@@ -254,6 +258,7 @@ export class SaleAlertsService {
         total: r.total,
         discountTotal: r.discount_total,
         discountPct: discountPct(r.total, r.discount_total),
+        currency: currencyCode(r.currency),
         cancelledAt: r.cancelled_at,
         staffMembershipId: r.staff_membership_id,
         staffName: (r.staff_membership_id && names.get(r.staff_membership_id)) || r.staff_name,
@@ -262,24 +267,27 @@ export class SaleAlertsService {
     });
   }
 
-  /** Şüpheli fişler, yeniden eskiye. */
+  /** Şüpheli fişler, yeniden eskiye. Her satır kendi para birimini taşır; karışık kapsamda da gelir. */
   list(access: Access, q: SaleAlertsQueryDto, now = new Date()) {
     return this.db.run(access, async (tx) => {
       const scope = await this.reports.scope(tx, access, q, now);
       const count = await tx.$queryRaw<{ n: number }[]>(Prisma.sql`
         SELECT COUNT(*)::int AS n FROM sales s ${SETTINGS_JOIN} ${REVIEW_JOIN} WHERE ${this.base(scope, q)} AND ${this.filters(q)}`);
+      const [found] = await storedCurrencies(tx, scope.branchIds, [scope.period]);
       return {
         period: { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone },
+        ...resolve(found, scope.branches.map((b) => b.currency)),
         total: num(count[0]?.n),
         rows: await this.rows(tx, scope, q, q.limit ?? 50, q.offset ?? 0),
       };
     });
   }
 
-  /** Dönemin şüpheli işlem özeti: türlere, inceleme durumuna, kişilere ve şubelere göre. */
+  /** Dönemin şüpheli işlem özeti: türlere, inceleme durumuna, kişilere ve şubelere göre. Birden çok para biriminde 409. */
   summary(access: Access, q: SaleAlertsSummaryQueryDto, now = new Date()) {
     return this.db.run(access, async (tx) => {
       const scope = await this.reports.scope(tx, access, q, now);
+      const { currency, currencies } = await this.reports.currency(tx, scope);
       const counts = Prisma.sql`
         COUNT(*) FILTER (WHERE ${F_ANY})::int AS total,
         COUNT(*) FILTER (WHERE ${F_CANCEL})::int AS cancelled,
@@ -317,6 +325,8 @@ export class SaleAlertsService {
       const branchName = new Map(scope.branches.map((b) => [b.id, b.name]));
       return {
         period: { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone },
+        currency,
+        currencies,
         totals: shape(totals[0]),
         branches: byBranch
           .map((r) => ({ branchId: String(r.branch_id), branchName: branchName.get(String(r.branch_id)) ?? '', ...shape(r) }))
@@ -330,7 +340,7 @@ export class SaleAlertsService {
           .filter((r) => r.total > 0)
           .sort((a, b) => b.total - a.total || (a.name ?? '').localeCompare(b.name ?? '', 'tr')),
       };
-    });
+    }, { snapshot: true });
   }
 
   private async discountParts(tx: Tx, scope: SalesScope, q: SaleAlertsSummaryQueryDto) {
@@ -411,13 +421,19 @@ export class SaleAlertsService {
 
   /** İndirim raporu: toplam, oran dilimleri, kişi, şube ve gün kırılımı. */
   discounts(access: Access, q: SaleAlertsSummaryQueryDto, now = new Date()) {
-    return this.db.run(access, async (tx) => this.discountParts(tx, await this.reports.scope(tx, access, q, now), q));
+    return this.db.run(access, async (tx) => {
+      const scope = await this.reports.scope(tx, access, q, now);
+      const { currency, currencies } = await this.reports.currency(tx, scope);
+      return { currency, currencies, ...(await this.discountParts(tx, scope, q)) };
+    }, { snapshot: true });
   }
 
   /** Şüpheli işlem listesi ya da indirim raporu tabloları, CSV. */
   exportCsv(access: Access, q: SaleAlertsQueryDto & { table: SaleAlertExport }, now = new Date(), lang: Lang = 'tr') {
     return this.db.run(access, async (tx) => {
       const scope = await this.reports.scope(tx, access, q, now);
+      const { currency } = await this.reports.currency(tx, scope);
+      const head = (text: string) => moneyHead(text, currency);
       const filename = `fisler-${q.table}-${scope.period.fromDay}_${scope.period.toDay}.csv`;
       const stamp = new Intl.DateTimeFormat('sv-SE', { timeZone: scope.period.timeZone, dateStyle: 'short', timeStyle: 'short' });
       if (q.table === 'suspicious') {
@@ -431,8 +447,8 @@ export class SaleAlertsService {
               { header: t(lang, 'Şube'), value: (r) => r.branchName },
               { header: t(lang, 'Fiş'), value: (r) => r.receiptNo || r.externalId },
               { header: t(lang, 'Tür'), value: (r) => r.kindLabel },
-              { header: t(lang, 'Tutar (TL)'), value: (r) => tl(r.total) },
-              { header: t(lang, 'İndirim (TL)'), value: (r) => tl(r.discountTotal) },
+              { header: head(t(lang, 'Tutar (TL)')), value: (r) => tl(r.total) },
+              { header: head(t(lang, 'İndirim (TL)')), value: (r) => tl(r.discountTotal) },
               { header: t(lang, 'İndirim (%)'), value: (r) => r.discountPct },
               { header: t(lang, 'Personel'), value: (r) => r.staffName },
               { header: t(lang, 'İnceleme'), value: (r) => (r.review ? REVIEW[r.review.status] : t(lang, 'Bekliyor')) },
@@ -451,7 +467,7 @@ export class SaleAlertsService {
             [
               { header: t(lang, 'Personel'), value: (r) => r.name ?? t(lang, 'Belirtilmemiş') },
               { header: t(lang, 'İndirimli fiş'), value: (r) => r.receipts },
-              { header: t(lang, 'İndirim (TL)'), value: (r) => tl(r.discountTotal) },
+              { header: head(t(lang, 'İndirim (TL)')), value: (r) => tl(r.discountTotal) },
               { header: t(lang, 'Ortalama indirim (%)'), value: (r) => r.avgPct },
               { header: t(lang, 'Pay (%)'), value: (r) => r.share },
             ],
@@ -461,9 +477,9 @@ export class SaleAlertsService {
       }
       return {
         filename,
-        csv: toCsv([{ header: t(lang, 'Gün'), value: (r) => r.day }, { header: t(lang, 'İndirimli fiş'), value: (r) => r.receipts }, { header: t(lang, 'İndirim (TL)'), value: (r) => tl(r.discountTotal) }], d.days),
+        csv: toCsv([{ header: t(lang, 'Gün'), value: (r) => r.day }, { header: t(lang, 'İndirimli fiş'), value: (r) => r.receipts }, { header: head(t(lang, 'İndirim (TL)')), value: (r) => tl(r.discountTotal) }], d.days),
       };
-    });
+    }, { snapshot: true });
   }
 
   /** Kapsanan şubelerin kuralları (ayar girilmemişse varsayılanlar). */
