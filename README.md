@@ -1,4 +1,4 @@
-# isletmekontrol (çalışma adı: isletme-saas)
+# isletmekontrol (çalışma adı: isletme)
 
 İnsanların üye olup kendi hesaplarını açtığı, bir hesap altında birden çok
 işletme ve şube yönettiği genel bir işletme yönetim ürünü. Bu depo eski
