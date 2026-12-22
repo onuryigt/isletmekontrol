@@ -367,7 +367,10 @@ export class DrawerService {
       if (s.id !== input.sessionId) throw missing();
       const now = new Date();
       const site = await coveredBranch(tx, ctx.access, branchId, ['POS_TAKE_PAYMENT']);
-      const p = await period(tx, site, now, dayOf(s.businessDate));
+      const running = await period(tx, site, now, dayOf(s.businessDate));
+      // Gününü aşan kasanın aralığı kapandığı anda biter; sonradan alınan mali Z de yeni kasanın fişlerini saymaz.
+      const coversUntil = coverAtClose(running.site, s, now);
+      const p = { ...running, to: coversUntil ?? running.to };
       const summary = await report(tx, p, now);
       const { stats, control } = summary;
       const till = tillState(p.site, s, now);
@@ -390,7 +393,7 @@ export class DrawerService {
         { label: 'Kurye nakdi', value: tl(system.courier) }, { label: 'Nakit', value: tl(count.cash) }, { label: 'Kart', value: tl(count.card) },
         ...count.banks.map(b => ({ label: b.name, value: tl(b.amount) })), { label: 'Mobil', value: tl(count.mobile) }, { label: 'Fark', value: tl(count.totalDiff) },
       ]) : undefined;
-      const saved = await saveClosing(tx, ctx, s, stats, system, count, input.carryOver, fiscalZ, now, coverAtClose(p.site, s, now));
+      const saved = await saveClosing(tx, ctx, s, stats, system, count, input.carryOver, fiscalZ, now, coversUntil);
       await log(tx, ctx, s, 'Z', stats.receiptTotal, count.note, saved.z.id, { diff: count.diff, manual: control.manual, job: job?.id, ...(queued.length ? { offlineQueue: queued } : {}), offline: offline.payments,
         ...(control.open.length ? { carriedTickets: control.open.map(t => t.id) } : {}) });
       if ((await tx.posDrawer.findUnique({ where: { branchId } }))?.resetStock) {

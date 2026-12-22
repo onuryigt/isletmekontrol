@@ -9,6 +9,7 @@ import { Client } from 'pg';
 
 import { createTestApp, testEnv } from './helpers';
 import { deliveryKit } from './pos-delivery-kit';
+import { setup as fiscalSetup } from './pos9-kit';
 import { Pos5, pos5Setup } from './pos5-kit';
 
 jest.setTimeout(240000);
@@ -186,6 +187,73 @@ describe('gece yarısından sonra nakit', () => {
       const s = (await M().get('/pos/day-end').expect(200)).body.session;
       expect((await M().post('/pos/day-end').send({ sessionId: s.id, cash: 40_000, banks: [], mobile: 0, carryOver: 0 }).expect(409)).body.code).toBe('OPEN_TICKETS');
     });
+  });
+
+  describe('kapanış anı', () => {
+    beforeEach(async () => {
+      await setup('Gece kapanışı');
+      await during(zone.at(1, 18), async () => {
+        sessionId = (await k.M().post(drawer + '/open').send({ opening: 0 }).expect(200)).body.id;
+      });
+    });
+    afterEach(async () => k?.close());
+    const end = (t: ReturnType<Pos5['M']>, cash: number, reason?: string) =>
+      t.post('/pos/day-end').send({ sessionId, cash, banks: [], mobile: 0, carryOver: 0, reason });
+
+    it('sonradan alınan mali Z yalnız kapanan kasanın fişlerini sayar', async () => {
+      const fiscal = await fiscalSetup(k);
+      await fiscal.pay(await fiscal.sale());
+      await fiscal.set('OFFLINE');
+      const closed = (await end(k.M(), 2_000).expect(200)).body;
+      expect(closed.fiscalZ).toMatchObject({ status: 'ERROR', expected: 2_000 });
+      expect(+new Date(closed.fiscalZ.to)).toBeLessThanOrEqual(Date.now());
+      await fiscal.set('OK');
+      const M = await login();
+      await M().post(drawer + '/open').send({ opening: 0 }).expect(200);
+      await sell(M());
+      const z = (await k.kit.api(k.A).post(`/pos-admin/drawers/${k.A.branchId}/sessions/${sessionId}/z`).send({}).expect(200)).body;
+      expect(z).toMatchObject({ status: 'OK', expected: 2_000, amount: 2_000, difference: 0 });
+    });
+
+    it('kapanışla aynı anda gelen nakit ya bu kasada sayılır ya da reddedilir', async () => {
+      await k.kit.api(k.A).put('/pos/ops/policy').send({ businessId: k.A.businessId, serviceChargeType: 'NONE', serviceChargeValue: 0, serviceChargeAuto: false,
+        serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [], onlyDefinedDiscounts: false, accountsEnabled: true }).expect(200);
+      const party = (await k.M().post('/pos/accounts').send({ name: 'Eşzamanlı müşteri' }).expect(200)).body;
+      const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
+      const collects = Array.from({ length: 24 }, async (_, i) => {
+        await wait(i * 20);
+        return k.M().post(`/pos/accounts/${party.id}/collect`).send({ amount: 100, method: 'CASH' });
+      });
+      await wait(200);
+      const closed = (await end(k.M(), 0, 'Eşzamanlı deneme').expect(200)).body;
+      const answers = await Promise.all(collects);
+      const taken = answers.filter(r => r.status === 200).length;
+      for (const r of answers.filter(a => a.status !== 200)) expect(['DAY_CLOSED', 'DRAWER_REQUIRED']).toContain(r.body.code);
+      expect(closed.system.cash).toBe(taken * 100);
+      const { rows } = await k.db.query(`SELECT e.business_date::text AS day, count(*)::int AS n, bool_and(e.created_at < s.covers_until) AS inside
+        FROM pos_account_entries e JOIN pos_drawer_sessions s ON s.id=$2 WHERE e.branch_id=$1 GROUP BY 1`, [k.A.branchId, sessionId]);
+      expect(rows).toEqual(taken ? [{ day: zone.day(1), n: taken, inside: true }] : []);
+    });
+  });
+
+  it('süresi dolan kasada bir kısmı ödenmiş masanın parası iki günde birer kez sayılır', async () => {
+    await setup('Kısmi ödeme');
+    try {
+      // Nakit kapısı veritabanının saatine bakar: kısmi ödeme şimdi alınır, sonra kasayla birlikte üç gün geriye taşınır.
+      sessionId = (await k.M().post(drawer + '/open').send({ opening: 0 }).expect(200)).body.id;
+      const table = (await k.kit.cmd(k.M(), await k.ticketWith(k.M(), [[k.items.kebap, 1]]), pay('cash', { mode: 'AMOUNT', amount: 10_000 }))).ticket;
+      await k.db.query('UPDATE pos_drawer_sessions SET business_date=$2, opened_at=$3 WHERE id=$1', [sessionId, zone.day(3), zone.at(3, 11)]);
+      await k.db.query('UPDATE pos_tickets SET opened_at=$2 WHERE id=$1', [table.id, zone.at(3, 12)]);
+      await k.db.query('UPDATE pos_ticket_payments SET settled_at=$2, created_at=$2 WHERE ticket_id=$1', [table.id, zone.at(3, 13)]);
+      const end = (t: ReturnType<Pos5['M']>, id: string, cash: number) => t.post('/pos/day-end').send({ sessionId: id, cash, banks: [], mobile: 0, carryOver: 0 }).expect(200);
+      const first = (await end(k.M(), sessionId, 10_000)).body;
+      expect(first).toMatchObject({ totalDiff: 0, carriedTickets: 1, z: { total: 0, cashTotal: 10_000 } });
+      const M = await login();
+      const next = (await M().post(drawer + '/open').send({ opening: 0 }).expect(200)).body.id;
+      expect((await k.kit.cmd(M(), table, pay())).ticket.status).toBe('PAID');
+      expect((await end(M(), next, 20_000)).body).toMatchObject({ totalDiff: 0, z: { total: 30_000, cashTotal: 20_000 } });
+      expect(await days()).toEqual([{ day: zone.day(), total: 30_000 }]);
+    } finally { await k.close(); }
   });
 
   it('gece yarısından sonra teslim edilen paketin nakdi dünkü kasaya yazılır', async () => {
