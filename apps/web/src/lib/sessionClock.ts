@@ -17,13 +17,41 @@ export function sameSession(before: string | null, after: string | null): boolea
   return !!a && !!b && a.id === b.id && a.user === b.user && a.portal === b.portal && b.start >= a.start && b.end >= a.end;
 }
 
-export function sessionClock(token: string, interval?: number) {
+export function samePerson(before: string, after: string): boolean {
+  const a = sessionInfo(before);
+  const b = sessionInfo(after);
+  return !!a && !!b && a.user === b.user && a.portal === b.portal;
+}
+
+// Anahtarı saklayan sekme aldığı anı işaretler. Saat farkı sabitken sunucu
+// zamanıyla cihaz saatini karıştırmayız. Bu kayıt hiçbir yetki vermez.
+const RECEIVED = 'ik.session.received';
+export function rememberReceipt(token: string | null) {
   const info = sessionInfo(token);
-  const start = info?.start ?? Date.now();
+  try {
+    if (!info) localStorage.removeItem(RECEIVED);
+    else localStorage.setItem(RECEIVED, JSON.stringify({ id: info.id, start: info.start, at: Date.now() }));
+  } catch { /* Özel sekmede yalnız bellek kullanılır. */ }
+}
+
+export function receivedAt(token: string | null) {
+  const info = sessionInfo(token);
+  const now = Date.now();
+  if (!info) return now;
+  try {
+    const stamp = JSON.parse(localStorage.getItem(RECEIVED) ?? 'null');
+    if (stamp?.id === info.id && stamp.start === info.start && Number.isSafeInteger(stamp.at) && stamp.at <= now) return stamp.at;
+  } catch { /* Daha önceki sürümde kayıt yoktur. */ }
+  return now;
+}
+
+export function sessionClock(token: string, interval?: number, start = receivedAt(token)) {
+  const info = sessionInfo(token);
+  const life = info ? info.end - info.start : undefined;
   const wait = interval && Number.isSafeInteger(interval) && interval > 0
     ? interval * 1000
-    : info ? Math.max(1000, Math.min(300_000, Math.floor((info.end - start) / 4000) * 1000)) : 300_000;
-  return { due: start + wait, end: info?.end };
+    : life ? Math.max(1000, Math.min(300_000, Math.floor(life / 4000) * 1000)) : 300_000;
+  return { due: start + wait, end: life ? start + life : undefined };
 }
 
 /** Arka plan sorguları, zamanlayıcılar ve sekmeye dönmek kullanım sayılmaz. */
@@ -48,7 +76,10 @@ export function listenForActivity(
   };
   const check = async () => {
     scheduled = undefined;
-    if (expired() || pending || document.visibilityState === 'hidden') return;
+    if (expired() || pending) return;
+    // Görünürken başlayan bir hareketin tek yenilemesini sekme gizlendi diye
+    // düşürme. Uyku sonrası artık güncel olmayan hareketi de oynatma.
+    if (document.visibilityState === 'hidden' && Date.now() - due > 60_000) return;
     if (Date.now() < due) {
       scheduled = setTimeout(check, Math.min(86_400_000, due - Date.now()));
       return;
@@ -62,8 +93,12 @@ export function listenForActivity(
       pending = false;
     }
   };
-  const activity = () => {
-    if (scheduled === undefined && !pending && Number.isFinite(due)) void check();
+  const activity = (event: Event) => {
+    if (expired()) {
+      event.stopImmediatePropagation();
+      return;
+    }
+    if (document.visibilityState !== 'hidden' && scheduled === undefined && !pending && Number.isFinite(due)) void check();
   };
   const events = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'input'];
   events.forEach(e => window.addEventListener(e, activity, { capture: true, passive: true }));
