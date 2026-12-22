@@ -178,7 +178,9 @@ describe('iyimser adisyon ve yardımcılar', () => {
   it('seçimli ekleme ayrı bekleyen kalem olur (porsiyonlu ad ve fiyat); not ve adet iyimser uygulanır', () => {
     const line: TicketLine = {
       id: 'l1', menuItemId: 'latte', kind: 'ITEM', name: 'Latte (Büyük)', code: null, categoryName: null, unitPrice: 10_500, quantity: 1, total: 10_500, taxRateBp: 1000, addedByName: 'Ayşe',
-      note: null, configKey: 'k', children: [], displayUnitPrice: 11_700, displayTotal: 11_700,
+      note: null, configKey: 'k', displayUnitPrice: 11_700, displayTotal: 11_700,
+      // Sunucu 105,00 + 12,00 farkını hep alt satırıyla gönderir.
+      children: [{ id: 'l1-1', menuItemId: null, kind: 'OPTION', name: 'Ek shot', quantity: 1, unitQuantity: 1, unitPrice: 1_200, total: 1_200, groupName: 'Ek', slotName: null, optionId: 'o-shot', priceDelta: 1_200, children: [] }],
     };
     const t = ticket({ lines: [line], total: 11_700 });
     const a = applyOptimistic(t, [{ opId: 'o1', cmd: { type: 'ADD_ITEM', menuItemId: 'latte', options: [{ optionId: 'o-buyuk' }] } }], items, groups)!;

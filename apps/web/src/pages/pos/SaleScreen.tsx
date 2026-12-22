@@ -457,8 +457,14 @@ export function SaleScreen({
   const drawerState = useSyncExternalStore(rt.onDrawer, () => rt.drawer.state);
   const drawerOk = drawerState === 'open' || drawerState === 'none';
   const cashBlock = !drawerOk ? (drawerState === 'closed' ? tr('Kasa başlatılmamış: çevrimdışıyken nakit alınamaz. Bağlantı gelince kasayı başlatın.', 'Register closed. Reconnect to open it.') : tr('Kasa durumu bilinmiyor (bu cihaz bağlantı varken kasayı görmedi): çevrimdışıyken nakit alınamaz.', 'Register status unknown. No offline cash payments.')) : null;
-  const cashQueued = queueActive && rt.policy.allowCash && drawerOk;
-  const payHint = !payAllowed
+  const priceIssue = view?.localPriceIssue;
+  const missingPrice = queueActive && view?.needsGuestCount
+    ? tr('Servis bedeli için kişi sayısını girin.', 'Enter the guest count for the service charge.')
+    : priceIssue === 'OLD_HUB'
+    ? tr('Ana kasa net tutarı bildirmiyor. Hesabı ana kasadan alın veya ana kasayı güncelleyin.', 'The main register did not send the final amount. Take payment there or update it.')
+    : priceIssue ? tr('Hesap tutarı doğrulanamadı. Bağlantı gelene kadar ödeme almayın.', 'The total could not be verified. Wait for the connection before taking payment.') : null;
+  const cashQueued = queueActive && rt.policy.allowCash && drawerOk && !missingPrice;
+  const payHint = missingPrice ?? (!payAllowed
     ? null
     : ticketConflict
       ? tr('Bu adisyonda çakışma var: önce çakışmayı çözün (üstteki bağlantı göstergesi).', 'Resolve the ticket conflict in the connection panel.')
@@ -472,7 +478,7 @@ export function SaleScreen({
           ? cashQueued
             ? tr('Kuyruktaki işlemler gönderiliyor: nakit ödeme kuyruğa yazılır; diğer yöntemler gönderim bitince.', 'Syncing. Only cash can be queued.')
             : tr('Kuyruktaki işlemler gönderiliyor; ödeme ardından alınır.', 'Pay after sync.')
-          : null;
+          : null);
   useEffect(() => {
     rt.autoCloseOnPaid = settings.autoCloseOnPaid !== false;
   }, [rt, settings.autoCloseOnPaid]);
@@ -892,7 +898,7 @@ export function SaleScreen({
     isDraft: (l) => (opsCtl.available ? opsCtl.isDraft(l) : false),
     run: ticket.run,
     runPay: ticket.runPay,
-    queue: { active: queueActive, allowCash: rt.policy.allowCash && drawerOk, cardLater: rt.policy.cardLater, cashBlock },
+    queue: { active: queueActive, allowCash: rt.policy.allowCash && drawerOk && !missingPrice, cardLater: rt.policy.cardLater && !missingPrice, cashBlock: missingPrice ?? cashBlock },
     onDrawerStatus: (open: boolean) => rt.noteDrawer(open ? 'open' : 'closed'),
     view: queueActive ? (view as Ticket | null) : null,
     adopt: ticket.adopt,
@@ -1167,13 +1173,14 @@ export function SaleScreen({
   // POS-4: F4 seçili kalemin işlemleri, F6 adisyon işlemleri.
   const prompted = useRef<string | null>(null);
   useEffect(() => {
-    const current = ticket.server;
+    const current = queueActive ? view : ticket.server;
     if (!current?.needsGuestCount) { prompted.current = null; return; }
     if (current.status !== 'OPEN' || current.serviceCharge?.type !== 'PER_GUEST' || prompted.current === current.id
-      || dialogOpen || ticket.busy || readOnly || !opsCtl.available) return;
+      || (queueActive && !current.lines.length) || dialogOpen || ticket.busy || readOnly || (!queueActive && !opsCtl.available)) return;
     prompted.current = current.id;
-    opsCtl.askGuestCount();
-  }, [ticket.server, ticket.busy, dialogOpen, readOnly, opsCtl]);
+    if (queueActive) { setGuestError(null); setGuestOpen(true); }
+    else opsCtl.askGuestCount();
+  }, [ticket.server, ticket.busy, queueActive, view, dialogOpen, readOnly, opsCtl]);
 
   const opsOn = opsCtl.available && !!ticket.server && ticket.server.status === 'OPEN';
   const lineActions = useCallback(
@@ -1578,7 +1585,7 @@ export function SaleScreen({
             {tableMode && ticket.server && <Button color="inherit" disabled={readOnly} aria-label={tr('Kişi sayısı', 'Guest count')}
               onClick={() => { setGuestError(null); setGuestOpen(true); }}
               sx={{ bgcolor: ds.surface, minHeight: 44, minWidth: 44, borderRadius: '14px' }}>
-              {ticket.server.guestCount || '+'} {tr('kişi', 'guests')}
+              {view?.guestCount || '+'} {tr('kişi', 'guests')}
             </Button>}
             {opsOn && (
                 <IconButton aria-label={ticket.server?.ticketNote ? tr('Adisyon notunu düzenle', 'Edit ticket note') : tr('Adisyon notu ekle', 'Add ticket note')} aria-haspopup="dialog"
@@ -1645,15 +1652,15 @@ export function SaleScreen({
               ) : lease.readOnly && (
                 <LockBanner reason={lease.readOnly} canTakeover={!!cfg?.can?.takeover && online} busy={lease.takingOver} onTakeover={() => void lease.takeover().catch(fail)} onRetry={() => void lease.retry()} />
               )}
-              {ticket.server?.needsGuestCount && ticket.server.status === 'OPEN' && (
+              {view?.needsGuestCount && view.status === 'OPEN' && (
                 // POS-4b: kişi başı servis ücreti kişi sayısı girilmediği için uygulanmadı.
                 <Alert
                   severity="warning"
                   role="status"
                   sx={{ mx: 1.5, mb: 1, alignItems: 'center' }}
                   action={
-                    opsCtl.available && !readOnly ? (
-                      <Button color="inherit" size="small" variant="outlined" onClick={opsCtl.askGuestCount} sx={{ minHeight: 44, whiteSpace: 'nowrap' }}>
+                    (queueActive || opsCtl.available) && !readOnly ? (
+                      <Button color="inherit" size="small" variant="outlined" onClick={queueActive ? () => { setGuestError(null); setGuestOpen(true); } : opsCtl.askGuestCount} sx={{ minHeight: 44, whiteSpace: 'nowrap' }}>
                         {tr('Kişi sayısını gir', 'Enter guest count')}
                       </Button>
                     ) : undefined
@@ -1828,10 +1835,10 @@ export function SaleScreen({
         open={guestOpen}
         title={tr('Kişi sayısı ve müşteri', 'Guests and customer')}
         askGuests
-        guestsRequired={settings.guestCountRequired}
+        guestsRequired={settings.guestCountRequired || !!(queueActive && view?.serviceCharge?.type === 'PER_GUEST')}
         askName
         hideSoftKeyboard={settings.hideSoftKeyboard}
-        initial={{ guestCount: ticket.server?.guestCount ?? null, customerName: ticket.server?.customerName ?? null }}
+        initial={{ guestCount: view?.guestCount ?? null, customerName: view?.customerName ?? null }}
         busy={guestBusy}
         error={guestError}
         submitLabel="Kaydet"

@@ -6,7 +6,7 @@
  * yanlış tipte alan `HUB_BAD_REQUEST` ile reddedilir. Yerel ağdan gelen gövde
  * imzalı olsa da (imza C# tarafında denetlenir) içerik burada ayrıca denetlenir.
  */
-import type { TicketCommand } from '../../../../lib/pos';
+import type { LineDiscount, Ticket, TicketCommand } from '../../../../lib/pos';
 import type { LineBase, NewOutboxEntry, OpenSpec } from '../outbox';
 import { QUEUEABLE_COMMANDS } from '../rebase';
 
@@ -187,7 +187,17 @@ export interface CommandRequest extends HubEnvelope {
   entry: HubEntry;
 }
 
+export type HubDiscount = Pick<LineDiscount, 'type' | 'value' | 'amount' | 'maxAmount' | 'name'>;
+
 export interface HubLine {
+  /** Birleşen eklemelerin kaynağı. Gönderen cihaz kendi adedini ikinci kez eklemez. */
+  mergedAdds?: { opId: string; quantity: number }[];
+  taxParts?: { unit: number; rate: number }[];
+  /** Kalem indirimi, kampanya ve ikram sonrası, adisyon indirimi öncesi. */
+  net?: number;
+  discount?: HubDiscount | null;
+  treat?: true;
+  promo?: number;
   id: string;
   name: string;
   quantity: number;
@@ -212,6 +222,20 @@ export interface HubLease {
 }
 
 export interface HubTicket {
+  orderType?: string;
+  manualPromotion?: true;
+  /** Yoksa ana kasanın net tutarı doğrulanamamıştır. */
+  net?: number;
+  remaining?: number;
+  priceIncomplete?: true;
+  subtotal?: number;
+  discountTotal?: number;
+  treatTotal?: number;
+  discount?: HubDiscount | null;
+  promoTotal?: number;
+  serviceCharge?: Ticket['serviceCharge'];
+  guestCount?: number | null;
+  taxTotal?: number;
   id: string;
   tableId: string | null;
   label: string;

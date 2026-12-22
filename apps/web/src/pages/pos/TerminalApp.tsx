@@ -97,8 +97,7 @@ export function TerminalApp({
   const setCanTest = off.setCanTest;
   useEffect(() => {
     rt.setStaff({ membershipId: session.staff.membershipId, name: session.staff.name });
-    // Deneme kipi yöneticiye (onay yetkisi olan) açık; işlem ayarı hiç alınamadıysa herkese.
-    void rt.snapshots.load('ops').then((o) => setCanTest(o ? !!o.can.approve : true));
+    return () => setCanTest(false);
   }, [rt, session.staff.membershipId, session.staff.name, setCanTest]);
 
   // D1-14 (kuyruk kısmı): kuyruktaki işlem gönderilirken hareketsizlik kilidi bekler. Kesikte kuyruk
@@ -152,7 +151,7 @@ export function TerminalApp({
   const [opening, setOpening] = useState<{ table: FloorTable; area: FloorArea } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(() => route === HISTORY_SCREEN);
   const opsFatal = useCallback((err: unknown) => onFatal(err), [onFatal]);
-  const opsState = useTerminalOps(api, live, opsFatal, historyOpen || (tableSales && view.kind === 'floor'));
+  const opsState = useTerminalOps(api, live, opsFatal, membershipId, historyOpen || (tableSales && view.kind === 'floor'));
   const charge = opsState.ops?.policy;
   const perGuest = !!charge?.serviceChargeAuto && charge.serviceChargeType === 'PER_GUEST'
     && charge.serviceChargeValue > 0 && charge.serviceChargeOrderTypes.includes('DINE_IN');

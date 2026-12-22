@@ -152,6 +152,8 @@ export function usePayments(d: PaymentDeps) {
     if (!d.payAllowed) return 'Bu terminal ödeme almaz.';
     if (!t) return 'Adisyon yükleniyor.';
     if (t.status !== 'OPEN') return 'Adisyon açık değil.';
+    if (queued && t.needsGuestCount) return 'Servis bedeli için kişi sayısını girin.';
+    if (t.localPriceIssue) return d.queue?.cashBlock ?? 'Net tutar doğrulanamadı. Ödeme almayın.';
     if (d.readOnly) return 'Adisyon salt okunur; önce devralın.';
     if (!t.lines.length) return 'Adisyon boş.';
     if (s.payRequiresSaved) {
@@ -160,7 +162,7 @@ export function usePayments(d: PaymentDeps) {
     }
     return null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, d.payAllowed, d.readOnly, s.payRequiresSaved, d.isDraft]);
+  }, [t, queued, d.payAllowed, d.readOnly, s.payRequiresSaved, d.isDraft, d.queue?.cashBlock]);
 
   /** POS-10b: kuyruk kipinde bu yöntemle (null: ödeme ekranı) ödeme alınabilir mi. */
   const offlineOk = (m: Method | null): boolean => {

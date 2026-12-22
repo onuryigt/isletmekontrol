@@ -141,6 +141,8 @@ interface DeviceOpts {
   role: 'hub' | 'client' | null;
   cloud: ReturnType<typeof fakeCloud>;
   clock: { t: number };
+  /** Verilirse bekleme süresi de bu saatle ölçülür; yavaş makinede deneme sayısı değişmez. */
+  engineClock?: { t: number };
   shell?: boolean;
   transport?: RelayTransport;
   assignment?: HubAssignment;
@@ -179,6 +181,7 @@ function device(o: DeviceOpts): Device {
     newId: uuid,
     assignTempNumber: async () => ++temp,
     backoffBaseMs: 1,
+    ...(o.engineClock ? { now: () => o.engineClock!.t } : {}),
     holdEntry: (e) => holder.link?.holds(e) ?? false,
     isHub: () => holder.link?.role === 'hub',
   });
@@ -803,7 +806,7 @@ describe('aktarılan kaydın çakışması asıl cihazda çözülür', () => {
   it('§24: aktarılmış ödemenin kalıcı reddi kaydı takılı bırakmaz (yöneticide, kuyruktan çıkar); yarış sınırlı denenir', async () => {
     const clock = { t: Date.now() };
     const cloud = fakeCloud();
-    const hub = device({ role: 'hub', cloud, clock });
+    const hub = device({ role: 'hub', cloud, clock, engineClock: clock });
     await hub.outbox.ready;
     const payCmd = { type: 'PAY', paymentMethodId: 'nakit', amount: 100, mode: 'AMOUNT', tendered: 100, expectedRemaining: 100, offline: true } as never;
     const P1 = '77777777-7777-4777-8777-777777777771';
@@ -1384,6 +1387,63 @@ describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () =
     expect((await take(k2, payEntry('s2', 20000, 30000))).kind).toBe('accepted');
     expect((await k2.client.link.payCheck(payEntry('s2', 15000, 10000))).kind).toBe('rejected');
     expect((await take(k2, payEntry('s2', 10000, 10000))).kind).toBe('accepted');
+  });
+
+  /** %10 indirimli: 300,00 yerine 270,00. */
+  const discounted = (id: string) => ({ ...cloudTicket(id), total: 27000, remaining: 27000, discountTotal: 3000, discount: { type: 'PERCENT', value: 1000, maxAmount: null, amount: 3000, name: 'Öğrenci', reason: null, byName: null } }) as unknown as Ticket;
+
+  it('indirimli adisyonda ayırma ve ödeme net tutarla geçer; istemci komuta eski ana kasanın bilmediği alan eklemez', async () => {
+    const k = await kitchenPair();
+    k.hub.engine.noteTicket(discounted('s6'));
+    k.client.engine.noteTicket(discounted('s6'));
+    await k.client.link.slow();
+    expect(await k.client.link.payCheck(payEntry('s6', 30000, 30000))).toMatchObject({ kind: 'rejected', response: { code: 'PAY_STALE', ticket: { net: 27000, remaining: 27000 } } });
+    expect(await take(k, payEntry('s6', 27000, 27000))).toMatchObject({ kind: 'accepted', response: { ticket: { net: 27000 } } });
+    // Yayındaki (3b00f26a) ana kasanın kabul ettiği alanlar; fazlası 400 ile reddedilir.
+    const known3b00 = {
+      entry: ['opId', 'ticketId', 'kind', 'open', 'cmd', 'base', 'membershipId', 'staffName', 'createdAt', 'origin'],
+      cmd: ['type', 'paymentMethodId', 'amount', 'mode', 'tendered', 'tip', 'expectedRemaining', 'localPrinted', 'reserve'],
+      origin: ['terminalId', 'deviceTime', 'sig', 'epoch', 'terminalName'],
+    };
+    const pays = k.sent.filter((r) => r.entry.cmd?.type === 'PAY');
+    expect(pays).toHaveLength(3);
+    for (const r of pays) {
+      expect(known3b00.entry).toEqual(expect.arrayContaining(Object.keys(r.entry)));
+      expect(known3b00.cmd).toEqual(expect.arrayContaining(Object.keys(r.entry.cmd!)));
+      expect(known3b00.origin).toEqual(expect.arrayContaining(Object.keys(r.entry.origin)));
+    }
+  });
+
+  it('eski ana kasa: adisyonu yalnız yayından bilen kasada tutar kesin değildir; kendi sunucu kopyası olan kasa ondan öder', async () => {
+    const clock = { t: Date.parse('2026-12-20T10:00:00Z') };
+    const cloud = fakeCloud();
+    // 3b00f26a ana kasası: net yok, kalan = indirimsiz satır toplamı − ödenen.
+    const old: HubTicket = { id: 's7', tableId: null, label: '#7', number: 7, version: 3, total: 30000, paid: 0, lockedBy: null, lines: [{ id: 'L1', name: 'Kebap', quantity: 1, note: null, total: 30000, menuItemId: 'kebap', unitPrice: 30000, taxRateBp: 1000 }] };
+    const oldHub: RelayTransport = {
+      async send(r) {
+        const c = r.entry.cmd as { amount: number; expectedRemaining: number };
+        const ok = c.expectedRemaining === 30000 && c.amount <= 30000;
+        return { kind: 'response', latencyMs: 5, body: { v: 1, app: 'eski', opId: r.entry.opId, boot: 'eski', stateVersion: 1, ticket: old, ...(ok ? { result: 'accepted' } : { result: 'rejected', code: 'PAY_STALE', message: 'Hesap değişmiş: kalan 30000.' }) } };
+      },
+    };
+    const client = device({ role: 'client', cloud, clock, transport: oldHub });
+    await client.outbox.ready;
+    await client.link.refresh();
+    client.store.setItem(HUB_KEYS.relayLink, JSON.stringify({ at: clock.t, ok: true, hubTerminalId: 'hub-1' }));
+    client.store.setItem(HUB_KEYS.relayState, JSON.stringify({ v: 1, app: 'eski', boot: 'eski', version: 1, full: true, hub: { terminalId: 'hub-1', cloud: 'offline', pending: 0, conflicts: 0 }, tickets: [old], removed: [] }));
+    await client.link.slow();
+    expect(client.link.route).toBe('hub');
+    expect(client.link.hubTicket('s7')).toMatchObject({ total: 30000, localPriceIssue: 'OLD_HUB' });
+    // İndirimsiz olduğunu kendi kopyasından bilen kasa satışı durdurmaz.
+    client.engine.noteTicket(cloudTicket('s7'));
+    expect(client.link.hubTicket('s7')).toBeNull();
+    expect((await client.link.payCheck(payEntry('s7', 30000, 30000))).kind).toBe('accepted');
+    // Kopyasında indirim olan kasa net tutarı ister; eski ana kasa onaylayamaz, para alınmaz.
+    client.engine.noteTicket({ ...discounted('s7'), version: 4 });
+    const r = await client.link.payCheck(payEntry('s7', 27000, 27000));
+    expect(r).toMatchObject({ kind: 'rejected', response: { code: 'PAY_STALE' } });
+    // Yanıttaki brüt tutar ekrana kesin tutar olarak geçmez.
+    expect(r.kind === 'rejected' && fromHubTicket(r.response.ticket!).localPriceIssue).toBe('OLD_HUB');
   });
 
   it('ana kasa yanıt vermezse kasiyer bekletilmez: kısa süre sonra "ulaşılamadı", ödeme cihaz kuyruğunda kalır', async () => {
