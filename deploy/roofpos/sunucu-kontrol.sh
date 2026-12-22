@@ -34,16 +34,25 @@ fi
 
 title "Uygulamanın yerel yanıtı"
 for port in 8100 8110; do
-  printf '%s: ' "$port"
-  curl -sS --max-time 8 "http://127.0.0.1:$port/api/health/ready" 2>/dev/null | head -c 200 | tr -d '\n'
-  echo
+  # Yanıt olduğu gibi yazılmaz; yalnız tanınan iki alan aranır.
+  body=$(curl -sS --max-time 8 "http://127.0.0.1:$port/api/health/ready" 2>/dev/null | head -c 2000 | tr -d '\n')
+  for field in status database; do
+    [[ $body =~ \"$field\"[[:space:]]*:[[:space:]]*\"(ok|error|down)\" ]] && value=${BASH_REMATCH[1]} || value='okunamadı'
+    printf '%s %s: %s\n' "$port" "$field" "$value"
+  done
 done
 
-title "Kod klasörleri"
-for dir in /opt/*/ /opt/*/*/; do
-  [[ -d $dir/.git ]] || continue
-  echo "$dir $(git -c safe.directory='*' -C "$dir" rev-parse --short=12 HEAD 2>/dev/null) $(git -c safe.directory='*' -C "$dir" status --porcelain 2>/dev/null | wc -l) değişik dosya"
-done
+title "Kod klasörü"
+repo=${KOD_KLASORU:-/opt/isletmekontrol}
+if have git && [[ -d $repo/.git ]]; then
+  readonly_git() { GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 git -c "safe.directory=$repo" -c core.fsmonitor=false -C "$repo" "$@" 2>/dev/null; }
+  echo "$repo $(readonly_git rev-parse --short=12 HEAD), $(readonly_git status --porcelain | wc -l) değişik dosya"
+  echo "GitHub'daki onay dalları:"
+  readonly_git ls-remote origin refs/heads/test/pos refs/heads/release/pos-ci refs/heads/release/kasa-approved |
+    grep -E '^[0-9a-f]{40}[[:space:]]refs/heads/[a-z/-]+$' | sed 's/^/    /' || echo "    okunamadı"
+else
+  echo "$repo yok"
+fi
 
 title "Zamanlayıcılar"
 if have systemctl; then systemctl list-timers --all --no-pager --no-legend 2>/dev/null | grep -oE '[^ ]+\.timer' | sort -u; fi
@@ -57,19 +66,18 @@ if have systemctl; then
   done
 fi
 if [[ -d $state && -r $state ]]; then
-  for name in installed current previous failed pending paused; do
-    [[ -f $state/$name ]] && echo "$name: $(head -c 80 "$state/$name" | tr -d '\n')" || echo "$name: yok"
+  for name in installed current failed; do
+    value=$(head -c 40 "$state/$name" 2>/dev/null)
+    [[ $value =~ ^[0-9a-f]{7,40}$ ]] && echo "$name: $value" || { [[ -e $state/$name ]] && echo "$name: var, sürüm okunamadı" || echo "$name: yok"; }
   done
+  for name in previous pending paused; do [[ -e $state/$name ]] && echo "$name: var" || echo "$name: yok"; done
   if [[ -f $state/release.py ]]; then echo "release.py özeti: $(sha256sum "$state/release.py" | cut -c1-64)"; else echo "release.py yok"; fi
-  echo "son kayıtlar:"; tail -n 12 "$state/history.log" 2>/dev/null | cut -c1-200 | sed 's/^/    /'
+  # Hata metni yazılmaz; yalnız zaman, tanınan durum ve sürüm.
+  echo "son kayıtlar:"
+  tail -n 12 "$state/history.log" 2>/dev/null |
+    sed -nE 's/^([0-9T:.+-]{10,35}) (KASA_YAYINDA|KASA_ERROR|BACKUP_START|BACKUP_OK|MIGRATE_START|MIGRATE_OK|APP_ROLLBACK_START|APP_ROLLBACK_OK)( ([0-9a-f]{12})( .*)?| .*)?$/    \1 \2 \4/p'
 else
   echo "$state yok ya da okunamadı"
 fi
-if have git && [[ -d /opt/isletmekontrol/.git ]]; then
-  echo "GitHub'daki onay dalları:"
-  GIT_TERMINAL_PROMPT=0 timeout 20 git -c safe.directory='*' -C /opt/isletmekontrol ls-remote origin \
-    refs/heads/test/pos refs/heads/release/pos-ci refs/heads/release/kasa-approved 2>/dev/null | sed 's/^/    /' || true
-fi
-
 title "DNS"
 for name in "${NAMES[@]}"; do echo "$name $(getent ahostsv4 "$name" | awk '{ print $1 }' | sort -u | tr '\n' ' ')"; done
