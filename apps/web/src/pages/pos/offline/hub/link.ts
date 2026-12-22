@@ -16,7 +16,7 @@
  */
 import type { Ticket, TicketCommand } from '../../../../lib/pos';
 import { paymentPrintState, uncertainPrint, kitchenPlan, loadKit, receiptJobs, type LocalLine, type LocalTicket, markSent, printedMarks, unsentLines } from '../localPrint';
-import { resolvePaymentPrint, type HubPrintIntent, isTmpLine, type NewOutboxEntry, type Outbox, type OutboxEntry, type OutboxRelay, tmpOwner } from '../outbox';
+import { resolvePaymentPrint, ticketCommand, type HubPrintIntent, isTmpLine, type NewOutboxEntry, type Outbox, type OutboxEntry, type OutboxRelay, tmpOwner } from '../outbox';
 import { printOnTill, tillAlive, type TillJob, type TillResult } from '../tillPrint';
 import type { OpError } from '../rebase';
 import { HUB_HANDOVER_CODES, HUB_READ_NEEDS_STAFF } from '../sync';
@@ -820,7 +820,17 @@ export class HubLink {
     const remaining = Math.max(0, view.ticket.total - (view.ticket.paid ?? 0));
     const closes = amount >= remaining;
     const t = base as Ticket & { tempNumber?: number; ticketNote?: string | null };
+    const prior = before.flatMap(entry => {
+      const p = ticketCommand(entry);
+      if (p?.type !== 'PAY' || !p.amount) return [];
+      const method = kit.methods.find(x => x.id === p.paymentMethodId);
+      return [{ name: method?.name ?? 'Ödeme', amount: p.amount, tendered: p.tendered,
+        change: Math.max(0, (p.tendered ?? 0) - p.amount - (p.tip ?? 0)) }];
+    });
     const ticket: LocalTicket = {
+      paidTotal: view.ticket.paid,
+      localReceiptDeferred: !!view.ticket.paid && view.ticket.paidConfirmed !== true,
+      payments: [...(t.payments ?? []), ...prior],
       id: t.id, number: t.number ?? 0, tempNumber: t.tempNumber ?? null, orderType: t.orderType ?? (t.tableId ? 'DINE_IN' : 'QUICK'),
       tableId: t.tableId ?? null, tableName: t.tableName ?? null, areaName: t.areaName ?? null, guestCount: t.guestCount ?? null,
       waiterName: t.waiterName ?? null, customerName: t.customerName ?? null, ticketNote: t.ticketNote ?? null,

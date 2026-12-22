@@ -46,6 +46,9 @@ export function checkedView(
     return { ...applyQueuedPayments(local, pays), localPriceIssue: 'INCOMPLETE' };
   }
   const total = changed ? local.total : h.net!;
-  const adjusted = { ...local, total, paidTotal: paid, remaining: Math.max(0, total - paid - pending) };
+  const adjusted = {
+    ...local, total, paidTotal: paid, remaining: Math.max(0, total - paid - pending),
+    localReceiptDeferred: paid > 0 && h.paidConfirmed !== true,
+  };
   return pays.length ? applyQueuedPayments(adjusted, pays) : adjusted;
 }
