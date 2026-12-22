@@ -69,10 +69,14 @@ export function ReportPrint({ api, query, dirty, denied, active, products, couri
     return () => { live = false; window.clearTimeout(timer); };
   }, [api, requestId, done]);
 
-  const includeProducts = sections.includes('PRODUCTS');
-  const invalid = includeProducts && (selection.categories.length > 50 || selection.categories.some(name => name.length > 200));
+  // Pencere kapanınca rapordaki seçimler değişebilir. Belirsiz bir baskıyı
+  // yeniden denerken gösterilen ve doğrulanan seçimler, ilk isteğe aittir.
+  const shown = retry ?? selection;
+  const shownSections = retry?.sections ?? sections;
+  const includeProducts = shownSections.includes('PRODUCTS');
+  const invalid = includeProducts && (shown.categories.length > 50 || shown.categories.some(name => name.length > 200));
   const send = async () => {
-    if (sending.current || !sections.length || invalid) return;
+    if (sending.current || !shownSections.length || invalid) return;
     sending.current = true;
     setBusy(true);
     setError('');
@@ -131,25 +135,25 @@ export function ReportPrint({ api, query, dirty, denied, active, products, couri
           <Box component="fieldset" disabled={busy || !!retry} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
             <Stack>
               {choices.map(([key, name]) => (key !== 'COURIERS' || couriers) &&
-                <FormControlLabel key={key} label={name} control={<Checkbox checked={sections.includes(key)}
+                <FormControlLabel key={key} label={name} control={<Checkbox checked={shownSections.includes(key)}
                   onChange={e => setSections(e.target.checked ? [...sections, key] : sections.filter(k => k !== key))}/>}/>)}
             </Stack>
             {includeProducts && <Stack spacing={1} sx={{ mt: 1 }}>
-              <CategoryPicker data={products} selected={selection.categories} t={t}
+              <CategoryPicker data={products} selected={shown.categories} t={t}
                 onChange={categories => change({ ...selection, categories })}/>
               {invalid && <Alert severity="warning">{t('En fazla 50 kategori seçin. Kategori adı en fazla 200 karakter olabilir.', 'Select up to 50 categories with names of up to 200 characters.')}</Alert>}
               <FormControlLabel label={t('Seçenekleri yazdır', 'Print options')} control={
-                <Checkbox checked={selection.options} onChange={e => change({ ...selection, options: e.target.checked })}/>}/>
+                <Checkbox checked={shown.options} onChange={e => change({ ...selection, options: e.target.checked })}/>}/>
               {search.trim() && <Typography variant="body2">{t('Ürün araması fişi daraltmaz. Fiş için kategori seçin.', 'Search does not filter the receipt. Choose categories for printing.')}</Typography>}
             </Stack>}
           </Box>
-          {['ru', 'pl', 'ro', 'sr'].includes(language) && (includeProducts || sections.includes('COURIERS')) &&
+          {['ru', 'pl', 'ro', 'sr'].includes(retry?.language ?? language) && (includeProducts || shownSections.includes('COURIERS')) &&
             <Typography variant="body2">{t('Fiş başlıkları İngilizce basılır.', 'Receipt headings print in English.')}</Typography>}
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button disabled={busy} onClick={() => { setRetry(undefined); close(); }}>{t('Vazgeç', 'Cancel')}</Button>
-        <Button variant="contained" disabled={busy || !sections.length || invalid} onClick={send}>
+        <Button variant="contained" disabled={busy || !shownSections.length || invalid} onClick={send}>
           {retry ? t('Yeniden dene', 'Retry') : t('Yazdır', 'Print')}
         </Button>
       </DialogActions>
