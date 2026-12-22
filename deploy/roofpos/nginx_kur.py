@@ -493,13 +493,19 @@ class Kurulum:
         self.y = None
 
     # Okuma
+    def dene(self, *args):
+        """nginx -t ya da -T. Ayar hatası göstermeden kapanırsa (bellek, zaman aşımı) yeniden dener."""
+        return next((r for r in (self.o.calistir('nginx', *args) for _ in range(2))
+                     if not r.returncode or '[emerg]' in r.stderr), None) or self.o.calistir('nginx', *args)
+
     def nginx_oku(self):
-        r = self.o.calistir('nginx', '-t')
+        r = self.dene('-t')
         if r.returncode:
             neden = next((s for s in r.stderr.splitlines() if '[emerg]' in s), 'neden yazılmadı')
             raise Dur('nginx -t şu an geçmiyor, hiçbir şey değiştirilmedi: ' + neden[:300])
-        r = self.o.calistir('nginx', '-T')
-        gerek(r.returncode == 0, 'nginx -T çalışmadı')
+        r = self.dene('-T')
+        gerek(r.returncode == 0, 'nginx -T çalışmadı: ' + next(
+            (x for x in r.stderr.splitlines() if '[emerg]' in x or 'zamanında' in x), f'çıkış {r.returncode}')[:300])
         return Yapi(r.stdout, self.o.nginx)
 
     def durum_oku(self):
@@ -542,11 +548,16 @@ class Kurulum:
         return max(isciler.values()), isciler
 
     def yuklenmemis(self, y):
-        """Diskte olup nginx'in henüz okumadığı değişiklikler. Bizim reload onları da açardı."""
+        """Diskte olup nginx'in henüz okumadığı değişiklikler. Bizim reload onları da açardı.
+        Kendi dosyalarımız sayılmaz; onları yabanci() denetler."""
+        d = self.durum_oku()
+        kendi = {str(self.o.nginx / 'roofpos' / a) for a in ORTAK} | set(d['dosyalar']) | set(d.get('bekleyen', {}))
         an, _ = self.son_yukleme(y)
-        yollar = set(y.dosyalar) | {str(Path(k).parent) for _, k in y.include if '*' in k}
+        yollar = set(y.dosyalar) - kendi
+        # Yarıda kalan kendi yazmamız klasörün tarihini de değiştirmiştir.
+        yollar |= set() if d.get('yarida') else {str(Path(k).parent) for _, k in y.include if '*' in k}
         gec = []
-        for s in y.sunucular:
+        for s in (x for x in y.sunucular if x.dosya not in kendi):
             yollar |= {str(self.o.nginx / v[0]) for _, v in s.topla({'ssl_certificate'}) if '$' not in v[0]}
         for yol in sorted(yollar):
             for s in (os.lstat, os.stat):
@@ -679,7 +690,7 @@ class Kurulum:
                     b = p.read_bytes()
                     if str(self.o.nginx).encode() + b'/' in b:
                         p.write_bytes(b.replace(str(self.o.nginx).encode() + b'/', str(sahne).encode() + b'/'))
-            r = self.o.calistir('nginx', '-T', '-c', sahne / 'nginx.conf')
+            r = self.dene('-T', '-c', sahne / 'nginx.conf')
             if r.returncode:
                 neden = next((s for s in r.stderr.splitlines() if '[emerg]' in s), '')
                 raise Dur('Deneme kopyasında nginx -t geçmedi, asıl dosyalara dokunulmadı: '
@@ -717,6 +728,10 @@ class Kurulum:
             return False
         sahne = self.sahnede_dene(yeni, silinen)
         y = y or sahne
+        gec = self.yuklenmemis(y)
+        gerek(not gec, 'nginx bu değişiklikleri henüz okumamış, bizim reload onları da açardı; asıl dosyalara '
+              'dokunulmadı: ' + ', '.join(gec[:8]) + '. Sahibi incelesin: ya geri çeksin ya da "nginx -t && '
+              'systemctl reload nginx" ile kendisi yüklesin, sonra bu komutu yeniden çalıştırın')
         varsayilan = y.varsayilanlar((o.http, o.https))
         kendi = set(d['dosyalar']) | set(ozetler)
         taban = taban_al(o, y)
@@ -840,6 +855,7 @@ class Kurulum:
                 if Path(p).is_file() and ozet(Path(p).read_bytes()) in (h, d['dosyalar'].get(p)):
                     d['dosyalar'][p] = ozet(Path(p).read_bytes())
             d.pop('bekleyen')
+            d['yarida'] = True
             gerek(ne != 'ana', 'Yarıda kalmış kurulum var; --geri-al ile hepsini kaldırın')
         self.yedekle()
         self.durum_yaz(d)
@@ -885,7 +901,7 @@ def yaz_nginx(k):
               + ('default_server yazılı' if acik else 'yalnız sırada ilk olduğu için'))
     alti = k.alti(y)
     print('IPv6 dinleme: ' + ', '.join(f'{p} {"var" if p in alti else "yok"}' for p in (80, 443)))
-    iki = any('http2' in d['ek'] for s in y.sunucular for d in s.dinle if d['kapi'] == o.https) or any(
+    iki = any(a == 'http2' and v == ['on'] for a, v, _, _ in y.http) or any('http2' in d['ek'] for s in y.sunucular for d in s.dinle if d['kapi'] == o.https) or any(
         s.topla({'http2'}) and any(v == ['on'] for _, v in s.topla({'http2'})) for s in y.sunucular)
     print('HTTP/2: ' + ('var' if iki else 'yok. Tarayıcı bir adrese en çok 6 bağlantı açar; canlı akış açık kalan her sekme birini tutar'))
     print('http düzeyinde bizi de etkileyen ayar adları: ' + (', '.join(sorted({a for a, _, ic, _ in y.http if a in GECEN and ic is None})) or 'yok'))

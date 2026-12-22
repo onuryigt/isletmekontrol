@@ -72,6 +72,7 @@ case " $* " in *" -t "*|*" -T "*)
         t) rm "$K/ariza"; echo 'nginx: [emerg] sinama arizasi' >&2; exit 1;;
         oldur) rm "$K/ariza"; kill -9 $PPID; exit 1;;
         kes) rm "$K/ariza"; kill -TERM $PPID; sleep 1;;
+        sus) rm "$K/ariza"; exit 1;;
       esac
     fi
   fi;;
@@ -112,6 +113,7 @@ if not ok: sys.exit(1)
 sertifika(K / 'etc/letsencrypt/live' / ad, ad)
 (K / 'etc/letsencrypt/renewal' / (ad + '.conf')).write_text('authenticator = webroot\\n')
 subprocess.run([v('--post-hook')], check=True)
+if (K / 'araya-giren').exists(): (K / 'araya-giren').rename(K / 'etc/nginx/sites-enabled/araya-giren')
 '''
 
 
@@ -368,6 +370,14 @@ class Deneme(unittest.TestCase):
         kod, cikti = self.s.calistir('--kur', 'alt')
         self.assertEqual(kod, 1)
         self.assertIn('yarıda kalmış', cikti)
+        # Araya başkasının bekleyen dosyası girdiyse geri alma durur, o çekilince sürer.
+        araya = self.k / 'etc/nginx/sites-enabled/x-araya'
+        araya.write_text(f'server {{ listen {self.s.http}; server_name araya.example; }}')
+        for _ in range(2):
+            kod, cikti = self.s.calistir('--geri-al')
+            self.assertEqual(kod, 1, cikti)
+            self.assertIn('x-araya', cikti)
+        araya.unlink()
         self.assertEqual(self.s.calistir('--geri-al')[0], 0)
         self.ayni()
 
@@ -415,7 +425,8 @@ class Deneme(unittest.TestCase):
         (k / 'birim/nginx').write_text('inactive\n')
         self.reddeder('etkin görünmüyor')
         (k / 'birim/nginx').write_text('active\n')
-        self.assertEqual(self.s.calistir('--kur', 'alt')[0], 0)
+        kod, cikti = self.s.calistir('--kur', 'alt')
+        self.assertEqual(kod, 0, cikti)
         # Kurulu dosya elle değiştirilmişse üzerine yazılmaz ama geri alma onu yedekleyip kaldırır.
         p = e / 'zz-roofpos-alt.conf'
         p.write_text(p.read_text() + '# elle\n')
@@ -474,6 +485,42 @@ class Deneme(unittest.TestCase):
         self.assertEqual(kod, 0, cikti)
         (self.k / 'ariza-saglik').unlink()
         self.ayni()
+
+    def test_baskasinin_bekleyen_degisikligi_yuklenmez(self):
+        # Reload bütün dosyaları okur: başkasının diskte bekleyen değişikliği bizim yüzümüzden açılmamalı.
+        k, e = self.k, self.k / 'etc/nginx/sites-enabled'
+        # Adı önde: yüklenseydi adı tanınmayan isteklere yanıt veren siteyi de değiştirirdi.
+        yeni = f'server {{ listen {self.s.http}; server_name araya.example; return 200 "araya"; }}'
+        acik = lambda: self.yanit('araya.example', tls=False)[2] == b'araya'
+        with self.subTest('sertifika alınırken'):
+            self.kurulu()
+            (k / 'araya-giren').write_text(yeni)
+            kod, cikti = self.s.calistir('--kur', 'alt')
+            self.assertEqual(kod, 1, cikti)
+            self.assertIn('henüz okumamış', cikti)
+            self.assertEqual(self.s.reload(), 1)  # yalnız 80 aşaması
+            self.assertFalse(acik())
+        with self.subTest('geri alırken'):
+            iz = self.s.iz()
+            kod, cikti = self.s.calistir('--geri-al')
+            self.assertEqual(kod, 1, cikti)
+            self.assertIn('henüz okumamış', cikti)
+            self.assertEqual((self.s.reload(), self.s.iz()), (1, iz))
+            self.assertFalse(acik())
+        # Sahibi geri çekip kendisi yükleyince geri alma çalışır.
+        (e / 'araya-giren').unlink()
+        self.yukle()
+        self.assertEqual(self.s.calistir('--geri-al')[0], 0)
+        self.ayni()
+
+    def test_gecici_nginx_aksakligi(self):
+        # Ayar hatası olmayan tek seferlik aksaklık (nginx -t neden yazmadan kapandı) kurulumu da geri almayı da bozmaz.
+        for n in (1, 2, 6, 7):
+            (self.k / 'ariza').write_text(f'sus {n}\n')
+            kod, cikti = self.s.calistir('--kur', 'alt')
+            self.assertEqual(kod, 2, cikti)
+            self.assertEqual(self.s.calistir('--geri-al')[0], 0)
+            self.ayni()
 
     def test_kontrol_sir_yazmaz(self):
         k, sir = self.k, 'COKGIZLI123'

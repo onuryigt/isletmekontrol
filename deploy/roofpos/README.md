@@ -43,7 +43,7 @@ cd /root/roofpos-kur/deploy/roofpos
 
 Yenilemeyi sunucudaki mevcut certbot zamanlayıcısı yapar. Yeni sertifika gelirse nginx'e ayarını bir kez yeniden okutur. Denemek için: `certbot renew --dry-run --cert-name app.roofpos.com`.
 
-**Geri alma:** `sudo python3 -IB nginx_kur.py --geri-al` hepsini, `--geri-al ana` yalnız ana adresi ve www'yu kaldırır. Yarıda kesilmiş bir kurulumu da bu komut toplar. Yedekler `/var/backups/roofpos-nginx` içindedir. Kurulu bir adın sertifikasını `certbot delete` ile silmeyin; önce geri alın, yoksa nginx bir sonraki açılışta başlamaz.
+**Geri alma:** `sudo python3 -IB nginx_kur.py --geri-al` hepsini, `--geri-al ana` yalnız ana adresi ve www'yu kaldırır. Yarıda kesilmiş bir kurulumu da bu komut toplar. Başka bir sitenin diskte bekleyen, nginx'in henüz okumadığı değişikliği varsa kurulum da geri alma da durur; çünkü reload onu da açardı. Yedekler `/var/backups/roofpos-nginx` içindedir. Kurulu bir adın sertifikasını `certbot delete` ile silmeyin; önce geri alın, yoksa nginx bir sonraki açılışta başlamaz.
 
 HTTP/2 bilerek açılmadı: aynı kapıyı kullanan bütün siteler için birden açılır. Kontrol çıktısı "HTTP/2: yok" derse tarayıcı bir adrese en çok altı bağlantı açar ve canlı akış kullanan her sekme birini tutar. Açmak ayrı bir karardır.
 
@@ -61,7 +61,7 @@ sudo bash deploy/roofpos/sunucu-kontrol.sh
 2. DNS bölgesini yedekleyin. Aşağıdaki 11 adı üretim HTTPS sunucusuna bağlayın. Mevcut MX, TXT, kök, www ve özel kayıtları koruyun. Kök ve www aşağıdaki ayrı adımda taşınır. Çakışan adresleri elle inceleyin. Her iki kurumsal alan adının posta alımını doğrulayın.
 3. Dış kapıyı yukarıdaki "nginx kurulumu" bölümüyle hazırlayın. Asıl Host başlığının API’ye kadar korunduğunu ve TLS sertifikalarını doğrulayın. İstemciden gelen yönlendirme başlıkları ile portal seçilmez.
 
-   Uygulamanın kendi Caddy'si (8110) de yeni adları tanımalı. `deploy/Caddyfile` kullanılıyorsa `deploy/.env` dosyasına ekleyin; sunucuda ayrı bir Caddyfile varsa aynı iki ayarı ona uygulayın:
+   Uygulamanın kendi Caddy'si (8110) de yeni adları tanımalı. Bizim sunucuda bunu elle yapmayın: `ops/kasa-release-2` dalındaki `deploy/kasa-release/sunucu_dosyalari.py` adresi ölçer, iki ayarı yazar ve sorun olursa geri alır. Başka bir kurulumda `deploy/Caddyfile` kullanılıyorsa `deploy/.env` dosyasına ekleyin; ayrı bir Caddyfile varsa aynı iki ayarı ona uygulayın:
 
    ```sh
    EXTRA_SITE_ADDRESSES="http://hq.roofpos.com http://team.roofpos.com http://app.roofpos.com http://pos.roofpos.com http://menu.roofpos.com http://api.roofpos.com http://status.roofpos.com"
@@ -108,7 +108,7 @@ Sahip bağlandıktan sonra `platform-admin.js`, hiçbir kapıdan giremeyecek ki�
 
 Alt adresler çalıştıktan sonra yapın. Bu adım alt adreslere, çalışan kasaya ve postaya dokunmaz.
 
-1. Uygulamanın kendi Caddy'sine ana adresi tanıtın: `EXTRA_SITE_ADDRESSES` değerinin sonuna `http://roofpos.com` ekleyin. `www` eklenmez, onu dış vekil yönlendirir. Eklenmezse ana adres boş gövdeyle 200 döner.
+1. Uygulamanın kendi Caddy'sine ana adresi tanıtın. Bizim sunucuda: `sunucu_dosyalari.py kasa apply --ana-adres`. Başka bir kurulumda `EXTRA_SITE_ADDRESSES` değerinin sonuna `http://roofpos.com` ekleyin. `www` eklenmez, onu dış vekil yönlendirir. Eklenmezse ana adres boş gövdeyle 200 döner.
 2. `sudo python3 -IB nginx_kur.py --kur ana` çalıştırın. Alt adresler ya da uygulama hazır değilse başlamaz.
 3. DNS'te yalnız kök ve `www` kayıtlarını (A, varsa AAAA) bu sunucuya çevirin. Önce eski değerlerini not edin. MX, TXT ve diğer kayıtlar değişmez. Hemen ardından 2. adımdaki komutu yeniden çalıştırın; sertifika o zaman alınır. Bu birkaç dakikada ana adres açılmaz.
 4. Kontrol edin: `https://roofpos.com/api/health/ready` gövdesi `{"status":"ok","database":"ok"}` olmalı. `https://www.roofpos.com/fiyatlar` ana adrese gitmeli. `https://roofpos.com/sitemap.xml` yalnız roofpos.com adreslerini yazmalı. Kurumsal posta alımını yeniden deneyin.
