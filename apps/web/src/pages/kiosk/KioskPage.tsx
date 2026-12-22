@@ -98,7 +98,7 @@ function PairForm({ onPair }: { onPair(code: string): Promise<void> }) {
     }
   }
   return (
-    <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 3, bgcolor: 'background.default' }}>
+    <Box sx={{ minHeight: 'var(--rp-screen-height, 100dvh)', display: 'grid', placeItems: 'center', p: 3, bgcolor: 'background.default' }}>
       <Box component="form" onSubmit={submit} noValidate sx={{ width: '100%', maxWidth: 420 }}>
         <Typography variant="h4" component="h1" fontWeight={700} gutterBottom>
           Kiosk kurulumu
@@ -190,7 +190,7 @@ function QrScreen({ get, onUnpaired }: { get(mode: KioskMode): Promise<KioskQr>;
   const src = qr ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr.svg)}` : null;
 
   return (
-    <Box sx={{ minHeight: '100dvh', bgcolor: 'background.paper', color: 'text.primary', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', p: 3, position: 'relative' }}>
+    <Box sx={{ minHeight: 'var(--rp-screen-height, 100dvh)', bgcolor: 'background.paper', color: 'text.primary', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', p: 3, position: 'relative' }}>
       <Button size="small" startIcon={<FullscreenIcon />} onClick={fullscreen} sx={{ position: 'absolute', top: 12, right: 12 }}>
         Tam ekran
       </Button>

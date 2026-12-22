@@ -30,8 +30,14 @@ describe('Kesintide kampanya saati', () => {
   const { api, invite, pairedTerminal, terminal, login, cmd } = kit;
   const W = () => terminal(device, session);
   const P = '/pos/ops/promotions';
-  const promo = async (body: Record<string, unknown>) =>
+  const promoNow = async (body: Record<string, unknown>) =>
     (await api(A).post(P).send({ businessId: A.businessId, effectType: 'PERCENT', effectValue: 5000, ...body }).expect(201)).body;
+  /** Dünden beri var olan kampanya: testler siparişi geçmişte verir. */
+  const promo = async (body: Record<string, unknown>) => {
+    const p = await promoNow(body);
+    await db.query(`UPDATE pos_promotions SET created_at = created_at - interval '7 days' WHERE id = $1`, [p.id]);
+    return p;
+  };
   /** Şubenin (ya da verilen dilimin) duvar saati. */
   const hhmm = (at: Date, timeZone = 'Europe/Istanbul') => new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
   /** 60 dk önce başlayıp 30 dk önce biten indirimli saat. */
@@ -331,6 +337,41 @@ describe('Kesintide kampanya saati', () => {
     } finally {
       await api(A).put('/pos/settings').send({ businessId: A.businessId, offline: { enabled: true } }).expect(200);
     }
+  });
+
+  it('kesinti sürerken açılan kampanya, ondan önce alınmış siparişe uygulanmaz: alınan nakit adisyonu kapatır', async () => {
+    const id = randomUUID();
+    const ops = [openOp(id, ago(6)), op(id, 1, ago(5), add(kolaId)), op(id, 2, ago(4), pay(4_000))];
+    // Süresiz, başlangıcı geçmişe yazılmış ve sepet kampanyası: üçü de siparişten sonra açıldı.
+    await promoNow({ name: 'Yeni süresiz', itemIds: [kolaId] });
+    await promoNow({ name: 'Yeni ama dünden', itemIds: [kolaId], startsAt: ago(1440).toISOString() });
+    await promoNow({ name: 'Yeni sepet', itemIds: [], scope: 'TICKET' });
+    const r = await replay(ops);
+    expect(r.map((x) => [x.status, x.error?.code])).toEqual(Array(3).fill(['ok', undefined]));
+    expect(r[2].ticket).toMatchObject({ status: 'PAID', total: 4_000, promoTotal: 0 });
+  });
+
+  it('kampanya açıldıktan sonra verilen sipariş indirimi alır, aynı adisyonda önceki kalem almaz', async () => {
+    const t0 = await openOnline();
+    const before = (await cmd(W(), t0, add(tostId))).ticket;
+    await promoNow({ name: 'Yeni süresiz', itemIds: [kolaId, tostId] });
+    const after = (await cmd(W(), before, add(kolaId))).ticket;
+    expect(after.lines.map((l: any) => l.promo?.amount ?? 0)).toEqual([0, 2_000]);
+  });
+
+  it('elle seçilen kampanya, açılmadan önce verilmiş siparişe de uygulanır: personel bilerek seçer', async () => {
+    const t0 = await openOnline();
+    const t1 = (await cmd(W(), t0, add(kolaId))).ticket;
+    const manual = await promoNow({ name: 'Özür indirimi', applyMode: 'MANUAL', itemIds: [kolaId] });
+    expect((await cmd(W(), t1, { type: 'APPLY_PROMOTION', promotionId: manual.id })).ticket.promoTotal).toBe(2_000);
+  });
+
+  it('kasaya sunucu saati ve kampanyanın açıldığı an verilir', async () => {
+    const p = await promoNow({ name: 'Yeni', itemIds: [kolaId] });
+    const start = Date.now();
+    const { autoPromotions } = (await W().get('/pos/terminal/ops').expect(200)).body;
+    expect(Math.abs(Date.parse(autoPromotions.serverNow) - start)).toBeLessThan(30_000);
+    expect(Date.parse(autoPromotions.items.find((x: any) => x.id === p.id).createdAt)).toBeLessThanOrEqual(Date.parse(autoPromotions.serverNow));
   });
 
   it('süresi biten kampanya, onu taşıyan açık adisyon durdukça kasaya verilir', async () => {

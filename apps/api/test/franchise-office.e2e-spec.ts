@@ -8,6 +8,7 @@ import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
 
+import { FranchiseOfficeScheduler } from '../src/franchise-office/franchise-office.scheduler';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const ist = (day: string, time: string) => `${day}T${time}:00+03:00`;
@@ -224,6 +225,16 @@ describe('merkez ofis muhasebesi ve franchise günlük raporu', () => {
     expect(j2.entries.filter((e: any) => e.documentNo === 'MRK-202701-0001')).toEqual([]);
     // İptalden sonra aynı dönem için yeni taslak açılabilir.
     expect((await api(A).post('/franchise-office/bills/generate').send({ month: M, branchIds: [kadikoyId] }).expect(200)).body.created).toBe(1);
+  });
+
+  it('zamanlayıcı önceki ayın taslaklarını kendiliğinden hazırlar, ikinci koşuda yenisini açmaz', async () => {
+    const scheduler = app.get(FranchiseOfficeScheduler);
+    const drafts = async () => (await db.query(`SELECT source, status::text FROM franchise_fee_bills WHERE account_id = $1 AND period_start = '2027-02-01' ORDER BY id`, [A.accountId])).rows;
+    expect(await drafts()).toEqual([]);
+    await scheduler.tick(new Date('2027-03-02T06:00:00Z'));
+    expect(await drafts()).toEqual([{ source: 'AUTO', status: 'DRAFT' }, { source: 'AUTO', status: 'DRAFT' }]);
+    await scheduler.tick(new Date('2027-03-02T07:00:00Z'));
+    expect(await drafts()).toHaveLength(2);
   });
 
   it('franchise günlük raporu: şube satırları, geçen hafta kıyası ve uyarılar', async () => {

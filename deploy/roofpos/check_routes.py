@@ -136,6 +136,8 @@ def chain(extra, trusted, probe):
         web.mkdir()
         (web / 'index.html').write_text('APP')
         (web / 'roof-pos.webmanifest').write_text('{}')
+        (web / 'assets').mkdir()
+        (web / 'assets' / 'ekran-1a2b.js').write_text('KOD')
         config = (ROOT.parent / 'Caddyfile').read_text()
         # Only local plumbing changes: ports, upstream, files and certificates.
         for old, new in {'api:3000': f'127.0.0.1:{api.server_port}', 'root * /srv': f'root * {web}',
@@ -209,6 +211,11 @@ def test_chain():
         assert (last['Content-Type'], last['Cache-Control']) == ('application/manifest+json', 'no-cache'), last
         assert get('pos.roofpos.com', '/roof-yok.webmanifest') == (200, 'APP')
         assert last['Content-Type'].startswith('text/html'), last
+        # A real screen file is kept for a year; a missing one must not be stored as if it were the page.
+        assert get('pos.roofpos.com', '/assets/ekran-1a2b.js') == (200, 'KOD')
+        assert last['Cache-Control'] == 'public, max-age=31536000, immutable', last
+        assert get('pos.roofpos.com', '/assets/ekran-eski.js') == (404, ''), last
+        assert last['Cache-Control'] == 'no-store', last
 
     def missing(get, *_):
         # Why a 200 alone proves nothing: an unlisted name gets an empty page.

@@ -89,7 +89,7 @@ function Kitchen() {
   }
   const toolbar = { direction: 'row', flexWrap: 'wrap', spacing: 1, useFlexGap: true } as const;
   return <Box component="main" sx={{
-    minHeight: '100dvh', p: { xs: 1, md: 3 }, bgcolor: night ? POS_KDS_NIGHT.bg : 'background.default', color: night ? POS_KDS_NIGHT.ink : 'text.primary',
+    minHeight: 'var(--rp-screen-height, 100dvh)', p: { xs: 1, md: 3 }, bgcolor: night ? POS_KDS_NIGHT.bg : 'background.default', color: night ? POS_KDS_NIGHT.ink : 'text.primary',
     '& button, & .MuiSelect-select': { minHeight: 48, fontSize: 16 },
     '& button': { minWidth: 48 },
     '& .MuiSelect-select': { boxSizing: 'border-box' },

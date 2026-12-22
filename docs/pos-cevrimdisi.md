@@ -1257,6 +1257,13 @@ Kural: kampanya, işlemin sunucuya ulaştığı ana değil **yapıldığı ana**
   anına bakar. Hesap anı adisyonda geriye gitmez: geç gelen eski komut, sonra
   yapılmış işin sonucunu değiştirmez. Ödeme yeniden hesap yapmaz; ilk ödemeden
   sonra kampanya bugünkü gibi donar.
+- **Yeni açılan kampanya:** otomatik kampanya, açıldığı andan önce verilmiş
+  siparişe uygulanmaz; başlangıç tarihi daha eski yazılsa da böyledir. Yoksa
+  kesintide alınan nakit, sonradan düşen tutarla uyuşmazdı. Elle seçilen ve
+  kuponla uygulanan kampanyada bu sınır yoktur. Kapatılıp yeniden açılan ya da
+  içeriği değiştirilen kampanyanın değişme anı tutulmaz; bu durum sınır dışıdır.
+- **Kasa saati:** `autoPromotions.serverNow` paketin hazırlandığı sunucu anıdır.
+  Kasa, kendi saatiyle arasındaki farkı bununla bulur.
 - Tarih, haftanın günü ve saat aynı andan, şubenin saat diliminde okunur.
   Kampanya günü takvim günüdür, iş günü kapanış saatine bakmaz (değişmedi).
 - **Hangi komutta:** yalnız kuyruğa girebilen komutta ve terminalin çevrimdışı

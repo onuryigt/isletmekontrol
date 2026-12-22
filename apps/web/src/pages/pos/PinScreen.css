@@ -1,12 +1,12 @@
 .pin-screen {
   display: grid;
   grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
-  min-height: 100dvh;
+  min-height: var(--rp-screen-height, 100dvh);
 }
 .pin-cover {
   position: sticky;
-  top: 0;
-  height: 100dvh;
+  top: var(--rp-demo-height, 0px);
+  height: var(--rp-screen-height, 100dvh);
   isolation: isolate;
   display: flex;
   flex-direction: column;
@@ -57,7 +57,7 @@
   padding-inline: clamp(23px, 3vw, 64px);
 }
 .pin-primary {
-  min-height: 100dvh;
+  min-height: var(--rp-screen-height, 100dvh);
   display: flex;
   flex-direction: column;
 }
@@ -110,7 +110,7 @@
   .pin-cover::after { background: linear-gradient(90deg, #110c09bb, transparent 85%) }
   .pin-legend { display: none }
   .pin-brand { font-size: 21px; gap: 10px }
-  .pin-primary { min-height: calc(100dvh - var(--photo-height)) }
+  .pin-primary { min-height: calc(var(--rp-screen-height, 100dvh) - var(--photo-height)) }
   .pin-side { padding-inline: 22px }
   .pin-header { min-height: 70px }
   .pin-panel { padding-block: 8px }

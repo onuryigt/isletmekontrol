@@ -91,6 +91,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -B deploy/pos-test/test_update.py
+      - name: Adres yönlendirmeleri
+        run: |
+          id=$(docker create caddy:2-alpine)
+          docker cp "$id:/usr/bin/caddy" "$RUNNER_TEMP/caddy"
+          docker rm "$id"
+          CADDY="$RUNNER_TEMP/caddy" python3 -B deploy/roofpos/check_routes.py
       - run: deploy/test-injected.sh
       - run: deploy/smoke-test.sh
       - run: deploy/deploy-test.sh

@@ -2,6 +2,7 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  'Demo · Use sample data only': ['Demo · Gebruik alleen voorbeeldgegevens','Демо · Используйте только тестовые данные','Demo · Faqat namunaviy ma’lumotlardan foydalaning','Demo · Używaj tylko danych przykładowych','Demo · Folosiți doar date de exemplu','Demo · Koristite samo probne podatke'],
   'Scan barcode': ['Barcode scannen','Сканировать штрихкод','Shtrix-kodni skanerlash','Skanuj kod','Scanează codul','Skeniraj barkod'],
   'Scan again': ['Opnieuw scannen','Сканировать ещё раз','Qayta skanerlash','Skanuj ponownie','Scanează din nou','Skeniraj ponovo'],
   'Align one barcode in the frame.': ['Plaats één barcode in het kader.','Поместите один штрихкод в рамку.','Bitta shtrix-kodni ramkaga joylang.','Umieść jeden kod w ramce.','Încadrează un singur cod.','Postavite jedan barkod u okvir.'],

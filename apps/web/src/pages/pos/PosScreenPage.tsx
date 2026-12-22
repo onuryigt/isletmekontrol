@@ -16,7 +16,7 @@ import { RegisterWorkspace } from './RegisterWorkspace';
  * ekran son bilinen hallerle (IndexedDB) çevrimdışı kipte açılır; PIN girişi
  * cihazdaki kayıtla yapılabilir; kesikken eşleme kaldırılamaz.
  */
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { API_BASE } from '../../config';
 import type { StaffSession, TerminalHome } from '../../lib/pos';
@@ -30,7 +30,8 @@ import { type OfflineAvailability, offlineAvailability, offlineLogin, rememberPi
 import { OfflineRuntime } from './offline/runtime';
 import { OfflineLayer } from './OfflineLayer';
 import { PairScreen } from './PairScreen';
-import { LanguageScope } from './terminalLanguage';
+import { LanguageScope, useLanguage } from './terminalLanguage';
+import { DemoLabel } from '../../components/DemoNotice';
 import type { Destination } from './TerminalTools';
 import { shellNav } from './PosShell';
 import { PinScreen } from './PinScreen';
@@ -43,6 +44,15 @@ import { TerminalApp } from './TerminalApp';
 import { useSalesManifest } from './Handheld';
 import { ErrorScreen, LoadingScreen, ModuleDisabledScreen } from './StatusScreens';
 
+function TerminalDemoLabel() {
+  const setLabel = useContext(DemoLabel);
+  const { t } = useLanguage();
+  useLayoutEffect(() => {
+    setLabel?.(t('Deneme ortamı · Yalnızca örnek veri kullanın', 'Demo · Use sample data only'));
+    return () => setLabel?.();
+  }, [setLabel, t]);
+  return null;
+}
 /** Rota bileşeni (/satis). */
 export function PosScreenPage() {
   useSalesManifest();
@@ -468,6 +478,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
   return (
     <OfflineProvider rt={rt}>
       <LanguageScope.Provider value={{ id: terminalId ?? '', languages: home?.settings?.settings?.languages }}>
+        <TerminalDemoLabel />
         <TerminalRollout terminalId={moduleError ? undefined : terminalId} token={deviceToken} fetchImpl={fetchImpl}>
           {screen}
           {deviceToken && home && home.settings?.role !== 'KIOSK' && (!closing || session) && <OfflineLayer login={loginOnline} />}
