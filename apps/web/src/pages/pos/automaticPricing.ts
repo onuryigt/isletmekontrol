@@ -1,5 +1,5 @@
 import type { SaleItem, Ticket } from '../../lib/pos';
-import { applyPromotions, type PromoResult } from '../../lib/posPricing/promotions';
+import { applyPromotions, conditionsOf, type PromoResult } from '../../lib/posPricing/promotions';
 import type { OpsPolicy, TerminalOps } from '../../lib/posTicketOps';
 
 export type PriceRules = Pick<TerminalOps, 'autoPromotions'> & {
@@ -8,23 +8,72 @@ export type PriceRules = Pick<TerminalOps, 'autoPromotions'> & {
   policy: Pick<OpsPolicy, 'serviceChargeType' | 'serviceChargeValue' | 'serviceChargeOrderTypes' | 'serviceChargeAuto'>;
 };
 
+type AutoRule = NonNullable<PriceRules['autoPromotions']>['items'][number];
+type BasketLine = { menuItemId?: string | null; quantity: number; total?: number; displayTotal?: number; incomplete?: boolean };
+
+// Yalnız kapsam dışı olduğu kesin bir kuralı ele. Eksik menü veya yarım
+// aktarılan satır, kampanyanın geçersiz olduğuna kanıt sayılmaz.
+function basketScope(lines: readonly BasketLine[], items: ReadonlyMap<string, SaleItem> | undefined) {
+  if (!lines.length || !items) return null;
+  let subtotal = 0;
+  const rows: { id: string; category: string | null; quantity: number }[] = [];
+  for (const line of lines) {
+    const item = line.menuItemId && items.get(line.menuItemId);
+    const gross = line.displayTotal ?? line.total;
+    if (line.incomplete || !item || item.id !== line.menuItemId || item.categoryId === undefined ||
+      gross == null || !Number.isSafeInteger(gross) || gross < 0 || !Number.isFinite(line.quantity) || line.quantity <= 0) return null;
+    subtotal += gross;
+    rows.push({ id: item.id, category: item.categoryId, quantity: line.quantity });
+  }
+  if (!Number.isSafeInteger(subtotal)) return null;
+  const matches = (ids: string[], categories: string[], needed = 0) => {
+    if (!Array.isArray(ids) || !Array.isArray(categories) || !Number.isFinite(needed)) return true;
+    if (!ids.length && !categories.length) return true;
+    let quantity = 0;
+    for (const row of rows) {
+      if (ids.includes(row.id) || (row.category && categories.includes(row.category))) quantity += row.quantity;
+    }
+    return needed ? quantity >= needed : quantity > 0;
+  };
+  return { subtotal, matches };
+}
+
+function mayApply(rule: AutoRule, basket: ReturnType<typeof basketScope>) {
+  if (!basket) return true;
+  const { subtotal, matches } = basket;
+  if (rule.minSubtotal != null && subtotal < rule.minSubtotal) return false;
+  if (rule.effectType === 'CONDITIONS') {
+    const conditions = conditionsOf(rule);
+    if (!conditions.length) return true;
+    // Birimlere ayırma ve eşleştirmeyi kampanya motoruna bırak.
+    return conditions.some(({ primary, secondary }) =>
+      matches(primary.itemIds, primary.categoryIds) &&
+      matches(secondary.itemIds, secondary.categoryIds));
+  }
+  return matches(rule.itemIds, rule.categoryIds) &&
+    matches(rule.triggerItemIds, rule.triggerCategoryIds, Math.max(1, rule.triggerQty));
+}
+
 // Tutar hesaplanabilir olsa da ortak kullanım hakkı başka bir kasada
 // tüketilmiş olabilir. Saatli kuralı da aktarım saati farklıyken onaylama.
-export function requiresOnlinePrice(pricing: PriceRules | undefined | null, orderType: string) {
+export function requiresOnlinePrice(pricing: PriceRules | undefined | null, orderType: string,
+  lines: readonly BasketLine[], items: ReadonlyMap<string, SaleItem> | undefined) {
   if (!pricing) return false;
   const now = Date.now();
   if (pricing.fetchedAt !== undefined && (!Number.isFinite(pricing.fetchedAt) || pricing.fetchedAt > now)) return true;
   if (pricing.expiresAt !== undefined && (!Number.isFinite(pricing.expiresAt) || now >= pricing.expiresAt)) return true;
   const rules = pricing.autoPromotions?.items;
   if (!Array.isArray(rules)) return false;
+  let basket: ReturnType<typeof basketScope> | undefined;
   return rules.some(p => {
     if (!p || !Array.isArray(p.orderTypes) || !Array.isArray(p.weekdays)) return true;
     if (p.active === false || (p.orderTypes.length && !p.orderTypes.includes(orderType))) return false;
-    if (p.usageLimit != null) {
-      return p.used == null || !Number.isSafeInteger(p.used) || p.used < p.usageLimit;
-    }
-    return !!(p.startsAt || p.endsAt || p.dailyStart || p.dailyEnd || p.weekdays.length ||
-      (Array.isArray(p.schedule) && p.schedule.length));
+    if (p.usageLimit != null && p.used != null && Number.isSafeInteger(p.used) && p.used >= p.usageLimit) return false;
+    const affected = p.usageLimit != null || p.startsAt || p.endsAt || p.dailyStart || p.dailyEnd || p.weekdays.length ||
+      (Array.isArray(p.schedule) && p.schedule.length);
+    if (!affected) return false;
+    if (basket === undefined) basket = basketScope(lines, items);
+    return mayApply(p, basket);
   });
 }
 
