@@ -398,7 +398,7 @@ export class ReportSubscriptionsService {
             for (const r of hours.rows) if (r.alert) rows.push({ kind: 'Personel-saat', day: '', branch: String(r.branch ?? ''), staff: String(r.staff ?? ''), detail: String(r.alert) });
           } catch (e) {
             if (!(e instanceof HttpException)) throw e;
-            skipped.push('Personel-saat uyarısı için çalışma saatlerini görme izni gerekir.');
+            skipped.push(e instanceof ForbiddenException ? 'Personel-saat uyarısı için çalışma saatlerini görme izni gerekir.' : e.message);
           }
         } else skipped.push('Personel-saat alt eşiği tanımlı değil.');
         const t = treatLimits(q, thresholds);

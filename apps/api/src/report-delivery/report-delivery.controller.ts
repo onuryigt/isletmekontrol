@@ -21,10 +21,10 @@ export class ReportFilesController {
     return this.files.list(access, q);
   }
 
-  /** Dosya hazırlanabilecek raporlar (tür süzgeci için). */
+  /** Kişinin dosya hazırlatabileceği raporlar (tür süzgeci için). */
   @Get('catalog')
-  catalog() {
-    return this.files.catalog();
+  catalog(@CurrentAccess() access: Access) {
+    return this.files.catalog(access);
   }
 
   @Post()

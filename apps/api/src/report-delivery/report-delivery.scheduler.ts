@@ -15,6 +15,8 @@ const MIN_INTERVAL_MINUTES = 5;
  * (`SCHEDULED_NOTICES_INTERVAL_MINUTES`; verilmezse kapalı), en sık 5
  * dakikada bir denetler. Dosyalar istek anında da hazırlanır; zamanlayıcı
  * yalnız sunucu yeniden başlarken yarım kalanları ve süresi dolanları toplar.
+ * Dosyalar ile e-postalar ayrı yürür: uzun süren dosya, zamanı gelen
+ * e-postayı bekletmez.
  * İki sunucu aynı anda çalışsa da aynı dosya ya da aynı gönderim bir kez
  * yapılır (durum ve zaman damgası üzerinden iyimser kilit).
  */
@@ -22,7 +24,8 @@ const MIN_INTERVAL_MINUTES = 5;
 export class ReportDeliveryScheduler implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger('ReportDelivery');
   private timer?: NodeJS.Timeout;
-  private running = false;
+  private filesRunning = false;
+  private mailsRunning = false;
 
   constructor(
     private readonly db: PrismaService,
@@ -44,29 +47,56 @@ export class ReportDeliveryScheduler implements OnApplicationBootstrap, OnApplic
   }
 
   async tick(now = new Date()) {
-    if (this.running) return;
-    this.running = true;
+    await Promise.all([this.tickFiles(now), this.tickMails(now)]);
+  }
+
+  private accounts(now: Date) {
+    return this.db.run({}, (tx) =>
+      tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT report_job_account_ids AS id FROM report_job_account_ids(${now}::timestamp)`),
+    );
+  }
+
+  /** Yarım kalan ve süresi dolan rapor dosyaları. */
+  private async tickFiles(now: Date) {
+    if (this.filesRunning) return;
+    this.filesRunning = true;
     try {
-      const accounts = await this.db.run({}, (tx) =>
-        tx.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT report_job_account_ids AS id FROM report_job_account_ids(${now}::timestamp)`),
-      );
       let files = 0;
-      let mails = 0;
-      for (const { id } of accounts) {
+      for (const { id } of await this.accounts(now)) {
         try {
           files += (await this.files.runAccount(id, now)).ready;
+        } catch (e) {
+          this.logger.error(`Rapor dosyaları işlenemedi (${id}): ${(e as Error).message}`);
+        }
+      }
+      if (files) this.logger.log(`${files} rapor dosyası hazırlandı.`);
+    } catch (e) {
+      this.logger.error(`Rapor dosyası zamanlayıcısı çalışmadı: ${(e as Error).message}`);
+    } finally {
+      this.filesRunning = false;
+    }
+  }
+
+  /** Zamanı gelen e-posta abonelikleri ve asistan özetleri. */
+  private async tickMails(now: Date) {
+    if (this.mailsRunning) return;
+    this.mailsRunning = true;
+    try {
+      let mails = 0;
+      for (const { id } of await this.accounts(now)) {
+        try {
           mails += await this.subs.runAccount(id, now);
         } catch (e) {
-          this.logger.error(`Rapor işleri çalışmadı (${id}): ${(e as Error).message}`);
+          this.logger.error(`Rapor e-postaları gönderilemedi (${id}): ${(e as Error).message}`);
         }
       }
       const briefs = await this.briefs.runDue(now);
       if (briefs) this.logger.log(briefs + ' asistan özeti oluşturuldu.');
-      if (files || mails) this.logger.log(`${files} rapor dosyası hazırlandı, ${mails} rapor e-postası gönderildi.`);
+      if (mails) this.logger.log(`${mails} rapor e-postası gönderildi.`);
     } catch (e) {
       this.logger.error(`Rapor zamanlayıcısı çalışmadı: ${(e as Error).message}`);
     } finally {
-      this.running = false;
+      this.mailsRunning = false;
     }
   }
 }

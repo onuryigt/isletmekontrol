@@ -33,6 +33,8 @@ export type Tx = Omit<Extended, '$connect' | '$disconnect' | '$on' | '$transacti
 @Injectable()
 export class PrismaService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PrismaService.name);
+  /** Sunucu kapanıyor: yeni arka plan işi alınmaz. */
+  closing = false;
   private readonly pending = new Set<Promise<unknown>>();
   private readonly base: PrismaClient;
   private readonly client: Extended;
@@ -57,6 +59,7 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
+    this.closing = true;
     // Do not disconnect underneath a post-commit drawer/print job. A job may
     // finish a nested transaction that schedules more work during shutdown.
     const deadline = Date.now() + 8000;

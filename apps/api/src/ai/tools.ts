@@ -390,12 +390,24 @@ export class AiToolsService {
     critical_stock: async (access) => {
       const o = await this.stock.overview(access, {});
       const sources = [{ label: 'Stok genel bakış', path: '/panel/stok/genel' }, { label: 'Stok durumu', path: '/panel/stok/durum?kritik=1' }];
-      if (!o.criticalCount) return { text: `Kritik seviyenin altında ürün yok (${o.productCount} ürün).`, sources, data: { critical: [] } };
+      const coverage = { products: o.levelProductCount, withLevel: o.levelTrackedCount, missingLevel: o.levelMissingCount };
+      // Seviyesi olmayan ürünün azaldığı bilinemez: boş liste "stok yeterli" diye anlatılmaz.
+      const missing = o.levelMissingCount ? ` ${o.levelMissingCount} üründe kritik seviye eksik; onların durumu tam bilinmiyor.` : '';
+      if (!o.criticalCount) {
+        const text = !o.productCount
+          ? 'Kayıtlı stok ürünü yok; kritik stok söylenemez.'
+          : !o.levelTrackedCount
+            ? `Hiçbir üründe kritik seviye tanımlı değil (${o.productCount} ürün), bu yüzden hangi stoğun azaldığını söyleyemem. Seviyeyi ürün kartından girebilirsiniz.`
+            : missing
+              ? `Kritik seviyesi olan ${o.levelTrackedCount} ürün içinde seviyenin altına düşen yok.${missing}`
+              : `Kritik seviyenin altında ürün yok (${o.productCount} ürün).`;
+        return { text, sources, data: { critical: [], coverage } };
+      }
       return {
-        text: `${o.criticalCount} ürün kritik seviyenin altında.${o.criticalCount > o.critical.length ? ` En acil ${o.critical.length} tanesi aşağıda.` : ''}`,
+        text: `${o.criticalCount} ürün kritik seviyenin altında.${o.criticalCount > o.critical.length ? ` En acil ${o.critical.length} tanesi aşağıda.` : ''}${missing}`,
         table: { columns: ['Ürün', 'Şube', 'Kalan', 'Kritik seviye'], rows: o.critical.map((c) => [c.name, c.branchName, `${c.quantity.toLocaleString('tr-TR')} ${c.unit}`, `${c.criticalLevel.toLocaleString('tr-TR')} ${c.unit}`]) },
         sources,
-        data: { count: o.criticalCount, critical: o.critical.map((c) => ({ productId: c.productId, product: c.name, branch: c.branchName, quantity: c.quantity, criticalLevel: c.criticalLevel, unit: c.unit })) },
+        data: { count: o.criticalCount, coverage, critical: o.critical.map((c) => ({ productId: c.productId, product: c.name, branch: c.branchName, quantity: c.quantity, criticalLevel: c.criticalLevel, unit: c.unit })) },
         records: o.critical.map((c) => ({ kind: 'stockProduct' as const, id: c.productId, label: c.name, branchId: c.branchId })),
       };
     },

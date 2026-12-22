@@ -439,8 +439,18 @@ export class PosCatalogToolsService {
       let branchApplied = 0;
       for (const c of branchChanges) {
         const fresh = await tx.posMenuItem.findUniqueOrThrow({ where: { id: c.item.id }, include: { prices: { where: { branchId: c.branchId } } } });
-        await applyBranchPrice(tx, access, fresh, c.branchId, { ...(c.price !== undefined ? { price: c.price } : {}), ...(c.available !== undefined ? { available: c.available } : {}), priceReason: reason }, a.changedByName ?? (await actorName(tx, access)));
+        const done = await applyBranchPrice(tx, access, fresh, c.branchId, { ...(c.price !== undefined ? { price: c.price } : {}), ...(c.available !== undefined ? { available: c.available } : {}), priceReason: reason }, a.changedByName ?? (await actorName(tx, access)));
         branchApplied += 1;
+        // Geri alma kaydı: gerçekten yazılan alanlar (taslağa giden fiyat yazılmamıştır).
+        const old = { price: fresh.prices[0]?.price ?? null, available: fresh.prices[0]?.available ?? true };
+        if (done.price === old.price && done.available === old.available) continue;
+        let entry = entries.find((e) => e.itemId === c.item.id);
+        if (!entry) entries.push((entry = { itemId: c.item.id, name: c.item.name, price: c.item.price, taxRateBp: c.item.taxRateBp }));
+        (entry.branches ??= []).push({
+          branchId: c.branchId,
+          ...(done.price !== old.price ? { price: { from: old.price, to: done.price } } : {}),
+          ...(done.available !== old.available ? { available: { from: old.available, to: done.available } } : {}),
+        });
       }
       if (branchApplied) this.events?.publish(branchChanges.map((c) => c.branchId), { type: 'menu' });
       // D1b: geri alınabilmesi için önceki hâl saklanır.

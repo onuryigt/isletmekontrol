@@ -7769,7 +7769,8 @@ model PosPriceBatch {
   source        String
   reason        String?
   effectiveFrom DateTime? @map("effective_from")
-  /// [{ itemId, name, price, taxRateBp, newPrice?, newTaxRateBp?, scheduleId? }]
+  /// [{ itemId, name, price, taxRateBp, newPrice?, newTaxRateBp?, scheduleId?,
+  ///    branches?: [{ branchId, price?: { from, to }, available?: { from, to } }] }]
   entries       Json
   createdById   String?   @map("created_by_id") @db.Uuid
   createdByName String?   @map("created_by_name")
@@ -11606,6 +11607,9 @@ model ReportFile {
   startedAt     DateTime? @map("started_at")
   finishedAt    DateTime? @map("finished_at")
   expiresAt     DateTime  @map("expires_at")
+  /// Dosyanın kapsadığı bilgi: { branchIds: string[], permission: string | null }.
+  /// İndirirken erişim buna göre yeniden denetlenir. Boş: kapsamı bilinmeyen eski dosya.
+  accessScope   Json?     @map("access_scope")
 
   @@unique([accountId, id])
   @@index([accountId, createdById, createdAt])

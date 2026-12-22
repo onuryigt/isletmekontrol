@@ -877,8 +877,11 @@ export async function applyBranchPrice(
     price: dto.price !== undefined ? dto.price : (prev?.price ?? null),
     available: dto.available !== undefined ? dto.available : (prev?.available ?? true),
   };
-  if (next.price === null && next.available) await tx.posMenuItemPrice.deleteMany({ where: { itemId, branchId } });
-  else
+  if (next.price === null && next.available) {
+    // Şubenin personel puanı aynı satırda durur: o varsa satır kalır, yalnız fiyatı boşalır.
+    await tx.posMenuItemPrice.deleteMany({ where: { itemId, branchId, staffPoints: null } });
+    await tx.posMenuItemPrice.updateMany({ where: { itemId, branchId }, data: { price: null, available: true, updatedByName: name } });
+  } else
     await tx.posMenuItemPrice.upsert({
       where: { itemId_branchId: { itemId, branchId } },
       create: { accountId: access.accountId, itemId, branchId, price: next.price, available: next.available, updatedByName: name },

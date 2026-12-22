@@ -306,6 +306,8 @@ const sozluk: Record<string, string> = {
   "Kendi açtığınız talebi onaylayamaz ya da reddedemezsiniz; başka bir yetkili karar vermeli.": "Вы не можете утвердить или отклонить собственную заявку; решение должен принять другой уполномоченный сотрудник.",
   "Kritik": "Критический",
   "Kritik seviye": "Критический уровень",
+  "Bazı şubelerde kritik seviye yok": "В некоторых филиалах критический уровень не задан",
+  "Kritik seviye yok": "Критический уровень не задан",
   "Kritik seviye azami seviyeden büyük olamaz.": "Критический уровень не может быть больше максимального.",
   "Kritik seviyeye tamamlama": "Пополнение до критического уровня",
   "Kritik soru puanlanabilir olmalı (metin sorusu ya da aralıksız sayı sorusu kritik olamaz).": "Критический вопрос должен оцениваться (текстовый вопрос или числовой вопрос без диапазона не может быть критическим).",
