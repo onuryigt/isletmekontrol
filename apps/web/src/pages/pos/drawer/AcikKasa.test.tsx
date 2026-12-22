@@ -26,7 +26,8 @@ async function panel(item: Item = pulse, sessions: object[] = [], timeline: obje
     ['GET /pos-admin/drawers/' + BRANCH_ID]: { stats, issues: [], manage: true, timeline, sessions },
     [`PUT /pos-admin/drawers/${BRANCH_ID}/rules`]: ({ body }: FakeRequest) => { item = { ...item, drawer: { ...item.drawer, ...body } }; return item.drawer; },
   } });
-  await screen.findByText('Kuralları kaydet');
+  // Sayfa ayrı paketten yüklenir; yoğun makinede ilk açılış uzayabilir.
+  await screen.findByText('Kuralları kaydet', {}, { timeout: 30_000 });
   return api.calls;
 }
 const hours = () => screen.getByLabelText('Açık kasa uyarısı (saat)');
