@@ -1,3 +1,4 @@
+import { sameSession } from '../../lib/sessionClock';
 import { Box, Button, Paper, Stack, Typography } from '@mui/material';
 import { ApiError } from '../../api/client';
 import { TerminalRollout } from './TerminalRollout';
@@ -50,6 +51,7 @@ export function PosScreenPage() {
   const [changed, setChanged] = useState(false);
   useEffect(() => {
     const guard = (event: StorageEvent) => {
+      if (event.key === 'ik.token' && sameSession(event.oldValue, event.newValue)) return;
       if (event.key === null || ['ik.account','ik.token','ik.pos.terminal'].includes(event.key)) setChanged(true);
     };
     window.addEventListener('storage', guard);

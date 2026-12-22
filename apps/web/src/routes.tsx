@@ -247,7 +247,11 @@ const MyTrainingCoursePage = lazy(() => import('./pages/staff/MyTrainingPage').t
 const BonusSharePage = lazy(() => import('./pages/panel/BonusSharePage').then((m) => ({ default: m.BonusSharePage })));
 
 function RequireAuth({ children }: { children: ReactNode }) {
-  const { token, loading } = useSession();
+  const { token, loading, setInteractive } = useSession();
+  useEffect(() => {
+    setInteractive(true);
+    return () => setInteractive(false);
+  }, [setInteractive]);
   const location = useLocation();
   if (!token) return <Navigate to="/giris" replace state={{ from: moduleTarget(location.pathname + location.search) ?? location.pathname }} />;
   if (loading) return <Loading />;
