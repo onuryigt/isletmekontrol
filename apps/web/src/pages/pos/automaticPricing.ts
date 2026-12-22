@@ -9,7 +9,10 @@ export type PriceRules = Pick<TerminalOps, 'autoPromotions'> & {
 };
 
 type AutoRule = NonNullable<PriceRules['autoPromotions']>['items'][number];
-type BasketLine = { menuItemId?: string | null; quantity: number; total?: number; displayTotal?: number; incomplete?: boolean };
+type BasketLine = {
+  menuItemId?: string | null; quantity: number; total?: number; displayTotal?: number;
+  incomplete?: boolean; orderedAt?: string | null; createdAt?: string;
+};
 
 // Yalnız kapsam dışı olduğu kesin bir kuralı ele. Eksik menü veya yarım
 // aktarılan satır, kampanyanın geçersiz olduğuna kanıt sayılmaz.
@@ -57,7 +60,7 @@ function mayApply(rule: AutoRule, basket: ReturnType<typeof basketScope>) {
 // Tutar hesaplanabilir olsa da ortak kullanım hakkı başka bir kasada
 // tüketilmiş olabilir. Saatli kuralı da aktarım saati farklıyken onaylama.
 export function requiresOnlinePrice(pricing: PriceRules | undefined | null, orderType: string,
-  lines: readonly BasketLine[], items: ReadonlyMap<string, SaleItem> | undefined) {
+  lines: readonly BasketLine[], items: ReadonlyMap<string, SaleItem> | undefined, promotionsAt?: string | null) {
   if (!pricing) return false;
   const now = Date.now();
   if (pricing.fetchedAt !== undefined && (!Number.isFinite(pricing.fetchedAt) || pricing.fetchedAt > now)) return true;
@@ -65,10 +68,32 @@ export function requiresOnlinePrice(pricing: PriceRules | undefined | null, orde
   const rules = pricing.autoPromotions?.items;
   if (!Array.isArray(rules)) return false;
   let basket: ReturnType<typeof basketScope> | undefined;
+  // Sunucu eski siparişleri doğru fiyatlamak için biten kampanyayı 12 saat tutar.
+  // Tüm ürünler bitişten sonra sipariş edildiyse bu kural artık tahsilatı etkilemez.
+  // Bilinmeyen veya ileri tarihli tek satırda bile bu istisnayı kullanma.
+  let firstOrder: number | undefined;
   return rules.some(p => {
     if (!p || !Array.isArray(p.orderTypes) || !Array.isArray(p.weekdays)) return true;
     if (p.active === false || (p.orderTypes.length && !p.orderTypes.includes(orderType))) return false;
     if (p.usageLimit != null && p.used != null && Number.isSafeInteger(p.used) && p.used >= p.usageLimit) return false;
+    if (p.endsAt && lines.length) {
+      const end = Date.parse(p.endsAt);
+      if (Number.isFinite(end) && end < now) {
+        firstOrder ??= lines.reduce((min, line) => {
+          const at = line.orderedAt ? Date.parse(line.orderedAt) : NaN;
+          // Sınır dışı bir siparişin hesap saati şimdiye çekilebilir. Bu saat
+          // tek başına satışın kampanya bittikten sonra yapıldığını kanıtlamaz.
+          const original = line.createdAt == null ? at : Date.parse(line.createdAt);
+          return !line.incomplete && Number.isFinite(at) && at <= now && Number.isFinite(original) && original <= now
+            ? Math.min(min, at, original) : -Infinity;
+        }, Infinity);
+        if (firstOrder > end) {
+          if (p.scope === 'LINE') return false;
+          const evaluatedAt = promotionsAt ? Date.parse(promotionsAt) : NaN;
+          if (p.scope === 'TICKET' && evaluatedAt > end && evaluatedAt <= now) return false;
+        }
+      }
+    }
     const affected = p.usageLimit != null || p.startsAt || p.endsAt || p.dailyStart || p.dailyEnd || p.weekdays.length ||
       (Array.isArray(p.schedule) && p.schedule.length);
     if (!affected) return false;
