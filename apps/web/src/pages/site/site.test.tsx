@@ -253,3 +253,22 @@ describe('fiyat yardımcıları', () => {
     expect(yearlyMonthlyEquivalent(plans, 79_000)).toBe(65_833);
   });
 });
+
+it.each(['/', '/fiyatlar'])('deneme ortamı kayıt çağrısı yapmaz %s', async path => {
+  const env = window as Window & { __APP_ENV__?: string };
+  const initial = env.__APP_ENV__;
+  env.__APP_ENV__ = 'demo';
+  try {
+    renderApp(path, { routes: publicRoutes });
+    expect(await screen.findByRole('heading', path === '/' ? { level: 1 } : { name: 'Tek şube' })).toBeVisible();
+    expect(document.querySelector('a[href*="/kayit"]')).toBeNull();
+    expect(screen.queryByText(/ücretsiz deneyin/i)).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Birkaç dakikada kayıt olun|Ücretsiz deneme nasıl|Deneme bitince|Denemede en fazla/);
+    if (path === '/') expect(screen.getByText('Örnek hesaba girin')).toBeVisible();
+    expect(document.querySelector('a[href*="/giris"]')).toBeTruthy();
+  } finally {
+    if (initial === undefined) delete env.__APP_ENV__;
+    else env.__APP_ENV__ = initial;
+    localStorage.removeItem('ik.demo.last');
+  }
+});

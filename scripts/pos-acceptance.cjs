@@ -138,6 +138,8 @@ async function run() {
       await label('Küpür adediyle say').click();
       await page.getByLabel('Nakit (₺)', { exact: true }).fill('310');
       await click('Sayımı kaydet ve Z al');
+      await page.getByRole('dialog', { name: 'İş günü kapatılsın mı?' }).waitFor();
+      await click('Günü kapat');
       await button('PIN ekranına dön').waitFor();
       await snapshot('z');
       const text = await page.getByRole('dialog').last().innerText();

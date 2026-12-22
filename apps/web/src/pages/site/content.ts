@@ -69,16 +69,22 @@ export const STEPS: { title: string; text: string }[] = [
   { title: 'Satışlarınızı bağlayın', text: 'Kasanızdan aldığınız dosyayı yükleyin ya da otomatik gönderimi açın. Raporlar hemen dolmaya başlar.' },
 ];
 
+export const DEMO_STEPS = [
+  { title: 'Örnek hesaba girin', text: 'Size verilen giriş bilgilerini kullanın. Bu ortamda yeni hesap açılmaz.' },
+  { title: 'Bir şube seçin', text: 'Açık masaları ve mutfakta bekleyen siparişleri inceleyin.' },
+  { title: 'Satışları karşılaştırın', text: 'Raporlarda tarih aralığını değiştirip üç şubenin satışlarına bakın.' },
+];
+
 export interface FaqItem {
   q: string;
   a: string;
 }
 
 /** Sıkça sorulanlar. Sayılar fiyat ayarından gelir. */
-export function faq(p: { trialDays: number; trialBranchLimit: number; vatPercent: number; yearlyFreeMonths: number } | undefined): FaqItem[] {
+export function faq(p: { trialDays: number; trialBranchLimit: number; vatPercent: number; yearlyFreeMonths: number } | undefined, demo = false): FaqItem[] {
   const trial = p ? `${p.trialDays} gün` : 'deneme süresi boyunca';
   return [
-    {
+    ...(demo ? [] : [{
       q: 'Ücretsiz deneme nasıl işliyor?',
       a: p
         ? `Kayıt olduğunuzda ${p.trialDays} günlük deneme başlar ve bütün özellikler açıktır. Kart bilgisi istenmez. Denemede en fazla ${p.trialBranchLimit} şube açabilirsiniz.`
@@ -87,7 +93,7 @@ export function faq(p: { trialDays: number; trialBranchLimit: number; vatPercent
     {
       q: 'Deneme bitince ne olur?',
       a: `Abone olmazsanız hesabınız salt okunur olur: verilerinizi görmeye devam edersiniz ama yeni kayıt giremezsiniz. Hiçbir veri silinmez; abone olunca kaldığınız yerden devam edersiniz. (${trial})`,
-    },
+    }]),
     {
       q: 'Hangi kasa sistemleriyle çalışıyor?',
       a: 'Belirli bir markaya bağlı değil. Kasanızın verebildiği CSV ya da Excel dosyasını yüklersiniz; sütunları bir kez eşlersiniz. Kasanız ya da yazılımcınız isterse şubeye özel anahtarla satışları otomatik de gönderebilir.',

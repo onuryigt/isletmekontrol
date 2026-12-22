@@ -22,7 +22,7 @@
 .delivery-workspace .delivery-queue,.delivery-workspace .delivery-detail > .card { background:var(--paper); border:1px solid var(--line); border-radius:14px; padding:16px; min-width:0; }
 .delivery-workspace .delivery-section-title { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
 .delivery-workspace .delivery-section-title span { color:var(--sub); font-size:13px; }
-.delivery-workspace .list { max-height:calc(var(--rp-screen-height, 100dvh) - 340px); min-height:160px; }
+.delivery-workspace .list { grid-auto-rows:max-content; max-height:calc(var(--rp-screen-height, 100dvh) - 340px); min-height:160px; }
 .delivery-workspace .order { border-radius:10px; background:var(--workspace-surface2); padding:14px; line-height:1.4; }
 .delivery-workspace .order[aria-pressed=true] { background:var(--soft); color:var(--ink); border-color:var(--accent); }
 .delivery-workspace .order.warn,.delivery-workspace .order.warn[aria-pressed=true] { background:var(--workspace-warn-soft); border-color:var(--workspace-warn); color:var(--ink); }
