@@ -212,6 +212,7 @@ export function StaffEntryDialog(props: {
   const bankLocked = !!entry?.bankLineId;
 
   const save = useSaveWithDocument<StaffEntry>({
+    waitFor: entry ? 'staff-payments' : undefined,
     file,
     path: id => `/staff-payments/${id}/documents`,
     invalidate: STAFF_PAYMENT_INVALIDATE,
