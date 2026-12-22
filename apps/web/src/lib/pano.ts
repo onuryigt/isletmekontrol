@@ -60,6 +60,31 @@ export function canCompareLabor(d: OverviewCurrency): boolean {
   return d.currency !== null && d.laborCurrency !== null && (d.currency ?? 'TRY') === (d.laborCurrency ?? 'TRY');
 }
 
+export interface BranchChange {
+  id: string;
+  name: string;
+  businessName: string;
+  net: number;
+  previousNet: number;
+  changePct: number;
+  salesDays: number;
+  previousSalesDays: number;
+}
+
+export interface BranchMovers {
+  comparison: { from: string; to: string; previousFrom: string; previousTo: string };
+  risingCount: number;
+  fallingCount: number;
+  unchangedCount: number;
+  notComparedCount: number;
+  rising: BranchChange[];
+  falling: BranchChange[];
+  notCompared: {
+    id: string; name: string; businessName: string;
+    reason: 'NO_SALES_LAST_WEEK' | 'NO_POSITIVE_BASE' | 'NO_SALES_PREVIOUS_WEEK' | 'NO_SALES';
+  }[];
+}
+
 export interface PanoPeriod extends OverviewCurrency {
   period: PanoPeriodInfo;
   timeZone: string;
@@ -76,6 +101,7 @@ export interface PanoPeriod extends OverviewCurrency {
     missingRates: { membershipId: string; personName: string }[];
   } | null;
   trend: {
+    movers?: BranchMovers | null;
     weeks: PanoWeek[];
     weekChangePct: number | null;
     lastWeekRank: number | null;
@@ -90,7 +116,25 @@ export interface PanoPeriod extends OverviewCurrency {
 
 export type FreshnessState = 'FRESH' | 'LATE' | 'STALE' | 'NEVER' | 'ERROR';
 
+export interface BranchFreshness {
+  branchId: string;
+  branchName: string;
+  businessName: string;
+  state: FreshnessState | 'PAUSED' | 'NO_SOURCE';
+  late: boolean;
+  openNow: boolean | null;
+  lastSaleAt: string | null;
+  lastDataAt: string | null;
+  lastSyncOkAt: string | null;
+  minutesSince: number | null;
+  limitMinutes: number | null;
+  sourceName: string | null;
+}
+
 export interface PanoFreshness {
+  branchTotal?: number;
+  lateCount?: number;
+  branches?: BranchFreshness[];
   asOf: string;
   sources: {
     id: string;
