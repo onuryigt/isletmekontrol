@@ -40,6 +40,16 @@ function ambiguous(error: unknown) {
   return !(error instanceof ApiError) || error.status === 0 || error.status === 408 || error.status >= 500;
 }
 
+// Başarılı HTTP yanıtı tek başına kayıt kanıtı değil. Eksik gövdeyi de
+// bağlantı kaybı gibi ele al ki yeni kayıt yerine aynı istek yinelensin.
+export function confirmedFinancialRecord<T>(value: T, occurrenceId?: string): T {
+  if (!value || typeof value !== 'object' || !('id' in value) || typeof value.id !== 'string' || !value.id.trim()
+    || (occurrenceId !== undefined && (value.id !== occurrenceId || !('status' in value) || value.status !== 'PAID'))) {
+    throw new ApiError(0, t('Kayıt doğrulanamadı'));
+  }
+  return value;
+}
+
 /** Bir tuşlama, bir kayıt. Belirsiz bir yanıtı ancak kişinin isteğiyle,
  * ilk gövde ve ilk anahtarla tekrar gönder. Formu veya dosyayı saklama alanına yazma. */
 export function useFinancialRecord<T>(options: Options<T>) {

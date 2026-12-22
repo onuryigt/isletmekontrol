@@ -34,7 +34,7 @@ import { StatTile, StatusBadge } from '../../../components/ui';
 import { FINANCE_INVALIDATE, financeQs, kurusOf, OTHER_PAYMENT_BADGE, type OtherPayment, type PaymentMethodKey, tlInput, useFinanceMeta, useOtherPayments } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
-import { useFinancialRecord } from '../useFinancialRecord';
+import { confirmedFinancialRecord, useFinancialRecord } from '../useFinancialRecord';
 import { PaymentMethodField, paymentSelection } from './PaymentMethodField';
 import { DayField, Documents, ExportButtons, FilterBar, filterOf, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope, useRange } from './common';
 import { t } from '../../../i18n';
@@ -77,7 +77,9 @@ function PaymentDialog({ payment, branches, initialBranch, onClose }: { payment:
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
   const save = useFinancialRecord({
     create: !payment, onClose, invalidate: FINANCE_INVALIDATE,
-    write: (api, body, init) => payment ? api.patch(`/finance/other-payments/${payment.id}`, body) : api.post('/finance/other-payments', body, init),
+    write: async (api, body, init) => payment
+      ? api.patch(`/finance/other-payments/${payment.id}`, body)
+      : confirmedFinancialRecord(await api.post('/finance/other-payments', body, init)),
   });
   const paymentChoice = paymentSelection(meta, d.paymentMethod);
   const submit = () => {

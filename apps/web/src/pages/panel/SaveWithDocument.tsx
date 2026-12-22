@@ -7,7 +7,7 @@ import { ErrorAlert } from '../../components/common';
 import { t } from '../../i18n';
 import { useSession } from '../../lib/session';
 import { duringTransfer, reportMissingDocument } from './DocumentNotices';
-import { useFinancialRecord } from './useFinancialRecord';
+import { confirmedFinancialRecord, useFinancialRecord } from './useFinancialRecord';
 
 type Body = Record<string, unknown>;
 type Options<T> = {
@@ -92,7 +92,7 @@ export function useSaveWithDocument<T extends { id: string }>(options: Options<T
       const config = options;
       const current = isCurrentSession;
       const saved = await config.write(api, body, init);
-      if (init && !saved?.id) throw new Error(t('Kayıt doğrulanamadı'));
+      if (init) confirmedFinancialRecord(saved);
       if (current() && config.afterWrite) {
         try { await config.afterWrite(api, saved); } catch { /* Kayıt tamamlandı. Bağlama hatası ikinci kayıt açmamalı. */ }
       }

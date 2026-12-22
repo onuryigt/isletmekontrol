@@ -51,7 +51,7 @@ import {
 } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
-import { useFinancialRecord } from '../useFinancialRecord';
+import { confirmedFinancialRecord, useFinancialRecord } from '../useFinancialRecord';
 import { MoneyField } from './common';
 import { t as translate } from '../../../i18n';
 
@@ -148,7 +148,7 @@ function FormBody({ form, onClose, setWriting }: { form: ClosingForm; onClose():
   const remove = useAccountMutation((api) => api.delete(`/finance/closings/${c!.id}`), FINANCE_INVALIDATE);
   const addExpense = useFinancialRecord({
     create: true, onClose, invalidate: FINANCE_INVALIDATE,
-    write: (api, body, init) => api.post('/finance/expenses', body, init),
+    write: async (api, body, init) => confirmedFinancialRecord(await api.post('/finance/expenses', body, init)),
   });
   useEffect(() => {
     setWriting(addExpense.isPending);
