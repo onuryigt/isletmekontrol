@@ -38,6 +38,7 @@ import type { Count } from './drawer/types';
 import { Drawer, type DrawerView } from './drawer/Drawer';
 import { TerminalTools, type Destination } from './TerminalTools';
 import { VersionBanner } from './VersionBanner';
+import { InterruptedPayment } from './payment/InterruptedPayment';
 import { OpsRetry } from './OpsRetry';
 import { TopBar } from './TopBar';
 import { defaultFilter, filterFromSearch, filterToSearch, HISTORY_SCREEN, type ReceiptFilter, type StatusParts } from '../../lib/posD1a';
@@ -407,6 +408,7 @@ export function TerminalApp({
     <FiscalBoundary api={api} live={live}>
     <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
     <KitchenEvents api={api} settings={settings}>
+      <InterruptedPayment rt={rt} terminalId={home.terminal.id} member={membershipId} />
       {drawerView && <Drawer initial={drawerView} api={api} memberId={membershipId} dismiss={() => setDrawerView(undefined)} lock={onLock} onDayEnd={onDayEnd}/>}
       <VersionBanner minimum={home.minimumVersion} occupied={openBusy || (view.kind === 'sale' && occupied)} />
       {startShift && <Alert sx={{ position: 'fixed', zIndex: 1450, top: 0, right: 0 }} onClose={() => setStartShift(false)}

@@ -62,9 +62,32 @@ describe('§24 ikinci kasadan kesintide nakit (ekran)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Yine de al' }));
     const paid = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
     expect(within(paid).getByLabelText('Verilecek para üstü')).toHaveTextContent('₺25,00');
-    // Uyarı yeniden sorulmadı; kesin kayıt ana kasaya gitti.
-    expect(hub.checks).toHaveLength(1);
+    // Karar anında durum bir kez daha soruldu; uyarı sürse de açık kararla tek kayıt gitti.
+    expect(hub.checks).toHaveLength(2);
+    expect(hub.checks[1]).toMatchObject({ type: 'PAY', amount: 7500, tendered: 10000 });
     await waitFor(() => expect(hub!.sent).toHaveLength(1));
+    srv.net.down = false;
+    await waitFor(() => expect(srv.applied.filter((c) => c.type === 'PAY')).toHaveLength(1));
+  });
+
+  it.each([
+    ['ana kasa bu arada tahsile başladı', { ...rejected('PAY_BUSY', 'Ana kasada ödeme işlemi sürüyor (Kasa 1). İşlem bitene kadar para almayın.')().response, paymentInProgress: true as const }, /Ana kasada ödeme işlemi sürüyor \(Kasa 1\)/],
+    ['hesap bu arada değişti', rejected('PAY_STALE', 'Hesap değişmiş: kalan 2500.')().response, /Hesap ana kasada değişmiş/],
+  ])('uyarı açıkken %s: eski "Yine de al" kararı geçmez, para alınmaz', async (_, later, text) => {
+    let asked = 0;
+    const first = rejected('PAY_BUSY', 'Başka kasada (Kasa 3) ödeme alınıyor olabilir. Önce oraya sorun.');
+    hub = stubHub(() => (++asked === 1 ? first() : { kind: 'rejected' as const, response: later }));
+    const srv = offlineServer({ replay: true });
+    const dialog = await cashDialog(srv);
+    await userEvent.click(within(dialog).getByRole('button', { name: /Ödemeyi al/ }));
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Yine de al' }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Ödeme alındı' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Yine de al' })).not.toBeInTheDocument();
+    expect(hub.sent).toEqual([]);
+    srv.net.down = false;
+    await new Promise((r) => setTimeout(r, 100));
+    expect(srv.applied.filter((c) => c.type === 'PAY')).toEqual([]);
   });
 
   it('PAY_STALE (kalan değişti): para alınmaz, kasiyer uyarıyı görür, kuyruğa ödeme yazılmaz', async () => {
