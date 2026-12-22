@@ -16,6 +16,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma } from '@prisma/client';
+import { createHash } from 'node:crypto';
 import QRCode from 'qrcode';
 
 import { Access } from '../access/access';
@@ -41,6 +42,13 @@ import {
   TRUSTED_DEVICE_DAYS,
 } from './two-factor';
 import { tmsg } from '../i18n/msg';
+
+/**
+ * Girişte doğrulanan parolanın kısa özeti (saklanan özetin özeti). Ara jeton
+ * bunu taşır: parola değişince önceki parolayla başlamış giriş tamamlanamaz.
+ * Jeton zamanı saniye olduğu için `iat` aynı saniyedeki değişikliği göremezdi.
+ */
+const passwordMark = (passwordHash: string) => createHash('sha256').update(passwordHash).digest('base64url').slice(0, 22);
 
 type TotpUser = { id: string; totpSecret: string | null; totpEnabledAt: Date | null; totpLastStep: bigint | null; totpBackupCodes: Prisma.JsonValue };
 
@@ -184,17 +192,21 @@ export class TwoFactorService {
     });
   }
 
-  challenge(userId: string): Promise<string> {
-    return this.jwt.signAsync({ sub: userId, typ: 'login-2fa', portal: currentRequestMeta().portal }, { expiresIn: LOGIN_CHALLENGE_SECONDS });
+  /** İkinci adımın jetonu; yalnızca `passwordHash` geçerli parola kaldıkça işe yarar. */
+  challenge(userId: string, passwordHash: string): Promise<string> {
+    return this.jwt.signAsync({ sub: userId, typ: 'login-2fa', pwd: passwordMark(passwordHash), portal: currentRequestMeta().portal }, { expiresIn: LOGIN_CHALLENGE_SECONDS });
   }
 
-  /** İkinci adım: jeton + kod. Doğruysa kişi kimliği (ve istenirse cihaz jetonu) döner. */
-  async completeLogin(challenge: string, code: string, remember: boolean): Promise<{ userId: string; deviceToken: string | null; backupCodeUsed: boolean }> {
-    const payload = await this.jwt.verifyAsync<{ sub?: string; typ?: string; portal?: string }>(challenge ?? '').catch(() => null);
+  /**
+   * İkinci adım: jeton + kod. Doğruysa kişi kimliği (ve istenirse cihaz jetonu)
+   * döner. `passwordHash` denetlenen paroladır; oturum açılırken yeniden bakılır.
+   */
+  async completeLogin(challenge: string, code: string, remember: boolean): Promise<{ userId: string; passwordHash: string; deviceToken: string | null; backupCodeUsed: boolean }> {
+    const payload = await this.jwt.verifyAsync<{ sub?: string; typ?: string; pwd?: string; portal?: string }>(challenge ?? '').catch(() => null);
     if (!payload?.sub || payload.typ !== 'login-2fa' || payload.portal !== currentRequestMeta().portal) throw new UnauthorizedException('Giriş adımının süresi doldu. Yeniden giriş yapın.');
     const userId = payload.sub;
     const user = await this.load(userId);
-    if (!user?.totpEnabledAt) throw new UnauthorizedException('Giriş adımının süresi doldu. Yeniden giriş yapın.');
+    if (!user?.totpEnabledAt || payload.pwd !== passwordMark(user.passwordHash)) throw new UnauthorizedException('Giriş adımının süresi doldu. Yeniden giriş yapın.');
     await this.assertNotLocked(userId);
     let backupCodeUsed = false;
     try {
@@ -215,7 +227,7 @@ export class TwoFactorService {
       );
       deviceToken = t.token;
     }
-    return { userId, deviceToken, backupCodeUsed };
+    return { userId, passwordHash: user.passwordHash, deviceToken, backupCodeUsed };
   }
 
   private async assertNotLocked(userId: string) {

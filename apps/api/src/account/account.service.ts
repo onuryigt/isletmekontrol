@@ -139,7 +139,7 @@ export class AccountService {
       onCommit(() => this.send(user.email, passwordChangedMail({ name: user.fullName, when: formatDate(now, undefined, lang) }, lang)));
       return r.count;
     });
-    const fresh = await this.sessions.issue(userId, { event: false });
+    const fresh = await this.sessions.issue(userId, passwordHash, { event: false });
     return { accessToken: fresh.token, sessionId: fresh.sessionId, closedSessions: Math.max(0, revoked - (sessionId ? 1 : 0)) };
   }
 

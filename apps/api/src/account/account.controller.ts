@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
 
-import { CurrentSessionId, CurrentUserId, Public, UserOnly } from '../common/decorators';
+import { CurrentSessionId, CurrentUserId, Public, SignOut, UserOnly } from '../common/decorators';
 import { LIMITS, RateLimit } from '../common/rate-limit';
 import { AccountService } from './account.service';
 import { ChangePasswordDto, EmailChangeConfirmDto, EmailChangeDto, UpdateProfileDto } from './account.dto';
@@ -82,8 +82,12 @@ export class AccountController {
     return this.account.securityEvents(userId);
   }
 
-  /** Bu cihazdaki oturumu kapatır (jeton hemen geçersiz olur). */
+  /**
+   * Bu cihazdaki oturumu kapatır (jeton hemen geçersiz olur). Jetonun süresi
+   * dolmuşsa da kapatır: aynı oturum başka yerde yenilenmiş olabilir.
+   */
   @UserOnly()
+  @SignOut()
   @HttpCode(200)
   @Post('auth/logout')
   logout(@CurrentUserId() userId: string, @CurrentSessionId() sessionId?: string) {

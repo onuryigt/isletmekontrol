@@ -1,4 +1,5 @@
 import { INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { Client } from 'pg';
 import request from 'supertest';
 import { MemoryMailSender } from '../src/mail/mail';
@@ -132,6 +133,19 @@ describe('Roof POS HQ ve Team', () => {
     await post(team, '/auth/logout', token).expect(200);
     expect((await renew(team, token).expect(401)).body.code).toBe('SESSION_ENDED');
     await renew('app.roofpos.com', customer.token).expect(200);
+  });
+
+  it('süresi dolmuş portal jetonuyla çıkış yalnızca kendi adresinde oturumu kapatır', async () => {
+    const jwt = app.get(JwtService, { strict: false });
+    const base = (await login(team, support).expect(200)).body.accessToken;
+    const fresh = (await post(team, '/auth/session/renew', base).expect(200)).body.accessToken;
+    const { sub, sid, portal } = jwt.decode(base);
+    const old = await jwt.signAsync({ sub, sid, portal, iat: Math.floor(Date.now() / 1000) - 7200 }, { expiresIn: 3600 });
+    for (const wrong of [hq, 'app.roofpos.com']) expect((await post(wrong, '/auth/logout', old).expect(401)).body.code).toBeUndefined();
+    expect((await get(team, '/me', old).expect(401)).body.code).toBe('SESSION_EXPIRED');
+    await get(team, '/me', fresh).expect(200);
+    await post(team, '/auth/logout', old).expect(200);
+    for (const token of [base, fresh]) expect((await get(team, '/me', token).expect(401)).body.code).toBe('SESSION_ENDED');
   });
 
   it('oturumlar adrese bağlı, görev değişikliği ve kapatma anında geçerli', async () => {

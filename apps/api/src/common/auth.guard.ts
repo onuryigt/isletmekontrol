@@ -26,7 +26,7 @@ import { currentPortal, portalDenied } from '../platform/portal';
 import { PlatformAuthService } from '../platform/platform-auth.service';
 import { PlatformTokens, ViewClaims } from '../platform/platform-tokens';
 import { PlatformViewService } from '../platform/view.service';
-import { ALLOW_READ_ONLY_KEY, OWNER_ONLY_KEY, PERMISSION_KEY, PUBLIC_KEY, USER_ONLY_KEY, VERIFIED_EMAIL_KEY } from './decorators';
+import { ALLOW_READ_ONLY_KEY, OWNER_ONLY_KEY, PERMISSION_KEY, PUBLIC_KEY, SIGN_OUT_KEY, USER_ONLY_KEY, VERIFIED_EMAIL_KEY } from './decorators';
 import { TokenVerifier } from './token-verifier';
 import { ALLOW_WITHOUT_2FA_KEY } from '../account/two-factor.decorator';
 import { tmsg } from '../i18n/msg';
@@ -72,7 +72,10 @@ export class AuthGuard implements CanActivate {
     const view = await this.platformTokens.verifyViewHeader(req.headers['authorization']);
     if (view) return this.viewRequest(req, view, context);
 
-    const { userId, emailVerified, sessionId, twoFactorEnabled } = await this.tokens.verify(req.headers['authorization']);
+    const authorization = req.headers['authorization'];
+    const { userId, emailVerified, sessionId, twoFactorEnabled } = this.reflector.getAllAndOverride<boolean>(SIGN_OUT_KEY, targets)
+      ? await this.tokens.verifyForSignOut(authorization)
+      : await this.tokens.verify(authorization);
     req.userId = userId;
     req.sessionId = sessionId;
     req.emailVerified = emailVerified;

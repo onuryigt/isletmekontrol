@@ -7,6 +7,8 @@ import { sessionActive, type SessionState } from '../account/sessions.service';
 import { PrismaService } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
 
+export type TokenIdentity = { userId: string; emailVerified: boolean; sessionId?: string; twoFactorEnabled?: boolean };
+
 type Payload = { sub: string; sid?: string; iat?: number; typ?: string; portal?: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -20,7 +22,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Süresi dolan oturum 401 `SESSION_EXPIRED`, bilerek kapatılan 401
  * `SESSION_ENDED` alır; bozuk, başka türden ya da başka sitenin jetonu kodsuz
  * 401 alır. Süresi dolmuş jetonun içeriği yalnızca doğru kodu seçmek için
- * okunur; hiçbir durumda kişi olarak kabul edilmez.
+ * okunur; kişi olarak kabul edilmez. Tek istisna çıkıştır (`verifyForSignOut`):
+ * orada jeton yalnızca kendi oturumunu kapatabilir.
  */
 @Injectable()
 export class TokenVerifier {
@@ -37,7 +40,25 @@ export class TokenVerifier {
   }
 
   /** Jetonu doğrular; kişinin e-postasını doğrulayıp doğrulamadığını da döner. */
-  async verify(header: unknown): Promise<{ userId: string; emailVerified: boolean; sessionId?: string; twoFactorEnabled?: boolean }> {
+  async verify(header: unknown): Promise<TokenIdentity> {
+    const { expired, ...identity } = await this.read(header);
+    if (expired) throw sessionExpired();
+    return identity;
+  }
+
+  /**
+   * Yalnızca çıkış ucu için: süresi dolmuş ama başka her yönüyle doğru jeton da
+   * geçer. Oturum başka bir sekmede ya da kopyada yenilenmiş olabilir; "Çıkış"
+   * onu da kapatmalıdır. Oturum kimliği olmayan jetonda kapatılacak satır yoktur.
+   */
+  async verifyForSignOut(header: unknown): Promise<TokenIdentity> {
+    const { expired, ...identity } = await this.read(header);
+    if (expired && !identity.sessionId) throw sessionExpired();
+    return identity;
+  }
+
+  /** Jetonu ve oturumunu denetler; süresinin dolduğunu atmaz, `expired` ile bildirir. */
+  private async read(header: unknown): Promise<TokenIdentity & { expired: boolean }> {
     if (typeof header !== 'string' || !header.startsWith('Bearer ')) throw new UnauthorizedException();
     const now = this.now();
     const token = header.slice(7);
@@ -66,7 +87,6 @@ export class TokenVerifier {
     const { user, passwordChanged, state } = found;
     if (passwordChanged) throw sessionEnded(tmsg('Parolanız değişti, yeniden giriş yapın.'));
     if (state === 'ended') throw sessionEnded();
-    if (expired || state === 'expired') throw sessionExpired();
-    return { userId: sub, emailVerified: !!user.emailVerifiedAt, sessionId: sid, twoFactorEnabled: !!user.totpEnabledAt };
+    return { userId: sub, emailVerified: !!user.emailVerifiedAt, sessionId: sid, twoFactorEnabled: !!user.totpEnabledAt, expired: expired || state === 'expired' };
   }
 }

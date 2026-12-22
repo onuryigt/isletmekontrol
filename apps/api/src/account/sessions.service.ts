@@ -11,7 +11,7 @@
  * Oturum kimliği olmayan eski jetonlar süreleri dolana kadar geçerlidir
  * (geriye uyum); parola değişikliği onları da `passwordChangedAt` ile kapatır.
  */
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma } from '@prisma/client';
 
@@ -107,11 +107,18 @@ export class SessionsService {
     private readonly jwt: JwtService,
   ) {}
 
-  /** Yeni oturum açar ve jetonunu döner (giriş, kayıt, davetle katılım, parola değişikliği). */
-  async issue(userId: string, opts: { event?: boolean } = {}): Promise<{ token: string; sessionId: string }> {
+  /**
+   * Yeni oturum açar ve jetonunu döner (giriş, kayıt, davetle katılım, parola
+   * değişikliği). `passwordHash`, çağıranın doğruladığı ya da yazdığı paroladır:
+   * kişi satırı paylaşımlı kilitlenir ve parola bu arada değiştiyse oturum
+   * açılmaz. Değişiklik kilidi beklerse yeni oturumu da görüp kapatır.
+   */
+  async issue(userId: string, passwordHash: string, opts: { event?: boolean } = {}): Promise<{ token: string; sessionId: string }> {
     const req = currentRequestMeta();
     const now = this.now();
     const session = await this.db.run({ userId }, async (tx) => {
+      const [user] = await tx.$queryRaw<{ password_hash: string }[]>`SELECT password_hash FROM users WHERE id = ${userId}::uuid FOR SHARE`;
+      if (user?.password_hash !== passwordHash) throw new UnauthorizedException('Parolanız değişti, yeniden giriş yapın.');
       const row = await tx.userSession.create({
         data: {
           userId,
