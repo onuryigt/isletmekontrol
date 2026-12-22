@@ -18,6 +18,7 @@ import {
   DialogContent,
   DialogContentText,
   DialogTitle,
+  LinearProgress,
   MenuItem,
   Stack,
   Table,
@@ -29,7 +30,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
@@ -66,11 +67,16 @@ export function posScreenAddress(origin = typeof window !== 'undefined' ? window
 export function PosTerminalsPage() {
   const { accountId } = useSession();
   const scope = usePosBranch();
+  const [selected, setSelected] = useState<string>();
+  const choose = (id: string) => {
+    setSelected(id);
+    scope.setBranchId(id);
+  };
   // Şube değişince eski formlar, PIN bildirimleri ve bekleyen yanıtların dinleyicileri birlikte kapanır.
-  return <BranchTerminals key={JSON.stringify([accountId, scope.branch?.businessId, scope.branch?.id])} {...scope} />;
+  return <BranchTerminals key={JSON.stringify([accountId, scope.branch?.businessId, scope.branch?.id])} {...scope} setBranchId={choose} focusBranch={!!selected && scope.branch?.id === selected} />;
 }
 
-function BranchTerminals({ units, branch, setBranchId }: ReturnType<typeof usePosBranch>) {
+function BranchTerminals({ units, branch, setBranchId, focusBranch }: ReturnType<typeof usePosBranch> & { focusBranch: boolean }) {
   const terminals = usePosTerminals(branch?.id);
   const settings = usePosSettings(branch?.businessId);
   const [tuning, setTuning] = useState<PosTerminal | null>(null);
@@ -125,7 +131,7 @@ function BranchTerminals({ units, branch, setBranchId }: ReturnType<typeof usePo
       ) : (
         <>
           <Stack direction="row" spacing={1.5} sx={{ mb: 2 }}>
-            <BranchPicker branches={units.branches} value={branch.id} onChange={setBranchId} />
+            <BranchPicker autoFocus={focusBranch} branches={units.branches} value={branch.id} onChange={setBranchId} />
             <PinCoverButton key={branch.id} branch={branch} />
           </Stack>
           {attached === branch.id && <Alert severity="success" onClose={() => setAttached('')} sx={{ mb: 2 }}>{translate('Cihazda işletme ve şubeyi kontrol edip eşlemeyi tamamlayın.')}</Alert>}
@@ -279,22 +285,28 @@ function CreateDialog(props: {
   const confirm = useAccountMutation((api, body: object) => api.post('/pos/terminal/activation/confirm', body), POS_TERMINALS_INVALIDATE);
   const create = useAccountMutation((api, body: object) => api.post<PosPairingResponse>('/pos/terminals', body), POS_TERMINALS_INVALIDATE);
   const here = useAccountMutation((api, body: object) => api.post<PosPairHereResponse>('/pos/terminals/pair-here', body), POS_TERMINALS_INVALIDATE);
+  // İki dokunuş arasında sorgu durumu henüz ekrana yansımamış olabilir.
+  const submitting = useRef(false);
+  const release = () => { submitting.current = false; };
+  const cancel = () => { if (!submitting.current && !busy) props.onClose(); };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (busy || !name.trim()) return;
+    if (submitting.current || busy || !name.trim() || (code && code.length !== 6) || (activation && activation.length !== 6)) return;
     const body = { branchId: props.branchId, name: name.trim() };
     if (props.mode === 'here' && readTerminalToken()) return props.onPairConflict();
-    if (props.mode === 'here') here.mutate(body, { onSuccess: props.onPairedHere });
-    else if (code.length === 6) attach.mutate({ ...body, code }, { onSuccess: props.onAttached });
-    else if (activation.length === 6) confirm.mutate({ ...body, code: activation }, { onSuccess: props.onClose });
-    else if (!code && !activation) create.mutate(body, { onSuccess: props.onPairing });
+    submitting.current = true;
+    if (props.mode === 'here') here.mutate(body, { onSuccess: props.onPairedHere, onSettled: release });
+    else if (code) attach.mutate({ ...body, code }, { onSuccess: props.onAttached, onSettled: release });
+    else if (activation) confirm.mutate({ ...body, code: activation }, { onSuccess: props.onClose, onSettled: release });
+    else create.mutate(body, { onSuccess: props.onPairing, onSettled: release });
   };
   const busy = create.isPending || here.isPending || attach.isPending || confirm.isPending;
   return (
-    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth aria-labelledby="pos-term-create">
-      <form onSubmit={submit} noValidate>
+    <Dialog open onClose={cancel} maxWidth="xs" fullWidth aria-labelledby="pos-term-create">
+      <form aria-busy={busy} onSubmit={submit} noValidate>
         <DialogTitle id="pos-term-create">{props.mode === 'here' ? translate('Bu cihazı terminal yap') : translate('Terminal ekle')}</DialogTitle>
         <DialogContent>
+          {busy && <LinearProgress aria-labelledby="pos-term-create" sx={{ mb: 1 }} />}
           <DialogContentText sx={{ mb: 2, overflowWrap: 'anywhere' }}>
             {props.businessName} ·
 
@@ -302,7 +314,7 @@ function CreateDialog(props: {
               ? translate('Bu tarayıcı {branchName} şubesinin satış terminali olur ve satış ekranı açılır. Personel burada kendi PIN\'iyle satış yapar.', { branchName: props.branchName })
               : translate('{branchName} şubesine terminal eklemek için cihazdaki kodu ilgili alana yazın. Panelden kod almak için iki alanı da boş bırakın.', { branchName: props.branchName })}
           </DialogContentText>
-          <TextField fullWidth autoFocus label={translate('Terminal adı')} value={name} onChange={(e) => setName(e.target.value)} required helperText={translate('Örn. Bar kasası, Bahçe tableti')} slotProps={{ htmlInput: { maxLength: 60 } }} />
+          <TextField fullWidth autoFocus disabled={busy} label={translate('Terminal adı')} value={name} onChange={(e) => setName(e.target.value)} required helperText={translate('Örn. Bar kasası, Bahçe tableti')} slotProps={{ htmlInput: { maxLength: 60 } }} />
           <Box sx={{ mt: 2 }}>
             {props.mode === 'code' && <Stack spacing={2}>
               <TextField fullWidth label={translate('Cihaz kodu (isteğe bağlı)')} value={code} disabled={busy || !!activation}
@@ -318,7 +330,7 @@ function CreateDialog(props: {
           </Box>
         </DialogContent>
         <DialogActions>
-          <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
+          <Button disabled={busy} onClick={cancel}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={busy || !name.trim() || (!!code && code.length !== 6) || (!!activation && activation.length !== 6)}>
             {props.mode === 'here' ? translate('Terminal yap ve satış ekranını aç') : code ? translate('Cihaz kodunu onayla') : activation ? translate('Cihazı eşle') : translate('Ekle ve kod al')}
           </Button>
@@ -339,7 +351,7 @@ function PairingDialog({ pairing, onClose, renew, busy, error }: {
   const left = countdownText(pairing.pairingExpiresAt, now);
   const expired = new Date(pairing.pairingExpiresAt).getTime() <= now;
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-pair-title">
+    <Dialog open onClose={busy ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-pair-title">
       <DialogTitle id="pos-pair-title">{translate('Eşleme kodu')}</DialogTitle>
       <DialogContent>
         <Typography sx={{ overflowWrap: 'anywhere' }}>
@@ -351,6 +363,7 @@ function PairingDialog({ pairing, onClose, renew, busy, error }: {
         <Typography role="timer" aria-live="off" sx={{ textAlign: 'center', fontVariantNumeric: 'tabular-nums', color: expired ? 'error.main' : 'text.secondary' }}>
           {expired ? translate('Kodun süresi doldu. Yeni kod alın.') : translate('Kalan süre {left}', { left })}
         </Typography>
+        {busy && <LinearProgress aria-labelledby="pos-pair-title" />}
         {expired && <Button disabled={busy} onClick={renew}>{translate('Yeni kod al')}</Button>}
         <ErrorAlert error={error} />
         <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
@@ -358,7 +371,7 @@ function PairingDialog({ pairing, onClose, renew, busy, error }: {
         </Typography>
       </DialogContent>
       <DialogActions>
-        <Button variant="contained" onClick={onClose}>
+        <Button variant="contained" disabled={busy} onClick={onClose}>
           {translate('Tamam')}
         </Button>
       </DialogActions>

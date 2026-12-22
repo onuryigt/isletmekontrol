@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -9,7 +9,7 @@ import { isManager } from '../../../lib/permissions';
 import type { MenuAdmin, MenuItem as PosMenuItem, PosPaymentMethodsResponse, PosStaffRow, PosTerminal } from '../../../lib/pos';
 import { countdownText, netPrice, pinProblem, POS_TERMINAL_STORAGE_KEY, taxBpOf } from '../../../lib/posPanel';
 import { SOURCE_KIND_LABEL } from '../../../lib/receipts';
-import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes, staffAccess } from '../../../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, gate, ownerAccess, reply, signedInRoutes, staffAccess } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { navFor } from '../PanelLayout';
 
@@ -465,6 +465,47 @@ describe('ödeme yöntemleri', () => {
 });
 
 describe('terminaller ve PIN', () => {
+  it('bekleyen eşleme Escape ile iptal edilmez, iki dokunuş tek anahtar kaydeder', async () => {
+    const user = userEvent.setup();
+    const wait = gate(reply(201, { terminal: terminal(), deviceToken: 'ipt_mock' }));
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', {
+      ...signedIn, routes: routes(posAccess(), { 'POST /pos/terminals/pair-here': wait.route }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Bu cihazı terminal yap' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Bu cihazı terminal yap' });
+    const button = within(dialog).getByRole('button', { name: 'Terminal yap ve satış ekranını aç' });
+    act(() => { button.click(); button.click(); });
+    await waitFor(() => expect(button).toBeDisabled());
+    await user.keyboard('{Escape}');
+    expect(dialog).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Vazgeç' })).toBeDisabled();
+    expect(within(dialog).getByRole('textbox', { name: /Terminal adı/ })).toBeDisabled();
+    expect(api.find('POST', '/pos/terminals/pair-here')).toHaveLength(1);
+    wait.open();
+    await waitFor(() => expect(localStorage.getItem(POS_TERMINAL_STORAGE_KEY)).toBe('ipt_mock'));
+    expect(screen.getByTestId('location')).toHaveTextContent('/satis');
+  });
+
+  it('eşleme başarısız olursa iptal ve yeniden deneme açılır', async () => {
+    const user = userEvent.setup();
+    const wait = gate(reply(409, { message: 'Eşleme reddedildi.' }));
+    renderApp('/panel/satis-ekrani/terminaller', {
+      ...signedIn, routes: routes(posAccess(), { 'POST /pos/terminals/pair-here': wait.route }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Bu cihazı terminal yap' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Bu cihazı terminal yap' });
+    const button = within(dialog).getByRole('button', { name: 'Terminal yap ve satış ekranını aç' });
+    await user.click(button);
+    await waitFor(() => expect(button).toBeDisabled());
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    wait.open();
+    expect(await within(dialog).findByText('Eşleme reddedildi.')).toBeVisible();
+    expect(button).toBeEnabled();
+    await user.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
+    expect(dialog).not.toBeInTheDocument();
+    expect(localStorage.getItem(POS_TERMINAL_STORAGE_KEY)).toBeNull();
+  });
+
   it.each(['şube', 'işletme', 'boş anahtar', 'kaldırılmış cihaz'])('yanlış eşleme yanıtıyla kasa açılmaz · %s', async kind => {
     const user = userEvent.setup();
     const row = terminal(kind === 'şube' ? { branchId: BRANCH2 } : kind === 'işletme' ? { businessId: 'other' } : kind === 'kaldırılmış cihaz' ? { status: 'REVOKED' } : {});
@@ -515,6 +556,30 @@ describe('terminaller ve PIN', () => {
     await user.click(await screen.findByRole('option', { name: 'Moda' }));
     await screen.findByText('Satış yapabilen kişi yok');
     expect(screen.queryByText('Deniz Kaya için PIN kaydedildi.')).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Şube' })).toHaveFocus();
+  });
+
+  it.each([
+    ['Cihaz kodu (isteğe bağlı)', 'Cihaz kodunu onayla', '/pos/terminals/attach'],
+    ['Aktivasyon kodu', 'Cihazı eşle', '/pos/terminal/activation/confirm'],
+  ])('%s ile kaydederken ikinci istek çıkmaz ve cevap beklenir', async (label, submit, path) => {
+    const user = userEvent.setup();
+    const wait = gate(reply(201, { ok: true }));
+    const { api } = renderApp('/panel/satis-ekrani/terminaller', {
+      ...signedIn, routes: routes(posAccess(), { ['POST ' + path]: wait.route }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Terminal ekle' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Terminal ekle' });
+    await user.type(within(dialog).getByLabelText(label), '123456');
+    const button = within(dialog).getByRole('button', { name: submit });
+    act(() => { button.click(); button.click(); });
+    expect(await within(dialog).findByRole('progressbar')).toBeVisible();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(dialog).toBeVisible();
+    expect(api.find('POST', path)).toHaveLength(1);
+    wait.open();
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(localStorage.getItem(POS_TERMINAL_STORAGE_KEY)).toBeNull();
   });
 
   it('terminal ekleyince büyük eşleme kodunu ve geri sayımı gösterir', async () => {

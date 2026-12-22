@@ -68,11 +68,11 @@ export function usePosBranch() {
   return { units, branch, setBranchId };
 }
 
-export function BranchPicker({ branches, value, onChange }: { branches: PosUnitBranch[]; value: string | undefined; onChange(id: string): void }) {
+export function BranchPicker({ branches, value, onChange, autoFocus = false }: { autoFocus?: boolean; branches: PosUnitBranch[]; value: string | undefined; onChange(id: string): void }) {
   if (branches.length < 2) return null;
   const multi = new Set(branches.map((b) => b.businessId)).size > 1;
   return (
-    <TextField select size="small" label={translate('Şube')} value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: { xs: 0, sm: 200 }, maxWidth: '100%' }}>
+    <TextField select autoFocus={autoFocus} size="small" label={translate('Şube')} value={value ?? ''} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: { xs: 0, sm: 200 }, maxWidth: '100%' }}>
       {branches.map((b) => (
         <MenuItem key={b.id} value={b.id}>
           {multi ? `${b.businessName} · ${b.name}` : b.name}
