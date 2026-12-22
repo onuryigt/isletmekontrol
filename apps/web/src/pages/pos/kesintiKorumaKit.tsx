@@ -157,7 +157,79 @@ export const satirlar = (ad: string) => {
 /** Ekrandaki toplam adet: basılan ve basılmayan adet ayrı satırda da durabilir. */
 export const adet = (ad: string) => satirlar(ad).reduce((n, b) => n + Number(/, ([\d.,]+) (?:adet|kg)/.exec(b.getAttribute('aria-label')!)![1].replace(',', '.')), 0);
 
+// ---- Satış adımları ----
+
+/** Basılmış ürün reddi (sözleşme, kural 11). */
+export const RET = /Bu ürün mutfağa basıldı\. İptali internet gelince yapılır\./;
+export const urun = (ad: string) => screen.findByRole('button', { name: new RegExp(`^${ad}, ₺`) });
+export async function ekle(ad: string) {
+  const once = adet(ad);
+  await userEvent.click(await urun(ad));
+  await waitFor(() => expect(adet(ad)).toBe(once + 1));
+}
+export async function mutfaga() {
+  const dugme = await screen.findByRole('button', { name: /^Mutfağa gönder/ }, { timeout: 5000 });
+  await waitFor(() => expect(dugme).toBeEnabled()); // yenilemeden sonra kuyruk okunurken kapalı
+  await userEvent.click(dugme);
+}
+/** Son satır: basılmamış adet ayrı satırda gösterilirse o. */
+export const son = (ad: string) => satirlar(ad).at(-1)!.closest('li')!;
+export const eksi = (ad: string) => userEvent.click(within(son(ad)).getByRole('button', { name: `${ad} adedini azalt` }));
+export const arti = (ad: string) => userEvent.click(within(son(ad)).getByRole('button', { name: `${ad} adedini artır` }));
+export async function sil(ad: string) {
+  const li = son(ad);
+  const arac = within(li).getByRole('button', { name: `${ad} araçları` });
+  await waitFor(() => expect(arac).toBeEnabled()); // yenilemeden sonra kuyruk okunurken kapalı
+  if (arac.getAttribute('aria-expanded') !== 'true') await userEvent.click(arac);
+  await userEvent.click(within(li).getByRole('button', { name: new RegExp(`^${ad} kalemini (sil|iptal et)$`) }));
+}
+/** Yeni fiş ya da kuyruk kaydı çıkmadığını söylemeden önce ekrana tanınan süre. */
+export const dur = (ms = 400) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+
 export const kuyruk = (factory: IDBFactory) => createPosDb(factory).getAll<OutboxEntry>('outbox');
+
+// ---- Mutfağa giden adetler ----
+
+const topla = (o: Record<string, number>, ad: string, n: number) => { if (n) o[ad] = (o[ad] ?? 0) + n; };
+
+/** Kasadan çıkan mutfak fişleri: fiş başına ürün ve adet ("2 x Çay" satırları). */
+export const fisler = (kasa: { isler: TillJob[] }): Record<string, number>[] => kasa.isler.filter((j) => j.kind === 'KITCHEN').map((j) => {
+  const out: Record<string, number> = {};
+  for (const l of (j.document as { lines: { text?: string }[] }).lines) {
+    const m = /^\+?([\d.,]+) x (.+?)(?: \(|$)/.exec(l.text ?? '');
+    if (m) topla(out, m[2], Number(m[1].replace(',', '.')));
+  }
+  return out;
+});
+
+/**
+ * Sunucuya ulaşan mutfak gönderimleri, sırasıyla: gönderim başına o ana kadar eklenip
+ * daha önce gönderilmemiş ürünler ve kasanın bastığı adet. Sunucu ikisi tutmazsa fişi
+ * yeniden basar. `gonderilmemis`: hiçbir gönderimin arkasında kalmayan ürünler.
+ * Adedin ADD_ITEM ile mi SET_QUANTITY ile mi arttığına bakılmaz.
+ */
+export function sunucuGonderimleri(srv: KorumaSunucusu, ticketId: string) {
+  const ad = (id: string) => genisPaket.items.find((i) => i.id === id || `line-${i.id.slice(-1)}` === id)?.name ?? id;
+  const toplam: Record<string, number> = {};
+  const gonderilen: Record<string, number> = {};
+  const fark = () => {
+    const out: Record<string, number> = {};
+    for (const [a, n] of Object.entries(toplam)) topla(out, a, n - (gonderilen[a] ?? 0));
+    return out;
+  };
+  const gonderimler: { urunler: Record<string, number>; basilan: number }[] = [];
+  for (const c of srv.applied.filter((x) => x.ticketId === ticketId)) {
+    if (c.type === 'ADD_ITEM') topla(toplam, ad(c.menuItemId), c.quantity ?? 1);
+    else if (c.type === 'SET_QUANTITY') toplam[ad(c.lineId)] = c.quantity;
+    else if (c.type === 'REMOVE_LINE') toplam[ad(c.lineId)] = 0;
+    else if (c.type === 'SEND') {
+      const isaret = ((c.localPrinted ?? []) as string[]).map((m) => /:KITCHEN:(\d+)$/.exec(m)?.[1]).filter(Boolean);
+      gonderimler.push({ urunler: fark(), basilan: isaret.reduce((n, m) => n + Number(m) / 1000, 0) });
+      Object.assign(gonderilen, toplam);
+    }
+  }
+  return { gonderimler, gonderilmemis: fark() };
+}
 
 // ---- Düz PIN araması ----
 

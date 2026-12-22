@@ -8,11 +8,10 @@ import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ac, adet, baglan, genisPaket, kasaUygulamasi, kes, korumaSunucusu, type KorumaSunucusu, kuyruk, opsOf, pinSaklanmadi, satirlar } from './kesintiKorumaKit';
+import { ac, adet, baglan, ekle, eksi, genisPaket, kasaUygulamasi, kes, korumaSunucusu, type KorumaSunucusu, kuyruk, mutfaga, opsOf, pinSaklanmadi, RET, satirlar, sil, son, urun } from './kesintiKorumaKit';
 import { HubLink } from './offline/hub/link';
 import { openLineTools } from './ticketPanelTestTools';
 
-const RET = /Bu ürün mutfağa basıldı\. İptali internet gelince yapılır\./;
 const AZALTAN = ['REMOVE_LINE', 'VOID_LINE', 'WASTE_LINE', 'DISCARD', 'CANCEL_TICKET'];
 
 let kasa: ReturnType<typeof kasaUygulamasi>;
@@ -29,15 +28,6 @@ afterEach(() => {
   localStorage.clear();
 });
 
-const urun = (ad: string) => screen.findByRole('button', { name: new RegExp(`^${ad}, ₺`) });
-async function ekle(ad: string) {
-  const once = adet(ad);
-  await userEvent.click(await urun(ad));
-  await waitFor(() => expect(adet(ad)).toBe(once + 1));
-}
-async function mutfaga() {
-  await userEvent.click(await screen.findByRole('button', { name: /^Mutfağa gönder/ }, { timeout: 5000 }));
-}
 async function bas() {
   await mutfaga();
   expect(await screen.findByText(/^Mutfak fişi kasadan basıldı/)).toBeInTheDocument();
@@ -53,16 +43,6 @@ async function basilmis(urunler: string[] = ['Çay'], srv: KorumaSunucusu = koru
   return { srv, view };
 }
 
-/** Son satır: basılmamış adet ayrı satırda gösterilirse o. */
-const son = (ad: string) => satirlar(ad).at(-1)!.closest('li')!;
-const eksi = (ad: string) => userEvent.click(within(son(ad)).getByRole('button', { name: `${ad} adedini azalt` }));
-async function sil(ad: string) {
-  const li = son(ad);
-  const arac = within(li).getByRole('button', { name: `${ad} araçları` });
-  await waitFor(() => expect(arac).toBeEnabled()); // yenilemeden sonra kuyruk okunurken kapalı
-  if (arac.getAttribute('aria-expanded') !== 'true') await userEvent.click(arac);
-  await userEvent.click(within(li).getByRole('button', { name: new RegExp(`^${ad} kalemini (sil|iptal et)$`) }));
-}
 async function temizle() {
   await userEvent.click(await screen.findByRole('button', { name: 'Sepet araçları' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Temizle' }));
