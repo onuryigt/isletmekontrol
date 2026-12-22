@@ -192,16 +192,15 @@ describe('kampanya sınırları', () => {
 });
 
 describe('kampanyanın saati şubenin saat dilimindedir', () => {
-  /** İkinci kasanın kendi kuyruğu dışarıda: yayında kalemin saati yoktur (aşağıdaki son teste bakın). */
-  function expectTimed(rows: Row[], defs: ReturnType<typeof autoPromo>[], ops: Op[], total: number, timezone = 'Europe/Istanbul') {
-    const want = amounts(serverPrice(rows, {}, defs, ops, timezone));
+  function expectTimed(rows: Row[], defs: ReturnType<typeof autoPromo>[], ops: Op[], total: number, timezone = 'Europe/Istanbul', terms: Terms = {}) {
+    const want = amounts(serverPrice(rows, terms, defs, ops, timezone));
     expect(want.total).toBe(total);
-    const t = tills(serverTicket(rows, {}, defs), ops, rulesOf(defs, NO_SERVICE, timezone));
+    const t = tills(serverTicket(rows, terms, defs, timezone), ops, rulesOf(defs, NO_SERVICE, timezone));
     expect(t.hub.ticket.net).toBe(total);
-    expect(t.own.localPriceIssue).toBeUndefined();
-    expect(t.second.localPriceIssue).toBeUndefined();
-    expect(seen(t.own)).toEqual(want);
-    expect(seen(t.second)).toEqual(want);
+    for (const view of [t.own, t.second, t.secondOwn]) {
+      expect(view.localPriceIssue).toBeUndefined();
+      expect(seen(view)).toEqual(want);
+    }
   }
   const happy = [autoPromo({ effectValue: 5000, itemIds: ['cay'], dailyStart: '17:00', dailyEnd: '18:00' })];
 
@@ -216,6 +215,8 @@ describe('kampanyanın saati şubenin saat dilimindedir', () => {
 
   it('aynı an başka saat diliminde farklı sonuç verir: Berlin 17:30, İstanbul 19:30', () => {
     const ops = [add('cay', 1, '2026-12-21T16:30:00.000Z')];
+    // Eşitleme ekleme anından sonradır; ileri saatli komutu sunucu kendi saatine çeker.
+    vi.setSystemTime(new Date('2026-12-21T17:00:00.000Z'));
     expectTimed([tost], happy, ops, 11_000, 'Europe/Berlin');
     expectTimed([tost], happy, ops, 12_000, 'Europe/Istanbul');
   });
@@ -225,10 +226,21 @@ describe('kampanyanın saati şubenin saat dilimindedir', () => {
     expectTimed([tost], [autoPromo({ effectValue: 5000, itemIds: ['cay'], weekdays: [7] })], [add('cay', 1, '2026-12-20T21:30:00.000Z')], 12_000);
   });
 
-  it('adisyon kampanyası kalemin değil şimdiki saatin penceresine bakar', () => {
+  it('adisyon kampanyası son hesap anının penceresine bakar: sunucunun son değerlendirmesi ile son komutun geç olanı', () => {
     const at = '2026-12-21T14:30:00.000Z'; // 17:30; şimdi 18:30
-    expectTimed([tost], [autoPromo({ scope: 'TICKET', dailyStart: '17:00', dailyEnd: '18:00' })], [add('cay', 1, at)], 12_000);
-    expectTimed([tost], [autoPromo({ scope: 'TICKET', dailyStart: '18:00', dailyEnd: '19:00' })], [add('cay', 1, at)], 10_800);
+    const five = [autoPromo({ scope: 'TICKET', dailyStart: '17:00', dailyEnd: '18:00' })];
+    const six = [autoPromo({ scope: 'TICKET', dailyStart: '18:00', dailyEnd: '19:00' })];
+    // Tostu sunucu 18:30'da değerlendirdi: geç gelen 17:30 komutu hesabı geriye götürmez.
+    expect(serverTicket([tost], {}, five).promotionsAt).toBe(NOW);
+    expectTimed([tost], five, [add('cay', 1, at)], 12_000);
+    expectTimed([tost], six, [add('cay', 1, at)], 10_800);
+    // Sunucu en son 17:00'de baktı: son an 17:30 eklemesidir, eşitlemenin 18:30'da olması değiştirmez.
+    const early = [{ ...tost, at: '2026-12-21T14:00:00.000Z' }];
+    expectTimed(early, five, [add('cay', 1, at)], 10_800);
+    expectTimed(early, six, [add('cay', 1, at)], 12_000);
+    // Göçten önceki adisyonda değerlendirme anı boştur: yalnız komutun anı.
+    expectTimed([tost], five, [add('cay', 1, at)], 10_800, undefined, { promotionsAt: null });
+    expectTimed([tost], six, [add('cay', 1, at)], 12_000, undefined, { promotionsAt: null });
   });
 
   it('tarih aralığı ve haftalık program', () => {
@@ -246,8 +258,13 @@ describe('kampanyanın saati şubenin saat dilimindedir', () => {
     expectStopped(base, [add('cay')], rulesOf([autoPromo({ startsAt: 'yarın' })]));
   });
 
-  it('kalemin saatini bilmeyen kasa tahmin etmez: kendi eklediği ürün varken ikinci kasa durur', () => {
-    const t = tills(serverTicket([tost]), [add('cay', 1, '2026-12-21T14:30:00.000Z')], rulesOf(happy));
+  it('ikinci kasa kalemin saatini yayından bilir; saati göndermeyen eski sunucuda tahmin etmez, durur', () => {
+    const ops = [add('cay', 1, '2026-12-21T14:30:00.000Z')];
+    expectTimed([tost], happy, ops, 11_000);
+    const { promotionsAt: _, ...base } = serverTicket([tost]);
+    const old = { ...base, lines: base.lines.map(({ orderedAt: __, ...l }) => l) } as Ticket;
+    const t = tills(old, ops, rulesOf(happy));
+    expect(t.own.total).toBe(11_000);
     expect(t.secondOwn.localPriceIssue).toBe('INCOMPLETE');
   });
 });

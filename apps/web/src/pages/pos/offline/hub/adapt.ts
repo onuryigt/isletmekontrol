@@ -124,6 +124,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const addedAt = new Map(base.lines.map(l => [l.id, l.orderedAt ?? l.createdAt]));
   let lines: HubLine[] = base.lines.map((l: ViewLine) => ({
     ...(l.orderedAt ? { orderedAt: l.orderedAt } : {}),
+    ...(l.createdAt && l.orderedAt && l.createdAt !== l.orderedAt ? { createdAt: l.createdAt } : {}),
     ...(l.mergedAdds?.length ? { mergedAdds: l.mergedAdds } : {}),
     ...(l.children?.length ? { taxParts: shareTaxParts(l) } : {}),
     ...(l.discount ? { discount: shareDiscount(l.discount) } : {}),
@@ -155,6 +156,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
       const added = addedLines(e, c as AddItem, itemName, menu);
       for (const l of added) {
         l.orderedAt = clock(e.createdAt);
+        if (e.createdAt && e.createdAt !== l.orderedAt) l.createdAt = e.createdAt;
         addedAt.set(l.id, l.orderedAt);
       }
       lines = [...lines, ...added];
@@ -288,6 +290,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
       return {
         id: l.id, menuItemId: typeof l.menuItemId === 'string' ? l.menuItemId : null,
         orderedAt: l.orderedAt,
+        ...(l.createdAt ? { createdAt: l.createdAt } : {}),
         name: `${l.name}${opts.length ? ` (${opts.join(', ')})` : ''}${incomplete ? ' · eksik bilgi' : ''}`,
         code: null, categoryName: null, unitPrice: unit, quantity: l.quantity, total, taxRateBp: typeof l.taxRateBp === 'number' ? l.taxRateBp : 0,
         addedByName: '', kind: 'ITEM', note: l.note, configKey: null, children: [], displayUnitPrice: unit, displayTotal: total, sent: l.sent,

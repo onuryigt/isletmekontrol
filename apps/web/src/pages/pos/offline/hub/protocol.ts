@@ -191,6 +191,8 @@ export type HubDiscount = Pick<LineDiscount, 'type' | 'value' | 'amount' | 'maxA
 
 export interface HubLine {
   orderedAt?: string;
+  /** Hesap saati düzeltildiyse ilk kayıt anı da diğer kasaya gider. */
+  createdAt?: string;
   /** Birleşen eklemelerin kaynağı. Gönderen cihaz kendi adedini ikinci kez eklemez. */
   mergedAdds?: { opId: string; quantity: number }[];
   taxParts?: { unit: number; rate: number }[];
