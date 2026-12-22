@@ -483,3 +483,25 @@ it('mutfak yetkisi kalkınca kartları gizler, kasanın eşlemesini korur ve sor
   expect(post).not.toHaveBeenCalled();
   expect(readTerminalToken()).toBe('deneme');
 });
+
+it('tarayıcı çevrimiçi kalsa da kasa bağlantısı kopunca telefon girişi durur ve kendiliğinden başlamaz', async () => {
+  const home = { terminal: { id: 'd', name: 'Kasa' }, staff: [] } as unknown as TerminalHome;
+  const qr = vi.fn(async () => ({ token: 'kod', expiresAt: new Date(Date.now() + 30000).toISOString(), svg: '<svg/>' }));
+  const consume = vi.fn(async () => ({ pending: true }));
+  const api = { qr, consume } as unknown as PosApi;
+  const props = { home, api, login: vi.fn(), onSession: vi.fn(), onFatal: vi.fn() };
+  const pin = (active: boolean) => <MemoryRouter><PinScreen {...props} offline={{ active, available: {} }} /></MemoryRouter>;
+  const view = render(pin(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Telefonla giriş' }));
+  await tick();
+  expect(screen.getByAltText('Terminal QR')).toBeVisible();
+  view.rerender(pin(true));
+  await tick(5000);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Telefonla giriş' })).toBeNull();
+  view.rerender(pin(false));
+  await tick(5000);
+  expect(screen.getByRole('button', { name: 'Telefonla giriş' })).toBeVisible();
+  expect(consume).not.toHaveBeenCalled();
+  expect(qr).toHaveBeenCalledTimes(1);
+});

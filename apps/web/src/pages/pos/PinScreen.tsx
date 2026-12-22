@@ -13,7 +13,7 @@ import LockIcon from '@mui/icons-material/Lock';
 import CloudOffOutlinedIcon from '@mui/icons-material/CloudOffOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import { Alert, Box, Button, ButtonBase, Link, Stack, Typography, IconButton } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, Link, Stack, Typography, IconButton, useMediaQuery } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
@@ -132,6 +132,8 @@ export function PinScreen({
   const register = useRegister();
   const { businessName, branchName, name } = home.terminal;
   const showDirect = direct && !offline?.active;
+  const compactPhone = useMediaQuery('(max-width: 539px) and (max-height: 740px)');
+  const phone = api && !offline?.active && target !== 'shift' && <TerminalQr api={api} onSession={enter} />;
   const round = { width: 44, height: 44, border: '1px solid ' + ds.line, color: ds.ink };
 
   return (
@@ -173,6 +175,7 @@ export function PinScreen({
           )}
           {target && <Alert severity="info" onClose={() => choose(target)}>{destinations[target]} · {t('PIN gerekli', 'PIN required')}</Alert>}
           {api && target === 'shift' && <AttendanceCode api={api} />}
+          {compactPhone && phone}
           <div className="pin-panel">
             {home.settings?.role === 'KDS' && <Button href="/mutfak" variant="contained" sx={{ minHeight: 48 }}>{t('Mutfak ekranını aç', 'Kitchen display')}</Button>}
             {(selected || showDirect) && <div>
@@ -204,7 +207,7 @@ export function PinScreen({
               <Typography sx={{ ...displayNumberSx, fontSize: 18, lineHeight: 1 }} aria-label={t('Saat', 'Clock')}>{timeOf(now)}</Typography>
               <Typography variant="caption" color="text.secondary">{fmtLongDay(now)}</Typography>
             </Box>
-            {api && target !== 'shift' && <TerminalQr api={api} onSession={enter} />}
+            {!compactPhone && phone}
             <MoreMenu locked businessId={home.terminal.businessId} extra={(['cash', 'expense', 'kitchen'] as const).map(key => ({
               key, label: destinations[key], hint: t('PIN gerekli', 'PIN required'), icon: <AccessTimeIcon />, run: () => choose(key),
             }))} />
