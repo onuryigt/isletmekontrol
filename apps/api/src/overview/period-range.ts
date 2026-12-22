@@ -7,7 +7,7 @@
  * aralık) önceki dönemin son günü "aynı saate kadar" sayılır; yarım günü tam
  * günle kıyaslamamak için.
  */
-import { businessClock, OpenHours, silenceReference } from '../common/clock';
+import { openAt, OpenSpanOn, silenceReference } from '../common/clock';
 import { tmsg } from '../i18n/msg';
 
 export const PERIOD_PRESETS = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'last7', 'last30', 'custom'] as const;
@@ -316,8 +316,8 @@ export interface FreshnessBranch {
   name: string;
   businessName: string;
   timeZone: string;
-  /** Çalışma saatleri; girilmemişse null. */
-  hours: OpenHours | null;
+  /** Güne göre çalışma saatleri; girilmemişse null. */
+  hours: OpenSpanOn | null;
   lastSaleAt: Date | null;
   /** Şubeye bağlı, arşivlenmemiş kaynaklar. */
   sources: FreshnessSource[];
@@ -360,7 +360,7 @@ function branchRow(b: FreshnessBranch, now: Date): BranchFreshnessRow {
     businessName: b.businessName,
     state: 'NO_SOURCE',
     late: false,
-    openNow: b.hours ? businessClock(now, b.timeZone, b.hours).open : null,
+    openNow: b.hours ? openAt(now, b.timeZone, b.hours) : null,
     lastSaleAt: b.lastSaleAt?.toISOString() ?? null,
     lastDataAt: null,
     lastSyncOkAt: null,
@@ -375,7 +375,8 @@ function branchRow(b: FreshnessBranch, now: Date): BranchFreshnessRow {
       const state = freshnessOf(source, now);
       const limit = source.staleAfterMinutes;
       const silentFrom = (source.lastDataAt ?? source.createdAt).getTime();
-      const late = state === 'ERROR' || (limit !== null && silenceReference(now, b.timeZone, b.hours, limit).getTime() - silentFrom > limit * 60_000);
+      const until = limit === null ? null : silenceReference(now, b.timeZone, b.hours, limit);
+      const late = state === 'ERROR' || (limit !== null && until !== null && until.getTime() - silentFrom > limit * 60_000);
       return { source, state, late, dataAt: source.lastDataAt?.getTime() ?? -Infinity };
     });
   if (!active.length) return { ...row, state: 'PAUSED' };

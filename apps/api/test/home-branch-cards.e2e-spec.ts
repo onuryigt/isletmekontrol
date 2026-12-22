@@ -13,6 +13,10 @@ const DAY = 86_400_000;
 const istDay = (back: number) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() - back * DAY));
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 const ist = (day: string, hm: string) => new Date(`${day}T${hm}:00+03:00`).toISOString();
+/** Son biten haftanın ve bir öncekinin pazartesisi. */
+const thisMonday = addDays(istDay(0), -((new Date(`${istDay(0)}T00:00:00Z`).getUTCDay() + 6) % 7));
+const last = addDays(thisMonday, -7);
+const previous = addDays(thisMonday, -14);
 const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
 
 describe('anasayfa: şube kartları', () => {
@@ -75,7 +79,8 @@ describe('anasayfa: şube kartları', () => {
 
     beforeAll(async () => {
       wide = await newSource('Gizli Ortak Kasa');
-      await push(wide, A.branchId, [{ soldAt: minutesAgo(200).toISOString(), total: 100 }]);
+      // Geçen haftanın satışı da var: hafta karşılaştırması bu bölümün satışlarından etkilenmemeli.
+      await push(wide, A.branchId, [{ soldAt: minutesAgo(200).toISOString(), total: 100 }, { soldAt: ist(last, '12:00'), total: 100 }]);
       await push(wide, kadikoyId, [{ soldAt: minutesAgo(5).toISOString(), total: 100 }]);
       await db.query(`UPDATE sales_sources SET stale_after_minutes = 60, last_sync_ok_at = now() WHERE id = $1`, [wide]);
       bound = await newSource('Moda kasası');
@@ -116,6 +121,13 @@ describe('anasayfa: şube kartları', () => {
       expect(res.branches[0]).toMatchObject({ branchId: kadikoyId, minutesSince: 3 });
     });
 
+    it('saati ileri olan kasanın satışı son satış sayılmaz', async () => {
+      await push(wide, kadikoyId, [{ soldAt: minutesAgo(-10).toISOString(), total: 40 }]);
+      const [row] = (await freshness(A, { branchId: kadikoyId })).branches;
+      expect(row.minutesSince).toBeGreaterThanOrEqual(3);
+      expect(Date.parse(row.lastSaleAt)).toBeLessThan(Date.now());
+    });
+
     it('şube müdürü ortak kasanın adını ve hatasını görmez, şubesinin durumunu görür', async () => {
       await db.query(`UPDATE sales_sources SET last_sync_error = 'gizli hata ayrıntısı', sync_failures = 3 WHERE id = $1`, [wide]);
       const mine = await freshness(manager);
@@ -134,14 +146,42 @@ describe('anasayfa: şube kartları', () => {
       // Çekme kaynağının duraklatması kendi durum kaydındadır.
       await db.query(`UPDATE sales_sources SET paused_at = NULL, kind = 'PULL', sync_state = '{"paused":true}' WHERE id = $1`, [bound]);
       expect(rowOf(await freshness(), moda)).toMatchObject({ state: 'PAUSED', late: false });
-      await db.query(`UPDATE sales_sources SET kind = 'API', sync_state = NULL WHERE id = $1`, [bound]);
+      // Aynı durum kaydı başka türde bir kaynağı duraklatmaz.
+      await db.query(`UPDATE sales_sources SET kind = 'API' WHERE id = $1`, [bound]);
       expect(rowOf(await freshness(), moda)).toMatchObject({ state: 'LATE', late: true });
+      await db.query(`UPDATE sales_sources SET sync_state = NULL WHERE id = $1`, [bound]);
     });
 
     it('çalışma saati girilen şubede açık olup olmadığı yazılır', async () => {
       await db.query(`INSERT INTO branch_sales_targets (id, account_id, branch_id, daily_amounts, open_hour, close_hour, updated_at) VALUES (gen_random_uuid(), $1, $2, '{0,0,0,0,0,0,0}', 0, 24, now())`, [A.accountId, moda]);
       expect(rowOf(await freshness(), moda)).toMatchObject({ openNow: true });
       await db.query(`DELETE FROM branch_sales_targets WHERE branch_id = $1`, [moda]);
+    });
+
+    it('ayarlardaki haftalık çalışma saatleri ciro hedefi olmadan da geçerlidir; kapalı gün gecikme sayılmaz', async () => {
+      const today = (new Date(`${istDay(0)}T00:00:00Z`).getUTCDay() + 6) % 7;
+      const week = (day: (weekday: number) => object) => ({ days: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, closed: false, openMinute: 540, closeMinute: 1080, ...day(weekday) })) });
+      const save = (body: object) => api(A).put(`/branches/${moda}/working-hours`).send(body).expect(200);
+      expect(rowOf(await freshness(), moda)).toMatchObject({ openNow: null, late: true });
+
+      // Dün, bugün ve yarın kapalı: son kapanıştan sonra gelen veri gecikmiş değildir.
+      const closed = [6, 0, 1].map((n) => (today + n) % 7);
+      const saved = (await save(week((weekday) => ({ closed: closed.includes(weekday) })))).body;
+      expect(saved).toMatchObject({ configured: true, salesTarget: null, salesTargetSynced: false });
+      const row = { state: 'LATE', openNow: false, late: false, limitMinutes: 30 };
+      expect(rowOf(await freshness(), moda)).toMatchObject(row);
+      expect((await freshness()).lateCount).toBe(1);
+      // Hedef satırının tek saati kapalı günü bilmez; haftalık saat önce gelir.
+      await db.query(`INSERT INTO branch_sales_targets (id, account_id, branch_id, daily_amounts, open_hour, close_hour, updated_at) VALUES (gen_random_uuid(), $1, $2, '{0,0,0,0,0,0,0}', 0, 24, now())`, [A.accountId, moda]);
+      expect(rowOf(await freshness(), moda)).toMatchObject(row);
+      await db.query(`DELETE FROM branch_sales_targets WHERE branch_id = $1`, [moda]);
+
+      // On iki saat önce açılmış, on iki saat daha açık (testin çalıştığı saatten bağımsız).
+      const now = new Date(Date.now() + 3 * 3_600_000);
+      const gap = (now.getUTCHours() * 60 + now.getUTCMinutes() + 720) % 1440;
+      await save(week(() => ({ openMinute: (gap + 1) % 1440, closeMinute: gap })));
+      expect(rowOf(await freshness(), moda)).toMatchObject({ state: 'LATE', openNow: true, late: true });
+      await db.query(`DELETE FROM branch_working_hours WHERE branch_id = $1`, [moda]);
     });
 
     it('izinler ve hesap ayrımı', async () => {
@@ -159,13 +199,11 @@ describe('anasayfa: şube kartları', () => {
   });
 
   describe('yükselen ve düşen şubeler', () => {
-    const today = istDay(0);
-    const thisMonday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
-    const last = addDays(thisMonday, -7);
-    const previous = addDays(thisMonday, -14);
     const period = async (p: { token: string } = A, query: object = {}) => (await api(p).get('/overview/period').query(query).expect(200)).body;
 
     beforeAll(async () => {
+      // Tazelik bölümünün "200 dakika önce" satışı pazartesi gecesi son biten haftaya düşer.
+      await db.query('DELETE FROM sales WHERE account_id = $1', [A.accountId]);
       const src = await newSource('Hafta kasası');
       await push(src, A.branchId, [
         { soldAt: ist(thisMonday, '00:05'), total: 5_000 },

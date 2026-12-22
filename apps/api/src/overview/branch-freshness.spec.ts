@@ -1,4 +1,5 @@
-import { silenceReference } from '../common/clock';
+import { everyDay, openAt, silenceReference } from '../common/clock';
+import { weekSpans, WorkingDay } from '../settings/working-hours';
 import { branchFreshness, FreshnessBranch, FreshnessSource } from './period-range';
 
 const TZ = 'Europe/Istanbul';
@@ -6,8 +7,11 @@ const TZ = 'Europe/Istanbul';
 const at = (day: string, hm: string) => new Date(`${day}T${hm}:00+03:00`);
 const D = '2026-12-10';
 const E = '2026-12-11';
-const DAYTIME = { openHour: 9, closeHour: 23 };
-const NIGHT = { openHour: 18, closeHour: 2 };
+const DAYTIME = everyDay({ openHour: 9, closeHour: 23 });
+const NIGHT = everyDay({ openHour: 18, closeHour: 2 });
+/** Haftalık saatler: verilmeyen günler kapalı (0 pazartesi). 10 Aralık 2026 perşembedir (3). */
+const week = (days: Record<number, [open: number, close: number]>) =>
+  weekSpans(Array.from({ length: 7 }, (_, weekday): WorkingDay => ({ weekday, closed: !days[weekday], openMinute: (days[weekday]?.[0] ?? 9) * 60, closeMinute: (days[weekday]?.[1] ?? 18) * 60 })));
 
 const source = (over: Partial<FreshnessSource> = {}): FreshnessSource => ({
   name: 'Kasa',
@@ -51,11 +55,48 @@ describe('sessizliğin ölçüldüğü an', () => {
     expect(silenceReference(at(E, '18:30'), TZ, NIGHT, 60)).toEqual(at(E, '02:00'));
     expect(silenceReference(at(D, '03:00'), TZ, null, 60)).toEqual(at(D, '03:00'));
     // 24 saat açık: gün dönümünde son kapanış gece yarısıdır.
-    expect(silenceReference(at(E, '00:10'), TZ, { openHour: 0, closeHour: 24 }, 60)).toEqual(at(E, '00:00'));
+    expect(silenceReference(at(E, '00:10'), TZ, everyDay({ openHour: 0, closeHour: 24 }), 60)).toEqual(at(E, '00:00'));
+  });
+});
+
+describe('haftalık çalışma saatleri', () => {
+  it('kapalı günde son açık günün kapanışı, farklı günlerde o günün kendi saati geçerlidir', () => {
+    const w = week({ 1: [9, 18], 2: [9, 20], 4: [12, 22] });
+    // Perşembe kapalı: çarşambanın kapanışı.
+    expect(silenceReference(at(D, '15:00'), TZ, w, 60)).toEqual(at('2026-12-09', '20:00'));
+    expect(silenceReference(at(E, '12:30'), TZ, w, 60)).toEqual(at('2026-12-09', '20:00'));
+    expect(silenceReference(at(E, '13:00'), TZ, w, 60)).toEqual(at(E, '13:00'));
+    // Pazartesi: cuma kapanışı.
+    expect(silenceReference(at('2026-12-14', '15:00'), TZ, w, 60)).toEqual(at(E, '22:00'));
+    expect([openAt(at(D, '15:00'), TZ, w), openAt(at(E, '11:59'), TZ, w), openAt(at(E, '12:00'), TZ, w), openAt(at(E, '22:00'), TZ, w)]).toEqual([false, false, true, false]);
+  });
+
+  it('gece yarısını geçen gün, ertesi gün kapalı olsa da kapanışına kadar açıktır', () => {
+    const w = week({ 3: [18, 2] });
+    expect(openAt(at(E, '01:30'), TZ, w)).toBe(true);
+    expect(silenceReference(at(E, '01:30'), TZ, w, 60)).toEqual(at(E, '01:30'));
+    expect(openAt(at(E, '02:00'), TZ, w)).toBe(false);
+    expect(silenceReference(at(E, '15:00'), TZ, w, 60)).toEqual(at(E, '02:00'));
+    expect(week({ 3: [9, 0] })(D)).toEqual({ open: 540, close: 1440 });
+  });
+
+  it('haftada tek gün açık şubede bir önceki haftaya bakılır; bütün günler kapalıysa an yoktur', () => {
+    expect(silenceReference(at(D, '09:30'), TZ, week({ 3: [9, 18] }), 60)).toEqual(at('2026-12-03', '18:00'));
+    expect(silenceReference(at(D, '15:00'), TZ, week({}), 60)).toBeNull();
+    expect(openAt(at(D, '15:00'), TZ, week({}))).toBe(false);
   });
 });
 
 describe('şube başına kasa tazeliği', () => {
+  it('kapalı günde kapanışa kadar satan kasa gecikmiş değildir, kapanıştan önce susan gecikmiştir', () => {
+    const hours = week({ 0: [9, 18], 1: [9, 18], 2: [9, 18] });
+    const last = (hm: string) => ({ hours, sources: [source({ lastDataAt: at('2026-12-09', hm) })] });
+    expect(one(last('17:30'), at(D, '15:00'))).toMatchObject({ late: false, state: 'STALE', openNow: false });
+    expect(one(last('16:30'), at(D, '15:00'))).toMatchObject({ late: true, openNow: false });
+    expect(one({ ...last('16:30'), hours: week({}) }, at(D, '15:00'))).toMatchObject({ late: false, openNow: false });
+    expect(one({ hours: week({}), sources: [source({ lastSyncError: 'x', syncFailures: 1 })] }, at(D, '15:00'))).toMatchObject({ late: true, state: 'ERROR' });
+  });
+
   it('öğlen susan kasa kapanıştan sonra da ertesi sabah da gecikmiştir', () => {
     expect(one({}, at(D, '23:30'))).toMatchObject({ late: true, state: 'STALE', openNow: false, minutesSince: 690, limitMinutes: 60, sourceName: 'Kasa' });
     expect(one({}, at(E, '08:00'))).toMatchObject({ late: true, openNow: false });

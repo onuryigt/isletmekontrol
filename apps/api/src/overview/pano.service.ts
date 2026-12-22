@@ -17,6 +17,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
+import { everyDay } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { costRatio, laborFor, RateBook } from '../payroll/cost';
 import { dayStartIn } from '../reports/period';
@@ -24,6 +25,7 @@ import { dayIn } from '../workforce/dates';
 import { BREAK_SELECT } from '../workforce/breaks';
 import { syncStateOf } from '../pos-hub/sync-state';
 import { readLayer } from '../pos/settings';
+import { WorkingDay, weekSpans } from '../settings/working-hours';
 import { MISSING_CLOCK_OUT_HOURS } from './attention';
 import { basketBasis } from './overview.service';
 import { addDays, branchFreshness, branchMovers, changePct, eachDay, freshnessOf, FreshnessSource, fromDay, mondayOf, PeriodPreset, resolvePeriod, ResolvedPeriod, trendSummary, WeekPoint } from './period-range';
@@ -370,7 +372,7 @@ export class PanoService {
       for (const s of sources) counts[s.state] += 1;
 
       // Şube satırları: son satış (hangi kaynaktan geldiğiyle) ve çalışma saatleri.
-      const [lastSales, hours] = await Promise.all([
+      const [lastSales, targets, weekRows] = await Promise.all([
         tx.$queryRaw<{ branch_id: string; sold_at: Date; source_id: string }[]>(Prisma.sql`
           SELECT b.branch_id, l.sold_at, l.source_id
           FROM (VALUES ${Prisma.join(ids.map((id) => Prisma.sql`(${id}::uuid)`))}) AS b(branch_id)
@@ -380,9 +382,19 @@ export class PanoService {
             ORDER BY s.sold_at DESC LIMIT 1
           ) l`),
         tx.branchSalesTarget.findMany({ where: { branchId: { in: ids } }, select: { branchId: true, openHour: true, closeHour: true } }),
+        tx.branchWorkingHours.findMany({ where: { branchId: { in: ids } }, select: { branchId: true, weekday: true, closed: true, openMinute: true, closeMinute: true } }),
       ]);
       const lastSaleOf = new Map(lastSales.map((s) => [s.branch_id, s]));
-      const hoursOf = new Map(hours.map((h) => [h.branchId, h]));
+      // Ayarlardaki haftalık saat önce gelir (kapalı günü bilir); girilmemişse ciro hedefinin saati.
+      const weekOf = new Map<string, WorkingDay[]>();
+      for (const { branchId, ...d } of weekRows) weekOf.set(branchId, [...(weekOf.get(branchId) ?? []), d]);
+      const targetOf = new Map(targets.map((t) => [t.branchId, t]));
+      const hoursOf = (branchId: string) => {
+        const week = weekOf.get(branchId);
+        if (week?.length === 7) return weekSpans(week);
+        const target = targetOf.get(branchId);
+        return target ? everyDay(target) : null;
+      };
       const sourceOf = new Map<string, FreshnessSource>();
       const boundTo = new Map<string, FreshnessSource[]>();
       for (const { id, branchId, ...s } of rows) {
@@ -398,7 +410,7 @@ export class PanoService {
             name: b.name,
             businessName: b.businessName,
             timeZone: b.timezone,
-            hours: hoursOf.get(b.id) ?? null,
+            hours: hoursOf(b.id),
             lastSaleAt: last?.sold_at ?? null,
             sources: boundTo.get(b.id) ?? [],
             lastSaleSource: last ? (sourceOf.get(last.source_id) ?? null) : null,
