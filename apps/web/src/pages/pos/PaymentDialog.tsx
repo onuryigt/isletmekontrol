@@ -249,7 +249,7 @@ export function PaymentDialog({
               </Alert>
             )}
 
-            {!!error && (error as { code?: string }).code === 'POS_HUB_PAY_BUSY' ? (
+            {!!error && s.mode !== 'SPLIT' && (error as { code?: string }).code === 'POS_HUB_PAY_BUSY' ? (
               // §24: bilgi, engel değil: kasiyer önce öteki kasaya sorar, gerekirse yine de alır.
               <Alert
                 severity="warning"
