@@ -312,6 +312,8 @@ export function usePayments(d: PaymentDeps) {
           closeAll();
           return null;
         }
+        // Ayırma uyarısında gelen adisyon yalnız bilgi amaçlıdır. Kararı ödeme penceresi verir.
+        if (err instanceof ApiError && err.code === 'POS_HUB_PAY_BUSY') throw err;
         // Adisyon başka cihazda değişti ya da kapandı: pencereler kapanır, güncel hal ekranda.
         if (conflictTicket(err) && (err as { code?: string }).code !== 'TICKET_UNBALANCED' && (err as { code?: string }).code !== 'PAYMENT_PENDING') {
           setStep(null);
