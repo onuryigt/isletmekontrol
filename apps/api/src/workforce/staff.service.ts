@@ -45,7 +45,7 @@ export class StaffService {
       const branches = await activeBranches(tx);
       return branches
         .filter((b) => access.coversBranch(permission, b))
-        .map((b) => ({ id: b.id, name: b.name, businessId: b.businessId, businessName: b.businessName }))
+        .map((b) => ({ id: b.id, name: b.name, businessId: b.businessId, businessName: b.businessName, timezone: b.timezone }))
         .sort((a, b) => a.businessName.localeCompare(b.businessName, 'tr') || a.name.localeCompare(b.name, 'tr'));
     });
   }

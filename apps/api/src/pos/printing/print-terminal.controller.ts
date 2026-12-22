@@ -108,7 +108,7 @@ export class PosPrintTerminalController {
 export class PosDrawerAdminController {
   constructor(private readonly drawer: PosDrawerService) {}
 
-  /** Çekmece açılış kaydı ve özeti (satışsız açılış sayısı X/Z için). */
+  /** Çekmece geçmişi: yetkili şubeler, süzgeçler, sayfa ve sayfadan bağımsız özet. */
   @Get('drawer/log')
   @RequirePermission('POS_MANAGE')
   log(@CurrentAccess() access: Access, @Query() q: DrawerLogQueryDto) {
