@@ -21,6 +21,7 @@ import type { PosSettingsValues } from '../../../lib/posFloor';
 import type { ApprovalAction, ApprovalRequest, TerminalOps } from '../../../lib/posTicketOps';
 import { type PayConfirm, PaymentDialog, type PayStep } from '../PaymentDialog';
 import { conflictTicket, type PosApi } from '../posApi';
+import { matchesClosedTicket } from './closedTicketCheck';
 import { AccountPicker } from './AccountPicker';
 import { AccountsScreen } from './AccountsScreen';
 import { sendDirect } from './directCommand';
@@ -708,8 +709,15 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
   // ---- Kapanmış adisyon: iade, yeniden açma ----
   const direct = useCallback(
     async (ticket: Ticket, cmd: TicketCommand, action: string, label: string, amount: number) => {
-      // Listedeki sürüm eski olabilir: güncel hal okunur.
-      ticket = await api.getTicket(ticket.id).catch(() => ticket);
+      const current = await api.getTicket(ticket.id).catch(err => {
+        if (err instanceof ApiError && err.status >= 400 && err.status < 500) throw err;
+        return null;
+      });
+      if (!current) throw new ApiError(503, 'Adisyon doğrulanamadı. İşlem gönderilmedi. Bağlantıyı kontrol edip yeniden deneyin.');
+      if (!matchesClosedTicket(ticket, current)) {
+        throw new ApiError(409, 'Adisyon değişti veya bekleyen bir iade var. İşlem gönderilmedi. Geçmişteki güncel adisyonu kontrol edin.');
+      }
+      ticket = current;
       return approval.run((a) => sendDirect(api, ticket, { ...cmd, ...(a ? { approval: a } : {}) } as TicketCommand, { retryDelays }), `${label} · #${ticket.number}`, undefined,
         { ticket, cmd, sent: () => { onClose(); notify({ severity: 'info', text: `#${ticket.number} için onay istendi.` }); } }).catch((err) => {
         // Sunucu yetkiyi onay penceresi açmadan reddederse (eski sürüm) elle onay.
@@ -729,8 +737,8 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
         reasons={reasonsFor(reasonsOps, 'REFUND')}
         hint={hint(can.refund)}
         onClose={onClose}
-        onSubmit={async (v: RefundInput) => {
-          const res = await direct(tk, { type: 'REFUND', reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}), restock: v.restock, ...(v.lines ? { lines: v.lines } : {}) }, 'REFUND', 'İade', tk.total);
+        onSubmit={async (v: RefundInput, confirmedAmount) => {
+          const res = await direct(tk, { type: 'REFUND', reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}), restock: v.restock, ...(v.lines ? { lines: v.lines } : {}) }, 'REFUND', 'İade', confirmedAmount);
           if (!res) return;
           onClose();
           onRefunded?.(res);

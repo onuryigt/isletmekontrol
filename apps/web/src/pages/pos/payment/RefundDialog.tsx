@@ -25,7 +25,7 @@ export const refundShare = (l: TicketLine, q: number, returned = 0) => {
   return lineSelectionAmount({ net, quantity: refundable(l), paid: false }, q);
 };
 
-export function RefundDialog({ ticket, reasons, hint, onSubmit, onClose }: { ticket: Ticket; reasons: string[]; hint?: string | null; onSubmit(v: RefundInput): Promise<void>; onClose(): void }) {
+export function RefundDialog({ ticket, reasons, hint, onSubmit, onClose }: { ticket: Ticket; reasons: string[]; hint?: string | null; onSubmit(v: RefundInput, amount: number): Promise<void>; onClose(): void }) {
   const ds = useDs();
   const [mode, setMode] = useState<'FULL' | 'PARTIAL'>('FULL');
   const [qty, setQty] = useState<Map<string, number>>(() => new Map());
@@ -51,7 +51,7 @@ export function RefundDialog({ ticket, reasons, hint, onSubmit, onClose }: { tic
       danger
       hint={hint}
       canSubmit={!pending.length && amount > 0}
-      onSubmit={(r) => onSubmit({ ...r, restock, ...(mode === 'PARTIAL' ? { lines: picked } : {}) })}
+      onSubmit={(r) => onSubmit({ ...r, restock, ...(mode === 'PARTIAL' ? { lines: picked } : {}) }, amount)}
       onClose={onClose}
     >
       {pending.map((a) => <Alert key={a.id} severity="warning" sx={{ mb: 1 }}> {fmtMoney(a.amount)} tutarındaki iade işlemi bekliyor. Tekrar göndermeyin; cihazı kontrol edin.</Alert>)}

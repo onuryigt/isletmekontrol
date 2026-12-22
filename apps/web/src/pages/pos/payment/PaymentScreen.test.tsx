@@ -741,6 +741,30 @@ describe('kapanmış adisyon', () => {
     expect(screen.queryByText('İade')).toBeNull();
   });
 
+  it.each(['tutar', 'yöntem', 'bekleyen', 'bağlantı'])('iade onayı güncel adisyonla uyuşmazsa komut göndermez (%s)', async durum => {
+    const srv = payServer();
+    srv.routes['GET /pos/tickets/t1'] = () => {
+      const t = srv.ticket;
+      if (t.status !== 'PAID') return t;
+      if (durum === 'bağlantı') return reply(503, { message: 'Geçici kesinti' });
+      if (durum === 'yöntem') return { ...t, payments: t.payments.map(p => ({ ...p, kind: 'CASH' })) };
+      if (durum === 'bekleyen') return { ...t, refundAttempts: [{ id: 'p', seq: 1, amount: 500, status: 'PENDING' }] };
+      return { ...t, version: t.version + 1, refundedTotal: 500, refundableTotal: 1000 };
+    };
+    renderPos(srv.routes);
+    await addItems(srv, ['Çay']);
+    await userEvent.click(screen.getByRole('button', { name: /^Kredi kartı ile öde( |$)/ }));
+    const paid = await screen.findByRole('dialog', { name: 'Ödeme alındı' });
+    await userEvent.click(within(paid).getByRole('button', { name: 'İade' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Adisyon #12: iade' }));
+    await userEvent.click(dialog.getByRole('radio', { name: 'Müşteri iade etti' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'İade et · ₺15,00' }));
+    await waitFor(() => {
+      expect(srv.cmds.filter(c => c.body.type === 'REFUND')).toHaveLength(0);
+      expect(dialog.getByText(durum === 'bağlantı' ? /Adisyon doğrulanamadı/ : /Adisyon değişti/)).toBeVisible();
+    }, { timeout: 1500 });
+  });
+
   it('"Ödeme alındı" ekranından iade: sebep zorunlu, REFUND tam iade ve stoğa geri alma ile gider', async () => {
     const srv = payServer();
     renderPos(srv.routes);
