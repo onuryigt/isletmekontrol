@@ -4,7 +4,7 @@ import { Access } from '../access/access';
 import { PrismaService } from '../db/prisma.service';
 import { dueDates, ScheduleInput } from '../finance/finance';
 import { businessToday, dbDate, requireAny } from '../finance/finance-common';
-import { dayOf, ledgerScope, tableFile, tl } from '../finance/ledger-common';
+import { dayOf, ledgerScope, returnedAmounts, tableFile, tl } from '../finance/ledger-common';
 import { BankService } from './bank.service';
 import { TaxCalendarService } from './tax-calendar.service';
 import { addDay, bucketOf, dayStr, INSTRUMENT_LABEL, Instrument, TREASURY_READERS, weekBuckets } from './treasury';
@@ -78,6 +78,7 @@ export class TreasuryService {
         ? await tx.ledgerAllocation.groupBy({ by: ['invoiceId'], where: { invoiceId: { in: invoices.map((i) => i.id) }, payment: { status: 'APPROVED', deletedAt: null } }, _sum: { amount: true } })
         : [];
       const usedOf = new Map(used.map((u) => [u.invoiceId, u._sum.amount ?? 0]));
+      const returned = await returnedAmounts(tx, invoices.map((i) => i.id));
 
       const rows = weeks.map((w) => ({ ...w, inflow: { invoices: 0, cheques: 0, total: 0 }, outflow: { invoices: 0, cheques: 0, recurring: 0, taxes: 0, total: 0 }, net: 0, closing: 0 }));
       const overdue = { inflow: 0, outflow: 0 };
@@ -104,7 +105,7 @@ export class TreasuryService {
       };
 
       for (const inv of invoices) {
-        const open = inv.grandTotal - (usedOf.get(inv.id) ?? 0);
+        const open = inv.grandTotal - (usedOf.get(inv.id) ?? 0) - (returned.get(inv.id) ?? 0);
         if (open <= 0) continue;
         // Vadesi yazılmamış faturada carinin ödeme süresi, o da yoksa belge günü esas alınır.
         const due = inv.dueDate ? dayOf(inv.dueDate) : addDay(dayOf(inv.documentDate), inv.party?.paymentTermDays ?? 0);

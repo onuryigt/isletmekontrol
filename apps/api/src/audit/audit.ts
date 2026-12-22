@@ -236,6 +236,9 @@ export const AUDIT_ACTIONS = {
   'ledger.invoice_unapproved': 'Fatura onayı kaldırıldı',
   'ledger.invoice_cancelled': 'Fatura iptal edildi',
   'ledger.invoice_branch_moved': 'Belge başka şubeye taşındı',
+  'ledger.invoice_return_created': 'Faturadan iade açıldı',
+  'ledger.invoice_return_linked': 'İade faturası asıl faturaya bağlandı',
+  'ledger.invoice_return_unlinked': 'İade faturasının bağı kaldırıldı',
   'ledger.allocations_saved': 'Ödeme ya da tahsilat faturalarla eşlendi',
   // cari2 (B): cari ilişkileri.
   'ledger.payment_plan_created': 'Taksitli ödeme planı oluşturuldu',

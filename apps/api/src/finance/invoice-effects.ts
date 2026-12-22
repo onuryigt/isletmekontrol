@@ -29,7 +29,9 @@ export interface EffectInvoice {
   /** 50. aşama: stok kalemlerinin gireceği depo (boşsa şubenin satış deposu) ve transfer bağlantısı. */
   stockWarehouseId?: string | null;
   stockTransferId?: string | null;
-  lines: { id: string; productName: string; quantity: number; unit: string; unitPrice: number; base: number; vat: number; total: number; stockProductId?: string | null; stockUnitId?: string | null }[];
+  /** Bağlı iadede asıl fatura: stok ve maliyet onu izler. */
+  returnOfId?: string | null;
+  lines: { id: string; productName: string; quantity: number; unit: string; unitPrice: number; base: number; vat: number; total: number; stockProductId?: string | null; stockUnitId?: string | null; returnOfLineId?: string | null }[];
 }
 
 /** Uygulanan (ya da geri alınan) bir etki: denetim kaydına ve yanıta yazılır. */

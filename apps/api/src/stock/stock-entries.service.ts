@@ -6,6 +6,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
 import { PosEventsService } from '../pos/events.service';
+import { askOpenOrders, openOrdersFor } from '../purchasing/open-orders';
 import { CsvColumn } from '../reports/csv';
 import { baseCostOf, convertQuantity, convertUnitPrice, Dec, dec, num, splitPrice, UnitMismatchError } from './stock';
 import { seesCost, seesRecipeCost } from './cost-access';
@@ -111,10 +112,12 @@ export class StockEntriesService {
         // Kimlik, yetki denetiminden sonra aranır: yetkisi olmayan kullanıldığını öğrenmez.
         const { branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ENTRY']);
         const [saved] = (await findRepeat(tx, branch.id, key)) ?? [];
-        if (saved) return { ...(await this.detailIn(tx, access, saved)), duplicate: true };
+        if (saved) return { ...(await this.detailIn(tx, access, saved)), openOrderWarning: null, duplicate: true };
       }
       const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ENTRY'], { active: true });
       const entryDate = documentDay(dto.entryDate, branch.tz);
+      const openOrderWarning = await openOrdersFor(tx, access, { businessId: warehouse.businessId, branchId: branch.id, productIds: dto.lines.map((l) => l.productId), supplierName: dto.supplierName });
+      askOpenOrders(openOrderWarning, dto.confirmOpenOrder, 'Bu malın ya da tedarikçinin teslim bekleyen onaylı siparişi var. Malı siparişten teslim alın; ayrı bir mal ise bilerek devam edin.');
       const deviations = await this.checkPrices(tx, warehouse.businessId, dto, seesCost(access, [branch]));
       const name = await actorName(tx, access);
       const entry = await this.createIn(tx, { accountId: access.accountId, userId: access.userId, name }, { warehouse, branchId: branch.id, entryDate, supplierName: dto.supplierName, invoiceNo: dto.invoiceNo, note: dto.note, lines: dto.lines });
@@ -122,10 +125,10 @@ export class StockEntriesService {
         action: 'stock.entry_created',
         entityType: 'STOCK_ENTRY',
         entityId: entry.id,
-        meta: { branchId: branch.id, warehouse: warehouse.name, entryDate: iso(entryDate), lineCount: dto.lines.length, totalAmount: entry.totalAmount, supplierName: entry.supplierName, invoiceNo: entry.invoiceNo, ...(deviations.length ? { priceDeviations: deviations } : {}) },
+        meta: { branchId: branch.id, warehouse: warehouse.name, entryDate: iso(entryDate), lineCount: dto.lines.length, totalAmount: entry.totalAmount, supplierName: entry.supplierName, invoiceNo: entry.invoiceNo, ...(deviations.length ? { priceDeviations: deviations } : {}), ...(openOrderWarning ? { openOrders: openOrderWarning.orders.map((o) => o.no), openOrdersSeen: dto.confirmOpenOrder === true } : {}) },
       });
       if (key) await rememberRequest(tx, access.accountId, branch.id, key, [entry.id]);
-      return this.detailIn(tx, access, entry.id);
+      return { ...(await this.detailIn(tx, access, entry.id)), openOrderWarning };
     }));
   }
 

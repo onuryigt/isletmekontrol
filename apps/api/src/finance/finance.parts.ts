@@ -6,6 +6,7 @@ import { FinanceSetupService } from './finance-setup.service';
 import { FinanceController } from './finance.controller';
 import { FinanceScheduler } from './finance.scheduler';
 import { InvoiceEffects } from './invoice-effects';
+import { InvoiceReturnsService } from './invoice-returns.service';
 import { InvoicesService } from './invoices.service';
 import { LedgerReportsService } from './ledger-reports.service';
 import { LedgerSetupService } from './ledger-setup.service';
@@ -38,6 +39,7 @@ export const FINANCE_PROVIDERS = [
   PartiesService,
   InvoiceEffects,
   InvoicesService,
+  InvoiceReturnsService,
   LedgerReportsService,
   PartyRelationsService,
   StatementMailService,

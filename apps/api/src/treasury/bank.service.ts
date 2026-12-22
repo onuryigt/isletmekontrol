@@ -7,7 +7,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { assertPeriodOpen } from '../accounting/period-lock';
 import { activeBranches, coversPerson, expandUnits } from '../workforce/workplace';
 import { actorName, businessToday, coveredBranch, dbDate, ensureCategories, requireAny } from '../finance/finance-common';
-import { clean, coversAnyBranch, dayOf, ledgerScope, tableFile, tl } from '../finance/ledger-common';
+import { clean, coversAnyBranch, dayOf, ledgerScope, returnedAmounts, tableFile, tl } from '../finance/ledger-common';
 import { ChequesService } from './cheques.service';
 import { MoneyDocs } from './money-docs';
 import {
@@ -376,8 +376,9 @@ export class BankService {
       ? await tx.ledgerAllocation.groupBy({ by: ['invoiceId'], where: { invoiceId: { in: invoices.map((i) => i.id) }, payment: { status: 'APPROVED', deletedAt: null } }, _sum: { amount: true } })
       : [];
     const usedOf = new Map(used.map((u) => [u.invoiceId, u._sum.amount ?? 0]));
+    const returned = await returnedAmounts(tx, invoices.map((i) => i.id));
     const openDocs: OpenDocFacts[] = invoices
-      .map((i) => ({ id: i.id, partyId: i.partyId as string, kind: i.kind as 'SALES' | 'PURCHASE', documentNo: i.documentNo, open: i.grandTotal - (usedOf.get(i.id) ?? 0), dueDate: i.dueDate ? dayOf(i.dueDate) : null }))
+      .map((i) => ({ id: i.id, partyId: i.partyId as string, kind: i.kind as 'SALES' | 'PURCHASE', documentNo: i.documentNo, open: i.grandTotal - (usedOf.get(i.id) ?? 0) - (returned.get(i.id) ?? 0), dueDate: i.dueDate ? dayOf(i.dueDate) : null }))
       .filter((d) => d.open > 0);
     const linked = new Set(linkedExpenses.map((e) => e.expenseId));
     const partyName = new Map(parties.map((p) => [p.id, p.name]));

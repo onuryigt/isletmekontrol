@@ -1,5 +1,5 @@
 /**
- * Yanıtı kaybolan isteğin tekrarı: stok girişi, zayi ve transfer açma.
+ * Yanıtı kaybolan isteğin tekrarı: stok girişi, zayi, transfer açma ve faturadan iade.
  * Sözleşme kasa hareketlerininkiyle aynıdır: istek `clientRequestId` taşır;
  * aynı kimlik ve aynı içerik ilk kaydı `duplicate: true` ile döndürür, başka
  * içerik, tür, şube ya da hesap 409 REQUEST_ID_REUSED alır. Reddedilen istek
@@ -16,7 +16,7 @@ import type { CreateTransferDto } from './stock2.dto';
 type Content = (string | number | boolean | null | Content)[];
 export interface RequestKey {
   id: string;
-  kind: 'ENTRY' | 'WASTE' | 'TRANSFER';
+  kind: 'ENTRY' | 'WASTE' | 'TRANSFER' | 'INVOICE_RETURN';
   content: Content;
 }
 
@@ -25,7 +25,7 @@ const uuid = (v?: string | null) => v?.toLowerCase() ?? null;
 
 /*
  * Yalnız kaydı değiştiren alanlar karşılaştırılır. Onaylar (`force`,
- * `confirmPriceDeviation`) girmez. Gün yazılmadıysa boş kalır: gece yarısını
+ * `confirmPriceDeviation`, `confirmOpenOrder`) girmez. Gün yazılmadıysa boş kalır: gece yarısını
  * geçen tekrar da ilk kaydı bulur.
  */
 export const entryKey = (d: CreateEntryDto): RequestKey | null =>

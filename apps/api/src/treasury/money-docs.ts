@@ -6,7 +6,7 @@ import { audit } from '../audit/audit';
 import { Tx } from '../db/prisma.service';
 import { dbDate } from '../finance/finance-common';
 import { EffectInvoice, InvoiceEffects } from '../finance/invoice-effects';
-import { dayOf } from '../finance/ledger-common';
+import { dayOf, returnedAmounts } from '../finance/ledger-common';
 import { tlText } from './treasury';
 import { tmsg } from '../i18n/msg';
 
@@ -53,7 +53,8 @@ export class MoneyDocs {
       _sum: { amount: true },
     });
     const usedOf = new Map(used.map((u) => [u.invoiceId, u._sum.amount ?? 0]));
-    return rows.map((r) => ({ id: r.id, documentNo: r.documentNo, dueDate: r.dueDate ? dayOf(r.dueDate) : null, open: Math.max(0, r.grandTotal - (usedOf.get(r.id) ?? 0)) }));
+    const returned = await returnedAmounts(tx, rows.map((r) => r.id));
+    return rows.map((r) => ({ id: r.id, documentNo: r.documentNo, dueDate: r.dueDate ? dayOf(r.dueDate) : null, open: Math.max(0, r.grandTotal - (usedOf.get(r.id) ?? 0) - (returned.get(r.id) ?? 0)) }));
   }
 
   /** Onaylı belgeyi yazar, faturalara eşler, etkilerini uygular. Belge kimliği ve numarasını döner. */

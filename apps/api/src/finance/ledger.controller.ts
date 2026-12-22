@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { InvoiceReturnsService } from './invoice-returns.service';
 import { InvoicesService } from './invoices.service';
 import { PDF_MIME } from '../pdf/pdf';
 import { LedgerFile } from './ledger-common';
@@ -13,11 +14,13 @@ import {
   AllocationsDto,
   CreateInvoiceDto,
   CreatePartyDto,
+  CreateReturnDto,
   CreateTagDto,
   CreateVatGroupDto,
   InvoiceLineQueryDto,
   InvoiceListQueryDto,
   LedgerBusinessQueryDto,
+  LinkReturnDto,
   MoveBranchDto,
   OpenInvoicesQueryDto,
   PartyListQueryDto,
@@ -52,6 +55,7 @@ export class LedgerController {
     private readonly invoices: InvoicesService,
     private readonly reports: LedgerReportsService,
     private readonly audit: AuditService,
+    private readonly returns: InvoiceReturnsService,
   ) {}
 
   private async send(access: Access, res: Response, report: string, file: LedgerFile) {
@@ -244,7 +248,7 @@ export class LedgerController {
   @HttpCode(200)
   @RequirePermission('INVOICE_APPROVE')
   approveInvoice(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ApproveInvoiceDto) {
-    return this.invoices.approve(access, id, dto?.acknowledgePriceDeviation === true);
+    return this.invoices.approve(access, id, dto?.acknowledgePriceDeviation === true, dto?.confirmOpenOrder);
   }
 
   @Post('invoices/:id/reject')
@@ -266,6 +270,29 @@ export class LedgerController {
   @RequirePermission('INVOICE_APPROVE')
   cancelInvoice(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: ReasonDto) {
     return this.invoices.cancel(access, id, dto);
+  }
+
+  /** isletme-102: faturadan iade edilebilecek kalemler, miktarlar ve tutar. */
+  @Get('invoices/:id/returnable')
+  returnable(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.returns.returnable(access, id);
+  }
+
+  @Post('invoices/:id/returns')
+  @RequirePermission('INVOICE_CREATE')
+  createReturn(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: CreateReturnDto) {
+    return this.returns.create(access, id, dto);
+  }
+
+  /** Elle girilmiş iadeyi asıl faturasına bağlar. */
+  @Put('invoices/:id/return-of')
+  linkReturn(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: LinkReturnDto) {
+    return this.returns.link(access, id, dto);
+  }
+
+  @Delete('invoices/:id/return-of')
+  unlinkReturn(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.returns.unlink(access, id);
   }
 
   /** cari2: onaysız belgeyi başka şubeye taşır (iki şubede de belge girme yetkisi gerekir). */

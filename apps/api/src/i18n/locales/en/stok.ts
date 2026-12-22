@@ -137,6 +137,7 @@ const sozluk: Record<string, string> = {
   "Bu kayıt zaten iptal edilmiş.": "This entry has already been cancelled.",
   "Bu kısaltmayla bir birim zaten var.": "A unit with this abbreviation already exists.",
   "Bu madde için açık bir düzeltici görev zaten var.": "An open corrective task already exists for this item.",
+  "Bu malın ya da tedarikçinin teslim bekleyen onaylı siparişi var. Malı siparişten teslim alın; ayrı bir mal ise bilerek devam edin.": "There is an approved order awaiting delivery for these goods or this supplier. Receive the goods from the order; if these are separate goods, continue on purpose.",
   "Bu metin gönderilmez; kopyalayıp kendi e-postanızdan gönderin, sonra siparişi \"gönderildi\" olarak işaretleyin.": "This text is not sent automatically; copy it and send it from your own email, then mark the order as \"sent\".",
   "Bu reçete sürümle yönetiliyor; adım değişikliğini sürüm önerisi olarak gönderin.": "This recipe is managed with versions; submit the step change as a version proposal.",
   "Bu reçete sürümle yönetiliyor; değişikliği Üretim ekranından sürüm önerisi olarak gönderin.": "This recipe is managed with versions; submit the change as a version proposal from the Production screen.",

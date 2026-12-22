@@ -212,24 +212,47 @@ export const tl = (kurus: number) => kurus / 100;
 // Bakiye ve açık tutar
 // ---------------------------------------------------------------------------
 
+export interface PaidAmount {
+  paid: number;
+  pending: number;
+  /** Bağlı onaylı iadelerin toplamı. */
+  returned: number;
+  closed: number;
+}
+
 /**
- * Faturaların kapanan tutarı: yalnızca onaylı ödeme / tahsilat eşlemeleri
+ * Faturaların kapanan tutarı (`closed`: ödenen ve bağlı iade): yalnızca onaylı ödeme / tahsilat eşlemeleri
  * sayılır. `pending`: henüz onaylanmamış ödemelerin eşlediği tutar.
  */
-export async function paidAmounts(tx: Tx, invoiceIds: string[]): Promise<Map<string, { paid: number; pending: number }>> {
-  const map = new Map<string, { paid: number; pending: number }>();
+export async function paidAmounts(tx: Tx, invoiceIds: string[]): Promise<Map<string, PaidAmount>> {
+  const map = new Map<string, PaidAmount>();
   if (!invoiceIds.length) return map;
   const rows = await tx.ledgerAllocation.findMany({
     where: { invoiceId: { in: invoiceIds }, payment: { deletedAt: null, status: { in: ['APPROVED', 'DRAFT', 'PENDING'] } } },
     select: { invoiceId: true, amount: true, payment: { select: { status: true } } },
   });
   for (const r of rows) {
-    const cur = map.get(r.invoiceId) ?? { paid: 0, pending: 0 };
+    const cur = map.get(r.invoiceId) ?? { paid: 0, pending: 0, returned: 0, closed: 0 };
     if (r.payment.status === 'APPROVED') cur.paid += r.amount;
     else cur.pending += r.amount;
+    cur.closed = cur.paid;
     map.set(r.invoiceId, cur);
   }
+  for (const [id, returned] of await returnedAmounts(tx, invoiceIds)) {
+    const cur = map.get(id) ?? { paid: 0, pending: 0, returned: 0, closed: 0 };
+    map.set(id, { ...cur, returned, closed: cur.paid + returned });
+  }
   return map;
+}
+
+/**
+ * Faturalara bağlı onaylı iadelerin toplamı. Geri gönderilen malın bedeli
+ * ödenmez: fatura bu kadar kapanmış sayılır, yoksa vadesi geçmiş görünürdü.
+ */
+export async function returnedAmounts(tx: Tx, invoiceIds: string[]): Promise<Map<string, number>> {
+  if (!invoiceIds.length) return new Map();
+  const rows = await tx.ledgerInvoice.groupBy({ by: ['returnOfId'], where: { returnOfId: { in: invoiceIds }, status: 'APPROVED', deletedAt: null }, _sum: { grandTotal: true } });
+  return new Map(rows.map((r) => [r.returnOfId as string, r._sum.grandTotal ?? 0]));
 }
 
 export interface PartyBalance {
@@ -274,7 +297,7 @@ export async function partyBalances(tx: Tx, partyIds: string[], branchIds: strin
   }
   const paid = await paidAmounts(tx, overdue.map((o) => o.id));
   for (const o of overdue) {
-    const open = o.grandTotal - (paid.get(o.id)?.paid ?? 0);
+    const open = o.grandTotal - (paid.get(o.id)?.closed ?? 0);
     const b = map.get(o.partyId!);
     if (!b || open <= 0) continue;
     if (o.kind === 'PURCHASE') b.overduePayable += open;

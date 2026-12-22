@@ -243,6 +243,8 @@ export class CreateEntryDto {
   @IsArray() @ArrayMinSize(1, { message: 'En az bir ürün satırı ekleyin.' }) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => EntryLineDto) lines!: EntryLineDto[];
   /** Son alış fiyatından eşiği aşan sapma görüldü ve onaylandı (yoksa 409 `PRICE_DEVIATION`). */
   @IsOptional() @IsBoolean() confirmPriceDeviation?: boolean;
+  /** Açık sipariş varsa: false sorar (409 `OPEN_ORDER_EXISTS`), true bilerek devam eder. Yazılmazsa kaydedilir, yanıt uyarır. */
+  @IsOptional() @IsBoolean() confirmOpenOrder?: boolean;
 }
 
 export class CancelDto {

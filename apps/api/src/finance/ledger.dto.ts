@@ -239,10 +239,47 @@ export class SummaryQueryDto {
 /** u-muhasebe A8: onaylayan, son alış fiyatından sapan kalemleri gördüğünü bildirir. */
 export class ApproveInvoiceDto {
   @IsOptional() @IsBoolean() acknowledgePriceDeviation?: boolean;
+  /** Mal stoğa girerken açık sipariş varsa: false sorar (409 `OPEN_ORDER_EXISTS`), true bilerek devam eder. */
+  @IsOptional() @IsBoolean() confirmOpenOrder?: boolean;
 }
 
 export class ReasonDto {
   @IsString() @Length(3, 300, { message: 'Gerekçe en az 3, en çok 300 karakter olmalı.' }) reason!: string;
+}
+
+export class ReturnLineDto {
+  /** Asıl faturanın kalemi. */
+  @IsUUID() lineId!: string;
+  @IsNumber({ maxDecimalPlaces: 3 }, { message: 'Miktar en çok üç ondalık hane alır.' }) @Min(0.001) @Max(10_000_000) quantity!: number;
+}
+
+/** Asıl faturadan iade: ya `all` ya da kalemler (ve istenirse kargo). */
+export class CreateReturnDto {
+  /** Yanıtı kaybolan isteğin tekrarı aynı kimlikle gelir; ikinci iade açılmaz. */
+  @IsOptional() @IsUUID() clientRequestId?: string;
+  @IsString() @Length(1, 60) documentNo!: string;
+  @Matches(DAY_RE, DAY_MSG) documentDate!: string;
+  @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) description?: string | null;
+  @IsOptional() @IsBoolean() all?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_LINES) @ValidateNested({ each: true }) @Type(() => ReturnLineDto) lines?: ReturnLineDto[];
+  /** İade edilen kargo (kuruş, KDV hariç). Tam iadede yazılmazsa kalanın tamamıdır. */
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_DOC_AMOUNT) shipping?: number;
+  /** Ekranda görülen kalan tutar: bu arada değiştiyse 409 `RETURN_CHANGED`. */
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_DOC_AMOUNT) expectedTotal?: number;
+  @TagIds() tagIds?: string[];
+  @IsOptional() @IsBoolean() submit?: boolean;
+}
+
+export class ReturnLineLinkDto {
+  @IsUUID() returnLineId!: string;
+  @IsUUID() lineId!: string;
+}
+
+export class LinkReturnDto {
+  /** Asıl fatura. */
+  @IsUUID() invoiceId!: string;
+  /** Kendiliğinden bulunamayan kalemler için elle eşleme. */
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_LINES) @ValidateNested({ each: true }) @Type(() => ReturnLineLinkDto) lines?: ReturnLineLinkDto[];
 }
 
 /** Onaysız belgeyi başka şubeye taşır. */

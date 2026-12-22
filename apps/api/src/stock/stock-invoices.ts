@@ -18,11 +18,20 @@ import type { Access } from '../access/access';
 import type { Tx } from '../db/prisma.service';
 import type { AppliedEffect, EffectInvoice } from '../finance/invoice-effects';
 import { isModuleEnabled } from '../modules/module-state';
-import { convertQuantity, dec, roundCost, ZERO } from './stock';
+import { receiptsOfInvoice } from '../purchasing/open-orders';
+import { convertQuantity, convertUnitPrice, Dec, dec, roundCost, ZERO } from './stock';
 import { unitsFor, unitMap } from './stock-common';
 import { StockEntriesService } from './stock-entries.service';
-import { LedgerActor, StockLedger } from './stock-ledger';
-import { lockRows } from './stock-locks';
+import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
+import { lockProducts, lockRows } from './stock-locks';
+
+/** Ürünün birden çok teslimi varsa miktara göre ağırlıklı maliyeti. */
+function averageCost(lines: { baseQuantity: Dec; baseCost: Dec | null }[]): Dec | undefined {
+  const priced = lines.filter((l) => l.baseCost && l.baseQuantity.gt(0));
+  if (!priced.length) return undefined;
+  const total = priced.reduce((a, l) => a.add(l.baseQuantity), ZERO);
+  return priced.reduce((a, l) => a.add(l.baseCost!.mul(l.baseQuantity)), ZERO).div(total);
+}
 
 @Injectable()
 export class StockInvoiceEffect {
@@ -71,6 +80,7 @@ export class StockInvoiceEffect {
           };
       }
     }
+    if (inv.isReturn && inv.returnOfId) return this.linkedReturn(tx, access, inv, inv.returnOfId, actor);
     const warehouse = await this.warehouseOf(tx, inv);
     if (!warehouse) return null;
     const who: LedgerActor = { accountId: inv.accountId, userId: access.userId, name: actor };
@@ -121,6 +131,67 @@ export class StockInvoiceEffect {
     return { key: 'STOCK', text: `${lines.length} kalem ${warehouse.name} deposundan iade olarak düşüldü.`, meta: { warehouseId: warehouse.id, lines: lines.length } };
   }
 
+  /**
+   * Asıl faturaya bağlı iade: mal, asıl faturanın girdiği depodan, o girişin
+   * maliyetiyle ve o girişin partilerinden çıkar. Asıl faturanın malı stoğa
+   * hiç girmediyse iade de stoktan düşmez.
+   */
+  private async linkedReturn(tx: Tx, access: Access, inv: EffectInvoice, originalId: string, actor: string): Promise<AppliedEffect> {
+    const own = await tx.stockEntry.findMany({ where: { invoiceId: originalId, status: 'ACTIVE' }, select: { id: true } });
+    const ids = own.length ? own.map((e) => e.id) : (await receiptsOfInvoice(tx, originalId)).entryIds;
+    const entries = await tx.stockEntry.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, include: { lines: true, warehouse: { select: { id: true, name: true } } }, orderBy: { createdAt: 'asc' } });
+    if (!entries.length) return { key: 'STOCK', text: 'Asıl faturanın malı stoğa girmemişti; iade stoktan düşülmedi.', meta: { originalNotStocked: true } };
+    const products = [...new Set(inv.lines.map((l) => l.stockProductId).filter((x): x is string => !!x))];
+    await lockProducts(tx, products);
+    const [cards, units, lotRows, originals] = await Promise.all([
+      tx.stockProduct.findMany({ where: { id: { in: products } }, select: { id: true, unitId: true } }),
+      unitMap(tx),
+      tx.stockLotAllocation.findMany({ where: { sourceType: 'STOCK_ENTRY', sourceId: { in: entries.map((e) => e.id) }, productId: { in: products }, quantity: { gt: 0 } }, select: { lot: { select: { id: true, productId: true, warehouseId: true, remaining: true } } } }),
+      tx.ledgerInvoiceLine.findMany({ where: { invoiceId: originalId }, select: { id: true, base: true, quantity: true } }),
+    ]);
+    const lots = [...new Map(lotRows.map((r) => [r.lot.id, { ...r.lot }])).values()];
+    const inputs: MovementInput[] = [];
+    for (const l of inv.lines) {
+      const card = cards.find((c) => c.id === l.stockProductId);
+      if (!card) continue;
+      const entered = entries.flatMap((e) => e.lines.filter((x) => x.productId === card.id).map((x) => ({ ...x, warehouse: e.warehouse })));
+      if (!entered.length) continue;
+      const unitId = l.stockUnitId ?? card.unitId;
+      const { from, to } = unitsFor(units, unitId, card.unitId, l.productName);
+      const quantity = convertQuantity(l.quantity, from, to);
+      const { warehouse } = entered[0];
+      const original = originals.find((o) => o.id === l.returnOfLineId);
+      const post = (qty: Dec, lotId?: string) =>
+        inputs.push({
+          warehouseId: warehouse.id,
+          productId: card.id,
+          type: 'PURCHASE_REVERSAL',
+          quantity: qty.neg(),
+          enteredUnitId: unitId,
+          // Faturayla girdiyse kalemin kendi fiyatı, siparişle girdiyse teslimin fiyatı.
+          unitCost: own.length && original ? convertUnitPrice(dec(original.base).div(original.quantity), from, to) : averageCost(entered),
+          businessDate: inv.documentDate,
+          sourceType: 'INVOICE',
+          sourceId: inv.id,
+          lotId,
+          note: `İade faturası ${inv.documentNo}`,
+        });
+      let rest = quantity;
+      for (const lot of lots.filter((x) => x.productId === card.id && x.warehouseId === warehouse.id)) {
+        const part = Prisma.Decimal.min(rest, lot.remaining);
+        if (part.lte(0)) continue;
+        post(part, lot.id);
+        lot.remaining = lot.remaining.sub(part);
+        rest = rest.sub(part);
+      }
+      if (rest.gt(0)) post(rest);
+    }
+    if (!inputs.length) return { key: 'STOCK', text: 'Asıl faturanın malı stoğa girmemişti; iade stoktan düşülmedi.', meta: { originalNotStocked: true } };
+    await this.ledger.post(tx, { accountId: inv.accountId, userId: access.userId, name: actor }, inputs, { allowNegative: true });
+    const lines = inv.lines.filter((l) => l.stockProductId).length;
+    return { key: 'STOCK', text: `${lines} kalem ${entries[0].warehouse.name} deposundan iade olarak düşüldü.`, meta: { warehouseId: entries[0].warehouse.id, lines } };
+  }
+
   async onReverted(tx: Tx, access: Access, inv: EffectInvoice, actor: string): Promise<AppliedEffect | null> {
     if (inv.kind !== 'PURCHASE' || inv.partyType !== 'SUPPLIER') return null;
     const who: LedgerActor = { accountId: inv.accountId, userId: access.userId, name: actor };
@@ -128,6 +199,15 @@ export class StockInvoiceEffect {
     if (entry) {
       await this.entries.cancelIn(tx, who, entry.id, `Fatura ${inv.documentNo} onayı kaldırıldı`);
       return { key: 'STOCK', text: 'Faturadan gelen stok girişi iptal edildi; kalemler stoktan düşüldü.', meta: { entryId: entry.id } };
+    }
+    // Bağlı iade kendi maliyetiyle çıktı, aynı maliyetle döner.
+    const moves = inv.returnOfId ? await tx.stockMovement.groupBy({ by: ['warehouseId', 'productId', 'unitCost'], where: { sourceType: 'INVOICE', sourceId: inv.id }, _sum: { quantity: true } }) : [];
+    // Bağlanmadan önce başka maliyetle geri alınmışsa aşağıdaki net hesap kullanılır.
+    if (inv.returnOfId && moves.every((m) => !m._sum.quantity?.isPositive() || m._sum.quantity.isZero())) {
+      const back = moves.filter((m) => (m._sum.quantity ?? ZERO).isNegative()).map((m) => ({ warehouseId: m.warehouseId, productId: m.productId, type: 'PURCHASE' as const, quantity: m._sum.quantity!.neg(), unitCost: m.unitCost, businessDate: inv.documentDate, sourceType: 'INVOICE', sourceId: inv.id, note: `Fatura ${inv.documentNo} onayı kaldırıldı` }));
+      if (!back.length) return null;
+      await this.ledger.post(tx, who, back, { allowNegative: true });
+      return { key: 'STOCK', text: 'İade faturasının stok etkisi geri alındı.', meta: { lines: back.length } };
     }
     const net = await tx.stockMovement.groupBy({ by: ['warehouseId', 'productId'], where: { sourceType: 'INVOICE', sourceId: inv.id }, _sum: { quantity: true } });
     const inputs = net

@@ -4352,6 +4352,10 @@ model LedgerInvoice {
   differenceOfTransferId String?          @map("difference_of_transfer_id") @db.Uuid
   /// k-merkez: merkez ofis ücret faturasından oluşan belge (yalnız ücret faturasından yönetilir).
   franchiseFeeBillId String?              @map("franchise_fee_bill_id") @db.Uuid
+  /// İadenin asıl faturası (boşsa bağlantısız iade). Kalan iade edilebilir miktar buradan hesaplanır.
+  returnOfId        String?               @map("return_of_id") @db.Uuid
+  /// ORIGINAL: asıl faturadan açıldı. LINKED: elle girilmişti, sonradan bağlandı.
+  returnSource      String?               @map("return_source")
   /// Kalemlerin iskonto sonrası KDV hariç toplamı.
   subtotal          Int                   @default(0)
   lineDiscountTotal Int                   @default(0) @map("line_discount_total")
@@ -4396,6 +4400,8 @@ model LedgerInvoice {
   allocations   LedgerAllocation[]  @relation("LedgerAllocationInvoice")
   payments      LedgerAllocation[]  @relation("LedgerAllocationPayment")
   expense       Expense?
+  returnOf      LedgerInvoice?      @relation("LedgerInvoiceReturns", fields: [returnOfId], references: [id], onDelete: SetNull)
+  returns       LedgerInvoice[]     @relation("LedgerInvoiceReturns")
 
   @@unique([accountId, id])
   @@index([accountId])
@@ -4403,6 +4409,7 @@ model LedgerInvoice {
   @@index([partyId, documentDate])
   @@index([businessId, status])
   @@index([franchiseFeeBillId])
+  @@index([returnOfId])
   @@map("ledger_invoices")
 }
 
@@ -4423,6 +4430,8 @@ model LedgerInvoiceLine {
   /// 50. aşama: kalemin bağlı olduğu stok kartı ve miktarın birimi (boşsa kartın stok birimi).
   stockProductId String?  @map("stock_product_id") @db.Uuid
   stockUnitId    String?  @map("stock_unit_id") @db.Uuid
+  /// İade kaleminin asıl faturadaki kalemi.
+  returnOfLineId String?  @map("return_of_line_id") @db.Uuid
   /// miktar x birim fiyat (kuruş).
   gross          Int
   /// Satır iskontosu (fiyatla aynı esasta).
@@ -6302,7 +6311,7 @@ model StockRequestKey {
   id        String   @id @db.Uuid
   accountId String   @map("account_id") @db.Uuid
   branchId  String   @map("branch_id") @db.Uuid
-  /// ENTRY, WASTE, TRANSFER
+  /// ENTRY, WASTE, TRANSFER, INVOICE_RETURN
   kind      String
   /// Karşılaştırılan istek içeriği; hiçbir yanıta girmez.
   content   Json
