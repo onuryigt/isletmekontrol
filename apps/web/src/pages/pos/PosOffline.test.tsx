@@ -55,6 +55,8 @@ describe('çevrimdışı satış (POS-10a)', () => {
     expect(srv.applied).toHaveLength(0);
 
     srv.net.down = false;
+    // Bildirim 5 sn görünür; aradaki denetimler yavaş makinede bundan uzun sürebilir. Göründüğü an yakalanır.
+    const arrived = screen.findByText(/^Ç-1 → #\d+: çevrimdışı açılan adisyon sunucuya ulaştı\.$/).then((el) => el.textContent);
     await waitFor(() => expect(within(lineList()).queryAllByText('Kuyrukta')).toHaveLength(0));
     expect(await indicator(/^Bağlantı: (Çevrimiçi|Bağlantı zayıf)\. /)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺90,00'));
@@ -71,7 +73,7 @@ describe('çevrimdışı satış (POS-10a)', () => {
       ['Çay', 2],
       ['Tost', 1],
     ]);
-    expect(await screen.findByText(`Ç-1 → #${t.number}: çevrimdışı açılan adisyon sunucuya ulaştı.`)).toBeInTheDocument();
+    expect(await arrived).toBe(`Ç-1 → #${t.number}: çevrimdışı açılan adisyon sunucuya ulaştı.`);
     expect(screen.getByRole('heading', { name: `Adisyon #${t.number}` })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
     // Kesinti raporu sunucuya gider.
