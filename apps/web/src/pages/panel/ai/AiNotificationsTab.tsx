@@ -200,7 +200,7 @@ function BriefForm({ prefs, schedule, category, opening }: {
           </Stack>
           <Box>
             <FormControlLabel
-              control={<Checkbox checked={risksOnly} disabled={save.isPending} onChange={(e) => edit({ risksOnly: e.target.checked })} />}
+              control={<Checkbox checked={risksOnly} disabled={!branch || save.isPending} onChange={(e) => edit({ risksOnly: e.target.checked })} />}
               label={t('Yalnızca risk varsa bildir')}
             />
             <Typography variant="body2" color="text.secondary">
@@ -213,11 +213,11 @@ function BriefForm({ prefs, schedule, category, opening }: {
             <Stack direction={{ xs: 'column', sm: 'row' }} useFlexGap flexWrap="wrap">
               <FormControlLabel control={<Checkbox checked disabled />} label={t('Uygulamada')} />
               <FormControlLabel
-                control={<Checkbox checked={email} disabled={save.isPending} onChange={(e) => edit({ email: e.target.checked })} />}
+                control={<Checkbox checked={email} disabled={!branch || save.isPending} onChange={(e) => edit({ email: e.target.checked })} />}
                 label={t('E-posta')}
               />
               <FormControlLabel
-                control={<Checkbox checked={push} disabled={save.isPending} onChange={(e) => edit({ push: e.target.checked })} />}
+                control={<Checkbox checked={push} disabled={!branch || save.isPending} onChange={(e) => edit({ push: e.target.checked })} />}
                 label={t('Telefonda')}
               />
             </Stack>
