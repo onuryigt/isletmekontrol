@@ -20,7 +20,9 @@ import { isModuleEnabled } from '../modules/module-state';
 import { actorName, requireAny } from './stock-common';
 import { seesTransferCost } from './cost-access';
 import { differenceNotePdf, differenceOf } from './stock-difference-note';
-import { StockTransfersService } from './stock-transfers.service';
+import { dec } from './stock';
+import { transferLineTotal } from './stock-calc';
+import { invoiceUnitPrice, StockTransfersService } from './stock-transfers.service';
 
 @Injectable()
 export class StockDifferenceInvoiceService {
@@ -49,8 +51,14 @@ export class StockDifferenceInvoiceService {
         if (open) throw new ConflictException({ statusCode: 409, code: 'DIFFERENCE_DRAFT_EXISTS', message: 'Bu transfer için açık bir fark faturası taslağı zaten var.' });
         const inputs: LineInput[] = rows.map(({ l, d }) => {
           const q = d.missing + d.damaged;
-          const gross = Math.round(q * l.unitPrice);
-          return { quantity: q, unitPrice: l.unitPrice, vatRate: t.vatRate, discount: Math.round((gross * l.discountBp) / 10_000) };
+          if (l.exactUnitPrice !== null) {
+            // Kuruşun altı olan fiyat: tutar asıl fiyattan, faturadaki yuvarlama farkı iskontoya.
+            const unitPrice = invoiceUnitPrice({ unitPrice: l.unitPrice ?? 0, exactUnitPrice: l.exactUnitPrice });
+            return { quantity: q, unitPrice, vatRate: t.vatRate, discount: Math.max(0, Math.round(q * unitPrice) - transferLineTotal(q, dec(l.exactUnitPrice), l.discountBp)) };
+          }
+          const unitPrice = l.unitPrice ?? 0;
+          const gross = Math.round(q * unitPrice);
+          return { quantity: q, unitPrice, vatRate: t.vatRate, discount: Math.round((gross * l.discountBp) / 10_000) };
         });
         const calc = computeInvoice(inputs);
         const name = await actorName(tx, access);
@@ -88,7 +96,7 @@ export class StockDifferenceInvoiceService {
               productName: `${kind === 'PURCHASE' ? l.targetProductName : l.productName} (${[d.missing ? `eksik ${d.missing}` : '', d.damaged ? `hasarlı ${d.damaged}` : ''].filter(Boolean).join(', ')})`.slice(0, 200),
               quantity: inputs[i].quantity,
               unit: l.unit,
-              unitPrice: l.unitPrice,
+              unitPrice: inputs[i].unitPrice,
               vatRate: t.vatRate,
               ...calc.lines[i],
             })),

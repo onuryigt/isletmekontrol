@@ -312,10 +312,11 @@ export class StockEntriesService {
       const { where, entry, branches, range } = await this.where(tx, access, q);
       const page = q.page ?? 1;
       const active: Prisma.StockEntryLineWhereInput = { ...where, entry: { ...entry, status: q.status ?? 'ACTIVE' } };
-      const [rows, count, sum, entryIds, suppliers] = await Promise.all([
+      const [rows, count, sum, unpriced, entryIds, suppliers] = await Promise.all([
         tx.stockEntryLine.findMany({ where, include: LINE_INCLUDE, orderBy: [{ entry: { entryDate: 'desc' } }, { entry: { createdAt: 'desc' } }, { sortOrder: 'asc' }], skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE }),
         tx.stockEntryLine.count({ where }),
         tx.stockEntryLine.aggregate({ where: active, _sum: { lineTotal: true }, _count: { _all: true } }),
+        tx.stockEntryLine.count({ where: { AND: [active, { lineTotal: null }] } }),
         tx.stockEntryLine.findMany({ where: active, select: { entryId: true }, distinct: ['entryId'] }),
         tx.stockEntry.findMany({ where: { branchId: { in: branches.map((b) => b.id) }, supplierName: { not: null } }, select: { supplierName: true }, distinct: ['supplierName'], orderBy: { supplierName: 'asc' }, take: 200 }),
       ]);
@@ -327,7 +328,7 @@ export class StockEntriesService {
         pageSize: PAGE_SIZE,
         count,
         items: rows.map((l) => this.view(l, branchOf, access)),
-        total: { lineCount: sum._count._all, entryCount: entryIds.length, amount: seesCost(access, branches) ? (sum._sum.lineTotal ?? 0) : null },
+        total: { lineCount: sum._count._all, entryCount: entryIds.length, amount: seesCost(access, branches) ? (sum._sum.lineTotal ?? 0) : null, unpricedCount: seesCost(access, branches) ? unpriced : null },
         suppliers: suppliers.map((s) => s.supplierName!),
         canCreate: access.has('STOCK_ENTRY'),
       };
@@ -388,6 +389,8 @@ export class StockEntriesService {
       invoiceNo: e.invoiceNo,
       note: e.note,
       totalAmount: show ? e.totalAmount : null,
+      /** Fiyatı girilmemiş satır sayısı; toplam bu satırları içermez. */
+      unpricedCount: show ? e.lines.filter((l) => l.lineTotal === null).length : null,
       createdByName: e.createdByName,
       createdAt: e.createdAt,
       cancelledAt: e.cancelledAt,

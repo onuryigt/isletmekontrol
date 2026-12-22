@@ -16,7 +16,7 @@ import { ExportFile, exportFile } from '../stock/stock-products.service';
 import { OrderQueryDto, PeriodQueryDto, StockRequestOrderDto, SuggestionOrderDto, SuggestionQueryDto } from './purchasing.dto';
 import { addDays, nextDeliveries, OPEN_ORDER, orderNo, OrderStatus, scorecard, ScoreOrder, suggest } from './purchasing';
 import { SCORE_INCLUDE, scoreOrderOf } from './purchasing-score';
-import { PURCHASE_READERS, PurchasingService } from './purchasing.service';
+import { PURCHASE_READERS, PurchasingService, unpricedLines } from './purchasing.service';
 import { t, type Lang } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
 
@@ -24,6 +24,8 @@ import { accountLanguage } from '../i18n/language';
 const CONSUMPTION_TYPES = ['SALE', 'SALE_REVERSAL', 'WASTE', 'WASTE_REVERSAL', 'TRANSFER_OUT'];
 const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
 const pct = (v: number | null) => (v === null ? '' : Math.round(v * 1000) / 10);
+
+const unpricedNote = (lang: Lang, sayi: number) => t(lang, 'Fiyatı belli olmayan satır: {sayi}. Toplam bu satırları içermez.', { sayi });
 
 @Injectable()
 export class PurchasingInsightsService {
@@ -239,12 +241,14 @@ export class PurchasingInsightsService {
     const baseOf = new Map(products.map((p) => [p.id, p.unitId]));
     const suppliers = await tx.ledgerParty.findMany({ where: { id: { in: [...new Set(orders.map((o) => o.supplierId))] } }, select: { id: true, name: true } });
     const today = new Map(branches.map((b) => [b.id, todayIn(b.tz)]));
-    const bySupplier = new Map<string, { score: ScoreOrder[]; ordered: number; received: number; open: number; overdue: number; unmatched: number; diffMatches: number }>();
+    const bySupplier = new Map<string, { score: ScoreOrder[]; ordered: number; received: number; orderedUnpriced: number; receivedUnpriced: number; open: number; overdue: number; unmatched: number; diffMatches: number }>();
     for (const o of orders) {
-      const g = bySupplier.get(o.supplierId) ?? { score: [], ordered: 0, received: 0, open: 0, overdue: 0, unmatched: 0, diffMatches: 0 };
+      const g = bySupplier.get(o.supplierId) ?? { score: [], ordered: 0, received: 0, orderedUnpriced: 0, receivedUnpriced: 0, open: 0, overdue: 0, unmatched: 0, diffMatches: 0 };
       for (const m of o.matches) if (m.quantityDiff || m.priceDiff) g.diffMatches += 1;
       g.score.push(scoreOrderOf(o, units, baseOf));
       g.ordered += o.totalAmount;
+      g.orderedUnpriced += unpricedLines(o.lines);
+      g.receivedUnpriced += o.receipts.reduce((s, r) => s + unpricedLines(r.lines), 0);
       g.received += o.receipts.reduce((s, r) => s + r.lines.reduce((t, l) => t + (l.unitPrice === null ? 0 : Math.round(Number(l.quantity) * Number(l.unitPrice))), 0), 0);
       const st = o.status as OrderStatus;
       if (OPEN_ORDER.includes(st)) {
@@ -262,6 +266,9 @@ export class PurchasingInsightsService {
       supplier: { id, name: suppliers.find((s) => s.id === id)?.name ?? '' },
       orderedAmount: seesPrices ? g.ordered : null,
       receivedAmount: seesPrices ? g.received : null,
+      /** Fiyatı girilmemiş satır sayıları; tutarlar bu satırları içermez. */
+      orderedUnpricedCount: seesPrices ? g.orderedUnpriced : null,
+      receivedUnpricedCount: seesPrices ? g.receivedUnpriced : null,
       openOrders: g.open,
       overdueOrders: g.overdue,
       unmatchedOrders: g.unmatched,
@@ -285,18 +292,20 @@ export class PurchasingInsightsService {
       const pendingRequests = await tx.purchaseRequest.count({ where: { branchId: { in: ids }, status: 'SUBMITTED' } });
       const approvedRequests = await tx.purchaseRequest.count({ where: { branchId: { in: ids }, status: 'APPROVED' } });
       const drafts = await tx.purchaseOrder.count({ where: { branchId: { in: ids }, status: 'DRAFT' } });
-      const sum = (k: 'orderedAmount' | 'receivedAmount') => (rows.some((r) => r[k] !== null) ? rows.reduce((s, r) => s + (r[k] ?? 0), 0) : null);
+      const sum = (k: 'orderedAmount' | 'receivedAmount' | 'orderedUnpricedCount' | 'receivedUnpricedCount') => (rows.some((r) => r[k] !== null) ? rows.reduce((s, r) => s + (r[k] ?? 0), 0) : null);
       return {
         range,
         orderedAmount: sum('orderedAmount'),
         receivedAmount: sum('receivedAmount'),
+        orderedUnpricedCount: sum('orderedUnpricedCount'),
+        receivedUnpricedCount: sum('receivedUnpricedCount'),
         openOrders: rows.reduce((s, r) => s + r.openOrders, 0),
         overdueOrders: rows.reduce((s, r) => s + r.overdueOrders, 0),
         unmatchedOrders: rows.reduce((s, r) => s + r.unmatchedOrders, 0),
         pendingRequests,
         approvedRequests,
         draftOrders: drafts,
-        topSuppliers: rows.slice(0, 5).map((r) => ({ supplier: r.supplier, orderedAmount: r.orderedAmount, score: r.score, grade: r.grade })),
+        topSuppliers: rows.slice(0, 5).map((r) => ({ supplier: r.supplier, orderedAmount: r.orderedAmount, orderedUnpricedCount: r.orderedUnpricedCount, score: r.score, grade: r.grade })),
         attention: rows.filter((r) => r.grade === 'C' || r.grade === 'D').map((r) => ({ supplier: r.supplier, score: r.score, grade: r.grade, late: r.late, shortOrders: r.shortOrders })),
       };
     });
@@ -343,6 +352,7 @@ export class PurchasingInsightsService {
         { header: t(lang, 'Gecikti'), value: (r) => (r.overdue ? t(lang, 'Evet') : '') },
         { header: t(lang, 'Tutar (TL, KDV hariç)'), value: (r) => tl(r.totalAmount) },
         { header: t(lang, 'Teslim alınan (TL)'), value: (r) => tl(r.receivedAmount) },
+        { header: t(lang, 'Fiyatsız satır'), value: (r) => r.unpricedCount ?? '' },
         { header: t(lang, 'Fatura'), value: (r) => r.matches.map((m) => m.documentNo).join(', ') },
         { header: t(lang, 'Fatura farkı'), value: (r) => (r.matches.some((m) => m.quantityDiff || m.priceDiff) ? t(lang, 'Var') : '') },
         { header: t(lang, 'Oluşturan'), value: (r) => r.createdByName },
@@ -399,6 +409,7 @@ export class PurchasingInsightsService {
         view.lines,
         { totals: prices ? [t(lang, 'Toplam'), '', '', '', pdfMoney(view.totalAmount ?? 0)] : undefined, empty: t(lang, 'Satır yok') },
       );
+      if (view.unpricedCount) pdf.paragraph(unpricedNote(lang, view.unpricedCount));
       if (view.note) {
         pdf.heading(t(lang, 'Not'));
         pdf.paragraph(view.note);
@@ -428,6 +439,7 @@ export class PurchasingInsightsService {
         '',
         ...lines,
         ...(view.totalAmount !== null ? ['', t(lang, 'Tahmini toplam (KDV hariç): {tutar}', { tutar: pdfMoney(view.totalAmount) })] : []),
+        ...(view.unpricedCount ? [unpricedNote(lang, view.unpricedCount)] : []),
         ...(view.note ? ['', t(lang, 'Not: {not}', { not: view.note })] : []),
         '',
         t(lang, 'Lütfen faturada sipariş numarasını belirtin. Teslim edemeyeceğiniz ya da fiyatı değişen ürün varsa bize önceden bildirin.'),

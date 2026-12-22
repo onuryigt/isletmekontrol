@@ -245,7 +245,7 @@ export class StockProductsService {
       const branchOf = new Map(branches.map((b) => [b.id, b]));
       const branchIds = branches.map((b) => b.id);
       const since30 = new Date(Date.now() - 30 * 86_400_000);
-      const [movementCount, lastEntryLine, entryCount, waste30, lastMovement] = await Promise.all([
+      const [movementCount, lastEntryLine, entryCount, waste30, waste30Unpriced, lastMovement] = await Promise.all([
         tx.stockMovement.count({ where: { productId: id, branchId: { in: branchIds } } }),
         tx.stockEntryLine.findFirst({
           where: { productId: id, entry: { status: 'ACTIVE', branchId: { in: branchIds } } },
@@ -254,6 +254,7 @@ export class StockProductsService {
         }),
         tx.stockEntryLine.count({ where: { productId: id, entry: { status: 'ACTIVE', branchId: { in: branchIds } } } }),
         tx.stockWaste.aggregate({ where: { productId: id, status: 'ACTIVE', branchId: { in: branchIds }, wasteDate: { gte: since30 } }, _sum: { baseQuantity: true, costAmount: true }, _count: { _all: true } }),
+        tx.stockWaste.count({ where: { productId: id, status: 'ACTIVE', branchId: { in: branchIds }, wasteDate: { gte: since30 }, costAmount: null } }),
         tx.stockMovement.findFirst({ where: { productId: id, branchId: { in: branchIds } }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
       ]);
       const rows = warehouses
@@ -293,7 +294,8 @@ export class StockProductsService {
                 unitPrice: lastEntryLine.unitPrice,
               }
             : null,
-          waste30: { count: waste30._count._all, quantity: Number(waste30._sum.baseQuantity ?? 0), cost: waste30._sum.costAmount ?? 0 },
+          // Tutarı bilinmeyen kayıt varsa toplam da bilinmez; 0 yazılmaz.
+          waste30: { count: waste30._count._all, quantity: Number(waste30._sum.baseQuantity ?? 0), cost: waste30Unpriced ? null : (waste30._sum.costAmount ?? 0), unpricedCount: waste30Unpriced },
         },
         canManage: access.coversBusiness('STOCK_MANAGE', p.businessId),
         // Reçeteler ve "kullanan ürünler" 50. aşamada eklenecek.

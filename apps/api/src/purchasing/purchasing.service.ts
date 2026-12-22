@@ -70,6 +70,8 @@ type SettingsRow = { approvalLimit: number | null; coverDays: number; historyDay
 export const settingsView = (s: SettingsRow | null) => (s ? { approvalLimit: s.approvalLimit, coverDays: s.coverDays, historyDays: s.historyDays, priceTolerance: s.priceTolerance, scoreAlert: s.scoreAlert, entryPriceAlert: s.entryPriceAlert } : { ...DEFAULT_SETTINGS });
 
 const money = (qty: Dec | number, price: Dec | number | null) => (price === null ? 0 : Number(dec(qty).mul(price).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)));
+/** Fiyatı girilmemiş satır sayısı (tutarı toplama girmeyenler). */
+export const unpricedLines = (lines: readonly { unitPrice: Dec | null }[]): number => lines.filter((l) => l.unitPrice === null).length;
 const n = (v: Dec | null | undefined) => (v === null || v === undefined ? null : Number(v));
 
 @Injectable()
@@ -590,7 +592,7 @@ export class PurchasingService {
         remaining,
         over: Number(l.receivedQuantity) > Number(l.quantity) + EPS,
         unitPrice: prices ? n(l.unitPrice) : null,
-        lineTotal: prices ? money(l.quantity, l.unitPrice) : null,
+        lineTotal: prices && l.unitPrice !== null ? money(l.quantity, l.unitPrice) : null,
         note: l.note,
       };
     });
@@ -613,7 +615,10 @@ export class PurchasingService {
       overdue: !!expected && expected < today && OPEN_ORDER.includes(status),
       note: o.note,
       totalAmount: prices ? o.totalAmount : null,
+      /** Fiyatı girilmemiş satır sayısı; toplam bu satırları içermez. */
+      unpricedCount: prices ? unpricedLines(o.lines) : null,
       receivedAmount: prices ? activeReceipts.reduce((s, r) => s + r.lines.reduce((t, l) => t + money(l.quantity, l.unitPrice), 0), 0) : null,
+      receivedUnpricedCount: prices ? activeReceipts.reduce((s, r) => s + unpricedLines(r.lines), 0) : null,
       createdByName: o.createdByName,
       createdAt: o.createdAt.toISOString(),
       approvedByName: o.approvedByName,

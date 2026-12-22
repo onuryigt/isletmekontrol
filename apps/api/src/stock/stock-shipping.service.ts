@@ -171,6 +171,7 @@ export class StockShippingService {
           note: l.differenceNote,
           shortageAction: t.shortageAction,
           shortageActionLabel: t.shortageAction ? SHORTAGE_LABEL[t.shortageAction as keyof typeof SHORTAGE_LABEL] : '',
+          seesCost: seesTransferCost(access, t),
           lossAmount: seesTransferCost(access, t) ? lossValue(l, t.shortageAction) : null,
           photoCount: photosOf.get(t.id) ?? 0,
         });
@@ -182,18 +183,21 @@ export class StockShippingService {
     requireAny(access, READERS);
     return this.db.run(access, async (tx) => {
       const { items, range } = await this.rows(tx, access, q, 1000);
+      const seesAll = items.every((i) => i.seesCost);
       const transfers = new Set(items.map((i) => i.transferId)).size;
       return {
         from: range.fromDay,
         to: range.toDay,
-        items,
+        items: items.map(({ seesCost: _sees, ...i }) => i),
         total: {
           transfers,
           lines: items.length,
           short: items.filter((i) => i.difference < 0).length,
           over: items.filter((i) => i.difference > 0).length,
           damaged: items.filter((i) => i.damaged > 0).length,
-          lossAmount: items.some((i) => i.lossAmount === null) ? null : items.reduce((s, i) => s + (i.lossAmount ?? 0), 0),
+          lossAmount: seesAll ? items.reduce((s, i) => s + (i.lossAmount ?? 0), 0) : null,
+          /** Kaybının fiyatı bilinmeyen satır sayısı; toplam bu satırları içermez. */
+          unpricedCount: seesAll ? items.filter((i) => i.lossAmount === null).length : null,
         },
       };
     });
@@ -218,7 +222,7 @@ export class StockShippingService {
       { header: t(lang, 'Neden'), value: (r) => (r.reasonLabel ? t(lang, r.reasonLabel) : r.reasonLabel) },
       { header: t(lang, 'Açıklama'), value: (r) => r.note ?? '' },
       { header: t(lang, 'Eksiğin akıbeti'), value: (r) => (r.shortageActionLabel ? t(lang, r.shortageActionLabel) : r.shortageActionLabel) },
-      ...(items.length && items.every((r) => r.lossAmount === null) ? [] : [{ header: t(lang, 'Kayıp değeri (TL)'), value: (r: (typeof items)[number]) => tl(r.lossAmount) }]),
+      ...(items.length && items.every((r) => !r.seesCost) ? [] : [{ header: t(lang, 'Kayıp değeri (TL)'), value: (r: (typeof items)[number]) => tl(r.lossAmount) }]),
       { header: t(lang, 'Fotoğraf'), value: (r) => r.photoCount },
       { header: t(lang, 'Teslim alan'), value: (r) => r.receivedByName ?? '' },
     ];

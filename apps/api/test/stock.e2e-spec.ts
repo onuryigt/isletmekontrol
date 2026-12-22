@@ -414,7 +414,7 @@ describe('stok', () => {
       await enter(A, kadikoyDepo, [{ productId: un, quantity: 10, unitId: unit.kg, unitPrice: 1750 }], { supplierName: 'Anadolu Gıda' }).expect(201);
       const all = await api(A).get('/stock/entries').expect(200);
       expect(all.body.count).toBe(4);
-      expect(all.body.total).toEqual({ lineCount: 4, entryCount: 2, amount: 45000 + 48000 + 17500 });
+      expect(all.body.total).toEqual({ lineCount: 4, entryCount: 2, amount: 45000 + 48000 + 17500, unpricedCount: 1 });
       expect(all.body.suppliers).toEqual(['Anadolu Gıda', 'Bereket Toptan']);
       const mine = await api(bm).get('/stock/entries').expect(200);
       expect(mine.body.count).toBe(3);

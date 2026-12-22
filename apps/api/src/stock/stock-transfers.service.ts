@@ -29,6 +29,7 @@ import { transferLineTotal, transferNo } from './stock-calc';
 import { seesTransferCost } from './cost-access';
 import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { StockCostsService } from './stock-costs.service';
+import { keepStoredPrices, PricedTransferLine } from './stock-transfer-prices';
 import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
 import { reopenRequestsForTransfer, requestsOfTransfer } from './stock-request-shipments';
 import { ExportFile, exportFile } from './stock-products.service';
@@ -57,6 +58,8 @@ const TRANSFER_INCLUDE = {
 type TransferRow = Prisma.StockTransferGetPayload<{ include: typeof TRANSFER_INCLUDE }>;
 
 interface Prepared {
+  /** Düzeltilen satır kimliğini korur. */
+  id?: string;
   productId: string;
   targetProductId: string;
   quantity: Dec;
@@ -64,6 +67,8 @@ interface Prepared {
   baseQuantity: Dec;
   targetQuantity: Dec;
   unitPrice: number;
+  exactUnitPrice: Dec | null;
+  unpriced: boolean;
   discountBp: number;
   lineTotal: number;
   baseCost: Dec | null;
@@ -72,22 +77,15 @@ interface Prepared {
   unitAbbr: string;
 }
 
+/** Fiyatı bilinmeyen satır sayısı; toplam bu satırları içermez. */
+const unpricedIn = (lines: readonly { unpriced: boolean }[]) => lines.filter((l) => l.unpriced).length;
+
 /**
- * Fiyatı görmeyen kişinin düzeltmesinde fiyat kutusu boş gelir. Boş fiyat
- * kartın son alış fiyatına döneceği için aynı ürün ve birimdeki satırın
- * kayıtlı fiyatı korunur; kişinin yazdığı fiyat geçerlidir.
+ * Faturaya yazılacak birim fiyat: faturada kuruşun iki hanesi durur. Yukarı
+ * yuvarlanır; satır tutarını aşan kısım satır iskontosuna gider, tutar değişmez.
  */
-export function keepPrices<T extends { lines: { productId: string; unitId: string; unitPrice?: number | null }[] }>(dto: T, old: readonly { productId: string; unitId: string; unitPrice: number }[]): T {
-  const rest = [...old];
-  return {
-    ...dto,
-    lines: dto.lines.map((l) => {
-      const i = rest.findIndex((o) => o.productId === l.productId && o.unitId === l.unitId);
-      const [prev] = i < 0 ? [] : rest.splice(i, 1);
-      return prev ? { ...l, unitPrice: l.unitPrice ?? prev.unitPrice } : l;
-    }),
-  };
-}
+export const invoiceUnitPrice = (l: { unitPrice: number; exactUnitPrice: Dec | number | null }): number =>
+  l.exactUnitPrice === null ? l.unitPrice : Number(dec(l.exactUnitPrice).toDecimalPlaces(2, Prisma.Decimal.ROUND_UP));
 
 export function canHandover(access: Access, t: Pick<StockTransfer,
   'accountId' | 'status' | 'sourceBranchId' | 'sourceBusinessId' | 'targetBranchId' | 'targetBusinessId'>, seen: Set<string>) {
@@ -157,7 +155,7 @@ export class StockTransfersService {
     return { warehouse: w, branch: tb };
   }
 
-  private async prepare(tx: Tx, source: { businessId: string }, target: { businessId: string }, dto: TransferBodyDto): Promise<Prepared[]> {
+  private async prepare(tx: Tx, source: { businessId: string }, target: { businessId: string }, dto: { lines: readonly PricedTransferLine[] }): Promise<Prepared[]> {
     const units = await unitMap(tx);
     const ids = [...new Set(dto.lines.map((l) => l.productId))];
     const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, code: true, businessId: true, unitId: true, lastCost: true, archivedAt: true } });
@@ -188,11 +186,15 @@ export class StockTransfersService {
         targetId = match.id;
         targetQty = convertQuantity(base, to, targetUnit);
       }
-      const unitPrice = l.unitPrice ?? (p.lastCost ? Number(convertUnitPrice(p.lastCost, to, from).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)) : 0);
+      const whole = (d: Dec) => d.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
+      // Satırın kayıtlı fiyatı, yoksa yazılan fiyat, yoksa kartın maliyeti; hiçbiri yoksa fiyat bilinmiyordur.
+      const price = l.stored !== undefined ? l.stored : l.unitPrice !== null && l.unitPrice !== undefined ? dec(l.unitPrice) : p.lastCost ? whole(convertUnitPrice(p.lastCost, to, from)) : null;
+      const unitPrice = price ? Number(whole(price)) : 0;
       const discountBp = l.discountBp ?? 0;
-      const lineTotal = transferLineTotal(l.quantity, unitPrice, discountBp);
+      const lineTotal = price ? transferLineTotal(l.quantity, price, discountBp) : 0;
       const baseCost = lineTotal > 0 ? roundCost(dec(lineTotal).div(base)) : null;
       return {
+        id: l.id,
         productId: p.id,
         targetProductId: targetId,
         quantity: dec(l.quantity),
@@ -200,6 +202,8 @@ export class StockTransfersService {
         baseQuantity: base,
         targetQuantity: targetQty,
         unitPrice,
+        exactUnitPrice: price && !price.isInteger() ? price : null,
+        unpriced: price === null,
         discountBp,
         lineTotal,
         baseCost,
@@ -279,6 +283,8 @@ export class StockTransfersService {
       baseQuantity: l.baseQuantity,
       targetQuantity: l.targetQuantity,
       unitPrice: l.unitPrice,
+      exactUnitPrice: l.exactUnitPrice,
+      unpriced: l.unpriced,
       discountBp: l.discountBp,
       lineTotal: l.lineTotal,
       baseCost: l.baseCost,
@@ -306,7 +312,7 @@ export class StockTransfersService {
     if (receiveNow && !canReceive) throw new ForbiddenException('Hedef şubede teslim alma yetkiniz yok; transfer yolda olarak gönderilsin.');
     if (dto.invoiced) await this.assertInvoiceable(tx, sb.id, tb.id);
     const day = documentDay(dto.transferDate, sb.tz);
-    const lines = await this.prepare(tx, source, target, dto);
+    const lines = await this.prepare(tx, source, target, { lines: dto.lines.map(({ id: _id, ...l }) => l) });
     const name = await actorName(tx, access);
     const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
     const documentNo = await this.nextNo(tx, iso(day));
@@ -347,6 +353,7 @@ export class StockTransfersService {
   private async writeLines(tx: Tx, accountId: string, transferId: string, lines: Prepared[]) {
     await tx.stockTransferLine.createMany({
       data: lines.map((l, i) => ({
+        ...(l.id ? { id: l.id } : {}),
         accountId,
         transferId,
         productId: l.productId,
@@ -356,6 +363,8 @@ export class StockTransfersService {
         baseQuantity: l.baseQuantity,
         targetQuantity: l.targetQuantity,
         unitPrice: l.unitPrice,
+        exactUnitPrice: l.exactUnitPrice,
+        unpriced: l.unpriced,
         discountBp: l.discountBp,
         lineTotal: l.lineTotal,
         baseCost: l.baseCost,
@@ -379,7 +388,9 @@ export class StockTransfersService {
       if (t.status !== 'IN_TRANSIT') throw new ConflictException('Yalnızca yoldaki transfer düzeltilir; teslim alınmış transferi iptal edip yeniden gönderin.');
       if (t.invoiced) throw new ConflictException('Faturalı transfer düzeltilemez; iptal edip yeniden gönderin.');
       const day = documentDay(dto.transferDate ?? iso(t.transferDate), sb.tz);
-      const lines = await this.prepare(tx, { businessId: t.sourceBusinessId }, { businessId: t.targetBusinessId }, seesTransferCost(access, t) ? dto : keepPrices(dto, t.lines));
+      const nameOf = (productId: string) => t.lines.find((l) => l.productId === productId)?.product.name ?? '';
+      const kept = keepStoredPrices(dto.lines, t.lines, await unitMap(tx), { seesCost: seesTransferCost(access, t), nameOf });
+      const lines = await this.prepare(tx, { businessId: t.sourceBusinessId }, { businessId: t.targetBusinessId }, { lines: kept });
       const name = await actorName(tx, access);
       const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
       await this.ledger.post(tx, actor, await this.reversals(tx, t, 'source', 'Transfer düzeltildi'), { allowNegative: true });
@@ -537,8 +548,9 @@ export class StockTransfersService {
   private async createInvoices(tx: Tx, access: Access, id: string, name: string) {
     const t = await tx.stockTransfer.findUniqueOrThrow({ where: { id }, include: TRANSFER_INCLUDE });
     const inputs: LineInput[] = t.lines.map((l) => {
-      const gross = Math.round(Number(l.quantity) * l.unitPrice);
-      return { quantity: Number(l.quantity), unitPrice: l.unitPrice, vatRate: t.vatRate, discount: Math.max(0, gross - l.lineTotal) };
+      const unitPrice = invoiceUnitPrice(l);
+      const gross = Math.round(Number(l.quantity) * unitPrice);
+      return { quantity: Number(l.quantity), unitPrice, vatRate: t.vatRate, discount: Math.max(0, gross - l.lineTotal) };
     });
     const calc = computeInvoice(inputs);
     const now = new Date();
@@ -579,7 +591,7 @@ export class StockTransfersService {
           productName: (side === 'source' ? l.product.name : l.targetProduct.name).slice(0, 200),
           quantity: l.quantity,
           unit: l.unit.abbreviation,
-          unitPrice: l.unitPrice,
+          unitPrice: inputs[i].unitPrice,
           vatRate: t.vatRate,
           stockProductId: side === 'source' ? l.productId : l.targetProductId,
           stockUnitId: l.unitId,
@@ -656,7 +668,9 @@ export class StockTransfersService {
       invoiced: t.invoiced,
       hasDifference: t.hasDifference,
       vatRate: t.vatRate,
-      totalAmount: t.totalAmount,
+      totalAmount: t.totalAmount as number | null,
+      /** Fiyatı bilinmeyen satır sayısı; toplam bu satırları içermez. */
+      unpricedCount: unpricedIn(t.lines) as number | null,
       lineCount: t.lines.length,
       note: t.note,
       sentByName: t.sentByName,
@@ -676,18 +690,19 @@ export class StockTransfersService {
       const rows = await tx.stockTransfer.findMany({ where, include: TRANSFER_INCLUDE, orderBy: [{ transferDate: 'desc' }, { createdAt: 'desc' }], take: 1000 });
       const names = await this.names(tx, rows);
       const seen = new Set(branches.map((b) => b.id));
-      const items = rows.map((t) => this.view(t, names, seen)).map((v) => ({ ...v, totalAmount: seesTransferCost(access, v) ? v.totalAmount : null }));
+      const items = rows.map((t) => this.view(t, names, seen)).map((v) => (seesTransferCost(access, v) ? v : { ...v, totalAmount: null, unpricedCount: null }));
       const live = rows.filter((t) => t.status !== 'CANCELLED');
       // Toplamlar yalnız bütün transferlerin fiyatını görebilene.
       const showAmounts = live.every((t) => seesTransferCost(access, t));
       // Ürüne göre gruplama: iptal edilmemiş transferlerin satırları.
       const units = await unitMap(tx);
-      const byProduct = new Map<string, { productId: string; productName: string; productCode: string; unit: string; quantity: number; amount: number; transfers: number }>();
+      const byProduct = new Map<string, { productId: string; productName: string; productCode: string; unit: string; quantity: number; amount: number; unpricedCount: number; transfers: number }>();
       for (const t of live)
         for (const l of t.lines) {
-          const g = byProduct.get(l.productId) ?? { productId: l.productId, productName: l.product.name, productCode: l.product.code, unit: units.get(l.product.unitId)?.abbreviation ?? '', quantity: 0, amount: 0, transfers: 0 };
+          const g = byProduct.get(l.productId) ?? { productId: l.productId, productName: l.product.name, productCode: l.product.code, unit: units.get(l.product.unitId)?.abbreviation ?? '', quantity: 0, amount: 0, unpricedCount: 0, transfers: 0 };
           g.quantity = Math.round((g.quantity + Number(l.baseQuantity)) * 10_000) / 10_000;
           g.amount += l.lineTotal;
+          if (l.unpriced) g.unpricedCount++;
           g.transfers++;
           byProduct.set(l.productId, g);
         }
@@ -698,9 +713,9 @@ export class StockTransfersService {
         groups: q.groupByProduct
           ? showAmounts
             ? [...byProduct.values()].sort((a, b) => b.amount - a.amount)
-            : [...byProduct.values()].sort((a, b) => a.productName.localeCompare(b.productName, 'tr')).map((g) => ({ ...g, amount: null }))
+            : [...byProduct.values()].sort((a, b) => a.productName.localeCompare(b.productName, 'tr')).map((g) => ({ ...g, amount: null, unpricedCount: null }))
           : null,
-        total: { count: items.length, amount: showAmounts ? live.reduce((s, t) => s + t.totalAmount, 0) : null, inTransit: rows.filter((t) => t.status === 'IN_TRANSIT').length },
+        total: { count: items.length, amount: showAmounts ? live.reduce((s, t) => s + t.totalAmount, 0) : null, unpricedCount: showAmounts ? live.reduce((s, t) => s + unpricedIn(t.lines), 0) : null, inTransit: rows.filter((t) => t.status === 'IN_TRANSIT').length },
         canCreate: access.has('STOCK_TRANSFER'),
       };
     });
@@ -727,9 +742,9 @@ export class StockTransfersService {
       { header: t(lang, 'Ürün'), value: (r) => r.l.product.name },
       { header: t(lang, 'Miktar'), value: (r) => Number(r.l.quantity) },
       { header: t(lang, 'Birim'), value: (r) => r.l.unit.abbreviation },
-      ...(priced ? [{ header: t(lang, 'Birim fiyat (TL)'), value: (r: Row) => (r.show ? tl(r.l.unitPrice) : '') }] : []),
+      ...(priced ? [{ header: t(lang, 'Birim fiyat (TL)'), value: (r: Row) => (r.show && !r.l.unpriced ? tl(r.l.exactUnitPrice ? Number(r.l.exactUnitPrice) : r.l.unitPrice) : '') }] : []),
       { header: t(lang, 'İndirim (%)'), value: (r) => r.l.discountBp / 100 },
-      ...(priced ? [{ header: t(lang, 'Tutar (TL)'), value: (r: Row) => (r.show ? tl(r.l.lineTotal) : '') }] : []),
+      ...(priced ? [{ header: t(lang, 'Tutar (TL)'), value: (r: Row) => (r.show && !r.l.unpriced ? tl(r.l.lineTotal) : '') }] : []),
       { header: t(lang, 'Faturalı'), value: (r) => (r.t.invoiced ? t(lang, 'Evet') : t(lang, 'Hayır')) },
     ];
     return exportFile(`depo-transferleri-${range.fromDay}_${range.toDay}`, 'Depo transferleri', q.format, columns, rows, { from: range.fromDay, to: range.toDay }, lang);
@@ -763,9 +778,13 @@ export class StockTransfersService {
         baseUnit: units.get(l.product.unitId)?.abbreviation ?? '',
         targetQuantity: Number(l.targetQuantity),
         targetUnit: units.get(l.targetProduct.unitId)?.abbreviation ?? '',
-        unitPrice: l.unitPrice,
+        /** Fiyat bilinmiyorsa boş; yazılmış 0 gerçek sıfırdır. */
+        unpriced: l.unpriced,
+        unitPrice: l.unpriced ? null : l.unitPrice,
+        /** Kuruşun altı varsa asıl birim fiyat (ör. 11,1 kuruş/g); yoksa boş. */
+        exactUnitPrice: num(l.exactUnitPrice),
         discountBp: l.discountBp,
-        lineTotal: l.lineTotal,
+        lineTotal: l.unpriced ? null : l.lineTotal,
         baseCost: num(l.baseCost),
         receivedQuantity: l.receivedQuantity === null ? null : Number(l.receivedQuantity),
         damagedQuantity: l.damagedQuantity === null ? null : Number(l.damagedQuantity),
@@ -813,7 +832,8 @@ export class StockTransfersService {
     return {
       ...d,
       totalAmount: m(d.totalAmount),
-      lines: d.lines.map((l) => ({ ...l, unitPrice: m(l.unitPrice), lineTotal: m(l.lineTotal), baseCost: m(l.baseCost), lossAmount: m(l.lossAmount) })),
+      unpricedCount: m(d.unpricedCount),
+      lines: d.lines.map((l) => ({ ...l, unpriced: m(l.unpriced), exactUnitPrice: m(l.exactUnitPrice), unitPrice: m(l.unitPrice), lineTotal: m(l.lineTotal), baseCost: m(l.baseCost), lossAmount: m(l.lossAmount) })),
       invoices: d.invoices.map(bill),
       differenceInvoices: d.differenceInvoices.map(bill),
     };

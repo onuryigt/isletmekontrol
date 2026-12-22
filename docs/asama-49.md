@@ -20,7 +20,7 @@ bir modüle bağlı değildir.
 | `STOCK_VIEW` | Ürün kartlarını, depo bakiyelerini, hareketleri, stok değerini ve genel bakışı görür. Kritik stok bildirimini alır. |
 | `STOCK_MANAGE` | Depo, birim, kategori, ürün kartı ve zayi nedenlerini yönetir; ürün kartı içe aktarır. Birim, kategori, ürün ve neden için işletmenin tamamını kapsaması gerekir. |
 | `STOCK_ENTRY` | Stok girişi yapar ve girişi iptal eder; giriş listesini görür. |
-| `STOCK_WASTE` | Zayi kaydı girer, kendi şubelerinin zayi listesini **maliyetsiz** görür. |
+| `STOCK_WASTE` | Zayi kaydı girer, kendi şubelerinin zayi listesini **maliyetsiz** görür. Zayi tutarını `STOCK_VIEW` ya da `STOCK_MANAGE` sahibi görür. |
 | `STOCK_ADJUST` | Miktarı elle düzeltir, depo stoğunu sıfırlar, açılış miktarı yükler. |
 
 Hazır rollerde: hesap sahibi ve işletme müdürü hepsi; şube müdürü görme,

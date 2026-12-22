@@ -6260,6 +6260,10 @@ model StockTransferLine {
   targetQuantity  Decimal  @map("target_quantity") @db.Decimal(18, 4)
   /// Girilen birim başına kuruş (KDV hariç).
   unitPrice       Int      @map("unit_price")
+  /// Fiyat birim çevrimiyle kuruşa tam oturmuyorsa asıl değeri; unitPrice yuvarlanmışıdır.
+  exactUnitPrice  Decimal? @map("exact_unit_price") @db.Decimal(18, 6)
+  /// Gönderimde maliyet bilinmiyordu: unitPrice ve lineTotal 0'dır ama gerçek sıfır değildir.
+  unpriced        Boolean  @default(false)
   /// İndirim oranı, on binde (1250 = %12,5).
   discountBp      Int      @default(0) @map("discount_bp")
   lineTotal       Int      @map("line_total")
