@@ -411,8 +411,8 @@ export class MemberProfileService {
       if (can.sales) {
         const ok = this.allowed(access, 'SALES_VIEW', self, branches);
         const scope = ok === null ? Prisma.sql`TRUE` : Prisma.sql`s.branch_id = ANY(${[...ok]}::uuid[])`;
-        const period = Prisma.sql`s.sold_at >= ${monthStart} AND s.sold_at < ${monthEnd} AND s.status = 'COMPLETED'`;
-        const signed = Prisma.sql`(CASE WHEN s.type = 'RETURN' THEN -s.total ELSE s.total END)`;
+        const period = Prisma.sql`s.business_date BETWEEN ${dates[0]}::date AND ${dates.at(-1)}::date AND s.status = 'COMPLETED'`;
+        const signed = Prisma.sql`((CASE WHEN s.type = 'RETURN' THEN -1 ELSE 1 END) * (s.total - s.non_revenue_total))`;
         const [team, byDay, top] = await Promise.all([
           tx.$queryRaw<{ mid: string; net: number; receipts: number }[]>(Prisma.sql`
             SELECT s.staff_membership_id::text AS mid, COALESCE(SUM(${signed}), 0)::float8 AS net,
@@ -420,7 +420,7 @@ export class MemberProfileService {
             FROM sales s WHERE ${period} AND ${scope} AND s.staff_membership_id IS NOT NULL
             GROUP BY 1`),
           tx.$queryRaw<{ day: string; net: number }[]>(Prisma.sql`
-            SELECT to_char((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS day, COALESCE(SUM(${signed}), 0)::float8 AS net
+            SELECT to_char(s.business_date, 'YYYY-MM-DD') AS day, COALESCE(SUM(${signed}), 0)::float8 AS net
             FROM sales s WHERE ${period} AND ${scope} AND s.staff_membership_id = ${m.id}::uuid
             GROUP BY 1`),
           tx.$queryRaw<{ name: string; quantity: number; revenue: number }[]>(Prisma.sql`

@@ -48,7 +48,7 @@ import { QTY_SCALE, toMilli, changeFor, matchingWeight, MAX_ENTRY, isValidQuanti
 import { checkDailyLimit, dailyLimits } from './daily-limits.service';
 import { LoyaltyRefusal } from './loyalty-pay';
 import { settleProductEarn } from './loyalty-products';
-import { removedTrees, ticketToSale } from './mirror';
+import { removedTrees, saleItemKey, ticketToSale } from './mirror';
 import { effectivePrice } from './catalog.service';
 import { loadMenuDefs } from './option-defs';
 import { defaultOptions, ResolvedChild, resolveSelection, SelectionError } from './selection';
@@ -1716,6 +1716,12 @@ export class PosTicketsService {
             t.terminal?.name ?? null,
             pricing,
           );
+      // Kapanmış fişin ciro dışı işareti satıştaki gibi kalır: iade ya da ödeme düzeltmesi, sonradan değişen menü kategorisini geçmişe yazmaz.
+      if (sale && t.status === 'PAID' && t.saleId) {
+        const stored = await tx.saleItem.findMany({ where: { saleId: t.saleId }, select: { productKey: true, note: true, inBundle: true, nonRevenue: true } });
+        const marks = new Map(stored.map((s) => [saleItemKey(s), s.nonRevenue]));
+        for (const it of sale.items) it.nonRevenue = marks.get(saleItemKey(it)) ?? it.nonRevenue;
+      }
       if (sale && updated.channel) sale.channel = LABELS[updated.channel] ?? updated.channel;
       else if (sale && updated.orderType === 'DINE_IN') sale.channel = LABELS.DINE_IN;
       const res = await writeMirror(

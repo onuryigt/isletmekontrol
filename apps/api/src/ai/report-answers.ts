@@ -21,11 +21,12 @@ import { NO_STAFF, SalesReportsService } from '../sales/sales-reports.service';
 import { BreaksService } from '../workforce/breaks.service';
 import { dayIn } from '../workforce/dates';
 import { hoursText } from '../workforce/shift-issues';
-import { money, windows } from './business-day';
+import { money, periodView, revenueAnswer, revenueRows, windows } from './business-day';
 import { normalizeTr, reportText } from './catalog';
-import { DayRange, Period, parsePeriod, rangeText, resolvePeriod, spanDays } from './period';
-import { EXCLUDING, NamedUnit, reportPeriodOf, takeNames, unitName, unknownWords } from './report-questions';
-import type { ToolInput, ToolResult, ToolSource } from './tools';
+import { UNITS_CHANGED, unitsOf } from './coverage';
+import { DayRange, Period, PeriodSpec, parsePeriod, rangeText, resolvePeriod, spanDays } from './period';
+import { asksFutureRevenue, asksRevenue, EXCLUDING, FIXED_REVENUE, isRevenue, NamedUnit, reportPeriodOf, takeNames, unitName, unknownWords } from './report-questions';
+import type { AnsweredScope, ToolInput, ToolResult, ToolSource } from './tools';
 
 /** Aracın dayandığı izin; panel raporuyla aynı. */
 export const REPORT_PERMISSION: Record<string, 'SALES_VIEW' | 'FINANCE_VIEW' | 'ATTENDANCE_VIEW'> = {
@@ -33,6 +34,7 @@ export const REPORT_PERMISSION: Record<string, 'SALES_VIEW' | 'FINANCE_VIEW' | '
   busiest_hours: 'SALES_VIEW',
   cancellations: 'SALES_VIEW',
   branch_change: 'SALES_VIEW',
+  revenue_period: 'SALES_VIEW',
   staff_sales: 'SALES_VIEW',
   staff_breaks: 'ATTENDANCE_VIEW',
   income_expense: 'FINANCE_VIEW',
@@ -71,6 +73,9 @@ interface Ctx {
   partial: boolean;
   /** Dış bağlantının izinli grupları; boşsa hepsi. */
   categories: string[];
+  now: Date;
+  /** Geçmiş yanıt, verildiği anla yeniden kuruluyor. */
+  replay: boolean;
 }
 /** Bir kapsamın yanıtı; para birimi başına bir tane üretilir. */
 interface Part {
@@ -105,30 +110,27 @@ export class AiReportAnswers {
     private readonly breaks: BreaksService,
   ) {}
 
-  async answer(key: string, access: Access, now: Date, input: ToolInput): Promise<Answer> {
-    const asked = input.period ?? input.text ?? '';
-    const perm = REPORT_PERMISSION[key];
+  async answer(key: string, access: Access, now: Date, input: Omit<ToolInput, 'answered'> & { answered?: AnsweredScope }): Promise<Answer> {
+    const perm = REPORT_PERMISSION[key] ?? 'SALES_VIEW';
     const { branches: visible, days, counts } = await this.db.run(access, (tx) => this.branches(tx, access, perm, now));
     if (!visible.length) return deny('Bu bilgiyi görebildiğiniz şube yok.');
-    const { rest, found } = takeNames(reportText(asked), visible.flatMap((b) => [keyOf(b.name), keyOf(b.business)]));
-    if (EXCLUDING.test(rest)) return deny('Bir şubeyi, dönemi ya da kalemi dışarıda bırakarak hesaplayamıyorum. Tek bir şubenin adını yazabilir ya da bütün şubeler için sorabilirsiniz.');
-    const spec = reportPeriodOf(key, rest);
-    if (!spec || (input.period !== undefined && !parsePeriod(rest)?.spec)) {
-      return deny('Bu dönemi okuyamadım, başka bir dönemin rakamını da vermeyeyim. Örneğin "geçen ay", "son 7 gün" ya da "Mart 2026" yazabilirsiniz.');
-    }
-    const unit = unitOf(found, visible);
-    if (typeof unit === 'string') return deny(unit);
-    const unknown = unknownWords(key, rest);
-    if (unknown.length) return deny(notFound(asked, unknown));
-    const { branch } = unit;
+    const picked = input.answered ? unitAgain(input.answered, visible) : this.read(key, input, visible);
+    if (typeof picked === 'string') return deny(picked);
+    const { branch, spec } = picked;
     // Görülen her yer zaten bu işletmedeyse süzgeç gerekmez.
-    const business = visible.some((b) => b.businessId !== unit.business?.id) ? unit.business : undefined;
+    const business = visible.some((b) => b.businessId !== picked.business?.id) ? picked.business : undefined;
     const branches = branch ? [branch] : business ? visible.filter((b) => b.businessId === business.id) : visible;
+    // Satışı olmayan arşiv ciro tablosundan düşer: ciroda arşivlenen şube de kapsamı değiştirir.
+    const units = unitsOf(branches.map((b) => (isRevenue(key) && !b.active ? `${b.id}:arşiv` : b.id)));
+    if (input.answered && input.answered.units !== units) return deny(UNITS_CHANGED);
     // Mola ve giriş-çıkış ekranı takvim gününe, satış ve finans raporları iş gününe bakar.
     // Arşivdeki şube günü belirlemez; kapsamda yalnız arşiv varsa belirler.
     const live = branches.some((b) => b.active) ? branches.filter((b) => b.active) : branches;
     const workdays = key === 'staff_breaks' ? [dayIn(now, zoneOf(branches))] : [...new Set(live.map((b) => days.get(b.id)!))].sort();
-    const period = resolvePeriod(spec, workdays.at(-1)!);
+    const workday = workdays.at(-1)!;
+    // Takipte tarihler aynen kalır; yalnız dönemin sürüp sürmediği bugüne göredir.
+    const resolved = input.answered ? { ...input.answered.period, running: input.answered.period.to === workday } : resolvePeriod(spec!, workday);
+    const period = resolved && isRevenue(key) && !input.answered ? weekly(resolved) : resolved;
     if (!period) return deny('Bu dönem henüz başlamadı; gösterilecek kayıt yok.');
     // Adı yazılan işletmenin ya da hesabın görülmeyen (veya asistanın kapalı olduğu) şubesi varsa söylenir.
     const partial = branches.length < (business ? counts.get(business.id)! : [...counts.values()].reduce((a, n) => a + n, 0));
@@ -137,12 +139,37 @@ export class AiReportAnswers {
       : business
         ? `${business.name}${partial ? ' (görebildiğiniz şubeler)' : ''}`
         : visible.length === 1 ? visible[0].name : partial ? 'Görebildiğiniz şubeler' : 'Tüm şubeler';
-    const ctx: Ctx = { access, partial, period, branches, branch, business, when: `${where} · ${period.label} (${rangeText(period)})`, categories: input.categories ?? [] };
+    const ctx: Ctx = { access, partial, period, branches, branch, business, when: `${where} · ${period.label} (${rangeText(period)})`, categories: input.categories ?? [], now, replay: !!input.answered };
     const out = await this.answerOf(key, ctx);
+    if (out.denied) return out;
+    const answered: AnsweredScope = { period, ...(branch ? { branchId: branch.id } : {}), ...(business ? { businessId: business.id } : {}), units };
     // Gece yarısı ile kesim saati arasında şubelerin iş günü farklı olabilir; bitmemiş günün satışı döneme girmez.
     const behind = workdays[0] < period.from || (!period.running && workdays[0] <= period.to);
-    if (out.denied || !behind) return out;
-    return { ...out, text: `${out.text} Bazı şubelerde iş günü hâlâ ${rangeText({ from: workdays[0], to: workdays[0] })}; dönem, yeni güne geçen şubelere göre seçildi. Günü bitmeyen şubeyi adını yazarak sorun.` };
+    if (!behind) return { ...out, answered };
+    if (isRevenue(key) && period.label === TODAY) return { ...out, answered, text: `${out.text} Bazı şubelerde iş günü hâlâ ${rangeText({ from: workdays[0], to: workdays[0] })}; her şubenin rakamı tablodaki kendi iş gününedir.` };
+    return { ...out, answered, text: `${out.text} Bazı şubelerde iş günü hâlâ ${rangeText({ from: workdays[0], to: workdays[0] })}; dönem, yeni güne geçen şubelere göre seçildi. Günü bitmeyen şubeyi adını yazarak sorun.` };
+  }
+
+  /** Sorudaki dönem, şube ve işletme; okunamıyorsa kişiye söylenecek neden. */
+  private read(key: string, input: ToolInput, visible: Branch[]): Picked | string {
+    const asked = input.period ?? input.text ?? '';
+    const { rest, found } = takeNames(reportText(asked), visible.flatMap((b) => [keyOf(b.name), keyOf(b.business)]));
+    if (EXCLUDING.test(rest)) return 'Bir şubeyi, dönemi ya da kalemi dışarıda bırakarak hesaplayamıyorum. Tek bir şubenin adını yazabilir ya da bütün şubeler için sorabilirsiniz.';
+    // Eski ciro araçları: metin ciro sormuyorsa (eski istemcinin başlığı gibi) aracın kendi dönemi kalır.
+    const fixed = FIXED_REVENUE[key];
+    if (fixed && !asksRevenue(rest)) return { ...unitOrAll(unitOf(found, visible)), spec: fixed };
+    const rule = fixed ? 'revenue_period' : key;
+    if (isRevenue(rule) && asksFutureRevenue(rest)) return 'Gereken, kalan ya da ileride olacak ciroyu hesaplayamıyorum; bugüne kadarki ciroyu da onun yerine vermeyeyim. Gerçekleşen ciro için "bu ay ciro" gibi yazabilirsiniz.';
+    const read = reportPeriodOf(rule, rest);
+    const spec = read && fixed && !parsePeriod(rest)?.spec ? fixed : read;
+    if (!spec || (input.period !== undefined && !parsePeriod(rest)?.spec)) {
+      return 'Bu dönemi okuyamadım, başka bir dönemin rakamını da vermeyeyim. Örneğin "geçen ay", "son 7 gün" ya da "Mart 2026" yazabilirsiniz.';
+    }
+    const unit = unitOf(found, visible);
+    if (typeof unit === 'string') return unit;
+    const unknown = unknownWords(rule, rest);
+    if (unknown.length) return notFound(asked, unknown);
+    return { ...unit, spec };
   }
 
   private answerOf(key: string, ctx: Ctx): Promise<Answer> {
@@ -157,6 +184,11 @@ export class AiReportAnswers {
         return this.branchChange(ctx);
       case 'staff_sales':
         return this.staffSales(ctx);
+      case 'revenue_period':
+      case 'revenue_today':
+      case 'revenue_yesterday':
+      case 'revenue_week':
+        return this.revenue(key, ctx);
       case 'staff_breaks':
         return this.staffBreaks(ctx);
       case 'income_expense':
@@ -362,6 +394,39 @@ export class AiReportAnswers {
     });
   }
 
+  /** Her dönemde şube başına bir satır; aynı tarih ve şubelerle açılan şube raporunun rakamı. */
+  private async revenue(key: string, ctx: Ctx): Promise<Answer> {
+    const { period } = ctx;
+    const { previous, running, label } = period;
+    const today = label === TODAY;
+    const until = running ? ', aynı saate kadar' : '';
+    const view = today
+      ? undefined
+      : label === YESTERDAY
+        ? periodView('Geçen haftanın aynı gününe göre', 'Geçen haftanın aynı gününde kayıt yok.', 'Geçen hafta aynı gün')
+        : periodView(`Önceki döneme (${rangeText(previous)}${until}) göre`, `Önceki dönemde (${rangeText(previous)}${until}) kayıt yok.`, 'Önceki dönem');
+    const rows = await this.db.run(ctx.access, (tx) => revenueRows(tx, ctx.branches.map((b) => b.id), ctx.now, { from: period.from, to: period.to, previous, running, today, replay: ctx.replay }));
+    const out = revenueAnswer(rows, view);
+    const data = out.data as { results: { currency: string; net: number; receipts: number; previousNet: number }[] };
+    const dayBefore = (currency: string) => rows.filter((r) => r.currency === currency).reduce((a, r) => a + (r.day_before ?? 0), 0);
+    const extra = label === YESTERDAY && data.results.length ? ` Önceki gün ${data.results.map((r) => money(dayBefore(r.currency), r.currency)).join(' ve ')}.` : '';
+    // Tek para birimi varken eski araçların düz alanları da dolar; birden çoksa düz toplam verilmez.
+    const [one] = data.results.length === 1 ? data.results : data.results.length ? [] : [{ currency: ctx.branches[0].currency, net: 0, receipts: 0, previousNet: 0 }];
+    const gross = rows.reduce((a, r) => a + (r.gross ?? 0), 0);
+    const flat = !one
+      ? {}
+      : key === 'revenue_yesterday' && label === YESTERDAY
+        ? { net: one.net, receipts: one.receipts, avgBasket: one.receipts ? Math.round(gross / one.receipts) : 0, previousDayNet: dayBefore(one.currency), lastWeekNet: one.previousNet, currency: one.currency }
+        : { net: one.net, receipts: one.receipts, previousNet: one.previousNet, currency: one.currency };
+    const legacy = key === 'revenue_yesterday' ? { day: period.from } : key === 'revenue_week' ? { weekStart: period.from } : {};
+    return {
+      ...out,
+      text: `${ctx.when}: ${out.text}${extra}`,
+      sources: [this.link(ctx, 'Şube gelir raporu', 'branches')],
+      data: { from: period.from, to: period.to, previousFrom: previous.from, previousTo: previous.to, ...legacy, ...flat, ...data },
+    };
+  }
+
   private branchChange(ctx: Ctx) {
     const { previous, running } = ctx.period;
     const sources = [this.link(ctx, 'Şube ciroları', 'branches'), this.link(ctx, 'Şube ciroları · Önceki dönem', 'branches', {}, previous)];
@@ -499,6 +564,12 @@ export class AiReportAnswers {
   }
 }
 
+const TODAY = 'Bugün';
+const YESTERDAY = 'Dün';
+/** Tek gün, bir önceki günle değil geçen haftanın aynı günüyle karşılaştırılır. */
+const weekly = (p: Period): Period => (p.label === TODAY || p.label === YESTERDAY ? { ...p, previous: { from: addDays(p.from, -7), to: addDays(p.to, -7) } } : p);
+const unitOrAll = (unit: Unit | string): Unit => (typeof unit === 'string' ? {} : unit);
+
 /** Raporlardaki değişim: bir ondalık; önceki dönem sıfırsa boş. */
 const change = (now: number, before: number) => (before ? Math.round(((now - before) / Math.abs(before)) * 1000) / 10 : null);
 
@@ -547,8 +618,19 @@ function notFound(asked: string, unknown: string[]): string {
   return `"${(words.length ? words : unknown).slice(0, 4).join(' ').slice(0, 60)}" adını görebildiğiniz şube ve işletmeler arasında bulamadım. Bu rapor bütün şubeler, bir işletme ya da bir şube için yanıt verir; başka bir rakam vermeyeyim.`;
 }
 
+type Unit = { branch?: Branch; business?: { id: string; name: string } };
+type Picked = Unit & { spec?: PeriodSpec };
+
+/** Saklanan şube ya da işletme, kişinin şimdi görebildikleri arasında yeniden bulunur. */
+function unitAgain(s: AnsweredScope, all: Branch[]): Picked | string {
+  const branch = s.branchId ? all.find((b) => b.id === s.branchId) : undefined;
+  const of = s.businessId ? all.find((b) => b.businessId === s.businessId) : undefined;
+  if ((s.branchId && !branch) || (s.businessId && !of)) return UNITS_CHANGED;
+  return { branch, business: of && { id: of.businessId, name: of.business } };
+}
+
 /** Metinde bulunan adların gösterdiği tek şube ya da işletme. Belirsizse açıklaması döner. */
-function unitOf(found: NamedUnit[], all: Branch[]): { branch?: Branch; business?: { id: string; name: string } } | string {
+function unitOf(found: NamedUnit[], all: Branch[]): Unit | string {
   const branchNames = new Map<string, Branch[]>();
   const businesses = new Map<string, string>();
   for (const { name, marker } of found) {
