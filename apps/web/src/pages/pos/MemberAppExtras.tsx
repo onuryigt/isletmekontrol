@@ -267,16 +267,25 @@ function QrScan({ onCode }: { onCode(v: string): void }) {
     void (async () => {
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        if (stop) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
         video.srcObject = stream;
         await video.play();
         const Det = (window as unknown as { BarcodeDetector: new (o: { formats: string[] }) => Detector }).BarcodeDetector;
         const det = new Det({ formats: ['qr_code'] });
         while (!stop) {
           const hits = await det.detect(video).catch(() => []);
+          if (stop) return;
           if (hits[0]?.rawValue) { onCode(hits[0].rawValue); setOn(false); break; }
           await new Promise((r) => setTimeout(r, 300));
         }
-      } catch { setErr(tx('Kamera açılamadı; bağlantıyı yapıştırın.')); setOn(false); }
+      } catch {
+        if (stop) return;
+        setErr(tx('Kamera açılamadı; bağlantıyı yapıştırın.'));
+        setOn(false);
+      }
     })();
     return () => { stop = true; stream?.getTracks().forEach((t) => t.stop()); };
   }, [on, onCode]);

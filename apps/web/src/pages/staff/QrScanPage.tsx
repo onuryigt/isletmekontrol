@@ -16,6 +16,30 @@ import { AllowanceLine, CodeEntry, scanResultText, SecondConfirmDialog } from '.
 import { StaffShell } from './StaffShell';
 import { t as translate } from '../../i18n';
 
+// Kamera ve metin girişi aynı üç işlemi tanır. Tarayıcıyı okunan adrese
+// göndermeyiz. Personel alımı ve kasa girişi ayrı onay ekranlarında açılır.
+function readStaffCode(value: string) {
+  const raw = value.trim();
+  if (!raw || raw.length > 500) return null;
+  const token = extractQrToken(raw);
+  if (token) return { kind: 'attendance' as const, token };
+  let url: URL;
+  try {
+    url = new URL(raw, window.location.origin);
+  } catch {
+    return null;
+  }
+  const sites = ['https://app.roofpos.com', 'https://pos.roofpos.com'];
+  if (url.origin !== window.location.origin && !(sites.includes(url.origin) && sites.includes(window.location.origin))) return null;
+  if (url.search || url.username || url.password) return null;
+  const purchase = /^\/m\/puanim\/onay\/([A-Za-z0-9_-]{32})$/.exec(url.pathname);
+  if (purchase && !url.hash) return { kind: 'purchase' as const, token: purchase[1] };
+  if (url.pathname === '/m/pos-giris' && /^#[A-Za-z0-9_-]{43}$/.test(url.hash)) {
+    return { kind: 'terminal' as const, token: url.hash.slice(1) };
+  }
+  return null;
+}
+
 function scanErrorText(err: unknown): string {
   if (err instanceof ApiError && err.code && QR_ERROR_TEXT[err.code] && /^(Bilgileri|Bu işlem|Bu kayıt)/.test(err.message)) {
     return translate(QR_ERROR_TEXT[err.code]);
@@ -43,25 +67,24 @@ export function QrScanPage() {
 
   const submit = useCallback(
     (text: string) => {
-      const purchase = text.match(/\/m\/puanim\/onay\/([A-Za-z0-9_-]{32})$/);
-      if (purchase) {
-        navigate('/m/puanim/onay/' + purchase[1]);
+      const code = readStaffCode(text);
+      if (code?.kind === 'purchase') {
+        navigate('/m/puanim/onay/' + code.token);
         return;
       }
       if (shopping) {
         setLocalError(translate('Kasadaki personel alımı QR kodunu okutun.'));
         return;
       }
-      const terminal = text.match(/\/m\/pos-giris#([A-Za-z0-9_-]{43})$/);
-      if (terminal) {
-        navigate('/m/pos-giris#' + terminal[1]);
+      if (code?.kind === 'terminal') {
+        navigate('/m/pos-giris#' + code.token);
         return;
       }
-      const token = extractQrToken(text);
-      if (!token) {
+      if (!code) {
         setLocalError(translate(QR_ERROR_TEXT.QR_INVALID));
         return;
       }
+      const { token } = code;
       if (sent.current === token) return;
       sent.current = token;
       setLocalError(null);
@@ -219,18 +242,23 @@ function Scanner({ onText, onError, onCancel }: { onText(t: string): void; onErr
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
       } catch {
-        onError(translate('Kameraya izin verilmedi. Tarayıcı ayarlarından kamera iznini açın ya da telefonunuzun kamerasıyla okutun.'));
+        if (!stopped) onError(translate('Kameraya izin verilmedi. Tarayıcı ayarlarından kamera iznini açın ya da telefonunuzun kamerasıyla okutun.'));
         return;
       }
-      if (stopped || !videoRef.current) return;
+      if (stopped || !videoRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       videoRef.current.srcObject = stream;
       await videoRef.current.play().catch(() => undefined);
+      if (stopped) return;
       const read = await makeQrReader();
       const tick = async () => {
         if (stopped || done.current || !videoRef.current || !canvasRef.current) return;
         try {
           const text = await read(videoRef.current, canvasRef.current);
-          if (text && extractQrToken(text)) {
+          if (stopped || done.current) return;
+          if (text && readStaffCode(text)) {
             done.current = true;
             onText(text);
             return;
@@ -238,11 +266,13 @@ function Scanner({ onText, onError, onCancel }: { onText(t: string): void; onErr
         } catch {
           /* bir kare okunamadı: devam */
         }
-        timer = setTimeout(() => void tick(), 250);
+        if (!stopped) timer = setTimeout(() => void tick(), 250);
       };
       void tick();
     }
-    void start();
+    void start().catch(() => {
+      if (!stopped) onError(translate('Bu tarayıcı kamerayı açamıyor. Telefonunuzun kamera uygulamasıyla okutun.'));
+    });
     return () => {
       stopped = true;
       if (timer) clearTimeout(timer);
