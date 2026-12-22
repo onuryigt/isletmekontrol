@@ -260,6 +260,7 @@ export function InvoiceFormDialog(props: {
   const [importInfo, setImportInfo] = useState<{ severity: 'success' | 'warning' | 'info'; text: string; warnings: string[] } | null>(null);
   const [importError, setImportError] = useState<unknown>(null);
   const [importing, setImporting] = useState(false);
+  const [matching, setMatching] = useState(false);
   const storeKey = draftKey(accountId, props.initial?.kind ?? 'PURCHASE');
   const [stored, setStored] = useState(() => (page && !invoice ? readStoredDraft(storeKey) : null));
   const set = (patch: Partial<Draft>) => {
@@ -283,8 +284,15 @@ export function InvoiceFormDialog(props: {
   const { data: access } = useAccess();
   const stockOk = expenseOk && canAny(access, ['STOCK_VIEW', 'STOCK_ENTRY']) && !invoice?.stockTransferId;
   const stockWarehouses = useWarehouses({}, stockOk);
-  const stockLookup = useProductLookup(businessId, stockOk && !!d.stockWarehouseId);
-  const branchWarehouses = (stockWarehouses.data?.items ?? []).filter((w) => !w.archived && w.branchId === d.branchId);
+  const branchWarehouses = (stockWarehouses.data?.items ?? []).filter((w) => !w.archived && w.branchId === d.branchId && w.businessId === businessId);
+  const activeCategories = (categories.data?.items ?? []).filter(c => !c.archivedAt && c.businessId === businessId);
+  // Taslak veya eski belgede bulunan kimliği açılır listede saklayıp göndermeyin.
+  const warehouseMissing = stockOk && !!d.stockWarehouseId && !branchWarehouses.some(w => w.id === d.stockWarehouseId);
+  const categoryVisible = expenseOk || (d.kind === 'COLLECTION' && !!d.settlementOn);
+  const categoryMissing = categoryVisible && !!d.expenseCategoryId && !activeCategories.some(c => c.id === d.expenseCategoryId);
+  const warehouseBlocked = stockOk && !!d.stockWarehouseId && (warehouseMissing || stockWarehouses.isError);
+  const categoryBlocked = categoryVisible && !!d.expenseCategoryId && (categoryMissing || categories.isError);
+  const stockLookup = useProductLookup(businessId, stockOk && !!d.stockWarehouseId && !warehouseBlocked);
   const stockProducts = stockLookup.data?.items ?? [];
   const stockUnits = stockLookup.data?.units ?? [];
   const { api } = useSession();
@@ -408,13 +416,20 @@ export function InvoiceFormDialog(props: {
     }
   };
   const applyMatchesNow = async () => {
+    if (matching || importing) return;
+    setMatching(true);
     setImportError(null);
     try {
       const r = await resolveMatches(d.lines, { partyId: d.partyId });
-      set({ lines: r.lines });
+      // Yavaş yanıt, kullanıcının değiştirdiği satırları geri almasın.
+      setD(current => current.lines === d.lines && current.branchId === d.branchId && current.partyId === d.partyId
+        ? { ...current, lines: r.lines } : current);
+      setDirty(true);
       setImportInfo({ severity: r.applied ? 'success' : 'info', text: r.applied ? translate('{applied} kalem stok kartına eşlendi.', { applied: r.applied }) : translate('Eşleşen kalem bulunamadı. Stok kartlarını elle seçebilir, eşleşmeyi fatura satırı eşleşmelerine ekleyebilirsiniz.'), warnings: [] });
     } catch (e) {
       setImportError(e);
+    } finally {
+      setMatching(false);
     }
   };
 
@@ -548,11 +563,12 @@ export function InvoiceFormDialog(props: {
   };
 
   const paymentChoice = paymentSelection(meta, d.paymentMethod, true);
+  const saveBlocked = save.isPending || importing || matching || warehouseBlocked || categoryBlocked || (money && paymentChoice.blocked);
   const submit = (send: boolean) => {
-    if (money && paymentChoice.blocked) return;
-    if (!d.branchId) return setError(translate('Şubeyi seçin.'));
+    if (saveBlocked) return;
+    if (!branch || (!invoice && !writable.some(b => b.id === d.branchId))) return setError(translate('Şubeyi seçin.'));
     if (hasParty && !d.partyId) return setError(translate('{tur} seçin.', { tur: translate(PARTY_TYPE_LABEL[d.partyType]) }));
-    if (!hasParty && !d.counterBranchId) return setError(translate('Karşı şubeyi seçin.'));
+    if (!hasParty && !props.branches.some(b => b.id === d.counterBranchId && b.id !== d.branchId && b.businessId === businessId)) return setError(translate('Karşı şubeyi seçin.'));
     if (!d.documentDate) return setError(translate('Belge tarihini seçin.'));
     if (!money && !d.documentNo.trim()) return setError(translate('Belge numarasını yazın.'));
     if (d.dueDate && d.dueDate < d.documentDate) return setError(translate('Vade tarihi belge tarihinden önce olamaz.'));
@@ -645,6 +661,12 @@ export function InvoiceFormDialog(props: {
     if (page && !invoice) clearStoredDraft(storeKey);
     props.onClose();
   };
+  const categoryWarning = categoryBlocked
+    ? categories.isPending ? translate('Yükleniyor…') : translate('Bu kategori kullanılamıyor. Başka bir kategori seçin veya seçimi kaldırın.')
+    : undefined;
+  const categoryOption = categoryMissing && (
+    <MenuItem disabled value={d.expenseCategoryId}>{categories.isPending ? translate('Yükleniyor…') : translate('Kategoriyi yeniden seçin')}</MenuItem>
+  );
   const body = (
     <Stack spacing={2} sx={{ mt: 1 }}>
       {stored && !dirty && (
@@ -688,7 +710,24 @@ export function InvoiceFormDialog(props: {
             </MenuItem>
           ))}
         </TextField>
-        <FinanceBranchSelect branches={invoice ? props.branches : writable} value={d.branchId} onChange={(branchId) => set({ branchId, partyId: null, partyName: null, allocations: {} })} required fullWidth disabled={!!invoice} />
+        <FinanceBranchSelect branches={invoice ? props.branches : writable} value={d.branchId} onChange={(branchId) => {
+          if (branchId === d.branchId) return;
+          const changedBusiness = writable.find(b => b.id === branchId)?.businessId !== businessId;
+          if (changedBusiness) {
+            setIncomingId(null);
+            setImportInfo(null);
+          }
+          set({
+            branchId, stockWarehouseId: '', counterBranchId: '', allocations: {},
+            ...(changedBusiness ? {
+              partyId: null, partyName: null, expenseCategoryId: '', tags: [],
+              lines: d.lines.map(line => {
+                const rate = rateOf(line.vat, groupItems);
+                return { ...line, tags: [], stockProductId: '', stockUnitId: '', vat: rate === null ? '' : `r:${rate}` };
+              }),
+            } : {}),
+          });
+        }} required fullWidth disabled={!!invoice || importing || matching || save.isPending} />
         {PARTY_TYPES_OF[d.kind].length > 1 && (
           <TextField select size="small" label={translate('Karşı taraf')} value={d.partyType} onChange={(e) => set({ partyType: e.target.value as PartyType, partyId: null, partyName: null })} fullWidth>
             {PARTY_TYPES_OF[d.kind].map((t) => (
@@ -740,7 +779,7 @@ export function InvoiceFormDialog(props: {
       {importOk && (
         <Box role="group" aria-label={translate('Belgeden doldur')}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
-            <Button component="label" size="small" variant="outlined" disabled={importing || !businessId}>
+            <Button component="label" size="small" variant="outlined" disabled={matching || importing || !businessId}>
               {translate('XML\'den aktar')}
               <input
                 type="file"
@@ -754,7 +793,7 @@ export function InvoiceFormDialog(props: {
                 }}
               />
             </Button>
-            <Button component="label" size="small" variant="outlined" disabled={importing || !businessId || reader.data?.enabled === false}>
+            <Button component="label" size="small" variant="outlined" disabled={matching || importing || !businessId || reader.data?.enabled === false}>
               {translate('Belgeden oku')}
               <input
                 type="file"
@@ -836,12 +875,13 @@ export function InvoiceFormDialog(props: {
                     select
                     size="small"
                     label={translate('İskonto gider kategorisi')}
-                    value={(categories.data?.items ?? []).some((c) => c.id === d.expenseCategoryId) ? d.expenseCategoryId : ''}
+                    value={d.expenseCategoryId} error={categoryBlocked && !categories.isPending}
                     onChange={(e) => set({ expenseCategoryId: e.target.value })}
-                    helperText={translate('Onaylanınca verilen iskonto bu kategoriye gider olarak yazılır; onay kalkınca silinir.')}
+                    helperText={categoryWarning ?? translate('Onaylanınca verilen iskonto bu kategoriye gider olarak yazılır; onay kalkınca silinir.')}
                   >
                     <MenuItem value="">{translate('Hazır &quot;İskonto&quot; kategorisi')}</MenuItem>
-                    {(categories.data?.items ?? []).map((c) => (
+                    {categoryOption}
+                    {activeCategories.map((c) => (
                       <MenuItem key={c.id} value={c.id}>
                         {c.name}
                       </MenuItem>
@@ -900,18 +940,22 @@ export function InvoiceFormDialog(props: {
       ) : (
         <>
           <Divider />
+          {stockOk && <ErrorAlert error={stockWarehouses.error} onRetry={() => void stockWarehouses.refetch()} />}
           {stockOk && (
             <TextField
               select
               size="small"
               label={translate('Stoğa giriş deposu')}
-              value={branchWarehouses.some((w) => w.id === d.stockWarehouseId) ? d.stockWarehouseId : ''}
+              value={d.stockWarehouseId}
+              disabled={importing || matching}
+              error={warehouseBlocked && !stockWarehouses.isPending}
               onChange={(e) => {
                 set({ stockWarehouseId: e.target.value });
                 if (e.target.value && matchOk && d.lines.some((l) => !l.stockProductId && l.productName.trim())) void applyMatchesNow();
               }}
-              helperText={translate('Seçerseniz fatura onaylanınca stok kartı bağlı kalemler bu depoya giriş olarak yazılır, son alış fiyatı güncellenir. Taslak fatura stoğa dokunmaz.')}
+              helperText={warehouseBlocked ? (stockWarehouses.isPending ? translate('Yükleniyor…') : translate('Bu depo kullanılamıyor. Şubenin bir deposunu seçin veya stok girişini kaldırın.')) : translate('Seçerseniz fatura onaylanınca stok kartı bağlı kalemler bu depoya giriş olarak yazılır, son alış fiyatı güncellenir. Taslak fatura stoğa dokunmaz.')}
             >
+              {warehouseMissing && <MenuItem disabled value={d.stockWarehouseId}>{stockWarehouses.isPending ? translate('Yükleniyor…') : translate('Depoyu yeniden seçin')}</MenuItem>}
               <MenuItem value="">{translate('Stoğa işleme')}</MenuItem>
               {branchWarehouses.map((w) => (
                 <MenuItem key={w.id} value={w.id}>
@@ -981,7 +1025,7 @@ export function InvoiceFormDialog(props: {
                       </Typography>
                     )}
                   </Stack>
-                  {stockOk && d.stockWarehouseId && (
+                  {stockOk && !warehouseBlocked && d.stockWarehouseId && (
                     <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mt: 1 }} alignItems={{ md: 'center' }}>
                       <Box sx={{ flex: 3, minWidth: 200 }}>
                         <ProductPicker
@@ -1026,8 +1070,8 @@ export function InvoiceFormDialog(props: {
             <Button size="small" startIcon={<AddIcon />} sx={{ mt: 1 }} onClick={() => set({ lines: [...d.lines, emptyLine(d.lines[d.lines.length - 1]?.vat ?? 'r:20')] })} disabled={d.lines.length >= 200}>
               {translate('Kalem ekle')}
             </Button>
-            {matchOk && d.stockWarehouseId && (
-              <Button size="small" sx={{ mt: 1, ml: 1 }} onClick={() => void applyMatchesNow()}>
+            {matchOk && !warehouseBlocked && d.stockWarehouseId && (
+              <Button size="small" sx={{ mt: 1, ml: 1 }} disabled={matching || importing} onClick={() => void applyMatchesNow()}>
                 {translate('Eşleşmeleri uygula')}
               </Button>
             )}
@@ -1046,12 +1090,13 @@ export function InvoiceFormDialog(props: {
                   select
                   size="small"
                   label={translate('Gider kategorisi')}
-                  value={(categories.data?.items ?? []).some((c) => c.id === d.expenseCategoryId) ? d.expenseCategoryId : ''}
+                  value={d.expenseCategoryId} error={categoryBlocked && !categories.isPending}
                   onChange={(e) => set({ expenseCategoryId: e.target.value })}
-                  helperText={translate('Seçerseniz fatura onaylanınca gider listesine de düşer. Seçmezseniz yalnızca cari bakiyeyi etkiler.')}
+                  helperText={categoryWarning ?? translate('Seçerseniz fatura onaylanınca gider listesine de düşer. Seçmezseniz yalnızca cari bakiyeyi etkiler.')}
                 >
                   <MenuItem value="">{translate('Gider kaydı açma')}</MenuItem>
-                  {(categories.data?.items ?? []).map((c) => (
+                  {categoryOption}
+                  {activeCategories.map((c) => (
                     <MenuItem key={c.id} value={c.id}>
                       {c.name}
                     </MenuItem>
@@ -1109,17 +1154,18 @@ export function InvoiceFormDialog(props: {
       )}
       <Alert severity="info">{translate('Taslak ve onay bekleyen belge hiçbir bakiyeyi değiştirmez. Etkisi onaylanınca başlar.')}</Alert>
       {error && <Alert severity="error">{error}</Alert>}
+      {categoryVisible && <ErrorAlert error={categories.error} onRetry={() => void categories.refetch()} />}
       <ErrorAlert error={save.error ?? groups.error ?? hints.error} />
     </Stack>
   );
   const actions = (
     <>
       <Button onClick={close} disabled={save.isPending}>{translate('Vazgeç')}</Button>
-      <Button onClick={() => submit(false)} disabled={save.isPending || (money && paymentChoice.blocked)}>
+      <Button onClick={() => submit(false)} disabled={saveBlocked}>
         {invoice && invoice.status === 'PENDING' ? translate('Kaydet') : translate('Taslak kaydet')}
       </Button>
       {(!invoice || invoice.status !== 'PENDING') && (
-        <Button variant="contained" onClick={() => submit(true)} disabled={save.isPending || (money && paymentChoice.blocked)}>
+        <Button variant="contained" onClick={() => submit(true)} disabled={saveBlocked}>
           {translate('Kaydet ve onaya gönder')}
         </Button>
       )}
