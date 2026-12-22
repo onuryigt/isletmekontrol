@@ -283,6 +283,18 @@ describe('Kesintide kampanya saati', () => {
     expect(units[1].ticket.lines).toEqual([expect.objectContaining({ quantity: 2, promo: expect.objectContaining({ amount: 6_000 }) })]);
   });
 
+  it('tam aynı milisaniyede verilen iki ayrı sipariş ayrı kalemdir: biri çıkarılınca öteki durur', async () => {
+    const { itemId, options } = await sized('Mocha');
+    const id = randomUUID();
+    const at = ago(31);
+    const r = await replay([openOp(id, ago(32)), op(id, 1, at, add(itemId, { options })), op(id, 2, at, add(itemId, { options }))]);
+    expect(r[2].ticket.lines.map((l: any) => l.quantity)).toEqual([1, 1]);
+    expect(r[2].addedLineIds).not.toEqual(r[1].addedLineIds);
+    const last = await replay([op(id, 3, ago(30), { type: 'SET_QUANTITY', lineId: r[1].addedLineIds[0], quantity: 0 }), op(id, 4, ago(29), pay(6_000))]);
+    expect(last.map((x) => [x.status, x.error?.code])).toEqual(Array(2).fill(['ok', undefined]));
+    expect(last[1].ticket).toMatchObject({ status: 'PAID', total: 6_000 });
+  });
+
   it('isteğe bağlı seçeneği olan ürün seçimsiz eklense de kasada ayrı kalemdir', async () => {
     const itemId = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Gözleme', price: 6_000, taxRateBp: 1000 }).expect(201)).body.id;
     const group = (await api(A).post('/pos/option-groups').send({ businessId: A.businessId, name: 'Ekstra', options: [{ name: 'Kaşar', priceDelta: 500 }] }).expect(201)).body;
