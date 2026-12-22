@@ -356,7 +356,7 @@ function ReportTab() {
                             {p.certificate.number}
                             {p.certificate.expiresAt && (
                               <Typography variant="caption" color="text.secondary" display="block">
-                                {translate('{tarih} tarihine kadar', { tarih: fmtDate(p.certificate.expiresAt.slice(0, 10)) })}
+                                {translate('{tarih} tarihine kadar', { tarih: fmtDate(p.certificate.expiresAt) })}
                               </Typography>
                             )}
                           </>
@@ -413,8 +413,8 @@ function VerifyTab() {
             {result.personName} · {result.courseTitle}
           </Typography>
           <Typography variant="body2">
-            {translate('{durum}. Veriliş: {tarih}', { durum: result.validity, tarih: fmtDate(result.issuedAt.slice(0, 10)) })}
-            {result.expiresAt ? translate(' · Geçerlilik: {tarih}', { tarih: fmtDate(result.expiresAt.slice(0, 10)) }) : translate(' · Süresiz')}
+            {translate('{durum}. Veriliş: {tarih}', { durum: result.validity, tarih: fmtDate(result.issuedAt) })}
+            {result.expiresAt ? translate(' · Geçerlilik: {tarih}', { tarih: fmtDate(result.expiresAt) }) : translate(' · Süresiz')}
             {result.score !== null ? translate(' · Puan: {puan}', { puan: result.score }) : ''}
           </Typography>
           <Typography variant="body2">{translate('Doğrulama kodu:')} {result.verification}</Typography>

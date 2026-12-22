@@ -139,7 +139,7 @@ function MemberDialog({ id, branchId, smsEnabled, onClose }: { id: string; branc
         {m && (
           <Stack spacing={2}>
             <Typography variant="body2" color="text.secondary">
-              {translate('Kart kodu {kod} · {telefon} · rıza {tarih}', { kod: m.code, telefon: m.phone ?? translate('telefon yok'), tarih: fmtDate(m.consentAt.slice(0, 10)) })}
+              {translate('Kart kodu {kod} · {telefon} · rıza {tarih}', { kod: m.code, telefon: m.phone ?? translate('telefon yok'), tarih: fmtDate(m.consentAt) })}
               {m.partyId && (
                 <>
                   {' · '}
@@ -150,10 +150,10 @@ function MemberDialog({ id, branchId, smsEnabled, onClose }: { id: string; branc
             {m.archivedAt && <Alert severity="info">{translate('Üye arşivde. Geri alınca puan verilebilir.')}</Alert>}
             <Grid container spacing={2}>
               <Grid size={{ xs: 6, md: 3 }}>
-                <StatTile label={translate('Bakiye')} value={balanceLabel(m.program.type, m.balance)} note={m.expiresAt ? translate('{tarih} tarihinde düşer', { tarih: fmtDate(m.expiresAt.slice(0, 10)) }) : undefined} />
+                <StatTile label={translate('Bakiye')} value={balanceLabel(m.program.type, m.balance)} note={m.expiresAt ? translate('{tarih} tarihinde düşer', { tarih: fmtDate(m.expiresAt) }) : undefined} />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
-                <StatTile label={translate('Ziyaret')} value={String(m.visitCount)} note={m.lastVisitAt ? translate('son {tarih}', { tarih: fmtDate(m.lastVisitAt.slice(0, 10)) }) : undefined} />
+                <StatTile label={translate('Ziyaret')} value={String(m.visitCount)} note={m.lastVisitAt ? translate('son {tarih}', { tarih: fmtDate(m.lastVisitAt) }) : undefined} />
               </Grid>
               <Grid size={{ xs: 6, md: 3 }}>
                 <StatTile label={translate('Kazanılan')} value={pointsLabel(m.program.type, m.earnedTotal).replace('+', '')} />
@@ -346,7 +346,7 @@ export function LoyaltyMembersPage() {
                     <TableCell align="right" sx={{ ...NUM, display: { xs: 'none', md: 'table-cell' } }}>
                       {m.visitCount}
                     </TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{m.lastVisitAt ? fmtDate(m.lastVisitAt.slice(0, 10)) : '–'}</TableCell>
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{m.lastVisitAt ? fmtDate(m.lastVisitAt) : '–'}</TableCell>
                     <TableCell align="right">
                       <Button size="small" onClick={() => setParam('uye', m.id)} aria-label={translate('{ad} üyesini aç', { ad: m.name })}>
                         {translate('Aç')}

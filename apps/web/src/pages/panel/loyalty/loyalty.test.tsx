@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
-import { fmtMoney } from '../../../lib/format';
+import { dayKey, fmtDate, fmtMoney } from '../../../lib/format';
 import { balanceLabel, bpOf, discountPreview, earnPreview, type LoyaltyMember, type LoyaltyProgram, type LoyaltyScope, pctOfBp, pointsLabel, stampProgress } from '../../../lib/loyalty';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes, staffAccess } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
@@ -121,6 +121,18 @@ describe('sadakat yardımcıları', () => {
 });
 
 describe('sadakat üyeleri', () => {
+  it('son ziyareti yerel takvim gününde gösterir', async () => {
+    const lastVisitAt = new Date(2027, 0, 1, 0, 30).toISOString();
+    renderApp('/panel/sadakat/uyeler', {
+      ...signedIn,
+      routes: routes(managerAccess(), {
+        'GET /loyalty/members': { total: 1, items: [member({ lastVisitAt })], searchOnly: false },
+      }),
+    });
+    const table = await screen.findByRole('table', { name: 'Üyeler' });
+    expect(within(table).getByText(fmtDate(dayKey(new Date(lastVisitAt))))).toBeInTheDocument();
+  });
+
   it('üyeleri listeler; açık rıza işaretlenmeden üye kaydedilmez', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/sadakat/uyeler', {

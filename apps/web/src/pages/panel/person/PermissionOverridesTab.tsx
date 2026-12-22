@@ -54,7 +54,7 @@ export function grantScopes(def: PermissionDef, roleScope: Scope | undefined): S
 
 export function overrideText(o: Pick<PermissionOverride, 'effect' | 'scope' | 'expiresAt' | 'expired'>): string {
   const what = o.effect === 'GRANT' ? t('Verildi: {kapsam}', { kapsam: o.scope ? t(SCOPE_LABEL[o.scope]) : '' }) : t('Geri alındı');
-  const until = o.expiresAt ? ' ' + (o.expired ? t('(süresi {tarih} tarihinde doldu)', { tarih: fmtDate(o.expiresAt.slice(0, 10)) }) : t('({tarih} tarihine kadar)', { tarih: fmtDate(o.expiresAt.slice(0, 10)) })) : '';
+  const until = o.expiresAt ? ' ' + (o.expired ? t('(süresi {tarih} tarihinde doldu)', { tarih: fmtDate(o.expiresAt) }) : t('({tarih} tarihine kadar)', { tarih: fmtDate(o.expiresAt) })) : '';
   return `${what}${until}`;
 }
 

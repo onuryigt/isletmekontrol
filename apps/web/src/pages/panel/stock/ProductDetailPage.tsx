@@ -112,7 +112,7 @@ function Summary({ data }: { data: ProductDetail }) {
               )}
               <Grid size={12}>
                 <Typography variant="caption" color="text.secondary">
-                  {translate('{kisi} tarafından {tarih} günü eklendi · {n} hareket', { kisi: p.createdByName ?? '', tarih: fmtDate(p.createdAt.slice(0, 10)), n: s.movementCount })}{s.lastMovementAt ? translate(' · Son hareket {zaman}', { zaman: fmtDateTime(s.lastMovementAt) }) : ''}
+                  {translate('{kisi} tarafından {tarih} günü eklendi · {n} hareket', { kisi: p.createdByName ?? '', tarih: fmtDate(p.createdAt), n: s.movementCount })}{s.lastMovementAt ? translate(' · Son hareket {zaman}', { zaman: fmtDateTime(s.lastMovementAt) }) : ''}
                 </Typography>
               </Grid>
             </Grid>

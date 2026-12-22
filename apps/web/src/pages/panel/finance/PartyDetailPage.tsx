@@ -102,7 +102,7 @@ function Summary({ p }: { p: PartyDetail }) {
                   <Info k={translate('POS bakiyesi')} v={`${fmtMoney(p.pos.balance)}${p.pos.balance < 0 ? translate(' (müşterinin borcu)') : ''}`} />
                   <Info k={translate('Limit')} v={p.allowNegative === false ? translate('Eksi bakiyeye izin yok') : p.creditLimit !== null && p.creditLimit !== undefined ? `${fmtMoney(p.creditLimit)}${p.pos.remainingLimit !== null ? ` · ${translate('kalan {tutar}', { tutar: fmtMoney(p.pos.remainingLimit) })}` : ''}` : translate('Limitsiz')} />
                   <Info k={translate('Vade')} v={p.pos.overdue ? translate('Vadesi geçen: {tutar}', { tutar: fmtMoney(p.pos.overdueAmount) }) : translate('Vadesi geçen yok')} />
-                  <Info k={translate('Son hareket')} v={p.pos.lastEntryAt ? fmtDate(p.pos.lastEntryAt.slice(0, 10)) : null} />
+                  <Info k={translate('Son hareket')} v={p.pos.lastEntryAt ? fmtDate(p.pos.lastEntryAt) : null} />
                   {!p.pos.enabled && <Alert severity="info" sx={{ mt: 1 }}>{translate('Kartta POS cari hesabı kapalı: satış ekranında yeni veresiye yazılamaz.')}</Alert>}
                 </>
               ) : (

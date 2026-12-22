@@ -17,7 +17,7 @@ import { useUrlFilters } from '../../../components/table/useUrlFilters';
 import { SectionCard, StatTile, type Status, StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
 import { isDay } from '../../../lib/dateRange';
-import { fmtChange, fmtDate, fmtDateTime, fmtDay, fmtDuration, fmtMoneyWhole, fmtPct } from '../../../lib/format';
+import { dayKey, fmtChange, fmtDate, fmtDateTime, fmtDay, fmtDuration, fmtMoneyWhole, fmtPct } from '../../../lib/format';
 import { useInvoiceSummary, LEDGER_READERS } from '../../../lib/ledger';
 import { moduleOn } from '../../../lib/modules';
 import { agoText, canCompareLabor, FRESHNESS_LABEL, type FreshnessState, isMissing, PANO_MAX_DAYS, PANO_PRESETS, type PanoFilter, type PanoPeriod, type PanoPreset, useActivity, usePanoFreshness, usePanoPeriod } from '../../../lib/pano';
@@ -471,7 +471,7 @@ function PeriodContent() {
         </ToggleButtonGroup>
         <DateRangeField
           label={translate('Özel aralık')}
-          value={range ?? { from: values.bas || new Date().toISOString().slice(0, 10), to: values.bit || new Date().toISOString().slice(0, 10) }}
+          value={range ?? { from: values.bas || dayKey(new Date()), to: values.bit || dayKey(new Date()) }}
           presets={['custom']}
           maxDays={PANO_MAX_DAYS}
           onChange={(r) => set({ donem: 'custom', bas: r.from, bit: r.to })}

@@ -47,14 +47,14 @@ import {
   useBonusShareMutation,
   useBonusShares,
 } from '../../lib/bonusShare';
-import { fmtDate, fmtNumber } from '../../lib/format';
+import { dayKey, fmtDate, fmtNumber } from '../../lib/format';
 import { useBonusPlanList, useBranches, useBusinesses, useRoles } from '../../lib/queries';
 import { useSession } from '../../lib/session';
 import { useUrlParam } from './stock/common';
 import { t as translate } from '../../i18n';
 
 const METHODS: ShareMethod[] = ['HOURS', 'HOURS_ROLE', 'EQUAL', 'ROLE', 'MANUAL'];
-const todayKey = () => new Date().toISOString().slice(0, 10);
+const todayKey = () => dayKey(new Date());
 const monthStartKey = () => `${todayKey().slice(0, 8)}01`;
 
 export function BonusSharePage() {
@@ -346,7 +346,7 @@ function DetailBody({ share: s, onBack }: { share: BonusShareDetail; onBack(): v
         {!draft && (
           <Alert severity="success">
             {s.finalizedAt
-              ? translate('{tarih} tarihinde {kisi} tarafından personel ödemelerine aktarıldı.', { tarih: fmtDate(s.finalizedAt.slice(0, 10)), kisi: s.finalizedByName ?? '' })
+              ? translate('{tarih} tarihinde {kisi} tarafından personel ödemelerine aktarıldı.', { tarih: fmtDate(s.finalizedAt), kisi: s.finalizedByName ?? '' })
               : translate('{kisi} tarafından personel ödemelerine aktarıldı.', { kisi: s.finalizedByName ?? '' })}
           </Alert>
         )}

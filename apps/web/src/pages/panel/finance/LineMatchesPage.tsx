@@ -306,7 +306,7 @@ export function LineMatchesPage() {
                       )}
                       {m.lastUsedAt && (
                         <Typography variant="caption" color="text.secondary" component="div">
-                          {t('son {tarih}', { tarih: fmtDate(m.lastUsedAt.slice(0, 10)) })}
+                          {t('son {tarih}', { tarih: fmtDate(m.lastUsedAt) })}
                         </Typography>
                       )}
                     </TableCell>

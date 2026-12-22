@@ -513,7 +513,7 @@ export function AlertRulesDialog({ initialBranchId, onClose }: { initialBranchId
               </TextField>
               <Typography variant="body2" color="text.secondary">
                 {current.custom
-                  ? (current.updatedAt ? translate('Bu şubeye özel kurallar geçerli (son değişiklik {tarih}).', { tarih: fmtDate(current.updatedAt.slice(0, 10)) }) : translate('Bu şubeye özel kurallar geçerli.'))
+                  ? (current.updatedAt ? translate('Bu şubeye özel kurallar geçerli (son değişiklik {tarih}).', { tarih: fmtDate(current.updatedAt) }) : translate('Bu şubeye özel kurallar geçerli.'))
                   : translate('Bu şube varsayılan kuralları kullanıyor.')}{' '}
                 {translate('Kural değişince geçmiş fişler de yeni kurala göre listelenir.')}
               </Typography>

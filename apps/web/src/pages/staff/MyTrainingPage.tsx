@@ -121,7 +121,7 @@ function CertificateRow({ cert, onOpen }: { cert: TrainingCertificateView; onOpe
           <Typography fontWeight={600}>{cert.courseTitle}</Typography>
           <Typography variant="body2" color="text.secondary">
             {cert.number} · {cert.validity}
-            {cert.expiresAt && cert.valid ? ` · ${t('{tarih} tarihine kadar', { tarih: fmtDate(cert.expiresAt.slice(0, 10)) })}` : ''}
+            {cert.expiresAt && cert.valid ? ` · ${t('{tarih} tarihine kadar', { tarih: fmtDate(cert.expiresAt) })}` : ''}
           </Typography>
         </Box>
         <Button size="small" onClick={onOpen} aria-label={t('{courseTitle} sertifikasını indir', { courseTitle: cert.courseTitle })}>

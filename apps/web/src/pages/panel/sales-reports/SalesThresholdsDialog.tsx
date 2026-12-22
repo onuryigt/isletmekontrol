@@ -178,7 +178,7 @@ export function SalesThresholdsDialog({ open, onClose, labels }: { open: boolean
             </Stack>
             {thresholds.data?.updatedAt && (
               <Typography variant="caption" color="text.secondary">
-                {translate('Son değişiklik:')}{' '}{fmtDate(thresholds.data.updatedAt.slice(0, 10))}{thresholds.data.updatedByName ? ` · ${thresholds.data.updatedByName}` : ''}
+                {translate('Son değişiklik:')}{' '}{fmtDate(thresholds.data.updatedAt)}{thresholds.data.updatedByName ? ` · ${thresholds.data.updatedByName}` : ''}
               </Typography>
             )}
             {!manage && <Typography variant="body2" color="text.secondary">{translate('Değiştirmek için satış yönetimi yetkisi gerekir.')}</Typography>}

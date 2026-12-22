@@ -40,7 +40,7 @@ import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../compone
 import { ResponsiveTable } from '../../../components/ResponsiveTable';
 import { StatTile, StatusBadge } from '../../../components/ui';
 import { saveBlob } from '../../../lib/download';
-import { fmtChange, fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { dayKey, fmtChange, fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import {
   type BranchDoc,
   DOC_STATUS,
@@ -62,7 +62,7 @@ import { useAccountMutation, useMembers } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { t as translate } from '../../../i18n';
 
-const todayKey = () => new Date().toISOString().slice(0, 10);
+const todayKey = () => dayKey(new Date());
 const shiftDay = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 // ---------------------------------------------------------------------------
