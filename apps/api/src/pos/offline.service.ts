@@ -72,6 +72,8 @@ export interface HeldPay {
   amount: number;
   reason: HeldReason;
   cashDiffId: string;
+  /** `KEPT`: para kasada, karar bekliyor. `REFUNDED`: müşteriye geri verilmiş, ikinci kez para verilmez. */
+  resolution: 'KEPT' | 'REFUNDED';
   /** Alınan nakit, bahşiş ve verilen para üstü: adisyona işlenen + bahşiş + para üstü + fark = alınan. */
   tendered?: number;
   tip?: number;
@@ -275,7 +277,7 @@ export class PosOfflineService {
         : null;
       return {
         retry: !!byLock,
-        result: { opId: body.clientOpId, status: 'ok' as const, ticket, held: { applied: 0, amount: diff.amount, reason: diff.reason as HeldReason, cashDiffId: diff.id } },
+        result: { opId: body.clientOpId, status: 'ok' as const, ticket, held: { applied: 0, amount: diff.amount, reason: diff.reason as HeldReason, cashDiffId: diff.id, resolution: diff.resolution as HeldPay['resolution'] } },
       };
     });
   }
@@ -312,7 +314,7 @@ export class PosOfflineService {
         opId: body.clientOpId,
         status: 'duplicate' as const,
         ticket,
-        held: { applied: paid?.amount ?? 0, amount: diff.amount, reason: diff.reason as HeldReason, cashDiffId: diff.id, tendered, tip: paid?.tip ?? 0, change: Math.max(0, tendered - (paid?.amount ?? 0) - (paid?.tip ?? 0) - diff.amount) },
+        held: { applied: paid?.amount ?? 0, amount: diff.amount, reason: diff.reason as HeldReason, cashDiffId: diff.id, resolution: diff.resolution as HeldPay['resolution'], tendered, tip: paid?.tip ?? 0, change: Math.max(0, tendered - (paid?.amount ?? 0) - (paid?.tip ?? 0) - diff.amount) },
       };
     });
   }
@@ -483,7 +485,7 @@ export class PosOfflineService {
       if (again) return again;
       throw new PayRace();
     }
-    return { opId: body.clientOpId, status: 'ok', ticket: saved.ticket, held: { applied, amount, reason, cashDiffId: saved.diff.id, tendered: money.tendered, tip: tipApplied, change: money.change } };
+    return { opId: body.clientOpId, status: 'ok', ticket: saved.ticket, held: { applied, amount, reason, cashDiffId: saved.diff.id, resolution: 'KEPT', tendered: money.tendered, tip: tipApplied, change: money.change } };
   }
 
   /**

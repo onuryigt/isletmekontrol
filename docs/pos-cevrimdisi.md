@@ -1226,6 +1226,8 @@ diye durur. Kalan yalnız bir kısmına yettiyse fark işlenen kadar azalır,
 gerisi açık kalır (`OVERPAID`). Farkı yönetici çözmüşse (`KEPT` değil, ör.
 müşteriye iade) para için karar verilmiştir: fark değişmez, ödeme işlenmez
 (tek komutta 409 `POS_PAYMENT_HELD_RESOLVED`, kuyrukta kayıtlı fark döner);
+yanıttaki `held.resolution` kararı söyler (`KEPT`: para kasada, karar bekliyor;
+`REFUNDED`: müşteriye geri verilmiş, ikinci kez para verilmez);
 yoksa kasada olmayan para satışa yazılırdı. Fark başka adisyonda yazılmış
 olsa da aynı işlem aynı nakittir, yine kapanır. Cihazın kendi yazdığı fark
 (§15, "fazlasını iade et") bu kurala girmez; yalnız ana kasanın taşıdığı

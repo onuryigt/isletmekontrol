@@ -72,7 +72,7 @@ describe('Aktarılan işlem ve düzenleme kirası', () => {
     await k.db.query(`UPDATE pos_drawer_sessions SET business_date = business_date - 30 WHERE id = $1`, [drawerSessionId]);
     try {
       const r = await one(op('COMMAND', t.id, body));
-      expect(r).toMatchObject({ status: 'ok', held: { applied: 0, reason: 'DRAWER_REQUIRED' } });
+      expect(r).toMatchObject({ status: 'ok', held: { applied: 0, reason: 'DRAWER_REQUIRED', resolution: 'KEPT' } });
     } finally {
       await k.db.query(`UPDATE pos_drawer_sessions SET business_date = business_date + 30 WHERE id = $1`, [drawerSessionId]);
     }
@@ -268,7 +268,7 @@ describe('Aktarılan işlem ve düzenleme kirası', () => {
       expect(first.status).toBe('ok');
       const over = pay(t, 3500, 3500);
       const r = await one(op('COMMAND', t.id, over));
-      expect(r).toMatchObject({ status: 'ok', held: { applied: 500, amount: 3000, reason: 'OVERPAID' } });
+      expect(r).toMatchObject({ status: 'ok', held: { applied: 500, amount: 3000, reason: 'OVERPAID', resolution: 'KEPT' } });
       await one(op('COMMAND', t.id, over));
       expect(await payments(t.id)).toEqual([3000, 500]);
       expect(await diffs(t.id)).toEqual([expect.objectContaining({ amount: 3000, resolution: 'KEPT', reason: 'OVERPAID' })]);
@@ -291,8 +291,8 @@ describe('Aktarılan işlem ve düzenleme kirası', () => {
       const late = pay(closed, 3500, 3500);
       await heldByOldLock(closed, late);
       await s.cmd(s.M(), closed, { type: 'PAY', paymentMethodId: cash, mode: 'FULL' });
-      expect((await one(op('COMMAND', closed.id, late))).held).toMatchObject({ applied: 0, amount: 3500 });
-      expect((await direct(closed.id, late)).held).toMatchObject({ applied: 0, amount: 3500 });
+      expect((await one(op('COMMAND', closed.id, late))).held).toMatchObject({ applied: 0, amount: 3500, resolution: 'KEPT' });
+      expect((await direct(closed.id, late)).held).toMatchObject({ applied: 0, amount: 3500, resolution: 'KEPT' });
       expect(await payments(closed.id)).toEqual([3500]);
       expect(await diffs(closed.id)).toEqual([expect.objectContaining({ amount: 3500, resolution: 'KEPT', reason: 'REJECTED' })]);
 
@@ -301,7 +301,7 @@ describe('Aktarılan işlem ve düzenleme kirası', () => {
       await heldByOldLock(t, body);
       await s.cmd(s.M(), t, { type: 'PAY', paymentMethodId: cash, mode: 'AMOUNT', amount: 4000 });
       const r = await one(op('COMMAND', t.id, body));
-      expect(r.held).toMatchObject({ applied: 2000, amount: 4000 });
+      expect(r.held).toMatchObject({ applied: 2000, amount: 4000, resolution: 'KEPT' });
       expect(await payments(t.id)).toEqual([4000, 2000]);
       expect(await diffs(t.id)).toEqual([expect.objectContaining({ amount: 4000, resolution: 'KEPT', reason: 'OVERPAID' })]);
       await one(op('COMMAND', t.id, body));
@@ -327,8 +327,8 @@ describe('Aktarılan işlem ve düzenleme kirası', () => {
       const before = await diffs(t.id);
       const r = await command(t.id, body).expect(409);
       expect(r.body).toMatchObject({ code: 'POS_PAYMENT_HELD_RESOLVED', cashDiff: { amount: 2500, resolution: 'REFUNDED' } });
-      expect((await direct(t.id, body)).held).toMatchObject({ applied: 0, amount: 2500 });
-      expect((await one(op('COMMAND', t.id, body))).held).toMatchObject({ applied: 0, amount: 2500 });
+      expect((await direct(t.id, body)).held).toMatchObject({ applied: 0, amount: 2500, resolution: 'REFUNDED' });
+      expect((await one(op('COMMAND', t.id, body))).held).toMatchObject({ applied: 0, amount: 2500, resolution: 'REFUNDED' });
       expect(await payments(t.id)).toEqual([]);
       expect(await diffs(t.id)).toEqual(before);
       expect(await audits('pos.hub_pay_held_applied', body.clientOpId)).toEqual([]);
@@ -382,7 +382,7 @@ describe('Aktarılan işlem ve düzenleme kirası', () => {
       } finally {
         await k.db.query('COMMIT');
       }
-      expect(await sent).toMatchObject({ status: 'duplicate', held: { applied: 0, amount: 2500 } });
+      expect(await sent).toMatchObject({ status: 'duplicate', held: { applied: 0, amount: 2500, resolution: 'REFUNDED' } });
       expect(await payments(t.id)).toEqual([]);
       expect(await diffs(t.id)).toEqual([expect.objectContaining({ amount: 2500, resolution: 'REFUNDED' })]);
     });
