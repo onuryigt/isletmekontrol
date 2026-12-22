@@ -1,4 +1,4 @@
-import { mixedStats } from './types';
+import { paymentCurrency } from './types';
 import { MixedCurrencyNotice } from '../../../components/MixedCurrencyNotice';
 import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { NoteKeyboard } from '../NoteKeyboard';
@@ -99,10 +99,11 @@ function Settings({ item, save }: { item: Pulse; save(rules: Rules): void }) {
 }
 
 export function paymentsCsv(stats: Stats) {
-  if (mixedStats(stats)) throw new Error('Farklı para birimleri tek ödeme listesinde birleştirilemez.');
+  const currency = paymentCurrency(stats);
+  if (currency === null) throw new Error('Farklı para birimleri tek ödeme listesinde birleştirilemez.');
   const quote = (s: string | number) => '"' + String(s).replace(/^([\s]*[=+@-])/, "'$1").replaceAll('"','""') + '"';
-  return [['Fiş','Personel','Zaman','Yöntem','Banka','Tutar (kuruş)','Bahşiş (kuruş)'],
-    ...stats.payments.map(r => [r.ticket.number,r.takenByName,r.createdAt,r.name,r.bankName ?? '',r.amount,r.tip])]
+  return [['Fiş','Personel','Zaman','Yöntem','Banka','Tutar (kuruş)','Bahşiş (kuruş)',...(currency ? ['Para birimi'] : [])],
+    ...stats.payments.map(r => [r.ticket.number,r.takenByName,r.createdAt,r.name,r.bankName ?? '',r.amount,r.tip,...(currency ? [currency] : [])])]
     .map(row => row.map(quote).join(';')).join('\r\n');
 }
 
@@ -167,7 +168,7 @@ export default function DrawerPanel() {
         {canAny(access, CLOSING_READERS) && <Button href={'/panel/finans/kasa-kapanisi?sube=' + item.branchId + '&gun=' + data.stats.day}>Finans kapanışını aç</Button>}
         <DrawerHistory currency={data.stats.currency ?? ''} rows={data.timeline} tz={data.stats.timezone}/>
         <Issues currency={data.stats.currency ?? ''} rows={data.issues} manage={data.manage} save={v => save('resolve',v)}/>
-        <Button disabled={mixedStats(data.stats)} onClick={() => saveBlob(new Blob(['\uFEFF',paymentsCsv(data.stats)], { type: 'text/csv;charset=utf-8' }), 'kasa-odemeleri.csv')}>Ödeme işlemlerini indir</Button>
+        <Button disabled={paymentCurrency(data.stats) === null} onClick={() => saveBlob(new Blob(['\uFEFF',paymentsCsv(data.stats)], { type: 'text/csv;charset=utf-8' }), 'kasa-odemeleri.csv')}>Ödeme işlemlerini indir</Button>
         <Report key={JSON.stringify([accountId, item.branchId, params])} panel data={data.stats}/>
         {data.manage && <Settings key={item.branchId} item={item} save={v => save('rules',v)}/>}
       </>}

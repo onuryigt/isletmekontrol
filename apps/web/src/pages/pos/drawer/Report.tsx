@@ -1,5 +1,5 @@
 import { MixedCurrencyNotice } from '../../../components/MixedCurrencyNotice';
-import { mixedStats } from './types';
+import { paymentCurrency, reportCurrency, salesCurrency } from './types';
 import { useLanguage as usePanelLanguage } from '../../../i18n';
 import { CourierSales, ProductSales } from './ReportLists';
 import { ReportPrint, type Printing } from './ReportPrint';
@@ -136,15 +136,24 @@ export function Report({ data, panel = false, printing }: { data: Stats; panel?:
   const [search, setSearch] = useState('');
   const courierView = !!data.couriers?.rows.length;
   const active = (section === 'PRODUCTS' && !data.products) || (section === 'COURIERS' && !courierView) ? 'SUMMARY' : section;
-  const common = { t, locale: panel ? panelLanguage.locale : terminal.language, currency: data.currency ?? '', mixed: mixedStats(data) };
+  const currency = salesCurrency(data);
+  const common = { t, locale: panel ? panelLanguage.locale : terminal.language, currency };
   const [key, setKey] = useState<keyof typeof groups>('categories');
   const [open, setOpen] = useState(false);
   const [op, setOp] = useState('');
   const summary = useStaffSort<Stats['staff'][number]>();
   const detail = useStaffSort<Stats['staffDetail'][number]>();
-  const currency = data.currency ?? '';
-  const openCurrency = data.openCurrency ?? currency;
-  const money = (amount: number) => fmtMoney(amount, currency);
+  const openCurrency = data.openCurrency ?? currency ?? '';
+  const payment = paymentCurrency(data);
+  const voidUnit = reportCurrency({ currencies: data.voidCurrencies }, undefined, currency);
+  const money = (amount: number, unit = currency) =>
+    unit === null || !Number.isSafeInteger(amount) ? '—' : fmtMoney(amount, unit);
+  const cardUnit = (label: string) => label === 'Ödeme tutarı' ? payment
+    : label === 'İptal ve iade tutarı' ? voidUnit : currency;
+  // Sebep toplamları iptallerle diğer işlemleri birlikte içerir.
+  const groupUnit = key === 'methods' ? payment : key === 'reasons' && voidUnit !== currency ? null : currency;
+  const affected = [...(payment === null ? data.paymentCurrencies ?? [] : []),
+    ...(voidUnit === null || key === 'reasons' && voidUnit !== currency ? data.voidCurrencies ?? [] : [])];
   const scope = data.applied?.scope ?? printing?.query.scope;
   const member = data.applied?.memberName;
   const device = data.applied?.terminalName;
@@ -169,16 +178,23 @@ export function Report({ data, panel = false, printing }: { data: Stats; panel?:
       <Button aria-pressed={active === 'SUMMARY'} onClick={() => setSection('SUMMARY')}>{t('Özet', 'Summary')}</Button>
       {courierView && <Button aria-pressed={active === 'COURIERS'} onClick={() => setSection('COURIERS')}>{t('Kuryeler', 'Couriers')}</Button>}
     </Box>}
-    {common.mixed ? <>
+    {active === 'SUMMARY' && (currency === null ? <>
       <MixedCurrencyNotice currencies={data.currencies}/>
+      {!!data.currencyTotals?.length && <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))' }}>
+        {data.currencyTotals.map(row => <Card variant="outlined" key={row.currency} sx={{ p: 1.5, overflowWrap: 'anywhere' }}>
+          <Typography color="text.secondary" variant="body2">{t('Ciro', 'Revenue')} · <bdi>{row.currency}</bdi></Typography>
+          <Typography variant="h6"><bdi>{money(row.total, row.currency)}</bdi></Typography>
+        </Card>)}
+      </Box>}
       <Typography>{data.open.length} açık adisyon</Typography>
       <OpenList rows={data.open} currency={openCurrency}/>
-    </> : active === 'SUMMARY' && <>
+    </> : <>
+    {!!affected.length && <MixedCurrencyNotice compact currencies={[...affected, currency]}/>}
     <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: 'repeat(2,1fr)', md: 'repeat(5,1fr)' } }}>
       {data.cards.map((c,i) => <Card variant="outlined" key={c.label} sx={{ p: 1.5, overflowWrap: 'anywhere' }}>
         <Typography color="text.secondary" variant="body2">{c.label}</Typography>
         {i === 1 ? <Button aria-expanded={open} onClick={() => setOpen(!open)}>{fmtMoney(c.value, openCurrency)} ›</Button> :
-          <Typography variant="h6">{c.count ? c.value : money(c.value)}</Typography>}
+          <Typography variant="h6">{c.count ? c.value : money(c.value, cardUnit(c.label))}</Typography>}
       </Card>)}
     </Box>
     {!!data.open?.length && <Alert severity={data.open.some(o => o.stale) ? 'warning' : 'info'}
@@ -187,8 +203,8 @@ export function Report({ data, panel = false, printing }: { data: Stats; panel?:
     </Alert>}
     {open && <OpenList rows={data.open} currency={openCurrency}/>}
     <Typography>Ortalama adisyon · {money(data.average)} · Tartılı ürün {data.kg ?? 0} kg</Typography>
-    </>}
-    {!common.mixed && active === 'SUMMARY' && <Box sx={{ ...wrap, displayPrint: 'none', '& button': { minHeight: 44 } }}>
+    </>)}
+    {currency !== null && active === 'SUMMARY' && <Box sx={{ ...wrap, displayPrint: 'none', '& button': { minHeight: 44 } }}>
       {(Object.keys(groups) as (keyof typeof groups)[]).map(k =>
         <Button key={k} aria-pressed={key === k} variant={key === k ? 'contained' : 'outlined'}
           onClick={() => setKey(k)}>{groups[k]}</Button>)}
@@ -198,7 +214,7 @@ export function Report({ data, panel = false, printing }: { data: Stats; panel?:
       search={search} onSearch={setSearch}/>}
     {active === 'COURIERS' && data.couriers && <CourierSales {...common} data={data.couriers}
       shift={scope === 'shift'} terminal={!!device || !!printing?.query.terminalId}/>}
-    {!common.mixed && active === 'SUMMARY' && <>
+    {currency !== null && active === 'SUMMARY' && <>
     <Box sx={{ overflow: 'auto', '& table': { width: '100%', textAlign: 'left' }, '& td, & th': { p: 1, borderBottom: 1, borderColor: 'divider' } }}>
       {key === 'staff' && data.duplicateStaffNames && <Typography variant="body2" color="text.secondary">
         Aynı isimli çalışanların sıra numaraları bu rapora özeldir.
@@ -206,7 +222,11 @@ export function Report({ data, panel = false, printing }: { data: Stats; panel?:
       <table aria-label={groups[key]}><thead><tr>{key === 'staff' ? <>
           {summary.header('Oran','percent')}{summary.header('Personel','name')}{summary.header('Adet','quantity')}{summary.header('Tutar','total')}
         </> : <><th>Oran</th><th>{key === 'covers' ? 'Kişi başı ücret' : groups[key]}</th><th>{key === 'covers' ? 'Kişi' : 'Adet'}</th><th>Tutar</th></>}</tr></thead>
-        <tbody>{(key === 'staff' ? summary.sorted(data.staff) : data[key]).map(r => <tr key={r.name}><td>%{r.percent}</td><td>{key === 'covers' ? money(Number(r.name)) : r.name}</td><td>{r.quantity}</td><td>{money(r.total)}</td></tr>)}</tbody>
+        <tbody>{(key === 'staff' ? summary.sorted(data.staff) : data[key]).map(r => <tr key={r.name}>
+          <td>{groupUnit === null ? '—' : '%' + r.percent}</td>
+          <td>{key === 'covers' ? money(Number(r.name)) : r.name}</td><td>{r.quantity}</td>
+          <td>{money(r.total, groupUnit)}</td>
+        </tr>)}</tbody>
       </table>
       {key === 'staff' && <table aria-label="Personel ayrıntısı">
         <thead><tr>
@@ -217,7 +237,7 @@ export function Report({ data, panel = false, printing }: { data: Stats; panel?:
         <tbody>{detail.sorted(data.staffDetail).map(r => <tr key={r.name}><td>{r.name}</td><td>{r.receipts}</td><td>{r.items}</td><td>{money(r.total)}</td>
           <td>{money(r.average)}</td><td>{r.perReceipt}</td><td>{money(r.treat)}</td><td>{money(r.waste)}</td><td>{money(r.discount)}</td></tr>)}</tbody>
       </table>}
-      {key === 'staff' && <CashierPayments currency={currency} payments={data.payments ?? []}/>}
+      {key === 'staff' && payment !== null && <CashierPayments currency={payment} payments={data.payments ?? []}/>}
       {key === 'covers' && data.coverHours.map(h => <Typography key={h.name}>{h.name} · {h.quantity} kişi · Kişi başı ciro {money(h.average)}</Typography>)}
       {key === 'tables' && data.seating.map(r => <Typography key={r.name} color={data.tableMinutes && r.minutes >= data.tableMinutes ? 'warning.main' : 'text.primary'}>
         {r.name} · Ortalama oturma {r.minutes} dk {data.tableMinutes && '· İlk renk eşiği ' + data.tableMinutes + ' dk'}
@@ -229,7 +249,7 @@ export function Report({ data, panel = false, printing }: { data: Stats; panel?:
       {['TREAT','PRICE_OVERRIDE','VOID_LINE','WASTE_LINE','DISCOUNT','APPLY_PROMOTION','CANCEL_TICKET'].map(k => <MenuItem key={k} value={k}>{labels[k]}</MenuItem>)}
     </TextField>
     {data.operations.filter(o => !op || o.type === op).map((o,i) => <Box key={i} sx={wrap}>
-      <Chip label={labels[o.type]}/><b>{o.staff}</b> {o.quantity} × {o.name} · {o.reason} · {money(o.total)}
+      <Chip label={labels[o.type]}/><b>{o.staff}</b> {o.quantity} × {o.name} · {o.reason} · {money(o.total, o.type === 'VOID_LINE' || o.type === 'CANCEL_TICKET' ? voidUnit : currency)}
       {o.type === 'TREAT' && ' · Maliyet ' + (o.cost === null ? 'bilinmiyor' : money(o.cost))}
     </Box>)}
     </>}

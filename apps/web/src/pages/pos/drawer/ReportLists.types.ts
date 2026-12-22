@@ -11,9 +11,11 @@ export type ProductRow = Sales & {
   treatQuantity: number;
   options: (Unit & { group: string | null; name: string; quantity: number; total: MoneyValue })[];
 };
+export type Reconciliation = Record<'items' | 'returned' | 'service' | 'nonRevenue' | 'revenue' | 'difference', MoneyValue>;
 export type ProductList = Unit & Quantity & {
   categories: (Sales & Quantity & { name: string; products: ProductRow[] })[];
-  reconcile: Record<'items' | 'returned' | 'service' | 'nonRevenue' | 'revenue' | 'difference', MoneyValue>;
+  reconcile: Reconciliation;
+  currencyTotals?: (Reconciliation & { currency: string; net: MoneyValue })[];
 };
 export type CourierTotals = Unit & {
   delivered: number;
@@ -27,8 +29,9 @@ export type CourierTotals = Unit & {
   cashOnHand: MoneyValue;
   cashHandedOver: MoneyValue;
 };
+type CourierAmounts = Pick<CourierTotals, 'total' | 'cash' | 'card' | 'online' | 'returnedTotal' | 'cashOnHand' | 'cashHandedOver'>;
 export type CourierList = Unit & {
-  totals: CourierTotals;
+  totals: CourierTotals & { currencyTotals?: (CourierAmounts & { currency: string })[] };
   rows: (CourierTotals & {
     kind: 'MEMBER' | 'CARRIER' | 'PLATFORM' | 'UNASSIGNED';
     name: string;
