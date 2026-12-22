@@ -272,23 +272,26 @@ describe('kasa personeli: aynı kişinin göründüğü öteki ekranlar', () => 
     expect(refusal('ownershipRefused')).toEqual(reply(400, expect.objectContaining({ code: 'TILL_CANNOT_OWN' })));
   });
 
-  it('izin istisnaları sekmesi açılır; sunucunun reddettiği izin nedeniyle birlikte pencerede kalır', async () => {
+  it('izin istisnaları sekmesi açılır; ekranın sunduğu izni sunucu sonradan reddederse neden yazar, pencere ve seçim kalır', async () => {
     const ui = userEvent.setup();
     const { api } = open(`/panel/kisiler/${TILL_ID}?sekme=izin-istisnalari`, {
-      'GET /permissions': [{ key: 'POS_APPROVE', label: 'Başkasının işlemini onayla', group: 'Satış ekranı', scopes: ['ACCOUNT', 'BUSINESS', 'BRANCH'] }],
-      [`PUT /members/${TILL_ID}/permission-overrides/POS_APPROVE`]: refusal('overrideRefused'),
+      'GET /permissions': [{ key: 'POS_REFUND', label: 'İade yap', group: 'Satış ekranı', scopes: ['ACCOUNT', 'BUSINESS', 'BRANCH'] }],
+      [`PUT /members/${TILL_ID}/permission-overrides/POS_REFUND`]: refusal('overrideRefused'),
     });
     await ui.click(await screen.findByRole('button', { name: 'İstisna ekle' }));
     const dialog = await screen.findByRole('dialog');
     await ui.click(within(dialog).getByLabelText('İzin'));
-    await ui.click(await screen.findByRole('option', { name: /Başkasının işlemini onayla/ }));
+    await ui.click(await screen.findByRole('option', { name: /İade yap/ }));
     await ui.click(within(dialog).getByLabelText('Kapsam'));
-    await ui.click((await screen.findAllByRole('option'))[0]);
+    await ui.click(await screen.findByRole('option', { name: 'Bağlı şubeleri' }));
     const sure = within(dialog).queryByRole('checkbox');
     if (sure) await ui.click(sure);
     await ui.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     expect(await within(dialog).findByText(/Bu izin kasa personeline verilemez/)).toBeInTheDocument();
-    expect(api.find('PUT', `/members/${TILL_ID}/permission-overrides/POS_APPROVE`)).toHaveLength(1);
+    expect(within(dialog).getByLabelText('İzin')).toHaveTextContent('İade yap');
+    expect(within(dialog).getByLabelText('Kapsam')).toHaveTextContent('Bağlı şubeleri');
+    const sent = api.find('PUT', `/members/${TILL_ID}/permission-overrides/POS_REFUND`);
+    expect(sent.map((r) => r.body)).toEqual([expect.objectContaining({ effect: 'GRANT', scope: 'BRANCH' })]);
   });
 
   it('destek ekibinin hesap sayfası kasa personelini boş e-postayla bozulmadan listeler', async () => {
