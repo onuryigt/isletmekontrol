@@ -47,7 +47,7 @@ export type ChargeLookup = Pick<ChargeRequest, 'accountId' | 'reference' | 'tota
 export interface CheckoutRequest extends ChargeRequest {
   /** Ödemeden sonra kullanıcının döneceği panel sayfası. */
   returnUrl: string;
-  /** Sağlayıcının sonucu tarayıcıyla POST ettiği API adresi (`/billing/return/:provider`). */
+  /** Sağlayıcının sonucu tarayıcıyla POST ettiği API adresi (`/billing/return/:provider`, roofpos.com'dan başladıysa `/roof` ekiyle). */
   callbackUrl: string;
   /** Hesabın şu anki kayıtlı ödeme yöntemi (sağlayıcı aynı müşteri altında yeni kart saklasın diye). */
   paymentMethodRef?: string | null;

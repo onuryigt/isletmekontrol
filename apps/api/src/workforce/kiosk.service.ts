@@ -20,11 +20,11 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { effectiveAccountState } from '../billing/account-state';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { appUrl } from '../mail/mail';
 import { CreateKioskDto, UpdateKioskDto } from './dto';
 import { policyOf } from './break-policy.service';
 import { numericCode, QrMode, qrKeyFromEnv, signQr } from './kiosk-qr';
 import { assertCoversBranch, loadBranch } from './workplace';
+import { customerUrl } from '../platform/portal';
 
 const PERM = 'ATTENDANCE_MANAGE';
 export const KIOSK_TOKEN_PREFIX = 'ikk_';
@@ -269,7 +269,7 @@ export class KioskService {
       throw new ForbiddenException({ statusCode: 403, code: 'KIOSK_BRANCH_CLOSED', message: 'Şube kapatılmış; bu kiosk kullanılamıyor.', kiosk });
     }
     const qr = signQr(this.key(), d.id, now, mode);
-    const url = `${appUrl()}/m/qr#${qr.token}`;
+    const url = `${customerUrl()}/m/qr#${qr.token}`;
     const svg = await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
     return {
       kiosk,
