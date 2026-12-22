@@ -65,7 +65,7 @@ import { droppedNotesText } from './droppedNotes';
 import { OptionDialog } from './OptionDialog';
 import { PaidScreen } from './PaymentDialog';
 import { usePayments } from './payment/usePayments';
-import { classifyPosError, conflictTicket, type PosApi } from './posApi';
+import { canReadSnapshot, conflictTicket, type PosApi } from './posApi';
 import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './QuantityDialogs';
 import { SetMenuDialog } from './SetMenuDialog';
 import { TicketPanel } from './TicketPanel';
@@ -518,7 +518,7 @@ export function SaleScreen({
       void rt.snapshots.saveOpenTickets(list);
     } catch (err) {
       if (onFatal(err)) return;
-      if (classifyPosError(err) === 'network') setOpenTickets(await lastKnownOpen());
+      if (canReadSnapshot(err)) setOpenTickets(await lastKnownOpen());
     }
   }, [api, onFatal, rt, lastKnownOpen, stillOpen]);
   loadOpenRef.current = loadOpen;
@@ -1128,7 +1128,7 @@ export function SaleScreen({
         }
       } catch (err) {
         if (onFatal(err)) return;
-        if (classifyPosError(err) === 'network') {
+        if (canReadSnapshot(err)) {
           if (mode === 'OPEN') {
             const rows = await lastKnownOpen();
             setDrawerTickets(rows);
@@ -1162,7 +1162,7 @@ export function SaleScreen({
         ticket.switchTo(fresh);
         setSelectedLineId(null);
       } catch (err) {
-        if (classifyPosError(err) === 'network') {
+        if (canReadSnapshot(err)) {
           const known = rt.engine.knownTicket(t.id) ?? (await rt.snapshots.ticket(t.id)) ?? t;
           ticket.switchTo(known);
           setSelectedLineId(null);

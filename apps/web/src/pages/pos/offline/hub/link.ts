@@ -24,6 +24,7 @@ import { requiresOnlinePrice } from '../../automaticPricing';
 import { fromHubTicket, type HubLocalTicket, type HubMenu, hubView, signedOpen } from './adapt';
 import type { Snapshots } from '../snapshots';
 import { ApiError } from '../../../../api/client';
+import { canReadSnapshot } from '../../posApi';
 import { clearHubInbox, clearStaleHubConfig, drainHubInbox, HUB_EVENT, localStorageRelay, readRelayLink, readRelayState, readShellStatus, shellSupportsHub, writeHubConfig, writeHubReply, writeHubState } from './channel';
 import { chooseRoute, HubLiveness, type HubLight, HubMirror, type HubRoute, hubRejectionToOpError, relayEntry, type RelayTransport, toHubEntry } from './client';
 import { type CommandResponse, HUB_LIMITS, hubError, type HubLine, type HubPrintReport, type HubTicket, RELAYABLE_COMMANDS, relayablePay, type RelayedOutboxEntry, type StateQuery } from './protocol';
@@ -315,7 +316,7 @@ export class HubLink {
         await this.d.snapshots?.saveHubRole(owner, null);
         return;
       }
-      if (this.info || !this.d.snapshots || !(error instanceof TypeError || (error instanceof ApiError && error.status === 0))) return;
+      if (this.info || !this.d.snapshots || !canReadSnapshot(error)) return;
       const info = await this.d.snapshots.loadHubRole(owner, device);
       if (!current() || !info || !this.available()) return;
       const shell = readShellStatus(this.store);

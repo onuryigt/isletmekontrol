@@ -11,7 +11,7 @@ import type { TerminalOps } from '../../lib/posTicketOps';
 import type { LiveHub } from './floorHooks';
 import { useOfflineOptional } from './offline/OfflineContext';
 import { OPS_TTL } from './offline/snapshots';
-import { classifyPosError, type PosApi } from './posApi';
+import { canReadSnapshot, type PosApi } from './posApi';
 
 function useOpsPricing(enabled: boolean, membershipId: string, terminalId: string, result: LoadedOps | null, refresh: OpsState['refresh']) {
   const rt = useOfflineOptional()?.rt;
@@ -84,7 +84,7 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
         setResult(null);
         return null;
       }
-      if (rt && classifyPosError(error) === 'network') {
+      if (rt && canReadSnapshot(error)) {
         const snap = await rt.snapshots.loadOps(terminalId, membershipId);
         if (!current()) return null;
         if (snap) {

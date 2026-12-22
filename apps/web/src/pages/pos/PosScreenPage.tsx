@@ -33,7 +33,7 @@ import { LanguageScope } from './terminalLanguage';
 import type { Destination } from './TerminalTools';
 import { shellNav } from './PosShell';
 import { PinScreen } from './PinScreen';
-import { classifyPosError, createPosApi } from './posApi';
+import { canReadSnapshot, classifyPosError, createPosApi } from './posApi';
 import { clearSessionEnds, endSession, flushSessionEnds } from '../../lib/posD1a';
 import { SalesKiosk } from './delivery/SalesKiosk';
 import { ClosingResult } from './drawer/Drawer';
@@ -303,7 +303,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
           return;
         }
         if (onFatal(err)) return;
-        if (classifyPosError(err) === 'network') {
+        if (canReadSnapshot(err)) {
           // POS-10a: son bilinen halle çevrimdışı açılış.
           const [snap, settings] = await Promise.all([rt.snapshots.load('home'), rt.snapshots.load('settings')]);
           if (stopped) return;
@@ -431,7 +431,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
     );
   } else if (!home) {
     if (homeError) {
-      const network = classifyPosError(homeError) === 'network' || offline;
+      const network = canReadSnapshot(homeError) || offline;
       const queued = rt.outbox.size;
       const note = network
         ? 'Bu cihazda çevrimdışı açılış için kayıtlı veri yok: internet varken satış ekranı bir kez açılmalı. İnternet yokken eşleme kaldırılamaz.'
