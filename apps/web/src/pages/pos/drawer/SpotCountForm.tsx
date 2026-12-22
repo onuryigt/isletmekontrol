@@ -26,6 +26,7 @@ export function SpotCountForm({ state, api, memberId, run, refresh, sameShift, b
   const [byUnits, setByUnits] = useState(false);
   const [note, setNote] = useState('');
   const [saved, setSaved] = useState<SpotCount>();
+  const [replayed, setReplayed] = useState(false);
   const [stale, setStale] = useState(false);
   const money = (amount: number) => countMoney(amount, state.currency);
   const units = state.denominations;
@@ -51,8 +52,8 @@ export function SpotCountForm({ state, api, memberId, run, refresh, sameShift, b
     }
     const entry = { ...(byUnits ? { denominations: coins } : { cash }), ...(note.trim() && { note: note.trim() }) };
     const attempt = await beginSpot(api, JSON.stringify([
-      current.id, current.session.id, current.session.cashierId, current.day, current.currency, memberId, entry,
-    ]));
+      current.id, current.session.id, current.session.cashierId, memberId,
+    ]), JSON.stringify([current.day, current.currency, entry]));
     const row = await api.drawer.post<SpotCount>('/drawers/' + current.id + '/spot-counts', {
       clientRequestId: attempt.id, sessionId: current.session.id, ...entry,
     }).catch(async error => {
@@ -64,6 +65,7 @@ export function SpotCountForm({ state, api, memberId, run, refresh, sameShift, b
       throw error;
     });
     attempt.finish();
+    setReplayed(!!current.spotCounts?.some(count => count.id === row.id));
     setNote(''); setValues({}); setSaved(row);
     // Kaydın yanıtı alındı. Listenin yenilenememesi aynı kaydı bir daha göndermemeli.
     try { await refresh(); setStale(false); } catch { setStale(true); }
@@ -77,8 +79,10 @@ export function SpotCountForm({ state, api, memberId, run, refresh, sameShift, b
   return <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(0,1fr) 236px' }, gap: 2 }}>
     <Stack spacing={1.5}>
       <Typography color="text.secondary">{t('Kasa açık kalır. Sayarken nakit ödeme almayın veya kasadan para çıkarmayın.', 'The register stays open. Do not take or remove cash during the count.')}</Typography>
-      {saved && <Alert severity="success" role="status">
-        {t('Ara sayım kaydedildi.', 'Spot count saved.')} {money(saved.cash)}
+      {saved && <Alert severity={replayed ? "warning" : "success"} role="status">
+        {replayed ? <>
+          {localInput(saved.createdAt, state.timezone).replace('T', ' ')} · {t('Önceki sayım doğrulandı. Yeni sayım için tutarı tekrar girin.', 'Previous count confirmed. Enter the amount again for a new count.')}
+        </> : t('Ara sayım kaydedildi.', 'Spot count saved.')} {money(saved.cash)}
         {state.canReport && saved.expected != null && saved.diff != null && <>
           <div>{t('Beklenen nakit', 'Expected cash')} {money(saved.expected)} · {t('Fark', 'Difference')} {money(saved.diff)}</div>
           {!!saved.courierOutside && <div>{t('Kuryedeki nakit', 'Cash with couriers')} {money(saved.courierOutside)}</div>}

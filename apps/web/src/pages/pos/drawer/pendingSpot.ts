@@ -3,7 +3,7 @@ import { newOpId, type PosApi } from '../posApi';
 // Tutar ve notu depoya yazmayız. Yalnız aynı sekme, vardiya, görevli ve aynı
 // sayım için yanıtı gelmemiş işlem numarası kullanılabilir.
 type Attempt = { id: string; key: string };
-const memory = new WeakMap<PosApi, Attempt>();
+const memory = new WeakMap<PosApi, Map<string, Attempt>>();
 const prefix = 'pos.spot.pending.';
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
@@ -13,21 +13,30 @@ async function storageKey(data: string) {
   return prefix + Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
 }
 
-export async function beginSpot(api: PosApi, data: string) {
-  const previous = memory.get(api);
+export async function beginSpot(api: PosApi, scope: string, data: string) {
+  const attempts = memory.get(api) ?? new Map<string, Attempt>();
+  memory.set(api, attempts);
+  const previous = attempts.get(scope);
   let key: string | undefined;
+  let stored: string | undefined;
   let id = previous?.key === data ? previous.id : newOpId();
   try {
-    key = await storageKey(data);
+    key = await storageKey(scope);
+    const fingerprint = await storageKey(data);
     const prior = sessionStorage.getItem(key);
-    if (prior && uuid.test(prior)) id = prior;
-    else sessionStorage.setItem(key, id);
+    const parts = prior?.split('|');
+    if (!previous && parts?.length === 2 && parts[0] === fingerprint && uuid.test(parts[1])) id = parts[1];
+    stored = fingerprint + '|' + id;
+    if (prior !== stored) {
+      if (prior) sessionStorage.removeItem(key);
+      sessionStorage.setItem(key, stored);
+    }
   } catch { /* Güvenli sekme deposu yoksa açık uygulamada aynı işlem korunur. */ }
-  memory.set(api, { key: data, id });
+  attempts.set(scope, { key: data, id });
   return { id, finish() {
-    if (memory.get(api)?.id === id) memory.delete(api);
+    if (attempts.get(scope)?.id === id) attempts.delete(scope);
     try {
-      if (key && sessionStorage.getItem(key) === id) sessionStorage.removeItem(key);
+      if (key && sessionStorage.getItem(key) === stored) sessionStorage.removeItem(key);
     } catch { /* Aynı kimliği tekrar göndermek ikinci sayım oluşturmaz. */ }
   } };
 }

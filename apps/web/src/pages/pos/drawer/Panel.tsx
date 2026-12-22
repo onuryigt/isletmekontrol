@@ -87,7 +87,7 @@ function Issues({ rows, save, manage }: { rows: Issue[]; save(data: unknown): vo
   </Stack>;
 }
 
-function Settings({ item, save }: { item: Pulse; save(rules: Rules): void }) {
+function Settings({ item, save }: { item: Pulse; save(rules: Rules): Promise<boolean> }) {
   const [r, set] = useState<Rules>(item.drawer ?? { noSaleLimit: 3, treatPoints: 5, deviation: 50, resetStock: false });
   const supported = item.openTooLong != null || item.drawer?.maxOpenHours !== undefined;
   const [edited, edit] = useState<string>();
@@ -101,7 +101,9 @@ function Settings({ item, save }: { item: Pulse; save(rules: Rules): void }) {
       value={r[k]} onChange={e => set({ ...r, [k]: Number(e.target.value) })}/>)}
     <label><input type="checkbox" checked={r.resetStock} onChange={e => set({ ...r, resetStock: e.target.checked })}/>Z sonrası tükendi işaretlerini kaldır</label>
     <Button disabled={invalid} onClick={() => save({ ...(supported && edited !== undefined && { maxOpenHours: hours ? Number(hours) : null }),
-      noSaleLimit: r.noSaleLimit, treatPoints: r.treatPoints, deviation: r.deviation, resetStock: r.resetStock })}>Kuralları kaydet</Button>
+      noSaleLimit: r.noSaleLimit, treatPoints: r.treatPoints, deviation: r.deviation, resetStock: r.resetStock }).then(ok => {
+        if (ok) edit(current => current === edited ? undefined : current);
+      })}>Kuralları kaydet</Button>
   </Box>;
 }
 
@@ -140,7 +142,8 @@ export default function DrawerPanel() {
       else if (kind === 'resolve') await api.post(url + '/resolve', body);
       else await api.post(url + '/sessions/' + body + '/z', {});
       await Promise.all([q.refetch(), panel.refetch()]); setDone(kind !== 'z');
-    } catch (e) { setError(errorText(e)); }
+      return true;
+    } catch (e) { setError(errorText(e)); return false; }
   };
   return <Stack spacing={2}>
     <PageHeader title="Kasa ve gün sonu" subtitle="Vardiyalar, kapanış farkları ve satış raporları"/>
