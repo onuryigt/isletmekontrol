@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
+import { moneyUnit } from '../pos/printing/money-unit';
 
 export interface CurrencyInfo {
   /** Kapsamın tek para birimi; satış yok ve ayarlar farklıysa ya da birden çoksa null. */
@@ -69,8 +70,7 @@ export const comparable = (info: CurrencyInfo, previous: string[]) => previous.e
 /** Kapsamdaki bir işletmenin bugünkü ayarı satışların biriminden farklı mı. */
 export const settingDiffers = (info: CurrencyInfo, settings: string[]) => distinct(settings).some((x) => x !== info.currency);
 
-/** Yazılarda tutarın arkasına gelen birim: lira 'TL', diğerleri kodun kendisi. */
-export const moneyUnit = (code: string | null | undefined): string => (!code || code === 'TRY' ? 'TL' : code);
+export { moneyUnit };
 
 /** Çevrilmiş dosya başlığındaki "(TL)" yazısını birime çevirir. */
 export const moneyHead = (text: string, code: string | null | undefined): string => text.replaceAll('(TL)', `(${moneyUnit(code)})`);

@@ -18,7 +18,7 @@
  * fiş verisindeki saat dilimindedir.
  */
 import { DEFAULT_PRINT_SETTINGS, type PrintSettingsValues } from './print-settings';
-import { moneyUnit } from '../../sales/currency';
+import { moneyUnit } from './money-unit';
 import type { BillReceiptData, KitchenReceiptData, LabelReceiptData, PrintDocument, PrintLine, ReceiptBlock, ReceiptDetail, ReceiptKind, ReportReceiptData } from './print-types';
 import { escposSize } from './receipt-blocks';
 import { reportWords } from './report-words';
