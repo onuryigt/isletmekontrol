@@ -961,10 +961,12 @@ async function writeReturnSale(env: RefundEnv, rf: { seq: number; amount: number
     }),
     payments: rf.parts.map((p) => ({ method: p.kind as NormalizedSale['payments'][number]['method'], label: p.name, amount: p.amount, paidAt: now, staffId: ctx.membershipId, staffName: ctx.staffName, origin: 'Satış ekranı' })),
   };
+  // İade, asıl satışın para birimindedir; işletme ayarı arada değişmiş olabilir.
+  const original = t.saleId ? await tx.sale.findUnique({ where: { id: t.saleId }, select: { currency: true } }) : null;
   const res = await writeMirror(
     tx,
     env.notifications,
-    { accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId, currency: ctx.currency },
+    { accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId, currency: original?.currency ?? ctx.currency },
     sale,
     {
       products: [],
