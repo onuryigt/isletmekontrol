@@ -75,6 +75,20 @@ export interface AiSettings {
 }
 
 export interface AiOverview {
+  fileQuestion?: {
+    enabled: boolean;
+    reason: string | null;
+    message: string | null;
+    limits: {
+      types: string[];
+      maxBytes: number;
+      pdfMaxPages: number;
+      imageMaxPixels: number;
+      imageMinSide: number;
+      questionMaxChars: number;
+      approvalTtlSec: number;
+    };
+  };
   greeting: string;
   driver: string;
   providerAvailable: boolean;
