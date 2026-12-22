@@ -2,6 +2,12 @@
 # Import after ./Caddyfile in the same public TLS edge; it defines (roof_proxy).
 # Point only the root and www records here. Leave MX and TXT untouched.
 roofpos.com {
+	# Sign-in and the till belong to their own hosts: a session or a till key
+	# saved under this name would not be seen there.
+	@account path /giris /kayit /panel /panel/*
+	redir @account https://app.roofpos.com{uri} 302
+	@till path /satis /satis/*
+	redir @till https://pos.roofpos.com{uri} 302
 	import roof_proxy
 	# The app also claims every subdomain for HTTPS. Do not promise that for
 	# names (mail, old records) that this server does not control.

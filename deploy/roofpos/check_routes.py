@@ -91,6 +91,12 @@ def test_routes():
                 response, body = answer('roofpos.com', uri)
                 assert (response.status, body) == (200, 'roofpos.com' + uri), uri
                 assert response.headers.get_all('Strict-Transport-Security') == ['max-age=31536000'], uri
+            for uri, host in {'/giris': 'app', '/kayit?sube=3&donem=yillik': 'app', '/panel': 'app', '/panel/market': 'app',
+                              '/satis': 'pos', '/satis/paket': 'pos'}.items():
+                response, _ = answer('roofpos.com', uri)
+                assert (response.status, response.getheader('Location')) == (302, f'https://{host}.roofpos.com{uri}'), uri
+            # Similar names are ordinary pages of the site.
+            assert answer('roofpos.com', '/kayitlar')[0].status == 200
             assert get('www', '/fiyatlar?kaynak=ilan')[:2] == (301, 'https://roofpos.com/fiyatlar?kaynak=ilan')
             print('Main site and www OK')
         finally:
@@ -181,7 +187,7 @@ def test_chain():
             assert status == 200, site
             # The API sees the original host and the visitor, not the edge proxy or a forged header.
             assert json.loads(body) == {'host': site, 'path': '/health/ready', 'ip': '127.0.0.9'}, body
-            assert get(site, '/giris') == (200, 'APP'), site
+            assert get(site, '/giris' if site != 'roofpos.com' else '/fiyatlar') == (200, 'APP'), site
             assert 'window.__APP_RELEASE__="a1b2c3d4e5f6";' in get(site, '/runtime-config.js')[1], site
         assert json.loads(get('api.roofpos.com', '/v1/me')[1])['path'] == '/v1/me'
         assert json.loads(get('status.roofpos.com', '/ready')[1])['path'] == '/health/ready'
