@@ -30,7 +30,7 @@ import { ApiError } from '../../api/client';
 import type { CreatedInvitation, Invitation, Member, ResentInvitation, Role, Unit } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { UnitPicker } from '../../components/UnitPicker';
-import { can, isOwner } from '../../lib/permissions';
+import { can } from '../../lib/permissions';
 import { unitLabel, useAccountMutation, useBranches, useBusinesses, useInvitations, useRoles } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { InvitePinField, invitePinInvalid, useInvitePinAllowed } from './pos/PosPinExtras';
@@ -69,6 +69,12 @@ function PendingForAddress({ email, sharedList, disabled, onResolved }: PendingA
   }, [client, accountId, email, sharedList]);
 
   const matches = invitations.data?.filter(inv => !inv.expired && inv.email.trim().toLowerCase() === email.trim().toLowerCase());
+  const [seen, setSeen] = useState(false);
+  const visible = load && !actions.restricted && !!matches?.length;
+  useLayoutEffect(() => {
+    if (actions.restricted) setSeen(false);
+    else if (visible) setSeen(true);
+  }, [visible, actions.restricted]);
   const unavailable = actions.restricted || (invitations.isError && !invitations.data);
   return (
     <Box sx={{ my: 1 }}>
@@ -82,7 +88,7 @@ function PendingForAddress({ email, sharedList, disabled, onResolved }: PendingA
       {open && <ErrorAlert error={actions.error} />}
       {load && invitations.isError && <ErrorAlert error={invitations.error} onRetry={() => void invitations.refetch()} />}
       {load && !unavailable && (
-        <InvitationList actions={actions} owner={isOwner(access)} onRevoked={onResolved} invitations={matches}
+        <InvitationList actions={actions} canRetry={access?.permissions.MEMBER_MANAGE === 'ACCOUNT' || seen} onRevoked={onResolved} invitations={matches}
           loading={invitations.isPending || (!matches?.length && invitations.isFetching)}
           roles={roles.data ?? []} label={unit => unitLabel(unit, businesses.data, branches.data)} />
       )}
@@ -109,6 +115,18 @@ export function seenText(inv: Invitation): string {
   return n > 1 ? t('Görüldü {zaman} ({n} kez açıldı)', { zaman: at, n }) : t('Görüldü {zaman}', { zaman: at });
 }
 
+// Liste yenilemesi ve yeniden gönderim yanıtları ters sırayla gelebilir.
+// Sayaç yokken bir sayıyı varsayma. Yenilenen davet, eski bitiş tarihiyle
+// gelen satır yüzünden kaybolmasın.
+function activeInviteLink(link: ResentInvitation, rows: Invitation[]) {
+  const invitation = rows.find(row => row.id === link.id);
+  if (!invitation) return false;
+  if (invitation.sendCount != null && link.sendCount != null && invitation.sendCount !== link.sendCount) {
+    return invitation.sendCount < link.sendCount;
+  }
+  return !invitation.expired || (link.wasExpired && Date.parse(link.expiresAt) > Date.parse(invitation.expiresAt));
+}
+
 // Bir seferlik bağlantıyı liste yenilemesinden ve geçici form kilidinden ayrı tut.
 function useInvitationActions(invitations: ReturnType<typeof useInvitations>) {
   const { accountId, api } = useSession();
@@ -131,8 +149,8 @@ function useInvitationActions(invitations: ReturnType<typeof useInvitations>) {
       setLinks(prev => {
         if (!prev.size) return prev;
         const valid = new Map(prev);
-        for (const id of prev.keys()) {
-          if (!invitations.data.some(inv => inv.id === id && !inv.expired)) valid.delete(id);
+        for (const [id, link] of prev) {
+          if (!activeInviteLink(link, invitations.data)) valid.delete(id);
         }
         return valid.size === prev.size ? prev : valid;
       });
@@ -162,7 +180,10 @@ function useInvitationActions(invitations: ReturnType<typeof useInvitations>) {
         const start = generation.current;
         const result = await api.post<ResentInvitation>(`/invitations/${id}/resend`, {});
         // Bağlantı yalnız ilgili oturumun belleğinde kalsın. Sorgu sonucuna yazma.
-        if (start === generation.current && result.id === id) setLinks(prev => new Map(prev).set(id, result));
+        const rows = client.getQueryData<Invitation[]>(['invitations', accountId]);
+        if (start === generation.current && result.id === id && (!rows || activeInviteLink(result, rows))) {
+          setLinks(prev => new Map(prev).set(id, result));
+        }
       }
     },
     onSuccess: refresh,
@@ -179,7 +200,11 @@ function useInvitationActions(invitations: ReturnType<typeof useInvitations>) {
     const el = trigger.current;
     trigger.current = null;
     // Bazı tarayıcılar devre dışı kalan düğmeden odağı düşürür.
-    if (el.isConnected && document.activeElement === document.body) el.focus();
+    const active = document.activeElement;
+    const dialog = el.closest('.MuiDialog-root');
+    // Pencerenin odak koruması düğme kapanınca odağı dış kutuya taşıyabilir.
+    if (el.isConnected && (active === document.body ||
+        (dialog && active && dialog.contains(active) && active.contains(el)))) el.focus();
   }, [operation.isPending]);
 
   function submit(input: Operation, onSuccess?: () => void) {
@@ -227,16 +252,16 @@ function AccountInvitations(props: InvitationListProps) {
   );
 }
 
-function InvitationList({ invitations, loading, roles, label, onRevoked, owner, actions }: InvitationListProps & {
+function InvitationList({ invitations, loading, roles, label, onRevoked, canRetry, actions }: InvitationListProps & {
   onRevoked?(): void;
-  owner?: boolean;
+  canRetry?: boolean;
   actions: ReturnType<typeof useInvitationActions>;
 }) {
   if (loading) return <Loading />;
   if (!invitations?.length) return onRevoked ? (
     <>
       <Typography role="status">{t('Davet az önce kabul veya iptal edilmiş olabilir.')}</Typography>
-      {owner ? <Button type="button" onClick={onRevoked}>{t('Tekrar dene')}</Button>
+      {canRetry ? <Button type="button" onClick={onRevoked}>{t('Tekrar dene')}</Button>
         : <Typography>{t('Bu davet yetkiniz dışındaki bir şubeye ait olabilir. Hesap sahibine danışın.')}</Typography>}
     </>
   ) : <EmptyState title={t('Bekleyen davet yok')} />;
