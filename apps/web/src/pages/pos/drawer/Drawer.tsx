@@ -1,6 +1,6 @@
 import { Alert, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { NoteKeyboard } from '../NoteKeyboard';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
 import { newOpId, PosApi } from '../posApi';
@@ -35,13 +35,34 @@ export function ClosingResult({ data, dismiss }: { data: Count | 'pending'; dism
   </Dialog>;
 }
 
-export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
+function validCount(text: string) {
+  return /^\d*$/.test(text) && Number(text) <= 1_000_000;
+}
+
+function sameShift(before: State, after: State) {
+  return before.id === after.id && before.day === after.day &&
+    before.session?.id === after.session?.id && before.session?.cashierId === after.session?.cashierId;
+}
+
+function startField(tab: DrawerView, state: State, count: boolean) {
+  if (!state.session) return 'opening';
+  if (tab === 'expense') return 'expense';
+  if (tab === 'close') return count ? 'coin' + state.denominations[0] : 'cash';
+  return 'movement';
+}
+
+export function Drawer(props: Props) {
+  return <ShiftForm key={props.memberId} {...props}/>;
+}
+
+function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
   const { t } = useLanguage();
   const [state, setState] = useState<State>();
   const [tab, setTab] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [shiftChanged, setShiftChanged] = useState(false);
   const [stats, setStats] = useState<Stats>();
   const [filter, setFilter] = useState({ from: '', to: '', terminalId: '', memberId: '' });
   const [values, setValues] = useState<Record<string,string>>({});
@@ -62,36 +83,81 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
   const [queueAck, setQueueAck] = useState(false);
   const [scope, setScope] = useState('shift');
 
+  const previous = useRef<State | undefined>(undefined);
+  const running = useRef(false);
   const refresh = useCallback(async () => {
+    // Yeni bir kuyruk veya yetki listesi eskiden verilen onayı devralmaz.
+    setQueueAck(false);
+    setManager('');
+    setPin('');
     const data = await api.drawer.get<State>('/day-end');
+    const before = previous.current;
+    previous.current = data;
     setState(data);
-    setFocus(!data.session ? 'opening' : initial === 'expense' ? 'expense' : initial === 'close' ? 'coin0' : 'movement');
-    setValues(old => ({ opening: decimal(data.suggested ?? 0), ...old }));
-    setFilter(old => old.from ? old : { ...old, from: localInput(data.from, data.timezone), to: localInput(data.to, data.timezone) });
+    if (!before || !sameShift(before, data)) {
+      const first = before ? 'cash' : initial;
+      setValues({ opening: decimal(data.suggested ?? 0) });
+      setTab(first);
+      setFocus(startField(first, data, true));
+      setBanks(['']); setCount(true); setDiffReason(''); setPrint(false);
+      setMove('IN'); setWhy(''); setNext('');
+      setExpense(undefined); setCategory(''); setDescription(''); setPhoto(undefined);
+      setStats(undefined); setScope('shift');
+      setFilter({ from: localInput(data.from, data.timezone), to: localInput(data.to, data.timezone), terminalId: '', memberId: '' });
+      setShiftChanged(!!before?.session);
+    } else if (data.denominations.join() !== before.denominations.join()) {
+      // Küpürü konumuyla değil tutarıyla izle. Kaldırılıp geri gelen satır boş başlar.
+      const keys = new Set(data.denominations.map(value => 'coin' + value));
+      setValues(old => Object.fromEntries(Object.entries(old).filter(([key]) => !key.startsWith('coin') || keys.has(key))));
+      setFocus(old => old.startsWith('coin') && !keys.has(old) ? 'coin' + data.denominations[0] : old);
+    }
+    if (!data.canReport) {
+      setStats(undefined);
+      setTab(old => old === 'history' || old === 'report' ? 'cash' : old);
+    }
+    if (!data.canOpenDrawer) setMove(old => old === 'NO_SALE' ? 'IN' : old);
   }, [api, initial]);
   const run = useCallback(async (work: () => Promise<void>) => {
+    // İkinci dokunuş, düğme ekranda kilitlenmeden de ulaşabilir.
+    if (running.current) return;
+    running.current = true;
     setError(''); setNotice(''); setBusy(true);
-    try { await work(); } catch (e) { setError(e instanceof Error && e.constructor === Error ? e.message : errorText(e)); } finally { setBusy(false); }
+    try {
+      await work();
+    } catch (e) {
+      setError(e instanceof Error && e.constructor === Error ? e.message : errorText(e));
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
   }, []);
   useEffect(() => { void run(refresh); }, [run, refresh]);
 
   const set = (key: string, value: string) => setValues(old => ({ ...old, [key]: value }));
+  const reportTab = tab === 'history' || tab === 'report';
+  const view = (reportTab ? !state?.canReport : !state?.session) ? 'cash' : tab;
+  const padField = view === 'close' || !state ? focus : startField(view, state, count);
   const input = (key: string, label: string) => <TextField key={key} label={label} size="small" value={values[key] ?? ''}
-    onFocus={() => setFocus(key)} onChange={e => set(key, e.target.value)} inputProps={{ inputMode: 'decimal' }}
+    error={key.startsWith('coin') && !validCount(values[key] ?? '')}
+    focused={padField === key ? true : undefined}
+    onFocus={() => setFocus(key)} onChange={e => set(key, e.target.value)}
+    inputProps={{ inputMode: key.startsWith('coin') ? 'numeric' : 'decimal' }}
     sx={{ minWidth: 105, flex: 1, '& input': { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } }}/>;
-  const keypad = <Box aria-label="Tuş takımı" sx={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 0.75 }}>
-    {['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(k => <Button variant="outlined" key={k} sx={{ minHeight: 46, fontSize: 19 }}
+  const keypad = <Box aria-label={t('Tuş takımı', 'Keypad')} sx={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 0.75 }}>
+    {['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(k => <Button variant="outlined" key={k} disabled={k === ',' && padField.startsWith('coin')} sx={{ minHeight: 46, fontSize: 19 }}
       onClick={() => {
-        const prev = values[focus] ?? '';
-        const raw = k === '⌫' ? prev.slice(0,-1) : (prev === '0,00' ? '' : prev) + k;
-        if ((focus.startsWith('coin') ? /^\d{0,6}$/ : /^-?\d{0,8}([,.]\d{0,2})?$/).test(raw)) set(focus, raw);
+        const prev = values[padField] ?? '';
+        if (k === '⌫') return set(padField, prev.slice(0, -1));
+        const prefix = prev === '0,00' ? '' : prev;
+        const raw = (k === ',' && !prefix ? '0' : prefix) + k;
+        if (padField.startsWith('coin') ? validCount(raw) : /^-?\d{0,8}([,.]\d{0,2})?$/.test(raw)) set(padField, raw);
       }}>{k}</Button>)}
   </Box>;
-  const view = state && !state.session && !['history','report'].includes(tab) ? 'cash' : tab;
   const path = '/drawers/' + state?.id;
   const switchTab = (v: DrawerView) => {
     setTab(v); setError(''); setNotice(''); setWhy('');
-    setFocus(v === 'expense' ? 'expense' : v === 'close' ? (count ? 'coin0' : 'cash') : state?.session ? 'movement' : 'opening');
+    setPin(''); setManager(''); setQueueAck(false);
+    if (state) setFocus(startField(v, state, count));
   };
   const changeExpense = (row?: Expense) => {
     setExpense(row); setCategory(row?.categoryId ?? ''); setDescription(row?.description ?? '');
@@ -127,11 +193,26 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
   const control = state?.control;
   const queued = control?.offline?.queues ?? [];
   const blocked = control && !!(control.open.length || control.pending || control.pendingVoid || control.couriers || control.approvals || (queued.length && !queueAck));
-  const coins = (state?.denominations ?? []).map((value,i) => ({ value, count: Number(values['coin'+i] || 0) }));
+  const coins = (state?.denominations ?? []).map(value => ({ value, count: Number(values['coin'+value] || 0) }));
+  const cashTotal = coins.reduce((total, coin) => total + coin.value * coin.count, 0);
+  const invalidCoins = count && (
+    coins.some(c => !validCount(values['coin'+c.value] ?? '')) || cashTotal > 2_147_483_647
+  );
+  const removeBank = () => {
+    const removed = 'bank' + (banks.length - 1);
+    setBanks(old => old.slice(0, -1));
+    setValues(old => {
+      const rest = { ...old };
+      delete rest[removed];
+      return rest;
+    });
+    if (focus === removed) setFocus('bank' + (banks.length - 2));
+  };
   const end = () => run(async () => {
+    if (!s || !control || state?.closed || blocked || invalidCoins) return;
     const rows = banks.map((name,i) => ({ name: name || (banks.length === 1 ? 'Kart' : ''), amount: kurus(values['bank'+i] || '0') }));
     await onDayEnd(api.drawer.post<Count>('/day-end', {
-      sessionId: s?.id, reason: diffReason, print, banks: rows, ...(queued.length && queueAck ? { offlineQueueAck: true } : {}), carryOver: kurus(values.carry || '0'), mobile: kurus(values.mobile || '0'),
+      sessionId: s.id, reason: diffReason, print, banks: rows, ...(queued.length && queueAck ? { offlineQueueAck: true } : {}), carryOver: kurus(values.carry || '0'), mobile: kurus(values.mobile || '0'),
       ...(count ? { denominations: coins } : { cash: kurus(values.cash ?? '') }),
     }));
   });
@@ -139,7 +220,7 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
   return <Dialog open maxWidth="lg" fullWidth onClose={busy ? undefined : dismiss} aria-labelledby="drawer-title">
     <DialogTitle id="drawer-title">{t('Kasa ve gün sonu','Register and day end')} {state && ' · ' + state.day}
       {s && <Chip sx={{ ml: 1 }} label={s.cashier + ' · ' + t('Açılış','Opening') + ' ' + fmtMoney(s.opening)}/>}</DialogTitle>
-    {state && <Tabs variant="scrollable" value={view} onChange={(_,v: DrawerView) => { switchTab(v); if (v === 'report') void x(); }}>
+    {state && <Tabs variant="scrollable" value={view} onChange={(_,v: DrawerView) => { if (busy) return; switchTab(v); if (v === 'report') void x(); }}>
       <Tab value="cash" label={t('Kasa','Register')}/><Tab disabled={!s} value="expense" label={t('Giderler','Expenses')}/>
       <Tab disabled={!s} value="close" label={t('Gün sonu','Day end')}/>
       {state.canReport && <Tab value="report" label={t('X raporu','X report')}/>}
@@ -148,6 +229,9 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
     <DialogContent dividers>
       {busy && <CircularProgress size={24}/>}
       {error && <Alert severity="error" role="alert" sx={{ mb: 1 }}>{error}</Alert>}
+      {shiftChanged && <Alert severity="warning" onClose={() => setShiftChanged(false)}>
+        {t('Kasa oturumu değişti. Yeni sayım için tutarları tekrar girin.', 'Register session changed. Enter fresh amounts for this count.')}
+      </Alert>}
       {notice && <Alert severity="success">{notice}</Alert>}
       {state && <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
         {view === 'report' && <Stack spacing={2}>
@@ -162,7 +246,7 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
           {stats && <Report data={stats}/>}
         </Stack>}
         {view === 'history' && <DrawerHistory rows={state.timeline} tz={state.timezone}/>}
-        {view !== 'history' && view !== 'report' && <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) 236px' } }}>
+        {view !== 'history' && view !== 'report' && <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) auto' } }}>
           <Stack spacing={2}>
             {view === 'cash' && (!s ? state.closed ? state.fiscalZ ? <ZReport z={state.fiscalZ}/> :
               <Alert severity="info">{t('Bu iş günü kapandı.','This business day is closed.')}</Alert> : <>
@@ -210,7 +294,7 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
                   <TextField label={t('Değişiklik / silme gerekçesi','Reason for editing or deleting')} value={why} onChange={e => setWhy(e.target.value)}/>
                 </NoteKeyboard>
                 {!state.canApprove && <Box sx={wrap}>
-                  <TextField select label={t('Onaylayan','Approver')} value={manager} sx={{ minWidth: 150 }} onChange={e => setManager(e.target.value)}>
+                  <TextField select label={t('Onaylayan','Approver')} value={manager} sx={{ minWidth: 150 }} onChange={e => { setManager(e.target.value); setPin(''); }}>
                     {state.people.filter(p => p.approve && p.id !== memberId).map(p => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
                   </TextField>
                   <TextField type="password" label={t('Yönetici PIN','Manager PIN')} value={pin} onChange={e => setPin(e.target.value)}/>
@@ -237,25 +321,35 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
               {blocked && <Alert severity="warning">{t('Kırmızı satırları ve açık adisyonları sonuçlandırın.','Resolve pending items and open tickets.')}</Alert>}
               {expenseList}<Button onClick={() => switchTab('expense')}>{t('Gider ekle','Add expense')}</Button>
               <Typography variant="h6">{t('2 · Kör sayım','2 · Blind count')}</Typography>
-              <FormControlLabel control={<Checkbox checked={count} onChange={e => { setCount(e.target.checked); setFocus(e.target.checked ? 'coin0' : 'cash'); }}/>} label={t('Küpür adediyle say','Count by denomination')}/>
+              <FormControlLabel control={<Checkbox checked={count} onChange={e => { setCount(e.target.checked); setFocus(startField('close', state, e.target.checked)); }}/>} label={t('Küpür adediyle say','Count by denomination')}/>
               {count ? <><Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: 1.5 }}>
-                {coins.map((c,i) => input('coin'+i, fmtMoney(c.value) + ' × adet'))}
-              </Box><b>Sayılan nakit {fmtMoney(coins.reduce((a,c) => a + c.value * (c.count || 0),0))}</b></> : input('cash',t('Nakit (₺)','Cash (₺)'))}
+                {coins.map(c => input('coin'+c.value, fmtMoney(c.value) + ' ' + t('× adet', '× units')))}
+              </Box>
+                {invalidCoins ? <Alert severity="error">
+                  {t('Küpür adetlerini tam sayı olarak girin ve toplamı kontrol edin.', 'Enter whole banknote counts and check the total.')}
+                </Alert> : <b>{t('Sayılan nakit', 'Counted cash')} {fmtMoney(cashTotal)}</b>}
+              </> : input('cash',t('Nakit (₺)','Cash (₺)'))}
               {banks.map((b,i) => <Box key={i} sx={wrap}>
                 <TextField size="small" label={t('Banka adı','Bank name')} value={b} onChange={e => setBanks(banks.map((v,j) => i === j ? e.target.value : v))}/>
                 {input('bank'+i,t('Kart (₺)','Card (₺)'))}
               </Box>)}
-              <Box sx={wrap}><Button onClick={() => setBanks([...banks,''])}>{t('Banka ekle','Add bank')}</Button>{banks.length > 1 && <Button onClick={() => setBanks(banks.slice(0,-1))}>{t('Son bankayı kaldır','Remove last bank')}</Button>}</Box>
+              <Box sx={wrap}>
+                <Button disabled={banks.length >= 50} onClick={() => { setFocus('bank' + banks.length); setBanks([...banks,'']); }}>
+                  {t('Banka ekle','Add bank')}
+                </Button>
+                {banks.length > 1 && <Button onClick={removeBank}>{t('Son bankayı kaldır','Remove last bank')}</Button>}
+              </Box>
               {input('mobile',t('Mobil ödeme (₺)','Mobile payment (₺)'))}{input('carry',t('Kasada bırakılan (₺)','Float left (₺)'))}
               <Typography variant="h6">{t('3 · Gün sonu','3 · Day end')}</Typography>
               <NoteKeyboard value={diffReason} onChange={setDiffReason} label={t('Fark varsa gerekçesi','Reason for any difference')} maxLength={300}>
                 <TextField label={t('Fark varsa gerekçesi','Reason for any difference')} value={diffReason} onChange={e => setDiffReason(e.target.value)}/>
               </NoteKeyboard>
               <FormControlLabel control={<Checkbox checked={print} onChange={e => setPrint(e.target.checked)}/>} label={t('Kapanış fişini yazdır','Print closing receipt')}/>
-              <Button color="primary" variant="contained" disabled={!!blocked} onClick={end}>{t('Sayımı kaydet ve Z al','Save count and close')}</Button>
+              <Button color="primary" variant="contained" disabled={busy || state.closed || !!blocked || invalidCoins} onClick={end}>{t('Sayımı kaydet ve Z al','Save count and close')}</Button>
             </>}
           </Stack>
-          {!state.closed && <Box sx={{ position: { md: 'sticky' }, top: 0, alignSelf: 'start' }}>{keypad}</Box>}
+          {!state.closed && !(view === 'cash' && s && (move === 'HANDOVER' || move === 'NO_SALE')) &&
+            <Box sx={{ position: { md: 'sticky' }, top: 0, alignSelf: 'start', width: { md: 236 } }}>{keypad}</Box>}
         </Box>}
       </Box>}
     </DialogContent>

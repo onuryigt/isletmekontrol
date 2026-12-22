@@ -2,6 +2,14 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  "Register session changed. Enter fresh amounts for this count.": ["De kassasessie is gewijzigd. Voer de bedragen voor deze telling opnieuw in.","Кассовая смена изменилась. Введите суммы заново.","Kassa smenasi almashdi. Summalarni qayta kiriting.","Zmieniła się zmiana kasowa. Wprowadź kwoty ponownie.","Sesiunea de casă s-a schimbat. Introduceți din nou sumele.","Smena na kasi je promenjena. Ponovo unesite iznose."],
+  "Enter whole banknote counts and check the total.": ["Voer hele aantallen per coupure in en controleer het totaal.","Введите количество купюр целыми числами и проверьте итог.","Kupyuralar sonini butun son bilan kiriting va jami summani tekshiring.","Podaj całkowitą liczbę sztuk dla każdego nominału i sprawdź sumę.","Introduceți numere întregi pentru fiecare valoare și verificați totalul.","Unesite ceo broj komada za svaki apoen i proverite zbir."],
+  "Counted cash": ["Geteld contant geld","Пересчитанные наличные","Sanalgan naqd pul","Przeliczona gotówka","Numerar numărat","Prebrojana gotovina"],
+  "Add bank": ["Bank toevoegen","Добавить банк","Bank qo‘shish","Dodaj bank","Adaugă o bancă","Dodaj banku"],
+  "Remove last bank": ["Laatste bank verwijderen","Убрать последний банк","Oxirgi bankni olib tashlash","Usuń ostatni bank","Elimină ultima bancă","Ukloni poslednju banku"],
+  "Bank name": ["Banknaam","Название банка","Bank nomi","Nazwa banku","Numele băncii","Naziv banke"],
+  "Keypad": ["Cijfertoetsen","Цифровая клавиатура","Raqamli klaviatura","Klawiatura numeryczna","Tastatură numerică","Brojčana tastatura"],
+  "\u00d7 units": ["× stuks","× шт.","× dona","× szt.","× buc.","× kom."],
   'Scan barcode': ['Barcode scannen','Сканировать штрихкод','Shtrix-kodni skanerlash','Skanuj kod','Scanează codul','Skeniraj barkod'],
   'Scan again': ['Opnieuw scannen','Сканировать ещё раз','Qayta skanerlash','Skanuj ponownie','Scanează din nou','Skeniraj ponovo'],
   'Align one barcode in the frame.': ['Plaats één barcode in het kader.','Поместите один штрихкод в рамку.','Bitta shtrix-kodni ramkaga joylang.','Umieść jeden kod w ramce.','Încadrează un singur cod.','Postavite jedan barkod u okvir.'],
