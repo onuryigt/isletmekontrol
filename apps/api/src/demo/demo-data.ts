@@ -11,7 +11,7 @@ export const DEMO_OWNER_EMAIL = `demo@${DEMO_DOMAIN}`;
 export const DEMO_PASSWORD = 'Demo-Kiyi-2026';
 export const DEMO_BUSINESS = 'Kıyı Kahve & Mutfak';
 export const DEMO_OWNER_NAME = 'Selin Kaya';
-export const DEMO_OWNER_PHONE = '05320000101';
+export const DEMO_OWNER_PHONE = '05000000001';
 
 /** Şubenin hesaplamada kullanılan yerel saat farkı (İstanbul, yaz saati yok). */
 export const TZ_OFFSET_MIN = 180;
@@ -72,7 +72,7 @@ export const PEOPLE: DemoPerson[] = [
 ];
 
 /** İşletme genelinde çalışan yönetici (vardiyası yok). */
-export const BUSINESS_MANAGER = { name: 'Cem Karaca', pay: { type: 'MONTHLY' as const, amount: 62000 } };
+export const BUSINESS_MANAGER = { name: 'Cem Taşkın', pay: { type: 'MONTHLY' as const, amount: 62000 } };
 
 export interface MenuItem {
   code: string;

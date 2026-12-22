@@ -145,32 +145,47 @@ export interface OfficeSettings {
   branches: { id: string; name: string; businessName: string }[];
 }
 
-export interface DailyRow {
+interface DailyTotals {
+  net: number | null;
+  receipts: number;
+  avgBasket: number | null;
+  discount: number | null;
+  treat: number | null;
+  cancelledCount: number;
+  returnCount: number;
+  prevNet: number | null;
+  change: number | null;
+}
+
+export interface DailyCurrencyTotal extends DailyTotals {
+  currency: string;
+  cancelledTotal: number;
+  returnTotal: number;
+}
+
+interface DailyCurrencies {
+  currency: string | null;
+  currencies: string[];
+  currencyTotals: DailyCurrencyTotal[];
+}
+
+export interface DailyRow extends DailyTotals, DailyCurrencies {
   branchId: string;
   branch: string;
   business: string;
-  net: number;
-  receipts: number;
-  avgBasket: number;
-  discount: number;
-  treat: number;
-  cancelledCount: number;
-  cancelledTotal: number;
-  returnCount: number;
-  returnTotal: number;
-  prevNet: number;
+  cancelledTotal: number | null;
+  returnTotal: number | null;
   prevReceipts: number;
-  change: number | null;
   share: number;
   rank: number;
   alerts: string[];
 }
 
-export interface DailyReport {
+export interface DailyReport extends DailyCurrencies {
   day: string;
   compareDay: string;
   rows: DailyRow[];
-  totals: { net: number; receipts: number; avgBasket: number; discount: number; treat: number; cancelledCount: number; returnCount: number; prevNet: number; change: number | null };
+  totals: DailyTotals;
   alertCount: number;
   silentCount: number;
 }
