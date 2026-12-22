@@ -1,3 +1,4 @@
+import { evaluateAutomatic, type PriceRules } from '../../automaticPricing';
 /**
  * Yerel merkez: `HubTicket` ↔ ekran adisyonu dönüşümünün TEK yeri.
  *
@@ -10,7 +11,7 @@
 import { lineTotal, type LineDiscount, type SaleItem, type SaleOptionGroup, type Ticket, type TicketCommand, type TicketLine } from '../../../../lib/pos';
 import type { FloorTicket, FloorView } from '../../../../lib/posFloor';
 import { mergeUnits } from '../../../../lib/posOptions';
-import { applyOptimistic } from '../../ticketModel';
+import { applyOptimistic, pricingUnit } from '../../ticketModel';
 import { isTmpLine, type OutboxEntry, tmpOwner } from '../outbox';
 import { changesPrice, missingRules, priceRows, rowNet, ticketPromo } from '../../ticketPricing';
 import type { HubDiscount, HubLine, HubTicket } from './protocol';
@@ -29,6 +30,7 @@ export const pendingLineId = (opId: string) => `tmp-${opId}`;
  */
 /** Ana kasanın kendi menü paketi (başka cihazın eklediği kalemi tamamlamak için). */
 export interface HubMenu {
+  pricing?: PriceRules | null;
   items: ReadonlyMap<string, SaleItem>;
   groups: ReadonlyMap<string, SaleOptionGroup>;
 }
@@ -60,7 +62,7 @@ function addedLines(e: OutboxEntry, a: AddItem, itemName: (id: string) => string
     if (v?.lines.length) {
       return v.lines.map((l) => ({
         id: l.id, name: l.name, quantity: l.quantity, note: l.note, total: l.displayTotal ?? l.total,
-        menuItemId: l.menuItemId, unitPrice: l.displayUnitPrice ?? l.unitPrice, taxRateBp: l.taxRateBp,
+        menuItemId: l.menuItemId, unitPrice: pricingUnit(l), taxRateBp: l.taxRateBp,
         ...(l.children?.length ? { options: l.children.map((c) => c.name) } : {}),
       }));
     }
@@ -90,12 +92,13 @@ function rowTerms(l: HubLine) {
 }
 
 export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxEntry[], itemName: (id: string) => string | undefined, menu?: HubMenu): HubTicketView {
+  const addedAt = new Map(base.lines.map(l => [l.id, l.createdAt]));
   let lines: HubLine[] = base.lines.map((l) => ({
     ...(l.discount ? { discount: shareDiscount(l.discount) } : {}),
     ...(l.treat ? { treat: true as const } : {}),
     ...(l.promo ? { promo: l.promo.amount } : {}),
     id: l.id, name: l.name, quantity: l.quantity, note: l.note, ...(l.sent ? { sent: true } : {}), total: l.displayTotal ?? l.total,
-    menuItemId: l.menuItemId, unitPrice: l.displayUnitPrice ?? l.unitPrice, taxRateBp: l.taxRateBp,
+    menuItemId: l.menuItemId, unitPrice: pricingUnit(l), taxRateBp: l.taxRateBp,
     ...(l.children?.length ? { options: l.children.map((c) => c.name) } : {}),
   }));
   let open = base.status === 'OPEN';
@@ -108,8 +111,12 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   for (const e of entries) {
     const c = e.cmd;
     if (!c) continue;
-    if (c.type === 'ADD_ITEM') {
-      lines = [...lines, ...addedLines(e, c as AddItem, itemName, menu)];
+    if (c.type === 'SET_INFO' && c.guestCount !== undefined) {
+      base = { ...base, guestCount: c.guestCount as number | null };
+    } else if (c.type === 'ADD_ITEM') {
+      const added = addedLines(e, c as AddItem, itemName, menu);
+      for (const l of added) addedAt.set(l.id, e.createdAt);
+      lines = [...lines, ...added];
     } else if (c.type === 'SET_QUANTITY' && 'lineId' in c) {
       lines = c.quantity <= 0 ? lines.filter((l) => l.id !== c.lineId) : lines.map((l) => (l.id === c.lineId ? scaled(l, c.quantity) : l));
     } else if (c.type === 'UPDATE_LINE' && 'lineId' in c) {
@@ -133,15 +140,20 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
       if (e.closes) open = false;
     }
   }
-  const p = priceRows(lines.map(l => ({
-    id: l.id, quantity: l.quantity, total: l.total ?? 0, taxRateBp: l.taxRateBp ?? 0, ...rowTerms(l),
-  })), base, ticketPromo(base));
   const changed = entries.some(e => e.cmd && changesPrice(e.cmd));
   const priced = lines.every(l => !l.incomplete && l.total != null);
+  const auto = changed && menu ? evaluateAutomatic(base,
+    lines.map(l => ({ ...l, createdAt: addedAt.get(l.id) })), menu.items, menu.pricing) : null;
+  const result = auto?.result;
+  if (result) for (const l of lines) l.promo = result.lines.get(l.id)?.amount;
+  const p = priceRows(lines.map(l => ({
+    id: l.id, quantity: l.quantity, total: l.total ?? 0, taxRateBp: l.taxRateBp ?? 0, ...rowTerms(l),
+  })), base, result?.ticket.amount ?? ticketPromo(base));
   const requiresRules = !!(base.discount || base.discountTotal || base.treatTotal || base.serviceCharge
     || base.serviceChargeTotal || base.promoTotal || base.selectedPromotionIds?.length
     || base.lines.some(l => l.treat || l.discount || l.promo || l.netTotal != null && l.netTotal !== (l.displayTotal ?? l.total)));
-  const unverified = (changed && missingRules(base)) || (!priced && requiresRules);
+  const unverified = (changed && (auto?.valid === false || missingRules(base, !!result))) ||
+    p.guestCountMissing || (!priced && (requiresRules || !!menu?.pricing?.autoPromotions?.items.length));
   // Ödeme ve not, son doğrulanmış adisyon tutarını değiştirmez.
   const total = !changed && Number.isSafeInteger(base.total) ? base.total : p.total;
   const taxTotal = !changed && Number.isSafeInteger(base.taxTotal) ? base.taxTotal : p.taxTotal;
@@ -223,6 +235,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
         addedByName: '', kind: 'ITEM', note: l.note, configKey: null, children: [], displayUnitPrice: unit, displayTotal: total, sent: !!l.sent,
         ...rowTerms(l),
         ...(typeof l.net === 'number' ? { netTotal: l.net } : {}),
+        ...(opts.length ? { localTaxIncomplete: true } : {}),
         ...(incomplete ? { incomplete: true as const } : {}),
       };
     });
@@ -235,6 +248,10 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
   const known = typeof h.net === 'number' && Number.isSafeInteger(h.net) && h.net >= 0
     && typeof h.paid === 'number' && Number.isSafeInteger(h.paid) && h.paid >= 0
     && !h.priceIncomplete && !h.lines.some(l => l.incomplete);
+  // Eski yayında, indirimde veya ödenen tutar eksikse tek cihazın bilgisi yetmez.
+  const canComplete = !h.priceIncomplete && !h.discount && !h.discountTotal && !h.promoTotal && !h.treatTotal && !h.serviceCharge &&
+    !h.lines.some(l => l.discount || l.treat || l.promo) && Number.isSafeInteger(h.subtotal) &&
+    typeof h.paid === 'number' && Number.isSafeInteger(h.paid) && h.paid >= 0;
   const whole = lines.length === h.lines.length;
   const total = whole ? (known ? h.net ?? h.total : h.total) : p.total;
   const paid = paidSeen(h, ownOps);
@@ -261,6 +278,8 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     treatTotal: whole ? h.treatTotal ?? p.treatTotal : p.treatTotal,
     serviceChargeTotal: whole ? h.serviceCharge?.amount ?? p.serviceCharge : p.serviceCharge,
     needsGuestCount: !!h.serviceCharge?.guestCountMissing,
+    ...(canComplete && !known && h.lines.some(l => l.incomplete)
+      ? { hubUnpricedLines: h.lines.filter(l => l.incomplete).map(l => l.id) } : {}),
     ...(!known ? { localPriceIssue: h.priceIncomplete || h.lines.some(l => l.incomplete) ? 'INCOMPLETE' as const : 'OLD_HUB' as const } : {}),
     // §24: ana kasanın bildirdiği ödenen; kalan buna göre (ikinci kasa nakit alırken `expectedRemaining`).
     paidTotal: paid,

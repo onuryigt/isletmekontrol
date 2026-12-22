@@ -1,3 +1,4 @@
+import type { PromotionDef } from './posPricing/promotions';
 /**
  * POS-4 satış ekranı: adisyon işlemlerinin (ikram, iptal, zayi, indirim,
  * fiyat değiştirme, servis ücreti, adisyon iptali, masa taşıma/birleştirme,
@@ -97,6 +98,11 @@ export interface OpsCan {
 }
 
 export interface TerminalOps {
+  /** Yalnız bu şubede geçerli otomatik kurallar. Alan yoksa koşullar bilinmiyor. */
+  autoPromotions?: {
+    timezone: string;
+    items: (Omit<PromotionDef, 'startsAt' | 'endsAt'> & { startsAt: string | null; endsAt: string | null; used: number | null })[];
+  };
   local?: Partial<Record<ApprovalAction, Approver[]>>;
   reasons: Partial<Record<ReasonKind, OpsReason[]>>;
   discounts: OpsDiscount[];

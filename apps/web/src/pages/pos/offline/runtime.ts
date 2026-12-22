@@ -1,3 +1,4 @@
+import { openingService, type PriceRules } from '../automaticPricing';
 /**
  * POS-10a: çevrimdışı çalışmanın parçalarını bir araya getirir (çerçeveden
  * bağımsız). Satış ekranı (`PosScreen`) bir tane oluşturur; React tarafı
@@ -481,6 +482,7 @@ export class OfflineRuntime {
     this.tokens.set(s);
     this.queuePaused = false;
     this.resetQueueReport();
+    if (this.staff?.membershipId !== s.staff.membershipId) this.notePricing(null);
     this.staff = { membershipId: s.staff.membershipId, name: s.staff.name };
     void this.engine.reauth(s.staff.membershipId);
     void this.refreshDrawer();
@@ -522,6 +524,7 @@ export class OfflineRuntime {
   }
 
   setStaff(staff: { membershipId: string; name: string } | null) {
+    if (this.staff?.membershipId !== staff?.membershipId) this.notePricing(null);
     this.staff = staff;
   }
 
@@ -564,6 +567,7 @@ export class OfflineRuntime {
     this.queuePaused = true;
     this.resetQueueReport(false);
     this.staff = null;
+    this.notePricing(null);
     this.tokens.prune(new Set(this.outbox.entries().map((x) => x.membershipId)), null);
   }
 
@@ -580,6 +584,8 @@ export class OfflineRuntime {
   setTerminal(id: string) {
     if (id === this.terminalId) return;
     this.terminalId = id;
+    this.notePricing(null);
+    this.menuCache = null;
     this.resetQueueReport();
     void this.hub.refresh();
   }
@@ -597,6 +603,20 @@ export class OfflineRuntime {
     };
   }
 
+  pricing: PriceRules | null = null;
+  private priceListeners = new Set<() => void>();
+  readonly onPricing = (fn: () => void) => {
+    this.priceListeners.add(fn);
+    return () => { this.priceListeners.delete(fn); };
+  };
+
+  notePricing(next: PriceRules | null) {
+    if (this.pricing?.policy === next?.policy && this.pricing?.autoPromotions === next?.autoPromotions) return;
+    this.pricing = next ? { policy: next.policy, autoPromotions: next.autoPromotions } : null;
+    this.menuCache = null;
+    for (const fn of this.priceListeners) fn();
+  }
+
   private menuCache: { at: number; menu: HubMenu | undefined } | null = null;
 
   /**
@@ -607,7 +627,8 @@ export class OfflineRuntime {
     const n = Date.now();
     if (this.menuCache && n - this.menuCache.at < 30_000) return this.menuCache.menu;
     const pkg = readCachedPackage(this.terminalId || undefined);
-    const menu = pkg ? { items: new Map(pkg.items.map((i) => [i.id, i])), groups: new Map((pkg.optionGroups ?? []).map((g) => [g.id, g])) } : undefined;
+    const menu: HubMenu = { pricing: this.pricing, items: new Map((pkg?.items ?? []).map(i => [i.id, i])),
+      groups: new Map((pkg?.optionGroups ?? []).map(g => [g.id, g])) };
     this.menuCache = { at: n, menu };
     return menu;
   }
@@ -658,6 +679,8 @@ export class OfflineRuntime {
     const o = e.open!;
     // Başka cihazdan aktarılan açılışta masa adı yok (imzalı alanlar yalnız kimlikler): kendi planından.
     const table = o.tableName ? null : this.tableInfo(o.tableId);
+    const orderType = o.tableId ? 'DINE_IN' : 'TAKEAWAY';
+    const serviceCharge = openingService(this.pricing?.policy, orderType, o.guestCount);
     return {
       id: e.ticketId,
       number: 0,
@@ -665,7 +688,8 @@ export class OfflineRuntime {
       localOnly: true,
       status: 'OPEN',
       version: 0,
-      orderType: o.tableId ? 'DINE_IN' : 'TAKEAWAY',
+      orderType,
+      ...(serviceCharge ? { serviceCharge, needsGuestCount: serviceCharge.guestCountMissing } : {}),
       openedAt: e.createdAt,
       openedByName: e.staffName,
       closedAt: null,

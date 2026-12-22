@@ -643,6 +643,7 @@ export interface SalePackage {
 export type TicketStatus = 'OPEN' | 'PAID' | 'CANCELLED' | 'MERGED';
 
 export interface TicketLine {
+  localTaxIncomplete?: boolean;
   measuredKg?: number;
   id: string;
   menuItemId: string | null;
@@ -756,6 +757,7 @@ export interface RemovedLine {
 }
 
 export interface TicketChildLine {
+  taxRateBp?: number;
   id: string;
   /** OPTION, PORTION, COMPONENT. */
   kind: string;
@@ -870,6 +872,8 @@ export interface TicketRefund {
 export interface Ticket {
   /** Yalnız yerel hesapta. Doğrulanmamış tutardan ödeme oluşturulamaz. */
   localPriceIssue?: 'OLD_HUB' | 'INCOMPLETE';
+  /** Yalnız cihazda. Ana kasanın menüsünde olmayan ve bu cihazın netleştirebileceği kalemler. */
+  hubUnpricedLines?: string[];
   id: string;
   number: number;
   status: TicketStatus;
