@@ -7,10 +7,11 @@ import type { PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
 import { Report, useReportView, wrap } from './Report';
 import type { PendingPrint } from './ReportPrint';
+import { readPrint, reportPrintKey } from './pendingReportPrint';
 import type { ReportQuery } from './ReportLists.types';
 import { localInput, type State, type Stats } from './types';
 
-type Props = { api: PosApi; state: State; lock(): void };
+type Props = { api: PosApi; state: State; memberId?: string; lock(): void };
 type Filter = Required<Omit<ReportQuery, 'scope'>>;
 type Request = { query: ReportQuery; filter: Filter };
 
@@ -22,7 +23,7 @@ function branchQuery(filter: Filter): ReportQuery {
   return query;
 }
 
-export function RegisterReport({ api, state, lock }: Props) {
+export function RegisterReport({ api, state, memberId, lock }: Props) {
   const { t } = useLanguage();
   const compact = useMediaQuery('(max-width:599px)');
   const [expanded, setExpanded] = useState(false);
@@ -35,9 +36,13 @@ export function RegisterReport({ api, state, lock }: Props) {
   const [error, setError] = useState('');
   const [legacyBusy, setLegacyBusy] = useState(false);
   const [notice, setNotice] = useState('');
-  // Rapor yüklenirken eski tutarlar ekrandan kalkar. İlk baskı numarası
-  // ve seçimler bu kasa ve çalışan için rapor ekranı açık kaldıkça yaşar.
-  const [pending, remember] = useState<PendingPrint>();
+  // Rapor yüklenirken eski tutarlar ekrandan kalkar. Tekrar için yeni
+  // numara üretme. İlk istek yalnız kasiyer tekrar isterse gönderilir.
+  const printKey = reportPrintKey(memberId, state.id, state.day, state.session?.id);
+  const [pending, remember] = useState<PendingPrint | undefined>(() => {
+    const job = readPrint(printKey);
+    return job ? { job } : undefined;
+  });
   const view = useReportView();
   const sending = useRef(false);
   const data = ready?.request === request ? ready.stats : undefined;
@@ -122,7 +127,7 @@ export function RegisterReport({ api, state, lock }: Props) {
       {dirty && <Typography color="text.secondary" variant="body2" role="status">
         {t('Fiş, ekrandaki son sonuca göre basılır.', 'The receipt uses the last displayed results.')}
       </Typography>}
-      <Report data={data} view={view} printing={{ api, query: request.query, dirty, denied, pending, remember }}/>
+      <Report data={data} view={view} printing={{ api, query: request.query, dirty, denied, pending, remember, printKey }}/>
     </>}
   </Stack>;
 }
