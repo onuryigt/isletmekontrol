@@ -476,7 +476,7 @@ export function InvoiceFormDialog(props: {
       // Depolama doluysa ya da kapalıysa saklanmaz; form yine çalışır.
     }
   }, [page, invoice, dirty, d, incomingId, storeKey]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!page || !dirty) return;
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault();
@@ -539,19 +539,21 @@ export function InvoiceFormDialog(props: {
     waitFor: invoice ? 'ledger-invoice' : undefined,
     file,
     path: id => `/finance/documents/INVOICE/${id}`,
+    documentLink: id => `/panel/finans/faturalar?belge=${encodeURIComponent(id)}`,
     invalidate: [...LEDGER_INVALIDATE, 'einvoice-incoming', 'einvoice-detail'],
     onClose: props.onClose,
     onRecorded: () => {
       recorded.current = true;
       setDirty(false);
-      if (page && !invoice) clearStoredDraft(storeKey, lastDraft.current);
     },
     onDone: (saved) => {
       props.onSaved?.(saved);
       if (!page || !props.onSaved) props.onClose();
     },
     write: async (api, body) => {
+      const submitted = lastDraft.current;
       const saved = invoice ? await api.patch<InvoiceDetail>(`/finance/invoices/${invoice.id}`, body) : await api.post<InvoiceDetail>('/finance/invoices', body);
+      if (page && !invoice && saved?.id && submitted) clearStoredDraft(storeKey, submitted);
       return saved;
     },
     afterWrite: async (api, saved) => {

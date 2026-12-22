@@ -1413,6 +1413,7 @@ const dict: Dictionary = {
   'Kategoriyi yeniden seçin': 'Sélectionnez à nouveau la catégorie',
   'Bu kategori kullanılamıyor. Başka bir kategori seçin veya seçimi kaldırın.': 'Cette catégorie est indisponible. Choisissez-en une autre ou effacez la sélection.',
   'Kayıt tamamlandı': 'Enregistrement effectué',
+  'Kayıt tamamlandı ama dosya yüklenemedi.': 'L’enregistrement a été sauvegardé, mais le transfert du fichier a échoué.',
   'Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.': 'Votre session a changé. Ajoutez le fichier depuis le compte où vous avez enregistré cette opération.',
   'Dosya yüklenemedi. Tekrar denediğinizde yalnızca dosya gönderilir.': 'Échec du transfert. Si vous réessayez, seul le fichier sera envoyé.',
   'Ödeme yöntemi bulunamadı. Listeyi yenilemek için Tekrar dene’ye basın.': 'Aucun moyen de paiement trouvé. Choisissez « Réessayer » pour actualiser la liste.',

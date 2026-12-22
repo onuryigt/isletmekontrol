@@ -1,16 +1,18 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, Stack, Typography } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import type { Api } from '../../api/client';
 import { ErrorAlert } from '../../components/common';
 import { t } from '../../i18n';
 import { useSession } from '../../lib/session';
+import { duringTransfer, reportMissingDocument } from './DocumentNotices';
 
 type Body = Record<string, unknown>;
 type Options<T> = {
   write(api: Api, body: Body): Promise<T>;
   path(id: string): string;
+  documentLink?(id: string): string;
   invalidate: string[];
   waitFor?: string;
   afterWrite?(api: Api, saved: T): Promise<void>;
@@ -29,7 +31,13 @@ export function useSaveWithDocument<T extends { id: string }>(options: Options<T
   const client = useQueryClient();
   const busy = useRef(false);
   const input = useRef<HTMLInputElement>(null);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [pending, setPending] = useState<{ saved: T; file: File; scope: string } | null>(null);
+  const [firstError, setFirstError] = useState<unknown>(null);
 
   // Düzenleme sonrası eski değerle yeniden açılmasın. Yalnızca formun
   // veri kaynağını bekle, diğer listelerin gecikmesi pencereyi tutmasın.
@@ -39,25 +47,43 @@ export function useSaveWithDocument<T extends { id: string }>(options: Options<T
       const updating = client.invalidateQueries({ queryKey: [key] });
       if (key === config.waitFor) source = updating;
     }
-    await source;
+    if (!source) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([source, new Promise<void>(resolve => { timer = setTimeout(resolve, 4000); })]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  type Transfer = { id: string; file: File; config: Options<T>; current(): boolean };
+  async function upload({ id, file, config, current }: Transfer) {
+    if (!current()) throw new Error();
+    const path = config.path(id);
+    const form = new FormData();
+    form.append('file', file);
+    try {
+      await api.upload(path, form);
+    } catch (error) {
+      if (current()) await refresh(config);
+      if (!mounted.current && current()) {
+        reportMissingDocument(client, { name: file.name, path, href: config.documentLink?.(id), invalidate: config.invalidate });
+      }
+      throw error;
+    }
+    if (current()) await refresh(config);
   }
 
   const attachment = useMutation({
     networkMode: 'always', retry: false, gcTime: 0,
-    mutationFn: async ({ id, file, config, current }: { id: string; file: File; config: Options<T>; current(): boolean }) => {
-      if (!current()) throw new Error();
-      const form = new FormData();
-      form.append('file', file);
-      await api.upload(config.path(id), form);
-    },
-    onSettled: (_, __, { config }) => refresh(config),
+    mutationFn: (value: Transfer) => duringTransfer(() => upload(value)),
   });
 
   // Kayıttan sonraki zorunlu adımlar formdan ayrı yürür. Pencere kapansa
   // da dosya gider. Ekrana özgü kapanış ise yalnız açık formda çalışır.
   const record = useMutation({
     networkMode: 'always', retry: false, gcTime: 0,
-    mutationFn: async ({ body, config, current }: { body: Body; config: Options<T>; current(): boolean }) => {
+    mutationFn: ({ body, config, current }: { body: Body; config: Options<T>; current(): boolean }) => duringTransfer(async () => {
       if (!current()) throw new Error(t('Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.'));
       const saved = await config.write(api, body);
       if (current() && config.afterWrite) {
@@ -68,21 +94,25 @@ export function useSaveWithDocument<T extends { id: string }>(options: Options<T
       }
       const file = latest.current.scope === scope ? latest.current.file : config.file;
       if (!current() || !file || !saved?.id) {
-        await refresh(config);
+        if (current()) await refresh(config);
         return { saved, needsRetry: false };
       }
-      setPending({ saved, file, scope });
+      if (mounted.current) setPending({ saved, file, scope });
       try {
-        await attachment.mutateAsync({ id: saved.id, file, config, current });
+        // İlk gönderim kayıtla aynı işlemde kalır. Kapanmış form adına
+        // ikinci bir gözlemci açmak dosyayı bellekte tutuyordu.
+        await upload({ id: saved.id, file, config, current });
         return { saved, needsRetry: false };
-      } catch {
+      } catch (e) {
+        if (mounted.current && current()) setFirstError(e);
         return { saved, needsRetry: true };
       }
-    },
+    }),
   });
 
   function send(saved: T, file: File) {
     busy.current = true;
+    setFirstError(null);
     attachment.mutate({ id: saved.id, file, config: options, current: isCurrentSession }, {
       onSuccess: () => isCurrentSession() ? options.onDone(saved) : options.onClose(),
       onError: () => { busy.current = false; },
@@ -104,17 +134,6 @@ export function useSaveWithDocument<T extends { id: string }>(options: Options<T
 
   const isPending = record.isPending || !!pending;
   const uploading = record.isPending || attachment.isPending;
-  // Aktarım sürerken sekmeyi koru. Dosya reddedilmişse kayıt tamamlandı,
-  // ekrandaki uyarı ve dosyayı yeniden seçme seçeneği yeterli.
-  useEffect(() => {
-    if (!uploading) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [uploading]);
 
   const dialog = pending && (
     <Dialog open fullWidth maxWidth="xs" aria-labelledby="saved-attachment-title">
@@ -126,7 +145,7 @@ export function useSaveWithDocument<T extends { id: string }>(options: Options<T
             {uploading ? <LinearProgress aria-label={t('Yükleniyor…')} /> : (
               <>
                 <Alert severity="warning">{t('Dosya yüklenemedi. Tekrar denediğinizde yalnızca dosya gönderilir.')}</Alert>
-                <ErrorAlert error={attachment.error} />
+                <ErrorAlert error={attachment.error ?? firstError} />
                 <Button component="label" variant="outlined" onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
@@ -139,6 +158,7 @@ export function useSaveWithDocument<T extends { id: string }>(options: Options<T
                     const file = e.target.files?.[0];
                     if (file) {
                       attachment.reset();
+                      setFirstError(null);
                       setPending({ ...pending, file });
                     }
                   }} />

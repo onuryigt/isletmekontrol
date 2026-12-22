@@ -1413,6 +1413,7 @@ const dict: Dictionary = {
   'Kategoriyi yeniden seçin': 'Выберите категорию заново',
   'Bu kategori kullanılamıyor. Başka bir kategori seçin veya seçimi kaldırın.': 'Категория недоступна. Выберите другую или снимите выделение.',
   'Kayıt tamamlandı': 'Запись сохранена',
+  'Kayıt tamamlandı ama dosya yüklenemedi.': 'Запись сохранена, но файл загрузить не удалось.',
   'Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.': 'Сеанс изменился. Добавьте файл из учётной записи, в которой сохранили данные.',
   'Dosya yüklenemedi. Tekrar denediğinizde yalnızca dosya gönderilir.': 'Не удалось загрузить файл. При повторной попытке будет отправлен только файл.',
   'Ödeme yöntemi bulunamadı. Listeyi yenilemek için Tekrar dene’ye basın.': 'Способы оплаты не найдены. Нажмите «Повторить», чтобы обновить список.',

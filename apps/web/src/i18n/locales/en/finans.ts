@@ -1413,6 +1413,7 @@ const dict: Dictionary = {
   'Kategoriyi yeniden seçin': 'Reselect the category',
   'Bu kategori kullanılamıyor. Başka bir kategori seçin veya seçimi kaldırın.': 'This category is unavailable. Choose another category or clear the selection.',
   'Kayıt tamamlandı': 'Record saved',
+  'Kayıt tamamlandı ama dosya yüklenemedi.': 'The record was saved, but the file upload failed.',
   'Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.': 'Your session changed. Add the file from the account where the record was saved.',
   'Dosya yüklenemedi. Tekrar denediğinizde yalnızca dosya gönderilir.': 'The upload failed. Trying again will only upload the file.',
   'Ödeme yöntemi bulunamadı. Listeyi yenilemek için Tekrar dene’ye basın.': 'No payment methods found. Select Try again to refresh the list.',
