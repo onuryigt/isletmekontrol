@@ -180,6 +180,13 @@ describe('Çekmece geçmişi', () => {
     expect(await body({ staffId: randomUUID() })).toMatchObject({ total: 0, items: [], summary: { total: 0, opened: 0, failed: 0 } });
   });
 
+  it('başlangıç anındaki kayıt girer, bitiş anındaki girmez', async () => {
+    const b = await body({ from: at('08:00').toISOString(), to: at('10:00').toISOString() });
+    // `noSaleOk` tam başlangıçta, `kNoSale` tam bitişte.
+    expect(names(b)).toEqual(MERKEZ);
+    expect(b.summary).toMatchObject({ total: 8, opened: 3, noSale: 2, noSaleOpened: 1 });
+  });
+
   it('süzgeçler listeyi ve toplamı birlikte daraltır, seçenekleri daraltmaz', async () => {
     const options = {
       staff: [{ id: ayse, name: 'Ayşe' }, { id: mehmet, name: 'Mehmet' }, { id: zeynep, name: 'Zeynep' }],
@@ -249,15 +256,21 @@ describe('Çekmece geçmişi', () => {
     await log({}, other).expect(403);
   });
 
-  it('geçersiz süzgeç ve tarih 400; 92 gün sınırı', async () => {
+  it('geçersiz süzgeç ve tarih 400; sınır 92 gün, saat geri alınırsa 1 saat fazlası', async () => {
     const bad: Record<string, string | number>[] = [
       { reason: 'YOK' }, { reason: 'SALE,YOK' }, { reason: '' }, { result: 'OK' }, { result: '' }, { staffId: 'x' }, { terminalId: 'x' }, { branchId: 'x' },
       { limit: 0 }, { limit: 201 }, { limit: 'abc' }, { limit: 1.5 }, { offset: -1 }, { offset: 'abc' }, { offset: '1e300' }, { bilinmeyen: '1' },
       { from: 'dün' }, { from: '2026-W24' }, { to: '2026-13-01' }, { from: TO, to: TO }, { from: TO, to: FROM },
-      { from: '2026-01-01T00:00:00.000Z', to: '2026-04-03T00:00:00.001Z' },
+      { from: '2026-01-01T00:00:00.000Z', to: '2026-04-03T01:00:00.001Z' },
     ];
     for (const q of bad) expect([q, (await log({ branchId: A.branchId, ...q })).status]).toEqual([q, 400]);
-    await log({ from: '2026-01-01T00:00:00.000Z', to: '2026-04-03T00:00:00.000Z' }).expect(200);
+    const good = [
+      { from: '2026-01-01T00:00:00.000Z', to: '2026-04-03T00:00:00.000Z' },
+      { from: '2026-01-01T00:00:00.000Z', to: '2026-04-03T01:00:00.000Z' },
+      // Yerel saatle 92 takvim günü; arada saat geri alınır.
+      { from: '2026-08-01T00:00:00+02:00', to: '2026-11-01T00:00:00+01:00' },
+    ];
+    for (const q of good) expect([q, (await log(q)).status]).toEqual([q, 200]);
     // Bitiş verilmezse şimdiye kadar sayılır: eski bir başlangıç sınırı aşar.
     await kit.api(A).get(URL).query({ from: '2020-01-01T00:00:00.000Z' }).expect(400);
   });

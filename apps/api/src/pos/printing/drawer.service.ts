@@ -202,7 +202,8 @@ export class PosDrawerService implements OnModuleInit {
       const from = q.from ? new Date(q.from) : new Date(to.getTime() - 24 * 3_600_000);
       if (Number.isNaN(+from) || Number.isNaN(+to)) throw new BadRequestException('Tarih geçersiz.');
       if (from >= to) throw new BadRequestException('Başlangıç bitişten önce olmalı.');
-      if (+to - +from > MAX_PERIOD_DAYS * 86_400_000) throw new BadRequestException(tmsg('Aralık en fazla {gun} gün olabilir.', { gun: MAX_PERIOD_DAYS }));
+      // 92 takvim günü, saat geri alındığında 1 saat daha uzundur.
+      if (+to - +from > MAX_PERIOD_DAYS * 86_400_000 + 3_600_000) throw new BadRequestException(tmsg('Aralık en fazla {gun} gün olabilir.', { gun: MAX_PERIOD_DAYS }));
       const paged = q.limit !== undefined || q.offset !== undefined;
       const branchOf = new Map(branches.map((b) => [b.id, b]));
       const base: Prisma.PosDeviceCommandWhereInput = {
