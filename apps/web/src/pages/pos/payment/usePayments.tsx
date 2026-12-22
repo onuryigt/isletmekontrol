@@ -618,7 +618,10 @@ export function usePayments(d: PaymentDeps) {
   const layer = (
     <>
       {cashSplitOpen && <OfflineSplit ticket={t} methods={splitCash} available={offlineSplit}
-        shared={!!d.queue?.shared} busy={paying || d.busy} onClose={() => setCashSplitOpen(false)}
+        shared={!!d.queue?.shared} busy={paying || d.busy} onClose={summary => {
+          setCashSplitOpen(false);
+          if (summary) ref.current.notify({ severity: 'info', text: summary });
+        }}
         onPay={async (method, amount, tendered, remaining) => {
           const dd = ref.current;
           const seen = dd.view ?? dd.server;
