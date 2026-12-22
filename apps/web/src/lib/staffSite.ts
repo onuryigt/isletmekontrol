@@ -1,3 +1,5 @@
+import { isRegisterReturn } from './roofLinks';
+
 /**
  * Personel adresi: platform ekibinin (yönetici, destek, operasyon) girdiği
  * ayrı alan adı. Aynı kurulum iki adresten açılır; sunucu açılışta
@@ -55,7 +57,7 @@ const CUSTOMER_TARGETS = ['/panel/market', '/panel/market/api', '/panel/destek',
 
 /** Only our own known module entrances survive sign-in and account selection. */
 export function moduleTarget(value: unknown) {
-  return typeof value === 'string' && CUSTOMER_TARGETS.includes(value) ? value : null;
+  return typeof value === 'string' && (CUSTOMER_TARGETS.includes(value) || isRegisterReturn(value)) ? value : null;
 }
 
 /** Ayarlı personel adresi; boşsa ya da müşteri adresiyle aynıysa null. */

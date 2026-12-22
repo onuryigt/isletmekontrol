@@ -23,3 +23,26 @@ export const siteLinks = {
 export function pairingAddress(from: string, localPath: string) {
   return from === PANEL || isPublicSite(from) ? siteLinks.cashRegister : from + localPath;
 }
+
+// Kasadan panele yalnız sabit yollarla geçilir. Cihaz kodu ve oturum bilgileri adresler arasında taşınmaz.
+export const registerSite = origin === REGISTER;
+const registerDestinations = {
+  home: '/panel',
+  terminals: '/panel/satis-ekrani/terminaller',
+  help: '/panel/yardim',
+  log: '/panel/satis-ekrani/islem-gunlugu',
+  businesses: '/panel/isletmeler',
+  billing: '/panel/abonelik',
+  attendance: '/panel/giris-cikis',
+  tasks: '/m/gorevler',
+  scan: '/m/qr',
+  shift: '/m/vardiya',
+} as const;
+
+export function registerLink(key: keyof typeof registerDestinations) {
+  return (registerSite ? PANEL : '') + registerDestinations[key];
+}
+
+export function isRegisterReturn(path: string) {
+  return origin === PANEL && Object.values(registerDestinations).some(destination => destination === path);
+}
