@@ -127,13 +127,21 @@ function CashierPayments({ payments, currency }: { payments: Stats['payments']; 
   </Box>;
 }
 
-export function Report({ data, panel = false, printing }: { data: Stats; panel?: boolean; printing?: Printing }) {
-  const terminal = useLanguage();
-  const panelLanguage = usePanelLanguage();
-  const t: Translate = panel ? tr => panelLanguage.t(tr) : terminal.t;
+export function useReportView() {
   const [section, setSection] = useState<ReportSection>('SUMMARY');
   const [selection, setSelection] = useState<Selection>({ categories: [], options: true });
   const [search, setSearch] = useState('');
+  return { section, setSection, selection, setSelection, search, setSearch };
+}
+
+export function Report({ data, panel = false, printing, view }: {
+  data: Stats; panel?: boolean; printing?: Printing; view?: ReturnType<typeof useReportView>;
+}) {
+  const terminal = useLanguage();
+  const panelLanguage = usePanelLanguage();
+  const t: Translate = panel ? tr => panelLanguage.t(tr) : terminal.t;
+  const localView = useReportView();
+  const { section, setSection, selection, setSelection, search, setSearch } = view ?? localView;
   const courierView = !!data.couriers?.rows.length;
   const active = (section === 'PRODUCTS' && !data.products) || (section === 'COURIERS' && !courierView) ? 'SUMMARY' : section;
   const currency = salesCurrency(data);

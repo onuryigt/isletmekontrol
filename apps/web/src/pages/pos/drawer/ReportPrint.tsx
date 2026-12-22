@@ -8,7 +8,11 @@ import { useLanguage } from '../terminalLanguage';
 import { CategoryPicker } from './ReportLists';
 import type { ProductList, ReportQuery, ReportSection, Selection } from './ReportLists.types';
 
-export type Printing = { api: PosApi; query: ReportQuery; dirty: boolean; denied(e: unknown): void };
+export type PendingPrint = { job: Job; message: string };
+export type Printing = {
+  api: PosApi; query: ReportQuery; dirty: boolean; denied(e: unknown): void;
+  pending?: PendingPrint; remember(value: PendingPrint | undefined): void;
+};
 type Props = Printing & {
   products: ProductList;
   couriers: boolean;
@@ -27,14 +31,14 @@ type Status = {
 };
 const ended = (s: Status) => ['PRINTED', 'FAILED', 'CANCELLED'].includes(s.status);
 
-export function ReportPrint({ api, query, dirty, denied, active, products, couriers, selection, change, search }: Props) {
+export function ReportPrint({ api, query, dirty, denied, active, products, couriers, selection, change, search, pending, remember }: Props) {
   const { language, t } = useLanguage();
   const [open, setOpen] = useState(false);
   const [sections, setSections] = useState<ReportSection[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
-  const [retry, setRetry] = useState<Job>();
+  const retry = pending?.job;
   const [result, setResult] = useState<Status>();
   const onDenied = useRef(denied);
   onDenied.current = denied;
@@ -87,17 +91,18 @@ export function ReportPrint({ api, query, dirty, denied, active, products, couri
     };
     try {
       const reply = await api.drawer.post<Status>('/reports/x/print', job);
-      if (reply.clientRequestId !== job.clientRequestId || !reply.status) throw new Error();
+      if (reply.clientRequestId !== job.clientRequestId || !['PENDING', 'DISPATCHED', 'PRINTED', 'FAILED', 'CANCELLED'].includes(reply.status)) throw new Error();
       setResult(reply);
-      setRetry(undefined);
+      remember(undefined);
       setOpen(false);
     } catch (e) {
-      if (!(e instanceof ApiError) || !e.status || e.status >= 500 || e.status === 408) {
+      if (!(e instanceof ApiError) || !e.status || e.status >= 500 || e.status === 408 || e.status === 429) {
         // Sunucu ilk isteği almış olabilir. Aynı numara ve gövdeyle tekrar dene.
-        setRetry(job);
-        setError(t('Baskı sonucu alınamadı. Aynı istekle yeniden deneyin.', 'Print result unknown. Retry the same request.'));
+        const message = e instanceof ApiError && e.status === 429 ? errorText(e)
+          : t('Baskı sonucu alınamadı. Aynı istekle yeniden deneyin.', 'Print result unknown. Retry the same request.');
+        remember({ job, message });
       } else {
-        setRetry(undefined);
+        remember(undefined);
         setError(errorText(e));
         denied(e);
       }
@@ -130,11 +135,16 @@ export function ReportPrint({ api, query, dirty, denied, active, products, couri
       <DialogContent dividers>
         <Stack spacing={1.5}>
           {error && <Alert severity="error">{error}</Alert>}
-          {dirty && <Alert severity="info" role="status">{t('Fiş, ekrandaki son sonuca göre basılır.', 'The receipt uses the last displayed results.')}</Alert>}
+          {pending && !busy && <Alert severity="warning">{pending.message}</Alert>}
+          {retry && <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+            {[retry.scope === 'shift' ? t('Vardiyam', 'My shift') : t('Şube', 'Branch'),
+              retry.from?.replace('T', ' '), retry.to?.replace('T', ' '), ...retry.categories].filter(Boolean).join(' · ')}
+          </Typography>}
+          {dirty && !retry && <Alert severity="info" role="status">{t('Fiş, ekrandaki son sonuca göre basılır.', 'The receipt uses the last displayed results.')}</Alert>}
           <Typography variant="body2">{t('Tutarlar yazdırma anında yeniden hesaplanır.', 'Amounts are recalculated at print time.')}</Typography>
           <Box component="fieldset" disabled={busy || !!retry} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
             <Stack>
-              {choices.map(([key, name]) => (key !== 'COURIERS' || couriers) &&
+              {choices.map(([key, name]) => (key !== 'COURIERS' || couriers || retry?.sections.includes(key)) &&
                 <FormControlLabel key={key} label={name} control={<Checkbox checked={shownSections.includes(key)}
                   onChange={e => setSections(e.target.checked ? [...sections, key] : sections.filter(k => k !== key))}/>}/>)}
             </Stack>
@@ -152,7 +162,7 @@ export function ReportPrint({ api, query, dirty, denied, active, products, couri
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button disabled={busy} onClick={() => { setRetry(undefined); close(); }}>{t('Vazgeç', 'Cancel')}</Button>
+        <Button disabled={busy} onClick={() => { remember(undefined); close(); }}>{t('Vazgeç', 'Cancel')}</Button>
         <Button variant="contained" disabled={busy || !shownSections.length || invalid} onClick={send}>
           {retry ? t('Yeniden dene', 'Retry') : t('Yazdır', 'Print')}
         </Button>
