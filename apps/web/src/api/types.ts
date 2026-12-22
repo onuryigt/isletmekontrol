@@ -2079,6 +2079,7 @@ export type AttentionKind =
   | 'STOCK_CRITICAL'
   | 'INVOICE_OVERDUE'
   | 'INVOICE_AWAITING'
+  | 'POS_TILL_OPEN'
   | 'POS_LONG_OPEN'
   | 'POS_NO_SALE'
   | 'POS_TREAT_RATE'
@@ -2202,7 +2203,7 @@ export interface BranchSalesTarget {
 }
 
 export interface NotificationCategoryPref {
-  code: 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'WEEKLY_SUMMARY' | 'ACCOUNT';
+  code: 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'WEEKLY_SUMMARY' | 'ASSISTANT_BRIEF' | 'ACCOUNT';
   label: string;
   description: string;
   /** Hesapla ilgili bildirimler kapatılamaz. */
@@ -2228,6 +2229,10 @@ export interface QuietHours {
 
 export interface NotificationPreferences {
   categories: NotificationCategoryPref[];
+  /** Asistan planı, erişilebilen şubeler ve bir sonraki kontrol. Eski sunucularda yok. */
+  assistantBrief?: { enabled: boolean; branchId: string | null; sendHour: number; risksOnly: boolean };
+  assistantBriefBranches?: { id: string; businessName: string; name: string; timezone: string; cutoffHour: number }[];
+  assistantBriefNextAt?: string | null;
   /** Bildirim alabilen kayıtlı telefon sayısı. */
   devices: number;
   /** Sunucuda telefon bildirimi gönderimi açık mı. */

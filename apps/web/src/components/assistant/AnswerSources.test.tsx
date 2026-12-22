@@ -44,4 +44,12 @@ describe('asistan kayıt kaynakları', () => {
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.getByTitle('Kişi: Ayşe Yılmaz')).toHaveTextContent('K1');
   });
+
+  it.each(['https://example.org', '//example.org', '/panel/../giris', '/panel/\\example.org'])(
+    'panel dışı kaynakta yalnız etiket gösterir (%s)', (path) => {
+      show('Satışlar [K1]', [{ ref: 'K1', label: 'Satışlar', path }]);
+      expect(screen.queryByRole('link')).toBeNull();
+      expect(screen.getByTitle('Satışlar')).toHaveTextContent('K1');
+    },
+  );
 });

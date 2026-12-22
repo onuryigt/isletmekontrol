@@ -5,7 +5,7 @@ import { CurrentAccess, Public, RequirePermission } from '../../common/decorator
 import { FinanceDocumentUploadInterceptor } from '../../finance/finance-document-upload.interceptor';
 import { PosAuthService } from '../pos-auth.service';
 import type { PosHeaders } from '../remote-approval.controller';
-import { DayEnd, DrawerRules, ExpenseInput, Movement, Opening, ReportFilter, Resolution } from './drawer.dto';
+import { DayEnd, DrawerRules, ExpenseInput, FinishDay, Movement, Opening, ReportFilter, ReportPrint, Resolution, SpotCount } from './drawer.dto';
 import { DrawerService } from './drawer.service';
 import { conflict } from './rules';
 import { tmsg } from '../../i18n/msg';
@@ -20,6 +20,7 @@ export class DrawerErrors implements NestInterceptor {
       if (error instanceof Error && error.name.startsWith('PrismaClient')) {
         if (error.message.includes('POS8_DRAWER_REQUIRED')) conflict('DRAWER_REQUIRED', tmsg('Nakit işlem için kasayı başlatın.'));
         if (error.message.includes('POS8_DAY_CLOSED')) conflict('DAY_CLOSED', tmsg('Bu iş günü kapandı.'));
+        if (error.message.includes('POS8_TILL_CLOSED')) conflict('TILL_CLOSED', tmsg('Bu ödemenin kasası sayılıp kapandı. Ödemeyi silmek yerine iade yapın.'));
       }
       throw error;
     }));
@@ -44,6 +45,9 @@ export class DrawerController {
   @Post('drawers/:id/movements') @HttpCode(200)
   async move(@Headers() h: PosHeaders, @Id() id: string, @Body() b: Movement) { return this.service.move(await this.staff(h), id, b); }
 
+  @Post('drawers/:id/spot-counts') @HttpCode(200)
+  async spotCount(@Headers() h: PosHeaders, @Id() id: string, @Body() b: SpotCount) { return this.service.spotCount(await this.staff(h), id, b); }
+
   @Post('drawers/:id/expenses') @HttpCode(200)
   async expense(@Headers() h: PosHeaders, @Id() id: string, @Body() b: ExpenseInput) { return this.service.expense(await this.staff(h), id, b); }
 
@@ -56,11 +60,17 @@ export class DrawerController {
   @Get('reports/x')
   async x(@Headers() h: PosHeaders, @Query() q: ReportFilter) { return this.service.x(await this.staff(h), q); }
 
+  @Post('reports/x/print') @HttpCode(200)
+  async printX(@Headers() h: PosHeaders, @Body() b: ReportPrint) { return this.service.printX(await this.staff(h), b); }
+
   @Post('drawers/:id/close') @HttpCode(200)
   async close(@Headers() h: PosHeaders, @Id() id: string, @Body() b: DayEnd) { return this.service.close(await this.staff(h), b, id); }
 
   @Post('day-end') @HttpCode(200)
   async end(@Headers() h: PosHeaders, @Body() b: DayEnd) { return this.service.close(await this.staff(h), b); }
+
+  @Post('day-end/finish') @HttpCode(200)
+  async finish(@Headers() h: PosHeaders, @Body() b: FinishDay) { return this.service.finish(await this.staff(h), b); }
 }
 
 @Controller('pos-admin/drawers')

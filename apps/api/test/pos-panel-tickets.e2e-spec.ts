@@ -90,6 +90,25 @@ describe('POS-5 panelden adisyon düzeltme', () => {
     await api(A).get(`/pos-admin/tickets/by-sale/${randomUUID()}`).expect(404);
   });
 
+  it('by-sale asıl satışın kayıtlı para birimini döner; iade fişinden gelindiğinde de satışınkini', async () => {
+    const t = await ticketWith(W(), [[cayId, 1]]);
+    expect((await panelGet(t.id)).currency).toBe('TRY');
+    await post(`/pos-admin/tickets/${t.id}/payments`, { paymentMethodId: cash.id }).expect(200);
+    const saleId = await saleIdOf(t.id);
+    // İşletmenin para birimi sonradan değişse de satışınki kalır.
+    await db.query("UPDATE sales SET currency = 'EUR' WHERE id = $1", [saleId]);
+    expect((await panelGet(t.id)).currency).toBe('EUR');
+    const refund = randomUUID();
+    await db.query(
+      `INSERT INTO sales(id, account_id, business_id, branch_id, source_id, external_id, sold_at, business_date, type, status, total, currency, updated_at)
+       SELECT $1::uuid, account_id, business_id, branch_id, source_id, $1::uuid::text, sold_at, business_date, 'RETURN', 'COMPLETED', total, 'USD', now() FROM sales WHERE id = $2`, [refund, saleId]);
+    await db.query(
+      `INSERT INTO pos_refunds(id, account_id, business_id, branch_id, ticket_id, seq, kind, amount, reason, by_name, sale_id, lines, payments)
+       SELECT $1, account_id, business_id, branch_id, id, 1, 'FULL', total, 'Deneme', 'Kasa', $2, '[]', '[]' FROM pos_tickets WHERE id = $3`, [randomUUID(), refund, t.id]);
+    const back = (await api(A).get(`/pos-admin/tickets/by-sale/${refund}`).expect(200)).body;
+    expect(back).toMatchObject({ currency: 'EUR', ticket: { id: t.id } });
+  });
+
   it('panelden ödeme ekle → kalan sınırı, TICKET_UNBALANCED, kalanın tamamı → kapat; kaynak PANEL ve olay günlüğü sırası', async () => {
     await putSettings({ autoCloseOnPaid: false });
     try {

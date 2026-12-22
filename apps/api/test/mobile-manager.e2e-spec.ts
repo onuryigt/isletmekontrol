@@ -61,7 +61,15 @@ describe('telefonda yönetici ekranları', () => {
     it('hesap sahibi bütün aktif şubelerde görev açabilir', async () => {
       const res = await api(A).get('/me/branches?permission=TASK_MANAGE').expect(200);
       expect(ids(res.body)).toEqual([A.branchId, kadikoyId].sort());
-      expect(res.body[0]).toEqual({ id: expect.any(String), name: expect.any(String), businessId: A.businessId, businessName: 'Mobil Kafe' });
+      expect(res.body[0]).toEqual({ id: expect.any(String), name: expect.any(String), businessId: A.businessId, businessName: 'Mobil Kafe', timezone: 'Europe/Istanbul' });
+    });
+
+    it('şubenin kendi saat dilimi işletmeninkinin önüne geçer', async () => {
+      await api(A).patch('/branches/' + kadikoyId).send({ timezone: 'Europe/Berlin' }).expect(200);
+      const zones = async () => Object.fromEntries((await api(A).get('/me/branches?permission=TASK_MANAGE').expect(200)).body.map((b: any) => [b.id, b.timezone]));
+      expect(await zones()).toEqual({ [A.branchId]: 'Europe/Istanbul', [kadikoyId]: 'Europe/Berlin' });
+      await api(A).patch('/branches/' + kadikoyId).send({ timezone: null }).expect(200);
+      expect((await zones())[kadikoyId]).toBe('Europe/Istanbul');
     });
 
     it('şube müdürü ve vardiya sorumlusu yalnızca kendi şubelerini alır', async () => {

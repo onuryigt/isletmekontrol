@@ -1,0 +1,28 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`lira fişi para birimi kuralından öncekiyle aynıdır 1`] = `
+"                   Kafe
+            Z · Kasa kapanışı
+                   Moda
+   21.12.2026 08:00 - 21.12.2026 08:00
+Kategorilere göre ürünler
+Kategori              %   Adet       Tutar
+Kahve              %100      3    1.200,00
+Toplam                            1.200,00
+Ödeme türleri
+Nakit                     %100    1.200,00
+Toplam                            1.200,00
+Tutarlar
+Toplam ciro                    1.200,00 TL
+Açık masa tutarı                  45,00 TL
+Ürün adedi                              12
+İndirim                           -3,00 TL
+Net fiş toplamı                1.234,56 TL
+Açık adisyon                             1
+Tartılı ürün (kg)                     1.25
+Ödenmez                            7,00 TL
+ÖKC                             Z bekliyor
+Nakit                             45,00 TL
+Çıktı                     21.12.2026 08:00
+"
+`;

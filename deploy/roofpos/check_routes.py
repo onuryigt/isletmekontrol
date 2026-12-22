@@ -18,9 +18,17 @@ import time
 ROOT = Path(__file__).resolve().parent
 
 
+def edge_config(port):
+    """Both edge files as one config. Only the listeners change, never a handler."""
+    text = (ROOT / 'Caddyfile').read_text() + (ROOT / 'Caddyfile.site').read_text()
+    return re.sub(r'^((?:[a-z]+\.)?roofpos\.com(?:, )?)+(?= \{)',
+                  lambda m: ', '.join(f'http://{name}:{port}' for name in m[0].split(', ')), text, flags=re.M)
+
+
 class Probe(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
+        self.send_header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
         self.end_headers()
         self.wfile.write((self.headers['Host'] + self.path).encode())
 
@@ -34,23 +42,25 @@ def test_routes():
         with closing(socket.socket()) as sock:
             sock.bind(('127.0.0.1', 0))
             port = sock.getsockname()[1]
-        config = (ROOT / 'Caddyfile').read_text()
-        # Only change the listeners, never rewrite a handler.
-        config = re.sub(r'([a-z]+\.roofpos\.com)(?=,| \{)', rf'http://\1:{port}', config)
+        config = edge_config(port)
         path = Path(tmp) / 'Caddyfile'
         path.write_text('{\n admin off\n persist_config off\n default_bind 127.0.0.1\n}\n' + config)
         env = dict(os.environ, ROOF_UPSTREAM='127.0.0.1:' + str(server.server_port),
                    ROOF_STATUS_DIR=str(ROOT / 'status'), XDG_DATA_HOME=tmp, XDG_CONFIG_HOME=tmp)
         child = subprocess.Popen([os.environ.get('CADDY', 'caddy'), 'run', '--config', str(path)], env=env, cwd=tmp)
 
-        def get(site, uri='/'):
+        def answer(host, uri='/'):
             connection = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
             try:
-                connection.request('GET', uri, headers={'Host': site + '.roofpos.com', 'X-Forwarded-Host': 'wrong.example.org'})
+                connection.request('GET', uri, headers={'Host': host, 'X-Forwarded-Host': 'wrong.example.org'})
                 response = connection.getresponse()
-                return response.status, response.getheader('Location'), response.read().decode()
+                return response, response.read().decode()
             finally:
                 connection.close()
+
+        def get(site, uri='/'):
+            response, body = answer(site + '.roofpos.com', uri)
+            return response.status, response.getheader('Location'), body
 
         try:
             for _ in range(80):
@@ -77,6 +87,22 @@ def test_routes():
             assert get('status', '/ready') == (200, None, 'status.roofpos.com/api/health/ready')
             assert 'Servis durumu' in get('status')[2]
             print('11 Roof POS hosts OK')
+            for uri in ('/', '/fiyatlar', '/api/health/ready'):
+                response, body = answer('roofpos.com', uri)
+                assert (response.status, body) == (200, 'roofpos.com' + uri), uri
+                assert response.headers.get_all('Strict-Transport-Security') == ['max-age=31536000'], uri
+            moved = {'/kayit?sube=3&donem=yillik': 'app', '/panel/market': 'app', '/m/vardiya': 'app', '/satis/paket': 'pos'}
+            for path in ('/giris', '/kayit', '/sifremi-unuttum', '/sifre-yenile', '/eposta-dogrula', '/eposta-degistir',
+                         '/davet', '/hesaplar', '/panel', '/m'):
+                moved |= {path: 'app', path + '/': 'app'}
+            for uri, host in (moved | {'/satis': 'pos', '/satis/': 'pos'}).items():
+                response, _ = answer('roofpos.com', uri)
+                assert (response.status, response.getheader('Location')) == (302, f'https://{host}.roofpos.com{uri}'), uri
+            # Similar names are ordinary pages of the site.
+            for uri in ('/kayitlar', '/menu', '/mutfak', '/musteri', '/satislar', '/fiyatlar/'):
+                assert answer('roofpos.com', uri)[0].status == 200, uri
+            assert get('www', '/fiyatlar?kaynak=ilan')[:2] == (301, 'https://roofpos.com/fiyatlar?kaynak=ilan')
+            print('Main site and www OK')
         finally:
             child.terminate()
             child.wait(timeout=5)
@@ -109,6 +135,7 @@ def chain(extra, trusted, probe):
         web = Path(tmp) / 'srv'
         web.mkdir()
         (web / 'index.html').write_text('APP')
+        (web / 'roof-pos.webmanifest').write_text('{}')
         config = (ROOT.parent / 'Caddyfile').read_text()
         # Only local plumbing changes: ports, upstream, files and certificates.
         for old, new in {'api:3000': f'127.0.0.1:{api.server_port}', 'root * /srv': f'root * {web}',
@@ -116,19 +143,20 @@ def chain(extra, trusted, probe):
                          'email {$ACME_EMAIL}': 'admin off\n\tpersist_config off\n\tauto_https off'}.items():
             assert old in config, old
             config = config.replace(old, new)
-        front = re.sub(r'([a-z]+\.roofpos\.com)(?=,| \{)', rf'http://\1:{edge}', (ROOT / 'Caddyfile').read_text())
-        front = '{\n admin off\n persist_config off\n}\n' + front
+        front = '{\n admin off\n persist_config off\n}\n' + edge_config(edge)
         env = dict(os.environ, SITE_ADDRESS=f'http://kasa.example.com:{inner}', STAFF_SITE_ADDRESS='',
-                   EXTRA_SITE_ADDRESSES=' '.join(f'http://{name}.roofpos.com:{inner}' for name in extra),
+                   EXTRA_SITE_ADDRESSES=' '.join(f'http://{name}:{inner}' for name in extra),
                    APP_RELEASE='a1b2c3d4e5f6', TRUSTED_PROXY_ADDRESSES=trusted, ROOF_UPSTREAM=f'127.0.0.1:{inner}',
                    ROOF_STATUS_DIR=str(ROOT / 'status'), XDG_DATA_HOME=tmp, XDG_CONFIG_HOME=tmp)
-        children = []
+        children, last = [], {}
 
         def get(port, host, uri):
+            last.clear()
             connection = http.client.HTTPConnection('127.0.0.1', port, timeout=3, source_address=('127.0.0.9', 0))
             try:
                 connection.request('GET', uri, headers={'Host': host, 'X-Forwarded-For': '198.51.100.66'})
                 response = connection.getresponse()
+                last.update(response.getheaders())
                 return response.status, response.read().decode()
             finally:
                 connection.close()
@@ -149,7 +177,7 @@ def chain(extra, trusted, probe):
                         break
                     except ConnectionRefusedError:
                         time.sleep(.05)
-            probe(lambda site, uri: get(edge, site + '.roofpos.com', uri), lambda uri: get(inner, 'kasa.example.com', uri))
+            probe(lambda site, uri: get(edge, site, uri), lambda uri: get(inner, 'kasa.example.com', uri), last)
         finally:
             for child in children:
                 child.terminate()
@@ -158,28 +186,38 @@ def chain(extra, trusted, probe):
 
 
 def test_chain():
-    names = ('hq', 'team', 'app', 'pos', 'menu', 'api', 'status')
+    names = tuple(name + '.roofpos.com' for name in ('hq', 'team', 'app', 'pos', 'menu', 'api', 'status'))
 
-    def ready(get, direct):
-        for site in names[:5]:
+    def ready(get, direct, last):
+        for site in (*names[:5], 'roofpos.com'):
             status, body = get(site, '/api/health/ready')
             assert status == 200, site
             # The API sees the original host and the visitor, not the edge proxy or a forged header.
-            assert json.loads(body) == {'host': site + '.roofpos.com', 'path': '/health/ready', 'ip': '127.0.0.9'}, body
-            assert get(site, '/giris') == (200, 'APP'), site
+            assert json.loads(body) == {'host': site, 'path': '/health/ready', 'ip': '127.0.0.9'}, body
+            assert get(site, '/giris' if site != 'roofpos.com' else '/fiyatlar') == (200, 'APP'), site
             assert 'window.__APP_RELEASE__="a1b2c3d4e5f6";' in get(site, '/runtime-config.js')[1], site
-        assert json.loads(get('api', '/v1/me')[1])['path'] == '/v1/me'
-        assert json.loads(get('status', '/ready')[1])['path'] == '/health/ready'
+        assert json.loads(get('api.roofpos.com', '/v1/me')[1])['path'] == '/v1/me'
+        assert json.loads(get('status.roofpos.com', '/ready')[1])['path'] == '/health/ready'
         assert json.loads(direct('/api/health')[1])['ip'] == '127.0.0.9'
+        # Search engines get the address they asked for; the old address keeps its own.
+        for ask, host in ((lambda uri: get('roofpos.com', uri), 'roofpos.com'), (direct, 'kasa.example.com')):
+            assert f'Sitemap: https://{host}/sitemap.xml' in ask('/robots.txt')[1], host
+            found = re.findall(r'<loc>https://([^/]+)/', ask('/sitemap.xml')[1])
+            assert found == [host] * 4, found
+        # Home-screen shortcuts need their own type; a missing one must not pretend to be a shortcut.
+        assert get('pos.roofpos.com', '/roof-pos.webmanifest') == (200, '{}')
+        assert (last['Content-Type'], last['Cache-Control']) == ('application/manifest+json', 'no-cache'), last
+        assert get('pos.roofpos.com', '/roof-yok.webmanifest') == (200, 'APP')
+        assert last['Content-Type'].startswith('text/html'), last
 
-    def missing(get, _):
+    def missing(get, *_):
         # Why a 200 alone proves nothing: an unlisted name gets an empty page.
-        assert get('hq', '/api/health/ready') == (200, '')
+        assert get('hq.roofpos.com', '/api/health/ready') == (200, '')
 
-    def untrusted(get, _):
-        assert json.loads(get('hq', '/api/health/ready')[1])['ip'] == '127.0.0.1'
+    def untrusted(get, *_):
+        assert json.loads(get('hq.roofpos.com', '/api/health/ready')[1])['ip'] == '127.0.0.1'
 
-    chain(names, '127.0.0.1/32', ready)
+    chain((*names, 'roofpos.com'), '127.0.0.1/32', ready)
     chain((), '127.0.0.1/32', missing)
     chain(names, '', untrusted)
     print('Edge and app proxy chain OK')

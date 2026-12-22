@@ -1,15 +1,16 @@
 /**
- * Yapay zekâ (56. aşama): asistan, ayarlar, kredi ve dış asistan bağlantıları
+ * Asistan, bildirimler, ayarlar, kredi ve dış bağlantılar
  * tek sayfada, sekmeler adreste (`?sekme=`).
  */
 import { Alert, Box, Button, Tab, Tabs } from '@mui/material';
+import { lazy, Suspense } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { AssistantPanel } from '../../../components/assistant/AssistantPanel';
-import { PageHeader } from '../../../components/common';
+import { Loading, PageHeader } from '../../../components/common';
 import { SectionCard } from '../../../components/ui';
 import { can } from '../../../lib/permissions';
-import { useAccess } from '../../../lib/session';
+import { useAccess, useSession } from '../../../lib/session';
 import { AiConnectionsTab } from './AiConnectionsTab';
 import { AiCreditsTab } from './AiCreditsTab';
 import { AiPackage } from './AiPackage';
@@ -17,13 +18,18 @@ import { AiSettingsTab } from './AiSettingsTab';
 import { OAUTH_PENDING_KEY } from './OAuthConsentPage';
 import { t as translate } from '../../../i18n';
 
-type TabKey = 'asistan' | 'ayarlar' | 'kredi' | 'baglantilar';
+const AiNotificationsTab = lazy(() => import('./AiNotificationsTab').then((m) => ({ default: m.AiNotificationsTab })));
+
+type TabKey = 'asistan' | 'bildirimler' | 'ayarlar' | 'kredi' | 'baglantilar';
 
 export function AiPage() {
   const { data: access } = useAccess();
+  const { view } = useSession();
   const manage = can(access, 'AI_MANAGE');
+  const briefs = !view && can(access, 'AI_USE') && can(access, 'SALES_VIEW');
   const tabs: { key: TabKey; label: string }[] = [
     { key: 'asistan', label: translate('Asistan') },
+    ...(briefs ? ([{ key: 'bildirimler', label: translate('Özetler ve bildirimler') }] as const) : []),
     ...(manage ? ([{ key: 'ayarlar', label: translate('Ayarlar') }, { key: 'kredi', label: translate('Kredi') }] as const) : []),
     { key: 'baglantilar', label: translate('Dış asistan bağlantısı') },
   ];
@@ -64,6 +70,11 @@ export function AiPage() {
             <AssistantPanel />
           </Box>
         </SectionCard>
+      )}
+      {tab === 'bildirimler' && (
+        <Suspense fallback={<Loading />}>
+          <AiNotificationsTab />
+        </Suspense>
       )}
       {tab === 'ayarlar' && <AiSettingsTab />}
       {tab === 'kredi' && <AiCreditsTab />}

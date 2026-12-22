@@ -1,4 +1,6 @@
 /** Şube haftalık çalışma saatleri: varsayılanlar ve ciro hedefi saatine çeviri. */
+import { MINUTES_PER_DAY, OpenSpanOn } from '../common/clock';
+import { weekdayIndex } from './holiday-hours';
 
 export interface WorkingDay {
   weekday: number;
@@ -19,6 +21,16 @@ export function defaultWeek(target?: { openHour: number; closeHour: number } | n
 /** Kapanış açılıştan küçük ya da eşitse şube gece yarısını geçer. */
 export function crossesMidnightDay(d: WorkingDay): boolean {
   return !d.closed && d.closeMinute <= d.openMinute;
+}
+
+/** Haftalık saatlerin güne göre açılış-kapanış dakikaları; kapalı gün null. */
+export function weekSpans(days: readonly WorkingDay[]): OpenSpanOn {
+  const byWeekday = new Map(days.map((d) => [d.weekday, d]));
+  return (day) => {
+    const d = byWeekday.get(weekdayIndex(day));
+    if (!d || d.closed) return null;
+    return { open: d.openMinute, close: d.closeMinute + (crossesMidnightDay(d) ? MINUTES_PER_DAY : 0) };
+  };
 }
 
 /**

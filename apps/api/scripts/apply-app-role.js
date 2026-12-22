@@ -68,6 +68,7 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION pos_marketplace_due() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION pos_fiscal_due_accounts() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION notification_outbox_due_account_ids(timestamp) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION assistant_brief_due_account_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION billing_job_account_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION shift_request_open_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION task_recurrence_account_ids() TO ${r}`,
@@ -149,6 +150,10 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION pos_tax_change_due_accounts(date) TO ${r}`,
       // Menü: tükendi işaretinin kendiliğinden açılması; zamanlayıcı yalnız açılma zamanı gelmiş hesapları görür.
       `GRANT EXECUTE ON FUNCTION pos_stock_out_reopen_account_ids() TO ${r}`,
+      // Açık kalan kasa uyarısı: yalnız hesap kimlikleri.
+      `GRANT EXECUTE ON FUNCTION pos_open_till_account_ids() TO ${r}`,
+      // Eski sürümün kapattığı iş günlerinin satırını tamamlar (docs/pos-8.md "Kasa ve gün").
+      `GRANT EXECUTE ON FUNCTION pos_drawer_days_backfill() TO ${r}`,
       // k4-sadakat: doğum günü kutlaması zamanlayıcısı yalnız kutlaması açık programı olan hesapları görür.
       `GRANT EXECUTE ON FUNCTION loyalty_birthday_due_accounts() TO ${r}`,
     ];

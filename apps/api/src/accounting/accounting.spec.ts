@@ -1,3 +1,4 @@
+import { ticketEntry } from './ticket-journal';
 import {
   AccountRef,
   balanceEntry,
@@ -142,5 +143,18 @@ describe('muhasebe kapanışı: saf hesaplar', () => {
       { code: '100', name: '100', debit: 0, credit: 150, balance: -150 },
       { code: '770', name: '770', debit: 150, credit: 0, balance: 150 },
     ]);
+  });
+
+  it('yalnız ciro dışı kalemin iade fişi kendi KDV oranıyla ters kaydedilir; karışık iadede satıştaki dağıtım geçerlidir', () => {
+    const item = (total: number, taxRateBp: number, nonRevenue: boolean) => ({ total, taxRateBp, treat: false, nonRevenue });
+    const entry = (items: ReturnType<typeof item>[]) =>
+      ticketEntry(
+        { id: '1', receiptNo: '1-İ1', externalId: 'x', day: '2027-01-01', type: 'RETURN', branchName: 'Merkez', tableName: null, items, payments: [{ method: 'CASH', amount: items.reduce((a, i) => a + i.total, 0) }] },
+        new Map(),
+        (rate) => A(`391.${rate}`),
+      )!;
+    const vat = (e: ReturnType<typeof entry>) => e.lines.filter((l) => l.account.code.startsWith('391')).map((l) => [l.account.code, l.debit]);
+    expect(vat(entry([item(11_000, 1000, true)]))).toEqual([['391.10', 1_000]]);
+    expect(vat(entry([item(11_000, 1000, false), item(11_000, 2000, true)]))).toEqual([['391.10', 2_000]]);
   });
 });

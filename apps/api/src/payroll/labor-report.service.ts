@@ -187,16 +187,12 @@ export class LaborReportService {
       const salesBranches = branches.filter((b) => access.coversBranch('SALES_VIEW', b));
       const net = new Map<string, number>(); // `${branchId}|${day}`
       if (salesBranches.length && ids.length) {
-        const tzValues = salesBranches.map((b) => Prisma.sql`(${b.id}::uuid, ${b.timezone}::text)`);
         const rows = await tx.$queryRaw<{ branch_id: string; day: string; net: number }[]>(Prisma.sql`
-          WITH z(branch_id, tz) AS (VALUES ${Prisma.join(tzValues)})
-          SELECT s.branch_id::text AS branch_id,
-            to_char(((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE z.tz)::date, 'YYYY-MM-DD') AS day,
-            COALESCE(SUM(CASE WHEN s.type = 'SALE' THEN s.total ELSE -s.total END), 0)::float8 AS net
-          FROM sales s JOIN z ON z.branch_id = s.branch_id
-          WHERE s.status = 'COMPLETED'
-            AND s.sold_at >= (${new Date(lo).toISOString()}::timestamptz AT TIME ZONE 'UTC')
-            AND s.sold_at < (${new Date(hi).toISOString()}::timestamptz AT TIME ZONE 'UTC')
+          SELECT s.branch_id::text AS branch_id, to_char(s.business_date, 'YYYY-MM-DD') AS day,
+            COALESCE(SUM((CASE WHEN s.type = 'SALE' THEN 1 ELSE -1 END) * (s.total - s.non_revenue_total)), 0)::float8 AS net
+          FROM sales s
+          WHERE s.status = 'COMPLETED' AND s.branch_id = ANY(${salesBranches.map((b) => b.id)}::uuid[])
+            AND s.business_date BETWEEN ${period.fromDay}::date AND ${period.toDay}::date
           GROUP BY 1, 2`);
         for (const r of rows) net.set(`${r.branch_id}|${r.day}`, Number(r.net));
       }

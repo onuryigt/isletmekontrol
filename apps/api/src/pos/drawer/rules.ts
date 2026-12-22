@@ -3,8 +3,8 @@ import { denominationTotal, normalizeDenominations } from '../../finance/finance
 import type { DayEnd } from './drawer.dto';
 import { tmsg } from '../../i18n/msg';
 
-export function conflict(code: string, message: string): never {
-  throw new ConflictException({ statusCode: 409, code, message });
+export function conflict(code: string, message: string, extra: object = {}): never {
+  throw new ConflictException({ statusCode: 409, code, message, ...extra });
 }
 
 export function reason(value?: string) {
@@ -47,10 +47,15 @@ export function expected(opening: number, movements: { kind: string; amount: num
   };
 }
 
-export function declaration(input: DayEnd, system: ReturnType<typeof expected>) {
+/** Sayılan nakit: ya toplam ya da küpür adetleri verilir. Gün sonu ve ara sayım aynı kuralı kullanır. */
+export function countedCash(input: Pick<DayEnd, 'cash' | 'denominations'>) {
   const denominations = normalizeDenominations(input.denominations);
   if (!denominations || (input.cash == null) === (input.denominations == null)) throw new BadRequestException('Nakit toplamını veya küpür adetlerini girin.');
-  const cash = money(input.cash ?? denominationTotal(denominations));
+  return { cash: money(input.cash ?? denominationTotal(denominations)), denominations };
+}
+
+export function declaration(input: DayEnd, system: ReturnType<typeof expected>) {
+  const { cash, denominations } = countedCash(input);
   if (input.carryOver > cash) throw new BadRequestException('Bırakılan tutar sayımı aşamaz.');
   const banks = input.banks.map(b => ({ name: b.name.trim(), amount: b.amount }));
   if (banks.some(b => !b.name) || new Set(banks.map(b => b.name.toLocaleLowerCase('tr'))).size !== banks.length)

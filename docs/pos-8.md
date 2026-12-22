@@ -176,3 +176,108 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 
 - [`docs/pos-8.md`](../docs/pos-8.md) (yeni)
 - [`docs/pos-devir.md`](../docs/pos-devir.md)
+
+## Ürün satış listesi ve kurye özeti
+
+`GET /pos/reports/x` yanıtında `applied`, `products` ve `couriers`; `GET /pos-admin/drawers/:id` yanıtında `stats.products` ve `stats.couriers` bulunur.
+
+- Liste, cironun hesaplandığı fişlerden çıkar. `reconcile.difference` sıfır değilse gösterilir, gizlenmez.
+- `POST /pos/reports/x/print` `clientRequestId` ile çalışır; aynı kimlik ikinci fiş bastırmaz.
+- Bir fiş en çok 600 satırdır (`POS_REPORT_TOO_LONG`).
+- Listeler gün sonu kapanışında (Z) hesaplanmaz.
+- `sessionId` yalnız içeride kullanılır; çok kasa işinin 5. diliminden önce uçlarda açılmaz.
+
+### Para birimi
+
+- `products` ve `couriers` kendi `currency` ve `currencies` alanını taşır. Birim satışın saklanan kodudur; satış yoksa işletmenin bugünkü ayarıdır. İkisi farklı olabilir. Kurye nakdinin birimi, o nakdi oluşturan teslimatların satışından okunur.
+- Tek birimde tutarlar olduğu gibidir, `currencyTotals` boş dizidir.
+- Birden çok birimde `currency` null olur ve o listedeki bütün tutarlar null gelir: kategori, ürün, seçenek, `reconcile`, kurye satırı ve `couriers.totals`. Yalnız tek birimde satılan ürünün tutarı da null'dır, çünkü satırda birim yazmaz. Adet, kg, ikram, iade adedi, teslimat sayısı ve süre kalır. Ürün ve kategoriler ada göre sıralanır.
+- Birim başına toplam `products.currencyTotals`, `couriers.totals.currencyTotals` ve raporun `currencyTotals` (birim başına ciro) alanındadır.
+- Fişte işletme ya da satış lira dışındaysa bölüm başlığı birimi yazar, örneğin "Ürün satışları (EUR)". Karışık birimde X ve Z fişi adetleri, birim başına toplamı ve "Birden çok para birimi var, tutarlar toplanmaz." notunu basar. Toplanmış ciro, indirim, ikram, fiş toplamı ve ödeme tutarı basılmaz. Lira işletmenin fişi değişmez.
+- Ödeme ve iptal, satışı bu aralıkta olmayan adisyona da ait olabilir (açık adisyona alınan parça ödeme gibi). Birimleri raporun `paymentCurrencies` ve `voidCurrencies` dizisindedir: adisyonun satışından, satış yoksa bugünkü ayardan okunur; kayıt yoksa dizi boştur. Fişte ödeme türleri, "Ödeme tutarı" ve "Ödenmez" ile "İptal ve iade tutarı" kendi birimiyle yazılır; o dizide birden çok birim varsa tutarı basılmaz, not yazılır. Ekran da `methods` toplamını yalnız `paymentCurrencies` tek birimse göstermelidir.
+- Karışık X raporunun kasa hareketindeki tutarı 0 yazılır. Raporun kök toplamları (`revenue`, `receiptTotal`, `cards`, `categories`, `methods`, `staff` ve benzerleri) karışık birimde sayı olarak kalır; ekran bunların yerine `currencyTotals` göstermelidir.
+- Z'nin sayım satırları (açılış, nakit, kart, fark) ve gün sonu kaydı sayı olarak kalır; fişte işletmenin bugünkü birimiyle yazılır.
+
+## Ara sayım ve açık kalan kasa
+
+Çok kasa sözleşmesinin 1. ve 2. dilimi. Şubede hâlâ tek kasa vardır; gün sonu, kapanış ve para hesabı değişmez. Göç: `20270301186000_pos_acik_kasa_uyarisi`.
+
+### Ara sayım
+
+`POST /pos/drawers/:id/spot-counts`, gövde `{"clientRequestId":"uuid","sessionId":"uuid","cash":152000,"note":"Öğlen sayımı"}`. `cash` yerine `denominations` gönderilebilir, ikisi birden gönderilemez.
+
+- Kasayı açık kasanın kasiyeri ya da onay yetkisi olan kişi sayar. Başkası `403 SPOT_COUNT_NOT_ALLOWED`, açık kasa yoksa `409 DRAWER_REQUIRED` alır.
+- `sessionId`, ekranda görünen `session.id` değeridir ve zorunludur. Kasa bu arada kapanıp yeniden açıldıysa sayım yazılmaz: `409 SPOT_COUNT_SESSION_CHANGED`. Daha önce kaydedilmiş isteğin tekrarı yine ilk kaydı döndürür.
+- `GET /pos/day-end` içindeki `canSpotCount`, açık kasayı bu kişinin sayıp sayamayacağını söyler. Kasa açık değilse `false` olur.
+- Beklenen tutar gün sonuyla aynı hesaptan çıkar. Vardiyası süren kuryenin teslimat nakdi beklenenden düşülür ve `courierOutside` alanında verilir.
+- Kayıt `pos_cash_movements` tablosunda `COUNT` türüyle durur. Beklenen parayı ve gün sonunu değiştirmez. Aynı `clientRequestId` ilk kaydı döndürür.
+- `expected`, `diff` ve `courierOutside` yalnız rapor yetkisi (`POS_REPORTS_VIEW`) olana verilir. Yetkisi olmayan `{"id","createdAt","cash","recorded":true}` alır; kasa durumundaki `spotCounts` satırlarında da bu alanlar yoktur, `timeline` boş kalır.
+- Panelde her vardiyanın `spotCounts` dizisi vardır. Geçmişte `COUNT` satırı sayılan parayı `amount`, farkı `diff` alanında taşır.
+
+### Açık kalan kasa
+
+- `overdue`: kasa önceki bir iş gününden açık. `GET /pos/drawers/status`, `GET /pos/day-end` (`session.overdue`, `session.openedMinutes`) ve panel vardiyalarında bulunur. Mobil yönetici bildirimi değişmedi; 6. dilimdedir.
+- `GET /pos-admin/drawers` her şubeye `tills` ve `openTooLong` ekler. Kasa iş günü bitince ya da `drawer.maxOpenHours` dolunca hemen `alerts` içine `POS_TILL_OPEN` girer. Ana sayfanın dikkat satırı aynı türdedir (`data`: `count`, `names`, `hours`).
+- `PUT /pos-admin/drawers/:branchId/rules` isteğe bağlı `maxOpenHours` alır (1–48, `null` kapatır). Gönderilmezse kayıtlı değer kalır. Başlangıçta kapalıdır.
+- Bildirim, iş gününün bitişinden 60 dakika sonra ya da seçilen süre dolunca şubenin satış ekranı yöneticilerine bir kez gider. `pos_drawer_sessions.open_warned_at` ikinci bildirimi ve iki sunucunun aynı anda göndermesini engeller.
+- Bildirim "Gider ve kasa" kategorisindedir. Kategori, finans modülü kapalı olsa da satış ekranı yöneticisinin (`POS_MANAGE`) bildirim ayarlarında görünür; kişi oradan kapatabilir.
+- Zamanlayıcı `POS_TILL_WARN_INTERVAL_MINUTES` ile çalışır (kurulumda 5; 0 ya da boş kapatır). Kapalıyken yalnız bildirim gitmez, uyarı ekranda kalır.
+- Kasa adı şimdilik her yerde "Ana kasa"dır. Kasa adları ve birden çok kasa sonraki dilimlerdedir.
+
+## Kasa ve gün
+
+Çok kasa sözleşmesinin 3. dilimi. Şubede hâlâ tek kasa vardır. "Kasayı kapat" bir açılışı sayar, "gün sonu" iş gününü kapatır; ikisi artık ayrı yapılabilir. Göç: `20270301187000_pos_kasa_ve_gun`.
+
+Tek adımlı gün sonu değişmez: `endDay` gönderilmezse kasa sayılır, gün kapanır, hesap eskisi gibi gün aralığından yapılır. `pos-tek-kasa-altin` testi bu günün finans kapanışını, kalemlerini, Z kaydını ve yanıtını önceki kodda üretilmiş değerlerle karşılaştırır. O dosyadaki beklenen değerler yeni kodla yeniden üretilmez.
+
+### Kayıtlar
+
+- `pos_drawer_sessions`: aynı kasa aynı gün birden çok kez açılabilir, aynı anda tek açılışı olur.
+- `pos_drawer_days`: kapanmış iş gününün satırı. `part` şimdilik hep 1'dir; `reopened_*` alanları 4. dilim içindir.
+- `pos_ticket_payments`, `pos_refunds`, `pos_account_entries` ve `expenses` paranın sayıldığı açılışı `drawer_session_id` ile taşır. Açılış silinirse yalnız bu alan boşalır. Tamamlanmış iadenin öteki alanları değiştirilemez.
+
+### Satış kapısı (`pos_check_drawer`)
+
+Her adisyon, ödeme, iade ve cari tahsilatta sırayla:
+
+1. İşlemin iş günü ya da adisyonun kendi günü kapalıysa `DAY_CLOSED`. Gün satırı olmayan ama gün sonu kaydı taşıyan kapalı açılış da kapanmış gündür: yayın sırasında çalışan önceki sürüm gün satırı yazmaz. Eksik satırlar sunucu her açıldığında `pos_drawer_days_backfill()` ile tamamlanır.
+2. Ödemenin türü, durumu ya da tutarı değişiyorsa ve açılışı sayılmışsa `TILL_CLOSED`.
+3. Nakit için bu iş gününde açık kasa yoksa `DRAWER_REQUIRED`.
+4. Para kesinleşince (`SUCCESS`) açık olan açılışa yazılır. Kasa kapalıyken alınan kart boş kalır, sonraki sayım onu üstlenir.
+
+Cihaz iadesi banka onaylayınca yazılır. Gün o sırada kapalıysa iade durdurulmaz; sonraki sayıma girer ve `lateRefunds` alanında görünür.
+
+Cihazsız alınan nakit dışı ödeme (panel, müşteri uygulaması) ve sağlayıcının tahsil ettiği çevrimiçi paket hiçbir kasaya girmez. Tek adımlı gün sonunda eskisi gibi o sayımın içindedir. Kasa ayrıca sayıldıysa `noTill` satırında gün toplamına katılır, beyanı sistem tutarına eşittir ve kasanın yeniden sayılmasını istemez. Böyle bir ödemenin kasadaki cihazdan yapılan iadesi de kasadan düşmez. İade birden çok ödemeye bölündüyse her parça parayı alan yerden düşer. Panelden alınan nakit sonradan karta çevrilirse o kasada aranmaz.
+
+### Uçlar
+
+- `POST /pos/day-end` ve `POST /pos/drawers/:id/close` isteğe bağlı `endDay` alır. `false` yalnız kasayı sayar: açık adisyon ve bekleyen onay durdurmaz; bekleyen ödeme, kuryedeki nakit ve gönderilmemiş çevrimdışı ödeme durdurur. Finans kapanışı ve Z oluşmaz.
+- `POST /pos/day-end/finish`, gövde `{"businessDate":"2026-12-21","print":false,"offlineQueueAck":false}`. Kasa yeniden sayılmaz; günün sayımları birleşir. `businessDate` yalnız unutulan gün için gerekir. Bugünün günü bitince bu cihazdaki personel girişleri biter, tek adımlı gün sonundaki gibi yeniden giriş istenir. Unutulan gün bitince girişler sürer, bugünün kasası çalışmaya devam eder. Hatalar: `DAY_CLOSED`, `TILLS_OPEN` (`tills`), `NO_SESSION`, `UNCOUNTED_PAYMENTS` (`tills`: `count`, `amount`, `currencyTotals`) ve gün sonunun bilinen hataları.
+- Gün sonu yanıtına `dayEnded`, `part`, `tills`, `unassignedExpenses`, `noTill` ve `dayDifference` eklenir; geç iade varsa `lateRefunds`.
+- `tills` satırında ve `GET /pos/day-end` `session` içinde `previousCarryOver` (aynı kasada son sayımda bırakılan) ve `openingDifference` (açılış eksi bırakılan) vardır; önceki sayım yoksa ikisi de null. Fark yalnız gösterilir, hiçbir toplama girmez.
+- `GET /pos/day-end` şunları ekler: `drawer`, `part`, `tills`, `canFinishDay`, `finishBlock`, `unfinishedDays`, `tillControl`. `tillControl.lateOffline`, cihaz saati bu açılıştan önce olan çevrimdışı ödemelerdir.
+- `canCloseTill` ve `canFinalizeDay` yetkiyi söyler. `canCloseTill`: bu kişi bu cihazda açık kasayı kapatabilir; açık kasa yoksa `false`. `canFinalizeDay`: bu kişi bu cihazda gün sonu alabilir (ödeme yetkisi ve ödeme alan cihaz); açık kasa ya da engel olsa da değişmez, günün hazır olup olmadığını `canFinishDay` ve `finishBlock` söyler. Unutulan gün için de geçerlidir.
+- `GET /pos-admin/mobile/notices` yanıtına, kasası sayılmış ama gün sonu alınmamış gün varsa `unfinishedDays` eklenir.
+
+### Günün toplamı
+
+- Aynı kasa ikinci kez açılınca bir önceki sayımda bırakılan para iki kez toplanmaz: finans kapanışında açılış ve sayılan nakitten düşülür. `countedCash − openingFloat` bütün sayımların `sayılan − açılış` toplamına eşittir. Bırakılan para açılıştan fazlaysa en çok açılış kadar düşülür, çünkü finans kapanışında açılış eksi olamaz.
+- `share` açılışın Z payıdır: adisyon ödemeleri, bahşiş ve cari tahsilat hariç, iadeler düşülmüş. Paylar ve `noTill` toplamı fiş toplamına eşittir. Fişi başka günde kalan geç ödeme ya da geç iade varsa fark `dayDifference` satırındadır.
+- Farklı para birimleri toplanmaz: `share`, `noTill` ve `lateRefunds` içinde birimler karışıksa tutarlar null gelir, birim başına toplam `currencyTotals` içindedir. Tek birim işletmenin birimi değilse tutar yazılır, birimi yine `currencyTotals` içindedir. `currencyTotals` boşsa tutar işletmenin birimindedir. Payların ve fişlerin birimi aynı değilse `dayDifference` null gelir. Çekmecedeki nakit bugünkü kuralla sayılır.
+- Panelden sonradan girilen kasa gideri, sayım yapılmışsa hiçbir kasaya yazılmaz; `unassignedExpenses` olarak gün toplamından düşer ve günün nakit farkında görünür.
+- Birden çok sayımda kapanışın banknot dökümü boştur. Sayımların ayrıntısı `systemSnapshot.tills` içindedir.
+
+### Gün sonu alınmadan kalan gün
+
+Kasa sayılmış, gün sonu alınmamışsa şube arşivlenemez, satış ekranı modülü kapatılamaz, aynı günün finans kapanışı panelden kaydedilemez.
+
+Sayılmış kasanın gideri gün sonuna kadar değiştirilemez ve silinemez (`TILL_CLOSED`); sabit maliyet ödemesini, banka eşlemesini ya da faturayı geri almak da buna girer. Kural `expenses` tablosunun `pos_expense_till_gate` tetikleyicisindedir, yeni bir yazma yolu onu atlayamaz. Günü, şubesi ya da ödeme biçimi değişen gider eski açılışından ayrılır.
+
+Unutulan gün yeni günün satışını durdurmaz: bugünün kasası açılır, dünün gün sonu `businessDate` ile ayrıca alınır. Geçmiş günün kasası yeniden açılamaz. O gün kasa kapalıyken alınmış kart ödemesi bu yüzden `noTill` satırına girer.
+
+### Yayın
+
+- Göç altı tabloyu tek seferde, kısa bekleyerek kilitler. Alamazsa hepsini bırakıp yeniden dener; satış o anda bekler, hata almaz. Süren gün sonu ve rapor işlemleri biter, sonra göç başlar.
+- Uzun süren bir işlem ya da yedek yüzünden bir iki dakika içinde kilit alınamazsa göç "Kasa tabloları kilitlenemedi" hatasıyla durur ve veritabanında hiçbir şey değişmemiş olur. Yedeğin bittiğini doğrulayın, `migrate` konteynerinde `npx prisma migrate resolve --rolled-back 20270301187000_pos_kasa_ve_gun` çalıştırın ve yayını yeniden başlatın. Yine alınamazsa API'yi kısa süre durdurup deneyin.
+- `pos_drawer_days_backfill()` bütün hesapların satırlarını görmelidir: tabloların sahibi süper kullanıcı ya da `BYPASSRLS` yetkili olmalıdır (kurulumdaki rol böyledir). Değilse işlev sessizce boş dönmez, `POS8_BACKFILL_ROLE` hatası verir ve sunucu günlüğüne yazılır. Eksik günler o durumda da kapalı sayılır.
+- Önceki sürüm göçten sonra da satış yapar ve gün kapatır. Kasayı yalnız sayan `endDay=false` çağrısını bütün sunucular yeni sürüme geçtikten sonra kullanın; önceki sürüm sayılmış kasayı kapanmış gün sanar.

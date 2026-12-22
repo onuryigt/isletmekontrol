@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 import type { Access } from '../access/access';
 import { businessModelOf } from '../accounts/business-model';
 import type { Tx } from '../db/prisma.service';
+import { readLayer } from '../pos/settings';
 import { addDays } from './franchise-fees';
 
 const sql = Prisma.sql;
@@ -67,16 +68,24 @@ interface Fig {
 const ZERO: Fig = { net: 0, receipts: 0, discount: 0, treat: 0, cancelledCount: 0, cancelledTotal: 0, returnCount: 0, returnTotal: 0 };
 const change = (now: number, prev: number) => (prev ? Math.round(((now - prev) / Math.abs(prev)) * 1000) / 10 : null);
 
-/** Uyarıların saf hesabı; birim testiyle denenir. */
+/** Asistanın risk filtresi ve franchise raporu aynı eşikleri kullanır. */
+export function dailyRisks(now: Fig, prevNet: number) {
+  const tickets = now.receipts + now.cancelledCount;
+  const silent = now.receipts === 0 && prevNet > 0;
+  const ch = change(now.net, prevNet);
+  return {
+    silent,
+    drop: !silent && ch !== null && ch <= DROP_ALERT_PCT ? ch : null,
+    cancellations: now.cancelledCount >= 3 && tickets > 0 && (now.cancelledCount / tickets) * 100 >= CANCEL_ALERT_PCT,
+  };
+}
+
 export function alertsFor(now: Fig, prevNet: number): string[] {
   const out: string[] = [];
-  if (now.receipts === 0 && prevNet > 0) out.push('Satış yok');
-  else {
-    const ch = change(now.net, prevNet);
-    if (ch !== null && ch <= DROP_ALERT_PCT) out.push(`Ciro geçen haftanın %${Math.abs(Math.round(ch))} altında`);
-  }
-  const tickets = now.receipts + now.cancelledCount;
-  if (now.cancelledCount >= 3 && tickets && (now.cancelledCount / tickets) * 100 >= CANCEL_ALERT_PCT) out.push(`İptal oranı yüksek (${now.cancelledCount} fiş)`);
+  const risk = dailyRisks(now, prevNet);
+  if (risk.silent) out.push('Satış yok');
+  if (risk.drop !== null) out.push(`Ciro geçen haftanın %${Math.abs(Math.round(risk.drop))} altında`);
+  if (risk.cancellations) out.push(`İptal oranı yüksek (${now.cancelledCount} fiş)`);
   return out;
 }
 
@@ -86,6 +95,31 @@ export function alertsFor(now: Fig, prevNet: number): string[] {
  */
 export async function franchiseDaily(tx: Tx, access: Access, day: string, branchIds?: readonly string[]): Promise<FranchiseDailyResult> {
   if ((await businessModelOf(tx, access.accountId)) === 'SINGLE') throw new ForbiddenException('Franchise günlük raporu yalnız şubeli işletmelerde kullanılır.');
+  return dailyByBranch(tx, access, day, branchIds);
+}
+
+/** Asistan, tek işletmede de yalnızca üyeye açık olan bir şubenin verisini okur. */
+export async function assistantBranchDay(tx: Tx, access: Access, day: string, branchId: string) {
+  const branch = await tx.branch.findFirst({ where: { id: branchId, archivedAt: null, business: { archivedAt: null } }, select: { id: true, businessId: true } });
+  if (!branch || !access.coversBranch('AI_USE', branch) || !access.coversBranch(PERM, branch)) return null;
+  const { rows: [row] } = await dailyByBranch(tx, access, day, [branch.id]);
+  if (!row) return null;
+  // Bağlantıdaki şube gelir raporuyla aynı taban: iadeler satış fişi ortalamasını düşürmez.
+  // İşletme cari ödemeleri ve tam ikram fişlerini dışarıda bırakmayı seçebilir.
+  const settings = await tx.posSettings.findUnique({ where: { businessId: branch.businessId }, select: { settings: true } });
+  if (settings && readLayer(settings.settings).averageExcludesAccountAndTreat === true) {
+    const [basis] = await tx.$queryRaw<{ gross: number; receipts: number }[]>(sql`
+      SELECT COALESCE(SUM(s.total - s.non_revenue_total), 0)::float8 AS gross, COUNT(*)::int AS receipts
+      FROM sales s
+      WHERE s.branch_id = ${branch.id}::uuid AND s.business_date = ${day}::date
+        AND s.status = 'COMPLETED' AND s.type = 'SALE' AND s.total > 0
+        AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT')`);
+    return { ...row, avgBasket: basis.receipts ? Math.round(basis.gross / basis.receipts) : 0 };
+  }
+  return { ...row, avgBasket: row.receipts ? Math.round((row.net + row.returnTotal) / row.receipts) : 0 };
+}
+
+async function dailyByBranch(tx: Tx, access: Access, day: string, branchIds?: readonly string[]): Promise<FranchiseDailyResult> {
   const where = access.branchWhere(PERM);
   if (!where) throw new ForbiddenException('Satışları görme yetkiniz yok.');
   const branches = await tx.branch.findMany({

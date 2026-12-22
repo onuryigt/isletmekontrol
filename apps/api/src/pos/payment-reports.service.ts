@@ -33,6 +33,7 @@ import { dailyMethodsPdf, dailyMethodsPdfName } from './daily-methods-pdf';
 import { PAYMENT_LABEL } from '../sales/normalized';
 import { PAID_STATUSES } from './payments';
 import { priceOf } from './pricing';
+import { DIFF_APPLIED } from './held-diff';
 import { tmsg } from '../i18n/msg';
 
 const PERM = 'SALES_VIEW';
@@ -69,7 +70,7 @@ const canReviewBranch = (access: Access, b: { id: string; businessId: string }) 
 export const MISMATCH_SIDE_LABEL: Record<string, string> = { OVER: 'Fazla ödenmiş', UNDER: 'Eksik ödenmiş' };
 /** POS-10b: kart "sonra eşle" durumları. */
 export const MATCH_LABEL: Record<string, string> = { UNMATCHED: 'Eşlenecek', MATCHED: 'Eşlendi', NOT_FOUND: 'Cihazda bulunamadı' };
-export const CASH_DIFF_LABEL: Record<string, string> = { REFUNDED: 'Müşteriye iade edildi', KEPT: 'Kasada fazla' };
+export const CASH_DIFF_LABEL: Record<string, string> = { REFUNDED: 'Müşteriye iade edildi', KEPT: 'Kasada fazla', [DIFF_APPLIED]: 'Adisyona işlendi (fark kapandı)' };
 export const CASH_DIFF_REASON_LABEL: Record<string, string> = { TICKET_CLOSED: 'Adisyon başka cihazda kapandı', AMOUNT_CHANGED: 'Tutar başka cihazda değişti', OVERPAID: 'Alınan, kalandan fazla', UNAUTHORIZED: 'Ödeme alma yetkisi yok (yetki kontrolü gerekli)', DAY_CLOSED: 'İş günü kapanmış', DRAWER_REQUIRED: 'Kasa oturumu kapalıydı (kasaya işlenmeli)', REJECTED: 'Sunucu ödemeyi kabul etmedi' };
 
 export interface PaymentReportQuery {
@@ -599,7 +600,8 @@ export class PosPaymentReportsService {
         staffName: r.staffName,
         terminalName: r.terminalId ? (termName.get(r.terminalId) ?? null) : null,
       })),
-      totals: Object.fromEntries(sums.map((g) => [g.resolution, { count: g._count._all, amount: g._sum.amount ?? 0 }])),
+      // Sonradan adisyona işlenen fark satırda iziyle durur, açık fark toplamına girmez.
+      totals: Object.fromEntries(sums.filter((g) => g.resolution !== DIFF_APPLIED).map((g) => [g.resolution, { count: g._count._all, amount: g._sum.amount ?? 0 }])),
     };
   }
 

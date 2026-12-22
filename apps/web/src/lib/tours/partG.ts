@@ -65,9 +65,9 @@ export const PART_G_TOURS: TourDef[] = [
   {
     key: 'g-cekmece-kaydi', path: POS6_PATHS.drawerLog, title: tx('Çekmece kaydı'), section: tx('Raporlar'),
     permission: 'POS_MANAGE',
-    summary: tx('Son 24 saatteki para çekmecesi açma istekleri ve satışsız açılışlar.'),
+    summary: tx('Kasa çekmecesinin açılma kayıtları'),
     steps: [
-      { target: TITLE, title: tx('Çekmece kaydı'), text: tx('Seçili şubede son 24 saatte para çekmecesini açma istekleri listelenir.') },
+      { target: TITLE, title: tx('Çekmece kaydı'), text: tx('Şubeyi, tarih aralığını ve açılış nedenini seçerek çekmece kayıtlarını inceleyin.') },
       { target: anchor('g-cekmece-kaydi-liste'), optional: true, title: tx('Açılışlar'), text: tx('Başlıkta satışsız açılış sayısı, altında toplam istek, açılış ve hata yazar. Her satırda terminal, personel, neden, not ve sonuç görünür.') },
     ],
   },

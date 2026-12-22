@@ -110,7 +110,7 @@ export class PanoController {
 
   @Get('pulse')
   pulse(@CurrentAccess() access: Access) {
-    if (!access.has('BOSS_VIEW')) return { asOf: new Date().toISOString(), inside: null, todayNet: null, lastSaleAt: null };
+    if (!access.has('BOSS_VIEW')) return { asOf: new Date().toISOString(), inside: null, todayNet: null, lastSaleAt: null, currency: null, currencies: [] };
     return this.pano.pulse(access);
   }
 

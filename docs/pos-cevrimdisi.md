@@ -91,7 +91,7 @@ Kayıtta personel jetonu tutulmaz (bkz. §6 "Ne nerede saklanır").
 | Aynı | Hedef kalem silinmiş ya da hali değişmiş | Çakışma: "Kalem başka cihazda değişti." Seçenek: *Benim değişikliğimi uygula* (komut olduğu gibi güncel sürüme gönderilir: adet mutlak değerdir, son yazan kazanır) / *Sunucudakini koru*. Bu denetim 409 beklenmeden, gönderimden önce `base` ile de yapılır. |
 | Aynı | Hedef kalem kayda geçmiş (taslak değil) ve adet düşürülüyor | Sunucu 400 (`POS_LINE_SENT`): çakışma, seçenek *Vazgeç* (kayda geçmiş kalem iptal/zayi ile çıkar; kesikken kapalı). |
 | Her komut | `TICKET_CLOSED` | Çakışma: "Adisyon başka cihazda kapandı/iptal edildi." Seçenek: *Kuyruktaki ürünleri yeni adisyona aktar* / *Vazgeç*. |
-| Her komut | `TICKET_LOCKED` (başka personelin kirası) | Çakışma: "Adisyonu X (Y cihazında) düzenliyor." Seçenek: *Devral* (yetkiliyse) / *Yeni adisyona aktar* / *Vazgeç*. |
+| Her komut (cihazın kendi kuyruğu; ana kasanın aktardığı işlem kiraya takılmaz, §23.7) | `TICKET_LOCKED` (başka personelin kirası) | Çakışma: "Adisyonu X (Y cihazında) düzenliyor." Seçenek: *Devral* (yetkiliyse) / *Yeni adisyona aktar* / *Vazgeç*. |
 | `OPEN` masaya | `TABLE_OCCUPIED` | Çakışma: "Masa başka cihazda açıldı (#N)." Seçenek: *Masadaki adisyona ekle* / *Vazgeç*. (*Ayrı adisyon aç* yok: sunucu bu hatayı yalnız çoklu adisyon kapalıyken verir.) |
 | Her komut | 400 (ürün silinmiş, seçim geçersiz) | Çakışma: sunucunun mesajı. Seçenek: *Vazgeç*. |
 | Her komut | 403 geçici (hesap salt okunur/askıda, şube kapalı, terminal rolü, modül kapalı) | Çakışma: *Yeniden dene* / *Vazgeç*. |
@@ -174,7 +174,8 @@ Kayıtta personel jetonu tutulmaz (bkz. §6 "Ne nerede saklanır").
   (5 dk'dan ileri cihaz saati sunucu saatine çekilir, reddedilmez). `ADD_ITEM`
   yanıtında `addedLineIds` (tekrar yanıtında da). Adisyonun `openedAt`'i
   sunucu saatidir; cihazın saati `clientOpenedAt`'te durur (cihaz saati
-  kayabilir; iş günü ve satış kaydı sunucu saatinden türer).
+  kayabilir; iş günü ve satış kaydı sunucu saatinden türer). Kampanya saati
+  ayrıdır, bkz. §25.
 - `POST /pos/replay` `{ ops: [{ kind: 'OPEN', body } | { kind: 'COMMAND', ticketId, body }] }`
   (en çok 100): sırayla uygulanır; her biri için `{ opId, status: 'ok' | 'duplicate' | 'error' | 'skipped', ticket?, error? }`.
   Bir adisyonda hata olunca aynı adisyonun sonraki işlemleri `skipped`.
@@ -386,6 +387,11 @@ ikinci dokunuşla onaylanır.
   veritabanı hatalarını 409'a çevirir; kuyruk durmaz.
 - Nakit, eşitlendiği anda açık kasa oturumuna ve adisyonun iş gününe
   yazılır (kapanış zamanı §14); beklenen nakde ve X/Z'ye girer.
+  Cihaz saati o açılıştan önceyse `GET /pos/day-end` `tillControl.lateOffline`
+  sayar. Kasa sayılmış, gün sürüyorsa nakit yine `DRAWER_REQUIRED` alır; aynı
+  kasa yeniden açılınca işlenir (`docs/pos-8.md`, "Kasa ve gün").
+- Sayılmış kasanın ödemesini silen ya da yöntemini değiştiren komut `409
+  TILL_CLOSED` alır; müşteriye iade yapılır.
 - Gün sonu (Satış ekranı › Kasa ve gün sonu): `GET /pos/day-end`
   `control.offline` = cihaz kuyrukları, o gün çevrimdışı alınan ödemeler,
   eşlenecek kartlar, kasa farkları. Bir cihaz kuyruğunda ödeme bildirdiyse
@@ -826,6 +832,22 @@ koyduğunda eşitleyici bugünkü gibi çalışır.
 - **Ana kasa yeniden başlarsa:** kiralamalar bellektedir ve kaybolur; `epoch`
   değişir, istemciler tam anlık görüntü alır ve açık ekranlar kiralamayı
   yeniden ister. Kuyruk ve adisyonlar IndexedDB'de kalır.
+- **Bulutta düzenleme kirası:** ana kasanın aktardığı, imzası ve personeli
+  doğrulanmış işlem (`POST /pos/hub/replay`) başkasının düzenleme kirası
+  yüzünden reddedilmez: iş kesintide yapılmış, ürün mutfağa basılmış, para
+  alınmıştır. İşlem kirayı almaz, uzatmaz, bırakmaz; kirayı tutan çalışmayı
+  sürdürür, ekranı `ticket` olayıyla yenilenir. Kimsede kira yokken de
+  almaz (alsaydı ana kasanın aynı adisyondaki kendi işlemi 409 alırdı).
+  Ödeme adisyonu kapatırsa kira her kapanıştaki gibi düşer. Sıra, sürüm,
+  yetki, gün, kasa ve kalan denetimleri değişmez. Kira sahibinin işlemden
+  sonra yazdığı taslak, aktarılan "mutfağa gönder" ile gitmez;
+  `payRequiresSaved` açıkken de aktarılan nakdi durdurmaz (yalnız ödemeyi
+  alanın kendi taslağı durdurur). Aktarılan ürün "gönder"den önce mutfağa
+  gitmişse (kira sahibi adisyonu bıraktı) gelen "gönder" yapılmış sayılır,
+  hata verip arkasındaki ödemeyi bekletmez. Bu ayrıcalık
+  istekte bir alan değildir; yalnız aktarım ucu verir. Cihazın kendi kuyruğu
+  (`POST /pos/replay`) kiraya uymayı sürdürür: 409 alır, ne ödeme ne fark
+  yazılır, kayıt cihazda bekler.
 - **İnternet dönünce:** ana kasa kendi kuyruğunu `sync.ts` ile aktarır;
   aktarılan işlemler sunucuda başka cihazdan yapılmış değişiklikle çakışırsa
   bugünkü kurallar (§3, `rebase.ts`) uygulanır. Çakışma listesi **ana kasada**
@@ -1172,7 +1194,8 @@ ulaştı) bulut ödemeleri sırayla uygular; ana kasadan gelen nakit reddedilmez
 | Kaldırılan kasa, iptalden önce alınmış | İşlenir, `pos.hub_relay_flagged` ile işaretlenir (§23.6). |
 | Kaldırılan kasa, iptalden sonra | Reddedilir (`HUB_TERMINAL_REVOKED`); `pos.hub_relay_rejected` denetim kaydında tutar, alınan ve bahşişle görünür. |
 | İmza geçerli, personel kalıcı reddedildi (`HUB_STAFF_NOT_ALLOWED`) | Ödeme işlenmez; tutarın tamamı kasa farkı (`UNAUTHORIZED`), kesin sonuç. İmza geçersizse yazılmaz (sahte kayıtla fark şişirilemez). |
-| Öteki kalıcı sunucu reddi (nakit) | Tamamı kasa farkı (`REJECTED`), kesin sonuç. Geçici hatalar (oturum, bulunamadı, sürüm, bekleyen kart, 5xx) yeniden denenir. |
+| Öteki kalıcı sunucu reddi (nakit) | Tamamı kasa farkı (`REJECTED`), kesin sonuç. Geçici hatalar (oturum, bulunamadı, sürüm, düzenleme kirası `TICKET_LOCKED`, bekleyen kart, 5xx) yeniden denenir. |
+| Farka alınmış ödeme sonradan aynı `clientOpId` ile adisyona işlendi | Ödemeyle aynı veritabanı işleminde fark kapanır (aşağıda). |
 | Kasiyer çakışmayı cihazda zaten çözdü | Güvenilir bağ: aynı anahtarla cihazın yazdığı kasa farkı ya da "kalanı işle, fazlasını iade et"in türetilmiş anahtarlı ödemesi. Ana kasa kopyası işlenmez, fark yazılmaz. Bağ yoksa fark yazılır; aynı adisyonda aynı personelin başka ödemesi varsa notu "olası mükerrer: şu ödemeyle karşılaştırın" der. |
 
 **Para değişmezi.** Alınan nakdin her kuruşu ya adisyon ödemesi, ya bahşiş,
@@ -1198,6 +1221,27 @@ cihaz kuyruğunda kalır ve internet gelince aynı kurala girer.
 Yönetici kararı (ürün sahibi aksini derse değişir): değişmiş ama yeten kalanla
 işleme ve yetkisiz nakdin kasa farkına düşmesi bu şekilde kalır.
 
+**Fark sonradan adisyona işlenirse.** Ana kasa farkına yazılmış nakit aynı
+işlemle (`clientOpId`) sonradan kabul edilirse (ör. adisyon devralındı, kasa
+açıldı) fark ödemeyle birlikte, bir kez kapanır: satır silinmez, `resolution`
+`APPLIED` olur, notuna ödeme eklenir, denetim kaydı
+`pos.hub_pay_held_applied` (önceki ve sonraki tutar). `APPLIED` fark kasa ve
+gün sonu toplamlarına girmez, raporda "Adisyona işlendi (fark kapandı)"
+diye durur. Kalan yalnız bir kısmına yettiyse fark işlenen kadar azalır,
+gerisi açık kalır (`OVERPAID`). Farkı yönetici çözmüşse (`KEPT` değil, ör.
+müşteriye iade) para için karar verilmiştir: fark değişmez, ödeme işlenmez
+(tek komutta 409 `POS_PAYMENT_HELD_RESOLVED`, kuyrukta kayıtlı fark döner);
+yanıttaki `held.resolution` kararı söyler (`KEPT`: para kasada, karar bekliyor;
+`REFUNDED`: müşteriye geri verilmiş, ikinci kez para verilmez);
+yoksa kasada olmayan para satışa yazılırdı. Fark başka adisyonda yazılmış
+olsa da aynı işlem aynı nakittir, yine kapanır. Cihazın kendi yazdığı fark
+(§15, "fazlasını iade et") bu kurala girmez; yalnız ana kasanın taşıdığı
+kopya onun üstüne işlenmez. Aynı anahtarla gelen ödeme ve fark yazımı
+(`POST /pos/offline/cash-diffs`) veritabanında sıraya girer: aynı anda
+gelseler de yalnız biri yazılır, öteki kayıtlı sonucu alır. Eski sürümün yalnız kira
+yüzünden `REJECTED` yazdığı fark, aynı ödeme yeniden gelirse denenir ve
+aynı kuralla kapanır; olmazsa olduğu gibi kalır.
+
 **Ana kasada "at/sil" yok; kayıt takılı kalmaz.** Ana kasaya gelmiş nakit
 ödeme kullanıcı eliyle atılamaz. Bulutun kalıcı reddinde (para izi kasa
 farkında ya da denetim kaydında) kayıt kuyruktan "yöneticide" olarak düşer:
@@ -1218,8 +1262,8 @@ verir. Adisyona işlenen kısım bugünkü akışla belgelenir.
 `localPrinted` cihazın (ya da ana kasanın) bastığı fiş/çekmece işaretleridir;
 yalnız sunucunun aynı fişi yeniden basıp basmayacağını belirler, tutara
 dokunmaz. Değiştirilirse en kötü sonuç fazladan ya da eksik fiş olur.
-`clientAt` cihazın işlem saatidir; iş günü ataması ve raporda sıralama için
-kullanılır, sunucu saatle sınırlar (`clientTime`). Tutar, alınan, bahşiş,
+`clientAt` cihazın işlem saatidir; iş günü ataması, raporda sıralama ve
+kampanya saati (§25) için kullanılır, sunucu saatle sınırlar. Tutar, alınan, bahşiş,
 yöntem ve görülen kalan imzalıdır.
 
 ### 24.3 Yapılmayanlar
@@ -1233,3 +1277,57 @@ yöntem ve görülen kalan imzalıdır.
   ayırmalar düşer (ödeme oluşmadığı için para kaybı yok).
 - Ana kasa kendi ayırmasını yeniden başlayınca unutur; uyarı o an görünmez
   (ödeme yine alınır, çift tahsilat bulutta kasa farkı olur).
+
+## 25. Kesintide kampanya saati
+
+Kural: kampanya, işlemin sunucuya ulaştığı ana değil **yapıldığı ana** bakar.
+17:59'da indirimli satılan içecek 18:40'ta eşitlense de indirimli kalır.
+
+- **Kalemin sipariş anı** (`orderedAt`): kesintide eklenen kalemde komutun
+  `clientAt`'i, çevrimiçinde kayıt anı. Sonradan değişmez; adet, taşıma, bölme,
+  birleştirme ve kısmi iptalde korunur.
+- **Aynı ürün yeniden eklenirse** sunucu, kasanın kesintide gösterdiği kalemlere
+  uyar; yoksa alınan nakit tutmaz. Yalın ürün kayda geçmemiş kaleme
+  katılır ve onun anını taşır. Seçeneği ya da bileşeni olan ürünün her
+  eklemesi ayrı kalemdir ve kendi anını taşır; yalnız tek eklemede dağıtılan
+  aynı seçimler birleşir. Kasa bu kuralı değiştirirse sunucu da değişmelidir.
+- **Kuyrukta azaltma ve silme:** kira kesintide dolmuş ya da araya öteki kasa
+  girmiş olsa da, kayda geçmemiş ve aynı kişinin eklediği kalem taslak sayılır.
+  Kayda geçmiş ya da başkasının eklediği kalem kuyruktan da azaltılamaz;
+  iptal ya da zayi gerekir. Çevrimiçi kural değişmedi.
+- **Hesap anı** (`promotionsAt`): kampanyalar her komutta o komutun anıyla
+  hesaplanır. Kalem kampanyası kalemin sipariş anına, adisyon kampanyası hesap
+  anına bakar. Hesap anı adisyonda geriye gitmez: geç gelen eski komut, sonra
+  yapılmış işin sonucunu değiştirmez. Ödeme yeniden hesap yapmaz; ilk ödemeden
+  sonra kampanya bugünkü gibi donar.
+- Tarih, haftanın günü ve saat aynı andan, şubenin saat diliminde okunur.
+  Kampanya günü takvim günüdür, iş günü kapanış saatine bakmaz (değişmedi).
+- **Hangi komutta:** yalnız kuyruğa girebilen komutta ve terminalin çevrimdışı
+  satışı açıkken. Kampanya/kupon seçme, taşıma, birleştirme gibi yalnız
+  çevrimiçi yapılan işlemlerde ve çevrimdışı satışı kapalı kasada sunucu saati.
+- **Biten kampanya:** süresi dolan otomatik kampanyayı şubenin açık adisyonunda
+  bir kalem taşıyorsa, o adisyon kapanana dek `autoPromotions` paketinde kalır.
+  Ayrıca bitişten sonra 12 saat her kasaya verilir: kuyruğu gönderilmemiş
+  siparişi sunucu bilmez, kural düşerse kasa indirimsiz tutar gösterir, sunucu
+  indirimli kaydederdi.
+- **Sınırlar** (`offline-time.ts`): yalnız `offline: true` komutta. Beyan yoksa
+  ya da bozuksa, 5 dk'dan ileri, 12 saatten eski veya adisyonun açılışından
+  5 dk'dan öncesiyse sunucu saati geçerlidir. Cihazın açılış saati yalnız
+  kesintide açılmış adisyonda alt sınırdır. Çevrimiçi komutta `clientAt`
+  kampanyaya etki etmez.
+- **Ana kasa üzerinden** (§23, §24): ikinci kasanın beyanı geçerlidir, ama ana
+  kasanın işlemi aldığı andan 5 dk'dan ileri olamaz; ileriyse alma anı geçerlidir.
+- `created_at` sunucu saati kalır: günlük satış sınırı, taslak denetimi,
+  sıralama ve raporlar ona bağlıdır.
+- **Kalan risk:** `offline: true` cihazın beyanıdır. Eşlenmiş kasada oturum
+  açmış personel, isteği elle kurarak adisyonun açılışına kadar (en çok 12 saat)
+  geri bir an bildirip bitmiş indirimi alabilir. Sunucu bunu gerçek kesintiden
+  ayıramaz; olay kaydında `offline` ve `client_at` ile iz kalır. Cihazın saatini
+  geri alıp interneti kesmek de aynı sonucu verir. Çevrimdışı satışı kapatmak
+  bu yolu tümüyle kapatır.
+- **Arşivli kategori:** kategorisi arşivlenen ürün satışta kalır ve kategorinin
+  kampanyasını almayı sürdürür. Kasa bu ürünü kategorisiz gördüğünden sunucu,
+  `autoPromotions` paketinde ürünü kampanyanın ürün listelerine (kapsam, tetik,
+  koşul) tek tek ekler. İndirimin bitmesi istenirse kampanya kapatılır.
+- Göç: `20270301185000_pos_siparis_ani` (`pos_ticket_lines.ordered_at`,
+  `pos_tickets.promo_at`; ikisi de boş olabilir, eski kayıt doldurulmaz).
