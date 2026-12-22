@@ -1672,3 +1672,51 @@ describe('ikinci kasanın ekranı yeniden kurulurken geciken ana kasa yanıtı',
     expect(k.kuyruk()).toEqual([]);
   });
 });
+
+describe('§24: mutfağa gönderilmemiş ürün ikinci kasada nakit kapanırsa', () => {
+  const pide = { id: 'L1', menuItemId: 'pide', name: 'Pide', quantity: 1, note: null, unitPrice: 30000, total: 30000, displayTotal: 30000, taxRateBp: 1000, children: [] };
+  async function sahne() {
+    const k = await kitchenPair({ waitForever: false });
+    saveKit({
+      ...hubKit(true),
+      settings: { printOnCloseQuick: true, printOnCloseTable: true, quickSaleKitchen: true } as PrintKit['settings'],
+      billPrinterId: BAR,
+      paymentDrawer: true,
+      methods: [{ id: 'nakit', name: 'Nakit', openDrawer: true, printReceipt: true }],
+      rules: [...hubKit(true).rules, ...(['CLOSE_QUICK', 'CLOSE_TABLE'] as const).map((event) => ({ id: event, event, channels: [], target: 'BILL', copies: 1, enabled: true }))] as PrintKit['rules'],
+    }, k.hub.store);
+    const t = { id: 'p1', number: 3, status: 'OPEN', version: 3, total: 30000, paidTotal: 0, pendingTotal: 0, lines: [pide], tableId: null, orderType: 'TAKEAWAY', openedAt: '2026-12-20T09:00:00.000Z' } as unknown as Ticket;
+    k.hub.engine.noteTicket(t);
+    k.client.engine.noteTicket(t);
+    await k.client.link.slow();
+    const draft = entry({ ticketId: 'p1', cmd: { type: 'PAY', paymentMethodId: 'nakit', amount: 30000, mode: 'AMOUNT', tendered: 30000, expectedRemaining: 30000 } as never });
+    const ode = async (localPrinted: string[]) => {
+      expect((await k.client.link.payCheck(draft)).kind).toBe('accepted');
+      await k.client.outbox.add({ ...draft, cmd: { ...draft.cmd!, localPrinted } as never });
+      await k.client.link.sendPay(draft.opId);
+      await new Promise((r) => setTimeout(r, 0));
+      await k.hub.link.fast();
+      await k.client.link.slow();
+    };
+    return { ...k, draft, ode };
+  }
+
+  it('ikinci kasa mutfak fişini, hesap fişini bastı ve çekmeceyi açtı: ana kasa ödemeyi alır, hiçbirini yeniden basmaz', async () => {
+    const k = await sahne();
+    const marks = [`${OVEN}:KITCHEN:1000`, `${BAR}:RECEIPT`, 'DRAWER'];
+    await k.ode(marks);
+    const kayit = k.hub.outbox.byOp(k.draft.opId)!;
+    expect(kayit).toMatchObject({ relayed: true, staffName: 'Ayşe', membershipId: 'm-ayse', cmd: { localPrinted: marks } });
+    expect(k.client.outbox.byOp(k.draft.opId)!.relay?.relayState).toBe('relayed');
+    expect(k.till.jobs).toEqual([]);
+    expect(k.hub.outbox.entries().filter((e) => e.cmd?.type === 'PAY')).toHaveLength(1);
+  });
+
+  it('ikinci kasanın yazıcısı yoksa ana kasa hesap fişiyle birlikte mutfak fişini de basar', async () => {
+    const k = await sahne();
+    await k.ode([]);
+    expect(k.till.jobs.flat().map((j) => [j.kind, j.printer.id]).sort()).toEqual([['KITCHEN', OVEN], ['RECEIPT', BAR]]);
+    const want = [`${BAR}:RECEIPT`, `${OVEN}:KITCHEN:1000`].sort();
+    for (const d of [k.hub, k.client]) expect([...((d.outbox.byOp(k.draft.opId)!.cmd as { localPrinted?: string[] }).localPrinted ?? [])].sort()).toEqual(want);
+  });
+});
