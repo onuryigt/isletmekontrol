@@ -197,8 +197,8 @@ async function seedDemoPayments(ctx: DemoPosContext): Promise<string> {
   // Cari müşteri (Gider ve kasa modülü kapalıysa atlanır).
   let accounts = 0;
   for (const p of [
-    { name: 'Ege Mimarlık Ofisi', phone: '0232 555 01 01', allowNegative: true, creditLimit: 500_000, paymentTermDays: 30 },
-    { name: 'Deniz Yılmaz (veresiye)', phone: '0532 555 02 02', allowNegative: true, creditLimit: 100_000 },
+    { name: 'Ege Mimarlık Ofisi', phone: '0232 000 01 01', allowNegative: true, creditLimit: 500_000, paymentTermDays: 30 },
+    { name: 'Deniz Yılmaz (veresiye)', phone: '0500 000 05 02', allowNegative: true, creditLimit: 100_000 },
   ]) {
     try {
       await call(owner, 'POST', '/finance/parties', { businessId, isCustomer: true, posAccount: true, ...p });
