@@ -128,7 +128,7 @@ export function TerminalTools({ initialTool, onFloor, onDelivery, delivery, api,
     ) : navigation}
     <ConnectionNotice />
     <QueueReminder />
-    {notice && <Alert sx={{ position: 'fixed', top: 4, right: 4, zIndex: 1200 }} onClose={() => setNotice('')}>{notice}</Alert>}
+    {notice && <Alert sx={{ position: 'fixed', top: 'calc(4px + var(--rp-demo-height, 0px))', right: 4, zIndex: 1200 }} onClose={() => setNotice('')}>{notice}</Alert>}
     <Dialog open={!!open} onClose={close} fullWidth>
       <DialogTitle>{open === 'approvals' ? t('Onay talepleri', 'Approval requests') : open === 'tasks' ? t('Görevler', 'Tasks') : t('QR mesai', 'QR attendance')}</DialogTitle>
       <DialogContent>

@@ -11,6 +11,8 @@ export const brandColors = {
 // Saydam görseller JPEG'e çevrilirken zemin, seçili temadan bağımsız kalır.
 export const JPEG_MATTE = '#FFFFFF';
 
+export const demoColors = { background: '#ffdfaf', text: '#462406' } as const;
+
 export interface DesignTokens {
   /** Sayfa zemini. */
   bg: string;
