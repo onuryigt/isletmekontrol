@@ -1,0 +1,113 @@
+# roofpos.com DENEME kurulumu: deploy/docker-compose.yml dosyasının üstüne eklenir.
+# Elle çalıştırmayın; kur.py iki dosyayı doğru proje adı ve ayarlarla birlikte açar.
+#
+# Aynı sunucudaki öteki kurulumlardan ayrı olanlar: proje adı, imaj adları, veri
+# birimleri (proje adıyla önlenir), ağlar, veritabanı ve parolalar, yerel kapı.
+#
+# Bellek: sunucuda toplam 7936 MB var ve öteki iki kurulum da aynı bellekte. Üst
+# sınırların toplamı kalıcı servislerde 1024 MB, takas alanı kullanılamaz. Bellek
+# biterse çekirdek önce bu projeyi kapatır (oom_score_adj).
+name: roofpos-deneme
+
+x-ortak: &ortak
+  oom_score_adj: 800
+  cpu_shares: 256
+
+services:
+  postgres:
+    <<: *ortak
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=40", "-c", "work_mem=4MB", "-c", "maintenance_work_mem=48MB"]
+    shm_size: 64mb
+    mem_limit: 384m
+    memswap_limit: 384m
+    networks: [ic]
+
+  migrate:
+    <<: *ortak
+    image: roofpos-deneme-migrate:${IMAGE_TAG:?IMAGE_TAG gerekli}
+    build: !reset null
+    mem_limit: 512m
+    memswap_limit: 512m
+    networks: [ic]
+
+  api:
+    <<: *ortak
+    image: roofpos-deneme-api:${IMAGE_TAG:?IMAGE_TAG gerekli}
+    build: !reset null
+    env_file: !reset null
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET gerekli}
+      APP_NAME: Roof POS Deneme
+      RATE_LIMIT_ENABLED: "true"
+      # Sunucu tarafındaki dış bağlantı kapısı (apps/api/src/common/demo-egress.ts).
+      APP_ENVIRONMENT: demo
+      NODE_OPTIONS: --max-old-space-size=384
+      # Dışarı çıkan ya da gerçek cihaza giden her şey açıkça kapalı.
+      MAIL_DRIVER: none
+      SMS_DRIVER: none
+      PUSH_DRIVER: none
+      NOTIFICATION_CHANNELS: ""
+      PAYMENT_DRIVER: none
+      INVOICE_DRIVER: log
+      EINVOICE_DRIVER: none
+      INVOICE_READER_DRIVER: none
+      AI_DRIVER: none
+      POS_ONBOARDING_AI_ENABLED: "false"
+      CARD_TERMINAL_DRIVER: none
+      PRINT_DRIVER: none
+      FISCAL_DRIVER: none
+      FISCAL_GMP3_LOCAL: "off"
+      HUGIN_CLOUD_LINK: "off"
+      DELIVERY_PLATFORM_DRIVER: none
+      DELIVERY_BRIDGE_ORIGIN: ""
+      CALLER_ID_DRIVER: none
+      SUPPORT_INBOUND_DRIVER: none
+      SENTRY_DSN: ""
+      # Uzağa bağlanan ya da müşteriye ileti hazırlayan zamanlayıcılar.
+      POS_HUB_INTERVAL_MINUTES: "0"
+      ACCOUNTING_TRANSFER_INTERVAL_MINUTES: "0"
+      BILLING_JOBS_INTERVAL_MINUTES: "0"
+      BILLING_RENEWAL_INTERVAL_MINUTES: "0"
+      LOYALTY_BIRTHDAY_INTERVAL_MINUTES: "0"
+    mem_limit: 512m
+    memswap_limit: 512m
+    networks: [ic]
+
+  web:
+    <<: *ortak
+    image: roofpos-deneme-web:${IMAGE_TAG:?IMAGE_TAG gerekli}
+    build: !reset null
+    command: ["caddy", "run", "--config", "/etc/caddy/deneme.Caddyfile", "--adapter", "caddyfile"]
+    environment:
+      # HTTPS'i sunucunun nginx'i karşılar; buradaki Caddy yalnız HTTP konuşur, sertifika istemez.
+      SITE_ADDRESS: http://${SITE_ADDRESS}
+      EXTRA_SITE_ADDRESSES: ${EXTRA_SITE_ADDRESSES}
+      STAFF_SITE_ADDRESS: ""
+      # Kapı yalnız 127.0.0.1'e açık: buraya ancak sunucunun nginx'i ulaşır ve
+      # X-Forwarded-For değerinin üzerine yazar.
+      TRUSTED_PROXY_ADDRESSES: private_ranges
+      WEB_SENTRY_DSN: ""
+      APP_ENVIRONMENT: demo
+    ports: !override
+      - "127.0.0.1:${DENEME_PORT:?DENEME_PORT gerekli}:8080"
+    volumes:
+      - ./web.Caddyfile:/etc/caddy/deneme.Caddyfile:ro
+    mem_limit: 128m
+    memswap_limit: 128m
+    networks: [ic, disari]
+
+  # Denemede gerçek veri yok: yedek servisi hiç açılmaz, sunucu dışına kopya gitmez.
+  backup:
+    profiles: [kapali]
+    image: roofpos-deneme-backup:kapali
+    build: !reset null
+    networks: [ic]
+
+networks:
+  # Dış dünyaya yolu olmayan ağ: API ve veritabanı yalnız buradadır.
+  ic:
+    internal: true
+  # Yalnız nginx'in 127.0.0.1 üzerinden web'e ulaşması için; dışarıya adres çevirisi yok.
+  disari:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
