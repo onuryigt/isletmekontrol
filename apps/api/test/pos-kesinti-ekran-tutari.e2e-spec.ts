@@ -623,4 +623,77 @@ describe('Kesintide ekranın gösterdiği tutar sunucunun tutarıdır', () => {
     expect(look([entry(ago(27), add(id.cay))])).toBe(false);
     expect(look([entry(ago(45), add(id.tost)), entry(ago(10), { type: 'SET_CUSTOMER', customer: '05321234567' })])).toBe(false);
   });
+
+  it('ürün kuyrukta beklerken kampanya biter ve kurallar tazelenirse indirim ekrandan düşmez ya da ödeme kapanır', async () => {
+    await promo({ name: 'Şarap', itemIds: [id.sarap] });
+    await between(60, 30, { itemIds: [id.cay] });
+    const base = sale(46);
+    const queue = [entry(ago(45), add(id.cay))];
+    const k = await known();
+    const ops = (await W().get('/pos/terminal/ops').expect(200)).body;
+    const pricing = { policy: ops.policy, autoPromotions: ops.autoPromotions };
+    const own = screens(base, queue, { ...k, pricing }).own;
+    await openOffline(base.id, new Date(base.openedAt));
+    expect((await sync(base.id, 1, queue)).total).toBe(1_000);
+    const { requiresOnlinePrice } = require(join(WEB, 'pages/pos/automaticPricing'));
+    if (!own.localPriceIssue && !requiresOnlinePrice(pricing, 'TAKEAWAY', own.lines, k.items)) expect(own.total).toBe(1_000);
+  });
+
+  it('kira kesintide dolmuşsa: başka işlemden sonra azaltılan taslak kalem sunucuda da azalır, alınan nakit adisyonu kapatır', async () => {
+    const t0 = (await W().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+    const base = (await cmd(W(), t0, add(id.cay, 2))).ticket;
+    await db.query(`UPDATE pos_tickets SET lock_expires_at = (now() AT TIME ZONE 'UTC') - interval '1 hour' WHERE id = $1`, [t0.id]);
+    expect(base.lines[0].sent).toBe(false);
+    await expectSame(base, [entry(new Date(), add(id.tost)), entry(new Date(), { type: 'SET_QUANTITY', lineId: base.lines[0].id, quantity: 1 }), entry(new Date(), pay(12_000))], 12_000);
+  });
+
+  it('KIRMIZI · kısmi ödemeden sonra eklenen aynı yalın ürün: ekranda tek kalem, sunucuda iki; adet değişince tutar ayrılır', async () => {
+    const [first, again] = [entry(ago(5), add(id.simit)), entry(ago(3), add(id.simit))];
+    await expectSame(sale(6), [first, entry(ago(4), { ...pay(100), expectedRemaining: 333 }), again, entry(ago(2), { type: 'SET_QUANTITY', lineId: tmp(first), quantity: 3 })]);
+  });
+
+  it('iki kasa aynı adisyonda: öteki kasanın işlemi araya girince ilk kasanın azalttığı taslak kalem sunucuda da azalır', async () => {
+    const base = sale(6);
+    const [cay, tost] = [entry(ago(5), add(id.cay, 2)), entry(ago(4), add(id.tost))];
+    const less = entry(ago(3), { type: 'SET_QUANTITY', lineId: tmp(cay), quantity: 1 });
+    const own = screens(base, [cay, tost, less], await known()).own;
+    expect(own.total).toBe(12_000);
+    let t = await openOffline(base.id, new Date(base.openedAt));
+    t = await sync(base.id, t.version, [cay]);
+    const lineId = t.lines[0].id;
+    t = (await relayOne(base.id, t.version, tost, new Map(), Date.parse(tost.createdAt))).ticket;
+    t = await sync(base.id, t.version, [{ ...less, cmd: { ...less.cmd, lineId } }]);
+    expect(t.total).toBe(own.total);
+  });
+
+  it('KIRMIZI · ikinci kasanın saati ileriyken seçimli iki ayrı ürün ana kasada tek kaleme düşmez: azaltılan adet sunucuda da azalır', async () => {
+    const latte = () => add(id.latte, 1, { options: [{ optionId: buyuk }] });
+    // İkinci kasa 3 dakika ileride. Ana kasa kendi saatiyle 10 dakika önce listeye bakar: iki kayıt da ona göre gelecektedir.
+    const [a, b] = [entry(ago(8), latte()), entry(ago(7.5), latte())];
+    const base = sale(20);
+    const k = await known();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(ago(10).getTime());
+    const shown = screens(base, [a, b], k).own;
+    const less = entry(ago(10), { type: 'SET_QUANTITY', lineId: shown.lines[0].id, quantity: shown.lines[0].quantity === 2 ? 1 : 0 });
+    const own = screens(base, [a, b, less], k).own;
+    clock.mockRestore();
+    expect(own.total).toBe(6_000);
+    const t = await openOffline(base.id, new Date(base.openedAt));
+    expect((await sync(base.id, t.version, [a, b, less])).total).toBe(own.total);
+  });
+
+  it('KIRMIZI · kasa saati 4 dakika ileri, kampanya gerçekte sürüyor: kasa bitti sayıp nakit alıyorsa sunucu aynı tutarı bulmalı', async () => {
+    await promo({ itemIds: [id.cay], startsAt: ago(60).toISOString(), endsAt: ago(-2).toISOString() });
+    const k = await known();
+    const base = sale(6);
+    const queue = [entry(ago(-3), add(id.cay))];
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(ago(-4).getTime());
+    const own = screens(base, queue, k).own;
+    const open = payable(own, k);
+    clock.mockRestore();
+    const t = await openOffline(base.id, new Date(base.openedAt));
+    const server = await sync(base.id, t.version, queue);
+    expect(server.total).toBe(1_000);
+    if (open) expect(own.total).toBe(server.total);
+  });
 });
