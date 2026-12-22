@@ -905,7 +905,7 @@ export class SalesDepthService {
     const excluding = new Set(posSettings.filter((x) => readLayer(x.settings).averageExcludesAccountAndTreat === true).map((x) => x.businessId));
     const plain = excluding.size
       ? new Map((await ctx.tx.$queryRaw<Row[]>(sql`
-          SELECT s.branch_id::text AS b, COALESCE(SUM(s.total), 0)::float8 AS gross, COUNT(*)::int AS receipts ${FROM}
+          SELECT s.branch_id::text AS b, COALESCE(SUM(${REVENUE}), 0)::float8 AS gross, COUNT(*)::int AS receipts ${FROM}
           WHERE ${and([this.ids(ctx.scope), this.days(range), SALE, ...this.saleFilters(ctx.q), sql`s.total > 0`, sql`NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT')`])}
           GROUP BY 1`)).map((r) => [String(r.b), r]))
       : new Map<string, Row>();

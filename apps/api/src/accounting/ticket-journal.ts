@@ -55,6 +55,8 @@ export function ticketEntry(s: TicketSale, maps: MapLookup, vatAccount: (rate: n
     const bp = it.taxRateBp ?? 0;
     byRate.set(bp, (byRate.get(bp) ?? 0) + it.total);
   }
+  // Yalnız ciro dışı kalemin iadesi kendi KDV oranıyla ters kaydedilir.
+  if (!byRate.size && s.type === 'RETURN') for (const it of s.items) if (!it.treat && it.total > 0) byRate.set(it.taxRateBp ?? 0, (byRate.get(it.taxRateBp ?? 0) ?? 0) + it.total);
   if (!byRate.size) byRate.set(0, paid);
   const itemsTotal = [...byRate.values()].reduce((a, b) => a + b, 0);
   const rates = [...byRate.entries()].sort((a, b) => b[1] - a[1]);

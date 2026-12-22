@@ -5,12 +5,18 @@ import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { AiService } from './ai.service';
-import { AskDto, ConnectionQueryDto, RateMessageDto, ConversationQueryDto, CreateConnectionDto, InvoiceDraftQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
+import { AskDto, ConnectionQueryDto, FileQuestionDto, RunFileQuestionDto, RateMessageDto, ConversationQueryDto, CreateConnectionDto, InvoiceDraftQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
 import type { UploadedXml } from '../finance/e-belge/einvoice.service';
 import { FinanceDocumentUploadInterceptor } from '../finance/finance-document-upload.interceptor';
 import { AiInvoiceDraftService } from './invoice-draft.service';
+import { AiFileQuestionService } from './file-question.service';
+import { RateLimit } from '../common/rate-limit';
 import { AiConnectionsService } from './connections.service';
 import { requestLanguage } from '../i18n/language';
+
+/** Kişi başına, 15 dakikada. */
+const FILE_QUESTION_CHECKS = { name: 'ai-dosya-denetim', limit: 30, windowSec: 900, by: ['user' as const] };
+const FILE_QUESTION_RUNS = { name: 'ai-dosya-calistir', limit: 20, windowSec: 900, by: ['user' as const] };
 
 const Id = () => Param('id', new ParseUUIDPipe());
 
@@ -22,6 +28,7 @@ export class AiController {
     private readonly connections: AiConnectionsService,
     private readonly invoiceDraft: AiInvoiceDraftService,
     private readonly audit: AuditService,
+    private readonly fileQuestions: AiFileQuestionService,
   ) {}
 
   @Get()
@@ -68,6 +75,32 @@ export class AiController {
   @UseInterceptors(FinanceDocumentUploadInterceptor)
   invoiceDraftFromUpload(@CurrentAccess() access: Access, @Query() q: InvoiceDraftQueryDto, @UploadedFile() file: UploadedXml | undefined) {
     return this.invoiceDraft.fromUpload(access, q, file);
+  }
+
+  /** Dosyaya soru, 1. adım: ücretsiz denetim ve onaylanacak azami kredi. Dosya gönderilmez. */
+  @Post('file-questions')
+  @HttpCode(200)
+  @RequirePermission('AI_USE')
+  @RateLimit(FILE_QUESTION_CHECKS)
+  checkFileQuestion(@CurrentAccess() access: Access, @Body() dto: FileQuestionDto) {
+    return this.fileQuestions.check(access, dto);
+  }
+
+  /** 2. adım: onaylanan soruyu bir kez çalıştırır (multipart, dosya alanı `file`). */
+  @Post('file-questions/:id/run')
+  @HttpCode(200)
+  @RequirePermission('AI_USE')
+  @RateLimit(FILE_QUESTION_RUNS)
+  @UseInterceptors(FinanceDocumentUploadInterceptor)
+  runFileQuestion(@CurrentAccess() access: Access, @Id() id: string, @Body() dto: RunFileQuestionDto, @UploadedFile() file: UploadedXml | undefined) {
+    return this.fileQuestions.run(access, id, dto, file?.buffer);
+  }
+
+  /** Onayın durumu; bağlantı koptuğunda sonuç buradan öğrenilir. */
+  @Get('file-questions/:id')
+  @RequirePermission('AI_USE')
+  fileQuestion(@CurrentAccess() access: Access, @Id() id: string) {
+    return this.fileQuestions.status(access, id);
   }
 
   @Delete('conversations/:id')

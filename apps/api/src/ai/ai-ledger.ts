@@ -232,6 +232,112 @@ export async function settleCall(
   return amount;
 }
 
+// ---------------------------------------------------------------------------
+// Dosyaya soru: onaylı çağrı. Satırın kimliği onay kimliğidir; `credits`
+// kullanıcının onayladığı azami tutardır ve düşülen kredi bunu aşamaz.
+// ---------------------------------------------------------------------------
+
+export interface ApprovalRow {
+  id: string;
+  model: string;
+  credits: number;
+  period: string;
+  state: string;
+  charged: number | null;
+  request_hash: string | null;
+  created_at: Date;
+  expires_at: Date;
+}
+
+const CALL_TTL_MS = 10 * 60_000;
+
+/** Kişinin kendi onayı; başkasınınki görünmez. */
+export async function approvalOf(tx: Tx, who: { accountId: string; membershipId: string }, id: string, lock = false): Promise<ApprovalRow | null> {
+  const [row] = await tx.$queryRaw<ApprovalRow[]>`
+    SELECT id, model, credits, period, state, charged, request_hash, created_at, expires_at FROM ai_call_holds
+    WHERE id = ${id}::uuid AND account_id = ${who.accountId}::uuid AND membership_id = ${who.membershipId}::uuid
+      AND feature = 'DOCUMENT'
+    ${lock ? Prisma.sql`FOR UPDATE` : Prisma.empty}`;
+  return row ?? null;
+}
+
+/** Onay bekleyen satır yazar: kredi ayırmaz. Çağıran cüzdan kilidini almış olmalı. */
+export async function quoteCall(
+  tx: Tx,
+  o: { accountId: string; membershipId: string; credits: number; model: string; requestHash: string; now: Date },
+): Promise<{ id: string; expiresAt: Date }> {
+  await tx.$executeRaw`
+    DELETE FROM ai_call_holds WHERE account_id = ${o.accountId}::uuid AND state = 'quoted' AND expires_at < ${new Date(o.now.getTime() - 86_400_000)}`;
+  const expiresAt = new Date(o.now.getTime() + CALL_TTL_MS);
+  const [row] = await tx.$queryRaw<{ id: string }[]>`
+    INSERT INTO ai_call_holds (account_id, membership_id, feature, model, credits, period, state, request_hash, created_at, expires_at)
+    VALUES (${o.accountId}::uuid, ${o.membershipId}::uuid, 'DOCUMENT', ${o.model}, ${o.credits}, ${creditPeriod(o.now)}, 'quoted', ${o.requestHash}, ${o.now}, ${expiresAt})
+    RETURNING id`;
+  return { id: row!.id, expiresAt };
+}
+
+/** Onaylı çağrının başarıyla kapanması için ayırma artık uygun değil. */
+export class ApprovalClosedError extends Error {}
+
+/**
+ * Onayı işe çevirir: tek kazanan olur. Kredi tam karşılanmıyorsa kısmî
+ * ayırma yapılmaz, onay olduğu gibi kalır. `check` aynı işlemde, kilit
+ * altında çalışır (kendi anahtar ve ayarlar bu arada değişmiş olabilir).
+ */
+export async function claimQuotedCall(
+  tx: Tx,
+  o: { accountId: string; membershipId: string; id: string; monthlyCredits: number; now: () => Date; check: () => Promise<{ perUserMonthlyLimit: number | null }> },
+): Promise<{ claimed: boolean; row: ApprovalRow | null }> {
+  await walletLock(tx, o.accountId);
+  const now = o.now();
+  const row = await approvalOf(tx, o, o.id, true);
+  if (!row || row.state !== 'quoted' || now >= row.expires_at) return { claimed: false, row };
+  const { perUserMonthlyLimit } = await o.check();
+  await ensureMonthlyGrant(tx, o.accountId, o.monthlyCredits, now);
+  const { balance, period } = await balanceOf(tx, now, 0);
+  if (row.credits > balance) insufficientCredits();
+  if (perUserMonthlyLimit !== null && row.credits > perUserMonthlyLimit - (await memberUsage(tx, o.membershipId, now))) memberLimit();
+  await tx.$executeRaw`
+    UPDATE ai_call_holds SET state = 'reserved', period = ${period}, created_at = ${now}, expires_at = ${new Date(now.getTime() + CALL_TTL_MS)}, request_hash = NULL
+    WHERE id = ${row.id}::uuid AND account_id = ${o.accountId}::uuid AND state = 'quoted'`;
+  return { claimed: true, row };
+}
+
+/**
+ * Onaylı çağrının tek düşümü: gerçek kullanım, en çok onaylanan tutar. Tutar
+ * zaten ayrılmıştır; bakiye yeniden okunmaz (ay dönümünde de tam düşer).
+ * Ayırma kapanmış ya da süresi dolmuşsa hata atar ve hiçbir şey yazılmaz.
+ */
+export async function settleApproved(
+  tx: Tx,
+  o: { accountId: string; membershipId: string; id: string; credits: number; conversationId: string; now: Date },
+): Promise<{ amount: number; monthChanged: boolean }> {
+  await walletLock(tx, o.accountId);
+  const hold = await approvalOf(tx, o, o.id, true);
+  if (!hold || hold.state !== 'reserved' || o.now >= hold.expires_at) throw new ApprovalClosedError();
+  const amount = Math.min(Math.max(1, Math.ceil(o.credits)), hold.credits);
+  await tx.$executeRaw`
+    UPDATE ai_call_holds SET state = 'charged', charged = ${amount}, finished_at = ${o.now}
+    WHERE id = ${hold.id}::uuid AND account_id = ${o.accountId}::uuid`;
+  await tx.aiCreditEntry.create({
+    data: {
+      accountId: o.accountId,
+      kind: 'USAGE',
+      amount: -amount,
+      period: hold.period,
+      feature: 'DOCUMENT',
+      membershipId: o.membershipId,
+      conversationId: o.conversationId,
+      model: hold.model,
+      uniqueKey: `call:${hold.id}`,
+      createdAt: o.now,
+    },
+  });
+  const monthChanged = hold.period !== creditPeriod(o.now);
+  if (monthChanged) await ensureMonthlyGrant(tx, o.accountId, 0, o.now);
+  return { amount, monthChanged };
+}
+
 /** Ayırma için tahmini kredi: metin uzunluğundan girdi (≈4 karakter/birim) + en çok çıktı. */
 export function estimateUnits(chars: number, maxOutput: number): { input: number; output: number } {
   return { input: Math.ceil(Math.max(0, chars) / 4), output: Math.max(0, maxOutput) };

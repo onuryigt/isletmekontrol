@@ -1,4 +1,4 @@
-import { Access, AccessInput } from './access';
+import { Access, AccessInput, anyBranchWhere } from './access';
 
 const base: AccessInput = {
   userId: 'u',
@@ -20,6 +20,15 @@ describe('Access', () => {
     expect(a.coversBusiness('BUSINESS_VIEW', 'b1')).toBe(false);
     expect(a.branchWhere('BRANCH_VIEW')).toBeNull();
     expect(a.visibleBusinessIds('BUSINESS_VIEW')).toBeNull();
+  });
+
+  it('süzgeçlerden biri bütün hesapsa birleşim de bütün hesaptır', () => {
+    const narrow = { businessId: { in: ['b1'] } };
+    expect(anyBranchWhere([{}, narrow])).toEqual({});
+    expect(anyBranchWhere([narrow, {}])).toEqual({});
+    expect(anyBranchWhere([narrow])).toEqual({ OR: [narrow] });
+    // Hiç süzgeç yoksa hiçbir şube eşleşmez.
+    expect(anyBranchWhere([])).toEqual({ OR: [] });
   });
 
   it('hesap kapsamı her şeyi kapsar', () => {

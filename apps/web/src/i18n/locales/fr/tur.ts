@@ -960,7 +960,7 @@ const dict: Dictionary = {
   'Kodu gönder': 'Envoyer le code',
   'Konu ya da kişi adıyla arayın, tek şubenin yazışmalarına bakın.': 'Recherchez par sujet ou nom de personne, consultez les échanges d’un seul établissement.',
   'Konu, mesaj ve isterseniz dosya ekleyin. Genel merkez aynı konuyu birden çok şubeye tek seferde açabilir; her şubeye ayrı yazışma açılır. Yanıt beklenen zaman verirseniz geçince yazışma gecikti olarak görünür.': 'Ajoutez un sujet, un message et, si vous le souhaitez, un fichier. Le siège peut ouvrir le même sujet dans plusieurs établissements en une fois ; un échange séparé est ouvert pour chaque établissement. Si vous fixez un délai de réponse, l’échange apparaît en retard une fois ce délai dépassé.',
-  'Konuşmaya eklenen metin belgesini özetler, kredi harcar.': 'Résume le document texte joint à la conversation ; consomme des crédits.',
+  'Konuşmaya eklenen metin belgesini özetler, yüklenen dosya hakkındaki soruyu yanıtlar; kredi harcar.': 'Résume le document texte joint à la conversation et répond à une question sur un fichier envoyé ; consomme des crédits.',
   'Konuya basınca yazışma açılır: karşı yanın mesajı ne zaman gördüğü, dosyalar, göreve ya da destek talebine çevirme orada.': 'Cliquez sur un sujet pour ouvrir l’échange : vous y voyez quand l’autre partie a lu le message, les fichiers, et pouvez le convertir en tâche ou en demande d’assistance.',
   'Kopyala': 'Copier',
   'Kopyalandı': 'Copié',

@@ -9,6 +9,8 @@
  * araca eşlenir (`matchTool`). Eşleşmeyen soru, sağlayıcı varsa ona gider;
  * yoksa asistan hazır soruları önerir.
  */
+import { asksOpenDebt, asksTomorrow, HOW_TO, matchReport, NOT_LATE_STAFF, takeNames, unitName } from './report-questions';
+
 export type ToolCategory = 'SALES' | 'FINANCE' | 'STAFF' | 'OPERATIONS';
 
 export const CATEGORY_LABEL: Record<ToolCategory, string> = {
@@ -38,6 +40,10 @@ export interface ToolMeta {
    * Bu araçlar hazır soru olarak gösterilmez; serbest metinden ve MCP'den çağrılır.
    */
   input?: { kind: 'id' | 'name'; description: string };
+  /** Dönemi sorudan okuyan rapor aracı; eşleşmesi `report-questions.ts` içindedir (`match` boş). Ciro soruları da orada eşleşir. */
+  period?: boolean;
+  /** Kişi bazında sonuç: adlar modele ve dış asistana gönderilmez, sonuç yorumlatılmaz. */
+  personal?: boolean;
 }
 
 export const TOOL_CATALOG: ToolMeta[] = [
@@ -64,7 +70,7 @@ export const TOOL_CATALOG: ToolMeta[] = [
     question: 'Bugünkü ciro ne kadar?',
     description: 'Şube iş günü bazında net ciro, iadeler, fiş sayısı ve geçen haftanın aynı saatine göre fark.',
     category: 'SALES',
-    match: [['bugun', 'ciro'], ['bugun', 'satis'], ['bugun', 'hasilat'], ['bugun', 'ne kadar satt'], ['sube', 'ciro'], ['sube', 'karsilastir'], ['hangi sube', 'satti'], ['ciro ne kadar'], ['gunluk ciro'], ['bugun', 'kac fis']],
+    match: [],
     featured: true,
   },
   {
@@ -108,14 +114,22 @@ export const TOOL_CATALOG: ToolMeta[] = [
     question: 'Dünkü ciro ne kadar?',
     description: 'Dünün net cirosu, fiş sayısı ve ortalama sepet; önceki gün ve geçen haftanın aynı günüyle karşılaştırma, şube kırılımı.',
     category: 'SALES',
-    match: [['dun', 'ciro'], ['dun', 'satis'], ['dun', 'hasilat'], ['dun', 'fis']],
+    match: [],
   },
   {
     key: 'revenue_week',
     question: 'Bu haftanın cirosu geçen haftaya göre nasıl?',
     description: 'Bu haftanın bugüne kadarki net cirosu ile geçen haftanın aynı dönemi, şube kırılımı ve değişim yüzdesi.',
     category: 'SALES',
-    match: [['hafta', 'ciro'], ['hafta', 'satis']],
+    match: [],
+  },
+  {
+    key: 'revenue_period',
+    question: 'Bu ay ciro ne kadar?',
+    description: 'Seçilen dönemde net ciro ve fiş sayısı: şube şube tablo ve önceki eşit dönemle karşılaştırma. Dönem verilmezse bugün.',
+    category: 'SALES',
+    match: [],
+    period: true,
   },
   {
     key: 'pending_approvals',
@@ -178,7 +192,7 @@ export const TOOL_CATALOG: ToolMeta[] = [
     question: 'Geciken görevler hangileri?',
     description: 'Son 7 günde son zamanı geçmiş ve hâlâ açık olan görevler (şube, sorumlu).',
     category: 'OPERATIONS',
-    match: [['gorev'], ['geciken', 'is']],
+    match: [['gorev'], ['gecik', 'gorev'], ['geciken isler'], ['gecikmis isler'], ['geciken is var']],
   },
   {
     key: 'expenses_month',
@@ -192,7 +206,73 @@ export const TOOL_CATALOG: ToolMeta[] = [
     question: 'Vadesi geçen faturalar ne kadar?',
     description: 'Vadesi geçen ve yaklaşan tedarikçi borçları ile müşteri alacakları, onay bekleyen belge sayısı.',
     category: 'FINANCE',
-    match: [['vade'], ['fatura'], ['borc'], ['alacak'], ['gecik', 'tahsilat'], ['gecik', 'odeme']],
+    match: [['vade'], ['fatura'], ['borc'], ['alacak'], ['alacag'], ['gecik', 'tahsilat'], ['gecik', 'odeme']],
+  },
+  {
+    key: 'sales_by_category',
+    question: 'Bu ay hangi kategori ne kadar ciro yaptı?',
+    description: 'Seçilen dönemde kategorilere göre ürün satış tutarı, adet ve pay (satış sayıları raporu).',
+    category: 'SALES',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'busiest_hours',
+    question: 'Bu ay en yoğun saatler hangileri?',
+    description: 'Seçilen dönemde saatlere göre kapanan satış fişi sayısı ve payı.',
+    category: 'SALES',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'cancellations',
+    question: 'Bu ay iptaller, silinen ürünler ve zayi ne kadar?',
+    description: 'Seçilen dönemde iptal edilen fişler, fişten silinen ürünler, bunların zayi olanı ve stokta girilen zayi.',
+    category: 'SALES',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'branch_change',
+    question: 'Şube ciroları önceki döneme göre nasıl değişti?',
+    description: 'Şubelerin net cirosu ve önceki dönemin aynı uzunluktaki bölümüne göre değişimi.',
+    category: 'SALES',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'staff_sales',
+    question: 'Bu ay personelin satışları ne kadar?',
+    description: 'Seçilen dönemde kişi başına satış tutarı ve pay (garson satışları raporu).',
+    category: 'STAFF',
+    match: [],
+    period: true,
+    personal: true,
+  },
+  {
+    key: 'staff_breaks',
+    question: 'Bu ay kim ne kadar mola yaptı?',
+    description: 'Seçilen dönemde kişi başına mola sayısı, toplam ve ortalama süre, süresi aşılan molalar.',
+    category: 'STAFF',
+    match: [],
+    period: true,
+    personal: true,
+  },
+  {
+    key: 'income_expense',
+    question: 'Son 6 ayın gelir ve gideri nasıl?',
+    description: 'Ay ay ciro, gider ve aradaki fark (gider grafiği raporu). Dönem verilmezse son 6 ay.',
+    category: 'FINANCE',
+    match: [],
+    period: true,
+  },
+  {
+    key: 'net_profit',
+    question: 'Bu ay net kâr ve kâr marjı ne kadar?',
+    description: 'Tahmini kâr: ciro, giderler, sabit maliyetler, personel maliyeti ve kâr oranı; eksik veriler belirtilir.',
+    category: 'FINANCE',
+    match: [],
+    period: true,
   },
   {
     key: 'find_sale',
@@ -232,6 +312,10 @@ const QUERY_STOP = new Set(
   ).split(' '),
 );
 
+/** Aynı sözcüklerin çekimli hâlleri: "tedarikçilere borcum", "müşterilerden alacağımız", "ödedim". */
+const QUERY_STOP_FORMS =
+  /^(?:(?:cari|tedarikci|musteri|borc|alaca[kg]|bakiye|fatura|fis|adisyon|belge|hesa[pb]|ekstre)(?:l[ae]r)?(?:[iu]?m(?:[iu]z)?|[iu]n[iu]z|s?[iu]n?)?(?:n?[dt][ae]n?|[yn]?[aeiu]|n?[iu]n|y?l[ae])?|ode\w*|al(?:iyor|di|mis)\w*|kim(?:e|lere|den)|bizim|benim|daha|fazla|yok)$/;
+
 /**
  * k5-kapanis (78): tek kayıt aracının arama metni. `id` türünde metindeki
  * rakam içeren ilk sözcük; `name` türünde anahtar sözcükler atıldıktan sonra
@@ -248,7 +332,7 @@ export function toolQuery(key: string, text: string): string {
   }
   const kept = words.filter((w) => {
     const n = normalizeTr(w.split(/['’]/)[0]);
-    return n.length > 1 && !QUERY_STOP.has(n);
+    return n.length > 1 && !QUERY_STOP.has(n) && !QUERY_STOP_FORMS.test(n);
   });
   return kept
     .map((w) => w.split(/['’]/)[0])
@@ -268,6 +352,15 @@ const FOLLOW_UPS: Record<string, string[]> = {
   expenses_month: ['overdue_invoices', 'revenue_week'],
   revenue_yesterday: ['revenue_today', 'revenue_week'],
   revenue_week: ['revenue_today', 'revenue_yesterday'],
+  revenue_period: ['branch_change', 'sales_by_category', 'busiest_hours'],
+  sales_by_category: ['busiest_hours', 'staff_sales', 'branch_change'],
+  busiest_hours: ['sales_by_category', 'staff_sales'],
+  cancellations: ['sales_by_category', 'critical_stock'],
+  branch_change: ['sales_by_category', 'net_profit'],
+  staff_sales: ['sales_by_category', 'busiest_hours'],
+  staff_breaks: ['late_today', 'working_now'],
+  income_expense: ['net_profit', 'expenses_month'],
+  net_profit: ['income_expense', 'expenses_month'],
 };
 
 /** Preserve priority order without suggesting a disabled module or a tool
@@ -304,6 +397,13 @@ export function normalizeTr(text: string): string {
     .trim();
 }
 
+/**
+ * Rapor sorusunun sadeleştirilmiş hâli. "Şu" ile "su" sadeleşince aynı yazılır:
+ * işaret sözcüğü "o" olur, "su" bir ürün ya da gider olarak kalır.
+ */
+export const reportText = (text: string) =>
+  normalizeTr(text.replace(/(?<!\p{L})[şŞ][uU](?!\p{L})(?!\s+an(?!\p{L}))/gu, 'o')).replace(/^su (?=(?:garson|kasiyer|personel)\w* satis)/, '');
+
 const MONTHS = 'ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik';
 const WEEKDAYS = 'pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar';
 /** Bugünden başka bir dönemi soran sözcükler (normalizeTr sonrası). */
@@ -311,32 +411,59 @@ const OTHER_PERIOD = new RegExp(
   `\\b(dun\\w*|yarin\\w*|hafta\\w*|aylik|aylar\\w*|yillik|sene\\w*|yil|yilin|yilki|gecen (ay|yil|gun)\\w*|(bu|onceki) (ay|yil)\\w*|onceki gun\\w*|evvelsi|evvelki` +
   `|(${MONTHS})(ta|da|tan|dan|in|un|taki|daki)?|(${WEEKDAYS})(ye|ya|yi|nin|leri|lari|ki| gunu)?|ramazan\\w*|bayram\\w*|son \\d+|\\d{1,2} \\d{1,2} \\d{2,4})\\b`,
 );
-/** "En çok satan garson / şube" ürün sorusu değildir; "ürün" geçiyorsa öyledir. */
-const NOT_PRODUCT = /\b(garson|kasiyer|personel|calisan|sube)\w*/;
+/** "En çok satan garson / şube / gün" ürün sorusu değildir; "ürün" geçiyorsa öyledir. */
+const NOT_PRODUCT =
+  /\b(?:garson|kasiyer|personel|calisan|sube|masa)\w*|\b(?:kisi\w*|kim(?:ler)?|ne zaman)\b|\bhangi (?:gun|hafta|ay|saat|mevsim)\w*|\b(?:satan|satis yap(?:an|ilan)) (?:gun|hafta|ay|saat)(?:ler\w*|lar\w*|imiz|umuz)?\b/;
+
+/** Bütün şubelerin tek toplamını veren araçlar: adı yazılan şubeyi süzemez. */
+const NO_UNIT = ['expenses_month', 'overdue_invoices', 'top_products_today', 'payments_today'];
+/** Yalnız bugünü gösteren personel araçları. */
+const STAFF_TODAY = ['late_today', 'working_now'];
+
+/** Anahtar sözcükleri tutan ama soruyu yanıtlamayan araç; yerine daha zayıf bir eşleşme de verilmez. `unnamed`: şube adları çıkarılmış metin. */
+function wrongNeighbour(key: string, n: string, unnamed: string, namesUnit: boolean): boolean {
+  if (key !== 'setup_status' && HOW_TO.test(n)) return true;
+  if (namesUnit && NO_UNIT.includes(key)) return true;
+  if (key === 'late_today' && NOT_LATE_STAFF.test(n)) return true;
+  if (STAFF_TODAY.includes(key) && OTHER_PERIOD.test(n.replace(/\bgecen \w+ gore\b/g, ''))) return true;
+  if (key === 'tomorrow_shifts' && !asksTomorrow(unnamed)) return true;
+  return key === 'overdue_invoices' && !asksOpenDebt(unnamed);
+}
 
 /**
  * Serbest metni bir araca eşler. Hazır sorunun kendisi her zaman eşleşir;
  * değilse en çok sözcüğü tutan anahtar grubu kazanır. Eşleşme yoksa null.
+ * `names`: soranın panelde gördüğü şube ve işletme adları (rapor soruları için).
  */
-export function matchTool(text: string): string | null {
+export function matchTool(text: string, names: string[] = []): string | null {
   const n = normalizeTr(text);
   if (!n) return null;
   for (const t of TOOL_CATALOG) if (normalizeTr(t.question) === n) return t.key;
+  const units = names.map((x) => unitName(normalizeTr(x)));
+  const report = matchReport(reportText(text), units);
+  // Tek şubeli hesapta (bir şube, bir işletme adı) bütün toplam zaten o şubenindir.
+  const { rest, found } = takeNames(reportText(text), units);
+  const namesUnit = units.length > 2 && found.length > 0;
+  const right = (key: string | null) => (key && wrongNeighbour(key, n, rest, namesUnit) ? null : key);
+  if (report.key !== undefined) return right(report.key);
   // Sabit bir iş gününe bakan araç, farklı dönem için yanlış rakam vermesin.
   const otherPeriod = OTHER_PERIOD.test(n);
+  // "Bostancı" semt adı "boşta" sözcüğü sayılmaz.
+  const words = n.replace(/\bbostanci\w*/g, '');
   let best: { key: string; score: number } | null = null;
   for (const t of TOOL_CATALOG) {
     if (otherPeriod && (t.key === 'daily_priorities' || (t.category === 'SALES' && t.key.endsWith('_today')))) continue;
+    if (report.foreign && t.category === 'SALES') continue;
     if (t.key === 'top_products_today' && NOT_PRODUCT.test(n) && !n.includes('urun')) continue;
     // k5-kapanis (78): tek kayıt aracı ancak metinde numara/ad varsa eşleşir; varsa daha özgüldür.
     if (t.input && !toolQuery(t.key, text)) continue;
     for (const group of t.match) {
-      if (!group.every((w) => n.includes(w))) continue;
+      if (!group.every((w) => words.includes(w))) continue;
       const score = group.reduce((a, w) => a + w.length, 0) + (t.input ? 2 : 0);
       if (!best || score > best.score) best = { key: t.key, score };
     }
   }
-  return best?.key ?? null;
+  return right(best?.key ?? null);
 }
 
 /** Günün saatine göre selamlama (Türkiye saati). */

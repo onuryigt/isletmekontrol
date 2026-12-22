@@ -19,6 +19,7 @@ import {
   DenominationCount,
   denominationTotal,
   eachDay,
+  hasTillData,
   LINE_KIND_LABEL,
   LineKind,
   MAX_CLOSING_RANGE_DAYS,
@@ -210,7 +211,7 @@ export class ClosingsService {
         total: manual?.total ?? 0,
         note: manual?.note ?? null,
         lines: lines.map((l) => ({ lineId: l.id, name: l.name, kind: l.kind, amount: amountOf.get(l.id) ?? 0 })),
-        tillNet: till && (till.receipts > 0 || till.net !== 0) ? till.net : null,
+        tillNet: hasTillData(till) ? till.net : null,
         canManage: access.coversBranch('FINANCE_MANAGE', branch),
       };
     });
@@ -245,7 +246,7 @@ export class ClosingsService {
         meta: { branchName: branch.name, businessDate: day, total, previousTotal: before?.total ?? null },
       });
       const till = access.moduleEnabled('SALES') ? (await tillDays(tx, [branch], day, day)).get(dayKey(branch.id, day)) : undefined;
-      const hasTill = !!till && (till.receipts > 0 || till.net !== 0);
+      const hasTill = hasTillData(till);
       return {
         id: row.id,
         branchId: branch.id,
@@ -293,7 +294,7 @@ export class ClosingsService {
           select: { name: true, kind: true, lastDataAt: true },
         })
       : [];
-    const hasTillSales = !!till && (till.receipts > 0 || till.net !== 0);
+    const hasTillSales = hasTillData(till);
     const pos = await posOfflineWarnings(tx, branch, day);
     return [...closingWarnings({
       now: this.now(),
@@ -605,7 +606,7 @@ export class ClosingsService {
       });
 
       // Kasası olmayan işletme: beyan günün cirosu olarak kaydedilir (kasa verisi ya da elle giriş varsa dokunulmaz).
-      const hasTill = !!d.till && (d.till.receipts > 0 || d.till.net !== 0);
+      const hasTill = hasTillData(d.till);
       const wantsRevenue = dto.saveAsRevenue === undefined ? d.manual?.origin === 'CLOSING' : dto.saveAsRevenue;
       if (submit && wantsRevenue && !hasTill && figures.declaredTotal >= 0 && (!d.manual || d.manual.origin === 'CLOSING')) {
         const revLines = lines.map((l) => ({ lineId: l.id, name: l.name, kind: l.kind, amount: l.kind === 'CASH' ? figures.cashDeclared : l.declared })).filter((l) => l.amount > 0);

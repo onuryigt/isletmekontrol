@@ -258,6 +258,10 @@ function salePayment(p: MirrorPayment): NormalizedPayment {
 
 type SaleItemOut = NormalizedSale['items'][number];
 
+/** Adisyonun satış satırını kayıtlı satış satırıyla eşleştiren anahtar (not, seçeneğin ürününü ve menünün adını taşır). */
+export const saleItemKey = (r: { productKey?: string | null; note?: string | null; inBundle?: boolean }) =>
+  JSON.stringify([r.productKey, r.note?.trim().slice(0, 300) || null, !!r.inBundle]);
+
 /** Adisyon satır ağacını satış satırlarına çevirir (sıra korunur). */
 export function saleItems(active: MirrorLine[], pricing?: Pricing, cuts?: Map<string, Cut[]>): SaleItemOut[] {
   const kids = new Map<string, MirrorLine[]>();
