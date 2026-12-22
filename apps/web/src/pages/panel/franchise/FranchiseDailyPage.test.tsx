@@ -19,8 +19,8 @@ function report(parts: DailyCurrencyTotal[]) {
     discount: null, treat: null, cancelledTotal: null, returnTotal: null } : parts[0];
   const units = { currency: money.currency, currencies: parts.map(p => p.currency), currencyTotals: mixed ? parts : [] };
   const data: DailyReport = {
-    ...units, day: '2026-12-22', compareDay: '2026-12-15', totals: money, alertCount: 0, silentCount: 0,
-    rows: [{ ...money, ...units, branchId: '1', branch: 'Kordon', business: 'Kafe', rank: 1, share: 0, alerts: [], prevReceipts: 1 }],
+    ...units, day: '2026-12-22', compareDay: '2026-12-15', totals: money, alertCount: mixed ? 1 : 0, silentCount: 0,
+    rows: [{ ...money, ...units, branchId: '1', branch: 'Kordon', business: 'Kafe', rank: 1, share: 0, alerts: mixed ? ['Yüksek iptal oranı'] : [], prevReceipts: 1 }],
   };
   const access = ownerAccess();
   access.account.businessModel = 'FRANCHISE';
@@ -37,6 +37,7 @@ it.each([false, true])('şube ve ağ tutarlarını ayrı gösterir, dar ekran %s
   expect(screen.getByRole('region', { name: 'TRY' })).toHaveTextContent('₺50,10');
   expect(screen.getByText('Kordon · EUR')).toBeVisible();
   expect(screen.getByText('Kordon · TRY')).toBeVisible();
+  expect(screen.getAllByText('Yüksek iptal oranı')).toHaveLength(1);
   expect(document.body).not.toHaveTextContent('₺0,00');
   expect(document.body).not.toHaveTextContent('₺175,35');
   expect(document.body).not.toHaveTextContent('%0');

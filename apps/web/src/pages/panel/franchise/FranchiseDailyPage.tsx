@@ -72,7 +72,7 @@ export function FranchiseDailyPage() {
   const mixed = !!r?.currencyTotals?.length;
   // Aynı şubede farklı birimler varsa tutarları ayrı satırlarda göster.
   const rows = (r?.rows ?? []).flatMap((row) =>
-    row.currencyTotals?.length ? row.currencyTotals.map((part) => ({ ...row, ...part })) : [row],
+    row.currencyTotals?.length ? row.currencyTotals.map((part, index) => ({ ...row, ...part, alerts: index === 0 ? row.alerts : [] })) : [row],
   );
   const share = (x: DailyRow) => x.currencyTotals?.length || x.currency === null ? '—' : `%${x.share.toLocaleString(currentLocale())}`;
   const branch = (x: DailyRow) => mixed || x.currencyTotals?.length ? `${x.branch} · ${x.currency ?? '—'}` : `${x.rank}. ${x.branch}`;
