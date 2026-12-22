@@ -246,6 +246,22 @@ const words: Record<string, [string, string, string, string, string, string]> = 
   "Select your name{time}": ["Kies uw naam{time}","Выберите своё имя{time}","Ismingizni tanlang{time}","Wybierz swoje imię{time}","Alegeți numele{time}","Odaberite svoje ime{time}"],
   "PIN locked{time}": ["Pincode geblokkeerd{time}","ПИН заблокирован{time}","PIN qulflangan{time}","PIN zablokowany{time}","PIN blocat{time}","PIN zaključan{time}"],
   "Ticket {id} on hold.": ["Bon {id} in de wacht.","Счёт {id} отложен.","Hisob {id} kutishda.","Rachunek {id} wstrzymany.","Nota {id} în așteptare.","Račun {id} na čekanju."],
+  "Person": ["Persoon","Гость","Kishi","Osoba","Persoană","Osoba"],
+  "Enter 2 to 999 people.": ["Voer 2 tot 999 personen in.","Укажите от 2 до 999 гостей.","2 dan 999 gacha kishi sonini kiriting.","Podaj liczbę osób od 2 do 999.","Introduceți între 2 și 999 de persoane.","Unesite od 2 do 999 osoba."],
+  "Each share must be at least one cent.": ["Elk deel moet minstens één cent zijn.","Каждая доля должна быть не меньше одной копейки.","Har bir ulush kamida bir tiyin bo‘lishi kerak.","Każda część musi wynosić co najmniej jeden grosz.","Fiecare parte trebuie să fie de cel puțin un ban.","Svaki deo mora biti najmanje jednu paru."],
+  "Split the balance into equal cash payments": ["Verdeel het resterende bedrag in gelijke contante betalingen","Разделить остаток на равные платежи наличными","Qoldiqni teng naqd to‘lovlarga bo‘lish","Podziel pozostałą kwotę na równe płatności gotówką","Împarte suma rămasă în plăți egale în numerar","Podeli preostali iznos na jednake gotovinske uplate"],
+  "Split equally": ["Gelijk verdelen","Разделить поровну","Teng bo‘lish","Podziel po równo","Împărțiți egal","Podeli jednako"],
+  "How many people?": ["Hoeveel personen?","Сколько гостей?","Necha kishi?","Ile osób?","Câte persoane?","Koliko osoba?"],
+  "Payment conditions changed. Check the ticket and payments before taking more cash.": ["De betaalvoorwaarden zijn gewijzigd. Controleer de rekening en betalingen voordat u meer geld aanneemt.","Условия оплаты изменились. Проверьте счёт и платежи перед следующим приёмом наличных.","To‘lov shartlari o‘zgardi. Yana naqd pul olishdan oldin hisob va to‘lovlarni tekshiring.","Warunki płatności się zmieniły. Sprawdź rachunek i płatności przed przyjęciem kolejnej wpłaty.","Condițiile de plată s-au schimbat. Verificați nota și plățile înainte de o nouă încasare.","Uslovi plaćanja su promenjeni. Proverite račun i uplate pre sledeće naplate."],
+  "Remaining": ["Resterend","Остаток","Qoldiq","Pozostało","Rest de plată","Preostalo"],
+  "Other registers cannot see this change. Take all payments here.": ["Andere kassa’s zien deze wijziging niet. Ontvang alle betalingen hier.","Другие кассы не видят это изменение. Принимайте все платежи здесь.","Boshqa kassalar bu o‘zgarishni ko‘rmaydi. Barcha to‘lovlarni shu yerda oling.","Inne kasy nie widzą tej zmiany. Przyjmuj wszystkie płatności tutaj.","Celelalte case nu văd modificarea. Încasați toate plățile aici.","Druge kase ne vide ovu izmenu. Sve uplate primite ovde."],
+  "people": ["personen","чел.","kishi","os.","pers.","os."],
+  "Number of people": ["Aantal personen","Число гостей","Kishilar soni","Liczba osób","Număr de persoane","Broj osoba"],
+  "Each share is a separate cash payment.": ["Elk deel is een aparte contante betaling.","Каждая доля оплачивается наличными отдельно.","Har bir ulush alohida naqd to‘lovdir.","Każda część to osobna płatność gotówką.","Fiecare parte este o plată separată în numerar.","Svaki deo je zasebna gotovinska uplata."],
+  "Received": ["Ontvangen","Получено","Qabul qilindi","Otrzymano","Primit","Primljeno"],
+  "Change": ["Wisselgeld","Сдача","Qaytim","Reszta","Rest","Kusur"],
+  "End split": ["Verdeling stoppen","Завершить разделение","Bo‘lishni tugatish","Zakończ podział","Încheiați împărțirea","Završi podelu"],
+  "Split": ["Verdelen","Разделить","Bo‘lish","Podziel","Împărțiți","Podeli"],
 };
 export function translate(language: PosLanguage, tr: string, english: string): string {
   if (language === 'tr') return tr;
