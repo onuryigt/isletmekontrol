@@ -87,6 +87,8 @@ describe('kritik seviye girilmemiş ürünler', () => {
     await everywhere(counts(2, 2, 0));
     await entry(kadikoyDepo, seker);
     await everywhere(counts(2, 2, 1));
+    // Bir şubede seviye varken ötekinde yoksa ürünün tümüne "Yeterli" denmez.
+    expect((await api().get('/stock/levels/export').query({ businessId: A.businessId, format: 'csv' }).expect(200)).text).toMatch(/Şeker;.*;Bazı şubelerde kritik seviye yok;/);
     expect(await get('/stock/overview', { branchId: A.branchId })).toMatchObject(counts(2, 2, 0));
     expect(await get('/stock/overview', { branchId: kadikoyId })).toMatchObject(counts(2, 1, 1));
     expect((await get('/stock/levels', { branchId: kadikoyId })).total).toMatchObject(counts(2, 1, 1));

@@ -250,7 +250,7 @@ export class StockLevelsService {
       ...s.warehouses.map((w, i): CsvColumn<Row> => ({ header: multiBranch ? `${branchName.get(w.branchId)} / ${w.name}` : w.name, value: (r) => r.byWarehouse[i].quantity })),
       { header: t(lang, 'Toplam'), value: (r) => r.quantity },
       { header: t(lang, 'Kritik seviye'), value: (r) => r.criticalLevel ?? '' },
-      { header: t(lang, 'Durum'), value: (r) => (r.critical ? t(lang, 'Kritik') : r.levelTracked ? t(lang, 'Yeterli') : t(lang, 'Kritik seviye yok')) },
+      { header: t(lang, 'Durum'), value: (r) => (r.critical ? t(lang, 'Kritik') : !r.levelTracked ? t(lang, 'Kritik seviye yok') : r.levelMissing ? t(lang, 'Bazı şubelerde kritik seviye yok') : t(lang, 'Yeterli')) },
       { header: t(lang, 'Son alış fiyatı (TL)'), value: (r) => tlCost(r.lastCost) },
       { header: t(lang, 'Stok değeri (TL)'), value: (r) => tl(r.stockValue) },
     ];
