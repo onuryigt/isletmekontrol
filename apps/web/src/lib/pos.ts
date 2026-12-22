@@ -952,6 +952,7 @@ export interface Ticket {
   // ---- POS-10a/10b ----
   /** Adisyon terminal çevrimdışıyken açıldı (sunucu işareti). */
   offline?: boolean;
+  clientOpenedAt?: string | null;
   /** POS-10b: ödemesi cihazdaki kuyrukta; adisyon yerelde kapandı ("Kapandı (kuyrukta)"). */
   queuedClose?: boolean;
   /** POS-4b: kişi başı servis ücreti var ama kişi sayısı yok (ücret uygulanmadı). */

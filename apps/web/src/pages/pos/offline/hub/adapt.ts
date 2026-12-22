@@ -1,4 +1,4 @@
-import { evaluateAutomatic, hasTimedPromotions, promotionTime, type PriceRules } from '../../automaticPricing';
+import { evaluateAutomatic, hasTimedPromotions, promotionClock, promotionOpening, promotionTime, type PriceRules } from '../../automaticPricing';
 /**
  * Yerel merkez: `HubTicket` ↔ ekran adisyonu dönüşümünün TEK yeri.
  *
@@ -120,6 +120,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   }] : []), menu.items, menu.groups, menu.pricing) : null;
   if (projected) base = projected;
   const edits = projected ? [] : entries;
+  const clock = promotionClock(base, edits.find(e => e.cmd?.type === 'PAY')?.createdAt);
   const addedAt = new Map(base.lines.map(l => [l.id, l.orderedAt ?? l.createdAt]));
   let lines: HubLine[] = base.lines.map((l: ViewLine) => ({
     ...(l.orderedAt ? { orderedAt: l.orderedAt } : {}),
@@ -153,8 +154,8 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     } else if (c.type === 'ADD_ITEM') {
       const added = addedLines(e, c as AddItem, itemName, menu);
       for (const l of added) {
-        addedAt.set(l.id, e.createdAt);
-        l.orderedAt = e.createdAt;
+        l.orderedAt = clock(e.createdAt);
+        addedAt.set(l.id, l.orderedAt);
       }
       lines = [...lines, ...added];
     } else if (c.type === 'SET_QUANTITY' && 'lineId' in c) {
@@ -182,7 +183,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   }
   const timed = !base.paidTotal && !base.pendingTotal && hasTimedPromotions(menu?.pricing);
   const changed = edits.some(e => e.cmd && (changesPrice(e.cmd) || (timed && e.cmd.type !== 'PAY')));
-  const promotionsAt = changed ? promotionTime(base, edits) : base.promotionsAt;
+  const promotionsAt = changed ? promotionTime(base, edits, clock) : base.promotionsAt;
   const priced = lines.every(l => !l.incomplete && l.total != null);
   const auto = changed && menu ? evaluateAutomatic(base,
     lines.map(l => ({ ...l, createdAt: addedAt.get(l.id) })), menu.items, menu.pricing, promotionsAt ?? null) : null;
@@ -213,6 +214,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const ticket: HubTicket = {
     orderType: base.orderType,
     promotionsAt,
+    promotionOpenedAt: promotionOpening(base),
     ...(manual ? { manualPromotion: true } : {}),
     id: base.id,
     tableId: base.tableId ?? null,
@@ -324,7 +326,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     version: 0,
     orderType: h.orderType ?? (h.tableId ? 'DINE_IN' : 'TAKEAWAY'),
     ...(h.manualPromotion ? { hubManualPromotion: true } : {}),
-    openedAt: at,
+    openedAt: h.promotionOpenedAt ?? at,
     openedByName: '',
     closedAt: null,
     closedByName: null,
