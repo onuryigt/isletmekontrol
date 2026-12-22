@@ -19,7 +19,7 @@ afterEach(() => void vi.useRealTimers());
 const add = (menuItemId: string, at = NOW): Op => ({ at, cmd: { type: 'ADD_ITEM', menuItemId, quantity: 1 } });
 const row = (id: string, item: string, over: Partial<Row> = {}): Row => ({ id, item, unit: items.get(item)!.price, qty: 1, tax: items.get(item)!.taxRateBp, at: NOW, sent: true, ...over });
 const run = (rows: Row[], terms: Terms, defs: ReturnType<typeof autoPromo>[], ops: Op[]) =>
-  ({ want: amounts(serverPrice(rows, terms, defs, ops)), t: tills(serverTicket(rows, terms, defs), ops, rulesOf(defs, NO_SERVICE)) });
+  ({ want: { ...amounts(serverPrice(rows, terms, defs, ops)), rows: serverPrice(rows, terms, defs, ops).rows }, t: tills(serverTicket(rows, terms, defs), ops, rulesOf(defs, NO_SERVICE)) });
 
 describe('KIRMIZI · aynı ürün kesintide iki kez eklenince ana kasanın yayını', () => {
   // Sunucu ve satış ekranı ikinci simidi ilk kaleme ekler; yayın iki ayrı kalem hesaplar.
@@ -100,12 +100,16 @@ describe('KIRMIZI · satış ekranının kalem birleştirmesi sunucudan farklı'
     expect(t.own.total).toBe(3_000);
   });
 
-  it('aynı seçimle iki kez eklenen ürün sunucuda tek kalemdir: 2 × 77,77 = 155,54, %50 = 77,77', () => {
-    const acili: Op = { at: NOW, cmd: { type: 'ADD_ITEM', menuItemId: 'durum', quantity: 1, options: [{ optionId: 'aci' }] } };
-    const { want, t } = run([], {}, [autoPromo({ effectValue: 5000 })], [acili, acili]);
+  it('tek eklemede dağıtılan aynı seçimler tek kalemdir: 2 × 77,77 = 155,54, %50 = 77,77', () => {
+    // Kesintide ayrı ayrı eklenen seçimli ürün sunucuda ayrı kalemdir (§25); sunucunun sonucu aşağıdadır.
+    const units = [{ options: [{ optionId: 'aci' }] }, { options: [{ optionId: 'aci' }] }];
+    const { want, t } = run([], {}, [autoPromo({ effectValue: 5000 })], [{ at: NOW, cmd: { type: 'ADD_ITEM', menuItemId: 'durum', units } as TicketCommand }]);
+    expect(want.rows.map((r) => r.qty)).toEqual([2]);
     expect(want.total).toBe(7_777);
     expect.soft(t.own.total).toBe(7_777);
     expect.soft(t.hub.ticket.net).toBe(7_777);
+    const acili: Op = { at: NOW, cmd: { type: 'ADD_ITEM', menuItemId: 'durum', quantity: 1, options: [{ optionId: 'aci' }] } };
+    expect(serverPrice([], {}, [autoPromo({ effectValue: 5000 })], [acili, acili]).price.total).toBe(7_776);
   });
 });
 
