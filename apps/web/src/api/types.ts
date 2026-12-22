@@ -214,6 +214,7 @@ export interface Unit {
 }
 
 export interface Member {
+  loginType?: 'PANEL' | 'TILL';
   id: string;
   status: MembershipStatus;
   user: User;
@@ -247,6 +248,7 @@ export interface DocumentSummary {
 }
 
 export interface PersonView {
+  loginType?: Member['loginType'];
   id: string;
   status: MembershipStatus;
   state: PersonState;
@@ -3310,6 +3312,7 @@ export interface MemberProfile {
   today: string;
   timeZone: string;
   person: {
+    loginType?: Member['loginType'];
     id: string;
     fullName: string;
     email: string;

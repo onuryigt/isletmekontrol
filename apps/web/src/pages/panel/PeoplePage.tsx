@@ -119,7 +119,8 @@ export function matchesSearch(m: Pick<Member, 'user'>, q: string): boolean {
   const digits = needle.replace(/\D/g, '');
   return (
     fold(m.user.fullName).includes(needle) ||
-    fold(m.user.email).includes(needle) ||
+    fold(m.user.email ?? '').includes(needle) ||
+    (m.loginType === 'TILL' && fold(translate('Kasa personeli')).includes(needle)) ||
     (digits.length >= 3 && (m.user.phone ?? '').replace(/\D/g, '').includes(digits))
   );
 }
@@ -300,7 +301,7 @@ export function PeoplePage() {
       const month = ov.get(m.id);
       return [
         m.user.fullName,
-        m.user.email,
+        m.user.email ?? '',
         m.user.phone ?? '',
         m.role.name,
         m.units.length ? m.units.map(label).join(', ') : translate('Bütün hesap'),
@@ -562,7 +563,7 @@ export function PeoplePage() {
                             }
                             secondary={
                               <>
-                                {m.user.email}
+                                <span>{m.loginType === 'TILL' ? translate('Kasa personeli') : m.user.email || '—'}</span>
                                 <br />
                                 <strong>{m.role.name}</strong>
                                 {m.units.length > 0 && ` · ${m.units.map(label).join(', ')}`}
@@ -661,8 +662,7 @@ function PersonRow(props: {
               {props.self && <Chip size="small" label={translate('Siz')} />}
             </Stack>
             <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>
-              {m.user.email}
-              {m.user.phone ? ` · ${m.user.phone}` : ''}
+              {[m.loginType === 'TILL' ? translate('Kasa personeli') : m.user.email, m.user.phone].filter(Boolean).join(' · ') || '—'}
             </Typography>
           </Box>
         </Stack>
