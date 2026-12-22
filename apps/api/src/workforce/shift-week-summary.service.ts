@@ -258,7 +258,7 @@ export class ShiftWeekSummaryService {
         const rows = await tx.$queryRaw<{ day: string; hour: number; net: number }[]>(Prisma.sql`
           SELECT to_char((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS day,
             EXTRACT(HOUR FROM (s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE ${tz})::int AS hour,
-            COALESCE(SUM(CASE WHEN s.type = 'RETURN' THEN -s.total ELSE s.total END), 0)::float8 AS net
+            COALESCE(SUM((CASE WHEN s.type = 'RETURN' THEN -1 ELSE 1 END) * (s.total - s.non_revenue_total)), 0)::float8 AS net
           FROM sales s
           WHERE s.branch_id = ${branch.id}::uuid AND s.status = 'COMPLETED' AND s.sold_at >= ${from} AND s.sold_at < ${weekFrom}
           GROUP BY 1, 2`);

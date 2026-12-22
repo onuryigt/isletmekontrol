@@ -15,6 +15,7 @@ import { addDays, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { ExpensesService } from '../finance/expenses.service';
 import { tl } from '../finance/finance';
+import { dbDate } from '../finance/finance-common';
 import { InvoicesService } from '../finance/invoices.service';
 import { LEDGER_READERS } from '../finance/ledger-common';
 import { PartiesService } from '../finance/parties.service';
@@ -30,9 +31,12 @@ import { businessLimitsOf, loadEffectiveLimits } from '../workforce/planning-lim
 import { PlanningService } from '../workforce/planning.service';
 import { hoursText } from '../workforce/shift-issues';
 import { dailyPriorities, PRIORITY_KEYS, setupStatus } from './business-brief';
-import { reportToday } from './business-day';
-import { TOOL_CATALOG, ToolMeta } from './catalog';
+import { latestWorkday, reportToday } from './business-day';
+import { matchTool, TOOL_CATALOG, ToolMeta } from './catalog';
 import { recordSources, ToolRecord } from './record-links';
+import { COVERAGE, UNITS_CHANGED, unitsOf } from './coverage';
+import type { Period } from './period';
+import { AiReportAnswers, REPORT_PERMISSION } from './report-answers';
 
 export interface ToolSource {
   label: string;
@@ -45,6 +49,17 @@ export interface ToolTable {
   rows: (string | number)[][];
 }
 
+/** Yanıtın kapsadığı şubelerin özeti; değiştiyse kapsam aynı değildir. */
+export interface AnsweredUnits {
+  units: string;
+}
+/** Rapor yanıtının çözülmüş kapsamı: takip sorusu soruyu yeniden okumaz, bunu kullanır. */
+export interface AnsweredScope extends AnsweredUnits {
+  period: Period;
+  branchId?: string;
+  businessId?: string;
+}
+
 export interface ToolResult {
   tool: string;
   text: string;
@@ -54,6 +69,8 @@ export interface ToolResult {
   denied?: boolean;
   /** Öneri anahtarları, gösterilmeden önce erişilebilir hazır sorularla kesişir. */
   followUps?: string[];
+  /** Yorumlanabilen yanıtın çözülmüş kapsamı; yalnız iletiyle saklanır, dışarı verilmez. */
+  answered?: AnsweredUnits | AnsweredScope;
   /** Ham veri (dış asistan için yapılandırılmış çıktı). */
   data?: unknown;
 }
@@ -74,6 +91,14 @@ interface ToolBranch {
 /** k5-kapanis (78): tek kayıt araçlarının arama metni. */
 export interface ToolInput {
   q?: string;
+  /** Yazılan soru: rapor araçları dönemi ve şube adını buradan okur. */
+  text?: string;
+  /** Yalnız dönem metni (dış asistan); okunamazsa varsayılana düşülmez. */
+  period?: string;
+  /** Takip sorusu: önceki yanıtın kapsamı. Verilince metin okunmaz; şubeler yine izinle denetlenir. */
+  answered?: AnsweredUnits | AnsweredScope;
+  /** Dış bağlantının izinli grupları; boşsa hepsi. Rapor, izinsiz grubun verisini yanıta katmaz. */
+  categories?: string[];
 }
 
 type Runner = (access: Access, now: Date, input: ToolInput) => Promise<RunnerResult>;
@@ -112,6 +137,7 @@ export class AiToolsService {
     private readonly expenses: ExpensesService,
     private readonly invoices: InvoicesService,
     private readonly parties: PartiesService,
+    private readonly reports: AiReportAnswers,
   ) {}
 
   /** Aracın gerektirdiği izinler (biri yeter). */
@@ -141,6 +167,7 @@ export class AiToolsService {
     find_sale: (a) => managerScope(a, 'SALES_VIEW'),
     find_invoice: (a) => LEDGER_READERS.some((p) => a.has(p)),
     find_party: (a) => LEDGER_READERS.some((p) => a.has(p)),
+    ...Object.fromEntries(Object.entries(REPORT_PERMISSION).map(([key, perm]) => [key, (a: Access) => managerScope(a, perm)])),
   };
 
   /** Modül kapalı olduğu için yanıtlanamayan araç: hangi modül. */
@@ -158,6 +185,7 @@ export class AiToolsService {
     find_sale: 'SALES_VIEW',
     find_invoice: 'FINANCE_VIEW',
     find_party: 'FINANCE_VIEW',
+    ...REPORT_PERMISSION,
   };
 
   /** Kişinin kullanabildiği araçlar. */
@@ -170,6 +198,15 @@ export class AiToolsService {
     return this.available(access).filter((t) => !t.input);
   }
 
+  /** Yazılan sorunun aracı. Rapor soruları, soranın panelde gördüğü şube ve işletme adlarıyla okunur. */
+  async match(access: Access, text: string): Promise<string | null> {
+    const ors = [...new Set(['AI_USE', ...Object.values(REPORT_PERMISSION)])].map((p) => access.branchWhere(p)).filter((w): w is Record<string, unknown> => !!w);
+    // Boş süzgeç bütün hesaptır; OR içinde yazılırsa hiçbir kayıtla eşleşmez.
+    const where = ors.some((w) => !Object.keys(w).length) ? {} : { OR: ors };
+    const rows = await this.db.run(access, (tx) => tx.branch.findMany({ where, select: { name: true, business: { select: { name: true } } } }));
+    return matchTool(text, rows.flatMap((b) => [b.name, b.business.name]));
+  }
+
   async run(key: string, access: Access, now = new Date(), input: ToolInput = {}): Promise<ToolResult> {
     // The public HTTP and MCP entrypoints already require AI_USE. Domain
     // services must also see that grant as an upper bound for every query.
@@ -179,14 +216,30 @@ export class AiToolsService {
     if (!meta || !runner) return { tool: key, text: 'Bu soruyu tanımıyorum.', sources: [], denied: true };
     if (!this.needs[key](access)) return { tool: key, ...this.deniedResult(key, access) };
     try {
+      const units = await this.coverage(key, access);
+      if (units && input.answered && input.answered.units !== units) return { tool: key, text: UNITS_CHANGED, sources: [], denied: true };
       const { records, ...out } = await runner(access, now, input);
       // k4-sadakat (78): kayıt kaynakları; kimliği ham çıktıda olmayan ya da açma izni olmayan düşer.
       const linked = recordSources(access, await this.withBranches(access, records), out.data);
-      return { tool: key, ...out, sources: [...out.sources, ...linked] };
+      return { tool: key, ...out, sources: [...out.sources, ...linked], ...(units && !out.denied ? { answered: { units } } : {}) };
     } catch (e) {
       if (e instanceof ForbiddenException || (e instanceof HttpException && e.getStatus() === 403)) return { tool: key, ...this.deniedResult(key, access) };
       throw e;
     }
+  }
+
+  /** Günlük yanıtın kapsadığı şubelerin özeti; başka araçta null. */
+  private async coverage(key: string, access: Access): Promise<string | null> {
+    const c = COVERAGE[key];
+    if (!c) return null;
+    const ors = c.perms.filter((p) => managerScope(access, p)).map((p) => access.branchWhere(p)).filter((w): w is Record<string, unknown> => !!w);
+    if (!ors.length) return unitsOf([]);
+    const rows = await this.db.run(access, (tx) =>
+      tx.branch.findMany({
+        where: { AND: [ors.some((w) => !Object.keys(w).length) ? {} : { OR: ors }, c.archived ? {} : { archivedAt: null, business: { archivedAt: null } }] },
+        select: { id: true },
+      }));
+    return unitsOf(rows.map((b) => b.id));
   }
 
   private deniedResult(key: string, access: Access): Omit<ToolResult, 'tool'> {
@@ -306,8 +359,8 @@ export class AiToolsService {
     },
 
     revenue_yesterday: async (access, now) => {
-      const tz = DEFAULT_TZ;
-      const yesterday = addDays(dayIn(now, tz), -1);
+      const today = await this.db.run(access, async (tx) => latestWorkday(tx, (await this.branchesFor(tx, access, ['SALES_VIEW'])).map((b) => b.id), now));
+      const yesterday = addDays(today ?? dayIn(now, DEFAULT_TZ), -1);
       const d = await this.overview.daily(access, { day: yesterday }, now);
       const sources = [{ label: 'Satış raporları', path: '/panel/satis-raporlari' }, { label: 'Genel bakış', path: '/panel' }];
       if (!d.sales) return { text: 'Satışları görme yetkiniz yok.', sources: [], denied: true };
@@ -333,22 +386,23 @@ export class AiToolsService {
         const sources = [{ label: 'Satış raporları', path: '/panel/satis-raporlari' }];
         if (!branches.length) return { text: 'Satışını görebildiğiniz şube yok.', sources };
         const tz = branches[0].timezone;
-        const today = dayIn(now, tz);
+        const today = (await latestWorkday(tx, branches.map((b) => b.id), now)) ?? dayIn(now, tz);
         const monday = addDays(today, 1 - isoWeekday(today));
         const thisFrom = zoned(monday, tz);
         const lastFrom = zoned(addDays(monday, -7), tz);
         const lastTo = new Date(lastFrom.getTime() + Math.max(0, now.getTime() - thisFrom.getTime()));
-        const sum = async (from: Date, to: Date) => {
+        // Satış raporu gibi: gün kayıtlı iş günüdür, ciro dışı tutar sayılmaz; saat yalnız sonu keser.
+        const sum = async (from: string, until: Date) => {
           const rows = await tx.sale.groupBy({
             by: ['branchId', 'type'],
-            where: { branchId: { in: branches.map((b) => b.id) }, status: 'COMPLETED', soldAt: { gte: from, lt: to } },
-            _sum: { total: true },
+            where: { branchId: { in: branches.map((b) => b.id) }, status: 'COMPLETED', businessDate: { gte: dbDate(from), lte: dbDate(addDays(from, 6)) }, soldAt: { lt: until } },
+            _sum: { total: true, nonRevenueTotal: true },
           });
           const out = new Map<string, number>();
-          for (const r of rows) out.set(r.branchId, (out.get(r.branchId) ?? 0) + (r.type === 'RETURN' ? -1 : 1) * (r._sum.total ?? 0));
+          for (const r of rows) out.set(r.branchId, (out.get(r.branchId) ?? 0) + (r.type === 'RETURN' ? -1 : 1) * ((r._sum.total ?? 0) - (r._sum.nonRevenueTotal ?? 0)));
           return out;
         };
-        const [cur, prev] = [await sum(thisFrom, now), await sum(lastFrom, lastTo)];
+        const [cur, prev] = [await sum(monday, now), await sum(addDays(monday, -7), lastTo)];
         const total = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
         const c = total(cur);
         const p = total(prev);
@@ -703,6 +757,9 @@ export class AiToolsService {
         records: rows.map((p) => ({ kind: 'party' as const, id: p.id, label: p.name })),
       };
     },
+
+    // Dönemi sorudan okuyan rapor araçları (report-answers.ts).
+    ...Object.fromEntries(Object.keys(REPORT_PERMISSION).map((key) => [key, ((access, now, input) => this.reports.answer(key, access, now, { ...input, answered: input.answered as AnsweredScope | undefined })) as Runner])),
   };
 }
 

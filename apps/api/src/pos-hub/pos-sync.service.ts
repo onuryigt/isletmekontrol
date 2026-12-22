@@ -494,15 +494,13 @@ export class PosSyncService {
         for (const g of groups.values()) {
           const b = await tx.branch.findUnique({
             where: { id: g.branchId },
-            select: { id: true, name: true, businessId: true, timezone: true, business: { select: { timezone: true } }, salesTarget: { select: { openHour: true, closeHour: true } } },
+            select: { id: true, name: true, businessId: true },
           });
           const all = await tx.posDayClose.findMany({ where: { branchId: g.branchId, businessDate: g.businessDate, sourceId: g.sourceId } });
           await tx.posDayClose.updateMany({ where: { id: { in: all.map((a) => a.id) } }, data: { notifiedAt: now } });
           if (!b) continue;
           const date = g.businessDate.toISOString().slice(0, 10);
-          const tz = b.timezone ?? b.business.timezone;
-          const shift = b.salesTarget ? businessDayShift(b.salesTarget) : 0;
-          const ours = await netForDay(tx, { id: b.id, tz, shift }, date, g.sourceId);
+          const ours = await netForDay(tx, b.id, date, g.sourceId);
           const zTotal = all.reduce((a, c) => a + c.total, 0);
           let tol = 100;
           if (g.sourceId) tol = (await tx.salesSource.findUnique({ where: { id: g.sourceId }, select: { reconcileTolerance: true } }))?.reconcileTolerance ?? 100;

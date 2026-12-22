@@ -2,7 +2,7 @@
  * Pano dönem seçicisi (51. aşama, saf mantık): hazır dönemler, özel aralık
  * ve karşılaştırılacak önceki dönem.
  *
- * Günler "YYYY-AA-GG" biçimindedir ve şubenin saat dilimine göre okunur.
+ * Günler "YYYY-AA-GG" biçimindedir; bugün şubenin süren kayıtlı iş günüdür.
  * Bugünü içeren dönemlerde (bugün, bu hafta, bu ay, bugünle biten özel
  * aralık) önceki dönemin son günü "aynı saate kadar" sayılır; yarım günü tam
  * günle kıyaslamamak için.
@@ -64,7 +64,7 @@ export interface ResolvedPeriod {
 export type PeriodError = { error: string };
 
 /**
- * Dönemi çözer. `today` şubenin saat dilimindeki bugündür.
+ * Dönemi çözer. `today` şubenin süren iş günüdür.
  * Hata durumunda Türkçe ileti döner (uç 400 verir).
  */
 export function resolvePeriod(preset: PeriodPreset, today: string, custom?: { from?: string; to?: string }): ResolvedPeriod | PeriodError {
@@ -142,6 +142,21 @@ export function resolvePeriod(preset: PeriodPreset, today: string, custom?: { fr
     previous: { ...previous, days: daysBetween(previous.from, previous.to) },
     includesToday: to === today,
   };
+}
+
+/**
+ * Şubelerin süren iş günlerine göre dönem. `period` ekranda yazılan dönemdir ve
+ * en ileri iş gününü bugün sayar; kesim saati gelmemiş şube "bugün" ve "dün"de
+ * `of` ile kendi gününü kullanır. Özel aralıkta takvimin bugünü de seçilebilir.
+ */
+export function periodsFor(preset: PeriodPreset, branches: { today: string; calendar: string }[], fallback: string, custom?: { from?: string; to?: string }) {
+  const latest = (days: string[]) => days.reduce((a, d) => (d > a ? d : a), days[0] ?? fallback);
+  const today = latest(branches.map((b) => b.today));
+  const calendar = latest(branches.map((b) => b.calendar));
+  const period = resolvePeriod(preset, preset === 'custom' && custom?.to === calendar ? calendar : today, custom);
+  if ('error' in period) return period;
+  const own = preset === 'today' || preset === 'yesterday';
+  return { period, today, of: (b: { today: string }) => (own ? (resolvePeriod(preset, b.today) as ResolvedPeriod) : period) };
 }
 
 /** Dönemdeki günler (eskiden yeniye). */

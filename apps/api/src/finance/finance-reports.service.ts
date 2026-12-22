@@ -325,6 +325,8 @@ export class FinanceReportsService {
           source: resolved.source,
           sourceLabel: REVENUE_SOURCE_LABEL[resolved.source],
           net: resolved.net,
+          /** Ödemelerin içinde olup ciroya girmeyen tutar (ciro dışı kategoriler). */
+          nonRevenue: resolved.source === 'TILL' ? system!.total - resolved.net! : 0,
           receipts: resolved.receipts,
           manualIgnored: resolved.manualIgnored,
           lines: system ? lines.map((l) => ({ lineId: l.id, name: l.name, kindLabel: LINE_KIND_LABEL[l.kind], amount: system.byLine.get(l.id) ?? 0 })).filter((l) => l.amount !== 0) : [],
@@ -699,6 +701,8 @@ export class FinanceReportsService {
 
     // Personel maliyeti: mevcut personel maliyeti raporundan (8-9. aşama), gün gün. Görme yetkisi yoksa boş.
     const staffByDay = new Map<string, number>();
+    // Çalışmış ama ücreti girilmemiş kişiler: maliyetleri 0 sayılır.
+    let staffMissingRates = 0;
     let staff: 'OK' | 'NO_PERMISSION' | 'PARTIAL' | 'UNAVAILABLE' = 'NO_PERMISSION';
     if (access.has('PAYROLL_VIEW') && branches.length) {
       try {
@@ -711,6 +715,8 @@ export class FinanceReportsService {
             staffByDay.set(p.key, (staffByDay.get(p.key) ?? 0) + Math.round(b.cost));
           }
         }
+        const missing = new Set(r.missingRates.map((m) => m.membershipId));
+        staffMissingRates = r.people.filter((p) => p.minutes > 0 && missing.has(p.membershipId) && p.branchIds.some((id) => ids.has(id))).length;
         staff = branches.filter((b) => !b.archived).every((b) => covered.has(b.id)) ? 'OK' : 'PARTIAL';
       } catch (e) {
         this.logger.warn(`Personel maliyeti alınamadı: ${(e as Error).message}`);
@@ -720,10 +726,12 @@ export class FinanceReportsService {
 
     const revenueByDay = new Map<string, number>();
     const manualDays = new Set<string>();
+    let hasRevenue = false;
     for (const k of new Set([...base.revenue.till.keys(), ...base.revenue.manual.keys()])) {
       const [branchId, day] = k.split('|');
       const r = base.revenue.of(branchId, day);
       revenueByDay.set(day, (revenueByDay.get(day) ?? 0) + (r.net ?? 0));
+      if (r.source !== 'NONE') hasRevenue = true;
       if (r.source === 'MANUAL') manualDays.add(day);
     }
     const expenseByDay = new Map(base.expenseRows.map((r) => [dayOf(r.businessDate), r._sum.amount ?? 0]));
@@ -790,7 +798,10 @@ export class FinanceReportsService {
       spread,
       rows,
       total: { ...totals, profit: p.profit, marginPct: p.margin },
+      /** Dönemde ciro kaydı var mı? Satış ve iadesi birbirini götüren dönemin cirosu 0'dır, "kayıt yok" değildir. */
+      hasRevenue,
       staffCostStatus: staff,
+      staffMissingRates,
       /** Sabit maliyetlerin içinde henüz ödenmemiş (beklenen) tutar. */
       pendingFixedCosts: pendingFixed,
       disclaimer: 'Bu tablo işletme içi bir tahmindir: ciro, girilen giderler, sabit maliyetler ve personel maliyetinden hesaplanır. Muhasebe kaydı ya da resmi kâr-zarar tablosu değildir; vergi, amortisman ve stok hareketi içermez.',
