@@ -273,6 +273,8 @@ class Kurulum:
         personel = parola_sor('Örnek personel')
         gerek(sahip != personel, 'Hesap sahibi ile personel parolası farklı olmalı')
         yaz('  kuruluyor (yaklaşık 5-15 dakika sürer)…')
+        # Yenileme yarıda kesilirse `kur` örnek işletmeyi tamam sanmasın.
+        (self.dizin / 'ornek-isletme').unlink(missing_ok=True)
         self.yarim_isi_durdur()
         try:
             self.dc('run', '--rm', '--no-deps', '-T', '--pull', 'never', '-e', 'DEMO_SEED=evet', '-e', 'NODE_ENV=staging', 'api',

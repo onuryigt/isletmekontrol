@@ -216,6 +216,21 @@ class Dosyalar(unittest.TestCase):
             kur.calistir('sh', '-c', 'cat; echo gizli-cikti >&2; exit 3', girdi='gizli-parola')
         self.assertNotIn('gizli', str(h.exception))
 
+    def test_kesilen_yenileme_tamam_sayilmaz(self):
+        # Örnek işletme kurulurken komut düşerse işaret kalmaz, arkada kalan kapsayıcı durdurulur.
+        self.k.dizin.joinpath('ornek-isletme').write_text('eski')
+        silinen = []
+        artik = [{'Id': 'r1', 'Config': {'Labels': {'com.docker.compose.oneoff': 'True'}}},
+                 {'Id': 'a1', 'Config': {'Labels': {'com.docker.compose.oneoff': 'False'}}}]
+        with mock.patch.object(kur, 'parola_sor', side_effect=['mavi kapi 4412', 'sari pencere 87']), \
+                mock.patch.object(self.k, 'kapsayicilar', side_effect=[[], artik]), \
+                mock.patch.object(self.k, 'dc', side_effect=kur.Dur('süre doldu')), \
+                mock.patch.object(kur, 'calistir', lambda *k, **_: silinen.append(k)), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(kur.Dur, 'süre doldu'):
+                self.k.ornek_isletme(8120, sifirla=True)
+        self.assertEqual(silinen, [('docker', 'rm', '-f', 'r1')])
+        self.assertFalse((self.k.dizin / 'ornek-isletme').exists())
+
     def test_hata_gunlugunde_parola_kalmaz(self):
         yol = self.k.dizin / 'x.log'
         with self.assertRaisesRegex(kur.Dur, 'Ayrıntı: ') as h:

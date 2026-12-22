@@ -30,7 +30,7 @@ Disallow: /
 
 	# Dış asistanlar (Claude, ChatGPT gibi) API'ye kendileri bağlanıp işletme verisini okur;
 	# API'nin dışarı çıkışını kapatmak bunu durdurmaz, bu yüzden giriş burada kapanır.
-	@asistan path /api/mcp /api/mcp/* /api/oauth /api/oauth/* /.well-known/oauth-*
+	@asistan path /api/mcp /api/mcp/* /api/oauth /api/oauth/* /.well-known/oauth-* /api/.well-known/oauth-*
 	handle @asistan {
 		header Content-Type "application/json; charset=utf-8"
 		header Cache-Control "no-store"
