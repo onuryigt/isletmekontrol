@@ -435,4 +435,36 @@ describe('tam sayfa fatura', { timeout: 90_000 }, () => {
     expect(localStorage.getItem(DRAFT_KEY)).toContain('F-1');
     expect(blocksLeaving()).toBe(true);
   });
+
+  // Belge yenilenince form yeniden kurulur; öbür listeler geç gelse de kaydedilen düzenleme açık kalmamalı.
+  it.each([
+    ['belge penceresinden', '/panel/finans/faturalar?belge=old', 'PENDING'],
+    ['tam sayfada', '/panel/finans/faturalar/old/duzenle', 'APPROVED'],
+  ])('%s düzenleme: listeler geç yenilense de kaydedince form kapanır', async (_, path, status) => {
+    const user = userEvent.setup();
+    const slow = held();
+    let saved = false;
+    // Yarım kalan yeni belge taslağı, başka bir belgeyi düzenleyip kaydedince silinmez.
+    localStorage.setItem(DRAFT_KEY, 'yarım taslak');
+    const after = () => invoice({ documentNo: 'B-2', status, updatedAt: '2026-12-11T09:00:00.000Z', can: { ...invoice().can, edit: status === 'PENDING' } });
+    const { api } = open(path, {
+      'GET /finance/invoices/old': () => (saved ? after() : invoice()),
+      'GET /finance/tags': () => (saved ? slow.promise : { canManage: true, items: [] }),
+      'PATCH /finance/invoices/old': () => {
+        saved = true;
+        return after();
+      },
+    });
+    if (status === 'PENDING') await user.click(await screen.findByRole('button', { name: 'Düzenle' }, START));
+    const submit = await screen.findByRole('button', { name: 'Kaydet ve onaya gönder' }, START);
+    type(document.body, /Belge no/, 'B-2');
+    const read = api.find('GET', '/finance/invoices/old').length;
+    await user.click(submit);
+    await waitFor(() => expect(api.find('GET', '/finance/invoices/old').length).toBeGreaterThan(read));
+    slow.release({ canManage: true, items: [] });
+    await waitFor(() => expect(screen.getByTestId('location').textContent).not.toContain('duzenle'));
+    expect(await screen.findByRole('dialog', { name: 'Gider faturası · B-2' })).toBeInTheDocument();
+    expect(localStorage.getItem(DRAFT_KEY)).toBe('yarım taslak');
+    expect(api.find('PATCH', '/finance/invoices/old')).toHaveLength(1);
+  });
 });

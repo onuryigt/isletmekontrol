@@ -110,6 +110,37 @@ describe('kayıt ve ek dosya kancası (geliştirme kipinde çift çalıştırma 
     await waitFor(() => expect(api.find('GET', '/liste').length).toBeGreaterThan(before));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(api.calls.filter((c) => c.path.endsWith('/belge'))).toHaveLength(0);
+    // Form, dosya olmasa da kaydın tamamlandığını öğrenir (yerel taslak bu haberle silinir).
+    expect(events.recorded).toHaveBeenCalledExactlyOnceWith({ id: 'k1' });
+  });
+
+  it('kimliği gelmeyen kayıtta dosya boş adrese gönderilmez, liste yenilenir ve form kapanır', async () => {
+    const { api, events } = await open({ 'POST /kayit': reply(201, {}) });
+    const before = api.find('GET', '/liste').length;
+    await press('kaydet');
+    await waitFor(() => expect(events.done).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.find('GET', '/liste').length).toBeGreaterThan(before));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.calls.filter((c) => c.path.endsWith('/belge'))).toHaveLength(0);
+  });
+
+  it('dosya gönderilirken bağlantı yoksa hata görünür; bağlantı gelince dosya kendiliğinden gönderilmez', async () => {
+    onTestFinished(() => void window.dispatchEvent(new Event('online')));
+    const record = held();
+    const { api } = await open({
+      'POST /kayit': () => record.promise,
+      'POST /kayit/k1/belge': () => {
+        throw new TypeError('ağ yok');
+      },
+    });
+    await press('kaydet');
+    await act(async () => void window.dispatchEvent(new Event('offline')));
+    await act(async () => record.release(reply(201, { id: 'k1' })));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(FAILED)).toBeInTheDocument();
+    await act(async () => void window.dispatchEvent(new Event('online')));
+    await settle();
+    expect(api.find('POST', '/kayit/k1/belge')).toHaveLength(1);
   });
 
   it('bağlantı yokken kayıt hata verir ve yeniden denenebilir; sonradan kendiliğinden gönderilmez', async () => {
@@ -160,6 +191,8 @@ describe('kayıt ve ek dosya kancası (geliştirme kipinde çift çalıştırma 
     await press('kaydet');
     const dialog = await screen.findByRole('dialog', { name: 'Kayıt tamamlandı' });
     await within(dialog).findByText(FAILED);
+    // Dosya beklediği sürece form meşgul sayılır; yeniden kaydetmeye açılmaz.
+    expect(screen.getByText('sürüyor')).toBeInTheDocument();
     await press(button);
     await screen.findByText(now);
     expect(within(dialog).getByRole('alert')).toHaveTextContent(CHANGED);
