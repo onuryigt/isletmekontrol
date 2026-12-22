@@ -43,9 +43,9 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
-import { ApiError } from '../../../api/client';
 import { ConfirmDialog, EmptyState, ErrorAlert, errorText, Loading, PageHeader } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
+import { ApiError } from '../../../api/client';
 import { fmtDate, fmtDateTime } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
 import { useAccountMutation, useBranches, useBusinesses } from '../../../lib/queries';
@@ -82,12 +82,12 @@ const TABS = [
 
 export function ReportDeliveryPage() {
   const [params, setParams] = useSearchParams();
+  const tab = params.get('sekme') === 'abonelikler' ? 'abonelikler' : 'dosyalar';
   const { accountId, accounts, selectAccount, view } = useSession();
   const file = params.get('dosya');
   const requested = params.get('hesap');
-  const tab = !file && params.get('sekme') === 'abonelikler' ? 'abonelikler' : 'dosyalar';
   // Yanlış hesabın dosyalarını gösterme. Hesabı yalnız açık kullanıcı seçimiyle değiştir.
-  if (params.has('dosya') && params.has('hesap') && requested !== accountId) {
+  if (tab === 'dosyalar' && params.has('dosya') && params.has('hesap') && requested !== accountId) {
     const target = !view && accounts.find(a => a.id === requested && a.status !== 'SUSPENDED');
     return (
       <Stack spacing={2} alignItems="flex-start">
