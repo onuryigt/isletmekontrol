@@ -1115,6 +1115,47 @@ describe('sayfa açıkken sürüm değişimi', () => {
   });
 });
 
+describe('açık kalanlar', () => {
+  it('A1 aynı adlı kaldırılmış ve kullanımdaki terminal satırlarda da ayrılır', async () => {
+    terminals[uid(24)] = { name: 'Kasa 1', branchId: KADIKOY };
+    try {
+      open(adliSunucu([row(1), row(2, { terminalId: uid(24) })], {}, [uid(24)]));
+      await totals(2, 2, 0);
+      expect(cellsOf(0)[3]).not.toBe(cellsOf(1)[3]);
+    } finally { delete terminals[uid(24)]; }
+  });
+
+  it('A2 sayfa boyu değişince liste yüklenirken sayfalama yerinde kalır', async () => {
+    const answer = sunucu(many(120));
+    open((req: FakeRequest) => (req.query.get('limit') === '50' ? new Promise(() => undefined) : answer(req)));
+    await pageText('1–25 / 120');
+    await choose('Sayfa başına satır', '50');
+    await waitFor(() => expect(last().limit).toBe('50'));
+    expect(screen.queryByLabelText('Sonraki sayfaya git')).not.toBeNull();
+  });
+
+  it('A3 son sayfaya geçince klavye odağı kaybolmaz', async () => {
+    open(sunucu(many(40)));
+    await pageText('1–25 / 40');
+    screen.getByLabelText('Sonraki sayfaya git').focus();
+    next();
+    await pageText('26–40 / 40');
+    expect(screen.getByLabelText('Sonraki sayfaya git')).toBeDisabled();
+    // Tarayıcı kapanan düğmeden odağı alır; jsdom almaz.
+    expect(document.activeElement === screen.getByLabelText('Sonraki sayfaya git')).toBe(false);
+    expect(document.activeElement === document.body).toBe(false);
+  });
+
+  it('A4 Son 24 saat açıkken gün değişirse Özel aralık yeni günle başlar', async () => {
+    vi.setSystemTime(Date.parse('2026-06-11T20:50:00.000Z'));
+    open(sunucu(many(3)));
+    await totals(3, 3, 0);
+    wait(20 * 60_000);
+    await choose('Tarih aralığı', 'Özel aralık');
+    expect(screen.getByLabelText('Başlangıç')).toHaveValue('2026-06-12');
+  });
+});
+
 describe('okunabilirlik', () => {
   it('denetimler, tablo ve sayfa düğmeleri adıyla bulunur; satır bütün alanları gösterir', async () => {
     open(sunucu([

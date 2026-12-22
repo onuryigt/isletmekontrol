@@ -4,7 +4,7 @@ import {
   TableHead, TablePagination, TableRow, TextField, Typography,
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../../../api/client';
 import { ErrorAlert, Loading, PageHeader } from '../../../../components/common';
@@ -157,7 +157,9 @@ function LogView({ branch, units, changeBranch }: {
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
-  const [loadedPage, setLoadedPage] = useState(0);
+  const [loaded, setLoaded] = useState({ page: 0, size: 25 });
+  const pageButton = useRef<HTMLButtonElement | null>(null);
+  const pagination = useRef<HTMLDivElement>(null);
   const [windowRange, setWindowRange] = useState<Pick<Log, 'from' | 'to'>>();
   const [size, setSize] = useState(25);
   const [now, setNow] = useState(() => new Date().toISOString());
@@ -222,8 +224,8 @@ function LogView({ branch, units, changeBranch }: {
   // dönem, süzgeç veya yetki değişince önceki satırları gösterme.
   const scope = JSON.stringify([
     accountId, all ? '*' : branchId, period, period === 'rolling' ? null : [from, to, tz], now,
-    modern === false || (!reason && !status && !staffId && !terminalId && size === 25)
-      ? null : [reason, status, staffId, terminalId, size],
+    modern === false || (!reason && !status && !staffId && !terminalId)
+      ? null : [reason, status, staffId, terminalId],
   ]);
   const q = useQuery({
     queryKey: ['pos6', accountId, keyPath, scope],
@@ -256,20 +258,20 @@ function LogView({ branch, units, changeBranch }: {
   const paged = !!log?.options && typeof log.total === 'number';
   useEffect(() => {
     if (!log || q.isPlaceholderData) return;
-    setLoadedPage(page);
+    setLoaded(prev => prev.page === page && prev.size === size ? prev : { page, size });
     setModern(paged);
     if (paged) setSearch('');
-  }, [log, page, paged, q.isPlaceholderData]);
+  }, [log, page, size, paged, q.isPlaceholderData]);
   const locale = currentLocale();
   const staffOptions = useMemo(() => distinct(log?.options?.staff ?? []), [log]);
   const staffNames = useMemo(() => new Map(staffOptions.map(o => [o.id, o.name])), [staffOptions]);
   const terminalNames = useMemo(() => {
     const labels = distinct(log?.options?.terminals ?? [], s => JSON.stringify([s.businessName, s.branchName, s.name, !!s.removed]));
-    return new Map(labels.map(s => [s.id, s.name]));
-  }, [log]);
+    return new Map(labels.map(s => [s.id, s.removed ? s.name + ' · ' + t('Kaldırıldı') : s.name]));
+  }, [log, locale]);
   const terminalOptions = useMemo(() => distinct((log?.options?.terminals ?? []).map(s => ({
     id: s.id,
-    name: [...(all ? [s.businessName, s.branchName] : []), terminalNames.get(s.id), s.removed ? t('Kaldırıldı') : ''].filter(Boolean).join(' · '),
+    name: [...(all ? [s.businessName, s.branchName] : []), terminalNames.get(s.id)].filter(Boolean).join(' · '),
   }))), [all, log, locale, terminalNames]);
   const summary = log?.summary;
   const needle = search.trim().toLocaleLowerCase(locale);
@@ -281,7 +283,22 @@ function LogView({ branch, units, changeBranch }: {
   }, [log, paged, needle, reason, status, locale]);
   const partial = !paged && !!log && log.summary.total > log.items.length;
   const total = paged ? (log?.total ?? rows.length) : rows.length;
-  const current = Math.min(q.isPlaceholderData ? loadedPage : page, Math.max(0, Math.ceil(total / size) - 1));
+  const visibleSize = q.isPlaceholderData ? loaded.size : size;
+  const current = Math.min(q.isPlaceholderData ? loaded.page : page, Math.max(0, Math.ceil(total / visibleSize) - 1));
+  useLayoutEffect(() => {
+    if (q.isPlaceholderData) return;
+    const button = pageButton.current;
+    pageButton.current = null;
+    // Son sayfada devre dışı kalan düğme odağını kaybeder. Beklerken
+    // başka bir alana geçen kullanıcının odağını geri alma.
+    if (button?.isConnected && button.disabled && (document.activeElement === button || document.activeElement === document.body)) {
+      const other = button.parentElement?.querySelector<HTMLButtonElement>('button:enabled');
+      (other ?? pagination.current?.querySelector<HTMLElement>('[role="combobox"]'))?.focus();
+    }
+    if (pagination.current?.contains(document.activeElement)) {
+      pagination.current.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [log, current, visibleSize, q.isPlaceholderData]);
   useEffect(() => {
     if (log && !q.isPlaceholderData && current !== page) setPage(current);
   }, [log, current, page, q.isPlaceholderData]);
@@ -324,8 +341,12 @@ function LogView({ branch, units, changeBranch }: {
       <Box sx={{ ...fieldLabels, display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2,minmax(0,1fr))', sm: 'repeat(auto-fit,minmax(min(100%,175px),1fr))' } }}>
         <TextField select size="small" label={t('Tarih aralığı')} sx={{ gridColumn: { xs: '1/-1', sm: 'auto' } }} value={period} onChange={e => {
           setPage(0);
-          setNow(new Date().toISOString());
-          if (e.target.value === 'custom') setDates({ from, to });
+          const instant = new Date().toISOString();
+          setNow(instant);
+          if (e.target.value === 'custom') {
+            const day = zonedOf(instant, tz).date;
+            setDates(period === 'rolling' ? { from: day, to: day } : { from, to });
+          }
           setWindowRange(undefined);
           setPeriod(e.target.value as Period);
         }}>
@@ -418,10 +439,14 @@ function LogView({ branch, units, changeBranch }: {
             </TableBody>
           </Table>
         </TableContainer>
-        {total > 10 && <TablePagination component="div" count={total} rowsPerPage={size} page={current}
+        {total > 10 && <TablePagination ref={pagination} component="div" count={total} rowsPerPage={visibleSize} page={current}
           labelRowsPerPage={t('Sayfa başına satır')} rowsPerPageOptions={[10, 25, 50, 100]}
           labelDisplayedRows={({ from, to, count }) => from + '–' + to + ' / ' + count}
-          onPageChange={(_, next) => { if (!q.isPlaceholderData) changePage(next); }}
+          onPageChange={(event, next) => {
+            if (q.isPlaceholderData) return;
+            pageButton.current = event?.currentTarget === document.activeElement ? event.currentTarget : null;
+            changePage(next);
+          }}
           onRowsPerPageChange={e => { setSize(Number(e.target.value)); changePage(0); }}
           sx={{ '& .MuiTablePagination-toolbar': { flexWrap: 'wrap', justifyContent: 'center', px: 0.5 } }} />}
       </>}
