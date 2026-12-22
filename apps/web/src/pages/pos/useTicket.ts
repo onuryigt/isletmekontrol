@@ -31,6 +31,15 @@ import { applyOptimistic, type PendingOp, type TicketView } from './ticketModel'
 
 type PayCommand = Extract<TicketCommand, { type: 'PAY' }>;
 
+/** Eski ana kasa adı yalnızca standart uyarıda gönderir. Mesajın kendisi ödeme kararını etkilemez. */
+function paymentTerminalName(response: { paymentTerminal?: string; message?: string }) {
+  const name = typeof response.paymentTerminal === 'string' ? response.paymentTerminal.trim() : '';
+  const legacy = !name && typeof response.message === 'string'
+    ? /^Ana kasada ödeme işlemi sürüyor \((.{1,80})\)\. İşlem bitene kadar para almayın\.$/u.exec(response.message)?.[1]
+    : undefined;
+  return (name || legacy || '').replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim().slice(0, 80);
+}
+
 export const ONLINE_ONLY_TEXT = 'İnternet gerekli: bu işlem sunucu kararı ister. Bağlantı gelince yeniden deneyin.';
 
 export interface UseTicket {
@@ -341,7 +350,7 @@ export function useTicket(
           const rest = seen ? amountsOf(seen).remaining : null;
           const busy = r.response.code === 'PAY_BUSY';
           if (busy && r.response.paymentInProgress) {
-            const terminal = typeof r.response.paymentTerminal === 'string' ? r.response.paymentTerminal.trim().slice(0, 80) : '';
+            const terminal = paymentTerminalName(r.response);
             throw new ApiError(409, `Ana kasada ödeme işlemi sürüyor${terminal ? ` (${terminal})` : ''}. İşlem bitene kadar para almayın.`, 'POS_HUB_PAY_HELD');
           }
           if (busy) paymentWarning.current = { key, boot: r.response.boot, message: r.response.message };
