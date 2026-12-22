@@ -405,14 +405,19 @@ function SubscriptionDialog({ initial, onClose }: { initial: ReportSubscription 
   const previewMut = useAccountMutation((a, b: typeof body) => a.post<DigestPreview>('/report-subscriptions/preview', b), []);
   // Eski şubenin geç gelen sonucu yeni taslağa taşınmamalı.
   const sameDraft = !!previewMut.variables && JSON.stringify(previewMut.variables) === JSON.stringify(body);
-  const scopeError = branches.error ?? businesses.error;
-  const scopeBlocked = !!scopeError || branches.isPending || businesses.isPending || branches.isFetching || businesses.isFetching;
+  const scopeError = branches.error ?? businesses.error ?? recipients.error;
+  const scopeBlocked = !!scopeError || recipients.isPending || recipients.isFetching || branches.isPending || businesses.isPending || branches.isFetching || businesses.isFetching;
 
   const scopeValue = draft.branchId ? `br:${draft.branchId}` : draft.businessId ? `bz:${draft.businessId}` : '';
   const setScope = (v: string) => setDraft((d) => ({ ...d, businessId: v.startsWith('bz:') ? v.slice(3) : null, branchId: v.startsWith('br:') ? v.slice(3) : null }));
-  const selectedMembers = (recipients.data ?? []).filter((r) => draft.memberIds.includes(r.id));
+  const originalScope = initial?.branchId === draft.branchId && initial.businessId === draft.businessId;
+  const members = (recipients.data ?? []).filter((r) => !r.savedOnly || initial?.memberIds.includes(r.id));
+  const selectedMembers = members.filter((r) => draft.memberIds.includes(r.id));
+  const incompatible = originalScope ? [] : selectedMembers.filter((r) => r.savedOnly);
+
   const recipientCount = draft.memberIds.length + body.emails.length;
   const errors = [
+    incompatible.length > 0 && translate('Şube kapsamını değiştirmek için şu alıcıları kaldırın: {names}', { names: incompatible.map((r) => r.name).join(', ') }),
     !draft.name.trim() && translate('Abonelik adını yazın.'),
     draft.sections.length === 0 && translate('En az bir bölüm seçin.'),
     recipientCount === 0 && translate('En az bir alıcı seçin.'),
@@ -425,6 +430,7 @@ function SubscriptionDialog({ initial, onClose }: { initial: ReportSubscription 
       <DialogContent dividers>
         <Stack spacing={2}>
           <ErrorAlert error={scopeError} onRetry={() => {
+            if (recipients.error && !recipients.isFetching) void recipients.refetch();
             if (branches.error && !branches.isFetching) void branches.refetch();
             if (businesses.error && !businesses.isFetching) void businesses.refetch();
           }} />
@@ -500,7 +506,8 @@ function SubscriptionDialog({ initial, onClose }: { initial: ReportSubscription 
           </TextField>
           <Autocomplete
             multiple
-            options={recipients.data ?? []}
+            options={originalScope ? members : members.filter((r) => !r.savedOnly)}
+            disabled={!!recipients.error || recipients.isPending}
             loading={recipients.isLoading}
             value={selectedMembers}
             onChange={(_, v) => setDraft({ ...draft, memberIds: v.map((r) => r.id) })}
@@ -512,7 +519,7 @@ function SubscriptionDialog({ initial, onClose }: { initial: ReportSubscription 
                 <Box>
                   <Typography>{o.name}</Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {o.email} · {o.role}
+                    {o.email}{o.role && ' · ' + o.role}
                     {!o.canSeeSales && ' · ' + translate('satışları göremez')}
                   </Typography>
                 </Box>

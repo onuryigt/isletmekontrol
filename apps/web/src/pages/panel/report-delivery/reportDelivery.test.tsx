@@ -227,6 +227,44 @@ describe('E-posta abonelikleri', () => {
     await waitFor(() => expect(api.find('PATCH', '/report-subscriptions/s1/active')[0]?.body).toEqual({ active: false }));
   });
 
+  it.each([true, false])('kayıtlı alıcı yalnız kendi aboneliği ve kapsamında kalabilir (yeni: %s)', async (isNew) => {
+    const saved = { name: 'Ece Kaya', id: 'ece', role: '', email: 'ece@ornek.com', savedOnly: true, canSeeSales: true };
+    const { api } = renderApp('/panel/raporlar/dosyalar?sekme=abonelikler', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()), ...subRoutes,
+        'GET /report-subscriptions': [{ ...sub, memberIds: ['ece', 'm-owner'] }],
+        'GET /report-subscriptions/recipients': [...subRoutes['GET /report-subscriptions/recipients'], saved, { ...saved, name: 'Can Tuna', id: 'can' }],
+        'PUT /report-subscriptions/s1': sub,
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: isNew ? 'Yeni abonelik' : /Günlük ciro aboneliğini düzenle/ }));
+    const form = within(await screen.findByRole('dialog'));
+    const input = form.getByLabelText('İşletme kullanıcıları');
+    await userEvent.click(input);
+    await screen.findByRole('option', { name: /Ali Garson/ });
+    expect(screen.queryByRole('option', { name: /Can Tuna/ })).toBeNull();
+    if (isNew) {
+      expect(screen.queryByRole('option', { name: /Ece Kaya/ })).toBeNull();
+      return;
+    }
+    await userEvent.keyboard('{Escape}');
+    expect(form.getByText(/Ece Kaya · ece/)).toBeVisible();
+    const scope = async (name: string) => {
+      await userEvent.click(form.getByLabelText('Şube kapsamı'));
+      await userEvent.click(await screen.findByRole('option', { name }));
+    };
+    await scope('Bütün şubeler');
+    expect(form.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    expect(form.getByRole('button', { name: 'Önizle' })).toBeDisabled();
+    await userEvent.click(input);
+    await userEvent.keyboard('{Backspace}');
+    await userEvent.keyboard('{Escape}');
+    expect(form.queryByText(/Ece Kaya · ece/)).toBeNull();
+    await userEvent.click(form.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/report-subscriptions/s1')[0]?.body).toMatchObject({ memberIds: ['m-owner'], branchId: null }));
+  });
+
   it('önizleme karma dönerse ya da kapsam değişirse önceki özetin tutarları görünmez', async () => {
     let answer: unknown = { subject: 'Günlük özet', text: 'Net ciro · 410,00 EUR', html: '<p>Net ciro</p>', period: { from: '2026-12-21', to: '2026-12-21' }, recipients: 1 };
     renderApp('/panel/raporlar/dosyalar?sekme=abonelikler', {
