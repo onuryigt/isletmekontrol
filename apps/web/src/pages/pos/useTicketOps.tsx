@@ -37,6 +37,7 @@ import { TicketNoteDialog } from './TicketNoteDialog';
 import { DiscountDialog, PriceDialog } from './DiscountDialog';
 import { type LiveHub, useFloor } from './floorHooks';
 import { LineActionsDialog, type LineAction, type TicketAction, TicketMenuDialog } from './OpsMenus';
+import { KITCHEN_SENT_TEXT } from './offline/kitchenGuard';
 import { useTerminalOps } from './opsHooks';
 import { newOpId, type PosApi } from './posApi';
 import { actions } from './approvals';
@@ -161,7 +162,7 @@ export function useTicketOps(d: TicketOpsDeps) {
   const depsRef = useRef(d);
   depsRef.current = d;
   const fatal = useCallback((err: unknown) => depsRef.current.onFatal(err), []);
-  const opsState = useTerminalOps(d.api, d.live, fatal, true);
+  const opsState = useTerminalOps(d.api, d.live, fatal, d.membershipId);
   const ops = opsState.ops;
   const opsRef = useRef(ops);
   opsRef.current = ops;
@@ -280,6 +281,7 @@ export function useTicketOps(d: TicketOpsDeps) {
     (line: ViewLine, qty?: number, kind: 'VOID' | 'WASTE' = 'VOID') => {
       const draft = isDraft(line);
       const o = depsRef.current;
+      if (!o.online && line.sent) return o.notify({ severity: 'warning', text: KITCHEN_SENT_TEXT });
       const unpaid = Math.round((line.quantity - (line.paidQuantity ?? 0)) * 1000) / 1000;
       if (unpaid <= 0) return o.notify({ severity: 'warning', text: 'Kalemin tamamı ödenmiş. Önce ödemeyi silin.' });
       const whole = wholeQuantity(unpaid);

@@ -11,6 +11,7 @@
  */
 import type { TicketLine } from '../../../../lib/pos';
 import type { PosDb } from '../idb';
+import { changesPrintedLine, KITCHEN_SENT_TEXT } from '../kitchenGuard';
 import { cmdLineId, isTmpLine } from '../outbox';
 import { LINE_COMMANDS, lineUnchanged } from '../rebase';
 import {
@@ -261,12 +262,18 @@ export type BaseVerdict = { ok: true } | { ok: false; code: 'LINE_CHANGED' | 'TI
 export function checkBase(entry: Pick<HubEntry, 'kind' | 'cmd' | 'base'>, view: HubTicketView | null): BaseVerdict {
   if (entry.kind === 'OPEN') return { ok: true };
   if (view && !view.open) return { ok: false, code: 'TICKET_CLOSED', message: 'Adisyon ana kasada kapanmış.' };
+  if (entry.cmd?.type === 'DISCARD' && view?.lines.some(l => l.sent)) {
+    return { ok: false, code: 'LINE_CHANGED', message: KITCHEN_SENT_TEXT };
+  }
   if (!entry.cmd || !LINE_COMMANDS.has(entry.cmd.type)) return { ok: true };
   // Ana kasanın hiç bilmediği adisyon (ör. istemci buluttan açmıştı): karar
   // sunucuya kalır; eşitlemede çakışırsa çakışma ana kasada görünür (§23.7).
   if (!view) return { ok: true };
   const lineId = cmdLineId(entry.cmd);
   const line = view.lines.find((l) => l.id === lineId);
+  if (line?.sent && changesPrintedLine(entry.cmd, line.quantity)) {
+    return { ok: false, code: 'LINE_CHANGED', message: KITCHEN_SENT_TEXT };
+  }
   if (!line && isTmpLine(lineId)) return { ok: false, code: 'LINE_CHANGED', message: 'Kalem ana kasada bulunamadı.' };
   if (!lineUnchanged(entry.base, line as TicketLine | undefined)) return { ok: false, code: 'LINE_CHANGED', message: 'Kalem bu arada değişmiş.' };
   return { ok: true };

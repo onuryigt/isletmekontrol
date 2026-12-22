@@ -336,6 +336,17 @@ export function unsentLines(ticketId: string, lines: LocalLine[], store: Store =
   });
 }
 
+/** Yazıcı yanıtı ile kuyruk kaydı arasındaki kesinti için cihazdaki adetler de kanıttır. */
+export function printedAtTill(ticketId: string, lineId?: string): boolean {
+  try {
+    const quantities = readSent(localStorage)[ticketId];
+    if (!quantities) return false;
+    return lineId ? quantities[lineId] > 0 : Object.values(quantities).some(q => q > 0);
+  } catch {
+    return false;
+  }
+}
+
 export function markSent(ticketId: string, lines: LocalLine[], store: Store = localStorage) {
   const all = readSent(store);
   const done = (all[ticketId] ??= {});

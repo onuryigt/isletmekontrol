@@ -11,7 +11,8 @@
  * - Çevrimdışı ayarı kapalıysa (`settings.offline.enabled === false`) her
  *   şey eski yoldan (bellekte, 3 deneme) gider.
  */
-import { printLocally } from './offline/localPrint';
+import { changesPrintedLine, KITCHEN_SENT_TEXT } from './offline/kitchenGuard';
+import { printedAtTill, printLocally } from './offline/localPrint';
 import { fromHubTicket } from './offline/hub/adapt';
 import { relayablePay } from './offline/hub/protocol';
 import { fmtMoney } from '../../lib/format';
@@ -212,6 +213,7 @@ export function useTicket(
     return (v ?? baseOf(entries)) as Ticket;
   }, [rt, baseOf, opsOf]);
 
+  const printing = useRef(false);
   const run = useCallback(
     async (input: TicketCommand): Promise<Ticket> => {
       if (QUEUEABLE_COMMANDS.has(input.type) && !rt.policy.enabled && rt.offline) {
@@ -223,6 +225,17 @@ export function useTicket(
       const cmd = rt.engine.aliasCmd(input);
       const offline = rt.offline;
       const lineId = cmdLineId(cmd);
+      if (printing.current) throw new ApiError(409, 'Mutfak fişi basılıyor. Lütfen bekleyin.', 'POS_KITCHEN_PRINTING');
+      const currentId = idRef.current;
+      if (currentId && (offline || rt.outbox.forTicket(currentId).length)) {
+        const view = optimisticNow();
+        const row = lineId ? view?.lines.find(l => l.id === lineId) : undefined;
+        const protectedLine = lineId && (row?.sent || printedAtTill(currentId, lineId));
+        if ((protectedLine && changesPrintedLine(cmd, row?.quantity ?? Infinity)) ||
+            (cmd.type === 'DISCARD' && (view?.lines.some(l => l.sent) || printedAtTill(currentId)))) {
+          throw new ApiError(409, KITCHEN_SENT_TEXT, 'POS_KITCHEN_SENT');
+        }
+      }
 
       // Henüz gönderilmemiş eklemenin kalemi siliniyorsa ekleme kuyruktan çıkar (sunucuya hiç gitmez).
       // Hiç gönderilmemişse ekleme kuyruktan çıkar; gönderilmiş olabilirse REMOVE_LINE eklemenin arkasına yazılır.
@@ -333,7 +346,7 @@ export function useTicket(
     [rt, optimisticNow],
   );
 
-  const sendLocal = useCallback(async (): Promise<{ warning: string | null }> => {
+  const printAndQueue = useCallback(async (): Promise<{ warning: string | null }> => {
     const staff = rt.staff;
     const tid0 = idRef.current;
     if (!staff || !tid0) throw new ApiError(409, 'Adisyonu yeniden açın.', 'POS_TICKET_EMPTY');
@@ -453,6 +466,16 @@ export function useTicket(
     },
     [rt],
   );
+
+  const sendLocal = useCallback(async () => {
+    if (printing.current) throw new ApiError(409, 'Mutfak fişi basılıyor. Lütfen bekleyin.', 'POS_KITCHEN_PRINTING');
+    printing.current = true;
+    try {
+      return await printAndQueue();
+    } finally {
+      printing.current = false;
+    }
+  }, [printAndQueue]);
 
   // Yerel adisyonun kuyruğu tümden vazgeçildiyse ekran boş satışa döner.
   useEffect(() => {
