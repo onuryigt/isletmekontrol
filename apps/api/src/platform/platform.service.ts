@@ -27,6 +27,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import type { PlatformAuditQuery, UpdateStaffDto } from './dto';
 import { PlatformActor } from './decorators';
 import { PLATFORM_ACTIONS, PlatformAction, platformAudit } from './platform-audit';
+import { emailText, loginTypeOf } from '../members/login-type';
 
 /** Aynı kişinin aynı hesabın işlem geçmişini yeniden açması bu süre içinde tek kayıt sayılır. */
 const TRAIL_AUDIT_WINDOW_MS = 30 * 60_000;
@@ -329,7 +330,7 @@ export class PlatformService {
             id: true,
             createdAt: true,
             role: { select: { name: true, isOwner: true } },
-            user: { select: { id: true, fullName: true, email: true, phone: true, emailVerifiedAt: true } },
+            user: { select: { id: true, fullName: true, email: true, phone: true, emailVerifiedAt: true, tillAccountId: true } },
           },
           orderBy: { createdAt: 'asc' },
           take: 200,
@@ -381,7 +382,8 @@ export class PlatformService {
         id: m.id,
         userId: m.user.id,
         fullName: m.user.fullName,
-        email: m.user.email,
+        loginType: loginTypeOf(m.user),
+        email: emailText(m.user.email),
         phone: m.user.phone,
         emailVerified: !!m.user.emailVerifiedAt,
         role: m.role.name,

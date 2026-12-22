@@ -1,4 +1,4 @@
-import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { lockRow } from '../db/row-lock';
@@ -21,6 +21,7 @@ import {
 } from './email-verification';
 import { tmsg } from '../i18n/msg';
 import { requestLanguage } from '../i18n/language';
+import { emailText } from '../members/login-type';
 
 const INVALID_CODE = tmsg('Kod geçersiz veya süresi dolmuş. Yeni kod isteyin.');
 const INVALID_LINK = tmsg('Bağlantı geçersiz veya süresi dolmuş. Uygulamaya girip yeni kod isteyin.');
@@ -48,14 +49,14 @@ export class EmailVerificationService {
   async status(userId: string, now = new Date()) {
     return this.db.run({ userId }, async (tx) => {
       const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, emailVerifiedAt: true } });
-      if (user.emailVerifiedAt) return { email: user.email, verified: true, verifiedAt: user.emailVerifiedAt, pending: null };
+      if (user.emailVerifiedAt) return { email: emailText(user.email), verified: true, verifiedAt: user.emailVerifiedAt, pending: null };
       const rows = await tx.emailVerification.findMany({
         where: { userId, createdAt: { gt: new Date(now.getTime() - 3600_000) } },
         orderBy: { createdAt: 'desc' },
       });
       const active = rows.find((r) => !r.usedAt && r.expiresAt > now && r.email === user.email);
       return {
-        email: user.email,
+        email: emailText(user.email),
         verified: false,
         verifiedAt: null,
         pending: active ? { expiresAt: active.expiresAt, attemptsLeft: MAX_CODE_ATTEMPTS - active.attempts } : null,
@@ -74,6 +75,9 @@ export class EmailVerificationService {
     const lang = await requestLanguage();
     const result = await this.db.run({ userId }, async (tx) => {
       const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, fullName: true, emailVerifiedAt: true } });
+      const email = user.email;
+      // E-postası olmayan kasa personelinin oturumu olamaz.
+      if (!email) throw new UnauthorizedException();
       if (user.emailVerifiedAt) return { alreadyVerified: true as const };
       const recent = await tx.emailVerification.findMany({
         where: { userId, createdAt: { gt: new Date(now.getTime() - 3600_000) } },
@@ -87,7 +91,7 @@ export class EmailVerificationService {
       const row = await tx.emailVerification.create({
         data: {
           userId,
-          email: user.email,
+          email,
           secretHash,
           codeHash: hashCode(userId, code),
           expiresAt: new Date(now.getTime() + VERIFICATION_TTL_MINUTES * 60_000),
@@ -97,7 +101,7 @@ export class EmailVerificationService {
       const link = `${appUrl()}/eposta-dogrula#${buildVerificationToken(row.id, secret)}`;
       const mail = emailVerificationMail({ name: user.fullName, code, link, minutes: VERIFICATION_TTL_MINUTES }, lang);
       onCommit(() =>
-        this.mail.send({ to: user.email, ...mail }).catch((e) => this.logger.error(`Doğrulama e-postası gönderilemedi: ${String(e)}`)),
+        this.mail.send({ to: email, ...mail }).catch((e) => this.logger.error(`Doğrulama e-postası gönderilemedi: ${String(e)}`)),
       );
       return { expiresAt: row.expiresAt };
     });
@@ -131,6 +135,7 @@ export class EmailVerificationService {
     const code = normalizeCode(input);
     const outcome = await this.db.run({ userId }, async (tx) => {
       const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, emailVerifiedAt: true } });
+      if (!user.email) throw new UnauthorizedException();
       if (user.emailVerifiedAt) return { ok: true as const };
       const last = await tx.emailVerification.findFirst({
         where: { userId, usedAt: null, expiresAt: { gt: now }, email: user.email },

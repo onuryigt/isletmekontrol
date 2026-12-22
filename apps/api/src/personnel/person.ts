@@ -2,22 +2,30 @@
  * Personel kartının ortak parçaları: kişiyi yükleme, yetkilinin o kişi
  * üzerindeki yetkileri ve listede/kartta görünen biçim.
  */
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { DepartureReason } from '@prisma/client';
 
 import { Access, BranchRef } from '../access/access';
 import type { Tx } from '../db/prisma.service';
+import { emailText, loginTypeOf } from '../members/login-type';
 import { dayIn } from '../workforce/dates';
 import { activeBranches, coversPerson, expandUnits, WorkBranch } from '../workforce/workplace';
-import { isoDay, seniority, seniorityText } from './validators';
+import { dayDate, isoDay, isRealDay, seniority, seniorityText } from './validators';
 
 export const DEFAULT_TZ = 'Europe/Istanbul';
 
 /** Bugünün günü (hesapların ortak saat diliminde). */
 export const todayDay = (now = new Date()) => dayIn(now, DEFAULT_TZ);
 
+/** İşe giriş tarihi: gerçek bir gün, en geç bir yıl sonrası. */
+export function assertHireDay(hiredOn: string, today: string): void {
+  if (!isRealDay(hiredOn) || hiredOn < '1950-01-01') throw new BadRequestException('İşe giriş tarihi geçersiz.');
+  const limit = isoDay(new Date(dayDate(today).getTime() + 366 * 86_400_000));
+  if (hiredOn > limit) throw new BadRequestException('İşe giriş tarihi bir yıldan ileri olamaz.');
+}
+
 export const PERSON_INCLUDE = {
-  user: { select: { id: true, fullName: true, email: true, phone: true, avatarUpdatedAt: true } },
+  user: { select: { id: true, fullName: true, email: true, phone: true, avatarUpdatedAt: true, tillAccountId: true } },
   role: { select: { id: true, name: true, isOwner: true } },
   units: { select: { businessId: true, branchId: true } },
 } as const;
@@ -36,7 +44,7 @@ export interface PersonRow {
   departedAt: Date | null;
   departedById: string | null;
   createdAt: Date;
-  user: { id: string; fullName: string; email: string; phone: string | null; avatarUpdatedAt?: Date | null };
+  user: { id: string; fullName: string; email: string | null; phone: string | null; avatarUpdatedAt?: Date | null; tillAccountId: string | null };
   role: { id: string; name: string; isOwner: boolean };
   units: { businessId: string | null; branchId: string | null }[];
 }
@@ -96,7 +104,8 @@ export function personRights(access: Access, ctx: PersonCtx) {
     recordsView: fileView && !selfBlocked,
     sensitive: fileView && covers(access, 'PERSONNEL_SENSITIVE', ctx),
     sensitiveManage: fileManage && covers(access, 'PERSONNEL_SENSITIVE', ctx),
-    transferOwnership: access.isOwner && !ctx.self && !ctx.member.role.isOwner && ctx.member.status === 'ACTIVE',
+    /** Kasa personeli panele giremez: hesap sahibi olamaz. */
+    transferOwnership: access.isOwner && !ctx.self && !ctx.member.role.isOwner && ctx.member.status === 'ACTIVE' && loginTypeOf(ctx.member.user) === 'PANEL',
   };
 }
 
@@ -109,11 +118,13 @@ export function seniorityOf(m: { hiredOn: Date | null; leftOn: Date | null }, to
 
 export function personView(ctx: PersonCtx, today: string) {
   const m = ctx.member;
+  const { tillAccountId: _till, ...user } = m.user;
   return {
     id: m.id,
     status: m.status,
+    loginType: loginTypeOf(m.user),
     state: personState(m),
-    user: m.user,
+    user: { ...user, email: emailText(user.email) },
     role: m.role,
     units: m.units.map((u) => ({ businessId: u.businessId, branchId: u.branchId })),
     /** Çalıştığı şubeler; birimi olmayan kişi hesabın tamamında çalışır. */
@@ -130,13 +141,13 @@ export function personView(ctx: PersonCtx, today: string) {
 }
 
 /** Arama: ad, e-posta ve telefon içinde, Türkçe büyük/küçük harf duyarsız. */
-export function matchesQuery(m: { user: { fullName: string; email: string; phone: string | null } }, q: string): boolean {
+export function matchesQuery(m: { user: { fullName: string; email: string | null; phone: string | null } }, q: string): boolean {
   const needle = q.trim().toLocaleLowerCase('tr');
   if (!needle) return true;
   const digits = needle.replace(/\D+/g, '');
   return (
     m.user.fullName.toLocaleLowerCase('tr').includes(needle) ||
-    m.user.email.toLocaleLowerCase('tr').includes(needle) ||
+    emailText(m.user.email).toLocaleLowerCase('tr').includes(needle) ||
     (digits.length >= 3 && !!m.user.phone && m.user.phone.replace(/\D+/g, '').includes(digits))
   );
 }

@@ -6,7 +6,8 @@
  *
  * İşten çıkış, var olan pasifleştirme üzerine kurulur: üyelik DISABLED
  * olur (giriş kapanır, bildirim almaz), ayrılış tarihi ve nedeni yazılır.
- * Kişi silinmez: geçmiş vardiyaları, puantajı ve raporlardaki yeri kalır.
+ * Satış ekranı PIN'i ve kasa oturumları silinir; yeniden işe alınana yeni PIN
+ * verilir. Kişi silinmez: geçmiş vardiyaları, puantajı ve raporlardaki yeri kalır.
  */
 import { tmsg } from '../i18n/msg';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -15,13 +16,17 @@ import { randomUUID } from 'node:crypto';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { loginTypeOf } from '../members/login-type';
+import { assertTillRoom } from '../members/till-rules';
+import { lockAccountPins, removeStaffPin } from '../pos/pin-assign';
+import { runPinTx } from '../pos/pin-queue';
 import { dayStartIn } from '../reports/period';
 import { detectImage } from '../workforce/task-photo-storage';
 import { dayIn } from '../workforce/dates';
 import { activeBranches } from '../workforce/workplace';
 import { documentSummaries, emptySummary } from './document-summary';
 import { maskIban, maskTail, sealField, tryOpenField } from './field-crypto';
-import { covers, DEFAULT_TZ, loadPerson, matchesQuery, PERSON_INCLUDE, personCtx, PersonCtx, PersonRow, personRights, personState, personView, todayDay } from './person';
+import { assertHireDay, covers, DEFAULT_TZ, loadPerson, matchesQuery, PERSON_INCLUDE, personCtx, PersonCtx, PersonRow, personRights, personState, personView, todayDay } from './person';
 import { DepartureDto, EmploymentDto, PeopleQueryDto, RehireDto } from './personnel.dto';
 import { maxPersonnelFileBytes, PersonnelFileStorage, UploadedFile } from './personnel-file-storage';
 import { parseProfileInput, PLAIN_FIELDS, plainToData, ProfileInputDto, SENSITIVE_COLUMN, SENSITIVE_FIELDS, SensitiveField, SensitiveValues } from './profile-fields';
@@ -328,12 +333,6 @@ export class PersonnelService {
     if (!covers(access, 'MEMBER_MANAGE', ctx)) throw new ForbiddenException('Bu kişiyi yönetme yetkiniz yok.');
   }
 
-  private assertHireDay(hiredOn: string, today: string) {
-    if (!isRealDay(hiredOn) || hiredOn < '1950-01-01') throw new BadRequestException('İşe giriş tarihi geçersiz.');
-    const limit = isoDay(new Date(dayDate(today).getTime() + 366 * DAY_MS));
-    if (hiredOn > limit) throw new BadRequestException('İşe giriş tarihi bir yıldan ileri olamaz.');
-  }
-
   async updateEmployment(access: Access, id: string, dto: EmploymentDto) {
     const today = todayDay();
     return this.db.run(access, async (tx) => {
@@ -344,7 +343,7 @@ export class PersonnelService {
       const meta: Record<string, unknown> = { email: m.user.email };
       if (dto.hiredOn !== undefined) {
         if (dto.hiredOn !== null) {
-          this.assertHireDay(dto.hiredOn, today);
+          assertHireDay(dto.hiredOn, today);
           if (m.leftOn && dto.hiredOn > isoDay(m.leftOn)) throw new BadRequestException('İşe giriş tarihi ayrılış tarihinden sonra olamaz.');
         }
         const before = m.hiredOn ? isoDay(m.hiredOn) : null;
@@ -377,7 +376,9 @@ export class PersonnelService {
   /** İşten çıkış: tarih ve neden yazılır, kişi ayrılanlar listesine geçer ve hesaba giremez. */
   async depart(access: Access, id: string, dto: DepartureDto) {
     const today = todayDay();
-    return this.db.run(access, async (tx) => {
+    return runPinTx(this.db, access, async (tx) => {
+      // Kilit sırası her yerde aynı: hesabın PIN kilidi, sonra üyelik satırı. Kişi kilitten sonra okunur.
+      await lockAccountPins(tx, access.accountId);
       const ctx = await this.visiblePerson(tx, access, id);
       if (ctx.self) throw new ForbiddenException('Kendi işten çıkışınızı kaydedemezsiniz.');
       this.assertManageAccount(access, ctx);
@@ -405,26 +406,62 @@ export class PersonnelService {
       }
       // Bekleyen özlük değişikliği artık onaylanamaz.
       await tx.memberProfileChange.updateMany({ where: { membershipId: id, status: 'PENDING' }, data: { status: 'CANCELLED', changes: {}, sensitiveEnc: null } });
+      // Kasadan aynı anda düşer; panel üyeliğine çevirme daveti de geçersiz olur.
+      const pinRemoved = await removeStaffPin(tx, access.accountId, id);
+      await tx.invitation.updateMany({ where: { membershipId: id, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date(), posPinHash: null } });
       await audit(tx, access, {
         action: 'member.departed',
         entityType: 'Membership',
         entityId: id,
-        meta: { email: m.user.email, leftOn: dto.leftOn, reason: dto.reason, removedShifts },
+        meta: { email: m.user.email, leftOn: dto.leftOn, reason: dto.reason, removedShifts, pinRemoved },
       });
       const after = await loadPerson(tx, access, id);
-      return { ...personView(after, today), removedShifts };
+      return { ...personView(after, today), removedShifts, pinRemoved };
+    });
+  }
+
+  /**
+   * Ayrılıştan önce açık kalan işler: mesai, kasa ve adisyon. Yalnız uyarıdır,
+   * ayrılışı engellemez. Garsonu olmayan adisyon, açan kişinin sayılır.
+   */
+  async departureCheck(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const ctx = await this.visiblePerson(tx, access, id);
+      if (ctx.self) throw new ForbiddenException('Kendi işten çıkışınızı kaydedemezsiniz.');
+      this.assertManageAccount(access, ctx);
+      const attendance = await tx.attendanceRecord.findFirst({
+        where: { membershipId: id, clockOutAt: null },
+        orderBy: { clockInAt: 'desc' },
+        select: { clockInAt: true, branch: { select: { name: true } } },
+      });
+      const drawers = await tx.posDrawerSession.findMany({
+        where: { cashierId: id, closedAt: null },
+        orderBy: { openedAt: 'asc' },
+        select: { terminalId: true, branchId: true, openedAt: true },
+      });
+      const terminals = drawers.length ? await tx.posTerminal.findMany({ where: { id: { in: drawers.map((d) => d.terminalId) } }, select: { id: true, name: true } }) : [];
+      const branches = drawers.length ? await tx.branch.findMany({ where: { id: { in: drawers.map((d) => d.branchId) } }, select: { id: true, name: true } }) : [];
+      const nameIn = (rows: { id: string; name: string }[], key: string) => rows.find((r) => r.id === key)?.name ?? '';
+      return {
+        openAttendance: attendance ? { branchName: attendance.branch.name, clockInAt: attendance.clockInAt } : null,
+        openDrawers: drawers.map((d) => ({ terminalName: nameIn(terminals, d.terminalId), branchName: nameIn(branches, d.branchId), openedAt: d.openedAt })),
+        openTickets: await tx.posTicket.count({ where: { status: 'OPEN', OR: [{ waiterMembershipId: id }, { waiterMembershipId: null, openedByMembershipId: id }] } }),
+        hasPin: (await tx.posStaffPin.count({ where: { membershipId: id } })) > 0,
+      };
     });
   }
 
   /** Geri alma / yeniden işe alma: kişi yeniden etkin olur, ayrılış bilgisi işlem kaydında kalır. */
   async rehire(access: Access, id: string, dto: RehireDto) {
     const today = todayDay();
-    return this.db.run(access, async (tx) => {
+    return runPinTx(this.db, access, async (tx) => {
+      await lockAccountPins(tx, access.accountId);
       const ctx = await this.visiblePerson(tx, access, id);
       this.assertManageAccount(access, ctx);
       const m = ctx.member;
       if (!m.leftOn) throw new ConflictException('Bu kişi ayrılanlar listesinde değil.');
-      if (dto.hiredOn) this.assertHireDay(dto.hiredOn, today);
+      if (dto.hiredOn) assertHireDay(dto.hiredOn, today);
+      if (loginTypeOf(m.user) === 'TILL') await assertTillRoom(tx, m.units.flatMap((u) => u.branchId ?? []), id);
       await tx.membership.update({
         where: { id },
         data: {
@@ -437,6 +474,8 @@ export class PersonnelService {
           ...(dto.hiredOn ? { hiredOn: dayDate(dto.hiredOn) } : {}),
         },
       });
+      // PIN silinmeden önceki sürümde ayrılmış olabilir: eski PIN geri gelmez, yönetici yenisini verir.
+      await removeStaffPin(tx, access.accountId, id);
       await audit(tx, access, {
         action: 'member.rehired',
         entityType: 'Membership',

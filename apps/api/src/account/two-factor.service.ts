@@ -96,6 +96,7 @@ export class TwoFactorService {
   /** Kurulumu başlatır: parola ister, yeni anahtar üretir (henüz etkin değil). */
   async setup(userId: string, password: string) {
     const user = await this.requirePassword(userId, password);
+    if (!user.email) throw new UnauthorizedException();
     if (user.totpEnabledAt) throw new ConflictException('İki adımlı doğrulama zaten açık. Yeniden kurmak için önce kapatın.');
     const secret = generateTotpSecret();
     await this.db.run({ userId }, (tx) => tx.user.update({ where: { id: userId }, data: { totpPendingSecret: sealSecret(secret) } }));

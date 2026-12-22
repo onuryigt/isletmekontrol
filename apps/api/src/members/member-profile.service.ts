@@ -36,6 +36,7 @@ import { BREAK_SELECT, recordDurations } from '../workforce/breaks';
 import { isForgottenOpen } from '../workforce/open-record';
 import { coversPerson, expandUnits } from '../workforce/workplace';
 import { MemberMonthQueryDto } from './dto';
+import { emailText, loginTypeOf } from './login-type';
 
 /** Son kaç ayın saatleri gösterilir (seçilen ay dahil). */
 export const TREND_MONTHS = 6;
@@ -126,7 +127,7 @@ export class MemberProfileService {
       const m = await tx.membership.findUnique({
         where: { id },
         include: {
-          user: { select: { fullName: true, email: true, phone: true } },
+          user: { select: { fullName: true, email: true, phone: true, tillAccountId: true } },
           role: { select: { id: true, name: true, isOwner: true } },
           units: { select: { businessId: true, branchId: true } },
         },
@@ -171,9 +172,10 @@ export class MemberProfileService {
       const person = {
         id: m.id,
         fullName: m.user.fullName,
-        email: m.user.email,
+        email: emailText(m.user.email),
         phone: m.user.phone,
         status: m.status,
+        loginType: loginTypeOf(m.user),
         role: m.role,
         units: unitLabels,
         allBranches: wp.all,
