@@ -1408,6 +1408,7 @@ const dict: Dictionary = {
   'Kasadan nakit': 'Bargeld aus der Kasse',
   'Nakit (kasa dışı)': 'Bargeld außerhalb der Kasse',
   'Kayıt tamamlandı': 'Eintrag gespeichert',
+  'Kayıt tamamlandı ama dosya yüklenemedi.': 'Der Eintrag wurde gespeichert, aber die Datei konnte nicht hochgeladen werden.',
   'Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.': 'Ihre Sitzung hat sich geändert. Fügen Sie die Datei in dem Konto hinzu, in dem der Eintrag gespeichert wurde.',
   'Dosya yüklenemedi. Tekrar denediğinizde yalnızca dosya gönderilir.': 'Der Upload ist fehlgeschlagen. Beim nächsten Versuch wird nur die Datei hochgeladen.',
   'Ödeme yöntemi bulunamadı. Listeyi yenilemek için Tekrar dene’ye basın.': 'Keine Zahlungsart gefunden. Wählen Sie „Erneut versuchen“, um die Liste zu aktualisieren.',
