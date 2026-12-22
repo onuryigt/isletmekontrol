@@ -96,7 +96,8 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     if (!before || !sameShift(before, data)) {
       const first = before ? 'cash' : initial;
       setValues({ opening: decimal(data.suggested ?? 0) });
-      setTab(first);
+      // Yetki sürüyorsa açık raporu yeni iş günüyle yeniden başlat.
+      setTab(current => before && current === 'report' && data.canReport ? 'report' : first);
       setFocus(startField(first, data, true));
       setBanks(['']); setCount(true); setDiffReason(''); setPrint(false);
       setMove('IN'); setWhy(''); setNext('');
@@ -114,10 +115,10 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
       setStats(undefined);
       setTab(old => old === 'history' || old === 'report' ? 'cash' : old);
     }
-    if (!allowsSpot(data, memberId)) setTab(old => old === 'spot' ? 'cash' : old);
+    if (!allowsSpot(data)) setTab(old => old === 'spot' ? 'cash' : old);
     if (!data.canOpenDrawer) setMove(old => old === 'NO_SALE' ? 'IN' : old);
     return data;
-  }, [api, initial, memberId]);
+  }, [api, initial]);
   const run = useCallback(async (work: () => Promise<unknown>) => {
     // İkinci dokunuş, düğme ekranda kilitlenmeden de ulaşabilir.
     if (running.current) return;
@@ -136,7 +137,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
 
   const set = (key: string, value: string) => setValues(old => ({ ...old, [key]: value }));
   const reportTab = tab === 'history' || tab === 'report';
-  const view = (tab === 'spot' ? !state || !allowsSpot(state, memberId) : reportTab ? !state?.canReport : !state?.session) ? 'cash' : tab;
+  const view = (tab === 'spot' ? !state || !allowsSpot(state) : reportTab ? !state?.canReport : !state?.session) ? 'cash' : tab;
   const padField = view === 'close' || !state ? focus : startField(view, state, count);
   const input = (key: string, label: string) => <TextField key={key} label={label} size="small" value={values[key] ?? ''}
     error={key.startsWith('coin') && !validCount(values[key] ?? '')}
@@ -181,6 +182,16 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     setScope(mode);
     if (printing) setNotice('X raporu yazdırma kuyruğunda.');
   });
+  // Oturum değiştiğinde eski raporu ya da baskı isteğini taşımadan tekrar oku.
+  const reportKey = view === 'report' && state?.canReport
+    ? JSON.stringify([state.id, state.day, state.session?.id, state.session?.cashierId]) : '';
+  useEffect(() => {
+    if (!reportKey) return;
+    void run(async () => {
+      setStats(await api.drawer.get<Stats>('/reports/x?scope=shift'));
+      setScope('shift');
+    });
+  }, [api, reportKey, run]);
   const s = state?.session;
   const control = state?.control;
   const queued = control?.offline?.queues ?? [];
@@ -214,10 +225,10 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
       '& .MuiDialogContent-root': { px: { xs: 1.75, sm: 3 } } }}>
     <DialogTitle id="drawer-title" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, px: { xs: 1.75, sm: 3 } }}>{t('Kasa ve gün sonu','Register and day end')} {state && ' · ' + state.day}
       {s && <Chip sx={{ maxWidth: '100%', height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere', py: 0.5 } }}
-        label={<>{s.cashier} · <b>{t('Açılış','Opening')} {countMoney(s.opening, state?.currency)}</b></>}/>}</DialogTitle>
-    {state && <Tabs variant="scrollable" value={view} onChange={(_,v: DrawerView) => { if (busy) return; switchTab(v); if (v === 'report') void x(); }}>
+        label={s.cashier + ' · ' + t('Açılış','Opening') + ' ' + countMoney(s.opening, state?.currency)}/>}</DialogTitle>
+    {state && <Tabs variant="scrollable" value={view} onChange={(_,v: DrawerView) => { if (busy) return; switchTab(v); }}>
       <Tab value="cash" label={t('Kasa','Register')}/><Tab disabled={!s} value="expense" label={t('Giderler','Expenses')}/>
-      {allowsSpot(state, memberId) && <Tab value="spot" label={t('Ara sayım','Spot count')}/>}
+      {allowsSpot(state) && <Tab value="spot" label={t('Ara sayım','Spot count')}/>}
       <Tab disabled={!s} value="close" label={t('Gün sonu','Day end')}/>
       {state.canReport && <Tab value="report" label={t('X raporu','X report')}/>}
       {state.canReport && <Tab value="history" label={t('Hareketler','Timeline')}/>}

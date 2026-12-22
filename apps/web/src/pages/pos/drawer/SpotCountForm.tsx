@@ -1,24 +1,23 @@
 import { Alert, Box, Button, Checkbox, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
+import { ApiError } from '../../../api/client';
 import { countMoney } from './countMoney';
 import { NoteKeyboard } from '../NoteKeyboard';
-import { newOpId, type PosApi } from '../posApi';
+import type { PosApi } from '../posApi';
+import { beginSpot } from './pendingSpot';
 import { useLanguage } from '../terminalLanguage';
 import { CountPad, validCount } from './CountPad';
 import { kurus, localInput, type SpotCount, type State } from './types';
 
-export function allowsSpot(s: State, memberId: string) {
+export function allowsSpot(s: State): s is State & { session: NonNullable<State['session']> } {
   return !!s.session && !s.closed && Array.isArray(s.spotCounts) &&
-    (s.canSpotCount ?? (s.canApprove || s.session.cashierId === memberId));
+    s.canSpotCount === true;
 }
 
 type Props = {
   state: State; memberId: string; api: PosApi; busy: boolean;
   run(work: () => Promise<void>): Promise<void>; refresh(): Promise<State>; sameShift(a: State, b: State): boolean;
 };
-
-// Sadece yanıtı beklenen istek bellekte kalır. Sekmeyi yeniden açmak yeni bir sayım başlatmasın.
-const pending = new WeakMap<PosApi, { key: string; id: string }>();
 
 export function SpotCountForm({ state, api, memberId, run, refresh, sameShift, busy }: Props) {
   const { t } = useLanguage();
@@ -45,20 +44,26 @@ export function SpotCountForm({ state, api, memberId, run, refresh, sameShift, b
   const submit = () => run(async () => {
     if (!valid) return;
     const current = await refresh();
-    if (!sameShift(state, current) || !allowsSpot(current, memberId)) return;
+    if (!sameShift(state, current) || !allowsSpot(current)) return;
     if (state.currency !== current.currency || (byUnits && units.join() !== current.denominations.join())) {
       setValues({});
       throw new Error(t('Kasa oturumu değişti. Yeni sayım için tutarları tekrar girin.', 'Register session changed. Enter fresh amounts for this count.'));
     }
     const entry = { ...(byUnits ? { denominations: coins } : { cash }), ...(note.trim() && { note: note.trim() }) };
-    const key = JSON.stringify([current.id, current.session?.id, current.session?.cashierId, memberId, entry]);
-    const retry = pending.get(api);
-    const clientRequestId = retry?.key === key ? retry.id : newOpId();
-    pending.set(api, { key, id: clientRequestId });
+    const attempt = await beginSpot(api, JSON.stringify([
+      current.id, current.session.id, current.session.cashierId, current.day, current.currency, memberId, entry,
+    ]));
     const row = await api.drawer.post<SpotCount>('/drawers/' + current.id + '/spot-counts', {
-      clientRequestId, ...entry, ...(current.canSpotCount !== undefined && { sessionId: current.session?.id }),
+      clientRequestId: attempt.id, sessionId: current.session.id, ...entry,
+    }).catch(async error => {
+      if (error instanceof ApiError && ['SPOT_COUNT_SESSION_CHANGED', 'DRAWER_REQUIRED', 'SPOT_COUNT_NOT_ALLOWED'].includes(error.code ?? '')) {
+        attempt.finish();
+        setNote(''); setValues({}); setSaved(undefined);
+        try { await refresh(); } catch { setStale(true); }
+      }
+      throw error;
     });
-    pending.delete(api);
+    attempt.finish();
     setNote(''); setValues({}); setSaved(row);
     // Kaydın yanıtı alındı. Listenin yenilenememesi aynı kaydı bir daha göndermemeli.
     try { await refresh(); setStale(false); } catch { setStale(true); }
