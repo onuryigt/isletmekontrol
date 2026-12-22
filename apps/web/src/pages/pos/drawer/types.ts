@@ -1,3 +1,5 @@
+import type { CourierList, ProductList } from './ReportLists.types';
+
 export interface Choice { id: string; name: string; approve?: boolean }
 export interface OpenTicket extends Choice { openedAt: string; total: number; unpaid: number; stale: boolean }
 export interface Entry { terminal?: string; note?: string; status?: string; errorCode?: string; id: string; actor: string; kind: string; amount: number; reason?: string; createdAt: string }
@@ -29,8 +31,14 @@ export interface Count {
 export interface Issue { types: string[]; id: string; receipt: string; diff: number; note?: string }
 export interface Group { name: string; quantity: number; total: number; percent: number }
 export interface Stats {
+  applied?: { scope: 'shift' | 'branch'; memberName: string | null; terminalName: string | null };
+  products?: ProductList;
+  couriers?: CourierList;
   currency?: string | null;
   currencies?: string[];
+  currencyTotals?: { currency: string; total: number }[];
+  paymentCurrencies?: string[];
+  voidCurrencies?: string[];
   openCurrency?: string;
   kg?: number;
   duplicateStaffNames?: boolean;
@@ -78,4 +86,20 @@ export interface OfflineDay {
   diffs: { count: number; kept: number; refunded: number };
 }
 
-export const mixedStats = (s: Stats) => s.currency === null || (s.currencies?.length ?? 0) > 1;
+// null toplanamaz, boş kod ise eski raporda birimin kaydedilmediğini gösterir.
+// Bir listenin kendi birimi, raporun geneliyle aynı olmak zorunda değildir.
+export function reportCurrency(
+  { currency, currencies }: { currency?: string | null; currencies?: string[] },
+  totals?: { currency: string }[],
+  fallback: string | null = '',
+): string | null {
+  if (currency === null || (currencies?.length ?? 0) > 1 || (totals?.length ?? 0) > 1) return null;
+  const codes = new Set([currency, currencies?.[0], totals?.[0]?.currency].filter(Boolean));
+  if (codes.size > 1) return null;
+  return currency || currencies?.[0] || totals?.[0]?.currency || fallback;
+}
+
+export const salesCurrency = (s: Stats) => reportCurrency(s, s.currencyTotals);
+export const mixedStats = (s: Stats) => salesCurrency(s) === null;
+export const paymentCurrency = (s: Stats) => mixedStats(s) ? null
+  : reportCurrency({ currencies: s.paymentCurrencies }, undefined, salesCurrency(s));
