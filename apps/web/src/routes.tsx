@@ -2,6 +2,7 @@ import { Alert, Box, Button } from '@mui/material';
 import { lazy, type ReactNode, Suspense, useEffect } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
+import { CameraEntry } from './components/CameraEntry';
 import { errorText, Loading } from './components/common';
 import { FixedColorMode } from './lib/colorMode';
 import { MODULE_LABEL, moduleBlocking, moduleOn, type ModuleKey, MODULES_PATH } from './lib/modules';
@@ -19,6 +20,7 @@ import { COUNT_READERS, RECIPE_READERS, SALE_DEDUCTION_READERS, TRANSFER_READERS
 import { REQUEST_READERS } from './lib/stockRequests';
 import { can, canAny, homePath, isManager, isOwner, PermissionKey } from './lib/permissions';
 import { useAccess, useSession } from './lib/session';
+import { roofShortcut } from './lib/roofShortcuts';
 import { adminPath, customerSiteUrl, isStaffSite, moduleTarget, LEGACY_ADMIN_BASE, STAFF_ADMIN_BASE, staffAdminUrl } from './lib/staffSite';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
 import { AccountPickerPage } from './pages/auth/AccountPickerPage';
@@ -275,7 +277,7 @@ function RequireAccount({ children, manager }: { children: ReactNode; manager?: 
     );
   }
   if (manager && !isManager(access.data)) return <Navigate to="/m" replace />;
-  return <>{children}</>;
+  return <CameraEntry>{children}</CameraEntry>;
 }
 
 /** Ziyaretçiye tanıtım sayfası; oturum açmış kullanıcıya kendi ana ekranı. */
@@ -301,9 +303,14 @@ function Home() {
 
 /** Personel ekranı: oturum ve seçili hesap gerekir. */
 function Staff({ children }: { children: ReactNode }) {
+  const { pathname, search, hash, state } = useLocation();
+  // Personel kısayolu /m/ ile sınırlı. Eski /m bağlantısı ve geri dönüşler de bu kapsamda kalsın.
+  const staffHome = pathname === '/m' && roofShortcut(window.location.hostname, pathname) === 'staff';
   return (
     <RequireAuth>
-      <RequireAccount>{children}</RequireAccount>
+      <RequireAccount>
+        {staffHome ? <Navigate to={{ pathname: '/m/', search, hash }} state={state} replace /> : children}
+      </RequireAccount>
     </RequireAuth>
   );
 }

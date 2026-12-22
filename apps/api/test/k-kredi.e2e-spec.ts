@@ -109,6 +109,11 @@ describe('k-kredi', () => {
         .post('/billing/return/fake')
         .send({ accountId: A.accountId, providerRef: pay.rows[0].provider_ref, ok: true, signature: 'k-kredi-sir' });
       expect(back.headers.location).toContain('/panel/yapay-zeka?sekme=kredi&odeme=basarili');
+      // roofpos.com'dan başlayan ödemenin dönüş yolu aynı sonucu orada gösterir.
+      const roof = await request(app.getHttpServer())
+        .post('/billing/return/fake/roof')
+        .send({ accountId: A.accountId, providerRef: pay.rows[0].provider_ref, ok: true, signature: 'k-kredi-sir' });
+      expect(roof.headers.location).toBe('https://app.roofpos.com/panel/yapay-zeka?sekme=kredi&odeme=basarili');
       const hist = (await api(A).get('/ai/credit-packs/purchases').expect(200)).body;
       expect(hist[0]).toMatchObject({ status: 'SUCCEEDED', credits: 5750 });
     });

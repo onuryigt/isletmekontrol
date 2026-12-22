@@ -1,8 +1,8 @@
 import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
 
-import { currentPortal, portalAdmin } from '../platform/portal';
+import { currentPortal, customerUrl, portalAdmin } from '../platform/portal';
 import { PrismaService } from '../db/prisma.service';
-import { appUrl, MAIL_SENDER, MailSender } from '../mail/mail';
+import { MAIL_SENDER, MailSender } from '../mail/mail';
 import { recordSecurityEvent } from '../account/sessions.service';
 import { passwordResetMail } from '../mail/templates';
 import { markEmailVerified } from './email-verification.service';
@@ -51,7 +51,7 @@ export class PasswordResetService {
       return { user, token: buildResetToken(row.id, secret) };
     });
     if (issued) {
-      const base = portal ? `https://${portal}.roofpos.com` : appUrl();
+      const base = portal ? `https://${portal}.roofpos.com` : customerUrl();
       const link = `${base}/sifre-yenile#${issued.token}`;
       // Yanıt süresi e-postanın kayıtlı olup olmadığını ele vermesin diye beklenmez.
       void this.mail

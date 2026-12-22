@@ -49,6 +49,8 @@ function localStamp(d: Date, timeZone: string): string {
 
 const PERM = 'SALES_VIEW';
 const DAY = 86_400_000;
+/** Özet on kadar sorguyu tek işlemde çalıştırır; yoğun sunucuda 5 saniyelik varsayılan süre yetmez ve ekran 500 alır. */
+const SUMMARY_TIMEOUT_MS = 30_000;
 const DEFAULT_TOP = 20;
 
 /** Gün aralığı (iş günü olarak, başlangıç ve bitiş dahil). */
@@ -391,7 +393,7 @@ export class SalesReportsService {
         products: await this.products(tx, scope, q.top ?? DEFAULT_TOP),
         categories: await this.categories(tx, scope),
       };
-    });
+    }, { timeoutMs: SUMMARY_TIMEOUT_MS });
   }
 
   /** Haftanın günü (1 = Pazartesi) × saat yoğunluğu ve haftanın günlerine göre ortalama. */

@@ -8,7 +8,7 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import { BillingService } from '../src/billing/billing.service';
-import { FakePaymentProvider } from '../src/billing/payment-provider';
+import { type CheckoutRequest, FakePaymentProvider } from '../src/billing/payment-provider';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail, uniquePhone, uniqueVkn } from './helpers';
 
 const PROFILE = {
@@ -557,6 +557,31 @@ describe('abonelik', () => {
       const audit = await db.query(`SELECT action FROM audit_logs WHERE account_id = $1 AND action LIKE 'billing.card%'`, [u.accountId]);
       expect(audit.rows).toHaveLength(1);
     });
+
+    it.each([['app.roofpos.com', 'https://app.roofpos.com'], ['kasa.example.com', 'https://kasa.example.com'], ['app.roofpos.com.example.com', 'https://kasa.example.com']])(
+      '%s adresinde başlayan ödeme, dönüş hangi adrese gelirse gelsin %s adresinde biter', async (host, base) => {
+        const saved = process.env.APP_URL;
+        process.env.APP_URL = 'https://kasa.example.com';
+        try {
+          const u = await subscribed();
+          payments.nextOutcomes.push('redirect');
+          const res = await request(server()).post('/billing/card').set('Host', host).set('Authorization', `Bearer ${u.token}`).set('X-Account-Id', u.accountId).expect(200);
+          expect(res.body.redirectUrl).toMatch(new RegExp(`^${base}/panel/abonelik\\?`));
+          // Sağlayıcı, ödeme başlarken verilen adrese döner.
+          const callback = new URL((payments.charges.at(-1)!.req as CheckoutRequest).callbackUrl);
+          const path = callback.pathname.replace(/^\/api/, '');
+          const body = { accountId: u.accountId, providerRef: new URL(res.body.redirectUrl).searchParams.get('test_odeme'), ok: true, signature: 'test-bildirim-sirri' };
+          const back = async (from: string, sent: object) => (await request(server()).post(path).set('Host', from).send(sent).expect(303)).headers.location;
+          expect(await back('kasa.example.com', { ...body, signature: 'yanlis' })).toBe(`${base}/panel/abonelik?odeme=hata`);
+          expect(await back('app.roofpos.com', { pending: true, signature: 'test-bildirim-sirri' })).toBe(`${base}/panel/abonelik?odeme=bekliyor`);
+          expect(await back('kasa.example.com', body)).toBe(`${base}/panel/abonelik?odeme=basarili&islem=kart`);
+          expect(await back('app.roofpos.com', body)).toBe(`${base}/panel/abonelik?odeme=basarili&islem=kart`);
+          await request(server()).post(path.replace('fake', 'baska')).send(body).expect(404);
+        } finally {
+          if (saved === undefined) delete process.env.APP_URL;
+          else process.env.APP_URL = saved;
+        }
+      });
 
     it('ödeme sayfasından dönüş sonucu doğrular ve abonelik sayfasına yönlendirir', async () => {
       const u = await subscribed();

@@ -34,6 +34,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
+import { pairingAddress } from '../../../lib/roofLinks';
 import { fmtDateTime } from '../../../lib/format';
 import type { PosPairHereResponse, PosPairingResponse, PosStaffRow, PosTerminal, TerminalStatus } from '../../../lib/pos';
 import { type PosSettingsAdmin, ROLE_HINT, ROLE_LABEL } from '../../../lib/posFloor';
@@ -58,7 +59,7 @@ const STATUS: Record<TerminalStatus, { label: string; status: 'ahead' | 'behind'
 
 /** Satış ekranının adresi: tablette bu sayfa açılır, kod bir kez girilir. */
 export function posScreenAddress(origin = typeof window !== 'undefined' ? window.location.origin : '') {
-  return `${origin}${POS_PATHS.screen}`;
+  return pairingAddress(origin, POS_PATHS.screen);
 }
 
 export function PosTerminalsPage() {

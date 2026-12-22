@@ -14,7 +14,8 @@ import { NetworkService } from '../src/network/network.service';
 import { as, createTestApp, setBusinessModel, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
-const dayOf = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
+/** Şubenin (İstanbul, UTC+3) takvimiyle bugünden `days` gün sonrası; UTC günü 00:00-03:00 arasında bir gün geride kalır. */
+const dayOf = (days: number) => new Date(Date.now() + 3 * 3_600_000 + days * DAY).toISOString().slice(0, 10);
 const ist = (day: string, time: string) => `${day}T${time}:00+03:00`;
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
 

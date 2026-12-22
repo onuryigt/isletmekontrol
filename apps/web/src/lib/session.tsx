@@ -93,6 +93,11 @@ function read(key: string) {
     return null;
   }
 }
+/** Yalnız bellekte kalan veya başka sekmede değişen oturumla belge yenilenmez. */
+export function savedSessionMatches(token: string | null, account: string | null) {
+  return !!token && !!account && read(TOKEN_KEY) === token && read(ACCOUNT_KEY) === account;
+}
+
 function write(key: string, value: string | null) {
   try {
     if (value === null) localStorage.removeItem(key);
