@@ -13862,3 +13862,20 @@ model LoyaltyBirthdaySend {
   @@index([businessId, createdAt], map: "loyalty_birthday_sends_business_idx")
   @@map("loyalty_birthday_sends")
 }
+
+/// Yanıtı kaybolan mali kayıt isteğinin anahtarı (docs/mali-kayit-tekrari.md).
+/// Kayıtla aynı işlemde yazılır; gövde değil özeti tutulur; 30 gün sonra silinir.
+model RequestKey {
+  accountId String   @map("account_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  key       String   @db.Uuid
+  route     String
+  bodyHash  String   @map("body_hash")
+  /// İlk isteğin oluşturduğu kayıt (gider, fatura, diğer ödeme, personel ödemesi).
+  recordId  String   @map("record_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@id([accountId, userId, key])
+  @@index([createdAt])
+  @@map("request_keys")
+}

@@ -234,7 +234,7 @@ veri dışa aktarımında `finance` başlığı altında yer alır.
 
 | Değişken | Önerilen | Açıklama |
 | --- | --- | --- |
-| `FINANCE_JOBS_INTERVAL_MINUTES` | 15 | Eksik kapanış hatırlatması ve sabit maliyet ödemelerinin üretimi; boş ya da 0 kapalı. Yalnızca bir sunucuda açın. |
+| `FINANCE_JOBS_INTERVAL_MINUTES` | 15 | Eksik kapanış hatırlatması, sabit maliyet ödemelerinin üretimi ve eski istek anahtarlarının silinmesi (`docs/mali-kayit-tekrari.md`); boş ya da 0 kapalı. Yalnızca bir sunucuda açın. |
 
 ## Kararlar ve varsayımlar
 

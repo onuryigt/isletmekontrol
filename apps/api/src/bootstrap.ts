@@ -4,6 +4,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 
+import { REPLAYED_HEADER, REQUEST_KEY_HEADER } from './common/request-key';
 import { PrismaService } from './db/prisma.service';
 import { requestMetaStorage } from './db/request-context';
 import { responseLanguageMiddleware } from './i18n/response-language';
@@ -53,7 +54,7 @@ export function configureApp(app: INestApplication) {
   if (accessLogEnabled()) app.use(accessLogMiddleware());
   const origins = corsOrigins();
   if (origins.length) {
-    app.enableCors({ origin: origins, exposedHeaders: ['X-Diagnostic-Id'], allowedHeaders: ['Authorization', 'Content-Type', 'X-Account-Id', 'X-Platform-Session', 'X-Pos-Session', 'X-Pos-Account-Id', 'X-Menu-Token', 'Accept-Language'] });
+    app.enableCors({ origin: origins, exposedHeaders: ['X-Diagnostic-Id', REPLAYED_HEADER], allowedHeaders: ['Authorization', 'Content-Type', 'X-Account-Id', 'X-Platform-Session', 'X-Pos-Session', 'X-Pos-Account-Id', 'X-Menu-Token', 'Accept-Language', REQUEST_KEY_HEADER] });
   }
   return app;
 }
