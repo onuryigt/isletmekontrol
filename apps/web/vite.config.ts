@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 
+import { roofManifests } from './roofManifests';
+
 // Geliştirmede API'ye /api üzerinden gidilir (aynı köken, CORS gerekmez).
 // Üretimde de ters vekil /api yolunu API'ye yönlendirir.
 const apiTarget = process.env.API_URL ?? 'http://localhost:3000';
@@ -11,7 +13,7 @@ const apiTarget = process.env.API_URL ?? 'http://localhost:3000';
 const appVersion = `${(JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }).version} · ${new Date().toISOString().slice(0, 10)}`;
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), roofManifests()],
   define: { __APP_VERSION__: JSON.stringify(appVersion) },
   server: {
     port: 5173,
