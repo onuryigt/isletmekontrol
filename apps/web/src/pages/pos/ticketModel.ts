@@ -27,6 +27,7 @@ export { vatOf } from '../../lib/posPricing/money';
 
 export interface PendingOp {
   createdAt?: string;
+  offline?: boolean;
   opId: string;
   cmd: TicketCommand;
   /** POS-10a: kalıcı kuyrukta bekliyor (gönderilmiyor; kalem düzenlenebilir, "Kuyrukta" rozeti). */
@@ -174,9 +175,13 @@ function sameChoices(a: TicketChildLine[], b: TicketChildLine[]): boolean {
 
 // Ekran ve ana kasanın yayını aynı birleştirme kuralını kullanır. İlk kalemin
 // eklenme anını koru. Mutfağa giden satırın adedi sonradan değişmez.
-function appendItem(lines: ViewLine[], item: SaleItem, next: ViewLine, opId: string, customPrice: boolean) {
+function appendItem(lines: ViewLine[], item: SaleItem, next: ViewLine, entry: PendingOp, customPrice: boolean) {
+  // Sunucu kesintide seçimli kalemleri yalnız aynı sipariş anında birleştirir.
+  // Sonraki adet değişikliği önceki siparişin satırını da değiştirmemeli.
+  const sameOrderOnly = (entry.offline ?? (entry.outbox || entry.queued)) && needsDialog(item);
   const same = customPrice || item.openPrice || item.saleUnit === 'KG' || next.note ? -1 :
     lines.findIndex(l => l.menuItemId === item.id && l.name === next.name && l.unitPrice === next.unitPrice &&
+      (!sameOrderOnly || (l.orderedAt && next.orderedAt && Date.parse(l.orderedAt) === Date.parse(next.orderedAt))) &&
       (l.sent === false || (l.sent == null && l.localAdd)) &&
       l.taxRateBp === next.taxRateBp && !l.note && !l.treat && !l.discount && !l.localTaxIncomplete &&
       sameChoices(l.children ?? [], next.children));
@@ -185,7 +190,7 @@ function appendItem(lines: ViewLine[], item: SaleItem, next: ViewLine, opId: str
   const quantity = row.quantity + next.quantity;
   lines[same] = { ...row, quantity, total: lineTotal(row.unitPrice, quantity), displayTotal: lineTotal(pricingUnit(row), quantity),
     children: scaleChildren(row.children ?? [], quantity), ...(next.queued ? { queued: true } : {}),
-    mergedAdds: [...(row.mergedAdds ?? []), { opId, quantity: next.quantity }] };
+    mergedAdds: [...(row.mergedAdds ?? []), { opId: entry.opId, quantity: next.quantity }] };
 }
 
 /** Sunucu adisyonu + bekleyen komutlar → ekranda gösterilecek adisyon. */
@@ -236,7 +241,7 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       mergeUnits(cmd.units).forEach(({ unit, quantity }, k) => {
         const p = configuredLine(item, unit, groups, quantity);
         missing.delete(`tmp-${opId}-${k}`);
-        appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}-${k}`, p, quantity, unit.note, mark), createdAt: entry.createdAt, orderedAt: clock(entry.createdAt) }, opId, false);
+        appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}-${k}`, p, quantity, unit.note, mark), createdAt: entry.createdAt, orderedAt: clock(entry.createdAt) }, entry, false);
       });
       touched = true;
     } else if (cmd.type === 'ADD_ITEM' && cmd.menuItemId) {
@@ -247,7 +252,7 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       const configured = !!(cmd.options || cmd.components || cmd.note?.trim()) || needsDialog(item);
       const price = cmd.unitPrice ?? item.price;
       const p = configured ? configuredLine(item, cmd, groups, qty) : { name: item.name, unitPrice: price, unit: price, children: [] };
-      appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}`, p, qty, cmd.note, mark), createdAt: entry.createdAt, orderedAt: clock(entry.createdAt) }, opId, cmd.unitPrice !== undefined);
+      appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}`, p, qty, cmd.note, mark), createdAt: entry.createdAt, orderedAt: clock(entry.createdAt) }, entry, cmd.unitPrice !== undefined);
       touched = true;
     } else if (cmd.type === 'UPDATE_LINE') {
       lines = lines.map((l) => {

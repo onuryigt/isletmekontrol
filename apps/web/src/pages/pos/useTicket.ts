@@ -178,7 +178,8 @@ export function useTicket(
         if (rt.outbox.forTicket(cur.id).length) throw new ApiError(0, 'Kuyruktaki işlemler henüz gönderilmedi; gönderilince yeniden deneyin.', 'POS_QUEUE_PENDING');
       }
       const q = directQueue();
-      setDirect((p) => [...p, { opId, cmd }]);
+      const createdAt = new Date().toISOString();
+      setDirect((p) => [...p, { opId, cmd, createdAt }]);
       try {
         return await q.run(cmd, opId);
       } finally {
@@ -202,7 +203,7 @@ export function useTicket(
   );
 
   const opsOf = useCallback(
-    (entries: OutboxEntry[]): PendingOp[] => entries.filter((e) => e.kind === 'COMMAND' && e.cmd).map((e) => ({ opId: e.opId, cmd: e.cmd!, createdAt: e.createdAt, queued: !inFlight(e), outbox: true, ...(e.cmd!.type === 'PAY' ? { closes: !!e.closes } : {}) })),
+    (entries: OutboxEntry[]): PendingOp[] => entries.filter((e) => e.kind === 'COMMAND' && e.cmd).map((e) => ({ opId: e.opId, cmd: e.cmd!, createdAt: e.createdAt, offline: e.offline, queued: !inFlight(e), outbox: true, ...(e.cmd!.type === 'PAY' ? { closes: !!e.closes } : {}) })),
     [inFlight],
   );
 

@@ -116,7 +116,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     return true;
   });
   const projected = canProject && entries.length ? applyOptimistic(base, entries.flatMap(e => e.cmd ? [{
-    cmd: e.cmd, opId: e.opId, createdAt: e.createdAt, queued: true, outbox: true, closes: !!e.closes,
+    cmd: e.cmd, opId: e.opId, createdAt: e.createdAt, offline: e.offline, queued: true, outbox: true, closes: !!e.closes,
   }] : []), menu.items, menu.groups, menu.pricing) : null;
   if (projected) base = projected;
   const edits = projected ? [] : entries;
