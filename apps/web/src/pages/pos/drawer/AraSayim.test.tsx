@@ -74,6 +74,13 @@ async function send() {
   await idle();
 }
 const saved = () => screen.queryByText(/Ara sayım kaydedildi/);
+/** Yanıtı kaybolan sayım zaten yazılmış: eski kayıt olduğu söylenir, yeni kayıt iletisi çıkmaz. */
+const confirmed = () => screen.queryByText(/Önceki sayım doğrulandı/);
+const onlyConfirmed = (amount: string) => {
+  expect(confirmed()).toHaveTextContent(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} · Önceki sayım doğrulandı\./);
+  expect(confirmed()).toHaveTextContent(amount);
+  expect(saved()).toBeNull();
+};
 const changed = 'Kasa oturumu değişti. Yeni sayım için tutarları tekrar girin.';
 
 const stores = { get: Storage.prototype.getItem, set: Storage.prototype.setItem };
@@ -331,7 +338,7 @@ describe('Ara sayım: kaybolan yanıt', () => {
     const [first, second] = counts();
     expect(second).toEqual(first);
     expect(rows).toHaveLength(1);
-    expect(saved()).toHaveTextContent('₺10,00');
+    onlyConfirmed('₺10,00');
   });
 
   it('sayfa yenilenince de aynı sayım aynı numarayla gider; başarıdan sonraki sayım yeni numara alır', async () => {
@@ -391,7 +398,7 @@ describe('Ara sayım: kaybolan yanıt', () => {
     expect(sessionStorage).toHaveLength(1);
     expect(kept()).not.toMatch(/4321|432109|Gizli|cash|note/i);
     await send();
-    expect(saved()).toBeVisible();
+    onlyConfirmed('₺4.321,09');
     expect(sessionStorage).toHaveLength(0);
     ui.unmount();
   });
@@ -412,7 +419,7 @@ describe('Ara sayım: kaybolan yanıt', () => {
     const [first, second] = counts();
     expect(second).toEqual(first);
     expect(rows).toHaveLength(1);
-    expect(saved()).toBeVisible();
+    onlyConfirmed('₺10,00');
   });
 
   it('depodaki bozuk numara kullanılmaz', async () => {
