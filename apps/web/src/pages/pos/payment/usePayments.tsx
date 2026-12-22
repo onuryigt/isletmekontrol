@@ -10,7 +10,7 @@
  * POS_APPROVAL_REQUIRED'de yerinde onayla yeniden gönderilir.
  */
 import { ToggleButton, ToggleButtonGroup } from '@mui/material';
-import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { usePosShell } from '../PosShell';
 import { ApiError } from '../../../api/client';
@@ -101,13 +101,13 @@ export interface PaymentDeps {
 /** POS-10b: kesikte "sonra eşle" ile alınabilen kart türleri (sunucu `CARD_LATER_KINDS`). */
 export const CARD_LATER_KINDS = new Set(['CARD', 'MEAL_CARD']);
 
+type Correction = { kind: 'void' | 'edit'; ticket: Ticket; payment: TicketPayment; methods: Method[] };
 type Special =
   | { kind: 'unpaid'; ticket: Ticket; method: Method; intent: PayIntent }
   | { kind: 'account'; ticket: Ticket; method: Method; intent: PayIntent }
   | { kind: 'loyalty'; ticket: Ticket; method: Method; intent: PayIntent }
   | { kind: 'staff'; ticket: Ticket; method: Method }
-  | { kind: 'void'; payment: TicketPayment }
-  | { kind: 'edit'; payment: TicketPayment }
+  | Correction
   | { kind: 'refund'; ticket: Ticket }
   | { kind: 'reopen'; ticket: Ticket };
 
@@ -135,6 +135,20 @@ function paymentScopeValid(opened: Ticket, method: Method, d: PaymentDeps) {
     m.allowCloseWithoutIntegration === method.allowCloseWithoutIntegration);
 }
 
+function correctionValid(action: Correction, d: PaymentDeps) {
+  const ticket = d.server;
+  const before = action.payment;
+  if (!ticket || ticket.status !== 'OPEN' || !d.payAllowed || d.readOnly || !d.online || d.queue?.active ||
+    ticket.id !== action.ticket.id || ticket.version !== action.ticket.version ||
+    ticket.tableId !== action.ticket.tableId || ticket.paidTotal !== action.ticket.paidTotal) return false;
+  const current = ticket.payments.find(p => p.id === before.id);
+  if (!current || paymentStatus(current) !== 'SUCCESS' || current.kind !== before.kind ||
+    current.paymentMethodId !== before.paymentMethodId || current.amount !== before.amount ||
+    current.tip !== before.tip || current.source !== before.source || current.cardLast4 !== before.cardLast4) return false;
+  return action.kind === 'void' || (action.methods.length === d.methods.length && action.methods.every(m =>
+    d.methods.some(n => n.id === m.id && n.name === m.name && n.kind === m.kind && n.terminalType === m.terminalType)));
+}
+
 export function usePayments(d: PaymentDeps) {
   const onDrawer = usePosShell()?.onDrawer;
   const ref = useRef(d);
@@ -149,6 +163,18 @@ export function usePayments(d: PaymentDeps) {
   const [screen, setScreen] = useState(false);
   const [step, setStep] = useState<ScopedStep | null>(null);
   const [special, setSpecial] = useState<Special | null>(null);
+  const correction = useRef<Correction | null>(null);
+  correction.current = special && 'payment' in special ? special : null;
+  const isCurrent = (action: Correction) => correction.current === action && correctionValid(action, ref.current);
+  const invalid = correction.current && !isCurrent(correction.current) ? correction.current : null;
+  useEffect(() => {
+    if (!invalid) return;
+    setSpecial(null);
+    ref.current.notify({ severity: 'warning', text: 'Ödeme bilgileri veya erişim değişti. Ödeme geçmişini yeniden kontrol edin.' });
+  }, [invalid]);
+  const checkCorrection = (action: Correction) => {
+    if (!isCurrent(action)) throw new ApiError(409, 'Ödeme değişti. Ödeme geçmişini yeniden kontrol edin.');
+  };
   const [wait, setWait] = useState<Wait | null>(null);
   const [pendingOpen, setPendingOpen] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(false);
@@ -631,8 +657,11 @@ export function usePayments(d: PaymentDeps) {
         onSubmit={async (v) => {
           const dd = ref.current;
           const cmd: TicketCommand = { type: 'PAYMENT_VOID', paymentId: p.id, reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}) };
-          const res = await approval.run(a => dd.run({ ...cmd, ...(a ? { approval: a } : {}) }), `${p.name} · ${fmtMoney(p.amount)} silme`, undefined,
-            dd.server ? { ticket: dd.server, cmd, sent: () => {
+          const res = await approval.run(a => {
+            checkCorrection(sp);
+            return ref.current.run({ ...cmd, ...(a ? { approval: a } : {}) });
+          }, `${p.name} · ${fmtMoney(p.amount)} silme`, undefined,
+            dd.server ? { ticket: dd.server, cmd, valid: () => isCurrent(sp), sent: () => {
               setSpecial(null);
               dd.notify({ severity: 'info', text: 'Talep gönderildi. Sonucu Onaylar bölümünde izleyebilirsiniz.' });
             } } : undefined);
@@ -648,8 +677,11 @@ export function usePayments(d: PaymentDeps) {
     specialLayer = <EditPaymentDialog payment={p} methods={d.methods} reasons={reasonsFor(reasonsOps, 'PAYMENT_EDIT')} hint={hint(can.paymentEdit)} onClose={() => setSpecial(null)} onSubmit={async (methodId, v) => {
       const dd = ref.current;
       const cmd: TicketCommand = { type: 'PAYMENT_EDIT', paymentId: p.id, paymentMethodId: methodId, reason: v.reason, ...(v.note ? { reasonNote: v.note } : {}) };
-      const res = await approval.run(a => dd.run({ ...cmd, ...(a ? { approval: a } : {}) }), `${p.name} → yöntem düzeltme`, undefined,
-        dd.server ? { ticket: dd.server, cmd, sent: () => {
+      const res = await approval.run(a => {
+        checkCorrection(sp);
+        return ref.current.run({ ...cmd, ...(a ? { approval: a } : {}) });
+      }, `${p.name} → yöntem düzeltme`, undefined,
+        dd.server ? { ticket: dd.server, cmd, valid: () => isCurrent(sp), sent: () => {
           setSpecial(null);
           dd.notify({ severity: 'info', text: 'Talep gönderildi. Sonucu Onaylar bölümünde izleyebilirsiniz.' });
         } } : undefined);
@@ -680,8 +712,8 @@ export function usePayments(d: PaymentDeps) {
         onSplit={setSplit}
         onSplitGroups={setGroups}
         onCloseTicket={closeTicket}
-        onVoid={(p) => setSpecial({ kind: 'void', payment: p })}
-        onEdit={(p) => setSpecial({ kind: 'edit', payment: p })}
+        onVoid={(p) => t && setSpecial({ kind: 'void', ticket: t, methods: d.methods, payment: p })}
+        onEdit={(p) => t && setSpecial({ kind: 'edit', ticket: t, methods: d.methods, payment: p })}
         onWait={(p) => {
           const method = d.methods.find(m => m.id === p.paymentMethodId && m.kind === p.kind);
           const mode = p.mode;
