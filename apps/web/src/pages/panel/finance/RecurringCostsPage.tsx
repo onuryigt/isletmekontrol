@@ -51,7 +51,7 @@ import {
 } from '../../../lib/finance';
 import { fmtDate, fmtLongDay, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
-import { useFinancialRecord } from '../useFinancialRecord';
+import { confirmedFinancialRecord, useFinancialRecord } from '../useFinancialRecord';
 import { PaymentMethodField, paymentSelection } from './PaymentMethodField';
 import { DayField, Documents, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope } from './common';
 import type { LedgerTag } from '../../../lib/ledger';
@@ -295,7 +295,10 @@ export function DecideDialog({ occurrence: o, action, onClose }: { occurrence: O
   const [error, setError] = useState<string | null>(null);
   const decide = useFinancialRecord({
     create: action === 'pay', onClose, invalidate: FINANCE_INVALIDATE,
-    write: (api, body, init) => api.post(`/finance/recurring-costs/occurrences/${o.id}/${action}`, body, init),
+    write: async (api, body, init) => {
+      const result = await api.post(`/finance/recurring-costs/occurrences/${o.id}/${action}`, body, init);
+      return action === 'pay' ? confirmedFinancialRecord(result, o.id) : result;
+    },
   });
   const paymentChoice = paymentSelection(meta, method);
   const submit = () => {

@@ -7,6 +7,7 @@ import { ErrorAlert } from '../../components/common';
 import { t } from '../../i18n';
 import { useSession } from '../../lib/session';
 import { newOpId } from '../pos/posApi';
+import { duringTransfer } from './DocumentNotices';
 
 type Body = Record<string, unknown>;
 type Options<T> = {
@@ -39,6 +40,16 @@ function ambiguous(error: unknown) {
   return !(error instanceof ApiError) || error.status === 0 || error.status === 408 || error.status >= 500;
 }
 
+// Başarılı HTTP yanıtı tek başına kayıt kanıtı değil. Eksik gövdeyi de
+// bağlantı kaybı gibi ele al ki yeni kayıt yerine aynı istek yinelensin.
+export function confirmedFinancialRecord<T>(value: T, occurrenceId?: string): T {
+  if (!value || typeof value !== 'object' || !('id' in value) || typeof value.id !== 'string' || !value.id.trim()
+    || (occurrenceId !== undefined && (value.id !== occurrenceId || !('status' in value) || value.status !== 'PAID'))) {
+    throw new ApiError(0, t('Kayıt doğrulanamadı'));
+  }
+  return value;
+}
+
 /** Bir tuşlama, bir kayıt. Belirsiz bir yanıtı ancak kişinin isteğiyle,
  * ilk gövde ve ilk anahtarla tekrar gönder. Formu veya dosyayı saklama alanına yazma. */
 export function useFinancialRecord<T>(options: Options<T>) {
@@ -47,8 +58,16 @@ export function useFinancialRecord<T>(options: Options<T>) {
   const client = useQueryClient();
   const busy = useRef(false);
   const [unconfirmed, setUnconfirmed] = useState<Attempt<T> | null>(null);
-  function refresh(attempt: Attempt<T>) {
-    return Promise.all(attempt.options.invalidate.map(key => client.invalidateQueries({ queryKey: [key] })));
+  async function refresh(attempt: Attempt<T>) {
+    if (!attempt.current()) return;
+    // Yanıt gelmişse geç yenilenen liste para kaydını yeniden göndermeye yol açmamalı.
+    const pending = attempt.options.invalidate.map(key => client.invalidateQueries({ queryKey: [key] }));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([Promise.allSettled(pending), new Promise<void>(resolve => { timer = setTimeout(resolve, 4000); })]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   const request = useMutation({
@@ -58,7 +77,7 @@ export function useFinancialRecord<T>(options: Options<T>) {
         throw new ApiError(409, t('Kayıt doğrulanamadı'), 'REQUEST_EXPIRED');
       }
       const init = attempt.key ? { headers: { 'Idempotency-Key': attempt.key } } : undefined;
-      const saved = await attempt.options.write(api, attempt.body, init);
+      const saved = await duringTransfer(() => attempt.options.write(api, attempt.body, init));
       if (attempt.key && saved == null) throw new ApiError(0, t('Kayıt doğrulanamadı'));
       return saved;
     },
