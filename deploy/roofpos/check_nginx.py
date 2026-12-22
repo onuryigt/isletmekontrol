@@ -10,11 +10,7 @@ import http.client
 import json
 import os
 from pathlib import Path
-import re
-import shutil
-import socket
 import ssl
-import struct
 import subprocess
 import sys
 import tempfile
@@ -25,7 +21,7 @@ from http.server import BaseHTTPRequestHandler
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_routes  # noqa: E402
-from test_nginx_kur import ALT, ANA, KUR, SahteSunucu, bos_kapi, sertifika  # noqa: E402
+from test_nginx_kur import ALT, ANA, KUR, SahteSunucu, sertifika  # noqa: E402
 
 BURASI = Path(__file__).resolve().parent
 SURDUR = threading.Event()
@@ -119,7 +115,7 @@ def yerlestir(s):
 @contextlib.contextmanager
 def caddy(yukari):
     """Aynı uygulamanın önünde bu dizindeki Caddyfile'lar; HTTPS ve HTTP yönlendirmesi dahil."""
-    http_, https = bos_kapi(), bos_kapi()
+    http_, https = check_routes.free_port(), check_routes.free_port()
     with tempfile.TemporaryDirectory() as t:
         p = Path(t) / 'Caddyfile'
         p.write_text(f'{{\n admin off\n persist_config off\n local_certs\n skip_install_trust\n default_bind 127.0.0.1\n'

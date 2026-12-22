@@ -2,12 +2,13 @@
 
 test_chain runs both proxies in a row: this directory's edge Caddyfile in front of
 deploy/Caddyfile, the way the 8110 listener is used."""
-from contextlib import closing, nullcontext
+from contextlib import closing, nullcontext, suppress
 import http.client
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import os
+import random
 import re
 import socket
 import ssl
@@ -40,9 +41,7 @@ class Probe(BaseHTTPRequestHandler):
 def test_routes():
     with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0), Probe) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        with closing(socket.socket()) as sock:
-            sock.bind(('127.0.0.1', 0))
-            port = sock.getsockname()[1]
+        port = free_port()
         config = edge_config(port)
         path = Path(tmp) / 'Caddyfile'
         path.write_text('{\n admin off\n persist_config off\n default_bind 127.0.0.1\n}\n' + config)
@@ -123,9 +122,12 @@ class Echo(BaseHTTPRequestHandler):
 
 
 def free_port():
-    with closing(socket.socket()) as sock:
-        sock.bind(('127.0.0.1', 0))
-        return sock.getsockname()[1]
+    """Below the range outgoing connections use, or one of those may take it before the proxy starts."""
+    while True:
+        port = random.randrange(12000, 32000)
+        with closing(socket.socket()) as sock, suppress(OSError):
+            sock.bind(('0.0.0.0', port))
+            return port
 
 
 def chain(extra, trusted, probe, front=None):

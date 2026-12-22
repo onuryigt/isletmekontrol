@@ -4,18 +4,14 @@
 
 (Değişkenin adı NGINX olamaz: nginx o adı kendisi için kullanır.)
 """
-import contextlib
-from contextlib import closing
 import http.client
 import importlib.util
 import json
 import os
 from pathlib import Path
-import random
 import re
 import shutil
 import signal
-import socket
 import subprocess as sp
 import sys
 import tempfile
@@ -31,15 +27,8 @@ ALT = tuple(a + '.roofpos.com' for a in
             ('hq', 'team', 'app', 'pos', 'menu', 'market', 'developers', 'support', 'partners', 'api', 'status'))
 ANA = ('roofpos.com', 'www.roofpos.com')
 sys.dont_write_bytecode = True
-
-
-def bos_kapi():
-    """Giden bağlantıların kullandığı aralığın (32768+) altından; yoksa nginx başlamadan kapılabiliyor."""
-    while True:
-        kapi = random.randrange(12000, 32000)
-        with closing(socket.socket()) as s, contextlib.suppress(OSError):
-            s.bind(('0.0.0.0', kapi))
-            return kapi
+sys.path.insert(0, str(BURASI))
+from check_routes import free_port  # noqa: E402
 
 
 def sertifika(yer, *adlar, gun=30):
@@ -130,7 +119,7 @@ class SahteSunucu:
     def __init__(self, uygulama=Uygulama):
         self.kok = Path(tempfile.mkdtemp(prefix='roofpos-'))
         self.kok.chmod(0o755)
-        self.http, self.https = bos_kapi(), bos_kapi()
+        self.http, self.https = free_port(), free_port()
         self.app = ThreadingHTTPServer(('127.0.0.1', 0), uygulama)
         self.app.kok, self.app.adlar = self.kok, {*ZORUNLU, *ALT, *ANA}
         threading.Thread(target=self.app.serve_forever, daemon=True).start()
@@ -255,6 +244,10 @@ class Deneme(unittest.TestCase):
         self.assertIn('engel görülmedi', cikti)
         self.assertIn('yalnız sırada ilk olduğu için', cikti)
         self.assertEqual(self.s.reload(), 0)
+        (self.k / 'birim/kasa-release.service').write_text('activating\n')
+        kod, cikti = self.s.calistir()
+        self.assertEqual(kod, 1, cikti)
+        self.assertIn('kasa-release şu an çalışıyor', cikti)
 
     def test_bastan_sona(self):
         s = self.s
@@ -475,9 +468,11 @@ class Deneme(unittest.TestCase):
         self.kurulu()
         self.assertEqual(self.s.calistir('--kur', 'alt')[0], 0)
         shutil.rmtree(self.k / 'etc/letsencrypt/live/app.roofpos.com')
+        (self.k / 'ariza-saglik').touch()  # kasa başka bir nedenle zaten bozukken de
         self.assertIn('nginx -t şu an geçmiyor', self.s.calistir('--kur', 'alt')[1])
         kod, cikti = self.s.calistir('--geri-al')
         self.assertEqual(kod, 0, cikti)
+        (self.k / 'ariza-saglik').unlink()
         self.ayni()
 
     def test_kontrol_sir_yazmaz(self):

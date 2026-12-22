@@ -351,10 +351,12 @@ def taban_al(o, y):
     time.sleep(1)
     b = olc(isler)
     # Kendiliğinden değişen site için yalnız "yanıt veriyor ve sertifikası aynı" aranır.
-    return {k: (a[k], a[k] == b[k]) for k in isler}
+    # Zaten bozuk olan bir site geri almayı engellememeli: yalnız şu an sağlıklı olanlar aranır.
+    return {k: (a[k], a[k] == b[k]) for k in isler}, [ad for ad in ZORUNLU if saglam(o, ad=ad)]
 
 
 def bozulanlar(o, taban):
+    taban, saglikli = taban
     simdi = olc(list(taban))
     kotu = []
     for k, ((durum, iz), sabit) in taban.items():
@@ -362,7 +364,7 @@ def bozulanlar(o, taban):
         if sabit and yeni != durum or iz != yeni_iz or (
                 str(yeni).startswith('hata:') and not str(durum).startswith('hata:')):
             kotu.append(f'{k[1]} ({k[0]})')
-    return kotu + [ad + ' sağlık yanıtı' for ad in ZORUNLU if not saglam(o, ad=ad)]
+    return kotu + [ad + ' sağlık yanıtı' for ad in saglikli if not saglam(o, ad=ad)]
 
 
 def kendi_sorunlari(o, hazir, kipler):
