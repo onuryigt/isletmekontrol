@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  "Ürün değiştiği için stok kartı bağlantısı kaldırıldı.": "Связь со складской карточкой удалена из-за изменения товара.",
   ' · {n} dosya': ' · файлов: {n}',
   ' · {receipts} fiş': ' · {receipts} чек.',
   ' · Aralık çok geniş: ilk faturalar sayıldı, aralığı daraltın.': ' · Слишком широкий период: учтены только первые счета, сузьте период.',

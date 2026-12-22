@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  "Ürün değiştiği için stok kartı bağlantısı kaldırıldı.": "Se eliminó el vínculo con el artículo de inventario porque cambió el producto.",
   ' · {n} dosya': ' · {n} archivos',
   ' · {receipts} fiş': ' · {receipts} tiques',
   ' · Aralık çok geniş: ilk faturalar sayıldı, aralığı daraltın.': ' · Intervalo demasiado amplio: solo se contaron las primeras facturas; reduzca el intervalo.',
