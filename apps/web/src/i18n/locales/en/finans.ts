@@ -1478,7 +1478,7 @@ const dict: Dictionary = {
   'Personel maliyeti doğrulanamadı': 'Staff costs unverified',
   'Personel maliyeti eksik': 'Staff cost missing',
   'Personel maliyeti hesaplanamadı; hesaba katılmadı.': 'Staff cost couldn\'t be calculated; not included.',
-  'Personel maliyeti yalnızca görebildiğiniz kişileri kapsıyor; gerçek tutar daha yüksek olabilir.': 'Staff cost only covers people you can see; the actual amount may be higher.',
+  'Personel maliyeti yalnızca görebildiğiniz kişileri kapsıyor. Arşivlenen şubelerdeki çalışma da eksik kalmış olabilir. Gerçek kâr daha düşük olabilir.': 'Staff costs only cover people you can see. Work at archived branches may also be missing. Actual profit may be lower.',
   'Personel maliyetini görme yetkiniz olmadığı için hesaba katılmadı.': 'Not included because you don\'t have permission to see staff costs.',
   'Personel ödemesi': 'Staff payment',
   'Plan adı (isteğe bağlı)': 'Plan name (optional)',

@@ -1478,7 +1478,7 @@ const dict: Dictionary = {
   'Personel maliyeti doğrulanamadı': 'لم يتم التحقق من تكاليف الموظفين',
   'Personel maliyeti eksik': 'تكلفة الموظفين ناقصة',
   'Personel maliyeti hesaplanamadı; hesaba katılmadı.': 'تعذّر حساب تكلفة الموظفين؛ ولم تُدرج.',
-  'Personel maliyeti yalnızca görebildiğiniz kişileri kapsıyor; gerçek tutar daha yüksek olabilir.': 'تشمل تكلفة الموظفين فقط الأشخاص الذين يمكنكم رؤيتهم؛ وقد يكون المبلغ الفعلي أعلى.',
+  'Personel maliyeti yalnızca görebildiğiniz kişileri kapsıyor. Arşivlenen şubelerdeki çalışma da eksik kalmış olabilir. Gerçek kâr daha düşük olabilir.': 'تشمل تكاليف الموظفين من يمكنك الاطلاع على بياناتهم فقط. قد لا يُحتسب أيضًا العمل في الفروع المؤرشفة. قد يكون الربح الفعلي أقل.',
   'Personel maliyetini görme yetkiniz olmadığı için hesaba katılmadı.': 'لم تُدرج تكلفة الموظفين لأنه ليست لديكم صلاحية رؤيتها.',
   'Personel ödemesi': 'دفعة موظف',
   'Plan adı (isteğe bağlı)': 'اسم الخطة (اختياري)',

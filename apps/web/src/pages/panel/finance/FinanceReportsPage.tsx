@@ -716,7 +716,7 @@ function ClosingExpenses({ params }: { params: Record<string, string> }) {
 
 const STAFF_NOTE: Record<ProfitReport['staffCostStatus'], string | null> = {
   OK: null,
-  PARTIAL: tx('Personel maliyeti yalnızca görebildiğiniz kişileri kapsıyor; gerçek tutar daha yüksek olabilir.'),
+  PARTIAL: tx('Personel maliyeti yalnızca görebildiğiniz kişileri kapsıyor. Arşivlenen şubelerdeki çalışma da eksik kalmış olabilir. Gerçek kâr daha düşük olabilir.'),
   NO_PERMISSION: tx('Personel maliyetini görme yetkiniz olmadığı için hesaba katılmadı.'),
   UNAVAILABLE: tx('Personel maliyeti hesaplanamadı; hesaba katılmadı.'),
 };

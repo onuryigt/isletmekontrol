@@ -1478,7 +1478,7 @@ const dict: Dictionary = {
   'Personel maliyeti doğrulanamadı': 'Frais de personnel non vérifiés',
   'Personel maliyeti eksik': 'Coût du personnel manquant',
   'Personel maliyeti hesaplanamadı; hesaba katılmadı.': 'Le coût du personnel n’a pas pu être calculé ; il n’a pas été pris en compte.',
-  'Personel maliyeti yalnızca görebildiğiniz kişileri kapsıyor; gerçek tutar daha yüksek olabilir.': 'Le coût du personnel ne couvre que les personnes que vous pouvez voir ; le montant réel peut être plus élevé.',
+  'Personel maliyeti yalnızca görebildiğiniz kişileri kapsıyor. Arşivlenen şubelerdeki çalışma da eksik kalmış olabilir. Gerçek kâr daha düşük olabilir.': 'Les frais de personnel couvrent uniquement les personnes visibles. Les heures travaillées dans les établissements archivés peuvent aussi manquer. Le bénéfice réel peut être inférieur.',
   'Personel maliyetini görme yetkiniz olmadığı için hesaba katılmadı.': 'Le coût du personnel n’a pas été pris en compte, car vous n’êtes pas autorisé à le voir.',
   'Personel ödemesi': 'Paiement du personnel',
   'Plan adı (isteğe bağlı)': 'Nom de l’échéancier (facultatif)',

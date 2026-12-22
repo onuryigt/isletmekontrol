@@ -1478,7 +1478,7 @@ const dict: Dictionary = {
   'Personel maliyeti doğrulanamadı': 'Расходы на персонал не подтверждены',
   'Personel maliyeti eksik': 'Затраты на персонал неполные',
   'Personel maliyeti hesaplanamadı; hesaba katılmadı.': 'Затраты на персонал не удалось рассчитать; они не учтены.',
-  'Personel maliyeti yalnızca görebildiğiniz kişileri kapsıyor; gerçek tutar daha yüksek olabilir.': 'Затраты на персонал охватывают только видимых вам сотрудников; реальная сумма может быть выше.',
+  'Personel maliyeti yalnızca görebildiğiniz kişileri kapsıyor. Arşivlenen şubelerdeki çalışma da eksik kalmış olabilir. Gerçek kâr daha düşük olabilir.': 'Расходы на персонал учитывают только доступных вам сотрудников. Работа в архивных филиалах также может быть не учтена. Фактическая прибыль может быть ниже.',
   'Personel maliyetini görme yetkiniz olmadığı için hesaba katılmadı.': 'Затраты на персонал не учтены, так как у вас нет права их просматривать.',
   'Personel ödemesi': 'Выплата сотруднику',
   'Plan adı (isteğe bağlı)': 'Название плана (необязательно)',
