@@ -18,7 +18,7 @@ import type { Access } from '../access/access';
 import type { Tx } from '../db/prisma.service';
 import type { AppliedEffect, EffectInvoice } from '../finance/invoice-effects';
 import { isModuleEnabled } from '../modules/module-state';
-import { convertQuantity, ZERO } from './stock';
+import { convertQuantity, dec, roundCost, ZERO } from './stock';
 import { unitsFor, unitMap } from './stock-common';
 import { StockEntriesService } from './stock-entries.service';
 import { LedgerActor, StockLedger } from './stock-ledger';
@@ -82,8 +82,9 @@ export class StockInvoiceEffect {
         productId: l.stockProductId!,
         quantity: l.quantity,
         unitId: l.stockUnitId ?? unitOf.get(l.stockProductId!)!,
-        // Birim fiyat: iskontolar düşülmüş KDV hariç matrah / miktar (kuruş).
-        unitPrice: l.quantity > 0 ? Math.round(l.base / l.quantity) : 0,
+        // Birim fiyat: iskontolar düşülmüş KDV hariç matrah / miktar. Kuruşa
+        // yuvarlanmaz: gramla yazılan kalemin maliyeti 0 olurdu.
+        unitPrice: l.quantity > 0 ? roundCost(dec(l.base).div(l.quantity)) : ZERO,
       }));
     if (!lines.length) return null;
     if (!inv.isReturn) {

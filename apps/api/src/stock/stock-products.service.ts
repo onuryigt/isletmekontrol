@@ -250,7 +250,7 @@ export class StockProductsService {
         tx.stockEntryLine.findFirst({
           where: { productId: id, entry: { status: 'ACTIVE', branchId: { in: branchIds } } },
           orderBy: [{ entry: { entryDate: 'desc' } }, { createdAt: 'desc' }],
-          select: { quantity: true, unitId: true, unitPrice: true, baseCost: true, entry: { select: { id: true, entryDate: true, supplierName: true, invoiceNo: true } } },
+          select: { quantity: true, unitId: true, unitPrice: true, exactUnitPrice: true, baseCost: true, entry: { select: { id: true, entryDate: true, supplierName: true, invoiceNo: true } } },
         }),
         tx.stockEntryLine.count({ where: { productId: id, entry: { status: 'ACTIVE', branchId: { in: branchIds } } } }),
         tx.stockWaste.aggregate({ where: { productId: id, status: 'ACTIVE', branchId: { in: branchIds }, wasteDate: { gte: since30 } }, _sum: { baseQuantity: true, costAmount: true }, _count: { _all: true } }),
@@ -291,7 +291,7 @@ export class StockProductsService {
                 invoiceNo: lastEntryLine.entry.invoiceNo,
                 quantity: Number(lastEntryLine.quantity),
                 unit: units.get(lastEntryLine.unitId)?.abbreviation ?? '',
-                unitPrice: lastEntryLine.unitPrice,
+                unitPrice: num(lastEntryLine.exactUnitPrice) ?? lastEntryLine.unitPrice,
               }
             : null,
           // Tutarı bilinmeyen kayıt varsa toplam da bilinmez; 0 yazılmaz.

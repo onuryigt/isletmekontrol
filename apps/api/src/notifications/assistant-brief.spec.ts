@@ -10,7 +10,7 @@ const today = new Date('2026-10-10T06:15:00Z');
 const row: FranchiseDailyRow = {
   branchId: 'b', businessId: 'biz', branch: 'Rıhtım', business: 'İskele', receipts: 27, avgBasket: 20000,
   net: 540000, prevNet: 600000, prevReceipts: 29, discount: 0, treat: 0, cancelledCount: 0, cancelledTotal: 0,
-  returnCount: 0, returnTotal: 0, change: -10, share: 100, rank: 1, alerts: [],
+  returnCount: 0, returnTotal: 0, currency: 'TRY', currencies: ['TRY'], currencyTotals: [], change: -10, share: 100, rank: 1, alerts: [],
 };
 
 describe('Kanıtlı günlük şube özeti', () => {
@@ -57,7 +57,7 @@ describe('Kanıtlı günlük şube özeti', () => {
   });
 
   it('kuruşları, geçen haftayı ve risk eşiklerini aynı rapor hesabıyla gösterir', () => {
-    const render = (override: Partial<FranchiseDailyRow>) => renderBrief({ ...row, ...override }, '2026-10-09', 'TRY', 'tr').body;
+    const render = (override: Partial<FranchiseDailyRow>) => renderBrief({ ...row, ...override }, '2026-10-09', 'tr').body;
     expect(render({})).toContain('5.400,00');
     expect(render({})).toContain('6.000,00');
     expect(render({ cancelledCount: 2 })).not.toContain('oranı yüksek');

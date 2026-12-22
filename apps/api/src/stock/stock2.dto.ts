@@ -237,6 +237,8 @@ export class TransferBodyDto {
 }
 
 export class CreateTransferDto extends TransferBodyDto {
+  /** Yanıtı kaybolan isteğin tekrarı aynı kimlikle gelir; ilk kayıt döner, stok ikinci kez oynamaz. */
+  @IsOptional() @IsUUID() clientRequestId?: string;
   @IsUUID() sourceWarehouseId!: string;
   @IsUUID() targetWarehouseId!: string;
   /** Hedefte hemen teslim alınmış say (aynı şubede varsayılan). */

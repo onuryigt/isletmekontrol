@@ -19,7 +19,7 @@ import { Access, type BranchRef } from '../access/access';
 import { AccessService } from '../access/access.service';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
-import { alertsFor, franchiseDaily } from '../franchise-office/franchise-daily';
+import { franchiseDaily } from '../franchise-office/franchise-daily';
 import { appName, appUrl, MAIL_SENDER, MAX_ATTACHMENT_BYTES, type MailAttachment, type MailSender } from '../mail/mail';
 import { buildXlsx } from '../timesheet/xlsx';
 import { SalesReportsService } from '../sales/sales-reports.service';
@@ -366,7 +366,7 @@ export class ReportSubscriptionsService {
       hours: res.hours,
       days: res.days.map((d) => ({ day: d.day, net: d.net })),
       alerts: s.sections?.includes('alerts') ? await this.alertsOf(owner, s, period, res.currency) : null,
-      franchise: await this.franchiseOf(owner, s, period.to, money),
+      franchise: await this.franchiseOf(owner, s, period.to),
       // u-rapor-isletme: yalnız seçilen bölüm hesaplanır.
       budget: withBudget ? await this.budgetOf(owner, s, period.to) : null,
       budgetHidden: !!s.sections?.includes('budget') && !withBudget,
@@ -464,18 +464,12 @@ export class ReportSubscriptionsService {
     return this.db.run(owner, (tx) => mobileDigest(tx, owner, s, period, currency));
   }
 
-  /** k-merkez: dönemin son gününün franchise özeti; tek işletmede ya da yetki yoksa boş. Kıyas günü başka para birimindeyse kıyas yazılmaz. */
-  private async franchiseOf(owner: Access, s: { businessId: string | null; branchId: string | null }, day: string, money: CurrencyInfo): Promise<DigestData['franchise']> {
+  /** k-merkez: dönemin son gününün franchise özeti; tek işletmede ya da yetki yoksa boş. */
+  private async franchiseOf(owner: Access, s: { businessId: string | null; branchId: string | null }, day: string): Promise<DigestData['franchise']> {
     try {
-      const { f, rows, compared } = await this.db.run(owner, async (tx) => {
-        const f = await franchiseDaily(tx, owner, day);
-        const rows = f.rows.filter((r) => (!s.branchId || r.branchId === s.branchId) && (!s.businessId || r.businessId === s.businessId));
-        const [before] = await storedCurrencies(tx, rows.map((r) => r.branchId), [{ fromDay: f.compareDay, toDay: f.compareDay }]);
-        return { f, rows, compared: comparable(money, before) };
-      }, { snapshot: true });
-      // "Satış yok" uyarısı tutara bakmaz, kalır; düşüş uyarısı başka birimle hesaplanamaz.
-      const alerts = (r: (typeof rows)[number]) => (compared || r.receipts === 0 ? r.alerts : alertsFor(r, 0));
-      return { day: f.day, compareDay: f.compareDay, rows: rows.map((r) => ({ branch: r.branch, net: r.net, receipts: r.receipts, avgBasket: r.avgBasket, prevNet: compared ? r.prevNet : null, change: compared ? r.change : null, alerts: alerts(r) })) };
+      const f = await this.db.run(owner, (tx) => franchiseDaily(tx, owner, day), { snapshot: true });
+      const rows = f.rows.filter((r) => (!s.branchId || r.branchId === s.branchId) && (!s.businessId || r.businessId === s.businessId));
+      return { day: f.day, compareDay: f.compareDay, rows: rows.map((r) => ({ branch: r.branch, currency: r.currency, net: r.net, receipts: r.receipts, avgBasket: r.avgBasket, prevNet: r.prevNet, change: r.change, alerts: r.alerts })) };
     } catch (e) {
       if (e instanceof HttpException) return null;
       throw e;

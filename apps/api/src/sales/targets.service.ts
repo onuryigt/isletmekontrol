@@ -54,6 +54,7 @@ import {
 } from './intraday';
 import { achievement, evaluateTarget, formatTl, localDayHour, targetOn, TargetStatus, weekdayIndex } from './targets';
 import { tmsg } from '../i18n/msg';
+import { moneyUnit, resolve, settingDiffers, storedCurrencies } from './currency';
 
 const VIEW = 'SALES_VIEW';
 const MANAGE = 'SALES_MANAGE';
@@ -96,6 +97,16 @@ export async function liveBranchIds(tx: Tx, branchIds: string[], now: Date): Pro
     select: { branchId: true },
   });
   return new Set(keys.map((k) => k.branchId));
+}
+
+/**
+ * Hedefin birimi saklanmaz, işletmenin para birimi ayarındadır. Günün satışları başka ya da
+ * birden çok birimdeyse ciro hedefle kıyaslanamaz: null döner, yoksa tutarların yazısı.
+ */
+async function targetUnit(tx: Tx, branchId: string, day: string, setting: string): Promise<string | null> {
+  const [found] = await storedCurrencies(tx, [branchId], [{ fromDay: day, toDay: day }]);
+  const info = resolve(found, [setting]);
+  return settingDiffers(info, [setting]) ? null : moneyUnit(info.currency);
 }
 
 /** Bir iş gününün şimdiye kadarki net cirosu ve fiş sayısı. */
@@ -431,7 +442,7 @@ export class SalesTargetsService {
       if (!(await isModuleEnabled(tx, 'SALES'))) return [];
       const targets = await tx.branchSalesTarget.findMany({
         where: { alertEnabled: true, branch: { archivedAt: null, business: { archivedAt: null } } },
-        include: { branch: { include: { business: { select: { timezone: true } } } } },
+        include: { branch: { include: { business: { select: { timezone: true, currency: true } } } } },
       });
       const out: { accountId: string; branchId: string; day: string; status: TargetStatus; notified: number }[] = [];
       for (const t of targets) {
@@ -446,6 +457,9 @@ export class SalesTargetsService {
         if (!target) continue;
         const done = await tx.branchSalesTargetResult.findUnique({ where: { branchId_day: { branchId: t.branchId, day } } });
         if (done) continue;
+        // Kıyaslanamayan güne sonuç yazılmaz: ne "tuttu" ne "altında" denir.
+        const unit = await targetUnit(tx, t.branchId, dayStr, t.branch.business.currency);
+        if (unit === null) continue;
         const { net, receipts } = await branchDaySales(tx, t.branchId, day);
         const status = evaluateTarget({ target, net, receipts, thresholdPct: t.alertThresholdPct });
         const created = await tx.branchSalesTargetResult.createMany({
@@ -460,7 +474,7 @@ export class SalesTargetsService {
           notified = await this.notifications.notify(tx, accountId, {
             kind: 'SALES_TARGET_MISSED',
             title: `${t.branch.name}: ${dayLabel} cirosu hedefin altında`,
-            body: `Net ciro ${formatTl(net)}, hedef ${formatTl(target)} (%${achievement(net, target).toLocaleString('tr-TR')}).`,
+            body: `Net ciro ${formatTl(net, unit)}, hedef ${formatTl(target, unit)} (%${achievement(net, target).toLocaleString('tr-TR')}).`,
             entityType: 'BRANCH',
             entityId: t.branchId,
             branchId: t.branchId,
@@ -509,7 +523,7 @@ export class SalesTargetsService {
           OR: [{ intradayEnabled: true }, { noSalesMinutes: { gt: 0 } }],
           branch: { archivedAt: null, business: { archivedAt: null } },
         },
-        include: { branch: { include: { business: { select: { timezone: true } } } } },
+        include: { branch: { include: { business: { select: { timezone: true, currency: true } } } } },
       });
       const live = await liveBranchIds(tx, targets.map((t) => t.branchId), now);
       const out: IntradayOutcome[] = [];
@@ -536,7 +550,9 @@ export class SalesTargetsService {
             const profile = await branchHourlyProfile(tx, t.branchId, zonedInstant(local.day, shift, tz), tz, weekday + 1);
             const share = expectedShare(hours, local.minute, profile.hourly, profile.days, shift);
             const expected = expectedSoFar(target, share);
-            if (isBehind({ net: sofar.net, receipts: sofar.receipts, expected, thresholdPct: t.intradayThresholdPct })) {
+            const behind = isBehind({ net: sofar.net, receipts: sofar.receipts, expected, thresholdPct: t.intradayThresholdPct });
+            const unit = behind ? await targetUnit(tx, t.branchId, local.day, t.branch.business.currency) : null;
+            if (unit !== null) {
               const created = await tx.branchSalesAlert.createMany({
                 data: [{ accountId, branchId: t.branchId, day, kind: 'BEHIND_TARGET', ref: '', net: sofar.net, expected }],
                 skipDuplicates: true,
@@ -546,8 +562,8 @@ export class SalesTargetsService {
                   kind: 'SALES_BEHIND_TARGET',
                   title: `${t.branch.name}: bugünkü ciro hedefin gerisinde`,
                   body:
-                    `Saat ${formatMinute(local.minute)} itibarıyla net ciro ${formatTl(sofar.net)}, bu saate kadar beklenen ${formatTl(expected)} ` +
-                    `(%${achievement(sofar.net, expected).toLocaleString('tr-TR')}). Günlük hedef ${formatTl(target)}.`,
+                    `Saat ${formatMinute(local.minute)} itibarıyla net ciro ${formatTl(sofar.net, unit)}, bu saate kadar beklenen ${formatTl(expected, unit)} ` +
+                    `(%${achievement(sofar.net, expected).toLocaleString('tr-TR')}). Günlük hedef ${formatTl(target, unit)}.`,
                   entityType: 'BRANCH',
                   entityId: t.branchId,
                   branchId: t.branchId,

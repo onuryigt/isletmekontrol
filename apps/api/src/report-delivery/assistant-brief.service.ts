@@ -63,7 +63,7 @@ export class AssistantBriefService {
           if (!row || (pref.assistantBriefRisksOnly && !row.alerts.length)) return 0;
           const language = await recipientLanguage(tx, { accountId, membershipId: pref.membershipId });
           const result = await this.notifications.notify(tx, accountId, {
-            ...renderBrief(row, day, branch.currency, language),
+            ...renderBrief(row, day, language),
             kind: BRIEF_KIND, recipients: [pref.membershipId],
             branchId: branch.id, entityType: 'BRANCH', entityId: branch.id,
             link: '/panel/satis-raporlari/branches?' + new URLSearchParams({ branchId: branch.id, from: day, to: day }),

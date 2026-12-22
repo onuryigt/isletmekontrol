@@ -14,6 +14,7 @@ import { Prisma } from '@prisma/client';
 import type { Tx } from '../../db/prisma.service';
 import { carrier, LABELS } from '../delivery/workflow';
 import { optionNote } from '../mirror';
+import { optionItems } from './option-items';
 import { currencyCode, resolve } from '../../sales/currency';
 import type { ReportCourierList, ReportCourierMoney, ReportProduct, ReportProductList, ReportReconcile } from '../printing/print-types';
 import { groupBy, net, staffLabels, type Period, type report, type StaffRef } from './report';
@@ -43,7 +44,6 @@ export interface RefundDoc {
 }
 
 const NO_CATEGORY = 'Kategorisiz';
-const NOTE_LIMIT = 300; // Satış kaydı kalem notunu bu uzunlukta keser.
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'tr');
 /** Karışık birimde tutarlar yan yana konamaz, sıra adadır. */
@@ -137,7 +137,7 @@ export function productList(rows: Rows, optionLines: OptionLine[], refundDocs: R
       }
       continue;
     }
-    const waiting = lines.filter(l => l.asSaleLine);
+    const chosen = optionItems(sale.items, lines.filter(l => l.asSaleLine));
     const addOption = (line: OptionLine, total: number) => {
       const { options } = entryOf(line.parentCategory, line.parentKey, line.parentName);
       const key = JSON.stringify([line.groupName, line.name]);
@@ -148,13 +148,8 @@ export function productList(rows: Rows, optionLines: OptionLine[], refundDocs: R
     };
     for (const item of sale.items) {
       const quantity = Number(item.quantity);
-      // Seçenek kalemi: notu üst ürünü söyler ve adisyonda karşılığı olan, henüz eşleşmemiş bir seçenek satırı vardır.
-      const note = item.note?.trim();
-      const fits = (l: OptionLine) => l.productKey === item.productKey && optionNote(l.parentName).slice(0, NOTE_LIMIT).trim() === note;
-      let at = note ? waiting.findIndex(l => fits(l) && l.quantity === quantity) : -1;
-      if (note && at < 0) at = waiting.findIndex(fits);
-      if (at >= 0) {
-        const [line] = waiting.splice(at, 1);
+      const line = chosen.get(item);
+      if (line) {
         const parent = entryOf(line.parentCategory, line.parentKey, line.parentName);
         rename(parent, baseName(lines, line.parentKey, line.parentName), +sale.soldAt);
         parent.total += item.total;

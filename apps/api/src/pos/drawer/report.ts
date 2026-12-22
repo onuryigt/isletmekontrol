@@ -12,6 +12,7 @@ import type { PromoNote } from '../promotions';
 import { effectiveSettings } from '../settings';
 import { attention, mean, money, sum, treatWarning } from './rules';
 import type { ReportFilter } from './drawer.dto';
+import { soldOptions } from './option-items';
 
 export function group(rows: { name: string; total: number; quantity?: number }[]) {
   const groups = new Map<string, { name: string; total: number; quantity: number }>();
@@ -200,8 +201,8 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
   const branchId = site.id;
   const range = { gte: from, lt: to };
   const { memberId, terminalId } = filter;
-  const tickets = await tx.posTicket.findMany({ where: { branchId, terminalId, closedAt: range },
-    select: { id: true, openedByMembershipId: true, serviceChargeType: true, serviceChargeValue: true, promoNotes: true } });
+  const tickets = await tx.posTicket.findMany({ where: { branchId, closedAt: range },
+    select: { id: true, terminalId: true, openedByMembershipId: true, serviceChargeType: true, serviceChargeValue: true, promoNotes: true } });
   const closed = Prisma.sql`t.branch_id = ${branchId}::uuid AND t.closed_at >= ${from} AND t.closed_at < ${to}`;
   const deliveries = new Map((tickets.length ? await tx.$queryRaw<{ ticketId: string; channel: string }[]>(Prisma.sql`
     SELECT d.ticket_id AS "ticketId", d.channel
@@ -217,10 +218,18 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     WHERE ${closed} AND y.status IN (${Prisma.join(PAID_STATUSES)})
   `) : [], y => y.ticketId);
   const byId = new Map(tickets.map(t => [t.id, t]));
-  const rows = (all ?? await sales(tx, p)).filter(r => {
+  // İade, fişin değil iadeyi yapan terminalindir: fiş başka günde ya da başka terminalde kapanmış olabilir.
+  const sold = all ?? await sales(tx, p);
+  const refundedAt = new Map((terminalId && sold.some(s => s.type === 'RETURN') ? await tx.$queryRaw<{ saleId: string; terminalId: string }[]>(Prisma.sql`
+    SELECT r.sale_id AS "saleId", r.terminal_id AS "terminalId"
+    FROM pos_refunds r
+    JOIN sales s ON s.id = r.sale_id AND s.branch_id = r.branch_id
+    WHERE r.branch_id = ${branchId}::uuid AND r.terminal_id IS NOT NULL AND s.sold_at >= ${from} AND s.sold_at < ${to}
+  `) : []).map(r => [r.saleId, r.terminalId]));
+  const rows = sold.filter(r => {
     const t = byId.get(r.externalId.split(':')[0]);
     const paidBy = t && takers.get(t.id);
-    return r.source.kind === 'POS' && (!terminalId || !!t) && (!memberId || (paidBy ?
+    return r.source.kind === 'POS' && (!terminalId || (refundedAt.get(r.id) ?? t?.terminalId) === terminalId) && (!memberId || (paidBy ?
       paidBy.some(v => v.memberId === memberId) : (t?.openedByMembershipId ?? r.staffMembershipId) === memberId));
   });
   const completed = rows.filter(s => s.type === 'SALE');
@@ -285,12 +294,15 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
   const control = await checks(tx, p, now);
   const open = control.open.filter(t => (!terminalId || t.terminalId === terminalId) && (!memberId || t.memberId === memberId));
   const items = completed.flatMap(s => s.items);
+  // Seçenek ayrı ürün değildir: adetlere girmez, tutarı girer.
+  const options = await soldOptions(tx, branchId, p, completed);
+  const products = items.filter(i => !options.has(i));
   const voids = operations.filter(e => VOIDS.includes(e.type));
   const returns = rows.filter(s => s.type === 'RETURN');
   const revenue = money(sum(rows, net));
   const cards = [
     { label: 'Toplam ciro', value: revenue }, { label: 'Açık masa tutarı', value: sum(open, o => o.total) },
-    { label: 'Ürün adedi', value: Math.round(sum(items, i => Number(i.quantity)) * 1000) / 1000, count: true }, { label: 'Ürün tutarı', value: sum(items, i => i.total) },
+    { label: 'Ürün adedi', value: Math.round(sum(products, i => Number(i.quantity)) * 1000) / 1000, count: true }, { label: 'Ürün tutarı', value: sum(items, i => i.total) },
     { label: 'İkram', value: sum(completed, r => r.treatTotal) }, { label: 'İptal ve iade adedi', value: voids.length + returns.length, count: true },
     { label: 'İptal ve iade tutarı', value: sum(voids, v => v.total) + sum(returns, r => r.total) }, { label: 'İndirim', value: sum(completed, r => r.discountTotal) },
     { label: 'Ödeme adedi', value: payments.length, count: true }, { label: 'Ödeme tutarı', value: sum(payments, t => t.amount) },
@@ -301,7 +313,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
   };
   const weighed = new Set((await tx.posMenuItem.findMany({ where: { businessId: site.businessId, saleUnit: 'KG' },
     select: { productKey: true } })).map(i => i.productKey));
-  const kg = Math.round(sum(items, i => i.productKey && weighed.has(i.productKey) ? Number(i.quantity) : 0) * 1000) / 1000;
+  const kg = Math.round(sum(products, i => i.productKey && weighed.has(i.productKey) ? Number(i.quantity) : 0) * 1000) / 1000;
   const covers = completed.filter(s => byId.get(s.externalId)?.serviceChargeType === 'PER_GUEST' && s.serviceCharge > 0);
   const hourly = (s: Sale) => String(Math.floor(localClock(s.soldAt, site.tz).minute / 60)).padStart(2, '0') + ':00';
   const staffRows = new Map<number, { name: string; receipts: number; items: number; total: number; treat: number; discount: number; waste: number }>();
@@ -314,7 +326,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     const row = staffRow(seller(sale));
     row.receipts++;
     row.total += net(sale);
-    row.items += sum(sale.items, i => Number(i.quantity));
+    row.items += sum(sale.items, i => options.has(i) ? 0 : Number(i.quantity));
     row.treat += sale.treatTotal;
     row.discount += sale.discountTotal;
   }
@@ -336,7 +348,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     staffDetail, duplicateStaffNames, coverHours, seating, tableMinutes: control.tableMinutes,
     day: p.day, from, to, timezone: site.tz, cards, kg, open: open.map(({ memberId: _member, ...ticket }) => ticket), revenue, receiptTotal: receiptTotal(rows), receipts: completed.length,
     average: mean(completed.map(r => ({ total: net(r), treat: !!r.treatTotal, account: r.payments.some(t => t.method === 'ACCOUNT') })), policy),
-    categories: group(items.map(i => ({ name: i.category ?? 'Kategorisiz', quantity: Number(i.quantity), total: i.total }))),
+    categories: group(items.map(i => ({ name: i.category ?? 'Kategorisiz', quantity: options.has(i) ? 0 : Number(i.quantity), total: i.total }))),
     methods: group(payments.map(t => ({ name: t.name, total: t.amount }))),
     staff: group(staffDetail.filter(r => r.receipts).map(r => ({ name: r.name, total: r.total, quantity: r.receipts }))),
     hours: group(completed.map(s => ({ name: hourly(s), total: net(s) }))).sort((a, b) => a.name.localeCompare(b.name)),

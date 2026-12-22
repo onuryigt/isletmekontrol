@@ -182,6 +182,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   StockCountLine: 'accountId',
   StockTransfer: 'accountId',
   StockTransferLine: 'accountId',
+  StockRequestKey: 'accountId',
   StockLot: 'accountId',
   StockLotAllocation: 'accountId',
   StockRecall: 'accountId',

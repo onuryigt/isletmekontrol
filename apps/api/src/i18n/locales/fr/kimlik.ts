@@ -333,6 +333,8 @@ const sozluk: Record<string, string> = {
   "Oturum değişti. Menüyü yenileyin.": "La session a changé. Actualisez le menu.",
   "Oturum geçersiz. Yeniden giriş yapın.": "Session invalide. Reconnectez-vous.",
   "Oturum kapatıldı, yeniden giriş yapın.": "La session a été fermée, reconnectez-vous.",
+  "Oturumunuz uzatılamıyor; süresi dolunca yeniden giriş yapın.": "Votre session ne peut pas être prolongée ; reconnectez-vous lorsqu’elle aura expiré.",
+  "Oturumunuzun süresi doldu, yeniden giriş yapın.": "Votre session a expiré, reconnectez-vous.",
   "Parola sıfırlama": "Réinitialisation du mot de passe",
   "Parolamı sıfırla": "Réinitialiser mon mot de passe",
   "Parolanız değişti": "Votre mot de passe a changé",

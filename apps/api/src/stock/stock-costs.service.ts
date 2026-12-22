@@ -9,7 +9,7 @@
  * maliyet) reçetenin yeni maliyeti değiştiyse gerekçesiyle bir satır yazılır.
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type StockCostRecord } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -83,9 +83,35 @@ export class StockCostsService {
     });
   }
 
-  /** Kaynağı iptal edilen maliyet kayıtları (giriş iptali, fatura onayının kalkması). */
-  async cancelRecords(tx: Tx, source: string, sourceId: string) {
+  /** Kaynağı iptal edilen maliyet kayıtları. */
+  private async cancelRecords(tx: Tx, source: string, sourceId: string) {
     await tx.stockCostRecord.updateMany({ where: { source, sourceId, status: 'ACTIVE' }, data: { status: 'CANCELLED' } });
+  }
+
+  /**
+   * Belgenin iptali (stok girişi, fatura, transfer): maliyet kayıtları iptal
+   * edilir. Kartın maliyeti bu belgeden geliyorsa kalan en yeni geçerli kayda,
+   * hangi kaynaktan olursa olsun, döner; kayıt yoksa belgeden önceki maliyete.
+   * Daha yeni bir maliyet varsa kart değişmez. Kartlar çağıranda kilitlidir.
+   * `unrecorded`: maliyet geçmişinden (50. aşama) önce yazılmış belgenin satır
+   * maliyetleri; belgenin kaydı yoksa onların yerine geçer.
+   */
+  async revertSource(tx: Tx, accountId: string, businessId: string, source: 'ENTRY' | 'INVOICE' | 'TRANSFER', sourceId: string, unrecorded: Pick<StockCostRecord, 'productId' | 'unitCost' | 'previousCost' | 'effectiveDate'>[] = []) {
+    const saved = await tx.stockCostRecord.findMany({ where: { source, sourceId, status: 'ACTIVE' }, orderBy: { createdAt: 'asc' } });
+    const own = saved.length ? saved : unrecorded;
+    await this.cancelRecords(tx, source, sourceId);
+    const products = await tx.stockProduct.findMany({ where: { id: { in: own.map((r) => r.productId) } }, select: { id: true, lastCost: true, lastCostAt: true } });
+    const changes: CostChange[] = [];
+    for (const p of products) {
+      const mine = own.filter((r) => r.productId === p.id);
+      // Üretim ve açılış maliyeti geçmişe yazılmaz; kart onlardan geldiyse gün ya da tutar bu belgeninkiyle tutmaz.
+      if (!mine.some((r) => p.lastCost?.eq(r.unitCost) && p.lastCostAt?.getTime() === r.effectiveDate.getTime())) continue;
+      const latest = await tx.stockCostRecord.findFirst({ where: { productId: p.id, status: 'ACTIVE' }, orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }] });
+      const after = latest ? latest.unitCost : mine[0].previousCost;
+      await tx.stockProduct.update({ where: { id: p.id }, data: { lastCost: after, lastCostAt: latest?.effectiveDate ?? null } });
+      changes.push({ productId: p.id, before: p.lastCost, after });
+    }
+    await this.afterCostChange(tx, accountId, businessId, changes);
   }
 
   /**

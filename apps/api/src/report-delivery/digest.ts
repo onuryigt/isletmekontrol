@@ -158,7 +158,7 @@ export interface DigestData {
   /** u-rapor-satis (58): eşik uyarıları; yetki yoksa ya da hesaplanmadıysa boş. */
   alerts?: { limits: string; rows: { kind: string; day: string; branch: string; staff: string; detail: string }[]; skipped: string[] } | null;
   /** k-merkez: franchise günlük raporu (dönemin son günü); tek işletmede ya da yetki yoksa boş. */
-  franchise?: { day: string; compareDay: string; rows: { branch: string; net: number; receipts: number; avgBasket: number; prevNet: number | null; change: number | null; alerts: string[] }[] } | null;
+  franchise?: { day: string; compareDay: string; rows: { branch: string; currency?: string | null; net: number | null; receipts: number; avgBasket: number | null; prevNet: number | null; change: number | null; alerts: string[] }[] } | null;
   /** u-rapor-isletme: içinde bulunulan ayın bütçe ilerlemesi; bütçe yoksa boş dizi. */
   budget?: { month: string; rows: DigestBudgetRow[] } | null;
   /** Bütçe başka para birimindeyse bölüm e-postaya hiç yazılmaz. */
@@ -272,7 +272,11 @@ function blocks(data: DigestData, sections: SectionKey[], lang: Lang = 'tr'): Bl
       out.push({
         title: f ? t(lang, 'Franchise günlük raporu · {day} (kıyas {compareDay})', { day: dayTr(f.day), compareDay: dayTr(f.compareDay) }) : t(lang, 'Franchise günlük raporu'),
         head: [t(lang, 'Şube'), t(lang, 'Net ciro'), t(lang, 'Fiş'), t(lang, 'Ort. hesap'), t(lang, 'Geçen hafta'), t(lang, 'Değişim'), t(lang, 'Uyarı')],
-        rows: (f?.rows ?? []).map((r) => [r.branch, money(r.net), qty(r.receipts), money(r.avgBasket), money(r.prevNet), pct(r.change), r.alerts.join('; ') || '—']),
+        // Satışsız şubenin geçen haftası özetten başka birimde olabilir: satır kendi birimiyle yazılır.
+        rows: (f?.rows ?? []).map((r) => {
+          const own = (kurus: number | null) => (kurus === null ? '—' : moneyText(kurus, moneyUnit(r.currency ?? data.currency)));
+          return [r.branch, own(r.net), qty(r.receipts), own(r.avgBasket), own(r.prevNet), pct(r.change), r.alerts.join('; ') || '—'];
+        }),
         empty: f ? t(lang, 'Şube yok.') : t(lang, 'Franchise günlük raporu yalnız şubeli işletmede hazırlanır.'),
       });
     } else if (key === 'budget') {

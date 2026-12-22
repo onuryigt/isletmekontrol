@@ -67,9 +67,12 @@ export class AuthService {
     return null;
   }
 
-  /** Oturum açar (54. aşama: her giriş bir oturum satırıdır) ve jetonu döner. */
-  private async issueToken(userId: string) {
-    return (await this.sessions.issue(userId)).token;
+  /**
+   * Oturum açar (54. aşama: her giriş bir oturum satırıdır) ve jetonu döner.
+   * Doğrulanan parola o arada değiştiyse oturum açılmaz.
+   */
+  private async issueToken(userId: string, passwordHash: string) {
+    return (await this.sessions.issue(userId, passwordHash)).token;
   }
 
   /** Kayıt: kullanıcı, hesabı ve ilk işletme/şube tek işlemde oluşur. */
@@ -113,7 +116,7 @@ export class AuthService {
         .send(userId, { quiet: true })
         .catch(() => ({ sent: false }) as { sent: boolean; expiresAt?: Date });
       return {
-        accessToken: await this.issueToken(userId),
+        accessToken: await this.issueToken(userId, passwordHash),
         user: publicUser(result.user),
         emailVerification: { sent: verification.sent, expiresAt: 'expiresAt' in verification ? verification.expiresAt : null },
         account: publicAccount(result.account),
@@ -142,10 +145,10 @@ export class AuthService {
     await this.checkPortal(user.id, user.emailVerifiedAt);
     // u-merkez G10: iki adımlı doğrulama açıksa (bu cihaz hatırlanmıyorsa) jeton yerine ikinci adım.
     if (await this.twoFactor.needsSecondStep(user.id, user.totpEnabledAt, dto.deviceToken)) {
-      return { twoFactorRequired: true as const, challenge: await this.twoFactor.challenge(user.id), expiresInSeconds: LOGIN_CHALLENGE_SECONDS };
+      return { twoFactorRequired: true as const, challenge: await this.twoFactor.challenge(user.id, user.passwordHash), expiresInSeconds: LOGIN_CHALLENGE_SECONDS };
     }
     return {
-      accessToken: await this.issueToken(user.id),
+      accessToken: await this.issueToken(user.id, user.passwordHash),
       user: publicUser(user),
       accounts: currentPortal() ? [] : await this.listAccounts(user.id),
     };
@@ -158,7 +161,7 @@ export class AuthService {
     if (!user) throw new UnauthorizedException();
     await this.checkPortal(user.id, user.emailVerifiedAt);
     return {
-      accessToken: await this.issueToken(user.id),
+      accessToken: await this.issueToken(user.id, done.passwordHash),
       user: publicUser(user),
       accounts: currentPortal() ? [] : await this.listAccounts(user.id),
       deviceToken: done.deviceToken,
@@ -448,7 +451,7 @@ export class AuthService {
         return { account, membershipId: membership.id };
       });
       return {
-        accessToken: currentUserId ? undefined : await this.issueToken(userId),
+        accessToken: newUser ? await this.issueToken(userId, newUser.passwordHash) : undefined,
         ...result,
       };
     } catch (e) {
