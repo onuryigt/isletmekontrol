@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   adisyon, ANA, ayir, basariEkrani, baskaKasaninAdisyonu, bekle, bekleyeniAc, fazlaUyarisi, gonder, IKINCI, istek, kes, kesinKayit, mesgulUyarisi, nakitAl, nakitPenceresi,
   odemeler, onayla, ozet, pencereKapandi, type Sahne, sahne, toplam, tutarYaz, UCUNCU, uyarilar,
-  YAZICI,
+  tekFisKontrolu, YAZICI,
 } from '../twoTillTestKit';
 
 vi.setConfig({ testTimeout: 120_000 });
@@ -89,7 +89,7 @@ describe('iki kasa, aynı adisyon: kesintide nakit', () => {
     expect(await kesinKayit(s, id, IKINCI, 6000, 6000, opId)).toMatchObject({ result: 'accepted' });
     expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, 6000]]);
     // İkinci kasa yalnız çekmeceyi açtı. Ana kasa sadece bu ödemeye ait tek fişi basar.
-    expect(s.kabuk.isler).toEqual([{ id: `${opId}:${YAZICI}:RECEIPT`, kind: 'RECEIPT', ok: true }]);
+    await tekFisKontrolu(s, id, opId);
   });
 
   it('ikinci kasa fişi de bastıysa ana kasa ne fişi tekrarlar ne çekmeceyi açar', async () => {
