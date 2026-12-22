@@ -19,6 +19,7 @@ import { nextLoginHistory } from './hub.state';
 import { initialsOf, membersWithAccess } from './members';
 import { DIRECT_PIN_LOCK_MS, DIRECT_PIN_MAX_FAILS, PIN_LOCK_MS, PIN_MAX_FAILS, pinProblem, pinVersion, SESSION_TTL_MS, signStaffSession } from './pin';
 import { sha256, type TerminalCtx } from './pos-auth.service';
+import { serializeTerminalSessions } from './session-locks';
 import { randomUUID } from 'node:crypto';
 import { tmsg } from '../i18n/msg';
 
@@ -241,8 +242,13 @@ export class PosStaffService {
   async issue(tx: Tx, ctx: TerminalCtx, m: { membershipId: string; fullName: string }, hash: string, now: number, pinProof = true) {
     const membershipId = m.membershipId;
     const expiresAt = now + SESSION_TTL_MS;
+    // Eski oturumun bitirilmesi sürüyorsa bekle; telefondan onaylı giriş terminal satırına başka yerde yazmaz.
+    await serializeTerminalSessions(tx, ctx.accountId, ctx.terminalId);
     const token = signStaffSession({ a: ctx.accountId, t: ctx.terminalId, m: membershipId, v: pinVersion(hash), exp: expiresAt, i: now, nonce: randomUUID() });
-    await tx.posAccessGrant.deleteMany({ where: { terminalId: ctx.terminalId, expiresAt: { lte: new Date(now) } } });
+    // Süresi dolmuş kayıtların temizliği. Bitirme ve gün sonu önce kaydı, sonra terminal satırını kilitler: silinmekte olan kayıt beklenmez.
+    await tx.$executeRaw`DELETE FROM pos_access_grants WHERE digest IN (
+      SELECT digest FROM pos_access_grants WHERE account_id = ${ctx.accountId}::uuid AND terminal_id = ${ctx.terminalId}::uuid AND expires_at <= ${new Date(now)}
+      FOR UPDATE SKIP LOCKED)`;
     await tx.posAccessGrant.create({ data: { accountId: ctx.accountId, terminalId: ctx.terminalId, membershipId, kind: 'SESSION', digest: sha256(token), expiresAt: new Date(expiresAt) } });
     if (pinProof) {
       // Yerel merkez (§23.6): aktarılan işlemde personelin bu cihazda işlemden önce PIN ile girdiğinin sunucu kanıtı.
