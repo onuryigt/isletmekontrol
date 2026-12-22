@@ -168,8 +168,9 @@ export function applyOptimistic(
   if (!ticket && !pending.some((p) => p.cmd.type === 'ADD_ITEM' && p.cmd.menuItemId)) return ticket;
   let lines: ViewLine[] = [...(ticket?.lines ?? [])];
   let touched = false;
-  for (const { opId, cmd, queued, outbox } of pending) {
-    if ((outbox || queued) && kitchenSend(cmd)) {
+  for (const entry of pending) {
+    const { opId, cmd, queued } = entry;
+    if (kitchenSend(cmd)) {
       lines = markKitchenLines(lines, cmd);
       touched = true;
       continue;
