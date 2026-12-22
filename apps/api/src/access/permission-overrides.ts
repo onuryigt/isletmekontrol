@@ -14,6 +14,7 @@
  *  - Kendinde olmayan izni ya da kendininkinden geniş kapsamı veremez;
  *    kendinde olmayan izni geri de alamaz (yetki yükseltme koruması).
  *  - Hassas izin (özlük, ücret, finans onayı) verilirken açık onay ister.
+ *  - Kasa personeline yalnız kasada kullanılan izinler, en çok şube kapsamında verilir.
  *  - Modül kapalıysa o modülün izni istisnayla da açılmaz.
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -25,6 +26,8 @@ import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { Access } from './access';
 import { getPermission, PERMISSIONS, SCOPE_RANK } from './permissions';
+import { applyTillCeiling, tillAllows } from './till-permissions';
+import { loginTypeOf } from '../members/login-type';
 import { tmsg } from '../i18n/msg';
 
 /** Verilirken açık onay isteyen izinler. */
@@ -59,7 +62,7 @@ export class PermissionOverridesService {
       where: { id: membershipId },
       include: {
         role: { include: { permissions: true } },
-        user: { select: { fullName: true } },
+        user: { select: { fullName: true, tillAccountId: true } },
         units: { include: { branch: { select: { businessId: true } } } },
       },
     });
@@ -104,6 +107,7 @@ export class PermissionOverridesService {
           if (o.effect === 'REVOKE') effective.delete(o.permission);
           else if (o.scope && (!effective.get(o.permission) || SCOPE_RANK[o.scope] > SCOPE_RANK[effective.get(o.permission)!])) effective.set(o.permission, o.scope);
         }
+        if (loginTypeOf(m.user) === 'TILL') applyTillCeiling(effective);
       }
       const canManage =
         !m.role.isOwner && (access.isOwner || (m.id !== access.membershipId && access.has('ROLE_MANAGE') && access.has('MEMBER_MANAGE')));
@@ -151,6 +155,9 @@ export class PermissionOverridesService {
       if (dto.effect === 'GRANT') {
         scope = dto.scope!;
         if (!def.scopes.includes(scope)) throw new BadRequestException('Bu izin bu kapsamda verilemez.');
+        if (loginTypeOf(m.user) === 'TILL' && !tillAllows({ permission, scope })) {
+          throw new BadRequestException({ statusCode: 400, code: 'TILL_PERMISSION_NOT_ALLOWED', message: 'Bu izin kasa personeline verilemez. Yalnız kasada kullanılan izinler şube kapsamında verilir.' });
+        }
         if (roleScope && SCOPE_RANK[roleScope] >= SCOPE_RANK[scope]) {
           throw new BadRequestException('Kişinin rolü bu izni zaten bu kapsamda veriyor.');
         }

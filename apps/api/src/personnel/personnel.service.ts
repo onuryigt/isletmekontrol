@@ -16,14 +16,16 @@ import { randomUUID } from 'node:crypto';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { PIN_TX, removeStaffPin } from '../pos/pin-assign';
+import { loginTypeOf } from '../members/login-type';
+import { assertTillRoom } from '../members/till-rules';
+import { lockAccountPins, PIN_TX, removeStaffPin } from '../pos/pin-assign';
 import { dayStartIn } from '../reports/period';
 import { detectImage } from '../workforce/task-photo-storage';
 import { dayIn } from '../workforce/dates';
 import { activeBranches } from '../workforce/workplace';
 import { documentSummaries, emptySummary } from './document-summary';
 import { maskIban, maskTail, sealField, tryOpenField } from './field-crypto';
-import { covers, DEFAULT_TZ, loadPerson, matchesQuery, PERSON_INCLUDE, personCtx, PersonCtx, PersonRow, personRights, personState, personView, todayDay } from './person';
+import { assertHireDay, covers, DEFAULT_TZ, loadPerson, matchesQuery, PERSON_INCLUDE, personCtx, PersonCtx, PersonRow, personRights, personState, personView, todayDay } from './person';
 import { DepartureDto, EmploymentDto, PeopleQueryDto, RehireDto } from './personnel.dto';
 import { maxPersonnelFileBytes, PersonnelFileStorage, UploadedFile } from './personnel-file-storage';
 import { parseProfileInput, PLAIN_FIELDS, plainToData, ProfileInputDto, SENSITIVE_COLUMN, SENSITIVE_FIELDS, SensitiveField, SensitiveValues } from './profile-fields';
@@ -330,12 +332,6 @@ export class PersonnelService {
     if (!covers(access, 'MEMBER_MANAGE', ctx)) throw new ForbiddenException('Bu kişiyi yönetme yetkiniz yok.');
   }
 
-  private assertHireDay(hiredOn: string, today: string) {
-    if (!isRealDay(hiredOn) || hiredOn < '1950-01-01') throw new BadRequestException('İşe giriş tarihi geçersiz.');
-    const limit = isoDay(new Date(dayDate(today).getTime() + 366 * DAY_MS));
-    if (hiredOn > limit) throw new BadRequestException('İşe giriş tarihi bir yıldan ileri olamaz.');
-  }
-
   async updateEmployment(access: Access, id: string, dto: EmploymentDto) {
     const today = todayDay();
     return this.db.run(access, async (tx) => {
@@ -346,7 +342,7 @@ export class PersonnelService {
       const meta: Record<string, unknown> = { email: m.user.email };
       if (dto.hiredOn !== undefined) {
         if (dto.hiredOn !== null) {
-          this.assertHireDay(dto.hiredOn, today);
+          assertHireDay(dto.hiredOn, today);
           if (m.leftOn && dto.hiredOn > isoDay(m.leftOn)) throw new BadRequestException('İşe giriş tarihi ayrılış tarihinden sonra olamaz.');
         }
         const before = m.hiredOn ? isoDay(m.hiredOn) : null;
@@ -389,6 +385,8 @@ export class PersonnelService {
       if (dto.leftOn > today) throw new BadRequestException('Ayrılış tarihi bugünden ileri olamaz. Kişi ayrıldığı gün kaydedin.');
       if (m.hiredOn && dto.leftOn < isoDay(m.hiredOn)) throw new BadRequestException('Ayrılış tarihi işe giriş tarihinden önce olamaz.');
       if (m.role.isOwner) await this.assertAnotherOwner(tx, m.id);
+      // Kilit sırası her yerde aynı: hesabın PIN kilidi, sonra üyelik satırı.
+      await lockAccountPins(tx, access.accountId);
       await tx.membership.update({
         where: { id },
         data: {
@@ -421,6 +419,37 @@ export class PersonnelService {
     }, PIN_TX);
   }
 
+  /**
+   * Ayrılıştan önce açık kalan işler: mesai, kasa ve adisyon. Yalnız uyarıdır,
+   * ayrılışı engellemez. Garsonu olmayan adisyon, açan kişinin sayılır.
+   */
+  async departureCheck(access: Access, id: string) {
+    return this.db.run(access, async (tx) => {
+      const ctx = await this.visiblePerson(tx, access, id);
+      if (ctx.self) throw new ForbiddenException('Kendi işten çıkışınızı kaydedemezsiniz.');
+      this.assertManageAccount(access, ctx);
+      const attendance = await tx.attendanceRecord.findFirst({
+        where: { membershipId: id, clockOutAt: null },
+        orderBy: { clockInAt: 'desc' },
+        select: { clockInAt: true, branch: { select: { name: true } } },
+      });
+      const drawers = await tx.posDrawerSession.findMany({
+        where: { cashierId: id, closedAt: null },
+        orderBy: { openedAt: 'asc' },
+        select: { terminalId: true, branchId: true, openedAt: true },
+      });
+      const terminals = drawers.length ? await tx.posTerminal.findMany({ where: { id: { in: drawers.map((d) => d.terminalId) } }, select: { id: true, name: true } }) : [];
+      const branches = drawers.length ? await tx.branch.findMany({ where: { id: { in: drawers.map((d) => d.branchId) } }, select: { id: true, name: true } }) : [];
+      const nameIn = (rows: { id: string; name: string }[], key: string) => rows.find((r) => r.id === key)?.name ?? '';
+      return {
+        openAttendance: attendance ? { branchName: attendance.branch.name, clockInAt: attendance.clockInAt } : null,
+        openDrawers: drawers.map((d) => ({ terminalName: nameIn(terminals, d.terminalId), branchName: nameIn(branches, d.branchId), openedAt: d.openedAt })),
+        openTickets: await tx.posTicket.count({ where: { status: 'OPEN', OR: [{ waiterMembershipId: id }, { waiterMembershipId: null, openedByMembershipId: id }] } }),
+        hasPin: (await tx.posStaffPin.count({ where: { membershipId: id } })) > 0,
+      };
+    });
+  }
+
   /** Geri alma / yeniden işe alma: kişi yeniden etkin olur, ayrılış bilgisi işlem kaydında kalır. */
   async rehire(access: Access, id: string, dto: RehireDto) {
     const today = todayDay();
@@ -429,7 +458,9 @@ export class PersonnelService {
       this.assertManageAccount(access, ctx);
       const m = ctx.member;
       if (!m.leftOn) throw new ConflictException('Bu kişi ayrılanlar listesinde değil.');
-      if (dto.hiredOn) this.assertHireDay(dto.hiredOn, today);
+      if (dto.hiredOn) assertHireDay(dto.hiredOn, today);
+      await lockAccountPins(tx, access.accountId);
+      if (loginTypeOf(m.user) === 'TILL') await assertTillRoom(tx, access.accountId, m.units.flatMap((u) => u.branchId ?? []), id);
       await tx.membership.update({
         where: { id },
         data: {

@@ -1,6 +1,9 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsOptional, IsUUID, Matches, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsEmail, IsEnum, IsOptional, IsString, IsUUID, Length, Matches, ValidateNested } from 'class-validator';
 import { MembershipStatus } from '@prisma/client';
+
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+const lower = (value: unknown) => (typeof value === 'string' ? value.toLowerCase() : value);
 
 export class UnitDto {
   @IsOptional() @IsUUID() businessId?: string;
@@ -12,6 +15,22 @@ export class UpdateMemberDto {
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => UnitDto)
   units?: UnitDto[];
   @IsOptional() @IsEnum(MembershipStatus) status?: MembershipStatus;
+  /** Yalnız kasa personelinde: panel üyesi adını kendi hesabından değiştirir. */
+  @IsOptional() @Transform(trim) @IsString() @Length(2, 120) fullName?: string;
+}
+
+/** Kasa personeli ekleme. `id` form açılınca üretilir ve üyeliğin kimliği olur. */
+export class CreateTillStaffDto {
+  @Transform(({ value }) => lower(value)) @IsUUID() id: string;
+  @Transform(trim) @IsString() @Length(2, 120) fullName: string;
+  @Transform(({ value }) => lower(value)) @IsUUID() roleId: string;
+  @Transform(({ value }) => (Array.isArray(value) ? value.map(lower) : value))
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @ArrayUnique() @IsUUID(undefined, { each: true })
+  branchIds: string[];
+  /** Verilmezse sistem 6 haneli PIN üretir. */
+  @IsOptional() @IsString() @Matches(/^\d{4,6}$/, { message: 'PIN 4 ile 6 arasında rakamdan oluşmalı.' }) pin?: string;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Tarih YYYY-AA-GG biçiminde olmalı.' }) hiredOn?: string;
+  @IsOptional() @IsBoolean() shiftEnabled?: boolean;
 }
 
 export class CreateInvitationDto {

@@ -8,6 +8,7 @@ import { PermissionScope } from '@prisma/client';
 
 import { MODULE_KEYS, ModuleKey, moduleOfPermission } from '../modules/modules';
 import { SCOPE_RANK } from './permissions';
+import { applyTillCeiling } from './till-permissions';
 
 export interface AccessInput {
   userId: string;
@@ -32,6 +33,12 @@ export interface AccessInput {
    * dolanlar yükleyici tarafından gönderilmez. Hesap sahibinde yok sayılır.
    */
   overrides?: { permission: string; effect: 'GRANT' | 'REVOKE'; scope?: PermissionScope | null }[];
+  /**
+   * Kasa personeli (users.till_account_id dolu): rol ve istisnalar birleştikten
+   * sonra yalnız kasa izinleri, en çok şube kapsamıyla kalır. Üyelikten yetki
+   * kuran her yer bunu verir.
+   */
+  tillOnly?: boolean;
 }
 
 export interface BranchRef {
@@ -73,13 +80,13 @@ export class Access {
     this.accountId = input.accountId;
     this.membershipId = input.membershipId;
     this.roleId = input.roleId;
-    this.isOwner = input.isOwner;
+    this.isOwner = input.isOwner && !input.tillOnly;
     this.modules = new Set(input.modules ?? MODULE_KEYS);
     for (const { permission, scope } of input.permissions) {
       const prev = this.rolePerms.get(permission);
       if (!prev || SCOPE_RANK[scope] > SCOPE_RANK[prev]) this.rolePerms.set(permission, scope);
     }
-    if (!input.isOwner) {
+    if (!this.isOwner) {
       for (const o of input.overrides ?? []) {
         if (o.effect === 'REVOKE') {
           if (this.rolePerms.delete(o.permission)) this.overridden.set(o.permission, 'REVOKE');
@@ -90,6 +97,12 @@ export class Access {
             this.overridden.set(o.permission, 'GRANT');
           }
         }
+      }
+    }
+    if (input.tillOnly) {
+      applyTillCeiling(this.rolePerms);
+      for (const [permission, effect] of this.overridden) {
+        if (effect === 'GRANT' && !this.rolePerms.has(permission)) this.overridden.delete(permission);
       }
     }
     for (const [permission, scope] of this.rolePerms) {

@@ -40,6 +40,7 @@ export const AUDIT_ACTIONS = {
   'account.exported': 'Hesap verileri dışa aktarıldı',
   'account.closure_requested': 'Hesap kapatma istendi',
   'account.closure_cancelled': 'Hesap kapatma geri alındı',
+  'member.till_created': 'Kasa personeli eklendi',
   'member.joined': 'Kişi davetle katıldı',
   'member.updated': 'Kişinin rolü veya birimleri değişti',
   'member.removed': 'Kişi hesaptan çıkarıldı',

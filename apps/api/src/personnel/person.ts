@@ -2,7 +2,7 @@
  * Personel kartının ortak parçaları: kişiyi yükleme, yetkilinin o kişi
  * üzerindeki yetkileri ve listede/kartta görünen biçim.
  */
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { DepartureReason } from '@prisma/client';
 
 import { Access, BranchRef } from '../access/access';
@@ -10,12 +10,19 @@ import type { Tx } from '../db/prisma.service';
 import { emailText, loginTypeOf } from '../members/login-type';
 import { dayIn } from '../workforce/dates';
 import { activeBranches, coversPerson, expandUnits, WorkBranch } from '../workforce/workplace';
-import { isoDay, seniority, seniorityText } from './validators';
+import { dayDate, isoDay, isRealDay, seniority, seniorityText } from './validators';
 
 export const DEFAULT_TZ = 'Europe/Istanbul';
 
 /** Bugünün günü (hesapların ortak saat diliminde). */
 export const todayDay = (now = new Date()) => dayIn(now, DEFAULT_TZ);
+
+/** İşe giriş tarihi: gerçek bir gün, en geç bir yıl sonrası. */
+export function assertHireDay(hiredOn: string, today: string): void {
+  if (!isRealDay(hiredOn) || hiredOn < '1950-01-01') throw new BadRequestException('İşe giriş tarihi geçersiz.');
+  const limit = isoDay(new Date(dayDate(today).getTime() + 366 * 86_400_000));
+  if (hiredOn > limit) throw new BadRequestException('İşe giriş tarihi bir yıldan ileri olamaz.');
+}
 
 export const PERSON_INCLUDE = {
   user: { select: { id: true, fullName: true, email: true, phone: true, avatarUpdatedAt: true, tillAccountId: true } },
