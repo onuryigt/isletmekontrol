@@ -67,20 +67,26 @@ describe('kısa kod deneme sınırı (paralel istekler)', () => {
     expect((await attemptsOf(m.id)).attempts).toBe(5);
   });
 
-  it('satış ekranında sadakat kodu: reddedilen ödeme sayacı geri almaz; başarısız ödeme doğru kodu harcamaz', async () => {
-    const m = await member('Kasa Üyesi');
-    const device = (await pairedTerminal(A, A.branchId, 'Kasa')).deviceToken;
+  /** Satış ekranı: sadakat yöntemi, üyenin adisyonu ve kodla ödeme isteği. */
+  async function till(m: { phone: string }, name: string) {
+    const device = (await pairedTerminal(A, A.branchId, name)).deviceToken;
     const session = await login(device, manager.membershipId, '8642');
     const T = () => terminal(device, session);
-    const item = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Kebap', price: 10_000, taxRateBp: 1000 }).expect(201)).body.id;
-    const method = (await api(A).post('/pos/payment-methods').send({ businessId: A.businessId, kind: 'LOYALTY', name: 'Sadakat' }).expect(201)).body.id;
+    const item = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: `Kebap ${name}`, price: 10_000, taxRateBp: 1000 }).expect(201)).body.id;
+    const method = (await api(A).post('/pos/payment-methods').send({ businessId: A.businessId, kind: 'LOYALTY', name: `Sadakat ${name}` }).expect(201)).body.id;
     const ticket = async () => {
       let tk = (await T().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
       tk = (await cmd(T(), tk, { type: 'ADD_ITEM', menuItemId: item, quantity: 1 })).ticket;
       tk = (await cmd(T(), tk, { type: 'SET_CUSTOMER', customer: m.phone })).ticket;
       return (await T().post(`/pos/tickets/${tk.id}/unlock`).expect(200)).body.ticket;
     };
-    const pay = (t: any, code: string, amount = 1_000) => T().post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), version: t.version, type: 'PAY', paymentMethodId: method, mode: 'AMOUNT', amount, loyaltyCode: code });
+    const pay = (t: any, code: string, amount = 1_000, clientOpId = randomUUID() as string) => T().post(`/pos/tickets/${t.id}/commands`).send({ clientOpId, version: t.version, type: 'PAY', paymentMethodId: method, mode: 'AMOUNT', amount, loyaltyCode: code });
+    return { ticket, pay };
+  }
+
+  it('satış ekranında sadakat kodu: reddedilen ödeme sayacı geri almaz; başarısız ödeme doğru kodu harcamaz', async () => {
+    const m = await member('Kasa Üyesi');
+    const { ticket, pay } = await till(m, 'Kasa');
     await api(A).post(`/loyalty/members/${m.id}/send-code`).send({ branchId: A.branchId });
     const code = codeFor(m.phone);
     const t = await ticket();
@@ -103,6 +109,45 @@ describe('kısa kod deneme sınırı (paralel istekler)', () => {
     expect(ok.status).toBe(200);
     expect((await attemptsOf(m.id)).used_at).not.toBeNull();
     expect((await pay(ok.body.ticket, code)).body.code).toBe('CODE_EXPIRED');
+  });
+
+  it('satış ekranında sadakat kodu: aynı ödeme aynı anda üç kez gelirse kopyalar da başarılı döner', async () => {
+    const m = await member('Tekrar Üyesi');
+    const { ticket, pay } = await till(m, 'Kasa 2');
+    await api(A).post(`/loyalty/members/${m.id}/send-code`).send({ branchId: A.branchId });
+    const code = codeFor(m.phone);
+    const t = await ticket();
+    const op = randomUUID();
+    const send = async () => pay(t, code, 1_000, op);
+    const waiting = async (n: number) => {
+      const until = Date.now() + 4_000;
+      const blocked = async () => (await db.query(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rows[0].n as number;
+      while ((await blocked()) < n) {
+        if (Date.now() > until) throw new Error(`${n} bekleyen istek oluşmadı`);
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    };
+    // İlk ödeme kodu harcar ve hareketi yazarken bekletilir; kopyalar o sırada kod satırını bekler.
+    const gate = new Client({ connectionString: testEnv().ownerUrl });
+    await gate.connect();
+    let res;
+    try {
+      await gate.query('BEGIN');
+      await gate.query('LOCK TABLE loyalty_transactions IN SHARE MODE');
+      const first = send();
+      await waiting(1);
+      const copies = [send(), send()];
+      await waiting(3);
+      await gate.query('COMMIT');
+      res = await Promise.all([first, ...copies]);
+    } finally {
+      await gate.end();
+    }
+    expect(res.map((r) => [r.status, r.body.code, r.body.duplicate])).toEqual([[200, undefined, false], [200, undefined, true], [200, undefined, true]]);
+    expect((await db.query('SELECT count(*)::int AS n FROM pos_ticket_payments WHERE ticket_id = $1', [t.id])).rows[0].n).toBe(1);
+    expect((await attemptsOf(m.id)).attempts).toBe(0);
+    // Kod harcandı: başka işlem kimliğiyle gelen ödeme geçmez.
+    expect((await pay(res[0].body.ticket, code)).body.code).toBe('CODE_EXPIRED');
   });
 
   it('müşteri uygulaması girişi: paralel yanlış denemeler sınırı aşmaz, sonra doğru kod geçmez', async () => {
