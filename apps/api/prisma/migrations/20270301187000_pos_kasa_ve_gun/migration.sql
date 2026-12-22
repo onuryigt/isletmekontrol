@@ -48,7 +48,7 @@ BEGIN
   END LOOP;
 END $$;
 
--- Günün parası işletmenin bütün geçmişi okunmadan bulunur (sayım, gün sonu, rapor).
+-- Günün parası işletmenin bütün geçmişi okunmadan bulunur (sayım, gün sonu).
 -- COALESCE değil CASE: satır güvenliği altında COALESCE koşulu dizinde aranmaz. Kod da aynı ifadeyi kullanır (PAID_AT).
 CREATE INDEX pos_ticket_payments_account_id_time_idx ON pos_ticket_payments (account_id, (CASE WHEN settled_at IS NULL THEN created_at ELSE settled_at END));
 

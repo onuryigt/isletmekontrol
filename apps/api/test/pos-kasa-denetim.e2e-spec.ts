@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { PrismaService } from '../src/db/prisma.service';
-import { dayWindow } from '../src/pos/drawer/report';
+import { tillWindow } from '../src/pos/drawer/sessions';
 import { InvoiceEffects } from '../src/finance/invoice-effects';
 import { defaults } from '../src/pos/delivery/settings';
 import { seedMappings } from '../src/pos/sales-bridge';
@@ -354,7 +354,7 @@ describe('Günün ödemeleri', () => {
       SELECT gen_random_uuid(), $1, $2, 'CARD', 'Kart', 1, 'Ayşe', 'VOIDED', 'MANUAL', now() - n * interval '2 hours' FROM generate_series(1, 3600) n`, [k.A.accountId, id]);
     await k.db.query('SET session_replication_role = DEFAULT');
     await k.db.query('ANALYZE pos_ticket_payments');
-    const where = dayWindow({ from: new Date(Date.now() - 3600_000), to: new Date() });
+    const where = tillWindow({ from: new Date(Date.now() - 3600_000), to: new Date() });
     const plan = await k.app.get(PrismaService).run({ accountId: k.A.accountId }, tx =>
       tx.$queryRaw<object[]>(Prisma.sql`EXPLAIN (FORMAT JSON) SELECT y.id FROM pos_ticket_payments y WHERE true ${where.payments}`));
     const text = JSON.stringify(plan);

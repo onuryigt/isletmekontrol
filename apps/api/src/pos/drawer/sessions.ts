@@ -9,7 +9,7 @@ import { Prisma, type PosDrawerSession } from '@prisma/client';
 import type { Tx } from '../../db/prisma.service';
 import { currencyCode } from '../../sales/currency';
 import { PAID_STATUSES } from '../payments';
-import { dayWindow, PAID_AT, tenderRows, type Period, type TenderWhere } from './report';
+import { dayWindow, tenderRows, type Period, type TenderWhere } from './report';
 import { money, sum, type Tender } from './rules';
 
 export type MoneyRows = {
@@ -17,6 +17,15 @@ export type MoneyRows = {
   refunds: { kind: string; amount: number; status: string; currency: string | null }[];
   collections: { method: string | null; amount: number }[];
 };
+/**
+ * Ödemenin sayıldığı an. İfade, pos_ticket_payments_account_id_time_idx dizinindekiyle aynı kalmalıdır.
+ * Satır güvenliği altında COALESCE ve saat dilimli zamanla karşılaştırma dizinden aranmaz: sınır `::timestamp` yazılır.
+ */
+const PAID_AT = Prisma.sql`(CASE WHEN y.settled_at IS NULL THEN y.created_at ELSE y.settled_at END)`;
+/** Raporun gün aralığı (dayWindow) ile aynı satırlar; ödemeler dizinden bulunur. */
+export const tillWindow = (p: Pick<Period, 'from' | 'to'>): TenderWhere => ({ ...dayWindow(p),
+  payments: Prisma.sql`AND ${PAID_AT} >= ${p.from}::timestamp AND ${PAID_AT} < ${p.to}::timestamp` });
+
 type Rows = Awaited<ReturnType<typeof tenderRows>>;
 
 const DONE = Prisma.sql`NOT EXISTS (SELECT FROM jsonb_array_elements(r.payments) q WHERE q->>'status' IS DISTINCT FROM 'SUCCESS')`;
@@ -35,7 +44,7 @@ const IN_TILL: TenderWhere = {
 };
 
 /** Günün bütün parası; açılışa yazılmış olsun olmasın. */
-export const dayMoney = async (tx: Tx, p: Period): Promise<MoneyRows> => moneyRows(await tenderRows(tx, p.site.id, dayWindow(p)));
+export const dayMoney = async (tx: Tx, p: Period): Promise<MoneyRows> => moneyRows(await tenderRows(tx, p.site.id, tillWindow(p)));
 
 /** Bir ya da birkaç açılışa yazılmış para. `outside`: aynı iadenin, hiçbir kasaya girmemiş ödemeye ait parçaları. */
 export async function sessionMoney(tx: Tx, branchId: string, ids: string[]): Promise<MoneyRows & { outside: MoneyRows['refunds'] }> {
@@ -48,7 +57,7 @@ export async function sessionMoney(tx: Tx, branchId: string, ids: string[]): Pro
 /** Açık kasanın parası: açılışa yazılanlar ve o günün hiçbir açılışa yazılmamış kasa parası. */
 export async function openSessionMoney(tx: Tx, p: Period, sessionId: string): Promise<MoneyRows> {
   const own = await sessionMoney(tx, p.site.id, [sessionId]);
-  const free = await tenderRows(tx, p.site.id, and(and(dayWindow(p), UNASSIGNED), IN_TILL));
+  const free = await tenderRows(tx, p.site.id, and(and(tillWindow(p), UNASSIGNED), IN_TILL));
   return { payments: [...own.payments, ...free.payments], refunds: [...own.refunds, ...partsOf(free.refunds, true)], collections: [...own.collections, ...free.collections] };
 }
 
@@ -75,7 +84,7 @@ export async function lateRefunds(tx: Tx, p: Period) {
  * sayımıdır, kasaya girmeyen para da bugünkü kuralla bu kasada sayılır.
  */
 export async function assignMoney(tx: Tx, s: PosDrawerSession, p: Period, all: boolean) {
-  const w = and(and(dayWindow(p), UNASSIGNED), all ? { payments: Prisma.empty, refunds: Prisma.empty, collections: {} } : IN_TILL);
+  const w = and(and(tillWindow(p), UNASSIGNED), all ? { payments: Prisma.empty, refunds: Prisma.empty, collections: {} } : IN_TILL);
   const set = Prisma.sql`drawer_session_id = ${s.id}::uuid, drawer_id = ${s.drawerId}::uuid`;
   const branch = Prisma.sql`${s.branchId}::uuid`;
   await tx.$executeRaw(Prisma.sql`UPDATE pos_ticket_payments y SET ${set} FROM pos_tickets t
@@ -111,7 +120,7 @@ const COUNTED = ['CASH', 'CARD', 'MOBILE'];
  * Geçmiş günün kasası artık açılamaz; onun kart satırları da `noTill` olur.
  */
 export async function loose(tx: Tx, p: Period, past: boolean) {
-  const rows = await tenderRows(tx, p.site.id, and(dayWindow(p), UNASSIGNED));
+  const rows = await tenderRows(tx, p.site.id, and(tillWindow(p), UNASSIGNED));
   const counted = {
     payments: (y: Rows['payments'][number]) => !y.noTill && (COUNTED.includes(y.kind) || y.tip > 0),
     refunds: (r: Rows['refunds'][number]) => !r.noTill && r.parts.some(x => !x.noTill && COUNTED.includes(x.kind)),
