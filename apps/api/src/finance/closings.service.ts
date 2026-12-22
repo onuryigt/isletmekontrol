@@ -94,7 +94,9 @@ interface SystemSide {
 
 // POS kapanışında beyanı sonradan değiştirsek de gün sonu sistem tarafı sabit kalır.
 export function posSnapshot(c?: Pick<ClosingRow, 'systemSnapshot'> | null) {
-  const s = c?.systemSnapshot as unknown as { pos?: boolean; total: number; receipts: number; cashAdjustment: number; byLine: Record<string, number> } | null;
+  const s = c?.systemSnapshot as unknown as { pos?: boolean; total: number; receipts: number; cashAdjustment: number; byLine: Record<string, number>;
+    /** Kasada sayılmayıp sistem tutarıyla doldurulan pay ve kalemin o andaki beyanı; eski kayıtta yoktur. */
+    undeclared?: Record<string, { amount: number; declared: number }> } | null;
   return s?.pos ? s : null;
 }
 
@@ -328,6 +330,12 @@ export class ClosingsService {
     );
     const figureOf = new Map(f.lines.map((l) => [l.lineId, l]));
     const snapshot = c.systemSnapshot as unknown as Snapshot | null;
+    // Beyan sonradan değiştirildiyse kalemi artık bir kişi beyan etmiştir.
+    const undeclaredOf = (l: DeclaredLine) => {
+      const u = sees ? posSnapshot(c)?.undeclared?.[l.id] : undefined;
+      return u && u.declared === l.declared ? u.amount : 0;
+    };
+    const undeclared = new Map(lines.map((l) => [l.id, undeclaredOf(l)]));
     const locked = c.status === 'SUBMITTED' || c.status === 'APPROVED';
     return {
       id: c.id,
@@ -365,10 +373,14 @@ export class ClosingsService {
         archived: l.archived,
         declared: figureOf.get(l.id)!.declared,
         system: sees ? figureOf.get(l.id)!.system : null,
-        diff: sees ? figureOf.get(l.id)!.diff : null,
+        /** Kalemin bütünü sayılmadıysa fark yoktur denemez: boştur. */
+        diff: sees && !(undeclared.get(l.id) && undeclared.get(l.id) === l.declared) ? figureOf.get(l.id)!.diff : null,
+        /** Beyanın, kimse saymadığı için sistem tutarıyla doldurulan payı. */
+        undeclared: undeclared.get(l.id)!,
       })),
       system: sees && system ? { source: system.source, sourceLabel: REVENUE_SOURCE_LABEL[system.source], total: system.total, receipts: system.receipts, unallocated: system.unallocated } : null,
       totalDiff: sees ? f.totalDiff : null,
+      undeclaredTotal: [...undeclared.values()].reduce((a, x) => a + x, 0),
       verdict: (sees ? f.verdict : null) as ClosingVerdict | null,
       verdictLabel: sees ? VERDICT_LABEL[f.verdict] : null,
       /** Gönderildikten sonra sistem tutarı değişti (ör. geç gelen satış). */
@@ -885,6 +897,7 @@ export class ClosingsService {
               systemTotal: v.system?.total ?? null,
               systemSource: v.system?.source ?? null,
               totalDiff: v.totalDiff,
+              undeclaredTotal: v.undeclaredTotal,
               verdict: v.verdict,
               verdictLabel: v.verdictLabel,
               systemChanged: v.systemChanged,
@@ -914,6 +927,7 @@ export class ClosingsService {
               systemTotal: system?.total ?? null,
               systemSource: system?.source ?? null,
               totalDiff: null,
+              undeclaredTotal: 0,
               verdict: null,
               verdictLabel: null,
               systemChanged: false,

@@ -13,6 +13,7 @@ import { effectiveSettings } from '../settings';
 import { attention, mean, money, sum, treatWarning } from './rules';
 import type { ReportFilter } from './drawer.dto';
 import { soldOptions } from './option-items';
+import { paymentBreakdown } from './breakdown';
 
 export function group(rows: { name: string; total: number; quantity?: number }[]) {
   const groups = new Map<string, { name: string; total: number; quantity: number }>();
@@ -248,8 +249,8 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     ORDER BY y.created_at
   `);
   // Onaylanan iadeyi satışla aynı zaman aralığında say. Eski iade satış kaydı yoksa istek zamanını kullan.
-  const refundRows = await tx.$queryRaw<{ payments: Prisma.JsonValue }[]>(Prisma.sql`
-    SELECT r.payments
+  const refundRows = await tx.$queryRaw<{ payments: Prisma.JsonValue; currency: string | null }[]>(Prisma.sql`
+    SELECT r.payments, s.currency
     FROM pos_refunds r
     LEFT JOIN sales s ON s.id = r.sale_id AND s.branch_id = r.branch_id
     WHERE r.branch_id = ${branchId}::uuid
@@ -258,7 +259,8 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
       ${terminalId ? Prisma.sql`AND r.terminal_id = ${terminalId}::uuid` : Prisma.empty}
       ${memberId ? Prisma.sql`AND r.by_membership_id = ${memberId}::uuid` : Prisma.empty}
   `);
-  const refunds = refundRows.flatMap(r => r.payments as unknown as { kind: string; amount: number; status: string }[]);
+  const refundParts = (r: { payments: Prisma.JsonValue }) => r.payments as unknown as { kind: string; name?: string; amount: number; status: string }[];
+  const refunds = refundRows.flatMap(refundParts);
   const collections = await tx.posAccountEntry.findMany({ where: { branchId, kind: 'COLLECTION', reversedAt: null, createdAt: range, terminalId, byMembershipId: memberId },
     select: { amount: true, method: true } });
   const events = await tx.posTicketEvent.findMany({ where: { ticket: { branchId }, createdAt: range, terminalId, membershipId: memberId,
@@ -350,6 +352,8 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     average: mean(completed.map(r => ({ total: net(r), treat: !!r.treatTotal, account: r.payments.some(t => t.method === 'ACCOUNT') })), policy),
     categories: group(items.map(i => ({ name: i.category ?? 'Kategorisiz', quantity: options.has(i) ? 0 : Number(i.quantity), total: i.total }))),
     methods: group(payments.map(t => ({ name: t.name, total: t.amount }))),
+    paymentBreakdown: paymentBreakdown(payments, refundRows.flatMap(r => refundParts(r).map(part => ({ ...part, currency: r.currency }))),
+      units.openCurrency, units.currencies.length > 1),
     staff: group(staffDetail.filter(r => r.receipts).map(r => ({ name: r.name, total: r.total, quantity: r.receipts }))),
     hours: group(completed.map(s => ({ name: hourly(s), total: net(s) }))).sort((a, b) => a.name.localeCompare(b.name)),
     platforms: group(completed.filter(s => s.orderType === 'DELIVERY' || deliveries.has(s.externalId)).map(s => ({ name: channel(s), total: net(s) }))),

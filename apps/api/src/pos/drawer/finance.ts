@@ -5,6 +5,7 @@ import type { StaffCtx } from '../pos-auth.service';
 import { ensurePosSource } from '../sales-bridge';
 import { conflict, declaration, expected, money, sum } from './rules';
 import { FiscalZ, zNumber } from './fiscal';
+import { freeLines } from './closing-lines';
 import type { report } from './report';
 import { tmsg } from '../../i18n/msg';
 
@@ -31,7 +32,10 @@ export async function saveClosing(tx: Tx, ctx: StaffCtx, session: PosDrawerSessi
   const lines = await paymentLines(tx, accountId, businessId);
   const actual = new Map<string, number>();
   const declared = new Map<string, number>();
-  const line = (kind: string, name = '') => lines.find(l => l.kind === kind && l.labelMatch.some(v => v.toLocaleLowerCase('tr') === name.toLocaleLowerCase('tr')))
+  // Kasada kimsenin saymadığı ödemeler: beyanları sistem tutarıyla doldurulur, kalemde ayrıca işaretlenir.
+  const filled = new Map<string, number>();
+  const free = await freeLines(tx, accountId, businessId, lines, [...stats.payments, ...stats.refunds]);
+  const line = (kind: string, name = '') => free(kind, name) ?? lines.find(l => l.kind === kind && l.labelMatch.some(v => v.toLocaleLowerCase('tr') === name.toLocaleLowerCase('tr')))
     ?? lines.find(l => l.kind === kind && !l.labelMatch.length) ?? lines.find(l => l.kind === kind);
   const add = (map: Map<string, number>, kind: string, amount: number, name?: string) => {
     const l = line(kind, name);
@@ -40,21 +44,24 @@ export async function saveClosing(tx: Tx, ctx: StaffCtx, session: PosDrawerSessi
   };
   for (const t of stats.payments) {
     if (['UNPAID','STAFF_POINTS','LOYALTY'].includes(t.kind)) continue;
-    const kind = t.kind === 'MOBILE' ? 'ONLINE' : ['OTHER','ACCOUNT'].includes(t.kind) ? 'TRANSFER' : t.kind;
-    add(actual, kind, t.amount, t.bankName ?? t.name);
-    if (!['CASH','CARD','MOBILE'].includes(t.kind)) add(declared, kind, t.amount, t.name);
+    const kind = t.kind === 'MOBILE' ? 'ONLINE' : t.kind;
+    const counted = ['CASH','CARD','MOBILE'].includes(t.kind);
+    add(actual, kind, t.amount, counted ? t.bankName ?? t.name : t.name);
+    if (!counted) for (const map of [declared, filled]) add(map, kind, t.amount, t.name);
   }
   for (const r of stats.refunds.filter(r => r.status === 'SUCCESS')) {
-    const kind = r.kind === 'MOBILE' ? 'ONLINE' : ['OTHER','ACCOUNT'].includes(r.kind) ? 'TRANSFER' : r.kind;
-    add(actual, kind, -r.amount);
-    if (!['CASH','CARD','MOBILE'].includes(r.kind)) add(declared, kind, -r.amount);
+    const kind = r.kind === 'MOBILE' ? 'ONLINE' : r.kind;
+    // İade, ödemesinin yazıldığı kalemden düşer.
+    add(actual, kind, -r.amount, r.name);
+    if (!['CASH','CARD','MOBILE'].includes(r.kind)) for (const map of [declared, filled]) add(map, kind, -r.amount, r.name);
   }
   for (const b of count.banks) add(declared, 'CARD', b.amount, b.name);
   const adjust = (kind: string) => sum(stats.collections, c => c.method === kind ? c.amount : 0) + sum(stats.payments, t => t.kind === kind ? t.tip : 0);
   add(declared, 'CARD', -adjust('CARD'));
   add(declared, 'ONLINE', count.mobile - adjust('MOBILE'));
   const cashAdjustment = system.flow - system.cashPayout + sum(stats.collections, c => c.method === 'CASH' ? c.amount : 0);
-  const snapshot = { source: 'TILL', total: stats.receiptTotal, receipts: stats.receipts, pos: true, byLine: Object.fromEntries(actual),
+  const undeclared = Object.fromEntries([...filled].filter(([, amount]) => amount).map(([id, amount]) => [id, { amount, declared: declared.get(id) ?? 0 }]));
+  const snapshot = { source: 'TILL', total: stats.receiptTotal, receipts: stats.receipts, pos: true, byLine: Object.fromEntries(actual), undeclared,
     cashAdjustment, dayCloseId: z.id, zNo, fiscalZ, system, ...count };
   const closing = await tx.cashClosing.create({ data: { ...scope, status: 'SUBMITTED', openingFloat: session.opening,
     countedCash: count.cash, denominations: json(count.denominations), carryOver, cashExpenses: system.expenses,
@@ -63,6 +70,6 @@ export async function saveClosing(tx: Tx, ctx: StaffCtx, session: PosDrawerSessi
   await tx.cashClosingLine.createMany({ data: lines.map(l => ({ accountId, closingId: closing.id, lineId: l.id, kind: l.kind,
     name: l.name, labelMatch: l.labelMatch, sortOrder: l.sortOrder, declaredAmount: declared.get(l.id) ?? 0 })) });
   await tx.posDrawerSession.update({ where: { id: session.id }, data: { closedAt: now, closedBy: staffName,
-    counted: count.cash, carryOver, snapshot: json(snapshot) } });
+    counted: count.cash, carryOver, snapshot: json({ ...snapshot, paymentBreakdown: stats.paymentBreakdown }) } });
   return { z, zNo, fiscalZ, closingId: closing.id };
 }
