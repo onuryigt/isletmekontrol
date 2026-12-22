@@ -893,14 +893,14 @@ export class HubLink {
   }
 
   /** Ana kasanın kendi ödemesi cihazlar arası ayırmayı atlayamaz. */
-  async localPayment<T>(draft: NewOutboxEntry, print: () => Promise<void>, commit: () => Promise<T>) {
+  async localPayment<T>(draft: NewOutboxEntry, print: () => Promise<void>, commit: (remaining?: number) => Promise<T>) {
     const server = this.server;
     if (!server || this.info?.role !== 'hub') return null;
     const entry = toHubEntry(draft);
     entry.origin.terminalName = this.info.name ?? 'Ana kasa';
-    return server.localPayment(entry, print, async () => {
+    return server.localPayment(entry, print, async (remaining) => {
       if (server !== this.server) return null;
-      return commit();
+      return commit(remaining);
     });
   }
 
