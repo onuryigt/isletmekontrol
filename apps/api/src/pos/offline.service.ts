@@ -126,6 +126,7 @@ export function drawerGate(e: unknown): ReplayError | null {
   if (!(e instanceof Error) || !e.name.startsWith('PrismaClient')) return null;
   if (e.message.includes('POS8_DRAWER_REQUIRED')) return { status: 409, code: 'DRAWER_REQUIRED', message: 'Nakit işlem için kasayı başlatın.' };
   if (e.message.includes('POS8_DAY_CLOSED')) return { status: 409, code: 'DAY_CLOSED', message: 'Bu iş günü kapandı.' };
+  if (e.message.includes('POS8_TILL_CLOSED')) return { status: 409, code: 'TILL_CLOSED', message: 'Bu ödemenin kasası sayılıp kapandı. Ödemeyi silmek yerine iade yapın.' };
   return null;
 }
 

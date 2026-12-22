@@ -3842,6 +3842,8 @@ model Expense {
   deletedByName String?              @map("deleted_by_name")
   createdAt     DateTime             @default(now()) @map("created_at")
   updatedAt     DateTime             @updatedAt @map("updated_at")
+  /// Kasadan ödenen giderin sayıldığı kasa açılışı; panelden girilende kasa sayılınca yazılır.
+  drawerSessionId String?            @map("drawer_session_id") @db.Uuid
 
   account    Account                  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   business   Business                 @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
@@ -8181,6 +8183,10 @@ model PosTicketPayment {
   matchedAt           DateTime?         @map("matched_at")
   matchedByName       String?           @map("matched_by_name")
   matchNote           String?           @map("match_note")
+  // ---- Kasa ve gün: parayı alan cihaz, kasası ve kasanın açılışı (tetikleyici yazar) ----
+  terminalId          String?           @map("terminal_id") @db.Uuid
+  drawerId            String?           @map("drawer_id") @db.Uuid
+  drawerSessionId     String?           @map("drawer_session_id") @db.Uuid
 
   account Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
   ticket  PosTicket @relation(fields: [accountId, ticketId], references: [accountId, id], onDelete: Cascade)
@@ -8224,6 +8230,9 @@ model PosRefund {
   /// Satış kaydı (RETURN).
   saleId         String?  @map("sale_id") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at")
+  /// Kasa ve açılışı iade kesinleşince tetikleyici yazar.
+  drawerId        String? @map("drawer_id") @db.Uuid
+  drawerSessionId String? @map("drawer_session_id") @db.Uuid
 
   account Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
   ticket  PosTicket @relation(fields: [accountId, ticketId], references: [accountId, id], onDelete: Cascade)
@@ -8260,6 +8269,9 @@ model PosAccountEntry {
   /// Ödeme silinince ya da iade edilince hareket geri alınır (kayıt durur, bakiyeye sayılmaz).
   reversedAt     DateTime? @map("reversed_at")
   createdAt      DateTime  @default(now()) @map("created_at")
+  /// Tahsilatın kasası ve açılışı (tetikleyici yazar).
+  drawerId        String?  @map("drawer_id") @db.Uuid
+  drawerSessionId String?  @map("drawer_session_id") @db.Uuid
 
   account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
   party   LedgerParty @relation(fields: [accountId, partyId], references: [accountId, id], onDelete: Cascade)
@@ -10247,10 +10259,34 @@ model PosDrawerSession {
   snapshot     Json?
   /// Açık kalan kasa bildiriminin gittiği an; o açılış için bir kez gider.
   openWarnedAt DateTime? @map("open_warned_at")
+  part         Int @default(1)
 
   @@unique([accountId, id])
-  @@unique([branchId, businessDate])
+  @@index([branchId, businessDate])
   @@map("pos_drawer_sessions")
+}
+
+/// Kapanan iş günü. Satır varsa ve yeniden açılmadıysa o günün satışı değişmez.
+model PosDrawerDay {
+  id            String    @id @default(uuid()) @db.Uuid
+  accountId     String    @map("account_id") @db.Uuid
+  branchId      String    @map("branch_id") @db.Uuid
+  businessDate  DateTime  @map("business_date") @db.Date
+  part          Int       @default(1)
+  closedAt      DateTime  @map("closed_at")
+  closedBy      String    @map("closed_by")
+  closedById    String?   @map("closed_by_id") @db.Uuid
+  dayCloseId    String?   @map("day_close_id") @db.Uuid
+  cashClosingId String?   @map("cash_closing_id") @db.Uuid
+  snapshot      Json?
+  reopenedAt    DateTime? @map("reopened_at")
+  reopenedBy    String?   @map("reopened_by")
+  reopenedById  String?   @map("reopened_by_id") @db.Uuid
+  reopenReason  String?   @map("reopen_reason")
+
+  @@unique([accountId, id])
+  @@unique([branchId, businessDate, part])
+  @@map("pos_drawer_days")
 }
 
 model PosCashMovement {

@@ -28,6 +28,7 @@ import { detectDocument, FinanceDocumentStorage, maxDocumentBytes } from './fina
 import { CreateExpenseDto, ExpenseListQueryDto, UpdateExpenseDto } from './finance.dto';
 import { expenseTagFits, LEDGER_READERS, ownersWithTag, resolveSupplier, setTags, tagsOf, TagView } from './ledger-common';
 import { tmsg } from '../i18n/msg';
+import { assertExpenseTillOpen } from '../pos/drawer/days';
 import { t, type Lang } from '../i18n/dictionary';
 
 export interface UploadedDocument {
@@ -313,6 +314,8 @@ export class ExpensesService {
       if (day > businessToday(branch, this.now())) throw new BadRequestException('İleri tarihli gider girilemez.');
       // Kasadan ödenen gider, eski ve yeni gününün onaylı kapanışını bozamaz.
       const moneyChanged = dto.amount !== undefined && dto.amount !== e.amount;
+      const moved = day !== oldDay || method !== e.paymentMethod;
+      if (e.paymentMethod === 'CASH_REGISTER' && (moneyChanged || moved)) await assertExpenseTillOpen(tx, e);
       if (e.paymentMethod === 'CASH_REGISTER' && (moneyChanged || day !== oldDay || method !== 'CASH_REGISTER')) await assertCashDayOpen(tx, e.branchId, oldDay);
       if (method === 'CASH_REGISTER' && (moneyChanged || day !== oldDay || e.paymentMethod !== 'CASH_REGISTER')) await assertCashDayOpen(tx, e.branchId, day);
       let categoryId = e.categoryId;
@@ -332,6 +335,8 @@ export class ExpensesService {
           businessDate: dbDate(day),
           amount: dto.amount ?? e.amount,
           paymentMethod: method,
+          // Günü ya da ödeme biçimi değişen gider eski kasasında kalmaz.
+          ...(moved ? { drawerSessionId: null } : {}),
           ...(dto.description !== undefined ? { description: clean(dto.description) } : {}),
           ...(supplier ? supplier : {}),
           updatedById: access.membershipId,
@@ -367,7 +372,10 @@ export class ExpensesService {
       await this.assertCanChange(tx, access, e);
       if (e.occurrence) throw new ConflictException('Bu gider bir sabit maliyet ödemesinden oluştu. Silmek için sabit maliyetler sayfasında ödemeyi geri alın.');
       await assertPeriodOpen(tx, e.businessId, dayOf(e.businessDate));
-      if (e.paymentMethod === 'CASH_REGISTER') await assertCashDayOpen(tx, e.branchId, dayOf(e.businessDate));
+      if (e.paymentMethod === 'CASH_REGISTER') {
+        await assertCashDayOpen(tx, e.branchId, dayOf(e.businessDate));
+        await assertExpenseTillOpen(tx, e);
+      }
       const name = await actorName(tx, access);
       await tx.expense.update({ where: { id }, data: { deletedAt: this.now(), deletedById: access.membershipId, deletedByName: name } });
       await audit(tx, access, {

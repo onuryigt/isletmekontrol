@@ -193,39 +193,54 @@ export function staffLabels(records: StaffRef[]) {
 
 const VOIDS = ['VOID_LINE', 'CANCEL_TICKET'];
 
-/** Aralığın ödeme, iade ve cari tahsilat satırları. Gün sonu, X ve ara sayım kasadaki parayı bu satırlardan hesaplar. */
-export async function tenders(tx: Tx, p: Period, { memberId, terminalId }: ReportFilter = {}) {
-  const { from, to } = p;
-  const branchId = p.site.id;
-  const payments = await tx.$queryRaw<TicketPayment[]>(Prisma.sql`
+/** Para satırlarının seçimi: `y` ödeme, `t` adisyon, `r` iade, `s` iadenin satışı. */
+export interface TenderWhere { payments: Prisma.Sql; refunds: Prisma.Sql; collections: Prisma.PosAccountEntryWhereInput }
+
+/** Şubenin seçilen ödeme, iade ve cari tahsilat satırları. `noTill`: para hiçbir kasaya girmedi (pos_payment_no_till). */
+export async function tenderRows(tx: Tx, branchId: string, where: TenderWhere) {
+  const payments = await tx.$queryRaw<(TicketPayment & { noTill: boolean })[]>(Prisma.sql`
     SELECT y.kind::text AS kind, y.name, y.amount, y.tip, y.bank_name AS "bankName", y.tendered, y.change, y.source,
       y.taken_by_name AS "takenByName", y.taken_by_membership_id AS "takenByMembershipId", y.created_at AS "createdAt",
-      t.number, d.shift_id IS NOT NULL AS "courierShift", x.currency
+      t.number, d.shift_id IS NOT NULL AS "courierShift", x.currency, pos_payment_no_till(y.kind::text, y.source, y.terminal_id) AS "noTill"
     FROM pos_tickets t
     JOIN pos_ticket_payments y ON y.ticket_id = t.id AND y.account_id = t.account_id
     LEFT JOIN pos_deliveries d ON d.ticket_id = t.id AND d.account_id = t.account_id
     LEFT JOIN sales x ON x.id = t.sale_id AND x.account_id = t.account_id
-    WHERE t.branch_id = ${branchId}::uuid AND y.status IN (${Prisma.join(PAID_STATUSES)})
-      AND COALESCE(y.settled_at, y.created_at) >= ${from} AND COALESCE(y.settled_at, y.created_at) < ${to}
-      ${terminalId ? Prisma.sql`AND t.terminal_id = ${terminalId}::uuid` : Prisma.empty}
-      ${memberId ? Prisma.sql`AND y.taken_by_membership_id = ${memberId}::uuid` : Prisma.empty}
+    WHERE t.branch_id = ${branchId}::uuid AND y.status IN (${Prisma.join(PAID_STATUSES)}) ${where.payments}
     ORDER BY y.created_at
   `);
-  // Onaylanan iadeyi satışla aynı zaman aralığında say. Eski iade satış kaydı yoksa istek zamanını kullan.
-  const refundRows = await tx.$queryRaw<{ payments: Prisma.JsonValue }[]>(Prisma.sql`
-    SELECT r.payments
+  const refunds = await tx.$queryRaw<{ payments: Prisma.JsonValue; currency: string | null; terminalId: string | null }[]>(Prisma.sql`
+    SELECT r.payments, s.currency, r.terminal_id AS "terminalId"
     FROM pos_refunds r
     LEFT JOIN sales s ON s.id = r.sale_id AND s.branch_id = r.branch_id
-    WHERE r.branch_id = ${branchId}::uuid
-      AND COALESCE(s.sold_at, r.created_at) >= ${from}
-      AND COALESCE(s.sold_at, r.created_at) < ${to}
-      ${terminalId ? Prisma.sql`AND r.terminal_id = ${terminalId}::uuid` : Prisma.empty}
-      ${memberId ? Prisma.sql`AND r.by_membership_id = ${memberId}::uuid` : Prisma.empty}
+    WHERE r.branch_id = ${branchId}::uuid ${where.refunds}
   `);
-  const refunds = refundRows.flatMap(r => r.payments as unknown as { kind: string; amount: number; status: string }[]);
-  const collections = await tx.posAccountEntry.findMany({ where: { branchId, kind: 'COLLECTION', reversedAt: null, createdAt: { gte: from, lt: to }, terminalId, byMembershipId: memberId },
-    select: { amount: true, method: true } });
-  return { payments, refunds, collections };
+  const collections = await tx.posAccountEntry.findMany({ where: { branchId, kind: 'COLLECTION', reversedAt: null, ...where.collections },
+    select: { amount: true, method: true, terminalId: true } });
+  return { payments, refunds: refunds.map(r => ({ ...r, parts: r.payments as unknown as { kind: string; amount: number; status: string }[] })), collections };
+}
+
+/** İş gününün para satırları. Onaylanan iade satışla aynı zaman aralığında sayılır; satış kaydı olmayan eski iade istek zamanını kullanır. */
+export const dayWindow = ({ from, to }: Pick<Period, 'from' | 'to'>): TenderWhere => ({
+  payments: Prisma.sql`AND COALESCE(y.settled_at, y.created_at) >= ${from} AND COALESCE(y.settled_at, y.created_at) < ${to}`,
+  refunds: Prisma.sql`AND COALESCE(s.sold_at, r.created_at) >= ${from} AND COALESCE(s.sold_at, r.created_at) < ${to}`,
+  collections: { createdAt: { gte: from, lt: to } },
+});
+
+/** Aralığın ödeme, iade ve cari tahsilat satırları. Gün sonu, X ve ara sayım kasadaki parayı bu satırlardan hesaplar. */
+export async function tenders(tx: Tx, p: Period, { memberId, terminalId }: ReportFilter = {}) {
+  const w = dayWindow(p);
+  const only = (column: Prisma.Sql, id?: string) => id ? Prisma.sql`AND ${column} = ${id}::uuid` : Prisma.empty;
+  const rows = await tenderRows(tx, p.site.id, {
+    payments: Prisma.sql`${w.payments} ${only(Prisma.sql`t.terminal_id`, terminalId)} ${only(Prisma.sql`y.taken_by_membership_id`, memberId)}`,
+    refunds: Prisma.sql`${w.refunds} ${only(Prisma.sql`r.terminal_id`, terminalId)} ${only(Prisma.sql`r.by_membership_id`, memberId)}`,
+    collections: { ...w.collections, terminalId, byMembershipId: memberId },
+  });
+  return {
+    payments: rows.payments.map(({ noTill: _, ...payment }): TicketPayment => payment),
+    refunds: rows.refunds.flatMap(r => r.parts),
+    collections: rows.collections.map(({ amount, method }) => ({ amount, method })),
+  };
 }
 
 /** Vardiyası süren kuryelerin üzerindeki teslimat nakdi. Beklenen kasa nakdine dahildir, para henüz çekmecede değildir. */
@@ -382,8 +397,9 @@ export async function warnings(tx: Tx, p: Period, now: Date) {
   const settings = await tx.posSettings.findUnique({ where: { businessId: site.businessId } });
   const { staleMinutes } = effectiveSettings({ business: settings?.settings }).values;
   const staleCount = await tx.posTicket.count({ where: { branchId, status: 'OPEN', openedAt: { lte: new Date(+now - staleMinutes * 60000) } } });
-  const session = await tx.posDrawerSession.findFirst({ where: { branchId, businessDate: new Date(day), closedAt: { not: null } }, select: { snapshot: true } });
-  const snapshot = session?.snapshot as { totalDiff: number; diff: Record<string,number> } | null;
+  // Gün içinde kasa birden çok kez sayılmış olabilir; fark bütün sayımların toplamıdır.
+  const counted = (await tx.posDrawerSession.findMany({ where: { branchId, businessDate: new Date(day), closedAt: { not: null } }, select: { snapshot: true } }))
+    .flatMap(s => s.snapshot ? [s.snapshot as unknown as { totalDiff: number; diff: Record<string, number> }] : []);
   const drawer = await tx.posDrawer.findUnique({ where: { branchId } });
   const history = await tx.sale.aggregate({ where: { branchId, type: 'SALE', status: 'COMPLETED', source: { kind: 'POS' },
     businessDate: { gte: new Date(addDays(day, -28)), lt: new Date(day) } }, _sum: { total: true, treatTotal: true } });
@@ -398,9 +414,9 @@ export async function warnings(tx: Tx, p: Period, now: Date) {
   if (staleCount) alerts.push('POS_LONG_OPEN');
   if (treatWarning(ratio, past, drawer?.treatPoints ?? 5, drawer?.deviation ?? 50)) alerts.push('POS_TREAT_RATE');
   if (noSale > (drawer?.noSaleLimit ?? 3)) alerts.push('POS_NO_SALE');
-  if (snapshot && Object.values(snapshot.diff).some(Boolean)) alerts.push('POS_CASH_DIFF');
+  if (counted.some(c => Object.values(c.diff).some(Boolean))) alerts.push('POS_CASH_DIFF');
   if (late.length) alerts.push('POS_TILL_OPEN');
-  return { alerts, staleCount, staleMinutes, ratio, past, noSale, diff: snapshot?.totalDiff ?? 0, drawer, tills, late };
+  return { alerts, staleCount, staleMinutes, ratio, past, noSale, diff: sum(counted, c => c.totalDiff), drawer, tills, late };
 }
 
 // Aynı ürün gün içinde farklı fişlere girmiş olabilir. Takipsiz ürün sayısı tekildir.

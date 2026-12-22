@@ -3,8 +3,8 @@ import { denominationTotal, normalizeDenominations } from '../../finance/finance
 import type { DayEnd } from './drawer.dto';
 import { tmsg } from '../../i18n/msg';
 
-export function conflict(code: string, message: string): never {
-  throw new ConflictException({ statusCode: 409, code, message });
+export function conflict(code: string, message: string, extra: object = {}): never {
+  throw new ConflictException({ statusCode: 409, code, message, ...extra });
 }
 
 export function reason(value?: string) {
