@@ -1,0 +1,26 @@
+const dict: Record<string, string> = {
+  "Ürün satışı": "Vente de produits",
+  "Ürün satışları": "Ventes par produit",
+  "Açık adisyonlar listeye girmez. Seçenekler ürün adedine katılmaz.": "Les notes ouvertes sont exclues. Les options ne comptent pas comme produits.",
+  "Ortak tahsil edilen fiş her kasiyerin listesinde tam görünür.": "Les tickets partagés apparaissent en entier pour chaque caissier.",
+  "Seçenekleri göster": "Afficher les options",
+  "Bu ada uyan ürün yok.": "Aucun produit ne correspond à ce nom.",
+  "Bu aralıkta ürün satışı yok.": "Aucun produit vendu sur cette période.",
+  "Bütün liste": "Liste complète",
+  "Ürün listesi ile ciro arasında fark var. Kasa uyuşmazlıklarını kontrol edin.": "Les ventes et les recettes diffèrent. Vérifiez les écarts de caisse.",
+  "dk": "min",
+  "teslim edilemedi": "non livrées",
+  "yolda": "en route",
+  "Kurye özeti": "Résumé des livraisons",
+  "Vardiya süresince şubenin tüm kuryeleri gösterilir.": "Tous les livreurs de cet établissement sont inclus pendant le service.",
+  "Kurye": "Livreur",
+  "Teslimat": "Livraisons",
+  "Çevrimiçi": "En ligne",
+  "Ortalama süre": "Durée moyenne",
+  "Eldeki nakit": "Espèces en main",
+  "Devredilen nakit": "Espèces remises",
+  "Kurye seçilmemiş": "Aucun livreur affecté",
+  "Eldeki nakit rapor anındaki tutardır.": "Le solde en espèces est celui au moment du rapport.",
+  "Kuryeler": "Livreurs"
+};
+export default dict;

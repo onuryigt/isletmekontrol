@@ -1,0 +1,26 @@
+const dict: Record<string, string> = {
+  "Ürün satışı": "بيع المنتجات",
+  "Ürün satışları": "مبيعات المنتجات",
+  "Açık adisyonlar listeye girmez. Seçenekler ürün adedine katılmaz.": "لا تشمل القائمة الفواتير المفتوحة. لا تُضاف الخيارات إلى عدد المنتجات.",
+  "Ortak tahsil edilen fiş her kasiyerin listesinde tam görünür.": "يظهر الإيصال المشترك بالكامل في قائمة كل أمين صندوق.",
+  "Seçenekleri göster": "عرض الخيارات",
+  "Bu ada uyan ürün yok.": "لا توجد منتجات بهذا الاسم.",
+  "Bu aralıkta ürün satışı yok.": "لم تُبع منتجات خلال هذه الفترة.",
+  "Bütün liste": "القائمة الكاملة",
+  "Ürün listesi ile ciro arasında fark var. Kasa uyuşmazlıklarını kontrol edin.": "يوجد فرق بين مبيعات المنتجات والإيرادات. راجع فروقات الصندوق.",
+  "dk": "د",
+  "teslim edilemedi": "لم تُسلّم",
+  "yolda": "في الطريق",
+  "Kurye özeti": "ملخص المندوبين",
+  "Vardiya süresince şubenin tüm kuryeleri gösterilir.": "يظهر جميع مندوبي الفرع خلال الوردية.",
+  "Kurye": "مندوب التوصيل",
+  "Teslimat": "التوصيلات",
+  "Çevrimiçi": "عبر الإنترنت",
+  "Ortalama süre": "متوسط المدة",
+  "Eldeki nakit": "النقد المتبقي مع المندوب",
+  "Devredilen nakit": "النقد المُسلّم",
+  "Kurye seçilmemiş": "لم يُحدد مندوب",
+  "Eldeki nakit rapor anındaki tutardır.": "يعكس النقد المتبقي الرصيد وقت إعداد التقرير.",
+  "Kuryeler": "المندوبون"
+};
+export default dict;

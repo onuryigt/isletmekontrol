@@ -1,5 +1,9 @@
 import { MixedCurrencyNotice } from '../../../components/MixedCurrencyNotice';
 import { mixedStats } from './types';
+import { useLanguage as usePanelLanguage } from '../../../i18n';
+import { CourierSales, ProductSales } from './ReportLists';
+import { ReportPrint, type Printing } from './ReportPrint';
+import type { ReportSection, Selection, Translate } from './ReportLists.types';
 import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TableSortLabel, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { fmtMoney } from '../../../lib/format';
@@ -123,8 +127,16 @@ function CashierPayments({ payments, currency }: { payments: Stats['payments']; 
   </Box>;
 }
 
-export function Report({ data }: { data: Stats }) {
-  const { t } = useLanguage();
+export function Report({ data, panel = false, printing }: { data: Stats; panel?: boolean; printing?: Printing }) {
+  const terminal = useLanguage();
+  const panelLanguage = usePanelLanguage();
+  const t: Translate = panel ? tr => panelLanguage.t(tr) : terminal.t;
+  const [section, setSection] = useState<ReportSection>('SUMMARY');
+  const [selection, setSelection] = useState<Selection>({ categories: [], options: true });
+  const [search, setSearch] = useState('');
+  const courierView = !!data.couriers?.rows.length;
+  const active = (section === 'PRODUCTS' && !data.products) || (section === 'COURIERS' && !courierView) ? 'SUMMARY' : section;
+  const common = { t, locale: panel ? panelLanguage.locale : terminal.language, currency: data.currency ?? '', mixed: mixedStats(data) };
   const [key, setKey] = useState<keyof typeof groups>('categories');
   const [open, setOpen] = useState(false);
   const [op, setOp] = useState('');
@@ -133,13 +145,35 @@ export function Report({ data }: { data: Stats }) {
   const currency = data.currency ?? '';
   const openCurrency = data.openCurrency ?? currency;
   const money = (amount: number) => fmtMoney(amount, currency);
-  if (mixedStats(data)) return <Stack spacing={2}>
-    <MixedCurrencyNotice currencies={data.currencies}/>
-    <Typography>{data.open.length} açık adisyon</Typography>
-    <OpenList rows={data.open} currency={openCurrency}/>
-  </Stack>;
-  return <Stack spacing={2}>
-    <Typography variant="subtitle1">{t('İş günü','Business day')} · {localInput(data.from, data.timezone).replace('T',' ')} – {localInput(new Date(+new Date(data.to) - 60000).toISOString(), data.timezone).replace('T',' ')} · {data.timezone}</Typography>
+  const scope = data.applied?.scope ?? printing?.query.scope;
+  const member = data.applied?.memberName;
+  const device = data.applied?.terminalName;
+  return <Stack spacing={2} sx={{ minWidth: 0 }}>
+    <Box sx={{ ...wrap, justifyContent: 'space-between' }}>
+      <Box sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
+        <Typography variant="subtitle2">{t('İş günü','Business day')} · {localInput(data.from, data.timezone).replace('T',' ')} – {localInput(new Date(+new Date(data.to) - 60000).toISOString(), data.timezone).replace('T',' ')} · {data.timezone}</Typography>
+        {scope && <Typography variant="body2" color="text.secondary">
+          {[scope === 'shift' ? t('Vardiyam', 'My shift') : t('Şube', 'Branch'), member, device].filter(Boolean).join(' · ')}
+        </Typography>}
+      </Box>
+      {printing && data.products && <ReportPrint {...printing} products={data.products} couriers={courierView}
+        active={active} selection={selection} change={setSelection} search={search}/>}
+    </Box>
+    {(data.products || courierView) && <Box sx={{
+      display: 'flex', displayPrint: 'none', gap: 0.5, borderBottom: 1, borderColor: 'divider', overflowX: 'auto',
+      '& button': { minHeight: 46, minWidth: 'max-content', px: 2, flex: { xs: 1, sm: 'none' },
+        borderRadius: 0, borderBottom: '3px solid transparent', color: 'text.secondary' },
+      '& [aria-pressed=true]': { color: 'primary.main', borderBottomColor: 'currentColor' },
+    }}>
+      {data.products && <Button aria-pressed={active === 'PRODUCTS'} onClick={() => setSection('PRODUCTS')}>{t('Ürünler', 'Products')}</Button>}
+      <Button aria-pressed={active === 'SUMMARY'} onClick={() => setSection('SUMMARY')}>{t('Özet', 'Summary')}</Button>
+      {courierView && <Button aria-pressed={active === 'COURIERS'} onClick={() => setSection('COURIERS')}>{t('Kuryeler', 'Couriers')}</Button>}
+    </Box>}
+    {common.mixed ? <>
+      <MixedCurrencyNotice currencies={data.currencies}/>
+      <Typography>{data.open.length} açık adisyon</Typography>
+      <OpenList rows={data.open} currency={openCurrency}/>
+    </> : active === 'SUMMARY' && <>
     <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: 'repeat(2,1fr)', md: 'repeat(5,1fr)' } }}>
       {data.cards.map((c,i) => <Card variant="outlined" key={c.label} sx={{ p: 1.5, overflowWrap: 'anywhere' }}>
         <Typography color="text.secondary" variant="body2">{c.label}</Typography>
@@ -153,8 +187,18 @@ export function Report({ data }: { data: Stats }) {
     </Alert>}
     {open && <OpenList rows={data.open} currency={openCurrency}/>}
     <Typography>Ortalama adisyon · {money(data.average)} · Tartılı ürün {data.kg ?? 0} kg</Typography>
-    <Box sx={wrap}>{(Object.keys(groups) as (keyof typeof groups)[]).map(k =>
-      <Button key={k} variant={key === k ? 'contained' : 'outlined'} onClick={() => setKey(k)}>{groups[k]}</Button>)}</Box>
+    </>}
+    {!common.mixed && active === 'SUMMARY' && <Box sx={{ ...wrap, displayPrint: 'none', '& button': { minHeight: 44 } }}>
+      {(Object.keys(groups) as (keyof typeof groups)[]).map(k =>
+        <Button key={k} aria-pressed={key === k} variant={key === k ? 'contained' : 'outlined'}
+          onClick={() => setKey(k)}>{groups[k]}</Button>)}
+    </Box>}
+    {active === 'PRODUCTS' && data.products && <ProductSales {...common} data={data.products}
+      personal={!!member || scope === 'shift' || !!printing?.query.memberId} selection={selection} change={setSelection}
+      search={search} onSearch={setSearch}/>}
+    {active === 'COURIERS' && data.couriers && <CourierSales {...common} data={data.couriers}
+      shift={scope === 'shift'} terminal={!!device || !!printing?.query.terminalId}/>}
+    {!common.mixed && active === 'SUMMARY' && <>
     <Box sx={{ overflow: 'auto', '& table': { width: '100%', textAlign: 'left' }, '& td, & th': { p: 1, borderBottom: 1, borderColor: 'divider' } }}>
       {key === 'staff' && data.duplicateStaffNames && <Typography variant="body2" color="text.secondary">
         Aynı isimli çalışanların sıra numaraları bu rapora özeldir.
@@ -188,5 +232,6 @@ export function Report({ data }: { data: Stats }) {
       <Chip label={labels[o.type]}/><b>{o.staff}</b> {o.quantity} × {o.name} · {o.reason} · {money(o.total)}
       {o.type === 'TREAT' && ' · Maliyet ' + (o.cost === null ? 'bilinmiyor' : money(o.cost))}
     </Box>)}
+    </>}
   </Stack>;
 }

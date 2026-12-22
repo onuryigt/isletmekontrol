@@ -168,7 +168,7 @@ export default function DrawerPanel() {
         <DrawerHistory currency={data.stats.currency ?? ''} rows={data.timeline} tz={data.stats.timezone}/>
         <Issues currency={data.stats.currency ?? ''} rows={data.issues} manage={data.manage} save={v => save('resolve',v)}/>
         <Button disabled={mixedStats(data.stats)} onClick={() => saveBlob(new Blob(['\uFEFF',paymentsCsv(data.stats)], { type: 'text/csv;charset=utf-8' }), 'kasa-odemeleri.csv')}>Ödeme işlemlerini indir</Button>
-        <Report data={data.stats}/>
+        <Report key={JSON.stringify([accountId, item.branchId, params])} panel data={data.stats}/>
         {data.manage && <Settings key={item.branchId} item={item} save={v => save('rules',v)}/>}
       </>}
     </>}

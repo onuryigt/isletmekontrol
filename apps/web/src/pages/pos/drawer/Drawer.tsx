@@ -5,9 +5,10 @@ import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
 import { newOpId, PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
+import { RegisterReport } from './RegisterReport';
 import { DrawerHistory } from './DrawerHistory';
-import { OpenList, Report, Result, wrap, ZReport } from './Report';
-import { Count, decimal, Expense, kurus, localInput, OfflineDay, State, Stats } from './types';
+import { OpenList, Result, wrap, ZReport } from './Report';
+import { Count, decimal, Expense, kurus, localInput, OfflineDay, State } from './types';
 
 export type DrawerView = 'cash' | 'expense' | 'close' | 'report' | 'history';
 type Props = { api: PosApi; memberId: string; initial: DrawerView; dismiss(): void; lock(): void; onDayEnd(request: Promise<Count>): Promise<void> };
@@ -42,8 +43,6 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [stats, setStats] = useState<Stats>();
-  const [filter, setFilter] = useState({ from: '', to: '', terminalId: '', memberId: '' });
   const [values, setValues] = useState<Record<string,string>>({});
   const [focus, setFocus] = useState('opening');
   const [move, setMove] = useState('IN');
@@ -60,14 +59,12 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
   const [print, setPrint] = useState(false);
   const [diffReason, setDiffReason] = useState('');
   const [queueAck, setQueueAck] = useState(false);
-  const [scope, setScope] = useState('shift');
 
   const refresh = useCallback(async () => {
     const data = await api.drawer.get<State>('/day-end');
     setState(data);
     setFocus(!data.session ? 'opening' : initial === 'expense' ? 'expense' : initial === 'close' ? 'coin0' : 'movement');
     setValues(old => ({ opening: decimal(data.suggested ?? 0), ...old }));
-    setFilter(old => old.from ? old : { ...old, from: localInput(data.from, data.timezone), to: localInput(data.to, data.timezone) });
   }, [api, initial]);
   const run = useCallback(async (work: () => Promise<void>) => {
     setError(''); setNotice(''); setBusy(true);
@@ -121,14 +118,6 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
       {r.source === 'POS' && <Button onClick={() => changeExpense(r)}>{t('Düzenle','Edit')}</Button>}
     </Box>)}
   </Stack>;
-  const x = (printing = false, mode = scope) => run(async () => {
-    const q = new URLSearchParams({ scope: mode });
-    if (mode === 'branch') for (const [k,v] of Object.entries(filter)) if (v) q.set(k,v);
-    if (printing) q.set('print','yes');
-    setStats(await api.drawer.get<Stats>('/reports/x?' + q));
-    setScope(mode);
-    if (printing) setNotice('X raporu yazdırma kuyruğunda.');
-  });
   const s = state?.session;
   const control = state?.control;
   const queued = control?.offline?.queues ?? [];
@@ -142,10 +131,14 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
     }).then(result => ({ ...result, currency: result.currency ?? currency })));
   });
 
-  return <Dialog open maxWidth="lg" fullWidth onClose={busy ? undefined : dismiss} aria-labelledby="drawer-title">
+  return <Dialog open maxWidth="lg" fullWidth sx={view === 'report' ? {
+    '& .MuiDialog-paper': { m: { xs: 0, sm: 4 }, width: { xs: '100%', sm: 'calc(100% - 64px)' },
+      maxHeight: { xs: '100dvh', sm: 'calc(100% - 64px)' }, height: { xs: '100dvh', sm: 'auto' } },
+    '& .MuiDialogContent-root': { px: { xs: 1.75, sm: 3 } },
+  } : undefined} onClose={busy ? undefined : dismiss} aria-labelledby="drawer-title">
     <DialogTitle id="drawer-title">{t('Kasa ve gün sonu','Register and day end')} {state && ' · ' + state.day}
       {s && <Chip sx={{ ml: 1 }} label={s.cashier + ' · ' + t('Açılış','Opening') + ' ' + money(s.opening)}/>}</DialogTitle>
-    {state && <Tabs variant="scrollable" value={view} onChange={(_,v: DrawerView) => { switchTab(v); if (v === 'report') void x(); }}>
+    {state && <Tabs variant="scrollable" value={view} onChange={(_, v: DrawerView) => switchTab(v)}>
       <Tab value="cash" label={t('Kasa','Register')}/><Tab disabled={!s} value="expense" label={t('Giderler','Expenses')}/>
       <Tab disabled={!s} value="close" label={t('Gün sonu','Day end')}/>
       {state.canReport && <Tab value="report" label={t('X raporu','X report')}/>}
@@ -156,17 +149,7 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
       {error && <Alert severity="error" role="alert" sx={{ mb: 1 }}>{error}</Alert>}
       {notice && <Alert severity="success">{notice}</Alert>}
       {state && <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
-        {view === 'report' && <Stack spacing={2}>
-          <Box sx={wrap}>
-            {(['from','to'] as const).map((k,i) => <TextField key={k} type="datetime-local" label={i ? 'Bitiş' : 'Başlangıç'} value={filter[k]} onChange={e => setFilter({ ...filter, [k]: e.target.value })}/>)}
-            {(['memberId','terminalId'] as const).map((k,i) => <TextField key={k} select sx={{ minWidth: 140 }} label={i ? 'Terminal' : 'Personel'} value={filter[k]} onChange={e => setFilter({ ...filter, [k]: e.target.value })}>
-              <MenuItem value="">{t('Tümü','All')}</MenuItem>{(i ? state.terminals : state.people).map(p => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
-            </TextField>)}
-            <Button variant="contained" onClick={() => x(false, 'branch')}>{t('Filtrele','Filter')}</Button>
-            <Button onClick={() => x(false,'shift')}>{t('Vardiyam','My shift')}</Button><Button onClick={() => x(true)}>{t('Yazdır','Print')}</Button>
-          </Box>
-          {stats && <Report data={stats}/>}
-        </Stack>}
+        {view === 'report' && state.canReport && <RegisterReport key={state.id + ':' + memberId} api={api} state={state} lock={lock}/>}
         {view === 'history' && <DrawerHistory currency={currency} rows={state.timeline} tz={state.timezone}/>}
         {view !== 'history' && view !== 'report' && <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) 236px' } }}>
           <Stack spacing={2}>
@@ -266,7 +249,7 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
       </Box>}
     </DialogContent>
     <DialogActions>
-      <Button disabled={busy} onClick={() => run(refresh)}>{t('Yenile','Refresh')}</Button>
+      {view !== 'report' && <Button disabled={busy} onClick={() => run(refresh)}>{t('Yenile','Refresh')}</Button>}
       <Button disabled={busy} onClick={dismiss}>{t('Kapat','Close')}</Button>
     </DialogActions>
   </Dialog>;

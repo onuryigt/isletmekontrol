@@ -1,3 +1,5 @@
+import type { CourierList, ProductList } from './ReportLists.types';
+
 export interface Choice { id: string; name: string; approve?: boolean }
 export interface OpenTicket extends Choice { openedAt: string; total: number; unpaid: number; stale: boolean }
 export interface Entry { terminal?: string; note?: string; status?: string; errorCode?: string; id: string; actor: string; kind: string; amount: number; reason?: string; createdAt: string }
@@ -29,6 +31,9 @@ export interface Count {
 export interface Issue { types: string[]; id: string; receipt: string; diff: number; note?: string }
 export interface Group { name: string; quantity: number; total: number; percent: number }
 export interface Stats {
+  applied?: { scope: 'shift' | 'branch'; memberName: string | null; terminalName: string | null };
+  products?: ProductList;
+  couriers?: CourierList;
   currency?: string | null;
   currencies?: string[];
   openCurrency?: string;
