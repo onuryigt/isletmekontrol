@@ -1,0 +1,170 @@
+/**
+ * Kasa personeli ekleme formu, tek seferlik PIN, PIN yenileme, düzenleme ve
+ * ayrılış uyarıları (#204). Sahte sunucunun yanıtları gerçek sunucudan (#198).
+ */
+import 'fake-indexeddb/auto';
+import { CacheProvider } from '@emotion/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { App, makeQueryClient } from '../../App';
+import { t } from '../../i18n';
+import { freshEmotionCache } from '../../test/emotion';
+import { fakeApi, reply, STAFF_ROLE } from '../../test/fakeApi';
+import { TILL_ID, TILL_NAME } from '../../test/kasaPersoneli';
+import {
+  KADIKOY, lostAnswer, MERKEZ, TAKEN_PIN, tillServer, type TillServerOptions } from '../../test/kasaPersoneliSunucusu';
+import { signedIn } from '../../test/personnelFixtures';
+
+const accountTab = `/panel/kisiler/${TILL_ID}?sekme=hesap`;
+/** Formda yalnız Merkez seçilebilsin: şube kendiliğinden gelir. */
+const oneBranch = (o: { branches: { id: string }[] }) => void o.branches.splice(1);
+
+function open(opts: TillServerOptions & { path?: string } = {}) {
+  localStorage.setItem('ik.token', signedIn.token);
+  localStorage.setItem('ik.account', signedIn.accountId);
+  const server = tillServer(opts);
+  const api = fakeApi(server.routes);
+  const qc = makeQueryClient();
+  qc.setDefaultOptions({ queries: { ...qc.getDefaultOptions().queries, retry: false } });
+  const view = render(
+    <CacheProvider value={freshEmotionCache()}>
+      <MemoryRouter initialEntries={[opts.path ?? '/panel/kisiler']}>
+        <App fetchImpl={api.fetchImpl} queryClient={qc} />
+      </MemoryRouter>
+    </CacheProvider>,
+  );
+  return { ...view, api, qc, server };
+}
+type View = ReturnType<typeof open>;
+const listed = (v: View, name: string) => v.server.members.filter((m) => m.user.fullName === name);
+
+async function form(ui = userEvent.setup()) {
+  await ui.click(await screen.findByRole('button', { name: t('Kasa personeli ekle') }));
+  return within(await screen.findByRole('dialog', { name: t('Kasa personeli ekle') }));
+}
+const nameField = (d: ReturnType<typeof within>) => d.getByRole('textbox', { name: new RegExp(t('Ad soyad')) });
+const submit = (d: ReturnType<typeof within>, label = 'Personeli ekle') => d.getByRole('button', { name: t(label) });
+
+const logs: string[] = [];
+beforeEach(() => {
+  logs.length = 0;
+  for (const k of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, k).mockImplementation((...a) => void logs.push(a.map(String).join(' ')));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  sessionStorage.clear();
+});
+
+
+const edit = async (ui: ReturnType<typeof userEvent.setup>) => {
+  await ui.click(await screen.findByRole('button', { name: `${TILL_NAME} düzenle` }));
+  return within(await screen.findByRole('dialog', { name: TILL_NAME }));
+};
+
+describe('KIRMIZI: açık hatalar', () => {
+  it('K1 PIN yenileme yanıtı kaybolursa PIN’in değişmiş olabileceği söylenir', async () => {
+    const ui = userEvent.setup();
+    open({ path: accountTab, routes: { [`PUT /pos/staff/${TILL_ID}/pin`]: () => lostAnswer() } });
+    await ui.click(await screen.findByRole('button', { name: 'Yeni PIN üret' }));
+    const d = within(await screen.findByRole('dialog'));
+    await ui.click(d.getByRole('button', { name: 'Yeni PIN üret' }));
+    expect(await d.findByRole('alert')).toHaveTextContent(/PIN değişmiş olabilir/);
+  });
+
+  it('K2 düzenleme yanıtı kaybolursa değişikliğin doğrulanamadığı söylenir', async () => {
+    const ui = userEvent.setup();
+    open({ routes: { [`PATCH /members/${TILL_ID}`]: () => lostAnswer() } });
+    const d = await edit(ui);
+    await ui.type(nameField(d), 'ci');
+    await ui.click(d.getByRole('button', { name: 'Kaydet' }));
+    expect(await d.findByRole('alert')).toHaveTextContent(/Değişiklik doğrulanamadı/);
+  });
+
+  it('K3 kapanan şubedeki kişi başka şubeye geçirilebilir', async () => {
+    const ui = userEvent.setup();
+    // Gerçek sunucu kapanan şubeyi seçeneklerden çıkarır, bu değişikliği ise 200 ile kabul eder.
+    const v = open({ options: (o) => { o.branches = o.branches.filter((b) => b.id !== MERKEZ); }, routes: { [`PATCH /members/${TILL_ID}`]: {} } });
+    const d = await edit(ui);
+    await ui.click(d.getByRole('combobox', { name: 'Şubeler' }));
+    await ui.click(await screen.findByRole('option', { name: /Kadıköy/ }));
+    await ui.keyboard('{Escape}');
+    expect(d.getByRole('button', { name: 'Kaydet' })).toBeEnabled();
+    await ui.click(d.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(v.api.find('PATCH', `/members/${TILL_ID}`)[0].body.units).toEqual([{ branchId: KADIKOY }]));
+  });
+
+  it('K4 rolü sonradan genişleyen kişi rolü değiştirilmeden pasife alınabilir', async () => {
+    const ui = userEvent.setup();
+    const v = open({
+      options: (o) => { const r = o.roles.find((x) => x.id === STAFF_ROLE)!; Object.assign(r, { allowed: false, blockedReason: 'NOT_TILL_PERMISSION', blockedPermissions: [{ permission: 'TASK_MANAGE', scope: 'BRANCH', label: 'Görev ve kontrol listesi yönet' }] }); },
+      routes: { [`PATCH /members/${TILL_ID}`]: {} },
+    });
+    const d = await edit(ui);
+    await ui.click(d.getByRole('switch', { name: 'Etkin' }));
+    expect(d.getByRole('button', { name: 'Kaydet' })).toBeEnabled();
+    await ui.click(d.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(v.api.find('PATCH', `/members/${TILL_ID}`)[0].body.status).toBe('DISABLED'));
+  });
+
+  it('K5 yanıt kaybolunca form kapatılırsa kaydedilen kişi listede görünür', async () => {
+    const ui = userEvent.setup();
+    const v = open({ options: oneBranch, afterSave: () => lostAnswer() });
+    const d = await form(ui);
+    await ui.type(nameField(d), 'Ece Kaya');
+    await ui.click(submit(d));
+    await d.findByText(/kişi listesini kontrol edin/);
+    await ui.click(d.getByRole('button', { name: 'Vazgeç' }));
+    expect(listed(v, 'Ece Kaya')).toHaveLength(1);
+    expect(await screen.findByRole('button', { name: 'Ece Kaya kartını aç' })).toBeInTheDocument();
+  });
+
+  it('K6 ulaşmayan istekten sonra PIN kullanılıyor denirse PIN değiştirilebilir', async () => {
+    const ui = userEvent.setup();
+    const v = open({ options: oneBranch, beforeSave: (n) => (n === 1 ? lostAnswer() : undefined) });
+    const d = await form(ui);
+    await ui.type(nameField(d), 'Ece Kaya');
+    await ui.click(d.getByRole('radio', { name: 'Kendim belirleyeceğim' }));
+    const pin = d.getByLabelText(/^PIN\b/, { selector: 'input[type=password]' });
+    await ui.type(pin, TAKEN_PIN);
+    await ui.click(submit(d));
+    await d.findByText(/Yanıt alınamadı/);
+    await ui.click(submit(d, 'Tekrar dene'));
+    await d.findByText(/Bu PIN kullanılamıyor/);
+    // Sunucu aynı kimliği PIN'den önce arar: bu yanıt kişinin kaydedilmediğini kesinleştirir.
+    expect(listed(v, 'Ece Kaya')).toHaveLength(0);
+    expect(pin).toBeEnabled();
+  });
+
+  it('K7 ayrılış denetimi yanıt vermezse ayrılış uyarısız kaydedilebilir', async () => {
+    const ui = userEvent.setup();
+    const v = open({ path: accountTab, routes: { [`GET /personnel/people/${TILL_ID}/departure-check`]: reply(500, { message: 'Internal server error' }) } });
+    await ui.click(await screen.findByRole('button', { name: 'İşten ayrılışı kaydet' }));
+    const d = within(await screen.findByRole('dialog'));
+    await d.findByRole('alert');
+    expect(d.getByRole('button', { name: 'Ayrılışı kaydet' })).toBeEnabled();
+    await ui.click(d.getByRole('button', { name: 'Ayrılışı kaydet' }));
+    await waitFor(() => expect(v.api.find('POST', `/personnel/people/${TILL_ID}/departure`)).toHaveLength(1));
+  });
+
+  it('K8 verilemeyen rolün nedeni kısa kalır (gerçek sunucuda 87 izin adı)', async () => {
+    const ui = userEvent.setup();
+    open();
+    const d = await form(ui);
+    await ui.click(d.getByRole('combobox', { name: /Rol/ }));
+    for (const o of await screen.findAllByRole('option')) expect(o.textContent!.length).toBeLessThan(250);
+  });
+
+  it('K9 izin istisnasında kasa personeline verilemeyen izin seçilemez', async () => {
+    const ui = userEvent.setup();
+    open({ path: `/panel/kisiler/${TILL_ID}?sekme=izin-istisnalari`, routes: { 'GET /permissions': [{ key: 'POS_APPROVE', label: 'Başkasının işlemini onayla', group: 'Satış ekranı', scopes: ['ACCOUNT', 'BUSINESS', 'BRANCH'] }] } });
+    await ui.click(await screen.findByRole('button', { name: 'İstisna ekle' }));
+    await ui.click(within(await screen.findByRole('dialog')).getByLabelText('İzin'));
+    await screen.findAllByRole('option');
+    const o = screen.queryByRole('option', { name: /Başkasının işlemini onayla/ });
+    if (o) expect(o).toHaveAttribute('aria-disabled', 'true');
+  });
+});
