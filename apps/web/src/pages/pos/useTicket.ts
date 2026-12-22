@@ -281,6 +281,10 @@ export function useTicket(
       if (!tid0) throw new ApiError(400, 'Adisyon boş.', 'POS_TICKET_EMPTY');
       const tid = rt.engine.ticketAlias(tid0);
       const before = optimisticNow();
+      // Para alınmadan, ayırmadan, fiş basılmadan ve kuyruğa yazılmadan önce son denetim.
+      if (before.localPriceIssue) {
+        throw new ApiError(409, 'Net tutar doğrulanamadı. Ana kasadan kontrol etmeden ödeme almayın.', 'POS_HUB_PRICE_UNKNOWN');
+      }
       const left = typeof before.remaining === 'number' ? before.remaining : Math.max(0, before.total - (before.paidTotal ?? 0) - (before.pendingTotal ?? 0));
       const closes = (cmd.amount ?? 0) >= left && rt.autoCloseOnPaid;
       const draft: NewOutboxEntry = {

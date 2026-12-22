@@ -277,10 +277,16 @@ export function checkBase(entry: Pick<HubEntry, 'kind' | 'cmd' | 'base'>, view: 
  * ödeneni bilmiyorsa karar buluta kalır (null). Kalan = toplam − ödenen.
  */
 export function payStale(cmd: Record<string, unknown>, view: HubTicketView | null): string | null {
+  const ticket = view?.ticket;
+  if (ticket && (ticket.priceIncomplete || (ticket.lines.some(l => l.incomplete) &&
+    (ticket.discount || ticket.discountTotal || ticket.treatTotal || ticket.serviceCharge || ticket.promoTotal ||
+      ticket.lines.some(l => l.discount || l.treat || l.promo))))) {
+    return 'Ana kasa hesap tutarını doğrulayamadı. Para almayın.';
+  }
   const paid = view?.ticket.paid;
   if (!view || typeof paid !== 'number') return null;
   if (view.ticket.lines.some((l) => l.incomplete)) return null;
-  const remaining = Math.max(0, view.ticket.total - paid);
+  const remaining = Math.max(0, (view.ticket.net ?? view.ticket.total) - paid);
   const amount = typeof cmd.amount === 'number' ? cmd.amount : 0;
   if (remaining === 0) return 'Bu adisyonun hesabı ödenmiş.';
   if (typeof cmd.expectedRemaining === 'number' && cmd.expectedRemaining !== remaining) return `Hesap değişmiş: kalan ${remaining}.`;
@@ -608,14 +614,14 @@ export class HubServer {
     const who = e.origin.terminalId;
     const max = HUB_LIMITS.payReserveMaxMs;
     for (const [id, r] of this.payReservations) if (r.until <= now && now >= r.since + 2 * max) this.payReservations.delete(id);
+    const stale = payStale(cmd, this.d.ticket(e.ticketId));
+    if (stale) return this.reject(e, 'PAY_STALE', stale, { ticket: this.view(e.ticketId, now) });
     const held = this.payReservations.get(e.ticketId);
     // Uyarı, engel değil: kasiyer "Yine de al" ile ödemeyi alabilir (çift tahsilat bulutta kasa farkı olur).
     // Adisyonu yalnız açık tutmak (kiralama) ödeme ayırması sayılmaz.
     if (held && held.until > now && held.terminalId !== who) {
       return this.reject(e, 'PAY_BUSY', `Başka kasada (${held.name}) ödeme alınıyor olabilir. Önce oraya sorun.`, { ticket: this.view(e.ticketId, now) });
     }
-    const stale = payStale(cmd, this.d.ticket(e.ticketId));
-    if (stale) return this.reject(e, 'PAY_STALE', stale, { ticket: this.view(e.ticketId, now) });
     // Aynı cihaz art arda yeniden ayırırsa süre uzar ama ilk ayırmadan en çok `payReserveMaxMs`;
     // sonra ayırma tutulmaz (adisyon süresiz kilitlenmez), bir süre sonra yeniden başlayabilir.
     const mine = held?.terminalId === who ? held : null;

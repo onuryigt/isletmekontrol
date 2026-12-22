@@ -457,8 +457,12 @@ export function SaleScreen({
   const drawerState = useSyncExternalStore(rt.onDrawer, () => rt.drawer.state);
   const drawerOk = drawerState === 'open' || drawerState === 'none';
   const cashBlock = !drawerOk ? (drawerState === 'closed' ? tr('Kasa başlatılmamış: çevrimdışıyken nakit alınamaz. Bağlantı gelince kasayı başlatın.', 'Register closed. Reconnect to open it.') : tr('Kasa durumu bilinmiyor (bu cihaz bağlantı varken kasayı görmedi): çevrimdışıyken nakit alınamaz.', 'Register status unknown. No offline cash payments.')) : null;
-  const cashQueued = queueActive && rt.policy.allowCash && drawerOk;
-  const payHint = !payAllowed
+  const priceIssue = view?.localPriceIssue;
+  const missingPrice = priceIssue === 'OLD_HUB'
+    ? tr('Ana kasa net tutarı bildirmiyor. Hesabı ana kasadan alın veya ana kasayı güncelleyin.', 'The main register did not send the final amount. Take payment there or update it.')
+    : priceIssue ? tr('Hesap tutarı doğrulanamadı. Bağlantı gelene kadar ödeme almayın.', 'The total could not be verified. Wait for the connection before taking payment.') : null;
+  const cashQueued = queueActive && rt.policy.allowCash && drawerOk && !missingPrice;
+  const payHint = missingPrice ?? (!payAllowed
     ? null
     : ticketConflict
       ? tr('Bu adisyonda çakışma var: önce çakışmayı çözün (üstteki bağlantı göstergesi).', 'Resolve the ticket conflict in the connection panel.')
@@ -472,7 +476,7 @@ export function SaleScreen({
           ? cashQueued
             ? tr('Kuyruktaki işlemler gönderiliyor: nakit ödeme kuyruğa yazılır; diğer yöntemler gönderim bitince.', 'Syncing. Only cash can be queued.')
             : tr('Kuyruktaki işlemler gönderiliyor; ödeme ardından alınır.', 'Pay after sync.')
-          : null;
+          : null);
   useEffect(() => {
     rt.autoCloseOnPaid = settings.autoCloseOnPaid !== false;
   }, [rt, settings.autoCloseOnPaid]);
@@ -892,7 +896,7 @@ export function SaleScreen({
     isDraft: (l) => (opsCtl.available ? opsCtl.isDraft(l) : false),
     run: ticket.run,
     runPay: ticket.runPay,
-    queue: { active: queueActive, allowCash: rt.policy.allowCash && drawerOk, cardLater: rt.policy.cardLater, cashBlock },
+    queue: { active: queueActive, allowCash: rt.policy.allowCash && drawerOk && !missingPrice, cardLater: rt.policy.cardLater && !missingPrice, cashBlock: missingPrice ?? cashBlock },
     onDrawerStatus: (open: boolean) => rt.noteDrawer(open ? 'open' : 'closed'),
     view: queueActive ? (view as Ticket | null) : null,
     adopt: ticket.adopt,

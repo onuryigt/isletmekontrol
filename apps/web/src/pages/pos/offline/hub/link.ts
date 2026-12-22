@@ -596,6 +596,8 @@ export class HubLink {
       tableId: t.tableId ?? null, tableName: t.tableName ?? null, areaName: t.areaName ?? null, guestCount: t.guestCount ?? null,
       waiterName: t.waiterName ?? null, customerName: t.customerName ?? null, ticketNote: t.ticketNote ?? null,
       openedAt: t.openedAt ?? new Date(this.now()).toISOString(), total: view.ticket.total,
+      subtotal: view.ticket.subtotal, treatTotal: view.ticket.treatTotal, serviceChargeTotal: view.ticket.serviceCharge?.amount,
+      discount: view.ticket.discount, discountTotal: view.ticket.discountTotal, promoTotal: view.ticket.promoTotal,
     };
     const plan = kitchenPlan(kit, e.opId, ticket, lines, e.staffName, new Date(this.now()), { terminalName: e.origin.terminalName ?? null });
     const missed: HubPrintReport['missed'] = plan.missed.map((m) => ({ station: m.station, reason: 'NO_PRINTER' }));
@@ -695,6 +697,8 @@ export class HubLink {
     if (!base) return release({ by: 'none', done: true, marks: [], missed: [] });
     const before = all.filter((x) => x.kind === 'COMMAND' && x.seq < e.seq);
     const view = hubView(base, before, this.d.itemName, this.d.menu?.());
+    // Fiyatı bilemeyen ana kasa tahminî fiş basmasın. Bulut eşitlemesinde kesin tutar kullanılacak.
+    if (view.ticket.priceIncomplete) return release({ by: 'none', done: true, marks: [], missed: [] });
     const label = view.ticket.label;
     const kit = loadKit(this.store);
     if (!kit || !tillAlive(this.store, this.now())) return release({ by: 'hub', done: true, marks: [], missed: [{ station: 'Fiş', reason: 'NO_KIT' }] }, label, who);
@@ -707,9 +711,12 @@ export class HubLink {
       tableId: t.tableId ?? null, tableName: t.tableName ?? null, areaName: t.areaName ?? null, guestCount: t.guestCount ?? null,
       waiterName: t.waiterName ?? null, customerName: t.customerName ?? null, ticketNote: t.ticketNote ?? null,
       openedAt: t.openedAt ?? new Date(this.now()).toISOString(), total: view.ticket.total,
+      subtotal: view.ticket.subtotal, treatTotal: view.ticket.treatTotal, serviceChargeTotal: view.ticket.serviceCharge?.amount,
+      discount: view.ticket.discount, discountTotal: view.ticket.discountTotal, promoTotal: view.ticket.promoTotal,
     };
     const lines: LocalLine[] = view.ticket.lines.map((l) => ({
       id: l.id, menuItemId: l.menuItemId ?? null, name: l.name, quantity: l.quantity, unitPrice: l.unitPrice ?? (l.quantity ? Math.round((l.total ?? 0) / l.quantity) : 0),
+      treat: !!l.treat, discount: l.treat ? 0 : Math.max(0, (l.total ?? 0) - (l.net ?? l.total ?? 0)),
       total: l.total ?? 0, taxRateBp: l.taxRateBp ?? 0, note: l.note, children: (l.options ?? []).map((name) => ({ kind: 'OPTION', name, quantity: 1, groupName: null })),
     }));
     const m = kit.methods.find((x) => x.id === cmd.paymentMethodId);
