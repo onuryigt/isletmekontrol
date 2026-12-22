@@ -290,7 +290,7 @@ export function useTicket(
           throw new ApiError(409, 'Adisyon veya kasiyer değişti. Ödeme gönderilmedi.', 'POS_PAY_CHANGED');
         }
         if (ticket.needsGuestCount) throw new ApiError(409, 'Servis bedeli için kişi sayısını girin.', 'POS_GUEST_COUNT_REQUIRED');
-        if (ticket.localPriceIssue || requiresOnlinePrice(rt.pricing, ticket.orderType)) {
+        if (ticket.localPriceIssue || requiresOnlinePrice(rt.pricing, ticket.orderType, ticket.lines, itemsRef.current)) {
           throw new ApiError(409, 'Net tutar doğrulanamadı. Ana kasadan kontrol etmeden ödeme almayın.', 'POS_HUB_PRICE_UNKNOWN');
         }
         // Sunucuya gönderilmiş nakdin yanıtı kaybolduysa çevrimiçi tekrar,
@@ -495,7 +495,7 @@ export function useTicket(
   const local = rt.offline || ticketEntries.length > 0 || !!base?.localOnly;
   const view = useMemo(() => {
     const v = applyOptimistic(base, pendingOps, items, groups, pricing);
-    if (local && v?.status === 'OPEN' && !v.localPriceIssue && requiresOnlinePrice(pricing, v.orderType)) {
+    if (local && v?.status === 'OPEN' && !v.localPriceIssue && requiresOnlinePrice(pricing, v.orderType, v.lines, items)) {
       return { ...v, localPriceIssue: 'INCOMPLETE' as const };
     }
     return v;
