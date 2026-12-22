@@ -22,6 +22,7 @@ import { reportLanguage, reportWords } from '../printing/report-words';
 import { billPrinter } from '../printing/terminal-print';
 import type { DayEnd, DrawerRules, ExpenseInput, FinishDay, Movement, Opening, ReportFilter, ReportPrint, Resolution, SpotCount } from './drawer.dto';
 import { FiscalEnd, FiscalZ, zNumber } from './fiscal';
+import { expenseAction, expenseKey, findRepeat, movementKey, refuseReused, type RepeatKey } from './repeat';
 import { checks, courierOutside, mismatches, offlineChecks, period, type Period, pulse, report, sales } from './report';
 import { reportLists, selectCategories } from './report-lists';
 import { checkEnd, conflict, countedCash, declaration, expected, money, reason, sum } from './rules';
@@ -106,9 +107,10 @@ async function lock(tx: Tx, branchId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-kasa:' + branchId},0))`;
 }
 
-async function log(tx: Tx, ctx: StaffCtx, session: PosDrawerSession | null, kind: string, amount = 0, note?: string, reference?: string, detail?: unknown) {
-  await tx.posCashMovement.create({ data: { ...scope(ctx), memberId: ctx.membershipId, actor: ctx.staffName, sessionId: session?.id,
-    kind, amount, reason: note, reference, detail: detail ? json(detail) : undefined } });
+async function log(tx: Tx, ctx: StaffCtx, session: PosDrawerSession | null, kind: string, amount = 0, note?: string, reference?: string, detail?: object, key?: RepeatKey) {
+  const kept = key ? { ...detail, request: key.content } : detail;
+  await tx.posCashMovement.create({ data: { ...scope(ctx), id: key?.id, memberId: ctx.membershipId, actor: ctx.staffName, sessionId: session?.id,
+    kind, amount, reason: note, reference, detail: kept ? json(kept) : undefined } });
 }
 
 async function history(tx: Tx, accountId: string, branchId: string, from: Date, to: Date) {
@@ -240,8 +242,11 @@ export class DrawerService {
   }
 
   move(ctx: StaffCtx, id: string, body: Movement) {
-    return this.db.run(ctx, async tx => {
+    const key = movementKey(id, body);
+    return refuseReused(this.db.run(ctx, async tx => {
       await lock(tx, ctx.branchId);
+      // Kasa bu arada devredilmiş ya da kapanmış olabilir; tekrar bu yüzden açık kasadan önce aranır.
+      if (await findRepeat(tx, ctx.branchId, key, () => canPayHere(tx, ctx))) return { ok: true, duplicate: true };
       const session = await this.current(tx, ctx, id);
       const why = reason(body.reason);
       if (body.kind === 'HANDOVER') {
@@ -249,18 +254,18 @@ export class DrawerService {
         const [person] = await membersWithAccess(tx, ctx.accountId, { ids: [body.cashierId] });
         if (!person?.access.coversBranch('POS_TAKE_PAYMENT', { id: ctx.branchId, businessId: ctx.businessId })) throw missing();
         await tx.posDrawerSession.update({ where: { id: session.id }, data: { cashierId: body.cashierId, cashier: person.fullName, terminalId: ctx.terminalId } });
-        await log(tx, ctx, session, body.kind, 0, session.cashier + ' → ' + person.fullName + ' · ' + why, body.cashierId);
+        await log(tx, ctx, session, body.kind, 0, session.cashier + ' → ' + person.fullName + ' · ' + why, body.cashierId, undefined, key);
       } else {
         if (!body.amount) throw new BadRequestException('Pozitif tutar girin.');
-        await log(tx, ctx, session, body.kind, body.amount, why);
+        await log(tx, ctx, session, body.kind, body.amount, why, undefined, undefined, key);
       }
       return { ok: true };
-    });
+    }));
   }
 
   /** Ara sayım: kasayı kapatmaz, beklenen parayı ve gün sonunu değiştirmez; yalnız kaydeder. */
   spotCount(ctx: StaffCtx, id: string, body: SpotCount) {
-    return this.db.run(ctx, async tx => {
+    return refuseReused(this.db.run(ctx, async tx => {
       const { branchId, membershipId } = ctx;
       await lock(tx, branchId);
       if (!await tx.posDrawer.findFirst({ where: { id, branchId } })) throw missing();
@@ -290,22 +295,32 @@ export class DrawerService {
       const system = await systemTotals(tx, session, whole ? await dayMoney(tx, p) : await openSessionMoney(tx, p, session.id), whole ? 'day' : 'open');
       const outside = await courierOutside(tx, p);
       const inTill = money(system.cash - outside);
-      const row = await tx.posCashMovement.create({ data: { ...scope(ctx), memberId: membershipId, actor: ctx.staffName, sessionId: session.id,
+      const row = await tx.posCashMovement.create({ data: { ...scope(ctx), id: body.clientRequestId, memberId: membershipId, actor: ctx.staffName, sessionId: session.id,
         kind: 'COUNT', amount: cash, reason: body.note?.trim() || null, reference: body.clientRequestId,
         detail: json({ expected: inTill, diff: money(cash - inTill), courierOutside: outside, denominations }) } });
       return answer(row);
-    }, { timeoutMs: 20000 });
+    }, { timeoutMs: 20000 }));
   }
 
   async expense(ctx: StaffCtx, id: string, body: ExpenseInput) {
-    const action = body.remove ? 'EXPENSE_DELETE' : body.id ? 'EXPENSE_EDIT' : 'EXPENSE';
+    const action = expenseAction(body);
     if (body.remove && !body.id) throw missing();
     if (!body.remove && (!body.amount || !body.description?.trim() || !body.categoryId)) throw new BadRequestException('Kategori, açıklama ve pozitif tutar gerekli.');
+    const key = expenseKey(id, body);
+    const repeat = async (tx: Tx) => {
+      const row = await findRepeat(tx, ctx.branchId, key, () => canPayHere(tx, ctx));
+      return row && { id: row.reference!, duplicate: true };
+    };
     const pin = body.approval;
+    // Kaydedilmiş düzeltmenin tekrarı onay kodu yeniden sorulmadan yanıtlanır.
+    const earlier = key && body.id && pin ? await this.db.run(ctx, repeat) : null;
+    if (earlier) return earlier;
     const approver = body.id && pin && pin.membershipId !== ctx.membershipId
       ? await verifyPin(this.db, ctx, pin.membershipId, pin.pin, action, null) : null;
-    return this.db.run(ctx, async tx => {
+    return refuseReused(this.db.run(ctx, async tx => {
       await lock(tx, ctx.branchId);
+      const saved = await repeat(tx);
+      if (saved) return saved;
       const session = await this.current(tx, ctx, id);
       const { accountId, businessId, branchId, membershipId, staffName } = ctx;
       const scopeDay = { accountId, businessId, branchId, businessDate: session.businessDate };
@@ -313,7 +328,7 @@ export class DrawerService {
       if (!body.remove && !await tx.expenseCategory.findFirst({ where: { id: data.categoryId, businessId, archivedAt: null } })) throw missing();
       if (!body.id) {
         const row = await tx.expense.create({ data: { ...scopeDay, ...data, source: 'POS', paymentMethod: 'CASH_REGISTER', createdByName: staffName, createdById: membershipId, drawerSessionId: session.id } });
-        await log(tx, ctx, session, action, row.amount, row.description!, row.id);
+        await log(tx, ctx, session, action, row.amount, row.description!, row.id, undefined, key);
         return { id: row.id };
       }
       if (!approver && !permission(ctx, 'POS_APPROVE')) throw new ForbiddenException('Gider değişikliği için yönetici onayı gerekli.');
@@ -327,9 +342,9 @@ export class DrawerService {
         method: approver ? 'PIN' : 'DIRECT', summary: why, snapshot: json({ id: old.id, amount: old.amount, description: old.description }), applyStatus: 'APPLIED' } });
       await tx.expense.update({ where: { id: old.id }, data: body.remove ? { deletedAt: new Date(), deletedByName: staffName, deletedById: membershipId }
         : { ...data, updatedByName: staffName, updatedById: membershipId } });
-      await log(tx, ctx, session, action, approval.amount, why, old.id, { before: old.amount, approval: approval.id });
+      await log(tx, ctx, session, action, approval.amount, why, old.id, { before: old.amount, approval: approval.id }, key);
       return { id: old.id };
-    });
+    }));
   }
 
   async photo(ctx: StaffCtx, id: string, file?: { buffer: Buffer }) {

@@ -910,6 +910,7 @@ const sozluk: Record<string, string> = {
   "Şubelerin personel puanı belirlemesi işletme ayarında kapalı.": "Setting staff points per branch is disabled in the business settings.",
   "Şubesi olmayan kanal fiyatı kalemi var; bu kalemleri silip yeniden deneyin.": "There are channel price items without a branch; delete these items and try again.",
   'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.': 'The till was closed and reopened in the meantime. Count the cash again.',
+  'Bu istek kimliği daha önce kullanılmış. Kasa hareketlerini kontrol edin; işlem yoksa yeniden girin.': 'This request ID has already been used. Check the till movements; if the entry is not there, enter it again.',
 };
 
 export default sozluk;

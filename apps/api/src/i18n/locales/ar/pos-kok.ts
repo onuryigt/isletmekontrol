@@ -942,6 +942,7 @@ const sozluk: Record<string, string> = {
   "Şubelerin personel puanı belirlemesi işletme ayarında kapalı.": "تحديد الفروع لنقاط الموظفين مغلق في إعدادات المنشأة.",
   "Şubesi olmayan kanal fiyatı kalemi var; bu kalemleri silip yeniden deneyin.": "توجد بنود سعر قناة بلا فرع؛ احذفوا هذه البنود وحاولوا مرة أخرى.",
   'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.': 'أُغلق الصندوق وأُعيد فتحه في هذه الأثناء. أعد عدّ النقود.',
+  'Bu istek kimliği daha önce kullanılmış. Kasa hareketlerini kontrol edin; işlem yoksa yeniden girin.': 'سبق استخدام معرّف الطلب هذا. تحقّق من حركات الصندوق، وإن لم تجد العملية فأدخلها من جديد.',
 };
 
 export default sozluk;
