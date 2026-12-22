@@ -132,3 +132,37 @@ describe('Ödeme komutu gönderilmeden önce', () => {
     expect(command).not.toHaveBeenCalled();
   });
 });
+
+describe('Kesintide cihazdan çekilmiş kart', () => {
+  const saved = { ...pay, paymentMethodId: 'card', matchLater: true, expectedRemaining: 4500 };
+  it('bağlantı dönünce ikinci çekim yapmadan çevrimdışı kaydı eşlemeye gönderir', async () => {
+    const { rt, result, command } = setup();
+    rt.policy = { ...rt.policy, cardLater: true };
+    vi.spyOn(rt, 'offline', 'get').mockReturnValue(false);
+    const submit = vi.spyOn(rt, 'submit').mockImplementation(async entry => ({
+      stored: { ...entry, seq: 1, state: 'queued', attempts: 0 },
+      outcome: Promise.resolve({ status: 'queued', entry: undefined }),
+    }));
+    await act(async () => { await result.current.runPay(saved, { queue: true }); });
+    expect(submit).toHaveBeenCalledOnce();
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ offline: true, ticketId: ticket.id, cmd: expect.objectContaining(saved) }));
+    expect(command).not.toHaveBeenCalled();
+  });
+  it.each(['izin', 'bakiye'])('son kontrolde %s değişirse kaydetmez', async kind => {
+    const { rt, result, command } = setup();
+    rt.policy = { ...rt.policy, cardLater: true };
+    const submit = vi.spyOn(rt, 'submit');
+    let finish!: () => void;
+    vi.spyOn(rt, 'verifyBeforePayment').mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    let pending!: ReturnType<typeof result.current.runPay>;
+    await act(async () => { pending = result.current.runPay(saved, { queue: true }); });
+    if (kind === 'izin') rt.policy = { ...rt.policy, cardLater: false };
+    else act(() => result.current.adopt({ ...ticket, version: 2, remaining: 100 }));
+    await act(async () => {
+      finish();
+      await expect(pending).rejects.toMatchObject({ code: 'POS_PAY_CHANGED' });
+    });
+    expect(submit).not.toHaveBeenCalled();
+    expect(command).not.toHaveBeenCalled();
+  });
+});

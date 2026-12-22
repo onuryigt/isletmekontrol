@@ -55,6 +55,7 @@ export function StaffPurchase({
   ticket,
   staff,
   onPayPin,
+  onPending,
   onTicket,
   onClose,
 }: {
@@ -63,6 +64,7 @@ export function StaffPurchase({
   staff: TerminalHome['staff'];
   onPayPin(v: { staffMembershipId: string; staffPin: string; lines: { lineId: string; quantity: number }[] }): Promise<void>;
   /** QR yolu tamamlandı: güncel adisyon. */
+  onPending?(value: boolean): void;
   onTicket(t: Ticket): void;
   onClose(): void;
 }) {
@@ -78,6 +80,7 @@ export function StaffPurchase({
   const [error, setError] = useState<string | null>(null);
   const [purchase, setPurchase] = useState<Purchase | null>(null);
   const onTicketRef = useRef(onTicket);
+  useEffect(() => () => onPending?.(false), [onPending]);
   onTicketRef.current = onTicket;
 
   useEffect(() => {
@@ -102,6 +105,7 @@ export function StaffPurchase({
     if (!purchase) return;
     let live = true;
     let checking = false;
+    let mounted = true;
     const t = setInterval(async () => {
       if (!live || checking) return;
       checking = true;
@@ -122,6 +126,8 @@ export function StaffPurchase({
           return;
         }
         if (!['APPROVED', 'CONFIRMED', 'COMPLETED', 'PAID'].includes(st)) return;
+        onPending?.(true);
+        setBusy(true);
         let done = ticketOf(r);
         if (!done && (st === 'APPROVED' || st === 'CONFIRMED')) {
           done = ticketOf(await api.completeStaffPurchase(purchase.id));
@@ -140,13 +146,18 @@ export function StaffPurchase({
         if (live) setError(payErrorText(err));
       } finally {
         checking = false;
+        if (mounted) {
+          setBusy(false);
+          onPending?.(false);
+        }
       }
     }, POLL_MS);
     return () => {
+      mounted = false;
       live = false;
       clearInterval(t);
     };
-  }, [api, purchase, ticket.id]);
+  }, [api, purchase, ticket.id, onPending]);
 
   const payPin = async () => {
     if (!who || pin.length < 4 || !lines.length) return;

@@ -64,3 +64,59 @@ describe.each([cash, card])('$name onayı', method => {
     expect(screen.getByRole('button', { name: /Cihazda onaylandı|Ödemeyi al/ })).toBeEnabled();
   });
 });
+
+async function reconnect(method: Method, patch: Partial<Ticket> = {}, flags: Partial<PaymentDeps> = {}) {
+  const run = vi.fn();
+  const runPay = vi.fn().mockResolvedValue({ ticket: { ...initial, ...patch, status: 'PAID' }, queued: true });
+  const ticket = { ...initial, payingAt: 'now' };
+  const queue = { active: true, allowCash: true, cardLater: true };
+  const deps = {
+    api: {}, methods: [method], ops: null, staff: [], server: ticket, view: ticket, queue, settings: {},
+    online: false, busy: false, readOnly: false, payAllowed: true, isDraft: () => false,
+    runPay, run, adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
+  } as unknown as PaymentDeps;
+  const { rerender } = render(<Pos deps={deps} method={method} />);
+  await act(async () => { fireEvent.click(screen.getByText('Öde')); });
+  rerender(<Pos method={method} deps={{ ...deps, server: { ...ticket, version: 9, ...patch }, view: null,
+    online: true, queue: { ...queue, active: false }, ...flags }} />);
+  return { run, runPay };
+}
+
+describe('Kuyruk boşalınca ödeme onayı', () => {
+  it('kesintide çekilmiş kartı otomatik çekmeden yalnız açık onayla eşleme kuyruğuna yazar', async () => {
+    const { runPay, run } = await reconnect(card);
+    expect(screen.getByText(/Kartı yeniden çekmeyin/)).toBeVisible();
+    expect(runPay).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Cihaz kaydını doğruladım/ })); });
+    expect(run).not.toHaveBeenCalled();
+    expect(runPay).toHaveBeenCalledOnce();
+    expect(runPay).toHaveBeenCalledWith(expect.objectContaining({ matchLater: true, amount: 5000, expectedRemaining: 5000 }),
+      expect.objectContaining({ queue: true }));
+  });
+
+  it.each(['first', 'real'])('güvenilir kimlik ve aynı bakiye ile nakit açık kalır (%s)', async id => {
+    const { runPay } = await reconnect(cash, { id }, { resolveTicket: key => key === 'first' ? id : key });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Ödemeyi al/ })); });
+    expect(runPay).toHaveBeenCalledWith(expect.objectContaining({ amount: 5000 }), expect.objectContaining({ queue: false }));
+  });
+
+  it('kalan değiştiğinde eski tutarı almaz, güncel tutarı ayrıca onaylatır', async () => {
+    const { runPay } = await reconnect(cash, { paidTotal: 2000 });
+    fireEvent.click(screen.getByRole('button', { name: 'Güncel tutarla devam et' }));
+    expect(runPay).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Ödemeyi al/ })); });
+    expect(runPay).toHaveBeenCalledWith(expect.objectContaining({ amount: 3000 }), expect.objectContaining({ queue: false }));
+  });
+
+  it.each([
+    ['başka adisyon', { id: 'other' }, {}],
+    ['başka masa', { tableId: 'other' }, {}],
+    ['müşteri', { customerLabel: 'Farklı' }, {}],
+    ['yöntem', {}, { methods: [{ ...cash, terminalType: 'CARD' }] }],
+    ['yetki', {}, { payAllowed: false }],
+  ] as [string, Partial<Ticket>, Partial<PaymentDeps>][])('%s değişince yeni onay sunulmaz', async (_, patch, flags) => {
+    const { runPay } = await reconnect(cash, patch, flags);
+    expect(screen.queryByRole('button', { name: /Ödemeyi al|Güncel tutarla/ })).toBeNull();
+    expect(runPay).not.toHaveBeenCalled();
+  });
+});

@@ -286,7 +286,8 @@ export function useTicket(
       const closes = (cmd.amount ?? 0) >= left && rt.autoCloseOnPaid;
       const draft: NewOutboxEntry = {
         opId, terminalId: rt.terminalId, ticketId: tid, kind: 'COMMAND', cmd, membershipId: staff.membershipId, staffName: staff.name,
-        createdAt: new Date().toISOString(), offline: rt.offline, closes,
+        // Harici cihazdan kesintide çekilen kart, bağlantı dönse de eşleme kuyruğuna aittir.
+        createdAt: new Date().toISOString(), offline: rt.offline || !!cmd.matchLater, closes,
       };
       // §24: ikinci kasa ana kasa yolundaysa nakit, parayı almadan (fiş, çekmece) ÖNCE ana kasadan
       // kısa süreli ayırma istenir (ödeme oluşmaz). Para alınınca kesin kayıt fiş işaretiyle gider.
@@ -390,7 +391,9 @@ export function useTicket(
       };
       const verify = (current: Ticket | null) => {
         if (ticketId !== idRef.current || rt.staff?.membershipId !== staff.membershipId ||
-            rt.terminalId !== terminalId || (!o.queue && (!unchanged(current) || !unchanged(serverRef.current)))) {
+            rt.terminalId !== terminalId ||
+            (cmd.matchLater && (!o.queue || !rt.policy.cardLater)) ||
+            ((!o.queue || cmd.matchLater) && (!unchanged(current) || !unchanged(serverRef.current)))) {
           throw new ApiError(409, 'Adisyon veya kasiyer değişti. Ödeme gönderilmedi.', 'POS_PAY_CHANGED');
         }
       };

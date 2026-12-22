@@ -33,7 +33,7 @@ async function open(selected: Method = method, api = {}) {
   expect(screen.getByRole('dialog')).toBeVisible();
   if (selected === method) expect(screen.getByRole('button', { name: /puanla öde$/ })).toBeEnabled();
   expect(run).toHaveBeenCalledWith({ type: 'SET_STAGE', stage: 'PAYING' });
-  return { run, loyaltyQuote, update: (patch: Partial<Ticket>, flags: Partial<PaymentDeps> = {}) =>
+  return { run, loyaltyQuote, notify: deps.notify, adopt: deps.adopt, update: (patch: Partial<Ticket>, flags: Partial<PaymentDeps> = {}) =>
     rerender(<Pos deps={{ ...deps, ...flags, server: { ...initial, ...patch } }} />) };
 }
 
@@ -114,4 +114,32 @@ it.each(['masa değişti', 'farklı adisyon', 'farklı istek', 'geçerli'] as co
   } finally {
     vi.useRealTimers();
   }
+});
+
+it.each(['geç onay', 'yanlış yanıt', 'başka masa'])('puan tamamlama beklerken %s', async scenario => {
+  vi.useFakeTimers();
+  try {
+    let finish!: (r: unknown) => void;
+    const complete = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+    const { update, notify, adopt } = await open({ id: 'staff', name: 'Personel puanı', kind: 'STAFF_POINTS' }, {
+      staffEligible: async () => [{ lineId: 'l', unpaidQuantity: 1, points: 10, eligible: true }],
+      staffPurchase: async () => ({ id: 'qr' }),
+      staffPurchaseStatus: async () => ({ id: 'qr', status: 'CONFIRMED', ticketId: initial.id }),
+      completeStaffPurchase: complete,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'QR ile' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'QR oluştur' })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+    expect(complete).toHaveBeenCalledOnce();
+    update({ version: 7, id: scenario === 'başka masa' ? 'other' : initial.id });
+    expect(screen.getByRole('dialog')).toBeVisible();
+    await act(async () => { finish({ ticket: { ...initial, id: scenario === 'yanlış yanıt' ? 'wrong' : initial.id, version: 8 } }); });
+    if (scenario === 'geç onay') {
+      expect(adopt).toHaveBeenCalledOnce();
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
+    } else {
+      expect(adopt).not.toHaveBeenCalled();
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning' }));
+    }
+  } finally { vi.useRealTimers(); }
 });
