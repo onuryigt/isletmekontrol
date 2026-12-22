@@ -238,7 +238,12 @@ const and = (parts: Sql[]) => (parts.length ? Prisma.join(parts, ' AND ') : sql`
 export interface ExportScope {
   branchIds: string[];
   permission: string | null;
+  /** Dosyada reçete maliyeti var mı: indirirken maliyeti görme yetkisi de yeniden aranır. */
+  cost: boolean;
 }
+
+/** Bu süzgeçle hazırlanan rapor reçete maliyeti gösterebilir mi. */
+export const costReport = (slug: string, cost: unknown): boolean => slug === 'treats' || (slug === 'sell-counts' && cost === 'yes');
 
 interface Ctx {
   slug?: DepthReport;
@@ -251,6 +256,8 @@ interface Ctx {
   offset: number;
   /** Raporun para birimi; denetim (`check`) yapılana kadar ve para toplamayan raporda boş. */
   money: CurrencyInfo;
+  /** Rapora reçete maliyeti yazıldı (bkz. `costState`). */
+  costShown?: boolean;
 }
 
 // Kendi para birimini saklamayan tutarlar, işletme ayarı satışların biriminden farklıysa boş bırakılır.
@@ -550,7 +557,7 @@ export class SalesDepthService {
   }
 
   private txOptions(slug: string, q: DepthQueryDto) {
-    return slug === 'treats' || (slug === 'sell-counts' && q.cost === 'yes') ? { ...SNAPSHOT, timeoutMs: COST_TIMEOUT_MS } : SNAPSHOT;
+    return costReport(slug, q.cost) ? { ...SNAPSHOT, timeoutMs: COST_TIMEOUT_MS } : SNAPSHOT;
   }
 
   /**
@@ -565,7 +572,7 @@ export class SalesDepthService {
       if (opts.timeoutMs) await tx.$executeRaw`SELECT set_config('statement_timeout', ${String(opts.timeoutMs)}, true)`;
       const ctx = await this.ctx(tx, access, q, true);
       const res = await this.build(entry.slug, ctx);
-      const scope: ExportScope = { branchIds: reportBranches(entry.slug, access, ctx.scope).map((b) => b.id), permission: EXTRA_PERMISSION[entry.slug] ?? null };
+      const scope: ExportScope = { branchIds: reportBranches(entry.slug, access, ctx.scope).map((b) => b.id), permission: EXTRA_PERMISSION[entry.slug] ?? null, cost: !!ctx.costShown };
       const cell = (col: Col, row: Row): string | number | null => {
         const v = row[col.key];
         if (v === null || v === undefined) return null;
@@ -2311,7 +2318,9 @@ export class SalesDepthService {
     if (!(await isModuleEnabled(ctx.tx, 'STOCK')) || branches.some((b) => ctx.access.moduleBlockedAt('STOCK', b.id))) return 'STOCK_OFF';
     if (!seesCost(ctx.access, branches)) return 'NO_PERMISSION';
     // Kayıtlı satışların birimi baştan denetlenir (409); burada satışı olmayan karışık kapsam kalır.
-    return ctx.money.currency === null && branches.length ? 'MIXED_CURRENCY' : 'OK';
+    if (ctx.money.currency === null && branches.length) return 'MIXED_CURRENCY';
+    ctx.costShown = true;
+    return 'OK';
   }
 
   /** Raporun satış kalemleri, satış günündeki birim maliyetleriyle (bkz. product-cost-data.ts). */

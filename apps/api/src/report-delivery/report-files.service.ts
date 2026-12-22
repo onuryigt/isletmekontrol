@@ -11,7 +11,7 @@
  * veritabanı bağlantısı tutar. Sonucu yalnız durumu değiştiren deneme yazar:
  * kayıt, içerik ve isteyen kişiye giden bildirim aynı işlemdedir, bu yüzden
  * dosya başına tek bildirim oluşur. İndirirken kişinin dosyadaki bütün
- * şubelere hâlâ erişip erişmediği yeniden denetlenir.
+ * şubelere (maliyet yazıyorsa maliyete de) hâlâ erişip erişmediği yeniden denetlenir.
  */
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, type ReportFile } from '@prisma/client';
@@ -27,7 +27,8 @@ import { tmsg } from '../i18n/msg';
 import { NotificationsService } from '../notifications/notifications.service';
 import { DepthQueryDto } from '../sales/dto';
 import { EXTRA_PERMISSION } from '../sales/network-reports';
-import { SalesDepthService, type ExportScope } from '../sales/sales-depth.service';
+import { costReport, SalesDepthService, type ExportScope } from '../sales/sales-depth.service';
+import { COST_READERS, seesCost } from '../stock/cost-access';
 import { CreateReportFileDto, ReportFileListQueryDto } from './report-delivery.dto';
 import { ReportFileStorage } from './report-file-storage';
 
@@ -73,10 +74,11 @@ type Outcome = { fileName: string; mime: string; body: Buffer; rowCount: number 
 /** Kayıtlı kapsam; eski ya da okunamayan kayıtta null (kapsam bilinmiyor). */
 function storedScope(raw: Prisma.JsonValue | null): ExportScope | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const { branchIds, permission } = raw;
+  const { branchIds, permission, cost } = raw;
   if (!Array.isArray(branchIds) || !branchIds.every((x): x is string => typeof x === 'string')) return null;
   if (permission !== null && typeof permission !== 'string') return null;
-  return { branchIds, permission };
+  if (typeof cost !== 'boolean') return null;
+  return { branchIds, permission, cost };
 }
 
 @Injectable()
@@ -201,16 +203,21 @@ export class ReportFilesService {
     return { fileName: row.fileName!, mime: row.mime ?? 'application/octet-stream', body };
   }
 
-  /** Dosyadaki her şubeye (ve raporun ek iznine) bugün de erişiyor mu? Hesap sahibi her zaman erişir. */
+  /** Dosyadaki her şubeye (raporun ek iznine, maliyet yazıyorsa maliyete) bugün de erişiyor mu? Hesap sahibi her zaman erişir. */
   private async stillAllowed(tx: Tx, access: Access, file: ReportFile): Promise<boolean> {
     if (access.isOwner) return true;
     const scope = storedScope(file.accessScope);
     // Dosya hazırlandıktan sonra rapora ek izin konmuş olabilir: bugünün izni de aranır.
     const extras = [...new Set([scope?.permission, EXTRA_PERMISSION[file.reportSlug]].filter((p) => p !== null && p !== undefined))];
     // Kapsamı bilinmeyen eski dosya yalnız satışı ve raporun ek iznini bütün hesapta görene açılır.
-    if (!scope) return ['SALES_VIEW', ...extras].every((p) => access.scopeOf(p) === 'ACCOUNT');
+    if (!scope) {
+      const everywhere = (p: string) => access.scopeOf(p) === 'ACCOUNT';
+      const cost = costReport(file.reportSlug, (file.params as Record<string, unknown> | null)?.cost);
+      return ['SALES_VIEW', ...extras].every(everywhere) && (!cost || COST_READERS.some(everywhere));
+    }
     const branches = await tx.branch.findMany({ where: { id: { in: scope.branchIds } }, select: { id: true, businessId: true } });
     const byId = new Map(branches.map((b) => [b.id, b]));
+    if (scope.cost && !seesCost(access, branches)) return false;
     return scope.branchIds.every((id) => {
       const branch = byId.get(id);
       return !!branch && access.coversBranch('SALES_VIEW', branch) && extras.every((p) => access.coversBranch(p, branch));

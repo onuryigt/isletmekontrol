@@ -270,7 +270,7 @@ describe('rapor dosyası: beş rapor, bildirim ve indirirken erişim', () => {
         const body = await text(f.id, kad);
         expect(body).toContain('Kadıköy');
         expect(body).not.toContain('Merkez');
-        expect((await row(f.id)).access_scope).toEqual({ branchIds: [kadikoyId], permission: slug === 'staff-hours' ? 'REPORT_VIEW' : null });
+        expect((await row(f.id)).access_scope).toEqual({ branchIds: [kadikoyId], permission: slug === 'staff-hours' ? 'REPORT_VIEW' : null, cost: false });
       }
     });
   });
@@ -375,6 +375,26 @@ describe('rapor dosyası: beş rapor, bildirim ve indirirken erişim', () => {
     });
   });
 
+  it('para birimi kuralı ekrandakiyle aynıdır: karışık dönem nedeniyle birlikte başarısız olur, adet raporu hazırlanır, tek birim başlığa yazılır', async () => {
+    const C = await signup(app, 'Birim Kafe');
+    await setBusinessModel(C.accountId, 'MULTI_BRANCH');
+    const sale = (id: string, day: string) => ({ externalId: id, receiptNo: id, soldAt: ist(day, '12:00'), total: 100, staff: { id: 'G1', name: 'Ali' }, items: [{ name: 'Latte', quantity: 1, unitPrice: 100, category: 'Kahve' }], payments: [{ method: 'Nakit', amount: 100 }] });
+    await push(await keyFor(C, C.branchId), [sale('E1', D), sale('E2', D1)]);
+    await db.query(`UPDATE sales SET currency = 'EUR' WHERE account_id = $1 AND external_id = 'E2'`, [C.accountId]);
+    for (const slug of ['unusual-treats', 'royalty', 'staff-hours']) {
+      const seen = await api(C, C).get(`/sales-reports/${slug}`).query(range).expect(409);
+      const f = await make(C, slug, range, 'csv', C);
+      expect(f).toMatchObject({ status: 'FAILED', error: seen.body.message });
+      expect(await notes(f.id)).toMatchObject([{ kind: 'REPORT_FILE_FAILED', body: seen.body.message }]);
+    }
+    expect((await make(C, 'branch-sell-counts', range, 'csv', C)).status).toBe('READY');
+    const euro = { from: D1, to: D1 };
+    const f = await make(C, 'royalty', euro, 'csv', C);
+    const file = await text(f.id, C, C);
+    expect(file).toContain('(EUR)');
+    expect(file).toBe((await api(C, C).get('/sales-reports/royalty/export').query({ ...euro, format: 'csv' }).expect(200)).text);
+  });
+
   describe('indirirken erişim', () => {
     const denied = async (id: string, who: Person = both) => expect((await api(who).get(`/report-files/${id}/download`).expect(403)).body).toEqual(CHANGED);
 
@@ -418,17 +438,53 @@ describe('rapor dosyası: beş rapor, bildirim ve indirirken erişim', () => {
       await db.query(`INSERT INTO member_permission_overrides (id, account_id, membership_id, permission, effect, scope, updated_at) VALUES ($1, $2, $3, 'SALES_VIEW', 'GRANT', 'ACCOUNT', now())`, [randomUUID(), A.accountId, kad.membershipId]);
       const hours = await make(kad, 'staff-hours', { ...range, groupBy: 'branch' });
       expect(hours.status).toBe('READY');
-      expect((await row(hours.id)).access_scope).toEqual({ branchIds: [kadikoyId], permission: 'REPORT_VIEW' });
+      expect((await row(hours.id)).access_scope).toEqual({ branchIds: [kadikoyId], permission: 'REPORT_VIEW', cost: false });
       const body = await text(hours.id, kad);
       expect(body).toContain('Kadıköy');
       expect(body).not.toContain('Merkez');
       // Ek izin istemeyen raporun dosyası satış yetkisinin bütün şubelerini kapsar.
       const plain = await make(kad, 'ledger');
-      expect((await row(plain.id)).access_scope).toEqual({ branchIds: expect.arrayContaining([A.branchId, kadikoyId]), permission: null });
+      expect((await row(plain.id)).access_scope).toEqual({ branchIds: expect.arrayContaining([A.branchId, kadikoyId]), permission: null, cost: false });
       // Satış yetkisi yeniden tek şubeye inince yalnız o şubeyi kapsayan dosya iner.
       await restore(kad);
       expect(await text(hours.id, kad)).toBe(body);
       await denied(plain.id, kad);
+    });
+
+    it.each([['treats', range], ['sell-counts', { ...range, cost: 'yes' }]] as const)('maliyet sütunu taşıyan %s dosyası, maliyeti görme yetkisi kalkınca inmez; maliyetsiz hazırlanan iner', async (slug, params) => {
+      const noCost = async () => {
+        await revoke(both, 'STOCK_VIEW');
+        await revoke(both, 'STOCK_MANAGE');
+      };
+      await api(A).put('/modules/STOCK').send({ enabled: true }).expect(200);
+      const withCost = await make(both, slug, params);
+      expect((await row(withCost.id)).access_scope.cost).toBe(true);
+      expect(await text(withCost.id, both)).toMatch(/maliyet/i);
+      await noCost();
+      await denied(withCost.id);
+      await text(withCost.id, A);
+      // Yetkisizken hazırlanan dosyada maliyet sütunu yoktur; kişi onu indirir.
+      const without = await make(both, slug, params);
+      expect((await row(without.id)).access_scope.cost).toBe(false);
+      expect(await text(without.id, both)).not.toMatch(/Reçete maliyeti \(|Toplam maliyet/);
+      // Kapsamı bilinmeyen eski dosyanın maliyet taşıyabileceği varsayılır.
+      await db.query('UPDATE report_files SET access_scope = NULL WHERE id = $1', [withCost.id]);
+      await db.query(`INSERT INTO member_permission_overrides (id, account_id, membership_id, permission, effect, scope, updated_at) VALUES ($1, $2, $3, 'SALES_VIEW', 'GRANT', 'ACCOUNT', now())`, [randomUUID(), A.accountId, both.membershipId]);
+      await denied(withCost.id);
+      // Yetki geri gelince yeni dosya iner.
+      await restore(both);
+      const again = await make(both, slug, params);
+      await text(again.id, both);
+    });
+
+    it('maliyet yetkisi maliyet taşımayan raporların dosyasını etkilemez', async () => {
+      await api(A).put('/modules/STOCK').send({ enabled: true }).expect(200);
+      const plain = await make(both, 'ledger');
+      const counts = await make(both, 'sell-counts');
+      await revoke(both, 'STOCK_VIEW');
+      await revoke(both, 'STOCK_MANAGE');
+      await text(plain.id, both);
+      await text(counts.id, both);
     });
 
     it('kapsamı bilinmeyen eski dosya: şube müdürüne kapalı, sahibe ve hesap genelinde satış görene açık', async () => {
@@ -473,7 +529,7 @@ describe('rapor dosyası: beş rapor, bildirim ve indirirken erişim', () => {
 
     it('kayıtlı şube silinmişse dosya sahibi dışında kimseye açılmaz', async () => {
       const f = await make(both, 'ledger');
-      await db.query('UPDATE report_files SET access_scope = $2 WHERE id = $1', [f.id, JSON.stringify({ branchIds: [A.branchId, randomUUID()], permission: null })]);
+      await db.query('UPDATE report_files SET access_scope = $2 WHERE id = $1', [f.id, JSON.stringify({ branchIds: [A.branchId, randomUUID()], permission: null, cost: false })]);
       await denied(f.id);
       await text(f.id, A);
     });
