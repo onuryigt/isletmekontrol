@@ -1,3 +1,4 @@
+import { evaluateAutomatic, type PriceRules } from '../../automaticPricing';
 /**
  * Yerel merkez: `HubTicket` ↔ ekran adisyonu dönüşümünün TEK yeri.
  *
@@ -7,12 +8,14 @@
  *   İstemcinin kendi bekleyen işlemleri yayının ÜZERİNE uygulanır; yayında
  *   istemcinin kendi kuyruğundan gelen geçici kalemler atlanır (iki kez görünmesin).
  */
-import { lineTotal, type SaleItem, type SaleOptionGroup, type Ticket, type TicketCommand, type TicketLine } from '../../../../lib/pos';
+import { lineTotal, type LineDiscount, type SaleItem, type SaleOptionGroup, type Ticket, type TicketCommand, type TicketLine } from '../../../../lib/pos';
 import type { FloorTicket, FloorView } from '../../../../lib/posFloor';
+import { kitchenSend, markKitchenLines } from '../kitchenGuard';
 import { mergeUnits } from '../../../../lib/posOptions';
-import { applyOptimistic, vatOf } from '../../ticketModel';
-import { isTmpLine, type OutboxEntry, tmpOwner } from '../outbox';
-import type { HubLine, HubTicket } from './protocol';
+import { applyOptimistic, pricingUnit, type ViewLine } from '../../ticketModel';
+import { isTmpLine, type OutboxEntry, ticketCommand, tmpOwner } from '../outbox';
+import { changesPrice, missingRules, priceRows, rowNet, ticketPromo } from '../../ticketPricing';
+import type { HubDiscount, HubLine, HubTicket } from './protocol';
 import type { HubTicketView } from './server';
 
 // ------------------------------------------------------------ ana kasa → yayın
@@ -28,6 +31,7 @@ export const pendingLineId = (opId: string) => `tmp-${opId}`;
  */
 /** Ana kasanın kendi menü paketi (başka cihazın eklediği kalemi tamamlamak için). */
 export interface HubMenu {
+  pricing?: PriceRules | null;
   items: ReadonlyMap<string, SaleItem>;
   groups: ReadonlyMap<string, SaleOptionGroup>;
 }
@@ -59,7 +63,7 @@ function addedLines(e: OutboxEntry, a: AddItem, itemName: (id: string) => string
     if (v?.lines.length) {
       return v.lines.map((l) => ({
         id: l.id, name: l.name, quantity: l.quantity, note: l.note, total: l.displayTotal ?? l.total,
-        menuItemId: l.menuItemId, unitPrice: l.displayUnitPrice ?? l.unitPrice, taxRateBp: l.taxRateBp,
+        menuItemId: l.menuItemId, unitPrice: pricingUnit(l), taxRateBp: l.taxRateBp,
         ...(l.children?.length ? { options: l.children.map((c) => c.name) } : {}),
       }));
     }
@@ -70,21 +74,94 @@ function addedLines(e: OutboxEntry, a: AddItem, itemName: (id: string) => string
   return [{ ...base, id: pendingLineId(e.opId), quantity: a.quantity ?? 1 }];
 }
 
+// Personel adı, indirim ve ikram gerekçeleri yayınlanmaz.
+function shareDiscount(d: LineDiscount | null | undefined, amount?: number): HubDiscount | null {
+  if (!d) return null;
+  return { type: d.type, value: d.value, maxAmount: d.maxAmount, amount: amount ?? d.amount, name: d.name };
+}
+
+function readDiscount(d: HubDiscount | null | undefined): LineDiscount | null {
+  return d ? { ...d, reason: null, byName: null } : null;
+}
+
+function rowTerms(l: HubLine) {
+  return {
+    discount: readDiscount(l.discount),
+    treat: l.treat ? { reason: null, note: null, byName: null } : null,
+    promo: l.promo ? { name: '', amount: l.promo } : null,
+  };
+}
+
+function shareTaxParts(line: TicketLine) {
+  const parts = [{ unit: line.unitPrice, rate: line.taxRateBp }];
+  function collect(rows: TicketLine['children']) {
+    for (const c of rows) {
+      if (c.total && c.taxRateBp == null) return false;
+      parts.push({ unit: c.unitPrice * c.unitQuantity, rate: c.taxRateBp ?? line.taxRateBp });
+      if (!collect(c.children ?? [])) return false;
+    }
+    return true;
+  }
+  return collect(line.children) ? parts : undefined;
+}
+
 export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxEntry[], itemName: (id: string) => string | undefined, menu?: HubMenu): HubTicketView {
-  let lines: HubLine[] = base.lines.map((l) => ({
-    id: l.id, name: l.name, quantity: l.quantity, note: l.note, ...(l.sent ? { sent: true } : {}), total: l.displayTotal ?? l.total,
-    menuItemId: l.menuItemId, unitPrice: l.displayUnitPrice ?? l.unitPrice, taxRateBp: l.taxRateBp,
+  // Ürünler biliniyorsa aynı komutları ekrandaki sırayla, aynı hesapta işle.
+  // Menüde bulunmayan eklemeler aşağıda eksik kalem olarak bildirilir.
+  const canProject = menu && entries.every(({ cmd }) => {
+    if (cmd?.type === 'ADD_ITEM') return !!cmd.menuItemId && menu.items.has(cmd.menuItemId);
+    if (cmd?.type === 'UPDATE_LINE' && (cmd.options || cmd.components)) {
+      const item = base.lines.find(l => l.id === cmd.lineId)?.menuItemId;
+      return !!item && menu.items.has(item);
+    }
+    return true;
+  });
+  const projected = canProject && entries.length ? applyOptimistic(base, entries.flatMap(e => {
+    const cmd = ticketCommand(e);
+    return cmd ? [{ cmd, opId: e.opId, createdAt: e.createdAt, queued: true, outbox: true, closes: !!e.closes }] : [];
+  }), menu.items, menu.groups, menu.pricing) : null;
+  if (projected) base = projected;
+  const edits = projected ? [] : entries;
+  const addedAt = new Map(base.lines.map(l => [l.id, l.createdAt]));
+  let lines: HubLine[] = base.lines.map((l: ViewLine) => ({
+    ...(l.mergedAdds?.length ? { mergedAdds: l.mergedAdds } : {}),
+    ...(l.children?.length ? { taxParts: shareTaxParts(l) } : {}),
+    ...(l.discount ? { discount: shareDiscount(l.discount) } : {}),
+    ...(l.treat ? { treat: true as const } : {}),
+    ...(l.promo ? { promo: l.promo.amount } : {}),
+    id: l.id, name: l.name, quantity: l.quantity, note: l.note, ...(l.sent !== undefined ? { sent: l.sent } : {}), total: l.displayTotal ?? l.total,
+    menuItemId: l.menuItemId, unitPrice: pricingUnit(l), taxRateBp: l.taxRateBp,
     ...(l.children?.length ? { options: l.children.map((c) => c.name) } : {}),
   }));
   let open = base.status === 'OPEN';
   // §24: ödenen = sunucuda ödenen + bekleyen + kuyruktaki nakit ödemeler.
-  let paid = (base.paidTotal ?? 0) + (base.pendingTotal ?? 0);
+  const confirmed = base.paidTotal ?? 0;
+  let paid = confirmed + (base.pendingTotal ?? 0);
+  if (base.remaining != null && Number.isSafeInteger(base.remaining) && base.remaining >= 0 && base.remaining <= base.total) {
+    paid = Math.max(paid, base.total - base.remaining);
+  }
+  // Bundan sonraki eklemeler yerel kuyruk ödemeleri. Bekleyen kartı fişte ödenmiş sayma.
+  const paidConfirmed = !base.localReceiptDeferred && paid === confirmed && !base.pendingTotal;
   const paidOps: Record<string, number> = {};
-  for (const e of entries) {
+  if (projected) {
+    for (const e of entries) {
+      if (e.cmd?.type !== 'PAY') continue;
+      const cmd = ticketCommand(e);
+      paidOps[e.opId] = cmd?.type === 'PAY' ? cmd.amount ?? 0 : 0;
+    }
+    if (entries.some(e => e.cmd?.type === 'PAY' && e.closes)) open = false;
+  }
+  for (const e of edits) {
     const c = e.cmd;
     if (!c) continue;
-    if (c.type === 'ADD_ITEM') {
-      lines = [...lines, ...addedLines(e, c as AddItem, itemName, menu)];
+    if (c.type === 'SET_INFO' && c.guestCount !== undefined) {
+      base = { ...base, guestCount: c.guestCount as number | null };
+    } else if (c.type === 'SET_CUSTOMER') {
+      base = { ...base, customerLabel: c.customer?.trim() || null };
+    } else if (c.type === 'ADD_ITEM') {
+      const added = addedLines(e, c as AddItem, itemName, menu);
+      for (const l of added) addedAt.set(l.id, e.createdAt);
+      lines = [...lines, ...added];
     } else if (c.type === 'SET_QUANTITY' && 'lineId' in c) {
       lines = c.quantity <= 0 ? lines.filter((l) => l.id !== c.lineId) : lines.map((l) => (l.id === c.lineId ? scaled(l, c.quantity) : l));
     } else if (c.type === 'UPDATE_LINE' && 'lineId' in c) {
@@ -98,18 +175,46 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
       lines = lines.filter((l) => l.id !== c.lineId);
     } else if (c.type === 'SET_NOTE' && 'lineId' in c) {
       lines = lines.map((l) => (l.id === c.lineId ? { ...l, note: c.note?.trim() || null } : l));
-    } else if (c.type === 'SEND') {
-      const only = c.lineIds?.length ? new Set(c.lineIds) : null;
-      lines = lines.map((l) => (!only || only.has(l.id) ? { ...l, sent: true } : l));
-    } else if (c.type === 'PAY') {
-      const amount = typeof c.amount === 'number' ? c.amount : 0;
+    }
+    if (kitchenSend(c)) lines = markKitchenLines(lines, c);
+    if (c.type === 'PAY') {
+      const amount = typeof c.amount === 'number' ? Math.max(0, c.amount - (e.hubExcess ?? 0)) : 0;
       paid += amount;
       paidOps[e.opId] = amount;
       if (e.closes) open = false;
     }
   }
+  const changed = edits.some(e => e.cmd && changesPrice(e.cmd));
+  const priced = lines.every(l => !l.incomplete && l.total != null);
+  const auto = changed && menu ? evaluateAutomatic(base,
+    lines.map(l => ({ ...l, createdAt: addedAt.get(l.id) })), menu.items, menu.pricing) : null;
+  const result = auto?.result;
+  if (result) for (const l of lines) l.promo = result.lines.get(l.id)?.amount;
+  const p = priceRows(lines.map(l => ({
+    id: l.id, quantity: l.quantity, total: l.total ?? 0, taxRateBp: l.taxRateBp ?? 0, ...rowTerms(l),
+  })), base, result?.ticket.amount ?? ticketPromo(base));
+  const requiresRules = !!(base.discount || base.discountTotal || base.treatTotal || base.serviceCharge
+    || base.serviceChargeTotal || base.promoTotal || base.selectedPromotionIds?.length
+    || base.lines.some(l => l.treat || l.discount || l.promo || l.netTotal != null && l.netTotal !== (l.displayTotal ?? l.total)));
+  const unverified = !!base.localPriceIssue || (changed && (auto?.valid === false || missingRules(base, !!result))) ||
+    p.guestCountMissing || (!priced && (requiresRules || !!menu?.pricing?.autoPromotions?.items.length));
+  // Ödeme ve not, son doğrulanmış adisyon tutarını değiştirmez.
+  const total = !changed && Number.isSafeInteger(base.total) ? base.total : p.total;
+  const taxTotal = !changed && Number.isSafeInteger(base.taxTotal) ? base.taxTotal : p.taxTotal;
+  const original = new Map(base.lines.map(l => [l.id, l]));
+  for (const l of lines) {
+    if (l.incomplete) continue;
+    const result = p.tops.get(l.id)!;
+    l.net = (!changed ? original.get(l.id)?.netTotal : undefined) ?? rowNet(p, l.id, l.promo);
+    if (l.discount && (changed || l.discount.amount == null)) l.discount.amount = result.lineDiscount;
+    if (l.promo && changed) l.promo = result.treat ? 0 : Math.min(l.promo, result.gross - result.lineDiscount);
+  }
   const label = hubLabel(base);
+  const manual = base.hubManualPromotion || base.selectedPromotionIds?.length ||
+    base.promotions?.some(p => p.applied && p.mode && p.mode !== 'AUTO');
   const ticket: HubTicket = {
+    orderType: base.orderType,
+    ...(manual ? { manualPromotion: true } : {}),
     id: base.id,
     tableId: base.tableId ?? null,
     label,
@@ -117,8 +222,24 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     ...(base.number ? { number: base.number } : {}),
     version: base.version + entries.length,
     lines,
-    total: lines.reduce((n, l) => n + (l.total ?? 0), 0),
+    total, taxTotal,
+    ...(priced && !unverified ? { net: total, remaining: Math.max(0, total - paid) } : {}),
+    ...(unverified ? { priceIncomplete: true as const } : {}),
+    subtotal: !changed ? base.subtotal ?? p.subtotal : p.subtotal,
+    discountTotal: !changed ? base.discountTotal ?? p.discountTotal : p.discountTotal,
+    treatTotal: !changed ? base.treatTotal ?? p.treatTotal : p.treatTotal,
+    discount: shareDiscount(base.discount, !changed ? base.discount?.amount ?? p.ticketDiscount : p.ticketDiscount),
+    promoTotal: !changed ? base.promoTotal ?? p.promoTotal : p.promoTotal,
+    serviceCharge: base.serviceCharge
+      ? {
+          ...base.serviceCharge,
+          amount: !changed ? base.serviceCharge.amount ?? base.serviceChargeTotal ?? p.serviceCharge : p.serviceCharge,
+          guestCountMissing: !changed ? base.serviceCharge.guestCountMissing ?? p.guestCountMissing : p.guestCountMissing,
+        }
+      : p.serviceCharge ? { type: 'FIXED', value: p.serviceCharge, amount: p.serviceCharge, guestCountMissing: false } : null,
+    guestCount: base.guestCount ?? null,
     paid,
+    ...(paid > 0 && paidConfirmed ? { paidConfirmed: true as const } : {}),
     ...(Object.keys(paidOps).length ? { paidOps } : {}),
     lockedBy: null,
   };
@@ -149,7 +270,15 @@ function paidSeen(h: HubTicket, ownOps: ReadonlySet<string>): number {
 
 export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Set()): HubLocalTicket {
   const lines: TicketLine[] = h.lines
-    .filter((l) => !(isTmpLine(l.id) && ownOps.has(tmpOwner(l.id) ?? '')))
+    .flatMap(l => {
+      const own = isTmpLine(l.id) && ownOps.has(tmpOwner(l.id) ?? '');
+      if (!l.mergedAdds?.length) return own ? [] : [l];
+      const others = l.mergedAdds.filter(a => !ownOps.has(a.opId));
+      const sum = (adds: typeof others) => adds.reduce((n, a) => n + a.quantity, 0);
+      const quantity = own ? sum(others) : l.quantity - sum(l.mergedAdds) + sum(others);
+      if (quantity <= 0) return [];
+      return quantity === l.quantity ? [l] : [{ ...scaled(l, quantity), net: undefined }];
+    })
     .map((l): TicketLine & { incomplete?: true } => {
       const total = typeof l.total === 'number' ? l.total : 0;
       const unit = typeof l.unitPrice === 'number' ? l.unitPrice : l.quantity ? Math.round(total / l.quantity) : 0;
@@ -160,10 +289,30 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
         id: l.id, menuItemId: typeof l.menuItemId === 'string' ? l.menuItemId : null,
         name: `${l.name}${opts.length ? ` (${opts.join(', ')})` : ''}${incomplete ? ' · eksik bilgi' : ''}`,
         code: null, categoryName: null, unitPrice: unit, quantity: l.quantity, total, taxRateBp: typeof l.taxRateBp === 'number' ? l.taxRateBp : 0,
-        addedByName: '', kind: 'ITEM', note: l.note, configKey: null, children: [], displayUnitPrice: unit, displayTotal: total, sent: !!l.sent,
+        addedByName: '', kind: 'ITEM', note: l.note, configKey: null, children: [], displayUnitPrice: unit, displayTotal: total, sent: l.sent,
+        ...rowTerms(l),
+        ...(typeof l.net === 'number' ? { netTotal: l.net } : {}),
+        ...(opts.length ? { localTaxIncomplete: true } : {}),
+        ...(Array.isArray(l.taxParts) ? { localTaxParts: l.taxParts } : {}),
         ...(incomplete ? { incomplete: true as const } : {}),
       };
     });
+  // Kendi geçici satırlarımızı daha sonra kuyruktan bir kez ekleyeceğiz.
+  const terms = {
+    discount: readDiscount(h.discount), serviceCharge: h.serviceCharge ?? null, guestCount: h.guestCount ?? null,
+  };
+  const promo = Math.max(0, (h.promoTotal ?? 0) - h.lines.reduce((a, l) => a + (l.promo ?? 0), 0));
+  const p = priceRows(lines, terms, promo);
+  const known = typeof h.net === 'number' && Number.isSafeInteger(h.net) && h.net >= 0
+    && typeof h.paid === 'number' && Number.isSafeInteger(h.paid) && h.paid >= 0
+    && !h.priceIncomplete && !h.lines.some(l => l.incomplete);
+  // Eski yayında, indirimde veya ödenen tutar eksikse tek cihazın bilgisi yetmez.
+  const canComplete = !h.priceIncomplete && !h.discount && !h.discountTotal && !h.promoTotal && !h.treatTotal && !h.serviceCharge &&
+    !h.lines.some(l => l.discount || l.treat || l.promo) && Number.isSafeInteger(h.subtotal) &&
+    typeof h.paid === 'number' && Number.isSafeInteger(h.paid) && h.paid >= 0;
+  const whole = lines.length === h.lines.length && lines.every((l, i) => l.quantity === h.lines[i].quantity);
+  const total = whole ? (known ? h.net ?? h.total : h.total) : p.total;
+  const paid = paidSeen(h, ownOps);
   const at = new Date(0).toISOString();
   return {
     id: h.id,
@@ -173,18 +322,28 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     fromHub: true,
     status: 'OPEN',
     version: 0,
-    orderType: h.tableId ? 'DINE_IN' : 'TAKEAWAY',
+    orderType: h.orderType ?? (h.tableId ? 'DINE_IN' : 'TAKEAWAY'),
+    ...(h.manualPromotion ? { hubManualPromotion: true } : {}),
     openedAt: at,
     openedByName: '',
     closedAt: null,
     closedByName: null,
     terminalName: null,
     businessDate: null,
-    total: lines.reduce((n, l) => n + l.total, 0),
-    taxTotal: lines.reduce((n, l) => n + vatOf(l.total, l.taxRateBp), 0),
+    ...terms, total, subtotal: whole ? h.subtotal ?? p.subtotal : p.subtotal,
+    taxTotal: whole ? h.taxTotal ?? p.taxTotal : p.taxTotal,
+    promoTotal: whole ? h.promoTotal ?? p.promoTotal : p.promoTotal,
+    discountTotal: whole ? h.discountTotal ?? p.discountTotal : p.discountTotal,
+    treatTotal: whole ? h.treatTotal ?? p.treatTotal : p.treatTotal,
+    serviceChargeTotal: whole ? h.serviceCharge?.amount ?? p.serviceCharge : p.serviceCharge,
+    needsGuestCount: !!h.serviceCharge?.guestCountMissing,
+    ...(canComplete && !known && h.lines.some(l => l.incomplete)
+      ? { hubUnpricedLines: h.lines.filter(l => l.incomplete).map(l => l.id) } : {}),
+    ...(!known ? { localPriceIssue: h.priceIncomplete || h.lines.some(l => l.incomplete) ? 'INCOMPLETE' as const : 'OLD_HUB' as const } : {}),
     // §24: ana kasanın bildirdiği ödenen; kalan buna göre (ikinci kasa nakit alırken `expectedRemaining`).
-    paidTotal: paidSeen(h, ownOps),
-    ...(typeof h.paid === 'number' ? { remaining: Math.max(0, lines.reduce((n, l) => n + l.total, 0) - paidSeen(h, ownOps)) } : {}),
+    paidTotal: paid,
+    ...(paid > 0 && h.paidConfirmed !== true ? { localReceiptDeferred: true } : {}),
+    ...(typeof h.paid === 'number' ? { remaining: Math.max(0, total - paid) } : {}),
     changeGiven: 0,
     itemCount: lines.reduce((n, l) => n + l.quantity, 0),
     customerLabel: null,
@@ -194,7 +353,6 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     tableId: h.tableId,
     tableName: h.tableId ? h.label : null,
     areaName: null,
-    guestCount: null,
     customerName: null,
     waiterMembershipId: null,
     waiterName: h.lockedBy?.staffName ?? null,
@@ -212,9 +370,9 @@ function floorTicket(h: HubTicket): FloorTicket {
     ...(h.tempNumber ? { tempNumber: h.tempNumber } : {}),
     version: 0,
     tableId: h.tableId,
-    total: h.total,
+    total: h.net ?? h.total,
     itemCount: h.lines.reduce((n, l) => n + l.quantity, 0),
-    guestCount: null,
+    guestCount: h.guestCount ?? null,
     customerName: null,
     customerLabel: null,
     waiterMembershipId: null,

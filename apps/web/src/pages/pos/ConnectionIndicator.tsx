@@ -110,8 +110,8 @@ export function HubIndicator() {
     text = `Ana kasa (bu kasa): ${hub.devices} cihaz bağlı${hub.pending ? ` · ${hub.pending} işlem bekliyor` : ''}${hub.conflicts ? ` · ${hub.conflicts} aktarılamadı` : ''}`;
     tone = hub.conflicts ? { bg: ds.critSoft, fg: ds.crit, border: ds.critSoft } : { bg: 'transparent', fg: ds.ink2, border: ds.line2 };
     if (hub.printIssue) {
-      // Başka cihazın mutfak fişinin basılamayan kısmı (sunucu sonra basar).
-      text = `${text} · Mutfak fişi ${hub.printIssue}`;
+      // Ana kasada mutfak fişi, ödeme fişi veya çekmece bekliyor olabilir.
+      text = `${text} · ${hub.printIssue}`;
       if (!hub.conflicts) tone = { bg: ds.warnSoft, fg: ds.warn, border: ds.warnSoft };
     }
   } else {

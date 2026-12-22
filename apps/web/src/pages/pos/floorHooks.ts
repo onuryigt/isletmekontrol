@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_SETTINGS, type FloorView, serverClock, type TerminalSettings } from '../../lib/posFloor';
 import { connectLive, type LiveEvent, type LiveStatus } from './liveStream';
 import { useOfflineOptional } from './offline/OfflineContext';
-import { classifyPosError, type PosApi } from './posApi';
+import { canReadSnapshot, type PosApi } from './posApi';
 
 export interface LiveHub {
   status: LiveStatus;
@@ -125,7 +125,7 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
         void rt?.snapshots.save('floor', f);
       } catch (err) {
         fatalRef.current(err);
-        const snap = rt && classifyPosError(err) === 'network' ? await rt.snapshots.load('floor') : null;
+        const snap = rt && canReadSnapshot(err) ? await rt.snapshots.load('floor') : null;
         if (snap) {
           setFloor((cur) => cur ?? snap);
           setError(null);

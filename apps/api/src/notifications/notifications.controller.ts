@@ -9,6 +9,7 @@ import {
   IsDateString,
   IsIn,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
@@ -114,10 +115,23 @@ export class QuietHoursDto {
   mode!: QuietModeCode;
 }
 
+export class AssistantBriefDto {
+  @IsBoolean() enabled!: boolean;
+  @IsOptional() @IsUUID() branchId?: string | null;
+  @IsInt() @Min(0) @Max(23) sendHour!: number;
+  @IsBoolean() risksOnly!: boolean;
+}
+
 export class SetPreferencesDto {
   @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => AssistantBriefDto)
+  assistantBrief?: AssistantBriefDto;
+
+  @IsOptional()
   @IsArray()
-  @ArrayMaxSize(20)
+  @ArrayMaxSize(CATEGORY_CODES.length)
   @ValidateNested({ each: true })
   @Type(() => CategoryChoiceDto)
   categories?: CategoryChoiceDto[];
@@ -218,7 +232,7 @@ export class NotificationsController {
   @AllowWhenReadOnly()
   @Put('preferences')
   setPreferences(@CurrentAccess() access: Access, @Body() body: SetPreferencesDto) {
-    return this.service.setPreferences(access, { categories: body.categories, quietHours: body.quietHours });
+    return this.service.setPreferences(access, { categories: body.categories, quietHours: body.quietHours, assistantBrief: body.assistantBrief });
   }
 
   /** "Bu sayfayı neden göremiyorum?" (izin gerekmez: kişi kendi eksiğini görür). */
