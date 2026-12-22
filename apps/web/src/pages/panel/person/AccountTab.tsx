@@ -43,7 +43,7 @@ export function AccountTab({ id, card }: PersonTabProps) {
   const p = card.person;
   const roles = useRoles(can(access, 'ROLE_VIEW') && card.can.manageAccount);
   const [dialog, setDialog] = useState<'member' | 'wage' | 'depart' | 'rehire' | 'transfer' | null>(null);
-  const member: Member = { id: p.id, status: p.status, user: p.user, role: p.role, units: p.units, hiredOn: p.hiredOn, shiftEnabled: p.shiftEnabled, leftOn: p.leftOn, leaveReason: p.leaveReason };
+  const member: Member = { id: p.id, loginType: p.loginType, status: p.status, user: p.user, role: p.role, units: p.units, hiredOn: p.hiredOn, shiftEnabled: p.shiftEnabled, leftOn: p.leftOn, leaveReason: p.leaveReason };
 
   return (
     <Stack spacing={2}>
@@ -63,7 +63,9 @@ export function AccountTab({ id, card }: PersonTabProps) {
           <Fact label={t('Rol')}>{p.role.name}</Fact>
           <Fact label={t('Çalıştığı yerler')}>{p.allBranches ? t('Bütün hesap') : p.branches.map((b) => `${b.businessName} › ${b.name}`).join(', ')}</Fact>
           <Fact label={t('Hesaba katılma')}>{fmtDay(p.joinedAt)}</Fact>
-          <Fact label={t('E-posta')}>{p.user.email}</Fact>
+          {p.loginType === 'TILL'
+            ? <Fact label={t('Giriş')}>{t('Yalnızca kasada PIN ile')}</Fact>
+            : <Fact label={t('E-posta')}>{p.user.email || '—'}</Fact>}
           <Fact label={t('Telefon')}>{p.user.phone}</Fact>
         </FactGrid>
       </SectionCard>
@@ -107,7 +109,7 @@ export function AccountTab({ id, card }: PersonTabProps) {
         )}
       </SectionCard>
 
-      {card.can.transferOwnership && (
+      {p.loginType !== 'TILL' && card.can.transferOwnership && (
         <SectionCard title={t('Hesap sahipliği')} subtitle={t('Hesabın sahibi olmayı bu kişiye devredebilirsiniz. Abonelik ve hesabı kapatma yetkisi yeni sahibe geçer.')}>
           <Button variant="outlined" color="error" onClick={() => setDialog('transfer')}>
             {t('Sahipliği {kisi} adlı kişiye devret', { kisi: p.user.fullName })}
