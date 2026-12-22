@@ -117,3 +117,14 @@ describe('Hakediş kontrolü', () => {
       expect(screen.queryByText('Hakediş karşılaştırması')).toBeNull();
     });
 });
+
+it('eksik oranı ayrı bildirir ve çelişen tahmini reddeder', async () => {
+  const { api, compare } = await setup();
+  const missing = { ...row, issues: ['CONFLICT'], rateMissing: true };
+  api.post.mockResolvedValueOnce({ rows: [{ ...missing, estimatedCommission: null }] });
+  compare();
+  expect(await screen.findByText(/Komisyon oranı eksik/)).toBeVisible();
+  api.post.mockResolvedValueOnce({ rows: [missing] });
+  compare();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Hakediş raporu doğrulanamadı');
+});

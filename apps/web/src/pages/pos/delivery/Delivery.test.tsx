@@ -193,6 +193,20 @@ describe('Paket panosu', () => {
       expect(screen.queryByText(/Kanal performansı/)).not.toBeInTheDocument();
     }
   });
+  it('eksik oranda net ve kâr göstermez, gerçek sıfır komisyonu korur', async () => {
+    const data = { count: 2, shareBp: 5000, gross: 12000, commission: 0, net: 12000, profit: 5000, reasons: {}, cancelBp: 0 };
+    const { api } = setup(undefined, {
+      ...board, reportRange: { from: '2027-01-01', to: '2027-01-01' },
+      channels: [{ ...data, channel: 'GETIR', commissionMissing: 2, commission: null, net: null }, { ...data, channel: 'MIGROS' }]
+    });
+    render(<OrdersPanel api={api.delivery} />);
+    const row = (await screen.findByText('2 siparişte oran eksik')).closest('tr')!;
+    expect(row.cells[5].textContent).toBe('—');
+    expect(row.cells[6].textContent).toBe('—');
+    const free = row.nextElementSibling as HTMLTableRowElement;
+    expect(free.cells[4].textContent).toContain('0,00');
+    expect(free.cells[5].textContent).toBe(row.cells[3].textContent);
+  });
   it('panelde nakit devri ve eksik maliyetli kanal', async () => {
     const { api } = setup(undefined, {
       ...board, reportRange: { from: '2027-01-01', to: '2027-01-01' }, closing: { cashFromCouriers: 11000, payments: [{ paymentChannel: 'CASH', total: 11000 }] },

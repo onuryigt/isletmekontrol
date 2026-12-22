@@ -17,7 +17,7 @@ const issues = {
 };
 type Input = ReturnType<typeof parseSettlement>[number];
 type Row = Input & {
-  localGross: number | null; localRefund: number | null; estimatedCommission: number | null;
+  localGross: number | null; localRefund: number | null; estimatedCommission: number | null; rateMissing?: boolean;
   calculatedNet: number; issues: (keyof typeof issues)[];
 };
 const columns = ['gross', 'refund', 'commission', 'deductions', 'net'] as const;
@@ -37,6 +37,8 @@ function verified(rows: Row[], submitted: Input[]) {
     if (!source || columns.some(key => source[key] !== row[key]) ||
         ![row.localGross, row.localRefund, row.estimatedCommission].every(validAmount) ||
         !Array.isArray(row.issues) || !row.issues.every(code => typeof code === 'string' && Object.hasOwn(issues, code)) ||
+        (row.rateMissing !== undefined && (row.rateMissing !== true || row.estimatedCommission !== null ||
+          row.localGross === null || !row.issues.includes('CONFLICT'))) ||
         new Set(row.issues).size !== row.issues.length ||
         row.calculatedNet !== row.gross - row.refund - row.commission - row.deductions ||
         (row.calculatedNet !== row.net && !row.issues.includes('NET')) ||
@@ -146,7 +148,7 @@ function SettlementResult({ rows }: { rows: Row[] }) {
         {partial(row) && <span className="band warn">Kısmi iade</span>}
         {negative(row) && <span className="band warn">Negatif hakediş</span>}
         {!needsReview(row) && <span>Hesap tutarlı</span>}
-        {row.issues.map(code => <p key={code} style={{ color: 'var(--crit)' }}>{issues[code]}</p>)}
+        {row.issues.map(code => <p key={code} style={{ color: 'var(--crit)' }}>{row.rateMissing && code === 'CONFLICT' ? 'Komisyon oranı eksik. Sipariş ve dönem ayarlarını kontrol edin.' : issues[code]}</p>)}
       </li>)}
     </ul>
   </div>;

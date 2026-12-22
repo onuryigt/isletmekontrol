@@ -467,7 +467,13 @@ const THRESHOLD_SLUGS = ['register', 'matrix', 'discounts', 'unusual-treats', 's
 /** Personel matrisinde renklendirme eşiği (sunucudaki DEVIATION_MARK ile aynı). */
 const DEVIATION_MARK = 25;
 
+function missingRate(row: ReportRow, key: string) {
+  return (key === 'commission' || key === 'after') && row[key] === null &&
+    typeof row.commissionMissing === 'number' && row.commissionMissing > 0;
+}
+
 function ReportCell({ col, row, previous, currency }: { currency?: string | null; col: ReportCol; row: ReportRow; previous?: ReportCol }) {
+  if (missingRate(row, col.key)) return <Typography variant="body2" color="warning.main">{translate('Oran girilmedi')}</Typography>;
   const value = row[col.key];
   const text = cellsForCurrency(currency)(col.kind, value, row._kind);
   if (col.key === 'kitchen') return <Chip size="small" color={value === 'Gönderim bilgisi yok' ? 'default' : row.deleted ? 'warning' : 'success'} label={text}/>;
@@ -564,7 +570,7 @@ function DataTable(props: { currency?: string | null; columns: ReportCol[]; rows
             <TableRow>
               {props.columns.map((col, i) => (
                 <TableCell key={col.key} align={align(col)} sx={{ whiteSpace: 'nowrap', fontWeight: 700, fontSize: 13, color: 'text.primary', fontVariantNumeric: 'tabular-nums', borderTop: `2px solid ${ds.line}`, ...(i === 0 ? sticky : {}) }}>
-                  {i === 0 ? translate('Toplam') : props.totals![col.key] === undefined ? '' : cellText(col.kind, props.totals![col.key])}
+                  {i === 0 ? translate('Toplam') : missingRate(props.totals!, col.key) ? translate('Oran girilmedi') : props.totals![col.key] === undefined ? '' : cellText(col.kind, props.totals![col.key])}
                 </TableCell>
               ))}
             </TableRow>

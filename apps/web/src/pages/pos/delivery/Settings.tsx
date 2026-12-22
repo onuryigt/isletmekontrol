@@ -1,3 +1,4 @@
+import { CommissionSettings } from './CommissionSettings';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { useEffect, useState, type FormEvent } from 'react';
 import { API_BASE } from '../../../config';
@@ -134,7 +135,7 @@ export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; a
       autoAccept: checked(f, 'auto'), mappings,
       // Legacy API requires numeric platform fields even for courier-only connections.
       ...(carrier ? { minutes: c.minutes ?? 15, alertMinutes: c.alertMinutes ?? 10, commissionBp: c.commissionBp ?? 0 }
-        : { minutes: number(f, 'min'), alertMinutes: number(f, 'alert'), commissionBp: number(f, 'bp') }),
+        : { minutes: number(f, 'min'), alertMinutes: number(f, 'alert'), ...(c.commission ? {} : { commissionBp: number(f, 'bp') }) }),
     }))}>
       {usesBridge && <p className="hint">Her ürünü platform koduyla eşleştirin. Otomatik kabul açıksa siparişler siz onaylamadan aracı servise bildirilir.</p>}
       <p className="hint">{carrier ? (configured ? 'Şubenizin kurye bağlantısını yönetin.' : 'Kurye çağırabilmek için bağlantı bilgilerini kaydedin.') : configured ? `Son sipariş: ${c.last ? new Date(c.last).toLocaleString('tr-TR') : 'henüz alınmadı'}.` : 'Sipariş almaya başlamadan önce erişim bilgilerini girip bağlantıyı kaydedin.'}</p>
@@ -150,7 +151,7 @@ export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; a
         {carrier ? <p className="hint">Kurye bağlantısı siparişin hazırlık süresini ve uyarı ayarlarını değiştirmez. Kurye bedeli platform komisyonuna dahil edilmez.</p> : <>
         <label>Varsayılan hazırlık (dk)<select name="min" defaultValue={c.minutes ?? 15}>{[10, 15, 20, 30].map(m => <option key={m}>{m}</option>)}</select></label>
         <label>Yanıt uyarısı (dk)<input name="alert" type="number" min={1} max={180} defaultValue={c.alertMinutes ?? 10} required /></label>
-        <label>Komisyon (100 = %1)<input name="bp" type="number" min={0} max={10000} defaultValue={c.commissionBp ?? 0} required /></label>
+        {!c.commission && <label>Komisyon (100 = %1)<input name="bp" type="number" min={0} max={10000} defaultValue={c.commissionBp ?? 0} required /></label>}
         </>}
       </div>
       {!carrier && <details className="p7-admin__mapping"><summary>Ürün eşleştirmeleri · {mappings.length} tanımlı · {c.unmatched} eksik</summary>
@@ -171,6 +172,7 @@ export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; a
       </div>
       <small>Test başarısızsa platform şube kodunu ve erişim bilgisini gözden geçirin. Anahtar alanını boş bırakarak kayıtlı anahtarı koruyabilirsiniz.</small>
     </form>
+    {!carrier && c.commission && <CommissionSettings platform={c.platform} commission={c.commission} save={save} />}
   </details>;
 }
 
