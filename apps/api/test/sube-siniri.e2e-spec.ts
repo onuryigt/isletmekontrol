@@ -146,6 +146,15 @@ describe('okuma uçlarında şube sınırı', () => {
       expect(await title(B, modaId, B)).toBe('Tüm şubeler');
     });
 
+    it('yalnız kendi vardiyasını gören kişi boş haftada da kendi şubesinin adını görür', async () => {
+      await api(A).post('/roles').send({ name: 'Dar Rol', permissions: [{ permission: 'SHIFT_VIEW', scope: 'OWN' }] }).expect(201);
+      const narrow = await invite('Dar Rol', [{ branchId: A.branchId }], 'Dar Kişi');
+      expect(await title(narrow, A.branchId)).toBe('Sınır Kafe · Merkez');
+      expect(await title(narrow, kadikoyId)).toBe('Tüm şubeler');
+      // Sonraki alıcı listesi testleri aynı kadroyla çalışsın.
+      await api(A).delete(`/members/${narrow.membershipId}`);
+    });
+
     it('eğitim raporunda olmayan şube gibi yanıtlanır', async () => {
       expect((await api(A).get(`/training/report?branchId=${modaId}`).expect(200)).body.scope).toBe('Moda');
       expect((await api(two).get(`/training/report?branchId=${kadikoyId}`).expect(200)).body.scope).toBe('Kadıköy');
