@@ -759,6 +759,12 @@ const sozluk: Record<string, string> = {
   "Şubenin etkin uzaktan ayar izni yok.": "L’établissement n’a pas d’autorisation active de paramétrage à distance.",
   "Şubenin iş günü sınırı veya saat dilimi değişti. Aktarım ayarlarını kontrol edin.": "La limite de journée d’activité ou le fuseau horaire de l’établissement a changé. Vérifiez les paramètres d’import.",
   "Şüpheli işlem": "Opération suspecte",
+  "Seçilen kapsamda birden çok para birimi var ({birimler}). Tek para birimli bir işletme, şube ya da tarih aralığı seçin.": "La sélection contient plusieurs devises ({birimler}). Choisissez un établissement, une succursale ou une période avec une seule devise.",
+  "Para birimi üç harfli kod olmalı (TRY, EUR, USD).": "La devise doit être un code de trois lettres (TRY, EUR, USD).",
+  "Cari tahsilatı gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Les encaissements des comptes clients ne sont pas affichés : la devise définie pour l'établissement diffère de celle des ventes de cette période.",
+  "Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Les retenues et versements réels ne sont pas affichés : la devise définie pour l'établissement diffère de celle des ventes de cette période.",
+  "Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Le coût des recettes n'est pas affiché : la devise définie pour l'établissement diffère de celle des ventes de cette période.",
+  "Alış maliyeti başka para biriminde": "Le coût d'achat est dans une autre devise",
 };
 
 export default sozluk;

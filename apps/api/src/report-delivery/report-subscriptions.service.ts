@@ -27,6 +27,7 @@ import { businessModelOf } from '../accounts/business-model';
 import type { DepthQueryDto } from '../sales/dto';
 import { buildNetwork, treatLimits } from '../sales/network-reports';
 import { loadThresholds } from '../sales/sales-report-settings';
+import { moneyUnit } from '../sales/currency';
 import { SalesBudgetsService } from '../sales/budgets.service';
 import { MONTH_LABELS } from '../sales/budgets';
 import type { WorkingHoursQueryDto } from '../workforce/phase41.dto';
@@ -360,7 +361,7 @@ export class ReportSubscriptionsService {
       payments: res.payments,
       hours: res.hours,
       days: res.days.map((d) => ({ day: d.day, net: d.net })),
-      alerts: s.sections?.includes('alerts') ? await this.alertsOf(owner, s, period) : null,
+      alerts: s.sections?.includes('alerts') ? await this.alertsOf(owner, s, period, res.currency) : null,
       franchise: await this.franchiseOf(owner, s, period.to),
       // u-rapor-isletme: yalnız seçilen bölüm hesaplanır.
       budget: s.sections?.includes('budget') ? await this.budgetOf(owner, s, period.to) : null,
@@ -373,7 +374,7 @@ export class ReportSubscriptionsService {
    * aboneliğin sahibinin yetkisiyle. Çalışma saatlerini görme izni yoksa o
    * bölüm atlanır ve nedeni yazılır.
    */
-  private async alertsOf(owner: Access, s: { businessId: string | null; branchId: string | null }, period: { from: string; to: string }): Promise<DigestData['alerts']> {
+  private async alertsOf(owner: Access, s: { businessId: string | null; branchId: string | null }, period: { from: string; to: string }, currency: string | null): Promise<DigestData['alerts']> {
     let base: (NonNullable<DigestData['alerts']> & { diffMin: number | null; branchIds: string[] }) | null;
     try {
       base = await this.db.run(owner, async (tx) => {
@@ -381,7 +382,7 @@ export class ReportSubscriptionsService {
         const thresholds = await loadThresholds(tx, owner.accountId);
         const model = await businessModelOf(tx, owner.accountId);
         const q = {} as DepthQueryDto;
-        const ctx = { tx, access: owner, scope, q, model, thresholds, range: () => ({ fromDay: period.from, toDay: period.to }) };
+        const ctx = { tx, access: owner, scope, q, model, thresholds, range: async () => ({ fromDay: period.from, toDay: period.to }), comparable: async () => true, unit: moneyUnit(currency) };
         const rows: NonNullable<DigestData['alerts']>['rows'] = [];
         const skipped: string[] = [];
         const treats = await buildNetwork('unusual-treats', ctx);

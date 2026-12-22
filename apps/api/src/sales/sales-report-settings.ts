@@ -88,11 +88,11 @@ export function netCollection(amount: number, rateBp: number | null): { fee: num
 
 /**
  * Personel başına indirim eşiği: oran (indirim / indirim öncesi tutar) ya da
- * dönem tutarı eşiği aşıldıysa nedeni döner; aşılmadıysa null.
+ * dönem tutarı eşiği aşıldıysa nedeni döner; aşılmadıysa null. `unit`: tutarın yazı birimi.
  */
-export function discountAlert(t: Pick<SalesThresholds, 'discountStaffRateBp' | 'discountStaffAmount'>, discount: number, before: number): string | null {
+export function discountAlert(t: Pick<SalesThresholds, 'discountStaffRateBp' | 'discountStaffAmount'>, discount: number, before: number, unit = 'TL'): string | null {
   const reasons: string[] = [];
-  const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
+  const tl = (k: number) => `${(k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${unit}`;
   if (t.discountStaffAmount !== null && discount >= t.discountStaffAmount) reasons.push(`Tutar ${tl(discount)} ≥ eşik ${tl(t.discountStaffAmount)}`);
   if (t.discountStaffRateBp !== null && before > 0 && discount * 10_000 >= t.discountStaffRateBp * before) {
     reasons.push(`Oran %${((discount / before) * 100).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} ≥ eşik %${(t.discountStaffRateBp / 100).toLocaleString('tr-TR')}`);
