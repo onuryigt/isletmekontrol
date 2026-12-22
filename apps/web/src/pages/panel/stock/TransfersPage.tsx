@@ -4,6 +4,8 @@
  * hedef teslim alana kadar "yolda" kalır. Gider ve kasa modülü açıksa başka
  * şubeye giden transfer için irsaliye ve faturalar kendiliğinden oluşur.
  */
+import { pricedTotal } from '../../../lib/stock';
+import { useQueryClient } from '@tanstack/react-query';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import {
@@ -91,6 +93,7 @@ import { t as translate } from '../../../i18n';
 const TONE: Record<TransferStatus, 'behind' | 'ahead' | 'info'> = { IN_TRANSIT: 'behind', RECEIVED: 'ahead', CANCELLED: 'info' };
 
 interface LineDraft {
+  id?: string;
   key: number;
   productId: string;
   quantity: string;
@@ -111,6 +114,7 @@ export function discountBpOf(text: string): number | null {
 }
 
 function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { selectedWarehouse?: string; scope: StockScope; editing?: TransferDetail; onClose(): void }) {
+  const qc = useQueryClient();
   const warehouses = scope.warehouses;
   const [sourceId, setSourceId] = useState(() => editing?.sourceWarehouseId ?? initialWarehouse(scope, selectedWarehouse ?? ''));
   const [targetId, setTargetId] = useState(editing?.targetWarehouseId ?? '');
@@ -124,6 +128,7 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
       ? [
           ...editing.lines.map((l) => ({
             key: ++lineSeq,
+            id: l.id,
             productId: l.productId,
             quantity: String(l.quantity).replace('.', ','),
             unitId: l.unitId,
@@ -159,7 +164,10 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
   const filled = lines.filter((l) => l.productId);
   const preview = amountTotal(filled.map(l => {
     const quantity = parseQty(l.quantity);
-    const price = kurusOf(l.price);
+    const original = editing?.lines.find((row) => row.id === l.id);
+    const input = kurusOf(l.price);
+    const price = original && original.productId === l.productId && original.unitId === l.unitId && input === original.unitPrice
+      ? original.exactUnitPrice ?? input : input;
     const discount = discountBpOf(l.discount);
     return quantity == null || price == null || discount == null ? null : transferLineTotal(quantity, price, discount);
   }));
@@ -180,7 +188,7 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
       if (l.price.trim() && unitPrice === null) return setError(translate('{name}: birim fiyatı geçerli bir tutar olarak girin.', { name }));
       const discountBp = discountBpOf(l.discount);
       if (discountBp === null) return setError(translate('{name}: iskontoyu 0 ile 100 arasında yüzde olarak girin.', { name }));
-      out.push({ productId: l.productId, quantity, unitId: l.unitId, unitPrice, discountBp });
+      out.push({ ...(l.id ? { id: l.id } : {}), productId: l.productId, quantity, unitId: l.unitId, unitPrice, discountBp });
     }
     setError(null);
     setShortage(null);
@@ -195,6 +203,8 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
       onSuccess: onClose,
       onError: (e) => {
         if (e instanceof ApiError && e.code === 'INSUFFICIENT_STOCK') setShortage(e.message);
+        else if (e instanceof ApiError && e.status === 409)
+          for (const k of STOCK2_INVALIDATE) void qc.invalidateQueries({ queryKey: [k] });
       },
     });
   };
@@ -325,7 +335,7 @@ function TransferDialog({ scope, selectedWarehouse, editing, onClose }: { select
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-        <Button variant="contained" onClick={() => submit(false)} disabled={save.isPending}>
+        <Button variant="contained" onClick={() => submit(false)} disabled={save.isPending || (saveError instanceof ApiError && saveError.status === 409)}>
           {editing ? translate('Değişiklikleri kaydet') : translate('Transferi kaydet')}
         </Button>
       </DialogActions>
@@ -445,7 +455,7 @@ function TransferDetailDialog({ id, scope, onClose }: { id: string; scope: Stock
                       <strong>{translate('Toplam (KDV hariç, KDV %{oran})', { oran: t.vatRate })}</strong>
                     </TableCell>
                     <TableCell align="right" sx={numCell}>
-                      <strong><Money v={t.totalAmount} /></strong>
+                      <strong>{pricedTotal(t.totalAmount, t.unpricedCount)}</strong>
                     </TableCell>
                   </TableRow>
                 </TableBody>
@@ -617,7 +627,7 @@ export function StockTransfersPage() {
               <StatTile label={translate('Yolda')} value={data.total.inTransit} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
-              <StatTile label={translate('Tutar (KDV hariç)')} value={<Money v={data.total.amount} />} />
+              <StatTile label={translate('Tutar (KDV hariç)')} value={pricedTotal(data.total.amount, data.total.unpricedCount)} />
             </Grid>
           </Grid>
           <Stack data-tour="stok-transfer-disa-aktar" direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
@@ -644,7 +654,7 @@ export function StockTransfersPage() {
                 label: g.productName,
                 title: g.productName,
                 subtitle: g.productCode,
-                amount: <Money v={g.amount} />,
+                amount: pricedTotal(g.amount, g.unpricedCount),
                 amountLabel: translate('Tutar'),
                 fields: [
                   { label: translate('Miktar'), value: `${fmtQty(g.quantity)} ${g.unit}` },
@@ -678,7 +688,7 @@ export function StockTransfersPage() {
                           {g.transfers}
                         </TableCell>
                         <TableCell align="right" sx={numCell}>
-                          <Money v={g.amount} />
+                          {pricedTotal(g.amount, g.unpricedCount)}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -696,7 +706,7 @@ export function StockTransfersPage() {
                   label: translate('Transfer {documentNo}', { documentNo: t.documentNo }),
                   title: `${side(t, 'source')} → ${side(t, 'target')}`,
                   subtitle: [fmtDate(t.transferDate), t.documentNo, t.invoiced ? translate('Faturalı') : null].filter(Boolean).join(' · '),
-                  amount: <Money v={t.totalAmount} />,
+                  amount: pricedTotal(t.totalAmount, t.unpricedCount),
                   amountLabel: translate('Tutar'),
                   badge: (
                     <>
@@ -738,7 +748,7 @@ export function StockTransfersPage() {
                             {t.hasDifference && <Chip size="small" color="warning" variant="outlined" label={translate('Farklı teslim')} sx={{ ml: 0.5 }} />}
                           </TableCell>
                           <TableCell align="right" sx={numCell}>
-                            <Money v={t.totalAmount} />
+                            {pricedTotal(t.totalAmount, t.unpricedCount)}
                           </TableCell>
                         </TableRow>
                       ))}

@@ -3,6 +3,7 @@
  * giriş penceresi (barkodla ürün seçimi, birim çevrimi, satır tutarı) ve
  * giriş ayrıntısı (gerekçeli iptal).
  */
+import { pricedTotal } from '../../../lib/stock';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import {
@@ -397,7 +398,7 @@ function EntryDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
                       <strong>{t('Toplam')}</strong>
                     </TableCell>
                     <TableCell align="right" sx={numCell}>
-                      <strong><Money v={e.totalAmount} /></strong>
+                      <strong>{pricedTotal(e.totalAmount, e.unpricedCount)}</strong>
                     </TableCell>
                   </TableRow>
                 </TableBody>
@@ -493,7 +494,7 @@ export function StockEntriesPage() {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label={t('Giriş tutarı')} value={<Money v={data.total.amount} />} note={t('İptal edilenler hariç')} />
+              <StatTile label={t('Giriş tutarı')} value={pricedTotal(data.total.amount, data.total.unpricedCount)} note={t('İptal edilenler hariç')} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
               <StatTile label={t('Giriş|stok')} value={data.total.entryCount} note={t('Belge sayısı')} />

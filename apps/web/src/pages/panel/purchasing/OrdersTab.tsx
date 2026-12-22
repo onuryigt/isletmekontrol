@@ -2,12 +2,13 @@
  * Siparişler: durum, tedarikçi, arama ve tarih süzgeçli liste, sayaçlar,
  * Excel/CSV indirme ve sipariş ayrıntısı.
  */
+import { pricedTotal } from '../../../lib/stock';
 import AddIcon from '@mui/icons-material/Add';
 import { Box, Button, Chip, Link, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
-import { fmtDate, fmtMoney } from '../../../lib/format';
+import { fmtDate } from '../../../lib/format';
 import { ORDER_FILTERS, type OrderFilter, type PurchaseOrder, usePurchaseOrders } from '../../../lib/purchasing';
 import { stockQs } from '../../../lib/stock';
 import { DayField, ExportButtons, Filters, SearchField, useUrlParam } from '../stock/common';
@@ -60,7 +61,7 @@ export function OrdersTab({ ctx }: { ctx: PurchasingCtx }) {
     { id: 'date', header: t('Sipariş tarihi'), cell: (o) => fmtDate(o.orderDate) },
     { id: 'expected', header: t('Beklenen teslim'), cell: (o) => (o.expectedDate ? fmtDate(o.expectedDate) : '–') },
     { id: 'warehouse', header: t('Teslim yeri'), cell: (o) => `${o.branch.name} · ${o.warehouse.name}` },
-    ...(prices ? [{ id: 'total', header: t('Tutar (KDV hariç)'), align: 'right' as const, cell: (o: PurchaseOrder) => (o.totalAmount === null ? '–' : fmtMoney(o.totalAmount)) }] : []),
+    ...(prices ? [{ id: 'total', header: t('Tutar (KDV hariç)'), align: 'right' as const, cell: (o: PurchaseOrder) => (o.totalAmount === null ? '–' : pricedTotal(o.totalAmount, o.unpricedCount)) }] : []),
     { id: 'invoice', header: t('Fatura'), cell: (o) => (o.matches.length ? o.matches.map((m) => m.documentNo).join(', ') : '–') },
   ];
 

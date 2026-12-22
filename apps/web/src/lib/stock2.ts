@@ -426,6 +426,7 @@ export interface TransferRow {
   crossBusiness: boolean;
   invoiced: boolean;
   vatRate: number;
+  unpricedCount?: number | null;
   totalAmount: number | null;
   lineCount: number;
   note: string | null;
@@ -444,8 +445,8 @@ export interface TransferList {
   from: string;
   to: string;
   items: TransferRow[];
-  groups: { productId: string; productName: string; productCode: string; unit: string; quantity: number; amount: number | null; transfers: number }[] | null;
-  total: { count: number; amount: number | null; inTransit: number };
+  groups: { productId: string; productName: string; productCode: string; unit: string; quantity: number; amount: number | null; unpricedCount?: number | null; transfers: number }[] | null;
+  total: { count: number; amount: number | null; unpricedCount?: number | null; inTransit: number };
   canCreate: boolean;
 }
 
@@ -465,6 +466,7 @@ export interface TransferDetail extends TransferRow {
     baseUnit: string;
     targetQuantity: number;
     targetUnit: string;
+    exactUnitPrice?: number | null;
     unitPrice: number | null;
     discountBp: number;
     lineTotal: number | null;

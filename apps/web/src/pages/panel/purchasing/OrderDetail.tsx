@@ -3,6 +3,8 @@
  * (düzenle, onayla, tedarikçiye gönder, PDF, kapat/iptal), teslim alma ve
  * geçmişi, alış faturasıyla eşleme (adaylar, satır karşılaştırması, fark notu).
  */
+import { pricedTotal } from '../../../lib/stock';
+import { useQueryClient } from '@tanstack/react-query';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import {
@@ -37,6 +39,7 @@ import {
   type MatchCandidate,
   type OrderLine,
   permilleText,
+  PURCHASE_INVALIDATE,
   type PurchaseOrder,
   rateText,
   useMatchCandidates,
@@ -138,8 +141,8 @@ export function OrderDialog({ id, ctx, onClose }: { id: string; ctx: PurchasingC
                 [t('Teslim yeri'), `${o.branch.name} · ${o.warehouse.name}`],
                 [t('Sipariş tarihi'), fmtDate(o.orderDate)],
                 [t('Beklenen teslim'), o.expectedDate ? fmtDate(o.expectedDate) : t('Belirtilmedi')],
-                ...(o.totalAmount !== null ? [[t('Tutar (KDV hariç)'), fmtMoney(o.totalAmount)]] : []),
-                ...(o.receivedAmount !== null && activeReceipts.length ? [[t('Teslim alınan'), fmtMoney(o.receivedAmount)]] : []),
+                ...(o.totalAmount !== null ? [[t('Tutar (KDV hariç)'), pricedTotal(o.totalAmount, o.unpricedCount)]] : []),
+                ...(o.receivedAmount !== null && activeReceipts.length ? [[t('Teslim alınan'), pricedTotal(o.receivedAmount, o.receivedUnpricedCount)]] : []),
                 [t('Oluşturan'), o.createdByName],
                 ...(o.approvedByName ? [[t('Onaylayan'), o.approvedByName]] : []),
                 ...(o.sentAt ? [[t('Gönderildi'), `${fmtDateTime(o.sentAt)}${o.sentByName ? ` · ${o.sentByName}` : ''}`]] : []),
@@ -467,7 +470,9 @@ interface ReceiveRow {
   expiry: string;
 }
 
-function ReceiveDialog({ order, onClose, onDone }: { order: PurchaseOrder; onClose(): void; onDone(stockSkipped: boolean): void }) {
+function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrder; onClose(): void; onDone(stockSkipped: boolean): void }) {
+  const [order] = useState(source);
+  const qc = useQueryClient();
   const [rows, setRows] = useState<ReceiveRow[]>(() =>
     defaultReceiptLines(order).map((l) => ({ orderLineId: l.orderLineId, qty: qtyInput(l.quantity), price: tlInput(l.unitPrice === null ? null : Math.round(l.unitPrice)), lotNo: '', expiry: '' })),
   );
@@ -501,7 +506,7 @@ function ReceiveDialog({ order, onClose, onDone }: { order: PurchaseOrder; onClo
         if (k !== Math.round(l.unitPrice)) unitPrice = k;
       }
       if (l.product.trackLots && !r.lotNo.trim()) return setFormError(t('{name} parti takipli; parti numarasını yazın.', { name: l.product.name }));
-      lines.push({ orderLineId: l.id, quantity: qty, unitPrice, lotNo: l.product.trackLots ? r.lotNo.trim() : null, expiryDate: l.product.trackLots && r.expiry ? r.expiry : null });
+      lines.push({ orderLineId: l.id, receivedBefore: l.receivedQuantity, quantity: qty, unitPrice, lotNo: l.product.trackLots ? r.lotNo.trim() : null, expiryDate: l.product.trackLots && r.expiry ? r.expiry : null });
     }
     if (!lines.length) return setFormError(t('Teslim alınan en az bir satır girin.'));
     if (deviation && !confirmDeviation) return setFormError(t('Fiyat sapmasını onaylamak için kutuyu işaretleyin ya da fiyatı düzeltin.'));
@@ -515,6 +520,8 @@ function ReceiveDialog({ order, onClose, onDone }: { order: PurchaseOrder; onClo
             save.reset();
             setConfirmDeviation(false);
             setDeviation({ message: err.message, rows: d?.deviations ?? [] });
+          } else if (err instanceof ApiError && err.status === 409) {
+            for (const k of PURCHASE_INVALIDATE) void qc.invalidateQueries({ queryKey: [k] });
           }
         },
       },
@@ -595,7 +602,7 @@ function ReceiveDialog({ order, onClose, onDone }: { order: PurchaseOrder; onClo
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" color="success" onClick={submit} disabled={save.isPending || (!!deviation && !confirmDeviation)}>
+        <Button variant="contained" color="success" onClick={submit} disabled={save.isPending || (save.error instanceof ApiError && save.error.status === 409) || (!!deviation && !confirmDeviation)}>
           {t('Teslimi kaydet')}
         </Button>
       </DialogActions>
@@ -610,7 +617,7 @@ interface ReceiveDeviation {
   name: string;
   unit: string;
   lastCost: number | null;
-  newCost: number;
+  newCost: number | null;
   pct: number | null;
 }
 
