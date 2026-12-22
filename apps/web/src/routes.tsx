@@ -1,6 +1,6 @@
-import { Alert, Box, Button } from '@mui/material';
+import { Alert, Box, Button, Stack } from '@mui/material';
 import { lazy, type ReactNode, Suspense, useEffect } from 'react';
-import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 
 import { errorText, Loading } from './components/common';
 import { FixedColorMode } from './lib/colorMode';
@@ -317,6 +317,32 @@ function OwnerOnly({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+// Bildirim başka bir hesaba aitse önce hesap seçimi. Dosya ve abonelik
+// verileri ancak seçilen hesabın satış yetkisi doğrulandıktan sonra yüklenir.
+function ReportDeliveryRoute() {
+  const [params, setParams] = useSearchParams();
+  const { accountId, accounts, selectAccount, view } = useSession();
+  const requested = params.get('hesap');
+  // Yanlış hesabın dosyalarını gösterme. Hesabı yalnız açık kullanıcı seçimiyle değiştir.
+  if (params.get('sekme') !== 'abonelikler' && params.has('dosya') && params.has('hesap') && requested !== accountId) {
+    const target = !view && accounts.find(a => a.id === requested && a.status !== 'SUSPENDED');
+    return (
+      <Stack spacing={2} alignItems="flex-start">
+        <Alert severity="info">{target
+          ? t('Bu rapor {hesap} hesabına ait. Dosyayı görmek için o hesaba geçin.', { hesap: target.name })
+          : t('Bu hesaptan bildirimdeki dosyaya erişilemiyor.')}</Alert>
+        {target && <Button variant="contained" onClick={() => selectAccount(target.id)}>{t('{hesap} hesabına geç', { hesap: target.name })}</Button>}
+        <Button onClick={() => setParams({}, { replace: true })}>{t('Bu hesabın raporlarını göster')}</Button>
+      </Stack>
+    );
+  }
+  return (
+    <RequirePermission permission="SALES_VIEW">
+      <ReportDeliveryPage />
+    </RequirePermission>
+  );
+}
+
 /**
  * Yetkisi olmayan menüde görmez; bağlantıyla gelirse panele döner. İzin
  * kapalı bir modüle bağlıysa (ör. satış ve kasa) "modül kapalı" anlatılır.
@@ -583,7 +609,7 @@ export function AppRoutes() {
           <Route path="egitim" element={<RequireAnyPermission anyOf={['PERSONNEL_MANAGE', 'PERSONNEL_VIEW']}><TrainingPage /></RequireAnyPermission>} />
           <Route path="egitim/:id" element={<RequireAnyPermission anyOf={['PERSONNEL_MANAGE', 'PERSONNEL_VIEW']}><TrainingCoursePage /></RequireAnyPermission>} />
           <Route path="raporlar" element={<RequirePermission permission="REPORT_VIEW"><ReportsPage /></RequirePermission>} />
-          <Route path="raporlar/dosyalar" element={<RequirePermission permission="SALES_VIEW"><ReportDeliveryPage /></RequirePermission>} />
+          <Route path="raporlar/dosyalar" element={<ReportDeliveryRoute />} />
           <Route path="raporlar/franchise-gunluk" element={<RequirePermission permission="SALES_VIEW"><FranchiseDailyPage /></RequirePermission>} />
           <Route path="satislar" element={<RequirePermission permission="SALES_VIEW"><SalesPage /></RequirePermission>} />
           <Route path="fisler" element={<RequirePermission permission="SALES_VIEW"><ReceiptsPage /></RequirePermission>} />

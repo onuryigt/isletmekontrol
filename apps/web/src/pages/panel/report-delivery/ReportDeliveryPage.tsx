@@ -40,11 +40,12 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
+import { ApiError } from '../../../api/client';
 import { fmtDate, fmtDateTime } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
 import { useAccountMutation, useBranches, useBusinesses } from '../../../lib/queries';
@@ -61,6 +62,7 @@ import {
   type ReportSubscription,
   type SubscriptionDraft,
   useDeliveries,
+  useNotifiedFile,
   useRecipientOptions,
   useReportFileCatalog,
   useReportFiles,
@@ -68,7 +70,7 @@ import {
   useSubscriptionPreview,
   useSubscriptions,
 } from '../../../lib/reportDelivery';
-import { REPORTS_PATH } from '../../../lib/salesReports';
+import { reportQs, REPORTS_PATH } from '../../../lib/salesReports';
 import { useAccess, useSession } from '../../../lib/session';
 import { PAPER_COLORS } from '../../../design/tokens';
 import { currentLocale, t as translate, tx } from '../../../i18n';
@@ -79,8 +81,16 @@ const TABS = [
 ] as const;
 
 export function ReportDeliveryPage() {
+  const { accountId, user, view, loading } = useSession();
+  if (loading) return <Loading />;
+  return <AccountReports key={JSON.stringify([accountId, user?.id, !!view])} />;
+}
+
+function AccountReports() {
   const [params, setParams] = useSearchParams();
   const tab = params.get('sekme') === 'abonelikler' ? 'abonelikler' : 'dosyalar';
+  const file = params.get('dosya');
+  const downloads = useFileDownloads();
   return (
     <Box>
       <PageHeader title={translate('Rapor dosyaları ve abonelikler')} subtitle={translate('Büyük raporları arka planda hazırlayın, özetleri e-postayla düzenli alın.')} />
@@ -96,7 +106,7 @@ export function ReportDeliveryPage() {
           <Tab key={t.key} value={t.key} label={translate(t.label)} />
         ))}
       </Tabs>
-      {tab === 'dosyalar' ? <FilesTab /> : <SubscriptionsTab />}
+      {tab === 'dosyalar' ? <FilesTab key={file ?? ''} file={file} downloads={downloads} /> : <SubscriptionsTab />}
     </Box>
   );
 }
@@ -105,33 +115,85 @@ export function ReportDeliveryPage() {
 // Rapor dosyaları
 // ---------------------------------------------------------------------------
 
-function FilesTab() {
+// Sekme değişince istek ve erişim kararı korunsun. Hesap, kişi veya
+// destek oturumu değiştiğinde üst bileşen yenilenir ve eski dosya kaydedilmez.
+function useFileDownloads() {
   const { api } = useSession();
+  const inFlight = useRef(false);
+  const focusDenied = useRef<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [dlError, setDlError] = useState<{ file: ReportFile; error: unknown } | null>(null);
+  const [revoked, setRevoked] = useState<Set<string>>(() => new Set());
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  async function download(f: ReportFile) {
+    if (inFlight.current || revoked.has(f.id)) return;
+    inFlight.current = true;
+    setDlError(null);
+    setBusy(f.id);
+    try {
+      const out = await api.download(`/report-files/${f.id}/download`, f.fileName ?? `${f.slug}.${f.format}`);
+      if (active.current) saveBlob(out.blob, out.filename);
+    } catch (e) {
+      if (!active.current) return;
+      if (e instanceof ApiError && e.status === 403 && e.code === 'REPORT_ACCESS_CHANGED') {
+        focusDenied.current = f.id;
+        setRevoked(previous => new Set(previous).add(f.id));
+      } else setDlError({ file: f, error: e });
+    } finally {
+      inFlight.current = false;
+      if (active.current) setBusy(null);
+    }
+  }
+
+  return { busy, dlError, revoked, download, focusDenied };
+}
+
+// Geciken yanıt, bu sırada seçilen süzgecin veya başka bir satırın
+// odağını almamalı. İndirme düğmesi kalkmışsa yerine gelen bağlantıya geç.
+function focusReportTarget(target: HTMLElement | null, fileId?: string) {
+  if (!target) return;
+  const active = document.activeElement;
+  const fromBell = fileId && active instanceof HTMLElement && active.dataset.reportTarget === fileId;
+  if (fromBell || active === document.body || active === target.closest('li')) target.focus();
+}
+
+function FilesTab({ file, downloads }: { file: string | null; downloads: ReturnType<typeof useFileDownloads> }) {
+  const { busy, dlError, revoked, download, focusDenied } = downloads;
   const [slug, setSlug] = useState('');
   const [status, setStatus] = useState('');
   const [format, setFormat] = useState('');
   const files = useReportFiles({ slug, status, format });
   const catalog = useReportFileCatalog();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [dlError, setDlError] = useState<unknown>(null);
   const [deleting, setDeleting] = useState<ReportFile | null>(null);
   const remove = useAccountMutation((a, id: string) => a.delete(`/report-files/${id}`), [REPORT_FILES_KEY]);
   const filtered = !!(slug || status || format);
 
-  async function download(f: ReportFile) {
-    setDlError(null);
-    setBusy(f.id);
-    try {
-      const out = await api.download(`/report-files/${f.id}/download`, f.fileName ?? `${f.slug}.${f.format}`);
-      saveBlob(out.blob, out.filename);
-    } catch (e) {
-      setDlError(e);
-    } finally {
-      setBusy(null);
-    }
-  }
-
   const data = files.data;
+  const listed = data?.items.find(f => f.id === file);
+  const valid = !!file && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(file);
+  const lookup = useNotifiedFile(valid && !filtered && !listed && files.isSuccess ? file : null);
+  const selected = listed ?? (lookup.isSuccess && lookup.data.id === file ? lookup.data : undefined);
+  const rows = selected ? [selected, ...(data?.items ?? []).filter(f => f.id !== selected.id)] : data?.items ?? [];
+  const targetRef = useRef<HTMLLIElement>(null);
+  const selectedId = selected?.id;
+  const focused = useRef(false);
+  const deniedLink = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (!focused.current && selectedId && targetRef.current) {
+      focusReportTarget(targetRef.current, selectedId);
+      focused.current = true;
+    }
+  }, [selectedId]);
+  useEffect(() => {
+    if (focusDenied.current) {
+      focusReportTarget(deniedLink.current);
+      focusDenied.current = null;
+    }
+  }, [revoked, focusDenied]);
   return (
     <Box>
       <Stack data-tour="e-rapor-dosya-suzgec" direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
@@ -168,55 +230,81 @@ function FilesTab() {
         </Typography>
       )}
       <ErrorAlert error={files.error} />
-      <ErrorAlert error={dlError} onRetry={() => setDlError(null)} />
+      {file !== null && !filtered && !selected && !files.isError && !files.isPending && (
+        !valid || lookup.isSuccess || (lookup.error instanceof ApiError && [403, 404].includes(lookup.error.status))
+          ? <Alert severity="info" sx={{ mb: 2 }}>{translate('Bu hesaptan bildirimdeki dosyaya erişilemiyor.')}</Alert>
+          : lookup.isError ? <ErrorAlert error={lookup.error} onRetry={() => void lookup.refetch()} />
+          : <Loading label={translate('Dosyalar yükleniyor')} />
+      )}
       {files.isLoading && <Loading label={translate('Dosyalar yükleniyor')} />}
-      {data && data.items.length === 0 && (
+      {data && rows.length === 0 && (file === null || filtered) && (
         <EmptyState
           title={filtered ? translate('Süzgece uyan dosya yok') : translate('Henüz hazırlanan dosya yok')}
           text={filtered ? translate('Süzgeçleri değiştirin ya da temizleyin.') : translate('Bir satış raporunu açıp "Arka planda hazırla"ya basın; dosya hazır olunca burada indirilir.')}
           action={!filtered && <Button component={RouterLink} to={REPORTS_PATH} variant="contained">{translate('Satış raporlarına git')}</Button>}
         />
       )}
-      {data && data.items.length > 0 && (
+      {rows.length > 0 && (
         <Stack data-tour="e-rapor-dosya-liste" spacing={1} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label={translate('Rapor dosyaları')}>
-          {data.items.map((f) => (
-            <Paper key={f.id} component="li" variant="outlined" sx={{ p: 1.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}>
-              <Box sx={{ flex: '1 1 260px', minWidth: 0 }}>
-                <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
-                  <Typography sx={{ fontWeight: 600 }}>{f.title}</Typography>
-                  <Chip size="small" label={f.format === 'xlsx' ? translate('Excel') : 'CSV'} variant="outlined" />
-                  <Chip size="small" label={translate(FILE_STATUS[f.status].label)} color={FILE_STATUS[f.status].color} />
-                </Stack>
-                <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-                  {[periodText(f.params), fmtDateTime(f.createdAt), f.createdByName, f.status === 'READY' ? `${fmtBytes(f.sizeBytes)}${f.rowCount !== null ? ' · ' + translate('{n} satır', { n: f.rowCount.toLocaleString(currentLocale()) }) : ''}` : null]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Typography>
-                {f.status === 'FAILED' && f.error && (
-                  <Typography variant="body2" color="error" sx={{ mt: 0.5 }}>
-                    {f.error}
+          {rows.map(f => {
+            const denied = revoked.has(f.id);
+            const report = denied && catalog.data?.find(c => c.slug === f.slug && /^[a-z0-9-]+$/.test(c.slug));
+            const filters = report ? reportQs(f.params ?? {}) : '';
+            return (
+              <Paper key={f.id} component="li" variant="outlined"
+                ref={f.id === file ? targetRef : undefined} tabIndex={f.id === file ? -1 : undefined}
+                aria-current={f.id === file ? 'true' : undefined}
+                sx={{ p: 1.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5,
+                  ...(f.id === file ? { borderColor: 'primary.main', bgcolor: 'action.selected', scrollMarginTop: 96 } : {}) }}>
+                <Box sx={{ flex: '1 1 260px', minWidth: 0 }}>
+                  {f.id === file && <Typography color="text.secondary" variant="caption">{translate('Bildirimdeki dosya')}</Typography>}
+                  <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+                    <Typography sx={{ fontWeight: 600 }}>{f.title}</Typography>
+                    <Chip size="small" label={f.format === 'xlsx' ? translate('Excel') : 'CSV'} variant="outlined" />
+                    {!denied && <Chip size="small" label={translate(FILE_STATUS[f.status].label)} color={FILE_STATUS[f.status].color} />}
+                  </Stack>
+                  <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                    {[periodText(f.params), fmtDateTime(f.createdAt), f.createdByName, f.status === 'READY' ? `${fmtBytes(f.sizeBytes)}${f.rowCount !== null ? ' · ' + translate('{n} satır', { n: f.rowCount.toLocaleString(currentLocale()) }) : ''}` : null]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </Typography>
-                )}
-              </Box>
-              <Stack direction="row" spacing={1} alignItems="center">
-                <Button
-                  size="small"
-                  variant="outlined"
-                  startIcon={<DownloadIcon />}
-                  disabled={f.status !== 'READY' || busy === f.id}
-                  onClick={() => void download(f)}
-                  aria-label={translate('{title} dosyasını indir', { title: f.title })}
-                >
-                  {busy === f.id ? translate('İniyor') : translate('İndir')}
-                </Button>
-                <Tooltip title={translate('Sil')}>
-                  <IconButton aria-label={translate('{title} dosyasını sil', { title: f.title })} onClick={() => setDeleting(f)} size="small">
-                    <DeleteOutlineIcon fontSize="small" />
-                  </IconButton>
-                </Tooltip>
-              </Stack>
-            </Paper>
-          ))}
+                  {denied && (
+                    <Alert severity="warning" sx={{ mt: 1 }}>
+                      {translate('Bu dosya artık erişiminiz olmayan bilgiler içeriyor. Raporu yeniden hazırlayın.')}
+                    </Alert>
+                  )}
+                  {dlError?.file.id === f.id && <ErrorAlert error={dlError.error} onRetry={() => void download(f)} />}
+                  {f.status === 'FAILED' && f.error && (
+                    <Typography variant="body2" color="error" sx={{ mt: 0.5 }}>
+                      {f.error}
+                    </Typography>
+                  )}
+                </Box>
+                <Stack direction="row" spacing={1} alignItems="center">
+                  {denied ? (
+                    <Button component={RouterLink} ref={focusDenied.current === f.id ? deniedLink : undefined}
+                      to={report ? `${REPORTS_PATH}/${report.slug}${filters ? '?' + filters : ''}` : REPORTS_PATH}>
+                      {report ? translate('Raporu aç') : translate('Satış raporlarına git')}
+                    </Button>
+                  ) : <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<DownloadIcon />}
+                    disabled={f.status !== 'READY' || busy !== null}
+                    onClick={() => void download(f)}
+                    aria-label={translate('{title} dosyasını indir', { title: f.title })}
+                  >
+                    {busy === f.id ? translate('İniyor') : translate('İndir')}
+                  </Button>}
+                  <Tooltip title={translate('Sil')}>
+                    <IconButton aria-label={translate('{title} dosyasını sil', { title: f.title })} onClick={() => setDeleting(f)} size="small">
+                      <DeleteOutlineIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                </Stack>
+              </Paper>
+            );
+          })}
         </Stack>
       )}
       <ConfirmDialog
