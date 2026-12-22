@@ -2,6 +2,7 @@ import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogContent
 import { QueryClientContext } from '@tanstack/react-query';
 import { useContext, type ReactNode } from 'react';
 
+import { isMixedCurrency, MixedCurrencyNotice } from './MixedCurrencyNotice';
 import { ApiError } from '../api/client';
 import { useDs } from '../design/ds';
 import { t, tx } from '../i18n';
@@ -24,6 +25,7 @@ export function errorText(err: unknown): string {
 export function ErrorAlert({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const qc = useContext(QueryClientContext);
   if (!error) return null;
+  if (isMixedCurrency(error)) return <MixedCurrencyNotice error={error} />;
   const failed = onRetry ? [] : (qc?.getQueryCache().findAll({ predicate: (q) => q.state.error === error }) ?? []);
   const retry = onRetry ?? (failed.length ? () => failed.forEach((q) => void qc!.refetchQueries({ queryKey: q.queryKey, exact: true })) : undefined);
   return (

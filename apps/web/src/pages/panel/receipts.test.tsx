@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DiscountReport, MyAccess, SaleAlertCounts, SaleAlertRow, SaleAlertSettings, SaleAlertSummary, SaleDetail, SaleListRow, SalesList } from '../../api/types';
 import {
@@ -17,9 +17,12 @@ import {
   rulesToForm,
   salesListPath,
 } from '../../lib/receipts';
-import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, type Route, signedInRoutes } from '../../test/fakeApi';
+import { saveBlob } from '../../lib/download';
+import { ACCOUNT_ID, branch, BRANCH_ID, business, BUSINESS_ID, type FakeRequest, gate, mixedCurrency, ownerAccess, reply, type Route, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { navFor } from './PanelLayout';
+
+vi.mock('../../lib/download', () => ({ saveBlob: vi.fn() }));
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
 const SALE_1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
@@ -970,5 +973,361 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
     renderApp(`/panel/fisler?fis=${SALE_2}`, { ...signedIn, routes: routes(ownerAccess(), { [`GET /sales/${SALE_2}`]: detail() }) });
     await screen.findByRole('dialog', { name: /Fiş 1043/ });
     expect(screen.queryByRole('region', { name: 'Adisyon düzeltme' })).not.toBeInTheDocument();
+  });
+});
+
+describe('fişlerde kayıtlı para birimi', () => {
+  const WEEK = '/panel/fisler?bas=2026-12-07&bit=2026-12-13';
+  const MODA = '66666666-6666-4666-8666-666666666666';
+  const inCurrency = (currency: string, rows = salesList().rows): SalesList => ({ ...salesList(rows.map((r) => ({ ...r, currency }))), currency, currencies: [currency] });
+  /** Bir fiş lira, bir fiş avro, bir fiş de tanınmayan bir kodla kayıtlı. */
+  const mixedList = (): SalesList => ({
+    ...salesList([row({ currency: 'TRY' }), row({ id: SALE_2, receiptNo: '1043', currency: 'EUR', total: 12_000, paidTotal: 12_000 }), row({ id: SALE_3, receiptNo: '1044', currency: 'E1R', total: 30_000, paidTotal: 30_000 })]),
+    sums: { total: null, discountTotal: null, guests: 5 }, currency: null, currencies: ['E1R', 'EUR', 'TRY'],
+  });
+  const setting = (currency: string) => ({ 'GET /businesses': [{ ...business, currency }] });
+  const footer = () => screen.getByRole('row', { name: /^Toplam \(/ });
+  const receiptRow = (no: string) => screen.getByRole('button', { name: `Fiş ${no} ayrıntısı` }).closest('tr')!;
+  const exportButtons = () => screen.getAllByRole('button', { name: /^(CSV|Excel|Seçilenleri|Sayfadaki kapalı)/ });
+
+  beforeEach(() => vi.mocked(saveBlob).mockClear());
+
+  it.each([
+    ['TRY', 'EUR', '₺', '€'],
+    ['EUR', 'TRY', '€', '₺'],
+  ])('%s ile kaydedilen fişler, işletme ayarı %s olduktan sonra da kendi biriminde kalır', async (stored, now, symbol, other) => {
+    renderApp(`${WEEK}&fis=${SALE_2}`, {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        ...setting(now),
+        'GET /sales': inCurrency(stored),
+        [`GET /sales/${SALE_2}`]: detail({ currency: stored, status: 'COMPLETED', cancelledAt: null, cancelledAfterClose: false, flags: [], paidTotal: 11_000, discountTotal: 1_000, payments: [{ method: 'CARD', label: 'Kart', amount: 11_000 }] }),
+      }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: /Fiş 1043/ });
+    // Toplam, ödenen, KDV, kalem birim fiyatı, ödeme ve fark cümlesi aynı birimde.
+    for (const amount of ['120,00', '110,00', '10,91', '45,00']) expect(dialog).toHaveTextContent(symbol + amount);
+    expect(dialog).toHaveTextContent(`Ödenen tutar fiş toplamından ${symbol}10,00 eksik.`);
+    expect(dialog).not.toHaveTextContent(other);
+
+    const table = screen.getByRole('table', { name: 'Fişler', hidden: true });
+    expect(table).toHaveTextContent(`${symbol}450,00`);
+    expect(table).toHaveTextContent(`${symbol}870,00`);
+    expect(table).not.toHaveTextContent(other);
+  });
+
+  it('karma listede her fiş kendi biriminde kalır; ortak toplam ve dosya alma kapanır', async () => {
+    const { api } = renderApp(WEEK, { ...signedIn, routes: routes(ownerAccess(), { 'GET /sales': mixedList() }) });
+    const table = await screen.findByRole('table', { name: 'Fişler' });
+    expect(receiptRow('1042')).toHaveTextContent('₺450,00');
+    expect(receiptRow('1043')).toHaveTextContent('€120,00');
+    expect(receiptRow('1044')).toHaveTextContent('300,00 E1R');
+
+    expect(footer()).toHaveTextContent(/^Toplam \(3 fiş\)5––$/);
+    expect(screen.getByText(/Birden çok para birimi\. Toplam hesaplanmadı\./)).toHaveTextContent('(EUR, TRY)');
+    expect(screen.queryByText(/iptal ve iade fişlerinin tutarını da içerir/)).not.toBeInTheDocument();
+    expect(exportButtons().length).toBeGreaterThanOrEqual(5);
+    for (const button of exportButtons()) expect(button).toBeDisabled();
+    expect(within(table).queryByRole('checkbox', { name: 'Fiş 1042 seç' })).not.toBeInTheDocument();
+    expect(api.calls.filter((c) => /export|e-adisyon/.test(c.path))).toHaveLength(0);
+  });
+
+  it('tek para biriminde dosya kaydedilir', async () => {
+    renderApp(WEEK, { ...signedIn, routes: routes(ownerAccess(), { 'GET /sales': inCurrency('EUR'), 'GET /sales/receipts/export': 'dosya' }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'CSV' }));
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledWith(expect.anything(), 'fisler.csv'));
+    expect(footer()).toHaveTextContent('€870,00');
+  });
+
+  it.each([
+    ['CSV', 'GET /sales/receipts/export'],
+    ['Excel', 'GET /sales/receipts/export'],
+    ['Sayfadaki kapalı adisyonların hepsi (2)', 'POST /sales/receipts/e-adisyon'],
+  ])('%s hazırlanırken ikinci para birimi gelirse dosya kaydedilmez, eski toplam kalkar', async (name, route) => {
+    const { api } = renderApp(WEEK, { ...signedIn, routes: routes(ownerAccess(), { 'GET /sales': inCurrency('EUR'), [route]: mixedCurrency('EUR', 'TRY') }) });
+    const button = await screen.findByRole('button', { name });
+    expect(footer()).toHaveTextContent('€870,00');
+    await userEvent.click(button);
+
+    expect(await screen.findByText(/Birden çok para birimi\. Toplam hesaplanmadı\./)).toHaveTextContent('(EUR, TRY)');
+    expect(saveBlob).not.toHaveBeenCalled();
+    expect(api.calls.filter((c) => /export|e-adisyon/.test(c.path))).toHaveLength(1);
+    expect(footer()).not.toHaveTextContent('€');
+    // Tek tek fişler geçerli; yalnız ortak toplam ve dosyalar kapanır.
+    expect(receiptRow('1042')).toHaveTextContent('€450,00');
+    for (const b of exportButtons()) expect(b).toBeDisabled();
+  });
+
+  it('avro şubeden lira şubeye geçince tutarlar yeni birimle etiketlenmez; yoldaki eski dosya kaydedilmez', async () => {
+    const lira = gate(inCurrency('TRY', [row({ id: SALE_3, receiptNo: '2001', branchId: MODA, branchName: 'Moda' })]));
+    const file = gate('dosya');
+    const { api } = renderApp(`${WEEK}&sube=${BRANCH_ID}`, {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        'GET /branches': [branch, { ...branch, id: MODA, name: 'Moda' }],
+        'GET /sales': (req: FakeRequest) => (req.query.get('branchId') === MODA ? lira.route() : inCurrency('EUR')),
+        'GET /sales/receipts/export': file.route,
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'CSV' }));
+    await waitFor(() => expect(api.find('GET', '/sales/receipts/export')).toHaveLength(1));
+    await pick('Şube', 'Moda');
+    await waitFor(() => expect(lastQuery(api, '/sales').get('branchId')).toBe(MODA));
+
+    // Yeni yanıt gelene kadar eski avro tutarlara lira işareti konmaz, dosya istenemez.
+    expect(screen.queryByText(/₺/)).not.toBeInTheDocument();
+    for (const button of screen.queryAllByRole('button', { name: /^(CSV|Excel)$/ })) expect(button).toBeDisabled();
+    file.open();
+    lira.open();
+    await screen.findByRole('button', { name: 'Fiş 2001 ayrıntısı' });
+    expect(receiptRow('2001')).toHaveTextContent('₺450,00');
+    expect(footer()).toHaveTextContent('₺870,00');
+    expect(screen.queryByText(/€/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'CSV' })).toBeEnabled();
+    expect(saveBlob).not.toHaveBeenCalled();
+  });
+
+  it('avro satış ekranı fişinde ek tutarlar, adisyon düzeltme, ödeme formu ve ürün değiştirme avro kalır', async () => {
+    const TICKET = '99999999-9999-4999-8999-999999999999';
+    const line = { id: 'l1', name: 'Latte', quantity: 2, unitPrice: 4_500, total: 9_000 };
+    const { api } = renderApp(`${WEEK}&fis=${SALE_2}`, {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        ...setting('TRY'),
+        'GET /sales': inCurrency('EUR'),
+        [`GET /sales/${SALE_2}`]: detail({ currency: 'EUR', sourceKind: 'POS', status: 'OPEN', cancelledAt: null, cancelledAfterClose: false, flags: [], tipTotal: 1_500, serviceCharge: 700, treatTotal: 3_300 }),
+        [`GET /pos-admin/tickets/by-sale/${SALE_2}`]: {
+          ticket: { id: TICKET, number: 43, status: 'OPEN', total: 12_000, paidTotal: 5_000, remaining: 7_000, tipTotal: 1_500, lines: [line], payments: [{ id: 'p1', kind: 'CASH', name: 'Nakit', amount: 5_000, tip: 1_500, status: 'SUCCESS' }] },
+          refunds: [{ id: 'r1', amount: 2_000, createdAt: '2026-12-12T10:20:00Z' }],
+          paymentMethods: [{ id: 'm1', name: 'Nakit', kind: 'CASH' }],
+          panel: { closingLocked: false, editWindowDays: 14, editable: true, restorable: [], can: { addPayment: true, close: true, removeLine: true, reopen: true, voidPayment: true, changeProduct: true } },
+        },
+        [`GET /pos-admin/tickets/${TICKET}/lines/l1/products`]: { items: [{ menuItemId: 'ayran', name: 'Ayran', unitPrice: 2_500, needsSelection: false }], current: { unitPrice: 4_500, quantity: 2 } },
+        [`POST /pos-admin/tickets/${TICKET}/lines/l1/change-product/preview`]: {
+          lineId: 'l1', quantity: 2, keepPrice: false, from: { menuItemId: 'latte', name: 'Latte', unitPrice: 4_500, amount: 9_000 }, to: { menuItemId: 'ayran', name: 'Ayran', unitPrice: 2_500, listUnitPrice: 2_500, amount: 5_000 },
+          lineDiff: -4_000, ticket: { status: 'OPEN', totalBefore: 12_000, totalAfter: 8_000, diff: -4_000, paid: 5_000, pending: 0, balanceAfter: 3_000, outcome: 'STAYS_OPEN' }, stock: { saleDeduction: false, fromRecipe: false, toRecipe: false }, needsIncrease: false, allowed: true,
+        },
+        [`POST /pos-admin/tickets/${TICKET}/payments`]: {},
+      }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: /Fiş 1043/ });
+    const actions = await within(dialog).findByRole('region', { name: 'Adisyon düzeltme' });
+    for (const amount of ['€120,00', '€50,00', '€90,00', '€20,00', 'Kalan €70,00 ödenmeden adisyon kapatılamaz.', '€15,00 bahşiş']) expect(actions).toHaveTextContent(amount);
+    for (const amount of ['€7,00', '€15,00 (toplama girmez)', '€33,00']) expect(dialog).toHaveTextContent(amount);
+
+    await userEvent.click(within(actions).getByRole('button', { name: /ürününü değiştir|Ürünü değiştir/ }));
+    const change = await screen.findByRole('dialog', { name: 'Ürünü değiştir' });
+    expect(change).toHaveTextContent('Latte · 2 adet · €90,00');
+    await userEvent.click(await within(change).findByRole('button', { name: /Ayran.*€25,00/ }));
+    expect(await within(change).findByText('€120,00 → €80,00')).toBeInTheDocument();
+    expect(change).toHaveTextContent('−€40,00');
+    expect(change).toHaveTextContent('değişimden sonra kalan €30,00');
+    expect(change).not.toHaveTextContent('₺');
+    await userEvent.click(within(change).getByRole('button', { name: 'Vazgeç' }));
+    await waitFor(() => expect(change).not.toBeInTheDocument());
+
+    await userEvent.click(within(actions).getByRole('button', { name: 'Ödeme ekle' }));
+    const form = await screen.findByRole('dialog', { name: 'Ödeme ekle' });
+    const amount = within(form).getByRole('textbox', { name: /^Tutar \(EUR\)/ });
+    await userEvent.clear(amount);
+    await userEvent.type(amount, '70,01');
+    await userEvent.click(within(form).getByRole('button', { name: 'Ödemeyi kaydet' }));
+    expect(within(form).getByText('Tutar kalandan (€70,00) fazla olamaz.')).toBeInTheDocument();
+    expect(api.calls.some((c) => c.method === 'POST' && c.path.endsWith('/payments'))).toBe(false);
+    expect(form).not.toHaveTextContent(/₺|TL/);
+    expect(dialog).not.toHaveTextContent('₺');
+  });
+
+  it.each([
+    ['EUR', '₺', '€'],
+    ['TRY', '€', '₺'],
+    [undefined, 'yok', ''],
+  ])('iade fişinden açılan adisyon asıl satışın biriminde; alan yoksa işaret konmaz (%s)', async (original, other, symbol) => {
+    // İade fişinin kendi birimi asıl satıştan farklı kaydedilmiş olabilir.
+    const refund = original === 'EUR' ? 'TRY' : 'EUR';
+    const own = refund === 'EUR' ? '€' : '₺';
+    renderApp(`${WEEK}&fis=${SALE_2}`, {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        ...setting(refund),
+        [`GET /sales/${SALE_2}`]: detail({ currency: refund, type: 'RETURN', sourceKind: 'POS', status: 'COMPLETED', cancelledAt: null, cancelledAfterClose: false, flags: [] }),
+        [`GET /pos-admin/tickets/by-sale/${SALE_2}`]: {
+          ...(original && { currency: original }),
+          ticket: { id: 'a1', number: 43, status: 'OPEN', total: 61_000, paidTotal: 25_000, remaining: 36_000, tipTotal: 1_500, refundedTotal: 2_000, lines: [{ id: 'l1', name: 'Latte', quantity: 2, unitPrice: 4_600, total: 9_200 }], payments: [{ id: 'p1', kind: 'CASH', name: 'Nakit', amount: 25_000, tip: 1_500, status: 'SUCCESS' }] },
+          events: [{ id: 'e1', at: '2026-12-12T10:20:00Z', type: 'PAY', label: 'Ödeme alındı', actorName: 'Can Demir', terminalName: null, amount: 25_000, panel: false, payload: null }],
+          refunds: [{ id: 'r1', amount: 2_000, createdAt: '2026-12-12T10:20:00Z' }],
+          paymentMethods: [{ id: 'm1', name: 'Nakit', kind: 'CASH' }],
+          panel: { closingLocked: false, editWindowDays: 14, editable: true, restorable: [], can: { addPayment: true, close: true, removeLine: true, reopen: true, voidPayment: true } },
+        },
+      }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: /Fiş 1043/ });
+    const actions = await within(dialog).findByRole('region', { name: 'Adisyon düzeltme' });
+    for (const amount of ['610,00', '250,00', '360,00', '92,00', '20,00', '15,00']) expect(actions).toHaveTextContent(symbol + amount);
+    expect(actions).toHaveTextContent(`Kalan ${symbol}360,00 ödenmeden adisyon kapatılamaz.`);
+    expect(actions).not.toHaveTextContent(other);
+    if (!original) expect(actions.textContent).not.toMatch(/[₺€]|TL|TRY|EUR/);
+    // Fişin kendi tutarı iadenin kayıtlı biriminde kalır.
+    expect(dialog).toHaveTextContent(`${own}120,00`);
+
+    await userEvent.click(within(actions).getByRole('button', { name: 'Ödeme ekle' }));
+    const form = await screen.findByRole('dialog', { name: 'Ödeme ekle' });
+    const label = { EUR: /^Tutar \(EUR\)/, TRY: /^Tutar \(TL\)/ }[original ?? ''] ?? /^Tutar(?! \()/;
+    expect(within(form).getByRole('textbox', { name: label })).toBeInTheDocument();
+    expect(form).toHaveTextContent(`${symbol}360,00`);
+    if (!original) expect(form.textContent).not.toMatch(/[₺€]|TL|TRY|EUR/);
+  });
+
+  it('normal satış fişinde eski sunucu birim göndermezse satışın kendi birimi kullanılır', async () => {
+    renderApp(`${WEEK}&fis=${SALE_2}`, {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        ...setting('TRY'),
+        [`GET /sales/${SALE_2}`]: detail({ currency: 'EUR', sourceKind: 'POS', status: 'OPEN', cancelledAt: null, cancelledAfterClose: false, flags: [] }),
+        [`GET /pos-admin/tickets/by-sale/${SALE_2}`]: { ticket: { id: 'a1', number: 43, status: 'OPEN', total: 61_000, paidTotal: 0, remaining: 61_000, lines: [], payments: [] } },
+      }),
+    });
+    const actions = await screen.findByRole('region', { name: 'Adisyon düzeltme' });
+    expect(actions).toHaveTextContent('€610,00');
+    expect(actions).not.toHaveTextContent('₺');
+  });
+
+  it.each([
+    ['EUR', '€', { total: 111_000, discountTotal: 2_000, guests: 9 }],
+    ['TRY', '₺', { total: 111_000, discountTotal: 2_000, guests: 9 }],
+    ['karma', '', { total: null, discountTotal: null, guests: 9 }],
+    [undefined, '₺', { total: 111_000, discountTotal: 2_000, guests: 9 }],
+  ])('dosya karma dönünce boşalan alt toplam, süzgeç değişince yeni liste gelene kadar geri gelmez (%s)', async (next, symbol, sums) => {
+    const first = inCurrency('EUR');
+    first.sums.guests = 5;
+    const late = gate({ ...salesList(), sums, ...(next === 'karma' ? { currency: null, currencies: ['EUR', 'TRY'] } : next && { currency: next, currencies: [next] }) });
+    const { api } = renderApp(WEEK, {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        'GET /sales': (req: FakeRequest) => (req.query.get('type') || req.query.get('kind') || req.query.get('status') || req.query.get('method') ? late.route() : first),
+        'GET /sales/receipts/export': mixedCurrency('EUR', 'TRY'),
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'CSV' }));
+    expect(await screen.findByText(/Birden çok para birimi\. Toplam hesaplanmadı\./)).toBeInTheDocument();
+    expect(footer()).toHaveTextContent(/––$/);
+
+    const before = api.find('GET', '/sales').length;
+    await pick('Ödeme tipi', 'Nakit');
+    await waitFor(() => expect(api.find('GET', '/sales').length).toBeGreaterThan(before));
+    // Eski satırlar soluk durur; eski alt toplam ve misafir sayısı geri yazılmaz.
+    expect(receiptRow('1042')).toHaveTextContent('€450,00');
+    expect(footer()).toHaveTextContent(/^Toplam \(3 fiş\)–––$/);
+    expect(screen.queryByText(/iptal ve iade fişlerinin tutarını da içerir/)).not.toBeInTheDocument();
+    for (const button of screen.getAllByRole('button', { name: /^(CSV|Excel)$/ })) expect(button).toBeDisabled();
+
+    late.open();
+    await waitFor(() => expect(footer()).toHaveTextContent(next === 'karma' ? /^Toplam \(3 fiş\)9––$/ : `9${symbol}1.110,00${symbol}20,00`));
+    if (next === 'karma') expect(screen.getByRole('button', { name: 'CSV' })).toBeDisabled();
+    else {
+      expect(screen.getByRole('button', { name: 'CSV' })).toBeEnabled();
+      expect(screen.queryByText(/Birden çok para birimi/)).not.toBeInTheDocument();
+    }
+  });
+
+  it('iade fişinde birim bilinmiyorsa geçersiz tutar uyarısı da birim adı vermez', async () => {
+    const { api } = renderApp(`${WEEK}&fis=${SALE_2}`, {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        [`GET /sales/${SALE_2}`]: detail({ currency: 'EUR', type: 'RETURN', sourceKind: 'POS', status: 'COMPLETED', cancelledAt: null, cancelledAfterClose: false, flags: [] }),
+        [`GET /pos-admin/tickets/by-sale/${SALE_2}`]: {
+          ticket: { id: 'a1', number: 43, status: 'OPEN', total: 61_000, paidTotal: 25_000, remaining: 36_000, lines: [], payments: [] },
+          paymentMethods: [{ id: 'm1', name: 'Nakit', kind: 'CASH' }],
+          panel: { closingLocked: false, editWindowDays: 14, editable: true, restorable: [], can: { addPayment: true, close: true, removeLine: true, reopen: true, voidPayment: true } },
+        },
+      }),
+    });
+    const actions = await screen.findByRole('region', { name: 'Adisyon düzeltme' });
+    await userEvent.click(within(actions).getByRole('button', { name: 'Ödeme ekle' }));
+    const form = await screen.findByRole('dialog', { name: 'Ödeme ekle' });
+    const amount = within(form).getByRole('textbox', { name: /^Tutar/ });
+    await userEvent.clear(amount);
+    await userEvent.type(amount, 'abc');
+    await userEvent.click(within(form).getByRole('button', { name: 'Ödemeyi kaydet' }));
+    const alert = await within(form).findByRole('alert');
+    expect(api.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/payments'))).toHaveLength(0);
+    expect(alert).toHaveTextContent('Geçerli bir tutar yazın');
+    expect(alert.textContent).not.toMatch(/[₺€]|TL|TRY|EUR/);
+  });
+
+  it('dosya karma dönünce boşalan alt toplam, başka süzgeçten geri dönülünce de yeni liste gelene kadar yazılmaz', async () => {
+    const again = gate({ ...salesList(), sums: { total: null, discountTotal: null, guests: 9 }, currency: null, currencies: ['EUR', 'TRY'] });
+    let conflict = false;
+    const { api } = renderApp(WEEK, {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        'GET /sales': (req: FakeRequest) => (req.query.get('method') ? inCurrency('EUR', [row({ id: SALE_3, receiptNo: '2001' })]) : conflict ? again.route() : inCurrency('EUR')),
+        'GET /sales/receipts/export': mixedCurrency('EUR', 'TRY'),
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'CSV' }));
+    expect(await screen.findByText(/Birden çok para birimi\. Toplam hesaplanmadı\./)).toBeInTheDocument();
+    expect(footer()).toHaveTextContent(/––$/);
+    conflict = true;
+
+    await pick('Ödeme tipi', 'Nakit');
+    expect(await screen.findByRole('button', { name: 'Fiş 2001 ayrıntısı' })).toBeInTheDocument();
+    const before = api.find('GET', '/sales').length;
+    await pick('Ödeme tipi', 'Bütün ödeme tipleri');
+    await waitFor(() => expect(api.find('GET', '/sales').length).toBeGreaterThan(before));
+    expect(receiptRow('1042')).toHaveTextContent('€450,00');
+    expect(footer()).toHaveTextContent(/––$/);
+    again.open();
+    await waitFor(() => expect(footer()).toHaveTextContent(/^Toplam \(3 fiş\)9––$/));
+  });
+
+  const alertsIn = (list: ReturnType<typeof alerts>, codes: string[]) => ({
+    ...list, rows: list.rows.map((r, i) => ({ ...r, currency: codes[i % codes.length] })), currency: codes.length === 1 ? codes[0] : null, currencies: codes,
+  });
+
+  it('şüpheli işlemlerde karma kapsam: eski özet kalkar, fişler kendi biriminde kalır', async () => {
+    renderApp(`${WEEK}&sekme=supheli&sube=${BRANCH_ID}`, {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        'GET /branches': [branch, { ...branch, id: MODA, name: 'Moda' }],
+        'GET /sales-alerts': (req: FakeRequest) => alertsIn(alerts(), req.query.get('branchId') ? ['EUR'] : ['TRY', 'EUR']),
+        'GET /sales-alerts/summary': (req: FakeRequest) => (req.query.get('branchId') ? { ...summary(), currency: 'EUR', currencies: ['EUR'] } : mixedCurrency('EUR', 'TRY')),
+      }),
+    });
+    expect(await screen.findByRole('region', { name: 'Kapandıktan sonra iptal' })).toHaveTextContent('€120,00');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'CSV indir' })).toBeEnabled());
+
+    await pick('Şube', 'Bütün şubeler');
+    expect(await screen.findByText(/Birden çok para birimi\. Toplam hesaplanmadı\./)).toHaveTextContent('(EUR, TRY)');
+    expect(screen.queryByRole('region', { name: 'Kapandıktan sonra iptal' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Şubeye göre' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'CSV indir' })).toBeDisabled();
+    const rows = within(await screen.findByRole('table', { name: 'Şüpheli işlemler' })).getAllByRole('row');
+    await waitFor(() => expect(rows[1]).toHaveTextContent('₺120,00'));
+    expect(rows[2]).toHaveTextContent('€300,00');
+  });
+
+  it.each([
+    ['supheli', 'CSV indir', 'Kapandıktan sonra iptal', '€120,00'],
+    ['indirim', 'Personele göre indirim: CSV indir', 'Toplam indirim', '€600,00'],
+  ])('%s sekmesinde dosya alınırken ikinci para birimi gelirse özet kalkar, dosya kaydedilmez', async (tab, name, tile, amount) => {
+    renderApp(`${WEEK}&sekme=${tab}`, {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        ...setting('TRY'),
+        'GET /sales-alerts': alertsIn(alerts(), ['EUR']),
+        'GET /sales-alerts/summary': { ...summary(), currency: 'EUR', currencies: ['EUR'] },
+        'GET /sales-alerts/discounts': { ...discounts(), currency: 'EUR', currencies: ['EUR'] },
+        'GET /sales-alerts/export': mixedCurrency('EUR', 'TRY'),
+      }),
+    });
+    expect(await screen.findByRole('region', { name: tile })).toHaveTextContent(amount);
+    expect(screen.queryByText(/₺/)).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name }));
+    expect(await screen.findByText(/Birden çok para birimi\. Toplam hesaplanmadı\./)).toHaveTextContent('(EUR, TRY)');
+    expect(saveBlob).not.toHaveBeenCalled();
+    expect(screen.queryByRole('region', { name: tile })).not.toBeInTheDocument();
+    for (const button of screen.queryAllByRole('button', { name })) expect(button).toBeDisabled();
   });
 });

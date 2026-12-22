@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { type AiOverview } from '../../lib/ai';
-import { ACCOUNT_ID, branch, ownerAccess, reply, signedInRoutes, staffAccess, type Route } from '../../test/fakeApi';
+import { datePresets, type SalesReport } from '../../lib/salesReports';
+import { ACCOUNT_ID, branch, mixedCurrency, ownerAccess, reply, signedInRoutes, staffAccess, type FakeRequest, type Route } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 
 const daily = { key: 'daily_priorities', question: 'Bugün neye öncelik vermeliyim?', category: 'OPERATIONS', categoryLabel: 'Operasyon', featured: true } as const;
@@ -117,5 +118,58 @@ describe('Asistan günlük işleri', () => {
     expect(await panel.findByRole('alert')).toBeVisible();
     await userEvent.click(panel.getByRole('button', { name: 'Yeni konuşma' }));
     expect(panel.getByLabelText('Sorunuzu yazın')).toBeEnabled();
+  });
+});
+
+describe('Asistan rapor yanıtlarında kayıtlı para birimi', () => {
+  const place = { id: branch.id, businessName: 'Yılmaz Kafe', name: branch.name, timezone: 'Europe/Istanbul', cutoffHour: 0 };
+  const catalog = [{ slug: 'sell-counts', title: 'Satış adetleri', group: 'Ürün', description: '', filters: ['range'] }];
+  const answer = (req: FakeRequest, over: Partial<SalesReport>): SalesReport => ({
+    slug: 'sell-counts', title: 'Satış adetleri', description: '', paged: false, limit: 100, offset: 0, branchCount: 1, generatedAt: '2026-12-13T09:00:00Z',
+    range: { fromDay: req.query.get('from')!, toDay: req.query.get('to')! },
+    cards: [{ key: 'top', label: 'En yüksek', value: 'İçecek', kind: 'text', hint: '%75' }, { key: 'revenue', label: 'Ciro', value: 120_000, kind: 'money' }],
+    columns: [{ key: 'label', label: 'Kategori', kind: 'text' }, { key: 'revenue', label: 'Ciro', kind: 'money' }, { key: 'share', label: 'Pay', kind: 'percent' }],
+    rows: [{ label: 'İçecek', revenue: 90_000, share: 75 }, { label: 'Yemek', revenue: 30_000, share: 25 }], ...over,
+  });
+  async function ask(route: (req: FakeRequest) => unknown) {
+    const { panel, api } = await open({
+      'GET /notifications/preferences': { assistantBriefBranches: [place] },
+      'GET /sales-reports': catalog,
+      'GET /sales-reports/sell-counts': route,
+    });
+    await userEvent.click(panel.getByRole('button', { name: 'Rapor ara' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'En çok ciro hangi kategoride?' }));
+    return { dialog: await screen.findByRole('dialog', { name: 'En çok ciro hangi kategoride?' }), api };
+  }
+
+  it.each([
+    ['EUR', '€', '₺'],
+    ['TRY', '₺', '€'],
+    [undefined, '₺', '€'],
+  ])('kartlar ve tablo raporun biriminde yazılır (%s)', async (currency, symbol, other) => {
+    const { dialog } = await ask((req) => answer(req, currency ? { currency, currencies: [currency] } : {}));
+    const rows = within(await within(dialog).findByRole('table', { name: 'En çok ciro hangi kategoride?' })).getAllByRole('row');
+    expect(rows[1]).toHaveTextContent(`İçecek${symbol}900,00%75`);
+    expect(rows[2]).toHaveTextContent(`Yemek${symbol}300,00%25`);
+    expect(dialog).toHaveTextContent(`Ciro${symbol}1.200,00`);
+    expect(dialog).not.toHaveTextContent(other);
+  });
+
+  it('karma kapsamda tutar yerine ortak uyarı çıkar; tarih değişince tek birimli yanıt kendi işaretiyle gelir', async () => {
+    const yesterday = datePresets().find((p) => p.key === 'yesterday')!.label;
+    let mixed = true;
+    const { dialog, api } = await ask((req) => (mixed ? mixedCurrency('EUR', 'TRY') : answer(req, { currency: 'EUR', currencies: ['EUR'] })));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Birden çok para birimi. Toplam hesaplanmadı. (EUR, TRY)');
+    expect(within(dialog).queryByRole('table')).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Tekrar dene' })).toBeNull();
+    expect(dialog.textContent).not.toMatch(/[₺€]/);
+    mixed = false;
+    const before = api.find('GET', '/sales-reports/sell-counts').length;
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Tarih aralığı' }));
+    await userEvent.click(await screen.findByRole('option', { name: yesterday }));
+    await waitFor(() => expect(api.find('GET', '/sales-reports/sell-counts').length).toBeGreaterThan(before));
+    await waitFor(() => expect(dialog).toHaveTextContent('Ciro€1.200,00'));
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(dialog).not.toHaveTextContent('₺');
   });
 });

@@ -383,6 +383,23 @@ const SORT_KEYS = ['name', 'status', 'cost', 'salePrice', 'margin', 'sold'] as c
 
 export function StockRecipesPage() {
   const scope = useStockScope();
+  const [requested, setRequested] = useUrlParam('isletme');
+  // Bir rapordan gelindiğinde seçili şube başka bir işletmeye ait olabilir.
+  // Yalnızca erişilebilir işletmeyi aç. Ortak şube seçimini değiştirme.
+  if (requested && scope.list.isPending) return <Loading />;
+  if (requested && scope.list.error) return <ErrorAlert error={scope.list.error} />;
+  if (requested && !scope.businesses.some((b) => b.id === requested)) {
+    return (
+      <Alert severity="warning" action={<Button onClick={() => setRequested('')}>{t('Seçimi kaldır')}</Button>}>
+        {t('Rapordaki işletme reçete listesinde bulunamadı.')}
+      </Alert>
+    );
+  }
+  const selected = requested ? { ...scope, businessId: requested, setBusinessId: setRequested } : scope;
+  return <BusinessRecipes key={selected.businessId} scope={selected} />;
+}
+
+function BusinessRecipes({ scope }: { scope: ReturnType<typeof useStockScope> }) {
   const [kindRaw, setKind] = useUrlParam('tur', 'MENU');
   const kind: RecipeKind = kindRaw === 'SEMI' ? 'SEMI' : 'MENU';
   const [status, setStatus] = useUrlParam('durum', 'all');
