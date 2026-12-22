@@ -3,6 +3,9 @@
  * kırılır. Her tablo ya `account_id` taşır ve satır düzeyi güvenlik altında
  * olur, ya da bilinçli istisna listesindedir.
  */
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { Prisma } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -66,6 +69,24 @@ describe('hesap ayrımı kapsamı', () => {
       if (r.policies === 0) problems.push(`${r.table}: politika yok`);
     }
     expect(problems).toEqual([]);
+  });
+
+  it('kodun çağırdığı her veritabanı işlevini uygulama rolü çalıştırabilir', async () => {
+    // İzni unutulan işlev yalnız günlüğe hata yazar: zamanlanmış iş sessizce hiç çalışmaz.
+    const role = new URL(testEnv().appUrl).username;
+    const { rows } = await db.query(`
+      SELECT p.proname AS name, bool_and(has_function_privilege($1, p.oid, 'EXECUTE')) AS allowed
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.prorettype <> 'trigger'::regtype
+      GROUP BY p.proname ORDER BY p.proname`, [role]);
+    const root = join(__dirname, '../src');
+    const code = readdirSync(root, { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts'))
+      .map((f) => readFileSync(join(root, f), 'utf8'))
+      .join('\n');
+    const called = rows.filter((r) => new RegExp(`\\b${r.name}\\(`).test(code));
+    expect(called.length).toBeGreaterThan(50);
+    expect(called.filter((r) => !r.allowed).map((r) => r.name)).toEqual([]);
   });
 
   it('otomatik filtre her hesaba ait modeli tanıyor', () => {
