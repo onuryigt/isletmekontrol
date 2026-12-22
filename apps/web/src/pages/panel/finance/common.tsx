@@ -49,12 +49,14 @@ export function FinanceBranchSelect(props: {
 }) {
   // Bölge tanımı varsa şubeler bölge › alan başlıkları altında (k-ag).
   const regions = useRegionMap(props.branches.length);
+  const showAll = props.allLabel !== undefined && props.value === '' && props.branches.length > 0;
   return (
     <TextField
       select
       size="small"
       label={props.label ?? t('Şube')}
       value={props.branches.some((b) => b.id === props.value) ? props.value : ''}
+      slotProps={showAll ? { select: { displayEmpty: true }, inputLabel: { shrink: true } } : undefined}
       onChange={(e) => props.onChange(e.target.value)}
       required={props.required}
       fullWidth={props.fullWidth}
