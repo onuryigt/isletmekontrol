@@ -141,6 +141,8 @@ interface DeviceOpts {
   role: 'hub' | 'client' | null;
   cloud: ReturnType<typeof fakeCloud>;
   clock: { t: number };
+  /** Verilirse bekleme süresi de bu saatle ölçülür; yavaş makinede deneme sayısı değişmez. */
+  engineClock?: { t: number };
   shell?: boolean;
   transport?: RelayTransport;
   assignment?: HubAssignment;
@@ -179,6 +181,7 @@ function device(o: DeviceOpts): Device {
     newId: uuid,
     assignTempNumber: async () => ++temp,
     backoffBaseMs: 1,
+    ...(o.engineClock ? { now: () => o.engineClock!.t } : {}),
     holdEntry: (e) => holder.link?.holds(e) ?? false,
     isHub: () => holder.link?.role === 'hub',
   });
@@ -803,7 +806,7 @@ describe('aktarılan kaydın çakışması asıl cihazda çözülür', () => {
   it('§24: aktarılmış ödemenin kalıcı reddi kaydı takılı bırakmaz (yöneticide, kuyruktan çıkar); yarış sınırlı denenir', async () => {
     const clock = { t: Date.now() };
     const cloud = fakeCloud();
-    const hub = device({ role: 'hub', cloud, clock });
+    const hub = device({ role: 'hub', cloud, clock, engineClock: clock });
     await hub.outbox.ready;
     const payCmd = { type: 'PAY', paymentMethodId: 'nakit', amount: 100, mode: 'AMOUNT', tendered: 100, expectedRemaining: 100, offline: true } as never;
     const P1 = '77777777-7777-4777-8777-777777777771';
