@@ -57,6 +57,7 @@ import { unitLabel, useAccountMutation, useBranches, useBusinesses, useInvitatio
 import { useAccess, useSession } from '../../lib/session';
 import { BranchSelect } from './BranchFilter';
 import { InviteDialog, MemberDialog, PendingInvitations } from './PeopleDialogs';
+import { TillStaffEntry } from './TillStaff';
 import { hoursText, NowBadge } from './personShared';
 import { rateText, WageDialog } from './WageDialog';
 import { t as translate, tx } from '../../i18n';
@@ -219,7 +220,7 @@ export function PeoplePage() {
   const [editing, setEditing] = useState<Member | null>(null);
   const [removing, setRemoving] = useState<Member | null>(null);
   const [wage, setWage] = useState<Member | null>(null);
-  const { api, accountId } = useSession();
+  const { api, accountId, user } = useSession();
   const canPay = can(access, 'PAYROLL_VIEW');
   const rates = useQuery({
     queryKey: ['payroll', accountId, 'current'],
@@ -325,9 +326,14 @@ export function PeoplePage() {
         subtitle={translate('Ekibinizi davet edin; her kişinin rolü ve çalıştığı şubeler ne görebileceğini belirler. Satıra basınca personel kartı açılır.')}
         action={
           canManage && (
-            <Button variant="contained" startIcon={<PersonAddIcon />} onClick={() => setInviting(true)}>
-              {translate('Kişi davet et')}
-            </Button>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+              {access?.modules?.POS !== false && can(access, 'POS_MANAGE') && (
+                <TillStaffEntry key={JSON.stringify([accountId, user?.id])} />
+              )}
+              <Button variant="contained" startIcon={<PersonAddIcon />} onClick={() => setInviting(true)}>
+                {translate('Kişi davet et')}
+              </Button>
+            </Stack>
           )
         }
       />

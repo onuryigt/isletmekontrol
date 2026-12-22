@@ -4,8 +4,9 @@
  * ve "PIN belirle / yenile", "PIN'i kaldır" (var olan uçlarla). PIN yalnız
  * özetiyle saklanır; hiçbir yerde açık gösterilmez, alanlar gizli yazılır.
  */
-import { Alert, Button, Stack, Typography } from '@mui/material';
-import { useState } from 'react';
+import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
+import { useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
@@ -15,11 +16,13 @@ import { can } from '../../../lib/permissions';
 import { POS_PIN_STATUS_INVALIDATE, usePinStatus } from '../../../lib/posD1b';
 import { POS_PATHS } from '../../../lib/posPanel';
 import { useAccountMutation } from '../../../lib/queries';
-import { useAccess } from '../../../lib/session';
+import { useAccess, useSession } from '../../../lib/session';
+import { ApiError } from '../../../api/client';
+import { OneTimePin } from '../TillStaff';
 import { PinDialog } from './common';
 import { t } from '../../../i18n';
 
-export function PosPinSection({ membershipId, name, self, active }: { membershipId: string; name: string; self: boolean; active: boolean }) {
+export function PosPinSection({ membershipId, name, self, active, till }: { membershipId: string; name: string; self: boolean; active: boolean; till?: boolean }) {
   const { data: access } = useAccess();
   const enabled = active && access?.modules?.POS !== false && can(access, 'POS_MANAGE');
   const q = usePinStatus(membershipId, enabled);
@@ -81,6 +84,7 @@ export function PosPinSection({ membershipId, name, self, active }: { membership
             >
               {s.hasPin ? t("PIN'i yenile") : t('PIN belirle')}
             </Button>
+            {till && <GeneratePin membershipId={membershipId} name={name} />}
             {s.hasPin && (
               <Button color="error" onClick={() => setClearing(true)} sx={{ minHeight: 44 }}>
                 {t('PIN\'i kaldır')}
@@ -130,5 +134,52 @@ export function PosPinSection({ membershipId, name, self, active }: { membership
         }
       />
     </SectionCard>
+  );
+}
+
+function GeneratePin({ membershipId, name }: { membershipId: string; name: string }) {
+  const { api, accountId } = useSession();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [pin, setPin] = useState('');
+  const [error, setError] = useState<Error | null>(null);
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  function close() { setPin(''); setError(null); setOpen(false); }
+  async function generate() {
+    if (lock.current || pin) return;
+    lock.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.put<{ pin: string }>('/pos/staff/' + membershipId + '/pin', { generate: true });
+      if (typeof result?.pin !== 'string' || !/^\d{6}$/.test(result.pin)) throw new Error();
+      setPin(result.pin);
+    } catch (err) {
+      setError(err instanceof ApiError && err.status >= 400 && err.status < 500 ? err
+        : new Error(t('PIN değişmiş olabilir. Kişi kartından durumunu kontrol edin.')));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+      for (const key of POS_PIN_STATUS_INVALIDATE) void qc.invalidateQueries({ queryKey: [key, accountId] });
+    }
+  }
+  return (
+    <>
+      <Button onClick={() => setOpen(true)} sx={{ minHeight: 44 }}>{t('Yeni PIN üret')}</Button>
+      {open && (
+        <Dialog open onClose={busy ? undefined : close} fullWidth maxWidth="xs" aria-labelledby="pin-generate">
+          <DialogTitle id="pin-generate">{name} · {t('Yeni PIN üret')}</DialogTitle>
+          <DialogContent>
+            {pin ? <OneTimePin value={pin} clear={close} /> : error ? <ErrorAlert error={error} />
+              : <Alert severity="warning">{t('Eski PIN iptal edilir ve açık kasa oturumları kapanır.')}</Alert>}
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={close} disabled={busy}>{pin || error ? t('Kapat') : t('Vazgeç')}</Button>
+            {!pin && !error && <Button variant="contained" onClick={generate} disabled={busy}>{t('Yeni PIN üret')}</Button>}
+          </DialogActions>
+        </Dialog>
+      )}
+    </>
   );
 }
