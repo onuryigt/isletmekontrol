@@ -826,3 +826,256 @@ it('bekleyen işin penceresi kimin ve hangi terminalin raporu olduğunu yazar', 
   expect(dialog()).toHaveTextContent('Ali');
   expect(dialog()).toHaveTextContent('Bar');
 });
+
+describe('bekleyen baskı sekme deposunda', () => {
+  type Post = ReturnType<typeof open>['post'];
+  const unsure = /Baskı sonucu alınamadı/;
+  const prints = () => Object.keys(sessionStorage).filter(key => key.startsWith('pos.x-print.'));
+  /** Yalnız ilk istek yanıtsız kalır; sunucu gerisini kuyruğa alır. */
+  const once = () => {
+    let n = 0;
+    return vi.fn<Send>((path, body) => n++ ? queued(path, body) : Promise.reject(lost()));
+  };
+  function drawer(post: Post, over: Partial<State> = {}, member = 'u') {
+    const get = vi.fn(async (path: string) => path === '/day-end' ? { ...state, ...over } : stats());
+    const dismiss = vi.fn();
+    const view = render(<Drawer api={{ drawer: { get, post } } as unknown as PosApi} memberId={member} initial="report" dismiss={dismiss} lock={vi.fn()} onDayEnd={vi.fn()}/>);
+    return { get, dismiss, view };
+  }
+  const print = async (post: Post, name: string) => {
+    const n = post.mock.calls.length;
+    fireEvent.click(inDialog(name));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(n + 1));
+    return post.mock.calls[n][1];
+  };
+  /** Baskı yanıtsız kalır ve ekran sökülür; depoda tek bekleyen iş durur. */
+  const leave = async (post: Post) => {
+    const { view } = drawer(post);
+    await printDialog();
+    const first = await print(post, 'Yazdır');
+    await within(dialog()).findByText(unsure);
+    view.unmount();
+    expect(prints()).toHaveLength(1);
+    return first;
+  };
+  const closed = () => waitFor(() => expect(screen.queryByRole('dialog', { name: 'Raporu yazdır' })).toBeNull());
+
+  it('ilk istek beklerken yenilenirse uyarı çıkar, istek kendiliğinden gitmez ve aynı gövde gider', async () => {
+    let n = 0;
+    const post = vi.fn<Send>((path, body) => n++ ? queued(path, body) : new Promise(() => undefined));
+    const first = open(undefined, post);
+    await screen.findByText('₺1.130,20');
+    tab('Ürünler');
+    tab('Kahveler');
+    await printDialog();
+    const body = await print(post, 'Yazdır');
+    first.view.unmount();
+    open(undefined, post);
+    await printDialog();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(within(dialog()).getByText(unsure)).toBeVisible();
+    expect(within(dialog()).getByText('Vardiyam · Kahveler')).toBeVisible();
+    expect(checked()).toEqual([false, true, false, true]);
+    expect(await print(post, 'Yeniden dene')).toEqual(body);
+    await closed();
+    expect(prints()).toEqual([]);
+  });
+
+  it('kasa penceresi kapatılıp açılınca aynı numara ve gövdeyle sürer, sonraki baskı yeni numara alır', async () => {
+    const post = once();
+    const first = await leave(post);
+    drawer(post);
+    await printDialog();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(await print(post, 'Yeniden dene')).toEqual(first);
+    await closed();
+    await printDialog();
+    expect((await print(post, 'Yazdır')).clientRequestId).not.toBe(first.clientRequestId);
+  });
+
+  it.each<[string, Partial<State>, string]>([
+    ['başka kasiyer', {}, 'u2'],
+    ['aynı kasada başka gün', { day: '2026-01-03' }, 'u'],
+    ['aynı günde başka vardiya', { session: { ...state.session!, id: 's2' } }, 'u'],
+    ['vardiyası kapanmış kasa', { session: null }, 'u'],
+    ['başka şubenin kasası', { id: 'd2' }, 'u'],
+  ])('yenilemeden sonra %s bekleyen işi görmez ve göndermez; asıl sahibi yine bulur', async (_, over, member) => {
+    const post = once();
+    const first = await leave(post);
+    const other = drawer(post, over, member);
+    await printDialog();
+    expect(within(dialog()).queryByText(unsure)).toBeNull();
+    const own = await print(post, 'Yazdır');
+    expect(own.clientRequestId).not.toBe(first.clientRequestId);
+    await closed();
+    other.view.unmount();
+    drawer(post);
+    await printDialog();
+    expect(await print(post, 'Yeniden dene')).toEqual(first);
+  });
+
+  it('depoda yalnız numara ve seçimler durur; tutar, ad, hata metni ve oturum yazılmaz', async () => {
+    const post = once();
+    open(undefined, post);
+    await screen.findByText('₺1.130,20');
+    tab('Ürünler');
+    tab('Kahveler');
+    await pick('Personel', 'Ali');
+    await pick('Terminal', 'Bar');
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrele' }));
+    await printDialog();
+    const first = await print(post, 'Yazdır');
+    await within(dialog()).findByText(unsure);
+    expect(prints()).toEqual(['pos.x-print.["u","d","2026-01-02","s"]']);
+    const raw = sessionStorage.getItem(prints()[0])!;
+    expect(JSON.parse(raw)).toEqual(first);
+    expect(Object.keys(JSON.parse(raw)).sort()).toEqual(['categories', 'clientRequestId', 'from', 'language', 'memberId', 'options', 'scope', 'sections', 'terminalId', 'to']);
+    expect(raw).not.toMatch(/Ali|Mine|Görevli|Bar|₺|TRY|total|cash|Bağlantı|token/);
+    expect(JSON.stringify(localStorage)).not.toContain(String(first.clientRequestId));
+  });
+
+  it('ayrı sekme bekleyen işi görmez, çoğaltılmış sekme aynı numarayı kullanır', async () => {
+    const post = once();
+    const first = await leave(post);
+    const [key] = prints();
+    const copy = sessionStorage.getItem(key)!;
+    // Yeni sekmenin deposu boştur.
+    sessionStorage.clear();
+    const fresh = open(undefined, post);
+    await printDialog();
+    expect(within(dialog()).queryByText(unsure)).toBeNull();
+    fresh.view.unmount();
+    // Çoğaltılan iki sekme de aynı işi yollar; sunucu ikinciyi eler.
+    for (let i = 0; i < 2; i++) {
+      sessionStorage.setItem(key, copy);
+      const same = open(undefined, post);
+      await printDialog();
+      expect(await print(post, 'Yeniden dene')).toEqual(first);
+      await closed();
+      same.view.unmount();
+    }
+  });
+
+  it.each(['getItem', 'setItem'] as const)('sekme deposu %s hatası verse de baskı çalışır ve Yenile sonrası numara korunur', async method => {
+    const real = Storage.prototype[method] as (...args: string[]) => string | null;
+    const spy = vi.spyOn(Storage.prototype, method).mockImplementation(function (this: Storage, ...args: string[]) {
+      if (this === sessionStorage) throw new DOMException('kapalı', 'SecurityError');
+      return real.apply(this, args) as never;
+    });
+    try {
+      const post = once();
+      open(undefined, post);
+      await printDialog();
+      const first = await print(post, 'Yazdır');
+      await within(dialog()).findByText(unsure);
+      fireEvent.keyDown(dialog(), { key: 'Escape' });
+      await closed();
+      fireEvent.click(screen.getByRole('button', { name: 'Yenile' }));
+      await printDialog();
+      expect(await print(post, 'Yeniden dene')).toEqual(first);
+      expect(await screen.findByText('Rapor Kasa yazıcısına gönderildi.')).toBeVisible();
+    } finally { spy.mockRestore(); }
+  });
+
+  it.each<[string, (job: Record<string, unknown>) => string]>([
+    ['yarım JSON', () => '{"scope":'],
+    ['null', () => 'null'],
+    ['dizi', () => '[]'],
+    ['çok uzun', job => JSON.stringify({ ...job, categories: ['x'.repeat(70_000)] })],
+    ['bozuk numara', job => JSON.stringify({ ...job, clientRequestId: '1' })],
+    ['bilinmeyen kapsam', job => JSON.stringify({ ...job, scope: 'all' })],
+    ['bilinmeyen bölüm', job => JSON.stringify({ ...job, sections: ['CASH'] })],
+    ['bölümsüz', job => JSON.stringify({ ...job, sections: [] })],
+    ['bozuk kategori', job => JSON.stringify({ ...job, categories: [1] })],
+    ['51 kategori', job => JSON.stringify({ ...job, categories: Array(51).fill('K') })],
+    ['bilinmeyen dil', job => JSON.stringify({ ...job, language: 'xx' })],
+    ['vardiya raporunda kişi süzgeci', job => JSON.stringify({ ...job, memberId: 'p1' })],
+    ['metin olmayan tarih', job => JSON.stringify({ ...job, scope: 'branch', from: 5 })],
+  ])('bozuk kayıt (%s) raporu düşürmez ve gönderilmez, yeni baskı çalışır', async (_, damage) => {
+    const post = once();
+    const first = await leave(post);
+    sessionStorage.setItem(prints()[0], damage(first));
+    open(undefined, post);
+    await printDialog();
+    expect(within(dialog()).queryByText(unsure)).toBeNull();
+    const again = await print(post, 'Yazdır');
+    expect(again).toEqual({ ...first, clientRequestId: expect.any(String) });
+    expect(again.clientRequestId).not.toBe(first.clientRequestId);
+    await closed();
+    expect(prints()).toEqual([]);
+  });
+
+  it('kayda sonradan eklenen yabancı alan sunucuya gitmez', async () => {
+    const post = once();
+    const first = await leave(post);
+    sessionStorage.setItem(prints()[0], JSON.stringify({ ...first, total: 113_020, staff: 'Ali' }));
+    open(undefined, post);
+    await printDialog();
+    expect(await print(post, 'Yeniden dene')).toEqual(first);
+  });
+
+  it('sunucu işi çoktan bastıysa yenilemeden sonra onun sonucu yazılır, sonraki baskı yenidir', async () => {
+    let n = 0;
+    const post = vi.fn<Send>(async (path, body) => {
+      n++;
+      if (n === 1) throw lost();
+      return n === 2 ? { clientRequestId: body.clientRequestId, jobId: 'is', status: 'PRINTED', duplicate: true, printerName: 'Kasa' } : queued(path, body);
+    });
+    const first = await leave(post);
+    drawer(post);
+    await printDialog();
+    expect(await print(post, 'Yeniden dene')).toEqual(first);
+    expect(await screen.findByText('Rapor yazdırıldı.')).toBeVisible();
+    await closed();
+    expect(prints()).toEqual([]);
+    await printDialog();
+    expect((await print(post, 'Yazdır')).clientRequestId).not.toBe(first.clientRequestId);
+  });
+
+  it('yenilemeden sonra Vazgeç işi kalıcı bırakır, yeni baskı yeni numara alır', async () => {
+    const post = once();
+    const first = await leave(post);
+    const { view } = drawer(post);
+    await printDialog();
+    fireEvent.click(inDialog('Vazgeç'));
+    await closed();
+    expect(prints()).toEqual([]);
+    view.unmount();
+    drawer(post);
+    await printDialog();
+    expect(within(dialog()).queryByText(unsure)).toBeNull();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect((await print(post, 'Yazdır')).clientRequestId).not.toBe(first.clientRequestId);
+  });
+
+  it('yenilemeden sonra kesin ret gelirse eski iş depoda kalmaz', async () => {
+    let n = 0;
+    const post = vi.fn<Send>(() => Promise.reject(n++ ? new ApiError(422, 'Yazdırılamaz.') : lost()));
+    await leave(post);
+    drawer(post);
+    await printDialog();
+    await print(post, 'Yeniden dene');
+    expect(await within(dialog()).findByText('Yazdırılamaz.')).toBeVisible();
+    expect(prints()).toEqual([]);
+  });
+
+  it('eski ekranın geç yanıtı yeni ekranda bekleyen başka işi silmez', async () => {
+    let late = (): void => undefined;
+    let n = 0;
+    const post = vi.fn<Send>((path, body) => n++ ? Promise.reject(lost()) : new Promise(ok => { late = () => ok(queued(path, body)); }));
+    const old = open(undefined, post);
+    await printDialog();
+    const first = await print(post, 'Yazdır');
+    old.view.unmount();
+    open(undefined, post);
+    await printDialog();
+    fireEvent.click(inDialog('Vazgeç'));
+    await closed();
+    await printDialog();
+    const second = await print(post, 'Yazdır');
+    await within(dialog()).findByText(unsure);
+    await act(async () => late());
+    expect(second.clientRequestId).not.toBe(first.clientRequestId);
+    expect(JSON.parse(sessionStorage.getItem(prints()[0])!)).toEqual(second);
+  });
+});
