@@ -35,9 +35,9 @@ describe('PIN tahmin sınırı (paralel istekler)', () => {
   const wrongLogin = (p: Person, pin = '9091', device = deviceToken) => terminal(device).post('/pos/session').send({ membershipId: p.membershipId, pin });
   const failedRows = async () => (await db.query(`SELECT count(*)::int AS n FROM pos_approvals WHERE account_id = $1 AND status = 'PIN_FAILED'`, [A.accountId])).rows[0].n as number;
   const send = (t: { id: string; version: number }, body: object) => C().post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), version: t.version, ...body });
-  async function ticket() {
+  async function ticket(quantity = 1) {
     let tk = (await C().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
-    tk = (await cmd(C(), tk, { type: 'ADD_ITEM', menuItemId: tost, quantity: 1 })).ticket;
+    tk = (await cmd(C(), tk, { type: 'ADD_ITEM', menuItemId: tost, quantity })).ticket;
     return (await C().post(`/pos/tickets/${tk.id}/unlock`).expect(200)).body.ticket;
   }
   const tickets = async (n: number) => {
@@ -140,6 +140,21 @@ describe('PIN tahmin sınırı (paralel istekler)', () => {
     // Aynı işlem yeniden gelirse PIN bir daha denenmez, kayıtlı sonuç döner.
     expect((await C().post(`/pos/tickets/${t.id}/commands`).send({ ...body, staffPin: '9091' }).expect(200)).body.duplicate).toBe(true);
     expect((await pinRow(waiter)).failed_attempts).toBe(0);
+  });
+
+  it('personel puanı: açık kalan adisyonda tekrar gelen ödeme PIN’i yeniden denemez', async () => {
+    const t = await ticket(2);
+    const body = { clientOpId: randomUUID(), type: 'PAY', paymentMethodId: staffMethod, mode: 'ITEMS', lines: [{ lineId: t.lines[0].id, quantity: 1 }], staffMembershipId: waiter.membershipId };
+    const post = (version: number, staffPin: string) => C().post(`/pos/tickets/${t.id}/commands`).send({ ...body, version, staffPin });
+    const first = (await post(t.version, '2468').expect(200)).body;
+    expect(first.ticket.status).toBe('OPEN');
+    // İstemci adisyonu tazeleyip aynı işlemi güncel sürümle de gönderebilir.
+    for (const version of [t.version, first.ticket.version]) {
+      const again = await post(version, '9091');
+      expect([again.status, again.body.duplicate]).toEqual([200, true]);
+    }
+    expect((await pinRow(waiter)).failed_attempts).toBe(0);
+    expect((await db.query('SELECT count(*)::int AS n FROM pos_ticket_payments WHERE ticket_id = $1', [t.id])).rows[0].n).toBe(1);
   });
 
   it('personel puanı: ayrı adisyonlardan paralel yanlış PIN’lerde en çok 5’i değerlendirilir', async () => {
