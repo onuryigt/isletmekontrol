@@ -76,11 +76,14 @@ describe('Ara sayım kuralları', () => {
     const moves = [{ kind: 'IN', amount: 500 }];
     expect(expected(1000, [...moves, { kind: 'COUNT', amount: 99999 }], 0, [], [], [])).toEqual(expected(1000, moves, 0, [], [], []));
   });
-  it('istek kimliği uuid, not en çok 300 harftir', () => {
-    const errors = (body: object) => validateSync(plainToInstance(SpotCount, { clientRequestId: '7f0c2f0a-6f0f-4c52-9d0a-0a4e6a0c1b11', cash: 1, ...body })).length;
+  it('istek ve oturum kimliği uuid, not en çok 300 harftir', () => {
+    const id = '7f0c2f0a-6f0f-4c52-9d0a-0a4e6a0c1b11';
+    const errors = (body: object) => validateSync(plainToInstance(SpotCount, { clientRequestId: id, sessionId: id, cash: 1, ...body })).length;
     expect(errors({ note: 'a'.repeat(300) })).toBe(0);
     expect(errors({ note: 'a'.repeat(301) })).toBe(1);
     expect(errors({ clientRequestId: 'x' })).toBe(1);
+    expect(errors({ sessionId: 'x' })).toBe(1);
+    expect(errors({ sessionId: undefined })).toBe(1);
     expect(errors({ cash: -1 })).toBe(1);
     expect(errors({ cash: 1.5 })).toBe(1);
   });
