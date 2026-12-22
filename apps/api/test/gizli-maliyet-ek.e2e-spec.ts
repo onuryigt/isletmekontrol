@@ -274,4 +274,16 @@ describe('gizli ve bilinmeyen maliyet', () => {
     }
     expect((await get(A, `/purchasing/orders/${o.id}/message`)).body).toContain('Fiyatı belli olmayan satır: 1. Toplam bu satırları içermez.');
   });
+
+  it('teslimde fiyat sapması uyarısı, siparişin gizli fiyatını teslim alana göstermez', async () => {
+    const supplierId = (await api(A).post('/finance/parties').send({ businessId: A.businessId, name: 'Sapan Toptan', isSupplier: true }).expect(201)).body.id;
+    const o = (await api(A).post('/purchasing/orders').send({ warehouseId: depo1, supplierId, lines: [{ productId: un, unitId: unit.kg, quantity: 4, unitPrice: 4_321 }] }).expect(201)).body;
+    await api(A).post(`/purchasing/orders/${o.id}/approve`).expect(201);
+    expect((await get(gizli, `/purchasing/orders/${o.id}`)).lines[0].unitPrice).toBeNull();
+    const al = (who: { token: string }, x: object = {}) => api(who).post(`/purchasing/orders/${o.id}/receipts`).send({ lines: [{ orderLineId: o.lines[0].id, quantity: 1, ...x }] }).expect(409);
+    expect((await al(gizli)).body).toMatchObject({ code: 'PRICE_DEVIATION', deviations: [{ name: 'Un', lastCost: null, newCost: null, pct: null }] });
+    // Kendi yazdığı fiyatı görür; maliyeti gören hepsini görür.
+    expect((await al(gizli, { unitPrice: 5_000 })).body.deviations[0]).toMatchObject({ lastCost: null, newCost: 5_000, pct: null });
+    expect((await al(A)).body.deviations[0]).toMatchObject({ lastCost: 20_000, newCost: 4_321, pct: -78.4 });
+  });
 });

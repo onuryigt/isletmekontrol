@@ -859,7 +859,7 @@ export class PurchasingService {
       const deviations = skipStock
         ? []
         : await this.entries.checkPrices(tx, order.businessId, {
-            lines: prepared.map(({ ol, price }) => ({ productId: ol.productId, unitId: ol.unitId, unitPrice: price })),
+            lines: prepared.map(({ l, ol, price }) => ({ productId: ol.productId, unitId: ol.unitId, unitPrice: price, storedPrice: (l.unitPrice ?? null) === null })),
             confirmPriceDeviation: dto.confirmPriceDeviation === true,
           }, seesCost(access, [branch]));
       let entryId: string | null = null;
