@@ -1,0 +1,13 @@
+# Main site, a SEPARATE step after the subdomains in ./Caddyfile work.
+# Import after ./Caddyfile in the same public TLS edge; it defines (roof_proxy).
+# Point only the root and www records here. Leave MX and TXT untouched.
+roofpos.com {
+	import roof_proxy
+	# The app also claims every subdomain for HTTPS. Do not promise that for
+	# names (mail, old records) that this server does not control.
+	header >Strict-Transport-Security "max-age=31536000"
+}
+
+www.roofpos.com {
+	redir https://roofpos.com{uri} 301
+}
