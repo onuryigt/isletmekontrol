@@ -22,6 +22,7 @@ import { buildInvitationToken, newInvitationSecret } from './invitation-token';
 import { tmsg } from '../i18n/msg';
 import { accountLanguage } from '../i18n/language';
 import { checkOnboardingInvitation } from './onboarding-invitation';
+import { emailText, loginTypeOf } from './login-type';
 
 export const INVITATION_TTL_DAYS = 7;
 /** Aynı davet en sık bu aralıkla yeniden gönderilir (alıcıyı e-postaya boğmamak için). */
@@ -83,7 +84,7 @@ export class MembersService {
     return this.db.run(access, async (tx) => {
       const members = await tx.membership.findMany({
         include: {
-          user: { select: { id: true, fullName: true, email: true, phone: true } },
+          user: { select: { id: true, fullName: true, email: true, phone: true, tillAccountId: true } },
           role: { select: { id: true, name: true, isOwner: true } },
           units: { include: { branch: { select: { businessId: true } } } },
         },
@@ -100,7 +101,8 @@ export class MembersService {
         .map((m) => ({
           id: m.id,
           status: m.status,
-          user: m.user,
+          loginType: loginTypeOf(m.user),
+          user: { id: m.user.id, fullName: m.user.fullName, email: emailText(m.user.email), phone: m.user.phone },
           role: m.role,
           units: m.units.map((u) => ({ businessId: u.businessId, branchId: u.branchId })),
           // Personel kartı (39. aşama): işe giriş, mesai ve ayrılış.

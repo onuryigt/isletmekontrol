@@ -53,6 +53,7 @@ import { SaveReportSubscriptionDto } from './report-delivery.dto';
 import { accountLanguage, recipientLanguage, requestLanguage } from '../i18n/language';
 import type { Lang } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
+import { emailText, PANEL_USERS } from '../members/login-type';
 
 const DEFAULT_TZ = 'Europe/Istanbul';
 const MAX_RECIPIENTS = 30;
@@ -122,14 +123,15 @@ export class ReportSubscriptionsService {
   async recipientOptions(access: Access) {
     return this.db.run(access, async (tx) => {
       const members = await tx.membership.findMany({
-        where: { status: 'ACTIVE' },
+        // E-postası olmayan kasa personeline rapor gönderilemez.
+        where: { status: 'ACTIVE', ...PANEL_USERS },
         select: { id: true, user: { select: { fullName: true, email: true } }, role: { select: { name: true, isOwner: true, permissions: { where: { permission: 'SALES_VIEW' }, select: { scope: true } } } } },
         orderBy: { user: { fullName: 'asc' } },
       });
       return members.map((m) => ({
         id: m.id,
         name: m.user.fullName,
-        email: m.user.email,
+        email: emailText(m.user.email),
         role: m.role.name,
         canSeeSales: m.role.isOwner || m.role.permissions.length > 0,
       }));
@@ -208,13 +210,13 @@ export class ReportSubscriptionsService {
     const memberEmails = new Set<string>();
     if (memberIds.length) {
       const members = await this.db.run(access, (tx) =>
-        tx.membership.findMany({ where: { id: { in: memberIds }, status: 'ACTIVE' }, select: { id: true, userId: true, user: { select: { fullName: true, email: true } } } }),
+        tx.membership.findMany({ where: { id: { in: memberIds }, status: 'ACTIVE', ...PANEL_USERS }, select: { id: true, userId: true, user: { select: { fullName: true, email: true } } } }),
       );
       if (members.length !== memberIds.length) throw new BadRequestException('Seçilen kullanıcılardan biri bulunamadı ya da etkin değil.');
       for (const m of members) {
         const ok = await this.memberCovers(m.userId, access.accountId, refs);
         if (!ok) throw new BadRequestException(tmsg('{name} bu kapsamdaki şubelerin satışlarını göremiyor; alıcı olarak eklenemez.', { name: m.user.fullName }));
-        memberEmails.add(m.user.email.toLowerCase());
+        memberEmails.add(emailText(m.user.email).toLowerCase());
       }
     }
     const emails = [...new Set(dto.emails.map((e) => e.trim().toLowerCase()).filter(Boolean))].filter((e) => !memberEmails.has(e));
@@ -534,6 +536,10 @@ export class ReportSubscriptionsService {
       const m = members.find((x) => x.id === id);
       if (!m) {
         out.push({ email: `üye:${id.slice(0, 8)}`, memberId: id, name: null, skip: 'Kullanıcı artık hesapta değil.' });
+        continue;
+      }
+      if (!m.user.email) {
+        out.push({ email: `üye:${id.slice(0, 8)}`, memberId: m.id, name: m.user.fullName, skip: 'Kullanıcının e-posta adresi yok.' });
         continue;
       }
       let skip: string | null = null;

@@ -33,6 +33,7 @@ import { EmailVerificationService, markEmailVerified } from './email-verificatio
 import { SessionsService } from '../account/sessions.service';
 import { TwoFactorService } from '../account/two-factor.service';
 import { t } from '../i18n/dictionary';
+import { emailText } from '../members/login-type';
 
 const PUBLIC_USER = { id: true, email: true, fullName: true, phone: true, emailVerifiedAt: true, phoneVerifiedAt: true, avatarUpdatedAt: true } as const;
 
@@ -461,10 +462,10 @@ export class AuthService {
 }
 
 /** Kişinin yanıttaki hali: parola özeti yok, doğrulama durumu var. */
-function publicUser(u: { id: string; email: string; fullName: string; phone: string | null; emailVerifiedAt: Date | null; phoneVerifiedAt?: Date | null; avatarUpdatedAt?: Date | null }) {
+function publicUser(u: { id: string; email: string | null; fullName: string; phone: string | null; emailVerifiedAt: Date | null; phoneVerifiedAt?: Date | null; avatarUpdatedAt?: Date | null }) {
   return {
     id: u.id,
-    email: u.email,
+    email: emailText(u.email),
     fullName: u.fullName,
     phone: u.phone,
     emailVerified: !!u.emailVerifiedAt,
