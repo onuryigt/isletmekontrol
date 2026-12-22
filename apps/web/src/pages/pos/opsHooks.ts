@@ -19,6 +19,7 @@ export interface OpsState {
   supported: boolean;
   loading: boolean;
   error: unknown;
+  canRetry: boolean;
   refresh(): Promise<TerminalOps | null>;
 }
 
@@ -103,5 +104,7 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
     return () => clearTimeout(timer);
   }, [enabled, active, valid, refresh, setCanTest]);
 
-  return { ops: valid?.ops ?? null, supported: !valid?.legacy, loading: !active, error: active?.error ?? null, refresh };
+  const error = active?.error ?? null;
+  const canRetry = enabled && error instanceof ApiError && error.status >= 500 && error.status < 600;
+  return { ops: valid?.ops ?? null, supported: !valid?.legacy, loading: !active, error, canRetry, refresh };
 }

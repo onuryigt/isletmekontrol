@@ -15,6 +15,7 @@ const words: Record<string, [string, string, string, string, string, string]> = 
   'Torch off': ['Lamp uit','Выключить фонарик','Chiroqni o‘chirish','Wyłącz latarkę','Stinge lanterna','Isključi lampu'],
   'Torch on': ['Lamp aan','Включить фонарик','Chiroqni yoqish','Włącz latarkę','Aprinde lanterna','Uključi lampu'],
   'Retry': ['Opnieuw proberen','Повторить','Qayta urinish','Ponów','Reîncearcă','Pokušaj ponovo'],
+  'Transaction settings unavailable.': ['Transactie-instellingen niet beschikbaar.','Не удалось загрузить настройки операций.','Amal sozlamalarini yuklab bo‘lmadi.','Nie udało się pobrać ustawień operacji.','Nu s-au putut încărca setările operațiunilor.','Nije moguće učitati podešavanja transakcija.'],
   'Keep screen awake': ['Scherm aanhouden','Не выключать экран','Ekran o‘chmasin','Nie wygaszaj ekranu','Menține ecranul aprins','Drži ekran uključen'],
   'Join market QR lines': ['QR-regels samenvoegen','Объединять строки QR магазина','Market QR satrlarini birlashtirish','Łącz wiersze QR sklepu','Unește liniile QR din magazin','Spoji QR redove prodavnice'],
   'Auto': ['Automatisch','Авто','Avtomatik','Automatycznie','Automat','Automatski'],

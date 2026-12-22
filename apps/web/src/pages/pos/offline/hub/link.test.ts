@@ -1125,9 +1125,15 @@ describe('ana kasa: kesintide mutfak fişi', () => {
     const artis = await k.client.engine.enqueue(entry({ ticketId: 'tk1', cmd: { type: 'SET_QUANTITY', lineId: `tmp-${pide.opId}`, quantity: 3 } }));
     const op = await k.client.engine.enqueue(entry({ ticketId: 'tk1', cmd: { type: 'SEND', holdCourses: false } as never }));
     await k.client.link.slow();
-    const reddedildi = sendResponse(k, artis.opId)?.result === 'rejected';
+    if (sendResponse(k, artis.opId)?.result === 'rejected') {
+      // Sıra reddedilen işlemde durur: arkasındaki gönderim yola çıkmaz, ana kasa yeni fiş basmaz, istemci uyarır.
+      expect(k.sent.filter((r) => r.entry.opId === op.opId)).toEqual([]);
+      expect(k.till.jobs.slice(1)).toEqual([]);
+      expect(k.client.outbox.byOp(artis.opId)?.state).toBe('conflict');
+      return;
+    }
     const eksikBildirildi = sendResponse(k, op.opId)?.print?.missed?.length > 0;
-    if (!reddedildi && !eksikBildirildi) expect(k.till.jobs.slice(1).flat().map((j) => [j.printer.id, j.qty])).toEqual([[OVEN, 1]]);
+    if (!eksikBildirildi) expect(k.till.jobs.slice(1).flat().map((j) => [j.printer.id, j.qty])).toEqual([[OVEN, 1]]);
   });
 
   it('istemci kendisi bastıysa (localPrinted) ana kasa basmaz; işaret olduğu gibi buluta gider, sunucu yeniden basmaz', async () => {
