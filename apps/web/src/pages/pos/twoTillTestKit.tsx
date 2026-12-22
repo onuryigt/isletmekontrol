@@ -378,8 +378,8 @@ export const fazlaUyarisi = (kasa: Kasa, tutar: string) =>
 
 /** "Başka kasada ödeme alınıyor olabilir" uyarısı. */
 export const mesgulUyarisi = (kasa: Kasa) => uyarilar(kasa).filter((t) => /Başka kasa/i.test(t));
-/** Hesabın bu arada değiştiğini ya da ödendiğini söyleyen uyarı. */
-export const degistiUyarisi = (kasa: Kasa) => uyarilar(kasa).filter((t) => /değiş|ödenmiş/i.test(t));
+/** Hesabın değiştiğini, ödendiğini ya da bu kasanın ödemesinin kaydedilmediğini söyleyen uyarı. */
+export const degistiUyarisi = (kasa: Kasa) => uyarilar(kasa).filter((t) => /değiş|ödenmiş|kaydedilmedi/i.test(t));
 
 /** Kasiyerin onayından sonra ya bir uyarı görünür ya da kasanın kendi ödemesi kuyruğa girer. */
 export async function karar(depo: Kasa, ticketId: string, kasa: Kasa = depo): Promise<void> {

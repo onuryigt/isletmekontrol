@@ -44,19 +44,17 @@ describe('öbür kasa ödeme alırken ana kasa', () => {
     expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, 6000]]);
   });
 
-  it('ana kasada "Yine de al" ödemeyi bir kez yazar ve ekranda gösterir', async () => {
+  it('ana kasa öbür kasanın süren ayırmasını kendi düğmesiyle atlayamaz; öbür kasa bitirince fazla para alınmaz', async () => {
     const id = await anaKasada();
     expect(await ayir(s, id, IKINCI, 6000, 6000)).toMatchObject({ result: 'accepted' });
     await nakitAl(s.ana);
     await karar(s.ana, id);
-    expect(ozet(await odemeler(s.ana, id))).toEqual([]);
-    const dugme = await yineDeAl(s.ana);
-    fireEvent.click(dugme);
-    fireEvent.click(dugme);
-    await waitFor(() => expect(basariEkrani(s.ana)).toBeInTheDocument(), UZUN);
+    expect(mesgulUyarisi(s.ana)).not.toEqual([]);
+    expect(s.ana.q.queryByRole('button', { name: 'Yine de al' })).not.toBeInTheDocument();
+    expect(await kesinKayit(s, id, IKINCI, 6000, 6000)).toMatchObject({ result: 'accepted' });
     await bekle(300);
-    expect(ozet(await odemeler(s.ana, id))).toEqual([[ANA, 6000]]);
-    expect(s.kabuk.isler).toHaveLength(1);
+    expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, 6000]]);
+    expect(s.kabuk.isler).toEqual([]);
   });
 
   it('öbür kasa bitirmezse uyarı süreyle kalkar: ana kasa sonra uyarısız alır', async () => {
