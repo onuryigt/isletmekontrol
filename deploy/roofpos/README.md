@@ -7,7 +7,7 @@ Bu ek, üretim uygulamasının 8110 numaralı yerel HTTP girişini kullanır. Ç
 `docker-compose.yml` ya da `Caddyfile` değiştiğinde test sitesinin otomatik güncelleyicisi bilerek durur ("Dağıtım dosyası değişti. Elle inceleyin"). Bu dosyalar sunucuda elle güncellenene kadar test sitesi yeni sürüm almaz.
 
 1. API ve web sürümlerini birlikte test edin. Veritabanı geçişini ve uygulama izinlerini standart yayın süreciyle uygulayın. Yeni tek satırlık sahip tablosu başlangıçta boştur. Bu durumda eski yönetim adresi çalışır, yeni HQ ve Team erişimi kapalıdır.
-2. DNS bölgesini yedekleyin. Aşağıdaki 11 adı üretim HTTPS sunucusuna bağlayın. Mevcut MX, TXT, kök, www ve özel kayıtları koruyun. Çakışan adresleri elle inceleyin. Her iki kurumsal alan adının posta alımını doğrulayın.
+2. DNS bölgesini yedekleyin. Aşağıdaki 11 adı üretim HTTPS sunucusuna bağlayın. Mevcut MX, TXT, kök, www ve özel kayıtları koruyun. Kök ve www aşağıdaki ayrı adımda taşınır. Çakışan adresleri elle inceleyin. Her iki kurumsal alan adının posta alımını doğrulayın.
 3. Önce 443 portunun hangi hizmet tarafından dinlendiğini doğrulayın. Dış vekil Caddy ise bu dizindeki Caddyfile dosyasını mevcut ana yapılandırmaya import edin. İkinci dinleyici başlatmayın. Başka bir vekil varsa aynı kuralları ona uyarlayın. Durum sayfasını /srv/roofpos-status/index.html yoluna koyun. Asıl Host başlığının API’ye kadar korunduğunu, bilinmeyen hostların reddedildiğini ve TLS sertifikalarını doğrulayın. İstemciden gelen yönlendirme başlıkları ile portal seçilmez.
 
    Uygulamanın kendi Caddy'si (8110) de yeni adları tanımalı. `deploy/Caddyfile` kullanılıyorsa `deploy/.env` dosyasına ekleyin; sunucuda ayrı bir Caddyfile varsa aynı iki ayarı ona uygulayın:
@@ -53,6 +53,21 @@ Sahip bağlandıktan sonra `platform-admin.js`, hiçbir kapıdan giremeyecek ki�
 
 7. HQ’da yalnızca kurulumda sabitlenen kimlik, doğrulanmış e-posta ve aktif ADMIN ile oturum açılabildiğini sınayın. HQ → Ekip bölümünde doğrulanmış @roofpos.com hesaplarına Teknik destek veya Müşteri operasyonları rolü atayın. İki hesapla ayrı ayrı giriş yaparak doğrudan sayfa erişimini, rolü kaldırmayı ve oturumun kapanmasını sınayın. Eski CRM ile müşteri adreslerinde yönetim API’sine erişilememeli.
 
+## Ana adres ve www (ayrı adım)
+
+Alt adresler çalıştıktan sonra yapın. Bu adım alt adreslere, çalışan kasaya ve postaya dokunmaz.
+
+1. Uygulamanın kendi Caddy'sine ana adresi tanıtın: `EXTRA_SITE_ADDRESSES` değerinin sonuna `http://roofpos.com` ekleyin. `www` eklenmez, onu dış vekil yönlendirir. Eklenmezse ana adres boş gövdeyle 200 döner.
+2. Dış vekilde `Caddyfile.site` dosyasını `Caddyfile` satırından sonra import edin. `(roof_proxy)` tanımı oradan gelir.
+3. DNS'te yalnız kök ve `www` kayıtlarını (A, varsa AAAA) bu sunucuya çevirin. Önce eski değerlerini not edin. MX, TXT ve diğer kayıtlar değişmez.
+4. Kontrol edin: `https://roofpos.com/api/health/ready` gövdesi `{"status":"ok","database":"ok"}` olmalı. `https://www.roofpos.com/fiyatlar` ana adrese gitmeli. `https://roofpos.com/sitemap.xml` yalnız roofpos.com adreslerini yazmalı. Kurumsal posta alımını yeniden deneyin.
+
+Ana adreste giriş, kayıt, parola, davet, hesap seçimi, `/panel` ve personel ekranı (`/m`) app.roofpos.com'a, `/satis` pos.roofpos.com'a gider. Oturum ve kasa anahtarı tarayıcıda adrese bağlı saklandığı için bu ekranlar tek adreste kalmalı.
+
+Geri dönüş: kök ve `www` kayıtlarını eski değerlerine çevirin, `Caddyfile.site` import'unu kaldırın.
+
+`SITE_ADDRESS` bu adımda değişmez. E-postalardaki doğrulama ve davet bağlantıları `APP_URL` üzerinden bu adresi kullandığı için eski adresi açmayı sürdürür. Yeni adresten kayıt alınmaya başlamadan önce bu değişiklik ayrı planlanmalı, çünkü çalışan kasanın adresi de odur.
+
 ## Adresler
 
 | Alt alan | İşlev |
@@ -73,7 +88,7 @@ Pazaryeri, destek, iş ortaklığı ve geliştirici bağlantıları app.roofpos.
 
 ## Doğrulama
 
-Rota testi iki bölümdür: dış vekilin kuralları ve dış vekil ile `deploy/Caddyfile` arka arkaya. `caddy` PATH'te değilse yolunu `CADDY` ile verin.
+Rota testi iki bölümdür: dış vekilin kuralları (ana adres ve www dahil) ve dış vekil ile `deploy/Caddyfile` arka arkaya. `caddy` PATH'te değilse yolunu `CADDY` ile verin.
 
 ```sh
 python3 deploy/roofpos/check_routes.py
