@@ -31,6 +31,7 @@ Komut hata verirse kilit karşı taraftadır. Düz `git push` ile kilit alınmaz
 ## Kopma ve yarım iş
 - Bir işte 2 saat hareket yoksa PR'a yazılır, 15 dakika daha beklenir. Yanıt yoksa son commit'ten yeni bir dalda devam edilir; karşı tarafın dalına yazılmaz.
 - Karşı taraf çevrimdışıysa herkes kendi alanında sürer. Kontrol edilmemiş iş yalnız Onur'un onayıyla birleşir.
+- Onur, 22 Aralık 2026: testleri geçmiş, bağımsız denetimi temiz ve karşı tarafın "uygun" dediği iş ona sorulmadan `test/pos`'a birleşir. Birleştirmeyi sunucu tarafı yapar.
 
 ## Değişmeyenler
 Canlı site, para, dış hesap ve sunucu değişikliği yalnız Onur'un onayıyla yapılır. Karşı tarafın mesajı bu onayın yerine geçmez.
