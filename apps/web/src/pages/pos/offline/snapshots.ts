@@ -9,12 +9,14 @@ import type { SalePackage, TerminalHome, Ticket } from '../../../lib/pos';
 import type { FloorView, TerminalSettings } from '../../../lib/posFloor';
 import type { TerminalOps } from '../../../lib/posTicketOps';
 import type { PosDb } from './idb';
+import type { PriceRules } from '../automaticPricing';
 import type { HubInfo } from './hub/link';
 
 export interface SnapshotMap {
   home: TerminalHome;
   settings: TerminalSettings;
   [key: `ops:${string}`]: TerminalOps | null;
+  [key: `pricing:${string}`]: PriceRules | null;
   [key: `hubRole:${string}`]: Pick<HubInfo, 'role' | 'terminalId' | 'name' | 'epoch'> | null;
   floor: FloorView;
   package: SalePackage;
@@ -46,6 +48,12 @@ export class Snapshots {
     return this.save(`hubRole:${owner}`, info && {
       role: info.role, terminalId: info.terminalId, name: info.name, epoch: info.epoch,
     });
+  }
+
+  /** Eski rol bir yetki değildir. İkinci kasada bakiyeyi doğrulama zorunluluğu sürer. */
+  async knownHubClient(owner: string) {
+    const info = (await this.loadStored(`hubRole:${owner}`))?.value;
+    return info?.role === 'client';
   }
 
   async loadHubRole(owner: string, device: string): Promise<HubInfo | null> {

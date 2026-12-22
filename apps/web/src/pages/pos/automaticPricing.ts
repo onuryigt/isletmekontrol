@@ -8,6 +8,16 @@ export type PriceRules = Pick<TerminalOps, 'autoPromotions'> & {
   policy: Pick<OpsPolicy, 'serviceChargeType' | 'serviceChargeValue' | 'serviceChargeOrderTypes' | 'serviceChargeAuto'>;
 };
 
+// Yalnız bu sayfada sunucudan alınan kurallara ait süre. Saklanan
+// eski kurallar cihaz saati geri alındığında kendiliğinden geçerli olmaz.
+const freshUntil = new WeakMap<PriceRules, number>();
+export function trackPriceLifetime(rules: PriceRules) {
+  const now = Date.now();
+  if (rules.fetchedAt != null && rules.fetchedAt <= now && rules.expiresAt != null && rules.expiresAt > now) {
+    freshUntil.set(rules, performance.now() + rules.expiresAt - now);
+  }
+}
+
 type AutoRule = NonNullable<PriceRules['autoPromotions']>['items'][number];
 type BasketLine = { menuItemId?: string | null; quantity: number; total?: number; displayTotal?: number; incomplete?: boolean };
 
@@ -60,7 +70,10 @@ export function requiresOnlinePrice(pricing: PriceRules | undefined | null, orde
   lines: readonly BasketLine[], items: ReadonlyMap<string, SaleItem> | undefined) {
   if (!pricing) return false;
   const now = Date.now();
-  if (pricing.fetchedAt !== undefined && (!Number.isFinite(pricing.fetchedAt) || pricing.fetchedAt > now)) return true;
+  const deadline = freshUntil.get(pricing);
+  if (deadline !== undefined && performance.now() >= deadline) return true;
+  if (pricing.fetchedAt !== undefined && (!Number.isFinite(pricing.fetchedAt) ||
+      (pricing.fetchedAt > now && deadline === undefined))) return true;
   if (pricing.expiresAt !== undefined && (!Number.isFinite(pricing.expiresAt) || now >= pricing.expiresAt)) return true;
   const rules = pricing.autoPromotions?.items;
   if (!Array.isArray(rules)) return false;

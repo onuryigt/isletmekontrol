@@ -18,9 +18,13 @@ function useOpsPricing(enabled: boolean, membershipId: string, terminalId: strin
   // Fiyat kurallarının süresi, ilk sunucu yanıtından itibaren işler.
   useEffect(() => {
     if (!enabled || result?.membershipId !== membershipId || result.terminalId !== terminalId) return;
+    // Aynı terminalde son sunucu fiyatı kasiyer değişince eskimez.
+    // Çevrimdışı kişisel yetkiler ayrı kalır, fiyat süresi uzatılmaz.
+    if (result.cached && rt?.pricing?.fetchedAt != null &&
+        (!result.expiresAt || rt.pricing.fetchedAt >= result.expiresAt - OPS_TTL)) return;
     rt?.notePricing(result.ops?.policy && result.expiresAt
       ? { ...result.ops, fetchedAt: result.expiresAt - OPS_TTL }
-      : null);
+      : null, !result.cached && !result.error);
   }, [enabled, result, rt, membershipId, terminalId]);
 
   useEffect(() => {
@@ -48,6 +52,7 @@ interface LoadedOps {
   ops: TerminalOps | null;
   expiresAt?: number;
   legacy?: boolean;
+  cached?: boolean;
   error?: unknown;
 }
 
@@ -85,14 +90,14 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
         return null;
       }
       if (rt && canReadSnapshot(error)) {
-        const snap = await rt.snapshots.loadOps(terminalId, membershipId);
+        const [snap] = await Promise.all([rt.snapshots.loadOps(terminalId, membershipId), rt.restorePricing()]);
         if (!current()) return null;
         if (snap) {
-          setResult({ ...owner, ...snap });
+          setResult({ ...owner, ...snap, cached: true });
           return snap.ops;
         }
       }
-      setResult({ ...owner, ops: null, error });
+      setResult({ ...owner, ops: null, error, cached: canReadSnapshot(error) });
       return null;
     }
   }, [api, rt, terminalId, membershipId]);

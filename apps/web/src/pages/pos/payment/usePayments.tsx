@@ -366,7 +366,8 @@ export function usePayments(d: PaymentDeps) {
         }).catch(err => {
           // POS-10b: kasa sorusu yolda kaldı (bağlantı o an koptu): kasa son bilinen haliyle açıksa nakit alınır, ödeme kuyruğa düşer.
           if (ref.current.server?.id !== ticket) return;
-          const lost = err instanceof TypeError || (err as { status?: number }).status === 0;
+          const status = (err as { status?: number })?.status;
+          const lost = err instanceof TypeError || status === 0 || status === 502 || status === 503 || status === 504;
           if (lost && ref.current.queue?.allowCash && ref.current.runPay) return proceed();
           ref.current.notify({ severity: 'error', text: payErrorText(err) });
         }).finally(() => { drawerLock.current = false; });

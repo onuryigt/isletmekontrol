@@ -232,11 +232,11 @@ export function useTicket(
   );
 
   /** Şu anki iyimser hal (React durumu güncellenmeden önce de doğru). */
-  const optimisticNow = useCallback((): Ticket => {
+  const optimisticNow = useCallback((): TicketView => {
     const id = idRef.current;
     const entries = id ? rt.outbox.forTicket(id) : [];
     const v = checkedView(baseOf(entries), opsOf(entries), itemsRef.current, groupsRef.current, rt.offline ? check : null, rt.hub.mirror, rt.pricing);
-    return (v ?? baseOf(entries)) as Ticket;
+    return (v ?? baseOf(entries)) as TicketView;
   }, [rt, baseOf, opsOf, check]);
 
   const printing = useRef(false);
@@ -258,6 +258,7 @@ export function useTicket(
       const offline = rt.offline;
       let lineId = cmdLineId(cmd);
       const currentId = idRef.current;
+      let mergedLine = false;
       if (currentId && (offline || rt.outbox.forTicket(currentId).length)) {
         const view = optimisticNow();
         const row = lineId ? view?.lines.find(l => l.id === lineId) : undefined;
@@ -265,6 +266,17 @@ export function useTicket(
         if ((protectedLine && changesPrintedLine(cmd, row?.quantity ?? Infinity)) ||
             (cmd.type === 'DISCARD' && (view?.lines.some(l => l.sent) || printedAtTill(currentId)))) {
           throw new ApiError(409, KITCHEN_SENT_TEXT, 'POS_KITCHEN_SENT');
+        }
+        mergedLine = !!row?.mergedAdds?.length;
+        const collected = (view?.paidTotal ?? 0) + (view?.pendingTotal ?? 0);
+        if (collected > 0 && (cmd.type === 'REMOVE_LINE' || cmd.type === 'SET_QUANTITY' ||
+            cmd.type === 'UPDATE_LINE' || cmd.type === 'DISCARD')) {
+          const next = cmd.type === 'DISCARD' ? null : applyOptimistic(view, [{ opId: 'check', cmd, queued: true }],
+            itemsRef.current, groupsRef.current, rt.pricing);
+          if (!next || next.localPriceIssue || next.total < collected) {
+            const detail = next && !next.localPriceIssue ? ` ${fmtMoney(collected - next.total)} fazla ödeme kalır.` : '';
+            throw new ApiError(409, `Bu değişiklik uygulanmadı.${detail} Önce adisyonun ödemelerini kontrol edin.`, 'POS_PAY_CHANGED');
+          }
         }
         // Sunucu gönderilmiş satırın adet artışını anında basar. Basılan adedi
         // değiştirme, farkı sonraki gönderime kadar geri alınabilir tut.
@@ -286,9 +298,9 @@ export function useTicket(
         }
       }
 
-      // Henüz gönderilmemiş eklemenin kalemi siliniyorsa ekleme kuyruktan çıkar (sunucuya hiç gitmez).
-      // Hiç gönderilmemişse ekleme kuyruktan çıkar; gönderilmiş olabilirse REMOVE_LINE eklemenin arkasına yazılır.
-      if (cmd.type === 'REMOVE_LINE' && isTmpLine(lineId) && (await rt.engine.cancelQueuedAdd(lineId))) return optimisticNow();
+      // Birleşen satırda yalnız ilk eklemeyi düşürmek kalanları adisyonda bırakır.
+      // Tüm eklemelerden sonra aynı satırı kaldır. Tek ekleme hiç gitmediyse geri çek.
+      if (cmd.type === 'REMOVE_LINE' && !mergedLine && isTmpLine(lineId) && (await rt.engine.cancelQueuedAdd(lineId))) return optimisticNow();
 
       let tid = idRef.current;
       if (!tid) {
@@ -344,6 +356,7 @@ export function useTicket(
       const tid = rt.engine.ticketAlias(tid0);
       // Ödeme penceresinden sonra fiyat veya kalan değişmiş olabilir.
       // Ana kasa yanıtı gecikirse fişten önce aynı denetimi tekrarla.
+      await rt.outbox.verifyPayments(tid);
       const replayBalance = source === 'recovery' && !rt.offline ? cmd.expectedRemaining : undefined;
       function checkBalance(ticket: Ticket) {
         if (idRef.current !== tid0 || rt.staff?.membershipId !== staff?.membershipId || !ticket || ticket.status !== 'OPEN') {
@@ -375,17 +388,20 @@ export function useTicket(
       let viaHub = false;
       const warning = paymentWarning.current;
       paymentWarning.current = null;
-      const verifyAfterReload = rt.offline && rt.hub.needsPaymentCheck;
+      // İnternet açıkken de hizmet yanıt vermeyebilir. Kuyruktaki nakit
+      // ödemede ana kasanın bildiği bakiyeyi atlama.
+      const verifyAfterReload = rt.hub.needsPaymentCheck;
+      const strictClient = !rt.offline && rt.hub.role === 'client';
       const waitForHub = () => new ApiError(409, 'Kasa yeniden açıldı. Ana kasada kalan tutarı doğrulamadan para almayın. Bağlantıyı kontrol edin.', 'POS_HUB_PAY_HELD');
-      if (verifyAfterReload && (rt.hub.route !== 'hub' || !relayablePay(cmd as unknown as Record<string, unknown>))) throw waitForHub();
+      if ((strictClient || verifyAfterReload) && (rt.hub.route !== 'hub' || !relayablePay(cmd as unknown as Record<string, unknown>))) throw waitForHub();
       const key = JSON.stringify([tid, staff.membershipId, cmd.paymentMethodId, cmd.amount, left]);
       if (force && (!rt.offline || rt.hub.route !== 'hub' || warning?.key !== key)) {
         throw new ApiError(409, 'Ödeme koşulları değişti. Para almadan önce hesabı kontrol edin.', 'POS_PAY_CHANGED');
       }
-      if (rt.offline && rt.hub.route === 'hub' && relayablePay(cmd as unknown as Record<string, unknown>)) {
+      if (rt.hub.route === 'hub' && relayablePay(cmd as unknown as Record<string, unknown>)) {
         // Eski uyarı açıkken diğer kasa tahsilata başlamış veya hesabı kapatmış olabilir.
         const answer = await rt.hub.payCheck(draft);
-        if (verifyAfterReload && answer.kind === 'unreachable') throw waitForHub();
+        if ((strictClient || verifyAfterReload) && answer.kind === 'unreachable') throw waitForHub();
         if (force && answer.kind === 'unreachable') {
           throw new ApiError(409, 'Ana kasa yanıt vermedi. Para almadan önce bağlantıyı kontrol edin.', 'POS_HUB_PAY_HELD');
         }
@@ -485,7 +501,7 @@ export function useTicket(
         return new ApiError(409, message, 'POS_PAY_REVIEW');
       };
       const collect = async () => {
-        if (!draft.offline || rt.hub.role !== 'hub') {
+        if (rt.hub.role !== 'hub') {
           await print();
           return submit();
         }

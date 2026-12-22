@@ -1,4 +1,4 @@
-import { openingService, type PriceRules } from '../automaticPricing';
+import { openingService, trackPriceLifetime, type PriceRules } from '../automaticPricing';
 /**
  * POS-10a: çevrimdışı çalışmanın parçalarını bir araya getirir (çerçeveden
  * bağımsız). Satış ekranı (`PosScreen`) bir tane oluşturur; React tarafı
@@ -275,7 +275,7 @@ export class OfflineRuntime {
     const raw = o.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
     this.db = createPosDb(o.idbFactory);
     this.printReviews = new PrintReviews(this.db, id => this.engine.ticketAlias(id));
-    this.outbox = new Outbox(this.db);
+    this.outbox = new Outbox(this.db, id => this.engine.ticketAlias(id));
     this.snapshots = new Snapshots(this.db);
     this.log = new SyncLog(this.db);
     this.conn = new Connectivity({
@@ -599,7 +599,7 @@ export class OfflineRuntime {
     this.resetQueueReport(false);
     this.tokens.clear();
     this.revokes.clear();
-    this.notePricing(null);
+    this.notePricing(null, true);
     this.noteDrawer('closed');
   }
 
@@ -634,14 +634,30 @@ export class OfflineRuntime {
     return () => { this.priceListeners.delete(fn); };
   };
 
-  notePricing(next: PriceRules | null) {
-    if (!next && !this.pricing) return;
+  // Yalnız bu işletmenin aynı terminaline ait şube kurallarını geri yükle.
+  // Kişisel yetkiler hiçbir zaman bu kayda girmez.
+  async restorePricing() {
+    const owner = this.hubOwner;
+    if (!owner) return;
+    const cached = await this.snapshots.load(`pricing:${owner}`);
+    if (owner !== this.hubOwner || !cached?.policy || cached.fetchedAt == null || cached.expiresAt == null) return;
+    const now = Date.now();
+    if (!Number.isFinite(cached.fetchedAt) || !Number.isFinite(cached.expiresAt) || cached.fetchedAt > now || cached.expiresAt <= now ||
+        (this.pricing?.fetchedAt ?? 0) >= cached.fetchedAt) return;
+    this.notePricing(cached);
+  }
+
+  notePricing(next: PriceRules | null, fromServer = false) {
+    if (!next && !this.pricing && !fromServer) return;
     if (next) {
       const { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto } = next.policy;
       const fetchedAt = next.fetchedAt ?? Date.now();
       this.pricing = { policy: { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto },
-        autoPromotions: next.autoPromotions, fetchedAt, expiresAt: fetchedAt + this.policy.maxMinutes * 60_000 };
+        autoPromotions: next.autoPromotions, fetchedAt,
+        expiresAt: Math.min(next.expiresAt ?? Infinity, fetchedAt + this.policy.maxMinutes * 60_000) };
+      if (fromServer) trackPriceLifetime(this.pricing);
     } else this.pricing = null;
+    if (fromServer && this.hubOwner) void this.snapshots.save(`pricing:${this.hubOwner}`, this.pricing);
     this.menuCache = null;
     for (const fn of this.priceListeners) fn();
   }

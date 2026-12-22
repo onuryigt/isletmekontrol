@@ -112,7 +112,7 @@ export interface HubLinkDeps {
   sleep?: (ms: number) => Promise<void>;
   terminalId: () => string;
   roleOwner?: () => string;
-  snapshots?: Pick<Snapshots, 'saveHubRole' | 'loadHubRole'>;
+  snapshots?: Pick<Snapshots, 'saveHubRole' | 'loadHubRole'> & Partial<Pick<Snapshots, 'knownHubClient'>>;
   /** Kasa ayar kaydındaki isteğe bağlı şube. */
   branchId?: () => string | undefined;
   fetchAssignment: () => Promise<HubAssignment>;
@@ -295,7 +295,8 @@ export class HubLink {
         this.restoring = true;
         try {
           const cached = await this.d.snapshots.loadHubRole(owner, device);
-          if (current() && cached?.role === 'client') this.verifyClient = true;
+          const client = cached?.role === 'client' || (!cached && await this.d.snapshots.knownHubClient?.(owner));
+          if (current() && client) this.verifyClient = true;
         } finally {
           if (current()) this.restoring = false;
         }
@@ -324,7 +325,12 @@ export class HubLink {
       }
       if (this.info || !this.d.snapshots || !canReadSnapshot(error)) return;
       const info = await this.d.snapshots.loadHubRole(owner, device);
-      if (!current() || !info || !this.available()) return;
+      if (!info) {
+        const client = await this.d.snapshots.knownHubClient?.(owner);
+        if (current() && client) this.verifyClient = true;
+        return;
+      }
+      if (!current() || !this.available()) return;
       const shell = readShellStatus(this.store);
       if (shell?.code === 'HUB_EPOCH' || (shell?.role === 'client' && info.role === 'hub')) return;
       this.verifyClient = info.role === 'client';
