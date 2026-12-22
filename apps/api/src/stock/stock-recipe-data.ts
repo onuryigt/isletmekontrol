@@ -99,6 +99,25 @@ export async function loadRecipeData(tx: Tx, businessId: string): Promise<Recipe
 
 export type ItemConsumptionStatus = 'DEDUCTED' | 'OPTION' | 'NO_RECIPE' | 'IGNORED' | 'SKIPPED';
 
+/** Fişteki ana ürünlerin seçilmiş opsiyonları (kasadan ayrı satır olarak gelenler). `keys`: fişin ürün anahtarları. */
+export function chosenOptions(keys: ReadonlySet<string>, optionsByKey: RecipeData['optionsByKey']): Set<string> {
+  const chosen = new Set<string>();
+  for (const k of keys) for (const o of optionsByKey.get(k) ?? []) if (o.recipe.productKey && keys.has(o.recipe.productKey)) chosen.add(o.optionId);
+  return chosen;
+}
+
+export type SaleRecipe = { status: 'DEDUCTED'; recipe: RecipeRow } | { status: 'OPTION'; recipe: RecipeRow; optionId: string } | { status: 'IGNORED' | 'NO_RECIPE' };
+
+/** Satılan satırın reçetesi: kendi menü reçetesi, yoksa (öncelikle fişteki bir ürünün) seçeneği. Stok düşümü ve maliyet ortak kullanır. */
+export function saleRecipe(productKey: string, keys: ReadonlySet<string>, data: Pick<RecipeData, 'menuByKey' | 'optionsByKey'>): SaleRecipe {
+  const recipe = data.menuByKey.get(productKey);
+  if (recipe?.ignored) return { status: 'IGNORED' };
+  if (recipe && recipe.lines.length) return { status: 'DEDUCTED', recipe };
+  const options = data.optionsByKey.get(productKey);
+  if (options?.length) return { status: 'OPTION', ...(options.find((o) => o.recipe.productKey && keys.has(o.recipe.productKey)) ?? options[0]) };
+  return { status: 'NO_RECIPE' };
+}
+
 /**
  * Satış satırlarının reçeteye göre tüketimi (satıştan düşüm ve POS ikram
  * maliyeti ortak kullanır): menü reçetesi × adet (zorunlu grupta kasadan
@@ -112,25 +131,15 @@ export function itemsConsumption(
 ): { out: Consumption; statuses: { status: ItemConsumptionStatus; recipeId?: string }[] } {
   const out = new Consumption();
   const keys = new Set(items.map((i) => i.productKey).filter((k): k is string => !!k));
-  // Fişteki ana ürünlerin seçilmiş opsiyonları (kasadan ayrı satır olarak gelenler).
-  const chosen = new Set<string>();
-  for (const k of keys) for (const o of data.optionsByKey.get(k) ?? []) if (o.recipe.productKey && keys.has(o.recipe.productKey)) chosen.add(o.optionId);
+  const chosen = chosenOptions(keys, data.optionsByKey);
   const statuses = items.map((item): { status: ItemConsumptionStatus; recipeId?: string } => {
     const qty = item.quantity.abs();
     if (!item.productKey || qty.isZero()) return { status: 'SKIPPED' };
-    const recipe = data.menuByKey.get(item.productKey);
-    if (recipe?.ignored) return { status: 'IGNORED' };
-    if (recipe && recipe.lines.length) {
-      consumeMenu(out, shape(recipe), qty, chosen, data.semi);
-      return { status: 'DEDUCTED', recipeId: recipe.id };
-    }
-    const options = data.optionsByKey.get(item.productKey);
-    if (options?.length) {
-      const pick = options.find((o) => o.recipe.productKey && keys.has(o.recipe.productKey)) ?? options[0];
-      consumeOption(out, shape(pick.recipe), pick.optionId, qty, data.semi);
-      return { status: 'OPTION', recipeId: pick.recipe.id };
-    }
-    return { status: 'NO_RECIPE' };
+    const source = saleRecipe(item.productKey, keys, data);
+    if (!('recipe' in source)) return { status: source.status };
+    if (source.status === 'OPTION') consumeOption(out, shape(source.recipe), source.optionId, qty, data.semi);
+    else consumeMenu(out, shape(source.recipe), qty, chosen, data.semi);
+    return { status: source.status, recipeId: source.recipe.id };
   });
   return { out, statuses };
 }

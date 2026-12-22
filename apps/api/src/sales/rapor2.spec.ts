@@ -6,14 +6,13 @@
 import { Prisma } from '@prisma/client';
 
 jest.mock('../modules/module-state', () => ({ isModuleEnabled: jest.fn() }));
-jest.mock('../stock/stock-recipe-data', () => ({ loadRecipeData: jest.fn(), toShape: (r: unknown) => r }));
-jest.mock('../stock/stock-calc', () => ({ recipeCost: jest.fn() }));
+// Ürün maliyetinin kendisi product-cost.spec.ts'te ve urun-maliyeti.e2e-spec.ts'te sınanır.
+jest.mock('./product-cost-data', () => ({ loadCostParts: jest.fn() }));
 
 import { isModuleEnabled } from '../modules/module-state';
 import { PosStaffAccountReportsService } from '../pos/pos5-reports.service';
-import { recipeCost } from '../stock/stock-calc';
-import { loadRecipeData } from '../stock/stock-recipe-data';
 import { optionGroups } from './option-reports';
+import { loadCostParts } from './product-cost-data';
 import { SalesDepthService } from './sales-depth.service';
 
 const reports = new SalesDepthService(null as never, null as never);
@@ -21,21 +20,24 @@ const day = '2026-01-03';
 const scope = { period: { fromDay: day, toDay: day }, branches: [{ id: 'şube', currency: 'TRY' }], branchIds: ['şube'] };
 type Rows = Record<string, unknown>[];
 const ctx = (q: object, route: (text: string) => Rows) => ({
-  accountId: 'hesap', access: { isOwner: true }, q, scope, limit: 20, offset: 0, money: { currency: 'TRY', currencies: ['TRY'] },
+  accountId: 'hesap', access: { isOwner: true, moduleBlockedAt: () => false }, q, scope, limit: 20, offset: 0, money: { currency: 'TRY', currencies: ['TRY'] },
   // Para birimi denetimi raporun kendi sorgusu değildir: kayıtlı satış yok sayılır, ayar geçerlidir.
   tx: { $queryRaw: jest.fn(async ({ text }: { text: string }) => (text.includes('BTRIM(s.currency)') ? [] : route(text))), channelSettlement: { findMany: jest.fn(async () => []) } },
 }) as never;
 
 describe('ikram: reçete maliyeti ve kapsama', () => {
   const parts = [
-    { label: 'Çay', business_id: 'b', product_key: 'p1', quantity: 2, value: 2000, lines: 2, sales: ['s1', 's2'] },
-    { label: 'Kek', business_id: 'b', product_key: 'p2', quantity: 1, value: 5000, lines: 1, sales: ['s3'] },
+    { label: 'Çay', quantity: 2, value: 2000, receipts: 2 },
+    { label: 'Kek', quantity: 1, value: 5000, receipts: 1 },
   ];
+  const line = { businessId: 'b', treat: true, isReturn: false, taxed: true, revenue: 0, base: 0, restock: false };
 
   it('stok açıkken maliyeti bilinen kalemleri toplar, kapsamayı gösterir', async () => {
     (isModuleEnabled as jest.Mock).mockResolvedValue(true);
-    (loadRecipeData as jest.Mock).mockResolvedValue({ menuByKey: new Map([['p1', { lines: [{}], ignored: false }]]), lookup: {} });
-    (recipeCost as jest.Mock).mockReturnValue({ cost: 300, missing: [] });
+    (loadCostParts as jest.Mock).mockResolvedValue([
+      { ...line, label: 'Çay', name: 'Çay', productKey: 'p1', lines: 2, quantity: 2, unit: { cost: new Prisma.Decimal(300) } },
+      { ...line, label: 'Kek', name: 'Kek', productKey: 'p2', lines: 1, quantity: 1, unit: { cost: null, reason: 'NO_RECIPE' } },
+    ]);
     const r = await reports['treats'](ctx({}, () => parts));
     expect(r.columns.map((c) => c.key)).toEqual(['label', 'quantity', 'value', 'cost', 'coverage', 'receipts', 'share']);
     expect(r.rows).toEqual([
