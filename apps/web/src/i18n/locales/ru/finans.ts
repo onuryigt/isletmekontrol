@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  "Ürün değiştiği için stok kartı bağlantısı kaldırıldı.": "Связь со складской карточкой удалена из-за изменения товара.",
   ' · {n} dosya': ' · файлов: {n}',
   ' · {receipts} fiş': ' · {receipts} чек.',
   ' · Aralık çok geniş: ilk faturalar sayıldı, aralığı daraltın.': ' · Слишком широкий период: учтены только первые счета, сузьте период.',
@@ -1407,6 +1408,10 @@ const dict: Dictionary = {
   'Ödeme sözü yok': 'Нет обещаний оплаты',
   'Kasadan nakit': 'Наличные из кассы',
   'Nakit (kasa dışı)': 'Наличные вне кассы',
+  'Depoyu yeniden seçin': 'Выберите склад заново',
+  'Bu depo kullanılamıyor. Şubenin bir deposunu seçin veya stok girişini kaldırın.': 'Склад недоступен. Выберите склад этого филиала или отмените приход товара.',
+  'Kategoriyi yeniden seçin': 'Выберите категорию заново',
+  'Bu kategori kullanılamıyor. Başka bir kategori seçin veya seçimi kaldırın.': 'Категория недоступна. Выберите другую или снимите выделение.',
   'Kayıt tamamlandı': 'Запись сохранена',
   'Kayıt tamamlandı ama dosya yüklenemedi.': 'Запись сохранена, но файл загрузить не удалось.',
   'Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.': 'Сеанс изменился. Добавьте файл из учётной записи, в которой сохранили данные.',

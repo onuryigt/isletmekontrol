@@ -283,21 +283,31 @@ describe('ek dosyalı kayıtta açık maddeler: formlar', { timeout: 90_000 }, (
     await user.click(await screen.findByRole('button', { name: 'Düzenle' }, START));
     expect(await screen.findByLabelText(/Belge no/)).toHaveValue('B-2');
   });
-  it('tam sayfa fatura: geç gelen belge okuma, tamamlanan kaydın taslağını yeniden yazmaz', async () => {
+  it.each([201, 503])('tam sayfa fatura: belge okunurken kaydedilemez, okuma bitince tek fatura ve tek ek gider (ek yanıtı %i)', async (status) => {
     const user = userEvent.setup();
     const read = held();
-    const { api } = open(NEW, { 'POST /finance/invoices': newRecord, 'POST /finance/invoice-reader/read': () => read.promise, [`POST ${DOCS}`]: reply(503), 'POST /finance/line-matches/resolve': { lines: [] } });
+    const { api } = open(NEW, { 'POST /finance/invoices': newRecord, 'POST /finance/invoice-reader/read': () => read.promise, [`POST ${DOCS}`]: reply(status, {}), 'POST /finance/line-matches/resolve': { lines: [] } });
     await screen.findByRole('button', { name: 'Taslak kaydet' }, START);
     await fillInvoice(user, document.body);
     await attach(user, document.body, 'Fatura dosyası');
     fireEvent.change(await screen.findByLabelText('Okunacak fatura görseli ya da PDF'), { target: { files: [pdf('okunan.pdf')] } });
     await waitFor(() => expect(api.find('POST', '/finance/invoice-reader/read')).toHaveLength(1));
-    await user.click(button(document.body, 'Taslak kaydet'));
-    const dialog = await savedDialog();
-    await within(dialog).findByText(FAILED);
-    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
-    await act(async () => read.release(reply(201, { via: 'READER', party: null, draft: { documentNo: 'F-1', documentDate: null, dueDate: null, supplierName: null, supplierTaxId: null, isReturn: false, lines: [], expectedTotal: 0, rounding: 0, discount: 0, warnings: [] } })));
+    for (const name of ['Taslak kaydet', 'Kaydet ve onaya gönder']) {
+      expect(button(document.body, name)).toBeDisabled();
+      fireEvent.click(button(document.body, name));
+    }
     await act(async () => void (await new Promise((r) => setTimeout(r, 200))));
+    expect(api.find('POST', '/finance/invoices')).toHaveLength(0);
+    expect(api.find('POST', DOCS)).toHaveLength(0);
+    // Okuma boş dönerse kişinin yazdıkları kalır ve kaydetme açılır.
+    await act(async () => read.release(reply(422, { message: 'Belge okunamadı.' })));
+    await waitFor(() => expect(button(document.body, 'Taslak kaydet')).toBeEnabled());
+    await user.click(button(document.body, 'Taslak kaydet'));
+    await waitFor(() => expect(api.find('POST', DOCS)).toHaveLength(1));
+    if (status === 503) await within(await savedDialog()).findByText(FAILED);
+    await act(async () => void (await new Promise((r) => setTimeout(r, 300))));
+    expect(api.find('POST', '/finance/invoices')).toHaveLength(1);
+    expect(api.find('POST', DOCS)).toHaveLength(1);
     expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
   });
   it('başka dosya seçme klavyeyle açılır', async () => {
