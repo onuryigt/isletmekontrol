@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Stand-in for the Docker daemon in test_sunucu.py. Compose files are rendered by the real client."""
+import hashlib, json, os, re, signal, subprocess, sys
+from pathlib import Path
+HOME = Path(__file__).resolve().parent.parent
+FILE = HOME / 'state.json'
+S = json.loads(FILE.read_text())
+A = sys.argv[1:]
+REAL = os.environ.get('GERCEK_DOCKER', '/usr/bin/docker')
+image_id = lambda name: S['images'].get(name)
+
+
+def done(text='', code=0):
+    FILE.write_text(json.dumps(S))
+    print(text, end='')
+    sys.exit(code)
+
+
+def fault(step):
+    if S.get('kill') == step:  # Power cut: the caller disappears without any cleanup.
+        S['kill'] = None
+        FILE.write_text(json.dumps(S))
+        os.kill(os.getppid(), signal.SIGKILL)
+        sys.exit(1)
+    if S.get('fail') == step:
+        done(code=1)
+
+
+S['calls'].append(' '.join(A[-6:]))
+if A[0] == 'compose':
+    verb = next(x for x in A if x in ('config', 'up', 'run', 'exec'))
+    head = A[:A.index(verb)]
+    if verb == 'config':
+        FILE.write_text(json.dumps(S))
+        os.execv(REAL, [REAL, *A])
+    cfg = json.loads(subprocess.check_output([REAL, *head, 'config', '--format', 'json']))
+    if verb == 'exec':
+        done()
+    if verb == 'run':
+        fault('migrate')
+        done()
+    fault('up-before')
+    for name in [x for x in A[A.index(verb):] if x in ('api', 'web')]:
+        s, c = cfg['services'][name], S['containers'][f"{cfg['name']}-{name}-1"]
+        if s['image'] not in S['images']:
+            done('imaj yok', 1)
+        c.update(env=s['environment'], image=s['image'], logs=[])
+        if name == 'web':
+            c['caddy'] = Path(c['mount']).read_text()
+    FILE.write_text(json.dumps(S))
+    fault('up-after')
+    done()
+if A[0] == 'build':
+    S['images'][A[2]] = 'sha-' + A[2]
+    done()
+if A[0] == 'inspect':
+    c = S['containers'][A[1]]
+    mounts = [{'Source': '/disk/' + c['project'], 'Destination': '/var/lib/postgresql/data', 'RW': True}]
+    if c.get('mount'):
+        mounts = [{'Source': c['mount'], 'Destination': '/etc/caddy/Caddyfile', 'RW': False}]
+    done(json.dumps([{'Image': image_id(c['image']), 'State': {'Running': True}, 'Mounts': mounts,
+        'NetworkSettings': {'Networks': {c['project'] + '_default': {'Gateway': S['gateway']}}},
+        'Config': {'Image': c['image'], 'Env': [f'{k}={v}' for k, v in c['env'].items()], 'Labels': {
+            'com.docker.compose.project': c['project'], 'com.docker.compose.service': c['service'],
+            'com.docker.compose.project.config_files': c['files']}}}]))
+if A[:2] == ['image', 'inspect']:
+    done(image_id(A[-1]) or '', 0 if image_id(A[-1]) else 1)
+if A[0] == 'tag':
+    S['images'][A[2]] = S['images'].get(A[1], A[1])  # A name or an image id.
+    done()
+if A[0] == 'logs':
+    done('caddy başladı\n' + '\n'.join(S['containers'][A[-1]]['logs']) + '\n')
+if A[0] == 'exec' and 'validate' in A:
+    raw = sys.stdin.buffer.read()
+    env = dict(os.environ)
+    name = next(x for x in A if x.endswith('-web-1'))
+    env.update(S['containers'][name]['env'])
+    env.update(A[i + 1].split('=', 1) for i, x in enumerate(A) if x == '-e')
+    caddy = S.get('caddy_bin')
+    done(code=subprocess.run([caddy, 'validate', '--config', '-', '--adapter', 'caddyfile'], input=raw, env=env,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode if caddy else 0)
+if A[0] == 'exec' and 'simdi' in A:
+    fault('backup')
+    done('Yedek alındı: /backups/isletme_20261222T120000Z.dump (9K)\n'
+         'Fotoğraf arşivi: /backups/fotograf_20261222-120000.tar.gz (9K)\n')
+if A[0] == 'exec':
+    done()
+done('bilinmeyen: ' + ' '.join(A), 1)

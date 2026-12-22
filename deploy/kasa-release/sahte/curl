@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""Stand-in for nginx, the container's Caddy and the API, as seen through curl."""
+import json, sys
+from pathlib import Path
+from urllib.parse import urlsplit
+FILE = Path(__file__).resolve().parent.parent / 'state.json'
+S = json.loads(FILE.read_text())
+url = urlsplit(sys.argv[-1])
+sent = [x.split(': ', 1)[1] for x in sys.argv if x.startswith('X-Forwarded-For: ')]
+host = url.hostname
+if host == '127.0.0.1':  # The local port, with the site's name in Host.
+    host = next(x[6:] for x in sys.argv if x.startswith('Host: '))
+name = 'isletme-web-1' if host == 'test.theroofoffice.com' else 'kasa-web-1'
+web = S['containers'][name]
+env = web['env']
+tag = env['APP_RELEASE']
+if host in S.get('down', []) or (name[0] == 'k' and tag in S.get('bad_tags', [])) or S.get('bad_caddy', '\0') in web['caddy']:
+    sys.exit(22)
+line = next(x for x in web['caddy'].splitlines() if x and x[0] not in '#{(\t }' and x.endswith('{'))
+for key in ('SITE_ADDRESS', 'STAFF_SITE_ADDRESS', 'EXTRA_SITE_ADDRESSES'):
+    line = line.replace('{$' + key + '}', env.get(key, ''))
+if ':80' not in line.split() and 'http://' + host not in line.split():
+    sys.exit(0)  # Caddy answers an unknown name with an empty 200.
+if url.path == '/runtime-config.js':
+    print(f'window.__APP_RELEASE__="{tag}";window.__APP_ENV__="{env["APP_ENVIRONMENT"]}";')
+elif url.path == '/api/health/ready':
+    print('{"status":"ok","database":"ok"}')
+elif url.path == '/robots.txt':
+    chain = sent + [S['server_ip']] if S['nginx'] == 'append' else sent
+    trusted = 'trusted_proxies static' in web['caddy'] and env.get('TRUSTED_PROXY_ADDRESSES') == S['gateway'] + '/32'
+    web['logs'].append(json.dumps({'request': {'remote_ip': S['remote_ip'], 'host': host, 'uri': url.path + '?' + url.query,
+        'client_ip': chain[-1] if trusted else S['remote_ip'], 'headers': {'X-Forwarded-For': [', '.join(chain)]}}}))
+    FILE.write_text(json.dumps(S))
