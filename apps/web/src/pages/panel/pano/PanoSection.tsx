@@ -20,12 +20,12 @@ import { isDay } from '../../../lib/dateRange';
 import { fmtChange, fmtDate, fmtDateTime, fmtDay, fmtDuration, fmtMoneyWhole, fmtPct } from '../../../lib/format';
 import { useInvoiceSummary, LEDGER_READERS } from '../../../lib/ledger';
 import { moduleOn } from '../../../lib/modules';
-import { agoText, canCompareLabor, FRESHNESS_LABEL, type FreshnessState, isMissing, PANO_MAX_DAYS, PANO_PRESETS, type PanoFilter, type PanoPeriod, type PanoPreset, useActivity, usePanoFreshness, usePanoPeriod } from '../../../lib/pano';
+import { agoText, canCompareLabor, FRESHNESS_LABEL, type FreshnessState, isMissing, PANO_MAX_DAYS, PANO_PRESETS, type PanoFilter, type PanoPeriod, type PanoPreset, qs, useActivity, usePanoFreshness, usePanoPeriod } from '../../../lib/pano';
 import { can, canAny } from '../../../lib/permissions';
 import { useBranches, useBusinesses } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { DrawerPulse, MissingRecipes } from '../../pos/drawer/Panel';
-import { BranchChanges, BranchDataRows, lateCount, StockEstimate } from './PanoAttention';
+import { BranchChanges, BranchDataRows, lateCount, sourceErrors, StockEstimate } from './PanoAttention';
 import { PanoBreakdowns } from './PanoBreakdowns';
 import { BirthdaysCard, LeavesCard, LiveBadge, RecentEntriesCard, StockPulseRows } from './PanoPeopleCards';
 import { useStockOverview } from '../../../lib/stock';
@@ -250,11 +250,15 @@ function FreshnessCard({ branchId }: { branchId?: string }) {
   const f = q.data;
   if (!f || (!f.sources.length && !f.branches?.length)) return null;
   const bad = lateCount(f);
+  const errors = sourceErrors(f);
+  // İlk altı kaydın dışında kalan hatalar da başta görünsün. Yanıt dizisini değiştirme.
+  const sources = errors ? [...f.sources.filter(s => s.state === 'ERROR'), ...f.sources.filter(s => s.state !== 'ERROR')] : f.sources;
   return (
     <SectionCard
       title={translate('Kasa verisi')}
       subtitle={f.branches?.length
-        ? translate('{n} şube · {m} gecikme', { n: f.branchTotal ?? f.branches.length, m: bad })
+        ? [translate('{n} şube · {m} gecikme', { n: f.branchTotal ?? f.branches.length, m: bad }),
+            errors ? translate('{n} kaynakta sorun var', { n: errors }) : ''].filter(Boolean).join(' · ')
         : bad ? translate('{n} kaynakta sorun var', { n: bad }) : translate('Bütün kaynaklardan veri geliyor')}
       action={can(access, 'SALES_MANAGE') && (
         <Link component={RouterLink} to="/panel/satis-kaynaklari" underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
@@ -265,14 +269,14 @@ function FreshnessCard({ branchId }: { branchId?: string }) {
     >
       <BranchDataRows f={f}>
         <Stack spacing={1}>
-          {f.sources.slice(0, 6).map((s) => (
+          {sources.slice(0, Math.max(6, errors)).map((s) => (
             <Stack key={s.id} direction="row" spacing={1} alignItems="center" justifyContent="space-between">
               <Box sx={{ minWidth: 0 }}>
-                <Typography sx={{ fontSize: 14 }} noWrap>
+                <Typography sx={{ fontSize: 14, overflowWrap: 'anywhere' }}>
                   {s.name}
                   {s.branchName ? ` · ${s.branchName}` : ''}
                 </Typography>
-                <Typography variant="caption" color="text.secondary" component="p" noWrap title={s.error ?? undefined}>
+                <Typography variant="caption" color="text.secondary" component="p" sx={{ overflowWrap: 'anywhere' }}>
                   {translate('Son veri {zaman}', { zaman: agoText(s.minutesSince) })}
                   {s.error ? ` · ${s.error}` : ''}
                 </Typography>
@@ -312,7 +316,7 @@ function StockCard({ branchId, filter, range }: { branchId?: string; filter: Pan
       title={translate('Stok nabzı')}
       subtitle={translate('{fmtMoneyWhole} stok değeri · {productCount} ürün', { fmtMoneyWhole: fmtMoneyWhole(s.stockValue), productCount: s.productCount })}
       action={
-        <Link component={RouterLink} to="/panel/stok/durum" underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
+        <Link component={RouterLink} to={`/panel/stok/durum${qs({ sube: branchId })}`} underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
           {translate('Stok durumu')}
         </Link>
       }
@@ -455,6 +459,7 @@ function PeriodContent() {
   const multiBranch = !branchId && (branches.data?.length ?? 0) > 1;
   const live = d ? d.period.includesToday : preset === 'today' || preset === 'thisWeek' || preset === 'thisMonth' || preset === 'last7' || preset === 'last30';
   const fresh = usePanoFreshness(branchId, salesOn);
+  const errors = fresh.data ? sourceErrors(fresh.data) : 0;
   const lagging = !!fresh.data && lateCount(fresh.data) > 0;
 
   return (
@@ -487,7 +492,7 @@ function PeriodContent() {
           </Box>
         )}
         <Box sx={{ ml: { md: 'auto' } }}>
-          <LiveBadge live={live} lagging={lagging} />
+          <LiveBadge live={live} lagging={lagging} errors={errors} />
         </Box>
       </Stack>
       {can(access, 'POS_REPORTS_VIEW') && <DrawerPulse branchId={branchId}/>}
