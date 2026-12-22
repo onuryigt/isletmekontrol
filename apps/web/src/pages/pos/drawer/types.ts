@@ -19,7 +19,12 @@ export interface State {
   control: { open: OpenTicket[]; pending: number; pendingVoid: number; approvals: number; couriers?: number; manual: number; issues: number; offline?: OfflineDay };
   expenses: Expense[]; categories: Choice[]; denominations: number[]; timeline: Entry[];
 }
+export interface PaymentBreakdown {
+  currency: string;
+  rows: { kind: string; name: string; gross: number; refunded: number }[];
+}
 export interface Count {
+  paymentBreakdown?: PaymentBreakdown | null;
   currency?: string;
   receipts?: number;
   zNo?: string | null; fiscalZ?: FiscalZ;
@@ -31,6 +36,7 @@ export interface Count {
 export interface Issue { types: string[]; id: string; receipt: string; diff: number; note?: string }
 export interface Group { name: string; quantity: number; total: number; percent: number }
 export interface Stats {
+  paymentBreakdown?: PaymentBreakdown | null;
   applied?: { scope: 'shift' | 'branch'; memberName: string | null; terminalName: string | null };
   products?: ProductList;
   couriers?: CourierList;
