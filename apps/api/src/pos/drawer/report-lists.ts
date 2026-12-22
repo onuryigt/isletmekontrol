@@ -1,0 +1,296 @@
+/**
+ * Kasa raporunun ürün satış listesi ve kurye özeti (docs/pos-8.md).
+ * Ürün listesi `report()` satırlarından hesaplanır: süzgeç ve ciro aynıdır.
+ * Listeler gün sonu kapanışında (Z) hesaplanmaz; hataları kapanışı durduramaz.
+ * `sessionId` uçlarda kabul edilmez, birden çok kasa geldiğinde açılacaktır.
+ */
+import { NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import type { Tx } from '../../db/prisma.service';
+import { carrier, LABELS } from '../delivery/workflow';
+import { optionNote } from '../mirror';
+import type { ReportCourierList, ReportProduct, ReportProductList } from '../printing/print-types';
+import { net, staffLabels, type Period, type report, type StaffRef } from './report';
+import { money, sum } from './rules';
+
+type Rows = Awaited<ReturnType<typeof report>>['rows'];
+
+export interface OptionLine {
+  ticketId: string;
+  kind: string;
+  name: string;
+  groupName: string | null;
+  productKey: string;
+  quantity: number;
+  /** Satış kaydında ayrı kalemi var. */
+  asSaleLine: boolean;
+  parentId: string;
+  parentName: string;
+  parentKey: string;
+  parentCategory: string | null;
+}
+
+export interface RefundDoc {
+  saleId: string;
+  lines: { name: string; productKey: string; quantity: number; amount: number }[];
+}
+
+const NO_CATEGORY = 'Kategorisiz';
+const NOTE_LIMIT = 300; // Satış kaydı kalem notunu bu uzunlukta keser.
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'tr');
+const byNet = (a: { net: number; name: string }, b: { net: number; name: string }) => b.net - a.net || byName(a, b);
+const ticketOf = (externalId: string) => externalId.split(':')[0];
+
+interface Entry {
+  category: string;
+  /** İade adı yalnız satış adı yoksa kullanılır; adlar değiştiyse son satışınki geçer. */
+  name: string;
+  nameRank: number;
+  unit: ReportProduct['unit'];
+  quantity: number;
+  treat: number;
+  total: number;
+  returned: number;
+  returnedTotal: number;
+  options: Map<string, ReportProduct['options'][number]>;
+}
+
+export function productList(rows: Rows, optionLines: OptionLine[], refundDocs: RefundDoc[], units: Map<string, string>): ReportProductList {
+  const entries = new Map<string, Entry>();
+  const entryOf = (category: string | null, key: string | null, name: string) => {
+    const group = category ?? NO_CATEGORY;
+    const id = JSON.stringify([group, key || name]);
+    let entry = entries.get(id);
+    if (!entry) {
+      const unit = units.get(key ?? '');
+      entry = { category: group, name, nameRank: -1, unit: unit === 'KG' || unit === 'LODGING' ? unit : 'PIECE',
+        quantity: 0, treat: 0, total: 0, returned: 0, returnedTotal: 0, options: new Map() };
+      entries.set(id, entry);
+    }
+    return entry;
+  };
+  const rename = (entry: Entry, name: string, rank: number) => {
+    if (rank > entry.nameRank || (rank === entry.nameRank && name < entry.name)) Object.assign(entry, { name, nameRank: rank });
+  };
+
+  // Adisyondaki seçenek satırları: fiş ve üst satır başına.
+  const byTicket = new Map<string, OptionLine[]>();
+  for (const line of optionLines) byTicket.set(line.ticketId, [...(byTicket.get(line.ticketId) ?? []), line]);
+  /** "Latte (Büyük)" → "Latte": boy, ürünün altında ayrı satırdır. */
+  const baseName = (lines: OptionLine[], key: string | null, name: string) => {
+    const portions = new Map<string, string[]>();
+    for (const l of lines) if (l.kind === 'PORTION' && l.parentKey === key && l.parentName === name) portions.set(l.parentId, [...(portions.get(l.parentId) ?? []), l.name]);
+    for (const names of portions.values()) {
+      const tail = ` (${names.join(', ')})`;
+      if (name.endsWith(tail) && name.length > tail.length) return name.slice(0, -tail.length);
+    }
+    return name;
+  };
+
+  const docs = new Map(refundDocs.map(d => [d.saleId, d.lines]));
+  for (const sale of rows) {
+    const lines = byTicket.get(ticketOf(sale.externalId)) ?? [];
+    if (sale.type === 'RETURN') {
+      const open = [...(docs.get(sale.id) ?? [])];
+      for (const item of sale.items) {
+        // Stoğa alınmayan iadede kalem adedi 0 yazılır; gerçek adet iade belgesindedir.
+        const same = (l: RefundDoc['lines'][number]) => l.productKey === item.productKey && l.name === item.name;
+        let at = open.findIndex(l => same(l) && l.amount === item.total);
+        if (at < 0) at = open.findIndex(same);
+        const [line] = at < 0 ? [] : open.splice(at, 1);
+        const entry = entryOf(item.category, item.productKey, item.name);
+        rename(entry, baseName(lines, item.productKey, item.name), 0);
+        entry.returned += line ? Number(line.quantity) : Number(item.quantity);
+        entry.returnedTotal += item.total;
+      }
+      continue;
+    }
+    const waiting = lines.filter(l => l.asSaleLine);
+    const addOption = (line: OptionLine, total: number) => {
+      const { options } = entryOf(line.parentCategory, line.parentKey, line.parentName);
+      const key = JSON.stringify([line.groupName, line.name]);
+      const option = options.get(key) ?? { group: line.groupName, name: line.name, quantity: 0, total: 0 };
+      option.quantity += line.quantity;
+      option.total += total;
+      options.set(key, option);
+    };
+    for (const item of sale.items) {
+      const quantity = Number(item.quantity);
+      // Seçenek kalemi: notu üst ürünü söyler ve adisyonda karşılığı olan, henüz eşleşmemiş bir seçenek satırı vardır.
+      const note = item.note?.trim();
+      const fits = (l: OptionLine) => l.productKey === item.productKey && optionNote(l.parentName).slice(0, NOTE_LIMIT).trim() === note;
+      let at = note ? waiting.findIndex(l => fits(l) && l.quantity === quantity) : -1;
+      if (note && at < 0) at = waiting.findIndex(fits);
+      if (at >= 0) {
+        const [line] = waiting.splice(at, 1);
+        const parent = entryOf(line.parentCategory, line.parentKey, line.parentName);
+        rename(parent, baseName(lines, line.parentKey, line.parentName), +sale.soldAt);
+        parent.total += item.total;
+        addOption(line, item.total);
+        continue;
+      }
+      const entry = entryOf(item.category, item.productKey, item.name);
+      rename(entry, baseName(lines, item.productKey, item.name), +sale.soldAt);
+      entry.quantity += quantity;
+      if (item.treat) entry.treat += quantity;
+      entry.total += item.total;
+    }
+    // Ücretsiz seçenek ve porsiyonun satış kalemi yoktur; adedi adisyondan okunur.
+    for (const line of lines) if (!line.asSaleLine) addOption(line, 0);
+  }
+
+  const groups = new Map<string, ReportProduct[]>();
+  for (const e of entries.values()) {
+    const options = [...e.options.values()].map(o => ({ ...o, quantity: round3(o.quantity), total: money(o.total) }))
+      .sort((a, b) => b.quantity - a.quantity || byName(a, b));
+    const product: ReportProduct = { name: e.name, unit: e.unit, quantity: round3(e.quantity), treatQuantity: round3(e.treat), total: money(e.total),
+      returnedQuantity: round3(e.returned), returnedTotal: money(e.returnedTotal), net: money(e.total - e.returnedTotal), options };
+    groups.set(e.category, [...(groups.get(e.category) ?? []), product]);
+  }
+  const amount = (products: ReportProduct[], weighed: boolean) => round3(sum(products, p => (p.unit === 'KG') === weighed ? p.quantity : 0));
+  const categories = [...groups].map(([name, products]) => {
+    const total = money(sum(products, p => p.total));
+    const returnedTotal = money(sum(products, p => p.returnedTotal));
+    return { name, pieces: amount(products, false), kg: amount(products, true), total, returnedTotal, net: money(total - returnedTotal), products: products.sort(byNet) };
+  }).sort(byNet);
+
+  const items = money(sum(categories, c => c.total));
+  const returned = money(sum(categories, c => c.returnedTotal));
+  const signed = (value: (r: Rows[number]) => number) => money(sum(rows, r => r.type === 'RETURN' ? -value(r) : value(r)));
+  const service = signed(r => r.serviceCharge);
+  const nonRevenue = signed(r => r.nonRevenueTotal);
+  const revenue = money(sum(rows, net));
+  return { pieces: round3(sum(categories, c => c.pieces)), kg: round3(sum(categories, c => c.kg)), categories,
+    reconcile: { items, returned, service, nonRevenue, revenue, difference: money(revenue - (items - returned + service - nonRevenue)) } };
+}
+
+async function loadProducts(tx: Tx, p: Period, rows: Rows) {
+  const branchId = p.site.id;
+  if (!rows.length) return productList(rows, [], [], new Map());
+  const optionLines = await tx.$queryRaw<OptionLine[]>(Prisma.sql`
+    SELECT l.ticket_id AS "ticketId", l.kind, l.name, l.group_name AS "groupName", l.product_key AS "productKey",
+      l.quantity::float8 AS quantity, l.as_sale_line AS "asSaleLine",
+      u.id AS "parentId", u.name AS "parentName", u.product_key AS "parentKey", u.category_name AS "parentCategory"
+    FROM pos_tickets t
+    JOIN pos_ticket_lines l ON l.ticket_id = t.id AND l.account_id = t.account_id
+    JOIN pos_ticket_lines u ON u.id = l.parent_line_id AND u.account_id = l.account_id
+    WHERE t.branch_id = ${branchId}::uuid AND t.closed_at >= ${p.from} AND t.closed_at < ${p.to}
+      AND l.removed_at IS NULL AND l.kind IN ('OPTION', 'PORTION')
+    ORDER BY l.ticket_id, l.sort_order, l.created_at, l.id
+  `);
+  const refundDocs = await tx.$queryRaw<RefundDoc[]>(Prisma.sql`
+    SELECT r.sale_id AS "saleId", r.lines
+    FROM pos_refunds r
+    JOIN sales s ON s.id = r.sale_id AND s.branch_id = r.branch_id
+    WHERE r.branch_id = ${branchId}::uuid AND s.sold_at >= ${p.from} AND s.sold_at < ${p.to}
+  `);
+  const units = await tx.posMenuItem.findMany({ where: { businessId: p.site.businessId, saleUnit: { not: 'PIECE' } }, select: { productKey: true, saleUnit: true } });
+  return productList(rows, optionLines, refundDocs, new Map(units.map(u => [u.productKey, u.saleUnit])));
+}
+
+const ACTIVE = ['CALLED', 'HANDOVER', 'ARRIVED'];
+const KINDS = ['MEMBER', 'CARRIER', 'PLATFORM', 'UNASSIGNED'] as const;
+type CourierRow = ReportCourierList['rows'][number];
+type CourierOf = { courier: string; person: StaffRef | null };
+
+export async function courierList(tx: Tx, p: Period, filter: { memberId?: string; terminalId?: string }): Promise<ReportCourierList> {
+  const branchId = p.site.id;
+  const { memberId, terminalId } = filter;
+  const range = { gte: p.from, lt: p.to };
+  const deliveries = await tx.posDelivery.findMany({
+    where: { branchId, courier: { not: 'PICKUP' }, ...(terminalId ? { ticket: { terminalId } } : {}), ...(memberId ? { shift: { membershipId: memberId } } : {}),
+      OR: [{ status: 'DELIVERED', ticket: { closedAt: range } }, { status: 'FAILED', completedAt: range }, { status: { in: ACTIVE } }] },
+    select: { status: true, courier: true, paymentChannel: true, createdAt: true, completedAt: true, ticket: { select: { total: true } },
+      shift: { select: { membershipId: true, name: true, createdAt: true } } },
+  });
+  // Eldeki nakit rapor anına, devredilen nakit bu aralıkta kapanan vardiyalara aittir.
+  const shifts = terminalId ? [] : await tx.posCourierShift.findMany({
+    where: { branchId, membershipId: memberId, OR: [{ closedAt: null }, { closedAt: range }] },
+    select: { membershipId: true, name: true, createdAt: true, cash: true, closedAt: true },
+  });
+  const returns = await tx.$queryRaw<{ total: number; courier: string; membershipId: string | null; name: string | null; shiftAt: Date | null }[]>(Prisma.sql`
+    SELECT s.total, d.courier, c.membership_id AS "membershipId", c.name, c.created_at AS "shiftAt"
+    FROM sales s
+    JOIN sales_sources o ON o.id = s.source_id AND o.kind = 'POS'
+    JOIN pos_deliveries d ON d.account_id = s.account_id AND d.branch_id = s.branch_id AND d.ticket_id::text = split_part(s.external_id, ':', 1)
+    JOIN pos_tickets t ON t.id = d.ticket_id
+    LEFT JOIN pos_courier_shifts c ON c.id = d.shift_id
+    WHERE s.branch_id = ${branchId}::uuid AND s.type = 'RETURN' AND s.status = 'COMPLETED'
+      AND s.sold_at >= ${p.from} AND s.sold_at < ${p.to} AND d.status = 'DELIVERED' AND d.courier <> 'PICKUP'
+      ${terminalId ? Prisma.sql`AND t.terminal_id = ${terminalId}::uuid` : Prisma.empty}
+      ${memberId ? Prisma.sql`AND c.membership_id = ${memberId}::uuid` : Prisma.empty}
+  `);
+
+  const personOf = (s: { membershipId: string; name: string; createdAt: Date }): StaffRef => ({ id: s.membershipId, name: s.name, at: s.createdAt });
+  const jobs = deliveries.map(d => ({ d, of: { courier: d.courier, person: d.shift && personOf(d.shift) } }));
+  const refunds = returns.map(r => ({ r, of: { courier: r.courier, person: r.membershipId ? { id: r.membershipId, name: r.name, at: r.shiftAt! } : null } }));
+  // Teslimatı ve nakdi olmayan kapanmış vardiya satır açmaz.
+  const visible = shifts.filter(s => !s.closedAt || s.cash).map(s => ({ s, of: { courier: 'OWN', person: personOf(s) } }));
+  const { label } = staffLabels([...jobs, ...refunds, ...visible].flatMap(x => x.of.person ? [x.of.person] : []));
+
+  const rows = new Map<string, CourierRow & { minutes: number }>();
+  const rowOf = ({ courier, person }: CourierOf) => {
+    const kind: CourierRow['kind'] = person ? 'MEMBER' : carrier(courier) ? 'CARRIER' : courier === 'PLATFORM' ? 'PLATFORM' : 'UNASSIGNED';
+    const key = kind + ':' + (person ? person.id : kind === 'CARRIER' ? courier : '');
+    let row = rows.get(key);
+    if (!row) {
+      const name = person ? label(person).name : kind === 'CARRIER' ? LABELS[courier] ?? courier : kind === 'PLATFORM' ? 'Platform kuryesi' : 'Kurye seçilmemiş';
+      const cash = person && !terminalId ? 0 : null;
+      row = { kind, index: 0, name, delivered: 0, total: 0, cash: 0, card: 0, online: 0, returnedTotal: 0, failed: 0, active: 0, averageMinutes: null,
+        cashOnHand: cash, cashHandedOver: cash, minutes: 0 };
+      rows.set(key, row);
+    }
+    return row;
+  };
+  for (const { d, of } of jobs) {
+    const row = rowOf(of);
+    if (d.status === 'FAILED') row.failed++;
+    else if (d.status !== 'DELIVERED') row.active++;
+    else {
+      row.delivered++;
+      row.total += d.ticket.total;
+      row[d.paymentChannel === 'CASH' ? 'cash' : d.paymentChannel === 'CARD' ? 'card' : 'online'] += d.ticket.total;
+      row.minutes += (+(d.completedAt ?? d.createdAt) - +d.createdAt) / 60000;
+    }
+  }
+  for (const { r, of } of refunds) rowOf(of).returnedTotal += r.total;
+  for (const { s, of } of visible) {
+    const row = rowOf(of);
+    if (s.closedAt) row.cashHandedOver! += s.cash;
+    else row.cashOnHand! += s.cash;
+  }
+
+  const list = [...rows.values()].sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || b.total - a.total || byName(a, b));
+  const total = (value: (r: CourierRow) => number | null) => money(sum(list, r => value(r) ?? 0));
+  return {
+    rows: list.map(({ minutes, ...r }, i) => ({ ...r, index: i + 1, averageMinutes: r.delivered ? Math.round(minutes / r.delivered) : null })),
+    totals: { delivered: total(r => r.delivered), total: total(r => r.total), cash: total(r => r.cash), card: total(r => r.card), online: total(r => r.online),
+      returnedTotal: total(r => r.returnedTotal), failed: total(r => r.failed), active: total(r => r.active),
+      cashOnHand: terminalId ? null : total(r => r.cashOnHand), cashHandedOver: terminalId ? null : total(r => r.cashHandedOver) },
+  };
+}
+
+/**
+ * `rows` aynı aralığın `report()` satırlarıdır. `memberId` yalnız süzgeçte seçilen
+ * kişidir; "Vardiyam" görünümünün kendi kişisi kurye bölümünü daraltmaz.
+ * Şubede tek kasa varken bir kasa oturumu kendi açılış-kapanış aralığıdır.
+ */
+export async function reportLists(tx: Tx, p: Period, rows: Rows, filter: { memberId?: string; terminalId?: string; sessionId?: string }) {
+  const { sessionId, ...rest } = filter;
+  let range = p;
+  if (sessionId) {
+    const session = await tx.posDrawerSession.findFirst({ where: { id: sessionId, branchId: p.site.id }, select: { openedAt: true, closedAt: true } });
+    if (!session) throw new NotFoundException('Kasa kaydı bulunamadı.');
+    range = { ...p, from: session.openedAt, to: session.closedAt ?? p.to };
+    rows = rows.filter(r => r.soldAt >= range.from && r.soldAt < range.to);
+  }
+  return { products: await loadProducts(tx, range, rows), couriers: await courierList(tx, range, rest) };
+}
+
+/** Fişe yalnız seçilen kategoriler girer; ciroya geçiş listenin tamamına aittir. */
+export function selectCategories(list: ReportProductList, names?: string[] | null): ReportProductList {
+  if (!names?.length) return list;
+  const categories = list.categories.filter(c => names.includes(c.name));
+  return { ...list, categories, pieces: round3(sum(categories, c => c.pieces)), kg: round3(sum(categories, c => c.kg)) };
+}

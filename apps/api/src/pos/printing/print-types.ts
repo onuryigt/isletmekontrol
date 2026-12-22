@@ -120,6 +120,51 @@ export interface BillReceiptData {
   currency: string;
 }
 
+/** Ürün satış listesinin bir ürünü. Adetler en çok 3 ondalıklı, tutarlar kuruştur. */
+export interface ReportProduct {
+  name: string;
+  unit: 'PIECE' | 'KG' | 'LODGING';
+  /** Satılan adet: ikram dahil, iade düşülmemiş. */
+  quantity: number;
+  treatQuantity: number;
+  /** Ücretli seçenekler dahil, indirim düşülmüş tutar. */
+  total: number;
+  returnedQuantity: number;
+  returnedTotal: number;
+  net: number;
+  options: { group: string | null; name: string; quantity: number; total: number }[];
+}
+
+export interface ReportProductList {
+  pieces: number;
+  kg: number;
+  categories: { name: string; pieces: number; kg: number; total: number; returnedTotal: number; net: number; products: ReportProduct[] }[];
+  /** Ciroya geçiş: items - returned + service - nonRevenue + difference = revenue. */
+  reconcile: { items: number; returned: number; service: number; nonRevenue: number; revenue: number; difference: number };
+}
+
+interface CourierTotals {
+  delivered: number;
+  total: number;
+  cash: number;
+  card: number;
+  online: number;
+  returnedTotal: number;
+  failed: number;
+  active: number;
+  /** Kurye üye değilse ya da terminal süzgeci varsa boştur. */
+  cashOnHand: number | null;
+  cashHandedOver: number | null;
+}
+
+export interface ReportCourierList {
+  rows: ({ kind: 'MEMBER' | 'CARRIER' | 'PLATFORM' | 'UNASSIGNED'; index: number; name: string; averageMinutes: number | null } & CourierTotals)[];
+  totals: CourierTotals;
+}
+
+export const REPORT_SECTIONS = ['SUMMARY', 'PRODUCTS', 'COURIERS'] as const;
+export type ReportSection = (typeof REPORT_SECTIONS)[number];
+
 /** Rapor (X/Z) fişinin verisi (POS-8 de kullanır). */
 export interface ReportReceiptData {
   title: string;
@@ -134,6 +179,17 @@ export interface ReportReceiptData {
   summary: { label: string; value: string }[];
   /** Dönemde köprünün başarıyla onayladığı satışsız açılış sayısı. */
   noSaleOpened?: number;
+  /** Boşsa bugünkü X ve Z fişi basılır; aşağıdaki alanlar yalnız bu doluyken okunur. */
+  sections?: ReportSection[];
+  /** Başlığın altındaki kapsam satırları (vardiya, personel, terminal, baskı saati). */
+  scopeLines?: string[];
+  products?: ReportProductList;
+  /** Ürünler kategori seçilerek daraltıldı. */
+  selected?: boolean;
+  couriers?: ReportCourierList;
+  withOptions?: boolean;
+  /** Ürün ve kurye bölümlerinin başlık dili. */
+  language?: string;
   footer?: string | null;
   currency: string;
 }

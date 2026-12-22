@@ -38,7 +38,7 @@ export async function period(tx: Tx, branch: FinBranch, now: Date, day?: string,
   return { site, day: date, from, to };
 }
 
-type Period = Awaited<ReturnType<typeof period>>;
+export type Period = Awaited<ReturnType<typeof period>>;
 export async function checks(tx: Tx, p: Period, now: Date) {
   const { site, from, to } = p;
   const branchId = site.id;
@@ -88,7 +88,7 @@ export async function sales(tx: Tx, p: Period) {
     select: { id: true, externalId: true, type: true, receiptNo: true, soldAt: true, openedAt: true, closedAt: true, staffName: true, staffMembershipId: true,
       channel: true, orderType: true, source: { select: { kind: true, reconcileTolerance: true } }, status: true,
       total: true, nonRevenueTotal: true, serviceCharge: true, tableName: true, guestCount: true, discountTotal: true, treatTotal: true,
-      payments: { select: { amount: true, method: true } }, items: { select: { productKey: true, category: true, quantity: true, total: true } } } });
+      payments: { select: { amount: true, method: true } }, items: { select: { productKey: true, name: true, category: true, quantity: true, total: true, note: true, treat: true } } } });
 }
 type Sale = Awaited<ReturnType<typeof sales>>[number];
 export const net = (s: Pick<Sale, 'type' | 'total' | 'nonRevenueTotal'>) => (s.type === 'RETURN' ? -1 : 1) * (s.total - s.nonRevenueTotal);
@@ -111,8 +111,8 @@ export async function mismatches(tx: Tx, branchId: string, rows: Sale[]) {
 
 // Kimliği bulunmayan eski kayıtları aynı isimli üyelerle birleştirme.
 // Ekran ve CSV için tek raporda geçerli bir etiket üret, üyelik kimliğini dışarı verme.
-type StaffRef = { id?: string | null; name?: string | null; at: Date };
-function staffLabels(records: StaffRef[]) {
+export type StaffRef = { id?: string | null; name?: string | null; at: Date };
+export function staffLabels(records: StaffRef[]) {
   const keyOf = (r: StaffRef) => r.id ? 'member:' + r.id : 'legacy:' + (r.name?.trim() || '—');
   const latest = new Map<string, StaffRef>();
   for (const row of records) {

@@ -1,5 +1,298 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
+exports[`X ve Z fişi bölüm istenmeden değişmez 32 sütunda belge ve metin aynıdır 1`] = `"{"columns":32,"lines":[{"text":"Örnek Kafe","align":"center","bold":true},{"text":"X · Ara rapor","align":"center","bold":true},{"text":"Moda","align":"center"},{"text":"13.12.2026 08:00 - 14.12.2026","align":"center"},{"text":"00:00","align":"center"},{"text":"Kategorilere göre ürünler","bold":true},{"text":"Kategori    %   Adet       Tutar","bold":true},{"text":"Sıcak     %26     84    5.120,00"},{"text":"içecekle"},{"text":"r"},{"text":"Ana       %66     31   13.020,00"},{"text":"yemekler"},{"text":"Tatlılar   %8     12    1.680,00"},{"text":"Toplam                 19.820,00","bold":true},{"text":"Ödeme türleri","bold":true},{"text":"Nakit            %31    6.200,00"},{"text":"Kredi kartı      %69   13.620,00"},{"text":"Toplam                 19.820,00","bold":true},{"text":"Tutarlar","bold":true},{"text":"Adisyon sayısı                57"},{"text":"Açık masa tutarı           ₺0,00"},{"text":"İkram                    ₺120,00"},{"text":"İptal / iade          2 / ₺85,00"},{"text":"Satışsız çekmece açılışı       1"},{"text":"Çıktı           14.12.2026 00:05"}],"cut":true}"`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 32 sütunda belge ve metin aynıdır 2`] = `
+"           Örnek Kafe
+         X · Ara rapor
+              Moda
+ 13.12.2026 08:00 - 14.12.2026
+             00:00
+Kategorilere göre ürünler
+Kategori    %   Adet       Tutar
+Sıcak     %26     84    5.120,00
+içecekle
+r
+Ana       %66     31   13.020,00
+yemekler
+Tatlılar   %8     12    1.680,00
+Toplam                 19.820,00
+Ödeme türleri
+Nakit            %31    6.200,00
+Kredi kartı      %69   13.620,00
+Toplam                 19.820,00
+Tutarlar
+Adisyon sayısı                57
+Açık masa tutarı           ₺0,00
+İkram                    ₺120,00
+İptal / iade          2 / ₺85,00
+Satışsız çekmece açılışı       1
+Çıktı           14.12.2026 00:05
+"
+`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 32 sütunda belge ve metin aynıdır 3`] = `"{"columns":32,"lines":[{"text":"Tutarlar","bold":true},{"text":"Adisyon sayısı                57","bold":true},{"text":"Açık masa tutarı           ₺0,00","bold":true},{"text":"İkram                    ₺120,00","bold":true},{"text":"İptal / iade          2 / ₺85,00","bold":true},{"text":"Satışsız çekmece açılışı       1"},{"text":"Çıktı           14.12.2026 00:05"},{"kind":"divider","char":"-"},{"text":"Örnek Kafe","align":"center","bold":true,"size":2,"invert":true},{"text":"X · Ara rapor","align":"center","bold":true,"size":2,"invert":true},{"text":"Moda","align":"center","size":2,"invert":true},{"text":"13.12.2026 08:00","align":"center","size":2},{"text":"- 14.12.2026","align":"center","size":2},{"text":"00:00","align":"center","size":2}],"cut":true}"`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 32 sütunda belge ve metin aynıdır 4`] = `
+"Tutarlar
+Adisyon sayısı                57
+Açık masa tutarı           ₺0,00
+İkram                    ₺120,00
+İptal / iade          2 / ₺85,00
+Satışsız çekmece açılışı       1
+Çıktı           14.12.2026 00:05
+--------------------------------
+[     Ö r n e k   K a f e      ]
+[  X   ·   A r a   r a p o r   ]
+[           M o d a            ]
+1 3 . 1 2 . 2 0 2 6   0 8 : 0 0
+    -   1 4 . 1 2 . 2 0 2 6
+           0 0 : 0 0
+"
+`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 32 sütunda belge ve metin aynıdır 5`] = `"{"columns":32,"lines":[{"text":"Örnek Kafe","align":"center","bold":true},{"text":"Z · Kasa kapanışı","align":"center","bold":true},{"text":"Moda","align":"center"},{"text":"13.12.2026 08:00 - 14.12.2026","align":"center"},{"text":"00:00","align":"center"},{"text":"Kategorilere göre ürünler","bold":true},{"text":"Kategori    %   Adet       Tutar","bold":true},{"text":"Sıcak     %26     84    5.120,00"},{"text":"içecekle"},{"text":"r"},{"text":"Ana       %66     31   13.020,00"},{"text":"yemekler"},{"text":"Tatlılar   %8     12    1.680,00"},{"text":"Toplam                 19.820,00","bold":true},{"text":"Ödeme türleri","bold":true},{"text":"Nakit            %31    6.200,00"},{"text":"Kredi kartı      %69   13.620,00"},{"text":"Toplam                 19.820,00","bold":true},{"text":"Tutarlar","bold":true},{"text":"Adisyon sayısı                57"},{"text":"Açık masa tutarı           ₺0,00"},{"text":"İkram                    ₺120,00"},{"text":"İptal / iade          2 / ₺85,00"},{"text":"ÖKC                   Z bekliyor"},{"text":"Fark              -₺1.234.567,89"},{"text":"Çıktı           14.12.2026 00:05"}],"cut":true}"`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 32 sütunda belge ve metin aynıdır 6`] = `
+"           Örnek Kafe
+       Z · Kasa kapanışı
+              Moda
+ 13.12.2026 08:00 - 14.12.2026
+             00:00
+Kategorilere göre ürünler
+Kategori    %   Adet       Tutar
+Sıcak     %26     84    5.120,00
+içecekle
+r
+Ana       %66     31   13.020,00
+yemekler
+Tatlılar   %8     12    1.680,00
+Toplam                 19.820,00
+Ödeme türleri
+Nakit            %31    6.200,00
+Kredi kartı      %69   13.620,00
+Toplam                 19.820,00
+Tutarlar
+Adisyon sayısı                57
+Açık masa tutarı           ₺0,00
+İkram                    ₺120,00
+İptal / iade          2 / ₺85,00
+ÖKC                   Z bekliyor
+Fark              -₺1.234.567,89
+Çıktı           14.12.2026 00:05
+"
+`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 32 sütunda belge ve metin aynıdır 7`] = `"{"columns":32,"lines":[{"text":"Tutarlar","bold":true},{"text":"Adisyon sayısı                57","bold":true},{"text":"Açık masa tutarı           ₺0,00","bold":true},{"text":"İkram                    ₺120,00","bold":true},{"text":"İptal / iade          2 / ₺85,00","bold":true},{"text":"ÖKC                   Z bekliyor","bold":true},{"text":"Fark              -₺1.234.567,89","bold":true},{"text":"Çıktı           14.12.2026 00:05"},{"kind":"divider","char":"-"},{"text":"Örnek Kafe","align":"center","bold":true,"size":2,"invert":true},{"text":"Z · Kasa","align":"center","bold":true,"size":2,"invert":true},{"text":"kapanışı","align":"center","bold":true,"size":2,"invert":true},{"text":"Moda","align":"center","size":2,"invert":true},{"text":"13.12.2026 08:00","align":"center","size":2},{"text":"- 14.12.2026","align":"center","size":2},{"text":"00:00","align":"center","size":2}],"cut":true}"`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 32 sütunda belge ve metin aynıdır 8`] = `
+"Tutarlar
+Adisyon sayısı                57
+Açık masa tutarı           ₺0,00
+İkram                    ₺120,00
+İptal / iade          2 / ₺85,00
+ÖKC                   Z bekliyor
+Fark              -₺1.234.567,89
+Çıktı           14.12.2026 00:05
+--------------------------------
+[     Ö r n e k   K a f e      ]
+[       Z   ·   K a s a        ]
+[       k a p a n ı ş ı        ]
+[           M o d a            ]
+1 3 . 1 2 . 2 0 2 6   0 8 : 0 0
+    -   1 4 . 1 2 . 2 0 2 6
+           0 0 : 0 0
+"
+`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 42 sütunda belge ve metin aynıdır 1`] = `"{"columns":42,"lines":[{"text":"Örnek Kafe","align":"center","bold":true},{"text":"X · Ara rapor","align":"center","bold":true},{"text":"Moda","align":"center"},{"text":"13.12.2026 08:00 - 14.12.2026 00:00","align":"center"},{"text":"Kategorilere göre ürünler","bold":true},{"text":"Kategori              %   Adet       Tutar","bold":true},{"text":"Sıcak içecekler     %26     84    5.120,00"},{"text":"Ana yemekler        %66     31   13.020,00"},{"text":"Tatlılar             %8     12    1.680,00"},{"text":"Toplam                           19.820,00","bold":true},{"text":"Ödeme türleri","bold":true},{"text":"Nakit                      %31    6.200,00"},{"text":"Kredi kartı                %69   13.620,00"},{"text":"Toplam                           19.820,00","bold":true},{"text":"Tutarlar","bold":true},{"text":"Adisyon sayısı                          57"},{"text":"Açık masa tutarı                     ₺0,00"},{"text":"İkram                              ₺120,00"},{"text":"İptal / iade                    2 / ₺85,00"},{"text":"Satışsız çekmece açılışı                 1"},{"text":"Çıktı                     14.12.2026 00:05"}],"cut":true}"`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 42 sütunda belge ve metin aynıdır 2`] = `
+"                Örnek Kafe
+              X · Ara rapor
+                   Moda
+   13.12.2026 08:00 - 14.12.2026 00:00
+Kategorilere göre ürünler
+Kategori              %   Adet       Tutar
+Sıcak içecekler     %26     84    5.120,00
+Ana yemekler        %66     31   13.020,00
+Tatlılar             %8     12    1.680,00
+Toplam                           19.820,00
+Ödeme türleri
+Nakit                      %31    6.200,00
+Kredi kartı                %69   13.620,00
+Toplam                           19.820,00
+Tutarlar
+Adisyon sayısı                          57
+Açık masa tutarı                     ₺0,00
+İkram                              ₺120,00
+İptal / iade                    2 / ₺85,00
+Satışsız çekmece açılışı                 1
+Çıktı                     14.12.2026 00:05
+"
+`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 42 sütunda belge ve metin aynıdır 3`] = `"{"columns":42,"lines":[{"text":"Tutarlar","bold":true},{"text":"Adisyon sayısı                          57","bold":true},{"text":"Açık masa tutarı                     ₺0,00","bold":true},{"text":"İkram                              ₺120,00","bold":true},{"text":"İptal / iade                    2 / ₺85,00","bold":true},{"text":"Satışsız çekmece açılışı                 1"},{"text":"Çıktı                     14.12.2026 00:05"},{"kind":"divider","char":"-"},{"text":"Örnek Kafe","align":"center","bold":true,"size":2,"invert":true},{"text":"X · Ara rapor","align":"center","bold":true,"size":2,"invert":true},{"text":"Moda","align":"center","size":2,"invert":true},{"text":"13.12.2026 08:00 -","align":"center","size":2},{"text":"14.12.2026 00:00","align":"center","size":2}],"cut":true}"`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 42 sütunda belge ve metin aynıdır 4`] = `
+"Tutarlar
+Adisyon sayısı                          57
+Açık masa tutarı                     ₺0,00
+İkram                              ₺120,00
+İptal / iade                    2 / ₺85,00
+Satışsız çekmece açılışı                 1
+Çıktı                     14.12.2026 00:05
+------------------------------------------
+[          Ö r n e k   K a f e           ]
+[       X   ·   A r a   r a p o r        ]
+[                M o d a                 ]
+   1 3 . 1 2 . 2 0 2 6   0 8 : 0 0   -
+     1 4 . 1 2 . 2 0 2 6   0 0 : 0 0
+"
+`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 42 sütunda belge ve metin aynıdır 5`] = `"{"columns":42,"lines":[{"text":"Örnek Kafe","align":"center","bold":true},{"text":"Z · Kasa kapanışı","align":"center","bold":true},{"text":"Moda","align":"center"},{"text":"13.12.2026 08:00 - 14.12.2026 00:00","align":"center"},{"text":"Kategorilere göre ürünler","bold":true},{"text":"Kategori              %   Adet       Tutar","bold":true},{"text":"Sıcak içecekler     %26     84    5.120,00"},{"text":"Ana yemekler        %66     31   13.020,00"},{"text":"Tatlılar             %8     12    1.680,00"},{"text":"Toplam                           19.820,00","bold":true},{"text":"Ödeme türleri","bold":true},{"text":"Nakit                      %31    6.200,00"},{"text":"Kredi kartı                %69   13.620,00"},{"text":"Toplam                           19.820,00","bold":true},{"text":"Tutarlar","bold":true},{"text":"Adisyon sayısı                          57"},{"text":"Açık masa tutarı                     ₺0,00"},{"text":"İkram                              ₺120,00"},{"text":"İptal / iade                    2 / ₺85,00"},{"text":"ÖKC                             Z bekliyor"},{"text":"Fark                        -₺1.234.567,89"},{"text":"Çıktı                     14.12.2026 00:05"}],"cut":true}"`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 42 sütunda belge ve metin aynıdır 6`] = `
+"                Örnek Kafe
+            Z · Kasa kapanışı
+                   Moda
+   13.12.2026 08:00 - 14.12.2026 00:00
+Kategorilere göre ürünler
+Kategori              %   Adet       Tutar
+Sıcak içecekler     %26     84    5.120,00
+Ana yemekler        %66     31   13.020,00
+Tatlılar             %8     12    1.680,00
+Toplam                           19.820,00
+Ödeme türleri
+Nakit                      %31    6.200,00
+Kredi kartı                %69   13.620,00
+Toplam                           19.820,00
+Tutarlar
+Adisyon sayısı                          57
+Açık masa tutarı                     ₺0,00
+İkram                              ₺120,00
+İptal / iade                    2 / ₺85,00
+ÖKC                             Z bekliyor
+Fark                        -₺1.234.567,89
+Çıktı                     14.12.2026 00:05
+"
+`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 42 sütunda belge ve metin aynıdır 7`] = `"{"columns":42,"lines":[{"text":"Tutarlar","bold":true},{"text":"Adisyon sayısı                          57","bold":true},{"text":"Açık masa tutarı                     ₺0,00","bold":true},{"text":"İkram                              ₺120,00","bold":true},{"text":"İptal / iade                    2 / ₺85,00","bold":true},{"text":"ÖKC                             Z bekliyor","bold":true},{"text":"Fark                        -₺1.234.567,89","bold":true},{"text":"Çıktı                     14.12.2026 00:05"},{"kind":"divider","char":"-"},{"text":"Örnek Kafe","align":"center","bold":true,"size":2,"invert":true},{"text":"Z · Kasa kapanışı","align":"center","bold":true,"size":2,"invert":true},{"text":"Moda","align":"center","size":2,"invert":true},{"text":"13.12.2026 08:00 -","align":"center","size":2},{"text":"14.12.2026 00:00","align":"center","size":2}],"cut":true}"`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 42 sütunda belge ve metin aynıdır 8`] = `
+"Tutarlar
+Adisyon sayısı                          57
+Açık masa tutarı                     ₺0,00
+İkram                              ₺120,00
+İptal / iade                    2 / ₺85,00
+ÖKC                             Z bekliyor
+Fark                        -₺1.234.567,89
+Çıktı                     14.12.2026 00:05
+------------------------------------------
+[          Ö r n e k   K a f e           ]
+[   Z   ·   K a s a   k a p a n ı ş ı    ]
+[                M o d a                 ]
+   1 3 . 1 2 . 2 0 2 6   0 8 : 0 0   -
+     1 4 . 1 2 . 2 0 2 6   0 0 : 0 0
+"
+`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 48 sütunda belge ve metin aynıdır 1`] = `"{"columns":48,"lines":[{"text":"Örnek Kafe","align":"center","bold":true},{"text":"X · Ara rapor","align":"center","bold":true},{"text":"Moda","align":"center"},{"text":"13.12.2026 08:00 - 14.12.2026 00:00","align":"center"},{"text":"Kategorilere göre ürünler","bold":true},{"text":"Kategori                    %   Adet       Tutar","bold":true},{"text":"Sıcak içecekler           %26     84    5.120,00"},{"text":"Ana yemekler              %66     31   13.020,00"},{"text":"Tatlılar                   %8     12    1.680,00"},{"text":"Toplam                                 19.820,00","bold":true},{"text":"Ödeme türleri","bold":true},{"text":"Nakit                            %31    6.200,00"},{"text":"Kredi kartı                      %69   13.620,00"},{"text":"Toplam                                 19.820,00","bold":true},{"text":"Tutarlar","bold":true},{"text":"Adisyon sayısı                                57"},{"text":"Açık masa tutarı                           ₺0,00"},{"text":"İkram                                    ₺120,00"},{"text":"İptal / iade                          2 / ₺85,00"},{"text":"Satışsız çekmece açılışı                       1"},{"text":"Çıktı                           14.12.2026 00:05"}],"cut":true}"`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 48 sütunda belge ve metin aynıdır 2`] = `
+"                   Örnek Kafe
+                 X · Ara rapor
+                      Moda
+      13.12.2026 08:00 - 14.12.2026 00:00
+Kategorilere göre ürünler
+Kategori                    %   Adet       Tutar
+Sıcak içecekler           %26     84    5.120,00
+Ana yemekler              %66     31   13.020,00
+Tatlılar                   %8     12    1.680,00
+Toplam                                 19.820,00
+Ödeme türleri
+Nakit                            %31    6.200,00
+Kredi kartı                      %69   13.620,00
+Toplam                                 19.820,00
+Tutarlar
+Adisyon sayısı                                57
+Açık masa tutarı                           ₺0,00
+İkram                                    ₺120,00
+İptal / iade                          2 / ₺85,00
+Satışsız çekmece açılışı                       1
+Çıktı                           14.12.2026 00:05
+"
+`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 48 sütunda belge ve metin aynıdır 3`] = `"{"columns":48,"lines":[{"text":"Tutarlar","bold":true},{"text":"Adisyon sayısı                                57","bold":true},{"text":"Açık masa tutarı                           ₺0,00","bold":true},{"text":"İkram                                    ₺120,00","bold":true},{"text":"İptal / iade                          2 / ₺85,00","bold":true},{"text":"Satışsız çekmece açılışı                       1"},{"text":"Çıktı                           14.12.2026 00:05"},{"kind":"divider","char":"-"},{"text":"Örnek Kafe","align":"center","bold":true,"size":2,"invert":true},{"text":"X · Ara rapor","align":"center","bold":true,"size":2,"invert":true},{"text":"Moda","align":"center","size":2,"invert":true},{"text":"13.12.2026 08:00 -","align":"center","size":2},{"text":"14.12.2026 00:00","align":"center","size":2}],"cut":true}"`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 48 sütunda belge ve metin aynıdır 4`] = `
+"Tutarlar
+Adisyon sayısı                                57
+Açık masa tutarı                           ₺0,00
+İkram                                    ₺120,00
+İptal / iade                          2 / ₺85,00
+Satışsız çekmece açılışı                       1
+Çıktı                           14.12.2026 00:05
+------------------------------------------------
+[             Ö r n e k   K a f e              ]
+[          X   ·   A r a   r a p o r           ]
+[                   M o d a                    ]
+      1 3 . 1 2 . 2 0 2 6   0 8 : 0 0   -
+        1 4 . 1 2 . 2 0 2 6   0 0 : 0 0
+"
+`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 48 sütunda belge ve metin aynıdır 5`] = `"{"columns":48,"lines":[{"text":"Örnek Kafe","align":"center","bold":true},{"text":"Z · Kasa kapanışı","align":"center","bold":true},{"text":"Moda","align":"center"},{"text":"13.12.2026 08:00 - 14.12.2026 00:00","align":"center"},{"text":"Kategorilere göre ürünler","bold":true},{"text":"Kategori                    %   Adet       Tutar","bold":true},{"text":"Sıcak içecekler           %26     84    5.120,00"},{"text":"Ana yemekler              %66     31   13.020,00"},{"text":"Tatlılar                   %8     12    1.680,00"},{"text":"Toplam                                 19.820,00","bold":true},{"text":"Ödeme türleri","bold":true},{"text":"Nakit                            %31    6.200,00"},{"text":"Kredi kartı                      %69   13.620,00"},{"text":"Toplam                                 19.820,00","bold":true},{"text":"Tutarlar","bold":true},{"text":"Adisyon sayısı                                57"},{"text":"Açık masa tutarı                           ₺0,00"},{"text":"İkram                                    ₺120,00"},{"text":"İptal / iade                          2 / ₺85,00"},{"text":"ÖKC                                   Z bekliyor"},{"text":"Fark                              -₺1.234.567,89"},{"text":"Çıktı                           14.12.2026 00:05"}],"cut":true}"`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 48 sütunda belge ve metin aynıdır 6`] = `
+"                   Örnek Kafe
+               Z · Kasa kapanışı
+                      Moda
+      13.12.2026 08:00 - 14.12.2026 00:00
+Kategorilere göre ürünler
+Kategori                    %   Adet       Tutar
+Sıcak içecekler           %26     84    5.120,00
+Ana yemekler              %66     31   13.020,00
+Tatlılar                   %8     12    1.680,00
+Toplam                                 19.820,00
+Ödeme türleri
+Nakit                            %31    6.200,00
+Kredi kartı                      %69   13.620,00
+Toplam                                 19.820,00
+Tutarlar
+Adisyon sayısı                                57
+Açık masa tutarı                           ₺0,00
+İkram                                    ₺120,00
+İptal / iade                          2 / ₺85,00
+ÖKC                                   Z bekliyor
+Fark                              -₺1.234.567,89
+Çıktı                           14.12.2026 00:05
+"
+`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 48 sütunda belge ve metin aynıdır 7`] = `"{"columns":48,"lines":[{"text":"Tutarlar","bold":true},{"text":"Adisyon sayısı                                57","bold":true},{"text":"Açık masa tutarı                           ₺0,00","bold":true},{"text":"İkram                                    ₺120,00","bold":true},{"text":"İptal / iade                          2 / ₺85,00","bold":true},{"text":"ÖKC                                   Z bekliyor","bold":true},{"text":"Fark                              -₺1.234.567,89","bold":true},{"text":"Çıktı                           14.12.2026 00:05"},{"kind":"divider","char":"-"},{"text":"Örnek Kafe","align":"center","bold":true,"size":2,"invert":true},{"text":"Z · Kasa kapanışı","align":"center","bold":true,"size":2,"invert":true},{"text":"Moda","align":"center","size":2,"invert":true},{"text":"13.12.2026 08:00 -","align":"center","size":2},{"text":"14.12.2026 00:00","align":"center","size":2}],"cut":true}"`;
+
+exports[`X ve Z fişi bölüm istenmeden değişmez 48 sütunda belge ve metin aynıdır 8`] = `
+"Tutarlar
+Adisyon sayısı                                57
+Açık masa tutarı                           ₺0,00
+İkram                                    ₺120,00
+İptal / iade                          2 / ₺85,00
+ÖKC                                   Z bekliyor
+Fark                              -₺1.234.567,89
+Çıktı                           14.12.2026 00:05
+------------------------------------------------
+[             Ö r n e k   K a f e              ]
+[      Z   ·   K a s a   k a p a n ı ş ı       ]
+[                   M o d a                    ]
+      1 3 . 1 2 . 2 0 2 6   0 8 : 0 0   -
+        1 4 . 1 2 . 2 0 2 6   0 0 : 0 0
+"
+`;
+
 exports[`anlık görüntü (42 ve 48 sütun) adisyon fişi 42 1`] = `
 "                Örnek Kafe
                  ADİSYON
@@ -328,5 +621,210 @@ közlenmiş biber ile)
 1 x Öğle menüsü
   - Tavuk şiş
   - Ayran
+"
+`;
+
+exports[`ürün ve kurye bölümleri 32 sütunda düzen taşmaz, tutarlar kaybolmaz 1`] = `
+"           Örnek Kafe
+          Satış raporu
+              Moda
+ 13.12.2026 08:00 - 14.12.2026
+             00:00
+Bütün şube
+Baskı: 13.12.2026 21:05 · Ayşe
+--------------------------------
+Ürün satışları
+Sıcak içecekler         5.195,00
+40 x Latte              3.610,00
+  + 12 x Yulaf sütü       120,00
+  + 7 x Büyük
+  İkram 2
+  İade 1                  -95,00
+84 x Çay                1.680,00
+Diğer               1.235.092,89
+1,25 kg x Kuru kayısı     525,00
+2 gece x Oda                0,00
+1 x Közlenmiş       1.234.567,89
+patlıcan yatağında
+çok uzun adı olan
+özel ızgara köfte
+tabağı çift kişi
+0 x                         0,00
+XXXXXXXXXXXXXXXXXXXXXXXXXXX
+XXXXXXXXXXXXXXXXXXXXXXXXXXX
+XXXXXX
+  İade 1           -1.234.567,89
+--------------------------------
+Toplam: 127 adet ·  1.240.287,89
+1,25 kg
+Ürün satışı         1.240.382,89
+İade                      -95,00
+Servis ücreti             200,00
+Ciro dışı                 -50,00
+Ciro                1.240.437,89
+--------------------------------
+Kurye özeti
+Ahmet Kaya              4.800,00
+  Teslimat                    12
+  Nakit                 2.000,00
+  Kart                  1.300,00
+  Çevrimiçi             1.500,00
+  Teslim edilemedi             1
+  Yolda                        2
+  Ortalama süre            34 dk
+  Eldeki nakit          2.000,00
+  Devredilen nakit          0,00
+Platform kuryesi        4.800,00
+  Teslimat                     0
+  Nakit                 2.000,00
+  Kart                  1.300,00
+  Çevrimiçi             1.500,00
+  İade                    -50,00
+--------------------------------
+Toplam                  4.800,00
+  Teslimat                    12
+  Nakit                 2.000,00
+  Kart                  1.300,00
+  Çevrimiçi             1.500,00
+  Teslim edilemedi             1
+  Yolda                        2
+  Eldeki nakit          2.000,00
+  Devredilen nakit          0,00
+Eldeki nakit rapor anındaki
+tutardır.
+--------------------------------
+"
+`;
+
+exports[`ürün ve kurye bölümleri 42 sütunda düzen taşmaz, tutarlar kaybolmaz 1`] = `
+"                Örnek Kafe
+               Satış raporu
+                   Moda
+   13.12.2026 08:00 - 14.12.2026 00:00
+Bütün şube
+Baskı: 13.12.2026 21:05 · Ayşe
+------------------------------------------
+Ürün satışları
+Sıcak içecekler                   5.195,00
+40 x Latte                        3.610,00
+  + 12 x Yulaf sütü                 120,00
+  + 7 x Büyük
+  İkram 2
+  İade 1                            -95,00
+84 x Çay                          1.680,00
+Diğer                         1.235.092,89
+1,25 kg x Kuru kayısı               525,00
+2 gece x Oda                          0,00
+1 x Közlenmiş patlıcan        1.234.567,89
+yatağında çok uzun adı olan
+özel ızgara köfte tabağı çift
+kişi
+0 x                                   0,00
+XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+XXXXXXXXXXXXXXXXXXXXXXX
+  İade 1                     -1.234.567,89
+------------------------------------------
+Toplam: 127 adet · 1,25 kg    1.240.287,89
+Ürün satışı                   1.240.382,89
+İade                                -95,00
+Servis ücreti                       200,00
+Ciro dışı                           -50,00
+Ciro                          1.240.437,89
+------------------------------------------
+Kurye özeti
+Ahmet Kaya                        4.800,00
+  Teslimat                              12
+  Nakit                           2.000,00
+  Kart                            1.300,00
+  Çevrimiçi                       1.500,00
+  Teslim edilemedi                       1
+  Yolda                                  2
+  Ortalama süre                      34 dk
+  Eldeki nakit                    2.000,00
+  Devredilen nakit                    0,00
+Platform kuryesi                  4.800,00
+  Teslimat                               0
+  Nakit                           2.000,00
+  Kart                            1.300,00
+  Çevrimiçi                       1.500,00
+  İade                              -50,00
+------------------------------------------
+Toplam                            4.800,00
+  Teslimat                              12
+  Nakit                           2.000,00
+  Kart                            1.300,00
+  Çevrimiçi                       1.500,00
+  Teslim edilemedi                       1
+  Yolda                                  2
+  Eldeki nakit                    2.000,00
+  Devredilen nakit                    0,00
+Eldeki nakit rapor anındaki tutardır.
+------------------------------------------
+"
+`;
+
+exports[`ürün ve kurye bölümleri 48 sütunda düzen taşmaz, tutarlar kaybolmaz 1`] = `
+"                   Örnek Kafe
+                  Satış raporu
+                      Moda
+      13.12.2026 08:00 - 14.12.2026 00:00
+Bütün şube
+Baskı: 13.12.2026 21:05 · Ayşe
+------------------------------------------------
+Ürün satışları
+Sıcak içecekler                         5.195,00
+40 x Latte                              3.610,00
+  + 12 x Yulaf sütü                       120,00
+  + 7 x Büyük
+  İkram 2
+  İade 1                                  -95,00
+84 x Çay                                1.680,00
+Diğer                               1.235.092,89
+1,25 kg x Kuru kayısı                     525,00
+2 gece x Oda                                0,00
+1 x Közlenmiş patlıcan yatağında    1.234.567,89
+çok uzun adı olan özel ızgara köfte
+tabağı çift kişi
+0 x                                         0,00
+XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+XXXXXXXXXXXXXXXXX
+  İade 1                           -1.234.567,89
+------------------------------------------------
+Toplam: 127 adet · 1,25 kg          1.240.287,89
+Ürün satışı                         1.240.382,89
+İade                                      -95,00
+Servis ücreti                             200,00
+Ciro dışı                                 -50,00
+Ciro                                1.240.437,89
+------------------------------------------------
+Kurye özeti
+Ahmet Kaya                              4.800,00
+  Teslimat                                    12
+  Nakit                                 2.000,00
+  Kart                                  1.300,00
+  Çevrimiçi                             1.500,00
+  Teslim edilemedi                             1
+  Yolda                                        2
+  Ortalama süre                            34 dk
+  Eldeki nakit                          2.000,00
+  Devredilen nakit                          0,00
+Platform kuryesi                        4.800,00
+  Teslimat                                     0
+  Nakit                                 2.000,00
+  Kart                                  1.300,00
+  Çevrimiçi                             1.500,00
+  İade                                    -50,00
+------------------------------------------------
+Toplam                                  4.800,00
+  Teslimat                                    12
+  Nakit                                 2.000,00
+  Kart                                  1.300,00
+  Çevrimiçi                             1.500,00
+  Teslim edilemedi                             1
+  Yolda                                        2
+  Eldeki nakit                          2.000,00
+  Devredilen nakit                          0,00
+Eldeki nakit rapor anındaki tutardır.
+------------------------------------------------
 "
 `;

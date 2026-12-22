@@ -18,6 +18,7 @@
 import { DEFAULT_PRINT_SETTINGS, type PrintSettingsValues } from './print-settings';
 import type { BillReceiptData, KitchenReceiptData, LabelReceiptData, PrintDocument, PrintLine, ReceiptBlock, ReceiptDetail, ReceiptKind, ReportReceiptData } from './print-types';
 import { escposSize } from './receipt-blocks';
+import { reportWords } from './report-words';
 
 export type ReceiptData = BillReceiptData | KitchenReceiptData | ReportReceiptData | LabelReceiptData;
 export type RenderSettings = Pick<PrintSettingsValues, 'logoOnReceipt' | 'receiptNumber' | 'staffName' | 'notesOnBill' | 'kitchenSmallFont' | 'setMenuSingleLine' | 'taxTableOnBill'>;
@@ -201,7 +202,8 @@ export function renderReceipt(kind: ReceiptKind, blocks: ReceiptBlock[], data: R
       out.feed();
     }
   }
-  for (const b of blocks) {
+  const sections = kind === 'REPORT' ? (data as ReportReceiptData).sections : undefined;
+  for (const b of sections ? sectionBlocks(blocks, sections) : blocks) {
     if (!b.enabled) continue;
     const before = out.lines.length;
     if (kind === 'BILL') renderBill(out, b, data as BillReceiptData, cfg);
@@ -429,10 +431,95 @@ function renderKitchen(out: Out, b: ReceiptBlock, d: KitchenReceiptData, cfg: Re
 
 const pct = (part: number, whole: number) => (whole > 0 ? `%${Math.round((part * 100) / whole)}` : '%0');
 
+/** Şablonda olmayan bölümler: özel şablonda kapalı gelmesinler diye kataloğa eklenmez. */
+const extraBlock = (type: string): ReceiptBlock => ({ type, enabled: true, align: 'left', bold: false, invert: false, font: 'A', size: 26, divider: true, spaceAfter: 'NONE', options: {} });
+
+/** Bölüm istenen rapor: başlık, kapsam, istenirse özet, ürünler, kuryeler ve en sonda alt metin. */
+function sectionBlocks(blocks: ReceiptBlock[], sections: NonNullable<ReportReceiptData['sections']>): ReceiptBlock[] {
+  const own = blocks.filter((b) => b.enabled && b.type !== 'FOOTER' && (b.type === 'TITLE' || sections.includes('SUMMARY')));
+  own.splice(own.findIndex((b) => b.type === 'TITLE') + 1, 0, extraBlock('SCOPE'));
+  for (const type of ['PRODUCTS', 'COURIERS'] as const) if (sections.includes(type)) own.push(extraBlock(type));
+  return [...own, ...blocks.filter((b) => b.type === 'FOOTER')];
+}
+
+function renderProducts(out: Out, d: ReportReceiptData) {
+  const w = reportWords(d.language);
+  const list = d.products;
+  out.text(w.products, { bold: true });
+  if (!list?.categories.length) {
+    out.text(w.noProducts);
+    return;
+  }
+  const count = (n: number, unit: string) => (unit === 'KG' ? `${qty(n)} kg` : unit === 'LODGING' ? `${qty(n)} ${w.night}` : qty(n));
+  for (const c of list.categories) {
+    out.row(c.name, money(c.net), { bold: true });
+    for (const p of c.products) {
+      out.row(`${count(p.quantity, p.unit)} x ${p.name}`, money(p.total));
+      if (d.withOptions !== false) {
+        for (const o of p.options) {
+          if (o.total) out.row(`+ ${qty(o.quantity)} x ${o.name}`, money(o.total), {}, 2);
+          else out.text(`+ ${qty(o.quantity)} x ${o.name}`, {}, 2);
+        }
+      }
+      if (p.treatQuantity) out.text(`${w.treat} ${count(p.treatQuantity, p.unit)}`, {}, 2);
+      if (p.returnedQuantity || p.returnedTotal) out.row(`${w.returned} ${count(p.returnedQuantity, p.unit)}`, money(-p.returnedTotal), {}, 2);
+    }
+  }
+  out.divider();
+  const amounts = [list.pieces ? `${qty(list.pieces)} ${w.pieces}` : '', list.kg ? `${qty(list.kg)} kg` : ''].filter(Boolean).join(' · ');
+  out.row(`${w.total}${amounts ? `: ${amounts}` : ''}`, money(list.categories.reduce((a, c) => a + c.net, 0)), { bold: true });
+  // Kategori seçilse de ciroya geçiş listenin tamamına aittir.
+  if (d.selected) out.text(w.wholeList, { bold: true });
+  const r = list.reconcile;
+  out.row(w.items, money(r.items));
+  out.row(w.returned, money(-r.returned));
+  out.row(w.service, money(r.service));
+  out.row(w.nonRevenue, money(-r.nonRevenue));
+  out.row(w.revenue, money(r.revenue), { bold: true });
+  if (r.difference) out.row(w.difference, money(r.difference), { bold: true });
+}
+
+function renderCouriers(out: Out, d: ReportReceiptData) {
+  const w = reportWords(d.language);
+  const list = d.couriers;
+  out.text(w.couriers, { bold: true });
+  if (!list?.rows.length) {
+    out.text(w.noCouriers);
+    return;
+  }
+  const cash = (n: number | null) => (n === null ? '-' : money(n));
+  const row = (name: string, r: Omit<(typeof list.rows)[number], 'kind' | 'index' | 'name' | 'averageMinutes'>, minutes: number | null, handover: boolean) => {
+    out.row(name, money(r.total), { bold: true });
+    out.row(w.delivered, qty(r.delivered), {}, 2);
+    out.row(w.cash, money(r.cash), {}, 2);
+    out.row(w.card, money(r.card), {}, 2);
+    out.row(w.online, money(r.online), {}, 2);
+    if (r.returnedTotal) out.row(w.returned, money(-r.returnedTotal), {}, 2);
+    if (r.failed) out.row(w.failed, qty(r.failed), {}, 2);
+    if (r.active) out.row(w.active, qty(r.active), {}, 2);
+    if (minutes !== null) out.row(w.average, `${qty(minutes)} ${w.minutes}`, {}, 2);
+    if (!handover) return;
+    out.row(w.cashOnHand, cash(r.cashOnHand), {}, 2);
+    out.row(w.cashHandedOver, cash(r.cashHandedOver), {}, 2);
+  };
+  // Dış kurye ve kuryesiz teslimatta nakit devri tutulmaz.
+  for (const c of list.rows) row(c.kind === 'PLATFORM' ? w.platform : c.kind === 'UNASSIGNED' ? w.unassigned : c.name, c, c.averageMinutes, c.kind === 'MEMBER');
+  out.divider();
+  row(w.total, list.totals, null, list.rows.some((c) => c.kind === 'MEMBER'));
+  out.text(w.cashNote);
+}
+
 function renderReport(out: Out, b: ReceiptBlock, d: ReportReceiptData) {
   const s = styleOf(b);
   const plain: Style = { size: s.size, font: s.font };
   switch (b.type) {
+    case 'SCOPE':
+      for (const l of d.scopeLines ?? []) out.text(l);
+      return;
+    case 'PRODUCTS':
+      return renderProducts(out, d);
+    case 'COURIERS':
+      return renderCouriers(out, d);
     case 'TITLE':
       out.text(d.businessName, s);
       out.text(d.title, s);
