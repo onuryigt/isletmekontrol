@@ -144,3 +144,29 @@ describe('bağlantı durumu (connectivity, §4)', () => {
     expect(c.state).toBe('weak'); // sunucuya ulaşıldı; son 30 sn karışık
   });
 });
+
+describe('kapanış için bağlantı süresi', () => {
+  it.each([
+    ['POST', '/api/pos/day-end', 1000, 30000],
+    ['POST', '/api/pos/day-end/finish?test=1', 1000, 30000],
+    ['POST', '/api/pos/day-end', 45000, 45000],
+    ['GET', '/api/pos/day-end', 1000, 1000],
+    ['POST', '/api/pos/day-end/spot', 1000, 1000],
+  ] as const)('%s %s, ayar %i ms', async (method, path, requestTimeoutMs, expected) => {
+    const c = new Connectivity({ probe: async () => undefined, requestTimeoutMs });
+    const aborted = vi.fn();
+    const request = c.wrapFetch((_, init) => new Promise<Response>((_, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        aborted();
+        reject(new DOMException('aborted', 'AbortError'));
+      });
+    }), '/api');
+    const result = expect(request(path, { method })).rejects.toThrow('Sunucu zamanında yanıt vermedi.');
+    await vi.advanceTimersByTimeAsync(expected - 1);
+    expect(aborted).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await result;
+    expect(aborted).toHaveBeenCalledOnce();
+    c.stop();
+  });
+});

@@ -67,3 +67,22 @@ it('tek ağ hatası canlı kapanışı silmez ve sonraki yoklama yeni günü aç
   await act(() => vi.advanceTimersByTimeAsync(45_000));
   expect(get).toHaveBeenCalledTimes(3);
 });
+
+it('iş günü değişirken çevrimdışı kalırsa son kapanış kesin sayılmaz, ilk taze yanıtta uyarı kalkar', async () => {
+  const get = vi.fn().mockResolvedValueOnce({ ...floor, dayClosed: true }).mockResolvedValueOnce(floor);
+  const api = { floor: get } as unknown as PosApi;
+  runtime.snapshots.load.mockResolvedValue({ ...floor, dayClosed: true });
+  const { result } = renderHook(() => useFloor(api, live, vi.fn()));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(result.current.dayStatusStale).toBe(false);
+  runtime.offline = true;
+  await act(() => vi.advanceTimersByTimeAsync(90_000));
+  expect(result.current.floor?.dayClosed).toBe(true);
+  expect(result.current.dayStatusStale).toBe(true);
+  expect(get).toHaveBeenCalledTimes(1);
+  runtime.offline = false;
+  await act(() => vi.advanceTimersByTimeAsync(45_000));
+  expect(result.current.floor).toEqual(floor);
+  expect(result.current.dayStatusStale).toBe(false);
+  expect(get).toHaveBeenCalledTimes(2);
+});
