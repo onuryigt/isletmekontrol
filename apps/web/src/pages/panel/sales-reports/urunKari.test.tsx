@@ -200,6 +200,22 @@ describe('ürün satışlarında maliyet ve kâr', () => {
     expect(screen.queryByText(NO_PERMISSION)).toBeNull();
   });
 
+  it('maliyet kapatılıp yeniden açılınca saklanan eski kâr gösterilmez, yeni yanıt beklenir', async () => {
+    const next = gate(plain({ costInfo: { ...full, state: 'NO_PERMISSION', text: NO_PERMISSION } }));
+    let asked = 0;
+    open(COST, answer(() => (asked++ ? next.route() : costed())));
+    await line('Latte');
+    await userEvent.click(await box());
+    await waitFor(() => expect(screen.queryByText('₺579,00')).toBeNull());
+    await table();
+    await userEvent.click(await box());
+    await waitFor(() => expect(asked).toBe(2));
+    expect(screen.queryByText(/₺579,00|₺679,87|Brüt kâr/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'CSV' })).toBeDisabled();
+    await act(async () => next.open());
+    expect(await screen.findByText(NO_PERMISSION)).toBeInTheDocument();
+  });
+
   it('kırılım değişirken önceki kâr ekranda kalmaz, dosya düğmeleri kapanır', async () => {
     const next = gate(costed({ rows: [{ ...latte, label: 'Kahve', grossProfit: 11_111 }] }));
     open(COST, answer((req: FakeRequest) => (req.query.get('groupBy') === 'category' ? next.route() : costed())));
