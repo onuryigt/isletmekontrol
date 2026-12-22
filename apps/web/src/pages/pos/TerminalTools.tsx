@@ -1,3 +1,4 @@
+import { registerLink } from '../../lib/roofLinks';
 import { QueueReminder } from './TerminalRollout';
 import { useRegister } from './RegisterWorkspace';
 import { NoteKeyboard } from './NoteKeyboard';
@@ -148,16 +149,16 @@ export function TerminalTools({ initialTool, onFloor, onDelivery, delivery, api,
           {work?.tasks.map(task => <Task timezone={work.timezone} key={task.id} task={task} api={api} reload={loadWork} />)}
           {!!work?.completed?.length && <Typography fontWeight={700}>{t('Bugün tamamlananlar', 'Completed today')}</Typography>}
           {work?.completed?.map(task => <Typography key={task.id}>{task.title} · {task.by ?? '—'} · {task.dueAt ? branchTime(task.dueAt, work.timezone) + ' → ' : ''}{branchTime(task.at, work.timezone)}</Typography>)}
-          <Button href="/m/gorevler"  target="_blank">{t('Telefonda görevler ve kontrol listeleri', 'Open tasks and checklists on your phone')}</Button>
+          <Button href={registerLink('tasks')} target="_blank" rel="noopener noreferrer">{t('Telefonda görevler ve kontrol listeleri', 'Open tasks and checklists on your phone')}</Button>
         </Stack>}
         {open === 'shift' && <Stack spacing={1}>
           <Typography>{t('İçeride', 'Present')} {work?.present} · {t('Molada', 'On break')} {work?.onBreak}</Typography>
           {work?.start && <Button onClick={() => void api.clockIn().then(loadWork, e => setWorkError(errorText(e)))}>{t('Mesaiyi başlat', 'Clock in')}</Button>}
           <AttendanceCode api={api} />
           {work && <AttendanceList work={work} />}
-          <Button href="/m/qr"  target="_blank">{t('Mesai kodu okut', 'Scan attendance code')}</Button>
-          <Button href="/m/vardiya" target="_blank">{t('Vardiyam', 'My shift')}</Button>
-          <Button href="/panel/giris-cikis" target="_blank">{t('Personel giriş ve çıkışları', 'Staff attendance')}</Button>
+          <Button href={registerLink('scan')} target="_blank" rel="noopener noreferrer">{t('Mesai kodu okut', 'Scan attendance code')}</Button>
+          <Button href={registerLink('shift')} target="_blank" rel="noopener noreferrer">{t('Vardiyam', 'My shift')}</Button>
+          <Button href={registerLink('attendance')} target="_blank" rel="noopener noreferrer">{t('Personel giriş ve çıkışları', 'Staff attendance')}</Button>
         </Stack>}
       </DialogContent>
       <DialogActions><Button onClick={close}>{t('Kapat', 'Close')}</Button></DialogActions>
@@ -185,7 +186,7 @@ function Task({ task, api, reload, timezone }: { timezone?: string; task: Termin
   }
   return <Stack spacing={1}>
     <Typography fontWeight={700}>{task.title}{task.dueAt && ' · ' + branchTime(task.dueAt, timezone)}</Typography>
-    {!!task.checklist.length && <Button href="/m/gorevler" target="_blank">{t('Kontrol listesini aç', 'Open checklist')}</Button>}
+    {!!task.checklist.length && <Button href={registerLink('tasks')} target="_blank" rel="noopener noreferrer">{t('Kontrol listesini aç', 'Open checklist')}</Button>}
     <NoteKeyboard value={note} onChange={setNote} label={t('Yanıt', 'Response')} maxLength={1000} disabled={busy}>
       <TextField label={t('Yanıt', 'Response')} required={task.noteRequired} value={note} onChange={e => setNote(e.target.value)} />
     </NoteKeyboard>

@@ -1,3 +1,4 @@
+import { registerLink } from '../../lib/roofLinks';
 import { Alert, Button } from '@mui/material';
 import { useEffect, useState } from 'react';
 import type { PosApi } from './posApi';
@@ -32,6 +33,6 @@ export function SubscriptionNotice({ api, online, onFatal }: { api: PosApi; onli
     {data.due && <div>{t('Ödenmemiş abonelik faturası', 'Unpaid subscription')}
       {p && ' · ' + p.periodStart.slice(0, 10) + ' → ' + p.periodEnd.slice(0, 10) + ' · ' + (p.totalKurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 }) + ' ' + p.currency}</div>}
     {data.missing && <div>{t('Fatura bilgileri eksik.', 'Billing details missing.')}</div>}
-    <Button href="/panel/abonelik" target="_blank" rel="noopener">{t('Aboneliği aç', 'View subscription')}</Button>
+    <Button href={registerLink('billing')} target="_blank" rel="noopener">{t('Aboneliği aç', 'View subscription')}</Button>
   </Alert>;
 }

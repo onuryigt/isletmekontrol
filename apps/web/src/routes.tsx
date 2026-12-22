@@ -399,8 +399,14 @@ function NotInView({ children }: { children: ReactNode }) {
 }
 
 function GuestOnly({ children }: { children: ReactNode }) {
-  const { token } = useSession();
+  const { token, accounts, loading } = useSession();
   const location = useLocation();
+  // Oturum değişikliği, giriş formundaki yönlendirmeden önce işlenebilir.
+  const target = moduleTarget(location.state?.from);
+  if (target && loading && !isStaffSite()) return <Loading />;
+  if (token && !isStaffSite() && target && accounts.length) {
+    return <Navigate to={accounts.length === 1 ? target : '/hesaplar'} state={{ from: target }} replace />;
+  }
   if (token) return <Navigate to={isStaffSite() ? adminPath() : location.state?.from === adminPath() ? adminPath() : '/'} replace />;
   return <>{children}</>;
 }
