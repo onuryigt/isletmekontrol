@@ -335,6 +335,94 @@ describe('Aktarılan işlem ve düzenleme kirası', () => {
     });
   });
 
+  describe('ikinci inceleme: iki yoldan gelen para ve gecikmiş gönderim', () => {
+    it('başka adisyonda farka alınmış nakit aynı işlemle bu adisyona işlenirse o fark kapanır', async () => {
+      const a = await s.ticket(s.M(), [pide, ayran]);
+      const b = await s.ticket(s.M(), [pide, ayran]);
+      const body = pay(a, 2500, 6000);
+      await heldByDrawer(a, body);
+      await command(b.id, { ...body, version: b.version }).expect(200);
+      expect(await payments(b.id)).toEqual([2500]);
+      expect(await diffs(a.id)).toEqual([expect.objectContaining({ amount: 2500, resolution: 'APPLIED' })]);
+      expect((await audits('pos.hub_pay_held_applied', body.clientOpId)).map((x) => x.meta.ticketId)).toEqual([b.id]);
+    });
+
+    it('kasiyer parayı cihazda iade ederken aktarım da gelirse: ya ödeme ya fark, ikisi birden değil', async () => {
+      const seen = new Set<string>();
+      for (let i = 0; i < 16; i++) {
+        const t = await held([pide, ayran]);
+        const body = pay(t, 2500, 6000);
+        const refund = async () => {
+          await new Promise((done) => setTimeout(done, i * 4));
+          return Ali().post('/pos/offline/cash-diffs').send({ clientOpId: body.clientOpId, ticketId: t.id, paymentMethodId: cash, amount: 2500, resolution: 'REFUNDED', reason: 'AMOUNT_CHANGED' });
+        };
+        const [d, r] = await Promise.all([refund(), one(op('COMMAND', t.id, body))]);
+        const paid = await payments(t.id);
+        const rows = await diffs(t.id);
+        expect(paid.length + rows.length).toBe(1);
+        expect(['ok', 'duplicate']).toContain(r.status);
+        if (paid.length) expect(d.body.code).toBe('POS_OP_APPLIED');
+        else expect(rows[0]).toMatchObject({ amount: 2500, resolution: 'REFUNDED' });
+        seen.add(paid.length ? 'ödeme' : 'fark');
+      }
+      expect(seen.size).toBeGreaterThan(0);
+    });
+
+    it('cihazda çözülmüş para: denetimden sonra yazılmış farkı ödeme işlemi de görür', async () => {
+      // Yarışın kesin hali: fark, adisyon satırı kilitliyken (ödeme beklerken) yazılır.
+      const t = await held([pide, ayran]);
+      const body = pay(t, 2500, 6000);
+      await k.db.query('BEGIN');
+      let sent: Promise<{ status: string; held?: unknown }>;
+      try {
+        await k.db.query(`SELECT id FROM pos_tickets WHERE id = $1 FOR UPDATE`, [t.id]);
+        sent = one(op('COMMAND', t.id, body));
+        await new Promise((done) => setTimeout(done, 1500));
+        await Ali().post('/pos/offline/cash-diffs').send({ clientOpId: body.clientOpId, ticketId: t.id, paymentMethodId: cash, amount: 2500, resolution: 'REFUNDED', reason: 'AMOUNT_CHANGED' }).expect(201);
+      } finally {
+        await k.db.query('COMMIT');
+      }
+      expect(await sent).toMatchObject({ status: 'duplicate', held: { applied: 0, amount: 2500 } });
+      expect(await payments(t.id)).toEqual([]);
+      expect(await diffs(t.id)).toEqual([expect.objectContaining({ amount: 2500, resolution: 'REFUNDED' })]);
+    });
+
+    it.each([false, true])('ürünü kira sahibi bırakınca mutfağa gitmiş aktarım: "gönder" takılmaz, arkasındaki ödeme işlenir (seçili kalem: %s)', async (picked) => {
+      const t = await held([pide]);
+      const added = await one(op('COMMAND', t.id, add(t, ayran)));
+      expect(added.status).toBe('ok');
+      await release(t.id);
+      const { version } = await get(t.id);
+      const send: Body = { clientOpId: randomUUID(), version, type: 'SEND', holdCourses: false, offline: true, clientAt: now(), ...(picked ? { lineIds: added.addedLineIds } : {}) };
+      const res = (await relay([op('COMMAND', t.id, send), op('COMMAND', t.id, pay({ version: version + 1 }, 6000, 6000))])).body.results;
+      expect(res.map((r: { status: string }) => r.status)).toEqual(['ok', 'ok']);
+      expect(await payments(t.id)).toEqual([6000]);
+      expect((await kitchenItems(k.db, t.id)).map((i) => [i.name, i.quantity])).toEqual([['Pide', 1], ['Ayran', 1]]);
+      // Cihazın kendi (aktarılmayan) boş gönderimi eskisi gibi reddedilir.
+      const t2 = await s.ticket(s.M(), [pide]);
+      expect((await command(t2.id, { clientOpId: randomUUID(), version: t2.version, type: 'SEND' }).expect(400)).body.code).toBe('POS_NOTHING_TO_SEND');
+    });
+
+    it('"ödeme için kaydedilmiş olmalı" ayarında kira sahibinin taslağı aktarılan nakdi farka düşürmez', async () => {
+      const put = (payRequiresSaved: boolean | null) => s.admin().put('/pos/settings').send({ businessId: s.A.businessId, settings: { payRequiresSaved } }).expect(200);
+      await put(true);
+      try {
+        const t = await held([pide]);
+        const mine = (await s.cmd(s.M(), t, { type: 'ADD_ITEM', menuItemId: ayran })).ticket as Tkt;
+        const r = await one(op('COMMAND', t.id, pay(mine, 3500, 3500)));
+        expect(r).toMatchObject({ status: 'ok', ticket: { status: 'OPEN' } });
+        expect(r.held).toBeUndefined();
+        expect(await payments(t.id)).toEqual([3500]);
+        expect(await diffs(t.id)).toEqual([]);
+        // Taslak Mine'nindir: mutfağa gitmez, doğrudan ödeme ayara uymayı sürdürür.
+        expect((await kitchenItems(k.db, t.id)).map((i) => i.name)).toEqual(['Pide']);
+        await s.M().post(`/pos/tickets/${t.id}/commands`).send(pay(r.ticket, 2500, 2500)).expect(409).expect((x: { body: { code: string } }) => expect(x.body.code).toBe('POS_DRAFT_LINES'));
+      } finally {
+        await put(null);
+      }
+    });
+  });
+
   describe('sahtecilik ve yalıtım', () => {
     it('normal istemci kirayı aşamaz: ek alan, köken, ana kasa ucu, bozuk imza', async () => {
       const t = await held([pide]);

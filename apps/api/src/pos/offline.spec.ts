@@ -38,6 +38,7 @@ describe('POS-10b kasa farkı tekrarları', () => {
     const tx = {
       posCashDiff: { findUnique: jest.fn().mockResolvedValue(seen), create: jest.fn() },
       posTicketPayment: { findUnique: jest.fn().mockResolvedValue(payment) },
+      $executeRaw: jest.fn(),
     };
     const run = jest.fn((_: unknown, fn: (db: typeof tx) => Promise<unknown>) => fn(tx));
     return { service: new PosOfflineService({ run } as never, {} as never), tx };
@@ -93,6 +94,7 @@ describe('ana kasa aktarımı: düzenleme kirası hatası', () => {
       posTerminal: { update: jest.fn() },
       auditLog: { create: jest.fn() },
       $queryRaw: jest.fn(),
+      $executeRaw: jest.fn(),
     };
     const command = jest.fn().mockRejectedValue(new ConflictException({ statusCode: 409, code, message: 'Olmadı.' }));
     const run = jest.fn((_: unknown, fn: (db: typeof tx) => Promise<unknown>) => fn(tx));

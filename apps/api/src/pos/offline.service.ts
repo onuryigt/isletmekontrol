@@ -24,7 +24,7 @@ import { clientTime } from './offline-time';
 import { jobView } from './printing/print-queue.service';
 import { requestStatus } from './printing/print-terminal.service';
 import { OpenTicketDto, TicketCommandDto } from './pos.dto';
-import { DIFF_APPLIED } from './held-diff';
+import { DIFF_APPLIED, HELD_RESOLVED, lockPayOp } from './held-diff';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
 import { type DroppedNote, PosTicketsService, type RelayedOp, type TicketView } from './tickets.service';
 
@@ -377,6 +377,7 @@ export class PosOfflineService {
         } catch (again) {
           // İkinci deneme de olmadıysa (kalan yine değişti) tamamı kasa farkına yazılır.
           const next = again instanceof HttpException ? replayError(again) : drawerGate(again);
+          if (next?.code === HELD_RESOLVED) return this.recordedPay(ctx, op, false);
           if (next?.code !== 'POS_OFFLINE_PAY_STALE' && next?.code !== 'PAYMENT_EXCEEDS_REMAINING') throw again;
           return this.writeHeld(ctx, op, amount + tip, 0, 0, 'OVERPAID', err.code, money);
         }
@@ -395,7 +396,8 @@ export class PosOfflineService {
         return this.writeHeld(ctx, op, amount - part, part, tip, 'OVERPAID', err.code, money);
       }
       reason = 'OVERPAID';
-    } else if (err.code === 'TICKET_CLOSED') reason = 'TICKET_CLOSED';
+    } else if (err.code === HELD_RESOLVED) return this.recordedPay(ctx, op, false); // Kasiyer ya da yönetici bu arada çözdü: kayıtlı sonuç.
+    else if (err.code === 'TICKET_CLOSED') reason = 'TICKET_CLOSED';
     else if (err.code === 'POS_PAYMENT_NOT_ALLOWED' || err.code === 'TERMINAL_ROLE') reason = 'UNAUTHORIZED';
     else if (err.code === 'DAY_CLOSED') reason = 'DAY_CLOSED';
     else if (err.code === 'DRAWER_REQUIRED') reason = 'DRAWER_REQUIRED';
@@ -425,6 +427,7 @@ export class PosOfflineService {
       this.db.run({ accountId: ctx.accountId }, async (tx) => {
         // Adisyon satırı kilitlenir: ödeme bu arada öteki yoldan işlendiyse (aynı kilit) fark yazılmaz.
         await tx.$queryRaw(Prisma.sql`SELECT id FROM pos_tickets WHERE id = ${ticketId}::uuid FOR UPDATE`);
+        await lockPayOp(tx, ctx.accountId, body.clientOpId);
         const t = await tx.posTicket.findUnique({ where: { id: ticketId }, select: { branchId: true, number: true } });
         if (!t || t.branchId !== ctx.branchId) throw new NotFoundException({ statusCode: 404, code: 'POS_TICKET_NOT_FOUND', message: 'Adisyon bulunamadı.' });
         if (!applied && (await tx.posTicketPayment.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: body.clientOpId } }, select: { id: true } }))) return null;
@@ -643,6 +646,8 @@ export class PosOfflineService {
 
   private saveCashDiff(ctx: StaffCtx, dto: CashDiffDto) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      // Aynı ödeme şu an ana kasadan işleniyor olabilir: sonucu beklenir, işlendiyse fark yazılmaz.
+      await lockPayOp(tx, ctx.accountId, dto.clientOpId);
       const seen = await this.existingDiff(tx, ctx, dto);
       if (seen) return { diff: seen, duplicate: true };
       const paid = await tx.posTicketPayment.findUnique({

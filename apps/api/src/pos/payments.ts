@@ -90,6 +90,8 @@ export interface PayEnv extends OpsEnv {
   cardLaterAllowed?: boolean;
   notifications: NotificationsService | null;
   after: AfterOps;
+  /** Ana kasanın taşıdığı, doğrulanmış ödeme (bkz. tickets.service `RelayedOp`). */
+  relayed?: boolean;
 }
 
 /** Ödemenin toplamlarını güncelleyen yerler (komut ya da terminal sonucu) için en dar bağlam. */
@@ -193,7 +195,9 @@ function requireTakePayment(env: Pick<PayEnv, 'ctx' | 'role'>) {
 
 /** Taslak kalem kuralı: ayar açıksa taslak varken ödeme/kapanış yok; kapalıysa bu kişinin taslakları kayda geçer. */
 async function settleDrafts(env: PayEnv) {
-  const drafts = env.top.filter((l) => !l.sentAt);
+  const all = env.top.filter((l) => !l.sentAt);
+  // Aktarılan ödeme kesintide alınmıştır: başkasının o an yazdığı taslak (düzenleme kirası gibi) onu durdurmaz.
+  const drafts = env.relayed ? all.filter((l) => l.addedByMembershipId === env.ctx.membershipId) : all;
   if (!drafts.length) return;
   if (env.settings.payRequiresSaved) {
     throw conflict('POS_DRAFT_LINES', tmsg('Kaydedilmemiş ürünler var: {lines}. Önce kaydedin.', { lines: drafts.map((l) => l.name).join(', ') }), { lines: drafts.map((l) => ({ id: l.id, name: l.name, mine: isDraft(l, env.t, env.ctx.membershipId) })) });
@@ -340,7 +344,7 @@ async function pay(env: PayEnv) {
   if (total <= 0 && pricing.subtotal <= 0) throw bad('POS_TICKET_EMPTY', tmsg('Adisyon tutarı sıfır.'));
   const method = await findMethod(env, dto.paymentMethodId);
   // §24: bu nakit daha önce ana kasa aktarımında kasa farkına alındıysa, ödemeyle birlikte fark kapanır.
-  const heldDiff = method.kind === 'CASH' ? await takeHeldDiff(tx, ctx, t.id, dto.clientOpId) : null;
+  const heldDiff = method.kind === 'CASH' ? await takeHeldDiff(tx, ctx, dto.clientOpId, !!env.relayed) : null;
   await settleDrafts(env);
   const live = livePayments(t);
   const sums = paymentSums(live);
@@ -554,7 +558,7 @@ async function pay(env: PayEnv) {
       matchStatus: matchLater ? 'UNMATCHED' : null,
     },
   });
-  if (heldDiff) await closeHeldDiff(tx, ctx, heldDiff, { clientOpId: dto.clientOpId, paymentId, amount, tip });
+  if (heldDiff) await closeHeldDiff(tx, ctx, heldDiff, { clientOpId: dto.clientOpId, ticketId: t.id, paymentId, amount, tip });
   if (lineShares) await applyLineShares(tx, lineShares as unknown as Prisma.JsonValue, 1);
   // Kasiyer bölme payından farklı biçimde öderse 1/n bölme biter (Kardo `Payment.js:70-83`).
   if (split?.mode === 'EQUAL' && mode !== 'SPLIT') env.ticketData.split = Prisma.DbNull;

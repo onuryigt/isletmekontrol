@@ -835,7 +835,11 @@ koyduğunda eşitleyici bugünkü gibi çalışır.
   almaz (alsaydı ana kasanın aynı adisyondaki kendi işlemi 409 alırdı).
   Ödeme adisyonu kapatırsa kira her kapanıştaki gibi düşer. Sıra, sürüm,
   yetki, gün, kasa ve kalan denetimleri değişmez. Kira sahibinin işlemden
-  sonra yazdığı taslak, aktarılan "mutfağa gönder" ile gitmez. Bu ayrıcalık
+  sonra yazdığı taslak, aktarılan "mutfağa gönder" ile gitmez;
+  `payRequiresSaved` açıkken de aktarılan nakdi durdurmaz (yalnız ödemeyi
+  alanın kendi taslağı durdurur). Aktarılan ürün "gönder"den önce mutfağa
+  gitmişse (kira sahibi adisyonu bıraktı) gelen "gönder" yapılmış sayılır,
+  hata verip arkasındaki ödemeyi bekletmez. Bu ayrıcalık
   istekte bir alan değildir; yalnız aktarım ucu verir. Cihazın kendi kuyruğu
   (`POST /pos/replay`) kiraya uymayı sürdürür: 409 alır, ne ödeme ne fark
   yazılır, kayıt cihazda bekler.
@@ -1222,8 +1226,12 @@ diye durur. Kalan yalnız bir kısmına yettiyse fark işlenen kadar azalır,
 gerisi açık kalır (`OVERPAID`). Farkı yönetici çözmüşse (`KEPT` değil, ör.
 müşteriye iade) para için karar verilmiştir: fark değişmez, ödeme işlenmez
 (tek komutta 409 `POS_PAYMENT_HELD_RESOLVED`, kuyrukta kayıtlı fark döner);
-yoksa kasada olmayan para satışa yazılırdı. Cihazın kendi yazdığı fark
-(§15, "fazlasını iade et") bu kurala girmez. Eski sürümün yalnız kira
+yoksa kasada olmayan para satışa yazılırdı. Fark başka adisyonda yazılmış
+olsa da aynı işlem aynı nakittir, yine kapanır. Cihazın kendi yazdığı fark
+(§15, "fazlasını iade et") bu kurala girmez; yalnız ana kasanın taşıdığı
+kopya onun üstüne işlenmez. Aynı anahtarla gelen ödeme ve fark yazımı
+(`POST /pos/offline/cash-diffs`) veritabanında sıraya girer: aynı anda
+gelseler de yalnız biri yazılır, öteki kayıtlı sonucu alır. Eski sürümün yalnız kira
 yüzünden `REJECTED` yazdığı fark, aynı ödeme yeniden gelirse denenir ve
 aynı kuralla kapanır; olmazsa olduğu gibi kalır.
 

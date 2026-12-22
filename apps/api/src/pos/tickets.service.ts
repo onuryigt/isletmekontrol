@@ -1455,17 +1455,18 @@ export class PosTicketsService {
           message: 'Bu adisyon için bekleyen cihaz iadesi sonuçlandırılmalı.', ticket: ticketView(t),
         });
       }
-      const env: PayEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, cardLaterAllowed: !!cfg.offline?.enabled && cfg.offline.cardLater, terminal: this.terminal, notifications: this.notifications, after };
+      const env: PayEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, cardLaterAllowed: !!cfg.offline?.enabled && cfg.offline.cardLater, terminal: this.terminal, notifications: this.notifications, after, relayed: !!relayed };
       payload = await runPayment(env);
     }
     // POS-6: mutfak komutları (gönder, marş, yeniden gönder, hesap fişi) ayrı dosyada.
     if (KITCHEN_COMMANDS.has(dto.type)) {
-      let sendIds: string[] | undefined;
-      if (dto.type === 'SEND' && unseen.size && !dto.lineIds?.length) {
-        sendIds = t.lines.filter((l) => !l.parentLineId && !l.removedAt && !l.sentAt && !unseen.has(l.id)).map((l) => l.id);
-        if (!sendIds.length) throw bad('POS_NOTHING_TO_SEND', tmsg('Mutfağa gönderilecek yeni ürün yok.'));
-      }
-      payload = await runKitchenCommand({ tx, ctx, ticket: t, dto: (sendIds ? { ...dto, lineIds: sendIds } : dto) as unknown as Record<string, unknown> & { type: string; clientOpId: string }, now, ticketData: ticketData as Record<string, unknown> });
+      const wanted = relayed && dto.type === 'SEND' ? top.filter((l) => (dto.lineIds?.length ? dto.lineIds.includes(l.id) : !unseen.has(l.id))) : [];
+      const waiting = wanted.filter((l) => !l.sentAt);
+      const sendIds = unseen.size && !dto.lineIds?.length && waiting.length ? waiting.map((l) => l.id) : undefined;
+      // Aktarılan "gönder"in ürünleri bu arada mutfağa gitmiş (ör. kira sahibi adisyonu bırakınca): iş yapılmıştır.
+      // Hata, arkasındaki ödemeyi de bekletirdi.
+      if (wanted.length && !waiting.length && (!dto.lineIds?.length || wanted.length === new Set(dto.lineIds).size)) payload = { lineIds: [], sent: 0, held: 0, alreadySent: true };
+      else payload = await runKitchenCommand({ tx, ctx, ticket: t, dto: (sendIds ? { ...dto, lineIds: sendIds } : dto) as unknown as Record<string, unknown> & { type: string; clientOpId: string }, now, ticketData: ticketData as Record<string, unknown> });
     }
 
     switch (dto.type) {
