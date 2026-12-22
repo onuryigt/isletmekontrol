@@ -1,14 +1,17 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SaleDetail, SalesBreakdown, SalesProductDetail, SalesSource, SalesSummary } from '../../api/types';
+import { saveBlob } from '../../lib/download';
 import { fmtChange, fmtMoney } from '../../lib/format';
-import { branch, ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes } from '../../test/fakeApi';
+import { branch, ACCOUNT_ID, BRANCH_ID, business, BUSINESS_ID, type FakeRequest, gate, mixedCurrency, ownerAccess, reply, type Route, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { heatHours, peakCells } from './SalesInsights';
 import { defaultSalesFilters, discountRate, filterProducts, salesQuery, salesRangeError } from './SalesPage';
 import { initialMapping, missingFields, pushEndpoint } from './SalesSourcesPage';
+
+vi.mock('../../lib/download', () => ({ saveBlob: vi.fn() }));
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
 
@@ -268,6 +271,141 @@ describe('satışlar sayfası', () => {
     const empty = { ...summary(), totals: totals(0, 0), compare: null, branches: [], businesses: [], payments: [], products: [], categories: [] };
     renderApp('/panel/satislar', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /sales/summary': empty } });
     expect(await screen.findByRole('link', { name: 'Satış kaynakları' })).toHaveAttribute('href', '/panel/satis-kaynaklari');
+  });
+});
+
+describe('satışlarda kayıtlı para birimi', () => {
+  const EURO_CAFE = '77777777-7777-4777-8777-777777777777';
+  const NOTICE = /Birden çok para birimi\. Toplam hesaplanmadı\./;
+  const inCurrency = <T extends object>(body: T, currency: string) => ({ ...body, currency, currencies: [currency] });
+  const page = () => screen.getByRole('main');
+  const tile = (name: string) => screen.getByRole('region', { name });
+  const csv = () => screen.getByRole('button', { name: 'CSV indir' });
+
+  /** İşletme ayarı lira; satışların birimi yanıttan gelir. */
+  const open = (extra: Record<string, Route>) =>
+    renderApp('/panel/satislar', { ...signedIn, routes: { ...signedInRoutes(ownerAccess()), 'GET /sales/export': 'dosya', ...extra } });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-11T12:00:00Z') });
+    vi.mocked(saveBlob).mockClear();
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('ayar lira olsa da avro satışlar her sekmede ve ürün ayrıntısında avro kalır', async () => {
+    open({
+      'GET /sales/summary': inCurrency(summary(), 'EUR'),
+      'GET /sales/breakdown': inCurrency(breakdown(), 'EUR'),
+      'GET /sales': { total: 1, rows: [{ id: 's1', externalId: 'A-9', receiptNo: '9', branchId: BRANCH_ID, branchName: 'Kadıköy', soldAt: '2026-12-11T10:00:00Z', type: 'SALE', status: 'COMPLETED', total: 22_000, discountTotal: 0, cancelledAt: null, itemCount: 1, staffName: null, payments: [], currency: 'EUR' }] },
+      'GET /sales/product': { ...inCurrency(productDetail(), 'EUR'), previous: { quantity: 100, revenue: null }, change: { quantity: 20, revenue: null } },
+    });
+    expect(await screen.findByRole('region', { name: 'Net ciro' })).toHaveTextContent('€12.500,00');
+    expect(tile('Net ciro')).toHaveTextContent('iadeler €50,00');
+    expect(tile('Ortalama sepet')).toHaveTextContent('€125,00');
+    await userEvent.hover(screen.getByTestId('bar-2026-12-11'));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('€500,00 · 4 fiş');
+    expect(screen.getByRole('row', { name: /^Kadıköy/ })).toHaveTextContent('€10.000,00');
+
+    const cells: [string, string][] = [
+      ['İşletmeler', '€10.000,00'], ['Günler', '€300,00'], ['Saatler ve yoğunluk', '€300,00'], ['Ödeme tipleri', '€10.000,00'],
+      ['Kategoriler', '€9.000,00'], ['Personel', '€2.000,00'], ['KDV', '€2.200,00'], ['Fişler', '€220,00'], ['Ürünler', '€9.000,00'],
+    ];
+    for (const [tab, name] of cells) {
+      await userEvent.click(screen.getByRole('tab', { name: tab }));
+      expect((await screen.findAllByRole('cell', { name })).length).toBeGreaterThan(0);
+      // Kutular, grafik ekseni ve tablo dahil sayfada lira kalmaz.
+      expect(page()).not.toHaveTextContent('₺');
+    }
+
+    await userEvent.click(screen.getByRole('button', { name: 'Latte' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Ürün ayrıntısı' });
+    // Önceki dönem başka birimdeyse tutarı ve değişimi yazılmaz.
+    expect(await within(drawer).findByRole('region', { name: 'Ciro' })).toHaveTextContent('€9.000,00');
+    expect(within(drawer).getByRole('region', { name: 'Ciro' })).toHaveTextContent('önceki dönem –');
+    expect(drawer).toHaveTextContent('80 adet · €6.000,00');
+    expect(drawer).not.toHaveTextContent('₺');
+  });
+
+  it('önceki dönem başka birimdeyse karşılaştırma yapılmadığı söylenir, fark yazılmaz', async () => {
+    const data = inCurrency(summary(), 'EUR');
+    open({ 'GET /sales/summary': { ...data, compare: null, branches: data.branches.map((b) => ({ ...b, previousNet: null, change: null })) } });
+    expect(await screen.findByText('Para birimleri farklı olduğu için dönemler karşılaştırılmadı.')).toBeInTheDocument();
+    expect(tile('Net ciro')).toHaveTextContent('€12.500,00');
+    expect(screen.queryByText('önceki döneme göre')).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Önceki net' })).not.toBeInTheDocument();
+  });
+
+  it('avro işletmeden lira işletmeye geçince eski tutar beklerken kalkar; karma kapsamda önceki tutar ve dosya kapanır', async () => {
+    const lira = gate(inCurrency(summary(), 'TRY'));
+    const { api } = open({
+      'GET /businesses': [business, { ...business, id: EURO_CAFE, name: 'Berlin Kafe', currency: 'EUR' }],
+      'GET /sales/summary': (req: FakeRequest) => {
+        const id = req.query.get('businessId');
+        return id === EURO_CAFE ? inCurrency(summary(), 'EUR') : id === BUSINESS_ID ? lira.route() : mixedCurrency('EUR', 'TRY');
+      },
+    });
+    const pickBusiness = async (name: string) => {
+      await userEvent.click(screen.getByRole('combobox', { name: 'İşletme' }));
+      await userEvent.click(await screen.findByRole('option', { name }));
+    };
+    // Bütün işletmeler: karma. Süzgeçler durur, tekrar deneme düğmesi yoktur.
+    expect(await screen.findByText(NOTICE)).toHaveTextContent('(EUR, TRY)');
+    expect(csv()).toBeDisabled();
+    expect(screen.queryByRole('region', { name: 'Net ciro' })).not.toBeInTheDocument();
+
+    await pickBusiness('Berlin Kafe');
+    expect(await screen.findByRole('region', { name: 'Net ciro' })).toHaveTextContent('€12.500,00');
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    expect(csv()).toBeEnabled();
+
+    await pickBusiness('Yılmaz Kafe');
+    await waitFor(() => expect(api.find('GET', '/sales/summary').at(-1)!.query.get('businessId')).toBe(BUSINESS_ID));
+    expect(screen.queryByRole('region', { name: 'Net ciro' })).not.toBeInTheDocument();
+    expect(csv()).toBeDisabled();
+    lira.open();
+    expect(await screen.findByRole('region', { name: 'Net ciro' })).toHaveTextContent('₺12.500,00');
+    expect(page()).not.toHaveTextContent('€');
+
+    await pickBusiness('Bütün işletmeler');
+    expect(await screen.findByText(NOTICE)).toBeInTheDocument();
+    expect(page()).not.toHaveTextContent('12.500,00');
+    expect(csv()).toBeDisabled();
+  });
+
+  it('tek para biriminde CSV kaydedilir; dosya alınırken ikinci birim gelirse kaydedilmez ve tutarlar kalkar', async () => {
+    let answer: unknown = 'dosya';
+    open({ 'GET /sales/summary': inCurrency(summary(), 'EUR'), 'GET /sales/export': () => answer });
+    await screen.findByRole('region', { name: 'Net ciro' });
+    await userEvent.click(csv());
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(saveBlob).mock.calls[0][1]).toBe('satis_branches_2026-11-12_2026-12-11.csv');
+
+    answer = mixedCurrency('EUR', 'TRY');
+    await waitFor(() => expect(csv()).toBeEnabled());
+    await userEvent.click(csv());
+    expect(await screen.findByText(NOTICE)).toHaveTextContent('(EUR, TRY)');
+    expect(saveBlob).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('region', { name: 'Net ciro' })).not.toBeInTheDocument();
+    expect(csv()).toBeDisabled();
+    expect(screen.getAllByText(NOTICE)).toHaveLength(1);
+  });
+
+  it('dosya yoldayken ekran karma olursa geç gelen dosya kaydedilmez', async () => {
+    const file = gate('dosya');
+    const { api } = open({ 'GET /sales/summary': inCurrency(summary(), 'EUR'), 'GET /sales/breakdown': mixedCurrency('EUR', 'TRY'), 'GET /sales/export': file.route });
+    await screen.findByRole('region', { name: 'Net ciro' });
+    await userEvent.click(csv());
+    await waitFor(() => expect(api.find('GET', '/sales/export')).toHaveLength(1));
+    // Bu arada başka bir sekme ikinci para birimini bildirir.
+    await userEvent.click(screen.getByRole('tab', { name: 'KDV' }));
+    expect(await screen.findByText(NOTICE)).toBeInTheDocument();
+    expect(page()).not.toHaveTextContent('12.500,00');
+    await act(async () => {
+      file.open();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(saveBlob).not.toHaveBeenCalled();
+    expect(csv()).toBeDisabled();
   });
 });
 

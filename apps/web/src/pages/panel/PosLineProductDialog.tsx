@@ -43,7 +43,7 @@ import { useSession } from '../../lib/session';
 import { t as translate } from '../../i18n';
 
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
-const signed = (k: number) => (k > 0 ? `+${fmtMoney(k)}` : k < 0 ? `−${fmtMoney(-k)}` : fmtMoney(0));
+const signed = (k: number, currency?: string | null) => (k > 0 ? `+${fmtMoney(k, currency)}` : k < 0 ? `−${fmtMoney(-k, currency)}` : fmtMoney(0, currency));
 
 export interface ChangeTarget {
   ticketId: string;
@@ -63,7 +63,7 @@ function useDebounced<T>(value: T, ms = 250): T {
   return v;
 }
 
-export function PosLineProductDialog({ target, onClose }: { target: ChangeTarget; onClose(): void }) {
+export function PosLineProductDialog({ target, onClose, currency }: { target: ChangeTarget; onClose(): void; currency?: string | null }) {
   const { api, accountId } = useSession();
   const theme = useTheme();
   const narrow = useMediaQuery(theme.breakpoints.down('sm'));
@@ -92,7 +92,7 @@ export function PosLineProductDialog({ target, onClose }: { target: ChangeTarget
   const save = useAccountMutation((a, body: Record<string, unknown>) => a.post(`${base}/change-product`, body), POS_ADMIN_TICKET_INVALIDATE);
 
   const p = preview.data;
-  const outcome = p ? changeOutcomeText(p) : null;
+  const outcome = p ? changeOutcomeText(p, currency) : null;
   const blocked = !p || preview.isFetching || p.ticket.outcome === 'BLOCKED' || !p.allowed;
   const items = candidates.data?.items ?? [];
   const pickedName = items.find((i) => i.menuItemId === picked)?.name ?? p?.to.name ?? null;
@@ -113,7 +113,7 @@ export function PosLineProductDialog({ target, onClose }: { target: ChangeTarget
         <DialogTitle id={titleId}>{translate('Ürünü değiştir')}</DialogTitle>
         <DialogContent>
           <Typography sx={{ fontWeight: 600 }}>
-            {target.name} · {translate('{n} adet', { n: fmtNumber(target.quantity, 3) })} · {fmtMoney(target.amount)}
+            {target.name} · {translate('{n} adet', { n: fmtNumber(target.quantity, 3) })} · {fmtMoney(target.amount, currency)}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             {translate('Adet korunur; yeni ürün şube fiyatıyla yazılır. Stok düşümü satış kaydıyla birlikte düzelir.')}
@@ -152,7 +152,7 @@ export function PosLineProductDialog({ target, onClose }: { target: ChangeTarget
                       secondary={i.needsSelection ? translate('Boy ya da menü seçimi ister; satış ekranından değiştirin.') : [i.categoryName, i.code].filter(Boolean).join(' · ') || null}
                     />
                     <Typography component="span" sx={{ ml: 1, fontSize: 14, whiteSpace: 'nowrap', ...numeric }}>
-                      {fmtMoney(i.unitPrice)}
+                      {fmtMoney(i.unitPrice, currency)}
                     </Typography>
                   </ListItemButton>
                 ))}
@@ -176,16 +176,16 @@ export function PosLineProductDialog({ target, onClose }: { target: ChangeTarget
                       {p.from.name} → {pickedName}
                     </Typography>
                     <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)' }, gap: 1.5, m: 0 }}>
-                      <Fact label={translate('Eski tutar')} value={fmtMoney(p.from.amount)} />
-                      <Fact label={translate('Yeni tutar')} value={fmtMoney(p.to.amount)} />
-                      <Fact label={translate('Kalem farkı')} value={signed(p.lineDiff)} strong={p.lineDiff !== 0} />
-                      <Fact label={translate('Adisyon toplamı')} value={`${fmtMoney(p.ticket.totalBefore)} → ${fmtMoney(p.ticket.totalAfter)}`} />
-                      <Fact label={translate('Alınan ödeme')} value={fmtMoney(p.ticket.paid + p.ticket.pending)} />
-                      <Fact label={translate('Ödeme farkı')} value={signed(p.ticket.balanceAfter)} strong={p.ticket.balanceAfter !== 0} />
+                      <Fact label={translate('Eski tutar')} value={fmtMoney(p.from.amount, currency)} />
+                      <Fact label={translate('Yeni tutar')} value={fmtMoney(p.to.amount, currency)} />
+                      <Fact label={translate('Kalem farkı')} value={signed(p.lineDiff, currency)} strong={p.lineDiff !== 0} />
+                      <Fact label={translate('Adisyon toplamı')} value={`${fmtMoney(p.ticket.totalBefore, currency)} → ${fmtMoney(p.ticket.totalAfter, currency)}`} />
+                      <Fact label={translate('Alınan ödeme')} value={fmtMoney(p.ticket.paid + p.ticket.pending, currency)} />
+                      <Fact label={translate('Ödeme farkı')} value={signed(p.ticket.balanceAfter, currency)} strong={p.ticket.balanceAfter !== 0} />
                     </Box>
                     {p.keepPrice && p.to.listUnitPrice !== p.to.unitPrice && (
                       <Typography variant="body2" color="text.secondary">
-                        {translate('{urun} liste fiyatı {liste}; kalem {birim} birim fiyatla yazılır ve fiyat değişikliği olarak işaretlenir.', { urun: pickedName ?? '', liste: fmtMoney(p.to.listUnitPrice), birim: fmtMoney(p.to.unitPrice) })}
+                        {translate('{urun} liste fiyatı {liste}; kalem {birim} birim fiyatla yazılır ve fiyat değişikliği olarak işaretlenir.', { urun: pickedName ?? '', liste: fmtMoney(p.to.listUnitPrice, currency), birim: fmtMoney(p.to.unitPrice, currency) })}
                       </Typography>
                     )}
                     {outcome && <Alert severity={outcome.severity}>{outcome.text}</Alert>}

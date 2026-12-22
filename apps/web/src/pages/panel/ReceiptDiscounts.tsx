@@ -11,18 +11,19 @@ import { type ReactNode, useState } from 'react';
 import type { DiscountReport } from '../../api/types';
 import { BarChart } from '../../components/charts/BarChart';
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
+import { isMixedCurrency, MixedCurrencyNotice } from '../../components/MixedCurrencyNotice';
 import { SectionCard, StatTile } from '../../components/ui';
 import { dsOf } from '../../design/ds';
 import { saveBlob } from '../../lib/download';
-import { fmtDate, fmtMoney, fmtNumber, fmtPct } from '../../lib/format';
+import { fmtDate, fmtMoney, fmtMoneyCompact, fmtNumber, fmtPct } from '../../lib/format';
 import { useDiscountReport } from '../../lib/queries';
 import { type AlertExportTable, alertExportPath, discountsPath, type ReceiptFilters } from '../../lib/receipts';
 import { useSession } from '../../lib/session';
-import { numberFormat, t as translate } from '../../i18n';
+import { t as translate } from '../../i18n';
+import { useReceiptExportScope } from './ReceiptAlerts';
 
 const numeric = { fontVariantNumeric: 'tabular-nums' } as const;
 const count = (n: number) => fmtNumber(n, 3);
-const compactMoney = { format: (v: number) => numberFormat({ notation: 'compact', maximumFractionDigits: 1 }).format(v) };
 
 type Update = (patch: Partial<ReceiptFilters>) => void;
 
@@ -32,14 +33,22 @@ export function ReceiptDiscounts({ filters, update, enabled }: { filters: Receip
   const [downloadError, setDownloadError] = useState<unknown>(null);
   const [downloading, setDownloading] = useState<AlertExportTable | null>(null);
 
+  const mixedError = [report.error, downloadError].find(isMixedCurrency);
+  const currencies = report.isPlaceholderData ? undefined : report.data?.currencies;
+  const mixed = !!mixedError || (currencies?.length ?? 0) > 1;
+  const data = enabled && !mixed && !report.error && !report.isPlaceholderData ? report.data : undefined;
+  const active = useReceiptExportScope(!!data);
+  const exportDisabled = !data || downloading !== null;
+
   async function downloadCsv(table: AlertExportTable) {
+    if (exportDisabled) return;
     setDownloadError(null);
     setDownloading(table);
     try {
       const out = await api.download(alertExportPath(filters, table), `indirim_${table}_${filters.from}_${filters.to}.csv`);
-      saveBlob(out.blob, out.filename);
+      if (active.current) saveBlob(out.blob, out.filename);
     } catch (e) {
-      setDownloadError(e);
+      if (active.current) setDownloadError(e);
     } finally {
       setDownloading(null);
     }
@@ -48,19 +57,19 @@ export function ReceiptDiscounts({ filters, update, enabled }: { filters: Receip
   /** İndirimli fişlerin listesine geçiş (Fişler sekmesi). */
   const toReceipts = (patch: Partial<ReceiptFilters> = {}) => update({ tab: 'fisler', kind: 'DISCOUNTED', method: '', q: '', ...patch });
   const csvButton = (table: AlertExportTable, label: string) => (
-    <Button size="small" variant="outlined" startIcon={<DownloadIcon />} onClick={() => void downloadCsv(table)} disabled={downloading !== null} aria-label={label}>
+    <Button size="small" variant="outlined" startIcon={<DownloadIcon />} onClick={() => void downloadCsv(table)} disabled={exportDisabled} aria-label={label}>
       {translate('CSV')}
     </Button>
   );
 
-  const data = report.data;
   return (
     <>
-      <ErrorAlert error={report.error} />
-      <ErrorAlert error={downloadError} />
-      {enabled && report.isPending && <Loading label={translate('İndirim raporu yükleniyor')} />}
+      {enabled && mixed && <MixedCurrencyNotice error={mixedError} currencies={mixedError ? undefined : currencies} />}
+      {!isMixedCurrency(report.error) && <ErrorAlert error={report.error} />}
+      {!isMixedCurrency(downloadError) && <ErrorAlert error={downloadError} />}
+      {enabled && (report.isPending || report.isPlaceholderData) && <Loading label={translate('İndirim raporu yükleniyor')} />}
       {data && (
-        <Box sx={{ opacity: report.isPlaceholderData ? 0.6 : 1 }}>
+        <Box>
           <Totals data={data} onHigh={() => update({ tab: 'supheli', alertKind: 'HIGH_DISCOUNT', review: 'ALL' })} onDiscounted={() => toReceipts()} />
           {data.totals.discountedReceipts === 0 ? (
             <EmptyState title={translate('Bu aralıkta indirimli fiş yok')} text={translate('Kasada indirim yapılan tamamlanmış satış fişleri burada toplanır. Tarihleri ya da şube seçimini değiştirerek tekrar bakabilirsiniz.')} />
@@ -70,13 +79,13 @@ export function ReceiptDiscounts({ filters, update, enabled }: { filters: Receip
                 <Card sx={{ p: 2.5 }}>
                   <BarChart
                     title={translate('Günlere göre indirim')}
-                    axis={(v) => `₺${compactMoney.format(v / 100)}`}
+                    axis={(v) => fmtMoneyCompact(v, data.currency)}
                     points={data.days.map((d) => ({
                       key: d.day,
                       label: d.day.slice(8),
                       value: d.discountTotal,
                       title: fmtDate(d.day),
-                      detail: translate('{tutar} · {n} indirimli fiş', { tutar: fmtMoney(d.discountTotal), n: count(d.receipts) }),
+                      detail: translate('{tutar} · {n} indirimli fiş', { tutar: fmtMoney(d.discountTotal, data.currency), n: count(d.receipts) }),
                     }))}
                   />
                 </Card>
@@ -89,7 +98,7 @@ export function ReceiptDiscounts({ filters, update, enabled }: { filters: Receip
                       head={[translate('Oran dilimi'), translate('Fiş'), translate('İndirim'), translate('Pay'), '']}
                       rows={data.bands.map((b) => ({
                         key: b.label,
-                        cells: [b.label, count(b.receipts), fmtMoney(b.discountTotal), fmtPct(b.share), <ShareBar key="bar" share={b.share} />],
+                        cells: [b.label, count(b.receipts), fmtMoney(b.discountTotal, data.currency), fmtPct(b.share), <ShareBar key="bar" share={b.share} />],
                       }))}
                     />
                   </SectionCard>
@@ -104,7 +113,7 @@ export function ReceiptDiscounts({ filters, update, enabled }: { filters: Receip
                         cells: [
                           s.membershipId ? <PickLink key="n" text={s.name ?? translate('Belirtilmemiş')} onClick={() => toReceipts({ staffId: s.membershipId! })} /> : (s.name ?? translate('Belirtilmemiş')),
                           count(s.receipts),
-                          fmtMoney(s.discountTotal),
+                          fmtMoney(s.discountTotal, data.currency),
                           fmtPct(s.avgPct),
                           fmtPct(s.share),
                         ],
@@ -122,7 +131,7 @@ export function ReceiptDiscounts({ filters, update, enabled }: { filters: Receip
                         cells: [
                           <PickLink key="n" text={b.branchName} onClick={() => toReceipts({ branchId: b.branchId })} />,
                           count(b.receipts),
-                          fmtMoney(b.discountTotal),
+                          fmtMoney(b.discountTotal, data.currency),
                           fmtPct(b.avgPct),
                           fmtPct(b.share),
                         ],
@@ -139,9 +148,9 @@ export function ReceiptDiscounts({ filters, update, enabled }: { filters: Receip
                         .filter((d) => d.receipts > 0)
                         .map((d) => ({
                           key: d.day,
-                          cells: [<PickLink key="n" text={fmtDate(d.day)} onClick={() => toReceipts({ from: d.day, to: d.day })} />, count(d.receipts), fmtMoney(d.discountTotal)],
+                          cells: [<PickLink key="n" text={fmtDate(d.day)} onClick={() => toReceipts({ from: d.day, to: d.day })} />, count(d.receipts), fmtMoney(d.discountTotal, data.currency)],
                         }))}
-                      foot={[translate('Toplam'), count(data.totals.discountedReceipts), fmtMoney(data.totals.discountTotal)]}
+                      foot={[translate('Toplam'), count(data.totals.discountedReceipts), fmtMoney(data.totals.discountTotal, data.currency)]}
                     />
                   </SectionCard>
                 </Grid>
@@ -159,7 +168,7 @@ function Totals({ data, onHigh, onDiscounted }: { data: DiscountReport; onHigh()
   return (
     <Grid container spacing={2} sx={{ mb: 2 }}>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label={translate('Toplam indirim')} value={fmtMoney(t.discountTotal)} note={t.discountTotal ? translate('indirimsiz cironun {oran} kadarı', { oran: fmtPct(t.discountRate) }) : translate('indirim yok')} />
+        <StatTile label={translate('Toplam indirim')} value={fmtMoney(t.discountTotal, data.currency)} note={t.discountTotal ? translate('indirimsiz cironun {oran} kadarı', { oran: fmtPct(t.discountRate) }) : translate('indirim yok')} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile

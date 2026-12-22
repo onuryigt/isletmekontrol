@@ -3,6 +3,7 @@
  * izinler ve doğum günleri, son muhasebe kayıtları. Tipler burada (pano.ts
  * ve ortak api/types.ts dosyalarıyla çakışmasın).
  */
+import type { SalesCurrency } from '../api/types';
 import { type PanoFilter, qs } from './pano';
 import { useAccountQuery } from './queries';
 import { dateFormat, t, tx } from '../i18n';
@@ -24,7 +25,7 @@ export interface PulseLine {
   unknown: string[];
 }
 
-export interface StockPulse {
+export interface StockPulse extends SalesCurrency {
   period: { from: string; to: string; label: string; includesToday: boolean };
   asOf: string;
   costAvailable: boolean;

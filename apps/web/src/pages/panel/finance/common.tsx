@@ -5,8 +5,9 @@
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import DownloadIcon from '@mui/icons-material/Download';
 import { Box, Button, Chip, InputAdornment, ListSubheader, MenuItem, Stack, TextField, type TextFieldProps, Typography } from '@mui/material';
-import { type ReactNode, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
+import { isMixedCurrency } from '../../../components/MixedCurrencyNotice';
 import { ErrorAlert } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
 import { type FinanceBranchSetting, type FinanceDocument, FINANCE_INVALIDATE, monthStart, type RangeFilter, shiftDay, useFinanceBranches } from '../../../lib/finance';
@@ -143,19 +144,32 @@ export function Money({ v }: { v: number | null | undefined }) {
 }
 
 /** CSV ve Excel indirme. `path` sorgu metniyle birlikte `/export` adresidir. */
-export function ExportButtons({ path, name, disabled }: { path: string; name: string; disabled?: boolean }) {
+type ExportProps = { path: string; name: string; disabled?: boolean; onMixedCurrency?(error: unknown): void };
+
+export function ExportButtons(props: ExportProps) {
+  return <ExportForScope key={props.path} {...props} />;
+}
+
+function ExportForScope({ path, name, disabled, onMixedCurrency }: ExportProps) {
   const { api } = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = !disabled;
+    return () => { active.current = false; };
+  }, [disabled]);
   const run = async (format: 'csv' | 'xlsx') => {
     setBusy(true);
     setError(null);
     try {
       const sep = path.includes('?') ? '&' : '?';
       const file = await api.download(`${path}${sep}format=${format}`, `${name}.${format}`);
-      saveBlob(file.blob, file.filename);
+      if (active.current) saveBlob(file.blob, file.filename);
     } catch (e) {
-      setError(e);
+      if (!active.current) return;
+      if (isMixedCurrency(e) && onMixedCurrency) onMixedCurrency(e);
+      else setError(e);
     } finally {
       setBusy(false);
     }
@@ -163,10 +177,10 @@ export function ExportButtons({ path, name, disabled }: { path: string; name: st
   return (
     <Box>
       <Stack direction="row" spacing={1}>
-        <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled} onClick={() => void run('csv')}>
+        <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled || isMixedCurrency(error)} onClick={() => void run('csv')}>
           {t('CSV')}
         </Button>
-        <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled} onClick={() => void run('xlsx')}>
+        <Button size="small" variant="outlined" startIcon={<DownloadIcon />} disabled={busy || disabled || isMixedCurrency(error)} onClick={() => void run('xlsx')}>
           {t('Excel')}
         </Button>
       </Stack>
