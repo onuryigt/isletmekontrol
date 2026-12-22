@@ -102,6 +102,8 @@ export async function sendQuestion(api: Api, file: File, text: string, conversat
   form.append('text', text);
   form.append('approvedCredits', String(maxCredits));
   if (conversationId) form.append('conversationId', conversationId);
+  const fileName = file.name.split(/[\\/]/).pop()?.trim().slice(0, 120);
+  if (fileName) form.append('fileName', fileName);
   form.append('file', file);
   return api.upload<DocumentStatus>(path(id) + '/run', form);
 }

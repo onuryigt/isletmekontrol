@@ -500,6 +500,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   const [attachError, setAttachError] = useState<string | null>(null);
   const [readingFile, setReadingFile] = useState(false);
   const [documentOpen, setDocumentOpen] = useState(false);
+  const [otherAnswer, setOtherAnswer] = useState(false);
   const [attachAnchor, setAttachAnchor] = useState<HTMLElement | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const invoiceRef = useRef<HTMLInputElement>(null);
@@ -562,14 +563,16 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     ? 'ik.document.' + JSON.stringify([accountId, user.id, access.data.membershipId]) : null;
   const limits = fileScope && overview.data ? documentLimits(overview.data) : null;
   const resume = fileScope && pendingApproval(fileScope);
-  const allowQuestion = !!(limits || resume) && !invoiceFile && !attachment && !editingId && !listening
+  // Bekleyen onay sonuçlanınca kayıt silinir. Sonucu, kullanıcı kapatana kadar koru.
+  const keepQuestion = !!fileScope && !invoiceFile && !attachment && !editingId && !listening
     && !ask.isPending && !invoiceDraft.isPending && !readingFile && view === 'chat';
+  const allowQuestion = keepQuestion && !!(limits || resume);
   useEffect(() => {
-    if (!allowQuestion) {
+    if (!keepQuestion) {
       setDocumentOpen(false);
       setAttachAnchor(null);
     }
-  }, [allowQuestion]);
+  }, [keepQuestion]);
 
   if (overview.isPending || overview.error) {
     return (
@@ -601,8 +604,11 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
   const duplicateWithoutFile = needsFile && text.trim() === question?.content.trim();
   // Fiş numarası ve cari adı gibi hazır düğmesi olmayan metinleri de sunucu
   // ücretsiz eşleştirebilir. Serbest soru yetkisini yalnız sunucu değerlendirir.
-  const normalized = !attachment && fold(text);
-  const inputTool = repeatTool ?? (normalized ? o.presets.find(p => fold(p.question) === normalized)?.key : undefined);
+  // Kapalıyken yalnız birebir yazılan hazır soruya anahtar ekle.
+  // Açıkken yazım farkı yüzünden ücretsiz bir soruyu ücretli göndermeyin.
+  const matchText = (value: string) => canFree ? fold(value) : value.trim();
+  const normalized = !attachment && matchText(text);
+  const inputTool = repeatTool ?? (normalized ? o.presets.find(p => matchText(p.question) === normalized)?.key : undefined);
   const cannotSubmit = duplicateWithoutFile || (!!attachment && !canDoc);
   const canReattach = answer?.intent === 'invoice_draft' ? canInvoice : canDoc;
 
@@ -700,6 +706,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
     setAttachment(null);
     setAttachError(null);
     setInvoiceFile(null);
+    setOtherAnswer(false);
     setDocumentOpen(false);
     setAttachAnchor(null);
     setInvoiceBranch('');
@@ -717,7 +724,7 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
         <Typography component="h2" variant="h6" sx={{ flex: 1 }}>
           {translate('Asistan')}
         </Typography>
-        {!o.ownKey && <Tooltip title={translate('Bu ay kalan: {fmtCredits} (aylık {fmtCredits2})', { fmtCredits: fmtCredits(o.balance.balance), fmtCredits2: fmtCredits(o.balance.monthly.granted) })}>
+        {!o.ownKey && <Tooltip disableInteractive placement="top" title={translate('Bu ay kalan: {fmtCredits} (aylık {fmtCredits2})', { fmtCredits: fmtCredits(o.balance.balance), fmtCredits2: fmtCredits(o.balance.monthly.granted) })}>
           <span>
             <StatusBadge status={balanceTone(o.balance)} label={fmtCredits(o.balance.balance)} />
           </span>
@@ -898,13 +905,19 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
             )}
             <div ref={endRef} />
           </Stack>
-          {fileScope && allowQuestion && documentOpen && (
+          {fileScope && keepQuestion && documentOpen && (
             <DocumentQuestion key={JSON.stringify([fileScope, conversationId, limits, model])}
               storageKey={fileScope} model={o.models.some(m => m.key === model) ? model : 'auto'}
               limits={limits} conversationId={conversationId} initialText={text}
               onClose={() => setDocumentOpen(false)}
               onAnswer={(id, resumed) => {
                 setDocumentOpen(false);
+                // Önceki bir işlemin sonucu, yeni taslağın sohbetini değiştirmesin.
+                if (resumed && id !== conversationId && text.trim()) {
+                  setOtherAnswer(true);
+                  return;
+                }
+                setOtherAnswer(false);
                 setConversationId(id);
                 setPending([]);
                 if (!resumed) setText('');
@@ -923,6 +936,9 @@ function PanelSession({ onClose, compact = false }: PanelProps) {
               {translate("Fatura fotoğrafı ya da PDF'inden taslak")}
             </MenuItem>}
           </Menu>}
+          {otherAnswer && <Alert severity="success" onClose={() => setOtherAnswer(false)}>
+            {translate('Belge yanıtı hazır. Taslağınız burada kaldı. Yanıtı konuşma geçmişinden açabilirsiniz.')}
+          </Alert>}
           <Box component="form" onSubmit={submit} sx={{ flexShrink: 0 }}>
             {o.features.assistant && !supportView && !composingInvoice && !editing && !duplicateWithoutFile && (!!text.trim() || !!attachment) &&
               (inputTool || canFree || (attachment && canDoc)) && (

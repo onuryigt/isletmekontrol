@@ -255,7 +255,6 @@ describe('ücretli isteğin kesin hataları', () => {
     [413, 'DOCUMENT_TOO_LARGE', false, false],
     [402, 'AI_CREDITS_EXHAUSTED', true, true],
     [429, 'AI_USER_LIMIT', true, true],
-    [429, undefined, true, false],
   ])('%s %s kesindir: durum sormaz, yeniden göndermez, onayı bırakır', async (http, code, keepsFile, refreshes) => {
     const { sent, invalidated } = open({ [run()]: reply(http, { code, message: 'Sunucunun nedeni.' }) });
     await check();
@@ -269,6 +268,21 @@ describe('ücretli isteğin kesin hataları', () => {
     // Dosyadan kaynaklanan hatada başka dosya istenir; diğerlerinde seçim korunur.
     expect(!!screen.queryByText('sozlesme.pdf')).toBe(keepsFile);
     expect(invalidated.mock.calls.length > 0).toBe(refreshes);
+  });
+
+  it('kodsuz 429 sonrasında ücretli isteği yinelemeden durumu iki kez sorar', async () => {
+    const { sent, onAnswer } = open({
+      [run()]: reply(429, { message: 'Çok sık istek.' }), [status()]: () => documentStatus('QUOTED'),
+    });
+    await check();
+    await approve();
+    await wait(10_000);
+    expect(screen.getByText('İşlem başlamadı. Göndermek için yeniden onaylayın.')).toBeVisible();
+    expect(sent(run())).toHaveLength(1);
+    expect(sent(status())).toHaveLength(2);
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+    expect(onAnswer).not.toHaveBeenCalled();
   });
 });
 
@@ -412,4 +426,57 @@ describe('yarım kalan onaya dönme', () => {
     expect(sent(run())).toHaveLength(0);
     expect(sessionStorage.getItem(KEY)).toBe(APPROVAL_2);
   });
+});
+
+it('ilk durum sorgusu ağa takılsa da kendiliğinden yeniden sorar', async () => {
+  const steps: (() => unknown)[] = [offline, () => documentStatus('DONE')];
+  const { sent, onAnswer } = open({ [run()]: offline, [status()]: () => steps.shift()!() });
+  await check();
+  await approve();
+  await until(() => sent(status()).length === 1);
+  expect(screen.queryByText(UNKNOWN)).toBeNull();
+  await wait(30_000);
+  expect(onAnswer.mock.calls).toEqual([[CONVERSATION, false]]);
+  expect(sent(run())).toHaveLength(1);
+});
+it('işlem sürerken gelen tek 502 sorguyu bitirmez', async () => {
+  const steps = [documentStatus('RUNNING'), reply(502), documentStatus('DONE')];
+  const { onAnswer } = open({
+    [run()]: reply(409, { code: 'AI_APPROVAL_RUNNING' }), [status()]: () => steps.shift(),
+  });
+  await check();
+  await approve();
+  await wait(30_000);
+  expect(onAnswer.mock.calls).toEqual([[CONVERSATION, false]]);
+});
+it('dosya adını ayrı alanda gönderir', async () => {
+  const { sent } = open({ [run()]: () => documentStatus('DONE') });
+  await check(documentFile(PDF, 'şirket sözleşmesi.pdf'));
+  await approve();
+  await until(() => sent(run()).length);
+  expect((sent(run())[0]!.body as FormData).get('fileName')).toBe('şirket sözleşmesi.pdf');
+});
+it('kesintiden hemen sonraki QUOTED yanıtını ikinci sorguyla doğrular', async () => {
+  const steps = [documentStatus('QUOTED'), documentStatus('DONE')];
+  const { onAnswer } = open({ [run()]: offline, [status()]: () => steps.shift() });
+  await check();
+  await approve();
+  await wait(9000);
+  expect(screen.queryByText(/İşlem başlamadı/)).toBeNull();
+  expect(onAnswer.mock.calls).toEqual([[CONVERSATION, false]]);
+});
+it('belge incelenirken ekran okuyucuya durum bildirir', async () => {
+  const { sent } = open({ [run()]: () => new Promise(() => undefined) });
+  await check();
+  await approve();
+  await until(() => sent(run()).length);
+  expect(screen.getByRole('status')).toHaveTextContent('Belge inceleniyor…');
+});
+it('odaklanan tutar özetinin rolü ve adı vardır', async () => {
+  open({});
+  await check();
+  await flush();
+  expect(document.activeElement).toHaveTextContent('119 kredi');
+  expect(document.activeElement).toHaveAttribute('role', 'group');
+  expect(document.activeElement).toHaveAccessibleName();
 });

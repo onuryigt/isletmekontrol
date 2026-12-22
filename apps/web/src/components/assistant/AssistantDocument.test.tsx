@@ -158,7 +158,7 @@ describe('Asistanda belge sorusunun açılması ve yanıtı', () => {
 });
 
 describe('Asistanda yarım kalan belge sorusu', () => {
-  it('hesap salt okunur olsa da tamamlanan yanıtı açar, yazılmakta olan metni korur', async () => {
+  it('hesap salt okunurken yanıt hazır olunca taslağı ve açık sohbeti korur, yanıtın yerini söyler', async () => {
     sessionStorage.setItem(storageKey, APPROVAL);
     const { panel, input, asked } = await open(overview(closed('ACCOUNT_READ_ONLY', 'Hesabınız salt okunur.')), {
       [STATUS]: () => documentStatus('DONE'),
@@ -166,7 +166,8 @@ describe('Asistanda yarım kalan belge sorusu', () => {
     fireEvent.change(input, { target: { value: 'Yeni taslak' } });
     expect(asked()).toEqual([]);
     await userEvent.click(await panel.findByRole('button', { name: RESUME }));
-    expect(await screen.findByText('Belgenin yanıtı')).toBeVisible();
+    expect(await panel.findByText('Belge yanıtı hazır. Taslağınız burada kaldı. Yanıtı konuşma geçmişinden açabilirsiniz.')).toBeVisible();
+    expect(screen.queryByText('Belgenin yanıtı')).toBeNull();
     expect(panel.getByLabelText('Sorunuzu yazın')).toHaveValue('Yeni taslak');
     expect(asked()).toEqual([STATUS]);
     expect(sessionStorage.getItem(storageKey)).toBeNull();
@@ -196,4 +197,30 @@ describe('Asistanda yarım kalan belge sorusu', () => {
     const owner = await open(overview(entry), answers);
     expect(await owner.panel.findByRole('button', { name: RESUME })).toBeEnabled();
   });
+});
+
+it.each([
+  ['FAILED', 'İşlem tamamlanamadı. Kredi kesilmedi.'], ['EXPIRED', 'İşlem tamamlanamadı. Kredi kesilmedi.'],
+  ['DONE', 'İşlem tamamlandı. Konuşma artık mevcut değil.'],
+] as const)('salt okunur hesapta %s sonucunu ekranda bırakır', async (final, text) => {
+  sessionStorage.setItem(storageKey, APPROVAL);
+  const o = overview(closed('ACCOUNT_READ_ONLY', 'Hesabınız salt okunur.'));
+  let asked = false;
+  const { panel } = await open(o, {
+    'GET /ai': () => ({ ...o, balance: { ...o.balance, balance: asked ? 400 : 281 } }),
+    [STATUS]: () => { asked = true; return documentStatus(final, { conversationId: null }); },
+  });
+  await userEvent.click(await panel.findByRole('button', { name: RESUME }));
+  await waitFor(() => expect(sessionStorage.getItem(storageKey)).toBeNull());
+  await new Promise(done => setTimeout(done, 1500));
+  expect(screen.getByText(text)).toBeVisible();
+});
+
+it('taslak yokken yarım kalan sorunun yanıtını açar', async () => {
+  sessionStorage.setItem(storageKey, APPROVAL);
+  const { panel } = await open(overview(closed('ACCOUNT_READ_ONLY', 'Hesabınız salt okunur.')), {
+    [STATUS]: () => documentStatus('DONE'),
+  });
+  await userEvent.click(await panel.findByRole('button', { name: RESUME }));
+  expect(await screen.findByText('Belgenin yanıtı')).toBeVisible();
 });
