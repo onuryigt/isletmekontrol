@@ -228,7 +228,7 @@ export class PosHubService {
         ops: list.map((k) => ({ epoch: k.e, secret: open(opAad(ctx.branchId, k.e), k.o) })),
         started: new Map(list.filter((k) => typeof k.t === 'number').map((k) => [k.e, k.t!])),
         // Ana kasa saatinin sunucuya göre farkı (gönderim anında ölçülür; en çok 7 gün).
-        skew: typeof dto.sentAt === 'number' && Math.abs(dto.sentAt - now) <= HUB_OP_MAX_AGE_MS ? dto.sentAt - now : 0,
+        skew: typeof dto.sentAt === 'number' && Math.abs(dto.sentAt - now) <= HUB_OP_MAX_AGE_MS ? dto.sentAt - now : null,
       };
     });
     const rawOps: unknown[] = raw && typeof raw === 'object' && Array.isArray((raw as { ops?: unknown }).ops) ? (raw as { ops: unknown[] }).ops : [];
@@ -240,7 +240,7 @@ export class PosHubService {
     hub: TerminalCtx,
     op: ReplayOpDto,
     rawOp: unknown,
-    keys: { epoch: number; handover: boolean; ops: { epoch: number; secret: Buffer }[]; started: Map<number, number>; skew: number },
+    keys: { epoch: number; handover: boolean; ops: { epoch: number; secret: Buffer }[]; started: Map<number, number>; skew: number | null },
     staff: Map<string, Promise<StaffCtx | null>>,
   ) {
     const o = op.origin;
@@ -282,7 +282,7 @@ export class PosHubService {
       // İşlemin zamanı: ana kasanın işlemi aldığı an (sunucu saatine çevrilmiş) ve cihazın
       // beyanı (`clientAt`); hangisi erkense, ama aktarımdan ileri ve `HUB_OP_MAX_AGE_MS`'den eski değil.
       const now = Date.now();
-      const hubAt = typeof o.hubAt === 'number' ? o.hubAt - keys.skew : null;
+      const hubAt = typeof o.hubAt === 'number' ? o.hubAt - (keys.skew ?? 0) : null;
       const claimed = clientTime((op.body as { clientAt?: string }).clientAt, now)?.getTime() ?? null;
       const opAt = Math.max(now - HUB_OP_MAX_AGE_MS, Math.min(now, hubAt ?? now, claimed ?? hubAt ?? now));
 
@@ -339,8 +339,13 @@ export class PosHubService {
           meta: { clientOpId: op.body.clientOpId, ticketId, terminal: term.name, hubTerminal: hub.terminalName, revokedTerminal: !!term.revokedAt, previousEpoch: old, epoch: hit.epoch, previousHub: keys.handover, ...(term.revokedAt ? { revokedAt: term.revokedAt.toISOString(), hubAt: hubAt === null ? null : new Date(hubAt).toISOString() } : {}) },
         });
       }
+      // Kampanya anı (§25): ikinci kasa fiyatı kendi saatiyle gösterdi, o yüzden cihazın beyanı; ama ana kasanın
+      // işlemi aldığı andan 5 dk'dan çok ileri olamaz. `opAt` burada kullanılmaz: ikisinin erkenini alır, iki
+      // saat arasındaki küçük fark indirimi değiştirirdi. Ana kasa saati ölçülmemişse sınır aktarım anıdır.
+      const received = hubAt !== null && keys.skew !== null ? Math.min(now, hubAt) : null;
+      const at = clientTime((op.body as { clientAt?: string }).clientAt, received ?? now) ?? (received === null ? null : new Date(received));
       const ctx: StaffCtx = { ...who, terminalId: term.id, terminalName: term.name, pairedAt: term.pairedAt, sessionsValidAfter: term.staffSessionsValidAfter };
-      return { ctx };
+      return { ctx, at };
     });
   }
 
