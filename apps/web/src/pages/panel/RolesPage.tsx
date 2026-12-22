@@ -31,9 +31,10 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+import { ApiError } from '../../api/client';
 import type { MyAccess, PermissionDef, Role, Scope } from '../../api/types';
 import { ConfirmDialog, ErrorAlert, Loading, PageHeader } from '../../components/common';
 import { can, SCOPE_LABEL, SCOPE_ORDER } from '../../lib/permissions';
@@ -89,7 +90,17 @@ function RoleList({ access }: { access: MyAccess }) {
   const overrides = useAccountOverrides(can(access, 'ROLE_VIEW'));
   const overrideCounts = useMemo(() => overrideCountByMember(overrides.data), [overrides.data]);
 
-  if (roles.isError || catalog.isError) {
+  const loadError = roles.error ?? catalog.error;
+  const denied = [roles.error, catalog.error].some((e) => e instanceof ApiError && (e.status === 401 || e.status === 403));
+  useEffect(() => {
+    if (denied || !canManage) {
+      setEditing(null);
+      setCopyFrom(null);
+      setDeleting(null);
+    }
+  }, [denied, canManage]);
+
+  if (denied || (roles.isError && !roles.data) || (catalog.isError && !catalog.data)) {
     return (
       <>
         <PageHeader title={t('Roller ve izinler')} />
@@ -105,20 +116,21 @@ function RoleList({ access }: { access: MyAccess }) {
         subtitle={t('Rol, kişinin neleri yapabileceğini; kapsam ise bunu hangi işletme ve şubelerde yapabileceğini belirler.')}
         action={
           canManage && (
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')} disabled={!catalog.data}>
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')} disabled={!catalog.data || !roles.data || !!loadError}>
               {t('Yeni rol')}
             </Button>
           )
         }
       />
+      <ErrorAlert error={loadError} />
       <ErrorAlert error={remove.error} />
-      {roles.isSuccess && catalog.isSuccess && roles.data.length > 1 && (
+      {roles.data && catalog.data && roles.data.length > 1 && (
         <Tabs value={view} onChange={(_, v: 'cards' | 'matrix') => setView(v)} aria-label={t('Görünüm|liste')} sx={{ mb: 2 }}>
           <Tab value="cards" label={t('Roller')} />
           <Tab value="matrix" label={t('Karşılaştır')} />
         </Tabs>
       )}
-      {roles.isPending ? (
+      {!roles.data ? (
         <Loading />
       ) : view === 'matrix' && catalog.data ? (
         <RoleMatrix roles={roles.data} catalog={catalog.data} overrides={overrides.data} onOpen={(id) => navigate(`/panel/kisiler/${id}`)} />
@@ -168,15 +180,15 @@ function RoleList({ access }: { access: MyAccess }) {
                   {(editable || (canManage && !role.isOwner)) && (
                     <CardActions>
                       {editable && (
-                        <Button onClick={() => setEditing(role)} disabled={!catalog.data}>
+                        <Button onClick={() => setEditing(role)} disabled={!catalog.data || !roles.data || !!loadError}>
                           {t('Düzenle')}
                         </Button>
                       )}
-                      <Button onClick={() => setCopyFrom(role)} disabled={!catalog.data} aria-label={t('{name} rolünü kopyala', { name: role.name })}>
+                      <Button onClick={() => setCopyFrom(role)} disabled={!catalog.data || !roles.data || !!loadError} aria-label={t('{name} rolünü kopyala', { name: role.name })}>
                         {t('Kopyala')}
                       </Button>
                       {editable && count === 0 && (
-                        <Button color="error" onClick={() => setDeleting(role)}>
+                        <Button color="error" disabled={!!loadError} onClick={() => setDeleting(role)}>
                           {t('Sil')}
                         </Button>
                       )}
@@ -188,18 +200,18 @@ function RoleList({ access }: { access: MyAccess }) {
           })}
         </Grid>
       )}
-      {editing && catalog.data && (
-        <RoleDialog role={editing === 'new' ? null : editing} catalog={catalog.data} roles={roles.data ?? []} onClose={() => setEditing(null)} />
+      {canManage && editing && catalog.data && (
+        <RoleDialog loadError={loadError} role={editing === 'new' ? null : editing} catalog={catalog.data} roles={roles.data ?? []} onClose={() => setEditing(null)} />
       )}
-      {copyFrom && catalog.data && <RoleDialog role={null} catalog={catalog.data} roles={roles.data ?? []} startFrom={copyFrom} onClose={() => setCopyFrom(null)} />}
+      {canManage && copyFrom && catalog.data && <RoleDialog loadError={loadError} role={null} catalog={catalog.data} roles={roles.data ?? []} startFrom={copyFrom} onClose={() => setCopyFrom(null)} />}
       <ConfirmDialog
-        open={!!deleting}
+        open={canManage && !!deleting}
         title={t('Rol silinsin mi?')}
         text={t('"{name}" rolü silinecek. Bu rolde kimse olmadığı için kimse etkilenmez.', { name: deleting?.name ?? '' })}
         confirmLabel={t('Sil')}
         danger
-        busy={remove.isPending}
-        error={remove.error}
+        busy={remove.isPending || !!loadError}
+        error={loadError ?? remove.error}
         onClose={() => {
           setDeleting(null);
           remove.reset();
@@ -226,6 +238,7 @@ export function RoleDialog({
   catalog,
   roles = [],
   startFrom,
+  loadError,
   onClose,
 }: {
   role: Role | null;
@@ -233,6 +246,7 @@ export function RoleDialog({
   /** Yeni rolde "Şu rolden başla" seçeneği için. */
   roles?: Role[];
   startFrom?: Role;
+  loadError?: unknown;
   onClose(): void;
 }) {
   const { data: access } = useAccess();
@@ -298,6 +312,7 @@ export function RoleDialog({
         <LinearProgress variant="determinate" value={percent} aria-label={t('Açık izin oranı: {chosen}/{length}', { chosen, length: catalog.length })} />
       </Box>
       <DialogContent dividers>
+        <ErrorAlert error={loadError} />
         <ErrorAlert error={save.error} />
         <Stack spacing={2}>
           {!role && (bases.length > 0 || Object.keys(initialMoves(catalog, access)).length > 0) && (
@@ -404,7 +419,7 @@ export function RoleDialog({
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" disabled={save.isPending || !nameOk} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
+        <Button variant="contained" disabled={!!loadError || save.isPending || !nameOk} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
           {t('Kaydet')}
         </Button>
       </DialogActions>

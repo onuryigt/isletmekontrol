@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Member, PermissionDef, Role } from '../../api/types';
 import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes, staffAccess } from '../../test/fakeApi';
@@ -57,6 +58,44 @@ describe('roller ekranı (derinlik)', () => {
     'GET /permissions': catalog,
     'GET /members': [member('a', 'Zeynep Ak', 'rm'), member('b', 'Ali Can', 'rm')],
     ...extra,
+  });
+
+  it.each(['roles', 'permissions'])('%s yenilenemezse taslağı tutar, yetki kalkarsa kapatır', async (key) => {
+    let status = 200;
+    const mount = vi.spyOn(QueryClient.prototype, 'mount');
+    const { api } = renderApp('/panel/roller', {
+      ...signedIn,
+      routes: routes({
+        [`GET /${key}`]: () => status === 200 ? (key === 'roles' ? [owner, manager, staff] : catalog) : reply(status, { message: 'Yenilenemedi' }),
+      }),
+    });
+    const cache = mount.mock.instances[0] as unknown as QueryClient;
+    mount.mockRestore();
+    await screen.findByText(manager.name);
+    const add = screen.getByRole('button', { name: 'Yeni rol' });
+    await waitFor(() => expect(add).toBeEnabled());
+    await userEvent.click(add);
+    const form = within(await screen.findByRole('dialog'));
+    await userEvent.type(form.getByLabelText('Rol adı'), 'Akşam ekibi');
+    const refresh = async (code: number) => {
+      status = code;
+      await act(async () => { await cache.refetchQueries({ queryKey: [key, ACCOUNT_ID] }); });
+    };
+    await refresh(503);
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('Yenilenemedi'));
+    expect(form.getByLabelText('Rol adı')).toHaveValue('Akşam ekibi');
+    expect(form.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    status = 200;
+    await userEvent.click(form.getByRole('button', { name: 'Tekrar dene' }));
+    await waitFor(() => expect(form.getByRole('button', { name: 'Kaydet' })).toBeEnabled());
+    expect(form.getByLabelText('Rol adı')).toHaveValue('Akşam ekibi');
+    await refresh(403);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText(manager.name)).toBeNull();
+    await refresh(200);
+    expect(await screen.findByText(manager.name)).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.find('POST', '/roles')).toHaveLength(0);
   });
 
   it('kartta hassas izin uyarısı ve kişiler; karşılaştırma tablosu', async () => {
