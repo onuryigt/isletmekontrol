@@ -27,6 +27,7 @@ import { ShiftSuggestService } from '../workforce/shift-suggest.service';
 import { AiFeatureKey, balanceOf, ensureMonthlyGrant, estimateUnits, FEATURE_LABEL, KIND_LABEL, memberUsage, releaseCall, reserveCall, settleCall, walletLock } from './ai-ledger';
 import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
 import { analysisTool, answeredScope, conversationScope, savedScope } from './conversation-scope';
+import { isRevenue } from './report-questions';
 import { rangeText } from './period';
 import { TOPIC_LABEL, TOPICS, topicOf } from './topics';
 import { CATEGORY_LABEL, greetingFor, suggestedQuestions, TOOL_CATALOG, toolMeta, toolQuery } from './catalog';
@@ -611,7 +612,7 @@ export class AiService {
       const answered = previous && permitted ? answeredScope(previous, last.data, now) : null;
       // Kişi adı taşıyan rapor, ekli belgeyle birlikte sorulsa da modele gitmez.
       const selected = (toolKey && !toolMeta(toolKey)?.personal ? toolKey : null) ?? (answered && previous);
-      const context = selected ? await this.tools.run(selected, access, answered && !answered.answered ? answered.at : now, answered ? { answered: answered.answered } : toolInput) : null;
+      const context = selected ? await this.tools.run(selected, access, answered && (!answered.answered || isRevenue(selected)) ? answered.at : now, answered ? { answered: answered.answered, replay: true } : toolInput) : null;
       // Kapsam bilinmiyor ya da artık görülemiyorsa tahmin edilmez: kredi ayrılmadan yeni soru istenir.
       if (previous && (!context || context.denied)) return this.saveReply(access, dto, scope, settings, toolKey, attachment, this.askAgain(access, previous, !!savedScope(last?.data) && (!permitted || !!context?.denied)));
       const history = stored.filter(m => savedScope(m.data) === scope).reverse();

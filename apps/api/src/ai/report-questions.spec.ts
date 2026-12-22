@@ -197,7 +197,7 @@ describe('rapor soruları', () => {
 
   it('araç yalnız gösterebildiği dönemi kabul eder, dönem yoksa varsayılanı kullanır', () => {
     const of = (key: string, text: string) => reportPeriodOf(key, normalizeTr(text));
-    for (const { key } of REPORT_RULES) expect(of(key, '')).toEqual(key === 'income_expense' ? { kind: 'months', n: 6 } : { kind: 'month' });
+    for (const { key } of REPORT_RULES) expect(of(key, '')).toEqual(key === 'income_expense' ? { kind: 'months', n: 6 } : { kind: key === 'revenue_period' ? 'today' : 'month' });
     expect(of('net_profit', 'son 3 ay')).toEqual({ kind: 'months', n: 3 });
     expect(of('cancellations', 'son 3 ay')).toBeNull();
     expect(of('income_expense', 'son 3 ay')).toEqual({ kind: 'months', n: 3 });

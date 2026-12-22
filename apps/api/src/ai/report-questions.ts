@@ -9,7 +9,7 @@
  * çıkarılınca tanınmayan bir sözcük kalıyorsa ("lahmacun kâr marjı",
  * "Bostancı net kâr") soru başka bir şey soruyordur ve rakam verilmez.
  */
-import { MONTH_WORD, parsePeriod, PeriodSpec, readPeriod } from './period';
+import { MONTH_WORD, parsePeriod, PeriodKind, PeriodSpec, readPeriod } from './period';
 
 export interface ReportRule {
   key: string;
@@ -121,6 +121,21 @@ export const REPORT_RULES: ReportRule[] = [
     not: /\b(?:su an|suan|simdi|hakki|kural|vardiya|satis|ciro|maliyet)\w*/,
     words: only('mola\\w*|sure\\w*|dakika\\w*|dk|saat\\w*|kez|kere|defa|uzun\\w*|kullan\\w*|ortalama\\w*|as(?:an|anlar|ti|ildi|ilan|im\\w*)|cikan\\w*|sur(?:du|mus|uyor)|kisi\\w*|kim(?:ler|in|lerin)?|basina', STAFF),
   },
+  {
+    // Eşleşmesi `revenueKey` içindedir: başka hiçbir rapora uymayan ciro sorusu.
+    key: 'revenue_period', period: { kind: 'today' }, months: true, compares: true, byBranch: true,
+    all: [/\b(?:sat(?:is|ti|an|iyor|mis|ilan)|ciro|hasilat)\w*|\b(?:kac(?: satis)?|toplam) fis|\bfis (?:sayi|adedi)|\bsube\w*(?: \w+){0,2} karsilastir/],
+    // "Ne sattık", "kaç adet": ürün sorulur. "Kasım ne kadar sattı": kişi adı da olur.
+    not: new RegExp(
+      `\\bneler\\b|\\bne(?! kadar)(?: \\w+)? sat(?:ti|iyor|mis|ilan)\\w*|\\b(?:adet|aded|miktar|tane)\\w*|\\b${MONTH_WORD} ne kadar (?:satis yap|ciro yap|sat)(?:ti|mis|iyor)\\b` +
+        '|\\b(?:kasim ?in|eylul ?un) satis',
+    ),
+    words: only(
+      'net|fark\\w*|performans\\w*|gidisat\\w*|fis(?:i|ler\\w*)?|kes(?:il\\w*|iyor\\w*|tik\\w*|tim|mis\\w*)|tek|ayri|karsilastir\\w*|kiyasla\\w*|kadarlik',
+      'bak(?:alim|ayim|ar|abilir)|yaz(?:ar|in)?|cikar(?:ir|in)?|yapmis(?:im|iz)|verebilir|bilgi(?:si|sini)?|merak|lazim|gerek(?:li|iyor)?|alalim|alayim|neymis',
+      SOLD, CHANGED,
+    ),
+  },
 ];
 const BY_KEY = new Map(REPORT_RULES.map((r) => [r.key, r]));
 
@@ -139,7 +154,50 @@ const MONTH_AS_NAME = new RegExp(
 
 /** Gelir-gider raporu zaten ay ay dökülür: "aylık", "ay ay" dönem değil dökümdür. */
 const MONTHLY = /(?<!\b(?:\d+|bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on|yirmi|ilk|son|her) )\baylik(?: bazda)?\b|\b(?:aylara gore|ay ay|aydan aya|ay(?:lar)? bazinda)\b/g;
-const forRule = (key: string, normalized: string) => (BY_KEY.get(key)!.monthly ? normalized.replace(MONTHLY, ' ').replace(/\s+/g, ' ').trim() : normalized);
+const tidy = (text: string) => text.replace(/\s+/g, ' ').trim();
+const forRule = (key: string, normalized: string) => (key === REVENUE ? revenueText(normalized) : BY_KEY.get(key)!.monthly ? tidy(normalized.replace(MONTHLY, ' ')) : normalized);
+
+// ---- Ciro ----
+
+const REVENUE = 'revenue_period';
+/** Eski ciro araçları ve metinde dönem yokken gösterdikleri dönem. Soru hangi araca düşerse düşsün dönem metinden okunur. */
+export const FIXED_REVENUE: Record<string, PeriodSpec> = { revenue_today: { kind: 'today' }, revenue_yesterday: { kind: 'yesterday' }, revenue_week: { kind: 'week' } };
+export const isRevenue = (key: string) => key === REVENUE || key in FIXED_REVENUE;
+const REVENUE_OF: Partial<Record<PeriodKind, string>> = Object.fromEntries(Object.entries(FIXED_REVENUE).map(([key, spec]) => [spec.kind, key]));
+/** "Ciroyu yorumla": rakam ücretsiz verilir, yorum ardından istenir. */
+const COMMENT = /\b(?:yorumla|analiz|degerlendir)\w*/g;
+/** Süren dönemde "şu ana kadar" bir şey değiştirmez; bitmiş dönemde başka bir rakam sorar. */
+const UNTIL_NOW = /\b(?:o|su|bu) (?:ana|saate) (?:kadar|dek)(?:ki)?\b|\bsimdiye (?:kadar|dek)(?:ki)?\b|\b(?:o|su) an(?:da|ki|lik)?\b/g;
+const RUNNING: PeriodKind[] = ['today', 'week', 'month', 'year', 'days', 'months'];
+
+function revenueText(normalized: string): string {
+  let n = tidy(normalized.replace(COMMENT, ' ').replace(/\b(temmuz|agustos|eylul) ?un\b/g, '$1').replace(/\b(bugun|dun)ki\b/g, '$1').replace(/^gunun (?=cir|hasil)/, 'bugun '));
+  // "Bu haftayla geçen haftanın cirosunu karşılaştır": sorulan dönem bu haftadır, karşılaştırma yanıtta vardır.
+  if (COMPARING.test(n) || /\bfark/.test(n)) {
+    n = n.replace(/\bbu (hafta|ay|yil|sene)\w*(?: ile| ve)? gecen \1\w*|\bgecen (hafta|ay|yil|sene)\w*(?: ile| ve)? bu \2\w*/, (_all, a?: string, b?: string) => `bu ${a ?? b}`);
+  }
+  const rest = tidy(n.replace(UNTIL_NOW, ' '));
+  if (rest === n) return n;
+  const spec = parsePeriod(rest)?.spec;
+  return spec ? (RUNNING.includes(spec.kind) ? rest : n) : /\bsimdiye\b/.test(n) ? n : rest;
+}
+
+/** "En çok satan", "hangisi": yalnız şubeler dönemiyle sıralanır; yoksa ürün, gün ya da kişi soruluyor olabilir. */
+const RANKED = /\b(?:en|satan\w*|satilan\w*|hangisi)\b/;
+
+/** Metin yalnız bir dönemin (ve şubenin) cirosunu soruyorsa aracı; başka bir şey de soruyorsa `null`. */
+function revenueKey(normalized: string): string | null {
+  const { all, not } = BY_KEY.get(REVENUE)!;
+  const n = revenueText(normalized);
+  if (!all[0].test(n) || not!.test(normalized) || EXCLUDING.test(n)) return null;
+  const spec = reportPeriodOf(REVENUE, normalized);
+  if (!spec) return null;
+  if (RANKED.test(n) && !(new RegExp(`(?<!; )\\b${UNIT}`).test(n) && parsePeriod(n)?.spec)) return null;
+  const unknown = unknownWords(REVENUE, normalized);
+  return !unknown.length || namesUnit(n, unknown) ? (REVENUE_OF[spec.kind] ?? REVENUE) : null;
+}
+/** Konusu ciro olmayan metin (eski istemcinin başlığı gibi) ciro aracının dönemini değiştirmez. */
+export const asksRevenue = (normalized: string) => BY_KEY.get(REVENUE)!.all[0].test(normalized);
 
 /** Aracın kabul ettiği dönem; metinde yoksa varsayılanı. Uymuyorsa `null`. */
 export function reportPeriodOf(key: string, normalized: string): PeriodSpec | null {
@@ -148,8 +206,8 @@ export function reportPeriodOf(key: string, normalized: string): PeriodSpec | nu
   if (!p || (p.compare && !rule.compares)) return null;
   const spec = p.spec ?? rule.period;
   if (spec.kind === 'months' && !rule.months) return null;
-  // Bitmemiş gün, bitmiş günle karşılaştırılmaz.
-  if (spec.kind === 'today' && rule.compares) return null;
+  // Bitmemiş gün, bitmiş günle karşılaştırılmaz. Ciro yanıtı bugünü yalnız geçen haftanın aynı saatiyle karşılaştırır.
+  if (spec.kind === 'today' && rule.compares && (key !== REVENUE || p.compare)) return null;
   if (spec.kind === 'named' && key.startsWith('staff_') && MONTH_AS_NAME.test(normalized)) return null;
   return spec;
 }
@@ -250,9 +308,14 @@ export interface ReportMatch {
 /** Rapor sorusu eşleşmesi. `names`: soranın bildiği şube ve işletme adları (`unitName` biçiminde). */
 export function matchReport(normalized: string, names: string[] = []): ReportMatch {
   const n = takeNames(normalized, names).rest;
-  if (OTHER_QUESTION.test(n) || /\bgetir (?:de|den|in|yemek\w*)\b/.test(n) || (/\bortalama/.test(n) && !/\bmola/.test(n))) return {};
+  const elsewhere = (text: string) => OTHER_QUESTION.test(text) || /\bgetir (?:de|den|in|yemek\w*)\b/.test(text) || (/\bortalama/.test(text) && !/\bmola/.test(text));
+  const revenue = (): ReportMatch => {
+    const key = revenueKey(n);
+    return key ? { key } : {};
+  };
+  if (elsewhere(n)) return elsewhere(n.replace(COMMENT, ' ')) ? {} : revenue();
   const p = parsePeriod(n);
-  const hits = REPORT_RULES.filter((r) => r.all.every((re) => re.test(n)) && !r.not?.test(n) && (r.key !== 'branch_change' || (p ? p.compare : COMPARING.test(n)) || asksChange(n)))
+  const hits = REPORT_RULES.filter((r) => r.key !== REVENUE && r.all.every((re) => re.test(n)) && !r.not?.test(n) && (r.key !== 'branch_change' || (p ? p.compare : COMPARING.test(n)) || asksChange(n)))
     // "Molada ne kadar kaldı", "molaya çıkan var mı" geçmiş bir dönem için sorulmadıysa şu anı sorar.
     .filter((r) => r.key !== 'staff_breaks' || !/\bmolada\b|(?<!\bcok )\bmolaya cik/.test(n) || (!!p?.spec && p.spec.kind !== 'today'));
   if (hits.length > 1) return { key: null };
@@ -275,7 +338,7 @@ export function matchReport(normalized: string, names: string[] = []): ReportMat
     // Fiş ya da belge numarası dönem sayılmaz: tek kayıt aracı arar.
     if (!p && /\d/.test(n) && /\b(?:fis|adisyon|fatura|belge)/.test(n)) return {};
     // "Bugün şubelerde ciro düştü mü": günlük şube cirosu aynı saatle karşılaştırır.
-    return key === 'branch_change' && p?.spec?.kind === 'today' && !p.compare ? {} : { key: null };
+    return key === 'branch_change' && p?.spec?.kind === 'today' && !p.compare ? revenue() : { key: null };
   }
   // "Bu ay ne kadar harcadık": gider özetinin konusu; "elektriğe ne kadar harcadık" değildir.
   if (!otherExpense && p && /\bharcad/.test(n) && !/\bkisi basi\b/.test(n)) return { key: unknownWords('income_expense', n).length ? null : 'expenses_month' };
@@ -284,7 +347,31 @@ export function matchReport(normalized: string, names: string[] = []): ReportMat
     const unknown = unknownWords('income_expense', n);
     return { key: !unknown.length || namesUnit(n, unknown) ? 'income_expense' : null };
   }
-  // "Geçen dönem şube ciroları": hangi dönem olduğu belli değil, bugünün cirosu yanıt değildir.
-  if (!p && SOLD.test(n) && /\b(?:gecen|onceki|son) donem/.test(n)) return { key: null };
-  return {};
+  return revenue();
 }
+
+// ---- Sabit sorular ----
+
+/** Nasıl yapılır sorusu ve kayıt isteği: "gider nasıl eklerim", "fatura kesmek istiyorum". Hazır rakam yanıt değildir. */
+const TO_DO = '(?:ekle|gir|yap|kes|sil|duzelt|degistir|duzenle|olustur|ac|kapat|iptal|al|gonder|cikar|bul|tanimla|yazdir|ayarla|kaydet|isle|hesapla|gor|indir|artir|azalt|ode|onayla|ver|iste|kullan|planla|ata)';
+export const HOW_TO = new RegExp(
+  `\\bnasil (?:\\w+ ){0,2}${TO_DO}\\w*(?:r(?:[iu]m|[iu]z|sin\\w*)?|[iu]yor\\w*|m[ae]l[iy]\\w*|[ae]ca[gk]\\w*|[ae]ce[gk]\\w*)\\b` +
+    `|\\bner(?:e|e?den|ede|eye) (?:\\w+ )?${TO_DO}\\w*` +
+    '|\\b(?:ekle|gir|kes|sil|olustur|duzenle|kaydet)(?:y?in|(?:[iae]?r|y?[ae]bilir) mi\\w*|m[ae]k (?:isti|icin)\\w*)?$',
+);
+
+/** Geciken ya da gelmeyen şey kişi değil: görev, sipariş, ödeme. */
+export const NOT_LATE_STAFF =
+  /\b(?:gorev|siparis|teslim|sevkiyat|kargo|kurye|paket|urun|odeme|tahsilat|fatura|borc|alacak|maas|taksit|senet|vergi|tedarikci|musteri|belge|rezervasyon|randevu)\w*|\b(?:is(?:ler\w*|im|i)?|mal(?:lar\w*|im\w*|i)?|cek(?:ler\w*)?|kira\w*)\b|\bgeciken (?!(?:var|olan|kim|kac|personel|calisan|garson|kasiyer|eleman|kisi|ekip|vardiya|sube|bugun|mi)\w*)\w/;
+
+const DEBT_WORDS = only('(?:fatura|vade|borc|alaca[kg]|tedarikci|cari|musteri|gecik|odeme|odenme|odene|tahsil|firma|belge|hesap|yaklas|bekleyen)\\w*|acik|kalan|gecmis|gelen|kim(?:e|den|in|ler\\w*)?|satis|alis');
+/** Vadesi geçen borç ve alacak özeti yalnız şimdiki toplamı gösterir: geçmiş dönem, tek kalem ve tek kişi onun konusu değildir. */
+export function asksOpenDebt(normalized: string): boolean {
+  const p = readPeriod(normalized.replace(/\bvadesi (?:gec(?:en|mis)|dolan|gel(?:en|mis)|yaklasan)(?:ler\w*)?\b/g, 'vade'));
+  if (!p || (p.period.spec && !['today', 'week', 'month'].includes(p.period.spec.kind))) return false;
+  return (p.rest.match(/[a-z0-9]+/g) ?? []).every((w) => PLAIN.test(w) || DEBT_WORDS.test(w));
+}
+
+const TOMORROW_WORDS = only('yarin\\w*|kim(?:ler\\w*|in|e)?|calis\\w*|vardiya\\w*|ekip\\w*|kisi\\w*|is(?:te|e|i)|gelecek|gelen|plan\\w*|program\\w*|mesai\\w*|saat\\w*|sabah\\w*|aksam\\w*|gun\\w*', STAFF);
+/** "Yarın hava nasıl", "yarınki ciro" vardiya sorusu değildir. */
+export const asksTomorrow = (normalized: string) => normalized.split(' ').every((w) => PLAIN.test(w) || TOMORROW_WORDS.test(w));

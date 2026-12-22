@@ -15,13 +15,11 @@ import { addDays, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { ExpensesService } from '../finance/expenses.service';
 import { tl } from '../finance/finance';
-import { dbDate } from '../finance/finance-common';
 import { InvoicesService } from '../finance/invoices.service';
 import { LEDGER_READERS } from '../finance/ledger-common';
 import { PartiesService } from '../finance/parties.service';
 import { getModule, moduleOfPermission } from '../modules/modules';
 import { formatShiftRange, LEAVE_TYPE_LABEL } from '../notifications/format';
-import { OverviewService } from '../overview/overview.service';
 import { TeamService } from '../overview/team.service';
 import { StockLevelsService } from '../stock/stock-levels.service';
 import { ApprovalsService } from '../workforce/approvals.service';
@@ -31,11 +29,12 @@ import { businessLimitsOf, loadEffectiveLimits } from '../workforce/planning-lim
 import { PlanningService } from '../workforce/planning.service';
 import { hoursText } from '../workforce/shift-issues';
 import { dailyPriorities, PRIORITY_KEYS, setupStatus } from './business-brief';
-import { reportToday } from './business-day';
+import { money, reportToday } from './business-day';
 import { matchTool, TOOL_CATALOG, ToolMeta } from './catalog';
 import { recordSources, ToolRecord } from './record-links';
 import type { Period } from './period';
 import { AiReportAnswers, REPORT_PERMISSION } from './report-answers';
+import { FIXED_REVENUE } from './report-questions';
 
 export interface ToolSource {
   label: string;
@@ -94,6 +93,8 @@ export interface ToolInput {
   period?: string;
   /** Takip sorusu: önceki yanıtın kapsamı. Verilince metin okunmaz; şubeler yine izinle denetlenir. */
   answered?: AnsweredScope;
+  /** Takip sorusu, kapsamı saklanmamış eski yanıt için: araç yanıtın verildiği anla çalışır. */
+  replay?: boolean;
   /** Dış bağlantının izinli grupları; boşsa hepsi. Rapor, izinsiz grubun verisini yanıta katmaz. */
   categories?: string[];
 }
@@ -111,8 +112,6 @@ const managerScope = (access: Access, perm: string) => {
   return !!s && s !== 'OWN';
 };
 
-const pct = (a: number, b: number) => (b ? Math.round(((a - b) / b) * 1000) / 10 : null);
-const pctText = (v: number | null) => (v === null ? 'karşılaştırılamaz' : `${v > 0 ? '+' : ''}${v.toLocaleString('tr-TR')}%`);
 const clock = (d: Date | string, tz: string) => {
   const m = localParts(new Date(d), tz).minute;
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -127,7 +126,6 @@ export class AiToolsService {
   constructor(
     private readonly db: PrismaService,
     private readonly team: TeamService,
-    private readonly overview: OverviewService,
     private readonly approvals: ApprovalsService,
     private readonly stock: StockLevelsService,
     private readonly planning: PlanningService,
@@ -276,7 +274,8 @@ export class AiToolsService {
     daily_priorities: (access, now) => dailyPriorities(key => this.run(key, access, now)),
     setup_status: (access, now) => this.db.run(access, async tx =>
       setupStatus(tx, access, now, await this.assistantBranches(tx, access, 'POS_MANAGE'))),
-    revenue_today: this.salesToday('revenue_today'),
+    // Ciro soruları tek hesaptan geçer; araçlar yalnız dönem yazılmadığında gösterdikleri dönemle ayrılır.
+    ...Object.fromEntries(Object.keys(FIXED_REVENUE).map((key): [string, Runner] => [key, (access, now, input) => this.reports.answer(key, access, now, input)])),
     top_products_today: this.salesToday('top_products_today'),
     payments_today: this.salesToday('payments_today'),
     covers_today: this.salesToday('covers_today'),
@@ -336,62 +335,6 @@ export class AiToolsService {
         records: personRecords(people),
       };
     },
-
-    revenue_yesterday: async (access, now) => {
-      const tz = DEFAULT_TZ;
-      const yesterday = addDays(dayIn(now, tz), -1);
-      const d = await this.overview.daily(access, { day: yesterday }, now);
-      const sources = [{ label: 'Satış raporları', path: '/panel/satis-raporlari' }, { label: 'Genel bakış', path: '/panel' }];
-      if (!d.sales) return { text: 'Satışları görme yetkiniz yok.', sources: [], denied: true };
-      const s = d.sales.total;
-      const change = pct(s.day.net, s.lastWeek.net);
-      const text = s.day.receipts
-        ? `Dün (${dmy(yesterday)}) net ciro ${tl(s.day.net)}, ${s.day.receipts} fiş, ortalama sepet ${tl(s.day.avgBasket)}. Geçen haftanın aynı gününe göre ${pctText(change)}; önceki gün ${tl(s.previousDay.net)}.`
-        : `Dün (${dmy(yesterday)}) kayıtlı satış yok.`;
-      return {
-        text,
-        table:
-          d.sales.branches.length > 1
-            ? { columns: ['Şube', 'Net ciro', 'Fiş', 'Geçen hafta aynı gün'], rows: d.sales.branches.map((b) => [b.name, tl(b.day.net), b.day.receipts, tl(b.lastWeek.net)]) }
-            : undefined,
-        sources,
-        data: { day: yesterday, net: s.day.net, receipts: s.day.receipts, avgBasket: s.day.avgBasket, previousDayNet: s.previousDay.net, lastWeekNet: s.lastWeek.net, currency: 'TRY', unit: 'kuruş' },
-      };
-    },
-
-    revenue_week: async (access, now) =>
-      this.db.run(access, async (tx) => {
-        const branches = await this.branchesFor(tx, access, ['SALES_VIEW']);
-        const sources = [{ label: 'Satış raporları', path: '/panel/satis-raporlari' }];
-        if (!branches.length) return { text: 'Satışını görebildiğiniz şube yok.', sources };
-        const tz = branches[0].timezone;
-        const today = dayIn(now, tz);
-        const monday = addDays(today, 1 - isoWeekday(today));
-        const thisFrom = zoned(monday, tz);
-        const lastFrom = zoned(addDays(monday, -7), tz);
-        const lastTo = new Date(lastFrom.getTime() + Math.max(0, now.getTime() - thisFrom.getTime()));
-        // Satış raporu gibi: gün kayıtlı iş günüdür, ciro dışı tutar sayılmaz; saat yalnız sonu keser.
-        const sum = async (from: string, until: Date) => {
-          const rows = await tx.sale.groupBy({
-            by: ['branchId', 'type'],
-            where: { branchId: { in: branches.map((b) => b.id) }, status: 'COMPLETED', businessDate: { gte: dbDate(from), lte: dbDate(addDays(from, 6)) }, soldAt: { lt: until } },
-            _sum: { total: true, nonRevenueTotal: true },
-          });
-          const out = new Map<string, number>();
-          for (const r of rows) out.set(r.branchId, (out.get(r.branchId) ?? 0) + (r.type === 'RETURN' ? -1 : 1) * ((r._sum.total ?? 0) - (r._sum.nonRevenueTotal ?? 0)));
-          return out;
-        };
-        const [cur, prev] = [await sum(monday, now), await sum(addDays(monday, -7), lastTo)];
-        const total = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
-        const c = total(cur);
-        const p = total(prev);
-        return {
-          text: `Bu hafta (${dmy(monday)}'den bugüne) net ciro ${tl(c)}; geçen haftanın aynı döneminde ${tl(p)} (${pctText(pct(c, p))}).`,
-          table: branches.length > 1 ? { columns: ['Şube', 'Bu hafta', 'Geçen hafta aynı dönem', 'Değişim'], rows: branches.map((b) => [b.name, tl(cur.get(b.id) ?? 0), tl(prev.get(b.id) ?? 0), pctText(pct(cur.get(b.id) ?? 0, prev.get(b.id) ?? 0))]) } : undefined,
-          sources,
-          data: { weekStart: monday, net: c, previousNet: p, currency: 'TRY', unit: 'kuruş' },
-        };
-      }),
 
     pending_approvals: async (access) => {
       const s = await this.approvals.summary(access);
@@ -660,7 +603,7 @@ export class AiToolsService {
         if (!q) return { text: 'Hangi fişi arıyorsunuz? Fiş ya da adisyon numarasını yazın (ör. "1234 numaralı fiş").', sources, data: { query: '', sales: [] } };
         const branches = await this.branchesFor(tx, access, ['SALES_VIEW']);
         if (!branches.length) return { text: 'Satışını görebildiğiniz şube yok.', sources, data: { query: q, sales: [] } };
-        const select = { id: true, receiptNo: true, soldAt: true, total: true, type: true, status: true, branchId: true, tableName: true } as const;
+        const select = { id: true, receiptNo: true, soldAt: true, total: true, currency: true, type: true, status: true, branchId: true, tableName: true } as const;
         const inBranches = { branchId: { in: branches.map((b) => b.id) } };
         // Önce birebir numara; yoksa numarayı içeren fişler.
         let rows = await tx.sale.findMany({ where: { ...inBranches, receiptNo: { equals: q, mode: 'insensitive' } }, select, orderBy: { soldAt: 'desc' }, take: FIND_LIMIT });
@@ -676,11 +619,11 @@ export class AiToolsService {
         return {
           text:
             rows.length === 1
-              ? `${one.receiptNo} numaralı fiş: ${branch.get(one.branchId)?.name ?? ''}, ${when(one)}${one.tableName ? `, masa ${one.tableName}` : ''}, ${tl(one.total)}, ${status(one).toLocaleLowerCase('tr-TR')}.`
+              ? `${one.receiptNo} numaralı fiş: ${branch.get(one.branchId)?.name ?? ''}, ${when(one)}${one.tableName ? `, masa ${one.tableName}` : ''}, ${money(one.total, one.currency)}, ${status(one).toLocaleLowerCase('tr-TR')}.`
               : `"${q}" ile eşleşen ${rows.length} fiş bulundu.`,
-          table: rows.length > 1 ? { columns: ['Fiş', 'Şube', 'Tarih', 'Tutar', 'Durum'], rows: rows.map((r) => [r.receiptNo ?? '-', branch.get(r.branchId)?.name ?? '', when(r), tl(r.total), status(r)]) } : undefined,
+          table: rows.length > 1 ? { columns: ['Fiş', 'Şube', 'Tarih', 'Tutar', 'Durum'], rows: rows.map((r) => [r.receiptNo ?? '-', branch.get(r.branchId)?.name ?? '', when(r), money(r.total, r.currency), status(r)]) } : undefined,
           sources,
-          data: { query: q, sales: rows.map((r) => ({ saleId: r.id, receiptNo: r.receiptNo, branch: branch.get(r.branchId)?.name ?? null, soldAt: r.soldAt, total: r.total, status: r.status, type: r.type, unit: 'kuruş' })) },
+          data: { query: q, sales: rows.map((r) => ({ saleId: r.id, receiptNo: r.receiptNo, branch: branch.get(r.branchId)?.name ?? null, soldAt: r.soldAt, total: r.total, currency: r.currency, status: r.status, type: r.type, unit: 'kuruş' })) },
           records: rows.map((r) => ({ kind: 'sale' as const, id: r.id, label: r.receiptNo ?? 'Fiş', branchId: r.branchId })),
         };
       }),
