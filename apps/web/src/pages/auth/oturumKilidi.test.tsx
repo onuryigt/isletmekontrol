@@ -3,11 +3,13 @@
  * kalır; başka kişi açık sayfayı görmez. Kapatılan oturum her sekmeyi temizler.
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { BrowserRouter } from 'react-router-dom';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { App, makeQueryClient } from '../../App';
 import { LANGUAGE_NAMES, PANEL_LANGUAGES, setLanguage, t } from '../../i18n';
 import type { Ticket } from '../../lib/pos';
-import { ACCOUNT_ID, accountSummary, type FakeRequest, ownerAccess, reply, type Route, user } from '../../test/fakeApi';
+import { ACCOUNT_ID, accountSummary, fakeApi, type FakeRequest, ownerAccess, reply, type Route, user } from '../../test/fakeApi';
 import { agDondu, baskaSekmeYazar, baskiyiUygula, DK, dokun, ilerlet, jetonIcerigi, oturumSunucusu, SAAT, saatiKur, sekmeleriBagla, SN, SURESI_DOLDU } from '../../test/oturumSunucusu';
 import { renderApp } from '../../test/render';
 import { PLATFORM_SESSION_KEY } from '../platform/platformApi';
@@ -284,6 +286,54 @@ describe('kilit dururken', () => {
     await kilitsiz();
     expect(await screen.findByRole('tab', { name: 'Ekip (1)' })).toBeInTheDocument();
     expect(screen.getByText('Zeynep Ak')).toBeInTheDocument();
+  });
+
+  it('geri tuşu arkadaki sayfayı değiştirmez; girişten sonra yine çalışır', async () => {
+    const sunucu = oturumSunucusu();
+    localStorage.setItem('ik.token', sunucu.ac());
+    localStorage.setItem('ik.account', ACCOUNT_ID);
+    window.history.replaceState(null, '', '/panel/kisiler');
+    const { unmount } = render(<BrowserRouter><App fetchImpl={fakeApi(sunucu.yollar()).fetchImpl} queryClient={makeQueryClient()} /></BrowserRouter>);
+    const git = async (yol: string) => {
+      act(() => { window.history.pushState({ idx: window.history.state.idx + 1, key: yol, usr: null }, '', yol); window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state })); });
+      await ilerlet(SN);
+    };
+    const geri = async (adim = 1) => { act(() => { for (let i = 0; i < adim; i++) window.history.back(); }); await ilerlet(SN); };
+    await screen.findByRole('heading', { name: 'Kişiler' });
+    await git('/panel/roller');
+    await git('/panel/isletmeler');
+    await taslakYaz();
+    await ilerlet(SAAT);
+    expect(kilit()).toBeInTheDocument();
+    for (const adim of [1, 2]) {
+      await geri(adim);
+      expect(window.location.pathname).toBe('/panel/isletmeler');
+      expect(screen.getByDisplayValue(TASLAK)).toBeInTheDocument();
+    }
+    await parola();
+    await kilitsiz();
+    expect(screen.getByRole('textbox', { name: 'İşletme adı' })).toHaveValue(TASLAK);
+    await geri();
+    expect(window.location.pathname).toBe('/panel/roller');
+    expect(screen.queryByDisplayValue(TASLAK)).toBeNull();
+    unmount();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('kilitten sonra açılan pencere parola alanını ekran okuyucudan gizlemez', async () => {
+    const sunucu = oturumSunucusu();
+    await kilitle(sunucu);
+    act(() => { window.dispatchEvent(new Event('ik:palette')); });
+    await ilerlet(SN);
+    const pencereler = Array.from(document.querySelectorAll('.MuiDialog-root'));
+    expect(pencereler.length).toBeGreaterThan(1);
+    expect(pencereler.filter((p) => !p.hasAttribute('data-session-lock')).every((p) => p.hasAttribute('inert'))).toBe(true);
+    // `getByRole` ekran okuyucudan gizlenen öğeyi bulmaz.
+    expect(within(screen.getByRole('dialog', { name: KILIT })).getByLabelText(/Parola/)).toBeInTheDocument();
+    await parola();
+    await kilitsiz();
+    expect(document.querySelectorAll('[inert]')).toHaveLength(0);
+    expect(screen.getByDisplayValue(TASLAK)).toBeInTheDocument();
   });
 
   it('kimin oturumu olduğu yazar; yanlış paroladan sonra imleç alana döner', async () => {

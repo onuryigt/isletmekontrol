@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   defaultReceiptLines,
@@ -15,7 +15,8 @@ import {
   scheduleText,
   type SuggestionList,
 } from '../../../lib/purchasing';
-import { BRANCH_ID, BUSINESS_ID, reply } from '../../../test/fakeApi';
+import { BRANCH_ID, BUSINESS_ID, reply, type Route } from '../../../test/fakeApi';
+import { DK, ilerlet, oturumSunucusu, SAAT, saatiKur, SN } from '../../../test/oturumSunucusu';
 import { renderApp } from '../../../test/render';
 import { baseRoutes, signedIn, stockAccess, WH_MAIN } from '../stock/fixtures';
 
@@ -215,6 +216,41 @@ describe('sipariş önerisi', () => {
     await waitFor(() => expect(api.find('POST', '/purchasing/suggestions/order')).toHaveLength(1));
     expect(api.find('POST', '/purchasing/suggestions/order')[0].body).toEqual({ warehouseId: WH_MAIN, lines: [{ productId: 'p-sut', supplierId: SUP_A, quantity: 30 }] });
     expect(await screen.findByText(/1 taslak sipariş oluşturuldu/)).toBeInTheDocument();
+  });
+
+  it('kilit açılınca elle yazılan miktar ve işareti kalır, dokunulmayan satır güncellenir', async () => {
+    saatiKur();
+    try {
+      const sunucu = oturumSunucusu({ erisim: stockAccess() });
+      const ilk = list().items[0];
+      let [sut, un] = [25, 40];
+      const yollar: Record<string, Route> = routes({
+        'GET /purchasing/suggestions': () => ({ ...list(), items: [{ ...ilk, quantity: sut }, { ...ilk, product: { id: 'p-un', name: 'Un', code: 'STK-0003' }, quantity: un }] }),
+      });
+      // Kişinin kimliği ve yetkisi oturum sunucusundan gelir.
+      delete yollar['GET /me'];
+      delete yollar['GET /me/access'];
+      const { api } = renderApp(`${PATH}?sekme=oneri&depo=${WH_MAIN}`, { token: sunucu.ac(), accountId: signedIn.accountId, routes: sunucu.yollar(yollar) });
+      fireEvent.change(await screen.findByLabelText('Süt önerilen miktar'), { target: { value: '30' } });
+      const isaretli = () => screen.getAllByRole('checkbox').map((k) => (k as HTMLInputElement).checked);
+      fireEvent.click(screen.getAllByRole('checkbox')[0]);
+      const once = isaretli();
+      expect(once.filter(Boolean)).toHaveLength(1);
+      // İşaretlemek de kullanımdır: beşinci dakikada bir kez yenilenir, sonra süre dolar.
+      await ilerlet(6 * DK);
+      await ilerlet(SAAT);
+      [sut, un] = [26, 44];
+      const sorgu = api.find('GET', '/purchasing/suggestions').length;
+      fireEvent.change(screen.getByLabelText(/Parola/), { target: { value: 'dogru-parola' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Giriş yap' }));
+      await ilerlet(2 * SN);
+      expect(api.find('GET', '/purchasing/suggestions').length).toBeGreaterThan(sorgu);
+      expect(screen.getByLabelText('Un önerilen miktar')).toHaveValue('44');
+      expect(screen.getByLabelText('Süt önerilen miktar')).toHaveValue('30');
+      expect(isaretli()).toEqual(once);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
