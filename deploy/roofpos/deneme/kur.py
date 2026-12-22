@@ -50,7 +50,7 @@ ORNEK_MB = 1024
 EN_AZ_BOS_MB = 1300
 EN_AZ_DISK_MB = 3000
 KAPI = 8120  # nginx_kur.py bütün roofpos.com adreslerini buraya verir.
-# Derleme. Ölçülen en yüksek kullanım: web 1,9 GB, API 1,3 GB. Sınır derleme kapsayıcısına konur.
+# Derleme. Ölçülen en yüksek kullanım: web 1,9 GB, API 1,5 GB. Sınır derleme kapsayıcısına konur.
 YAPI_MB = 2304
 YAPI_PAY_MB = 900       # derleme sınırına ulaşsa bile öteki sitelere kalması gereken boş bellek
 YAPI_DUR_MB = 600       # boş bellek buraya inerse derleme bırakılır
