@@ -15,6 +15,7 @@ import { StockLedger } from './stock-ledger';
 import { lockRows } from './stock-locks';
 import { StockPhotoStorage } from './stock-photo-storage';
 import { ExportFile, exportFile } from './stock-products.service';
+import { findRepeat, refuseReused, rememberRequest, wasteKey } from './stock-repeat';
 import { CancelDto, CreateWastesDto, WasteQueryDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
@@ -52,7 +53,19 @@ export class StockWastesService {
    * (bakiye eksiye düşer ve eksik girişi gösterir).
    */
   create(access: Access, dto: CreateWastesDto) {
-    return this.db.run(access, async (tx) => {
+    const key = wasteKey(dto);
+    const answer = async (tx: Tx, branch: StockBranch, ids: string[]) => {
+      const rows = await tx.stockWaste.findMany({ where: { id: { in: ids } }, include: WASTE_INCLUDE });
+      const show = seesCost(access, [branch]);
+      return { items: rows.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)).map((w) => this.view(w, new Map([[branch.id, branch]]), () => show, access)) };
+    };
+    return refuseReused(this.db.run(access, async (tx) => {
+      if (key) {
+        // Kimlik, yetki denetiminden sonra aranır: yetkisi olmayan kullanıldığını öğrenmez.
+        const { branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_WASTE']);
+        const saved = await findRepeat(tx, branch.id, key);
+        if (saved) return { ...(await answer(tx, branch, saved)), duplicate: true };
+      }
       const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_WASTE'], { active: true });
       const wasteDate = documentDay(dto.wasteDate, branch.tz);
       await ensureWasteReasons(tx, access.accountId, warehouse.businessId);
@@ -126,10 +139,10 @@ export class StockWastesService {
           meta: { branchId: branch.id, warehouse: warehouse.name, product: p.product.name, quantity: p.line.quantity, unit: units.get(p.line.unitId)!.abbreviation, reason: p.reason.name, wasteDate: iso(wasteDate), forced: !!dto.force },
         });
       }
-      const rows = await tx.stockWaste.findMany({ where: { id: { in: prepared.map((p) => p.id) } }, include: WASTE_INCLUDE, orderBy: { createdAt: 'asc' } });
-      const show = seesCost(access, [branch]);
-      return { items: rows.map((w) => this.view(w, new Map([[branch.id, branch]]), () => show, access)) };
-    });
+      const ids = prepared.map((p) => p.id);
+      if (key) await rememberRequest(tx, access.accountId, branch.id, key, ids);
+      return answer(tx, branch, ids);
+    }));
   }
 
   private async where(tx: Tx, access: Access, q: WasteQueryDto) {

@@ -7,7 +7,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
 import { PosEventsService } from '../pos/events.service';
 import { CsvColumn } from '../reports/csv';
-import { convertQuantity, convertUnitPrice, Dec, dec, num, UnitMismatchError } from './stock';
+import { baseCostOf, convertQuantity, convertUnitPrice, Dec, dec, num, splitPrice, UnitMismatchError } from './stock';
 import { seesCost, seesRecipeCost } from './cost-access';
 import { actorName, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, UnitRow, unitsFor, visibleBranches, WarehouseRow } from './stock-common';
 import { CostChange, StockCostsService } from './stock-costs.service';
@@ -15,6 +15,7 @@ import { LedgerActor, StockLedger } from './stock-ledger';
 import { lockRows } from './stock-locks';
 import { syncLotBlocks } from './stock-lot-blocks';
 import { autoLotNo } from './stock-lots';
+import { entryKey, findRepeat, refuseReused, rememberRequest } from './stock-repeat';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CancelDto, CreateEntryDto, EntryLineDto, EntryQueryDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
@@ -29,7 +30,8 @@ export interface EntryInput {
   invoiceId?: string | null;
   invoiceNo?: string | null;
   note?: string | null;
-  lines: Pick<EntryLineDto, 'productId' | 'quantity' | 'unitId' | 'unitPrice' | 'brand' | 'lotNo' | 'expiryDate'>[];
+  /** `Dec` fiyat: birim çevrimiyle hesaplanmış, kuruşun altını taşıyan fiyat (sipariş teslimi). */
+  lines: (Pick<EntryLineDto, 'productId' | 'quantity' | 'unitId' | 'brand' | 'lotNo' | 'expiryDate'> & { unitPrice?: number | Dec | null })[];
 }
 
 /** Girişte son alış fiyatından sapma: eşiği (yüzde) aşan satırlar. Fiyatı ya da önceki maliyeti olmayan satır sayılmaz. */
@@ -45,6 +47,25 @@ export function priceDeviations(
     if (Math.abs(pct) >= thresholdPct) out.push({ line: l.index + 1, productId: l.productId, name: l.name, unit: l.unit, lastCost: Number(l.lastCost.toDecimalPlaces(2)), newCost: Number(l.baseCost.toDecimalPlaces(2)), pct });
   }
   return out;
+}
+
+/**
+ * Maliyeti görmeyene dönen uyarı. Hangi satırların sapan sayıldığı, kaç satır
+ * olduğu ve eşik, son alış fiyatını hesaplatırdı; yalnız bakılacak ürün söylenir.
+ * Yazılan fiyat ancak ürün istekte tek satırsa ve fiyatı kişi yazdıysa
+ * (`storedPrice` değilse: siparişten geldi) geri döner.
+ */
+function hiddenDeviation(deviations: ReturnType<typeof priceDeviations>, lines: { productId: string; storedPrice?: boolean }[]) {
+  const products = [...new Map(deviations.map((d) => [d.productId, d])).values()];
+  return {
+    statusCode: 409,
+    code: 'PRICE_DEVIATION',
+    message: tmsg('Bazı fiyatlar son alış fiyatından belirgin biçimde farklı; kontrol edip onaylayın.'),
+    deviations: products.map(({ productId, name, unit, newCost }) => {
+      const mine = lines.filter((l) => l.productId === productId);
+      return { productId, name, unit, lastCost: null, newCost: mine.length === 1 && !mine[0].storedPrice ? newCost : null, pct: null };
+    }),
+  };
 }
 
 const PAGE_SIZE = 100;
@@ -84,7 +105,14 @@ export class StockEntriesService {
   }
 
   create(access: Access, dto: CreateEntryDto) {
-    return this.db.run(access, async (tx) => {
+    const key = entryKey(dto);
+    return refuseReused(this.db.run(access, async (tx) => {
+      if (key) {
+        // Kimlik, yetki denetiminden sonra aranır: yetkisi olmayan kullanıldığını öğrenmez.
+        const { branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ENTRY']);
+        const [saved] = (await findRepeat(tx, branch.id, key)) ?? [];
+        if (saved) return { ...(await this.detailIn(tx, access, saved)), duplicate: true };
+      }
       const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ENTRY'], { active: true });
       const entryDate = documentDay(dto.entryDate, branch.tz);
       const deviations = await this.checkPrices(tx, warehouse.businessId, dto, seesCost(access, [branch]));
@@ -96,8 +124,9 @@ export class StockEntriesService {
         entityId: entry.id,
         meta: { branchId: branch.id, warehouse: warehouse.name, entryDate: iso(entryDate), lineCount: dto.lines.length, totalAmount: entry.totalAmount, supplierName: entry.supplierName, invoiceNo: entry.invoiceNo, ...(deviations.length ? { priceDeviations: deviations } : {}) },
       });
+      if (key) await rememberRequest(tx, access.accountId, branch.id, key, [entry.id]);
       return this.detailIn(tx, access, entry.id);
-    });
+    }));
   }
 
   /**
@@ -106,7 +135,7 @@ export class StockEntriesService {
    * satırlar döner; kullanıcı görüp `confirmPriceDeviation` ile yineler.
    * Satın alma siparişinin teslim alımı da aynı denetimi çağırır (k4-muhasebe C6).
    */
-  async checkPrices(tx: Tx, businessId: string, dto: { lines: { productId: string; unitId: string; unitPrice?: number | null; storedPrice?: boolean }[]; confirmPriceDeviation?: boolean }, showCost = true) {
+  async checkPrices(tx: Tx, businessId: string, dto: { lines: { productId: string; unitId: string; unitPrice?: number | Dec | null; storedPrice?: boolean }[]; confirmPriceDeviation?: boolean }, showCost = true) {
     const settings = await tx.purchaseSettings.findUnique({ where: { businessId }, select: { entryPriceAlert: true } });
     const threshold = settings ? settings.entryPriceAlert : 20;
     if (!threshold) return [];
@@ -122,14 +151,13 @@ export class StockEntriesService {
     });
     const deviations = priceDeviations(rows, threshold);
     if (deviations.length && !dto.confirmPriceDeviation) {
+      if (!showCost) throw new ConflictException(hiddenDeviation(deviations, dto.lines));
       throw new ConflictException({
         statusCode: 409,
         code: 'PRICE_DEVIATION',
         message: tmsg('{sayi} satırda fiyat son alış fiyatından %{threshold} ya da daha fazla sapıyor; kontrol edip onaylayın.', { sayi: deviations.length, threshold }),
         threshold,
-        // Son alış fiyatı ve onu ele veren yüzde, maliyeti görmeyene boş döner; uyarı ve satır kalır.
-        // Yeni fiyatı kendisi yazmadıysa (`storedPrice`: siparişten geldi) o da boştur.
-        deviations: showCost ? deviations : deviations.map((d) => ({ ...d, lastCost: null, newCost: dto.lines[d.line - 1].storedPrice ? null : d.newCost, pct: null })),
+        deviations,
       });
     }
     return deviations;
@@ -143,7 +171,7 @@ export class StockEntriesService {
     const { warehouse, entryDate } = input;
     const units = await unitMap(tx);
     const ids = [...new Set(input.lines.map((l) => l.productId))];
-    const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, unitId: true, brand: true, archivedAt: true, trackLots: true } });
+    const cards = await tx.stockProduct.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, businessId: true, unitId: true, brand: true, lastCost: true, archivedAt: true, trackLots: true } });
     const cardOf = new Map(cards.map((p) => [p.id, p]));
     const prepared = input.lines.map((l, i) => {
       const p = cardOf.get(l.productId);
@@ -158,14 +186,15 @@ export class StockEntriesService {
         throw e;
       }
       if (base.isZero()) throw new BadRequestException(tmsg('{ad}: miktar stok birimine çevrilince 0 kalıyor.', { ad: p.name }));
-      const priced = l.unitPrice !== null && l.unitPrice !== undefined;
+      const price = l.unitPrice === null || l.unitPrice === undefined ? null : dec(l.unitPrice);
       return {
         index: i,
         line: l,
         product: p,
         base,
-        baseCost: priced ? convertUnitPrice(l.unitPrice!, from, to) : null,
-        lineTotal: priced ? Number(dec(l.quantity).mul(l.unitPrice!).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)) : null,
+        price: price && splitPrice(price),
+        baseCost: price && baseCostOf(price, from, to, typeof l.unitPrice === 'number' ? null : p.lastCost),
+        lineTotal: price && Number(dec(l.quantity).mul(price).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)),
       };
     });
     const entry = await tx.stockEntry.create({
@@ -216,7 +245,8 @@ export class StockEntriesService {
         quantity: p.line.quantity,
         unitId: p.line.unitId,
         baseQuantity: p.base,
-        unitPrice: p.line.unitPrice ?? null,
+        unitPrice: p.price?.unitPrice ?? null,
+        exactUnitPrice: p.price?.exactUnitPrice ?? null,
         lineTotal: p.lineTotal,
         baseCost: p.baseCost,
         previousCost: costOf.get(p.product.id)?.lastCost ?? null,
@@ -292,6 +322,8 @@ export class StockEntriesService {
       baseQuantity: Number(l.baseQuantity),
       baseUnit: l.product.unit.abbreviation,
       unitPrice: show ? l.unitPrice : null,
+      /** Fiyat kuruşa tam oturmuyorsa asıl değeri. */
+      exactUnitPrice: show ? num(l.exactUnitPrice) : null,
       lineTotal: show ? l.lineTotal : null,
       baseCost: show ? num(l.baseCost) : null,
       previousCost: show ? num(l.previousCost) : null,
@@ -357,7 +389,7 @@ export class StockEntriesService {
       { header: t(lang, 'Birim'), value: (r) => r.unit },
       ...(priced
         ? [
-            { header: t(lang, 'Birim fiyat (TL)'), value: (r: Row) => tl(r.unitPrice) },
+            { header: t(lang, 'Birim fiyat (TL)'), value: (r: Row) => tl(r.exactUnitPrice ?? r.unitPrice) },
             { header: t(lang, 'Tutar (TL)'), value: (r: Row) => tl(r.lineTotal) },
           ]
         : []),
@@ -410,6 +442,7 @@ export class StockEntriesService {
         baseQuantity: Number(l.baseQuantity),
         baseUnit: l.product.unit.abbreviation,
         unitPrice: show ? l.unitPrice : null,
+        exactUnitPrice: show ? num(l.exactUnitPrice) : null,
         lineTotal: show ? l.lineTotal : null,
         // Maliyete etki: bu girişten önceki ve bu girişteki stok birimi fiyatı.
         baseCost: show ? num(l.baseCost) : null,
@@ -426,7 +459,7 @@ export class StockEntriesService {
   /**
    * Girişi iptal eder: satırlar ters hareketle stoktan düşülür. Mal o arada
    * kullanıldıysa bakiye eksiye düşebilir (iptal engellenmez, bakiye gerçeği
-   * gösterir). Son alış fiyatı kalan girişlere göre yeniden belirlenir.
+   * gösterir). Son alış fiyatı kalan maliyet kayıtlarına göre yeniden belirlenir.
    */
   cancel(access: Access, id: string, dto: CancelDto) {
     return this.db.run(access, async (tx) => {
@@ -443,7 +476,7 @@ export class StockEntriesService {
   /**
    * Girişi iptal eder: satırlar ters hareketle stoktan düşülür. Mal o arada
    * kullanıldıysa bakiye eksiye düşebilir (iptal engellenmez, bakiye gerçeği
-   * gösterir). Son alış fiyatı kalan girişlere göre yeniden belirlenir.
+   * gösterir). Son alış fiyatı kalan maliyet kayıtlarına göre yeniden belirlenir.
    */
   async cancelIn(tx: Tx, actor: LedgerActor, id: string, reason: string, access?: Access) {
     await lockRows(tx, 'stock_entries', [id]);
@@ -471,23 +504,7 @@ export class StockEntriesService {
     // Satış ekranı parti engeli: iptal kullanılabilir miktarı azaltmış olabilir.
     await this.syncBlocks(tx, actor.accountId, e.branchId);
     await tx.stockEntry.update({ where: { id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledById: actor.userId ?? null, cancelledByName: actor.name, cancelReason: reason.trim() } });
-    await this.costs.cancelRecords(tx, e.invoiceId ? 'INVOICE' : 'ENTRY', e.invoiceId ?? e.id);
-    // Son alış fiyatı: kalan en yeni fiyatlı giriş; yoksa bu girişten önceki fiyat.
-    const priced = e.lines.filter((l) => l.baseCost);
-    const before = await tx.stockProduct.findMany({ where: { id: { in: priced.map((l) => l.productId) } }, select: { id: true, lastCost: true } });
-    const changes: CostChange[] = [];
-    for (const productId of new Set(priced.map((l) => l.productId))) {
-      const latest = await tx.stockEntryLine.findFirst({
-        where: { productId, baseCost: { not: null }, entry: { status: 'ACTIVE' } },
-        orderBy: [{ entry: { entryDate: 'desc' } }, { createdAt: 'desc' }],
-        select: { baseCost: true, entry: { select: { entryDate: true } } },
-      });
-      const previous = priced.find((l) => l.productId === productId)!.previousCost;
-      const after = latest ? latest.baseCost : previous;
-      await tx.stockProduct.update({ where: { id: productId }, data: latest ? { lastCost: latest.baseCost, lastCostAt: latest.entry.entryDate } : { lastCost: previous, lastCostAt: null } });
-      changes.push({ productId, before: before.find((b) => b.id === productId)?.lastCost ?? null, after });
-    }
-    await this.costs.afterCostChange(tx, actor.accountId, e.businessId, changes);
+    await this.costs.revertSource(tx, actor.accountId, e.businessId, e.invoiceId ? 'INVOICE' : 'ENTRY', e.invoiceId ?? e.id);
     if (access) await audit(tx, access, { action: 'stock.entry_cancelled', entityType: 'STOCK_ENTRY', entityId: id, meta: { branchId: e.branchId, warehouse: e.warehouse.name, entryDate: iso(e.entryDate), lineCount: e.lines.length, totalAmount: e.totalAmount, reason: reason.trim(), invoiceId: e.invoiceId } });
   }
 }

@@ -24,7 +24,7 @@ import { priceDeviations } from '../finance/controls/controls.service';
 import { computeInvoice, LineInput } from '../finance/ledger';
 import { isModuleEnabled } from '../modules/module-state';
 import { CsvColumn } from '../reports/csv';
-import { convertQuantity, convertUnitPrice, Dec, dec, nameKey, num, roundCost, UnitMismatchError, ZERO } from './stock';
+import { baseCostOf, convertQuantity, convertUnitPrice, Dec, dec, nameKey, num, roundCost, splitPrice, UnitMismatchError, ZERO } from './stock';
 import { transferLineTotal, transferNo } from './stock-calc';
 import { seesTransferCost } from './cost-access';
 import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, unitsFor, visibleBranches } from './stock-common';
@@ -32,6 +32,7 @@ import { StockCostsService } from './stock-costs.service';
 import { lockDocumentNumbers, lockProducts, lockRows } from './stock-locks';
 import { keepStoredPrices, PricedTransferLine } from './stock-transfer-prices';
 import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
+import { findRepeat, refuseReused, rememberRequest, transferKey } from './stock-repeat';
 import { reopenRequestsForTransfer, requestsOfTransfer } from './stock-request-shipments';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CreateTransferDto, ReasonDto, TransferBodyDto, TransferQueryDto, TransferTargetsQueryDto } from './stock2.dto';
@@ -201,13 +202,14 @@ export class StockTransfersService {
         targetId = match.id;
         targetQty = convertQuantity(base, to, targetUnit);
       }
-      const whole = (d: Dec) => d.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
       // Satırın kayıtlı fiyatı, yoksa yazılan fiyat, yoksa kartın maliyeti; hiçbiri yoksa fiyat bilinmiyordur.
-      const price = l.stored !== undefined ? l.stored : l.unitPrice !== null && l.unitPrice !== undefined ? dec(l.unitPrice) : p.lastCost ? whole(convertUnitPrice(p.lastCost, to, from)) : null;
-      const unitPrice = price ? Number(whole(price)) : 0;
+      const typed = l.stored === undefined && l.unitPrice !== null && l.unitPrice !== undefined;
+      const price = l.stored !== undefined ? l.stored : typed ? dec(l.unitPrice!) : p.lastCost ? convertUnitPrice(p.lastCost, to, from) : null;
       const discountBp = l.discountBp ?? 0;
       const lineTotal = price ? transferLineTotal(l.quantity, price, discountBp) : 0;
-      const baseCost = lineTotal > 0 ? roundCost(dec(lineTotal).div(base)) : null;
+      // Maliyet yuvarlanmış tutardan değil fiyattan gelir: küçük miktarda da kartın maliyeti kaymaz.
+      const net = price ? roundCost(baseCostOf(price, from, to, typed ? null : p.lastCost).mul(10_000 - discountBp).div(10_000)) : ZERO;
+      const baseCost = net.gt(0) ? net : null;
       return {
         id: l.id,
         productId: p.id,
@@ -216,8 +218,7 @@ export class StockTransfersService {
         unitId: l.unitId,
         baseQuantity: base,
         targetQuantity: targetQty,
-        unitPrice,
-        exactUnitPrice: price && !price.isInteger() ? price : null,
+        ...splitPrice(price ?? ZERO),
         unpriced: price === null,
         discountBp,
         lineTotal,
@@ -271,7 +272,8 @@ export class StockTransfersService {
       })),
     );
     if (!cross) return;
-    const priced = lines.filter((l) => l.targetCost);
+    // Aynı ürün birkaç satırdaysa son satırın fiyatı geçerlidir; geçmişe de yalnız o yazılır.
+    const priced = [...new Map(lines.filter((l) => l.targetCost).map((l) => [l.targetProductId, l])).values()];
     if (!priced.length) return;
     const current = await tx.stockProduct.findMany({ where: { id: { in: priced.map((l) => l.targetProductId) } }, select: { id: true, lastCost: true, lastCostAt: true } });
     const curOf = new Map(current.map((c) => [c.id, c]));
@@ -315,7 +317,19 @@ export class StockTransfersService {
 
   create(access: Access, dto: CreateTransferDto) {
     requireAny(access, ['STOCK_TRANSFER']);
-    return this.db.run(access, async (tx) => this.viewIn(tx, access, (await this.createIn(tx, access, dto)).id));
+    const key = transferKey(dto);
+    return refuseReused(this.db.run(access, async (tx) => {
+      if (key) {
+        // Kimlik, yetki denetiminden sonra aranır: yetkisi olmayan kullanıldığını öğrenmez.
+        const { branch } = await coveredWarehouse(tx, access, dto.sourceWarehouseId, ['STOCK_TRANSFER']);
+        const [saved] = (await findRepeat(tx, branch.id, key)) ?? [];
+        if (saved) return { ...(await this.viewIn(tx, access, saved)), duplicate: true };
+      }
+      const { id } = await this.createIn(tx, access, dto);
+      const view = await this.viewIn(tx, access, id);
+      if (key) await rememberRequest(tx, access.accountId, view.sourceBranchId, key, [id]);
+      return view;
+    }));
   }
 
   /** İşlem içinde transfer gönderir (ürün talebinden sevk de bunu kullanır). */
@@ -536,7 +550,7 @@ export class StockTransfersService {
       await lockRows(tx, 'stock_product_requests', (await requestsOfTransfer(tx, id)).map((r) => r.id));
       const inputs = [...(await this.reversals(tx, t, 'source', reason)), ...(await this.reversals(tx, t, 'target', reason))];
       await this.ledger.post(tx, actor, inputs, { allowNegative: true });
-      if (t.status === 'RECEIVED' && t.targetBusinessId !== t.sourceBusinessId) await this.costs.cancelRecords(tx, 'TRANSFER', t.id);
+      if (t.status === 'RECEIVED' && t.targetBusinessId !== t.sourceBusinessId) await this.costs.revertSource(tx, access.accountId, t.targetBusinessId, 'TRANSFER', t.id);
       const invoices = await tx.ledgerInvoice.updateMany({
         where: { stockTransferId: id, status: { not: 'CANCELLED' } },
         data: { status: 'CANCELLED', decidedAt: new Date(), decidedById: access.membershipId, decidedByName: name, decisionReason: `Transfer iptal edildi: ${reason}`.slice(0, 300) },

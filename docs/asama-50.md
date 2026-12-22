@@ -161,11 +161,32 @@ kartı çıkar.
 - Tutarı 32 bitlik sütuna sığmayan transfer, maliyeti görene `400 Tutar çok büyük.`
   döner. Görmeyene bu hata verilmez (sınırın yerinden fiyat hesaplanırdı);
   satırları fiyatsız yazılır.
+- **Varsayılan fiyat:** kartın maliyeti satırın birimine kuruşun altıyla çevrilir
+  (3 TL/kg = 0,3 kuruş/g), yalnız satır tutarı yuvarlanır. Hedef kart kaynağın
+  maliyetini aynen alır. Satın alma siparişi, teslim ve stok girişi de böyledir;
+  siparişte `unitPrice` kesirli gelir, girişte aslı `exactUnitPrice` alanındadır.
+- **İptalde maliyet:** transfer, giriş ya da fatura iptal edilince kartın maliyeti
+  bu belgeden geliyorsa kalan en yeni geçerli maliyet kaydına (kaynağı ne olursa
+  olsun) döner; kayıt yoksa belgeden önceki maliyete. Daha yeni maliyet değişmez.
 - Yoldaki transfer düzeltilebilir (fatura oluşturulmamışsa); teslim alınmış
   transfer düzeltilmez, iptal edilir (ters hareket). Belge numarası
   `TRF-YYYYAAGG-NNN`.
 - Liste giden/gelen, durum, depo, arama ve tarih süzgeçleriyle; "ürüne göre
   grupla" seçeneğiyle ürün başına toplam miktar ve tutar. CSV ve Excel.
+
+### Aynı isteğin tekrarı
+
+`POST /stock/wastes`, `POST /stock/entries` ve `POST /stock/transfers` isteğe bağlı
+`clientRequestId` (UUID) alır; sözleşme kasa hareketleriyle aynıdır.
+
+- Aynı kimlik ve aynı içerik `201` ile ilk kaydı `"duplicate": true` alanıyla
+  döndürür, stok ikinci kez oynamaz. Kaydın o anki hali döner (iptal edildiyse
+  iptal edilmiş görünür). Maliyet alanları isteği gönderenin yetkisine göredir.
+- Aynı kimlik başka içerik, tür, şube ya da hesapla `409 REQUEST_ID_REUSED` alır.
+- Reddedilen istek kimliği tüketmez. `force` ve `confirmPriceDeviation` içerik
+  sayılmaz; uyarıdan sonra aynı kimlikle gönderilir.
+- Ekran kimliği taslak başına bir kez üretir; başarıdan sonra ve içerik değişince
+  yeniler. Önceki sunucu sürümü bu alanı `400` ile reddeder: önce API yayımlanır.
 
 ## Alış faturası ve stok (R13, 48. aşamayla bağ)
 

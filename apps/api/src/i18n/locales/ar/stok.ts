@@ -641,6 +641,8 @@ const sozluk: Record<string, string> = {
   "{outside} kalem yeni tarih aralığının dışında kalıyor; önce kalemleri düzeltin.": "يقع {outside} بند خارج نطاق التاريخ الجديد؛ صحّحوا البنود أولًا.",
   "{productName}: birim bulunamadı ya da arşivlenmiş.": "{productName}: لم يُعثر على الوحدة أو أنها مؤرشفة.",
   "{productName}: {ad} birimi ürünün stok birimine ({ad2}) çevrilemez.": "{productName}: لا يمكن تحويل الوحدة {ad} إلى وحدة مخزون المنتج ({ad2}).",
+  "Bazı fiyatlar son alış fiyatından belirgin biçimde farklı; kontrol edip onaylayın.": "تختلف بعض الأسعار اختلافًا واضحًا عن آخر سعر شراء؛ راجعوها ثم اعتمدوها.",
+  "Bu istek kimliği daha önce başka bir kayıtta kullanılmış. Kayıtları kontrol edin; işlem yoksa yeniden girin.": "استُخدم معرّف الطلب هذا من قبل في سجل آخر. راجعوا السجلات؛ وإذا لم تجدوا العملية فأدخلوها من جديد.",
   "{sayi} satırda fiyat son alış fiyatından %{threshold} ya da daha fazla sapıyor; kontrol edip onaylayın.": "في {sayi} سطر ينحرف السعر عن آخر سعر شراء بنسبة %{threshold} أو أكثر؛ راجعوه ثم اعتمدوه.",
   "{sayi} satırın sayım farkı {miktar} TL eşiğini aşıyor; eşitlemeden önce bu ürünler ikinci kez sayılmalı: {liste}.": "فرق الجرد في {sayi} سطر يتجاوز حد {miktar} TL؛ قبل المطابقة يجب جرد هذه المنتجات مرة ثانية: {liste}.",
   "{sayi} soru eksik: {liste}{deger}": "عدد الأسئلة الناقصة: {sayi}: {liste}{deger}",

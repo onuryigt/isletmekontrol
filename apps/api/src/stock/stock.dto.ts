@@ -233,6 +233,8 @@ export class EntryLineDto {
 }
 
 export class CreateEntryDto {
+  /** Yanıtı kaybolan isteğin tekrarı aynı kimlikle gelir; ilk kayıt döner, stok ikinci kez oynamaz. */
+  @IsOptional() @IsUUID() clientRequestId?: string;
   @IsUUID() warehouseId!: string;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) entryDate?: string;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 120) supplierName?: string | null;
@@ -268,6 +270,8 @@ export class WasteLineDto {
 }
 
 export class CreateWastesDto {
+  /** Yanıtı kaybolan isteğin tekrarı aynı kimlikle gelir; ilk kayıt döner, stok ikinci kez oynamaz. */
+  @IsOptional() @IsUUID() clientRequestId?: string;
   @IsUUID() warehouseId!: string;
   @IsOptional() @Matches(DAY_RE, DAY_MSG) wasteDate?: string;
   @IsArray() @ArrayMinSize(1, { message: 'En az bir ürün satırı ekleyin.' }) @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => WasteLineDto) lines!: WasteLineDto[];
