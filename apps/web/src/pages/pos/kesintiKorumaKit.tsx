@@ -202,11 +202,15 @@ export const fisler = (kasa: { isler: TillJob[] }): Record<string, number>[] => 
   return out;
 });
 
+/** Komutun taşıdığı "kasada basıldı" mutfak adedi; işaret yoksa 0. */
+export const basimIsareti = (c: Json) => ((c.localPrinted ?? []) as string[]).reduce((n, m) => n + Number(/:KITCHEN:(\d+)$/.exec(m)?.[1] ?? 0) / 1000, 0);
+
 /**
  * Sunucuya ulaşan mutfak gönderimleri, sırasıyla: gönderim başına o ana kadar eklenip
  * daha önce gönderilmemiş ürünler ve kasanın bastığı adet. Sunucu ikisi tutmazsa fişi
  * yeniden basar. `gonderilmemis`: hiçbir gönderimin arkasında kalmayan ürünler.
- * Adedin ADD_ITEM ile mi SET_QUANTITY ile mi arttığına bakılmaz.
+ * Adedin ADD_ITEM ile mi SET_QUANTITY ile mi arttığına, basım işaretini SEND'in mi
+ * artışın kendisinin mi taşıdığına bakılmaz.
  */
 export function sunucuGonderimleri(srv: KorumaSunucusu, ticketId: string) {
   const ad = (id: string) => genisPaket.items.find((i) => i.id === id || `line-${i.id.slice(-1)}` === id)?.name ?? id;
@@ -222,9 +226,8 @@ export function sunucuGonderimleri(srv: KorumaSunucusu, ticketId: string) {
     if (c.type === 'ADD_ITEM') topla(toplam, ad(c.menuItemId), c.quantity ?? 1);
     else if (c.type === 'SET_QUANTITY') toplam[ad(c.lineId)] = c.quantity;
     else if (c.type === 'REMOVE_LINE') toplam[ad(c.lineId)] = 0;
-    else if (c.type === 'SEND') {
-      const isaret = ((c.localPrinted ?? []) as string[]).map((m) => /:KITCHEN:(\d+)$/.exec(m)?.[1]).filter(Boolean);
-      gonderimler.push({ urunler: fark(), basilan: isaret.reduce((n, m) => n + Number(m) / 1000, 0) });
+    if (c.type === 'SEND' || (c.type !== 'PAY' && basimIsareti(c))) {
+      gonderimler.push({ urunler: fark(), basilan: basimIsareti(c) });
       Object.assign(gonderilen, toplam);
     }
   }

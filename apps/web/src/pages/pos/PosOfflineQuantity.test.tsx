@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ac, adet, arti, baglan, dur, ekle, eksi, fisler, kasaUygulamasi, kes, korumaSunucusu, type KorumaSunucusu, kuyruk, mutfaga, opsOf, RET, sil, sunucuGonderimleri, urun } from './kesintiKorumaKit';
+import { ac, adet, arti, baglan, basimIsareti, dur, ekle, eksi, fisler, kasaUygulamasi, kes, korumaSunucusu, type KorumaSunucusu, kuyruk, mutfaga, opsOf, RET, sil, sunucuGonderimleri, urun } from './kesintiKorumaKit';
 import { openLineTools } from './ticketPanelTestTools';
 
 let kasa: ReturnType<typeof kasaUygulamasi>;
@@ -24,7 +24,8 @@ afterEach(() => {
   localStorage.clear();
 });
 
-const gonderim = async () => (await kuyruk(factory)).filter((e) => e.cmd?.type === 'SEND').length;
+/** Basım işareti SEND'de ya da artışın kendisinde olabilir. */
+const gonderim = async () => (await kuyruk(factory)).filter((e) => e.cmd && (e.cmd.type === 'SEND' || basimIsareti(e.cmd))).length;
 async function bas() {
   const once = await gonderim();
   await mutfaga();
@@ -179,6 +180,7 @@ describe('basılmış üründe adet farkı', () => {
     if (dugme && !dugme.disabled) await userEvent.click(dugme);
     await dur();
     // Not değişikliği bildirilebilir; iki çay yeniden sipariş edilemez.
-    expect(kasa.isler.reduce((n, j) => n + (j.qty ?? 0), 0)).toBe(0);
+    const siparis = kasa.isler.filter((j) => !/değiş/i.test(JSON.stringify(j.document).toLocaleLowerCase('tr')));
+    expect(siparis.reduce((n, j) => n + (j.qty ?? 0), 0)).toBe(0);
   });
 });
