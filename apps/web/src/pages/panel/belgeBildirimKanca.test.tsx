@@ -151,4 +151,3 @@ describe('ek dosyalı kayıt: listeyi bekleme', () => {
     await waitFor(() => expect(events.done.mock.calls.length + events.close.mock.calls.length, 'form serbest kalmalı').toBe(1), { timeout: 20_000 });
   });
 });
-

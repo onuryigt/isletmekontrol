@@ -166,4 +166,3 @@ describe('ek dosyalı formlar: sayfadan ayrılma ve taslak', { timeout: 90_000 }
     expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
   });
 });
-
