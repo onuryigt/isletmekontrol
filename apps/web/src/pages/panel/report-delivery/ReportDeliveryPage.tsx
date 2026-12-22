@@ -152,6 +152,15 @@ function useFileDownloads() {
   return { busy, dlError, revoked, download, focusDenied };
 }
 
+// Geciken yanıt, bu sırada seçilen süzgecin veya başka bir satırın
+// odağını almamalı. İndirme düğmesi kalkmışsa yerine gelen bağlantıya geç.
+function focusReportTarget(target: HTMLElement | null, fileId?: string) {
+  if (!target) return;
+  const active = document.activeElement;
+  const fromBell = fileId && active instanceof HTMLElement && active.dataset.reportTarget === fileId;
+  if (fromBell || active === document.body || active === target.closest('li')) target.focus();
+}
+
 function FilesTab({ file, downloads }: { file: string | null; downloads: ReturnType<typeof useFileDownloads> }) {
   const { busy, dlError, revoked, download, focusDenied } = downloads;
   const [slug, setSlug] = useState('');
@@ -175,13 +184,13 @@ function FilesTab({ file, downloads }: { file: string | null; downloads: ReturnT
   const deniedLink = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     if (!focused.current && selectedId && targetRef.current) {
-      targetRef.current.focus();
+      focusReportTarget(targetRef.current, selectedId);
       focused.current = true;
     }
   }, [selectedId]);
   useEffect(() => {
     if (focusDenied.current) {
-      deniedLink.current?.focus();
+      focusReportTarget(deniedLink.current);
       focusDenied.current = null;
     }
   }, [revoked, focusDenied]);

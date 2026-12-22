@@ -9,9 +9,10 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makeQueryClient } from '../../../App';
+import { notificationTarget } from '../../../components/NotificationBell';
 import { loadDictionary } from '../../../i18n';
 import { SessionProvider, useSession, VIEW_KEY } from '../../../lib/session';
-import { ACCOUNT_ID, accountSummary, fakeApi, type FakeRequest, ownerAccess, reply, type Route, signedInRoutes, user } from '../../../test/fakeApi';
+import { ACCOUNT_ID, accountSummary, BRANCH_ID, fakeApi, type FakeRequest, ownerAccess, reply, type Route, signedInRoutes, user } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { ReportDeliveryPage } from './ReportDeliveryPage';
 
@@ -283,6 +284,188 @@ describe('Dosyaya erişim değiştiyse', () => {
     expect(within(row).getByRole('button', { name: 'Gün defteri dosyasını indir' })).toBeEnabled();
     await userEvent.click(within(row).getByRole('button', { name: 'Tekrar dene' }));
     await waitFor(() => expect(saved).toEqual(['ledger.xlsx']));
+  });
+});
+
+const settle = (ms = 50) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+/** Yanıtı elde tutulan istek: `go(yanıt)` deyince döner. */
+function held() {
+  const h = { go: undefined as unknown as (v: unknown) => void, route: () => new Promise((r) => (h.go = r)) };
+  return h;
+}
+const withoutSales = () => {
+  const access = ownerAccess();
+  access.role = { ...access.role, isOwner: false };
+  delete access.permissions.SALES_VIEW;
+  return access;
+};
+const noticeItem = { id: 'n1', kind: 'REPORT_FILE_READY', title: 'Rapor dosyanız hazır: Satış', body: null, link: link(FILE, ACCOUNT_ID), entityType: 'REPORT_FILE', entityId: FILE, read: false, createdAt: '2026-12-21T08:00:00Z' };
+const DOWNLOAD = 'Satış sayıları dosyasını indir';
+
+describe('Bildirime tıklayınca', () => {
+  it.each(['REPORT_FILE_READY', 'REPORT_FILE_FAILED'])('%s: sunucunun bağlantısı açılır; kurcalanmış ya da eksikse dosya açık hesapta aranır', (kind) => {
+    const target = (over: object = {}, variant: 'panel' | 'staff' = 'panel') => notificationTarget({ kind, entityType: 'REPORT_FILE', entityId: FILE, link: link(FILE, OTHER), ...over }, variant);
+    expect(target()).toBe(link(FILE, OTHER));
+    expect(target({}, 'staff')).toBeNull();
+    for (const bad of [null, undefined, `https://kotu.example${link(FILE, OTHER)}`, '//kotu.example', `${link(FILE, OTHER)}&x=1`, link('../x', OTHER), link(FILE, 'x'), link(OLDER, OTHER)]) {
+      expect(target({ link: bad }), String(bad)).toBe(`${PAGE}?dosya=${FILE}`);
+    }
+    expect(target({ link: null, entityId: null })).toBeNull();
+    expect(target({ link: null, entityId: '../x' })).toBeNull();
+  });
+
+  it('Bildirimler sayfasından dosyaya gidilir', async () => {
+    renderApp('/panel/bildirimler', { ...signedIn, routes: routes({ 'GET /notifications': { unread: 1, total: 1, items: [noticeItem] }, 'POST /notifications/n1/read': {}, 'GET /report-files': listOf(file()) }) });
+    await userEvent.click(await screen.findByRole('button', { name: noticeItem.title }));
+    expect(await screen.findByText('Bildirimdeki dosya')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(PAGE);
+  });
+
+  it('rapor dosyaları açıkken zilden başka dosya seçilirse işaret ve odak yeni dosyaya geçer', async () => {
+    renderApp(link(OLDER, ACCOUNT_ID), { ...signedIn, routes: routes({ 'GET /report-files': listOf(other, file()), 'GET /notifications': { unread: 0, total: 1, items: [{ ...noticeItem, read: true }] } }) });
+    expect((await screen.findByText('Bildirimdeki dosya')).closest('li')).toHaveTextContent('Gün defteri');
+    await userEvent.click(screen.getAllByRole('button', { name: /^Bildirimler/ })[0]);
+    await userEvent.click(await screen.findByText(noticeItem.title));
+    await waitFor(() => expect(screen.getByText('Bildirimdeki dosya').closest('li')).toHaveTextContent('Satış sayıları'));
+    await settle(500);
+    expect(screen.getByText('Bildirimdeki dosya').closest('li')).toHaveFocus();
+  });
+});
+
+describe('Satış yetkisi olmayan hesap', () => {
+  it('açık hesapta satış yetkisi yokken de öbür hesaba geçiş sunulur, dosya istenmez', async () => {
+    const { api } = renderApp(link(FILE, OTHER), { ...signedIn, routes: routes({ 'GET /me/access': withoutSales() }) });
+    expect(await screen.findByRole('button', { name: 'Deniz Restoran hesabına geç' })).toBeInTheDocument();
+    expect(fileCalls(api)).toEqual([]);
+  });
+
+  it('dosya kendi hesabındaysa ekran açılmaz, dosya istenmez', async () => {
+    const { api } = renderApp(link(FILE, ACCOUNT_ID), { ...signedIn, routes: routes({ 'GET /me/access': withoutSales() }) });
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/panel'));
+    expect(fileCalls(api)).toEqual([]);
+  });
+
+  it('geçilen hesapta yetki yoksa o hesabın dosyaları istenmez', async () => {
+    const { api } = renderApp(link(FILE, OTHER), { ...signedIn, routes: routes({ 'GET /me/access': (req: FakeRequest) => (req.headers['X-Account-Id'] === OTHER ? withoutSales() : ownerAccess()) }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Deniz Restoran hesabına geç' }));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/panel'));
+    expect(fileCalls(api)).toEqual([]);
+  });
+});
+
+describe('Ekran açıkken', () => {
+  it('"erişilemiyor" uyarısı liste yenilenirken kaybolmaz', async () => {
+    const pending = file({ id: OLDER, title: 'Bekleyen', status: 'PENDING' });
+    const poll = held();
+    let n = 0;
+    renderApp(link(FILE, ACCOUNT_ID), { ...signedIn, routes: routes({ 'GET /report-files': () => (n++ ? poll.route() : listOf(pending)) }) });
+    await screen.findByText(UNREACHABLE);
+    await waitFor(() => expect(poll.go).toBeTruthy(), { timeout: 15_000 });
+    await settle();
+    expect(screen.getByText(UNREACHABLE)).toBeInTheDocument();
+    await act(async () => poll.go(listOf(pending)));
+  });
+
+  it('süzgeç değişince odak süzgeçte kalır', async () => {
+    renderApp(link(FILE, ACCOUNT_ID), { ...signedIn, routes: routes({ 'GET /report-files': listOf(file()) }) });
+    await screen.findByText('Bildirimdeki dosya');
+    await userEvent.click(screen.getByLabelText('Durum'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Hazır' }));
+    await screen.findByText('Bildirimdeki dosya');
+    await settle(400);
+    expect(screen.getByLabelText('Durum')).toHaveFocus();
+  });
+
+  it('erişim değişince odak o satırın yeni bağlantısına geçer; bağlantı aynı süzgeçlerle raporu açar', async () => {
+    const params = { from: '2026-12-01', to: '2026-12-20', branchId: BRANCH_ID, groupBy: 'category' };
+    const { api } = renderApp(PAGE, {
+      ...signedIn,
+      routes: routes({ 'GET /report-files': listOf(file({ params })), [`GET /report-files/${FILE}/download`]: changed, 'GET /sales-reports': [{ slug: 'sell-counts', title: 'Satış sayıları', group: 'Ürün', description: '', filters: ['groupBy'] }] }),
+    });
+    (await screen.findByRole('button', { name: DOWNLOAD })).focus();
+    await userEvent.keyboard('{Enter}');
+    const open = await screen.findByRole('link', { name: 'Raporu aç' });
+    expect(open).toHaveFocus();
+    expect(Object.fromEntries(new URL(open.getAttribute('href')!, 'http://test.local').searchParams)).toEqual(params);
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(api.find('GET', '/sales-reports/sell-counts').length).toBeGreaterThan(0));
+    for (const call of api.find('GET', '/sales-reports/sell-counts')) expect(Object.fromEntries(call.query)).toEqual(params);
+  });
+
+  it('erişim reddi öbür sekmedeyken gelse de dönünce eski dosya sunulmaz', async () => {
+    const dl = held();
+    renderApp(PAGE, { ...signedIn, routes: routes({ 'GET /report-subscriptions': [], 'GET /report-files': listOf(file()), [`GET /report-files/${FILE}/download`]: dl.route }) });
+    await userEvent.click(await screen.findByRole('button', { name: DOWNLOAD }));
+    await waitFor(() => expect(dl.go).toBeTruthy());
+    await userEvent.click(screen.getByRole('tab', { name: 'E-posta abonelikleri' }));
+    dl.go(changed);
+    await settle();
+    for (let i = 0; i < 2; i++) {
+      await userEvent.click(screen.getByRole('tab', { name: 'Rapor dosyaları' }));
+      expect(await screen.findByRole('link', { name: 'Raporu aç' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: DOWNLOAD })).toBeNull();
+      await userEvent.click(screen.getByRole('tab', { name: 'E-posta abonelikleri' }));
+    }
+  });
+
+  it('aynı hesapta sekme değişince süren indirme tamamlanır', async () => {
+    const dl = held();
+    renderApp(PAGE, { ...signedIn, routes: routes({ 'GET /report-subscriptions': [], 'GET /report-files': listOf(file()), [`GET /report-files/${FILE}/download`]: dl.route }) });
+    await userEvent.click(await screen.findByRole('button', { name: DOWNLOAD }));
+    await waitFor(() => expect(dl.go).toBeTruthy());
+    await userEvent.click(screen.getByRole('tab', { name: 'E-posta abonelikleri' }));
+    dl.go('dosya');
+    await waitFor(() => expect(saved).toEqual(['satis-sell-counts.xlsx']));
+  });
+
+  it('indirme sürerken aynı hesapta kişi değişirse önceki kişinin dosyası kaydedilmez', async () => {
+    const dl = held();
+    const api = fakeApi(routes({
+      'GET /me': (req: FakeRequest) => ({ user: req.headers.Authorization === 'Bearer ikinci' ? { ...user, id: 'u2' } : user, accounts: [accountSummary(ownerAccess())] }),
+      'GET /report-files': listOf(file()),
+      [`GET /report-files/${FILE}/download`]: dl.route,
+    }));
+    localStorage.setItem('ik.token', 'oturum');
+    localStorage.setItem('ik.account', ACCOUNT_ID);
+    const Switcher = () => {
+      const session = useSession();
+      return <button onClick={() => void session.adoptToken('ikinci', ACCOUNT_ID)}>kişi {session.user?.id}</button>;
+    };
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <SessionProvider fetchImpl={api.fetchImpl}>
+          <MemoryRouter initialEntries={[PAGE]}>
+            <Switcher />
+            <ReportDeliveryPage />
+          </MemoryRouter>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: DOWNLOAD }));
+    await waitFor(() => expect(dl.go).toBeTruthy());
+    await userEvent.click(screen.getByRole('button', { name: 'kişi u1' }));
+    await screen.findByRole('button', { name: 'kişi u2' });
+    expect(await screen.findByRole('button', { name: DOWNLOAD })).toBeEnabled();
+    dl.go('gizli');
+    await settle();
+    expect(saved).toEqual([]);
+  });
+
+  it.each([409, 503])('indirme %i ile dönerse nedeni satırda çıkar, yeniden denenir', async (status) => {
+    let n = 0;
+    renderApp(PAGE, { ...signedIn, routes: routes({ [`GET /report-files/${OLDER}/download`]: () => (n++ ? 'dosya' : reply(status, { message: 'Şimdi indirilemedi.' })) }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Gün defteri dosyasını indir' }));
+    const row = screen.getByText('Gün defteri').closest('li')!;
+    expect(await within(row).findByText('Şimdi indirilemedi.')).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole('button', { name: 'Tekrar dene' }));
+    await waitFor(() => expect(saved).toEqual(['ledger.xlsx']));
+  });
+
+  it('indirirken oturum düşmüşse girişe dönülür', async () => {
+    renderApp(PAGE, { ...signedIn, routes: routes({ [`GET /report-files/${OLDER}/download`]: reply(401, { message: 'Oturum bitti.' }) }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Gün defteri dosyasını indir' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('giris'));
+    expect(saved).toEqual([]);
   });
 });
 
