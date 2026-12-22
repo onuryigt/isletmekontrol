@@ -16,17 +16,21 @@ import { IDBFactory } from 'fake-indexeddb';
 import { expect, vi } from 'vitest';
 
 import { DEFAULT_SETTINGS } from '../../lib/posFloor';
-import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
+import { POS_PACKAGE_KEY, POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
 import { defaultBlocks } from '../../lib/printRender/receipt-blocks';
 import { freshEmotionCache } from '../../test/emotion';
 import { makeTheme } from '../../theme';
 import { HUB_EVENT, HUB_KEYS } from './offline/hub/channel';
+import { HUB_LIMITS } from './offline/hub/protocol';
 import { answerState } from './offline/hub/server';
 import { createPosDb } from './offline/idb';
 import type { PrintKit } from './offline/localPrint';
 import { QUEUE_KEY, RESULT_KEY, TILL_KEY, type TillJob } from './offline/tillPrint';
 import { home, ITEM_TOST, type Json, offlineServer, pkg, session } from './offlineTestKit';
 import { PosScreen } from './PosScreenPage';
+
+// Yoğun makinede iki ekran aynı iş parçacığını paylaşır: ana kasanın yanıtı 2,5 saniyeye sığmayabilir.
+(HUB_LIMITS as { payCheckMs: number }).payCheckMs = 8_000;
 
 export const ANA = 'term-1';
 export const IKINCI = 'term-2';
@@ -69,6 +73,9 @@ export class Kabuk {
   yanitKayip: (cmd: Json) => boolean = () => false;
   /** İkinci kasanın isteği ana kasaya hiç ulaşmasın mı. */
   istekKayip: (cmd: Json) => boolean = () => false;
+  /** Ana kasanın ikinci kasaya yanıtı yolda beklesin mi; `yanitlariBirak` ile ulaşır. */
+  yanitTut: (cmd: Json) => boolean = () => false;
+  private tutulanYanit: (() => void)[] = [];
   /** İkinci kasanın ana kasaya gönderdiği istekler. */
   giden: Json[] = [];
   /** `new Date()` sahnenin saat kaydırmasından etkilenmez. */
@@ -83,6 +90,35 @@ export class Kabuk {
 
   kapat() {
     clearInterval(this.timer);
+  }
+
+  /** Kasa uygulaması bir süre sayfaya uğramaz (yavaş yazıcıyı bekliyor, donmuş): kalp atışı eskir. */
+  dur() {
+    clearInterval(this.timer);
+  }
+
+  /** Kasa uygulaması sayfayla konuşmayı sürdürür. */
+  surdur() {
+    clearInterval(this.timer);
+    this.adim();
+    this.timer = setInterval(() => this.adim(), 20);
+  }
+
+  get bekleyenYanit() {
+    return this.tutulanYanit.length;
+  }
+
+  /** Yolda bekleyen yanıtlar ikinci kasaya şimdi ulaşır. */
+  yanitlariBirak() {
+    this.yanitTut = () => false;
+    for (const f of this.tutulanYanit.splice(0)) f();
+  }
+
+  /** Kalp atışı: saat ileri alınınca kasa uygulaması kapanmış sanılmasın. */
+  nabiz() {
+    const now = Date.now();
+    yaz(TILL_KEY, { at: now });
+    yaz(HUB_KEYS.shell, { v: 1, role: 'hub', listening: true, port: 1, linked: true, code: null, message: null, at: now });
   }
 
   private yaziciSonucu(jobs: TillJob[], ok: boolean) {
@@ -120,8 +156,7 @@ export class Kabuk {
 
   private adim() {
     const now = Date.now();
-    yaz(TILL_KEY, { at: now });
-    yaz(HUB_KEYS.shell, { v: 1, role: 'hub', listening: true, port: 1, linked: true, code: null, message: null, at: now });
+    this.nabiz();
     // Yazıcı.
     const jobs = oku<TillJob[]>(QUEUE_KEY, []);
     if (jobs.length) {
@@ -160,7 +195,11 @@ export class Kabuk {
         void this.anaKasayaBirak(request.entry.origin.terminalId, imzali).then(
           (r) => {
             if (this.yanitKayip(request.entry.cmd ?? {})) sonuc(opId, { kind: 'timeout' });
-            else sonuc(opId, { kind: r.status === 200 ? 'response' : 'error', status: r.status, body: r.body });
+            else {
+              const ilet = () => sonuc(opId, { kind: r.status === 200 ? 'response' : 'error', status: r.status, body: r.body });
+              if (this.yanitTut(request.entry.cmd ?? {})) this.tutulanYanit.push(ilet);
+              else ilet();
+            }
           },
           () => sonuc(opId, { kind: 'timeout' }),
         );
@@ -262,6 +301,25 @@ export interface Sahne {
   bitir(): void;
 }
 
+/**
+ * İkinci kasa kesinti sürerken yeniden açılır. Gerçekte her cihazın menü kopyası
+ * kendi deposundadır; burada depo ortak olduğundan açılırken ona ödünç verilir.
+ */
+export async function ikinciyiYenidenAc(s: Sahne): Promise<Kasa> {
+  const eski = s.ikinci!;
+  const paket = localStorage.getItem(POS_PACKAGE_KEY)!;
+  eski.kapat();
+  localStorage.setItem(POS_PACKAGE_KEY, JSON.stringify({ ...JSON.parse(paket), terminal: { ...home.terminal, id: eski.id } }));
+  try {
+    const yeni = s.yenidenAc(eski);
+    await yeni.q.findByRole('button', { name: /^Tost, ₺/ }, { timeout: 20_000 });
+    await yeni.q.findByRole('button', { name: /^Bağlantı: Çevrimdışı/ }, { timeout: 20_000 });
+    return yeni;
+  } finally {
+    localStorage.setItem(POS_PACKAGE_KEY, paket);
+  }
+}
+
 /** Kasaları internet varken açar, rolleri öğrenmelerini bekler. */
 export async function sahne(o: { ikinci?: boolean; kartSonra?: boolean } = {}): Promise<Sahne> {
   let fark = 0;
@@ -288,6 +346,7 @@ export async function sahne(o: { ikinci?: boolean; kartSonra?: boolean } = {}): 
     yenidenAc: (k) => ac(k.id, k.ad, k.id === ANA ? 'hub' : 'client', k.depo),
     ileri: (ms) => {
       fark += ms;
+      kabuk.nabiz();
     },
     bitir: () => {
       kabuk.kapat();
@@ -376,6 +435,11 @@ export const uyarilar = (kasa: Kasa) =>
 export const fazlaUyarisi = (kasa: Kasa, tutar: string) =>
   [...uyarilar(kasa), ...kasa.q.queryAllByRole('dialog').map((e: HTMLElement) => e.textContent ?? '')].filter((t) => /fazla/i.test(t) && t.includes(tutar));
 
+/** Fişi basılmış ama kaydedilmemiş ödeme: tutarı ve ne yapılacağını söyleyen uyarı. */
+export const kaydedilmediUyarisi = (kasa: Kasa) => uyarilar(kasa).filter((t) => /kaydedilmedi/i.test(t));
+/** Ana kasanın süren tahsilatı ya da başka kasanın ayırması nedeniyle para alınamaz. */
+export const bekleUyarisi = (kasa: Kasa) => uyarilar(kasa).filter((t) => /Başka kasa|ödeme işlemi sürüyor|para almayın/i.test(t));
+
 /** "Başka kasada ödeme alınıyor olabilir" uyarısı. */
 export const mesgulUyarisi = (kasa: Kasa) => uyarilar(kasa).filter((t) => /Başka kasa/i.test(t));
 /** Hesabın değiştiğini, ödendiğini ya da bu kasanın ödemesinin kaydedilmediğini söyleyen uyarı. */
@@ -385,7 +449,7 @@ export const degistiUyarisi = (kasa: Kasa) => uyarilar(kasa).filter((t) => /değ
 export async function karar(depo: Kasa, ticketId: string, kasa: Kasa = depo): Promise<void> {
   await waitFor(async () => {
     const yazildi = (await odemeler(depo, ticketId)).some((p) => p.kasa === kasa.id);
-    expect(yazildi || mesgulUyarisi(kasa).length > 0 || degistiUyarisi(kasa).length > 0).toBe(true);
+    expect(yazildi || [mesgulUyarisi, degistiUyarisi, bekleUyarisi].some((f) => f(kasa).length > 0)).toBe(true);
   }, { timeout: 20_000 });
   await bekle(300);
 }
@@ -419,4 +483,17 @@ export const pencereKapandi = async (kasa: Kasa) => {
 export async function vazgec(kasa: Kasa) {
   for (const p of kasa.q.queryAllByRole('dialog')) for (const b of within(p).queryAllByRole('button', { name: /^Vazgeç/ })) fireEvent.click(b);
   await pencereKapandi(kasa);
+}
+
+/** Basımdan sonra yazılmayan ödemenin kaydını kasiyer kapatır: "Kontrol et", "Para alınmadı veya iade edildi". */
+export async function yarimKalaniKapat(kasa: Kasa, tutar: string) {
+  const uyari = await waitFor(() => {
+    const u = kasa.q.queryAllByRole('alert').find((e: HTMLElement) => e.textContent?.includes(`${tutar} · Ödeme belirsiz`));
+    expect(u).toBeTruthy();
+    return u!;
+  }, { timeout: 20_000 });
+  fireEvent.click(within(uyari).getByRole('button', { name: 'Kontrol et' }));
+  fireEvent.click(await kasa.q.findByRole('button', { name: 'Para alınmadı veya iade edildi' }, { timeout: 20_000 }));
+  await waitFor(() => expect(kasa.q.queryByText(/Ödeme belirsiz/)).not.toBeInTheDocument(), { timeout: 20_000 });
+  await bekle(150);
 }

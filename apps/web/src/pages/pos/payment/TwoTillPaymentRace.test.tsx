@@ -9,8 +9,8 @@ import { act, fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  adisyon, ANA, ayir, basariEkrani, bekle, degistiUyarisi, fazlaUyarisi, gonder, IKINCI, istek, karar, type Kasa, kes, kesinKayit, mesgulUyarisi, nakitAl, nakitPenceresi,
-  odemeler, onayla, ozet, pencereKapandi, type Sahne, sahne, toplam, UCUNCU, uyarilar, vazgec,
+  adisyon, ANA, ayir, basariEkrani, bekle, degistiUyarisi, fazlaUyarisi, gonder, IKINCI, istek, karar, kaydedilmediUyarisi, type Kasa, kes, kesinKayit, mesgulUyarisi, nakitAl, nakitPenceresi,
+  odemeler, onayla, ozet, pencereKapandi, type Sahne, sahne, toplam, UCUNCU, uyarilar, vazgec, yarimKalaniKapat,
 } from '../twoTillTestKit';
 
 vi.setConfig({ testTimeout: 120_000 });
@@ -55,6 +55,23 @@ describe('öbür kasa ödeme alırken ana kasa', () => {
     await bekle(300);
     expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, 6000]]);
     expect(s.kabuk.isler).toEqual([]);
+  });
+
+  it('öbür kasa ₺20,00 alıp bitirince ana kasa güncel kalan ₺40,00 tutarını bir kez alır', async () => {
+    const id = await anaKasada();
+    expect(await ayir(s, id, IKINCI, 6000, 6000)).toMatchObject({ result: 'accepted' });
+    await nakitAl(s.ana);
+    await karar(s.ana, id);
+    expect(ozet(await odemeler(s.ana, id))).toEqual([]);
+    expect(mesgulUyarisi(s.ana).join(' ')).toContain('Kasa 2');
+    await vazgec(s.ana);
+    expect(await kesinKayit(s, id, IKINCI, 2000, 6000)).toMatchObject({ result: 'accepted' });
+    await waitFor(() => expect(s.ana.q.getByLabelText('Kalan')).toHaveTextContent('₺40,00'), UZUN);
+    await nakitAl(s.ana);
+    await waitFor(() => expect(basariEkrani(s.ana)).toBeInTheDocument(), UZUN);
+    await bekle(300);
+    expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, 2000], [ANA, 4000]]);
+    expect(s.kabuk.isler).toHaveLength(1);
   });
 
   it('öbür kasa bitirmezse uyarı süreyle kalkar: ana kasa sonra uyarısız alır', async () => {
@@ -133,6 +150,29 @@ describe('ana kasa fişini basarken öbür kasa', () => {
     // Ana kasanın parası da yazıldıysa fazlası tutarıyla söylenir; yazılmadıysa hesabın değiştiği söylenir.
     if (toplam(alinan) > 6000) expect(fazlaUyarisi(s.ana, '₺30,00')).not.toEqual([]);
     else expect(degistiUyarisi(s.ana)).not.toEqual([]);
+  });
+
+  it.each([['tam', undefined, '₺60,00'], ['sığmayan kısmi', '40', '₺40,00']])('öbür kasa o sırada ₺30,00 alırsa ana kasanın %s ödemesi yazılmaz: tutar, geçersiz fiş ve iade açıkça yazar, yeni kalan alınabilir', async (_ad, yazilan, metin) => {
+    const id = await anaKasada();
+    s.kabuk.yazici = 'tut';
+    await nakitAl(s.ana, yazilan);
+    await waitFor(() => expect(s.kabuk.tutulan).toHaveLength(1), UZUN);
+    // Öbür kasa uyarıya rağmen parayı aldı: gerçek nakit reddedilmez.
+    expect(await kesinKayit(s, id, IKINCI, 3000, 6000)).toMatchObject({ result: 'accepted' });
+    await s.kabuk.birak();
+    await waitFor(() => expect(kaydedilmediUyarisi(s.ana)).not.toEqual([]), UZUN);
+    const uyari = kaydedilmediUyarisi(s.ana).join(' ');
+    expect(uyari).toContain(metin);
+    expect(uyari).toMatch(/fiş geçersiz/);
+    expect(uyari).toMatch(/geri verin/);
+    expect(basariEkrani(s.ana)).not.toBeInTheDocument();
+    expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, 3000]]);
+    await vazgec(s.ana);
+    await yarimKalaniKapat(s.ana, metin);
+    await waitFor(() => expect(s.ana.q.getByLabelText('Kalan')).toHaveTextContent('₺30,00'), UZUN);
+    await nakitAl(s.ana);
+    await waitFor(() => expect(basariEkrani(s.ana)).toBeInTheDocument(), UZUN);
+    expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, 3000], [ANA, 3000]]);
   });
 
   it('sayfa basım sürerken kapanırsa açılan çekmecenin ödemesi yeniden açılışta kuyrukta ya da uyarıda görünür', async () => {
