@@ -384,6 +384,13 @@ export function normalizeTr(text: string): string {
     .trim();
 }
 
+/**
+ * Rapor sorusunun sadeleştirilmiş hâli. "Şu" ile "su" sadeleşince aynı yazılır:
+ * işaret sözcüğü "o" olur, "su" bir ürün ya da gider olarak kalır.
+ */
+export const reportText = (text: string) =>
+  normalizeTr(text.replace(/(?<!\p{L})[şŞ][uU](?!\p{L})(?!\s+an(?!\p{L}))/gu, 'o')).replace(/^su (?=(?:garson|kasiyer|personel)\w* satis)/, '');
+
 const MONTHS = 'ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik';
 const WEEKDAYS = 'pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar';
 /** Bugünden başka bir dönemi soran sözcükler (normalizeTr sonrası). */
@@ -391,8 +398,9 @@ const OTHER_PERIOD = new RegExp(
   `\\b(dun\\w*|yarin\\w*|hafta\\w*|aylik|aylar\\w*|yillik|sene\\w*|yil|yilin|yilki|gecen (ay|yil|gun)\\w*|(bu|onceki) (ay|yil)\\w*|onceki gun\\w*|evvelsi|evvelki` +
   `|(${MONTHS})(ta|da|tan|dan|in|un|taki|daki)?|(${WEEKDAYS})(ye|ya|yi|nin|leri|lari|ki| gunu)?|ramazan\\w*|bayram\\w*|son \\d+|\\d{1,2} \\d{1,2} \\d{2,4})\\b`,
 );
-/** "En çok satan garson / şube" ürün sorusu değildir; "ürün" geçiyorsa öyledir. */
-const NOT_PRODUCT = /\b(garson|kasiyer|personel|calisan|sube)\w*/;
+/** "En çok satan garson / şube / gün" ürün sorusu değildir; "ürün" geçiyorsa öyledir. */
+const NOT_PRODUCT =
+  /\b(?:garson|kasiyer|personel|calisan|sube|masa)\w*|\b(?:kisi\w*|kim(?:ler)?|ne zaman)\b|\bhangi (?:gun|hafta|ay|saat|mevsim)\w*|\b(?:satan|satis yap(?:an|ilan)) (?:gun|hafta|ay|saat)(?:ler\w*|lar\w*|imiz|umuz)?\b/;
 
 /**
  * Serbest metni bir araca eşler. Hazır sorunun kendisi her zaman eşleşir;
@@ -403,7 +411,7 @@ export function matchTool(text: string, names: string[] = []): string | null {
   const n = normalizeTr(text);
   if (!n) return null;
   for (const t of TOOL_CATALOG) if (normalizeTr(t.question) === n) return t.key;
-  const report = matchReport(n, names.map((x) => unitName(normalizeTr(x))));
+  const report = matchReport(reportText(text), names.map((x) => unitName(normalizeTr(x))));
   if (report.key !== undefined) return report.key;
   // Sabit bir iş gününe bakan araç, farklı dönem için yanlış rakam vermesin.
   const otherPeriod = OTHER_PERIOD.test(n);

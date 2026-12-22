@@ -44,6 +44,12 @@ export interface UnitRef {
   branchId?: string | null;
 }
 
+/**
+ * Şube süzgeçlerinden (`branchWhere`) herhangi biri. Boş süzgeç bütün hesaptır;
+ * OR içinde yazılırsa Prisma onu atar ve yalnız dar süzgeç kalır.
+ */
+export const anyBranchWhere = (wheres: Record<string, unknown>[]): Record<string, unknown> => (wheres.some((w) => !Object.keys(w).length) ? {} : { OR: wheres });
+
 export class Access {
   readonly userId: string;
   readonly accountId: string;
