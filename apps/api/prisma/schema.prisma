@@ -7742,7 +7742,8 @@ model PosPriceBatch {
   source        String
   reason        String?
   effectiveFrom DateTime? @map("effective_from")
-  /// [{ itemId, name, price, taxRateBp, newPrice?, newTaxRateBp?, scheduleId? }]
+  /// [{ itemId, name, price, taxRateBp, newPrice?, newTaxRateBp?, scheduleId?,
+  ///    branches?: [{ branchId, price?: { from, to }, available?: { from, to } }] }]
   entries       Json
   createdById   String?   @map("created_by_id") @db.Uuid
   createdByName String?   @map("created_by_name")
