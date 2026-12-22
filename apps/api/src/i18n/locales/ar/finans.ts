@@ -185,6 +185,7 @@ const sozluk: Record<string, string> = {
   "Bu vergi numarasıyla kayıtlı bir kart var: {name} (arşivde). Aynı firmaya ikinci kart açılamaz.": "توجد بطاقة مسجّلة بهذا الرقم الضريبي: {name} (في الأرشيف). لا يمكن فتح بطاقة ثانية للشركة نفسها.",
   "Bu vergi numarasıyla kayıtlı bir kart var: {name}. Aynı firmaya ikinci kart açılamaz.": "توجد بطاقة مسجّلة بهذا الرقم الضريبي: {name}. لا يمكن فتح بطاقة ثانية للشركة نفسها.",
   "Bu ödeme banka ekstresindeki bir satıra eşlenmiş. Tutarı, türü, ödeme şeklini ya da hesabı değiştirmek veya silmek için önce eşlemeyi geri alın.": "هذه الدفعة مرتبطة ببند في كشف الحساب البنكي. ألغِ الربط قبل تغيير المبلغ أو النوع أو طريقة الدفع أو الحساب أو حذف الدفعة.",
+  "Bu ödeme atlandı olarak işaretli. Önce geri alın.": "هذه الدفعة معلّمة على أنها متخطّاة. تراجع عن ذلك أولاً.",
   "Bu ödeme başka bir banka hesabından yapılmış.": "سُدّدت هذه الدفعة من حساب بنكي آخر.",
   "Bu ödeme havale / EFT ile yapılmamış.": "لم تُسدَّد هذه الدفعة بحوالة بنكية.",
   "Bu ödeme kalemi geri alınamadı.": "تعذّرت استعادة بند الدفع هذا.",

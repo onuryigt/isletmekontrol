@@ -185,6 +185,7 @@ const sozluk: Record<string, string> = {
   "Bu vergi numarasıyla kayıtlı bir kart var: {name} (arşivde). Aynı firmaya ikinci kart açılamaz.": "Карточка с этим налоговым номером уже есть: {name} (в архиве). Вторую карточку для той же фирмы открыть нельзя.",
   "Bu vergi numarasıyla kayıtlı bir kart var: {name}. Aynı firmaya ikinci kart açılamaz.": "Карточка с этим налоговым номером уже есть: {name}. Вторую карточку для той же фирмы открыть нельзя.",
   "Bu ödeme banka ekstresindeki bir satıra eşlenmiş. Tutarı, türü, ödeme şeklini ya da hesabı değiştirmek veya silmek için önce eşlemeyi geri alın.": "Этот платёж сопоставлен со строкой банковской выписки. Отмените сопоставление, прежде чем изменить сумму, тип, способ оплаты или счёт либо удалить платёж.",
+  "Bu ödeme atlandı olarak işaretli. Önce geri alın.": "Этот платёж отмечен как пропущенный. Сначала отмените это.",
   "Bu ödeme başka bir banka hesabından yapılmış.": "Этот платёж проведён с другого банковского счёта.",
   "Bu ödeme havale / EFT ile yapılmamış.": "Этот платёж проведён не банковским переводом.",
   "Bu ödeme kalemi geri alınamadı.": "Не удалось восстановить эту позицию оплаты.",

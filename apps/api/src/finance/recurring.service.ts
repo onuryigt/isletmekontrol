@@ -505,6 +505,8 @@ export class RecurringCostsService {
   private async payIn(tx: Tx, access: Access, { o, branch }: Occurrence, dto: PayOccurrenceDto, expenseId?: string) {
     const id = o.id;
     if (o.status === 'PAID') throw new ConflictException('Bu ödeme zaten ödendi olarak işaretli.');
+    // Atlama da bir karardır: üstüne ödeme yazılmaz, önce geri alınır (atlama ile aynı anda gelen ödeme dahil).
+    if (o.status === 'SKIPPED') throw new ConflictException('Bu ödeme atlandı olarak işaretli. Önce geri alın.');
     const today = businessToday(branch, this.now());
     const due = dayOf(o.dueDate);
     const paidDate = dto.paidDate ? mustDay(dto.paidDate, 'Ödeme tarihi') : due > today ? today : due;

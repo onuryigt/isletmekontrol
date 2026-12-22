@@ -52,7 +52,8 @@ anahtar sayesinde aynı istek yeniden gönderilebilir; ikinci bir kayıt oluşma
   yanıtı kaybolan istemci bunun kendi ödemesi olduğunu bilemiyordu; eşzamanlı
   istekler ise birden çok gider yazabiliyordu. Artık anahtarlı ya da
   anahtarsız, aynı ödemeye gelen ödeme, atlama ve geri alma istekleri sıraya
-  girer; ilki geçer, uymayanı 409 alır. Ödemesi geri
+  girer; ilki geçer, uymayanı 409 alır. Atlanmış ödeme de geri alınmadan
+  ödenemez (409): atlama kararının üstüne sessizce gider yazılmaz. Ödemesi geri
   alınan ve sonra sabit maliyetle birlikte silinen beklenen ödemede yineleme 404 alır.
 - **Saklama:** en az 30 gün. Daha eski anahtarları finans zamanlayıcısı
   (`FINANCE_JOBS_INTERVAL_MINUTES`) siler; kayıtlara dokunmaz. Zamanlayıcı

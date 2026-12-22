@@ -185,6 +185,7 @@ const sozluk: Record<string, string> = {
   "Bu vergi numarasıyla kayıtlı bir kart var: {name} (arşivde). Aynı firmaya ikinci kart açılamaz.": "A card is already registered with this tax number: {name} (archived). A second card cannot be opened for the same company.",
   "Bu vergi numarasıyla kayıtlı bir kart var: {name}. Aynı firmaya ikinci kart açılamaz.": "A card is already registered with this tax number: {name}. A second card cannot be opened for the same company.",
   "Bu ödeme banka ekstresindeki bir satıra eşlenmiş. Tutarı, türü, ödeme şeklini ya da hesabı değiştirmek veya silmek için önce eşlemeyi geri alın.": "This payment is matched to a bank statement line. Undo the match before changing the amount, type, payment method or account, or deleting the payment.",
+  "Bu ödeme atlandı olarak işaretli. Önce geri alın.": "This payment is marked as skipped. Undo that first.",
   "Bu ödeme başka bir banka hesabından yapılmış.": "This payment was made from another bank account.",
   "Bu ödeme havale / EFT ile yapılmamış.": "This payment was not made by bank transfer.",
   "Bu ödeme kalemi geri alınamadı.": "This payment line could not be restored.",

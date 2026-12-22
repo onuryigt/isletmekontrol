@@ -14,6 +14,7 @@ import request from 'supertest';
 
 import { MemoryMailSender } from '../src/mail/mail';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { codes, raceKit } from './yaris-kit';
 
 const DAY = 86_400_000;
 const istDay = (back: number) =>
@@ -27,6 +28,7 @@ interface Person {
 describe('mali kayıt isteğinin yinelenmesi', () => {
   let app: INestApplication;
   let db: Client;
+  let holder: Client; // Yarış testlerinde satırı kilitleyen ikinci bağlantı
   let A: SignedUp;
   let B: SignedUp;
   let kadikoyId: string;
@@ -92,6 +94,8 @@ describe('mali kayıt isteğinin yinelenmesi', () => {
     app = await createTestApp({ mail: new MemoryMailSender() });
     db = new Client({ connectionString: testEnv().ownerUrl });
     await db.connect();
+    holder = new Client({ connectionString: testEnv().ownerUrl });
+    await holder.connect();
     A = await signup(app, 'Tekrar Kafe');
     B = await signup(app, 'Yabancı Kafe');
     for (const acc of [A, B]) await api(acc, acc).put('/modules/FINANCE').send({ enabled: true }).expect(200);
@@ -106,6 +110,7 @@ describe('mali kayıt isteğinin yinelenmesi', () => {
   });
   afterAll(async () => {
     delete process.env.CORS_ORIGINS;
+    await holder.end();
     await db.end();
     await app.close();
   });
@@ -406,6 +411,46 @@ describe('mali kayıt isteğinin yinelenmesi', () => {
         expect(undo.map((r) => r.status).sort()).toEqual([200, 409, 409]);
       }
       expect(await count(`SELECT count(*) AS n FROM expenses WHERE description = 'İnternet' AND deleted_at IS NULL`)).toBe(0);
+    });
+
+    /** Beklenen ödemenin ve ondan doğan giderlerin, denetim kayıtlarının ham hali. */
+    const rawOf = async (id: string, name: string) => ({
+      row: (await db.query(`SELECT status, expense_id IS NOT NULL AS has_expense, note FROM recurring_cost_occurrences WHERE id = $1`, [id])).rows[0],
+      expenses: await count(`SELECT count(*) AS n FROM expenses WHERE description = $1 AND deleted_at IS NULL`, [name]),
+      audit: (await db.query(`SELECT action FROM audit_logs WHERE meta->>'occurrenceId' = $1 ORDER BY action`, [id])).rows.map((r) => r.action),
+    });
+
+    it('atlanmış ödeme geri alınmadan ödenemez; atlama kararı ve notu durur', async () => {
+      const [id] = await occurrences('Doğalgaz', 1);
+      await send(`/finance/recurring-costs/occurrences/${id}/skip`, { note: 'Fatura gelmedi' }).expect(200);
+      const late = await send(payUrl(id), {});
+      const skipped = { row: { status: 'SKIPPED', has_expense: false, note: 'Fatura gelmedi' }, expenses: 0, audit: ['finance.recurring_skipped'] };
+      expect({ status: late.status, ...(await rawOf(id, 'Doğalgaz')) }).toEqual({ status: 409, ...skipped });
+      expect(late.body.message).toBe('Bu ödeme atlandı olarak işaretli. Önce geri alın.');
+      // Anahtarlı istek de geçmez ve anahtarı tüketmez: geri alınınca aynı istek öder.
+      const key = randomUUID();
+      await send(payUrl(id), {}, key).expect(409);
+      expect(await keyCount(key)).toBe(0);
+      await send(`/finance/recurring-costs/occurrences/${id}/reset`, {}).expect(200);
+      await send(payUrl(id), {}, key).expect(200);
+      expect((await rawOf(id, 'Doğalgaz')).row).toEqual({ status: 'PAID', has_expense: true, note: null });
+    });
+
+    it('sıraya giren isteklerde ilk karar geçerlidir: önce atlama da önce ödeme de olsa tek başarı', async () => {
+      const [skipFirst, payFirst] = await occurrences('Telefon', 2);
+      const { race, row } = raceKit(() => db, () => holder);
+      const pay = (id: string) => () => send(payUrl(id), {});
+      const skip = (id: string) => () => send(`/finance/recurring-costs/occurrences/${id}/skip`, {});
+      const lock = (id: string) => row('recurring_cost_occurrences', id);
+
+      const a = await race(lock(skipFirst!), skip(skipFirst!), pay(skipFirst!), skip(skipFirst!), pay(skipFirst!));
+      expect({ codes: codes(a), ...(await rawOf(skipFirst!, 'Telefon')) }).toEqual({
+        codes: [200, 409, 409, 409], row: { status: 'SKIPPED', has_expense: false, note: null }, expenses: 0, audit: ['finance.recurring_skipped'],
+      });
+      const b = await race(lock(payFirst!), pay(payFirst!), skip(payFirst!), pay(payFirst!), skip(payFirst!));
+      expect({ codes: codes(b), ...(await rawOf(payFirst!, 'Telefon')) }).toEqual({
+        codes: [200, 409, 409, 409], row: { status: 'PAID', has_expense: true, note: null }, expenses: 1, audit: ['finance.recurring_paid'],
+      });
     });
   });
 
