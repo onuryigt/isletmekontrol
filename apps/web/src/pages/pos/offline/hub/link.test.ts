@@ -1561,6 +1561,103 @@ describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () =
     expect(k3.hub.link.holds(held)).toBe(false);
     expect(k3.notes.hub.join('\n')).toMatch(/Fiş belirsiz/);
   });
+
+  /** Ana kasa ikinci kasanın fişini basar ama sonuç süresinde gelmez. */
+  async function gecikenAnaKasa(id: string) {
+    localStorage.clear();
+    const k = await kitchenPair({ waitForever: false });
+    saveKit(billKit(), k.hub.store);
+    await known(k, id);
+    k.cloud.tickets.set(id, cloudTicket(id));
+    const jobs: TillJob[] = [];
+    (k.hub.link as unknown as { d: { printTill: (j: TillJob[]) => Promise<Record<string, TillResult>> } }).d.printTill = async (js) => {
+      jobs.push(...js);
+      return Object.fromEntries(js.map((j) => [j.id, { ok: false, code: 'DELIVERY_UNKNOWN', error: 'yanıt yok', at: k.clock.t }]));
+    };
+    const draft = payEntry(id, 30000, 30000);
+    /** Kasa uygulamasının geç sonucu: eşitleyici sayfanın kendi deposundan okur. */
+    const gec = (r: Omit<TillResult, 'at'>) => localStorage.setItem('ik.pos.lp.r', JSON.stringify({ [jobs[0].id]: { ...r, at: k.clock.t + 1000 } }));
+    const bitir = async () => {
+      k.hub.flags.offline = false;
+      k.client.flags.offline = false;
+      await k.hub.engine.drain();
+      await k.client.engine.drain();
+      expect(k.cloud.applied.filter((x) => x === draft.opId)).toHaveLength(1);
+      return (k.cloud.st.bodies.find((b) => b.clientOpId === draft.opId) as { localPrinted?: string[] }).localPrinted;
+    };
+    return { k, jobs, draft, gec, bitir };
+  }
+
+  it.each([
+    ['basıldı', { ok: true }, [`${OVEN}:RECEIPT`]],
+    ['hiç basılmadı (OFFLINE)', { ok: false, code: 'OFFLINE' }, []],
+    ['hiç basılmadı (TIMEOUT)', { ok: false, code: 'TIMEOUT' }, []],
+    ['sonuç yok', null, [`${OVEN}:RECEIPT`]],
+  ] as const)('ana kasa yazıcısız kasanın fişini basarken sonuç gecikti, sonra: %s; ödeme buluta bir kez yazılır', async (_ad, r, beklenen) => {
+    const s = await gecikenAnaKasa('s8');
+    expect((await take(s.k, s.draft, [])).kind).toBe('accepted');
+    await new Promise((res) => setTimeout(res, 0));
+    expect(s.k.hub.outbox.byOp(s.draft.opId)).toMatchObject({ hubPrint: { state: 'unsure' }, pendingPaymentPrint: [{ marks: [`${OVEN}:RECEIPT`] }] });
+    expect(s.k.notes.hub.join('\n')).toMatch(/sonucu belirsiz/);
+    if (r) s.gec(r);
+    expect(await s.bitir()).toEqual(beklenen);
+    expect(s.jobs).toHaveLength(1);
+  });
+
+  it('ana kasa fişi basarken kapanır, açılınca geç OFFLINE okunur: fiş ana kasada yinelenmez, sunucuya bırakılır', async () => {
+    const s = await gecikenAnaKasa('s9');
+    const d = (s.k.hub.link as unknown as { d: { printTill: unknown } }).d;
+    d.printTill = async (js: TillJob[]) => {
+      s.jobs.push(...js);
+      return new Promise(() => undefined);
+    };
+    expect((await take(s.k, s.draft, [])).kind).toBe('accepted');
+    expect(s.k.hub.outbox.byOp(s.draft.opId)?.hubPrint?.state).toBe('printing');
+    (s.k.hub.link as unknown as { printing: Set<string> }).printing.clear();
+    await s.k.hub.link.slow();
+    expect((s.k.hub.outbox.byOp(s.draft.opId)?.cmd as { localPrinted?: string[] }).localPrinted).toEqual([`${OVEN}:RECEIPT`]);
+    s.gec({ ok: false, code: 'OFFLINE' });
+    expect(await s.bitir()).toEqual([]);
+    expect(s.jobs).toHaveLength(1);
+  });
+
+  it('ikinci kasa belirsiz fişi ana kasaya iletti: karar o anda donar, geç OFFLINE iki yoldan farklı işaret doğurmaz', async () => {
+    const k = await kitchenPair();
+    saveKit(billKit(), k.hub.store);
+    await known(k, 's10');
+    k.cloud.tickets.set('s10', cloudTicket('s10'));
+    const fis = '33333333-3333-4333-8333-333333333333:RECEIPT';
+    const draft = payEntry('s10', 30000, 30000);
+    const isId = `${draft.opId}:${fis}`;
+    expect((await k.client.link.payCheck(draft)).kind).toBe('accepted');
+    await k.client.outbox.add({ ...draft, cmd: { ...draft.cmd!, localPrinted: [fis, 'DRAWER'] } as never, pendingPaymentPrint: [{ id: isId, at: k.clock.t, marks: [fis, 'DRAWER'] }] });
+    await k.client.link.sendPay(draft.opId);
+    k.client.store.setItem('ik.pos.lp.r', JSON.stringify({ [isId]: { ok: false, code: 'OFFLINE', at: k.clock.t + 1 } }));
+    await k.client.link.sendPay(draft.opId);
+    for (const d of [k.hub, k.client]) expect((d.outbox.byOp(draft.opId)!.cmd as { localPrinted?: string[] }).localPrinted).toEqual([fis, 'DRAWER']);
+    expect(k.till.jobs).toEqual([]);
+    k.hub.flags.offline = false;
+    k.client.flags.offline = false;
+    await k.client.engine.drain();
+    await k.hub.engine.drain();
+    expect(k.cloud.applied.filter((x) => x === draft.opId)).toHaveLength(1);
+  });
+
+  it('ikinci kasanın geç OFFLINE sonucu iletimden önce geldiyse işaretsiz gider, fişi ana kasa basar', async () => {
+    const k = await kitchenPair({ waitForever: false });
+    saveKit(billKit(), k.hub.store);
+    await known(k, 's11');
+    const fis = '33333333-3333-4333-8333-333333333333:RECEIPT';
+    const draft = payEntry('s11', 30000, 30000);
+    const isId = `${draft.opId}:${fis}`;
+    expect((await k.client.link.payCheck(draft)).kind).toBe('accepted');
+    await k.client.outbox.add({ ...draft, cmd: { ...draft.cmd!, localPrinted: [fis, 'DRAWER'] } as never, pendingPaymentPrint: [{ id: isId, at: k.clock.t, marks: [fis, 'DRAWER'] }] });
+    k.client.store.setItem('ik.pos.lp.r', JSON.stringify({ [isId]: { ok: false, code: 'OFFLINE', at: k.clock.t + 1 } }));
+    await k.client.link.sendPay(draft.opId);
+    await new Promise((res) => setTimeout(res, 0));
+    expect(k.till.jobs.flat().map((j) => j.kind)).toEqual(['RECEIPT']);
+    expect((k.hub.outbox.byOp(draft.opId)!.cmd as { localPrinted?: string[] }).localPrinted).toEqual([`${OVEN}:RECEIPT`]);
+  });
 });
 
 describe('ikinci kasanın ekranı yeniden kurulurken geciken ana kasa yanıtı', () => {
