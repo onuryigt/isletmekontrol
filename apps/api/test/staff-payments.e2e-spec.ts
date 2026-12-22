@@ -12,7 +12,7 @@ import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
 
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail, secretScan } from './helpers';
 
 const DAY = 86_400_000;
 const today = new Date();
@@ -136,7 +136,7 @@ describe('personel ödemeleri ve tahmini maaş', () => {
       // Tutar işlem kaydına yazılmaz.
       const log = await db.query(`SELECT meta FROM audit_logs WHERE account_id = $1 AND action = 'staff_payment.created'`, [A.accountId]);
       expect(log.rows).toHaveLength(3);
-      expect(JSON.stringify(log.rows)).not.toMatch(/3000000|2000000|50000/);
+      expect(secretScan(log.rows)).not.toMatch(/3000000|2000000|50000/);
     });
 
     it('filtreler: kişi, tür, kalem, ödeme şekli, tarih, arama; sıralama', async () => {
