@@ -235,9 +235,28 @@ describe('sipariş ayrıntısı', () => {
     await user.click(within(recv).getByRole('button', { name: 'Teslimi kaydet' }));
     await waitFor(() => expect(api.find('POST', '/purchasing/orders/o-1/receipts')).toHaveLength(1));
     const body = api.find('POST', '/purchasing/orders/o-1/receipts')[0].body as { lines: unknown[]; receiptDate: string };
-    expect(body.lines).toEqual([{ orderLineId: 'ol-1', quantity: 6, unitPrice: null, lotNo: null, expiryDate: null }]);
+    expect(body.lines).toEqual([{ orderLineId: 'ol-1', receivedBefore: 4, quantity: 6, unitPrice: null, lotNo: null, expiryDate: null }]);
     expect(body.receiptDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(await screen.findByText(/depoya stok girişi yazıldı/)).toBeInTheDocument();
+  });
+
+  it('belge bu arada değiştiyse teslim yeniden gönderilmez, sipariş yenilenir', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
+      ...signedIn,
+      routes: routes({
+        'GET /purchasing/orders/o-1': order(),
+        'POST /purchasing/orders/o-1/receipts': reply(409, { message: 'Belge bu arada değişti; sayfayı yenileyip yeniden deneyin.' }),
+      }),
+    });
+    await user.click(within(await screen.findByRole('dialog', { name: 'Sipariş S-00001' })).getByRole('button', { name: 'Teslim al' }));
+    const recv = await screen.findByRole('dialog', { name: 'Teslim al: S-00001' });
+    const before = api.find('GET', '/purchasing/orders/o-1').length;
+    await user.click(within(recv).getByRole('button', { name: 'Teslimi kaydet' }));
+    expect(await within(recv).findByText(/Belge bu arada değişti/)).toBeInTheDocument();
+    await waitFor(() => expect(api.find('GET', '/purchasing/orders/o-1').length).toBeGreaterThan(before));
+    expect(within(recv).getByRole('button', { name: 'Teslimi kaydet' })).toBeDisabled();
+    expect(api.find('POST', '/purchasing/orders/o-1/receipts')).toHaveLength(1);
   });
 
   it('k4-muhasebe C6: teslimde fiyat son alıştan saparsa satırlar gösterilir, onay kutusuyla yeniden kaydedilir', async () => {

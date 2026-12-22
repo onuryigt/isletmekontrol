@@ -192,8 +192,8 @@ describe('depo transferinde gizli maliyet', () => {
     await user.click(within(form).getByRole('button', { name: 'Değişiklikleri kaydet' }));
     await waitFor(() => expect(api.find('PUT', '/stock/transfers/t-1')).toHaveLength(1));
     expect((api.find('PUT', '/stock/transfers/t-1')[0].body as { lines: object[] }).lines).toEqual([
-      { productId: 'p-un', quantity: 2, unitId: 'u-g', unitPrice: null, discountBp: 0 },
-      { productId: 'p-sut', quantity: 5, unitId: 'u-adet', unitPrice: null, discountBp: 0 },
+      { id: 'l-un', productId: 'p-un', quantity: 2, unitId: 'u-g', unitPrice: null, discountBp: 0 },
+      { id: 'l-sut', productId: 'p-sut', quantity: 5, unitId: 'u-adet', unitPrice: null, discountBp: 0 },
     ]);
   });
 
@@ -208,6 +208,26 @@ describe('depo transferinde gizli maliyet', () => {
     await user.click(within(form).getByRole('button', { name: 'Değişiklikleri kaydet' }));
     await waitFor(() => expect(api.find('PUT', '/stock/transfers/t-1')).toHaveLength(1));
     expect(api.find('PUT', '/stock/transfers/t-1')[0].body).toMatchObject({ lines: [{ unitPrice: 12_500 }, { unitPrice: 0 }] });
+  });
+
+  it('düzeltmede eski satır kimliğiyle, yeni satır kimliksiz gider', async () => {
+    const { user, api, dialog } = await open(transfer([line('un', 'Un', 12_500, { unitId: 'u-g' })]), stockAccess(), lookup);
+    await user.click(within(dialog).getByRole('button', { name: 'Düzenle' }));
+    const form = await screen.findByRole('dialog', { name: /Transferi düzenle/ });
+    await within(form).findByLabelText('1. satır miktar');
+    if (!within(form).queryByLabelText('2. ürün')) await user.click(within(form).getByRole('button', { name: /Satır ekle/ }));
+    const picker = within(form).getByLabelText('2. ürün');
+    await user.click(picker);
+    await user.type(picker, 'Süt');
+    await user.click(await screen.findByRole('option', { name: /Süt/ }));
+    await user.type(within(form).getByLabelText('2. satır miktar'), '3');
+    await user.click(within(form).getByRole('button', { name: 'Değişiklikleri kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/stock/transfers/t-1')).toHaveLength(1));
+    const { lines } = api.find('PUT', '/stock/transfers/t-1')[0].body as { lines: object[] };
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatchObject({ id: 'l-un', productId: 'p-un' });
+    expect(lines[1]).toMatchObject({ productId: 'p-sut', quantity: 3 });
+    expect(lines[1]).not.toHaveProperty('id');
   });
 
   it('düzeltme sırasında bir fiyat silinince önizleme toplamı tireye döner', async () => {
