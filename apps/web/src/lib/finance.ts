@@ -646,6 +646,8 @@ export interface ProfitReport {
   rows: (ProfitRow & { key: string; label: string })[];
   total: ProfitRow;
   staffCostStatus: 'OK' | 'PARTIAL' | 'NO_PERMISSION' | 'UNAVAILABLE';
+  /** Dönemde çalışmış ve ücreti eksik kişi sayısı. Eski sunucu göndermez. */
+  staffMissingRates?: number;
   pendingFixedCosts: number;
   disclaimer: string;
 }

@@ -716,7 +716,7 @@ function ClosingExpenses({ params }: { params: Record<string, string> }) {
 
 const STAFF_NOTE: Record<ProfitReport['staffCostStatus'], string | null> = {
   OK: null,
-  PARTIAL: tx('Personel maliyeti yalnızca görebildiğiniz kişileri kapsıyor; gerçek tutar daha yüksek olabilir.'),
+  PARTIAL: tx('Personel maliyeti yalnızca görebildiğiniz kişileri kapsıyor. Arşivlenen şubelerdeki çalışma da eksik kalmış olabilir. Gerçek kâr daha düşük olabilir.'),
   NO_PERMISSION: tx('Personel maliyetini görme yetkiniz olmadığı için hesaba katılmadı.'),
   UNAVAILABLE: tx('Personel maliyeti hesaplanamadı; hesaba katılmadı.'),
 };
@@ -741,12 +741,35 @@ function ProfitBreakdown({ report }: { report: ProfitReport }) {
   </Box>;
 }
 
+// OK maliyet raporuna erişimi bildirir. Ücretler ayrıca doğrulanır.
+function profitWarning(report: ProfitReport) {
+  if (report.staffCostStatus !== 'OK') {
+    return {
+      message: translate(STAFF_NOTE[report.staffCostStatus] ?? ''),
+      note: translate('Personel maliyeti eksik'),
+    };
+  }
+  const missing = report.staffMissingRates;
+  if (missing === 0 && report.total.staffCost != null) return null;
+  if (missing != null && Number.isSafeInteger(missing) && missing > 0) {
+    return {
+      message: translate('Bu dönemde {sayi} çalışanın ücreti girilmedi. Gerçek kâr daha düşük olabilir.', { sayi: missing }),
+      note: translate('Personel maliyeti eksik'),
+    };
+  }
+  return {
+    message: translate('Personel maliyetinin tam olduğu doğrulanamadığı için kâr marjı gösterilmiyor.'),
+    note: translate('Personel maliyeti doğrulanamadı'),
+  };
+}
+
 function Profit({ params }: { params: Record<string, string> }) {
   const [groupBy, setGroupBy] = useState<FinanceBucket>('day');
   const [spread, setSpread] = useState(false);
   const full = { ...params, groupBy, spread };
   const q = useFinanceReport<ProfitReport>('profit', full);
   const d = q.data;
+  const warning = d && profitWarning(d);
   return (
     <>
       <Stack direction="row" spacing={2} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
@@ -760,11 +783,7 @@ function Profit({ params }: { params: Record<string, string> }) {
           <Alert severity="info" sx={{ mb: 2 }}>
             {d.disclaimer}
           </Alert>
-          {STAFF_NOTE[d.staffCostStatus] && (
-            <Alert severity="warning" sx={{ mb: 2 }}>
-              {translate(STAFF_NOTE[d.staffCostStatus] ?? '')}
-            </Alert>
-          )}
+          {warning && <Alert severity="warning" sx={{ mb: 2 }}>{warning.message}</Alert>}
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label={translate('Ciro')} value={fmtMoney(d.total.revenue)} />
@@ -777,8 +796,8 @@ function Profit({ params }: { params: Record<string, string> }) {
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <StatTile label={translate('Tahmini kâr')} value={fmtMoney(d.total.profit)}
-                note={d.staffCostStatus !== 'OK' ? translate('Personel maliyeti eksik') : d.total.marginPct !== null ? translate('Marj {oran}', { oran: fmtPct(d.total.marginPct) }) : undefined}
-                trend={d.total.profit < 0 ? 'bad' : d.staffCostStatus === 'OK' ? 'good' : undefined} />
+                note={warning ? warning.note : d.total.marginPct != null ? translate('Marj {oran}', { oran: fmtPct(d.total.marginPct) }) : undefined}
+                trend={d.total.profit < 0 ? 'bad' : warning ? undefined : 'good'} />
             </Grid>
           </Grid>
           <ProfitBreakdown report={d} />
@@ -839,7 +858,7 @@ function Profit({ params }: { params: Record<string, string> }) {
                       {fmtMoney(r.profit)}
                     </TableCell>
                     <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
-                      {pct(r.marginPct)}
+                      {pct(!warning && r.staffCost != null ? r.marginPct : null)}
                     </TableCell>
                   </TableRow>
                 ))}
