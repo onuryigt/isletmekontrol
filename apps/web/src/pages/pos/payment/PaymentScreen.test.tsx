@@ -535,11 +535,28 @@ describe('ödeme ekranı (POS-5)', () => {
     const row = await within(pick).findByRole('button', { name: /^Limitli Ltd/ });
     expect(row).toHaveAccessibleName(/Limit ₺1\.000,00 · kalan ₺10,00/);
     await userEvent.click(row);
+    const first = await screen.findByRole('dialog', { name: 'Cari hesaba yazılsın mı?' });
+    expect(first).toHaveTextContent('Limitli Ltd');
+    expect(first).toHaveTextContent('₺60,00');
+    expect(srv.pays()).toHaveLength(0);
+    await userEvent.click(within(first).getByRole('button', { name: 'Geri dön' }));
+    expect(srv.pays()).toHaveLength(0);
+    await userEvent.click(row);
+    await userEvent.click(screen.getByRole('button', { name: 'Hesaba yaz' }));
     expect(await within(pick).findByText('Cari limiti aşılıyor: kalan limit ₺10,00.')).toBeInTheDocument();
     expect(within(pick).getByRole('button', { name: 'Yetkili onayıyla yaz' })).toBeInTheDocument();
     expect(srv.pays()[0]).toMatchObject({ paymentMethodId: PM_ACCOUNT, partyId: 'acc-limit', mode: 'FULL', amount: 6000 });
 
+    await userEvent.click(within(pick).getByRole('button', { name: 'Yetkili onayıyla yaz' }));
+    expect(screen.getByText(/Cari limit aşılıyor/)).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Geri dön' }));
     await userEvent.click(within(pick).getByRole('button', { name: /^Ahmet Usta/ }));
+    const second = await screen.findByRole('dialog', { name: 'Cari hesaba yazılsın mı?' });
+    expect(second).toHaveTextContent('Ahmet Usta');
+    expect(second).toHaveTextContent('0532');
+    expect(second).not.toHaveTextContent('Limitli Ltd');
+    expect(srv.pays()).toHaveLength(1);
+    await userEvent.click(within(second).getByRole('button', { name: 'Hesaba yaz' }));
     await screen.findByRole('dialog', { name: 'Ödeme alındı' });
     expect(srv.pays()[1]).toMatchObject({ paymentMethodId: PM_ACCOUNT, partyId: 'acc-ok', mode: 'FULL' });
   });

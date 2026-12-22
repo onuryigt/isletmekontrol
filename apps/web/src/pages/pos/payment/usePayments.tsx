@@ -495,6 +495,7 @@ export function usePayments(d: PaymentDeps) {
   } else if (sp?.kind === 'account') {
     specialLayer = (
       <AccountPicker
+        key={JSON.stringify([t?.id, sp.intent])}
         api={d.api}
         amount={sp.intent.amount}
         onClose={() => setSpecial(null)}
