@@ -32,7 +32,7 @@ import {
   systemByLine,
   VERDICT_LABEL,
 } from './finance';
-import { businessToday, coveredBranch, dayKey, dbDate, expenseDays, FinBranch, mustDay, paymentLines, requireAny, resolveRange, revenueDays, visibleBranches } from './finance-common';
+import { coveredBranch, dayKey, dbDate, expenseDays, FinBranch, latestToday, mustDay, paymentLines, requireAny, resolveRange, revenueDays, visibleBranches } from './finance-common';
 import { settingsOf } from './finance-setup.service';
 import { BranchDayQueryDto, RangeQueryDto, ReportQueryDto } from './finance.dto';
 import { t, type Lang } from '../i18n/dictionary';
@@ -95,7 +95,7 @@ export class FinanceReportsService {
 
   private async scope(tx: Tx, access: Access, q: RangeQueryDto, defaultDays: number) {
     const branches = await visibleBranches(tx, access, ['FINANCE_VIEW'], { ...q, includeArchived: true });
-    const today = branches.length ? [...branches.map((b) => businessToday(b, this.now()))].sort().pop()! : dayOf(this.now());
+    const today = latestToday(branches, this.now());
     const range = resolveRange(q.from, q.to, today, defaultDays);
     return { branches, range, today };
   }

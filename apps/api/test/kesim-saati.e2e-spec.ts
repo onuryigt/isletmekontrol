@@ -4,6 +4,7 @@
  * gündür; uyarılar, hedef sonucu, canlı şerit, dönem kartı ve genel bakış
  * aynı günü kullanır.
  */
+import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
@@ -11,6 +12,7 @@ import request from 'supertest';
 import type { Access } from '../src/access/access';
 import { AccessService } from '../src/access/access.service';
 import { AiToolsService } from '../src/ai/tools';
+import { FinanceReportsService } from '../src/finance/finance-reports.service';
 import { OverviewService } from '../src/overview/overview.service';
 import { PanoService } from '../src/overview/pano.service';
 import { SalesTargetsService } from '../src/sales/targets.service';
@@ -195,6 +197,47 @@ describe('kesim saati olan şubede bugün', () => {
       expect(o.day).toBe(N);
       expect(o.sales!.total.day.net).toBe(97_000);
       expect(o.sales!.total.previousDaySameTime!.net).toBe(52_000);
+    });
+  });
+
+  describe('ayın ilk gecesi 01:30\'da finans', () => {
+    const now = ist('2027-01-01', '01:30');
+    let A: SignedUp;
+    let access: Access;
+
+    beforeAll(async () => {
+      ({ A, access } = await account('Yılbaşı Kafe'));
+      const api = as(app, A.token, A.accountId);
+      await api.put('/modules/FINANCE').send({ enabled: true }).expect(200);
+      await db.query('UPDATE branches SET day_cutoff_hour = 5 WHERE id = $1', [A.branchId]);
+      const category = randomUUID();
+      await db.query("INSERT INTO expense_categories(id,account_id,business_id,name,updated_at) VALUES ($1,$2,$3,'Malzeme',now())", [category, A.accountId, A.businessId]);
+      for (const [day, amount] of [['2026-12-10', 12_300], ['2027-01-01', 45_600]] as const) {
+        await db.query("INSERT INTO expenses(id,account_id,business_id,branch_id,category_id,business_date,amount,payment_method,created_by_name,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,'CASH','Test',now())", [randomUUID(), A.accountId, A.businessId, A.branchId, category, day, amount]);
+      }
+      // Kesim saati olmayan arşiv şubesinin takvimi 1 Ocak'a geçmiştir; günü o belirlemez.
+      const old = (await api.post('/branches').send({ businessId: A.businessId, name: 'Eski Şube' }).expect(201)).body.id;
+      await db.query('UPDATE branches SET archived_at = now() WHERE id = $1', [old]);
+      access = await load(A);
+    });
+
+    it('asistanın "bu ay gider" yanıtı süren iş gününün ayıdır', async () => {
+      const expenses = (at: Date) => app.get(AiToolsService).run('expenses_month', access, at, {});
+      expect((await expenses(now)).data).toMatchObject({ from: '2026-12-01', to: '2026-12-31', total: 12_300 });
+      expect((await expenses(ist('2027-01-01', '05:30'))).data).toMatchObject({ from: '2027-01-01', to: '2027-01-01', total: 45_600 });
+    });
+
+    it('finans raporunun bugünü genel bakışla aynıdır; arşivdeki şube günü değiştirmez', async () => {
+      const reports = app.get(FinanceReportsService);
+      const clock = reports.now;
+      reports.now = () => now;
+      try {
+        const daily = (await as(app, A.token, A.accountId).get('/finance/reports/daily').expect(200)).body;
+        expect(daily.to).toBe('2026-12-31');
+        expect((await app.get(OverviewService).daily(access, {}, now)).day).toBe(daily.to);
+      } finally {
+        reports.now = clock;
+      }
     });
   });
 });

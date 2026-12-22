@@ -15,6 +15,7 @@ import { addDays, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { ExpensesService } from '../finance/expenses.service';
 import { tl } from '../finance/finance';
+import { latestToday, visibleBranches } from '../finance/finance-common';
 import { InvoicesService } from '../finance/invoices.service';
 import { LEDGER_READERS } from '../finance/ledger-common';
 import { PartiesService } from '../finance/parties.service';
@@ -569,7 +570,7 @@ export class AiToolsService {
       }),
 
     expenses_month: async (access, now) => {
-      const today = dayIn(now, DEFAULT_TZ);
+      const today = await this.db.run(access, async (tx) => latestToday(await visibleBranches(tx, access, ['FINANCE_VIEW', 'FINANCE_MANAGE'], { includeArchived: true }), now));
       const from = `${today.slice(0, 7)}-01`;
       const e = await this.expenses.list(access, { from, to: today });
       const sources = [{ label: 'Giderler', path: '/panel/finans/giderler' }];
