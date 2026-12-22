@@ -8,7 +8,7 @@ const outcomes: Record<string, string> = {
   NO_BRIDGE: 'Köprü yok', FAILED: 'Açılamadı', UNSUPPORTED: 'Desteklenmiyor',
 };
 
-export function DrawerHistory({ rows, tz }: { rows: Entry[]; tz: string }) {
+export function DrawerHistory({ rows, tz, currency }: { currency?: string; rows: Entry[]; tz: string }) {
   const [only, setOnly] = useState(false);
   const openings = rows.filter(r => r.kind === 'NO_SALE');
   const details = (only ? openings : rows).map(r => r.kind !== 'NO_SALE' || !r.status ? r : {
@@ -19,6 +19,6 @@ export function DrawerHistory({ rows, tz }: { rows: Entry[]; tz: string }) {
       Satışsız çekmece · {openings.filter(r => r.status === 'OK').length} açılış / {openings.length} istek
     </Button>
     {only && !openings.length ? <Alert severity="info">Satışsız açılış isteği yok.</Alert> :
-      <Timeline key={String(only)} rows={details} tz={tz} />}
+      <Timeline key={String(only)} rows={details} tz={tz} currency={currency} />}
   </Stack>;
 }

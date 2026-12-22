@@ -456,16 +456,16 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
               <TableCell sx={MD} />
               <TableCell sx={SM} />
               <TableCell align="right" sx={{ ...SM, fontWeight: 600, color: 'text.primary', ...numeric }}>
-                {data.sums.guests ? count(data.sums.guests) : '–'}
+                {!stale && data.sums.guests ? count(data.sums.guests) : '–'}
               </TableCell>
               <TableCell sx={LG} />
               <TableCell sx={MD} />
               <TableCell sx={LG} />
               <TableCell align="right" sx={{ fontWeight: 600, color: 'text.primary', ...numeric }}>
-                {mixed || data.sums.total === null ? '–' : fmtMoney(data.sums.total, data.currency)}
+                {stale || mixed || data.sums.total === null ? '–' : fmtMoney(data.sums.total, data.currency)}
               </TableCell>
               <TableCell align="right" sx={{ ...SM, fontWeight: 600, color: 'text.primary', ...numeric }}>
-                {mixed || data.sums.discountTotal === null ? '–' : fmtMoney(data.sums.discountTotal, data.currency)}
+                {stale || mixed || data.sums.discountTotal === null ? '–' : fmtMoney(data.sums.discountTotal, data.currency)}
               </TableCell>
               <TableCell sx={MD} />
               <TableCell />
@@ -474,7 +474,7 @@ function ReceiptTable({ data, filters, stale, onPage, onSort, onOpen }: { data: 
         </Table>
       </TableContainer>
       {mixed && <MixedCurrencyNotice compact={!exportConflict} error={exportConflict} currencies={exportConflict ? undefined : data.currencies} />}
-      {!mixed && hasOther && (
+      {!stale && !mixed && hasOther && (
         <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1 }}>
           {rich(translate('Toplam, iptal ve iade fişlerinin tutarını da içerir. Net ciro için {sayfa} sayfasına bakın.', { sayfa: slot('sayfa') }), { sayfa: <RouterLink to="/panel/satislar">{translate('Satışlar')}</RouterLink> })}
         </Typography>
