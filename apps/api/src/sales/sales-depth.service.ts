@@ -32,7 +32,7 @@ import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { deliveryPlatform, discountKey, kitchenLabel, receiptLines, ReceiptTax, taxParts, withDraftTickets } from './receipt-integrity';
 import { DepthQueryDto, DepthReport, NETWORK_REPORTS, NetworkReport } from './dto';
 import { businessModelOf } from '../accounts/business-model';
-import { BRANCH_ONLY, buildNetwork, NETWORK_CATALOG } from './network-reports';
+import { BRANCH_ONLY, buildNetwork, EXTRA_PERMISSION, extraPermissionError, NETWORK_CATALOG, reportBranches, requireBranchModel } from './network-reports';
 import { OPTION_REPORT_MAX_DAYS, OptionReportCtx, optionGroups, optionSales, productOptions, setComponents } from './option-reports';
 import { labelKeyOf, ORDER_TYPE_LABEL, PAYMENT_LABEL } from './normalized';
 import { readLayer } from '../pos/settings';
@@ -224,6 +224,12 @@ export function productKeys(raw: string | undefined): string[] {
 }
 const and = (parts: Sql[]) => (parts.length ? Prisma.join(parts, ' AND ') : sql`TRUE`);
 
+/** Dışa aktarılan dosyanın kapsadığı bilgi. */
+export interface ExportScope {
+  branchIds: string[];
+  permission: string | null;
+}
+
 interface Ctx {
   accountId: string;
   access: Access;
@@ -249,6 +255,19 @@ export class SalesDepthService {
       const single = (await businessModelOf(tx, access.accountId)) === 'SINGLE';
       return [...DEPTH_CATALOG, ...NETWORK_CATALOG.filter((e) => !(single && BRANCH_ONLY.has(e.slug)))];
     });
+  }
+
+  /**
+   * Kişi bu raporu açabilir mi? Bilinmeyen rapor 404; tek işletmeli hesapta şube
+   * ağı raporu ve ek izni olmayan kişiye personel raporu 403 verir. Şube ve
+   * tarih sınırları burada değil, rapor hesaplanırken denetlenir.
+   */
+  async available(access: Access, slug: string): Promise<CatalogEntry> {
+    const entry = this.entry(slug);
+    if (BRANCH_ONLY.has(entry.slug)) requireBranchModel(await this.db.run(access, (tx) => businessModelOf(tx, access.accountId)));
+    const extra = EXTRA_PERMISSION[entry.slug];
+    if (extra && !access.has(extra)) throw extraPermissionError(entry.slug);
+    return entry;
   }
 
   // ---- ortak parçalar ----
@@ -407,7 +426,7 @@ export class SalesDepthService {
     if (!(NETWORK_REPORTS as readonly string[]).includes(slug)) throw new NotFoundException('Rapor bulunamadı.');
     const model = await businessModelOf(ctx.tx, ctx.accountId);
     const thresholds = await loadThresholds(ctx.tx, ctx.accountId);
-    return buildNetwork(slug, { tx: ctx.tx, access: ctx.access, scope: ctx.scope, q: ctx.q, model, range: (maxDays) => this.range(ctx, maxDays), thresholds });
+    return buildNetwork(slug, { tx: ctx.tx, access: ctx.access, scope: ctx.scope, q: ctx.q, model, range: (maxDays) => this.range(ctx, maxDays), thresholds, limit: ctx.limit === EXPORT_ROWS ? EXPORT_ROWS : undefined });
   }
 
   /** POS-2 seçenek raporlarının bağlamı (bkz. option-reports.ts). */
@@ -450,12 +469,19 @@ export class SalesDepthService {
     });
   }
 
-  /** CSV ya da Excel: ekrandaki sütunlar, süzgece uyan bütün satırlar (en fazla 50.000) ve toplam satırı. */
-  export(access: Access, slug: string, q: DepthQueryDto, format: 'csv' | 'xlsx' = 'csv', lang: Lang = 'tr') {
+  /**
+   * CSV ya da Excel: ekrandaki sütunlar, süzgece uyan bütün satırlar (en fazla 50.000) ve toplam satırı.
+   * `scope`: dosyanın kapsadığı şubeler ve raporun istediği ek izin (saklanan dosyada erişim buna göre denetlenir).
+   * `timeoutMs`: arka planda hazırlanan dosyanın süre sınırı; verilmezse isteğin olağan sınırı.
+   */
+  export(access: Access, slug: string, q: DepthQueryDto, format: 'csv' | 'xlsx' = 'csv', lang: Lang = 'tr', opts: { timeoutMs?: number } = {}) {
     const entry = this.entry(slug);
     return this.db.run(access, async (tx) => {
+      // İşlem süresi dolsa da çalışan sorgu kendiliğinden kesilmez; sınırı veritabanı da uygulasın.
+      if (opts.timeoutMs) await tx.$executeRaw`SELECT set_config('statement_timeout', ${String(opts.timeoutMs)}, true)`;
       const ctx = await this.ctx(tx, access, q, true);
       const res = await this.build(entry.slug, ctx);
+      const scope: ExportScope = { branchIds: reportBranches(entry.slug, access, ctx.scope).map((b) => b.id), permission: EXTRA_PERMISSION[entry.slug] ?? null };
       const cell = (col: Col, row: Row): string | number | null => {
         const v = row[col.key];
         if (v === null || v === undefined) return null;
@@ -482,11 +508,11 @@ export class SalesDepthService {
       if (format === 'xlsx') {
         const cells: XlsxCell[][] = [res.columns.map(header), ...rows.map((r) => res.columns.map((col) => cell(col, r)))];
         const sheets = q.sheets === 'day' && entry.slug === 'matrix' ? this.daySheets(res, lang) : [{ name: translateText(lang, entry.title), rows: cells }];
-        return { filename: `${base}${q.sheets === 'day' ? '-gunluk' : ''}.xlsx`, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx(sheets) as Buffer | string, meta: { ...meta, sheets: sheets.length } };
+        return { filename: `${base}${q.sheets === 'day' ? '-gunluk' : ''}.xlsx`, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx(sheets) as Buffer | string, meta: { ...meta, sheets: sheets.length }, scope };
       }
       const columns: CsvColumn<Row>[] = res.columns.map((col) => ({ header: header(col), value: (r: Row) => cell(col, r) }));
-      return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, rows) as Buffer | string, meta };
-    });
+      return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, rows) as Buffer | string, meta, scope };
+    }, opts);
   }
 
   /**
