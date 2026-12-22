@@ -2,13 +2,15 @@ import { UnprocessableEntityException } from '@nestjs/common';
 import type { PosTicket, PosTicketLine, PosTicketPayment, Prisma } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
+import { earnFor, type ProgramType } from '../loyalty/loyalty';
+import { scopeAt, scopedReturn, scopedRows, scopeTest, ticketStart, type ScopedRow, type ScopedRules } from '../loyalty/loyalty-scope';
 import type { Pricing } from './pricing';
 import { lineShare } from './split';
 
 export type ProductRule = { itemId: string; points: number };
 export type ProductRules = { productMode: boolean; earn: ProductRule[]; rewards: ProductRule[] };
 export type EarnRow = { lineId: string; quantity: number; points: number; rewardQuantity?: number };
-export type LoyaltySnapshot = { mode: string; memberId: string; rows: EarnRow[]; points: number; total: number };
+export type LoyaltySnapshot = { mode: string; memberId: string; rows: EarnRow[]; points: number; total: number; /** SCOPED: seçilen ürünlerin kapanıştaki payı ve kuralı. */ scoped?: ScopedRow[]; rules?: ScopedRules };
 
 export async function productRules(tx: Tx, businessId: string) {
   const policy = await tx.posOpsPolicy.findUnique({ where: { businessId }, select: { loyaltyRules: true } });
@@ -66,6 +68,9 @@ export function productEarn(rules: ProductRules, lines: Line[], pricing: Pricing
   return rows;
 }
 
+/** Kazanımı tutar oranıyla değil kalem kalem izlenen adisyonlar. */
+export const LINE_MODES = ['PRODUCT', 'SCOPED'];
+
 /** Satış kancası uygun alışverişte tek kazanım yazar. Aynı işlem içinde
  * yüzdeyi ürün puanına çeviririz. Sonraki iade kapanış kuralını kullanır. */
 export async function settleProductEarn(tx: Tx, ticket: PosTicket, saleId: string, lines: Line[], pricing: Pricing, payments: PosTicketPayment[]) {
@@ -80,21 +85,31 @@ export async function settleProductEarn(tx: Tx, ticket: PosTicket, saleId: strin
     if (!program) return;
     const rules = program.type === 'POINTS' ? await productRules(tx, ticket.businessId) : null;
     const rows = rules && earn ? productEarn(rules, lines, pricing, payments) : [];
-    const points = rules ? rows.reduce((n, row) => n + row.points, 0) : earn?.points ?? 0;
+    // Ürün seçimi varsa kazanım yalnız seçilen kalemlerin ödenen tutarından (adisyonun açıldığı andaki seçimle).
+    const side = !rules && program.type !== 'DISCOUNT' ? (await scopeAt(tx, ticket.businessId, ticketStart(ticket))).earn : null;
+    const scoped = side ? scopedRows(lines, (id) => pricing.tops.get(id)?.net ?? 0, payments, await scopeTest(tx, ticket.businessId, side, lines.map((l) => l.menuItemId))) : undefined;
+    const programRules = { ...program, type: program.type as ProgramType };
+    const points = rules ? rows.reduce((n, row) => n + row.points, 0)
+      : scoped ? (earn ? earnFor(programRules, Math.min(earn.amount ?? 0, scoped.reduce((a, r) => a + r.amount, 0))) : 0)
+        : earn?.points ?? 0;
     if (points > 2_147_483_647) throw new UnprocessableEntityException('Kazanım sınırı aşıldı.');
-    snapshot = { mode: rules ? 'PRODUCT' : program.type, rows, points, memberId, total: ticket.total };
+    snapshot = {
+      mode: rules ? 'PRODUCT' : scoped ? 'SCOPED' : program.type, rows, points, memberId, total: ticket.total,
+      ...(scoped ? { scoped, rules: { type: programRules.type, earnRateBp: program.earnRateBp, minSpend: program.minSpend } } : {}),
+    };
     await tx.posTicket.update({ where: { id: ticket.id }, data: { loyaltySnapshot: snapshot as Prisma.InputJsonValue } });
   }
-  if (earn && snapshot.mode === 'PRODUCT' && earn.memberId === snapshot.memberId && earn.points !== snapshot.points) {
+  if (earn && LINE_MODES.includes(snapshot.mode) && earn.memberId === snapshot.memberId && earn.points !== snapshot.points) {
     const increment = snapshot.points - earn.points;
-    await tx.loyaltyTransaction.update({ where: { id: earn.id }, data: { points: snapshot.points, note: 'Ürün puanı' } });
+    await tx.loyaltyTransaction.update({ where: { id: earn.id }, data: { points: snapshot.points, ...(snapshot.mode === 'PRODUCT' ? { note: 'Ürün puanı' } : {}) } });
     await tx.loyaltyMember.update({ where: { id: memberId }, data: { balance: { increment }, earnedTotal: { increment } } });
   }
 }
 
 export function returnedPoints(snapshot: LoyaltySnapshot, prior: number, amount: number, quantities: Map<string, number>) {
-  if (snapshot.mode !== 'PRODUCT') return refundDelta(snapshot.points, snapshot.total, prior, amount);
+  if (!LINE_MODES.includes(snapshot.mode)) return refundDelta(snapshot.points, snapshot.total, prior, amount);
   if (prior + amount >= snapshot.total) return snapshot.points;
+  if (snapshot.scoped && snapshot.rules) return scopedReturn(snapshot.rules, snapshot.scoped, snapshot.points, quantities);
   return snapshot.rows.reduce((n, row) => n + refundDelta(row.points, row.quantity, 0, Math.max(0, (quantities.get(row.lineId) ?? 0) - (row.rewardQuantity ?? 0))), 0);
 }
 
@@ -111,17 +126,21 @@ export function rewardRefundOrder(
   const rest: Part[] = [];
   for (const p of payments) {
     const available = p.amount - p.refundedAmount;
-    const row = p.kind === 'LOYALTY' && Array.isArray(p.allocation)
-      ? p.allocation[0] as { lineId: string; points?: number } : null;
-    if (!row?.points) {
+    const rows = p.kind === 'LOYALTY' && Array.isArray(p.allocation) ? p.allocation as { lineId: string; amount: number; points?: number; reward?: boolean }[] : [];
+    if (!rows[0]?.points && !rows[0]?.reward) {
       ordinary.push({ id: p.id, available });
       continue;
     }
-    const left = amounts.get(row.lineId) ?? 0;
-    const take = Math.min(left, available);
+    // Seçili ürünlere verilen ödül birden çok kaleme dağılmış olabilir; her pay kendi kaleminin iadesinde döner.
+    let take = 0;
+    for (const row of rows[0].points ? rows.slice(0, 1) : rows) {
+      const left = amounts.get(row.lineId) ?? 0;
+      const part = Math.min(left, available - take, rows[0].points ? Infinity : row.amount);
+      take += part;
+      amounts.set(row.lineId, left - part);
+    }
     if (take) gifts.push({ id: p.id, available: take });
     if (available > take) rest.push({ id: p.id, available: available - take });
-    amounts.set(row.lineId, left - take);
   }
   return [...rest, ...ordinary, ...gifts];
 }

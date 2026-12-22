@@ -9,6 +9,7 @@ import { RateLimit } from '../common/rate-limit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../finance/finance-common';
 import { LoyaltyBusinessQueryDto } from '../loyalty/loyalty.dto';
+import { saveScope } from '../loyalty/loyalty-scope';
 import { applyTx } from '../loyalty/loyalty.service';
 import { MAIL_SENDER, MailSender } from '../mail/mail';
 import { campaignReady, emailDigest, FLAG_RULES, flagsFor, insightsFor, prepareVerification, readEmailToken, runLoyalty, verificationMail, verifyEmailRequired } from './loyalty-control';
@@ -262,6 +263,7 @@ export class PosLoyaltyControlController {
       const program = await tx.loyaltyProgram.findUnique({ where: { businessId } });
       if (program) await tx.loyaltyProgram.update({ where: { businessId }, data: { active: false, updatedById: access.membershipId, updatedByName: await actorName(tx, access) } });
       await tx.posOpsPolicy.updateMany({ where: { businessId }, data: { loyaltyRules: Prisma.DbNull, qrTopUp: false } });
+      await saveScope(tx, { accountId: access.accountId, businessId, membershipId: access.membershipId, name: await actorName(tx, access) }, { earnScope: null, rewardScope: null });
       const methods = await tx.posPaymentMethod.updateMany({ where: { businessId, archivedAt: null, kind: { not: 'LOYALTY' }, loyaltyAllowed: false }, data: { loyaltyAllowed: true } });
       const kept = await tx.loyaltyMember.count({ where: { businessId, deletedAt: null } });
       await audit(tx, access, { action: 'loyalty.setup_reset', entityType: 'LOYALTY_PROGRAM', entityId: program?.id ?? businessId, meta: { methodsReopened: methods.count, membersKept: kept } });

@@ -572,6 +572,9 @@ const sozluk: Record<string, string> = {
   "Şube kuralı bulunamadı.": "Правило филиала не найдено.",
   "Şube kuralı değişti. Talebi reddedip güncel kuralla yeni talep oluşturun.": "Правило филиала изменилось. Отклоните запрос и создайте новый по актуальному правилу.",
   "Bu dil hesabınızda açık değil.": "Этот язык недоступен для вашей учётной записи.",
+  "Seçilen ürün bu işletmede bulunamadı. Listeyi yenileyin.": "Выбранный товар не найден в этом заведении. Обновите список.",
+  "Seçilen kategori bu işletmede bulunamadı. Listeyi yenileyin.": "Выбранная категория не найдена в этом заведении. Обновите список.",
+  "Adisyonda sadakat ödülü olarak verilebilecek ürün yok.": "В счёте нет товара, который можно выдать как награду лояльности.",
 };
 
 export default sozluk;

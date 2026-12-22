@@ -572,6 +572,9 @@ const sozluk: Record<string, string> = {
   "Şube kuralı bulunamadı.": "لم يُعثر على قاعدة الفرع.",
   "Şube kuralı değişti. Talebi reddedip güncel kuralla yeni talep oluşturun.": "تغيّرت قاعدة الفرع. ارفضوا الطلب وأنشئوا طلبًا جديدًا بالقاعدة الحالية.",
   "Bu dil hesabınızda açık değil.": "هذه اللغة غير مفعّلة لحسابك.",
+  "Seçilen ürün bu işletmede bulunamadı. Listeyi yenileyin.": "لم يتم العثور على المنتج المحدد في هذه المنشأة. حدّث القائمة.",
+  "Seçilen kategori bu işletmede bulunamadı. Listeyi yenileyin.": "لم يتم العثور على الفئة المحددة في هذه المنشأة. حدّث القائمة.",
+  "Adisyonda sadakat ödülü olarak verilebilecek ürün yok.": "لا يوجد في الفاتورة منتج يمكن منحه كمكافأة ولاء.",
 };
 
 export default sozluk;

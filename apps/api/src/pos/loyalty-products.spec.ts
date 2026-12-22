@@ -81,6 +81,7 @@ describe('Kasada puan harcama', () => {
       let unlock = () => {};
       const tx = {
         loyaltyProgram: { findUnique: async () => ({ active: true, type: 'POINTS' }) },
+        loyaltyScope: { findFirst: async () => null },
         posOpsPolicy: { findUnique: async () => null },
         loyaltyTransaction: { create: write },
         loyaltyMember: {
