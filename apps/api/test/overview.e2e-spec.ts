@@ -5,7 +5,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 
-import { as, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
+import { as, createTestApp, signup, SignedUp, uniqueEmail, secretScan } from './helpers';
 
 const DAY = 86_400_000;
 const TZ = 'Europe/Istanbul';
@@ -213,7 +213,7 @@ describe('genel bakış: günlük satış ve personel maliyeti', () => {
       expect(res.body.labor.missingRates).toEqual([]);
       const logs = await api(A).get('/account/audit-logs?action=payroll.rate_set').expect(200);
       expect(logs.body.items.length).toBeGreaterThanOrEqual(4);
-      expect(JSON.stringify(logs.body.items.map((i: any) => i.meta))).not.toMatch(/12000|120/);
+      expect(secretScan(logs.body.items.map((i: any) => i.meta))).not.toMatch(/12000|120/);
       await api(A).delete(`/payroll/rates/${again.body.id}`).expect(200);
       const after = await api(A).get(`/payroll/members/${s3.membershipId}/rates`).expect(200);
       expect(after.body.rates).toHaveLength(0);

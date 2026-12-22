@@ -289,6 +289,9 @@ export function FloorScreen({ floor, loading, error, now: serverNow, settings, m
   return (
     <Box sx={{ minHeight: 0, minWidth: 0, height: '100%', display: 'grid', gridTemplateColumns: settings.showOpenTickets && !narrow ? 'minmax(0,1fr) clamp(268px, 23vw, 340px)' : 'minmax(0,1fr)', gridTemplateRows: 'minmax(0,1fr)' }}>
       <Box component="section" aria-label="Masa planı" sx={{ minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+        {floor.dayClosed && <Alert severity="warning" sx={{ position: 'sticky', top: 0, zIndex: 2, flexShrink: 0 }}>
+          {tr('Bu şubede iş günü kapandı. Yeni satış için sonraki iş gününü bekleyin.', 'This branch is closed for the business day. Sales resume next business day.')}
+        </Alert>}
         <Stack direction="row" alignItems="center" spacing={1} useFlexGap sx={{ px: 2, pt: { xs: 1, sm: 2 }, pb: 1, flexWrap: 'wrap', rowGap: 1 }}>
           <Box sx={{ flex: 1, minWidth: 110 }}>
             <Typography component="h1" sx={{ fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: 25, color: ds.ink }}>{tr('Masalar', 'Tables')}</Typography>

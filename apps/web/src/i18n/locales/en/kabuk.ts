@@ -3,6 +3,9 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Deneme ortamı': 'Demo environment',
+  'Bu deneme ortamında yeni hesap oluşturulamaz.': 'New accounts cannot be created in this demo environment.',
+  'Bu deneme ortamında parola yenileme e-postası gönderilmez.': 'Password reset emails are disabled in this demo environment.',
   'Şirket sahibi hesabınızla giriş yapın.': 'Sign in with your company owner account.',
   'Size tanımlanan @roofpos.com adresiyle giriş yapın.': 'Sign in with your assigned @roofpos.com address.',
   'Bayi ve iş ortaklığı başvurusu': 'Reseller and partnership application',

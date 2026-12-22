@@ -1,3 +1,4 @@
+import { readDemo } from '../../components/DemoNotice';
 import { useState } from 'react';
 import { Box, Button, ButtonBase, Dialog, DialogContent, DialogTitle, IconButton, Stack, Typography } from '@mui/material';
 import ArrowForward from '@mui/icons-material/ArrowForwardRounded';
@@ -36,13 +37,13 @@ export function StorefrontHero({ trial }: { trial: string }) {
         <Stack direction="row" useFlexGap flexWrap="wrap" justifyContent={{ xs: 'center', md: 'flex-start' }} gap={1} sx={{
           mt: 3.5, '& .MuiButton-root': { minHeight: 48, borderRadius: 99, px: { xs: 1.5, lg: 2.5 }, fontSize: { xs: 14, lg: 16 } },
         }}>
-          <Button component={Link} to={siteLinks.signup} variant="contained" endIcon={<ArrowForward />}
-            sx={{ bgcolor: brandColors.mint, color: brandColors.ink, '&:hover': { bgcolor: 'white' } }}>Ücretsiz deneyin</Button>
+          {!readDemo() && <Button component={Link} to={siteLinks.signup} variant="contained" endIcon={<ArrowForward />}
+            sx={{ bgcolor: brandColors.mint, color: brandColors.ink, '&:hover': { bgcolor: 'white' } }}>Ücretsiz deneyin</Button>}
           <Button component={Link} to="/#kasa" variant="outlined" sx={{ bgcolor: 'rgba(255,255,255,.1)', color: 'white',
             borderColor: 'rgba(255,255,255,.5)', backdropFilter: 'blur(14px)',
             '&:hover': { color: 'white', bgcolor: 'rgba(255,255,255,.2)', borderColor: 'white' } }}>Kasayı keşfet</Button>
         </Stack>
-        <Typography variant="body2" sx={{ mt: 1.75, color: 'rgba(255,255,255,.85)' }}>{trial}</Typography>
+        {!readDemo() && <Typography variant="body2" sx={{ mt: 1.75, color: 'rgba(255,255,255,.85)' }}>{trial}</Typography>}
       </Box>
       {/* Screen and background share one coordinate system, even when the photograph is cropped. */}
       <Box sx={{
