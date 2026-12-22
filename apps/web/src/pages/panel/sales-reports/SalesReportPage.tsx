@@ -97,6 +97,7 @@ import { SalesThresholdsDialog } from './SalesThresholdsDialog';
 import { ChannelSettlementsDialog } from './ChannelSettlementsDialog';
 import { ReceiptDetailDialog } from '../ReceiptDetail';
 import { currentLocale, t as translate, tx } from '../../../i18n';
+import { ProductCostSummary } from './ProductCostSummary';
 
 const PRINT_ID = 'sales-report-print';
 /** Yazdırırken yalnızca rapor görünür; menü, süzgeçler ve düğmeler gizlenir. */
@@ -276,7 +277,7 @@ const CHIP_LABELS: Record<string, string> = {
   orderType: tx('Satış türü'), groupId: tx('Rapor grubu'), products: tx('Ürünler'), product: tx('Ürün'), optionGroups: tx('Seçim grupları'), minQty: tx('En az adet'), q: tx('Ara'),
   line: tx('Kalem türü'), state: tx('Fiş durumu'), platform: tx('Platform'), segment: tx('Kanal'), excludeStaff: tx('Çalışan satışları hariç'), deleted: tx('Silindi'),
   treated: tx('İkram'), discounted: tx('İndirim'), waste: tx('Atık'), unposted: tx('Masaya eklenmedi'), approved: tx('Onaylandı'), unknownKitchen: tx('Gönderim bilgisi yok'),
-  discountLabel: tx('İndirim'), usage: tx('Dönem kullanımı'),
+  discountLabel: tx('İndirim'), usage: tx('Dönem kullanımı'), cost: tx('Maliyet ve kâr'),
 };
 const KEEP_ON_CLEAR = ['from', 'to', 'groupBy', 'dim', 'bucket', 'measure', 'limit', 'offset', 'weekly', 'days', 'day', 'day2', 'from2', 'to2', 'until', 'bos', 'sort'];
 const MULTI = ['staffs', 'devices', 'categories', 'products', 'methods', 'integrations', 'optionGroups'];
@@ -375,6 +376,7 @@ function Filters({ entry, params, set, options, result, mixed }: { mixed: boolea
           </Tabs>
           {v('segment') !== 'pos' && <Pick label={translate('Platform')} value={v('platform')} all={translate('Tümü')} options={text(options?.platforms)} onChange={one('platform')}/>}
           {v('segment') !== 'delivery' && <FormControlLabel label={translate('Paket satışlarını dahil et')} control={<Checkbox checked={!v('segment')} onChange={e => set({ segment: e.target.checked ? undefined : 'pos', platform: undefined })}/>}/>}
+          {choice('cost', translate('Maliyet ve kâr'), v('cost') === 'yes', 'yes')}
           {choice('excludeStaff',translate('Çalışan satışlarını hariç tut'),v('excludeStaff') === 'yes','yes')}
           {choice('deleted',translate('Silinmiş ürünleri göster'),v('deleted') === 'yes','yes')}
         </>}
@@ -545,7 +547,7 @@ function DataTable(props: { currency?: string | null; columns: ReportCol[]; rows
                         <ReportCell currency={props.currency} row={row} col={col} previous={props.columns[i - 1]}/>
                       </Link>
                     ) : <ReportCell currency={props.currency} row={row} col={col} previous={props.columns[i - 1]}/>}
-                    {col.key === 'coverage' && typeof row._recipe === 'string' && (
+                    {col.key === 'coverage' && !row._costState && typeof row._recipe === 'string' && (
                       <Link component={RouterLink} to={row._recipe} underline="hover" className="no-print" sx={{ display: 'block', fontSize: 12 }}
                         onClick={(e: { stopPropagation(): void }) => e.stopPropagation()}>
                         {translate('Reçeteye git')}
@@ -612,7 +614,7 @@ export function SalesReportPage() {
   const [params, setParams] = useSearchParams();
   const catalog = useSalesReportCatalog();
   const entry = catalog.data?.find((e) => e.slug === slug);
-  const qs = reportQs(params);
+  const qs = reportQs(params, slug);
   const { accountId } = useSession();
   const scope = JSON.stringify([accountId, slug, qs]);
   const [conflict, setConflict] = useState<{ scope: string; error: unknown }>();
@@ -665,6 +667,7 @@ export function SalesReportPage() {
   }
 
   const error = report.error ?? (conflict?.scope === scope ? conflict.error : null);
+  const costRequested = slug === 'sell-counts' && params.get('cost') === 'yes';
   const data = !error && !emptyDays && report.data && report.data.slug === entry.slug ? withQtyImpact(report.data) : undefined;
   const cellText = cellsForCurrency(data?.currency);
   const chart = data?.chart && (slug === 'matrix' || (data.chart.labels.length > 1 && data.chart.labels.length <= 62)) ? data.chart : undefined;
@@ -773,6 +776,7 @@ export function SalesReportPage() {
             {data.basis && <Typography sx={{ fontSize: 12 }}>{data.basis}</Typography>}
             {!!data.averageExcluded?.length && <Typography sx={{ fontSize: 12 }}>{averageExcludedText(data.averageExcluded)}</Typography>}
           </Box>
+          {costRequested && <ProductCostSummary key={scope} info={data.costInfo} currency={data.currency} />}
           {!!data.cards?.length && (
             <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: `repeat(${Math.min(data.cards.length, 6)}, 1fr)` }, mb: 2.5 }} role="group" aria-label={translate('Özet')}>
               {data.cards.map((card) => (
