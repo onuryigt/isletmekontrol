@@ -17,6 +17,38 @@ const noSleep = () => Promise.resolve();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 describe('komut kuyruğu', () => {
+  it('önceki komut tamamlanınca eski tahsilatı durdurur, sonraki komutu engellemez', async () => {
+    const send = vi.fn(async (_id: string, body: { version: number }) => ({
+      ticket: ticket({ version: body.version + 1 }), duplicate: false,
+    }));
+    const q = new CommandQueue(ticket({ version: 1 }), { open: vi.fn(), send });
+    const first = q.run({ type: 'SET_STAGE', stage: 'PAYING' });
+    const verify = vi.fn((current: Ticket) => {
+      if (current.version !== 1) throw new Error('Değişti');
+    });
+    const payment = q.run({ type: 'PAY', paymentMethodId: 'cash' }, 'pay', verify);
+    const next = q.run({ type: 'SET_STAGE', stage: 'ORDERING' });
+    await first;
+    await expect(payment).rejects.toThrow('Değişti');
+    expect(verify).toHaveBeenCalledWith(expect.objectContaining({ version: 2 }));
+    await expect(next).resolves.toMatchObject({ version: 3 });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ type: 'PAY' }));
+    expect(q.pending).toBe(0);
+  });
+
+  it('yanıt kaybında ön kontrol bir kere çalışır ve aynı kimlik yeniden gönderilir', async () => {
+    const verify = vi.fn();
+    const send = vi.fn().mockRejectedValueOnce(new TypeError('lost'))
+      .mockResolvedValueOnce({ ticket: ticket({ version: 2 }), duplicate: true });
+    const q = new CommandQueue(ticket({ version: 1 }), { open: vi.fn(), send, sleep: noSleep });
+    await q.run({ type: 'PAY', paymentMethodId: 'cash' }, 'same', verify);
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[0][1].clientOpId).toBe('same');
+    expect(send.mock.calls[1][1]).toEqual(send.mock.calls[0][1]);
+  });
+
   it('adisyon yoksa önce açar, komutları sırayla ve sunucunun sürümüyle gönderir', async () => {
     const log: string[] = [];
     let version = 1;

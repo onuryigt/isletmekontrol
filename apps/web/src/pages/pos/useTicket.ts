@@ -167,7 +167,7 @@ export function useTicket(
   }, [rt, setTicketId]);
 
   const runDirect = useCallback(
-    async (cmd: TicketCommand, opId: string = newOpId()): Promise<Ticket> => {
+    async (cmd: TicketCommand, opId: string = newOpId(), beforeSend?: (ticket: Ticket | null) => void): Promise<Ticket> => {
       if (rt.offline) throw new ApiError(0, ONLINE_ONLY_TEXT, 'OFFLINE');
       const cur = serverRef.current;
       if (cur?.localOnly) throw new ApiError(0, 'Bu adisyon henüz sunucuya ulaşmadı; bağlantı gelince yeniden deneyin.', 'POS_TICKET_LOCAL');
@@ -175,10 +175,11 @@ export function useTicket(
         await rt.engine.drain();
         if (rt.outbox.forTicket(cur.id).length) throw new ApiError(0, 'Kuyruktaki işlemler henüz gönderilmedi; gönderilince yeniden deneyin.', 'POS_QUEUE_PENDING');
       }
+      beforeSend?.(serverRef.current);
       const q = directQueue();
       setDirect((p) => [...p, { opId, cmd }]);
       try {
-        return await q.run(cmd, opId);
+        return await q.run(cmd, opId, beforeSend);
       } finally {
         setDirect((p) => p.filter((x) => x.opId !== opId));
       }
@@ -377,14 +378,28 @@ export function useTicket(
       // during PAY/status lookup must not silently rebase a cash replay.
       const seen = serverRef.current;
       const expectedRemaining = cmd.expectedRemaining ?? (seen?.id === ticketId ? amountsOf(seen).remaining : undefined);
+      const terminalId = rt.terminalId;
+      const unchanged = (current: Ticket | null) => {
+        if (!seen || !current || current.id !== ticketId || seen.id !== ticketId ||
+            current.status !== 'OPEN' || current.tableId !== seen.tableId ||
+            current.customerLabel !== seen.customerLabel || current.total !== seen.total ||
+            amountsOf(current).remaining !== amountsOf(seen).remaining) return false;
+        // Hızlı ödemede sıradaki tek değişiklik masanın ödeme aşamasına geçişi olabilir.
+        return current.version === seen.version || (!!seen.tableId && !seen.payingAt &&
+          !!current.payingAt && current.version === seen.version + 1);
+      };
+      const verify = (current: Ticket | null) => {
+        if (ticketId !== idRef.current || rt.staff?.membershipId !== staff.membershipId ||
+            rt.terminalId !== terminalId || (!o.queue && (!unchanged(current) || !unchanged(serverRef.current)))) {
+          throw new ApiError(409, 'Adisyon veya kasiyer değişti. Ödeme gönderilmedi.', 'POS_PAY_CHANGED');
+        }
+      };
       await rt.verifyBeforePayment(ticketId);
-      if (ticketId !== idRef.current || rt.staff?.membershipId !== staff.membershipId) {
-        throw new ApiError(409, 'Adisyon veya kasiyer değişti. Ödeme gönderilmedi.', 'POS_PAY_CHANGED');
-      }
+      verify(serverRef.current);
       const opId = newOpId();
       if (o.queue) return queuePay(cmd, opId, o.label, !!o.force);
       try {
-        const ticket = await runDirect(cmd, opId);
+        const ticket = await runDirect(cmd, opId, verify);
         // A replay or another terminal's settlement can add several payments
         // to this snapshot. Resolve the command by key, never by row order.
         const before = new Set(seen?.payments.map(p => p.id));
@@ -415,7 +430,7 @@ export function useTicket(
         // Kalem veya kişi dağılımını düz tutar olarak yeniden göndermek
         // aynı bakiye ile farklı bir ödeme kaydı yaratabilir.
         const simpleCash = (!cmd.mode || cmd.mode === 'AMOUNT' || cmd.mode === 'FULL') && !cmd.lines?.length;
-        if (o.cashFallback && simpleCash && !cmd.approval && !st && ticketId === idRef.current && rt.staff?.membershipId === staff.membershipId &&
+        if (o.cashFallback && simpleCash && !cmd.approval && !st && terminalId === rt.terminalId && ticketId === idRef.current && rt.staff?.membershipId === staff.membershipId &&
             rt.policy.enabled && rt.policy.allowCash && expectedRemaining !== undefined) {
           try {
             return await queuePay({ ...cmd, mode: 'AMOUNT', expectedRemaining }, opId, o.label);
