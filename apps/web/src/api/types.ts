@@ -214,6 +214,7 @@ export interface Unit {
 }
 
 export interface Member {
+  loginType?: 'PANEL' | 'TILL';
   id: string;
   status: MembershipStatus;
   user: User;
@@ -247,6 +248,7 @@ export interface DocumentSummary {
 }
 
 export interface PersonView {
+  loginType?: Member['loginType'];
   id: string;
   status: MembershipStatus;
   state: PersonState;
@@ -2202,7 +2204,7 @@ export interface BranchSalesTarget {
 }
 
 export interface NotificationCategoryPref {
-  code: 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'WEEKLY_SUMMARY' | 'ACCOUNT';
+  code: 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'WEEKLY_SUMMARY' | 'ASSISTANT_BRIEF' | 'ACCOUNT';
   label: string;
   description: string;
   /** Hesapla ilgili bildirimler kapatılamaz. */
@@ -2228,6 +2230,10 @@ export interface QuietHours {
 
 export interface NotificationPreferences {
   categories: NotificationCategoryPref[];
+  /** Asistan planı, erişilebilen şubeler ve bir sonraki kontrol. Eski sunucularda yok. */
+  assistantBrief?: { enabled: boolean; branchId: string | null; sendHour: number; risksOnly: boolean };
+  assistantBriefBranches?: { id: string; businessName: string; name: string; timezone: string; cutoffHour: number }[];
+  assistantBriefNextAt?: string | null;
   /** Bildirim alabilen kayıtlı telefon sayısı. */
   devices: number;
   /** Sunucuda telefon bildirimi gönderimi açık mı. */
@@ -3306,6 +3312,7 @@ export interface MemberProfile {
   today: string;
   timeZone: string;
   person: {
+    loginType?: Member['loginType'];
     id: string;
     fullName: string;
     email: string;

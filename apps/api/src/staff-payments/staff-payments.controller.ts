@@ -5,6 +5,7 @@ import type { Response } from 'express';
 import { Access } from '../access/access';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
+import { RequestKey, RequestKeyInfo } from '../common/request-key';
 import { FinanceDocumentUploadInterceptor } from '../finance/finance-document-upload.interceptor';
 import { PDF_MIME } from '../pdf/pdf';
 import { hrReportFilename, hrReportPdf } from './hr-report-pdf';
@@ -82,8 +83,8 @@ export class StaffPaymentsController {
 
   @Post()
   @RequirePermission('PAYROLL_MANAGE')
-  create(@CurrentAccess() access: Access, @Body() dto: CreateStaffPaymentDto) {
-    return this.payments.create(access, dto);
+  create(@CurrentAccess() access: Access, @Body() dto: CreateStaffPaymentDto, @RequestKey() key?: RequestKeyInfo) {
+    return this.payments.create(access, dto, key);
   }
 
   // --- Belgeler (dekont, makbuz; multipart, alan adı `file`) ---

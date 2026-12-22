@@ -19,18 +19,18 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import type { DepartureReason, Member, PersonView } from '../../../api/types';
 import { ErrorAlert, Loading } from '../../../components/common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
-import { fmtDate, fmtDay } from '../../../lib/format';
+import { fmtDate, fmtDateTime, fmtDay } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
 import { DEPARTURE_REASON_LABEL, DEPARTURE_REASONS, PERSON_INVALIDATE, PERSON_STATE, todayKey, useOwnershipOptions } from '../../../lib/personnel';
 import { useAccountMutation, useRoles } from '../../../lib/queries';
-import { useAccess } from '../../../lib/session';
+import { useAccess, useSession } from '../../../lib/session';
 import { MemberDialog } from '../PeopleDialogs';
 import { WageDialog } from '../WageDialog';
 import { PosPinSection } from '../pos/PosPinSection';
@@ -43,7 +43,7 @@ export function AccountTab({ id, card }: PersonTabProps) {
   const p = card.person;
   const roles = useRoles(can(access, 'ROLE_VIEW') && card.can.manageAccount);
   const [dialog, setDialog] = useState<'member' | 'wage' | 'depart' | 'rehire' | 'transfer' | null>(null);
-  const member: Member = { id: p.id, status: p.status, user: p.user, role: p.role, units: p.units, hiredOn: p.hiredOn, shiftEnabled: p.shiftEnabled, leftOn: p.leftOn, leaveReason: p.leaveReason };
+  const member: Member = { id: p.id, loginType: p.loginType, status: p.status, user: p.user, role: p.role, units: p.units, hiredOn: p.hiredOn, shiftEnabled: p.shiftEnabled, leftOn: p.leftOn, leaveReason: p.leaveReason };
 
   return (
     <Stack spacing={2}>
@@ -63,7 +63,9 @@ export function AccountTab({ id, card }: PersonTabProps) {
           <Fact label={t('Rol')}>{p.role.name}</Fact>
           <Fact label={t('Çalıştığı yerler')}>{p.allBranches ? t('Bütün hesap') : p.branches.map((b) => `${b.businessName} › ${b.name}`).join(', ')}</Fact>
           <Fact label={t('Hesaba katılma')}>{fmtDay(p.joinedAt)}</Fact>
-          <Fact label={t('E-posta')}>{p.user.email}</Fact>
+          {p.loginType === 'TILL'
+            ? <Fact label={t('Giriş')}>{t('Yalnızca kasada PIN ile')}</Fact>
+            : <Fact label={t('E-posta')}>{p.user.email || '—'}</Fact>}
           <Fact label={t('Telefon')}>{p.user.phone}</Fact>
         </FactGrid>
       </SectionCard>
@@ -71,7 +73,7 @@ export function AccountTab({ id, card }: PersonTabProps) {
       <Employment id={id} person={p} canManage={card.can.manageAccount} />
 
       {/* D1-9: satış ekranı PIN'i (yalnız durum; PIN gösterilmez). */}
-      <PosPinSection membershipId={id} name={p.user.fullName} self={!!p.self} active={p.state !== 'DEPARTED'} />
+      <PosPinSection key={id} membershipId={id} name={p.user.fullName} self={!!p.self} active={p.state !== 'DEPARTED'} till={p.loginType === 'TILL'} />
 
       {can(access, 'PAYROLL_VIEW') && p.state !== 'DEPARTED' && (
         <SectionCard title={t('Ücret')} subtitle={t('Saatlik ya da aylık ücret ve geçerlilik tarihleri.')} action={<Button onClick={() => setDialog('wage')}>{t('Ücreti aç')}</Button>}>
@@ -107,7 +109,7 @@ export function AccountTab({ id, card }: PersonTabProps) {
         )}
       </SectionCard>
 
-      {card.can.transferOwnership && (
+      {p.loginType !== 'TILL' && card.can.transferOwnership && (
         <SectionCard title={t('Hesap sahipliği')} subtitle={t('Hesabın sahibi olmayı bu kişiye devredebilirsiniz. Abonelik ve hesabı kapatma yetkisi yeni sahibe geçer.')}>
           <Button variant="outlined" color="error" onClick={() => setDialog('transfer')}>
             {t('Sahipliği {kisi} adlı kişiye devret', { kisi: p.user.fullName })}
@@ -117,7 +119,7 @@ export function AccountTab({ id, card }: PersonTabProps) {
 
       {dialog === 'member' && <MemberDialog member={member} roles={roles.data ?? []} onClose={() => setDialog(null)} />}
       {dialog === 'wage' && <WageDialog membershipId={id} personName={p.user.fullName} onClose={() => setDialog(null)} />}
-      {dialog === 'depart' && <DepartDialog id={id} name={p.user.fullName} hiredOn={p.hiredOn} onClose={() => setDialog(null)} />}
+      {dialog === 'depart' && <DepartDialog key={id} id={id} name={p.user.fullName} hiredOn={p.hiredOn} onClose={() => setDialog(null)} />}
       {dialog === 'rehire' && <RehireDialog id={id} name={p.user.fullName} hiredOn={p.hiredOn} onClose={() => setDialog(null)} />}
       {dialog === 'transfer' && <TransferDialog id={id} name={p.user.fullName} onClose={() => setDialog(null)} />}
     </Stack>
@@ -195,20 +197,36 @@ function Employment({ id, person, canManage }: { id: string; person: PersonView;
   );
 }
 
+interface DepartureCheck {
+  openAttendance: { branchName: string; clockInAt: string } | null;
+  openDrawers: { branchName: string; terminalName: string; openedAt: string }[];
+  openTickets: number;
+  hasPin: boolean;
+}
+
 function DepartDialog({ id, name, hiredOn, onClose }: { id: string; name: string; hiredOn: string | null; onClose(): void }) {
+  const { accountId, api, user } = useSession();
+  const check = useQuery({
+    queryKey: ['departure-check', accountId, user?.id, id],
+    queryFn: () => api.get<DepartureCheck>('/personnel/people/' + id + '/departure-check'),
+    retry: false, gcTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: false,
+  });
+  const work = check.data;
   const [leftOn, setLeftOn] = useState(todayKey());
   const [reason, setReason] = useState<DepartureReason>('RESIGNED');
   const [note, setNote] = useState('');
   const [removeShifts, setRemoveShifts] = useState(true);
   const save = useAccountMutation<void>(
     (api) => api.post(`/personnel/people/${id}/departure`, { leftOn, reason, note: note.trim() || null, removeFutureShifts: removeShifts }),
-    [...PERSON_INVALIDATE, 'shifts', 'branch-staff', 'personnel-changes'],
+    [...PERSON_INVALIDATE, 'shifts', 'branch-staff', 'personnel-changes', 'members-till-options', 'pos-pin-status', 'pos-staff'],
   );
   const future = leftOn > todayKey();
   const beforeHire = !!hiredOn && !!leftOn && leftOn < hiredOn;
+  const disabled = save.isPending || !leftOn || future || beforeHire || check.isFetching;
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    if (disabled) return;
     save.mutate(undefined, { onSuccess: onClose });
   }
   return (
@@ -216,6 +234,22 @@ function DepartDialog({ id, name, hiredOn, onClose }: { id: string; name: string
       <form onSubmit={submit} noValidate>
         <DialogTitle>{name}{t(': işten ayrılış')}</DialogTitle>
         <DialogContent>
+          <Box sx={{ mb: 2 }}>
+            {check.isFetching ? <Loading rows={1} /> : check.isError ? (
+              <Alert severity="warning" action={<Button disabled={save.isPending} onClick={() => void check.refetch()}>{t('Tekrar dene')}</Button>}>
+                {t('Açık işler kontrol edilemedi. Ayrılışı kaydetmeden önce kasayı ve mesaiyi kontrol edin.')}
+              </Alert>
+            )
+              : work && (
+                <Alert severity={work.openAttendance || work.openDrawers.length || work.openTickets ? 'warning' : 'info'}>
+                  <strong>{t('Açık adisyon sayısı')} · {work.openTickets}</strong>
+                  {work.openAttendance && <div>{t('Açık mesai')} · {work.openAttendance.branchName} · {fmtDateTime(work.openAttendance.clockInAt)}</div>}
+                  {work.openDrawers.map((drawer, i) => <div key={i}>{t('Açık kasa')} · {drawer.branchName} · {drawer.terminalName} · {fmtDateTime(drawer.openedAt)}</div>)}
+                  <div>{t('Ayrılıştan önce kasaları sayın ve çevrimdışı işlemleri eşitleyin.')}</div>
+                  {work.hasPin && <div>{t('Ayrılış kaydedilince PIN kaldırılır.')}</div>}
+                </Alert>
+              )}
+          </Box>
           <ErrorAlert error={save.error} />
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             {t('Kişi hesaba giremez ve Ayrılanlar listesine taşınır. Kartı ve geçmiş kayıtları silinmez; ayrılışı sonradan geri alabilirsiniz.')}
@@ -246,7 +280,7 @@ function DepartDialog({ id, name, hiredOn, onClose }: { id: string; name: string
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose}>{t('Vazgeç')}</Button>
-          <Button type="submit" variant="contained" color="error" disabled={save.isPending || !leftOn || future || beforeHire}>
+          <Button type="submit" variant="contained" color="error" disabled={disabled}>
             {t('Ayrılışı kaydet')}
           </Button>
         </DialogActions>

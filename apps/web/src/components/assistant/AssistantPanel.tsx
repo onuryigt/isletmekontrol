@@ -20,6 +20,7 @@ import {
   Alert,
   Box,
   Button,
+  ButtonBase,
   Chip,
   Dialog,
   DialogActions,
@@ -51,7 +52,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import {
   AI_INVALIDATE,
-  type AiCategory,
+  AI_PATH,
   type AiConversationRow,
   type AiMessage,
   type AskResponse,
@@ -63,7 +64,6 @@ import {
   type ConversationTopic,
   EFFORT_LABEL,
   speechRecognitionCtor,
-  filterPresets,
   fmtCredits,
   INVOICE_FILE_ACCEPT,
   type InvoiceDraftResponse,
@@ -86,7 +86,8 @@ import { ConfirmDialog, ErrorAlert, Loading } from '../common';
 import { StatusBadge } from '../ui';
 import { ASSISTANT_CHART_COLORS } from '../../design/tokens';
 import { currentLocale, t as translate } from '../../i18n';
-import { AnswerText, GroundingNote, sourceLabel } from './AnswerSources';
+import { AssistantActions, AssistantStart } from './AssistantStart';
+import { AnswerText, GroundingNote, isPanelSource, sourceLabel } from './AnswerSources';
 
 /** Ses tanıma dili: panelin etkin dili (Arapçada bölge etiketi gerekir). */
 const speechLocale = () => (currentLocale() === 'ar' ? 'ar-SA' : currentLocale());
@@ -124,7 +125,8 @@ export function AnswerChart({ data }: { data: ChartData }) {
   );
 }
 
-function MessageBubble({ m, onPick, onRate }: { m: AiMessage; onPick(key: string, question: string): void; onRate?(id: string, rating: 1 | -1): void }) {
+function MessageBubble({ m, onPick, onRate, disabled }: { m: AiMessage; disabled: boolean; onPick(key: string, question: string): void; onRate?(id: string, rating: 1 | -1): void }) {
+  const linked = m.sources.filter((s) => isPanelSource(s.path));
   const mine = m.role === 'USER';
   const chart = mine ? null : chartable(m.table);
   const [asChart, setAsChart] = useState(false);
@@ -145,7 +147,7 @@ function MessageBubble({ m, onPick, onRate }: { m: AiMessage; onPick(key: string
             {translate('Eklenen belge:')}{' '}{m.attachmentName}
           </Typography>
         )}
-        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
+        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
           {mine ? m.content : <AnswerText content={m.content} sources={m.sources} />}
         </Typography>
         {!mine && <GroundingNote grounding={m.grounding} asOf={m.asOf} intent={m.intent} />}
@@ -155,7 +157,16 @@ function MessageBubble({ m, onPick, onRate }: { m: AiMessage; onPick(key: string
             <ToggleButton value="chart">{translate('Grafik')}</ToggleButton>
           </ToggleButtonGroup>
         )}
-        {chart && asChart && <AnswerChart data={chart} />}
+        {chart && asChart && (
+          <>
+            <AnswerChart data={chart} />
+            {m.table && chart.points.length < m.table.rows.length && (
+              <Typography variant="caption" color="text.secondary">
+                {translate('Grafik ilk {n} satırı gösteriyor. Tümü için tabloya geçin.', { n: chart.points.length })}
+              </Typography>
+            )}
+          </>
+        )}
         {m.table && m.table.rows.length > 0 && !(chart && asChart) && (
           <TableContainer sx={{ mt: 1, maxHeight: 260 }}>
             <Table size="small" aria-label={translate('Yanıt tablosu')}>
@@ -183,20 +194,29 @@ function MessageBubble({ m, onPick, onRate }: { m: AiMessage; onPick(key: string
         {m.suggestions && m.suggestions.length > 0 && (
           <Stack direction="row" spacing={0.75} useFlexGap sx={{ mt: 1, flexWrap: 'wrap' }}>
             {m.suggestions.map((s) => (
-              <Chip key={s.key} size="small" variant="outlined" label={s.question} onClick={() => onPick(s.key, s.question)} />
+              <Chip key={s.key} disabled={disabled} variant="outlined" label={s.question} onClick={() => onPick(s.key, s.question)}
+                sx={{ minHeight: 44, height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal', py: 0.5 } }} />
             ))}
           </Stack>
         )}
       </Box>
       {!mine && (
         <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 0.5, flexWrap: 'wrap', alignItems: 'center' }}>
-          {m.sources
-            .filter((s) => s.path)
-            .map((s) => (
-              <Button key={s.path + s.label} size="small" component={RouterLink} to={s.path} sx={{ px: 0.5, minWidth: 0, fontWeight: s.cited ? 700 : undefined }}>
-                {s.ref ? `${s.ref} · ${sourceLabel(s)}` : sourceLabel(s)}
-              </Button>
-            ))}
+          {linked.length > 0 && (
+            <Stack role="group" aria-label={translate('Kaynaklar')} direction="row" spacing={0.75} useFlexGap
+              sx={{ width: '100%', flexWrap: 'wrap', alignItems: 'center' }}>
+              <Typography variant="caption" color="text.secondary">{translate('Kaynaklar')}</Typography>
+              {linked.map((s) => (
+                <Button key={s.path + s.label + s.ref} size="small" component={RouterLink} to={s.path}
+                  sx={{ minWidth: 0, minHeight: 44, overflowWrap: 'anywhere', fontWeight: s.cited ? 700 : undefined }}>
+                  {s.ref ? `${s.ref} · ${sourceLabel(s)}` : sourceLabel(s)}
+                </Button>
+              ))}
+            </Stack>
+          )}
+          {m.intent === 'invoice_draft' && (
+            <Button size="small" component={RouterLink} to={AI_PATH + '?sekme=baglantilar'}>{translate('Son yazma işlemleri')}</Button>
+          )}
           <Typography variant="caption" color="text.secondary">
             {m.credits > 0 ? translate('{fmtCredits} harcandı', { fmtCredits: fmtCredits(m.credits) }) : translate('Kredi harcanmadı')}
           </Typography>
@@ -221,6 +241,51 @@ function MessageBubble({ m, onPick, onRate }: { m: AiMessage; onPick(key: string
 }
 
 type TopicTab = ConversationTopic | 'ALL' | 'ARCHIVE';
+
+/** Yalnız bu konuşmada art arda tamamlanmış metin çiftlerini kullan.
+ * Belge, fatura ve eksik yanıtlar yeniden gönderilemez. */
+function questionPair(messages: AiMessage[], offset: number) {
+  const answer = messages.at(-1 - offset);
+  const question = messages.at(-2 - offset);
+  if (question?.role !== 'USER' || answer?.role !== 'ASSISTANT' || !question.content.trim()
+      || question.attachmentName || answer.attachmentName || answer.intent === 'invoice_draft' || answer.intent === 'document') return null;
+  return { question, answer };
+}
+
+function CompareAnswers({ messages, models }: { messages: AiMessage[]; models: { key: string; label: string }[] }) {
+  const [open, setOpen] = useState(false);
+  const previous = questionPair(messages, 2);
+  const latest = questionPair(messages, 0);
+  if (!previous || !latest) return null;
+  const title = translate('Son iki yanıtı karşılaştır');
+  return (
+    <>
+      <Button sx={{ minHeight: 44 }} onClick={() => setOpen(true)}>{title}</Button>
+      <Dialog open={open} onClose={() => setOpen(false)} aria-label={title} maxWidth="lg" fullWidth
+        sx={{ '& .MuiDialog-paper': { m: { xs: 1, sm: 4 }, width: { xs: 'calc(100% - 16px)', sm: '100%' } } }}>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogContent dividers sx={{ px: { xs: 1.5, sm: 3 } }}>
+          <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' } }}>
+            {[previous, latest].map(({ question, answer }, i) => (
+              <Stack component="section" key={answer.id} spacing={1} sx={{ minWidth: 0 }}>
+                <Typography component="h3" variant="subtitle2">
+                  {i === 0 ? translate('Önceki yanıt') : translate('Son yanıt')}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                  {fmtDateTime(answer.createdAt)}
+                  {answer.model && ' · ' + (models.find((m) => m.key === answer.model)?.label ?? answer.model)}
+                </Typography>
+                <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{question.content}</Typography>
+                <MessageBubble m={{ ...answer, suggestions: null }} disabled onPick={() => {}} />
+              </Stack>
+            ))}
+          </Box>
+        </DialogContent>
+        <DialogActions><Button sx={{ minHeight: 44 }} onClick={() => setOpen(false)}>{translate('Kapat')}</Button></DialogActions>
+      </Dialog>
+    </>
+  );
+}
 
 /** s-ai: konuşmayı yeniden adlandırma ve konusunu değiştirme penceresi. */
 function EditConversationDialog({ row, onClose }: { row: AiConversationRow | null; onClose(): void }) {
@@ -311,7 +376,7 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
         <Tab value="ARCHIVE" label={translate('Arşiv ({v})', { v: list.data?.archivedCount ?? 0 })} sx={{ minHeight: 36, py: 0.5 }} />
       </Tabs>
       <ErrorAlert error={list.error ?? archive.error} />
-      {list.isPending ? (
+      {list.error ? null : list.isPending ? (
         <Loading rows={2} />
       ) : list.data!.items.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
@@ -327,14 +392,14 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
               alignItems="center"
               sx={{ border: '1px solid', borderColor: c.id === activeId ? 'text.primary' : 'divider', borderRadius: 2, pl: 1.5 }}
             >
-              <Box sx={{ flex: 1, minWidth: 0, py: 0.75, cursor: 'pointer' }} onClick={() => onOpen(c.id)}>
-                <Typography variant="body2" noWrap fontWeight={600}>
+              <ButtonBase sx={{ flex: 1, minWidth: 0, minHeight: 44, py: 0.75, display: 'block', textAlign: 'start' }} onClick={() => onOpen(c.id)}>
+                <Typography component="span" variant="body2" noWrap fontWeight={600} sx={{ display: 'block' }}>
                   {c.title}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
-                  {translate(TOPIC_LABEL[c.topic] ?? c.topic)} · {fmtDateTime(c.lastMessageAt)} · {translate('{n} mesaj', { n: c.messageCount })} · {c.creditsUsed ? fmtCredits(c.creditsUsed) : translate('kredisiz')}
+                  {translate(TOPIC_LABEL[c.topic] ?? TOPIC_LABEL.GENERAL)} · {fmtDateTime(c.lastMessageAt)} · {translate('{n} mesaj', { n: c.messageCount })} · {c.creditsUsed ? fmtCredits(c.creditsUsed) : translate('kredisiz')}
                 </Typography>
-              </Box>
+              </ButtonBase>
               <Tooltip title={translate('Yeniden adlandır ya da konusunu değiştir')}>
                 <IconButton aria-label={translate('{title} konuşmasını düzenle', { title: c.title })} onClick={() => setEditing(c)}>
                   <EditIcon fontSize="small" />
@@ -379,9 +444,17 @@ function History({ onOpen, activeId, onDeleted }: { onOpen(id: string): void; ac
   );
 }
 
-export function AssistantPanel({ onClose, compact = false }: { onClose?: () => void; compact?: boolean }) {
+type PanelProps = { onClose?: () => void; compact?: boolean };
+
+export function AssistantPanel(props: PanelProps) {
+  const { user, accountId, view } = useSession();
+  // Bir hesaptaki metni, eki veya seçili şubeyi diğerine taşımayın.
+  return <PanelSession key={JSON.stringify([accountId, user?.id, !!view])} {...props} />;
+}
+
+function PanelSession({ onClose, compact = false }: PanelProps) {
   const overview = useAiOverview();
-  const { api, user } = useSession();
+  const { api, user, view: supportView } = useSession();
   const access = useAccess();
   const qc = useQueryClient();
   const [view, setView] = useState<View>('chat');
@@ -389,6 +462,8 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
   const conversation = useConversation(conversationId);
   const [pending, setPending] = useState<AiMessage[]>([]);
   const [text, setText] = useState('');
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [model, setModel] = useState('auto');
   const [effort, setEffort] = useState<AiEffort>('medium');
   const [listening, setListening] = useState(false);
@@ -400,9 +475,7 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
   });
   const [attachment, setAttachment] = useState<{ name: string; text: string } | null>(null);
   const [attachError, setAttachError] = useState<string | null>(null);
-  const [more, setMore] = useState(false);
-  const [presetQ, setPresetQ] = useState('');
-  const [category, setCategory] = useState<AiCategory | 'ALL'>('ALL');
+  const [readingFile, setReadingFile] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const invoiceRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -410,10 +483,10 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
   const [invoiceBranch, setInvoiceBranch] = useState('');
   const [invoiceKind, setInvoiceKind] = useState<'PURCHASE' | 'SALES'>('PURCHASE');
-  const canInvoice = can(access.data, 'INVOICE_CREATE');
-  const branches = useBranches(canInvoice);
+  const canInvoice = !supportView && can(access.data, 'INVOICE_CREATE') && !!overview.data?.features.invoiceRead;
+  const branches = useBranches(canInvoice && !!invoiceFile);
   const branchList = (branches.data ?? []).filter((b) => !b.archivedAt);
-  const draftBranch = invoiceBranch || (branchList.length === 1 ? branchList[0]!.id : '');
+  const draftBranch = branchList.length === 1 ? branchList[0]!.id : branchList.find((b) => b.id === invoiceBranch)?.id ?? '';
   const invoiceDraft = useMutation({
     mutationFn: (v: { file: File; branchId: string; kind: 'PURCHASE' | 'SALES' }) => {
       const form = new FormData();
@@ -430,24 +503,28 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
   });
 
   const ask = useMutation({
-    mutationFn: (body: object) => api.post<AskResponse>('/ai/ask', body),
-    onSuccess: async (res) => {
+    mutationFn: (body: { text: string; tool?: string }) => api.post<AskResponse>('/ai/ask', body),
+    onSuccess: async (res, body) => {
       setConversationId(res.conversation.id);
       setPending(res.messages);
-      setText('');
-      setAttachment(null);
+      if (!body.tool || editingId) {
+        setEditingId(null);
+        setText('');
+        setAttachment(null);
+      }
       await Promise.all(AI_INVALIDATE.map((k) => qc.invalidateQueries({ queryKey: [k] })));
     },
   });
 
   useEffect(() => {
     // Sunucudaki konuşma gelince geçici mesajlar bırakılır.
-    if (conversation.data) setPending([]);
+    const saved = conversation.data?.messages;
+    if (saved) setPending((items) => items.length && items.every((m) => saved.some((s) => s.id === m.id)) ? [] : items);
   }, [conversation.data]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView?.({ block: 'end' });
-  }, [conversation.data, pending]);
+    if (conversationId || invoiceFile || ask.error || attachError) endRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [conversationId, conversation.data, pending, invoiceFile, ask.error, invoiceDraft.error, attachError]);
 
   const messages = useMemo(() => {
     const saved = conversation.data?.messages ?? [];
@@ -455,29 +532,52 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
     return [...saved, ...pending.filter((m) => !ids.has(m.id))];
   }, [conversation.data, pending]);
 
-  if (overview.isPending) return <Loading rows={3} />;
-  if (overview.error) return <ErrorAlert error={overview.error} onRetry={() => overview.refetch()} />;
+  if (overview.isPending || overview.error) {
+    return (
+      <Stack spacing={1}>
+        {onClose && (
+          <IconButton sx={{ alignSelf: 'flex-end' }} aria-label={translate('Asistanı kapat')} onClick={onClose}>
+            <CloseIcon />
+          </IconButton>
+        )}
+        {overview.error ? <ErrorAlert error={overview.error} onRetry={() => overview.refetch()} /> : <Loading rows={3} />}
+      </Stack>
+    );
+  }
   const o = overview.data!;
-  const featured = o.presets.filter((p) => p.featured);
-  const filtered = filterPresets(o.presets, presetQ, category);
   const firstName = (user?.fullName ?? '').split(/\s+/)[0];
   const canFree = o.features.freeText;
   const canDoc = o.features.document;
+  const busy = ask.isPending || invoiceDraft.isPending || readingFile;
+  const disabled = busy || !o.features.assistant || !!supportView;
+  const composingInvoice = !!invoiceFile && canInvoice;
+  const last = questionPair(messages, 0);
+  const editing = last && editingId === last.question.id ? last : null;
+  const repeatTool = editing && text.trim() === editing.question.content.trim() && !attachment
+    ? o.presets.find((p) => p.key === editing.answer.intent)?.key : undefined;
 
   const send = (body: { text: string; tool?: string }) => {
-    if (ask.isPending) return;
-    ask.mutate({ ...body, ...(conversationId ? { conversationId } : {}), ...(model !== 'auto' ? { model } : {}), ...(effort !== 'medium' ? { effort } : {}), ...(attachment ? { attachment } : {}) });
+    if (disabled || composingInvoice || (!body.tool && attachment && !canDoc)) return;
+    // Hazır soruyu daima kredisiz çalıştır. Eki sadece yazılı soruyla gönder.
+    if (body.tool && !o.presets.some((p) => p.key === body.tool)) return;
+    ask.mutate({
+      ...body,
+      ...(conversationId ? { conversationId } : {}),
+      ...(!body.tool && model !== 'auto' ? { model } : {}),
+      ...(!body.tool && effort !== 'medium' ? { effort } : {}),
+      ...(!body.tool && attachment ? { attachment } : {}),
+    });
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const t = text.trim();
     if (!t) return;
-    send({ text: t });
+    send({ text: t, ...(repeatTool ? { tool: repeatTool } : {}) });
   };
   const onInvoiceFile = (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     e.target.value = '';
-    if (!f) return;
+    if (!f || disabled || !canInvoice) return;
     if (!isInvoiceFile(f)) {
       setAttachError(translate('Fatura için fotoğraf (JPEG, PNG, WebP), PDF ya da e-Fatura XML dosyası seçin.'));
       return;
@@ -489,19 +589,26 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
   const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     e.target.value = '';
-    if (!f) return;
+    if (!f || disabled) return;
     // Fotoğraf ve PDF metin olarak okunmaz: fatura taslağı yoluna gider.
-    if (canInvoice && o.features.invoiceRead && isInvoiceFile(f) && !/\.xml$/i.test(f.name)) {
+    if (canInvoice && isInvoiceFile(f)) {
       setAttachError(null);
       invoiceDraft.reset();
       setInvoiceFile(f);
       return;
     }
+    if (!canDoc) {
+      setAttachError(translate('Fatura için fotoğraf (JPEG, PNG, WebP), PDF ya da e-Fatura XML dosyası seçin.'));
+      return;
+    }
+    setReadingFile(true);
     try {
       setAttachment(await readAttachment(f));
       setAttachError(null);
     } catch (err) {
       setAttachError(err instanceof AttachmentError ? err.message : translate('Belge okunamadı.'));
+    } finally {
+      setReadingFile(false);
     }
   };
   const listen = () => {
@@ -527,16 +634,25 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
     setListening(true);
     rec.start();
   };
-  const fresh = () => {
-    setConversationId(null);
+  const selectConversation = (id: string | null) => {
+    setConversationId(id);
+    setEditingId(null);
+    setText('');
+    setAttachment(null);
+    setAttachError(null);
+    setInvoiceFile(null);
+    setInvoiceBranch('');
+    setInvoiceKind('PURCHASE');
+    invoiceDraft.reset();
+    rate.reset();
     setPending([]);
     setView('chat');
     ask.reset();
   };
 
   return (
-    <Stack spacing={1.5} sx={{ height: '100%', minHeight: 0 }}>
-      <Stack direction="row" alignItems="center" spacing={1}>
+    <Stack spacing={1.25} sx={{ height: '100%', minHeight: 0, minWidth: 0 }}>
+      <Stack direction="row" alignItems="center" spacing={0.5} useFlexGap flexWrap="wrap">
         <Typography component="h2" variant="h6" sx={{ flex: 1 }}>
           {translate('Asistan')}
         </Typography>
@@ -545,16 +661,24 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
             <StatusBadge status={balanceTone(o.balance)} label={fmtCredits(o.balance.balance)} />
           </span>
         </Tooltip>
-        <Tooltip title={translate('Yeni konuşma')}>
-          <IconButton aria-label={translate('Yeni konuşma')} onClick={fresh}>
-            <AddCommentIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
-        <Tooltip title={translate('Geçmiş')}>
-          <IconButton aria-label={translate('Konuşma geçmişi')} aria-pressed={view === 'history'} onClick={() => setView(view === 'history' ? 'chat' : 'history')}>
-            <HistoryIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
+        {!supportView && (
+          <>
+            <Tooltip title={translate('Yeni konuşma')}>
+              <span>
+                <IconButton aria-label={translate('Yeni konuşma')} disabled={busy} onClick={() => selectConversation(null)}>
+                  <AddCommentIcon fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
+            <Tooltip title={translate('Geçmiş')}>
+              <span>
+                <IconButton aria-label={translate('Konuşma geçmişi')} disabled={busy} aria-pressed={view === 'history'} onClick={() => setView(view === 'history' ? 'chat' : 'history')}>
+                  <HistoryIcon fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
+          </>
+        )}
         {onClose && (
           <IconButton aria-label={translate('Asistanı kapat')} onClick={onClose}>
             <CloseIcon fontSize="small" />
@@ -562,164 +686,185 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
         )}
       </Stack>
 
+      {supportView && <Alert severity="info">{translate('Salt okunur görüntüleme')}</Alert>}
       {!o.features.assistant && <Alert severity="info">{translate('Asistan yapay zekâ ayarlarında kapatılmış.')}</Alert>}
 
       {view === 'history' ? (
-        <History
-          activeId={conversationId}
-          onOpen={(id) => {
-            setConversationId(id);
-            setPending([]);
-            setView('chat');
-          }}
-          onDeleted={(id) => id === conversationId && fresh()}
-        />
+        <Box sx={{ minHeight: 0, overflowY: 'auto' }}>
+          <History activeId={conversationId} onOpen={selectConversation}
+            onDeleted={(id) => id === conversationId && selectConversation(null)} />
+        </Box>
       ) : (
         <>
-          <Box sx={{ flex: 1, minHeight: compact ? 200 : 280, overflowY: 'auto' }}>
-            {messages.length === 0 ? (
-              <Stack spacing={1.5}>
-                <Typography variant="h5" component="p">
-                  {o.greeting}
-                  {firstName ? `, ${firstName}` : ''}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  {translate('İşletmenizle ilgili soruları kendi yetkinizle yanıtlarım. Hazır sorular kredi harcamaz.')}
-                </Typography>
-                {o.presets.length === 0 ? (
-                  <Alert severity="info">{translate('Yetkinizde yanıtlayabileceğim hazır soru yok.')}</Alert>
-                ) : (
-                  <Stack spacing={0.75} aria-label={translate('Önerilen sorular')}>
-                    {featured.map((p) => (
-                      <Button key={p.key} variant="outlined" sx={{ justifyContent: 'flex-start', textAlign: 'left' }} onClick={() => send({ text: p.question, tool: p.key })} disabled={!o.features.assistant}>
-                        {p.question}
-                      </Button>
-                    ))}
-                    <Button size="small" sx={{ alignSelf: 'flex-start' }} onClick={() => setMore((v) => !v)} aria-expanded={more}>
-                      {more ? translate('Daha az soru') : translate('Daha fazla soru')}
-                    </Button>
-                  </Stack>
-                )}
-                {more && (
-                  <Stack spacing={1}>
-                    <TextField size="small" label={translate('Soru ara')} value={presetQ} onChange={(e) => setPresetQ(e.target.value)} />
-                    <ToggleButtonGroup size="small" exclusive value={category} onChange={(_e, v) => v && setCategory(v)} aria-label={translate('Soru kategorisi')} sx={{ flexWrap: 'wrap' }}>
-                      <ToggleButton value="ALL">{translate('Hepsi')}</ToggleButton>
-                      {o.categories.map((c) => (
-                        <ToggleButton key={c.key} value={c.key}>
-                          {c.label}
-                        </ToggleButton>
-                      ))}
-                    </ToggleButtonGroup>
-                    {filtered.length === 0 ? (
-                      <Typography variant="body2" color="text.secondary">
-                        {translate('Bu kategoride yetkinize uyan soru yok.')}
-                      </Typography>
-                    ) : (
-                      <Stack spacing={0.5} aria-label={translate('Bütün sorular')}>
-                        {filtered.map((p) => (
-                          <Button key={p.key} size="small" sx={{ justifyContent: 'flex-start', textAlign: 'left' }} onClick={() => send({ text: p.question, tool: p.key })}>
-                            {p.question}
-                          </Button>
-                        ))}
-                      </Stack>
-                    )}
-                  </Stack>
-                )}
-              </Stack>
+          <Stack spacing={1.5} sx={{ flex: 1, minHeight: compact ? 0 : 280, overflowY: 'auto', overflowX: 'hidden',
+            overscrollBehavior: compact ? 'contain' : 'auto', '& > *': { flexShrink: 0 } }}>
+            {!messages.length && <AssistantActions compact={compact} enabled={o.features.assistant} />}
+            {conversationId && !messages.length && conversation.isFetching ? (
+              <Loading rows={2} />
+            ) : messages.length === 0 ? (
+              <AssistantStart overview={o} name={firstName} disabled={disabled || composingInvoice}
+                onAsk={(p) => send({ text: p.question, tool: p.key })} />
             ) : (
               <Stack spacing={1.5} aria-live="polite">
-                {conversation.isFetching && !conversation.data && <Loading rows={2} />}
                 {messages.map((m) => (
                   <MessageBubble
                     key={m.id}
-                    m={m.id in rated ? { ...m, rating: rated[m.id] } : m}
+                    disabled={disabled || composingInvoice || !!editing}
+                    m={{
+                      ...m,
+                      rating: m.id in rated ? rated[m.id] : m.rating,
+                      suggestions: m.suggestions?.filter((s) => o.presets.some((p) => p.key === s.key)) ?? null,
+                    }}
                     onPick={(key, question) => send({ text: question, tool: key })}
-                    onRate={m.role === 'ASSISTANT' ? (id, rating) => rate.mutate({ id, rating }) : undefined}
+                    onRate={!supportView && m.role === 'ASSISTANT' ? (id, rating) => rate.mutate({ id, rating }) : undefined}
                   />
                 ))}
-                <div ref={endRef} />
               </Stack>
             )}
-          </Box>
+            {last && !supportView && !conversation.error && (
+              <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                {canFree && !invoiceFile && !attachment && !text && !listening && (
+                  <Button startIcon={<EditIcon />} disabled={disabled} sx={{ minHeight: 44 }} onClick={() => {
+                    setText(last.question.content);
+                    setEditingId(last.question.id);
+                    inputRef.current?.focus();
+                  }}>{translate('Soruyu düzenle')}</Button>
+                )}
+                <CompareAnswers key={last.answer.id} messages={messages} models={o.models} />
+              </Stack>
+            )}
+            {!!messages.length && <AssistantActions compact={compact} enabled={o.features.assistant} />}
+            {ask.isPending && <Typography variant="body2" role="status">{translate('Hazırlanıyor…')}</Typography>}
 
-          <ErrorAlert error={ask.error ?? conversation.error ?? rate.error ?? invoiceDraft.error} />
-          {attachError && <Alert severity="warning">{attachError}</Alert>}
-          {!canFree && (
-            <Typography variant="caption" color="text.secondary">
-              {o.providerAvailable
-                ? translate('Serbest soru yapay zekâ ayarlarında kapalı; hazır sorular çalışır.')
-                : translate('Serbest soru ve belge okuma için bir yapay zekâ sağlayıcısı tanımlı değil; hazır sorular ve onlara benzeyen sorular yanıtlanır.')}
-            </Typography>
-          )}
-          {o.features.invoiceRead && canInvoice && !invoiceFile && (
-            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-              <Button size="small" startIcon={<ReceiptIcon fontSize="small" />} onClick={() => invoiceRef.current?.click()} disabled={!o.features.assistant}>
-                {translate('Fatura fotoğrafı ya da PDF\'inden taslak')}
-              </Button>
-              <Button size="small" component={RouterLink} to="/panel/finans/faturalar/yeni">
-                {translate('Fatura formunda oku')}
-              </Button>
-            </Stack>
-          )}
-          {invoiceFile && (
-            <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 1.5 }} data-testid="ai-invoice-draft">
-              <Stack spacing={1}>
-                <Chip size="small" sx={{ alignSelf: 'flex-start' }} icon={<ReceiptIcon fontSize="small" />} label={translate('Fatura: {name}', { name: invoiceFile.name })} onDelete={() => setInvoiceFile(null)} />
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                  <ToggleButtonGroup size="small" exclusive value={invoiceKind} onChange={(_e, v) => v && setInvoiceKind(v)} aria-label={translate('Fatura türü')}>
-                    <ToggleButton value="PURCHASE">{translate('Alış')}</ToggleButton>
-                    <ToggleButton value="SALES">{translate('Satış')}</ToggleButton>
-                  </ToggleButtonGroup>
-                  {branchList.length > 1 && (
-                    <TextField select size="small" label={translate('Şube')} value={invoiceBranch} onChange={(e) => setInvoiceBranch(e.target.value)} sx={{ minWidth: 180 }}>
-                      {branchList.map((b) => (
-                        <MenuItem key={b.id} value={b.id}>
-                          {b.name}
-                        </MenuItem>
-                      ))}
-                    </TextField>
-                  )}
-                  <Button
-                    variant="contained"
-                    size="small"
-                    onClick={() => invoiceDraft.mutate({ file: invoiceFile, branchId: draftBranch, kind: invoiceKind })}
-                    disabled={!draftBranch || invoiceDraft.isPending}
-                  >
+            <ErrorAlert error={ask.error ?? conversation.error ?? rate.error} />
+            {attachError && <Alert severity="warning">{attachError}</Alert>}
+            {!canFree && o.features.assistant && (
+              <Typography variant="caption" color="text.secondary">
+                {o.providerAvailable
+                  ? translate('Serbest soru yapay zekâ ayarlarında kapalı; hazır sorular çalışır.')
+                  : translate('Serbest soru ve belge okuma için bir yapay zekâ sağlayıcısı tanımlı değil; hazır sorular ve onlara benzeyen sorular yanıtlanır.')}
+              </Typography>
+            )}
+            {canInvoice && !invoiceFile && !attachment && (
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                <Button size="small" startIcon={<ReceiptIcon fontSize="small" />} onClick={() => invoiceRef.current?.click()} disabled={disabled}>
+                  {translate('Fatura fotoğrafı ya da PDF\'inden taslak')}
+                </Button>
+                <Button size="small" component={RouterLink} to="/panel/finans/faturalar/yeni">
+                  {translate('Fatura formunda oku')}
+                </Button>
+              </Stack>
+            )}
+            {composingInvoice && (
+              <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 1.5 }} data-testid="ai-invoice-draft">
+                <Stack spacing={1}>
+                  <Typography variant="subtitle2">{translate('Önizleme')}</Typography>
+                  <Chip size="small" sx={{ maxWidth: '100%', alignSelf: 'flex-start' }} icon={<ReceiptIcon fontSize="small" />} label={translate('Fatura: {name}', { name: invoiceFile.name })} disabled={busy} onDelete={() => { setInvoiceFile(null); invoiceDraft.reset(); }} />
+                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                    <ToggleButtonGroup size="small" disabled={busy} exclusive value={invoiceKind} onChange={(_e, v) => v && setInvoiceKind(v)} aria-label={translate('Fatura türü')}>
+                      <ToggleButton value="PURCHASE">{translate('Alış')}</ToggleButton>
+                      <ToggleButton value="SALES">{translate('Satış')}</ToggleButton>
+                    </ToggleButtonGroup>
+                    <ErrorAlert error={branches.error} onRetry={() => branches.refetch()} />
+                    {branches.isPending && <Loading rows={1} />}
+                    {!branches.isPending && !branches.error && !branchList.length && <Alert severity="warning">{translate('Şube yok')}</Alert>}
+                    {branchList.length === 1 && <Typography variant="body2">{translate('Şube')} · {branchList[0]!.name}</Typography>}
+                    {branchList.length > 1 && (
+                      <TextField select size="small" label={translate('Şube')} disabled={busy} value={draftBranch} onChange={(e) => setInvoiceBranch(e.target.value)} sx={{ minWidth: 180 }}>
+                        {branchList.map((b) => (
+                          <MenuItem key={b.id} value={b.id}>
+                            {b.name}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                    )}
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary">
+                    {translate('Belge fatura okuyucusuyla okunur (kredi ya da hesabınızın kendi yapay zekâ anahtarı). Taslak kesinleşmez; açıp kontrol edersiniz, geri alınabilir.')}
+                  </Typography>
+                  {invoiceKind === 'PURCHASE' && <Alert severity="info">{translate('Alış faturasında tedarikçi bulunamazsa yeni cari kart açılabilir.')}</Alert>}
+                  <ErrorAlert error={invoiceDraft.error} />
+                  <Button variant="contained" onClick={() => invoiceDraft.mutate({ file: invoiceFile, branchId: draftBranch, kind: invoiceKind })}
+                    disabled={!draftBranch || disabled || !!branches.error || branches.isFetching}>
                     {invoiceDraft.isPending ? translate('Okunuyor…') : translate('Taslak çıkar')}
                   </Button>
                 </Stack>
-                <Typography variant="caption" color="text.secondary">
-                  {translate('Belge fatura okuyucusuyla okunur (kredi ya da hesabınızın kendi yapay zekâ anahtarı). Taslak kesinleşmez; açıp kontrol edersiniz, geri alınabilir.')}
-                </Typography>
-              </Stack>
-            </Box>
-          )}
-          {o.balance.exhausted && <Alert severity="warning">{translate('Bu ayın kredisi bitti. Hazır sorular kredi harcamadan çalışmaya devam eder.')}</Alert>}
+              </Box>
+            )}
+            {o.balance.exhausted && !o.ownKey && <Alert severity="warning">{translate('Bu ayın kredisi bitti. Hazır sorular kredi harcamadan çalışmaya devam eder.')}</Alert>}
 
-          <Box component="form" onSubmit={submit}>
+            {canFree && !composingInvoice && (
+              <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+                <Typography variant="caption" color="text.secondary">
+                  {translate('Yanıt')}
+                </Typography>
+                <ToggleButtonGroup size="small" exclusive value={effort} onChange={(_e, v: AiEffort | null) => v && setEffort(v)} aria-label={translate('Yanıt ayrıntısı')} sx={{ flexWrap: 'wrap' }}>
+                  {(Object.keys(EFFORT_LABEL) as AiEffort[]).map((k) => (
+                    <ToggleButton key={k} value={k}>
+                      {translate(EFFORT_LABEL[k])}
+                    </ToggleButton>
+                  ))}
+                </ToggleButtonGroup>
+              </Stack>
+            )}
+            {o.models.length > 0 && !composingInvoice && (
+              <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+                <Typography variant="caption" color="text.secondary">
+                  {translate('Model')}
+                </Typography>
+                <Select size="small" value={model} onChange={(e) => setModel(e.target.value)} inputProps={{ 'aria-label': translate('Model') }} sx={{ minWidth: 160, maxWidth: '100%' }}>
+                  <MenuItem value="auto">{translate('Otomatik')}</MenuItem>
+                  {modelsByProvider(o.models).flatMap((g) => [
+                    <ListSubheader key={`h-${g.provider}`}>{g.label}</ListSubheader>,
+                    ...g.models.map((m) => (
+                      <MenuItem key={m.key} value={m.key}>
+                        {m.label} · {multiplierLabel(m.creditMultiplier)}
+                        {m.recommended ? translate(' · Önerilen') : ''}
+                      </MenuItem>
+                    )),
+                  ])}
+                </Select>
+              </Stack>
+            )}
+            <div ref={endRef} />
+          </Stack>
+          <Box component="form" onSubmit={submit} sx={{ flexShrink: 0 }}>
+            {editing && text && !composingInvoice && (
+              <Stack direction="row" alignItems="center" sx={{ mb: 1, gap: 1 }}>
+                <Typography variant="caption" role="status" color="text.secondary" sx={{ flex: 1 }}>
+                  {repeatTool ? translate('Hazır sorular kredi harcamaz.') : translate('Önceki yanıt korunur. Tekrar göndermek kredi harcayabilir.')}
+                </Typography>
+                <Button sx={{ minHeight: 44 }} disabled={busy} onClick={() => { setEditingId(null); setText(''); }}>
+                  {translate('Vazgeç')}
+                </Button>
+              </Stack>
+            )}
             {attachment && (
-              <Chip size="small" sx={{ mb: 1 }} label={translate('Belge: {name}', { name: attachment.name })} onDelete={() => setAttachment(null)} />
+              <Chip size="small" sx={{ mb: 1, maxWidth: '100%' }} disabled={busy} label={translate('Belge: {name}', { name: attachment.name })} onDelete={() => setAttachment(null)} />
             )}
             <TextField
               fullWidth
               size="small"
               multiline
               maxRows={4}
+              inputRef={inputRef}
               label={translate('Sorunuzu yazın')}
               value={text}
-              onChange={(e) => setText(e.target.value.slice(0, 2000))}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) submit(e);
+              onChange={(e) => {
+                setText(e.target.value.slice(0, 2000));
+                if (!e.target.value) setEditingId(null);
               }}
-              disabled={!o.features.assistant}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e);
+              }}
+              disabled={disabled || composingInvoice}
               slotProps={{
                 input: {
                   endAdornment: (
                     <InputAdornment position="end">
-                      <Tooltip title={canDoc ? (canInvoice && o.features.invoiceRead ? translate('Belge ekle (.txt, .csv, .md, .json; fatura fotoğrafı ya da PDF)') : translate('Belge ekle (.txt, .csv, .md, .json)')) : translate('Belge okuma için sağlayıcı gerekir')}>
+                      <Tooltip title={canDoc ? (canInvoice ? translate('Belge ekle (.txt, .csv, .md, .json; fatura fotoğrafı ya da PDF)') : translate('Belge ekle (.txt, .csv, .md, .json)')) : canInvoice ? translate('Fatura fotoğrafı ya da PDF\'inden taslak') : translate('Belge okuma için sağlayıcı gerekir')}>
                         <span>
-                          <IconButton aria-label={translate('Belge ekle')} onClick={() => fileRef.current?.click()} disabled={!o.features.assistant}>
+                          <IconButton aria-label={translate('Belge ekle')} onClick={() => fileRef.current?.click()} disabled={disabled || composingInvoice || !!editing || (!canDoc && !canInvoice) || !!attachment}>
                             <AttachFileIcon fontSize="small" />
                           </IconButton>
                         </span>
@@ -727,13 +872,13 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
                       {Speech && (
                         <Tooltip title={listening ? translate('Dinleniyor…') : translate('Sesle sor')}>
                           <span>
-                            <IconButton aria-label={translate('Sesle sor')} aria-pressed={listening} color={listening ? 'error' : 'default'} onClick={listen} disabled={!o.features.assistant || listening}>
+                            <IconButton aria-label={translate('Sesle sor')} aria-pressed={listening} color={listening ? 'error' : 'default'} onClick={listen} disabled={disabled || composingInvoice || listening}>
                               <MicIcon fontSize="small" />
                             </IconButton>
                           </span>
                         </Tooltip>
                       )}
-                      <IconButton type="submit" aria-label={translate('Gönder')} disabled={!text.trim() || ask.isPending || !o.features.assistant}>
+                      <IconButton type="submit" aria-label={translate('Gönder')} disabled={!text.trim() || disabled || composingInvoice || (!!attachment && !canDoc)}>
                         <SendIcon fontSize="small" />
                       </IconButton>
                     </InputAdornment>
@@ -745,45 +890,12 @@ export function AssistantPanel({ onClose, compact = false }: { onClose?: () => v
               ref={fileRef}
               type="file"
               hidden
-              accept={`.txt,.csv,.md,.json,text/plain,text/csv,application/json${canInvoice && o.features.invoiceRead ? ',.jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf' : ''}`}
+              accept={[canDoc && '.txt,.csv,.md,.json,text/plain,text/csv,application/json', canInvoice && INVOICE_FILE_ACCEPT].filter(Boolean).join(',')}
               onChange={onFile}
               data-testid="ai-file"
             />
             <input ref={invoiceRef} type="file" hidden accept={INVOICE_FILE_ACCEPT} onChange={onInvoiceFile} data-testid="ai-invoice-file" />
           </Box>
-          {canFree && (
-            <Stack direction="row" spacing={1} alignItems="center">
-              <Typography variant="caption" color="text.secondary">
-                {translate('Yanıt')}
-              </Typography>
-              <ToggleButtonGroup size="small" exclusive value={effort} onChange={(_e, v: AiEffort | null) => v && setEffort(v)} aria-label={translate('Yanıt ayrıntısı')}>
-                {(Object.keys(EFFORT_LABEL) as AiEffort[]).map((k) => (
-                  <ToggleButton key={k} value={k}>
-                    {translate(EFFORT_LABEL[k])}
-                  </ToggleButton>
-                ))}
-              </ToggleButtonGroup>
-            </Stack>
-          )}
-          {o.models.length > 0 && (
-            <Stack direction="row" spacing={1} alignItems="center">
-              <Typography variant="caption" color="text.secondary">
-                {translate('Model')}
-              </Typography>
-              <Select size="small" value={model} onChange={(e) => setModel(e.target.value)} inputProps={{ 'aria-label': translate('Model') }} sx={{ minWidth: 200 }}>
-                <MenuItem value="auto">{translate('Otomatik')}</MenuItem>
-                {modelsByProvider(o.models).flatMap((g) => [
-                  <ListSubheader key={`h-${g.provider}`}>{g.label}</ListSubheader>,
-                  ...g.models.map((m) => (
-                    <MenuItem key={m.key} value={m.key}>
-                      {m.label} · {multiplierLabel(m.creditMultiplier)}
-                      {m.recommended ? translate(' · Önerilen') : ''}
-                    </MenuItem>
-                  )),
-                ])}
-              </Select>
-            </Stack>
-          )}
         </>
       )}
     </Stack>

@@ -148,6 +148,7 @@ import { useApprovalSummary } from '../../lib/phase41';
 import { waitingCount } from '../../lib/shiftRequests';
 import { MODULE_LABEL, moduleBlocking, moduleOn, type ModuleKey, MODULES_PATH } from '../../lib/modules';
 import { useAccess, useSession } from '../../lib/session';
+import { DocumentNotices } from './DocumentNotices';
 import { ColorModeButton } from '../../components/ColorModeButton';
 import { ColorModeSwitch } from '../../components/ColorModeSwitch';
 import { Loading } from '../../components/common';
@@ -621,7 +622,7 @@ function PanelShell({ pos }: { pos: boolean }) {
   const drawerWidth = pos ? 268 : DRAWER;
   const [open, setOpen] = useState(false);
   const { data: access } = useAccess();
-  const { user, accounts, selectAccount, logout } = useSession();
+  const { user, accounts, accountId, selectAccount, logout } = useSession();
   const navigate = useNavigate();
   const location = useLocation();
   const [accountMenu, setAccountMenu] = useState<HTMLElement | null>(null);
@@ -846,6 +847,7 @@ function PanelShell({ pos }: { pos: boolean }) {
             </Suspense>
           )}
           <TwoFactorRequiredNotice access={access} pathname={location.pathname} />
+          <DocumentNotices key={JSON.stringify([accountId, user?.id, menuScope])} />
           <Suspense fallback={<Loading />}>
             <Outlet />
           </Suspense>

@@ -2409,6 +2409,12 @@ model NotificationPreference {
   quietMode     QuietMode @default(DIGEST) @map("quiet_mode")
   /// Tür bazında sessize alınanlar: { "TASK_ASSIGNED": "ISO tarih" | null (süresiz) }.
   mutedKinds    Json      @default("{}") @map("muted_kinds")
+  /// Şube seçilince açılır. Bir üyelik günde en fazla bir özet alır.
+  assistantBriefBranchId  String?   @map("assistant_brief_branch_id") @db.Uuid
+  assistantBriefHour      Int       @default(9) @map("assistant_brief_hour")
+  assistantBriefRisksOnly Boolean   @default(false) @map("assistant_brief_risks_only")
+  assistantBriefNextAt    DateTime? @map("assistant_brief_next_at")
+  assistantBriefLastDay   DateTime? @map("assistant_brief_last_day") @db.Date
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
   account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -2416,6 +2422,7 @@ model NotificationPreference {
 
   @@unique([accountId, membershipId])
   @@index([accountId])
+  @@index([assistantBriefNextAt])
   @@map("notification_preferences")
 }
 
@@ -13854,4 +13861,21 @@ model LoyaltyBirthdaySend {
   @@index([accountId])
   @@index([businessId, createdAt], map: "loyalty_birthday_sends_business_idx")
   @@map("loyalty_birthday_sends")
+}
+
+/// Yanıtı kaybolan mali kayıt isteğinin anahtarı (docs/mali-kayit-tekrari.md).
+/// Kayıtla aynı işlemde yazılır; gövde değil özeti tutulur; 30 gün sonra silinir.
+model RequestKey {
+  accountId String   @map("account_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  key       String   @db.Uuid
+  route     String
+  bodyHash  String   @map("body_hash")
+  /// İlk isteğin oluşturduğu kayıt (gider, fatura, diğer ödeme, personel ödemesi).
+  recordId  String   @map("record_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@id([accountId, userId, key])
+  @@index([createdAt])
+  @@map("request_keys")
 }

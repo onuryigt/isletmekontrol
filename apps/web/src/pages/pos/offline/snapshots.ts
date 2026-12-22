@@ -9,11 +9,13 @@ import type { SalePackage, TerminalHome, Ticket } from '../../../lib/pos';
 import type { FloorView, TerminalSettings } from '../../../lib/posFloor';
 import type { TerminalOps } from '../../../lib/posTicketOps';
 import type { PosDb } from './idb';
+import type { HubInfo } from './hub/link';
 
 export interface SnapshotMap {
   home: TerminalHome;
   settings: TerminalSettings;
-  ops: TerminalOps;
+  [key: `ops:${string}`]: TerminalOps | null;
+  [key: `hubRole:${string}`]: Pick<HubInfo, 'role' | 'terminalId' | 'name' | 'epoch'> | null;
   floor: FloorView;
   package: SalePackage;
 }
@@ -25,6 +27,11 @@ interface Stored<T> {
 }
 
 const TICKETS = 'tickets';
+export const OPS_TTL = 24 * 60 * 60 * 1000;
+
+function opsKey(terminalId: string, membershipId: string): `ops:${string}` {
+  return `ops:${JSON.stringify([terminalId, membershipId])}`;
+}
 
 export class Snapshots {
   private cache = new Map<string, Stored<unknown>>();
@@ -32,6 +39,29 @@ export class Snapshots {
   private ticketChain: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly db: PosDb) {}
+
+  // Yerel ağdaki rol, kasa uygulamasının bağlantı yapılandırması değildir.
+  // Sunucunun yanıtını veya adres, parola ve anahtarlarını burada saklama.
+  saveHubRole(owner: string, info: HubInfo | null) {
+    return this.save(`hubRole:${owner}`, info && {
+      role: info.role, terminalId: info.terminalId, name: info.name, epoch: info.epoch,
+    });
+  }
+
+  async loadHubRole(owner: string, device: string): Promise<HubInfo | null> {
+    const row = await this.loadStored(`hubRole:${owner}`);
+    const info = row?.value;
+    if (!row || !info) return null;
+    const age = Date.now() - Date.parse(row.savedAt);
+    if (!Number.isFinite(age) || age < 0 || age >= OPS_TTL ||
+        (info.role !== 'hub' && info.role !== 'client') || typeof info.terminalId !== 'string' ||
+        !info.terminalId || (info.role === 'hub') !== (device === info.terminalId) ||
+        !Number.isSafeInteger(info.epoch) || info.epoch < 0) return null;
+    return {
+      role: info.role, terminalId: info.terminalId, name: typeof info.name === 'string' ? info.name : null,
+      epoch: info.epoch, addresses: [], port: 0,
+    };
+  }
 
   async save<K extends SnapshotKey>(key: K, value: SnapshotMap[K]): Promise<void> {
     const s: Stored<SnapshotMap[K]> = { value, savedAt: new Date().toISOString() };
@@ -61,11 +91,29 @@ export class Snapshots {
     if (hit) return hit;
     try {
       const s = await this.db.get<Stored<SnapshotMap[K]>>('snapshots', key);
+      // Disk okunurken sunucudan daha güncel bir yanıt (yetki iptali dahil) gelebilir.
+      const latest = this.cache.get(key) as Stored<SnapshotMap[K]> | undefined;
+      if (latest) return latest;
       if (s) this.cache.set(key, s);
       return s ?? null;
     } catch {
       return null;
     }
+  }
+
+  /** Ortak eski 'ops' kaydının kime ait olduğu bilinemez. Yalnız bu cihaz ve kişinin kaydı okunur. */
+  async saveOps(terminalId: string, membershipId: string, value: TerminalOps | null): Promise<void> {
+    if (terminalId && membershipId) await this.save(opsKey(terminalId, membershipId), value);
+  }
+
+  async loadOps(terminalId: string, membershipId: string) {
+    if (!terminalId || !membershipId) return null;
+    const s = await this.loadStored(opsKey(terminalId, membershipId));
+    if (!s?.value?.can) return null;
+    const at = Date.parse(s.savedAt);
+    const now = Date.now();
+    if (!Number.isFinite(at) || at > now || now - at >= OPS_TTL) return null;
+    return { ops: s.value, expiresAt: at + OPS_TTL };
   }
 
   private async ticketMap(): Promise<Record<string, Ticket>> {

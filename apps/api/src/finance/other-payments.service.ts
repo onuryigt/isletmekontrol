@@ -3,7 +3,8 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
-import { PrismaService } from '../db/prisma.service';
+import { oncePerRequest, RequestKeyInfo, requestRecordRemoved } from '../common/request-key';
+import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { dayIn } from '../workforce/dates';
@@ -122,36 +123,50 @@ export class OtherPaymentsService {
     return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, rows) as string | Buffer, meta };
   }
 
-  create(access: Access, dto: CreateOtherPaymentDto) {
-    return this.db.run(access, async (tx) => {
-      const branch = await coveredBranch(tx, access, dto.branchId, ['FINANCE_MANAGE'], { active: true });
-      const day = mustDay(dto.businessDate);
-      if (day > businessToday(branch, this.now())) throw new BadRequestException('İleri tarihli kayıt girilemez.');
-      const name = await actorName(tx, access);
-      const row = await tx.otherPayment.create({
-        data: {
-          accountId: access.accountId,
-          businessId: branch.businessId,
-          branchId: branch.id,
-          direction: dto.direction,
-          businessDate: dbDate(day),
-          counterparty: clean(dto.counterparty),
-          description: clean(dto.description) ?? '',
-          paymentMethod: dto.paymentMethod,
-          amount: dto.amount,
-          createdById: access.membershipId,
-          createdByName: name,
-        },
-        include: INCLUDE,
-      });
-      await audit(tx, access, {
-        action: 'finance.other_payment_created',
-        entityType: 'OTHER_PAYMENT',
-        entityId: row.id,
-        meta: { branchName: branch.name, direction: dto.direction, businessDate: day, amount: dto.amount, counterparty: row.counterparty },
-      });
-      return this.view(access, row, new Map());
+  create(access: Access, dto: CreateOtherPaymentDto, request?: RequestKeyInfo) {
+    return this.db.run(access, (tx) =>
+      oncePerRequest(tx, access, request, (id) => this.createIn(tx, access, dto, id), (id) => this.createdBefore(tx, access, id)),
+    );
+  }
+
+  private async createIn(tx: Tx, access: Access, dto: CreateOtherPaymentDto, id?: string) {
+    const branch = await coveredBranch(tx, access, dto.branchId, ['FINANCE_MANAGE'], { active: true });
+    const day = mustDay(dto.businessDate);
+    if (day > businessToday(branch, this.now())) throw new BadRequestException('İleri tarihli kayıt girilemez.');
+    const name = await actorName(tx, access);
+    const row = await tx.otherPayment.create({
+      data: {
+        id,
+        accountId: access.accountId,
+        businessId: branch.businessId,
+        branchId: branch.id,
+        direction: dto.direction,
+        businessDate: dbDate(day),
+        counterparty: clean(dto.counterparty),
+        description: clean(dto.description) ?? '',
+        paymentMethod: dto.paymentMethod,
+        amount: dto.amount,
+        createdById: access.membershipId,
+        createdByName: name,
+      },
+      include: INCLUDE,
     });
+    await audit(tx, access, {
+      action: 'finance.other_payment_created',
+      entityType: 'OTHER_PAYMENT',
+      entityId: row.id,
+      meta: { branchName: branch.name, direction: dto.direction, businessDate: day, amount: dto.amount, counterparty: row.counterparty },
+    });
+    return this.view(access, row, new Map());
+  }
+
+  /** Yinelenen istek: ilk kaydın güncel hali. Girme yetkisi yeniden aranır. */
+  private async createdBefore(tx: Tx, access: Access, id: string) {
+    const p = await tx.otherPayment.findUnique({ where: { id }, include: INCLUDE });
+    if (!p) throw requestRecordRemoved();
+    await coveredBranch(tx, access, p.branchId, ['FINANCE_MANAGE']);
+    if (p.deletedAt) throw requestRecordRemoved();
+    return this.view(access, p, await documentsOf(tx, 'OTHER_PAYMENT', [id]));
   }
 
   /** Düzenleme: onaylanmış kayıt değiştirilemez; reddedilen kayıt düzenlenince yeniden onaya düşer. */

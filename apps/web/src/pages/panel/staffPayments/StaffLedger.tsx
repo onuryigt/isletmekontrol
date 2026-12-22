@@ -43,6 +43,7 @@ import { saveBlob } from '../../../lib/download';
 import { kurusOf, tlInput } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { useSaveWithDocument } from '../SaveWithDocument';
 import { useSession } from '../../../lib/session';
 import {
   BANK_SUGGESTIONS,
@@ -210,15 +211,18 @@ export function StaffEntryDialog(props: {
   const bankChoices = (banks.data?.items ?? []).filter((b) => !b.archived || b.id === d.bankAccountId);
   const bankLocked = !!entry?.bankLineId;
 
-  const save = useAccountMutation(async (api, body: Record<string, unknown>) => {
-    const saved = entry ? await api.patch<StaffEntry>(`/staff-payments/${entry.id}`, body) : await api.post<StaffEntry>('/staff-payments', body);
-    if (file && saved?.id) {
-      const form = new FormData();
-      form.append('file', file);
-      await api.upload(`/staff-payments/${saved.id}/documents`, form);
-    }
-    return saved;
-  }, STAFF_PAYMENT_INVALIDATE);
+  const save = useSaveWithDocument<StaffEntry>({
+    create: !entry,
+    waitFor: entry ? 'staff-payments' : undefined,
+    file,
+    path: id => `/staff-payments/${id}/documents`,
+    invalidate: STAFF_PAYMENT_INVALIDATE,
+    onClose: props.onClose,
+    onDone: props.onClose,
+    write: (api, body, init) => entry
+      ? api.patch<StaffEntry>(`/staff-payments/${entry.id}`, body)
+      : api.post<StaffEntry>('/staff-payments', body, init),
+  });
 
   const choices = props.people.filter((p) => !p.left || p.membershipId === d.membershipId);
   const submit = () => {
@@ -243,12 +247,12 @@ export function StaffEntryDialog(props: {
         bankAccountId: transfer ? d.bankAccountId || null : null,
         description: d.description.trim() || null,
       },
-      { onSuccess: props.onClose },
     );
   };
 
+  if (save.dialog) return save.dialog;
   return (
-    <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : props.onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{entry ? t('{KIND_LABEL} kaydını düzenle', { KIND_LABEL: t(KIND_LABEL[entry.kind]) }) : payment ? t('Ödeme ekle') : t('Hak ediş ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -370,7 +374,7 @@ export function StaffEntryDialog(props: {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {t('Kaydet')}
         </Button>

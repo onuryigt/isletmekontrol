@@ -68,6 +68,7 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION pos_marketplace_due() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION pos_fiscal_due_accounts() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION notification_outbox_due_account_ids(timestamp) TO ${r}`,
+      `GRANT EXECUTE ON FUNCTION assistant_brief_due_account_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION billing_job_account_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION shift_request_open_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION task_recurrence_account_ids() TO ${r}`,
@@ -78,6 +79,9 @@ async function applyAppRole(databaseUrl, role) {
       `GRANT EXECUTE ON FUNCTION branch_document_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION product_launch_due_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION finance_account_ids() TO ${r}`,
+      // Mali kayıt istek anahtarları: süresi geçmiş satırı olan hesaplar; satırlar yazılır, okunur, silinir, değişmez.
+      `GRANT EXECUTE ON FUNCTION request_key_expired_account_ids(timestamp) TO ${r}`,
+      `REVOKE UPDATE, TRUNCATE ON TABLE "request_keys" FROM ${r}`,
       `GRANT EXECUTE ON FUNCTION open_break_account_ids() TO ${r}`,
       `GRANT EXECUTE ON FUNCTION scheduled_notice_account_ids(timestamp) TO ${r}`,
       `GRANT EXECUTE ON FUNCTION inspection_schedule_account_ids() TO ${r}`,

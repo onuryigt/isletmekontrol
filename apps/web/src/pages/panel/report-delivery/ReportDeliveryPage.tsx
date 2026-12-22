@@ -244,7 +244,7 @@ function periodText(p: Record<string, string>): string | null {
 // E-posta abonelikleri
 // ---------------------------------------------------------------------------
 
-function SubscriptionsTab() {
+export function SubscriptionsTab() {
   const subs = useSubscriptions();
   const branches = useBranches();
   const businesses = useBusinesses();

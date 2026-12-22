@@ -255,6 +255,25 @@ describe('Kurulum asistanı erişimi', () => {
       call.mockResolvedValueOnce(success);
       await guide({...body,requestId:randomUUID(),providerRevision:switched.providerRevision}).expect(200);
       expect(call).toHaveBeenLastCalledWith(first.baseUrl,key,'/chat/completions',expect.objectContaining({model:model.id}));
+      const profile = { description:'Kıyı Kahve bir kafe. Masaya servis yapıyoruz.', model:model.id,
+        consent:true, expectedCredits:model.credits, requestId:randomUUID(), providerRevision:switched.providerRevision };
+      const business=(dto:object)=>a.api.post(path+'/business').send(dto);
+      const balance=(await wallet()).balance;
+      const prior=call.mock.calls.length;
+      await b.api.post(path+'/business').send(profile).expect(404);
+      await business({...profile, consent:false}).expect(400);
+      await business({...profile, description:'Kafe sahibi a@example.org'}).expect(400);
+      expect(call).toHaveBeenCalledTimes(prior);
+      const result = { name:'Kıyı Kahve', sector:'kafe', services:['tables'] };
+      const response=(fields:object)=>({status:200,data:{choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(fields)}}]}});
+      call.mockResolvedValueOnce(response({...result, name:'Hayalî Cafe'}));
+      await business({...profile,requestId:randomUUID()}).expect(502);
+      expect(await wallet()).toMatchObject({reserved:0,balance});
+      call.mockResolvedValueOnce(response(result));
+      await business(profile).expect(200, result);
+      await business(profile).expect(409);
+      expect(call).toHaveBeenCalledTimes(prior+2);
+      expect(await wallet()).toMatchObject({reserved:0,balance:balance-model.credits});
       expect(await usage(b.accountId)).toEqual([]);
       await pf(b.owner).get('/platform/accounts/'+a.accountId+'/ai-credits').expect(403);
     }finally{call.mockRestore()}
@@ -267,6 +286,6 @@ describe('Kurulum asistanı erişimi', () => {
     expect((await wallet()).models).toEqual([]);
     const history=await usage(a.accountId);
     expect(history).toHaveLength(2);
-    expect(history).toEqual(expect.arrayContaining([expect.objectContaining(original),expect.objectContaining(switched)]));
+    expect(history).toEqual(expect.arrayContaining([expect.objectContaining(original),expect.objectContaining({...switched,operations:2,credits:2*model.credits})]));
   });
 });
