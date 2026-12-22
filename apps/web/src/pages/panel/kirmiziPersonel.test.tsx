@@ -158,13 +158,75 @@ describe('KIRMIZI: açık hatalar', () => {
     for (const o of await screen.findAllByRole('option')) expect(o.textContent!.length).toBeLessThan(250);
   });
 
-  it('K9 izin istisnasında kasa personeline verilemeyen izin seçilemez', async () => {
-    const ui = userEvent.setup();
-    open({ path: `/panel/kisiler/${TILL_ID}?sekme=izin-istisnalari`, routes: { 'GET /permissions': [{ key: 'POS_APPROVE', label: 'Başkasının işlemini onayla', group: 'Satış ekranı', scopes: ['ACCOUNT', 'BUSINESS', 'BRANCH'] }] } });
-    await ui.click(await screen.findByRole('button', { name: 'İstisna ekle' }));
-    await ui.click(within(await screen.findByRole('dialog')).getByLabelText('İzin'));
-    await screen.findAllByRole('option');
-    const o = screen.queryByRole('option', { name: /Başkasının işlemini onayla/ });
-    if (o) expect(o).toHaveAttribute('aria-disabled', 'true');
+  describe('K9 izin istisnası', () => {
+    /** Kasa personeline verilebilen izinler (#198, apps/api/src/access/till-permissions.ts). */
+    const ALLOWED = [
+      'POS_SELL', 'POS_TAKE_PAYMENT', 'POS_REPRINT', 'POS_TABLE_TAKEOVER', 'POS_STOCK_OUT', 'POS_ASSIGN_WAITER', 'POS_MOVE_TABLE', 'POS_MERGE_TABLE', 'POS_MOVE_LINES',
+      'POS_TREAT', 'POS_VOID', 'POS_TICKET_CANCEL', 'POS_WASTE', 'POS_DISCOUNT', 'POS_PRICE_OVERRIDE', 'POS_PRICE_INCREASE', 'POS_PAYMENT_VOID', 'POS_PAYMENT_EDIT', 'POS_REFUND',
+      'POS_UNPAID', 'POS_LOYALTY', 'POS_REOPEN', 'POS_CASH_DRAWER', 'LOYALTY_OPERATE', 'BUSINESS_VIEW', 'BRANCH_VIEW', 'SHIFT_VIEW', 'ATTENDANCE_SELF', 'ATTENDANCE_VIEW',
+      'LEAVE_REQUEST', 'TASK_VIEW', 'COUNT_SUBMIT', 'BONUS_SELF',
+    ];
+    const BLOCKED = ['POS_APPROVE', 'POS_REPORTS_VIEW', 'SHIFT_MANAGE', 'PAYROLL_VIEW', 'STOCK_VIEW'];
+    const def = (key: string) => ({ key, label: `İzin ${key}`, group: 'Deneme', scopes: ['ACCOUNT', 'BUSINESS', 'BRANCH', 'OWN'] });
+    const PUT = `/members/${TILL_ID}/permission-overrides`;
+    async function dialog(keys: string[]) {
+      const ui = userEvent.setup();
+      const v = open({
+        path: `/panel/kisiler/${TILL_ID}?sekme=izin-istisnalari`,
+        routes: { 'GET /permissions': keys.map(def), ...Object.fromEntries(keys.map((k) => [`PUT ${PUT}/${k}`, reply(200, {})])) },
+      });
+      await ui.click(await screen.findByRole('button', { name: 'İstisna ekle' }));
+      const d = within(await screen.findByRole('dialog'));
+      const pick = async (label: string, option: string) => {
+        await ui.click(d.getByRole('combobox', { name: label }));
+        await ui.click(await screen.findByRole('option', { name: option }));
+      };
+      const sent = () => v.api.calls.filter((r) => r.method === 'PUT' && r.path.startsWith(PUT));
+      return { ui, d, pick, sent };
+    }
+    /** Listede seçilebilen izinler; sunulmayan ya da kapalı olan sayılmaz. */
+    const choices = async () =>
+      (await screen.findAllByRole('option')).filter((o) => o.getAttribute('aria-disabled') !== 'true').flatMap((o) => /İzin ([A-Z_]+)/.exec(o.textContent ?? '')?.[1] ?? []);
+
+    it('K9 kasa personeline verilemeyen izin seçilemez ve hiç istek gitmez', async () => {
+      const { ui, d, sent } = await dialog(['POS_APPROVE', 'POS_REFUND']);
+      await ui.click(d.getByRole('combobox', { name: 'İzin' }));
+      expect(await choices()).toEqual(['POS_REFUND']);
+      const blocked = screen.queryByRole('option', { name: /POS_APPROVE/ });
+      if (blocked) await userEvent.setup({ pointerEventsCheck: 0 }).click(blocked);
+      await ui.keyboard('{Escape}');
+      if (screen.queryByRole('dialog')) await ui.click(d.getByRole('button', { name: 'Kaydet' }));
+      expect(sent()).toEqual([]);
+    });
+
+    it('K9 verilebilen 33 iznin hepsi seçilebilir, ötekiler seçilemez', async () => {
+      const { ui, d } = await dialog([...ALLOWED, ...BLOCKED]);
+      await ui.click(d.getByRole('combobox', { name: 'İzin' }));
+      expect(ALLOWED).toHaveLength(33);
+      expect((await choices()).sort()).toEqual([...ALLOWED].sort());
+    });
+
+    it('K9 kapsam yalnız bağlı şubeleri ya da kendisidir; seçilen kapsam gider', async () => {
+      const { ui, d, pick, sent } = await dialog(['POS_REFUND']);
+      await pick('İzin', 'İzin POS_REFUND');
+      await ui.click(d.getByRole('combobox', { name: 'Kapsam' }));
+      expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Bağlı şubeleri', 'Yalnız kendisi']);
+      await ui.click(screen.getByRole('option', { name: 'Bağlı şubeleri' }));
+      await ui.click(d.getByRole('button', { name: 'Kaydet' }));
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(sent()[0].path).toBe(`${PUT}/POS_REFUND`);
+      expect(sent()[0].body).toMatchObject({ effect: 'GRANT', scope: 'BRANCH' });
+    });
+
+    it('K9 rolündeki izin geri alınabilir', async () => {
+      const { ui, d, pick, sent } = await dialog(['POS_REPRINT', 'POS_APPROVE']);
+      await pick('İzin', 'İzin POS_REPRINT (rolde: Bağlı şubeleri)');
+      await pick('İşlem', 'Rolündeki izni geri al');
+      await ui.click(d.getByRole('button', { name: 'Kaydet' }));
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(sent()[0].path).toBe(`${PUT}/POS_REPRINT`);
+      expect(sent()[0].body).toMatchObject({ effect: 'REVOKE' });
+      expect(sent()[0].body).not.toHaveProperty('scope');
+    });
   });
 });
