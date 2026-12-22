@@ -523,6 +523,22 @@ describe('stok 2', () => {
       expect(card.body.product.lastCost).toBe(60_000);
     });
 
+    it('başka şubenin deposu kalmış eski belge onaylanmaz, stok hiçbir şubeye yazılmaz', async () => {
+      const other = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Depo şubesi' }).expect(201)).body.id as string;
+      const wrong = (await db.query(`INSERT INTO stock_warehouses (id, account_id, business_id, branch_id, name, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, 'Uzak depo', now()) RETURNING id`, [A.accountId, A.businessId, other])).rows[0].id as string;
+      const inv = (await api(A).post('/finance/invoices').send({
+        branchId: A.branchId, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId: supplierId, documentNo: 'KT-ESKI', documentDate: D0, stockWarehouseId: merkezDepo,
+        lines: [{ productName: 'Kahve çekirdeği', quantity: 1, unit: 'kg', unitPrice: 70_000, vatRate: 1, stockProductId: kahve, stockUnitId: unit.kg }],
+      }).expect(201)).body.id as string;
+      await db.query('UPDATE ledger_invoices SET stock_warehouse_id = $1 WHERE id = $2', [wrong, inv]);
+      const before = await level(merkezDepo, kahve);
+      const res = await api(A).post(`/finance/invoices/${inv}/approve`).expect(409);
+      expect(res.body.message).toContain('başka şubeye ait');
+      expect((await api(A).get(`/finance/invoices/${inv}`).expect(200)).body).toMatchObject({ stockEntryId: null });
+      expect((await db.query('SELECT 1 FROM stock_levels WHERE warehouse_id = $1', [wrong])).rowCount).toBe(0);
+      expect(await level(merkezDepo, kahve)).toBe(before);
+    });
+
     it('başka hesabın deposu ya da kartı faturaya bağlanamaz', async () => {
       await api(B, B).put('/modules/FINANCE').send({ enabled: true }).expect(200);
       const party = (await api(B, B).post('/finance/parties').send({ businessId: B.businessId, name: 'Tedarikçi', isSupplier: true }).expect(201)).body.id;

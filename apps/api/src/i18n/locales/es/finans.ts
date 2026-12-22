@@ -216,6 +216,8 @@ const sozluk: Record<string, string> = {
   "Demirbaşlar": "Activos fijos",
   "Deneme {date} tarihinde bitiyor. Kesintisiz kullanmak için abone olabilirsiniz.": "La prueba termina el {date}. Puede suscribirse para seguir usándolo sin interrupciones.",
   "Depo bu işletmeye ait değil.": "El almacén no pertenece a este negocio.",
+  "Depo belgenin şubesine ait değil. Belgenin şubesindeki bir depoyu seçin.": "El almacén no pertenece a la sucursal del documento. Elija un almacén de esa sucursal.",
+  "Belgenin deposu başka şubeye ait. Belgeyi düzenleyip kendi şubesindeki bir depoyu seçin.": "El almacén del documento pertenece a otra sucursal. Edite el documento y elija un almacén de su propia sucursal.",
   "Devreden kasa, sayılan nakitten büyük olamaz.": "El efectivo arrastrado no puede superar el efectivo contado.",
   "Diğer tahsilatlar (TL)": "Otros cobros (TL)",
   "Diğer ödemeler (TL)": "Otros pagos (TL)",

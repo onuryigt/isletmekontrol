@@ -466,10 +466,11 @@ export class InvoiceBatchService {
   }
 
   /** Depo bu işletmenin, arşivde olmayan bir deposu mu. */
-  private async checkWarehouse(tx: Tx, businessId: string, warehouseId: string | null) {
+  private async checkWarehouse(tx: Tx, businessId: string, warehouseId: string | null, branchId?: string) {
     if (!warehouseId) return null;
-    const w = await tx.stockWarehouse.findUnique({ where: { id: warehouseId }, select: { businessId: true, archivedAt: true, name: true } });
+    const w = await tx.stockWarehouse.findUnique({ where: { id: warehouseId }, select: { businessId: true, branchId: true, archivedAt: true, name: true } });
     if (!w || w.businessId !== businessId) throw new BadRequestException('Depo bu işletmeye ait değil.');
+    if (branchId && w.branchId !== branchId) throw new BadRequestException('Depo belgenin şubesine ait değil. Belgenin şubesindeki bir depoyu seçin.');
     if (w.archivedAt) throw new BadRequestException(tmsg('{name} deposu arşivde.', { name: w.name }));
     return w.name;
   }
@@ -554,7 +555,7 @@ export class InvoiceBatchService {
         if (dto.stockWarehouseId !== undefined) warehouseId = dto.stockWarehouseId;
         else if (i.warehouseSet) warehouseId = i.warehouseId;
         else warehouseId = (await tx.invoiceReadBatch.findUnique({ where: { id: i.batchId }, select: { defaultWarehouseId: true } }))?.defaultWarehouseId ?? null;
-        await this.checkWarehouse(tx, i.businessId, warehouseId);
+        await this.checkWarehouse(tx, i.businessId, warehouseId, branch.id);
       }
       return { i, draft, partyId, stockOn, resolved, documentNo, documentDate, branchName: branch.name, warehouseId };
     });
@@ -625,7 +626,7 @@ export class InvoiceBatchService {
     const items = await this.db.run(access, async (tx) => {
       const b = await this.batchRow(tx, access, batchId, CONVERTERS);
       if (dto.stockWarehouseId !== undefined && dto.stockWarehouseId !== b.defaultWarehouseId) {
-        await this.checkWarehouse(tx, b.businessId, dto.stockWarehouseId);
+        await this.checkWarehouse(tx, b.businessId, dto.stockWarehouseId, dto.branchId);
         await tx.invoiceReadBatch.update({ where: { id: batchId }, data: { defaultWarehouseId: dto.stockWarehouseId } });
       }
       const rows = await tx.invoiceReadItem.findMany({ where: { batchId, status: 'READ' }, orderBy: { position: 'asc' } });
