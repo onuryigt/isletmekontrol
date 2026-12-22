@@ -211,9 +211,9 @@ describe('gizli ve bilinmeyen maliyet', () => {
     const reasonId = (await get(A, '/stock/waste-reasons', { businessId: A.businessId })).items[0].id;
     const made = (await api(yonetici).post('/stock/wastes').send({ warehouseId: depo1, lines: [{ productId: un, quantity: 1, unitId: unit.kg, reasonId }] }).expect(201)).body;
     expect(made.items[0].costAmount).toBe(20_000);
-    expect(await get(yonetici, '/stock/wastes')).toMatchObject({ seesCost: true, items: [{ costAmount: 20_000 }], total: { cost: 20_000, unpricedCount: 0 }, groups: [{ cost: 20_000 }] });
+    expect(await get(yonetici, '/stock/wastes')).toMatchObject({ seesCost: true, items: [{ costAmount: 20_000 }], total: { cost: 20_000, unpricedCount: 0 }, groups: [{ cost: 20_000, unpricedCount: 0 }] });
     expect((await api(yonetici).get('/stock/wastes/export').query({ format: 'csv' }).expect(200)).text).toMatch(/200/);
-    expect(await get(gizli, '/stock/wastes')).toMatchObject({ seesCost: false, items: [{ costAmount: null }], total: { cost: null } });
+    expect(await get(gizli, '/stock/wastes')).toMatchObject({ seesCost: false, items: [{ costAmount: null }], total: { cost: null }, groups: [{ cost: null, unpricedCount: null }] });
     expect((await api(yonetici).post(`/stock/wastes/${made.items[0].id}/cancel`).send({ reason: 'Yanlış kayıt' }).expect(ok)).body.costAmount).toBe(20_000);
 
     const id = (await get(A, '/stock/counts')).items[0].id;
@@ -226,6 +226,15 @@ describe('gizli ve bilinmeyen maliyet', () => {
     expect((await get(A, `/stock/products/${su}`)).summary.waste30).toEqual({ count: 0, quantity: 0, cost: 0, unpricedCount: 0 });
     await api(A).post('/stock/wastes').send({ warehouseId: depo1, force: true, lines: [{ productId: su, quantity: 1, unitId: unit.kg, reasonId }] }).expect(201);
     expect((await get(A, `/stock/products/${su}`)).summary.waste30).toEqual({ count: 1, quantity: 1, cost: null, unpricedCount: 1 });
+    // Grup toplamı fiyatsız kaydı atlar; kaç kayıt atladığı yanında yazar.
+    await api(A).post('/stock/wastes').send({ warehouseId: depo1, lines: [{ productId: un, quantity: 1, unitId: unit.kg, reasonId }] }).expect(201);
+    for (const groupBy of ['reason', 'day']) {
+      expect((await get(A, '/stock/wastes', { groupBy })).groups).toEqual([expect.objectContaining({ count: 2, cost: 20_000, unpricedCount: 1 })]);
+      expect((await get(gizli, '/stock/wastes', { groupBy })).groups).toEqual([expect.objectContaining({ count: 2, cost: null, unpricedCount: null })]);
+    }
+    const byProduct = (await get(A, '/stock/wastes', { groupBy: 'product' })).groups;
+    expect(byProduct.find((g: any) => g.key === un)).toMatchObject({ cost: 20_000, unpricedCount: 0 });
+    expect(byProduct.find((g: any) => g.key === su)).toMatchObject({ count: 1, unpricedCount: 1 });
   });
 
   it('girişte fiyatsız satır sayısı toplamın yanında gelir', async () => {

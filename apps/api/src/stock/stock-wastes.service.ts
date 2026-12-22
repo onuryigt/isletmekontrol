@@ -236,23 +236,25 @@ export class StockWastesService {
   /** Kırılım özeti (nedene, ürüne ya da güne göre). Miktar yalnızca ürün kırılımında anlamlıdır. */
   private async groups(tx: Tx, where: Prisma.StockWasteWhereInput, groupBy: 'reason' | 'product' | 'day', showCost: boolean) {
     const cost = (v: number | null | undefined) => (showCost ? (v ?? 0) : null);
+    // Fiyatı bilinmeyen kayıt toplamı eksik bırakır; sayısı yalnız maliyeti görene gider.
+    const unpriced = (c: { _all: number; costAmount: number }) => (showCost ? c._all - c.costAmount : null);
     if (groupBy === 'product') {
-      const g = await tx.stockWaste.groupBy({ by: ['productId'], where, _sum: { costAmount: true, baseQuantity: true }, _count: { _all: true } });
+      const g = await tx.stockWaste.groupBy({ by: ['productId'], where, _sum: { costAmount: true, baseQuantity: true }, _count: { _all: true, costAmount: true } });
       const products = await tx.stockProduct.findMany({ where: { id: { in: g.map((x) => x.productId) } }, select: { id: true, name: true, unit: { select: { abbreviation: true } } } });
       const of = new Map(products.map((p) => [p.id, p]));
       return g
-        .map((x) => ({ key: x.productId, label: of.get(x.productId)?.name ?? '', count: x._count._all, quantity: Number(x._sum.baseQuantity ?? 0) as number | null, unit: of.get(x.productId)?.unit.abbreviation ?? (null as string | null), cost: cost(x._sum.costAmount) }))
+        .map((x) => ({ key: x.productId, label: of.get(x.productId)?.name ?? '', count: x._count._all, quantity: Number(x._sum.baseQuantity ?? 0) as number | null, unit: of.get(x.productId)?.unit.abbreviation ?? (null as string | null), cost: cost(x._sum.costAmount), unpricedCount: unpriced(x._count) }))
         .sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0) || b.count - a.count || a.label.localeCompare(b.label, 'tr'));
     }
     if (groupBy === 'day') {
-      const g = await tx.stockWaste.groupBy({ by: ['wasteDate'], where, _sum: { costAmount: true }, _count: { _all: true }, orderBy: { wasteDate: 'desc' } });
-      return g.map((x) => ({ key: iso(x.wasteDate), label: iso(x.wasteDate), count: x._count._all, quantity: null as number | null, unit: null as string | null, cost: cost(x._sum.costAmount) }));
+      const g = await tx.stockWaste.groupBy({ by: ['wasteDate'], where, _sum: { costAmount: true }, _count: { _all: true, costAmount: true }, orderBy: { wasteDate: 'desc' } });
+      return g.map((x) => ({ key: iso(x.wasteDate), label: iso(x.wasteDate), count: x._count._all, quantity: null as number | null, unit: null as string | null, cost: cost(x._sum.costAmount), unpricedCount: unpriced(x._count) }));
     }
-    const g = await tx.stockWaste.groupBy({ by: ['reasonId'], where, _sum: { costAmount: true }, _count: { _all: true } });
+    const g = await tx.stockWaste.groupBy({ by: ['reasonId'], where, _sum: { costAmount: true }, _count: { _all: true, costAmount: true } });
     const reasons = await tx.stockWasteReason.findMany({ where: { id: { in: g.map((x) => x.reasonId) } }, select: { id: true, name: true } });
     const of = new Map(reasons.map((r) => [r.id, r.name]));
     return g
-      .map((x) => ({ key: x.reasonId, label: of.get(x.reasonId) ?? '', count: x._count._all, quantity: null as number | null, unit: null as string | null, cost: cost(x._sum.costAmount) }))
+      .map((x) => ({ key: x.reasonId, label: of.get(x.reasonId) ?? '', count: x._count._all, quantity: null as number | null, unit: null as string | null, cost: cost(x._sum.costAmount), unpricedCount: unpriced(x._count) }))
       .sort((a, b) => (b.cost ?? 0) - (a.cost ?? 0) || b.count - a.count || a.label.localeCompare(b.label, 'tr'));
   }
 

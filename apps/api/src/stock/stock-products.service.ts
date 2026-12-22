@@ -342,7 +342,8 @@ export class StockProductsService {
   }
 
   private async assertNameFree(tx: Tx, businessId: string, name: string, exceptId?: string) {
-    const same = await tx.stockProduct.findMany({ where: { businessId, archivedAt: null, name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
+    // Harf eşlemesi veritabanının yerel ayarına bağlıdır (I/ı, İ/i); karşılaştırma burada Türkçe kuralla yapılır.
+    const same = await tx.stockProduct.findMany({ where: { businessId, archivedAt: null, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
     if (same.some((s) => nameKey(s.name) === nameKey(name))) throw new ConflictException('Bu adla bir stok ürünü zaten var.');
   }
 

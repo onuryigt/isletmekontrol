@@ -856,4 +856,25 @@ describe('stok', () => {
       expect(other.body.stock.movements).toEqual([]);
     });
   });
+
+  // -------------------------------------------------------------------------
+  it('aynı ürün adı Türkçe büyük küçük harf farkıyla ikinci kez açılamaz; I ile İ ayrı harftir', async () => {
+    const add = (name: string) => api(A).post('/stock/products').send({ businessId: A.businessId, categoryId: catKuru, name, unitId: unit.g });
+    const made: string[] = [];
+    for (const [first, same] of [['Ihlamur', 'ıhlamur'], ['İncir', 'incir'], ['Çiğ KIYMA', 'çiğ kıyma']]) {
+      const id = (await add(first).expect(201)).body.id;
+      made.push(id);
+      await add(same).expect(409);
+      await add(same.toLocaleUpperCase('tr-TR')).expect(409);
+      // Kendi adının harfini düzeltmek serbesttir.
+      await api(A).patch(`/stock/products/${id}`).send({ name: same }).expect(200);
+    }
+    await api(A).patch(`/stock/products/${made[1]}`).send({ name: 'IHLAMUR' }).expect(409);
+    // "Incir" Türkçede "ıncir" diye küçülür; "incir" ile aynı ad değildir.
+    await add('Incir').expect(201);
+    // Arşivdeki ad yeniden kullanılabilir; o zaman eskisi geri alınamaz.
+    await api(A).post(`/stock/products/${made[0]}/archive`).expect(200);
+    await add('IHLAMUR').expect(201);
+    await api(A).post(`/stock/products/${made[0]}/restore`).expect(409);
+  });
 });
