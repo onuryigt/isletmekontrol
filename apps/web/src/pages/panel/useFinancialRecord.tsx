@@ -43,6 +43,8 @@ function rejected(error: unknown, resuming: boolean) {
   if (!(error instanceof ApiError) || error.code?.startsWith('REQUEST_')) return false;
   // Yetki arada alınmışsa önceki belirsiz ödemenin sonucunu 403 ile bilemeyiz.
   return error.status === 400 || error.status === 422 ||
+    (error.status === 409 && error.code === 'DOCUMENT_NO_IN_USE') ||
+    (!resuming && [404, 413, 429].includes(error.status)) ||
     (!resuming && (error.status === 403 || error.status === 409));
 }
 
@@ -68,6 +70,7 @@ export function useFinancialRecord<T>(options: Options<T>) {
   const scope = JSON.stringify([accountId, user?.id]);
   const client = useQueryClient();
   const busy = useRef(false);
+  const declined = useRef<Attempt<T> | null>(null);
   const mounted = useRef(true);
   useLayoutEffect(() => {
     mounted.current = true;
@@ -103,7 +106,10 @@ export function useFinancialRecord<T>(options: Options<T>) {
     onError: (error, attempt) => {
       if (!attempt.current()) return;
       const refused = rejected(error, !!attempt.options.resume || !!unconfirmed);
-      if (refused) attempt.options.onRejected?.();
+      if (refused) {
+        declined.current = error instanceof ApiError && [404, 413, 429].includes(error.status) ? attempt : null;
+        attempt.options.onRejected?.();
+      }
       if (attempt.key && !mounted.current) {
         if (refused) reportRejectedRecord(client);
         else reportUnconfirmedRecord(client);
@@ -125,7 +131,7 @@ export function useFinancialRecord<T>(options: Options<T>) {
       onError: (error) => {
         busy.current = false;
         const conflict = error instanceof ApiError && error.code?.startsWith('REQUEST_');
-        const invalid = error instanceof ApiError && (error.status === 400 || error.status === 422);
+        const invalid = rejected(error, !!attempt.options.resume || !!unconfirmed);
         if (attempt.key && (conflict || ambiguous(error) || !attempt.current() || (!invalid && (unconfirmed || attempt.options.resume)))) {
           setUnconfirmed(attempt);
         } else {
@@ -138,8 +144,12 @@ export function useFinancialRecord<T>(options: Options<T>) {
 
   function mutate(body: Body, callbacks: Pick<Attempt<T>, 'onSuccess' | 'onError'>) {
     if (busy.current || unconfirmed) return;
-    send({ ...callbacks, options, scope, current: isCurrentSession, started: options.resume?.started ?? Date.now(),
-      key: options.create ? options.resume?.key ?? newOpId() : undefined,
+    const prior = declined.current;
+    declined.current = null;
+    const repeat = options.resume ?? (prior?.key && prior.scope === scope && prior.current() && recent(prior.started)
+      && JSON.stringify(prior.body) === JSON.stringify(body) ? prior : undefined);
+    send({ ...callbacks, options, scope, current: isCurrentSession, started: repeat?.started ?? Date.now(),
+      key: options.create ? repeat?.key ?? newOpId() : undefined,
       body: JSON.parse(JSON.stringify(body)) });
   }
 
