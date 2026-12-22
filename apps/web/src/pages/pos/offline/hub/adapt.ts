@@ -218,6 +218,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     ...(base.tempNumber ? { tempNumber: base.tempNumber } : {}),
     ...(base.number ? { number: base.number } : {}),
     version: base.version + entries.length,
+    ...(projected?.hubAdjustedAdds?.length ? { adjustedAdds: projected.hubAdjustedAdds } : {}),
     lines,
     total, taxTotal,
     ...(priced && !unverified ? { net: total, remaining: Math.max(0, total - paid) } : {}),
@@ -309,6 +310,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
   const whole = lines.length === h.lines.length && lines.every((l, i) => l.quantity === h.lines[i].quantity);
   const total = whole ? (known ? h.net ?? h.total : h.total) : p.total;
   const paid = paidSeen(h, ownOps);
+  const adjustedAdds = Array.isArray(h.adjustedAdds) ? h.adjustedAdds.filter(id => ownOps.has(id)) : [];
   const at = new Date(0).toISOString();
   return {
     id: h.id,
@@ -316,6 +318,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     ...(h.tempNumber ? { tempNumber: h.tempNumber } : {}),
     localOnly: true,
     fromHub: true,
+    ...(adjustedAdds.length ? { hubAdjustedAdds: adjustedAdds } : {}),
     status: 'OPEN',
     version: 0,
     orderType: h.orderType ?? (h.tableId ? 'DINE_IN' : 'TAKEAWAY'),

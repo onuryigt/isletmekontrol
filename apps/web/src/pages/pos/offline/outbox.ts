@@ -9,6 +9,7 @@
  * Bellekte bir aynası tutulur: ekran kuyruğu eşzamanlı okur; yazımlar
  * sırayla (tek zincir) IndexedDB'ye gider.
  */
+import { ApiError } from '../../../api/client';
 import type { TicketCommand } from '../../../lib/pos';
 import { paymentPrintMarks, type PendingPaymentPrint } from './tillPrint';
 import type { PosDb } from './idb';
@@ -280,7 +281,7 @@ export class Outbox {
   private snapshot: OutboxEntry[] = [];
   readonly ready: Promise<void>;
 
-  constructor(private readonly db: PosDb) {
+  constructor(private readonly db: PosDb, private readonly alias: (id: string) => string = id => id) {
     this.ready = this.db
       .getAll<OutboxEntry>('outbox')
       .then((rows) => {
@@ -340,13 +341,34 @@ export class Outbox {
     return run;
   }
 
+  private checkPayments(ticketId: string, rows: Omit<OutboxEntry, 'seq'>[]) {
+    const ticket = this.alias(ticketId);
+    const isPayment = (e: Omit<OutboxEntry, 'seq'>) => e.cmd?.type === 'PAY' && this.alias(e.ticketId) === ticket;
+    const known = new Set(this.list.filter(isPayment).map(e => e.opId));
+    const stored = rows.filter(isPayment);
+    if (stored.length !== known.size || stored.some(e => !known.has(e.opId))) {
+      throw new ApiError(409, 'Bu adisyonun ödemesi başka sekmede değişti. Para almadan önce kasayı yenileyip kalan tutarı kontrol edin.', 'POS_PAY_CHANGED');
+    }
+  }
+
+  /** Fiziksel baskıdan önce de kontrol et. Son söz ekleme anındaki disk kaydında. */
+  async verifyPayments(ticketId: string) {
+    await this.ready;
+    await this.flush();
+    this.checkPayments(ticketId, await this.db.getAll<OutboxEntry>('outbox'));
+  }
+
   /** Kuyruğa yazar (kalıcı). Kuyruk doluysa `OutboxFullError`. */
   add(entry: NewOutboxEntry): Promise<OutboxEntry> {
     return this.serial(async () => {
       await this.ready;
       if (this.list.length >= OUTBOX_LIMIT) throw new OutboxFullError();
       const value = { ...entry, state: entry.state ?? 'queued', attempts: entry.attempts ?? 0 } as Omit<OutboxEntry, 'seq'>;
-      const seq = (await this.db.put('outbox', value)) as number;
+      // Başka kasadan aktarılan tahsilat zaten gerçekleşmiştir. O kaydı
+      // kaybetme. Burada yalnız bu ekrandaki yeni tahsilatı denetle.
+      const seq = (entry.cmd?.type === 'PAY' && !entry.relayed
+        ? await this.db.put('outbox', value, undefined, rows => this.checkPayments(entry.ticketId, rows))
+        : await this.db.put('outbox', value)) as number;
       const stored = { ...value, seq } as OutboxEntry;
       this.list = [...this.list, stored].sort((a, b) => a.seq - b.seq);
       this.emit();

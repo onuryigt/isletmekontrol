@@ -1135,7 +1135,7 @@ export class SyncEngine {
     const add = owner ? this.d.outbox.byOp(owner) : undefined;
     if (!add || add.cmd?.type !== 'ADD_ITEM') return false;
     const single = !add.cmd.units?.length || mergeUnits(add.cmd.units).length === 1;
-    if (!single || add.maybeSent || add.state === 'sending' || this.waiters.has(add.opId)) return false;
+    if (!single || add.maybeSent || add.relay?.maybeRelayed || add.state === 'sending' || this.waiters.has(add.opId)) return false;
     const entries = this.d.outbox.forTicket(add.ticketId);
     if (printedAtTill(add.ticketId, lineId) || entries.some(e => e.seq > add.seq && kitchenSend(e.cmd)
       && (e.cmd?.type !== 'SEND' || !e.cmd.lineIds?.length || e.cmd.lineIds.includes(lineId)))) return false;
