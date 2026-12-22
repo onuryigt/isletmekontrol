@@ -117,3 +117,40 @@ describe('Şubede kanal bazlı sunucu takibi', () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 });
+
+describe('Dönem komisyonu', () => {
+  const commission = { rateBp: null, history: [{ from: '2027-04-01', rateBp: 0, byName: 'Deniz' }] };
+  it('bağlantıyı kaydetmek oranı değiştirmez', () => {
+    const { save } = mount({ commission });
+    expect(screen.getByText(/Bugünkü komisyon · Oran girilmedi/)).toBeVisible();
+    expect(screen.getByText('01.04.2027 · %0 · Deniz')).toBeInTheDocument();
+    submit();
+    expect(save.mock.calls[0][1]).not.toHaveProperty('commissionBp');
+  });
+  it('eski sunucuda önceki ayarı korur', () => {
+    const { save } = mount({ commissionBp: 1234 });
+    submit();
+    expect(save.mock.calls[0][1].commissionBp).toBe(1234);
+    expect(screen.queryByText('Komisyonu kaydet')).toBeNull();
+  });
+  it.each([['12,75', 1275], ['0', 0], ['100.00', 10000]])('%s oranını tarihle ayrı gönderir', async (value, rateBp) => {
+    const { save } = mount({ commission });
+    fireEvent.change(screen.getByLabelText('Yeni komisyon (%)'), { target: { value } });
+    fireEvent.change(screen.getByLabelText('Başlangıç tarihi'), { target: { value: '2027-03-01' } });
+    const button = screen.getByText('Komisyonu kaydet');
+    await act(async () => { fireEvent.click(button); fireEvent.click(button); });
+    expect(save.mock.calls).toEqual([['/commission', { platform: 'GETIR', from: '2027-03-01', rateBp }]]);
+  });
+  it('boş ve geçersiz değerleri sıfıra çevirmez, yalnız açık seçimle oranı kaldırır', async () => {
+    const { save } = mount({ commission });
+    const button = screen.getByText('Komisyonu kaydet');
+    for (const value of ['', ' ', '-1', '100,01', '1.234', '1e1']) {
+      fireEvent.change(screen.getByLabelText('Yeni komisyon (%)'), { target: { value } });
+      fireEvent.click(button);
+    }
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('Oranı bilinmiyor olarak işaretle'));
+    await act(async () => { fireEvent.click(button); });
+    expect(save.mock.calls).toEqual([['/commission', { platform: 'GETIR', rateBp: null }]]);
+  });
+});
