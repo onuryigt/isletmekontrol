@@ -44,6 +44,16 @@ describe('Ürün puanı ve ödül', () => {
     expect(returnedPoints(snapshot, 0, 101, new Map([['a', 1]]))).toBe(0);
     expect(returnedPoints(snapshot, 0, 202, new Map([['a', 2]]))).toBe(25);
   });
+  it('Birden çok kaleme dağılan ödülde her pay kendi kaleminin iadesinde bir kez döner', () => {
+    const gift = { id: 'ödül', kind: 'LOYALTY' as const, amount: 150, refundedAmount: 0, allocation: [{ lineId: 'a', amount: 100, reward: true }, { lineId: 'b', amount: 50, reward: true }] };
+    const cash = { id: 'nakit', kind: 'CASH' as const, amount: 150, refundedAmount: 0, allocation: null };
+    const step = (lineId: string, done: [number, number], before: number) => distributeRefund(100, rewardRefundOrder(
+      [{ ...gift, refundedAmount: done[0] }, { ...cash, refundedAmount: done[1] }], [{ lineId, amount: 100 }], new Map([['a', before]]))).parts;
+    expect(step('a', [0, 0], 0)).toEqual([{ id: 'ödül', amount: 100 }]);
+    // a kaleminin ödülü bitti: ikinci adedi nakitten döner, b'nin payı b'yi bekler.
+    expect(step('a', [100, 0], 100)).toEqual([{ id: 'nakit', amount: 100 }]);
+    expect(step('b', [100, 100], 200)).toEqual([{ id: 'ödül', amount: 50 }, { id: 'nakit', amount: 50 }]);
+  });
   it('Parçalı iadelerin toplamı tek iadeyle aynı, son parçada yuvarlama farkı kalmaz', () => {
     for (let n = 1; n < 120; n++) {
       const sum = [0, 1, 2, 3, 4, 5, 6].reduce((a, k) => a + refundDelta(n, 7, k, 1), 0);
@@ -81,6 +91,7 @@ describe('Kasada puan harcama', () => {
       let unlock = () => {};
       const tx = {
         loyaltyProgram: { findUnique: async () => ({ active: true, type: 'POINTS' }) },
+        loyaltyScope: { findFirst: async () => null },
         posOpsPolicy: { findUnique: async () => null },
         loyaltyTransaction: { create: write },
         loyaltyMember: {

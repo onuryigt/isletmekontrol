@@ -574,6 +574,9 @@ const sozluk: Record<string, string> = {
   "Şube kuralı bulunamadı.": "Règle d’établissement introuvable.",
   "Şube kuralı değişti. Talebi reddedip güncel kuralla yeni talep oluşturun.": "La règle d’établissement a changé. Refusez la demande et créez-en une nouvelle avec la règle à jour.",
   "Bu dil hesabınızda açık değil.": "Cette langue n’est pas activée pour votre compte.",
+  "Seçilen ürün bu işletmede bulunamadı. Listeyi yenileyin.": "Le produit sélectionné est introuvable dans cet établissement. Actualisez la liste.",
+  "Seçilen kategori bu işletmede bulunamadı. Listeyi yenileyin.": "La catégorie sélectionnée est introuvable dans cet établissement. Actualisez la liste.",
+  "Adisyonda sadakat ödülü olarak verilebilecek ürün yok.": "L'addition ne contient aucun produit pouvant être offert comme récompense de fidélité.",
 };
 
 export default sozluk;

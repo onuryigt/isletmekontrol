@@ -512,6 +512,7 @@ model Branch {
   posAreas             PosArea[]
   posDeliverySettingsRows PosDeliverySettings[]
   posChannelPriceRows PosChannelPrice[]
+  posChannelCommissions PosChannelCommission[]
   posCustomerRows PosCustomer[]
   posAddressRows PosAddress[]
   posCourierShiftRows PosCourierShift[]
@@ -9721,6 +9722,24 @@ model PosDeliverySettings {
   @@map("pos_delivery_settings")
 }
 
+/// Pazaryeri komisyon oranının geçmişi: satır, başlangıç gününden sonraki satıra kadar geçerlidir.
+model PosChannelCommission {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  branchId      String   @map("branch_id") @db.Uuid
+  branch        Branch   @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade, map: "pos_channel_commissions_branch_fkey")
+  platform      String
+  validFrom     DateTime @map("valid_from") @db.Date
+  /// Boş: bu günden sonra oran girilmemiş.
+  rateBp        Int?     @map("rate_bp")
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@unique([branchId, platform, validFrom], map: "pos_channel_commissions_day_key")
+  @@index([accountId, branchId])
+  @@map("pos_channel_commissions")
+}
+
 model PosChannelPrice {
   id        String   @id @default(uuid()) @db.Uuid
   accountId String   @map("account_id") @db.Uuid
@@ -9813,7 +9832,9 @@ model PosDelivery {
   note           String
   reason         String?
   timeline       Json
+  /// Sipariş günündeki oran. Pazaryerinde 0, `commissionZero` yoksa "girilmedi" demektir (bkz. commission.ts).
   commissionBp   Int                @map("commission_bp")
+  commissionZero Boolean            @default(false) @map("commission_zero")
   cost           Int?
   promisedAt     DateTime?          @map("promised_at")
   acceptedAt     DateTime?          @map("accepted_at")
@@ -13873,6 +13894,24 @@ model UserTrustedDevice {
 
 /// k4-sadakat: sadakat üyesine doğum günü kutlaması kaydı. Üye başına yılda bir
 /// (puan ve hediye kodu bir kez verilir); SMS başarısızsa elle yeniden denenir.
+/// Sadakatte kazandıran ve ödül olabilen ürünlerin seçimi. Her değişiklik yeni satırdır; boş taraf bütün ürünlerdir.
+model LoyaltyScope {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  validFrom     DateTime @map("valid_from")
+  /// {itemIds, categoryIds}
+  earn          Json?
+  reward        Json?
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([businessId, validFrom])
+  @@map("loyalty_scopes")
+}
+
 model LoyaltyBirthdaySend {
   id               String   @id @default(uuid()) @db.Uuid
   accountId        String   @map("account_id") @db.Uuid

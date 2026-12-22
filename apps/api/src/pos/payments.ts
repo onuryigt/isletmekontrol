@@ -41,7 +41,7 @@ import type { PaymentProof } from './payment-proof';
 import type { PayMode } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { priceOf, type Pricing } from './pricing';
-import { rewardRefundOrder, returnedPoints, type LoyaltySnapshot } from './loyalty-products';
+import { LINE_MODES, rewardRefundOrder, returnedPoints, type LoyaltySnapshot } from './loyalty-products';
 import { assertMethodLoyaltyAllowed } from './loyalty-pay';
 import { writeMirror } from './sales-bridge';
 import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
@@ -492,9 +492,10 @@ async function pay(env: PayEnv) {
     const input: KindInput = {
       tx,
       ctx,
-      ticket: { id: t.id, number: t.number, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: t.customerRef, partyId: t.partyId, businessDate: t.businessDate, hasManualDiscount: !!t.discountType || env.top.some((l) => !!l.discountType) },
+      ticket: { id: t.id, number: t.number, businessId: ctx.businessId, branchId: ctx.branchId, customerRef: t.customerRef, partyId: t.partyId, businessDate: t.businessDate, openedAt: t.openedAt, clientOpenedAt: t.clientOpenedAt, offline: t.offline, hasManualDiscount: !!t.discountType || env.top.some((l) => !!l.discountType) },
       amount,
       allocation,
+      picked: !!lineShares,
       paymentId,
       dto: { clientOpId: dto.clientOpId, partyId: dto.partyId, staffMembershipId: dto.staffMembershipId, staffPin: dto.staffPin, loyaltyCode: dto.loyaltyCode, reason: dto.reason, reasonNote: dto.reasonNote, employeeCode: dto.employeeCode },
       approver: env.approver,
@@ -813,7 +814,7 @@ async function refund(env: PayEnv) {
   const approvalId = await gate(env, { action: 'REFUND', amount, summary: `İade #${t.number} ${tl(amount)} · ${r.reason ?? ''}` });
 
   const refundId = randomUUID();
-  const dist = distributeRefund(amount, rewardRefundOrder(collectible, lines));
+  const dist = distributeRefund(amount, rewardRefundOrder(collectible, lines, new Map([...doneByLine].map(([id, d]) => [id, d.amount]))));
   const parts: RefundPart[] = dist.parts.map((part) => {
     const p = collectible.find((x) => x.id === part.id)!;
     const device = TERMINAL_SOURCES.includes(p.source);
@@ -1059,7 +1060,7 @@ async function reverseLoyaltyEarn(env: RefundEnv, amount: number, returnSaleId: 
   if (!earn || earn.points <= 0 || !earn.amount) return;
   const snapshot = (t.loyaltySnapshot as LoyaltySnapshot | null) ?? { mode: 'POINTS', points: earn.points, total: t.total, rows: [], memberId: earn.memberId };
   const quantities = new Map(t.lines.map((l) => [l.id, Number(l.refundedQuantity)]));
-  const before = snapshot.mode === 'PRODUCT' ? returnedPoints(snapshot, 0, t.refundedTotal, quantities) : 0;
+  const before = LINE_MODES.includes(snapshot.mode) ? returnedPoints(snapshot, 0, t.refundedTotal, quantities) : 0;
   for (const l of lines) quantities.set(l.lineId, (quantities.get(l.lineId) ?? 0) + l.quantity);
   const points = returnedPoints(snapshot, t.refundedTotal, amount, quantities) - before;
   if (points <= 0) return;

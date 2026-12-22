@@ -930,6 +930,8 @@ const sozluk: Record<string, string> = {
   "Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.": "تحتوي الفاتورة على دفعة تجريبية. احذفها قبل تسجيل الدفعة الفعلية.",
   "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "يمكن إرسال {REPLAY_MAX_OPS} عملية كحد أقصى في المرة الواحدة.",
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "يمكن أن يحتوي سجل المزامنة على {SYNC_DETAIL_MAX} إدخالًا كحد أقصى.",
+  "\"{name}\" sadakat ödülü olarak verilmiyor. Ödül verilebilen bir ürün seçin.": "لا يُمنح \"{name}\" كمكافأة ولاء. اختر منتجًا يمكن منحه كمكافأة.",
+  "Puan yalnız seçilen ürünlerde kullanılır; bu adisyonda en çok {tutar}.": "تُستخدم النقاط على المنتجات المحددة فقط؛ بحد أقصى {tutar} في هذه الفاتورة.",
 };
 
 export default sozluk;

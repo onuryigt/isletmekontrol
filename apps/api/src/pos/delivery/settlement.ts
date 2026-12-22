@@ -47,7 +47,9 @@ export function checkSettlement(row: SettlementLine, local: FinancialSnapshot) {
   }
   if (local.stopped || ticketState === 'CANCELLED' || (status && GROUPS[status] === 'CANCELLED')) issues.push('CANCELLED');
   if (calculatedNet !== net) issues.push('NET');
-  return { externalId, gross, refund, commission, deductions, net, localGross, localRefund, estimatedCommission, calculatedNet, issues };
+  return { externalId, gross, refund, commission, deductions, net, localGross, localRefund, estimatedCommission, calculatedNet, issues,
+    // Oran girilmemiş sipariş: tahmin yapılamaz, yüzde 0 sayılmaz.
+    ...(localGross !== null && rate === null ? { rateMissing: true } : {}) };
 }
 
 export async function settlement(tx: Tx, s: BranchScope, platform: string, dto: SettlementDto) {

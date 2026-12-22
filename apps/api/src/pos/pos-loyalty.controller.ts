@@ -11,6 +11,7 @@ import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName } from '../finance/finance-common';
 import { LoyaltyBusinessQueryDto, SaveProgramDto } from '../loyalty/loyalty.dto';
+import { loyaltyProducts, saveScope } from '../loyalty/loyalty-scope';
 import { appUrl, MAIL_SENDER, MailSender } from '../mail/mail';
 import { isModuleEnabled } from '../modules/module-state';
 import { activePaymentMethods } from './payment-methods.service';
@@ -111,7 +112,9 @@ export class PosLoyaltyController {
       const joinUrl = appUrl() + '/sadakat/katil#' + joinToken(access.accountId, businessId);
       const qr = await QRCode.toDataURL(joinUrl, { margin: 2, width: 420 });
       const branches = await cardBranches(tx, businessId);
-      return { rules: policy?.loyaltyRules, qrTopUp: !!policy?.qrTopUp, items, methods, qr, joinUrl, count: members._count, balance: members._sum.balance ?? 0, withBalance, canEdit: access.coversBusiness('POS_MANAGE', businessId), branches };
+      const program = await tx.loyaltyProgram.findUnique({ where: { businessId }, select: { type: true } });
+      const categories = await tx.posMenuCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true, parentId: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] });
+      return { products: await loyaltyProducts(tx, businessId, program?.type ?? 'STAMP'), categories, rules: policy?.loyaltyRules, qrTopUp: !!policy?.qrTopUp, items, methods, qr, joinUrl, count: members._count, balance: members._sum.balance ?? 0, withBalance, canEdit: access.coversBusiness('POS_MANAGE', businessId), branches };
     });
   }
 
@@ -145,6 +148,7 @@ export class PosLoyaltyController {
         discountRateBp: dto.discountRateBp ?? undefined, codeFormat: dto.codeFormat ?? undefined, cardTitle: dto.cardTitle,
       };
       const row = await tx.loyaltyProgram.upsert({ where: { businessId }, create: { businessId, accountId, ...fields }, update: fields });
+      const scope = await saveScope(tx, { accountId, businessId, membershipId: access.membershipId, name: by }, dto);
       if (locationBranchId && !await checkCardBranch(tx, businessId, locationBranchId)) throw new BadRequestException('Seçilen şubenin adresi ya da konumu yok; harita bağlantısı üretilemez. Şube ayarlarından adres girin.');
       const loyaltyRules = { productMode, earn, rewards, theme, icon, location, locationBranchId, verifyEmail, appleLogo, samsungLogo, samsungColor } as unknown as Prisma.InputJsonValue;
       await tx.posOpsPolicy.upsert({ where: { businessId }, create: { businessId, accountId, loyaltyRules, qrTopUp }, update: { loyaltyRules, qrTopUp } });
@@ -157,7 +161,7 @@ export class PosLoyaltyController {
       if (dto.active && !methods.some((m) => m.kind === 'LOYALTY')) {
         await tx.posPaymentMethod.create({ data: { accountId, businessId, name: 'Sadakat ödemesi', kind: 'LOYALTY', sortOrder: methods.length } });
       }
-      await audit(tx, access, { action: 'loyalty.program_saved', entityType: 'LOYALTY_PROGRAM', entityId: row.id, meta: { productMode, earn: ids.length, rewards: rewards.length, excluded, qrTopUp } });
+      await audit(tx, access, { action: 'loyalty.program_saved', entityType: 'LOYALTY_PROGRAM', entityId: row.id, meta: { earnScope: scope.earn, rewardScope: scope.reward, productMode, earn: ids.length, rewards: rewards.length, excluded, qrTopUp } });
       return { saved: true };
     });
   }

@@ -932,6 +932,8 @@ const sozluk: Record<string, string> = {
   "Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.": "В счёте есть тестовый платёж. Удалите его перед регистрацией реального платежа.",
   "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "За раз можно отправить не более {REPLAY_MAX_OPS} операций.",
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "Журнал синхронизации может содержать не более {SYNC_DETAIL_MAX} записей.",
+  "\"{name}\" sadakat ödülü olarak verilmiyor. Ödül verilebilen bir ürün seçin.": "\"{name}\" не выдаётся как награда лояльности. Выберите товар, который может быть наградой.",
+  "Puan yalnız seçilen ürünlerde kullanılır; bu adisyonda en çok {tutar}.": "Баллы действуют только на выбранные товары; в этом счёте не более {tutar}.",
 };
 
 export default sozluk;

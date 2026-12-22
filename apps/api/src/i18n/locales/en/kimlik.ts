@@ -559,6 +559,9 @@ const sozluk: Record<string, string> = {
   "Şube kuralı bulunamadı.": "Branch rule not found.",
   "Şube kuralı değişti. Talebi reddedip güncel kuralla yeni talep oluşturun.": "The branch rule has changed. Reject the request and create a new one with the current rule.",
   "Bu dil hesabınızda açık değil.": "This language is not enabled for your account.",
+  "Seçilen ürün bu işletmede bulunamadı. Listeyi yenileyin.": "The selected product was not found in this business. Refresh the list.",
+  "Seçilen kategori bu işletmede bulunamadı. Listeyi yenileyin.": "The selected category was not found in this business. Refresh the list.",
+  "Adisyonda sadakat ödülü olarak verilebilecek ürün yok.": "The bill has no product that can be given as a loyalty reward.",
 };
 
 export default sozluk;
