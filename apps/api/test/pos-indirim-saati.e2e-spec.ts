@@ -160,10 +160,14 @@ describe('Kesintide kampanya saati', () => {
     await happy();
     const clientAt = ago(45).toISOString();
     const t = await openOnline({ clientAt: ago(50).toISOString() });
+    const openedAt = (at: Date) => db.query(`UPDATE pos_tickets SET opened_at = $2::timestamp WHERE id = $1`, [t.id, at.toISOString()]);
+    // Adisyon 50 dakikadır açık: beyanı açılış sınırı değil, isteğin çevrimiçi olması durdurur.
+    await openedAt(ago(50));
     const a = (await cmd(W(), t, { ...add(kolaId), clientAt })).ticket;
     expect(a.promoTotal).toBe(0);
     const b = (await replay([{ kind: 'COMMAND', ticketId: t.id, body: { clientOpId: randomUUID(), version: a.version, ...add(kolaId, { note: 'Limonlu' }), clientAt } }]))[0].ticket;
     expect(b.promoTotal).toBe(0);
+    await openedAt(new Date());
     // Açılışı çevrimiçi olan adisyonda beyan edilen açılış saati alt sınırı geriye çekmez.
     const c = (await replay([op(t.id, b.version, ago(45), add(kolaId, { note: 'Buzsuz' }))]))[0].ticket;
     expect(c.promoTotal).toBe(0);
@@ -195,6 +199,7 @@ describe('Kesintide kampanya saati', () => {
     const line = ra[1].ticket.lines[0];
     const move = await replay([op(a, ra[1].ticket.version, ago(44), { type: 'MOVE_LINES', targetTicketId: b, lines: [{ lineId: line.id, quantity: 1 }] })]);
     expect(move[0]).toMatchObject({ status: 'ok', ticket: { promoTotal: 4_000 } });
+    expect(Date.now() - Date.parse(move[0].ticket.promotionsAt)).toBeLessThan(5 * MIN);
     const target = (await W().get(`/pos/tickets/${b}`).expect(200)).body;
     // Kola kendi anını korur; tostun adisyon kampanyasının saati bitti.
     expect(target.promoTotal).toBe(2_000);
