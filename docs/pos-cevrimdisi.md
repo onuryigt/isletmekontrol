@@ -174,7 +174,8 @@ Kayıtta personel jetonu tutulmaz (bkz. §6 "Ne nerede saklanır").
   (5 dk'dan ileri cihaz saati sunucu saatine çekilir, reddedilmez). `ADD_ITEM`
   yanıtında `addedLineIds` (tekrar yanıtında da). Adisyonun `openedAt`'i
   sunucu saatidir; cihazın saati `clientOpenedAt`'te durur (cihaz saati
-  kayabilir; iş günü ve satış kaydı sunucu saatinden türer).
+  kayabilir; iş günü ve satış kaydı sunucu saatinden türer). Kampanya saati
+  ayrıdır, bkz. §25.
 - `POST /pos/replay` `{ ops: [{ kind: 'OPEN', body } | { kind: 'COMMAND', ticketId, body }] }`
   (en çok 100): sırayla uygulanır; her biri için `{ opId, status: 'ok' | 'duplicate' | 'error' | 'skipped', ticket?, error? }`.
   Bir adisyonda hata olunca aynı adisyonun sonraki işlemleri `skipped`.
@@ -1218,8 +1219,8 @@ verir. Adisyona işlenen kısım bugünkü akışla belgelenir.
 `localPrinted` cihazın (ya da ana kasanın) bastığı fiş/çekmece işaretleridir;
 yalnız sunucunun aynı fişi yeniden basıp basmayacağını belirler, tutara
 dokunmaz. Değiştirilirse en kötü sonuç fazladan ya da eksik fiş olur.
-`clientAt` cihazın işlem saatidir; iş günü ataması ve raporda sıralama için
-kullanılır, sunucu saatle sınırlar (`clientTime`). Tutar, alınan, bahşiş,
+`clientAt` cihazın işlem saatidir; iş günü ataması, raporda sıralama ve
+kampanya saati (§25) için kullanılır, sunucu saatle sınırlar. Tutar, alınan, bahşiş,
 yöntem ve görülen kalan imzalıdır.
 
 ### 24.3 Yapılmayanlar
@@ -1233,3 +1234,39 @@ yöntem ve görülen kalan imzalıdır.
   ayırmalar düşer (ödeme oluşmadığı için para kaybı yok).
 - Ana kasa kendi ayırmasını yeniden başlayınca unutur; uyarı o an görünmez
   (ödeme yine alınır, çift tahsilat bulutta kasa farkı olur).
+
+## 25. Kesintide kampanya saati
+
+Kural: kampanya, işlemin sunucuya ulaştığı ana değil **yapıldığı ana** bakar.
+17:59'da indirimli satılan içecek 18:40'ta eşitlense de indirimli kalır.
+
+- **Kalemin sipariş anı** (`orderedAt`): kesintide eklenen kalemde komutun
+  `clientAt`'i, çevrimiçinde kayıt anı. Sonradan değişmez; adet, taşıma, bölme,
+  birleştirme ve kısmi iptalde korunur. Taslak kalemle birleşen yeni adet ilk
+  kalemin anını alır (çevrimiçinde de böyle).
+- **Hesap anı** (`promotionsAt`): kampanyalar her komutta o komutun anıyla
+  hesaplanır. Kalem kampanyası kalemin sipariş anına, adisyon kampanyası hesap
+  anına bakar. Hesap anı adisyonda geriye gitmez: geç gelen eski komut, sonra
+  yapılmış işin sonucunu değiştirmez. Ödeme yeniden hesap yapmaz; ilk ödemeden
+  sonra kampanya bugünkü gibi donar.
+- Tarih, haftanın günü ve saat aynı andan, şubenin saat diliminde okunur.
+  Kampanya günü takvim günüdür, iş günü kapanış saatine bakmaz (değişmedi).
+- **Sınırlar** (`offline-time.ts`): yalnız `offline: true` komutta. Beyan yoksa
+  ya da bozuksa, 5 dk'dan ileri, 12 saatten eski veya adisyonun açılışından
+  5 dk'dan öncesiyse sunucu saati geçerlidir. Cihazın açılış saati yalnız
+  kesintide açılmış adisyonda alt sınırdır. Çevrimiçi komutta `clientAt`
+  kampanyaya etki etmez.
+- **Ana kasa üzerinden** (§23, §24): ikinci kasanın beyanı geçerlidir, ama ana
+  kasanın işlemi aldığı andan 5 dk'dan ileri olamaz; ileriyse alma anı geçerlidir.
+- `created_at` sunucu saati kalır: günlük satış sınırı, taslak denetimi,
+  sıralama ve raporlar ona bağlıdır.
+- **Kalan risk:** `offline: true` cihazın beyanıdır. Eşlenmiş kasada oturum
+  açmış personel, isteği elle kurarak adisyonun açılışına kadar (en çok 12 saat)
+  geri bir an bildirip bitmiş indirimi alabilir. Sunucu bunu gerçek kesintiden
+  ayıramaz; olay kaydında `offline` ve `client_at` ile iz kalır.
+- **Arşivli kategori:** kategorisi arşivlenen ürün satışta kalır ve kategorinin
+  kampanyasını almayı sürdürür. Kasa bu ürünü kategorisiz gördüğünden sunucu,
+  `autoPromotions` paketinde ürünü kampanyanın ürün listelerine (kapsam, tetik,
+  koşul) tek tek ekler. İndirimin bitmesi istenirse kampanya kapatılır.
+- Göç: `20270301185000_pos_siparis_ani` (`pos_ticket_lines.ordered_at`,
+  `pos_tickets.promo_at`; ikisi de boş olabilir, eski kayıt doldurulmaz).
