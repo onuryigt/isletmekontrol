@@ -730,6 +730,7 @@ export class HubLink {
     const intent: HubPrintIntent = {
       state: 'printing',
       marks: printedMarks(plan.jobs, Object.fromEntries(plan.jobs.map((j) => [j.id, { ok: true }]))),
+      routes: plan.routes,
       lines: lines.map((l) => ({ id: l.id, quantity: l.quantity })),
       label,
       at: this.now(),

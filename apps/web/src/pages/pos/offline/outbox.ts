@@ -156,6 +156,8 @@ export interface HubPrintIntent {
   state: 'printing' | 'done' | 'unsure';
   /** Basım tam olursa yazılacak işaretler. */
   marks: string[];
+  /** Basım anındaki yazıcıya göre kalem kimlikleri. Sonradan ayarlar değişebilir. */
+  routes?: Record<string, string[]>;
   /** Fişe giren kalemler (mutfağa gönderildi işareti için). */
   lines: { id: string; quantity: number }[];
   label: string;
@@ -273,6 +275,63 @@ export function tmpOwner(lineId: string): string | null {
   return m ? m[1] : null;
 }
 
+/** Önceki sürümlerde çevrimdışıyken mutfağa basılmış bir satıra adet
+ * artışı ve fark için ikinci SEND yazılabiliyordu. Sunucu, gönderilmiş
+ * satırın artışını hemen basar. İki ayrı fiş doğrulanabiliyorsa yeni
+ * kasanın yaptığı gibi farkı ayrı ürün olarak ikinci SEND'e bırak. */
+function printedIncrease(entries: OutboxEntry[], index: number): OutboxEntry | undefined {
+  const [original, first, edit, second] = entries.slice(index - 2, index + 2);
+  if (!original || !second || original.cmd?.type !== 'ADD_ITEM' || first.cmd?.type !== 'SEND' ||
+      edit.cmd?.type !== 'SET_QUANTITY' || second.cmd?.type !== 'SEND') return;
+  const add = original.cmd;
+  const line = 'tmp-' + original.opId;
+  if (edit.cmd.lineId !== line || !add.menuItemId || add.units?.length || add.barcode ||
+      add.measuredKg != null || edit.cmd.measuredKg != null || second.cmd.lineIds?.length ||
+      (first.cmd.lineIds?.length && !first.cmd.lineIds.includes(line))) return;
+  if ([original, first, edit, second].some(e => !e.offline || e.maybeSent || e.attempts ||
+      e.relay || e.relayed || e.origin || e.state !== 'queued' || e.hubPrint?.state === 'printing' ||
+      e.terminalId !== edit.terminalId || e.membershipId !== edit.membershipId)) return;
+  if (entries.slice(index + 2).some(e => cmdLineRefs(e.cmd).includes(line) ||
+      (e.cmd?.type === 'PAY' && e.cmd.lines?.some(part => part.lineId === line)))) return;
+  // Yalnızca özgün kalemin basımı kanıtlanmışsa. Eski kayıtta fiş satırı
+  // yoksa yeni açılmış, tek ürünlü adisyonda başka ürün olamaz.
+  const qty = add.quantity ?? 1;
+  const difference = Math.round((edit.cmd.quantity - qty) * 1000);
+  if (!(difference > 0) || !(qty > 0)) return;
+  const printed = first.hubPrint?.lines;
+  if (printed ? !printed.some(l => l.id === line && l.quantity === qty)
+              : !(index === 3 && entries[0].kind === 'OPEN')) return;
+  const marks = second.cmd.localPrinted;
+  if (!marks?.length || !marks.every(mark => {
+    const match = /^([^:]+):KITCHEN:(\d+)$/.exec(mark);
+    return match && Number(match[2]) === difference &&
+      first.cmd?.type === 'SEND' && first.cmd.localPrinted?.includes(match[1] + ':KITCHEN:' + Math.round(qty * 1000));
+  })) return;
+  return { ...edit, base: undefined, cmd: { ...add, quantity: difference / 1000 } };
+}
+
+async function restorePrintedIncreases(db: PosDb, rows: OutboxEntry[]): Promise<OutboxEntry[]> {
+  for (const edit of rows) {
+    if (edit.cmd?.type !== 'SET_QUANTITY' || !isTmpLine(edit.cmd.lineId)) continue;
+    const ticket = rows.filter(e => e.ticketId === edit.ticketId);
+    const index = ticket.indexOf(edit);
+    if (index < 2) continue;
+    const fixed = printedIncrease(ticket, index);
+    if (!fixed) continue;
+    // Başka sekme gönderime başladıysa eski kopyayla üzerine yazma.
+    try {
+      await db.put('outbox', fixed, undefined, current => {
+        const latest = current.filter(e => e.ticketId === edit.ticketId);
+        if (JSON.stringify(latest) !== JSON.stringify(ticket)) throw new Error('Kuyruk değişti');
+      });
+    } catch {
+      return db.getAll<OutboxEntry>('outbox');
+    }
+    rows[rows.indexOf(edit)] = fixed;
+  }
+  return rows;
+}
+
 export class Outbox {
   private list: OutboxEntry[] = [];
   private sending = new Set<number>();
@@ -284,6 +343,7 @@ export class Outbox {
   constructor(private readonly db: PosDb, private readonly alias: (id: string) => string = id => id) {
     this.ready = this.db
       .getAll<OutboxEntry>('outbox')
+      .then(rows => restorePrintedIncreases(this.db, rows))
       .then((rows) => {
         // Gönderilirken sayfa kapandıysa yeniden kuyrukta (aynı clientOpId güvenli).
         this.list = rows.map((r) => (r.state === 'sending' ? { ...r, state: 'queued' as const } : r)).sort((a, b) => a.seq - b.seq);

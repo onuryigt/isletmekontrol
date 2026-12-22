@@ -20,7 +20,7 @@
 import { ApiError } from '../../../api/client';
 import type { DroppedNote, Ticket, TicketCommand, TicketResult } from '../../../lib/pos';
 import { mergeUnits } from '../../../lib/posOptions';
-import { kitchenSend } from './kitchenGuard';
+import { kitchenSend, movedKitchenMarks } from './kitchenGuard';
 import { printedAtTill, remapPrinted } from './localPrint';
 import { resolvePaymentPrint, cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
 import { type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, rebase, toOpError } from './rebase';
@@ -1245,7 +1245,9 @@ export class SyncEngine {
             // Eski adisyona ait kalemleri taşıma. Boş seçim, tüm adisyon anlamına gelir.
             const selected = cmd.lineIds?.length ? cmd.lineIds.filter(id => Object.hasOwn(movedLines, id)) : null;
             if (selected ? selected.length : Object.keys(movedLines).length) {
-              keep.push(selected ? { ...x, cmd: { ...cmd, lineIds: selected } } : x);
+              const carried = new Set(selected ?? Object.keys(movedLines));
+              const localPrinted = movedKitchenMarks(cmd.localPrinted, x.hubPrint, carried);
+              keep.push({ ...x, cmd: { ...cmd, ...(selected ? { lineIds: selected } : {}), localPrinted } });
             } else drop.push(x);
           } else if (cmd?.type === 'PAY' || isTmpLine(cmdLineId(cmd))) keep.push(x);
           else drop.push(x);
