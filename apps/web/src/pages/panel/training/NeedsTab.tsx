@@ -138,7 +138,7 @@ export function NeedsTab() {
               { label: translate('Gerekçe'), value: n.reason },
               !!n.sourceLabel && { label: translate('Kaynak'), value: n.sourceLabel },
               !!(n.courseTitle || n.sessionTitle) && { label: translate('Bağlı'), value: n.sessionTitle ?? n.courseTitle },
-              { label: translate('Açan'), value: `${n.requestedByName} · ${fmtDate(n.createdAt.slice(0, 10))}` },
+              { label: translate('Açan'), value: `${n.requestedByName} · ${fmtDate(n.createdAt)}` },
             ],
             onOpen: n.canManage ? () => setEditing(n) : undefined,
             actions: planButton(n) || undefined,
@@ -179,7 +179,7 @@ export function NeedsTab() {
                     </TableCell>
                     <TableCell>{n.sessionTitle ?? n.courseTitle ?? (planButton(n) || '–')}</TableCell>
                     <TableCell>
-                      {n.requestedByName} · {fmtDate(n.createdAt.slice(0, 10))}
+                      {n.requestedByName} · {fmtDate(n.createdAt)}
                     </TableCell>
                   </TableRow>
                 ))}

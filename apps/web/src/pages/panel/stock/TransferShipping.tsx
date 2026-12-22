@@ -443,7 +443,7 @@ export function TransferDifferencesView({ filter, onOpen }: { filter: { branchId
                 <TableBody>
                   {data.items.map((r) => (
                     <TableRow key={r.lineId} hover sx={{ cursor: 'pointer' }} onClick={() => onOpen(r.transferId)}>
-                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{r.receivedAt ? fmtDate(r.receivedAt.slice(0, 10)) : fmtDate(r.transferDate)}</TableCell>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{r.receivedAt ? fmtDate(r.receivedAt) : fmtDate(r.transferDate)}</TableCell>
                       <TableCell>
                         {r.documentNo}
                         {r.photoCount > 0 && (

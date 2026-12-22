@@ -670,7 +670,7 @@ export function InvoiceFormDialog(props: {
             </Stack>
           }
         >
-          {translate('Kaydedilmemiş bir belge taslağınız var')}{stored.savedAt ? ` (${fmtDate(stored.savedAt.slice(0, 10))})` : ''}.
+          {translate('Kaydedilmemiş bir belge taslağınız var')}{stored.savedAt ? ` (${fmtDate(stored.savedAt)})` : ''}.
         </Alert>
       )}
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>

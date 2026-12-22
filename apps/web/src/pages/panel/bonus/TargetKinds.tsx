@@ -53,7 +53,7 @@ export function DeletedPlanCard({ plan, invalidate }: { plan: BonusPlan; invalid
         <Typography variant="h6">{plan.name}</Typography>
         <Typography variant="body2" color="text.secondary">
           {plan.branchName ? `${plan.businessName} · ${plan.branchName}` : translate('{businessName} · bütün şubeler', { businessName: plan.businessName })}
-          {plan.archivedAt ? ' · ' + translate('{fmtDate} tarihinde kaldırıldı', { fmtDate: fmtDate(plan.archivedAt.slice(0, 10)) }) : ''}
+          {plan.archivedAt ? ' · ' + translate('{fmtDate} tarihinde kaldırıldı', { fmtDate: fmtDate(plan.archivedAt) }) : ''}
         </Typography>
         {plan.kind === 'TARGET' && (
           <Typography variant="body2" sx={{ mt: 1 }}>

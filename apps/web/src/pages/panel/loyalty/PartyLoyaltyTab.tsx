@@ -59,7 +59,7 @@ export function PartyLoyaltyTab({ partyId }: { partyId: string }) {
                   <TableCell align="right" sx={NUM}>
                     {m.visitCount}
                   </TableCell>
-                  <TableCell>{m.lastVisitAt ? fmtDate(m.lastVisitAt.slice(0, 10)) : '–'}</TableCell>
+                  <TableCell>{m.lastVisitAt ? fmtDate(m.lastVisitAt) : '–'}</TableCell>
                   <TableCell align="right">
                     <Button size="small" component={RouterLink} to={`${LOYALTY_PATHS.members}?uye=${m.id}`}>
                       {translate('Aç')}

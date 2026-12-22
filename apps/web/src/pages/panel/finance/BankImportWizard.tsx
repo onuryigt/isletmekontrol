@@ -466,7 +466,7 @@ export function KnownIbansPanel({ businessId, canManage }: { businessId: string;
             >
               <ListItemText
                 primary={<Box component="span" sx={{ ...NUM, overflowWrap: 'anywhere' }}>{formatIban(k.iban)}</Box>}
-                secondary={`${k.partyName}${k.label ? ` · ${k.label}` : ''} · ${k.createdByName}, ${fmtDate(k.createdAt.slice(0, 10))}`}
+                secondary={`${k.partyName}${k.label ? ` · ${k.label}` : ''} · ${k.createdByName}, ${fmtDate(k.createdAt)}`}
                 slotProps={{ primary: { sx: { pr: k.canManage ? 6 : 0 } } }}
               />
             </ListItem>

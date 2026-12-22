@@ -395,7 +395,7 @@ export function PeriodsTab({ businessId }: { businessId: string }) {
               amountLabel: t('Dönem sonu'),
               badge: <Chip size="small" label={h.status === 'CLOSED' ? t('Kapalı') : t('Geri açıldı')} color={h.status === 'CLOSED' ? 'success' : 'warning'} />,
               fields: [
-                { label: t('Kapatan'), value: `${h.closedByName} · ${fmtDate(h.closedAt.slice(0, 10))}` },
+                { label: t('Kapatan'), value: `${h.closedByName} · ${fmtDate(h.closedAt)}` },
                 h.reopenedByName ? { label: t('Geri açma'), value: `${h.reopenedByName}: ${h.reopenReason}` } : null,
               ],
             })}
@@ -419,7 +419,7 @@ export function PeriodsTab({ businessId }: { businessId: string }) {
                       <Chip size="small" label={h.status === 'CLOSED' ? t('Kapalı') : t('Geri açıldı')} color={h.status === 'CLOSED' ? 'success' : 'warning'} />
                     </TableCell>
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                      {h.closedByName} · {fmtDate(h.closedAt.slice(0, 10))}
+                      {h.closedByName} · {fmtDate(h.closedAt)}
                     </TableCell>
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{h.reopenedByName ? `${h.reopenedByName}: ${h.reopenReason}` : '—'}</TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>

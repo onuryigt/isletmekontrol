@@ -1000,7 +1000,7 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
                         {r.branchName} · {r.warehouseName} ← {r.supplyBranchName} · {r.supplyWarehouseName}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
-                        {fmtDate(r.createdAt.slice(0, 10))} · {translate('{n} ürün', { n: r.lineCount })}
+                        {fmtDate(r.createdAt)} · {translate('{n} ürün', { n: r.lineCount })}
                         {r.neededDate ? translate(' · istenen {tarih}', { tarih: fmtDate(r.neededDate) }) : ''}
                         {r.transfer ? ` · ${r.transfer.documentNo}` : ''}
                       </Typography>
@@ -1043,7 +1043,7 @@ function RequestsTab({ scope, selected, setSelected, onOpen, onAdd }: { scope: S
                           slotProps={{ input: { 'aria-label': translate('{documentNo} seç', { documentNo: r.documentNo }) } }}
                         />
                       </TableCell>
-                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(r.createdAt.slice(0, 10))}</TableCell>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtDate(r.createdAt)}</TableCell>
                       <TableCell>
                         {r.documentNo}
                         <Typography variant="caption" color="text.secondary" display="block">

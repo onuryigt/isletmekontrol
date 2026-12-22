@@ -406,7 +406,7 @@ function RoundView({ id, onBack }: { id: string; onBack(): void }) {
                     {l.partyName}
                   </Link>
                 ),
-                subtitle: `${l.reference}${l.sentAt ? translate(' · gönderildi {tarih}', { tarih: fmtDate(l.sentAt.slice(0, 10)) }) : translate(' · gönderilmedi')}`,
+                subtitle: `${l.reference}${l.sentAt ? translate(' · gönderildi {tarih}', { tarih: fmtDate(l.sentAt) }) : translate(' · gönderilmedi')}`,
                 amount: balanceText(l.balance),
                 amountLabel: translate('Kesimdeki bakiye'),
                 badge: <StatusBadge status={LETTER_BADGE[l.response]} label={l.responseLabel} />,
@@ -448,7 +448,7 @@ function RoundView({ id, onBack }: { id: string; onBack(): void }) {
                         </Link>
                         <Typography variant="caption" color="text.secondary" component="div">
                           {l.reference}
-                          {l.sentAt ? translate(' · gönderildi {tarih}', { tarih: fmtDate(l.sentAt.slice(0, 10)) }) : translate(' · gönderilmedi')}
+                          {l.sentAt ? translate(' · gönderildi {tarih}', { tarih: fmtDate(l.sentAt) }) : translate(' · gönderilmedi')}
                         </Typography>
                       </TableCell>
                       <TableCell align="right" sx={NUM}>

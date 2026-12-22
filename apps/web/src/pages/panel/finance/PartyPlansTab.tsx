@@ -337,7 +337,7 @@ function PlanCard({ plan, canManage, onEdit, onCancel }: { plan: PaymentPlan; ca
       </Stack>
       {!active && plan.cancelReason && (
         <Alert severity="info" sx={{ mb: 1.5 }}>
-          {t('{kisi} iptal etti', { kisi: plan.cancelledByName ?? '' })}{plan.cancelledAt ? ` (${fmtDate(plan.cancelledAt.slice(0, 10))})` : ''}: {plan.cancelReason}
+          {t('{kisi} iptal etti', { kisi: plan.cancelledByName ?? '' })}{plan.cancelledAt ? ` (${fmtDate(plan.cancelledAt)})` : ''}: {plan.cancelReason}
         </Alert>
       )}
       {plan.surplus > 0 && active && (

@@ -137,7 +137,7 @@ export function RecurringCostDetailPage() {
       />
       {c.archivedAt && (
         <Box sx={{ mb: 2 }}>
-          <StatusBadge status="locked" label={t('Arşivli ({tarih})', { tarih: fmtDate(c.archivedAt.slice(0, 10)) })} />
+          <StatusBadge status="locked" label={t('Arşivli ({tarih})', { tarih: fmtDate(c.archivedAt) })} />
         </Box>
       )}
       <ErrorAlert error={archive.error} />
