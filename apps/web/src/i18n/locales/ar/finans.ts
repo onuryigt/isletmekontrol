@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  "Ürün değiştiği için stok kartı bağlantısı kaldırıldı.": "أُزيل الربط بصنف المخزون لأن المنتج تغيّر.",
   ' · {n} dosya': ' · الملفات: {n}',
   ' · {receipts} fiş': ' · {receipts} إيصال',
   ' · Aralık çok geniş: ilk faturalar sayıldı, aralığı daraltın.': ' · النطاق واسع جدًا: احتُسبت الفواتير الأولى فقط، ضيّقوا النطاق.',
