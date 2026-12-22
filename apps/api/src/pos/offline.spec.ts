@@ -79,3 +79,41 @@ describe('POS-10b kasa farkı tekrarları', () => {
     await expect(service.cashDiff(ctx, { ...body, ticketId: undefined, amount: 5000 })).rejects.toMatchObject(conflict);
   });
 });
+
+describe('ana kasa aktarımı: düzenleme kirası hatası', () => {
+  const ctx = { accountId: 'a', branchId: 'b', businessId: 'i', terminalId: 't' } as StaffCtx;
+  const ops = [{ kind: 'COMMAND', ticketId: 'tkt', body: { type: 'PAY', clientOpId: 'op', version: 1, amount: 2500, paymentMethodId: 'cash', offline: true } }];
+
+  function harness(code: string) {
+    const tx = {
+      posCashDiff: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'd' }) },
+      posTicketPayment: { findUnique: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
+      posPaymentMethod: { findUnique: jest.fn().mockResolvedValue({ kind: 'CASH', businessId: 'i' }) },
+      posTicket: { findUnique: jest.fn().mockResolvedValue({ branchId: 'b', number: 1 }) },
+      posTerminal: { update: jest.fn() },
+      auditLog: { create: jest.fn() },
+      $queryRaw: jest.fn(),
+    };
+    const command = jest.fn().mockRejectedValue(new ConflictException({ statusCode: 409, code, message: 'Olmadı.' }));
+    const run = jest.fn((_: unknown, fn: (db: typeof tx) => Promise<unknown>) => fn(tx));
+    return { service: new PosOfflineService({ run } as never, { command, viewIn: jest.fn() } as never), tx, command };
+  }
+
+  it('sunucunun gerçek kodu TICKET_LOCKED kalıcı ret sayılmaz: fark yazılmaz, işlem yeniden denenir', async () => {
+    const { service, tx, command } = harness('TICKET_LOCKED');
+    const { results } = await service.replayRelayed(ctx, { ops } as never, async () => ({ ctx, at: null }));
+    expect(results).toEqual([expect.objectContaining({ status: 'error', error: expect.objectContaining({ code: 'TICKET_LOCKED' }) })]);
+    expect(tx.posCashDiff.create).not.toHaveBeenCalled();
+    // Kirayı aşma hakkını yalnız aktarım ucu verir.
+    expect(command.mock.calls[0][3]).toEqual({ at: null });
+    await service.replay(ctx, { ops } as never);
+    expect(command.mock.calls[1][3]).toBeNull();
+  });
+
+  it('kalıcı ret (karşı örnek) bir kez farka yazılır', async () => {
+    const { service, tx } = harness('POS_BASKA_RET');
+    const { results } = await service.replayRelayed(ctx, { ops } as never, async () => ({ ctx, at: null }));
+    expect(results[0]).toMatchObject({ status: 'ok', held: { amount: 2500, reason: 'REJECTED' } });
+    expect(tx.posCashDiff.create).toHaveBeenCalledTimes(1);
+  });
+});

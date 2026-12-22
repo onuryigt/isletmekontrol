@@ -6,6 +6,7 @@ import { businessToday, dayEnd, dayStart, FinBranch } from '../../finance/financ
 import { receiptIssues } from '../../pos-hub/reconcile';
 import { PLATFORMS } from '../delivery/delivery.dto';
 import { LABELS } from '../delivery/workflow';
+import { LIVE_DIFF } from '../held-diff';
 import { PAID_STATUSES } from '../payments';
 import type { PromoNote } from '../promotions';
 import { effectiveSettings } from '../settings';
@@ -74,7 +75,7 @@ export async function offlineChecks(tx: Tx, p: Period) {
     select: { id: true, name: true, queuePayments: true, queuePaymentTotal: true, queueReportedAt: true }, orderBy: { name: 'asc' } });
   const paid = await tx.posTicketPayment.aggregate({ where: { offline: true, status: 'SUCCESS', ticket: { branchId, businessDate: date } }, _count: true, _sum: { amount: true } });
   const unmatched = await tx.posTicketPayment.aggregate({ where: { matchStatus: 'UNMATCHED', status: 'SUCCESS', ticket: { branchId, businessDate: date } }, _count: true, _sum: { amount: true } });
-  const diffs = await tx.posCashDiff.findMany({ where: { branchId, createdAt: { gte: p.from, lt: p.to } }, select: { amount: true, resolution: true } });
+  const diffs = await tx.posCashDiff.findMany({ where: { branchId, createdAt: { gte: p.from, lt: p.to }, ...LIVE_DIFF }, select: { amount: true, resolution: true } });
   return {
     queues: queues.map(q => ({ terminalId: q.id, name: q.name, payments: q.queuePayments, amount: q.queuePaymentTotal, reportedAt: q.queueReportedAt })),
     payments: { count: paid._count, amount: paid._sum.amount ?? 0 },

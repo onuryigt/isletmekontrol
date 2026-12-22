@@ -47,6 +47,7 @@ import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole }
 import { allocateOpen, distributeRefund, equalShare, isValidSplitParts, itemShares, lineShare, SERVICE_ROW, ShareError, ShareLine, unpaidNetOf } from './split';
 import { gate, isDraft, livePayments, OpsEnv, takeReason, tl, type LineRow, type TicketRowLike } from './ticket-ops';
 import { clientTime, offlineCloseAt } from './offline-time';
+import { closeHeldDiff, takeHeldDiff } from './held-diff';
 import { tmsg } from '../i18n/msg';
 
 export const POS5_COMMANDS = new Set(['PAY', 'SET_SPLIT', 'CLOSE', 'PAYMENT_VOID', 'PAYMENT_EDIT', 'REOPEN', 'REFUND']);
@@ -338,6 +339,8 @@ async function pay(env: PayEnv) {
   // Tamamı ikram ya da %100 indirimli adisyon 0 ₺ ile kapanır.
   if (total <= 0 && pricing.subtotal <= 0) throw bad('POS_TICKET_EMPTY', tmsg('Adisyon tutarı sıfır.'));
   const method = await findMethod(env, dto.paymentMethodId);
+  // §24: bu nakit daha önce ana kasa aktarımında kasa farkına alındıysa, ödemeyle birlikte fark kapanır.
+  const heldDiff = method.kind === 'CASH' ? await takeHeldDiff(tx, ctx, t.id, dto.clientOpId) : null;
   await settleDrafts(env);
   const live = livePayments(t);
   const sums = paymentSums(live);
@@ -551,6 +554,7 @@ async function pay(env: PayEnv) {
       matchStatus: matchLater ? 'UNMATCHED' : null,
     },
   });
+  if (heldDiff) await closeHeldDiff(tx, ctx, heldDiff, { clientOpId: dto.clientOpId, paymentId, amount, tip });
   if (lineShares) await applyLineShares(tx, lineShares as unknown as Prisma.JsonValue, 1);
   // Kasiyer bölme payından farklı biçimde öderse 1/n bölme biter (Kardo `Payment.js:70-83`).
   if (split?.mode === 'EQUAL' && mode !== 'SPLIT') env.ticketData.split = Prisma.DbNull;

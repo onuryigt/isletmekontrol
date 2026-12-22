@@ -254,6 +254,7 @@ const sozluk: Record<string, string> = {
   "Bu versiyon zamanlanmış değil.": "Эта версия не запланирована.",
   "Bu versiyonun zamanı geldi ve uygulandı.": "Время этой версии наступило, и она уже применена.",
   "Bu ödeme \"sonra eşle\" ile alınmadı; eşlenecek bir şey yok.": "Этот платёж принят не через «Сопоставить позже»; сопоставлять нечего.",
+  "Bu nakit kasa farkı olarak kaydedilmiş ve sonuçlandırılmış; adisyona yeniden işlenmez. Yöneticinize başvurun.": "Эти наличные записаны как кассовая разница, и вопрос уже закрыт; повторно в счёт они не вносятся. Обратитесь к управляющему.",
   "Bu ödeme adisyona zaten işlenmiş; kasa farkı yazılmadı.": "Этот платёж уже записан в счёт гостя; расхождение кассы не записано.",
   "Bu ödeme beklemede değil.": "Этот платёж не находится в ожидании.",
   "Bu ödeme zaten geçersiz.": "Этот платёж уже недействителен.",
