@@ -21,6 +21,8 @@ function mask(value: unknown, known: [string, string][]) {
   for (const [from, to] of known) text = text.split(from).join(to);
   return JSON.parse(text
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, 'kimlik')
+    // Rapordaki personel sırası rastgele üyelik kimliğine göredir.
+    .replace(/"cashierIndex":\d+/g, '"cashierIndex":"sıra"')
     .replace(/\d{4}-\d\d-\d\d(T[\d:.]+Z?)?/g, 'zaman')
     .replace(/\d\d\.\d\d\.\d{4}( \d\d:\d\d)?/g, 'zaman'));
 }

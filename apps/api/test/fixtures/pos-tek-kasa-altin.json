@@ -697,7 +697,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 1
     }
@@ -714,7 +714,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 2
     }
@@ -731,7 +731,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 3
     }
@@ -748,7 +748,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 4
     }
@@ -765,7 +765,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 4
     }
@@ -782,7 +782,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 5
     }
@@ -799,7 +799,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 6
     }
@@ -816,7 +816,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 7
     }
@@ -833,7 +833,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 8
     }
@@ -850,7 +850,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 9
     }
@@ -867,7 +867,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": true,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 10
     }
@@ -884,7 +884,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 11
     }
@@ -1274,7 +1274,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 1
     }
@@ -1291,7 +1291,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 2
     }
@@ -1308,7 +1308,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 3
     }
@@ -1325,7 +1325,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 4
     }
@@ -1342,7 +1342,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 4
     }
@@ -1359,7 +1359,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 5
     }
@@ -1376,7 +1376,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 6
     }
@@ -1393,7 +1393,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 7
     }
@@ -1410,7 +1410,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 8
     }
@@ -1427,7 +1427,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 9
     }
@@ -1444,7 +1444,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": true,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 10
     }
@@ -1461,7 +1461,7 @@
     "takenByName": "Mine Müdür",
     "createdAt": "zaman",
     "courierShift": false,
-    "cashierIndex": 2,
+    "cashierIndex": "sıra",
     "ticket": {
      "number": 11
     }
