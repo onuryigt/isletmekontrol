@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactElement } from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { MyAccess, Role } from '../../api/types';
 import { setLanguage, t } from '../../i18n';
@@ -818,5 +818,49 @@ describe('Kişiler sayfasında birden çok yeni bağlantı', () => {
     expect(document.body).toHaveFocus();
     await slow.answer(resent('yeni'));
     expect(button).toHaveFocus();
+  });
+});
+
+describe('davet ekranında kalan dört durum', () => {
+  const manager = (scope: 'BRANCH' | 'ACCOUNT'): MyAccess => ({ ...ownerAccess(), role: { id: 'r-m', name: 'Müdür', isOwner: false }, permissions: { ...ownerAccess().permissions, MEMBER_MANAGE: scope } });
+  it('pencerede yeniden gönderince düşen odak düğmeye döner', async () => {
+    // jsdom false döndürür; pencere odak koruması gerçek tarayıcıdaki gibi çalışsın.
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    onTestFinished(() => focus.mockRestore());
+    const slow = held();
+    await invite({ [RESEND]: slow.route });
+    await openWithKeyboard();
+    const button = await resendButton();
+    act(() => button.focus());
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(button).toBeDisabled());
+    act(() => button.blur());
+    await act(() => new Promise((r) => setTimeout(r, 200)));
+    await slow.answer(resent('yeni'));
+    expect(button).toHaveFocus();
+  });
+  it('hesap genelinde yetkili kişi, kabul edilen davetten sonra tekrar deneyebilir', async () => {
+    await invite({ 'GET /invitations': others }, 'ali@ornek.com', manager('ACCOUNT'));
+    await openWithKeyboard();
+    await screen.findByText(GONE);
+    expect(screen.queryByText(/yetkiniz dışındaki/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tekrar dene' })).toBeInTheDocument();
+  });
+  it('şube müdürü listede gördüğü daveti iptal ederken 404 alınca yetki uyarısı değil tekrar deneme görür', async () => {
+    let list: unknown[] = [ali];
+    mount(<Holder />, { 'GET /invitations': () => list, 'DELETE /invitations/i-ali': () => { list = []; return reply(404, { message: 'Davet bulunamadı.' }); } }, manager('BRANCH'));
+    await openWithKeyboard();
+    await userEvent.click(await screen.findByRole('button', { name: 'İptal et' }));
+    await screen.findByText(GONE);
+    expect(screen.queryByText(/yetkiniz dışındaki/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tekrar dene' })).toBeInTheDocument();
+  });
+  it('başka oturum yeniden gönderince ölü bağlantı kalkar', async () => {
+    const { client } = mount(<People />, { 'GET /invitations': [{ ...ali, sendCount: 2 }], [RESEND]: resent('yeni') });
+    await userEvent.click(await resendButton());
+    await screen.findByDisplayValue(linkOf('yeni'));
+    act(() => client.setQueryData(['invitations', ACCOUNT_ID], [{ ...ali, sendCount: 3, lastSentAt: '2026-12-22T09:00:00Z' }]));
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(screen.queryByDisplayValue(linkOf('yeni'))).not.toBeInTheDocument();
   });
 });
