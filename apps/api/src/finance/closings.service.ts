@@ -60,6 +60,7 @@ import {
 import { closingSummaryMail } from './finance-mail';
 import { BranchSettings, settingsOf } from './finance-setup.service';
 import { ApproveClosingDto, BranchDayQueryDto, ClosingListQueryDto, RangeQueryDto, ReopenClosingDto, SaveClosingDto, SaveManualRevenueDto } from './finance.dto';
+import { dayWindow } from '../pos/drawer/session-day';
 import { t } from '../i18n/dictionary';
 import { recipientLanguages } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
@@ -295,7 +296,7 @@ export class ClosingsService {
         })
       : [];
     const hasTillSales = hasTillData(till);
-    const pos = await posOfflineWarnings(tx, branch, day);
+    const pos = await posOfflineWarnings(tx, branch, day, this.now());
     return [...closingWarnings({
       now: this.now(),
       dayEnd: dayEnd(branch, day),
@@ -1019,7 +1020,7 @@ const money = (k: number) => new Intl.NumberFormat('tr-TR', { style: 'currency',
  * - `POS_CARD_UNMATCHED`: "sonra eşle" kart ödemeleri (panelde eşlenmeli).
  * - `POS_CASH_DIFFS`: adisyona işlenemeyen çevrimdışı nakit (kasa farkı).
  */
-async function posOfflineWarnings(tx: Tx, branch: FinBranch, day: string): Promise<ClosingWarning[]> {
+async function posOfflineWarnings(tx: Tx, branch: FinBranch, day: string, now: Date): Promise<ClosingWarning[]> {
   const out: ClosingWarning[] = [];
   const terminals = await tx.posTerminal.findMany({ where: { branchId: branch.id, revokedAt: null, queuePayments: { gt: 0 } }, select: { name: true, queuePayments: true, queuePaymentTotal: true, queueReportedAt: true } });
   if (terminals.length) {
@@ -1043,7 +1044,8 @@ async function posOfflineWarnings(tx: Tx, branch: FinBranch, day: string): Promi
   if (unmatched._count) {
     out.push({ code: 'POS_CARD_UNMATCHED', message: `${unmatched._count} kart ödemesi (${money(unmatched._sum.amount ?? 0)}) çevrimdışıyken bağımsız cihazdan çekildi ve eşlenmeyi bekliyor (Satış ekranı › Ödeme raporları › Ödemeler, süzgeç "Kart eşleme: Eşlenecek").`, blocksApproval: false });
   }
-  const diffs = await tx.posCashDiff.findMany({ where: { branchId: branch.id, createdAt: { gte: dayStart(branch, day), lt: dayEnd(branch, day) } }, select: { amount: true, resolution: true } });
+  const window = await dayWindow(tx, branch, now, day);
+  const diffs = await tx.posCashDiff.findMany({ where: { branchId: branch.id, createdAt: { gte: window.from, lt: window.to } }, select: { amount: true, resolution: true } });
   if (diffs.length) {
     const kept = diffs.filter((d) => d.resolution === 'KEPT').reduce((a, d) => a + d.amount, 0);
     const refunded = diffs.filter((d) => d.resolution === 'REFUNDED').reduce((a, d) => a + d.amount, 0);

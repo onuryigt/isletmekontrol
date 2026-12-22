@@ -7,8 +7,7 @@ import { PosAuthService } from '../pos-auth.service';
 import type { PosHeaders } from '../remote-approval.controller';
 import { DayEnd, DrawerRules, ExpenseInput, Movement, Opening, ReportFilter, ReportPrint, Resolution } from './drawer.dto';
 import { DrawerService } from './drawer.service';
-import { conflict } from './rules';
-import { tmsg } from '../../i18n/msg';
+import { refuse, tillRefusal } from './rules';
 
 const Id = () => Param('id', new ParseUUIDPipe());
 
@@ -17,10 +16,8 @@ const Id = () => Param('id', new ParseUUIDPipe());
 export class DrawerErrors implements NestInterceptor {
   intercept(_ctx: ExecutionContext, next: CallHandler) {
     return next.handle().pipe(catchError(error => {
-      if (error instanceof Error && error.name.startsWith('PrismaClient')) {
-        if (error.message.includes('POS8_DRAWER_REQUIRED')) conflict('DRAWER_REQUIRED', tmsg('Nakit işlem için kasayı başlatın.'));
-        if (error.message.includes('POS8_DAY_CLOSED')) conflict('DAY_CLOSED', tmsg('Bu iş günü kapandı.'));
-      }
+      const refusal = tillRefusal(error);
+      if (refusal) refuse(refusal);
       throw error;
     }));
   }

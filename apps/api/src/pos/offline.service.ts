@@ -19,6 +19,7 @@ import { Prisma } from '@prisma/client';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { relayMarkStorage } from '../db/request-context';
+import { tillRefusal } from './drawer/rules';
 import { CashDiffDto, QueueStatusDto, ReplayDto, ReplayOpDto, SyncReportDto } from './offline.dto';
 import { clientTime } from './offline-time';
 import { jobView } from './printing/print-queue.service';
@@ -123,10 +124,10 @@ export function replayError(e: HttpException): ReplayError {
 
 /** POS-8 `pos_check_drawer` tetikleyicisinin hatası → istemcinin çakışma kuralının anladığı 409. */
 export function drawerGate(e: unknown): ReplayError | null {
-  if (!(e instanceof Error) || !e.name.startsWith('PrismaClient')) return null;
-  if (e.message.includes('POS8_DRAWER_REQUIRED')) return { status: 409, code: 'DRAWER_REQUIRED', message: 'Nakit işlem için kasayı başlatın.' };
-  if (e.message.includes('POS8_DAY_CLOSED')) return { status: 409, code: 'DAY_CLOSED', message: 'Bu iş günü kapandı.' };
-  return null;
+  const refusal = tillRefusal(e);
+  if (!refusal) return null;
+  const { code, message, ...details } = refusal;
+  return { status: 409, code, message, ...(Object.keys(details).length ? { details } : {}) };
 }
 
 @Injectable()

@@ -174,6 +174,8 @@ const sozluk: Record<string, string> = {
   "Bu indirim yalnız kaleme uygulanır.": "Эта скидка применяется только к позиции.",
   "Bu istek artık onaylanamaz.": "Этот запрос уже нельзя подтвердить.",
   "Bu iş günü kapandı.": "Этот рабочий день закрыт.",
+  "Kasa {tarih} gününden beri açık ve süresi doldu. Önce bu günün gün sonunu alın, sonra kasayı yeniden başlatın.": "Касса открыта с {tarih}, и её срок истёк. Сначала закройте этот день, затем снова откройте кассу.",
+  "{tarih} iş günü kapandı. Yeni satış, tahsilat ve iade sonraki iş gününde yapılır.": "Рабочий день {tarih} закрыт. Новые продажи, оплаты и возвраты проводятся в следующий рабочий день.",
   "Bu işlem geri alınamaz.": "Эту операцию нельзя отменить.",
   "Bu işlem için uzaktan onay istenemez.": "Для этой операции нельзя запросить удалённое подтверждение.",
   "Bu işlem onay gerektirmiyor.": "Эта операция не требует подтверждения.",

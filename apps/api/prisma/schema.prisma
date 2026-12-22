@@ -10277,6 +10277,8 @@ model PosDrawerSession {
   closedAt     DateTime? @map("closed_at")
   closedBy     String? @map("closed_by")
   snapshot     Json?
+  /// Kasanın gününün bittiği an; yalnız takvim gününü aşan kapanışta dolar.
+  coversUntil  DateTime? @map("covers_until")
 
   @@unique([accountId, id])
   @@unique([branchId, businessDate])
