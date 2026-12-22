@@ -15,6 +15,8 @@ import request from 'supertest';
 
 import { PosEvent, PosEventsService } from '../src/pos/events.service';
 import { issuedAt, SESSION_TTL_MS, signStaffSession, verifyStaffSession } from '../src/pos/pin';
+import { PosAuthService, sha256 } from '../src/pos/pos-auth.service';
+import { PosTicketsService } from '../src/pos/tickets.service';
 import { testEnv } from './helpers';
 import { kitchenApp, kitchenItems, kitchenSetup, sleep } from './pos6-kit';
 
@@ -267,5 +269,177 @@ describe('Oturum bitince masa kilidi', () => {
     await at(till, fresh).post(`/pos/tickets/${t.id}/lock`).send({}).expect(200);
     await end(till, old).expect(200);
     expect(await row(t.id)).toMatchObject(heldBy(S.waiter.membershipId, till));
+  });
+
+  /** Kimlik denetiminden geçmiş ama işlemi henüz başlamamış istek. */
+  const admitted = (t: Till, session: string) => app.get(PosAuthService).staff(`Bearer ${t.deviceToken}`, session, { write: true });
+
+  it('yarış: eski oturumun yoldaki kira yenilemesi, oturum bittikten sonra kirayı geri almaz', async () => {
+    const till = await newTill();
+    const session = await waiterLogin(till);
+    const t = await S.ticket(at(till, session), [kebap], { save: false });
+    const ctx = await admitted(till, session);
+    await end(till, session).expect(200);
+
+    const late = await app.get(PosTicketsService).lock(ctx, t.id).then(() => 'alındı', (e) => e.response?.code ?? e.message);
+    expect(late).toBe('POS_SESSION_REQUIRED');
+    expect(await row(t.id)).toMatchObject({ status: 'OPEN', version: t.version, member: null, terminal: null });
+    await at(other, otherSession).post(`/pos/tickets/${t.id}/lock`).send({}).expect(200);
+  });
+
+  it('yarış: eski oturumun yoldaki komutu ve açılışı uygulanır ama kira almaz', async () => {
+    const till = await newTill();
+    const session = await waiterLogin(till);
+    const t = await S.ticket(at(till, session), [kebap], { save: false });
+    const ctx = await admitted(till, session);
+    // Eşiği başka bir oturum yükseltmiş: bu oturum geçersiz ama kaydı duruyor.
+    await markEnded(till, session);
+    await end(till, session).expect(200);
+
+    const tickets = app.get(PosTicketsService);
+    const done = await tickets.command(ctx, t.id, { type: 'SET_INFO', clientOpId: randomUUID(), version: t.version, guestCount: 3 } as never);
+    expect(done.ticket).toMatchObject({ version: t.version + 1, guestCount: 3, lock: null });
+    expect(await row(t.id)).toMatchObject({ status: 'OPEN', member: null, lock_expires_at: null });
+    const opened = await tickets.open(ctx, { clientOpId: randomUUID() } as never);
+    expect(await row(opened.ticket.id)).toMatchObject({ status: 'OPEN', member: null, lock_since: null, lock_expires_at: null });
+  });
+
+  it('yarış: kirayı yazmış ama tamamlanmamış açılış beklenir, kirası da bırakılır', async () => {
+    const till = await newTill();
+    const session = await waiterLogin(till);
+    // Açılış, kirayı yazdıktan sonra olay günlüğünde durur; yeni satır başka işlemlere henüz görünmez.
+    const busy = await openTx();
+    let opened: request.Response;
+    try {
+      await busy.query('LOCK TABLE pos_ticket_events IN SHARE MODE');
+      const opening = at(till, session).post('/pos/tickets').send({ clientOpId: randomUUID() }).then((r) => r);
+      expect(await settled(opening, 700)).toBe(false);
+      const ending = end(till, session).then((r) => r);
+      await settled(ending, 700);
+      await busy.query('COMMIT');
+      opened = await opening;
+      expect((await ending).body).toEqual({ ok: true, ended: true });
+    } finally {
+      await busy.end();
+    }
+    expect(opened.status).toBe(200);
+    expect(await row(opened.body.ticket.id)).toMatchObject({ status: 'OPEN', member: null, terminal: null });
+  });
+
+  it('yarış: oturumu geçerli bulup kirayı yazmış işlem tamamlanana dek bitirme bekler, sonra o kirayı da bırakır', async () => {
+    const till = await newTill();
+    const session = await waiterLogin(till);
+    const t = await S.ticket(at(till, session), [kebap], { save: false });
+    await db.query('UPDATE pos_tickets SET lock_membership_id = NULL, lock_terminal_id = NULL, lock_expires_at = NULL WHERE id = $1', [t.id]);
+    const writer = await openTx();
+    try {
+      await writer.query(
+        `UPDATE pos_tickets SET lock_membership_id = $2, lock_terminal_id = $3, lock_expires_at = (now() AT TIME ZONE 'UTC') + interval '1 minute' WHERE id = $1`,
+        [t.id, S.waiter.membershipId, till.id],
+      );
+      await writer.query('SELECT 1 FROM pos_access_grants WHERE digest = $1 FOR KEY SHARE SKIP LOCKED', [sha256(session)]);
+      const ending = end(till, session).then((r) => r);
+      expect(await settled(ending, 500)).toBe(false);
+      await writer.query('COMMIT');
+      expect((await ending).body).toEqual({ ok: true, ended: true });
+    } finally {
+      await writer.end();
+    }
+    expect(await row(t.id)).toMatchObject({ status: 'OPEN', member: null, terminal: null });
+  });
+
+  it('aynı anda verilmiş iki oturumdan birinin çıkışı öbürünün kirasına dokunmaz', async () => {
+    const till = await newTill();
+    const session = await waiterLogin(till);
+    const t = await S.ticket(at(till, session), [kebap], { save: false });
+    const claims = verifyStaffSession(session)!;
+    const twin = signStaffSession({ ...claims, nonce: randomUUID() });
+    await db.query(
+      `INSERT INTO pos_access_grants (digest, account_id, terminal_id, membership_id, kind, expires_at) SELECT $1, account_id, terminal_id, membership_id, kind, expires_at FROM pos_access_grants WHERE digest = $2`,
+      [sha256(twin), sha256(session)],
+    );
+    await at(till, twin).get('/pos/session').expect(200);
+    await at(till, twin).post('/pos/terminal/logout').expect(200);
+    await at(till, session).get('/pos/session').expect(200);
+    expect(await row(t.id)).toMatchObject(heldBy(S.waiter.membershipId, till));
+  });
+
+  it('kilitlenme sırası: süresi dolmuş oturumun bitirilmesi sürerken yeni giriş beklemeden tamamlanır', async () => {
+    const till = await newTill();
+    const old = await waiterLogin(till);
+    await db.query(`UPDATE pos_access_grants SET expires_at = (now() AT TIME ZONE 'UTC') - interval '1 minute' WHERE digest = $1`, [sha256(old)]);
+    const stale = randomUUID();
+    await db.query(
+      `INSERT INTO pos_access_grants (digest, account_id, terminal_id, membership_id, kind, expires_at) VALUES ($1, $2, $3, $4, 'SESSION', (now() AT TIME ZONE 'UTC') - interval '1 minute')`,
+      [stale, S.A.accountId, till.id, S.manager.membershipId],
+    );
+    const code = (await at(till).post('/pos/terminal/qr').expect(201)).body.token;
+    await S.kit.api(S.waiter).post('/pos/terminal/qr/confirm').send({ token: code }).expect(200);
+    // Bitirme işlemi önce oturum kaydını siler, sonra terminal satırına yazar.
+    const ending = await openTx();
+    try {
+      await ending.query('DELETE FROM pos_access_grants WHERE digest = $1', [sha256(old)]);
+      const login = at(till).post('/pos/terminal/qr/session').send({ token: code }).then((r) => r);
+      const quick = await settled(login, 1_000);
+      const write = await ending.query('UPDATE pos_terminals SET staff_sessions_valid_after = staff_sessions_valid_after WHERE id = $1', [till.id]).then(() => 'yazıldı', (e) => e.code);
+      await ending.query('COMMIT');
+      expect({ quick, write, login: (await login).status }).toEqual({ quick: true, write: 'yazıldı', login: 200 });
+      // Beklenmeyen kayıtların temizliği sürer; geçerli oturum kalır.
+      const left = (await db.query('SELECT digest, expires_at > (now() AT TIME ZONE \'UTC\') AS live FROM pos_access_grants WHERE terminal_id = $1', [till.id])).rows;
+      expect(left).toEqual([{ digest: expect.any(String), live: true }]);
+    } finally {
+      await ending.end();
+    }
+  });
+
+  it('meşgul adisyon: bırakma sınırlı bekler, yeni PIN girişi zaman aşımına düşmez, isteğin tekrarı bırakır', async () => {
+    const till = await newTill();
+    const session = await waiterLogin(till);
+    const t = await S.ticket(at(till, session), [kebap], { save: false });
+    const busy = await openTx();
+    try {
+      await busy.query('SELECT id FROM pos_tickets WHERE id = $1 FOR UPDATE', [t.id]);
+      const ending = end(till, session).then((r) => r);
+      expect(await settled(ending, 300)).toBe(false);
+      // Adisyon hâlâ meşgulken: oturum bitmiştir, başka personel girer.
+      await S.kit.login(till.deviceToken, S.manager.membershipId, '8642');
+      expect((await ending).status).toBe(500);
+      await at(till, session).get('/pos/session').expect(401);
+      await busy.query('COMMIT');
+    } finally {
+      await busy.end();
+    }
+    expect(await row(t.id)).toMatchObject(heldBy(S.waiter.membershipId, till));
+    expect((await end(till, session).expect(200)).body).toEqual({ ok: true, ended: false });
+    expect(await row(t.id)).toMatchObject({ member: null, terminal: null });
+  });
+
+  it('kilitlenme sırası: gün sonu kasa kilidini tutarken bekleyen komut ve açılış, oturum kaydının silinmesini engellemez', async () => {
+    const till = await newTill();
+    const session = await waiterLogin(till);
+    const T = at(till, session);
+    const t = await S.ticket(T, [kebap], { save: false });
+    const dayEnd = await openTx();
+    let done: request.Response[];
+    try {
+      // Gün sonu: önce şubenin kasa kilidi, en sonda oturum kayıtları (drawer.service.ts `close`).
+      await dayEnd.query(`SELECT pg_advisory_xact_lock(hashtextextended('pos-kasa:' || $1, 0))`, [S.A.branchId]);
+      const waiting = Promise.all([
+        T.post(`/pos/tickets/${t.id}/commands`).send({ type: 'SET_INFO', clientOpId: randomUUID(), version: t.version, guestCount: 2 }),
+        T.post('/pos/tickets').send({ clientOpId: randomUUID() }),
+      ]);
+      expect(await settled(waiting, 1_000)).toBe(false);
+      await dayEnd.query(`SET LOCAL lock_timeout = '500ms'`);
+      const removed = await dayEnd.query(`DELETE FROM pos_access_grants WHERE terminal_id = $1 AND kind = 'SESSION'`, [till.id]).then((r) => r.rowCount, (e) => e.code);
+      expect(removed).toBe(1);
+      await dayEnd.query('COMMIT');
+      done = await waiting;
+    } finally {
+      await dayEnd.end();
+    }
+    expect(done.map((r) => r.status)).toEqual([200, 200]);
+    // Oturum bitti: komut önceki kirayı uzatmaz, yeni adisyon kirasız açılır.
+    expect((await row(t.id)).lock_expires_at).toEqual(new Date(t.lock.expiresAt));
+    expect(await row(done[1].body.ticket.id)).toMatchObject({ status: 'OPEN', member: null });
   });
 });

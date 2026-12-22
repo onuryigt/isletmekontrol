@@ -51,6 +51,8 @@ export interface StaffCtx extends TerminalCtx {
   userId: string;
   staffName: string;
   access: Access;
+  /** İsteği yapan personel oturumunun kaydı; panel ve yerel merkez aktarımında yoktur. */
+  sessionDigest?: string;
 }
 
 function bearer(header: unknown): string | null {
@@ -61,7 +63,7 @@ function bearer(header: unknown): string | null {
 
 const notPaired = (message = 'Bu cihaz satış terminali olarak eşlenmemiş.') =>
   new UnauthorizedException({ statusCode: 401, code: 'POS_TERMINAL_NOT_PAIRED', message });
-const noSession = (message = 'Personel girişi gerekli. PIN ile giriş yapın.') =>
+export const noSession = (message = 'Personel girişi gerekli. PIN ile giriş yapın.') =>
   new UnauthorizedException({ statusCode: 401, code: 'POS_SESSION_REQUIRED', message });
 
 @Injectable()
@@ -172,7 +174,7 @@ export class PosAuthService {
   /** Oturumu geçersiz kılar; zaten bitmişse `false`. */
   private async revokeSession(term: TerminalCtx, claims: StaffSessionClaims, session: string): Promise<boolean> {
     const at = issuedAt(claims);
-    if (term.sessionsValidAfter && term.sessionsValidAfter.getTime() >= at) return false;
+    // Terminal eşiği daha önce yükselmiş olsa da kayıt silinir: yoldaki istek kira almasın (session-locks.ts).
     const result = await this.db.run({ accountId: term.accountId }, async (tx) => {
       await tx.posAccessGrant.deleteMany({ where: { accountId: term.accountId, terminalId: term.terminalId, membershipId: claims.m, kind: 'SESSION', digest: sha256(session) } });
       return tx.posTerminal.updateMany({
@@ -205,6 +207,6 @@ export class PosAuthService {
     if (!loaded.ok || !loaded.access.coversBranch('POS_SELL', { id: term.branchId, businessId: term.businessId })) {
       throw new ForbiddenException({ statusCode: 403, code: 'POS_NOT_ALLOWED', message: 'Bu şubede satış yapma yetkiniz yok.' });
     }
-    return { ...term, membershipId: member.id, userId: member.userId, staffName: member.user.fullName, access: loaded.access };
+    return { ...term, membershipId: member.id, userId: member.userId, staffName: member.user.fullName, access: loaded.access, sessionDigest: sha256(String(session)) };
   }
 }
