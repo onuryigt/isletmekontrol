@@ -223,4 +223,41 @@ describe('malzeme maliyeti stok, üretim, finans ve işlem geçmişinde yetkiye 
     const book = (await binary(api(auditor).get('/audit-trail/export').query({ format: 'xlsx' })).expect(200)).body as Buffer;
     expect(Object.values(unzipSync(new Uint8Array(book))).map((x) => Buffer.from(x).toString('utf8')).join()).not.toMatch(/unitCost|totalAmount/);
   });
+
+  it('sipariş teslimindeki fiyat uyarısı son alış fiyatını söylemez; işlem geçmişinde sapma listesi gizlidir', async () => {
+    const supplierId = (await api(A).post('/finance/parties').send({ businessId: A.businessId, name: 'Kasap Toptan', isSupplier: true }).expect(201)).body.id;
+    const order = (await api(A).post('/purchasing/orders').send({ warehouseId: depo1, supplierId, lines: [{ productId: et, unitId: adet, quantity: 2, unitPrice: 9_000 }] }).expect(201)).body;
+    await api(A).post(`/purchasing/orders/${order.id}/approve`).expect(201);
+    const receive = (who: { token: string }, extra: object = {}) => api(who).post(`/purchasing/orders/${order.id}/receipts`).send({ lines: [{ orderLineId: order.lines[0].id, quantity: 1 }], ...extra });
+    expect((await receive(viewer).expect(409)).body).toMatchObject({ code: 'PRICE_DEVIATION', deviations: [{ name: 'Et', lastCost: 3_917 }] });
+    const shut = (await receive(mover).expect(409)).body;
+    expect(shut).toMatchObject({ code: 'PRICE_DEVIATION', deviations: [{ name: 'Et', lastCost: null, pct: null }] });
+    expect(JSON.stringify(shut)).not.toMatch(LEAK);
+
+    await receive(mover, { confirmPriceDeviation: true }).expect(201);
+    const meta = async (who: { token: string }) => (await get(who, '/audit-trail', { action: 'purchase.received' })).items[0].meta;
+    expect((await meta(viewer)).priceDeviations).toEqual([expect.objectContaining({ name: 'Et', lastCost: 3_917 })]);
+    const hidden = await meta(auditor);
+    expect(hidden).toMatchObject({ lineCount: 1, priceChanged: expect.anything() });
+    expect(hidden).not.toHaveProperty('priceDeviations');
+    expect(JSON.stringify(hidden)).not.toMatch(LEAK);
+  });
+
+  it('transfer düzeltmesinin önceki ve sonraki tutarı işlem geçmişinde yalnız yetkiliye görünür', async () => {
+    const t = (await api(A).post('/stock/transfers').send({ sourceWarehouseId: depo1, targetWarehouseId: depo2, lines: [{ productId: et, quantity: 1, unitId: adet, unitPrice: 5_000 }] }).expect(201)).body;
+    await api(A).put(`/stock/transfers/${t.id}`).send({ lines: [{ productId: et, quantity: 2, unitId: adet, unitPrice: 5_000 }] }).expect(200);
+    const meta = async (who: { token: string }) => (await get(who, '/audit-trail', { action: 'stock.transfer_updated' })).items[0].meta;
+    expect(await meta(viewer)).toMatchObject({ documentNo: t.documentNo, before: 5_000, after: 10_000 });
+    expect(await meta(auditor)).toEqual({ documentNo: t.documentNo, lineCount: 1 });
+  });
+
+  it('teslim farkı faturası açılınca tutar maliyeti görmeyene dönmez', async () => {
+    const draft = async (who: { token: string }) => {
+      const t = (await api(A).post('/stock/transfers').send({ sourceWarehouseId: depo1, targetWarehouseId: depo2, invoiced: true, vatRate: 10, lines: [{ productId: et, quantity: 2, unitId: adet, unitPrice: 5_000 }] }).expect(201)).body;
+      await api(A).post(`/stock/transfers/${t.id}/receive`).send({ shortageAction: 'WRITE_OFF', lines: [{ lineId: t.lines[0].id, receivedQuantity: 1, reason: 'SHORT' }] }).expect(200);
+      return (await api(who).post(`/stock/transfers/${t.id}/difference-invoice`).expect(201)).body.invoices;
+    };
+    expect(await draft(viewer)).toEqual([expect.objectContaining({ kind: 'PURCHASE', grandTotal: 5_500 }), expect.objectContaining({ kind: 'SALES', grandTotal: 5_500 })]);
+    expect(await draft(mover)).toEqual([expect.objectContaining({ kind: 'PURCHASE', grandTotal: null, status: 'DRAFT' }), expect.objectContaining({ kind: 'SALES', grandTotal: null, status: 'DRAFT' })]);
+  });
 });
