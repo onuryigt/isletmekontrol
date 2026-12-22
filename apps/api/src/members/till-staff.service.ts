@@ -96,7 +96,7 @@ export class TillStaffService {
         units.length === dto.branchIds.length &&
         dto.branchIds.every((id) => units.includes(id));
       if (!same) throw idUsed();
-      return { member: memberRow(existing), pin: null, replayed: true };
+      return { member: memberRow(access, existing), pin: null, replayed: true };
     }
     // Silinen kişinin kimliği yeniden kullanılırsa eski kayıtları yeni kişinin görünürdü.
     if (await hasMemberTrace(tx, dto.id)) throw idUsed();
@@ -133,6 +133,6 @@ export class TillStaffService {
       meta: { role: role.name, branchIds: dto.branchIds, pinGenerated: generated },
     });
     const member = await tx.membership.findUniqueOrThrow({ where: { id: dto.id }, include: MEMBER_ROW_INCLUDE });
-    return { member: memberRow(member), pin: generated ? chosen.pin : null, replayed: false };
+    return { member: memberRow(access, member), pin: generated ? chosen.pin : null, replayed: false };
   }
 }

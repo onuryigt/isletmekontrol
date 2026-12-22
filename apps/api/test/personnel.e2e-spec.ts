@@ -1008,7 +1008,7 @@ describe('personel kartı ve özlük dosyası', () => {
       expect(members.filter((m) => m.role.isOwner).map((m) => m.id)).toEqual([mgr.membershipId]);
       const old = members.find((m) => m.id === ownerId);
       expect(old.role.name).toBe('İşletme Yöneticisi');
-      expect(old.units).toEqual([{ businessId: A.businessId, branchId: null }]);
+      expect(old.units).toEqual([{ businessId: A.businessId, branchId: null, archived: false, locked: false }]);
       // Eski sahip artık sahip işlemi yapamaz; yeni sahip yapar.
       await api(A).get('/account/ownership-transfer/options').expect(403);
       await api(A).get('/account/audit-logs').expect(403);

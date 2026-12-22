@@ -16,7 +16,9 @@ import { randomUUID } from 'node:crypto';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { loginTypeOf } from '../members/login-type';
+import { assertMemberVersion } from '../members/member-version';
 import { assertTillRoom } from '../members/till-rules';
 import { lockAccountPins, removeStaffPin } from '../pos/pin-assign';
 import { runPinTx } from '../pos/pin-queue';
@@ -336,9 +338,11 @@ export class PersonnelService {
   async updateEmployment(access: Access, id: string, dto: EmploymentDto) {
     const today = todayDay();
     return this.db.run(access, async (tx) => {
+      await lockRow(tx, 'memberships', id);
       const ctx = await this.visiblePerson(tx, access, id);
       this.assertManageAccount(access, ctx);
       const m = ctx.member;
+      assertMemberVersion(dto.expectedVersion, m);
       const data: { hiredOn?: Date | null; shiftEnabled?: boolean } = {};
       const meta: Record<string, unknown> = { email: m.user.email };
       if (dto.hiredOn !== undefined) {
@@ -379,10 +383,12 @@ export class PersonnelService {
     return runPinTx(this.db, access, async (tx) => {
       // Kilit sırası her yerde aynı: hesabın PIN kilidi, sonra üyelik satırı. Kişi kilitten sonra okunur.
       await lockAccountPins(tx, access.accountId);
+      await lockRow(tx, 'memberships', id);
       const ctx = await this.visiblePerson(tx, access, id);
       if (ctx.self) throw new ForbiddenException('Kendi işten çıkışınızı kaydedemezsiniz.');
       this.assertManageAccount(access, ctx);
       const m = ctx.member;
+      assertMemberVersion(dto.expectedVersion, m);
       if (m.leftOn) throw new ConflictException('Bu kişinin işten çıkışı zaten kayıtlı.');
       if (!isRealDay(dto.leftOn)) throw new BadRequestException('Ayrılış tarihi geçersiz.');
       if (dto.leftOn > today) throw new BadRequestException('Ayrılış tarihi bugünden ileri olamaz. Kişi ayrıldığı gün kaydedin.');
@@ -456,9 +462,11 @@ export class PersonnelService {
     const today = todayDay();
     return runPinTx(this.db, access, async (tx) => {
       await lockAccountPins(tx, access.accountId);
+      await lockRow(tx, 'memberships', id);
       const ctx = await this.visiblePerson(tx, access, id);
       this.assertManageAccount(access, ctx);
       const m = ctx.member;
+      assertMemberVersion(dto.expectedVersion, m);
       if (!m.leftOn) throw new ConflictException('Bu kişi ayrılanlar listesinde değil.');
       if (dto.hiredOn) assertHireDay(dto.hiredOn, today);
       if (loginTypeOf(m.user) === 'TILL') await assertTillRoom(tx, m.units.flatMap((u) => u.branchId ?? []), id);

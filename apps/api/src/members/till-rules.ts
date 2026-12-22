@@ -48,6 +48,14 @@ export function assertTillRole(access: Access, role: { isOwner: boolean; permiss
 /** Şubeye kasa personeli eklemek hem kişi hem PIN yönetme yetkisi ister. */
 export const canAddTillStaff = (access: Access, branch: BranchRef) => access.coversBranch('MEMBER_MANAGE', branch) && access.coversBranch('POS_MANAGE', branch);
 
+/**
+ * Kasa personelini şubeden çıkarmak orada PIN yönetme yetkisi ister: kişi o
+ * şubenin kasasına giremez olur. Kapatılmış şubede böyle bir iş kalmamıştır;
+ * satış ekranı yalnız o şubede kapatıldıysa da kişi orada kilitli kalmasın.
+ */
+export const canRemoveTillStaff = (access: Access, branch: BranchRef & { archivedAt: Date | null }) =>
+  !!branch.archivedAt || access.scopeCoversBranch('POS_MANAGE', branch);
+
 export const tillBranchInvalid = () => new BadRequestException({ statusCode: 400, code: 'TILL_BRANCH_INVALID', message: 'Şube bulunamadı ya da kapatılmış.' });
 
 export function assertTillBranches(access: Access, branches: BranchRef[]): void {

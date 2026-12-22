@@ -199,6 +199,15 @@ export class Access {
     if (this.restrictedBranches?.has(branch.id.toLowerCase())) return false;
     const module=moduleOfPermission(permission);
     if(module&&this.excluded.get(module)?.has(branch.id.toLowerCase()))return false;
+    return this.scopeCoversBranch(permission, branch);
+  }
+
+  /**
+   * İznin kapsamı bu şubeyi içeriyor mu? `coversBranch`ten farkı: modülün
+   * yalnız bu şubede kapatılmış olmasına bakmaz. Orada iş yapmaya değil,
+   * oradan bir şey kaldırmaya izin verirken kullanılır.
+   */
+  scopeCoversBranch(permission: string, branch: BranchRef): boolean {
     const scope = this.perms.get(permission);
     if (scope === 'ACCOUNT') return true;
     if (scope === 'BUSINESS') return this.memberBusinessIds.has(branch.businessId);

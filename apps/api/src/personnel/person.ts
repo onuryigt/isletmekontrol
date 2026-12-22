@@ -8,6 +8,8 @@ import { DepartureReason } from '@prisma/client';
 import { Access, BranchRef } from '../access/access';
 import type { Tx } from '../db/prisma.service';
 import { emailText, loginTypeOf } from '../members/login-type';
+import { unitViews } from '../members/member-row';
+import { memberVersion } from '../members/member-version';
 import { dayIn } from '../workforce/dates';
 import { activeBranches, coversPerson, expandUnits, WorkBranch } from '../workforce/workplace';
 import { dayDate, isoDay, isRealDay, seniority, seniorityText } from './validators';
@@ -27,7 +29,7 @@ export function assertHireDay(hiredOn: string, today: string): void {
 export const PERSON_INCLUDE = {
   user: { select: { id: true, fullName: true, email: true, phone: true, avatarUpdatedAt: true, tillAccountId: true } },
   role: { select: { id: true, name: true, isOwner: true } },
-  units: { select: { businessId: true, branchId: true } },
+  units: { select: { businessId: true, branchId: true, branch: { select: { businessId: true, archivedAt: true } } } },
 } as const;
 
 export interface PersonRow {
@@ -46,11 +48,12 @@ export interface PersonRow {
   createdAt: Date;
   user: { id: string; fullName: string; email: string | null; phone: string | null; avatarUpdatedAt?: Date | null; tillAccountId: string | null };
   role: { id: string; name: string; isOwner: boolean };
-  units: { businessId: string | null; branchId: string | null }[];
+  units: { businessId: string | null; branchId: string | null; branch: { businessId: string; archivedAt: Date | null } | null }[];
 }
 
 export interface PersonCtx {
   member: PersonRow;
+  units: ReturnType<typeof unitViews>;
   wp: { all: boolean; branches: WorkBranch[] };
   self: boolean;
 }
@@ -63,7 +66,7 @@ export function personState(m: { status: string; leftOn: Date | null }): PersonS
 }
 
 export function personCtx(access: Access, member: PersonRow, branches: WorkBranch[]): PersonCtx {
-  return { member, wp: expandUnits(member.units, branches), self: member.id === access.membershipId };
+  return { member, units: unitViews(access, member), wp: expandUnits(member.units, branches), self: member.id === access.membershipId };
 }
 
 /** Kişiyi getirir; yoksa 404. Yetki ayrıca `covers` ile denetlenir. */
@@ -121,12 +124,14 @@ export function personView(ctx: PersonCtx, today: string) {
   const { tillAccountId: _till, ...user } = m.user;
   return {
     id: m.id,
+    /** Değişiklik isteklerinde `expectedVersion` olarak geri gönderilir. */
+    version: memberVersion(m),
     status: m.status,
     loginType: loginTypeOf(m.user),
     state: personState(m),
     user: { ...user, email: emailText(user.email) },
     role: m.role,
-    units: m.units.map((u) => ({ businessId: u.businessId, branchId: u.branchId })),
+    units: ctx.units,
     /** Çalıştığı şubeler; birimi olmayan kişi hesabın tamamında çalışır. */
     allBranches: ctx.wp.all,
     branches: ctx.wp.all ? [] : ctx.wp.branches.map((b) => ({ id: b.id, name: b.name, businessName: b.businessName })),

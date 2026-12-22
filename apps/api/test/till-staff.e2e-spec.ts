@@ -181,11 +181,12 @@ describe('kasa personeli ekleme ve yönetme', () => {
     expect(res.body).toEqual({
       member: {
         id,
+        version: expect.stringMatching(/^[\w-]{43}$/),
         status: 'ACTIVE',
         loginType: 'TILL',
         user: { id: expect.any(String), fullName: 'Ali Demir', email: '', phone: null },
         role: { id: staffRole, name: 'Personel', isOwner: false },
-        units: [{ businessId: null, branchId: A.branchId }],
+        units: [{ businessId: null, branchId: A.branchId, archived: false, locked: false }],
         hiredOn: '2026-01-05',
         shiftEnabled: true,
         leftOn: null,
@@ -398,7 +399,7 @@ describe('kasa personeli ekleme ve yönetme', () => {
     }
     // Tekrarlanan şube bir kez yazılır; eski şubenin kasasından düşer.
     const moved = await patch(p.id, { units: [{ branchId: kadikoy }, { branchId: kadikoy }] }).expect(200);
-    expect(moved.body.units).toEqual([{ businessId: null, branchId: kadikoy }]);
+    expect(moved.body.units).toEqual([{ businessId: null, branchId: kadikoy, archived: false, locked: false }]);
     await signIn(p.id, p.pin).expect(401);
     expect(await terminalNames()).not.toContain('Yeni Ad');
   });

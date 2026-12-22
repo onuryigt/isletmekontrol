@@ -14,6 +14,8 @@ const sozluk: Record<string, string> = {
   "Bu kişinin izin, ücret, belge ya da görev kaydı var. Silmek yerine işten ayrılışını kaydedin.": "Für diese Person gibt es Urlaubs-, Lohn-, Dokument- oder Aufgabeneinträge. Erfassen Sie den Austritt, statt sie zu löschen.",
   "Kişinin işten ayrılışı az önce kaydedildi. Sayfayı yenileyip yeniden deneyin.": "Der Austritt dieser Person wurde gerade erfasst. Laden Sie die Seite neu und versuchen Sie es erneut.",
   "Şu anda başka personel ve PIN işlemleri sürüyor. Biraz sonra yeniden deneyin.": "Andere Personal- und PIN-Änderungen laufen gerade. Versuchen Sie es in Kürze erneut.",
+  "Kişinin bilgileri siz düzenlerken değişti. Sayfayı yenileyip yeniden deneyin.": "Die Angaben dieser Person wurden während Ihrer Bearbeitung geändert. Laden Sie die Seite neu und versuchen Sie es erneut.",
+  "Kişinin çalıştığı şubelerden birinde PIN yönetme yetkiniz yok; kişiyi o şubeden çıkaramazsınız.": "Sie dürfen in einer der Filialen dieser Person keine PINs verwalten und können sie deshalb nicht aus dieser Filiale entfernen.",
 };
 
 export default sozluk;
