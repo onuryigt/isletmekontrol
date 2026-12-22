@@ -31,6 +31,7 @@ import { UnitPicker } from '../../components/UnitPicker';
 import { can } from '../../lib/permissions';
 import { useAccountMutation, useBranches, useBusinesses } from '../../lib/queries';
 import { useAccess } from '../../lib/session';
+import { EditTillStaff } from './TillStaff';
 import { InvitePinField, invitePinInvalid, useInvitePinAllowed } from './pos/PosPinExtras';
 import { dateFormat, t } from '../../i18n';
 import { rich, slot } from './richText';
@@ -225,6 +226,11 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
 }
 
 export function MemberDialog({ member, roles, onClose }: { member: Member; roles: Role[]; onClose(): void }) {
+  if (member.loginType === 'TILL') return <EditTillStaff member={member} onClose={onClose} />;
+  return <PanelMemberDialog member={member} roles={roles} onClose={onClose} />;
+}
+
+function PanelMemberDialog({ member, roles, onClose }: { member: Member; roles: Role[]; onClose(): void }) {
   const { data: access } = useAccess();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const branches = useBranches(can(access, 'BRANCH_VIEW'));

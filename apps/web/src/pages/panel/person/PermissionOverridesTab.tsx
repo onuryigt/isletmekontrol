@@ -58,7 +58,18 @@ export function overrideText(o: Pick<PermissionOverride, 'effect' | 'scope' | 'e
   return `${what}${until}`;
 }
 
-export function PermissionOverridesTab({ id }: PersonTabProps) {
+// Kasa ekranının seçimlerini sunucudaki TILL_PERMISSIONS ile sınırla.
+// Kayıt sırasında yetki denetimini sunucu ayrıca yapar.
+const tillPermissions: ReadonlySet<string> = new Set([
+  'POS_SELL', 'POS_TAKE_PAYMENT', 'POS_REPRINT', 'POS_TABLE_TAKEOVER', 'POS_STOCK_OUT', 'POS_ASSIGN_WAITER',
+  'POS_MOVE_TABLE', 'POS_MERGE_TABLE', 'POS_MOVE_LINES', 'POS_TREAT', 'POS_VOID', 'POS_TICKET_CANCEL', 'POS_WASTE',
+  'POS_DISCOUNT', 'POS_PRICE_OVERRIDE', 'POS_PRICE_INCREASE', 'POS_PAYMENT_VOID', 'POS_PAYMENT_EDIT', 'POS_REFUND',
+  'POS_UNPAID', 'POS_LOYALTY', 'POS_REOPEN', 'POS_CASH_DRAWER', 'LOYALTY_OPERATE',
+  'BUSINESS_VIEW', 'BRANCH_VIEW', 'SHIFT_VIEW', 'ATTENDANCE_SELF', 'ATTENDANCE_VIEW', 'LEAVE_REQUEST', 'TASK_VIEW',
+  'COUNT_SUBMIT', 'BONUS_SELF',
+]);
+
+export function PermissionOverridesTab({ id, card }: PersonTabProps) {
   const data = useMemberOverrides(id);
   const catalog = usePermissionCatalog();
   const [adding, setAdding] = useState(false);
@@ -129,7 +140,7 @@ export function PermissionOverridesTab({ id }: PersonTabProps) {
           </TableBody>
         </Table>
       )}
-      {adding && <AddOverrideDialog membershipId={id} data={d} catalog={catalog.data ?? []} onClose={() => setAdding(false)} />}
+      {adding && <AddOverrideDialog till={card.person.loginType === 'TILL'} membershipId={id} data={d} catalog={catalog.data ?? []} onClose={() => setAdding(false)} />}
       <ConfirmDialog
         open={!!removing}
         title={t('İstisna kaldırılsın mı?')}
@@ -145,7 +156,7 @@ export function PermissionOverridesTab({ id }: PersonTabProps) {
   );
 }
 
-function AddOverrideDialog({ membershipId, data, catalog, onClose }: { membershipId: string; data: MemberOverrides; catalog: PermissionDef[]; onClose(): void }) {
+function AddOverrideDialog({ till, membershipId, data, catalog, onClose }: { till: boolean; membershipId: string; data: MemberOverrides; catalog: PermissionDef[]; onClose(): void }) {
   const options = useMemo(() => overridablePermissions(catalog), [catalog]);
   const [permission, setPermission] = useState('');
   const [effect, setEffect] = useState<'GRANT' | 'REVOKE'>('GRANT');
@@ -156,7 +167,13 @@ function AddOverrideDialog({ membershipId, data, catalog, onClose }: { membershi
   const [problem, setProblem] = useState<string | null>(null);
   const def = options.find((p) => p.key === permission);
   const roleScope = permission ? (data.rolePermissions[permission] as Scope | undefined) : undefined;
-  const scopes = def ? grantScopes(def, roleScope) : [];
+  function availableScopes(item: PermissionDef) {
+    const choices = grantScopes(item, data.rolePermissions[item.key]);
+    if (!till) return choices;
+    if (!tillPermissions.has(item.key)) return [];
+    return choices.filter(s => s === 'BRANCH' || s === 'OWN');
+  }
+  const scopes = def ? availableScopes(def) : [];
   const sensitive = data.sensitivePermissions.includes(permission);
   const save = useAccountMutation<Record<string, unknown>>((api, body) => api.put(`/members/${membershipId}/permission-overrides/${permission}`, body), OVERRIDE_KEYS);
   const groups = [...new Set(options.map((o) => o.group))];
@@ -164,7 +181,7 @@ function AddOverrideDialog({ membershipId, data, catalog, onClose }: { membershi
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!def) return setProblem(t('İzin seçin.'));
-    if (effect === 'GRANT' && !scope) return setProblem(t('Kapsam seçin.'));
+    if (effect === 'GRANT' && (!scope || !scopes.includes(scope))) return setProblem(t('Kapsam seçin.'));
     if (effect === 'REVOKE' && !roleScope) return setProblem(t('Kişinin rolünde bu izin yok; geri alınacak bir şey yok.'));
     if (expires && new Date(`${expires}T23:59:59`).getTime() <= Date.now()) return setProblem(t('Bitiş tarihi gelecekte olmalı.'));
     if (effect === 'GRANT' && sensitive && !confirmSensitive) return setProblem(t('Hassas izni vermek için onay kutusunu işaretleyin.'));
@@ -198,6 +215,13 @@ function AddOverrideDialog({ membershipId, data, catalog, onClose }: { membershi
               label={t('İzin|yetki')}
               value={permission}
               onChange={(e) => {
+                const item = options.find(o => o.key === e.target.value);
+                if (till && item) {
+                  const grantable = availableScopes(item).length > 0;
+                  if (!grantable && !data.rolePermissions[item.key]) return;
+                  setEffect(grantable ? 'GRANT' : 'REVOKE');
+                }
+                setProblem(null);
                 setPermission(e.target.value);
                 setScope('');
                 setConfirmSensitive(false);
@@ -210,7 +234,8 @@ function AddOverrideDialog({ membershipId, data, catalog, onClose }: { membershi
                 ...options
                   .filter((o) => o.group === g)
                   .map((o) => (
-                    <MenuItem key={o.key} value={o.key} sx={{ pl: 3 }}>
+                    <MenuItem key={o.key} value={o.key} sx={{ pl: 3 }}
+                      disabled={till && !data.rolePermissions[o.key] && !availableScopes(o).length}>
                       {o.label}
                       {data.rolePermissions[o.key] ? ' ' + t('(rolde: {kapsam})', { kapsam: t(SCOPE_LABEL[data.rolePermissions[o.key]!]) }) : ''}
                     </MenuItem>
@@ -218,7 +243,7 @@ function AddOverrideDialog({ membershipId, data, catalog, onClose }: { membershi
               ])}
             </TextField>
             <TextField select label={t('İşlem|olay')} value={effect} onChange={(e) => setEffect(e.target.value as 'GRANT' | 'REVOKE')}>
-              <MenuItem value="GRANT">{t('İzni ver (ya da kapsamını genişlet)')}</MenuItem>
+              <MenuItem value="GRANT" disabled={till && !!def && !scopes.length}>{t('İzni ver (ya da kapsamını genişlet)')}</MenuItem>
               <MenuItem value="REVOKE" disabled={!!permission && !roleScope}>
                 {t('Rolündeki izni geri al')}
               </MenuItem>
