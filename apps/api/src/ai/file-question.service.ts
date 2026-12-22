@@ -41,6 +41,8 @@ const conflict = (code: string, message: string, extra: Record<string, unknown> 
 @Injectable()
 export class AiFileQuestionService {
   private readonly logger = new Logger('AiFileQuestion');
+  /** Dosyası şu an denetlenen onaylar: aynı onay ikinci kez dosya çözdürmez. */
+  private readonly preparing = new Set<string>();
 
   constructor(
     private readonly db: PrismaService,
@@ -104,32 +106,15 @@ export class AiFileQuestionService {
     // Önce onayın kendisi: bitmiş iş yinelenince aynı sonuç döner, hiçbir şey çalışmaz.
     const { row, view } = await this.load(access, id);
     if (view.status === 'DONE') return view;
-    this.assertUsable(view);
-
-    const mimeType = await this.db.run(access, async (tx) => {
-      await this.assertOpen(tx, access);
-      const mismatch = () => conflict('AI_APPROVAL_MISMATCH', tmsg('Dosya, soru ya da tutar onaylananla aynı değil. Aynı dosya ve soruyla yeniden deneyin ya da yeni onay alın.'));
-      if (Number(dto.approvedCredits) !== row.credits) throw mismatch();
-      this.assertSize(file.length);
-      const type = this.assertType(detectDocument(file)?.mime ?? '');
-      const sha256 = createHash('sha256').update(file).digest('hex');
-      if (requestHash({ sha256, size: file.length, mimeType: type, text, conversationId }) !== row.request_hash) throw mismatch();
-      await this.assertConversation(tx, access, conversationId);
-      return type;
-    });
-    const { model, price } = this.priceOf(row, mimeType, text);
-    const ready = await prepareFile(mimeType, file);
-
-    const claim = await this.db.run(access, (tx) =>
-      claimQuotedCall(tx, {
-        accountId: access.accountId,
-        membershipId: access.membershipId,
-        id: row.id,
-        monthlyCredits: this.pricing.aiMonthlyCredits,
-        now: () => this.ai.now(),
-        check: () => this.assertOpen(tx, access),
-      }),
-    );
+    this.assertUsable(this.preparing.has(row.id) ? { ...view, ...this.runningFrom(this.ai.now()) } : view);
+    this.preparing.add(row.id);
+    let begun: Awaited<ReturnType<AiFileQuestionService['begin']>>;
+    try {
+      begun = await this.begin(access, row, { text, conversationId, approvedCredits: Number(dto.approvedCredits), file });
+    } finally {
+      this.preparing.delete(row.id);
+    }
+    const { mimeType, model, price, ready, claim } = begun;
     if (!claim.claimed) {
       const now = await this.status(access, id);
       if (now.status !== 'DONE') this.assertUsable(now);
@@ -178,6 +163,35 @@ export class AiFileQuestionService {
     return this.status(access, id);
   }
 
+  /** Dosyayı onayla karşılaştırır, sağlayıcıya gidecek hâle getirir ve krediyi ayırır. */
+  private async begin(access: Access, row: ApprovalRow, o: { text: string; conversationId: string | null; approvedCredits: number; file: Buffer }) {
+    const { text, conversationId, file } = o;
+    const mimeType = await this.db.run(access, async (tx) => {
+      await this.assertOpen(tx, access);
+      const mismatch = () => conflict('AI_APPROVAL_MISMATCH', tmsg('Dosya, soru ya da tutar onaylananla aynı değil. Aynı dosya ve soruyla yeniden deneyin ya da yeni onay alın.'));
+      if (o.approvedCredits !== row.credits) throw mismatch();
+      this.assertSize(file.length);
+      const type = this.assertType(detectDocument(file)?.mime ?? '');
+      const sha256 = createHash('sha256').update(file).digest('hex');
+      if (requestHash({ sha256, size: file.length, mimeType: type, text, conversationId }) !== row.request_hash) throw mismatch();
+      await this.assertConversation(tx, access, conversationId);
+      return type;
+    });
+    const { model, price } = this.priceOf(row, mimeType, text);
+    const ready = await prepareFile(mimeType, file);
+    const claim = await this.db.run(access, (tx) =>
+      claimQuotedCall(tx, {
+        accountId: access.accountId,
+        membershipId: access.membershipId,
+        id: row.id,
+        monthlyCredits: this.pricing.aiMonthlyCredits,
+        now: () => this.ai.now(),
+        check: () => this.assertOpen(tx, access),
+      }),
+    );
+    return { mimeType, model, price, ready, claim };
+  }
+
   // -------------------------------------------------------------------------
   // Durum
   // -------------------------------------------------------------------------
@@ -208,7 +222,7 @@ export class AiFileQuestionService {
       conversationId = conv?.id ?? null;
     }
     const open = status === 'QUOTED' || status === 'RUNNING';
-    return {
+    const view = {
       approvalId: row.id,
       status,
       maxCredits: row.credits,
@@ -217,6 +231,12 @@ export class AiFileQuestionService {
       expiresAt: row.expires_at.toISOString(),
       expiresInSec: open ? Math.ceil((row.expires_at.getTime() - now.getTime()) / 1000) : 0,
     };
+    return status === 'QUOTED' && this.preparing.has(row.id) ? { ...view, ...this.runningFrom(now) } : view;
+  }
+
+  /** Dosyası denetlenen onay kullanıcı için çalışıyordur; iş başlayınca süre zaten yenilenir. */
+  private runningFrom(now: Date) {
+    return { status: 'RUNNING' as const, expiresAt: new Date(now.getTime() + APPROVAL_TTL_SEC * 1000).toISOString(), expiresInSec: APPROVAL_TTL_SEC };
   }
 
   // -------------------------------------------------------------------------

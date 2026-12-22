@@ -113,6 +113,11 @@ yayından önce gerçek fiş, fatura ve sözleşmelerle model başına ölçülm
 - Dosya yalnız bellekte durur; diske, günlüğe ya da veritabanına yazılmaz.
   Fotoğraf en çok 1 568 piksele küçültülüp JPEG olarak yeniden yazılır (konum
   bilgisi kalmaz). Sınırlar: 8 MB, 50 megapiksel, kısa kenar en az 32 piksel.
+- Küçük bir JPEG binlerce taramayla sunucuyu dakikalarca meşgul edebilir: 100
+  taramadan fazlası çözülmeden `AI_FILE_UNREADABLE` alır. Sunucu başına aynı
+  anda en çok iki fotoğraf çözülür; parola özeti aynı iş parçacıklarını kullanır.
+- Dosyası denetlenen onay aynı sunucuda `RUNNING` görünür ve ikinci çalıştırma
+  `409 AI_APPROVAL_RUNNING` alır. Dosya reddedilirse onay yeniden `QUOTED` olur.
 - Yalnız platform sağlayıcısı kullanılır. Hesabın kendi anahtarı etkinse
   özellik kapalıdır (`OWN_KEY`).
 - Dosya sorusu ve yanıtı konuşmada görünür ama sonraki soruların geçmişine

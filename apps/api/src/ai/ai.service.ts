@@ -477,7 +477,12 @@ export class AiService {
     if (!mine.length) return [];
     const hits = await tx.aiMessage.findMany({
       where: { conversationId: { in: mine.map((m) => m.id) }, content: { contains: term, mode: 'insensitive' },
-        OR: [{ role: 'USER' }, { data: { path: ['scope'], equals: conversationScope(access) } }] },
+        OR: [
+          { role: 'USER' },
+          { data: { path: ['scope'], equals: conversationScope(access) } },
+          // Dosya yanıtı hesap verisi taşımaz ve kapsamsız yazılır.
+          { AND: [{ data: { path: ['grounding'], equals: 'document' } }, { data: { path: ['scope'], equals: Prisma.DbNull } }] },
+        ] },
       select: { conversationId: true },
       distinct: ['conversationId'],
       take: 200,
@@ -939,9 +944,10 @@ export class AiService {
   }
 }
 
+/** Karakter olarak kesilir: yarım kalan emojiyi veritabanı kabul etmez. */
 function titleOf(text: string): string {
-  const t = text.replace(/\s+/g, ' ').trim();
-  return t.length > 60 ? `${t.slice(0, 57)}...` : t;
+  const chars = [...text.replace(/\s+/g, ' ').trim()];
+  return chars.length > 60 ? `${chars.slice(0, 57).join('')}...` : chars.join('');
 }
 
 function messageView(m: { id: string; role: string; content: string; sources: unknown; data: unknown; intent: string | null; model: string | null; credits: number; attachmentName: string | null; createdAt: Date; rating?: number | null }) {

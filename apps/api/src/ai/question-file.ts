@@ -26,11 +26,60 @@ export const unreadable = () =>
 
 const MAX_SIDE = 1568;
 
+/** Aşamalı JPEG'de her tarama resmin tamamını yeniden dolaştırır; gerçek fotoğrafta en çok 10-20 tarama olur. */
+const MAX_JPEG_SCANS = 100;
+
+/**
+ * JPEG'deki tarama (SOS) sayısı. Dosyayı bir kez, işaretten işarete okur ve
+ * resim sonunda durur: başlıktaki küçük resim ve dosya sonuna eklenen video sayılmaz.
+ */
+export function jpegScans(bytes: Buffer): number {
+  let scans = 0;
+  let at = 2;
+  while ((at = bytes.indexOf(0xff, at)) !== -1) {
+    while (bytes[at] === 0xff) at++;
+    const marker = bytes[at++];
+    if (marker === undefined || marker === 0xd9) break;
+    // Uzunluk taşımayanlar: kaçış baytı, yeniden başlatma ve çözücünün atladığı geçersiz işaretler.
+    if (marker < 0xc0 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+    if (marker === 0xda) scans++;
+    if (at + 2 > bytes.length) break;
+    at += Math.max(2, bytes.readUInt16BE(at));
+  }
+  return scans;
+}
+
+/** Resim çözme ve parola özeti aynı 4 iş parçacığını kullanır: fotoğraf en çok ikisini tutar, kalanı sıraya girer. */
+const MAX_PHOTOS = 2;
+let photos = 0;
+const waiting: (() => void)[] = [];
+
+async function photoTurn<T>(work: () => Promise<T>): Promise<T> {
+  if (photos < MAX_PHOTOS) photos++;
+  else await new Promise<void>((resolve) => waiting.push(resolve));
+  try {
+    return await work();
+  } finally {
+    // Sıradaki varsa yer ona geçer, sayı değişmez.
+    const next = waiting.shift();
+    if (next) next();
+    else photos--;
+  }
+}
+
+/** Tek fotoğrafın çözülme süresi; asıl sınırlar piksel ve tarama sayısıdır. */
+const PHOTO_TIMEOUT_SEC = 20;
+
 /**
  * Fotoğraf: sınırlar önce başlıktan okunur, sonra resim çözülür, döndürülür,
  * küçültülür ve JPEG olarak yeniden yazılır (konum gibi EXIF bilgisi kalmaz).
  */
 export async function preparePhoto(bytes: Buffer): Promise<Buffer> {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && jpegScans(bytes) > MAX_JPEG_SCANS) throw unreadable();
+  return photoTurn(() => redrawPhoto(bytes));
+}
+
+async function redrawPhoto(bytes: Buffer): Promise<Buffer> {
   let width: number;
   let height: number;
   try {
@@ -49,6 +98,7 @@ export async function preparePhoto(bytes: Buffer): Promise<Buffer> {
       .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: 'inside', withoutEnlargement: true })
       .flatten({ background: '#ffffff' })
       .jpeg({ quality: 88 })
+      .timeout({ seconds: PHOTO_TIMEOUT_SEC })
       .toBuffer();
   } catch {
     throw unreadable();
@@ -57,6 +107,9 @@ export async function preparePhoto(bytes: Buffer): Promise<Buffer> {
 
 /** Bir PDF'in sıkıştırılmış nesne akışları toplamda en çok bu kadar açılır. */
 const MAX_UNPACKED = 20 * 1024 * 1024;
+/** Bir nesne akışındaki nesne sayısı ve başlık boyu; yazıcılar genelde 100-200 nesne koyar. */
+const MAX_STREAM_OBJECTS = 10_000;
+const MAX_STREAM_HEADER = 256 * 1024;
 
 const PAGE = /\/Type\s{0,20}\/Page(?![A-Za-z0-9])/g;
 const PAGES = /\/Type\s{0,20}\/Pages(?![A-Za-z0-9])/;
@@ -112,14 +165,14 @@ export function pdfPageCount(bytes: Buffer): number {
     if (unpacked > MAX_UNPACKED) throw unreadable();
     const n = direct(dict, 'N');
     const first = direct(dict, 'First');
-    if (n === null || first === null || first > data.length) throw unreadable();
-    const inner = data.toString('latin1');
-    const heads = inner.slice(0, first).trim().split(/\s+/).map(Number);
+    if (n === null || first === null || first > data.length || n > MAX_STREAM_OBJECTS || first > MAX_STREAM_HEADER) throw unreadable();
+    const inner = data.toString('latin1', first);
+    const heads = data.toString('latin1', 0, first).trim().split(/\s+/).map(Number);
     if (heads.length < n * 2 || heads.some((x) => !Number.isInteger(x))) throw unreadable();
-    for (let i = 0; i < n; i++) {
-      const to = i + 1 < n ? first + heads[i * 2 + 3]! : inner.length;
-      read(String(heads[i * 2]), inner.slice(first + heads[i * 2 + 1]!, to));
-    }
+    // Yerler artan sırada ve veri içinde olmalı (PDF kuralı): her bayt en çok bir kez okunur.
+    const starts = Array.from({ length: n }, (_, i) => heads[i * 2 + 1]!);
+    if (starts.some((from, i) => from < 0 || from >= inner.length || (i > 0 && from <= starts[i - 1]!))) throw unreadable();
+    starts.forEach((from, i) => read(String(heads[i * 2]), inner.slice(from, starts[i + 1])));
   };
 
   const nextStream = finder(text, 'stream');

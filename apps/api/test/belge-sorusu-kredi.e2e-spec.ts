@@ -9,9 +9,11 @@ import type { Client } from 'pg';
 import { AiService } from '../src/ai/ai.service';
 import { creditPeriod } from '../src/ai/credits';
 import { AI_PROVIDER, type AiDocumentAnswer, type AiDocumentQuestionInput, FakeAiProvider, platformError } from '../src/ai/provider';
+import * as questionFile from '../src/ai/question-file';
 import { PrismaService } from '../src/db/prisma.service';
 import type { SignedUp } from './helpers';
 import { aiAccount, appWithAi, type Ask, holdRow, kit, member, openDb, pdf, photo, setBalance, usageRows } from './belge-sorusu-kit';
+import { manyScans } from './cok-taramali-jpeg';
 
 describe('dosyaya soru: kredi ve yarış', () => {
   let app: INestApplication;
@@ -359,5 +361,113 @@ describe('dosyaya soru: kredi ve yarış', () => {
     });
     const { q } = await k.approve(m, { file: img, text: 'Ekip sorusu' });
     expect(during).toEqual([0, q.maxCredits, q.maxCredits]);
+  });
+
+  it('kişi sınırında kullanılmış ve ayrılmış kredi sayılır: iki onaydan yalnız biri çalışır, sonraki denetim engellenir', async () => {
+    const B = await fresh('Kişi Payı Kafe');
+    const [a, b]: Ask[] = [{ file: img, text: 'Birinci' }, { file: img, text: 'İkincis' }];
+    const qa = (await k.quote(B, a).expect(200)).body;
+    const qb = (await k.quote(B, b).expect(200)).body;
+    const limit = qa.maxCredits + 3;
+    await k.api(B).put('/ai/settings').send({ perUserMonthlyLimit: limit }).expect(200);
+    ask.mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 500));
+      return answer();
+    });
+    const res = await Promise.all([k.run(B, qa.approvalId, a, qa.maxCredits), k.run(B, qb.approvalId, b, qb.maxCredits)]);
+    expect(res.map((r) => r.status).sort()).toEqual([200, 429]);
+    expect(res.find((r) => r.status === 429)!.body.code).toBe('AI_USER_LIMIT');
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect((await k.quote(B, a).expect(200)).body).toMatchObject({ status: 'BLOCKED', blocked: 'USER_LIMIT', approvalId: null, me: { used: 5, limit } });
+  });
+
+  it('onayın son saniyelerinde başlayan iş yeni 10 dakika alır; yanıtı kaybolmaz', async () => {
+    const B = await fresh('Son Saniye Kafe');
+    const a: Ask = { file: img, text: 'Son saniyede' };
+    const t0 = Date.now();
+    ai.now = () => new Date(t0);
+    const q = (await k.quote(B, a).expect(200)).body;
+    ai.now = () => new Date(t0 + 595_000);
+    let during: any;
+    ask.mockImplementation(async () => {
+      during = (await k.status(B, q.approvalId).expect(200)).body;
+      ai.now = () => new Date(t0 + 700_000);
+      return answer();
+    });
+    expect((await k.run(B, q.approvalId, a, q.maxCredits).expect(200)).body).toMatchObject({ status: 'DONE', credits: 5 });
+    expect(during).toMatchObject({ status: 'RUNNING', expiresInSec: 600, expiresAt: new Date(t0 + 1_195_000).toISOString() });
+  });
+
+  it('dosya sorusu krediyi uyarı eşiğinin altına indirirse yöneticiye tek bildirim gider', async () => {
+    const B = await fresh('Eşik Kafe');
+    const low = async () => (await db.query(`SELECT count(*)::int AS n FROM notifications WHERE account_id = $1 AND kind = 'AI_CREDITS_LOW'`, [B.accountId])).rows[0].n;
+    await setBalance(db, k, B, 103);
+    expect(await low()).toBe(0);
+    for (const text of ['Eşiği geçen', 'Eşiğin altında']) expect((await k.approve(B, { file: img, text })).res.status).toBe(200);
+    expect(await low()).toBe(1);
+  });
+
+  it('çağrı sırasında bırakılan onay sonradan düşüm yapamaz', async () => {
+    const B = await fresh('Bırakılan Kafe');
+    ask.mockImplementation(async () => {
+      await db.query(`UPDATE ai_call_holds SET state = 'released', finished_at = now() WHERE account_id = $1 AND state = 'reserved'`, [B.accountId]);
+      return answer();
+    });
+    const { q, res } = await k.approve(B, { file: img, text: 'Bırakılan' });
+    expect([res.status, res.body.code]).toEqual([409, 'AI_APPROVAL_CLOSED']);
+    expect(await usageRows(db, B)).toEqual([]);
+    expect(await messages(B)).toBe(0);
+    expect((await k.status(B, q.approvalId).expect(200)).body).toMatchObject({ status: 'FAILED', credits: 0 });
+  });
+
+  it('başlığın kesildiği yere emoji denk gelince yanıt kaybolmaz: dosya sorusu ve serbest soru', async () => {
+    const B = await fresh('Emoji Kafe');
+    const text = `${'a'.repeat(56)}😀 bu fişte ne yazıyor?`;
+    const { res } = await k.approve(B, { file: img, text });
+    expect(res.status).toBe(200);
+    const free = await k.api(B).post('/ai/ask').send({ text });
+    expect(free.status).toBe(200);
+    for (const id of [res.body.conversationId, free.body.conversation.id]) {
+      expect((await k.api(B).get(`/ai/conversations/${id}`).expect(200)).body.title).toBe(`${'a'.repeat(56)}😀...`);
+    }
+  });
+
+  it('aynı onayın dosyası hazırlanırken gelen ikinci istek dosyayı açmadan 409 alır; durum RUNNING görünür', async () => {
+    const B = await fresh('Hazırlık Kafe');
+    const a: Ask = { file: img, text: 'Hazırlanan' };
+    const q = (await k.quote(B, a).expect(200)).body;
+    const original = questionFile.prepareFile;
+    let open!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((r) => { open = r; });
+    const inside = new Promise<void>((r) => { entered = r; });
+    const prepare = jest.spyOn(questionFile, 'prepareFile').mockImplementation(async (mime, bytes) => {
+      entered();
+      await gate;
+      return original(mime, bytes);
+    });
+    const first = k.run(B, q.approvalId, a, q.maxCredits).then((r) => r);
+    await inside;
+    const others = Promise.all([1, 2, 3].map(() => k.run(B, q.approvalId, a, q.maxCredits)));
+    const late = await Promise.race([others, new Promise<null>((r) => setTimeout(() => r(null), 5_000))]);
+    const seen = (await k.status(B, q.approvalId).expect(200)).body;
+    open();
+    expect((await first).status).toBe(200);
+    await others;
+    expect(late?.map((r) => [r.status, r.body.code])).toEqual(Array(3).fill([409, 'AI_APPROVAL_RUNNING']));
+    expect(late![0]!.body).toMatchObject({ approvalId: q.approvalId, expiresAt: expect.any(String), expiresInSec: 600 });
+    expect(seen).toMatchObject({ status: 'RUNNING', credits: 0, conversationId: null, maxCredits: q.maxCredits, expiresInSec: 600 });
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect((await k.status(B, q.approvalId).expect(200)).body.status).toBe('DONE');
+  });
+
+  it('binlerce taramalı JPEG açılmadan reddedilir; onay kapanmaz, sağlayıcıya gidilmez', async () => {
+    const B = await fresh('Tarama Kafe');
+    const a: Ask = { file: manyScans(400, 1000), text: 'Tarama' };
+    const q = (await k.quote(B, a).expect(200)).body;
+    for (let i = 0; i < 2; i++) expect((await k.run(B, q.approvalId, a, q.maxCredits).expect(422)).body.code).toBe('AI_FILE_UNREADABLE');
+    expect(ask).not.toHaveBeenCalled();
+    expect((await k.status(B, q.approvalId).expect(200)).body).toMatchObject({ status: 'QUOTED', credits: 0 });
   });
 });

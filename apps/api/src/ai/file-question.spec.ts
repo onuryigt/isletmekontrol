@@ -2,10 +2,11 @@ import { deflateSync } from 'node:zlib';
 import PDFDocument from 'pdfkit';
 import sharp from 'sharp';
 
+import { manyScans } from '../../test/cok-taramali-jpeg';
 import { approvalStatus, cleanAnswer, FILE_QUESTION_PROMPT, maxPrice, normalizeQuestion, offReason, questionInput, requestHash } from './file-question';
 import { HttpRequest, HttpResponse, OwnKeyClient, OwnKeyProvider } from './own-key/providers';
 import { AiModel, FakeAiProvider, NoAiProvider, PlatformAiProvider, platformConfigFromEnv } from './provider';
-import { pdfPageCount, prepareFile, preparePhoto } from './question-file';
+import { jpegScans, pdfPageCount, prepareFile, preparePhoto } from './question-file';
 
 const model = (key: string, creditMultiplier: number): AiModel => ({ key, label: key, provider: 'x', providerLabel: 'x', speed: 2, creditMultiplier, recommended: true, description: '' });
 const KEY = 'sk-ant-api03-PLATFORMTESTANAHTARI9876';
@@ -109,6 +110,49 @@ describe('dosyaya soru: fotoğraf', () => {
     expect(await err(() => preparePhoto(ok.subarray(0, ok.length / 2)))).toMatchObject({ code: 'AI_FILE_UNREADABLE' });
     expect(await err(() => preparePhoto(Buffer.from('fotoğraf değil')))).toMatchObject({ code: 'AI_FILE_UNREADABLE' });
   });
+
+  it('en çok 100 taramalı JPEG açılır; fazlası çözülmeden reddedilir', async () => {
+    const heavy = manyScans(7064, 1000);
+    expect(heavy.length).toBeLessThan(200_000);
+    const cpu = process.cpuUsage();
+    expect(await err(() => preparePhoto(heavy))).toMatchObject({ statusCode: 422, code: 'AI_FILE_UNREADABLE' });
+    expect(process.cpuUsage(cpu).user / 1000).toBeLessThan(300);
+    expect((await sharp(await preparePhoto(manyScans(800, 99))).metadata()).format).toBe('jpeg');
+    expect(await err(() => preparePhoto(manyScans(800, 100)))).toMatchObject({ code: 'AI_FILE_UNREADABLE' });
+    const phone = await sharp({ create: { width: 900, height: 600, channels: 3, background: '#808080', noise: { type: 'gaussian', mean: 120, sigma: 40 } } }).jpeg({ progressive: true }).toBuffer();
+    expect((await sharp(await preparePhoto(phone)).metadata()).width).toBe(900);
+  });
+
+  it('tarama sayımı: küçük resim ve dosya sonrası veri sayılmaz, bozuk işaretle gizlenen tarama sayılır', () => {
+    const scan = [0xff, 0xda, 0, 8, 1, 1, 0, 0, 0, 0, 0x12, 0xff, 0x00, 0xda, 0xff, 0xd0, 0x34];
+    const file = (...parts: number[][]) => Buffer.from([0xff, 0xd8, ...parts.flat(), 0xff, 0xd9, ...scan, ...scan]);
+    expect(jpegScans(file(scan))).toBe(1);
+    expect(jpegScans(file([0xff, 0xe1, 0, 2 + scan.length, ...scan], [0xff, 0xff, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 0, 0]))).toBe(1);
+    // Çözücü 0xC0'dan küçük işaretin uzunluğunu okumaz; sayım da atlamaz.
+    expect(jpegScans(file(scan, [0xff, 0x02, 0xff, 0xff], scan, scan))).toBe(3);
+    expect(jpegScans(Buffer.from([0xff, 0xd8, ...scan, 0xff]))).toBe(1);
+    expect(jpegScans(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0]))).toBe(0);
+    for (const unit of [[0xff], [0xff, 0x00], [0xff, 0xda], [0xff, 0xe0, 0, 2], scan]) {
+      const cpu = process.cpuUsage();
+      jpegScans(Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(8 * 1024 * 1024, Buffer.from(unit))]));
+      expect({ unit, slow: process.cpuUsage(cpu).user / 1000 > 1_000 }).toEqual({ unit, slow: false });
+    }
+  });
+
+  it('aynı anda en çok iki fotoğraf çözülür; bozuk dosya sırayı tıkamaz', async () => {
+    const big = manyScans(4000, 60);
+    let most = 0;
+    const watch = setInterval(() => { const c = sharp.counters(); most = Math.max(most, c.queue + c.process); }, 1);
+    try {
+      const bad = big.subarray(0, 300);
+      const all = await Promise.allSettled([bad, big, bad, big, big, bad, big, big, big].map((b) => preparePhoto(b)));
+      expect(all.map((r) => r.status[0]).join('')).toBe('rfrffrfff');
+    } finally {
+      clearInterval(watch);
+    }
+    expect(most).toBeGreaterThan(0);
+    expect(most).toBeLessThanOrEqual(2);
+  });
 });
 
 describe('dosyaya soru: PDF sayfa sayısı', () => {
@@ -163,12 +207,49 @@ describe('dosyaya soru: PDF sayfa sayısı', () => {
     for (const b of bad) expect(await err(() => pdfPageCount(b))).toMatchObject({ code: 'AI_FILE_UNREADABLE' });
   });
 
+  /** Başlığı elle yazılmış nesne akışı. */
+  const stream = (heads: [number, number][], body: string, n = heads.length, padding = 1) => {
+    const head = heads.map((h) => h.join(' ')).join(' ') + ' '.repeat(padding);
+    const data = deflateSync(Buffer.from(head + body, 'latin1'));
+    return Buffer.concat([Buffer.from(`5 0 obj\n<< /Type /ObjStm /N ${n} /First ${head.length} /Filter /FlateDecode /Length ${data.length} >>\nstream\n`), data, Buffer.from('\nendstream\nendobj\n')]);
+  };
+  const cpuMs = async (work: () => unknown) => {
+    const cpu = process.cpuUsage();
+    const result = await err(work);
+    return { ms: process.cpuUsage(cpu).user / 1000, result };
+  };
+
+  it('nesne akışında yerler artan ve veri içinde olmalıdır; aynı veri yeniden okutulamaz', async () => {
+    const size = 15 * 1024 * 1024;
+    const alternating = stream(Array.from({ length: 400 }, (_, i): [number, number] => [10 + i, i % 2 ? size : 0]), page + ' '.repeat(size));
+    expect(alternating.length).toBeLessThan(20_000);
+    const { ms, result } = await cpuMs(() => pdfPageCount(alternating));
+    expect(result).toMatchObject({ code: 'AI_FILE_UNREADABLE' });
+    expect(ms).toBeLessThan(1_500);
+    const two = `${page} ${page}`;
+    expect(pdfPageCount(stream([[10, 0], [11, page.length + 1]], two))).toBe(2);
+    for (const heads of [[[10, 0], [11, 0]], [[10, 5], [11, 0]], [[10, 0], [11, two.length]], [[10, -3], [11, 5]]] as [number, number][][]) {
+      expect(await err(() => pdfPageCount(stream(heads, two)))).toMatchObject({ code: 'AI_FILE_UNREADABLE' });
+    }
+  });
+
+  it('nesne akışındaki nesne sayısı ve başlık boyu sınırlıdır; çok sayıda küçük nesne hızlı biter', async () => {
+    const tiny = (n: number) => stream(Array.from({ length: n }, (_, i): [number, number] => [i % 9, i * 2]), '1 '.repeat(n));
+    const withPage = (b: Buffer) => Buffer.concat([b, Buffer.from(`6 0 obj\n${page}\nendobj\n`)]);
+    expect(pdfPageCount(withPage(tiny(10_000)))).toBe(1);
+    expect(await err(() => pdfPageCount(withPage(tiny(10_001))))).toMatchObject({ code: 'AI_FILE_UNREADABLE' });
+    // Bir nesne, ama 300 KB boşlukla şişirilmiş başlık.
+    expect(await err(() => pdfPageCount(withPage(stream([[10, 0]], '1 ', 1, 300 * 1024))))).toMatchObject({ code: 'AI_FILE_UNREADABLE' });
+    const one = tiny(10_000);
+    const { ms } = await cpuMs(() => pdfPageCount(Buffer.concat(Array<Buffer>(200).fill(one))));
+    expect(ms).toBeLessThan(3_000);
+  });
+
   it('taramayı yavaşlatmaya çalışan 8 MB dosya hızlı biter', async () => {
     const size = 8 * 1024 * 1024;
     for (const unit of ['1 0 obj ', '1 0 obj stream ', '1 0 obj endobj ', '/Type                   ', '1                  ', '1 0 obj <<>>stream\nendstream endobj ', '>>stream\n']) {
-      const t0 = Date.now();
-      await err(() => pdfPageCount(Buffer.from('%PDF-1.7\n' + unit.repeat(Math.floor(size / unit.length)))));
-      expect({ unit, slow: Date.now() - t0 > 8_000 }).toEqual({ unit, slow: false });
+      const { ms } = await cpuMs(() => pdfPageCount(Buffer.from('%PDF-1.7\n' + unit.repeat(Math.floor(size / unit.length)))));
+      expect({ unit, slow: ms > 2_500 }).toEqual({ unit, slow: false });
     }
   });
 });
