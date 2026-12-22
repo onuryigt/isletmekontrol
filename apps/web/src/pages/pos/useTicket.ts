@@ -14,6 +14,7 @@
 import { changesPrintedLine, KITCHEN_SENT_TEXT } from './offline/kitchenGuard';
 import { printedAtTill, printLocally } from './offline/localPrint';
 import { fromHubTicket } from './offline/hub/adapt';
+import { checkedView, hubRemaining, type BalanceCheck } from './offline/hub/paymentBalance';
 import { relayablePay } from './offline/hub/protocol';
 import { fmtMoney } from '../../lib/format';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -78,6 +79,7 @@ export function useTicket(
   const rt = off.rt;
   const [ticketId, setTicketIdState] = useState<string | null>(initial?.id ?? null);
   const [server, setServer] = useState<LocalTicket | null>(initial);
+  const [check, setCheck] = useState<BalanceCheck | null>(null);
   const [direct, setDirect] = useState<PendingOp[]>([]);
   const idRef = useRef(ticketId);
   const serverRef = useRef(server);
@@ -92,6 +94,7 @@ export function useTicket(
   groupsRef.current = groups;
 
   const setTicketId = useCallback((id: string | null) => {
+    setCheck(null);
     idRef.current = id;
     setTicketIdState(id);
   }, []);
@@ -101,6 +104,11 @@ export function useTicket(
     // yalnız açılışta
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Bakiye düzeltmesi yalnız bu adisyon ve kesinti için geçerlidir.
+  useEffect(() => {
+    if (!off.offline) setCheck(null);
+  }, [off.offline]);
 
   // Sunucudan gelen haller (eşitleme, canlı akış).
   useEffect(
@@ -209,9 +217,9 @@ export function useTicket(
   const optimisticNow = useCallback((): Ticket => {
     const id = idRef.current;
     const entries = id ? rt.outbox.forTicket(id) : [];
-    const v = applyOptimistic(baseOf(entries), opsOf(entries), itemsRef.current, groupsRef.current);
+    const v = checkedView(baseOf(entries), opsOf(entries), itemsRef.current, groupsRef.current, rt.offline ? check : null, rt.hub.mirror);
     return (v ?? baseOf(entries)) as Ticket;
-  }, [rt, baseOf, opsOf]);
+  }, [rt, baseOf, opsOf, check]);
 
   const printing = useRef(false);
   const run = useCallback(
@@ -316,11 +324,19 @@ export function useTicket(
       if (rt.offline && rt.hub.route === 'hub' && relayablePay(cmd as unknown as Record<string, unknown>)) {
         // "Yine de al": kasiyer başka kasaya sordu; ayırma uyarısı atlanır (kesin kayıt yine ana kasaya gider).
         const r = force ? ({ kind: 'accepted' } as const) : await rt.hub.payCheck(draft);
+        if (r.kind === 'waiting') {
+          throw new ApiError(409, 'Önceki ödeme ana kasaya iletiliyor. Bu payı henüz almayın. Bağlantıyı kontrol edip tekrar deneyin.', 'POS_HUB_PAY_WAITING');
+        }
         if (r.kind === 'rejected') {
-          const h = r.response.ticket;
+          const h = r.response.ticket?.id === tid ? r.response.ticket : null;
           const own = new Set(rt.outbox.entries().map((e) => e.opId));
           const seen = h ? fromHubTicket(h, own) : null;
-          const rest = seen ? amountsOf(seen).remaining : null;
+          const rest = h ? hubRemaining(h) : null;
+          if (h && r.response.code === 'PAY_STALE' && rt.offline && idRef.current === tid0 && rt.staff?.membershipId === staff.membershipId) {
+            const entries = rt.outbox.forTicket(tid);
+            const local = applyOptimistic(baseOf(entries), opsOf(entries), itemsRef.current, groupsRef.current);
+            setCheck({ ticket: h, boot: r.response.boot, stateVersion: r.response.stateVersion, localTotal: local?.total ?? before.total });
+          }
           const busy = r.response.code === 'PAY_BUSY';
           const text = busy
             ? (r.response.message ?? 'Başka kasada ödeme alınıyor olabilir. Önce oraya sorun.')
@@ -349,7 +365,7 @@ export function useTicket(
       if (res.status === 'ok') return { ticket: res.ticket, queued: false };
       return { ticket: optimisticNow(), queued: true };
     },
-    [rt, optimisticNow],
+    [rt, optimisticNow, baseOf, opsOf],
   );
 
   const printAndQueue = useCallback(async (): Promise<{ warning: string | null }> => {
@@ -497,7 +513,8 @@ export function useTicket(
     return open ? rt.localTicket(open) : server;
   }, [server, ticketEntries, rt]);
   const pendingOps = useMemo(() => [...opsOf(ticketEntries), ...direct], [ticketEntries, direct, opsOf]);
-  const view = useMemo(() => applyOptimistic(base, pendingOps, items, groups), [base, pendingOps, items, groups]);
+  const view = useMemo(() => checkedView(base, pendingOps, items, groups, off.offline ? check : null, rt.hub.mirror),
+    [base, pendingOps, items, groups, off.offline, check, rt, off.hub]);
   const busy = direct.length > 0 || ticketEntries.some(inFlight);
   const queued = ticketEntries.filter((e) => !inFlight(e)).length;
   // D1-15: bu adisyonun gönderilmeyi bekleyen bütün komutları (kalıcı kuyruk + sunucuya giden).
