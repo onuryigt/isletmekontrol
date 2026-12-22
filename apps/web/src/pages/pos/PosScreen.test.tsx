@@ -378,6 +378,7 @@ describe('satış ekranı (/satis)', () => {
       await waitFor(() => expect(submit).toBeEnabled());
       fireEvent.click(submit);
       expect(api.find('POST', '/pos/day-end')).toHaveLength(0);
+      await waitFor(() => expect(screen.getByText('Günü kapat')).toBeEnabled(), { timeout: 2500 });
       fireEvent.click(screen.getByText('Günü kapat'));
       await waitFor(() => expect(api.find('POST', '/pos/day-end')).toHaveLength(1));
       const unauthorized = reply(401, { code: 'POS_SESSION_REQUIRED', message: 'Oturum kapalı.' });

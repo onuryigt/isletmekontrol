@@ -19,7 +19,7 @@ import type { Plans } from '../../api/types';
 import { BRAND } from '../../config';
 import { siteLinks } from '../../lib/roofLinks';
 import { usePageMeta } from '../../lib/pageMeta';
-import { AUDIENCES, faq, type FaqItem, STEPS } from './content';
+import { AUDIENCES, faq, type FaqItem, DEMO_STEPS, STEPS } from './content';
 import { freeMonthsText, lira, lowestPerBranch, tierLabel, usePlans } from './pricing';
 import { RegisterSample } from './RegisterSample';
 import { brandColors } from '../../design/tokens';
@@ -103,7 +103,7 @@ export function LandingPage({ page }: { page?: SitePath }) {
     ),
     '/sss': (
       <Section id="sss" title="Sıkça sorulanlar">
-        <Faq items={faq(p)} />
+        <Faq items={faq(p, readDemo())} />
       </Section>
     ),
   };
@@ -134,7 +134,7 @@ export function LandingPage({ page }: { page?: SitePath }) {
 
       <Section id="nasil-baslanir" title="Üç adımda başlayın">
         <Grid container spacing={3}>
-          {STEPS.map((s, i) => (
+          {(readDemo() ? DEMO_STEPS : STEPS).map((s, i) => (
             <Grid key={s.title} size={{ xs: 12, md: 4 }}>
               <Stack direction="row" spacing={2}>
                 <Avatar sx={{ bgcolor: 'primary.main',color:'primary.contrastText',fontWeight: 700 }} aria-hidden>

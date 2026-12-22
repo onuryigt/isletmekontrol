@@ -1,0 +1,53 @@
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { useFloor, type LiveHub } from './floorHooks';
+import type { PosApi } from './posApi';
+
+const runtime = vi.hoisted(() => ({
+  offline: false,
+  snapshots: { save: vi.fn(), load: vi.fn() },
+}));
+vi.mock('./offline/OfflineContext', () => ({ useOfflineOptional: () => ({ rt: runtime }) }));
+
+const floor = { serverNow: '2026-12-22T21:00:00Z', settingsVersion: '1', areas: [], quickTickets: [] };
+const live: LiveHub = { status: 'live', subscribe: () => () => {} };
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); runtime.offline = false; vi.clearAllMocks(); });
+
+it('akış açıkken kapalı gün yenilenir ve gün açılınca ek yoklama biter', async () => {
+  const get = vi.fn().mockResolvedValueOnce({ ...floor, dayClosed: true }).mockResolvedValue(floor);
+  const api = { floor: get } as unknown as PosApi;
+  const { result } = renderHook(() => useFloor(api, live, vi.fn()));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  await act(() => vi.advanceTimersByTimeAsync(44_999));
+  expect(result.current.floor?.dayClosed).toBe(true);
+  expect(get).toHaveBeenCalledTimes(1);
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  expect(result.current.floor).toEqual(floor);
+  await act(() => vi.advanceTimersByTimeAsync(90_000));
+  expect(get).toHaveBeenCalledTimes(2);
+});
+
+it('eski günün çevrimdışı kaydından masa planını alır, kapanışı taşımaz', async () => {
+  runtime.offline = true;
+  runtime.snapshots.load.mockResolvedValueOnce({ ...floor, dayClosed: true });
+  const api = { floor: vi.fn() } as unknown as PosApi;
+  const { result } = renderHook(() => useFloor(api, live, vi.fn()));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(result.current.floor).toEqual(floor);
+  expect(result.current.floor?.dayClosed).toBeUndefined();
+  expect(api.floor).not.toHaveBeenCalled();
+});
+
+it('kapalı gün için canlı akış kesildiğinde ikinci yoklama kurmaz, ekran kapanınca durur', async () => {
+  const get = vi.fn().mockResolvedValue({ ...floor, dayClosed: true });
+  const api = { floor: get } as unknown as PosApi;
+  const polling: LiveHub = { ...live, status: 'polling' };
+  const { unmount } = renderHook(() => useFloor(api, polling, vi.fn()));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  await act(() => vi.advanceTimersByTimeAsync(45_000));
+  expect(get).toHaveBeenCalledTimes(10);
+  unmount();
+  await act(() => vi.advanceTimersByTimeAsync(45_000));
+  expect(get).toHaveBeenCalledTimes(10);
+});

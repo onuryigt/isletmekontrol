@@ -204,6 +204,10 @@ describe('yasal metinler', () => {
 });
 
 describe('Deneme ortamında hesap erişimi', () => {
+  it.each([['/kayit', 'Hesabımı oluştur'], ['/sifremi-unuttum', 'Bağlantı gönder']])('standart kurulumda %s açık kalır', async (path, name) => {
+    renderApp(path, { routes: {} });
+    expect(await screen.findByRole('button', { name })).toBeVisible();
+  });
   it.each(['/kayit', '/sifremi-unuttum', '/giris'])('%s kullanılmayan hesap işlemlerini sunmaz', async path => {
     const env = window as Window & { __APP_ENV__?: string };
     const initial = env.__APP_ENV__;

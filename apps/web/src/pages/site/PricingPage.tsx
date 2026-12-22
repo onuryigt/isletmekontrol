@@ -45,7 +45,7 @@ export const PRICING_DESCRIPTION =
 
 /** Herkese açık fiyat sayfası. Tutarların hepsi API'den gelir. */
 export function PricingPage({ modulesOnly = false }: { modulesOnly?: boolean }) {
-  usePageMeta({ title: modulesOnly ? 'Ek modüller' : 'Fiyatlar', description: PRICING_DESCRIPTION, path: modulesOnly ? '/ek-moduller' : '/fiyatlar' });
+  usePageMeta({ title: modulesOnly ? 'Ek modüller' : 'Fiyatlar', description: readDemo() ? 'Şube ve modül fiyatlarını karşılaştırın.' : PRICING_DESCRIPTION, path: modulesOnly ? '/ek-moduller' : '/fiyatlar' });
   const plans = usePlans();
   const [period, setPeriod] = useState<BillingPeriod>('MONTHLY');
   const p = plans.data && {
@@ -88,14 +88,14 @@ export function PricingPage({ modulesOnly = false }: { modulesOnly?: boolean }) 
             </Stack>
             <TierCards p={p} period={period} />
             <Typography color="text.secondary" variant="body2" textAlign="center" sx={{ mt: 2 }}>
-              Fiyatlara KDV (%{p.vatPercent}) dahil değildir. Kurulum ücreti yok. Denemede en fazla {p.trialBranchLimit} şube açılabilir.
+              Fiyatlara KDV (%{p.vatPercent}) dahil değildir. Kurulum ücreti yok.{!readDemo() && ` Denemede en fazla ${p.trialBranchLimit} şube açılabilir.`}
             </Typography>
           </>
         )}
       </Section>
 
       {!!p?.modules?.length && (
-        <Section id="moduller" title="Ek modüller" subtitle="İşletmenize gerekeni seçin, gerekmeyene ödemeyin. Modül ücreti şube başına aylıktır; denemede hepsi açık.">
+        <Section id="moduller" title="Ek modüller" subtitle="İşletmenize gerekeni seçin, gerekmeyene ödemeyin. Modül ücreti şube başına aylıktır.">
           <ModuleCards p={p} period={period} />
         </Section>
       )}
@@ -120,7 +120,7 @@ export function PricingPage({ modulesOnly = false }: { modulesOnly?: boolean }) 
       </Section>
 
       <Section id="sss" title="Sıkça sorulanlar" tinted>
-        <Faq items={faq(p)} />
+        <Faq items={faq(p, readDemo())} />
       </Section>
     </SiteLayout>
   );

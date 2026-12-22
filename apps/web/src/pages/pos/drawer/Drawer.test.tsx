@@ -88,10 +88,18 @@ describe('Kasa ekranı', () => {
     expect(screen.getByText('Sayımı kaydet ve Z al')).toBeEnabled();
     fireEvent.click(screen.getByText('Sayımı kaydet ve Z al'));
     expect(screen.getByText(/tekrar satış yapılamaz/)).toBeVisible();
+    const confirm = screen.getByText('Günü kapat');
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    const outside = screen.getByRole('dialog', { name: 'İş günü kapatılsın mı?' }).parentElement!;
+    fireEvent.mouseDown(outside);
+    fireEvent.click(outside);
+    expect(confirm).toBeVisible();
     expect(post).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Vazgeç'));
     expect(post).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Sayımı kaydet ve Z al'));
+    await waitFor(() => expect(screen.getByText('Günü kapat')).toBeEnabled(), { timeout: 2500 });
     fireEvent.click(screen.getByText('Günü kapat'));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/day-end', expect.objectContaining({ offlineQueueAck: true })));
   });
@@ -104,6 +112,7 @@ describe('Kasa ekranı', () => {
     fireEvent.change(screen.getByLabelText('Banka adı'),{ target: { value: 'Örnek' } });
     fireEvent.change(screen.getByLabelText('Kart (₺)'),{ target: { value: '5,01' } });
     fireEvent.click(screen.getByText('Sayımı kaydet ve Z al'));
+    await waitFor(() => expect(screen.getByText('Günü kapat')).toBeEnabled(), { timeout: 2500 });
     fireEvent.click(screen.getByText('Günü kapat'));
     await screen.findByText(/Toplam fark/);
     expect(screen.getByText(/Z alındı · Tutarlar eşleşti/)).toBeVisible();

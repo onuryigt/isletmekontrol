@@ -263,6 +263,8 @@ it.each(['/', '/fiyatlar'])('deneme ortamı kayıt çağrısı yapmaz %s', async
     expect(await screen.findByRole('heading', path === '/' ? { level: 1 } : { name: 'Tek şube' })).toBeVisible();
     expect(document.querySelector('a[href*="/kayit"]')).toBeNull();
     expect(screen.queryByText(/ücretsiz deneyin/i)).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Birkaç dakikada kayıt olun|Ücretsiz deneme nasıl|Deneme bitince|Denemede en fazla/);
+    if (path === '/') expect(screen.getByText('Örnek hesaba girin')).toBeVisible();
     expect(document.querySelector('a[href*="/giris"]')).toBeTruthy();
   } finally {
     if (initial === undefined) delete env.__APP_ENV__;
