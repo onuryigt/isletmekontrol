@@ -1,6 +1,6 @@
 import { Alert, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { NoteKeyboard } from '../NoteKeyboard';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
 import { newOpId, PosApi } from '../posApi';
@@ -59,12 +59,17 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
   const [print, setPrint] = useState(false);
   const [diffReason, setDiffReason] = useState('');
   const [confirmClose, setConfirmClose] = useState<'waiting' | 'ready' | null>(null);
-  // İkinci dokunuş, açılan pencerede aynı konuma gelen gün sonu düğmesine düşebilir.
+  // Erken basıp bekleyen parmak, düğme açıldığında onay vermiş sayılmaz.
+  const [touchRound, setTouchRound] = useState(0);
+  const pressedReady = useRef(false);
+  const readyAfter = useRef(Infinity);
   useEffect(() => {
     if (confirmClose !== 'waiting') return;
-    const timer = setTimeout(() => setConfirmClose('ready'), 600);
+    pressedReady.current = false;
+    readyAfter.current = performance.now() + 750;
+    const timer = setTimeout(() => setConfirmClose('ready'), 750);
     return () => clearTimeout(timer);
-  }, [confirmClose]);
+  }, [confirmClose, touchRound]);
   const [queueAck, setQueueAck] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -257,6 +262,14 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
       </Box>}
     </DialogContent>
     {confirmClose && state && <Dialog open maxWidth="xs" fullWidth
+      onPointerDownCapture={event => {
+        pressedReady.current = confirmClose === 'ready' && event.timeStamp >= readyAfter.current;
+        if (!pressedReady.current) {
+          setConfirmClose('waiting');
+          setTouchRound(n => n + 1);
+        }
+      }}
+      onPointerCancelCapture={() => { pressedReady.current = false; }}
       onClose={(_, reason) => {
         if (reason === 'backdropClick' && confirmClose !== 'ready') return;
         setConfirmClose(null);
@@ -270,7 +283,12 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
       <DialogActions>
         <Button autoFocus onClick={() => setConfirmClose(null)}>{t('Vazgeç','Cancel')}</Button>
         <Button color="error" variant="contained" disabled={confirmClose !== 'ready' || busy || !!blocked || !s || state.closed}
-          onClick={() => { setConfirmClose(null); void end(); }}>{t('Günü kapat','Close day')}</Button>
+          onClick={event => {
+            if (event.detail > 0 && !pressedReady.current) return;
+            pressedReady.current = false;
+            setConfirmClose(null);
+            void end();
+          }}>{t('Günü kapat','Close day')}</Button>
       </DialogActions>
     </Dialog>}
     <DialogActions>

@@ -40,13 +40,19 @@ afterEach(() => {
 });
 
 describe('sunucu ayarı geldiyse son işareti her zaman ezer', () => {
-  it('demo: uyarı görünür ve işaret saklanır', () => {
-    open('demo');
+  // Sunucunun isDemoEnvironment kontrolü baştaki ve sondaki boşlukları ve harf büyüklüğünü yok sayar.
+  it.each(['demo', 'DEMO', 'Demo', '  dEmO  '])('"%s" ise uyarı görünür ve çevrimdışı açılışta korunur', env => {
+    open('production');
+    expect(banner()).toBeNull();
+    open(env);
+    expect(banner()).toBeVisible();
+    expect(localStorage.getItem(MARK)).toBe('1');
+    open(undefined);
     expect(banner()).toBeVisible();
     expect(localStorage.getItem(MARK)).toBe('1');
   });
 
-  it.each(['production', 'test', 'development', '', 'DEMO', 'demo2'])('demo iken "%s" olursa uyarı ve işaret kalkar', (env) => {
+  it.each(['production', 'test', 'development', '', 'DEMO-TEST', 'demo2', 'de mo'])('demo iken "%s" olursa uyarı ve işaret kalkar', (env) => {
     open('demo');
     expect(localStorage.getItem(MARK)).toBe('1');
     open(env);
