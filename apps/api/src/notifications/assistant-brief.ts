@@ -81,21 +81,25 @@ export function dueBriefDay(branch: Pick<BriefBranch, 'timezone' | 'cutoffHour'>
 }
 
 /** Yalnız doğrulanmış rakamlar kullanılır. İşletme verisi üçüncü tarafa aktarılmaz, kredi tüketilmez. */
-export function renderBrief(row: FranchiseDailyRow, day: string, currency: string, lang: Lang) {
-  const fmt = new Intl.NumberFormat(lang, { style: 'currency', currency: /^[A-Z]{3}$/.test(currency) ? currency : 'TRY' });
-  const money = (n: number) => fmt.format(n / 100);
+export function renderBrief(row: FranchiseDailyRow, day: string, lang: Lang) {
+  const money = (n: number, currency: string | null) =>
+    new Intl.NumberFormat(lang, { style: 'currency', currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : 'TRY' }).format(n / 100);
+  // Farklı para birimleri toplanmaz, yan yana yazılır.
+  const parts = row.currencyTotals.length ? row.currencyTotals : [row];
+  const each = (value: (p: (typeof parts)[number]) => number | null) => parts.map(p => money(value(p) ?? 0, p.currency)).join(' + ');
   const percent = new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
   const date = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(day));
   const title = [t(lang, 'Asistan özeti'), row.branch, date].join(' · ');
   const stats = [
-    t(lang, 'Net ciro') + ' ' + money(row.net),
+    t(lang, 'Net ciro') + ' ' + each(p => p.net),
     t(lang, 'Fiş sayısı') + ' ' + row.receipts,
-    t(lang, 'Ortalama hesap') + ' ' + money(row.avgBasket),
-    t(lang, 'Geçen hafta') + ' ' + money(row.prevNet) + (row.change === null ? '' : ' (' + percent.format(row.change / 100) + ')'),
+    t(lang, 'Ortalama hesap') + ' ' + each(p => p.avgBasket),
   ];
+  // Geçen hafta başka birimdeyse kıyas yazılmaz.
+  if (row.prevNet !== null) stats.push(t(lang, 'Geçen hafta') + ' ' + money(row.prevNet, row.currency) + (row.change === null ? '' : ' (' + percent.format(row.change / 100) + ')'));
   if (row.cancelledCount) stats.push(t(lang, 'İptal') + ' ' + row.cancelledCount);
   const advice: string[] = [];
-  const risk = dailyRisks(row, row.prevNet);
+  const risk = dailyRisks(row, row.prevNet, row.prevReceipts);
   if (risk.silent) advice.push(t(lang, 'Satış kaydı yok. Şubenin açık olup olmadığını ve kasa bağlantısını kontrol edin.'));
   else if (risk.drop !== null) advice.push(t(lang, 'Ciro düştü. Fiş sayısını ve ortalama hesabı karşılaştırın.'));
   if (risk.cancellations) {
