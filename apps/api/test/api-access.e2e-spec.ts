@@ -88,6 +88,9 @@ describe("veri API'si", () => {
     readKeyId = r1.body.id;
     const r2 = await api(A).post('/api-access/keys').send({ name: 'Sipariş sistemi', scope: 'READ_WRITE', branchIds: [A.branchId] }).expect(201);
     writeKey = r2.body.key;
+    // API anahtarı kişi oturumu gibi yenilenmez.
+    const refused = await request(app.getHttpServer()).post('/auth/session/renew').set('Authorization', `Bearer ${writeKey}`).expect(401);
+    expect(refused.body.code).toBeUndefined();
     writeKeyId = r2.body.id;
     await api(A).post('/api-access/keys').send({ name: 'Eski', scope: 'READ', expiresAt: new Date(Date.now() - DAY).toISOString() }).expect(400);
     await api(A).post('/api-access/keys').send({ name: 'Yanlış', scope: 'READ', branchIds: [B.branchId] }).expect(400);

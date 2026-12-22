@@ -152,6 +152,8 @@ export const LIMITS = {
   passwordReset: [{ name: 'reset', limit: 10, windowSec: 15 * MIN, by: ['ip'] }],
   /** u-merkez G10: giriş ikinci adımı; asıl hatalı kod sınırı serviste (kişi başına 15 dk'da 5). */
   loginTwoFactor: [{ name: 'login-2fa', limit: 30, windowSec: 15 * MIN, by: ['ip'] }],
+  /** Oturum yenileme: web en sık 5 dakikada bir ister; birden çok sekme için pay bırakır. */
+  sessionRenew: [{ name: 'session-renew', limit: 60, windowSec: 15 * MIN, by: ['ip', 'user'] }],
   /** Asıl gönderim sınırı serviste (60 sn ara, saatte 5); bu kaba kuvvete karşı. */
   emailVerificationSend: [{ name: 'verify-send', limit: 10, windowSec: HOUR, by: ['ip', 'user'] }],
   emailVerificationCode: [{ name: 'verify-code', limit: 20, windowSec: 15 * MIN, by: ['ip', 'user'] }],
