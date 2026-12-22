@@ -472,8 +472,9 @@ export class MobilePosService {
       });
       if (!lock.count) throw new ConflictException({ statusCode: 409, code: 'MOBILE_REFUND_BUSY', message: 'Bu ödemede başka bir iade sürüyor; biraz sonra yeniden deneyin.' });
       const branch = view.ticket ? await tx.branch.findFirstOrThrow({ where: { id: (await tx.posTicket.findUniqueOrThrow({ where: { id: view.ticket.id }, select: { branchId: true } })).branchId }, select: branchSelect }) : null;
-      if (view.ticket && branch) await assertPanelWrite(tx, access, { id: view.ticket.id, branchId: branch.id, businessId });
       const kind = view.posted ? (view.closed ? 'REFUND' as const : 'PAYMENT_VOID' as const) : null;
+      // Adisyona işlenmemiş ödemenin iadesi adisyonu değiştirmez: sınır yalnız adisyona yazılırken sorulur.
+      if (kind) await assertPanelWrite(tx, access, { id: view.ticket!.id, branchId: branch!.id, businessId });
       const reasons = kind ? await reasonOptions(tx, businessId, kind) : [];
       const ticketReason = kind ? (reasons.find((r) => /iade|müşteri/i.test(r.name)) ?? reasons[0])?.name : undefined;
       return { p, view, lines, amount, branch, kind, ticketReason, staffName: (await actorName(tx, access)) || 'Panel' };

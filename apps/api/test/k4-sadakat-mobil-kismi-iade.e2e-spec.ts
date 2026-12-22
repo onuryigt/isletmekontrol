@@ -138,4 +138,16 @@ describe('k4-sadakat · mobil ödemede kısmi iade', () => {
     const last = (await a.api.post(refunds(paymentId)).send({ ...q(), lines: [{ lineId, quantity: 1 }], reason: 'İkinci de soğuk' }).expect(200)).body;
     expect(last.payment).toMatchObject({ status: 'REFUNDED', refundedAmount: 20000 });
   });
+
+  it('adisyona işlenmemiş ödeme: satış izni olmayan üyelik sorumlusu iade eder; işlenmiş ödemede adisyon sınırı sorulur', async () => {
+    await a.api.post('/roles').send({ name: 'Üyelik sorumlusu', permissions: ['LOYALTY_MANAGE', 'POS_REFUND', 'POS_PAYMENT_VOID'].map((permission) => ({ permission, scope: 'BUSINESS' })), ownTickets: true }).expect(201);
+    const p = a.kit.api(await a.kit.invite('Üyelik sorumlusu', [{ branchId: a.branchId }], 'Üyelik Sorumlusu'));
+    const { paymentId } = await tablePaid(1);
+    const lineId = (await p.get(refunds(paymentId)).query(q()).expect(200)).body.lines[0].id;
+    expect((await p.post(refunds(paymentId)).send({ ...q(), lines: [{ lineId, quantity: 1 }], reason: 'İşlenmiş' }).expect(403)).body.code).toBe('POS_TICKET_NOT_YOURS');
+    expect((await payment(paymentId)).refunded_amount).toBe(0);
+    await db.query('UPDATE mobile_payments SET ticket_payment_id = NULL, posted_at = NULL WHERE id = $1', [paymentId]);
+    const done = (await p.post(refunds(paymentId)).send({ ...q(), amount: 2500, reason: 'İşlenmemiş' }).expect(200)).body;
+    expect(done).toMatchObject({ refund: { amount: 2500, ticketAction: 'NONE' }, payment: { status: 'PAID', refundedAmount: 2500 } });
+  });
 });
