@@ -1230,6 +1230,57 @@ describe('fişlerde kayıtlı para birimi', () => {
     }
   });
 
+  it('iade fişinde birim bilinmiyorsa geçersiz tutar uyarısı da birim adı vermez', async () => {
+    const { api } = renderApp(`${WEEK}&fis=${SALE_2}`, {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        [`GET /sales/${SALE_2}`]: detail({ currency: 'EUR', type: 'RETURN', sourceKind: 'POS', status: 'COMPLETED', cancelledAt: null, cancelledAfterClose: false, flags: [] }),
+        [`GET /pos-admin/tickets/by-sale/${SALE_2}`]: {
+          ticket: { id: 'a1', number: 43, status: 'OPEN', total: 61_000, paidTotal: 25_000, remaining: 36_000, lines: [], payments: [] },
+          paymentMethods: [{ id: 'm1', name: 'Nakit', kind: 'CASH' }],
+          panel: { closingLocked: false, editWindowDays: 14, editable: true, restorable: [], can: { addPayment: true, close: true, removeLine: true, reopen: true, voidPayment: true } },
+        },
+      }),
+    });
+    const actions = await screen.findByRole('region', { name: 'Adisyon düzeltme' });
+    await userEvent.click(within(actions).getByRole('button', { name: 'Ödeme ekle' }));
+    const form = await screen.findByRole('dialog', { name: 'Ödeme ekle' });
+    const amount = within(form).getByRole('textbox', { name: /^Tutar/ });
+    await userEvent.clear(amount);
+    await userEvent.type(amount, 'abc');
+    await userEvent.click(within(form).getByRole('button', { name: 'Ödemeyi kaydet' }));
+    const alert = await within(form).findByRole('alert');
+    expect(api.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/payments'))).toHaveLength(0);
+    expect(alert).toHaveTextContent('Geçerli bir tutar yazın');
+    expect(alert.textContent).not.toMatch(/[₺€]|TL|TRY|EUR/);
+  });
+
+  it('dosya karma dönünce boşalan alt toplam, başka süzgeçten geri dönülünce de yeni liste gelene kadar yazılmaz', async () => {
+    const again = gate({ ...salesList(), sums: { total: null, discountTotal: null, guests: 9 }, currency: null, currencies: ['EUR', 'TRY'] });
+    let conflict = false;
+    const { api } = renderApp(WEEK, {
+      ...signedIn,
+      routes: routes(ownerAccess(), {
+        'GET /sales': (req: FakeRequest) => (req.query.get('method') ? inCurrency('EUR', [row({ id: SALE_3, receiptNo: '2001' })]) : conflict ? again.route() : inCurrency('EUR')),
+        'GET /sales/receipts/export': mixedCurrency('EUR', 'TRY'),
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'CSV' }));
+    expect(await screen.findByText(/Birden çok para birimi\. Toplam hesaplanmadı\./)).toBeInTheDocument();
+    expect(footer()).toHaveTextContent(/––$/);
+    conflict = true;
+
+    await pick('Ödeme tipi', 'Nakit');
+    expect(await screen.findByRole('button', { name: 'Fiş 2001 ayrıntısı' })).toBeInTheDocument();
+    const before = api.find('GET', '/sales').length;
+    await pick('Ödeme tipi', 'Bütün ödeme tipleri');
+    await waitFor(() => expect(api.find('GET', '/sales').length).toBeGreaterThan(before));
+    expect(receiptRow('1042')).toHaveTextContent('€450,00');
+    expect(footer()).toHaveTextContent(/––$/);
+    again.open();
+    await waitFor(() => expect(footer()).toHaveTextContent(/^Toplam \(3 fiş\)9––$/));
+  });
+
   const alertsIn = (list: ReturnType<typeof alerts>, codes: string[]) => ({
     ...list, rows: list.rows.map((r, i) => ({ ...r, currency: codes[i % codes.length] })), currency: codes.length === 1 ? codes[0] : null, currencies: codes,
   });

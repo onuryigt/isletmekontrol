@@ -83,6 +83,19 @@ describe('tutar biçimi', () => {
     expect([...odd.container.querySelectorAll('svg text')].filter((x) => x.textContent?.endsWith(' E1R'))).toHaveLength(3);
     expect(odd.container).not.toHaveTextContent('₺');
   });
+
+  it('saatlik grafiğin ekseni ABD, Kanada ve Avustralya dolarını birbirinden ayırır', () => {
+    const day = new Array<number>(24).fill(0);
+    day[9] = 40_000;
+    const axis = ['USD', 'CAD', 'AUD'].map((currency) => {
+      const { container, unmount } = show(<HourlyChart day={day} lastWeek={day} currentHour={null} currency={currency} />);
+      const top = [...container.querySelectorAll('svg text')].map((x) => x.textContent ?? '').find((x) => x.includes('500'));
+      unmount();
+      return top;
+    });
+    expect(axis[0]).toBe('$500');
+    expect(new Set(axis).size).toBe(3);
+  });
 });
 
 describe('personel/ciro oranı', () => {
