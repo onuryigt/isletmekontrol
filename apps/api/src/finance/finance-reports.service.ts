@@ -281,9 +281,9 @@ export class FinanceReportsService {
       const expenses = await tx.expense.findMany({
         where: { branchId: branch.id, businessDate: dbDate(day), deletedAt: null },
         include: { category: { select: { name: true } } },
-        orderBy: { createdAt: 'asc' },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       });
-      const others = await tx.otherPayment.findMany({ where: { branchId: branch.id, businessDate: dbDate(day), deletedAt: null }, orderBy: { createdAt: 'asc' } });
+      const others = await tx.otherPayment.findMany({ where: { branchId: branch.id, businessDate: dbDate(day), deletedAt: null }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
       const closing = await tx.cashClosing.findUnique({ where: { branchId_businessDate: { branchId: branch.id, businessDate: dbDate(day) } }, include: { lines: { orderBy: { sortOrder: 'asc' } } } });
       const expenseTotal = expenses.reduce((a, e) => a + e.amount, 0);
       let closingView = null;
@@ -371,7 +371,7 @@ export class FinanceReportsService {
         reason: { select: { name: true } },
         warehouse: { select: { name: true } },
       },
-      orderBy: { createdAt: 'asc' },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     return {
       total: rows.reduce((a, r) => a + (r.costAmount ?? 0), 0),
@@ -472,7 +472,7 @@ export class FinanceReportsService {
           const sum = [...m.values()].reduce((a, v) => a + v, 0);
           return { categoryId: id, name: nameOf.get(id) ?? '', total: sum, sharePct: ratioPct(sum, total) ?? 0, byBucket: keys.map((k) => m.get(k) ?? 0) };
         })
-        .sort((a, b) => b.total - a.total);
+        .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'tr'));
       return {
         from: range.from,
         to: range.to,
@@ -519,7 +519,7 @@ export class FinanceReportsService {
       ? await tx.expense.findMany({
           where: { branchId: { in: ids }, deletedAt: null, paymentMethod: 'CASH_REGISTER', businessDate: { gte: dbDate(range.from), lte: dbDate(range.to) } },
           include: { category: { select: { name: true } }, branch: { select: { name: true } } },
-          orderBy: [{ businessDate: 'desc' }, { createdAt: 'desc' }],
+          orderBy: [{ businessDate: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
           take: 5000,
         })
       : [];
@@ -632,9 +632,9 @@ export class FinanceReportsService {
         items,
         total: { amount: total, count: items.length, shortage: byClosing.reduce((a, c) => a + c.shortage, 0), surplus: byClosing.reduce((a, c) => a + c.surplus, 0) },
         byClosing,
-        byCategory: [...byCategory.values()].sort((a, b) => b.amount - a.amount).map((c) => ({ ...c, sharePct: ratioPct(c.amount, total) ?? 0 })),
+        byCategory: [...byCategory.values()].sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'tr')).map((c) => ({ ...c, sharePct: ratioPct(c.amount, total) ?? 0 })),
         byDescription: [...byDescription.values()]
-          .sort((a, b) => b.amount - a.amount)
+          .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'tr'))
           .map((d) => ({ name: d.name, amount: d.amount, count: d.count, categories: [...d.categories].sort((a, b) => a.localeCompare(b, 'tr')), sharePct: ratioPct(d.amount, total) ?? 0 })),
       };
     });

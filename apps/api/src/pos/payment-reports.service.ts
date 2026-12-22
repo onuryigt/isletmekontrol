@@ -382,7 +382,7 @@ export class PosPaymentReportsService {
     }
     const all = [...acc.values()]
       .map((r) => ({ ...r, branchName: branchOf.get(r.branchId)?.name ?? null, rule: ruleFor(r.branchId), ruleLabel: TIP_RULE_LABEL[ruleFor(r.branchId)] ?? ruleFor(r.branchId) }))
-      .sort((a, b) => (b.businessDate ?? '').localeCompare(a.businessDate ?? '') || a.staffName.localeCompare(b.staffName, 'tr') || a.methodName.localeCompare(b.methodName, 'tr'));
+      .sort((a, b) => (b.businessDate ?? '').localeCompare(a.businessDate ?? '') || a.staffName.localeCompare(b.staffName, 'tr') || a.methodName.localeCompare(b.methodName, 'tr') || (a.branchName ?? '').localeCompare(b.branchName ?? '', 'tr'));
     const byStaff = new Map<string, { staffName: string; tip: number; cashPayout: number }>();
     for (const r of all) {
       const x = byStaff.get(r.staffName) ?? { staffName: r.staffName, tip: 0, cashPayout: 0 };
@@ -397,7 +397,7 @@ export class PosPaymentReportsService {
       count: all.length,
       rows: all.slice(skip, skip + take),
       totals: { tip: all.reduce((a, r) => a + r.tip, 0), cashPayout: all.reduce((a, r) => a + r.cashPayout, 0) },
-      byStaff: [...byStaff.values()].sort((a, b) => b.tip - a.tip),
+      byStaff: [...byStaff.values()].sort((a, b) => b.tip - a.tip || a.staffName.localeCompare(b.staffName, 'tr')),
       rules: [...new Set(s.branches.map((b) => b.businessId))].map((id) => ({ businessId: id, rule: ruleOf.get(id) ?? 'TAKER', label: TIP_RULE_LABEL[ruleOf.get(id) ?? 'TAKER'] })),
     };
   }

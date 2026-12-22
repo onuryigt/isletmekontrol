@@ -46,7 +46,7 @@ export async function checks(tx: Tx, p: Period, now: Date) {
   const branchId = site.id;
   const settings = await tx.posSettings.findUnique({ where: { businessId: site.businessId } });
   const { staleMinutes, colorRules } = effectiveSettings({ business: settings?.settings }).values;
-  const tickets = await tx.posTicket.findMany({ where: { branchId, status: 'OPEN', openedAt: { lt: to } }, orderBy: { openedAt: 'asc' },
+  const tickets = await tx.posTicket.findMany({ where: { branchId, status: 'OPEN', openedAt: { lt: to } }, orderBy: [{ openedAt: 'asc' }, { id: 'asc' }],
     select: { id: true, number: true, tableId: true, table: { select: { name: true } }, openedAt: true, total: true, paidTotal: true, terminalId: true, openedByMembershipId: true } });
   const open = tickets.map(t => ({ id: t.id, tableId: t.tableId, name: t.table?.name ?? '#' + t.number, openedAt: t.openedAt, total: t.total,
     unpaid: t.total - t.paidTotal, stale: attention(t.openedAt, now, staleMinutes), terminalId: t.terminalId, memberId: t.openedByMembershipId }));
@@ -73,7 +73,7 @@ export async function offlineChecks(tx: Tx, p: Period) {
   const branchId = p.site.id;
   const date = new Date(p.day);
   const queues = await tx.posTerminal.findMany({ where: { branchId, revokedAt: null, queuePayments: { gt: 0 } },
-    select: { id: true, name: true, queuePayments: true, queuePaymentTotal: true, queueReportedAt: true }, orderBy: { name: 'asc' } });
+    select: { id: true, name: true, queuePayments: true, queuePaymentTotal: true, queueReportedAt: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] });
   const paid = await tx.posTicketPayment.aggregate({ where: { offline: true, status: 'SUCCESS', ticket: { branchId, businessDate: date } }, _count: true, _sum: { amount: true } });
   const unmatched = await tx.posTicketPayment.aggregate({ where: { matchStatus: 'UNMATCHED', status: 'SUCCESS', ticket: { branchId, businessDate: date } }, _count: true, _sum: { amount: true } });
   const diffs = await tx.posCashDiff.findMany({ where: { branchId, createdAt: { gte: p.from, lt: p.to } }, select: { amount: true, resolution: true } });
@@ -87,6 +87,10 @@ export async function offlineChecks(tx: Tx, p: Period) {
 
 interface SaleLine { productKey: string | null; name: string; category: string | null; quantity: number; total: number; note: string | null; treat: boolean }
 interface SaleTender { amount: number; method: string }
+
+/** Satış kaleminin sıra numarası saklanmaz; bir fişin kalemleri ada, aynı adda kategoriye göre dizilir. */
+export const bySaleItem = (a: { name: string; category: string | null }, b: { name: string; category: string | null }) =>
+  a.name.localeCompare(b.name, 'tr') || (a.category ?? '').localeCompare(b.category ?? '', 'tr');
 
 export function groupBy<T, K>(rows: T[], keyOf: (row: T) => K) {
   const groups = new Map<K, T[]>();
@@ -123,7 +127,7 @@ export async function sales(tx: Tx, p: Period) {
     JOIN sale_payments y ON y.sale_id = s.id AND y.account_id = s.account_id
     WHERE ${inRange}
   `), y => y.saleId);
-  return heads.map(s => ({ ...s, items: (items.get(s.id) ?? []) as SaleLine[], payments: (payments.get(s.id) ?? []) as SaleTender[] }));
+  return heads.map(s => ({ ...s, items: ((items.get(s.id) ?? []) as SaleLine[]).sort(bySaleItem), payments: (payments.get(s.id) ?? []) as SaleTender[] }));
 }
 type Sale = Awaited<ReturnType<typeof sales>>[number];
 
@@ -146,7 +150,7 @@ export const receiptTotal = (rows: Pick<Sale, 'type' | 'total'>[]) => money(sum(
 
 export async function mismatches(tx: Tx, branchId: string, rows: Sale[]) {
   const errors = rows.filter(r => receiptIssues(r, r.source.kind === 'POS' ? 0 : r.source.reconcileTolerance).length);
-  const notes = errors.length ? await tx.posCashMovement.findMany({ where: { branchId, kind: 'RESOLVE', reference: { in: errors.map(r => r.id) } }, orderBy: { createdAt: 'desc' } }) : [];
+  const notes = errors.length ? await tx.posCashMovement.findMany({ where: { branchId, kind: 'RESOLVE', reference: { in: errors.map(r => r.id) } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }] }) : [];
   return errors.map(r => {
     const types = receiptIssues(r, r.source.kind === 'POS' ? 0 : r.source.reconcileTolerance);
     const itemDiff = sum(r.items, t => t.total) + r.serviceCharge - r.total;
@@ -245,7 +249,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
       AND COALESCE(y.settled_at, y.created_at) >= ${from} AND COALESCE(y.settled_at, y.created_at) < ${to}
       ${terminalId ? Prisma.sql`AND t.terminal_id = ${terminalId}::uuid` : Prisma.empty}
       ${memberId ? Prisma.sql`AND y.taken_by_membership_id = ${memberId}::uuid` : Prisma.empty}
-    ORDER BY y.created_at
+    ORDER BY y.created_at, y.id
   `);
   // Onaylanan iadeyi satışla aynı zaman aralığında say. Eski iade satış kaydı yoksa istek zamanını kullan.
   const refundRows = await tx.$queryRaw<{ payments: Prisma.JsonValue }[]>(Prisma.sql`
@@ -257,12 +261,14 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
       AND COALESCE(s.sold_at, r.created_at) < ${to}
       ${terminalId ? Prisma.sql`AND r.terminal_id = ${terminalId}::uuid` : Prisma.empty}
       ${memberId ? Prisma.sql`AND r.by_membership_id = ${memberId}::uuid` : Prisma.empty}
+    ORDER BY r.created_at, r.id
   `);
   const refunds = refundRows.flatMap(r => r.payments as unknown as { kind: string; amount: number; status: string }[]);
   const collections = await tx.posAccountEntry.findMany({ where: { branchId, kind: 'COLLECTION', reversedAt: null, createdAt: range, terminalId, byMembershipId: memberId },
-    select: { amount: true, method: true } });
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { amount: true, method: true } });
   const events = await tx.posTicketEvent.findMany({ where: { ticket: { branchId }, createdAt: range, terminalId, membershipId: memberId,
     type: { in: ['TREAT','VOID_LINE','CANCEL_TICKET','PRICE_OVERRIDE','DISCOUNT','WASTE_LINE' ] } },
+    orderBy: [{ createdAt: 'asc' }, { versionAfter: 'asc' }, { id: 'asc' }],
     select: { type: true, payload: true, actorName: true, membershipId: true, createdAt: true, amount: true } });
   // İptal edilen satırın adisyonu bu aralıkta satışa dönüşmemiş olabilir; birimi kendi satışından okunur.
   const voidUnits = events.some(e => VOIDS.includes(e.type) && e.amount) ? await tx.$queryRaw<{ currency: string | null }[]>(Prisma.sql`

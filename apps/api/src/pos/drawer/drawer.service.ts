@@ -66,7 +66,7 @@ async function history(tx: Tx, accountId: string, branchId: string, from: Date, 
   const names = new Map(terminals.map(t => [t.id, t.name]));
   return [...moves, ...commands.map(c => ({ id: c.id, actor: c.requestedByName, amount: 0, kind: 'NO_SALE',
     status: c.status, note: c.note, errorCode: c.errorCode, terminal: names.get(c.requestedTerminalId ?? ''),
-    reason: [c.note, c.status].filter(Boolean).join(' · '), createdAt: c.createdAt }))].sort((a,b) => +a.createdAt - +b.createdAt);
+    reason: [c.note, c.status].filter(Boolean).join(' · '), createdAt: c.createdAt }))].sort((a,b) => +a.createdAt - +b.createdAt || (a.id < b.id ? -1 : 1));
 }
 
 @Injectable()
@@ -106,16 +106,16 @@ export class DrawerService {
       const unmatched = await tx.posFiscalTicket.findMany({ where: { accountId, branchId, state: 'UNMATCHED' },
         select: { ticketId: true, reason: true } });
       const numbers = unmatched.length ? await tx.posTicket.findMany({ where: { accountId, branchId, id: { in: unmatched.map(t => t.ticketId) },
-        closedAt: { gte: p.from, lt: p.to } }, select: { id: true, number: true } }) : [];
+        closedAt: { gte: p.from, lt: p.to } }, select: { id: true, number: true }, orderBy: [{ number: 'asc' }, { id: 'asc' }] }) : [];
       const reasons = new Map(unmatched.map(t => [t.ticketId, t.reason]));
       const canReport = permission(ctx, 'POS_REPORTS_VIEW');
       const people = (await membersWithAccess(tx, accountId)).filter(m => m.access.coversBranch('POS_TAKE_PAYMENT', site));
       const control = await checks(tx, p, now);
       const issues = await mismatches(tx, branchId, await sales(tx, p));
       const expenses = await tx.expense.findMany({ where: { branchId, businessDate: new Date(p.day), paymentMethod: 'CASH_REGISTER', deletedAt: null },
-        select: { id: true, categoryId: true, description: true, amount: true, createdByName: true, createdAt: true, source: true }, orderBy: { createdAt: 'desc' } });
-      const categories = await tx.expenseCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: { sortOrder: 'asc' } });
-      const terminals = await tx.posTerminal.findMany({ where: { branchId, revokedAt: null }, select: { id: true, name: true } });
+        select: { id: true, categoryId: true, description: true, amount: true, createdByName: true, createdAt: true, source: true }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }] });
+      const categories = await tx.expenseCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }] });
+      const terminals = await tx.posTerminal.findMany({ where: { branchId, revokedAt: null }, select: { id: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] });
       return { id: drawer.id, session, currency: currencyCode(ctx.currency), day: p.day, timezone: site.tz, from: p.from, to: p.to, closed: !!closed,
         fiscalZ: (closed?.snapshot as { fiscalZ?: unknown } | null)?.fiscalZ,
         unmatched: numbers.map(t => ({ ...t, reason: reasons.get(t.id) })), suggested: previous?.carryOver ?? null,
@@ -422,7 +422,7 @@ export class DrawerService {
       const { stats, rows } = await report(tx, p, now, q, all);
       const lists = await reportLists(tx, p, rows, stats.openCurrency, { memberId: q.memberId, terminalId: q.terminalId });
       const issues = await mismatches(tx, id, all);
-      const sessions = await tx.posDrawerSession.findMany({ where: { branchId: id, openedAt: { gte: p.from, lt: p.to } }, orderBy: { openedAt: 'desc' } });
+      const sessions = await tx.posDrawerSession.findMany({ where: { branchId: id, openedAt: { gte: p.from, lt: p.to } }, orderBy: [{ openedAt: 'desc' }, { id: 'asc' }] });
       const closings = await tx.cashClosing.findMany({ where: { branchId: id, businessDate: { in: sessions.map(s => s.businessDate) } }, select: { businessDate: true, status: true } });
       return { stats: { ...withCosts(access, site, stats), ...lists }, issues, sessions: sessions.map(s => ({ ...s, status: closings.find(c => +c.businessDate === +s.businessDate)?.status })),
         timeline: await history(tx, access.accountId, id, p.from, p.to), manage: access.coversBranch('POS_MANAGE', site) };

@@ -168,7 +168,7 @@ export class PosStaffAccountReportsService {
         from: s.from,
         to: s.to,
         rows: rows.reverse(),
-        products: [...byProduct.values()].sort((a, b) => b.points - a.points).map((p) => ({ name: p.name, categoryName: p.categoryName, quantity: Math.round(p.quantity * 1000) / 1000, points: p.points, discount: p.discount, receipts: p.receipts.size })),
+        products: [...byProduct.values()].sort((a, b) => b.points - a.points || a.name.localeCompare(b.name, 'tr')).map((p) => ({ name: p.name, categoryName: p.categoryName, quantity: Math.round(p.quantity * 1000) / 1000, points: p.points, discount: p.discount, receipts: p.receipts.size })),
         totals: { count: rows.length, receipts: new Set(rows.map((r) => r.saleId)).size, quantity: Math.round(rows.reduce((a, r) => a + r.quantity, 0) * 1000) / 1000, points: rows.reduce((a, r) => a + r.points, 0), discount: rows.reduce((a, r) => a + r.discount, 0), amount: rows.reduce((a, r) => a + r.amount, 0) },
         truncated: redeems.length >= MAX_ROWS,
         note: 'Puan ve indirim, fişteki kalemlere tutarlarına göre paylaştırılır; ikram kalemleri dışarıda kalır.',
@@ -216,7 +216,7 @@ export class PosStaffAccountReportsService {
       }
       const rows = [...groups.values()]
         .map((g) => ({ key: g.key, label: g.label, quantity: Math.round(g.quantity * 1000) / 1000, points: g.points, listValue: g.listValue, cost: g.cost, costIncomplete: g.costMissing, ticketCount: g.tickets.size }))
-        .sort((a, b) => (groupBy === 'DAY' ? b.key.localeCompare(a.key) : b.listValue - a.listValue));
+        .sort((a, b) => (groupBy === 'DAY' ? b.key.localeCompare(a.key) : b.listValue - a.listValue || a.label.localeCompare(b.label, 'tr')));
       const detail = flat.map(({ t, i }) => ({
         date: dayIn(t.createdAt, s.tz),
         createdAt: t.createdAt,
@@ -408,7 +408,7 @@ export class PosStaffAccountReportsService {
           const rev = g.menuItemId ? (revenue.get(g.menuItemId) ?? 0) : 0;
           return { menuItemId: g.menuItemId, name: g.name, categoryId: g.categoryId, categoryName: g.categoryName, quantity: Math.round(g.quantity * 1000) / 1000, discount: g.discount, ticketCount: g.tickets.size, productRevenue: rev, ratio: rev > 0 ? Math.round((g.discount * 1000) / rev) / 10 : null };
         })
-        .sort((a, b) => b.discount - a.discount);
+        .sort((a, b) => b.discount - a.discount || a.name.localeCompare(b.name, 'tr'));
       const totalDiscount = rows.reduce((a, r) => a + r.discount, 0);
       const totalRevenue = rows.reduce((a, r) => a + r.productRevenue, 0);
       const categories = await tx.posMenuCategory.findMany({ where: { businessId: q.businessId }, select: { id: true, name: true }, orderBy: { name: 'asc' } });

@@ -143,7 +143,7 @@ export class ExpensesService {
       const range = resolveRange(q.from, q.to, dayIn(this.now(), branches[0]?.tz ?? 'Europe/Istanbul'), 30);
       const where = this.where(branches, range, q, q.tagId ? await ownersWithTag(tx, 'EXPENSE', q.tagId) : null);
       const [rows, byCategory, byMethod] = await Promise.all([
-        tx.expense.findMany({ where, include: EXPENSE_INCLUDE, orderBy: [{ businessDate: 'desc' }, { createdAt: 'desc' }], take: LIST_LIMIT + 1 }),
+        tx.expense.findMany({ where, include: EXPENSE_INCLUDE, orderBy: [{ businessDate: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }], take: LIST_LIMIT + 1 }),
         tx.expense.groupBy({ by: ['categoryId'], where, _sum: { amount: true }, _count: { _all: true } }),
         tx.expense.groupBy({ by: ['paymentMethod'], where, _sum: { amount: true }, _count: { _all: true } }),
       ]);
@@ -176,10 +176,10 @@ export class ExpensesService {
         total: { amount: total, count },
         byCategory: byCategory
           .map((r) => ({ categoryId: r.categoryId, name: nameOf.get(r.categoryId) ?? '', amount: r._sum.amount ?? 0, count: r._count._all, sharePct: ratioPct(r._sum.amount ?? 0, total) ?? 0 }))
-          .sort((a, b) => b.amount - a.amount),
+          .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'tr')),
         byMethod: byMethod
           .map((r) => ({ method: r.paymentMethod, label: PAYMENT_METHOD_LABEL[r.paymentMethod as PaymentMethodKey], amount: r._sum.amount ?? 0, count: r._count._all }))
-          .sort((a, b) => b.amount - a.amount),
+          .sort((a, b) => b.amount - a.amount || a.label.localeCompare(b.label, 'tr')),
         revenue,
         canCreate: branches.some((b) => access.coversBranch('FINANCE_MANAGE', b)),
       };
@@ -195,7 +195,7 @@ export class ExpensesService {
       const rows = await tx.expense.findMany({
         where: this.where(branches, range, q, q.tagId ? await ownersWithTag(tx, 'EXPENSE', q.tagId) : null),
         include: EXPENSE_INCLUDE,
-        orderBy: [{ businessDate: 'asc' }, { createdAt: 'asc' }],
+        orderBy: [{ businessDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
         take: EXPORT_LIMIT,
       });
       return { rows, range };

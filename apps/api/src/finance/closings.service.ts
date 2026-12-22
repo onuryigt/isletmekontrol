@@ -392,7 +392,7 @@ export class ClosingsService {
       await tx.expense.findMany({
         where: { branchId: branch.id, businessDate: dbDate(day), deletedAt: null, paymentMethod: 'CASH_REGISTER' },
         include: { category: { select: { name: true } } },
-        orderBy: { createdAt: 'asc' },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       }),
       useTill ? await tillDays(tx, [branch], day, day) : new Map<string, TillDay>(),
       await manualDays(tx, [branch.id], day, day),

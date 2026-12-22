@@ -6,7 +6,7 @@ import { businessToday, FinBranch, mustDay } from '../finance/finance-common';
 import { valueOf } from '../stock/stock';
 import { LABELS } from './delivery/workflow';
 import { soldOptions } from './drawer/option-items';
-import { group, net } from './drawer/report';
+import { bySaleItem, group, net } from './drawer/report';
 import { sum } from './drawer/rules';
 import { allocate } from './money';
 import type { PromoNote } from './promotions';
@@ -76,14 +76,14 @@ export async function mobileSummary(tx: Tx, accountId: string, branch: FinBranch
 export async function mobileReport(tx: Tx, accountId: string, branchId: string, dates: ReturnType<typeof mobilePeriod>, showCost: boolean) {
   const scope = { accountId, branchId };
   const range = { gte: dates.from, lt: dates.to };
-  const open = await tx.posTicket.findMany({ where: { ...scope, status: 'OPEN' }, orderBy: { openedAt: 'asc' },
+  const open = await tx.posTicket.findMany({ where: { ...scope, status: 'OPEN' }, orderBy: [{ openedAt: 'asc' }, { id: 'asc' }],
     select: { id: true, number: true, tableId: true, openedAt: true, total: true, paidTotal: true, waiterName: true, openedByName: true } });
   const tables = await tx.posTable.findMany({ where: { ...scope, id: { in: open.flatMap(t => t.tableId ? [t.tableId] : []) } },
     select: { id: true, name: true } });
   const names = new Map(tables.map(t => [t.id, t.name]));
   const losses = (await tx.posTicketEvent.findMany({
     where: { accountId, ticket: scope, type: { in: Object.keys(kinds) }, amount: { not: null }, createdAt: range },
-    orderBy: { createdAt: 'desc' }, select: { type: true, amount: true, actorName: true, payload: true, createdAt: true, ticketId: true, ticket: { select: { number: true } } },
+    orderBy: [{ createdAt: 'desc' }, { versionAfter: 'desc' }, { id: 'asc' }], select: { type: true, amount: true, actorName: true, payload: true, createdAt: true, ticketId: true, ticket: { select: { number: true } } },
   })).map(operation);
   // Adisyon iptalinde kalemler silinmez. Tek olayın tutarını ürünlere bir kez dağıt.
   const cancelledIds = losses.filter(l => l.wholeTicket).map(l => l.ticketId);
@@ -99,23 +99,23 @@ export async function mobileReport(tx: Tx, accountId: string, branchId: string, 
     const amounts = allocate(l.total, lines.map(line => line.total));
     return lines.map((line, i) => ({ name: line.name, quantity: Number(line.quantity), total: amounts[i] }));
   });
-  const orders = await tx.posDelivery.findMany({ where: { ...scope, ticket: scope, createdAt: range }, orderBy: { createdAt: 'desc' },
+  const orders = await tx.posDelivery.findMany({ where: { ...scope, ticket: scope, createdAt: range }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
     select: { ticketId: true, channel: true, courier: true, status: true, collected: true, paymentChannel: true, note: true, reason: true,
       createdAt: true, promisedAt: true, completedAt: true, ticket: { select: { number: true, total: true } } } });
   const payments = await tx.posTicketPayment.findMany({ where: { accountId, ticket: scope, OR: [{ settledAt: range }, { settledAt: null, createdAt: range }] },
-    orderBy: { createdAt: 'desc' }, select: { ticketId: true, ticket: { select: { number: true } }, name: true, amount: true, status: true,
+    orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], select: { ticketId: true, ticket: { select: { number: true } }, name: true, amount: true, status: true,
       staffName: true, kind: true, bankName: true, cardLast4: true, createdAt: true, settledAt: true, refundedAmount: true } });
-  const sales = await tx.sale.findMany({ where: { ...scope, source: { accountId, kind: 'POS' }, status: 'COMPLETED', soldAt: range },
+  const sales = await tx.sale.findMany({ where: { ...scope, source: { accountId, kind: 'POS' }, status: 'COMPLETED', soldAt: range }, orderBy: [{ soldAt: 'asc' }, { id: 'asc' }],
     select: { id: true, externalId: true, type: true, total: true, nonRevenueTotal: true, channel: true, staffName: true,
-      items: { where: { accountId }, select: { name: true, productKey: true, note: true, total: true, quantity: true, discountTotal: true } } } });
+      items: { where: { accountId }, select: { name: true, category: true, productKey: true, note: true, total: true, quantity: true, discountTotal: true } } } });
   // İade seçili dönemde, asıl satış daha önce olabilir.
   const refunded = sales.filter(s => s.type === 'RETURN').map(s => s.externalId.split(':')[0]).filter(id => /^[0-9a-f-]{36}$/i.test(id));
-  const tickets = await tx.posTicket.findMany({ where: { ...scope, OR: [{ closedAt: range }, { id: { in: refunded } }], status: 'PAID' },
+  const tickets = await tx.posTicket.findMany({ where: { ...scope, OR: [{ closedAt: range }, { id: { in: refunded } }], status: 'PAID' }, orderBy: [{ closedAt: 'asc' }, { id: 'asc' }],
     select: { id: true, promoNotes: true, deliveries: { where: scope, select: { channel: true } } } });
   const channels = new Map(tickets.map(t => [t.id, t.deliveries[0]?.channel]));
   const completed = sales.filter(s => s.type === 'SALE');
   const soldIds = new Set(completed.map(s => s.externalId));
-  const items = completed.flatMap(s => s.items.map(i => ({ ...i, quantity: Number(i.quantity) })));
+  const items = completed.flatMap(s => [...s.items].sort(bySaleItem).map(i => ({ ...i, quantity: Number(i.quantity) })));
   const options = await soldOptions(tx, branchId, dates, completed);
   const sold = sum(completed, s => sum(s.items, i => options.has(i) ? 0 : Number(i.quantity)));
   const revenue = sum(sales, net);

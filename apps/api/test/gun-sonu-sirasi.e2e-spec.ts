@@ -1,0 +1,132 @@
+/**
+ * Gün sonu, X raporu, mobil rapor ve günün finans dökümünde sıra: tutarı ya da
+ * zamanı eşit satırlar her okumada aynı yerdedir. Veritabanı sırasız sorguda
+ * satırı diskteki yerine göre verir; test satırları diskte ters çevirip aynı
+ * raporu yeniden okur. Sıra yalnız şansa kaldıysa ikinci okuma farklı çıkar.
+ */
+import { istDay, Pos5, pos5Setup } from './pos5-kit';
+
+jest.setTimeout(180000);
+
+const TABLES = ['sales', 'sale_items', 'sale_payments', 'pos_tickets', 'pos_ticket_payments', 'pos_ticket_events', 'pos_refunds', 'pos_account_entries',
+  'pos_cash_movements', 'pos_terminals', 'pos_menu_items', 'expenses', 'expense_categories', 'cash_closing_lines', 'other_payments'];
+
+describe('gün sonu ve raporlarda eşit satırların sırası', () => {
+  let k: Pos5;
+  const names = (rows: { name: string }[]) => rows.map(r => r.name);
+
+  /** Olay kayıtları tetikleyiciyle değişmez tutulur; test onları yalnız bu işlem süresince açar. */
+  async function rewrite(table: string, sql: string, list: unknown[][]) {
+    await k.db.query('BEGIN');
+    await k.db.query(`ALTER TABLE ${table} DISABLE TRIGGER USER`);
+    for (const params of list) await k.db.query(sql, params);
+    await k.db.query(`ALTER TABLE ${table} ENABLE TRIGGER USER`);
+    await k.db.query('COMMIT');
+  }
+
+  /** Her satırı sondan başa yeniden yazar: içerik aynı kalır, diskteki sıra ters döner. */
+  async function reverseRows() {
+    for (const table of TABLES) {
+      // Boşluklar önce toplanır; yoksa yeni satır eski bir boşluğa oturabilir.
+      await k.db.query(`VACUUM FULL ${table}`);
+      const rows = (await k.db.query(`SELECT id FROM ${table} WHERE account_id = $1 ORDER BY ctid DESC`, [k.A.accountId])).rows;
+      await rewrite(table, `UPDATE ${table} SET id = id WHERE id = $1`, rows.map(r => [r.id]));
+      const now = (await k.db.query(`SELECT id FROM ${table} WHERE account_id = $1 ORDER BY ctid`, [k.A.accountId])).rows;
+      // Küçük bir satır sayfa sonundaki boşluğa sığabilir; çiftlerin çoğunun yer değiştirmiş olması aranır.
+      const at = new Map(now.map((r, i) => [r.id, i]));
+      const pairs = rows.flatMap((a, i) => rows.slice(i + 1).map(b => at.get(a.id)! < at.get(b.id)!));
+      if (pairs.length) expect([table, pairs.filter(Boolean).length > pairs.length * 0.7]).toEqual([table, true]);
+    }
+  }
+
+  async function readAll() {
+    const panel = k.kit.api(k.A), { branchId, businessId } = k.A, day = istDay();
+    const get = async (url: string, query: object = {}) => (await panel.get(url).query(query).expect(200)).body;
+    const x = (await k.M().get('/pos/reports/x?scope=branch').expect(200)).body;
+    const state = (await k.M().get('/pos/day-end').expect(200)).body;
+    const detail = await get('/pos-admin/drawers/' + branchId);
+    const mobile = await get(`/pos-admin/mobile/${branchId}/sales`, { period: 'today' });
+    const form = await get('/finance/closings/form', { branchId, businessDate: day });
+    const branchDay = await get('/finance/reports/daily/day', { branchId, businessDate: day });
+    const spent = await get('/finance/reports/closing-expenses', { businessId, from: day, to: day });
+    const expenses = await get('/finance/expenses', { businessId, from: day, to: day });
+    const spending = await get('/finance/reports/expenses', { businessId, from: day, to: day });
+    return { x, state, detail, mobile, form, branchDay, spent, expenses, spending };
+  }
+
+  beforeAll(async () => { k = await pos5Setup('Sıra', ['FINANCE']); });
+  afterAll(async () => k?.close());
+
+  it('satırlar diskte yer değiştirse de bütün listeler aynı sırada kalır', async () => {
+    const { kit, A, M, W, items, methods, db } = k;
+    const panel = kit.api(A), { businessId, branchId } = A;
+    await panel.put('/pos/ops/policy').send({ businessId, serviceChargeType: 'PERCENT', serviceChargeValue: 1000, serviceChargeAuto: false,
+      serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [], onlyDefinedDiscounts: false, accountsEnabled: true }).expect(200);
+    const kahve = (await panel.post('/pos/menu/categories').send({ businessId, name: 'Kahve' }).expect(201)).body.id;
+    const latte = (await panel.post('/pos/menu/items').send({ businessId, name: 'Latte', price: 10_000, taxRateBp: 1000, menuCategoryId: kahve }).expect(201)).body.id;
+    const cmd = async (t: any, body: Record<string, unknown>) => (await kit.cmd(M(), t, body)).ticket;
+
+    // Aynı fişte iki kategori, aynı tutar; iki ödeme yöntemi, iki indirim ve iki ikram nedeni.
+    const reasons = ['Sadık müşteri', 'Personel'];
+    for (const [i, method] of [methods.mobile, methods.card].entries()) {
+      let t = await k.ticketWith(M(), [[latte, 1], [items.tatli, 1], [items.cay, 1]], false);
+      t = await cmd(t, { type: 'TREAT', lineId: t.lines.find((l: any) => l.menuItemId === items.cay).id, reason: reasons[i] });
+      t = await cmd(t, { type: 'DISCOUNT', discountType: 'AMOUNT', discountValue: 1000, reason: reasons[i] });
+      await cmd(t, { type: 'PAY', paymentMethodId: method.id });
+    }
+    // Aynı anda açılmış iki açık adisyon.
+    await k.ticketWith(M(), [[items.tatli, 1]]);
+    await k.ticketWith(W(), [[items.tatli, 1]]);
+    // Aynı fişte iki iade: iade satırları da listededir.
+    let paid = await k.ticketWith(M(), [[items.tatli, 1], [latte, 1], [items.cay, 1]], false);
+    paid = await cmd(paid, { type: 'PAY', paymentMethodId: methods.cash.id });
+    for (const line of paid.lines.slice(0, 2)) paid = await cmd(paid, { type: 'REFUND', lines: [{ lineId: line.id }], reason: 'Ürün hatalı' });
+    const party = (await M().post('/pos/accounts').send({ name: 'Örnek cari' }).expect(200)).body;
+    for (const [amount, method] of [[3000, 'CASH'], [4000, 'CARD']]) await M().post(`/pos/accounts/${party.id}/collect`).send({ amount, method }).expect(200);
+
+    // Tutarı eşit giderler: iki kategori, iki açıklama, iki ödeme yolu.
+    const till = (await M().get('/pos/day-end').expect(200)).body;
+    const categories = (await panel.get('/finance/categories').query({ businessId }).expect(200)).body.items.slice(0, 2);
+    for (const [i, c] of categories.entries()) {
+      for (const paymentMethod of ['CASH_REGISTER', 'BANK_TRANSFER']) {
+        await panel.post('/finance/expenses').send({ branchId, categoryId: c.id, businessDate: till.day, amount: 1500, paymentMethod, description: ['Pazar', 'Kargo'][i] }).expect(201);
+      }
+    }
+    for (const kind of ['IN', 'OUT']) await M().post(`/pos/drawers/${till.id}/movements`).send({ kind, amount: 700, reason: 'Gün içi' }).expect(200);
+
+    // Zamanı eşit satırlar: aynı işlemde ya da aynı milisaniyede yazılmış gibi.
+    for (const [table, column] of [['pos_ticket_payments', 'created_at'], ['pos_cash_movements', 'created_at'], ['expenses', 'created_at'],
+      ['pos_account_entries', 'created_at'], ['pos_refunds', 'created_at'], ['sales', 'sold_at']]) {
+      await rewrite(table, `UPDATE ${table} SET ${column} = date_trunc('second', (SELECT max(${column}) FROM ${table} WHERE account_id = $1)) WHERE account_id = $1`, [[A.accountId]]);
+    }
+    await db.query(`UPDATE pos_tickets SET opened_at = date_trunc('second', now() AT TIME ZONE 'UTC') WHERE account_id = $1 AND status = 'OPEN'`, [A.accountId]);
+
+    const first = await readAll();
+    await reverseRows();
+    const second = await readAll();
+    // Okuma anına bağlı alanlar ölçülmez; X raporunun kendisi kasa hareketi yazar.
+    for (const r of [first, second]) {
+      r.detail.timeline = r.detail.timeline.filter((m: any) => m.kind !== 'X');
+      r.state.timeline = r.state.timeline.filter((m: any) => m.kind !== 'X');
+    }
+    // Liste adı hatada görünsün diye ayrı ayrı bakılır.
+    const differs = Object.entries(first).flatMap(([report, body]) => {
+      const lists = { ...(body.stats ?? {}), ...(body.breakdowns ?? {}), ...body };
+      const other = (second as any)[report];
+      const next = { ...(other.stats ?? {}), ...(other.breakdowns ?? {}), ...other };
+      return Object.keys(lists).filter(key => key !== 'stats' && key !== 'breakdowns' && JSON.stringify(lists[key]) !== JSON.stringify(next[key])).map(key => `${report}.${key}`);
+    });
+    expect(differs).toEqual([]);
+
+    // Eşit tutarda ikinci anahtar addır.
+    const sorted = (rows: { name: string }[]) => expect(names(rows)).toEqual([...names(rows)].sort((a, b) => a.localeCompare(b, 'tr')));
+    // Fişler aynı anda kapandı; her fişin ada göre ilk kalemi Çay'dır, kategorisi önce gelir.
+    expect(names(first.x.categories)).toEqual(['Kategorisiz', 'Kahve']);
+    expect(first.spent.byCategory).toHaveLength(2);
+    expect(names(first.spent.byDescription)).toEqual(['Kargo', 'Pazar']);
+    sorted(first.spent.byCategory);
+    sorted(first.expenses.byCategory);
+    expect(first.expenses.byMethod.map((m: any) => m.amount)).toEqual([3000, 3000]);
+    sorted(first.expenses.byMethod.map((m: any) => ({ name: m.label })));
+  });
+});
