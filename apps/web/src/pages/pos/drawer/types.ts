@@ -2,25 +2,42 @@ import type { CourierList, ProductList } from './ReportLists.types';
 
 export interface Choice { id: string; name: string; approve?: boolean }
 export interface OpenTicket extends Choice { openedAt: string; total: number; unpaid: number; stale: boolean }
-export interface Entry { terminal?: string; note?: string; status?: string; errorCode?: string; id: string; actor: string; kind: string; amount: number; reason?: string; createdAt: string }
+export interface Entry { terminal?: string; note?: string; status?: string; errorCode?: string; id: string; actor: string; kind: string; amount: number; diff?: number; reason?: string; createdAt: string }
 export interface Expense { id: string; description: string; categoryId: string; createdAt: string; createdByName: string; amount: number; source: string }
 type ZStatus = 'OK' | 'PENDING' | 'ERROR';
 export interface FiscalZ {
   status: ZStatus; expected: number; amount?: number; difference?: number; message?: string;
   devices: { deviceId: string; name: string; status: ZStatus; expected: number; number?: string; amount?: number; difference?: number; message?: string }[];
 }
+export interface SpotCount {
+  id: string; createdAt: string; cash: number; actor?: string; note?: string;
+  expected?: number; diff?: number; courierOutside?: number;
+}
+export interface TillStatus {
+  id: string; name: string; countedToday: number;
+  session: { id: string; cashier: string; openedAt: string; businessDate: string; overdue: boolean } | null;
+}
+export type MoneyShare = { total: number | null; currencyTotals: { currency: string; total: number }[] };
 export interface State {
-  currency?: string;
+  // Alanların hiçbiri gelmiyorsa eski kasanın tek aşamalı kapanışını kullan.
+  canCloseTill?: boolean; canFinalizeDay?: boolean;
+  tills?: TillStatus[]; unfinishedDays?: string[]; canFinishDay?: boolean; finishBlock?: string | null;
+  tillControl?: { pending: number; pendingVoid: number; couriers: number;
+    offline: Pick<OfflineDay, 'queues'>; lateOffline: { count: number; cash: number } };
+  canSpotCount?: boolean; spotCounts?: SpotCount[]; currency?: string;
   fiscalZ?: FiscalZ;
   unmatched?: { id: string; number: number; reason?: string }[];
-  id: string; session: { id: string; opening: number; cashierId: string; cashier: string } | null;
+  id: string; session: { id: string; opening: number; cashierId: string; cashier: string; previousCarryOver?: number | null; openingDifference?: number | null; overdue?: boolean; openedMinutes?: number } | null;
   closed: boolean; day: string; timezone: string; from: string; to: string; suggested: number | null;
   canReport: boolean; canOpenDrawer: boolean; canApprove: boolean; people: Choice[]; terminals: Choice[];
   control: { open: OpenTicket[]; pending: number; pendingVoid: number; approvals: number; couriers?: number; manual: number; issues: number; offline?: OfflineDay };
   expenses: Expense[]; categories: Choice[]; denominations: number[]; timeline: Entry[];
 }
 export interface Count {
-  currency?: string;
+  unassignedExpenses?: number; dayEnded?: boolean; currency?: string; businessDate?: string; share?: MoneyShare; dayDifference?: number | null;
+  tills?: { name: string; cashier: string; sessionId: string; share: MoneyShare }[];
+  noTill?: { count: number; share: MoneyShare } | null;
+  lateRefunds?: { count: number; amount: number | null; currencyTotals: MoneyShare['currencyTotals'] };
   receipts?: number;
   zNo?: string | null; fiscalZ?: FiscalZ;
   cash: number; card: number; mobile: number; banks: { name: string; amount: number }[];
@@ -51,12 +68,13 @@ export interface Stats {
   operations: { type: string; name: string; reason: string; quantity: number; staff: string; total: number; cost: number | null }[];
   payments: { ticket: { number: number }; takenByName: string; cashierIndex?: number; createdAt: string; amount: number; tip: number; bankName?: string; name: string }[];
 }
-export interface Rules { noSaleLimit: number; treatPoints: number; deviation: number; resetStock: boolean }
+export interface Rules { maxOpenHours?: number | null; noSaleLimit: number; treatPoints: number; deviation: number; resetStock: boolean }
 export interface Pulse {
   currency?: string | null;
   currencies?: string[];
   openCurrency?: string;
   currencyTotals?: { currency: string; total: number }[];
+  openTooLong?: number; tills?: { id: string; name: string; open: boolean; cashier: string | null; overdue: boolean }[];
   openTables?: number; untracked?: number;
   timezone: string;
   branchId: string; name: string; day: string; open: OpenTicket[]; total: number; unpaid: number; channels: (Omit<Group, 'total' | 'percent'> & { total: number | null; percent: number | null })[];
@@ -65,7 +83,7 @@ export interface Pulse {
 }
 export interface Panel {
   stats: Stats; issues: Issue[]; manage: boolean; timeline: Entry[];
-  sessions: { businessDate: string; id: string; openedBy: string; closedBy?: string; openedAt: string; closedAt?: string; opening: number; status?: string; snapshot?: Count }[];
+  sessions: { spotCounts?: SpotCount[]; overdue?: boolean; businessDate: string; id: string; openedBy: string; closedBy?: string; openedAt: string; closedAt?: string; opening: number; status?: string; snapshot?: Count }[];
 }
 export const localInput = (date: string, timeZone: string) => new Intl.DateTimeFormat('sv-SE', {
   timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
