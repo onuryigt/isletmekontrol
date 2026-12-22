@@ -666,6 +666,8 @@ const sozluk: Record<string, string> = {
   "Uygulama tahsilatı doğrulanmadı. Siparişi kontrol edin.": "Оплата в приложении не подтверждена. Проверьте заказ.",
   "Bu aralıkta yazdırılacak kayıt yok.": "За этот период нечего печатать.",
   "Liste bir fiş için çok uzun ({satir} satır, en çok {sinir}). Kategori seçin ya da seçenekleri kapatın.": "Список слишком длинный для одного чека ({satir} строк, не более {sinir}). Выберите категорию или отключите опции.",
+  "Başlangıç tarihini kontrol edin; en çok bir yıl sonrası girilebilir.": "Проверьте дату начала; она может быть не позднее чем через год.",
+  "Oran girilmedi": "Ставка не указана",
 };
 
 export default sozluk;

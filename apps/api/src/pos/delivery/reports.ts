@@ -16,6 +16,7 @@ import { storedCart } from '../qr/cart';
 import { menuLinks } from '../qr/menu';
 import { bridgeMode, bridgeReasons, marketplaces } from './bridge';
 import { channelPrices } from './channels';
+import { commissionView } from './commission';
 import { lastCourierReceipt } from './courier';
 import { addressContact } from './customers';
 import { PAYMENTS, PROVIDERS } from './delivery.dto';
@@ -122,12 +123,15 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     const list = reportAll.filter(d => d.channel === channel);
     const delivered = list.filter(d => d.group === 'DONE');
     const gross = sum(delivered.map(d => d.ticket.total));
-    const commission = sum(delivered.map(d => Math.round(d.ticket.total * d.commissionBp / 10000)));
-    const net = gross - commission;
+    // isletme-48: oranı girilmemiş tek sipariş bile varsa kanalın komisyonu ve neti
+    // bilinmez (null); yüzde 0 sayılıp net şişirilmez.
+    const commissionMissing = delivered.filter(d => d.commissionBp === null).length;
+    const commission = commissionMissing ? null : sum(delivered.map(d => Math.round(d.ticket.total * (d.commissionBp ?? 0) / 10000)));
+    const net = commission === null ? null : gross - commission;
     const cancelled = list.filter(d => d.status === 'CANCELLED');
     return {
-      channel, count: list.length, shareBp: Math.round(list.length * 10000 / reportAll.length), gross, commission, net,
-      profit: delivered.some(d => d.cost === null) ? null : net - sum(delivered.map(d => d.ticket.taxTotal + (d.cost ?? 0))),
+      channel, count: list.length, shareBp: Math.round(list.length * 10000 / reportAll.length), gross, commission, net, commissionMissing,
+      profit: net === null || delivered.some(d => d.cost === null) ? null : net - sum(delivered.map(d => d.ticket.taxTotal + (d.cost ?? 0))),
       acceptSeconds: mean(list.filter(d => d.acceptedAt).map(d => (Number(d.acceptedAt) - Number(d.createdAt)) / 1000)),
       rejected: list.filter(d => d.status === 'REJECTED').length, cancelled: cancelled.length, cancelBp: Math.round(cancelled.length * 10000 / list.length),
       reasons: count(list.filter(d => d.reason).map(d => d.status + ' · ' + d.reason))
@@ -146,11 +150,13 @@ export function channelProfit<T extends object>(access: Access, s: BranchScope, 
   return { ...data, channels: (data.channels as DeliveryChannelSummary[]).map(c => ({ ...c, profit: null })) };
 }
 
-type DeliveryChannelSummary = { channel: string; count: number; shareBp: number; gross: number; commission: number; net: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number };
+type DeliveryChannelSummary = { channel: string; count: number; shareBp: number; gross: number; commission: number | null; net: number | null; commissionMissing?: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number };
+/** Komisyon oranı girilmemiş kanalın dışa aktarımdaki karşılığı. */
+const RATE_MISSING = 'Oran girilmedi';
 export const deliveryChannelCsvColumns: CsvColumn<DeliveryChannelSummary>[] = [
   { header: 'Kanal', value: r => LABELS[r.channel] ?? r.channel }, { header: 'Sipariş', value: r => r.count },
   { header: 'Sipariş payı (%)', value: r => r.shareBp / 100 }, { header: 'İade öncesi brüt ciro (kuruş)', value: r => r.gross },
-  { header: 'Tahmini komisyon (kuruş)', value: r => r.commission }, { header: 'Tahmini net ciro (kuruş, platform ödemesini doğrulamaz)', value: r => r.net },
+  { header: 'Tahmini komisyon (kuruş)', value: r => r.commission ?? RATE_MISSING }, { header: 'Tahmini net ciro (kuruş, platform ödemesini doğrulamaz)', value: r => r.net ?? RATE_MISSING },
   { header: 'Tahmini kâr (kuruş)', value: r => r.profit }, { header: 'Kabul süresi (sn)', value: r => r.acceptSeconds },
   { header: 'Ret', value: r => r.rejected }, { header: 'İptal', value: r => r.cancelled }, { header: 'İptal oranı (%)', value: r => r.cancelBp / 100 },
 ];
@@ -159,7 +165,8 @@ export function deliveryChannelCsvColumnsFor(lang: Lang = 'tr'): CsvColumn<Deliv
   if (lang === 'tr') return deliveryChannelCsvColumns;
   return deliveryChannelCsvColumns.map((c, i) => ({
     header: t(lang, c.header),
-    value: i === 0 ? (r: DeliveryChannelSummary) => (LABELS[r.channel] ? t(lang, LABELS[r.channel]) : r.channel) : c.value,
+    value: i === 0 ? (r: DeliveryChannelSummary) => (LABELS[r.channel] ? t(lang, LABELS[r.channel]) : r.channel)
+      : (r: DeliveryChannelSummary) => { const v = c.value(r); return v === RATE_MISSING ? t(lang, v) : v; },
   }));
 }
 export function deliveryChannelCsv(channels: DeliveryChannelSummary[], from: string, to: string, lang: Lang = 'tr') {
@@ -268,13 +275,15 @@ export async function panel(tx: Tx, s: BranchScope) {
     WHERE r.account_id=${s.accountId}::uuid AND r.branch_id=${branchId}::uuid
     GROUP BY r.account_id,r.branch_id,r.platform` : [];
   const last = await tx.posExternalOrder.groupBy({ by: ['platform'], where: { branchId }, _max: { createdAt: true } });
+  const rates = await commissionView(tx, s, cfg.platforms);
   const platforms = PROVIDERS.map(platform => {
     const c = cfg.platforms[platform];
+    const rate = rates.get(platform);
     const { secret, ...safe } = c ?? {};
     const run = runs.find(r => r.platform === platform && r.store === c?.remoteBranch);
     return {
       ...(run ? { serverStatus: { lastOk: run.lastOk, failed: run.failed, waiting: run.waiting, conflicts: run.conflicts, samples: run.samples } } : {}),
-      ...safe, platform, configured: !!secret && compatible(c), enabled: !!c?.enabled && compatible(c), last: last.find(r => r.platform === platform)?._max.createdAt,
+      ...safe, ...(rate ? { ...(c ? { commissionBp: rate.rateBp ?? 0 } : {}), commission: rate } : {}), platform, configured: !!secret && compatible(c), enabled: !!c?.enabled && compatible(c), last: last.find(r => r.platform === platform)?._max.createdAt,
       unmatched: items.filter(i => !c?.mappings.some(m => m.itemId === i.id)).length
     };
   });

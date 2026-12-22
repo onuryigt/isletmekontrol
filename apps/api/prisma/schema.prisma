@@ -510,6 +510,7 @@ model Branch {
   posAreas             PosArea[]
   posDeliverySettingsRows PosDeliverySettings[]
   posChannelPriceRows PosChannelPrice[]
+  posChannelCommissions PosChannelCommission[]
   posCustomerRows PosCustomer[]
   posAddressRows PosAddress[]
   posCourierShiftRows PosCourierShift[]
@@ -9695,6 +9696,24 @@ model PosDeliverySettings {
   @@map("pos_delivery_settings")
 }
 
+/// Pazaryeri komisyon oranının geçmişi: satır, başlangıç gününden sonraki satıra kadar geçerlidir.
+model PosChannelCommission {
+  id            String   @id @default(uuid()) @db.Uuid
+  accountId     String   @map("account_id") @db.Uuid
+  branchId      String   @map("branch_id") @db.Uuid
+  branch        Branch   @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade, map: "pos_channel_commissions_branch_fkey")
+  platform      String
+  validFrom     DateTime @map("valid_from") @db.Date
+  /// Boş: bu günden sonra oran girilmemiş.
+  rateBp        Int?     @map("rate_bp")
+  createdByName String   @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@unique([branchId, platform, validFrom], map: "pos_channel_commissions_day_key")
+  @@index([accountId, branchId])
+  @@map("pos_channel_commissions")
+}
+
 model PosChannelPrice {
   id        String   @id @default(uuid()) @db.Uuid
   accountId String   @map("account_id") @db.Uuid
@@ -9787,7 +9806,8 @@ model PosDelivery {
   note           String
   reason         String?
   timeline       Json
-  commissionBp   Int                @map("commission_bp")
+  /// Sipariş günündeki oran; boş: kanalın oranı girilmemiş (yüzde 0 değil).
+  commissionBp   Int?               @map("commission_bp")
   cost           Int?
   promisedAt     DateTime?          @map("promised_at")
   acceptedAt     DateTime?          @map("accepted_at")

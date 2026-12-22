@@ -20,6 +20,8 @@ import { menuLinks, menuPdf, menuSvg, menuSvgZip } from '../qr/menu';
 import { audit } from '../../audit/audit';
 import { QrService, serviceCall } from '../qr/qr.service';
 import { canSell } from '../settings';
+import { actorName } from '../../finance/finance-common';
+import { CommissionDto, commissionView, setCommission } from './commission';
 import { customers, exportAddresses, phoneOf, removeAddress, saveCustomers } from './customers';
 import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftDto, SwitchDto } from './delivery.dto';
 import { connectionId, DeliveryDrivers } from './drivers';
@@ -125,7 +127,18 @@ export class DeliveryAdminController {
   @Post('settings')
   branch(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: BranchDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }
   @Post('platform')
-  platform(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: PlatformDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers)); }
+  platform(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: PlatformDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers, a)); }
+  /** Oranı verilen günden başlatır; geçmiş siparişin yazılmış oranı değişmez. */
+  @Post('commission')
+  @HttpCode(200)
+  commission(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: CommissionDto) {
+    return this.run(a, id, async (tx, s) => {
+      const { platforms } = await settings(tx, s, true);
+      const filled = await setCommission(tx, s, platforms[dto.platform], await actorName(tx, a), dto);
+      await audit(tx, a, { action: 'pos.channel_commission', entityType: 'Branch', entityId: s.branchId, meta: { platform: dto.platform, from: dto.from ?? null, rateBp: dto.rateBp ?? null, filled } });
+      return { platform: dto.platform, ...(await commissionView(tx, s, platforms)).get(dto.platform)!, filled };
+    });
+  }
   @Post('prices')
   prices(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: PriceDto) { return this.run(a, id, (tx, s) => change(tx, s, dto, this.drivers, a)); }
   @Post('menu')

@@ -206,6 +206,12 @@ function withFees<T extends { amount: number }>(rows: (T & { _raw: string })[], 
 const costTotals = (r: CostTotals) => ({ unitCost: null, cost: r.cost, treatCost: r.treatCost, costBase: r.costBase, grossProfit: r.grossProfit, margin: r.margin, coverage: `${r.covered}/${r.lines}`, costStatus: null });
 const FEE_NOTE = 'Net tahsilat = tutar − POS sağlayıcısı kesintisi (Satış raporu eşikleri › Ödeme kesinti oranları). Oranı girilmeyen yöntemin kesintisi boş, net tahsilatı brüt tutardır. Kesinti bugünkü oranla tahmin edilir; bankanın gerçek kesintisi farklı olabilir.';
 
+/** Komisyon ve sonrası; oranı girilmemiş fiş varsa ikisi de bilinmez (null). */
+const afterCommission = (r: Row) => {
+  const missing = num(r.missing);
+  const commission = missing ? null : num(r.commission);
+  return { commission, after: commission === null ? null : num(r.net) - commission, ...(missing ? { commissionMissing: missing } : {}) };
+};
 const c = (key: string, label: string, kind: ColKind = 'text'): Col => ({ key, label, kind });
 
 /** d1c: seçim grubu çoklu süzgeci (virgülle ayrılmış kimlikler). */
@@ -541,6 +547,7 @@ export class SalesDepthService {
       const res = await this.build(entry.slug, ctx);
       const cell = (col: Col, row: Row): string | number | null => {
         const v = row[col.key];
+        if (v === null && row.commissionMissing && ['commission', 'after'].includes(col.key)) return t(lang, 'Oran girilmedi');
         if (v === null || v === undefined) return null;
         const kind = col.kind === 'rowkind' ? (row._kind as ColKind) : col.kind;
         if (kind === 'money') return Math.round(num(v)) / 100;
@@ -2303,25 +2310,34 @@ export class SalesDepthService {
       SELECT o.platform, d.channel AS dchannel, d.commission_bp
       FROM pos_tickets t JOIN pos_deliveries d ON d.account_id=t.account_id AND d.ticket_id=t.id AND d.branch_id=t.branch_id
       LEFT JOIN pos_external_orders o ON o.account_id=d.account_id AND o.delivery_id=d.id AND o.branch_id=d.branch_id
-      WHERE t.account_id=s.account_id AND t.branch_id=s.branch_id AND t.sale_id=s.id ORDER BY o.created_at LIMIT 1) dv ON true`;
+      WHERE t.account_id=s.account_id AND t.branch_id=s.branch_id AND t.sale_id=s.id ORDER BY o.created_at LIMIT 1) dv ON true
+      LEFT JOIN LATERAL (
+        -- Dış kasadan gelen pazaryeri satışı: şubenin o günkü kanal oranı.
+        SELECT h.rate_bp FROM pos_channel_commissions h
+        WHERE dv.dchannel IS NULL AND h.account_id=s.account_id AND h.branch_id=s.branch_id AND h.valid_from <= s.business_date
+          AND position(lower(h.platform) IN lower(COALESCE(s.channel, ''))) > 0
+        ORDER BY h.valid_from DESC LIMIT 1) cr ON true`;
     const MARKET = sql`(dv.platform IS NOT NULL OR COALESCE(dv.commission_bp, 0) > 0
       OR (dv.dchannel IS NULL AND lower(COALESCE(s.channel, '')) ~ '(yemeksepeti|getir|trendyol|migros|uber|glovo)'))`;
     const IS_DELIVERY = sql`(s.order_type = 'DELIVERY' OR dv.dchannel IS NOT NULL)`;
     const GROUP = sql`CASE WHEN ${IS_DELIVERY} THEN (CASE WHEN ${MARKET} THEN 'market' ELSE 'own' END)
       WHEN lower(COALESCE(s.channel, '')) ~ '(kiosk|qr|self)' THEN 'self'
       WHEN s.order_type = 'TAKEAWAY' THEN 'takeaway' ELSE 'hall' END`;
-    const COMMISSION = sql`ROUND(${SIGNED}::numeric * COALESCE(dv.commission_bp, 0) / 10000)`;
+    const RATE = sql`COALESCE(dv.commission_bp, cr.rate_bp)`;
+    const COMMISSION = sql`ROUND(${SIGNED}::numeric * COALESCE(${RATE}, 0) / 10000)`;
+    // isletme-48: oranı girilmemiş pazaryeri fişi; yüzde 0 sayılmaz, komisyon sonrası tutar boş kalır.
+    const MISSING = sql`COUNT(*) FILTER (WHERE ${MARKET} AND ${RATE} IS NULL)::int`;
     const [groupsRaw, daily, platforms] = await Promise.all([
       ctx.tx.$queryRaw<Row[]>(sql`
         SELECT ${GROUP} AS g, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts, COALESCE(SUM(s.guest_count) FILTER (WHERE s.type = 'SALE'), 0)::int AS guests,
-          COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COALESCE(SUM(${COMMISSION}), 0)::float8 AS commission
+          COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COALESCE(SUM(${COMMISSION}), 0)::float8 AS commission, ${MISSING} AS missing
         ${FROM} ${DV} WHERE ${W} GROUP BY 1`),
       ctx.tx.$queryRaw<Row[]>(sql`
         SELECT to_char(s.business_date, 'YYYY-MM-DD') AS k, ${GROUP} AS g, COALESCE(SUM(${SIGNED}), 0)::float8 AS net
         ${FROM} ${DV} WHERE ${W} GROUP BY 1, 2`),
       ctx.tx.$queryRaw<Row[]>(sql`
         SELECT COALESCE(dv.platform, dv.dchannel, s.channel, 'Kanal bilgisi yok') AS label, bool_or(${MARKET}) AS market, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts,
-          COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COALESCE(SUM(${COMMISSION}), 0)::float8 AS commission
+          COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COALESCE(SUM(${COMMISSION}), 0)::float8 AS commission, ${MISSING} AS missing
         ${FROM} ${DV} WHERE ${W} AND ${IS_DELIVERY} GROUP BY 1 ORDER BY 4 DESC LIMIT ${MAX_ROWS}`),
     ]);
     // s-rapor: elle girilen gerçek hakedişler. Yalnız dönemi rapor aralığının
@@ -2338,9 +2354,11 @@ export class SalesDepthService {
     const get = (g: string) => groupsRaw.find((r) => r.g === g);
     const rows = order.filter((g) => get(g)).map((g) => {
       const r = get(g)!;
-      const net = num(r.net), receipts = num(r.receipts), commission = num(r.commission);
-      return { label: LABEL[g], receipts, guests: num(r.guests), net, share: pct(net, total), avg: receipts ? Math.round(net / receipts) : 0, commission, after: net - commission };
+      const net = num(r.net), receipts = num(r.receipts);
+      return { label: LABEL[g], receipts, guests: num(r.guests), net, share: pct(net, total), avg: receipts ? Math.round(net / receipts) : 0, ...afterCommission(r) };
     });
+    const missing = groupsRaw.reduce((a, r) => a + num(r.missing), 0);
+    const all = afterCommission({ net: total, commission: groupsRaw.reduce((a, r) => a + num(r.commission), 0), missing });
     const delivery = num(get('market')?.net) + num(get('own')?.net);
     const days = Array.from({ length: daySpan(range) }, (_, i) => addDays(range.fromDay, i));
     const present = order.filter((g) => get(g));
@@ -2349,13 +2367,13 @@ export class SalesDepthService {
       range,
       columns: [c('label', 'Kanal'), c('receipts', 'Fiş', 'number'), c('guests', 'Kişi', 'number'), c('net', 'Ciro', 'money'), c('share', 'Pay', 'percent'), c('avg', 'Ortalama hesap', 'money'), c('commission', 'Tahmini komisyon', 'money'), c('after', 'Komisyon sonrası', 'money')],
       rows,
-      totals: { receipts: rows.reduce((a, r) => a + r.receipts, 0), guests: rows.reduce((a, r) => a + r.guests, 0), net: total, share: total ? 100 : 0, commission: rows.reduce((a, r) => a + r.commission, 0), after: rows.reduce((a, r) => a + r.after, 0) },
+      totals: { receipts: rows.reduce((a, r) => a + r.receipts, 0), guests: rows.reduce((a, r) => a + r.guests, 0), net: total, share: total ? 100 : 0, ...all },
       cards: [
         { key: 'hall', label: 'Salon payı', value: pct(num(get('hall')?.net), total), kind: 'percent' },
         { key: 'takeaway', label: 'Gel-al payı', value: pct(num(get('takeaway')?.net), total), kind: 'percent' },
         { key: 'self', label: 'Self servis payı', value: pct(num(get('self')?.net), total), kind: 'percent' },
         { key: 'delivery', label: 'Paket payı', value: pct(delivery, total), kind: 'percent', hint: `${(delivery / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${unit}` },
-        { key: 'market', label: 'Pazaryeri cirosu', value: num(get('market')?.net), kind: 'money', hint: `Tahmini komisyon ${(num(get('market')?.commission) / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${unit}` },
+        { key: 'market', label: 'Pazaryeri cirosu', value: num(get('market')?.net), kind: 'money', hint: missing ? 'Komisyon oranı girilmedi' : `Tahmini komisyon ${(num(get('market')?.commission) / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${unit}` },
         { key: 'own', label: 'Komisyonsuz paket', value: num(get('own')?.net), kind: 'money', hint: 'Telefon, kendi sitesi, kendi kuryesi' },
       ],
       sections: [{
@@ -2367,10 +2385,10 @@ export class SalesDepthService {
         rows: [
           ...platforms.map((p) => {
             const st = settle.byPlatform.get(platformKey(String(p.label)));
-            const after = num(p.net) - num(p.commission);
+            const { after, ...estimate } = afterCommission(p);
             return {
-              label: p.label, type: p.market ? 'Pazaryeri' : 'Komisyonsuz', receipts: num(p.receipts), net: num(p.net), commission: num(p.commission), after,
-              actualCommission: foreign ? null : (st?.commission ?? null), payout: st && !foreign ? st.payout : null, diff: st && !foreign ? st.payout - after : null,
+              label: p.label, type: p.market ? 'Pazaryeri' : 'Komisyonsuz', receipts: num(p.receipts), net: num(p.net), ...estimate, after,
+              actualCommission: foreign ? null : (st?.commission ?? null), payout: st && !foreign ? st.payout : null, diff: st && !foreign && after !== null ? st.payout - after : null,
             };
           }),
           // Satışı olmayan ama hakedişi girilmiş platform da görünsün.
@@ -2388,6 +2406,7 @@ export class SalesDepthService {
       notes: [
         'Kanal sırası: paket siparişler (satış türü paket ya da teslimat kaydı olan), self servis (kanal adında kiosk/QR), gel-al, kalan her şey salon.',
         'Pazaryeri: platformdan gelen ya da komisyon oranı tanımlı paket siparişler. "Tahmini komisyon" teslimat ayarındaki orandan hesaplanır; "Gerçekleşen hakediş" platformun ödediği ve elle girilen tutardır, fark ikisinin uyuşmazlığını gösterir.',
+        ...(missing ? [`${missing} pazaryeri fişinde komisyon oranı girilmemiş. Bu kanalların komisyonu ve komisyon sonrası tutarı hesaplanmadı; oranı paket sipariş ayarlarından başlangıç tarihiyle girin.`] : []),
         ...(foreign && settle.byPlatform.size ? [SETTLEMENT_CURRENCY_NOTE] : []),
         ...(settle.partial ? [`Dönemi rapor aralığını aşan ${settle.partial} hakediş kaydı karşılaştırmaya katılmadı; aralığı kaydın dönemini kapsayacak biçimde seçin.`] : []),
       ],

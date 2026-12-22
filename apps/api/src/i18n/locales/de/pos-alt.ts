@@ -666,6 +666,8 @@ const sozluk: Record<string, string> = {
   "Uygulama tahsilatı doğrulanmadı. Siparişi kontrol edin.": "Die Zahlung in der App wurde nicht bestätigt. Prüfen Sie die Bestellung.",
   "Bu aralıkta yazdırılacak kayıt yok.": "In diesem Zeitraum gibt es nichts zu drucken.",
   "Liste bir fiş için çok uzun ({satir} satır, en çok {sinir}). Kategori seçin ya da seçenekleri kapatın.": "Die Liste ist zu lang für einen Bon ({satir} Zeilen, höchstens {sinir}). Wählen Sie eine Kategorie oder schalten Sie die Optionen aus.",
+  "Başlangıç tarihini kontrol edin; en çok bir yıl sonrası girilebilir.": "Prüfen Sie das Startdatum; es darf höchstens ein Jahr in der Zukunft liegen.",
+  "Oran girilmedi": "Satz nicht eingetragen",
 };
 
 export default sozluk;

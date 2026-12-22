@@ -348,6 +348,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   // POS-7: paket, platform, kurye ve masa istekleri.
   PosDeliverySettings: 'accountId',
   PosChannelPrice: 'accountId',
+  PosChannelCommission: 'accountId',
   PosCustomer: 'accountId',
   PosAddress: 'accountId',
   PosCourierShift: 'accountId',

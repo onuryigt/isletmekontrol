@@ -16,6 +16,7 @@ import { assertSameOrder, bridgeMode, bridgeReasons, marketplaces } from './brid
 import { DeliveryDrivers, localReasons, RemoteOrder } from './drivers';
 import { cancelCourier, lastCourierReceipt, requestCourier, type CourierReceipt } from './courier';
 import { dispatch } from './dispatch';
+import { commissionOf } from './commission';
 import { json, settings, Settings, staffList, BranchScope } from './settings';
 import { carrier, GROUPS, kitchenTime, nextActions, preparation, promisedAt, transitions } from './workflow';
 
@@ -191,7 +192,7 @@ export class OrdersService {
       data: {
         accountId, branchId, channel, courier, ticketId: ticket.id, clientOpId: dto.clientOpId, orderIntentHash, customerId: customer?.id, addressId: dto.addressId,
         paymentChannel: dto.paymentChannel, collected: dto.paymentChannel === 'ONLINE', items: json(dto.items), note: dto.note ?? '',
-        timeline: json([event(ctx, 'create', now)]), commissionBp: connection?.commissionBp ?? 0, cost, promisedAt: promised, createdAt: now,
+        timeline: json([event(ctx, 'create', now)]), commissionBp: await commissionOf(tx, ctx, platform, connection, now), cost, promisedAt: promised, createdAt: now,
       }
     });
     if (external) await tx.posExternalOrder.create({ data: { ...external, accountId, branchId, deliveryId: d.id } });
