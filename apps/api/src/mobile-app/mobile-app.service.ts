@@ -16,6 +16,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { effectiveAccountState } from '../billing/account-state';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { actorName } from '../finance/finance-common';
 import { applyTx, requireLoyalty } from '../loyalty/loyalty.service';
 import { newMemberCode } from '../loyalty/loyalty';
@@ -288,8 +289,11 @@ export class MobileAppService {
       await this.open(tx, scope.accountId, scope.businessId);
       const member = await tx.loyaltyMember.findFirst({ where: { businessId: scope.businessId, phoneHash: phoneRefHash(phone), deletedAt: null, archivedAt: null }, select: { id: true } });
       if (!member) return null;
-      const row = await tx.mobileLoginCode.findFirst({ where: { memberId: member.id, usedAt: null }, orderBy: { createdAt: 'desc' } });
-      if (!row || row.expiresAt < new Date() || row.attempts >= MAX_CODE_ATTEMPTS) return null;
+      const last = await tx.mobileLoginCode.findFirst({ where: { memberId: member.id, usedAt: null }, orderBy: { createdAt: 'desc' }, select: { id: true } });
+      if (!last) return null;
+      await lockRow(tx, 'mobile_login_codes', last.id);
+      const row = await tx.mobileLoginCode.findUnique({ where: { id: last.id } });
+      if (!row || row.usedAt || row.expiresAt < new Date() || row.attempts >= MAX_CODE_ATTEMPTS) return null;
       const digits = rawCode.replace(/\D/g, '');
       if (!/^\d{6}$/.test(digits) || !codeMatches(row.id, digits, row.codeHash)) {
         await tx.mobileLoginCode.update({ where: { id: row.id }, data: { attempts: { increment: 1 } } });

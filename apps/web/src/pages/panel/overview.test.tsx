@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { AttentionItem, CurrentPayRate, DailyOverview, DayFigures, DayLabor, PayRateHistory, SalesSummary, TeamDay, TeamShift, TodayOverview } from '../../api/types';
 import { niceMax, visibleHours } from '../../components/charts/HourlyChart';
 import { attentionText } from '../../lib/attention';
-import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
+import { ACCOUNT_ID, branch, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, type Route, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { comparisonOf, fmtRatio, laborNotes, pctChange, targetStatus } from './DailyOverview';
 import { periodRange } from './PeriodSales';
@@ -509,5 +509,114 @@ describe('günün ekibi ve satış eğilimi', () => {
     renderApp('/panel', { ...signedIn, routes: routes(teamDay({ shifts: null, unplanned: null, counts: null, statusKnown: false })) });
     expect(await screen.findByRole('region', { name: 'Günün görevleri' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Günün ekibi' })).not.toBeInTheDocument();
+  });
+});
+
+describe('günlük özette kayıtlı para birimi', () => {
+  /** İşletme ayarı lira, iki şube; birim yalnız özet yanıtından gelir. */
+  const open = (daily: Route, extra: Record<string, Route> = {}, path = '/panel') =>
+    renderApp(path, {
+      ...signedIn,
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /branches': [branch, { ...branch, id: BRANCH2, name: 'Moda' }], 'GET /overview/daily': daily, ...extra },
+    });
+  const euro = (over: Partial<DailyOverview> = {}) => overview({ currency: 'EUR', currencies: ['EUR'], currencyTotals: [], laborCurrency: 'EUR', laborCurrencies: ['EUR'], ...over });
+  const mixed = (over: Partial<DailyOverview> = {}) => overview({
+    sales: null, target: null, currency: null, currencies: ['EUR', 'TRY'],
+    currencyTotals: [{ currency: 'EUR', net: 120_000, receipts: 4 }, { currency: 'TRY', net: 300_000, receipts: 6 }],
+    laborCurrency: 'TRY', laborCurrencies: ['TRY'], ...over,
+  });
+  const daily = () => screen.findByRole('region', { name: 'Günlük özet' });
+
+  it('ayar lira olsa da avro satışlar avro kalır; ücret başka birimdeyse oran yazılmaz', async () => {
+    const o = euro({
+      laborCurrency: 'TRY', laborCurrencies: ['TRY'],
+      target: { target: 400_000, net: 150_000, achievement: 37.5, expectedNow: 200_000, branches: [] },
+    });
+    o.sales!.hourly = { day: Array.from({ length: 24 }, (_, h) => (h === 10 ? 60_000 : 0)), lastWeek: Array.from({ length: 24 }, () => 0), currentHour: 11 };
+    open(o, { 'GET /sales/summary': { ...summary(), currency: 'EUR', currencies: ['EUR'], compare: null } });
+    const section = await daily();
+    const hero = await within(section).findByRole('region', { name: 'Ciro' });
+    expect(hero).toHaveTextContent('€1.500');
+    expect(hero).toHaveTextContent('€500'); // dün, bu saate kadar
+    expect(hero).toHaveTextContent('€1.500 / €4.000');
+    await userEvent.hover(within(hero).getByTestId('hour-10'));
+    expect(within(hero).getByRole('tooltip')).toHaveTextContent('€600');
+    expect(hero).not.toHaveTextContent('₺');
+    expect(within(section).getByRole('region', { name: 'Ortalama sepet' })).toHaveTextContent('€150');
+
+    // Ücret lira, satış avro: maliyet kendi biriminde, ikisi birbirine bölünmez.
+    expect(within(section).getByRole('region', { name: 'Personel maliyeti' })).toHaveTextContent('₺450');
+    expect(within(section).queryByRole('region', { name: 'Personel maliyetinin ciroya oranı' })).not.toBeInTheDocument();
+    const card = within(section).getByRole('article', { name: 'Kadıköy' });
+    expect(card).toHaveTextContent('€1.000');
+    expect(card).toHaveTextContent('personel ₺300');
+    expect(card).not.toHaveTextContent('personel/ciro');
+
+    // Satış eğilimi de aynı birimde; önceki dönem başka birimdeyse nedeni yazılır.
+    expect(await within(section).findByText('Para birimleri farklı olduğu için dönemler karşılaştırılmadı.')).toBeInTheDocument();
+    expect(within(section).getByText('€12.500')).toBeInTheDocument();
+  });
+
+  it('ücret ve satış aynı birimdeyse oran yazılır', async () => {
+    open(euro());
+    const section = await daily();
+    expect(await within(section).findByRole('region', { name: 'Personel maliyetinin ciroya oranı' })).toHaveTextContent('%30');
+    expect(within(section).getByRole('region', { name: 'Personel maliyetinin ciroya oranı' })).toHaveTextContent('€450');
+  });
+
+  it('karma günde her birim ayrı satırdadır; ortak toplam, sepet ve satış eğilimi çıkmaz', async () => {
+    const { api } = open(mixed(), { 'GET /sales/summary': summary() });
+    const section = await daily();
+    const sales = await within(section).findByRole('region', { name: 'Ciro' });
+    expect(sales).toHaveTextContent(/^Birden çok para birimiEUR · 4 fiş€1\.200,00TRY · 6 fiş₺3\.000,00Tek toplam için şube seçin\.$/);
+    expect(section).not.toHaveTextContent('4.200');
+    expect(within(section).queryByRole('region', { name: 'Ortalama sepet' })).not.toBeInTheDocument();
+    expect(within(section).queryByText(/Henüz satış verisi gelmedi/)).not.toBeInTheDocument();
+    // Personel maliyeti tek birimde: görünür ama ciroya oranlanmaz.
+    expect(within(section).getByRole('region', { name: 'Personel maliyeti' })).toHaveTextContent('₺450');
+    expect(api.find('GET', '/sales/summary')).toHaveLength(0);
+  });
+
+  it('ücretler de karmaysa maliyet toplanmaz; seçilen günde satış yoksa boş toplam uydurulmaz', async () => {
+    open(mixed({ currencyTotals: [], laborCurrency: null, laborCurrencies: ['EUR', 'TRY'] }));
+    const section = await daily();
+    expect(await within(section).findByRole('region', { name: 'Ciro' })).toHaveTextContent(/^Birden çok para birimiTek toplam için şube seçin\.$/);
+    expect(within(section).getByRole('alert')).toHaveTextContent('Birden çok para birimi. Toplam hesaplanmadı. (EUR, TRY)');
+    expect(within(section).queryByRole('region', { name: 'Personel maliyeti' })).not.toBeInTheDocument();
+    expect(section).not.toHaveTextContent(/[₺€]/);
+  });
+
+  it('avro şubeden lira şubeye ve bütün şubelere geçince önceki birimin tutarı kalmaz', async () => {
+    open((req: FakeRequest) => {
+      const id = req.query.get('branchId');
+      if (id === BRANCH_ID) return euro({ labor: null });
+      return id === BRANCH2 ? overview({ currency: 'TRY', currencies: ['TRY'], currencyTotals: [], labor: null }) : mixed({ labor: null });
+    });
+    const section = await daily();
+    const pick = async (name: string) => {
+      await userEvent.click(within(section).getByLabelText('Şube'));
+      await userEvent.click(await screen.findByRole('option', { name }));
+    };
+    await within(section).findByText('Tek toplam için şube seçin.');
+    await pick('Kadıköy');
+    expect(await within(section).findByText('€1.500')).toBeInTheDocument();
+    expect(section).not.toHaveTextContent('₺');
+    await pick('Moda');
+    expect(await within(section).findByText('₺1.500')).toBeInTheDocument();
+    expect(section).not.toHaveTextContent('€');
+    await pick('Bütün şubeler');
+    expect(await within(section).findByText('Tek toplam için şube seçin.')).toBeInTheDocument();
+    expect(section).not.toHaveTextContent('1.500');
+  });
+
+  it('üst şerit günün cirosunu kendi biriminde, karma günde tutarsız gösterir', async () => {
+    const pulse = { asOf: '2026-12-11T12:00:00Z', inside: null, todayNet: 150_000, lastSaleAt: '2026-12-11T11:50:00Z', currency: 'EUR', currencies: ['EUR'] };
+    const first = open(overview(), { 'GET /overview/pulse': pulse });
+    const label = 'Bugün ciro';
+    expect((await screen.findByText(label)).parentElement).toHaveTextContent('Bugün ciro €1.500');
+    first.unmount();
+    open(overview(), { 'GET /overview/pulse': { ...pulse, todayNet: null, currency: null, currencies: ['EUR', 'TRY'] } });
+    expect((await screen.findByText(label)).parentElement).toHaveTextContent('Bugün ciro Birden çok para birimi');
+    expect(screen.getByText('Son satış')).toBeInTheDocument();
   });
 });

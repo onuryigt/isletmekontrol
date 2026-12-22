@@ -408,7 +408,7 @@ Panel işlemleri satış ekranı motorundan geçer (`panel-tickets.service.ts`):
 - Yalnız PAID adisyonda; açık adisyonda ödeme silinir (400 `POS_REFUND_INVALID`).
 - Tutar: kısmide kalemlerin net payı, tam iadede kalan tahsilatın tamamı (servis ücreti dahil). İade yalnız tahsil edilenden: ödenmez ve personel puanı tutarı azaltmaz.
 - Dağıtım sondan başa. Kart/QR → terminal `refund`; cihaz reddederse belge durur, ekranda "elle iade edin" uyarısı (`refundIssues`). Nakit → kasadan. Cari → alacak. Sadakat → puan geri.
-- Satış kaydı: ayrı fiş, `type: RETURN`, `externalId: <ticketId>:refund:<seq>`, fiş no `<no>-İ<seq>`. `restock` kapalıysa satırda adet 0 yazılır (stok dönmez, para iadesi raporda kalır).
+- Satış kaydı: ayrı fiş, `type: RETURN`, `externalId: <ticketId>:refund:<seq>`, fiş no `<no>-İ<seq>`. `restock` kapalıysa satırda adet 0 yazılır (stok dönmez, para iadesi raporda kalır). Satırlar satıştakiyle aynıdır: set menü bileşenlerine, ücretli seçenek kendi satırına ayrılır, tutar satıştaki paylarıyla bölünür. Böylece stok, maliyet ve ürün adedi satışta yazılanı geri alır. Bu düzenden önce yazılan menü iadeleri tek satır kalır.
 - Sadakat kazanımı iade oranında `ADJUST` hareketiyle düşülür (`reverseLoyaltyEarn`).
 - Ödenmiş adisyon silinemez ve iptal edilemez; yalnız iade.
 

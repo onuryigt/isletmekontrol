@@ -76,3 +76,15 @@ describe('masa taşı kısayolu', () => {
     expect(props.onTable).not.toHaveBeenCalled();
   });
 });
+
+it('şubede gün sonu alındığında uyarır, sonraki iş gününde uyarı kalkar', () => {
+  const props = { loading: false, error: null, now: Date.now, settings: DEFAULT_SETTINGS, membershipId: 'm',
+    onRetry: vi.fn(), onTable: vi.fn(), onTicket: vi.fn(), onClean: vi.fn() };
+  const floor = { areas: [], quickTickets: [], settingsVersion: '1', serverNow: new Date().toISOString() };
+  const view = render(<FloorScreen {...props} floor={floor} />);
+  expect(screen.queryByText(/Bu şubede iş günü kapandı/)).toBeNull();
+  view.rerender(<FloorScreen {...props} floor={{ ...floor, dayClosed: true }} />);
+  expect(screen.getByText(/Bu şubede iş günü kapandı/)).toBeVisible();
+  view.rerender(<FloorScreen {...props} floor={{ ...floor, dayClosed: false }} />);
+  expect(screen.queryByText(/Bu şubede iş günü kapandı/)).toBeNull();
+});

@@ -12,7 +12,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
-import { appUrl, MAIL_SENDER, MailSender, sendsRealMail } from '../mail/mail';
+import { MAIL_SENDER, MailSender, sendsRealMail } from '../mail/mail';
 import { invitationMail } from '../mail/templates';
 import { hashPassword } from '../auth/password';
 import { pinProblem } from '../pos/pin';
@@ -21,6 +21,8 @@ import { CreateInvitationDto, UnitDto, UpdateMemberDto } from './dto';
 import { buildInvitationToken, newInvitationSecret } from './invitation-token';
 import { tmsg } from '../i18n/msg';
 import { accountLanguage } from '../i18n/language';
+import { customerUrl } from '../platform/portal';
+import { checkOnboardingInvitation } from './onboarding-invitation';
 
 export const INVITATION_TTL_DAYS = 7;
 /** Aynı davet en sık bu aralıkla yeniden gönderilir (alıcıyı e-postaya boğmamak için). */
@@ -240,6 +242,7 @@ export class MembersService {
       if (!access.canGrant(role.permissions)) {
         throw new ForbiddenException('Kendi yetkinizden geniş bir rolle davet gönderemezsiniz.');
       }
+      if (dto.onboardingStaffOnly) await checkOnboardingInvitation(tx, access, dto, role);
       const units = await this.resolveUnits(tx, dto.units);
       if (!this.unitsCovered(access, 'MEMBER_MANAGE', units)) {
         throw new ForbiddenException('Yetkiniz dışındaki bir birime davet gönderemezsiniz.');
@@ -285,7 +288,7 @@ export class MembersService {
         accountName: account?.name ?? '',
         inviterName: inviter?.fullName ?? null,
         roleName: role.name,
-        link: `${appUrl()}/davet#${token}`,
+        link: `${customerUrl()}/davet#${token}`,
         expiresAt: inv.expiresAt,
       }, await accountLanguage(tx, access.accountId));
       // E-posta yalnızca davet kaydedildikten sonra gider; hata daveti bozmaz.
@@ -370,7 +373,7 @@ export class MembersService {
         accountName: account?.name ?? '',
         inviterName: inviter?.fullName ?? null,
         roleName: inv.role.name,
-        link: `${appUrl()}/davet#${token}`,
+        link: `${customerUrl()}/davet#${token}`,
         expiresAt: updated.expiresAt,
       }, await accountLanguage(tx, access.accountId));
       onCommit(() =>

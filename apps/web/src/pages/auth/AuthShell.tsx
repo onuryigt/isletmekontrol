@@ -112,3 +112,7 @@ export function AuthShell({ title, subtitle, children, wide }: { title: string; 
     </LanguageDirection>
   );
 }
+
+export function DemoLogin() {
+  return <RouterLink to="/giris">{t('Giriş yap')}</RouterLink>;
+}

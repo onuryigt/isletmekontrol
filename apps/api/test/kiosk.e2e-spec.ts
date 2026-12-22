@@ -92,6 +92,9 @@ describe('kiosk ve QR ile giriş-çıkış', () => {
       expect(again.body.code).toBe('KIOSK_PAIRING_INVALID');
 
       const qr = await kiosk(paired.body.deviceToken).expect(200);
+      // Kiosk anahtarı kişi oturumu gibi yenilenmez.
+      const refused = await request(app.getHttpServer()).post('/auth/session/renew').set('Authorization', `Bearer ${paired.body.deviceToken}`).expect(401);
+      expect(refused.body.code).toBeUndefined();
       expect(qr.body.token).toMatch(/^K1\./);
       expect(qr.body.url).toContain(`/m/qr#${qr.body.token}`);
       expect(qr.body.svg).toContain('<svg');

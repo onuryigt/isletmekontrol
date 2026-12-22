@@ -78,7 +78,7 @@ function OrderStatus({ token }: { token: string }) {
 
 export function OrderTrackingPage() {
   const token = useLocation().hash.slice(1);
-  return <Box component="main" sx={{ display: 'grid', placeItems: 'center', minHeight: '100dvh', p: 2 }}>
+  return <Box component="main" sx={{ display: 'grid', placeItems: 'center', minHeight: 'var(--rp-screen-height, 100dvh)', p: 2 }}>
     <Paper variant="outlined" sx={{ width: '100%', maxWidth: 460, p: { xs: 3, sm: 4 } }}>
       <Stack spacing={3}>
         <Typography component="h1" variant="h6">Sipariş takibi</Typography>

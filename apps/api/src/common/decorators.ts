@@ -8,6 +8,7 @@ export const PERMISSION_KEY = 'auth:permission';
 export const OWNER_ONLY_KEY = 'auth:ownerOnly';
 export const ALLOW_READ_ONLY_KEY = 'auth:allowWhenReadOnly';
 export const VERIFIED_EMAIL_KEY = 'auth:verifiedEmail';
+export const SIGN_OUT_KEY = 'auth:signOut';
 
 /** Kimlik istemeyen uç (kayıt, giriş). */
 export const Public = () => SetMetadata(PUBLIC_KEY, true);
@@ -36,6 +37,12 @@ export const AllowWhenReadOnly = () => SetMetadata(ALLOW_READ_ONLY_KEY, true);
  * hesap açmak. Doğrulanmamışsa 403 `EMAIL_NOT_VERIFIED`.
  */
 export const RequireVerifiedEmail = () => SetMetadata(VERIFIED_EMAIL_KEY, true);
+
+/**
+ * Yalnızca çıkış ucu: süresi dolmuş jeton da kendi oturumunu kapatabilir
+ * (`TokenVerifier.verifyForSignOut`). Başka uca konmaz.
+ */
+export const SignOut = () => SetMetadata(SIGN_OUT_KEY, true);
 
 /** Hesap seçilmiş isteklerde üyenin yetkisi (`Access`). */
 export const CurrentAccess = createParamDecorator((_: unknown, ctx: ExecutionContext) => {

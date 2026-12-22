@@ -2,6 +2,8 @@ import { cancellationReason, afterCancellation, wasCancelled } from './marketpla
 import { localClock, zonedInstant } from '../../common/clock';
 import { BadRequestException } from '@nestjs/common';
 import { CsvColumn, toCsv } from '../../reports/csv';
+import type { Access } from '../../access/access';
+import { seesCost } from '../../stock/cost-access';
 import type { Tx } from '../../db/prisma.service';
 import { t } from '../../i18n/dictionary';
 import type { Lang } from '../../i18n/language';
@@ -136,6 +138,12 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     payments: PAYMENTS.map(paymentChannel => ({ paymentChannel, total: sum(done.filter(d => d.paymentChannel === paymentChannel).map(d => d.ticket.total)) }))
   };
   return { ...base, channels, closing, reportRange: { from: reportRange.from, to: reportRange.to } };
+}
+
+/** Kanal kârı reçete maliyetinden çıkar; stok değerini göremeyen kişiye boş gider. */
+export function channelProfit<T extends object>(access: Access, s: BranchScope, data: T): T {
+  if (!('channels' in data) || seesCost(access, [{ id: s.branchId, businessId: s.businessId }])) return data;
+  return { ...data, channels: (data.channels as DeliveryChannelSummary[]).map(c => ({ ...c, profit: null })) };
 }
 
 type DeliveryChannelSummary = { channel: string; count: number; shareBp: number; gross: number; commission: number; net: number; profit: number | null; acceptSeconds: number | null; rejected: number; cancelled: number; cancelBp: number };

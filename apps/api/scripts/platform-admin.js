@@ -102,6 +102,22 @@ function linkBase(env = process.env) {
   return (env.APP_URL ?? 'http://localhost:5173').replace(/\/+$/, '');
 }
 
+/**
+ * HQ sahibi bağlandıktan sonra yönetime yalnız iki kapıdan girilir: sahip HQ'dan,
+ * destek ve operasyon @roofpos.com adresiyle Team'den (src/platform/portal.ts).
+ * Hiçbir kapıdan giremeyecek kişiye yetki ya da parola bağlantısı verilmez.
+ */
+async function assertPortalAccess(tx, { userId, email, role }) {
+  const [owner] = await tx.$queryRaw`SELECT user_id FROM platform_hq_owner`;
+  if (!owner) return;
+  if (owner.user_id === userId) {
+    if (role !== 'ADMIN') throw new Error('Şirket sahibinin rolü değiştirilemez; HQ girişi kapanır.');
+    return;
+  }
+  if (role === 'ADMIN') throw new Error('HQ yalnız şirket sahibine açık. Bu kişi için "destek" ya da "operasyon" rolünü seçin.');
+  if (!/^[^@\s]+@roofpos\.com$/i.test(email)) throw new Error(`${email} Team girişini kullanamaz: @roofpos.com adresi gerekli.`);
+}
+
 async function hasMembership(tx, userId) {
   const rows = await tx.$queryRawUnsafe('SELECT 1 FROM "memberships" WHERE "user_id" = $1::uuid LIMIT 1', userId);
   return rows.length > 0;
@@ -145,6 +161,7 @@ async function run(databaseUrl, opts, out = console.log) {
           throw new Error(`${opts.email} adresiyle kayıtlı bir kişi var. Yönetici yapmak için "ekle" komutunu kullanın.`);
         }
         const role = ROLES[opts.role];
+        await assertPortalAccess(tx, { email: opts.email, role });
         // Kişi hiçbir hesaba üye olmadan açılır; e-posta betiği çalıştıranın
         // beyanıyla doğrulanmış sayılır (bağlantı yine de yalnız bu kişiye verilmeli).
         const created = await tx.$queryRawUnsafe(
@@ -172,8 +189,9 @@ async function run(databaseUrl, opts, out = console.log) {
       const user = await findUser(tx, opts.email);
       if (opts.command === 'parola-baglantisi') {
         // Yalnız işletmesiz yöneticiler için: üyeliği olan kişi kendi e-postasıyla "parolamı unuttum" kullanır.
-        const admin = await tx.$queryRawUnsafe('SELECT 1 FROM "platform_admins" WHERE "user_id" = $1::uuid AND "disabled_at" IS NULL', user.id);
+        const admin = await tx.$queryRawUnsafe('SELECT "role"::text AS "role" FROM "platform_admins" WHERE "user_id" = $1::uuid AND "disabled_at" IS NULL', user.id);
         if (!admin.length) throw new Error(`${user.email} etkin bir platform yöneticisi değil.`);
+        await assertPortalAccess(tx, { userId: user.id, email: user.email, role: admin[0].role });
         if (await hasMembership(tx, user.id)) {
           throw new Error(`${user.email} bir işletme hesabına üye. Parolası için giriş ekranındaki "Parolamı unuttum" kullanılmalı.`);
         }
@@ -185,6 +203,7 @@ async function run(databaseUrl, opts, out = console.log) {
       }
       if (opts.command === 'ekle') {
         const role = ROLES[opts.role];
+        await assertPortalAccess(tx, { userId: user.id, email: user.email, role });
         const existing = await tx.$queryRawUnsafe('SELECT "id", "disabled_at" FROM "platform_admins" WHERE "user_id" = $1::uuid', user.id);
         if (existing.length) {
           // Yeniden eklenen (kaldırılmış) kişinin 2FA'sı sıfırlanır: yeniden kurar.

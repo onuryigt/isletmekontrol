@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { normalizePrintSettings } from './print-settings';
 
-const FILES = ['print-types', 'print-settings', 'receipt-blocks', 'receipt-render'];
+const FILES = ['print-types', 'print-settings', 'receipt-blocks', 'money-unit', 'report-words', 'receipt-render'];
 const api = join(__dirname, '../../../../api/src/pos/printing');
 
 describe('fiş çizimi kopyası', () => {

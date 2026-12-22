@@ -61,7 +61,7 @@ function writeFlag(key: string) {
 }
 
 export function OverviewPage() {
-  const { user } = useSession();
+  const { user, view } = useSession();
   const { data: access } = useAccess();
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
   const branches = useBranches(can(access, 'BRANCH_VIEW'));
@@ -112,7 +112,9 @@ export function OverviewPage() {
   return (
     <>
       <PageHeader title={translate('Merhaba {ad}', { ad: firstName })} subtitle={access ? `${access.account.name} · ${accountStatusText(access.account.status, access.account.trialEndsAt)}` : undefined} />
-      {owner && <SetupCard />}
+      {owner && !view && (access?.account.status === 'ACTIVE' || access?.account.status === 'TRIAL') && (
+        <SetupCard key={access.account.id + ':' + user?.id} />
+      )}
       {can(access, 'ACCOUNT_MANAGE') && !moduleOn(access, 'SALES') && !salesHintClosed && (
         <Alert
           severity="info"

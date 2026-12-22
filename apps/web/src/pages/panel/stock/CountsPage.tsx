@@ -41,12 +41,12 @@ import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import { ApiError } from '../../../api/client';
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
-import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
+import { fmtDate, fmtDateTime } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
 import { fmtQty, parseQty, stockQs, useCategories } from '../../../lib/stock';
 import { COUNT_STATUS_LABEL, type CountDetail, type CountLine, type CountStatus, countPath, type SaleSettings, STOCK2_INVALIDATE, STOCK2_PATHS, useCount, useCountCheck, useCounts, useSaleSettings } from '../../../lib/stock2';
-import { initialWarehouse, BranchSelect, DayField, ExportButtons, Filters, kurusOf, Money, MoneyField, numCell, tlInput, RangeFields, ReasonDialog, ScanDialog, cameraScanSupported, type StockScope, todayKey, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
+import { initialWarehouse, BranchSelect, DayField, ExportButtons, Filters, kurusOf, Money, MoneyField, numCell, stockAmount, tlInput, RangeFields, ReasonDialog, ScanDialog, cameraScanSupported, type StockScope, todayKey, useStockScope, useUrlParam, useUrlRange, WarehouseSelect } from './common';
 import { t as translate } from '../../../i18n';
 
 const TONE: Record<CountStatus, 'info' | 'behind' | 'ahead'> = { OPEN: 'info', SUBMITTED: 'behind', APPROVED: 'ahead' };
@@ -263,7 +263,7 @@ export function StockCountsPage() {
               <StatTile label={translate('Onaylandı')} value={data.total.approved} />
             </Grid>
             <Grid size={{ xs: 6, sm: 3 }}>
-              <StatTile label={translate('Onaylı fark tutarı')} value={fmtMoney(data.total.diffAmount)} />
+              <StatTile label={translate('Onaylı fark tutarı')} value={stockAmount(data.total.diffAmount)} />
             </Grid>
           </Grid>
           <Stack data-tour="stok-sayim-disa-aktar" direction="row" justifyContent="flex-end" sx={{ mb: 1 }}>
@@ -476,7 +476,7 @@ export function StockCountDetailPage() {
       )}
       {!!c.total.recountPending && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          {translate('{n} ürünün fark tutarı {tutar} eşiğini aşıyor; stoklar eşitlenmeden önce ikinci kez sayılmalı:', { n: c.total.recountPending, tutar: fmtMoney(c.recountAmount ?? 0) })}{' '}{c.lines.filter((l) => l.needsRecount).map((l) => l.productName).join(', ')}.
+          {translate('{n} ürünün fark tutarı {tutar} eşiğini aşıyor; stoklar eşitlenmeden önce ikinci kez sayılmalı:', { n: c.total.recountPending, tutar: stockAmount(c.recountAmount) })}{' '}{c.lines.filter((l) => l.needsRecount).map((l) => l.productName).join(', ')}.
         </Alert>
       )}
       <Grid container spacing={2} sx={{ mb: 2 }}>
@@ -486,7 +486,7 @@ export function StockCountDetailPage() {
         {!c.blind && (
           <>
             <Grid size={{ xs: 6, sm: 3 }}>
-              <StatTile label={translate('Fark tutarı')} value={fmtMoney(c.total.diffAmount ?? 0)} note={translate('Son alış fiyatıyla')} />
+              <StatTile label={translate('Fark tutarı')} value={stockAmount(c.total.diffAmount)} note={translate('Son alış fiyatıyla')} />
             </Grid>
             <Grid size={{ xs: 6, sm: 3 }}>
               <StatTile label={translate('Fazla çıkan')} value={c.total.plus ?? 0} />
@@ -702,8 +702,8 @@ export function StockCountDetailPage() {
             ? translate('{sayilan} ürün sayıldı, {sayilmayan} ürün sayılmadı (sayılmayanlara dokunulmaz). Gönderince beklenen miktar bu ana göre dondurulur ve sayım değiştirilemez.', { sayilan: c.total.countedCount, sayilmayan: c.total.lineCount - c.total.countedCount })
             : confirm === 'approve'
               ? (c.total.approvedCount
-                ? translate('{n} onaylı satır için fark sayım düzeltmesi olarak stoğa yazılır (fark tutarı {tutar}). Onay sonradan gerekçeyle kaldırılabilir.', { n: c.total.approvedCount, tutar: fmtMoney(c.total.diffAmount ?? 0) })
-                : translate('Sayılan bütün satırlar için fark sayım düzeltmesi olarak stoğa yazılır (fark tutarı {tutar}). Onay sonradan gerekçeyle kaldırılabilir.', { tutar: fmtMoney(c.total.diffAmount ?? 0) }))
+                ? translate('{n} onaylı satır için fark sayım düzeltmesi olarak stoğa yazılır (fark tutarı {tutar}). Onay sonradan gerekçeyle kaldırılabilir.', { n: c.total.approvedCount, tutar: stockAmount(c.total.diffAmount) })
+                : translate('Sayılan bütün satırlar için fark sayım düzeltmesi olarak stoğa yazılır (fark tutarı {tutar}). Onay sonradan gerekçeyle kaldırılabilir.', { tutar: stockAmount(c.total.diffAmount) }))
               : translate('Sayım kartı arşive kaldırılır; stoğa dokunulmaz. Arşivden geri alınabilir.')
         }
         confirmLabel={confirm === 'submit' ? translate('Onaya gönder') : confirm === 'approve' ? translate('Stokları eşitle') : translate('Arşivle')}
@@ -767,7 +767,7 @@ export function StockCountCheckPage() {
           <>
             {d.recurring.length > 0 && (
               <Alert severity="warning" sx={{ mb: 2 }}>
-                {translate('Son sayımlarda sürekli eksik çıkan ürünler:')}{' '}{d.recurring.map((r) => translate('{urun} ({n} kez, {tutar})', { urun: r.productName, n: r.times, tutar: fmtMoney(r.amount) })).join(', ')}.
+                {translate('Son sayımlarda sürekli eksik çıkan ürünler:')}{' '}{d.recurring.map((r) => translate('{urun} ({n} kez, {tutar})', { urun: r.productName, n: r.times, tutar: stockAmount(r.amount) })).join(', ')}.
               </Alert>
             )}
             <ResponsiveTable

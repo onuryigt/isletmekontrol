@@ -186,3 +186,21 @@ describe('anasayfa kartları', () => {
     void BRANCH_ID;
   });
 });
+
+describe('stok nabzında kayıtlı para birimi', () => {
+  it('tek birimde satış ve maliyet o birimde yazılır; karma dönemde satırlar yerine nedeni çıkar', async () => {
+    const first = renderApp('/panel', { ...signedIn, routes: homeRoutes({ 'GET /overview/stock-pulse': pulse({ currency: 'EUR', currencies: ['EUR'] }) }) });
+    const table = await screen.findByRole('table', { name: 'Dönemin stok tüketimi' });
+    expect(within(table).getByRole('row', { name: /^Satış/ })).toHaveTextContent('€12.000');
+    expect(within(table).getByRole('row', { name: /^Zayi/ })).toHaveTextContent('€150');
+    expect(screen.getByText(/indirimler düşülmüş ciro €11\.000/)).toBeInTheDocument();
+    expect(table).not.toHaveTextContent('₺');
+    first.unmount();
+
+    renderApp('/panel', { ...signedIn, routes: homeRoutes({ 'GET /overview/stock-pulse': pulse({ lines: [], coverage: null, currency: null, currencies: ['EUR', 'TRY'] }) }) });
+    const card = await screen.findByRole('region', { name: 'Stok nabzı' });
+    expect(await within(card).findByRole('alert')).toHaveTextContent('Birden çok para birimi. Toplam hesaplanmadı. (EUR, TRY)');
+    expect(within(card).queryByRole('table', { name: 'Dönemin stok tüketimi' })).not.toBeInTheDocument();
+    expect(within(card).queryByText(/tüketimi yok/)).not.toBeInTheDocument();
+  });
+});

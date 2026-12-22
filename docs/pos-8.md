@@ -176,3 +176,24 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 
 - [`docs/pos-8.md`](../docs/pos-8.md) (yeni)
 - [`docs/pos-devir.md`](../docs/pos-devir.md)
+
+## Ürün satış listesi ve kurye özeti
+
+`GET /pos/reports/x` yanıtında `applied`, `products` ve `couriers`; `GET /pos-admin/drawers/:id` yanıtında `stats.products` ve `stats.couriers` bulunur.
+
+- Liste, cironun hesaplandığı fişlerden çıkar. `reconcile.difference` sıfır değilse gösterilir, gizlenmez.
+- `POST /pos/reports/x/print` `clientRequestId` ile çalışır; aynı kimlik ikinci fiş bastırmaz.
+- Bir fiş en çok 600 satırdır (`POS_REPORT_TOO_LONG`).
+- Listeler gün sonu kapanışında (Z) hesaplanmaz.
+- `sessionId` yalnız içeride kullanılır; çok kasa işinin 5. diliminden önce uçlarda açılmaz.
+
+### Para birimi
+
+- `products` ve `couriers` kendi `currency` ve `currencies` alanını taşır. Birim satışın saklanan kodudur; satış yoksa işletmenin bugünkü ayarıdır. İkisi farklı olabilir. Kurye nakdinin birimi, o nakdi oluşturan teslimatların satışından okunur.
+- Tek birimde tutarlar olduğu gibidir, `currencyTotals` boş dizidir.
+- Birden çok birimde `currency` null olur ve o listedeki bütün tutarlar null gelir: kategori, ürün, seçenek, `reconcile`, kurye satırı ve `couriers.totals`. Yalnız tek birimde satılan ürünün tutarı da null'dır, çünkü satırda birim yazmaz. Adet, kg, ikram, iade adedi, teslimat sayısı ve süre kalır. Ürün ve kategoriler ada göre sıralanır.
+- Birim başına toplam `products.currencyTotals`, `couriers.totals.currencyTotals` ve raporun `currencyTotals` (birim başına ciro) alanındadır.
+- Fişte işletme ya da satış lira dışındaysa bölüm başlığı birimi yazar, örneğin "Ürün satışları (EUR)". Karışık birimde X ve Z fişi adetleri, birim başına toplamı ve "Birden çok para birimi var, tutarlar toplanmaz." notunu basar. Toplanmış ciro, indirim, ikram, fiş toplamı ve ödeme tutarı basılmaz. Lira işletmenin fişi değişmez.
+- Ödeme ve iptal, satışı bu aralıkta olmayan adisyona da ait olabilir (açık adisyona alınan parça ödeme gibi). Birimleri raporun `paymentCurrencies` ve `voidCurrencies` dizisindedir: adisyonun satışından, satış yoksa bugünkü ayardan okunur; kayıt yoksa dizi boştur. Fişte ödeme türleri, "Ödeme tutarı" ve "Ödenmez" ile "İptal ve iade tutarı" kendi birimiyle yazılır; o dizide birden çok birim varsa tutarı basılmaz, not yazılır. Ekran da `methods` toplamını yalnız `paymentCurrencies` tek birimse göstermelidir.
+- Karışık X raporunun kasa hareketindeki tutarı 0 yazılır. Raporun kök toplamları (`revenue`, `receiptTotal`, `cards`, `categories`, `methods`, `staff` ve benzerleri) karışık birimde sayı olarak kalır; ekran bunların yerine `currencyTotals` göstermelidir.
+- Z'nin sayım satırları (açılış, nakit, kart, fark) ve gün sonu kaydı sayı olarak kalır; fişte işletmenin bugünkü birimiyle yazılır.

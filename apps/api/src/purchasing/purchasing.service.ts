@@ -25,10 +25,13 @@ import { Access } from '../access/access';
 import type { PermissionKey } from '../access/permissions';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { seesCost } from '../stock/cost-access';
 import { convertQuantity, convertUnitPrice, Dec, dec } from '../stock/stock';
 import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, StockBranch, todayIn, unitMap, UnitRow, unitsFor, visibleBranches } from '../stock/stock-common';
+import { DEFAULT_HISTORY_DAYS } from '../stock/stock-consumption';
 import { StockEntriesService } from '../stock/stock-entries.service';
 import { LedgerActor } from '../stock/stock-ledger';
+import { lockRows } from '../stock/stock-locks';
 import { NotificationsService } from '../notifications/notifications.service';
 import { checkScoreAlert } from './purchasing-score';
 import { CloseOrderDto, CreateOrderDto, CreateRequestDto, DecisionDto, MatchDto, OrderLineDto, OrderQueryDto, ReceiveDto, RequestQueryDto, RequestsToOrdersDto, ScheduleDto, ScopeQueryDto, SettingsDto, UnmatchQueryDto, UpdateOrderDto } from './purchasing.dto';
@@ -63,12 +66,21 @@ const ORDER_INCLUDE = {
 } satisfies Prisma.PurchaseOrderInclude;
 export type OrderRow = Prisma.PurchaseOrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
 
-export const DEFAULT_SETTINGS = { approvalLimit: null as number | null, coverDays: 7, historyDays: 28, priceTolerance: 20, scoreAlert: null as number | null, entryPriceAlert: 20 as number | null };
+export const DEFAULT_SETTINGS = { approvalLimit: null as number | null, coverDays: 7, historyDays: DEFAULT_HISTORY_DAYS, priceTolerance: 20, scoreAlert: null as number | null, entryPriceAlert: 20 as number | null };
 
 type SettingsRow = { approvalLimit: number | null; coverDays: number; historyDays: number; priceTolerance: number; scoreAlert: number | null; entryPriceAlert: number | null };
 export const settingsView = (s: SettingsRow | null) => (s ? { approvalLimit: s.approvalLimit, coverDays: s.coverDays, historyDays: s.historyDays, priceTolerance: s.priceTolerance, scoreAlert: s.scoreAlert, entryPriceAlert: s.entryPriceAlert } : { ...DEFAULT_SETTINGS });
 
 const money = (qty: Dec | number, price: Dec | number | null) => (price === null ? 0 : Number(dec(qty).mul(price).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)));
+/** Satırın asıl fiyatı: yuvarlanmışı değil, kuruşun altını taşıyanı. */
+export const linePrice = (l: { unitPrice: Dec | null; exactUnitPrice: Dec | null }): Dec | null => l.exactUnitPrice ?? l.unitPrice;
+/** Kayıt: fiyat sütunu kuruşun iki hanesini tutar, sığmayan fiyatın aslı yanında durur. */
+const priceColumns = (price: Dec | null) => {
+  const unitPrice = price && price.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+  return { unitPrice, exactUnitPrice: price && unitPrice && !price.eq(unitPrice) ? price : null };
+};
+/** Fiyatı girilmemiş satır sayısı (tutarı toplama girmeyenler). */
+export const unpricedLines = (lines: readonly { unitPrice: Dec | null }[]): number => lines.filter((l) => l.unitPrice === null).length;
 const n = (v: Dec | null | undefined) => (v === null || v === undefined ? null : Number(v));
 
 @Injectable()
@@ -137,8 +149,20 @@ export class PurchasingService {
     return new Map(rows.map((p) => [p.id, p]));
   }
 
-  /** Sipariş satırlarını doğrular, fiyatsız satıra son alış fiyatını koyar. */
-  private async prepareLines(tx: Tx, businessId: string, lines: OrderLineDto[]) {
+  /**
+   * Sipariş satırlarını doğrular, fiyatsız satıra son alış fiyatını koyar.
+   * Ekran fiyatı tam kuruş gösterir: düzeltmede değişmeden dönen yuvarlanmış
+   * fiyat, eski satırın (`old`) asıl fiyatını silmez.
+   */
+  private async prepareLines(tx: Tx, businessId: string, lines: OrderLineDto[], old: OrderRow['lines'] = []) {
+    const left = old.filter((o) => linePrice(o)?.isInteger() === false);
+    const keptPrice = (l: OrderLineDto): Dec | null => {
+      const same = left.filter((o) => o.productId === l.productId && o.unitId === l.unitId && Math.round(Number(linePrice(o))) === l.unitPrice);
+      const o = same.find((x) => x.quantity.eq(l.quantity)) ?? same[0];
+      if (!o) return null;
+      left.splice(left.indexOf(o), 1);
+      return linePrice(o);
+    };
     const units = await unitMap(tx);
     const products = await this.products(tx, lines.map((l) => l.productId));
     return lines.map((l, i) => {
@@ -146,9 +170,8 @@ export class PurchasingService {
       if (!p || p.businessId !== businessId) throw new BadRequestException(tmsg('{sira}. satır: ürün bulunamadı.', { sira: i + 1 }));
       if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; siparişe eklenemez.', { ad: p.name }));
       const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
-      let price: number | null = l.unitPrice ?? null;
-      if (price === null && p.lastCost) price = Number(convertUnitPrice(p.lastCost, to, from).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP));
-      return { productId: p.id, unitId: l.unitId, quantity: dec(l.quantity), unitPrice: price, note: l.note?.trim() || null, sortOrder: i };
+      const price = (l.unitPrice ?? null) !== null ? (keptPrice(l) ?? dec(l.unitPrice!)) : p.lastCost ? convertUnitPrice(p.lastCost, to, from) : null;
+      return { productId: p.id, unitId: l.unitId, quantity: dec(l.quantity), ...priceColumns(price), note: l.note?.trim() || null, sortOrder: i };
     });
   }
 
@@ -588,8 +611,8 @@ export class PurchasingService {
         receivedQuantity: Number(l.receivedQuantity),
         remaining,
         over: Number(l.receivedQuantity) > Number(l.quantity) + EPS,
-        unitPrice: prices ? n(l.unitPrice) : null,
-        lineTotal: prices ? money(l.quantity, l.unitPrice) : null,
+        unitPrice: prices ? n(linePrice(l)) : null,
+        lineTotal: prices && l.unitPrice !== null ? money(l.quantity, linePrice(l)) : null,
         note: l.note,
       };
     });
@@ -612,7 +635,10 @@ export class PurchasingService {
       overdue: !!expected && expected < today && OPEN_ORDER.includes(status),
       note: o.note,
       totalAmount: prices ? o.totalAmount : null,
-      receivedAmount: prices ? activeReceipts.reduce((s, r) => s + r.lines.reduce((t, l) => t + money(l.quantity, l.unitPrice), 0), 0) : null,
+      /** Fiyatı girilmemiş satır sayısı; toplam bu satırları içermez. */
+      unpricedCount: prices ? unpricedLines(o.lines) : null,
+      receivedAmount: prices ? activeReceipts.reduce((s, r) => s + r.lines.reduce((t, l) => t + money(l.quantity, linePrice(l)), 0), 0) : null,
+      receivedUnpricedCount: prices ? activeReceipts.reduce((s, r) => s + unpricedLines(r.lines), 0) : null,
       createdByName: o.createdByName,
       createdAt: o.createdAt.toISOString(),
       approvedByName: o.approvedByName,
@@ -635,7 +661,7 @@ export class PurchasingService {
         cancelledByName: r.cancelledByName,
         lines: r.lines.map((l) => {
           const ol = o.lines.find((x) => x.id === l.orderLineId);
-          return { orderLineId: l.orderLineId, productName: ctx.products.get(l.productId)?.name ?? '', unit: ol ? (ctx.units.get(ol.unitId)?.abbreviation ?? '') : '', quantity: Number(l.quantity), unitPrice: prices ? n(l.unitPrice) : null };
+          return { orderLineId: l.orderLineId, productName: ctx.products.get(l.productId)?.name ?? '', unit: ol ? (ctx.units.get(ol.unitId)?.abbreviation ?? '') : '', quantity: Number(l.quantity), unitPrice: prices ? n(linePrice(l)) : null };
         }),
       })),
       matches: o.matches.map((m) => {
@@ -713,7 +739,7 @@ export class PurchasingService {
         orderDate: dbDay(today),
         expectedDate: expected ? dbDay(expected) : null,
         note: dto.note?.trim() || null,
-        totalAmount: lines.reduce((s, l) => s + money(l.quantity, l.unitPrice), 0),
+        totalAmount: lines.reduce((s, l) => s + money(l.quantity, linePrice(l)), 0),
         createdById: access.userId,
         createdByName: name,
         lines: { createMany: { data: lines } },
@@ -740,10 +766,10 @@ export class PurchasingService {
       }
       if (dto.note !== undefined) data.note = dto.note?.trim() || null;
       if (dto.lines) {
-        const lines = await this.prepareLines(tx, order.businessId, dto.lines);
+        const lines = await this.prepareLines(tx, order.businessId, dto.lines, order.lines);
         await tx.purchaseOrderLine.deleteMany({ where: { orderId: id } });
         await tx.purchaseOrderLine.createMany({ data: lines.map((l) => ({ ...l, accountId: access.accountId, orderId: id })) });
-        data.totalAmount = lines.reduce((s, l) => s + money(l.quantity, l.unitPrice), 0);
+        data.totalAmount = lines.reduce((s, l) => s + money(l.quantity, linePrice(l)), 0);
       }
       await tx.purchaseOrder.update({ where: { id }, data });
       await audit(tx, access, { action: 'purchase.order_updated', entityType: 'PURCHASE_ORDER', entityId: id, meta: { no: orderNo(order.number), fields: Object.keys(data) } });
@@ -818,6 +844,8 @@ export class PurchasingService {
   receive(access: Access, id: string, dto: ReceiveDto) {
     return this.db.run(access, async (tx) => {
       requireAny(access, ['STOCK_ENTRY']);
+      const receivedOf = async () => new Map((await tx.purchaseOrderLine.findMany({ where: { orderId: id }, select: { id: true, receivedQuantity: true } })).map((l) => [l.id, Number(l.receivedQuantity)]));
+      const before = await receivedOf();
       const { order } = await this.loadOrder(tx, access, id, ['STOCK_ENTRY'], true);
       const { warehouse, branch } = await coveredWarehouse(tx, access, order.warehouseId, ['STOCK_ENTRY'], { active: true });
       if (!RECEIVABLE.includes(order.status as OrderStatus)) throw new ConflictException(order.status === 'DRAFT' ? 'Taslak sipariş teslim alınamaz; önce onaylanmalı.' : 'Bu sipariş artık teslim alınamaz.');
@@ -830,6 +858,10 @@ export class PurchasingService {
         if (seen.has(l.orderLineId)) throw new BadRequestException('Aynı satır iki kez girilmiş.');
         seen.add(l.orderLineId);
       }
+      // Beklerken başka bir teslim işlendiyse ya da ekrandaki teslim miktarı eskiyse aynı mal ikinci kez alınmaz.
+      const shown = new Map(dto.lines.map((l) => [l.orderLineId, l.receivedBefore]));
+      if (order.lines.some((l) => Number(l.receivedQuantity) !== (before.get(l.id) ?? 0) || Number(l.receivedQuantity) !== (shown.get(l.id) ?? Number(l.receivedQuantity))))
+        throw new ConflictException('Belge bu arada değişti; sayfayı yenileyip yeniden deneyin.');
       const receiptDate = documentDay(dto.receiptDate, branch.tz);
       if (receiptDate < order.orderDate) throw new BadRequestException('Teslim tarihi sipariş tarihinden önce olamaz.');
       const name = await actorName(tx, access);
@@ -837,7 +869,7 @@ export class PurchasingService {
       const supplier = await tx.ledgerParty.findUnique({ where: { id: order.supplierId }, select: { name: true } });
       const prepared = lines.map((l) => {
         const ol = lineOf.get(l.orderLineId)!;
-        const price = l.unitPrice ?? (ol.unitPrice === null ? null : Math.round(Number(ol.unitPrice)));
+        const price = l.unitPrice ?? linePrice(ol);
         return { l, ol, price };
       });
       const skipStock = await this.invoiceStocked(tx, id);
@@ -846,9 +878,9 @@ export class PurchasingService {
       const deviations = skipStock
         ? []
         : await this.entries.checkPrices(tx, order.businessId, {
-            lines: prepared.map(({ ol, price }) => ({ productId: ol.productId, unitId: ol.unitId, unitPrice: price })),
+            lines: prepared.map(({ l, ol, price }) => ({ productId: ol.productId, unitId: ol.unitId, unitPrice: price, storedPrice: (l.unitPrice ?? null) === null })),
             confirmPriceDeviation: dto.confirmPriceDeviation === true,
-          });
+          }, seesCost(access, [branch]));
       let entryId: string | null = null;
       if (!skipStock) {
         const entry = await this.entries.createIn(tx, actor, {
@@ -873,7 +905,7 @@ export class PurchasingService {
           note: dto.note?.trim() || null,
           receivedById: access.userId,
           receivedByName: name,
-          lines: { createMany: { data: prepared.map(({ l, ol, price }) => ({ orderLineId: ol.id, productId: ol.productId, quantity: dec(l.quantity), unitPrice: price })) } },
+          lines: { createMany: { data: prepared.map(({ l, ol, price }) => ({ orderLineId: ol.id, productId: ol.productId, quantity: dec(l.quantity), ...priceColumns(price === null ? null : dec(price)) })) } },
         },
       });
       for (const { l, ol } of prepared) await tx.purchaseOrderLine.update({ where: { id: ol.id }, data: { receivedQuantity: { increment: dec(l.quantity) } } });
@@ -882,7 +914,7 @@ export class PurchasingService {
       await tx.purchaseOrder.update({ where: { id }, data: { status: next } });
       const short = fresh.filter((x) => Number(x.receivedQuantity) + EPS < Number(x.quantity)).length;
       const over = fresh.filter((x) => Number(x.receivedQuantity) > Number(x.quantity) + EPS).length;
-      const priceChanged = prepared.filter(({ l, ol }) => l.unitPrice !== undefined && l.unitPrice !== null && ol.unitPrice !== null && Math.abs(l.unitPrice - Number(ol.unitPrice)) > 0.5).length;
+      const priceChanged = prepared.filter(({ l, ol }) => l.unitPrice !== undefined && l.unitPrice !== null && ol.unitPrice !== null && Math.abs(l.unitPrice - Number(linePrice(ol))) > 0.5).length;
       await audit(tx, access, {
         action: 'purchase.received',
         entityType: 'PURCHASE_ORDER',
@@ -899,14 +931,17 @@ export class PurchasingService {
   cancelReceipt(access: Access, receiptId: string, dto: CloseOrderDto) {
     return this.db.run(access, async (tx) => {
       requireAny(access, ['STOCK_ENTRY']);
-      const r = await tx.purchaseReceipt.findUnique({ where: { id: receiptId }, include: { lines: true } });
-      if (!r) throw new NotFoundException('Teslim kaydı bulunamadı.');
-      const { order } = await this.loadOrder(tx, access, r.orderId, ['STOCK_ENTRY'], true);
+      const found = await tx.purchaseReceipt.findUnique({ where: { id: receiptId }, select: { orderId: true } });
+      if (!found) throw new NotFoundException('Teslim kaydı bulunamadı.');
+      const { order } = await this.loadOrder(tx, access, found.orderId, ['STOCK_ENTRY'], true);
+      // Teslimin durumu sipariş kilitlendikten sonra okunur.
+      const r = await tx.purchaseReceipt.findUniqueOrThrow({ where: { id: receiptId }, include: { lines: true } });
       if (r.status !== 'ACTIVE') throw new ConflictException('Bu teslim zaten geri alınmış.');
       if (['CLOSED', 'CANCELLED'].includes(order.status)) throw new ConflictException('Kapanmış siparişin teslimi geri alınamaz.');
       if (order.matches.length) throw new ConflictException('Sipariş faturayla eşlenmiş; önce eşlemeyi kaldırın.');
       const name = await actorName(tx, access);
       if (r.stockEntryId) {
+        await lockRows(tx, 'stock_entries', [r.stockEntryId]);
         const entry = await tx.stockEntry.findUnique({ where: { id: r.stockEntryId }, select: { status: true } });
         if (entry?.status === 'ACTIVE') await this.entries.cancelIn(tx, { accountId: access.accountId, userId: access.userId, name }, r.stockEntryId, `Sipariş ${orderNo(order.number)} teslimi geri alındı: ${dto.reason.trim()}`, access);
       }
@@ -937,7 +972,7 @@ export class PurchasingService {
         unit: to.abbreviation,
         ordered: Number(convertQuantity(l.quantity, from, to)),
         received: Number(convertQuantity(l.receivedQuantity, from, to)),
-        orderPrice: l.unitPrice === null ? null : Number(convertUnitPrice(l.unitPrice, from, to)),
+        orderPrice: l.unitPrice === null ? null : Number(convertUnitPrice(linePrice(l)!, from, to)),
       });
     }
     return out;
@@ -988,6 +1023,8 @@ export class PurchasingService {
 
   match(access: Access, id: string, dto: MatchDto) {
     return this.db.run(access, async (tx) => {
+      // Fatura siparişten önce kilitlenir (fatura onayı da bu sırayı izler).
+      await lockRows(tx, 'ledger_invoices', [dto.invoiceId]);
       const { order } = await this.loadOrder(tx, access, id, ['STOCK_MANAGE'], true);
       if (['DRAFT', 'CANCELLED'].includes(order.status)) throw new ConflictException('Taslak ya da iptal edilmiş sipariş faturayla eşlenemez.');
       const inv = await tx.ledgerInvoice.findUnique({ where: { id: dto.invoiceId }, select: { id: true, businessId: true, kind: true, partyType: true, partyId: true, isReturn: true, status: true, documentNo: true, deletedAt: true } });
@@ -1055,7 +1092,9 @@ export class PurchasingService {
     return this.db.run(access, async (tx) => {
       const m = await tx.purchaseInvoiceMatch.findUnique({ where: { id: matchId } });
       if (!m) throw new NotFoundException('Eşleme bulunamadı.');
+      await lockRows(tx, 'ledger_invoices', [m.invoiceId]);
       const { order } = await this.loadOrder(tx, access, m.orderId, ['STOCK_MANAGE'], true);
+      if (!(await tx.purchaseInvoiceMatch.count({ where: { id: matchId } }))) throw new NotFoundException('Eşleme bulunamadı.');
       const received = order.receipts.some((r) => r.status === 'ACTIVE' && r.stockEntryId);
       const inv = await tx.ledgerInvoice.findUnique({ where: { id: m.invoiceId }, select: { documentNo: true, status: true } });
       const stock = q.stock ?? 'KEEP';

@@ -123,6 +123,10 @@ describe('işletmesiz platform yöneticisi', () => {
     const me = await as(app, token).get('/me').expect(200);
     expect(me.body.accounts).toEqual([]);
 
+    // Hesabı olmayan etkin yönetici oturumunu yeniler.
+    const renewed = await as(app, token).post('/auth/session/renew').expect(200);
+    await as(app, renewed.body.accessToken).get('/platform/me').expect(200);
+
     // Hesap seçmeden de, başka bir hesabın kimliğiyle de hesap uçları kapalı.
     await as(app, token).get('/businesses').expect(403);
     await as(app, token).get('/me/access').expect(403);

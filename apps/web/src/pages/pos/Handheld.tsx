@@ -23,7 +23,7 @@ export function useTerminalOption(name: string, terminalId?: string) {
 export function useSalesManifest() {
   useEffect(() => {
     const link = document.querySelector<HTMLLinkElement>('link[rel=manifest]');
-    if (!link) return;
+    if (!link || link.dataset.roofShortcut) return;
     const previous = link.href;
     link.href = '/satis.webmanifest';
     return () => { link.href = previous; };

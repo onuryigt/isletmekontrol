@@ -2,19 +2,25 @@
  * Oturum: jeton, kişi, üye olunan hesaplar ve seçili hesap.
  *
  * Jeton ve seçili hesap localStorage'da tutulur ki sayfa yenilenince ve
- * ana ekrana eklenmiş uygulama açılınca oturum sürsün. Jeton süresi
- * dolduğunda (401) oturum kapanır ve giriş ekranı açılır.
+ * ana ekrana eklenmiş uygulama açılınca oturum sürsün. Kişi çalışırken
+ * süreyi sunucu uzatır. Süre dolması ile oturum iptali ayrı ele alınır.
  */
 import { API_BASE } from '../config';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createContext, ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react';
-import { adminPath } from './staffSite';
+import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { adminPath, isStaffSite } from './staffSite';
 
-import { Api, createApi } from '../api/client';
+import { listenForActivity, receivedAt, rememberReceipt, samePerson, sameSession, sessionClock } from './sessionClock';
+import { SessionLock, useLockHistory } from '../pages/auth/SessionLock';
+import { Api, ApiError, createApi } from '../api/client';
 import type { AccountSummary, LoginChallenge, LoginResponse, MyAccess, SignupResponse, User } from '../api/types';
 import { t } from '../i18n';
 
 const TOKEN_KEY = 'ik.token';
+export const PLATFORM_SESSION_KEY = 'ik.platform';
+function clearPlatformSession() {
+  try { sessionStorage.removeItem(PLATFORM_SESSION_KEY); } catch { /* Gizli sekme. */ }
+}
 /** u-merkez G10: "bu cihazı hatırla" jetonu (girişte ikinci adımı atlatır). */
 const DEVICE_KEY = 'ik.device';
 const ACCOUNT_KEY = 'ik.account';
@@ -54,6 +60,9 @@ export function clearView() {
 }
 
 interface SessionValue {
+  locked: boolean;
+  /** Yalnız kişi oturumu isteyen sayfalar süreyi uzatır. */
+  setInteractive(value: boolean): void;
   api: Api;
   token: string | null;
   user: User | null;
@@ -93,6 +102,11 @@ function read(key: string) {
     return null;
   }
 }
+/** Yalnız bellekte kalan veya başka sekmede değişen oturumla belge yenilenmez. */
+export function savedSessionMatches(token: string | null, account: string | null) {
+  return !!token && !!account && read(TOKEN_KEY) === token && read(ACCOUNT_KEY) === account;
+}
+
 function write(key: string, value: string | null) {
   try {
     if (value === null) localStorage.removeItem(key);
@@ -109,6 +123,16 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
   const [view] = useState<PlatformViewState | null>(() => readView());
   const [token, setToken] = useState<string | null>(() => (view ? view.token : read(TOKEN_KEY)));
   const [accountId, setAccountId] = useState<string | null>(() => (view ? view.accountId : read(ACCOUNT_KEY)));
+  const [screenVersion, resetScreen] = useState(0);
+  const [interactive, setInteractive] = useState(false);
+  const [locked, setLocked] = useState(false);
+  useLockHistory(locked);
+  const lockRef = useRef(false);
+  const [received, setReceived] = useState(() => receivedAt(token));
+  const previousLock = useRef(false);
+  const interactiveRef = useRef(false);
+  interactiveRef.current = interactive;
+  const interval = useRef<number | undefined>(undefined);
   const tokenRef = useRef(token);
   const accountRef = useRef(accountId);
   tokenRef.current = token;
@@ -121,10 +145,18 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
   }, [qc]);
 
   /** Yalnız bu cihazdaki oturumu siler (sunucu 401 dediğinde de kullanılır). */
-  const clearLocal = useCallback(() => {
+  const clearLocal = useCallback((memoryOnly = false) => {
     if (view) return leaveView();
-    write(TOKEN_KEY, null);
-    write(ACCOUNT_KEY, null);
+    clearPlatformSession();
+    // Başka sekmede yeni bir oturum açıldıysa onun kaydını silme.
+    if (!memoryOnly && read(TOKEN_KEY) === tokenRef.current) {
+      rememberReceipt(null);
+      write(TOKEN_KEY, null);
+      write(ACCOUNT_KEY, null);
+    }
+    interval.current = undefined;
+    lockRef.current = false;
+    setLocked(false);
     tokenRef.current = null;
     accountRef.current = null;
     setToken(null);
@@ -148,15 +180,32 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     clearLocal();
   }, [clearLocal, view, fetchImpl]);
 
+  const unauthorized = useCallback((err: ApiError, usedToken: string) => {
+    // Yenilemeden önce başlayan isteğin gecikmiş 401 yanıtı yeni oturumu kapatamaz.
+    if (tokenRef.current !== usedToken) return;
+    if (err.code === 'SESSION_EXPIRED' && !view && interactiveRef.current && qc.getQueryData(['me', usedToken])) {
+      lockRef.current = true;
+      setLocked(true);
+      void qc.cancelQueries();
+      return;
+    }
+    // Kasadaki arka plan sorgusu panelin kilitli formunu düşürmemeli.
+    // Süre aşımında bu sekmenin erişimi biter, paylaşılan kaydı panel yönetir.
+    clearLocal(err.code === 'SESSION_EXPIRED');
+  }, [qc, view, clearLocal]);
+
   const api = useMemo(
     () =>
       createApi({
-        getToken: () => tokenRef.current,
+        getToken: () => {
+          if (lockRef.current) throw new ApiError(401, t('Oturumunuz sona erdi. Lütfen yeniden giriş yapın.'), 'SESSION_EXPIRED');
+          return tokenRef.current;
+        },
         getAccountId: () => accountRef.current,
-        onUnauthorized: clearLocal,
+        onUnauthorized: unauthorized,
         fetchImpl,
       }),
-    [clearLocal, fetchImpl],
+    [unauthorized, fetchImpl],
   );
 
   const me = useQuery({
@@ -165,7 +214,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     refetchInterval: view ? 15_000 : false,
     refetchOnWindowFocus: view ? 'always' : false,
     queryFn: () => api.get<{ user: User; accounts: AccountSummary[] }>('/me', { account: !!view }),
-    enabled: !!token,
+    enabled: !!token && !locked,
     staleTime: 60_000,
   });
 
@@ -187,6 +236,11 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
 
   const setSession = useCallback(
     (newToken: string, newAccountId: string | null) => {
+      interval.current = undefined;
+      lockRef.current = false;
+      setLocked(false);
+      rememberReceipt(newToken);
+      setReceived(Date.now());
       write(TOKEN_KEY, newToken);
       write(ACCOUNT_KEY, newAccountId);
       tokenRef.current = newToken;
@@ -245,19 +299,178 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
   );
 
   const swapToken = useCallback(
-    (newToken: string) => {
+    (newToken: string, persist = true) => {
       const prev = tokenRef.current;
       if (prev && prev !== newToken) {
         for (const [key, data] of qc.getQueriesData({})) {
           if (data !== undefined && key.includes(prev)) qc.setQueryData(key.map((k) => (k === prev ? newToken : k)), data);
         }
       }
-      write(TOKEN_KEY, newToken);
+      if (persist) {
+        rememberReceipt(newToken);
+        write(TOKEN_KEY, newToken);
+      }
+      setReceived(persist ? Date.now() : receivedAt(newToken));
       tokenRef.current = newToken;
+      lockRef.current = false;
+      setLocked(false);
       setToken(newToken);
     },
     [qc],
   );
+
+  const user = me.data?.user;
+  useEffect(() => {
+    // Kilit sırasında yeniden bağlanma, odak veya zamanlayıcıyla başlayan
+    // sorguları da iptal et. Kullanıcı döndüğünde yalnız okumalar yenilenir.
+    if (locked) {
+      previousLock.current = true;
+      return qc.getQueryCache().subscribe(event => {
+        if (event.type === 'updated' && event.action.type === 'fetch') {
+          const q = event.query;
+          queueMicrotask(() => {
+            if (lockRef.current && q.state.fetchStatus !== 'idle') void q.cancel({ revert: true });
+          });
+        }
+      });
+    }
+    if (previousLock.current && token && user) {
+      void qc.refetchQueries({ type: 'active', predicate: q => !['me', 'access'].includes(String(q.queryKey[0])) });
+    }
+    previousLock.current = false;
+  }, [locked, qc, token, user]);
+
+  // Sekmeler arası yeni girişte depodan gelen kimlik tek başına yeterli
+  // değildir. Kullanıcıyı, hesabı ve yetkileri sunucudan yeniden doğrula.
+  useEffect(() => {
+    if (!token || view) return;
+    const sync = async (event: StorageEvent) => {
+      if (event.key !== null && event.key !== TOKEN_KEY) return;
+      const current = tokenRef.current;
+      const latest = read(TOKEN_KEY);
+      if (!current || latest === current) return;
+      if (latest && !lockRef.current && sameSession(current, latest)) return swapToken(latest, false);
+      // Terminal kendi cihaz ve personel oturumuyla çalışır. Yeni bir panel
+      // oturumunu devralma ve panelin parola penceresini kasada gösterme.
+      if (!interactiveRef.current || !latest || !samePerson(current, latest) || !user) return clearLocal(true);
+      lockRef.current = true;
+      setLocked(true);
+      void qc.cancelQueries();
+      const fresh = createApi({ getToken: () => latest, getAccountId: () => validAccountId, fetchImpl });
+      const stale = () => tokenRef.current !== current || read(TOKEN_KEY) !== latest || !lockRef.current;
+      try {
+        const identity = await fresh.get<{ user: User; accounts: AccountSummary[] }>('/me', { account: false });
+        if (stale()) return;
+        if (identity.user.id !== user.id || (validAccountId && !identity.accounts.some(a => a.id === validAccountId))) return clearLocal(true);
+        const platform = qc.getQueryData(['platform', 'me', current]);
+        const manager = isStaffSite() || platform !== undefined;
+        const key = ['access', validAccountId];
+        const before = qc.getQueryData<MyAccess>(key);
+        const [access, rights] = await Promise.all([
+          validAccountId ? fresh.get<MyAccess>('/me/access') : undefined,
+          manager ? fresh.get('/platform/me', { account: false }) : undefined,
+        ]);
+        if (stale()) return;
+        if ((validAccountId && (!before || hashKey([before]) !== hashKey([access]))) ||
+          (manager && (!platform || hashKey([platform]) !== hashKey([rights])))) {
+          clearPlatformSession();
+          resetScreen(version => version + 1);
+          qc.clear();
+        }
+        interval.current = undefined;
+        swapToken(latest, false);
+        qc.setQueryData(['me', latest], identity);
+        if (access) qc.setQueryData(key, access);
+      } catch (err) {
+        if (!stale() && err instanceof ApiError && [401, 403, 404].includes(err.status)) clearLocal(true);
+      }
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, [token, user, view, swapToken, clearLocal, qc, fetchImpl, validAccountId]);
+
+  useEffect(() => {
+    if (!interactive || !user || !token || view || locked) return;
+    let live = true;
+    const previous = read(TOKEN_KEY);
+    const stale = () => !live || tokenRef.current !== token || lockRef.current || read(TOKEN_KEY) !== previous;
+    const renew = async () => {
+      if (stale()) return null;
+      const next = await api.post<{ accessToken: string; renewAfterSeconds: number }>('/auth/session/renew', {}, { account: false });
+      if (stale() || !next?.accessToken) return null;
+      interval.current = next.renewAfterSeconds;
+      swapToken(next.accessToken);
+      return Math.max(1, next.renewAfterSeconds) * 1000;
+    };
+    const stop = listenForActivity(sessionClock(token, interval.current, received), async () => {
+      try {
+        // Birden çok sekme aynı anda kullanılıyorsa ilk yanıtı diğerleri devralır.
+        return navigator.locks
+          ? await navigator.locks.request('ik.session.renew', renew)
+          : await renew();
+      } catch (err) {
+        if (err instanceof ApiError) {
+          if ([401, 403, 404].includes(err.status)) return null;
+          const retry = (err.details as { retryAfterSec?: number } | undefined)?.retryAfterSec;
+          if (err.status === 429 && retry && retry > 0) return retry * 1000;
+        }
+        return 30_000;
+      }
+    }, () => {
+      if (!stale()) unauthorized(new ApiError(401, '', 'SESSION_EXPIRED'), token);
+    });
+    return () => { live = false; stop(); };
+  }, [interactive, user, token, view, locked, api, unauthorized, swapToken, received]);
+
+  async function authenticate(input: { password: string } | { challenge: string; code: string }) {
+    if (!user || !token || view || !lockRef.current) return null;
+    const previous = read(TOKEN_KEY);
+    // Kimlik doğrulama eski anahtarı taşımaz. Başarısız giriş formu silmez.
+    const guest = createApi({ getToken: () => null, getAccountId: () => null, fetchImpl });
+    const result = 'password' in input
+      ? await guest.post<LoginResponse | LoginChallenge>('/auth/login', {
+          email: user.email, password: input.password, deviceToken: read(DEVICE_KEY) ?? undefined,
+        })
+      : await guest.post<LoginResponse>('/auth/login/2fa', { ...input, rememberDevice: false });
+    if ('twoFactorRequired' in result) return result;
+    const fresh = createApi({ getToken: () => result.accessToken, getAccountId: () => validAccountId, fetchImpl });
+    const stale = () => !lockRef.current || tokenRef.current !== token || read(TOKEN_KEY) !== previous;
+    const discard = () => { void fresh.post('/auth/logout', {}, { account: false }).catch(() => undefined); };
+    if (stale()) { discard(); return null; }
+    if (result.user.id !== user.id || (validAccountId && !result.accounts.some(a => a.id === validAccountId))) {
+      discard();
+      clearLocal();
+      return null;
+    }
+    // Şube ya da yönetim yetkisi değiştiyse eski formu yeni yetkilerle gösterme.
+    const platformKey = ['platform', 'me', token];
+    const platform = qc.getQueryData(platformKey);
+    const accessKey = ['access', validAccountId];
+    const before = qc.getQueryData<MyAccess>(accessKey);
+    const manager = isStaffSite() || platform !== undefined;
+    const [access, rights] = await Promise.all([
+      validAccountId ? fresh.get<MyAccess>('/me/access') : undefined,
+      manager ? fresh.get('/platform/me', { account: false }) : undefined,
+    ]).catch(err => {
+      discard();
+      if (!stale() && err instanceof ApiError && [401, 403, 404].includes(err.status)) clearLocal();
+      throw err;
+    });
+    if (stale()) { discard(); return null; }
+    if ((validAccountId && (!before || hashKey([before]) !== hashKey([access]))) ||
+        (manager && (!platform || hashKey([platform]) !== hashKey([rights])))) {
+      // Sorguları silmek yerel form alanlarını sıfırlamaz. Yeni yetkiyle ekranı baştan kur.
+      clearPlatformSession();
+      resetScreen(version => version + 1);
+      setSession(result.accessToken, validAccountId);
+      return result;
+    }
+    if (access) qc.setQueryData(accessKey, access);
+    interval.current = undefined;
+    swapToken(result.accessToken);
+    qc.setQueryData(['me', result.accessToken], { user: result.user, accounts: result.accounts });
+    return result;
+  }
 
   const refreshMe = useCallback(async () => {
     await qc.invalidateQueries({ queryKey: ['me'] });
@@ -273,6 +486,8 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
   }, [api, leaveView]);
 
   const value: SessionValue = {
+    locked,
+    setInteractive,
     api,
     token,
     user: me.data?.user ?? null,
@@ -291,7 +506,12 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     endView,
     fetchImpl,
   };
-  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+  return (
+    <SessionContext.Provider key={screenVersion} value={value}>
+      {children}
+      {locked && <SessionLock email={user?.email ?? ''} authenticate={authenticate} logout={logout} />}
+    </SessionContext.Provider>
+  );
 }
 
 export function useSession(): SessionValue {
@@ -302,11 +522,11 @@ export function useSession(): SessionValue {
 
 /** Seçili hesaptaki rol ve izinler. */
 export function useAccess() {
-  const { api, accountId, token } = useSession();
+  const { api, accountId, token, locked } = useSession();
   return useQuery({
     queryKey: ['access', accountId],
     queryFn: () => api.get<MyAccess>('/me/access'),
-    enabled: !!token && !!accountId,
+    enabled: !!token && !!accountId && !locked,
     staleTime: 60_000,
   });
 }

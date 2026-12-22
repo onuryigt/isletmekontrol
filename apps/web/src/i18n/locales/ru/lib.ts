@@ -620,6 +620,7 @@ const dict: Dictionary = {
   'Deneme hakkınız bitti. Yöneticiniz yeni hak tanıyınca sınava yeniden girebilirsiniz.': 'Попытки закончились. Вы сможете пройти тест снова, когда руководитель даст новую попытку.',
   'Deneme süresi bitti': 'Пробный период закончился',
   'Deneme süresi bitti. Bilgileri görebilirsiniz ama değişiklik yapamazsınız.{fix}': 'Пробный период закончился. Вы можете просматривать данные, но не вносить изменения.{fix}',
+  'Deneme ortamı · Yalnızca örnek veri kullanın': 'Деморежим · Только тестовые данные',
   'Deneme sürümü': 'Пробная версия',
   'Denemenin bitmesine {days} gün var': 'До конца пробного периода {days} дн.',
   'Denetim başlat': 'Начать проверку',

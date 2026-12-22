@@ -86,11 +86,13 @@ export function countReceipt(lines: readonly SentLine[], dto: ReceiveTransferDto
   });
 }
 
-/** Farkın değeri (kuruş): eksik (kayıp sayıldıysa) ve hasarlı kısım, kaynak birim maliyetiyle. */
-export function lossValue(line: { quantity: Dec; baseQuantity: Dec; baseCost: Dec | null; receivedQuantity: Dec | null; damagedQuantity: Dec | null }, shortageAction: string | null): number {
-  if (!line.baseCost || line.quantity.isZero()) return 0;
+/** Farkın değeri (kuruş): eksik (kayıp sayıldıysa) ve hasarlı kısım, kaynak birim maliyetiyle. Kaybın fiyatı bilinmiyorsa boş. */
+export function lossValue(line: { quantity: Dec; baseQuantity: Dec; baseCost: Dec | null; receivedQuantity: Dec | null; damagedQuantity: Dec | null; unpriced?: boolean }, shortageAction: string | null): number | null {
+  if (line.quantity.isZero()) return 0;
   const received = line.receivedQuantity ?? line.quantity;
   const short = Prisma.Decimal.max(line.quantity.minus(received), ZERO);
   const lost = (shortageAction === 'WRITE_OFF' ? short : ZERO).plus(line.damagedQuantity ?? ZERO);
+  if (line.unpriced && !lost.isZero()) return null;
+  if (!line.baseCost) return 0;
   return Math.round(Number(line.baseQuantity.mul(lost.div(line.quantity)).mul(line.baseCost)));
 }

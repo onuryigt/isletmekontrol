@@ -636,7 +636,7 @@ function PanelShell({ pos }: { pos: boolean }) {
     writeCollapsed(menuScope, v);
   };
   usePanelLanguageSync(access);
-  const { t, language, dir } = useLanguage();
+  const { t, language } = useLanguage();
   // Menü adları veri olarak durur (birçok ekip ekler); çizerken çevrilir.
   const groups = useMemo(() => language === 'tr' ? nav.groups : nav.groups.map((g) => ({
     ...g, label: t(g.label), items: g.items.map((n) => ({ ...n, section: n.section && t(n.section), label: t(n.label) })),
@@ -752,13 +752,21 @@ function PanelShell({ pos }: { pos: boolean }) {
   );
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100dvh' }}>
+    <Box sx={{ display: 'flex', minHeight: 'var(--rp-screen-height, 100dvh)' }}>
+      {/* LanguageDirection sağdan sola dillerde menüyü ve kenarlığı birlikte çevirir. */}
       <Drawer
         variant={desktop ? 'permanent' : 'temporary'}
-        anchor={dir === 'rtl' ? 'right' : 'left'}
+        anchor="left"
         open={desktop || open}
         onClose={() => setOpen(false)}
-        sx={{ width: desktop ? (rail ? RAIL : drawerWidth) : undefined, flexShrink: 0, '& .MuiDrawer-paper': { width: rail ? RAIL : drawerWidth, maxWidth: '92vw', bgcolor: 'background.paper', boxSizing: 'border-box', borderRight: dir === 'rtl' ? 0 : '1px solid', borderLeft: dir === 'rtl' ? '1px solid' : 0, borderColor: 'divider', overflowX: 'hidden' } }}
+        sx={{
+          width: desktop ? (rail ? RAIL : drawerWidth) : undefined,
+          flexShrink: 0,
+          '& .MuiDrawer-paper': {
+            width: rail ? RAIL : drawerWidth, maxWidth: '92vw', bgcolor: 'background.paper',
+            boxSizing: 'border-box', borderRight: '1px solid', borderColor: 'divider', overflowX: 'hidden',
+          },
+        }}
       >
         {drawer}
       </Drawer>

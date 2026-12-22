@@ -4,24 +4,37 @@
  * (çıkış, "diğerlerini kapat", parola değişikliği) jeton süresi dolmadan
  * geçersiz olur. Oturum satırları kişiye aittir (RLS: app.user_id).
  *
+ * Yenileme (`renew`) aynı satıra yeni jeton verir; satır yalnızca açıkken ve
+ * iki sınırın içindeyken uzar: boşta kalma (JWT_TTL_SECONDS) ve girişten
+ * itibaren kesin süre (SESSION_MAX_SECONDS).
+ *
  * Oturum kimliği olmayan eski jetonlar süreleri dolana kadar geçerlidir
  * (geriye uyum); parola değişikliği onları da `passwordChangedAt` ile kapatır.
  */
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma } from '@prisma/client';
 
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { currentRequestMeta } from '../db/request-context';
+import { currentPortal, portalAdmin, portalDenied } from '../platform/portal';
 import { describeDevice } from './device';
+import { sessionEnded, sessionExpired } from './session-errors';
 
 /** Son görülme en fazla bu sıklıkla yazılır (her istekte yazmamak için). */
 export const TOUCH_INTERVAL_MS = 5 * 60_000;
 
 export type RevokeReason = 'LOGOUT' | 'USER' | 'OTHERS' | 'PASSWORD' | 'EMAIL' | 'RESET';
 
+/** Jeton ömrü: kişi bu süre boyunca hiçbir şey yapmazsa yeniden giriş yapar. */
 export function tokenTtlSeconds(): number {
   return Number(process.env.JWT_TTL_SECONDS ?? 3600);
+}
+
+/** Girişten itibaren kesin sınır. Varsayılan 12 saat; jeton ömründen kısa olamaz. */
+export function sessionMaxSeconds(): number {
+  const n = Number(process.env.SESSION_MAX_SECONDS);
+  return Math.max(Number.isFinite(n) && n > 0 ? n : 43_200, tokenTtlSeconds());
 }
 
 /** Güvenlik olayı türleri (kişinin güvenlik sayfasında listelenir). */
@@ -54,32 +67,58 @@ export async function recordSecurityEvent(tx: Tx, userId: string, kind: keyof ty
   });
 }
 
+export type SessionState = 'open' | 'expired' | 'ended';
+
 /**
- * Jetondaki oturum hâlâ açık mı? Açıksa son görülmeyi (seyrek) günceller.
- * Jeton doğrulamasının kendi işleminde çağrılır (TokenVerifier).
+ * Jetondaki oturumun durumu. Bilerek kapatılan ya da parola değişmeden önce
+ * açılmış oturum 'ended', yalnızca süresi dolan 'expired'. Oturum açıksa ve
+ * `touch` verilmişse son görülme (seyrek) güncellenir; diğer durumlarda hiçbir
+ * şey yazılmaz. Jeton doğrulamasının kendi işleminde çağrılır (TokenVerifier).
  */
-export async function sessionActive(tx: Tx, userId: string, sessionId: string, now = new Date()): Promise<boolean> {
+export async function sessionActive(
+  tx: Tx,
+  userId: string,
+  sessionId: string,
+  opts: { passwordChangedAt: Date | null; touch: boolean; now: Date },
+): Promise<SessionState> {
+  const { passwordChangedAt, touch, now } = opts;
   const s = await tx.userSession.findUnique({ where: { id: sessionId } });
-  if (!s || s.userId !== userId || s.revokedAt || s.expiresAt.getTime() <= now.getTime()) return false;
-  if (now.getTime() - s.lastSeenAt.getTime() >= TOUCH_INTERVAL_MS) {
+  if (!s || s.userId !== userId || s.revokedAt || (passwordChangedAt && s.createdAt < passwordChangedAt)) return 'ended';
+  if (s.expiresAt <= now) return 'expired';
+  if (touch && now.getTime() - s.lastSeenAt.getTime() >= TOUCH_INTERVAL_MS) {
     const ip = currentRequestMeta().ip ?? null;
     await tx.userSession.update({ where: { id: s.id }, data: { lastSeenAt: now, ...(ip ? { lastIp: ip } : {}) } });
   }
-  return true;
+  return 'open';
 }
+
+const seconds = (at: Date) => Math.floor(at.getTime() / 1000);
+
+const renewalDenied = () =>
+  new ForbiddenException({ statusCode: 403, code: 'SESSION_RENEWAL_DENIED', message: 'Oturumunuz uzatılamıyor; süresi dolunca yeniden giriş yapın.' });
 
 @Injectable()
 export class SessionsService {
+  /** Testler için saat. */
+  now: () => Date = () => new Date();
+
   constructor(
     private readonly db: PrismaService,
     private readonly jwt: JwtService,
   ) {}
 
-  /** Yeni oturum açar ve jetonunu döner (giriş, kayıt, davetle katılım, parola değişikliği). */
-  async issue(userId: string, opts: { event?: boolean } = {}): Promise<{ token: string; sessionId: string }> {
+  /**
+   * Yeni oturum açar ve jetonunu döner (giriş, kayıt, davetle katılım, parola
+   * değişikliği). `passwordHash`, çağıranın doğruladığı ya da yazdığı paroladır:
+   * kişi satırı paylaşımlı kilitlenir ve parola bu arada değiştiyse oturum
+   * açılmaz. Değişiklik kilidi beklerse yeni oturumu da görüp kapatır.
+   */
+  async issue(userId: string, passwordHash: string, opts: { event?: boolean } = {}): Promise<{ token: string; sessionId: string }> {
     const req = currentRequestMeta();
-    const now = new Date();
+    const now = this.now();
     const session = await this.db.run({ userId }, async (tx) => {
+      const [user] = await tx.$queryRaw<{ password_hash: string }[]>`SELECT password_hash FROM users WHERE id = ${userId}::uuid FOR SHARE`;
+      if (user?.password_hash !== passwordHash) throw new UnauthorizedException('Parolanız değişti, yeniden giriş yapın.');
       const row = await tx.userSession.create({
         data: {
           userId,
@@ -94,8 +133,50 @@ export class SessionsService {
       if (opts.event !== false) await recordSecurityEvent(tx, userId, 'LOGIN', { sessionId: row.id });
       return row;
     });
-    const token = await this.jwt.signAsync({ sub: userId, sid: session.id, portal: req.portal });
+    const token = await this.jwt.signAsync({ sub: userId, sid: session.id, portal: req.portal, iat: seconds(now) });
     return { token, sessionId: session.id };
+  }
+
+  /**
+   * Açık oturuma yeni jeton verir; oturum kimliği değişmez, eski jeton kendi
+   * süresi dolana kadar geçerli kalır (aynı anda gelen yenilemelerin hepsi
+   * geçer). Kişinin askıda olmayan bir hesapta etkin üyeliği ya da etkin
+   * platform görevi olmalıdır. Satır önce kilitlenir: araya giren çıkış, parola
+   * değişikliği ya da kapatma kaydedildiyse oturum uzamaz.
+   */
+  async renew(userId: string, sessionId: string | undefined): Promise<{ accessToken: string; renewAfterSeconds: number }> {
+    if (!sessionId) throw renewalDenied();
+    const portal = currentPortal();
+    const ttl = tokenTtlSeconds();
+    const { now, expiresAt } = await this.db.run({ userId }, async (tx) => {
+      await tx.$queryRaw`SELECT id FROM user_sessions WHERE id = ${sessionId}::uuid FOR UPDATE`;
+      const now = this.now();
+      const row = await tx.userSession.findUnique({ where: { id: sessionId } });
+      if (!row || row.userId !== userId || row.revokedAt) throw sessionEnded();
+      if (row.expiresAt <= now) throw sessionExpired();
+
+      if (portal) {
+        if (!(await portalAdmin(tx, userId))) throw portalDenied();
+      } else {
+        const memberships = await tx.membership.count({ where: { userId, status: 'ACTIVE', account: { status: { not: 'SUSPENDED' } } } });
+        if (!memberships && !(await portalAdmin(tx, userId))) throw renewalDenied();
+      }
+
+      const end = row.createdAt.getTime() + sessionMaxSeconds() * 1000;
+      const expiresAt = new Date(Math.max(row.expiresAt.getTime(), Math.min(now.getTime() + ttl * 1000, end)));
+      const ip = currentRequestMeta().ip;
+      const saved = await tx.userSession.updateMany({
+        where: { id: sessionId, userId, revokedAt: null, expiresAt: { gt: now } },
+        data: { expiresAt, lastSeenAt: now, ...(ip ? { lastIp: ip } : {}) },
+      });
+      if (!saved.count) throw sessionEnded();
+      return { now, expiresAt };
+    });
+    const expiresIn = Math.max(1, Math.floor((expiresAt.getTime() - now.getTime()) / 1000));
+    return {
+      accessToken: await this.jwt.signAsync({ sub: userId, sid: sessionId, portal, iat: seconds(now) }, { expiresIn }),
+      renewAfterSeconds: Math.max(1, Math.min(300, Math.floor(ttl / 4))),
+    };
   }
 
   /** Kişinin açık oturumları (yeni → eski); şu anki oturum işaretli. */

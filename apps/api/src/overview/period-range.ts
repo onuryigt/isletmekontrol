@@ -2,11 +2,12 @@
  * Pano dönem seçicisi (51. aşama, saf mantık): hazır dönemler, özel aralık
  * ve karşılaştırılacak önceki dönem.
  *
- * Günler "YYYY-AA-GG" biçimindedir ve şubenin saat dilimine göre okunur.
+ * Günler "YYYY-AA-GG" biçimindedir; bugün şubenin süren kayıtlı iş günüdür.
  * Bugünü içeren dönemlerde (bugün, bu hafta, bu ay, bugünle biten özel
  * aralık) önceki dönemin son günü "aynı saate kadar" sayılır; yarım günü tam
  * günle kıyaslamamak için.
  */
+import { openAt, OpenSpanOn, silenceReference } from '../common/clock';
 import { tmsg } from '../i18n/msg';
 
 export const PERIOD_PRESETS = ['today', 'yesterday', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'last7', 'last30', 'custom'] as const;
@@ -63,7 +64,7 @@ export interface ResolvedPeriod {
 export type PeriodError = { error: string };
 
 /**
- * Dönemi çözer. `today` şubenin saat dilimindeki bugündür.
+ * Dönemi çözer. `today` şubenin süren iş günüdür.
  * Hata durumunda Türkçe ileti döner (uç 400 verir).
  */
 export function resolvePeriod(preset: PeriodPreset, today: string, custom?: { from?: string; to?: string }): ResolvedPeriod | PeriodError {
@@ -143,6 +144,21 @@ export function resolvePeriod(preset: PeriodPreset, today: string, custom?: { fr
   };
 }
 
+/**
+ * Şubelerin süren iş günlerine göre dönem. `period` ekranda yazılan dönemdir ve
+ * en ileri iş gününü bugün sayar; kesim saati gelmemiş şube "bugün" ve "dün"de
+ * `of` ile kendi gününü kullanır. Özel aralıkta takvimin bugünü de seçilebilir.
+ */
+export function periodsFor(preset: PeriodPreset, branches: { today: string; calendar: string }[], fallback: string, custom?: { from?: string; to?: string }) {
+  const latest = (days: string[]) => days.reduce((a, d) => (d > a ? d : a), days[0] ?? fallback);
+  const today = latest(branches.map((b) => b.today));
+  const calendar = latest(branches.map((b) => b.calendar));
+  const period = resolvePeriod(preset, preset === 'custom' && custom?.to === calendar ? calendar : today, custom);
+  if ('error' in period) return period;
+  const own = preset === 'today' || preset === 'yesterday';
+  return { period, today, of: (b: { today: string }) => (own ? (resolvePeriod(preset, b.today) as ResolvedPeriod) : period) };
+}
+
 /** Dönemdeki günler (eskiden yeniye). */
 export function eachDay(from: string, to: string): string[] {
   const out: string[] = [];
@@ -216,6 +232,72 @@ export function trendSummary(weeks: WeekPoint[], sameTimeChange: number | null):
   return { weekChangePct: sameTimeChange, lastWeekRank: rank, best, worst, fourWeekChangePct, sentence: sentence.charAt(0).toLocaleUpperCase('tr') + sentence.slice(1) };
 }
 
+/** Şubenin karşılaştırılan iki haftası; gün sayısı en az bir satış olan günlerdir. */
+export interface MoverInput {
+  id: string;
+  name: string;
+  businessName: string;
+  net: number;
+  previousNet: number;
+  salesDays: number;
+  previousSalesDays: number;
+}
+
+export type MoverRow = MoverInput & { changePct: number };
+
+/** Karşılaştırılamama nedenleri, listelendikleri sırayla. */
+const NOT_COMPARED = ['NO_SALES_LAST_WEEK', 'NO_POSITIVE_BASE', 'NO_SALES_PREVIOUS_WEEK', 'NO_SALES'] as const;
+export type NotComparedReason = (typeof NOT_COMPARED)[number];
+
+export interface BranchMovers {
+  comparison: { from: string; to: string; previousFrom: string; previousTo: string };
+  risingCount: number;
+  fallingCount: number;
+  unchangedCount: number;
+  notComparedCount: number;
+  rising: MoverRow[];
+  falling: MoverRow[];
+  notCompared: { id: string; name: string; businessName: string; reason: NotComparedReason }[];
+}
+
+const MOVER_LIMIT = 5;
+
+function notComparedReason(r: MoverInput): NotComparedReason | null {
+  if (!r.salesDays) return r.previousSalesDays ? 'NO_SALES_LAST_WEEK' : 'NO_SALES';
+  if (!r.previousSalesDays) return 'NO_SALES_PREVIOUS_WEEK';
+  return r.previousNet <= 0 ? 'NO_POSITIVE_BASE' : null;
+}
+
+/**
+ * Yükselen ve düşen şubeler: son biten hafta, önceki haftaya göre. Satışı
+ * olmayan şube %-100 düşmüş sayılmaz, nedeniyle ayrı listelenir.
+ * `thisMonday` içinde bulunulan haftanın pazartesisidir. Tek şubede null.
+ */
+export function branchMovers(rows: readonly MoverInput[], thisMonday: string): BranchMovers | null {
+  if (rows.length < 2) return null;
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'tr');
+  const compared: MoverRow[] = [];
+  const notCompared: BranchMovers['notCompared'] = [];
+  for (const r of rows) {
+    const reason = notComparedReason(r);
+    if (reason) notCompared.push({ id: r.id, name: r.name, businessName: r.businessName, reason });
+    else compared.push({ ...r, changePct: changePct(r.net, r.previousNet)! });
+  }
+  const rising = compared.filter((r) => r.changePct > 0).sort((a, b) => b.changePct - a.changePct || byName(a, b));
+  const falling = compared.filter((r) => r.changePct < 0).sort((a, b) => a.changePct - b.changePct || byName(a, b));
+  notCompared.sort((a, b) => NOT_COMPARED.indexOf(a.reason) - NOT_COMPARED.indexOf(b.reason) || byName(a, b));
+  return {
+    comparison: { from: addDays(thisMonday, -7), to: addDays(thisMonday, -1), previousFrom: addDays(thisMonday, -14), previousTo: addDays(thisMonday, -8) },
+    risingCount: rising.length,
+    fallingCount: falling.length,
+    unchangedCount: compared.length - rising.length - falling.length,
+    notComparedCount: notCompared.length,
+    rising: rising.slice(0, MOVER_LIMIT),
+    falling: falling.slice(0, MOVER_LIMIT),
+    notCompared: notCompared.slice(0, MOVER_LIMIT),
+  };
+}
+
 /** Kasa verisi tazeliği: kaynak ne kadar süredir veri göndermiyor. */
 export type Freshness = 'FRESH' | 'LATE' | 'STALE' | 'NEVER' | 'ERROR';
 
@@ -227,4 +309,120 @@ export function freshnessOf(s: { lastDataAt: Date | null; staleAfterMinutes: num
   if (age > limit * 2) return 'STALE';
   if (age > limit) return 'LATE';
   return 'FRESH';
+}
+
+/** Şube satırının değerlendirdiği kasa kaynağı. */
+export interface FreshnessSource {
+  name: string;
+  kind: string;
+  /** Şubeye bağlı değil, işletme düzeyinde. */
+  businessWide: boolean;
+  paused: boolean;
+  createdAt: Date;
+  lastDataAt: Date | null;
+  staleAfterMinutes: number | null;
+  lastSyncOkAt: Date | null;
+  lastSyncError: string | null;
+  syncFailures: number;
+}
+
+export interface FreshnessBranch {
+  id: string;
+  name: string;
+  businessName: string;
+  timeZone: string;
+  /** Güne göre çalışma saatleri; girilmemişse null. */
+  hours: OpenSpanOn | null;
+  lastSaleAt: Date | null;
+  /** Şubeye bağlı, arşivlenmemiş kaynaklar. */
+  sources: FreshnessSource[];
+  /** Şubenin son satışını getiren kaynak (arşivlenmişse null). */
+  lastSaleSource: FreshnessSource | null;
+  /** Görüntüleyen işletmenin tamamını görüyor: işletme düzeyindeki kaynağın adı yazılır. */
+  seesBusinessSources: boolean;
+}
+
+export type BranchFreshnessState = Freshness | 'PAUSED' | 'NO_SOURCE';
+
+export interface BranchFreshnessRow {
+  branchId: string;
+  branchName: string;
+  businessName: string;
+  state: BranchFreshnessState;
+  late: boolean;
+  openNow: boolean | null;
+  lastSaleAt: string | null;
+  lastDataAt: string | null;
+  lastSyncOkAt: string | null;
+  minutesSince: number | null;
+  limitMinutes: number | null;
+  sourceName: string | null;
+}
+
+const BRANCH_ROW_LIMIT = 50;
+const WORST_FIRST: Freshness[] = ['ERROR', 'STALE', 'NEVER', 'LATE', 'FRESH'];
+const ROW_ORDER: BranchFreshnessState[] = ['ERROR', 'STALE', 'NEVER', 'LATE', 'PAUSED', 'NO_SOURCE', 'FRESH'];
+
+function branchRow(b: FreshnessBranch, now: Date): BranchFreshnessRow {
+  // Elle yüklenen dosyanın sınırı yoksa canlı kasa sayılmaz.
+  const candidates = b.sources.filter((s) => s.kind !== 'FILE' || s.staleAfterMinutes !== null);
+  // İşletme düzeyindeki kaynağın kendi son verisi başka şubeden olabilir: bu şubenin son satışına bakılır.
+  const wide = b.lastSaleSource;
+  if (wide?.businessWide && wide.kind !== 'FILE') candidates.push({ ...wide, lastDataAt: b.lastSaleAt });
+  const row: BranchFreshnessRow = {
+    branchId: b.id,
+    branchName: b.name,
+    businessName: b.businessName,
+    state: 'NO_SOURCE',
+    late: false,
+    openNow: b.hours ? openAt(now, b.timeZone, b.hours) : null,
+    lastSaleAt: b.lastSaleAt?.toISOString() ?? null,
+    lastDataAt: null,
+    lastSyncOkAt: null,
+    minutesSince: null,
+    limitMinutes: null,
+    sourceName: null,
+  };
+  if (!candidates.length) return row;
+  const active = candidates
+    .filter((s) => !s.paused)
+    .map((source) => {
+      const state = freshnessOf(source, now);
+      const limit = source.staleAfterMinutes;
+      const silentFrom = (source.lastDataAt ?? source.createdAt).getTime();
+      const until = limit === null ? null : silenceReference(now, b.timeZone, b.hours, limit);
+      const late = state === 'ERROR' || (limit !== null && until !== null && until.getTime() - silentFrom > limit * 60_000);
+      return { source, state, late, dataAt: source.lastDataAt?.getTime() ?? -Infinity };
+    });
+  if (!active.length) return { ...row, state: 'PAUSED' };
+  // Farklar yerine karşılaştırma: hiç veri göndermeyen iki kaynakta sonsuz eksi sonsuz sayı değildir.
+  const older = (a: number, c: number) => (a < c ? -1 : a > c ? 1 : 0);
+  const late = active.filter((c) => c.late).sort((a, c) => WORST_FIRST.indexOf(a.state) - WORST_FIRST.indexOf(c.state) || older(a.dataAt, c.dataAt));
+  const shown = late[0] ?? active.sort((a, c) => older(c.dataAt, a.dataAt))[0]!;
+  const { source } = shown;
+  const named = !source.businessWide || b.seesBusinessSources;
+  return {
+    ...row,
+    state: shown.state,
+    late: shown.late,
+    lastDataAt: source.lastDataAt?.toISOString() ?? null,
+    lastSyncOkAt: named ? (source.lastSyncOkAt?.toISOString() ?? null) : null,
+    minutesSince: source.lastDataAt ? Math.max(0, Math.floor((now.getTime() - source.lastDataAt.getTime()) / 60_000)) : null,
+    limitMinutes: source.staleAfterMinutes,
+    sourceName: named ? source.name : null,
+  };
+}
+
+/** Şube başına tek tazelik satırı: gecikenler önce; satırlar sınırlı, sayılar bütün şubelerden. */
+export function branchFreshness(branches: readonly FreshnessBranch[], now: Date): { branchTotal: number; lateCount: number; branches: BranchFreshnessRow[] } {
+  const rows = branches
+    .map((b) => branchRow(b, now))
+    .sort(
+      (a, b) =>
+        Number(b.late) - Number(a.late) ||
+        ROW_ORDER.indexOf(a.state) - ROW_ORDER.indexOf(b.state) ||
+        (b.minutesSince ?? -1) - (a.minutesSince ?? -1) ||
+        a.branchName.localeCompare(b.branchName, 'tr'),
+    );
+  return { branchTotal: rows.length, lateCount: rows.filter((r) => r.late).length, branches: rows.slice(0, BRANCH_ROW_LIMIT) };
 }

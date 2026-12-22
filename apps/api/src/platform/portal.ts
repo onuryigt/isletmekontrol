@@ -1,6 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { Tx } from '../db/prisma.service';
 import { currentRequestMeta } from '../db/request-context';
+import { appUrl } from '../mail/mail';
 import type { PlatformRoleKey } from './decorators';
 
 export type Portal = 'hq' | 'team';
@@ -17,6 +18,16 @@ export function portalForHost(host?: string): Portal | undefined {
 
 export function currentPortal() {
   return currentRequestMeta().portal;
+}
+
+/**
+ * Kişinin telefonunda ya da e-postasında açacağı bağlantının kökü. İstek bir
+ * roofpos.com adresinden geldiyse app.roofpos.com, değilse `APP_URL`: iki adres
+ * aynı sunucudan yayınlanırken kişi oturumunun olmadığı adrese gitmez. Hedef
+ * sabittir; istekteki ad bağlantıya yazılmaz. İstek dışında (zamanlayıcı) `APP_URL`.
+ */
+export function customerUrl(roof = !!currentRequestMeta().roofHost) {
+  return roof ? 'https://app.roofpos.com' : appUrl();
 }
 
 export function isTeamEmail(email: string) {

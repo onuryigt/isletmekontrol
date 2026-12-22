@@ -103,7 +103,7 @@ export interface ApiOptions {
   getToken: () => string | null;
   getAccountId: () => string | null;
   /** 401 alındığında (oturum düştü) çağrılır. */
-  onUnauthorized?: () => void;
+  onUnauthorized?: (error: ApiError, usedToken: string) => void;
   fetchImpl?: typeof fetch;
 }
 
@@ -163,7 +163,7 @@ export function createApi(opts: ApiOptions) {
     if (!res.ok) {
       const err = await toApiError(res, { authed: !!token });
       // Yönetici oturumunun (2FA) süresi dolması kişinin oturumunu kapatmaz.
-      if (res.status === 401 && token && err.code !== 'PLATFORM_SESSION_REQUIRED') opts.onUnauthorized?.();
+      if (res.status === 401 && token && err.code !== 'PLATFORM_SESSION_REQUIRED') opts.onUnauthorized?.(err, token);
       throw err;
     }
     if (res.status === 204) return undefined as T;
@@ -184,7 +184,7 @@ export function createApi(opts: ApiOptions) {
     }
     if (!res.ok) {
       const err = await toApiError(res, { authed: !!token });
-      if (res.status === 401 && token && err.code !== 'PLATFORM_SESSION_REQUIRED') opts.onUnauthorized?.();
+      if (res.status === 401 && token && err.code !== 'PLATFORM_SESSION_REQUIRED') opts.onUnauthorized?.(err, token);
       throw err;
     }
     return { blob: await res.blob(), filename: filenameFrom(res.headers.get('Content-Disposition')) ?? fallbackName };
@@ -201,7 +201,7 @@ export function createApi(opts: ApiOptions) {
     }
     if (!res.ok) {
       const err = await toApiError(res, { authed: !!token });
-      if (res.status === 401 && token) opts.onUnauthorized?.();
+      if (res.status === 401 && token && err.code !== 'PLATFORM_SESSION_REQUIRED') opts.onUnauthorized?.(err, token);
       throw err;
     }
     const text = await res.text();

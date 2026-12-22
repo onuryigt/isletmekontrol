@@ -2,6 +2,9 @@ import { Transform } from 'class-transformer';
 import { IsEmail, IsIn, IsInt, IsLatitude, IsLongitude, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+/** Para birimi kodu: boşluk atılır, büyük harfe çevrilir; ISO 4217 gibi üç harf olmalıdır. */
+export const CURRENCY_RE = /^[A-Z]{3}$/;
+export const currencyCode = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toUpperCase() : value);
 /** Boş metin alanı temizler (null). */
 const trimOrNull = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || null : value);
 
@@ -34,7 +37,7 @@ export class CreateBusinessDto extends BusinessContactFields {
   @IsOptional() @Transform(trim) @IsString() @MaxLength(80) taxOffice?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(60) sector?: string;
   @IsOptional() @IsString() @MaxLength(60) timezone?: string;
-  @IsOptional() @IsString() @Length(3, 3) currency?: string;
+  @IsOptional() @Transform(currencyCode) @Matches(CURRENCY_RE, { message: 'Para birimi üç harfli kod olmalı (TRY, EUR, USD).' }) currency?: string;
 }
 
 export class UpdateBusinessDto extends BusinessContactFields {
@@ -44,7 +47,7 @@ export class UpdateBusinessDto extends BusinessContactFields {
   @IsOptional() @Transform(trim) @IsString() @MaxLength(80) taxOffice?: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(60) sector?: string;
   @IsOptional() @IsString() @MaxLength(60) timezone?: string;
-  @IsOptional() @IsString() @Length(3, 3) currency?: string;
+  @IsOptional() @Transform(currencyCode) @Matches(CURRENCY_RE, { message: 'Para birimi üç harfli kod olmalı (TRY, EUR, USD).' }) currency?: string;
 }
 
 export class CreateBranchDto {

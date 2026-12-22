@@ -1,3 +1,4 @@
+import { readDemo } from '../../components/DemoNotice';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import {
   Accordion,
@@ -16,8 +17,9 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import type { Plans } from '../../api/types';
 import { BRAND } from '../../config';
+import { siteLinks } from '../../lib/roofLinks';
 import { usePageMeta } from '../../lib/pageMeta';
-import { AUDIENCES, faq, type FaqItem, STEPS } from './content';
+import { AUDIENCES, faq, type FaqItem, DEMO_STEPS, STEPS } from './content';
 import { freeMonthsText, lira, lowestPerBranch, tierLabel, usePlans } from './pricing';
 import { RegisterSample } from './RegisterSample';
 import { brandColors } from '../../design/tokens';
@@ -101,7 +103,7 @@ export function LandingPage({ page }: { page?: SitePath }) {
     ),
     '/sss': (
       <Section id="sss" title="Sıkça sorulanlar">
-        <Faq items={faq(p)} />
+        <Faq items={faq(p, readDemo())} />
       </Section>
     ),
   };
@@ -132,7 +134,7 @@ export function LandingPage({ page }: { page?: SitePath }) {
 
       <Section id="nasil-baslanir" title="Üç adımda başlayın">
         <Grid container spacing={3}>
-          {STEPS.map((s, i) => (
+          {(readDemo() ? DEMO_STEPS : STEPS).map((s, i) => (
             <Grid key={s.title} size={{ xs: 12, md: 4 }}>
               <Stack direction="row" spacing={2}>
                 <Avatar sx={{ bgcolor: 'primary.main',color:'primary.contrastText',fontWeight: 700 }} aria-hidden>
@@ -158,17 +160,17 @@ export function LandingPage({ page }: { page?: SitePath }) {
 
       {sections['/sss']}
 
-      <Container maxWidth="md" sx={{ mb: 6 }}>
+      {!readDemo() && <Container maxWidth="md" sx={{ mb: 6 }}>
         <Box sx={{ textAlign: 'center', p: { xs: 4, md: 6 }, borderRadius: '32px', bgcolor: brandColors.graphite, color: 'white' }}>
           <Typography variant="h4" component="h2" sx={{ fontSize: { xs: '1.5rem', md: '2rem' } }}>
             Bugün başlayın
           </Typography>
           <Typography sx={{ mt: 1.5, opacity: 0.9 }}>{trialLine(p)}</Typography>
-          <Button component={RouterLink} to="/kayit" variant="contained" color="inherit" size="large" sx={{ mt: 3, borderRadius: 99, color: brandColors.ink, bgcolor: brandColors.mint, '&:hover': { bgcolor: 'white' } }}>
+          <Button component={RouterLink} to={siteLinks.signup} variant="contained" color="inherit" size="large" sx={{ mt: 3, borderRadius: 99, color: brandColors.ink, bgcolor: brandColors.mint, '&:hover': { bgcolor: 'white' } }}>
             Ücretsiz hesap açın
           </Button>
         </Box>
-      </Container>
+      </Container>}
     </SiteLayout>
   );
 }

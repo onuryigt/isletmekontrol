@@ -641,6 +641,8 @@ const sozluk: Record<string, string> = {
   "{outside} kalem yeni tarih aralığının dışında kalıyor; önce kalemleri düzeltin.": "{outside} items fall outside the new date range; fix the items first.",
   "{productName}: birim bulunamadı ya da arşivlenmiş.": "{productName}: unit not found or archived.",
   "{productName}: {ad} birimi ürünün stok birimine ({ad2}) çevrilemez.": "{productName}: the unit {ad} cannot be converted to the product's stock unit ({ad2}).",
+  "Bazı fiyatlar son alış fiyatından belirgin biçimde farklı; kontrol edip onaylayın.": "Some prices differ noticeably from the last purchase price; check and confirm.",
+  "Bu istek kimliği daha önce başka bir kayıtta kullanılmış. Kayıtları kontrol edin; işlem yoksa yeniden girin.": "This request ID was already used for another record. Check the records; if the entry is missing, enter it again.",
   "{sayi} satırda fiyat son alış fiyatından %{threshold} ya da daha fazla sapıyor; kontrol edip onaylayın.": "In {sayi} rows the price deviates from the last purchase price by {threshold}% or more; check and confirm.",
   "{sayi} satırın sayım farkı {miktar} TL eşiğini aşıyor; eşitlemeden önce bu ürünler ikinci kez sayılmalı: {liste}.": "The count difference in {sayi} rows exceeds the {miktar} TL threshold; these products must be counted a second time before reconciling: {liste}.",
   "{sayi} soru eksik: {liste}{deger}": "{sayi} questions missing: {liste}{deger}",
@@ -742,6 +744,11 @@ const sozluk: Record<string, string> = {
   "Şubede bir satış deposu olmalı. Satış deposunu değiştirmek için diğer depoyu satış deposu yapın.": "The branch must have a sales warehouse. To change the sales warehouse, make the other warehouse the sales warehouse.",
   "Şubeye özel": "Branch-specific",
   "Tek seferde en çok {sayi} satır düzeltilebilir.": "You can adjust up to {sayi} rows at once.",
+  "{ad}: bu transferde aynı ürünün farklı fiyatlı satırları var; hangisinin değiştiği anlaşılamadığı için kaydedilmedi. Düzeltmeyi maliyeti görebilen biri yapsın.": "{ad}: this transfer has lines of the same product at different prices. It is unclear which one changed, so nothing was saved. Ask someone who can see costs to make this edit.",
+  "Transferin satırları bu arada değişti. Sayfayı yenileyip yeniden deneyin.": "The transfer lines have changed in the meantime. Refresh the page and try again.",
+  "Aynı transfer satırı iki kez gönderildi.": "The same transfer line was sent twice.",
+  "Fiyatı belli olmayan satır: {sayi}. Toplam bu satırları içermez.": "Lines without a price: {sayi}. The total does not include them.",
+  "Fiyatsız satır": "Lines without a price",
 };
 
 export default sozluk;

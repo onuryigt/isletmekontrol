@@ -11,7 +11,7 @@ import { EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { costChangePct, fmtQty, fmtUnitCost, type ProductDetail, showQty, STOCK_PATHS, stockQs, useEntries, useMovements, useProduct } from '../../../lib/stock';
-import { ExportButtons, Filters, Money, numCell, Pager, RangeFields, shiftDayKey, todayKey, useUrlParam } from './common';
+import { stockAmount, ExportButtons, Filters, Money, numCell, Pager, RangeFields, shiftDayKey, todayKey, useUrlParam } from './common';
 import { MovementTable } from './MovementsPage';
 import { ProductCostTab } from './ProductCostTab';
 import { ProductDialog } from './ProductsPage';
@@ -238,7 +238,7 @@ function EntriesTab({ productId }: { productId: string }) {
         <>
           <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">
-              {fmtDate(data.from)} – {fmtDate(data.to)} · {translate('{n} satır · {tutar}', { n: data.total.lineCount, tutar: fmtMoney(data.total.amount) })}
+              {fmtDate(data.from)} – {fmtDate(data.to)} · {translate('{n} satır · {tutar}', { n: data.total.lineCount, tutar: stockAmount(data.total.amount) })}
             </Typography>
             <ExportButtons path={`/stock/entries/export${stockQs(filter)}`} name="urun-girisleri" disabled={data.count === 0} />
           </Stack>

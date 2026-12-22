@@ -1,8 +1,8 @@
 import { posSnapshot, posSystem } from './closings.service';
 import { Injectable, Logger } from '@nestjs/common';
 
-import { Access } from '../access/access';
-import { addDays } from '../common/clock';
+import { Access, type BranchRef } from '../access/access';
+import { addDays, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { LaborReportService } from '../payroll/labor-report.service';
 import { CsvColumn, toCsv } from '../reports/csv';
@@ -32,7 +32,8 @@ import {
   systemByLine,
   VERDICT_LABEL,
 } from './finance';
-import { businessToday, coveredBranch, dayKey, dbDate, expenseDays, FinBranch, mustDay, paymentLines, requireAny, resolveRange, revenueDays, visibleBranches } from './finance-common';
+import { seesCost } from '../stock/cost-access';
+import { coveredBranch, dayKey, dbDate, expenseDays, FinBranch, latestToday, mustDay, paymentLines, requireAny, resolveRange, revenueDays, visibleBranches } from './finance-common';
 import { settingsOf } from './finance-setup.service';
 import { BranchDayQueryDto, RangeQueryDto, ReportQueryDto } from './finance.dto';
 import { t, type Lang } from '../i18n/dictionary';
@@ -60,15 +61,15 @@ const lastOfMonth = (day: string) => dayOf(new Date(Date.UTC(Number(day.slice(0,
 
 /**
  * Fire (stok zayisi) maliyeti şube-gün bazında. STOCK modülü kapalıysa
- * `enabled: false` döner ve özet sütunu gizler. İptal edilen zayi sayılmaz;
+ * ya da kişi şubelerin birinde stok değerini göremiyorsa `enabled: false` döner ve özet sütunu gizler. İptal edilen zayi sayılmaz;
  * maliyeti olmayan (alış fiyatı bilinmeyen) kayıt sayıda görünür, tutara girmez.
  */
-async function wasteDays(tx: Tx, access: Access, branchIds: string[], from: string, to: string) {
+async function wasteDays(tx: Tx, access: Access, branches: BranchRef[], from: string, to: string) {
   const byDay = new Map<string, { cost: number; count: number; unpriced: number }>();
-  if (!access.moduleEnabled('STOCK')) return { enabled: false, byDay };
-  if (!branchIds.length) return { enabled: true, byDay };
+  if (!access.moduleEnabled('STOCK') || !seesCost(access, branches)) return { enabled: false, byDay };
+  if (!branches.length) return { enabled: true, byDay };
   const rows = await tx.stockWaste.findMany({
-    where: { branchId: { in: branchIds }, status: 'ACTIVE', wasteDate: { gte: dbDate(from), lte: dbDate(to) } },
+    where: { branchId: { in: branches.map((b) => b.id) }, status: 'ACTIVE', wasteDate: { gte: dbDate(from), lte: dbDate(to) } },
     select: { branchId: true, wasteDate: true, costAmount: true },
   });
   for (const r of rows) {
@@ -95,7 +96,7 @@ export class FinanceReportsService {
 
   private async scope(tx: Tx, access: Access, q: RangeQueryDto, defaultDays: number) {
     const branches = await visibleBranches(tx, access, ['FINANCE_VIEW'], { ...q, includeArchived: true });
-    const today = branches.length ? [...branches.map((b) => businessToday(b, this.now()))].sort().pop()! : dayOf(this.now());
+    const today = latestToday(branches, this.now());
     const range = resolveRange(q.from, q.to, today, defaultDays);
     return { branches, range, today };
   }
@@ -114,7 +115,7 @@ export class FinanceReportsService {
       : [];
     const closingOf = new Map(closings.map((c) => [dayKey(c.branchId, dayOf(c.businessDate)), c]));
     const settings = await settingsOf(tx, ids);
-    const waste = await wasteDays(tx, access, ids, range.from, range.to);
+    const waste = await wasteDays(tx, access, branches, range.from, range.to);
 
     const cell = (b: FinBranch, day: string) => {
       const key = dayKey(b.id, day);
@@ -325,6 +326,8 @@ export class FinanceReportsService {
           source: resolved.source,
           sourceLabel: REVENUE_SOURCE_LABEL[resolved.source],
           net: resolved.net,
+          /** Ödemelerin içinde olup ciroya girmeyen tutar (ciro dışı kategoriler). */
+          nonRevenue: resolved.source === 'TILL' ? system!.total - resolved.net! : 0,
           receipts: resolved.receipts,
           manualIgnored: resolved.manualIgnored,
           lines: system ? lines.map((l) => ({ lineId: l.id, name: l.name, kindLabel: LINE_KIND_LABEL[l.kind], amount: system.byLine.get(l.id) ?? 0 })).filter((l) => l.amount !== 0) : [],
@@ -352,16 +355,16 @@ export class FinanceReportsService {
         })),
         closing: closingView,
         net: (resolved.net ?? 0) - expenseTotal,
-        waste: await this.dayWaste(tx, access, branch.id, day),
+        waste: await this.dayWaste(tx, access, branch, day),
       };
     });
   }
 
-  /** Güne inince zayi satırları (STOCK modülü açıksa). */
-  private async dayWaste(tx: Tx, access: Access, branchId: string, day: string) {
-    if (!access.moduleEnabled('STOCK')) return null;
+  /** Güne inince zayi satırları (STOCK modülü açıksa ve kişi stok değerini görüyorsa). */
+  private async dayWaste(tx: Tx, access: Access, branch: BranchRef, day: string) {
+    if (!access.moduleEnabled('STOCK') || !seesCost(access, [branch])) return null;
     const rows = await tx.stockWaste.findMany({
-      where: { branchId, wasteDate: dbDate(day), status: 'ACTIVE' },
+      where: { branchId: branch.id, wasteDate: dbDate(day), status: 'ACTIVE' },
       include: {
         product: { select: { name: true, code: true } },
         unit: { select: { abbreviation: true } },
@@ -660,6 +663,23 @@ export class FinanceReportsService {
   // Tahmini kâr (R11)
   // -------------------------------------------------------------------------
 
+  /** Verilen şubelerde bu günlerde giriş-çıkış kaydı var mı? */
+  private anyAttendance(access: Access, branches: FinBranch[], range: { from: string; to: string }): Promise<boolean> {
+    if (!branches.length) return Promise.resolve(false);
+    return this.db.run(access, async (tx) => {
+      const found = await tx.attendanceRecord.findFirst({
+        where: {
+          OR: branches.map((b) => {
+            const start = zonedInstant(range.from, 0, b.tz);
+            return { branchId: b.id, clockInAt: { lt: zonedInstant(addDays(range.to, 1), 0, b.tz) }, OR: [{ clockOutAt: null }, { clockOutAt: { gt: start } }] };
+          }),
+        },
+        select: { id: true },
+      });
+      return !!found;
+    });
+  }
+
   private async profitData(access: Access, q: ReportQueryDto) {
     requireAny(access, ['FINANCE_VIEW']);
     const size: FinanceBucket = q.groupBy ?? 'day';
@@ -699,6 +719,8 @@ export class FinanceReportsService {
 
     // Personel maliyeti: mevcut personel maliyeti raporundan (8-9. aşama), gün gün. Görme yetkisi yoksa boş.
     const staffByDay = new Map<string, number>();
+    // Çalışmış ama ücreti girilmemiş kişiler: maliyetleri 0 sayılır.
+    let staffMissingRates = 0;
     let staff: 'OK' | 'NO_PERMISSION' | 'PARTIAL' | 'UNAVAILABLE' = 'NO_PERMISSION';
     if (access.has('PAYROLL_VIEW') && branches.length) {
       try {
@@ -711,7 +733,12 @@ export class FinanceReportsService {
             staffByDay.set(p.key, (staffByDay.get(p.key) ?? 0) + Math.round(b.cost));
           }
         }
-        staff = branches.filter((b) => !b.archived).every((b) => covered.has(b.id)) ? 'OK' : 'PARTIAL';
+        const missing = new Set(r.missingRates.map((m) => m.membershipId));
+        staffMissingRates = r.people.filter((p) => p.minutes > 0 && missing.has(p.membershipId) && p.branchIds.some((id) => ids.has(id))).length;
+        const uncovered = branches.filter((b) => !covered.has(b.id));
+        // Personel maliyeti raporu arşivdeki şubeyi okumaz; dönemde orada çalışılmışsa maliyet eksiktir.
+        const incomplete = uncovered.some((b) => !b.archived) || (await this.anyAttendance(access, uncovered, range));
+        staff = incomplete ? 'PARTIAL' : 'OK';
       } catch (e) {
         this.logger.warn(`Personel maliyeti alınamadı: ${(e as Error).message}`);
         staff = 'UNAVAILABLE';
@@ -720,10 +747,12 @@ export class FinanceReportsService {
 
     const revenueByDay = new Map<string, number>();
     const manualDays = new Set<string>();
+    let hasRevenue = false;
     for (const k of new Set([...base.revenue.till.keys(), ...base.revenue.manual.keys()])) {
       const [branchId, day] = k.split('|');
       const r = base.revenue.of(branchId, day);
       revenueByDay.set(day, (revenueByDay.get(day) ?? 0) + (r.net ?? 0));
+      if (r.source !== 'NONE') hasRevenue = true;
       if (r.source === 'MANUAL') manualDays.add(day);
     }
     const expenseByDay = new Map(base.expenseRows.map((r) => [dayOf(r.businessDate), r._sum.amount ?? 0]));
@@ -755,6 +784,8 @@ export class FinanceReportsService {
       if (manualDays.has(day)) a.manual = true;
     }
     const seesStaff = staff === 'OK' || staff === 'PARTIAL';
+    // Eksik maliyetle hesaplanan oran kesin bir marj gibi görünür: ücreti girilmemiş kişi varken de verilmez.
+    const exact = staff === 'OK' && !staffMissingRates;
     const rows = keys.map((k) => {
       const a = acc.get(k)!;
       const p = profitOf({ ...a, staffCost: seesStaff ? a.staffCost : null });
@@ -768,7 +799,7 @@ export class FinanceReportsService {
         otherPayments: a.otherPayments,
         otherCollections: a.otherCollections,
         profit: p.profit,
-        marginPct: p.margin,
+        marginPct: exact ? p.margin : null,
         hasManualRevenue: a.manual,
       };
     });
@@ -789,8 +820,11 @@ export class FinanceReportsService {
       groupBy: size,
       spread,
       rows,
-      total: { ...totals, profit: p.profit, marginPct: p.margin },
+      total: { ...totals, profit: p.profit, marginPct: exact ? p.margin : null },
+      /** Dönemde ciro kaydı var mı? Satış ve iadesi birbirini götüren dönemin cirosu 0'dır, "kayıt yok" değildir. */
+      hasRevenue,
       staffCostStatus: staff,
+      staffMissingRates,
       /** Sabit maliyetlerin içinde henüz ödenmemiş (beklenen) tutar. */
       pendingFixedCosts: pendingFixed,
       disclaimer: 'Bu tablo işletme içi bir tahmindir: ciro, girilen giderler, sabit maliyetler ve personel maliyetinden hesaplanır. Muhasebe kaydı ya da resmi kâr-zarar tablosu değildir; vergi, amortisman ve stok hareketi içermez.',
@@ -804,6 +838,12 @@ export class FinanceReportsService {
 
   async profitExport(access: Access, q: ReportQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     const r = await this.profitData(access, q);
+    const staffNote =
+      r.staffCostStatus === 'NO_PERMISSION' ? t(lang, 'Görme yetkiniz yok; kâra katılmadı')
+      : r.staffCostStatus === 'UNAVAILABLE' ? t(lang, 'Hesaplanamadı; kâra katılmadı')
+      : r.staffCostStatus === 'PARTIAL' ? t(lang, 'Eksik; gerçek kâr daha düşük olabilir')
+      : r.staffMissingRates ? t(lang, 'Eksik: {n} kişinin ücreti girilmemiş; gerçek kâr daha düşük olabilir', { n: r.staffMissingRates })
+      : t(lang, 'Eksiksiz');
     type R = (typeof r.rows)[number];
     const columns: CsvColumn<R>[] = [
       { header: t(lang, 'Dönem'), value: (x) => x.label },
@@ -815,6 +855,8 @@ export class FinanceReportsService {
       { header: t(lang, 'Diğer tahsilatlar (TL)'), value: (x) => x.otherCollections / 100 },
       { header: t(lang, 'Tahmini kâr (TL)'), value: (x) => x.profit / 100 },
       { header: t(lang, 'Kâr oranı (%)'), value: (x) => x.marginPct },
+      // Eksik maliyet dosyada da söylenir: oranın neden boş, kârın neden yüksek olabileceği anlaşılsın.
+      { header: t(lang, 'Personel maliyeti durumu'), value: () => staffNote },
     ];
     return exportFile(q.format, `tahmini-kar-${r.from}_${r.to}`, t(lang, 'Tahmini kâr'), columns, r.rows, { from: r.from, to: r.to, groupBy: r.groupBy, spread: r.spread, businessId: q.businessId ?? null, branchId: q.branchId ?? null });
   }

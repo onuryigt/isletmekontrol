@@ -641,6 +641,8 @@ const sozluk: Record<string, string> = {
   "{outside} kalem yeni tarih aralığının dışında kalıyor; önce kalemleri düzeltin.": "يقع {outside} بند خارج نطاق التاريخ الجديد؛ صحّحوا البنود أولًا.",
   "{productName}: birim bulunamadı ya da arşivlenmiş.": "{productName}: لم يُعثر على الوحدة أو أنها مؤرشفة.",
   "{productName}: {ad} birimi ürünün stok birimine ({ad2}) çevrilemez.": "{productName}: لا يمكن تحويل الوحدة {ad} إلى وحدة مخزون المنتج ({ad2}).",
+  "Bazı fiyatlar son alış fiyatından belirgin biçimde farklı; kontrol edip onaylayın.": "تختلف بعض الأسعار اختلافًا واضحًا عن آخر سعر شراء؛ راجعوها ثم اعتمدوها.",
+  "Bu istek kimliği daha önce başka bir kayıtta kullanılmış. Kayıtları kontrol edin; işlem yoksa yeniden girin.": "استُخدم معرّف الطلب هذا من قبل في سجل آخر. راجعوا السجلات؛ وإذا لم تجدوا العملية فأدخلوها من جديد.",
   "{sayi} satırda fiyat son alış fiyatından %{threshold} ya da daha fazla sapıyor; kontrol edip onaylayın.": "في {sayi} سطر ينحرف السعر عن آخر سعر شراء بنسبة %{threshold} أو أكثر؛ راجعوه ثم اعتمدوه.",
   "{sayi} satırın sayım farkı {miktar} TL eşiğini aşıyor; eşitlemeden önce bu ürünler ikinci kez sayılmalı: {liste}.": "فرق الجرد في {sayi} سطر يتجاوز حد {miktar} TL؛ قبل المطابقة يجب جرد هذه المنتجات مرة ثانية: {liste}.",
   "{sayi} soru eksik: {liste}{deger}": "عدد الأسئلة الناقصة: {sayi}: {liste}{deger}",
@@ -742,6 +744,11 @@ const sozluk: Record<string, string> = {
   "Şubede bir satış deposu olmalı. Satış deposunu değiştirmek için diğer depoyu satış deposu yapın.": "يجب أن يكون في الفرع مستودع بيع. لتغيير مستودع البيع اجعلوا المستودع الآخر مستودعَ البيع.",
   "Şubeye özel": "خاص بالفرع",
   "Tek seferde en çok {sayi} satır düzeltilebilir.": "يمكن تصحيح {sayi} صفًا كحد أقصى في المرة الواحدة.",
+  "{ad}: bu transferde aynı ürünün farklı fiyatlı satırları var; hangisinin değiştiği anlaşılamadığı için kaydedilmedi. Düzeltmeyi maliyeti görebilen biri yapsın.": "{ad}: يحتوي هذا التحويل على أسطر للمنتج نفسه بأسعار مختلفة. تعذّر تحديد السطر الذي تغيّر، لذلك لم يُحفظ شيء. اطلبوا إجراء التصحيح ممن يمكنه رؤية التكلفة.",
+  "Transferin satırları bu arada değişti. Sayfayı yenileyip yeniden deneyin.": "تغيّرت أسطر التحويل في هذه الأثناء. حدّثوا الصفحة وحاولوا مرة أخرى.",
+  "Aynı transfer satırı iki kez gönderildi.": "أُرسل سطر التحويل نفسه مرتين.",
+  "Fiyatı belli olmayan satır: {sayi}. Toplam bu satırları içermez.": "أسطر بلا سعر: {sayi}. لا يشملها الإجمالي.",
+  "Fiyatsız satır": "أسطر بلا سعر",
 };
 
 export default sozluk;

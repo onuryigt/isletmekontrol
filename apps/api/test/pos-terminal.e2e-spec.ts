@@ -153,6 +153,11 @@ describe('POS-1 terminal ve PIN', () => {
     expect(session).toMatch(/^pss_/);
     const me = await terminal(t.deviceToken, session).get('/pos/session').expect(200);
     expect(me.body.staff).toMatchObject({ membershipId: cashier.membershipId, name: 'Ayşe Kasa' });
+    // Cihaz anahtarı ve PIN oturumu kişi oturumu gibi yenilenmez.
+    for (const key of [t.deviceToken, session]) {
+      const refused = await request(app.getHttpServer()).post('/auth/session/renew').set('Authorization', `Bearer ${key}`).set('X-Pos-Session', session).expect(401);
+      expect(refused.body.code).toBeUndefined();
+    }
     // Oturum başka terminalde geçmez.
     const t2 = await pairedTerminal(A, A.branchId, 'Kasa öteki');
     await terminal(t2.deviceToken, session).get('/pos/session').expect(401);

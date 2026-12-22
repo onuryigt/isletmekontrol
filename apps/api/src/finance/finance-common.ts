@@ -7,7 +7,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import type { PermissionKey } from '../access/permissions';
-import { addDays, businessDayShift, localClock, zonedInstant } from '../common/clock';
+import { addDays, recordedClock, recordedDayShift, zonedInstant } from '../common/clock';
 import type { Tx } from '../db/prisma.service';
 import { currentRequestMeta } from '../db/request-context';
 import { effectiveAccountState } from '../billing/account-state';
@@ -70,15 +70,20 @@ const toFinBranch = (b: BranchRow): FinBranch => ({
   businessId: b.businessId,
   businessName: b.business.name,
   tz: b.timezone ?? b.business.timezone,
-  shift: b.dayCutoffHour != null ? b.dayCutoffHour * 60 : b.salesTarget ? businessDayShift({ openHour: b.salesTarget.openHour, closeHour: b.salesTarget.closeHour }) : 0,
+  shift: recordedDayShift(b.dayCutoffHour, b.salesTarget),
   archived: !!(b.archivedAt || b.business.archivedAt),
 });
 
-/** Şubeyi getirir ve izinlerden biriyle kapsandığını denetler. */
-export async function coveredBranch(tx: Tx, access: Access, branchId: string, perms: readonly PermissionKey[], opts: { active?: boolean } = {}): Promise<FinBranch> {
+/** Şubenin kapsam denetimi yapılmamış hali: yalnız kimliği oturumdan gelen şube için. */
+export async function finBranch(tx: Tx, branchId: string): Promise<FinBranch> {
   const row = await tx.branch.findUnique({ where: { id: branchId }, select: BRANCH_SELECT });
   if (!row) throw new NotFoundException('Şube bulunamadı.');
-  const b = toFinBranch(row);
+  return toFinBranch(row);
+}
+
+/** Şubeyi getirir ve izinlerden biriyle kapsandığını denetler. */
+export async function coveredBranch(tx: Tx, access: Access, branchId: string, perms: readonly PermissionKey[], opts: { active?: boolean } = {}): Promise<FinBranch> {
+  const b = await finBranch(tx, branchId);
   if (!perms.some((p) => access.coversBranch(p, b))) throw new ForbiddenException('Bu şube yetki alanınızda değil.');
   if (opts.active && b.archived) throw new BadRequestException('Arşivlenmiş şubeye kayıt girilemez.');
   return b;
@@ -173,8 +178,17 @@ export function mustDay(value: string, label = 'Tarih'): string {
 
 /** Şubenin şu anki iş günü ve o günün bittiği an. */
 export function businessToday(b: FinBranch, now: Date): string {
-  const c = localClock(now, b.tz);
-  return c.minute < b.shift ? addDays(c.day, -1) : c.day;
+  return recordedClock(now, b.tz, b.shift).day;
+}
+
+/**
+ * Şubelerin süren iş günlerinin en ilerisi. Arşivdeki şube günü belirlemez;
+ * kapsamda yalnız arşiv varsa belirler (genel bakış ve asistanla aynı kural).
+ */
+export function latestToday(branches: FinBranch[], now: Date): string {
+  const live = branches.filter((b) => !b.archived);
+  const days = (live.length ? live : branches).map((b) => businessToday(b, now)).sort();
+  return days.at(-1) ?? dayOf(now);
 }
 
 export const dayStart = (b: FinBranch, day: string) => zonedInstant(day, b.shift, b.tz);
@@ -241,44 +255,31 @@ export async function paymentLines(tx: Tx, accountId: string, businessId: string
 export const dayKey = (branchId: string, day: string) => `${branchId}|${day}`;
 
 /**
- * Şubelerin [from, to] iş günlerindeki kasa verisi: net satış, fiş sayısı
- * ve ödemeler. İş günü, şubenin saat dilimi ve gün kaymasıyla belirlenir
- * (Z raporu mutabakatıyla aynı kural). İptal fişler sayılmaz, iade düşülür.
+ * Şubelerin [from, to] iş günlerindeki kasa verisi: ciro (ciro dışı tutar
+ * düşülmüş), alınan para, fiş sayısı ve ödemeler. Gün, satışın kayıtlı iş
+ * günüdür (satış raporlarıyla aynı). İptal fişler sayılmaz, iade düşülür.
  */
 export async function tillDays(tx: Tx, branches: FinBranch[], from: string, to: string): Promise<Map<string, TillDay>> {
   const out = new Map<string, TillDay>();
   if (!branches.length) return out;
   const ids = branches.map((b) => b.id);
-  const tzs = branches.map((b) => b.tz);
-  const shifts = branches.map((b) => b.shift);
-  // Geniş bir zaman penceresiyle dizini kullan; iş günü süzgeci sorguda kesinleşir.
-  const lo = new Date(dbDate(from).getTime() - 2 * 86_400_000).toISOString();
-  const hi = new Date(dbDate(to).getTime() + 3 * 86_400_000).toISOString();
-  const dayExpr = Prisma.sql`((((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE b.tz) - make_interval(mins => b.shift))::date)`;
-  const base = Prisma.sql`
-    FROM sales s
-    JOIN unnest(${ids}::uuid[], ${tzs}::text[], ${shifts}::int[]) AS b(id, tz, shift) ON b.id = s.branch_id
-    WHERE s.status = 'COMPLETED'
-      AND s.sold_at >= (${lo}::timestamptz AT TIME ZONE 'UTC')
-      AND s.sold_at < (${hi}::timestamptz AT TIME ZONE 'UTC')
-      AND ${dayExpr} BETWEEN ${from}::date AND ${to}::date`;
-  const totals = await tx.$queryRaw<{ branch_id: string; day: string; net: number; receipts: number }[]>(Prisma.sql`
-    SELECT s.branch_id::text AS branch_id, to_char(${dayExpr}, 'YYYY-MM-DD') AS day,
-      COALESCE(SUM(CASE WHEN s.type = 'RETURN' THEN -s.total ELSE s.total END), 0)::float8 AS net,
+  const day = Prisma.sql`to_char(s.business_date, 'YYYY-MM-DD')`;
+  const where = Prisma.sql`s.status = 'COMPLETED' AND s.branch_id = ANY(${ids}::uuid[]) AND s.business_date BETWEEN ${from}::date AND ${to}::date`;
+  const totals = await tx.$queryRaw<{ branch_id: string; day: string; net: number; received: number; receipts: number }[]>(Prisma.sql`
+    SELECT s.branch_id::text AS branch_id, ${day} AS day,
+      COALESCE(SUM((CASE WHEN s.type = 'RETURN' THEN -1 ELSE 1 END) * (s.total - s.non_revenue_total)), 0)::float8 AS net,
+      COALESCE(SUM(CASE WHEN s.type = 'RETURN' THEN -s.total ELSE s.total END), 0)::float8 AS received,
       COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts
-    ${base}
+    FROM sales s
+    WHERE ${where}
     GROUP BY 1, 2`);
-  for (const r of totals) out.set(dayKey(r.branch_id, r.day), { net: Math.round(Number(r.net)), receipts: Number(r.receipts), payments: [] });
+  for (const r of totals) out.set(dayKey(r.branch_id, r.day), { net: Math.round(Number(r.net)), received: Math.round(Number(r.received)), receipts: Number(r.receipts), payments: [] });
   const pays = await tx.$queryRaw<{ branch_id: string; day: string; method: string; label: string | null; amount: number }[]>(Prisma.sql`
-    SELECT s.branch_id::text AS branch_id, to_char(${dayExpr}, 'YYYY-MM-DD') AS day,
+    SELECT s.branch_id::text AS branch_id, ${day} AS day,
       COALESCE(p.method::text, 'UNKNOWN') AS method, p.label AS label,
       COALESCE(SUM(CASE WHEN s.type = 'RETURN' THEN -COALESCE(p.amount, s.total) ELSE COALESCE(p.amount, s.total) END), 0)::float8 AS amount
-    ${Prisma.sql`FROM sales s LEFT JOIN sale_payments p ON p.sale_id = s.id
-    JOIN unnest(${ids}::uuid[], ${tzs}::text[], ${shifts}::int[]) AS b(id, tz, shift) ON b.id = s.branch_id
-    WHERE s.status = 'COMPLETED'
-      AND s.sold_at >= (${lo}::timestamptz AT TIME ZONE 'UTC')
-      AND s.sold_at < (${hi}::timestamptz AT TIME ZONE 'UTC')
-      AND ${dayExpr} BETWEEN ${from}::date AND ${to}::date`}
+    FROM sales s LEFT JOIN sale_payments p ON p.sale_id = s.id
+    WHERE ${where}
     GROUP BY 1, 2, 3, 4`);
   for (const r of pays) {
     const d = out.get(dayKey(r.branch_id, r.day));

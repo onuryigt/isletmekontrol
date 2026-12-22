@@ -69,7 +69,7 @@ function Screen({ link }: { link?: string }) {
   const stage = data && <DisplayStage design={design} name={data.business.name} logo={logo}
     slide={slide} onFailure={id => postpone(old => ({ ...old, [id]: Date.now() + 60000 }))} />;
   const aside = qr || (slide && data?.mode === 'PAYING');
-  return <Stack component="main" sx={{ height: '100dvh', overflow: 'hidden', ...displayColors(design.background),
+  return <Stack component="main" sx={{ height: 'var(--rp-screen-height, 100dvh)', overflow: 'hidden', ...displayColors(design.background),
     fontSize: 'clamp(17px, 3vmin, 50px)', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
     {offline && <Alert severity="warning">Bağlantı yok. Kasa bağlantısı bekleniyor.</Alert>}
     {data && <>

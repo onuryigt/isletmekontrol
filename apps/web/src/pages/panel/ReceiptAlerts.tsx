@@ -33,14 +33,15 @@ import {
   Typography,
 } from '@mui/material';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { FormEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
 import type { SaleAlertBranchSettings, SaleAlertCounts, SaleAlertRow, SaleAlertSummary } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
+import { isMixedCurrency, MixedCurrencyNotice } from '../../components/MixedCurrencyNotice';
 import { SectionCard, StatTile, StatusBadge } from '../../components/ui';
 import { saveBlob } from '../../lib/download';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, fmtPct } from '../../lib/format';
-import { SALE_RULES_INVALIDATE, useAccountMutation, useSaleAlerts, useSaleAlertSettings } from '../../lib/queries';
+import { SALE_RULES_INVALIDATE, useAccountMutation, useBusinesses, useSaleAlerts, useSaleAlertSettings } from '../../lib/queries';
 import {
   ALERT_KINDS,
   alertExportPath,
@@ -67,6 +68,16 @@ const count = (n: number) => fmtNumber(n, 3);
 
 type Update = (patch: Partial<ReceiptFilters>) => void;
 
+// İndirme sürerken hesap veya filtre değişirse geç gelen dosyayı kaydetme.
+export function useReceiptExportScope(enabled: boolean, scope = '') {
+  const active = useMemo(() => ({ current: false }), [scope, enabled]);
+  useLayoutEffect(() => {
+    active.current = enabled;
+    return () => { active.current = false; };
+  }, [active, enabled]);
+  return active;
+}
+
 export function ReceiptAlerts({
   filters,
   update,
@@ -88,29 +99,43 @@ export function ReceiptAlerts({
   const [downloadError, setDownloadError] = useState<unknown>(null);
   const [downloading, setDownloading] = useState(false);
 
+  // Özet veya dosya karma para biriminde reddedilir. Tekil fişler
+  // yine de açılabilir, her tutar kendi kayıtlı para birimiyle gösterilir.
+  const mixedError = [summary.error, list.error, downloadError].find(isMixedCurrency);
+  const currencies = [
+    !summary.isPlaceholderData && summary.data?.currencies,
+    !list.isPlaceholderData && list.data?.currencies,
+  ].find((codes): codes is string[] => !!codes && codes.length > 1);
+  const mixed = !!mixedError || !!currencies;
+  const data = enabled && !mixed && !summary.error && !summary.isPlaceholderData ? summary.data : undefined;
+  const totals = data?.totals;
+  const filtered = filters.alertKind !== 'ALL' || filters.review !== 'ALL';
+  const nothing = !!totals && totals.total === 0 && !filtered;
+  const available = !!data && !!list.data && !list.error && !list.isPlaceholderData && !nothing;
+  const active = useReceiptExportScope(available, alertExportPath(filters, 'suspicious'));
+  const exportDisabled = !available || downloading;
+
   async function downloadCsv() {
+    if (exportDisabled) return;
     setDownloadError(null);
     setDownloading(true);
     try {
       const out = await api.download(alertExportPath(filters, 'suspicious'), `supheli-islemler_${filters.from}_${filters.to}.csv`);
-      saveBlob(out.blob, out.filename);
+      if (active.current) saveBlob(out.blob, out.filename);
     } catch (e) {
-      setDownloadError(e);
+      if (active.current) setDownloadError(e);
     } finally {
       setDownloading(false);
     }
   }
 
-  const totals = summary.data?.totals;
-  const filtered = filters.alertKind !== 'ALL' || filters.review !== 'ALL';
-  const nothing = !!totals && totals.total === 0 && !filtered;
-
   return (
     <>
-      <ErrorAlert error={summary.error} />
-      <ErrorAlert error={downloadError} />
+      {enabled && mixed && <MixedCurrencyNotice error={mixedError} currencies={currencies} />}
+      {!isMixedCurrency(summary.error) && <ErrorAlert error={summary.error} />}
+      {!isMixedCurrency(downloadError) && <ErrorAlert error={downloadError} />}
       {enabled && summary.isPending && <Loading label={translate('Özet yükleniyor')} rows={1} />}
-      {totals && <Tiles t={totals} />}
+      {totals && <Tiles t={totals} currency={data?.currency} />}
 
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
         <TextField select label={translate('İşlem türü')} value={filters.alertKind} onChange={(e) => update({ alertKind: e.target.value as AlertKindFilter })} sx={{ minWidth: 220 }}>
@@ -131,7 +156,7 @@ export function ReceiptAlerts({
         <Button variant="outlined" startIcon={<TuneIcon />} onClick={() => setRulesOpen(true)}>
           {translate('Kurallar')}
         </Button>
-        <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void downloadCsv()} disabled={!enabled || downloading || nothing}>
+        <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void downloadCsv()} disabled={exportDisabled}>
           {translate('CSV indir')}
         </Button>
       </Stack>
@@ -148,9 +173,9 @@ export function ReceiptAlerts({
         />
       ) : (
         <>
-          <ErrorAlert error={list.error} />
+          {!isMixedCurrency(list.error) && <ErrorAlert error={list.error} />}
           {enabled && list.isPending && <Loading label={translate('Şüpheli işlemler yükleniyor')} />}
-          {list.data && (
+          {enabled && !list.error && list.data && (
             <AlertTable
               rows={list.data.rows}
               total={list.data.total}
@@ -161,14 +186,14 @@ export function ReceiptAlerts({
               onReview={setReviewing}
             />
           )}
-          {summary.data && (summary.data.staff.length > 0 || summary.data.branches.length > 0) && (
+          {data && (data.staff.length > 0 || data.branches.length > 0) && (
             <Grid container spacing={2} sx={{ mt: 0.5 }}>
               <Grid size={{ xs: 12, lg: 6 }}>
                 <Breakdown
                   title={translate('Personele göre')}
                   subtitle={translate('Fişin personeli kasadan geldiyse. Ada dokununca yalnızca o kişinin fişleri listelenir.')}
                   first={translate('Personel')}
-                  rows={summary.data.staff.map((r) => ({
+                  rows={data.staff.map((r) => ({
                     ...r,
                     key: r.membershipId ?? `ad:${r.name ?? ''}`,
                     name: r.name ?? translate('Belirtilmemiş'),
@@ -181,7 +206,7 @@ export function ReceiptAlerts({
                   title={translate('Şubeye göre')}
                   subtitle={translate('Ada dokununca yalnızca o şube gösterilir.')}
                   first={translate('Şube')}
-                  rows={summary.data.branches.map((r) => ({
+                  rows={data.branches.map((r) => ({
                     ...r,
                     key: r.branchId,
                     name: r.branchName,
@@ -211,8 +236,8 @@ export function ReceiptAlerts({
   );
 }
 
-function Tiles({ t }: { t: SaleAlertCounts }) {
-  const money = (n: number, total: number, what = '') => (n ? `${what}${fmtMoney(total)}` : 'yok');
+function Tiles({ t, currency }: { t: SaleAlertCounts; currency?: string | null }) {
+  const money = (n: number, total: number, what = '') => (n ? `${what}${fmtMoney(total, currency)}` : 'yok');
   return (
     <Grid container spacing={2} sx={{ mb: 2 }}>
       <Grid size={{ xs: 6, md: 3 }}>
@@ -302,10 +327,10 @@ function AlertTable(props: { rows: SaleAlertRow[]; total: number; page: number; 
                     <StatusBadge status={kind.status} label={translate(kind.label)} />
                   </TableCell>
                   <TableCell align="right" sx={numeric}>
-                    {fmtMoney(r.total)}
+                    {fmtMoney(r.total, r.currency)}
                   </TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap', ...numeric }}>
-                    {r.discountTotal > 0 ? `${fmtMoney(r.discountTotal)} (${fmtPct(r.discountPct)})` : '–'}
+                    {r.discountTotal > 0 ? `${fmtMoney(r.discountTotal, r.currency)} (${fmtPct(r.discountPct)})` : '–'}
                   </TableCell>
                   <TableCell>
                     <StatusBadge status={review.status} label={translate(review.label)} />
@@ -408,12 +433,14 @@ function RuleGroup({ title, text, children }: { title: string; text: string; chi
  */
 export function AlertRulesDialog({ initialBranchId, onClose }: { initialBranchId: string; onClose(): void }) {
   const settings = useSaleAlertSettings();
+  const businesses = useBusinesses();
   const [branchId, setBranchId] = useState(initialBranchId);
   const [form, setForm] = useState<RulesForm | null>(null);
   const [errors, setErrors] = useState<Partial<Record<keyof RulesForm, string>>>({});
   const [saved, setSaved] = useState<string | null>(null);
   const branches = settings.data?.branches ?? [];
   const current: SaleAlertBranchSettings | undefined = branches.find((b) => b.branchId === branchId) ?? branches[0];
+  const currency = businesses.data?.find((b) => b.id === current?.businessId)?.currency;
   const save = useAccountMutation<{ id: string; body: RulesBody }>((api, v) => api.put(`/sales-alerts/settings/${v.id}`, v.body), SALE_RULES_INVALIDATE);
   const reset = useAccountMutation<string>((api, id) => api.delete(`/sales-alerts/settings/${id}`), SALE_RULES_INVALIDATE);
 
@@ -451,7 +478,7 @@ export function AlertRulesDialog({ initialBranchId, onClose }: { initialBranchId
       disabled={readOnly || disabled}
       error={!!errors[key]}
       helperText={errors[key] ?? translate('Boş: tutar sınırı yok')}
-      slotProps={{ input: { endAdornment: <InputAdornment position="end">{translate('TL')}</InputAdornment> }, htmlInput: { inputMode: 'decimal' } }}
+      slotProps={{ input: { endAdornment: <InputAdornment position="end">{currency && currency !== 'TRY' ? currency : translate('TL')}</InputAdornment> }, htmlInput: { inputMode: 'decimal' } }}
       sx={{ maxWidth: 240 }}
     />
   );

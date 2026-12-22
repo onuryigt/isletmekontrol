@@ -1,3 +1,4 @@
+import { readDemo } from '../../components/DemoNotice';
 import Visibility from "@mui/icons-material/Visibility";
 import VisibilityOff from "@mui/icons-material/VisibilityOff";
 import { IconButton, InputAdornment, Button, Checkbox, FormControlLabel, Link, Stack, TextField, Typography } from '@mui/material';
@@ -111,15 +112,15 @@ export function LoginPage() {
               </IconButton>
             </InputAdornment>
           ) } }} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-          <Link component={RouterLink} to="/sifremi-unuttum" variant="body2" sx={{ alignSelf: 'flex-end', display: 'inline-flex', alignItems: 'center', minHeight: 36 }}>
+          {!readDemo() && <Link component={RouterLink} to="/sifremi-unuttum" variant="body2" sx={{ alignSelf: 'flex-end', display: 'inline-flex', alignItems: 'center', minHeight: 36 }}>
             {t('Parolamı unuttum')}
-          </Link>
+          </Link>}
           <Button type="submit" variant="contained" size="large" disabled={busy || !email || !password}>
             {t('Giriş yap')}
           </Button>
         </Stack>
       </form>
-      {!isStaffSite() && <Typography sx={{ mt: 3, pt: 2.5, borderTop: 1, borderColor: 'divider' }} color="text.secondary" textAlign="center">
+      {!isStaffSite() && !readDemo() && <Typography sx={{ mt: 3, pt: 2.5, borderTop: 1, borderColor: 'divider' }} color="text.secondary" textAlign="center">
         {t('Hesabınız yok mu?')}{' '}
         <Link component={RouterLink} to="/kayit">
           {t('Ücretsiz deneyin')}

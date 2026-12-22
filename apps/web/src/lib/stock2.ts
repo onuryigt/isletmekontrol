@@ -307,7 +307,7 @@ export interface CountList {
   from: string;
   to: string;
   items: CountRow[];
-  total: { count: number; open: number; submitted: number; approved: number; diffAmount: number };
+  total: { count: number; open: number; submitted: number; approved: number; diffAmount: number | null };
   canCreate: boolean;
 }
 
@@ -392,7 +392,7 @@ export interface CountCheck {
     diffAmount: number | null;
     errorRate: number | null;
   }[];
-  recurring: { productId: string; productName: string; times: number; total: number; amount: number }[];
+  recurring: { productId: string; productName: string; times: number; total: number; amount: number | null }[];
   total: { diffAmount: number | null; products: number; counted: number };
 }
 
@@ -426,7 +426,8 @@ export interface TransferRow {
   crossBusiness: boolean;
   invoiced: boolean;
   vatRate: number;
-  totalAmount: number;
+  unpricedCount?: number | null;
+  totalAmount: number | null;
   lineCount: number;
   note: string | null;
   sentByName: string;
@@ -444,8 +445,8 @@ export interface TransferList {
   from: string;
   to: string;
   items: TransferRow[];
-  groups: { productId: string; productName: string; productCode: string; unit: string; quantity: number; amount: number; transfers: number }[] | null;
-  total: { count: number; amount: number; inTransit: number };
+  groups: { productId: string; productName: string; productCode: string; unit: string; quantity: number; amount: number | null; unpricedCount?: number | null; transfers: number }[] | null;
+  total: { count: number; amount: number | null; unpricedCount?: number | null; inTransit: number };
   canCreate: boolean;
 }
 
@@ -465,9 +466,10 @@ export interface TransferDetail extends TransferRow {
     baseUnit: string;
     targetQuantity: number;
     targetUnit: string;
-    unitPrice: number;
+    exactUnitPrice?: number | null;
+    unitPrice: number | null;
     discountBp: number;
-    lineTotal: number;
+    lineTotal: number | null;
     baseCost: number | null;
     receivedQuantity?: number | null;
     damagedQuantity?: number | null;
@@ -475,16 +477,16 @@ export interface TransferDetail extends TransferRow {
     differenceReasonLabel?: string | null;
     differenceNote?: string | null;
     /** Kayıp değeri (kuruş): yolda kayıp sayılan eksik ve hasarlı kısım. */
-    lossAmount?: number;
+    lossAmount?: number | null;
   }[];
   shortageAction?: ShortageAction | null;
   shortageActionLabel?: string | null;
   receiveNote?: string | null;
   photos?: TransferPhoto[];
   requests?: { id: string; documentNo: string }[];
-  invoices: { id: string; kind: 'SALES' | 'PURCHASE' | 'DISPATCH'; status: string; documentNo: string; branchId: string; grandTotal: number }[];
+  invoices: { id: string; kind: 'SALES' | 'PURCHASE' | 'DISPATCH'; status: string; documentNo: string; branchId: string; grandTotal: number | null }[];
   /** Teslim farkından açılmış fark (iade) faturası taslakları. */
-  differenceInvoices?: { id: string; kind: 'SALES' | 'PURCHASE'; status: string; documentNo: string; branchId: string; grandTotal: number }[];
+  differenceInvoices?: { id: string; kind: 'SALES' | 'PURCHASE'; status: string; documentNo: string; branchId: string; grandTotal: number | null }[];
   can: { edit: boolean; receive: boolean; cancel: boolean; invoice: boolean; addPhoto?: boolean; differenceInvoice?: boolean };
 }
 
@@ -529,7 +531,7 @@ export interface TransferDifferenceRow {
   note: string | null;
   shortageAction: ShortageAction | null;
   shortageActionLabel: string;
-  lossAmount: number;
+  lossAmount: number | null;
   photoCount: number;
 }
 
@@ -537,7 +539,7 @@ export interface TransferDifferences {
   from: string;
   to: string;
   items: TransferDifferenceRow[];
-  total: { transfers: number; lines: number; short: number; over: number; damaged: number; lossAmount: number };
+  total: { transfers: number; lines: number; short: number; over: number; damaged: number; lossAmount: number | null };
 }
 
 export interface TransferTargets {

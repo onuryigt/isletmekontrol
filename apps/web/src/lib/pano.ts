@@ -4,6 +4,7 @@
  * dosyasıyla çakışmasın).
  */
 import { ApiError } from '../api/client';
+import type { DailyOverview, SalesCurrency } from '../api/types';
 import { useAccountQuery } from './queries';
 import { t, tx } from '../i18n';
 
@@ -52,7 +53,14 @@ export interface PanoWeek {
   partial: boolean;
 }
 
-export interface PanoPeriod {
+type OverviewCurrency = Pick<DailyOverview, 'currency' | 'currencies' | 'currencyTotals' | 'laborCurrency' | 'laborCurrencies'>;
+
+/** Eski yanıtlar iki alanı da göndermez. Açıkça null gelen birimi oran hesabında kullanma. */
+export function canCompareLabor(d: OverviewCurrency): boolean {
+  return d.currency !== null && d.laborCurrency !== null && (d.currency ?? 'TRY') === (d.laborCurrency ?? 'TRY');
+}
+
+export interface PanoPeriod extends OverviewCurrency {
   period: PanoPeriodInfo;
   timeZone: string;
   asOf: string;
@@ -98,7 +106,7 @@ export interface PanoFreshness {
   counts: Record<FreshnessState, number>;
 }
 
-export interface PanoPulse {
+export interface PanoPulse extends SalesCurrency {
   asOf: string;
   inside: number | null;
   todayNet: number | null;

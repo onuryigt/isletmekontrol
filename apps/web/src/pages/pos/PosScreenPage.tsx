@@ -1,3 +1,4 @@
+import { samePerson, sameSession } from '../../lib/sessionClock';
 import { Box, Button, Paper, Stack, Typography } from '@mui/material';
 import { ApiError } from '../../api/client';
 import { TerminalRollout } from './TerminalRollout';
@@ -15,7 +16,7 @@ import { RegisterWorkspace } from './RegisterWorkspace';
  * ekran son bilinen hallerle (IndexedDB) çevrimdışı kipte açılır; PIN girişi
  * cihazdaki kayıtla yapılabilir; kesikken eşleme kaldırılamaz.
  */
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { API_BASE } from '../../config';
 import type { StaffSession, TerminalHome } from '../../lib/pos';
@@ -29,7 +30,8 @@ import { type OfflineAvailability, offlineAvailability, offlineLogin, rememberPi
 import { OfflineRuntime } from './offline/runtime';
 import { OfflineLayer } from './OfflineLayer';
 import { PairScreen } from './PairScreen';
-import { LanguageScope } from './terminalLanguage';
+import { LanguageScope, useLanguage } from './terminalLanguage';
+import { DemoLabel } from '../../components/DemoNotice';
 import type { Destination } from './TerminalTools';
 import { shellNav } from './PosShell';
 import { PinScreen } from './PinScreen';
@@ -42,21 +44,43 @@ import { TerminalApp } from './TerminalApp';
 import { useSalesManifest } from './Handheld';
 import { ErrorScreen, LoadingScreen, ModuleDisabledScreen } from './StatusScreens';
 
+function TerminalDemoLabel() {
+  const setLabel = useContext(DemoLabel);
+  const { t } = useLanguage();
+  useLayoutEffect(() => {
+    setLabel?.(t('Deneme ortamı · Yalnızca örnek veri kullanın', 'Demo · Use sample data only'));
+    return () => setLabel?.();
+  }, [setLabel, t]);
+  return null;
+}
 /** Rota bileşeni (/satis). */
 export function PosScreenPage() {
   useSalesManifest();
   const { fetchImpl, token, accountId, accounts, loading } = useSession();
-  const expected = token ? accountId : null;
+  // Panelin süresi dolduğunda açık adisyonu yeniden kurma. Kayıt yalnız
+  // cihazın hesabını sınırlar; personel yetkisini yine terminal doğrular.
+  const boundAccount = useRef(token ? accountId : null);
+  useEffect(() => {
+    if (token) boundAccount.current = accountId;
+  }, [token, accountId]);
+  const expected = token ? accountId : boundAccount.current;
   const [changed, setChanged] = useState(false);
   useEffect(() => {
     const guard = (event: StorageEvent) => {
+      if (event.key === 'ik.token' && sameSession(event.oldValue, event.newValue)) return;
+      if (event.key === 'ik.token' && event.oldValue && event.newValue && samePerson(event.oldValue, event.newValue)
+        && boundAccount.current && readTerminalToken()) {
+        try {
+          if (localStorage.getItem('ik.account') === boundAccount.current) return;
+        } catch { /* Hesap doğrulanamıyorsa cihazı yeniden kontrol et. */ }
+      }
       if (event.key === null || ['ik.account','ik.token','ik.pos.terminal'].includes(event.key)) setChanged(true);
     };
     window.addEventListener('storage', guard);
     return () => window.removeEventListener('storage', guard);
   }, []);
   const { data: access } = useAccess();
-  return <PanelMember.Provider value={token ? access?.membershipId : null}>
+  return <PanelMember.Provider value={token ? access?.membershipId : expected ? undefined : null}>
     <RegisterWorkspace>
       {changed ? <AccountNotice changed /> : token && !expected
         ? loading ? <LoadingScreen /> : <AccountNotice select />
@@ -454,6 +478,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
   return (
     <OfflineProvider rt={rt}>
       <LanguageScope.Provider value={{ id: terminalId ?? '', languages: home?.settings?.settings?.languages }}>
+        <TerminalDemoLabel />
         <TerminalRollout terminalId={moduleError ? undefined : terminalId} token={deviceToken} fetchImpl={fetchImpl}>
           {screen}
           {deviceToken && home && home.settings?.role !== 'KIOSK' && (!closing || session) && <OfflineLayer login={loginOnline} />}

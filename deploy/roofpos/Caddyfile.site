@@ -1,0 +1,19 @@
+# Main site, a SEPARATE step after the subdomains in ./Caddyfile work.
+# Import after ./Caddyfile in the same public TLS edge; it defines (roof_proxy).
+# Point only the root and www records here. Leave MX and TXT untouched.
+roofpos.com {
+	# Sign-in and the till belong to their own hosts: a session or a till key
+	# saved under this name would not be seen there.
+	@account path /giris /giris/* /kayit /kayit/* /sifremi-unuttum /sifremi-unuttum/* /sifre-yenile /sifre-yenile/* /eposta-dogrula /eposta-dogrula/* /eposta-degistir /eposta-degistir/* /davet /davet/* /hesaplar /hesaplar/* /panel /panel/* /m /m/*
+	redir @account https://app.roofpos.com{uri} 302
+	@till path /satis /satis/*
+	redir @till https://pos.roofpos.com{uri} 302
+	import roof_proxy
+	# The app also claims every subdomain for HTTPS. Do not promise that for
+	# names (mail, old records) that this server does not control.
+	header >Strict-Transport-Security "max-age=31536000"
+}
+
+www.roofpos.com {
+	redir https://roofpos.com{uri} 301
+}

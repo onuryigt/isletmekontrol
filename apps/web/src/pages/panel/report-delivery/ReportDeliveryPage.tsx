@@ -43,7 +43,7 @@ import {
 import { useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
-import { ConfirmDialog, EmptyState, ErrorAlert, errorText, Loading, PageHeader } from '../../../components/common';
+import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { saveBlob } from '../../../lib/download';
 import { fmtDate, fmtDateTime } from '../../../lib/format';
 import { can } from '../../../lib/permissions';
@@ -244,7 +244,7 @@ function periodText(p: Record<string, string>): string | null {
 // E-posta abonelikleri
 // ---------------------------------------------------------------------------
 
-function SubscriptionsTab() {
+export function SubscriptionsTab() {
   const subs = useSubscriptions();
   const branches = useBranches();
   const businesses = useBusinesses();
@@ -398,12 +398,15 @@ function SubscriptionDialog({ initial, onClose }: { initial: ReportSubscription 
   const businesses = useBusinesses();
   const [draft, setDraft] = useState<SubscriptionDraft>(() => toDraft(initial));
   const [emailText, setEmailText] = useState(() => draft.emails.join(', '));
-  const [preview, setPreview] = useState<DigestPreview | null>(null);
   const canExternal = !!access.data && (access.data.role.isOwner || can(access.data, 'SALES_MANAGE'));
   const parsed = useMemo(() => parseEmails(emailText), [emailText]);
   const body = { ...draft, weekday: draft.frequency === 'WEEKLY' ? draft.weekday : null, emails: canExternal ? parsed.valid : [] };
   const save = useAccountMutation((a, b: typeof body) => (initial ? a.put(`/report-subscriptions/${initial.id}`, b) : a.post('/report-subscriptions', b)), [REPORT_SUBS_KEY]);
   const previewMut = useAccountMutation((a, b: typeof body) => a.post<DigestPreview>('/report-subscriptions/preview', b), []);
+  // Eski şubenin geç gelen sonucu yeni taslağa taşınmamalı.
+  const sameDraft = !!previewMut.variables && JSON.stringify(previewMut.variables) === JSON.stringify(body);
+  const scopeError = branches.error ?? businesses.error;
+  const scopeBlocked = !!scopeError || branches.isPending || businesses.isPending || branches.isFetching || businesses.isFetching;
 
   const scopeValue = draft.branchId ? `br:${draft.branchId}` : draft.businessId ? `bz:${draft.businessId}` : '';
   const setScope = (v: string) => setDraft((d) => ({ ...d, businessId: v.startsWith('bz:') ? v.slice(3) : null, branchId: v.startsWith('br:') ? v.slice(3) : null }));
@@ -421,6 +424,10 @@ function SubscriptionDialog({ initial, onClose }: { initial: ReportSubscription 
       <DialogTitle>{initial ? translate('Aboneliği düzenle') : translate('Yeni e-posta aboneliği')}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
+          <ErrorAlert error={scopeError} onRetry={() => {
+            if (branches.error && !branches.isFetching) void branches.refetch();
+            if (businesses.error && !businesses.isFetching) void businesses.refetch();
+          }} />
           {initial && (
             <Typography variant="body2" color="text.secondary">
               {translate('Kaydeden kişi aboneliğin sahibi olur; özet onun yetkisindeki şubelerle hesaplanır. Şu anki sahibi: {kisi}.', { kisi: initial.ownerName })}
@@ -476,7 +483,7 @@ function SubscriptionDialog({ initial, onClose }: { initial: ReportSubscription 
               ))}
             </TextField>
           </Stack>
-          <TextField select label={translate('Şube kapsamı')} value={scopeValue} onChange={(e) => setScope(e.target.value)} helperText={translate('Yalnız satışlarını görebildiğiniz şubeler özetlenir.')}>
+          <TextField select label={translate('Şube kapsamı')} disabled={scopeBlocked} value={scopeValue} onChange={(e) => setScope(e.target.value)} helperText={translate('Yalnız satışlarını görebildiğiniz şubeler özetlenir.')}>
             <MenuItem value="">{translate('Bütün şubeler')}</MenuItem>
             {(businesses.data ?? []).map((bz) => [
               <MenuItem key={`bz:${bz.id}`} value={`bz:${bz.id}`}>
@@ -536,16 +543,16 @@ function SubscriptionDialog({ initial, onClose }: { initial: ReportSubscription 
           />
           {errors.length > 0 && <Alert severity="info">{errors.join(' ')}</Alert>}
           <ErrorAlert error={save.error} onRetry={() => save.reset()} />
-          <ErrorAlert error={previewMut.error} onRetry={() => previewMut.reset()} />
-          {preview && <PreviewBody preview={preview} />}
+          {sameDraft && <ErrorAlert error={previewMut.error} onRetry={() => previewMut.reset()} />}
+          {!scopeBlocked && sameDraft && previewMut.data && !previewMut.error && <PreviewBody preview={previewMut.data} />}
         </Stack>
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
         <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-        <Button startIcon={<VisibilityOutlinedIcon />} disabled={errors.length > 0 || previewMut.isPending} onClick={() => previewMut.mutate(body, { onSuccess: (p) => setPreview(p) })}>
+        <Button startIcon={<VisibilityOutlinedIcon />} disabled={scopeBlocked || errors.length > 0 || previewMut.isPending || save.isPending} onClick={() => previewMut.mutate(body)}>
           {previewMut.isPending ? translate('Hazırlanıyor') : translate('Önizle')}
         </Button>
-        <Button variant="contained" disabled={errors.length > 0 || save.isPending} onClick={() => save.mutate(body, { onSuccess: onClose })}>
+        <Button variant="contained" disabled={scopeBlocked || errors.length > 0 || save.isPending || previewMut.isPending} onClick={() => save.mutate(body, { onSuccess: onClose })}>
           {save.isPending ? translate('Kaydediliyor') : translate('Kaydet')}
         </Button>
       </DialogActions>
@@ -625,8 +632,8 @@ function PreviewDialog({ title, id, onClose }: { title: string; id: string; onCl
           {translate('Bir sonraki gönderimde gidecek e-posta. Önizleme hiçbir şey göndermez.')}
         </Typography>
         {preview.isLoading && <Loading label={translate('Önizleme hazırlanıyor')} />}
-        {preview.error ? <Alert severity="error">{errorText(preview.error)}</Alert> : null}
-        {preview.data && <PreviewBody preview={preview.data} />}
+        <ErrorAlert error={preview.error} />
+        {!preview.error && preview.data && <PreviewBody preview={preview.data} />}
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{translate('Kapat')}</Button>

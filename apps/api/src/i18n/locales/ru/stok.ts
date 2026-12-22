@@ -641,6 +641,8 @@ const sozluk: Record<string, string> = {
   "{outside} kalem yeni tarih aralığının dışında kalıyor; önce kalemleri düzeltin.": "Позиций вне нового диапазона дат: {outside}; сначала исправьте позиции.",
   "{productName}: birim bulunamadı ya da arşivlenmiş.": "{productName}: единица не найдена или в архиве.",
   "{productName}: {ad} birimi ürünün stok birimine ({ad2}) çevrilemez.": "{productName}: единицу {ad} нельзя пересчитать в складскую единицу товара ({ad2}).",
+  "Bazı fiyatlar son alış fiyatından belirgin biçimde farklı; kontrol edip onaylayın.": "Некоторые цены заметно отличаются от последней цены закупки; проверьте и подтвердите.",
+  "Bu istek kimliği daha önce başka bir kayıtta kullanılmış. Kayıtları kontrol edin; işlem yoksa yeniden girin.": "Этот идентификатор запроса уже использован для другой записи. Проверьте записи; если операции нет, введите её заново.",
   "{sayi} satırda fiyat son alış fiyatından %{threshold} ya da daha fazla sapıyor; kontrol edip onaylayın.": "Строк, где цена отклоняется от последней цены закупки на {threshold}% или больше: {sayi}; проверьте и подтвердите.",
   "{sayi} satırın sayım farkı {miktar} TL eşiğini aşıyor; eşitlemeden önce bu ürünler ikinci kez sayılmalı: {liste}.": "Строк, где расхождение пересчёта превышает порог {miktar} TL: {sayi}; перед выравниванием эти товары нужно пересчитать повторно: {liste}.",
   "{sayi} soru eksik: {liste}{deger}": "Вопросов без ответа — {sayi}: {liste}{deger}",
@@ -742,6 +744,11 @@ const sozluk: Record<string, string> = {
   "Şubede bir satış deposu olmalı. Satış deposunu değiştirmek için diğer depoyu satış deposu yapın.": "В филиале должен быть склад продаж. Чтобы сменить склад продаж, назначьте складом продаж другой склад.",
   "Şubeye özel": "Для филиала",
   "Tek seferde en çok {sayi} satır düzeltilebilir.": "За раз можно исправить не более {sayi} строк.",
+  "{ad}: bu transferde aynı ürünün farklı fiyatlı satırları var; hangisinin değiştiği anlaşılamadığı için kaydedilmedi. Düzeltmeyi maliyeti görebilen biri yapsın.": "{ad}: в этом перемещении есть строки одного товара с разными ценами. Неясно, какая из них изменена, поэтому ничего не сохранено. Попросите внести исправление того, кто видит себестоимость.",
+  "Transferin satırları bu arada değişti. Sayfayı yenileyip yeniden deneyin.": "Строки перемещения тем временем изменились. Обновите страницу и повторите попытку.",
+  "Aynı transfer satırı iki kez gönderildi.": "Одна и та же строка перемещения отправлена дважды.",
+  "Fiyatı belli olmayan satır: {sayi}. Toplam bu satırları içermez.": "Строк без цены: {sayi}. Они не включены в итог.",
+  "Fiyatsız satır": "Строк без цены",
 };
 
 export default sozluk;

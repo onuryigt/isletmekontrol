@@ -23,6 +23,7 @@ import {
 } from './stock-shipping.dto';
 import { StockShippingService } from './stock-shipping.service';
 import { StockTransfersService } from './stock-transfers.service';
+import { seesTransferCost } from './cost-access';
 import { differenceNotePdf } from './stock-difference-note';
 import { StockDifferenceInvoiceService } from './stock-difference-invoice.service';
 import type { UploadedPhoto } from './stock-wastes.service';
@@ -69,8 +70,8 @@ export class StockShippingController {
   /** Teslim farkı iade tutanağı (PDF): eksik ve hasarlı satırlar, gönderene iade için. */
   @Get('transfers/:id/difference-note')
   async differenceNote(@CurrentAccess() access: Access, @Id() id: string, @Res() res: Response) {
-    const t = await this.transfers.detail(access, id);
-    const file = await differenceNotePdf({ ...t, transferDate: String(t.transferDate).slice(0, 10) }, { showValue: true, timeZone: 'Europe/Istanbul' });
+    const t = await this.transfers.fullDetail(access, id);
+    const file = await differenceNotePdf({ ...t, transferDate: String(t.transferDate).slice(0, 10) }, { showValue: seesTransferCost(access, t), timeZone: 'Europe/Istanbul' });
     await this.send(access, res, 'stock-transfer-difference-note', file);
   }
 

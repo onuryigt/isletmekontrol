@@ -89,6 +89,8 @@ export class RequestIdsDto {
 export class ShipLineDto {
   @IsUUID() lineId!: string;
   @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) @Max(MAX_QUANTITY) quantity!: number;
+  /** Ekranda görülen sevk edilmiş miktar. Verilir ve güncel değerden farklıysa 409: yinelenen istek ikinci kez sevk etmez. */
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) shippedBefore?: number;
 }
 
 export class ShipRequestsDto extends RequestIdsDto {
