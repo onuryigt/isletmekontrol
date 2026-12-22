@@ -40,7 +40,7 @@ import { Meter, SectionCard, StatTile, StatusBadge } from '../../../components/u
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
-import { fmtQty, type LookupProduct, parseQty, STOCK_INVALIDATE, stockQs, useProductLookup, useWasteReasons, useWastes, type Waste, type WasteGroupBy } from '../../../lib/stock';
+import { fmtQty, type LookupProduct, parseQty, STOCK_INVALIDATE, stockQs, useProductLookup, useWasteReasons, useWastes, type Waste, type WasteList, type WasteGroupBy } from '../../../lib/stock';
 import {
   initialWarehouse,
   BranchSelect,
@@ -423,7 +423,13 @@ export function StockWastesPage() {
   const list = useWastes({ ...filter, page });
   const data = list.data;
   const filtered = !!(validWarehouse || reasonId || status || q.trim());
-  const groupMax = Math.max(1, ...(data?.groups ?? []).map((g) => (data?.seesCost ? (g.cost ?? 0) : g.count)));
+  // Eksik maliyeti sıfır gibi çizme veya diğer çubukların ölçeğine katma.
+  const groupAmount = (group: WasteList['groups'][number]) => {
+    if (!data?.seesCost) return group.count;
+    if (group.unpricedCount == null && data.total.unpricedCount !== 0) return null;
+    return group.unpricedCount ? null : group.cost;
+  };
+  const groupMax = (data?.groups ?? []).reduce((max, group) => Math.max(max, groupAmount(group) ?? 0), 1);
   // Kayıt iptal edilince ya da fotoğrafı değişince açık pencere güncel kaydı gösterir.
   const current = open ? (data?.items.find((w) => w.id === open.id) ?? open) : null;
 
@@ -503,17 +509,17 @@ export function StockWastesPage() {
                 <Stack spacing={1.25}>
                   {data.groups.slice(0, 12).map((g) => {
                     const label = groupBy === 'day' ? fmtDate(g.key) : g.label;
-                    const amount = data.seesCost ? (g.cost ?? 0) : g.count;
+                    const amount = groupAmount(g);
                     return (
                       <div key={g.key}>
                         <Stack direction="row" justifyContent="space-between" spacing={2}>
                           <Typography variant="body2">{label}</Typography>
-                          <Typography variant="body2" sx={numCell}>
+                          <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums', textAlign: 'end' }}>
                             {t('{n} kayıt', { n: g.count })}{g.quantity !== null && g.unit ? ` · ${fmtQty(g.quantity)} ${g.unit}` : ''}
-                            {data.seesCost ? ` · ${pricedTotal(g.cost)}` : ''}
+                            {data.seesCost ? ` · ${pricedTotal(g.unpricedCount ? g.cost : amount, g.unpricedCount)}` : ''}
                           </Typography>
                         </Stack>
-                        <Meter value={amount} max={groupMax} label={t('{label}: {count} kayıt', { label, count: g.count })} height={6} />
+                        {amount !== null && <Meter value={amount} max={groupMax} label={t('{label}: {count} kayıt', { label, count: g.count })} height={6} />}
                       </div>
                     );
                   })}

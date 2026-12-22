@@ -374,7 +374,7 @@ export interface WasteList {
   items: Waste[];
   total: { count: number; cost: number | null; unpricedCount: number | null };
   groupBy: WasteGroupBy;
-  groups: { key: string; label: string; count: number; quantity: number | null; unit: string | null; cost: number | null }[];
+  groups: { key: string; label: string; count: number; quantity: number | null; unit: string | null; cost: number | null; unpricedCount?: number | null }[];
   reasons: { id: string; name: string; businessId: string; archived: boolean }[];
   canCreate: boolean;
   seesCost: boolean;
