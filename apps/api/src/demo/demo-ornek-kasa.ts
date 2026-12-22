@@ -165,6 +165,20 @@ const newPin = (used: Set<string>) => {
   return pin;
 };
 
+/**
+ * Ödeme komutunun gövdesi. Bağlı kart cihazı yoksa (`CARD_TERMINAL_DRIVER=none`, menüde
+ * `terminalAvailable: false`) kart ayrı cihazda çekilmiş olarak yazılır; satış ekranı da böyle gönderir.
+ */
+export function paymentBody(menuMethods: { id: string; terminalAvailable?: boolean }[], kind: 'CASH' | 'CARD' | 'MEAL_CARD', paymentMethodId: string, amount: number, last: boolean) {
+  const external = kind !== 'CASH' && menuMethods.find((m) => m.id === paymentMethodId)?.terminalAvailable === false;
+  return {
+    paymentMethodId,
+    mode: last ? 'FULL' : 'AMOUNT',
+    ...(external ? { amount, externalCardConfirmed: true } : last ? {} : { amount }),
+    ...(kind === 'CASH' ? { tendered: amount } : {}),
+  };
+}
+
 type Terminal = <T = any>(session: string | null, method: string, path: string, body?: unknown) => Promise<T>;
 
 async function seedTill(ctx: OrnekContext, index: number, loyal: { name: string; phone: string }[], kitchenProfile: string) {
@@ -238,7 +252,7 @@ async function seedTill(ctx: OrnekContext, index: number, loyal: { name: string;
       for (const [i, [kind, share]] of kinds.entries()) {
         const last = i === kinds.length - 1;
         const amount = last ? x.remaining : Math.round((x.remaining * share) / 100) * 100;
-        x = await cmd(C, x, 'PAY', { paymentMethodId: method(kind), mode: last ? 'FULL' : 'AMOUNT', ...(last ? {} : { amount }), ...(kind === 'CASH' ? { tendered: amount } : {}) });
+        x = await cmd(C, x, 'PAY', paymentBody(menu.paymentMethods, kind, method(kind), amount, last));
       }
       if (x.status === 'OPEN') x = await cmd(C, x, 'CLOSE');
       bump('kapanan adisyon');
