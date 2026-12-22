@@ -18,6 +18,7 @@ const WEB = join(__dirname, '../../web/src');
 jest.mock('../../web/src/i18n', () => ({ t: (x: string) => x, tx: (x: string) => x, numberFormat: () => new Intl.NumberFormat('tr-TR'), currentLocale: () => 'tr-TR' }), { virtual: true });
 jest.mock('../../web/src/api/client', () => ({ ApiError: class extends Error {} }), { virtual: true });
 /* eslint-disable @typescript-eslint/no-require-imports */
+const { requiresOnlinePrice } = require(join(WEB, 'pages/pos/automaticPricing')) as { requiresOnlinePrice: (...a: unknown[]) => boolean };
 const { applyOptimistic } = require(join(WEB, 'pages/pos/ticketModel')) as { applyOptimistic: (...a: unknown[]) => any };
 const { hubView, fromHubTicket } = require(join(WEB, 'pages/pos/offline/hub/adapt')) as { hubView: (...a: unknown[]) => any; fromHubTicket: (h: unknown, own?: Set<string>) => any };
 
@@ -603,5 +604,23 @@ describe('Kesintide ekranın gösterdiği tutar sunucunun tutarıdır', () => {
     await promo({ itemIds: [id.latte], effectValue: 1111 });
     const orta = () => add(id.latte, 1, { options: [{ optionId: buyuk }] });
     await expectSame(sale(6), [entry(ago(5), orta()), entry(ago(4), orta()), entry(ago(3), orta())]);
+  });
+
+  /** Kasa bu adisyonda kesintide nakit alır mı. */
+  const payable = (own: any, k: Known) => !own.localPriceIssue && !requiresOnlinePrice(k.pricing, 'TAKEAWAY', own.lines, k.items, own.promotionsAt);
+
+  it('kampanya bittikten sonra başlayan satışta kasa nakit alır ve sunucu aynı tutarla kapatır; bitişten önce eklenen ürün ya da son işlem varsa almaz', async () => {
+    await between(60, 30, { itemIds: [id.cay] });
+    await between(60, 25, { name: 'Sepet', scope: 'TICKET', effectValue: 1000 });
+    const k = await known();
+    const look = (queue: Entry[]) => payable(screens(sale(50), queue, k).own, k);
+    const after = [entry(ago(20), add(id.cay)), entry(ago(15), add(id.tost))];
+    expect(look(after)).toBe(true);
+    await expectSame(sale(50), [...after, entry(ago(5), pay(12_000))], 12_000).then(({ server }) => expect(server.status).toBe('PAID'));
+    // Aynı yalın ürün ilk kaleme katılır ve onun anını taşır.
+    expect(look([entry(ago(40), add(id.cay)), entry(ago(10), add(id.cay))])).toBe(false);
+    // Kalem kampanyası bitmiş, sepet kampanyası sürerken eklenmiş.
+    expect(look([entry(ago(27), add(id.cay))])).toBe(false);
+    expect(look([entry(ago(45), add(id.tost)), entry(ago(10), { type: 'SET_CUSTOMER', customer: '05321234567' })])).toBe(false);
   });
 });
