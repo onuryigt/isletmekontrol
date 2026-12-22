@@ -5,7 +5,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode, useState } from 'react';
-import { BrowserRouter, useNavigate } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { ACCOUNT_ID, accountSummary, fakeApi, type Route, signedInRoutes, staffAccess, user } from '../test/fakeApi';
@@ -51,15 +51,16 @@ async function belgeAc(ilk: string) {
   }
   return {
     formAcildi,
-    /** Aynı belgede kamera alanına geçer. */
-    gec(hedef: string) {
-      window.history.pushState(null, '', hedef);
+    /** Aynı belgede kamera alanına geçer. `bellekte`: sayfa açılır, tarayıcının adresi değişmez. */
+    gec(hedef: string, { bellekte = false } = {}) {
+      if (!bellekte) window.history.pushState(null, '', hedef);
+      const icerik = <CameraEntry><Form /></CameraEntry>;
       const api = fakeApi(signedInRoutes(staffAccess()));
       return render(
         <StrictMode>
           <QueryClientProvider client={new QueryClient()}>
             <SessionProvider fetchImpl={api.fetchImpl}>
-              <BrowserRouter><CameraEntry><Form /></CameraEntry></BrowserRouter>
+              {bellekte ? <MemoryRouter initialEntries={[hedef]}>{icerik}</MemoryRouter> : <BrowserRouter>{icerik}</BrowserRouter>}
             </SessionProvider>
           </QueryClientProvider>
         </StrictMode>,
@@ -105,6 +106,22 @@ it('kamera bu belgede zaten açıksa yenilenmez', async () => {
   kameraAcik = true;
   (await belgeAc('/giris')).gec('/m');
   formuBekle();
+  expect(adres.yenile).not.toHaveBeenCalled();
+});
+
+it('başka bir sayfanın içine gömülü belgede yenilenmez', async () => {
+  vi.stubGlobal('top', {});
+  (await belgeAc('/giris')).gec('/m');
+  formuBekle();
+  expect(adres.yenile).not.toHaveBeenCalled();
+});
+
+it('tarayıcının adresi açılan sayfadan farklıysa yenilenmez', async () => {
+  // Yenileme tarayıcıdaki adresi yükler; kişi istediği sayfadan başka yere düşerdi.
+  const belge = await belgeAc('/giris');
+  belge.gec('/m', { bellekte: true });
+  formuBekle();
+  expect(window.location.pathname).toBe('/giris');
   expect(adres.yenile).not.toHaveBeenCalled();
 });
 
