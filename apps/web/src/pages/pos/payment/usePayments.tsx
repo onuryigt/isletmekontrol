@@ -103,7 +103,7 @@ export const CARD_LATER_KINDS = new Set(['CARD', 'MEAL_CARD']);
 type Special =
   | { kind: 'unpaid'; method: Method; intent: PayIntent }
   | { kind: 'account'; method: Method; intent: PayIntent }
-  | { kind: 'loyalty'; method: Method; intent: PayIntent }
+  | { kind: 'loyalty'; ticketId: string; version: number; method: Method; intent: PayIntent }
   | { kind: 'staff'; method: Method }
   | { kind: 'void'; payment: TicketPayment }
   | { kind: 'edit'; payment: TicketPayment }
@@ -142,6 +142,9 @@ export function usePayments(d: PaymentDeps) {
   const queued = !!d.queue?.active;
   // POS-10b: kuyruk kipinde tutarlar iyimser görünümden (kuyruktaki ürünler ve ödemeler dahil).
   const t = queued && d.view ? d.view : d.server;
+  if (special?.kind === 'loyalty' && (special.ticketId !== t?.id || special.version !== t.version)) {
+    setSpecial(null);
+  }
   const amounts = amountsOf(t);
   const hasCustomer = !!t?.customerLabel;
   const loyaltyTicket = hasCustomer || !!t?.payments.some((p) => p.kind === 'LOYALTY' && paymentStatus(p) === 'SUCCESS');
@@ -332,7 +335,11 @@ export function usePayments(d: PaymentDeps) {
       }
       if (m.kind === 'UNPAID') return setSpecial({ kind: 'unpaid', method: m, intent });
       if (m.kind === 'ACCOUNT') return setSpecial({ kind: 'account', method: m, intent });
-      if (m.kind === 'LOYALTY') return setSpecial({ kind: 'loyalty', method: m, intent });
+      if (m.kind === 'LOYALTY') {
+        const ticket = ref.current.server;
+        if (!ticket) return;
+        return setSpecial({ kind: 'loyalty', ticketId: ticket.id, version: ticket.version, method: m, intent });
+      }
       if (m.kind === 'STAFF_POINTS') return setSpecial({ kind: 'staff', method: m });
       const base = { method: m, amount: intent.amount, mode: intent.mode, lines: intent.lines, splitLabel: intent.splitLabel, remaining: amounts.remaining, tip };
       const proceed = () => {
@@ -515,14 +522,16 @@ export function usePayments(d: PaymentDeps) {
         }}
       />
     );
-  } else if (sp?.kind === 'loyalty') {
+  } else if (sp?.kind === 'loyalty' && t?.id === sp.ticketId && t.version === sp.version) {
     const lp = (t as unknown as { loyalty?: { available?: number } } | null)?.loyalty;
     specialLayer = (
       <LoyaltyPay
+        ticketId={sp.ticketId}
+        selectedLineIds={sp.intent.mode === 'ITEMS' ? (sp.intent.lines ?? []).map(l => l.lineId) : undefined}
         customer={t?.customerLabel ?? null}
         amount={sp.intent.amount}
         available={typeof lp?.available === 'number' ? lp.available : null}
-        loadQuote={t ? () => d.api.loyaltyQuote(t.id) : undefined}
+        loadQuote={() => d.api.loyaltyQuote(sp.ticketId)}
         onClose={() => setSpecial(null)}
         onPay={async (v) => {
           if (v.lineId) {
