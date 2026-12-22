@@ -527,7 +527,7 @@ export class PosPaymentReportsService {
       tx.posTicketPayment.findMany({
         where,
         include: { ticket: { select: { id: true, number: true, status: true, branchId: true, table: { select: { name: true } }, terminal: { select: { name: true } } } } },
-        orderBy: [{ requestedAt: 'asc' }, { createdAt: 'asc' }],
+        orderBy: [{ requestedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
         ...this.page(q, exporting),
       }),
       tx.posTicketPayment.count({ where }),

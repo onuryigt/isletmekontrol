@@ -4,12 +4,13 @@
  * satırı diskteki yerine göre verir; test satırları diskte ters çevirip aynı
  * raporu yeniden okur. Sıra yalnız şansa kaldıysa ikinci okuma farklı çıkar.
  */
+import { randomUUID } from 'node:crypto';
 import { istDay, Pos5, pos5Setup } from './pos5-kit';
 
 jest.setTimeout(180000);
 
 const TABLES = ['sales', 'sale_items', 'sale_payments', 'pos_tickets', 'pos_ticket_payments', 'pos_ticket_events', 'pos_refunds', 'pos_account_entries',
-  'pos_cash_movements', 'pos_terminals', 'pos_menu_items', 'expenses', 'expense_categories', 'cash_closing_lines', 'other_payments'];
+  'pos_cash_movements', 'pos_terminals', 'pos_menu_items', 'expenses', 'expense_categories', 'cash_closing_lines', 'other_payments', 'pos_staff_point_txs', 'loyalty_transactions'];
 
 describe('gün sonu ve raporlarda eşit satırların sırası', () => {
   let k: Pos5;
@@ -128,5 +129,54 @@ describe('gün sonu ve raporlarda eşit satırların sırası', () => {
     sorted(first.expenses.byCategory);
     expect(first.expenses.byMethod.map((m: any) => m.amount)).toEqual([3000, 3000]);
     sorted(first.expenses.byMethod.map((m: any) => ({ name: m.label })));
+  });
+
+  it('puan, bahşiş ve bekleyen ödeme raporlarında da eşit satırlar yerinde kalır', async () => {
+    const { kit, A, db, items } = k;
+    const { accountId, businessId, branchId } = A, day = istDay();
+    // İki kişinin adı aynıdır: ad da eşitse sırayı kimlik belirler.
+    const line = (name: string, menuItemId: string, points: number) => ({ lineId: randomUUID(), name, menuItemId, categoryName: null, quantity: 1, points, amount: 1000 });
+    const at = (await db.query(`SELECT date_trunc('second', max(created_at)) AS at FROM pos_ticket_payments WHERE account_id = $1`, [accountId])).rows[0].at;
+    for (const staffName of ['Ece', 'Ece', 'Ali']) {
+      await db.query(`INSERT INTO pos_staff_point_txs (id, account_id, business_id, branch_id, membership_id, staff_name, kind, points, items, by_name, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, 'SPEND', -5, $7, 'Ece', $8)`, [randomUUID(), accountId, businessId, branchId, randomUUID(), staffName, JSON.stringify([line('Çay', items.cay, 5)]), at]);
+    }
+    // Üye kartı kurulmaz; rapor yalnız kullanım satırını ve satışı okur.
+    const sales = (await db.query(`SELECT id FROM sales WHERE account_id = $1 AND type = 'SALE' ORDER BY id`, [accountId])).rows;
+    await db.query('BEGIN');
+    await db.query(`SET LOCAL session_replication_role = replica`);
+    for (const { id } of sales) {
+      await db.query(`INSERT INTO loyalty_transactions (id, account_id, business_id, member_id, branch_id, kind, points, amount, sale_id, created_by_name, created_at)
+        VALUES ($1, $2, $3, $4, $5, 'REDEEM', -10, 100, $6, 'Ece', $7)`, [randomUUID(), accountId, businessId, randomUUID(), branchId, id, at]);
+    }
+    await db.query('COMMIT');
+
+    const panel = kit.api(A);
+    const read = async () => {
+      const out: Record<string, any> = {};
+      for (const report of ['point-sales', 'loyalty-point-sales', 'staff-consumption', 'loyalty-products', 'tips', 'pending']) {
+        out[report] = (await panel.get('/pos-admin/reports/' + report).query({ businessId, from: day, to: day }).expect(200)).body;
+      }
+      return out;
+    };
+    const stable = async (reports: string[]) => {
+      const first = await read();
+      await reverseRows();
+      const second = await read();
+      const text = (r: any) => JSON.stringify(r).replace(/"ageSeconds":\d+/g, '');
+      for (const report of reports) expect(first[report].rows.length).toBeGreaterThan(1);
+      expect(reports.filter(report => text(first[report]) !== text(second[report]))).toEqual([]);
+      return first;
+    };
+    // Aynı ödemeler önce bahşişli ve puanlı, sonra bekleyen olarak okunur.
+    const pays = (await db.query(`SELECT id FROM pos_ticket_payments WHERE account_id = $1 AND status = 'SUCCESS' ORDER BY id`, [accountId])).rows;
+    const products = ['Çay', 'Çay', 'Latte'];
+    await rewrite('pos_ticket_payments', `UPDATE pos_ticket_payments SET kind = 'LOYALTY', tip = 100, amount = 1000, refunded_amount = 0, taken_by_name = $2, allocation = $3 WHERE id = $1`,
+      pays.map((p, i) => [p.id, ['Ece', 'Ali', 'Can'][i % 3], JSON.stringify([line(products[i % 3]!, randomUUID(), 0)])]));
+    const first = await stable(['point-sales', 'loyalty-point-sales', 'staff-consumption', 'loyalty-products', 'tips']);
+    expect(first.tips.byStaff.map((x: any) => x.staffName)).toEqual(['Ali', 'Can', 'Ece']);
+    expect(first['staff-consumption'].rows.map((x: any) => x.label)).toEqual(['Ali', 'Ece', 'Ece']);
+    await rewrite('pos_ticket_payments', `UPDATE pos_ticket_payments SET status = 'PENDING', requested_at = $2, created_at = $2 WHERE id = $1`, pays.map(p => [p.id, at]));
+    await stable(['pending']);
   });
 });
