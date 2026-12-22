@@ -164,6 +164,31 @@ birden çok gruptaysa her grupta sayılır.
 - `GET /sales-report-groups[?archived=true]`, `GET /sales-report-groups/products?q=`
 - `POST /sales-report-groups`, `PATCH /sales-report-groups/:id`, `DELETE /sales-report-groups/:id` (arşiv), `POST /sales-report-groups/:id/restore`
 
+### Satış sayılarında maliyet ve brüt kâr
+
+Satış sayıları raporu `cost=yes` ile istenince sekiz sütun daha verir: ortalama
+adet maliyeti, toplam maliyet, bunun ikramı, maliyeti bilinen satış (KDV hariç),
+brüt kâr, kâr marjı, maliyeti bilinen kalem ve maliyet durumu. Aynı sütunlar CSV,
+Excel ve arka plan dosyasında da vardır. İstenmezse rapor eskisiyle aynıdır.
+
+- Maliyet bir tahmindir: satış günündeki son alış fiyatı ve bugünkü reçete
+  kullanılır. O günden önce fiyat kaydı yoksa ilk kaydın önceki fiyatı, o da
+  yoksa kartın bugünkü fiyatı geçerlidir. Sıfır fiyat, fiyatsız sayılır.
+- Maliyeti bilinmeyen kalem boş kalır, 0 yazılmaz; nedeni "Maliyet durumu"
+  sütununda ve `costInfo.missing` listesinde yazar. Kâr ve marj yalnız maliyeti
+  ve KDV oranı bilinen kalemlerden hesaplanır.
+- İkramın ve tamamı "Ödenmez" ya da personel puanıyla kapatılan kalemin geliri
+  yoktur, maliyeti vardır. Bir kısmı ödenmeyen kalem tam maliyetli satıştır.
+- İade edilenin maliyeti yalnız iadeler stoğa geri yazılıyorsa düşer.
+- Ayrı satır olarak satılan seçenek kendi maliyetini taşır; zorunlu seçim fişte
+  varsa varsayılan seçenek sayılmaz. Kural stok düşümüyle aynıdır.
+- Toplam, ekranda görünen satırların toplamıdır; silinen, atık ve ciro dışı
+  kalemler ile iptal edilen fişler girmez.
+- Maliyet için stok modülü ve raporun bütün şubelerinde stok değerini görme ya da
+  stok yönetme yetkisi gerekir. Eksikse rapor maliyetsiz açılır ve nedeni yazar.
+- Satışın para birimi işletmenin bugünkü ayarından farklıysa maliyet kullanılmaz.
+- İkram raporundaki reçete maliyeti aynı hesaptan gelir.
+
 ## 4. Hedef türleri (P36)
 
 Prim ve hedef sayfasındaki (`/panel/prim`) kademeli hedef planı artık dört

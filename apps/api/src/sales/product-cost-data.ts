@@ -60,7 +60,8 @@ export function companionRules(data: Pick<RecipeData, 'menuByKey' | 'optionsByKe
 
 /** Bir işletmenin birim maliyetleri. Malzeme fiyatı değişmeyen günlerin sonucu yeniden hesaplanmaz. */
 export class UnitCosts {
-  private readonly cache = new Map<string, UnitCostResult>();
+  /** Ürün ve fişteki ilgili satırlar -> o birleşimin gün hesabı. */
+  private readonly sources = new Map<string, (day: string) => UnitCostResult>();
   private readonly days = new Map<string, string[]>();
 
   constructor(
@@ -106,26 +107,40 @@ export class UnitCosts {
   /** `companions`: fişte bulunan ilgili anahtarlar (bkz. `CompanionRule`). */
   of(productKey: string | null, companions: string[], day: string): UnitCostResult {
     if (!productKey) return { cost: null, reason: 'NO_PRODUCT_KEY' };
+    const id = companions.length ? JSON.stringify([productKey, ...companions]) : productKey;
+    let at = this.sources.get(id);
+    if (!at) this.sources.set(id, (at = this.source(productKey, companions)));
+    return at(day);
+  }
+
+  private source(productKey: string, companions: string[]): (day: string) => UnitCostResult {
     const keys = new Set([productKey, ...companions]);
     const source = saleRecipe(productKey, keys, this.data);
-    if (!('recipe' in source)) return { cost: null, reason: source.status };
-    const days = this.changes(source.recipe);
-    let lo = 0;
-    let hi = days.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (days[mid] <= day) lo = mid + 1;
-      else hi = mid;
+    if (!('recipe' in source)) {
+      const none: UnitCostResult = { cost: null, reason: source.status };
+      return () => none;
     }
-    const key = JSON.stringify([lo, productKey, companions]);
-    const cached = this.cache.get(key);
-    if (cached) return cached;
+    const days = this.changes(source.recipe);
     const shape = toShape(source.recipe);
-    const lookup = this.lookupOn(day);
-    const c = source.status === 'OPTION' ? optionUnitCost(shape, source.optionId, lookup) : menuUnitCost(shape, lookup, chosenOptions(keys, this.data.optionsByKey));
-    const out: UnitCostResult = c.empty ? { cost: null, reason: 'NO_RECIPE' } : c.cost ? { cost: c.cost } : { cost: null, reason: 'NO_PRICE', missing: c.missing };
-    this.cache.set(key, out);
-    return out;
+    const chosen = chosenOptions(keys, this.data.optionsByKey);
+    const cache = new Map<number, UnitCostResult>();
+    return (day) => {
+      let lo = 0;
+      let hi = days.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (days[mid] <= day) lo = mid + 1;
+        else hi = mid;
+      }
+      let out = cache.get(lo);
+      if (!out) {
+        const lookup = this.lookupOn(day);
+        const c = source.status === 'OPTION' ? optionUnitCost(shape, source.optionId, lookup) : menuUnitCost(shape, lookup, chosen);
+        out = c.empty ? { cost: null, reason: 'NO_RECIPE' } : c.cost ? { cost: c.cost } : { cost: null, reason: 'NO_PRICE', missing: c.missing };
+        cache.set(lo, out);
+      }
+      return out;
+    };
   }
 }
 
@@ -169,37 +184,38 @@ interface PartRow {
 export async function loadCostParts(tx: Tx, q: CostQuery, businesses: { id: string; currency: string }[], reportCurrency: string | null): Promise<CostPart[]> {
   const recipes = new Map<string, RecipeData>();
   const rules = new Map<string, CompanionRule>();
-  const links: { business: string; product: string; key: string; as: number; first: boolean }[] = [];
+  /** İşletme|ürün anahtarı -> fişte aranan anahtar -> sıra. */
+  const links: Record<string, Record<string, number>> = {};
   for (const { id } of businesses) {
     const data = await loadRecipeData(tx, id);
     recipes.set(id, data);
     for (const r of companionRules(data)) {
       rules.set(`${id}|${r.productKey}`, r);
-      for (const l of r.links) links.push({ business: id, product: r.productKey, key: l.key, as: l.as, first: r.first });
+      links[`${id}|${r.productKey}`] = Object.fromEntries(r.links.map((l) => [l.key, l.as]));
     }
   }
   // Fişteki ilgili satırlar kalem süzgecinden bağımsız aranır: maliyet süzgece göre değişmez.
-  const companions = links.length
-    ? sql`companions AS MATERIALIZED (
-        SELECT i.sale_id, l.product_key, CASE WHEN bool_or(l.is_first) THEN ARRAY[MIN(l.ord)] ELSE array_agg(DISTINCT l.ord ORDER BY l.ord) END AS ords
-        FROM unnest(${links.map((l) => l.business)}::uuid[], ${links.map((l) => l.product)}::text[], ${links.map((l) => l.key)}::text[], ${links.map((l) => l.as)}::int[], ${links.map((l) => l.first)}::boolean[])
-          AS l(business_id, product_key, other_key, ord, is_first)
-        JOIN sale_items i ON i.product_key = l.other_key
-        JOIN sales s ON s.account_id = i.account_id AND s.id = i.sale_id AND s.business_id = l.business_id
-        WHERE ${q.sales} GROUP BY 1, 2),`
-    : Prisma.empty;
+  // Yalnız kuralı olan satır kendi fişine bakar; süre satır sayısıyla orantılı kalır, plan tahminine bağlı değildir.
+  const ruled = [...new Set([...rules.values()].map((r) => r.productKey))];
+  const companions = ruled.length
+    ? sql`CASE WHEN i.product_key = ANY(${ruled}::text[]) THEN ARRAY(
+        SELECT (r.rule ->> o.product_key)::int
+        FROM (SELECT (SELECT ${JSON.stringify(links)}::jsonb) -> (s.business_id::text || '|' || i.product_key) AS rule OFFSET 0) r
+        JOIN sale_items o ON r.rule ? o.product_key
+        WHERE o.account_id = s.account_id AND o.sale_id = s.id) END`
+    : sql`NULL::int[]`;
+  // Metinler bayt sırasıyla gruplanır (COLLATE "C"): bir yıllık satışta dil kurallı sıralama saniyeler ekliyor.
+  const bytes = (x: Sql) => sql`(${x}) COLLATE "C"`;
   const rows = await tx.$queryRaw<PartRow[]>(sql`
-    WITH ${companions} x AS (
-      SELECT ${q.label} AS label, s.id AS sale_id, s.business_id, UPPER(BTRIM(s.currency)) AS currency, s.business_date AS day, i.product_key, i.name,
-        i.treat, s.type = 'RETURN' AS is_return, i.tax_rate_bp IS NOT NULL AS taxed, i.quantity, ${q.revenue} AS revenue, ${q.base} AS base
+    SELECT x.label, x.business_id::text AS business_id, x.product_key, MAX(x.name) AS name, UPPER(BTRIM(x.currency)) AS currency, x.day::text AS day, x.treat, x.is_return, x.taxed, x.companions,
+      COUNT(*)::int AS lines, SUM(x.quantity)::float8 AS quantity, SUM(x.revenue)::float8 AS revenue, SUM(x.base)::float8 AS base
+    FROM (
+      SELECT ${bytes(q.label)} AS label, s.business_id, ${bytes(sql`s.currency`)} AS currency, s.business_date AS day, ${bytes(sql`i.product_key`)} AS product_key, i.name, i.treat, s.type = 'RETURN' AS is_return, i.tax_rate_bp IS NOT NULL AS taxed,
+        ${companions} AS companions, i.quantity, ${q.revenue} AS revenue, ${q.base} AS base
       ${q.from} JOIN sale_items i ON i.account_id = s.account_id AND i.sale_id = s.id ${q.join ?? Prisma.empty}
       WHERE ${q.sales} AND ${q.items} AND NOT i.non_revenue
-    )
-    SELECT x.label, x.business_id::text AS business_id, x.product_key, MAX(x.name) AS name, x.currency, x.day::text AS day, x.treat, x.is_return, x.taxed,
-      ${links.length ? sql`c.ords` : sql`NULL::int[]`} AS companions,
-      COUNT(*)::int AS lines, SUM(x.quantity)::float8 AS quantity, SUM(x.revenue)::float8 AS revenue, SUM(x.base)::float8 AS base
-    FROM x ${links.length ? sql`LEFT JOIN companions c ON c.sale_id = x.sale_id AND c.product_key = x.product_key` : Prisma.empty}
-    GROUP BY 1, 2, 3, 5, 6, 7, 8, 9, 10, CASE WHEN x.product_key IS NULL THEN x.name END`);
+    ) x
+    GROUP BY x.day, x.product_key, x.companions, x.label, x.business_id, x.currency, x.treat, x.is_return, x.taxed, CASE WHEN x.product_key IS NULL THEN x.name END`);
 
   const soldKeys = new Map<string, Set<string>>();
   for (const r of rows) {
@@ -218,9 +234,10 @@ export async function loadCostParts(tx: Tx, q: CostQuery, businesses: { id: stri
   const currencyOf = new Map(businesses.map((b) => [b.id, currencyCode(b.currency)]));
   return rows.map((r) => {
     const rule = rules.get(`${r.business_id}|${r.product_key}`);
+    const found = [...new Set(r.companions ?? [])].sort((a, z) => a - z).map((i) => rule!.keys[i]);
     const unit: UnitCostResult = (r.currency || reportCurrency) !== currencyOf.get(r.business_id)
       ? { cost: null, reason: 'OTHER_CURRENCY' }
-      : costs.get(r.business_id)!.of(r.product_key, rule ? (r.companions ?? []).map((i) => rule.keys[i]) : [], r.day);
+      : costs.get(r.business_id)!.of(r.product_key, rule?.first ? found.slice(0, 1) : found, r.day);
     return {
       label: r.label, businessId: r.business_id, productKey: r.product_key, name: r.name, treat: r.treat, isReturn: r.is_return, taxed: r.taxed,
       lines: Number(r.lines), quantity: Number(r.quantity), revenue: Number(r.revenue), base: Number(r.base), unit, restock: restock.has(r.business_id),
