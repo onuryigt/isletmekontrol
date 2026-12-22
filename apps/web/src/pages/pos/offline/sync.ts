@@ -22,7 +22,7 @@ import type { DroppedNote, Ticket, TicketCommand, TicketResult } from '../../../
 import { mergeUnits } from '../../../lib/posOptions';
 import { kitchenSend } from './kitchenGuard';
 import { printedAtTill, remapPrinted } from './localPrint';
-import { cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
+import { resolvePaymentPrint, cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
 import { type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, rebase, toOpError } from './rebase';
 
 export const REPLAY_MAX = 100;
@@ -784,10 +784,14 @@ export class SyncEngine {
       // Gönderimden ÖNCE kalıcı işaret: yanıt kaybolsa / sayfa kapansa da "gönderilmiş olabilir" bilinir.
       const unmarked = fresh.filter((e) => !e.maybeSent).map((e) => e.seq);
       if (unmarked.length) {
-        const marked = await this.d.outbox.updateMany(unmarked, () => ({ maybeSent: true }));
+        const marked = await this.d.outbox.updateMany(unmarked, e => ({ ...resolvePaymentPrint(e), maybeSent: true }));
         // Başka sekme ürünü sildiyse eski paketi gönderme. Kalan komutların
         // sürüm sırasını ve geçici kalem bağımlılıklarını yeniden hesapla.
         if (marked.length !== unmarked.length) return true;
+        if (fresh.some(e => e.pendingPaymentPrint)) {
+          const latest = new Map(marked.map(e => [e.seq, e]));
+          for (const [i, entry] of batch.entries()) batch[i] = latest.get(entry.seq) ?? entry;
+        }
       }
       for (const e of fresh) this.probed.delete(e.opId);
       if (token === HUB_RELAY_TOKEN) return await this.sendRelayed(batch);

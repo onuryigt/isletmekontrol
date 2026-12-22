@@ -447,8 +447,18 @@ export function useTicket(
             },
           });
           if (local?.marks.length) cmd = { ...cmd, localPrinted: local.marks };
-          if (local?.unsure) optsRef.current?.onLocalPrint?.('Mutfak fişinin sonucu belirsiz. Mutfakta kontrol edin.');
-          if (local?.error) optsRef.current?.onLocalPrint?.(`Fiş kasadan basılamadı (${local.error}). Bağlantı gelince basılacak.`);
+          const alerts: string[] = [];
+          if (local.pendingPayment) {
+            draft.pendingPaymentPrint = local.pendingPayment;
+            const message = local.pendingPayment.some(p => p.marks.some(m => m.endsWith(':RECEIPT')))
+              ? 'Fiş sonucu belirsiz. Tekrar basmadan önce yazıcıyı ve çekmeceyi kontrol edin.'
+              : 'Çekmecenin açıldığı doğrulanamadı. Tekrar açmadan önce kontrol edin.';
+            alerts.push(message);
+            void rt.log.add('report', `${message} · Adisyon ${tid} · İşlem ${opId}`);
+          }
+          if (local.unsure) alerts.push('Mutfak fişinin sonucu belirsiz. Mutfakta kontrol edin.');
+          if (local.error) alerts.push(`Fiş kasadan basılamadı (${local.error}). Bağlantı gelince basılacak.`);
+          if (alerts.length) optsRef.current?.onLocalPrint?.(alerts.join(' '));
           // §24: kesin kayıt fiş sonucunu taşır; boş liste "bu cihaz basamadı, ana kasa bassın" demektir.
           if (viaHub && !cmd.localPrinted) cmd = { ...cmd, localPrinted: [] };
         }
