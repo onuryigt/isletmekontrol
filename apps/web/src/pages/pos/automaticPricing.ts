@@ -91,19 +91,39 @@ interface Product {
 
 type OperationTime = { cmd?: { type: string } | null; createdAt?: string };
 
+export function promotionOpening(base: Ticket) {
+  return (base.offline && base.clientOpenedAt) || base.openedAt;
+}
+
+// Sunucunun offlineCommandAt sınırları yalnız bekleyen işlemler içindir.
+// Sunucudan gelen siparişi ve tekrar gönderilecek özgün saati değiştirme.
+export function promotionClock(base: Ticket, firstPaymentAt?: string) {
+  // Tahsil edilmiş fiş 12 saat sonra açılırsa siparişi tekrar yaşlandırma.
+  // Ödeme anı yalnız süre sınırını dondurur, kampanya saati değildir.
+  const paidAt = firstPaymentAt ? Date.parse(firstPaymentAt) : NaN;
+  const now = Number.isFinite(paidAt) ? paidAt : Date.now();
+  const earliest = Math.max(now - 12 * 60 * 60_000, (Date.parse(promotionOpening(base)) || 0) - 5 * 60_000);
+  return (raw?: string) => {
+    if (!raw) return raw;
+    const at = Date.parse(raw);
+    return at < earliest || at > now ? new Date(now).toISOString() : raw;
+  };
+}
+
 // Başka kasadan geç gelen bir komut, adisyonun kampanya saatini geri alamaz.
 // İlk ödeme fiyatları dondurur. Ödeme ve eşitleme anı bu hesaba girmez.
-export function promotionTime(base: Ticket, ops: readonly OperationTime[]): string | null {
+export function promotionTime(base: Ticket, ops: readonly OperationTime[], clock: ReturnType<typeof promotionClock>): string | null {
   let last = base.promotionsAt ?? null;
   if (base.paidTotal || base.pendingTotal) return last;
   let ms = last === null ? -Infinity : Date.parse(last);
   for (const { cmd, createdAt } of ops) {
     if (!cmd) continue;
     if (cmd.type === 'PAY') break;
-    if (!createdAt) return null;
-    const at = Date.parse(createdAt);
+    const time = clock(createdAt);
+    if (!time) return null;
+    const at = Date.parse(time);
     if (!Number.isFinite(at)) return null;
-    if (at > ms) { ms = at; last = createdAt; }
+    if (at > ms) { ms = at; last = time; }
   }
   return last;
 }
