@@ -35,6 +35,7 @@ describe('E11 · mobil yönetici', () => {
       branch: { findMany: async () => ['a', 'b', 'c'].map(id => ({ id, business: { name: 'Deneme' } })) },
       posDrawerSession: { findMany: jest.fn(async () => [{ branchId: 'a', openedAt: now }]) },
       posDelivery: { groupBy: jest.fn(async () => [{ branchId: 'b', _count: 3 }]) },
+      $queryRaw: async () => [],
     };
     const access = {
       accountId: 'hesap', moduleEnabled: () => true,

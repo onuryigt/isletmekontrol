@@ -759,6 +759,12 @@ const sozluk: Record<string, string> = {
   "Şubenin etkin uzaktan ayar izni yok.": "The branch has no active remote settings permission.",
   "Şubenin iş günü sınırı veya saat dilimi değişti. Aktarım ayarlarını kontrol edin.": "The branch's business day boundary or time zone has changed. Check the import settings.",
   "Şüpheli işlem": "Suspicious transaction",
+  "Seçilen kapsamda birden çok para birimi var ({birimler}). Tek para birimli bir işletme, şube ya da tarih aralığı seçin.": "The selection contains more than one currency ({birimler}). Choose a business, branch or date range with a single currency.",
+  "Para birimi üç harfli kod olmalı (TRY, EUR, USD).": "The currency must be a three-letter code (TRY, EUR, USD).",
+  "Cari tahsilatı gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Account collections are not shown: the business currency setting differs from the currency of the sales in this period.",
+  "Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Actual deduction and payout amounts are not shown: the business currency setting differs from the currency of the sales in this period.",
+  "Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Recipe cost is not shown: the business currency setting differs from the currency of the sales in this period.",
+  "Alış maliyeti başka para biriminde": "Purchase cost is in another currency",
 };
 
 export default sozluk;

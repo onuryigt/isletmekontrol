@@ -105,8 +105,11 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   /**
    * `timeoutMs`: uzun işler (ör. binlerce satışlık içe aktarma) için işlem
    * süresi. Varsayılan Prisma'nınki (5 sn).
+   *
+   * `snapshot`: birkaç sorgudan oluşan salt okunur raporlar için. Bütün
+   * sorgular verinin aynı anını görür; araya kaydedilen satış rapora girmez.
    */
-  async run<T>(ctx: DbContext, fn: (tx: Tx) => Promise<T>, opts: { timeoutMs?: number } = {}): Promise<T> {
+  async run<T>(ctx: DbContext, fn: (tx: Tx) => Promise<T>, opts: { timeoutMs?: number; snapshot?: boolean } = {}): Promise<T> {
     const afterCommit: (() => unknown)[] = [];
     const frozen: DbContext = { userId: ctx.userId, accountId: ctx.accountId, afterCommit };
     const result = await dbContextStorage.run(frozen, () =>
@@ -120,7 +123,12 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
         const relay = relayMarkStorage.getStore();
         await tx.$executeRaw`SELECT set_config('app.account_id', ${frozen.accountId ?? ''}, true), set_config('app.user_id', ${frozen.userId ?? ''}, true), set_config('TimeZone', 'UTC', true), set_config('app.relay_op_id', ${relay?.clientOpId.toLowerCase() ?? ''}, true), set_config('app.relay_terminal_id', ${relay?.relayTerminalId ?? ''}, true)`;
         return fn(tx as Tx);
-      }, opts.timeoutMs ? { timeout: opts.timeoutMs, maxWait: 10_000 } : undefined),
+      }, opts.timeoutMs || opts.snapshot
+        ? {
+            ...(opts.timeoutMs ? { timeout: opts.timeoutMs, maxWait: 10_000 } : {}),
+            ...(opts.snapshot ? { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead } : {}),
+          }
+        : undefined),
     );
     // İşlem kaydedildi: bekleyen işler isteği bekletmeden, ayrı çalışır.
     for (const job of afterCommit) {

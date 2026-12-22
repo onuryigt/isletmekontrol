@@ -12,6 +12,7 @@
  */
 import { t } from '../i18n/dictionary';
 import type { Lang } from '../i18n/language';
+import { moneyUnit } from './currency';
 import { formatTl } from './targets';
 
 export const SUSPICIOUS_KINDS = ['CANCELLED_AFTER_CLOSE', 'CANCELLED', 'RETURN', 'HIGH_DISCOUNT'] as const;
@@ -88,6 +89,8 @@ export interface AlertEvent {
   total: number;
   discountTotal: number;
   staffName: string | null;
+  /** Satışın saklanan para birimi; yoksa lira. */
+  currency?: string | null;
 }
 
 /** Tek işlem bildiriminin başlığı ("Şube: fiş iptal edildi"). */
@@ -120,20 +123,24 @@ function countText(lang: Lang, kind: SuspiciousKind, sayi: number): string {
 
 /**
  * Bir şubenin aynı anda gelen şüpheli işlemleri için tek bildirim metni,
- * alıcının dilinde (varsayılan Türkçe; Türkçe metin eskisiyle aynı).
+ * alıcının dilinde (varsayılan Türkçe; Türkçe metin eskisiyle aynı). İşlemler
+ * farklı para birimindeyse toplam yazılmaz.
  */
 export function alertMessage(branchName: string, events: AlertEvent[], lang: Lang = 'tr'): { title: string; body: string } {
+  const units = [...new Set(events.map((e) => moneyUnit(e.currency)))];
+  const money = (kurus: number) => formatTl(kurus, units[0]);
   if (events.length === 1) {
     const e = events[0];
-    const parts = [t(lang, 'Fiş {no}', { no: e.receipt }), formatTl(e.total)];
-    if (e.kind === 'HIGH_DISCOUNT') parts.push(t(lang, 'indirim {tutar} (%{oran})', { tutar: formatTl(e.discountTotal), oran: discountPct(e.total, e.discountTotal).toLocaleString('tr-TR') }));
+    const parts = [t(lang, 'Fiş {no}', { no: e.receipt }), money(e.total)];
+    if (e.kind === 'HIGH_DISCOUNT') parts.push(t(lang, 'indirim {tutar} (%{oran})', { tutar: money(e.discountTotal), oran: discountPct(e.total, e.discountTotal).toLocaleString('tr-TR') }));
     if (e.staffName) parts.push(e.staffName);
     return { title: singleTitle(lang, e.kind, branchName), body: parts.join(' · ') };
   }
   const counts = SUSPICIOUS_KINDS.map((k) => ({ k, n: events.filter((e) => e.kind === k).length })).filter((c) => c.n > 0);
   const sum = events.reduce((a, e) => a + (e.kind === 'HIGH_DISCOUNT' ? e.discountTotal : e.total), 0);
+  const list = counts.map((c) => countText(lang, c.k, c.n)).join(', ');
   return {
     title: t(lang, '{sube}: {sayi} şüpheli işlem', { sube: branchName, sayi: events.length }),
-    body: t(lang, '{liste} · toplam {tutar}', { liste: counts.map((c) => countText(lang, c.k, c.n)).join(', '), tutar: formatTl(sum) }),
+    body: units.length > 1 ? list : t(lang, '{liste} · toplam {tutar}', { liste: list, tutar: money(sum) }),
   };
 }

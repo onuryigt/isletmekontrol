@@ -120,6 +120,78 @@ export interface BillReceiptData {
   currency: string;
 }
 
+/**
+ * Listenin para birimi. Birden çok birim varsa `currency` boştur, listedeki bütün
+ * tutarlar null gelir (tek birimde satılan üründe de: satırın birimi yazılmaz) ve
+ * `currencyTotals` her birimin toplamını ayrı verir. Tek birimde `currencyTotals` boştur.
+ */
+interface ReportCurrency {
+  currency: string | null;
+  currencies: string[];
+}
+
+/** Ürün satış listesinin bir ürünü. Adetler en çok 3 ondalıklı, tutarlar kuruştur. */
+export interface ReportProduct {
+  name: string;
+  unit: 'PIECE' | 'KG' | 'LODGING';
+  /** Satılan adet: ikram dahil, iade düşülmemiş. */
+  quantity: number;
+  treatQuantity: number;
+  /** Ücretli seçenekler dahil, indirim düşülmüş tutar. */
+  total: number | null;
+  returnedQuantity: number;
+  returnedTotal: number | null;
+  net: number | null;
+  options: { group: string | null; name: string; quantity: number; total: number | null }[];
+}
+
+/** Ciroya geçiş: items - returned + service - nonRevenue + difference = revenue. */
+export interface ReportReconcile { items: number; returned: number; service: number; nonRevenue: number; revenue: number; difference: number }
+
+export interface ReportProductList extends ReportCurrency {
+  pieces: number;
+  kg: number;
+  categories: { name: string; pieces: number; kg: number; total: number | null; returnedTotal: number | null; net: number | null; products: ReportProduct[] }[];
+  reconcile: { [K in keyof ReportReconcile]: number | null };
+  /** `net`: ürün satışı - iade. */
+  currencyTotals: ({ currency: string; net: number } & ReportReconcile)[];
+}
+
+interface CourierTotals {
+  delivered: number;
+  total: number | null;
+  cash: number | null;
+  card: number | null;
+  online: number | null;
+  returnedTotal: number | null;
+  failed: number;
+  active: number;
+  /** Kurye üye değilse ya da terminal süzgeci varsa boştur. */
+  cashOnHand: number | null;
+  cashHandedOver: number | null;
+}
+
+/** Bir para biriminin kurye tutarları. */
+export interface ReportCourierMoney {
+  currency: string;
+  total: number;
+  cash: number;
+  card: number;
+  online: number;
+  returnedTotal: number;
+  /** Terminal süzgeci varsa boştur. */
+  cashOnHand: number | null;
+  cashHandedOver: number | null;
+}
+
+export interface ReportCourierList extends ReportCurrency {
+  rows: ({ kind: 'MEMBER' | 'CARRIER' | 'PLATFORM' | 'UNASSIGNED'; index: number; name: string; averageMinutes: number | null } & CourierTotals)[];
+  totals: CourierTotals & { currencyTotals: ReportCourierMoney[] };
+}
+
+export const REPORT_SECTIONS = ['SUMMARY', 'PRODUCTS', 'COURIERS'] as const;
+export type ReportSection = (typeof REPORT_SECTIONS)[number];
+
 /** Rapor (X/Z) fişinin verisi (POS-8 de kullanır). */
 export interface ReportReceiptData {
   title: string;
@@ -129,13 +201,32 @@ export interface ReportReceiptData {
   to: string;
   printedAt: string;
   timezone: string;
-  categories: { name: string; quantity: number; total: number }[];
-  payments: { name: string; total: number }[];
+  /** Birden çok para biriminde tutarlar boştur, adetler basılır. */
+  categories: { name: string; quantity: number; total: number | null }[];
+  payments: { name: string; quantity?: number; total: number | null }[];
   summary: { label: string; value: string }[];
   /** Dönemde köprünün başarıyla onayladığı satışsız açılış sayısı. */
   noSaleOpened?: number;
+  /** Boşsa bugünkü X ve Z fişi basılır; aşağıdaki alanlar yalnız bu doluyken okunur. */
+  sections?: ReportSection[];
+  /** Başlığın altındaki kapsam satırları (vardiya, personel, terminal, baskı saati). */
+  scopeLines?: string[];
+  products?: ReportProductList;
+  /** Ürünler kategori seçilerek daraltıldı. */
+  selected?: boolean;
+  couriers?: ReportCourierList;
+  withOptions?: boolean;
+  /** Ürün ve kurye bölümlerinin başlık dili. */
+  language?: string;
   footer?: string | null;
-  currency: string;
+  /** Özetin birimi; birden çok birim varsa boştur. */
+  currency: string | null;
+  /** Ödeme türlerinin birimi; birden çok birim varsa boştur, verilmezse `currency` geçerlidir. */
+  paymentCurrency?: string | null;
+  /** Farklı birimler yüzünden basılmayan tutar var; not yazılır. */
+  mixed?: boolean;
+  /** Bölüm başlıklarına birim yazılır (işletme ve satışlar lira ise yazılmaz). */
+  showUnit?: boolean;
 }
 
 /** Ürün/raf etiketi verisi (etiket yazıcısı şablonu; A4/60×40 PDF ayrıca `labels.ts`). */

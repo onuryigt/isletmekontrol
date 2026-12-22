@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
-import { Access } from '../access/access';
+import { Access, anyBranchWhere } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { digitsOf, normalizeQuery, PER_TYPE, rankHits, SearchHit, SearchType, TYPE_LABEL } from './search';
 
@@ -42,7 +42,7 @@ export class SearchService {
     const wheres = permissions.map((p) => access.branchWhere(p)).filter((w): w is Record<string, unknown> => !!w);
     if (!wheres.length) return [];
     return tx.branch.findMany({
-      where: { AND: [{ OR: wheres }, { archivedAt: null }] },
+      where: { AND: [anyBranchWhere(wheres), { archivedAt: null }] },
       select: { id: true, name: true, businessId: true, business: { select: { name: true } } },
     });
   }

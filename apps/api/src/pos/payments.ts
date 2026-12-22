@@ -34,7 +34,7 @@ import type { Tx } from '../db/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { NormalizedSale } from '../sales/normalized';
 import type { CardTerminal, TerminalResult } from './card-terminal';
-import { posTableKey, taxLabelOf } from './mirror';
+import { posTableKey, saleItemKey, saleItems, taxLabelOf } from './mirror';
 import { allocate, vatOf } from './money';
 import { prepareAccountPayment, prepareLoyaltyPayment, prepareStaffPointsPayment, reverseAccountPayment, reverseLoyaltyPayment, reverseStaffPointsPayment, type AllocationRow, type KindInput, type KindResult, type PaymentRef } from './payment-kinds';
 import type { PayMode } from './pos.dto';
@@ -272,6 +272,7 @@ export async function recordDeliveryPayment(env: TotalsEnv & { role: TerminalRol
     data: {
       accountId: ctx.accountId, ticketId: t.id, kind: channel, name, amount, status: 'SUCCESS', source: 'DELIVERY',
       tendered: channel === 'CASH' ? amount : null, takenByMembershipId: ctx.membershipId, takenByName: ctx.staffName, settledAt: now,
+      terminalId: ctx.terminalId || null,
     },
   });
   // Teslim, paket panosunda açıkça verilen kapatma komutudur.
@@ -538,6 +539,8 @@ async function pay(env: PayEnv) {
       splitLabel,
       provider: method.provider,
       source,
+      // Kasa ve açılışı veritabanı kuralı bu cihazdan bulur.
+      terminalId: ctx.terminalId || null,
       requestedAt,
       settledAt,
       allocation: allocation.length ? (allocation as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
@@ -870,11 +873,55 @@ export async function postRefund(env: RefundEnv, document: RefundDocument, parts
   });
 }
 
+/**
+ * İade kalemlerinin ciro dışı tutarı. İşaret asıl satışın kaydından okunur:
+ * menü kategorisi sonradan değişse de iade, satışta yazılanı geri alır. Satış
+ * satırları adisyon satırlarına aynı dönüşümle (seçenek ve menü bileşenleri
+ * dahil) bağlanır; parça parça iadede paylar satışın toplamını aşmaz.
+ */
+async function nonRevenueShares(env: RefundEnv, lines: RefundLine[]): Promise<Map<string, number>> {
+  const { tx, t } = env;
+  const out = new Map<string, number>();
+  if (!t.saleId) return out;
+  const sold = await tx.saleItem.findMany({ where: { saleId: t.saleId, nonRevenue: true }, select: { productKey: true, note: true, inBundle: true, total: true } });
+  if (!sold.length) return out;
+  const pricing = priceOf(t);
+  const active = t.lines.filter((l) => !l.removedAt).map((l) => ({ ...l, quantity: Number(l.quantity) }));
+  const rootOf = (l: (typeof active)[number]): string => {
+    const up = l.parentLineId ? active.find((x) => x.id === l.parentLineId) : undefined;
+    return up ? rootOf(up) : l.id;
+  };
+  const rows = active.filter((l) => !l.parentLineId).flatMap((top) => saleItems(active.filter((l) => rootOf(l) === top.id), pricing).map((it) => ({ lineId: top.id, productKey: it.productKey, key: saleItemKey(it), weight: it.treat ? 0 : it.total })));
+  const totals = new Map<string, { productKey: string | null; total: number }>();
+  for (const s of sold) totals.set(saleItemKey(s), { productKey: s.productKey, total: (totals.get(saleItemKey(s))?.total ?? 0) + s.total });
+  const ofLine = new Map<string, number>();
+  for (const [key, { productKey, total }] of totals) {
+    const equal = rows.filter((r) => r.key === key);
+    const same = equal.length ? equal : rows.filter((r) => r.productKey === productKey);
+    if (!same.length) continue;
+    allocate(total, same.some((r) => r.weight > 0) ? same.map((r) => r.weight) : same.map(() => 1)).forEach((x, i) => ofLine.set(same[i].lineId, (ofLine.get(same[i].lineId) ?? 0) + x));
+  }
+  for (const l of lines) {
+    const src = active.find((x) => x.id === l.lineId);
+    const all = ofLine.get(l.lineId) ?? 0;
+    if (!src || !all) continue;
+    const upTo = (q: number) => Math.round((all * Math.min(q, src.quantity)) / src.quantity);
+    const done = Number(src.refundedQuantity);
+    out.set(l.lineId, upTo(round3(done + l.quantity)) - upTo(done));
+  }
+  return out;
+}
+
 async function writeReturnSale(env: RefundEnv, rf: { seq: number; amount: number; lines: RefundLine[]; parts: { kind: string; name: string; amount: number }[]; restock: boolean; reason: string }): Promise<string | null> {
   const { tx, ctx, t, now } = env;
   const byId = new Map(t.lines.map((l) => [l.id, l]));
   const table = t.tableId ? t.table : null;
   const terminal = ctx.terminalId ? await tx.posTerminal.findUnique({ where: { id: ctx.terminalId }, select: { name: true } }) : null;
+  // Ciro dışı pay ayrı satırdır; kalan (servis ücreti dahil) cirodan düşer. İkisinin toplamı iade tutarıdır.
+  const shares = await nonRevenueShares(env, rf.lines);
+  let excluded = rf.lines.map((l) => shares.get(l.lineId) ?? 0);
+  if (excluded.reduce((a, x) => a + x, 0) > rf.amount) excluded = allocate(rf.amount, excluded);
+  const revenue = allocate(rf.amount - excluded.reduce((a, x) => a + x, 0), rf.lines.map((l, i) => Math.max(0, l.amount - excluded[i])));
   const sale: NormalizedSale = {
     externalId: `${t.id}:refund:${rf.seq}`,
     receiptNo: `${t.number}-İ${rf.seq}`,
@@ -895,30 +942,34 @@ async function writeReturnSale(env: RefundEnv, rf: { seq: number; amount: number
     closedAt: now,
     customerRef: t.customerRef,
     cancelNote: null,
-    items: rf.lines.map((l) => {
+    items: rf.lines.flatMap((l, i) => {
       const src = byId.get(l.lineId);
-      const qty = rf.restock ? l.quantity : 0;
-      return {
+      // Adet tek satırda durur: bölünen kalemde stok ve satış adedi iki kez sayılmaz.
+      const parts = [{ total: excluded[i], nonRevenue: true }, { total: revenue[i], nonRevenue: false }].filter((p) => p.total).sort((a, b) => b.total - a.total);
+      return (parts.length ? parts : [{ total: 0, nonRevenue: false }]).map((part, k) => ({
         name: l.name,
         category: src?.categoryName ?? null,
         productCode: src?.code ?? null,
         productKey: l.productKey,
-        quantity: qty,
-        unitPrice: l.quantity ? Math.round(l.amount / l.quantity) : l.amount,
-        total: l.amount,
+        quantity: rf.restock && !k ? l.quantity : 0,
+        unitPrice: l.quantity ? Math.round(part.total / l.quantity) : part.total,
+        total: part.total,
+        ...(part.nonRevenue ? { nonRevenue: true } : {}),
         taxLabel: taxLabelOf(l.taxRateBp),
         taxRateBp: l.taxRateBp,
         staffId: ctx.membershipId,
         staffName: ctx.staffName,
         note: [`İade #${t.number}`, rf.restock ? null : `${l.quantity} adet, stoğa alınmadı`, rf.reason || null].filter(Boolean).join(' · '),
-      };
+      }));
     }),
     payments: rf.parts.map((p) => ({ method: p.kind as NormalizedSale['payments'][number]['method'], label: p.name, amount: p.amount, paidAt: now, staffId: ctx.membershipId, staffName: ctx.staffName, origin: 'Satış ekranı' })),
   };
+  // İade, asıl satışın para birimindedir; işletme ayarı arada değişmiş olabilir.
+  const original = t.saleId ? await tx.sale.findUnique({ where: { id: t.saleId }, select: { currency: true } }) : null;
   const res = await writeMirror(
     tx,
     env.notifications,
-    { accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId, currency: ctx.currency },
+    { accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId, currency: original?.currency ?? ctx.currency },
     sale,
     {
       products: [],

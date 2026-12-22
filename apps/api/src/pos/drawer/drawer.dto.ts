@@ -1,6 +1,8 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { ApprovalPinDto } from '../pos.dto';
+import { REPORT_SECTIONS, type ReportSection } from '../printing/print-types';
+import { POS_LANGUAGES, type PosLanguage } from '../settings';
 
 export class Opening {
   @IsInt() @Min(0) @Max(2_000_000_000) opening!: number;
@@ -27,6 +29,15 @@ class Denomination {
   @IsInt() value!: number;
   @IsInt() @Min(0) @Max(1_000_000) count!: number;
 }
+/** Ara sayım: kasa kapanmaz, yalnız eldeki nakit sayılır. Aynı `clientRequestId` ikinci kayıt açmaz. */
+export class SpotCount {
+  @IsUUID() clientRequestId!: string;
+  /** Sayımı yapan ekranda açık görünen kasa oturumu. Kasa bu arada kapanıp açıldıysa sayım yazılmaz. */
+  @IsUUID() sessionId!: string;
+  @IsOptional() @IsInt() @Min(0) @Max(2_000_000_000) cash?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(12) @ValidateNested({ each: true }) @Type(() => Denomination) denominations?: Denomination[];
+  @IsOptional() @IsString() @MaxLength(300) note?: string;
+}
 class Bank {
   @IsString() @MaxLength(80) name!: string;
   @IsInt() @Min(-2_000_000_000) @Max(2_000_000_000) amount!: number;
@@ -42,6 +53,14 @@ export class DayEnd {
   @IsOptional() @IsBoolean() print?: boolean;
   /** POS-10b: cihaz kuyruğunda gönderilmemiş çevrimdışı ödeme olduğu bilinerek kapat. */
   @IsOptional() @IsBoolean() offlineQueueAck?: boolean;
+  /** false: yalnız bu kasa sayılır, gün sürer. Verilmezse kasayla birlikte gün sonu da alınır. */
+  @IsOptional() @IsBoolean() endDay?: boolean;
+}
+/** Kasaları sayılmış günün gün sonu. `businessDate` yalnız unutulan gün için gönderilir. */
+export class FinishDay {
+  @IsOptional() @Matches(/^\d{4}-\d\d-\d\d$/) @IsISO8601({ strict: true }) businessDate?: string;
+  @IsOptional() @IsBoolean() print?: boolean;
+  @IsOptional() @IsBoolean() offlineQueueAck?: boolean;
 }
 
 export class ReportFilter {
@@ -53,11 +72,27 @@ export class ReportFilter {
   @IsOptional() @IsIn(['yes']) print?: string;
 }
 
+/** X raporunu yazdırma isteği. Aynı `clientRequestId` ikinci fiş bastırmaz. */
+export class ReportPrint {
+  @IsUUID() clientRequestId!: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(3) @ArrayUnique() @IsIn(REPORT_SECTIONS, { each: true }) sections!: ReportSection[];
+  @IsIn(['shift', 'branch']) scope!: 'shift' | 'branch';
+  @IsOptional() @IsISO8601() from?: string | null;
+  @IsOptional() @IsISO8601() to?: string | null;
+  @IsOptional() @IsUUID() memberId?: string | null;
+  @IsOptional() @IsUUID() terminalId?: string | null;
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @IsString({ each: true }) @MaxLength(200, { each: true }) categories?: string[] | null;
+  @IsOptional() @IsBoolean() options?: boolean | null;
+  @IsOptional() @IsIn(POS_LANGUAGES) language?: PosLanguage | null;
+}
+
 export class DrawerRules {
   @IsInt() @Min(0) @Max(1000) noSaleLimit!: number;
   @IsInt() @Min(0) @Max(100) treatPoints!: number;
   @IsInt() @Min(0) @Max(10000) deviation!: number;
   @IsBoolean() resetStock!: boolean;
+  /** Kasa en çok kaç saat açık kalsın. null: kapalı; gönderilmezse kayıtlı değer değişmez. */
+  @IsOptional() @IsInt() @Min(1) @Max(48) maxOpenHours?: number | null;
 }
 export class Resolution {
   @IsUUID() saleId!: string;

@@ -65,8 +65,13 @@ it('aynı kullanıcının panelden kaldırdığı açık kalem geri alınabilir 
 
 it.each(['asc', 'desc'] as const)('fiş numaraları sayfalamadan önce sayısal sıralanır (%s)', async dir => {
   const numbers = ['1', '10', '2', '22', '8', '8-İ1', null];
-  const rows = numbers.map(number => ({ id: number ?? 'eksik', externalId: '0', receiptNo: number, payments: [], soldAt: tarih }));
+  const rows = numbers.map(number => ({ id: number ?? 'eksik', externalId: '0', receiptNo: number, payments: [], soldAt: tarih, currency: 'TRY' }));
   const sale = {
+    groupBy: ({ by, where }: { by: string[]; where: { branchId: unknown } }) => {
+      expect(by).toEqual(['currency']);
+      expect(where.branchId).toEqual({ in: ['şube'] });
+      return [{ currency: 'TRY' }];
+    },
     aggregate: () => ({ _sum: {}, _count: { _all: numbers.length } }),
     findMany: ({ where, take, skip }: { where: { branchId: unknown; id?: { in: string[] } }; take?: number; skip?: number }) => {
       expect(where.branchId).toEqual({ in: ['şube'] });
@@ -87,6 +92,7 @@ it.each(['asc', 'desc'] as const)('fiş numaraları sayfalamadan önce sayısal 
   jest.spyOn(service, 'scope').mockResolvedValue({ period: {}, branches: [], branchIds: ['şube'] } as never);
   const r = await service.list({ accountId: 'hesap' } as never, { sort: 'receipt', dir, limit: 4, offset: 1 }, tarih);
   expect(r.total).toBe(numbers.length);
+  expect(r).toMatchObject({ currency: 'TRY', currencies: ['TRY'] });
   expect(r.rows.map(row => row.itemCount)).toEqual(dir === 'asc' ? [0, 3, 0, 0] : [0, 0, 3, 0]);
   expect(r.rows.map(row => row.receiptNo)).toEqual(dir === 'asc' ? ['2', '8', '8-İ1', '10'] : ['10', '8-İ1', '8', '2']);
 });

@@ -66,6 +66,8 @@ describe('asistan: konu, taslak fatura, kullanım, görev modeli', () => {
     expect(roles).toEqual(['USER', 'ASSISTANT']);
     const answer = res.body.messages[1];
     expect(answer.content).toContain('Okunan Tedarikçi');
+    // Yanıt kapsam bilgisiyle saklanır: aramada bulunur ve sonraki soruda modele gider.
+    expect((await api(A).get('/ai/conversations').query({ q: 'Okunan Tedarikçi' }).expect(200)).body.items.map((c: any) => c.id)).toContain(draftConversation);
     const inv = (await api(A).get(`/finance/invoices/${res.body.result.invoiceId}`).expect(200)).body;
     expect(inv).toMatchObject({ status: 'DRAFT', documentNo: 'OKU2027000000001', partyName: 'Okunan Tedarikçi' });
     const act = await db.query("SELECT kind, source FROM ai_write_actions WHERE account_id = $1 ORDER BY created_at", [A.accountId]);

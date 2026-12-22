@@ -231,6 +231,20 @@ describe('51. aşama: pano, kabuk, rehberler ve yenilikler', () => {
       const s = await api(staff).get('/search?q=ayşe').expect(200);
       expect(s.body.groups.find((g: { type: string }) => g.type === 'person')).toBeUndefined();
     });
+
+    it('görev izinlerinden biri hesap çapındaysa bütün şubelerin görevleri bulunur', async () => {
+      await api(A).post('/tasks').send({ branchId: kadikoyId, title: 'Tabelayı onar' }).expect(201);
+      const found = async (view: string, manage: string) => {
+        const permissions = [{ permission: 'TASK_VIEW', scope: view }, { permission: 'TASK_MANAGE', scope: manage }];
+        await api(A).post('/roles').send({ name: `Görevci ${view} ${manage}`, permissions }).expect(201);
+        const who = await invite(`Görevci ${view} ${manage}`, [{ branchId: A.branchId }], `Görevci ${view} ${manage}`);
+        const res = await api(who).get(`/search?q=${encodeURIComponent('tabelayı')}`).expect(200);
+        return (res.body.groups.find((g: { type: string }) => g.type === 'task')?.items ?? []).map((i: { title: string }) => i.title);
+      };
+      expect(await found('ACCOUNT', 'BRANCH')).toEqual(['Tabelayı onar']);
+      expect(await found('BRANCH', 'ACCOUNT')).toEqual(['Tabelayı onar']);
+      expect(await found('BRANCH', 'BRANCH')).toEqual([]);
+    });
   });
 
   describe('rehber ilerlemesi', () => {

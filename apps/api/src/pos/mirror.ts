@@ -258,6 +258,13 @@ function salePayment(p: MirrorPayment): NormalizedPayment {
 
 type SaleItemOut = NormalizedSale['items'][number];
 
+/** Seçenek kaleminin notu. Kasa raporu seçeneği bu metinle tanır (drawer/report-lists.ts). */
+export const optionNote = (parentName: string) => `${parentName} seçeneği`;
+
+/** Adisyonun satış satırını kayıtlı satış satırıyla eşleştiren anahtar (not, seçeneğin ürününü ve menünün adını taşır). */
+export const saleItemKey = (r: { productKey?: string | null; note?: string | null; inBundle?: boolean }) =>
+  JSON.stringify([r.productKey, r.note?.trim().slice(0, 300) || null, !!r.inBundle]);
+
 /** Adisyon satır ağacını satış satırlarına çevirir (sıra korunur). */
 export function saleItems(active: MirrorLine[], pricing?: Pricing, cuts?: Map<string, Cut[]>): SaleItemOut[] {
   const kids = new Map<string, MirrorLine[]>();
@@ -309,7 +316,7 @@ export function saleItems(active: MirrorLine[], pricing?: Pricing, cuts?: Map<st
     const note = [bundleName, ...silent, l.note].filter(Boolean).join(' · ') || null;
     const excluded = l.nonRevenue || rootOf(l).nonRevenue;
     out.push(item(l, { ...(inBundle ? { inBundle: true } : {}), ...(note ? { note } : {}), ...(excluded ? { nonRevenue: true } : {}) }));
-    for (const c of children) if (c.asSaleLine !== false) out.push(item(c, { category: l.categoryName, ...(inBundle ? { inBundle: true } : {}), note: `${l.name} seçeneği`, ...((c.nonRevenue || excluded) ? { nonRevenue: true } : {}) }));
+    for (const c of children) if (c.asSaleLine !== false) out.push(item(c, { category: l.categoryName, ...(inBundle ? { inBundle: true } : {}), note: optionNote(l.name), ...((c.nonRevenue || excluded) ? { nonRevenue: true } : {}) }));
   };
   for (const l of active) {
     if (l.parentLineId) continue;
