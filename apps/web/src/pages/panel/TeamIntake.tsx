@@ -2,14 +2,13 @@ import { Alert, Button, Checkbox, FormControlLabel, LinearProgress, MenuItem, St
 import { useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState } from 'react';
 
-import { ApiError } from '../../api/client';
 import type { CreatedInvitation, Role } from '../../api/types';
 import { ConfirmDialog, errorText } from '../../components/common';
 import { t } from '../../i18n';
 import { can } from '../../lib/permissions';
 import { useInvitations, useMembers, useOnboarding, useRoles } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
-import { inviteLink } from './PeopleDialogs';
+import { inviteLink, isPendingInvitation, PendingInviteAction } from './PeopleDialogs';
 import { address, draftProblem, isTeamRole, parseTeam, TEAM_LIMIT, type TeamDraft } from './teamDraft';
 
 type IntakeProps = { disabled?: boolean; onSendingChange?(sending: boolean): void; onDirtyChange?(dirty: boolean): void };
@@ -52,6 +51,7 @@ export function TeamIntake(props: IntakeProps) {
 interface Entry extends TeamDraft {
   invitation?: CreatedInvitation;
   error?: string;
+  pendingConflict?: boolean;
 }
 
 function TeamEditor({ branch, roles, disabled, onSendingChange, onDirtyChange }: IntakeProps & { branch: { id: string; name: string }; roles: Role[] }) {
@@ -90,7 +90,7 @@ function TeamEditor({ branch, roles, disabled, onSendingChange, onDirtyChange }:
   const loaded = members.isSuccess && invitations.isSuccess && !members.isFetching && !invitations.isFetching;
   const queryError = members.error ?? invitations.error;
   const ready = loaded && pending.length > 0 && pending.every((r) =>
-    !draftProblem(r, rows, taken) && roles.some((role) => role.id === r.roleId));
+    !r.pendingConflict && !draftProblem(r, rows, taken) && roles.some((role) => role.id === r.roleId));
   const review = JSON.stringify([branch, pending, roles]);
   const confirmed = ready && approved === review;
   const hasResults = pending.length < rows.length;
@@ -108,7 +108,7 @@ function TeamEditor({ branch, roles, disabled, onSendingChange, onDirtyChange }:
 
   function change(id: number, patch?: Partial<TeamDraft>) {
     setApproved('');
-    setRows((old) => patch ? old.map((r) => r.id === id ? { ...r, ...patch, error: undefined } : r) : old.filter((r) => r.id !== id));
+    setRows((old) => patch ? old.map((r) => r.id === id ? { ...r, ...patch, error: undefined, pendingConflict: false } : r) : old.filter((r) => r.id !== id));
   }
 
   async function send() {
@@ -127,8 +127,7 @@ function TeamEditor({ branch, roles, disabled, onSendingChange, onDirtyChange }:
           });
           result = { invitation, error: undefined };
         } catch (error) {
-          result = { error: error instanceof ApiError && error.code === 'INVITATION_PENDING'
-            ? t('Bu adres zaten üye veya davetli.') : errorText(error) };
+          result = { error: errorText(error), pendingConflict: isPendingInvitation(error) };
         }
         if (mounted.current) setRows((old) => old.map((r) => r.id === row.id ? { ...r, ...result } : r));
       }
@@ -208,6 +207,9 @@ function TeamEditor({ branch, roles, disabled, onSendingChange, onDirtyChange }:
                         </TextField>
                       </Stack>
                       {row.error && <Alert severity="error">{row.error}</Alert>}
+                      {(row.pendingConflict || invitations.data?.some(i => !i.expired && address(i.email) === address(row.email))) && (
+                        <PendingInviteAction key={row.email} email={row.email} disabled={locked} onResolved={() => change(row.id, {})} />
+                      )}
                       <Button size="small" sx={{ alignSelf: 'end' }} disabled={locked} onClick={() => change(row.id)}>{t('Kaldır')}</Button>
                     </>
                   )}

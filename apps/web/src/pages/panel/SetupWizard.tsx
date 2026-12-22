@@ -51,7 +51,7 @@ import { OpeningGuide } from './OpeningGuide';
 import { TeamIntake, teamLeaveWarning, useInvitationCopies } from './TeamIntake';
 import { isTeamRole } from './teamDraft';
 import { useAccess, useSession } from '../../lib/session';
-import { inviteLink } from './PeoplePage';
+import { inviteLink, isPendingInvitation, PendingInviteAction } from './PeopleDialogs';
 import { useLeaveGuard } from './pos/leaveGuard';
 import { t, tx } from '../../i18n';
 
@@ -195,7 +195,7 @@ function TeamStep({ state, onNext, actions }: StepProps) {
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (locked || !manage || unverified || !emailOk || !role) return;
+    if (locked || !manage || unverified || !emailOk || !role || isPendingInvitation(invite.error)) return;
     setSending(true);
     invite.mutate();
   }
@@ -218,7 +218,7 @@ function TeamStep({ state, onNext, actions }: StepProps) {
           <TeamIntake disabled={locked} onSendingChange={setSending} onDirtyChange={setBatchDirty} />
           <Box component="form" onSubmit={submit} noValidate>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField disabled={locked} label={t('E-posta')} type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+              <TextField disabled={locked} label={t('E-posta')} type="email" value={email} onChange={(e) => { invite.reset(); setEmail(e.target.value); }} />
               <TextField disabled={locked} select label={t('Rol')} value={role} onChange={(e) => setRoleId(e.target.value)} sx={{ minWidth: { sm: 180 } }}>
                 {choices.map((r) => (
                   <MenuItem key={r.id} value={r.id}>
@@ -227,9 +227,10 @@ function TeamStep({ state, onNext, actions }: StepProps) {
                 ))}
               </TextField>
             </Stack>
-            <Button type="submit" variant="outlined" sx={{ mt: 2 }} disabled={!emailOk || !role || locked}>
+            <Button type="submit" variant="outlined" sx={{ mt: 2 }} disabled={!emailOk || !role || locked || isPendingInvitation(invite.error)}>
               {t('Davet et')}
             </Button>
+            {isPendingInvitation(invite.error) && <PendingInviteAction key={email} email={email} disabled={locked} onResolved={invite.reset} />}
             {invite.isError && (
               <Alert severity="error" sx={{ mt: 2 }}>
                 {errorText(invite.error)}

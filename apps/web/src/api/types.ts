@@ -2230,6 +2230,8 @@ export interface NotificationPreferences {
   categories: NotificationCategoryPref[];
   /** Asistan planı, erişilebilen şubeler ve bir sonraki kontrol. Eski sunucularda yok. */
   assistantBrief?: { enabled: boolean; branchId: string | null; sendHour: number; risksOnly: boolean };
+  /** Seçili şubeye şu an erişilemiyor. Kimliği yanıtta gizlenir. */
+  assistantBriefPaused?: boolean;
   assistantBriefBranches?: { id: string; businessName: string; name: string; timezone: string; cutoffHour: number }[];
   assistantBriefNextAt?: string | null;
   /** Bildirim alabilen kayıtlı telefon sayısı. */

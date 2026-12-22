@@ -73,13 +73,14 @@ function BriefForm({ prefs, schedule, category, opening }: {
   const { api, accountId, user } = useSession();
   const client = useQueryClient();
   const [settings, setSettings] = useState<NotificationCategoryPref | null>(null);
+  const paused = prefs.assistantBriefPaused === true;
   const [edits, setEdits] = useState<Partial<Draft>>(() =>
-    opening && !schedule.enabled && !schedule.branchId ? { branchId: opening.id, email: true } : {},
+    !paused && opening && !schedule.enabled && !schedule.branchId ? { branchId: opening.id, email: true } : {},
   );
-  const [confirmation, setConfirmation] = useState<{ from: string; to: string } | null>(null);
+  const [confirmation, setConfirmation] = useState<{ from: string | null; to: string } | null>(null);
   const branches = prefs.assistantBriefBranches ?? [];
   // Yetkisi kalkan bir şubenin yerine sessizce başka bir şube seçmeyin.
-  const branchId = edits.branchId ?? schedule.branchId ?? opening?.id ?? (branches.length === 1 ? branches[0].id : null);
+  const branchId = edits.branchId ?? (paused ? null : schedule.branchId ?? opening?.id ?? (branches.length === 1 ? branches[0].id : null));
   const branch = branches.find((b) => b.id === branchId);
   const cutoff = branch?.cutoffHour ?? 0;
   const requestedHour = edits.sendHour ?? schedule.sendHour;
@@ -90,9 +91,10 @@ function BriefForm({ prefs, schedule, category, opening }: {
   const muted = prefs.mutedKinds?.some((kind) => kind.kind === BRIEF);
   const quiet = prefs.quietHours;
   const savedBranch = branches.find((b) => b.id === schedule.branchId);
-  const active = schedule.enabled && category.inApp && !muted && !!savedBranch;
-  const moving = schedule.enabled && savedBranch && branch && branch.id !== savedBranch.id;
-  const confirmMove = moving && confirmation?.from === savedBranch.id && confirmation.to === branch.id;
+  const active = !paused && schedule.enabled && category.inApp && !muted && !!savedBranch;
+  const moving = branch && (paused || (schedule.enabled && savedBranch && branch.id !== savedBranch.id));
+  const previousId = paused ? null : savedBranch?.id ?? null;
+  const confirmMove = moving && confirmation?.from === previousId && confirmation.to === branch.id;
   const channelChange = email !== category.email || push !== category.push;
   const savedHour = Math.max(schedule.sendHour, savedBranch?.cutoffHour ?? 0);
   const timeChange = branchId !== schedule.branchId || sendHour !== savedHour;
@@ -112,13 +114,14 @@ function BriefForm({ prefs, schedule, category, opening }: {
 
   function edit(patch: Partial<Draft>) {
     save.reset();
+    setConfirmation(null);
     setEdits((prev) => ({ ...prev, ...patch }));
   }
 
   function enable() {
     if (!branch || muted || save.isPending || (schedule.enabled && !savedBranch)) return;
     if (moving && !confirmMove) {
-      setConfirmation({ from: savedBranch.id, to: branch.id });
+      setConfirmation({ from: previousId, to: branch.id });
       return;
     }
     setConfirmation(null);
@@ -146,7 +149,7 @@ function BriefForm({ prefs, schedule, category, opening }: {
   return (
     <Stack spacing={2}>
       <Stack direction="row" useFlexGap alignItems="center" flexWrap="wrap" spacing={1}>
-        <Chip size="small" label={active ? t('Etkin') : schedule.enabled ? t('Duraklatıldı') : t('Kapalı|anahtar')} color={active ? 'success' : 'default'} />
+        <Chip size="small" label={active ? t('Etkin') : paused || schedule.enabled ? t('Duraklatıldı') : t('Kapalı|anahtar')} color={active ? 'success' : 'default'} />
         {schedule.enabled && savedBranch && timeChange && (
           <Typography variant="body2" color="text.secondary">
             {branchLabel(savedBranch)} · {hourLabel(savedHour)} · {savedBranch.timezone}
@@ -171,7 +174,8 @@ function BriefForm({ prefs, schedule, category, opening }: {
           </Button>
         </Alert>
       )}
-      {(!branches.length || (branchId && !branch)) && (
+      {paused && <Alert severity="warning">{t('Kayıtlı şubeye şu an erişemediğiniz için özet duraklatıldı. Şube seçiminiz korunuyor.')}</Alert>}
+      {!paused && (!branches.length || (branchId && !branch)) && (
         <Alert severity="warning">{t('Özet için aynı şubede asistan ve satış görüntüleme yetkisi gerekir.')}</Alert>
       )}
       {branches.length > 0 && (
@@ -268,15 +272,17 @@ function BriefForm({ prefs, schedule, category, opening }: {
         <Button component={Link} to="/panel/bildirimler">{t('Bildirimlere git')}</Button>
       </Stack>
       {settings && <NotificationSettingsDialog onClose={closeSettings} />}
-      {confirmMove && savedBranch && branch && (
+      {confirmMove && branch && (
         <ConfirmDialog
           open
           title={t('Özet şubesi değişsin mi?')}
-          text={t('{kayitli} için günlük özet duracak. Yeni özet yalnızca {hedef} için hazırlanacak.', {
+          text={paused || !savedBranch
+            ? t('Kayıtlı şube seçiminiz değişecek. Yeni özet yalnızca {hedef} için hazırlanacak.', { hedef: branchLabel(branch) })
+            : t('{kayitli} için günlük özet duracak. Yeni özet yalnızca {hedef} için hazırlanacak.', {
             kayitli: branchLabel(savedBranch), hedef: branchLabel(branch),
           })}
           confirmLabel={t('Şubeyi değiştir')}
-          onClose={() => { setConfirmation(null); setEdits((prev) => ({ ...prev, branchId: savedBranch.id })); }}
+          onClose={() => { setConfirmation(null); setEdits((prev) => ({ ...prev, branchId: previousId })); }}
           onConfirm={enable}
         />
       )}
