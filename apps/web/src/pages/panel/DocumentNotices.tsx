@@ -11,6 +11,11 @@ import { useSession } from '../../lib/session';
 // anahtarı bildirimle taşınmaz ve tarayıcı deposuna yazılmaz.
 type Notice = { name: string; path: string; href?: string; invalidate: string[] };
 const receivers = new WeakMap<QueryClient, (notice: Notice) => void>();
+const financialWarnings = new WeakMap<QueryClient, () => void>();
+
+export function reportUnconfirmedRecord(client: QueryClient) {
+  financialWarnings.get(client)?.();
+}
 
 export function reportMissingDocument(client: QueryClient, notice: Notice) {
   receivers.get(client)?.(notice);
@@ -80,10 +85,17 @@ function MissingDocument({ notice, dismiss }: { notice: Notice; dismiss(): void 
 export function DocumentNotices() {
   const client = useQueryClient();
   const [notices, setNotices] = useState<Notice[]>([]);
+  const [uncertain, setUncertain] = useState(false);
   useLayoutEffect(() => {
     receivers.set(client, n => setNotices(prev => [...prev.filter(p => p.path !== n.path), n]));
-    return () => { receivers.delete(client); };
+    financialWarnings.set(client, () => setUncertain(true));
+    return () => { receivers.delete(client); financialWarnings.delete(client); };
   }, [client]);
-  return notices.map(n => <MissingDocument key={n.path} notice={n}
-    dismiss={() => setNotices(prev => prev.filter(item => item !== n))} />);
+  return <>
+    {uncertain && <Alert severity="warning" onClose={() => setUncertain(false)}>
+      {t('Kayıt doğrulanamadı')} · {t('Yeni kayıt açmadan önce işlemi yaptığınız hesaptaki listeyi kontrol edin.')}
+    </Alert>}
+    {notices.map(n => <MissingDocument key={n.path} notice={n}
+      dismiss={() => setNotices(prev => prev.filter(item => item !== n))} />)}
+  </>;
 }

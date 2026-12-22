@@ -147,7 +147,11 @@ function FormBody({ form, onClose, setWriting }: { form: ClosingForm; onClose():
   const reopen = useAccountMutation((api, reason: string) => api.post(`/finance/closings/${c!.id}/reopen`, { reason }), FINANCE_INVALIDATE);
   const remove = useAccountMutation((api) => api.delete(`/finance/closings/${c!.id}`), FINANCE_INVALIDATE);
   const addExpense = useFinancialRecord({
-    create: true, onClose, invalidate: FINANCE_INVALIDATE,
+    create: true, invalidate: FINANCE_INVALIDATE,
+    onClose: () => {
+      setExpAmount('');
+      setExpError(translate('Yeni kayıt açmadan önce işlemi yaptığınız hesaptaki listeyi kontrol edin.'));
+    },
     write: async (api, body, init) => confirmedFinancialRecord(await api.post('/finance/expenses', body, init)),
   });
   useEffect(() => {
