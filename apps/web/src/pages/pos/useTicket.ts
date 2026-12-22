@@ -341,7 +341,8 @@ export function useTicket(
           const rest = seen ? amountsOf(seen).remaining : null;
           const busy = r.response.code === 'PAY_BUSY';
           if (busy && r.response.paymentInProgress) {
-            throw new ApiError(409, r.response.message ?? 'Ana kasada ödeme işlemi sürüyor. İşlem bitene kadar para almayın.', 'POS_HUB_PAY_HELD');
+            const terminal = typeof r.response.paymentTerminal === 'string' ? r.response.paymentTerminal.trim().slice(0, 80) : '';
+            throw new ApiError(409, `Ana kasada ödeme işlemi sürüyor${terminal ? ` (${terminal})` : ''}. İşlem bitene kadar para almayın.`, 'POS_HUB_PAY_HELD');
           }
           if (busy) paymentWarning.current = { key, boot: r.response.boot, message: r.response.message };
           const text = busy

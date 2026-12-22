@@ -690,7 +690,7 @@ export class HubServer {
     // Yazıcı yanıtı beklenen gerçek bir tahsilat, geçici bir ayırmadan farklıdır.
     if (held?.localOp) {
       return this.reject(e, 'PAY_BUSY', `Ana kasada ödeme işlemi sürüyor (${held.name}). İşlem bitene kadar para almayın.`, {
-        ticket: this.view(e.ticketId, now), paymentInProgress: true,
+        ticket: this.view(e.ticketId, now), paymentInProgress: true, paymentTerminal: held.name,
       });
     }
     // Başka kasanın geçici ayırmasında kasiyerin o kasaya sorması gerekir.
