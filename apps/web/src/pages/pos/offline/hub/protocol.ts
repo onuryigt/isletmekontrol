@@ -190,6 +190,7 @@ export interface CommandRequest extends HubEnvelope {
 export type HubDiscount = Pick<LineDiscount, 'type' | 'value' | 'amount' | 'maxAmount' | 'name'>;
 
 export interface HubLine {
+  orderedAt?: string;
   /** Birleşen eklemelerin kaynağı. Gönderen cihaz kendi adedini ikinci kez eklemez. */
   mergedAdds?: { opId: string; quantity: number }[];
   taxParts?: { unit: number; rate: number }[];
@@ -222,6 +223,7 @@ export interface HubLease {
 }
 
 export interface HubTicket {
+  promotionsAt?: string | null;
   orderType?: string;
   manualPromotion?: true;
   /** Yoksa ana kasanın net tutarı doğrulanamamıştır. */

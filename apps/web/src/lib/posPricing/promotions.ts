@@ -13,7 +13,8 @@
  * - Birleştirilemeyen promosyon, başka promosyon almış kaleme uygulanmaz;
  *   birleştirilemeyen bir promosyon almış kaleme de ikinci promosyon gelmez.
  * - Kalemin zamanı sipariş anıdır (`createdAt`): 18:55'te verilen içecek
- *   happy hour fiyatını korur. Adisyon kapsamlı promosyon şimdiki zamanla.
+ *   happy hour fiyatını korur. Kesintide eklenen kalemde sipariş anı cihazdaki
+ *   andır (`orderedAt`). Adisyon kapsamlı promosyon değerlendirme anıyla.
  * - Her promosyon için "neden uygulandı / neden uygulanmadı" açıklaması
  *   döner; adisyonda gösterilir.
  * - Otomatik promosyon onay kuralına düşmez (Kardo'daki gibi).

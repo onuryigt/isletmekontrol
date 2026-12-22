@@ -1,4 +1,4 @@
-import { evaluateAutomatic, type PriceRules } from '../../automaticPricing';
+import { evaluateAutomatic, hasTimedPromotions, promotionTime, type PriceRules } from '../../automaticPricing';
 /**
  * Yerel merkez: `HubTicket` ↔ ekran adisyonu dönüşümünün TEK yeri.
  *
@@ -120,8 +120,9 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   }] : []), menu.items, menu.groups, menu.pricing) : null;
   if (projected) base = projected;
   const edits = projected ? [] : entries;
-  const addedAt = new Map(base.lines.map(l => [l.id, l.createdAt]));
+  const addedAt = new Map(base.lines.map(l => [l.id, l.orderedAt ?? l.createdAt]));
   let lines: HubLine[] = base.lines.map((l: ViewLine) => ({
+    ...(l.orderedAt ? { orderedAt: l.orderedAt } : {}),
     ...(l.mergedAdds?.length ? { mergedAdds: l.mergedAdds } : {}),
     ...(l.children?.length ? { taxParts: shareTaxParts(l) } : {}),
     ...(l.discount ? { discount: shareDiscount(l.discount) } : {}),
@@ -151,7 +152,10 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
       base = { ...base, customerLabel: c.customer?.trim() || null };
     } else if (c.type === 'ADD_ITEM') {
       const added = addedLines(e, c as AddItem, itemName, menu);
-      for (const l of added) addedAt.set(l.id, e.createdAt);
+      for (const l of added) {
+        addedAt.set(l.id, e.createdAt);
+        l.orderedAt = e.createdAt;
+      }
       lines = [...lines, ...added];
     } else if (c.type === 'SET_QUANTITY' && 'lineId' in c) {
       lines = c.quantity <= 0 ? lines.filter((l) => l.id !== c.lineId) : lines.map((l) => (l.id === c.lineId ? scaled(l, c.quantity) : l));
@@ -176,10 +180,12 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
       if (e.closes) open = false;
     }
   }
-  const changed = edits.some(e => e.cmd && changesPrice(e.cmd));
+  const timed = !base.paidTotal && !base.pendingTotal && hasTimedPromotions(menu?.pricing);
+  const changed = edits.some(e => e.cmd && (changesPrice(e.cmd) || (timed && e.cmd.type !== 'PAY')));
+  const promotionsAt = changed ? promotionTime(base, edits) : base.promotionsAt;
   const priced = lines.every(l => !l.incomplete && l.total != null);
   const auto = changed && menu ? evaluateAutomatic(base,
-    lines.map(l => ({ ...l, createdAt: addedAt.get(l.id) })), menu.items, menu.pricing) : null;
+    lines.map(l => ({ ...l, createdAt: addedAt.get(l.id) })), menu.items, menu.pricing, promotionsAt ?? null) : null;
   const result = auto?.result;
   if (result) for (const l of lines) l.promo = result.lines.get(l.id)?.amount;
   const p = priceRows(lines.map(l => ({
@@ -206,6 +212,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     base.promotions?.some(p => p.applied && p.mode && p.mode !== 'AUTO');
   const ticket: HubTicket = {
     orderType: base.orderType,
+    promotionsAt,
     ...(manual ? { manualPromotion: true } : {}),
     id: base.id,
     tableId: base.tableId ?? null,
@@ -278,6 +285,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
       const incomplete = l.incomplete === true || typeof l.total !== 'number';
       return {
         id: l.id, menuItemId: typeof l.menuItemId === 'string' ? l.menuItemId : null,
+        orderedAt: l.orderedAt,
         name: `${l.name}${opts.length ? ` (${opts.join(', ')})` : ''}${incomplete ? ' · eksik bilgi' : ''}`,
         code: null, categoryName: null, unitPrice: unit, quantity: l.quantity, total, taxRateBp: typeof l.taxRateBp === 'number' ? l.taxRateBp : 0,
         addedByName: '', kind: 'ITEM', note: l.note, configKey: null, children: [], displayUnitPrice: unit, displayTotal: total, sent: l.sent,
@@ -311,6 +319,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     ...(h.tempNumber ? { tempNumber: h.tempNumber } : {}),
     localOnly: true,
     fromHub: true,
+    promotionsAt: h.promotionsAt,
     status: 'OPEN',
     version: 0,
     orderType: h.orderType ?? (h.tableId ? 'DINE_IN' : 'TAKEAWAY'),

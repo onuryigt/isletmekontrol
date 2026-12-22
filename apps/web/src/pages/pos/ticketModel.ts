@@ -1,4 +1,4 @@
-import type { PriceRules } from './automaticPricing';
+import { hasTimedPromotions, promotionTime, type PriceRules } from './automaticPricing';
 /**
  * Adisyonun iyimser görünümü: sunucu yanıtı gelene kadar bekleyen komutlar
  * ekranda uygulanmış gösterilir. Sunucu yanıtı her zaman esastır; bu yalnızca
@@ -200,13 +200,13 @@ export function applyOptimistic(
   // eski ödemeye kampanya kazandıramaz, saat geçince ödenmiş fiş açılamaz.
   const first = pending.findIndex(p => p.outbox && p.cmd.type === 'PAY');
   if (first < 0) return applyBatch(ticket, pending, items, groups, pricing);
-  const paid = applyBatch(ticket, pending.slice(0, first + 1), items, groups, pricing, pending[first].createdAt);
+  const paid = applyBatch(ticket, pending.slice(0, first + 1), items, groups, pricing);
   if (!paid || first + 1 === pending.length) return paid;
   return applyBatch(paid, pending.slice(first + 1), items, groups, pricing);
 }
 
 function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: ReadonlyMap<string, SaleItem>,
-  groups: ReadonlyMap<string, SaleOptionGroup>, pricing?: PriceRules | null, paidAt?: string): TicketView | null {
+  groups: ReadonlyMap<string, SaleOptionGroup>, pricing?: PriceRules | null): TicketView | null {
   if (!ticket && !pending.some((p) => p.cmd.type === 'ADD_ITEM' && p.cmd.menuItemId)) return ticket;
   let unknown = false;
   let base = ticket ?? EMPTY;
@@ -235,7 +235,7 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       mergeUnits(cmd.units).forEach(({ unit, quantity }, k) => {
         const p = configuredLine(item, unit, groups, quantity);
         missing.delete(`tmp-${opId}-${k}`);
-        appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}-${k}`, p, quantity, unit.note, mark), createdAt: entry.createdAt }, opId, false);
+        appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}-${k}`, p, quantity, unit.note, mark), createdAt: entry.createdAt, orderedAt: entry.createdAt }, opId, false);
       });
       touched = true;
     } else if (cmd.type === 'ADD_ITEM' && cmd.menuItemId) {
@@ -246,7 +246,7 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       const configured = !!(cmd.options || cmd.components || cmd.note?.trim()) || needsDialog(item);
       const price = cmd.unitPrice ?? item.price;
       const p = configured ? configuredLine(item, cmd, groups, qty) : { name: item.name, unitPrice: price, unit: price, children: [] };
-      appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}`, p, qty, cmd.note, mark), createdAt: entry.createdAt }, opId, cmd.unitPrice !== undefined);
+      appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}`, p, qty, cmd.note, mark), createdAt: entry.createdAt, orderedAt: entry.createdAt }, opId, cmd.unitPrice !== undefined);
       touched = true;
     } else if (cmd.type === 'UPDATE_LINE') {
       lines = lines.map((l) => {
@@ -291,8 +291,10 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
     return pays.length ? applyQueuedPayments(unpriced, pays) : unpriced;
   }
   if (!touched && !pays.length) return base;
-  // Not değişikliği sunucunun net tutarını ve dağıtımını aynen korur.
-  const totals = touched && pending.some(p => changesPrice(p.cmd)) ? reprice(lines, base, items, pricing, paidAt) : null;
+  // Gönderim ve not işlemi de ilk tahsilata kadar saatli kampanyayı ilerletir.
+  const timed = !base.paidTotal && !base.pendingTotal && hasTimedPromotions(pricing);
+  const totals = touched && (timed || pending.some(p => changesPrice(p.cmd)))
+    ? reprice(lines, base, items, pricing, promotionTime(base, pending)) : null;
   // Sunucunun `remaining`'i eski toplamdandır: kuyruktaki ürünlerle kalan yeniden hesaplanır (ödeme tutarı bundan).
   const next: TicketView = totals ? { ...base, ...totals, ...(typeof base.remaining === 'number' ? { remaining: Math.max(0, totals.total - (base.paidTotal ?? 0) - (base.pendingTotal ?? 0)) } : {}) } : touched ? { ...base, lines } : base;
   return pays.length ? applyQueuedPayments(next, pays) : next;

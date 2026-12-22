@@ -86,7 +86,36 @@ export function openingService(policy: PriceRules['policy'] | undefined, orderTy
 
 interface Product {
   id: string; menuItemId?: string | null; quantity: number; total?: number; displayTotal?: number;
-  createdAt?: string; treat?: unknown; discount?: unknown;
+  orderedAt?: string | null; createdAt?: string; treat?: unknown; discount?: unknown;
+}
+
+type OperationTime = { cmd?: { type: string } | null; createdAt?: string };
+
+// Başka kasadan geç gelen bir komut, adisyonun kampanya saatini geri alamaz.
+// İlk ödeme fiyatları dondurur. Ödeme ve eşitleme anı bu hesaba girmez.
+export function promotionTime(base: Ticket, ops: readonly OperationTime[]): string | null {
+  let last = base.promotionsAt ?? null;
+  if (base.paidTotal || base.pendingTotal) return last;
+  let ms = last === null ? -Infinity : Date.parse(last);
+  for (const { cmd, createdAt } of ops) {
+    if (!cmd) continue;
+    if (cmd.type === 'PAY') break;
+    if (!createdAt) return null;
+    const at = Date.parse(createdAt);
+    if (!Number.isFinite(at)) return null;
+    if (at > ms) { ms = at; last = createdAt; }
+  }
+  return last;
+}
+
+function timedRule(p: AutoRule) {
+  return !!(p.startsAt || p.endsAt || p.dailyStart || p.dailyEnd ||
+    p.weekdays?.length || (Array.isArray(p.schedule) && p.schedule.length));
+}
+
+export function hasTimedPromotions(pricing?: PriceRules | null) {
+  const rules = pricing?.autoPromotions?.items;
+  return Array.isArray(rules) && rules.some(p => p && timedRule(p));
 }
 
 type Evaluation = { valid: boolean; result?: PromoResult };
@@ -94,7 +123,7 @@ type Evaluation = { valid: boolean; result?: PromoResult };
 // Hesap değişmemişse son sunucu değerleri korunur. Kurallar boş bir liste olarak
 // geldiyse kampanya yoktur. Alanın gelmemesi ise eski sunucu ya da eksik veri.
 export function evaluateAutomatic(base: Ticket, rows: Product[], items: ReadonlyMap<string, SaleItem>,
-  pricing: PriceRules | null | undefined, paidAt?: string): Evaluation {
+  pricing: PriceRules | null | undefined, promotionsAt: string | null): Evaluation {
   if (pricing === undefined) return { valid: true }; // Yalnız satır düzenleme önizlemesi.
   const auto = pricing?.autoPromotions;
   if (!auto || !Array.isArray(auto.items) || !auto.timezone || base.hubManualPromotion || base.selectedPromotionIds?.length ||
@@ -106,8 +135,7 @@ export function evaluateAutomatic(base: Ticket, rows: Product[], items: Readonly
   try {
     const used = new Map<string, number>();
     const fromHub = 'fromHub' in base && base.fromHub;
-    const timed = auto.items.some(p => p.startsAt || p.endsAt || p.dailyStart || p.dailyEnd ||
-      p.weekdays.length || (Array.isArray(p.schedule) && p.schedule.length));
+    const timed = hasTimedPromotions(pricing);
     const categorized = auto.items.some(p => p.categoryIds.length || p.triggerCategoryIds.length || p.effectType === 'CONDITIONS');
     const defs = auto.items.map(p => {
       if ((p.applyMode && p.applyMode !== 'AUTO') || (fromHub && p.requireCustomer)) throw Error();
@@ -121,15 +149,17 @@ export function evaluateAutomatic(base: Ticket, rows: Product[], items: Readonly
       // Sunucu yalnız bu terminalin şubesine uyan tanımları gönderir.
       return { ...p, startsAt, endsAt, branchIds: [] };
     });
-    const now = paidAt ? new Date(paidAt) : new Date();
+    if (timed && !promotionsAt) return { valid: false };
+    const now = new Date(promotionsAt ?? 0);
     if (!Number.isFinite(+now)) return { valid: false };
     const lines = rows.map(l => {
       const item = l.menuItemId ? items.get(l.menuItemId) : null;
       const gross = l.displayTotal ?? l.total;
       if (gross == null || !Number.isSafeInteger(gross) || gross < 0 || !Number.isFinite(l.quantity) || l.quantity <= 0 ||
         (categorized && l.menuItemId && (!item || item.categoryId === undefined))) throw Error();
-      const at = l.createdAt ? new Date(l.createdAt) : now;
-      if (timed && (!l.createdAt || !Number.isFinite(+at))) throw Error();
+      const orderedAt = l.orderedAt ?? l.createdAt;
+      const at = orderedAt ? new Date(orderedAt) : now;
+      if (timed && (!orderedAt || !Number.isFinite(+at))) throw Error();
       return { id: l.id, menuItemId: l.menuItemId ?? null, categoryId: item?.categoryId ?? null, quantity: l.quantity,
         gross, unitGross: Math.round(gross / l.quantity), at, excluded: !!(l.treat || l.discount) };
     });
