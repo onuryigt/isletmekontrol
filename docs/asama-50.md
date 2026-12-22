@@ -188,6 +188,8 @@ teslimi ve iptali, alış ve iade faturası, fatura eşleme.
   türden satırlar kimlik sırasıyla kilitlenir. Yeni bir işlem bu sırayı bozarsa
   iki istek birbirini kilitler.
 - Bir işlem birden çok kez hareket yazacaksa bütün ürünlerini baştan kilitler.
+  400 fişten büyük satış aktarımı parça parça işlenir; o işletmelerin bütün
+  kartları baştan kilitlenir.
 - Kısmi teslim ve kısmi sevk belgeyi açık bırakır; yinelenen istek durumdan
   anlaşılmaz. Beklerken miktar değiştiyse 409 "Belge bu arada değişti; sayfayı
   yenileyip yeniden deneyin." döner. Sonradan yinelenen istek için ekran

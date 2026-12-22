@@ -415,5 +415,25 @@ describe('stok belgelerinde aynı anda gelen istekler', () => {
         expect(await level(depo, un)).toBeGreaterThanOrEqual(0);
       }
     });
+
+    it('parça parça işlenen kalabalık satış aktarımı (400 fişten çok) ile transfer', async () => {
+      const [low, high] = [un, tuz].sort();
+      const src = (await api(A).post('/sales-sources').send({ businessId: A.businessId, name: 'Kalabalık kasa', kind: 'API' }).expect(201)).body.id;
+      const key = (await api(A).post(`/sales-sources/${src}/keys`).send({ branchId: A.branchId, name: 'Kasa 2' }).expect(201)).body.key;
+      const sale = (id: string, name: string) => ({ externalId: id, soldAt: new Date(Date.now() - 60_000).toISOString(), total: 90, items: [{ name, quantity: 1, unitPrice: 90, category: 'Fırın' }] });
+      const push = (sales: object[]) => () => request(app.getHttpServer()).post('/integrations/sales').set('Authorization', `Bearer ${key}`).send({ sales });
+      await push([sale('Y0', 'Yüksek'), sale('A0', 'Alçak')])().expect(200);
+      for (const [name, productId] of [['Yüksek', high], ['Alçak', low]]) {
+        const productKey = (await db.query(`SELECT i.product_key AS k FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE s.account_id = $1 AND i.name = $2`, [A.accountId, name])).rows[0].k;
+        await api(A).post('/stock/recipes').send({ businessId: A.businessId, kind: 'MENU', productKey, name, lines: [{ productId, quantity: 2, unitId: kg }] }).expect(201);
+      }
+      await api(A).put('/stock/sale-deduction/settings').send({ businessId: A.businessId, saleDeduction: true, allowNegative: true, restockReturns: false }).expect(200);
+      const before = [await level(depo1, low), await level(depo1, high)];
+      // İlk parça büyük kimlikli ürünü, ikinci parça küçük kimlikli ürünü düşer; transfer ikisini birden ister.
+      const crowd = [sale('Y1', 'Yüksek'), ...Array.from({ length: 399 }, (_, i) => sale(`B${i}`, 'Reçetesiz')), sale('A1', 'Alçak')];
+      const r = await race({ sql: 'LOCK TABLE stock_sale_syncs IN SHARE MODE', params: [] }, push(crowd), create(depo1, depo2, [line(un, 1), line(tuz, 1)]));
+      expect(codes(r)).toEqual([200, 201]);
+      expect([await level(depo1, low), await level(depo1, high)]).toEqual(before.map((q) => q - 3));
+    });
   });
 });

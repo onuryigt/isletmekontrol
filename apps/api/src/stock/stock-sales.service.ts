@@ -128,6 +128,11 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
     if (!(await isModuleEnabled(tx, 'STOCK'))) return;
     const settingOf = new Map(settings.map((s) => [s.businessId, s]));
     await lockRows(tx, 'sales', saleIds);
+    // Birden çok parçada her parça kendi ürünlerini kilitlerdi; sıra bozulmasın diye kartlar baştan kilitlenir.
+    if (saleIds.length > CHUNK) {
+      const businesses = await tx.sale.groupBy({ by: ['businessId'], where: { id: { in: saleIds }, businessId: { in: [...settingOf.keys()] } } });
+      await lockBusinessProducts(tx, businesses.map((b) => b.businessId));
+    }
     for (let i = 0; i < saleIds.length; i += CHUNK) {
       const sales = await this.loadSales(tx, { id: { in: saleIds.slice(i, i + CHUNK) }, businessId: { in: [...settingOf.keys()] } });
       const synced = new Set((await tx.stockSaleSync.findMany({ where: { saleId: { in: sales.map((s) => s.id) } }, select: { saleId: true } })).map((s) => s.saleId));
@@ -582,7 +587,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         const ids = [...live].sort();
         // Fişler ve kartlar baştan kilitlenir: aynı aralığa gelen ikinci düşüm yazılanı görür.
         await lockRows(tx, 'sales', ids);
-        await lockBusinessProducts(tx, dto.businessId);
+        await lockBusinessProducts(tx, [dto.businessId]);
         for (let i = 0; i < ids.length; i += CHUNK) {
           const sales = await this.loadSales(tx, { id: { in: ids.slice(i, i + CHUNK) } });
           const r = await this.syncSales(tx, access.accountId, sales, settingOf, { force: !!dto.recompute });

@@ -28,9 +28,10 @@ export async function lockRows(tx: Tx, table: LockedTable, ids: Iterable<string>
 /** Ürün kartlarını kilitler: aynı ürünün hareketleri sıraya girer. */
 export const lockProducts = (tx: Tx, ids: Iterable<string>) => lockRows(tx, 'stock_products', ids);
 
-/** İşletmenin bütün kartları: hangi ürünlere yazılacağı kilitten sonra belli olan toplu işlemler. */
-export async function lockBusinessProducts(tx: Tx, businessId: string): Promise<void> {
-  await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "stock_products" WHERE "business_id" = ${businessId}::uuid ORDER BY "id" FOR NO KEY UPDATE`);
+/** İşletmelerin bütün kartları: hangi ürünlere yazılacağı kilitten sonra belli olan toplu işlemler. */
+export async function lockBusinessProducts(tx: Tx, businessIds: readonly string[]): Promise<void> {
+  if (!businessIds.length) return;
+  await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "stock_products" WHERE "business_id" = ANY(${businessIds}::uuid[]) ORDER BY "id" FOR NO KEY UPDATE`);
 }
 
 /** Hesabın sıradaki belge numarası bir seferde bir isteğe verilir. */

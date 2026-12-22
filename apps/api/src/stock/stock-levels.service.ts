@@ -464,7 +464,7 @@ export class StockLevelsService {
         const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ADJUST'], { active: true });
         await ensureUnits(tx, access.accountId);
         // Hareketi olan ürüne açılış yazılmaz: denetim kilitten sonra yapılır, aynı dosya iki kez işlenmez.
-        if (!dto.dryRun) await lockBusinessProducts(tx, warehouse.businessId);
+        if (!dto.dryRun) await lockBusinessProducts(tx, [warehouse.businessId]);
         const rows = await this.planOpening(tx, warehouse.businessId, warehouse.id, dto.rows);
         const valid = rows.filter((r) => r.data);
         const summary = {
