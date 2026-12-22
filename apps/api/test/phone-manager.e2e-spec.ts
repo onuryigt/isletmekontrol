@@ -149,6 +149,18 @@ describe('telefonda yönetici ekranları (53. aşama)', () => {
       await api(A).get('/overview/mobile/home?branchId=yok').expect(400);
     });
 
+    it('bir izni hesap çapında, öteki şube düzeyinde olan kişi bütün şubeleri seçebilir', async () => {
+      const pick = async (sales: string, shift: string) => {
+        const permissions = [{ permission: 'SALES_VIEW', scope: sales }, { permission: 'SHIFT_VIEW', scope: shift }];
+        await api(A).post('/roles').send({ name: `Seçici ${sales} ${shift}`, permissions }).expect(201);
+        const who = await invite(`Seçici ${sales} ${shift}`, [{ branchId: A.branchId }], `Seçici ${sales} ${shift}`);
+        return (await api(who).get('/overview/mobile/home').expect(200)).body.branches.map((b: any) => b.id).sort();
+      };
+      expect(await pick('ACCOUNT', 'BRANCH')).toEqual([A.branchId, kadikoyId].sort());
+      expect(await pick('BRANCH', 'ACCOUNT')).toEqual([A.branchId, kadikoyId].sort());
+      expect(await pick('BRANCH', 'BRANCH')).toEqual([A.branchId]);
+    });
+
     it('canlı durum: önce gelmeyen, telefon yalnızca kişiyi görebilen yöneticiye', async () => {
       const st = (await api(A).get('/overview/mobile/status').expect(200)).body;
       expect(st.statusKnown).toBe(true);

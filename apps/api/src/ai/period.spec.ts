@@ -49,6 +49,22 @@ describe('dönem sözcükleriyle karışan yazımlar', () => {
     'ilk altı aylık', 'ikinci altı aylık', 'ilk 6 aylık', 'her üç aylık', 'yılın ikinci yarısı', 'tarih aralığı', 'gün aralığı',
   ])('başka bir döneme çevrilmez: %s', (text) => expect(parse(text)).toBeNull());
 
+  it.each<[string, object]>([
+    ['aylık', { kind: 'month' }], ['haftalık', { kind: 'week' }], ['günlük', { kind: 'today' }], ['yıllık', { kind: 'year' }], ['bu gün', { kind: 'today' }], ['bu günkü', { kind: 'today' }],
+    ['geçtiğimiz ay', { kind: 'lastMonth' }], ['geçtiğimiz haftanın', { kind: 'lastWeek' }], ['önceki ay', { kind: 'lastMonth' }], ['bir önceki hafta', { kind: 'lastWeek' }], ['bu ay içinde', { kind: 'month' }], ['geçen hafta içinde', { kind: 'lastWeek' }],
+    ['son 1 ay', { kind: 'days', n: 30 }], ['son bir ayın', { kind: 'days', n: 30 }], ['1 aylık', { kind: 'days', n: 30 }], ['bir haftalık', { kind: 'days', n: 7 }], ['15 günlük', { kind: 'days', n: 15 }], ['iki haftalık', { kind: 'days', n: 14 }],
+  ])('başka yazım: %s', (text, spec) => expect(parse(text)).toEqual({ spec, compare: false }));
+
+  it('geçtiğimiz aya göre bir karşılaştırmadır', () => expect(parse('geçtiğimiz aya göre')).toEqual({ spec: { kind: 'month' }, compare: true }));
+
+  it.each([
+    'geçen ay ve önceki ay', 'geçen aydan önceki ay', 'geçtiğimiz yıl', 'geçtiğimiz günlerde', 'hafta içi', 'hafta içinde', 'bu ay günlük', 'yirmi beş günlük', 'elli günlük', 'her aylık', 'ilk 10 günlük', 'en yoğun 3 gün', 'mart 15 kategori',
+    'yılbaşından', 'yılbaşı', 'yıldan', 'yılın', 'yıllarca', 'seneye', 'senenin', 'senelerce', 'martlarda', 'nisanınki', 'ocağa kadar', 'kasımımız', 'yılki', 'yılında', 'bayramda', 'ramazanın', 'ayda',
+  ])('dönem sözcüğü ekiyle de tanınır, okunamayınca başka dönem verilmez: %s', (text) => expect(parse(text)).toBeNull());
+
+  it.each(['Nişantaşı', 'Kasımpaşa', 'Ocakbaşı', 'Ekimoğlu', 'Yıldız', 'Yılmaz', 'Senem', 'Seneca', 'Bayrampaşa', 'son giderler', '3 garson', 'en büyük 5 gider', 'en çok satan 5 kategori'])(
+    'dönem değildir: %s', (text) => expect(parse(text)).toEqual({ spec: undefined, compare: false }));
+
   it('saat aralığı Aralık ayı değildir', () => {
     for (const text of ['en yoğun saat aralığı hangisi', 'hangi saat aralığı daha kalabalık', 'yoğun saat aralıkları', 'saat aralığında']) expect([text, parse(text)]).toEqual([text, { spec: undefined, compare: false }]);
     expect(at('bu ay en yoğun saat aralığı', '2026-08-10')).toMatchObject({ label: 'Bu ay', from: '2026-08-01', to: '2026-08-10' });

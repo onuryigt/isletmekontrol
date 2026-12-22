@@ -4,10 +4,10 @@ import { LEDGER_READERS } from '../finance/ledger-common';
 
 /**
  * Yorumlanabilen günlük yanıtların okuduğu şubeler: izinler ve arşivdeki
- * şubenin sayılıp sayılmadığı. Dönem raporları kapsamını kendisi saklar.
+ * şubenin sayılıp sayılmadığı. Ciro ve dönem raporları kapsamını kendisi saklar (report-answers.ts).
  */
 export const COVERAGE: Record<string, { perms: string[]; archived: boolean }> = {
-  ...Object.fromEntries(['revenue_today', 'top_products_today', 'covers_today', 'payments_today'].map((k) => [k, { perms: ['SALES_VIEW'], archived: false }])),
+  ...Object.fromEntries(['top_products_today', 'covers_today', 'payments_today'].map((k) => [k, { perms: ['SALES_VIEW'], archived: false }])),
   expenses_month: { perms: ['FINANCE_VIEW', 'FINANCE_MANAGE'], archived: true },
   overdue_invoices: { perms: [...LEDGER_READERS], archived: true },
   daily_priorities: {

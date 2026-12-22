@@ -3,6 +3,7 @@ import type { Access } from '../access/access';
 import { moduleOfPermission } from '../modules/modules';
 import { dayIn } from '../workforce/dates';
 import { normalizeTr, toolMeta } from './catalog';
+import { isRevenue } from './report-questions';
 import type { AnsweredScope, AnsweredUnits } from './tools';
 
 /** A previously authorised report must not be passed to a model after a
@@ -48,7 +49,8 @@ export function answeredScope(tool: string, data: unknown, now: Date): { at: Dat
   if (Number.isNaN(at.getTime()) || d.grounding !== 'data') return null;
   const a = d.answered;
   if (typeof a?.units !== 'string') return null;
-  if (toolMeta(tool)?.period) {
+  // Ciro araçları tek hesaptan geçer; hepsinin dönemi ve şubesi saklanır.
+  if (toolMeta(tool)?.period || isRevenue(tool)) {
     const p = a.period;
     if (!p || !isRange(p) || !isRange(p.previous) || typeof p.label !== 'string') return null;
     return { at, answered: a as AnsweredScope };
@@ -82,7 +84,7 @@ export function commentedReport(messages: Stored[]): { tool: string; data: unkno
 /** A follow-up analysis gets fresh aggregates, not a stale transcript, IDs
  * or person-level data. Explicit preset questions continue to cost zero. */
 export function analysisTool(text: string, previous: string | null | undefined): string | null {
-  if (!previous || !['daily_priorities', 'revenue_today', 'top_products_today', 'covers_today', 'payments_today', 'expenses_month', 'overdue_invoices',
+  if (!previous || !['daily_priorities', 'revenue_today', 'revenue_yesterday', 'revenue_week', 'revenue_period', 'top_products_today', 'covers_today', 'payments_today', 'expenses_month', 'overdue_invoices',
     'sales_by_category', 'busiest_hours', 'cancellations', 'branch_change', 'income_expense', 'net_profit'].includes(previous)) return null;
   return /\b(yorumla\w*|analiz et\w*|oner\w*|neden|ne yap\w*|acikla\w*|degerlendir\w*|nasil iyilestir\w*)\b/.test(normalizeTr(text)) ? previous : null;
 }

@@ -9,7 +9,7 @@
  */
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
-import { Access } from '../access/access';
+import { Access, anyBranchWhere } from '../access/access';
 import { PrismaService } from '../db/prisma.service';
 import { ApprovalsService } from '../workforce/approvals.service';
 import { OverviewService } from './overview.service';
@@ -50,7 +50,7 @@ export class MobileHomeService {
       const ors = PICKER_PERMISSIONS.filter((p) => access.scopeOf(p) !== 'OWN').map((p) => access.branchWhere(p)).filter((w): w is Record<string, unknown> => w !== null);
       if (!ors.length) return [];
       const rows = await tx.branch.findMany({
-        where: { AND: [{ OR: ors }, { archivedAt: null, business: { archivedAt: null } }] },
+        where: { AND: [anyBranchWhere(ors), { archivedAt: null, business: { archivedAt: null } }] },
         select: { id: true, name: true, businessId: true, business: { select: { name: true } } },
         orderBy: [{ business: { name: 'asc' } }, { name: 'asc' }],
       });

@@ -176,8 +176,8 @@ describe('panelde ve bildirimlerde para birimi', () => {
     expect(await pulse(L)).toMatchObject({ todayNet: 18_000, lastSaleAt: '2024-03-06T10:00:00.000Z' });
     expect((await stock(L)).lines.find((x: any) => x.kind === 'sale')).toMatchObject({ revenue: 18_000, quantity: 0 });
     expect((await home(L)).sales).toMatchObject({ net: 18_000, receipts: 2, target: { target: 20_000 } });
-    expect((await ask(L, 'revenue_yesterday')).text).toBe('Dün (5.03) net ciro 140,00 TL, 2 fiş, ortalama sepet 70,00 TL. Geçen haftanın aynı gününe göre karşılaştırılamaz; önceki gün 0,00 TL.');
-    expect((await ask(L, 'revenue_week')).text).toContain('net ciro 320,00 TL');
+    expect((await ask(L, 'revenue_yesterday')).text).toBe('Tüm şubeler · Dün (5 Mart 2024): Net ciro 140,00 TL, 2 satış fişi. Geçen haftanın aynı gününde kayıt yok. Önceki gün 0,00 TL.');
+    expect((await ask(L, 'revenue_week')).text).toContain('Net ciro 320,00 TL');
     const file = await api(L).get('/sales-alerts/export').query({ ...RANGE, table: 'suspicious' }).expect(200);
     expect(file.text.split('\r\n')[0]).toContain('Tutar (TL);İndirim (TL)');
     const mailText = (await preview(L)).text;
@@ -381,11 +381,15 @@ describe('panelde ve bildirimlerde para birimi', () => {
   it('asistan: karışık ciro birim başına söylenir, fiş kendi birimiyle yazılır', async () => {
     const yesterday = await ask(M, 'revenue_yesterday');
     expect(yesterday.denied).toBeUndefined();
-    expect(yesterday.text).toBe('Dün (5.03) net ciro: 70,00 EUR (1 fiş), 70,00 TL (1 fiş). Birden çok para birimi olduğu için tek toplam verilmedi; karşılaştırma için bir şube seçin.');
-    expect(yesterday.data).toEqual({ currency: null, currencies: ['EUR', 'TRY'], totals: [{ currency: 'EUR', net: 7_000, receipts: 1 }, { currency: 'TRY', net: 7_000, receipts: 1 }] });
+    for (const part of ['Net ciro 70,00 EUR, 1 satış fişi.', 'Net ciro 70,00 TL, 1 satış fişi.', 'Farklı para birimleri toplanmadı.', 'Önceki gün 0,00 EUR ve 0,00 TL.']) expect(yesterday.text).toContain(part);
+    expect(yesterday.text).not.toContain('140,00');
+    const each = (net: number, receipts: number) => ['EUR', 'TRY'].map((currency) => expect.objectContaining({ currency, net, receipts }));
+    expect(yesterday.data.results).toEqual(expect.arrayContaining(each(7_000, 1)));
+    expect(yesterday.data.results).toHaveLength(2);
     const week = await ask(M, 'revenue_week');
-    expect(week.text).toContain('160,00 EUR (2 fiş), 160,00 TL (2 fiş)');
-    expect(week.data).toEqual({ currency: null, currencies: ['EUR', 'TRY'], totals: [{ currency: 'EUR', net: 16_000, receipts: 2 }, { currency: 'TRY', net: 16_000, receipts: 2 }] });
+    expect(week.text).not.toContain('320,00');
+    expect(week.data.results).toEqual(expect.arrayContaining(each(16_000, 2)));
+    expect(week.data.results).toHaveLength(2);
     for (const tool of ['revenue_yesterday', 'revenue_week']) {
       const e = await ask(E, tool);
       expect(e.data.currency).toBe('EUR');

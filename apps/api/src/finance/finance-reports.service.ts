@@ -2,7 +2,7 @@ import { posSnapshot, posSystem } from './closings.service';
 import { Injectable, Logger } from '@nestjs/common';
 
 import { Access } from '../access/access';
-import { addDays } from '../common/clock';
+import { addDays, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { LaborReportService } from '../payroll/labor-report.service';
 import { CsvColumn, toCsv } from '../reports/csv';
@@ -32,7 +32,7 @@ import {
   systemByLine,
   VERDICT_LABEL,
 } from './finance';
-import { businessToday, coveredBranch, dayKey, dbDate, expenseDays, FinBranch, mustDay, paymentLines, requireAny, resolveRange, revenueDays, visibleBranches } from './finance-common';
+import { coveredBranch, dayKey, dbDate, expenseDays, FinBranch, latestToday, mustDay, paymentLines, requireAny, resolveRange, revenueDays, visibleBranches } from './finance-common';
 import { settingsOf } from './finance-setup.service';
 import { BranchDayQueryDto, RangeQueryDto, ReportQueryDto } from './finance.dto';
 import { t, type Lang } from '../i18n/dictionary';
@@ -95,7 +95,7 @@ export class FinanceReportsService {
 
   private async scope(tx: Tx, access: Access, q: RangeQueryDto, defaultDays: number) {
     const branches = await visibleBranches(tx, access, ['FINANCE_VIEW'], { ...q, includeArchived: true });
-    const today = branches.length ? [...branches.map((b) => businessToday(b, this.now()))].sort().pop()! : dayOf(this.now());
+    const today = latestToday(branches, this.now());
     const range = resolveRange(q.from, q.to, today, defaultDays);
     return { branches, range, today };
   }
@@ -662,6 +662,23 @@ export class FinanceReportsService {
   // Tahmini kâr (R11)
   // -------------------------------------------------------------------------
 
+  /** Verilen şubelerde bu günlerde giriş-çıkış kaydı var mı? */
+  private anyAttendance(access: Access, branches: FinBranch[], range: { from: string; to: string }): Promise<boolean> {
+    if (!branches.length) return Promise.resolve(false);
+    return this.db.run(access, async (tx) => {
+      const found = await tx.attendanceRecord.findFirst({
+        where: {
+          OR: branches.map((b) => {
+            const start = zonedInstant(range.from, 0, b.tz);
+            return { branchId: b.id, clockInAt: { lt: zonedInstant(addDays(range.to, 1), 0, b.tz) }, OR: [{ clockOutAt: null }, { clockOutAt: { gt: start } }] };
+          }),
+        },
+        select: { id: true },
+      });
+      return !!found;
+    });
+  }
+
   private async profitData(access: Access, q: ReportQueryDto) {
     requireAny(access, ['FINANCE_VIEW']);
     const size: FinanceBucket = q.groupBy ?? 'day';
@@ -717,7 +734,10 @@ export class FinanceReportsService {
         }
         const missing = new Set(r.missingRates.map((m) => m.membershipId));
         staffMissingRates = r.people.filter((p) => p.minutes > 0 && missing.has(p.membershipId) && p.branchIds.some((id) => ids.has(id))).length;
-        staff = branches.filter((b) => !b.archived).every((b) => covered.has(b.id)) ? 'OK' : 'PARTIAL';
+        const uncovered = branches.filter((b) => !covered.has(b.id));
+        // Personel maliyeti raporu arşivdeki şubeyi okumaz; dönemde orada çalışılmışsa maliyet eksiktir.
+        const incomplete = uncovered.some((b) => !b.archived) || (await this.anyAttendance(access, uncovered, range));
+        staff = incomplete ? 'PARTIAL' : 'OK';
       } catch (e) {
         this.logger.warn(`Personel maliyeti alınamadı: ${(e as Error).message}`);
         staff = 'UNAVAILABLE';
@@ -763,6 +783,8 @@ export class FinanceReportsService {
       if (manualDays.has(day)) a.manual = true;
     }
     const seesStaff = staff === 'OK' || staff === 'PARTIAL';
+    // Eksik maliyetle hesaplanan oran kesin bir marj gibi görünür: ücreti girilmemiş kişi varken de verilmez.
+    const exact = staff === 'OK' && !staffMissingRates;
     const rows = keys.map((k) => {
       const a = acc.get(k)!;
       const p = profitOf({ ...a, staffCost: seesStaff ? a.staffCost : null });
@@ -776,7 +798,7 @@ export class FinanceReportsService {
         otherPayments: a.otherPayments,
         otherCollections: a.otherCollections,
         profit: p.profit,
-        marginPct: p.margin,
+        marginPct: exact ? p.margin : null,
         hasManualRevenue: a.manual,
       };
     });
@@ -797,7 +819,7 @@ export class FinanceReportsService {
       groupBy: size,
       spread,
       rows,
-      total: { ...totals, profit: p.profit, marginPct: p.margin },
+      total: { ...totals, profit: p.profit, marginPct: exact ? p.margin : null },
       /** Dönemde ciro kaydı var mı? Satış ve iadesi birbirini götüren dönemin cirosu 0'dır, "kayıt yok" değildir. */
       hasRevenue,
       staffCostStatus: staff,
@@ -815,6 +837,12 @@ export class FinanceReportsService {
 
   async profitExport(access: Access, q: ReportQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     const r = await this.profitData(access, q);
+    const staffNote =
+      r.staffCostStatus === 'NO_PERMISSION' ? t(lang, 'Görme yetkiniz yok; kâra katılmadı')
+      : r.staffCostStatus === 'UNAVAILABLE' ? t(lang, 'Hesaplanamadı; kâra katılmadı')
+      : r.staffCostStatus === 'PARTIAL' ? t(lang, 'Eksik; gerçek kâr daha düşük olabilir')
+      : r.staffMissingRates ? t(lang, 'Eksik: {n} kişinin ücreti girilmemiş; gerçek kâr daha düşük olabilir', { n: r.staffMissingRates })
+      : t(lang, 'Eksiksiz');
     type R = (typeof r.rows)[number];
     const columns: CsvColumn<R>[] = [
       { header: t(lang, 'Dönem'), value: (x) => x.label },
@@ -826,6 +854,8 @@ export class FinanceReportsService {
       { header: t(lang, 'Diğer tahsilatlar (TL)'), value: (x) => x.otherCollections / 100 },
       { header: t(lang, 'Tahmini kâr (TL)'), value: (x) => x.profit / 100 },
       { header: t(lang, 'Kâr oranı (%)'), value: (x) => x.marginPct },
+      // Eksik maliyet dosyada da söylenir: oranın neden boş, kârın neden yüksek olabileceği anlaşılsın.
+      { header: t(lang, 'Personel maliyeti durumu'), value: () => staffNote },
     ];
     return exportFile(q.format, `tahmini-kar-${r.from}_${r.to}`, t(lang, 'Tahmini kâr'), columns, r.rows, { from: r.from, to: r.to, groupBy: r.groupBy, spread: r.spread, businessId: q.businessId ?? null, branchId: q.branchId ?? null });
   }

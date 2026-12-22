@@ -105,7 +105,7 @@ describe('k4-sadakat 78: araç yanıtı kayıt kaynağı taşır', () => {
   ];
   const db = { run: async (_a: unknown, fn: (tx: unknown) => unknown) => fn({ branch: { findMany: async () => [{ id: BRANCH_A, businessId: BIZ }, { id: BRANCH_B, businessId: BIZ }] } }) };
   const team = { team: async () => ({ timeZone: 'Europe/Istanbul', day: '2026-12-21', shifts, unplanned: [] }) };
-  const tools = new AiToolsService(db as never, team as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+  const tools = new AiToolsService(db as never, team as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
 
   it('geç kalanlar: kişi kayıtları izne göre bağlanır', async () => {
     const r = await tools.run('late_today', make([{ permission: 'ATTENDANCE_VIEW', scope: 'ACCOUNT' }, { permission: 'MEMBER_VIEW', scope: 'ACCOUNT' }]), now);

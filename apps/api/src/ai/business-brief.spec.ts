@@ -32,8 +32,8 @@ describe('İşletme asistanı', () => {
   ])('%s', (q, key) => expect(matchTool(q as string)).toBe(key));
 
   it.each([
-    'Mart ayında ciro ne kadar?', '15 Mart şube cirosu', 'Ekim şube ciroları', 'Ocak ayında en çok satan ürünler', 'Aralıkta ciro ne kadardı?',
-    'Geçen sene ciro ne kadardı?', 'Bu sene ciro ne kadar?', 'Geçen ay ciro ne kadar?', 'Pazartesi ciro ne kadardı?', 'Pazar günü ciro ne kadardı?',
+    '15 Mart şube cirosu', 'Ocak ayında en çok satan ürünler',
+    'Geçen sene ciro ne kadardı?', 'Pazartesi ciro ne kadardı?', 'Pazar günü ciro ne kadardı?',
     'Önceki gün ciro ne kadar?', 'Evvelsi gün ciro ne kadardı?', 'Ramazanda ciro ne kadardı?',
     'En çok satan şube hangisi?',
   ])('bugünün rakamını başka dönem ya da konu için vermez: %s', (q) => expect(matchTool(q)).toBeNull());
@@ -42,6 +42,7 @@ describe('İşletme asistanı', () => {
     ['Dünkü ciro ne kadar?', 'revenue_yesterday'], ['Dünkü fiş sayısı', 'revenue_yesterday'], ['Bugün en çok ne sattık?', 'top_products_today'],
     ['En çok satan ürün hangisi?', 'top_products_today'], ['Bu şubede en çok satan ürün hangisi?', 'top_products_today'], ['Şube cirolarını karşılaştır', 'revenue_today'], ['Bugünkü satış nasıl?', 'revenue_today'],
     ['1234 numaralı fiş', 'find_sale'], ['En çok satış yapan garson kim?', 'staff_sales'],
+    ['Mart ayında ciro ne kadar?', 'revenue_period'], ['Ekim şube ciroları', 'revenue_period'], ['Aralıkta ciro ne kadardı?', 'revenue_period'], ['Bu sene ciro ne kadar?', 'revenue_period'], ['Geçen ay ciro ne kadar?', 'revenue_period'],
   ])('dönem denetimi doğru soruyu engellemez: %s', (q, key) => expect(matchTool(q)).toBe(key));
 
   it('kapsam özeti şubelerin veritabanından geliş sırasına bağlı değildir', () => {
@@ -70,7 +71,7 @@ describe('İşletme asistanı', () => {
 
   it('karma özetleri sınırlı MCP gruplarından, kapalı alanları önerilerden çıkarır', () => {
     const fake = {} as never;
-    const tools = new AiToolsService(fake, fake, fake, fake, fake, fake, fake, fake, fake, fake);
+    const tools = new AiToolsService(fake, fake, fake, fake, fake, fake, fake, fake, fake);
     const combined = TOOL_CATALOG.filter(t => t.combined);
     expect(combined).toHaveLength(2);
     expect(tools.available(access).filter(t => t.combined)).toEqual(combined);
@@ -109,9 +110,15 @@ describe('İşletme asistanı', () => {
       expect(answeredScope('sales_by_category', data, now)).toBeNull();
     }
     const daily = { asOf, grounding: 'data', answered: { units: 'x' } };
-    expect(answeredScope('revenue_today', daily, now)).toEqual({ at: new Date(asOf), answered: { units: 'x' } });
+    expect(answeredScope('payments_today', daily, now)).toEqual({ at: new Date(asOf), answered: { units: 'x' } });
     // Kapsadığı şubeler bilinmeyen günlük yanıt da yorumlanmaz.
-    expect(answeredScope('revenue_today', { asOf, grounding: 'data' }, now)).toBeNull();
+    expect(answeredScope('payments_today', { asOf, grounding: 'data' }, now)).toBeNull();
+    // Ciro yanıtının dönemi de saklanır; dönemi ya da şubeleri bilinmeyen ciro yanıtı yorumlanmaz.
+    for (const tool of ['revenue_today', 'revenue_yesterday', 'revenue_week', 'revenue_period']) {
+      expect(answeredScope(tool, full, now)).toEqual({ at: new Date(asOf), answered });
+      expect(answeredScope(tool, daily, now)).toBeNull();
+      expect(answeredScope(tool, { asOf, grounding: 'data' }, now)).toBeNull();
+    }
     // İstanbul'da gün değişti.
     expect(answeredScope('overdue_invoices', daily, now)).toBeNull();
     expect(answeredScope('overdue_invoices', daily, new Date('2026-12-31T20:40:00Z'))).not.toBeNull();

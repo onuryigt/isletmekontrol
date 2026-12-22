@@ -10,18 +10,17 @@
  */
 import { ForbiddenException, HttpException, Injectable } from '@nestjs/common';
 
-import { Access } from '../access/access';
+import { Access, anyBranchWhere } from '../access/access';
 import type { PermissionKey } from '../access/permissions';
 import { addDays, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { ExpensesService } from '../finance/expenses.service';
-import { dbDate, type FinBranch, visibleBranches } from '../finance/finance-common';
+import { type FinBranch, latestToday, visibleBranches } from '../finance/finance-common';
 import { InvoicesService } from '../finance/invoices.service';
 import { LEDGER_READERS } from '../finance/ledger-common';
 import { PartiesService } from '../finance/parties.service';
 import { getModule, moduleOfPermission } from '../modules/modules';
 import { formatShiftRange, LEAVE_TYPE_LABEL } from '../notifications/format';
-import { OverviewService } from '../overview/overview.service';
 import { TeamService } from '../overview/team.service';
 import { StockLevelsService } from '../stock/stock-levels.service';
 import { ApprovalsService } from '../workforce/approvals.service';
@@ -31,14 +30,14 @@ import { businessLimitsOf, loadEffectiveLimits } from '../workforce/planning-lim
 import { PlanningService } from '../workforce/planning.service';
 import { hoursText } from '../workforce/shift-issues';
 import { dailyPriorities, PRIORITY_KEYS, setupStatus } from './business-brief';
-import { latestWorkday, money, reportToday } from './business-day';
+import { money, reportToday } from './business-day';
 import { comparable, currencyCode, type CurrencyInfo, resolve, storedCurrencies } from '../sales/currency';
-import { type CurrencyTotal, currencyTotals } from '../overview/overview-currency';
 import { matchTool, TOOL_CATALOG, ToolMeta } from './catalog';
 import { recordSources, ToolRecord } from './record-links';
 import { COVERAGE, UNITS_CHANGED, unitsOf } from './coverage';
 import type { Period } from './period';
 import { AiReportAnswers, REPORT_PERMISSION } from './report-answers';
+import { FIXED_REVENUE } from './report-questions';
 
 export interface ToolSource {
   label: string;
@@ -118,14 +117,6 @@ const managerScope = (access: Access, perm: string) => {
 
 /** Ayarları farklı işletmelerin gider ve faturasında tutarın yerini alan cümle. */
 const NO_AMOUNT = 'Birden çok para birimi olduğu için tutar verilmedi;';
-
-/** Birden çok para biriminde ciro: birim başına bir cümlecik, birleşik toplam yok. */
-const mixedRevenue = (when: string, currencies: string[], totals: CurrencyTotal[]) => ({
-  text: `${when} ${totals.length ? `net ciro: ${totals.map((x) => `${money(x.net, x.currency)} (${x.receipts} fiş)`).join(', ')}` : 'kayıtlı satış yok'}. Birden çok para birimi olduğu için tek toplam verilmedi; karşılaştırma için bir şube seçin.`,
-  data: { currency: null, currencies, totals },
-});
-const pct = (a: number, b: number) => (b ? Math.round(((a - b) / b) * 1000) / 10 : null);
-const pctText = (v: number | null) => (v === null ? 'karşılaştırılamaz' : `${v > 0 ? '+' : ''}${v.toLocaleString('tr-TR')}%`);
 const clock = (d: Date | string, tz: string) => {
   const m = localParts(new Date(d), tz).minute;
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -140,7 +131,6 @@ export class AiToolsService {
   constructor(
     private readonly db: PrismaService,
     private readonly team: TeamService,
-    private readonly overview: OverviewService,
     private readonly approvals: ApprovalsService,
     private readonly stock: StockLevelsService,
     private readonly planning: PlanningService,
@@ -211,9 +201,7 @@ export class AiToolsService {
   /** Yazılan sorunun aracı. Rapor soruları, soranın panelde gördüğü şube ve işletme adlarıyla okunur. */
   async match(access: Access, text: string): Promise<string | null> {
     const ors = [...new Set(['AI_USE', ...Object.values(REPORT_PERMISSION)])].map((p) => access.branchWhere(p)).filter((w): w is Record<string, unknown> => !!w);
-    // Boş süzgeç bütün hesaptır; OR içinde yazılırsa hiçbir kayıtla eşleşmez.
-    const where = ors.some((w) => !Object.keys(w).length) ? {} : { OR: ors };
-    const rows = await this.db.run(access, (tx) => tx.branch.findMany({ where, select: { name: true, business: { select: { name: true } } } }));
+    const rows = await this.db.run(access, (tx) => tx.branch.findMany({ where: anyBranchWhere(ors), select: { name: true, business: { select: { name: true } } } }));
     return matchTool(text, rows.flatMap((b) => [b.name, b.business.name]));
   }
 
@@ -246,7 +234,7 @@ export class AiToolsService {
     if (!ors.length) return unitsOf([]);
     const rows = await this.db.run(access, (tx) =>
       tx.branch.findMany({
-        where: { AND: [ors.some((w) => !Object.keys(w).length) ? {} : { OR: ors }, c.archived ? {} : { archivedAt: null, business: { archivedAt: null } }] },
+        where: { AND: [anyBranchWhere(ors), c.archived ? {} : { archivedAt: null, business: { archivedAt: null } }] },
         select: { id: true },
       }));
     return unitsOf(rows.map((b) => b.id));
@@ -284,7 +272,7 @@ export class AiToolsService {
       .filter((w): w is Record<string, unknown> => !!w);
     if (!ors.length) return [];
     const rows = await tx.branch.findMany({
-      where: { AND: [{ OR: ors }, { archivedAt: null, business: { archivedAt: null } }] },
+      where: { AND: [anyBranchWhere(ors), { archivedAt: null, business: { archivedAt: null } }] },
       select: { id: true, name: true, businessId: true, timezone: true, business: { select: { timezone: true } } },
       orderBy: { name: 'asc' },
     });
@@ -325,7 +313,6 @@ export class AiToolsService {
     daily_priorities: (access, now) => dailyPriorities(key => this.run(key, access, now)),
     setup_status: (access, now) => this.db.run(access, async tx =>
       setupStatus(tx, access, now, await this.assistantBranches(tx, access, 'POS_MANAGE'))),
-    revenue_today: this.salesToday('revenue_today'),
     top_products_today: this.salesToday('top_products_today'),
     payments_today: this.salesToday('payments_today'),
     covers_today: this.salesToday('covers_today'),
@@ -385,78 +372,6 @@ export class AiToolsService {
         records: personRecords(people),
       };
     },
-
-    revenue_yesterday: async (access, now) => {
-      const today = await this.db.run(access, async (tx) => latestWorkday(tx, (await this.branchesFor(tx, access, ['SALES_VIEW'])).map((b) => b.id), now));
-      const yesterday = addDays(today ?? dayIn(now, DEFAULT_TZ), -1);
-      const d = await this.overview.daily(access, { day: yesterday }, now);
-      const sources = [{ label: 'Satış raporları', path: '/panel/satis-raporlari' }, { label: 'Genel bakış', path: '/panel' }];
-      if (d.currencies.length > 1) return { ...mixedRevenue(`Dün (${dmy(yesterday)})`, d.currencies, d.currencyTotals), sources };
-      if (!d.sales) return { text: 'Satışları görme yetkiniz yok.', sources: [], denied: true };
-      const s = d.sales.total;
-      const currency = d.currency ?? 'TRY';
-      const tl = (kurus: number) => money(kurus, currency);
-      const change = pct(s.day.net, s.lastWeek.net);
-      const text = s.day.receipts
-        ? `Dün (${dmy(yesterday)}) net ciro ${tl(s.day.net)}, ${s.day.receipts} fiş, ortalama sepet ${tl(s.day.avgBasket)}. Geçen haftanın aynı gününe göre ${pctText(change)}; önceki gün ${tl(s.previousDay.net)}.`
-        : `Dün (${dmy(yesterday)}) kayıtlı satış yok.`;
-      return {
-        text,
-        table:
-          d.sales.branches.length > 1
-            ? { columns: ['Şube', 'Net ciro', 'Fiş', 'Geçen hafta aynı gün'], rows: d.sales.branches.map((b) => [b.name, tl(b.day.net), b.day.receipts, tl(b.lastWeek.net)]) }
-            : undefined,
-        sources,
-        data: { day: yesterday, net: s.day.net, receipts: s.day.receipts, avgBasket: s.day.avgBasket, previousDayNet: s.previousDay.net, lastWeekNet: s.lastWeek.net, currency, unit: 'kuruş' },
-      };
-    },
-
-    revenue_week: async (access, now) =>
-      this.db.run(access, async (tx) => {
-        const branches = await this.branchesFor(tx, access, ['SALES_VIEW']);
-        const sources = [{ label: 'Satış raporları', path: '/panel/satis-raporlari' }];
-        if (!branches.length) return { text: 'Satışını görebildiğiniz şube yok.', sources };
-        const tz = branches[0].timezone;
-        const today = (await latestWorkday(tx, branches.map((b) => b.id), now)) ?? dayIn(now, tz);
-        const monday = addDays(today, 1 - isoWeekday(today));
-        const thisFrom = zoned(monday, tz);
-        const lastFrom = zoned(addDays(monday, -7), tz);
-        const lastTo = new Date(lastFrom.getTime() + Math.max(0, now.getTime() - thisFrom.getTime()));
-        // Okunan iki haftanın satışlarında birden çok para birimi varsa toplanmaz.
-        const found = await tx.sale.groupBy({
-          by: ['currency'],
-          where: { branchId: { in: branches.map((b) => b.id) }, OR: [{ from: monday, until: now }, { from: addDays(monday, -7), until: lastTo }].map((w) => ({ businessDate: { gte: dbDate(w.from), lte: dbDate(addDays(w.from, 6)) }, soldAt: { lt: w.until } })) },
-        });
-        const settings = await tx.business.findMany({ where: { id: { in: [...new Set(branches.map((b) => b.businessId))] } }, select: { currency: true } });
-        const info = resolve(found.map((x) => x.currency), settings.map((b) => b.currency));
-        if (info.currencies.length > 1) {
-          const totals = await currencyTotals(tx, branches.map((b) => ({ branchId: b.id, from: monday, to: addDays(monday, 6), until: now })));
-          return { ...mixedRevenue(`Bu hafta (${dmy(monday)}'den bugüne)`, info.currencies, totals), sources };
-        }
-        const currency = info.currency ?? 'TRY';
-        const tl = (kurus: number) => money(kurus, currency);
-        // Satış raporu gibi: gün kayıtlı iş günüdür, ciro dışı tutar sayılmaz; saat yalnız sonu keser.
-        const sum = async (from: string, until: Date) => {
-          const rows = await tx.sale.groupBy({
-            by: ['branchId', 'type'],
-            where: { branchId: { in: branches.map((b) => b.id) }, status: 'COMPLETED', businessDate: { gte: dbDate(from), lte: dbDate(addDays(from, 6)) }, soldAt: { lt: until } },
-            _sum: { total: true, nonRevenueTotal: true },
-          });
-          const out = new Map<string, number>();
-          for (const r of rows) out.set(r.branchId, (out.get(r.branchId) ?? 0) + (r.type === 'RETURN' ? -1 : 1) * ((r._sum.total ?? 0) - (r._sum.nonRevenueTotal ?? 0)));
-          return out;
-        };
-        const [cur, prev] = [await sum(monday, now), await sum(addDays(monday, -7), lastTo)];
-        const total = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
-        const c = total(cur);
-        const p = total(prev);
-        return {
-          text: `Bu hafta (${dmy(monday)}'den bugüne) net ciro ${tl(c)}; geçen haftanın aynı döneminde ${tl(p)} (${pctText(pct(c, p))}).`,
-          table: branches.length > 1 ? { columns: ['Şube', 'Bu hafta', 'Geçen hafta aynı dönem', 'Değişim'], rows: branches.map((b) => [b.name, tl(cur.get(b.id) ?? 0), tl(prev.get(b.id) ?? 0), pctText(pct(cur.get(b.id) ?? 0, prev.get(b.id) ?? 0))]) } : undefined,
-          sources,
-          data: { weekStart: monday, net: c, previousNet: p, currency, unit: 'kuruş' },
-        };
-      }),
 
     pending_approvals: async (access) => {
       const s = await this.approvals.summary(access);
@@ -676,7 +591,7 @@ export class AiToolsService {
       }),
 
     expenses_month: async (access, now) => {
-      const today = dayIn(now, DEFAULT_TZ);
+      const today = await this.db.run(access, async (tx) => latestToday(await visibleBranches(tx, access, ['FINANCE_VIEW', 'FINANCE_MANAGE'], { includeArchived: true }), now));
       const from = `${today.slice(0, 7)}-01`;
       const e = await this.expenses.list(access, { from, to: today });
       const { info, sameSales } = await this.db.run(access, async (tx) => {
@@ -837,8 +752,9 @@ export class AiToolsService {
       };
     },
 
-    // Dönemi sorudan okuyan rapor araçları (report-answers.ts).
-    ...Object.fromEntries(Object.keys(REPORT_PERMISSION).map((key) => [key, ((access, now, input) => this.reports.answer(key, access, now, { ...input, answered: input.answered as AnsweredScope | undefined })) as Runner])),
+    // Dönemi sorudan okuyan rapor araçları (report-answers.ts). Ciro soruları tek hesaptan geçer;
+    // ciro araçları yalnız dönem yazılmadığında gösterdikleri dönemle ayrılır.
+    ...Object.fromEntries([...Object.keys(FIXED_REVENUE), ...Object.keys(REPORT_PERMISSION)].map((key) => [key, ((access, now, input) => this.reports.answer(key, access, now, { ...input, answered: input.answered as AnsweredScope | undefined })) as Runner])),
   };
 }
 

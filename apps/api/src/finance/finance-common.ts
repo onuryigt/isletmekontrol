@@ -176,6 +176,16 @@ export function businessToday(b: FinBranch, now: Date): string {
   return recordedClock(now, b.tz, b.shift).day;
 }
 
+/**
+ * Şubelerin süren iş günlerinin en ilerisi. Arşivdeki şube günü belirlemez;
+ * kapsamda yalnız arşiv varsa belirler (genel bakış ve asistanla aynı kural).
+ */
+export function latestToday(branches: FinBranch[], now: Date): string {
+  const live = branches.filter((b) => !b.archived);
+  const days = (live.length ? live : branches).map((b) => businessToday(b, now)).sort();
+  return days.at(-1) ?? dayOf(now);
+}
+
 export const dayStart = (b: FinBranch, day: string) => zonedInstant(day, b.shift, b.tz);
 export const dayEnd = (b: FinBranch, day: string) => zonedInstant(addDays(day, 1), b.shift, b.tz);
 
