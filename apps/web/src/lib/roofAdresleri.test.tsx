@@ -158,3 +158,45 @@ it('kasadaki Asistan giriş ve hesap seçiminden sonra yetkili panelde açılır
   expect(await screen.findByRole('tab', { name: 'Asistan' })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByTestId('location')).toHaveAttribute('data-search', '?sekme=asistan');
 }, 20000);
+
+it.each(['menü', 'diğer sekme'])('çıkıştan sonra sıradaki kişi önceki terminal ayarlarına dönmez · %s', async mode => {
+  const path = '/panel/satis-ekrani/terminaller';
+  await at('https://app.roofpos.com' + path);
+  const { accountSummary, ownerAccess, signedInRoutes, user, ACCOUNT_ID, BRANCH_ID, BUSINESS_ID } = await import('../test/fakeApi');
+  const { renderApp } = await import('../test/render');
+  const { default: userEvent } = await import('@testing-library/user-event');
+  const { act } = await import('@testing-library/react');
+  const owner = ownerAccess();
+  const access = { ...owner, permissions: { ...owner.permissions, POS_MANAGE: 'ACCOUNT' as const }, modules: { POS: true } };
+  const accounts = [accountSummary(access)];
+  const nextUser = { ...user, id: 'ikinci', email: 'ikinci@example.com' };
+  let current = user;
+  const { api } = renderApp(path, { token: 'ilk', accountId: ACCOUNT_ID, routes: {
+    ...signedInRoutes(access),
+    'GET /me': () => ({ user: current, accounts }),
+    'GET /me/branches': [{ id: BRANCH_ID, name: 'Şube', businessId: BUSINESS_ID, businessName: 'Deneme' }],
+    'GET /pos/terminals': [], 'GET /pos/staff': [],
+    'POST /auth/logout': {},
+    'POST /auth/login': () => {
+      current = nextUser;
+      return { accessToken: 'ikinci', user: nextUser, accounts };
+    },
+  } });
+  expect(await screen.findByRole('button', { name: 'Terminal ekle' })).toBeVisible();
+  if (mode === 'menü') {
+    await userEvent.click(screen.getByRole('button', { name: 'Kullanıcı menüsü' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Çıkış yap' }));
+  } else {
+    act(() => {
+      localStorage.removeItem('ik.token');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'ik.token', oldValue: 'ilk' }));
+    });
+  }
+  await userEvent.type(await screen.findByLabelText(/E-posta/), nextUser.email);
+  const previous = api.find('GET', '/pos/terminals').length;
+  await userEvent.type(screen.getByLabelText(/Parola/), 'deneme');
+  await userEvent.click(screen.getByRole('button', { name: 'Giriş yap' }));
+  await screen.findByRole('heading', { name: /Merhaba/ });
+  expect(screen.getByTestId('location')).toHaveTextContent(/^\/panel$/);
+  expect(api.find('GET', '/pos/terminals')).toHaveLength(previous);
+}, 20000);

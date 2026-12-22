@@ -1,5 +1,5 @@
 import { Alert, Box, Button } from '@mui/material';
-import { lazy, type ReactNode, Suspense, useEffect } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect, useRef } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
 import { CameraEntry } from './components/CameraEntry';
@@ -250,12 +250,18 @@ const BonusSharePage = lazy(() => import('./pages/panel/BonusSharePage').then((m
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { token, loading, setInteractive } = useSession();
+  // Giriş bağlantısı yalnız oturumsuz ilk ziyarete aittir.
+  // Aynı sekmede önceki kişinin oturumu kapandıysa hedefi devretme.
+  const hadSession = useRef(!!token);
+  useEffect(() => {
+    if (token) hadSession.current = true;
+  }, [token]);
   useEffect(() => {
     setInteractive(true);
     return () => setInteractive(false);
   }, [setInteractive]);
   const location = useLocation();
-  if (!token) return <Navigate to="/giris" replace state={{ from: moduleTarget(location.pathname + location.search) ?? location.pathname }} />;
+  if (!token) return <Navigate to="/giris" replace state={hadSession.current ? null : { from: moduleTarget(location.pathname + location.search) ?? location.pathname }} />;
   if (loading) return <Loading />;
   return <>{children}</>;
 }
