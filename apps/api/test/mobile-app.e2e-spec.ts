@@ -71,6 +71,8 @@ describe('Müşteri uygulaması', () => {
   it('katılım oturum verir; SMS ile telefonla giriş; yanlış kod sayılır', async () => {
     const joined = (await pub().post('/mobile-app/join', appH()).send({ name: 'Ayşe Yılmaz', consent: true }).expect(201)).body;
     const me = (await pub().get('/mobile-app/me', { 'x-member-session': joined.session }).expect(200)).body;
+    // Üye oturumu kişi oturumu gibi yenilenmez.
+    expect((await as(app, joined.session).post('/auth/session/renew').set('x-member-session', joined.session).expect(401)).body.code).toBeUndefined();
     expect(me.member.code).toBe(joined.code);
     await pub().get('/mobile-app/me', { 'x-member-session': joined.session.slice(0, -3) + 'abc' }).expect(401);
 

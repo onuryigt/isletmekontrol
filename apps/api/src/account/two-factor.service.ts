@@ -16,6 +16,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma } from '@prisma/client';
+import { createHash } from 'node:crypto';
 import QRCode from 'qrcode';
 
 import { Access } from '../access/access';
@@ -42,6 +43,13 @@ import {
   TRUSTED_DEVICE_DAYS,
 } from './two-factor';
 import { tmsg } from '../i18n/msg';
+
+/**
+ * Girişte doğrulanan parolanın kısa özeti (saklanan özetin özeti). Ara jeton
+ * bunu taşır: parola değişince önceki parolayla başlamış giriş tamamlanamaz.
+ * Jeton zamanı saniye olduğu için `iat` aynı saniyedeki değişikliği göremezdi.
+ */
+const passwordMark = (passwordHash: string) => createHash('sha256').update(passwordHash).digest('base64url').slice(0, 22);
 
 type TotpUser = { id: string; totpSecret: string | null; totpEnabledAt: Date | null; totpLastStep: bigint | null; totpBackupCodes: Prisma.JsonValue };
 
@@ -185,23 +193,27 @@ export class TwoFactorService {
     });
   }
 
-  challenge(userId: string): Promise<string> {
-    return this.jwt.signAsync({ sub: userId, typ: 'login-2fa', portal: currentRequestMeta().portal }, { expiresIn: LOGIN_CHALLENGE_SECONDS });
+  /** İkinci adımın jetonu; yalnızca `passwordHash` geçerli parola kaldıkça işe yarar. */
+  challenge(userId: string, passwordHash: string): Promise<string> {
+    return this.jwt.signAsync({ sub: userId, typ: 'login-2fa', pwd: passwordMark(passwordHash), portal: currentRequestMeta().portal }, { expiresIn: LOGIN_CHALLENGE_SECONDS });
   }
 
-  /** İkinci adım: jeton + kod. Doğruysa kişi kimliği (ve istenirse cihaz jetonu) döner. */
-  async completeLogin(challenge: string, code: string, remember: boolean): Promise<{ userId: string; deviceToken: string | null; backupCodeUsed: boolean }> {
-    const payload = await this.jwt.verifyAsync<{ sub?: string; typ?: string; portal?: string }>(challenge ?? '').catch(() => null);
+  /**
+   * İkinci adım: jeton + kod. Doğruysa kişi kimliği (ve istenirse cihaz jetonu)
+   * döner. `passwordHash` denetlenen paroladır; oturum açılırken yeniden bakılır.
+   */
+  async completeLogin(challenge: string, code: string, remember: boolean): Promise<{ userId: string; passwordHash: string; deviceToken: string | null; backupCodeUsed: boolean }> {
+    const payload = await this.jwt.verifyAsync<{ sub?: string; typ?: string; pwd?: string; portal?: string }>(challenge ?? '').catch(() => null);
     if (!payload?.sub || payload.typ !== 'login-2fa' || payload.portal !== currentRequestMeta().portal) throw new UnauthorizedException('Giriş adımının süresi doldu. Yeniden giriş yapın.');
     const userId = payload.sub;
     const tried = await this.db.run({ userId }, async (tx) => {
       // Paralel denemeler kişinin kaydında sıraya girer: sayım, deneme ve hatalı deneme kaydı bölünmez.
       await lockRow(tx, 'users', userId);
-      const user = await tx.user.findUnique({ where: { id: userId }, select: { id: true, totpSecret: true, totpEnabledAt: true, totpLastStep: true, totpBackupCodes: true } });
-      if (!user?.totpEnabledAt) throw new UnauthorizedException('Giriş adımının süresi doldu. Yeniden giriş yapın.');
+      const user = await tx.user.findUnique({ where: { id: userId }, select: { id: true, passwordHash: true, totpSecret: true, totpEnabledAt: true, totpLastStep: true, totpBackupCodes: true } });
+      if (!user?.totpEnabledAt || payload.pwd !== passwordMark(user.passwordHash)) throw new UnauthorizedException('Giriş adımının süresi doldu. Yeniden giriş yapın.');
       await this.assertNotLocked(tx, userId);
       try {
-        return { kind: await this.consumeCode(tx, user, code) };
+        return { kind: await this.consumeCode(tx, user, code), passwordHash: user.passwordHash };
       } catch (e) {
         if (!(e instanceof BadRequestException)) throw e;
         await recordSecurityEvent(tx, userId, 'TWO_FACTOR_FAILED');
@@ -222,7 +234,7 @@ export class TwoFactorService {
       );
       deviceToken = t.token;
     }
-    return { userId, deviceToken, backupCodeUsed };
+    return { userId, passwordHash: tried.passwordHash, deviceToken, backupCodeUsed };
   }
 
   private async assertNotLocked(tx: Tx, userId: string) {
