@@ -271,15 +271,13 @@ describe('Sayılmış günü bitirmek', () => {
     expect(await screen.findByText('Kapanış bilgileri değişti. Yeniden kontrol edin.')).toBeVisible();
     expect(post).not.toHaveBeenCalled();
   });
-  it('yanıt kaybolur ve gün bitmişse ikinci deneme yeni istek göndermez', async () => {
+  it('yanıt kaybolur ve gün bitmişse yenileme ikinci denemeyi engeller', async () => {
     const { server, post } = show('close', { ...opened, unfinishedDays: [yesterday] });
     fireEvent.click(await button(pastButton));
     post.mockImplementation(async () => { server.state = opened; throw new TypeError('Failed to fetch'); });
     fireEvent.click((await prompt('Günü bitir')).getByRole('button', { name: 'Günü bitir ve Z al' }));
-    expect(await screen.findByText(/bağlantı/i)).toBeVisible();
-    fireEvent.click(await button(pastButton));
-    fireEvent.click((await prompt('Günü bitir')).getByRole('button', { name: 'Günü bitir ve Z al' }));
-    expect(await screen.findByText('Kapanış bilgileri değişti. Yeniden kontrol edin.')).toBeVisible();
+    expect(await screen.findByText('Kapanış kaydedilmiş olabilir. Raporu kontrol edin.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: pastButton })).toBeNull();
     expect(screen.queryByText('Kapanmamış iş günleri')).toBeNull();
     expect(screen.queryByLabelText('Kapanış fişini yazdır')).toBeNull();
     expect(post).toHaveBeenCalledOnce();
