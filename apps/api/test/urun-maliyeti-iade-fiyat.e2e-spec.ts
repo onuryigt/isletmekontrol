@@ -169,6 +169,27 @@ describe('ürün maliyeti: iade ve fiyat geçmişi', () => {
       expect(await listed('Çay')).toMatchObject({ quantity: 8, returnedQuantity: 8, net: 0 });
     });
 
+    // Paylar her parçada baştan bölünürse birkaç kuruş bir bileşende eksi, ötekinde artı kalır.
+    it.each([[4, 17, false], [3, 5, false], [5, 23, false], [4, 17, true]])('%i indirimli menü (%i kuruş) tek tek iade edilince her bileşenin cirosu ayrı ayrı sıfırlanır (araya başka kalem: %s)', async (quantity, discount, mixed) => {
+      let t = await addSet(await k.ticketWith(k.M(), [], false), quantity);
+      if (mixed) t = (await cmd(k.M(), t, { type: 'ADD_ITEM', menuItemId: k.items.cay, quantity: 3, options: [{ optionId: oat }] })).ticket;
+      t = await pay((await cmd(k.M(), t, { type: 'DISCOUNT', discountType: 'AMOUNT', discountValue: discount, reason: 'Sadık müşteri' })).ticket);
+      const paid = t.total;
+      const menu = t.lines.find((l: any) => l.menuItemId === set).id;
+      const tea = t.lines.find((l: any) => l.menuItemId === k.items.cay && !l.parentLineId)?.id;
+      for (let i = 1; i < quantity; i++) {
+        t = await refund(t, { lines: [{ lineId: menu, quantity: 1 }, ...(mixed && i === 2 ? [{ lineId: tea, quantity: 1 }] : [])] });
+        expect((await returned(t, i)).every((r) => r.total >= 0)).toBe(true);
+      }
+      t = await refund(t);
+      const rows = (await k.db.query(
+        `SELECT i.product_key, i.in_bundle, sum(CASE WHEN s.type = 'RETURN' THEN -i.total ELSE i.total END)::int AS net, sum(CASE WHEN s.type = 'RETURN' THEN i.total ELSE 0 END)::int AS back
+           FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE s.external_id = $1 OR s.external_id LIKE $1 || ':refund:%' GROUP BY 1, 2`, [t.id])).rows;
+      expect(rows.length).toBe(mixed ? 5 : 3);
+      expect(rows.map((r) => r.net)).toEqual(rows.map(() => 0));
+      expect(rows.reduce((a, r) => a + r.back, 0)).toBe(paid);
+    });
+
     it('ciro dışı kalemin reçetesi olsa da maliyete girmez', async () => {
       const start = (await report(today())).totals;
       const menuCategoryId = await make('/pos/menu/categories', { name: 'Depozito', kind: 'EXCLUDED' });

@@ -885,24 +885,21 @@ interface SoldRow {
 }
 
 /**
- * İade kalemlerinin satıştaki satırları ve ciro dışı tutarları. Satırlar satışla
+ * Adisyon kalemlerinin satıştaki satırları ve kalem başına ciro dışı tutarı. Satırlar satışla
  * aynı dönüşümden gelir: menü bileşenlerine, ücretli seçenek kendi satırına
  * ayrılır; stok, maliyet ve ürün adedi satışta yazılanı geri alır. Ciro dışı
  * işareti asıl satışın kaydından okunur: menü kategorisi sonradan değişse de
- * iade, satışta yazılanı geri alır. Parça parça iadede paylar satışın toplamını
- * aşmaz.
+ * iade, satışta yazılanı geri alır.
  */
-async function returnedRows(env: RefundEnv, lines: RefundLine[]): Promise<{ rows: SoldRow[]; excluded: Map<string, number> }> {
+async function soldRows(env: RefundEnv): Promise<{ rows: SoldRow[]; ofLine: Map<string, number> }> {
   const { tx, t } = env;
   const active = t.lines.filter((l) => !l.removedAt).map((l) => ({ ...l, quantity: Number(l.quantity) }));
   const payments = t.payments.map((p) => ({ ...p, allocation: (p.allocation as { lineId: string; amount: number }[] | null) ?? null }));
   const rows: SoldRow[] = [...saleItemsByLine(active, payments, priceOf(t))].flatMap(([lineId, items]) => items.map((item) => ({ lineId, item, weight: item.treat ? 0 : item.total, excluded: false })));
-  const excluded = new Map<string, number>();
+  const ofLine = new Map<string, number>();
   const sold = t.saleId ? await tx.saleItem.findMany({ where: { saleId: t.saleId, nonRevenue: true }, select: { productKey: true, note: true, inBundle: true, total: true } }) : [];
-  if (!sold.length) return { rows, excluded };
   const totals = new Map<string, { productKey: string | null; total: number }>();
   for (const s of sold) totals.set(saleItemKey(s), { productKey: s.productKey, total: (totals.get(saleItemKey(s))?.total ?? 0) + s.total });
-  const ofLine = new Map<string, number>();
   for (const [key, { productKey, total }] of totals) {
     const equal = rows.filter((r) => saleItemKey(r.item) === key);
     const same = equal.length ? equal : rows.filter((r) => r.item.productKey === productKey);
@@ -910,25 +907,70 @@ async function returnedRows(env: RefundEnv, lines: RefundLine[]): Promise<{ rows
     for (const r of same) r.excluded = true;
     allocate(total, same.map((r) => r.weight)).forEach((x, i) => ofLine.set(same[i].lineId, (ofLine.get(same[i].lineId) ?? 0) + x));
   }
-  for (const l of lines) {
-    const src = active.find((x) => x.id === l.lineId);
-    const all = ofLine.get(l.lineId) ?? 0;
-    if (!src || !all) continue;
-    const upTo = (q: number) => Math.round((all * Math.min(q, src.quantity)) / src.quantity);
-    const done = Number(src.refundedQuantity);
-    excluded.set(l.lineId, upTo(round3(done + l.quantity)) - upTo(done));
-  }
-  return { rows, excluded };
+  return { rows, ofLine };
 }
 
-/** Tutarı seçilen satırlara (hiçbiri uymuyorsa hepsine) satıştaki tutarlarıyla paylaştırır. */
-function spread(amount: number, rows: SoldRow[], fits: (r: SoldRow) => boolean): number[] {
+/**
+ * Tutarı seçilen satırlara (hiçbiri uymuyorsa hepsine) iade edilmemiş tutarlarıyla
+ * paylaştırır ve o tutarlardan düşer: son parça her satırı tam kapatır. Kalanı
+ * aşan pay (tam iadedeki servis ücreti) satıştaki tutarlarla dağılır.
+ */
+function spread(amount: number, rows: SoldRow[], left: number[], fits: (r: SoldRow) => boolean): number[] {
   const some = rows.some(fits);
   const at = rows.flatMap((r, i) => (!some || fits(r) ? [i] : []));
-  const parts = allocate(amount, at.map((i) => rows[i].weight));
+  const open = at.map((i) => left[i]);
+  const within = Math.min(amount, open.reduce((a, x) => a + x, 0));
+  const parts = within ? allocate(within, open) : at.map(() => 0);
+  const over = amount > within ? allocate(amount - within, at.map((i) => rows[i].weight)) : null;
   const out = rows.map(() => 0);
-  at.forEach((i, k) => (out[i] = parts[k]));
+  at.forEach((i, k) => {
+    left[i] -= parts[k];
+    out[i] = parts[k] + (over?.[k] ?? 0);
+  });
   return out;
+}
+
+/**
+ * İade tutarlarını satıştaki satırlara böler. Önceki iadeler aynı sırayla baştan
+ * hesaplanır; her parça, öncekilerden kalan tutarla paylaştırılır.
+ */
+async function returnShares(env: RefundEnv, seq: number, lines: RefundLine[], amount: number) {
+  const { tx, t } = env;
+  const { rows: all, ofLine } = await soldRows(env);
+  const byLine = new Map<string, { rows: SoldRow[]; left: number[]; done: number }>();
+  const lineOf = (l: RefundLine) => {
+    let cur = byLine.get(l.lineId);
+    if (!cur) {
+      const src = t.lines.find((x) => x.id === l.lineId);
+      const rows = all.filter((r) => r.lineId === l.lineId);
+      if (!rows.length) rows.push({ lineId: l.lineId, weight: 1, excluded: false, item: { name: l.name, category: src?.categoryName ?? null, productCode: src?.code ?? null, productKey: l.productKey, quantity: Number(src?.quantity ?? 0) || l.quantity, unitPrice: 0, total: l.amount, taxLabel: taxLabelOf(l.taxRateBp), taxRateBp: l.taxRateBp } });
+      byLine.set(l.lineId, (cur = { rows, left: rows.map((r) => r.weight), done: 0 }));
+    }
+    return cur;
+  };
+  const divide = (of: RefundLine[], total: number) => {
+    let excluded = of.map((l) => {
+      const sold = ofLine.get(l.lineId) ?? 0;
+      const quantity = Number(t.lines.find((x) => x.id === l.lineId)?.quantity ?? 0);
+      if (!sold || !quantity) return 0;
+      const upTo = (q: number) => Math.round((sold * Math.min(q, quantity)) / quantity);
+      const { done } = lineOf(l);
+      return upTo(round3(done + l.quantity)) - upTo(done);
+    });
+    if (excluded.reduce((a, x) => a + x, 0) > total) excluded = allocate(total, excluded);
+    const revenue = allocate(total - excluded.reduce((a, x) => a + x, 0), of.map((l, i) => Math.max(0, l.amount - excluded[i])));
+    return of.map((l, i) => {
+      const cur = lineOf(l);
+      const { rows, done } = cur;
+      const out = spread(excluded[i], rows, cur.left, (r) => r.excluded);
+      const kept = spread(revenue[i], rows, cur.left, (r) => !r.excluded);
+      cur.done = round3(done + l.quantity);
+      return { rows, done, out, kept };
+    });
+  };
+  const prior = await tx.posRefund.findMany({ where: { ticketId: t.id, seq: { lt: seq }, saleId: { not: null } }, orderBy: { seq: 'asc' }, select: { lines: true, amount: true } });
+  for (const p of prior) divide(p.lines as unknown as RefundLine[], p.amount);
+  return divide(lines, amount);
 }
 
 async function writeReturnSale(env: RefundEnv, rf: { seq: number; amount: number; lines: RefundLine[]; parts: { kind: string; name: string; amount: number }[]; restock: boolean; reason: string }): Promise<string | null> {
@@ -937,18 +979,10 @@ async function writeReturnSale(env: RefundEnv, rf: { seq: number; amount: number
   const table = t.tableId ? t.table : null;
   const terminal = ctx.terminalId ? await tx.posTerminal.findUnique({ where: { id: ctx.terminalId }, select: { name: true } }) : null;
   // Ciro dışı pay ayrı satırdır; kalan (servis ücreti dahil) cirodan düşer. İkisinin toplamı iade tutarıdır.
-  const sold = await returnedRows(env, rf.lines);
-  let excluded = rf.lines.map((l) => sold.excluded.get(l.lineId) ?? 0);
-  if (excluded.reduce((a, x) => a + x, 0) > rf.amount) excluded = allocate(rf.amount, excluded);
-  const revenue = allocate(rf.amount - excluded.reduce((a, x) => a + x, 0), rf.lines.map((l, i) => Math.max(0, l.amount - excluded[i])));
+  const shares = await returnShares(env, rf.seq, rf.lines, rf.amount);
   const returned = rf.lines.flatMap((l, i) => {
-    const src = byId.get(l.lineId);
-    const rows = sold.rows.filter((r) => r.lineId === l.lineId);
-    const done = Number(src?.refundedQuantity ?? 0);
-    const all = Number(src?.quantity ?? 0) || l.quantity;
-    if (!rows.length) rows.push({ lineId: l.lineId, weight: 1, excluded: false, item: { name: l.name, category: src?.categoryName ?? null, productCode: src?.code ?? null, productKey: l.productKey, quantity: all, unitPrice: 0, total: l.amount, taxLabel: taxLabelOf(l.taxRateBp), taxRateBp: l.taxRateBp } });
-    const out = spread(excluded[i], rows, (r) => r.excluded);
-    const kept = spread(revenue[i], rows, (r) => !r.excluded);
+    const { rows, done, out, kept } = shares[i];
+    const all = Number(byId.get(l.lineId)?.quantity ?? 0) || l.quantity;
     return rows.map(({ item }, n) => {
       // Parça parça iadede bileşenin adetleri satıştaki adedine tamamlanır.
       const upTo = (q: number) => round3((item.quantity * Math.min(q, all)) / all);
