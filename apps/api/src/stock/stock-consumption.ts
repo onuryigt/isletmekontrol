@@ -12,9 +12,16 @@ import type { Tx } from '../db/prisma.service';
 import { addDays } from '../common/clock';
 import { Dec, dec, MovementType } from './stock';
 import { todayIn } from './stock-common';
+import type { SaleSyncStatus } from './stock-sales.service';
 
 /** Tüketim sayılan hareketler (satış, zayi, şubeye/depoya transfer çıkışı) ve ters kayıtları. */
 export const CONSUMPTION_TYPES = ['SALE', 'SALE_REVERSAL', 'WASTE', 'WASTE_REVERSAL', 'TRANSFER_OUT'] as const satisfies readonly MovementType[];
+
+/**
+ * Eksik düşülmüş fişin alabileceği durumlar: stoğu yetmeyen fiş hiçbir zaman
+ * DEDUCTED kalmaz. Yalnız (işletme, durum) dizininden yararlanmak içindir.
+ */
+const SHORT_STATUSES = ['PARTIAL', 'NO_RECIPE', 'SKIPPED', 'REVERSED'] as const satisfies readonly Exclude<SaleSyncStatus, 'DEDUCTED'>[];
 
 /** Satın alma ayarı yokken bakılan geçmiş (gün). */
 export const DEFAULT_HISTORY_DAYS = 28;
@@ -40,7 +47,7 @@ export interface ConsumptionFacts {
   transfer: boolean;
   /** Pencerenin ilk gününde ya da öncesinde hareketi var. */
   tracked: boolean;
-  /** Şubede stoktan düşülmemiş ya da eksik düşülmüş satış günü var. */
+  /** Şubede hiç düşülmemiş bir satış günü ya da eksik düşülmüş bir fiş var. */
   salesGap: boolean;
 }
 
@@ -116,20 +123,28 @@ export async function loadConsumption(tx: Tx, pairs: readonly ConsumptionPair[],
 
   const branches = [...new Map(pairs.map((p) => [p.branchId, p])).values()].map((p) => {
     const w = windowOf(p);
-    return Prisma.sql`(${p.branchId}::uuid, ${w.since}::date, ${w.today}::date)`;
+    return Prisma.sql`(${p.branchId}::uuid, ${p.businessId}::uuid, ${w.since}::date, ${w.today}::date)`;
   });
   // Gün gün bakılır (OFFSET 0 alt sorguyu ayrı tutar): dönemin bütün fişlerini okumak yerine günde bir dizin araması.
+  // Düşüm kaydı olmayan günün fişlerine tek tek bakılır: gün kesimi değişince fişin günü değişir, kaydınki eski kalır.
+  // Bir kısmı düşülmüş günün eksiği görünmez: bütün fişlere bakmak yoğun şubelerde süre sınırını aşıyor.
+  // Eksik fiş bugünkü ayara bağlı değildir: eksiye düşme sonradan açılsa da yeniden düşülene kadar tüketim eksiktir.
   const gaps = await tx.$queryRaw<{ branch_id: string; gap: boolean }[]>(Prisma.sql`
-    WITH b(branch_id, since, today) AS (VALUES ${Prisma.join(branches)})
+    WITH b(branch_id, business_id, since, today) AS (VALUES ${Prisma.join(branches)})
     SELECT b.branch_id, (
       EXISTS (
         SELECT 1 FROM generate_series(0, b.today - b.since) AS g(i)
-        WHERE EXISTS (SELECT 1 FROM sales s WHERE s.branch_id = b.branch_id AND s.business_date = b.since + g.i OFFSET 0)
-          AND NOT EXISTS (SELECT 1 FROM stock_sale_syncs y WHERE y.branch_id = b.branch_id AND y.business_date = b.since + g.i OFFSET 0)
+        WHERE NOT EXISTS (SELECT 1 FROM stock_sale_syncs y WHERE y.branch_id = b.branch_id AND y.business_date = b.since + g.i OFFSET 0)
+          AND EXISTS (
+            SELECT 1 FROM sales s
+            WHERE s.branch_id = b.branch_id AND s.business_date = b.since + g.i AND NOT EXISTS (SELECT 1 FROM stock_sale_syncs y WHERE y.sale_id = s.id)
+            OFFSET 0
+          )
       )
       OR EXISTS (
-        SELECT 1 FROM stock_sale_syncs y JOIN stock_settings c ON c.business_id = y.business_id AND NOT c.allow_negative
-        WHERE y.branch_id = b.branch_id AND y.business_date BETWEEN b.since AND b.today AND y.insufficient_count > 0
+        SELECT 1 FROM stock_sale_syncs y
+        WHERE y.business_id = b.business_id AND y.branch_id = b.branch_id AND y.business_date BETWEEN b.since AND b.today
+          AND y.status IN (${Prisma.join([...SHORT_STATUSES])}) AND y.insufficient_count > 0
       )
     ) AS gap
     FROM b`);
