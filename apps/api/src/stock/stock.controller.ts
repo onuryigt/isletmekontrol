@@ -77,7 +77,7 @@ export class StockController {
 
   @Get('overview')
   overview(@CurrentAccess() access: Access, @Query() q: ScopeQueryDto) {
-    return this.levels.overview(access, q);
+    return this.levels.overview(access, q, { outlook: true });
   }
 
   // --- Birimler ---
