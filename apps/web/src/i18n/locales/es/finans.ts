@@ -1407,6 +1407,7 @@ const dict: Dictionary = {
   'Ödeme sözü yok': 'Sin promesas de pago',
   'Kasadan nakit': 'Efectivo de la caja',
   'Nakit (kasa dışı)': 'Efectivo fuera de caja',
+  'Ödeme yöntemi bulunamadı. Listeyi yenilemek için Tekrar dene’ye basın.': 'No hay métodos de pago. Pulsa «Reintentar» para actualizar la lista.',
   'Ödeme şekli kullanılamıyor. Başka bir yöntem seçin.': 'Método de pago no disponible. Selecciona otro.',
   'Liste yüklenemedi. Seçili ödeme şeklini kontrol edin.': 'No se pudo cargar la lista. Revisa el método de pago seleccionado.',
   'Ödeme şekli': 'Forma de pago',
