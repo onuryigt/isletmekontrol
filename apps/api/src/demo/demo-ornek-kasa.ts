@@ -339,6 +339,8 @@ async function seedTill(ctx: OrnekContext, index: number, loyal: { name: string;
       await steps(await order(2, 'DELIVERY', 'CASH', [['Brownie', 1]]), ['reject', { reason: 'Müşteri vazgeçti' }]);
     }
   } finally {
+    // Kurulumun PIN'lerini kimse bilmez: panelde "PIN var" görünmesin, hesap sahibi yenisini versin.
+    for (const id of pins.keys()) await call(owner, 'DELETE', `/pos/staff/${id}/pin`);
     // Geçici terminaller kalkar; hesap sahibi kendi cihazını "Ana kasa" olarak eşler.
     for (const id of temporary) await call(owner, 'DELETE', `/pos/terminals/${id}`);
   }

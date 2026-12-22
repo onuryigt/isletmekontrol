@@ -42,6 +42,8 @@ describe('Demo satış ekranı', () => {
           { action: 'LINE_VOID', enabled: true, threshold: 25_000 },
           { action: 'WASTE', enabled: true, threshold: 25_000 },
           { action: 'TICKET_CANCEL', enabled: true, threshold: 0 },
+          { action: 'DISCOUNT', enabled: true, threshold: 10_000 },
+          { action: 'TREAT', enabled: true, threshold: 20_000 },
         ] });
         calls.push('kurallar');
       }

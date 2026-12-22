@@ -233,7 +233,7 @@ export async function seedOrnekMal(ctx: OrnekContext) {
   ctx.log('  reçeteler ve alış faturaları yazıldı');
 
   // ---- Satıştan stok düşümü ve geçmiş satışlar ---------------------------------
-  await call(owner, 'PUT', '/stock/sale-deduction/settings', { businessId, saleDeduction: true, allowNegative: true, restockReturns: false, deductSince: since });
+  await call(owner, 'PUT', '/stock/sale-deduction/settings', { businessId, saleDeduction: true, allowNegative: true, restockReturns: true, deductSince: since });
   // Bu bölümün en uzun adımı. Gün gün ve sırayla: stok defteri kart satırlarını kilitler, yan yana çalışan iki şube birbirini bekler.
   for (const branch of branches)
     for (let day = since; day <= today; day = addDays(day, 1)) {
