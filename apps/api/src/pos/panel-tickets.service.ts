@@ -46,6 +46,7 @@ import { reasonOptions } from './ticket-ops';
 import { pricingOf, PosTicketsService } from './tickets.service';
 import { treatCostOf } from './treat-cost';
 import { tmsg } from '../i18n/msg';
+import { assertPanelWrite } from './ticket-scope';
 
 /** Kapanmış adisyonda panelden düzeltme süresi (Kardo: 14 gün). */
 export const PANEL_EDIT_WINDOW_DAYS = 14;
@@ -70,6 +71,7 @@ export const EVENT_LABEL: Record<string, string> = {
   SET_INFO: 'Kişi / müşteri adı',
   SET_WAITER: 'Garson atandı',
   SET_WAITER_HANDOVER: 'Garson devredildi',
+  SET_HELPERS: 'Yardımcılar değişti',
   SET_STAGE: 'Masa durumu',
   SET_TICKET_NOTE: 'Adisyon notu',
   TAKEOVER: 'Adisyon devralındı',
@@ -232,6 +234,8 @@ export class PosPanelTicketsService {
       userId: access.userId,
       staffName: (await actorName(tx, access)) || 'Panel',
       access,
+      // Adisyonu görüp göremeyeceği panelde ayrıca denetlenir (SALES_VIEW ya da assertPanelWrite).
+      unscoped: true,
     };
   }
 
@@ -255,6 +259,7 @@ export class PosPanelTicketsService {
     return this.db.run({ accountId: access.accountId }, async (tx) => {
       const t = await this.head(tx, id);
       this.assertScope(access, permission, t);
+      await assertPanelWrite(tx, access, t);
       if (opts.money) await this.assertNotLocked(tx, t);
       const ctx = await this.ctxFor(tx, access, t);
       return { t, ctx };
@@ -453,6 +458,7 @@ export class PosPanelTicketsService {
     const ctx = await this.db.run({ accountId: access.accountId }, async (tx) => {
       const head = await this.head(tx, id);
       this.assertScope(access, 'POS_PAYMENT_EDIT', head);
+      await assertPanelWrite(tx, access, head);
       const ctx = await this.ctxFor(tx, access, head);
       const p = await tx.posTicketPayment.findUnique({ where: { id: paymentId }, select: { ticketId: true, matchStatus: true, name: true, amount: true } });
       if (!p || p.ticketId !== id) throw new NotFoundException({ statusCode: 404, code: 'POS_PAYMENT_NOT_FOUND', message: 'Ödeme bulunamadı.' });

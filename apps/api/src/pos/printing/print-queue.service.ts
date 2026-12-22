@@ -916,7 +916,7 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
   // ---------------------------------------------------------------- elle işlemler
 
   /** Elle yeniden dene / başka yazıcıya gönder / iptal. `guard` şube ve yetkiyi denetler. */
-  async manual(accountId: string, jobId: string, action: { type: 'RETRY' } | { type: 'REROUTE'; printerId: string } | { type: 'CANCEL' }, guard: (job: JobRow) => void, expectedRevision: string | undefined): Promise<JobView> {
+  async manual(accountId: string, jobId: string, action: { type: 'RETRY' } | { type: 'REROUTE'; printerId: string } | { type: 'CANCEL' }, guard: (job: JobRow, tx: Tx) => void | Promise<void>, expectedRevision: string | undefined): Promise<JobView> {
     const now = new Date();
     const res = await this.db.run({ accountId }, async (tx) => {
       const job = await this.lock(tx, jobId);
@@ -926,7 +926,7 @@ export class PosPrintQueueService implements OnModuleInit, OnModuleDestroy {
           code: 'POS_PRINT_JOB_NOT_FOUND',
           message: 'Yazdırma işi bulunamadı.',
         });
-      guard(job);
+      await guard(job, tx);
       if (expectedRevision !== printRevision(job))
         throw new ConflictException({ code: 'POS_PRINT_CHANGED', message: 'Baskı durumu değişti. Güncel fişi kontrol edin.' });
       if (action.type !== 'CANCEL' && job.status === 'FAILED' && job.nextAttemptAt !== null)

@@ -548,7 +548,7 @@ export class UnitSelectionDto {
 }
 
 export const COMMAND_TYPES = [
-  'ADD_ITEM', 'SET_QUANTITY', 'REMOVE_LINE', 'SET_CUSTOMER', 'PAY', 'DISCARD', 'UPDATE_LINE', 'SET_NOTE', 'SET_INFO', 'SET_WAITER', 'SET_WAITER_HANDOVER', 'SET_STAGE',
+  'ADD_ITEM', 'SET_QUANTITY', 'REMOVE_LINE', 'SET_CUSTOMER', 'PAY', 'DISCARD', 'UPDATE_LINE', 'SET_NOTE', 'SET_INFO', 'SET_WAITER', 'SET_WAITER_HANDOVER', 'SET_HELPERS', 'SET_STAGE',
   // POS-4
   'TREAT', 'UNTREAT', 'VOID_LINE', 'WASTE_LINE', 'DISCOUNT', 'REMOVE_DISCOUNT', 'SERVICE_CHARGE', 'PRICE_OVERRIDE', 'CANCEL_TICKET', 'MOVE_TABLE', 'MERGE', 'UNDO_MERGE', 'MOVE_LINES', 'SET_TICKET_NOTE',
   // POS-5
@@ -625,6 +625,8 @@ export class TicketCommandDto {
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 60) customerName?: string | null;
   /** SET_WAITER: masanın garsonu. */
   @IsOptional() @IsUUID() membershipId?: string;
+  /** SET_HELPERS: ortak masanın yardımcıları (listenin tamamı; [] paylaşımı bitirir). Sayı sınırı serviste. */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID(undefined, { each: true }) helperIds?: string[];
   /** SET_STAGE: ORDERING (sipariş), BILL (hesap istendi), PAYING (ödeme alınıyor). */
   @IsOptional() @IsIn(['ORDERING', 'BILL', 'PAYING']) stage?: 'ORDERING' | 'BILL' | 'PAYING';
   /** POS-2b ADD_ITEM: "seçenekleri adet boyunca dağıt" — her adedin seçimi ayrı (adet = liste uzunluğu). */

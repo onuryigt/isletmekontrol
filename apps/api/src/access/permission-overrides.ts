@@ -40,6 +40,8 @@ export class SetOverrideDto {
   @IsString()
   @MaxLength(300)
   note?: string | null;
+  /** POS_SELL verilirken: kişi yalnız kendi adisyonlarını görsün (gönderilmezse bugünkü gibi hepsini görür). */
+  @IsOptional() @IsBoolean() ownTickets?: boolean;
   /** Hassas izin verilirken true olmalı. */
   @IsOptional() @IsBoolean() confirmSensitive?: boolean;
 }
@@ -169,6 +171,18 @@ export class PermissionOverridesService {
         create: { accountId: access.accountId, membershipId, permission, ...data },
         update: data,
       });
+      // Satış yetkisi ilk kez kişiye veriliyorsa ve sınır seçilmediyse bütün adisyonları görme de aynı süreyle verilir.
+      const all = { permission: 'POS_TICKETS_ALL', scope: scope! };
+      if (permission === 'POS_SELL' && dto.effect === 'GRANT' && !dto.ownTickets && !roleScope && prev?.effect !== 'GRANT' &&
+          !m.role.permissions.some((p) => p.permission === all.permission) && access.canGrant([all])) {
+        const added = await tx.memberPermissionOverride.createMany({ data: [{ accountId: access.accountId, membershipId, permission: all.permission, ...data }], skipDuplicates: true });
+        if (added.count) {
+          await audit(tx, access, {
+            action: 'member.permission_override_set', entityType: 'MEMBER', entityId: membershipId,
+            meta: { name: m.user.fullName, permission: all.permission, effect: dto.effect, scope, expiresAt, previous: null },
+          });
+        }
+      }
       await audit(tx, access, {
         action: 'member.permission_override_set',
         entityType: 'MEMBER',

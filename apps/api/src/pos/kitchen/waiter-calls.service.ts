@@ -22,6 +22,7 @@ import type { StaffCtx } from '../pos-auth.service';
 import { CallButtonQueryDto, CreateCallButtonDto, UpdateCallButtonDto, WaiterCallReportQueryDto } from './kitchen.dto';
 import { notifyTerminals } from './kitchen-notifications';
 import { PosKitchenEventsService } from './kitchen-events.service';
+import { visibleIds } from '../ticket-scope';
 
 export const WAITER_CALL_KINDS = ['WAITER', 'BILL', 'WATER', 'OTHER'] as const;
 export type WaiterCallKind = (typeof WAITER_CALL_KINDS)[number];
@@ -77,6 +78,16 @@ export class PosWaiterCallsService {
     current = this;
   }
 
+  /** Çağrı herkese gider, müşteri beklemez; kişinin göremediği adisyonun kimliği çıkar. */
+  private async viewsFor(tx: Tx, ctx: StaffCtx, rows: CallRow[]) {
+    const mine = await visibleIds(tx, ctx, rows.map((c) => c.ticketId));
+    return rows.map((c) => ({ ...callView(c), ticketId: c.ticketId && mine.has(c.ticketId) ? c.ticketId : null }));
+  }
+
+  private async viewFor(tx: Tx, ctx: StaffCtx, c: CallRow) {
+    return (await this.viewsFor(tx, ctx, [c]))[0];
+  }
+
   private announce(branchId: string, action: 'CREATED' | 'ACK' | 'DONE', c: CallRow) {
     const data = { action, call: callView(c) };
     onCommit(() => this.events.publish(branchId, { type: 'waiter_call', ticketId: c.ticketId, data }));
@@ -103,7 +114,7 @@ export class PosWaiterCallsService {
   create(ctx: StaffCtx, dto: { tableId?: string; kind?: WaiterCallKind }) {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const r = await this.open(tx, { accountId: ctx.accountId, branchId: ctx.branchId, tableId: dto.tableId ?? null, kind: dto.kind ?? 'WAITER', source: 'TERMINAL' });
-      return { call: callView(r.call), duplicate: r.duplicate };
+      return { call: await this.viewFor(tx, ctx, r.call), duplicate: r.duplicate };
     });
   }
 
@@ -122,10 +133,10 @@ export class PosWaiterCallsService {
       const c = await tx.posWaiterCall.findUnique({ where: { id } });
       if (!c || c.branchId !== ctx.branchId) throw new NotFoundException({ statusCode: 404, code: 'POS_CALL_NOT_FOUND', message: 'Çağrı bulunamadı.' });
       if (c.status === 'DONE' || c.status === 'CANCELLED') {
-        if (to === 'DONE') return { call: callView(c), changed: false };
-        throw new ConflictException({ statusCode: 409, code: 'POS_CALL_CLOSED', message: 'Çağrı kapanmış.', call: callView(c) });
+        if (to === 'DONE') return { call: await this.viewFor(tx, ctx, c), changed: false };
+        throw new ConflictException({ statusCode: 409, code: 'POS_CALL_CLOSED', message: 'Çağrı kapanmış.', call: await this.viewFor(tx, ctx, c) });
       }
-      if (to === 'ACK' && c.status === 'ACK') return { call: callView(c), changed: false };
+      if (to === 'ACK' && c.status === 'ACK') return { call: await this.viewFor(tx, ctx, c), changed: false };
       const now = new Date();
       const responseMs = c.responseMs ?? now.getTime() - c.createdAt.getTime();
       const data: Prisma.PosWaiterCallUpdateInput =
@@ -133,7 +144,7 @@ export class PosWaiterCallsService {
       const done = await tx.posWaiterCall.updateMany({ where: { id, status: c.status }, data: data as Prisma.PosWaiterCallUpdateManyMutationInput });
       const fresh = await tx.posWaiterCall.findUniqueOrThrow({ where: { id } });
       if (done.count) this.announce(ctx.branchId, to, fresh);
-      return { call: callView(fresh), changed: done.count > 0 };
+      return { call: await this.viewFor(tx, ctx, fresh), changed: done.count > 0 };
     });
   }
 
@@ -152,7 +163,7 @@ export class PosWaiterCallsService {
         orderBy: { createdAt: 'desc' },
         take: 100,
       });
-      return { calls: rows.map(callView) };
+      return { calls: await this.viewsFor(tx, ctx, rows) };
     });
   }
 

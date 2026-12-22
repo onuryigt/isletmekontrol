@@ -49,6 +49,11 @@ export interface StaffCtx extends TerminalCtx {
   userId: string;
   staffName: string;
   access: Access;
+  /**
+   * Adisyon sınırı uygulanmaz. İstekten asla gelmez; yalnız sunucunun kendi işi verir (uygulama ödemesi,
+   * QR misafiri, kiosk, kuralı önceden denetlenmiş panel işlemi). O bağlamların personel kimliği yoktur.
+   */
+  unscoped?: true;
 }
 
 function bearer(header: unknown): string | null {

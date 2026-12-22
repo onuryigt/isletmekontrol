@@ -44,7 +44,7 @@ export function storedCart(selection: unknown): CartLineDto[] {
 export function guestActor(term: TerminalCtx, kiosk: boolean): StaffCtx {
   const absent = null as unknown as string;
   return {
-    ...term, membershipId: absent, userId: absent, terminalId: kiosk ? term.terminalId : absent,
+    ...term, unscoped: true, membershipId: absent, userId: absent, terminalId: kiosk ? term.terminalId : absent,
     staffName: kiosk ? 'Kiosk' : 'QR misafiri',
     access: new Access({ accountId: term.accountId, userId: absent, membershipId: absent, roleId: absent,
       isOwner: false, modules: [], permissions: [], unitBusinessIds: [], unitBranches: [] }),

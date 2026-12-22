@@ -46,6 +46,7 @@ import {
 } from './kitchen.dto';
 import { PosStationsService } from './stations.service';
 import { PosWaiterCallsService } from './waiter-calls.service';
+import { isVisible, seesAll } from '../ticket-scope';
 
 /** SSE canlılık sinyali. */
 export const KITCHEN_PING_MS = 15_000;
@@ -375,7 +376,7 @@ export class PosKitchenTerminalController {
    */
   @Get('terminal-events/stream')
   async terminalStream(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Req() req: Request, @Res() res: Response) {
-    const ctx = await this.auth.staff(authorization, session);
+    let ctx = await this.auth.staff(authorization, session);
     const read = () => this.db.run({ accountId: ctx.accountId }, (tx) => terminalSettings(tx, ctx.terminalId));
     let cfg = await read();
     let unsubscribe = () => {};
@@ -383,18 +384,35 @@ export class PosKitchenTerminalController {
     const prefs = () => ({ role: cfg.role, waiterCalls: !!cfg.settings.waiterCalls, waiterCallBell: !!cfg.settings.waiterCallBell });
     sse.send('hello', { serverNow: new Date().toISOString(), terminalId: ctx.terminalId, branchId: ctx.branchId, ...prefs() });
     const waiterDevice = () => cfg.role !== 'KDS' && cfg.role !== 'CUSTOMER_DISPLAY';
+    /** Başkasının adisyonunun mutfak haberi gitmez; garson çağrısı herkese gider ama adisyon kimliği taşımaz. */
+    const mine = async (e: KitchenEvent): Promise<KitchenEvent | null> => {
+      if (!e.ticketId || seesAll(ctx)) return e;
+      const id = e.ticketId;
+      if (await this.db.run({ accountId: ctx.accountId }, (tx) => isVisible(tx, ctx, id))) return e;
+      if (e.type !== 'waiter_call') return null;
+      return { ...e, ticketId: null, data: { ...e.data, call: { ...(e.data?.call as object), ticketId: null } } };
+    };
+    // Olaylar geliş sırasıyla yazılır (görünürlük sorgusu sırayı bozmasın).
+    let queue: Promise<void> = Promise.resolve();
     unsubscribe = this.events.subscribe(ctx.branchId, (e: KitchenEvent) => {
       if (e.type === 'barcode' && (!waiterDevice() || (cfg.bridge?.id ?? ctx.terminalId) !== e.data?.bridgeTerminalId)) return;
       if (e.type === 'waiter_call' && !cfg.settings.waiterCalls) return;
       if (e.type === 'course_ready' && !waiterDevice()) return;
       if (e.type === 'print_failed' && !waiterDevice()) return;
-      if (e.type === 'kitchen') return sse.send('kitchen', { type: e.type, seq: e.seq, at: e.at, ticketId: e.ticketId, reason: e.reason }, e.seq);
-      sse.send(e.type, e, e.seq);
+      const write = (x: KitchenEvent) => {
+        if (x.type === 'kitchen') return sse.send('kitchen', { type: x.type, seq: x.seq, at: x.at, ticketId: x.ticketId, reason: x.reason }, x.seq);
+        sse.send(x.type, x, x.seq);
+      };
+      if (seesAll(ctx)) return write(e);
+      queue = queue.then(() => mine(e)).then((x) => { if (x) write(x); }).catch(() => undefined);
     });
     sse.every(RECHECK_MS, () => {
       this.auth
         .staff(authorization, session)
-        .then(read)
+        .then((next) => {
+          ctx = next;
+          return read();
+        })
         .then((next) => {
           const changed = JSON.stringify(prefs()) !== JSON.stringify({ role: next.role, waiterCalls: !!next.settings.waiterCalls, waiterCallBell: !!next.settings.waiterCallBell });
           cfg = next;

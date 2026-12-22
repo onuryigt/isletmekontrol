@@ -7943,6 +7943,8 @@ model PosTicket {
   /// Masadan sorumlu personel ("Benim masalarım").
   waiterMembershipId   String?         @map("waiter_membership_id") @db.Uuid
   waiterName           String?         @map("waiter_name")
+  /// Ortak masa: adisyonu garsonla birlikte gören yardımcılar [{membershipId, name}] (en çok 5).
+  helpers              Json            @default("[]")
   /// Düzenleme kirası: adisyonu şu an kim, hangi terminalde düzenliyor; süre dolunca düşer.
   lockMembershipId     String?         @map("lock_membership_id") @db.Uuid
   lockName             String?         @map("lock_name")

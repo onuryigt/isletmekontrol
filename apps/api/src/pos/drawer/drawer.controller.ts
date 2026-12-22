@@ -9,6 +9,8 @@ import { DayEnd, DrawerRules, ExpenseInput, Movement, Opening, ReportFilter, Rep
 import { DrawerService } from './drawer.service';
 import { conflict } from './rules';
 import { tmsg } from '../../i18n/msg';
+import { PrismaService } from '../../db/prisma.service';
+import { assertDayEnd, drawerReportFor, drawerStateFor } from '../drawer-scope';
 
 const Id = () => Param('id', new ParseUUIDPipe());
 
@@ -29,14 +31,19 @@ export class DrawerErrors implements NestInterceptor {
 @Public()
 @Controller('pos')
 export class DrawerController {
-  constructor(private auth: PosAuthService, private service: DrawerService) {}
+  constructor(private auth: PosAuthService, private service: DrawerService, private db: PrismaService) {}
   private staff(h: PosHeaders) { return this.auth.staff(h.authorization, h['x-pos-session'], { write: true }); }
+
+  private async dayEnd(h: PosHeaders) { const ctx = await this.staff(h); assertDayEnd(ctx); return ctx; }
 
   @Get('drawers/status')
   async status(@Headers() h: PosHeaders) { return this.service.status(await this.staff(h)); }
 
   @Get(['drawers','day-end'])
-  async state(@Headers() h: PosHeaders) { return this.service.state(await this.staff(h)); }
+  async state(@Headers() h: PosHeaders) {
+    const ctx = await this.staff(h), state = await this.service.state(ctx);
+    return this.db.run(ctx, tx => drawerStateFor(tx, ctx, state));
+  }
 
   @Post('drawers/:id/open') @HttpCode(200)
   async open(@Headers() h: PosHeaders, @Id() id: string, @Body() b: Opening) { return this.service.open(await this.staff(h), id, b); }
@@ -54,16 +61,19 @@ export class DrawerController {
   }
 
   @Get('reports/x')
-  async x(@Headers() h: PosHeaders, @Query() q: ReportFilter) { return this.service.x(await this.staff(h), q); }
+  async x(@Headers() h: PosHeaders, @Query() q: ReportFilter) {
+    const ctx = await this.staff(h), report = await this.service.x(ctx, q);
+    return this.db.run(ctx, tx => drawerReportFor(tx, ctx, report));
+  }
 
   @Post('reports/x/print') @HttpCode(200)
   async printX(@Headers() h: PosHeaders, @Body() b: ReportPrint) { return this.service.printX(await this.staff(h), b); }
 
   @Post('drawers/:id/close') @HttpCode(200)
-  async close(@Headers() h: PosHeaders, @Id() id: string, @Body() b: DayEnd) { return this.service.close(await this.staff(h), b, id); }
+  async close(@Headers() h: PosHeaders, @Id() id: string, @Body() b: DayEnd) { return this.service.close(await this.dayEnd(h), b, id); }
 
   @Post('day-end') @HttpCode(200)
-  async end(@Headers() h: PosHeaders, @Body() b: DayEnd) { return this.service.close(await this.staff(h), b); }
+  async end(@Headers() h: PosHeaders, @Body() b: DayEnd) { return this.service.close(await this.dayEnd(h), b); }
 }
 
 @Controller('pos-admin/drawers')

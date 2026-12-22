@@ -28,6 +28,7 @@ import { connectionId, DeliveryDrivers } from './drivers';
 import { manager, OrdersService, type PollResult } from './orders.service';
 import { board, channelProfit, deliveryChannelCsv, inbox, panel, qrReport, tables } from './reports';
 import { adminScope, BranchScope, change, settings, toggle } from './settings';
+import { assertVisible } from '../ticket-scope';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 const pageOf = (page: string) => /^\d{1,6}$/.test(page) ? Number(page) : 0;
@@ -230,7 +231,10 @@ export class DeliveryTerminalController {
   }
   @Post('orders/:id')
   action(@Headers() h: Head, @Id() id: string, @Body() dto: ActionDto) {
-    return this.run(h, async (tx, c) => this.orders.act(tx, c, id, dto, await this.orders.checkPin(c, id, dto)));
+    return this.run(h, async (tx, c) => {
+      await assertVisible(tx, c, (await tx.posDelivery.findFirst({ where: { id, branchId: c.branchId }, select: { ticketId: true } }))?.ticketId);
+      return this.orders.act(tx, c, id, dto, await this.orders.checkPin(c, id, dto));
+    });
   }
   @Post('shift/open')
   start(@Headers() h: Head, @Body() dto: ShiftDto) { return this.run(h, (tx, c) => this.orders.shift(tx, c, dto.membershipId, false)); }

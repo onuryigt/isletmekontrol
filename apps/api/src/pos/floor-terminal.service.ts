@@ -22,6 +22,7 @@ import { StockOutDto } from './pos3.dto';
 import { terminalSettings } from './profiles.service';
 import { lockView } from './tickets.service';
 import { tmsg } from '../i18n/msg';
+import { helpersOf, othersOf, seesAll, visibleIds } from './ticket-scope';
 
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
 
@@ -60,7 +61,7 @@ export class PosFloorTerminalService {
           orderBy: { openedAt: 'asc' },
           select: {
             id: true, number: true, version: true, tableId: true, total: true, guestCount: true, customerName: true, customerLabel: true,
-            waiterMembershipId: true, waiterName: true, openedAt: true, openedByName: true, lastOrderAt: true, billPrintedAt: true, billRequestedAt: true, payingAt: true,
+            waiterMembershipId: true, waiterName: true, helpers: true, openedAt: true, openedByName: true, lastOrderAt: true, billPrintedAt: true, billRequestedAt: true, payingAt: true,
             lockMembershipId: true, lockName: true, lockTerminalId: true, lockTerminalName: true, lockSince: true, lockExpiresAt: true,
             _count: { select: { lines: { where: { removedAt: null, parentLineId: null } } } },
           },
@@ -78,6 +79,8 @@ export class PosFloorTerminalService {
         customerLabel: t.customerLabel,
         waiterMembershipId: t.waiterMembershipId,
         waiterName: t.waiterName,
+        /** Ortak masa: garsonla birlikte çalışan yardımcılar. */
+        helpers: helpersOf(t.helpers),
         openedAt: t.openedAt,
         openedByName: t.openedByName,
         lastOrderAt: t.lastOrderAt,
@@ -93,6 +96,9 @@ export class PosFloorTerminalService {
         if (t.tableId) byTable.set(t.tableId, [...(byTable.get(t.tableId) ?? []), s]);
         else quick.push(s);
       }
+      // Kişi yalnız kendi adisyonlarını görüyorsa başkasının masası "dolu" görünür; numara, müşteri ve tutar gitmez.
+      const all = seesAll(ctx);
+      const mine = await visibleIds(tx, ctx, tickets.map((t) => t.id));
       // Masası arşivlenmiş ya da bölümü kapatılmış açık adisyonlar kaybolmasın: masasızlarla listelenir.
       const shown = new Set(areas.flatMap((a) => a.tables.map((t) => t.id)));
       for (const [tableId, list] of byTable) if (!shown.has(tableId)) quick.push(...list);
@@ -100,6 +106,8 @@ export class PosFloorTerminalService {
         swept: swept.length,
         serverNow: new Date(now).toISOString(),
         settingsVersion: cfg.version,
+        /** ALL: şubenin bütün adisyonları; OWN: yalnız kişinin kendi adisyonları (başkasınınki `others` içinde sayı ve ad). */
+        scope: all ? ('ALL' as const) : ('OWN' as const),
         areas: areas.map((a) => ({
           id: a.id,
           name: a.name,
@@ -115,14 +123,16 @@ export class PosFloorTerminalService {
             return {
               id: t.id, name: t.name, shape: t.shape, x: t.x, y: t.y, w: t.w, h: t.h, rotation: t.rotation, seats: t.seats,
               dirtyAt: t.dirtyAt,
+              // Durum ve süre bütün adisyonlardan hesaplanır; yoksa dolu masa boş görünürdü.
               state: tableState(open, t.dirtyAt),
               minutesOpen: minutesOpen(open, now),
-              tickets: open,
+              tickets: open.filter((x) => mine.has(x.id)),
+              ...(all ? {} : { others: othersOf(open.filter((x) => !mine.has(x.id))) }),
             };
           }),
         })),
         /** Masasız açık adisyonlar (hızlı satışta bekletilenler). */
-        quickTickets: quick,
+        quickTickets: quick.filter((x) => mine.has(x.id)),
       };
     });
     const { swept, ...view } = res;

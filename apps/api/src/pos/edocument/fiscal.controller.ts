@@ -6,7 +6,7 @@ import { PrismaService, Tx } from '../../db/prisma.service';
 import { sealConnectionSecret } from '../../pos-hub/secret';
 import { reopenDeviceChecks } from '../onboarding/device-check';
 import { terminalSettings } from '../profiles.service';
-import { PosAuthService } from '../pos-auth.service';
+import { PosAuthService, type StaffCtx } from '../pos-auth.service';
 import type { PosHeaders } from '../remote-approval.controller';
 import { deliveryMethods, ActionDto, BuyerDto, RecipientDto, CheckDto, ConfigDto, DeviceDto, DocumentDto, GroupDto, LinkDto, OfficeDto, TaxPreviewDto, TsmDto } from './fiscal.dto';
 import { applyDueTaxChanges, taxChangePreview, todayTr } from './tax-change';
@@ -17,6 +17,7 @@ import { CLOUD_LINK } from './hugin-cloud';
 import { GMP3_BRANDS, GMP3_CONNECTIONS, GMP3_LOCAL } from './gmp3-local';
 import { remote } from './fiscal.service';
 import { currentRequestMeta } from '../../db/request-context';
+import { assertVisible, visibleIds } from '../ticket-scope';
 
 const Id = (name='id') => Param(name,new ParseUUIDPipe());
 const business = (s:Actor) => {
@@ -266,9 +267,17 @@ export class FiscalPanel {
 @Controller('pos/terminal/fiscal')
 export class FiscalTerminal {
   constructor(private readonly auth:PosAuthService,private readonly db:PrismaService,private readonly service:FiscalService,private readonly docs:SalesDocuments) {}
-  private async run<T>(h:PosHeaders,fn:(tx:Tx,c:Actor)=>Promise<T>) {
+  private async run<T>(h:PosHeaders,fn:(tx:Tx,c:StaffCtx)=>Promise<T>) {
     const c = await this.auth.staff(h.authorization,h['x-pos-session'],{write:true});
     return this.db.run(c,tx => fn(tx,c));
+  }
+  /** Başkasının adisyonu 403; bu kasanın şu an cihazda işlediği adisyon istisna (süren iş yarım kalmasın). */
+  private async allow(tx:Tx,c:StaffCtx,id:string) {
+    if ((await visibleIds(tx,c,[id])).has(id)) return;
+    const cfg = await tx.posFiscalConfig.findUnique({where:{branchId:c.branchId}});
+    const device = cfg && cfg.integration !== 'NONE' ? (await this.service.route(tx,c,cfg)).device : null;
+    if (device && await tx.posFiscalTicket.count({where:{ticketId:id,branchId:c.branchId,deviceId:device.id,state:'BUSY'}})) return;
+    await assertVisible(tx,c,id);
   }
   @Post('heartbeat')
   beat(@Headers() h:PosHeaders) {
@@ -282,10 +291,12 @@ export class FiscalTerminal {
       // Yerel GMP3 cihazının hatasını kasa yazar (köprü yoklaması); burada yalnız sunucu tarafı engel yazılır.
       if (d && !(d.protocol === GMP3_LOCAL && !error)) await tx.posFiscalDevice.update({where:{id:d.id,branchId},data:{
         error:error ? errors[error]:null,...(!error && !remote(d.protocol) ? {lastSeenAt:new Date(),version:'Deneme 1.0'}:{})}});
-      const select = {ticketId:true,state:true,number:true,owner:true};
+      const select = {ticketId:true,state:true,number:true,owner:true,deviceId:true};
       const active = await tx.posFiscalTicket.findMany({where:{branchId,state:{in:['RETRY','SENT','BUSY','PARTIAL','SKIPPED','UNMATCHED']}},select});
       const recent = await tx.posFiscalTicket.findMany({where:{branchId,state:{in:['INVOICED','ISSUED']}},select,orderBy:{updatedAt:'desc'},take:100});
-      const states = [...active,...recent];
+      const rows = [...active,...recent];
+      const seen = await visibleIds(tx,c,rows.map(r=>r.ticketId));
+      const states = rows.filter(r=>seen.has(r.ticketId) || d && r.state === 'BUSY' && r.deviceId === d.id).map(({deviceId:_d,...r})=>r);
       const signal = route ?? this.service.signal(c, c.terminalId ? (await terminalSettings(tx, c.terminalId)).bridge?.id : undefined);
       // Kabuk baskı köprüsünü de izler, ÖKC penceresi yalnız kendi köprüsünü gösterir.
       const bridgeMs = await this.service.bridgeStatus(tx,c);
@@ -301,6 +312,7 @@ export class FiscalTerminal {
     return this.db.run(c,async tx => {
       const {branchId} = c;
       if (!await tx.posTicket.count({where:{id,branchId}})) throw hidden();
+      await this.allow(tx,c,id);
       const state = await tx.posFiscalTicket.findFirst({where:{ticketId:id,branchId},select:{state:true,owner:true,number:true,single:true,copy:true,decision:true,reason:true}});
       const documents = await tx.posFiscalDocument.findMany({where:{ticketId:id,branchId,kind:{not:'TRANSFER'}},select:visible});
       const offices = await tx.posTaxOffice.findMany({orderBy:{version:'desc'}});
@@ -320,10 +332,10 @@ export class FiscalTerminal {
   }
   @Post('document/:id')
   document(@Headers() h:PosHeaders,@Id() id:string,@Body() dto:DocumentDto) {
-    return this.run(h,(tx,c) => { requireFiscal(c); return issue(tx,c,this.docs,id,dto); });
+    return this.run(h,async (tx,c) => { requireFiscal(c); await this.allow(tx,c,id); return issue(tx,c,this.docs,id,dto); });
   }
   @Post('action/:id')
   action(@Headers() h:PosHeaders,@Id() id:string,@Body() dto:ActionDto) {
-    return this.run(h,(tx,c) => this.service.action(tx,c,id,dto));
+    return this.run(h,async (tx,c) => { await this.allow(tx,c,id); return this.service.action(tx,c,id,dto); });
   }
 }

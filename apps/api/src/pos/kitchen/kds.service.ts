@@ -30,6 +30,7 @@ import { channelOf } from './board';
 import { courseName, UNSKIP_WINDOW_MS } from './courses';
 import { PosKitchenEventsService } from './kitchen-events.service';
 import { PosKitchenService } from './kitchen.service';
+import { assertVisible } from '../ticket-scope';
 
 // Serialize updates on marketplace items with cancellation intake. Lock the
 // source rows before testing the flag so a concurrent stop cannot slip through.
@@ -388,6 +389,7 @@ export class PosKdsService {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const t = await tx.posTicket.findUnique({ where: { id: ticketId }, select: { id: true, branchId: true, number: true, callNumber: true, billPrintedAt: true, lines: { where: { removedAt: null, OR: [{ parentLineId: null }, { kind: 'COMPONENT' }] }, orderBy: [{ course: { sort: 'asc', nulls: 'first' } }, { sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, parentLineId: true, name: true, quantity: true, course: true, sentAt: true } } } });
       if (!t || t.branchId !== ctx.branchId) throw new NotFoundException('Adisyon bulunamadı.');
+      await assertVisible(tx, ctx, t.id);
       const values = { ...DEFAULT_PRINT_SETTINGS, ...(await this.receipts.printSettings(tx, ctx.businessId)).values };
       const ids = t.lines.map((l) => l.id);
       const items = ids.length ? await tx.posKitchenItem.findMany({ where: { OR: [{ lineId: { in: ids } }, { parentLineId: { in: ids } }] }, orderBy: { createdAt: 'asc' } }) : [];

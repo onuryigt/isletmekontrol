@@ -909,6 +909,12 @@ const sozluk: Record<string, string> = {
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "Das Synchronisationsprotokoll darf maximal {SYNC_DETAIL_MAX} Einträge enthalten.",
   "\"{name}\" sadakat ödülü olarak verilmiyor. Ödül verilebilen bir ürün seçin.": "\"{name}\" wird nicht als Treueprämie ausgegeben. Wählen Sie ein Produkt, das als Prämie möglich ist.",
   "Puan yalnız seçilen ürünlerde kullanılır; bu adisyonda en çok {tutar}.": "Punkte gelten nur für die ausgewählten Produkte; auf dieser Rechnung höchstens {tutar}.",
+  "Bu adisyon başka bir personelde. Görmek için masanın garsonundan ya da yetkili birinden devir isteyin.": "Diese Rechnung gehört einer anderen Person. Um sie zu sehen, bitten Sie die Bedienung des Tisches oder eine berechtigte Person um die Übergabe.",
+  "{masa} masası dolu ({personel}).": "Tisch {masa} ist besetzt ({personel}).",
+  "{masa} masası dolu.": "Tisch {masa} ist besetzt.",
+  "En çok {n} farklı yardımcı seçin; masanın garsonu yardımcı olamaz.": "Wählen Sie höchstens {n} verschiedene Helfer; die Bedienung des Tisches kann kein Helfer sein.",
+  "Yardımcıyı yalnız masanın garsonu ya da atama yetkisi olan biri değiştirebilir.": "Nur die Bedienung des Tisches oder eine Person mit Zuweisungsrecht kann die Helfer ändern.",
+  "Gün sonunu almak için kasa raporlarını görme yetkisi gerekir.": "Für den Tagesabschluss benötigen Sie die Berechtigung, Kassenberichte zu sehen.",
   "Bu sipariş türü şu an sunulmuyor. Menüyü yenileyin.": "Diese Bestellart wird gerade nicht angeboten. Aktualisieren Sie die Speisekarte.",
   "Bu istek başka bir sipariş türü için kullanıldı.": "Diese Anfrage wurde für eine andere Bestellart verwendet.",
 };

@@ -24,6 +24,7 @@ import { ApprovalDevices, approvalError, assertPending, canDecideHere, deadlines
 import { tmsg } from '../i18n/msg';
 import { t, translateText } from '../i18n/dictionary';
 import { recipientLanguage } from '../i18n/language';
+import { assertVisible, visibleIds } from './ticket-scope';
 
 const json = (value: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(value));
 const missing = () => new NotFoundException('Onay talebi bulunamadı.');
@@ -132,7 +133,8 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       // u-pano: panelde bekleyenler en uzun bekleyenden başlar; terminalin sırası değişmez.
       const now = new Date();
       const ordered = terminal ? rows : panelOrder(rows, now);
-      return { branches, requesters: requesterSummary(rows), rows: ordered.map(({ recipients, command, ...r }) => {
+      const seen = terminal ? await visibleIds(tx, terminal, rows.map(r => r.ticketId)) : null;
+      return { branches, requesters: requesterSummary(rows), rows: ordered.flatMap(({ recipients, command, ...r }) => {
         const own = r.requesterId === access.membershipId;
         const scheduled = r.decision === 'PENDING' && !r.smsSentAt && r.smsAt < r.expiresAt;
         const branch = branches.find(b => b.id === r.branchId);
@@ -141,6 +143,8 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
           canDecideHere(policy, access.membershipId, terminal?.terminalId) &&
           eligible({ access, membershipId: access.membershipId }, branch, r.action, policy);
         // Diğer garsonlar açık talebin yalnız işlem özetini görür.
+        // Kendi adisyonlarıyla sınırlı kişi başkasının adisyonundaki talebi hiç görmez; onaylayabilen görür.
+        if (terminal && !own && !permitted && !seen!.has(r.ticketId)) return [];
         if (terminal && !own && !permitted) return { id: r.id, ticketId: r.ticketId, summary: r.summary, decision: r.decision, expiresAt: r.expiresAt, action: r.action, amount: r.amount };
         const local = !terminal || r.terminalId === terminal.terminalId;
         return { ...r, own, scheduled, local, canDecide: permitted && !own, ...waitInfo(r, now) };
@@ -161,6 +165,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
         if (old.requesterId !== requesterId || old.ticketId !== ticketId || old.terminalId !== terminalId) throw missing();
         return { id: old.id, decision: old.decision };
       }
+      await assertVisible(tx, ctx, ticketId, command.targetTicketId);
       const targets = await approvalTargets(tx, ctx, ticketId, command);
       const gate = await this.tickets.preview(tx, ctx, ticketId, targets.command);
       const { ticket } = targets;

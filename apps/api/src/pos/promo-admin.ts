@@ -24,6 +24,7 @@ import { priceTicket } from './pricing';
 import { CouponReason, manualChoices, promoDefOf, usageCounts } from './promo-ops';
 import { applyPromotions, formatPromoWindow, localDateRange, PROMO_STATUS_LABEL, promoStatus, type PromoLine, type PromotionDef } from './promotions';
 import { tmsg } from '../i18n/msg';
+import { assertVisible } from './ticket-scope';
 
 const PERM = 'POS_MANAGE';
 const bad = (code: string, message: string, extra: object = {}) => new BadRequestException({ statusCode: 400, code, message, ...extra });
@@ -426,6 +427,9 @@ export class PosPromoService {
 
   /** Terminal: elle seçilebilir kampanyalar (adisyona göre uygun mu, değilse neden). */
   terminalPromotions(ctx: StaffCtx, ticketId: string | undefined) {
-    return this.db.run({ accountId: ctx.accountId }, async (tx) => ({ promotions: await manualChoices(tx, ctx, ticketId ?? null) }));
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      await assertVisible(tx, ctx, ticketId);
+      return { promotions: await manualChoices(tx, ctx, ticketId ?? null) };
+    });
   }
 }

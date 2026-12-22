@@ -55,6 +55,7 @@ import { CopyNameDto } from './pos.dto';
 import { AreaOrderDto, BulkTablesDto, BusinessSettingsQueryDto, CreateAreaDto, CreateProfileDto, FloorPlanQueryDto, LockDto, PutSettingsDto, SaveLayoutDto, StockOutDto, UpdateAreaDto, UpdateProfileDto } from './pos3.dto';
 import { StockOutsQueryDto, TableOrderDto, UpdateTableDto } from './pos3.dto';
 import { PosStockOutAdminService } from './stock-out-admin.service';
+import { eventFor, seesAll, seesTotals } from './ticket-scope';
 
 /** SSE: canlılık sinyali ve oturumun yeniden denetlenme aralığı. */
 export const STREAM_PING_MS = 15_000;
@@ -621,6 +622,9 @@ export class PosTerminalController {
         assignWaiter: ctx.access.coversBranch('POS_ASSIGN_WAITER', branch),
         // D1-3: ⋮ menüde "Terminal ayarları" (panel) yalnız yöneticiye.
         manage: ctx.access.coversBranch('POS_MANAGE', branch),
+        // Kapalıysa kişi yalnız kendi adisyonlarını görür; toplamlar için kasa raporu yetkisi de yeter.
+        allTickets: seesAll(ctx),
+        totals: seesTotals(ctx),
       },
     };
   }
@@ -674,7 +678,7 @@ export class PosTerminalController {
    */
   @Get('stream')
   async stream(@Headers('authorization') authorization: string | undefined, @Headers('x-pos-session') session: string | undefined, @Req() req: Request, @Res() res: Response) {
-    const ctx = await this.auth.staff(authorization, session);
+    let ctx = await this.auth.staff(authorization, session);
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -692,11 +696,23 @@ export class PosTerminalController {
       if (e.type === 'approval' && e.terminalId !== ctx.terminalId) return;
       // Devralma bildirimi yalnız kirayı kaybeden terminale.
       if (e.type === 'takeover' && e.terminalId !== ctx.terminalId) return;
-      send(e.type, e, e.seq);
+      const mine = eventFor(ctx, e);
+      // Sahibi yazılmamış adisyon olayı (ör. baskı durumu): kişi görebiliyorsa olay olduğu gibi gider.
+      if (mine.type !== e.type && e.audience === undefined && e.ticketId) {
+        const { audience: _a, ...open } = e;
+        void this.tickets.sees(ctx, e.ticketId).then((ok) => (ok ? send(open.type, open, open.seq) : send(mine.type, mine, mine.seq)), () => send(mine.type, mine, mine.seq));
+        return;
+      }
+      send(mine.type, mine, mine.seq);
     });
     const ping = setInterval(() => send('ping', { serverNow: new Date().toISOString() }), STREAM_PING_MS);
     const recheck = setInterval(() => {
-      this.auth.staff(authorization, session).catch((err: unknown) => {
+      this.auth.staff(authorization, session).then((next) => {
+        // Rol değiştiyse süzgeç de değişir; ekran yetkilerini yeniden okusun.
+        const changed = seesAll(next) !== seesAll(ctx) || seesTotals(next) !== seesTotals(ctx);
+        ctx = next;
+        if (changed) send('settings', { type: 'settings', at: new Date().toISOString() });
+      }).catch((err: unknown) => {
         const body = (err as { getResponse?: () => unknown }).getResponse?.() ?? {};
         send('session', body);
         end();

@@ -26,6 +26,7 @@ import { requestStatus } from './printing/print-terminal.service';
 import { OpenTicketDto, TicketCommandDto } from './pos.dto';
 import type { StaffCtx, TerminalCtx } from './pos-auth.service';
 import { type DroppedNote, PosTicketsService, type TicketView } from './tickets.service';
+import { isVisible, seesAll, workedOn } from './ticket-scope';
 
 export type ReplayStatus = 'ok' | 'duplicate' | 'error' | 'skipped';
 
@@ -44,7 +45,10 @@ export interface ReplayResult {
   /** İşlemin `clientOpId`'si. */
   opId: string;
   status: ReplayStatus;
-  ticket?: TicketView;
+  /** Kişi adisyonu artık göremiyor ve son 24 saatte üzerinde çalışmadıysa null (`access: 'LOST'`). */
+  ticket?: TicketView | null;
+  /** İşlem uygulandı ama kişi adisyonu artık göremiyor (devredildi). */
+  access?: 'LOST';
   /** ADD_ITEM: eklenen/birleşen üst kalemler (sırayla); tekrar gelen istekte de. */
   addedLineIds?: string[];
   /** k5-kapanis (9): sunucunun ayıkladığı kapsam dışı hazır notlar (yalnız varsa). */
@@ -88,6 +92,9 @@ function permanentPayError(err: ReplayError): boolean {
   if (err.status < 400 || err.status >= 500 || [401, 404, 408, 429].includes(err.status)) return false;
   return !['PAYMENT_PENDING', 'TICKET_VERSION', 'POS_TICKET_LOCKED'].includes(err.code ?? '');
 }
+
+/** Kuyruktan gelen iş: kişi bu adisyonda yakın zamanda çalıştıysa devirden sonra da işlenir, toplanan para kaybolmaz. */
+const WORKED = { workedBefore: true };
 
 /** Aktarılan ödemenin kasa farkı notu (yönetici ekranında ve gün sonu raporunda görünür). */
 export const HELD_NOTE: Record<HeldReason, string> = {
@@ -175,7 +182,7 @@ export class PosOfflineService {
           if (who.hold && isPayOp(op)) {
             const held = (await this.heldBefore(who.hold.ctx, op)) ?? (await this.holdRefused(who.hold.ctx, op, who.hold.reason, who.error.code ?? 'REFUSED'));
             if (held) {
-              results.push(held);
+              results.push(await this.forStaff(who.hold.ctx, held));
               continue;
             }
           }
@@ -189,12 +196,12 @@ export class PosOfflineService {
         if (isPayOp(op)) {
           const held = (await this.heldBefore(ctx, op)) ?? (relayTerminalId ? await this.resolvedOnDevice(ctx, op) : null);
           if (held) {
-            results.push(held);
+            results.push(await this.forStaff(ctx, held));
             continue;
           }
         }
         const runBody = (body: TicketCommandDto | OpenTicketDto) => () =>
-          op.kind === 'OPEN' ? this.tickets.open(ctx, body as OpenTicketDto, at) : this.tickets.command(ctx, op.ticketId!, body as TicketCommandDto, at);
+          op.kind === 'OPEN' ? this.tickets.open(ctx, body as OpenTicketDto, at, WORKED) : this.tickets.command(ctx, op.ticketId!, body as TicketCommandDto, at, WORKED);
         // Aktarımda taşıyan ana kasa, işlemin olayıyla aynı işlemde (transaction) yazılır (bkz. `relayMarkStorage`).
         const exec = (body: TicketCommandDto | OpenTicketDto) => (relayTerminalId ? relayMarkStorage.run({ clientOpId: opId, relayTerminalId }, runBody(body)) : runBody(body)());
         let r: Awaited<ReturnType<typeof exec>>;
@@ -204,7 +211,7 @@ export class PosOfflineService {
           // §24: ana kasa üzerinden gelen nakit; para alınmıştır, ret yerine adisyona işlenir ya da kasa farkına yazılır.
           const held = relayTerminalId && isPayOp(op) ? await this.holdRelayedPay(ctx, op, e, exec) : null;
           if (!held) throw e;
-          results.push(held);
+          results.push(await this.forStaff(ctx, held));
           continue;
         }
         const ids = (r as { addedLineIds?: string[] }).addedLineIds;
@@ -212,7 +219,7 @@ export class PosOfflineService {
         const dropped = (r as { droppedNotes?: DroppedNote[] }).droppedNotes;
         // Aynı ödeme öteki yoldan işlenmişse sonucu kayıtlı ödeme ve farktan verilir.
         const seen = r.duplicate && isPayOp(op) ? await this.recordedPay(ctx, op, !!relayTerminalId) : null;
-        results.push(seen ?? { opId, status: r.duplicate ? 'duplicate' : 'ok', ticket: r.ticket, ...added, ...(dropped?.length ? { droppedNotes: dropped } : {}) });
+        results.push(await this.forStaff(ctx, seen ?? { opId, status: r.duplicate ? 'duplicate' : 'ok', ticket: r.ticket, ...added, ...(dropped?.length ? { droppedNotes: dropped } : {}) }));
       } catch (e) {
         if (ticketId) failed.add(ticketId);
         if (e instanceof PayRace) {
@@ -237,6 +244,20 @@ export class PosOfflineService {
     }
     if (results.some((r) => r.status === 'ok' || r.status === 'duplicate')) await this.touch(owner);
     return { results };
+  }
+
+  /**
+   * Yanıttaki adisyon kişinin görebileceği kadardır. Üzerinde yakın zamanda çalıştıysa adisyon döner
+   * (kuyruğun kalan işlemleri güncel sürümü ister); hiç çalışmadıysa yalnız işlemin sonucu.
+   */
+  private async forStaff(ctx: StaffCtx, r: ReplayResult): Promise<ReplayResult> {
+    const ticketId = r.ticket?.id;
+    // Reddedilmiş kökende kişi yüklenmemiş olabilir (yetkisi kalkmış): sınırsız sayılmaz.
+    if (!ticketId || (ctx.access && seesAll(ctx))) return r;
+    return this.db.run({ accountId: ctx.accountId }, async (tx) => {
+      if (ctx.access && (await isVisible(tx, ctx, ticketId))) return r;
+      return { ...r, ticket: (await workedOn(tx, ctx, ticketId)) ? r.ticket : null, access: 'LOST' as const };
+    });
   }
 
   /**
@@ -560,7 +581,7 @@ export class PosOfflineService {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const ev = await tx.posTicketEvent.findUnique({
         where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } },
-        select: { ticketId: true, type: true, createdAt: true, offline: true, ticket: { select: { branchId: true } } },
+        select: { ticketId: true, type: true, createdAt: true, offline: true, membershipId: true, ticket: { select: { branchId: true } } },
       });
       const diff = await tx.posCashDiff.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } } });
       const jobs = await tx.posPrintJob.findMany({ where: { branchId: ctx.branchId, dedupeKey: { startsWith: `${clientOpId}:` } }, orderBy: { createdAt: 'asc' } });
@@ -569,7 +590,10 @@ export class PosOfflineService {
       const cashDiff = diff && diff.branchId === ctx.branchId ? { id: diff.id, amount: diff.amount, resolution: diff.resolution, reason: diff.reason, createdAt: diff.createdAt } : null;
       // Başka şubenin işlemi görünmez (aynı hesapta da).
       if (!ev || ev.ticket.branchId !== ctx.branchId) return { clientOpId, applied: false as const, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
-      const ticket = await this.tickets.viewIn(tx, ctx, ev.ticketId);
+      // Başkasının adisyonundaki başkasının işlemi: uygulandığı söylenir, tutarı ve adisyonu gitmez.
+      const visible = await isVisible(tx, ctx, ev.ticketId);
+      if (!visible && ev.membershipId !== ctx.membershipId) return { clientOpId, applied: true as const, type: ev.type, ticketId: null, appliedAt: ev.createdAt, offline: ev.offline, ticket: null, payment: null, cashDiff: null, print: null };
+      const ticket = visible ? await this.tickets.viewIn(tx, ctx, ev.ticketId) : null;
       const payment = await tx.posTicketPayment.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId } }, select: { id: true, kind: true, name: true, amount: true, tendered: true, change: true, status: true, offline: true, matchStatus: true } });
       return { clientOpId, applied: true as const, type: ev.type, ticketId: ev.ticketId, appliedAt: ev.createdAt, offline: ev.offline, ticket, payment, cashDiff, print: printJobs.length ? { status: requestStatus(printJobs), jobs: printJobs } : null };
     });

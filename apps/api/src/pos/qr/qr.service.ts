@@ -34,6 +34,7 @@ import { resolveSlug } from './menu-slug';
 import { activeSlides } from '../printing/slides.service';
 import { guestWifi } from './wifi';
 import { currentScope, scopeTest } from '../../loyalty/loyalty-scope';
+import { assertVisible } from '../ticket-scope';
 
 const closed = () => new ForbiddenException('Bu masada açık adisyon gerekli.');
 const kioskKey = (term: TerminalCtx, session: string) => ['kiosk', term.accountId, term.branchId, term.terminalId, session].join(':');
@@ -359,6 +360,7 @@ export class QrService {
     const where = { id, accountId, branchId, kiosk: false };
     const row = await tx.posQrRequest.findFirst({ where });
     if (!row) throw new NotFoundException('İstek bulunamadı.');
+    await assertVisible(tx, ctx, row.ticketId);
     const status = approve ? 'APPROVED' : 'REJECTED';
     const hit = await tx.posQrRequest.updateMany({ where: { ...where, status: 'PENDING' }, data: { status, decidedAt: new Date() } });
     if (!hit.count) throw new ConflictException('Bu istek daha önce yanıtlandı.');

@@ -124,6 +124,8 @@ export const PERMISSIONS = [
   { key: 'PAYROLL_MANAGE', label: 'Personel ücretlerini, hak ediş ve ödemelerini gir ve değiştir', group: 'Ücret', scopes: AB },
   // Satış ekranı (POS-1, POS modülü). Katalogu işletme düzeyinde düzenlemek için POS_MANAGE işletmeyi kapsamalıdır.
   { key: 'POS_SELL', label: 'Satış ekranında satış yap (terminalde PIN ile)', group: 'Satış ekranı', scopes: ABR },
+  // Kapalıysa kişi yalnız kendi adisyonlarını görür (kural pos/ticket-scope.ts içinde).
+  { key: 'POS_TICKETS_ALL', label: 'Satış ekranında bütün adisyonları gör (kapalıysa kişi yalnız kendi adisyonlarını görür)', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_MANAGE', label: 'Satış kataloğunu, şube fiyatlarını, ödeme yöntemlerini, terminalleri ve personel PIN\'lerini yönet', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_ORDER_NOTIFY', label: 'Yeni sipariş bildirimi al', group: 'Satış ekranı', scopes: ABR },
   { key: 'POS_PAYMENT_NOTIFY', label: 'Ödeme bildirimi al', group: 'Satış ekranı', scopes: ABR },

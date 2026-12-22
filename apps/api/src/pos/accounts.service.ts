@@ -16,6 +16,7 @@ import { accountsDisabled, accountsEnabled, accountSummaries, COLLECT_METHOD_LAB
 import { loyaltyQuote } from './loyalty-pay';
 import type { StaffCtx } from './pos-auth.service';
 import type { CollectDto, CreatePosAccountDto } from './pos5-extras.dto';
+import { assertVisible } from './ticket-scope';
 
 const LIST_LIMIT = 200;
 const ENTRY_LIMIT = 300;
@@ -285,6 +286,9 @@ export class PosAccountsService {
 
   /** Ödeme ekranı: adisyonun sadakat durumu ve önerilen tutar. */
   loyalty(ctx: StaffCtx, ticketId: string) {
-    return this.run(ctx, (tx) => loyaltyQuote(tx, ctx, ticketId));
+    return this.run(ctx, async (tx) => {
+      await assertVisible(tx, ctx, ticketId);
+      return loyaltyQuote(tx, ctx, ticketId);
+    });
   }
 }

@@ -934,6 +934,12 @@ const sozluk: Record<string, string> = {
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "Журнал синхронизации может содержать не более {SYNC_DETAIL_MAX} записей.",
   "\"{name}\" sadakat ödülü olarak verilmiyor. Ödül verilebilen bir ürün seçin.": "\"{name}\" не выдаётся как награда лояльности. Выберите товар, который может быть наградой.",
   "Puan yalnız seçilen ürünlerde kullanılır; bu adisyonda en çok {tutar}.": "Баллы действуют только на выбранные товары; в этом счёте не более {tutar}.",
+  "Bu adisyon başka bir personelde. Görmek için masanın garsonundan ya da yetkili birinden devir isteyin.": "Этот счёт ведёт другой сотрудник. Чтобы увидеть его, попросите официанта стола или уполномоченного сотрудника передать счёт.",
+  "{masa} masası dolu ({personel}).": "Стол {masa} занят ({personel}).",
+  "{masa} masası dolu.": "Стол {masa} занят.",
+  "En çok {n} farklı yardımcı seçin; masanın garsonu yardımcı olamaz.": "Выберите не более {n} разных помощников; официант стола не может быть помощником.",
+  "Yardımcıyı yalnız masanın garsonu ya da atama yetkisi olan biri değiştirebilir.": "Изменить помощников может только официант стола или сотрудник с правом назначения.",
+  "Gün sonunu almak için kasa raporlarını görme yetkisi gerekir.": "Для закрытия дня нужно право просмотра отчётов кассы.",
   "Bu sipariş türü şu an sunulmuyor. Menüyü yenileyin.": "Этот тип заказа сейчас не предлагается. Обновите меню.",
   "Bu istek başka bir sipariş türü için kullanıldı.": "Этот запрос уже использован для другого типа заказа.",
 };

@@ -31,6 +31,7 @@ import { MobileAppService } from './mobile-app.service';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
+import { assertPanelWrite, assertVisible } from '../pos/ticket-scope';
 
 /** Uygulama ödemesinin adisyondaki yöntemi (var olan MOBILE türü; sağlayıcı anahtarı). */
 export { APP_METHOD_PROVIDER } from './mobile-pay';
@@ -67,7 +68,8 @@ function ctxOf(accountId: string, b: Branch, staffName: string, access: Access, 
     accountId, businessId: b.businessId, branchId: b.id, branchName: b.name, businessName: b.business.name,
     timezone: b.timezone ?? b.business.timezone, currency: b.business.currency,
     terminalId: absent, terminalName: APP_ACTOR, membershipId: (who.membershipId ?? absent) as string, userId: (who.userId ?? absent) as string,
-    staffName, access,
+    // Uygulama ödemesi hangi garsonda olursa olsun adisyona işler; panel kullanıcısı ayrıca denetlenir.
+    staffName, access, unscoped: true,
   };
 }
 
@@ -345,6 +347,7 @@ export class MobilePosService {
       const row = await tx.posTicketPayment.findUnique({ where: { id: p.ticketPaymentId }, select: { status: true } });
       if (!row || row.status !== 'SUCCESS') return null;
       const t = await tx.posTicket.findFirstOrThrow({ where: { id: p.ticketId }, select: { status: true, version: true, branchId: true } });
+      await assertPanelWrite(tx, access, { id: p.ticketId, branchId: t.branchId, businessId });
       if (t.status !== 'OPEN') throw new ConflictException('Adisyon kapandı: önce satış ekranında adisyonu yeniden açın ya da iadeyi adisyondan yapın.');
       const branch = await tx.branch.findFirstOrThrow({ where: { id: t.branchId }, select: branchSelect });
       const reasons = await reasonOptions(tx, branch.businessId, 'PAYMENT_VOID');
@@ -469,6 +472,7 @@ export class MobilePosService {
       });
       if (!lock.count) throw new ConflictException({ statusCode: 409, code: 'MOBILE_REFUND_BUSY', message: 'Bu ödemede başka bir iade sürüyor; biraz sonra yeniden deneyin.' });
       const branch = view.ticket ? await tx.branch.findFirstOrThrow({ where: { id: (await tx.posTicket.findUniqueOrThrow({ where: { id: view.ticket.id }, select: { branchId: true } })).branchId }, select: branchSelect }) : null;
+      if (view.ticket && branch) await assertPanelWrite(tx, access, { id: view.ticket.id, branchId: branch.id, businessId });
       const kind = view.posted ? (view.closed ? 'REFUND' as const : 'PAYMENT_VOID' as const) : null;
       const reasons = kind ? await reasonOptions(tx, businessId, kind) : [];
       const ticketReason = kind ? (reasons.find((r) => /iade|müşteri/i.test(r.name)) ?? reasons[0])?.name : undefined;
@@ -555,6 +559,7 @@ export class MobilePosService {
     const prep = await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const t = await tx.posTicket.findFirst({ where: { id: ticketId, branchId: ctx.branchId }, select: { id: true, status: true, version: true } });
       if (!t) throw new NotFoundException('Adisyon bulunamadı.');
+      await assertVisible(tx, ctx, t.id);
       if (t.status !== 'OPEN') throw new ConflictException('Hediye yalnız açık adisyona eklenir.');
       const r = await tx.mobileGiftRedemption.findFirst({ where: { businessId: ctx.businessId, code, status: 'ISSUED' } });
       if (!r) throw new NotFoundException('Bu kodla açık hediye yok.');

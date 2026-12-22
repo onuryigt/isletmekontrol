@@ -25,6 +25,7 @@ import { allowedReasons, manager } from './orders.service';
 import { BranchScope, settings, staffList } from './settings';
 import { effectivePrintSettings, effectiveRules, targetsFor } from '../printing/print-settings';
 import { deliveryTimeSource, LABELS, nextActions, timing } from './workflow';
+import { visibleWhere } from '../ticket-scope';
 
 function compatible(c: Connection) {
   return c.driver === 'bridge' ? bridgeMode() && marketplaces.includes(c.platform) : deliveryDemoEnabled();
@@ -57,7 +58,11 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
   const today = zonedInstant(localClock(now, s.timezone).day, 0, s.timezone);
   const branchId = s.branchId;
   const reportRange = deliveryReportRange(from, to, s.timezone, now);
-  const assigned = mine && ctx ? { shift: { membershipId: ctx.membershipId, closedAt: null } } : {};
+  const assigned = {
+    ...(mine && ctx ? { shift: { membershipId: ctx.membershipId, closedAt: null } } : {}),
+    // Yalnız kendi adisyonlarını gören kişi kendi taşıdığı ve kendi açtığı paketleri görür; sayaçlar da ona göredir.
+    ...(ctx ? { ticket: visibleWhere(ctx) } : {}),
+  };
   const rows = await tx.posDelivery.findMany({
     where: { branchId, ...assigned, OR: [{ completedAt: null }, { completedAt: { gte: today } }] },
     include: { ticket: { select: { number: true, total: true, taxTotal: true, orderType: true } }, externalOrders: { select: { externalId: true, raw:true } } }, orderBy: { createdAt: 'desc' }
@@ -202,7 +207,7 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
   const { settings: prefs } = await terminalSettings(tx, ctx.terminalId);
   // A·S-04. Zil için şubedeki açık siparişlerin yalnız kimliği yeterli.
   const orders = prefs.orderBell ? await tx.posDelivery.findMany({
-    where: { accountId: ctx.accountId, branchId, completedAt: null }, select: { id: true },
+    where: { accountId: ctx.accountId, branchId, completedAt: null, ticket: visibleWhere(ctx) }, select: { id: true },
   }) : [];
   const cfg = await settings(tx, ctx);
   const marketplace = prefs.marketplaceWatch && bridgeMode()
@@ -215,7 +220,7 @@ export async function inbox(tx: Tx, ctx: StaffCtx) {
     ] },
     orderBy: { createdAt: 'asc' },
   });
-  const requests = await tx.posQrRequest.findMany({ where: { branchId, status: 'PENDING', ticket: { status: 'OPEN' } }, include: { ticket: { select: { tableId: true, number: true } } } });
+  const requests = await tx.posQrRequest.findMany({ where: { branchId, status: 'PENDING', ticket: { status: 'OPEN', AND: [visibleWhere(ctx)] } }, include: { ticket: { select: { tableId: true, number: true } } } });
   const ids = requests.flatMap(r => storedCart(r.selection).flatMap(l => [l.menuItemId, ...(l.components ?? []).map(c => c.menuItemId)]));
   const names = new Map((await tx.posMenuItem.findMany({
     where: { businessId: ctx.businessId, id: { in: ids } }, select: { name: true, id: true, saleUnit: true },

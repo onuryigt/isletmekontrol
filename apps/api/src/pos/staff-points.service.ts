@@ -31,6 +31,7 @@ import { freeItemsToday, drinkPlan, effectivePoints, monthlyLimitState, staffIte
 import { PosTicketsService } from './tickets.service';
 import { tmsg } from '../i18n/msg';
 import { customerUrl } from '../platform/portal';
+import { assertVisible } from './ticket-scope';
 
 export const STAFF_PURCHASE_TTL_MS = 5 * 60_000;
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -79,6 +80,7 @@ export class PosStaffPointsService {
   /** Adisyonun ödenmemiş kalemlerinden puanla alınabilenler, puanları ve tutarları. */
   eligible(ctx: StaffCtx, ticketId: string) {
     return this.run(ctx, async (tx) => {
+      await assertVisible(tx, ctx, ticketId);
       const { ticket, live, pricing } = await ticketPricing(tx, ticketId);
       if (ticket.branchId !== ctx.branchId) throw new NotFoundException('Adisyon bulunamadı.');
       const policy = await this.policy(tx, ticket.businessId);
@@ -118,6 +120,7 @@ export class PosStaffPointsService {
 
   /** İstenen kalemleri puanlar (QR isteği). */
   private async itemsFor(tx: Tx, ctx: StaffCtx, ticketId: string, req: { lineId: string; quantity?: number }[]): Promise<{ items: StaffItem[]; ticket: { id: string; number: number; businessId: string; branchId: string } }> {
+    await assertVisible(tx, ctx, ticketId);
     const { ticket, live, pricing } = await ticketPricing(tx, ticketId);
     if (ticket.branchId !== ctx.branchId) throw new NotFoundException('Adisyon bulunamadı.');
     if (ticket.status !== 'OPEN') throw new ConflictException({ statusCode: 409, code: 'POS_TICKET_CLOSED', message: 'Adisyon açık değil.' });
@@ -193,6 +196,7 @@ export class PosStaffPointsService {
   private async purchaseOf(tx: Tx, ctx: StaffCtx, id: string) {
     const p = await tx.posStaffPurchase.findUnique({ where: { id } });
     if (!p || p.branchId !== ctx.branchId) throw new NotFoundException({ statusCode: 404, code: 'STAFF_PURCHASE_NOT_FOUND', message: 'Personel alım isteği bulunamadı.' });
+    await assertVisible(tx, ctx, p.ticketId);
     return p;
   }
 

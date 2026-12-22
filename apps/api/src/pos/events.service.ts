@@ -54,6 +54,8 @@ export interface PosEvent {
   byTerminalName?: string;
   /** takeover: kira aynı kişinin başka terminaline geçti. */
   sameStaff?: boolean;
+  /** Adisyonu görebilenler (null: garsonsuz, herkes). Yalnız sunucu içindir; akışa yazılmadan çıkarılır (ticket-scope.eventFor). */
+  audience?: string[] | null;
 }
 
 type Listener = (e: PosEvent) => void;

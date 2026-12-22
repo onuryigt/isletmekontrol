@@ -20,6 +20,7 @@ import { activeTemplate, parseWifi, PosReceiptsService } from './receipts.servic
 import { defaultBlocks, safeBlocks } from './receipt-blocks';
 import { destinationsFor, type RouteContext } from '../kitchen/kitchen-routing';
 import { tmsg } from '../../i18n/msg';
+import { assertVisible } from '../ticket-scope';
 
 const bad = (code: string, message: string) => new BadRequestException({ statusCode: 400, code, message });
 
@@ -172,6 +173,7 @@ export class PosPrintTerminalService {
         code: 'POS_TICKET_NOT_FOUND',
         message: 'Adisyon bulunamadı.',
       });
+    await assertVisible(tx, ctx, t.id);
     return t;
   }
 
@@ -196,6 +198,7 @@ export class PosPrintTerminalService {
 
   private async answer(tx: Tx, ctx: StaffCtx, clientRequestId: string, duplicate: boolean) {
     const jobs = await this.findJobs(tx, ctx, clientRequestId);
+    await assertVisible(tx, ctx, ...jobs.map((j) => j.ticketId));
     const views = await this.views(tx, jobs);
     const failed = views.find((j) => j.status === 'FAILED') ?? views.find((j) => j.errorCode === 'NO_BRIDGE');
     return {
@@ -402,13 +405,15 @@ export class PosPrintTerminalService {
   }
 
   private guard(ctx: StaffCtx) {
-    return (job: PosPrintJob) => {
+    return async (job: PosPrintJob, tx: Tx) => {
       if (job.branchId !== ctx.branchId)
         throw new NotFoundException({
           statusCode: 404,
           code: 'POS_PRINT_JOB_NOT_FOUND',
           message: 'Yazdırma işi bulunamadı.',
         });
+      // Adisyonsuz iş (deneme, rapor) herkesindir.
+      await assertVisible(tx, ctx, job.ticketId);
     };
   }
 

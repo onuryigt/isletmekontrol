@@ -26,6 +26,7 @@ import type { StaffCtx } from '../pos-auth.service';
 import { assertUsable, businessDayOf, resolveEmployee, usageRows, usageState, type UsageRow } from './corporate-db';
 import { addMonths, companyShareCap, contractCovers, corporateCheck, dayIn, dbDay, employeeLimitOf, fillPercent, isValidCode, monthBounds, monthIn, monthsBetween, normalizeCode, remainingOf, type SubsidyType } from './corporate';
 import type { CompanyFieldsDto, CompanyListQueryDto, CreateCompanyDto, CreateEmployeeDto, EmployeeDto, LookupDto, StatementQueryDto, UsageQueryDto } from './corporate.dto';
+import { assertVisible } from '../ticket-scope';
 
 const tlNum = (k: number) => k / 100;
 const dbDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
@@ -533,6 +534,7 @@ export class CorporateService {
       const r = await resolveEmployee(tx, ctx.businessId, dto.code);
       const ticket = dto.ticketId ? await tx.posTicket.findUnique({ where: { id: dto.ticketId }, select: { id: true, branchId: true, businessDate: true, total: true, paidTotal: true } }) : null;
       if (dto.ticketId && (!ticket || ticket.branchId !== ctx.branchId)) throw new NotFoundException('Adisyon bulunamadı.');
+      await assertVisible(tx, ctx, dto.ticketId);
       const day = businessDayOf(ticket?.businessDate ?? null, ctx.timezone);
       let problem: { code: string; message: string } | null = null;
       try {

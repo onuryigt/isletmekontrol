@@ -6,6 +6,7 @@ import { PosEventsService } from '../events.service';
 import { PosTicketsService } from '../tickets.service';
 import { guard, FiscalService } from './fiscal.service';
 import { lockTicket } from './documents';
+import { assertVisible } from '../ticket-scope';
 
 /** Kesin ret için tek tekrar. Belirsiz ya da zaman aşımına uğrayan tahsilatı yineleme. */
 export function retryDeclined(card:CardTerminal):CardTerminal {
@@ -32,7 +33,9 @@ export class FiscalTickets extends PosTicketsService {
     this.retry = new PosTicketsService(store,notices,events,retryDeclined(card));
   }
   override async command(...args:Args<'command'>) {
-    const [ctx,id,dto] = args;
+    const [ctx,id,dto,,scope] = args;
+    // Cihaz kilidinin sahibi ve belge numarası yalnız adisyonu görebilene söylenir.
+    await this.gateway(ctx,id,dto,scope);
     const retry = await this.store.run(ctx,async tx => {
       const seen = await tx.posTicketEvent.findUnique({where:{accountId_clientOpId:{accountId:ctx.accountId,clientOpId:dto.clientOpId}}});
       if (seen) return false;
@@ -43,11 +46,13 @@ export class FiscalTickets extends PosTicketsService {
   }
   override async preview(...args:Args<'preview'>) {
     const [tx,c,id,dto] = args;
+    await assertVisible(tx,c,id,dto.targetTicketId);
     await guard(tx,c,id,dto.type,dto.targetTicketId);
     return super.preview(...args);
   }
   override async applyRequest(...args:Args<'applyRequest'>) {
     const [tx,c,id,dto] = args;
+    await assertVisible(tx,c,id,dto.targetTicketId);
     await guard(tx,c,id,dto.type,dto.targetTicketId,true);
     return super.applyRequest(...args);
   }

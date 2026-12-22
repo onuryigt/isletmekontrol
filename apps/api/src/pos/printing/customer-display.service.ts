@@ -32,6 +32,7 @@ import { effectivePrintSettings } from './print-settings';
 import { parseWifi } from './receipts.service';
 import QRCode from 'qrcode';
 import { activeSlides } from './slides.service';
+import { assertVisible } from '../ticket-scope';
 
 const PERM = 'POS_MANAGE';
 export const DISPLAY_MODES = ['IDLE', 'CART', 'PAYING', 'DONE'] as const;
@@ -193,6 +194,7 @@ export class PosCustomerDisplayService {
       if (dto.ticketId) {
         const t = await tx.posTicket.findUnique({ where: { id: dto.ticketId }, select: { branchId: true } });
         if (!t || t.branchId !== ctx.branchId) throw new NotFoundException('Adisyon bulunamadı.');
+        await assertVisible(tx, ctx, dto.ticketId);
       }
       if ((dto.mode === 'CART' || dto.mode === 'PAYING') && !dto.ticketId) throw bad('POS_DISPLAY_INVALID', tmsg('Adisyon gösterilecekse adisyon seçin.'));
       const data: Record<string, unknown> = {};

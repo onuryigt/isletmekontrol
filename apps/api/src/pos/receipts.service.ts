@@ -15,6 +15,7 @@ import type { StaffCtx } from './pos-auth.service';
 import type { ReceiptQueryDto } from './pos-d1a.dto';
 import { PAID_STATUSES } from './payments';
 import { TICKET_INCLUDE as INCLUDE, removedRows, ticketView } from './tickets.service';
+import { assertVisible, seesAll, seesTotals, visibleWhere } from './ticket-scope';
 
 export const RECEIPT_PAGE_SIZE = 20;
 /** Tarih verilmezse son 7 gün. Bir sorguda en çok 92 gün. */
@@ -47,6 +48,7 @@ export const EVENT_LABEL: Record<string, string> = {
   SET_INFO: 'Kişi / müşteri bilgisi',
   SET_WAITER: 'Garson değişti',
   SET_WAITER_HANDOVER: 'Garson devredildi',
+  SET_HELPERS: 'Yardımcılar değişti',
   SET_STAGE: 'Masa durumu',
   TAKEOVER: 'Adisyon devralındı',
   PRICE_OVERRIDE: 'Fiyat değiştirildi',
@@ -104,11 +106,14 @@ export class PosReceiptsService {
       // POS-10b: çevrimdışı işareti (adisyon çevrimdışı açıldı ya da ödemesi çevrimdışı alındı).
       ...(q.offline === 'only' ? { AND: [{ OR: [{ offline: true }, { payments: { some: { offline: true } } }] }] } : q.offline === 'exclude' ? { offline: false, payments: { none: { offline: true } } } : {}),
     };
+    // Kendi adisyonları sınırı personel süzgecinin yanına eklenir; süzgeç onu genişletemez.
+    const own: Prisma.PosTicketWhereInput = seesAll(ctx) ? where : { AND: [where, visibleWhere(ctx)] };
+    const totals = seesTotals(ctx);
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const [total, rows, sums] = await Promise.all([
-        tx.posTicket.count({ where }),
-        tx.posTicket.findMany({ where, include: INCLUDE, orderBy: [{ closedAt: 'desc' }, { number: 'desc' }], skip: (page - 1) * pageSize, take: pageSize }),
-        tx.posTicket.aggregate({ where: { ...where, status: { in: status.filter(s => s === 'PAID') } }, _sum: { total: true, paidTotal: true, refundedTotal: true }, _count: true }),
+        tx.posTicket.count({ where: own }),
+        tx.posTicket.findMany({ where: own, include: INCLUDE, orderBy: [{ closedAt: 'desc' }, { number: 'desc' }], skip: (page - 1) * pageSize, take: pageSize }),
+        tx.posTicket.aggregate({ where: { ...(totals ? where : own), status: { in: status.filter(s => s === 'PAID') } }, _sum: { total: true, paidTotal: true, refundedTotal: true }, _count: true }),
       ]);
       return {
         from: range.fromDay,
@@ -118,7 +123,9 @@ export class PosReceiptsService {
         total,
         pages: Math.max(1, Math.ceil(total / pageSize)),
         /** Süzgece uyan ödenmiş adisyonların toplamı (sayfadan bağımsız). */
-        summary: { paidCount: sums._count, total: sums._sum.total ?? 0, paidTotal: sums._sum.paidTotal ?? 0,
+        summary: !totals
+          ? { paidCount: sums._count, total: null, paidTotal: null, refundedTotal: null, netTotal: null, hidden: true as const }
+          : { paidCount: sums._count, ...(seesAll(ctx) ? {} : { scope: 'BRANCH' as const }), total: sums._sum.total ?? 0, paidTotal: sums._sum.paidTotal ?? 0,
           ...(sums._sum.refundedTotal ? { refundedTotal: sums._sum.refundedTotal, netTotal: (sums._sum.total ?? 0) - sums._sum.refundedTotal } : {}) },
         rows: rows.map((t) => receiptRow(ticketView(t))),
       };
@@ -129,6 +136,7 @@ export class PosReceiptsService {
     return this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const t = await tx.posTicket.findFirst({ where: { id, accountId: ctx.accountId, branchId: ctx.branchId, status: { in: ['PAID', 'CANCELLED'] } }, include: INCLUDE });
       if (!t) throw new NotFoundException('Adisyon bulunamadı.');
+      await assertVisible(tx, ctx, id);
       const events = await tx.posTicketEvent.findMany({ where: { accountId: ctx.accountId, ticketId: id }, orderBy: [{ createdAt: 'asc' }, { versionAfter: 'asc' }] });
       const branch = { id: ctx.branchId, businessId: ctx.businessId };
       const showCost = seesCost(ctx.access, [branch]);
