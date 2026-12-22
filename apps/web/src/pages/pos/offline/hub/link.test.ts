@@ -1089,6 +1089,23 @@ const sendResponse = (k: { sent: CommandRequest[]; hub: Device }, opId: string) 
 };
 
 describe('ana kasa: kesintide mutfak fişi', () => {
+  it('ana kasanın bastığı ikinci kasa ürünü istemcinin kuyruğundan çekilemez; basılmamış ürün çekilir', async () => {
+    const k = await kitchenPair();
+    await orderAndSend(k);
+    expect(k.till.jobs.flat().length).toBeGreaterThan(0);
+    const adds = () => k.client.outbox.entries().filter((e) => e.cmd?.type === 'ADD_ITEM').map((e) => (e.cmd as { menuItemId: string }).menuItemId);
+    const pide = k.client.outbox.entries().find((e) => e.cmd?.type === 'ADD_ITEM')!;
+    // Ret biçimi serbest (false ya da hata); kalem kuyruktan düşmez.
+    const sonuc = await k.client.engine.cancelQueuedAdd(`tmp-${pide.opId}`).catch(() => false);
+    expect(sonuc).toBe(false);
+    expect(adds()).toEqual(['pide', 'ayran']);
+    expect(k.client.outbox.entries().some((e) => e.cmd?.type === 'SEND')).toBe(true);
+    // Gönderimden sonra eklenen ürün basılmadı.
+    const yeni = await k.client.engine.enqueue(entry({ ticketId: 'tk1', cmd: { type: 'ADD_ITEM', menuItemId: 'pide', quantity: 1 } }));
+    expect(await k.client.engine.cancelQueuedAdd(`tmp-${yeni.opId}`)).toBe(true);
+    expect(adds()).toEqual(['pide', 'ayran']);
+  });
+
   it('istemci kendisi bastıysa (localPrinted) ana kasa basmaz; işaret olduğu gibi buluta gider, sunucu yeniden basmaz', async () => {
     const k = await kitchenPair();
     const marks = [`${OVEN}:KITCHEN:2000`, `${BAR}:KITCHEN:1000`];
