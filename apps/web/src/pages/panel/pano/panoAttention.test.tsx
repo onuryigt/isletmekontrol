@@ -2,11 +2,12 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { LANGS, readLanguage } from '../../../../scripts/i18n-lib.mjs';
+import { __resetLanguageSync } from '../../../components/shell/LanguageMenu';
 import { setLanguage } from '../../../i18n';
 import type { BranchFreshness, BranchMovers, PanoFreshness, PanoPeriod } from '../../../lib/pano';
 import type { StockOutlook, StockOverview } from '../../../lib/stock';
@@ -14,6 +15,7 @@ import { ACCOUNT_ID, BRANCH_ID, ownerAccess, reply, type Route, signedInRoutes }
 import { renderApp } from '../../../test/render';
 import { BranchChanges, BranchDataRows, lateCount, StockEstimate } from './PanoAttention';
 
+const src = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const NOW = '2026-12-22T10:00:00Z';
 const LONG = 'Çekmeköy-Taşdelen-Alemdağ-Bahçelievler-Mahallesi-Uzun-Adlı-Şube';
 
@@ -327,8 +329,8 @@ describe('ana sayfa kartları: bağlantılar, dar ekran ve diller', () => {
     expect(getComputedStyle(name.parentElement!.parentElement!).overflowWrap).toBe('anywhere');
   });
 
-  const src = join(dirname(fileURLToPath(import.meta.url)), '../../..');
   const keys = [
+    'Gecikme uyarısı kapalı', '{n} kaynakta sorun var', 'Kaynaklar',
     'Kaynak belirsiz', 'Mesai dışında', 'Gecikme sınırı aşılmadı', '{n} şubeden ilk {m} tanesi gösteriliyor', '{n} şube · {m} gecikme',
     'Tüketim kaydı yok', 'Tahmin için geçmiş yetersiz', 'Bazı satışlar stoktan düşülmedi', 'Üretim hareketi var', 'Transfer hareketi var', 'Bir günden az yeter', 'Yaklaşık {n} gün yeter', 'Son {n} günde günlük {m} {unit}',
     'Geçen hafta satış yok', 'Önceki hafta satış yok', 'Önceki net satış sıfır veya negatif', 'İki haftada da satış yok', 'İlk {n} şube gösteriliyor',
@@ -348,5 +350,152 @@ describe('ana sayfa kartları: bağlantılar, dar ekran ve diller', () => {
       expect(container).toHaveTextContent(dict.get(k)!);
       expect(container).not.toHaveTextContent(k);
     }
+  });
+});
+
+describe('ana sayfa kartları: kapatılan bulgular', () => {
+  const okBranch = { branches: [fresh()], branchTotal: 1, lateCount: 0 };
+  const broken = source({ id: 'e1', name: 'Yeni kasa', branchName: null, state: 'ERROR', lastDataAt: null, minutesSince: null, error: 'Anahtar geçersiz' });
+  const live = () => screen.findByTestId('pano-live-badge', {}, { timeout: 30_000 });
+  const dot = (b: HTMLElement) => getComputedStyle(b.querySelector('.MuiButton-startIcon > span')!).backgroundColor;
+  const parts = (c: HTMLElement) => within(c).getByText('Kaynaklar', { selector: 'summary' }).closest('details')!;
+
+  it('şubeler güncelken kaynağın bağlantı hatası alt başlıkta, açık listede ve canlı rozetinde görünür', async () => {
+    open({ 'GET /overview/freshness': freshness({ ...okBranch, sources: [source()] }) });
+    const calm = await card('Kasa verisi');
+    expect(within(calm).getByText('1 şube · 0 gecikme')).toBeInTheDocument();
+    expect(parts(calm)).not.toHaveAttribute('open');
+    const calmBadge = await live();
+    const calmDot = dot(calmBadge);
+    expect(calmBadge).not.toHaveAccessibleName(/sorun var/);
+    cleanup();
+
+    open({ 'GET /overview/freshness': freshness({ ...okBranch, sources: [source(), broken] }) });
+    const c = await card('Kasa verisi');
+    expect(within(c).getByText('1 şube · 0 gecikme · 1 kaynakta sorun var')).toBeInTheDocument();
+    expect(parts(c)).toHaveAttribute('open');
+    expect(within(c).getByText(/Anahtar geçersiz/)).toBeVisible();
+    expect(within(c).getByText('Bağlantı hatası').closest('[data-status]')).toHaveAttribute('data-status', 'critical');
+    const b = await live();
+    expect(b).toHaveAccessibleName(/1 kaynakta sorun var/);
+    expect(b).not.toHaveAccessibleName(/veri gecikiyor/);
+    expect(dot(b)).not.toBe(calmDot);
+  });
+
+  it('altıdan çok kaynakta hatalıların hepsi listelenir ve başta durur', async () => {
+    const ok = Array.from({ length: 7 }, (_, i) => source({ id: `s${i}`, name: `Kasa ${i}` }));
+    const bad = Array.from({ length: 8 }, (_, i) => source({ ...broken, id: `e${i}`, name: `Hatalı ${i}` }));
+    open({ 'GET /overview/freshness': freshness({ ...okBranch, sources: [...ok, bad[0]] }) });
+    let c = await card('Kasa verisi');
+    expect(parts(c).querySelectorAll('[data-status]')).toHaveLength(6);
+    expect(parts(c).querySelector('[data-status]')).toHaveTextContent('Bağlantı hatası');
+    cleanup();
+    open({ 'GET /overview/freshness': freshness({ ...okBranch, sources: [...ok, ...bad] }) });
+    c = await card('Kasa verisi');
+    expect(within(c).getByText('1 şube · 0 gecikme · 8 kaynakta sorun var')).toBeInTheDocument();
+    expect(within(parts(c)).getAllByText('Bağlantı hatası')).toHaveLength(8);
+  });
+
+  it('tazelemede hata çıkarsa liste açılır; kullanıcının kapattığı liste sonraki tazelemede kapalı kalır', async () => {
+    let data = freshness({ ...okBranch, sources: [source()] });
+    open({ 'GET /overview/freshness': () => data });
+    const c = await card('Kasa verisi');
+    expect(parts(c)).not.toHaveAttribute('open');
+    data = freshness({ ...okBranch, sources: [source(), broken] });
+    await userEvent.click(await live());
+    await within(c).findByText('1 şube · 0 gecikme · 1 kaynakta sorun var');
+    expect(parts(c)).toHaveAttribute('open');
+    expect(screen.getByTestId('pano-live-badge')).toHaveFocus();
+    parts(c).open = false;
+    fireEvent(parts(c), new Event('toggle'));
+    data = freshness({ ...okBranch, sources: [source(), broken, source({ ...broken, id: 'e2', name: 'Paket kasası' })] });
+    await userEvent.click(screen.getByTestId('pano-live-badge'));
+    await within(c).findByText('1 şube · 0 gecikme · 2 kaynakta sorun var');
+    expect(parts(c).open).toBe(false);
+    data = freshness({ ...okBranch, sources: [source()] });
+    await userEvent.click(screen.getByTestId('pano-live-badge'));
+    await within(c).findByText('1 şube · 0 gecikme');
+    await waitFor(() => expect(screen.getByTestId('pano-live-badge')).not.toHaveAccessibleName(/sorun var/));
+  });
+
+  it('şube değişince önceki şubenin kaynak hatası kartta ve rozette kalmaz', async () => {
+    let release: () => void = () => undefined;
+    const wait = new Promise<void>((r) => { release = r; });
+    const { api } = open({
+      'GET /branches': [{ id: BRANCH_ID, name: 'Kadıköy', businessId: 'x' }, { id: 'b2', name: 'Moda', businessId: 'x' }],
+      'GET /overview/freshness': async (r: { query: URLSearchParams }) => {
+        if (!r.query.get('branchId')) return freshness({ ...okBranch, sources: [broken] });
+        await wait;
+        return freshness({ ...okBranch, sources: [source()] });
+      },
+    });
+    await within(await card('Kasa verisi')).findByText(/1 kaynakta sorun var/);
+    await userEvent.click(within(screen.getByRole('region', { name: 'Dönem görünümü' })).getAllByRole('combobox', { name: 'Şube' })[0]);
+    await userEvent.click(await screen.findByRole('option', { name: /Kadıköy/ }));
+    await waitFor(() => expect(api.find('GET', '/overview/freshness').some((r) => r.query.get('branchId') === BRANCH_ID)).toBe(true));
+    expect(screen.queryByText(/kaynakta sorun var/)).toBeNull();
+    expect(await live()).not.toHaveAccessibleName(/sorun var/);
+    release();
+    expect(await within(await card('Kasa verisi')).findByText('1 şube · 0 gecikme')).toBeInTheDocument();
+    expect(await live()).not.toHaveAccessibleName(/sorun var/);
+  });
+
+  it.each([401, 403, 409, 503])('kasa verisi ucu %i dönerse uydurma durum yazılmaz', async (status) => {
+    const { api } = open({ 'GET /overview/freshness': reply(status, { message: 'Olmadı' }) });
+    await waitFor(() => expect(api.find('GET', '/overview/freshness').length).toBeGreaterThan(0), { timeout: 30_000 });
+    if (status !== 401) await card('Stok nabzı');
+    expect(screen.queryByRole('region', { name: 'Kasa verisi' })).toBeNull();
+    expect(screen.queryByText(/kaynakta sorun var|0 gecikme/)).toBeNull();
+  });
+
+  it.each<[string, Partial<BranchFreshness>, string]>([
+    ['on gündür sessiz', { state: 'STALE', minutesSince: 14_400 }, 'Gecikme uyarısı kapalı'],
+    ['bir günü aşmış', { state: 'LATE', minutesSince: 1_500 }, 'Gecikme uyarısı kapalı'],
+    ['veri geliyor', { state: 'FRESH' }, 'Güncel'],
+    ['hiç veri yok', { state: 'NEVER', minutesSince: null }, 'Hiç veri gelmedi'],
+    ['bağlantı hatası', { state: 'ERROR', late: true }, 'Bağlantı hatası'],
+  ])('sınırsız kasa, %s: "sınır aşılmadı" yazmaz', (_ad, over, label) => {
+    const { container } = render(<BranchDataRows f={freshness({ branches: [fresh({ limitMinutes: null, ...over })] })}>{null}</BranchDataRows>);
+    expect(container.querySelectorAll('[data-status]')).toHaveLength(1);
+    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.queryByText('Gecikme sınırı aşılmadı')).toBeNull();
+    if (label === 'Gecikme uyarısı kapalı') expect(badge(label)).toBe('locked');
+  });
+
+  it('"Stok durumu" seçili şubeyle açılır; şube seçili değilse süzgeçsiz gider', async () => {
+    const { api } = open({}, access(), `/panel?sube=${BRANCH_ID}`);
+    const link = within(await card('Stok nabzı')).getByRole('link', { name: 'Stok durumu' });
+    expect(link).toHaveAttribute('href', `/panel/stok/durum?sube=${BRANCH_ID}`);
+    await userEvent.click(link);
+    await waitFor(() => expect(api.find('GET', '/stock/levels').length).toBeGreaterThan(0), { timeout: 30_000 });
+    expect(api.find('GET', '/stock/levels').map((r) => r.query.get('branchId'))).toEqual(api.find('GET', '/stock/levels').map(() => BRANCH_ID));
+    cleanup();
+    open();
+    expect(within(await card('Stok nabzı')).getByRole('link', { name: 'Stok durumu' })).toHaveAttribute('href', '/panel/stok/durum');
+  });
+
+  it('uzun şube adında yüzde bölünmez ve daralmaz; ad kırılır', () => {
+    render(<BranchChanges movers={movers({ rising: [change({ name: LONG })] })} />);
+    const pct = getComputedStyle(screen.getByText('+%12,5'));
+    expect(pct.whiteSpace).toBe('nowrap');
+    expect(pct.flexShrink).toBe('0');
+    const name = screen.getByText(LONG);
+    expect(getComputedStyle(name).minWidth).toMatch(/^0(px)?$/);
+    expect(getComputedStyle(name).whiteSpace).not.toBe('nowrap');
+    expect(getComputedStyle(name.parentElement!.parentElement!).overflowWrap).toBe('anywhere');
+  });
+
+  it.each(LANGS)('%s: hata ve kapalı uyarı metinleri kartta ve rozette o dille çıkar', async (lang: string) => {
+    const dict = readLanguage(src, lang).merged;
+    const problem = dict.get('{n} kaynakta sorun var')!.replace('{n}', '1');
+    // Panel dili erişim yanıtından gelir.
+    __resetLanguageSync();
+    await setLanguage(lang as 'de', { remember: false });
+    open({ 'GET /overview/freshness': freshness({ ...okBranch, branches: [fresh({ state: 'STALE', limitMinutes: null })], sources: [broken] }) }, { ...access(), language: lang as 'de' });
+    const b = await live();
+    await waitFor(() => expect(b.getAttribute('aria-label')).toContain(problem), { timeout: 30_000 });
+    expect(b.getAttribute('aria-label')).not.toMatch(/kaynakta sorun|Şimdi tazelemek/);
+    expect(await screen.findByText(dict.get('Gecikme uyarısı kapalı')!)).toBeInTheDocument();
+    expect(screen.getByText((x) => x.endsWith(` · ${problem}`))).toBeInTheDocument();
   });
 });
