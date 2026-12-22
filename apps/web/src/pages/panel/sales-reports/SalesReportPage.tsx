@@ -59,6 +59,7 @@ import {
   type CatalogEntry,
   cellText,
   datePresets,
+  reportPeriodLimits,
   dayPresets,
   DIMS,
   GROUP_BY,
@@ -332,11 +333,7 @@ function Filters({ entry, params, set, options, result }: { result?: SalesReport
   const withDrafts = slug === 'items' && (v('deleted') === 'yes' || v('unposted') === 'yes' || v('approved') === 'no')
     && v('approved') !== 'yes' && v('unposted') !== 'no' && v('deleted') !== 'no' && !v('unknownKitchen');
   const comparisonDay = (key: string) => String(result?.columns.find(c => c.key === key)?.label ?? '');
-  const longRange = slug === 'sell-counts' || (['matrix','covers'].includes(slug) && ['week','month','year'].includes(v('bucket')));
-  const weekly = slug === 'matrix' && v('weekly') === 'yes' && v('dim') === 'product' && v('bucket') === 'day';
-  const daily = slug === 'ledger' || (slug === 'matrix' && (!v('bucket') || v('bucket') === 'day'));
-  const optionReport = ['option-sales', 'product-options', 'set-components', 'option-groups'].includes(slug);
-  const cap = slug === 'removed' ? 90 : ['price-changes','discounts'].includes(slug) ? 365 : weekly ? 7 : daily ? 92 : optionReport ? 730 : longRange ? 731 : 366;
+  const { cap, weekly, optionReport } = reportPeriodLimits(slug, params);
   const presets = datePresets().filter(p => Date.parse(p.to)-Date.parse(p.from) < cap*86400000);
   const choice = (key: string, label: string, checked: boolean, yes?: string, no?: string) =>
     <FormControlLabel label={label} control={<Checkbox checked={checked} onChange={e => set({ [key]: e.target.checked ? yes : no })}/>}/>;
