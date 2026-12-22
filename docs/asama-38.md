@@ -172,14 +172,19 @@ brüt kâr, kâr marjı, maliyeti bilinen kalem ve maliyet durumu. Aynı sütunl
 Excel ve arka plan dosyasında da vardır. İstenmezse rapor eskisiyle aynıdır.
 
 - Maliyet bir tahmindir: satış günündeki son alış fiyatı ve bugünkü reçete
-  kullanılır. O günden önce fiyat kaydı yoksa ilk kaydın önceki fiyatı, o da
-  yoksa kartın bugünkü fiyatı geçerlidir. Sıfır fiyat, fiyatsız sayılır.
+  kullanılır. O günden önce fiyat kaydı yoksa kartın kayıtlardan önceki fiyatı,
+  o da yoksa bugünkü fiyatı geçerlidir. Sıfır fiyat, fiyatsız sayılır. İptal
+  edilen alış hiçbir günün fiyatını belirlemez; geriye tarihli kayıt yalnız
+  kendi gününden sonrasını değiştirir. Ana sayfa da aynı kuralı kullanır.
 - Maliyeti bilinmeyen kalem boş kalır, 0 yazılmaz; nedeni "Maliyet durumu"
   sütununda ve `costInfo.missing` listesinde yazar. Kâr ve marj yalnız maliyeti
   ve KDV oranı bilinen kalemlerden hesaplanır.
 - İkramın ve tamamı "Ödenmez" ya da personel puanıyla kapatılan kalemin geliri
   yoktur, maliyeti vardır. Bir kısmı ödenmeyen kalem tam maliyetli satıştır.
-- İade edilenin maliyeti yalnız iadeler stoğa geri yazılıyorsa düşer.
+- İade edilenin maliyeti yalnız iadeler stoğa geri yazılıyorsa düşer. Kasadan
+  iade edilen menü ve seçenek satıştaki satırlarıyla geri alınır. Bu düzenden
+  önceki menü iadeleri tek satırdır ve "Reçete yok" görünür; bunlarda
+  `costInfo.uncoveredRevenue` eksi olabilir.
 - Ayrı satır olarak satılan seçenek kendi maliyetini taşır; zorunlu seçim fişte
   varsa varsayılan seçenek sayılmaz. Kural stok düşümüyle aynıdır.
 - Toplam, ekranda görünen satırların toplamıdır; silinen, atık ve ciro dışı
@@ -187,7 +192,8 @@ Excel ve arka plan dosyasında da vardır. İstenmezse rapor eskisiyle aynıdır
 - Maliyet için stok modülü ve raporun bütün şubelerinde stok değerini görme ya da
   stok yönetme yetkisi gerekir. Eksikse rapor maliyetsiz açılır ve nedeni yazar.
 - Satışın para birimi işletmenin bugünkü ayarından farklıysa maliyet kullanılmaz.
-- İkram raporundaki reçete maliyeti aynı hesaptan gelir.
+- İkram raporundaki reçete maliyeti aynı hesaptan gelir. Hiçbir ikramın maliyeti
+  bilinmiyorsa toplam, kart ve "Bunun ikramı" boştur; grafikte maliyet yoktur.
 
 ## 4. Hedef türleri (P36)
 

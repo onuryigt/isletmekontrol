@@ -22,6 +22,8 @@ const sozluk: Record<string, string> = {
   "Şubelerin para birimi farklı. Maliyet ve kârı görmek için tek işletme seçin.": "Las sucursales usan monedas distintas. Seleccione un solo negocio para ver el coste y el beneficio.",
   "Tahmini maliyet: satış günündeki son alış fiyatı ve bugünkü reçete. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Coste estimado: último precio de compra en el día de la venta y receta actual. Líneas con coste conocido {bilinen}/{toplam}.",
   "Reçete maliyeti tahminidir: satış günündeki son alış fiyatı ve bugünkü reçeteyle hesaplanır. Reçetesi olmayan ya da maliyeti eksik ürünler \"maliyeti bilinen kalem\" sayısına girmez.": "El coste de receta es una estimación: usa el último precio de compra en el día de la venta y la receta actual. Los productos sin receta o con costes incompletos no cuentan como «líneas con coste conocido».",
+  "Bu ürünün fiyat geçmişi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilir ya da yeni ürün açabilirsiniz.": "Este producto tiene historial de precios; la unidad de stock ya no se puede cambiar. Puede cambiar la unidad de visualización o crear un producto nuevo.",
+  "Bu ürünün fiyat geçmişi var; stok birimi değiştirilemez.": "Este producto tiene historial de precios; la unidad de stock no se puede cambiar.",
 };
 
 export default sozluk;

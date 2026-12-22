@@ -115,6 +115,9 @@ class Sum {
   private base = 0;
   private covered = 0;
   private lines = 0;
+  /** İkram kalemleri ve bunlardan maliyeti bilinenler. */
+  private treatLines = 0;
+  private treatCovered = 0;
   /** Birim maliyet: iadeler hariç, maliyeti bilinen satış ve ikramlar. */
   private soldCost = ZERO;
   private sold = ZERO;
@@ -123,6 +126,7 @@ class Sum {
 
   add(p: CostPart, reason: CostReason | null, amount: Dec | null) {
     this.lines += p.lines;
+    if (p.treat) this.treatLines += p.lines;
     if (amount && !p.isReturn) {
       this.soldCost = this.soldCost.add(amount);
       this.sold = this.sold.add(p.quantity);
@@ -136,7 +140,10 @@ class Sum {
     this.base += p.base;
     const cost = !p.isReturn ? amount : p.restock ? amount.neg() : ZERO;
     this.cost = this.cost.add(cost);
-    if (p.treat) this.treat = this.treat.add(cost);
+    if (p.treat) {
+      this.treat = this.treat.add(cost);
+      this.treatCovered += p.lines;
+    }
   }
 
   result(): CostTotals {
@@ -146,7 +153,8 @@ class Sum {
     return {
       unitCost: this.sold.gt(0) ? kurus(this.soldCost.div(this.sold)) : null,
       cost,
-      treatCost: known ? kurus(this.treat) : null,
+      // İkram yoksa 0'dır; ikram var ama hiçbirinin maliyeti bilinmiyorsa boştur.
+      treatCost: known && (this.treatCovered || !this.treatLines) ? kurus(this.treat) : null,
       costBase: known ? this.base : null,
       grossProfit,
       margin: grossProfit !== null && this.base > 0 ? Math.round((grossProfit / this.base) * 1000) / 10 : null,

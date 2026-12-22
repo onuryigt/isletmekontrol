@@ -22,6 +22,8 @@ const sozluk: Record<string, string> = {
   "Şubelerin para birimi farklı. Maliyet ve kârı görmek için tek işletme seçin.": "У филиалов разные валюты. Чтобы увидеть себестоимость и прибыль, выберите одно предприятие.",
   "Tahmini maliyet: satış günündeki son alış fiyatı ve bugünkü reçete. Maliyeti bilinen kalem {bilinen}/{toplam}.": "Оценочная себестоимость: последняя закупочная цена на день продажи и сегодняшний рецепт. Позиции с известной себестоимостью {bilinen}/{toplam}.",
   "Reçete maliyeti tahminidir: satış günündeki son alış fiyatı ve bugünkü reçeteyle hesaplanır. Reçetesi olmayan ya da maliyeti eksik ürünler \"maliyeti bilinen kalem\" sayısına girmez.": "Себестоимость по рецепту — оценка: берётся последняя закупочная цена на день продажи и сегодняшний рецепт. Товары без рецепта или с неполной себестоимостью не входят в число «позиций с известной себестоимостью».",
+  "Bu ürünün fiyat geçmişi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilir ya da yeni ürün açabilirsiniz.": "У этого товара есть история цен; складскую единицу больше нельзя изменить. Вы можете изменить единицу отображения или создать новый товар.",
+  "Bu ürünün fiyat geçmişi var; stok birimi değiştirilemez.": "У этого товара есть история цен; складскую единицу нельзя изменить.",
 };
 
 export default sozluk;

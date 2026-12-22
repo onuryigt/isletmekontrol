@@ -53,6 +53,15 @@ describe('rapor satırı ve toplam', () => {
     expect(productCosts(x, ['Latte']).info.uncoveredRevenue).toBe(2_200);
   });
 
+  it('ikramın maliyeti bilinmiyorsa "Bunun ikramı" boştur, ikram yoksa sıfırdır; bilinen ikram varsa o yazar', () => {
+    const paid = part({ revenue: 1_100, base: 1_000, unit: known(300) });
+    const lost = part({ treat: true, unit: { cost: null, reason: 'NO_RECIPE' } });
+    expect(one([paid])).toMatchObject({ cost: 300, treatCost: 0 });
+    expect(one([paid, lost])).toMatchObject({ cost: 300, treatCost: null, coverage: '1/2' });
+    expect(one([paid, lost, part({ treat: true, unit: known(200) })])).toMatchObject({ cost: 500, treatCost: 200, coverage: '2/3' });
+    expect(productCosts([paid, lost], ['Latte']).totals.treatCost).toBeNull();
+  });
+
   it('KDV oranı bilinmeyen satış maliyete ve kâra girmez, adet maliyeti görünür; ikramda oran aranmaz', () => {
     expect(one([part({ lines: 3, revenue: 3_000, taxed: false, unit: known(500) })])).toMatchObject({
       unitCost: 500, cost: null, treatCost: null, costBase: null, grossProfit: null, margin: null, coverage: '0/3', costStatus: 'KDV oranı yok', _costReasons: ['NO_TAX_RATE'],

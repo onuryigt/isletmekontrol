@@ -48,7 +48,8 @@ yazar.
   mamul, mamul), stok birimi, gösterim birimi (aynı aileden), kritik seviye,
   azami seviye, liste fiyatı, en çok 10 barkod, marka, not.
 - Miktarlar her zaman **stok birimiyle** saklanır; ekranda gösterim birimine
-  çevrilir. İlk hareketten sonra stok birimi kilitlenir.
+  çevrilir. İlk hareketten ya da ilk fiyat kaydından sonra stok birimi
+  kilitlenir.
 - Barkod ve stok kodu işletme içinde tekildir.
 - Silme yoktur: kart **arşivlenir** ve geri alınır. Bakiyesi sıfır olmayan
   kart arşivlenemez.

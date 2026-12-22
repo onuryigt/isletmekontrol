@@ -69,7 +69,8 @@ export interface Section {
 }
 export interface Chart {
   labels: string[];
-  series: { name: string; values: number[] }[];
+  /** Bilinmeyen değer boştur (null). */
+  series: { name: string; values: (number | null)[] }[];
   kind: ColKind;
   /** Seriler üst üste (yığılmış) çizilsin. */
   stacked?: boolean;
@@ -2252,7 +2253,7 @@ export class SalesDepthService {
       };
     });
     const { covered: known, lines } = costs.totals;
-    const cost = costs.totals.cost ?? (foreign ? null : 0);
+    const { cost } = costs.totals;
     return {
       range,
       columns: [c('label', { product: 'Ürün', staff: 'Garson', day: 'İş günü' }[by]!), c('quantity', 'Adet', 'number'), c('value', 'Liste değeri', 'money'),
@@ -2267,7 +2268,7 @@ export class SalesDepthService {
         ] : []),
         { key: 'quantity', label: 'İkram adedi', value: qty(rows.reduce((a, r) => a + r.quantity, 0)), kind: 'number' },
       ],
-      chart: { labels: rows.slice(0, 10).map((r) => r.label), series: [{ name: 'Liste değeri', values: rows.slice(0, 10).map((r) => r.value) }, ...(stockOn && !(foreign && !known) ? [{ name: 'Reçete maliyeti', values: rows.slice(0, 10).map((r) => num(r.cost)) }] : [])], kind: 'money' },
+      chart: { labels: rows.slice(0, 10).map((r) => r.label), series: [{ name: 'Liste değeri', values: rows.slice(0, 10).map((r) => r.value) }, ...(stockOn && known ? [{ name: 'Reçete maliyeti', values: rows.slice(0, 10).map((r) => r.cost ?? null) }] : [])], kind: 'money' },
       notes: [
         'İkram, müşteriden alınmayan üründür: ciroya katılmaz, liste fiyatıyla ayrı gösterilir.',
         stockOn ? 'Reçete maliyeti tahminidir: satış günündeki son alış fiyatı ve bugünkü reçeteyle hesaplanır. Reçetesi olmayan ya da maliyeti eksik ürünler "maliyeti bilinen kalem" sayısına girmez.'

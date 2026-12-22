@@ -12,12 +12,13 @@ export interface CostHistoryRow {
   /** YYYY-AA-GG */
   day: string;
   unitCost: number;
+  /** Kartın hiçbir kaydı yokken geçerli olan fiyatı (ilk kayıttan önceki günler için). */
   previousCost: number | null;
 }
 
 /**
  * Kartın verilen gündeki birim maliyeti: o güne kadarki son maliyet kaydı.
- * O günden önce kayıt yoksa ilk kaydın "önceki maliyet"i; o da yoksa
+ * O günden önce kayıt yoksa kartın kayıtlardan önceki fiyatı; o da yoksa
  * `undefined` (çağıran kartın bugünkü maliyetine düşer).
  * `history` kart başına güne göre artan sırada olmalıdır.
  */
@@ -50,20 +51,29 @@ export function groupCostHistory(rows: CostHistoryRow[]): Map<string, CostHistor
 
 /**
  * Verilen kartların bütün geçerli maliyet geçmişi. Fiyatı değiştirmeyen kayıt
- * atlanır; bitiş günü aranmaz, çünkü ilk kaydın önceki fiyatı daha eski
+ * atlanır; bitiş günü aranmaz, çünkü kayıtlardan önceki fiyat daha eski
  * günlerde kullanılır.
+ *
+ * Kayıttaki "önceki maliyet" kartın o anki fiyatıdır: iptal edilen bir alıştan
+ * ya da daha geç tarihli bir kayıttan gelmiş olabilir. Kayıtlardan önceki
+ * fiyatı yalnız karta ilk yazılan kayıt (sonradan iptal edilse de) bilir; bu
+ * yüzden geriye tarihli kayıt, tarihinden önceki günleri değiştirmez.
  */
 export async function loadCostHistory(tx: Tx, businessId: string, productIds: string[]): Promise<Map<string, CostHistoryRow[]>> {
   if (!productIds.length) return new Map();
   const rows = await tx.$queryRaw<{ product_id: string; day: string; unit_cost: number; previous_cost: number | null }[]>(Prisma.sql`
-    SELECT product_id::text AS product_id, effective_date::text AS day, unit_cost::float8 AS unit_cost, previous_cost::float8 AS previous_cost
-    FROM (
-      SELECT r.product_id, r.effective_date, r.created_at, r.unit_cost, r.previous_cost,
-        LAG(r.unit_cost) OVER (PARTITION BY r.product_id ORDER BY r.effective_date, r.created_at) AS before
+    WITH own AS (
+      SELECT r.id, r.product_id, r.effective_date, r.created_at, r.unit_cost, r.status,
+        FIRST_VALUE(r.previous_cost) OVER (PARTITION BY r.product_id ORDER BY r.created_at, r.effective_date, r.id) AS start_cost
       FROM stock_cost_records r
-      WHERE r.business_id = ${businessId}::uuid AND r.status = 'ACTIVE' AND r.product_id = ANY(${productIds}::uuid[])
+      WHERE r.business_id = ${businessId}::uuid AND r.product_id = ANY(${productIds}::uuid[])
+    )
+    SELECT product_id::text AS product_id, effective_date::text AS day, unit_cost::float8 AS unit_cost, start_cost::float8 AS previous_cost
+    FROM (
+      SELECT o.*, LAG(o.unit_cost) OVER (PARTITION BY o.product_id ORDER BY o.effective_date, o.created_at, o.id) AS before
+      FROM own o WHERE o.status = 'ACTIVE'
     ) x
     WHERE before IS NULL OR before <> unit_cost
-    ORDER BY product_id, effective_date, created_at`);
+    ORDER BY product_id, effective_date, created_at, id`);
   return groupCostHistory(rows.map((r) => ({ productId: r.product_id, day: r.day, unitCost: Number(r.unit_cost), previousCost: r.previous_cost === null ? null : Number(r.previous_cost) })));
 }

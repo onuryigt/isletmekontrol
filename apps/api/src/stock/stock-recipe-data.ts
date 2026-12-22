@@ -58,7 +58,8 @@ export interface RecipeData {
 export async function loadRecipeData(tx: Tx, businessId: string): Promise<RecipeData> {
   const [products, recipes] = await Promise.all([
     tx.stockProduct.findMany({ where: { businessId }, select: { id: true, name: true, code: true, type: true, unitId: true, categoryId: true, lastCost: true, archivedAt: true } }),
-    tx.stockRecipe.findMany({ where: { businessId, archivedAt: null }, include: RECIPE_INCLUDE }),
+    // Aynı seçenek birden çok reçetedeyse ilk yazılan reçete geçerlidir: sıra sabittir, sonuç okumadan okumaya değişmez.
+    tx.stockRecipe.findMany({ where: { businessId, archivedAt: null }, include: RECIPE_INCLUDE, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
   ]);
   const productMap = new Map(products.map((p) => [p.id, p]));
   const semiByProduct = new Map<string, RecipeRow>();
