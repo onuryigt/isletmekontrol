@@ -309,22 +309,31 @@ export class MembersService {
     });
   }
 
+  /** Bekleyen davetler; birim kapsamlı yönetici yalnız yönetebildiği birimlerin davetini görür. */
   listInvitations(access: Access) {
-    return this.db.run(access, (tx) =>
-      tx.invitation.findMany({
+    return this.db.run(access, async (tx) => {
+      const rows = await tx.invitation.findMany({
         where: { acceptedAt: null, revokedAt: null },
         select: { id: true, email: true, roleId: true, units: true, expiresAt: true, createdAt: true, posPinHash: true, sendCount: true, lastSentAt: true, firstOpenedAt: true, lastOpenedAt: true, openCount: true },
         orderBy: { createdAt: 'desc' },
-      }).then((rows) => {
-        const now = Date.now();
-        return rows.map(({ posPinHash, lastSentAt, ...r }) => ({
-          ...r,
-          hasPosPin: !!posPinHash,
-          lastSentAt: lastSentAt ?? r.createdAt,
-          expired: r.expiresAt.getTime() <= now,
-        }));
-      }),
-    );
+      });
+      const wide = access.scopeOf('MEMBER_MANAGE') === 'ACCOUNT';
+      const businessOf = wide ? null : new Map((await tx.branch.findMany({ select: { id: true, businessId: true } })).map((b) => [b.id, b.businessId]));
+      const visible = businessOf
+        ? rows.filter((r) => this.unitsCovered(access, 'MEMBER_MANAGE', (r.units as UnitDto[]).map((u) => ({
+            businessId: u.businessId ?? null,
+            branchId: u.branchId ?? null,
+            branchBusinessId: u.branchId ? businessOf.get(u.branchId) : undefined,
+          }))))
+        : rows;
+      const now = Date.now();
+      return visible.map(({ posPinHash, lastSentAt, ...r }) => ({
+        ...r,
+        hasPosPin: !!posPinHash,
+        lastSentAt: lastSentAt ?? r.createdAt,
+        expired: r.expiresAt.getTime() <= now,
+      }));
+    });
   }
 
   /**

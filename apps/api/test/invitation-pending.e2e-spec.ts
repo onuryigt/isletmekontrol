@@ -163,4 +163,26 @@ describe('aynı adrese bekleyen ikinci davet', () => {
     const role = ((await apiB.get('/roles').expect(200)).body as { id: string; templateKey: string }[]).find((r) => r.templateKey === 'STAFF')!.id;
     await apiB.post('/invitations').send({ email: d.email, roleId: role, units: [{ branchId: B.branchId }] }).expect(201);
   });
+
+  it('şube yöneticisi listede yalnız yönetebildiği şubenin davetini görür', async () => {
+    const own = draft();
+    await send(own).expect(201);
+    const other = { ...draft(), units: [{ branchId: secondBranch }] };
+    const both = { ...draft(), units: [{ branchId: owner.branchId }, { branchId: secondBranch }] };
+    const business = { ...draft(), units: [{ businessId: owner.businessId }] };
+    const account = { ...draft(), units: [] };
+    for (const d of [other, both, business, account]) await send(d).expect(201);
+    const invited = (await send({ ...draft(), roleId: managerRole }).expect(201)).body;
+    const m = (await accept(invited.token).expect(200)).body;
+    const manager = as(app, m.token ?? m.accessToken, owner.accountId);
+
+    const seen = ((await manager.get('/invitations').expect(200)).body as { id: string; email: string }[]);
+    const mails = seen.map((x) => x.email);
+    expect(mails).toContain(own.email);
+    for (const d of [other, both, business, account]) expect(mails).not.toContain(d.email);
+    // Listede görünen her davet gerçekten yönetilebilir.
+    await manager.delete(`/invitations/${seen.find((x) => x.email === own.email)!.id}`).expect(200);
+    // Hesabın tamamını yöneten hepsini görür.
+    for (const d of [other, both, business, account]) expect(await pending(d.email)).toHaveLength(1);
+  });
 });
