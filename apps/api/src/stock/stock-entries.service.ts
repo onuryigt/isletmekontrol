@@ -504,7 +504,8 @@ export class StockEntriesService {
     // Satış ekranı parti engeli: iptal kullanılabilir miktarı azaltmış olabilir.
     await this.syncBlocks(tx, actor.accountId, e.branchId);
     await tx.stockEntry.update({ where: { id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledById: actor.userId ?? null, cancelledByName: actor.name, cancelReason: reason.trim() } });
-    await this.costs.revertSource(tx, actor.accountId, e.businessId, e.invoiceId ? 'INVOICE' : 'ENTRY', e.invoiceId ?? e.id);
+    const priced = e.lines.flatMap((l) => (l.baseCost ? [{ productId: l.productId, unitCost: l.baseCost, previousCost: l.previousCost, effectiveDate: e.entryDate }] : []));
+    await this.costs.revertSource(tx, actor.accountId, e.businessId, e.invoiceId ? 'INVOICE' : 'ENTRY', e.invoiceId ?? e.id, priced);
     if (access) await audit(tx, access, { action: 'stock.entry_cancelled', entityType: 'STOCK_ENTRY', entityId: id, meta: { branchId: e.branchId, warehouse: e.warehouse.name, entryDate: iso(e.entryDate), lineCount: e.lines.length, totalAmount: e.totalAmount, reason: reason.trim(), invoiceId: e.invoiceId } });
   }
 }

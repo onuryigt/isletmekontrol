@@ -230,6 +230,27 @@ describe('stokta maliyet ve tek kayıt', () => {
       expect(await cost(p)).toEqual({ cost: 300, at: day(4) });
     });
 
+    it('maliyet geçmişinden önce yazılmış (kaydı olmayan) giriş iptal edilince önceki maliyete dönülür', async () => {
+      const p = await card('Eski kakule');
+      await entry(depo1, p, 100, 8);
+      const e = await entry(depo1, p, 900, 2);
+      await db.query(`DELETE FROM stock_cost_records WHERE product_id = $1`, [p]);
+      await cancelEntry(e.id);
+      expect((await cost(p)).cost).toBe(100);
+    });
+
+    it('alış faturasının onayı kalkınca kalan en yeni kayda (elle maliyet) dönülür', async () => {
+      const supplierId = (await post('/finance/parties', { businessId: A.businessId, name: 'Baharatçı', isSupplier: true })).id;
+      const p = await card('Zencefil');
+      await entry(depo1, p, 400, 6);
+      await manual(p, 420, 3);
+      const f = await post('/finance/invoices', { branchId: A.branchId, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId: supplierId, documentNo: 'BHR-1', documentDate: day(), lines: [{ productName: 'Zencefil', quantity: 10, unit: 'kg', unitPrice: 900, vatRate: 1, stockProductId: p, stockUnitId: unit.kg }] });
+      await post(`/finance/invoices/${f.id}/approve`, { acknowledgePriceDeviation: true });
+      expect((await cost(p)).cost).toBe(900);
+      await post(`/finance/invoices/${f.id}/cancel`, { reason: 'Yanlış fatura' });
+      expect(await cost(p)).toEqual({ cost: 420, at: day(3) });
+    });
+
     it('kaydı tutulmayan daha yeni maliyet (açılış, üretim) eski girişin iptalinden etkilenmez', async () => {
       const p = await card('Maya');
       const e = await entry(depo1, p, 200, 5);
