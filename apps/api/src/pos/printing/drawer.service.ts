@@ -78,7 +78,7 @@ async function summarize(tx: Tx, where: Prisma.PosDeviceCommandWhereInput): Prom
   return s;
 }
 
-type LogBranch = BranchRef & { name: string };
+type LogBranch = BranchRef & { name: string; businessName: string };
 
 type PaymentCtx = TerminalCtx & {
   membershipId?: string | null;
@@ -240,6 +240,7 @@ export class PosDrawerService implements OnModuleInit {
             at: r.createdAt,
             branchId: r.branchId,
             branchName: branchOf.get(r.branchId)!.name,
+            businessName: branchOf.get(r.branchId)!.businessName,
             reason: r.reason,
             note: r.note,
             status: r.status,
@@ -265,14 +266,17 @@ export class PosDrawerService implements OnModuleInit {
     if (branchId) {
       const branch = await loadBranch(tx, branchId);
       if (!access.coversBranch('POS_MANAGE', branch)) throw new ForbiddenException('Bu şubenin çekmece kaydını görme yetkiniz yok.');
-      return [branch];
+      return [{ ...branch, businessName: branch.business.name }];
     }
     const branches = await visibleBranches(tx, access, ['POS_MANAGE'], { includeArchived: true });
     if (!branches.length) throw new ForbiddenException('Bu işlem için yetkiniz yok.');
     return branches;
   }
 
-  /** Aralıkta çekmece açan kişiler ve terminaller. Kişinin kayıttaki son adı kullanılır. */
+  /**
+   * Aralıkta çekmece açan kişiler ve terminaller. Kişinin kayıttaki son adı kullanılır.
+   * Aynı adlı şubeler işletme adıyla, kaldırılıp yeniden eklenen terminal `removed` ile ayrılır.
+   */
   private async logOptions(tx: Tx, where: Prisma.PosDeviceCommandWhereInput, branchOf: Map<string, LogBranch>) {
     const groups = await tx.posDeviceCommand.groupBy({
       by: ['branchId', 'requestedTerminalId', 'requestedByMembershipId', 'requestedByName'],
@@ -286,15 +290,18 @@ export class PosDrawerService implements OnModuleInit {
       if (g.requestedByMembershipId && g.requestedByName) staff.set(g.requestedByMembershipId, g.requestedByName);
       if (g.requestedTerminalId) terminalBranch.set(g.requestedTerminalId, g.branchId);
     }
-    const terminals = await tx.posTerminal.findMany({ where: { id: { in: [...terminalBranch.keys()] } }, select: { id: true, name: true } });
+    const terminals = await tx.posTerminal.findMany({ where: { id: { in: [...terminalBranch.keys()] } }, select: { id: true, name: true, revokedAt: true } });
     const byName = (a: string, b: string) => a.localeCompare(b, 'tr', { numeric: true });
     return {
       terminalName: new Map(terminals.map((t) => [t.id, t.name])),
       options: {
         staff: [...staff].map(([id, name]) => ({ id, name })).sort((a, b) => byName(a.name, b.name) || byName(a.id, b.id)),
         terminals: terminals
-          .map((t) => ({ ...t, branchName: branchOf.get(terminalBranch.get(t.id)!)!.name }))
-          .sort((a, b) => byName(a.branchName, b.branchName) || byName(a.name, b.name) || byName(a.id, b.id)),
+          .map((t) => {
+            const branch = branchOf.get(terminalBranch.get(t.id)!)!;
+            return { id: t.id, name: t.name, branchId: branch.id, branchName: branch.name, businessName: branch.businessName, removed: !!t.revokedAt };
+          })
+          .sort((a, b) => byName(a.branchName, b.branchName) || byName(a.businessName, b.businessName) || byName(a.name, b.name) || byName(a.id, b.id)),
       },
     };
   }

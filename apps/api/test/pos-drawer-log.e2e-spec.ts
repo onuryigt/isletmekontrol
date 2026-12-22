@@ -18,6 +18,7 @@ const TO = '2026-06-11T00:00:00.000Z';
 const at = (time: string) => new Date(`2026-06-10T${time}:00.000Z`);
 
 describe('Çekmece geçmişi', () => {
+  const businessName = 'Çekmece Geçmişi';
   let app: INestApplication;
   let A: SignedUp;
   let B: SignedUp;
@@ -131,7 +132,7 @@ describe('Çekmece geçmişi', () => {
     expect(b.items.at(-1)).toEqual({
       id: ids.noSaleOk, at: '2026-06-10T08:00:00.000Z', reason: 'NO_SALE', note: 'bozuk para', status: 'OK', errorCode: null, error: null,
       staffName: 'Ayşe Eski', terminalName: 'Kasa 1', ticketId: null, paymentMethodId: null,
-      branchId: A.branchId, branchName: 'Merkez', staffId: ayse, terminalId: till.id, ticketNumber: null, saleId: null,
+      branchId: A.branchId, branchName: 'Merkez', businessName, staffId: ayse, terminalId: till.id, ticketNumber: null, saleId: null,
     });
     expect(b.items[0]).toMatchObject({ staffName: null, terminalName: null, staffId: null, terminalId: null });
   });
@@ -191,9 +192,9 @@ describe('Çekmece geçmişi', () => {
     const options = {
       staff: [{ id: ayse, name: 'Ayşe' }, { id: mehmet, name: 'Mehmet' }, { id: zeynep, name: 'Zeynep' }],
       terminals: [
-        { id: tillX.id, name: 'Eski Kasa', branchName: 'Eski Şube' },
-        { id: tillK.id, name: 'Kasa 1', branchName: 'Kadıköy' },
-        { id: till.id, name: 'Kasa 1', branchName: 'Merkez' },
+        { id: tillX.id, name: 'Eski Kasa', branchId: arsiv, branchName: 'Eski Şube', businessName, removed: false },
+        { id: tillK.id, name: 'Kasa 1', branchId: kadikoy, branchName: 'Kadıköy', businessName, removed: false },
+        { id: till.id, name: 'Kasa 1', branchId: A.branchId, branchName: 'Merkez', businessName, removed: false },
       ],
     };
     const cases: [Record<string, string>, string[]][] = [
@@ -243,7 +244,7 @@ describe('Çekmece geçmişi', () => {
     const b = await body({}, narrow);
     expect(names(b)).toEqual(['kSale', 'kNoSale']);
     expect(b.summary).toMatchObject({ total: 2, opened: 2 });
-    expect(b.options).toEqual({ staff: [{ id: mehmet, name: 'Mehmet' }], terminals: [{ id: tillK.id, name: 'Kasa 1', branchName: 'Kadıköy' }] });
+    expect(b.options).toEqual({ staff: [{ id: mehmet, name: 'Mehmet' }], terminals: [{ id: tillK.id, name: 'Kasa 1', branchId: kadikoy, branchName: 'Kadıköy', businessName, removed: false }] });
     expect(b.items[0]).toMatchObject({ ticketNumber: kadikoySale.number, saleId: null });
     // Yetkisiz şubenin terminali ya da kişisi süzgeçle de açılmaz.
     expect(await body({ terminalId: till.id }, narrow)).toMatchObject({ total: 0, items: [] });
@@ -273,5 +274,38 @@ describe('Çekmece geçmişi', () => {
     for (const q of good) expect([q, (await log(q)).status]).toEqual([q, 200]);
     // Bitiş verilmezse şimdiye kadar sayılır: eski bir başlangıç sınırı aşar.
     await kit.api(A).get(URL).query({ from: '2020-01-01T00:00:00.000Z' }).expect(400);
+  });
+
+  it('aynı adlı şubeler işletme adıyla, kaldırılmış terminal işaretiyle ayrılır', async () => {
+    const other = (await kit.api(A).post('/businesses').send({ name: 'İkinci İşletme' }).expect(201)).body.id as string;
+    const twin = (await kit.api(A).post('/branches').send({ businessId: other, name: 'Merkez' }).expect(201)).body.id as string;
+    const [oldTill, newTill, twinTill] = [randomUUID(), randomUUID(), randomUUID()];
+    const createdAt = new Date('2026-04-01T09:00:00.000Z');
+    await run(async (tx) => {
+      const till = (id: string, branchId: string, revokedAt: Date | null) => ({ id, accountId: A.accountId, branchId, name: 'Kasa 9', revokedAt });
+      await tx.posTerminal.createMany({ data: [till(oldTill, A.branchId, createdAt), till(newTill, A.branchId, null), till(twinTill, twin, null)] });
+      await tx.posDeviceCommand.createMany({
+        data: [
+          [A.branchId, oldTill],
+          [A.branchId, newTill],
+          [twin, twinTill],
+        ].map(([branchId, requestedTerminalId]) => ({ accountId: A.accountId, branchId, requestedTerminalId, type: 'DRAWER_OPEN' as const, reason: 'NO_SALE', status: 'OK' as const, createdAt })),
+      });
+    });
+    const day = { from: '2026-04-01T00:00:00.000Z', to: '2026-04-02T00:00:00.000Z' };
+    const all = await body(day);
+    expect(all.items.map((i: any) => [i.branchId, i.branchName, i.businessName]).sort()).toEqual(
+      [
+        [A.branchId, 'Merkez', businessName],
+        [A.branchId, 'Merkez', businessName],
+        [twin, 'Merkez', 'İkinci İşletme'],
+      ].sort(),
+    );
+    const terminal = (id: string, branchId: string, business: string, removed: boolean) => ({ id, name: 'Kasa 9', branchId, branchName: 'Merkez', businessName: business, removed });
+    expect(all.options.terminals).toHaveLength(3);
+    expect(all.options.terminals).toEqual(expect.arrayContaining([terminal(oldTill, A.branchId, businessName, true), terminal(newTill, A.branchId, businessName, false), terminal(twinTill, twin, 'İkinci İşletme', false)]));
+    const one = await body({ ...day, branchId: twin });
+    expect(one.items[0].businessName).toBe('İkinci İşletme');
+    expect(one.options.terminals).toEqual([terminal(twinTill, twin, 'İkinci İşletme', false)]);
   });
 });
