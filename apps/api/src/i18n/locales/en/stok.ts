@@ -641,6 +641,8 @@ const sozluk: Record<string, string> = {
   "{outside} kalem yeni tarih aralığının dışında kalıyor; önce kalemleri düzeltin.": "{outside} items fall outside the new date range; fix the items first.",
   "{productName}: birim bulunamadı ya da arşivlenmiş.": "{productName}: unit not found or archived.",
   "{productName}: {ad} birimi ürünün stok birimine ({ad2}) çevrilemez.": "{productName}: the unit {ad} cannot be converted to the product's stock unit ({ad2}).",
+  "Bazı fiyatlar son alış fiyatından belirgin biçimde farklı; kontrol edip onaylayın.": "Some prices differ noticeably from the last purchase price; check and confirm.",
+  "Bu istek kimliği daha önce başka bir kayıtta kullanılmış. Kayıtları kontrol edin; işlem yoksa yeniden girin.": "This request ID was already used for another record. Check the records; if the entry is missing, enter it again.",
   "{sayi} satırda fiyat son alış fiyatından %{threshold} ya da daha fazla sapıyor; kontrol edip onaylayın.": "In {sayi} rows the price deviates from the last purchase price by {threshold}% or more; check and confirm.",
   "{sayi} satırın sayım farkı {miktar} TL eşiğini aşıyor; eşitlemeden önce bu ürünler ikinci kez sayılmalı: {liste}.": "The count difference in {sayi} rows exceeds the {miktar} TL threshold; these products must be counted a second time before reconciling: {liste}.",
   "{sayi} soru eksik: {liste}{deger}": "{sayi} questions missing: {liste}{deger}",

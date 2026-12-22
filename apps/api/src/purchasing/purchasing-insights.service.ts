@@ -17,13 +17,16 @@ import { ExportFile, exportFile } from '../stock/stock-products.service';
 import { OrderQueryDto, PeriodQueryDto, StockRequestOrderDto, SuggestionOrderDto, SuggestionQueryDto } from './purchasing.dto';
 import { addDays, nextDeliveries, OPEN_ORDER, orderNo, OrderStatus, scorecard, ScoreOrder, suggest } from './purchasing';
 import { SCORE_INCLUDE, scoreOrderOf } from './purchasing-score';
-import { PURCHASE_READERS, PurchasingService, unpricedLines } from './purchasing.service';
+import { PURCHASE_READERS, PurchasingService, linePrice, unpricedLines } from './purchasing.service';
 import { t, type Lang } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
 
 const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
 const pct = (v: number | null) => (v === null ? '' : Math.round(v * 1000) / 10);
 
+/** Birim fiyat kuruşun altındaysa (₺0,003/g) belgede 0,00 görünmez. */
+const unitFmt = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+const unitMoney = (kurus: number) => (Number.isInteger(kurus) ? pdfMoney(kurus) : `₺${unitFmt.format(kurus / 100)}`);
 const unpricedNote = (lang: Lang, sayi: number) => t(lang, 'Fiyatı belli olmayan satır: {sayi}. Toplam bu satırları içermez.', { sayi });
 
 @Injectable()
@@ -248,7 +251,7 @@ export class PurchasingInsightsService {
       g.ordered += o.totalAmount;
       g.orderedUnpriced += unpricedLines(o.lines);
       g.receivedUnpriced += o.receipts.reduce((s, r) => s + unpricedLines(r.lines), 0);
-      g.received += o.receipts.reduce((s, r) => s + r.lines.reduce((t, l) => t + (l.unitPrice === null ? 0 : Math.round(Number(l.quantity) * Number(l.unitPrice))), 0), 0);
+      g.received += o.receipts.reduce((s, r) => s + r.lines.reduce((t, l) => t + (l.unitPrice === null ? 0 : Math.round(Number(l.quantity) * Number(linePrice(l)))), 0), 0);
       const st = o.status as OrderStatus;
       if (OPEN_ORDER.includes(st)) {
         g.open += 1;
@@ -400,7 +403,7 @@ export class PurchasingInsightsService {
           { header: t(lang, 'Miktar'), width: 70, align: 'right', value: (l) => `${l.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} ${l.unit.abbreviation}` },
           ...(prices
             ? [
-                { header: t(lang, 'Birim fiyat'), width: 80, align: 'right' as const, value: (l: L) => (l.unitPrice === null ? '' : pdfMoney(Math.round(l.unitPrice))) },
+                { header: t(lang, 'Birim fiyat'), width: 80, align: 'right' as const, value: (l: L) => (l.unitPrice === null ? '' : unitMoney(l.unitPrice)) },
                 { header: t(lang, 'Tutar'), width: 80, align: 'right' as const, value: (l: L) => (l.lineTotal === null ? '' : pdfMoney(l.lineTotal)) },
               ]
             : []),
@@ -425,7 +428,7 @@ export class PurchasingInsightsService {
       // Tedarikçiye giden metin işletmenin dilinde; ekrandaki açıklama isteğin dilinde.
       const lang = await accountLanguage(tx, access.accountId);
       const qty = (x: number) => x.toLocaleString('tr-TR', { maximumFractionDigits: 4 });
-      const lines = view.lines.map((l, i) => `${i + 1}. ${l.product.name}${l.product.code ? ` (${l.product.code})` : ''}: ${qty(l.quantity)} ${l.unit.abbreviation}${l.unitPrice !== null ? ` × ${pdfMoney(Math.round(l.unitPrice))}` : ''}`);
+      const lines = view.lines.map((l, i) => `${i + 1}. ${l.product.name}${l.product.code ? ` (${l.product.code})` : ''}: ${qty(l.quantity)} ${l.unit.abbreviation}${l.unitPrice !== null ? ` × ${unitMoney(l.unitPrice)}` : ''}`);
       const greeting = supplier?.contactName ? t(lang, 'Merhaba {ad},', { ad: supplier.contactName }) : t(lang, 'Merhaba,');
       const body = [
         greeting,

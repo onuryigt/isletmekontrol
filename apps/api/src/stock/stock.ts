@@ -90,6 +90,19 @@ export function convertUnitPrice(price: Dec | number | string, from: UnitRef, to
   return roundCost(dec(price).mul(dec(to.ratio)).div(dec(from.ratio)));
 }
 
+/** Kuruşa yuvarlanmış fiyat ve asıl değeri (tam oturuyorsa boş): 0,3 kuruş/g 0 diye kaybolmasın. */
+export function splitPrice(price: Dec): { unitPrice: number; exactUnitPrice: Dec | null } {
+  return { unitPrice: Number(price.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)), exactUnitPrice: price.isInteger() ? null : roundCost(price) };
+}
+
+/**
+ * Satır fiyatından stok birimi maliyeti. Fiyat kartın kendi maliyetinden
+ * çevrildiyse (`cardCost`) geri çevrilmez: 6 basamak artığı maliyeti kaydırırdı.
+ */
+export function baseCostOf(price: Dec, from: UnitRef, to: UnitRef, cardCost?: Dec | null): Dec {
+  return cardCost && convertUnitPrice(cardCost, to, from).eq(price) ? cardCost : convertUnitPrice(price, from, to);
+}
+
 /** Çevrim örneği: "1 koli = 24 adet". */
 export function ratioExample(unit: { abbreviation: string; family: UnitFamily; ratio: Dec | number | string }): string {
   return `1 ${unit.abbreviation} = ${formatQty(dec(unit.ratio))} ${UNIT_FAMILIES[unit.family].base}`;

@@ -244,6 +244,7 @@ model Account {
   stockBranchLevels       StockBranchLevel[]
   posTicketReviews        PosTicketReview[]
   stockTransferLines      StockTransferLine[]
+  stockRequestKeys        StockRequestKey[]
   einvoiceSettings        EInvoiceSettings[]
   incomingEInvoices       IncomingEInvoice[]
   incomingEInvoiceLines   IncomingEInvoiceLine[]
@@ -499,6 +500,7 @@ model Branch {
   ackAudiences         AckDocumentAudience[]
   stockWarehouses      StockWarehouse[]
   stockBranchLevels    StockBranchLevel[]
+  stockRequestKeys     StockRequestKey[]
   ledgerInvoices       LedgerInvoice[]           @relation("LedgerInvoiceBranch")
   ledgerCounterDocs    LedgerInvoice[]           @relation("LedgerInvoiceCounterBranch")
   inspectionSchedules  InspectionSchedule[]
@@ -5082,6 +5084,8 @@ model StockEntryLine {
   baseQuantity Decimal  @map("base_quantity") @db.Decimal(18, 4)
   /// Girilen birim başına kuruş.
   unitPrice    Int?     @map("unit_price")
+  /// Fiyat unitPrice'a tam oturmuyorsa asıl değeri; unitPrice yuvarlanmışıdır.
+  exactUnitPrice Decimal? @map("exact_unit_price") @db.Decimal(18, 6)
   lineTotal    Int?     @map("line_total")
   /// Stok birimi başına kuruş (unitPrice'tan türetilir).
   baseCost     Decimal? @map("base_cost") @db.Decimal(18, 6)
@@ -6289,6 +6293,28 @@ model StockTransferLine {
   @@index([transferId])
   @@index([productId])
   @@map("stock_transfer_lines")
+}
+
+/// Stok girişi, zayi ve transfer açan isteğin kimliği (`clientRequestId`): yanıtı kaybolan isteğin
+/// tekrarı yeni kayıt açmaz, ilk kaydı döndürür.
+model StockRequestKey {
+  id        String   @id @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  branchId  String   @map("branch_id") @db.Uuid
+  /// ENTRY, WASTE, TRANSFER
+  kind      String
+  /// Karşılaştırılan istek içeriği; hiçbir yanıta girmez.
+  content   Json
+  /// Açılan kayıtlar (zayide satır başına bir kayıt).
+  recordIds String[] @map("record_ids") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  branch  Branch  @relation(fields: [accountId, branchId], references: [accountId, id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([branchId])
+  @@map("stock_request_keys")
 }
 
 // ---------------------------------------------------------------------------
@@ -11391,6 +11417,8 @@ model PurchaseOrderLine {
   quantity         Decimal  @db.Decimal(18, 4)
   /// Satır birimi başına KDV hariç fiyat (kuruş).
   unitPrice        Decimal? @map("unit_price") @db.Decimal(16, 2)
+  /// Fiyat unitPrice'a tam oturmuyorsa asıl değeri; unitPrice yuvarlanmışıdır.
+  exactUnitPrice   Decimal? @map("exact_unit_price") @db.Decimal(18, 6)
   receivedQuantity Decimal  @default(0) @map("received_quantity") @db.Decimal(18, 4)
   note             String?
   sortOrder        Int      @default(0) @map("sort_order")
@@ -11439,6 +11467,8 @@ model PurchaseReceiptLine {
   productId   String   @map("product_id") @db.Uuid
   quantity    Decimal  @db.Decimal(18, 4)
   unitPrice   Decimal? @map("unit_price") @db.Decimal(16, 2)
+  /// Fiyat unitPrice'a tam oturmuyorsa asıl değeri; unitPrice yuvarlanmışıdır.
+  exactUnitPrice Decimal? @map("exact_unit_price") @db.Decimal(18, 6)
 
   receipt   PurchaseReceipt   @relation(fields: [accountId, receiptId], references: [accountId, id], onDelete: Cascade)
   orderLine PurchaseOrderLine @relation(fields: [accountId, orderLineId], references: [accountId, id], onDelete: Cascade)
