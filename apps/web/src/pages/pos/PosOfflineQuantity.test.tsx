@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ac, adet, arti, baglan, ekle, eksi, fisler, kasaUygulamasi, kes, korumaSunucusu, type KorumaSunucusu, kuyruk, mutfaga, opsOf, RET, sil, sunucuGonderimleri, urun } from './kesintiKorumaKit';
+import { ac, adet, arti, baglan, dur, ekle, eksi, fisler, kasaUygulamasi, kes, korumaSunucusu, type KorumaSunucusu, kuyruk, mutfaga, opsOf, RET, sil, sunucuGonderimleri, urun } from './kesintiKorumaKit';
 import { openLineTools } from './ticketPanelTestTools';
 
 let kasa: ReturnType<typeof kasaUygulamasi>;
@@ -124,5 +124,61 @@ describe('basılmış üründe adet farkı', () => {
     expect(await screen.findByText(RET)).toBeInTheDocument();
     expect((await kuyruk(factory)).map((e) => e.opId)).toEqual(once);
     expect(fisler(kasa)).toEqual([{ Latte: 1 }]);
+  });
+
+  it('basılmamış artış geri alınabilir, basılmış adet yine düşmez', async () => {
+    const { srv } = await kesikte('Çay', 'Çay');
+    await bas();
+    await arti('Çay');
+    await waitFor(() => expect(adet('Çay')).toBe(3));
+    await eksi('Çay');
+    await waitFor(() => expect(adet('Çay')).toBe(2));
+    expect(screen.queryByText(RET)).toBeNull();
+    await eksi('Çay');
+    expect(await screen.findByText(RET)).toBeInTheDocument();
+    expect(adet('Çay')).toBe(2);
+    await sunucuda(srv, { Çay: 2 }, [{ Çay: 2 }]);
+    // Sunucu gönderilmiş ürünün adedini düşürmez: geri alınan artış oraya "3, sonra 2" diye giderse çakışma olur.
+    const adetler = srv.applied.filter((c) => c.type === 'SET_QUANTITY').map((c) => c.quantity);
+    expect(adetler).toEqual([...adetler].sort((a, b) => a - b));
+  });
+
+  /** İki çay internet varken mutfağa gitti; sonra bağlantı kesildi. */
+  async function sunucudaGonderilmis() {
+    const srv = korumaSunucusu({ 'm-ayse': opsOf() });
+    ac(srv, factory, true);
+    await ekle('Çay');
+    await ekle('Çay');
+    await waitFor(() => expect(srv.applied).toHaveLength(2));
+    const [id, t] = [...srv.tickets.entries()][0];
+    srv.tickets.set(id, { ...t, version: t.version + 1, lines: t.lines.map((l) => ({ ...l, sent: true })) });
+    await ekle('Tost'); // güncel hal bu komutla iner
+    await bosaldi();
+    await screen.findByRole('button', { name: /^Çay, 2 adet.*kayda geçti/ });
+    await kes(srv);
+    return srv;
+  }
+
+  it('internet varken gönderilmiş ürün kesintide artırılınca yalnız artış basılır', async () => {
+    await sunucudaGonderilmis();
+    await arti('Çay');
+    await waitFor(() => expect(adet('Çay')).toBe(3));
+    await bas();
+    expect(fisler(kasa)).toEqual([{ Çay: 1 }]);
+  });
+
+  it('internet varken gönderilmiş ürünün notu kesintide değişince sipariş yeniden basılmaz', async () => {
+    await sunucudaGonderilmis();
+    await openLineTools('Çay');
+    await userEvent.click(screen.getByRole('button', { name: 'Çay notu' }));
+    const pencere = within(await screen.findByRole('dialog'));
+    await userEvent.type(pencere.getAllByRole('textbox')[0], 'demli');
+    await userEvent.click(pencere.getAllByRole('button', { name: /Kaydet/ })[0]);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const dugme = screen.queryByRole('button', { name: /^Mutfağa gönder/ }) as HTMLButtonElement | null;
+    if (dugme && !dugme.disabled) await userEvent.click(dugme);
+    await dur();
+    // Not değişikliği bildirilebilir; iki çay yeniden sipariş edilemez.
+    expect(kasa.isler.reduce((n, j) => n + (j.qty ?? 0), 0)).toBe(0);
   });
 });
