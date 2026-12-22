@@ -5,6 +5,7 @@ import { setLanguage, type PanelLanguage } from '../../../i18n';
 import { POS_LANGUAGES } from '../../../lib/posFloor';
 import type { PosApi } from '../posApi';
 import { translate } from '../terminalWords';
+import { Drawer } from './Drawer';
 import { RegisterReport } from './RegisterReport';
 import { Report } from './Report';
 import type { CourierList, CourierTotals, ProductList, ProductRow } from './ReportLists.types';
@@ -237,12 +238,12 @@ describe('eski sunucu', () => {
   });
 });
 
-describe('süzgeç', () => {
-  const pick = async (label: string, option: string) => {
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: label }));
-    fireEvent.click(await screen.findByRole('option', { name: option }));
-  };
+const pick = async (label: string, option: string) => {
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: label }));
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+};
 
+describe('süzgeç', () => {
   it('değişen süzgeç uygulanana kadar rapora ve fişe karışmaz', async () => {
     const { get, post } = open();
     await screen.findByText('₺1.130,20');
@@ -510,5 +511,249 @@ describe('birden çok para birimi: her tutar kendi biriminde', () => {
     render(<Report panel data={contract({ currency: null, currencies: ['EUR', 'TRY'], currencyTotals: totals })}/>);
     tab('Kuryeler');
     expect(cells('Ahmet')![1]).toBe('₺100,00');
+  });
+});
+
+describe('sonucu belirsiz baskı', () => {
+  /** Verilen yanıtları sırayla kullanır, bitince her isteği kuyruğa alır. */
+  const replies = (...list: Send[]): Send => (path, body) => (list.shift() ?? queued)(path, body);
+  const reject = (e: unknown): Send => () => Promise.reject(e);
+  const unsure = /Baskı sonucu alınamadı/;
+  const escape = async () => {
+    fireEvent.keyDown(dialog(), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Raporu yazdır' })).toBeNull());
+  };
+  const press = async (post: ReturnType<typeof open>['post'], name: string) => {
+    const n = post.mock.calls.length;
+    fireEvent.click(inDialog(name));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(n + 1));
+    return post.mock.calls[n];
+  };
+  const closed = () => waitFor(() => expect(screen.queryByRole('dialog', { name: 'Raporu yazdır' })).toBeNull());
+  /** Yeniden deneme biter, bilerek istenen sonraki baskı yeni bir iştir. */
+  const next = async (post: ReturnType<typeof open>['post']) => {
+    await closed();
+    await printDialog();
+    const call = await press(post, 'Yazdır');
+    await closed();
+    return call;
+  };
+
+  it('rapor yenilenince de aynı numarayla yeniden denenir', async () => {
+    let n = 0;
+    const { post } = open(undefined, (path, body) => n++ ? queued(path, body) : Promise.reject(lost()));
+    await printDialog();
+    fireEvent.click(inDialog('Yazdır'));
+    await within(dialog()).findByText(/Baskı sonucu alınamadı/);
+    fireEvent.keyDown(dialog(), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Yenile' }));
+    await printDialog();
+    fireEvent.click(within(dialog()).getAllByRole('button').pop()!);
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(post.mock.calls[1][1].clientRequestId).toBe(post.mock.calls[0][1].clientRequestId);
+  });
+
+  it('yeniden deneme 429 alınca numara kaybolmaz', async () => {
+    let n = 0;
+    const { post } = open(undefined, async (path, body) => {
+      n++;
+      if (n < 3) throw n === 1 ? lost() : new ApiError(429, 'Çok fazla istek');
+      return queued(path, body);
+    });
+    await printDialog();
+    fireEvent.click(inDialog('Yazdır'));
+    await within(dialog()).findByText(/Baskı sonucu alınamadı/);
+    fireEvent.click(inDialog('Yeniden dene'));
+    await within(dialog()).findByText(/Çok fazla istek/);
+    fireEvent.click(within(dialog()).getAllByRole('button').pop()!);
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
+    expect(post.mock.calls[2][1].clientRequestId).toBe(post.mock.calls[0][1].clientRequestId);
+  });
+
+  it.each<[string, Send]>([
+    ['bağlantı kopması', reject(lost())],
+    ['408', reject(new ApiError(408, 'Süre doldu'))],
+    ['429', reject(new ApiError(429, 'Çok fazla istek'))],
+    ['500', reject(new ApiError(500, 'Sorun var'))],
+    ['502', reject(new ApiError(502, 'Yanıt yok'))],
+    ['yarım gövde', reject(new SyntaxError('Unexpected end of JSON input'))],
+    ['boş gövde', async () => undefined],
+    ['durumsuz yanıt', async (_, body) => ({ clientRequestId: body.clientRequestId })],
+    ['başka işin yanıtı', async () => ({ clientRequestId: 'baska', status: 'PRINTED' })],
+  ])('%s: iki kez olsa da numara ve gövde aynı kalır, sonraki baskı yeni numara alır', async (_, reply) => {
+    const { post } = open(undefined, replies(reply, reply));
+    await printDialog();
+    const first = await press(post, 'Yazdır');
+    for (let i = 0; i < 2; i++) {
+      await waitFor(() => expect(inDialog('Yeniden dene')).toBeEnabled());
+      expect(within(dialog()).getAllByRole('alert')).toHaveLength(1);
+      expect(screen.queryByText(/kuyruğunda|gönderildi|yazdırıldı\./)).toBeNull();
+      await escape();
+      fireEvent.click(screen.getByRole('button', { name: 'Yenile' }));
+      await printDialog();
+      expect(await press(post, 'Yeniden dene')).toEqual(first);
+    }
+    const again = await next(post);
+    expect(again[1].clientRequestId).not.toBe(first[1].clientRequestId);
+    expect({ ...again[1], clientRequestId: '' }).toEqual({ ...first[1], clientRequestId: '' });
+  });
+
+  it('süzgeç, sekme, kategori ve seçenek değişse de ilk gövde gider; sonraki baskı ekrandaki raporundur', async () => {
+    const { post, get } = open(undefined, replies(reject(lost())));
+    await screen.findByText('₺1.130,20');
+    tab('Ürünler');
+    tab('Kahveler');
+    await printDialog();
+    const first = await press(post, 'Yazdır');
+    await within(dialog()).findByText(unsure);
+    await escape();
+    tab('Kahveler');
+    tab('Depozito');
+    fireEvent.click(screen.getByRole('switch'));
+    tab('Kuryeler');
+    await pick('Personel', 'Mine');
+    await pick('Terminal', 'Bar');
+    fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2025-12-30T05:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrele' }));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    await printDialog();
+    expect(post).toHaveBeenCalledTimes(1);
+    // Pencere ekrandaki raporu değil bekleyen işi anlatır ve değiştirtmez.
+    expect(within(dialog()).getByText('Vardiyam · Kahveler')).toBeVisible();
+    expect(checked()).toEqual([false, true, false, true]);
+    expect(within(dialog()).getByRole('group', { name: 'Kategoriler' }).closest('fieldset')).toBeDisabled();
+    expect(await press(post, 'Yeniden dene')).toEqual(first);
+    expect(first[1]).toMatchObject({ scope: 'shift', sections: ['PRODUCTS'], categories: ['Kahveler'], options: true });
+    expect(first[1]).not.toHaveProperty('memberId');
+    const again = await next(post);
+    expect(again[1]).toMatchObject({ scope: 'branch', memberId: 'p2', terminalId: 't1', from: '2025-12-30T05:00', sections: ['COURIERS'], categories: [], options: false });
+    expect(again[1].clientRequestId).not.toBe(first[1].clientRequestId);
+  });
+
+  it('şube raporunun bekleyen işi vardiya raporuna karışmaz', async () => {
+    const { post, get } = open(undefined, replies(reject(lost())));
+    await screen.findByText('₺1.130,20');
+    await pick('Terminal', 'Bar');
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrele' }));
+    await printDialog();
+    const first = await press(post, 'Yazdır');
+    await within(dialog()).findByText(unsure);
+    await escape();
+    fireEvent.click(screen.getByRole('button', { name: 'Vardiyam' }));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(3));
+    await printDialog();
+    expect(within(dialog()).getByText('Şube · 2026-01-02 05:00 · 2026-01-03 05:00')).toBeVisible();
+    expect(await press(post, 'Yeniden dene')).toEqual(first);
+    const again = await next(post);
+    expect(again[1]).toEqual({ scope: 'shift', clientRequestId: expect.any(String), sections: ['SUMMARY'], language: 'tr', categories: [], options: false });
+    expect(again[1].clientRequestId).not.toBe(first[1].clientRequestId);
+  });
+
+  it.each([400, 409, 422])('yeniden denemede kesin %i gelince eski iş bırakılır, yeni istek yeni numara alır', async status => {
+    const { post } = open(undefined, replies(reject(lost()), reject(new ApiError(status, 'Yazdırılamaz.'))));
+    await printDialog();
+    const first = await press(post, 'Yazdır');
+    await within(dialog()).findByText(unsure);
+    expect(await press(post, 'Yeniden dene')).toEqual(first);
+    expect(await within(dialog()).findByText('Yazdırılamaz.')).toBeVisible();
+    expect(within(dialog()).queryByText(unsure)).toBeNull();
+    const again = await press(post, 'Yazdır');
+    expect(again[1].clientRequestId).not.toBe(first[1].clientRequestId);
+  });
+
+  it.each([['PRINTED', 'Rapor yazdırıldı.'], ['DISPATCHED', 'Rapor Kasa yazıcısına gönderildi.'], ['FAILED', 'Kâğıt bitti.']])('sunucu iş zaten var (%s) derse onun durumu yazılır, sonraki baskı yenidir', async (status, message) => {
+    const { post } = open(undefined, replies(reject(lost()), async (_, body) => ({
+      clientRequestId: body.clientRequestId, jobId: 'is', status, duplicate: true, printerName: 'Kasa', error: status === 'FAILED' ? 'Kâğıt bitti.' : null,
+    })));
+    await printDialog();
+    const first = await press(post, 'Yazdır');
+    await within(dialog()).findByText(unsure);
+    expect(await press(post, 'Yeniden dene')).toEqual(first);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect((await next(post))[1].clientRequestId).not.toBe(first[1].clientRequestId);
+  });
+
+  it('yeniden denemeye çift dokunuş tek istek yollar', async () => {
+    let done = (): void => undefined;
+    const { post } = open(undefined, replies(reject(lost()), (path, body) => new Promise(ok => { done = () => ok(queued(path, body)); })));
+    await printDialog();
+    await press(post, 'Yazdır');
+    await within(dialog()).findByText(unsure);
+    const button = inDialog('Yeniden dene');
+    // İki dokunuş, düğme kilitli çizilmeden aynı anda gelir.
+    act(() => { button.click(); button.click(); });
+    // İstek sürerken pencere kapanmaz.
+    fireEvent.keyDown(dialog(), { key: 'Escape' });
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(inDialog('Vazgeç')).toBeDisabled();
+    await act(async () => done());
+    await closed();
+  });
+
+  it('Vazgeç bekleyen işi bırakır, sonraki baskı ekrandaki seçimle yeni iştir', async () => {
+    const { post } = open(undefined, replies(reject(lost())));
+    await printDialog();
+    const first = await press(post, 'Yazdır');
+    await within(dialog()).findByText(unsure);
+    fireEvent.click(inDialog('Vazgeç'));
+    await closed();
+    tab('Kuryeler');
+    const again = await next(post);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(again[1].sections).toEqual(['COURIERS']);
+    expect(again[1].clientRequestId).not.toBe(first[1].clientRequestId);
+  });
+
+  it.each([['başka kasiyer girince', 'u2', 'd'], ['başka iş günü açılınca', 'u', 'd2']])('%s önceki bekleyen iş görünmez ve gönderilmez', async (_, member, day) => {
+    let id = 'd';
+    const post = vi.fn(replies(reject(lost())));
+    const get = vi.fn(async (path: string) => path === '/day-end' ? { ...state, id } : stats());
+    const api = () => ({ drawer: { get, post } }) as unknown as PosApi;
+    const drawer = (memberId: string) => <Drawer api={api()} memberId={memberId} initial="report" dismiss={vi.fn()} lock={vi.fn()} onDayEnd={vi.fn()}/>;
+    const view = render(drawer('u'));
+    await screen.findByText('₺1.130,20');
+    await printDialog();
+    const first = await press(post, 'Yazdır');
+    await within(dialog()).findByText(unsure);
+    await escape();
+    id = day;
+    view.rerender(drawer(member));
+    await waitFor(() => expect(get.mock.calls.filter(c => c[0] !== '/day-end')).toHaveLength(2));
+    await screen.findByText('₺1.130,20');
+    await printDialog();
+    expect(within(dialog()).queryByText(unsure)).toBeNull();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect((await press(post, 'Yazdır'))[1].clientRequestId).not.toBe(first[1].clientRequestId);
+  });
+
+  it('ekran kapanıp açılınca kendiliğinden istek gitmez', async () => {
+    const { post, view } = open(undefined, replies(reject(lost())));
+    await printDialog();
+    await press(post, 'Yazdır');
+    await within(dialog()).findByText(unsure);
+    view.unmount();
+    const second = open(undefined, post);
+    await printDialog();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(second.post).not.toHaveBeenCalled();
+  });
+
+  it('yenilemede ve süzgeçte sekme, kategori, arama ve seçenek kalır', async () => {
+    const { get } = open();
+    await screen.findByText('₺1.130,20');
+    tab('Ürünler');
+    tab('Kahveler');
+    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.change(screen.getByLabelText('Ürün ara'), { target: { value: 'mocha' } });
+    for (const [i, name] of ['Yenile', 'Filtrele'].entries()) {
+      fireEvent.click(screen.getByRole('button', { name }));
+      await waitFor(() => expect(get).toHaveBeenCalledTimes(i + 2));
+      expect(await screen.findByLabelText('Ürün ara')).toHaveValue('mocha');
+      expect(screen.getByRole('button', { name: 'Ürünler' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: 'Kahveler' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('switch')).not.toBeChecked();
+      expect(screen.getAllByRole('rowheader')).toHaveLength(1);
+    }
   });
 });
