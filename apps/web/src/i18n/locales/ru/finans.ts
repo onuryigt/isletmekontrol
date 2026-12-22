@@ -1915,6 +1915,9 @@ const dict: Dictionary = {
   'Zayi kayıtlarını aç': 'Открыть записи о потерях',
   'Zorunlu, en az 3 karakter (ör. Kendi hesaplar arası virman).': 'Обязательно, не менее 3 символов (напр. Перевод между собственными счетами).',
   'Zorunlu, en az 3 karakter. Gerekçe kayıt altına alınır.': 'Обязательно, не менее 3 символов. Причина фиксируется в журнале.',
+  'Kayıt doğrulanamadı': 'Не удалось подтвердить запись',
+  'İlk istek kaydedilmiş olabilir. Tekrar denediğinizde aynı işlem numarası kullanılır. Yeni kayıt açmadan önce listeyi kontrol edin.': 'Первый запрос мог быть сохранён. При повторе используется тот же номер операции. Проверьте список перед созданием новой записи.',
+  'Yeni kayıt açmadan önce işlemi yaptığınız hesaptaki listeyi kontrol edin.': 'Перед созданием новой записи проверьте список в исходной учётной записи.',
 };
 
 export default dict;

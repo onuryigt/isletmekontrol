@@ -1915,6 +1915,9 @@ const dict: Dictionary = {
   'Zayi kayıtlarını aç': 'Open waste records',
   'Zorunlu, en az 3 karakter (ör. Kendi hesaplar arası virman).': 'Required, at least 3 characters (e.g. Transfer between own accounts).',
   'Zorunlu, en az 3 karakter. Gerekçe kayıt altına alınır.': 'Required, at least 3 characters. The reason is logged.',
+  'Kayıt doğrulanamadı': 'Could not confirm the record',
+  'İlk istek kaydedilmiş olabilir. Tekrar denediğinizde aynı işlem numarası kullanılır. Yeni kayıt açmadan önce listeyi kontrol edin.': 'The first request may have been saved. Retrying uses the same transaction ID. Check the list before creating another record.',
+  'Yeni kayıt açmadan önce işlemi yaptığınız hesaptaki listeyi kontrol edin.': 'Check the list in the original account before creating another record.',
 };
 
 export default dict;

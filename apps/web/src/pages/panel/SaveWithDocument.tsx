@@ -2,15 +2,17 @@ import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Linea
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState } from 'react';
 
-import type { Api } from '../../api/client';
+import type { Api, RequestInitExtra } from '../../api/client';
 import { ErrorAlert } from '../../components/common';
 import { t } from '../../i18n';
 import { useSession } from '../../lib/session';
 import { duringTransfer, reportMissingDocument } from './DocumentNotices';
+import { useFinancialRecord } from './useFinancialRecord';
 
 type Body = Record<string, unknown>;
 type Options<T> = {
-  write(api: Api, body: Body): Promise<T>;
+  create?: boolean;
+  write(api: Api, body: Body, init?: RequestInitExtra): Promise<T>;
   path(id: string): string;
   documentLink?(id: string): string;
   invalidate: string[];
@@ -81,11 +83,16 @@ export function useSaveWithDocument<T extends { id: string }>(options: Options<T
 
   // Kayıttan sonraki zorunlu adımlar formdan ayrı yürür. Pencere kapansa
   // da dosya gider. Ekrana özgü kapanış ise yalnız açık formda çalışır.
-  const record = useMutation({
-    networkMode: 'always', retry: false, gcTime: 0,
-    mutationFn: ({ body, config, current }: { body: Body; config: Options<T>; current(): boolean }) => duringTransfer(async () => {
-      if (!current()) throw new Error(t('Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.'));
-      const saved = await config.write(api, body);
+  const record = useFinancialRecord({
+    create: !!options.create,
+    invalidate: options.invalidate,
+    handlesRefresh: true,
+    onClose: options.onClose,
+    write: async (api, body, init) => {
+      const config = options;
+      const current = isCurrentSession;
+      const saved = await config.write(api, body, init);
+      if (init && !saved?.id) throw new Error(t('Kayıt doğrulanamadı'));
       if (current() && config.afterWrite) {
         try { await config.afterWrite(api, saved); } catch { /* Kayıt tamamlandı. Bağlama hatası ikinci kayıt açmamalı. */ }
       }
@@ -107,7 +114,7 @@ export function useSaveWithDocument<T extends { id: string }>(options: Options<T
         if (mounted.current && current()) setFirstError(e);
         return { saved, needsRetry: true };
       }
-    }),
+    },
   });
 
   function send(saved: T, file: File) {
@@ -122,7 +129,7 @@ export function useSaveWithDocument<T extends { id: string }>(options: Options<T
   function mutate(body: Body) {
     if (busy.current || pending) return;
     busy.current = true;
-    record.mutate({ body, config: options, current: isCurrentSession }, {
+    record.mutate(body, {
       onError: () => { busy.current = false; },
       onSuccess: ({ saved, needsRetry }) => {
         if (needsRetry) { busy.current = false; return; }
@@ -133,8 +140,7 @@ export function useSaveWithDocument<T extends { id: string }>(options: Options<T
   }
 
   const isPending = record.isPending || !!pending;
-  const uploading = record.isPending || attachment.isPending;
-
+  const uploading = record.inFlight || attachment.isPending;
   const dialog = pending && (
     <Dialog open fullWidth maxWidth="xs" aria-labelledby="saved-attachment-title">
       <DialogTitle id="saved-attachment-title">{t('Kayıt tamamlandı')}</DialogTitle>
@@ -177,5 +183,5 @@ export function useSaveWithDocument<T extends { id: string }>(options: Options<T
     </Dialog>
   );
 
-  return { mutate, error: record.error, isPending, dialog };
+  return { mutate, error: record.error, isPending, dialog: record.dialog ?? dialog };
 }
