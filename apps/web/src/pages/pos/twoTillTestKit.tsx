@@ -68,7 +68,7 @@ export class Kabuk {
   /** İşi alınmış, sonucu bekleyen fişler. */
   tutulan: TillJob[] = [];
   /** Yazıcıya ulaşan işler (`ok`: basıldı, çekmece açıldı). */
-  isler: { id: string; kind: string; ok: boolean }[] = [];
+  isler: { id: string; kind: string; ok: boolean; openDrawer: boolean }[] = [];
   /** İkinci kasaya dönen yanıt yolda kaybolsun mu (istek ana kasada işlenmiştir). */
   yanitKayip: (cmd: Json) => boolean = () => false;
   /** İkinci kasanın isteği ana kasaya hiç ulaşmasın mı. */
@@ -127,7 +127,7 @@ export class Kabuk {
     const out = oku<Json>(RESULT_KEY, {});
     for (const j of jobs) {
       out[j.id] = ok ? { ok: true, at: Date.now() } : { ok: false, code: 'DRIVER_ERROR', error: 'Kağıt bitti', at: Date.now() };
-      this.isler.push({ id: j.id, kind: j.kind, ok });
+      this.isler.push({ id: j.id, kind: j.kind, ok, openDrawer: !!j.document?.openDrawer });
     }
     yaz(RESULT_KEY, out);
   }
@@ -273,6 +273,21 @@ function kasaAc(srv: Server, id: string, ad: string, rol: 'hub' | 'client', o: {
       host.remove();
     },
   };
+}
+
+/** Bağlantı geldiğinde sunucuya gidecek ödeme komutunu doğrudan kuyruktan denetle. */
+export async function tekFisKontrolu(s: Sahne, ticketId: string, opId: string) {
+  expect(s.kabuk.isler).toEqual([{ id: `${opId}:${YAZICI}:RECEIPT`, kind: 'RECEIPT', ok: true, openDrawer: false }]);
+  const db = createPosDb(s.ana.depo);
+  try {
+    const payments = (await db.getAll<Json>('outbox')).filter(e => e.ticketId === ticketId && e.cmd?.type === 'PAY');
+    expect(payments).toHaveLength(1);
+    expect(payments[0].opId).toBe(opId);
+    expect(payments[0].cmd.localPrinted).toHaveLength(2);
+    expect(payments[0].cmd.localPrinted).toEqual(expect.arrayContaining(['DRAWER', `${YAZICI}:RECEIPT`]));
+  } finally {
+    db.close();
+  }
 }
 
 /** Bu adisyonun kalıcı kuyruktaki ödemeleri: hangi kasa, kaç kuruş. */
