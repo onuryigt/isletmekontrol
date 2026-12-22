@@ -213,6 +213,57 @@ describe('Unutulan gün', () => {
   });
 });
 
+describe('Yetki ve personel girişi', () => {
+  let k: Till;
+  beforeAll(async () => { k = await tillKit('Yetkili kasa'); });
+  afterAll(async () => k?.close());
+
+  it('kasayı kapatma ve günü bitirme yetkisi kişiye ve cihaza göre ayrı gelir', async () => {
+    const { M, W, A, kit, db, open, state } = k;
+    const seen = async (who: () => any) => { const { canCloseTill, canFinalizeDay } = (await who().get('/pos/day-end').expect(200)).body; return { canCloseTill, canFinalizeDay }; };
+    expect(await seen(M)).toEqual({ canCloseTill: false, canFinalizeDay: true });
+    const s = await open(0);
+    expect(await seen(M)).toEqual({ canCloseTill: true, canFinalizeDay: true });
+    // Ali ödeme alır ama kasa Mine'nin: sunucu kapatmayı da reddeder.
+    expect(await seen(W)).toEqual({ canCloseTill: false, canFinalizeDay: true });
+    await W().post(`/pos/drawers/${k.drawerId}/close`).send({ sessionId: s.id, cash: 0, banks: [], mobile: 0, carryOver: 0, endDay: false }).expect(403);
+
+    const profile = (await kit.api(A).post('/pos/terminal-profiles').send({ businessId: A.businessId, name: 'Sipariş', role: 'ORDER' }).expect(201)).body.id;
+    await db.query('UPDATE pos_terminals SET profile_id = $2 WHERE branch_id = $1', [A.branchId, profile]);
+    expect(await seen(M)).toEqual({ canCloseTill: false, canFinalizeDay: false });
+    await db.query('UPDATE pos_terminals SET profile_id = NULL WHERE branch_id = $1', [A.branchId]);
+
+    // Yalnız rapor gören kişi ekranı açar, kasayı kapatamaz, günü bitiremez.
+    const override = `/members/${k.manager.membershipId}/permission-overrides/POS_TAKE_PAYMENT`;
+    await kit.api(A).put(override).send({ effect: 'REVOKE', scope: 'BRANCH', note: 'Yalnız rapor' }).expect(200);
+    await k.login();
+    expect(await state()).toMatchObject({ canReport: true, canCloseTill: false, canFinalizeDay: false, session: { id: s.id } });
+    await k.count(s.id, { endDay: false }, 403);
+    await k.finish({}, 403);
+    await kit.api(A).delete(override).expect(r => expect(r.status).toBeLessThan(300));
+    await k.login();
+    await k.count(s.id, { endDay: false });
+  });
+
+  it('bugün bitince cihazdaki bütün girişler biter; unutulan gün bitince bugünün kasiyeri çalışır', async () => {
+    const { open, sell, count, finish, dayBack, items, state } = k;
+    await dayBack();
+    const s = await open(0);
+    const before = [k.M(), k.W()];
+    await finish({ businessDate: istDay(1) });
+    for (const staff of before) await staff.get('/pos/day-end').expect(200);
+    await sell(items.cay);
+    expect(await state()).toMatchObject({ session: { id: s.id }, canCloseTill: true });
+
+    await count(s.id, { cash: 2000, endDay: false });
+    const signedIn = [k.M(), k.W()];
+    await k.M().post('/pos/day-end/finish').send({ businessDate: istDay() }).expect(200);
+    for (const staff of signedIn) await staff.get('/pos/day-end').expect(401);
+    await k.login();
+    expect(await state()).toMatchObject({ closed: true });
+  });
+});
+
 describe('Unutulan kasa', () => {
   let k: Till;
   beforeAll(async () => { k = await tillKit('Dünden açık kasa'); });

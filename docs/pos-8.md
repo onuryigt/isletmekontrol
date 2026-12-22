@@ -252,10 +252,11 @@ Cihazsız alınan nakit dışı ödeme (panel, müşteri uygulaması) ve sağlay
 ### Uçlar
 
 - `POST /pos/day-end` ve `POST /pos/drawers/:id/close` isteğe bağlı `endDay` alır. `false` yalnız kasayı sayar: açık adisyon ve bekleyen onay durdurmaz; bekleyen ödeme, kuryedeki nakit ve gönderilmemiş çevrimdışı ödeme durdurur. Finans kapanışı ve Z oluşmaz.
-- `POST /pos/day-end/finish`, gövde `{"businessDate":"2026-12-21","print":false,"offlineQueueAck":false}`. Kasa yeniden sayılmaz; günün sayımları birleşir. `businessDate` yalnız unutulan gün için gerekir. Hatalar: `DAY_CLOSED`, `TILLS_OPEN` (`tills`), `NO_SESSION`, `UNCOUNTED_PAYMENTS` (`tills`: `count`, `amount`, `currencyTotals`) ve gün sonunun bilinen hataları.
+- `POST /pos/day-end/finish`, gövde `{"businessDate":"2026-12-21","print":false,"offlineQueueAck":false}`. Kasa yeniden sayılmaz; günün sayımları birleşir. `businessDate` yalnız unutulan gün için gerekir. Bugünün günü bitince bu cihazdaki personel girişleri biter, tek adımlı gün sonundaki gibi yeniden giriş istenir. Unutulan gün bitince girişler sürer, bugünün kasası çalışmaya devam eder. Hatalar: `DAY_CLOSED`, `TILLS_OPEN` (`tills`), `NO_SESSION`, `UNCOUNTED_PAYMENTS` (`tills`: `count`, `amount`, `currencyTotals`) ve gün sonunun bilinen hataları.
 - Gün sonu yanıtına `dayEnded`, `part`, `tills`, `unassignedExpenses`, `noTill` ve `dayDifference` eklenir; geç iade varsa `lateRefunds`.
 - `tills` satırında ve `GET /pos/day-end` `session` içinde `previousCarryOver` (aynı kasada son sayımda bırakılan) ve `openingDifference` (açılış eksi bırakılan) vardır; önceki sayım yoksa ikisi de null. Fark yalnız gösterilir, hiçbir toplama girmez.
 - `GET /pos/day-end` şunları ekler: `drawer`, `part`, `tills`, `canFinishDay`, `finishBlock`, `unfinishedDays`, `tillControl`. `tillControl.lateOffline`, cihaz saati bu açılıştan önce olan çevrimdışı ödemelerdir.
+- `canCloseTill` ve `canFinalizeDay` yetkiyi söyler. `canCloseTill`: bu kişi bu cihazda açık kasayı kapatabilir; açık kasa yoksa `false`. `canFinalizeDay`: bu kişi bu cihazda gün sonu alabilir (ödeme yetkisi ve ödeme alan cihaz); açık kasa ya da engel olsa da değişmez, günün hazır olup olmadığını `canFinishDay` ve `finishBlock` söyler. Unutulan gün için de geçerlidir.
 - `GET /pos-admin/mobile/notices` yanıtına, kasası sayılmış ama gün sonu alınmamış gün varsa `unfinishedDays` eklenir.
 
 ### Günün toplamı

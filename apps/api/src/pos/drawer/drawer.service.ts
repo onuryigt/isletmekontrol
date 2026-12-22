@@ -86,10 +86,13 @@ const tillView = (s: PosDrawerSession, count: Pick<SessionCount, 'cash' | 'diff'
 const countView = ({ cash, banks, card, mobile, denominations, diff, note, totalDiff }: SessionCount) => ({ cash, banks, card, mobile, denominations, diff, note, totalDiff });
 
 type CountDetail = { expected: number; diff: number; courierOutside: number };
-/** Ara sayımın beklenen tutarı ve farkı yalnız rapor yetkisi olana verilir. */
 /** Açık kasayı kim sayabilir: onay yetkisi olan ya da ödeme alabilen kasiyerin kendisi. */
 const canSpotCount = (ctx: StaffCtx, cashierId?: string) =>
   permission(ctx, 'POS_APPROVE') || (cashierId === ctx.membershipId && permission(ctx, 'POS_TAKE_PAYMENT'));
+/** Kasayı kapatmak, açmak ve günü bitirmek ödeme alabilen kişi ve cihaz ister. */
+const canPayHere = async (tx: Tx, ctx: StaffCtx) => permission(ctx, 'POS_TAKE_PAYMENT') && canTakePayment((await terminalSettings(tx, ctx.terminalId)).role);
+const holdsTill = (ctx: StaffCtx, cashierId: string) => cashierId === ctx.membershipId || permission(ctx, 'POS_MANAGE');
+/** Ara sayımın beklenen tutarı ve farkı yalnız rapor yetkisi olana verilir. */
 async function spotCounts(tx: Tx, branchId: string, sessionIds: string[], reports: boolean) {
   const rows = sessionIds.length ? await tx.posCashMovement.findMany({ where: { branchId, sessionId: { in: sessionIds }, kind: 'COUNT' }, orderBy: { createdAt: 'asc' } }) : [];
   return rows.map(r => {
@@ -134,8 +137,8 @@ export class DrawerService {
     const s = await active(tx, ctx.branchId);
     if (!s) conflict('DRAWER_REQUIRED', tmsg('Önce kasayı başlatın.'));
     if (drawerId && drawerId !== s.drawerId) throw missing();
-    if (!permission(ctx, 'POS_TAKE_PAYMENT') || !canTakePayment((await terminalSettings(tx, ctx.terminalId)).role)) throw new ForbiddenException();
-    if (s.cashierId !== ctx.membershipId && !permission(ctx, 'POS_MANAGE')) throw new ForbiddenException('Önce kasayı devralın.');
+    if (!await canPayHere(tx, ctx)) throw new ForbiddenException();
+    if (!holdsTill(ctx, s.cashierId)) throw new ForbiddenException('Önce kasayı devralın.');
     return s;
   }
 
@@ -179,6 +182,7 @@ export class DrawerService {
       const counts = session ? await spotCounts(tx, branchId, [session.id], canReport) : [];
       const offline = await offlineChecks(tx, p);
       const today = businessToday(p.site, now);
+      const payer = await canPayHere(tx, ctx);
       const block = await this.finishBlock(tx, p, { session, counted: days.length, closed, control, past: p.day < today });
       const late = session ? await tx.posTicketPayment.findMany({ where: { accountId, drawerSessionId: session.id, offline: true, status: 'SUCCESS',
         clientAt: { lt: session.openedAt } }, select: { kind: true, amount: true, tip: true } }) : [];
@@ -194,6 +198,7 @@ export class DrawerService {
         tills: [{ id: drawer.id, name: MAIN_TILL, main: true, countedToday: days.length, session: session && { id: session.id, cashier: session.cashier,
           openedAt: session.openedAt, businessDate: dayOf(session.businessDate), overdue: overdueTill(session, today) } }],
         canFinishDay: !session && !closed && days.length > 0, finishBlock: block,
+        canCloseTill: !!session && payer && holdsTill(ctx, session.cashierId), canFinalizeDay: payer,
         unfinishedDays: (await unfinishedDays(tx, accountId, [branchId])).map(d => d.businessDate).filter(d => d < today && (!session || d !== dayOf(session.businessDate))),
         tillControl: { pending: control.pending, pendingVoid: control.pendingVoid, couriers: control.couriers, offline: { queues: offline.queues },
           lateOffline: { count: late.length, cash: sum(late, y => y.kind === 'CASH' ? y.amount : 0) } } };
@@ -485,10 +490,15 @@ export class DrawerService {
       const site = await coveredBranch(tx, ctx.access, branchId, ['POS_TAKE_PAYMENT']);
       const p = await period(tx, site, now, dayOf(s.businessDate));
       const result = input.endDay === false ? await this.countOnly(tx, ctx, s, p, input, now) : await this.countAndFinish(tx, ctx, s, p, input, now);
-      await tx.posAccessGrant.deleteMany({ where: { terminalId: ctx.terminalId, kind: 'SESSION', membershipId: ctx.membershipId } });
-      await tx.posTerminal.update({ where: { id: ctx.terminalId }, data: { staffSessionsValidAfter: now } });
+      await this.endStaff(tx, ctx, now);
       return result;
     });
+  }
+
+  /** Bu cihazdaki personel girişlerini bitirir. */
+  private async endStaff(tx: Tx, ctx: StaffCtx, now: Date) {
+    await tx.posAccessGrant.deleteMany({ where: { terminalId: ctx.terminalId, kind: 'SESSION', membershipId: ctx.membershipId } });
+    await tx.posTerminal.update({ where: { id: ctx.terminalId }, data: { staffSessionsValidAfter: now } });
   }
 
   /** Şubenin kasa kilidi altında çalışır; ödeme silen işlemle karşılıklı beklemede baştan dener. */
@@ -563,7 +573,7 @@ export class DrawerService {
     return this.locked(ctx, async tx => {
       const { branchId, accountId } = ctx;
       const site = await coveredBranch(tx, ctx.access, branchId, ['POS_TAKE_PAYMENT']);
-      if (!canTakePayment((await terminalSettings(tx, ctx.terminalId)).role)) throw new ForbiddenException();
+      if (!await canPayHere(tx, ctx)) throw new ForbiddenException();
       const now = new Date();
       const p = await period(tx, site, now, input.businessDate);
       if (await dayClosed(tx, accountId, branchId, p.day)) conflict('DAY_CLOSED', tmsg('Bu iş günü kapandı.'));
@@ -578,7 +588,10 @@ export class DrawerService {
       checkEnd(summary.control);
       const offline = await offlineChecks(tx, p);
       this.assertQueues(offline.queues, input.offlineQueueAck);
-      return this.finishDay(tx, ctx, p, { summary, offline, print: input.print }, now);
+      const result = await this.finishDay(tx, ctx, p, { summary, offline, print: input.print }, now);
+      // Unutulan gün kapanırken bugünün kasası ve kasiyeri çalışmayı sürdürür.
+      if (p.day === businessToday(p.site, now)) await this.endStaff(tx, ctx, now);
+      return result;
     });
   }
 

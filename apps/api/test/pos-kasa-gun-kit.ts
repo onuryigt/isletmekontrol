@@ -30,6 +30,8 @@ export async function tillKit(name: string, modules: string[] = []) {
   const finish = async (body: object = {}, status = 200) => {
     const res = await M().post('/pos/day-end/finish').send(body);
     if (res.status !== status) throw new Error(`Beklenen ${status}, gelen ${res.status}: ${JSON.stringify(res.body)}`);
+    // Bugünün günü bitince girişler de biter; unutulan gün bitince sürer.
+    if (status === 200 && !('businessDate' in body)) await login();
     return res.body;
   };
   const rows = async (sql: string, extra: unknown[] = []) => (await db.query(sql, [A.branchId, ...extra])).rows;

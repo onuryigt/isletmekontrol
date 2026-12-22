@@ -108,6 +108,7 @@ describe('Kasa ve gün yarışları', () => {
     await k.db.query('DELETE FROM pos_day_closes WHERE branch_id = $1', [k.A.branchId]);
     // Önceki deneme günü kapattıysa sayımlar yeniden gün bekler.
     await k.db.query(`UPDATE pos_drawer_sessions SET snapshot = snapshot - 'dayCloseId' WHERE branch_id = $1`, [k.A.branchId]);
+    await k.login();
     const finish = send('/pos/day-end/finish', {});
     const sale = await together(finish, finish, send('/pos/tickets', { clientOpId: randomUUID() }));
     const [a, b, ticket] = sale;
@@ -115,11 +116,19 @@ describe('Kasa ve gün yarışları', () => {
     if (ticket.status === 200) {
       expect(codes([a, b])).toEqual(['OPEN_TICKETS', 'OPEN_TICKETS']);
       await k.db.query(`UPDATE pos_tickets SET status = 'CANCELLED', closed_at = now() WHERE branch_id = $1 AND status = 'OPEN'`, [k.A.branchId]);
-      expect(codes(await together(finish, finish))).toEqual([200, 'DAY_CLOSED']);
+      const ends = await together(finish, finish);
+      expect(ends.filter(r => r.status === 200)).toHaveLength(1);
     } else {
-      expect(ticket.body.code).toBe('DAY_CLOSED');
-      expect(codes([a, b])).toEqual([200, 'DAY_CLOSED']);
+      // Gün bitince cihazın girişi de biter: geç kalan istek ikisinden birini görür.
+      const late = ['DAY_CLOSED', 'POS_SESSION_REQUIRED'];
+      expect(late).toContain(ticket.body.code);
+      expect([a, b].filter(r => r.status === 200)).toHaveLength(1);
+      expect(late).toContain([a, b].find(r => r.status !== 200)!.body.code);
     }
+    // Yeniden giriş yapılınca gün kuralı yine satışı ve ikinci gün sonunu durdurur.
+    await k.login();
+    expect((await send('/pos/tickets', { clientOpId: randomUUID() })()).body.code).toBe('DAY_CLOSED');
+    expect((await send('/pos/day-end/finish', {})()).body.code).toBe('DAY_CLOSED');
     for (const table of ['pos_drawer_days', 'cash_closings', 'pos_day_closes']) expect(await k.rows(`SELECT 1 FROM ${table} WHERE branch_id = $1`)).toHaveLength(1);
   });
 });
