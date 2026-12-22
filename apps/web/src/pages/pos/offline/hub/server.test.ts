@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { memoryDb } from '../idb';
-import { HUB_LIMITS, type CommandResponse, type HubErrorBody, type LockResponse, type StateBroadcast } from './protocol';
+import { HUB_LIMITS, type CommandResponse, type HubErrorBody, type HubLine, type HubTicket, type LockResponse, type StateBroadcast } from './protocol';
 import { answerState, HubState, idbRelayLog, payStale, type RelayLog } from './server';
 import { cmdEntry, fakeHub, openEntry, req } from './testkit';
 
@@ -291,5 +291,32 @@ describe('ana kasa: durum yayını', () => {
     expect(payStale({ amount: 4000, expectedRemaining: 10000 }, view(undefined))).toBeNull();
     expect(payStale({ amount: 4000, expectedRemaining: 1 }, view(0, true))).toBeNull();
     expect(payStale({ amount: 4000 }, null)).toBeNull();
+  });
+
+  it('§24: fiyatı bilinmeyen kalem indirimli adisyondaysa ya da tutar doğrulanamadıysa karar buluta kalmaz, ödeme durur', () => {
+    const view = (ticket: Partial<HubTicket>, line: Partial<HubLine> = {}) => ({
+      open: true, lines: [],
+      ticket: { id: 't', tableId: null, label: 'Ç-1', version: 1, total: 10000, paid: 0, lockedBy: null, lines: [{ id: 'L', name: 'X', quantity: 1, note: null, total: 10000, incomplete: true as const, ...line }], ...ticket },
+    });
+    const cmd = { amount: 4000, expectedRemaining: 10000 };
+    const discount = { type: 'PERCENT' as const, value: 1000, amount: 1000, name: null };
+    // İndirimsiz: eskisi gibi buluta kalır.
+    expect(payStale(cmd, view({}))).toBeNull();
+    expect(payStale(cmd, view({ discount: null, discountTotal: 0, treatTotal: 0, promoTotal: 0, serviceCharge: null }))).toBeNull();
+    const priced: [Partial<HubTicket>, Partial<HubLine>?][] = [
+      [{ discount }], [{ discountTotal: 1000 }], [{ treatTotal: 1000 }], [{ promoTotal: 1000 }],
+      [{ serviceCharge: { type: 'FIXED', value: 500, amount: 500, guestCountMissing: false } }],
+      [{}, { discount }], [{}, { treat: true }], [{}, { promo: 500 }],
+      // Ana kasanın kendi işareti kalemden bağımsız geçerlidir; ödenen bilinmese de durur.
+      [{ priceIncomplete: true }, { incomplete: undefined }], [{ priceIncomplete: true, paid: undefined }, { incomplete: undefined }],
+    ];
+    for (const [ticket, line] of priced) expect(payStale(cmd, view(ticket, line)), JSON.stringify([ticket, line])).toMatch(/Para almayın/);
+  });
+
+  it('§24: indirimli adisyonda kalan, satır toplamından değil net tutardan hesaplanır', () => {
+    const view = { open: true, lines: [], ticket: { id: 't', tableId: null, label: 'Ç-1', version: 1, total: 10000, net: 9000, paid: 4000, lockedBy: null, lines: [{ id: 'L', name: 'X', quantity: 1, note: null, total: 10000 }] } };
+    expect(payStale({ amount: 5000, expectedRemaining: 5000 }, view)).toBeNull();
+    expect(payStale({ amount: 5000, expectedRemaining: 6000 }, view)).toMatch(/kalan 5000/);
+    expect(payStale({ amount: 5001 }, view)).toMatch(/kalandan fazla/);
   });
 });

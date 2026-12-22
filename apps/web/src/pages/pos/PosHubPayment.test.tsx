@@ -94,3 +94,54 @@ describe('§24 ikinci kasadan kesintide nakit (ekran)', () => {
     await waitFor(() => expect(srv.paymentsByOp.size).toBe(1));
   });
 });
+
+describe('kesintide indirimli adisyona ürün eklenince ödeme (ekran)', () => {
+  /** Yoğun makinede ekran bir saniyede yetişmeyebilir. */
+  const slow = { timeout: 15_000 };
+  /** Sunucunun her yanıtındaki adisyona %10 indirim ekler; `cap` verilmezse eski sunucu gibi tavan alanı yoktur. */
+  function withDiscount(srv: ReturnType<typeof offlineServer>, cap: { maxAmount?: number | null }) {
+    const real = srv.fetchImpl;
+    const patch = (v: unknown): unknown => {
+      if (Array.isArray(v)) return v.map(patch);
+      if (!v || typeof v !== 'object') return v;
+      const o = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, patch(x)])) as Record<string, unknown>;
+      if (!Array.isArray(o.lines) || !Array.isArray(o.payments) || typeof o.total !== 'number') return o;
+      const amount = Math.round(o.total / 10);
+      const total = o.total - amount;
+      return { ...o, subtotal: o.total, discountTotal: amount, total, remaining: total, discount: { type: 'PERCENT', value: 1000, amount, name: 'Öğrenci', reason: null, byName: null, ...cap } };
+    };
+    srv.fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const res = await real(input, init);
+      const text = await res.text();
+      return new Response(text ? JSON.stringify(patch(JSON.parse(text))) : null, { status: res.status, headers: res.headers });
+    }) as typeof fetch;
+    return srv;
+  }
+
+  /** Bağlantı varken çay (₺15,00, net ₺13,50), kesikte tost (₺60,00) eklenir. */
+  async function addOffline(cap: { maxAmount?: number | null }) {
+    const srv = withDiscount(offlineServer({ replay: true }), cap);
+    renderPos(srv, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }, slow));
+    await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺13,50'), slow);
+    srv.net.down = true;
+    await userEvent.click(screen.getByRole('button', { name: /^Tost, ₺/ }));
+    await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺67,50'), slow);
+  }
+
+  it('tavan biliniyorsa net tutar hesaplanır ve nakit alınır', async () => {
+    await addOffline({ maxAmount: null });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled(), slow);
+    expect(screen.queryByText(/Hesap tutarı doğrulanamadı/)).not.toBeInTheDocument();
+  });
+
+  it('tavan bilinmiyorsa ödeme durur ve nedeni yazar; ürün eklemek sürer', async () => {
+    await addOffline({});
+    expect(await screen.findByText(/Hesap tutarı doğrulanamadı/, undefined, slow)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /^Tost, ₺/ }));
+    await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺121,50'), slow);
+    // Düğme işlem sürerken de kısa süre kapalıdır: ekran yerleştikten sonra da kapalı kaldığına bakılır.
+    await new Promise((r) => setTimeout(r, 1_000));
+    expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+  });
+});
