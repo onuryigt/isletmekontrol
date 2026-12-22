@@ -971,15 +971,25 @@ export class OfflineRuntime {
       case 'cashdiff':
         void this.log.add('resolved', `Kasa farkı (${this.staff?.name ?? 'personel'}): ${this.describe(e.entry)} için kaydedilen fark — ${fmtMoney(e.amount)} ${e.resolution === 'REFUNDED' ? 'müşteriye iade edildi' : 'kasada fazla'}.`);
         break;
+      case 'paymentVerified': {
+        const text = e.outcome === 'paid'
+          ? 'Ödeme adisyona daha önce işlenmiş. Kasa farkı yazılmadı. Yeniden para almayın veya iade yapmayın.'
+          : 'İade kaydı doğrulandı. Müşteriye ikinci kez para vermeyin.';
+        void this.log.add('resolved', `${this.describe(e.entry)} · ${e.entry.staffName} · ${e.entry.opId} · ${text}`);
+        this.ui({ type: 'toast', severity: 'warning', text: `${this.ticketName(e.entry.ticketId)} · ${text}` });
+        break;
+      }
       case 'hubpay': {
         // §24: ana kasa (ve kayıt) için kısa bilgi: hesap değişmişti ya da fazla tahsilat kasa farkına yazıldı.
-        const who = `${e.entry.origin?.terminalName ?? 'İkinci kasa'} · ${e.entry.staffName}`;
+        const who = `${e.entry.origin?.terminalName ?? this.ticketName(e.entry.ticketId)} · ${e.entry.staffName}`;
         const text = e.manager
           ? `Yöneticide: ${who} — ${this.describe(e.entry)} bulutta işlenemedi (${e.manager.message}). Kayıt kuyruktan çıktı, bu günlükte duruyor; para izi panelde (kasa farkı / denetim kaydı). Yönetici çözecek.`
           : e.hubRejected
           ? `Ana kasa ödemeyi almadı (${e.hubRejected.message}). ${this.describe(e.entry)} bu cihazda kayıtlı; internet gelince buluta gider. Parayı yeniden tahsil etmeyin.`
+          : e.held?.resolution === 'REFUNDED'
+          ? `${who} · ${fmtMoney(e.held.amount)} için iade kayıtlı. İkinci kez para vermeyin.`
           : e.held
-          ? `${who}: ${this.describe(e.entry)} — ${e.held.applied ? `${fmtMoney(e.held.applied)} adisyona işlendi, ` : ''}${fmtMoney(e.held.amount)} kasa farkına yazıldı (${HELD_TEXT[e.held.reason] ?? e.held.reason}). İade/kontrol gerekli.`
+          ? `${who}: ${this.describe(e.entry)} — ${e.held.applied ? `${fmtMoney(e.held.applied)} adisyona işlendi, ` : ''}${fmtMoney(e.held.amount)} kasa farkına yazıldı (${HELD_TEXT[e.held.reason] ?? e.held.reason}). Para almadan veya iade yapmadan önce kasa hareketlerini kontrol edin.`
           : e.rebased
             ? `${who}: hesap değişmişti, ödeme ${fmtMoney(e.rebased.amount)} ile işlendi (güncel kalan ${fmtMoney(e.rebased.remaining)}${e.rebased.change ? `, para üstü ${fmtMoney(e.rebased.change)}` : ''}).`
             : '';
