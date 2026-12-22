@@ -143,6 +143,10 @@ export interface HubPrintReport {
    * gelince sunucu basar.
    */
   missed: { station: string; reason: 'NO_PRINTER' | 'FAILED' | 'NO_KIT' }[];
+  /** Gönderim bilgisi, yazıcı yanıtı veya basılan miktar kontrol gerektiriyor. */
+  kitchenCheck?: boolean;
+  /** Aynı yazıcıya düşen miktar iki kasada farklı. */
+  kitchenQuantityMismatch?: boolean;
 }
 
 /** İstemcinin gönderdiği kayıt: `OutboxEntry` alanları + `origin`. */
@@ -246,6 +250,8 @@ export interface HubTicket {
   total: number;
   /** §24: ödenen (sunucu + bekleyen + ana kasa kuyruğundaki ödemeler). Eski ana kasa yollamaz. */
   paid?: number;
+  /** Ödenenin tamamı kesinleşmiş. Önceki sürümde yok, bekleyen tutar içeriyor olabilir. */
+  paidConfirmed?: true;
   /** `paid` içindeki kuyruk ödemeleri (`opId` → tutar): cihaz kendi ödemesini iki kez saymasın. */
   paidOps?: Record<string, number>;
   /** Birleşen satıra kesin adet verildi veya satır silindi. Bu eklemeyi yeniden uygulama. */
@@ -387,7 +393,7 @@ const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
 const KITCHEN_MARK = /^[0-9a-fA-F-]{36}:KITCHEN:\d{1,9}$/;
 /** Ödeme işareti: fiş (`<yazıcı>:RECEIPT`) ve çekmece (`DRAWER`), §22. */
 const PAY_MARK = /^(?:[0-9a-fA-F-]{36}:RECEIPT|DRAWER)$/;
-const MAX_MARKS = 40;
+export const MAX_PRINT_MARKS = 40;
 
 function command(v: unknown, where: string): TicketCommand {
   if (!isObj(v) || typeof v.type !== 'string') throw new Bad('HUB_BAD_REQUEST', `${where}.type: metin bekleniyor`);
@@ -405,7 +411,7 @@ function command(v: unknown, where: string): TicketCommand {
     // Mutfağa henüz gönderilmemiş ürünleri kasa, kapanış sırasında
     // mutfak fişiyle birlikte basabilir. SEND yine yalnız mutfak içindir.
     const marks = o.localPrinted;
-    if (marks !== undefined && (!Array.isArray(marks) || marks.length > MAX_MARKS ||
+    if (marks !== undefined && (!Array.isArray(marks) || marks.length > MAX_PRINT_MARKS ||
       marks.some(m => typeof m !== 'string' || (!PAY_MARK.test(m) && !KITCHEN_MARK.test(m))))) {
       throw new Bad('HUB_BAD_REQUEST', `${where}.localPrinted: fiş, mutfak veya çekmece işaretleri bekleniyor`);
     }
@@ -418,7 +424,7 @@ function command(v: unknown, where: string): TicketCommand {
   optType(o, 'holdCourses', where, ['boolean']);
   if (o.localPrinted !== undefined) {
     const marks = o.localPrinted;
-    if (!Array.isArray(marks) || marks.length > MAX_MARKS || marks.some((m) => typeof m !== 'string' || !KITCHEN_MARK.test(m))) {
+    if (!Array.isArray(marks) || marks.length > MAX_PRINT_MARKS || marks.some((m) => typeof m !== 'string' || !KITCHEN_MARK.test(m))) {
       throw new Bad('HUB_BAD_REQUEST', `${where}.localPrinted: mutfak işareti listesi bekleniyor`);
     }
   }
