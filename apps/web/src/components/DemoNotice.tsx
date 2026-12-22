@@ -6,7 +6,7 @@ import { useT } from '../i18n';
 
 const LAST_DEMO = 'ik.demo.last';
 
-function readDemo() {
+export function readDemo() {
   const env = (window as Window & { __APP_ENV__?: string }).__APP_ENV__;
   if (env !== undefined) return env === 'demo';
   // Çevrimdışı açılışta runtime-config.js gelmez. Yalnız bu adresteki son işareti kullan.

@@ -511,6 +511,7 @@ export interface FloorView {
   serverNow: string;
   settingsVersion: string;
   areas: FloorArea[];
+  dayClosed?: boolean;
   quickTickets: FloorTicket[];
 }
 

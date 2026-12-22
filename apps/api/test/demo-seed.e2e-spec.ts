@@ -8,7 +8,7 @@ import request from 'supertest';
 
 import { verifyPassword } from '../src/auth/password';
 import { PrismaService } from '../src/db/prisma.service';
-import { DEMO_OWNER_EMAIL, DEMO_OWNER_PHONE, DEMO_PASSWORD } from '../src/demo/demo-data';
+import { DEMO_OWNER_EMAIL, DEMO_OWNER_PHONE, DEMO_PASSWORD, MENU } from '../src/demo/demo-data';
 import { RECIPES } from '../src/demo/demo-ornek-mal';
 import { demoInternals, demoState, removeDemo, runDemoSeed } from '../src/demo/demo-seed';
 import { pinProblem } from '../src/pos/pin';
@@ -185,14 +185,14 @@ describe('Demo verisi', () => {
     const products = await get(`/stock/products?businessId=${businessId}`);
     const nameOf = new Map<string, string>(products.items.map((p: any) => [p.id, p.name]));
     const { sold, moved } = await db.run({ accountId }, async (tx) => ({
-      sold: await tx.saleItem.findMany({ where: { sale: { businessId, type: 'SALE', status: 'COMPLETED', source: { kind: 'API' }, businessDate: { gte: new Date(`${week}T00:00:00Z`) } } }, select: { productCode: true, quantity: true } }),
+      sold: await tx.saleItem.findMany({ where: { sale: { businessId, status: 'COMPLETED', source: { kind: 'API' }, businessDate: { gte: new Date(`${week}T00:00:00Z`) } } }, select: { productCode: true, quantity: true, sale: { select: { type: true } } } }),
       moved: await tx.$queryRaw<{ product_id: string; quantity: number }[]>`
         SELECT m.product_id, sum(m.quantity)::float8 AS quantity FROM stock_movements m
         JOIN sales s ON s.id::text = m.source_id::text JOIN sales_sources src ON src.id = s.source_id
         WHERE m.source_type = 'SALE' AND src.kind = 'API' GROUP BY 1`,
     }));
     const wanted = new Map<string, number>();
-    for (const i of sold) for (const [name, q] of RECIPES[i.productCode!] ?? []) wanted.set(name, (wanted.get(name) ?? 0) + q * Number(i.quantity));
+    for (const i of sold) for (const [name, q] of RECIPES[i.productCode!] ?? []) wanted.set(name, (wanted.get(name) ?? 0) + (i.sale.type === 'RETURN' ? -1 : 1) * q * Number(i.quantity)); // iade stoğa döner
     expect(wanted.size).toBeGreaterThan(25);
     for (const [name, q] of wanted) expect(-(moved.find((m) => nameOf.get(m.product_id) === name)?.quantity ?? 0)).toBeCloseTo(q, 2);
     const critical = await get(`/stock/levels/critical?businessId=${businessId}`);
@@ -317,6 +317,11 @@ describe('Demo verisi', () => {
     expect(res.accountId).not.toBe(accountId);
     const login = await as(app, '').post('/auth/login').send({ email: DEMO_OWNER_EMAIL, password: DEMO_PASSWORD }).expect(200);
     expect(login.body.accessToken).toBeTruthy();
+    // Az fişli kurulumda da satış ekranında her ürün vardır (menü satılmış ürünlerden kurulur).
+    const api = as(app, login.body.accessToken, res.accountId);
+    const [branch] = (await api.get('/me/branches?permission=POS_MANAGE').expect(200)).body;
+    const menu = (await api.get(`/pos/menu?businessId=${branch.businessId}`).expect(200)).body;
+    expect(menu.items.map((i: { name: string }) => i.name)).toEqual(expect.arrayContaining(MENU.map((m) => m.name)));
     expect((await demoState(db)).kind).toBe('complete');
   }, 600_000);
 

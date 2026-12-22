@@ -1,3 +1,4 @@
+import { readDemo } from '../../components/DemoNotice';
 import TvOutlined from '@mui/icons-material/TvOutlined';
 import ExtensionOutlined from '@mui/icons-material/ExtensionOutlined';
 import AppsRounded from '@mui/icons-material/AppsRounded';
@@ -72,10 +73,10 @@ function AccountLinks({ signedIn, desktop = false }: { signedIn: boolean; deskto
           {roofStorefront ? 'Panel girişi' : 'Giriş yap'}
         </Button>
       )}
-      <Button component={RouterLink} to={signedIn ? siteLinks.panel : siteLinks.signup} variant="contained"
+      {(signedIn || !readDemo()) && <Button component={RouterLink} to={signedIn ? siteLinks.panel : siteLinks.signup} variant="contained"
         sx={{ bgcolor: brandColors.mint, color: brandColors.ink, px: 2.5, '&:hover': { bgcolor: 'white' } }}>
         {signedIn ? 'Panele git' : 'Ücretsiz deneyin'}
-      </Button>
+      </Button>}
     </Stack>
   );
 }
@@ -188,7 +189,7 @@ function Footer() {
     { title: 'Hesap', links: [
       { label: roofStorefront ? 'Panel girişi' : 'Giriş yap', to: siteLinks.login },
       ...(roofStorefront ? [{ label: 'Kasayı aç', to: siteLinks.cashRegister }] : []),
-      { label: 'Ücretsiz deneyin', to: siteLinks.signup },
+      ...(!readDemo() ? [{ label: 'Ücretsiz deneyin', to: siteLinks.signup }] : []),
     ] },
   ];
   return (

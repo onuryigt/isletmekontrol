@@ -74,11 +74,16 @@ const toFinBranch = (b: BranchRow): FinBranch => ({
   archived: !!(b.archivedAt || b.business.archivedAt),
 });
 
-/** Şubeyi getirir ve izinlerden biriyle kapsandığını denetler. */
-export async function coveredBranch(tx: Tx, access: Access, branchId: string, perms: readonly PermissionKey[], opts: { active?: boolean } = {}): Promise<FinBranch> {
+/** Şubenin kapsam denetimi yapılmamış hali: yalnız kimliği oturumdan gelen şube için. */
+export async function finBranch(tx: Tx, branchId: string): Promise<FinBranch> {
   const row = await tx.branch.findUnique({ where: { id: branchId }, select: BRANCH_SELECT });
   if (!row) throw new NotFoundException('Şube bulunamadı.');
-  const b = toFinBranch(row);
+  return toFinBranch(row);
+}
+
+/** Şubeyi getirir ve izinlerden biriyle kapsandığını denetler. */
+export async function coveredBranch(tx: Tx, access: Access, branchId: string, perms: readonly PermissionKey[], opts: { active?: boolean } = {}): Promise<FinBranch> {
+  const b = await finBranch(tx, branchId);
   if (!perms.some((p) => access.coversBranch(p, b))) throw new ForbiddenException('Bu şube yetki alanınızda değil.');
   if (opts.active && b.archived) throw new BadRequestException('Arşivlenmiş şubeye kayıt girilemez.');
   return b;
