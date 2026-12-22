@@ -253,6 +253,43 @@ describe('Ara sayım: reddedilen istek', () => {
       expect(screen.getByLabelText('Sayılan nakit')).toHaveValue('');
     }
   });
+
+  it('ret geldikten sonra kasa yeniden okunamazsa da eski sayım formda kalmaz', async () => {
+    const { server, open, counts } = till();
+    server.answer = () => {
+      server.offline = true;
+      return reply(409, { code: 'SPOT_COUNT_SESSION_CHANGED', message: 'Parayı yeniden sayın.' });
+    };
+    await open();
+    spot();
+    type('Sayılan nakit', '10');
+    type('Not (isteğe bağlı)', 'Eski not');
+    await send();
+    expect(screen.getByText('Parayı yeniden sayın.')).toBeVisible();
+    expect(screen.getByText('Liste yenilenemedi.')).toBeVisible();
+    expect(screen.getByLabelText('Sayılan nakit')).toHaveValue('');
+    expect(screen.getByLabelText('Not (isteğe bağlı)')).toHaveValue('');
+    expect(save()).toBeDisabled();
+    expect(saved()).toBeNull();
+    expect(counts()).toHaveLength(1);
+  });
+
+  it.each<[string, Partial<State>, string]>([
+    ['para birimi', { currency: 'EUR' }, 'Sayılan nakit'],
+    ['küpür listesi', { denominations: [20000, 5] }, '₺0,05 × adet'],
+  ])('kaydet derken %s değiştiyse ekrandaki tutar gönderilmez, yeniden sayılır', async (_, changes, label) => {
+    const { server, open, counts } = till();
+    await open();
+    spot();
+    if (label !== 'Sayılan nakit') fireEvent.click(screen.getByLabelText('Küpür adediyle say'));
+    type(label, '10');
+    server.state = { ...server.state, ...changes };
+    await send();
+    expect(counts()).toEqual([]);
+    expect(screen.getByText(changed)).toBeVisible();
+    expect(screen.getByLabelText(label)).toHaveValue('');
+    expect(save()).toBeDisabled();
+  });
 });
 
 describe('Ara sayım: kaybolan yanıt', () => {
