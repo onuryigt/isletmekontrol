@@ -21,7 +21,7 @@ const day = '2026-01-03';
 const scope = { period: { fromDay: day, toDay: day }, branches: [{ id: 'şube', currency: 'TRY' }], branchIds: ['şube'] };
 type Rows = Record<string, unknown>[];
 const ctx = (q: object, route: (text: string) => Rows) => ({
-  accountId: 'hesap', q, scope, limit: 20, offset: 0, money: { currency: 'TRY', currencies: ['TRY'] },
+  accountId: 'hesap', access: { isOwner: true }, q, scope, limit: 20, offset: 0, money: { currency: 'TRY', currencies: ['TRY'] },
   // Para birimi denetimi raporun kendi sorgusu değildir: kayıtlı satış yok sayılır, ayar geçerlidir.
   tx: { $queryRaw: jest.fn(async ({ text }: { text: string }) => (text.includes('BTRIM(s.currency)') ? [] : route(text))), channelSettlement: { findMany: jest.fn(async () => []) } },
 }) as never;

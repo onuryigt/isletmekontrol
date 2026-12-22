@@ -24,7 +24,7 @@ import { customers, exportAddresses, phoneOf, removeAddress, saveCustomers } fro
 import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftDto, SwitchDto } from './delivery.dto';
 import { connectionId, DeliveryDrivers } from './drivers';
 import { manager, OrdersService, type PollResult } from './orders.service';
-import { board, deliveryChannelCsv, inbox, panel, qrReport, tables } from './reports';
+import { board, channelProfit, deliveryChannelCsv, inbox, panel, qrReport, tables } from './reports';
 import { adminScope, BranchScope, change, settings, toggle } from './settings';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
@@ -41,13 +41,13 @@ export class DeliveryAdminController {
   get(@CurrentAccess() a: Access, @Id('branchId') id: string) { return this.run(a, id, panel); }
   @Get('orders')
   list(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('filter') filter: string, @Query('page') page: string, @Query('from') from?: string, @Query('to') to?: string) {
-    return this.run(a, id, (tx, s) => board(tx, s, this.drivers, filter, pageOf(page), undefined, false, from, to));
+    return this.run(a, id, async (tx, s) => channelProfit(a, s, await board(tx, s, this.drivers, filter, pageOf(page), undefined, false, from, to)));
   }
   @Get('orders/export')
   async exportOrders(@CurrentAccess() a: Access, @Id('branchId') id: string, @Query('from') from?: string, @Query('to') to?: string) {
     const lang = await requestLanguage();
     const result = await this.run(a, id, async (tx, s) => {
-      const data = await board(tx, s, this.drivers, 'ALL', 0, undefined, false, from, to);
+      const data = channelProfit(a, s, await board(tx, s, this.drivers, 'ALL', 0, undefined, false, from, to));
       const range = 'reportRange' in data && data.reportRange ? data.reportRange : { from: from ?? '', to: to ?? '' };
       return deliveryChannelCsv('channels' in data ? data.channels ?? [] : [], range.from, range.to, lang);
     });

@@ -26,6 +26,7 @@ import { isModuleEnabled } from '../modules/module-state';
 import { CsvColumn } from '../reports/csv';
 import { convertQuantity, convertUnitPrice, Dec, dec, nameKey, num, roundCost, UnitMismatchError, ZERO } from './stock';
 import { transferLineTotal, transferNo } from './stock-calc';
+import { seesTransferCost } from './cost-access';
 import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { StockCostsService } from './stock-costs.service';
 import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
@@ -69,6 +70,23 @@ interface Prepared {
   targetCost: Dec | null;
   name: string;
   unitAbbr: string;
+}
+
+/**
+ * Fiyatı görmeyen kişinin düzeltmesinde fiyat kutusu boş gelir. Boş fiyat
+ * kartın son alış fiyatına döneceği için aynı ürün ve birimdeki satırın
+ * kayıtlı fiyatı korunur; kişinin yazdığı fiyat geçerlidir.
+ */
+export function keepPrices<T extends { lines: { productId: string; unitId: string; unitPrice?: number | null }[] }>(dto: T, old: readonly { productId: string; unitId: string; unitPrice: number }[]): T {
+  const rest = [...old];
+  return {
+    ...dto,
+    lines: dto.lines.map((l) => {
+      const i = rest.findIndex((o) => o.productId === l.productId && o.unitId === l.unitId);
+      const [prev] = i < 0 ? [] : rest.splice(i, 1);
+      return prev ? { ...l, unitPrice: l.unitPrice ?? prev.unitPrice } : l;
+    }),
+  };
 }
 
 export function canHandover(access: Access, t: Pick<StockTransfer,
@@ -276,7 +294,7 @@ export class StockTransfersService {
 
   create(access: Access, dto: CreateTransferDto) {
     requireAny(access, ['STOCK_TRANSFER']);
-    return this.db.run(access, async (tx) => this.detailIn(tx, access, (await this.createIn(tx, access, dto)).id));
+    return this.db.run(access, async (tx) => this.viewIn(tx, access, (await this.createIn(tx, access, dto)).id));
   }
 
   /** İşlem içinde transfer gönderir (ürün talebinden sevk de bunu kullanır). */
@@ -361,7 +379,7 @@ export class StockTransfersService {
       if (t.status !== 'IN_TRANSIT') throw new ConflictException('Yalnızca yoldaki transfer düzeltilir; teslim alınmış transferi iptal edip yeniden gönderin.');
       if (t.invoiced) throw new ConflictException('Faturalı transfer düzeltilemez; iptal edip yeniden gönderin.');
       const day = documentDay(dto.transferDate ?? iso(t.transferDate), sb.tz);
-      const lines = await this.prepare(tx, { businessId: t.sourceBusinessId }, { businessId: t.targetBusinessId }, dto);
+      const lines = await this.prepare(tx, { businessId: t.sourceBusinessId }, { businessId: t.targetBusinessId }, seesTransferCost(access, t) ? dto : keepPrices(dto, t.lines));
       const name = await actorName(tx, access);
       const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
       await this.ledger.post(tx, actor, await this.reversals(tx, t, 'source', 'Transfer düzeltildi'), { allowNegative: true });
@@ -370,7 +388,7 @@ export class StockTransfersService {
       await tx.stockTransfer.update({ where: { id }, data: { transferDate: day, note: dto.note !== undefined ? dto.note.trim() || null : t.note, vatRate: dto.vatRate ?? t.vatRate, totalAmount: lines.reduce((s, l) => s + l.lineTotal, 0) } });
       await this.ledger.post(tx, actor, this.outMovements(t, lines, day), { allowNegative: !!dto.force });
       await audit(tx, access, { action: 'stock.transfer_updated', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, lineCount: lines.length, before: t.totalAmount, after: lines.reduce((s, l) => s + l.lineTotal, 0) } });
-      return this.detailIn(tx, access, id);
+      return this.viewIn(tx, access, id);
     });
   }
 
@@ -464,7 +482,7 @@ export class StockTransfersService {
           },
         });
       }
-      return this.detailIn(tx, access, id);
+      return this.viewIn(tx, access, id);
     });
   }
 
@@ -489,7 +507,7 @@ export class StockTransfersService {
       // Sevkiyat: bu transferle sevk edilen ürün talepleri yeniden sevk edilebilsin diye onaylı duruma döner.
       const reopened = { count: await reopenRequestsForTransfer(tx, id) };
       await audit(tx, access, { action: 'stock.transfer_cancelled', entityType: 'STOCK_TRANSFER', entityId: id, meta: { documentNo: t.documentNo, from: t.status, reason, invoicesCancelled: invoices.count, requestsReopened: reopened.count } });
-      return this.detailIn(tx, access, id);
+      return this.viewIn(tx, access, id);
     });
   }
 
@@ -511,7 +529,7 @@ export class StockTransfersService {
       if (t.invoiced) throw new ConflictException('Transfer zaten faturalı.');
       await this.assertInvoiceable(tx, t.sourceBranchId, t.targetBranchId);
       await this.createInvoices(tx, access, id, await actorName(tx, access));
-      return this.detailIn(tx, access, id);
+      return this.viewIn(tx, access, id);
     });
   }
 
@@ -658,8 +676,10 @@ export class StockTransfersService {
       const rows = await tx.stockTransfer.findMany({ where, include: TRANSFER_INCLUDE, orderBy: [{ transferDate: 'desc' }, { createdAt: 'desc' }], take: 1000 });
       const names = await this.names(tx, rows);
       const seen = new Set(branches.map((b) => b.id));
-      const items = rows.map((t) => this.view(t, names, seen));
+      const items = rows.map((t) => this.view(t, names, seen)).map((v) => ({ ...v, totalAmount: seesTransferCost(access, v) ? v.totalAmount : null }));
       const live = rows.filter((t) => t.status !== 'CANCELLED');
+      // Toplamlar yalnız bütün transferlerin fiyatını görebilene.
+      const showAmounts = live.every((t) => seesTransferCost(access, t));
       // Ürüne göre gruplama: iptal edilmemiş transferlerin satırları.
       const units = await unitMap(tx);
       const byProduct = new Map<string, { productId: string; productName: string; productCode: string; unit: string; quantity: number; amount: number; transfers: number }>();
@@ -675,8 +695,12 @@ export class StockTransfersService {
         from: range.fromDay,
         to: range.toDay,
         items,
-        groups: q.groupByProduct ? [...byProduct.values()].sort((a, b) => b.amount - a.amount) : null,
-        total: { count: items.length, amount: live.reduce((s, t) => s + t.totalAmount, 0), inTransit: rows.filter((t) => t.status === 'IN_TRANSIT').length },
+        groups: q.groupByProduct
+          ? showAmounts
+            ? [...byProduct.values()].sort((a, b) => b.amount - a.amount)
+            : [...byProduct.values()].sort((a, b) => a.productName.localeCompare(b.productName, 'tr')).map((g) => ({ ...g, amount: null }))
+          : null,
+        total: { count: items.length, amount: showAmounts ? live.reduce((s, t) => s + t.totalAmount, 0) : null, inTransit: rows.filter((t) => t.status === 'IN_TRANSIT').length },
         canCreate: access.has('STOCK_TRANSFER'),
       };
     });
@@ -689,9 +713,10 @@ export class StockTransfersService {
       const list = await tx.stockTransfer.findMany({ where, include: TRANSFER_INCLUDE, orderBy: [{ transferDate: 'desc' }, { createdAt: 'desc' }], take: 5000 });
       const names = await this.names(tx, list);
       const seen = new Set(branches.map((b) => b.id));
-      return { rows: list.flatMap((t) => t.lines.map((l) => ({ t: this.view(t, names, seen), l }))), range };
+      return { rows: list.flatMap((t) => t.lines.map((l) => ({ t: this.view(t, names, seen), l, show: seesTransferCost(access, t) }))), range };
     });
     type Row = (typeof rows)[number];
+    const priced = !rows.length || rows.some((r) => r.show);
     const columns: CsvColumn<Row>[] = [
       { header: t(lang, 'Tarih'), value: (r) => r.t.transferDate },
       { header: t(lang, 'Belge no'), value: (r) => r.t.documentNo },
@@ -702,9 +727,9 @@ export class StockTransfersService {
       { header: t(lang, 'Ürün'), value: (r) => r.l.product.name },
       { header: t(lang, 'Miktar'), value: (r) => Number(r.l.quantity) },
       { header: t(lang, 'Birim'), value: (r) => r.l.unit.abbreviation },
-      { header: t(lang, 'Birim fiyat (TL)'), value: (r) => tl(r.l.unitPrice) },
+      ...(priced ? [{ header: t(lang, 'Birim fiyat (TL)'), value: (r: Row) => (r.show ? tl(r.l.unitPrice) : '') }] : []),
       { header: t(lang, 'İndirim (%)'), value: (r) => r.l.discountBp / 100 },
-      { header: t(lang, 'Tutar (TL)'), value: (r) => tl(r.l.lineTotal) },
+      ...(priced ? [{ header: t(lang, 'Tutar (TL)'), value: (r: Row) => (r.show ? tl(r.l.lineTotal) : '') }] : []),
       { header: t(lang, 'Faturalı'), value: (r) => (r.t.invoiced ? t(lang, 'Evet') : t(lang, 'Hayır')) },
     ];
     return exportFile(`depo-transferleri-${range.fromDay}_${range.toDay}`, 'Depo transferleri', q.format, columns, rows, { from: range.fromDay, to: range.toDay }, lang);
@@ -770,6 +795,27 @@ export class StockTransfersService {
 
   detail(access: Access, id: string) {
     requireAny(access, READERS);
+    return this.db.run(access, (tx) => this.viewIn(tx, access, id));
+  }
+
+  /** Fiyatlarıyla birlikte ayrıntı: yalnız sunucuda belge (tutanak, fark faturası) hazırlamak için. */
+  fullDetail(access: Access, id: string) {
+    requireAny(access, READERS);
     return this.db.run(access, (tx) => this.detailIn(tx, access, id));
+  }
+
+  /** Kişiye dönen ayrıntı: maliyet yetkisi yoksa fiyat ve tutarlar boş gelir. */
+  private async viewIn(tx: Tx, access: Access, id: string) {
+    const d = await this.detailIn(tx, access, id);
+    const show = seesTransferCost(access, d);
+    const m = <T>(v: T): T | null => (show ? v : null);
+    const bill = <T extends { grandTotal: number }>(i: T) => ({ ...i, grandTotal: m(i.grandTotal) });
+    return {
+      ...d,
+      totalAmount: m(d.totalAmount),
+      lines: d.lines.map((l) => ({ ...l, unitPrice: m(l.unitPrice), lineTotal: m(l.lineTotal), baseCost: m(l.baseCost), lossAmount: m(l.lossAmount) })),
+      invoices: d.invoices.map(bill),
+      differenceInvoices: d.differenceInvoices.map(bill),
+    };
   }
 }

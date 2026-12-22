@@ -25,6 +25,7 @@ import { Access } from '../access/access';
 import type { PermissionKey } from '../access/permissions';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { seesCost } from '../stock/cost-access';
 import { convertQuantity, convertUnitPrice, Dec, dec } from '../stock/stock';
 import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, StockBranch, todayIn, unitMap, UnitRow, unitsFor, visibleBranches } from '../stock/stock-common';
 import { DEFAULT_HISTORY_DAYS } from '../stock/stock-consumption';
@@ -849,7 +850,7 @@ export class PurchasingService {
         : await this.entries.checkPrices(tx, order.businessId, {
             lines: prepared.map(({ ol, price }) => ({ productId: ol.productId, unitId: ol.unitId, unitPrice: price })),
             confirmPriceDeviation: dto.confirmPriceDeviation === true,
-          });
+          }, seesCost(access, [branch]));
       let entryId: string | null = null;
       if (!skipStock) {
         const entry = await this.entries.createIn(tx, actor, {

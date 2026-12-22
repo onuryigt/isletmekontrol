@@ -17,6 +17,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn } from '../reports/csv';
 import { detectImage, maxPhotoBytes } from '../workforce/task-photo-storage';
+import { seesTransferCost } from './cost-access';
 import { coveredBranch, iso, requireAny, resolveRange, stockReportDay, visibleBranches } from './stock-common';
 import { StockPhotoStorage } from './stock-photo-storage';
 import { ExportFile, exportFile } from './stock-products.service';
@@ -28,7 +29,7 @@ import { t, type Lang } from '../i18n/dictionary';
 
 const READERS = ['STOCK_VIEW', 'STOCK_TRANSFER'] as const;
 const MAX_PHOTOS = 20;
-const tl = (kurus: number) => kurus / 100;
+const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
 
 @Injectable()
 export class StockShippingService {
@@ -170,7 +171,7 @@ export class StockShippingService {
           note: l.differenceNote,
           shortageAction: t.shortageAction,
           shortageActionLabel: t.shortageAction ? SHORTAGE_LABEL[t.shortageAction as keyof typeof SHORTAGE_LABEL] : '',
-          lossAmount: lossValue(l, t.shortageAction),
+          lossAmount: seesTransferCost(access, t) ? lossValue(l, t.shortageAction) : null,
           photoCount: photosOf.get(t.id) ?? 0,
         });
       }
@@ -192,7 +193,7 @@ export class StockShippingService {
           short: items.filter((i) => i.difference < 0).length,
           over: items.filter((i) => i.difference > 0).length,
           damaged: items.filter((i) => i.damaged > 0).length,
-          lossAmount: items.reduce((s, i) => s + i.lossAmount, 0),
+          lossAmount: items.some((i) => i.lossAmount === null) ? null : items.reduce((s, i) => s + (i.lossAmount ?? 0), 0),
         },
       };
     });
@@ -217,7 +218,7 @@ export class StockShippingService {
       { header: t(lang, 'Neden'), value: (r) => (r.reasonLabel ? t(lang, r.reasonLabel) : r.reasonLabel) },
       { header: t(lang, 'Açıklama'), value: (r) => r.note ?? '' },
       { header: t(lang, 'Eksiğin akıbeti'), value: (r) => (r.shortageActionLabel ? t(lang, r.shortageActionLabel) : r.shortageActionLabel) },
-      { header: t(lang, 'Kayıp değeri (TL)'), value: (r) => tl(r.lossAmount) },
+      ...(items.length && items.every((r) => r.lossAmount === null) ? [] : [{ header: t(lang, 'Kayıp değeri (TL)'), value: (r: (typeof items)[number]) => tl(r.lossAmount) }]),
       { header: t(lang, 'Fotoğraf'), value: (r) => r.photoCount },
       { header: t(lang, 'Teslim alan'), value: (r) => r.receivedByName ?? '' },
     ];

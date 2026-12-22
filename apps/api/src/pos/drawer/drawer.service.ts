@@ -8,6 +8,7 @@ import { dayOf, DENOMINATIONS, MAX_DOCUMENTS_PER_OWNER, tl } from '../../finance
 import { coveredBranch, ensureCategories, visibleBranches } from '../../finance/finance-common';
 import { detectDocument, FinanceDocumentStorage } from '../../finance/finance-document-storage';
 import { tmsg } from '../../i18n/msg';
+import { seesCost } from '../../stock/cost-access';
 import { membersWithAccess } from '../members';
 import { verifyPin } from '../pin-check';
 import type { StaffCtx } from '../pos-auth.service';
@@ -39,6 +40,10 @@ const missing = () => new NotFoundException('Kasa kaydı bulunamadı.');
 const permission = (ctx: StaffCtx, key: string) => ctx.access.coversBranch(key, { id: ctx.branchId, businessId: ctx.businessId });
 const scope = (ctx: StaffCtx) => ({ accountId: ctx.accountId, branchId: ctx.branchId });
 const active = (tx: Tx, branchId: string) => tx.posDrawerSession.findFirst({ where: { branchId, closedAt: null } });
+
+/** Kasa raporu; stok değerini göremeyen kişiye ikramların reçete maliyeti boş gider. */
+const withCosts = <T extends { operations: { cost: number | null }[] }>(access: Access, branch: { id: string; businessId: string }, stats: T): T =>
+  (seesCost(access, [branch]) ? stats : { ...stats, operations: stats.operations.map(o => ({ ...o, cost: null })) });
 
 async function lock(tx: Tx, branchId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-kasa:' + branchId},0))`;
@@ -281,7 +286,7 @@ export class DrawerService {
       const { session: s, stats, applied, products, couriers } = await this.collect(tx, ctx, site, query);
       const job = query.print ? await this.print(tx, ctx, stats, 'X · Ara rapor') : undefined;
       await log(tx, ctx, s, 'X', logged(stats), job ? 'Yazdırıldı' : undefined, job?.id);
-      return { ...stats, applied, products, couriers, job };
+      return { ...withCosts(ctx.access, site, stats), applied, products, couriers, job };
     }, { timeoutMs: 20000 });
   }
 
@@ -419,7 +424,7 @@ export class DrawerService {
       const issues = await mismatches(tx, id, all);
       const sessions = await tx.posDrawerSession.findMany({ where: { branchId: id, openedAt: { gte: p.from, lt: p.to } }, orderBy: { openedAt: 'desc' } });
       const closings = await tx.cashClosing.findMany({ where: { branchId: id, businessDate: { in: sessions.map(s => s.businessDate) } }, select: { businessDate: true, status: true } });
-      return { stats: { ...stats, ...lists }, issues, sessions: sessions.map(s => ({ ...s, status: closings.find(c => +c.businessDate === +s.businessDate)?.status })),
+      return { stats: { ...withCosts(access, site, stats), ...lists }, issues, sessions: sessions.map(s => ({ ...s, status: closings.find(c => +c.businessDate === +s.businessDate)?.status })),
         timeline: await history(tx, access.accountId, id, p.from, p.to), manage: access.coversBranch('POS_MANAGE', site) };
     }, { timeoutMs: 20000 });
   }
