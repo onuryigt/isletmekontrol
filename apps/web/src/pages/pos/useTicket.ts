@@ -327,21 +327,47 @@ export function useTicket(
         if (r.kind === 'accepted') viaHub = true;
         else optsRef.current?.onLocalPrint?.('Ana kasaya ulaşılamadı: ödeme bu cihazda bekliyor, ana kasaya ya da internet gelince buluta gönderilir.');
       }
-      // Kesikte fiş ve mutfak fişi kasadan basılır; sonuç ödemeyle birlikte kuyruğa yazılır.
-      if (rt.offline && !cmd.localPrinted) {
-        const local = await printLocally(opId, before, staff.name, { methodId: cmd.paymentMethodId, amount: cmd.amount ?? left, tendered: cmd.tendered, closes }).catch(() => null);
-        if (local?.marks.length) cmd = { ...cmd, localPrinted: local.marks };
-        if (local?.error) optsRef.current?.onLocalPrint?.(`Fiş kasadan basılamadı (${local.error}). Bağlantı gelince basılacak.`);
-        // §24: kesin kayıt fiş sonucunu taşır; boş liste "bu cihaz basamadı, ana kasa bassın" demektir.
-        if (viaHub && !cmd.localPrinted) cmd = { ...cmd, localPrinted: [] };
-      }
-      const { stored, outcome } = await rt.submit({ ...draft, cmd });
+      const print = async () => {
+        // Kesikte fiş ve mutfak fişi kasadan basılır; sonuç ödemeyle birlikte kuyruğa yazılır.
+        if (rt.offline && !cmd.localPrinted) {
+          const local = await printLocally(opId, before, staff.name, { methodId: cmd.paymentMethodId, amount: cmd.amount ?? left, tendered: cmd.tendered, closes }).catch(() => null);
+          if (local?.marks.length) cmd = { ...cmd, localPrinted: local.marks };
+          if (local?.error) optsRef.current?.onLocalPrint?.(`Fiş kasadan basılamadı (${local.error}). Bağlantı gelince basılacak.`);
+          // §24: kesin kayıt fiş sonucunu taşır; boş liste "bu cihaz basamadı, ana kasa bassın" demektir.
+          if (viaHub && !cmd.localPrinted) cmd = { ...cmd, localPrinted: [] };
+        }
+      };
+      const submit = () => rt.submit({ ...draft, cmd });
+      const review = () => new ApiError(409, 'Ödeme sırasında hesap değişti. Tekrar para almayın. Adisyonu ve kasaları kontrol edin.', 'POS_PAY_REVIEW');
+      const collect = async () => {
+        if (!draft.offline || rt.hub.role !== 'hub') {
+          await print();
+          return submit();
+        }
+        const local = await rt.hub.localPayment({ ...draft, cmd: { ...cmd, expectedRemaining: cmd.expectedRemaining ?? left } }, print, () => {
+          if (idRef.current !== tid0 || rt.staff?.membershipId !== staff.membershipId) throw review();
+          const current = optimisticNow();
+          if (!current || current.status !== 'OPEN' || current.localPriceIssue || amountsOf(current).remaining !== left || (cmd.amount ?? left) > left) throw review();
+          return submit();
+        });
+        if (!local || (!local.ok && local.printed)) throw review();
+        if (!local.ok) {
+          if (local.response.code === 'PAY_BUSY') {
+            throw new ApiError(409, local.response.message ?? 'Başka kasada ödeme alınıyor olabilir. Önce oraya sorun.', 'POS_HUB_PAY_HELD');
+          }
+          throw new ApiError(409, 'Hesap ana kasada değişmiş. Para almadan tutarı yeniden girin.', 'POS_HUB_PAY_STALE');
+        }
+        if (!local.value) throw review();
+        return local.value;
+      };
+      const { stored, outcome } = await collect();
       // §24: kesin kayıt hemen ana kasaya gider; ulaşmazsa kuyruk yeniden dener.
       if (viaHub) void rt.hub.sendPay(opId);
       if (label) void rt.trackPayPrint(stored, label);
       const res = await outcome;
-      if (res.status === 'ok') return { ticket: res.ticket, queued: false };
-      return { ticket: optimisticNow(), queued: true };
+      const ticket = res.status === 'ok' ? res.ticket : optimisticNow();
+      if (!ticket || (ticket.paidTotal ?? 0) + (ticket.pendingTotal ?? 0) > ticket.total) throw review();
+      return { ticket, queued: res.status !== 'ok' };
     },
     [rt, optimisticNow],
   );

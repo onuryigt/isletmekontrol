@@ -363,7 +363,7 @@ export class HubServer {
   /** Bu açılışta kabul edilen ve henüz kapanmamış masa açılışları (masa → adisyon). */
   private opened = new Map<string, string>();
   /** §24: adisyon → ödeme ayırması (kasa, bitiş). */
-  private payReservations = new Map<string, { terminalId: string; name: string; since: number; until: number }>();
+  private payReservations = new Map<string, { terminalId: string; name: string; since: number; until: number; localOp?: string }>();
   private chain: Promise<unknown> = Promise.resolve();
   private lastPrune = 0;
 
@@ -616,17 +616,59 @@ export class HubServer {
     return v ? this.withLease(v.ticket, now) : null;
   }
 
+  /**
+   * Ana kasanın kendi ödemesi de diğer cihazlarla aynı sırada ayrılır.
+   * Yazıcı beklenirken sırayı tutma: diğer kasa zaman aşımına düşmeden PAY_BUSY almalı.
+   * Son tutar denetimi ve kalıcı kayıt arasında başka komut işlenemez.
+   */
+  async localPayment<T>(entry: HubEntry, print: () => Promise<void>, commit: () => Promise<T>): Promise<
+    { ok: true; value: T } | { ok: false; response: CommandResponse; printed: boolean }
+  > {
+    const key = entry.ticketId;
+    const cmd = entry.cmd as unknown as Record<string, unknown>;
+    const check = () => {
+      const now = this.d.now();
+      const view = this.d.ticket(key);
+      if (view && !view.open) return this.reject(entry, 'TICKET_CLOSED', 'Adisyon ana kasada kapanmış.', { ticket: this.view(key, now) });
+      return this.reservePay(entry, cmd, now);
+    };
+    const first = await this.serial(async () => {
+      const reply = check();
+      if (reply.result === 'accepted') {
+        const held = this.payReservations.get(key);
+        if (held) held.localOp = entry.opId;
+      }
+      return reply;
+    });
+    if (first.result !== 'accepted') return { ok: false, response: first, printed: false };
+    try {
+      await print();
+      return await this.serial(async () => {
+        const now = this.d.now();
+        const view = this.d.ticket(key);
+        const stale = payStale(cmd, view);
+        if (this.payReservations.get(key)?.localOp !== entry.opId || (view && !view.open) || stale) {
+          const response = this.reject(entry, 'PAY_STALE', stale ?? 'Hesap değişti.', { ticket: this.view(key, now) });
+          return { ok: false as const, response, printed: true };
+        }
+        return { ok: true as const, value: await commit() };
+      });
+    } finally {
+      if (this.payReservations.get(key)?.localOp === entry.opId) this.payReservations.delete(key);
+    }
+  }
+
   /** §24 ödeme ayırması (yalnız bellek; günlüğe ve kuyruğa yazılmaz). */
   private reservePay(e: HubEntry, cmd: Record<string, unknown>, now: number): CommandResponse {
     const who = e.origin.terminalId;
     const max = HUB_LIMITS.payReserveMaxMs;
-    for (const [id, r] of this.payReservations) if (r.until <= now && now >= r.since + 2 * max) this.payReservations.delete(id);
+    for (const [id, r] of this.payReservations) if (!r.localOp && r.until <= now && now >= r.since + 2 * max) this.payReservations.delete(id);
     const stale = payStale(cmd, this.d.ticket(e.ticketId));
     if (stale) return this.reject(e, 'PAY_STALE', stale, { ticket: this.view(e.ticketId, now) });
     const held = this.payReservations.get(e.ticketId);
     // Uyarı, engel değil: kasiyer "Yine de al" ile ödemeyi alabilir (çift tahsilat bulutta kasa farkı olur).
     // Adisyonu yalnız açık tutmak (kiralama) ödeme ayırması sayılmaz.
-    if (held && held.until > now && held.terminalId !== who) {
+    if (held && (held.localOp || (held.until > now && held.terminalId !== who))) {
       return this.reject(e, 'PAY_BUSY', `Başka kasada (${held.name}) ödeme alınıyor olabilir. Önce oraya sorun.`, { ticket: this.view(e.ticketId, now) });
     }
     // Aynı cihaz art arda yeniden ayırırsa süre uzar ama ilk ayırmadan en çok `payReserveMaxMs`;
