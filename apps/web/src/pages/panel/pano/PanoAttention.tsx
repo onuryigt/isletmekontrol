@@ -15,6 +15,11 @@ export function lateCount(f: PanoFreshness) {
   return f.sources.filter(s => s.state !== 'FRESH').length;
 }
 
+// Bir satış kaynağı birden çok şubeye hizmet edebilir. Hata adedini gecikme sayısına katma.
+export function sourceErrors(f: PanoFreshness) {
+  return f.sources.filter(s => s.state === 'ERROR').length;
+}
+
 function branchStatus(b: BranchFreshness): [Status, string] {
   if (b.state === 'NO_SOURCE') return ['locked', t('Kaynak belirsiz')];
   if (b.state === 'PAUSED') return ['locked', t('Durduruldu')];
@@ -25,6 +30,7 @@ function branchStatus(b: BranchFreshness): [Status, string] {
   // Sessizlik süresinin hesabında kapalı saatleri yalnız sunucu ayıklar.
   if (b.state === 'FRESH') return ['ahead', t(FRESHNESS_LABEL.FRESH)];
   if (b.state === 'NEVER') return ['locked', t(FRESHNESS_LABEL.NEVER)];
+  if (b.limitMinutes == null) return ['locked', t('Gecikme uyarısı kapalı')];
   return ['locked', t('Gecikme sınırı aşılmadı')];
 }
 
@@ -59,7 +65,7 @@ export function BranchDataRows({ f, children }: { f: PanoFreshness; children: Re
         </details>
       )}
       {total > branches.length && <Typography variant="caption" color="text.secondary">{t('{n} şubeden ilk {m} tanesi gösteriliyor', { n: total, m: branches.length })}</Typography>}
-      {!!f.sources.length && <details><Box component="summary" sx={summary}>{t('Kaynaklar')}</Box>{children}</details>}
+      {!!f.sources.length && <details open={sourceErrors(f) > 0}><Box component="summary" sx={summary}>{t('Kaynaklar')}</Box>{children}</details>}
     </>
   );
 }
@@ -104,8 +110,8 @@ export function BranchChanges({ movers: m, currency }: { movers: BranchMovers; c
       {rows.map(b => (
         <Box key={b.id} sx={row}>
           <Stack direction="row" gap={1} justifyContent="space-between" alignItems="baseline">
-            <Typography variant="body2" fontWeight={650}>{b.name}</Typography>
-            <Typography component="bdi" variant="body2" fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums', color: b.changePct > 0 ? 'success.main' : 'error.main' }}>{fmtChange(b.changePct)}</Typography>
+            <Typography variant="body2" fontWeight={650} sx={{ minWidth: 0 }}>{b.name}</Typography>
+            <Typography component="bdi" variant="body2" fontWeight={700} sx={{ whiteSpace: 'nowrap', flexShrink: 0, fontVariantNumeric: 'tabular-nums', color: b.changePct > 0 ? 'success.main' : 'error.main' }}>{fmtChange(b.changePct)}</Typography>
           </Stack>
           <Typography component="p" variant="caption" color="text.secondary">
             {b.businessName}
