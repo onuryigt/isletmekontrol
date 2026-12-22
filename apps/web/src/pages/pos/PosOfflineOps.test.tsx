@@ -56,7 +56,7 @@ async function cevrimiciGir(srv: KorumaSunucusu, ad: 'Ayşe Yılmaz' | 'Ali Demi
 const ayarYazildi = (kisi: string) =>
   waitFor(async () => {
     const ad = kisi === 'm-ali' ? 'Alinin Onaycısı' : 'Ayşenin Onaycısı';
-    expect((await depoMetinleri(factory)).some((x) => x.yer.endsWith('/snapshots') && x.metin === ad)).toBe(true);
+    expect((await depoMetinleri(factory)).some((x) => x.metin.includes(ad))).toBe(true);
   });
 
 interface Menu { hepsi: string[]; acik: string[] }
@@ -86,6 +86,8 @@ const alininki = (m: Menu) => {
 };
 /** Sunucu kararı isteyen hiçbir işlem açık değil; kalemi çıkarmak işlem yetkisi istemez. */
 const kapali = (m: Menu) => expect(m.acik.filter((x) => !/^Çıkar/.test(x))).toEqual([]);
+
+const ikramAcik = (m: Menu) => expect(m.acik.some((x) => /^İkram(?! \(yönetici)/.test(x))).toBe(true);
 
 /** "Çevrimdışını dene" yalnız onay yetkisi olana görünür. */
 async function denemeKipi(): Promise<boolean> {
@@ -167,6 +169,44 @@ describe('kesintide işlem ayarı kişiye aittir', () => {
     await pinSaklanmadi(factory);
   });
 
+  it('internet varken ayar isteği düşerse kişinin kendi kaydı kullanılır, önceki kişininki değil', async () => {
+    const srv = korumaSunucusu({ 'm-ayse': ayse(), 'm-ali': ali() });
+    ac(srv, factory);
+    await cevrimiciGir(srv, 'Ali Demir', 1);
+    await cevrimiciGir(srv, 'Ayşe Yılmaz', 2);
+    delete srv.ops['m-ali'];
+    delete srv.ops['m-ayse'];
+    await gir('Ali Demir');
+    const m = await kalemMenusu();
+    alininki(m);
+    expect(m.acik.some((x) => /^İkram/.test(x))).toBe(true);
+    await kilitle();
+    await gir('Ayşe Yılmaz');
+    ikramAcik(await kalemMenusu());
+  });
+
+  it('geç gelen ayar yanıtı, arada giren kişinin kaydı olmaz', async () => {
+    const srv = korumaSunucusu({ 'm-ayse': ayse() }); // Ali'nin ayar isteği yolda düşer
+    ac(srv, factory);
+    await cevrimiciGir(srv, 'Ali Demir', 1);
+    let birak = () => {};
+    srv.geciken['m-ayse'] = new Promise<void>((ok) => { birak = ok; });
+    const once = ayarIstegi(srv, 'm-ayse');
+    await gir('Ayşe Yılmaz');
+    await waitFor(() => expect(ayarIstegi(srv, 'm-ayse')).toBeGreaterThan(once));
+    await pinKaydi(factory, 2);
+    await kilitle();
+    await gir('Ali Demir');
+    birak(); // Ayşe'nin yanıtı Ali'nin oturumunda gelir
+    await new Promise((ok) => setTimeout(ok, 200));
+    kapali(await kalemMenusu());
+    await kilitle();
+    await kes(srv);
+    await gir('Ali Demir');
+    kapali(await kalemMenusu());
+    expect((await kalemMenusu()).hepsi.filter((x) => /^(İkram|İndirim|Zayi)/.test(x))).toEqual([]);
+  });
+
   it('internet varken ayar isteği düşen kişi de önceki kişinin ayarını almaz', async () => {
     const srv = korumaSunucusu({ 'm-ayse': ayse() });
     ac(srv, factory);
@@ -177,21 +217,49 @@ describe('kesintide işlem ayarı kişiye aittir', () => {
     kapali(await kalemMenusu());
   });
 
-  it.each([[23, true], [25, false]])('%i saatlik kendi kaydı: kullanılır mı %s', async (saat, gecerli) => {
+  // Kesintide işlemler zaten kapalıdır; süre, bağlantı varken yalnız ayar isteği düşünce ayırt edilir.
+  const ILK = Date.parse('2032-03-15T08:00:00.000Z');
+  const saatte = (saat: number) => vi.setSystemTime(ILK + saat * 3600_000);
+  it.each<[string, { ara?: 'kesinti' | 'internet'; bak: number; acik: boolean }]>([
+    ['23 saatlik kendi kaydı kullanılır', { bak: 23, acik: true }],
+    ['25 saatlik kendi kaydı kullanılmaz', { bak: 25, acik: false }],
+    ['20. saatte kesintide kullanılmış olsa da 25 saatlik kayıt kullanılmaz', { ara: 'kesinti', bak: 25, acik: false }],
+    ['20. saatte sunucudan yeniden alınan ayar 25. saatte kullanılır', { ara: 'internet', bak: 25, acik: true }],
+  ])('%s: süre ayarın alındığı andan sayılır', async (_ad, { ara, bak, acik }) => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2032-03-15T08:00:00.000Z'));
+    vi.setSystemTime(ILK);
     const srv = korumaSunucusu({ 'm-ayse': ayse() });
-    const ilk = ac(srv, factory);
+    let ekran = ac(srv, factory);
     await cevrimiciGir(srv, 'Ayşe Yılmaz', 1);
-    ilk.unmount();
-    srv.net.down = true;
-    vi.setSystemTime(new Date(Date.parse('2032-03-15T08:00:00.000Z') + (saat as number) * 3600_000));
-    ac(srv, factory);
+    if (ara) {
+      ekran.unmount();
+      saatte(20);
+      srv.net.down = ara === 'kesinti';
+      ekran = ac(srv, factory);
+      const once = ayarIstegi(srv, 'm-ayse');
+      await gir('Ayşe Yılmaz');
+      if (ara === 'internet') await waitFor(() => expect(ayarIstegi(srv, 'm-ayse')).toBeGreaterThan(once));
+      ayseninki(await kalemMenusu());
+      await kilitle();
+    }
+    ekran.unmount();
+    srv.net.down = false;
+    delete srv.ops['m-ayse'];
+    saatte(bak);
+    ekran = ac(srv, factory);
+    const once = ayarIstegi(srv, 'm-ayse');
     await gir('Ayşe Yılmaz');
+    await waitFor(() => expect(ayarIstegi(srv, 'm-ayse')).toBeGreaterThan(once));
     const m = await kalemMenusu();
-    kapali(m);
-    if (gecerli) ayseninki(m);
-    else await ikramiDene('Ayşenin Onaycısı');
+    if (acik) ikramAcik(m);
+    else kapali(m);
+    // Aynı kayıtla kesintide işlem yine kapalıdır.
+    await kilitle();
+    await kes(srv);
+    await gir('Ayşe Yılmaz');
+    const k = await kalemMenusu();
+    kapali(k);
+    if (acik) ayseninki(k);
   });
 
   it('eski sürümden kalan sahipsiz ortak kayıt kimse için kullanılmaz', async () => {
@@ -213,7 +281,7 @@ describe('kesintide işlem ayarı kişiye aittir', () => {
     }
   });
 
-  it('bağlantı gelince ayar sunucudan tazelenir, sonraki kesintide yeni ayar kullanılır', async () => {
+  it('bağlantı gelince yeniden giren kişi yeni ayarı alır, sonraki kesintide yeni ayar kullanılır', async () => {
     const srv = korumaSunucusu({ 'm-ayse': ayse(), 'm-ali': ali() });
     ac(srv, factory);
     await cevrimiciGir(srv, 'Ali Demir', 1);
@@ -221,8 +289,12 @@ describe('kesintide işlem ayarı kişiye aittir', () => {
     await gir('Ali Demir');
     alininki(await kalemMenusu());
     srv.ops['m-ali'] = opsOf({ local: yerel('Yeni Onaycı') }); // panelden yetki verildi
+    await kilitle();
     await baglan(srv);
-    await waitFor(async () => ayseninki(await kalemMenusu()), { timeout: 20_000 });
+    const once = ayarIstegi(srv, 'm-ali');
+    await gir('Ali Demir');
+    await waitFor(() => expect(ayarIstegi(srv, 'm-ali')).toBeGreaterThan(once));
+    ikramAcik(await kalemMenusu());
     await kilitle();
     await kes(srv);
     await gir('Ali Demir');

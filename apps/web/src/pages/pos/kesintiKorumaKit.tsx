@@ -3,7 +3,7 @@
  * kişiye göre işlem ayarı ve oturum veren sunucu, kasa uygulamasının (yazıcı) yerini
  * tutan taklit ve cihazdaki bütün depolarda düz PIN araması.
  */
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect } from 'vitest';
 
@@ -54,6 +54,8 @@ export function korumaSunucusu(ops: Record<string, TerminalOps> = {}) {
   const asil = srv.fetchImpl;
   /** Cihazdan çıkan her istek; ağ kesikken denenenler de. */
   const istekler: Istek[] = [];
+  /** Verilirse kişinin ayar yanıtı bu söz tutulana kadar yolda bekler. */
+  const geciken: Record<string, Promise<void> | undefined> = {};
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input), 'http://test.local').pathname.replace(/^\/api/, '');
@@ -65,7 +67,9 @@ export function korumaSunucusu(ops: Record<string, TerminalOps> = {}) {
     if (path === '/pos/menu/terminal') return json(200, genisPaket);
     if (path === '/pos/print/kit') return json(200, yazdirmaPaketi);
     if (path === '/pos/terminal/ops') {
-      const o = ops[kisi === 'ayse' ? 'm-ayse' : (kisi ?? '')];
+      const kim = kisi === 'ayse' ? 'm-ayse' : (kisi ?? '');
+      const o = ops[kim];
+      await geciken[kim];
       if (!o) throw new TypeError('Failed to fetch');
       return json(200, o);
     }
@@ -76,7 +80,7 @@ export function korumaSunucusu(ops: Record<string, TerminalOps> = {}) {
     }
     return asil(input, init);
   }) as typeof fetch;
-  return Object.assign(srv, { fetchImpl, istekler, ops });
+  return Object.assign(srv, { fetchImpl, istekler, ops, geciken });
 }
 export type KorumaSunucusu = ReturnType<typeof korumaSunucusu>;
 
@@ -143,7 +147,10 @@ export function kasaUygulamasi() {
 
 // ---- Ekran ----
 
+/** Basılan ürün gönderilmiş sekmesinde gösterilebilir: iki sekme varsa hepsi açılır. */
 export const satirlar = (ad: string) => {
+  const hepsi = screen.queryByRole('tab', { name: 'Tümü' });
+  if (hepsi && hepsi.getAttribute('aria-selected') !== 'true') fireEvent.click(hepsi);
   const list = screen.queryByRole('list', { name: 'Kalemler' });
   return list ? within(list).queryAllByRole('button', { name: new RegExp(`^${ad}, [\\d.,]+ (adet|kg)`) }) : [];
 };

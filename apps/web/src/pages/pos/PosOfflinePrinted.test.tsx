@@ -119,6 +119,19 @@ describe('kesintide mutfağa basılmış ürün', () => {
     await sunucuda(srv, [['Çay', 2]]);
   });
 
+  it('sonradan artırılıp ikinci fişle basılan adet de düşürülemez', async () => {
+    const { srv } = await basilmis();
+    await userEvent.click(within(son('Çay')).getByRole('button', { name: 'Çay adedini artır' }));
+    await waitFor(() => expect(adet('Çay')).toBe(2));
+    await mutfaga();
+    await waitFor(async () => expect((await kuyruk(factory)).filter((e) => e.cmd?.type === 'SEND')).toHaveLength(2));
+    expect(kasa.isler).toHaveLength(2);
+    const once = (await kuyruk(factory)).length;
+    await eksi('Çay');
+    await korundu(srv, 'Çay', 2);
+    expect(await kuyruk(factory)).toHaveLength(once);
+  });
+
   it('klavyede Delete ve eksi tuşu da reddedilir', async () => {
     const { srv } = await basilmis();
     const satir = satirlar('Çay')[0];

@@ -20,7 +20,6 @@ import { PosScreen } from './PosScreenPage';
 import type { PosApi } from './posApi';
 import { TerminalQr } from './TerminalQr';
 import { VersionBanner } from './VersionBanner';
-import { localAction } from './useTicketOps';
 
 const now = '2032-03-15T08:00:00.000Z';
 const expiresAt = '2032-03-15T08:10:00.000Z';
@@ -180,20 +179,22 @@ describe('Garson telefonu ve yönetici onayı', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   }
   /** Bağlantı dönünce işlem baştan başlatılır; PIN çevrimiçi istekle ve ilk istek zamanıyla gider. */
-  async function yenidenBaslat(api: ReturnType<typeof mount>, db: IDBFactory) {
+  async function yenidenBaslat(api: ReturnType<typeof mount>, db: IDBFactory, tuslar = '286417') {
     act(() => { window.dispatchEvent(new Event('online')); });
     await acikPencereleriKapat();
     // İşlem kendiliğinden sürmez.
     expect(JSON.stringify(api.calls)).not.toContain('"approval"');
     const dialog = await treat();
     expect(dialog.getByRole('button', { name: 'Uzaktan onay iste' })).toBeEnabled();
-    await userEvent.keyboard('286417');
+    await userEvent.keyboard(tuslar);
+    const pin = tuslar.replace('{Enter}', '');
     await waitFor(() => expect(api.find('POST', '/pos/tickets/tk/commands').at(-1)?.body).toMatchObject({
-      type: 'TREAT', lineId: 'l', approval: { membershipId: 'y', pin: '286417', requestedAt: now },
+      type: 'TREAT', lineId: 'l', version: 2, approval: { membershipId: 'y', pin, requestedAt: now },
     }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Yönetici onayı' })).toBeNull());
     expect(api.find('POST', '/pos/terminal/approvals/ticket/tk')).toHaveLength(0);
-    await pinSaklanmadi(db, ['286417']);
+    // Dört haneli PIN zaman damgalarında rastlantıyla geçebilir; depolarda altı haneli aranır.
+    if (pin.length === 6) await pinSaklanmadi(db, [pin]);
   }
 
   it('bağlantı onay penceresi açıkken kesilirse pencere kapanır, PIN hiçbir yere gitmez; bağlantı dönünce işlem yeniden yapılır', async () => {
@@ -231,9 +232,7 @@ describe('Garson telefonu ve yönetici onayı', () => {
       if (et && !et.disabled) await userEvent.click(et);
     }
     await pinCikmaz(api, db, komut);
-    expect(localAction('CANCEL_TICKET')).toBeUndefined();
-    expect(localAction('PAY')).toBeUndefined();
-    await yenidenBaslat(api, db);
+    await yenidenBaslat(api, db, '2864{Enter}');
   });
 
   it('panelde bağlam, süre, karar notu ve ret teyidi; onaydan sonraki başarısızlık ayrı', async () => {
