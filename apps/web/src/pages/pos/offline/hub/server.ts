@@ -681,9 +681,14 @@ export class HubServer {
     const stale = payStale(cmd, this.d.ticket(e.ticketId));
     if (stale) return this.reject(e, 'PAY_STALE', stale, { ticket: this.view(e.ticketId, now) });
     const held = this.payReservations.get(e.ticketId);
-    // Uyarı, engel değil: kasiyer "Yine de al" ile ödemeyi alabilir (çift tahsilat bulutta kasa farkı olur).
-    // Adisyonu yalnız açık tutmak (kiralama) ödeme ayırması sayılmaz.
-    if (held && (held.localOp || (held.until > now && held.terminalId !== who))) {
+    // Yazıcı yanıtı beklenen gerçek bir tahsilat, geçici bir ayırmadan farklıdır.
+    if (held?.localOp) {
+      return this.reject(e, 'PAY_BUSY', 'Ana kasada ödeme işlemi sürüyor. İşlem bitene kadar para almayın.', {
+        ticket: this.view(e.ticketId, now), paymentInProgress: true,
+      });
+    }
+    // Başka kasanın geçici ayırmasında kasiyerin o kasaya sorması gerekir.
+    if (held && held.until > now && held.terminalId !== who) {
       return this.reject(e, 'PAY_BUSY', `Başka kasada (${held.name}) ödeme alınıyor olabilir. Önce oraya sorun.`, { ticket: this.view(e.ticketId, now) });
     }
     // Aynı cihaz art arda yeniden ayırırsa süre uzar ama ilk ayırmadan en çok `payReserveMaxMs`;

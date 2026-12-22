@@ -359,6 +359,9 @@ export function useTicket(
           const seen = h ? fromHubTicket(h, own) : null;
           const rest = seen && !seen.localPriceIssue ? amountsOf(seen).remaining : null;
           const busy = r.response.code === 'PAY_BUSY';
+          if (busy && r.response.paymentInProgress) {
+            throw new ApiError(409, 'Ana kasada ödeme işlemi sürüyor. İşlem bitene kadar para almayın.', 'POS_HUB_PAY_HELD');
+          }
           const text = seen?.localPriceIssue && r.response.code === 'PAY_STALE'
             ? r.response.message ?? 'Ana kasa hesap tutarını doğrulayamadı. Para almayın.'
             : busy
