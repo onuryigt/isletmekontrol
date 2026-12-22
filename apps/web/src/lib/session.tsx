@@ -113,6 +113,9 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
   const [accountId, setAccountId] = useState<string | null>(() => (view ? view.accountId : read(ACCOUNT_KEY)));
   const tokenRef = useRef(token);
   const accountRef = useRef(accountId);
+  // Aynı oturumun jetonu yenilenirken dosya yüklemesi sürebilir. Yeni
+  // girişte, kullanıcı aynı olsa bile önceki formun işlemi devralınmaz.
+  const sessionVersion = useRef(0);
   tokenRef.current = token;
   accountRef.current = accountId;
 
@@ -129,6 +132,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     write(ACCOUNT_KEY, null);
     tokenRef.current = null;
     accountRef.current = null;
+    sessionVersion.current++;
     setToken(null);
     setAccountId(null);
     qc.clear();
@@ -193,6 +197,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
       write(ACCOUNT_KEY, newAccountId);
       tokenRef.current = newToken;
       accountRef.current = newAccountId;
+      sessionVersion.current++;
       qc.clear();
       setToken(newToken);
       setAccountId(newAccountId);
@@ -274,6 +279,8 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     leaveView();
   }, [api, leaveView]);
 
+  const version = sessionVersion.current;
+  const owner = me.data?.user?.id;
   const value: SessionValue = {
     api,
     token,
@@ -288,7 +295,11 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
     swapToken,
     logout,
     selectAccount,
-    isCurrentSession: () => !!token && !!validAccountId && tokenRef.current === token && accountRef.current === validAccountId,
+    isCurrentSession: () => {
+      if (!owner || !validAccountId || !tokenRef.current || sessionVersion.current !== version || accountRef.current !== validAccountId) return false;
+      const current = qc.getQueryData<{ user: User; accounts: AccountSummary[] }>(['me', tokenRef.current]);
+      return current?.user?.id === owner && current.accounts.some(account => account.id === validAccountId);
+    },
     refreshMe,
     view,
     endView,
