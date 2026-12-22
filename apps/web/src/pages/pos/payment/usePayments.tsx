@@ -103,7 +103,7 @@ export const CARD_LATER_KINDS = new Set(['CARD', 'MEAL_CARD']);
 type Special =
   | { kind: 'unpaid'; method: Method; intent: PayIntent }
   | { kind: 'account'; method: Method; intent: PayIntent }
-  | { kind: 'loyalty'; ticketId: string; version: number; method: Method; intent: PayIntent }
+  | { kind: 'loyalty'; ticket: Ticket; method: Method; intent: PayIntent }
   | { kind: 'staff'; method: Method }
   | { kind: 'void'; payment: TicketPayment }
   | { kind: 'edit'; payment: TicketPayment }
@@ -142,8 +142,20 @@ export function usePayments(d: PaymentDeps) {
   const queued = !!d.queue?.active;
   // POS-10b: kuyruk kipinde tutarlar iyimser görünümden (kuyruktaki ürünler ve ödemeler dahil).
   const t = queued && d.view ? d.view : d.server;
-  if (special?.kind === 'loyalty' && (special.ticketId !== t?.id || special.version !== t.version)) {
-    setSpecial(null);
+  if (special?.kind === 'loyalty') {
+    const opened = special.ticket;
+    // Masada hızlı ödeme, pencere açıldıktan sonra SET_STAGE ile sürümü bir artırır.
+    const enteringPayment = !!t && !!opened.tableId && !opened.payingAt && !!t.payingAt &&
+      t.version === opened.version + 1;
+    if (!t || !d.payAllowed || d.readOnly || t.status !== 'OPEN' ||
+      t.id !== opened.id || t.tableId !== opened.tableId || t.customerLabel !== opened.customerLabel ||
+      t.total !== opened.total || amountsOf(t).remaining !== amountsOf(opened).remaining ||
+      (t.version !== opened.version && !enteringPayment) ||
+      !d.methods.some(m => m.id === special.method.id && m.kind === 'LOYALTY')) {
+      setSpecial(null);
+    } else if (enteringPayment) {
+      setSpecial({ ...special, ticket: t });
+    }
   }
   const amounts = amountsOf(t);
   const hasCustomer = !!t?.customerLabel;
@@ -338,7 +350,7 @@ export function usePayments(d: PaymentDeps) {
       if (m.kind === 'LOYALTY') {
         const ticket = ref.current.server;
         if (!ticket) return;
-        return setSpecial({ kind: 'loyalty', ticketId: ticket.id, version: ticket.version, method: m, intent });
+        return setSpecial({ kind: 'loyalty', ticket, method: m, intent });
       }
       if (m.kind === 'STAFF_POINTS') return setSpecial({ kind: 'staff', method: m });
       const base = { method: m, amount: intent.amount, mode: intent.mode, lines: intent.lines, splitLabel: intent.splitLabel, remaining: amounts.remaining, tip };
@@ -522,16 +534,16 @@ export function usePayments(d: PaymentDeps) {
         }}
       />
     );
-  } else if (sp?.kind === 'loyalty' && t?.id === sp.ticketId && t.version === sp.version) {
+  } else if (sp?.kind === 'loyalty' && t?.id === sp.ticket.id) {
     const lp = (t as unknown as { loyalty?: { available?: number } } | null)?.loyalty;
     specialLayer = (
       <LoyaltyPay
-        ticketId={sp.ticketId}
+        ticketId={sp.ticket.id}
         selectedLineIds={sp.intent.mode === 'ITEMS' ? (sp.intent.lines ?? []).map(l => l.lineId) : undefined}
         customer={t?.customerLabel ?? null}
         amount={sp.intent.amount}
         available={typeof lp?.available === 'number' ? lp.available : null}
-        loadQuote={() => d.api.loyaltyQuote(sp.ticketId)}
+        loadQuote={() => d.api.loyaltyQuote(sp.ticket.id)}
         onClose={() => setSpecial(null)}
         onPay={async (v) => {
           if (v.lineId) {
