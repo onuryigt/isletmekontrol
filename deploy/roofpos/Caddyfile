@@ -64,6 +64,7 @@ api.roofpos.com {
 
 status.roofpos.com {
 	header >Cache-Control no-store
+	header >X-Robots-Tag "noindex, nofollow"
 	handle /ready {
 		rewrite * /api/health/ready
 		import roof_proxy

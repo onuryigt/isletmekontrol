@@ -4,39 +4,79 @@ Sahip ve çalışanların ürünü gezip denemesi için. Gerçek satış, gerçe
 Çalışan kasa (`kasa`, 8110) ve test sitesiyle (`isletme`, 8100) aynı sunucuda durur ama onlardan ayrıdır:
 kendi klasörü (`/opt/roofpos-deneme`), proje adı (`roofpos-deneme`), veritabanı, birimleri, parolaları ve yerel kapısı (`127.0.0.1:8120`).
 
-## Kurmadan önce
+## Kurulum: üç komut
 
-1. **Sürüm.** Bu klasörü içeren commit test sitesinde yayınlanmış olmalı. İmajları oradaki güncelleyici derler
-   (`isletme-api`, `isletme-web`, `isletme-migrate`, etiket commit'in ilk 12 hanesi); deneme aynı imajları kendi adıyla etiketler.
-   Betik derleme yapmaz, dışarıdan imaj indirmez. İmaj yoksa durur.
-2. **Bellek.** Sunucuda toplam 7936 MB var, son bakışta 5152 MB boştu; daha önce kullanım 8,3 GB'a çıkmıştı
-   (takas alanı dahil, büyük olasılıkla imaj derlenirken). Denemenin üst sınırı sürekli 1024 MB, örnek işletme kurulurken 1536 MB.
-   Betik 1800 MB boş bellek yoksa ya da bir yayın sürüyorsa başlamaz. Bellek biterse çekirdek önce denemeyi kapatır.
-3. **Yönlendirme.** Sunucunun nginx'i roofpos.com adreslerini **8120**'ye vermeli. 8110 çalışan kasadır; deneme adresleri oraya bağlanmamalı.
+Üçü de sunucuda root olarak, sırayla yapıştırılır. Her birinin son satırı `SONUÇ:` ile başlar; çıktının tamamını gönderin.
+`<commit>` incelenen sürümün 40 haneli kimliğidir ve hazır komutlarda dolu gelir.
 
-## Kurulum
-
-Commit'i kendiniz yazın. Sunucudaki çalışma klasöründe hiçbir dosya değişmez, yalnız kopya çıkarılır.
+**1. Kontrol.** Hiçbir siteyi değiştirmez; yalnız `/root/roofpos-kur` klasörüne o sürümün kopyasını indirir. Deneme ve nginx birlikte bakılır.
 
 ```sh
-SHA=<40 haneli commit>
-sudo install -d -m 700 /opt/roofpos-deneme/kaynak
-sudo git -C /opt/isletmekontrol archive "$SHA" deploy | sudo tar -x -C /opt/roofpos-deneme/kaynak
-cd /opt/roofpos-deneme/kaynak/deploy/roofpos/deneme
-sudo python3 -IB kur.py kontrol "$SHA"     # yalnız bakar
-sudo python3 -IB kur.py kur "$SHA"
+(S=<commit>; D=/root/roofpos-kur; umask 077; mkdir -p $D/$S && { [ -d $D/depo.git ] || git init -q --bare $D/depo.git; } &&
+GIT_TERMINAL_PROMPT=0 git -C $D/depo.git fetch -q --depth 1 https://github.com/onuryigt/isletmekontrol.git $S &&
+git -C $D/depo.git archive $S deploy | tar -x -C $D/$S && python3 -IB $D/$S/deploy/roofpos/deneme/kur.py kontrol)
 ```
 
-`kur` iki parola sorar: hesap sahibi ve örnek personel. Yazılanlar ekranda görünmez, dosyaya ya da günlüğe girmez.
-Yarıda kalırsa aynı komut kaldığı yerden sürer. Örnek işletmeyi kurmak 5-15 dakika sürer; o sırada bağlantıyı kapatmayın. Yeni sürüm için aynı adımlar yeni commit ile yinelenir; veriler korunur.
+**2. Kurulum.** `SONUÇ: HAZIR` görüldükten sonra. Önce iki parolayı sorar (hesap sahibi ve örnek personel), sonrasında soru yoktur.
 
-| Komut | İş |
-| --- | --- |
-| `kur.py durum` | Sağlık, noindex, dışarıya kapalılık ve engellenen dış bağlantı denemeleri |
-| `kur.py ornek-yenile` | Örnek işletmeyi yeni parolalarla baştan kurar (parola unutulursa da bu) |
-| `kur.py kaldir` | Yalnız denemeyi siler, veritabanı dahil. Ayar dosyası kaybolmuş yarım kurulumu da siler. Onay için proje adı yazılır. Önce nginx kurallarını kaldırın |
+```sh
+python3 -IB /root/roofpos-kur/<commit>/deploy/roofpos/deneme/kur.py kur
+```
 
+Derler, kurar, örnek işletmeyi doldurur, kendini sınar. Yaklaşık 30-90 dakika sürer. Bağlantı koparsa iş sürer; aynı komut
+kaldığı yerden devam eder ya da "zaten sürüyor" der. Site bu adımdan sonra yalnız sunucunun içinden açıktır.
+
+**3. Adresler.** `SONUÇ: DENEME KURULDU` görüldükten sonra:
+
+```sh
+python3 -IB /root/roofpos-kur/<commit>/deploy/roofpos/nginx_kur.py --kur hepsi --bekle 180
+```
+
+Önce 80 numaralı kapıyı hazırlar ve `80 HAZIR` yazıp bekler. **DNS ancak bu yazıdan sonra çevrilir**: önce çevrilirse nginx adları
+tanımadığı için ziyaretçi başka bir işletmenin sitesini görür. DNS gelince 13 adresin sertifikasını alıp açar. Pencere kapanırsa ya da
+süre dolarsa aynı komut yinelenir.
+
+DNS (Hostinger): kök A kaydı ve `hq team app pos menu market support partners developers api status` için A kayıtları bu sunucuya.
+`www` zaten köke bağlı, değişmez. MX, TXT ve ötekilere dokunulmaz. Kökün eski değeri ve TTL'i önce not edilir. nginx IPv6 dinlemiyorsa AAAA açılmaz.
+
+### Geri alma
+
+DNS'i eski haline getirin, sonra:
+
+```sh
+python3 -IB /root/roofpos-kur/<commit>/deploy/roofpos/nginx_kur.py --geri-al
+python3 -IB /root/roofpos-kur/<commit>/deploy/roofpos/deneme/kur.py kaldir
+```
+
+İlki eklenen nginx dosyalarını, ikincisi yalnız denemeyi (veritabanı dahil, onay sorarak) kaldırır. İndirilen kopya için: `rm -r /root/roofpos-kur`.
+
+### Öteki komutlar
+
+`kur.py` aynı klasörde: `durum` sağlığı ve kapalılığı yeniden sınar, `ornek-yenile` örnek işletmeyi yeni parolalarla baştan kurar
+(parola unutulursa da bu). Yeni sürüm için 1. ve 2. komut yeni commit ile yinelenir; veriler ve parolalar korunur, parola sorulmaz.
 Betik `DURDUM:` yazarsa bir koşul tutmamıştır; nedeni yanındadır. Elle zorlamayın.
+
+## Öteki siteler nasıl korunuyor?
+
+- **Test sitesine bağlı değildir.** Üç imaj (`roofpos-deneme-api`, `-web`, `-migrate`) burada, `git archive` ile alınan kopyadan derlenir.
+  Test sitesinin güncelleyicisine, imajlarına ve `/opt/isletmekontrol` klasörüne bakılmaz. Test sitesi bozuksa yalnız not yazılır.
+- **Derleme sınırı.** İmajlar tek tek, 2304 MB bellek sınırıyla, düşük işlemci ve disk önceliğiyle derlenir. Eski BuildKit sürümleri
+  `--memory` seçeneğini sessizce yok saydığı için sürüme güvenilmez: küçük bir derlemenin içinden sınır okunur, uygulanmıyorsa durulur.
+- **Bellek ve disk.** Her derlemeden önce 3204 MB boş bellek aranır. Derleme sırasında boş bellek 600 MB'ın altına inerse ya da takas 1 GB artarsa
+  derleme bırakılır. Çalışan denemenin üst sınırı 1024 MB, örnek işletme dolarken 1536 MB. Bellek biterse çekirdek önce denemeyi kapatır.
+- **Yayınlar.** Kasa ya da test sitesi yayını sürüyorsa beklenir; derleme sırasında başlarsa derleme bırakılır, o bitince sürer.
+- **Temizlik.** Yalnız denemenin kendi izini taşıyan ara katmanlar ve eski sürümler silinir. `node`, `caddy`, `postgres` imajları yalnız sunucuda yoksa
+  indirilir, varsa yenilenmez. BuildKit ile derlenirse ortak derleme önbelleği silinmez, birkaç GB yer tutabilir.
+- **Karşılaştırma.** İşlem sonunda öteki bütün kapsayıcıların kimliği ve açılış anı öncekiyle karşılaştırılır.
+
+API `nest build` ile derlenmez, çünkü o 4 GB'tan fazla bellek ister. `derle.js` dosyaları tür denetimi yapmadan tek tek dönüştürür (yaklaşık 300 MB).
+Tür denetimini aynı commit için CI yapar; bu yüzden **CI'ı geçmemiş commit kurmayın**.
+
+`kur` kendisi şunları sınar: sağlık, deneme işareti, noindex, kapalı kayıt ve asistan girişi, API'nin dışarı yolu olmadığı, girilen parolalarla
+sahip ve personel girişi, belgelerdeki örnek parolanın reddi, örnek işletmenin doluluğu, ikinci çalıştırmanın hiçbir şeyi değiştirmediği.
+
+Depo gizliye alınırsa 1. komuttaki adres çalışmaz. O zaman sürüm önce sunucudaki kopyaya, o klasörün sahibi olan kullanıcıyla indirilir
+(`git -C /opt/isletmekontrol fetch --no-write-fetch-head origin <dal>`), 1. komutta GitHub adresi yerine `/opt/isletmekontrol` yazılır.
 
 ## Giriş
 

@@ -1,5 +1,7 @@
 # Roof POS giriş adresleri
 
+**Şu anki iş deneme kurulumudur; komutları [deneme/README.md](deneme/README.md) içindedir.** nginx kuralları adresleri denemenin kapısına (8120) verir. Aşağıdaki "Geçiş sırası" gerçek yayına geçiş içindir ve denemede uygulanmaz.
+
 Bu ek, üretim uygulamasının 8110 numaralı yerel HTTP girişini kullanır. Çalışan kasa, test kurulumu ve CRM için mevcut yayın sözleşmesi korunur. DNS yönetimi ve dış HTTPS vekili, Docker web imajının dışındadır.
 
 Sunucunun dış HTTPS kapısı **nginx**'tir (certbot ile). Çalışan kasa, CRM, test sitesi ve başka işletmelerin siteleri aynı nginx'i kullanır. Kullanılacak dosyalar:
@@ -15,31 +17,7 @@ Sunucunun dış HTTPS kapısı **nginx**'tir (certbot ile). Çalışan kasa, CRM
 
 Betik var olan hiçbir nginx dosyasını değiştirmez, yalnız yeni dosya ekler. Beklenmeyen bir durum görürse başlamadan durur. Asıl klasöre yazmadan önce ayarı bir kopyada dener. nginx yeniden başlatılmaz, yalnız ayarı yeniden okur. Her değişiklikten sonra sunucudaki bütün siteleri öncekiyle karşılaştırır, kasa, CRM ve test sitesinin sağlık yanıtını arar; biri bozulursa eski hale kendisi döner.
 
-Dosyaları çalışma kopyasına dokunmadan alın (`--no-write-fetch-head` gereklidir, test sitesinin güncelleyicisi o kaydı kullanır):
-
-```sh
-cd /opt/isletmekontrol
-git fetch --no-write-fetch-head origin <dal>
-install -d -m700 /root/roofpos-kur
-git archive <incelenen tam commit> deploy/roofpos deploy/Caddyfile deploy/docker-compose.yml | tar -x -C /root/roofpos-kur
-cd /root/roofpos-kur/deploy/roofpos
-```
-
-1. **Kontrol.** Hiçbir şeyi değiştirmez, parola yazmaz. Engel varsa sonunda yazar.
-
-   ```sh
-   sudo python3 -IB nginx_kur.py
-   ```
-
-2. **80 numaralı kapı.** DNS'ten önce çalıştırılır; yoksa DNS döndüğü an adreslerde başka bir işletmenin sitesi görünür. Adlar "BEKLİYOR, DNS kaydı yok" yazar.
-
-   ```sh
-   sudo python3 -IB nginx_kur.py --kur alt
-   ```
-
-3. **DNS.** 11 ad için A kaydı bu sunucuya açılır. nginx IPv6 dinlemiyorsa AAAA kaydı açılmaz (kontrol çıktısında yazar).
-4. **Sertifika ve 443.** 2. adımdaki komut yeniden çalıştırılır. DNS'i hazır her ad için ayrı sertifika alınır ve yalnız o ad açılır. Eksik adlar ötekileri etkilemez; tamamlanınca komut yine çalıştırılır.
-5. **Ana adres ve www** ayrı adımdır (aşağıda): `--kur ana`.
+Dosyalar ve sıra deneme/README.md içindedir. `--kur hepsi --bekle 180` tek komutta 13 adresi açar: 80 numaralı kapı, DNS beklemesi, her ad için ayrı sertifika, 443. DNS'i hazır olmayan ad ötekileri etkilemez. Ana adres, app ve pos açılmadan açılmaz. Bekleme sırasında DNS doğrudan alan adının kendi sunucusuna sorulur; aradaki önbellek beklenmez. Parçalı kurulum için `--kur alt` (11 alt adres) ve `--kur ana` (roofpos.com ve www) da vardır.
 
 Yenilemeyi sunucudaki mevcut certbot zamanlayıcısı yapar. Yeni sertifika gelirse nginx'e ayarını bir kez yeniden okutur. Denemek için: `certbot renew --dry-run --cert-name app.roofpos.com`.
 

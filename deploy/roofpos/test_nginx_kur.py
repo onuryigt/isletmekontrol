@@ -12,6 +12,8 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import socket
+import struct
 import subprocess as sp
 import sys
 import tempfile
@@ -54,6 +56,8 @@ class Uygulama(BaseHTTPRequestHandler):
             durum, govde = 500, b'x'
         self.send_response(durum)
         self.send_header('Content-Length', str(len(govde)))
+        if not (kok / 'noindex-yok').exists():
+            self.send_header('X-Robots-Tag', 'noindex, nofollow, noarchive')
         self.end_headers()
         self.wfile.write(govde)
 
@@ -179,9 +183,11 @@ server {{ listen {self.https} ssl; server_name {' '.join(adlar)};
             (self.kok / 'etc/nginx/sites-enabled' / dosya).symlink_to(p)
 
     def dns(self, tablo):
-        (self.kok / 'sinama.json').write_text(json.dumps({
+        yeni = self.kok / 'sinama.yeni'
+        yeni.write_text(json.dumps({
             'http': self.http, 'https': self.https, 'uygulama': self.app.server_port,
             'dns': tablo, 'adresler': ['127.0.0.1']}))
+        yeni.replace(self.kok / 'sinama.json')  # bekleyen kurulum yarım dosya okumasın
 
     def calistir(self, *args):
         r = sp.run([sys.executable, '-IB', BURASI / 'nginx_kur.py', *args], text=True, stdout=sp.PIPE, stderr=sp.STDOUT,
@@ -418,6 +424,10 @@ class Deneme(unittest.TestCase):
         # Başka birinin yüklenmemiş bozuk dosyası.
         dene(e / 'bozuk', 'server { listen ; }', 'nginx -t şu an geçmiyor', yuklu=False)
         (k / 'birim/kasa-release.service').write_text('active\n')
+        # Deneme uygulaması adlardan birini tanımıyorsa toplu kurulum hiç başlamaz.
+        self.s.app.adlar.discard('menu.roofpos.com')
+        self.reddeder('Deneme uygulaması menu.roofpos.com adına yanıt vermiyor', 'hepsi')
+        self.s.app.adlar.add('menu.roofpos.com')
         (k / 'ariza-saglik').touch()
         self.reddeder('kasa.justgida.com şu an sağlıklı değil')
         (k / 'ariza-saglik').unlink()
@@ -521,6 +531,112 @@ class Deneme(unittest.TestCase):
             self.assertEqual(kod, 2, cikti)
             self.assertEqual(self.s.calistir('--geri-al')[0], 0)
             self.ayni()
+
+    def test_tek_komut_dns_bekler(self):
+        s = self.s
+        # Süre dolarsa: 13 ad da yalnız 80'de, başka hiçbir şey açılmamış.
+        s.dns({'roofpos.com': ['203.0.113.7'], 'www.roofpos.com': ['203.0.113.7']})
+        kod, cikti = s.calistir('--kur', 'hepsi')
+        self.assertEqual(kod, 2, cikti)
+        self.assertIn('SONUÇ: 13 ADRES BEKLİYOR', cikti)
+        self.assertEqual(s.reload(), 1)
+        for ad in (*ALT, *ANA):
+            self.assertEqual(self.yanit(ad, tls=False)[0], 404)
+            self.assertEqual(self.yanit(ad)[2], b'baska')
+        self.assertFalse((self.k / 'certbot-cagrilari').exists())
+        # Bekleyen komut: DNS parça parça gelir, hepsi gelince sertifikalar alınır.
+        surec = sp.Popen([sys.executable, '-IB', BURASI / 'nginx_kur.py', '--kur', 'hepsi', '--bekle', '5'], text=True,
+                         stdout=sp.PIPE, stderr=sp.STDOUT, env={**os.environ, 'ROOFPOS_SINAMA_KOKU': str(self.k)})
+        self.addCleanup(surec.kill)
+        satirlar = []
+        for satir in surec.stdout:
+            satirlar.append(satir)
+            if '80 HAZIR' in satir:
+                break
+        self.assertFalse((self.k / 'certbot-cagrilari').exists())
+        self.s.dns({a: ['127.0.0.1'] for a in ALT})
+        time.sleep(3)
+        self.assertFalse((self.k / 'certbot-cagrilari').exists())
+        self.kurulu()
+        kalan = surec.communicate(timeout=300)[0]
+        cikti = ''.join(satirlar) + kalan
+        self.assertEqual(surec.returncode, 0, cikti)
+        self.assertIn('DNS hazır: 11/13, beklenen: roofpos.com, www.roofpos.com', cikti)
+        self.assertIn('SONUÇ: BÜTÜN ADRESLER AÇIK', cikti)
+        self.assertEqual(len((self.k / 'certbot-cagrilari').read_text().split()), 13)
+        self.assertEqual(self.yanit('roofpos.com')[2], b'APP')
+        self.assertEqual(self.yanit('www.roofpos.com', '/a')[:2], (301, 'https://roofpos.com/a'))
+        # İkinci kez: beklemez, değiştirmez, reload yapmaz.
+        n, iz = s.reload(), s.iz()
+        self.assertEqual(s.calistir('--kur', 'hepsi', '--bekle', '5')[0], 0)
+        self.assertEqual((s.reload(), s.iz()), (n, iz))
+        (self.k / 'noindex-yok').touch()
+        self.assertIn('app.roofpos.com: açık, ama ARAMA MOTORLARINA KAPALI DEĞİL', s.calistir('--kur', 'hepsi')[1])
+        self.assertEqual(s.calistir('--geri-al')[0], 0)
+        self.ayni()
+
+    def test_ana_adres_alt_adresleri_bekler_ve_bekleme_kesilebilir(self):
+        # app sertifikası alınamazsa ana adres açılmaz: ana adresin giriş bağlantıları oraya gider.
+        self.kurulu()
+        (self.k / 'certbot-ret').write_text('app.roofpos.com')
+        kod, cikti = self.s.calistir('--kur', 'hepsi', '--bekle', '1')
+        self.assertEqual(kod, 2, cikti)
+        self.assertEqual(cikti.count('önce app.roofpos.com ve pos.roofpos.com açılmalı'), 2, cikti)
+        self.assertEqual(self.yanit('pos.roofpos.com', '/x')[2], b'APP')
+        self.assertEqual(self.yanit('roofpos.com')[2], b'baska')
+        self.assertEqual(self.s.calistir('--geri-al')[0], 0)
+        # Beklerken kesilirse 80 aşaması yerinde kalır ve geri alınabilir.
+        shutil.rmtree(self.k / 'etc/letsencrypt/live/pos.roofpos.com')
+        self.s.dns({})
+        surec = sp.Popen([sys.executable, '-IB', BURASI / 'nginx_kur.py', '--kur', 'hepsi', '--bekle', '5'], text=True,
+                         stdout=sp.PIPE, stderr=sp.STDOUT, env={**os.environ, 'ROOFPOS_SINAMA_KOKU': str(self.k)})
+        for satir in surec.stdout:
+            if 'DNS hazır: 0/' in satir:
+                break
+        surec.terminate()
+        self.assertIn('İşlem kesildi', surec.communicate(timeout=60)[0])
+        self.assertEqual(self.yanit('pos.roofpos.com', tls=False)[0], 404)
+        self.assertEqual(self.s.calistir('--geri-al')[0], 0)
+        self.ayni()
+
+    def test_test_sitesi_engel_degil(self):
+        # Test sitesi nginx'te hiç olmasa da kurulum yürür; kasa olmazsa yürümez.
+        for ad, kod_ in (('test.theroofoffice.com', 0), ('kasa.justgida.com', 1)):
+            (self.k / 'etc/nginx/sites-enabled' / ad).unlink()
+            self.yukle()
+            time.sleep(1)
+            kod, cikti = self.s.calistir('--kontrol', '--kisa')
+            self.assertEqual(kod, kod_, cikti)
+            self.assertIn(f'{ad} bu nginx yapılandırmasında yok', cikti)
+            self.assertNotIn('Test sitesi güncelleyicisi', cikti)
+
+    def test_dns_yaniti(self):
+        # Yetkili sunucu yerine geçen küçük bir sunucu: A, takma ad, olmayan ad, reddedilen sorgu.
+        ad = lambda x: b''.join(bytes([len(p)]) + p.encode() for p in x.split('.')) + b'\0'
+        kayit = lambda kim, t, veri: kim + struct.pack('>HHIH', t, 1, 60, len(veri)) + veri
+        yanitlar = {'app.roofpos.com': (0, [kayit(b'\xc0\x0c', 1, bytes([203, 0, 113, 5]))]),
+                    'www.roofpos.com': (0, [kayit(b'\xc0\x0c', 5, b'\xc0\x10'), kayit(b'\xc0\x10', 1, bytes([203, 0, 113, 6]))]),
+                    'yok.roofpos.com': (3, []), 'red.roofpos.com': (5, [])}
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.bind(('127.0.0.1', 0))
+        self.addCleanup(s.close)
+
+        def sun():
+            while True:
+                try:
+                    q, kim = s.recvfrom(512)
+                except OSError:
+                    return
+                for a, (kod, kayitlar) in yanitlar.items():
+                    if q[12:].startswith(ad(a)):
+                        s.sendto(q[:2] + struct.pack('>HHHHH', 0x8400 | kod, 1, len(kayitlar), 0, 0) + q[12:] + b''.join(kayitlar), kim)
+        threading.Thread(target=sun, daemon=True).start()
+        sor = lambda a: KUR.dns_sor('127.0.0.1', a, 1, s.getsockname()[1], 2)
+        self.assertEqual(sor('app.roofpos.com'), [('app.roofpos.com', 1, '203.0.113.5')])
+        self.assertEqual(sor('www.roofpos.com'), [('www.roofpos.com', 5, 'roofpos.com'), ('roofpos.com', 1, '203.0.113.6')])
+        self.assertEqual(sor('yok.roofpos.com'), [])
+        with self.assertRaises(ValueError):
+            sor('red.roofpos.com')
 
     def test_kontrol_sir_yazmaz(self):
         k, sir = self.k, 'COKGIZLI123'

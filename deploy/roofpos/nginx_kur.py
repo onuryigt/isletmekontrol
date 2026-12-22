@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """roofpos.com adreslerini sunucunun mevcut nginx'ine ekler.
 
-  sudo python3 -IB nginx_kur.py                  yalnız kontrol, hiçbir şeyi değiştirmez
-  sudo python3 -IB nginx_kur.py --kur alt        11 alt adres
-  sudo python3 -IB nginx_kur.py --kur ana        roofpos.com ve www (alt adresler çalıştıktan sonra)
-  sudo python3 -IB nginx_kur.py --geri-al        eklenen bütün nginx dosyalarını kaldırır
-  sudo python3 -IB nginx_kur.py --geri-al ana    yalnız roofpos.com ve www
+  python3 -IB nginx_kur.py                          yalnız kontrol, hiçbir şeyi değiştirmez
+  python3 -IB nginx_kur.py --kur hepsi --bekle 180  13 adresin hepsi: önce 80 numaralı kapı, sonra DNS'i
+                                                    bekler (en çok 180 dakika), sonra sertifika ve 443
+  python3 -IB nginx_kur.py --kur alt                yalnız 11 alt adres
+  python3 -IB nginx_kur.py --kur ana                yalnız roofpos.com ve www (alt adresler çalıştıktan sonra)
+  python3 -IB nginx_kur.py --geri-al                eklenen bütün nginx dosyalarını kaldırır
+  python3 -IB nginx_kur.py --geri-al ana            yalnız roofpos.com ve www
 
+DNS, betik "80 HAZIR" yazmadan bu sunucuya çevrilmez: nginx adları tanımadan önce gelen
+ziyaretçi başka bir işletmenin sitesini görürdü.
 Aynı nginx çalışan kasayı ve başka işletmelerin sitelerini de yayınlar. Bu yüzden
 var olan hiçbir nginx dosyası değiştirilmez, beklenmeyen her durumda durulur,
 nginx yeniden başlatılmaz (yalnız reload) ve her değişiklikten sonra öteki siteler
@@ -31,6 +35,7 @@ import shutil
 import signal
 import socket
 import ssl
+import struct
 import subprocess as sp
 import sys
 import tarfile
@@ -40,6 +45,8 @@ import time
 BURASI = Path(__file__).resolve().parent
 KASA = ('kasa.justgida.com', 'crm.justgida.com')
 TEST = 'test.theroofoffice.com'
+# Kasa ve CRM sağlıklı olmadan başlanmaz. Test sitesi bozuk ya da yok olabilir; deneme ona bağlı değildir,
+# ama sağlıklıysa öteki siteler gibi işlemden sonra da sağlıklı kalması aranır.
 ZORUNLU = (*KASA, TEST)
 YOLLAR = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin'
 KAYNAK = {'alt': 'alt-adresler.conf', 'ana': 'ana-adres.conf'}
@@ -100,7 +107,10 @@ class Ortam:
 
     def adresler(self, ad):
         if self.sinama:
-            return set(self.sinama['dns'].get(ad, []))
+            return set(json.loads((self.kok / 'sinama.json').read_text())['dns'].get(ad, []))
+        # Önce alan adının kendi sunucusu: aradaki önbellek eski yanıtı saatlerce tutabilir.
+        with contextlib.suppress(OSError, ValueError, struct.error, IndexError):
+            return dns_yetkili(ad)
         try:
             return {b[4][0] for b in socket.getaddrinfo(ad, None, proto=socket.IPPROTO_TCP)}
         except OSError:
@@ -115,6 +125,64 @@ class Ortam:
             veri = []
         return {a['local'] for k in veri for a in k.get('addr_info', [])
                 if ipaddress.ip_address(a['local']).is_global}
+
+
+# --- DNS ----------------------------------------------------------------------
+
+def dns_sor(sunucu, ad, tur, kapi=53, sure=4):
+    """Tek UDP sorgusu: [(ad, tür, değer)]. tur: 1 A, 2 NS, 28 AAAA; CNAME (5) yanıtta kendiliğinden gelir."""
+    no = secrets.token_bytes(2)
+    soru = b''.join(bytes([len(p)]) + p for p in ad.encode('ascii').split(b'.')) + b'\0' + struct.pack('>HH', tur, 1)
+    with socket.socket(socket.AF_INET6 if ':' in sunucu else socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(sure)
+        s.connect((sunucu, kapi))
+        s.send(no + struct.pack('>HHHHH', 0x0100, 1, 0, 0, 0) + soru)
+        y = s.recv(4096)
+    bayrak, _, kac = struct.unpack('>HHH', y[2:8])
+    # 0 yanıt var, 3 böyle bir ad yok. Kesik ya da reddedilmiş yanıt "kayıt yok" sayılmaz.
+    if y[:2] != no or y[12:12 + len(soru)] != soru or bayrak & 0x0200 or bayrak & 15 not in (0, 3):
+        raise ValueError('DNS yanıtı')
+
+    def oku(i):
+        parca, son = [], None
+        for _ in range(64):
+            n = y[i]
+            if n >= 192:
+                son = i + 2 if son is None else son
+                i = (n & 63) << 8 | y[i + 1]
+            elif n:
+                parca.append(y[i + 1:i + 1 + n].decode('ascii').lower())
+                i += n + 1
+            else:
+                return '.'.join(parca), i + 1 if son is None else son
+        raise ValueError('DNS yanıtı')
+    i, cikti = 12 + len(soru), []
+    for _ in range(kac):
+        kim, i = oku(i)
+        t, _, _, boy = struct.unpack('>HHIH', y[i:i + 10])
+        i += 10
+        if t in (1, 28):
+            cikti.append((kim, t, socket.inet_ntop(socket.AF_INET if t == 1 else socket.AF_INET6, y[i:i + boy])))
+        elif t in (2, 5):
+            cikti.append((kim, t, oku(i)[0]))
+        i += boy
+    return cikti
+
+
+def dns_yetkili(ad, alan='roofpos.com'):
+    """Adın A ve AAAA adresleri, doğrudan alan adının kendi DNS sunucusundan."""
+    yerel = re.findall(r'(?m)^nameserver\s+([0-9a-fA-F.:]+)', Path('/etc/resolv.conf').read_text())
+    for y in yerel[:2]:
+        with contextlib.suppress(OSError, ValueError, struct.error, IndexError):
+            for ns in [d for _, t, d in dns_sor(y, alan, 2) if t == 2][:3]:
+                for adres in sorted({b[4][0] for b in socket.getaddrinfo(ns, 53, socket.AF_INET)}):
+                    with contextlib.suppress(OSError, ValueError, struct.error, IndexError):
+                        yanit = [k for tur in (1, 28) for k in dns_sor(adres, ad, tur)]
+                        # www gibi bir takma adın hedefi başka bölgedeyse burada yanıt yarımdır.
+                        if any(t == 5 for _, t, _ in yanit) and not any(t in (1, 28) for _, t, _ in yanit):
+                            raise ValueError('takma ad')
+                        return {d for _, t, d in yanit if t in (1, 28)}
+    raise ValueError('yetkili sunucu yanıt vermedi')
 
 
 # --- nginx yapılandırmasını okuma -------------------------------------------
@@ -489,6 +557,7 @@ yeni=$(find -L {canli}/roofpos.com {canli}/*.roofpos.com -name fullchain.pem -ne
 class Kurulum:
     def __init__(self, o):
         self.o = o
+        self.hesap = None
         self.engel = []
         self.y = None
 
@@ -638,9 +707,23 @@ class Kurulum:
             ekle(str(e))
         for ad in ZORUNLU:
             if not any(ad in s.adlar and any(x['kapi'] == o.https for x in s.dinle) for s in y.sunucular):
-                ekle(f'{ad} bu nginx yapılandırmasında yok')
+                sorun = f'{ad} bu nginx yapılandırmasında yok'
             elif not saglam(o, ad=ad):
-                ekle(f'{ad} şu an sağlıklı değil')
+                sorun = f'{ad} şu an sağlıklı değil'
+            else:
+                continue
+            if ad == TEST:
+                print(f'not: {sorun}. Deneme ona bağlı değil, engel sayılmadı')
+            else:
+                ekle(sorun)
+        if kip in (None, 'hepsi'):
+            if not o.komut('certbot'):
+                ekle('certbot yok; sertifika alınamaz')
+            elif not self.hesap and len(certbot_hesaplari(o)) != 1:
+                ekle(f'certbot hesabı seçilemedi ({len(certbot_hesaplari(o))} hesap var)')
+        if kip == 'hepsi':
+            self.engel += [f'Deneme uygulaması {ad} adına yanıt vermiyor (127.0.0.1:{o.uygulama}). Önce: kur.py kur'
+                           for ad in VEKILLI if not saglam(o, o.uygulama, ad)]
         for ad in ('kasa-release', 'pos-test'):
             for _ in range(1 if kip is None else 20):
                 hal = o.calistir('systemctl', 'is-active', ad + '.service').stdout.strip()
@@ -785,16 +868,36 @@ class Kurulum:
         print('GERİ ALINDI, öteki siteler öncekiyle aynı.' if not kotu else
               'GERİ ALINDI ama şu adresler öncekinden farklı: ' + '; '.join(kotu), flush=True)
 
-    def kur(self, kip, hesap):
-        o = self.o
+    def basla(self, kip):
         self.on_kontrol(kip)
         if self.engel:
             raise Dur('Kurulum başlamadı, hiçbir şey değiştirilmedi:\n- ' + '\n- '.join(self.engel))
+
+    def dns_bekle(self, adlar, dakika):
+        """Bütün adlar bu sunucuyu gösterene ya da süre dolana kadar bekler. Bu sırada hiçbir şey değişmez."""
+        print(f'\n80 HAZIR. DNS şimdi bu sunucuya çevrilebilir. Bu pencereyi kapatmayın: en çok {dakika} dakika bekleyip '
+              'sertifikaları kendisi alacak.\nKapanırsa zararı yok, aynı komutu yeniden çalıştırın.', flush=True)
+        o, alti, son, onceki = self.o, self.alti(self.y), time.monotonic() + dakika * 60, None
+        while True:
+            eksik = {ad: s for ad in adlar if (s := dns_sorunu(o, ad, alti))}
+            if len(eksik) != onceki:
+                onceki = len(eksik)
+                print(f'{time.strftime("%H:%M")} DNS hazır: {len(adlar) - len(eksik)}/{len(adlar)}'
+                      + (', beklenen: ' + ', '.join(eksik) if 0 < len(eksik) <= 5 else ''), flush=True)
+            if not eksik or time.monotonic() >= son:
+                return
+            time.sleep(1 if o.kok else 30)
+
+    def kur(self, kip, hesap, bekle=0):
+        o = self.o
+        self.hesap = hesap
+        self.basla(kip)
         o.durum.mkdir(parents=True, exist_ok=True)
         o.durum.chmod(0o700)
         o.acme.mkdir(parents=True, exist_ok=True)
         o.acme.chmod(0o755)
-        kipler = [k for k in KAYNAK if k == kip or k in self.d['kipler']]
+        istenen = tuple(KAYNAK) if kip == 'hepsi' else (kip,)
+        kipler = [k for k in KAYNAK if k in istenen or k in self.d['kipler']]
         self.yedekle()
         adlar = [a for k in kipler for a in ADLAR[k]]
         hazir = {a for a in adlar if sertifika_hazir(o, a)}
@@ -802,13 +905,20 @@ class Kurulum:
         if self.uygula(kipler, hazir):
             print('80 numaralı kapı hazır; sertifikası olan adlar açık.')
         yaz(o.durum / 'yenileme-sonrasi.sh', kanca_metni(o), 0o700)
+        eksik = [a for k in istenen for a in ADLAR[k] if a not in hazir]
+        if bekle and eksik:
+            self.dns_bekle(eksik, bekle)
+            # Beklerken saatler geçmiş olabilir: sunucunun durumuna yeniden bakılır.
+            self.basla(kip)
         alti, sorun, ust_uste = self.alti(self.y), {}, 0
         hesaplar = certbot_hesaplari(o)
-        for ad in (a for a in ADLAR[kip] if a not in hazir):
+        for ad in eksik:
             sorun[ad] = dns_sorunu(o, ad, alti)
             if sorun[ad]:
                 continue
-            if not o.komut('certbot'):
+            if kip == 'hepsi' and ad in ADLAR['ana'] and not {'app.roofpos.com', 'pos.roofpos.com'} <= hazir:
+                sorun[ad] = 'önce app.roofpos.com ve pos.roofpos.com açılmalı'
+            elif not o.komut('certbot'):
                 sorun[ad] = 'certbot yok'
             elif not hesap and len(hesaplar) != 1:
                 sorun[ad] = f'certbot hesabı seçilemedi ({len(hesaplar)} hesap); --hesap ile verin'
@@ -826,15 +936,24 @@ class Kurulum:
                 sorun[ad] = 'certbot sertifika alamadı (/var/log/letsencrypt/letsencrypt.log)'
         self.uygula(kipler, hazir)
         print('\nSonuç')
-        for ad in ADLAR[kip]:
+        acik = False
+        for ad in (a for k in istenen for a in ADLAR[k]):
             if ad in sorun:
                 print(f'- {ad}: BEKLİYOR, {sorun[ad]}')
             elif ad in VEKILLI and not self.uygulama_taniyor(ad):
                 print(f'- {ad}: açık, ama UYGULAMA BU ADI TANIMIYOR (boş sayfa; EXTRA_SITE_ADDRESSES)')
+                acik = True
+            elif ad in VEKILLI and 'noindex' not in (iste(o.https, ad, VEKILLI[ad], tls=True)[1]['X-Robots-Tag'] or ''):
+                print(f'- {ad}: açık, ama ARAMA MOTORLARINA KAPALI DEĞİL (X-Robots-Tag yok)')
+                acik = True
             else:
                 print(f'- {ad}: açık')
         if sorun:
             print('Bekleyenler öteki adları etkilemez. Eksik giderilince aynı komutu yeniden çalıştırın.')
+        if kip == 'hepsi':
+            print('\nSONUÇ: ' + (f'{len(sorun)} ADRES BEKLİYOR.' if sorun else 'DİKKAT, yukarıya bakın.' if acik else 'BÜTÜN ADRESLER AÇIK.')
+                  + ' Öteki siteler öncekiyle aynı. Bu çıktının tamamını gönderin.'
+                  + f'\nGeri almak için: python3 -IB {BURASI}/nginx_kur.py --geri-al')
         return bool(sorun)
 
     def uygulama_taniyor(self, ad):
@@ -1091,7 +1210,7 @@ def yaz_uygulama(k):
           f'erişim kaydında görünen yerel adres {", ".join(gorulen) or "yok"}. İkisi aynıysa /32 ile yazılır')
 
 
-def kontrol(k):
+def kontrol(k, kisa=False):
     try:
         k.on_kontrol()
         yaz_nginx(k)
@@ -1099,8 +1218,9 @@ def kontrol(k):
         k.engel.append(str(e))
     yaz_sertifika(k)
     yaz_uygulama(k)
-    yaz_dosya_farklari(k)
-    yaz_guncelleyici(k)
+    if not kisa:
+        yaz_dosya_farklari(k)
+        yaz_guncelleyici(k)
     baslik('DNS ve sertifika')
     alti = k.alti(k.y) if k.y else ()
     for ad in HEPSI:
@@ -1122,15 +1242,17 @@ def main(argv=None):
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     g = a.add_mutually_exclusive_group()
     g.add_argument('--kontrol', action='store_true', help='varsayılan')
-    g.add_argument('--kur', choices=['alt', 'ana'])
+    g.add_argument('--kur', choices=['hepsi', 'alt', 'ana'])
     g.add_argument('--geri-al', choices=['hepsi', 'ana'], nargs='?', const='hepsi')
     a.add_argument('--hesap', help='birden çok certbot hesabı varsa kullanılacak olan')
+    a.add_argument('--bekle', type=int, default=0, metavar='DAKİKA', help='80 numaralı kapı hazır olunca DNS bu kadar beklenir')
+    a.add_argument('--kisa', action='store_true', help='kontrolde kasa dosyaları ve test güncelleyicisi yazılmaz')
     a = a.parse_args(argv)
     os.umask(0o022)
     try:
         k = Kurulum(Ortam())
         if not a.kur and not a.geri_al:
-            return kontrol(k)
+            return kontrol(k, a.kisa)
         gerek(os.geteuid() == 0 or k.o.kok, 'root gerekli: sudo ile çalıştırın')
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(s, kes)
@@ -1144,7 +1266,7 @@ def main(argv=None):
             if a.geri_al:
                 k.geri_al(a.geri_al)
                 return 0
-            return 2 if k.kur(a.kur, a.hesap) else 0
+            return 2 if k.kur(a.kur, a.hesap, a.bekle) else 0
     except Dur as e:
         print(f'DURDU. {e}', file=sys.stderr)
         return 1

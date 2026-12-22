@@ -7,7 +7,10 @@ import copy
 import io
 from pathlib import Path
 import re
+import shutil
+import subprocess as sp
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -75,13 +78,14 @@ class Kontrol(unittest.TestCase):
         gecici = tempfile.TemporaryDirectory()
         self.addCleanup(gecici.cleanup)
         self.k = kur.Kurulum(Path(gecici.name) / 'roofpos-deneme')
-        self.konteyner, self.birim, self.imajlar = {}, '', {f'isletme-{a}:{TAG}' for a in kur.IMAJLAR} | {kur.POSTGRES}
-        self.bellek = 5152
+        self.sifirla()
 
         def sahte(*komut, **_):
             komut = [str(x) for x in komut]
             if komut[:3] == ['docker', 'compose', 'version']:
-                return '2.29.1\n'
+                return self.compose
+            if komut[1] == 'info':
+                return kur.json.dumps(self.bilgi)
             if komut[1] == 'ps':
                 proje = next((x.split('=')[-1] for x in komut if x.startswith('label=')), None)
                 return proje if self.konteyner.get(proje) else ''
@@ -91,21 +95,29 @@ class Kontrol(unittest.TestCase):
                 return self.birim
             if komut[1:3] == ['image', 'ls']:
                 return 'id' if komut[-1] in self.imajlar else ''
+            if komut[1:3] == ['image', 'inspect']:
+                return self.imajlar[komut[-1]]
             raise AssertionError('Kontrol sırasında beklenmeyen komut: ' + ' '.join(komut))
 
         ek = [mock.patch.object(kur, 'calistir', sahte), mock.patch.object(kur.shutil, 'which', lambda ad: ad == 'docker'),
-              mock.patch.object(kur.Kurulum, 'kapi_bos', staticmethod(lambda kapi: kapi != 8120)),
-              mock.patch.object(kur.shutil, 'disk_usage', lambda _: mock.Mock(free=60 * 2**30))]
-        gercek = Path.read_text
-        ek.append(mock.patch.object(Path, 'read_text', lambda y, *a, **s: (
-            f'MemTotal: {7936 * 1024} kB\nMemAvailable: {self.bellek * 1024} kB\nSwapTotal: 0 kB\nSwapFree: 0 kB' if str(y) == '/proc/meminfo' else gercek(y, *a, **s))))
+              mock.patch.object(kur.Kurulum, 'kaynak_dogrula', lambda _: SHA),
+              mock.patch.object(kur.Kurulum, 'nginx_bak', staticmethod(lambda: self.nginx)),
+              mock.patch.object(kur.Kurulum, 'kapi_bos', staticmethod(lambda kapi: self.kapi_bos)),
+              mock.patch.object(kur.shutil, 'disk_usage', lambda _: mock.Mock(free=self.disk * 2**20)),
+              mock.patch.object(kur, 'bellek', lambda: {'MemTotal': 7936, 'MemAvailable': self.bellek, 'SwapTotal': 0, 'SwapFree': 0})]
         for m in ek:
             m.start()
             self.addCleanup(m.stop)
 
+    def sifirla(self):
+        self.konteyner, self.birim, self.imajlar = {}, '', {}
+        self.bellek, self.disk, self.kapi_bos, self.nginx, self.compose = 5152, 60000, True, [], '2.29.1\n'
+        self.bilgi = {'ServerVersion': '27.1', 'MemoryLimit': True, 'SwapLimit': True, 'CgroupVersion': '2', 'NCPU': 4}
+
     def calis(self):
-        with contextlib.redirect_stdout(io.StringIO()):
-            return self.k.kontrol(SHA)
+        with contextlib.redirect_stdout(io.StringIO()) as c:
+            kod = self.k.kontrol()
+        return kod, c.getvalue()
 
     def kutu(self, servis, calisiyor=True, saglik='healthy', dosya='/baska/docker-compose.yml'):
         return {'Name': '/x', 'State': {'Running': calisiyor, 'Health': {'Status': saglik}},
@@ -113,44 +125,170 @@ class Kontrol(unittest.TestCase):
 
     def test_temiz_sunucu(self):
         self.konteyner['kasa'] = [self.kutu('api'), self.kutu('migrate', calisiyor=False)]
-        self.assertEqual(self.calis(), (TAG, 8121))
+        # Test sitesinin bozuk olması denemeyi durdurmaz.
+        self.konteyner['isletme'] = [self.kutu('api', saglik='unhealthy')]
+        kod, cikti = self.calis()
+        self.assertFalse(kod, cikti)
+        self.assertIn('SONUÇ: HAZIR. Hiçbir şey değiştirilmedi', cikti)
+        self.assertIn('derlenecek: migrate, api, web', cikti)
+        self.assertIn('isletme: SAĞLIKLI DEĞİL: api', cikti)
         self.assertFalse(self.k.dizin.exists())
 
-    def test_durma_kosullari(self):
+    def test_engeller_birlikte_yazilir(self):
         def kasa_hasta(): self.konteyner['kasa'] = [self.kutu('api', saglik='unhealthy')]
         def kasa_kapali(): self.konteyner['kasa'] = [self.kutu('web', calisiyor=False)]
         def ad_dolu(): self.konteyner[kur.PROJE] = [self.kutu('api')]
         def birim_kalmis(): self.birim = 'roofpos-deneme_pgdata'
-        def imaj_yok(): self.imajlar.discard(f'isletme-migrate:{TAG}')
-        def bellek_az(): self.bellek = 1200
-        for f, neden in [(kasa_hasta, 'sağlıklı değil'), (kasa_kapali, 'sağlıklı değil'), (ad_dolu, 'başka bir proje'),
-                         (birim_kalmis, 'ayar dosyası yok'), (imaj_yok, 'İmaj yok'), (bellek_az, 'bellek yetersiz')]:
+        def bellek_az(): self.bellek = 3100
+        def disk_az(): self.disk = 5000
+        def eski_compose(): self.compose = '2.24.3'
+        def sinir_yok(): self.bilgi['MemoryLimit'] = False
+        def kapi_dolu(): self.kapi_bos = False
+        def nginx_engeli(): self.nginx = ['nginx -t geçmiyor']
+        for f, neden in [(kasa_hasta, 'kasa projesinde sağlıklı olmayan'), (kasa_kapali, 'kasa projesinde sağlıklı olmayan'), (ad_dolu, 'başka bir proje'),
+                         (birim_kalmis, 'ayar dosyası yok'), (bellek_az, 'bellek yetersiz: 3100 MB, en az 3204'), (disk_az, 'disk yetersiz'),
+                         (eski_compose, '2.24.4'), (sinir_yok, 'bellek sınırı koyamıyor'), (kapi_dolu, 'kapı dolu'), (nginx_engeli, 'nginx: nginx -t')]:
             with self.subTest(f.__name__):
-                self.konteyner, self.birim, self.bellek = {}, '', 5152
-                self.imajlar |= {f'isletme-{a}:{TAG}' for a in kur.IMAJLAR}
+                self.sifirla()
                 f()
-                with self.assertRaisesRegex(kur.Dur, neden):
-                    self.calis()
+                kod, cikti = self.calis()
+                self.assertEqual(kod, 1)
+                self.assertRegex(cikti.partition('SONUÇ: HAZIR DEĞİL')[2], neden)
+        self.sifirla()
+        bellek_az(), disk_az(), nginx_engeli()
+        self.assertEqual(self.calis()[1].partition('SONUÇ')[2].count('\n- '), 3)
 
-    def test_yarim_kurulumda_dolu_kapi_ve_bellek(self):
+    def test_hazir_imaj_ve_calisan_kurulumda_esik_duser(self):
+        # Etiket yetmez, damga da aynı commit olmalı.
+        self.imajlar = {f'{kur.PROJE}-{a}:{TAG}': SHA for a in kur.IMAJLAR}
+        self.bellek = 1900
+        self.assertFalse(self.calis()[0])
+        self.imajlar[f'{kur.PROJE}-web:{TAG}'] = 'b' * 40
+        kod, cikti = self.calis()
+        self.assertEqual(kod, 1)
+        self.assertIn('derlenecek: web', cikti)
+        self.imajlar[f'{kur.PROJE}-web:{TAG}'] = SHA
         # Yalnız veritabanı açık: web'in kapısını bu arada başkası almış olabilir.
-        self.k.dizin.mkdir()
-        self.k.ayar.write_text('DENEME_PORT=8120\n')
         benim = lambda servis: self.kutu(servis, dosya=str(self.k.dizin / 'deneme.yml'))
+        self.konteyner[kur.PROJE], self.kapi_bos = [benim('postgres')], False
+        self.assertIn('kapı dolu', self.calis()[1])
+        self.konteyner[kur.PROJE], self.bellek = [benim('postgres'), benim('api'), benim('web')], 800
+        self.assertFalse(self.calis()[0])
         self.konteyner[kur.PROJE] = [benim('postgres')]
-        with self.assertRaisesRegex(kur.Dur, 'kapı dolu'):
-            self.calis()
-        self.konteyner[kur.PROJE] = [benim('postgres'), benim('api'), benim('web')]
-        self.assertEqual(self.calis(), (TAG, 8120))
-        self.bellek = 1300
-        self.calis()
-        self.konteyner[kur.PROJE] = [benim('postgres')]
-        with self.assertRaisesRegex(kur.Dur, 'bellek yetersiz'):
-            self.calis()
+        self.assertIn('bellek yetersiz', self.calis()[1])
 
-    def test_kisa_kimlik(self):
-        with self.assertRaisesRegex(kur.Dur, '40 haneli'):
-            self.k.kontrol('test/pos')
+
+class Kaynak(unittest.TestCase):
+    def test_yalniz_incelenen_commit_calisir(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            g = lambda *a: sp.run(['git', '-C', t / 'depo.git', '-c', 'user.name=x', '-c', 'user.email=x@x', *a], check=True, stdout=sp.PIPE, stderr=sp.DEVNULL).stdout.decode().strip()
+            (t / 'depo.git').mkdir()
+            g('init')
+            (t / 'depo.git/deploy').mkdir()
+            (t / 'depo.git/deploy/türkçe ad.yml').write_text('a')
+            g('add', 'deploy'), g('commit', '-m', 'x')
+            commit = g('rev-parse', 'HEAD')
+            shutil.copytree(t / 'depo.git/deploy', t / commit / 'deploy')
+            k = kur.Kurulum(t / 'x')
+            with mock.patch.multiple(kur, KOK=t, KAYNAK=t / commit):
+                self.assertEqual(k.kaynak_dogrula(), commit)
+                (t / commit / 'deploy/türkçe ad.yml').write_text('b')
+                with self.assertRaisesRegex(kur.Dur, 'incelenen sürümden farklı'):
+                    k.kaynak_dogrula()
+            with mock.patch.multiple(kur, KOK=t, KAYNAK=t / 'main'), self.assertRaisesRegex(kur.Dur, 'beklenen yerde değil'):
+                k.kaynak_dogrula()
+
+
+class Derleme(unittest.TestCase):
+    """Sahte docker: gerçek süreç açılır, imaj derlenmez."""
+
+    def setUp(self):
+        gecici = tempfile.TemporaryDirectory()
+        self.addCleanup(gecici.cleanup)
+        self.t = Path(gecici.name)
+        self.k = kur.Kurulum(self.t / 'kurulum')
+        (self.t / 'bin').mkdir()
+        self.bos, self.yayin, self.temizlenen = 5000, [], []
+        for m in (mock.patch.object(kur, 'KOK', self.t), mock.patch.object(kur, 'bellek', lambda: {'MemAvailable': self.bos, 'SwapFree': 0}),
+                  mock.patch.object(kur, 'yayin', lambda: self.yayin.pop(0) if self.yayin else ''),
+                  mock.patch.object(kur, 'ortam', lambda **ek: {'PATH': f'{self.t}/bin:/usr/bin:/bin', **ek}),
+                  mock.patch.object(kur.Kurulum, 'imaj_var', staticmethod(lambda _: False)),
+                  mock.patch.object(kur.Kurulum, 'bos_disk', lambda _: 60000),
+                  mock.patch.object(kur.Kurulum, 'artik_kapsayici', lambda _: self.temizlenen.append(1)),
+                  contextlib.redirect_stdout(io.StringIO())):
+            m.__enter__()
+            self.addCleanup(m.__exit__, None, None, None)
+
+    def docker(self, govde):
+        p = self.t / 'bin/docker'
+        p.write_text(f'#!/bin/bash\necho "$DOCKER_BUILDKIT $*" >> {self.t}/cagri\n{govde}\n')
+        p.chmod(0o755)
+
+    def cagri(self):
+        return (self.t / 'cagri').read_text().splitlines()
+
+    def test_sinir_sinanir(self):
+        dogru = f'echo SINIR={kur.YAPI_MB * 2**20}'
+        for ad, govde, beklenen in (('eski derleyici uyguluyor', dogru, '0'),
+                                    ('eski derleyici kaldırılmış', f'[ $DOCKER_BUILDKIT = 0 ] && exit 1; {dogru}', '1'),
+                                    ('eski yok sayıyor', f'[ $DOCKER_BUILDKIT = 0 ] && echo SINIR=max || {dogru}', '1'),
+                                    ('hiçbiri', 'echo SINIR=max', None)):
+            with self.subTest(ad):
+                self.docker(govde)
+                yer = Path(tempfile.mkdtemp(dir=self.t))
+                if beklenen is None:
+                    with self.assertRaisesRegex(kur.Dur, 'bellek sınırı konamıyor'):
+                        self.k.derleyici(yer)
+                else:
+                    self.assertEqual(self.k.derleyici(yer), beklenen)
+        for x in self.cagri():
+            self.assertIn(f'--memory {kur.YAPI_MB}m --memory-swap {kur.YAPI_MB}m --cpu-shares 128', x)
+
+    def test_bellek_azken_baslamaz_azalinca_birakir(self):
+        self.docker('exec sleep 60')
+        self.bos = 3100
+        with self.assertRaisesRegex(kur.Bellek, 'boş bellek yetersiz'):
+            self.k.derleme_calistir('0', self.t, 'x')
+        self.assertFalse((self.t / 'cagri').exists())
+        self.bos = 5000
+        threading.Timer(2, lambda: setattr(self, 'bos', 500)).start()
+        an = kur.time.monotonic()
+        with self.assertRaisesRegex(kur.Bellek, 'öteki siteler etkilenmesin'):
+            self.k.derleme_calistir('0', self.t, 'x')
+        self.assertLess(kur.time.monotonic() - an, 30)
+        self.assertTrue(self.temizlenen)
+
+    def test_yayin_baslarsa_birakilir_sonra_surer(self):
+        self.docker(f'[ $(wc -l < {self.t}/cagri) = 1 ] && exec sleep 60; echo bitti')
+        gercek, bekle, kayma = kur.time.monotonic, kur.time.sleep, [0]
+        self.yayin = ['', 'pos-test.service', 'pos-test.service', 'pos-test.service', '']
+
+        def uyku(s):  # her uyku 40 saniye saysın
+            kayma[0] += 40
+            bekle(.3)
+        with mock.patch.object(kur.time, 'sleep', uyku), mock.patch.object(kur.time, 'monotonic', lambda: gercek() + kayma[0]):
+            self.assertIn('bitti', self.k.derleme_calistir('0', self.t, 'x'))
+        self.assertEqual(len(self.cagri()), 2)
+
+    def test_hatada_gunlugun_sonu_yazilir(self):
+        self.docker('echo npm agi yok; exit 1')
+        with self.assertRaisesRegex(kur.Dur, '(?s)derlenemedi.*npm agi yok'):
+            self.k.derleme_calistir('0', self.t, 'x')
+
+    def test_dockerfile_yalniz_bilinen_bicimde(self):
+        for ad in ('api', 'web'):
+            asil = (kur.BURASI / f'../../{ad}.Dockerfile').read_text()
+            yeni = kur.dockerfile(ad, asil)
+            # Eklenen satırlar dışında tek satır farklı.
+            ek = {'LABEL ' + kur.IZ, kur.KABUK.strip(), kur.OLAGAN_KABUK.strip()}
+            kalan = [s for s in yeni.splitlines() if s not in ek and s]
+            eski = [s for s in asil.splitlines() if s]
+            self.assertEqual(len(kalan), len(eski))
+            self.assertEqual(sum(a != b for a, b in zip(kalan, eski)), 1)
+            self.assertEqual(yeni.count('LABEL ' + kur.IZ), len(re.findall('(?m)^FROM ', asil)))
+            with self.assertRaisesRegex(kur.Dur, 'beklenenden farklı'):
+                kur.dockerfile(ad, asil.replace('npm run build', 'npm run baska'))
 
 
 class Dosyalar(unittest.TestCase):
@@ -189,7 +327,7 @@ class Dosyalar(unittest.TestCase):
             if komut[1] == 'ps': return 'k1 k2'
             if komut[1] == 'inspect': return kur.json.dumps([{'k1': kutu, 'k2': komsu}[i] for i in komut[2:]])
             if komut[2] == 'ls':
-                if komut[1] == 'image': return f'isletme-api:{TAG}\nroofpos-deneme-api:{TAG}\nkasa-api:{TAG}'
+                if komut[1] == 'image': return f'isletme-api:{TAG}\nroofpos-deneme-api:{TAG}\nkasa-api:{TAG}' if komut[2] == 'ls' else ''
                 self.assertIn(f'label=com.docker.compose.project={kur.PROJE}', komut)
                 return {'volume': 'roofpos-deneme_pgdata', 'network': 'roofpos-deneme_ic'}[komut[1]]
             silinen.append(komut[1:])
@@ -203,7 +341,8 @@ class Dosyalar(unittest.TestCase):
     def test_ayari_kaybolan_kurulum_kaldirilabilir(self):
         self.kalan_sina(str(self.k.dizin / 'deneme.yml'), kur.PROJE)
         self.assertEqual(self.silinen, [('rm', '-f', 'roofpos-deneme-postgres-1'), ('volume', 'rm', 'roofpos-deneme_pgdata'),
-                                        ('network', 'rm', 'roofpos-deneme_ic'), ('image', 'rm', f'roofpos-deneme-api:{TAG}')])
+                                        ('network', 'rm', 'roofpos-deneme_ic'), ('image', 'rm', f'roofpos-deneme-api:{TAG}'),
+                                        ('image', 'prune', '-f', '--filter', 'label=' + kur.IZ)])
 
     def test_ayari_kaybolan_kurulum_baskasininsa_ya_da_onaysizsa_silinmez(self):
         for dosya, onay in (('/baska/docker-compose.yml', kur.PROJE), (str(self.k.dizin / 'deneme.yml'), 'evet')):
@@ -222,12 +361,11 @@ class Dosyalar(unittest.TestCase):
         silinen = []
         artik = [{'Id': 'r1', 'Config': {'Labels': {'com.docker.compose.oneoff': 'True'}}},
                  {'Id': 'a1', 'Config': {'Labels': {'com.docker.compose.oneoff': 'False'}}}]
-        with mock.patch.object(kur, 'parola_sor', side_effect=['mavi kapi 4412', 'sari pencere 87']), \
-                mock.patch.object(self.k, 'kapsayicilar', side_effect=[[], artik]), \
+        with mock.patch.object(self.k, 'kapsayicilar', side_effect=[[], artik]), \
                 mock.patch.object(self.k, 'dc', side_effect=kur.Dur('süre doldu')), \
                 mock.patch.object(kur, 'calistir', lambda *k, **_: silinen.append(k)), contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(kur.Dur, 'süre doldu'):
-                self.k.ornek_isletme(8120, sifirla=True)
+                self.k.ornek_isletme(8120, ('mavi kapi 4412', 'sari pencere 87'), sifirla=True)
         self.assertEqual(silinen, [('docker', 'rm', '-f', 'r1')])
         self.assertFalse((self.k.dizin / 'ornek-isletme').exists())
 
@@ -239,6 +377,33 @@ class Dosyalar(unittest.TestCase):
         self.assertIn('neden', yol.read_text())
         self.assertNotRegex(yol.read_text(), 'mavi|sari')
         self.assertEqual(yol.stat().st_mode & 0o777, 0o600)
+
+    def test_eski_surum_imajlari_yalniz_bizimkiler(self):
+        silinen = []
+
+        def sahte(*komut, **_):
+            if komut[1:3] == ('image', 'ls'):
+                return '\n'.join(f'{a}:{e}' for a in ('roofpos-deneme-api', 'isletme-api', 'kasa-web', 'node') for e in (TAG, 'b' * 12))
+            silinen.append(komut[1:])
+            return ''
+        with mock.patch.object(kur, 'calistir', sahte):
+            self.k.eski_imajlar(TAG)
+        self.assertEqual(silinen, [('image', 'rm', 'roofpos-deneme-api:' + 'b' * 12), ('image', 'prune', '-f', '--filter', 'label=' + kur.IZ)])
+
+    def test_birakilan_derlemede_compose_kapsayicisi_silinmez(self):
+        silinen = []
+        kutular = [{'Id': 'yarim', 'Config': {'Labels': {}}}, {'Id': 'api', 'Config': {'Labels': {'com.docker.compose.project': kur.PROJE}}}]
+
+        def sahte(*komut, **_):
+            if komut[1] == 'ps':
+                self.assertIn('label=' + kur.IZ, komut)
+                return 'yarim api'
+            if komut[1] == 'inspect':
+                return kur.json.dumps(kutular)
+            silinen.append(komut[1:])
+        with mock.patch.object(kur, 'calistir', sahte):
+            self.k.artik_kapsayici()
+        self.assertEqual(silinen, [('rm', '-f', 'yarim')])
 
     def test_ornek_parola_depodakiyle_ayni(self):
         kaynak = (kur.BURASI / '../../../apps/api/src/demo/demo-data.ts').read_text()
