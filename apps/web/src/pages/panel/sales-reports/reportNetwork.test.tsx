@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { freshnessLabel, shortcutPath } from '../../../lib/reportShortcuts';
 import { type CatalogEntry, reportQs, type SalesReport } from '../../../lib/salesReports';
-import { ACCOUNT_ID, BRANCH_ID, ownerAccess, reply, type Route, signedInRoutes } from '../../../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, gate, ownerAccess, reply, type Route, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { navFor } from '../PanelLayout';
 
@@ -108,13 +108,19 @@ describe('rapor sayfası: yıldız, güncellik, royalty, eşik', () => {
     await waitFor(() => expect(api.find('GET', '/sales-reports/branches').length).toBeGreaterThan(before));
   });
 
-  it('olağandışı ikramda eşik süzgeçleri sorguya gider', async () => {
-    const { api } = renderApp('/panel/satis-raporlari/unusual-treats?factor=3&minTreat=100', { ...signedIn, routes: routes() });
+  it.each([['EUR', 'En az ikram (EUR)'], [undefined, 'En az ikram (TL)']])('olağandışı ikramda eşik süzgeçleri sorguya gider; para birimi yanıtla yazılır (%s)', async (currency, label) => {
+    const rapor = gate(report('unusual-treats', currency ? { currency, currencies: [currency] } : {}));
+    const { api } = renderApp('/panel/satis-raporlari/unusual-treats?factor=3&minTreat=100', {
+      ...signedIn, routes: routes({ 'GET /sales-reports/unusual-treats': rapor.route }),
+    });
     await screen.findByRole('heading', { name: 'Olağandışı ikram' });
-    expect(screen.getByLabelText('Eşik (ortalamanın katı)')).toHaveValue(3);
-    expect(screen.getByLabelText('En az ikram (TL)')).toHaveValue(100);
     await waitFor(() => expect(api.find('GET', '/sales-reports/unusual-treats').at(-1)!.query.get('factor')).toBe('3'));
     expect(api.find('GET', '/sales-reports/unusual-treats').at(-1)!.query.get('minTreat')).toBe('100');
+    expect(screen.getByLabelText('Eşik (ortalamanın katı)')).toHaveValue(3);
+    // Yanıt gelmeden tutarın para birimi bilinmez.
+    expect(screen.getByLabelText('En az ikram')).toHaveValue(100);
+    rapor.open();
+    expect(await screen.findByLabelText(label)).toHaveValue(100);
   });
 
   it('royalty oranları düzenlenir; geçersiz oran kaydedilmez', async () => {
