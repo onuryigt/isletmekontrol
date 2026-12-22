@@ -583,7 +583,7 @@ function renderReport(out: Out, b: ReceiptBlock, d: ReportReceiptData) {
       out.text(withUnit('Kategorilere göre ürünler', d, d.currency), { ...plain, bold: true, invert: b.invert });
       if (d.currency === null) {
         mixedNote(out, d, plain);
-        for (const c of d.categories) out.row(c.name, qty(c.quantity), plain);
+        for (const c of d.categories) out.row(c.name, `${qty(c.quantity)} adet`, plain);
         return;
       }
       out.table(['Kategori', '%', 'Adet', 'Tutar'], [4, 6, 11], { ...plain, bold: true });
@@ -594,8 +594,9 @@ function renderReport(out: Out, b: ReceiptBlock, d: ReportReceiptData) {
     case 'PAYMENTS': {
       if (!d.payments.length) return;
       const total = d.payments.reduce((a, c) => a + (c.total ?? 0), 0);
-      out.text(withUnit('Ödeme türleri', d, d.currency), { ...plain, bold: true, invert: b.invert });
-      if (d.currency === null) {
+      const currency = d.paymentCurrency === undefined ? d.currency : d.paymentCurrency;
+      out.text(withUnit('Ödeme türleri', d, currency), { ...plain, bold: true, invert: b.invert });
+      if (currency === null) {
         mixedNote(out, d, plain);
         for (const p of d.payments) out.row(p.name, `${qty(p.quantity ?? 0)} adet`, plain);
         return;
@@ -606,7 +607,7 @@ function renderReport(out: Out, b: ReceiptBlock, d: ReportReceiptData) {
     }
     case 'SUMMARY':
       out.text('Tutarlar', { ...plain, bold: true, invert: b.invert });
-      if (d.currency === null) mixedNote(out, d, plain);
+      if (d.currency === null || d.mixed) mixedNote(out, d, plain);
       for (const x of d.summary) out.row(x.label, x.value, { ...plain, bold: b.bold });
       if (d.noSaleOpened !== undefined) out.row('Satışsız çekmece açılışı', String(d.noSaleOpened), plain);
       out.row('Çıktı', dateTime(d.printedAt, d.timezone), plain);

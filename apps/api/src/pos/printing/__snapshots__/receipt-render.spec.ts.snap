@@ -633,7 +633,7 @@ exports[`rapor fişinde para birimi karışık birimde adet ve birim başına to
 Kategorilere göre ürünler
 Birden çok para birimi var,
 tutarlar toplanmaz.
-Kahve                          3
+Kahve                     3 adet
 Ödeme türleri
 Nakit                     2 adet
 Tutarlar
@@ -698,7 +698,7 @@ exports[`rapor fişinde para birimi karışık birimde adet ve birim başına to
 Kategorilere göre ürünler
 Birden çok para birimi var, tutarlar
 toplanmaz.
-Kahve                                    3
+Kahve                               3 adet
 Ödeme türleri
 Nakit                               2 adet
 Tutarlar
@@ -761,7 +761,7 @@ exports[`rapor fişinde para birimi karışık birimde adet ve birim başına to
       13.12.2026 08:00 - 14.12.2026 00:00
 Kategorilere göre ürünler
 Birden çok para birimi var, tutarlar toplanmaz.
-Kahve                                          3
+Kahve                                     3 adet
 Ödeme türleri
 Nakit                                     2 adet
 Tutarlar

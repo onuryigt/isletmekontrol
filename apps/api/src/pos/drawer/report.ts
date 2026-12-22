@@ -155,7 +155,7 @@ export async function mismatches(tx: Tx, branchId: string, rows: Sale[]) {
 
 interface TicketPayment {
   kind: string; name: string; amount: number; tip: number; bankName: string | null; tendered: number | null; change: number; source: string;
-  takenByName: string; takenByMembershipId: string | null; createdAt: Date; number: number; courierShift: boolean;
+  takenByName: string; takenByMembershipId: string | null; createdAt: Date; number: number; courierShift: boolean; currency: string | null;
 }
 
 // Kimliği bulunmayan eski kayıtları aynı isimli üyelerle birleştirme.
@@ -190,6 +190,8 @@ export function staffLabels(records: StaffRef[]) {
   return { label: (row: StaffRef) => labels.get(keyOf(row))!, duplicateStaffNames: numbers.size > 0 };
 }
 
+const VOIDS = ['VOID_LINE', 'CANCEL_TICKET'];
+
 /** `all`: aralığın önceden okunmuş satışları; verilmezse burada okunur. */
 export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter = {}, all?: Sale[]) {
   const { from, to, site } = p;
@@ -223,10 +225,11 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
   const payments = await tx.$queryRaw<TicketPayment[]>(Prisma.sql`
     SELECT y.kind::text AS kind, y.name, y.amount, y.tip, y.bank_name AS "bankName", y.tendered, y.change, y.source,
       y.taken_by_name AS "takenByName", y.taken_by_membership_id AS "takenByMembershipId", y.created_at AS "createdAt",
-      t.number, d.shift_id IS NOT NULL AS "courierShift"
+      t.number, d.shift_id IS NOT NULL AS "courierShift", x.currency
     FROM pos_tickets t
     JOIN pos_ticket_payments y ON y.ticket_id = t.id AND y.account_id = t.account_id
     LEFT JOIN pos_deliveries d ON d.ticket_id = t.id AND d.account_id = t.account_id
+    LEFT JOIN sales x ON x.id = t.sale_id AND x.account_id = t.account_id
     WHERE t.branch_id = ${branchId}::uuid AND y.status IN (${Prisma.join(PAID_STATUSES)})
       AND COALESCE(y.settled_at, y.created_at) >= ${from} AND COALESCE(y.settled_at, y.created_at) < ${to}
       ${terminalId ? Prisma.sql`AND t.terminal_id = ${terminalId}::uuid` : Prisma.empty}
@@ -250,6 +253,16 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
   const events = await tx.posTicketEvent.findMany({ where: { ticket: { branchId }, createdAt: range, terminalId, membershipId: memberId,
     type: { in: ['TREAT','VOID_LINE','CANCEL_TICKET','PRICE_OVERRIDE','DISCOUNT','WASTE_LINE' ] } },
     select: { type: true, payload: true, actorName: true, membershipId: true, createdAt: true, amount: true } });
+  // İptal edilen satırın adisyonu bu aralıkta satışa dönüşmemiş olabilir; birimi kendi satışından okunur.
+  const voidUnits = events.some(e => VOIDS.includes(e.type) && e.amount) ? await tx.$queryRaw<{ currency: string | null }[]>(Prisma.sql`
+    SELECT DISTINCT x.currency
+    FROM pos_ticket_events e
+    JOIN pos_tickets t ON t.id = e.ticket_id AND t.account_id = e.account_id
+    LEFT JOIN sales x ON x.id = t.sale_id AND x.account_id = t.account_id
+    WHERE t.branch_id = ${branchId}::uuid AND e.type IN (${Prisma.join(VOIDS)}) AND e.amount <> 0 AND e.created_at >= ${from} AND e.created_at < ${to}
+      ${terminalId ? Prisma.sql`AND e.terminal_id = ${terminalId}::uuid` : Prisma.empty}
+      ${memberId ? Prisma.sql`AND e.membership_id = ${memberId}::uuid` : Prisma.empty}
+  `) : [];
   const seller = (s: Sale) => ({ id: s.staffMembershipId ?? byId.get(s.externalId)?.openedByMembershipId, name: s.staffName, at: s.soldAt });
   const actor = (e: typeof events[number]) => ({ id: e.membershipId, name: e.actorName, at: e.createdAt });
   const cashier = (p: typeof payments[number]) => ({ id: p.takenByMembershipId, name: p.takenByName, at: p.createdAt });
@@ -270,7 +283,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
   const control = await checks(tx, p, now);
   const open = control.open.filter(t => (!terminalId || t.terminalId === terminalId) && (!memberId || t.memberId === memberId));
   const items = completed.flatMap(s => s.items);
-  const voids = operations.filter(e => ['VOID_LINE','CANCEL_TICKET'].includes(e.type));
+  const voids = operations.filter(e => VOIDS.includes(e.type));
   const returns = rows.filter(s => s.type === 'RETURN');
   const revenue = money(sum(rows, net));
   const cards = [
@@ -312,8 +325,12 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     .map(s => ({ name: s.tableName!, total: +s.closedAt! - +s.openedAt! })))
     .map(r => ({ name: r.name, minutes: Math.round(r.total / r.quantity / 60000) }));
   const units = await drawerCurrency(tx, site.businessId, rows);
+  // Ödeme ve iptal, satışı bu aralıkta olmayan adisyona da ait olabilir; birimleri ciroyla aynı olmayabilir.
+  const unitsOf = (codes: (string | null)[]) => [...new Set(codes.map(c => currencyCode(c || units.openCurrency)))].sort();
   const stats = {
     ...units, currencyTotals: currencyRevenue(units.currencies, rows),
+    paymentCurrencies: unitsOf(payments.filter(t => t.amount).map(t => t.currency)),
+    voidCurrencies: unitsOf([...voidUnits, ...returns].map(r => r.currency)),
     staffDetail, duplicateStaffNames, coverHours, seating, tableMinutes: control.tableMinutes,
     day: p.day, from, to, timezone: site.tz, cards, kg, open: open.map(({ memberId: _member, ...ticket }) => ticket), revenue, receiptTotal: receiptTotal(rows), receipts: completed.length,
     average: mean(completed.map(r => ({ total: net(r), treat: !!r.treatTotal, account: r.payments.some(t => t.method === 'ACCOUNT') })), policy),
@@ -328,7 +345,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     waste: group(operations.filter(o => o.type === 'WASTE_LINE').map(o => ({ ...o, name: o.name + ' · ' + o.reason }))),
     reasons: group(operations.map(o => ({ ...o, name: o.reason }))),
     operations, payments: payments.map(payment => {
-      const { number, takenByMembershipId: _id, ...rest } = payment;
+      const { number, takenByMembershipId: _id, currency: _currency, ...rest } = payment;
       const person = label(cashier(payment));
       return { ...rest, cashierIndex: person.index, takenByName: person.name, ticket: { number } };
     }), collections, refunds,

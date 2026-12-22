@@ -32,6 +32,8 @@ import { currencyCode, moneyUnit } from '../../sales/currency';
 const REPORT_MAX_LINES = 600;
 
 type Stats = Awaited<ReturnType<typeof report>>['stats'];
+/** Hareket kaydında birim yazmaz: birden çok birimin cirosu toplanıp yazılmaz, tutar boş (0) kalır. */
+const logged = (stats: Stats) => stats.currencies.length > 1 ? 0 : stats.revenue;
 
 const missing = () => new NotFoundException('Kasa kaydı bulunamadı.');
 const permission = (ctx: StaffCtx, key: string) => ctx.access.coversBranch(key, { id: ctx.branchId, businessId: ctx.businessId });
@@ -211,28 +213,35 @@ export class DrawerService {
   }
 
   private reportData(ctx: StaffCtx, stats: Stats, title: string, extra: { label: string; value: string }[] = []): ReportReceiptData {
-    const { currency, openCurrency } = stats;
+    const { currency, openCurrency, paymentCurrencies, voidCurrencies } = stats;
     const mixed = stats.currencies.length > 1;
+    const paymentsMixed = mixed || paymentCurrencies.length > 1;
+    const voidsMixed = mixed || voidCurrencies.length > 1;
     const inUnit = (value: string, code: string) => code === 'TRY' ? value : value.replace(/ TL$/, ' ' + moneyUnit(code));
     const unit = currency ?? openCurrency;
+    // Ödeme ve iptal ciroya girmeyen adisyondan da gelir; kendi birimiyle yazılır.
+    const paymentUnit = paymentCurrencies[0] ?? unit;
     const line = (label: string, value: number, code = unit) => ({ label, value: inUnit(tl(value), code) });
     // Birden çok birim varsa adetler, birim başına ciro ve tek birimdeki açık masa tutarı basılır; toplanmış tutar basılmaz.
     const cards = stats.cards.flatMap(c => {
       if (c.count) return [{ label: c.label, value: String(c.value) }];
       if (c.label === 'Açık masa tutarı') return [line(c.label, c.value, openCurrency)];
+      if (c.label === 'Ödeme tutarı') return paymentsMixed ? [] : [line(c.label, c.value, paymentUnit)];
+      if (c.label === 'İptal ve iade tutarı') return voidsMixed ? [] : [line(c.label, c.value, voidCurrencies[0] ?? unit)];
       if (!mixed) return [line(c.label, c.value)];
       return c.label === 'Toplam ciro' ? stats.currencyTotals.map(t => line(`${c.label} (${moneyUnit(t.currency)})`, t.total, t.currency)) : [];
     });
-    const blank = <T extends { total: number }>(rows: T[]) => rows.map(r => ({ ...r, total: mixed ? null : r.total }));
+    const blank = <T extends { total: number }>(rows: T[], empty: boolean) => rows.map(r => ({ ...r, total: empty ? null : r.total }));
     return {
       title, branchName: ctx.branchName, businessName: ctx.businessName, from: stats.from.toISOString(), to: stats.to.toISOString(),
-      printedAt: new Date().toISOString(), timezone: ctx.timezone, currency, showUnit: currency !== 'TRY' || openCurrency !== 'TRY',
-      categories: blank(stats.categories), payments: blank(stats.methods),
+      printedAt: new Date().toISOString(), timezone: ctx.timezone, currency, paymentCurrency: paymentsMixed ? null : paymentUnit,
+      mixed: paymentsMixed || voidsMixed, showUnit: [currency, openCurrency, ...paymentCurrencies, ...voidCurrencies].some(c => c !== 'TRY'),
+      categories: blank(stats.categories, mixed), payments: blank(stats.methods, paymentsMixed),
       summary: [...cards,
         ...(mixed ? [] : [line('Net fiş toplamı', stats.receiptTotal)]),
         { label: 'Açık adisyon', value: String(stats.open.length) },
         { label: 'Tartılı ürün (kg)', value: String(stats.kg) },
-        ...(mixed ? [] : [line('Ödenmez', sum(stats.payments, t => t.kind === 'UNPAID' ? t.amount : 0))]),
+        ...(paymentsMixed ? [] : [line('Ödenmez', sum(stats.payments, t => t.kind === 'UNPAID' ? t.amount : 0), paymentUnit)]),
         ...extra.map(l => ({ ...l, value: inUnit(l.value, unit) }))],
     };
   }
@@ -271,7 +280,7 @@ export class DrawerService {
       const site = await coveredBranch(tx, ctx.access, ctx.branchId, ['POS_REPORTS_VIEW']);
       const { session: s, stats, applied, products, couriers } = await this.collect(tx, ctx, site, query);
       const job = query.print ? await this.print(tx, ctx, stats, 'X · Ara rapor') : undefined;
-      await log(tx, ctx, s, 'X', stats.revenue, job ? 'Yazdırıldı' : undefined, job?.id);
+      await log(tx, ctx, s, 'X', logged(stats), job ? 'Yazdırıldı' : undefined, job?.id);
       return { ...stats, applied, products, couriers, job };
     }, { timeoutMs: 20000 });
   }
@@ -321,7 +330,7 @@ export class DrawerService {
       const job = await this.queue.enqueue(tx, { ...scope(ctx), printerId: printer.id, ...doc, kind: 'REPORT', dedupeKey,
         createdByName: ctx.staffName, createdTerminalId: ctx.terminalId });
       if (job.duplicate) return answer((await sent())!, true);
-      await log(tx, ctx, session, 'X', stats.revenue, 'Yazdırıldı', job.id);
+      await log(tx, ctx, session, 'X', logged(stats), 'Yazdırıldı', job.id);
       return answer({ ...job, printerId: printer.id }, false);
     }, { timeoutMs: 20000 });
   }

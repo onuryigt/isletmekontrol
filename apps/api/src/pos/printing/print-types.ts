@@ -221,6 +221,10 @@ export interface ReportReceiptData {
   footer?: string | null;
   /** Özetin birimi; birden çok birim varsa boştur. */
   currency: string | null;
+  /** Ödeme türlerinin birimi; birden çok birim varsa boştur, verilmezse `currency` geçerlidir. */
+  paymentCurrency?: string | null;
+  /** Farklı birimler yüzünden basılmayan tutar var; not yazılır. */
+  mixed?: boolean;
   /** Bölüm başlıklarına birim yazılır (işletme ve satışlar lira ise yazılmaz). */
   showUnit?: boolean;
 }
