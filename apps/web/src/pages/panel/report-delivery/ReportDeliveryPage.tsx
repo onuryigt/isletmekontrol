@@ -40,7 +40,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, errorText, Loading, PageHeader } from '../../../components/common';
@@ -70,7 +70,7 @@ import {
   useSubscriptionPreview,
   useSubscriptions,
 } from '../../../lib/reportDelivery';
-import { REPORTS_PATH } from '../../../lib/salesReports';
+import { reportQs, REPORTS_PATH } from '../../../lib/salesReports';
 import { useAccess, useSession } from '../../../lib/session';
 import { PAPER_COLORS } from '../../../design/tokens';
 import { currentLocale, t as translate, tx } from '../../../i18n';
@@ -81,24 +81,16 @@ const TABS = [
 ] as const;
 
 export function ReportDeliveryPage() {
+  const { accountId, user, view, loading } = useSession();
+  if (loading) return <Loading />;
+  return <AccountReports key={JSON.stringify([accountId, user?.id, !!view])} />;
+}
+
+function AccountReports() {
   const [params, setParams] = useSearchParams();
   const tab = params.get('sekme') === 'abonelikler' ? 'abonelikler' : 'dosyalar';
-  const { accountId, accounts, selectAccount, view } = useSession();
   const file = params.get('dosya');
-  const requested = params.get('hesap');
-  // Yanlış hesabın dosyalarını gösterme. Hesabı yalnız açık kullanıcı seçimiyle değiştir.
-  if (tab === 'dosyalar' && params.has('dosya') && params.has('hesap') && requested !== accountId) {
-    const target = !view && accounts.find(a => a.id === requested && a.status !== 'SUSPENDED');
-    return (
-      <Stack spacing={2} alignItems="flex-start">
-        <Alert severity="info">{target
-          ? translate('Bu rapor {hesap} hesabına ait. Dosyayı görmek için o hesaba geçin.', { hesap: target.name })
-          : translate('Bu hesaptan bildirimdeki dosyaya erişilemiyor.')}</Alert>
-        {target && <Button variant="contained" onClick={() => selectAccount(target.id)}>{translate('{hesap} hesabına geç', { hesap: target.name })}</Button>}
-        <Button onClick={() => setParams({}, { replace: true })}>{translate('Bu hesabın raporlarını göster')}</Button>
-      </Stack>
-    );
-  }
+  const downloads = useFileDownloads();
   return (
     <Box>
       <PageHeader title={translate('Rapor dosyaları ve abonelikler')} subtitle={translate('Büyük raporları arka planda hazırlayın, özetleri e-postayla düzenli alın.')} />
@@ -114,7 +106,7 @@ export function ReportDeliveryPage() {
           <Tab key={t.key} value={t.key} label={translate(t.label)} />
         ))}
       </Tabs>
-      {tab === 'dosyalar' ? <FilesTab key={JSON.stringify([accountId, file])} file={file} /> : <SubscriptionsTab />}
+      {tab === 'dosyalar' ? <FilesTab key={file ?? ''} file={file} downloads={downloads} /> : <SubscriptionsTab />}
     </Box>
   );
 }
@@ -123,39 +115,53 @@ export function ReportDeliveryPage() {
 // Rapor dosyaları
 // ---------------------------------------------------------------------------
 
-function FilesTab({ file }: { file: string | null }) {
+// Sekme değişince istek ve erişim kararı korunsun. Hesap, kişi veya
+// destek oturumu değiştiğinde üst bileşen yenilenir ve eski dosya kaydedilmez.
+function useFileDownloads() {
   const { api } = useSession();
-  const [slug, setSlug] = useState('');
-  const [status, setStatus] = useState('');
-  const [format, setFormat] = useState('');
-  const files = useReportFiles({ slug, status, format });
-  const catalog = useReportFileCatalog();
+  const inFlight = useRef(false);
+  const focusDenied = useRef<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [dlError, setDlError] = useState<{ file: ReportFile; error: unknown } | null>(null);
   const [revoked, setRevoked] = useState<Set<string>>(() => new Set());
   const active = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     active.current = true;
     return () => { active.current = false; };
   }, []);
-  const [deleting, setDeleting] = useState<ReportFile | null>(null);
-  const remove = useAccountMutation((a, id: string) => a.delete(`/report-files/${id}`), [REPORT_FILES_KEY]);
-  const filtered = !!(slug || status || format);
-
   async function download(f: ReportFile) {
+    if (inFlight.current || revoked.has(f.id)) return;
+    inFlight.current = true;
     setDlError(null);
     setBusy(f.id);
     try {
       const out = await api.download(`/report-files/${f.id}/download`, f.fileName ?? `${f.slug}.${f.format}`);
       if (active.current) saveBlob(out.blob, out.filename);
     } catch (e) {
+      if (!active.current) return;
       if (e instanceof ApiError && e.status === 403 && e.code === 'REPORT_ACCESS_CHANGED') {
+        focusDenied.current = f.id;
         setRevoked(previous => new Set(previous).add(f.id));
       } else setDlError({ file: f, error: e });
     } finally {
-      setBusy(null);
+      inFlight.current = false;
+      if (active.current) setBusy(null);
     }
   }
+
+  return { busy, dlError, revoked, download, focusDenied };
+}
+
+function FilesTab({ file, downloads }: { file: string | null; downloads: ReturnType<typeof useFileDownloads> }) {
+  const { busy, dlError, revoked, download, focusDenied } = downloads;
+  const [slug, setSlug] = useState('');
+  const [status, setStatus] = useState('');
+  const [format, setFormat] = useState('');
+  const files = useReportFiles({ slug, status, format });
+  const catalog = useReportFileCatalog();
+  const [deleting, setDeleting] = useState<ReportFile | null>(null);
+  const remove = useAccountMutation((a, id: string) => a.delete(`/report-files/${id}`), [REPORT_FILES_KEY]);
+  const filtered = !!(slug || status || format);
 
   const data = files.data;
   const listed = data?.items.find(f => f.id === file);
@@ -165,9 +171,20 @@ function FilesTab({ file }: { file: string | null }) {
   const rows = selected ? [selected, ...(data?.items ?? []).filter(f => f.id !== selected.id)] : data?.items ?? [];
   const targetRef = useRef<HTMLLIElement>(null);
   const selectedId = selected?.id;
+  const focused = useRef(false);
+  const deniedLink = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
-    if (selectedId) targetRef.current?.focus();
+    if (!focused.current && selectedId && targetRef.current) {
+      targetRef.current.focus();
+      focused.current = true;
+    }
   }, [selectedId]);
+  useEffect(() => {
+    if (focusDenied.current) {
+      deniedLink.current?.focus();
+      focusDenied.current = null;
+    }
+  }, [revoked, focusDenied]);
   return (
     <Box>
       <Stack data-tour="e-rapor-dosya-suzgec" direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }} useFlexGap flexWrap="wrap">
@@ -204,7 +221,7 @@ function FilesTab({ file }: { file: string | null }) {
         </Typography>
       )}
       <ErrorAlert error={files.error} />
-      {file !== null && !filtered && !selected && !files.isError && !files.isFetching && (
+      {file !== null && !filtered && !selected && !files.isError && !files.isPending && (
         !valid || lookup.isSuccess || (lookup.error instanceof ApiError && [403, 404].includes(lookup.error.status))
           ? <Alert severity="info" sx={{ mb: 2 }}>{translate('Bu hesaptan bildirimdeki dosyaya erişilemiyor.')}</Alert>
           : lookup.isError ? <ErrorAlert error={lookup.error} onRetry={() => void lookup.refetch()} />
@@ -223,6 +240,7 @@ function FilesTab({ file }: { file: string | null }) {
           {rows.map(f => {
             const denied = revoked.has(f.id);
             const report = denied && catalog.data?.find(c => c.slug === f.slug && /^[a-z0-9-]+$/.test(c.slug));
+            const filters = report ? reportQs(f.params ?? {}) : '';
             return (
               <Paper key={f.id} component="li" variant="outlined"
                 ref={f.id === file ? targetRef : undefined} tabIndex={f.id === file ? -1 : undefined}
@@ -255,7 +273,8 @@ function FilesTab({ file }: { file: string | null }) {
                 </Box>
                 <Stack direction="row" spacing={1} alignItems="center">
                   {denied ? (
-                    <Button component={RouterLink} to={report ? `${REPORTS_PATH}/${report.slug}` : REPORTS_PATH}>
+                    <Button component={RouterLink} ref={focusDenied.current === f.id ? deniedLink : undefined}
+                      to={report ? `${REPORTS_PATH}/${report.slug}${filters ? '?' + filters : ''}` : REPORTS_PATH}>
                       {report ? translate('Raporu aç') : translate('Satış raporlarına git')}
                     </Button>
                   ) : <Button

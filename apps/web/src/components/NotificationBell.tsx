@@ -36,6 +36,15 @@ export function notificationTarget(
   n: Pick<NotificationItem, 'entityType' | 'kind'> & { link?: string | null; entityId?: string | null },
   variant: BellVariant,
 ): string | null {
+  if (n.kind === 'REPORT_FILE_READY' || n.kind === 'REPORT_FILE_FAILED') {
+    if (variant !== 'panel') return null;
+    // Yalnız raporun sabit iç yolu ve iki kimlik. Harici veya fazladan parametreli
+    // bir bağlantıya gitme. Eski bildirimde dosyayı yalnız açık hesapta ara.
+    const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+    const match = n.link?.match(/^\/panel\/raporlar\/dosyalar\?dosya=([^&]+)&hesap=([^&]+)$/);
+    if (match && uuid.test(match[1]) && uuid.test(match[2]) && (!n.entityId || n.entityId === match[1])) return match[0];
+    return n.entityId && uuid.test(n.entityId) ? '/panel/raporlar/dosyalar?dosya=' + n.entityId : null;
+  }
   if (n.kind === 'POS_APPROVAL' && n.entityType === 'POS_APPROVAL') {
     const id = n.entityId;
     return id && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? '/panel/satis-ekrani/onaylar?id=' + id : null;
