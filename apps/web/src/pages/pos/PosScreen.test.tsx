@@ -404,6 +404,47 @@ describe('satış ekranı (/satis)', () => {
     }
   });
 
+  it('sayılmış günün Z kaydı oturumu bitirir, sonuç ölü oturumla istek atmadan görünür', async () => {
+    const previousUrl = window.location.href;
+    window.history.replaceState(null, '', '/satis?ekran=kasa');
+    const server = posServer();
+    server.routes['DELETE /pos/session'] = { ok: true, ended: true };
+    server.routes['GET /pos/day-end'] = {
+      id: 'd', day: '2026-04-01', timezone: 'Europe/Istanbul', from: '2026-04-01T02:00:00Z', to: '2026-04-02T02:00:00Z', currency: 'TRY',
+      session: null, closed: false, suggested: null, expenses: [], categories: [], people: [], terminals: [], timeline: [], denominations: [],
+      control: { open: [], pending: 0, pendingVoid: 0, approvals: 0, couriers: 0, issues: 0, manual: 0 },
+      canCloseTill: false, canFinalizeDay: true, canFinishDay: true, finishBlock: null, unfinishedDays: [],
+      tills: [{ id: 'd', name: 'Ana kasa', countedToday: 1, session: null }],
+      tillControl: { pending: 0, pendingVoid: 0, couriers: 0, offline: { queues: [] }, lateOffline: { count: 0, cash: 0 } },
+    };
+    let ended = false;
+    server.routes['POST /pos/day-end/finish'] = () => {
+      ended = true;
+      return { dayEnded: true, cash: 31000, card: 0, mobile: 0, banks: [], totalDiff: 0, diff: { cash: 0, card: 0, mobile: 0 },
+        tills: [{ name: 'Ana kasa', cashier: 'Ayşe', sessionId: 's', share: { total: 31000, currencyTotals: [] } }],
+        system: { cash: 31000, card: 0, mobile: 0, courier: 0, cashPayout: 0, collections: 0, expenses: 0, flow: 0, refund: 0 } };
+    };
+    const late: string[] = [];
+    const { unmount } = renderPos(server.routes, { signedIn: true, wrapFetch: inner => async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (ended && new Headers(init?.headers).get('X-Pos-Session')) late.push(url);
+      return inner(input, init);
+    } });
+    try {
+      fireEvent.click(await screen.findByRole('button', { name: 'Gün sonu bekliyor' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Günü bitir · 1 Nis 2026/ }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Günü bitir ve Z al' }));
+      expect(await screen.findByText('Ana kasa · Ayşe · ₺310,00')).toBeVisible();
+      expect(sessionStorage.getItem(POS_SESSION_KEY)).toBeNull();
+      expect(late).toEqual([]);
+      fireEvent.click(screen.getByText('PIN ekranına dön'));
+      expect(await screen.findByText('Kim satış yapıyor?')).toBeVisible();
+    } finally {
+      unmount();
+      window.history.replaceState(null, '', previousUrl);
+    }
+  });
+
   it('kasa açılmamışsa nakit seçildiğinde tahsilat göndermeden açılışı sorar', async () => {
     const server = posServer();
     server.routes['GET /pos/drawers/status'] = { open: false };
