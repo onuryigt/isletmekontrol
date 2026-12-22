@@ -35,7 +35,7 @@ import { activeBranches, coversPerson, expandUnits } from '../workforce/workplac
 import { costOnDay, groupCostHistory, nextBirthday, PulseEntry, pulseCoverage, pulseLine, STAFF_DISCOUNT_NAME, UnitCost, weekOf } from './pano-home';
 import { addDays, fromDay, mondayOf, PeriodPreset, periodsFor } from './period-range';
 import { t } from '../i18n/dictionary';
-import { resolve } from '../sales/currency';
+import { resolve, settingDiffers } from '../sales/currency';
 import { FOUND_CURRENCIES, isMixed } from './overview-currency';
 import { notifyLocalized } from '../notices/localized-notify';
 
@@ -200,6 +200,8 @@ export class PanoHomeService {
         return out;
       };
 
+      // Reçete maliyeti işletmenin bugünkü ayarındadır; satışı başka birimde olan işletme varsa satış satırlarında verilmez.
+      let salesCost = costAvailable;
       const groups: Record<'sale' | 'treat' | 'staff' | 'waste', PulseEntry[]> = { sale: [], treat: [], staff: [], waste: [] };
       if (salesBranches.length) {
         const rows = await tx.$queryRaw<{ business_id: string; key: string | null; name: string; kind: 'sale' | 'treat' | 'staff'; day: string; qty: number; list: number; revenue: number }[]>(Prisma.sql`
@@ -216,6 +218,8 @@ export class PanoHomeService {
           SELECT business_id, key, MAX(name) AS name, kind, day,
             SUM(sign * quantity)::float8 AS qty, SUM(sign * list)::float8 AS list, SUM(sign * revenue)::float8 AS revenue
           FROM x GROUP BY business_id, key, kind, day, CASE WHEN key IS NULL THEN name END`);
+        const settings = new Map(branches.map((b) => [b.businessId, b.currency]));
+        salesCost &&= !settingDiffers(info, rows.map((r) => settings.get(r.business_id)!));
         for (const r of rows) {
           groups[r.kind].push({
             key: `${r.business_id}:${r.key ?? `ad:${r.name}`}`,
@@ -250,12 +254,12 @@ export class PanoHomeService {
         });
       }
       const lines = [
-        ...(salesBranches.length ? [pulseLine('sale', groups.sale, costAvailable, true)] : []),
+        ...(salesBranches.length ? [pulseLine('sale', groups.sale, salesCost, true)] : []),
         pulseLine('waste', groups.waste, costAvailable),
-        ...(salesBranches.length ? [pulseLine('treat', groups.treat, costAvailable), pulseLine('staff', groups.staff, costAvailable)] : []),
+        ...(salesBranches.length ? [pulseLine('treat', groups.treat, salesCost), pulseLine('staff', groups.staff, salesCost)] : []),
       ];
       // Zayi satırının adedi kayıt sayısıdır (birimler ürüne göre değişir).
-      const coverage = costAvailable ? pulseCoverage([{ kind: 'sale', entries: groups.sale }, { kind: 'waste', entries: groups.waste }, { kind: 'treat', entries: groups.treat }, { kind: 'staff', entries: groups.staff }]) : null;
+      const coverage = costAvailable ? pulseCoverage((salesCost ? (['sale', 'waste', 'treat', 'staff'] as const) : (['waste'] as const)).map((kind) => ({ kind, entries: groups[kind] }))) : null;
       return {
         ...head,
         lines,

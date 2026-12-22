@@ -11,11 +11,12 @@
 import { ForbiddenException, HttpException, Injectable } from '@nestjs/common';
 
 import { Access } from '../access/access';
+import type { PermissionKey } from '../access/permissions';
 import { addDays, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { ExpensesService } from '../finance/expenses.service';
 import { tl } from '../finance/finance';
-import { dbDate } from '../finance/finance-common';
+import { dbDate, type FinBranch, visibleBranches } from '../finance/finance-common';
 import { InvoicesService } from '../finance/invoices.service';
 import { LEDGER_READERS } from '../finance/ledger-common';
 import { PartiesService } from '../finance/parties.service';
@@ -32,7 +33,7 @@ import { PlanningService } from '../workforce/planning.service';
 import { hoursText } from '../workforce/shift-issues';
 import { dailyPriorities, PRIORITY_KEYS, setupStatus } from './business-brief';
 import { latestWorkday, money, reportToday } from './business-day';
-import { currencyCode, resolve } from '../sales/currency';
+import { comparable, currencyCode, type CurrencyInfo, resolve, storedCurrencies } from '../sales/currency';
 import { type CurrencyTotal, currencyTotals } from '../overview/overview-currency';
 import { matchTool, TOOL_CATALOG, ToolMeta } from './catalog';
 import { recordSources, ToolRecord } from './record-links';
@@ -115,6 +116,9 @@ const managerScope = (access: Access, perm: string) => {
   const s = access.scopeOf(perm);
   return !!s && s !== 'OWN';
 };
+
+/** Ayarları farklı işletmelerin gider ve faturasında tutarın yerini alan cümle. */
+const NO_AMOUNT = 'Birden çok para birimi olduğu için tutar verilmedi;';
 
 /** Birden çok para biriminde ciro: birim başına bir cümlecik, birleşik toplam yok. */
 const mixedRevenue = (when: string, currencies: string[], totals: CurrencyTotal[]) => ({
@@ -291,6 +295,16 @@ export class AiToolsService {
   /** The AI grant can be narrower than the underlying sales or POS grant. */
   private async assistantBranches(tx: Tx, access: Access, permission: string) {
     return (await this.branchesFor(tx, access, [permission])).filter(b => access.coversBranch('AI_USE', b));
+  }
+
+  /**
+   * Gider ve fatura kendi para birimini saklamaz; birim, aracın kendi izniyle
+   * görülen işletmelerin ayarıdır. Arşivdekiler de sayılır: kayıtları toplamdadır.
+   */
+  private async financeMoney(tx: Tx, access: Access, perms: readonly PermissionKey[]): Promise<{ branches: FinBranch[]; money: CurrencyInfo }> {
+    const branches = await visibleBranches(tx, access, perms, { includeArchived: true });
+    const settings = await tx.business.findMany({ where: { id: { in: [...new Set(branches.map((b) => b.businessId))] } }, select: { currency: true } });
+    return { branches, money: resolve(settings.map((b) => b.currency), []) };
   }
 
   private salesToday(key: Parameters<typeof reportToday>[3]): Runner {
@@ -658,36 +672,69 @@ export class AiToolsService {
       const today = dayIn(now, DEFAULT_TZ);
       const from = `${today.slice(0, 7)}-01`;
       const e = await this.expenses.list(access, { from, to: today });
+      const { info, sameSales } = await this.db.run(access, async (tx) => {
+        const { branches, money: info } = await this.financeMoney(tx, access, ['FINANCE_VIEW', 'FINANCE_MANAGE']);
+        // Satış modülü kapalıyken gider raporu ciroyu satıştan okumaz.
+        const [sold] = await storedCurrencies(tx, access.moduleEnabled('SALES') ? branches.map((b) => b.id) : [], [{ fromDay: from, toDay: today }]);
+        return { info, sameSales: comparable(info, sold) };
+      });
       const sources = [{ label: 'Giderler', path: '/panel/finans/giderler' }];
+      const none = 'Bu ay kayıtlı gider yok.';
+      if (info.currencies.length > 1) {
+        // Tutar gibi tutara göre sıra da birimleri karıştırır; kategoriler adede göre dizilir.
+        const rows = [...e.byCategory].sort((x, y) => y.count - x.count || x.name.localeCompare(y.name, 'tr'));
+        return {
+          text: e.total.count ? `Bu ay (${dmy(from)}–${dmy(today)}) ${e.total.count} gider kaydı var. ${NO_AMOUNT} Giderler sayfasında bir şube seçin.` : none,
+          table: rows.length ? { columns: ['Kategori', 'Kayıt'], rows: rows.slice(0, ROW_LIMIT).map((c) => [c.name, c.count]) } : undefined,
+          sources,
+          data: { from, to: today, count: e.total.count, currency: null, currencies: info.currencies },
+        };
+      }
+      const currency = info.currency ?? 'TRY';
+      const tl = (kurus: number) => money(kurus, currency);
+      // Satışlar başka birimdeyse gider ciroya oranlanmaz.
+      const ratio = sameSales ? e.revenue?.ratioPct : null;
       return {
         text: e.total.count
-          ? `Bu ay (${dmy(from)}–${dmy(today)}) ${e.total.count} gider kaydı, toplam ${tl(e.total.amount)}.${e.revenue?.ratioPct !== null && e.revenue?.ratioPct !== undefined ? ` Ciroya oranı %${e.revenue.ratioPct.toLocaleString('tr-TR')}.` : ''}`
-          : 'Bu ay kayıtlı gider yok.',
+          ? `Bu ay (${dmy(from)}–${dmy(today)}) ${e.total.count} gider kaydı, toplam ${tl(e.total.amount)}.${ratio !== null && ratio !== undefined ? ` Ciroya oranı %${ratio.toLocaleString('tr-TR')}.` : ''}`
+          : none,
         table: e.byCategory.length ? { columns: ['Kategori', 'Tutar', 'Kayıt', 'Pay'], rows: e.byCategory.slice(0, ROW_LIMIT).map((c) => [c.name, tl(c.amount), c.count, `%${c.sharePct.toLocaleString('tr-TR')}`]) } : undefined,
         sources,
-        data: { from, to: today, total: e.total.amount, count: e.total.count, currency: 'TRY', unit: 'kuruş' },
+        data: { from, to: today, total: e.total.amount, count: e.total.count, currency, unit: 'kuruş' },
       };
     },
 
     overdue_invoices: async (access) => {
       const s = await this.invoices.summary(access, {});
+      const { money: info } = await this.db.run(access, (tx) => this.financeMoney(tx, access, LEDGER_READERS));
       const sources = [{ label: 'Faturalar', path: '/panel/finans/faturalar' }];
+      const late = s.overduePayable.count || s.overdueReceivable.count;
+      const rows = [
+        ['Vadesi geçen borç', s.overduePayable],
+        ['Vadesi geçen alacak', s.overdueReceivable],
+        [`${s.dueSoonDays} gün içinde ödenecek`, s.soonPayable],
+        [`${s.dueSoonDays} gün içinde tahsil edilecek`, s.soonReceivable],
+      ] as const;
+      if (info.currencies.length > 1) {
+        return {
+          text: late
+            ? `Vadesi geçen ${s.overduePayable.count} tedarikçi faturası ve ${s.overdueReceivable.count} müşteri faturası var. ${NO_AMOUNT} Faturalar sayfasında bir şube seçin.`
+            : 'Vadesi geçen fatura yok.',
+          table: { columns: ['', 'Adet'], rows: rows.map(([label, x]) => [label, x.count]) },
+          sources,
+          data: { overduePayable: { count: s.overduePayable.count }, overdueReceivable: { count: s.overdueReceivable.count }, awaitingApproval: s.awaitingApproval, currency: null, currencies: info.currencies },
+        };
+      }
+      const currency = info.currency ?? 'TRY';
+      const tl = (kurus: number) => money(kurus, currency);
       return {
         text:
-          s.overduePayable.count || s.overdueReceivable.count
+          late
             ? `Vadesi geçen ${s.overduePayable.count} tedarikçi faturası (${tl(s.overduePayable.amount)} borç) ve ${s.overdueReceivable.count} müşteri faturası (${tl(s.overdueReceivable.amount)} alacak) var.`
             : 'Vadesi geçen fatura yok.',
-        table: {
-          columns: ['', 'Adet', 'Tutar'],
-          rows: [
-            ['Vadesi geçen borç', s.overduePayable.count, tl(s.overduePayable.amount)],
-            ['Vadesi geçen alacak', s.overdueReceivable.count, tl(s.overdueReceivable.amount)],
-            [`${s.dueSoonDays} gün içinde ödenecek`, s.soonPayable.count, tl(s.soonPayable.amount)],
-            [`${s.dueSoonDays} gün içinde tahsil edilecek`, s.soonReceivable.count, tl(s.soonReceivable.amount)],
-          ],
-        },
+        table: { columns: ['', 'Adet', 'Tutar'], rows: rows.map(([label, x]) => [label, x.count, tl(x.amount)]) },
         sources,
-        data: { overduePayable: s.overduePayable, overdueReceivable: s.overdueReceivable, awaitingApproval: s.awaitingApproval, unit: 'kuruş' },
+        data: { overduePayable: s.overduePayable, overdueReceivable: s.overdueReceivable, awaitingApproval: s.awaitingApproval, currency, unit: 'kuruş' },
       };
     },
 
