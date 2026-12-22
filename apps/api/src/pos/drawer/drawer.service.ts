@@ -145,7 +145,7 @@ async function history(tx: Tx, accountId: string, branchId: string, from: Date, 
   });
   return [...lines, ...commands.map(c => ({ id: c.id, actor: c.requestedByName, amount: 0, kind: 'NO_SALE',
     status: c.status, note: c.note, errorCode: c.errorCode, terminal: names.get(c.requestedTerminalId ?? ''),
-    reason: [c.note, c.status].filter(Boolean).join(' · '), createdAt: c.createdAt }))].sort((a,b) => +a.createdAt - +b.createdAt);
+    reason: [c.note, c.status].filter(Boolean).join(' · '), createdAt: c.createdAt }))].sort((a,b) => +a.createdAt - +b.createdAt || (a.id < b.id ? -1 : 1));
 }
 
 @Injectable()
@@ -209,7 +209,7 @@ export class DrawerService {
       const unmatched = await tx.posFiscalTicket.findMany({ where: { accountId, branchId, state: 'UNMATCHED' },
         select: { ticketId: true, reason: true } });
       const numbers = unmatched.length ? await tx.posTicket.findMany({ where: { accountId, branchId, id: { in: unmatched.map(t => t.ticketId) },
-        closedAt: { gte: p.from, lt: p.to } }, select: { id: true, number: true } }) : [];
+        closedAt: { gte: p.from, lt: p.to } }, select: { id: true, number: true }, orderBy: [{ number: 'asc' }, { id: 'asc' }] }) : [];
       const reasons = new Map(unmatched.map(t => [t.ticketId, t.reason]));
       const canReport = permission(ctx, 'POS_REPORTS_VIEW');
       const till = session && tillState(p.site, session, now);
@@ -919,7 +919,7 @@ export class DrawerService {
       const { stats, rows } = await report(tx, p, now, filter, all);
       const lists = await reportLists(tx, p, rows, stats.openCurrency, filter);
       const issues = await mismatches(tx, id, all);
-      const sessions = await tx.posDrawerSession.findMany({ where: { branchId: id, openedAt: { gte: p.from, lt: p.to } }, orderBy: { openedAt: 'desc' } });
+      const sessions = await tx.posDrawerSession.findMany({ where: { branchId: id, openedAt: { gte: p.from, lt: p.to } }, orderBy: [{ openedAt: 'desc' }, { id: 'asc' }] });
       const closings = await tx.cashClosing.findMany({ where: { branchId: id, businessDate: { in: sessions.map(s => s.businessDate) } }, select: { businessDate: true, status: true } });
       const { counts, toDecide } = await spotCounts(tx, access, site, sessions);
       const today = businessToday(site, now);

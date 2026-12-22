@@ -208,10 +208,10 @@ export class ExpensesService {
         total: { amount: total, count },
         byCategory: byCategory
           .map((r) => ({ categoryId: r.categoryId, name: nameOf.get(r.categoryId) ?? '', amount: r._sum.amount ?? 0, count: r._count._all, sharePct: ratioPct(r._sum.amount ?? 0, total) ?? 0 }))
-          .sort((a, b) => b.amount - a.amount),
+          .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'tr')),
         byMethod: byMethod
           .map((r) => ({ method: r.paymentMethod, label: PAYMENT_METHOD_LABEL[r.paymentMethod as PaymentMethodKey], amount: r._sum.amount ?? 0, count: r._count._all }))
-          .sort((a, b) => b.amount - a.amount),
+          .sort((a, b) => b.amount - a.amount || a.label.localeCompare(b.label, 'tr')),
         revenue,
         canCreate: branches.some((b) => access.coversBranch('FINANCE_MANAGE', b)),
       };

@@ -64,7 +64,7 @@ export async function checks(tx: Tx, p: Period, now: Date) {
   const branchId = site.id;
   const settings = await tx.posSettings.findUnique({ where: { businessId: site.businessId } });
   const { staleMinutes, colorRules } = effectiveSettings({ business: settings?.settings }).values;
-  const tickets = await tx.posTicket.findMany({ where: { branchId, status: 'OPEN', openedAt: { lt: to } }, orderBy: { openedAt: 'asc' },
+  const tickets = await tx.posTicket.findMany({ where: { branchId, status: 'OPEN', openedAt: { lt: to } }, orderBy: [{ openedAt: 'asc' }, { id: 'asc' }],
     select: { id: true, number: true, tableId: true, table: { select: { name: true } }, openedAt: true, total: true, paidTotal: true, terminalId: true, openedByMembershipId: true } });
   const open = tickets.map(t => ({ id: t.id, tableId: t.tableId, name: t.table?.name ?? '#' + t.number, openedAt: t.openedAt, total: t.total,
     unpaid: t.total - t.paidTotal, stale: attention(t.openedAt, now, staleMinutes), terminalId: t.terminalId, memberId: t.openedByMembershipId }));
@@ -106,6 +106,10 @@ export async function offlineChecks(tx: Tx, p: Period) {
 interface SaleLine { productKey: string | null; name: string; category: string | null; quantity: number; total: number; note: string | null; treat: boolean }
 interface SaleTender { amount: number; method: string }
 
+/** Satış kaleminin sıra numarası saklanmaz; bir fişin kalemleri ada, aynı adda kategoriye göre dizilir. */
+export const bySaleItem = (a: { name: string; category: string | null }, b: { name: string; category: string | null }) =>
+  a.name.localeCompare(b.name, 'tr') || (a.category ?? '').localeCompare(b.category ?? '', 'tr');
+
 export function groupBy<T, K>(rows: T[], keyOf: (row: T) => K) {
   const groups = new Map<K, T[]>();
   for (const row of rows) {
@@ -141,7 +145,7 @@ export async function sales(tx: Tx, p: Period) {
     JOIN sale_payments y ON y.sale_id = s.id AND y.account_id = s.account_id
     WHERE ${inRange}
   `), y => y.saleId);
-  return heads.map(s => ({ ...s, items: (items.get(s.id) ?? []) as SaleLine[], payments: (payments.get(s.id) ?? []) as SaleTender[] }));
+  return heads.map(s => ({ ...s, items: ((items.get(s.id) ?? []) as SaleLine[]).sort(bySaleItem), payments: (payments.get(s.id) ?? []) as SaleTender[] }));
 }
 type Sale = Awaited<ReturnType<typeof sales>>[number];
 
@@ -164,7 +168,7 @@ export const receiptTotal = (rows: Pick<Sale, 'type' | 'total'>[]) => money(sum(
 
 export async function mismatches(tx: Tx, branchId: string, rows: Sale[]) {
   const errors = rows.filter(r => receiptIssues(r, r.source.kind === 'POS' ? 0 : r.source.reconcileTolerance).length);
-  const notes = errors.length ? await tx.posCashMovement.findMany({ where: { branchId, kind: 'RESOLVE', reference: { in: errors.map(r => r.id) } }, orderBy: { createdAt: 'desc' } }) : [];
+  const notes = errors.length ? await tx.posCashMovement.findMany({ where: { branchId, kind: 'RESOLVE', reference: { in: errors.map(r => r.id) } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }] }) : [];
   return errors.map(r => {
     const types = receiptIssues(r, r.source.kind === 'POS' ? 0 : r.source.reconcileTolerance);
     const itemDiff = sum(r.items, t => t.total) + r.serviceCharge - r.total;
