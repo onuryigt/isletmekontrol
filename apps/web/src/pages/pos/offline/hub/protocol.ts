@@ -259,6 +259,8 @@ export interface CommandResponse extends HubEnvelope {
   /** PAY_BUSY: ana kasa kendi tahsilatını sürdürüyor, ikinci kasa uyarıyı atlayamaz. */
   paymentInProgress?: true;
   paymentTerminal?: string;
+  paymentUncertain?: true;
+  pendingAmount?: number;
   /** Ana kasanın verdiği geçici numara (OPEN). */
   tempNumber?: number;
   /** TABLE_BUSY: masadaki adisyon. */

@@ -25,7 +25,7 @@ import type { SaleItem, SaleOptionGroup, Ticket, TicketCommand } from '../../lib
 import { CommandQueue, type CommandQueueOptions } from './commandQueue';
 import { requiresOnlinePrice } from './automaticPricing';
 import { useOffline } from './offline/OfflineContext';
-import { cmdLineId, isTmpLine, type NewOutboxEntry, type OutboxEntry } from './offline/outbox';
+import { cmdLineId, isTmpLine, type NewOutboxEntry, type OutboxEntry, ticketCommand } from './offline/outbox';
 import { QUEUEABLE_COMMANDS } from './offline/rebase';
 import type { LocalTicket } from './offline/runtime';
 import { amountsOf } from './payment/paymentModel';
@@ -224,14 +224,8 @@ export function useTicket(
 
   const opsOf = useCallback(
     (entries: OutboxEntry[]): PendingOp[] => entries.flatMap((e): PendingOp[] => {
-      if (e.kind !== 'COMMAND' || !e.cmd) return [];
-      let cmd = e.cmd;
-      // Yalnız görünümü düzelt. Asıl miktar, para üstü ve imza kalıcı kayıtta değişmez.
-      if (cmd.type === 'PAY' && e.hubExcess) {
-        const amount = (cmd.amount ?? 0) - e.hubExcess;
-        if (amount <= 0) return [];
-        cmd = { ...cmd, amount, ...(cmd.tendered != null ? { tendered: cmd.tendered - e.hubExcess } : {}) };
-      }
+      const cmd = ticketCommand(e);
+      if (e.kind !== 'COMMAND' || !cmd) return [];
       return [{ opId: e.opId, cmd, createdAt: e.createdAt, queued: !inFlight(e), outbox: true, ...(cmd.type === 'PAY' ? { closes: !!e.closes } : {}) }];
     }),
     [inFlight],
@@ -411,6 +405,11 @@ export function useTicket(
           const busy = r.response.code === 'PAY_BUSY';
           if (busy && r.response.paymentInProgress) {
             const terminal = paymentTerminalName(r.response);
+            if (r.response.paymentUncertain) {
+              const amount = r.response.pendingAmount;
+              const label = typeof amount === 'number' && Number.isSafeInteger(amount) && amount > 0 ? ' · ' + fmtMoney(amount) : '';
+              throw new ApiError(409, `${terminal || 'Ana kasa'}${label} · Ödeme belirsiz. Tekrar para almayın.`, 'POS_HUB_PAY_HELD');
+            }
             throw new ApiError(409, `Ana kasada ödeme işlemi sürüyor${terminal ? ` (${terminal})` : ''}. İşlem bitene kadar para almayın.`, 'POS_HUB_PAY_HELD');
           }
           if (busy) paymentWarning.current = { key, boot: r.response.boot, message: r.response.message };
@@ -441,7 +440,7 @@ export function useTicket(
             beforePayment: async () => {
               await rt.printReviews.begin({
                 opId, ticketId: tid, terminalId: draft.terminalId, ticket: rt.ticketName(tid),
-                membershipId: staff.membershipId, amount: cmd.amount ?? left, card: !!cmd.matchLater, at: draft.createdAt,
+                membershipId: staff.membershipId, staffName: staff.name, amount: cmd.amount ?? left, card: !!cmd.matchLater, at: draft.createdAt,
               });
               reserved = true;
               if (!rt.running || rt.terminalId !== draft.terminalId || rt.staff?.membershipId !== staff.membershipId) throw review();

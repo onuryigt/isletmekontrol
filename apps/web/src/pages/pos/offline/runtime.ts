@@ -336,6 +336,7 @@ export class OfflineRuntime {
       roleOwner: () => this.hubOwner,
       snapshots: this.snapshots,
       fetchAssignment: () => this.api(null).hub(),
+      pendingAmount: (terminalId, ticketId) => this.printReviews.pendingAmount(terminalId, ticketId),
       cloudReachable: () => !this.conn.offline,
       outbox: this.outbox,
       relayLog: idbRelayLog(this.db),

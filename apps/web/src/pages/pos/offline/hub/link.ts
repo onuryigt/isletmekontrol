@@ -105,6 +105,7 @@ export interface HubSnapshot {
 const NONE: HubSnapshot = { role: 'none', hubName: null, light: null, route: null, devices: 0, pending: 0, conflicts: 0, waiting: 0, tickets: [], shellCode: null, shellMessage: null, printIssue: null };
 
 export interface HubLinkDeps {
+  pendingAmount?: (terminalId: string, ticketId: string) => Promise<number | undefined>;
   app: string;
   store?: Store;
   now?: () => number;
@@ -174,6 +175,7 @@ export class HubLink {
   private verifyClient = false;
   private waitingForShell = false;
   private server: HubServer | null = null;
+  private readonly paying = new Set<string>();
   readonly liveness = new HubLiveness();
   readonly mirror = new HubMirror();
   private routeNow: HubRoute | null = null;
@@ -279,6 +281,7 @@ export class HubLink {
     }
     const generation = ++this.generation;
     const current = () => generation === this.generation && this.d.terminalId() === device;
+    if (!this.available() && this.info?.role === 'hub' && this.info.terminalId === device && this.paying.size) return;
     this.waitingForShell = !this.available();
     this.restoring = false;
     if (this.waitingForShell || !device) {
@@ -344,6 +347,7 @@ export class HubLink {
       if (info?.role === 'hub') {
         clearHubInbox(this.store);
         this.server = new HubServer({
+          pendingAmount: this.d.pendingAmount,
           terminalId: info.terminalId,
           name: info.name ?? 'Ana kasa',
           app: this.d.app,
@@ -507,6 +511,9 @@ export class HubLink {
     }
     if (!this.info) return;
     if (!this.available()) {
+      // Kasa uygulaması yazıcıyı beklerken canlılık bildirimi gecikebilir.
+      // Kimlik ve görev değişiklikleri yine setInfo üzerinden işlenir.
+      if (this.info.role === 'hub' && this.paying.size) return;
       this.waitingForShell = true;
       this.setInfo(null);
       return;
@@ -997,10 +1004,15 @@ export class HubLink {
     if (!server || this.info?.role !== 'hub') return null;
     const entry = toHubEntry(draft);
     entry.origin.terminalName = this.info.name ?? 'Ana kasa';
-    return server.localPayment(entry, print, async (remaining) => {
-      if (server !== this.server) return null;
-      return commit(remaining);
-    });
+    this.paying.add(draft.opId);
+    try {
+      return await server.localPayment(entry, print, async (remaining) => {
+        if (server !== this.server) return null;
+        return commit(remaining);
+      });
+    } finally {
+      this.paying.delete(draft.opId);
+    }
   }
 
   /**
