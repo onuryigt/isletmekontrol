@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Ticket } from '../../../lib/pos';
+import type { Method } from './paymentModel';
 import { type PaymentDeps, usePayments } from './usePayments';
 
 const method = { id: 'points', kind: 'LOYALTY' as const, name: 'Puan' };
@@ -12,23 +13,25 @@ const initial = {
 
 function Pos({ deps }: { deps: PaymentDeps }) {
   const p = usePayments(deps);
-  return <><button onClick={() => p.quick(method)}>Puan</button>{p.layer}</>;
+  return <><button onClick={() => p.quick(deps.methods[0])}>Puan</button>{p.layer}</>;
 }
 
-async function open() {
+async function open(selected: Method = method, api = {}) {
   const run = vi.fn().mockResolvedValue(undefined);
   const loyaltyQuote = vi.fn().mockResolvedValue({
     ticketId: initial.id, remaining: 5000, canPay: true, suggestedAmount: 1000,
     program: { type: 'POINTS' }, member: { balance: 1000 },
   });
   const deps = {
-    api: { loyaltyQuote }, methods: [method], ops: null, staff: { name: 'Kasiyer' },
+    api: { loyaltyQuote, pickAccounts: async () => [], staffEligible: async () => [], ...api },
+    methods: [selected], ops: null, staff: [], can: { accountsEnabled: true, unpaid: true },
     server: initial, settings: {}, online: true, busy: false, readOnly: false, payAllowed: true,
     isDraft: () => false, run, adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
   } as unknown as PaymentDeps;
   const { rerender } = render(<Pos deps={deps} />);
   await act(async () => { fireEvent.click(screen.getByText('Puan')); });
-  expect(screen.getByRole('button', { name: /puanla öde$/ })).toBeEnabled();
+  expect(screen.getByRole('dialog')).toBeVisible();
+  if (selected === method) expect(screen.getByRole('button', { name: /puanla öde$/ })).toBeEnabled();
   expect(run).toHaveBeenCalledWith({ type: 'SET_STAGE', stage: 'PAYING' });
   return { run, loyaltyQuote, update: (patch: Partial<Ticket>, flags: Partial<PaymentDeps> = {}) =>
     rerender(<Pos deps={{ ...deps, ...flags, server: { ...initial, ...patch } }} />) };
@@ -60,4 +63,55 @@ describe('Puan ödemesi açıkken gelen masa güncellemeleri', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(run).toHaveBeenCalledTimes(1);
   });
+});
+
+describe.each<Method>([
+  { id: 'account', name: 'Cari hesap', kind: 'ACCOUNT' },
+  { id: 'unpaid', name: 'Ödenmez', kind: 'UNPAID' },
+  { id: 'staff', name: 'Personel puanı', kind: 'STAFF_POINTS' },
+])('$name açıkken masa değişikliği', selected => {
+  it('aynı tutardaki başka adisyona işlemi taşımaz', async () => {
+    const { update, run } = await open(selected);
+    update({ id: 'second' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+  it('ödeme aşamasını korur, başka kasa tahsilat alınca kapatır', async () => {
+    const { update, run } = await open(selected);
+    update({ version: 6, payingAt: 'now' });
+    expect(screen.getByRole('dialog')).toBeVisible();
+    update({ version: 7, payingAt: 'now', paidTotal: 100 });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+});
+
+it.each(['masa değişti', 'farklı adisyon', 'farklı istek', 'geçerli'] as const)('personel QR onayı · %s', async scenario => {
+  vi.useFakeTimers();
+  try {
+    let resolve!: (value: unknown) => void;
+    const status = vi.fn(() => new Promise(done => { resolve = done; }));
+    const complete = vi.fn().mockResolvedValue({ ticket: initial });
+    const { update } = await open({ id: 'staff', name: 'Personel puanı', kind: 'STAFF_POINTS' }, {
+      staffEligible: async () => [{ lineId: 'l', unpaidQuantity: 1, points: 10, eligible: true }],
+      staffPurchase: async () => ({ id: 'request' }),
+      staffPurchaseStatus: status,
+      completeStaffPurchase: complete,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'QR ile' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'QR oluştur' })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+    expect(status).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(status).toHaveBeenCalledTimes(1);
+    if (scenario === 'masa değişti') update({ id: 'second' });
+    await act(async () => resolve({
+      status: 'CONFIRMED', ticketId: scenario === 'farklı adisyon' ? 'other' : initial.id,
+      id: scenario === 'farklı istek' ? 'other' : 'request',
+    }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(complete).toHaveBeenCalledTimes(scenario === 'geçerli' ? 1 : 0);
+  } finally {
+    vi.useRealTimers();
+  }
 });

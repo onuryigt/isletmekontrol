@@ -101,10 +101,10 @@ export interface PaymentDeps {
 export const CARD_LATER_KINDS = new Set(['CARD', 'MEAL_CARD']);
 
 type Special =
-  | { kind: 'unpaid'; method: Method; intent: PayIntent }
-  | { kind: 'account'; method: Method; intent: PayIntent }
+  | { kind: 'unpaid'; ticket: Ticket; method: Method; intent: PayIntent }
+  | { kind: 'account'; ticket: Ticket; method: Method; intent: PayIntent }
   | { kind: 'loyalty'; ticket: Ticket; method: Method; intent: PayIntent }
-  | { kind: 'staff'; method: Method }
+  | { kind: 'staff'; ticket: Ticket; method: Method }
   | { kind: 'void'; payment: TicketPayment }
   | { kind: 'edit'; payment: TicketPayment }
   | { kind: 'refund'; ticket: Ticket }
@@ -142,7 +142,7 @@ export function usePayments(d: PaymentDeps) {
   const queued = !!d.queue?.active;
   // POS-10b: kuyruk kipinde tutarlar iyimser görünümden (kuyruktaki ürünler ve ödemeler dahil).
   const t = queued && d.view ? d.view : d.server;
-  if (special?.kind === 'loyalty') {
+  if (special && 'method' in special) {
     const opened = special.ticket;
     // Masada hızlı ödeme, pencere açıldıktan sonra SET_STAGE ile sürümü bir artırır.
     const enteringPayment = !!t && !!opened.tableId && !opened.payingAt && !!t.payingAt &&
@@ -151,7 +151,9 @@ export function usePayments(d: PaymentDeps) {
       t.id !== opened.id || t.tableId !== opened.tableId || t.customerLabel !== opened.customerLabel ||
       t.total !== opened.total || amountsOf(t).remaining !== amountsOf(opened).remaining ||
       (t.version !== opened.version && !enteringPayment) ||
-      !d.methods.some(m => m.id === special.method.id && m.kind === 'LOYALTY')) {
+      (special.kind === 'account' && !can.accountsEnabled) ||
+      (special.kind === 'unpaid' && !can.unpaid) ||
+      !d.methods.some(m => m.id === special.method.id && m.kind === special.method.kind)) {
       setSpecial(null);
     } else if (enteringPayment) {
       setSpecial({ ...special, ticket: t });
@@ -345,14 +347,15 @@ export function usePayments(d: PaymentDeps) {
         if (intent.mode === 'ITEMS' || intent.mode === 'SPLIT') return ref.current.notify({ severity: 'warning', text: 'İnternet gerekli: kalem ve kişi bölme bağlantı gelince yapılır. Çevrimdışıyken tutarla nakit alınır.' });
         return setStep({ method: m, amount: intent.amount, mode: 'AMOUNT', remaining: amounts.remaining, tip, offline: true, matchLater: m.kind !== 'CASH' });
       }
-      if (m.kind === 'UNPAID') return setSpecial({ kind: 'unpaid', method: m, intent });
-      if (m.kind === 'ACCOUNT') return setSpecial({ kind: 'account', method: m, intent });
-      if (m.kind === 'LOYALTY') {
+      if (SPECIAL_KINDS.has(m.kind)) {
         const ticket = ref.current.server;
         if (!ticket) return;
-        return setSpecial({ kind: 'loyalty', ticket, method: m, intent });
+        if (m.kind === 'UNPAID') return setSpecial({ kind: 'unpaid', ticket, method: m, intent });
+        if (m.kind === 'ACCOUNT') return setSpecial({ kind: 'account', ticket, method: m, intent });
+        if (m.kind === 'STAFF_POINTS') return setSpecial({ kind: 'staff', ticket, method: m });
+        if (m.kind === 'LOYALTY') return setSpecial({ kind: 'loyalty', ticket, method: m, intent });
+        return;
       }
-      if (m.kind === 'STAFF_POINTS') return setSpecial({ kind: 'staff', method: m });
       const base = { method: m, amount: intent.amount, mode: intent.mode, lines: intent.lines, splitLabel: intent.splitLabel, remaining: amounts.remaining, tip };
       const proceed = () => {
         if (usesCashStep(m)) return setStep(base);
@@ -563,6 +566,7 @@ export function usePayments(d: PaymentDeps) {
         staff={d.staff}
         onClose={() => setSpecial(null)}
         onTicket={(res) => {
+          if (res.id !== sp.ticket.id || ref.current.server?.id !== sp.ticket.id) return;
           ref.current.adopt(res);
           setSpecial(null);
           if (res.status === 'PAID') {
