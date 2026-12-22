@@ -488,7 +488,9 @@ export class PosCatalogD1bService {
       const branchSkipped: BranchUndoSkip[] = [];
       const touched = new Set<string>();
       const branchOf = new Map((await tx.branch.findMany({ where: { businessId: b.businessId }, select: { id: true, businessId: true, name: true } })).map((x) => [x.id, x]));
-      for (const e of (Array.isArray(b.entries) ? b.entries : []) as unknown as PriceBatchEntry[]) {
+      const entries = (Array.isArray(b.entries) ? b.entries : []) as unknown as PriceBatchEntry[];
+      const unlock = await this.lockForUndo(tx, access, b.businessId, entries, branchOf);
+      for (const e of entries) {
         const load = () => tx.posMenuItem.findFirst({ where: { id: e.itemId, businessId: b.businessId }, include: { prices: true } });
         let item = await load();
         if (!item) continue;
@@ -544,12 +546,40 @@ export class PosCatalogD1bService {
           await restore(rest);
         }
       }
+      await unlock();
       if (b.effectiveFrom && b.effectiveFrom <= now) await applyDuePrices(tx, access.accountId, b.businessId, now);
       await tx.posPriceBatch.update({ where: { id: b.id }, data: { undoneByName: who } });
       await audit(tx, access, { action: 'pos.prices_bulk_undone', entityType: 'Business', entityId: b.businessId, meta: { batchId: b.id, prices, taxes, cancelled, skipped: skipped.length, branchPrices, branchAvailability, branchSkipped: branchSkipped.length } });
       if (touched.size) this.events?.publish([...touched], { type: 'menu' });
       return { prices, taxes, cancelled, skipped, branchPrices, branchAvailability, branchSkipped };
     });
+  }
+
+  /**
+   * Geri alınacak ürünleri ve şube satırlarını kilitler: tam bu sırada elle
+   * yazılan fiyat ya önce görülür (ezilmez) ya da geri almadan sonra yazılır.
+   * Olmayan şube satırı da kilitlenebilsin diye boş açılır; dönen işlev boş
+   * kalanları siler (şubenin personel puanı duran satır kalır).
+   */
+  private async lockForUndo(tx: Tx, access: Access, businessId: string, entries: PriceBatchEntry[], branchOf: Map<string, { id: string; businessId: string }>) {
+    const locked = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM pos_menu_items WHERE business_id = ${businessId}::uuid AND id = ANY(${entries.map((e) => e.itemId)}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
+    const items = new Set(locked.map((r) => r.id));
+    const pairs = entries
+      .filter((e) => items.has(e.itemId))
+      .flatMap((e) => (e.branches ?? []).map((c) => ({ itemId: e.itemId, branchId: c.branchId })))
+      .filter((p) => {
+        const branch = branchOf.get(p.branchId);
+        return !!branch && access.coversBranch(PERM, branch);
+      });
+    if (!pairs.length) return async () => undefined;
+    await tx.posMenuItemPrice.createMany({ data: pairs.map((p) => ({ accountId: access.accountId, ...p })), skipDuplicates: true });
+    const where = { itemId: { in: [...new Set(pairs.map((p) => p.itemId))] }, branchId: { in: [...new Set(pairs.map((p) => p.branchId))] } };
+    await tx.$queryRaw`
+      SELECT id FROM pos_menu_item_prices WHERE item_id = ANY(${where.itemId.in}::uuid[]) AND branch_id = ANY(${where.branchId.in}::uuid[]) ORDER BY id FOR UPDATE`;
+    return async () => {
+      await tx.posMenuItemPrice.deleteMany({ where: { ...where, price: null, available: true, staffPoints: null } });
+    };
   }
 
   /**
@@ -584,15 +614,8 @@ export class PosCatalogD1bService {
     if (price) next.price = c.price!.from;
     if (available) next.available = c.available!.from;
     if (price || available) {
-      const itemId_branchId = { itemId: item.id, branchId: branch.id };
-      if (next.price === null && next.available) await tx.posMenuItemPrice.deleteMany({ where: itemId_branchId });
-      else {
-        await tx.posMenuItemPrice.upsert({
-          where: { itemId_branchId },
-          create: { accountId: a.accountId, ...itemId_branchId, ...next, updatedByName: a.changedByName },
-          update: { ...next, updatedByName: a.changedByName },
-        });
-      }
+      // Satır `lockForUndo` ile hazır ve kilitli; boş kalanı işin sonunda silinir.
+      await tx.posMenuItemPrice.update({ where: { itemId_branchId: { itemId: item.id, branchId: branch.id } }, data: { ...next, updatedByName: a.changedByName } });
       await recordPriceChanges(tx, a, [
         {
           branchId: branch.id, externalId: `pos:${item.id}:${branch.id}:${tag}`, productName: item.name, productCode: item.code, category: null,

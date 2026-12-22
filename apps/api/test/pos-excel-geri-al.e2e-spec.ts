@@ -137,4 +137,54 @@ describe('Excel fiyatını geri alma: şube sütunları', () => {
     expect(await undo(r.batchId)).toMatchObject({ branchPrices: 0, branchAvailability: 1, branchSkipped: [] });
     expect(await own(x.id, kadikoyId)).toBeNull();
   });
+
+  it('şubenin personel puanı içe aktarmada da geri almada da silinmez', async () => {
+    const points = async (id: string) => (await db.query('SELECT staff_points FROM pos_menu_item_prices WHERE item_id = $1 AND branch_id = $2', [id, kadikoyId])).rows[0]?.staff_points;
+    const give = (id: string, price: number | null) =>
+      db.query(
+        `INSERT INTO pos_menu_item_prices (id, account_id, item_id, branch_id, price, available, staff_points, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, $4, true, 7, now())`,
+        [A.accountId, id, kadikoyId, price],
+      );
+    await api().put('/pos/price-versions/setting').send({ businessId: A.businessId, enabled: false }).expect(200);
+    const x = await item(10_000);
+    await give(x.id, null);
+    const r = await load([{ id: x.id, branches: [{ branchId: kadikoyId, price: '95' }] }]);
+    expect(await undo(r.batchId)).toMatchObject({ branchPrices: 1, branchSkipped: [] });
+    expect([await own(x.id, kadikoyId), await points(x.id)]).toEqual([[null, true], 7]);
+
+    const y = await item(10_000);
+    await give(y.id, 8_000);
+    const s = await load([{ id: y.id, branches: [{ branchId: kadikoyId, price: '' }] }]);
+    expect([await own(y.id, kadikoyId), await points(y.id)]).toEqual([[null, true], 7]);
+    expect(await undo(s.batchId)).toMatchObject({ branchPrices: 1, branchSkipped: [] });
+    expect([await own(y.id, kadikoyId), await points(y.id)]).toEqual([[8_000, true], 7]);
+  });
+
+  it.each([
+    ['şube satırı', 'şube'],
+    ['dosyanın kaldırdığı şube satırı', 'yeni'],
+    ['ana fiyat', 'ana'],
+  ])('geri alma sürerken elle yazılan fiyat ezilmez: %s', async (_ad, kind) => {
+    await api().put('/pos/price-versions/setting').send({ businessId: A.businessId, enabled: false }).expect(200);
+    const x = await item(10_000);
+    if (kind === 'yeni') await setBranch(x.id, kadikoyId, { price: 8_000 });
+    const r = await load([{ id: x.id, ...(kind === 'ana' ? { price: '120' } : { branches: [{ branchId: kadikoyId, price: kind === 'yeni' ? '' : '95' }] }) }]);
+    // Başka bir istek fiyatı değiştirmiş, henüz kaydetmemiş.
+    let pending: Promise<any>;
+    await db.query('BEGIN');
+    try {
+      if (kind === 'ana') await db.query('UPDATE pos_menu_items SET price = 9900 WHERE id = $1', [x.id]);
+      else if (kind === 'şube') await db.query('UPDATE pos_menu_item_prices SET price = 9900 WHERE item_id = $1 AND branch_id = $2', [x.id, kadikoyId]);
+      else await db.query(`INSERT INTO pos_menu_item_prices (id, account_id, item_id, branch_id, price, updated_at) VALUES (gen_random_uuid(), $1, $2, $3, 9900, now())`, [A.accountId, x.id, kadikoyId]);
+      pending = undo(r.batchId);
+      pending.catch(() => undefined);
+      await new Promise((done) => setTimeout(done, 1_000));
+    } finally {
+      await db.query('COMMIT');
+    }
+    const u = await pending;
+    expect(kind === 'ana' ? await main(x.id) : await own(x.id, kadikoyId)).toEqual(kind === 'ana' ? 9_900 : [9_900, true]);
+    expect(u).toMatchObject({ prices: 0, branchPrices: 0, skipped: [kind === 'ana' ? x.name : `${x.name} (Kadıköy)`] });
+    if (kind !== 'ana') expect(u.branchSkipped).toMatchObject([{ field: 'price', reason: 'CHANGED', current: 9_900 }]);
+  });
 });
