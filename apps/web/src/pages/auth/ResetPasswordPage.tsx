@@ -4,15 +4,24 @@ import { Link as RouterLink, useLocation } from 'react-router-dom';
 
 import { ErrorAlert } from '../../components/common';
 import { useSession } from '../../lib/session';
-import { AuthShell } from './AuthShell';
+import { readDemo } from '../../components/DemoNotice';
+import { AuthShell, DemoLogin } from './AuthShell';
 import { t, useLanguage } from '../../i18n';
 
 /** Bağlantıdaki anahtar adres çubuğunun # kısmında gelir; sunucu günlüklerine düşmez. */
 export function ResetPasswordPage() {
   useLanguage(); // dil değişince sayfa yeniden çizilsin
+  if (readDemo()) return <AuthShell title={t('Deneme ortamı')} subtitle={t('Bu deneme ortamında parola yenileme e-postası gönderilmez.')}>
+    <DemoLogin />
+  </AuthShell>;
+  return <ResetPasswordForm />;
+}
+
+function ResetPasswordForm() {
   const { api, token: signedIn, logout } = useSession();
   const location = useLocation();
-  const resetToken = decodeURIComponent(location.hash.replace(/^#/, ''));
+  let resetToken = '';
+  try { resetToken = decodeURIComponent(location.hash.slice(1)); } catch { /* Bozuk bağlantı da eksik sayılır. */ }
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
   const [touched, setTouched] = useState(false);

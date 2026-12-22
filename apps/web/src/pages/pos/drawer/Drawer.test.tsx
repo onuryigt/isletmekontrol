@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveBlob } from '../../../lib/download';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
@@ -469,4 +469,28 @@ describe('kasada kayıtlı para birimi', () => {
       expect(download()).toBeEnabled();
     });
   });
+});
+
+it('erken başlayan dokunma beklemeyi yeniler ve uzun basış gün sonu almaz', async () => {
+  const { post } = show('close');
+  const save = await screen.findByText('Sayımı kaydet ve Z al');
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(save);
+    const confirm = screen.getByText('Günü kapat');
+    act(() => vi.advanceTimersByTime(599));
+    expect(confirm).toBeDisabled();
+    fireEvent.pointerDown(confirm);
+    act(() => vi.advanceTimersByTime(599));
+    expect(confirm).toBeDisabled();
+    act(() => vi.advanceTimersByTime(400));
+    fireEvent.pointerUp(confirm);
+    fireEvent.click(confirm, { detail: 1 });
+    expect(post).not.toHaveBeenCalled();
+    expect(confirm).toBeEnabled();
+    fireEvent.pointerDown(confirm);
+    fireEvent.pointerUp(confirm);
+    fireEvent.click(confirm, { detail: 1 });
+    expect(post).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
 });

@@ -8,7 +8,7 @@ const LAST_DEMO = 'ik.demo.last';
 
 export function readDemo() {
   const env = (window as Window & { __APP_ENV__?: string }).__APP_ENV__;
-  if (env !== undefined) return env === 'demo';
+  if (env !== undefined) return env?.trim().toLowerCase() === 'demo';
   // Çevrimdışı açılışta runtime-config.js gelmez. Yalnız bu adresteki son işareti kullan.
   try { return localStorage.getItem(LAST_DEMO) === '1'; } catch { return false; }
 }

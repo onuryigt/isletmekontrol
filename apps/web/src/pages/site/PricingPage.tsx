@@ -95,7 +95,7 @@ export function PricingPage({ modulesOnly = false }: { modulesOnly?: boolean }) 
       </Section>
 
       {!!p?.modules?.length && (
-        <Section id="moduller" title="Ek modüller" subtitle="İşletmenize gerekeni seçin, gerekmeyene ödemeyin. Modül ücreti şube başına aylıktır.">
+        <Section id="moduller" title="Ek modüller" subtitle={`İşletmenize gerekeni seçin, gerekmeyene ödemeyin. Modül ücreti şube başına aylıktır.${readDemo() ? '' : ' Denemede hepsi açık.'}`}>
           <ModuleCards p={p} period={period} />
         </Section>
       )}

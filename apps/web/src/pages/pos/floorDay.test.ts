@@ -51,3 +51,19 @@ it('kapalı gün için canlı akış kesildiğinde ikinci yoklama kurmaz, ekran 
   await act(() => vi.advanceTimersByTimeAsync(45_000));
   expect(get).toHaveBeenCalledTimes(10);
 });
+
+it('tek ağ hatası canlı kapanışı silmez ve sonraki yoklama yeni günü açar', async () => {
+  runtime.snapshots.load.mockResolvedValueOnce(floor);
+  const get = vi.fn().mockResolvedValueOnce({ ...floor, dayClosed: true })
+    .mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(floor);
+  const api = { floor: get } as unknown as PosApi;
+  const { result } = renderHook(() => useFloor(api, live, vi.fn()));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  await act(() => vi.advanceTimersByTimeAsync(45_000));
+  expect(result.current.floor?.dayClosed).toBe(true);
+  await act(() => vi.advanceTimersByTimeAsync(45_000));
+  expect(get).toHaveBeenCalledTimes(3);
+  expect(result.current.floor).toEqual(floor);
+  await act(() => vi.advanceTimersByTimeAsync(45_000));
+  expect(get).toHaveBeenCalledTimes(3);
+});
