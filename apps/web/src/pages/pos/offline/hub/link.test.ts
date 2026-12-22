@@ -1657,6 +1657,17 @@ describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () =
     await new Promise((res) => setTimeout(res, 0));
     expect(k.till.jobs.flat().map((j) => j.kind)).toEqual(['RECEIPT']);
     expect((k.hub.outbox.byOp(draft.opId)!.cmd as { localPrinted?: string[] }).localPrinted).toEqual([`${OVEN}:RECEIPT`]);
+    // İletilen karar ikinci kasanın kendi kaydında da durur: internete önce o çıksa da eski işaret gitmez.
+    await k.hub.link.fast();
+    await k.client.link.slow();
+    expect(k.client.outbox.byOp(draft.opId)!.pendingPaymentPrint).toBeUndefined();
+    k.cloud.tickets.set('s11', cloudTicket('s11'));
+    k.hub.flags.offline = false;
+    k.client.flags.offline = false;
+    await k.client.engine.drain();
+    await k.hub.engine.drain();
+    expect(k.cloud.applied.filter((x) => x === draft.opId)).toHaveLength(1);
+    for (const b of k.cloud.st.bodies.filter((x) => x.clientOpId === draft.opId)) expect((b as { localPrinted?: string[] }).localPrinted).not.toContain(fis);
   });
 });
 
