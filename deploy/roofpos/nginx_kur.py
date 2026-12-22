@@ -1248,6 +1248,7 @@ def main(argv=None):
     a.add_argument('--bekle', type=int, default=0, metavar='DAKİKA', help='80 numaralı kapı hazır olunca DNS bu kadar beklenir')
     a.add_argument('--kisa', action='store_true', help='kontrolde kasa dosyaları ve test güncelleyicisi yazılmaz')
     a = a.parse_args(argv)
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace', line_buffering=True)  # sunucunun dil ayarı ne olursa olsun
     os.umask(0o022)
     try:
         k = Kurulum(Ortam())

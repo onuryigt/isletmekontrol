@@ -69,8 +69,9 @@ services:
       BILLING_JOBS_INTERVAL_MINUTES: "0"
       BILLING_RENEWAL_INTERVAL_MINUTES: "0"
       LOYALTY_BIRTHDAY_INTERVAL_MINUTES: "0"
-    mem_limit: 512m
-    memswap_limit: 512m
+    # Örnek işletme kurulurken 495 MB ölçüldü; 512 sınırında kalırsa çekirdek işi yarıda kesebilir.
+    mem_limit: 640m
+    memswap_limit: 640m
     networks: [ic]
 
   web:

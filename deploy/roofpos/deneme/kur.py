@@ -44,7 +44,7 @@ SAHIP = 'demo@kiyikahve.test'
 PERSONEL = 'mert.yilmaz@kiyikahve.test'
 DOLULUK = {'users': 15, 'branches': 3, 'sales': 10000, 'stock_products': 40, 'pos_tickets': 10}
 ORNEK_PAROLA = 'Demo-Kiyi-2026'  # Depoda yazılı; bu kurulumda çalışmamalı.
-# Sınırların toplamı 1024 MB; örnek işletme kurulurken 512 MB'lık bir API daha açılır.
+# Sınırların toplamı 1152 MB; örnek işletme kurulurken 640 MB'lık bir API daha açılır (1792).
 EN_AZ_BOS_MB = 1800
 EN_AZ_DISK_MB = 3000
 KAPI = 8120  # nginx_kur.py bütün roofpos.com adreslerini buraya verir.
@@ -60,7 +60,7 @@ IZ = 'com.roofpos.deneme=derleme'  # derlemenin her ara katmanında ve kapsayıc
 # Derleme adımları bu kabukla çalışır: en düşük işlemci ve disk önceliği, bellek biterse çekirdeğin ilk kapatacağı süreç.
 KABUK = 'SHELL ["/bin/sh", "-c", "echo 900 > /proc/self/oom_score_adj; exec nice -n 19 ionice -c 3 /bin/sh -c \\"$0\\""]\n'
 OLAGAN_KABUK = 'SHELL ["/bin/sh", "-c"]\n'
-BELLEK_MB = {'postgres': 384, 'migrate': 512, 'api': 512, 'web': 128}
+BELLEK_MB = {'postgres': 384, 'migrate': 512, 'api': 640, 'web': 128}
 KAPALI = {'MAIL_DRIVER': 'none', 'SMS_DRIVER': 'none', 'PUSH_DRIVER': 'none', 'PAYMENT_DRIVER': 'none',
           'AI_DRIVER': 'none', 'CARD_TERMINAL_DRIVER': 'none', 'FISCAL_GMP3_LOCAL': 'off', 'HUGIN_CLOUD_LINK': 'off',
           'DELIVERY_PLATFORM_DRIVER': 'none', 'SENTRY_DSN': '', 'POS_HUB_INTERVAL_MINUTES': '0'}
@@ -389,7 +389,7 @@ class Kurulum:
         raise Dur('Başka yayınlar yüzünden derleme tamamlanamadı. Sonra aynı komutla sürdürün')
 
     @staticmethod
-    def derleme_izle(p, takas, azami=3000):
+    def derleme_izle(p, takas, azami=5400):
         son, az, mesgul = time.monotonic() + azami, 0, None
         while p.poll() is None:
             time.sleep(1)
@@ -757,6 +757,7 @@ def main(argv):
     if len(argv) != 1 or argv[0] not in ('kontrol', 'kur', 'durum', 'ornek-yenile', 'kaldir'):
         print(__doc__)
         return 2
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace', line_buffering=True)  # sunucunun dil ayarı ne olursa olsun
     os.umask(0o077)
     k = Kurulum()
     signal.signal(signal.SIGTERM, kes)
