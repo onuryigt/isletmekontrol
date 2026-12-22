@@ -55,9 +55,9 @@ export class ReportFilesController {
 
 /**
  * E-postayla rapor aboneliği. Görmek ve kurmak için satışları görme izni
- * yeter; kişi yalnız kendi aboneliğini yönetir. Hesap sahibi ve satış
- * yöneticisi hepsini görür; hesap dışı adres yalnız onların aboneliğine
- * eklenebilir.
+ * yeter; kişi yalnız kendi aboneliğini yönetir. Hesap sahibi hepsini, satış
+ * yöneticisi kapsamındakileri görür; hesap dışı adres yalnız onların
+ * aboneliğine eklenebilir.
  */
 @Controller('report-subscriptions')
 @RequirePermission('SALES_VIEW')

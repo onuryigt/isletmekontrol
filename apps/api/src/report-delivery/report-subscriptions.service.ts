@@ -116,8 +116,8 @@ export class ReportSubscriptionsService {
     };
   }
 
-  /** Hesap sahibi ve satış yöneticisi bütün abonelikleri, diğerleri yalnız kendininkini görür. */
-  private seesAll(access: Access) {
+  /** Görebildiği (`visible`) her aboneliği yönetebilir mi? */
+  private managesVisible(access: Access) {
     return access.isOwner || access.has('SALES_MANAGE');
   }
 
@@ -125,8 +125,27 @@ export class ReportSubscriptionsService {
     return access.isOwner || access.has('SALES_MANAGE');
   }
 
-  private visible(access: Access): Prisma.ReportSubscriptionWhereInput {
-    return this.seesAll(access) ? {} : { ownerUserId: access.userId };
+  /**
+   * Hesap kapsamındaki satış yöneticisi bütün abonelikleri, dar kapsamlı olan
+   * kendininkileri ve kapsadığı işletme ile şubelerinkileri, diğerleri yalnız
+   * kendininkini görür. İşletmesi seçilmemiş abonelik birden çok işletmenin
+   * cirosunu taşıyabilir: yalnız hesabın her işletmesini kapsayana görünür.
+   */
+  private async visible(tx: Tx, access: Access): Promise<Prisma.ReportSubscriptionWhereInput> {
+    const own = { ownerUserId: access.userId };
+    const businessIds = access.isOwner ? 'ALL' : access.visibleBusinessIds('SALES_MANAGE');
+    if (businessIds === 'ALL') return {};
+    if (!businessIds) return own;
+    const branches = await tx.branch.findMany({ where: access.branchWhere('SALES_MANAGE')!, select: { id: true } });
+    const outside = await tx.business.count({ where: { id: { notIn: businessIds } } });
+    return {
+      OR: [
+        own,
+        { branchId: { in: branches.map((b) => b.id) } },
+        { branchId: null, businessId: { in: businessIds } },
+        ...(outside ? [] : [{ branchId: null, businessId: null }]),
+      ],
+    };
   }
 
   /**
@@ -155,7 +174,7 @@ export class ReportSubscriptionsService {
   private async selectable(tx: Tx, access: Access) {
     const [members, subs] = await Promise.all([
       tx.membership.findMany({ where: { status: 'ACTIVE' }, select: SELECTABLE_SELECT, orderBy: { user: { fullName: 'asc' } } }),
-      tx.reportSubscription.findMany({ where: this.visible(access), select: { memberIds: true } }),
+      tx.reportSubscription.findMany({ where: await this.visible(tx, access), select: { memberIds: true } }),
     ]);
     const used = new Set(subs.flatMap((s) => s.memberIds));
     return {
@@ -192,17 +211,17 @@ export class ReportSubscriptionsService {
 
   async list(access: Access) {
     return this.db.run(access, async (tx) => {
-      const rows = await tx.reportSubscription.findMany({ where: this.visible(access), orderBy: [{ active: 'desc' }, { name: 'asc' }] });
+      const rows = await tx.reportSubscription.findMany({ where: await this.visible(tx, access), orderBy: [{ active: 'desc' }, { name: 'asc' }] });
       return rows.map((r) => ({ ...this.view(r), editable: this.editable(access, r) }));
     });
   }
 
   private editable(access: Access, s: Pick<ReportSubscription, 'ownerUserId'>) {
-    return this.seesAll(access) || s.ownerUserId === access.userId;
+    return this.managesVisible(access) || s.ownerUserId === access.userId;
   }
 
   private async find(access: Access, id: string, tx: Tx) {
-    const row = await tx.reportSubscription.findFirst({ where: { id, ...this.visible(access) } });
+    const row = await tx.reportSubscription.findFirst({ where: { AND: [{ id }, await this.visible(tx, access)] } });
     if (!row) throw new NotFoundException('Abonelik bulunamadı.');
     return row;
   }

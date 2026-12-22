@@ -38,11 +38,11 @@ describe('okuma uçlarında şube sınırı', () => {
 
   const api = (p: { token: string }, account = A) => as(app, p.token, account.accountId);
 
-  async function invite(roleName: string, units: object[], name: string): Promise<Person> {
-    const roles = await api(A).get('/roles').expect(200);
+  async function invite(roleName: string, units: object[], name: string, account = A): Promise<Person> {
+    const roles = await api(account, account).get('/roles').expect(200);
     const roleId = roles.body.find((r: { name: string }) => r.name === roleName).id;
     const email = uniqueEmail('sinir');
-    const inv = await api(A).post('/invitations').send({ email, roleId, units }).expect(201);
+    const inv = await api(account, account).post('/invitations').send({ email, roleId, units }).expect(201);
     const acc = await request(app.getHttpServer())
       .post('/invitations/accept')
       .send({ token: inv.body.token, fullName: name, password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true })
@@ -204,6 +204,47 @@ describe('okuma uçlarında şube sınırı', () => {
       expect(upd.body).toMatchObject({ name: 'Sabah cirosu' });
       expect([...upd.body.memberIds].sort()).toEqual([...all].sort());
       await api(mgr).put(`/report-subscriptions/${subId}`).send(body([...all, cemMgr.membershipId])).expect(400);
+    });
+
+    it('işletme yöneticisi başka işletmenin aboneliğini görmez, değiştirmez; kapsamındakini yönetir', async () => {
+      const bm = await invite('İşletme Yöneticisi', [{ businessId: A.businessId }], 'Yönetici Bir');
+      const bm2 = await invite('İşletme Yöneticisi', [{ businessId: otherBusinessId }], 'Yönetici İki');
+      const make = async (p: Person | SignedUp, scope: object, memberIds: string[]) =>
+        (await api(p).post('/report-subscriptions').send(body(memberIds, { branchId: undefined, ...scope })).expect(201)).body.id as string;
+      const foreign = [
+        await make(bm2, { businessId: otherBusinessId }, [bm2.membershipId]),
+        await make(bm2, { branchId: otherBranchId }, [bm2.membershipId]),
+        await make(A, {}, [ownerMemberId]), // Hesabın bütün işletmeleri.
+      ];
+      const inScope = [subId, await make(A, { businessId: A.businessId }, [ownerMemberId])];
+      const own = await make(bm, {}, [bm.membershipId]);
+
+      const listed = async (p: { token: string }) => ((await api(p).get('/report-subscriptions').expect(200)).body as { id: string }[]).map((s) => s.id).sort();
+      expect(await listed(bm)).toEqual([...inScope, own].sort());
+      expect(await listed(bm2)).toEqual(foreign.slice(0, 2).sort());
+      expect(await listed(A)).toEqual([...inScope, ...foreign, own].sort());
+      expect((await options(bm)).some((o) => o.name === 'Yönetici İki')).toBe(false);
+
+      for (const id of foreign) {
+        await api(bm).get(`/report-subscriptions/${id}/preview`).expect(404);
+        await api(bm).get(`/report-subscriptions/${id}/deliveries`).expect(404);
+        await api(bm).put(`/report-subscriptions/${id}`).send(body([bm.membershipId])).expect(404);
+        await api(bm).patch(`/report-subscriptions/${id}/active`).send({ active: false }).expect(404);
+        await api(bm).post(`/report-subscriptions/${id}/test`).expect(404);
+        await api(bm).delete(`/report-subscriptions/${id}`).expect(404);
+      }
+      await api(bm).get(`/report-subscriptions/${subId}/preview`).expect(200);
+      await api(bm).delete(`/report-subscriptions/${inScope[1]}`).expect(204);
+      for (const id of foreign) await api(A).delete(`/report-subscriptions/${id}`).expect(204);
+      await api(A).delete(`/report-subscriptions/${own}`).expect(204);
+    });
+
+    it('tek işletmeli hesapta işletme yöneticisi bütün abonelikleri görür', async () => {
+      const bm = await invite('İşletme Yöneticisi', [{ businessId: B.businessId }], 'Yönetici B', B);
+      const me = (await options(B, B))[0].id;
+      const id = (await api(B, B).post('/report-subscriptions').send(body([me], { branchId: undefined })).expect(201)).body.id;
+      expect((await api(bm, B).get('/report-subscriptions').expect(200)).body.map((s: { id: string }) => s.id)).toEqual([id]);
+      await api(B, B).delete(`/report-subscriptions/${id}`).expect(204);
     });
 
     it('zamanlı gönderim kayıtlı bütün alıcılara gider', async () => {
