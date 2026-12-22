@@ -2,6 +2,8 @@ import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
   'PIN değişmiş olabilir. Kişi kartından durumunu kontrol edin.': 'Die PIN wurde möglicherweise geändert. Bitte im Profil prüfen.',
+  'Şube artık listede yok. Yeni bir şube seçin veya kişiyi pasife alın.': 'Diese Filiale ist nicht mehr in der Liste. Wählen Sie eine andere Filiale oder deaktivieren Sie die Person.',
+  'Açık işler kontrol edilemedi. Ayrılışı kaydetmeden önce kasayı ve mesaiyi kontrol edin.': 'Offene Vorgänge konnten nicht geprüft werden. Prüfen Sie vor dem Erfassen des Austritts die Kasse und die Arbeitszeiten.',
   'Yeni PIN üret': 'Neue PIN erzeugen',
   'Eski PIN iptal edilir ve açık kasa oturumları kapanır.': 'Die alte PIN wird ungültig und aktive Kassensitzungen werden beendet.',
   'Açık adisyon sayısı': 'Offene Rechnungen',

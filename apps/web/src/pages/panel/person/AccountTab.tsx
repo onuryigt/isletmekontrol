@@ -119,7 +119,7 @@ export function AccountTab({ id, card }: PersonTabProps) {
 
       {dialog === 'member' && <MemberDialog member={member} roles={roles.data ?? []} onClose={() => setDialog(null)} />}
       {dialog === 'wage' && <WageDialog membershipId={id} personName={p.user.fullName} onClose={() => setDialog(null)} />}
-      {dialog === 'depart' && <DepartDialog key={id} id={id} till={p.loginType === 'TILL'} name={p.user.fullName} hiredOn={p.hiredOn} onClose={() => setDialog(null)} />}
+      {dialog === 'depart' && <DepartDialog key={id} id={id} name={p.user.fullName} hiredOn={p.hiredOn} onClose={() => setDialog(null)} />}
       {dialog === 'rehire' && <RehireDialog id={id} name={p.user.fullName} hiredOn={p.hiredOn} onClose={() => setDialog(null)} />}
       {dialog === 'transfer' && <TransferDialog id={id} name={p.user.fullName} onClose={() => setDialog(null)} />}
     </Stack>
@@ -204,12 +204,12 @@ interface DepartureCheck {
   hasPin: boolean;
 }
 
-function DepartDialog({ id, name, hiredOn, till, onClose }: { id: string; name: string; hiredOn: string | null; till: boolean; onClose(): void }) {
+function DepartDialog({ id, name, hiredOn, onClose }: { id: string; name: string; hiredOn: string | null; onClose(): void }) {
   const { accountId, api, user } = useSession();
   const check = useQuery({
     queryKey: ['departure-check', accountId, user?.id, id],
     queryFn: () => api.get<DepartureCheck>('/personnel/people/' + id + '/departure-check'),
-    enabled: till, retry: false, gcTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: false,
+    retry: false, gcTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: false,
   });
   const work = check.data;
   const [leftOn, setLeftOn] = useState(todayKey());
@@ -222,7 +222,7 @@ function DepartDialog({ id, name, hiredOn, till, onClose }: { id: string; name: 
   );
   const future = leftOn > todayKey();
   const beforeHire = !!hiredOn && !!leftOn && leftOn < hiredOn;
-  const disabled = save.isPending || !leftOn || future || beforeHire || (till && (check.isFetching || check.isError || !work));
+  const disabled = save.isPending || !leftOn || future || beforeHire || check.isFetching;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -234,20 +234,22 @@ function DepartDialog({ id, name, hiredOn, till, onClose }: { id: string; name: 
       <form onSubmit={submit} noValidate>
         <DialogTitle>{name}{t(': işten ayrılış')}</DialogTitle>
         <DialogContent>
-          {till && (
-            <Box sx={{ mb: 2 }}>
-              {check.isFetching ? <Loading rows={1} /> : check.isError ? <ErrorAlert error={check.error} onRetry={() => void check.refetch()} />
-                : work && (
-                  <Alert severity={work.openAttendance || work.openDrawers.length || work.openTickets ? 'warning' : 'info'}>
-                    <strong>{t('Açık adisyon sayısı')} · {work.openTickets}</strong>
-                    {work.openAttendance && <div>{t('Açık mesai')} · {work.openAttendance.branchName} · {fmtDateTime(work.openAttendance.clockInAt)}</div>}
-                    {work.openDrawers.map((drawer, i) => <div key={i}>{t('Açık kasa')} · {drawer.branchName} · {drawer.terminalName} · {fmtDateTime(drawer.openedAt)}</div>)}
-                    <div>{t('Ayrılıştan önce kasaları sayın ve çevrimdışı işlemleri eşitleyin.')}</div>
-                    {work.hasPin && <div>{t('Ayrılış kaydedilince PIN kaldırılır.')}</div>}
-                  </Alert>
-                )}
-            </Box>
-          )}
+          <Box sx={{ mb: 2 }}>
+            {check.isFetching ? <Loading rows={1} /> : check.isError ? (
+              <Alert severity="warning" action={<Button disabled={save.isPending} onClick={() => void check.refetch()}>{t('Tekrar dene')}</Button>}>
+                {t('Açık işler kontrol edilemedi. Ayrılışı kaydetmeden önce kasayı ve mesaiyi kontrol edin.')}
+              </Alert>
+            )
+              : work && (
+                <Alert severity={work.openAttendance || work.openDrawers.length || work.openTickets ? 'warning' : 'info'}>
+                  <strong>{t('Açık adisyon sayısı')} · {work.openTickets}</strong>
+                  {work.openAttendance && <div>{t('Açık mesai')} · {work.openAttendance.branchName} · {fmtDateTime(work.openAttendance.clockInAt)}</div>}
+                  {work.openDrawers.map((drawer, i) => <div key={i}>{t('Açık kasa')} · {drawer.branchName} · {drawer.terminalName} · {fmtDateTime(drawer.openedAt)}</div>)}
+                  <div>{t('Ayrılıştan önce kasaları sayın ve çevrimdışı işlemleri eşitleyin.')}</div>
+                  {work.hasPin && <div>{t('Ayrılış kaydedilince PIN kaldırılır.')}</div>}
+                </Alert>
+              )}
+          </Box>
           <ErrorAlert error={save.error} />
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             {t('Kişi hesaba giremez ve Ayrılanlar listesine taşınır. Kartı ve geçmiş kayıtları silinmez; ayrılışı sonradan geri alabilirsiniz.')}
