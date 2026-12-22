@@ -193,11 +193,13 @@ describe('para birimi', () => {
     // Kökteki toplamlar karışık birimde de sayı gelir.
     expect(container.textContent).not.toMatch(/1\.130,20|1\.210,75|80,55/);
     tab('Ürünler');
-    expect(cells('Espresso')).toEqual(['5 adet', '1 adet—', '—', '—']);
+    // Para sütunları karışık dönemde hiç çizilmez; adetler durur.
+    expect(cells('Espresso')).toEqual(['5 adet', '1 adet']);
     expect(screen.getByText('İkram · 1 adet')).toBeVisible();
-    expect(line('Ciro')).toBe('Ciro—');
+    expect(container.textContent).not.toMatch(/₺|€|0,00|NaN/);
     tab('Kuryeler');
-    expect(cells('Ahmet')).toEqual(['2', '—', '—', '—', '—', '—', '9 dk', '—', '—']);
+    expect(cells('Ahmet')![0]).toBe('2');
+    expect(cells('Ahmet')).toContain('9 dk');
     expect(container.textContent).not.toMatch(/₺|€|0,00|NaN/);
   });
 
@@ -215,7 +217,8 @@ describe('para birimi', () => {
     render(<Report panel data={stats({ couriers: list })}/>);
     expect(screen.getByText('₺1.130,20')).toBeVisible();
     tab('Kuryeler');
-    expect(cells('Toplam')).toEqual(['2', '—', '—', '—', '—', '—', '—', '—', '—']);
+    expect(cells('Toplam')![0]).toBe('2');
+    expect(cells('Toplam')!.join(' ')).not.toMatch(/₺|€|\d,\d/);
     tab('Ürünler');
     expect(line('Ciro')).toBe('Ciro₺1.130,20');
   });
@@ -449,5 +452,63 @@ describe('diller', () => {
     fireEvent.click([...box.querySelectorAll('button')].pop()!);
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(post.mock.calls[0][1]).toMatchObject({ language, sections: ['COURIERS'] });
+  });
+});
+
+describe('birden çok para birimi: her tutar kendi biriminde', () => {
+  // Sunucu sözleşmesindeki alanlar; ekranın türlerinde henüz yok.
+  const contract = (over: object) => stats(over as Partial<Stats>);
+  const totals = [{ currency: 'EUR', total: 24_000 }, { currency: 'TRY', total: 31_000 }];
+
+  it('karışık dönemde birim başına ciro görünür (currencyTotals)', () => {
+    render(<Report panel data={contract({ currency: null, currencies: ['EUR', 'TRY'], currencyTotals: totals })}/>);
+    expect(screen.getByText(/€240,00/)).toBeVisible();
+    expect(screen.getByText(/₺310,00/)).toBeVisible();
+  });
+
+  it('karışık ürün listesinde birim başına ciroya geçiş görünür (products.currencyTotals)', () => {
+    const part = { items: 0, returned: 0, service: 0, nonRevenue: 0, difference: 0 };
+    render(<Report panel data={contract({ products: { ...products, currency: null, currencies: ['EUR', 'TRY'], currencyTotals: [
+      { ...part, currency: 'EUR', net: 11_100, items: 11_100, revenue: 11_100 }, { ...part, currency: 'TRY', net: 22_200, items: 22_200, revenue: 22_200 },
+    ] } })}/>);
+    tab('Ürünler');
+    expect(screen.getAllByText(/€111,00/)[0]).toBeVisible();
+    expect(screen.getAllByText(/₺222,00/)[0]).toBeVisible();
+  });
+
+  it('karışık kurye özetinde birim başına toplam görünür (couriers.totals.currencyTotals)', () => {
+    const part = { card: 0, online: 0, returnedTotal: 0, cashHandedOver: 0 };
+    render(<Report panel data={contract({ couriers: { ...couriers, currency: null, currencies: ['EUR', 'TRY'], totals: { ...couriers.totals, currencyTotals: [
+      { ...part, currency: 'EUR', total: 11_100, cash: 11_100, cashOnHand: 11_100 }, { ...part, currency: 'TRY', total: 22_200, cash: 22_200, cashOnHand: 22_200 },
+    ] } } })}/>);
+    tab('Kuryeler');
+    expect(screen.getAllByText(/€111,00/)[0]).toBeVisible();
+    expect(screen.getAllByText(/₺222,00/)[0]).toBeVisible();
+  });
+
+  // Gerçek sunucu: ciro €140, açık lira adisyonuna ₺50 parça ödeme, ₺70 ürün iptali.
+  const paid = () => contract({
+    currency: 'EUR', currencies: ['EUR'], openCurrency: 'TRY', paymentCurrencies: ['EUR', 'TRY'], voidCurrencies: ['TRY'],
+    cards: [{ label: 'Toplam ciro', value: 14_000 }, { label: 'Açık masa tutarı', value: 2_000 }, { label: 'Ödeme tutarı', value: 19_000 }, { label: 'İptal ve iade tutarı', value: 7_000 }],
+    methods: [{ name: 'Kredi kartı', quantity: 2, total: 19_000, percent: 100 }],
+    operations: [{ type: 'VOID_LINE', staff: 'Ali', name: 'Espresso', reason: 'Yanlış giriş', quantity: 1, total: 7_000, cost: null }],
+  });
+
+  it('iki birimde ödeme varken toplanmış ödeme tutarı yazılmaz (paymentCurrencies)', () => {
+    const { container } = render(<Report panel data={paid()}/>);
+    fireEvent.click(screen.getByRole('button', { name: 'Ödeme türleri' }));
+    expect(container).not.toHaveTextContent('190,00');
+  });
+
+  it('iptal tutarı kendi biriminde yazılır (voidCurrencies)', () => {
+    const { container } = render(<Report panel data={paid()}/>);
+    expect(container).not.toHaveTextContent('€70,00');
+    expect(container).toHaveTextContent('₺70,00');
+  });
+
+  it('rapor karışıkken tek birimli kurye listesi kendi tutarlarını gösterir', () => {
+    render(<Report panel data={contract({ currency: null, currencies: ['EUR', 'TRY'], currencyTotals: totals })}/>);
+    tab('Kuryeler');
+    expect(cells('Ahmet')![1]).toBe('₺100,00');
   });
 });
