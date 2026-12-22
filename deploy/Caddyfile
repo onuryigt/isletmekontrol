@@ -98,7 +98,6 @@ Sitemap: https://{host}/sitemap.xml
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 <url><loc>https://{host}/</loc><priority>1.0</priority></url>
 <url><loc>https://{host}/fiyatlar</loc><priority>0.9</priority></url>
-<url><loc>https://{host}/kayit</loc><priority>0.7</priority></url>
 <url><loc>https://{host}/kullanim-kosullari</loc><priority>0.3</priority></url>
 <url><loc>https://{host}/kvkk</loc><priority>0.3</priority></url>
 </urlset>
@@ -109,11 +108,19 @@ Sitemap: https://{host}/sitemap.xml
 		root * /srv
 
 		# Uygulama kabuğu ve hizmet çalışanı her açılışta tazelenir.
-		@fresh path / /index.html /sw.js /manifest.webmanifest
+		@fresh path / /index.html /sw.js
 		header @fresh Cache-Control "no-cache"
 		# Vite dosya adlarında özet var: uzun süre önbelleklenebilir.
 		@assets path /assets/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"
+		# Ana ekran kısayolu dosyaları: görüntüdeki tür listesi bu uzantıyı tanımayabilir.
+		# Olmayan dosya index.html'e düştüğü için tür yalnız gerçek dosyaya yazılır.
+		@manifest {
+			path *.webmanifest
+			file
+		}
+		header @manifest Content-Type "application/manifest+json"
+		header @manifest Cache-Control "no-cache"
 
 		# Satış ekranı (Y-16): yalnız kendi alanımızdan betik; üçüncü taraf betik
 		# (analitik, reklam) çalışamaz. Hata raporu `/runtime-config.js` ile kendi
