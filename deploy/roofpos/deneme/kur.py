@@ -47,7 +47,7 @@ ORNEK_PAROLA = 'Demo-Kiyi-2026'  # Depoda yazılı; bu kurulumda çalışmamalı
 # Çalışan denemenin sınırları toplam 1024 MB. Örnek işletme kurulurken bir kapsayıcı daha açılır; 512 MB sınırı
 # gerçek dolum sırasında yetmedi (çekirdek kapattı), bu yüzden yalnız ona 1024 MB verilir.
 ORNEK_MB = 1024
-EN_AZ_BOS_MB = 2100
+EN_AZ_BOS_MB = 1300
 EN_AZ_DISK_MB = 3000
 KAPI = 8120  # nginx_kur.py bütün roofpos.com adreslerini buraya verir.
 # Derleme. Ölçülen en yüksek kullanım: web 1,9 GB, API 1,3 GB. Sınır derleme kapsayıcısına konur.
@@ -235,7 +235,8 @@ class Kurulum:
         yaz(f"  bellek: toplam {b['MemTotal']} MB, boşta {b['MemAvailable']} MB, takas {b['SwapTotal']} MB (kullanılan {b['SwapTotal'] - b['SwapFree']} MB)")
         # Yarım kalmış kurulumda yalnız veritabanı açık olabilir: her servis ayrı sayılır.
         acik = {k['Config']['Labels'].get('com.docker.compose.service') for k in benim if k['State']['Running']}
-        esik = max(EN_AZ_BOS_MB - sum(BELLEK_MB[a] for a in ('postgres', 'api', 'web') if a in acik),
+        ornek = 0 if (self.dizin / 'ornek-isletme').exists() else ORNEK_MB + YAPI_DUR_MB
+        esik = max(EN_AZ_BOS_MB + ornek - sum(BELLEK_MB[a] for a in ('postgres', 'api', 'web') if a in acik),
                    YAPI_MB + YAPI_PAY_MB if eksik else 0)
         if b['MemAvailable'] < esik:
             engel.append(f"Boş bellek yetersiz: {b['MemAvailable']} MB, en az {esik} MB gerekli")

@@ -161,7 +161,7 @@ class Kontrol(unittest.TestCase):
     def test_hazir_imaj_ve_calisan_kurulumda_esik_duser(self):
         # Etiket yetmez, damga da aynı commit olmalı.
         self.imajlar = {f'{kur.PROJE}-{a}:{TAG}': SHA for a in kur.IMAJLAR}
-        self.bellek = 2150
+        self.bellek = 3000  # derlemeye yetmez (3204), hazır imajları açıp örneği doldurmaya yeter (2924)
         self.assertFalse(self.calis()[0])
         self.imajlar[f'{kur.PROJE}-web:{TAG}'] = 'b' * 40
         kod, cikti = self.calis()
@@ -173,6 +173,9 @@ class Kontrol(unittest.TestCase):
         self.konteyner[kur.PROJE], self.kapi_bos = [benim('postgres')], False
         self.assertIn('kapı dolu', self.calis()[1])
         self.konteyner[kur.PROJE], self.bellek = [benim('postgres'), benim('api'), benim('web')], 800
+        self.assertIn('en az 1900', self.calis()[1])
+        self.k.dizin.mkdir()
+        (self.k.dizin / 'ornek-isletme').write_text('x')
         self.assertFalse(self.calis()[0])
         self.konteyner[kur.PROJE] = [benim('postgres')]
         self.assertIn('bellek yetersiz', self.calis()[1])
