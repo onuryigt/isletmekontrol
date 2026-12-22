@@ -244,15 +244,17 @@ function ShiftWeekPlan({ plan }: { plan: PlanViewState }) {
   return (
     <>
       <PageHeader title={translate('Vardiya planı')} subtitle={translate('Haftalık çalışma saatleri. Personel kendi vardiyasını telefonundan görür.')} />
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mb: 2 }}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} useFlexGap alignItems={{ sm: 'center' }} sx={{ mb: 2, flexWrap: 'wrap' }}>
         {(branches.data?.length ?? 0) > 0 && (
-          <BranchSelect branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} />
+          <Box sx={{ width: { xs: '100%', sm: 280 }, maxWidth: '100%' }}>
+            <BranchSelect fullWidth branches={branches.data!} businesses={businesses.data ?? []} value={branchId} onChange={setBranchId} />
+          </Box>
         )}
-        <Stack direction="row" alignItems="center" spacing={1}>
+        <Stack direction="row" alignItems="center" spacing={1} useFlexGap sx={{ maxWidth: '100%' }}>
           <IconButton aria-label={translate('Önceki hafta')} onClick={() => setWeek(addDays(week, -7))}>
             <ChevronLeftIcon />
           </IconButton>
-          <Typography fontWeight={600} sx={{ minWidth: 190, textAlign: 'center' }}>
+          <Typography fontWeight={600} sx={{ minWidth: { xs: 0, sm: 190 }, flex: '1 1 auto', textAlign: 'center' }}>
             {fmtDay(days[0])} – {fmtDay(days[6])}
           </Typography>
           <IconButton aria-label={translate('Sonraki hafta')} onClick={() => setWeek(addDays(week, 7))}>
