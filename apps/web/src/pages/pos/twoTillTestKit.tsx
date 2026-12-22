@@ -37,7 +37,7 @@ export const IKINCI = 'term-2';
 export const UCUNCU = 'term-3';
 export const NAKIT = pkg.paymentMethods[0].id;
 export const KART = pkg.paymentMethods[1].id;
-const YAZICI = '0c000000-0000-4000-8000-000000000001';
+export const YAZICI = '0c000000-0000-4000-8000-000000000001';
 
 export type Server = ReturnType<typeof offlineServer>;
 export const bekle = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
