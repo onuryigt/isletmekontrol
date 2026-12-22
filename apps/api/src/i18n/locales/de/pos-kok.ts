@@ -251,6 +251,7 @@ const sozluk: Record<string, string> = {
   "Bu versiyon zamanlanmış değil.": "Diese Version ist nicht geplant.",
   "Bu versiyonun zamanı geldi ve uygulandı.": "Der Zeitpunkt dieser Version ist erreicht und sie wurde angewendet.",
   "Bu ödeme \"sonra eşle\" ile alınmadı; eşlenecek bir şey yok.": "Diese Zahlung wurde nicht mit \"Später zuordnen\" angenommen; es gibt nichts zuzuordnen.",
+  "Bu nakit kasa farkı olarak kaydedilmiş ve sonuçlandırılmış; adisyona yeniden işlenmez. Yöneticinize başvurun.": "Dieses Bargeld wurde als Kassendifferenz erfasst und bereits abgeschlossen; es wird nicht erneut auf den Bon gebucht. Wenden Sie sich an Ihre Führungskraft.",
   "Bu ödeme adisyona zaten işlenmiş; kasa farkı yazılmadı.": "Diese Zahlung wurde bereits auf den Bon gebucht; es wurde keine Kassendifferenz erfasst.",
   "Bu ödeme beklemede değil.": "Diese Zahlung ist nicht ausstehend.",
   "Bu ödeme zaten geçersiz.": "Diese Zahlung ist bereits ungültig.",

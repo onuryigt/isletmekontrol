@@ -10286,7 +10286,8 @@ model PosCashDiff {
   clientOpId      String    @map("client_op_id") @db.Uuid
   paymentMethodId String?   @map("payment_method_id") @db.Uuid
   amount          Int
-  /// REFUNDED (müşteriye geri verildi) ya da KEPT (kasada fazla olarak kaldı).
+  /// REFUNDED (müşteriye geri verildi) ya da KEPT (kasada fazla olarak kaldı);
+  /// APPLIED: ana kasa farkı sonradan aynı işlemle adisyona işlendi (kapandı, toplamlara girmez).
   resolution      String
   /// Neden: TICKET_CLOSED, AMOUNT_CHANGED, OVERPAID.
   reason          String

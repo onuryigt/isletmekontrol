@@ -680,6 +680,7 @@ export const AUDIT_ACTIONS = {
   'pos.hub_relay_rejected': 'Ana kasa üzerinden aktarılan işlem reddedildi (cihazın erişimi kaldırılmıştı)',
   'pos.hub_pay_rebased': 'Ana kasa üzerinden alınan nakit, değişmiş kalanla adisyona işlendi',
   'pos.hub_pay_held': 'Ana kasa üzerinden alınan nakit kasa farkına yazıldı (iade/kontrol gerekli)',
+  'pos.hub_pay_held_applied': 'Kasa farkına yazılmış nakit sonradan aynı ödemeyle adisyona işlendi, fark kapatıldı',
   // rapor3: şube royalty oranı
   'sales.royalty_rate_set': 'Şube royalty oranı değiştirildi',
   // s-rapor: paket platformu hakedişi
