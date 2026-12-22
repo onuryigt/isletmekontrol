@@ -366,6 +366,18 @@ const words: Record<string, [string, string, string, string, string, string]> = 
   "Business day": ["Bedrijfsdag", "Рабочий день", "Ish kuni", "Dzień roboczy", "Zi de lucru", "Poslovni dan"],
   "Branch": ["Vestiging", "Филиал", "Filial", "Oddział", "Locație", "Poslovnica"],
   "Couriers": ["Koeriers", "Курьеры", "Kuryerlar", "Kurierzy", "Curieri", "Kuriri"],
+  "Spot count": ["Tussentelling", "Промежуточный пересчёт", "Oraliq sanoq", "Liczenie kontrolne", "Numărare intermediară", "Kontrolno brojanje"],
+  "The register is still open from the previous business day.": ["De kassa van de vorige werkdag staat nog open.", "Касса за прошлый рабочий день не закрыта.", "Oldingi ish kunidan beri kassa ochiq.", "Kasa z poprzedniego dnia jest nadal otwarta.", "Casa din ziua de lucru precedentă este încă deschisă.", "Kasa je i dalje otvorena od prethodnog radnog dana."],
+  "The register stays open. Do not take or remove cash during the count.": ["De kassa blijft open. Neem tijdens het tellen geen contant geld aan of uit de kassa.", "Касса остаётся открытой. Во время пересчёта не принимайте и не выдавайте наличные.", "Kassa ochiq qoladi. Sanash paytida naqd pul qabul qilmang va kassadan pul olmang.", "Kasa pozostaje otwarta. Podczas liczenia nie przyjmuj ani nie wypłacaj gotówki.", "Casa rămâne deschisă. Nu încasa sau retrage numerar în timpul numărării.", "Kasa ostaje otvorena. Tokom brojanja ne primajte niti isplaćujte gotovinu."],
+  "Spot count saved.": ["Tussentelling opgeslagen.", "Пересчёт сохранён.", "Oraliq sanoq saqlandi.", "Zapisano liczenie kontrolne.", "Numărare salvată.", "Brojanje je sačuvano."],
+  "Expected cash": ["Verwacht contant geld", "Ожидаемая наличность", "Kutilgan naqd pul", "Oczekiwana gotówka", "Numerar așteptat", "Očekivana gotovina"],
+  "Difference": ["Verschil", "Разница", "Farq", "Różnica", "Diferență", "Razlika"],
+  "Cash with couriers": ["Bij de bezorgers", "Наличные у курьеров", "Kuryerlardagi naqd pul", "Gotówka u kurierów", "Numerar la curieri", "Gotovina kod kurira"],
+  "Could not refresh the list.": ["Lijst vernieuwen mislukt.", "Не удалось обновить список.", "Ro‘yxatni yangilab bo‘lmadi.", "Nie udało się odświeżyć listy.", "Lista nu a putut fi actualizată.", "Lista nije osvežena."],
+  "Count by denomination": ["Per coupure tellen", "По номиналам", "Nominal bo‘yicha sanash", "Licz według nominałów", "Numără pe valori", "Brojanje po apoenima"],
+  "Check the counted amount.": ["Controleer het getelde bedrag.", "Проверьте сумму пересчёта.", "Sanalgan pulni tekshiring.", "Sprawdź policzoną kwotę.", "Verifică suma numărată.", "Proverite izbrojani iznos."],
+  "Optional note": ["Optionele notitie", "Примечание (необязательно)", "Izoh (ixtiyoriy)", "Opcjonalna notatka", "Notă opțională", "Napomena (opciono)"],
+  "Save spot count": ["Tussentelling opslaan", "Сохранить пересчёт", "Oraliq sanoqni saqlash", "Zapisz liczenie kontrolne", "Salvează numărarea", "Sačuvaj brojanje"],
 };
 export function translate(language: PosLanguage, tr: string, english: string): string {
   if (language === 'tr') return tr;

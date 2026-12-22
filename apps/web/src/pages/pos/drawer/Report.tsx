@@ -4,6 +4,8 @@ import { useLanguage as usePanelLanguage } from '../../../i18n';
 import { CourierSales, ProductSales } from './ReportLists';
 import { ReportPrint, type Printing } from './ReportPrint';
 import type { ReportSection, Selection, Translate } from './ReportLists.types';
+import { t as panelText } from '../../../i18n';
+import { countMoney } from './countMoney';
 import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TableSortLabel, TextField, Typography } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
 import { fmtMoney } from '../../../lib/format';
@@ -18,7 +20,8 @@ const labels: Record<string, string> = {
   APPLY_PROMOTION: 'Kampanya / kupon', CANCEL_TICKET: 'Adisyon iptali',
 };
 
-export function Timeline({ rows, tz, currency }: { currency?: string; rows: Entry[]; tz: string }) {
+export function Timeline({ rows, tz, currency, terminal }: { rows: Entry[]; tz: string; currency?: string | null; terminal?: boolean }) {
+  const { t } = useLanguage();
   const [person, setPerson] = useState('');
   return <Stack spacing={1}>
     <TextField select label="Kasiyer" value={person} onChange={e => setPerson(e.target.value)}>
@@ -28,8 +31,11 @@ export function Timeline({ rows, tz, currency }: { currency?: string; rows: Entr
     {!rows.length && <Alert severity="info">Bu aralıkta kasa hareketi yok.</Alert>}
     {rows.filter(r => !person || r.actor === person).map(r => <Box key={r.id} sx={{ ...wrap, py: 1, borderBottom: 1, borderColor: 'divider' }}>
       <Typography variant="body2" color="text.secondary">{localInput(r.createdAt, tz).replace('T', ' ')}</Typography>
-      <Chip label={labels[r.kind] ?? r.kind}/><b>{r.actor}</b><span>{r.reason}</span>
-      {!!r.amount && <Box sx={{ ml: 'auto' }}>{fmtMoney(r.amount, currency)}</Box>}
+      <Chip label={r.kind === 'COUNT' ? (terminal ? t('Ara sayım', 'Spot count') : panelText('Ara sayım')) : labels[r.kind] ?? r.kind}/><b>{r.actor}</b><span>{r.reason}</span>
+      {r.kind === 'COUNT' ? <Box sx={{ marginInlineStart: 'auto' }}>
+        {countMoney(r.amount, currency)}
+        {r.diff != null && <> · {terminal ? t('Fark', 'Difference') : panelText('Fark')} {countMoney(r.diff, currency)}</>}
+      </Box> : !!r.amount && <Box sx={{ ml: 'auto' }}>{fmtMoney(r.amount, currency)}</Box>}
     </Box>)}
   </Stack>;
 }
