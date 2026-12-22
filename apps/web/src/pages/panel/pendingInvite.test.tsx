@@ -863,4 +863,35 @@ describe('davet ekranında kalan dört durum', () => {
     await act(() => new Promise((r) => setTimeout(r, 50)));
     expect(screen.queryByDisplayValue(linkOf('yeni'))).not.toBeInTheDocument();
   });
+  it('liste daha yeni gönderimi bildirmişken geç gelen eski yanıt bağlantıyı göstermez', async () => {
+    const slow = held();
+    const { client } = mount(<People />, { 'GET /invitations': [{ ...ali, sendCount: 3 }], [RESEND]: slow.route });
+    await userEvent.click(await resendButton());
+    await waitFor(() => expect(slow.count()).toBe(1));
+    act(() => client.setQueryData(['invitations', ACCOUNT_ID], [{ ...ali, sendCount: 3 }]));
+    await slow.answer(resent('yeni'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'ali@ornek.com davetini yeniden gönder' })).toBeEnabled());
+    expect(screen.queryByDisplayValue(linkOf('yeni'))).not.toBeInTheDocument();
+  });
+  it('gönderim sayısı vermeyen eski sunucuda liste yenilense de yeni bağlantı kalır', async () => {
+    const old = { ...ali, sendCount: undefined };
+    const { client } = mount(<People />, { 'GET /invitations': [old], [RESEND]: resent('yeni', { sendCount: undefined }) });
+    await userEvent.click(await resendButton());
+    await screen.findByDisplayValue(linkOf('yeni'));
+    act(() => client.setQueryData(['invitations', ACCOUNT_ID], [{ ...old, lastSentAt: '2026-12-22T09:00:00Z' }]));
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(screen.getByDisplayValue(linkOf('yeni'))).toBeInTheDocument();
+  });
+  it('pencerede beklerken başka alana geçen kişinin odağı elinden alınmaz', async () => {
+    const slow = held();
+    await invite({ [RESEND]: slow.route });
+    await openWithKeyboard();
+    await userEvent.click(await resendButton());
+    await waitFor(() => expect(slow.count()).toBe(1));
+    const other = screen.getByRole('button', { name: 'Vazgeç' });
+    act(() => other.focus());
+    expect(other).toHaveFocus();
+    await slow.answer(resent('yeni'));
+    expect(other).toHaveFocus();
+  });
 });
