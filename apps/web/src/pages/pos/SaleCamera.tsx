@@ -37,9 +37,17 @@ export function SaleCamera({ onScan, disabled, market }: { onScan(code: string):
     let stopped = false;
     let stream: MediaStream | undefined;
     let timer: ReturnType<typeof setTimeout>;
+    let warningTimer: ReturnType<typeof setTimeout> | undefined;
+    // Boş kare okuma hatasını anında silmesin. Geçerli kod gelirse beklemeden işle.
+    function warn(kind: 'many' | 'invalid') {
+      clearTimeout(warningTimer);
+      setError(kind);
+      warningTimer = setTimeout(() => setError(''), 2000);
+    }
     function stop() {
       stopped = true;
       clearTimeout(timer);
+      clearTimeout(warningTimer);
       stream?.getTracks().forEach(item => item.stop());
       stream = undefined;
       player.srcObject = null;
@@ -70,8 +78,8 @@ export function SaleCamera({ onScan, disabled, market }: { onScan(code: string):
           if (stopped || document.hidden) return;
           const raw = found[0]?.rawValue.trim() ?? '';
           const code = market ? raw.replace(/[\r\n]+/g, '') : raw;
-          if (found.length > 1) setError('many');
-          else if (code && !/^[0-9A-Za-z.-]{3,40}$/.test(code)) setError('invalid');
+          if (found.length > 1) warn('many');
+          else if (code && !/^[0-9A-Za-z.-]{3,40}$/.test(code)) warn('invalid');
           else if (code && (code !== last.current.code || Date.now() - last.current.at >= 1000)) {
             last.current = { code, at: Date.now() };
             stop();
@@ -80,7 +88,7 @@ export function SaleCamera({ onScan, disabled, market }: { onScan(code: string):
             scan.current(code);
             navigator.vibrate?.(80);
             return;
-          } else setError('');
+          }
           await new Promise<void>(resolve => { timer = setTimeout(resolve, 120); });
         }
       } catch (e) {
