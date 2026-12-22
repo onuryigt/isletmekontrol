@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import { contrastRatio, POS_BOARD_COLORS, POS_KDS_NIGHT } from '../../../design/tokens';
-import { writeTerminalToken } from '../../../lib/posTerminal';
+import { readTerminalToken, writeTerminalToken } from '../../../lib/posTerminal';
 import { BoardPage } from '../board/BoardPage';
 import { CustomerDisplayPage } from '../display/CustomerDisplayPage';
 import { device } from '../deviceScreen';
@@ -464,4 +464,22 @@ it('ikinci pencere masalara dönünce sepeti temizler ve slaytları bağlı tuta
   sent.mockClear();
   await tick(6500);
   expect(sent.mock.calls.map(([message]) => message.mode)).toEqual(['CART', 'CART', 'CART']);
+});
+
+it('mutfak yetkisi kalkınca kartları gizler, kasanın eşlemesini korur ve sorguyu durdurur', async () => {
+  const get = vi.spyOn(device, 'get').mockResolvedValue(state);
+  const post = vi.spyOn(device, 'post');
+  render(<KdsPage />);
+  await tick();
+  expect(screen.getAllByText(/Çorba/).length).toBeGreaterThan(0);
+  get.mockRejectedValue(new ApiError(403, 'Kasa profilini değiştir', 'TERMINAL_ROLE'));
+  event('kitchen');
+  await tick();
+  expect(screen.getByText('Mutfak için ayrı cihaz kullanın')).toBeVisible();
+  expect(screen.queryByText(/Kasa profilini değiştir|Çorba/)).toBeNull();
+  const count = get.mock.calls.length;
+  await tick(65000);
+  expect(get).toHaveBeenCalledTimes(count);
+  expect(post).not.toHaveBeenCalled();
+  expect(readTerminalToken()).toBe('deneme');
 });

@@ -3,6 +3,9 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  'Mutfak için ayrı cihaz kullanın': 'استخدم جهازًا منفصلًا للمطبخ',
+  'Bu cihazın eşlemesini koruyun. Satışa devam etmek için kasa sekmesine dönün.': 'أبقِ هذا الجهاز مقترنًا. عد إلى علامة تبويب نقطة البيع لمواصلة المبيعات.',
+  'Panelden ayrı bir mutfak terminali oluşturun. Mutfak cihazında /mutfak sayfasını açıp o terminalin eşleme kodunu girin.': 'أنشئ محطة منفصلة للمطبخ في لوحة التحكم. افتح صفحة /mutfak على جهاز المطبخ وأدخل رمز اقتران تلك المحطة.',
   ' · {hiddenCount} kategori satış ekranında gizli (ürünleri arama ve barkodla bulunur)': ' · {hiddenCount} فئة مخفية في شاشة البيع (يُعثر على منتجاتها بالبحث والباركود)',
   ' · {n} saatlik süre': ' · مدة {n} ساعة',
   ' · {soldOutCount} ürün bu şubede tükendi': ' · نفد {soldOutCount} منتج في هذا الفرع',

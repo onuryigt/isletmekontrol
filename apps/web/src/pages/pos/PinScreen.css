@@ -140,4 +140,3 @@
   .pin-pad { display: contents }
   .pin-keys { grid-column: 2; grid-row: 1 / span 7 }
 }
-.pin-side:not(:has(#terminal-qr img)) .pin-qr-link { display: none }

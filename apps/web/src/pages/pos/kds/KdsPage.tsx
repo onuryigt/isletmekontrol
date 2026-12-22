@@ -1,3 +1,4 @@
+import { errorCode } from '../../../lib/posTicketOps';
 import { ScreenLogo } from '../ScreenLogo';
 import { Alert, Box, Button, Chip, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
@@ -64,6 +65,16 @@ function Kitchen() {
     const timer = setTimeout(() => setFocus(undefined), 2000);
     return () => clearTimeout(timer);
   }, [focus, visible]);
+  if ([readError, error].some(err => errorCode(err) === 'TERMINAL_ROLE')) {
+    return <Box component="main" sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 2 }}>
+      <Stack component={Paper} role="alert" spacing={2} sx={{ p: 3, maxWidth: 480 }}>
+        <Typography component="h1" variant="h5">Mutfak için ayrı cihaz kullanın</Typography>
+        <Typography>Bu cihazın eşlemesini koruyun. Satışa devam etmek için kasa sekmesine dönün.</Typography>
+        <Typography>Panelden ayrı bir mutfak terminali oluşturun. Mutfak cihazında /mutfak sayfasını açıp o terminalin eşleme kodunu girin.</Typography>
+        <Button variant="outlined" sx={{ minHeight: 48 }} onClick={() => window.location.reload()}>Tekrar dene</Button>
+      </Stack>
+    </Box>;
+  }
   async function mark(items: Item[], status: string, order?: Order) {
     if (pending || order?.remoteCancelled || blocked(items)) return;
     setPending({ ids: items.map(i => i.id), status });
