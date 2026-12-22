@@ -126,7 +126,7 @@ function validateMenu(result: { items: unknown; warnings: unknown }) {
 
 export type {AiProvider} from '../../platform/ai-model';
 type JsonTask = {
-  name: 'branch_guide' | 'menu';
+  name: 'branch_guide' | 'business_intake' | 'menu';
   schema: object;
   instructions: string;
   text: string;
@@ -219,7 +219,7 @@ export async function structuredOutput(key: string, provider: AiProvider, model:
   }
   const result = await send('https://api.openai.com/v1/responses', { Authorization: 'Bearer ' + key }, {
     model, store: false, max_output_tokens: maxTokens, instructions,
-    input: name === 'branch_guide' ? text : [{ role: 'user', content: [
+    input: name !== 'menu' ? text : [{ role: 'user', content: [
       ...(text ? [{ type: 'input_text', text }] : []),
       ...images.map(image_url => ({ type: 'input_image', image_url, detail: 'high' })),
     ] }],

@@ -1,8 +1,10 @@
+import { openingService, type PriceRules } from '../automaticPricing';
 /**
  * POS-10a: çevrimdışı çalışmanın parçalarını bir araya getirir (çerçeveden
  * bağımsız). Satış ekranı (`PosScreen`) bir tane oluşturur; React tarafı
  * `OfflineContext` ile okur.
  */
+import { kitchenSend } from './kitchenGuard';
 import { forgetSent, loadKit, saveKit } from './localPrint';
 import { ApiError } from '../../../api/client';
 import { fmtMoney } from '../../../lib/format';
@@ -564,6 +566,8 @@ export class OfflineRuntime {
     this.queuePaused = true;
     this.resetQueueReport(false);
     this.staff = null;
+    // Kilitli terminal diğer kasalara fiyat vermeye devam eder.
+    // Yalnız şubenin fiyat kuralları kalır, personel yetkileri saklanmaz.
     this.tokens.prune(new Set(this.outbox.entries().map((x) => x.membershipId)), null);
   }
 
@@ -574,12 +578,15 @@ export class OfflineRuntime {
     this.resetQueueReport(false);
     this.tokens.clear();
     this.revokes.clear();
+    this.notePricing(null);
     this.noteDrawer('closed');
   }
 
   setTerminal(id: string) {
     if (id === this.terminalId) return;
     this.terminalId = id;
+    this.notePricing(null);
+    this.menuCache = null;
     this.resetQueueReport();
     void this.hub.refresh();
   }
@@ -597,6 +604,25 @@ export class OfflineRuntime {
     };
   }
 
+  pricing: PriceRules | null = null;
+  private priceListeners = new Set<() => void>();
+  readonly onPricing = (fn: () => void) => {
+    this.priceListeners.add(fn);
+    return () => { this.priceListeners.delete(fn); };
+  };
+
+  notePricing(next: PriceRules | null) {
+    if (!next && !this.pricing) return;
+    if (next) {
+      const { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto } = next.policy;
+      const fetchedAt = next.fetchedAt ?? Date.now();
+      this.pricing = { policy: { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto },
+        autoPromotions: next.autoPromotions, fetchedAt, expiresAt: fetchedAt + this.policy.maxMinutes * 60_000 };
+    } else this.pricing = null;
+    this.menuCache = null;
+    for (const fn of this.priceListeners) fn();
+  }
+
   private menuCache: { at: number; menu: HubMenu | undefined } | null = null;
 
   /**
@@ -607,7 +633,8 @@ export class OfflineRuntime {
     const n = Date.now();
     if (this.menuCache && n - this.menuCache.at < 30_000) return this.menuCache.menu;
     const pkg = readCachedPackage(this.terminalId || undefined);
-    const menu = pkg ? { items: new Map(pkg.items.map((i) => [i.id, i])), groups: new Map((pkg.optionGroups ?? []).map((g) => [g.id, g])) } : undefined;
+    const menu: HubMenu = { pricing: this.pricing, items: new Map((pkg?.items ?? []).map(i => [i.id, i])),
+      groups: new Map((pkg?.optionGroups ?? []).map(g => [g.id, g])) };
     this.menuCache = { at: n, menu };
     return menu;
   }
@@ -658,6 +685,8 @@ export class OfflineRuntime {
     const o = e.open!;
     // Başka cihazdan aktarılan açılışta masa adı yok (imzalı alanlar yalnız kimlikler): kendi planından.
     const table = o.tableName ? null : this.tableInfo(o.tableId);
+    const orderType = o.tableId ? 'DINE_IN' : 'TAKEAWAY';
+    const serviceCharge = openingService(this.pricing?.policy, orderType, o.guestCount);
     return {
       id: e.ticketId,
       number: 0,
@@ -665,7 +694,8 @@ export class OfflineRuntime {
       localOnly: true,
       status: 'OPEN',
       version: 0,
-      orderType: o.tableId ? 'DINE_IN' : 'TAKEAWAY',
+      orderType,
+      ...(serviceCharge ? { serviceCharge, needsGuestCount: serviceCharge.guestCountMissing } : {}),
       openedAt: e.createdAt,
       openedByName: e.staffName,
       closedAt: null,
@@ -866,7 +896,10 @@ export class OfflineRuntime {
         if (e.entry.offline && e.entry.cmd?.type === 'ADD_ITEM' && e.ticket.status === 'OPEN') this.kitchenWait.add(e.ticket.id);
         // Kesikte kasadan basılıp kuyruğa yazılan gönderim de mutfağa gitmiş sayılır.
         if (e.entry.cmd?.type === 'PAY' || e.entry.cmd?.type === 'SEND' || e.ticket.status !== 'OPEN') this.kitchenWait.delete(e.ticket.id);
-        if (e.entry.cmd?.type === 'PAY' || e.entry.cmd?.type === 'SEND') forgetSent(e.entry.ticketId);
+        if (e.entry.cmd?.type === 'PAY' || e.entry.cmd?.type === 'SEND') {
+          // İlk fiş eşitlenirken sıradaki basılmış kalemlerin izini silme.
+          if (!this.outbox.entries().some(x => x.ticketId === e.entry.ticketId && kitchenSend(x.cmd))) forgetSent(e.entry.ticketId);
+        }
         {
           // k5-kapanis (9): kuyruktan eşitlenen kalemin notundan kapsam dışı hazır not ayıklandı.
           const dropped = droppedNotesText(e.droppedNotes);

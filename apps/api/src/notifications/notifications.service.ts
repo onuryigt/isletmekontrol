@@ -1,5 +1,7 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type NotificationPreference } from '@prisma/client';
+import { AccessService } from '../access/access.service';
+import { BRIEF_KIND, briefBranches, briefUpdate, briefView, type BriefInput } from './assistant-brief';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -37,6 +39,7 @@ import {
 } from './access-request';
 import { branchWindow, OUTBOX_MAX_AGE_MS, personalWindow, QUIET_MODES, QuietModeCode, quietDecision, QuietWindow } from './quiet';
 import { tmsg } from '../i18n/msg';
+import { recipientLanguage } from '../i18n/language';
 import { effectiveLanguage } from '../accounts/languages';
 import { t, type Lang } from '../i18n/dictionary';
 
@@ -83,6 +86,7 @@ export interface QuietHoursInput {
 }
 
 export interface PreferencesInput {
+  assistantBrief?: BriefInput;
   categories?: CategoryChoice[];
   quietHours?: QuietHoursInput;
 }
@@ -149,6 +153,7 @@ export class NotificationsService {
   constructor(
     private readonly db: PrismaService,
     @Inject(NOTIFICATION_CHANNELS) private readonly channels: NotificationChannel[],
+    private readonly accessService: AccessService,
   ) {
     for (const ch of channels) {
       if (ch instanceof PushChannel) ch.onInvalidTokens = (accountId, tokens) => this.removeTokens(accountId, tokens);
@@ -226,7 +231,8 @@ export class NotificationsService {
       if (ch.name === 'push') return devices > 0 && wantsPush(pref, kind);
       // Abonelik bildirimlerinin e-postasını BillingNoticeService ayrıca gönderir.
       if (ch.name === 'email') return !kind.startsWith('BILLING_') && wantsEmail(pref, kind);
-      return true;
+      // Şube cirosunu günlük kaydına veya kullanıcı tarafından seçilmeyen diğer kanallara aktarma.
+      return kind !== BRIEF_KIND;
     });
   }
 
@@ -236,7 +242,7 @@ export class NotificationsService {
       tx.membership.findMany({
         where: { id: { in: membershipIds }, status: 'ACTIVE' },
         select: {
-          id: true,
+          id: true, userId: true,
           language: true,
           user: { select: { fullName: true, email: true, phone: true, emailVerifiedAt: true } },
           pushDevices: { select: { token: true, platform: true } },
@@ -263,6 +269,26 @@ export class NotificationsService {
     return branchWindow(b.quietHours, b.salesTarget ?? null, b.timezone ?? b.business.timezone);
   }
 
+  /** Sessiz saat boyunca kullanıcı şube değiştirmiş veya rapor yetkisini kaybetmiş olabilir. */
+  private async briefStillAllowed(
+    accountId: string,
+    person: { id: string; userId: string; notificationPref: NotificationPreference | null },
+    branchId: string | null, now: Date,
+  ) {
+    const pref = person.notificationPref;
+    if (!branchId || pref?.assistantBriefBranchId !== branchId || !wantsInApp(pref, BRIEF_KIND, now)) return false;
+    try {
+      const loaded = await this.accessService.load(person.userId, accountId);
+      if (!loaded.ok || !['ACTIVE', 'TRIAL'].includes(loaded.accountStatus) || loaded.access.membershipId !== person.id) return false;
+      const branches = await this.db.run(loaded.access, tx => briefBranches(tx, loaded.access, branchId));
+      return branches.length === 1;
+    } catch {
+      // Kuyruktaki diğer bildirimlerin gönderilmesini engelleme.
+      this.logger.error('Asistan özeti alıcı yetkisi doğrulanamadı.');
+      return false;
+    }
+  }
+
   private async send(ch: NotificationChannel, n: OutgoingNotification) {
     try {
       await ch.deliver(n);
@@ -281,6 +307,7 @@ export class NotificationsService {
     for (const p of people) {
       const channels = this.channelsFor(p.notificationPref, n.kind, p.pushDevices.length);
       if (!channels.length) continue;
+      if (n.kind === BRIEF_KIND && !(await this.briefStillAllowed(accountId, p, n.branchId, now))) continue;
       const decision = quietDecision(now, [personalWindow(p.notificationPref), branchQuiet]);
       if (decision.quiet) {
         if (decision.mode === 'DIGEST' && !(n.staleAt && decision.releaseAt > n.staleAt)) {
@@ -343,7 +370,7 @@ export class NotificationsService {
       const personal = personalWindow(p.notificationPref);
       const ready: DigestItem[] = [];
       for (const r of rows.filter((x) => x.membershipId === p.id).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
-        if (r.createdAt.getTime() < tooOld) {
+        if (r.createdAt.getTime() < tooOld || (r.kind === BRIEF_KIND && !(await this.briefStillAllowed(accountId, p, r.branchId, now)))) {
           result.dropped++;
           continue;
         }
@@ -396,6 +423,17 @@ export class NotificationsService {
         orderBy: { createdAt: 'desc' },
         take: limit,
       });
+      // Kullanıcının şube erişimi kalkınca eski özetlerdeki ciroyu da gizle.
+      if (rows.some(row => row.kind === BRIEF_KIND)) {
+        const allowed = new Set((await briefBranches(tx, access)).map(b => b.id));
+        let hiddenTitle: string | undefined;
+        for (const row of rows) {
+          if (row.kind !== BRIEF_KIND || (row.entityId && allowed.has(row.entityId))) continue;
+          hiddenTitle ??= t(await recipientLanguage(tx, access), 'Asistan özeti');
+          row.title = hiddenTitle;
+          row.body = row.link = row.entityType = row.entityId = null;
+        }
+      }
       const unread = await tx.notification.count({ where: { membershipId: access.membershipId, readAt: null } });
       const total = await tx.notification.count({ where: { membershipId: access.membershipId } });
       return {
@@ -559,11 +597,12 @@ export class NotificationsService {
   /** Kişinin bildirim tercihleri. Satış kategorisi yalnızca satışları görebilene gösterilir. */
   async getPreferences(access: Access) {
     return this.db.run(access, async (tx) => {
-      const [pref, devices] = await Promise.all([
+      const [branches, pref, devices] = await Promise.all([
+        briefBranches(tx, access),
         tx.notificationPreference.findUnique({ where: { accountId_membershipId: { accountId: access.accountId, membershipId: access.membershipId } } }),
         tx.pushDevice.count({ where: { membershipId: access.membershipId } }),
       ]);
-      return this.preferencesView(access, pref, devices, await this.mutedKindsView(tx, access, pref));
+      return { ...this.preferencesView(access, pref, devices, await this.mutedKindsView(tx, access, pref)), ...briefView(pref, branches) };
     });
   }
 
@@ -576,14 +615,20 @@ export class NotificationsService {
     return this.db.run(access, async (tx) => {
       const key = { accountId_membershipId: { accountId: access.accountId, membershipId: access.membershipId } };
       const previous = await tx.notificationPreference.findUnique({ where: key });
-      const stored = { ...toStored(choices, previous), ...(quiet ?? {}) };
+      const branches = await briefBranches(tx, access);
+      const brief = input.assistantBrief ? briefUpdate(input.assistantBrief, branches, previous, this.now()) : null;
+      const stored = { ...toStored(choices, previous), ...(quiet ?? {}), ...brief };
       const row = await tx.notificationPreference.upsert({
         where: key,
         create: { accountId: access.accountId, membershipId: access.membershipId, ...stored },
         update: stored,
       });
       const devices = await tx.pushDevice.count({ where: { membershipId: access.membershipId } });
-      return this.preferencesView(access, row, devices, await this.mutedKindsView(tx, access, row));
+      if ((brief && (brief.assistantBriefBranchId !== previous?.assistantBriefBranchId || brief.assistantBriefRisksOnly !== previous?.assistantBriefRisksOnly))
+        || !inAppOn(row, BRIEF_KIND)) {
+        await tx.notificationOutbox.deleteMany({ where: { membershipId: access.membershipId, kind: BRIEF_KIND } });
+      }
+      return { ...this.preferencesView(access, row, devices, await this.mutedKindsView(tx, access, row)), ...briefView(row, branches) };
     });
   }
 
@@ -608,7 +653,11 @@ export class NotificationsService {
         update: { mutedKinds },
       });
       const devices = await tx.pushDevice.count({ where: { membershipId: access.membershipId } });
-      return this.preferencesView(access, row, devices, await this.mutedKindsView(tx, access, row));
+      const branches = await briefBranches(tx, access);
+      if (kind === BRIEF_KIND && choice !== 'unmute') {
+        await tx.notificationOutbox.deleteMany({ where: { membershipId: access.membershipId, kind: BRIEF_KIND } });
+      }
+      return { ...this.preferencesView(access, row, devices, await this.mutedKindsView(tx, access, row)), ...briefView(row, branches) };
     });
   }
 
@@ -623,7 +672,7 @@ export class NotificationsService {
       distinct: ['kind'],
       select: { kind: true, title: true },
     });
-    const sampleOf = new Map(samples.map((s) => [s.kind, s.title]));
+    const sampleOf = new Map(samples.filter(s => s.kind !== BRIEF_KIND).map(s => [s.kind, s.title]));
     return kinds
       .map(([kind, until]) => ({ kind, until, sample: sampleOf.get(kind) ?? null }))
       .sort((a, b) => a.kind.localeCompare(b.kind));
@@ -637,7 +686,7 @@ export class NotificationsService {
   ) {
     const pushChannel = this.channels.find((c) => c.name === 'push');
     return {
-      categories: CATEGORIES.filter((c) => !c.permission || access.has(c.permission)).map((c) => ({
+      categories: CATEGORIES.filter(c => (!c.permission || access.has(c.permission)) && (c.code !== BRIEF_KIND || access.has('SALES_VIEW'))).map((c) => ({
         code: c.code,
         label: c.label,
         description: c.description,

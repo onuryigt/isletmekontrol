@@ -20,6 +20,7 @@ import { type HubPrintIntent, isTmpLine, type NewOutboxEntry, type Outbox, type 
 import { printOnTill, tillAlive, type TillJob, type TillResult } from '../tillPrint';
 import type { OpError } from '../rebase';
 import { HUB_HANDOVER_CODES, HUB_READ_NEEDS_STAFF } from '../sync';
+import { requiresOnlinePrice } from '../../automaticPricing';
 import { fromHubTicket, type HubLocalTicket, type HubMenu, hubView, signedOpen } from './adapt';
 import { clearHubInbox, clearStaleHubConfig, drainHubInbox, HUB_EVENT, localStorageRelay, readRelayLink, readRelayState, readShellStatus, shellSupportsHub, writeHubConfig, writeHubReply, writeHubState } from './channel';
 import { chooseRoute, HubLiveness, type HubLight, HubMirror, type HubRoute, hubRejectionToOpError, relayEntry, type RelayTransport, toHubEntry } from './client';
@@ -173,7 +174,7 @@ export class HubLink {
   private dirty = true;
   private lastStatus = '';
   private epochSeenAt: number | null = null;
-  private pumping = false;
+  private pumping: Promise<void> | null = null;
   /** Ana kasa: fişi basılmakta olan aktarılmış SEND'ler (bitene kadar buluta gönderilmez). */
   private printing = new Set<string>();
   private recovering = false;
@@ -291,8 +292,8 @@ export class HubLink {
           assignTempNumber: () => this.d.assignTempNumber(),
           checkBase: (entry, view) => {
             const lid = entry.cmd && 'lineId' in entry.cmd ? (entry.cmd as { lineId?: string }).lineId : undefined;
-            // Ana kasanın kuyruğundaki eklemenin geçici kalemi: ekleme gönderilince eşlenir.
-            if (isTmpLine(lid) && this.d.outbox.byOp(tmpOwner(lid!) ?? '')) return view && !view.open ? checkBase(entry, view) : { ok: true };
+            // Geçici kalem de ana kasanın mutfak durumuyla denetlenir.
+            if (isTmpLine(lid) && this.d.outbox.byOp(tmpOwner(lid!) ?? '')) return checkBase(entry, view);
             // Ekleme çoktan eşitlendi: geçici kalem sunucudaki kalemle denetlenir
             // (kayıt imzalı gövdesiyle, `tmp-…` kimliğiyle kuyruğa girer).
             const real = isTmpLine(lid) ? this.d.lineAlias?.(lid!) : undefined;
@@ -393,7 +394,14 @@ export class HubLink {
     const open = entries.find((e) => e.kind === 'OPEN');
     const base = this.d.knownTicket(id) ?? (open ? this.d.localTicket(open) : undefined);
     if (!base) return null;
-    return hubView(base, entries.filter((e) => e.kind === 'COMMAND'), this.d.itemName, this.d.menu?.());
+    const menu = this.d.menu?.();
+    const view = hubView(base, entries.filter((e) => e.kind === 'COMMAND'), this.d.itemName, menu);
+    if (view.open && requiresOnlinePrice(menu?.pricing, base.orderType, view.ticket.lines, menu?.items)) {
+      view.ticket.priceIncomplete = true;
+      delete view.ticket.net;
+      delete view.ticket.remaining;
+    }
+    return view;
   }
 
   private tableTicket(tableId: string): string | null {
@@ -449,8 +457,20 @@ export class HubLink {
     await this.settlePrints();
   }
 
+  /** Aynı kayıt, hem cihazdaki yazıcıyı hem de yeniden açılışta kurtarmayı korur. */
+  async withLocalPrint<T>(opId: string, execute: () => Promise<T>): Promise<T> {
+    this.printing.add(opId);
+    try {
+      return await execute();
+    } finally {
+      this.printing.delete(opId);
+      this.d.kick();
+      if (this.routeNow === 'hub') void this.pump();
+    }
+  }
+
   /**
-   * Ana kasa: yarıda kalmış basım (sayfa ya da kasa basarken kapandı). Fiş yeniden
+   * Yarıda kalmış basım (sayfa ya da kasa basarken kapandı). Fiş yeniden
    * basılmaz: işaret yazılır, ilk sonuç kaydı "belirsiz" olur ve uyarı gösterilir —
    * çift fiş yerine tek uyarı (§23.9 "Mutfak fişi").
    */
@@ -460,11 +480,13 @@ export class HubLink {
     try {
       for (const e of this.d.outbox.entries()) {
         const intent = e.hubPrint;
-        if (intent?.state !== 'printing' || this.printing.has(e.opId) || !e.cmd) continue;
-        const own = (e.cmd as { localPrinted?: string[] }).localPrinted;
+        if (intent?.state !== 'printing' || this.printing.has(e.opId)) continue;
+        const cmd = e.cmd ?? (intent.localSend ? { type: 'SEND' as const, holdCourses: false } : null);
+        if (!cmd) continue;
+        const own = (cmd as { localPrinted?: string[] }).localPrinted;
         const marks = own?.length ? own : intent.marks;
         await this.d.outbox.update(e.seq, {
-          ...(marks.length && !own?.length ? { cmd: { ...e.cmd, localPrinted: [...marks] } as TicketCommand } : {}),
+          ...(marks.length && !own?.length ? { cmd: { ...cmd, localPrinted: [...marks] } as TicketCommand } : {}),
           hubPrint: { ...intent, state: 'unsure' },
         });
         markSent(e.ticketId, intent.lines as LocalLine[], this.store);
@@ -472,7 +494,7 @@ export class HubLink {
         const rec = await this.d.relayLog.get(e.opId).catch(() => undefined);
         if (rec && rec.response.result !== 'rejected') await this.d.relayLog.put({ ...rec, response: { ...rec.response, print: report } });
         this.printIssue = { at: this.now(), text: `${intent.label}: basım yarıda kaldı` };
-        this.d.notify?.('warning', `Mutfak fişi belirsiz · ${intent.label}: ana kasa basarken kapandı, yeniden basılmadı. Mutfakta kontrol edin.`);
+        this.d.notify?.('warning', `Mutfak fişi belirsiz · ${intent.label}: kasa basarken kapandı, yeniden basılmadı. Mutfakta kontrol edin.`);
         this.dirty = true;
       }
     } finally {
@@ -596,6 +618,8 @@ export class HubLink {
       tableId: t.tableId ?? null, tableName: t.tableName ?? null, areaName: t.areaName ?? null, guestCount: t.guestCount ?? null,
       waiterName: t.waiterName ?? null, customerName: t.customerName ?? null, ticketNote: t.ticketNote ?? null,
       openedAt: t.openedAt ?? new Date(this.now()).toISOString(), total: view.ticket.total,
+      subtotal: view.ticket.subtotal, treatTotal: view.ticket.treatTotal, serviceChargeTotal: view.ticket.serviceCharge?.amount,
+      discount: view.ticket.discount, discountTotal: view.ticket.discountTotal, promoTotal: view.ticket.promoTotal,
     };
     const plan = kitchenPlan(kit, e.opId, ticket, lines, e.staffName, new Date(this.now()), { terminalName: e.origin.terminalName ?? null });
     const missed: HubPrintReport['missed'] = plan.missed.map((m) => ({ station: m.station, reason: 'NO_PRINTER' }));
@@ -695,6 +719,8 @@ export class HubLink {
     if (!base) return release({ by: 'none', done: true, marks: [], missed: [] });
     const before = all.filter((x) => x.kind === 'COMMAND' && x.seq < e.seq);
     const view = hubView(base, before, this.d.itemName, this.d.menu?.());
+    // Fiyatı bilemeyen ana kasa tahminî fiş basmasın. Bulut eşitlemesinde kesin tutar kullanılacak.
+    if (view.ticket.priceIncomplete) return release({ by: 'none', done: true, marks: [], missed: [] });
     const label = view.ticket.label;
     const kit = loadKit(this.store);
     if (!kit || !tillAlive(this.store, this.now())) return release({ by: 'hub', done: true, marks: [], missed: [{ station: 'Fiş', reason: 'NO_KIT' }] }, label, who);
@@ -707,9 +733,12 @@ export class HubLink {
       tableId: t.tableId ?? null, tableName: t.tableName ?? null, areaName: t.areaName ?? null, guestCount: t.guestCount ?? null,
       waiterName: t.waiterName ?? null, customerName: t.customerName ?? null, ticketNote: t.ticketNote ?? null,
       openedAt: t.openedAt ?? new Date(this.now()).toISOString(), total: view.ticket.total,
+      subtotal: view.ticket.subtotal, treatTotal: view.ticket.treatTotal, serviceChargeTotal: view.ticket.serviceCharge?.amount,
+      discount: view.ticket.discount, discountTotal: view.ticket.discountTotal, promoTotal: view.ticket.promoTotal,
     };
     const lines: LocalLine[] = view.ticket.lines.map((l) => ({
       id: l.id, menuItemId: l.menuItemId ?? null, name: l.name, quantity: l.quantity, unitPrice: l.unitPrice ?? (l.quantity ? Math.round((l.total ?? 0) / l.quantity) : 0),
+      treat: !!l.treat, discount: l.treat ? 0 : Math.max(0, (l.total ?? 0) - (l.net ?? l.total ?? 0)),
       total: l.total ?? 0, taxRateBp: l.taxRateBp ?? 0, note: l.note, children: (l.options ?? []).map((name) => ({ kind: 'OPTION', name, quantity: 1, groupName: null })),
     }));
     const m = kit.methods.find((x) => x.id === cmd.paymentMethodId);
@@ -782,23 +811,50 @@ export class HubLink {
 
   /** Ana kasa yolunda: aktarılabilir kayıtları sırayla iletir (adisyon başına sıra korunur). */
   async pump(): Promise<void> {
-    if (this.pumping || this.info?.role !== 'client') return;
-    this.pumping = true;
+    if (this.info?.role !== 'client') return;
+    if (this.pumping) return this.pumping;
+    this.pumping = this.flushQueue();
     try {
-      const stopped = new Set<string>();
-      for (const e of this.d.outbox.entries()) {
-        if (this.routeNow !== 'hub') break;
-        if (stopped.has(e.ticketId)) continue;
-        if (e.relay?.relayState === 'relayed') continue;
-        if (e.state !== 'queued' || !relayable(e)) {
-          stopped.add(e.ticketId);
-          continue;
-        }
-        const ok = await this.relayOne(e);
-        if (!ok) stopped.add(e.ticketId);
-      }
+      await this.pumping;
     } finally {
-      this.pumping = false;
+      this.pumping = null;
+    }
+  }
+
+  private async flushQueue(): Promise<void> {
+    const stopped = new Set<string>();
+    for (const e of this.d.outbox.entries()) {
+      if (this.routeNow !== 'hub') break;
+      if (stopped.has(e.ticketId)) continue;
+      if (e.relay?.relayState === 'relayed') continue;
+      if (e.hubPrint?.state === 'printing' || this.printing.has(e.opId) || e.state !== 'queued' || !relayable(e)) {
+        stopped.add(e.ticketId);
+        continue;
+      }
+      const ok = await this.relayOne(e);
+      if (!ok) stopped.add(e.ticketId);
+    }
+  }
+
+  /** Yeni payı ayırmadan önce bu adisyonun önceki ödemesinin ana kasaya ulaşmasını bekle. */
+  private async previousPaymentSent(ticketId: string, timeoutMs: number): Promise<boolean> {
+    const waiting = () => this.d.outbox.forTicket(ticketId).some(e =>
+      e.cmd?.type === 'PAY' && relayable(e) && e.relay?.relayState !== 'relayed');
+    if (!waiting()) return true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const flush = async () => {
+      // Sürmekte olan tur ödemeden önce başlamış olabilir. Bitince kuyruğu tekrar oku.
+      if (this.pumping) await this.pumping;
+      if (waiting()) await this.pump();
+      return this.routeNow === 'hub' && !waiting();
+    };
+    try {
+      return await Promise.race([
+        flush().catch(() => false),
+        new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), timeoutMs); }),
+      ]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -874,8 +930,10 @@ export class HubLink {
     | { kind: 'accepted'; response: CommandResponse }
     | { kind: 'rejected'; response: CommandResponse }
     | { kind: 'unreachable' }
+    | { kind: 'waiting' }
   > {
     if (this.info?.role !== 'client' || this.routeNow !== 'hub' || !e.cmd || !relayablePay(e.cmd as unknown as Record<string, unknown>)) return { kind: 'unreachable' };
+    if (!await this.previousPaymentSent(e.ticketId, timeoutMs)) return { kind: 'waiting' };
     const entry = toHubEntry({ ...e, opId: this.d.newId(), cmd: { ...e.cmd, reserve: true } as unknown as TicketCommand });
     const name = this.d.terminalName?.()?.trim();
     if (name) entry.origin.terminalName = name.slice(0, 80);
@@ -905,7 +963,10 @@ export class HubLink {
   async sendPay(opId: string): Promise<void> {
     const e = this.d.outbox.byOp(opId);
     if (!e?.cmd || e.cmd.type !== 'PAY' || e.state !== 'queued' || e.relay?.relayState === 'relayed' || this.routeNow !== 'hub') return;
-    await this.relayOne(e).catch(() => false);
+    // afterAdd aynı anda sırayı çalıştırabilir. Ödemeyi ikinci bir yoldan göndermeyin.
+    if (this.pumping) await this.pumping.catch(() => undefined);
+    const latest = this.d.outbox.byOp(opId);
+    if (latest?.state === 'queued' && latest.relay?.relayState !== 'relayed') await this.pump().catch(() => undefined);
   }
 
   /**
