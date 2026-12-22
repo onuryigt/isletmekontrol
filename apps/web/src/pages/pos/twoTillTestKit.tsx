@@ -105,6 +105,16 @@ export class Kabuk {
     this.timer = setInterval(() => this.adim(), 20);
   }
 
+  /** Kasa uygulaması bir süre sayfaya uğramaz (yavaş yazıcıyı bekliyor, donmuş): kalp atışı kendiliğinden eskir. */
+  dur() {
+    clearInterval(this.timer);
+  }
+
+  /** Kasa uygulaması sayfayla konuşmayı sürdürür. */
+  surdur() {
+    this.uygulamaAcildi();
+  }
+
   get bekleyenYanit() {
     return this.tutulanYanit.length;
   }
@@ -226,13 +236,17 @@ export interface Kasa {
   q: ReturnType<typeof within>;
   /** Cihazın kalıcı kuyruğu (sayfa kapansa da durur). */
   depo: IDBFactory;
+  /** Yalnız bu sekmenin ağı; öbür sekme ve kasa bağlı kalabilir. */
+  ag: { kesik: boolean };
   kapat(): void;
 }
 
 function kasaAc(srv: Server, id: string, ad: string, rol: 'hub' | 'client', o: { depo?: IDBFactory; kartSonra?: boolean } = {}): Kasa {
   const terminal = { ...home.terminal, id, name: ad };
   const yanit = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const ag = { kesik: false };
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (ag.kesik) throw new TypeError('Failed to fetch');
     const path = new URL(String(input), 'http://test.local').pathname.replace(/^\/api/, '');
     if (!srv.net.down) {
       if (path === '/pos/hub') return yanit({ hub: { role: rol, terminalId: ANA, name: 'Kasa 1', epoch: 1, addresses: [], port: 1 } });
@@ -267,7 +281,7 @@ function kasaAc(srv: Server, id: string, ad: string, rol: 'hub' | 'client', o: {
     { container: host.appendChild(document.createElement('div')) },
   );
   return {
-    id, ad, depo, q: within(host),
+    id, ad, depo, ag, q: within(host),
     kapat: () => {
       r.unmount();
       host.remove();
