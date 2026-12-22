@@ -2,9 +2,27 @@
 -- Kasa kapanışı bir açılışı sayar, iş gününün kapandığını pos_drawer_days tutar.
 -- Alınan para, iade, cari tahsilat ve kasa gideri kasanın açılışına bağlanır.
 --
--- Tablolar canlı işlemlerin kullandığı sırayla kilitlenir: satış sürerken
--- geçiş ile ödeme birbirini karşılıklı beklemez.
-LOCK TABLE pos_ticket_payments, pos_refunds, pos_account_entries, expenses, pos_drawer_sessions IN ACCESS EXCLUSIVE MODE;
+-- Canlı işlemler bu tabloları farklı sıralarla okur; hiçbir kilit sırası hepsine uymaz.
+-- Bu yüzden kilitlerin hepsi baştan alınır ve her biri kısa beklenir. Alınamazsa eldekiler
+-- bırakılıp yeniden denenir: karşılıklı bekleme bir saniyeden önce çözülür, satış hata almaz.
+DO $$
+DECLARE
+  before text := current_setting('lock_timeout');
+BEGIN
+  PERFORM set_config('lock_timeout','150ms',true);
+  FOR attempt IN 1..300 LOOP
+    BEGIN
+      LOCK TABLE pos_ticket_payments, pos_refunds, pos_account_entries, expenses, cash_closings, pos_drawer_sessions IN ACCESS EXCLUSIVE MODE;
+      -- Yeni tablonun yabancı anahtarı şube tablosunu bu düzeyde kilitler.
+      LOCK TABLE branches IN SHARE ROW EXCLUSIVE MODE;
+      PERFORM set_config('lock_timeout',before,true);
+      RETURN;
+    EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
+      PERFORM pg_sleep(0.1 + random() * 0.2);
+    END;
+  END LOOP;
+  RAISE EXCEPTION 'Kasa tabloları kilitlenemedi: uzun süren bir işlem ya da yedek var. Geçiş hiçbir şey değiştirmedi; docs/pos-8.md "Yayın" adımıyla yeniden deneyin.';
+END $$;
 
 ALTER TABLE pos_drawer_sessions
   ADD COLUMN part integer NOT NULL DEFAULT 1 CONSTRAINT pos_drawer_sessions_part_check CHECK (part >= 1),
@@ -29,6 +47,10 @@ BEGIN
     EXECUTE format('ALTER TABLE %I VALIDATE CONSTRAINT %I', t, t || '_drawer_session_fkey');
   END LOOP;
 END $$;
+
+-- Günün parası işletmenin bütün geçmişi okunmadan bulunur (sayım, gün sonu, rapor).
+-- COALESCE değil CASE: satır güvenliği altında COALESCE koşulu dizinde aranmaz. Kod da aynı ifadeyi kullanır (PAID_AT).
+CREATE INDEX pos_ticket_payments_account_id_time_idx ON pos_ticket_payments (account_id, (CASE WHEN settled_at IS NULL THEN created_at ELSE settled_at END));
 
 CREATE TABLE pos_drawer_days (
   id uuid PRIMARY KEY, account_id uuid NOT NULL, branch_id uuid NOT NULL, business_date date NOT NULL,
@@ -87,7 +109,13 @@ $$;
 
 -- Yayın aralığında kapanan günlerin satırlarını tamamlar. Her açılışta çalışır, yinelenmesi zararsızdır.
 CREATE FUNCTION pos_drawer_days_backfill() RETURNS integer
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public AS $$
+DECLARE n integer;
+BEGIN
+  -- Tabloların sahibi satır güvenliğine takılıyorsa hiçbir satır görünmez; "tamam" denmez, hata verilir.
+  IF row_security_active('pos_drawer_sessions') OR row_security_active('pos_drawer_days') OR row_security_active('cash_closings') THEN
+    RAISE EXCEPTION 'POS8_BACKFILL_ROLE: % rolü bütün hesapların kasa kayıtlarını göremiyor.', current_user;
+  END IF;
   WITH added AS (
     INSERT INTO pos_drawer_days(id,account_id,branch_id,business_date,closed_at,closed_by,day_close_id,cash_closing_id)
     SELECT gen_random_uuid(),s.account_id,s.branch_id,s.business_date,s.closed_at,coalesce(s.closed_by,s.cashier),
@@ -98,8 +126,9 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public AS $$
       AND NOT EXISTS (SELECT FROM pos_drawer_days x WHERE x.branch_id=s.branch_id AND x.business_date=s.business_date)
     ORDER BY s.closed_at DESC
     ON CONFLICT DO NOTHING RETURNING 1)
-  SELECT count(*)::int FROM added
-$$;
+  SELECT count(*)::int INTO n FROM added;
+  RETURN n;
+END $$;
 REVOKE ALL ON FUNCTION pos_drawer_days_backfill() FROM PUBLIC;
 
 -- Kasaya girmeyen para: cihazsız (panel, müşteri uygulaması) alınan nakit dışı ödeme
@@ -107,6 +136,17 @@ REVOKE ALL ON FUNCTION pos_drawer_days_backfill() FROM PUBLIC;
 -- onun ödemeleri kaynağından tanınır ve kasaya sayılır.
 CREATE FUNCTION pos_payment_no_till(kind text, source text, terminal uuid) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
   SELECT terminal IS NULL AND kind <> 'CASH' AND (source = 'PANEL' OR (source = 'DELIVERY' AND kind = 'ONLINE'))
+$$;
+
+-- İadenin tek parçası: kasaya hiç girmemiş ödemenin iadesi kasadan çıkmaz.
+CREATE FUNCTION pos_refund_part_no_till(account uuid, part jsonb) RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT part->>'kind' IS DISTINCT FROM 'CASH' AND EXISTS (SELECT FROM pos_ticket_payments y
+    WHERE y.account_id=account AND y.id=(part->>'paymentId')::uuid AND pos_payment_no_till(y.kind::text,y.source,y.terminal_id))
+$$;
+-- İadenin bütünü: nakit yoksa ve cihazsız yapıldıysa ya da her parçası kasaya girmemiş ödemeye aitse.
+CREATE FUNCTION pos_refund_no_till(account uuid, parts jsonb, terminal uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT NOT parts @> '[{"kind":"CASH"}]'::jsonb AND (terminal IS NULL
+    OR NOT EXISTS (SELECT FROM jsonb_array_elements(parts) q WHERE NOT pos_refund_part_no_till(account,q)))
 $$;
 
 -- Şube kilidi kapanış ile tahsilatı sıralar. Eski satışın iadesi işlem gününe aittir.
@@ -144,7 +184,7 @@ BEGIN
     bid := NEW.branch_id;
     cash := NEW.payments @> '[{"kind":"CASH"}]'::jsonb;
     final := NOT EXISTS (SELECT FROM jsonb_array_elements(NEW.payments) p WHERE p->>'status' IS DISTINCT FROM 'SUCCESS');
-    no_till := NEW.terminal_id IS NULL AND NOT cash;
+    no_till := pos_refund_no_till(NEW.account_id,NEW.payments,NEW.terminal_id);
     IF TG_OP='UPDATE' THEN
       -- Yalnız cihaz iadesinin tamamlanması ilgilendirir. Banka parayı geri verdi, gün kapalı olsa da kayıt durmaz.
       IF NOT final OR NEW.drawer_session_id IS NOT NULL
@@ -185,7 +225,12 @@ BEGIN
   IF cash AND sid IS NULL AND NOT refunded THEN
     RAISE EXCEPTION 'POS8_DRAWER_REQUIRED';
   END IF;
-  IF no_till THEN RETURN NEW; END IF;
+  IF no_till THEN
+    -- Panelden alınan nakit karta çevrilince o kasada aranmaz.
+    NEW.drawer_id := NULL;
+    NEW.drawer_session_id := NULL;
+    RETURN NEW;
+  END IF;
   IF NEW.drawer_id IS NULL THEN
     NEW.drawer_id := coalesce(did,(SELECT id FROM pos_drawers WHERE account_id=NEW.account_id AND branch_id=bid));
   END IF;
@@ -195,6 +240,29 @@ END $$;
 
 -- Var olan tetikleyiciler adlarıyla kalır. Cihaz iadesi kayıt eklenirken değil sonradan kesinleşir.
 CREATE TRIGGER pos_refund_done_gate BEFORE UPDATE OF payments ON pos_refunds FOR EACH ROW EXECUTE FUNCTION pos_check_drawer();
+
+-- Sayılmış kasanın gideri gün sonuna dek değişmez, silinmez: kasa farkı onunla hesaplandı.
+-- Kural burada durur; gideri değiştiren her yol (panel, sabit maliyet, banka, fatura) buradan geçer.
+CREATE FUNCTION pos_check_expense_till() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.drawer_session_id IS NOT NULL THEN
+    -- Sayım aynı kilidi tek başına alır. Sayım, açılışa yazılmış gideri güncellemez; ikisi birbirini beklemez.
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended('pos-kasa:' || OLD.branch_id,0));
+    IF EXISTS (SELECT FROM pos_drawer_sessions s WHERE s.account_id=OLD.account_id AND s.id=OLD.drawer_session_id
+      AND s.closed_at IS NOT NULL AND NOT pos_day_closed(s.account_id,s.branch_id,s.business_date)) THEN
+      RAISE EXCEPTION 'POS8_EXPENSE_TILL_CLOSED';
+    END IF;
+  END IF;
+  -- Günü, şubesi ya da ödeme biçimi değişen gider eski kasasında kalmaz.
+  IF (NEW.branch_id,NEW.business_date,NEW.payment_method) IS DISTINCT FROM (OLD.branch_id,OLD.business_date,OLD.payment_method) THEN
+    NEW.drawer_session_id := NULL;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER pos_expense_till_gate BEFORE UPDATE ON expenses FOR EACH ROW
+  WHEN ((OLD.amount,OLD.branch_id,OLD.business_date,OLD.payment_method,OLD.deleted_at,OLD.drawer_session_id)
+    IS DISTINCT FROM (NEW.amount,NEW.branch_id,NEW.business_date,NEW.payment_method,NEW.deleted_at,NEW.drawer_session_id))
+  EXECUTE FUNCTION pos_check_expense_till();
 
 -- Tamamlanmış iade değişmez kalır; yalnız sayıldığı açılış sonradan yazılır ya da açılış silinince boşalır.
 DROP TRIGGER pos_refunds_immutable ON pos_refunds;

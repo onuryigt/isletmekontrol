@@ -196,7 +196,8 @@ const VOIDS = ['VOID_LINE', 'CANCEL_TICKET'];
 /** Para satırlarının seçimi: `y` ödeme, `t` adisyon, `r` iade, `s` iadenin satışı. */
 export interface TenderWhere { payments: Prisma.Sql; refunds: Prisma.Sql; collections: Prisma.PosAccountEntryWhereInput }
 
-/** Şubenin seçilen ödeme, iade ve cari tahsilat satırları. `noTill`: para hiçbir kasaya girmedi (pos_payment_no_till). */
+interface RefundRow { kind: string; amount: number; status: string; noTill: boolean }
+/** Şubenin seçilen ödeme, iade ve cari tahsilat satırları. `noTill`: para hiçbir kasaya girmedi (pos_payment_no_till, pos_refund_no_till). */
 export async function tenderRows(tx: Tx, branchId: string, where: TenderWhere) {
   const payments = await tx.$queryRaw<(TicketPayment & { noTill: boolean })[]>(Prisma.sql`
     SELECT y.kind::text AS kind, y.name, y.amount, y.tip, y.bank_name AS "bankName", y.tendered, y.change, y.source,
@@ -209,20 +210,27 @@ export async function tenderRows(tx: Tx, branchId: string, where: TenderWhere) {
     WHERE t.branch_id = ${branchId}::uuid AND y.status IN (${Prisma.join(PAID_STATUSES)}) ${where.payments}
     ORDER BY y.created_at
   `);
-  const refunds = await tx.$queryRaw<{ payments: Prisma.JsonValue; currency: string | null; terminalId: string | null }[]>(Prisma.sql`
-    SELECT r.payments, s.currency, r.terminal_id AS "terminalId"
+  const refunds = await tx.$queryRaw<{ parts: RefundRow[]; currency: string | null; noTill: boolean }[]>(Prisma.sql`
+    SELECT s.currency, pos_refund_no_till(r.account_id, r.payments, r.terminal_id) AS "noTill",
+      (SELECT COALESCE(jsonb_agg(q || jsonb_build_object('noTill', pos_refund_part_no_till(r.account_id, q)) ORDER BY n), '[]') FROM jsonb_array_elements(r.payments) WITH ORDINALITY x(q, n)) AS parts
     FROM pos_refunds r
     LEFT JOIN sales s ON s.id = r.sale_id AND s.branch_id = r.branch_id
     WHERE r.branch_id = ${branchId}::uuid ${where.refunds}
   `);
   const collections = await tx.posAccountEntry.findMany({ where: { branchId, kind: 'COLLECTION', reversedAt: null, ...where.collections },
     select: { amount: true, method: true, terminalId: true } });
-  return { payments, refunds: refunds.map(r => ({ ...r, parts: r.payments as unknown as { kind: string; amount: number; status: string }[] })), collections };
+  return { payments, refunds, collections };
 }
+
+/**
+ * Ödemenin sayıldığı an. İfade, pos_ticket_payments_account_id_time_idx dizinindekiyle aynı kalmalıdır.
+ * Satır güvenliği altında COALESCE ve saat dilimli zamanla karşılaştırma dizinden aranmaz: sınır `::timestamp` yazılır.
+ */
+export const PAID_AT = Prisma.sql`(CASE WHEN y.settled_at IS NULL THEN y.created_at ELSE y.settled_at END)`;
 
 /** İş gününün para satırları. Onaylanan iade satışla aynı zaman aralığında sayılır; satış kaydı olmayan eski iade istek zamanını kullanır. */
 export const dayWindow = ({ from, to }: Pick<Period, 'from' | 'to'>): TenderWhere => ({
-  payments: Prisma.sql`AND COALESCE(y.settled_at, y.created_at) >= ${from} AND COALESCE(y.settled_at, y.created_at) < ${to}`,
+  payments: Prisma.sql`AND ${PAID_AT} >= ${from}::timestamp AND ${PAID_AT} < ${to}::timestamp`,
   refunds: Prisma.sql`AND COALESCE(s.sold_at, r.created_at) >= ${from} AND COALESCE(s.sold_at, r.created_at) < ${to}`,
   collections: { createdAt: { gte: from, lt: to } },
 });
@@ -238,7 +246,7 @@ export async function tenders(tx: Tx, p: Period, { memberId, terminalId }: Repor
   });
   return {
     payments: rows.payments.map(({ noTill: _, ...payment }): TicketPayment => payment),
-    refunds: rows.refunds.flatMap(r => r.parts),
+    refunds: rows.refunds.flatMap(r => r.parts.map(({ noTill: _, ...part }) => part)),
     collections: rows.collections.map(({ amount, method }) => ({ amount, method })),
   };
 }

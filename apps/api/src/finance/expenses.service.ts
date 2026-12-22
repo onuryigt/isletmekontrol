@@ -335,8 +335,6 @@ export class ExpensesService {
           businessDate: dbDate(day),
           amount: dto.amount ?? e.amount,
           paymentMethod: method,
-          // Günü ya da ödeme biçimi değişen gider eski kasasında kalmaz.
-          ...(moved ? { drawerSessionId: null } : {}),
           ...(dto.description !== undefined ? { description: clean(dto.description) } : {}),
           ...(supplier ? supplier : {}),
           updatedById: access.membershipId,

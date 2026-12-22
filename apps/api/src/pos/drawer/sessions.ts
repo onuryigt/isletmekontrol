@@ -9,7 +9,7 @@ import { Prisma, type PosDrawerSession } from '@prisma/client';
 import type { Tx } from '../../db/prisma.service';
 import { currencyCode } from '../../sales/currency';
 import { PAID_STATUSES } from '../payments';
-import { dayWindow, tenderRows, type Period, type TenderWhere } from './report';
+import { dayWindow, PAID_AT, tenderRows, type Period, type TenderWhere } from './report';
 import { money, sum, type Tender } from './rules';
 
 export type MoneyRows = {
@@ -20,42 +20,46 @@ export type MoneyRows = {
 type Rows = Awaited<ReturnType<typeof tenderRows>>;
 
 const DONE = Prisma.sql`NOT EXISTS (SELECT FROM jsonb_array_elements(r.payments) q WHERE q->>'status' IS DISTINCT FROM 'SUCCESS')`;
-const flat = (rows: Rows['refunds']) => rows.flatMap(r => r.parts.map(p => ({ ...p, currency: r.currency })));
+const flat = (rows: Rows['refunds']) => rows.flatMap(r => r.parts.map(({ noTill: _, ...p }) => ({ ...p, currency: r.currency })));
+/** İadelerin yalnız kasadan çıkan (`till`) ya da hiçbir kasaya girmemiş ödemeye ait parçaları. */
+const partsOf = (rows: Rows['refunds'], till: boolean) => flat(rows.map(r => ({ ...r, parts: r.parts.filter(p => p.noTill !== till) })));
 const moneyRows = (rows: Rows): MoneyRows => ({ payments: rows.payments, refunds: flat(rows.refunds), collections: rows.collections });
 const and = (a: TenderWhere, b: TenderWhere): TenderWhere => ({ payments: Prisma.sql`${a.payments} ${b.payments}`,
   refunds: Prisma.sql`${a.refunds} ${b.refunds}`, collections: { AND: [a.collections, b.collections] } });
 const UNASSIGNED: TenderWhere = { payments: Prisma.sql`AND y.drawer_session_id IS NULL`, refunds: Prisma.sql`AND r.drawer_session_id IS NULL AND ${DONE}`,
   collections: { drawerSessionId: null } };
-/** Kasaya girmeyen paranın iade ve tahsilat karşılığı: cihazsız ve nakit değil. */
-const CASH_PART = Prisma.sql`r.payments @> '[{"kind":"CASH"}]'::jsonb`;
 const IN_TILL: TenderWhere = {
   payments: Prisma.sql`AND NOT pos_payment_no_till(y.kind::text, y.source, y.terminal_id)`,
-  refunds: Prisma.sql`AND (r.terminal_id IS NOT NULL OR ${CASH_PART})`,
+  refunds: Prisma.sql`AND NOT pos_refund_no_till(r.account_id, r.payments, r.terminal_id)`,
   collections: { OR: [{ terminalId: { not: null } }, { method: 'CASH' }] },
 };
 
 /** Günün bütün parası; açılışa yazılmış olsun olmasın. */
 export const dayMoney = async (tx: Tx, p: Period): Promise<MoneyRows> => moneyRows(await tenderRows(tx, p.site.id, dayWindow(p)));
 
-/** Bir ya da birkaç açılışa yazılmış para. */
-export async function sessionMoney(tx: Tx, branchId: string, ids: string[]): Promise<MoneyRows> {
+/** Bir ya da birkaç açılışa yazılmış para. `outside`: aynı iadenin, hiçbir kasaya girmemiş ödemeye ait parçaları. */
+export async function sessionMoney(tx: Tx, branchId: string, ids: string[]): Promise<MoneyRows & { outside: MoneyRows['refunds'] }> {
   const list = Prisma.sql`(${Prisma.join(ids.map(id => Prisma.sql`${id}::uuid`))})`;
-  return moneyRows(await tenderRows(tx, branchId, { payments: Prisma.sql`AND y.drawer_session_id IN ${list}`,
-    refunds: Prisma.sql`AND r.drawer_session_id IN ${list} AND ${DONE}`, collections: { drawerSessionId: { in: ids } } }));
+  const rows = await tenderRows(tx, branchId, { payments: Prisma.sql`AND y.drawer_session_id IN ${list}`,
+    refunds: Prisma.sql`AND r.drawer_session_id IN ${list} AND ${DONE}`, collections: { drawerSessionId: { in: ids } } });
+  return { payments: rows.payments, refunds: partsOf(rows.refunds, true), collections: rows.collections, outside: partsOf(rows.refunds, false) };
 }
 
 /** Açık kasanın parası: açılışa yazılanlar ve o günün hiçbir açılışa yazılmamış kasa parası. */
 export async function openSessionMoney(tx: Tx, p: Period, sessionId: string): Promise<MoneyRows> {
   const own = await sessionMoney(tx, p.site.id, [sessionId]);
-  const free = moneyRows(await tenderRows(tx, p.site.id, and(and(dayWindow(p), UNASSIGNED), IN_TILL)));
-  return { payments: [...own.payments, ...free.payments], refunds: [...own.refunds, ...free.refunds], collections: [...own.collections, ...free.collections] };
+  const free = await tenderRows(tx, p.site.id, and(and(dayWindow(p), UNASSIGNED), IN_TILL));
+  return { payments: [...own.payments, ...free.payments], refunds: [...own.refunds, ...partsOf(free.refunds, true)], collections: [...own.collections, ...free.collections] };
 }
 
 /**
  * Bankanın, günü kapandıktan sonra onayladığı iadeler. Kapanan gün değişmez;
- * iade sıradaki sayıma yazılır ve geç iade olarak ayrıca gösterilir.
+ * iade sıradaki sayıma yazılır ve geç iade olarak ayrıca gösterilir. Son sayım
+ * kendinden öncekileri almıştır; arama o günden geriye gitmez.
  */
 const lateRefund = (p: Period) => Prisma.sql`AND r.drawer_session_id IS NULL AND ${DONE} AND s.sold_at < ${p.from}
+  AND s.sold_at >= COALESCE((SELECT max(o.business_date) FROM pos_drawer_sessions o
+    WHERE o.branch_id = ${p.site.id}::uuid AND o.closed_at IS NOT NULL)::timestamp - interval '1 day', '-infinity')
   AND EXISTS (SELECT FROM pos_drawer_days x WHERE x.account_id = r.account_id AND x.branch_id = r.branch_id
     AND x.business_date = s.business_date AND x.reopened_at IS NULL AND x.closed_at <= s.sold_at)`;
 export async function lateRefunds(tx: Tx, p: Period) {
@@ -87,14 +91,14 @@ export async function assignMoney(tx: Tx, s: PosDrawerSession, p: Period, all: b
 /**
  * Sayım, açılışa yazılmamış ödemeyi günceller. Aynı ödemeyi silen işlem önce
  * adisyonu, sonra kasa kilidini alır; aynı sıra izlenmezse ikisi birbirini bekler.
+ * Açık kasanın gününden eski ödemeler sayıma girmez, okunmaz da.
  */
 export async function lockUnassigned(tx: Tx, branchId: string) {
+  const oldest = await tx.posDrawerSession.findFirst({ where: { branchId, closedAt: null }, orderBy: { businessDate: 'asc' }, select: { businessDate: true } });
+  if (!oldest) return;
   await tx.$queryRaw(Prisma.sql`SELECT t.id FROM pos_tickets t
-    WHERE t.branch_id = ${branchId}::uuid
-      AND (t.status = 'OPEN' OR t.closed_at >= (SELECT min(o.business_date)::timestamp - interval '1 day' FROM pos_drawer_sessions o
-        WHERE o.branch_id = ${branchId}::uuid AND o.closed_at IS NULL))
-      AND EXISTS (SELECT FROM pos_ticket_payments y WHERE y.ticket_id = t.id AND y.account_id = t.account_id
-        AND y.drawer_session_id IS NULL AND y.status = 'SUCCESS')
+    WHERE t.branch_id = ${branchId}::uuid AND t.id IN (SELECT y.ticket_id FROM pos_ticket_payments y
+      WHERE y.drawer_session_id IS NULL AND y.status IN (${Prisma.join(PAID_STATUSES)}) AND ${PAID_AT} >= ${new Date(+oldest.businessDate - 24 * 3600_000)}::timestamp)
     ORDER BY t.id FOR UPDATE`);
 }
 
@@ -108,11 +112,10 @@ const COUNTED = ['CASH', 'CARD', 'MOBILE'];
  */
 export async function loose(tx: Tx, p: Period, past: boolean) {
   const rows = await tenderRows(tx, p.site.id, and(dayWindow(p), UNASSIGNED));
-  const inTill = <T extends { terminalId: string | null }>(r: T, kinds: (string | null)[]) => (!!r.terminalId || kinds.includes('CASH')) && kinds.some(k => COUNTED.includes(k ?? ''));
   const counted = {
     payments: (y: Rows['payments'][number]) => !y.noTill && (COUNTED.includes(y.kind) || y.tip > 0),
-    refunds: (r: Rows['refunds'][number]) => inTill(r, r.parts.map(x => x.kind)),
-    collections: (c: Rows['collections'][number]) => inTill(c, [c.method]),
+    refunds: (r: Rows['refunds'][number]) => !r.noTill && r.parts.some(x => !x.noTill && COUNTED.includes(x.kind)),
+    collections: (c: Rows['collections'][number]) => c.method === 'CASH' || (!!c.terminalId && COUNTED.includes(c.method ?? '')),
   };
   const pick = (want: boolean): Rows => {
     const must = (needed: boolean, cash: boolean) => (needed && (cash || !past)) === want;
@@ -122,26 +125,73 @@ export async function loose(tx: Tx, p: Period, past: boolean) {
   };
   const size = (r: Rows) => r.payments.length + r.refunds.length + r.collections.length;
   const uncounted = pick(true), noTill = pick(false);
-  return { uncounted: { count: size(uncounted), rows: moneyRows(uncounted) }, noTill: { count: size(noTill), rows: moneyRows(noTill) } };
+  return { uncounted: { count: size(uncounted), rows: { ...moneyRows(uncounted), refunds: partsOf(uncounted.refunds, true) } }, noTill: { count: size(noTill), rows: moneyRows(noTill) } };
 }
 
 /** Bu türler satışın tutarına girmez (ikram, indirim); fiş toplamıyla karşılaştırılan paya da girmez. */
 const OUTSIDE_RECEIPT = ['UNPAID', 'STAFF_POINTS', 'LOYALTY'];
 export interface Share {
   total: number | null; cash: number | null; card: number | null; mobile: number | null; other: number | null; refund: number | null;
-  /** Yalnız birden çok birimde dolu: farklı birimler toplanmaz. */
+  /** Birden çok birimde ya da tek birim işletmenin birimi değilse dolu: farklı birimler toplanmaz. Boşsa tutarlar işletme birimindedir. */
   currencyTotals: { currency: string; total: number }[];
 }
 /** Z payı: açılışta alınan adisyon parası, bahşiş ve cari tahsilat hariç, iadeler düşülmüş. */
 export function share({ payments, refunds }: Pick<MoneyRows, 'payments' | 'refunds'>, currency: string): Share {
   const rows = [...payments.filter(p => !OUTSIDE_RECEIPT.includes(p.kind)).map(p => ({ kind: p.kind, amount: p.amount, currency: currencyCode(p.currency || currency) })),
     ...refunds.filter(r => r.status === 'SUCCESS').map(r => ({ kind: r.kind, amount: -r.amount, currency: currencyCode(r.currency || currency) }))].filter(r => r.amount);
-  const units = [...new Set(rows.map(r => r.currency))].sort();
-  if (units.length > 1) {
-    return { total: null, cash: null, card: null, mobile: null, other: null, refund: null,
-      currencyTotals: units.map(c => ({ currency: c, total: money(sum(rows.filter(r => r.currency === c), r => r.amount)) })) };
-  }
+  const units = unitsOf(rows);
+  const currencyTotals = foreign(units, currency) ? units.map(c => ({ currency: c, total: money(sum(rows.filter(r => r.currency === c), r => r.amount)) })) : [];
+  if (units.length > 1) return { total: null, cash: null, card: null, mobile: null, other: null, refund: null, currencyTotals };
   const of = (kind: string) => money(sum(rows.filter(r => r.kind === kind), r => r.amount));
   const total = money(sum(rows, r => r.amount)), cash = of('CASH'), card = of('CARD'), mobile = of('MOBILE');
-  return { total, cash, card, mobile, other: money(total - cash - card - mobile), refund: money(-sum(rows, r => Math.min(0, r.amount))), currencyTotals: [] };
+  return { total, cash, card, mobile, other: money(total - cash - card - mobile), refund: money(-sum(rows, r => Math.min(0, r.amount))), currencyTotals };
+}
+
+const unitsOf = (rows: { currency: string }[]) => [...new Set(rows.map(r => r.currency))].sort();
+/** Tutarın birimi ayrıca yazılmalı mı: birden çok birim var ya da birim işletmeninki değil. */
+const foreign = (units: string[], currency: string) => units.length > 1 || units.some(c => c !== currency);
+
+export interface OutsideTotals { card: number | null; mobile: number | null; currencyTotals: { currency: string; card: number; mobile: number }[] }
+/** Kasaya girmeyen kart ve mobil; bahşiş ve cari tahsilat dahil, birimler toplanmadan. */
+export function outsideTotals(rows: MoneyRows, currency: string): OutsideTotals {
+  const list = [...rows.payments.map(p => ({ kind: p.kind, amount: p.amount + p.tip, currency: currencyCode(p.currency || currency) })),
+    ...rows.refunds.filter(r => r.status === 'SUCCESS').map(r => ({ kind: r.kind, amount: -r.amount, currency: currencyCode(r.currency || currency) })),
+    ...rows.collections.map(c => ({ kind: c.method, amount: c.amount, currency }))].filter(r => r.kind === 'CARD' || r.kind === 'MOBILE');
+  const units = unitsOf(list);
+  const of = (kind: string, unit?: string) => money(sum(list.filter(r => r.kind === kind && (!unit || r.currency === unit)), r => r.amount));
+  const mixed = units.length > 1;
+  return { card: mixed ? null : of('CARD'), mobile: mixed ? null : of('MOBILE'),
+    currencyTotals: foreign(units, currency) ? units.map(c => ({ currency: c, card: of('CARD', c), mobile: of('MOBILE', c) })) : [] };
+}
+
+export interface Late { count: number; amount: number | null; currencyTotals: { currency: string; total: number }[] }
+/** Geç iadelerin özeti; yoksa alan hiç yazılmaz. */
+export function lateView(rows: { amount: number; currency: string | null }[], currency: string): { lateRefunds?: Late } {
+  if (!rows.length) return {};
+  const list = rows.map(r => ({ amount: r.amount, currency: currencyCode(r.currency || currency) }));
+  return { lateRefunds: lateTotal(rows.length, list, currency) };
+}
+/** Günün sayımlarında saklanan geç iadelerin birleşimi. */
+export function lateSum(parts: Late[], currency: string): { lateRefunds?: Late } {
+  if (!parts.length) return {};
+  const list = parts.flatMap(l => l.currencyTotals.length ? l.currencyTotals.map(c => ({ amount: c.total, currency: c.currency })) : [{ amount: l.amount ?? 0, currency }]);
+  return { lateRefunds: lateTotal(sum(parts, l => l.count), list, currency) };
+}
+function lateTotal(count: number, list: { amount: number; currency: string }[], currency: string): Late {
+  const units = unitsOf(list);
+  return { count, amount: units.length > 1 ? null : money(sum(list, r => r.amount)),
+    currencyTotals: foreign(units, currency) ? units.map(c => ({ currency: c, total: money(sum(list.filter(r => r.currency === c), r => r.amount)) })) : [] };
+}
+
+/**
+ * Payların toplamı fiş toplamıyla karşılaştırılabilir mi: hepsi tek birimde olmalı.
+ * Boş payın birimi yoktur.
+ */
+export function oneUnit(shares: Share[], receipts: string[], currency: string) {
+  const units = new Set(receipts);
+  for (const x of shares) {
+    if (x.total === null) return false;
+    if (x.total) units.add(x.currencyTotals[0]?.currency ?? currency);
+  }
+  return units.size <= 1;
 }
