@@ -380,6 +380,52 @@ class Server(unittest.TestCase):
                 self.assertEqual(self.w.files(), original)
                 self.assertFalse((self.w.state / 'pending').exists())
 
+    def test_file_changed_by_someone_else_is_kept(self):
+        """An edit made while apply is working must survive, and the site must not restart."""
+        w = self.w
+        w.set(edit=[str(w.kasa / 'Caddyfile'), '# baska elden\n'])
+        self.refused(w.py('server', 'kasa', 'apply'), 'Dosya bu sırada değişti')
+        self.assertTrue((w.kasa / 'Caddyfile').read_text().endswith('# baska elden\n'))
+        self.assertFalse([x for x in w.load()['calls'] if ' up ' in x or 'force-recreate' in x])
+        self.assertFalse((w.state / 'pending').exists())
+
+    def test_killed_at_the_last_step_can_be_undone(self):
+        w = self.w
+        original = w.files()
+        name = 'sunucu_dosyalari.py'
+        text = w.blob(w.tools[1], name).decode()
+        end = "    pending.unlink()\n\n\ndef untag"
+        self.assertEqual(text.count(end), 1)
+        for at in ('    os.kill(os.getpid(), 9)\n' + end, end.replace('\n\n\n', '\n    os.kill(os.getpid(), 9)\n\n\n')):
+            tool, w.tools[1] = w.tools[1], w.commit(w.tools[1], {'deploy/kasa-release/' + name: text.replace(end, at)})
+            self.assertEqual(w.py('server', 'kasa', 'apply'), -9)
+            w.tools[1] = tool
+            self.assertNotEqual(w.files(), original)
+            self.ok(w.py('server', 'kasa', 'undo'))
+            self.assertEqual(w.files(), original)
+
+    def test_failed_undo_after_failed_change_says_what_to_do(self):
+        w = self.w
+        w.set(fail='up-after')
+        self.refused(w.py('server', 'kasa', 'apply'), 'kasa undo')
+        self.assertTrue((w.state / 'pending').exists())
+        self.refused(w.py('release', 'poll'), 'Yarım kalan')
+        w.set(fail=None)
+        self.ok(w.py('server', 'kasa', 'undo'))
+        self.assertNotIn('trusted_proxies', w.web()['caddy'])
+
+    def test_main_address_is_a_later_step(self):
+        w = self.new(address=b'http://{$SITE_ADDRESS} http://{$STAFF_SITE_ADDRESS}')
+        self.ok(w.py('server', 'kasa', 'apply'))
+        self.assertNotIn('http://roofpos.com', w.web()['env']['EXTRA_SITE_ADDRESSES'].split())
+        original = w.files()
+        self.ok(w.py('server', 'kasa', 'apply', '--ana-adres'))
+        self.assertEqual(w.web()['env']['EXTRA_SITE_ADDRESSES'].split(), [*d.NAMES, 'http://roofpos.com'])
+        self.assertEqual({p for p, v in w.files().items() if original[p] != v}, {w.kasa / '.env'})
+        self.ok(w.py('server', 'kasa', 'apply'))  # Without the option nothing is taken away.
+        self.assertIn('ZATEN', w.out)
+        self.refused(w.py('server', 'test', 'apply', '--ana-adres'), 'yalnız kasa')
+
     # --- upgrade of the controller
     def test_upgrade_and_undo(self):
         w = self.w
@@ -439,6 +485,49 @@ class Server(unittest.TestCase):
         self.assertEqual(w.web()['image'], 'kasa-web:' + code[:12])
         self.ok(w.py('release', 'rollback'))
         self.assertEqual(w.web()['image'], 'kasa-web:' + PR212[:12])
+
+    def test_documented_order_from_start_to_end(self):
+        w = self.w
+        original = w.files()
+        for name in ('check.py', 'update.py'):
+            (w.test / 'pos-ci' / name).write_text(w.local(show(LIVE, 'deploy/pos-test/' + name).decode()))
+        self.ok(w.py('server', 'test'))
+        self.ok(w.py('server', 'kasa'))
+        self.ok(w.py('server', 'test', 'apply'))
+        w.refs(PR212, approve=False)
+        self.ok(w.sh('python3', '-B', w.test / 'pos-ci/update.py', 'poll'))
+        self.assertIn('TEST_YAYINDA ' + PR212, w.out)
+        self.assertEqual(w.web()['image'], 'kasa-web:' + LIVE[:12])
+        self.refused(w.installer(w.tools[1]), 'sunucu_dosyalari.py')  # The till's files come first.
+        self.ok(w.py('server', 'kasa', 'apply'))
+        self.ok(w.installer(w.tools[1]))
+        self.ok(w.installer(w.tools[1], 'install'))
+        self.ok(w.py('release', 'poll'))  # Nothing goes live without the approval.
+        self.assertEqual(w.web()['image'], 'kasa-web:' + LIVE[:12])
+        w.refs(PR212, tag=True)
+        self.ok(w.py('release', 'poll'))
+        self.assertEqual(w.web()['image'], 'kasa-web:' + PR212[:12])
+        # The whole way back.
+        self.ok(w.py('release', 'rollback'))
+        self.ok(w.installer(w.tools[1], 'undo'))
+        self.ok(w.py('server', 'kasa', 'undo'))
+        self.assertEqual({p: v for p, v in w.files().items() if p.parent == w.kasa},
+                         {p: v for p, v in original.items() if p.parent == w.kasa})
+        self.assertEqual(w.web()['image'], 'kasa-web:' + LIVE[:12])
+
+    def test_rollback_that_fails_blocks_the_rest(self):
+        w = self.w
+        self.ready()
+        before = w.files()
+        w.set(down_after_up=['kasa.justgida.com'])  # Lost for the old version too.
+        self.assertNotEqual(w.py('release', 'poll'), 0)
+        self.assertNotIn('APP_ROLLBACK_OK', w.out)
+        self.assertNotIn('KASA_YAYINDA', w.out)
+        self.assertEqual(w.files(), before)  # Old files and old tag are back in place.
+        self.assertTrue((w.state / 'pending').exists())
+        w.set(down_after_up=None, down=[])
+        for args in (('release', 'poll'), ('release', 'retry'), ('release', 'rollback'), ('server', 'kasa', 'apply')):
+            self.refused(w.py(*args), 'Yarım kalan')
 
     def test_rollback_to_release_before_the_change(self):
         w = self.w

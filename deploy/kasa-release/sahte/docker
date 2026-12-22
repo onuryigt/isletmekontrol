@@ -47,6 +47,7 @@ if A[0] == 'compose':
         c.update(env=s['environment'], image=s['image'], logs=[])
         if name == 'web':
             c['caddy'] = Path(c['mount']).read_text()
+    S['down'] = S.get('down_after_up') or S.get('down', [])
     FILE.write_text(json.dumps(S))
     fault('up-after')
     done()
@@ -71,6 +72,10 @@ if A[0] == 'tag':
 if A[0] == 'logs':
     done('caddy başladı\n' + '\n'.join(S['containers'][A[-1]]['logs']) + '\n')
 if A[0] == 'exec' and 'validate' in A:
+    if S.get('edit'):  # Someone else saves a file at this very moment.
+        with open(S['edit'][0], 'a') as f:
+            f.write(S['edit'][1])
+        S['edit'] = None
     raw = sys.stdin.buffer.read()
     env = dict(os.environ)
     name = next(x for x in A if x.endswith('-web-1'))

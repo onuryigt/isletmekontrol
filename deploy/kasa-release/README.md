@@ -67,14 +67,14 @@ Bu iki değişiklik `deploy/docker-compose.yml` ve `deploy/Caddyfile` dosyaları
 
    ```bash
    cd /opt/isletmekontrol
-   git fetch origin ops/kasa-release-2 refs/pull/212/head
+   git fetch --no-write-fetch-head origin ops/kasa-release-2 refs/pull/212/head
    d=$(mktemp -d /root/roofpos.XXXXXX)
    for f in release.py sunucu_dosyalari.py; do git show "$ARAC:deploy/kasa-release/$f" > "$d/$f"; done
    python3 -IB "$d/sunucu_dosyalari.py" test
    python3 -IB "$d/sunucu_dosyalari.py" kasa
    ```
 
-   `KONTROL_OK` görünmeden sürmeyin. Çıktı, değişecek satırları yazar.
+   `--no-write-fetch-head` gereklidir: test sitesinin güncelleyicisi o kaydı kullanır. `KONTROL_OK` görünmeden sürmeyin. Çıktı, değişecek satırları yazar.
 2. **Test dosyaları:** `python3 -IB "$d/sunucu_dosyalari.py" test apply`. Geri dönüş: `test undo`.
 3. **PR 156 ve 212'yi birlikte `test/pos` dalına alın.** Birleştirme iletisinde `[skip ci]` kalmamalı: PR 156'nın eski kayıtlarında bu yazı var. Tek kayıtta toplama (squash) iletiyi oradan kopyalar ve CI hiç çalışmaz.
 4. CI geçince `release/pos-ci` kendiliğinden ilerler, `pos-test.timer` en geç beş dakikada test sitesini yeniler. Test sitesini deneyin.
@@ -105,6 +105,10 @@ Yayın aracı her yayında adresi Docker ağ geçidiyle yeniden karşılaştır�
 Betik kesilirse `pending` kaydı kalır ve yayınlar durur. Aynı hedefle `undo` çalıştırın. Yayın sırasında kalan `pending` kaydına bu betik dokunmaz.
 
 `rollback` bu geçişten önceki sürüme de döner. O sürüm HQ ve Team kurallarını bilmez: Roof POS adresleri açıldıysa önce nginx'te bu adresleri kapatın.
+
+### Ana adres (roofpos.com), daha sonra
+
+Alt adresler çalıştıktan sonra uygulamaya ana adresi de tanıtın: `python3 -IB "$d/sunucu_dosyalari.py" kasa apply --ana-adres`. Kasa web birkaç saniye yenilenir. Seçenek verilmezse ana adres eklenmez, daha önce eklenmişse kalır. `.env` elle değiştirilmez: çalışan web ile dosya ayrışırsa yayın aracı durur.
 
 ### Roof POS adreslerini izleme
 

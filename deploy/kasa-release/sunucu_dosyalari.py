@@ -1,9 +1,10 @@
 """One-time change of the server's own compose, Caddyfile and .env for PR 156 + 212.
 
-    python3 -IB sunucu_dosyalari.py test|kasa [check|apply|undo] [--vekil-bos]
+    python3 -IB sunucu_dosyalari.py test|kasa [check|apply|undo] [--vekil-bos] [--ana-adres]
 
 check is the default and changes nothing. It sends a few ordinary GET requests to the site
-and reads the web container's own access log. nginx, DNS and Git refs are never touched."""
+and reads the web container's own access log. nginx, DNS and Git refs are never touched.
+--ana-adres (kasa, later step) also lets the application answer for roofpos.com."""
 import copy
 import difflib
 import fcntl
@@ -268,7 +269,10 @@ def preview(t, files, tag):
         return t.config(tag, swap)
 
 
-def plan(t, allow_empty):
+def plan(t, allow_empty, main_name=False):
+    guard(not main_name or t.name == 'kasa', '--ana-adres yalnız kasa için')
+    # Read once: an edit made by someone else from here on is seen before anything is written.
+    first = {p: safe_read(p) for p in {t.base, t.extra, t.env, t.caddy, *(r.REPO / x for x in t.tracked)}}
     guard(t.state.is_dir() and not t.state.is_symlink(), 'Yayın aracı kurulu değil: ' + str(t.state))
     guard(not (t.state / 'pending').exists(), 'Yarım kalan işlem var. Bu betiğinse undo çalıştırın')
     info, tag = running(t)
@@ -278,7 +282,7 @@ def plan(t, allow_empty):
         r.health(host, tag, t.kind)
     files = {}
     if t.tracked:
-        ids = {p: blob(safe_read(r.REPO / p)) for p in t.tracked}
+        ids = {p: blob(first[r.REPO / p]) for p in t.tracked}
         match = [c for c in (r.OLD_CONTRACT, r.NEW_CONTRACT) if all(c[p] == v for p, v in ids.items())]
         guard(match, 'Test kurulum dosyaları bilinen sürümle eşleşmiyor')
         for p in t.tracked:
@@ -289,16 +293,16 @@ def plan(t, allow_empty):
                 guard(blob(data) == r.NEW_CONTRACT[p], 'İncelenmiş dosya sunucuda yok. Önce git fetch: ' + p)
                 files[r.REPO / p] = data
     else:
-        files[t.base] = compose_edit(safe_read(t.base))
-    files[t.caddy] = caddy_edit(safe_read(t.caddy))
-    env = safe_read(t.env)
+        files[t.base] = compose_edit(first[t.base])
+    files[t.caddy] = caddy_edit(first[t.caddy])
+    env = first[t.env]
     current = before['services']['web']['environment']
     trusted = measure(t, info, allow_empty)
     if current.get('TRUSTED_PROXY_ADDRESSES', '') != trusted:
         env = env_edit(env, 'TRUSTED_PROXY_ADDRESSES', trusted)
     names = current.get('EXTRA_SITE_ADDRESSES', '').split()
     if t.name == 'kasa' and not r.any_host(r.site_names(files[t.caddy].decode())):
-        wanted = names + [x for x in NAMES if x not in names]
+        wanted = names + [x for x in NAMES + ['http://roofpos.com'] * main_name if x not in names]
         if wanted != names:
             names = wanted
             env = env_edit(env, 'EXTRA_SITE_ADDRESSES', ' '.join(names))
@@ -316,7 +320,9 @@ def plan(t, allow_empty):
     r.run('docker', 'exec', '-i', '-e', 'EXTRA_SITE_ADDRESSES=' + ' '.join(names),
           '-e', 'TRUSTED_PROXY_ADDRESSES=' + trusted, f'{t.project}-web-1', 'caddy', 'validate', '--config', '-',
           '--adapter', 'caddyfile', stdin=files[t.caddy], label='Caddy doğrulama')
-    changes = {p: (safe_read(p), new) for p, new in files.items() if safe_read(p) != new}
+    for path, raw in first.items():
+        guard(safe_read(path) == raw, 'Dosya bu sırada değişti: ' + str(path))
+    changes = {p: (first[p], new) for p, new in files.items() if first[p] != new}
     return tag, changes, after, trusted
 
 
@@ -356,10 +362,10 @@ def write(changes, side):
 def switch(t, changes, tag, folder, verify=lambda: None):
     """Write, recreate web, verify. Any failure puts the previous files and container back."""
     pending = t.state / 'pending'
+    for path, pair in changes.items():
+        guard(safe_read(path) == pair[0], 'Dosya bu sırada değişti: ' + str(path))
     r.save(pending, folder)
     try:
-        for path, pair in changes.items():
-            guard(safe_read(path) == pair[0], 'Dosya bu sırada değişti: ' + str(path))
         write(changes, 1)
         restart(t, tag)
         verify()
@@ -368,7 +374,11 @@ def switch(t, changes, tag, folder, verify=lambda: None):
             signal.signal(number, signal.SIG_IGN)
         say('GERİ ALINIYOR:', ex if isinstance(ex, r.Stop) else type(ex).__name__)
         write(changes, 0)
-        restart(t, tag)
+        try:
+            restart(t, tag)
+        except Exception as again:
+            raise r.Stop(f'Önceki dosyalar yerinde ama web hazır değil ({again}). Nedeni giderip '
+                         f'çalıştırın: sunucu_dosyalari.py {t.name} undo') from None
         pending.unlink()
         say('GERİ ALINDI. Önceki dosyalar ve web yerinde')
         raise
@@ -403,8 +413,8 @@ def store(t, tag, changes):
     return folder
 
 
-def apply(t, allow_empty):
-    tag, changes, after, trusted = plan(t, allow_empty)
+def apply(t, allow_empty, main_name):
+    tag, changes, after, trusted = plan(t, allow_empty, main_name)
     if not changes:
         say('ZATEN UYGULANMIŞ', t.name, tag)
         return
@@ -416,9 +426,10 @@ def apply(t, allow_empty):
         guard(t.config(tag) == after, 'Yazılan ayarlar önizlemeyle aynı değil')
         for host, remote, client, last, _ in probe(t):
             guard(client == (last if trusted else remote), 'Gerçek ziyaretçi adresi okunamadı: ' + host)
+        # Before pending goes away, so that a stop at any moment leaves a way back.
+        r.save(t.state / RECORD, folder.name)
 
     switch(t, changes, tag, folder.name, verify)
-    r.save(t.state / RECORD, folder.name)
     failed = t.state / 'failed'
     if t.tracked and failed.exists() and any(r.REPO / p in changes for p in t.tracked):
         # The updater tried this release against the old files. Let it try once more.
@@ -458,14 +469,14 @@ def undo(t):
 
 
 def main(args):
-    allow_empty = '--vekil-bos' in args
-    args = [x for x in args if x != '--vekil-bos'] + ['check']
+    allow_empty, main_name = '--vekil-bos' in args, '--ana-adres' in args
+    args = [x for x in args if x not in ('--vekil-bos', '--ana-adres')] + ['check']
     guard(len(args) in (2, 3) and args[1] in ('check', 'apply', 'undo'), 'Kullanım: test|kasa [check|apply|undo]')
     guard(os.geteuid() == 0, 'root gerekli')
     os.umask(0o077)
     t = Target(args[0])
     if args[1] == 'check':
-        tag, changes, _, trusted = plan(t, allow_empty)
+        tag, changes, _, trusted = plan(t, allow_empty, main_name)
         show(t, changes)
         say('KONTROL_OK', t.name, tag, 'vekil', trusted or 'boş',
             f'{len(changes)} dosya değişecek' if changes else 'zaten uygulanmış', '- hiçbir şey değiştirilmedi')
@@ -478,7 +489,7 @@ def main(args):
         signal.signal(number, stop)
     with (t.state / 'lock').open('a') as lock:  # The same lock as the release timer.
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        apply(t, allow_empty) if args[1] == 'apply' else undo(t)
+        apply(t, allow_empty, main_name) if args[1] == 'apply' else undo(t)
 
 
 if __name__ == '__main__':
