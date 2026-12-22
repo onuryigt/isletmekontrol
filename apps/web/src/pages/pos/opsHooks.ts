@@ -23,6 +23,7 @@ export interface OpsState {
 
 export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknown) => boolean, enabled = true): OpsState {
   const [ops, setOps] = useState<TerminalOps | null>(null);
+  const [fetchedAt, setFetchedAt] = useState<number>();
   const [supported, setSupported] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -30,10 +31,16 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
   fatalRef.current = onFatal;
 
   const rt = useOfflineOptional()?.rt;
+  const generation = useRef(0);
   const refresh = useCallback(async () => {
+    const request = ++generation.current;
+    const terminal = rt?.terminalId;
+    const current = () => request === generation.current && terminal === rt?.terminalId;
     try {
       const next = await api.ops();
+      if (!current()) return null;
       if (next && typeof next === 'object' && next.can) {
+        setFetchedAt(Date.now());
         setOps(next);
         setSupported(true);
         setError(null);
@@ -42,6 +49,7 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
       }
       return null;
     } catch (err) {
+      if (!current()) return null;
       if (err instanceof ApiError && err.status === 404) {
         setSupported(false);
         setOps(null);
@@ -50,29 +58,38 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
       if (fatalRef.current(err)) return null;
       if (rt && classifyPosError(err) === 'network') {
         const snap = await rt.snapshots.load('ops');
+        const savedAt = await rt.snapshots.savedAt('ops');
+        if (!current()) return null;
         if (snap) {
-          setOps((cur) => cur ?? snap);
+          setFetchedAt(savedAt ? Date.parse(savedAt) : NaN);
+          setError(null);
+          setOps(snap);
           return snap;
         }
       }
       setError(err);
       return null;
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
   }, [api, rt]);
 
   useEffect(() => {
     if (!enabled) return;
     void refresh();
-    return live.subscribe((e) => {
+    const unsubscribe = live.subscribe((e) => {
       if (e.type === 'settings' || e.type === 'reconnected') void refresh();
     });
+    // Açık vardiyada çevrimiçiyken kuralların yaşlanmasını önle.
+    const interval = window.setInterval(() => {
+      if (rt && !rt.offline) void refresh();
+    }, Math.min(15, (rt?.policy.maxMinutes ?? 30) / 2) * 60_000);
+    return () => { generation.current++; unsubscribe(); window.clearInterval(interval); };
   }, [enabled, refresh, live]);
 
   useEffect(() => {
-    if (enabled && !loading) rt?.notePricing(error ? null : ops);
-  }, [enabled, loading, rt, error, ops]);
+    if (enabled && !loading) rt?.notePricing(error || !ops?.policy ? null : { ...ops, fetchedAt });
+  }, [enabled, loading, rt, error, ops, fetchedAt]);
 
   return { ops, supported, loading, error, refresh };
 }

@@ -482,7 +482,6 @@ export class OfflineRuntime {
     this.tokens.set(s);
     this.queuePaused = false;
     this.resetQueueReport();
-    if (this.staff?.membershipId !== s.staff.membershipId) this.notePricing(null);
     this.staff = { membershipId: s.staff.membershipId, name: s.staff.name };
     void this.engine.reauth(s.staff.membershipId);
     void this.refreshDrawer();
@@ -524,7 +523,6 @@ export class OfflineRuntime {
   }
 
   setStaff(staff: { membershipId: string; name: string } | null) {
-    if (this.staff?.membershipId !== staff?.membershipId) this.notePricing(null);
     this.staff = staff;
   }
 
@@ -567,7 +565,8 @@ export class OfflineRuntime {
     this.queuePaused = true;
     this.resetQueueReport(false);
     this.staff = null;
-    this.notePricing(null);
+    // Kilitli terminal diğer kasalara fiyat vermeye devam eder.
+    // Yalnız şubenin fiyat kuralları kalır, personel yetkileri saklanmaz.
     this.tokens.prune(new Set(this.outbox.entries().map((x) => x.membershipId)), null);
   }
 
@@ -578,6 +577,7 @@ export class OfflineRuntime {
     this.resetQueueReport(false);
     this.tokens.clear();
     this.revokes.clear();
+    this.notePricing(null);
     this.noteDrawer('closed');
   }
 
@@ -611,8 +611,13 @@ export class OfflineRuntime {
   };
 
   notePricing(next: PriceRules | null) {
-    if (this.pricing?.policy === next?.policy && this.pricing?.autoPromotions === next?.autoPromotions) return;
-    this.pricing = next ? { policy: next.policy, autoPromotions: next.autoPromotions } : null;
+    if (!next && !this.pricing) return;
+    if (next) {
+      const { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto } = next.policy;
+      const fetchedAt = next.fetchedAt ?? Date.now();
+      this.pricing = { policy: { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto },
+        autoPromotions: next.autoPromotions, fetchedAt, expiresAt: fetchedAt + this.policy.maxMinutes * 60_000 };
+    } else this.pricing = null;
     this.menuCache = null;
     for (const fn of this.priceListeners) fn();
   }

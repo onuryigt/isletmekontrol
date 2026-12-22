@@ -20,6 +20,7 @@ import { type HubPrintIntent, isTmpLine, type NewOutboxEntry, type Outbox, type 
 import { printOnTill, tillAlive, type TillJob, type TillResult } from '../tillPrint';
 import type { OpError } from '../rebase';
 import { HUB_HANDOVER_CODES, HUB_READ_NEEDS_STAFF } from '../sync';
+import { requiresOnlinePrice } from '../../automaticPricing';
 import { fromHubTicket, type HubLocalTicket, type HubMenu, hubView, signedOpen } from './adapt';
 import { clearHubInbox, clearStaleHubConfig, drainHubInbox, HUB_EVENT, localStorageRelay, readRelayLink, readRelayState, readShellStatus, shellSupportsHub, writeHubConfig, writeHubReply, writeHubState } from './channel';
 import { chooseRoute, HubLiveness, type HubLight, HubMirror, type HubRoute, hubRejectionToOpError, relayEntry, type RelayTransport, toHubEntry } from './client';
@@ -393,7 +394,14 @@ export class HubLink {
     const open = entries.find((e) => e.kind === 'OPEN');
     const base = this.d.knownTicket(id) ?? (open ? this.d.localTicket(open) : undefined);
     if (!base) return null;
-    return hubView(base, entries.filter((e) => e.kind === 'COMMAND'), this.d.itemName, this.d.menu?.());
+    const menu = this.d.menu?.();
+    const view = hubView(base, entries.filter((e) => e.kind === 'COMMAND'), this.d.itemName, menu);
+    if (view.open && requiresOnlinePrice(menu?.pricing, base.orderType)) {
+      view.ticket.priceIncomplete = true;
+      delete view.ticket.net;
+      delete view.ticket.remaining;
+    }
+    return view;
   }
 
   private tableTicket(tableId: string): string | null {

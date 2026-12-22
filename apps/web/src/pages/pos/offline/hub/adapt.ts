@@ -11,7 +11,7 @@ import { evaluateAutomatic, type PriceRules } from '../../automaticPricing';
 import { lineTotal, type LineDiscount, type SaleItem, type SaleOptionGroup, type Ticket, type TicketCommand, type TicketLine } from '../../../../lib/pos';
 import type { FloorTicket, FloorView } from '../../../../lib/posFloor';
 import { mergeUnits } from '../../../../lib/posOptions';
-import { applyOptimistic, pricingUnit } from '../../ticketModel';
+import { applyOptimistic, pricingUnit, type ViewLine } from '../../ticketModel';
 import { isTmpLine, type OutboxEntry, tmpOwner } from '../outbox';
 import { changesPrice, missingRules, priceRows, rowNet, ticketPromo } from '../../ticketPricing';
 import type { HubDiscount, HubLine, HubTicket } from './protocol';
@@ -91,13 +91,43 @@ function rowTerms(l: HubLine) {
   };
 }
 
+function shareTaxParts(line: TicketLine) {
+  const parts = [{ unit: line.unitPrice, rate: line.taxRateBp }];
+  function collect(rows: TicketLine['children']) {
+    for (const c of rows) {
+      if (c.total && c.taxRateBp == null) return false;
+      parts.push({ unit: c.unitPrice * c.unitQuantity, rate: c.taxRateBp ?? line.taxRateBp });
+      if (!collect(c.children ?? [])) return false;
+    }
+    return true;
+  }
+  return collect(line.children) ? parts : undefined;
+}
+
 export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxEntry[], itemName: (id: string) => string | undefined, menu?: HubMenu): HubTicketView {
+  // Ürünler biliniyorsa aynı komutları ekrandaki sırayla, aynı hesapta işle.
+  // Menüde bulunmayan eklemeler aşağıda eksik kalem olarak bildirilir.
+  const canProject = menu && entries.every(({ cmd }) => {
+    if (cmd?.type === 'ADD_ITEM') return !!cmd.menuItemId && menu.items.has(cmd.menuItemId);
+    if (cmd?.type === 'UPDATE_LINE' && (cmd.options || cmd.components)) {
+      const item = base.lines.find(l => l.id === cmd.lineId)?.menuItemId;
+      return !!item && menu.items.has(item);
+    }
+    return true;
+  });
+  const projected = canProject && entries.length ? applyOptimistic(base, entries.flatMap(e => e.cmd ? [{
+    cmd: e.cmd, opId: e.opId, createdAt: e.createdAt, queued: true, outbox: true, closes: !!e.closes,
+  }] : []), menu.items, menu.groups, menu.pricing) : null;
+  if (projected) base = projected;
+  const edits = projected ? [] : entries;
   const addedAt = new Map(base.lines.map(l => [l.id, l.createdAt]));
-  let lines: HubLine[] = base.lines.map((l) => ({
+  let lines: HubLine[] = base.lines.map((l: ViewLine) => ({
+    ...(l.mergedAdds?.length ? { mergedAdds: l.mergedAdds } : {}),
+    ...(l.children?.length ? { taxParts: shareTaxParts(l) } : {}),
     ...(l.discount ? { discount: shareDiscount(l.discount) } : {}),
     ...(l.treat ? { treat: true as const } : {}),
     ...(l.promo ? { promo: l.promo.amount } : {}),
-    id: l.id, name: l.name, quantity: l.quantity, note: l.note, ...(l.sent ? { sent: true } : {}), total: l.displayTotal ?? l.total,
+    id: l.id, name: l.name, quantity: l.quantity, note: l.note, ...(l.sent !== undefined ? { sent: l.sent } : {}), total: l.displayTotal ?? l.total,
     menuItemId: l.menuItemId, unitPrice: pricingUnit(l), taxRateBp: l.taxRateBp,
     ...(l.children?.length ? { options: l.children.map((c) => c.name) } : {}),
   }));
@@ -108,11 +138,17 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     paid = Math.max(paid, base.total - base.remaining);
   }
   const paidOps: Record<string, number> = {};
-  for (const e of entries) {
+  if (projected) {
+    for (const e of entries) if (e.cmd?.type === 'PAY') paidOps[e.opId] = e.cmd.amount ?? 0;
+    if (entries.some(e => e.cmd?.type === 'PAY' && e.closes)) open = false;
+  }
+  for (const e of edits) {
     const c = e.cmd;
     if (!c) continue;
     if (c.type === 'SET_INFO' && c.guestCount !== undefined) {
       base = { ...base, guestCount: c.guestCount as number | null };
+    } else if (c.type === 'SET_CUSTOMER') {
+      base = { ...base, customerLabel: c.customer?.trim() || null };
     } else if (c.type === 'ADD_ITEM') {
       const added = addedLines(e, c as AddItem, itemName, menu);
       for (const l of added) addedAt.set(l.id, e.createdAt);
@@ -140,7 +176,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
       if (e.closes) open = false;
     }
   }
-  const changed = entries.some(e => e.cmd && changesPrice(e.cmd));
+  const changed = edits.some(e => e.cmd && changesPrice(e.cmd));
   const priced = lines.every(l => !l.incomplete && l.total != null);
   const auto = changed && menu ? evaluateAutomatic(base,
     lines.map(l => ({ ...l, createdAt: addedAt.get(l.id) })), menu.items, menu.pricing) : null;
@@ -152,7 +188,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   const requiresRules = !!(base.discount || base.discountTotal || base.treatTotal || base.serviceCharge
     || base.serviceChargeTotal || base.promoTotal || base.selectedPromotionIds?.length
     || base.lines.some(l => l.treat || l.discount || l.promo || l.netTotal != null && l.netTotal !== (l.displayTotal ?? l.total)));
-  const unverified = (changed && (auto?.valid === false || missingRules(base, !!result))) ||
+  const unverified = !!base.localPriceIssue || (changed && (auto?.valid === false || missingRules(base, !!result))) ||
     p.guestCountMissing || (!priced && (requiresRules || !!menu?.pricing?.autoPromotions?.items.length));
   // Ödeme ve not, son doğrulanmış adisyon tutarını değiştirmez.
   const total = !changed && Number.isSafeInteger(base.total) ? base.total : p.total;
@@ -166,7 +202,11 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     if (l.promo && changed) l.promo = result.treat ? 0 : Math.min(l.promo, result.gross - result.lineDiscount);
   }
   const label = hubLabel(base);
+  const manual = base.hubManualPromotion || base.selectedPromotionIds?.length ||
+    base.promotions?.some(p => p.applied && p.mode && p.mode !== 'AUTO');
   const ticket: HubTicket = {
+    orderType: base.orderType,
+    ...(manual ? { manualPromotion: true } : {}),
     id: base.id,
     tableId: base.tableId ?? null,
     label,
@@ -221,7 +261,15 @@ function paidSeen(h: HubTicket, ownOps: ReadonlySet<string>): number {
 
 export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Set()): HubLocalTicket {
   const lines: TicketLine[] = h.lines
-    .filter((l) => !(isTmpLine(l.id) && ownOps.has(tmpOwner(l.id) ?? '')))
+    .flatMap(l => {
+      const own = isTmpLine(l.id) && ownOps.has(tmpOwner(l.id) ?? '');
+      if (!l.mergedAdds?.length) return own ? [] : [l];
+      const others = l.mergedAdds.filter(a => !ownOps.has(a.opId));
+      const sum = (adds: typeof others) => adds.reduce((n, a) => n + a.quantity, 0);
+      const quantity = own ? sum(others) : l.quantity - sum(l.mergedAdds) + sum(others);
+      if (quantity <= 0) return [];
+      return quantity === l.quantity ? [l] : [{ ...scaled(l, quantity), net: undefined }];
+    })
     .map((l): TicketLine & { incomplete?: true } => {
       const total = typeof l.total === 'number' ? l.total : 0;
       const unit = typeof l.unitPrice === 'number' ? l.unitPrice : l.quantity ? Math.round(total / l.quantity) : 0;
@@ -232,10 +280,11 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
         id: l.id, menuItemId: typeof l.menuItemId === 'string' ? l.menuItemId : null,
         name: `${l.name}${opts.length ? ` (${opts.join(', ')})` : ''}${incomplete ? ' · eksik bilgi' : ''}`,
         code: null, categoryName: null, unitPrice: unit, quantity: l.quantity, total, taxRateBp: typeof l.taxRateBp === 'number' ? l.taxRateBp : 0,
-        addedByName: '', kind: 'ITEM', note: l.note, configKey: null, children: [], displayUnitPrice: unit, displayTotal: total, sent: !!l.sent,
+        addedByName: '', kind: 'ITEM', note: l.note, configKey: null, children: [], displayUnitPrice: unit, displayTotal: total, sent: l.sent,
         ...rowTerms(l),
         ...(typeof l.net === 'number' ? { netTotal: l.net } : {}),
         ...(opts.length ? { localTaxIncomplete: true } : {}),
+        ...(Array.isArray(l.taxParts) ? { localTaxParts: l.taxParts } : {}),
         ...(incomplete ? { incomplete: true as const } : {}),
       };
     });
@@ -252,7 +301,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
   const canComplete = !h.priceIncomplete && !h.discount && !h.discountTotal && !h.promoTotal && !h.treatTotal && !h.serviceCharge &&
     !h.lines.some(l => l.discount || l.treat || l.promo) && Number.isSafeInteger(h.subtotal) &&
     typeof h.paid === 'number' && Number.isSafeInteger(h.paid) && h.paid >= 0;
-  const whole = lines.length === h.lines.length;
+  const whole = lines.length === h.lines.length && lines.every((l, i) => l.quantity === h.lines[i].quantity);
   const total = whole ? (known ? h.net ?? h.total : h.total) : p.total;
   const paid = paidSeen(h, ownOps);
   const at = new Date(0).toISOString();
@@ -264,7 +313,8 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     fromHub: true,
     status: 'OPEN',
     version: 0,
-    orderType: h.tableId ? 'DINE_IN' : 'TAKEAWAY',
+    orderType: h.orderType ?? (h.tableId ? 'DINE_IN' : 'TAKEAWAY'),
+    ...(h.manualPromotion ? { hubManualPromotion: true } : {}),
     openedAt: at,
     openedByName: '',
     closedAt: null,

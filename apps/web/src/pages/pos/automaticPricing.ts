@@ -3,8 +3,30 @@ import { applyPromotions, type PromoResult } from '../../lib/posPricing/promotio
 import type { OpsPolicy, TerminalOps } from '../../lib/posTicketOps';
 
 export type PriceRules = Pick<TerminalOps, 'autoPromotions'> & {
+  fetchedAt?: number;
+  expiresAt?: number;
   policy: Pick<OpsPolicy, 'serviceChargeType' | 'serviceChargeValue' | 'serviceChargeOrderTypes' | 'serviceChargeAuto'>;
 };
+
+// Tutar hesaplanabilir olsa da ortak kullanım hakkı başka bir kasada
+// tüketilmiş olabilir. Saatli kuralı da aktarım saati farklıyken onaylama.
+export function requiresOnlinePrice(pricing: PriceRules | undefined | null, orderType: string) {
+  if (!pricing) return false;
+  const now = Date.now();
+  if (pricing.fetchedAt !== undefined && (!Number.isFinite(pricing.fetchedAt) || pricing.fetchedAt > now)) return true;
+  if (pricing.expiresAt !== undefined && (!Number.isFinite(pricing.expiresAt) || now >= pricing.expiresAt)) return true;
+  const rules = pricing.autoPromotions?.items;
+  if (!Array.isArray(rules)) return false;
+  return rules.some(p => {
+    if (!p || !Array.isArray(p.orderTypes) || !Array.isArray(p.weekdays)) return true;
+    if (p.active === false || (p.orderTypes.length && !p.orderTypes.includes(orderType))) return false;
+    if (p.usageLimit != null) {
+      return p.used == null || !Number.isSafeInteger(p.used) || p.used < p.usageLimit;
+    }
+    return !!(p.startsAt || p.endsAt || p.dailyStart || p.dailyEnd || p.weekdays.length ||
+      (Array.isArray(p.schedule) && p.schedule.length));
+  });
+}
 
 export function openingService(policy: PriceRules['policy'] | undefined, orderType: string, count?: number | null): Ticket['serviceCharge'] {
   if (!policy?.serviceChargeAuto || policy.serviceChargeType === 'NONE' || !(policy.serviceChargeValue > 0)
@@ -23,10 +45,10 @@ type Evaluation = { valid: boolean; result?: PromoResult };
 // Hesap değişmemişse son sunucu değerleri korunur. Kurallar boş bir liste olarak
 // geldiyse kampanya yoktur. Alanın gelmemesi ise eski sunucu ya da eksik veri.
 export function evaluateAutomatic(base: Ticket, rows: Product[], items: ReadonlyMap<string, SaleItem>,
-  pricing: PriceRules | null | undefined): Evaluation {
+  pricing: PriceRules | null | undefined, paidAt?: string): Evaluation {
   if (pricing === undefined) return { valid: true }; // Yalnız satır düzenleme önizlemesi.
   const auto = pricing?.autoPromotions;
-  if (!auto || !Array.isArray(auto.items) || !auto.timezone || base.selectedPromotionIds?.length ||
+  if (!auto || !Array.isArray(auto.items) || !auto.timezone || base.hubManualPromotion || base.selectedPromotionIds?.length ||
     base.promotions?.some(p => p.applied && p.mode && p.mode !== 'AUTO')) return { valid: false };
   // Ödeme sonrası sunucu kampanyayı dondurur. Kısmi ödemede eski indirimi
   // başka ürünlere dağıtmak yerine önce eşitleme iste.
@@ -50,7 +72,8 @@ export function evaluateAutomatic(base: Ticket, rows: Product[], items: Readonly
       // Sunucu yalnız bu terminalin şubesine uyan tanımları gönderir.
       return { ...p, startsAt, endsAt, branchIds: [] };
     });
-    const now = new Date();
+    const now = paidAt ? new Date(paidAt) : new Date();
+    if (!Number.isFinite(+now)) return { valid: false };
     const lines = rows.map(l => {
       const item = l.menuItemId ? items.get(l.menuItemId) : null;
       const gross = l.displayTotal ?? l.total;

@@ -20,6 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ApiError } from '../../api/client';
 import type { SaleItem, SaleOptionGroup, Ticket, TicketCommand } from '../../lib/pos';
 import { CommandQueue, type CommandQueueOptions } from './commandQueue';
+import { requiresOnlinePrice } from './automaticPricing';
 import { useOffline } from './offline/OfflineContext';
 import { cmdLineId, isTmpLine, type NewOutboxEntry, type OutboxEntry } from './offline/outbox';
 import { QUEUEABLE_COMMANDS } from './offline/rebase';
@@ -284,7 +285,7 @@ export function useTicket(
       const before = optimisticNow();
       // Para alınmadan, ayırmadan, fiş basılmadan ve kuyruğa yazılmadan önce son denetim.
       if (before.needsGuestCount) throw new ApiError(409, 'Servis bedeli için kişi sayısını girin.', 'POS_GUEST_COUNT_REQUIRED');
-      if (before.localPriceIssue) {
+      if (before.localPriceIssue || requiresOnlinePrice(rt.pricing, before.orderType)) {
         throw new ApiError(409, 'Net tutar doğrulanamadı. Ana kasadan kontrol etmeden ödeme almayın.', 'POS_HUB_PRICE_UNKNOWN');
       }
       const left = typeof before.remaining === 'number' ? before.remaining : Math.max(0, before.total - (before.paidTotal ?? 0) - (before.pendingTotal ?? 0));
@@ -472,7 +473,14 @@ export function useTicket(
     return open ? rt.localTicket(open) : server;
   }, [server, ticketEntries, rt, pricing]);
   const pendingOps = useMemo(() => [...opsOf(ticketEntries), ...direct], [ticketEntries, direct, opsOf]);
-  const view = useMemo(() => applyOptimistic(base, pendingOps, items, groups, pricing), [base, pendingOps, items, groups, pricing]);
+  const local = rt.offline || ticketEntries.length > 0 || !!base?.localOnly;
+  const view = useMemo(() => {
+    const v = applyOptimistic(base, pendingOps, items, groups, pricing);
+    if (local && v?.status === 'OPEN' && !v.localPriceIssue && requiresOnlinePrice(pricing, v.orderType)) {
+      return { ...v, localPriceIssue: 'INCOMPLETE' as const };
+    }
+    return v;
+  }, [base, pendingOps, items, groups, pricing, local]);
   const busy = direct.length > 0 || ticketEntries.some(inFlight);
   const queued = ticketEntries.filter((e) => !inFlight(e)).length;
   // D1-15: bu adisyonun gönderilmeyi bekleyen bütün komutları (kalıcı kuyruk + sunucuya giden).

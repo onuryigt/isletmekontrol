@@ -9,6 +9,7 @@ import type { SaleItem, Ticket, TicketCommand } from '../../../../lib/pos';
 import { applyOptimistic } from '../../ticketModel';
 import type { OutboxEntry } from '../outbox';
 import { fromHubTicket, hubView } from './adapt';
+import { autoPromotions, NO_SERVICE } from './fiyatOrnekleri';
 import type { HubTicket } from './protocol';
 import { payStale } from './server';
 
@@ -61,7 +62,9 @@ function serverTicket(rows: Row[], t: Terms = {}): Ticket {
 
 const MENU: Record<string, number> = { tost: 10_000, cay: 2_000, simit: 333, pogaca: 1_001 };
 const items = new Map(Object.entries(MENU).map(([id, unit]) => [id, { id, categoryId: null, name: id, code: null, barcode: null, price: unit, taxRateBp: 1000, color: null, sortOrder: 0, kind: 'ITEM', groupIds: [], slots: [] } as SaleItem]));
-const menu = { items, groups: new Map() };
+/** Güncel sunucu: kampanya listesi geldi ve boş. */
+const pricing = { policy: NO_SERVICE, autoPromotions: autoPromotions() };
+const menu = { items, groups: new Map(), pricing };
 
 /** Bekleyen komutun sunucudaki etkisi (ekleme ayrı satır; adet değişince seçenekler de çarpılır). */
 function applyToRows(rows: Row[], cmds: TicketCommand[]): Row[] {
@@ -89,7 +92,7 @@ function expectPayable(base: Ticket, cmds: TicketCommand[], total: number, remai
   expect(second).toMatchObject({ total, remaining });
   // İşlemler ikinci kasanın kendi kuyruğundaysa: yayından ayıklanır, ekranda bir kez uygulanır.
   const own = new Set(cmds.map((_, k) => opId(k)));
-  const mine = applyOptimistic(fromHubTicket(wire(view.ticket), own), cmds.map((cmd, k) => ({ opId: opId(k), cmd, queued: true, outbox: true })), items)!;
+  const mine = applyOptimistic(fromHubTicket(wire(view.ticket), own), cmds.map((cmd, k) => ({ opId: opId(k), cmd, queued: true, outbox: true })), items, undefined, pricing)!;
   expect(mine.localPriceIssue).toBeUndefined();
   expect(mine).toMatchObject({ total, remaining });
   expect(payStale({ type: 'PAY', amount: remaining, expectedRemaining: remaining }, view)).toBeNull();
@@ -135,7 +138,7 @@ const plain: [string, Row[], Terms, number][] = [
 ];
 
 describe('sunucu hesabıyla karşılaştırma · kuyrukta fiyat değişikliği yok', () => {
-  it.each(['money.ts', 'pricing.ts'])('ekrandaki %s kopyası sunucudaki kaynakla birebir aynı', (name) => {
+  it.each(['money.ts', 'pricing.ts', 'promotions.ts'])('ekrandaki %s kopyası sunucudaki kaynakla birebir aynı', (name) => {
     const copy = readFileSync(join(__dirname, '../../../../lib/posPricing', name), 'utf8').split('\n').slice(1).join('\n');
     expect(copy, 'node apps/web/scripts/sync-pricing.mjs').toBe(readFileSync(join(__dirname, '../../../../../../api/src/pos', name), 'utf8'));
   });
@@ -263,7 +266,7 @@ describe('yüzde indiriminin tavanı (maxAmount)', () => {
     for (const cmd of [add('cay'), remove('C'), setQty('C', 1)]) {
       expectStopped(base, [cmd]);
       // Adisyonu sunucudan bilen kasanın kendi ekranı da ödemeyi durdurur.
-      expect(applyOptimistic(base, [{ opId: opId(0), cmd, queued: true }], items)?.localPriceIssue).toBe('INCOMPLETE');
+      expect(applyOptimistic(base, [{ opId: opId(0), cmd, queued: true }], items, undefined, pricing)?.localPriceIssue).toBe('INCOMPLETE');
     }
   });
 
@@ -295,7 +298,7 @@ describe('fiyatı değiştirmeyen işlem', () => {
     const same = { total: 12_345, taxTotal: 1_111, subtotal: 14_001, discountTotal: 1_656, remaining: 12_345 };
     expect(hubView(base, queue([cmd]), () => undefined, menu).ticket).toMatchObject({ net: 12_345, ...same });
     expect(seenBy2(base, [cmd])).toMatchObject(same);
-    const own = applyOptimistic(base, [{ opId: opId(0), cmd, queued: true }], items)!;
+    const own = applyOptimistic(base, [{ opId: opId(0), cmd, queued: true }], items, undefined, pricing)!;
     expect(own).toMatchObject(same);
     expect(own.localPriceIssue).toBeUndefined();
     expect(own.lines.map((l) => l.netTotal)).toEqual(base.lines.map((l) => l.netTotal));
