@@ -1,3 +1,4 @@
+import { readDemo } from '../../components/DemoNotice';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import {
   Accordion,
@@ -159,7 +160,7 @@ export function LandingPage({ page }: { page?: SitePath }) {
 
       {sections['/sss']}
 
-      <Container maxWidth="md" sx={{ mb: 6 }}>
+      {!readDemo() && <Container maxWidth="md" sx={{ mb: 6 }}>
         <Box sx={{ textAlign: 'center', p: { xs: 4, md: 6 }, borderRadius: '32px', bgcolor: brandColors.graphite, color: 'white' }}>
           <Typography variant="h4" component="h2" sx={{ fontSize: { xs: '1.5rem', md: '2rem' } }}>
             Bugün başlayın
@@ -169,7 +170,7 @@ export function LandingPage({ page }: { page?: SitePath }) {
             Ücretsiz hesap açın
           </Button>
         </Box>
-      </Container>
+      </Container>}
     </SiteLayout>
   );
 }

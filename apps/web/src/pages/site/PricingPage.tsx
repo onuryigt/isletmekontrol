@@ -1,3 +1,4 @@
+import { readDemo } from '../../components/DemoNotice';
 import CheckIcon from '@mui/icons-material/Check';
 import {
   Alert,
@@ -248,7 +249,7 @@ function Calculator({ p, period, onPeriod }: { p: Plans; period: BillingPeriod; 
           </Stack>
           {quote.isError && <ErrorAlert error={quote.error} />}
           {valid && quote.data && <QuoteSummary q={quote.data} />}
-          <Button
+          {!readDemo() && <><Button
             component={RouterLink}
             to={siteLinks.signup + planIntentSearch({ branches: valid ? branches : 1, period })}
             variant="contained"
@@ -258,7 +259,7 @@ function Calculator({ p, period, onPeriod }: { p: Plans; period: BillingPeriod; 
           </Button>
           <Typography variant="caption" color="text.secondary" textAlign="center">
             Kayıtta kart bilgisi istenmez. Deneme bitmeden abonelik ekranından ödeme yaparsanız seçtiğiniz plan orada hazır gelir.
-          </Typography>
+          </Typography></>}
         </Stack>
       </CardContent>
     </Card>
