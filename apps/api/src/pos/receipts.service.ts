@@ -10,6 +10,7 @@ import { Prisma } from '@prisma/client';
 
 import { zonedInstant } from '../common/clock';
 import { PrismaService } from '../db/prisma.service';
+import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import type { StaffCtx } from './pos-auth.service';
 import type { ReceiptQueryDto } from './pos-d1a.dto';
 import { PAID_STATUSES } from './payments';
@@ -129,18 +130,19 @@ export class PosReceiptsService {
       const t = await tx.posTicket.findFirst({ where: { id, accountId: ctx.accountId, branchId: ctx.branchId, status: { in: ['PAID', 'CANCELLED'] } }, include: INCLUDE });
       if (!t) throw new NotFoundException('Adisyon bulunamadı.');
       const events = await tx.posTicketEvent.findMany({ where: { accountId: ctx.accountId, ticketId: id }, orderBy: [{ createdAt: 'asc' }, { versionAfter: 'asc' }] });
+      const branch = { id: ctx.branchId, businessId: ctx.businessId };
+      const showCost = seesCost(ctx.access, [branch]);
       const view = ticketView(t);
       const removed = removedRows(t.lines)
         .map((l) => ({ id: l.id, name: l.name, quantity: Number(l.quantity), total: l.total, removedAt: l.removedAt, removedByName: l.removedByName, addedByName: l.addedByName }));
-      const branch = { id: ctx.branchId, businessId: ctx.businessId };
       return {
         ...receiptRow(view),
         ticket: view,
         removedLines: removed,
-        events: events.map((e) => ({ id: e.id, type: e.type, label: eventLabel(e.type, e.payload), actorName: e.actorName, createdAt: e.createdAt, payload: e.payload, amount: e.amount })),
+        events: events.map((e) => ({ id: e.id, type: e.type, label: eventLabel(e.type, e.payload), actorName: e.actorName, createdAt: e.createdAt, payload: eventPayloadFor(e.type, e.payload, showCost), amount: e.amount })),
         priceChanges: events
           .filter((e) => (PRICE_EVENT_TYPES as readonly string[]).includes(e.type))
-          .map((e) => ({ id: e.id, type: e.type, label: EVENT_LABEL[e.type] ?? e.type, actorName: e.actorName, createdAt: e.createdAt, payload: e.payload, amount: e.amount })),
+          .map((e) => ({ id: e.id, type: e.type, label: EVENT_LABEL[e.type] ?? e.type, actorName: e.actorName, createdAt: e.createdAt, payload: eventPayloadFor(e.type, e.payload, showCost), amount: e.amount })),
         can: {
           reprint: ctx.access.coversBranch('POS_REPRINT', branch),
           reopen: t.status === 'PAID' && !t.refundedTotal && ctx.access.coversBranch('POS_REOPEN', branch),
