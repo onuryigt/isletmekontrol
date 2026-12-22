@@ -239,6 +239,15 @@ export class OutboxFullError extends Error {
 const TMP = /^tmp-/;
 export const isTmpLine = (id: string | undefined | null): id is string => !!id && TMP.test(id);
 
+/** Yalnız adisyona yansıyan tutar. Alınan nakit ve imza kuyrukta aynen kalır. */
+export function ticketCommand(e: Pick<OutboxEntry, 'cmd' | 'hubExcess'>): TicketCommand | undefined {
+  const cmd = e.cmd;
+  if (cmd?.type !== 'PAY' || !e.hubExcess) return cmd;
+  const amount = (cmd.amount ?? 0) - e.hubExcess;
+  if (amount <= 0) return undefined;
+  return { ...cmd, amount, ...(cmd.tendered != null ? { tendered: cmd.tendered - e.hubExcess } : {}) };
+}
+
 /** Komutun hedef kalemi (varsa). */
 export function cmdLineId(cmd: TicketCommand | undefined): string | undefined {
   if (!cmd) return undefined;

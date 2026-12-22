@@ -310,6 +310,7 @@ export function payStale(cmd: Record<string, unknown>, view: HubTicketView | nul
 // ------------------------------------------------------------ çekirdek
 
 export interface HubServerDeps {
+  pendingAmount?: (terminalId: string, ticketId: string) => Promise<number | undefined>;
   /** Ana kasanın terminal kimliği ve görünen adı. */
   terminalId: string;
   name: string;
@@ -556,7 +557,7 @@ export class HubServer {
       // ana kasa reddetmez (karar bulutta: işlenir ya da kasa farkı); ayırma bırakılır.
       if (e.cmd?.type === 'PAY') {
         const cmd = e.cmd as unknown as Record<string, unknown>;
-        if (cmd.reserve === true) return { status: 200, body: this.reservePay(e, cmd, now) };
+        if (cmd.reserve === true) return { status: 200, body: await this.reservePay(e, cmd, now) };
         // Eski bir cihaz uyarıdan sonra nakdi zaten almış olabilir. Orijinal tutar ve
         // imza aynen kayda girer. Adisyonda ve yayında yalnız kalana kadarını göster.
         const t = this.d.ticket(e.ticketId)?.ticket;
@@ -645,7 +646,7 @@ export class HubServer {
     const key = entry.ticketId;
     const cmd = entry.cmd as unknown as Record<string, unknown>;
     let initial: HubTicket | undefined;
-    const check = () => {
+    const check = async () => {
       const now = this.d.now();
       const view = this.d.ticket(key);
       initial = view?.ticket;
@@ -653,7 +654,7 @@ export class HubServer {
       return this.reservePay(entry, cmd, now);
     };
     const first = await this.serial(async () => {
-      const reply = check();
+      const reply = await check();
       if (reply.result === 'accepted') {
         const held = this.payReservations.get(key);
         if (held) held.localOp = entry.opId;
@@ -700,7 +701,7 @@ export class HubServer {
   }
 
   /** §24 ödeme ayırması (yalnız bellek; günlüğe ve kuyruğa yazılmaz). */
-  private reservePay(e: HubEntry, cmd: Record<string, unknown>, now: number): CommandResponse {
+  private async reservePay(e: HubEntry, cmd: Record<string, unknown>, now: number): Promise<CommandResponse> {
     const who = e.origin.terminalId;
     const max = HUB_LIMITS.payReserveMaxMs;
     for (const [id, r] of this.payReservations) if (!r.localOp && r.until <= now && now >= r.since + 2 * max) this.payReservations.delete(id);
@@ -712,6 +713,20 @@ export class HubServer {
       return this.reject(e, 'PAY_BUSY', `Ana kasada ödeme işlemi sürüyor (${held.name}). İşlem bitene kadar para almayın.`, {
         ticket: this.view(e.ticketId, now), paymentInProgress: true, paymentTerminal: held.name,
       });
+    }
+    // Yeniden açıldığında bellekte ayırma kalmaz. Diske yazılmış fişin
+    // sonucu bilinmeden diğer kasaya yeni bir tahsilat izni verilemez.
+    if (this.d.pendingAmount) {
+      let amount: number | undefined;
+      let unreadable = false;
+      try { amount = await this.d.pendingAmount(this.d.terminalId, e.ticketId); }
+      catch { unreadable = true; }
+      if (unreadable || amount !== undefined) {
+        return this.reject(e, 'PAY_BUSY', 'Ana kasada ödeme belirsiz. Tekrar para almayın.', {
+          ticket: this.view(e.ticketId, now), paymentInProgress: true, paymentTerminal: this.d.name,
+          paymentUncertain: true, pendingAmount: amount,
+        });
+      }
     }
     // Başka kasanın geçici ayırmasında kasiyerin o kasaya sorması gerekir.
     if (held && held.until > now && held.terminalId !== who) {

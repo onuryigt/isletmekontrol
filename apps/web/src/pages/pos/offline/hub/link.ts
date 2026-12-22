@@ -22,6 +22,9 @@ import type { OpError } from '../rebase';
 import { HUB_HANDOVER_CODES, HUB_READ_NEEDS_STAFF } from '../sync';
 import { requiresOnlinePrice } from '../../automaticPricing';
 import { fromHubTicket, type HubLocalTicket, type HubMenu, hubView, signedOpen } from './adapt';
+import type { Snapshots } from '../snapshots';
+import { ApiError } from '../../../../api/client';
+import { canReadSnapshot } from '../../posApi';
 import { clearHubInbox, clearStaleHubConfig, drainHubInbox, HUB_EVENT, localStorageRelay, readRelayLink, readRelayState, readShellStatus, shellSupportsHub, writeHubConfig, writeHubReply, writeHubState } from './channel';
 import { chooseRoute, HubLiveness, type HubLight, HubMirror, type HubRoute, hubRejectionToOpError, relayEntry, type RelayTransport, toHubEntry } from './client';
 import { type CommandResponse, HUB_LIMITS, hubError, type HubLine, type HubPrintReport, type HubTicket, RELAYABLE_COMMANDS, relayablePay, type RelayedOutboxEntry, type StateQuery } from './protocol';
@@ -102,11 +105,14 @@ export interface HubSnapshot {
 const NONE: HubSnapshot = { role: 'none', hubName: null, light: null, route: null, devices: 0, pending: 0, conflicts: 0, waiting: 0, tickets: [], shellCode: null, shellMessage: null, printIssue: null };
 
 export interface HubLinkDeps {
+  pendingAmount?: (terminalId: string, ticketId: string) => Promise<number | undefined>;
   app: string;
   store?: Store;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   terminalId: () => string;
+  roleOwner?: () => string;
+  snapshots?: Pick<Snapshots, 'saveHubRole' | 'loadHubRole'>;
   /** Kasa ayar kaydındaki isteğe bağlı şube. */
   branchId?: () => string | undefined;
   fetchAssignment: () => Promise<HubAssignment>;
@@ -163,7 +169,13 @@ const CONFIG_TTL_MS = 30_000;
 
 export class HubLink {
   private info: HubInfo | null = null;
+  private owner = '';
+  private generation = 0;
+  private restoring = false;
+  private verifyClient = false;
+  private waitingForShell = false;
   private server: HubServer | null = null;
+  private readonly paying = new Set<string>();
   readonly liveness = new HubLiveness();
   readonly mirror = new HubMirror();
   private routeNow: HubRoute | null = null;
@@ -174,6 +186,9 @@ export class HubLink {
   private dirty = true;
   private lastStatus = '';
   private epochSeenAt: number | null = null;
+  // Oturum kapanır veya cihazın ana kasa bağlantısı değişirse eski aktarım
+  // aynı işlem kimliğiyle yeni ekrana gelen yanıtı okuyamaz.
+  private relaySession = new AbortController();
   private pumping: Promise<void> | null = null;
   /** Ana kasa: fişi basılmakta olan aktarılmış SEND'ler (bitene kadar buluta gönderilmez). */
   private printing = new Set<string>();
@@ -247,37 +262,99 @@ export class HubLink {
 
   // ------------------------------------------------------------ rol
 
-  /**
-   * Rolü sunucudan öğrenir ve kabuğa iletir. Bağlantı yoksa ya da kabuk yoksa
-   * eldeki rol sürer (kabuk son ayarı kendisi saklar).
-   */
+  forgetRole() {
+    ++this.generation;
+    this.verifyClient = this.restoring = this.waitingForShell = false;
+    this.owner = '';
+    this.setInfo(null);
+  }
+
+  /** Yenilenen ekranda bağlantı kurulmadan eski bakiyeyi kesin kabul etme. */
+  get needsPaymentCheck() {
+    return this.restoring || this.verifyClient ||
+      (!this.info && this.available() && readShellStatus(this.store)?.role === 'client');
+  }
+
   async refresh(): Promise<void> {
-    if (!this.available() || !this.d.terminalId()) {
+    const device = this.d.terminalId();
+    const owner = this.d.roleOwner?.() ?? device;
+    if (owner !== this.owner) {
+      this.forgetRole();
+      this.owner = owner;
+    }
+    const generation = ++this.generation;
+    const current = () => generation === this.generation && this.d.terminalId() === device;
+    if (!this.available() && this.info?.role === 'hub' && this.info.terminalId === device && this.paying.size) return;
+    this.waitingForShell = !this.available();
+    this.restoring = false;
+    if (this.waitingForShell || !device) {
       this.setInfo(null);
+      // Ekran kasa uygulamasından önce hazır olabilir. Kayıtlı görevi çalıştırma,
+      // yalnızca bilinen ikinci kasanın eski bakiyeden tahsilatını önle.
+      if (device && this.d.snapshots && !this.verifyClient) {
+        this.restoring = true;
+        try {
+          const cached = await this.d.snapshots.loadHubRole(owner, device);
+          if (current() && cached?.role === 'client') this.verifyClient = true;
+        } finally {
+          if (current()) this.restoring = false;
+        }
+      }
       return;
     }
-    let res: HubAssignment;
+    this.restoring = !!this.d.snapshots && !this.info;
+    // Rol kaydı yoksa veya eskimişse uygulamanın ikinci kasa işaretini
+    // tek kasa kabul etme. Yetkili yanıt gelene kadar bu koruma sürer.
+    if (!this.info && readShellStatus(this.store)?.role === 'client') this.verifyClient = true;
     try {
-      res = await this.d.fetchAssignment();
-    } catch {
-      return;
+      const res = await this.d.fetchAssignment();
+      if (!current()) return;
+      const hub = res && typeof res === 'object' ? res.hub ?? null : null;
+      const info = hub ? publicHubInfo(hub) : null;
+      this.verifyClient = false;
+      writeHubConfig(device, hub, this.now(), this.store, this.d.branchId?.());
+      this.setInfo(info);
+      await this.d.snapshots?.saveHubRole(owner, info);
+    } catch (error) {
+      if (!current()) return;
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+        this.setInfo(null);
+        await this.d.snapshots?.saveHubRole(owner, null);
+        return;
+      }
+      if (this.info || !this.d.snapshots || !canReadSnapshot(error)) return;
+      const info = await this.d.snapshots.loadHubRole(owner, device);
+      if (!current() || !info || !this.available()) return;
+      const shell = readShellStatus(this.store);
+      if (shell?.code === 'HUB_EPOCH' || (shell?.role === 'client' && info.role === 'hub')) return;
+      this.verifyClient = info.role === 'client';
+      this.setInfo(info);
+      // Kabuğa eksik yapılandırma yazılmaz. Yerel bağlantıyı ilk ödemeden önce oku.
+      if (info.role === 'client') await this.slow();
+    } finally {
+      if (current()) this.restoring = false;
     }
-    const hub = res && typeof res === 'object' ? res.hub ?? null : null;
-    writeHubConfig(this.d.terminalId(), hub, this.now(), this.store, this.d.branchId?.());
-    this.setInfo(hub ? publicHubInfo(hub) : null);
   }
 
   private setInfo(info: HubInfo | null) {
     const prev = this.info;
     this.info = info;
     if (prev?.role !== info?.role || prev?.terminalId !== info?.terminalId || prev?.epoch !== info?.epoch) {
+      if (prev?.role === 'client' && !this.relaySession.signal.aborted) {
+        this.relaySession.abort();
+        this.relaySession = new AbortController();
+      }
       this.server = null;
+      this.routeNow = null;
+      this.lastLinkAt = 0;
+      this.lastStateKey = '';
       this.mirror.reset();
       this.published.clear();
       this.dirty = true;
       if (info?.role === 'hub') {
         clearHubInbox(this.store);
         this.server = new HubServer({
+          pendingAmount: this.d.pendingAmount,
           terminalId: info.terminalId,
           name: info.name ?? 'Ana kasa',
           app: this.d.app,
@@ -323,6 +400,7 @@ export class HubLink {
 
   start() {
     if (this.timers.length) return;
+    if (this.relaySession.signal.aborted) this.relaySession = new AbortController();
     this.unsub = this.d.outbox.subscribe(() => {
       this.dirty = true;
     });
@@ -342,6 +420,8 @@ export class HubLink {
   }
 
   stop() {
+    ++this.generation;
+    this.relaySession.abort();
     for (const t of this.timers.splice(0)) clearInterval(t);
     this.unsub?.();
     this.unsub = null;
@@ -434,8 +514,16 @@ export class HubLink {
   async slow(): Promise<void> {
     clearStaleHubConfig(this.now(), CONFIG_TTL_MS, this.store);
     await this.recoverPrints();
+    if (this.waitingForShell && this.available() && this.d.terminalId()) {
+      await this.refresh();
+      return;
+    }
     if (!this.info) return;
     if (!this.available()) {
+      // Kasa uygulaması yazıcıyı beklerken canlılık bildirimi gecikebilir.
+      // Kimlik ve görev değişiklikleri yine setInfo üzerinden işlenir.
+      if (this.info.role === 'hub' && this.paying.size) return;
+      this.waitingForShell = true;
       this.setInfo(null);
       return;
     }
@@ -824,9 +912,10 @@ export class HubLink {
   }
 
   private async flushQueue(): Promise<void> {
+    const { signal } = this.relaySession;
     const stopped = new Set<string>();
     for (const e of this.d.outbox.entries()) {
-      if (this.routeNow !== 'hub') break;
+      if (signal.aborted || this.routeNow !== 'hub') break;
       if (stopped.has(e.ticketId)) continue;
       if (e.relay?.relayState === 'relayed') continue;
       if (e.hubPrint?.state === 'printing' || this.printing.has(e.opId) || e.state !== 'queued' || !relayable(e)) {
@@ -867,7 +956,9 @@ export class HubLink {
     const name = this.d.terminalName?.()?.trim();
     if (name) entry.origin.terminalName = name.slice(0, 80);
     const previous = reask && e.relay ? { ...e.relay, relayState: 'sending' as const, requestId: this.d.newId(), maybeRelayed: true } : e.relay;
+    const { signal } = this.relaySession;
     const out = await relayEntry(entry, previous, {
+      signal,
       transport: this.transport,
       liveness: this.liveness,
       app: this.d.app,
@@ -881,6 +972,7 @@ export class HubLink {
       },
       keepGoing: () => (reask ? this.liveness.reachable(this.now()) : this.routeNow === 'hub') && this.d.outbox.byOp(e.opId)?.state === 'queued',
     });
+    if (signal.aborted) return false;
     this.emit();
     if (out.kind === 'relayed') {
       const cur = this.d.outbox.byOp(e.opId);
@@ -925,10 +1017,15 @@ export class HubLink {
     if (!server || this.info?.role !== 'hub') return null;
     const entry = toHubEntry(draft);
     entry.origin.terminalName = this.info.name ?? 'Ana kasa';
-    return server.localPayment(entry, print, async (remaining) => {
-      if (server !== this.server) return null;
-      return commit(remaining);
-    });
+    this.paying.add(draft.opId);
+    try {
+      return await server.localPayment(entry, print, async (remaining) => {
+        if (server !== this.server) return null;
+        return commit(remaining);
+      });
+    } finally {
+      this.paying.delete(draft.opId);
+    }
   }
 
   /**
@@ -947,12 +1044,14 @@ export class HubLink {
     | { kind: 'waiting' }
   > {
     if (this.info?.role !== 'client' || this.routeNow !== 'hub' || !e.cmd || !relayablePay(e.cmd as unknown as Record<string, unknown>)) return { kind: 'unreachable' };
-    if (!await this.previousPaymentSent(e.ticketId, timeoutMs)) return { kind: 'waiting' };
+    const { signal } = this.relaySession;
+    if (signal.aborted || !await this.previousPaymentSent(e.ticketId, timeoutMs)) return { kind: 'waiting' };
     const entry = toHubEntry({ ...e, opId: this.d.newId(), cmd: { ...e.cmd, reserve: true } as unknown as TicketCommand });
     const name = this.d.terminalName?.()?.trim();
     if (name) entry.origin.terminalName = name.slice(0, 80);
     const deadline = this.now() + timeoutMs;
     const out = await relayEntry(entry, undefined, {
+      signal,
       transport: this.transport,
       liveness: this.liveness,
       app: this.d.app,
@@ -964,6 +1063,7 @@ export class HubLink {
       timeoutMs: Math.max(200, timeoutMs),
       retryMs: [250, 500],
     }).catch(() => null);
+    if (signal.aborted) return { kind: 'waiting' };
     this.emit();
     if (out?.kind === 'relayed') return { kind: 'accepted', response: out.response };
     if (out?.kind === 'rejected') return { kind: 'rejected', response: out.response };
@@ -997,6 +1097,7 @@ export class HubLink {
     if (name) entry.origin.terminalName = name.slice(0, 80);
     const deadline = this.now() + HUB_LIMITS.payMarkWaitMs / 2;
     const out = await relayEntry(entry, { ...e.relay, relayState: 'sending', requestId: this.d.newId(), maybeRelayed: true }, {
+      signal: this.relaySession.signal,
       transport: this.transport,
       liveness: this.liveness,
       app: this.d.app,

@@ -157,6 +157,8 @@ interface DeviceOpts {
   printWait?: HubLinkDeps['printWait'];
   terminalName?: string;
   notify?: HubLinkDeps['notify'];
+  /** Verilirse bağlantının beklemeleri testin elindedir. */
+  sleep?: HubLinkDeps['sleep'];
 }
 
 function device(o: DeviceOpts): Device {
@@ -196,7 +198,7 @@ function device(o: DeviceOpts): Device {
     app: 'test',
     store,
     now: () => o.clock.t,
-    sleep: async () => undefined,
+    sleep: o.sleep ?? (async () => undefined),
     terminalId: () => (o.role === 'hub' ? 'hub-1' : 'kasa-2'),
     fetchAssignment: async () => {
       dev.fetched++;
@@ -1558,5 +1560,115 @@ describe('§24: ikinci kasadan kesintide nakit (ana kasaya önce sorulur)', () =
     k3.clock.t += HUB_LIMITS.payMarkWaitMs + 1;
     expect(k3.hub.link.holds(held)).toBe(false);
     expect(k3.notes.hub.join('\n')).toMatch(/Fiş belirsiz/);
+  });
+});
+
+describe('ikinci kasanın ekranı yeniden kurulurken geciken ana kasa yanıtı', () => {
+  /** Beklemeler elle ilerler: hangi ekranın önce baktığı makinenin hızına bağlı değildir. */
+  function bekleme() {
+    const sirada: (() => void)[] = [];
+    return {
+      sleep: () => new Promise<void>((r) => { sirada.push(r); }),
+      ilerlet: async () => { for (const r of sirada.splice(0)) r(); await dur(); },
+    };
+  }
+  const dur = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
+
+  async function sahne() {
+    const clock = { t: Date.parse('2026-12-20T10:00:00Z') };
+    const cloud = fakeCloud();
+    const hub = device({ role: 'hub', cloud, clock });
+    await hub.outbox.ready;
+    await hub.link.refresh();
+    hub.engine.noteTicket({ id: 's9', number: 9, status: 'OPEN', version: 3, total: 7500, paidTotal: 0, pendingTotal: 0, tableId: null, orderType: 'TAKEAWAY', openedAt: '2026-12-20T09:00:00.000Z', lines: [{ id: 'L1', menuItemId: 'tost', name: 'Tost', quantity: 1, note: null, unitPrice: 7500, total: 7500, displayTotal: 7500, taxRateBp: 1000, children: [] }] } as unknown as Ticket);
+    await hub.link.fast();
+    const db = memoryDb();
+    const store = memStore();
+    /** Aynı kasada (aynı depo ve kayıtlar) ekranı kurar; gerçek `localStorage` kanalı kullanılır. */
+    const ekran = async () => {
+      const b = bekleme();
+      shellUp(store, clock.t);
+      const d = device({ role: 'client', cloud, clock, db, store, sleep: b.sleep });
+      await d.outbox.ready;
+      // Bekleyen kayıt varsa bu turlar ana kasa yanıtını bekler; test onları ayrıca ilerletir.
+      void d.link.refresh();
+      await dur();
+      feed(d, hub, clock);
+      void d.link.slow();
+      await dur();
+      expect(d.link.route).toBe('hub');
+      return { ...d, ilerlet: b.ilerlet };
+    };
+    const kuyruk = () => JSON.parse(store.getItem(HUB_KEYS.relayQueue) ?? '[]') as { opId: string; request: CommandRequest }[];
+    /** Kabuk isteği alır ve ana kasaya götürür; yanıt `teslim` çağrılana kadar yoldadır. */
+    const al = async () => {
+      const q = kuyruk();
+      store.setItem(HUB_KEYS.relayQueue, '[]');
+      const yanit: Record<string, unknown> = {};
+      for (const { opId, request } of q) {
+        const body = { ...request, entry: { ...request.entry, origin: { ...request.entry.origin, sig: SIG } } };
+        hub.store.setItem(HUB_KEYS.inbox, JSON.stringify([{ requestId: request.requestId, path: '/v1/komut', device: 'kasa-2', body, at: clock.t }]));
+        await hub.link.fast();
+        yanit[opId] = JSON.parse(hub.store.getItem(HUB_KEYS.outbox)!)[request.requestId].body;
+      }
+      return { sayi: q.length, teslim: () => store.setItem(HUB_KEYS.relayResults, JSON.stringify(Object.fromEntries(Object.entries(yanit).map(([id, body]) => [id, { kind: 'response', body, latencyMs: 5, at: clock.t }])))) };
+    };
+    const odeme = entry({ ticketId: 's9', cmd: { type: 'PAY', paymentMethodId: 'nakit', amount: 2500, mode: 'AMOUNT', tendered: 2500, expectedRemaining: 7500, localPrinted: [] } as never });
+    return { clock, hub, store, ekran, kuyruk, al, odeme };
+  }
+
+  it('kapanan ekran, yeni ekranın beklediği ödeme yanıtını tüketmez; ana kasada tek ödeme kalır', async () => {
+    const k = await sahne();
+    const eski = await k.ekran();
+    await eski.outbox.add(k.odeme);
+    void eski.link.sendPay(k.odeme.opId);
+    await dur();
+    const ilk = await k.al();
+    expect(ilk.sayi).toBe(1);
+    eski.link.stop();
+
+    const yeni = await k.ekran();
+    void yeni.link.sendPay(k.odeme.opId);
+    await dur();
+    expect(k.kuyruk().map((q) => q.opId)).toEqual([k.odeme.opId]);
+    const ikinci = await k.al();
+    ikinci.teslim();
+    // En kötü sıra: önce kapanmış ekranın okuyucusu uyanır.
+    await eski.ilerlet();
+    await yeni.ilerlet();
+    expect(yeni.outbox.byOp(k.odeme.opId)!.relay?.relayState).toBe('relayed');
+    expect(k.hub.outbox.entries().filter((e) => e.cmd?.type === 'PAY').map((e) => e.opId)).toEqual([k.odeme.opId]);
+  });
+
+  it('kapanan ekranın süresi dolunca yeni ekranın kuyruktaki isteği geri çekilmez', async () => {
+    const k = await sahne();
+    const eski = await k.ekran();
+    await eski.outbox.add(k.odeme);
+    void eski.link.sendPay(k.odeme.opId);
+    await dur();
+    eski.link.stop();
+    k.clock.t += 7_000;
+    const yeni = await k.ekran();
+    void yeni.link.sendPay(k.odeme.opId);
+    await dur();
+    k.clock.t += 1_500;
+    await eski.ilerlet();
+    expect(k.kuyruk().map((q) => q.opId)).toEqual([k.odeme.opId]);
+    (await k.al()).teslim();
+    await yeni.ilerlet();
+    expect(yeni.outbox.byOp(k.odeme.opId)!.relay?.relayState).toBe('relayed');
+  });
+
+  it('kapanan ekran yanıtsız kalan ödemeyi kendi başına yeniden göndermez', async () => {
+    const k = await sahne();
+    const eski = await k.ekran();
+    await eski.outbox.add(k.odeme);
+    void eski.link.sendPay(k.odeme.opId);
+    await dur();
+    expect((await k.al()).sayi).toBe(1);
+    eski.link.stop();
+    k.clock.t += 20_000;
+    for (let i = 0; i < 4; i++) await eski.ilerlet();
+    expect(k.kuyruk()).toEqual([]);
   });
 });

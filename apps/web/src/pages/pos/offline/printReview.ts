@@ -7,6 +7,7 @@ export interface PrintReview {
   ticketId: string;
   terminalId: string;
   membershipId: string;
+  staffName?: string;
   ticket: string;
   amount: number;
   card: boolean;
@@ -33,6 +34,11 @@ export class PrintReviews {
 
   async interrupted(terminalId: string) {
     return (await this.list(terminalId)).filter(item => !this.active.has(item.opId));
+  }
+
+  async pendingAmount(terminalId: string, ticketId: string) {
+    const rows = await this.list(terminalId);
+    return rows.find(row => this.alias(row.ticketId) === this.alias(ticketId))?.amount;
   }
 
   async verify(terminalId: string, ticketId: string) {
