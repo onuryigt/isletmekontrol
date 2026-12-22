@@ -1,7 +1,7 @@
 import { Body, Controller, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { Transform, Type } from 'class-transformer';
-import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 
 import { Access } from '../access/access';
 import { CurrentAccess, RequirePermission } from '../common/decorators';
@@ -25,6 +25,12 @@ export class PanoQueryDto {
   @IsOptional() @Matches(DAY_RE, DAY_MSG) to?: string;
   @IsOptional() @IsUUID() businessId?: string;
   @IsOptional() @IsUUID() branchId?: string;
+}
+
+export class FreshnessQueryDto extends PanoQueryDto {
+  /** Virgülle ayrılmış şubeler: ekranda görünenlerin satırı, 50 satır sınırına takılmadan. */
+  @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? value.split(',').filter(Boolean) : value))
+  @IsArray() @ArrayMaxSize(100, { message: 'En çok 100 şube seçilebilir.' }) @IsUUID('all', { each: true, message: 'Şube geçersiz.' }) branchIds?: string[];
 }
 
 /** u-pano: doğum günü kutlamasının isteğe bağlı kısa notu. */
@@ -104,8 +110,8 @@ export class PanoController {
 
   @Get('freshness')
   @RequirePermission('PANO_VIEW')
-  freshness(@CurrentAccess() access: Access, @Query() q: PanoQueryDto) {
-    return this.pano.freshness(access, q);
+  freshness(@CurrentAccess() access: Access, @Query() { branchIds, ...q }: FreshnessQueryDto) {
+    return this.pano.freshness(access, q, branchIds);
   }
 
   @Get('pulse')
