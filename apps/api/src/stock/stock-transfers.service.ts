@@ -29,6 +29,7 @@ import { transferLineTotal, transferNo } from './stock-calc';
 import { seesTransferCost } from './cost-access';
 import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { StockCostsService } from './stock-costs.service';
+import { lockDocumentNumbers, lockProducts, lockRows } from './stock-locks';
 import { keepStoredPrices, PricedTransferLine } from './stock-transfer-prices';
 import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
 import { reopenRequestsForTransfer, requestsOfTransfer } from './stock-request-shipments';
@@ -315,6 +316,7 @@ export class StockTransfersService {
     const lines = await this.prepare(tx, source, target, { lines: dto.lines.map(({ id: _id, ...l }) => l) });
     const name = await actorName(tx, access);
     const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
+    await lockDocumentNumbers(tx, 'transfer', access.accountId);
     const documentNo = await this.nextNo(tx, iso(day));
     const t = await tx.stockTransfer.create({
       data: {
@@ -335,6 +337,8 @@ export class StockTransfersService {
       },
     });
     await this.writeLines(tx, access.accountId, t.id, lines);
+    // Hemen teslim alınacaksa iki tarafın kartları birlikte, sırayla kilitlenir.
+    if (receiveNow) await lockProducts(tx, lines.flatMap((l) => [l.productId, l.targetProductId]));
     await this.ledger.post(tx, actor, this.outMovements(t, lines, day), { allowNegative: !!dto.force });
     if (receiveNow) {
       await this.receiveIn(tx, actor, t, lines, day);
@@ -373,7 +377,9 @@ export class StockTransfersService {
     });
   }
 
+  /** Transferi kilitleyip okur: durum ve satırlar bu işlem bitene kadar değişmez. */
   private async loadEditable(tx: Tx, access: Access, id: string) {
+    await lockRows(tx, 'stock_transfers', [id]);
     const t = await tx.stockTransfer.findUnique({ where: { id }, include: TRANSFER_INCLUDE });
     if (!t) throw new NotFoundException('Transfer bulunamadı.');
     const sb = await coveredBranch(tx, access, t.sourceBranchId, ['STOCK_TRANSFER']);
@@ -393,6 +399,7 @@ export class StockTransfersService {
       const lines = await this.prepare(tx, { businessId: t.sourceBusinessId }, { businessId: t.targetBusinessId }, { lines: kept });
       const name = await actorName(tx, access);
       const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
+      await lockProducts(tx, [...t.lines, ...lines].map((l) => l.productId));
       await this.ledger.post(tx, actor, await this.reversals(tx, t, 'source', 'Transfer düzeltildi'), { allowNegative: true });
       await tx.stockTransferLine.deleteMany({ where: { transferId: id } });
       await this.writeLines(tx, access.accountId, id, lines);
@@ -422,6 +429,7 @@ export class StockTransfersService {
   receive(access: Access, id: string, dto: ReceiveTransferDto = {}) {
     requireAny(access, ['STOCK_TRANSFER']);
     return this.db.run(access, async (tx) => {
+      await lockRows(tx, 'stock_transfers', [id]);
       const t = await tx.stockTransfer.findUnique({ where: { id }, include: TRANSFER_INCLUDE });
       if (!t) throw new NotFoundException('Transfer bulunamadı.');
       const tb = await coveredBranch(tx, access, t.targetBranchId, ['STOCK_TRANSFER']);
@@ -446,6 +454,7 @@ export class StockTransfersService {
       const short = counted.some((c) => c.short.gt(0));
       if (short && !dto.shortageAction) throw new BadRequestException('Eksik gelen ürün var: eksik miktarın kaynağa geri mi alınacağını yoksa yolda kayıp mı sayılacağını seçin.');
       const shortageAction = short ? dto.shortageAction! : null;
+      await lockProducts(tx, t.lines.flatMap((l) => [l.productId, l.targetProductId]));
       // Sağlam gelen miktar hedefe girer (sıfır kalan satır yazılmaz).
       await this.receiveIn(tx, actor, t, lines.filter((l) => !l.targetQuantity.isZero()), receiveDay);
       // Kaynak düzeltmesi: eksik geri alınırsa kaynağa giriş, fazla gelense kaynaktan ek çıkış.
@@ -507,6 +516,8 @@ export class StockTransfersService {
       const name = await actorName(tx, access);
       const reason = dto.reason.trim();
       const actor: LedgerActor = { accountId: access.accountId, userId: access.userId, name };
+      // Talep satırları ürünlerden önce kilitlenir (sevk de bu sırayı izler).
+      await lockRows(tx, 'stock_product_requests', (await requestsOfTransfer(tx, id)).map((r) => r.id));
       const inputs = [...(await this.reversals(tx, t, 'source', reason)), ...(await this.reversals(tx, t, 'target', reason))];
       await this.ledger.post(tx, actor, inputs, { allowNegative: true });
       if (t.status === 'RECEIVED' && t.targetBusinessId !== t.sourceBusinessId) await this.costs.cancelRecords(tx, 'TRANSFER', t.id);

@@ -22,6 +22,7 @@ import { seesTransferCost } from './cost-access';
 import { differenceNotePdf, differenceOf } from './stock-difference-note';
 import { dec } from './stock';
 import { transferLineTotal } from './stock-calc';
+import { lockRows } from './stock-locks';
 import { invoiceUnitPrice, StockTransfersService } from './stock-transfers.service';
 
 @Injectable()
@@ -47,6 +48,10 @@ export class StockDifferenceInvoiceService {
     try {
       return await this.db.run(access, async (tx) => {
         if (!(await isModuleEnabled(tx, 'FINANCE'))) throw new ConflictException({ statusCode: 409, code: 'MODULE_DISABLED', message: 'Fark faturası için ön muhasebe modülü açık olmalı.' });
+        // Aynı transfere iki taslak açılmasın; transfer bu arada iptal edildiyse açılmaz.
+        await lockRows(tx, 'stock_transfers', [transferId]);
+        const now = await tx.stockTransfer.findUniqueOrThrow({ where: { id: transferId }, select: { status: true } });
+        if (now.status !== 'RECEIVED') throw new ConflictException('Fark faturası yalnız teslim alınmış transferde açılır.');
         const open = await tx.ledgerInvoice.findFirst({ where: { differenceOfTransferId: transferId, status: { not: 'CANCELLED' } }, select: { id: true } });
         if (open) throw new ConflictException({ statusCode: 409, code: 'DIFFERENCE_DRAFT_EXISTS', message: 'Bu transfer için açık bir fark faturası taslağı zaten var.' });
         const inputs: LineInput[] = rows.map(({ l, d }) => {

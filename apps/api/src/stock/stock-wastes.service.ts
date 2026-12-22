@@ -12,6 +12,7 @@ import { convertQuantity, dec, valueOf } from './stock';
 import { actorName, coveredBranch, coveredWarehouse, documentDay, ensureWasteReasons, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, visibleBranches } from './stock-common';
 import { unitsFor } from './stock-entries.service';
 import { StockLedger } from './stock-ledger';
+import { lockRows } from './stock-locks';
 import { StockPhotoStorage } from './stock-photo-storage';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CancelDto, CreateWastesDto, WasteQueryDto } from './stock.dto';
@@ -285,6 +286,7 @@ export class StockWastesService {
   /** Zayi kaydını iptal eder: miktar ters hareketle stoka geri yazılır. */
   cancel(access: Access, id: string, dto: CancelDto) {
     return this.db.run(access, async (tx) => {
+      await lockRows(tx, 'stock_wastes', [id]);
       const w = await tx.stockWaste.findUnique({ where: { id } });
       if (!w) throw new NotFoundException('Zayi kaydı bulunamadı.');
       const { warehouse, branch } = await coveredWarehouse(tx, access, w.warehouseId, ['STOCK_WASTE']);
@@ -326,6 +328,7 @@ export class StockWastesService {
     let oldKey: string | null = null;
     try {
       await this.db.run(access, async (tx) => {
+        await lockRows(tx, 'stock_wastes', [id]);
         const w = await tx.stockWaste.findUnique({ where: { id }, select: { id: true, branchId: true, status: true, photoKey: true, createdById: true } });
         if (!w) throw new NotFoundException('Zayi kaydı bulunamadı.');
         await coveredBranch(tx, access, w.branchId, ['STOCK_WASTE']);

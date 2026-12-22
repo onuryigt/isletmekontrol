@@ -30,6 +30,7 @@ import { convertQuantity, convertUnitPrice, Dec, dec } from '../stock/stock';
 import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, StockBranch, todayIn, unitMap, UnitRow, unitsFor, visibleBranches } from '../stock/stock-common';
 import { StockEntriesService } from '../stock/stock-entries.service';
 import { LedgerActor } from '../stock/stock-ledger';
+import { lockRows } from '../stock/stock-locks';
 import { NotificationsService } from '../notifications/notifications.service';
 import { checkScoreAlert } from './purchasing-score';
 import { CloseOrderDto, CreateOrderDto, CreateRequestDto, DecisionDto, MatchDto, OrderLineDto, OrderQueryDto, ReceiveDto, RequestQueryDto, RequestsToOrdersDto, ScheduleDto, ScopeQueryDto, SettingsDto, UnmatchQueryDto, UpdateOrderDto } from './purchasing.dto';
@@ -824,6 +825,8 @@ export class PurchasingService {
   receive(access: Access, id: string, dto: ReceiveDto) {
     return this.db.run(access, async (tx) => {
       requireAny(access, ['STOCK_ENTRY']);
+      const receivedOf = async () => new Map((await tx.purchaseOrderLine.findMany({ where: { orderId: id }, select: { id: true, receivedQuantity: true } })).map((l) => [l.id, Number(l.receivedQuantity)]));
+      const before = await receivedOf();
       const { order } = await this.loadOrder(tx, access, id, ['STOCK_ENTRY'], true);
       const { warehouse, branch } = await coveredWarehouse(tx, access, order.warehouseId, ['STOCK_ENTRY'], { active: true });
       if (!RECEIVABLE.includes(order.status as OrderStatus)) throw new ConflictException(order.status === 'DRAFT' ? 'Taslak sipariş teslim alınamaz; önce onaylanmalı.' : 'Bu sipariş artık teslim alınamaz.');
@@ -836,6 +839,10 @@ export class PurchasingService {
         if (seen.has(l.orderLineId)) throw new BadRequestException('Aynı satır iki kez girilmiş.');
         seen.add(l.orderLineId);
       }
+      // Beklerken başka bir teslim işlendiyse ya da ekrandaki teslim miktarı eskiyse aynı mal ikinci kez alınmaz.
+      const shown = new Map(dto.lines.map((l) => [l.orderLineId, l.receivedBefore]));
+      if (order.lines.some((l) => Number(l.receivedQuantity) !== (before.get(l.id) ?? 0) || Number(l.receivedQuantity) !== (shown.get(l.id) ?? Number(l.receivedQuantity))))
+        throw new ConflictException('Belge bu arada değişti; sayfayı yenileyip yeniden deneyin.');
       const receiptDate = documentDay(dto.receiptDate, branch.tz);
       if (receiptDate < order.orderDate) throw new BadRequestException('Teslim tarihi sipariş tarihinden önce olamaz.');
       const name = await actorName(tx, access);
@@ -905,14 +912,17 @@ export class PurchasingService {
   cancelReceipt(access: Access, receiptId: string, dto: CloseOrderDto) {
     return this.db.run(access, async (tx) => {
       requireAny(access, ['STOCK_ENTRY']);
-      const r = await tx.purchaseReceipt.findUnique({ where: { id: receiptId }, include: { lines: true } });
-      if (!r) throw new NotFoundException('Teslim kaydı bulunamadı.');
-      const { order } = await this.loadOrder(tx, access, r.orderId, ['STOCK_ENTRY'], true);
+      const found = await tx.purchaseReceipt.findUnique({ where: { id: receiptId }, select: { orderId: true } });
+      if (!found) throw new NotFoundException('Teslim kaydı bulunamadı.');
+      const { order } = await this.loadOrder(tx, access, found.orderId, ['STOCK_ENTRY'], true);
+      // Teslimin durumu sipariş kilitlendikten sonra okunur.
+      const r = await tx.purchaseReceipt.findUniqueOrThrow({ where: { id: receiptId }, include: { lines: true } });
       if (r.status !== 'ACTIVE') throw new ConflictException('Bu teslim zaten geri alınmış.');
       if (['CLOSED', 'CANCELLED'].includes(order.status)) throw new ConflictException('Kapanmış siparişin teslimi geri alınamaz.');
       if (order.matches.length) throw new ConflictException('Sipariş faturayla eşlenmiş; önce eşlemeyi kaldırın.');
       const name = await actorName(tx, access);
       if (r.stockEntryId) {
+        await lockRows(tx, 'stock_entries', [r.stockEntryId]);
         const entry = await tx.stockEntry.findUnique({ where: { id: r.stockEntryId }, select: { status: true } });
         if (entry?.status === 'ACTIVE') await this.entries.cancelIn(tx, { accountId: access.accountId, userId: access.userId, name }, r.stockEntryId, `Sipariş ${orderNo(order.number)} teslimi geri alındı: ${dto.reason.trim()}`, access);
       }
@@ -994,6 +1004,8 @@ export class PurchasingService {
 
   match(access: Access, id: string, dto: MatchDto) {
     return this.db.run(access, async (tx) => {
+      // Fatura siparişten önce kilitlenir (fatura onayı da bu sırayı izler).
+      await lockRows(tx, 'ledger_invoices', [dto.invoiceId]);
       const { order } = await this.loadOrder(tx, access, id, ['STOCK_MANAGE'], true);
       if (['DRAFT', 'CANCELLED'].includes(order.status)) throw new ConflictException('Taslak ya da iptal edilmiş sipariş faturayla eşlenemez.');
       const inv = await tx.ledgerInvoice.findUnique({ where: { id: dto.invoiceId }, select: { id: true, businessId: true, kind: true, partyType: true, partyId: true, isReturn: true, status: true, documentNo: true, deletedAt: true } });
@@ -1061,7 +1073,9 @@ export class PurchasingService {
     return this.db.run(access, async (tx) => {
       const m = await tx.purchaseInvoiceMatch.findUnique({ where: { id: matchId } });
       if (!m) throw new NotFoundException('Eşleme bulunamadı.');
+      await lockRows(tx, 'ledger_invoices', [m.invoiceId]);
       const { order } = await this.loadOrder(tx, access, m.orderId, ['STOCK_MANAGE'], true);
+      if (!(await tx.purchaseInvoiceMatch.count({ where: { id: matchId } }))) throw new NotFoundException('Eşleme bulunamadı.');
       const received = order.receipts.some((r) => r.status === 'ACTIVE' && r.stockEntryId);
       const inv = await tx.ledgerInvoice.findUnique({ where: { id: m.invoiceId }, select: { documentNo: true, status: true } });
       const stock = q.stock ?? 'KEEP';

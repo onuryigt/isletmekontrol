@@ -49,6 +49,7 @@ import {
 import { effectiveCritical, effectiveLevels, levelKey, loadBranchLevels } from './stock-branch-levels';
 import { seesCost } from './cost-access';
 import { StockLedger } from './stock-ledger';
+import { lockBusinessProducts, lockProducts } from './stock-locks';
 import { ExportFile, exportFile } from './stock-products.service';
 import { AdjustDto, ImportOpeningDto, LevelQueryDto, MovementQueryDto, ResetDto, ScopeQueryDto } from './stock.dto';
 import { tmsg } from '../i18n/msg';
@@ -293,7 +294,9 @@ export class StockLevelsService {
       async (tx) => {
         const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ADJUST']);
         if (dto.confirm.trim() !== RESET_CONFIRM_WORD) throw new BadRequestException(tmsg('Onay için kutuya {kelime} yazın.', { kelime: RESET_CONFIRM_WORD }));
-        const levels = await tx.stockLevel.findMany({ where: { warehouseId: warehouse.id, quantity: { not: 0 } }, select: { productId: true, quantity: true, product: { select: { lastCost: true } } }, orderBy: { productId: 'asc' } });
+        const productIds = (await tx.stockLevel.findMany({ where: { warehouseId: warehouse.id, quantity: { not: 0 } }, select: { productId: true } })).map((l) => l.productId);
+        await lockProducts(tx, productIds);
+        const levels = await tx.stockLevel.findMany({ where: { warehouseId: warehouse.id, productId: { in: productIds }, quantity: { not: 0 } }, select: { productId: true, quantity: true, product: { select: { lastCost: true } } }, orderBy: { productId: 'asc' } });
         if (!levels.length) throw new ConflictException('Bu depoda sıfırlanacak bakiye yok.');
         const batchId = randomUUID();
         const today = dbDay(todayIn(branch.tz));
@@ -460,6 +463,8 @@ export class StockLevelsService {
       async (tx) => {
         const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ADJUST'], { active: true });
         await ensureUnits(tx, access.accountId);
+        // Hareketi olan ürüne açılış yazılmaz: denetim kilitten sonra yapılır, aynı dosya iki kez işlenmez.
+        if (!dto.dryRun) await lockBusinessProducts(tx, warehouse.businessId);
         const rows = await this.planOpening(tx, warehouse.businessId, warehouse.id, dto.rows);
         const valid = rows.filter((r) => r.data);
         const summary = {

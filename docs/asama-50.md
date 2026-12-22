@@ -174,6 +174,30 @@ kartı çıkar.
   gelen giriş stok girişi ekranından ayrıca iptal edilemez (409).
 - İade faturası, satış faturası ve irsaliye stoğu oynatmaz.
 
+## Aynı anda gelen istekler
+
+Belgenin durumunu değiştiren her istek önce belgenin satırını kilitler, durumu
+ve satırları sonra okur (`src/stock/stock-locks.ts`). Aynı belgeye aynı anda
+gelen ikinci istek, birincinin bıraktığı durumu görür ve o durumun 409'unu
+alır; stok bir kez değişir. Kapsam: transfer, stok girişi, zayi, sayım, depo
+sıfırlama, açılış aktarımı, ürün talebi, geri çağırma, satış düşümü, sipariş
+teslimi ve iptali, alış ve iade faturası, fatura eşleme.
+
+- Kilit sırası her yerde aynıdır: fatura, sipariş, stok belgesi ya da satış
+  fişi, ürün talepleri, depo (sayım), belge numarası, ürün kartları. Aynı
+  türden satırlar kimlik sırasıyla kilitlenir. Yeni bir işlem bu sırayı bozarsa
+  iki istek birbirini kilitler.
+- Bir işlem birden çok kez hareket yazacaksa bütün ürünlerini baştan kilitler.
+- Kısmi teslim ve kısmi sevk belgeyi açık bırakır; yinelenen istek durumdan
+  anlaşılmaz. Beklerken miktar değiştiyse 409 "Belge bu arada değişti; sayfayı
+  yenileyip yeniden deneyin." döner. Sonradan yinelenen istek için ekran
+  gördüğü miktarı gönderir: teslimde `lines[].receivedBefore`, talep sevkinde
+  `lines[].shippedBefore` (isteğe bağlı; güncel miktardan farklıysa aynı 409).
+- Yeni belge açan istek (giriş, zayi, transfer) iki kez gelirse iki belge
+  açılır; bunu ayırt edecek bir istek anahtarı yoktur.
+
+Testler: `test/stok-cift-istek.e2e-spec.ts`, `test/satinalma-cift-istek.e2e-spec.ts`.
+
 ## Ekranlar
 
 Stok menüsüne eklendi: Envanter sayımı (`/panel/stok/sayim`, kart

@@ -12,6 +12,7 @@ import { seesCost, seesRecipeCost } from './cost-access';
 import { actorName, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, unitMap, UnitRow, unitsFor, visibleBranches, WarehouseRow } from './stock-common';
 import { CostChange, StockCostsService } from './stock-costs.service';
 import { LedgerActor, StockLedger } from './stock-ledger';
+import { lockRows } from './stock-locks';
 import { syncLotBlocks } from './stock-lot-blocks';
 import { autoLotNo } from './stock-lots';
 import { ExportFile, exportFile } from './stock-products.service';
@@ -444,6 +445,7 @@ export class StockEntriesService {
    * gösterir). Son alış fiyatı kalan girişlere göre yeniden belirlenir.
    */
   async cancelIn(tx: Tx, actor: LedgerActor, id: string, reason: string, access?: Access) {
+    await lockRows(tx, 'stock_entries', [id]);
     const e = await tx.stockEntry.findUnique({ where: { id }, include: { lines: { orderBy: { sortOrder: 'asc' } }, warehouse: { select: { name: true } } } });
     if (!e) throw new NotFoundException('Stok girişi bulunamadı.');
     if (e.status !== 'ACTIVE') throw new ConflictException('Bu giriş zaten iptal edilmiş.');

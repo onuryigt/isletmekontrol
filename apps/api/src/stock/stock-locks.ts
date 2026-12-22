@@ -1,0 +1,39 @@
+/**
+ * Stok, satın alma ve faturada satır kilitleri. Durum ve satırlar kilitten
+ * SONRA okunur; aynı belgeye gelen ikinci istek böylece güncel durumu görür.
+ *
+ * Kilit sırası her yerde aynıdır (ters sıra kilitlenme yaratır):
+ *   1. fatura, 2. sipariş, 3. transfer / stok girişi / zayi / geri çağırma /
+ *   satış fişi, 4. ürün talepleri, 5. depo (sayım), 6. belge numarası,
+ *   7. ürün kartları. Aynı türden birden çok satır kimlik sırasıyla kilitlenir.
+ *   Bir işlem birden çok hareket yazacaksa bütün ürünlerini baştan kilitler.
+ *
+ * `FOR NO KEY UPDATE`: iki yazan yine birbirini bekler, ama satıra yalnızca
+ * yabancı anahtarla bağlanan eklemeler beklemez (satırı ekleyip sonra ürünü
+ * kilitleyen iki istek `FOR UPDATE` ile birbirini kilitlerdi).
+ */
+import { Prisma } from '@prisma/client';
+
+import type { Tx } from '../db/prisma.service';
+
+type LockedTable = 'ledger_invoices' | 'purchase_orders' | 'stock_transfers' | 'stock_entries' | 'stock_wastes' | 'sales' | 'stock_product_requests' | 'stock_products';
+
+/** Satırları kimlik sırasıyla işlem sonuna kadar kilitler. */
+export async function lockRows(tx: Tx, table: LockedTable, ids: Iterable<string>): Promise<void> {
+  const sorted = [...new Set(ids)].sort();
+  if (!sorted.length) return;
+  await tx.$queryRaw(Prisma.sql`SELECT "id" FROM ${Prisma.raw(`"${table}"`)} WHERE "id" = ANY(${sorted}::uuid[]) ORDER BY "id" FOR NO KEY UPDATE`);
+}
+
+/** Ürün kartlarını kilitler: aynı ürünün hareketleri sıraya girer. */
+export const lockProducts = (tx: Tx, ids: Iterable<string>) => lockRows(tx, 'stock_products', ids);
+
+/** İşletmenin bütün kartları: hangi ürünlere yazılacağı kilitten sonra belli olan toplu işlemler. */
+export async function lockBusinessProducts(tx: Tx, businessId: string): Promise<void> {
+  await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "stock_products" WHERE "business_id" = ${businessId}::uuid ORDER BY "id" FOR NO KEY UPDATE`);
+}
+
+/** Hesabın sıradaki belge numarası bir seferde bir isteğe verilir. */
+export async function lockDocumentNumbers(tx: Tx, kind: 'transfer' | 'request', accountId: string): Promise<void> {
+  await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`stock-${kind}:${accountId}`}))`);
+}

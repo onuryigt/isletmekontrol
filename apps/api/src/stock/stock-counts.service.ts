@@ -25,6 +25,7 @@ import { seesCost } from './cost-access';
 import { countDiff } from './stock-calc';
 import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, resolveRange, stockReportDay, StockBranch, todayIn, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { StockLedger } from './stock-ledger';
+import { lockProducts } from './stock-locks';
 import { ExportFile, exportFile } from './stock-products.service';
 import { CountApproveDto, CountApproveLinesDto, CountCheckQueryDto, CountEntriesDto, CountQueryDto, CountRecountDto, CreateCountsDto, ReasonDto } from './stock2.dto';
 import { tmsg } from '../i18n/msg';
@@ -531,6 +532,8 @@ export class StockCountsService {
       const measured = lines.filter(l => l.countedQuantity !== null).map(l => l.productId);
       if (!measured.length) throw new BadRequestException('Henüz hiçbir ürün sayılmadı.');
       if (await this.pendingCard(tx, c, measured)) throw new ConflictException('Önce bu depoda bekleyen sayımı onaylayın veya arşivleyin.');
+      // Bakiye ve hareketler aynı andan okunsun: ürünlere o sırada başka hareket yazılmaz.
+      await lockProducts(tx, lines.map((l) => l.productId));
       const now = new Date();
       const expected = await this.expectedAt(tx, c.warehouseId, lines.map((l) => l.productId), now);
       const costs = await tx.stockProduct.findMany({ where: { id: { in: lines.map((l) => l.productId) } }, select: { id: true, lastCost: true } });
@@ -630,6 +633,7 @@ export class StockCountsService {
       if (dto.approveAll) await tx.stockCountLine.updateMany({ where: { countId: id, countedQuantity: { not: null } }, data: { approved: true } });
       const lines = await tx.stockCountLine.findMany({ where: { countId: id, approved: true, countedQuantity: { not: null } } });
       if (!lines.length) throw new BadRequestException('Onaylanmış satır yok; satırları onaylayın ya da tümünü onaylayarak eşitleyin.');
+      await lockProducts(tx, lines.map((l) => l.productId));
       await this.requireCurrentSnapshot(tx, c, lines.map(l => l.productId));
       const expected = await this.expectedAt(tx, c.warehouseId, lines.map((l) => l.productId), c.snapshotAt!);
       // İkinci sayım zorunluluğu: fark tutarı eşiği aşan satır ikinci kez sayılmadan eşitlenmez.
