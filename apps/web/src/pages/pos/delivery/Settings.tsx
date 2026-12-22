@@ -219,7 +219,9 @@ export function MenuSettings({ p, save, download, upload }: { download: (card?: 
   }
   return <>
     <form className="stack card" onSubmit={submit(f => save('/menu', {
-      ...q, ...images, slides, kiosk: checked(f, 'kiosk'), direct: checked(f, 'direct'), products: products.filter(x => p.items.some(i => i.id === x.itemId)), published: checked(f, 'published'), orders: checked(f, 'orders'), calls: checked(f, 'calls'),
+      ...q, ...images, slides,
+      ...(field(f, 'kioskService') ? { kioskOrderTypes: field(f, 'kioskService').split(',') } : {}),
+      kiosk: checked(f, 'kiosk'), direct: checked(f, 'direct'), products: products.filter(x => p.items.some(i => i.id === x.itemId)), published: checked(f, 'published'), orders: checked(f, 'orders'), calls: checked(f, 'calls'),
       showRequestPrice: checked(f, 'show'), validateProductRequest: checked(f, 'validate'), gps: checked(f, 'gps'), requireName: checked(f, 'requireName'), wifiQr: checked(f, 'wifiQr'),
       ...Object.fromEntries(['start', 'end', 'theme', 'color', 'instagram', 'facebook', 'website', 'wifi', 'social', 'reviews'].map(k => [k, field(f, k)])),
     }))}>
@@ -229,6 +231,14 @@ export function MenuSettings({ p, save, download, upload }: { download: (card?: 
         <Check name="published" label="Yayında" value={q.published} /><Check name="orders" label="Masadan sipariş" value={q.orders} />
         <Check name="direct" label="Masadan doğrudan mutfağa gönder" value={!!q.direct} />
         <Check name="kiosk" label="Kiosk siparişlerini aç" value={!!q.kiosk} />
+        <label>Kiosk servis türü
+          <select name="kioskService" key={q.kioskOrderTypes?.join(',')} defaultValue={q.kioskOrderTypes?.length === 2 ? 'DINE_IN,TAKEAWAY' : q.kioskOrderTypes?.[0] ?? ''}>
+            {!q.kioskOrderTypes?.length && <option value="">Varsayılan · Paket</option>}
+            <option value="TAKEAWAY">Yalnız paket</option>
+            <option value="DINE_IN">Yalnız burada</option>
+            <option value="DINE_IN,TAKEAWAY">Müşteri seçsin · Burada veya paket</option>
+          </select>
+        </label>
         <Check name="calls" label="Garson çağırma" value={q.calls} /><Check name="show" label="Fiyatları göster" value={q.showRequestPrice} />
         <Check name="validate" label="Göndermeden önce müşteriye doğrulat" value={q.validateProductRequest} />
         <Check name="gps" label="Şube konumunu doğrula" value={q.gps} />

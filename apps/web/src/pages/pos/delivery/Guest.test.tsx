@@ -1,3 +1,4 @@
+import { ApiError } from '../../../api/client';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { PosApi } from '../posApi';
@@ -102,6 +103,7 @@ it('X-08/10, E·P-08/08, E·P-10/08,09,11,15,16,23 ve E·P-11/16 · görsel, tem
   expect(within(screen.getByLabelText('Tema')).getAllByRole('option')).toHaveLength(5);
   fireEvent.change(screen.getByLabelText('Tema'), { target: { value: 'SPICE' } });
   click('Kiosk siparişlerini aç'); click('Masadan doğrudan mutfağa gönder');
+  fireEvent.change(screen.getByLabelText('Kiosk servis türü'), { target: { value: 'DINE_IN,TAKEAWAY' } });
   click('Satış kataloğundan içe aktar');
   expect(screen.getByText(/1 ürün eklendi/)).toBeVisible();
   fireEvent.change(screen.getByLabelText('Ürün etiketi'), { target: { value: 'Taze' } });
@@ -110,7 +112,7 @@ it('X-08/10, E·P-08/08, E·P-10/08,09,11,15,16,23 ve E·P-11/16 · görsel, tem
     await waitFor(() => expect(screen.getByText('Menüyü kaydet')).toBeEnabled());
   }
   click('Menüyü kaydet');
-  expect(save).toHaveBeenCalledWith('/menu', expect.objectContaining({ kiosk: true, direct: true, slides: ['/Slayt'], theme: 'SPICE',
+  expect(save).toHaveBeenCalledWith('/menu', expect.objectContaining({ kiosk: true, kioskOrderTypes: ['DINE_IN', 'TAKEAWAY'], direct: true, slides: ['/Slayt'], theme: 'SPICE',
     logo: '/Logo', cover: '/Kapak', products: [expect.objectContaining({ tag: 'Taze' })] }));
   click('Masa QR indir');
   expect(download).toHaveBeenCalledWith('m');
@@ -288,4 +290,54 @@ it.each([true, false])('QR tekrarlı seçeneklerde grup sınırı, menü bileşe
   await waitFor(() => expect(post).toHaveBeenCalledWith('/quote', expect.objectContaining({
     lines: [expect.objectContaining(child ? { components: [expect.objectContaining({ options })] } : { options })],
   })));
+});
+
+const twoServices = { ...menu, style: { ...menu.style, kiosk: true, direct: true }, table: null, session: 'ilk', orderTypes: ['DINE_IN', 'TAKEAWAY'] };
+it.each([['Burada', 'DINE_IN'], ['Paket', 'TAKEAWAY']])('kiosk %s için güncel menü, oturum ve fiyatı kullanır', async (label, orderType) => {
+  const { api, post } = guest();
+  api.get.mockResolvedValueOnce(twoServices).mockResolvedValueOnce({
+    ...twoServices, session: 'son', ticketToken: 'güncel', items: [{ ...item, name: 'Taze çay', price: 2100 }],
+  });
+  render(<SalesKiosk api={api} />);
+  fireEvent.click(await screen.findByText(label));
+  fireEvent.click(await screen.findByText('Taze çay · Sepete ekle'));
+  expect(api.get).toHaveBeenLastCalledWith('?orderType=' + orderType);
+  expect(screen.queryByText('Su · Sepete ekle')).toBeNull();
+  fireEvent.click(await screen.findByText('Siparişi gönder'));
+  await screen.findByText('Sipariş no · 71');
+  for (const path of ['/quote', '/order']) {
+    expect(post).toHaveBeenCalledWith(path, expect.objectContaining({ orderType, session: 'son', ticketToken: 'güncel' }));
+  }
+});
+
+it('kiosk tek servis türünü sormadan kullanır', async () => {
+  const { api, post } = guest();
+  api.get.mockResolvedValue({ ...twoServices, orderTypes: ['DINE_IN'] });
+  render(<SalesKiosk api={api} />);
+  fireEvent.click(await screen.findByText('Siparişe başla'));
+  click('Su · Sepete ekle');
+  await screen.findByText('Siparişi gönder');
+  expect(api.get).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledWith('/quote', expect.objectContaining({ orderType: 'DINE_IN' }));
+});
+
+it.each(['menü', 'fiyat', 'sipariş'])('kiosk %s aşamasında kapanan servis türünü değiştirip kendiliğinden göndermez', async step => {
+  const { api, post } = guest();
+  const error = new ApiError(400, 'Kapalı', 'POS_KIOSK_TYPE_CLOSED');
+  api.get.mockResolvedValueOnce(twoServices);
+  if (step === 'menü') api.get.mockRejectedValueOnce(error);
+  else api.get.mockResolvedValueOnce({ ...twoServices, session: 'yeni' });
+  api.get.mockResolvedValue({ ...twoServices, orderTypes: ['TAKEAWAY'] });
+  if (step === 'fiyat') post.mockRejectedValueOnce(error);
+  render(<SalesKiosk api={api} />);
+  fireEvent.click(await screen.findByText('Burada'));
+  if (step !== 'menü') fireEvent.click(await screen.findByText('Su · Sepete ekle'));
+  if (step === 'sipariş') {
+    const send = await screen.findByText('Siparişi gönder');
+    post.mockRejectedValueOnce(error);
+    fireEvent.click(send);
+  }
+  await screen.findByText('Siparişe başla');
+  expect(screen.getByRole('alert')).toHaveTextContent('Servis seçenekleri değişti');
+  expect(post.mock.calls.filter(([path]) => path === '/order')).toHaveLength(step === 'sipariş' ? 1 : 0);
 });

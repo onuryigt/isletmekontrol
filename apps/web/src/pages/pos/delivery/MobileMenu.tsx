@@ -1,6 +1,6 @@
 import { NoteKeyboard } from '../NoteKeyboard';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createApi } from '../../../api/client';
+import { ApiError, createApi } from '../../../api/client';
 import { errorText } from '../../../components/common';
 import { API_BASE } from '../../../config';
 import { parseKg, kgText } from '../../../lib/posCatalog';
@@ -10,7 +10,7 @@ import type { OptionPick, SaleOptionGroup } from '../../../lib/pos';
 import { newOpId } from '../posApi';
 import { Feedback, Tracking, type Receipt } from './GuestActions';
 import { useRead } from './shared';
-import type { Client, Line, Style } from './types';
+import type { Client, KioskType, Line, Style } from './types';
 
 type Names = Record<string, string>;
 type Group = Omit<SaleOptionGroup, 'options'> & { prompt?: string | null; nameI18n?: Names; promptI18n?: Names; options: { id: string; active: boolean; name: string; names?: Names; priceDelta: number; isDefault: boolean }[] };
@@ -246,7 +246,11 @@ export function SlugMenu({ slug: given }: { slug?: string }) {
     <p className="hint" style={{ textAlign: 'center' }}>Sipariş için masanızdaki QR kodu okutun.</p></>;
 }
 interface Quote { tips?: { percent: number; amount: number }[]; subtotal: number; discount: number; service: number; total: number | null; amounts: number[] }
-export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; reset?: () => void }) {
+export function GuestMenu({ menu: m, api, reset, orderType, closed }: {
+  menu: Menu; api: Client; reset?: () => void; orderType?: KioskType; closed?: () => void;
+}) {
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [session] = useState(() => m.session ?? newOpId());
   const [lang, setLang] = useState('tr');
   const [current, setCurrent] = useState('');
@@ -277,12 +281,16 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       try {
         const coords = q.gps ? await locationOf() : {};
         if (stale) return;
-        const result = await api.post<Quote>('/quote', { ...coords, session, lines: cart, ticketToken: m.ticketToken, requestId: requestId.current });
+        const result = await api.post<Quote>('/quote', { ...(orderType && { orderType }), ...coords, session, lines: cart, ticketToken: m.ticketToken, requestId: requestId.current });
         if (!stale) setPrice(result);
-      } catch (e) { if (!stale) setQuoteError(errorText(e)); }
+      } catch (e) {
+        if (stale) return;
+        if (closed && e instanceof ApiError && e.code === 'POS_KIOSK_TYPE_CLOSED') closed();
+        else setQuoteError(errorText(e));
+      }
     }, 150);
     return () => { stale = true; clearTimeout(timer); };
-  }, [cart, q.gps, revision, session, m.ticketToken, api]);
+  }, [cart, q.gps, revision, session, m.ticketToken, api, orderType, closed]);
   function change(lines: Line[]) {
     setCart(lines); setPrice(undefined); setQuoteError(''); setNotice(''); requestId.current = newOpId();
   }
@@ -293,13 +301,16 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       const coords = q.gps ? await locationOf() : {};
       if (kind === 'ORDER') {
         requestId.current ||= newOpId();
-        const result = await api.post<Receipt>('/order', { session, ...coords, ...(line ? { line } : { lines: cart }), ticketToken: m.ticketToken, requestId: requestId.current,
+        const result = await api.post<Receipt>('/order', { ...(orderType && { orderType }), session, ...coords, ...(line ? { line } : { lines: cart }), ticketToken: m.ticketToken, requestId: requestId.current,
           ...(guestName.trim() ? { guestName: guestName.trim() } : {}) });
         change([]); setCurrent(''); setReceipts(prev => [{ ...result, id: result.id || requestId.current, status: result.status ?? 'PENDING' }, ...prev]);
       } else {
         await api.post('/call', { session, ...coords, kind }); setNotice('İsteğiniz iletildi.');
       }
-    } catch (e) { setNotice(errorText(e)); }
+    } catch (e) {
+      if (mounted.current && closed && e instanceof ApiError && e.code === 'POS_KIOSK_TYPE_CLOSED') closed();
+      else setNotice(errorText(e));
+    }
     finally { setBusy(false); }
   }
   if (reset && receipts[0]) return <main className="p7 full kiosk"><Tracking api={api} session={session} receipt={receipts[0]} reset={reset} /></main>;
@@ -317,6 +328,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
         <h1>{m.name} {m.table && '· ' + m.table}</h1>
         <select aria-label="Menü dili" value={lang} onChange={e => setLang(e.target.value)}>{langs.map(l => <option value={l} key={l}>{l.toUpperCase()}</option>)}</select>
       </header>
+      {orderType && <strong>{orderType === 'DINE_IN' ? 'Burada' : 'Paket'}</strong>}
       {reset && <button disabled={busy} onClick={reset}>Vazgeç ve başa dön</button>}
       {receipts.map(r => <Tracking key={r.id} receipt={r} api={api} session={session} />)}
       {m.wifiNetworks?.length ? <WifiCards networks={m.wifiNetworks} /> : q.wifi && <details><summary>Wi-Fi</summary>{q.wifi}</details>}

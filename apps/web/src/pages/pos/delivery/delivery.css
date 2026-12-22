@@ -74,4 +74,9 @@
 .p7.kiosk .kiosk-product figcaption {font-size:clamp(24px,4vw,44px);display:flex;gap:16px;align-items:baseline}
 .p7.kiosk .card {width:min(100%,560px);padding:32px}
 .p7.kiosk button {min-height:64px;font-size:22px}
+.p7.kiosk.service-choice {align-content:safe center}
+.p7.kiosk.service-choice .service-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.p7.kiosk.service-choice h2 {font-size:clamp(20px,4vw,32px);margin:0}
+.p7.kiosk.service-choice :is(img,video) {height:clamp(80px,calc(100dvh - 360px),50dvh)}
+.p7.kiosk.service-choice .card {padding:clamp(12px,3vw,28px)}
 .p7.kiosk h2 {font-size:clamp(30px,6vw,58px)}
