@@ -156,7 +156,7 @@ kartı çıkar.
   Transferde olmayan satır kimliği `409 TRANSFER_LINES_CHANGED` döner.
 - **Bilinmeyen fiyat:** fiyat yazılmamış ve kartın maliyeti yoksa satır fiyatsızdır
   (`unpriced`, fiyat ve tutar boş); yazılan 0 gerçek sıfırdır. Toplamın yanında
-  `unpricedCount` gelir. Bu ayrım 20270301187000 göçünden sonraki satırlarda
+  `unpricedCount` gelir. Bu ayrım 20270301188000 göçünden sonraki satırlarda
   vardır; daha eski 0'ların hangisinin bilinmeyen olduğu bilinemez.
 - Tutarı 32 bitlik sütuna sığmayan transfer, maliyeti görene `400 Tutar çok büyük.`
   döner. Görmeyene bu hata verilmez (sınırın yerinden fiyat hesaplanırdı);
