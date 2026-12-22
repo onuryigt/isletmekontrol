@@ -172,7 +172,7 @@ export function serverTicket(rows0: Row[], t: Terms = {}, defs: AutoPromo[] = []
   const { price: p, promo, rows, promotionsAt } = serverPrice(rows0, t, defs, [], timezone);
   const view = (d: Discount | undefined, amount: number) => (d ? { ...d, name: 'İndirim', reason: null, byName: null, amount } : null);
   return wire({
-    id: 'a', number: 7, version: 3, status: 'OPEN', orderType: t.orderType ?? 'DINE_IN', payments: [], customerLabel: t.customer ?? null,
+    id: 'a', number: 7, version: 3, status: 'OPEN', ...(t.openedAt ? { openedAt: t.openedAt } : {}), orderType: t.orderType ?? 'DINE_IN', payments: [], customerLabel: t.customer ?? null,
     tableId: (t.orderType ?? 'DINE_IN') === 'DINE_IN' ? 'm1' : null, tableName: (t.orderType ?? 'DINE_IN') === 'DINE_IN' ? 'Masa 1' : null,
     total: p.total, subtotal: p.subtotal, taxTotal: p.taxTotal, discountTotal: p.discountTotal, treatTotal: p.treatTotal, promoTotal: p.promoTotal, serviceChargeTotal: p.serviceCharge,
     selectedPromotionIds: [], promotions: promo.notes, promotionsAt, guestCount: t.guests ?? null,

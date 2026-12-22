@@ -10,9 +10,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ticket, TicketCommand } from '../../../../lib/pos';
 import { requiresOnlinePrice } from '../../automaticPricing';
 import { applyOptimistic } from '../../ticketModel';
-import { fromHubTicket } from './adapt';
+import { fromHubTicket, hubView } from './adapt';
 import { type AutoPromo, autoPromo, NO_SERVICE } from './fiyatOrnekleri';
-import { amounts, items, type Op, opId, type Row, rulesOf, seen, serverPrice, serverTicket, type Terms, tills } from './sunucuModeli';
+import { amounts, items, type Op, opId, queue, type Row, rulesOf, seen, serverPrice, serverTicket, type Terms, tills } from './sunucuModeli';
 import { cmdEntry, fakeHub, req } from './testkit';
 
 /** Pazartesi 21 Aralık, İstanbul saati. */
@@ -75,6 +75,14 @@ describe('adisyon kampanyasının saati', () => {
     same([], basket, [add(saat('17:30'), 'tost')], 9_000);
     same([], basket, [add(saat('17:30'), 'tost'), op(saat('18:05'), { type: 'SET_CUSTOMER', customer: 'Ali' })], 10_000);
     same([], basket, [add(saat('18:05'), 'tost'), add(saat('17:30'), 'cay')], 12_000);
+  });
+
+  it('fiyatı değiştirmeyen tek işlem de hesap anını ilerletir: not ya da gönderim pencereden sonraysa indirim kalkar', () => {
+    const tost = [row('T', 'tost', saat('17:30'), { sent: false })];
+    for (const c of [{ type: 'UPDATE_LINE', lineId: 'T', note: 'Az pişmiş' }, { type: 'SEND' }] as TicketCommand[]) {
+      same(tost, basket, [op(saat('17:50'), c)], 9_000);
+      same(tost, basket, [op(saat('18:05'), c)], 10_000);
+    }
   });
 
   it('ödeme pencereden sonra sırada bekler: ne ödeme ne eşitleme anı indirimi değiştirir', () => {
@@ -160,19 +168,18 @@ describe('saati bilinmeyen ya da sınırın dışındaki kayıtlar', () => {
     expect(t.hub.ticket).not.toHaveProperty('net');
   });
 
-  // Sunucu bu saatleri kendi saatiyle değiştirir. Kasa cihaz saatini de aynı sınırı da kullanabilir; ödeme her durumda kapalıdır.
+  // Sunucu bu saatleri kendi saatiyle değiştirir; kasa aynı sınırı uygular. Ödeme yine kapalıdır.
   it.each([
-    ['12 saatten eski', saat('05:31', 22), saat('17:30'), 5_000, 10_000],
-    ['kasa saati 10 dakika ileride', saat('17:55'), saat('18:05'), 10_000, 5_000],
-    ['adisyonun açılışından 10 dakika geride', saat('18:05'), saat('17:55'), 5_000, 10_000],
-  ])('%s: sunucu kendi saatini kullanır; ekran başka bir tutar uydurmaz, ödeme açılmaz', (_, server, device, screen, cloud) => {
+    ['12 saatten eski', saat('05:31', 22), saat('17:30'), 10_000],
+    ['kasa saati 10 dakika ileride', saat('17:55'), saat('18:05'), 5_000],
+    ['adisyonun açılışından 10 dakika geride', saat('18:05'), saat('17:55'), 10_000],
+  ])('%s: sunucu ve ekran eşitleme saatini kullanır, ödeme açılmaz', (_, server, device, cloud) => {
     sync(server);
     const terms = { openedAt: Date.parse(device) < Date.parse(server) && Date.parse(server) - Date.parse(device) < 3_600_000 ? server : device };
     const ops = [add(device, 'tost')];
     expect(serverPrice([], terms, happy, ops).price.total).toBe(cloud);
     const t = tills(serverTicket([], terms, happy), ops, rulesOf(happy));
-    expect([screen, cloud]).toContain(t.own.total);
-    expect(t.hub.ticket.net).toBe(t.own.total);
+    expect([t.own.total, t.hub.ticket.net, t.second.total, t.secondOwn.total]).toEqual([cloud, cloud, cloud, cloud]);
     expect(closed(happy, t)).toBe(true);
   });
 
@@ -181,6 +188,74 @@ describe('saati bilinmeyen ya da sınırın dışındaki kayıtlar', () => {
     same([], happy, [add(saat('17:58'), 'tost')], 5_000, { openedAt: saat('18:01') });
     sync(saat('17:58'));
     expect(serverPrice([], {}, happy, [add(saat('18:02'), 'tost')]).price.total).toBe(5_000);
+  });
+});
+
+describe('açılış ve 12 saat sınırı', () => {
+  const ops = [add(saat('17:30'), 'tost')];
+  const view = (base: Ticket, list: Op[] = ops) => tills(base, list, rulesOf(happy));
+  const totals = (t: ReturnType<typeof tills>) => [t.own.total, t.hub.ticket.net, t.second.total, t.secondOwn.total];
+  const base = (over: Partial<Ticket>) => ({ ...serverTicket([], {}, happy), openedAt: saat('18:29'), ...over }) as Ticket;
+
+  it('kesintide açılmış adisyonda alt sınır cihazdaki açılıştır; çevrimiçi açılmışta sunucunun açılışıdır', () => {
+    // Açılış eşitlendi (sunucu saati 18:29), ürünler hâlâ kuyrukta.
+    expect(totals(view(base({ offline: true, clientOpenedAt: saat('17:25') })))).toEqual([5_000, 5_000, 5_000, 5_000]);
+    // Çevrimiçi açılmışta cihazın beyanı alt sınırı geri çekemez.
+    expect(totals(view(base({ offline: false, clientOpenedAt: saat('17:25') })))).toEqual([10_000, 10_000, 10_000, 10_000]);
+    expect(totals(view(base({ offline: true, clientOpenedAt: null })))).toEqual([10_000, 10_000, 10_000, 10_000]);
+  });
+
+  it.each([['açılıştan tam 5 dakika önce', '18:04:59', 5_000], ['bir saniye daha önce', '18:05:00', 10_000]])('%s', (_, opened, total) => {
+    const list = [add(saat('17:59:59'), 'tost')];
+    expect(serverPrice([], { openedAt: saat(opened) }, happy, list).price.total).toBe(total);
+    expect(totals(view(base({ openedAt: saat(opened) }), list))).toEqual([total, total, total, total]);
+  });
+
+  it.each([['tam 12 saat', '05:30:00', 5_000], ['12 saati bir saniye geçince', '05:30:01', 10_000]])('%s', (_, now, total) => {
+    sync(saat(now, 22));
+    expect(serverPrice([], {}, happy, ops).price.total).toBe(total);
+    expect(totals(view(base({ openedAt: saat('17:30') })))).toEqual([total, total, total, total]);
+  });
+
+  it('ödenmiş fiş 12 saatten sonra eşitlenmeyi beklerken hiçbir kasada yeniden açılmaz; tutarı ve anları sabittir', () => {
+    const list = [add(saat('17:30'), 'tost'), add(saat('17:50'), 'cay'), pay(saat('18:20'), 6_000)];
+    for (const now of [saat('18:20'), saat('06:21', 22), saat('18:30', 23)]) {
+      sync(now);
+      const t = view(base({ openedAt: saat('17:29') }), list);
+      expect(totals(t)).toEqual([6_000, 6_000, 6_000, 6_000]);
+      expect(t.own).toMatchObject({ remaining: 0, promotionsAt: saat('17:50') });
+      expect(t.secondOwn).toMatchObject({ remaining: 0 });
+      expect(t.hub.ticket).toMatchObject({ paid: 6_000, remaining: 0, promotionsAt: saat('17:50') });
+      expect(t.own.lines.map((l) => l.orderedAt)).toEqual([saat('17:30'), saat('17:50')]);
+      expect(t.hub.ticket.lines.map((l) => l.orderedAt)).toEqual([saat('17:30'), saat('17:50')]);
+      // Fişi kapatan kayıtta durum da kapalıdır.
+      const closed = applyOptimistic(base({ openedAt: saat('17:29') }), list.map((o, k) => ({ cmd: o.cmd, createdAt: o.at, opId: opId(k), queued: true, outbox: true, closes: o.cmd.type === 'PAY' })), items, new Map(), rulesOf(happy))!;
+      expect(closed).toMatchObject({ status: 'PAID', queuedClose: true, total: 6_000, closedAt: saat('18:20') });
+    }
+  });
+
+  it('ana kasanın menüsünde olmayan ürün varken yayındaki anlar da aynı sınırlardadır, ödeme sonrası sabittir', () => {
+    const some = new Map([...items].filter(([k]) => k !== 'cay'));
+    const seenAt = (list: Op[]) => hubView(base({ openedAt: saat('17:29') }), queue(list), () => undefined, { items: some, groups: new Map(), pricing: rulesOf(happy) }).ticket;
+    const list = [add(saat('17:30'), 'tost'), add(saat('17:40'), 'cay')];
+    expect(seenAt(list).lines.map((l) => l.orderedAt)).toEqual([saat('17:30'), saat('17:40')]);
+    expect(seenAt(list)).not.toHaveProperty('net');
+    sync(saat('06:00', 22));
+    expect(seenAt(list).lines.map((l) => l.orderedAt)).toEqual([saat('06:00', 22), saat('06:00', 22)]);
+    expect(seenAt([...list, pay(saat('18:00'), 7_000)]).lines.map((l) => l.orderedAt)).toEqual([saat('17:30'), saat('17:40')]);
+  });
+
+  it('sınırın dışında kalan anın yerine geçen saat kuyruğa yazılmaz: kayıt özgün saatiyle gider', () => {
+    sync(saat('05:31', 22));
+    const list = [{ cmd: ops[0].cmd, createdAt: ops[0].at, opId: opId(0), queued: true, outbox: true }];
+    applyOptimistic(base({}), list, items, new Map(), rulesOf(happy));
+    expect(list[0].createdAt).toBe(saat('17:30'));
+  });
+
+  it('açılış anını yayınlamayan eski ana kasa: ikinci kasa kendi ürününde ya aynı tutarı gösterir ya durur', () => {
+    const { promotionOpenedAt: _, ...old } = JSON.parse(JSON.stringify(view(base({ offline: true, clientOpenedAt: saat('17:25') }), []).hub.ticket)) as Record<string, unknown>;
+    const v = applyOptimistic(fromHubTicket(old as never), [{ cmd: ops[0].cmd, createdAt: ops[0].at, opId: opId(0), queued: true, outbox: true }], items, new Map(), rulesOf(happy))!;
+    expect(v.localPriceIssue ?? v.total).toEqual(v.localPriceIssue ? 'INCOMPLETE' : 5_000);
   });
 });
 
