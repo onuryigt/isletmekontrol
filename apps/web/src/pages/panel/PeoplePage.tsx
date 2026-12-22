@@ -113,7 +113,7 @@ const fold = (s: string) =>
     .replace(/[\u0300-\u036f]/g, '');
 
 /** Hızlı arama: ad, e-posta ve telefon; büyük-küçük harf ve Türkçe karakter ayrımı yapmaz. */
-export function matchesSearch(m: Pick<Member, 'user'>, q: string): boolean {
+export function matchesSearch(m: Pick<Member, 'user' | 'loginType'>, q: string): boolean {
   const needle = fold(q.trim());
   if (!needle) return true;
   const digits = needle.replace(/\D/g, '');
