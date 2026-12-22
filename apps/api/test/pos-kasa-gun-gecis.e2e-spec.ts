@@ -16,6 +16,8 @@ const sql = (name: string) => readFileSync(join(root, name, 'migration.sql'), 'u
 
 describe('Kasa ve gün geçişi', () => {
   let admin: Client, db: Client;
+  /** Geçiş sürerken aynı tabloları okuyan canlı işlemler. */
+  const live: string[] = [];
   const account = randomUUID(), business = randomUUID(), branch = randomUUID(), drawer = randomUUID(), closing = randomUUID();
   const sessions = { old: randomUUID(), plain: randomUUID(), open: randomUUID() }, z = randomUUID(), ticket = randomUUID(), paid = randomUUID();
   const day = async (offset: number) => (await db.query(`SELECT ((now() AT TIME ZONE 'Europe/Istanbul')::date - $1::int)::text AS day`, [offset])).rows[0].day as string;
@@ -58,12 +60,39 @@ describe('Kasa ve gün geçişi', () => {
     await db.query(`INSERT INTO pos_tickets(id, account_id, business_id, branch_id, number, opened_by_name, business_date, updated_at) VALUES ($1, $2, $3, $4, 1, 'Ayşe', $5, now())`, [ticket, account, business, branch, await day(0)]);
     await db.query(`INSERT INTO pos_ticket_payments(id, account_id, ticket_id, kind, name, amount, taken_by_name, status, source) VALUES ($1, $2, $3, 'CASH', 'Nakit', 100, 'Ayşe', 'SUCCESS', 'MANUAL')`, [paid, account, ticket]);
     await db.query('SET session_replication_role = DEFAULT');
-    await db.query(sql(STEP));
+    // Biri gün sonu ekranının, öteki finans kapanışının okuma sırasıyla: ilk tabloyu tutar, geçiş beklerken ikincisini ister.
+    const readers = await Promise.all([['pos_drawer_sessions', 'pos_ticket_payments'], ['cash_closings', 'expenses']].map(async tables => {
+      const client = new Client({ connectionString: url.toString() });
+      await client.connect();
+      await client.query('BEGIN');
+      await client.query(`SELECT count(*) FROM ${tables[0]}`);
+      return { client, tables };
+    }));
+    let done = false;
+    const step = db.query(sql(STEP)).finally(() => { done = true; });
+    step.catch(() => {});
+    try {
+      for (let i = 0; i < 400 && !(await admin.query(`SELECT 1 FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'`, [NAME])).rowCount; i++) await new Promise(r => setTimeout(r, 10));
+      await Promise.all(readers.map(async ({ client, tables }) => {
+        await client.query(`SELECT count(*) FROM ${tables[1]}`).then(() => live.push(`${tables[1]} okundu`), e => live.push((e as Error).message));
+      }));
+      // Okuyanlar bitmeden geçiş hiçbir tabloyu tutmaz.
+      live.push(done ? 'geçiş bitti' : 'geçiş bekledi');
+    } finally {
+      for (const { client } of readers) await client.end();
+    }
+    await step;
   });
   afterAll(async () => {
     await db?.end();
     await admin?.query(`DROP DATABASE IF EXISTS ${NAME}`);
     await admin?.end();
+  });
+
+  it('geçiş, tabloları farklı sırayla okuyan canlı işlemlerle karşılıklı beklemez', async () => {
+    expect(live.sort()).toEqual(['expenses okundu', 'geçiş bekledi', 'pos_ticket_payments okundu']);
+    expect((await db.query(`SELECT current_setting('lock_timeout') AS t`)).rows[0].t).toBe('0');
+    expect((await db.query(`SELECT 1 FROM pg_indexes WHERE indexname = 'pos_ticket_payments_account_id_time_idx'`)).rowCount).toBe(1);
   });
 
   it('kapalı her açılış kapanmış gün olur, açık kasa ve eski ödemeler yerinde kalır', async () => {
@@ -97,6 +126,21 @@ describe('Kasa ve gün geçişi', () => {
     await expect(asApp(() => pay())).rejects.toThrow('POS8_DRAWER_REQUIRED');
     expect((await asApp(() => pay('CARD'))).rows).toEqual([{ drawer_id: drawer, drawer_session_id: null }]);
     await expect(asApp(() => db.query(`UPDATE pos_ticket_payments SET status = 'VOIDED' WHERE id IN (SELECT id FROM pos_ticket_payments WHERE drawer_session_id = $1)`, [sessions.open]))).rejects.toThrow('POS8_TILL_CLOSED');
+  });
+
+  it('satırları göremeyen sahip rolü günleri eksik bırakmaz, hata verir', async () => {
+    const role = 'isletme_gecis_sahip';
+    await admin.query(`DROP ROLE IF EXISTS ${role}`);
+    await admin.query(`CREATE ROLE ${role} NOSUPERUSER NOBYPASSRLS`);
+    try {
+      await db.query('BEGIN');
+      await db.query(`GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA public TO ${role}`);
+      await db.query(`ALTER FUNCTION pos_drawer_days_backfill() OWNER TO ${role}`);
+      await expect(db.query('SELECT pos_drawer_days_backfill()')).rejects.toThrow('POS8_BACKFILL_ROLE');
+    } finally {
+      await db.query('ROLLBACK');
+      await admin.query(`DROP ROLE ${role}`);
+    }
   });
 
   it('uygulama açılışta tamamlama işlevini kendi rolüyle çalıştırır', async () => {

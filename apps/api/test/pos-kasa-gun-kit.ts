@@ -61,6 +61,8 @@ export async function tillKit(name: string, modules: string[] = []) {
     await back('pos_account_entries', ['created_at', 'business_date']);
     await back('sales', ['sold_at', 'business_date']);
     await back('expenses', ['business_date']);
+    await back('cash_closings', ['business_date']);
+    await back('pos_day_closes', ['business_date']);
     await back('pos_cash_movements', ['created_at']);
     await db.query('SET session_replication_role = DEFAULT');
   };
