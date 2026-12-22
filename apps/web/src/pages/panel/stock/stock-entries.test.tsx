@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { BRANCH_ID, BUSINESS_ID } from '../../../test/fakeApi';
+import { BRANCH_ID, BUSINESS_ID, reply, type Route } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { cameraScanSupported, initialWarehouse } from './common';
 import { WH_MAIN, WH_BAR, baseRoutes, branchManagerAccess, lookup, movement, signedIn, stockAccess, warehouses } from './fixtures';
@@ -16,14 +16,14 @@ describe('stok girişi', () => {
     from: '2026-12-01', to: '2026-12-13', page: 1, pageSize: 100, count: 0, items: [], total: { lineCount: 0, entryCount: 0, amount: 0 }, suppliers: ['Güven Toptan'], canCreate: true,
   };
 
-  const openEntryDialog = async (user: ReturnType<typeof userEvent.setup>, filter = '') => {
+  const openEntryDialog = async (user: ReturnType<typeof userEvent.setup>, filter = '', create: Route = { id: 'e-9' }) => {
     const utils = renderApp(`/panel/stok/giris?sube=${BRANCH_ID}${filter}`, {
       ...signedIn,
       routes: {
         ...baseRoutes(branchManagerAccess()),
         'GET /stock/entries': entries,
         'GET /stock/products/lookup': lookup,
-        'POST /stock/entries': { id: 'e-9' },
+        'POST /stock/entries': create,
       },
     });
     expect(await screen.findByText(filter ? 'Süzgeçlere uyan giriş yok' : 'Bu aralıkta stok girişi yok')).toBeInTheDocument();
@@ -32,6 +32,42 @@ describe('stok girişi', () => {
     const first = await within(dialog).findByLabelText('1. ürün');
     return { ...utils, dialog, first };
   };
+
+  it('yanıt kaybında aynı isteği yollar, farklı içerikte ve kimlik çakışmasından sonra yeniler', async () => {
+    const user = userEvent.setup();
+    let posts = 0;
+    const { api, dialog, first } = await openEntryDialog(user, '', () => {
+      posts++;
+      if (posts < 3) return reply(503, { message: 'Yanıt alınamadı ' + posts });
+      if (posts === 3) return reply(409, { code: 'REQUEST_ID_REUSED', message: 'Önce listeyi kontrol edin.' });
+      return { id: 'e-9' };
+    });
+    await user.click(first);
+    await user.paste('stk-0001');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(first).toHaveValue('Un'));
+    const quantity = within(dialog).getByLabelText('1. satır miktar');
+    await user.type(quantity, '2');
+    const save = within(dialog).getByRole('button', { name: 'Girişi kaydet' });
+    for (const n of [1, 2]) {
+      await user.click(save);
+      expect(await within(dialog).findByText('Yanıt alınamadı ' + n)).toBeVisible();
+    }
+    await user.clear(quantity);
+    await user.type(quantity, '3');
+    const reads = api.find('GET', '/stock/entries').length;
+    await user.click(save);
+    expect(await within(dialog).findByText('Önce listeyi kontrol edin.')).toBeVisible();
+    expect(api.find('GET', '/stock/entries').length).toBeGreaterThan(reads);
+    expect(posts).toBe(3);
+    await user.click(save);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    const ids = api.find('POST', '/stock/entries').map(c => (c.body as { clientRequestId: string }).clientRequestId);
+    expect(ids).toHaveLength(4);
+    expect(ids[0]).toMatch(/^[a-f0-9-]{36}$/);
+    expect(ids[1]).toBe(ids[0]);
+    expect(new Set(ids).size).toBe(3);
+  });
 
   it('filtrelenen depoyu yeni kayda taşır', async () => {
     const { dialog } = await openEntryDialog(userEvent.setup(), '&depo=' + WH_BAR);
@@ -108,7 +144,7 @@ describe('stok girişi', () => {
     const user = userEvent.setup();
     const line = {
       id: 'l-1', entryId: 'e-1', entryDate: '2026-12-10', status: 'ACTIVE', productId: 'p-un', productName: 'Un', productCode: 'STK-0001', brand: 'Söke', quantity: 25, unit: 'kg', baseQuantity: 25000, baseUnit: 'g',
-      unitPrice: 2500, lineTotal: 62500, baseCost: 2.5, previousCost: null, warehouseId: WH_MAIN, warehouseName: 'Ana depo', branchId: BRANCH_ID, branchName: 'Kadıköy', supplierName: 'Güven Toptan', invoiceNo: 'A-778', note: null,
+      unitPrice: 2500, exactUnitPrice: 2500.000001, lineTotal: 62500, baseCost: 2.5, previousCost: null, warehouseId: WH_MAIN, warehouseName: 'Ana depo', branchId: BRANCH_ID, branchName: 'Kadıköy', supplierName: 'Güven Toptan', invoiceNo: 'A-778', note: null,
       createdByName: 'Ali Kaya', createdAt: '2026-12-10T08:00:00Z',
     };
     const detail = {
@@ -126,9 +162,11 @@ describe('stok girişi', () => {
     });
     const table = await screen.findByRole('table', { name: 'Stok girişleri' });
     expect(within(screen.getByRole('region', { name: 'Giriş tutarı' })).getByText(/625,00/)).toBeInTheDocument();
+    expect(table).toHaveTextContent('25,00000001');
     await user.click(within(table).getByText('Un'));
     const dialog = await screen.findByRole('dialog', { name: 'Stok girişi ayrıntısı' });
     expect(await within(dialog).findByText('25.000 g')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('25,00000001');
     await user.click(within(dialog).getByRole('button', { name: 'Girişi iptal et' }));
     const confirm = await screen.findByRole('dialog', { name: 'Stok girişi iptal edilsin mi?' });
     expect(within(confirm).getByRole('button', { name: 'Girişi iptal et' })).toBeDisabled();

@@ -268,6 +268,7 @@ export interface EntryLineRow {
   baseQuantity: number;
   baseUnit: string;
   unitPrice: number | null;
+  exactUnitPrice?: number | null;
   lineTotal: number | null;
   baseCost: number | null;
   previousCost: number | null;
@@ -324,6 +325,7 @@ export interface EntryDetail {
     baseQuantity: number;
     baseUnit: string;
     unitPrice: number | null;
+    exactUnitPrice?: number | null;
     lineTotal: number | null;
     baseCost: number | null;
     previousCost: number | null;
@@ -415,6 +417,12 @@ export interface ImportResult {
 // ---------------------------------------------------------------------------
 
 const qtyFmt = { format: (n: number) => numberFormat({ maximumFractionDigits: 4 }).format(n) };
+// Sunucu birim fiyatı altı ondalıklı kuruş olarak saklar.
+export function fmtEntryPrice(line: { exactUnitPrice?: number | null; unitPrice: number | null }) {
+  const price = line.exactUnitPrice ?? line.unitPrice;
+  return price == null ? '–' : numberFormat({ style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 8 }).format(price / 100);
+}
+
 const costFmt = { format: (n: number) => numberFormat({ style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(n) };
 
 /** Miktar: "1.250,5". */

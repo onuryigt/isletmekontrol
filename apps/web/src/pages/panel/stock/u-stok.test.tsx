@@ -54,6 +54,8 @@ describe('girişte fiyat sapması onayı', () => {
     await user.click(within(warn).getByRole('button', { name: 'Doğru, kaydet' }));
     await waitFor(() => expect(api.find('POST', '/stock/entries')).toHaveLength(2));
     const second = api.find('POST', '/stock/entries')[1].body as Record<string, unknown>;
+    expect(second.clientRequestId).toEqual(expect.any(String));
+    expect(api.find('POST', '/stock/entries')[0].body).toMatchObject({ clientRequestId: second.clientRequestId });
     expect(second).toMatchObject({ warehouseId: WH_MAIN, confirmPriceDeviation: true, lines: [expect.objectContaining({ productId: 'p-un', quantity: 2 })] });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
