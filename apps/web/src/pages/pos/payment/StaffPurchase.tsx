@@ -77,7 +77,8 @@ export function StaffPurchase({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [purchase, setPurchase] = useState<Purchase | null>(null);
-  const finished = useRef(false);
+  const onTicketRef = useRef(onTicket);
+  onTicketRef.current = onTicket;
 
   useEffect(() => {
     api.staffEligible(ticket.id).then(
@@ -99,40 +100,53 @@ export function StaffPurchase({
   // QR: personel onaylayınca tamamlanır.
   useEffect(() => {
     if (!purchase) return;
-    const t = setInterval(() => {
-      api.staffPurchaseStatus(purchase.id).then(
-        async (r) => {
-          if (finished.current) return;
-          const p = r as Purchase & { ticket?: Ticket };
-          const st = (p.status ?? '').toUpperCase();
-          const direct = ticketOf(r);
-          if (direct && st !== 'PENDING') {
-            finished.current = true;
-            return onTicket(direct);
-          }
-          if (st === 'APPROVED' || st === 'CONFIRMED') {
-            finished.current = true;
-            try {
-              const done = ticketOf(await api.completeStaffPurchase(purchase.id));
-              if (done) onTicket(done);
-              else onTicket(await api.getTicket(ticket.id));
-            } catch (err) {
-              finished.current = false;
-              setError(payErrorText(err));
-            }
-          } else if (st === 'COMPLETED' || st === 'PAID') {
-            finished.current = true;
-            onTicket(await api.getTicket(ticket.id));
-          } else if (st === 'EXPIRED' || st === 'CANCELLED' || st === 'REJECTED') {
-            setPurchase(null);
-            setError(st === 'EXPIRED' ? 'QR süresi doldu; yeniden oluşturun.' : 'Personel onaylamadı.');
-          }
-        },
-        () => undefined,
-      );
+    let live = true;
+    let checking = false;
+    const t = setInterval(async () => {
+      if (!live || checking) return;
+      checking = true;
+      try {
+        const r = await api.staffPurchaseStatus(purchase.id);
+        if (!live) return;
+        const response = r as Purchase & { ticketId: string };
+        if (response.id !== purchase.id || response.ticketId !== ticket.id) {
+          live = false;
+          setError('Adisyon değişti. Yeniden tahsil etmeden önce önceki adisyonun ödeme geçmişini kontrol edin.');
+          return;
+        }
+        const st = (response.status ?? '').toUpperCase();
+        if (st === 'EXPIRED' || st === 'CANCELLED' || st === 'REJECTED') {
+          live = false;
+          setPurchase(null);
+          setError(st === 'EXPIRED' ? 'QR süresi doldu; yeniden oluşturun.' : 'Personel onaylamadı.');
+          return;
+        }
+        if (!['APPROVED', 'CONFIRMED', 'COMPLETED', 'PAID'].includes(st)) return;
+        let done = ticketOf(r);
+        if (!done && (st === 'APPROVED' || st === 'CONFIRMED')) {
+          done = ticketOf(await api.completeStaffPurchase(purchase.id));
+        }
+        if (!live) return;
+        const current = done ?? await api.getTicket(ticket.id);
+        if (!live) return;
+        if (current.id !== ticket.id) {
+          live = false;
+          setError('Adisyon değişti. Yeniden tahsil etmeden önce önceki adisyonun ödeme geçmişini kontrol edin.');
+          return;
+        }
+        live = false;
+        onTicketRef.current(current);
+      } catch (err) {
+        if (live) setError(payErrorText(err));
+      } finally {
+        checking = false;
+      }
     }, POLL_MS);
-    return () => clearInterval(t);
-  }, [api, purchase, ticket.id, onTicket]);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [api, purchase, ticket.id]);
 
   const payPin = async () => {
     if (!who || pin.length < 4 || !lines.length) return;

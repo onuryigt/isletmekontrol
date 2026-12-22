@@ -267,7 +267,7 @@ describe('E08 · satış ekranı', () => {
       ] },
       'POST /pos/tickets': { ticket: linked },
       'POST /pos/tickets/tk/lock': { ticket: linked },
-      'GET /pos/tickets/tk/loyalty': { member: { balance: 50 }, program: { type: 'POINTS' },
+      'GET /pos/tickets/tk/loyalty': { ticketId: 'tk', remaining: 6000, canPay: true, member: { balance: 50 }, program: { type: 'POINTS' },
         rewards: [{ lineId: old.id, name: old.name, amount: 1500, cost: 10 }] },
     });
     await open();

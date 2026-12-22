@@ -72,6 +72,7 @@ export function ReasonPrompt({
   const noteRef = useRef<HTMLInputElement>(null);
   const [reason, setReason] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,10 +81,11 @@ export function ReasonPrompt({
 
   const submit = async () => {
     setTried(true);
-    if (busy || blocked || missingReason || missingNote || !canSubmit) {
+    if (submitting.current || busy || blocked || missingReason || missingNote || !canSubmit) {
       if (missingNote && !missingReason && !touchKeyboardDevice()) noteRef.current?.focus();
       return;
     }
+    submitting.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -91,6 +93,7 @@ export function ReasonPrompt({
     } catch (err) {
       setError(payErrorText(err));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };
@@ -103,7 +106,7 @@ export function ReasonPrompt({
       fullWidth
       maxWidth="sm"
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLButtonElement)) {
+        if (e.key === 'Enter' && !e.repeat && !e.nativeEvent.isComposing && e.target === e.currentTarget) {
           e.preventDefault();
           void submit();
         }
@@ -118,7 +121,9 @@ export function ReasonPrompt({
             {subtitle}
           </Typography>
         )}
-        {children}
+        {children && <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
+          {children}
+        </Box>}
         <Typography component="h3" sx={{ fontWeight: 700, mt: 1, mb: 1 }} id={`${titleId}-r`}>
           Sebep
         </Typography>
@@ -128,6 +133,7 @@ export function ReasonPrompt({
             return (
               <ButtonBase
                 key={r}
+                disabled={busy}
                 role="radio"
                 aria-checked={on}
                 onClick={() => {
@@ -157,8 +163,9 @@ export function ReasonPrompt({
             Sebep seçin.
           </Typography>
         )}
-        <NoteKeyboard value={note} onChange={setNote} label="Açıklama" maxLength={300} multiline>
+        <NoteKeyboard disabled={busy} value={note} onChange={setNote} label="Açıklama" maxLength={300} multiline>
           <TextField
+            disabled={busy}
             inputRef={noteRef}
             label={needsNote(reason) ? 'Açıklama (zorunlu)' : 'Açıklama (isteğe bağlı)'}
             value={note}

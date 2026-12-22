@@ -12,6 +12,7 @@ import type { Ticket, TicketLine } from '../../../lib/pos';
 import { qtyText } from '../ticketModel';
 import { QtyStepper } from '../ui';
 import { lineSelectionAmount } from './paymentModel';
+import { refundDestination, refundPreview } from './refundPreview';
 import { ReasonPrompt, type ReasonValue } from './ReasonPrompt';
 
 export interface RefundInput extends ReasonValue {
@@ -25,7 +26,7 @@ export const refundShare = (l: TicketLine, q: number, returned = 0) => {
   return lineSelectionAmount({ net, quantity: refundable(l), paid: false }, q);
 };
 
-export function RefundDialog({ ticket, reasons, hint, onSubmit, onClose }: { ticket: Ticket; reasons: string[]; hint?: string | null; onSubmit(v: RefundInput): Promise<void>; onClose(): void }) {
+export function RefundDialog({ ticket, reasons, hint, onSubmit, onClose }: { ticket: Ticket; reasons: string[]; hint?: string | null; onSubmit(v: RefundInput, amount: number): Promise<void>; onClose(): void }) {
   const ds = useDs();
   const [mode, setMode] = useState<'FULL' | 'PARTIAL'>('FULL');
   const [qty, setQty] = useState<Map<string, number>>(() => new Map());
@@ -41,6 +42,10 @@ export function RefundDialog({ ticket, reasons, hint, onSubmit, onClose }: { tic
   const failed = (ticket.refundAttempts ?? []).filter((a) => a.status === 'FAILED');
   const amount = mode === 'FULL' ? fullAmount : partialAmount;
 
+  const preview = refundPreview(ticket, amount);
+  const device = preview?.some(({ payment: p }) => p.source === 'TERMINAL' || p.source === 'QR');
+  const manual = preview?.some(({ payment: p }) => !['CASH', 'ACCOUNT', 'LOYALTY'].includes(p.kind) && p.source !== 'TERMINAL' && p.source !== 'QR');
+
   return (
     <ReasonPrompt
       title={`Adisyon #${ticket.number}: iade`}
@@ -51,7 +56,7 @@ export function RefundDialog({ ticket, reasons, hint, onSubmit, onClose }: { tic
       danger
       hint={hint}
       canSubmit={!pending.length && amount > 0}
-      onSubmit={(r) => onSubmit({ ...r, restock, ...(mode === 'PARTIAL' ? { lines: picked } : {}) })}
+      onSubmit={(r) => onSubmit({ ...r, restock, ...(mode === 'PARTIAL' ? { lines: picked } : {}) }, amount)}
       onClose={onClose}
     >
       {pending.map((a) => <Alert key={a.id} severity="warning" sx={{ mb: 1 }}> {fmtMoney(a.amount)} tutarındaki iade işlemi bekliyor. Tekrar göndermeyin; cihazı kontrol edin.</Alert>)}
@@ -85,6 +90,19 @@ export function RefundDialog({ ticket, reasons, hint, onSubmit, onClose }: { tic
           })}
         </Box>
       )}
+      {!pending.length && amount > 0 && (preview ? (
+        <Stack component="section" aria-label="İade dağılımı" spacing={0.75} sx={{ my: 1.5 }} aria-live="polite">
+          <Typography variant="subtitle2">İade dağılımı</Typography>
+          {preview.map(({ payment, amount: part }) => (
+            <Stack key={payment.id} direction="row" justifyContent="space-between" spacing={1}>
+              <Typography sx={{ overflowWrap: 'anywhere' }}>{refundDestination(payment)}</Typography>
+              <Typography fontWeight={700} sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(part)}</Typography>
+            </Stack>
+          ))}
+          {device && <Alert severity="info">Cihaz onayını bekleyin. İşlem sonuçlanmadan nakit vermeyin.</Alert>}
+          {manual && <Alert severity="warning">Harici ödemede para aktarımını ilgili sistemden ayrıca doğrulayın.</Alert>}
+        </Stack>
+      ) : <Alert severity="warning">İade dağılımı kesinleştirilemedi. Ödeme kayıtlarını kontrol edin.</Alert>)}
       <FormControlLabel control={<Checkbox checked={restock} onChange={(e) => setRestock(e.target.checked)} />} label="Ürünleri stoğa geri al" sx={{ minHeight: 44 }} />
     </ReasonPrompt>
   );
