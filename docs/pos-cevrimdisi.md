@@ -1248,6 +1248,10 @@ Kural: kampanya, işlemin sunucuya ulaştığı ana değil **yapıldığı ana**
   katılır ve onun anını taşır. Seçeneği ya da bileşeni olan ürünün her
   eklemesi ayrı kalemdir ve kendi anını taşır; yalnız tek eklemede dağıtılan
   aynı seçimler birleşir. Kasa bu kuralı değiştirirse sunucu da değişmelidir.
+- **Kuyrukta azaltma ve silme:** kira kesintide dolmuş ya da araya öteki kasa
+  girmiş olsa da, kayda geçmemiş ve aynı kişinin eklediği kalem taslak sayılır.
+  Kayda geçmiş ya da başkasının eklediği kalem kuyruktan da azaltılamaz;
+  iptal ya da zayi gerekir. Çevrimiçi kural değişmedi.
 - **Hesap anı** (`promotionsAt`): kampanyalar her komutta o komutun anıyla
   hesaplanır. Kalem kampanyası kalemin sipariş anına, adisyon kampanyası hesap
   anına bakar. Hesap anı adisyonda geriye gitmez: geç gelen eski komut, sonra
