@@ -237,6 +237,11 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
   function open(n: NotificationItem) {
     if (!n.read) markOne.mutate(n.id);
     const to = notificationTarget(n, variant);
+    // Açılır liste kapanırken odak zile döner. Yalnız seçilen dosya
+    // odağı devralabilir. Kişi başka yere geçince bu izin sona erer.
+    if (anchor && to?.startsWith('/panel/raporlar/dosyalar?dosya=')) {
+      anchor.dataset.reportTarget = new URLSearchParams(to.split('?')[1]).get('dosya') ?? '';
+    }
     setAnchor(null);
     if (to) navigate(to);
   }
@@ -246,6 +251,7 @@ export function NotificationBell({ variant, color }: { variant: BellVariant; col
       <IconButton
         color={color ?? 'default'}
         aria-label={unread ? t('Bildirimler, {unread} okunmamış', { unread }) : t('Bildirimler')}
+        onBlur={e => { delete e.currentTarget.dataset.reportTarget; }}
         onClick={(e) => setAnchor(e.currentTarget)}
       >
         <Badge badgeContent={unread} color="error" max={99}>
