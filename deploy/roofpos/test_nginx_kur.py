@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import pty
 import re
 import shutil
 import signal
@@ -77,6 +78,7 @@ case " $* " in *" -t "*|*" -T "*)
         oldur) rm "$K/ariza"; kill -9 $PPID; exit 1;;
         kes) rm "$K/ariza"; kill -TERM $PPID; sleep 1;;
         sus) rm "$K/ariza"; exit 1;;
+        kop) rm "$K/ariza"; touch "$K/kop"; sleep 2;;
       esac
     fi
   fi;;
@@ -353,6 +355,68 @@ class Deneme(unittest.TestCase):
             self.ayni()
         # Hepsinden sonra temiz kurulum yine çalışır.
         self.assertEqual(self.s.calistir('--kur', 'alt')[0], 0)
+
+    def uctan(self, *args):
+        """Gerçek uçbirimde başlatır: (süreç, uç). Ucu kapatmak kopan SSH bağlantısıyla aynıdır."""
+        pid, uc = pty.fork()
+        if not pid:
+            os.environ['ROOFPOS_SINAMA_KOKU'] = str(self.k)
+            os.execv(sys.executable, [sys.executable, '-IB', str(BURASI / 'nginx_kur.py'), *args])
+        return pid, uc
+
+    def bekle(self, kosul, sure=60):
+        son = time.monotonic() + sure
+        while not kosul():
+            self.assertLess(time.monotonic(), son, 'beklenen olmadı')
+            time.sleep(.1)
+
+    def test_baglanti_dosyalar_yazilirken_koparsa(self):
+        # Ekran artık yoktur; "geri alınıyor" yazılamadı diye geri alma yarıda kalmamalı.
+        self.kurulu()
+        (self.k / 'ariza').write_text('kop 6\n')
+        pid, uc = self.uctan('--kur', 'alt')
+        self.bekle((self.k / 'kop').exists)
+        self.assertNotEqual(self.s.iz(), self.once)
+        os.close(uc)
+        os.waitpid(pid, 0)
+        self.ayni()
+        self.assertEqual(json.loads((self.k / 'var/lib/roofpos-nginx/durum.json').read_text())['dosyalar'], {})
+        self.assertEqual(self.s.calistir('--kur', 'alt')[0], 0)
+
+    def bekleyen(self):
+        """80'i açıp DNS bekleyen, ekranı artık okunmayan kurulum."""
+        yaz = open(self.k / 'bekleyen.log', 'w')
+        self.addCleanup(yaz.close)
+        p = sp.Popen([sys.executable, '-IB', BURASI / 'nginx_kur.py', '--kur', 'hepsi', '--bekle', '5'], text=True,
+                     stdout=yaz, stderr=yaz, env={**os.environ, 'ROOFPOS_SINAMA_KOKU': str(self.k)})
+        self.addCleanup(p.kill)
+        self.bekle(lambda: 'DNS hazır: 0/13' in (self.k / 'bekleyen.log').read_text())
+        return p
+
+    def test_yarim_acik_pencere_yolu_tikamaz(self):
+        # Ağ koptuysa sunucu bunu saatlerce anlamayabilir; eski süreç hâlâ DNS bekler.
+        p = self.bekleyen()
+        kod, cikti = self.s.calistir('--kur', 'hepsi')
+        self.assertEqual(kod, 2, cikti)
+        self.assertIn('SONUÇ: 13 ADRES BEKLİYOR', cikti)
+        self.assertEqual(p.wait(10), 1)
+        p = self.bekleyen()
+        kod, cikti = self.s.calistir('--geri-al')
+        self.assertEqual(kod, 0, cikti)
+        self.assertEqual(p.wait(10), 1)
+        self.ayni()
+
+    def test_geri_al_yazan_kurulumu_da_durdurur(self):
+        self.kurulu()
+        (self.k / 'ariza').write_text('kop 6\n')
+        p = sp.Popen([sys.executable, '-IB', BURASI / 'nginx_kur.py', '--kur', 'alt'], text=True, stdout=sp.PIPE, stderr=sp.STDOUT,
+                     env={**os.environ, 'ROOFPOS_SINAMA_KOKU': str(self.k)})
+        self.bekle((self.k / 'kop').exists)
+        self.assertIn('Başka bir kurulum çalışıyor', self.s.calistir('--kur', 'alt')[1])
+        kod, cikti = self.s.calistir('--geri-al')
+        self.assertEqual(kod, 0, cikti)
+        self.assertIn('GERİ ALINDI', p.communicate(timeout=60)[0])
+        self.ayni()
 
     def test_ikinci_asamada_hata(self):
         # 80 aşaması başarılı, sertifikalar alındı, 443 aşaması bozuluyor: 80 aşamasına dönülür.

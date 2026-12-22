@@ -62,6 +62,30 @@ class Dur(Exception):
     """Beklenen ret ya da hata; iletisi olduğu gibi ekrana yazılır."""
 
 
+class Kesildi(BaseException):
+    """Ctrl-C, kopan bağlantı ya da --geri-al ile durdurulma. Dur değil: Dur yakalayan yerler bunu yutmamalı."""
+
+
+class Ekran:
+    """Bağlantı kopunca yazacak yer kalmaz. Yazamamak geri almayı ya da son denetimleri yarıda kesmemeli."""
+
+    def __init__(self, asil):
+        self.asil = asil
+
+    def write(self, metin):
+        self._dene('write', metin)
+        return len(metin)
+
+    def flush(self):
+        self._dene('flush')
+
+    def _dene(self, ad, *deger):
+        try:
+            getattr(self.asil, ad)(*deger)
+        except OSError:
+            self.asil = open(os.devnull, 'w')
+
+
 def gerek(kosul, neden):
     if not kosul:
         raise Dur(neden)
@@ -907,7 +931,9 @@ class Kurulum:
         yaz(o.durum / 'yenileme-sonrasi.sh', kanca_metni(o), 0o700)
         eksik = [a for k in istenen for a in ADLAR[k] if a not in hazir]
         if bekle and eksik:
+            kilide_yaz(self.kilit, 'bekliyor')
             self.dns_bekle(eksik, bekle)
+            kilide_yaz(self.kilit, 'suruyor')
             # Beklerken saatler geçmiş olabilir: sunucunun durumuna yeniden bakılır.
             self.basla(kip)
         alti, sorun, ust_uste = self.alti(self.y), {}, 0
@@ -1222,6 +1248,10 @@ def kontrol(k, kisa=False):
         yaz_dosya_farklari(k)
         yaz_guncelleyici(k)
     baslik('DNS ve sertifika')
+    kendi = k.o.kendi_adresleri()
+    print('Bu sunucunun genel adresi: ' + (', '.join(sorted(kendi)) or 'okunamadı'))
+    if not kendi:  # DNS çevrildikten sonra değil, şimdi anlaşılsın
+        k.engel.append('sunucunun genel adresi okunamadı; DNS denetlenemez ve sertifika alınamaz')
     alti = k.alti(k.y) if k.y else ()
     for ad in HEPSI:
         print(f'{ad}: {dns_sorunu(k.o, ad, alti) or "DNS bu sunucuyu gösteriyor"}, sertifika {"hazır" if sertifika_hazir(k.o, ad) else "yok"}')
@@ -1235,7 +1265,37 @@ def kontrol(k, kisa=False):
 
 
 def kes(*_):
-    raise Dur('İşlem kesildi')
+    raise Kesildi('İşlem kesildi')
+
+
+def kilitle(f, geri):
+    """Aynı anda tek işlem. Penceresi kapanmış ama hâlâ bekleyen kurulum yolu tıkamasın: --geri-al süreni durdurur
+    (dosya yazıyorsa o önce kendi yazdığını geri alır), --kur ise yalnız DNS bekleyenin yerine geçer."""
+    def al():
+        with contextlib.suppress(BlockingIOError):
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            kilide_yaz(f, 'suruyor')
+            return True
+    if al():
+        return
+    f.seek(0)
+    pid, _, hal = f.read().partition(' ')
+    gerek(geri or hal == 'bekliyor', 'Başka bir kurulum çalışıyor. Bitmesini bekleyin; durdurup kaldırmak için: nginx_kur.py --geri-al')
+    with contextlib.suppress(OSError):  # tam o anda bitmiş olabilir
+        if pid.isdigit() and b'nginx_kur.py' in Path(f'/proc/{pid}/cmdline').read_bytes():
+            print('Öteki pencerede süren işlem durduruluyor…', flush=True)
+            os.kill(int(pid), signal.SIGTERM)
+    son = time.monotonic() + 180
+    while not al():
+        gerek(time.monotonic() < son, 'Öteki pencerede süren işlem durmadı. Bu çıktıyı gönderin')
+        time.sleep(.5)
+
+
+def kilide_yaz(f, hal):
+    f.seek(0)
+    f.truncate()
+    f.write(f'{os.getpid()} {hal}')
+    f.flush()
 
 
 def main(argv=None):
@@ -1249,6 +1309,7 @@ def main(argv=None):
     a.add_argument('--kisa', action='store_true', help='kontrolde kasa dosyaları ve test güncelleyicisi yazılmaz')
     a = a.parse_args(argv)
     sys.stdout.reconfigure(encoding='utf-8', errors='replace', line_buffering=True)  # sunucunun dil ayarı ne olursa olsun
+    sys.stdout, sys.stderr = Ekran(sys.stdout), Ekran(sys.stderr)
     os.umask(0o022)
     try:
         k = Kurulum(Ortam())
@@ -1259,17 +1320,18 @@ def main(argv=None):
             signal.signal(s, kes)
         kilit = k.o.yol('/run/lock/roofpos-nginx.lock')
         kilit.parent.mkdir(parents=True, exist_ok=True)
-        with open(kilit, 'a') as f:
-            try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise Dur('Başka bir kurulum çalışıyor') from None
+        with open(kilit, 'a+') as f:
+            kilitle(f, bool(a.geri_al))
+            k.kilit = f
             if a.geri_al:
                 k.geri_al(a.geri_al)
                 return 0
             return 2 if k.kur(a.kur, a.hesap, a.bekle) else 0
-    except Dur as e:
+    except (Dur, Kesildi) as e:
         print(f'DURDU. {e}', file=sys.stderr)
+        return 1
+    except OSError as e:  # ör. dolu disk
+        print(f'DURDU. {e.strerror or type(e).__name__}: {e.filename or "?"}', file=sys.stderr)
         return 1
 
 
