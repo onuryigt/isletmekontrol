@@ -804,10 +804,11 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
       const out = cashOuts.reduce((s, x) => s + x.amount, 0);
       const roll = r.next();
       const noise = roll < 0.82 ? 0 : roll < 0.94 ? r.int(-40, 40) : -r.int(120, 420);
-      const received = d % 3 === 0 ? 24 : 0;
       const sold = st.qty.get('TT01') ?? 0;
+      // Vitrin her gün satılacak kadar ve dört dilim fazlasıyla dolar: fark yalnız bilerek eksik sayılan günlerde çıkar.
+      const received = Math.max(0, sold + 4 - cake);
       const expectedCake = cake + received - sold;
-      const countedCake = Math.max(0, expectedCake - (r.chance(0.15) ? r.int(1, 3) : 0));
+      const countedCake = expectedCake - (r.chance(0.15) ? r.int(1, 3) : 0);
       const body = {
         templateId: template.id,
         branchId: branchIds.get(b.key),
@@ -974,6 +975,11 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
     baseUrl: options.baseUrl, db, call, owner, manager: businessManager.session, accountId, businessId, members, sold: daySales, start, today, clockDay, addDays, bump, log,
     branches: BRANCHES.map((b) => ({ id: branchIds.get(b.key)!, key: b.key, name: b.name })),
   });
+
+  // İlk kurulum sihirbazı tamamlanır: hesap sahibinin ana sayfasını her girişte kaplamasın.
+  const { business: { id: _id, ...business } } = await call(owner, 'GET', '/onboarding');
+  await call(owner, 'PUT', '/onboarding/business', business);
+  await call(owner, 'POST', '/onboarding/team/complete');
 
   // Kurulumun bittiğini işaretle: bir sonraki çalıştırma hesaba dokunmaz.
   await db.run({ accountId }, (tx) =>

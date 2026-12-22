@@ -185,14 +185,14 @@ describe('Demo verisi', () => {
     const products = await get(`/stock/products?businessId=${businessId}`);
     const nameOf = new Map<string, string>(products.items.map((p: any) => [p.id, p.name]));
     const { sold, moved } = await db.run({ accountId }, async (tx) => ({
-      sold: await tx.saleItem.findMany({ where: { sale: { businessId, type: 'SALE', status: 'COMPLETED', source: { kind: 'API' }, businessDate: { gte: new Date(`${week}T00:00:00Z`) } } }, select: { productCode: true, quantity: true } }),
+      sold: await tx.saleItem.findMany({ where: { sale: { businessId, status: 'COMPLETED', source: { kind: 'API' }, businessDate: { gte: new Date(`${week}T00:00:00Z`) } } }, select: { productCode: true, quantity: true, sale: { select: { type: true } } } }),
       moved: await tx.$queryRaw<{ product_id: string; quantity: number }[]>`
         SELECT m.product_id, sum(m.quantity)::float8 AS quantity FROM stock_movements m
         JOIN sales s ON s.id::text = m.source_id::text JOIN sales_sources src ON src.id = s.source_id
         WHERE m.source_type = 'SALE' AND src.kind = 'API' GROUP BY 1`,
     }));
     const wanted = new Map<string, number>();
-    for (const i of sold) for (const [name, q] of RECIPES[i.productCode!] ?? []) wanted.set(name, (wanted.get(name) ?? 0) + q * Number(i.quantity));
+    for (const i of sold) for (const [name, q] of RECIPES[i.productCode!] ?? []) wanted.set(name, (wanted.get(name) ?? 0) + (i.sale.type === 'RETURN' ? -1 : 1) * q * Number(i.quantity)); // iade stoğa döner
     expect(wanted.size).toBeGreaterThan(25);
     for (const [name, q] of wanted) expect(-(moved.find((m) => nameOf.get(m.product_id) === name)?.quantity ?? 0)).toBeCloseTo(q, 2);
     const critical = await get(`/stock/levels/critical?businessId=${businessId}`);

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { installDemoEgressGuard, removeDemoEgressGuard } from '../src/common/demo-egress';
 import { PrismaService } from '../src/db/prisma.service';
 import { DEMO_OWNER_EMAIL } from '../src/demo/demo-data';
-import { runDemoSeed } from '../src/demo/demo-seed';
+import { demoInternals, runDemoSeed } from '../src/demo/demo-seed';
 import { CARD_TERMINAL, type CardTerminal } from '../src/pos/card-terminal';
 import { as, createTestApp } from './helpers';
 
@@ -57,4 +57,33 @@ describe('Demo verisi: deneme kurulumu', () => {
     expect(cards.length).toBeGreaterThanOrEqual(4); // üç şubede kartla kapanan masa, bir de nakit ve kartla bölünen hesap
     for (const p of cards) expect(p).toMatchObject({ status: 'SUCCESS', ticket: { status: 'PAID' } });
   }, 600_000);
+
+  it('örnek işletme kullanıma hazır: sihirbaz kapalı, onaylar, puanla ödeme ve iade stoğu açık, vitrin sayımı tutar', async () => {
+    const get = async (path: string) => (await api.get(path).expect(200)).body;
+    expect(await get('/onboarding')).toMatchObject({ finished: true, autoOpen: false });
+
+    expect((await get(`/pos/ops?businessId=${businessId}`)).rules).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'DISCOUNT', enabled: true, threshold: 10_000 }),
+      expect.objectContaining({ action: 'TREAT', enabled: true, threshold: 20_000 }),
+    ]));
+    const lead = (await get('/roles')).find((r: any) => r.templateKey === 'SHIFT_LEAD');
+    expect(lead.permissions.map((p: any) => p.permission)).toEqual(expect.arrayContaining(['POS_DISCOUNT', 'POS_TREAT', 'POS_SELL', 'TASK_MANAGE']));
+
+    expect((await get(`/pos/payment-methods?businessId=${businessId}`)).methods.filter((m: any) => m.kind === 'LOYALTY' && !m.archived)).toHaveLength(1);
+    expect(await get(`/stock/sale-deduction/settings?businessId=${businessId}`)).toMatchObject({ restockReturns: true });
+
+    // Kurulumun rastgele PIN'leri kalkar; yalnız hesap sahibininki kalır, onay kuralları bir onaycı ister.
+    const pins = await db.run({ accountId }, (tx) => tx.posStaffPin.findMany({ select: { membership: { select: { role: { select: { isOwner: true } } } } } }));
+    expect(pins).toEqual([{ membership: { role: { isOwner: true } } }]);
+
+    // Vitrin: fazla çıkmaz, eksik en çok üç dilim.
+    const today = demoInternals.localDay(new Date());
+    const counts = await get(`/counts?from=${demoInternals.addDays(today, -4)}&to=${today}`);
+    const cake: any[] = counts.sessions.flatMap((s: any) => s.entries).filter((e: any) => e.name === 'Cheesecake' && e.difference !== null);
+    expect(cake.length).toBeGreaterThanOrEqual(6);
+    for (const e of cake) {
+      expect(e.difference).toBeLessThanOrEqual(0);
+      expect(e.difference).toBeGreaterThanOrEqual(-3);
+    }
+  }, 120_000);
 });

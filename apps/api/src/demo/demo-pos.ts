@@ -164,11 +164,18 @@ async function seedDemoOps(ctx: DemoPosContext): Promise<string> {
       { action: 'LINE_VOID', enabled: true, threshold: 25_000 },
       { action: 'WASTE', enabled: true, threshold: 25_000 },
       { action: 'TICKET_CANCEL', enabled: true, threshold: 0 },
+      { action: 'DISCOUNT', enabled: true, threshold: 10_000 },
+      { action: 'TREAT', enabled: true, threshold: 20_000 },
     ],
   });
-  const roles = await call<{ id: string; name: string }[]>(owner, 'GET', '/roles');
+  const roles = await call<{ id: string; name: string; permissions: { permission: string; scope: string }[] }[]>(owner, 'GET', '/roles');
   const lead = roles.find((r) => r.name === 'Vardiya Sorumlusu');
-  if (lead) await call(owner, 'PUT', '/pos/ops/limits', { businessId, limits: [{ roleId: lead.id, maxDiscountPercent: 10, maxTreatDaily: 50_000, maxVoidCountDaily: 10 }] });
+  if (lead) {
+    // Vardiya sorumlusu küçük indirim ve ikramı kendisi yapar; rol limitini ya da kural tutarını aşan onaya düşer.
+    const own = lead.permissions.filter((p) => !['POS_DISCOUNT', 'POS_TREAT'].includes(p.permission)).map(({ permission, scope }) => ({ permission, scope }));
+    await call(owner, 'PATCH', `/roles/${lead.id}`, { permissions: [...own, { permission: 'POS_DISCOUNT', scope: 'BRANCH' }, { permission: 'POS_TREAT', scope: 'BRANCH' }] });
+    await call(owner, 'PUT', '/pos/ops/limits', { businessId, limits: [{ roleId: lead.id, maxDiscountPercent: 10, maxTreatDaily: 50_000, maxVoidCountDaily: 10 }] });
+  }
   // Ayar katmanı bütün olarak yazılır: işletmenin var olan anahtarları korunur.
   const current = await call<{ settings: Record<string, unknown> }>(owner, 'GET', `/pos/settings?businessId=${businessId}`);
   await call(owner, 'PUT', '/pos/settings', { businessId, settings: { ...current.settings, noteOnCancel: true, noteOnWaste: true } });
@@ -191,6 +198,7 @@ async function seedDemoPayments(ctx: DemoPosContext): Promise<string> {
   await call(owner, 'POST', '/pos/payment-methods', { businessId, kind: 'UNPAID', name: 'Ödenmez' });
   await call(owner, 'POST', '/pos/payment-methods', { businessId, kind: 'ACCOUNT', name: 'Cari hesap' });
   await call(owner, 'POST', '/pos/payment-methods', { businessId, kind: 'STAFF_POINTS', name: 'Personel puanı' });
+  await call(owner, 'POST', '/pos/payment-methods', { businessId, kind: 'LOYALTY', name: 'Sadakat puanı' });
   const { policy } = await call<{ policy: Record<string, unknown> }>(owner, 'GET', `/pos/ops?businessId=${businessId}`);
   await call(owner, 'PUT', '/pos/ops/policy', { ...pick(policy, ['serviceChargeType', 'serviceChargeValue', 'serviceChargeAuto', 'serviceChargeOrderTypes', 'allowedDiscountRates', 'onlyDefinedDiscounts']), businessId, accountsEnabled: true, tipDistribution: 'WAITER' });
   await call(owner, 'PUT', '/pos/ops/rules', { businessId, rules: [{ action: 'PAYMENT_DELETE', enabled: true, threshold: 0 }, { action: 'REFUND', enabled: true, threshold: 50_000 }, { action: 'REOPEN', enabled: true, threshold: 0 }] });
@@ -219,7 +227,7 @@ async function seedDemoPayments(ctx: DemoPosContext): Promise<string> {
   const wallets = await call<{ items?: { membershipId: string }[] } | { membershipId: string }[]>(owner, 'GET', `/pos-admin/staff-points/wallets?businessId=${businessId}`);
   const list = Array.isArray(wallets) ? wallets : (wallets.items ?? []);
   for (const w of list.slice(0, 12)) await call(owner, 'PUT', `/pos-admin/staff-points/wallets/${w.membershipId}`, { businessId, dailyPoints: 2 });
-  return `ödeme yöntemleri (yemek kartı sağlayıcıları, banka QR, ödenmez, cari, personel puanı), ${accounts} cari, ${staffItems} personel puanlı ürün`;
+  return `ödeme yöntemleri (yemek kartı sağlayıcıları, banka QR, ödenmez, cari, personel ve sadakat puanı), ${accounts} cari, ${staffItems} personel puanlı ürün`;
 }
 
 function pick(o: Record<string, unknown>, keys: string[]) {
