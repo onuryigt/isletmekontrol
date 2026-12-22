@@ -58,7 +58,7 @@ import {
 } from '../../../lib/stock2';
 import { REQUEST_PATH } from '../../../lib/stockRequests';
 import { shrinkPhoto } from '../../staff/TaskPhotos';
-import { ExportButtons, Money, numCell, QtyField } from './common';
+import { amountTotal, ExportButtons, Money, numCell, QtyField } from './common';
 import { t as translate } from '../../../i18n';
 
 const REASONS = Object.keys(DIFFERENCE_REASON_LABEL) as DifferenceReason[];
@@ -309,7 +309,7 @@ export function TransferPhotos({ transfer }: { transfer: TransferDetail }) {
 /** Teslim farkı özeti: ayrıntı penceresinde satır tablosunun altında. */
 export function ReceiptSummary({ transfer }: { transfer: TransferDetail }) {
   const diffs = transfer.lines.filter((l) => l.differenceReason || (l.damagedQuantity ?? 0) > 0 || (l.receivedQuantity != null && l.receivedQuantity !== l.quantity));
-  const loss = transfer.lines.reduce((s, l) => s + (l.lossAmount ?? 0), 0);
+  const loss = amountTotal(transfer.lines.map(l => l.lossAmount));
   const requests = transfer.requests ?? [];
   return (
     <Stack spacing={1.5}>
@@ -318,7 +318,7 @@ export function ReceiptSummary({ transfer }: { transfer: TransferDetail }) {
           <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
             {translate('Farklı teslim')}
             {transfer.shortageActionLabel ? translate(' · Eksik: {islem}', { islem: transfer.shortageActionLabel }) : ''}
-            {loss > 0 ? translate(' · Kayıp değeri {tutar}', { tutar: fmtMoney(loss) }) : ''}
+            {loss != null && loss > 0 ? translate(' · Kayıp değeri {tutar}', { tutar: fmtMoney(loss) }) : ''}
           </Typography>
           <Stack component="ul" spacing={0.25} sx={{ m: 0, pl: 2.5 }} aria-label={translate('Teslim farkları')}>
             {diffs.map((l) => (
@@ -393,7 +393,7 @@ export function TransferDifferencesView({ filter, onOpen }: { filter: { branchId
               <StatTile label={translate('Fazla / hasarlı')} value={`${data.total.over} / ${data.total.damaged}`} />
             </Grid>
             <Grid size={{ xs: 6, sm: 3 }}>
-              <StatTile label={translate('Kayıp değeri')} value={fmtMoney(data.total.lossAmount)} />
+              <StatTile label={translate('Kayıp değeri')} value={<Money v={data.total.lossAmount} />} />
             </Grid>
           </Grid>
           {data.items.length === 0 ? (
@@ -416,7 +416,7 @@ export function TransferDifferencesView({ filter, onOpen }: { filter: { branchId
                     <Typography variant="body2">
                       {r.reasonLabel || translate('Fark')}
                       {r.damaged > 0 ? translate(' · hasarlı {miktar}', { miktar: fmtQty(r.damaged) }) : ''}
-                      {r.lossAmount > 0 ? ` · ${fmtMoney(r.lossAmount)}` : ''}
+                      {r.lossAmount != null && r.lossAmount > 0 ? ` · ${fmtMoney(r.lossAmount)}` : ''}
                       {r.photoCount > 0 ? translate(' · {photoCount} fotoğraf', { photoCount: r.photoCount }) : ''}
                     </Typography>
                   </ButtonBase>
@@ -478,7 +478,7 @@ export function TransferDifferencesView({ filter, onOpen }: { filter: { branchId
                         )}
                       </TableCell>
                       <TableCell align="right" sx={numCell}>
-                        {r.lossAmount ? <Money v={r.lossAmount} /> : '–'}
+                        <Money v={r.lossAmount} />
                       </TableCell>
                     </TableRow>
                   ))}
