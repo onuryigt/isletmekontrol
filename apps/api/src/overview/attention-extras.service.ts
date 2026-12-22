@@ -12,6 +12,7 @@ import { Access } from '../access/access';
 import { PrismaService } from '../db/prisma.service';
 import { InvoicesService } from '../finance/invoices.service';
 import { StockLevelsService } from '../stock/stock-levels.service';
+import { sourcePaused } from '../pos-hub/sync-state';
 import { AttentionItem } from './attention';
 import { freshnessOf } from './period-range';
 
@@ -145,10 +146,11 @@ export class AttentionExtrasService {
               { OR: [{ staleAfterMinutes: { not: null } }, { syncFailures: { gt: 0 } }] },
             ],
           },
-          select: { id: true, name: true, branchId: true, lastDataAt: true, staleAfterMinutes: true, lastSyncError: true, syncFailures: true },
+          select: { id: true, name: true, kind: true, branchId: true, lastDataAt: true, staleAfterMinutes: true, lastSyncError: true, syncFailures: true, pausedAt: true, syncState: true },
         });
         const out: AttentionItem[] = [];
         for (const s of rows) {
+          if (sourcePaused(s)) continue;
           const state = freshnessOf(s, now);
           if (state !== 'STALE' && state !== 'ERROR') continue;
           out.push({
