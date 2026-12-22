@@ -500,15 +500,20 @@ export function ScanDialog({ onText, onClose }: { onText(text: string): void; on
         detector = new BD({ formats: BARCODE_FORMATS });
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
       } catch {
+        if (stopped) return;
         return setError(translate('Kamera açılamadı. Tarayıcı ayarlarından kamera iznini açın ya da barkodu yazın.'));
       }
-      if (stopped || !videoRef.current) return;
+      if (stopped || !videoRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       videoRef.current.srcObject = stream;
       await videoRef.current.play().catch(() => undefined);
       const tick = async () => {
         if (stopped || !videoRef.current) return;
         try {
           const found = await detector.detect(videoRef.current);
+          if (stopped) return;
           const text = found[0]?.rawValue?.trim();
           if (text) {
             stopped = true;
@@ -518,7 +523,7 @@ export function ScanDialog({ onText, onClose }: { onText(text: string): void; on
         } catch {
           /* bir kare okunamadı: devam */
         }
-        timer = setTimeout(() => void tick(), 250);
+        if (!stopped) timer = setTimeout(() => void tick(), 250);
       };
       void tick();
     }

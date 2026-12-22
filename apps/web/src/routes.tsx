@@ -2,6 +2,7 @@ import { Alert, Box, Button } from '@mui/material';
 import { lazy, type ReactNode, Suspense, useEffect } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
+import { CameraEntry } from './components/CameraEntry';
 import { errorText, Loading } from './components/common';
 import { FixedColorMode } from './lib/colorMode';
 import { MODULE_LABEL, moduleBlocking, moduleOn, type ModuleKey, MODULES_PATH } from './lib/modules';
@@ -276,7 +277,7 @@ function RequireAccount({ children, manager }: { children: ReactNode; manager?: 
     );
   }
   if (manager && !isManager(access.data)) return <Navigate to="/m" replace />;
-  return <>{children}</>;
+  return <CameraEntry>{children}</CameraEntry>;
 }
 
 /** Ziyaretçiye tanıtım sayfası; oturum açmış kullanıcıya kendi ana ekranı. */
