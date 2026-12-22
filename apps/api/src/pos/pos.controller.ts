@@ -334,6 +334,7 @@ export class PosAdminController {
 
   @Put('staff/:membershipId/pin')
   @RequirePermission('POS_MANAGE')
+  @RateLimit(...LIMITS.staffPinSet)
   @Header('Cache-Control', 'no-store')
   setPin(@CurrentAccess() access: Access, @Id('membershipId') membershipId: string, @Body() dto: SetStaffPinDto) {
     return this.staff.setPin(access, membershipId, dto);
@@ -353,6 +354,7 @@ export class PosAdminController {
 
   @Put('me/pin')
   @RequirePermission('POS_SELL')
+  @RateLimit(...LIMITS.staffPinSet)
   setMyPin(@CurrentAccess() access: Access, @Body() dto: SetPinDto) {
     return this.staff.setMyPin(access, dto.pin);
   }

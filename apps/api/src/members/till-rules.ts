@@ -11,7 +11,6 @@ import { tillRoleProblem, type ScopedPermission } from '../access/till-permissio
 import type { Tx } from '../db/prisma.service';
 import { tmsg } from '../i18n/msg';
 import { moduleDisabled } from '../modules/errors';
-import { lockAccountPins } from '../pos/pin-assign';
 
 /** Bir şubedeki en çok etkin kasa personeli: PIN karşılaştırması kişi sayısıyla uzar. */
 export const TILL_STAFF_LIMIT = 100;
@@ -49,6 +48,8 @@ export function assertTillRole(access: Access, role: { isOwner: boolean; permiss
 /** Şubeye kasa personeli eklemek hem kişi hem PIN yönetme yetkisi ister. */
 export const canAddTillStaff = (access: Access, branch: BranchRef) => access.coversBranch('MEMBER_MANAGE', branch) && access.coversBranch('POS_MANAGE', branch);
 
+export const tillBranchInvalid = () => new BadRequestException({ statusCode: 400, code: 'TILL_BRANCH_INVALID', message: 'Şube bulunamadı ya da kapatılmış.' });
+
 export function assertTillBranches(access: Access, branches: BranchRef[]): void {
   if (access.blockedByModule('POS_MANAGE')) throw moduleDisabled('POS');
   if (!branches.every((b) => canAddTillStaff(access, b))) {
@@ -72,10 +73,12 @@ export async function activeTillStaff(tx: Tx, branchIds: string[], exceptMembers
   return counts;
 }
 
-/** Şubelerde bir kişilik yer var mı? Aynı anda gelen istekler sınırı aşmasın diye önce hesabın PIN kilidini alır. */
-export async function assertTillRoom(tx: Tx, accountId: string, branchIds: string[], exceptMembershipId?: string): Promise<void> {
+/**
+ * Şubelerde bir kişilik yer var mı? Aynı anda gelen istekler sınırı aşmasın
+ * diye çağıran hesabın PIN kilidini almış, kişiyi de ondan sonra okumuş olmalı.
+ */
+export async function assertTillRoom(tx: Tx, branchIds: string[], exceptMembershipId?: string): Promise<void> {
   if (!branchIds.length) return;
-  await lockAccountPins(tx, accountId);
   const counts = await activeTillStaff(tx, branchIds, exceptMembershipId);
   const full = branchIds.find((id) => counts.get(id)! >= TILL_STAFF_LIMIT);
   if (!full) return;
@@ -90,22 +93,64 @@ export async function assertTillRoom(tx: Tx, accountId: string, branchIds: strin
   });
 }
 
-/** Kişinin satış, mesai, ödeme ya da sayım kaydı var mı? Varsa silinmez, ayrılışı kaydedilir. */
-export async function hasTillHistory(tx: Tx, id: string): Promise<boolean> {
+/**
+ * Kişinin kaydı var mı? Varsa silinmez, ayrılışı kaydedilir. WORK: satış,
+ * mesai, ödeme ya da sayım; PERSONNEL: yöneticinin kişi için tuttuğu izin,
+ * ücret, belge gibi kayıtlar (bir kısmı üyelikle birlikte sessizce silinirdi,
+ * bir kısmı sahipsiz kalırdı). Vardiya planı, özlük bilgisi, çalışma koşulu ve
+ * bildirim gibi yalnız kişinin kendisini anlatan ayarlar kayıt sayılmaz.
+ */
+export async function tillHistory(tx: Tx, id: string): Promise<'WORK' | 'PERSONNEL' | null> {
   const select = { id: true } as const;
-  const checks = [
-    () => tx.attendanceRecord.findFirst({ where: { membershipId: id }, select }),
-    () => tx.staffLedgerEntry.findFirst({ where: { membershipId: id }, select }),
-    () => tx.bonusPayout.findFirst({ where: { membershipId: id }, select }),
+  const byMember = { where: { membershipId: id }, select };
+  const work = [
+    () => tx.attendanceRecord.findFirst(byMember),
+    () => tx.overtimeRecord.findFirst(byMember),
+    () => tx.staffLedgerEntry.findFirst(byMember),
+    () => tx.bonusPayout.findFirst(byMember),
+    () => tx.bonusShareLine.findFirst(byMember),
     () => tx.sale.findFirst({ where: { staffMembershipId: id }, select }),
     () => tx.saleItem.findFirst({ where: { staffMembershipId: id }, select }),
     () => tx.countSession.findFirst({ where: { countedById: id }, select }),
-    () => tx.posTicketEvent.findFirst({ where: { membershipId: id }, select }),
+    () => tx.posTicketEvent.findFirst(byMember),
     () => tx.posDrawerSession.findFirst({ where: { cashierId: id }, select }),
     () => tx.posCashMovement.findFirst({ where: { memberId: id }, select }),
+    () => tx.posCashDiff.findFirst(byMember),
     () => tx.posTicket.findFirst({ where: { OR: [{ openedByMembershipId: id }, { waiterMembershipId: id }] }, select }),
     () => tx.posTicketPayment.findFirst({ where: { OR: [{ takenByMembershipId: id }, { staffMembershipId: id }] }, select }),
-    () => tx.posStaffPurchase.findFirst({ where: { membershipId: id }, select }),
+    () => tx.posStaffPurchase.findFirst(byMember),
+    () => tx.posStaffPointTx.findFirst(byMember),
+    () => tx.posApproval.findFirst({ where: { OR: [{ requestedByMembershipId: id }, { approverMembershipId: id }] }, select }),
+    () => tx.posCourierShift.findFirst(byMember),
+    () => tx.shift.findFirst({ where: { membershipId: id, startsAt: { lte: new Date() } }, select }),
+  ];
+  for (const check of work) if (await check()) return 'WORK';
+  const personnel = [
+    () => tx.leaveRequest.findFirst(byMember),
+    () => tx.leaveBalanceAdjustment.findFirst(byMember),
+    () => tx.memberPayRate.findFirst(byMember),
+    () => tx.memberDocument.findFirst(byMember),
+    () => tx.memberRecord.findFirst(byMember),
+    () => tx.bonusPointAdjustment.findFirst(byMember),
+    () => tx.fixedAssetAssignment.findFirst(byMember),
+    () => tx.trainingSessionAttendee.findFirst(byMember),
+    () => tx.task.findFirst({ where: { assigneeId: id }, select }),
+  ];
+  for (const check of personnel) if (await check()) return 'PERSONNEL';
+  return null;
+}
+
+/**
+ * Bu üyelik kimliği daha önce kullanıldı mı? Silinen kişinin kimliği işlem
+ * kaydında ve yabancı anahtarı olmayan kasa tablolarında kalır. Kullanılan
+ * PIN'e denk gelen ekleme denemesi sayılmaz: form aynı kimlikle yeniden gelir.
+ */
+export async function hasMemberTrace(tx: Tx, id: string): Promise<boolean> {
+  const checks = [
+    () => tx.posTicketEvent.findFirst({ where: { membershipId: id }, select: { id: true } }),
+    () => tx.posStaffLogin.findFirst({ where: { membershipId: id }, select: { membershipId: true } }),
+    () => tx.auditLog.findFirst({ where: { entityId: id, action: { not: 'pos.pin_taken' } }, select: { id: true } }),
+    () => tx.posTicket.findFirst({ where: { OR: [{ openedByMembershipId: id }, { waiterMembershipId: id }, { lockMembershipId: id }] }, select: { id: true } }),
   ];
   for (const check of checks) if (await check()) return true;
   return false;

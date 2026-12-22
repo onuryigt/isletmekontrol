@@ -4,6 +4,8 @@ import { MembershipStatus } from '@prisma/client';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const lower = (value: unknown) => (typeof value === 'string' ? value.toLowerCase() : value);
+/** Denetim karakteri (NUL, satır sonu) kasada ve fişte bozuk görünür; NUL veritabanına yazılamaz. */
+const PLAIN_NAME = /^[^\u0000-\u001f\u007f]*$/;
 
 export class UnitDto {
   @IsOptional() @IsUUID() businessId?: string;
@@ -16,13 +18,13 @@ export class UpdateMemberDto {
   units?: UnitDto[];
   @IsOptional() @IsEnum(MembershipStatus) status?: MembershipStatus;
   /** Yalnız kasa personelinde: panel üyesi adını kendi hesabından değiştirir. */
-  @IsOptional() @Transform(trim) @IsString() @Length(2, 120) fullName?: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(2, 120) @Matches(PLAIN_NAME, { message: 'Ad geçersiz karakter içeriyor.' }) fullName?: string;
 }
 
 /** Kasa personeli ekleme. `id` form açılınca üretilir ve üyeliğin kimliği olur. */
 export class CreateTillStaffDto {
   @Transform(({ value }) => lower(value)) @IsUUID() id: string;
-  @Transform(trim) @IsString() @Length(2, 120) fullName: string;
+  @Transform(trim) @IsString() @Length(2, 120) @Matches(PLAIN_NAME, { message: 'Ad geçersiz karakter içeriyor.' }) fullName: string;
   @Transform(({ value }) => lower(value)) @IsUUID() roleId: string;
   @Transform(({ value }) => (Array.isArray(value) ? value.map(lower) : value))
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @ArrayUnique() @IsUUID(undefined, { each: true })

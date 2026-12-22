@@ -18,7 +18,8 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { loginTypeOf } from '../members/login-type';
 import { assertTillRoom } from '../members/till-rules';
-import { lockAccountPins, PIN_TX, removeStaffPin } from '../pos/pin-assign';
+import { lockAccountPins, removeStaffPin } from '../pos/pin-assign';
+import { runPinTx } from '../pos/pin-queue';
 import { dayStartIn } from '../reports/period';
 import { detectImage } from '../workforce/task-photo-storage';
 import { dayIn } from '../workforce/dates';
@@ -375,7 +376,9 @@ export class PersonnelService {
   /** İşten çıkış: tarih ve neden yazılır, kişi ayrılanlar listesine geçer ve hesaba giremez. */
   async depart(access: Access, id: string, dto: DepartureDto) {
     const today = todayDay();
-    return this.db.run(access, async (tx) => {
+    return runPinTx(this.db, access, async (tx) => {
+      // Kilit sırası her yerde aynı: hesabın PIN kilidi, sonra üyelik satırı. Kişi kilitten sonra okunur.
+      await lockAccountPins(tx, access.accountId);
       const ctx = await this.visiblePerson(tx, access, id);
       if (ctx.self) throw new ForbiddenException('Kendi işten çıkışınızı kaydedemezsiniz.');
       this.assertManageAccount(access, ctx);
@@ -385,8 +388,6 @@ export class PersonnelService {
       if (dto.leftOn > today) throw new BadRequestException('Ayrılış tarihi bugünden ileri olamaz. Kişi ayrıldığı gün kaydedin.');
       if (m.hiredOn && dto.leftOn < isoDay(m.hiredOn)) throw new BadRequestException('Ayrılış tarihi işe giriş tarihinden önce olamaz.');
       if (m.role.isOwner) await this.assertAnotherOwner(tx, m.id);
-      // Kilit sırası her yerde aynı: hesabın PIN kilidi, sonra üyelik satırı.
-      await lockAccountPins(tx, access.accountId);
       await tx.membership.update({
         where: { id },
         data: {
@@ -416,7 +417,7 @@ export class PersonnelService {
       });
       const after = await loadPerson(tx, access, id);
       return { ...personView(after, today), removedShifts, pinRemoved };
-    }, PIN_TX);
+    });
   }
 
   /**
@@ -453,14 +454,14 @@ export class PersonnelService {
   /** Geri alma / yeniden işe alma: kişi yeniden etkin olur, ayrılış bilgisi işlem kaydında kalır. */
   async rehire(access: Access, id: string, dto: RehireDto) {
     const today = todayDay();
-    return this.db.run(access, async (tx) => {
+    return runPinTx(this.db, access, async (tx) => {
+      await lockAccountPins(tx, access.accountId);
       const ctx = await this.visiblePerson(tx, access, id);
       this.assertManageAccount(access, ctx);
       const m = ctx.member;
       if (!m.leftOn) throw new ConflictException('Bu kişi ayrılanlar listesinde değil.');
       if (dto.hiredOn) assertHireDay(dto.hiredOn, today);
-      await lockAccountPins(tx, access.accountId);
-      if (loginTypeOf(m.user) === 'TILL') await assertTillRoom(tx, access.accountId, m.units.flatMap((u) => u.branchId ?? []), id);
+      if (loginTypeOf(m.user) === 'TILL') await assertTillRoom(tx, m.units.flatMap((u) => u.branchId ?? []), id);
       await tx.membership.update({
         where: { id },
         data: {
@@ -483,7 +484,7 @@ export class PersonnelService {
       });
       const after = await loadPerson(tx, access, id);
       return personView(after, today);
-    }, PIN_TX);
+    });
   }
 
   // ---------------------------------------------------------------------------

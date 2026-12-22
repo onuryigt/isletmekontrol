@@ -11,11 +11,12 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { assertHireDay, todayDay } from '../personnel/person';
 import { dayDate } from '../personnel/validators';
-import { choosePin, lockAccountPins, PIN_TX } from '../pos/pin-assign';
+import { choosePin, lockAccountPins } from '../pos/pin-assign';
+import { runPinTx } from '../pos/pin-queue';
 import { actorName } from '../stock/stock-common';
 import { CreateTillStaffDto } from './dto';
 import { MEMBER_ROW_INCLUDE, memberRow } from './member-row';
-import { activeTillStaff, assertTillBranches, assertTillRole, assertTillRoom, canAddTillStaff, TILL_STAFF_LIMIT, tillRoleCheck } from './till-rules';
+import { activeTillStaff, assertTillBranches, assertTillRole, assertTillRoom, canAddTillStaff, hasMemberTrace, tillBranchInvalid, TILL_STAFF_LIMIT, tillRoleCheck } from './till-rules';
 
 const idUsed = () =>
   new ConflictException({ statusCode: 409, code: 'TILL_STAFF_ID_USED', message: 'Bu kayıt daha önce başka bilgilerle gönderilmiş. Formu yeniden açın.' });
@@ -65,7 +66,7 @@ export class TillStaffService {
   async create(access: Access, dto: CreateTillStaffDto) {
     assertMemberManage(access);
     if (dto.hiredOn) assertHireDay(dto.hiredOn, todayDay());
-    const r = await this.db.run(access, (tx) => this.createIn(tx, access, dto), PIN_TX).catch((e: unknown) => {
+    const r = await runPinTx(this.db, access, (tx) => this.createIn(tx, access, dto)).catch((e: unknown) => {
       // Kimlik başka bir hesabın üyeliğinde: satır bize görünmez, yalnız tekil anahtar söyler.
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002' && e.meta?.modelName === 'Membership') throw idUsed();
       throw e;
@@ -79,7 +80,7 @@ export class TillStaffService {
     const { accountId } = access;
     const branches = await tx.branch.findMany({ where: { id: { in: dto.branchIds }, archivedAt: null }, select: { id: true, businessId: true } });
     if (branches.length !== dto.branchIds.length) {
-      throw new BadRequestException({ statusCode: 400, code: 'TILL_BRANCH_INVALID', message: 'Şube bulunamadı ya da kapatılmış.' });
+      throw tillBranchInvalid();
     }
     assertTillBranches(access, branches);
 
@@ -97,11 +98,13 @@ export class TillStaffService {
       if (!same) throw idUsed();
       return { member: memberRow(existing), pin: null, replayed: true };
     }
+    // Silinen kişinin kimliği yeniden kullanılırsa eski kayıtları yeni kişinin görünürdü.
+    if (await hasMemberTrace(tx, dto.id)) throw idUsed();
 
     const role = await tx.role.findUnique({ where: { id: dto.roleId }, include: { permissions: true } });
     if (!role) throw new BadRequestException('Rol bulunamadı.');
     assertTillRole(access, role);
-    await assertTillRoom(tx, accountId, dto.branchIds);
+    await assertTillRoom(tx, dto.branchIds);
 
     // PIN kişi yazılmadan seçilir: hata dönerse işlem yalnız denemenin kaydıyla biter.
     const chosen = await choosePin(tx, { accountId, membershipId: dto.id, branches, pin: dto.pin ?? undefined, actorUserId: access.userId });

@@ -8,9 +8,11 @@
  * aynı olan PIN'lere dokunulmaz, o kişiler adlarını seçerek girer.
  *
  * Kilit sırası: hesabın PIN kilidi → terminal → PIN satırı. PIN satırını ya da
- * terminali kilitleyen işlem sonradan hesabın PIN kilidini istemez.
+ * terminali kilitleyen işlem sonradan hesabın PIN kilidini istemez. Kilidi
+ * isteyen işlem `runPinTx` ile açılır ve kişiyi kilitten SONRA okur.
  */
 import { BadRequestException, ConflictException, HttpException, HttpStatus, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { randomInt } from 'node:crypto';
 
 import type { Access, BranchRef } from '../access/access';
@@ -21,13 +23,14 @@ import { tmsg } from '../i18n/msg';
 import { membersWithAccess, type MemberAccess } from './members';
 import { pinProblem } from './pin';
 import { lockPin } from './pin-guard';
+import { pinBusy } from './pin-queue';
 
 /** Kişi 24 saatte bu kadar kez kullanılan PIN'e denk gelirse elle PIN belirleyemez. */
 export const PIN_TAKEN_LIMIT = 3;
 const PIN_TAKEN_WINDOW_MS = 24 * 60 * 60_000;
 const GENERATE_TRIES = 20;
-/** Karşılaştırma şubedeki kişi sayısıyla uzar, aynı hesabın işlemleri de sırayla yürür. */
-export const PIN_TX = { timeoutMs: 15_000 };
+/** Kilit başka bir sunucudaysa en çok bu kadar beklenir (aynı sunucuda sıra `pin-queue`dadır). */
+const LOCK_WAIT_MS = 5_000;
 
 const pinTaken = (self: boolean) =>
   new ConflictException({
@@ -48,7 +51,12 @@ const pinTryLimit = (self: boolean) =>
 
 /** Hesapta PIN veren ve kaldıran işlemleri sıraya koyar; işlem bitince kalkar. */
 export async function lockAccountPins(tx: Tx, accountId: string): Promise<void> {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-pin:' + accountId.toLowerCase()}, 0))`;
+  await tx.$executeRaw`SELECT set_config('lock_timeout', ${String(LOCK_WAIT_MS)}, true)`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-pin:' + accountId.toLowerCase()}, 0))`.catch((e: unknown) => {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.meta?.code === '55P03') throw pinBusy();
+    throw e;
+  });
+  await tx.$executeRaw`SET LOCAL lock_timeout TO DEFAULT`;
 }
 
 /** Bu yetkiyle satış yapılabilen açık şubeler. */

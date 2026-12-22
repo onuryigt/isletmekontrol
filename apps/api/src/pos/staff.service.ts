@@ -19,8 +19,9 @@ import { loadBranch } from '../workforce/workplace';
 import { nextLoginHistory } from './hub.state';
 import { initialsOf, membersWithAccess } from './members';
 import { DIRECT_PIN_LOCK_MS, DIRECT_PIN_MAX_FAILS, pinVersion, SESSION_TTL_MS, signStaffSession } from './pin';
-import { assignPin, PIN_TX } from './pin-assign';
+import { assignPin } from './pin-assign';
 import { lockPin, pinLockedUntil, tryPin } from './pin-guard';
+import { runPinTx } from './pin-queue';
 import { sha256, type TerminalCtx } from './pos-auth.service';
 import { randomUUID } from 'node:crypto';
 import { tmsg } from '../i18n/msg';
@@ -86,7 +87,7 @@ export class PosStaffService {
 
   private async givePin(access: Access, membershipId: string, pin: string | undefined, own = false): Promise<string> {
     const self = membershipId === access.membershipId;
-    const r = await this.db.run(access, async (tx) => {
+    const r = await runPinTx(this.db, access, async (tx) => {
       if (!own) await this.assertManages(tx, access, membershipId);
       const given = await assignPin(tx, {
         accountId: access.accountId,
@@ -100,7 +101,7 @@ export class PosStaffService {
       if (given instanceof Error) return given;
       await audit(tx, access, { action: 'pos.pin_set', entityType: 'Membership', entityId: membershipId, meta: { ...(self ? { self: true } : {}), ...(pin === undefined ? { generated: true } : {}) } });
       return given;
-    }, PIN_TX);
+    });
     // Kullanılan PIN'in denetim kaydı kalsın diye hata işlem bittikten sonra atılır.
     if (r instanceof Error) throw r;
     return r.pin;
@@ -217,9 +218,10 @@ export class PosStaffService {
       const checks = await Promise.all(candidates.map(async (p) => ((await verifyPassword(pin, p.pinHash)) ? p : null)));
       let hits = checks.filter((p): p is NonNullable<typeof p> => !!p);
       if (hits.length === 1) {
-        // Karşılaştırma sürerken kişi adla denemelerde kilitlenmiş ya da PIN'i değişmiş olabilir.
+        // Karşılaştırma sürerken kişi adla denemelerde kilitlenmiş, PIN'i değişmiş ya da kendisi pasif yapılmış olabilir.
         const cur = await lockPin(tx, hits[0].membershipId);
-        hits = cur && cur.pinHash === hits[0].pinHash && !pinLockedUntil(cur, now) ? [cur] : [];
+        const [m] = cur ? await membersWithAccess(tx, ctx.accountId, { ids: [cur.membershipId] }) : [];
+        hits = cur && m?.access.coversBranch(SELL, branch) && cur.pinHash === hits[0].pinHash && !pinLockedUntil(cur, now) ? [cur] : [];
       }
       if (!hits.length) {
         const fails = (term?.directPinFails ?? 0) + 1;

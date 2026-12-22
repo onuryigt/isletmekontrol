@@ -10,6 +10,10 @@ const sozluk: Record<string, string> = {
   "Kasa personeli yalnız şubeye bağlanır.": "Персонал кассы можно привязать только к филиалам.",
   "Panel üyesi adını kendi hesabından değiştirir.": "Участники панели меняют своё имя в собственной учётной записи.",
   "Şube bulunamadı ya da kapatılmış.": "Филиал не найден или закрыт.",
+  "Ad geçersiz karakter içeriyor.": "Имя содержит недопустимый символ.",
+  "Bu kişinin izin, ücret, belge ya da görev kaydı var. Silmek yerine işten ayrılışını kaydedin.": "У этого человека есть записи об отпуске, оплате, документах или задачах. Оформите уход вместо удаления.",
+  "Kişinin işten ayrılışı az önce kaydedildi. Sayfayı yenileyip yeniden deneyin.": "Уход этого человека только что оформлен. Обновите страницу и повторите попытку.",
+  "Şu anda başka personel ve PIN işlemleri sürüyor. Biraz sonra yeniden deneyin.": "Сейчас выполняются другие изменения персонала и PIN-кодов. Повторите попытку чуть позже.",
 };
 
 export default sozluk;
