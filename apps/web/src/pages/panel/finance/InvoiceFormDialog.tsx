@@ -32,6 +32,7 @@ import {
 } from '@mui/material';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { newOpId } from '../../pos/posApi';
 import { ConfirmDialog, ErrorAlert, PageHeader } from '../../../components/common';
 import { applyMultiplier, type ReadDraft, type ReadResult, type ResolvedMatch, type UploadResult, useInvoiceReader } from '../../../lib/ebelge';
 import { kurusOf, type PaymentMethodKey, shiftDay, tlInput, useFinanceCategories } from '../../../lib/finance';
@@ -178,6 +179,29 @@ function personalKey(base: string, owner?: string) {
   }
 }
 
+function availableDraft(base: string, owner?: string) {
+  if (!owner) return null;
+  const primary = personalKey(base, owner);
+  const read = (slot: string) => {
+    const draft = readStoredDraft(slot, owner);
+    return draft && { ...draft, slot };
+  };
+  const first = read(primary);
+  if (first) return first;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(base + '.' + owner + '.draft.')) {
+        const draft = read(key);
+        if (draft) return draft;
+      }
+    }
+  } catch {
+    // Tarayıcı depolaması kapalı olabilir.
+  }
+  return null;
+}
+
 function clearStoredDraft(key: string, expected?: string | null) {
   try {
     // Kayıt beklenirken başka pencerede yazılan taslağı silme.
@@ -298,9 +322,9 @@ export function InvoiceFormDialog(props: {
   const [importError, setImportError] = useState<unknown>(null);
   const [importing, setImporting] = useState(false);
   const storeKey = draftKey(accountId, props.initial?.kind ?? 'PURCHASE');
-  const draftSlot = useMemo(() => personalKey(storeKey, user?.id), [storeKey, user?.id]);
+  const slot = useRef(personalKey(storeKey, user?.id));
   const original = useRef<Pick<StoredDraft, 'requestBody' | 'hadFile'>>({});
-  const [stored, setStored] = useState(() => (page && !invoice ? readStoredDraft(draftSlot, user?.id) : null));
+  const [stored, setStored] = useState(() => (page && !invoice ? availableDraft(storeKey, user?.id) : null));
   const [retry, setRetry] = useState<DraftAttempt>();
   const set = (patch: Partial<Draft>) => {
     if (recorded.current) return;
@@ -466,41 +490,64 @@ export function InvoiceFormDialog(props: {
   useEffect(() => {
     if (!page || invoice || !dirty || recorded.current || retry || !user) return;
     try {
-      const current = localStorage.getItem(draftSlot);
-      if (current !== lastDraft.current) return;
+      const current = localStorage.getItem(slot.current);
+      if (current !== lastDraft.current) {
+        if (lastDraft.current !== null) return;
+        // Bu form eski taslaktan açılmadı. Diğer sekmenin taslağına yazma.
+        slot.current = storeKey + '.' + user.id + '.draft.' + newOpId();
+      }
       const snapshot = JSON.stringify({ d, incomingId, savedAt: new Date().toISOString(), owner: user.id });
-      localStorage.setItem(draftSlot, snapshot);
+      localStorage.setItem(slot.current, snapshot);
       lastDraft.current = snapshot;
     } catch {
       // Depolama kapalıysa yalnızca açık, yeni formdan devam edilebilir.
     }
-  }, [page, invoice, dirty, d, incomingId, draftSlot, retry, user?.id]);
+  }, [page, invoice, dirty, d, incomingId, storeKey, retry, user?.id]);
 
   const staleDraft = () => new ApiError(409, translate('Taslak başka bir sekmede değişti. Yeni kayıt açmadan önce listeyi kontrol edin.'), 'REQUEST_STALE_DRAFT');
 
   // Kontrol ve işaretleme kısa bir kilit altında. Ağ isteği sırasında kilit tutulmaz.
-  const markDraft = (attempt?: DraftAttempt, requestBody?: Record<string, unknown>) => {
+  const markDraft = async (attempt?: DraftAttempt, requestBody?: Record<string, unknown>) => {
     if (!page || invoice) return;
+    let entered = false;
     const change = () => {
+      entered = true;
       const previous = lastDraft.current;
+      if (!previous) return;
       try {
-        if (localStorage.getItem(draftSlot) !== previous) {
+        if (localStorage.getItem(slot.current) !== previous) {
           if (attempt) throw staleDraft();
           return;
         }
-        if (!previous) return;
         const current = JSON.parse(previous) as StoredDraft;
         if (current.retry && attempt && current.retry.key !== attempt.key) throw staleDraft();
         const updated = JSON.stringify({ ...current, owner: user?.id, retry: attempt, requestBody,
           hadFile: attempt ? current.hadFile || !!file : undefined });
-        localStorage.setItem(draftSlot, updated);
+        localStorage.setItem(slot.current, updated);
         lastDraft.current = updated;
       } catch (err) {
         if (err instanceof ApiError) throw err;
-        if (attempt && previous) throw staleDraft();
+        if (!attempt) return;
+        // Önceki, henüz gönderilmemiş kopya tekrar ödeme başlatamasın.
+        try {
+          if (localStorage.getItem(slot.current) !== previous) throw staleDraft();
+          const prior = JSON.parse(previous) as StoredDraft;
+          if (prior.retry?.key === attempt.key) return;
+          localStorage.removeItem(slot.current);
+          lastDraft.current = null;
+        } catch {
+          throw staleDraft();
+        }
       }
     };
-    if (attempt && navigator.locks) return navigator.locks.request(draftSlot, change);
+    if (attempt) {
+      try {
+        if (navigator.locks) return await navigator.locks.request(slot.current, change);
+      } catch (err) {
+        // Yalnızca kilidin alınamadığı durumda kilitsiz dene.
+        if (entered) throw err;
+      }
+    }
     change();
   };
   useLayoutEffect(() => {
@@ -589,7 +636,7 @@ export function InvoiceFormDialog(props: {
     write: async (api, body, init) => {
       const submitted = lastDraft.current;
       const saved = invoice ? await api.patch<InvoiceDetail>(`/finance/invoices/${invoice.id}`, body) : await api.post<InvoiceDetail>('/finance/invoices', body, init);
-      if (page && !invoice && typeof saved?.id === 'string' && saved.id.trim() && submitted) clearStoredDraft(draftSlot, submitted);
+      if (page && !invoice && typeof saved?.id === 'string' && saved.id.trim() && submitted) clearStoredDraft(slot.current, submitted);
       return saved;
     },
     afterWrite: async (api, saved) => {
@@ -739,7 +786,7 @@ export function InvoiceFormDialog(props: {
   const kindLabel = KIND_OPTIONS.find((k) => k.key === d.kind)?.label ?? '';
 
   const leave = () => {
-    if (page && !invoice && lastDraft.current && !retry) clearStoredDraft(draftSlot, lastDraft.current);
+    if (page && !invoice && lastDraft.current && !retry) clearStoredDraft(slot.current, lastDraft.current);
     props.onClose();
   };
   const body = (
@@ -754,13 +801,14 @@ export function InvoiceFormDialog(props: {
                 size="small"
                 disabled={!!stored.retry && (!recent(stored.retry.started) || stored.retry.owner !== user?.id)}
                 onClick={() => {
-                  const latest = readStoredDraft(draftSlot, user?.id);
+                  const latest = readStoredDraft(stored.slot, user?.id);
                   if (!latest || latest.raw !== stored.raw) {
-                    setStored(latest);
+                    setStored(availableDraft(storeKey, user?.id));
                     setError(staleDraft().message);
                     return;
                   }
                   setError(null);
+                  slot.current = stored.slot;
                   lastDraft.current = latest.raw;
                   original.current = { requestBody: latest.requestBody, hadFile: latest.hadFile };
                   setRetry(stored.retry);
@@ -776,8 +824,8 @@ export function InvoiceFormDialog(props: {
                 color="inherit"
                 size="small"
                 onClick={() => {
-                  clearStoredDraft(draftSlot, stored.raw);
-                  setStored(null);
+                  clearStoredDraft(stored.slot, stored.raw);
+                  setStored(availableDraft(storeKey, user?.id));
                 }}
               >
                 {translate('Sil')}
@@ -975,6 +1023,14 @@ export function InvoiceFormDialog(props: {
                   {translate('Eski vadeden başlayarak dağıt')}
                 </Button>
               </Stack>
+              {open.data && Object.entries(d.allocations).map(([id, text]) =>
+                (kurusOf(text) ?? 0) > 0 && !open.data.items.some((o) => o.id === id) ? (
+                  <Button key={id} onClick={() => {
+                    const allocations = { ...d.allocations };
+                    delete allocations[id];
+                    set({ allocations });
+                  }}>{translate('Eşlemeyi kaldır')} · {fmtMoney(kurusOf(text) ?? 0)}</Button>
+                ) : null)}
               {open.data && open.data.items.length === 0 && (
                 <Typography variant="body2" color="text.secondary">
                   {translate('Bu carinin açık faturası yok. Belge bakiyeden düşer; sonradan bir faturayla eşleyebilirsiniz.')}
@@ -1219,6 +1275,7 @@ export function InvoiceFormDialog(props: {
           </Typography>
         </Stack>
       )}
+      {original.current.hadFile && !file && <Alert severity="info">{translate('Dosya taslakta saklanmadı. Kayıt doğrulanınca dosyayı yeniden ekleyin.')}</Alert>}
       <Alert severity="info">{translate('Taslak ve onay bekleyen belge hiçbir bakiyeyi değiştirmez. Etkisi onaylanınca başlar.')}</Alert>
       {error && <Alert severity="error">{error}</Alert>}
       <ErrorAlert error={save.error ?? groups.error ?? hints.error} />
