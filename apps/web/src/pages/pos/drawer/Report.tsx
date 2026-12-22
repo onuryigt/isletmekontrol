@@ -38,7 +38,7 @@ export function OpenList({ rows, currency, t = tr => tr }: { rows: OpenTicket[];
   return <Stack spacing={1}>
     {!rows.length && <Typography>{t('Açık adisyon yok.', 'No open checks.')}</Typography>}
     {rows.map(r => <Alert key={r.id} severity={r.stale ? 'warning' : 'info'}>
-      {r.name} · {fmtMoney(r.total, currency)} · {t('Kalan', 'Remaining')} {fmtMoney(r.unpaid, currency)} {r.stale && '· ' + t('Uzun süredir açık', 'Open for a long time')}
+      {r.name} · {fmtMoney(r.total, currency)} · {t('Kalan', 'Balance due')} {fmtMoney(r.unpaid, currency)} {r.stale && '· ' + t('Uzun süredir açık', 'Open for a long time')}
     </Alert>)}
   </Stack>;
 }
@@ -246,7 +246,7 @@ export function Report({ data, panel = false, printing, view }: {
     </Box>
     {!!data.open?.length && <Alert severity={data.open.some(o => o.stale) ? 'warning' : 'info'}
       action={<Button color="inherit" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? t('Gizle', 'Hide') : t('Göster', 'Show')}</Button>}>
-      {data.open.length} {t('açık adisyon', 'open checks')} · {t('Kalan', 'Remaining')} {fmtMoney(data.open.reduce((sum,o) => sum + o.unpaid, 0), openCurrency)}
+      {data.open.length} {t('açık adisyon', 'open checks')} · {t('Kalan', 'Balance due')} {fmtMoney(data.open.reduce((sum,o) => sum + o.unpaid, 0), openCurrency)}
     </Alert>}
     {open && <OpenList rows={data.open} currency={openCurrency} t={t}/>}
     <Typography>{t('Ortalama adisyon', 'Average check')} · {money(data.average)} · {t('Tartılı ürün', 'Weighed items')} {data.kg ?? 0} kg</Typography>
