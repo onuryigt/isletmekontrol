@@ -7,14 +7,14 @@ import { ErrorAlert } from '../../components/common';
 import { t } from '../../i18n';
 import { useSession } from '../../lib/session';
 import { newOpId } from '../pos/posApi';
-import { duringTransfer, reportUnconfirmedRecord } from './DocumentNotices';
+import { duringTransfer, reportRejectedRecord, reportUnconfirmedRecord } from './DocumentNotices';
 
 type Body = Record<string, unknown>;
 export type FinancialRetry = { key: string; started: number };
 type Options<T> = {
   create: boolean;
   resume?: FinancialRetry;
-  beforeCreate?(retry: FinancialRetry, body: Body): void;
+  beforeCreate?(retry: FinancialRetry, body: Body): void | Promise<void>;
   onRejected?(): void;
   write(api: Api, body: Body, init?: RequestInitExtra): Promise<T>;
   invalidate: string[];
@@ -39,6 +39,13 @@ export function recent(started: number) {
   return age >= -300_000 && age < 29 * 86_400_000;
 }
 
+function rejected(error: unknown, resuming: boolean) {
+  if (!(error instanceof ApiError) || error.code?.startsWith('REQUEST_')) return false;
+  // Yetki arada alınmışsa önceki belirsiz ödemenin sonucunu 403 ile bilemeyiz.
+  return error.status === 400 || error.status === 422 ||
+    (!resuming && (error.status === 403 || error.status === 409));
+}
+
 function ambiguous(error: unknown) {
   // Yanıt okunurken bağlantı koparsa JSON ayrıştırma hatası da gelebilir.
   return !(error instanceof ApiError) || error.status === 0 || error.status === 408 || error.status >= 500;
@@ -55,7 +62,7 @@ export function confirmedFinancialRecord<T>(value: T, occurrenceId?: string): T 
 }
 
 /** Bir tuşlama, bir kayıt. Belirsiz bir yanıtı ancak kişinin isteğiyle,
- * ilk gövde ve ilk anahtarla tekrar gönder. Formu veya dosyayı saklama alanına yazma. */
+ * ilk gövde ve ilk anahtarla tekrar gönder. Dosya içeriği saklanmaz. */
 export function useFinancialRecord<T>(options: Options<T>) {
   const { accountId, user, api, isCurrentSession } = useSession();
   const scope = JSON.stringify([accountId, user?.id]);
@@ -80,7 +87,12 @@ export function useFinancialRecord<T>(options: Options<T>) {
         throw new ApiError(409, t('Kayıt doğrulanamadı'), 'REQUEST_EXPIRED');
       }
       const init = attempt.key ? { headers: { 'Idempotency-Key': attempt.key } } : undefined;
-      if (attempt.key) attempt.options.beforeCreate?.({ key: attempt.key, started: attempt.started }, attempt.body);
+      if (attempt.key && attempt.options.beforeCreate) {
+        await attempt.options.beforeCreate({ key: attempt.key, started: attempt.started }, attempt.body);
+        if (!attempt.current() || !recent(attempt.started)) {
+          throw new ApiError(409, t('Kayıt doğrulanamadı'), 'REQUEST_EXPIRED');
+        }
+      }
       const saved = await duringTransfer(() => attempt.options.write(api, attempt.body, init));
       if (attempt.key && saved == null) throw new ApiError(0, t('Kayıt doğrulanamadı'));
       return saved;
@@ -90,11 +102,11 @@ export function useFinancialRecord<T>(options: Options<T>) {
     },
     onError: (error, attempt) => {
       if (!attempt.current()) return;
-      if (error instanceof ApiError && (error.status === 400 || error.status === 422) && !error.code?.startsWith('REQUEST_')) {
-        attempt.options.onRejected?.();
-      }
-      if (attempt.key && !mounted.current && (ambiguous(error) || attempt.options.resume || unconfirmed)) {
-        reportUnconfirmedRecord(client);
+      const refused = rejected(error, !!attempt.options.resume || !!unconfirmed);
+      if (refused) attempt.options.onRejected?.();
+      if (attempt.key && !mounted.current) {
+        if (refused) reportRejectedRecord(client);
+        else reportUnconfirmedRecord(client);
         refresh(attempt);
       }
     },
