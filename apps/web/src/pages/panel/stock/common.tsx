@@ -302,8 +302,23 @@ export function SearchField({ value, onChange, placeholder }: { value: string; o
 // Sayılar
 // ---------------------------------------------------------------------------
 
+// Tutar görünmüyorsa gerçek bir sıfır tutarıyla karıştırma.
+export function stockAmount(value: number | null | undefined) {
+  return value == null ? '–' : fmtMoney(value);
+}
+
+// Satır fiyatlarından biri bile bilinmiyorsa ara toplamı tam tutar gibi gösterme.
+export function amountTotal(rows: readonly (number | null | undefined)[]) {
+  let total = 0;
+  for (const value of rows) {
+    if (value == null) return null;
+    total += value;
+  }
+  return total;
+}
+
 export function Money({ v }: { v: number | null | undefined }) {
-  return <>{v === null || v === undefined ? '–' : fmtMoney(v)}</>;
+  return <>{stockAmount(v)}</>;
 }
 
 export const numCell = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as const;

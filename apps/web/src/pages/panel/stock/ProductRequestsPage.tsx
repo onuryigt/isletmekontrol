@@ -5,6 +5,7 @@
  * transferine dönüşür (aynı yöndekiler tek transferde). "Bekleyen talepler"
  * sekmesi tedarik eden tarafa ürün bazında toplam ihtiyacı ve eksiği gösterir.
  */
+import { useQueryClient } from '@tanstack/react-query';
 import AddIcon from '@mui/icons-material/Add';
 import CallMergeIcon from '@mui/icons-material/CallMerge';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -41,7 +42,7 @@ import {
   Typography,
   useMediaQuery,
 } from '@mui/material';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ApiError } from '../../../api/client';
@@ -439,23 +440,31 @@ function ApproveDialog({ request, onClose, onDone }: { request: RequestDetail; o
 // ---------------------------------------------------------------------------
 
 function isShortage(e: unknown) {
-  return e instanceof ApiError && (e.code === 'INSUFFICIENT_STOCK' || e.status === 409);
+  return e instanceof ApiError && e.code === 'INSUFFICIENT_STOCK';
 }
 
 function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; labels: string[]; lines?: RequestDetail['lines']; onClose(): void; onDone(): void }) {
   const narrow = useNarrow();
+  const qc = useQueryClient();
   const [transferDate, setTransferDate] = useState(todayKey());
-  // Kısmi sevk: satır başına şimdi gönderilecek miktar; boş = kalanın tamamı.
-  // Tek talepte satırlar verilir; çoklu seçimde istenirse ayrıntılar yüklenir.
-  const [perLine, setPerLine] = useState(false);
+  const [perLine, setPerLine] = useState(!!lines);
+  // Toplu tam sevkte miktar gösterilmez, sunucu kilit altında kalanı gönderir.
   const details = useProductRequestDetails(lines ? [] : ids, perLine);
-  const loaded = details.flatMap((d) => (d.data ? d.data.lines.map((l) => ({ ...l, doc: d.data!.documentNo })) : []));
-  const open = (lines ? lines.map((l) => ({ ...l, doc: '' })) : perLine ? loaded : []).filter((l) => (l.remaining ?? 0) > 0);
+  const failed = details.find((d) => d.isError);
+  // Form açıkken arka plandaki yenileme, görülen miktarı değiştirmesin.
+  const [snapshot, setSnapshot] = useState(() => lines?.map((l) => ({ ...l, doc: '' })));
+  useEffect(() => {
+    if (perLine && !snapshot && details.length && details.every((d) => d.data && !d.isError))
+      setSnapshot(details.flatMap((d) => d.data!.lines.map((l) => ({ ...l, doc: d.data!.documentNo }))));
+  }, [perLine, snapshot, details]);
+  const open = (perLine ? snapshot ?? [] : []).filter((l) => (l.remaining ?? 0) > 0);
+  const waiting = perLine && (!snapshot || !open.length);
   const [qty, setQty] = useState<Record<string, string>>({});
-  const partialLines = open
-    .filter((l) => qty[l.id] !== undefined && qty[l.id] !== '')
-    .map((l) => ({ lineId: l.id, quantity: parseQty(qty[l.id]) ?? 0 }));
-  const overflow = open.some((l) => {
+  const partialLines = open.map((l) => ({
+    lineId: l.id, shippedBefore: l.shippedQuantity ?? 0,
+    quantity: perLine && qty[l.id]?.trim() ? parseQty(qty[l.id]) ?? 0 : l.remaining!,
+  }));
+  const overflow = perLine && open.some((l) => {
     const v = qty[l.id];
     if (v === undefined || v === '') return false;
     const n = parseQty(v);
@@ -464,10 +473,15 @@ function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; la
   const [note, setNote] = useState('');
   const [result, setResult] = useState<ShipResult | null>(null);
   const ship = useAccountMutation((api, body: ShipBody) => requestApi.ship(api, body), REQUEST_INVALIDATE);
+  const stale = ship.error instanceof ApiError && ship.error.status === 409 && !isShortage(ship.error);
   const run = (force: boolean) =>
     ship.mutate(
       { ids, transferDate, ...(note.trim() ? { note: note.trim() } : {}), ...(force ? { force: true } : {}), ...(partialLines.length ? { lines: partialLines } : {}) },
       {
+        onError: (e) => {
+          if (e instanceof ApiError && e.status === 409 && !isShortage(e))
+            for (const k of REQUEST_INVALIDATE) void qc.invalidateQueries({ queryKey: [k] });
+        },
         onSuccess: (r) => {
           setResult(r);
           onDone();
@@ -503,8 +517,9 @@ function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; la
             {!lines && !result && (
               <FormControlLabel control={<Checkbox checked={perLine} onChange={(e) => setPerLine(e.target.checked)} />} label={translate('Satır satır miktar gir (kısmi sevk)')} />
             )}
-            {perLine && details.some((d) => d.isPending) && <Loading label={translate('Talep satırları yükleniyor')} />}
-            {open.length > 0 && (
+            {perLine && !snapshot && (failed ? <ErrorAlert error={failed.error} /> : <Loading label={translate('Talep satırları yükleniyor')} />)}
+            {perLine && snapshot && !open.length && <Alert severity="info">{translate('Bekleyen talep yok')}</Alert>}
+            {perLine && open.length > 0 && (
               <Stack spacing={1} aria-label={translate('Sevk miktarları')}>
                 <Typography variant="subtitle2">{translate('Şimdi gönderilecek miktar')}</Typography>
                 <Typography variant="caption" color="text.secondary">
@@ -539,7 +554,7 @@ function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; la
               <Alert
                 severity="warning"
                 action={
-                  <Button color="inherit" size="small" disabled={ship.isPending} onClick={() => run(true)}>
+                  <Button color="inherit" size="small" disabled={ship.isPending || waiting || overflow || !transferDate} onClick={() => run(true)}>
                     {translate('Yine de gönder')}
                   </Button>
                 }
@@ -555,7 +570,7 @@ function ShipDialog({ ids, labels, lines, onClose, onDone }: { ids: string[]; la
       <DialogActions>
         <Button onClick={onClose}>{result ? translate('Kapat') : translate('Vazgeç')}</Button>
         {!result && (
-          <Button variant="contained" startIcon={<LocalShippingOutlinedIcon />} onClick={() => run(false)} disabled={ship.isPending || !transferDate || overflow}>
+          <Button variant="contained" startIcon={<LocalShippingOutlinedIcon />} onClick={() => run(false)} disabled={ship.isPending || waiting || stale || !transferDate || overflow}>
             {translate('Sevk et')}
           </Button>
         )}

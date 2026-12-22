@@ -3,6 +3,7 @@
  * teslim, fiyat sapması, teslim süresi, açık/geciken/eşlenmemiş siparişler),
  * Excel/CSV indirme ve tedarikçi başına teslim takvimi.
  */
+import { pricedTotal } from '../../../lib/stock';
 import { Alert, Box, Button, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, FormGroup, FormLabel, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 
@@ -47,7 +48,7 @@ export function SuppliersTab({ ctx }: { ctx: PurchasingCtx }) {
     { id: 'price', header: t('Fiyat sapması'), align: 'right', cell: (r) => permilleText(r.avgPriceDeviationPermille) },
     { id: 'lead', header: t('Ort. teslim'), align: 'right', cell: (r) => (r.avgLeadDays === null ? '–' : t('{n} gün', { n: r.avgLeadDays.toLocaleString(currentLocale()) })) },
     { id: 'open', header: t('Açık / geciken / eşlenmemiş'), align: 'right', cell: (r) => `${r.openOrders} / ${r.overdueOrders} / ${r.unmatchedOrders}` },
-    ...(q.data?.rows.some((r) => r.orderedAmount !== null) ? [{ id: 'amount', header: t('Sipariş tutarı'), align: 'right' as const, cell: (r: ScoreRow) => (r.orderedAmount === null ? '–' : fmtMoney(r.orderedAmount)) }] : []),
+    ...(q.data?.rows.some((r) => r.orderedAmount !== null) ? [{ id: 'amount', header: t('Sipariş tutarı'), align: 'right' as const, cell: (r: ScoreRow) => (r.orderedAmount === null ? '–' : pricedTotal(r.orderedAmount, r.orderedUnpricedCount)) }] : []),
     {
       id: 'schedule',
       header: t('Teslim takvimi'),

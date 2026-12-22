@@ -3,6 +3,7 @@
  * giriş penceresi (barkodla ürün seçimi, birim çevrimi, satır tutarı) ve
  * giriş ayrıntısı (gerekçeli iptal).
  */
+import { pricedTotal } from '../../../lib/stock';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import {
@@ -45,6 +46,7 @@ import {
   ExportButtons,
   Filters,
   kurusOf,
+  amountTotal,
   Money,
   MoneyField,
   numCell,
@@ -113,7 +115,7 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
     });
   };
   const filled = lines.filter((l) => l.productId);
-  const total = filled.reduce((s, l) => s + (lineTotal(l.quantity, l.unitPrice) ?? 0), 0);
+  const total = amountTotal(filled.map(l => lineTotal(l.quantity, l.unitPrice)));
 
   const submit = () => {
     if (!warehouse) return setError(t('Depoyu seçin.'));
@@ -255,7 +257,7 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
                 {t('Satır ekle')}
               </Button>
               <Typography variant="body2" sx={numCell}>
-                {withBold(t('{n} ürün · Toplam {tutar}', { n: filled.length, tutar: BOLD_MARK }), fmtMoney(total))}
+                {withBold(t('{n} ürün · Toplam {tutar}', { n: filled.length, tutar: BOLD_MARK }), <Money v={total} />)}
               </Typography>
             </Stack>
           </Stack>
@@ -286,7 +288,11 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
             <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 2.5 }} aria-label={t('Sapan satırlar')}>
               {deviation.rows.map((r) => (
                 <Typography key={`${r.line}-${r.productId}`} component="li" variant="body2">
-                  {withBold(t('{urun}: son alış {son}, girilen {yeni}', { urun: BOLD_MARK, son: `${fmtUnitCost(r.lastCost)} / ${r.unit}`, yeni: `${fmtUnitCost(r.newCost)} / ${r.unit}` }), r.name)} ({r.pct > 0 ? '+' : ''}%{fmtQty(r.pct)})
+                  {r.lastCost == null || r.pct == null ? (
+                    <><strong>{r.name}</strong> · {fmtUnitCost(r.newCost)} / {r.unit}</>
+                  ) : (
+                    <>{withBold(t('{urun}: son alış {son}, girilen {yeni}', { urun: BOLD_MARK, son: `${fmtUnitCost(r.lastCost)} / ${r.unit}`, yeni: `${fmtUnitCost(r.newCost)} / ${r.unit}` }), r.name)} ({r.pct > 0 ? '+' : ''}%{fmtQty(r.pct)})</>
+                  )}
                 </Typography>
               ))}
             </Stack>
@@ -318,9 +324,9 @@ interface PriceDeviation {
   productId: string;
   name: string;
   unit: string;
-  lastCost: number;
+  lastCost: number | null;
   newCost: number;
-  pct: number;
+  pct: number | null;
 }
 
 function EntryDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
@@ -392,7 +398,7 @@ function EntryDetailDialog({ id, onClose }: { id: string; onClose(): void }) {
                       <strong>{t('Toplam')}</strong>
                     </TableCell>
                     <TableCell align="right" sx={numCell}>
-                      <strong>{fmtMoney(e.totalAmount)}</strong>
+                      <strong>{pricedTotal(e.totalAmount, e.unpricedCount)}</strong>
                     </TableCell>
                   </TableRow>
                 </TableBody>
@@ -488,7 +494,7 @@ export function StockEntriesPage() {
         <>
           <Grid container spacing={2} sx={{ mb: 2 }}>
             <Grid size={{ xs: 12, sm: 4 }}>
-              <StatTile label={t('Giriş tutarı')} value={fmtMoney(data.total.amount)} note={t('İptal edilenler hariç')} />
+              <StatTile label={t('Giriş tutarı')} value={pricedTotal(data.total.amount, data.total.unpricedCount)} note={t('İptal edilenler hariç')} />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
               <StatTile label={t('Giriş|stok')} value={data.total.entryCount} note={t('Belge sayısı')} />

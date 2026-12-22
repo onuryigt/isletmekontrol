@@ -3,10 +3,11 @@
  * ve taslaklar; en çok alım yapılan ve dikkat isteyen tedarikçiler. Her kutucuk
  * ilgili sekmeyi süzgeciyle açar.
  */
+import { pricedTotal } from '../../../lib/stock';
 import { Box, Card, CardActionArea, Chip, Stack, Typography } from '@mui/material';
 
 import { EmptyState, ErrorAlert, Loading } from '../../../components/common';
-import { fmtDate, fmtMoney } from '../../../lib/format';
+import { fmtDate } from '../../../lib/format';
 import { usePurchaseSummary } from '../../../lib/purchasing';
 import type { PurchasingCtx, TabKey } from './PurchasingPage';
 import { t as translate } from '../../../i18n';
@@ -68,8 +69,8 @@ export function SummaryTab({ ctx }: { ctx: PurchasingCtx }) {
       </Box>
       {s.orderedAmount !== null && (
         <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
-          <Tile label={translate('Sipariş tutarı (KDV hariç)')} value={fmtMoney(s.orderedAmount)} note={`${fmtDate(s.range.from)} – ${fmtDate(s.range.to)}`} />
-          <Tile label={translate('Teslim alınan tutar')} value={fmtMoney(s.receivedAmount ?? 0)} note={`${fmtDate(s.range.from)} – ${fmtDate(s.range.to)}`} />
+          <Tile label={translate('Sipariş tutarı (KDV hariç)')} value={pricedTotal(s.orderedAmount, s.orderedUnpricedCount)} note={`${fmtDate(s.range.from)} – ${fmtDate(s.range.to)}`} />
+          <Tile label={translate('Teslim alınan tutar')} value={pricedTotal(s.receivedAmount, s.receivedUnpricedCount)} note={`${fmtDate(s.range.from)} – ${fmtDate(s.range.to)}`} />
         </Box>
       )}
       {empty ? (
@@ -93,7 +94,7 @@ export function SummaryTab({ ctx }: { ctx: PurchasingCtx }) {
                     <Stack direction="row" spacing={1} alignItems="center">
                       {t.orderedAmount !== null && (
                         <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                          {fmtMoney(t.orderedAmount)}
+                          {pricedTotal(t.orderedAmount, t.orderedUnpricedCount)}
                         </Typography>
                       )}
                       <GradeChip grade={t.grade} score={t.score} />

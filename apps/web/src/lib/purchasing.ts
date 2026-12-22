@@ -165,7 +165,9 @@ export interface PurchaseOrder {
   expectedDate: string | null;
   overdue: boolean;
   note: string | null;
+  unpricedCount?: number | null;
   totalAmount: number | null;
+  receivedUnpricedCount?: number | null;
   receivedAmount: number | null;
   createdByName: string;
   createdAt: string;
@@ -260,7 +262,8 @@ export interface SuggestionList {
 
 export interface ScoreRow {
   supplier: { id: string; name: string };
-  orderedAmount: number | null;
+  orderedUnpricedCount?: number | null; orderedAmount: number | null;
+  receivedUnpricedCount?: number | null;
   receivedAmount: number | null;
   openOrders: number;
   overdueOrders: number;
@@ -290,7 +293,8 @@ export interface Scorecard {
 
 export interface PurchaseSummary {
   range: { from: string; to: string };
-  orderedAmount: number | null;
+  orderedUnpricedCount?: number | null; orderedAmount: number | null;
+  receivedUnpricedCount?: number | null;
   receivedAmount: number | null;
   openOrders: number;
   overdueOrders: number;
@@ -298,7 +302,7 @@ export interface PurchaseSummary {
   pendingRequests: number;
   approvedRequests: number;
   draftOrders: number;
-  topSuppliers: { supplier: { id: string; name: string }; orderedAmount: number | null; score: number | null; grade: ScoreRow['grade'] }[];
+  topSuppliers: { supplier: { id: string; name: string }; orderedUnpricedCount?: number | null; orderedAmount: number | null; score: number | null; grade: ScoreRow['grade'] }[];
   attention: { supplier: { id: string; name: string }; score: number | null; grade: ScoreRow['grade']; late: number; shortOrders: number }[];
 }
 
