@@ -3,7 +3,7 @@ import { NoteKeyboard } from '../NoteKeyboard';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
-import { newOpId, PosApi } from '../posApi';
+import { isRetryable, newOpId, PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
 import { countMoney } from './countMoney';
 import { AwaitingClose, ClosePrompt, type CloseChoice, countBlocked, finishBlocked, splitClose, TillInformation } from './DayClosing';
@@ -15,14 +15,21 @@ import { OpenList, Report, Result, wrap, ZReport } from './Report';
 import { Count, decimal, Expense, kurus, localInput, OfflineDay, State, Stats } from './types';
 
 export type DrawerView = 'spot' | 'cash' | 'expense' | 'close' | 'report' | 'history';
-type Props = { api: PosApi; memberId: string; initial: DrawerView; dismiss(): void; lock(): void; onDayEnd(request: Promise<Count>, staffEnded?: boolean): Promise<void> };
+type Props = { api: PosApi; memberId: string; initial: DrawerView; dismiss(): void; lock(): void; onDayEnd(request: Promise<Count>, staffEnded?: boolean, recheck?: () => Promise<unknown>): Promise<void> };
+
+export function UnknownClosing({ dismiss }: { dismiss(): void }) {
+  const { t } = useLanguage();
+  return <Alert severity="warning" onClose={dismiss}>
+    {t('Kapanış kaydedilmiş olabilir. Yeniden giriş yapıp raporu kontrol edin.', 'Closing may have been recorded. Sign in again and check the report.')}
+  </Alert>;
+}
 
 // Kapanış personel oturumunu sunucuda geçersiz kılar. Bu görünümde satış,
 // oturum ve arka plan istekleri yoktur. Sonuç yalnız bellekte tutulur.
 export function ClosingResult({ data, dismiss }: { data: Count | 'pending'; dismiss(): void }) {
   const { t } = useLanguage();
   useEffect(() => {
-    const timer = setTimeout(dismiss, 10_000);
+    const timer = typeof data === 'object' ? setTimeout(dismiss, 10_000) : undefined;
     const hidden = () => { if (document.hidden) dismiss(); };
     document.addEventListener('visibilitychange', hidden);
     hidden();
@@ -108,7 +115,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
       setExpense(undefined); setCategory(''); setDescription(''); setPhoto(undefined);
       setStats(undefined); setScope('shift');
       setFilter({ from: localInput(data.from, data.timezone), to: localInput(data.to, data.timezone), terminalId: '', memberId: '' });
-      setShiftChanged(!!before?.session);
+      setShiftChanged(!!before?.session && !!data.session && !data.closed);
     } else if (data.denominations.join() !== before.denominations.join()) {
       // Küpürü konumuyla değil tutarıyla izle. Kaldırılıp geri gelen satır boş başlar.
       const keys = new Set(data.denominations.map(value => 'coin' + value));
@@ -170,9 +177,17 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     const body = { id: expense?.id, reason: why, remove, description, categoryId: category || state?.categories[0]?.id,
       amount: remove ? undefined : kurus(values.expense ?? ''), approval: manager ? { membershipId: manager, pin } : undefined };
     const saved = await api.drawer.post<{ id: string }>(path + '/expenses', body);
-    changeExpense(); await refresh();
-    if (photo && !remove) await api.drawer.photo(saved.id, photo);
-    setNotice(t('Gider kaydedildi.', 'Expense saved.'));
+    changeExpense();
+    let warning = '';
+    if (photo && !remove) {
+      try { await api.drawer.photo(saved.id, photo); }
+      catch { warning = t('Fiş yüklenemedi. Gideri düzenleyerek tekrar deneyin.', 'Receipt upload failed. Edit the expense to retry.'); }
+    }
+    try { await refresh(); }
+    catch { warning += ' ' + t('Liste yenilenemedi. Yenile düğmesine basın.', 'List update failed. Tap Refresh.'); }
+    const message = t('Gider kaydedildi.', 'Expense saved.');
+    if (warning) throw new Error(message + ' ' + warning.trim());
+    setNotice(message);
   });
   const expenseList = state && <Stack spacing={1}>
     <Typography variant="h6">{t('Kasadan giderler','Register expenses')}</Typography>
@@ -221,6 +236,10 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     if (focus === removed) setFocus('bank' + (banks.length - 2));
   };
   const only = split && canCount && !state.closed;
+  const recheckClosing = async () => {
+    const fresh = await refresh();
+    if (!fresh.closed) setError(t('Kapanış kaydedilmiş olabilir. Raporu kontrol edin.', 'Closing may have been recorded. Check the report.'));
+  };
   const close = async (tillOnly: boolean) => {
     if (!s || !control || !state || !canCount || state.closed || invalidCoins || (!tillOnly && !legacy && !state.canFinalizeDay)) return;
     if (tillOnly ? !only || countBlocked(state) : blocked) return;
@@ -230,7 +249,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
       ...(tillOnly ? { endDay: false } : queued.length && queueAck ? { offlineQueueAck: true } : {}),
       carryOver: kurus(values.carry || '0'), mobile: kurus(values.mobile || '0'),
       ...(count ? { denominations: coins } : { cash: kurus(values.cash ?? '') }),
-    }).then(data => ({ ...data, currency: state.currency, businessDate: state.day })));
+    }).then(data => ({ ...data, currency: state.currency, businessDate: state.day })), false, recheckClosing);
   };
   const confirm = (printReceipt: boolean) => run(async () => {
     if (!choice || !split || !state) return;
@@ -257,13 +276,17 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
       }).then(data => ({ ...data, currency: fresh.currency, businessDate: choice.day }));
       // Bugünün Z işlemi personel oturumlarını sonlandırdı. Geçersiz oturumla özet isteme.
       if (current) {
-        await onDayEnd(request, true);
+        await onDayEnd(request, true, recheckClosing);
         return;
       }
       // Önceki günü kapatmak bugünkü kasayı ve oturumu etkilemez.
       setFinished(await request);
       setState({ ...fresh, unfinishedDays: fresh.unfinishedDays?.filter(day => day !== choice.day) });
     } catch (e) {
+      if (!current && (isRetryable(e) || (e instanceof ApiError && e.status === 408))) {
+        await refresh().catch(() => undefined);
+        throw new Error(t('Kapanış kaydedilmiş olabilir. Raporu kontrol edin.', 'Closing may have been recorded. Check the report.'));
+      }
       if (e instanceof ApiError && e.status === 409) await refresh().catch(() => undefined);
       throw e;
     }
