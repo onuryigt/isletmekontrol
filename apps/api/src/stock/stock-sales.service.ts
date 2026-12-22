@@ -562,8 +562,17 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         const syncedIds = await tx.stockSaleSync.findMany({ where: { branchId: { in: branchIds }, businessDate: { gte: range.from, lte: range.to } }, select: { saleId: true } });
         const saleIdRows = await tx.sale.findMany({ where, select: { id: true } });
         const live = new Set(saleIdRows.map((s) => s.id));
-        const orphans = syncedIds.map((s) => s.saleId).filter((id) => !live.has(id));
-        const already = syncedIds.length - orphans.length;
+        // Gün kesimi değişince fişin günü kayabilir: aralık dışına çıkmış ama duran fiş silinmiş sayılmaz.
+        const outside = syncedIds.map((s) => s.saleId).filter((id) => !live.has(id));
+        const kept = new Set<string>();
+        for (let i = 0; i < outside.length; i += CHUNK)
+          for (const s of await tx.sale.findMany({ where: { id: { in: outside.slice(i, i + CHUNK) } }, select: { id: true } })) kept.add(s.id);
+        const orphans = outside.filter((id) => !kept.has(id));
+        // Aralığa kaymış fişin düşümü eski gününde yazılıdır; o da yapılmış sayılır.
+        const syncedSet = new Set(syncedIds.map((s) => s.saleId));
+        const unseen = saleIdRows.map((s) => s.id).filter((id) => !syncedSet.has(id));
+        let already = syncedIds.length - outside.length;
+        for (let i = 0; i < unseen.length; i += CHUNK) already += await tx.stockSaleSync.count({ where: { saleId: { in: unseen.slice(i, i + CHUNK) } } });
         if (dto.dryRun) {
           return { dryRun: true, from: range.fromDay, to: range.toDay, saleCount: count, syncedCount: already, pendingCount: count - already, orphanCount: orphans.length, result: null };
         }
