@@ -40,6 +40,7 @@ const dict: Record<string, string> = {
   "{sube} şubesini seç": "Select {sube}",
   "Kayıtlı şubeye şu an erişemediğiniz için özet duraklatıldı. Şube seçiminiz korunuyor.": "Your summary is paused because you cannot access the saved branch right now. Your selection is preserved.",
   "Kayıtlı şube seçiminiz değişecek. Yeni özet yalnızca {hedef} için hazırlanacak.": "This will replace your saved branch. Future summaries will cover only {hedef}.",
+  "Bu davet yetkiniz dışındaki bir şubeye ait olabilir. Hesap sahibine danışın.": "This invitation may belong to a branch you cannot manage. Contact the account owner.",
   "Davet az önce kabul veya iptal edilmiş olabilir.": "The invitation may have just been accepted or cancelled.",
   "Bekleyen daveti yönet": "Manage pending invitation",
   "Özet şubesi değişsin mi?": "Switch the branch for daily summaries?",
