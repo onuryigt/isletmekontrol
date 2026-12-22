@@ -199,7 +199,8 @@ export function useTicket(
         if (rt.outbox.forTicket(cur.id).length) throw new ApiError(0, 'Kuyruktaki işlemler henüz gönderilmedi; gönderilince yeniden deneyin.', 'POS_QUEUE_PENDING');
       }
       const q = directQueue();
-      setDirect((p) => [...p, { opId, cmd }]);
+      const createdAt = new Date().toISOString();
+      setDirect((p) => [...p, { opId, cmd, createdAt }]);
       try {
         return await q.run(cmd, opId);
       } finally {
@@ -226,7 +227,7 @@ export function useTicket(
     (entries: OutboxEntry[]): PendingOp[] => entries.flatMap((e): PendingOp[] => {
       const cmd = ticketCommand(e);
       if (e.kind !== 'COMMAND' || !cmd) return [];
-      return [{ opId: e.opId, cmd, createdAt: e.createdAt, queued: !inFlight(e), outbox: true, ...(cmd.type === 'PAY' ? { closes: !!e.closes } : {}) }];
+      return [{ opId: e.opId, cmd, createdAt: e.createdAt, offline: e.offline, queued: !inFlight(e), outbox: true, ...(cmd.type === 'PAY' ? { closes: !!e.closes } : {}) }];
     }),
     [inFlight],
   );
@@ -350,7 +351,7 @@ export function useTicket(
           throw new ApiError(409, 'Adisyon veya kasiyer değişti. Ödeme gönderilmedi.', 'POS_PAY_CHANGED');
         }
         if (ticket.needsGuestCount) throw new ApiError(409, 'Servis bedeli için kişi sayısını girin.', 'POS_GUEST_COUNT_REQUIRED');
-        if (ticket.localPriceIssue || requiresOnlinePrice(rt.pricing, ticket.orderType, ticket.lines, itemsRef.current)) {
+        if (ticket.localPriceIssue || requiresOnlinePrice(rt.pricing, ticket.orderType, ticket.lines, itemsRef.current, ticket.promotionsAt)) {
           throw new ApiError(409, 'Net tutar doğrulanamadı. Ana kasadan kontrol etmeden ödeme almayın.', 'POS_HUB_PRICE_UNKNOWN');
         }
         // Sunucuya gönderilmiş nakdin yanıtı kaybolduysa çevrimiçi tekrar,
@@ -688,7 +689,7 @@ export function useTicket(
   const local = rt.offline || ticketEntries.length > 0 || !!base?.localOnly;
   const view = useMemo(() => {
     const v = checkedView(base, pendingOps, items, groups, off.offline ? check : null, rt.hub.mirror, pricing);
-    if (local && v?.status === 'OPEN' && !v.localPriceIssue && requiresOnlinePrice(pricing, v.orderType, v.lines, items)) {
+    if (local && v?.status === 'OPEN' && !v.localPriceIssue && requiresOnlinePrice(pricing, v.orderType, v.lines, items, v.promotionsAt)) {
       return { ...v, localPriceIssue: 'INCOMPLETE' as const };
     }
     return v;

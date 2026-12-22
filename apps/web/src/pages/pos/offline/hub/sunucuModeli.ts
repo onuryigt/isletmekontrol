@@ -2,10 +2,14 @@
  * Kesinti neti testlerinin beklenen tutarı: sunucunun kendi para, fiyat ve kampanya
  * dosyalarıyla (`apps/api/src/pos`) hesaplanır, ekrandaki kopyayla değil. Buradaki
  * tek ek, komutların sunucudaki satırlara etkisidir (`tickets.service.ts`):
- * notsuz aynı ürün (aynı seçimle) mutfağa gitmemiş taslak kalemle birleşir, seçim alt satır olur,
- * ilk ödemeden sonra kampanya donar. Yalnız testlerde kullanılır.
+ * notsuz yalın ürün mutfağa gitmemiş kalemle birleşir ve o kalemin saatini taşır; seçimi olan ürünün
+ * kesintideki her eklemesi ayrı kalemdir, seçim alt satır olur; kampanya her komutun kendi anıyla
+ * hesaplanır, geriye gitmez, ilk ödemede donar (docs/pos-cevrimdisi.md §25).
+ * Eşitleme anı `Date`tir: sahte saat ileri alınınca aynı kuyruk geç eşitlenmiş olur.
+ * Gerçek sunucuyla karşılığı: `apps/api/test/pos-kesinti-ekran-tutari.e2e-spec.ts`. Yalnız testlerde kullanılır.
  */
 import { allocate, lineTotal, vatOf } from '../../../../../../api/src/pos/money';
+import { clientTime, offlineCloseAt } from '../../../../../../api/src/pos/offline-time';
 import { type PriceLine, priceTicket, type Pricing } from '../../../../../../api/src/pos/pricing';
 import { applyPromotions, type PromotionDef, type PromoResult } from '../../../../../../api/src/pos/promotions';
 import type { SaleItem, SaleOptionGroup, Ticket, TicketCommand } from '../../../../lib/pos';
@@ -27,6 +31,10 @@ export interface Row {
 export interface Terms {
   orderType?: string; customer?: string; guests?: number | null; discount?: Discount; paid?: number;
   service?: { type: 'FIXED' | 'PERCENT' | 'PER_GUEST'; value: number } | null;
+  /** Sunucunun son kampanya değerlendirmesi; verilmezse son kalemin anı. */
+  promotionsAt?: string | null;
+  /** Adisyonun açılışı (kesintide açıldıysa cihazdaki); verilmezse ilk kalem ya da işlem. */
+  openedAt?: string;
 }
 export interface Op { cmd: TicketCommand; at: string }
 
@@ -55,18 +63,37 @@ const gross = (r: Row) => lineTotal(r.unit, r.qty) + kids(r).reduce((a, c) => a 
 /** Sunucunun kampanya tanımı (`promoDefOf`): tarihler `Date`. */
 export const serverDef = (p: AutoPromo): PromotionDef => ({ ...p, startsAt: p.startsAt ? new Date(p.startsAt) : null, endsAt: p.endsAt ? new Date(p.endsAt) : null });
 
+const latest = (xs: string[]) => xs.reduce<string | null>((m, x) => (m === null || Date.parse(x) > Date.parse(m) ? x : m), null);
+const earliest = (xs: string[]) => xs.reduce<string | null>((m, x) => (m === null || Date.parse(x) < Date.parse(m) ? x : m), null);
+
+/** Sunucunun komut için kabul ettiği an (`offlineCommandAt`): sınırların dışındaysa eşitleme anı. */
+function commandAt(at: string, openedAt: string | null): string {
+  const now = new Date();
+  return offlineCloseAt(clientTime(at, now.getTime()), now, { openedAt: new Date(openedAt ?? now) }).toISOString();
+}
+
 /** Komutların sunucudaki satırlara etkisi; `at` kalemin eklendiği an. */
 export function applyRows(rows: Row[], ops: Op[]): Row[] {
   return ops.reduce<Row[]>((out, { cmd: c, at }, k) => {
     if (c.type === 'ADD_ITEM') {
       const item = items.get(c.menuItemId!)!;
+      if (c.units?.length) {
+        // Adet adet seçim: aynı komuttaki aynı seçimler tek kalemdir.
+        const same = new Map<string, number>();
+        for (const u of c.units) same.set(JSON.stringify(u), (same.get(JSON.stringify(u)) ?? 0) + 1);
+        return [...same].reduce<Row[]>((rs, [u, quantity], n) => {
+          const next = applyRows(rs, [{ at, cmd: { type: 'ADD_ITEM', menuItemId: item.id, quantity, ...JSON.parse(u) } }]);
+          return next.map((r) => (r.id === `tmp-${opId(0)}` ? { ...r, id: `tmp-${opId(k)}-${n}` } : r));
+        }, out);
+      }
       const qty = c.quantity ?? 1;
       const children = (c.options ?? []).map((o): Child => {
         const opt = item.groupIds.flatMap((g) => groups.get(g)!.options).find((x) => x.id === o.optionId)!;
         return { kind: 'OPTION', name: opt.name, unit: opt.priceDelta, qty: o.quantity ?? 1, tax: item.taxRateBp };
       });
-      const same = item.saleUnit === 'KG' ? undefined
-        : out.find((r) => r.item === item.id && JSON.stringify(kids(r)) === JSON.stringify(children) && !r.note && !c.note && !r.treat && !r.discount && !r.sent);
+      // Kasa seçim sorabiliyorsa (`choosable`) sunucu ikinci eklemeyi seçim boş olsa da birleştirmez.
+      const same = item.saleUnit === 'KG' || item.kind === 'SET' || item.groupIds.length || item.slots.length ? undefined
+        : out.find((r) => r.item === item.id && !kids(r).length && !r.note && !c.note && !r.treat && !r.discount && !r.sent);
       if (same) return out.map((r) => (r === same ? { ...r, qty: r.qty + qty } : r));
       return [...out, { id: `tmp-${opId(k)}`, item: item.id, unit: item.price, qty, tax: item.taxRateBp, at, ...(c.note ? { note: c.note } : {}), ...(children.length ? { children } : {}) }];
     }
@@ -83,25 +110,36 @@ const guestsAfter = (t: Terms, ops: Op[]): number | null | undefined =>
 const customerAfter = (t: Terms, ops: Op[]): string | null | undefined =>
   ops.reduce<string | null | undefined>((v, { cmd }) => (cmd.type === 'SET_CUSTOMER' ? cmd.customer?.trim() || null : v), t.customer);
 
-export interface Priced { price: Pricing; promo: PromoResult; rows: Row[]; guests: number | null | undefined }
+export interface Priced { price: Pricing; promo: PromoResult; rows: Row[]; guests: number | null | undefined; promotionsAt: string | null }
 
-/** Sunucunun `commit` sırası: kampanyalar, sonra fiyat. */
-export function serverPrice(rows0: Row[], t: Terms, defs: AutoPromo[], ops: Op[] = [], timezone = 'Europe/Istanbul'): Priced {
+/** Sunucunun `commit` sırası: kampanyalar (ilk ödemeye kadar), sonra fiyat. */
+export function serverPrice(rows0: Row[], t: Terms, defs: AutoPromo[], ops0: Op[] = [], timezone = 'Europe/Istanbul'): Priced {
+  const openedAt = t.openedAt ?? earliest([...rows0, ...ops0].map((x) => x.at));
+  const ops = ops0.map((o) => ({ ...o, at: commandAt(o.at, openedAt) }));
+  const known = t.promotionsAt !== undefined ? t.promotionsAt : latest(rows0.map((r) => r.at));
+  const evaluate = (upTo: Op[]) => {
+    const rows = applyRows(rows0, upTo);
+    const promotionsAt = latest([...(known ? [known] : []), ...upTo.filter((o) => o.cmd.type !== 'PAY').map((o) => o.at)]);
+    const promo = applyPromotions(t.paid ? [] : defs.map(serverDef), rows.map((r) => {
+      const g = gross(r);
+      return { id: r.id, menuItemId: r.item, categoryId: items.get(r.item)?.categoryId ?? null, quantity: r.qty, unitGross: Math.round(g / r.qty), gross: g, at: new Date(r.at), excluded: !!r.treat || !!r.discount };
+    }), {
+      now: promotionsAt ? new Date(promotionsAt) : new Date(), timezone, orderType: t.orderType ?? 'DINE_IN', branchId: 'sube', hasCustomer: !!customerAfter(t, upTo),
+      usage: new Map(defs.flatMap((d) => (d.used == null ? [] : [[d.id, d.used] as [string, number]]))),
+    });
+    return { promo, promotionsAt };
+  };
+  // Ödeme hesap yapmaz: ilk ödemedeki sonuç, sonraki komutlarda da kalır.
+  const paid = ops.findIndex((o) => o.cmd.type === 'PAY');
+  const { promo, promotionsAt } = evaluate(paid < 0 ? ops : ops.slice(0, paid));
   const rows = applyRows(rows0, ops);
   const guests = guestsAfter(t, ops);
-  const promo = applyPromotions(t.paid ? [] : defs.map(serverDef), rows.map((r) => {
-    const g = gross(r);
-    return { id: r.id, menuItemId: r.item, categoryId: items.get(r.item)?.categoryId ?? null, quantity: r.qty, unitGross: Math.round(g / r.qty), gross: g, at: new Date(r.at), excluded: !!r.treat || !!r.discount };
-  }), {
-    now: new Date(), timezone, orderType: t.orderType ?? 'DINE_IN', branchId: 'sube', hasCustomer: !!customerAfter(t, ops),
-    usage: new Map(defs.flatMap((d) => (d.used == null ? [] : [[d.id, d.used] as [string, number]]))),
-  });
   const lines: PriceLine[] = rows.flatMap((r) => [
     { id: r.id, parentLineId: null, unitPrice: r.unit, quantity: r.qty, taxRateBp: r.tax, treat: r.treat, promoAmount: promo.lines.get(r.id)?.amount, ...rule(r.discount) },
     ...kids(r).map((c, k) => ({ id: `${r.id}/${k}`, parentLineId: r.id, unitPrice: c.unit, quantity: c.qty * r.qty, taxRateBp: c.tax })),
   ]);
   const price = priceTicket(lines, { ...rule(t.discount), promoAmount: promo.ticket.amount, guestCount: guests, serviceChargeType: t.service?.type, serviceChargeValue: t.service?.value });
-  return { price, promo, rows, guests };
+  return { price, promo, rows, guests, promotionsAt };
 }
 
 /** Ekranda ve yayında karşılaştırılan tutarlar. */
@@ -130,14 +168,14 @@ export function serverTaxes({ price: p, rows }: Priced) {
 }
 
 /** Kesintiden önce sunucunun yolladığı adisyon (`ticketView`). */
-export function serverTicket(rows0: Row[], t: Terms = {}, defs: AutoPromo[] = []): Ticket {
-  const { price: p, promo, rows } = serverPrice(rows0, t, defs);
+export function serverTicket(rows0: Row[], t: Terms = {}, defs: AutoPromo[] = [], timezone?: string): Ticket {
+  const { price: p, promo, rows, promotionsAt } = serverPrice(rows0, t, defs, [], timezone);
   const view = (d: Discount | undefined, amount: number) => (d ? { ...d, name: 'İndirim', reason: null, byName: null, amount } : null);
   return wire({
     id: 'a', number: 7, version: 3, status: 'OPEN', orderType: t.orderType ?? 'DINE_IN', payments: [], customerLabel: t.customer ?? null,
     tableId: (t.orderType ?? 'DINE_IN') === 'DINE_IN' ? 'm1' : null, tableName: (t.orderType ?? 'DINE_IN') === 'DINE_IN' ? 'Masa 1' : null,
     total: p.total, subtotal: p.subtotal, taxTotal: p.taxTotal, discountTotal: p.discountTotal, treatTotal: p.treatTotal, promoTotal: p.promoTotal, serviceChargeTotal: p.serviceCharge,
-    selectedPromotionIds: [], promotions: promo.notes, guestCount: t.guests ?? null,
+    selectedPromotionIds: [], promotions: promo.notes, promotionsAt, guestCount: t.guests ?? null,
     discount: view(t.discount, p.ticketDiscount),
     serviceCharge: t.service ? { ...t.service, amount: p.serviceCharge, guestCountMissing: p.guestCountMissing } : null,
     paidTotal: t.paid ?? 0, pendingTotal: 0, remaining: p.total - (t.paid ?? 0),
@@ -148,7 +186,7 @@ export function serverTicket(rows0: Row[], t: Terms = {}, defs: AutoPromo[] = []
       return {
         id: r.id, menuItemId: r.item, kind: kids(r).some((c) => c.kind === 'COMPONENT') ? 'SET' : 'ITEM', name: r.item, code: null, categoryName: null, unitPrice: r.unit, quantity: r.qty, total: lineTotal(r.unit, r.qty),
         displayUnitPrice: Math.round(g / r.qty), displayTotal: g, netTotal: r.treat ? 0 : g - top.lineDiscount - (won?.amount ?? 0), taxRateBp: r.tax,
-        addedByName: '', note: r.note ?? null, configKey: kids(r).length ? 'x' : null, createdAt: r.at, sent: !!r.sent,
+        addedByName: '', note: r.note ?? null, configKey: kids(r).length ? 'x' : null, createdAt: r.at, orderedAt: r.at, sent: !!r.sent,
         promo: won ? { name: won.name, amount: won.amount } : null, treat: r.treat ? { reason: null, note: null, byName: null } : null, discount: view(r.discount, top.lineDiscount),
         children: kids(r).map((c, k) => ({
           id: `${r.id}/${k}`, kind: c.kind, name: c.name, groupName: null, slotName: null, optionId: null, menuItemId: null, unitPrice: c.unit, priceDelta: c.unit,
@@ -176,13 +214,13 @@ export interface Tills {
   secondOwn: TicketView;
 }
 
-/** Aynı adisyon ve kuyruk her kasada nasıl görünür. */
-export function tills(base: Ticket, ops: Op[], pricing: PriceRules | null): Tills {
+/** Aynı adisyon ve kuyruk her kasada nasıl görünür. `by`: işlemi yapan ikinci kasa mı; verilmezse hepsi onundur. */
+export function tills(base: Ticket, ops: Op[], pricing: PriceRules | null, by: (k: number) => boolean = () => true): Tills {
   const own = applyOptimistic(base, pending(ops), items, groups, pricing)!;
   const hub = hubView(base, queue(ops), () => undefined, { items, groups, pricing });
   const sent = wire<HubTicket>(hub.ticket);
-  const mine = new Set(ops.map((_, k) => opId(k)));
-  return { own, hub, second: fromHubTicket(sent), secondOwn: applyOptimistic(fromHubTicket(sent, mine), pending(ops), items, groups, pricing)! };
+  const mine = new Set(ops.flatMap((_, k) => (by(k) ? [opId(k)] : [])));
+  return { own, hub, second: fromHubTicket(sent), secondOwn: applyOptimistic(fromHubTicket(sent, mine), pending(ops).filter((p) => mine.has(p.opId)), items, groups, pricing)! };
 }
 export const seen = (t: Ticket | TicketView) => ({
   total: t.total, subtotal: t.subtotal, discountTotal: t.discountTotal, promoTotal: t.promoTotal, treatTotal: t.treatTotal, serviceChargeTotal: t.serviceChargeTotal ?? 0, taxTotal: t.taxTotal,
