@@ -245,13 +245,14 @@ Her adisyon, ödeme, iade ve cari tahsilatta sırayla:
 
 Cihaz iadesi banka onaylayınca yazılır. Gün o sırada kapalıysa iade durdurulmaz; sonraki sayıma girer ve `lateRefunds` alanında görünür.
 
-Cihazsız alınan nakit dışı ödeme (panel, müşteri uygulaması) ve sağlayıcının tahsil ettiği çevrimiçi paket hiçbir kasaya girmez. Tek adımlı gün sonunda eskisi gibi o sayımın içindedir. Kasa ayrıca sayıldıysa `noTill` satırında gün toplamına katılır, beyanı sistem tutarına eşittir ve kasanın yeniden sayılmasını istemez.
+Cihazsız alınan nakit dışı ödeme (panel, müşteri uygulaması) ve sağlayıcının tahsil ettiği çevrimiçi paket hiçbir kasaya girmez. Tek adımlı gün sonunda eskisi gibi o sayımın içindedir. Kasa ayrıca sayıldıysa `noTill` satırında gün toplamına katılır, beyanı sistem tutarına eşittir ve kasanın yeniden sayılmasını istemez. Böyle bir ödemenin kasadaki cihazdan yapılan iadesi de kasadan düşmez. İade birden çok ödemeye bölündüyse her parça parayı alan yerden düşer. Panelden alınan nakit sonradan karta çevrilirse o kasada aranmaz.
 
 ### Uçlar
 
 - `POST /pos/day-end` ve `POST /pos/drawers/:id/close` isteğe bağlı `endDay` alır. `false` yalnız kasayı sayar: açık adisyon ve bekleyen onay durdurmaz; bekleyen ödeme, kuryedeki nakit ve gönderilmemiş çevrimdışı ödeme durdurur. Finans kapanışı ve Z oluşmaz.
 - `POST /pos/day-end/finish`, gövde `{"businessDate":"2026-12-21","print":false,"offlineQueueAck":false}`. Kasa yeniden sayılmaz; günün sayımları birleşir. `businessDate` yalnız unutulan gün için gerekir. Hatalar: `DAY_CLOSED`, `TILLS_OPEN` (`tills`), `NO_SESSION`, `UNCOUNTED_PAYMENTS` (`tills`: `count`, `amount`, `currencyTotals`) ve gün sonunun bilinen hataları.
-- Gün sonu yanıtına `dayEnded`, `part`, `tills`, `unassignedExpenses`, `noTill` ve `dayDifference` eklenir.
+- Gün sonu yanıtına `dayEnded`, `part`, `tills`, `unassignedExpenses`, `noTill` ve `dayDifference` eklenir; geç iade varsa `lateRefunds`.
+- `tills` satırında ve `GET /pos/day-end` `session` içinde `previousCarryOver` (aynı kasada son sayımda bırakılan) ve `openingDifference` (açılış eksi bırakılan) vardır; önceki sayım yoksa ikisi de null. Fark yalnız gösterilir, hiçbir toplama girmez.
 - `GET /pos/day-end` şunları ekler: `drawer`, `part`, `tills`, `canFinishDay`, `finishBlock`, `unfinishedDays`, `tillControl`. `tillControl.lateOffline`, cihaz saati bu açılıştan önce olan çevrimdışı ödemelerdir.
 - `GET /pos-admin/mobile/notices` yanıtına, kasası sayılmış ama gün sonu alınmamış gün varsa `unfinishedDays` eklenir.
 
@@ -259,17 +260,21 @@ Cihazsız alınan nakit dışı ödeme (panel, müşteri uygulaması) ve sağlay
 
 - Aynı kasa ikinci kez açılınca bir önceki sayımda bırakılan para iki kez toplanmaz: finans kapanışında açılış ve sayılan nakitten düşülür. `countedCash − openingFloat` bütün sayımların `sayılan − açılış` toplamına eşittir. Bırakılan para açılıştan fazlaysa en çok açılış kadar düşülür, çünkü finans kapanışında açılış eksi olamaz.
 - `share` açılışın Z payıdır: adisyon ödemeleri, bahşiş ve cari tahsilat hariç, iadeler düşülmüş. Paylar ve `noTill` toplamı fiş toplamına eşittir. Fişi başka günde kalan geç ödeme ya da geç iade varsa fark `dayDifference` satırındadır.
-- Farklı para birimleri toplanmaz: karışık payda tutarlar ve `dayDifference` null gelir, birim başına toplam `currencyTotals` içindedir. Çekmecedeki nakit bugünkü kuralla sayılır.
+- Farklı para birimleri toplanmaz: `share`, `noTill` ve `lateRefunds` içinde birimler karışıksa tutarlar null gelir, birim başına toplam `currencyTotals` içindedir. Tek birim işletmenin birimi değilse tutar yazılır, birimi yine `currencyTotals` içindedir. `currencyTotals` boşsa tutar işletmenin birimindedir. Payların ve fişlerin birimi aynı değilse `dayDifference` null gelir. Çekmecedeki nakit bugünkü kuralla sayılır.
 - Panelden sonradan girilen kasa gideri, sayım yapılmışsa hiçbir kasaya yazılmaz; `unassignedExpenses` olarak gün toplamından düşer ve günün nakit farkında görünür.
 - Birden çok sayımda kapanışın banknot dökümü boştur. Sayımların ayrıntısı `systemSnapshot.tills` içindedir.
 
 ### Gün sonu alınmadan kalan gün
 
-Kasa sayılmış, gün sonu alınmamışsa şube ve satış ekranı modülü kapatılamaz, aynı günün finans kapanışı panelden kaydedilemez. Sayılmış kasanın gideri gün sonuna kadar değiştirilemez (`TILL_CLOSED`).
+Kasa sayılmış, gün sonu alınmamışsa şube arşivlenemez, satış ekranı modülü kapatılamaz, aynı günün finans kapanışı panelden kaydedilemez.
+
+Sayılmış kasanın gideri gün sonuna kadar değiştirilemez ve silinemez (`TILL_CLOSED`); sabit maliyet ödemesini, banka eşlemesini ya da faturayı geri almak da buna girer. Kural `expenses` tablosunun `pos_expense_till_gate` tetikleyicisindedir, yeni bir yazma yolu onu atlayamaz. Günü, şubesi ya da ödeme biçimi değişen gider eski açılışından ayrılır.
 
 Unutulan gün yeni günün satışını durdurmaz: bugünün kasası açılır, dünün gün sonu `businessDate` ile ayrıca alınır. Geçmiş günün kasası yeniden açılamaz. O gün kasa kapalıyken alınmış kart ödemesi bu yüzden `noTill` satırına girer.
 
 ### Yayın
 
-- Göç beş tabloyu kısa süre kilitler. Satış o anda bekler, hata almaz.
+- Göç altı tabloyu tek seferde, kısa bekleyerek kilitler. Alamazsa hepsini bırakıp yeniden dener; satış o anda bekler, hata almaz. Süren gün sonu ve rapor işlemleri biter, sonra göç başlar.
+- Uzun süren bir işlem ya da yedek yüzünden bir iki dakika içinde kilit alınamazsa göç "Kasa tabloları kilitlenemedi" hatasıyla durur ve veritabanında hiçbir şey değişmemiş olur. Yedeğin bittiğini doğrulayın, `migrate` konteynerinde `npx prisma migrate resolve --rolled-back 20270301187000_pos_kasa_ve_gun` çalıştırın ve yayını yeniden başlatın. Yine alınamazsa API'yi kısa süre durdurup deneyin.
+- `pos_drawer_days_backfill()` bütün hesapların satırlarını görmelidir: tabloların sahibi süper kullanıcı ya da `BYPASSRLS` yetkili olmalıdır (kurulumdaki rol böyledir). Değilse işlev sessizce boş dönmez, `POS8_BACKFILL_ROLE` hatası verir ve sunucu günlüğüne yazılır. Eksik günler o durumda da kapalı sayılır.
 - Önceki sürüm göçten sonra da satış yapar ve gün kapatır. Kasayı yalnız sayan `endDay=false` çağrısını bütün sunucular yeni sürüme geçtikten sonra kullanın; önceki sürüm sayılmış kasayı kapanmış gün sanar.
