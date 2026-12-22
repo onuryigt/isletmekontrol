@@ -22,8 +22,66 @@ Panelin dolu hâlini göstermek için gerçekçi bir işletme kurar: **Kıyı Ka
   haftaya yayılmış 12 zayi kaydı ve dört ürünü kritik seviyenin altına düşüren sayım düzeltmesi (kritik stok bildirimi
   buradan doğar). Tedarikçi adları, fatura numaraları ve barkodlar uydurmadır.
 - **Diğer:** müsaitlik, açık vardiya ve başvurular, bir vardiya devri isteği.
+- **Örnek işletme:** açık adisyonlar, mutfak kuyruğu, paket, sadakat, QR menü, reçete, satın alma, cari, gider ve kasa
+  kapanışı. Ayrıntısı aşağıdaki tablodadır.
 
-Hesap 60 günlük denemede, Satış, Prim, Kasa bağlantısı ve Stok modülleri açık.
+Hesap 60 günlük denemede; Satış, Prim, Kasa bağlantısı, Stok, Satış ekranı, Gider ve kasa, Sadakat modülleri açık.
+
+## Alanlar ve miktarlar
+
+Miktarlar tam ölçek (4 hafta) içindir. Tarihler kurulum gününe göredir; "bugün", "dün" ve "bu hafta" doludur.
+
+| Alan | Ne var |
+| --- | --- |
+| Satış | yaklaşık 15.400 fiş, 5,7 milyon TL ciro |
+| Açık masalar | Alsancak 4 masa (seçenekli, notlu; biri dörde bölünmüş, hesabı istenmiş), diğer şubelerde 1'er; kalan masalar boş |
+| Tezgâh | her şubede masasız bir açık adisyon ("Paket olacak" notlu) |
+| Bugün kapanan adisyon | Alsancak 3, diğerleri 2'şer; masada kartla ödenen satış iade edilebilir |
+| Kasa günü | her şubede açık, 2.000 TL açılış parasıyla |
+| Mutfak | 4 istasyon (Sıcak, Soğuk, Bar, Tatlı), kategori yönlendirmesi; bekleyen, hazırlanan, hazır ve servis edilmiş kalemler; "Mutfak ekranı" terminal profili |
+| Paket ve gel-al | Alsancak'ta 8 sipariş (bekleyen, hazırlanan, hazır, yolda, teslim edilmiş, reddedilmiş), diğerlerinde 3'er; 9 paket müşterisi |
+| QR menü | 3 şubede yayında, açıklama ve alerjenlerle; QR'dan sipariş ve garson çağırma kapalı |
+| Ürün görseli | 21 ürünün hepsinde |
+| Sadakat | 12 üye, fişe bağlı 51 alışveriş, 3 puan kullanımı |
+| Reçete ve maliyet | 20 ürünün hepsinde |
+| Stok | 51 ürün kartı, 4 kritik uyarı, 2 transfer (biri yolda), onay bekleyen bir sayım |
+| Satıştan stok düşümü | son 7 günün bütün fişleri |
+| Tedarikçi | 6 mal tedarikçisi, 1 servis firması |
+| Satın alma | 6 sipariş (taslak, onaylı, gönderilmiş, kısmen gelen, gelen, iptal), 2 talep |
+| Alış faturası | yaklaşık 140; vadesi gelenler ödendi, manavın şube başına son faturası gecikmiş, bir bakım faturası onay bekliyor |
+| Müşteri carisi | Ege Mimarlık Ofisi: 6.600 TL fatura, 3.000 TL tahsilat |
+| Gider | kira ve internet (sabit maliyet), elektrik, su, temizlik, reklam, mali müşavir, bakım, kurye, yemek ve yol |
+| Kasa kapanışı | şube başına 14 gün; dünküler onay bekliyor |
+| Banka | 1 hesap, eşlenmeyi bekleyen 3 ekstre satırı |
+
+### Sayılar nasıl birbirini tutuyor
+
+- Günlük ciro; satış raporunda, ödeme türlerinin toplamında, gider raporunda ve kasa kapanışında aynıdır.
+- Geçmiş satışlar "Kasa (Kıyı POS)" bağlantısından, bugünkü birkaç adisyon satış ekranından gelir. Satış raporu ikisini
+  toplar; satış ekranının X raporu ve kasa sayımı yalnız kendi adisyonlarını gösterir. Bu yüzden X raporu cirodan küçüktür.
+- Masadaki adisyonlara yüzde 10 servis ücreti eklenir. Ürünlere göre satış toplamı, cirodan bu tutar kadar azdır.
+- Stoktan düşen miktar, satılan adet ile reçetenin çarpımıdır. Düşüm son 7 günü kapsar: fişler tek tek işlendiği için
+  dört haftanın tamamı kurulumu çok uzatırdı. Önceki haftaların malzemesi yalnız fatura ve gider olarak yazılır.
+- Maaşlar gider yazılmaz. Kâr raporu personel maliyetini çalışma kayıtlarından kendisi ekler; iki kez sayılırdı.
+
+### Ürün görselleri
+
+Fotoğraf değildir. `demo-ornek-gorsel.ts` içindeki basit şekillerden kurulum sırasında çizilen özgün resimlerdir;
+dışarıdan dosya alınmaz. Depodaki tek yemek fotoğrafı dosyası `apps/web/public/demo-menu.webp` (sekiz kare; çay, latte,
+limonata, köfte ve San Sebastian bu menüyle eşleşir). Site ve satış ekranının tanıtım görünümü onu zaten kullanıyor, ama
+kaynağı ve lisansı depoda yazmıyor; bu yüzden buraya alınmadı. Kullanım hakkı netleşirse bu beş üründe kullanılabilir.
+
+### Eksik olanlar
+
+- **Rezervasyon:** üründe bu özellik yok, bu yüzden veri de yok.
+- **Gerçek ürün fotoğrafı:** hesap sahibi menüden kendi fotoğrafını yükleyebilir.
+- **PIN:** kurulumda verilen PIN'ler rastgeledir ve hiçbir yere yazılmaz. Satış ekranına girmek için hesap sahibi
+  panelden bir terminal eşler ve kişiye yeni PIN verir.
+- **Paket platformları, kart cihazı, yazıcı, çek ve senet:** bağlı ya da dolu değildir.
+- **Zamanla eskiyen kayıtlar:** açık masalar, mutfak kuyruğu, yoldaki paket ve açık kasa kurulum günündendir. Hesap
+  günler sonra ilk kez açılırsa bunlar bekleyen iş olarak görünür. Taze olması için kurulum, hesabın verileceği gün
+  yapılmalı ya da `--sifirla` ile yenilenmelidir. Yenileme, hesapta sonradan yapılan her şeyi siler.
+- `--sifirla` eski ürün görsellerinin dosyalarını diskte bırakır (kurulum başına yaklaşık 140 KB).
 
 ## Giriş
 
@@ -44,8 +102,8 @@ cd /opt/isletmekontrol && git pull && dc up -d --build
 dc run --rm -e DEMO_SEED=evet api node dist/demo/seed-cli.js
 ```
 
-Tam ölçekte (4 hafta, ~15.000 fiş) yerelde yaklaşık iki dakika sürer. İkinci kez çalıştırılırsa hesap zaten
-var der ve **hiçbir şeye dokunmaz**.
+Tam ölçekte (4 hafta, ~15.000 fiş) çok yüklü bir makinede ölçülen süre 8–9 dakikadır; yaklaşık yarısı örnek işletme
+bölümüdür. Boş bir sunucuda daha kısa sürmesi beklenir (ölçülmedi). İkinci kez çalıştırılırsa hesap zaten var der ve **hiçbir şeye dokunmaz**.
 
 Kurulum yarıda kalırsa (bir adım hata verirse) bir sonraki çalıştırma bunu algılar: "bitti" kaydı olmayan yarım
 demo hesabı silinir ve baştan kurulur. Bunun için `--sifirla` gerekmez. Kurulum bittiğinde hesabın denetim
@@ -66,12 +124,15 @@ Geçmişin uzunluğu `--gun 28` ile değişir (1–90).
 - Çalışırken e-posta, SMS, bildirim ve ödeme kapalıdır; zamanlanmış işler çalışmaz. Uygulama yalnızca
   `127.0.0.1` üzerinde, geçici bir portta açılır ve iş bitince kapanır.
 - Veri, gerçek bir kullanıcının yapacağı gibi uygulamanın kendi uçlarından yazılır (kurallar, yetkiler ve satır
-  düzeyi güvenlik devrede). Yalnızca "geçmiş tarih" gereken birkaç alan (oluşturma, onay, tamamlanma zamanı)
-  veritabanında geriye çekilir.
+  düzeyi güvenlik devrede). Yalnızca "geçmiş tarih" gereken birkaç alan (oluşturma, onay, tamamlanma zamanı,
+  sadakat hareketinin anı, gelen siparişin açılış günü) veritabanında geriye çekilir.
+- Kişi, firma, telefon ve adresler uydurmadır. Hiçbir paket platformuna, kuryeye ya da ödeme kuruluşuna bağlanılmaz.
 
 ## Geliştirme
 
-`src/demo/demo-data.ts` işletme, kişi ve menü bilgisi; `src/demo/demo-seed.ts` kurulum; testi
-`test/demo-seed.e2e-spec.ts` (küçük ölçekte kurar, ikinci çalıştırmanın dokunmadığını, `--sifirla`'yı ve yarım kurulumun baştan
+`src/demo/demo-data.ts` işletme, kişi ve menü bilgisi; `src/demo/demo-seed.ts` kurulum;
+`src/demo/demo-ornek.ts` ve yanındaki `demo-ornek-mal.ts`, `demo-ornek-kasa.ts`, `demo-ornek-gorsel.ts` örnek işletme. Testi
+`test/demo-seed.e2e-spec.ts` (küçük ölçekte kurar, ikinci çalıştırmanın tek satıra dokunmadığını,
+raporların birbirini tuttuğunu, `--sifirla`'yı ve yarım kurulumun baştan
 kurulduğunu dener). Tam ölçek denemesi: `DEMO_FULL=1 bash scripts/test-local.sh test/demo-seed-full.e2e-spec.ts`.
 Büyük satış hacminde raporların çökmediğini `test/large-volume.e2e-spec.ts` dener (9.000 fiş).
