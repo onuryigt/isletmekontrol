@@ -34,7 +34,7 @@ import { LedgerActor } from '../stock/stock-ledger';
 import { lockRows } from '../stock/stock-locks';
 import { NotificationsService } from '../notifications/notifications.service';
 import { checkScoreAlert } from './purchasing-score';
-import { CloseOrderDto, CreateOrderDto, CreateRequestDto, DecisionDto, MatchDto, OrderLineDto, OrderQueryDto, ReceiveDto, RequestQueryDto, RequestsToOrdersDto, ScheduleDto, ScopeQueryDto, SettingsDto, UnmatchQueryDto, UpdateOrderDto } from './purchasing.dto';
+import { CloseOrderDto, CreateOrderDto, CreateRequestDto, DecisionDto, MatchDto, OrderEditLineDto, OrderLineDto, OrderQueryDto, ReceiveDto, RequestQueryDto, RequestsToOrdersDto, ScheduleDto, ScopeQueryDto, SettingsDto, UnmatchQueryDto, UpdateOrderDto } from './purchasing.dto';
 import {
   compareInvoice,
   CompareInvoiceLine,
@@ -78,6 +78,15 @@ export const linePrice = (l: { unitPrice: Dec | null; exactUnitPrice: Dec | null
 const priceColumns = (price: Dec | null) => {
   const unitPrice = price && price.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
   return { unitPrice, exactUnitPrice: price && unitPrice && !price.eq(unitPrice) ? price : null };
+};
+/**
+ * Teslimde yazılan fiyat siparişinkinden farklı mı. Yarım kuruşa kadar fark,
+ * fiyatın yüzde 1'inden azsa yuvarlamadır; küçük fiyatta gerçek değişimdir
+ * (0,4 kuruştan 0'a inmek gibi).
+ */
+const priceDiffers = (ordered: Dec, received: number): boolean => {
+  const diff = dec(received).sub(ordered).abs();
+  return diff.gt(0.5) || (diff.gt(0) && diff.gte(ordered.mul(0.01)));
 };
 /** Fiyatı girilmemiş satır sayısı (tutarı toplama girmeyenler). */
 export const unpricedLines = (lines: readonly { unitPrice: Dec | null }[]): number => lines.filter((l) => l.unitPrice === null).length;
@@ -152,12 +161,23 @@ export class PurchasingService {
   /**
    * Sipariş satırlarını doğrular, fiyatsız satıra son alış fiyatını koyar.
    * Ekran fiyatı tam kuruş gösterir: düzeltmede değişmeden dönen yuvarlanmış
-   * fiyat, eski satırın (`old`) asıl fiyatını silmez.
+   * fiyat, eski satırın (`old`) asıl fiyatını silmez. Satır `priceMode` ile
+   * geldiyse tahmin yapılmaz: KEEP kimliği verilen satırın fiyatını korur, NEW
+   * yazılan fiyatı alır. Yalnız kimliği verilen satırda tahmin o satırla sınırlıdır.
    */
-  private async prepareLines(tx: Tx, businessId: string, lines: OrderLineDto[], old: OrderRow['lines'] = []) {
+  private async prepareLines(tx: Tx, businessId: string, lines: OrderEditLineDto[], old: OrderRow['lines'] = []) {
+    const oldOf = new Map(old.map((o) => [o.id, o]));
+    const named = new Set<string>();
+    for (const { id } of lines) {
+      if (!id) continue;
+      if (named.has(id)) throw new BadRequestException('Aynı satır iki kez girilmiş.');
+      // Satırlar her düzeltmede yeniden yazılır: tanınmayan kimlik eski ekrandan gelir.
+      if (!oldOf.has(id)) throw new ConflictException('Belge bu arada değişti; sayfayı yenileyip yeniden deneyin.');
+      named.add(id);
+    }
     const left = old.filter((o) => linePrice(o)?.isInteger() === false);
-    const keptPrice = (l: OrderLineDto): Dec | null => {
-      const same = left.filter((o) => o.productId === l.productId && o.unitId === l.unitId && Math.round(Number(linePrice(o))) === l.unitPrice);
+    const keptPrice = (l: OrderEditLineDto): Dec | null => {
+      const same = left.filter((o) => (l.id ? o.id === l.id : !named.has(o.id))).filter((o) => o.productId === l.productId && o.unitId === l.unitId && Math.round(Number(linePrice(o))) === l.unitPrice);
       const o = same.find((x) => x.quantity.eq(l.quantity)) ?? same[0];
       if (!o) return null;
       left.splice(left.indexOf(o), 1);
@@ -170,8 +190,17 @@ export class PurchasingService {
       if (!p || p.businessId !== businessId) throw new BadRequestException(tmsg('{sira}. satır: ürün bulunamadı.', { sira: i + 1 }));
       if (p.archivedAt) throw new BadRequestException(tmsg('{ad} arşivde; siparişe eklenemez.', { ad: p.name }));
       const { from, to } = unitsFor(units, l.unitId, p.unitId, p.name);
-      const price = (l.unitPrice ?? null) !== null ? (keptPrice(l) ?? dec(l.unitPrice!)) : p.lastCost ? convertUnitPrice(p.lastCost, to, from) : null;
-      return { productId: p.id, unitId: l.unitId, quantity: dec(l.quantity), ...priceColumns(price), note: l.note?.trim() || null, sortOrder: i };
+      const given = (l.unitPrice ?? null) !== null;
+      if (l.priceMode && (l.priceMode === 'NEW' ? !given : given || !l.id)) throw new BadRequestException(tmsg('{sira}. satır: fiyat ya korunur ya da yeni fiyat yazılır; birini seçin.', { sira: i + 1 }));
+      const row = { productId: p.id, unitId: l.unitId, quantity: dec(l.quantity), note: l.note?.trim() || null, sortOrder: i };
+      if (l.priceMode === 'NEW') return { ...row, ...priceColumns(dec(l.unitPrice!)) };
+      if (l.priceMode === 'KEEP') {
+        const o = oldOf.get(l.id!)!;
+        if (o.productId !== l.productId || o.unitId !== l.unitId) throw new BadRequestException(tmsg('{sira}. satır: ürünü ya da birimi değişen satırın eski fiyatı korunamaz; yeni fiyat yazın.', { sira: i + 1 }));
+        return { ...row, unitPrice: o.unitPrice, exactUnitPrice: o.exactUnitPrice };
+      }
+      const price = given ? (keptPrice(l) ?? dec(l.unitPrice!)) : p.lastCost ? convertUnitPrice(p.lastCost, to, from) : null;
+      return { ...row, ...priceColumns(price) };
     });
   }
 
@@ -914,7 +943,10 @@ export class PurchasingService {
       await tx.purchaseOrder.update({ where: { id }, data: { status: next } });
       const short = fresh.filter((x) => Number(x.receivedQuantity) + EPS < Number(x.quantity)).length;
       const over = fresh.filter((x) => Number(x.receivedQuantity) > Number(x.quantity) + EPS).length;
-      const priceChanged = prepared.filter(({ l, ol }) => l.unitPrice !== undefined && l.unitPrice !== null && ol.unitPrice !== null && Math.abs(l.unitPrice - Number(linePrice(ol))) > 0.5).length;
+      const priceChanged = prepared.filter(({ l, ol }) => {
+        const ordered = linePrice(ol);
+        return ordered !== null && l.unitPrice !== undefined && l.unitPrice !== null && priceDiffers(ordered, l.unitPrice);
+      }).length;
       await audit(tx, access, {
         action: 'purchase.received',
         entityType: 'PURCHASE_ORDER',

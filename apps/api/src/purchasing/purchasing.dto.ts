@@ -72,6 +72,14 @@ export class OrderLineDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 200) note?: string | null;
 }
 
+/** Düzeltilen siparişin satırı. `id` ve `priceMode` verilmezse fiyat kuralı `OrderLineDto` ile aynıdır. */
+export class OrderEditLineDto extends OrderLineDto {
+  /** Siparişte kayıtlı satırın kimliği. Her düzeltmede yenilenir; eskisi 409 alır. */
+  @IsOptional() @IsUUID() id?: string;
+  /** KEEP: kayıtlı fiyat olduğu gibi kalır (`id` ister, `unitPrice` almaz). NEW: `unitPrice` yeni fiyattır, 0 da olabilir. */
+  @IsOptional() @IsIn(['KEEP', 'NEW']) priceMode?: 'KEEP' | 'NEW';
+}
+
 export class CreateOrderDto {
   @IsUUID() warehouseId!: string;
   @IsUUID() supplierId!: string;
@@ -84,7 +92,7 @@ export class UpdateOrderDto {
   @IsOptional() @IsUUID() supplierId?: string;
   @IsOptional() @ValidateIf(nullable) @Matches(DAY_RE, DAY_MSG) expectedDate?: string | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 500) note?: string | null;
-  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'En az bir ürün ekleyin.' }) @ArrayMaxSize(300) @ValidateNested({ each: true }) @Type(() => OrderLineDto) lines?: OrderLineDto[];
+  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'En az bir ürün ekleyin.' }) @ArrayMaxSize(300) @ValidateNested({ each: true }) @Type(() => OrderEditLineDto) lines?: OrderEditLineDto[];
 }
 
 export class CloseOrderDto {
