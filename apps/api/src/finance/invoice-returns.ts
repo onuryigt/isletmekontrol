@@ -30,6 +30,8 @@ export interface TakenReturn {
   shippingVat: number;
   rounding: number;
   grandTotal: number;
+  /** Elle girilip sonradan bağlandı: birim fiyatı asıl faturanınkinden farklı olabilir. */
+  linked?: boolean;
   lines: (LineAmounts & { lineId: string | null; quantity: number })[];
 }
 
@@ -70,7 +72,8 @@ export function returnState(source: ReturnSource, taken: readonly TakenReturn[])
         if (x.lineId !== l.id) continue;
         if (t.status === 'APPROVED') returned += milli(x.quantity);
         else pending += milli(x.quantity);
-        for (const k of PARTS) used[k] += x[k];
+        // Ucuza bağlanmış iadenin fiyat farkı kalan mala eklenmez; yoksa kalan mal alındığından pahalıya dönerdi.
+        for (const k of PARTS) used[k] += t.linked ? Math.max(x[k], roundDiv(BigInt(l[k]) * BigInt(milli(x.quantity)), BigInt(milli(l.quantity) || 1))) : x[k];
       }
     return {
       lineId: l.id,
@@ -85,15 +88,18 @@ export function returnState(source: ReturnSource, taken: readonly TakenReturn[])
   const returnedTotal = sum((t) => (t.status === 'APPROVED' ? t.grandTotal : 0));
   const pendingTotal = sum((t) => (t.status === 'APPROVED' ? 0 : t.grandTotal));
   const shipping = Math.max(0, source.shipping - sum((t) => t.shipping));
+  const shippingVat = Math.max(0, source.shippingVat - sum((t) => t.shippingVat));
+  const rounding = Math.max(-MAX_ROUNDING, Math.min(MAX_ROUNDING, source.rounding - sum((t) => (t.linked ? Math.max(0, t.rounding) : t.rounding))));
   const left = lines.some((l) => l.remainingQuantity > 0) || shipping > 0;
   return {
     state: !left ? 'FULL' : taken.length ? 'PARTIAL' : 'NONE',
     returnedTotal,
     pendingTotal,
-    remainingTotal: left ? source.grandTotal - returnedTotal - pendingTotal : 0,
+    // Kalanın tamamı iade edilirse çıkacak tutar.
+    remainingTotal: left ? lines.reduce((a, l) => a + l.remaining.base + l.remaining.vat, shipping + shippingVat + rounding) : 0,
     shipping,
-    shippingVat: Math.max(0, source.shippingVat - sum((t) => t.shippingVat)),
-    rounding: source.rounding - sum((t) => t.rounding),
+    shippingVat,
+    rounding,
     lines,
   };
 }
@@ -128,7 +134,7 @@ export function planReturn(source: ReturnSource, state: ReturnRemaining, want: '
   const shippingVat = cargo === state.shipping ? state.shippingVat : Math.min(state.shippingVat, roundDiv(BigInt(cargo) * BigInt(source.shippingVatRate), 100n));
   // Yuvarlama farkı parçalara bölünmez: faturada hiçbir şey kalmayan iadeye yazılır.
   const closes = cargo === state.shipping && state.lines.every((l) => l.remainingQuantity === 0 || lines.some((x) => x.lineId === l.lineId && x.last));
-  const rounding = closes ? Math.max(-MAX_ROUNDING, Math.min(MAX_ROUNDING, state.rounding)) : 0;
+  const rounding = closes ? state.rounding : 0;
   const buckets = new Map<number, VatBucket>();
   const add = (rate: number, base: number, vat: number) => {
     const b = buckets.get(rate) ?? { rate, base: 0, vat: 0 };

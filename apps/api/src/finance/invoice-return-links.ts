@@ -24,7 +24,7 @@ export async function liveReturns(tx: Tx, invoiceIds: string[]) {
 }
 export type LiveReturn = Awaited<ReturnType<typeof liveReturns>>[number];
 
-export const takenOf = (rows: LiveReturn[]): TakenReturn[] => rows.map((r) => ({ ...r, lines: r.lines.map((l) => ({ ...l, lineId: l.returnOfLineId, quantity: Number(l.quantity) })) }));
+export const takenOf = (rows: LiveReturn[]): TakenReturn[] => rows.map((r) => ({ ...r, linked: r.returnSource === 'LINKED', lines: r.lines.map((l) => ({ ...l, lineId: l.returnOfLineId, quantity: Number(l.quantity) })) }));
 
 export interface InvoiceReturns {
   remaining: ReturnRemaining;

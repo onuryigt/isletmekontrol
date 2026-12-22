@@ -63,6 +63,17 @@ describe('asıl faturadan iade hesabı', () => {
     expect(rest.grandTotal + b.grandTotal).toBe(inv.grandTotal);
   });
 
+  it('elle bağlanan ucuz iadenin fiyat farkı ve yuvarlaması kalana eklenmez', () => {
+    const plain = source([{ quantity: 10, unitPrice: 1_000, vatRate: 10 }]);
+    const cheap: TakenReturn = { status: 'APPROVED', linked: true, shipping: 0, shippingVat: 0, rounding: -40, grandTotal: 4_360, lines: [{ lineId: 'k0', quantity: 5, gross: 4_000, discount: 0, discountShare: 0, otv: 0, base: 4_000, vat: 400 }] };
+    const s = returnState(plain, [cheap]);
+    expect(s.remainingTotal).toBe(5_500);
+    expect(planReturn(plain, s, 'ALL').grandTotal).toBe(5_500);
+    // Pahalıya bağlanan iadede toplam yine asıl faturayı aşmaz.
+    const dear = { ...cheap, rounding: 0, grandTotal: 6_600, lines: [{ ...cheap.lines[0], gross: 6_000, base: 6_000, vat: 600 }] };
+    expect(planReturn(plain, returnState(plain, [dear]), 'ALL').grandTotal).toBe(4_400);
+  });
+
   it('kalandan fazlası, bilinmeyen ve yinelenen kalem reddedilir', () => {
     const s = returnState(inv, []);
     expect(() => planReturn(inv, s, [{ lineId: 'k0', quantity: 3.001 }])).toThrow();

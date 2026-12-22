@@ -269,6 +269,40 @@ describe('asıl faturadan iade', () => {
     expect((await api().delete(`/finance/invoices/${own.id}/return-of`).expect(409)).body.code).toBe('RETURN_LOCKED');
   });
 
+  it('ucuza bağlanmış elle iadeden sonra kalan mal kendi fiyatıyla döner', async () => {
+    const inv = await invoice();
+    // 10 kg x 10,00; tedarikçi 5 kg'ı 8,00'den geri aldı. Kalan 5 kg'ın bedeli 50,00'dir, 60,00 değil.
+    const cheap = await invoice({ isReturn: true, documentNo: nextNo(), documentDate: day(), lines: [line({ quantity: 5, unitPrice: 800 })] });
+    await api().put(`/finance/invoices/${cheap.id}/return-of`).send({ invoiceId: inv.id }).expect(200);
+    expect(await returnable(inv.id)).toMatchObject({ returnedTotal: 4_040, remainingTotal: 5_050, lines: [{ remainingQuantity: 5, remainingBase: 5_000, remainingVat: 50, remainingTotal: 5_050 }] });
+    const rest = (await giveBack(inv.id, { all: true, expectedTotal: 5_050 }).expect(201)).body;
+    expect(rest).toMatchObject({ subtotal: 5_000, vatTotal: 50, grandTotal: 5_050 });
+    await approve(rest.id);
+    expect((await detail(inv.id)).open).toBe(inv.grandTotal - 4_040 - 5_050);
+    // Dosyada toplam, kapanan ve açık birbirini tutar.
+    const csv = (await api().get('/finance/invoices/export').query({ format: 'csv', q: inv.documentNo }).expect(200)).text;
+    expect(csv).toContain('90,9');
+  });
+
+  it('eksik teslim alınmış siparişin faturası iade edilince girenden fazlası düşmez', async () => {
+    const o = (await api().post('/purchasing/orders').send({ warehouseId: depo, supplierId: supplier, lines: [{ productId: un, unitId: kg, quantity: 10, unitPrice: 1_000 }] }).expect(201)).body;
+    await api().post(`/purchasing/orders/${o.id}/approve`).expect(201);
+    const before = await level();
+    await api().post(`/purchasing/orders/${o.id}/receipts`).send({ confirmPriceDeviation: true, lines: [{ orderLineId: o.lines[0].id, quantity: 6 }] }).expect(201);
+    const inv = await invoice({}, false);
+    await api().post(`/purchasing/orders/${o.id}/matches`).send({ invoiceId: inv.id, note: 'Eksik geldi' }).expect(201);
+    await api().post(`/finance/invoices/${inv.id}/approve`).send({ acknowledgePriceDeviation: true }).expect(200);
+    expect(await level()).toBe(before + 6);
+    const part = (await giveBack(inv.id, { lines: [{ lineId: inv.lines[0].id, quantity: 1 }] }).expect(201)).body;
+    await approve(part.id);
+    expect(await level()).toBe(before + 5);
+    const rest = (await giveBack(inv.id, { all: true }).expect(201)).body;
+    await approve(rest.id);
+    expect(await level()).toBe(before);
+    for (const r of [rest, part]) await api().post(`/finance/invoices/${r.id}/cancel`).send(reason).expect(200);
+    expect(await level()).toBe(before + 6);
+  });
+
   it('iadesi açılamayan belgeler, yetkisiz kişi ve başka hesap', async () => {
     const draft = await invoice({}, false);
     expect((await giveBack(draft.id, { all: true }).expect(409)).body.code).toBe('RETURN_NOT_ALLOWED');
