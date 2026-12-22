@@ -85,7 +85,7 @@ class Kontrol(unittest.TestCase):
             if komut[:3] == ['docker', 'compose', 'version']:
                 return self.compose
             if komut[1] == 'info':
-                return kur.json.dumps(self.bilgi)
+                return '/' if komut[-1] == '{{.DockerRootDir}}' else kur.json.dumps(self.bilgi)
             if komut[1] == 'ps':
                 proje = next((x.split('=')[-1] for x in komut if x.startswith('label=')), None)
                 return proje if self.konteyner.get(proje) else ''
@@ -212,12 +212,12 @@ class Derleme(unittest.TestCase):
         self.t = Path(gecici.name)
         self.k = kur.Kurulum(self.t / 'kurulum')
         (self.t / 'bin').mkdir()
-        self.bos, self.yayin, self.temizlenen = 5000, [], []
+        self.bos, self.disk, self.yayin, self.temizlenen = 5000, 60000, [], []
         for m in (mock.patch.object(kur, 'KOK', self.t), mock.patch.object(kur, 'bellek', lambda: {'MemAvailable': self.bos, 'SwapFree': 0}),
                   mock.patch.object(kur, 'yayin', lambda: self.yayin.pop(0) if self.yayin else ''),
                   mock.patch.object(kur, 'ortam', lambda **ek: {'PATH': f'{self.t}/bin:/usr/bin:/bin', **ek}),
                   mock.patch.object(kur.Kurulum, 'imaj_var', staticmethod(lambda _: False)),
-                  mock.patch.object(kur.Kurulum, 'bos_disk', lambda _: 60000),
+                  mock.patch.object(kur.Kurulum, 'bos_disk', lambda _: self.disk),
                   mock.patch.object(kur.Kurulum, 'artik_kapsayici', lambda _: self.temizlenen.append(1)),
                   contextlib.redirect_stdout(io.StringIO())):
             m.__enter__()
@@ -261,6 +261,10 @@ class Derleme(unittest.TestCase):
             self.k.derleme_calistir('0', self.t, 'x')
         self.assertLess(kur.time.monotonic() - an, 30)
         self.assertTrue(self.temizlenen)
+        self.bos = 5000
+        threading.Timer(2, lambda: setattr(self, 'disk', 1500)).start()
+        with self.assertRaisesRegex(kur.Bellek, 'Boş disk azaldı'):
+            self.k.derleme_calistir('0', self.t, 'x')
 
     def test_yayin_baslarsa_birakilir_sonra_surer(self):
         self.docker(f'[ $(wc -l < {self.t}/cagri) = 1 ] && exec sleep 60; echo bitti')
@@ -319,23 +323,24 @@ class Dosyalar(unittest.TestCase):
             with self.assertRaisesRegex(kur.Dur, 'hiçbir şey silinmedi'):
                 self.k.kaldir(onay=lambda _: 'evet')
 
-    def kalan_sina(self, dosya, onay):
+    def kalan_sina(self, dosya, onay, kutu_var=True):
         silinen = []
         kutu = {'Name': '/roofpos-deneme-postgres-1', 'Id': 'k1', 'State': {'StartedAt': 'x'},
                 'Config': {'Labels': {'com.docker.compose.project': kur.PROJE, 'com.docker.compose.project.config_files': dosya}}}
         komsu = {'Name': '/kasa-api-1', 'Id': 'k2', 'State': {'StartedAt': 'x'}, 'Config': {'Labels': {'com.docker.compose.project': 'kasa'}}}
 
         def sahte(*komut, **_):
-            if komut[1:3] == ('ps', '-aq'): return 'k1'
-            if komut[1] == 'ps': return 'k1 k2'
+            if komut[1] == 'ps': return 'k1' if '-a' in komut and kutu_var else 'k1 k2' if kutu_var else 'k2' * ('-a' not in komut)
             if komut[1] == 'inspect': return kur.json.dumps([{'k1': kutu, 'k2': komsu}[i] for i in komut[2:]])
             if komut[2] == 'ls':
-                if komut[1] == 'image': return f'isletme-api:{TAG}\nroofpos-deneme-api:{TAG}\nkasa-api:{TAG}' if komut[2] == 'ls' else ''
+                if komut[1] == 'image': return '' if '-q' in komut else f'isletme-api:{TAG}\nroofpos-deneme-api:{TAG}\nkasa-api:{TAG}'
                 self.assertIn(f'label=com.docker.compose.project={kur.PROJE}', komut)
+                if not kutu_var: return ''
                 return {'volume': 'roofpos-deneme_pgdata', 'network': 'roofpos-deneme_ic'}[komut[1]]
             silinen.append(komut[1:])
             return ''
-        with mock.patch.object(kur, 'calistir', sahte), contextlib.redirect_stdout(io.StringIO()):
+        with mock.patch.object(kur, 'calistir', sahte), mock.patch.object(kur, 'kopsa_da_surdur'), \
+                mock.patch.object(kur, 'KOK', self.k.dizin), contextlib.redirect_stdout(io.StringIO()):
             try:
                 self.k.kaldir(onay=lambda _: onay)
             finally:
@@ -346,6 +351,21 @@ class Dosyalar(unittest.TestCase):
         self.assertEqual(self.silinen, [('rm', '-f', 'roofpos-deneme-postgres-1'), ('volume', 'rm', 'roofpos-deneme_pgdata'),
                                         ('network', 'rm', 'roofpos-deneme_ic'), ('image', 'rm', f'roofpos-deneme-api:{TAG}'),
                                         ('image', 'prune', '-f', '--filter', 'label=' + kur.IZ)])
+
+    def test_derlemede_birakilan_kurulum_kaldirilabilir(self):
+        # Kapsayıcı ve ayar yokken de derlenmiş imajlar, ara katmanlar ve kaynak kopyası gigabaytlarca yer tutar.
+        (self.k.dizin / 'derleme-x').mkdir()
+        self.kalan_sina('', kur.PROJE, kutu_var=False)
+        self.assertEqual(self.silinen, [('image', 'rm', f'roofpos-deneme-api:{TAG}'), ('image', 'prune', '-f', '--filter', 'label=' + kur.IZ)])
+        self.assertFalse((self.k.dizin / 'derleme-x').exists())
+
+    def test_ayari_bozuk_kurulum_da_kaldirilabilir(self):
+        for ad in ('.env', 'docker-compose.yml', 'deneme.yml', 'gecici-x'):
+            (self.k.dizin / ad).write_text('')
+        with mock.patch.object(self.k, 'dc', side_effect=kur.Dur('ayar okunamadı')):
+            self.kalan_sina(str(self.k.dizin / 'deneme.yml'), kur.PROJE)
+        self.assertIn(('volume', 'rm', 'roofpos-deneme_pgdata'), self.silinen)
+        self.assertEqual(list(self.k.dizin.iterdir()), [])
 
     def test_ayari_kaybolan_kurulum_baskasininsa_ya_da_onaysizsa_silinmez(self):
         for dosya, onay in (('/baska/docker-compose.yml', kur.PROJE), (str(self.k.dizin / 'deneme.yml'), 'evet')):
@@ -379,6 +399,7 @@ class Dosyalar(unittest.TestCase):
             cagri = []
 
             def dc(*komut, gunluk, ek, **_):
+                self.assertNotIn('--pull', komut)  # `compose run --pull` 2.33 öncesinde yok
                 cagri.append(ek)
                 gunluk.write_text(metin)
                 if sonuc == 'hep' or len(cagri) < 3:
@@ -389,6 +410,38 @@ class Dosyalar(unittest.TestCase):
                     self.k.ornek_isletme(8120, ('mavi kapi 4412', 'sari pencere 87'))
                 self.assertEqual(cagri, [{'API_SINIRI': '1024m'}] * sayi)
                 self.assertEqual((self.k.dizin / 'ornek-isletme').exists(), sonuc == 'tamam')
+
+    def test_listelenirken_silinen_kapsayici_isi_durdurmaz(self):
+        yanit = iter(['a b', kur.Dur('yok'), 'a', kur.json.dumps([{'Name': '/a', 'Id': 'a', 'State': {'StartedAt': 'x'}, 'Config': {'Labels': None}}])])
+
+        def sahte(*_, **__):
+            y = next(yanit)
+            if isinstance(y, Exception):
+                raise y
+            return y
+        with mock.patch.object(kur, 'calistir', sahte), mock.patch.object(kur.time, 'sleep'):
+            self.assertEqual(self.k.komsular(), {'/a': ('a', 'x')})
+
+    def test_kaldir_suren_islemi_durdurur(self):
+        # Bağlantısı kopmuş kurulum SIGHUP'ı yok sayar; onu durdurmanın yolu kaldir'dır.
+        kilit = self.k.dizin / 'kilit'
+        kod = ("import sys,time;sys.path.insert(0,sys.argv[2]);import kur,signal;signal.signal(signal.SIGTERM,kur.kes)\n"
+               "f=open(sys.argv[1],'a+');kur.kilitle(f,False);signal.signal(signal.SIGHUP,signal.SIG_IGN);print('hazir',flush=True)\n"
+               "try:\n  try:time.sleep(60)\n  except kur.Dur:time.sleep(60)\nexcept KeyboardInterrupt:kur.os._exit(7)")
+        p = sp.Popen([kur.sys.executable, '-B', '-c', kod, kilit, kur.BURASI, 'kur.py'], stdout=sp.PIPE)
+        self.addCleanup(p.stdout.close)
+        self.addCleanup(p.kill)
+        p.stdout.readline()
+        p.send_signal(kur.signal.SIGHUP)
+        with open(kilit, 'a+') as f, mock.patch.object(kur, 'KOK', self.k.dizin), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(kur.Dur, 'zaten sürüyor'):
+                kur.kilitle(f, False)
+            with self.assertRaisesRegex(kur.Dur, 'Onaylanmadı'):
+                kur.kilitle(f, True, onay=lambda _: 'hayır')
+            self.assertIsNone(p.poll())
+            kur.kilitle(f, True, onay=lambda _: 'durdur')
+            self.assertEqual(p.wait(10), 7)
+            self.assertEqual(kilit.read_text(), str(kur.os.getpid()))
 
     def test_hata_gunlugunde_parola_kalmaz(self):
         yol = self.k.dizin / 'x.log'
@@ -431,7 +484,12 @@ class Dosyalar(unittest.TestCase):
         self.assertIn(f"DEMO_PASSWORD = '{kur.ORNEK_PAROLA}'", kaynak)
 
     def test_parola_sorusu(self):
-        yanit = iter(['kisa', kur.ORNEK_PAROLA, 'mavi kapi 4412', 'mavi kapi 4412'])
+        yanit = iter(['kisa', 'mavi kapı 4412', 'mavi kapi 4412 '])
+        with mock.patch.object(kur.getpass, 'getpass', lambda _: next(yanit)), contextlib.redirect_stdout(io.StringIO()) as c, \
+                self.assertRaisesRegex(kur.Dur, 'Parola belirlenmedi'):
+            kur.parola_sor('Sahip')
+        self.assertEqual(c.getvalue().count('Yalnız İngilizce harf'), 2)
+        yanit = iter([kur.ORNEK_PAROLA, 'mavi kapi 4412', 'mavi kapi 4412'])
         with mock.patch.object(kur.getpass, 'getpass', lambda _: next(yanit)), contextlib.redirect_stdout(io.StringIO()) as c:
             self.assertEqual(kur.parola_sor('Sahip'), 'mavi kapi 4412')
         self.assertNotIn('mavi', c.getvalue())

@@ -24,7 +24,7 @@ python3 -IB /root/roofpos-kur/<commit>/deploy/roofpos/deneme/kur.py kur
 ```
 
 Derler, kurar, örnek işletmeyi doldurur, kendini sınar. Yaklaşık 30-120 dakika sürer. Bağlantı koparsa iş sürer; aynı komut
-kaldığı yerden devam eder ya da "zaten sürüyor" der. Site bu adımdan sonra yalnız sunucunun içinden açıktır.
+kaldığı yerden devam eder ya da "zaten sürüyor" der. Süren işi durdurmak için aşağıdaki `kaldir` komutu yeter. Site bu adımdan sonra yalnız sunucunun içinden açıktır.
 
 **3. Adresler.** `SONUÇ: DENEME KURULDU` görüldükten sonra:
 
@@ -48,7 +48,8 @@ python3 -IB /root/roofpos-kur/<commit>/deploy/roofpos/nginx_kur.py --geri-al
 python3 -IB /root/roofpos-kur/<commit>/deploy/roofpos/deneme/kur.py kaldir
 ```
 
-İlki eklenen nginx dosyalarını, ikincisi yalnız denemeyi (veritabanı dahil, onay sorarak) kaldırır. İndirilen kopya için: `rm -r /root/roofpos-kur`.
+İlki eklenen nginx dosyalarını, ikincisi yalnız denemeyi (veritabanı dahil, onay sorarak) kaldırır. İkisi de kurulum hâlâ sürüyorsa önce onu durdurur,
+yarım kalmış kurulumu da temizler; derleme sırasında bile kullanılabilir. İndirilen kopya için: `rm -r /root/roofpos-kur`.
 
 ### Öteki komutlar
 
@@ -62,7 +63,7 @@ Betik `DURDUM:` yazarsa bir koşul tutmamıştır; nedeni yanındadır. Elle zor
   Test sitesinin güncelleyicisine, imajlarına ve `/opt/isletmekontrol` klasörüne bakılmaz. Test sitesi bozuksa yalnız not yazılır.
 - **Derleme sınırı.** İmajlar tek tek, 2304 MB bellek sınırıyla, düşük işlemci ve disk önceliğiyle derlenir. Eski BuildKit sürümleri
   `--memory` seçeneğini sessizce yok saydığı için sürüme güvenilmez: küçük bir derlemenin içinden sınır okunur, uygulanmıyorsa durulur.
-- **Bellek ve disk.** Her derlemeden önce 3204 MB boş bellek aranır. Derleme sırasında boş bellek 600 MB'ın altına inerse ya da takas 1 GB artarsa
+- **Bellek ve disk.** Her derlemeden önce 3204 MB boş bellek aranır. Derleme sırasında boş bellek 600 MB'ın, boş disk 2000 MB'ın altına inerse ya da takas 1 GB artarsa
   derleme bırakılır. Çalışan denemenin üst sınırı 1024 MB, örnek işletme dolarken 2048 MB. Bellek biterse çekirdek önce denemeyi kapatır.
 - **Yayınlar.** Kasa ya da test sitesi yayını sürüyorsa beklenir; derleme sırasında başlarsa derleme bırakılır, o bitince sürer.
 - **Temizlik.** Yalnız denemenin kendi izini taşıyan ara katmanlar ve eski sürümler silinir. `node`, `caddy`, `postgres` imajları yalnız sunucuda yoksa

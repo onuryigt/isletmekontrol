@@ -37,7 +37,9 @@ BURASI = Path(__file__).resolve().parent
 KAYNAK = BURASI.parents[2]  # /root/roofpos-kur/<commit>
 KOK = KAYNAK.parent
 GUNLUK = None
+KILIT = '/run/lock/roofpos-deneme.lock'
 IMAJLAR = ('api', 'web', 'migrate')
+DOSYALAR = ('docker-compose.yml', 'deneme.yml', 'web.Caddyfile', 'ornek-isletme', 'ornek-isletme.log', '.env')
 POSTGRES = 'postgres:16-alpine'
 ADRES = 'app.roofpos.com'
 SAHIP = 'demo@kiyikahve.test'
@@ -55,6 +57,7 @@ YAPI_MB = 2304
 YAPI_PAY_MB = 900       # derleme sınırına ulaşsa bile öteki sitelere kalması gereken boş bellek
 YAPI_DUR_MB = 600       # boş bellek buraya inerse derleme bırakılır
 YAPI_DISK_MB = 8000
+YAPI_DUR_DISK_MB = 2000  # boş disk buraya inerse derleme bırakılır: dolu disk bütün siteleri durdurur
 YAPI_IMAJ = 'node:22-bookworm-slim'
 TABAN_IMAJLAR = (YAPI_IMAJ, 'caddy:2-alpine', POSTGRES)  # yalnız sunucuda yoksa indirilir
 DAMGA = 'com.roofpos.deneme.commit'  # bitmiş imajda: hangi commit
@@ -86,7 +89,7 @@ def yaz(ileti):
     with contextlib.suppress(OSError):
         print(ileti, flush=True)
     if GUNLUK:
-        with open(GUNLUK, 'a') as f:
+        with contextlib.suppress(OSError), open(GUNLUK, 'a') as f:  # dolu disk asıl nedeni örtmesin
             print(time.strftime('%H:%M:%S'), ileti, file=f)
 
 
@@ -147,6 +150,7 @@ class Kurulum:
     def __init__(self, dizin=None):
         self.dizin = Path(dizin or os.environ.get('ROOFPOS_DENEME_DIZIN') or '/opt/roofpos-deneme')
         self.ayar = self.dizin / '.env'
+        self.docker_kok = None  # imajların ve veritabanlarının durduğu disk; ayrı bir disk olabilir
 
     # --- docker ---
     def dc(self, *komut, dizin=None, **secenek):
@@ -156,16 +160,28 @@ class Kurulum:
                         *komut, ad='docker compose ' + komut[0], **secenek)
 
     @staticmethod
-    def kapsayicilar(proje):
-        idler = calistir('docker', 'ps', '-aq', '--filter', f'label=com.docker.compose.project={proje}').split()
-        return json.loads(calistir('docker', 'inspect', *idler)) if idler else []
+    def incele(*secenek):
+        """`docker ps` ile bulunanların ayrıntısı. Listelendikten sonra biri kapanıp silinmişse yeniden listelenir."""
+        for kalan in (2, 1, 0):
+            idler = calistir('docker', 'ps', '-q', '--no-trunc', *secenek).split()
+            try:
+                kutular = json.loads(calistir('docker', 'inspect', *idler)) if idler else []
+            except Dur:
+                if not kalan:
+                    raise
+                time.sleep(1)
+                continue
+            for k in kutular:
+                k['Config']['Labels'] = k['Config'].get('Labels') or {}
+            return kutular
+
+    @classmethod
+    def kapsayicilar(cls, proje):
+        return cls.incele('-a', '--filter', f'label=com.docker.compose.project={proje}')
 
     def komsular(self):
         """Öteki bütün kapsayıcıların kimliği ve açılış anı: işlem öncesi ve sonrası aynı kalmalı."""
-        idler = calistir('docker', 'ps', '-q', '--no-trunc').split()
-        if not idler:
-            return {}
-        return {k['Name']: (k['Id'], k['State']['StartedAt']) for k in json.loads(calistir('docker', 'inspect', *idler))
+        return {k['Name']: (k['Id'], k['State']['StartedAt']) for k in self.incele()
                 if k['Config']['Labels'].get('com.docker.compose.project') != PROJE}
 
     @staticmethod
@@ -240,7 +256,7 @@ class Kurulum:
                    YAPI_MB + YAPI_PAY_MB if eksik else 0)
         if b['MemAvailable'] < esik:
             engel.append(f"Boş bellek yetersiz: {b['MemAvailable']} MB, en az {esik} MB gerekli")
-        bos = self.bos_disk(bilgi.get('DockerRootDir'))
+        bos = self.bos_disk()
         disk = YAPI_DISK_MB if eksik else EN_AZ_DISK_MB
         yaz(f'  disk: {bos} MB boş')
         if bos < disk:
@@ -281,9 +297,11 @@ class Kurulum:
             return []
         return re.findall(r'(?m)^- (.*)$', cikti.partition('ENGEL VAR:')[2]) or ['kontrol tamamlanamadı']
 
-    def bos_disk(self, kok=None):
+    def bos_disk(self):
+        if self.docker_kok is None:
+            self.docker_kok = Path(calistir('docker', 'info', '--format', '{{.DockerRootDir}}').strip() or '/')
         ust = self.dizin if self.dizin.exists() else self.dizin.parent
-        yerler = [ust, KOK] + ([Path(kok)] if kok and Path(kok).is_dir() else [])
+        yerler = [ust, KOK] + ([self.docker_kok] if self.docker_kok.is_dir() else [])
         return min(shutil.disk_usage(y).free for y in yerler) // 2**20
 
     # --- derleme ---
@@ -391,8 +409,7 @@ class Kurulum:
             return cikti
         raise Dur('Başka yayınlar yüzünden derleme tamamlanamadı. Sonra aynı komutla sürdürün')
 
-    @staticmethod
-    def derleme_izle(p, takas, azami=5400):
+    def derleme_izle(self, p, takas, azami=5400):
         son, az, mesgul = time.monotonic() + azami, 0, None
         while p.poll() is None:
             time.sleep(1)
@@ -400,6 +417,8 @@ class Kurulum:
             az = az + 1 if b['MemAvailable'] < YAPI_DUR_MB or takas - b['SwapFree'] > 1024 else 0
             if az >= 3:
                 return f"Boş bellek azaldı ({b['MemAvailable']} MB); öteki siteler etkilenmesin diye derleme bırakıldı. Sonra aynı komutla sürdürün"
+            if (disk := self.bos_disk()) < YAPI_DUR_DISK_MB:
+                return f'Boş disk azaldı ({disk} MB); öteki siteler etkilenmesin diye derleme bırakıldı. Yer açılınca aynı komutla sürdürün'
             # Test sitesinin aracı her birkaç dakikada kısa süre açılıp kapanır; yalnız uzun süreni gerçek yayındır.
             mesgul = (mesgul or time.monotonic()) if yayin() else None
             if mesgul and time.monotonic() - mesgul > 60:
@@ -407,11 +426,10 @@ class Kurulum:
             if time.monotonic() > son:
                 return f'Derleme {azami // 60} dakikada bitmedi, bırakıldı. Aynı komutla kaldığı adımdan sürdürün'
 
-    @staticmethod
-    def artik_kapsayici():
+    @classmethod
+    def artik_kapsayici(cls):
         """Bırakılan derlemeden kalan kapsayıcı. Compose'un kapsayıcıları imajdan aynı damgayı alır, onlara dokunulmaz."""
-        idler = calistir('docker', 'ps', '-aq', '--filter', f'label={IZ}').split()
-        for k in json.loads(calistir('docker', 'inspect', *idler)) if idler else []:
+        for k in cls.incele('-a', '--filter', f'label={IZ}'):
             if 'com.docker.compose.project' not in k['Config']['Labels']:
                 with contextlib.suppress(Dur):
                     calistir('docker', 'rm', '-f', k['Id'])
@@ -422,10 +440,15 @@ class Kurulum:
         for klasor in KOK.glob('derleme-*'):
             shutil.rmtree(klasor, ignore_errors=True)
 
+    @staticmethod
+    def bizim_imajlar():
+        return [x for x in calistir('docker', 'image', 'ls', '--format', '{{.Repository}}:{{.Tag}}').split()
+                if re.fullmatch(rf'{PROJE}-(?:{"|".join(IMAJLAR)}):[0-9a-f]{{12}}', x)]
+
     def eski_imajlar(self, etiket):
         """Kurulum doğrulandıktan sonra: önceki sürümlerin imajları ve derleme ara katmanları."""
-        for imaj in calistir('docker', 'image', 'ls', '--format', '{{.Repository}}:{{.Tag}}').split():
-            if re.fullmatch(rf'{PROJE}-(?:{"|".join(IMAJLAR)}):[0-9a-f]{{12}}', imaj) and not imaj.endswith(':' + etiket):
+        for imaj in self.bizim_imajlar():
+            if not imaj.endswith(':' + etiket):
                 with contextlib.suppress(Dur):
                     calistir('docker', 'image', 'rm', imaj)
         calistir('docker', 'image', 'prune', '-f', '--filter', f'label={IZ}')
@@ -442,9 +465,11 @@ class Kurulum:
 
     # --- kur ---
     def yaz_dosya(self, yol, metin, izin=0o600):
-        with tempfile.NamedTemporaryFile('w', dir=yol.parent, delete=False) as gecici:
+        with tempfile.NamedTemporaryFile('w', prefix='gecici-', dir=yol.parent, delete=False) as gecici:
             os.fchmod(gecici.fileno(), izin)
             gecici.write(metin)
+            gecici.flush()
+            os.fsync(gecici.fileno())
         os.replace(gecici.name, yol)
 
     def ayar_metni(self, etiket, kapi):
@@ -532,7 +557,7 @@ class Kurulum:
     @staticmethod
     def parolalari_al():
         yaz('Deneme hesabının iki parolasını siz belirleyin (en az 12 karakter, ikisi farklı).')
-        yaz('Yazarken ekranda hiçbir şey görünmez, bu normaldir. Unutmayacağınız bir yere not edin.')
+        yaz('Türkçe harf (ş, ğ, ı, ö, ü, ç) kullanmayın. Yazarken ekranda hiçbir şey görünmez, bu normaldir. Unutmayacağınız bir yere not edin.')
         sahip = parola_sor('Hesap sahibi')
         personel = parola_sor('Örnek personel')
         gerek(sahip != personel, 'Hesap sahibi ile personel parolası farklı olmalı')
@@ -548,9 +573,10 @@ class Kurulum:
         gerek(bos >= ORNEK_MB + YAPI_DUR_MB, f'Örnek işletme için boş bellek yetersiz: {bos} MB, en az {ORNEK_MB + YAPI_DUR_MB} MB gerekli. '
               'Deneme kapalı biçimde duruyor; sonra aynı komutu yineleyin')
         gunluk = self.dizin / 'ornek-isletme.log'
+        # `run --pull` yalnız Compose 2.33 ve sonrasında var; imaj burada hazır olduğu için zaten indirilmez.
         for kalan in (3, 2, 1, 0):
             try:
-                self.dc('run', '--rm', '--no-deps', '-T', '--pull', 'never', '-e', 'DEMO_SEED=evet', '-e', 'NODE_ENV=staging', 'api',
+                self.dc('run', '--rm', '--no-deps', '-T', '-e', 'DEMO_SEED=evet', '-e', 'NODE_ENV=staging', 'api',
                         'node', 'dist/demo/seed-cli.js', '--parola-stdin', *(['--sifirla'] if sifirla else []), girdi=f'{sahip}\n{personel}\n',
                         sure=5400, ek={'API_SINIRI': f'{ORNEK_MB}m'}, gunluk=gunluk)
                 break
@@ -587,7 +613,9 @@ class Kurulum:
         gerek(self.ayar.is_file(), 'Deneme kurulu değil')
         yaz('Örnek işletme ve @kiyikahve.test hesapları, denemede girilen satışlarla birlikte silinip baştan kurulur.')
         gerek(onay('Onaylamak için yenile yazın: ').strip() == 'yenile', 'Onaylanmadı, hiçbir şey değişmedi')
-        self.ornek_isletme(KAPI, self.parolalari_al(), sifirla=True)
+        parolalar = self.parolalari_al()
+        kopsa_da_surdur()
+        self.ornek_isletme(KAPI, parolalar, sifirla=True)
         yaz('TAMAM. Örnek işletme yenilendi.')
 
     def iz(self):
@@ -611,10 +639,7 @@ class Kurulum:
         gerek(not engel, 'Kurulum başlamadı, hiçbir şey değiştirilmedi:\n- ' + '\n- '.join(engel))
         parolalar = None if (self.dizin / 'ornek-isletme').exists() else self.parolalari_al()
         yaz('Bundan sonra sorulacak bir şey yok. Bağlantı koparsa iş sürer; aynı komut kaldığı yerden devam eder.')
-        signal.signal(signal.SIGHUP, signal.SIG_IGN)
-        global GUNLUK
-        GUNLUK = KOK / 'kur.log'
-        GUNLUK.unlink(missing_ok=True)
+        kopsa_da_surdur()
         once, fark = self.komsular(), []
         try:
             yaz('## 2/4 Derleme')
@@ -664,13 +689,21 @@ class Kurulum:
         kalan = [('kapsayıcı', ('rm', '-f'), [k['Name'].lstrip('/') for k in benim])]
         for ad, tur in (('veri birimi', 'volume'), ('ağ', 'network')):
             kalan.append((ad, (tur, 'rm'), calistir('docker', tur, 'ls', '--format', '{{.Name}}', *etiket).split()))
-        gerek(any(adlar for *_, adlar in kalan), 'Deneme kurulu değil; silinecek bir şey yok')
-        yaz('Ayar dosyaları eksik. Silinecekler, veritabanı dahil:')
+        # Kurulum derleme sırasında bırakılmışsa yalnız imajlar, ara katmanlar ve kaynak kopyası vardır.
+        imajlar = self.bizim_imajlar()
+        diger = ([f'imaj: {x}' for x in imajlar] + [f'dosya: {self.dizin / ad}' for ad in DOSYALAR if (self.dizin / ad).exists()]
+                 + ['derleme artıkları'] * bool(calistir('docker', 'image', 'ls', '-q', '--filter', 'dangling=true', '--filter', f'label={IZ}').strip()
+                                                or list(KOK.glob('derleme-*'))))
+        gerek(any(adlar for *_, adlar in kalan) or diger, 'Deneme kurulu değil; silinecek bir şey yok')
+        yaz('Yarım kalmış kurulum. Silinecekler (varsa veritabanı dahil):')
         for ad, _, adlar in kalan:
             for x in adlar:
                 gerek(x.startswith((PROJE + '-', PROJE + '_')), f'Beklenmeyen ad: {x}. Durdum')
                 yaz(f'  {ad}: {x}')
+        for x in diger:
+            yaz('  ' + x)
         gerek(onay(f'Onaylamak için {PROJE} yazın: ').strip() == PROJE, 'Onaylanmadı, hiçbir şey silinmedi')
+        kopsa_da_surdur()
         once = self.komsular()
         try:
             for _, komut, adlar in kalan:
@@ -682,12 +715,12 @@ class Kurulum:
         yaz('KALDIRILDI. Yarım kalan denemeden bir şey kalmadı.')
 
     def son_izler(self):
-        for imaj in calistir('docker', 'image', 'ls', '--format', '{{.Repository}}:{{.Tag}}').split():
-            if re.fullmatch(rf'{PROJE}-(?:{"|".join(IMAJLAR)}):[0-9a-f]{{12}}', imaj):
-                calistir('docker', 'image', 'rm', imaj)
+        self.artik_temizle()
+        for imaj in self.bizim_imajlar():
+            calistir('docker', 'image', 'rm', imaj)
         calistir('docker', 'image', 'prune', '-f', '--filter', f'label={IZ}')
-        for ad in ('docker-compose.yml', 'deneme.yml', 'web.Caddyfile', 'ornek-isletme', 'ornek-isletme.log', '.env'):
-            (self.dizin / ad).unlink(missing_ok=True)
+        for yol in [self.dizin / ad for ad in DOSYALAR] + list(self.dizin.glob('gecici-*')):
+            yol.unlink(missing_ok=True)
 
     def kaldir(self, onay=input):
         if not all((self.dizin / ad).is_file() for ad in ('.env', 'docker-compose.yml', 'deneme.yml')):
@@ -695,9 +728,14 @@ class Kurulum:
         yaz(f'Silinecek: {PROJE} projesinin kapsayıcıları, ağları, veritabanı ve dosya birimleri, imajları ve {self.dizin} içindeki ayarlar.')
         yaz('Öteki kurulumlara dokunulmaz. nginx kuralları ve DNS burada kaldırılmaz.')
         gerek(onay(f'Onaylamak için {PROJE} yazın: ').strip() == PROJE, 'Onaylanmadı, hiçbir şey silinmedi')
+        kopsa_da_surdur()
         once = self.komsular()
         try:
-            self.dc('--profile', 'kapali', 'down', '--volumes', '--remove-orphans', sure=180)
+            try:
+                self.dc('--profile', 'kapali', 'down', '--volumes', '--remove-orphans', sure=180)
+            except Dur as hata:  # ör. ayar dosyası bozulmuş
+                yaz(f'  {hata}. Kalanlar tek tek silinecek.')
+                return self.kalanlari_kaldir(onay)
             self.son_izler()
         finally:
             self.komsu_karsilastir(once)
@@ -736,7 +774,10 @@ def denetle(cfg, etiket, kapi):
 def parola_sor(kim):
     for _ in range(3):
         p = getpass.getpass(f'{kim} parolası: ')
-        if not 12 <= len(p) <= 200 or len(set(p)) < 5 or ORNEK_PAROLA.lower() in p.lower():
+        # Uçbirimin dil ayarı ş, ğ, ı gibi harfleri bozabilir; o zaman tarayıcıdan aynı parolayla girilemez.
+        if not p.isascii() or not p.isprintable() or p != p.strip():
+            yaz('  Yalnız İngilizce harf, rakam ve işaret kullanın (ş, ğ, ı, ö, ü, ç olmasın); başında ya da sonunda boşluk olmasın.')
+        elif not 12 <= len(p) <= 200 or len(set(p)) < 5 or ORNEK_PAROLA.lower() in p.lower():
             yaz('  En az 12 karakter olmalı, tek karakterin tekrarı ya da belgelerdeki örnek parola olamaz.')
         elif getpass.getpass(f'{kim} parolası (tekrar): ') != p:
             yaz('  İki giriş aynı değil.')
@@ -765,7 +806,51 @@ def dockerfile(ad, metin):
 
 
 def kes(*_):
-    raise Dur('İşlem durduruldu. Aynı komutla sürdürülebilir')
+    # Dur değil: yolda Dur yakalayan yerler bunu sıradan bir hata sanıp işi sürdürmemeli.
+    raise KeyboardInterrupt
+
+
+def kopsa_da_surdur():
+    """Bağlantı kopunca yarıda kalmasın; iletiler kur.log'da da durur."""
+    global GUNLUK
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    GUNLUK = KOK / 'kur.log'
+    GUNLUK.unlink(missing_ok=True)
+
+
+def kilitle(kilit, durdurabilir, onay=input):
+    """Aynı anda tek işlem. `kaldir` süren işlemi, onay alarak, kendisi durdurur: bağlantısı kopmuş bir
+    kurulumu durdurmanın başka yolu yoktur."""
+    def al():
+        try:
+            fcntl.flock(kilit, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return False
+        kilit.seek(0)
+        kilit.truncate()
+        kilit.write(str(os.getpid()))
+        kilit.flush()
+        return True
+    if al():
+        return
+    kilit.seek(0)
+    pid = kilit.read().strip()
+    son = (KOK / 'kur.log').read_text().splitlines()[-5:] if (KOK / 'kur.log').is_file() else []
+    gerek(durdurabilir, 'Bir deneme işlemi zaten sürüyor, bitmesini bekleyin. Durdurup silmek için: kur.py kaldir. Son satırları:\n' + '\n'.join(son))
+    yaz('Bir deneme işlemi şu an sürüyor. Son satırları:\n' + '\n'.join(son))
+    gerek(onay('Durdurmak için durdur yazın: ').strip() == 'durdur', 'Onaylanmadı, hiçbir şey değişmedi')
+    if al():  # bu arada kendisi bitmiş
+        return
+    try:
+        gerek(pid.isdigit() and b'kur.py' in Path(f'/proc/{pid}/cmdline').read_bytes(), 'Süren işlem bulunamadı. Birkaç dakika sonra yineleyin')
+        os.kill(int(pid), signal.SIGTERM)
+    except OSError:
+        pass  # tam o anda bitmiş
+    yaz('Durduruluyor, birkaç dakika sürebilir…')
+    son = time.monotonic() + 300
+    while not al():
+        gerek(time.monotonic() < son, 'Süren işlem 5 dakikada durmadı. Bu çıktıyı gönderin')
+        time.sleep(1)
 
 
 def main(argv):
@@ -779,16 +864,15 @@ def main(argv):
     try:
         gerek(os.geteuid() == 0, 'root yetkisi gerekli (sudo)')
         yazar = argv[0] in ('kur', 'ornek-yenile', 'kaldir')
-        with open('/run/lock/roofpos-deneme.lock' if yazar else os.devnull, 'a') as kilit:
+        with open(KILIT if yazar else os.devnull, 'a+') as kilit:
             if yazar:
-                try:
-                    fcntl.flock(kilit, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except OSError:
-                    son = (KOK / 'kur.log').read_text().splitlines()[-5:] if (KOK / 'kur.log').is_file() else []
-                    raise Dur('Bir deneme işlemi zaten sürüyor, bitmesini bekleyin. Son satırları:\n' + '\n'.join(son)) from None
+                kilitle(kilit, durdurabilir=argv[0] == 'kaldir')
             return getattr(k, argv[0].replace('-', '_'))() or 0
     except Dur as hata:
         yaz(f'\nDURDUM: {hata}')
+        return 1
+    except OSError as hata:  # ör. dolu disk
+        yaz(f'\nDURDUM: {hata.strerror or type(hata).__name__}: {hata.filename or "?"}')
         return 1
     except (KeyboardInterrupt, EOFError):
         yaz('\nDURDUM: işlem yarıda kesildi. Aynı komutla sürdürülebilir.')
