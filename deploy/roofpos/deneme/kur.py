@@ -44,8 +44,10 @@ SAHIP = 'demo@kiyikahve.test'
 PERSONEL = 'mert.yilmaz@kiyikahve.test'
 DOLULUK = {'users': 15, 'branches': 3, 'sales': 10000, 'stock_products': 40, 'pos_tickets': 10}
 ORNEK_PAROLA = 'Demo-Kiyi-2026'  # Depoda yazılı; bu kurulumda çalışmamalı.
-# Sınırların toplamı 1152 MB; örnek işletme kurulurken 640 MB'lık bir API daha açılır (1792).
-EN_AZ_BOS_MB = 1800
+# Çalışan denemenin sınırları toplam 1024 MB. Örnek işletme kurulurken bir kapsayıcı daha açılır; 512 MB sınırı
+# gerçek dolum sırasında yetmedi (çekirdek kapattı), bu yüzden yalnız ona 1024 MB verilir.
+ORNEK_MB = 1024
+EN_AZ_BOS_MB = 2100
 EN_AZ_DISK_MB = 3000
 KAPI = 8120  # nginx_kur.py bütün roofpos.com adreslerini buraya verir.
 # Derleme. Ölçülen en yüksek kullanım: web 1,9 GB, API 1,3 GB. Sınır derleme kapsayıcısına konur.
@@ -60,7 +62,7 @@ IZ = 'com.roofpos.deneme=derleme'  # derlemenin her ara katmanında ve kapsayıc
 # Derleme adımları bu kabukla çalışır: en düşük işlemci ve disk önceliği, bellek biterse çekirdeğin ilk kapatacağı süreç.
 KABUK = 'SHELL ["/bin/sh", "-c", "echo 900 > /proc/self/oom_score_adj; exec nice -n 19 ionice -c 3 /bin/sh -c \\"$0\\""]\n'
 OLAGAN_KABUK = 'SHELL ["/bin/sh", "-c"]\n'
-BELLEK_MB = {'postgres': 384, 'migrate': 512, 'api': 640, 'web': 128}
+BELLEK_MB = {'postgres': 384, 'migrate': 512, 'api': 512, 'web': 128}
 KAPALI = {'MAIL_DRIVER': 'none', 'SMS_DRIVER': 'none', 'PUSH_DRIVER': 'none', 'PAYMENT_DRIVER': 'none',
           'AI_DRIVER': 'none', 'CARD_TERMINAL_DRIVER': 'none', 'FISCAL_GMP3_LOCAL': 'off', 'HUGIN_CLOUD_LINK': 'off',
           'DELIVERY_PLATFORM_DRIVER': 'none', 'SENTRY_DSN': '', 'POS_HUB_INTERVAL_MINUTES': '0'}
@@ -122,13 +124,13 @@ def yayin_bekle(azami=3600):
         time.sleep(10)
 
 
-def calistir(*komut, girdi=None, sure=120, ad=None, gunluk=None):
+def calistir(*komut, girdi=None, sure=120, ad=None, gunluk=None, ek=None):
     """Çıktıyı döndürür. Hatada komutun çıktısı ekrana yazılmaz: ayar ya da parola içerebilir.
 
     `gunluk` verilirse hatadaki çıktı, girdideki satırlar (parolalar) çıkarılarak yalnız root'un okuduğu o dosyaya gider."""
     try:
         sonuc = sp.run([str(x) for x in komut], input=(girdi or '').encode(), stdout=sp.PIPE, stderr=sp.PIPE,
-                       env=ortam(), timeout=sure, check=True)
+                       env=ortam(**(ek or {})), timeout=sure, check=True)
     except (sp.SubprocessError, OSError) as hata:
         kod = getattr(hata, 'returncode', type(hata).__name__)
         if gunluk:
@@ -537,13 +539,16 @@ class Kurulum:
 
     def ornek_isletme(self, kapi, parolalar, sifirla=False):
         sahip, personel = parolalar
-        yaz('  örnek işletme kuruluyor (yaklaşık 5-20 dakika sürer)…')
+        yaz('  örnek işletme kuruluyor (yaklaşık 10-40 dakika sürer)…')
         # Yenileme yarıda kesilirse `kur` örnek işletmeyi tamam sanmasın.
         (self.dizin / 'ornek-isletme').unlink(missing_ok=True)
         self.yarim_isi_durdur()
+        bos = bellek()['MemAvailable']
+        gerek(bos >= ORNEK_MB + YAPI_DUR_MB, f'Örnek işletme için boş bellek yetersiz: {bos} MB, en az {ORNEK_MB + YAPI_DUR_MB} MB gerekli. '
+              'Deneme kapalı biçimde duruyor; sonra aynı komutu yineleyin')
         try:
             self.dc('run', '--rm', '--no-deps', '-T', '--pull', 'never', '-e', 'DEMO_SEED=evet', '-e', 'NODE_ENV=staging', 'api',
-                    'node', 'dist/demo/seed-cli.js', '--parola-stdin', *(['--sifirla'] if sifirla else []), girdi=f'{sahip}\n{personel}\n', sure=2400,
+                    'node', 'dist/demo/seed-cli.js', '--parola-stdin', *(['--sifirla'] if sifirla else []), girdi=f'{sahip}\n{personel}\n', sure=5400, ek={'API_SINIRI': f'{ORNEK_MB}m'},
                     gunluk=self.dizin / 'ornek-isletme.log')
         finally:
             self.yarim_isi_durdur()

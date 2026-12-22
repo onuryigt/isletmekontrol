@@ -161,7 +161,7 @@ class Kontrol(unittest.TestCase):
     def test_hazir_imaj_ve_calisan_kurulumda_esik_duser(self):
         # Etiket yetmez, damga da aynı commit olmalı.
         self.imajlar = {f'{kur.PROJE}-{a}:{TAG}': SHA for a in kur.IMAJLAR}
-        self.bellek = 1900
+        self.bellek = 2150
         self.assertFalse(self.calis()[0])
         self.imajlar[f'{kur.PROJE}-web:{TAG}'] = 'b' * 40
         kod, cikti = self.calis()
@@ -361,10 +361,12 @@ class Dosyalar(unittest.TestCase):
         silinen = []
         artik = [{'Id': 'r1', 'Config': {'Labels': {'com.docker.compose.oneoff': 'True'}}},
                  {'Id': 'a1', 'Config': {'Labels': {'com.docker.compose.oneoff': 'False'}}}]
-        with mock.patch.object(self.k, 'kapsayicilar', side_effect=[[], artik]), \
+        with mock.patch.object(self.k, 'kapsayicilar', side_effect=[[], [], artik]), \
                 mock.patch.object(self.k, 'dc', side_effect=kur.Dur('süre doldu')), \
                 mock.patch.object(kur, 'calistir', lambda *k, **_: silinen.append(k)), contextlib.redirect_stdout(io.StringIO()):
-            with self.assertRaisesRegex(kur.Dur, 'süre doldu'):
+            with mock.patch.object(kur, 'bellek', lambda: {'MemAvailable': 1600}), self.assertRaisesRegex(kur.Dur, 'boş bellek yetersiz'):
+                self.k.ornek_isletme(8120, ('mavi kapi 4412', 'sari pencere 87'))
+            with mock.patch.object(kur, 'bellek', lambda: {'MemAvailable': 5000}), self.assertRaisesRegex(kur.Dur, 'süre doldu'):
                 self.k.ornek_isletme(8120, ('mavi kapi 4412', 'sari pencere 87'), sifirla=True)
         self.assertEqual(silinen, [('docker', 'rm', '-f', 'r1')])
         self.assertFalse((self.k.dizin / 'ornek-isletme').exists())

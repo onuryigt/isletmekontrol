@@ -23,7 +23,7 @@ git -C $D/depo.git archive $S deploy | tar -x -C $D/$S && python3 -IB $D/$S/depl
 python3 -IB /root/roofpos-kur/<commit>/deploy/roofpos/deneme/kur.py kur
 ```
 
-Derler, kurar, örnek işletmeyi doldurur, kendini sınar. Yaklaşık 30-90 dakika sürer. Bağlantı koparsa iş sürer; aynı komut
+Derler, kurar, örnek işletmeyi doldurur, kendini sınar. Yaklaşık 30-120 dakika sürer. Bağlantı koparsa iş sürer; aynı komut
 kaldığı yerden devam eder ya da "zaten sürüyor" der. Site bu adımdan sonra yalnız sunucunun içinden açıktır.
 
 **3. Adresler.** `SONUÇ: DENEME KURULDU` görüldükten sonra:
@@ -63,7 +63,7 @@ Betik `DURDUM:` yazarsa bir koşul tutmamıştır; nedeni yanındadır. Elle zor
 - **Derleme sınırı.** İmajlar tek tek, 2304 MB bellek sınırıyla, düşük işlemci ve disk önceliğiyle derlenir. Eski BuildKit sürümleri
   `--memory` seçeneğini sessizce yok saydığı için sürüme güvenilmez: küçük bir derlemenin içinden sınır okunur, uygulanmıyorsa durulur.
 - **Bellek ve disk.** Her derlemeden önce 3204 MB boş bellek aranır. Derleme sırasında boş bellek 600 MB'ın altına inerse ya da takas 1 GB artarsa
-  derleme bırakılır. Çalışan denemenin üst sınırı 1152 MB, örnek işletme dolarken 1792 MB. Bellek biterse çekirdek önce denemeyi kapatır.
+  derleme bırakılır. Çalışan denemenin üst sınırı 1024 MB, örnek işletme dolarken 2048 MB. Bellek biterse çekirdek önce denemeyi kapatır.
 - **Yayınlar.** Kasa ya da test sitesi yayını sürüyorsa beklenir; derleme sırasında başlarsa derleme bırakılır, o bitince sürer.
 - **Temizlik.** Yalnız denemenin kendi izini taşıyan ara katmanlar ve eski sürümler silinir. `node`, `caddy`, `postgres` imajları yalnız sunucuda yoksa
   indirilir, varsa yenilenmez. BuildKit ile derlenirse ortak derleme önbelleği silinmez, birkaç GB yer tutabilir.

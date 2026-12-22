@@ -69,9 +69,9 @@ services:
       BILLING_JOBS_INTERVAL_MINUTES: "0"
       BILLING_RENEWAL_INTERVAL_MINUTES: "0"
       LOYALTY_BIRTHDAY_INTERVAL_MINUTES: "0"
-    # Örnek işletme kurulurken 495 MB ölçüldü; 512 sınırında kalırsa çekirdek işi yarıda kesebilir.
-    mem_limit: 640m
-    memswap_limit: 640m
+    # API_SINIRI yalnız örnek işletmeyi kuran tek seferlik kapsayıcı için verilir (kur.py).
+    mem_limit: ${API_SINIRI:-512m}
+    memswap_limit: ${API_SINIRI:-512m}
     networks: [ic]
 
   web:
