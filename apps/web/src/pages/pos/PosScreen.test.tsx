@@ -404,11 +404,19 @@ describe('satış ekranı (/satis)', () => {
     }
   });
 
-  it('sayılmış günün Z kaydı oturumu bitirir, sonuç ölü oturumla istek atmadan görünür', async () => {
+  it.each(['önce', 'sonra'])('sayılmış günün Z kaydı oturumu bitirir, 401 sonuçtan %s gelse de sonuç ölü oturumla istek atmadan görünür', async timing => {
     const previousUrl = window.location.href;
     window.history.replaceState(null, '', '/satis?ekran=kasa');
     const server = posServer();
     server.routes['DELETE /pos/session'] = { ok: true, ended: true };
+    // Kapanış sırasında yolda olan personel istekleri; oturum bitince 401 alır.
+    let expired!: (value: Reply) => void;
+    const pending = new Promise<Reply>(resolve => { expired = resolve; });
+    server.routes['GET /pos/terminal/work'] = () => pending;
+    server.routes['POST /pos/terminal/fiscal/heartbeat'] = () => pending;
+    const expire = () => act(async () => { expired(reply(401, { code: 'POS_SESSION_REQUIRED', message: 'Oturum kapalı.' })); });
+    let answer!: () => void;
+    const gate = new Promise<void>(resolve => { answer = resolve; });
     server.routes['GET /pos/day-end'] = {
       id: 'd', day: '2026-04-01', timezone: 'Europe/Istanbul', from: '2026-04-01T02:00:00Z', to: '2026-04-02T02:00:00Z', currency: 'TRY',
       session: null, closed: false, suggested: null, expenses: [], categories: [], people: [], terminals: [], timeline: [], denominations: [],
@@ -418,14 +426,15 @@ describe('satış ekranı (/satis)', () => {
       tillControl: { pending: 0, pendingVoid: 0, couriers: 0, offline: { queues: [] }, lateOffline: { count: 0, cash: 0 } },
     };
     let ended = false;
-    server.routes['POST /pos/day-end/finish'] = () => {
+    server.routes['POST /pos/day-end/finish'] = async () => {
+      await gate;
       ended = true;
       return { dayEnded: true, cash: 31000, card: 0, mobile: 0, banks: [], totalDiff: 0, diff: { cash: 0, card: 0, mobile: 0 },
         tills: [{ name: 'Ana kasa', cashier: 'Ayşe', sessionId: 's', share: { total: 31000, currencyTotals: [] } }],
         system: { cash: 31000, card: 0, mobile: 0, courier: 0, cashPayout: 0, collections: 0, expenses: 0, flow: 0, refund: 0 } };
     };
     const late: string[] = [];
-    const { unmount } = renderPos(server.routes, { signedIn: true, wrapFetch: inner => async (input, init) => {
+    const { api, unmount } = renderPos(server.routes, { signedIn: true, wrapFetch: inner => async (input, init) => {
       const url = String(input instanceof Request ? input.url : input);
       if (ended && new Headers(init?.headers).get('X-Pos-Session')) late.push(url);
       return inner(input, init);
@@ -434,9 +443,19 @@ describe('satış ekranı (/satis)', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Gün sonu bekliyor' }));
       fireEvent.click(await screen.findByRole('button', { name: /^Günü bitir · 1 Nis 2026/ }));
       fireEvent.click(await screen.findByRole('button', { name: 'Günü bitir ve Z al' }));
+      await waitFor(() => expect(api.find('POST', '/pos/day-end/finish')).toHaveLength(1));
+      if (timing === 'önce') {
+        await expire();
+        expect(await screen.findByText('Kapanış sonucu bekleniyor…')).toBeVisible();
+      }
+      await act(async () => { answer(); });
       expect(await screen.findByText('Ana kasa · Ayşe · ₺310,00')).toBeVisible();
+      if (timing === 'sonra') await expire();
+      expect(api.find('POST', '/pos/terminal/fiscal/heartbeat').length).toBeGreaterThan(0);
+      expect(screen.getByText('Ana kasa · Ayşe · ₺310,00')).toBeVisible();
       expect(sessionStorage.getItem(POS_SESSION_KEY)).toBeNull();
       expect(late).toEqual([]);
+      expect(api.find('POST', '/pos/day-end/finish')).toHaveLength(1);
       fireEvent.click(screen.getByText('PIN ekranına dön'));
       expect(await screen.findByText('Kim satış yapıyor?')).toBeVisible();
     } finally {

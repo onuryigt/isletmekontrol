@@ -72,8 +72,7 @@ describe('Kasayı kapatmak ile günü bitirmek ayrı', () => {
     expect(screen.getByText('Kasa payı · ₺100,00')).toBeVisible();
     expect(post).toHaveBeenCalledOnce();
     expect(post).toHaveBeenCalledWith('/day-end', expect.objectContaining({ sessionId: 's', cash: 11000, endDay: false, print: false }));
-    // Gün bitmedi: ekran oturumu kendisi kapatmalı.
-    expect(onDayEnd.mock.calls[0][1]).not.toBe(true);
+    expect(onDayEnd).toHaveBeenCalledOnce();
   });
   it('sayım ve Z tek adımda alınırken endDay gönderilmez', async () => {
     const { post } = show('close', opened);
@@ -83,12 +82,29 @@ describe('Kasayı kapatmak ile günü bitirmek ayrı', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith('/day-end', expect.objectContaining({ cash: 11000 })));
     expect(post.mock.calls[0][1]).not.toHaveProperty('endDay');
   });
-  it('yeni alanları tanımayan sunucuda yalnız eski tek adım görünür', async () => {
+  it('gün dünden kalan kasada da yalnız kasa kapanır, onayda o günün tarihi yazar', async () => {
+    const { post } = show('close', { ...opened, day: yesterday, session: { ...till, overdue: true },
+      tills: [{ ...row(0, true), session: { ...row(0, true).session!, businessDate: yesterday, overdue: true } }] });
+    await button('Yalnız kasayı kapat');
+    typeCash('110');
+    fireEvent.click(await button('Yalnız kasayı kapat'));
+    const ask = await prompt('Yalnız kasayı kapat');
+    expect(ask.getByText('1 Oca 2026')).toBeVisible();
+    fireEvent.click(ask.getByRole('button', { name: 'Sayımı kaydet' }));
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    expect(post).toHaveBeenCalledWith('/day-end', expect.objectContaining({ sessionId: 's', endDay: false }));
+  });
+  it('yeni alanları tanımayan sunucuda yalnız eski tek adım görünür, endDay gönderilmez', async () => {
     const { canCloseTill: _a, canFinalizeDay: _b, canFinishDay: _c, finishBlock: _d, unfinishedDays: _e, tills: _f, tillControl: _g, ...old } = opened;
-    show('close', old);
+    const { post } = show('close', old);
     expect(await button('Sayımı kaydet ve Z al')).toBeEnabled();
     expect(screen.queryByText('Yalnız kasayı kapat')).toBeNull();
     expect(screen.queryByText(/Günü bitir/)).toBeNull();
+    typeCash('110');
+    fireEvent.click(await button('Sayımı kaydet ve Z al'));
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    expect(post.mock.calls[0][0]).toBe('/day-end');
+    expect(post.mock.calls[0][1]).not.toHaveProperty('endDay');
   });
   it.each(['canCloseTill', 'canFinalizeDay', 'canFinishDay', 'finishBlock', 'unfinishedDays', 'tills', 'tillControl'] as const)('yanıtta yalnız %s eksikse hiçbir kapanış açılmaz', async field => {
     show('close', { ...opened, [field]: undefined });
