@@ -110,6 +110,7 @@ function childView(l: LineRow, kids: Map<string, LineRow[]>): ChildView {
     quantity: Number(l.quantity),
     unitQuantity: l.unitQuantity === null ? 1 : Number(l.unitQuantity),
     total: l.total,
+    taxRateBp: l.taxRateBp,
     children: (kids.get(l.id) ?? []).map((c) => childView(c, kids)),
   };
 }
@@ -126,6 +127,8 @@ interface ChildView {
   quantity: number;
   unitQuantity: number;
   total: number;
+  /** Seçimin kendi KDV oranı; menü bileşenleri başlıktan farklı olabilir. */
+  taxRateBp: number;
   children: ChildView[];
 }
 const subtreeTotal = (c: { total: number; children: { total: number; children: unknown[] }[] }): number => c.total + c.children.reduce((a, x) => a + subtreeTotal(x as typeof c), 0);

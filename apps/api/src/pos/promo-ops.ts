@@ -58,6 +58,36 @@ export async function ticketPromotions(tx: Tx, businessId: string, selectedIds: 
   return { rows, promos: rows.map(promoDefOf), usage };
 }
 
+/**
+ * Bağlantı yokken kasanın aynı hesabı yapabilmesi için otomatik kampanyalar.
+ * Kupon ve elle seçilenler verilmez; kupon kodu kasaya hiç gitmez. Süresi
+ * bitmiş ve başka şubenin kampanyaları elenir, ileride başlayacaklar kalır.
+ */
+export async function autoPromotions(tx: Tx, businessId: string, branchId: string, now = new Date()) {
+  const rows = await tx.posPromotion.findMany({
+    where: {
+      businessId, active: true, archivedAt: null, applyMode: 'AUTO',
+      AND: [{ OR: [{ endsAt: null }, { endsAt: { gte: now } }] }, { OR: [{ branchIds: { isEmpty: true } }, { branchIds: { has: branchId } }] }],
+    },
+    orderBy: [{ priority: 'desc' }, { name: 'asc' }],
+  });
+  const usage = await usageCounts(tx, businessId, rows.filter((r) => r.usageLimit != null).map((r) => r.id));
+  return {
+    timezone: await branchTimezone(tx, branchId),
+    items: rows.map((p) => ({
+      id: p.id, name: p.name, active: true, priority: p.priority, stackable: p.stackable,
+      itemIds: p.itemIds, categoryIds: p.categoryIds,
+      triggerItemIds: p.triggerItemIds, triggerCategoryIds: p.triggerCategoryIds, triggerQty: p.triggerQty,
+      minSubtotal: p.minSubtotal, orderTypes: p.orderTypes, branchIds: p.branchIds, requireCustomer: p.requireCustomer,
+      startsAt: p.startsAt, endsAt: p.endsAt, weekdays: p.weekdays, dailyStart: p.dailyStart, dailyEnd: p.dailyEnd,
+      effectType: p.effectType, effectValue: p.effectValue, buyQty: p.buyQty, payQty: p.payQty, scope: p.scope,
+      applyMode: 'AUTO' as const, usageLimit: p.usageLimit, conditions: p.conditions, schedule: p.schedule,
+      /** Ödenmiş adisyonlarda kullanım; yalnız sınırı olan kampanyada. */
+      used: p.usageLimit == null ? null : (usage.get(p.id) ?? 0),
+    })),
+  };
+}
+
 /** Şubenin saat dilimi (yoksa işletmeninki). */
 export async function branchTimezone(tx: Tx, branchId: string): Promise<string> {
   const b = await tx.branch.findUnique({ where: { id: branchId }, select: { timezone: true, business: { select: { timezone: true } } } });
