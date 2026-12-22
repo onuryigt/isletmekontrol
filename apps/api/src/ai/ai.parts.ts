@@ -10,10 +10,12 @@ import { OwnKeysService } from './own-key/own-keys.service';
 import { PrismaService } from '../db/prisma.service';
 import { PlatformKeyStore } from './platform-key-store';
 import { AI_PROVIDER, aiProviderFromEnv } from './provider';
+import { AiReportAnswers } from './report-answers';
 import { AiToolsService } from './tools';
 import { AiWriteActionsController } from './write-actions.controller';
 import { AiWriteActionsService } from './write-actions.service';
 import { AiInvoiceDraftService } from './invoice-draft.service';
+import { AiFileQuestionService } from './file-question.service';
 
 /** 56. aşama: yapay zekâ asistanı, kredi ve dış asistan bağlantısı (MCP). */
 export const AI_CONTROLLERS = [AiController, McpController, OwnKeysController, AiWriteActionsController, OAuthMetadataController, OAuthController, AiOAuthConsentController, AiCreditPurchaseController];
@@ -21,11 +23,13 @@ export const AI_CONTROLLERS = [AiController, McpController, OwnKeysController, A
 export const AI_PROVIDERS = [
   // k4-sadakat (5): platform anahtarı panelde mühürlüyse sürücü onu, değilse AI_API_KEY'i kullanır.
   { provide: AI_PROVIDER, useFactory: (db: PrismaService) => aiProviderFromEnv(process.env, new PlatformKeyStore(db).read), inject: [PrismaService] },
+  AiReportAnswers,
   AiToolsService,
   AiService,
   AiConnectionsService,
   OwnKeysService,
   AiWriteActionsService,
   AiInvoiceDraftService,
+  AiFileQuestionService,
   AiOAuthService,
 ];

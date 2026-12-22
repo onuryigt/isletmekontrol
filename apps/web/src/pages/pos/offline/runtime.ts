@@ -1,8 +1,10 @@
+import { openingService, type PriceRules } from '../automaticPricing';
 /**
  * POS-10a: çevrimdışı çalışmanın parçalarını bir araya getirir (çerçeveden
  * bağımsız). Satış ekranı (`PosScreen`) bir tane oluşturur; React tarafı
  * `OfflineContext` ile okur.
  */
+import { kitchenSend } from './kitchenGuard';
 import { forgetSent, loadKit, saveKit } from './localPrint';
 import { ApiError } from '../../../api/client';
 import { fmtMoney } from '../../../lib/format';
@@ -12,6 +14,7 @@ import { readCachedPackage } from '../../../lib/posTerminal';
 import { createPosApi, newOpId, POS_VERSION, type PosApi, validPrintRevision } from '../posApi';
 import { Connectivity, type ConnectivityOptions, type ConnSnapshot } from './connectivity';
 import { createPosDb, type PosDb } from './idb';
+import { PrintReviews } from './printReview';
 import { clearPins } from './offlinePin';
 import { type NewOutboxEntry, Outbox, OUTBOX_LIMIT, OUTBOX_WARN, type OutboxEntry, OutboxFullError } from './outbox';
 import { ticketLabel } from './labels';
@@ -205,6 +208,7 @@ export function deviceLock(locks: LockManager | undefined = typeof navigator !==
 
 export class OfflineRuntime {
   readonly db: PosDb;
+  readonly printReviews: PrintReviews;
   readonly outbox: Outbox;
   readonly snapshots: Snapshots;
   readonly log: SyncLog;
@@ -251,7 +255,10 @@ export class OfflineRuntime {
   private revokes = new Map<string, string>();
   private lastState: ConnSnapshot['state'];
   private started = false;
+  private waitingForFirstReply = false;
+  get running() { return this.started; }
   terminalId = '';
+  private hubOwner = '';
   staff: { membershipId: string; name: string } | null = null;
   policy: OfflinePolicy = DEFAULT_OFFLINE_POLICY;
   canTakeover = false;
@@ -267,12 +274,13 @@ export class OfflineRuntime {
   constructor(private readonly o: RuntimeOptions) {
     const raw = o.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
     this.db = createPosDb(o.idbFactory);
+    this.printReviews = new PrintReviews(this.db, id => this.engine.ticketAlias(id));
     this.outbox = new Outbox(this.db);
     this.snapshots = new Snapshots(this.db);
     this.log = new SyncLog(this.db);
     this.conn = new Connectivity({
       probe: async () => {
-        const response = await raw(`${o.apiBase}/health`, { cache: 'no-store', headers: { Accept: 'application/json' } });
+        const response = await raw(`${o.apiBase}/health`, { cache: 'no-store', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
         return response.status < 500;
       },
       internetProbe: async () => {
@@ -296,7 +304,7 @@ export class OfflineRuntime {
       assignTempNumber: () => this.assignTempNumber(),
       exclusive: deviceLock(),
       anyToken: () => this.o.getSessionToken(),
-      holdEntry: (e) => this.hub.holds(e),
+      holdEntry: (e) => this.waitingForFirstReply || this.hub.holds(e),
       isHub: () => this.hub.role === 'hub',
       // Geçici kalem eşlemesi sayfa yenilense de kalır (aktarılmış komutun imza eşlemesi için).
       aliasStore: {
@@ -325,13 +333,21 @@ export class OfflineRuntime {
     this.hub = new HubLink({
       app: String(POS_VERSION),
       terminalId: () => this.terminalId,
+      roleOwner: () => this.hubOwner,
+      snapshots: this.snapshots,
       fetchAssignment: () => this.api(null).hub(),
+      pendingAmount: (terminalId, ticketId) => this.printReviews.pendingAmount(terminalId, ticketId),
       cloudReachable: () => !this.conn.offline,
       outbox: this.outbox,
       relayLog: idbRelayLog(this.db),
       enqueueRelayed: async (e) => {
         try {
           await this.engine.enqueue(e);
+          if (e.hubExcess && e.cmd?.type === 'PAY') {
+            const text = `${this.ticketName(e.ticketId)} · ${fmtMoney(e.hubExcess)} fazla tahsilat. ${e.origin?.terminalName ?? 'Diğer kasa'} üzerinden ${fmtMoney(e.cmd.amount ?? 0)} alındı. İki kasayı kontrol edin. Tekrar para almayın.`;
+            void this.log.add('conflict', `${text} · Adisyon ${e.ticketId} · İşlem ${e.opId}`);
+            this.ui({ type: 'toast', severity: 'warning', text });
+          }
         } catch (err) {
           throw this.fullError(err);
         }
@@ -423,6 +439,7 @@ export class OfflineRuntime {
   start() {
     if (this.started) return;
     this.started = true;
+    this.waitingForFirstReply = this.conn.snapshot().lastOnlineAt === null;
     this.engine.start();
     this.conn.start();
     this.hub.start();
@@ -440,9 +457,15 @@ export class OfflineRuntime {
         window.removeEventListener('offline', off);
       });
     }
-    // Sayfa yenilendiyse: açık adisyonların son hali eşitleyiciye, bekleyen kuyruk hemen denenir.
+    // Tarayıcının ilk 'online' bilgisi buluta erişimi kanıtlamaz. Eski adisyonları
+    // geçici olarak 'sending' durumuna sokup kesintide satırları kilitleme.
     void Promise.all([this.outbox.ready, this.snapshots.openTickets().then((list) => list.forEach((t) => this.engine.noteTicket(t)))]).then(() => {
-      if (this.outbox.size && !this.conn.offline) this.engine.kick();
+      if (!this.started) return;
+      if (!this.outbox.size) this.waitingForFirstReply = false;
+      else if (!this.conn.offline) {
+        if (this.waitingForFirstReply) void this.conn.probeNow();
+        else this.engine.kick();
+      }
     });
     // POS-10b: kuyruk özeti sunucuya (gün sonu uyarısı); yazdırma kuyruğu izlenir.
     this.stops.push(this.outbox.subscribe(() => this.scheduleQueueReport()));
@@ -564,6 +587,8 @@ export class OfflineRuntime {
     this.queuePaused = true;
     this.resetQueueReport(false);
     this.staff = null;
+    // Kilitli terminal diğer kasalara fiyat vermeye devam eder.
+    // Yalnız şubenin fiyat kuralları kalır, personel yetkileri saklanmaz.
     this.tokens.prune(new Set(this.outbox.entries().map((x) => x.membershipId)), null);
   }
 
@@ -574,12 +599,17 @@ export class OfflineRuntime {
     this.resetQueueReport(false);
     this.tokens.clear();
     this.revokes.clear();
+    this.notePricing(null);
     this.noteDrawer('closed');
   }
 
-  setTerminal(id: string) {
-    if (id === this.terminalId) return;
+  setTerminal(id: string, scope?: { accountId?: string; businessId?: string }) {
+    const owner = JSON.stringify([scope?.accountId, scope?.businessId, id]);
+    if (id === this.terminalId && owner === this.hubOwner) return;
+    this.hubOwner = owner;
     this.terminalId = id;
+    this.notePricing(null);
+    this.menuCache = null;
     this.resetQueueReport();
     void this.hub.refresh();
   }
@@ -597,6 +627,25 @@ export class OfflineRuntime {
     };
   }
 
+  pricing: PriceRules | null = null;
+  private priceListeners = new Set<() => void>();
+  readonly onPricing = (fn: () => void) => {
+    this.priceListeners.add(fn);
+    return () => { this.priceListeners.delete(fn); };
+  };
+
+  notePricing(next: PriceRules | null) {
+    if (!next && !this.pricing) return;
+    if (next) {
+      const { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto } = next.policy;
+      const fetchedAt = next.fetchedAt ?? Date.now();
+      this.pricing = { policy: { serviceChargeType, serviceChargeValue, serviceChargeOrderTypes, serviceChargeAuto },
+        autoPromotions: next.autoPromotions, fetchedAt, expiresAt: fetchedAt + this.policy.maxMinutes * 60_000 };
+    } else this.pricing = null;
+    this.menuCache = null;
+    for (const fn of this.priceListeners) fn();
+  }
+
   private menuCache: { at: number; menu: HubMenu | undefined } | null = null;
 
   /**
@@ -607,7 +656,8 @@ export class OfflineRuntime {
     const n = Date.now();
     if (this.menuCache && n - this.menuCache.at < 30_000) return this.menuCache.menu;
     const pkg = readCachedPackage(this.terminalId || undefined);
-    const menu = pkg ? { items: new Map(pkg.items.map((i) => [i.id, i])), groups: new Map((pkg.optionGroups ?? []).map((g) => [g.id, g])) } : undefined;
+    const menu: HubMenu = { pricing: this.pricing, items: new Map((pkg?.items ?? []).map(i => [i.id, i])),
+      groups: new Map((pkg?.optionGroups ?? []).map(g => [g.id, g])) };
     this.menuCache = { at: n, menu };
     return menu;
   }
@@ -658,6 +708,8 @@ export class OfflineRuntime {
     const o = e.open!;
     // Başka cihazdan aktarılan açılışta masa adı yok (imzalı alanlar yalnız kimlikler): kendi planından.
     const table = o.tableName ? null : this.tableInfo(o.tableId);
+    const orderType = o.tableId ? 'DINE_IN' : 'TAKEAWAY';
+    const serviceCharge = openingService(this.pricing?.policy, orderType, o.guestCount);
     return {
       id: e.ticketId,
       number: 0,
@@ -665,7 +717,8 @@ export class OfflineRuntime {
       localOnly: true,
       status: 'OPEN',
       version: 0,
-      orderType: o.tableId ? 'DINE_IN' : 'TAKEAWAY',
+      orderType,
+      ...(serviceCharge ? { serviceCharge, needsGuestCount: serviceCharge.guestCountMissing } : {}),
       openedAt: e.createdAt,
       openedByName: e.staffName,
       closedAt: null,
@@ -828,6 +881,10 @@ export class OfflineRuntime {
   }
 
   private onConn(s: ConnSnapshot) {
+    if (this.waitingForFirstReply && s.lastOnlineAt !== null) {
+      this.waitingForFirstReply = false;
+      if (s.state !== 'offline' && this.outbox.size) this.engine.kick();
+    }
     const prev = this.lastState;
     this.lastState = s.state;
     if (s.state === 'offline' && prev !== 'offline') {
@@ -866,7 +923,10 @@ export class OfflineRuntime {
         if (e.entry.offline && e.entry.cmd?.type === 'ADD_ITEM' && e.ticket.status === 'OPEN') this.kitchenWait.add(e.ticket.id);
         // Kesikte kasadan basılıp kuyruğa yazılan gönderim de mutfağa gitmiş sayılır.
         if (e.entry.cmd?.type === 'PAY' || e.entry.cmd?.type === 'SEND' || e.ticket.status !== 'OPEN') this.kitchenWait.delete(e.ticket.id);
-        if (e.entry.cmd?.type === 'PAY' || e.entry.cmd?.type === 'SEND') forgetSent(e.entry.ticketId);
+        if (e.entry.cmd?.type === 'PAY' || e.entry.cmd?.type === 'SEND') {
+          // İlk fiş eşitlenirken sıradaki basılmış kalemlerin izini silme.
+          if (!this.outbox.entries().some(x => x.ticketId === e.entry.ticketId && kitchenSend(x.cmd))) forgetSent(e.entry.ticketId);
+        }
         {
           // k5-kapanis (9): kuyruktan eşitlenen kalemin notundan kapsam dışı hazır not ayıklandı.
           const dropped = droppedNotesText(e.droppedNotes);
@@ -996,6 +1056,7 @@ export class OfflineRuntime {
 
   /** Eşleme kaldırıldı: bu cihazdaki bütün çevrimdışı veriler silinir. */
   async forgetDevice() {
+    this.hub.forgetRole();
     this.tokens.clear();
     await Promise.all([this.snapshots.clear(), clearPins(this.db), this.outbox.clear(), this.log.clear(), this.prints.clear()]);
   }
@@ -1033,6 +1094,7 @@ export class OfflineRuntime {
   /** A new tap on an unresolved ticket only checks the old operation. Never turn
    * that same gesture into a second PAY, even if the old response has just arrived. */
   async verifyBeforePayment(ticketId: string) {
+    await this.printReviews.verify(this.terminalId, ticketId);
     const blocked = () => new ApiError(409, 'Önceki ödemenin sonucu bilinmiyor. Yeniden tahsil etmeyin. Bağlantıyı ve ödeme geçmişini kontrol edin.', 'POS_PAY_UNKNOWN');
     const unresolved = async () => {
       try { return (await this.listLost()).some(op => op.ticketId === ticketId); }
@@ -1095,8 +1157,14 @@ export class OfflineRuntime {
     };
   }
 
-  private emitKitchen() {
-    this.kitchenSnap = [...this.kitchenWait];
+  private kitchenReady(id: string) {
+    const ticketId = this.engine.ticketAlias(id);
+    return this.kitchenWait.has(id) && !this.printReviews.inProgress(this.terminalId, ticketId) &&
+      !this.outbox.entries().some(e => this.engine.ticketAlias(e.ticketId) === ticketId);
+  }
+
+  private emitKitchen(ready = this.kitchenSnap) {
+    this.kitchenSnap = ready.filter(id => this.kitchenReady(id));
     for (const fn of [...this.kitchenListeners]) fn();
   }
 
@@ -1118,20 +1186,37 @@ export class OfflineRuntime {
     void this.refreshPrints();
     void this.refreshDrawer();
     void this.checkLostOps();
-    const ready = [...this.kitchenWait].filter((id) => !this.outbox.entries().some((e) => e.ticketId === id));
-    if (!ready.length) return this.emitKitchen();
+    if (!this.kitchenWait.size) return this.emitKitchen([]);
+    // Ödeme fişi sonuçlanmadan PAY kuyruğa girmez. Bu aralıkta veya
+    // yarım kalan bir ödemede aynı ürünleri yeniden gönderme ya da önerme.
+    const terminalId = this.terminalId;
+    const reviews = await this.printReviews.list(terminalId).catch(() => null);
+    if (!reviews || this.conn.offline || terminalId !== this.terminalId) return this.emitKitchen([]);
+    const held = new Set(reviews.map(row => this.engine.ticketAlias(row.ticketId)));
+    const ready = [...this.kitchenWait].filter(id => !held.has(this.engine.ticketAlias(id)) && this.kitchenReady(id));
     if (this.policy.kitchenOnSync === 'AUTO') {
       for (const id of ready) await this.sendKitchen(id).catch(() => undefined);
-    } else this.ui({ type: 'kitchen', ticketIds: ready });
-    this.emitKitchen();
+    } else if (ready.length) this.ui({ type: 'kitchen', ticketIds: ready });
+    this.emitKitchen(ready);
   }
 
   /** Adisyonun kayda geçmemiş ürünlerini mutfağa gönderir (POS-6 `SEND`; anahtar yazdırma kuyruğunda izlenir). */
   async sendKitchen(ticketId: string): Promise<void> {
     const token = this.o.getSessionToken();
     if (this.conn.offline) throw new ApiError(0, 'İnternet gerekli: mutfağa gönderme bağlantı gelince yapılır.', 'OFFLINE');
+    if (!this.kitchenReady(ticketId)) return this.emitKitchen();
     const api = this.api(token);
+    const terminalId = this.terminalId;
     const t = await api.getTicket(ticketId);
+    // Sunucu yanıtı beklenirken ödeme başlamış ya da başka bir eşitleme
+    // bu adisyonu göndermiş olabilir. Komuttan hemen önce yeniden doğrula.
+    try {
+      await this.printReviews.verify(terminalId, ticketId);
+    } catch (err) {
+      this.emitKitchen(this.kitchenSnap.filter(id => id !== ticketId));
+      throw err;
+    }
+    if (this.conn.offline || terminalId !== this.terminalId || !this.kitchenReady(ticketId)) return this.emitKitchen();
     this.kitchenWait.delete(ticketId);
     if (t.status !== 'OPEN') return this.emitKitchen();
     const opId = newOpId();

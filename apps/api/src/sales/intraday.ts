@@ -10,7 +10,7 @@
  * gününün başından itibaren dakikadır: gece yarısını geçen şubede (ör.
  * 18:00–02:00) 1440'ı geçebilir (bkz. common/clock.ts).
  */
-import { OpenHours, openSpan } from '../common/clock';
+import { businessDayShift, OpenHours, openSpan, openSpans } from '../common/clock';
 
 export type { OpenHours };
 
@@ -22,16 +22,20 @@ export const PROFILE_WEEKS = 4;
 /**
  * O ana kadar günün cirosunun yüzde kaçının yapılmış olması beklenir (0-1).
  * `hourly`: iş gününün her saati için (0-47) geçmiş günlerin toplam net cirosu.
- * `profileDays`: geçmişte satış olmuş gün sayısı.
+ * `profileDays`: geçmişte satış olmuş gün sayısı. `shift`: iş gününün başladığı
+ * dakika; verilmezse çalışma saatlerinden (gece yarısını geçen kapanış).
  */
-export function expectedShare(hours: OpenHours, minuteOfDay: number, hourly: number[] | null, profileDays: number): number {
-  const { open, close } = openSpan(hours);
-  if (minuteOfDay <= open) return 0;
-  if (minuteOfDay >= close) return 1;
-  const inHours = (h: number) => h * 60 >= open && h * 60 < close;
+export function expectedShare(hours: OpenHours, minuteOfDay: number, hourly: number[] | null, profileDays: number, shift = businessDayShift(hours)): number {
+  const spans = openSpans(hours, shift);
+  if (minuteOfDay <= spans[0].open) return 0;
+  if (minuteOfDay >= spans[spans.length - 1].close) return 1;
+  const inHours = (h: number) => spans.some((s) => h * 60 >= s.open && h * 60 < s.close);
   const weights = hourly && profileDays >= MIN_PROFILE_DAYS ? hourly.map((v, h) => (inHours(h) ? Math.max(0, v) : 0)) : null;
   const total = weights ? weights.reduce((a, b) => a + b, 0) : 0;
-  if (!weights || total <= 0) return (minuteOfDay - open) / (close - open);
+  if (!weights || total <= 0) {
+    const done = spans.reduce((a, s) => a + Math.max(0, Math.min(minuteOfDay, s.close) - s.open), 0);
+    return done / spans.reduce((a, s) => a + s.close - s.open, 0);
+  }
   const hour = Math.floor(minuteOfDay / 60);
   let done = 0;
   for (let h = 0; h < hour; h++) done += weights[h] ?? 0;
@@ -66,9 +70,11 @@ export function noSalesGap(input: {
   /** Son satışın anı; anahtar için. */
   lastSaleAt: Date | null;
   limitMinutes: number;
+  /** Açık aralık çalışma saatlerinden değil buradan alınır (24 saat açık şube). */
+  span?: { open: number; close: number };
 }): { silentMinutes: number; since: 'open' | 'sale'; ref: string } | null {
   if (input.limitMinutes <= 0) return null;
-  const { open, close } = openSpan(input.hours);
+  const { open, close } = input.span ?? openSpan(input.hours);
   if (input.minuteOfDay < open || input.minuteOfDay >= close) return null;
   const sale = input.lastSaleMinute !== null && input.lastSaleMinute >= open ? input.lastSaleMinute : null;
   const from = sale ?? open;

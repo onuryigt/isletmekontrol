@@ -2,6 +2,7 @@ import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } fro
 import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../db/prisma.service';
+import { AssistantBriefService } from './assistant-brief.service';
 import { ReportFilesService } from './report-files.service';
 import { ReportSubscriptionsService } from './report-subscriptions.service';
 
@@ -27,6 +28,7 @@ export class ReportDeliveryScheduler implements OnApplicationBootstrap, OnApplic
     private readonly db: PrismaService,
     private readonly files: ReportFilesService,
     private readonly subs: ReportSubscriptionsService,
+    private readonly briefs: AssistantBriefService,
   ) {}
 
   onApplicationBootstrap() {
@@ -58,6 +60,8 @@ export class ReportDeliveryScheduler implements OnApplicationBootstrap, OnApplic
           this.logger.error(`Rapor işleri çalışmadı (${id}): ${(e as Error).message}`);
         }
       }
+      const briefs = await this.briefs.runDue(now);
+      if (briefs) this.logger.log(briefs + ' asistan özeti oluşturuldu.');
       if (files || mails) this.logger.log(`${files} rapor dosyası hazırlandı, ${mails} rapor e-postası gönderildi.`);
     } catch (e) {
       this.logger.error(`Rapor zamanlayıcısı çalışmadı: ${(e as Error).message}`);

@@ -99,10 +99,12 @@ async function validStockLinks(tx: Tx, businessId: string, lines: InvoiceLineDto
   }
 }
 
-async function validStockWarehouse(tx: Tx, businessId: string, warehouseId: string | null): Promise<string | null> {
+/** Mal, belgenin şubesindeki bir depoya girer; başka şubenin deposu stoğu yanlış şubeye yazar. */
+async function validStockWarehouse(tx: Tx, branch: { id: string; businessId: string }, warehouseId: string | null): Promise<string | null> {
   if (!warehouseId) return null;
-  const w = await tx.stockWarehouse.findUnique({ where: { id: warehouseId }, select: { businessId: true, archivedAt: true } });
-  if (!w || w.businessId !== businessId) throw new BadRequestException('Depo bu işletmeye ait değil.');
+  const w = await tx.stockWarehouse.findUnique({ where: { id: warehouseId }, select: { businessId: true, branchId: true, archivedAt: true } });
+  if (!w || w.businessId !== branch.businessId) throw new BadRequestException('Depo bu işletmeye ait değil.');
+  if (w.branchId !== branch.id) throw new BadRequestException('Depo belgenin şubesine ait değil. Belgenin şubesindeki bir depoyu seçin.');
   if (w.archivedAt) throw new BadRequestException('Arşivlenmiş depo seçilemez.');
   return warehouseId;
 }
@@ -852,7 +854,7 @@ export class InvoicesService {
           description: h.description,
           paymentMethod: h.paymentMethod,
           expenseCategoryId: h.expenseCategoryId,
-          stockWarehouseId: await validStockWarehouse(tx, branch.businessId, dto.stockWarehouseId ?? null),
+          stockWarehouseId: await validStockWarehouse(tx, branch, dto.stockWarehouseId ?? null),
           ...t.data,
           createdById: access.membershipId,
           createdByName: actor,
@@ -935,7 +937,7 @@ export class InvoicesService {
           description: h.description,
           paymentMethod: h.paymentMethod,
           expenseCategoryId: h.expenseCategoryId,
-          ...(dto.stockWarehouseId !== undefined ? { stockWarehouseId: await validStockWarehouse(tx, row.businessId, dto.stockWarehouseId) } : {}),
+          ...(dto.stockWarehouseId !== undefined ? { stockWarehouseId: await validStockWarehouse(tx, branch, dto.stockWarehouseId) } : {}),
           ...t.data,
           updatedById: access.membershipId,
           updatedByName: actor,

@@ -212,6 +212,18 @@ export function reportQs(params: URLSearchParams | Record<string, string | undef
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const shift = (d: Date, days: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
 
+// Tam rapor ile asistan özetinin aynı gün sınırını kullanması gerekir.
+export function reportPeriodLimits(slug: string, params: URLSearchParams) {
+  const bucket = params.get('bucket') ?? '';
+  const weekly = slug === 'matrix' && params.get('weekly') === 'yes' && params.get('dim') === 'product' && bucket === 'day';
+  const daily = slug === 'ledger' || (slug === 'matrix' && (!bucket || bucket === 'day'));
+  const longRange = slug === 'sell-counts' || (['matrix', 'covers'].includes(slug) && ['week', 'month', 'year'].includes(bucket));
+  const optionReport = ['option-sales', 'product-options', 'set-components', 'option-groups'].includes(slug);
+  const cap = slug === 'removed' ? 90 : ['price-changes', 'discounts'].includes(slug) ? 365 :
+    weekly ? 7 : daily ? 92 : optionReport ? 730 : longRange ? 731 : 366;
+  return { cap, weekly, optionReport };
+}
+
 /** Hazır tarih aralıkları. */
 export function datePresets(now = new Date()): { key: string; label: string; from: string; to: string }[] {
   const today = iso(now);

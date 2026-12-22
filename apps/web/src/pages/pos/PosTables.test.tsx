@@ -319,10 +319,9 @@ describe('masa planı (POS-3)', () => {
       baseRoutes(cfgOf({ startPage: 'TABLES' }), () => floorOf([table({ tickets: [{ id: 'tk-1', number: 41, version: 1, tableId: 'tb-1', total: 1500, itemCount: 1, guestCount: 3, customerName: null, customerLabel: null, waiterMembershipId: 'm-ali', waiterName: 'Ali Demir', openedAt: now, openedByName: 'Ali Demir', lastOrderAt: null, billRequestedAt: null, payingAt: null, lock: null }] })]), {
         'GET /pos/tickets/tk-1': () => t(),
         'POST /pos/tickets/tk-1/lock': (req: FakeRequest) => {
-          if (req.body.takeover) {
-            takeover = true;
-            return { ticket: t() };
-          }
+          // Devralan artık kilidin sahibidir; gerçek sunucu gibi 4 sn'lik yenilemesi de kabul edilir.
+          if (req.body.takeover) takeover = true;
+          if (takeover) return { ticket: t() };
           return reply(409, { statusCode: 409, code: 'TICKET_LOCKED', message: 'Bu adisyonu Ali Demir (El 2) düzenliyor; salt okunur açıldı.', lock: t().lock, ticket: t() });
         },
       }),

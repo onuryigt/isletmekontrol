@@ -10,17 +10,17 @@
  */
 import { ForbiddenException, HttpException, Injectable } from '@nestjs/common';
 
-import { Access } from '../access/access';
+import { Access, anyBranchWhere } from '../access/access';
 import { addDays, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { ExpensesService } from '../finance/expenses.service';
 import { tl } from '../finance/finance';
+import { latestToday, visibleBranches } from '../finance/finance-common';
 import { InvoicesService } from '../finance/invoices.service';
 import { LEDGER_READERS } from '../finance/ledger-common';
 import { PartiesService } from '../finance/parties.service';
 import { getModule, moduleOfPermission } from '../modules/modules';
 import { formatShiftRange, LEAVE_TYPE_LABEL } from '../notifications/format';
-import { OverviewService } from '../overview/overview.service';
 import { TeamService } from '../overview/team.service';
 import { StockLevelsService } from '../stock/stock-levels.service';
 import { ApprovalsService } from '../workforce/approvals.service';
@@ -29,8 +29,14 @@ import { dayIn } from '../workforce/dates';
 import { businessLimitsOf, loadEffectiveLimits } from '../workforce/planning-limits';
 import { PlanningService } from '../workforce/planning.service';
 import { hoursText } from '../workforce/shift-issues';
-import { TOOL_CATALOG, ToolMeta } from './catalog';
+import { dailyPriorities, PRIORITY_KEYS, setupStatus } from './business-brief';
+import { money, reportToday } from './business-day';
+import { matchTool, TOOL_CATALOG, ToolMeta } from './catalog';
 import { recordSources, ToolRecord } from './record-links';
+import { COVERAGE, UNITS_CHANGED, unitsOf } from './coverage';
+import type { Period } from './period';
+import { AiReportAnswers, REPORT_PERMISSION } from './report-answers';
+import { FIXED_REVENUE } from './report-questions';
 
 export interface ToolSource {
   label: string;
@@ -43,6 +49,17 @@ export interface ToolTable {
   rows: (string | number)[][];
 }
 
+/** Yanıtın kapsadığı şubelerin özeti; değiştiyse kapsam aynı değildir. */
+export interface AnsweredUnits {
+  units: string;
+}
+/** Rapor yanıtının çözülmüş kapsamı: takip sorusu soruyu yeniden okumaz, bunu kullanır. */
+export interface AnsweredScope extends AnsweredUnits {
+  period: Period;
+  branchId?: string;
+  businessId?: string;
+}
+
 export interface ToolResult {
   tool: string;
   text: string;
@@ -50,6 +67,10 @@ export interface ToolResult {
   sources: ToolSource[];
   /** Yetki ya da modül yüzünden yanıtlanamadı. */
   denied?: boolean;
+  /** Öneri anahtarları, gösterilmeden önce erişilebilir hazır sorularla kesişir. */
+  followUps?: string[];
+  /** Yorumlanabilen yanıtın çözülmüş kapsamı; yalnız iletiyle saklanır, dışarı verilmez. */
+  answered?: AnsweredUnits | AnsweredScope;
   /** Ham veri (dış asistan için yapılandırılmış çıktı). */
   data?: unknown;
 }
@@ -70,6 +91,14 @@ interface ToolBranch {
 /** k5-kapanis (78): tek kayıt araçlarının arama metni. */
 export interface ToolInput {
   q?: string;
+  /** Yazılan soru: rapor araçları dönemi ve şube adını buradan okur. */
+  text?: string;
+  /** Yalnız dönem metni (dış asistan); okunamazsa varsayılana düşülmez. */
+  period?: string;
+  /** Takip sorusu: önceki yanıtın kapsamı. Verilince metin okunmaz; şubeler yine izinle denetlenir. */
+  answered?: AnsweredUnits | AnsweredScope;
+  /** Dış bağlantının izinli grupları; boşsa hepsi. Rapor, izinsiz grubun verisini yanıta katmaz. */
+  categories?: string[];
 }
 
 type Runner = (access: Access, now: Date, input: ToolInput) => Promise<RunnerResult>;
@@ -85,8 +114,6 @@ const managerScope = (access: Access, perm: string) => {
   return !!s && s !== 'OWN';
 };
 
-const pct = (a: number, b: number) => (b ? Math.round(((a - b) / b) * 1000) / 10 : null);
-const pctText = (v: number | null) => (v === null ? 'karşılaştırılamaz' : `${v > 0 ? '+' : ''}${v.toLocaleString('tr-TR')}%`);
 const clock = (d: Date | string, tz: string) => {
   const m = localParts(new Date(d), tz).minute;
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -101,17 +128,23 @@ export class AiToolsService {
   constructor(
     private readonly db: PrismaService,
     private readonly team: TeamService,
-    private readonly overview: OverviewService,
     private readonly approvals: ApprovalsService,
     private readonly stock: StockLevelsService,
     private readonly planning: PlanningService,
     private readonly expenses: ExpensesService,
     private readonly invoices: InvoicesService,
     private readonly parties: PartiesService,
+    private readonly reports: AiReportAnswers,
   ) {}
 
   /** Aracın gerektirdiği izinler (biri yeter). */
   private readonly needs: Record<string, (a: Access) => boolean> = {
+    daily_priorities: (a) => a.has('AI_USE') && PRIORITY_KEYS.some(key => this.needs[key](a)),
+    setup_status: (a) => a.isOwner || managerScope(a, 'POS_MANAGE'),
+    revenue_today: (a) => managerScope(a, 'SALES_VIEW'),
+    top_products_today: (a) => managerScope(a, 'SALES_VIEW'),
+    payments_today: (a) => managerScope(a, 'SALES_VIEW'),
+    covers_today: (a) => managerScope(a, 'SALES_VIEW'),
     late_today: (a) => managerScope(a, 'ATTENDANCE_VIEW'),
     working_now: (a) => managerScope(a, 'ATTENDANCE_VIEW'),
     revenue_yesterday: (a) => a.has('SALES_VIEW'),
@@ -131,10 +164,16 @@ export class AiToolsService {
     find_sale: (a) => managerScope(a, 'SALES_VIEW'),
     find_invoice: (a) => LEDGER_READERS.some((p) => a.has(p)),
     find_party: (a) => LEDGER_READERS.some((p) => a.has(p)),
+    ...Object.fromEntries(Object.entries(REPORT_PERMISSION).map(([key, perm]) => [key, (a: Access) => managerScope(a, perm)])),
   };
 
   /** Modül kapalı olduğu için yanıtlanamayan araç: hangi modül. */
   private readonly modulePerm: Record<string, string> = {
+    revenue_today: 'SALES_VIEW',
+    top_products_today: 'SALES_VIEW',
+    payments_today: 'SALES_VIEW',
+    covers_today: 'SALES_VIEW',
+    setup_status: 'POS_MANAGE',
     revenue_yesterday: 'SALES_VIEW',
     revenue_week: 'SALES_VIEW',
     critical_stock: 'STOCK_VIEW',
@@ -143,11 +182,12 @@ export class AiToolsService {
     find_sale: 'SALES_VIEW',
     find_invoice: 'FINANCE_VIEW',
     find_party: 'FINANCE_VIEW',
+    ...REPORT_PERMISSION,
   };
 
   /** Kişinin kullanabildiği araçlar. */
   available(access: Access, categories: string[] = []): ToolMeta[] {
-    return TOOL_CATALOG.filter((t) => this.needs[t.key]?.(access) && (!categories.length || categories.includes(t.category)));
+    return TOOL_CATALOG.filter((t) => this.needs[t.key]?.(access) && (!categories.length || (!t.combined && categories.includes(t.category))));
   }
 
   /** Hazır soru olarak gösterilenler: arama metni isteyen tek kayıt araçları hariç. */
@@ -155,20 +195,46 @@ export class AiToolsService {
     return this.available(access).filter((t) => !t.input);
   }
 
+  /** Yazılan sorunun aracı. Rapor soruları, soranın panelde gördüğü şube ve işletme adlarıyla okunur. */
+  async match(access: Access, text: string): Promise<string | null> {
+    const ors = [...new Set(['AI_USE', ...Object.values(REPORT_PERMISSION)])].map((p) => access.branchWhere(p)).filter((w): w is Record<string, unknown> => !!w);
+    const rows = await this.db.run(access, (tx) => tx.branch.findMany({ where: anyBranchWhere(ors), select: { name: true, business: { select: { name: true } } } }));
+    return matchTool(text, rows.flatMap((b) => [b.name, b.business.name]));
+  }
+
   async run(key: string, access: Access, now = new Date(), input: ToolInput = {}): Promise<ToolResult> {
+    // The public HTTP and MCP entrypoints already require AI_USE. Domain
+    // services must also see that grant as an upper bound for every query.
+    if (access.has('AI_USE')) access = access.withScopeCeiling('AI_USE');
     const meta = TOOL_CATALOG.find((t) => t.key === key);
     const runner = this.runners[key];
     if (!meta || !runner) return { tool: key, text: 'Bu soruyu tanımıyorum.', sources: [], denied: true };
     if (!this.needs[key](access)) return { tool: key, ...this.deniedResult(key, access) };
     try {
+      const units = await this.coverage(key, access);
+      if (units && input.answered && input.answered.units !== units) return { tool: key, text: UNITS_CHANGED, sources: [], denied: true };
       const { records, ...out } = await runner(access, now, input);
       // k4-sadakat (78): kayıt kaynakları; kimliği ham çıktıda olmayan ya da açma izni olmayan düşer.
       const linked = recordSources(access, await this.withBranches(access, records), out.data);
-      return { tool: key, ...out, sources: [...out.sources, ...linked] };
+      return { tool: key, ...out, sources: [...out.sources, ...linked], ...(units && !out.denied ? { answered: { units } } : {}) };
     } catch (e) {
       if (e instanceof ForbiddenException || (e instanceof HttpException && e.getStatus() === 403)) return { tool: key, ...this.deniedResult(key, access) };
       throw e;
     }
+  }
+
+  /** Günlük yanıtın kapsadığı şubelerin özeti; başka araçta null. */
+  private async coverage(key: string, access: Access): Promise<string | null> {
+    const c = COVERAGE[key];
+    if (!c) return null;
+    const ors = c.perms.filter((p) => managerScope(access, p)).map((p) => access.branchWhere(p)).filter((w): w is Record<string, unknown> => !!w);
+    if (!ors.length) return unitsOf([]);
+    const rows = await this.db.run(access, (tx) =>
+      tx.branch.findMany({
+        where: { AND: [anyBranchWhere(ors), c.archived ? {} : { archivedAt: null, business: { archivedAt: null } }] },
+        select: { id: true },
+      }));
+    return unitsOf(rows.map((b) => b.id));
   }
 
   private deniedResult(key: string, access: Access): Omit<ToolResult, 'tool'> {
@@ -203,14 +269,32 @@ export class AiToolsService {
       .filter((w): w is Record<string, unknown> => !!w);
     if (!ors.length) return [];
     const rows = await tx.branch.findMany({
-      where: { AND: [{ OR: ors }, { archivedAt: null, business: { archivedAt: null } }] },
+      where: { AND: [anyBranchWhere(ors), { archivedAt: null, business: { archivedAt: null } }] },
       select: { id: true, name: true, businessId: true, timezone: true, business: { select: { timezone: true } } },
       orderBy: { name: 'asc' },
     });
     return rows.map((b) => ({ id: b.id, name: b.name, businessId: b.businessId, timezone: b.timezone ?? b.business.timezone ?? DEFAULT_TZ }));
   }
 
+  /** The AI grant can be narrower than the underlying sales or POS grant. */
+  private async assistantBranches(tx: Tx, access: Access, permission: string) {
+    return (await this.branchesFor(tx, access, [permission])).filter(b => access.coversBranch('AI_USE', b));
+  }
+
+  private salesToday(key: Parameters<typeof reportToday>[3]): Runner {
+    return (access, now) => this.db.run(access, async tx => {
+      const branches = await this.assistantBranches(tx, access, 'SALES_VIEW');
+      return reportToday(tx, branches.map(b => b.id), now, key);
+    });
+  }
+
   private readonly runners: Record<string, Runner> = {
+    daily_priorities: (access, now) => dailyPriorities(key => this.run(key, access, now)),
+    setup_status: (access, now) => this.db.run(access, async tx =>
+      setupStatus(tx, access, now, await this.assistantBranches(tx, access, 'POS_MANAGE'))),
+    top_products_today: this.salesToday('top_products_today'),
+    payments_today: this.salesToday('payments_today'),
+    covers_today: this.salesToday('covers_today'),
     late_today: async (access, now) => {
       const t = await this.team.team(access, {}, now);
       const tz = t.timeZone;
@@ -267,61 +351,6 @@ export class AiToolsService {
         records: personRecords(people),
       };
     },
-
-    revenue_yesterday: async (access, now) => {
-      const tz = DEFAULT_TZ;
-      const yesterday = addDays(dayIn(now, tz), -1);
-      const d = await this.overview.daily(access, { day: yesterday }, now);
-      const sources = [{ label: 'Satış raporları', path: '/panel/satis-raporlari' }, { label: 'Genel bakış', path: '/panel' }];
-      if (!d.sales) return { text: 'Satışları görme yetkiniz yok.', sources: [], denied: true };
-      const s = d.sales.total;
-      const change = pct(s.day.net, s.lastWeek.net);
-      const text = s.day.receipts
-        ? `Dün (${dmy(yesterday)}) net ciro ${tl(s.day.net)}, ${s.day.receipts} fiş, ortalama sepet ${tl(s.day.avgBasket)}. Geçen haftanın aynı gününe göre ${pctText(change)}; önceki gün ${tl(s.previousDay.net)}.`
-        : `Dün (${dmy(yesterday)}) kayıtlı satış yok.`;
-      return {
-        text,
-        table:
-          d.sales.branches.length > 1
-            ? { columns: ['Şube', 'Net ciro', 'Fiş', 'Geçen hafta aynı gün'], rows: d.sales.branches.map((b) => [b.name, tl(b.day.net), b.day.receipts, tl(b.lastWeek.net)]) }
-            : undefined,
-        sources,
-        data: { day: yesterday, net: s.day.net, receipts: s.day.receipts, avgBasket: s.day.avgBasket, previousDayNet: s.previousDay.net, lastWeekNet: s.lastWeek.net, currency: 'TRY', unit: 'kuruş' },
-      };
-    },
-
-    revenue_week: async (access, now) =>
-      this.db.run(access, async (tx) => {
-        const branches = await this.branchesFor(tx, access, ['SALES_VIEW']);
-        const sources = [{ label: 'Satış raporları', path: '/panel/satis-raporlari' }];
-        if (!branches.length) return { text: 'Satışını görebildiğiniz şube yok.', sources };
-        const tz = branches[0].timezone;
-        const today = dayIn(now, tz);
-        const monday = addDays(today, 1 - isoWeekday(today));
-        const thisFrom = zoned(monday, tz);
-        const lastFrom = zoned(addDays(monday, -7), tz);
-        const lastTo = new Date(lastFrom.getTime() + Math.max(0, now.getTime() - thisFrom.getTime()));
-        const sum = async (from: Date, to: Date) => {
-          const rows = await tx.sale.groupBy({
-            by: ['branchId', 'type'],
-            where: { branchId: { in: branches.map((b) => b.id) }, status: 'COMPLETED', soldAt: { gte: from, lt: to } },
-            _sum: { total: true },
-          });
-          const out = new Map<string, number>();
-          for (const r of rows) out.set(r.branchId, (out.get(r.branchId) ?? 0) + (r.type === 'RETURN' ? -1 : 1) * (r._sum.total ?? 0));
-          return out;
-        };
-        const [cur, prev] = [await sum(thisFrom, now), await sum(lastFrom, lastTo)];
-        const total = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
-        const c = total(cur);
-        const p = total(prev);
-        return {
-          text: `Bu hafta (${dmy(monday)}'den bugüne) net ciro ${tl(c)}; geçen haftanın aynı döneminde ${tl(p)} (${pctText(pct(c, p))}).`,
-          table: branches.length > 1 ? { columns: ['Şube', 'Bu hafta', 'Geçen hafta aynı dönem', 'Değişim'], rows: branches.map((b) => [b.name, tl(cur.get(b.id) ?? 0), tl(prev.get(b.id) ?? 0), pctText(pct(cur.get(b.id) ?? 0, prev.get(b.id) ?? 0))]) } : undefined,
-          sources,
-          data: { weekStart: monday, net: c, previousNet: p, currency: 'TRY', unit: 'kuruş' },
-        };
-      }),
 
     pending_approvals: async (access) => {
       const s = await this.approvals.summary(access);
@@ -541,7 +570,7 @@ export class AiToolsService {
       }),
 
     expenses_month: async (access, now) => {
-      const today = dayIn(now, DEFAULT_TZ);
+      const today = await this.db.run(access, async (tx) => latestToday(await visibleBranches(tx, access, ['FINANCE_VIEW', 'FINANCE_MANAGE'], { includeArchived: true }), now));
       const from = `${today.slice(0, 7)}-01`;
       const e = await this.expenses.list(access, { from, to: today });
       const sources = [{ label: 'Giderler', path: '/panel/finans/giderler' }];
@@ -590,7 +619,7 @@ export class AiToolsService {
         if (!q) return { text: 'Hangi fişi arıyorsunuz? Fiş ya da adisyon numarasını yazın (ör. "1234 numaralı fiş").', sources, data: { query: '', sales: [] } };
         const branches = await this.branchesFor(tx, access, ['SALES_VIEW']);
         if (!branches.length) return { text: 'Satışını görebildiğiniz şube yok.', sources, data: { query: q, sales: [] } };
-        const select = { id: true, receiptNo: true, soldAt: true, total: true, type: true, status: true, branchId: true, tableName: true } as const;
+        const select = { id: true, receiptNo: true, soldAt: true, total: true, currency: true, type: true, status: true, branchId: true, tableName: true } as const;
         const inBranches = { branchId: { in: branches.map((b) => b.id) } };
         // Önce birebir numara; yoksa numarayı içeren fişler.
         let rows = await tx.sale.findMany({ where: { ...inBranches, receiptNo: { equals: q, mode: 'insensitive' } }, select, orderBy: { soldAt: 'desc' }, take: FIND_LIMIT });
@@ -606,11 +635,11 @@ export class AiToolsService {
         return {
           text:
             rows.length === 1
-              ? `${one.receiptNo} numaralı fiş: ${branch.get(one.branchId)?.name ?? ''}, ${when(one)}${one.tableName ? `, masa ${one.tableName}` : ''}, ${tl(one.total)}, ${status(one).toLocaleLowerCase('tr-TR')}.`
+              ? `${one.receiptNo} numaralı fiş: ${branch.get(one.branchId)?.name ?? ''}, ${when(one)}${one.tableName ? `, masa ${one.tableName}` : ''}, ${money(one.total, one.currency)}, ${status(one).toLocaleLowerCase('tr-TR')}.`
               : `"${q}" ile eşleşen ${rows.length} fiş bulundu.`,
-          table: rows.length > 1 ? { columns: ['Fiş', 'Şube', 'Tarih', 'Tutar', 'Durum'], rows: rows.map((r) => [r.receiptNo ?? '-', branch.get(r.branchId)?.name ?? '', when(r), tl(r.total), status(r)]) } : undefined,
+          table: rows.length > 1 ? { columns: ['Fiş', 'Şube', 'Tarih', 'Tutar', 'Durum'], rows: rows.map((r) => [r.receiptNo ?? '-', branch.get(r.branchId)?.name ?? '', when(r), money(r.total, r.currency), status(r)]) } : undefined,
           sources,
-          data: { query: q, sales: rows.map((r) => ({ saleId: r.id, receiptNo: r.receiptNo, branch: branch.get(r.branchId)?.name ?? null, soldAt: r.soldAt, total: r.total, status: r.status, type: r.type, unit: 'kuruş' })) },
+          data: { query: q, sales: rows.map((r) => ({ saleId: r.id, receiptNo: r.receiptNo, branch: branch.get(r.branchId)?.name ?? null, soldAt: r.soldAt, total: r.total, currency: r.currency, status: r.status, type: r.type, unit: 'kuruş' })) },
           records: rows.map((r) => ({ kind: 'sale' as const, id: r.id, label: r.receiptNo ?? 'Fiş', branchId: r.branchId })),
         };
       }),
@@ -666,6 +695,10 @@ export class AiToolsService {
         records: rows.map((p) => ({ kind: 'party' as const, id: p.id, label: p.name })),
       };
     },
+
+    // Dönemi sorudan okuyan rapor araçları (report-answers.ts). Ciro soruları tek hesaptan geçer;
+    // ciro araçları yalnız dönem yazılmadığında gösterdikleri dönemle ayrılır.
+    ...Object.fromEntries([...Object.keys(FIXED_REVENUE), ...Object.keys(REPORT_PERMISSION)].map((key) => [key, ((access, now, input) => this.reports.answer(key, access, now, { ...input, answered: input.answered as AnsweredScope | undefined })) as Runner])),
   };
 }
 

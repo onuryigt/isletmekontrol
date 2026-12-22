@@ -20,7 +20,8 @@
  *    anahtar varsa o, yoksa `AI_API_KEY`. Koda, günlüğe ya da yanıta yazılmaz.
  *    Ayarlar: `AI_MODELS` (virgüllü model listesi, ilki varsayılan),
  *    `AI_TASK_MODELS` (`INVOICE_READ=model,SHIFT_EXPLAIN=model`),
- *    `AI_MODEL_CREDITS` (`model=1.5,...` kredi çarpanı), `AI_TIMEOUT_MS`.
+ *    `AI_MODEL_CREDITS` (`model=1.5,...` kredi çarpanı), `AI_TIMEOUT_MS`,
+ *    `AI_PDF_COUNT_VERIFIED` (PDF'e soru; yalnız sayım doğrulandıysa).
  */
 import { HttpException, HttpStatus } from '@nestjs/common';
 
@@ -91,6 +92,26 @@ export interface AiDocumentRead {
   outputUnits: number;
 }
 
+/** Dosyaya soru: istekte yalnız yönerge, soru ve dosya vardır. */
+export interface AiDocumentQuestionInput {
+  model: string;
+  system: string;
+  question: string;
+  mimeType: string;
+  bytes: Buffer;
+  maxOutputTokens: number;
+  effort: 'low' | 'medium' | 'high';
+}
+
+export interface AiDocumentAnswer extends AiCompletion {
+  /** Yanıt çıktı sınırında kesildi. */
+  truncated: boolean;
+}
+
+export interface AiDocumentCount {
+  inputUnits: number;
+}
+
 export interface AiProvider {
   readonly driver: AiDriver;
   /** Serbest metin üretebilir mi? `none` sağlayıcıda false. */
@@ -99,6 +120,10 @@ export interface AiProvider {
   complete(input: AiCompletionInput): Promise<AiCompletion>;
   /** Belgeden alan okur (56. aşama: fatura okuma sürücüsü bunu kullanır). */
   readDocument(input: AiDocumentReadInput): Promise<AiDocumentRead>;
+  /** Dosyaya soru; yoksa özellik bu sağlayıcıda kapalıdır. */
+  askDocument?(input: AiDocumentQuestionInput): Promise<AiDocumentAnswer>;
+  /** Aynı isteğin girdi birimini, soruyu göndermeden sayar; yoksa PDF sunulmaz. */
+  countDocument?(input: AiDocumentQuestionInput): Promise<AiDocumentCount>;
   /** Görevin platform varsayılan modeli (hesabın kendi sırası yoksa); yoksa null. */
   taskModel?(task: string): string | null;
 }
@@ -199,6 +224,15 @@ export class FakeAiProvider implements AiProvider {
       },
     };
   }
+
+  async askDocument(input: AiDocumentQuestionInput): Promise<AiDocumentAnswer> {
+    const text = `Deneme yanıtı: "${input.question.slice(0, 120)}" sorusunu ve dosyayı aldım.`;
+    return { text, model: input.model, inputUnits: 1500, outputUnits: wordCount(text), truncated: false };
+  }
+
+  async countDocument(input: AiDocumentQuestionInput): Promise<AiDocumentCount> {
+    return { inputUnits: 1500 + wordCount(input.question) };
+  }
 }
 
 /** Platform sağlayıcısının hata metinleri: kullanıcıya anahtar ya da sağlayıcı gövdesi gösterilmez. */
@@ -216,6 +250,9 @@ export const PLATFORM_ERROR_TEXT: Record<OwnKeyErrorCode, string> = {
 export function platformError(code: OwnKeyErrorCode): HttpException {
   return new HttpException({ statusCode: HttpStatus.BAD_GATEWAY, code: `AI_PROVIDER_${code}`, message: PLATFORM_ERROR_TEXT[code] }, HttpStatus.BAD_GATEWAY);
 }
+
+/** Sayım isteği uzun sürmemeli: kredi bu sırada ayrılmış durur. */
+const COUNT_TIMEOUT = 15_000;
 
 /** Önerideki maliyet sınıfından kredi çarpanı ve hız. */
 const COST_MULTIPLIER = { 1: 0.5, 2: 1, 3: 3 } as const;
@@ -239,6 +276,8 @@ export interface PlatformAiConfig {
   taskModels: Record<string, string>;
   multipliers: Record<string, number>;
   timeoutMs: number | null;
+  /** PDF'in birim sayımı bu sağlayıcıda denendi ve doğrulandı; değilse PDF'e soru kapalıdır. */
+  pdfCountVerified?: boolean;
 }
 
 /**
@@ -270,7 +309,10 @@ export function platformConfigFromEnv(provider: OwnKeyProvider, env: NodeJS.Proc
   }
   const t = env.AI_TIMEOUT_MS ? Number(env.AI_TIMEOUT_MS) : null;
   if (t !== null && (!Number.isInteger(t) || t < 1000 || t > 300_000)) throw new Error('AI_TIMEOUT_MS 1000 ile 300000 arasında olmalı.');
-  return { provider, apiKey, models, taskModels, multipliers, timeoutMs: t };
+  const pdf = (env.AI_PDF_COUNT_VERIFIED ?? '').trim().toLowerCase();
+  if (!['', 'true', 'false'].includes(pdf)) throw new Error('AI_PDF_COUNT_VERIFIED true ya da false olmalı.');
+  if (pdf === 'true' && provider !== 'claude') throw new Error('AI_PDF_COUNT_VERIFIED yalnız AI_DRIVER=claude ile açılabilir.');
+  return { provider, apiKey, models, taskModels, multipliers, timeoutMs: t, pdfCountVerified: pdf === 'true' };
 }
 
 /**
@@ -291,7 +333,14 @@ export class PlatformAiProvider implements AiProvider {
   constructor(
     private readonly config: PlatformAiConfig,
     private readonly panel?: () => Promise<PanelKeys | null>,
-  ) {}
+  ) {
+    if (config.pdfCountVerified) {
+      this.countDocument = (input) => this.guard(async () => (await this.client(input.model, COUNT_TIMEOUT)).countDocument(input));
+    }
+  }
+
+  /** Yalnız sayımı doğrulanmış kurulumda tanımlıdır; PDF buna göre sunulur. */
+  countDocument?: (input: AiDocumentQuestionInput) => Promise<AiDocumentCount>;
 
   /** Bu çağrının anahtarı: panel önce, sonra ortam. Yoksa platform yapılandırma hatası. */
   private async apiKey(): Promise<string> {
@@ -332,9 +381,9 @@ export class PlatformAiProvider implements AiProvider {
     return this.config.taskModels[task] ?? null;
   }
 
-  private async client(model: string): Promise<OwnKeyClient> {
+  private async client(model: string, maxTimeoutMs = Infinity): Promise<OwnKeyClient> {
     if (!this.config.models.includes(model)) throw platformError('MODEL_NOT_FOUND');
-    const timeout = this.config.timeoutMs;
+    const timeout = this.config.timeoutMs ? Math.min(this.config.timeoutMs, maxTimeoutMs) : null;
     const transport: HttpTransport = timeout ? (req) => this.transport({ ...req, timeoutMs: timeout }) : (req) => this.transport(req);
     return new OwnKeyClient(this.config.provider, await this.apiKey(), model, transport);
   }
@@ -354,6 +403,10 @@ export class PlatformAiProvider implements AiProvider {
 
   readDocument(input: AiDocumentReadInput): Promise<AiDocumentRead> {
     return this.guard(async () => (await this.client(input.model)).readDocument(input));
+  }
+
+  askDocument(input: AiDocumentQuestionInput): Promise<AiDocumentAnswer> {
+    return this.guard(async () => (await this.client(input.model)).askDocument(input));
   }
 }
 

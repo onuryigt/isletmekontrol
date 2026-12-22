@@ -643,6 +643,9 @@ export interface SalePackage {
 export type TicketStatus = 'OPEN' | 'PAID' | 'CANCELLED' | 'MERGED';
 
 export interface TicketLine {
+  localTaxIncomplete?: boolean;
+  /** Yayında bileşen adlarını ve kimliklerini taşımadan KDV paylarını koru. */
+  localTaxParts?: { unit: number; rate: number }[];
   measuredKg?: number;
   id: string;
   menuItemId: string | null;
@@ -670,6 +673,8 @@ export interface TicketLine {
   netTotal?: number;
   addedByMembershipId?: string | null;
   createdAt?: string;
+  /** Sipariş anı. Kesintide girilen ürün sunucuda daha sonra kaydedilebilir. */
+  orderedAt?: string | null;
   /** Kayda geçti: çıkarmak iptal ya da zayi ister. */
   sent?: boolean;
   treat?: { reason: string | null; note: string | null; byName: string | null } | null;
@@ -730,6 +735,7 @@ export interface ManualPromotion {
 
 /** POS-4: kalem ya da adisyon indirimi. PERCENT: on binde (1000 = %10); AMOUNT: kuruş. */
 export interface LineDiscount {
+  maxAmount?: number | null;
   type: DiscountType;
   value: number;
   name: string | null;
@@ -755,6 +761,7 @@ export interface RemovedLine {
 }
 
 export interface TicketChildLine {
+  taxRateBp?: number;
   id: string;
   /** OPTION, PORTION, COMPONENT. */
   kind: string;
@@ -867,6 +874,13 @@ export interface TicketRefund {
 }
 
 export interface Ticket {
+  /** Son kampanya değerlendirmesi. İlk tahsilattan sonra ilerlemez. */
+  promotionsAt?: string | null;
+  /** Yalnız yerel hesapta. Doğrulanmamış tutardan ödeme oluşturulamaz. */
+  localPriceIssue?: 'OLD_HUB' | 'INCOMPLETE';
+  /** Yalnız cihazda. Ana kasanın menüsünde olmayan ve bu cihazın netleştirebileceği kalemler. */
+  hubUnpricedLines?: string[];
+  hubManualPromotion?: boolean;
   id: string;
   number: number;
   status: TicketStatus;
@@ -938,8 +952,13 @@ export interface Ticket {
   // ---- POS-10a/10b ----
   /** Adisyon terminal çevrimdışıyken açıldı (sunucu işareti). */
   offline?: boolean;
+  clientOpenedAt?: string | null;
   /** POS-10b: ödemesi cihazdaki kuyrukta; adisyon yerelde kapandı ("Kapandı (kuyrukta)"). */
   queuedClose?: boolean;
+  /** Yalnız ödeme sonucu ekranında. Fiş ve çekmece uyarısı komuta yazılmaz. */
+  localPrintWarning?: string;
+  /** Ana kasanın bildirdiği bakiyede onaylanmamış tutar olabilir. */
+  localReceiptDeferred?: boolean;
   /** POS-4b: kişi başı servis ücreti var ama kişi sayısı yok (ücret uygulanmadı). */
   needsGuestCount?: boolean;
 }

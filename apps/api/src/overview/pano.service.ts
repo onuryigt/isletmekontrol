@@ -10,12 +10,14 @@
  *
  * Yetki genel bakışla aynıdır: satış SALES_VIEW, maliyet PAYROLL_VIEW
  * kapsamındaki şubelerden gelir; oran yalnızca iki izinle birden görülen
- * şubelerde hesaplanır. Arşivlenmiş şube ve işletmeler sayılmaz.
+ * şubelerde hesaplanır. Arşivlenmiş şube ve işletmeler sayılmaz. "Bugün"
+ * şubenin süren kayıtlı iş günüdür: kesim saatinden önce hâlâ önceki gündür.
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
+import { recordedClock, recordedDayShift } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { costRatio, laborFor, RateBook } from '../payroll/cost';
 import { dayStartIn } from '../reports/period';
@@ -24,7 +26,7 @@ import { BREAK_SELECT } from '../workforce/breaks';
 import { readLayer } from '../pos/settings';
 import { MISSING_CLOCK_OUT_HOURS } from './attention';
 import { basketBasis } from './overview.service';
-import { addDays, changePct, eachDay, freshnessOf, fromDay, mondayOf, PeriodPreset, resolvePeriod, ResolvedPeriod, trendSummary, WeekPoint } from './period-range';
+import { addDays, changePct, eachDay, freshnessOf, fromDay, mondayOf, PeriodPreset, periodsFor, ResolvedPeriod, trendSummary, WeekPoint } from './period-range';
 
 const DEFAULT_TZ = 'Europe/Istanbul';
 const TREND_WEEKS = 8;
@@ -44,7 +46,11 @@ interface PBranch {
   businessId: string;
   businessName: string;
   timezone: string;
+  /** Süren kayıtlı iş günü ve takvim günü. */
+  today: string;
+  calendar: string;
 }
+type PeriodOf = (b: PBranch) => ResolvedPeriod;
 
 interface Win {
   start: Date;
@@ -57,17 +63,23 @@ const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 export class PanoService {
   constructor(private readonly db: PrismaService) {}
 
-  private async branches(tx: Tx, access: Access, permission: string, q: PanoQuery): Promise<PBranch[] | null> {
+  private async branches(tx: Tx, access: Access, permission: string, q: PanoQuery, now: Date): Promise<PBranch[] | null> {
     const scope = access.scopeOf(permission);
     if (!scope || scope === 'OWN') return null;
     const where = access.branchWhere(permission);
     if (!where) return null;
     const rows = await tx.branch.findMany({
       where: { AND: [where, { archivedAt: null, business: { archivedAt: null } }] },
-      include: { business: { select: { name: true, timezone: true } } },
+      include: { business: { select: { name: true, timezone: true } }, salesTarget: { select: { openHour: true, closeHour: true } } },
       orderBy: [{ business: { name: 'asc' } }, { name: 'asc' }],
     });
-    let list = rows.map((b) => ({ id: b.id, name: b.name, businessId: b.businessId, businessName: b.business.name, timezone: b.timezone ?? b.business.timezone ?? DEFAULT_TZ }));
+    let list = rows.map((b) => {
+      const timezone = b.timezone ?? b.business.timezone ?? DEFAULT_TZ;
+      return {
+        id: b.id, name: b.name, businessId: b.businessId, businessName: b.business.name, timezone,
+        today: recordedClock(now, timezone, recordedDayShift(b.dayCutoffHour, b.salesTarget)).day, calendar: dayIn(now, timezone),
+      };
+    });
     if (q.businessId) list = list.filter((b) => b.businessId === q.businessId);
     if (q.branchId) list = list.filter((b) => b.id === q.branchId);
     return list;
@@ -78,22 +90,11 @@ export class PanoService {
     if (q.branchId && !(await tx.branch.findUnique({ where: { id: q.branchId }, select: { id: true } }))) throw new NotFoundException('Şube bulunamadı.');
   }
 
-  private resolve(q: PanoQuery, timeZone: string, now: Date): ResolvedPeriod {
-    const r = resolvePeriod(q.preset ?? 'today', dayIn(now, timeZone), { from: q.from, to: q.to });
-    if ('error' in r) throw new BadRequestException(r.error);
-    return r;
-  }
-
   /** Bir şubenin gün aralığı: [from günü başı, to+1 günü başı); bugünse en çok şu an. */
-  private win(b: PBranch, from: string, to: string, now: Date, capAt?: number): Win {
+  private win(b: PBranch, from: string, to: string, now: Date): Win {
     const start = dayStartIn(fromDay(from), b.timezone);
     let end = dayStartIn(fromDay(addDays(to, 1)), b.timezone);
     if (end > now) end = now;
-    if (capAt !== undefined) {
-      // Önceki dönemin son günü: bugünün geçen süresi kadar.
-      const lastStart = dayStartIn(fromDay(to), b.timezone);
-      end = new Date(Math.min(end.getTime(), lastStart.getTime() + capAt));
-    }
     return { start, end };
   }
 
@@ -103,17 +104,17 @@ export class PanoService {
     if (!canSales && !canPay) throw new ForbiddenException('Satış ya da personel maliyeti görme yetkiniz yok.');
     return this.db.run(access, async (tx) => {
       await this.checkFilter(tx, q);
-      const salesBranches = canSales ? await this.branches(tx, access, 'SALES_VIEW', q) : null;
-      const payBranches = canPay ? await this.branches(tx, access, 'PAYROLL_VIEW', q) : null;
+      const salesBranches = canSales ? await this.branches(tx, access, 'SALES_VIEW', q, now) : null;
+      const payBranches = canPay ? await this.branches(tx, access, 'PAYROLL_VIEW', q, now) : null;
       if (!salesBranches && !payBranches) throw new ForbiddenException('Satış ya da personel maliyetini yönetici olarak görme yetkiniz yok.');
       const timeZone = (salesBranches?.[0] ?? payBranches?.[0])?.timezone ?? DEFAULT_TZ;
-      const p = this.resolve(q, timeZone, now);
-      const todayStart = dayStartIn(fromDay(dayIn(now, timeZone)), timeZone);
-      const elapsed = p.includesToday ? Math.max(0, now.getTime() - todayStart.getTime()) : undefined;
+      const r = periodsFor(q.preset ?? 'today', [...(salesBranches ?? []), ...(payBranches ?? [])], dayIn(now, timeZone), { from: q.from, to: q.to });
+      if ('error' in r) throw new BadRequestException(r.error);
+      const p = r.period;
 
-      const sales = salesBranches ? await this.sales(tx, salesBranches, p, now, elapsed) : null;
-      const labor = payBranches ? await this.labor(tx, payBranches, p, now, sales) : null;
-      const trend = salesBranches ? await this.trend(tx, salesBranches, now, timeZone) : null;
+      const sales = salesBranches ? await this.sales(tx, salesBranches, p, r.of, now) : null;
+      const labor = payBranches ? await this.labor(tx, payBranches, r.of, now, sales) : null;
+      const trend = salesBranches ? await this.trend(tx, salesBranches, now, timeZone, r.today) : null;
       return {
         period: p,
         timeZone,
@@ -126,13 +127,16 @@ export class PanoService {
     });
   }
 
-  private async sales(tx: Tx, branches: PBranch[], p: ResolvedPeriod, now: Date, elapsed: number | undefined) {
+  private async sales(tx: Tx, branches: PBranch[], shown: ResolvedPeriod, periodOf: PeriodOf, now: Date) {
     const values: Prisma.Sql[] = [];
     for (const b of branches) {
-      const cur = this.win(b, p.from, p.to, now);
-      const prev = this.win(b, p.previous.from, p.previous.to, now, elapsed);
-      for (const [k, w] of [['cur', cur], ['prev', prev]] as const) {
-        values.push(Prisma.sql`(${b.id}::uuid, ${k}::text, ${b.timezone}::text, (${w.start.toISOString()}::timestamptz AT TIME ZONE 'UTC'), (${w.end.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
+      // Günleri satışın iş günü belirler; saat yalnız "şu ana kadar" ve "aynı saate kadar" için kesilir.
+      const p = periodOf(b);
+      const startOf = (day: string) => dayStartIn(fromDay(day), b.timezone).getTime();
+      // Önceki dönemin son günü, süren günün geçen süresi kadar (gece yarısından sonra 24 saati aşar).
+      const same = p.includesToday ? new Date(startOf(p.previous.to) + Math.max(0, now.getTime() - startOf(p.to))) : now;
+      for (const [k, r, until, first] of [['cur', p, now, shown.from], ['prev', p.previous, same, shown.previous.from]] as const) {
+        values.push(Prisma.sql`(${b.id}::uuid, ${k}::text, ${first}::date - ${r.from}::date, ${r.from}::date, ${r.to}::date, (${until.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
       }
     }
     type Fig = { net: number; receipts: number; gross: number; basketGross: number; basketReceipts: number };
@@ -140,16 +144,16 @@ export class PanoService {
     const daily = new Map<string, number>();
     if (values.length) {
       const rows = await tx.$queryRaw<{ branch_id: string; k: string; gross: number; returns: number; receipts: number; plain_gross: number; plain_receipts: number }[]>(Prisma.sql`
-        WITH w(branch_id, k, tz, ws, we) AS (VALUES ${Prisma.join(values)})
+        WITH w(branch_id, k, ahead, d1, d2, until) AS (VALUES ${Prisma.join(values)})
         SELECT w.branch_id, w.k,
-          COALESCE(SUM(s.total) FILTER (WHERE s.type = 'SALE'), 0)::float8 AS gross,
-          COALESCE(SUM(s.total) FILTER (WHERE s.type = 'RETURN'), 0)::float8 AS returns,
+          COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.type = 'SALE'), 0)::float8 AS gross,
+          COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.type = 'RETURN'), 0)::float8 AS returns,
           COUNT(s.id) FILTER (WHERE s.type = 'SALE')::int AS receipts,
-          COALESCE(SUM(s.total) FILTER (WHERE s.type = 'SALE' AND s.total > 0
+          COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.type = 'SALE' AND s.total > 0
             AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT')), 0)::float8 AS plain_gross,
           COUNT(s.id) FILTER (WHERE s.type = 'SALE' AND s.total > 0
             AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT'))::int AS plain_receipts
-        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.ws AND s.sold_at < w.we AND s.status = 'COMPLETED'
+        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date BETWEEN w.d1 AND w.d2 AND s.sold_at < w.until AND s.status = 'COMPLETED'
         GROUP BY 1, 2`);
       // İşletme ayarı açıksa ortalama sepet cariye yazılan ve tamamı ikram adisyonlar olmadan (bkz. overview.service.ts).
       const businessIds = [...new Set(branches.map((b) => b.businessId))];
@@ -165,11 +169,12 @@ export class PanoService {
         m[r.k as 'cur' | 'prev'] = { net: gross - num(r.returns), receipts, gross, basketGross: basis.basketGross, basketReceipts: basis.basketReceipts };
         per.set(r.branch_id, m);
       }
+      // Günü geride olan şubenin "bugün"ü, ekranda yazılan bugünün sütununa düşer.
       const days = await tx.$queryRaw<{ d: string; net: number }[]>(Prisma.sql`
-        WITH w(branch_id, k, tz, ws, we) AS (VALUES ${Prisma.join(values)})
-        SELECT to_char((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE w.tz, 'YYYY-MM-DD') AS d,
-          SUM(CASE WHEN s.type = 'SALE' THEN s.total ELSE -s.total END)::float8 AS net
-        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.ws AND s.sold_at < w.we AND s.status = 'COMPLETED'
+        WITH w(branch_id, k, ahead, d1, d2, until) AS (VALUES ${Prisma.join(values)})
+        SELECT w.k || to_char(s.business_date + w.ahead, 'YYYY-MM-DD') AS d,
+          SUM((CASE WHEN s.type = 'SALE' THEN 1 ELSE -1 END) * (s.total - s.non_revenue_total))::float8 AS net
+        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date BETWEEN w.d1 AND w.d2 AND s.sold_at < w.until AND s.status = 'COMPLETED'
         GROUP BY 1`);
       for (const d of days) daily.set(d.d, Math.round(num(d.net)));
     }
@@ -193,8 +198,8 @@ export class PanoService {
     const receipts = rows.reduce((a, r) => a + r.receipts, 0);
     const basketGross = [...per.values()].reduce((a, m) => a + m.cur.basketGross, 0);
     const basketReceipts = [...per.values()].reduce((a, m) => a + m.cur.basketReceipts, 0);
-    const prevDays = eachDay(p.previous.from, p.previous.to);
-    const series = eachDay(p.from, p.to).map((d, i) => ({ day: d, net: daily.get(d) ?? 0, previousDay: prevDays[i] ?? null, previousNet: prevDays[i] ? (daily.get(prevDays[i]!) ?? 0) : null }));
+    const prevDays = eachDay(shown.previous.from, shown.previous.to);
+    const series = eachDay(shown.from, shown.to).map((d, i) => ({ day: d, net: daily.get(`cur${d}`) ?? 0, previousDay: prevDays[i] ?? null, previousNet: prevDays[i] ? (daily.get(`prev${prevDays[i]}`) ?? 0) : null }));
     return {
       total: { net, previousNet, changePct: changePct(net, previousNet), receipts, avgBasket: basketReceipts ? Math.round(basketGross / basketReceipts) : 0 },
       branches: rows.sort((a, b) => b.net - a.net),
@@ -203,11 +208,11 @@ export class PanoService {
   }
 
   /** Şube bazında personel maliyeti: gün gün hesaplanır (ücret o günde geçerli olandır). */
-  private async labor(tx: Tx, branches: PBranch[], p: ResolvedPeriod, now: Date, sales: Awaited<ReturnType<PanoService['sales']>> | null) {
+  private async labor(tx: Tx, branches: PBranch[], periodOf: PeriodOf, now: Date, sales: Awaited<ReturnType<PanoService['sales']>> | null) {
     if (!branches.length) return { total: { cost: 0, previousCost: 0, minutes: 0, changePct: null, ratio: null, previousRatio: null }, branches: [], missingRates: [] };
     const ids = branches.map((b) => b.id);
-    const lo = new Date(Math.min(...branches.map((b) => this.win(b, p.previous.from, p.previous.to, now).start.getTime())));
-    const hi = new Date(Math.max(...branches.map((b) => this.win(b, p.from, p.to, now).end.getTime())));
+    const lo = new Date(Math.min(...branches.map((b) => dayStartIn(fromDay(periodOf(b).previous.from), b.timezone).getTime())));
+    const hi = new Date(Math.max(...branches.map((b) => this.win(b, periodOf(b).from, periodOf(b).to, now).end.getTime())));
     const [records, shifts] = await Promise.all([
       tx.attendanceRecord.findMany({
         where: { branchId: { in: ids }, clockInAt: { lt: hi }, OR: [{ clockOutAt: null }, { clockOutAt: { gt: lo } }] },
@@ -240,6 +245,7 @@ export class PanoService {
     const rows = branches.map((b) => {
       const recs = records.filter((r) => r.branchId === b.id);
       const shs = shifts.filter((s) => s.branchId === b.id);
+      const p = periodOf(b);
       const cur = sum(b, p.from, p.to, recs, shs);
       const prev = sum(b, p.previous.from, p.previous.to, recs, shs);
       const s = salesOf.get(b.id);
@@ -275,29 +281,27 @@ export class PanoService {
   }
 
   /** Son 8 hafta (bu hafta dahil) haftalık net ciro ve özet cümlesi. */
-  private async trend(tx: Tx, branches: PBranch[], now: Date, timeZone: string) {
-    const today = dayIn(now, timeZone);
+  private async trend(tx: Tx, branches: PBranch[], now: Date, timeZone: string, today: string) {
     const thisMonday = mondayOf(today);
     const weeks = Array.from({ length: TREND_WEEKS + 1 }, (_, i) => addDays(thisMonday, -7 * (TREND_WEEKS - i)));
     const values: Prisma.Sql[] = [];
     const elapsed = now.getTime() - dayStartIn(fromDay(thisMonday), timeZone).getTime();
     for (const b of branches) {
       for (const w of weeks) {
-        const win = this.win(b, w, addDays(w, 6), now);
-        values.push(Prisma.sql`(${b.id}::uuid, ${w}::text, (${win.start.toISOString()}::timestamptz AT TIME ZONE 'UTC'), (${win.end.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
+        values.push(Prisma.sql`(${b.id}::uuid, ${w}::text, ${w}::date, ${addDays(w, 6)}::date, (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
       }
       // Geçen haftanın aynı anına kadar (bu haftayla adil karşılaştırma).
       const lw = addDays(thisMonday, -7);
       const s = dayStartIn(fromDay(lw), b.timezone);
-      values.push(Prisma.sql`(${b.id}::uuid, ${'same'}::text, (${s.toISOString()}::timestamptz AT TIME ZONE 'UTC'), (${new Date(s.getTime() + elapsed).toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
+      values.push(Prisma.sql`(${b.id}::uuid, ${'same'}::text, ${lw}::date, ${addDays(lw, 6)}::date, (${new Date(s.getTime() + elapsed).toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
     }
     const byWeek = new Map<string, number>();
     const byBranchWeek = new Map<string, number>();
     if (values.length) {
       const rows = await tx.$queryRaw<{ branch_id: string; k: string; net: number }[]>(Prisma.sql`
-        WITH w(branch_id, k, ws, we) AS (VALUES ${Prisma.join(values)})
-        SELECT w.branch_id, w.k, SUM(CASE WHEN s.type = 'SALE' THEN s.total ELSE -s.total END)::float8 AS net
-        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.ws AND s.sold_at < w.we AND s.status = 'COMPLETED'
+        WITH w(branch_id, k, d1, d2, until) AS (VALUES ${Prisma.join(values)})
+        SELECT w.branch_id, w.k, SUM((CASE WHEN s.type = 'SALE' THEN 1 ELSE -1 END) * (s.total - s.non_revenue_total))::float8 AS net
+        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date BETWEEN w.d1 AND w.d2 AND s.sold_at < w.until AND s.status = 'COMPLETED'
         GROUP BY 1, 2`);
       for (const r of rows) {
         byWeek.set(r.k, (byWeek.get(r.k) ?? 0) + num(r.net));
@@ -326,7 +330,7 @@ export class PanoService {
   freshness(access: Access, q: PanoQuery, now = new Date()) {
     if (!access.has('SALES_VIEW')) throw new ForbiddenException('Satışları görme yetkiniz yok.');
     return this.db.run(access, async (tx) => {
-      const branches = (await this.branches(tx, access, 'SALES_VIEW', q)) ?? [];
+      const branches = (await this.branches(tx, access, 'SALES_VIEW', q, now)) ?? [];
       const ids = branches.map((b) => b.id);
       const businessIds = [...new Set(branches.map((b) => b.businessId))];
       if (!ids.length) return { asOf: now.toISOString(), sources: [], counts: { FRESH: 0, LATE: 0, STALE: 0, NEVER: 0, ERROR: 0 } };
@@ -360,13 +364,13 @@ export class PanoService {
 
   /**
    * Kabuktaki canlı şerit: şu an içeride olan kişi (ATTENDANCE_VIEW
-   * yönetici kapsamı) ve bugünkü net ciro (SALES_VIEW yönetici kapsamı).
+   * yönetici kapsamı) ve süren iş gününün net cirosu (SALES_VIEW yönetici kapsamı).
    * İzni olmayan alan null döner; ikisi de yoksa şerit gösterilmez.
    */
   pulse(access: Access, now = new Date()) {
     return this.db.run(access, async (tx) => {
-      const presence = await this.branches(tx, access, 'ATTENDANCE_VIEW', {});
-      const sales = await this.branches(tx, access, 'SALES_VIEW', {});
+      const presence = await this.branches(tx, access, 'ATTENDANCE_VIEW', {}, now);
+      const sales = await this.branches(tx, access, 'SALES_VIEW', {}, now);
       let inside: number | null = null;
       if (presence) {
         inside = presence.length
@@ -380,14 +384,11 @@ export class PanoService {
       if (sales) {
         todayNet = 0;
         if (sales.length) {
-          const values = sales.map((b) => {
-            const start = dayStartIn(fromDay(dayIn(now, b.timezone)), b.timezone);
-            return Prisma.sql`(${b.id}::uuid, (${start.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`;
-          });
+          const values = sales.map((b) => Prisma.sql`(${b.id}::uuid, ${b.today}::date)`);
           const [row] = await tx.$queryRaw<{ net: number | null; last: Date | null }[]>(Prisma.sql`
-            WITH w(branch_id, ws) AS (VALUES ${Prisma.join(values)})
-            SELECT SUM(CASE WHEN s.type = 'SALE' THEN s.total ELSE -s.total END)::float8 AS net, MAX(s.sold_at) AS last
-            FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.ws AND s.status = 'COMPLETED'`);
+            WITH w(branch_id, d) AS (VALUES ${Prisma.join(values)})
+            SELECT SUM((CASE WHEN s.type = 'SALE' THEN 1 ELSE -1 END) * (s.total - s.non_revenue_total))::float8 AS net, MAX(s.sold_at) AS last
+            FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date = w.d AND s.status = 'COMPLETED'`);
           todayNet = Math.round(num(row?.net));
           lastSaleAt = row?.last ? new Date(row.last).toISOString() : null;
         }

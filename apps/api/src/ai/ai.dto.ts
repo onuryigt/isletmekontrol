@@ -62,6 +62,25 @@ export class AskDto {
   @IsOptional() @IsIn(['low', 'medium', 'high']) effort?: 'low' | 'medium' | 'high';
 }
 
+/** Dosyaya soru, ücretsiz denetim: dosyanın kendisi değil yalnız özeti gelir. */
+export class FileQuestionDto {
+  @IsString() @Matches(/^[0-9a-f]{64}$/, { message: 'Dosya özeti geçersiz.' }) sha256!: string;
+  @IsInt() @Min(1) @Max(2_147_483_647) size!: number;
+  @IsString() @Length(1, 100) mimeType!: string;
+  /** Uzunluk ve karakter denetimi `normalizeQuestion` içinde (satır sonları tekleştikten sonra). */
+  @IsString() @MaxLength(20_000, { message: 'Soru 1 ile 2000 karakter arasında olmalı.' }) text!: string;
+  @IsOptional() @IsUUID() conversationId?: string;
+  @IsOptional() @IsString() @MaxLength(60) model?: string;
+}
+
+/** Onaylanan dosya sorusunu çalıştırma (multipart alanları metindir). */
+export class RunFileQuestionDto {
+  @IsString() @MaxLength(20_000, { message: 'Soru 1 ile 2000 karakter arasında olmalı.' }) text!: string;
+  @IsString() @Matches(/^\d{1,9}$/, { message: 'Onaylanan kredi geçersiz.' }) approvedCredits!: string;
+  @IsOptional() @IsUUID() conversationId?: string;
+  @IsOptional() @Transform(trim) @IsString() @Length(1, 120) @Matches(/^(?:(?![\0\ud800-\udfff])[^])*$/u, { message: 'Metinde geçersiz karakter var.' }) fileName?: string;
+}
+
 export class ConversationQueryDto {
   @IsOptional() @Transform(trim) @IsString() @MaxLength(80) q?: string;
   @IsOptional() @IsIn(['newest', 'oldest']) sort?: 'newest' | 'oldest';

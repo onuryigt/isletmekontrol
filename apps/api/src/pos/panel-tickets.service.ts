@@ -297,14 +297,17 @@ export class PosPanelTicketsService {
   async bySale(access: Access, saleId: string) {
     this.assertModule(access);
     return this.db.run({ accountId: access.accountId }, async (tx) => {
-      let t = await tx.posTicket.findFirst({ where: { saleId }, select: { id: true } });
+      let t = await tx.posTicket.findFirst({ where: { saleId }, select: { id: true, saleId: true } });
       if (!t) {
         // İade fişi (RETURN) → adisyon.
         const r = await tx.posRefund.findFirst({ where: { saleId }, select: { ticketId: true } });
-        if (r) t = { id: r.ticketId };
+        if (r) t = await tx.posTicket.findUnique({ where: { id: r.ticketId }, select: { id: true, saleId: true } });
       }
       if (!t) throw new NotFoundException({ statusCode: 404, code: 'POS_TICKET_NOT_FOUND', message: 'Bu fiş satış ekranından gelmiyor.' });
-      return this.detailIn(tx, access, t.id);
+      const detail = await this.detailIn(tx, access, t.id);
+      // Asıl satışın kayıtlı para birimi; iade fişinden gelindiğinde de satışınki.
+      const sale = await tx.sale.findFirst({ where: { id: t.saleId ?? saleId }, select: { currency: true } });
+      return { ...detail, currency: sale!.currency };
     });
   }
 
