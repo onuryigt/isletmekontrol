@@ -11,7 +11,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 import { adminPath, isStaffSite } from './staffSite';
 
 import { listenForActivity, receivedAt, rememberReceipt, samePerson, sameSession, sessionClock } from './sessionClock';
-import { SessionLock } from '../pages/auth/SessionLock';
+import { SessionLock, useLockHistory } from '../pages/auth/SessionLock';
 import { Api, ApiError, createApi } from '../api/client';
 import type { AccountSummary, LoginChallenge, LoginResponse, MyAccess, SignupResponse, User } from '../api/types';
 import { t } from '../i18n';
@@ -121,6 +121,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
   const [screenVersion, resetScreen] = useState(0);
   const [interactive, setInteractive] = useState(false);
   const [locked, setLocked] = useState(false);
+  useLockHistory(locked);
   const lockRef = useRef(false);
   const [received, setReceived] = useState(() => receivedAt(token));
   const previousLock = useRef(false);
@@ -183,9 +184,9 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
       void qc.cancelQueries();
       return;
     }
-    // Kilitli bir oturum yeni sekmede /me yüklenmeden sona ermişse başka
-    // sekmedeki formun ve onun giriş kaydının silinmesine neden olma.
-    clearLocal(err.code === 'SESSION_EXPIRED' && !qc.getQueryData(['me', usedToken]));
+    // Kasadaki arka plan sorgusu panelin kilitli formunu düşürmemeli.
+    // Süre aşımında bu sekmenin erişimi biter, paylaşılan kaydı panel yönetir.
+    clearLocal(err.code === 'SESSION_EXPIRED');
   }, [qc, view, clearLocal]);
 
   const api = useMemo(
@@ -344,7 +345,9 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
       const latest = read(TOKEN_KEY);
       if (!current || latest === current) return;
       if (latest && !lockRef.current && sameSession(current, latest)) return swapToken(latest, false);
-      if (!latest || !samePerson(current, latest) || !user) return clearLocal(true);
+      // Terminal kendi cihaz ve personel oturumuyla çalışır. Yeni bir panel
+      // oturumunu devralma ve panelin parola penceresini kasada gösterme.
+      if (!interactiveRef.current || !latest || !samePerson(current, latest) || !user) return clearLocal(true);
       lockRef.current = true;
       setLocked(true);
       void qc.cancelQueries();
