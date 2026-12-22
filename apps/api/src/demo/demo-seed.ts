@@ -19,6 +19,7 @@ import { seedDemoPersonnel } from './demo-personnel';
 import { seedDemoTaskDepth } from './demo-tasks';
 import { seedDemoStock } from './demo-stock';
 import { seedDemoPos } from './demo-pos';
+import { openOrnekModules, seedDemoOrnek } from './demo-ornek';
 import {
   BRANCHES,
   BUSINESS_MANAGER,
@@ -55,6 +56,8 @@ export interface DemoSeedOptions {
   scale?: number;
   /** Var olan demo hesabını silip baştan kur. */
   reset?: boolean;
+  /** Kişilerin parolaları; verilmezse belgelerdeki örnek parola (yalnız kapalı test sitesi). */
+  passwords?: { owner: string; staff: string };
   log?: (line: string) => void;
 }
 
@@ -113,6 +116,12 @@ function demoClockOut(endAt: Date, offsetMinutes: number, nowMs: number): Date |
 function localDay(instant: Date): string {
   return new Date(instant.getTime() + TZ_OFFSET_MIN * MIN_MS).toISOString().slice(0, 10);
 }
+
+/**
+ * Saatin gösterdiği gün. Kurulum gece yarısını aşınca `today` dün kalır; geçmiş günü
+ * reddeden uçlara bu verilir.
+ */
+const clockDay = () => localDay(new Date());
 
 function addDays(day: string, n: number): string {
   return new Date(Date.parse(`${day}T00:00:00.000Z`) + n * DAY_MS).toISOString().slice(0, 10);
@@ -213,6 +222,129 @@ interface DaySales {
   qty: Map<string, number>;
 }
 
+interface SalesPlanInput {
+  plan: PlannedShift[];
+  r: Rng;
+  scale: number;
+  start: string;
+  today: string;
+  nowMs: number;
+}
+
+/**
+ * Kasanın göndereceği fişler (şubeye göre) ve gün özetleri; hiçbir uç çağırmaz.
+ *
+ * Satış ekranının menüsü ve reçeteler satılmış ürünlerden kurulur. Fişler
+ * rastgeledir ve bugünün henüz gelmemiş saatleri yazılmaz: az fişli kurulumda seyrek bir
+ * ürün hiç satılmayabilir, hangisi olduğu da kurulum saatine göre değişir. Bu yüzden
+ * satılmamış ürün kalırsa düne birer fiş eklenir.
+ */
+function planSales({ plan, r, scale, start, today, nowMs }: SalesPlanInput) {
+  const sales = new Map<DemoBranch['key'], any[]>();
+  const daySales = new Map<string, DaySales>(); // şube|gün
+  const sold = new Set<string>(); // en az bir geçerli satışı olan ürün kodları
+  const sellers = (branch: DemoBranch['key'], day: string, minute: number) =>
+    plan.filter((s) => s.member.person?.branch === branch && s.day === day && s.start <= minute && minute < s.end && s.member.person.posCode);
+
+  for (const b of BRANCHES) {
+    const list: any[] = [];
+    sales.set(b.key, list);
+    let receiptNo = 1000;
+    for (let day = start; day <= today; day = addDays(day, 1)) {
+      const dayIndex = (Date.parse(`${day}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / DAY_MS;
+      const wdFactor = WEEKDAY_FACTOR[new Date(`${day}T00:00:00Z`).getUTCDay()];
+      const trend = 1 + dayIndex * 0.003;
+      const n = Math.max(3, Math.round(b.receipts * scale * wdFactor * trend * (0.9 + r.next() * 0.2)));
+      const stat: DaySales = { net: 0, receipts: 0, cash: 0, card: 0, qty: new Map() };
+      for (let i = 0; i < n; i++) {
+        const hour = 8 + r.weighted(HOUR_WEIGHTS.map((_, h) => h), (h) => HOUR_WEIGHTS[h]);
+        const minute = hour * 60 + r.int(0, 59);
+        const soldAt = localInstant(day, minute);
+        if (soldAt.getTime() > nowMs) continue;
+        const menu = MENU.filter((m) => !m.hours || (hour >= m.hours[0] && hour < m.hours[1]));
+        const lines = r.weighted([1, 2, 3, 4], (x) => [35, 35, 20, 10][x - 1]);
+        const items: { m: MenuItem; q: number }[] = [];
+        for (let k = 0; k < lines; k++) {
+          const m = r.weighted(menu, (x) => x.weight);
+          const found = items.find((x) => x.m.code === m.code);
+          if (found) found.q += 1;
+          else items.push({ m, q: r.chance(0.15) ? 2 : 1 });
+        }
+        const gross = items.reduce((s, x) => s + x.m.price * x.q, 0);
+        const discount = r.chance(0.05) ? round2(gross * 0.1) : 0;
+        const total = round2(gross - discount);
+        const tax = round2(items.reduce((s, x) => s + (x.m.price * x.q * (gross ? total / gross : 1) * x.m.tax) / (100 + x.m.tax), 0));
+        const cancelled = r.chance(0.006);
+        const isReturn = !cancelled && r.chance(0.003);
+        const sign = isReturn ? -1 : 1;
+        const pay = r.weighted(['cash', 'card', 'meal'] as const, (x) => ({ cash: 28, card: 64, meal: 8 })[x]);
+        const who = sellers(b.key, day, minute);
+        const seller = who.length ? r.pick(who).member : null;
+        receiptNo += 1;
+        list.push({
+          externalId: `${b.key}-${day}-${i}`,
+          receiptNo: String(receiptNo),
+          soldAt: isoLocal(soldAt),
+          type: isReturn ? 'RETURN' : 'SALE',
+          status: cancelled ? 'CANCELLED' : 'COMPLETED',
+          total: sign * total,
+          discountTotal: discount || undefined,
+          taxTotal: tax,
+          items: items.map((x) => ({
+            name: x.m.name,
+            code: x.m.code,
+            category: x.m.category,
+            quantity: sign * x.q,
+            unitPrice: x.m.price,
+            total: round2(sign * x.m.price * x.q * (gross ? total / gross : 1)),
+            taxRate: x.m.tax,
+            taxLabel: `%${x.m.tax}`,
+          })),
+          payments: [{ method: PAYMENT_LABELS[pay], amount: sign * total }],
+          ...(seller ? { staff: { id: seller.person!.posCode, name: seller.name } } : {}),
+          ...demoSaleDepth(i, hour, lines),
+        });
+        if (!cancelled) {
+          stat.net += sign * total;
+          stat.receipts += 1;
+          if (pay === 'cash') stat.cash += sign * total;
+          else stat.card += sign * total;
+          if (!isReturn) for (const x of items) sold.add(x.m.code);
+          for (const x of items) stat.qty.set(x.m.code, (stat.qty.get(x.m.code) ?? 0) + sign * x.q);
+        }
+      }
+      if (b === BRANCHES[BRANCHES.length - 1] && day === addDays(today, -1)) {
+        // Rastgele üreteci tüketmez; bütün ürünleri satılmış kurulumda hiçbir şey eklemez.
+        for (const [k, m] of MENU.filter((x) => !sold.has(x.code)).entries()) {
+          const minute = 12 * 60 + 30; // her ürünün satış saatine düşer
+          const seller = sellers(b.key, day, minute)[0]?.member;
+          receiptNo += 1;
+          list.push({
+            externalId: `${b.key}-${day}-${n + k}`,
+            receiptNo: String(receiptNo),
+            soldAt: isoLocal(localInstant(day, minute)),
+            type: 'SALE',
+            status: 'COMPLETED',
+            total: m.price,
+            taxTotal: round2((m.price * m.tax) / (100 + m.tax)),
+            items: [{ name: m.name, code: m.code, category: m.category, quantity: 1, unitPrice: m.price, total: m.price, taxRate: m.tax, taxLabel: `%${m.tax}` }],
+            payments: [{ method: PAYMENT_LABELS.card, amount: m.price }],
+            ...(seller ? { staff: { id: seller.person!.posCode, name: seller.name } } : {}),
+            ...demoSaleDepth(n + k, 12, 1),
+          });
+          sold.add(m.code);
+          stat.net += m.price;
+          stat.receipts += 1;
+          stat.card += m.price;
+          stat.qty.set(m.code, (stat.qty.get(m.code) ?? 0) + 1);
+        }
+      }
+      daySales.set(`${b.key}|${day}`, stat);
+    }
+  }
+  return { sales, daySales };
+}
+
 // ---------------------------------------------------------------------------
 // Ana akış
 // ---------------------------------------------------------------------------
@@ -224,6 +356,7 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
   const now = options.now ?? new Date();
   const days = options.days ?? 28;
   const scale = options.scale ?? 1;
+  const passwords = options.passwords ?? { owner: DEMO_PASSWORD, staff: DEMO_PASSWORD };
   const r = rng(20261213);
   const counts: Record<string, number> = {};
   const bump = (k: string, n = 1) => (counts[k] = (counts[k] ?? 0) + n);
@@ -234,7 +367,7 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
   const state = await demoState(db);
   if (state.kind === 'complete' && !options.reset) {
     log('Demo hesabı zaten var; dokunulmadı. Baştan kurmak için --sifirla verin.');
-    return { created: false, email: DEMO_OWNER_EMAIL, password: DEMO_PASSWORD, accountId: state.accountId, counts };
+    return { created: false, email: DEMO_OWNER_EMAIL, password: passwords.owner, accountId: state.accountId, counts };
   }
   if (state.kind === 'partial' && !options.reset) {
     log('Önceki demo kurulumu yarıda kalmış (bitti kaydı yok). Yarım hesap silinip baştan kuruluyor.');
@@ -253,7 +386,7 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
       fullName: DEMO_OWNER_NAME,
       email: DEMO_OWNER_EMAIL,
       phone: DEMO_OWNER_PHONE,
-      password: DEMO_PASSWORD,
+      password: passwords.owner,
       businessName: DEMO_BUSINESS,
       branchName: first.name,
       acceptTerms: true,
@@ -316,7 +449,7 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
     const email = demoEmail(name);
     const inv = await call(owner, 'POST', '/invitations', { email, roleId, units });
     const acc = await api.call('POST', '/invitations/accept', {
-      body: { token: inv.token, fullName: name, password: DEMO_PASSWORD, acceptTerms: true, acceptPrivacyNotice: true },
+      body: { token: inv.token, fullName: name, password: passwords.staff, acceptTerms: true, acceptPrivacyNotice: true },
     });
     const userId = acc.body.user?.id ?? acc.body.userId;
     const session: Session = { token: acc.body.accessToken, accountId };
@@ -523,85 +656,13 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
     keys.set(b.key, k.key ?? k.token ?? k.apiKey);
   }
 
-  const daySales = new Map<string, DaySales>(); // şube|gün
-  const sellers = (branch: DemoBranch['key'], day: string, minute: number) =>
-    plan.filter((s) => s.member.person?.branch === branch && s.day === day && s.start <= minute && minute < s.end && s.member.person.posCode);
-
-  for (const b of BRANCHES) {
-    const batch: any[] = [];
-    const flush = async () => {
-      if (!batch.length) return;
-      await api.call('POST', '/integrations/sales', { token: keys.get(b.key), body: { sales: batch.splice(0, batch.length) } });
-    };
-    let receiptNo = 1000;
-    for (let day = start; day <= today; day = addDays(day, 1)) {
-      const dayIndex = (Date.parse(`${day}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / DAY_MS;
-      const wdFactor = WEEKDAY_FACTOR[new Date(`${day}T00:00:00Z`).getUTCDay()];
-      const trend = 1 + dayIndex * 0.003;
-      const n = Math.max(3, Math.round(b.receipts * scale * wdFactor * trend * (0.9 + r.next() * 0.2)));
-      const stat: DaySales = { net: 0, receipts: 0, cash: 0, card: 0, qty: new Map() };
-      for (let i = 0; i < n; i++) {
-        const hour = 8 + r.weighted(HOUR_WEIGHTS.map((_, h) => h), (h) => HOUR_WEIGHTS[h]);
-        const minute = hour * 60 + r.int(0, 59);
-        const soldAt = localInstant(day, minute);
-        if (soldAt.getTime() > nowMs) continue;
-        const menu = MENU.filter((m) => !m.hours || (hour >= m.hours[0] && hour < m.hours[1]));
-        const lines = r.weighted([1, 2, 3, 4], (x) => [35, 35, 20, 10][x - 1]);
-        const items: { m: MenuItem; q: number }[] = [];
-        for (let k = 0; k < lines; k++) {
-          const m = r.weighted(menu, (x) => x.weight);
-          const found = items.find((x) => x.m.code === m.code);
-          if (found) found.q += 1;
-          else items.push({ m, q: r.chance(0.15) ? 2 : 1 });
-        }
-        const gross = items.reduce((s, x) => s + x.m.price * x.q, 0);
-        const discount = r.chance(0.05) ? round2(gross * 0.1) : 0;
-        const total = round2(gross - discount);
-        const tax = round2(items.reduce((s, x) => s + (x.m.price * x.q * (gross ? total / gross : 1) * x.m.tax) / (100 + x.m.tax), 0));
-        const cancelled = r.chance(0.006);
-        const isReturn = !cancelled && r.chance(0.003);
-        const sign = isReturn ? -1 : 1;
-        const pay = r.weighted(['cash', 'card', 'meal'] as const, (x) => ({ cash: 28, card: 64, meal: 8 })[x]);
-        const who = sellers(b.key, day, minute);
-        const seller = who.length ? r.pick(who).member : null;
-        receiptNo += 1;
-        batch.push({
-          externalId: `${b.key}-${day}-${i}`,
-          receiptNo: String(receiptNo),
-          soldAt: isoLocal(soldAt),
-          type: isReturn ? 'RETURN' : 'SALE',
-          status: cancelled ? 'CANCELLED' : 'COMPLETED',
-          total: sign * total,
-          discountTotal: discount || undefined,
-          taxTotal: tax,
-          items: items.map((x) => ({
-            name: x.m.name,
-            code: x.m.code,
-            category: x.m.category,
-            quantity: sign * x.q,
-            unitPrice: x.m.price,
-            total: round2(sign * x.m.price * x.q * (gross ? total / gross : 1)),
-            taxRate: x.m.tax,
-            taxLabel: `%${x.m.tax}`,
-          })),
-          payments: [{ method: PAYMENT_LABELS[pay], amount: sign * total }],
-          ...(seller ? { staff: { id: seller.person!.posCode, name: seller.name } } : {}),
-          ...demoSaleDepth(i, hour, lines),
-        });
-        if (!cancelled) {
-          stat.net += sign * total;
-          stat.receipts += 1;
-          if (pay === 'cash') stat.cash += sign * total;
-          else stat.card += sign * total;
-          for (const x of items) stat.qty.set(x.m.code, (stat.qty.get(x.m.code) ?? 0) + sign * x.q);
-        }
-        if (batch.length >= 400) await flush();
-      }
-      daySales.set(`${b.key}|${day}`, stat);
-      bump('fiş', stat.receipts);
+  const { sales, daySales } = planSales({ plan, r, scale, start, today, nowMs });
+  for (const [key, list] of sales) {
+    for (let i = 0; i < list.length; i += 400) {
+      await api.call('POST', '/integrations/sales', { token: keys.get(key), body: { sales: list.slice(i, i + 400) } });
     }
-    await flush();
   }
+  for (const st of daySales.values()) bump('fiş', st.receipts);
 
   // Garson eşleme: kasadaki kod → kişi (prim ve hedef için).
   const mappings: any = await call(owner, 'GET', `/pos-hub/sources/${source.id}/mappings?kind=STAFF`);
@@ -730,7 +791,6 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
   const cakeItem = items.find((x) => x.name === 'Cheesecake');
   const milkItem = items.find((x) => x.name === 'Süt');
   const countDays = Math.min(days, 14);
-  const yesterday = addDays(today, -1);
   for (const b of BRANCHES) {
     const counter = byBranch(b.key).find((m) => m.person?.position === 'SHIFT_LEAD')!;
     const mgr = manager(b.key);
@@ -744,14 +804,16 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
       const out = cashOuts.reduce((s, x) => s + x.amount, 0);
       const roll = r.next();
       const noise = roll < 0.82 ? 0 : roll < 0.94 ? r.int(-40, 40) : -r.int(120, 420);
-      const received = d % 3 === 0 ? 24 : 0;
       const sold = st.qty.get('TT01') ?? 0;
+      // Vitrin her gün satılacak kadar ve dört dilim fazlasıyla dolar: fark yalnız bilerek eksik sayılan günlerde çıkar.
+      const received = Math.max(0, sold + 4 - cake);
       const expectedCake = cake + received - sold;
-      const countedCake = Math.max(0, expectedCake - (r.chance(0.15) ? r.int(1, 3) : 0));
+      const countedCake = expectedCake - (r.chance(0.15) ? r.int(1, 3) : 0);
       const body = {
         templateId: template.id,
         branchId: branchIds.get(b.key),
-        businessDate: yesterday,
+        // Uç yalnız bugünü ve dünü kabul eder; gün aşağıda doğrusuna çekilir.
+        businessDate: addDays(clockDay(), -1),
         note: noise < -100 ? 'Kasa açığı var, kamera kayıtlarına bakılacak.' : undefined,
         entries: [
           { itemId: cashItem.id, counted: round2(2000 + st.cash - out + noise), cashOuts },
@@ -790,7 +852,7 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
       frequency: 'DAILY',
       dueTime: '08:30',
       checklist: ['Kahve makinesi kalibrasyonu', 'Vitrin dolumu', 'Kasa avansı kontrolü', 'Masa düzeni'],
-      startsOn: today,
+      startsOn: clockDay(),
     });
     await call(owner, 'POST', '/task-recurrences', {
       branchId,
@@ -799,7 +861,7 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
       dueTime: '23:00',
       assigneeId: kitchen.membershipId,
       checklist: ['Izgara ve ocak', 'Buzdolabı sıcaklık kaydı', 'Zemin'],
-      startsOn: today,
+      startsOn: clockDay(),
     });
     await call(owner, 'POST', '/task-recurrences', {
       branchId,
@@ -809,7 +871,7 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
       dueTime: '11:00',
       assigneeId: lead.membershipId,
       photoRequired: true,
-      startsOn: today,
+      startsOn: clockDay(),
     });
     bump('tekrarlı görev', 3);
 
@@ -905,65 +967,98 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
   }
 
   await seedDemoPersonnel({ call, owner, members: [...members, businessManager], today, addDays, bump, log });
-  await seedDemoTaskDepth({ call, owner, branches: BRANCHES.map((b) => ({ branchId: branchIds.get(b.key)!, staff: byBranch(b.key).filter((m) => m.person?.position !== 'BRANCH_MANAGER') })), today, bump, log });
+  await seedDemoTaskDepth({ call, owner, branches: BRANCHES.map((b) => ({ branchId: branchIds.get(b.key)!, staff: byBranch(b.key).filter((m) => m.person?.position !== 'BRANCH_MANAGER') })), today: clockDay(), bump, log });
   await seedDemoStock({ call, owner, businessId, branchIds: BRANCHES.map((b) => branchIds.get(b.key)!), today, addDays, bump, log });
+  await openOrnekModules({ call, owner });
   await seedDemoPos({ call, owner, businessId, branchIds: BRANCHES.map((b) => branchIds.get(b.key)!), bump, log });
+  await seedDemoOrnek({
+    baseUrl: options.baseUrl, db, call, owner, manager: businessManager.session, accountId, businessId, members, sold: daySales, start, today, clockDay, addDays, bump, log,
+    branches: BRANCHES.map((b) => ({ id: branchIds.get(b.key)!, key: b.key, name: b.name })),
+  });
+
+  // İlk kurulum sihirbazı tamamlanır: hesap sahibinin ana sayfasını her girişte kaplamasın.
+  const { business: { id: _id, ...business } } = await call(owner, 'GET', '/onboarding');
+  await call(owner, 'PUT', '/onboarding/business', business);
+  await call(owner, 'POST', '/onboarding/team/complete');
 
   // Kurulumun bittiğini işaretle: bir sonraki çalıştırma hesaba dokunmaz.
   await db.run({ accountId }, (tx) =>
     tx.auditLog.create({ data: { accountId, action: 'demo.seeded', entityType: 'account', entityId: accountId, meta: { days, scale, counts } } }),
   );
   log(`Bitti: ${api.requests} istek.`);
-  return { created: true, email: DEMO_OWNER_EMAIL, password: DEMO_PASSWORD, accountId, counts };
+  return { created: true, email: DEMO_OWNER_EMAIL, password: passwords.owner, accountId, counts };
 }
 
 type DemoState = { kind: 'none' } | { kind: 'partial' } | { kind: 'complete'; accountId: string };
 
-/** Demo hesabı var mı, kurulumu tamamlanmış mı? */
-export async function demoState(db: PrismaService): Promise<DemoState> {
-  const anyUser = await db.run({}, (tx) => tx.$queryRaw<{ id: string }[]>`SELECT id FROM users WHERE email LIKE ${`%@${DEMO_DOMAIN}`} LIMIT 1`);
-  if (!anyUser.length) return { kind: 'none' };
-  const owner = await db.run({}, (tx) => tx.$queryRaw<{ id: string }[]>`SELECT id FROM users WHERE email = ${DEMO_OWNER_EMAIL}`);
-  if (!owner.length) return { kind: 'partial' };
-  const accounts = await db.run({ userId: owner[0].id }, (tx) =>
-    tx.$queryRaw<{ account_id: string }[]>`SELECT account_id FROM memberships WHERE user_id = ${owner[0].id}::uuid`,
+/** `demo.seeded` kaydı olan hesap mı? */
+const isSeeded = (db: PrismaService, accountId: string) =>
+  db.run({ accountId }, (tx) => tx.auditLog.count({ where: { accountId, action: 'demo.seeded' } })).then((n) => n > 0);
+
+/** Demo alan adındaki kullanıcılar ve üye oldukları hesaplar. */
+async function demoUsers(db: PrismaService) {
+  const users = await db.run({}, (tx) =>
+    tx.$queryRaw<{ id: string; email: string }[]>`SELECT id, email FROM users WHERE email LIKE ${`%@${DEMO_DOMAIN}`}`,
   );
-  for (const { account_id } of accounts) {
-    const done = await db.run({ accountId: account_id }, (tx) => tx.auditLog.count({ where: { accountId: account_id, action: 'demo.seeded' } }));
-    if (done > 0) return { kind: 'complete', accountId: account_id };
+  const accountsOf = new Map<string, string[]>();
+  for (const { id } of users) {
+    const rows = await db.run({ userId: id }, (tx) => tx.$queryRaw<{ account_id: string }[]>`SELECT account_id FROM memberships WHERE user_id = ${id}::uuid`);
+    accountsOf.set(id, rows.map((r) => r.account_id));
   }
+  return { users, accountsOf, accounts: [...new Set([...accountsOf.values()].flat())] };
+}
+
+/**
+ * Demo hesabı var mı, kurulumu tamamlanmış mı? Hesap sahibi giriş e-postasını
+ * değiştirmiş olabilir; bu yüzden bütün demo kişilerinin hesaplarına bakılır.
+ */
+export async function demoState(db: PrismaService): Promise<DemoState> {
+  const { users, accounts } = await demoUsers(db);
+  if (!users.length) return { kind: 'none' };
+  for (const accountId of accounts) if (await isSeeded(db, accountId)) return { kind: 'complete', accountId };
   return { kind: 'partial' };
 }
 
-/** Demo hesabını ve demo kişilerini siler (yalnızca demo alan adındaki kullanıcılar). */
+/**
+ * Demo hesabını ve demo kişilerini siler. Silinen hesap, "bitti" kaydı olan ya da
+ * (yarım kurulumda) demo sahibinin sahibi olduğu hesaptır. Demo kişilerinden biri
+ * başka bir hesapta da üyeyse hiçbir şey silinmez, hata verilir.
+ */
 export async function removeDemo(db: PrismaService, log: (line: string) => void = () => undefined) {
-  const users = await db.run({}, (tx) =>
-    tx.$queryRaw<{ id: string }[]>`SELECT id FROM users WHERE email LIKE ${`%@${DEMO_DOMAIN}`}`,
-  );
-  const owner = await db.run({}, (tx) => tx.$queryRaw<{ id: string }[]>`SELECT id FROM users WHERE email = ${DEMO_OWNER_EMAIL}`);
-  if (owner.length) {
-    const accounts = await db.run({ userId: owner[0].id }, (tx) =>
-      tx.$queryRaw<{ account_id: string }[]>`SELECT account_id FROM memberships WHERE user_id = ${owner[0].id}::uuid`,
+  const { users, accountsOf, accounts } = await demoUsers(db);
+  const ownerId = users.find((u) => u.email === DEMO_OWNER_EMAIL)?.id;
+  const ownersOf = (accountId: string) =>
+    db.run({ accountId }, (tx) => tx.membership.findMany({ where: { accountId, role: { isOwner: true } }, select: { userId: true } })).then((rows) => rows.map((r) => r.userId));
+  const seeded: string[] = [];
+  for (const id of accounts) if (await isSeeded(db, id)) seeded.push(id);
+  const mine = [...seeded];
+  if (!seeded.length && ownerId) for (const id of accountsOf.get(ownerId)!) if ((await ownersOf(id)).includes(ownerId)) mine.push(id);
+  const foreign = accounts.filter((id) => !mine.includes(id));
+  if (foreign.length) {
+    throw new Error(`@${DEMO_DOMAIN} kişilerinden biri başka bir hesapta da üye (${foreign.join(', ')}). O hesaba dokunmamak için hiçbir şey silinmedi; önce o üyeliği kaldırın.`);
+  }
+  const owners: string[] = [];
+  for (const id of mine) {
+    owners.push(...(await ownersOf(id)));
+    await db.run(
+      { accountId: id },
+      async (tx) => {
+        await tx.membership.deleteMany({});
+        await tx.account.delete({ where: { id } });
+      },
+      { timeoutMs: 120_000 },
     );
-    for (const { account_id } of accounts) {
-      await db.run(
-        { accountId: account_id },
-        async (tx) => {
-          await tx.membership.deleteMany({});
-          await tx.account.delete({ where: { id: account_id } });
-        },
-        { timeoutMs: 120_000 },
-      );
-      log(`Eski demo hesabı silindi (${account_id}).`);
-    }
+    log(`Eski demo hesabı silindi (${id}).`);
   }
   if (users.length) {
     await db.run({}, (tx) => tx.$executeRaw`DELETE FROM users WHERE email LIKE ${`%@${DEMO_DOMAIN}`}`);
     log(`${users.length} demo kullanıcısı silindi.`);
   }
+  // Sahibin e-postası değişmiş olsa da telefonu demo numarasıdır; bırakılmazsa yeni kurulumun kaydı reddedilir.
+  await db.run({}, (tx) => tx.user.updateMany({ where: { id: { in: owners }, phone: DEMO_OWNER_PHONE }, data: { phone: null } }));
 }
 
-export const demoInternals = { localInstant, localDay, addDays, isoLocal, demoEmail, demoClockOut };
+export const demoInternals = { localInstant, localDay, addDays, isoLocal, demoEmail, demoClockOut, planSales, rng };
 export type { Member, Rng };
 
 /**

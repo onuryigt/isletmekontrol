@@ -9,7 +9,7 @@ import { INestApplication } from '@nestjs/common';
 import { unzipSync } from 'fflate';
 import request from 'supertest';
 
-import { createTestApp, signup, SignedUp } from './helpers';
+import { createTestApp, signup, SignedUp, secretScan } from './helpers';
 import { Person, posKit } from './pos-helpers';
 
 jest.setTimeout(180_000);
@@ -128,7 +128,7 @@ describe('malzeme maliyeti stok, üretim, finans ve işlem geçmişinde yetkiye 
     expect(open).toMatchObject({ code: 'PRICE_DEVIATION', deviations: [{ lastCost: 3_917 }] });
     const shut = (await api(mover).post('/stock/entries').send(body).expect(409)).body;
     expect(shut).toMatchObject({ code: 'PRICE_DEVIATION', deviations: [{ name: 'Et', lastCost: null, pct: null }] });
-    expect(JSON.stringify(shut)).not.toMatch(LEAK);
+    expect(secretScan(shut)).not.toMatch(LEAK);
   });
 
   it('ürün seçici son alış fiyatını yalnız o işletmede stok değeri görene verir', async () => {
@@ -145,7 +145,7 @@ describe('malzeme maliyeti stok, üretim, finans ve işlem geçmişinde yetkiye 
     expect(d).toMatchObject({ totalAmount: null, hasDifference: true, lines: [{ quantity: 3, unitPrice: null, lineTotal: null, baseCost: null, lossAmount: null }] });
     const list = await get(mover, '/stock/transfers', { groupByProduct: true });
     expect(list).toMatchObject({ items: [{ totalAmount: null }], groups: [{ productName: 'Et', quantity: 3, amount: null }], total: { count: 1, amount: null } });
-    expect(JSON.stringify([d, list])).not.toMatch(LEAK);
+    expect(secretScan([d, list])).not.toMatch(LEAK);
     expect((await get(viewer, '/stock/transfers', { groupByProduct: true })).total.amount).toBe(11_751);
     // Gönderen şubede yetkili olan kendi transferinin tutarını görür.
     expect((await get(partial, `/stock/transfers/${transferId}`)).totalAmount).toBe(11_751);
@@ -179,7 +179,7 @@ describe('malzeme maliyeti stok, üretim, finans ve işlem geçmişinde yetkiye 
     expect(v.cost).toMatchObject({ current: null, proposed: null, diff: null, pct: 200, noteRequired: true });
     const refused = (await api(approver).post(`/production/versions/${v.id}/approve`).send({}).expect(400)).body;
     expect(refused.code).toBe('COST_NOTE_REQUIRED');
-    expect(JSON.stringify(refused)).not.toMatch(LEAK);
+    expect(secretScan(refused)).not.toMatch(LEAK);
     await api(approver).post(`/production/versions/${v.id}/approve`).send({ note: 'Uygun' }).expect(201);
   });
 
@@ -190,7 +190,7 @@ describe('malzeme maliyeti stok, üretim, finans ve işlem geçmişinde yetkiye 
     const r = await get(finance, '/finance/reports/daily', q);
     expect(r).toMatchObject({ wasteIncluded: false, total: { wasteCost: null, wasteRatioPct: null } });
     expect(r.total.revenue).toBe(full.total.revenue);
-    expect(JSON.stringify(r)).not.toMatch(LEAK);
+    expect(secretScan(r)).not.toMatch(LEAK);
     expect(await csv(viewer, '/finance/reports/daily/export', q)).toContain('Fire maliyeti');
     expect(await csv(finance, '/finance/reports/daily/export', q)).not.toContain('Fire maliyeti');
     const one = { branchId: A.branchId, businessDate: day() };
@@ -214,7 +214,7 @@ describe('malzeme maliyeti stok, üretim, finans ve işlem geçmişinde yetkiye 
     for (const action of ['stock.', 'production.']) {
       const items = (await get(auditor, '/audit-trail', { action })).items;
       expect(items.length).toBeGreaterThan(1);
-      expect(JSON.stringify(items.map((i: any) => i.meta))).not.toMatch(/3917|11751|117510|"(unitCost\w*|totalAmount|valueBefore|previousCost)"/);
+      expect(secretScan(items.map((i: any) => i.meta))).not.toMatch(/3917|11751|117510|"(unitCost\w*|totalAmount|valueBefore|previousCost)"/);
     }
     // Miktar ve ad kalır.
     expect(await of(auditor, 'stock.entry_created')).toMatchObject({ lineCount: 1, branchId: A.branchId });
@@ -232,7 +232,7 @@ describe('malzeme maliyeti stok, üretim, finans ve işlem geçmişinde yetkiye 
     expect((await receive(viewer).expect(409)).body).toMatchObject({ code: 'PRICE_DEVIATION', deviations: [{ name: 'Et', lastCost: 3_917 }] });
     const shut = (await receive(mover).expect(409)).body;
     expect(shut).toMatchObject({ code: 'PRICE_DEVIATION', deviations: [{ name: 'Et', lastCost: null, pct: null }] });
-    expect(JSON.stringify(shut)).not.toMatch(LEAK);
+    expect(secretScan(shut)).not.toMatch(LEAK);
 
     await receive(mover, { confirmPriceDeviation: true }).expect(201);
     const meta = async (who: { token: string }) => (await get(who, '/audit-trail', { action: 'purchase.received' })).items[0].meta;
@@ -240,7 +240,7 @@ describe('malzeme maliyeti stok, üretim, finans ve işlem geçmişinde yetkiye 
     const hidden = await meta(auditor);
     expect(hidden).toMatchObject({ lineCount: 1, priceChanged: expect.anything() });
     expect(hidden).not.toHaveProperty('priceDeviations');
-    expect(JSON.stringify(hidden)).not.toMatch(LEAK);
+    expect(secretScan(hidden)).not.toMatch(LEAK);
   });
 
   it('transfer düzeltmesinin önceki ve sonraki tutarı işlem geçmişinde yalnız yetkiliye görünür', async () => {

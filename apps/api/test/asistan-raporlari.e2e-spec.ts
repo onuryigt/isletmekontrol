@@ -9,7 +9,7 @@ import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
 
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail, secretScan } from './helpers';
 import { AiConnectionsService } from '../src/ai/connections.service';
 import { AiService } from '../src/ai/ai.service';
 import { money } from '../src/ai/business-day';
@@ -940,7 +940,7 @@ describe('asistan rapor yanıtları', () => {
     expect(finance.text).not.toContain('kâr marjı %');
     // 900,00 ciro - 250,00 gider; personel maliyeti (75,00) sızmaz.
     expect(finance.data.results[0]).toMatchObject({ revenue: 90_000, expenses: 25_000, staffCost: null, marginPct: null, staffWithoutRate: null, profit: 65_000 });
-    expect(JSON.stringify(finance)).not.toMatch(/7500|75,00|57500|575,00/);
+    expect(secretScan(finance)).not.toMatch(/7500|75,00|57500|575,00/);
     expect((await call(['FINANCE', 'STAFF'])).data.results[0]).toMatchObject({ staffCost: 7_500, profit: 57_500, marginPct: null, staffWithoutRate: 1 });
   });
 

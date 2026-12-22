@@ -12,7 +12,7 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import { ReportFilesService } from '../src/report-delivery/report-files.service';
-import { createTestApp, signup, SignedUp, testEnv } from './helpers';
+import { createTestApp, signup, SignedUp, testEnv, secretScan } from './helpers';
 import { Person, posKit } from './pos-helpers';
 
 jest.setTimeout(180_000);
@@ -143,7 +143,7 @@ describe('maliyet yalnız stok değeri yetkisiyle görünür', () => {
       expect(r.totals).toMatchObject({ quantity: 1, value: 30_000 });
       expect(r.rows).toHaveLength(1);
       expect(r.notes).toContain(NOTE);
-      expect(JSON.stringify(r)).not.toMatch(/3917|"cost"|coverage|_recipe/);
+      expect(secretScan(r)).not.toMatch(/3917|"cost"|coverage|_recipe/);
       expect(r.chart.series).toHaveLength(1);
     }
   });
