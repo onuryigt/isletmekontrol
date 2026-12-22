@@ -270,6 +270,31 @@ describe('sipariş ayrıntısı', () => {
     expect(await screen.findByText(/depoya stok girişi yazıldı/)).toBeInTheDocument();
   });
 
+  it('maliyeti göremeyen kişinin tesliminde fiyat boş gider; sapma uyarısı son alış fiyatını uydurmaz', async () => {
+    const user = userEvent.setup({ delay: null });
+    const hidden = order({ totalAmount: null, receivedAmount: null, lines: [{ ...order().lines[0], unitPrice: null, lineTotal: null }] });
+    const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
+      ...signedIn,
+      routes: routes({
+        'GET /purchasing/orders': orderList([hidden], { open: 1 }),
+        'GET /purchasing/orders/o-1': hidden,
+        'POST /purchasing/orders/o-1/receipts': reply(409, { statusCode: 409, code: 'PRICE_DEVIATION', message: '1 satırda fiyat sapıyor.', deviations: [{ line: 0, productId: 'p-sut', name: 'Süt', unit: 'adet', lastCost: null, newCost: 45000, pct: null }] }),
+      }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Sipariş S-00001' });
+    const table = await within(dialog).findByRole('table', { name: 'Sipariş satırları' });
+    expect(within(table).queryByText('Birim fiyat')).toBeNull();
+    expect(dialog).not.toHaveTextContent(/₺/);
+    await user.click(within(dialog).getByRole('button', { name: 'Teslim al' }));
+    const recv = await screen.findByRole('dialog', { name: 'Teslim al: S-00001' });
+    expect(within(recv).queryByLabelText('Süt birim fiyat')).toBeNull();
+    await user.click(within(recv).getByRole('button', { name: 'Teslimi kaydet' }));
+    const rows = await within(recv).findByRole('list', { name: 'Sapan satırlar' });
+    expect(rows).toHaveTextContent(/^Süt · .*450,00 \/ adet$/);
+    expect(rows).not.toHaveTextContent(/son alış|%|–/);
+    expect(api.find('POST', '/purchasing/orders/o-1/receipts')[0].body).toMatchObject({ lines: [{ orderLineId: 'ol-1', quantity: 6, unitPrice: null }] });
+  });
+
   it('dört göz: sınır üstü sipariş önceden uyarır, sunucu reddederse nedenini gösterir', async () => {
     const user = userEvent.setup({ delay: null });
     const message = 'Tutar onay sınırının üstünde; siparişi açan kişi onaylayamaz. Başka bir yetkili onaylamalı.';
