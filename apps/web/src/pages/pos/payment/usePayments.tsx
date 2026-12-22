@@ -53,7 +53,7 @@ import { TerminalWait } from './TerminalWait';
 import { UnpaidDialog } from './UnpaidDialog';
 import { useApproval } from './useApproval';
 
-type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string };
+type Notice = { severity: 'error' | 'warning' | 'success' | 'info'; text: string; sticky?: boolean };
 
 export interface PaymentDeps {
   lineImage?(id: string): string | null | undefined;
@@ -222,7 +222,7 @@ export function usePayments(d: PaymentDeps) {
         return;
       }
       const left = amountsOf(res).remaining;
-      if (res.localPrintWarning) dd.notify({ severity: 'warning', text: `${paidNoticeText(fresh?.amount ?? amount, left)} ${res.localPrintWarning}` });
+      if (res.localPrintWarning) dd.notify({ severity: 'warning', sticky: true, text: `${paidNoticeText(fresh?.amount ?? amount, left)} ${res.localPrintWarning}` });
       else if (left === 0 && res.status === 'OPEN') dd.notify({ severity: 'info', text: 'Ödeme tamam. "Adisyonu kapat" ile kapatın.' });
       else dd.notify({ severity: 'success', text: paidNoticeText(fresh?.amount ?? amount, left) });
     },
@@ -284,7 +284,7 @@ export function usePayments(d: PaymentDeps) {
             const left = amountsOf(r.ticket).remaining;
             const saved = `Kuyruğa yazıldı: ${method.name} ${fmtMoney(intent.amount)} alındı${left ? `, kalan ${fmtMoney(left)}` : ''}. Bağlantı gelince sunucuya gönderilir.`;
             const warning = r.ticket.localPrintWarning;
-            dd.notify(warning ? { severity: 'warning', text: `${saved} ${warning}` } : { severity: 'success', text: saved });
+            dd.notify(warning ? { severity: 'warning', sticky: true, text: `${saved} ${warning}` } : { severity: 'success', text: saved });
           }
           return r.ticket;
         }

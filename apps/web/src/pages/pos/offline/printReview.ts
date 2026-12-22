@@ -18,7 +18,7 @@ const key = (terminalId: string) => 'paymentPrintReview:' + terminalId;
 const blocked = () => new ApiError(409, 'Fiş basımı sırasında yarım kalan bir ödeme var. Yeniden para almadan önce kasayı ve ödeme geçmişini kontrol edin.', 'POS_PAY_REVIEW');
 
 export class PrintReviews {
-  private readonly active = new Set<string>();
+  private readonly active = new Map<string, PrintReview>();
   private readonly listeners = new Set<() => void>();
   constructor(private db: PosDb, private alias: (id: string) => string) {}
 
@@ -36,6 +36,13 @@ export class PrintReviews {
     return (await this.list(terminalId)).filter(item => !this.active.has(item.opId));
   }
 
+  inProgress(terminalId: string, ticketId: string) {
+    for (const item of this.active.values()) {
+      if (item.terminalId === terminalId && this.alias(item.ticketId) === this.alias(ticketId)) return true;
+    }
+    return false;
+  }
+
   async pendingAmount(terminalId: string, ticketId: string) {
     const rows = await this.list(terminalId);
     return rows.find(row => this.alias(row.ticketId) === this.alias(ticketId))?.amount;
@@ -43,15 +50,18 @@ export class PrintReviews {
 
   async verify(terminalId: string, ticketId: string) {
     const items = await this.list(terminalId).catch(() => { throw blocked(); });
-    if (items.some(item => this.alias(item.ticketId) === this.alias(ticketId))) throw blocked();
+    if (this.inProgress(terminalId, ticketId) || items.some(item => this.alias(item.ticketId) === this.alias(ticketId))) throw blocked();
   }
 
   async begin(item: PrintReview) {
-    await this.db.ready;
     const unavailable = () => new ApiError(409, 'Ödeme güvenli biçimde saklanamadı. Fiş gönderilmedi. Para almayın.', 'POS_PAY_REVIEW');
-    if (!item.terminalId || !this.db.persistent) throw unavailable();
-    this.active.add(item.opId);
+    if (this.active.has(item.opId) || this.inProgress(item.terminalId, item.ticketId)) throw blocked();
+    // Ödeme baskısı beklerken bağlantı dönebilir. İlk disk yazısından
+    // önce de aynı adisyon için otomatik mutfak gönderimine izin verme.
+    this.active.set(item.opId, item);
     try {
+      await this.db.ready;
+      if (!item.terminalId || !this.db.persistent) throw unavailable();
       await this.db.updateMeta<PrintReview[]>(key(item.terminalId), (rows = []) => {
         if (rows.some(row => this.alias(row.ticketId) === this.alias(item.ticketId))) throw blocked();
         return [...rows, item];

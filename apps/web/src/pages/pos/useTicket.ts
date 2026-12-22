@@ -451,13 +451,19 @@ export function useTicket(
           const alerts: string[] = [];
           if (local.pendingPayment) {
             draft.pendingPaymentPrint = local.pendingPayment;
-            const message = local.pendingPayment.some(p => p.marks.some(m => m.endsWith(':RECEIPT')))
-              ? 'Fiş sonucu belirsiz. Tekrar basmadan önce yazıcıyı ve çekmeceyi kontrol edin.'
-              : 'Çekmecenin açıldığı doğrulanamadı. Tekrar açmadan önce kontrol edin.';
-            alerts.push(message);
-            void rt.log.add('report', `${message} · Adisyon ${tid} · İşlem ${opId}`);
+            const held = local.pendingPayment.flatMap(p => p.marks);
+            if (held.some(m => m.endsWith(':RECEIPT'))) {
+              alerts.push('Fiş sonucu belirsiz. Tekrar basmadan önce yazıcıyı ve çekmeceyi kontrol edin.');
+            } else if (held.includes('DRAWER')) {
+              alerts.push('Çekmecenin açıldığı doğrulanamadı. Tekrar açmadan önce kontrol edin.');
+            }
           }
           if (local.unsure) alerts.push('Mutfak fişinin sonucu belirsiz. Mutfakta kontrol edin.');
+          if (local.pendingPayment && viaHub) alerts.push('Ana kasaya iletildikten sonra belirsiz işlem otomatik tekrarlanmaz.');
+          if (local.pendingPayment) void rt.log.add('report', `${alerts.join(' ')} · Adisyon ${tid} · İşlem ${opId}`);
+          if (local.tillUnavailable) alerts.push(viaHub
+            ? 'Fiş bu cihazda basılamadı. Ana kasayı kontrol edin.'
+            : 'Fiş bağlantı gelince basılacak.');
           if (local.error) alerts.push(`Fiş kasadan basılamadı (${local.error}). Bağlantı gelince basılacak.`);
           if (alerts.length) printWarning = alerts.join(' ');
           // §24: kesin kayıt fiş sonucunu taşır; boş liste "bu cihaz basamadı, ana kasa bassın" demektir.

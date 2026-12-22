@@ -1184,7 +1184,7 @@ export function missedText(r: Pick<HubPrintReport, 'missed'>): string {
 /** İstemci: ana kasanın yanıtındaki mutfak fişi durumu (yoksa bildirim yok). */
 export function describeHubPrint(r: HubPrintReport, payment = false): { severity: 'info' | 'warning'; text: string } | null {
   if (payment) {
-    if (r.unsure) return { severity: 'warning', text: 'Ana kasada fiş veya çekmece sonucu belirsiz. Tekrar göndermeden önce kontrol edin.' };
+    if (r.unsure) return { severity: 'warning', text: 'Ana kasada fiş veya çekmece sonucu belirsiz. Otomatik tekrarlanmaz. Tekrar göndermeden önce kontrol edin.' };
     if (r.missed.length) return { severity: 'warning', text: `Ödeme fişi (ana kasa): ${missedText(r)}` };
     return null;
   }
