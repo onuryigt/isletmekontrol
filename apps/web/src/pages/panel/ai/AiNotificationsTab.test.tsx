@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { NotificationPreferences } from '../../../api/types';
+import { setLanguage, t } from '../../../i18n';
+import { PANEL_LANGUAGES } from '../../../i18n/languages';
 import { VIEW_KEY } from '../../../lib/session';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, reply, signedInRoutes, type FakeRequest } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
@@ -305,5 +307,112 @@ describe('Kurulumdan gelen günlük özet', () => {
     expect(screen.queryByRole('combobox', { name: 'Şube' })).not.toBeInTheDocument();
     await act(async () => finish({ ...prefs, assistantBriefBranches: [second] }));
     expect(await screen.findByText(/Kurulum şubesi doğrulanamadı/)).toBeInTheDocument();
+  });
+});
+
+describe('Şubesine erişilemeyen günlük özet', () => {
+  const second = { ...branch, id: 'second', name: 'Merkez' };
+  const MOVE = 'Özet şubesi değişsin mi?';
+  const PAUSED = 'Kayıtlı şubeye şu an erişemediğiniz için özet duraklatıldı. Şube seçiminiz korunuyor.';
+  const REPLACE = 'Kayıtlı şube seçiminiz değişecek. Yeni özet yalnızca {hedef} için hazırlanacak.';
+  const puts = (api: ReturnType<typeof open>['api']) => api.find('PUT', '/notifications/preferences').map((c) => c.body);
+  const paused = (over: Partial<NotificationPreferences> = {}, routes: Record<string, unknown> = {}, openingBranchId?: string) =>
+    open({ assistantBriefPaused: true, ...over }, routes, true, openingBranchId);
+  const saved = (assistantBrief: object) => ({ ...prefs, assistantBriefPaused: false, assistantBrief });
+  async function choose(name = 'Yılmaz Kafe · Kadıköy') {
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Şube' }));
+    await userEvent.click(await screen.findByRole('option', { name }));
+  }
+
+  it.each([undefined, BRANCH_ID])('tek erişilebilir şubeyi kendiliğinden seçmez (kurulum şubesi: %s)', async (openingBranchId) => {
+    const { api } = paused({}, {}, openingBranchId);
+    expect(await screen.findByText(PAUSED)).toBeInTheDocument();
+    expect(screen.getByText('Duraklatıldı')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Şube' })).not.toHaveTextContent('Kadıköy');
+    expect(screen.getByRole('button', { name: 'Özeti etkinleştir' })).toBeDisabled();
+    // Kimliği bilinmeyen seçim buradan silinemez; sunucu şube taşımayan durdurmada seçimi korur.
+    expect(screen.queryByRole('button', { name: 'Özeti durdur' })).not.toBeInTheDocument();
+    expect(puts(api)).toEqual([]);
+  });
+
+  it('yeni şubeyi önce sorar, vazgeçince ya da Esc ile kapatınca yazmaz, onayda bir kez yazar', async () => {
+    const chosen = { ...schedule, enabled: true, branchId: BRANCH_ID };
+    const { api } = paused({}, { 'PUT /notifications/preferences': saved(chosen) });
+    for (const leave of ['{Enter}', '{Escape}']) {
+      await choose();
+      await userEvent.click(screen.getByRole('button', { name: 'Özeti etkinleştir' }));
+      const dialog = await screen.findByRole('dialog', { name: MOVE });
+      expect(within(dialog).getByText(REPLACE.replace('{hedef}', 'Yılmaz Kafe · Kadıköy'))).toBeInTheDocument();
+      if (leave === '{Enter}') act(() => within(dialog).getByRole('button', { name: 'Vazgeç' }).focus());
+      await userEvent.keyboard(leave);
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(screen.getByRole('combobox', { name: 'Şube' })).not.toHaveTextContent('Kadıköy');
+      expect(screen.getByText(PAUSED)).toBeInTheDocument();
+      expect(puts(api)).toEqual([]);
+    }
+    await choose();
+    await userEvent.click(screen.getByRole('button', { name: 'Özeti etkinleştir' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: MOVE })).getByRole('button', { name: 'Şubeyi değiştir' }));
+    expect(await screen.findByText('Bildirim tercihleri kaydedildi.')).toBeInTheDocument();
+    expect(puts(api)).toEqual([{ assistantBrief: chosen, categories: [{ code: 'ASSISTANT_BRIEF', inApp: true, email: false, push: false }] }]);
+    expect(screen.queryByText(PAUSED)).not.toBeInTheDocument();
+    expect(screen.getByText('Etkin')).toBeInTheDocument();
+  });
+
+  it('kayıt reddedilirse duraklatılan seçim korunur görünür ve yeniden sormadan yazmaz', async () => {
+    const { api } = paused({}, { 'PUT /notifications/preferences': reply(400, { message: 'Asistan özeti için erişebildiğiniz bir şube seçin.' }) });
+    await choose();
+    await userEvent.click(screen.getByRole('button', { name: 'Özeti etkinleştir' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Şubeyi değiştir' }));
+    expect(await screen.findByText('Asistan özeti için erişebildiğiniz bir şube seçin.')).toBeInTheDocument();
+    expect(screen.getByText(PAUSED)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Özeti etkinleştir' }));
+    expect(await screen.findByRole('dialog', { name: MOVE })).toBeInTheDocument();
+    expect(puts(api)).toHaveLength(1);
+  });
+
+  it('durdururken kayıtlı şubeyi gönderir, yanıt etkin dönerse ekranda etkin kalır', async () => {
+    const running = { ...schedule, enabled: true, branchId: BRANCH_ID };
+    const { api } = open({ assistantBrief: running, assistantBriefPaused: false }, { 'PUT /notifications/preferences': saved({ ...running, sendHour: 11 }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Özeti durdur' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Gönderim saati' })).toHaveTextContent('11:00'));
+    expect(puts(api)).toEqual([{ assistantBrief: { ...running, enabled: false } }]);
+    expect(screen.getByText('Etkin')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Özeti durdur' })).toBeEnabled();
+  });
+
+  it('onay açıkken erişim kesilirse eski onayla yazmaz, şubeyi yeniden sorar', async () => {
+    const mount = vi.spyOn(QueryClient.prototype, 'mount');
+    const { api } = open({ assistantBriefBranches: [second, branch], assistantBrief: { ...schedule, enabled: true, branchId: second.id } });
+    const cache = mount.mock.instances[0] as unknown as QueryClient;
+    mount.mockRestore();
+    await choose();
+    await userEvent.click(screen.getByRole('button', { name: 'Değişiklikleri kaydet' }));
+    await screen.findByRole('dialog', { name: MOVE });
+    act(() => {
+      cache.setQueryData<NotificationPreferences>(['notification-prefs', ACCOUNT_ID],
+        (old) => ({ ...old!, assistantBriefPaused: true, assistantBriefBranches: [branch], assistantBrief: schedule }));
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByText(PAUSED)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Özeti etkinleştir' }));
+    expect(await screen.findByText(REPLACE.replace('{hedef}', 'Yılmaz Kafe · Kadıköy'))).toBeInTheDocument();
+    expect(puts(api)).toEqual([]);
+  });
+
+  it('eski sunucuda alan yoksa tek şube seçilir ve ek soru sorulmaz', async () => {
+    const { api } = open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Özeti etkinleştir' }));
+    await waitFor(() => expect(puts(api)).toHaveLength(1));
+    expect(puts(api)[0].assistantBrief.branchId).toBe(BRANCH_ID);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText(PAUSED)).not.toBeInTheDocument();
+  });
+
+  it.each(PANEL_LANGUAGES.filter((code) => code !== 'tr'))('%s dilinde duraklatma ve değiştirme metinleri çevrilidir', async (code) => {
+    await setLanguage(code, { remember: false });
+    for (const key of [PAUSED, REPLACE]) expect(t(key)).not.toBe(key);
+    expect(t(REPLACE, { hedef: 'Kadıköy' })).toContain('Kadıköy');
   });
 });
