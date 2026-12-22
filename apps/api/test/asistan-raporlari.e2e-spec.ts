@@ -284,13 +284,19 @@ describe('asistan rapor yanıtları', () => {
     const a = await ask('Bu ay net kâr ve kâr marjı ne kadar?');
     const r = await panel('/finance/reports/profit', { groupBy: 'month', ...DECEMBER });
     expect(a.intent).toBe('net_profit');
-    expect(r.total).toMatchObject({ revenue: 90_000, expenses: 25_000, staffCost: 7_500, profit: 57_500, marginPct: 63.9 });
+    expect(r.total).toMatchObject({ revenue: 90_000, expenses: 25_000, staffCost: 7_500, profit: 57_500, marginPct: null });
+    expect(r.rows.map((x: any) => x.marginPct)).toEqual([null]);
     expect(a.table.rows).toEqual(expect.arrayContaining([
-      ['Ciro', tl(r.total.revenue)], ['Giderler', tl(r.total.expenses)], ['Personel maliyeti', tl(r.total.staffCost)], ['Tahmini net kâr', tl(r.total.profit)], ['Kâr marjı', pct(r.total.marginPct)],
+      ['Ciro', tl(r.total.revenue)], ['Giderler', tl(r.total.expenses)], ['Personel maliyeti', tl(r.total.staffCost)], ['Tahmini net kâr', tl(r.total.profit)], ['Kâr marjı', '—'],
     ]));
-    expect(a.content).toContain(`Tahmini net kâr ${tl(57_500)}, kâr marjı %63,9`);
+    expect(a.content).toContain(`Tahmini net kâr ${tl(57_500)}. Ciro`);
     expect(a.content).toContain('1 kişinin ücreti girilmediği');
     expect(a.content).toContain(DEC_TEXT);
+    // Birkaç aylık dönem panelin aynı aralığıyla aynı tutarı verir.
+    const quarter = await ask('Son 3 ay net kâr');
+    const q = await panel('/finance/reports/profit', { groupBy: 'month', from: '2026-10-01', to: DECEMBER.to });
+    expect(quarter.intent).toBe('net_profit');
+    expect(quarter.table.rows).toContainEqual(['Tahmini net kâr', tl(q.total.profit)]);
     const nov = await ask('Geçen ay net kâr ne kadar?');
     expect(nov.content).toContain('kâr güvenilir değil');
     expect(nov.table.rows).toContainEqual(['Giderler', 'Kayıt yok']);
@@ -927,7 +933,7 @@ describe('asistan rapor yanıtları', () => {
     // 900,00 ciro - 250,00 gider; personel maliyeti (75,00) sızmaz.
     expect(finance.data.results[0]).toMatchObject({ revenue: 90_000, expenses: 25_000, staffCost: null, marginPct: null, staffWithoutRate: null, profit: 65_000 });
     expect(JSON.stringify(finance)).not.toMatch(/7500|75,00|57500|575,00/);
-    expect((await call(['FINANCE', 'STAFF'])).data.results[0]).toMatchObject({ staffCost: 7_500, profit: 57_500, marginPct: 63.9 });
+    expect((await call(['FINANCE', 'STAFF'])).data.results[0]).toMatchObject({ staffCost: 7_500, profit: 57_500, marginPct: null, staffWithoutRate: 1 });
   });
 
   it('görülmeyen şubenin adı gündelik bir sözcükse de başka şubenin rakamı verilmez', async () => {

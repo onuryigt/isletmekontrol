@@ -13,7 +13,7 @@ describe('rapor soruları', () => {
     ['cancellations', ['Bu ay kaç fiş iptal edildi?', 'İptaller ne kadar?', 'Zayi ne kadar?', 'Geçen hafta silinen ürünler', 'Dün iptal var mı?', 'Son 7 gün zayi']],
     ['branch_change', ['Şubelerin cirosu geçen aya göre nasıl değişti?', 'Bu hafta şube ciroları geçen haftaya göre', 'Hangi şubenin satışları düştü?', 'Şube cirolarını önceki dönemle karşılaştır', 'Geçen ay şubelerin cirosu arttı mı?']],
     ['income_expense', ['Son 6 ayın gelir gideri', '6 aylık gelir ve gider', 'Son altı ayda ciro ve gider', 'Gelir gider durumu', 'Bu yıl gelir ve giderler', 'Geçen ayın giderleri ne kadar?']],
-    ['net_profit', ['Net kâr ne kadar?', 'Bu ay kârımız ne kadar', 'Geçen ay kâr marjı kaçtı?', 'Kâr zarar durumu', 'Bu ay zararda mıyız?', 'Mart ayında net kar']],
+    ['net_profit', ['Net kâr ne kadar?', 'Bu ay kârımız ne kadar', 'Geçen ay kâr marjı kaçtı?', 'Kâr zarar durumu', 'Bu ay zararda mıyız?', 'Mart ayında net kar', 'Kâr marjını göster', 'Bu ay kâr marjımızı göster', 'Son 3 ay net kâr', 'Son 6 ayın kâr zararı']],
     ['staff_breaks', ['Bu ay kim ne kadar mola yaptı?', 'Mola süreleri', 'Personelin mola süreleri', 'Geçen hafta kaç dakika mola kullanıldı?', 'Dün mola süreleri', 'En uzun mola yapan kim?']],
   ])('%s', (key, questions) => {
     for (const q of [toolMeta(key)!.question, ...questions]) expect([q, matchTool(q)]).toEqual([q, key]);
@@ -21,7 +21,7 @@ describe('rapor soruları', () => {
 
   it('okunamayan dönem ve iki konulu soru başka rakam almaz', () => {
     for (const q of [
-      '15 Mart garson satışları', 'Hafta sonu en yoğun saat', 'Geçen yıl kategori cirosu', 'Bu ay ve geçen ay iptaller', 'Son 3 ay net kâr', 'Pazartesi mola süreleri',
+      '15 Mart garson satışları', 'Hafta sonu en yoğun saat', 'Geçen yıl kategori cirosu', 'Bu ay ve geçen ay iptaller', 'Son 3 ay iptaller', 'Son 3 ay kategori cirosu', 'Pazartesi mola süreleri',
       'Kategori cirosu geçen aya göre nasıl', 'Bugün şube ciroları geçen haftaya göre', 'Şube ciroları düne göre', 'Evvelsi gün iptaller', 'Geçen yılın giderleri', 'Son 24 ayın gelir gideri',
       'Bu ay kategori cirosu ve net kâr', 'İptaller ve net kâr', 'Kategori cirosu nasıl değişti?',
     ]) expect([q, matchTool(q)]).toEqual([q, null]);
@@ -198,7 +198,8 @@ describe('rapor soruları', () => {
   it('araç yalnız gösterebildiği dönemi kabul eder, dönem yoksa varsayılanı kullanır', () => {
     const of = (key: string, text: string) => reportPeriodOf(key, normalizeTr(text));
     for (const { key } of REPORT_RULES) expect(of(key, '')).toEqual(key === 'income_expense' ? { kind: 'months', n: 6 } : { kind: 'month' });
-    expect(of('net_profit', 'son 3 ay')).toBeNull();
+    expect(of('net_profit', 'son 3 ay')).toEqual({ kind: 'months', n: 3 });
+    expect(of('cancellations', 'son 3 ay')).toBeNull();
     expect(of('income_expense', 'son 3 ay')).toEqual({ kind: 'months', n: 3 });
     expect(of('branch_change', 'bugün')).toBeNull();
     expect(of('staff_sales', 'geçen aya göre')).toBeNull();

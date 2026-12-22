@@ -436,7 +436,7 @@ export class AiReportAnswers {
       const spent = t.expenses !== 0 || t.fixedCosts !== 0;
       const staffOk = status === 'OK';
       // Panel gibi: personel maliyeti eksikse oran verilmez.
-      const margin = staffOk ? t.marginPct : null;
+      const margin = staffOk && !r.staffMissingRates ? t.marginPct : null;
       const data = { ...t, marginPct: margin, staffCostStatus: status, staffWithoutRate: staffAllowed ? r.staffMissingRates : null, pendingFixedCosts: r.pendingFixedCosts };
       if (!r.hasRevenue && !spent && !t.staffCost && !t.otherPayments && !t.otherCollections) return { text: 'girilmiş ciro ya da gider yok; kâr hesaplanamıyor.', rows: [], data };
       const missing = [

@@ -15,8 +15,10 @@ export interface ReportRule {
   key: string;
   /** Metinde dönem yoksa kullanılan dönem. */
   period: PeriodSpec;
-  /** "Son 6 ay" gibi ay ay dökümler. */
+  /** "Son 3 ay" gibi birkaç aylık dönemi kabul eder. */
   months?: boolean;
+  /** Yanıt ay ay dökülür: "aylık" dönem değil dökümdür. */
+  monthly?: boolean;
   /** Önceki dönemle karşılaştırır. */
   compares?: boolean;
   /** Hepsi geçmeli. */
@@ -32,7 +34,7 @@ export interface ReportRule {
 const MONTH: PeriodSpec = { kind: 'month' };
 const SOLD = /\b(?:sat(?:is|ti|an|iyor|mis|tik|ilan)\w*|ciro\w*|hasilat\w*)/;
 const STAFF = /\b(?:garson|kasiyer|personel|calisan|eleman)\w*|\bkim(?:ler)?\b|\bsatis yapan kisi\w*/;
-const PROFIT = '\\bkar(?:i|ini|inin|in|im|imi|imiz|imizi|imizin|da|dan|li|liyiz|lilik\\w*|liligi\\w*)?\\b|\\bmarj(?:i|in|im|imiz|imizi|inin|lar\\w*)?\\b|\\bzarar\\w*|\\bnet kazan\\w*';
+const PROFIT = '\\bkar(?:i|ini|inin|in|im|imi|imiz|imizi|imizin|da|dan|li|liyiz|lilik\\w*|liligi\\w*)?\\b|\\bmarj(?:i|in|im|imiz|imizi|inin|lar\\w*|[iu]?(?:ni|na|nda|mda|mizin|mizda))?\\b|\\bzarar\\w*|\\bnet kazan\\w*';
 const UNIT = '(?:sube|isletme|dukkan|restoran|mekan)';
 /** Şube şube döküm isteyen ya da şubeleri sıralayan soru; "bütün şubeler" toplamı ister. */
 const PER_BRANCH = new RegExp(
@@ -102,13 +104,13 @@ export const REPORT_RULES: ReportRule[] = [
     words: only('fark\\w*|degisim\\w*|performans\\w*|gidisat\\w*', SOLD, CHANGED),
   },
   {
-    key: 'net_profit', period: MONTH,
+    key: 'net_profit', period: MONTH, months: true,
     all: [new RegExp(PROFIT)],
     not: new RegExp(`\\bbrut\\b|\\bkar (?:pay|yag|topu|tatil|lasti|var mi)\\w*|\\b(?:urun|menu|recete|kategori|garson|personel|kisi|hangi|saat)\\w*`),
     words: only(PROFIT, 'net|tahmini|gelir\\w*|ciro\\w*|kazan(?:c|di|iyor)\\w*', EXPENSE),
   },
   {
-    key: 'income_expense', period: { kind: 'months', n: 6 }, months: true,
+    key: 'income_expense', period: { kind: 'months', n: 6 }, months: true, monthly: true,
     all: [/\bgelir\w*|\bciro\w*/, EXPENSE],
     not: new RegExp(`${PROFIT}|\\b(?:oran|kategori|urun|personel|hangi)\\w*|\\bkisi basi`),
     words: only('gelir\\w*|ciro\\w*|fark\\w*|net', EXPENSE),
@@ -137,7 +139,7 @@ const MONTH_AS_NAME = new RegExp(
 
 /** Gelir-gider raporu zaten ay ay dökülür: "aylık", "ay ay" dönem değil dökümdür. */
 const MONTHLY = /(?<!\b(?:\d+|bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on|yirmi|ilk|son|her) )\baylik(?: bazda)?\b|\b(?:aylara gore|ay ay|aydan aya|ay(?:lar)? bazinda)\b/g;
-const forRule = (key: string, normalized: string) => (BY_KEY.get(key)!.months ? normalized.replace(MONTHLY, ' ').replace(/\s+/g, ' ').trim() : normalized);
+const forRule = (key: string, normalized: string) => (BY_KEY.get(key)!.monthly ? normalized.replace(MONTHLY, ' ').replace(/\s+/g, ' ').trim() : normalized);
 
 /** Aracın kabul ettiği dönem; metinde yoksa varsayılanı. Uymuyorsa `null`. */
 export function reportPeriodOf(key: string, normalized: string): PeriodSpec | null {

@@ -781,6 +781,8 @@ export class FinanceReportsService {
       if (manualDays.has(day)) a.manual = true;
     }
     const seesStaff = staff === 'OK' || staff === 'PARTIAL';
+    // Eksik maliyetle hesaplanan oran kesin bir marj gibi görünür: ücreti girilmemiş kişi varken de verilmez.
+    const exact = staff === 'OK' && !staffMissingRates;
     const rows = keys.map((k) => {
       const a = acc.get(k)!;
       const p = profitOf({ ...a, staffCost: seesStaff ? a.staffCost : null });
@@ -794,7 +796,7 @@ export class FinanceReportsService {
         otherPayments: a.otherPayments,
         otherCollections: a.otherCollections,
         profit: p.profit,
-        marginPct: p.margin,
+        marginPct: exact ? p.margin : null,
         hasManualRevenue: a.manual,
       };
     });
@@ -815,7 +817,7 @@ export class FinanceReportsService {
       groupBy: size,
       spread,
       rows,
-      total: { ...totals, profit: p.profit, marginPct: p.margin },
+      total: { ...totals, profit: p.profit, marginPct: exact ? p.margin : null },
       /** Dönemde ciro kaydı var mı? Satış ve iadesi birbirini götüren dönemin cirosu 0'dır, "kayıt yok" değildir. */
       hasRevenue,
       staffCostStatus: staff,
