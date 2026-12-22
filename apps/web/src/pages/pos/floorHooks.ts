@@ -128,7 +128,7 @@ export function useFloor(api: PosApi, live: LiveHub, onFatal: (err: unknown) => 
         const snap = rt && classifyPosError(err) === 'network' ? await rt.snapshots.load('floor') : null;
         if (snap) {
           // Önceki iş gününün kapanışını çevrimdışı kopyadan bugüne taşımayalım.
-          setFloor((cur) => ({ ...(cur ?? snap), dayClosed: undefined }));
+          setFloor((cur) => cur ?? { ...snap, dayClosed: undefined });
           setError(null);
         } else setError(err);
       } finally {

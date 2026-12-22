@@ -208,7 +208,11 @@ describe('Deneme ortamında hesap erişimi', () => {
     renderApp(path, { routes: {} });
     expect(await screen.findByRole('button', { name })).toBeVisible();
   });
-  it.each(['/kayit', '/sifremi-unuttum', '/giris'])('%s kullanılmayan hesap işlemlerini sunmaz', async path => {
+  it('bozuk parola bağlantısında yeni bağlantı istenebilir', async () => {
+    renderApp('/sifre-yenile#%zz', { routes: {} });
+    expect(await screen.findByRole('link', { name: 'Yeni bağlantı iste' })).toHaveAttribute('href', '/sifremi-unuttum');
+  });
+  it.each(['/kayit', '/sifremi-unuttum', '/sifre-yenile', '/sifre-yenile#ornek', '/giris'])('%s kullanılmayan hesap işlemlerini sunmaz', async path => {
     const env = window as Window & { __APP_ENV__?: string };
     const initial = env.__APP_ENV__;
     env.__APP_ENV__ = 'demo';

@@ -86,7 +86,14 @@ describe('genel bakış yardımcıları', () => {
       id: kind, kind, severity: 'warning', branchId: BRANCH_ID, branchName: 'Kadıköy', at: now.toISOString(), link: '/panel', data,
     });
     expect(attentionText(item('COUNT_DIFF', { cashDifference: -100, countedBy: 'Ali Demir' }), now)).toEqual({ text: 'Kasa sayımında ₺100 açık var, sayan Ali Demir', action: 'Sayımı incele' });
-    expect(attentionText(item('COUNT_DIFF', { cashDifference: 40.5 }), now).text).toBe('Kasa sayımında ₺41 fazla var');
+    expect(attentionText(item('COUNT_DIFF', { cashDifference: 40.5 }), now).text).toBe('Kasa sayımında ₺40,50 fazla var');
+    expect(attentionText(item('COUNT_DIFF', { cashDifference: -0.01 }), now).text).toBe('Kasa sayımında ₺0,01 açık var');
+    for (const cashDifference of [null, 0, -0, 1e-12]) {
+      const alert = attentionText(item('COUNT_DIFF', { cashDifference, flagged: 2, templateName: 'Depo', countedBy: 'Ece' }), now);
+      expect(alert).toEqual({ text: 'Depo · Farklı kalem · 2, sayan Ece', action: 'Sayımı incele' });
+      expect(alert.text).not.toMatch(/₺|fazla|açık/);
+    }
+    expect(attentionText(item('COUNT_DIFF', {}), now).text).toBe('Sayım farkı');
     expect(attentionText(item('SALES_BEHIND', { net: 800_000, expected: 1_000_000 }), now).text).toBe('Ciro bu saatte beklenenin %20 gerisinde: ₺8.000, beklenen ₺10.000');
     expect(attentionText(item('NO_SALES', { lastSaleAt: new Date(2026, 11, 11, 12, 5).toISOString() }), now).text).toBe('Kasadan satış gelmiyor, son satış 12:05');
     expect(attentionText(item('NO_SALES', { lastSaleAt: null }), now).text).toBe('Kasadan bugün hiç satış gelmedi');
