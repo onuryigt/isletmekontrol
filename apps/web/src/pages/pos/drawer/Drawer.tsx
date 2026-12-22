@@ -5,11 +5,14 @@ import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
 import { newOpId, PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
+import { countMoney } from './countMoney';
+import { CountPad, validCount } from './CountPad';
+import { SpotCountForm, allowsSpot } from './SpotCountForm';
 import { DrawerHistory } from './DrawerHistory';
 import { OpenList, Report, Result, wrap, ZReport } from './Report';
 import { Count, decimal, Expense, kurus, localInput, OfflineDay, State, Stats } from './types';
 
-export type DrawerView = 'cash' | 'expense' | 'close' | 'report' | 'history';
+export type DrawerView = 'spot' | 'cash' | 'expense' | 'close' | 'report' | 'history';
 type Props = { api: PosApi; memberId: string; initial: DrawerView; dismiss(): void; lock(): void; onDayEnd(request: Promise<Count>): Promise<void> };
 
 // Kapanış personel oturumunu sunucuda geçersiz kılar. Bu görünümde satış,
@@ -33,10 +36,6 @@ export function ClosingResult({ data, dismiss }: { data: Count | 'pending'; dism
     </DialogContent>
     <DialogActions><Button onClick={dismiss}>{t('PIN ekranına dön', 'Return to PIN')}</Button></DialogActions>
   </Dialog>;
-}
-
-function validCount(text: string) {
-  return /^\d*$/.test(text) && Number(text) <= 1_000_000;
 }
 
 function sameShift(before: State, after: State) {
@@ -115,9 +114,11 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
       setStats(undefined);
       setTab(old => old === 'history' || old === 'report' ? 'cash' : old);
     }
+    if (!allowsSpot(data, memberId)) setTab(old => old === 'spot' ? 'cash' : old);
     if (!data.canOpenDrawer) setMove(old => old === 'NO_SALE' ? 'IN' : old);
-  }, [api, initial]);
-  const run = useCallback(async (work: () => Promise<void>) => {
+    return data;
+  }, [api, initial, memberId]);
+  const run = useCallback(async (work: () => Promise<unknown>) => {
     // İkinci dokunuş, düğme ekranda kilitlenmeden de ulaşabilir.
     if (running.current) return;
     running.current = true;
@@ -135,7 +136,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
 
   const set = (key: string, value: string) => setValues(old => ({ ...old, [key]: value }));
   const reportTab = tab === 'history' || tab === 'report';
-  const view = (reportTab ? !state?.canReport : !state?.session) ? 'cash' : tab;
+  const view = (tab === 'spot' ? !state || !allowsSpot(state, memberId) : reportTab ? !state?.canReport : !state?.session) ? 'cash' : tab;
   const padField = view === 'close' || !state ? focus : startField(view, state, count);
   const input = (key: string, label: string) => <TextField key={key} label={label} size="small" value={values[key] ?? ''}
     error={key.startsWith('coin') && !validCount(values[key] ?? '')}
@@ -143,16 +144,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     onFocus={() => setFocus(key)} onChange={e => set(key, e.target.value)}
     inputProps={{ inputMode: key.startsWith('coin') ? 'numeric' : 'decimal' }}
     sx={{ minWidth: 105, flex: 1, '& input': { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } }}/>;
-  const keypad = <Box aria-label={t('Tuş takımı', 'Keypad')} sx={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 0.75 }}>
-    {['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(k => <Button variant="outlined" key={k} disabled={k === ',' && padField.startsWith('coin')} sx={{ minHeight: 46, fontSize: 19 }}
-      onClick={() => {
-        const prev = values[padField] ?? '';
-        if (k === '⌫') return set(padField, prev.slice(0, -1));
-        const prefix = prev === '0,00' ? '' : prev;
-        const raw = (k === ',' && !prefix ? '0' : prefix) + k;
-        if (padField.startsWith('coin') ? validCount(raw) : /^-?\d{0,8}([,.]\d{0,2})?$/.test(raw)) set(padField, raw);
-      }}>{k}</Button>)}
-  </Box>;
+  const keypad = <CountPad whole={padField.startsWith('coin')} value={values[padField]} change={v => set(padField, v)}/>;
   const path = '/drawers/' + state?.id;
   const switchTab = (v: DrawerView) => {
     setTab(v); setError(''); setNotice(''); setWhy('');
@@ -217,11 +209,15 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     }));
   });
 
-  return <Dialog open maxWidth="lg" fullWidth onClose={busy ? undefined : dismiss} aria-labelledby="drawer-title">
-    <DialogTitle id="drawer-title">{t('Kasa ve gün sonu','Register and day end')} {state && ' · ' + state.day}
-      {s && <Chip sx={{ ml: 1 }} label={s.cashier + ' · ' + t('Açılış','Opening') + ' ' + fmtMoney(s.opening)}/>}</DialogTitle>
+  return <Dialog open maxWidth="lg" fullWidth onClose={busy ? undefined : dismiss} aria-labelledby="drawer-title"
+    sx={{ '& .MuiDialog-paper': { mx: { xs: 1, sm: 4 }, width: { xs: 'calc(100% - 16px)', sm: 'calc(100% - 64px)' } },
+      '& .MuiDialogContent-root': { px: { xs: 1.75, sm: 3 } } }}>
+    <DialogTitle id="drawer-title" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, px: { xs: 1.75, sm: 3 } }}>{t('Kasa ve gün sonu','Register and day end')} {state && ' · ' + state.day}
+      {s && <Chip sx={{ maxWidth: '100%', height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere', py: 0.5 } }}
+        label={<>{s.cashier} · <b>{t('Açılış','Opening')} {countMoney(s.opening, state?.currency)}</b></>}/>}</DialogTitle>
     {state && <Tabs variant="scrollable" value={view} onChange={(_,v: DrawerView) => { if (busy) return; switchTab(v); if (v === 'report') void x(); }}>
       <Tab value="cash" label={t('Kasa','Register')}/><Tab disabled={!s} value="expense" label={t('Giderler','Expenses')}/>
+      {allowsSpot(state, memberId) && <Tab value="spot" label={t('Ara sayım','Spot count')}/>}
       <Tab disabled={!s} value="close" label={t('Gün sonu','Day end')}/>
       {state.canReport && <Tab value="report" label={t('X raporu','X report')}/>}
       {state.canReport && <Tab value="history" label={t('Hareketler','Timeline')}/>}
@@ -231,6 +227,10 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
       {error && <Alert severity="error" role="alert" sx={{ mb: 1 }}>{error}</Alert>}
       {shiftChanged && <Alert severity="warning" onClose={() => setShiftChanged(false)}>
         {t('Kasa oturumu değişti. Yeni sayım için tutarları tekrar girin.', 'Register session changed. Enter fresh amounts for this count.')}
+      </Alert>}
+      {s?.overdue && <Alert severity="warning" sx={{ mb: 1 }}>
+        {t('Kasa önceki iş gününden açık kaldı.', 'The register is still open from the previous business day.')}
+        {s.openedMinutes != null && ' · ' + s.openedMinutes + ' ' + t('dk', 'min')}
       </Alert>}
       {notice && <Alert severity="success">{notice}</Alert>}
       {state && <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
@@ -245,8 +245,10 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
           </Box>
           {stats && <Report data={stats}/>}
         </Stack>}
-        {view === 'history' && <DrawerHistory rows={state.timeline} tz={state.timezone}/>}
-        {view !== 'history' && view !== 'report' && <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) auto' } }}>
+        {view === 'history' && <DrawerHistory currency={state.currency} terminal rows={state.timeline} tz={state.timezone}/>}
+        {view === 'spot' && s && <SpotCountForm key={s.id + ':' + s.cashierId} state={state} api={api} memberId={memberId}
+          refresh={refresh} sameShift={sameShift} run={run} busy={busy}/>}
+        {view !== 'spot' && view !== 'history' && view !== 'report' && <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) auto' } }}>
           <Stack spacing={2}>
             {view === 'cash' && (!s ? state.closed ? state.fiscalZ ? <ZReport z={state.fiscalZ}/> :
               <Alert severity="info">{t('Bu iş günü kapandı.','This business day is closed.')}</Alert> : <>
