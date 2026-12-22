@@ -11,7 +11,11 @@ it('cari ve hediye çeki havale kalemine düşmez, adı havale olan düşer', ()
   expect(pick('OTHER', 'Hediye çeki')).toBeUndefined();
   expect(pick('OTHER', 'Havale')).toBe('havale');
   expect(pick('OTHER', 'Banka EFT')).toBe('havale');
+  expect(pick('OTHER', 'FAST')).toBe('havale');
+  expect(pick('OTHER', "EFT'ler")).toBe('havale');
   expect(pick('OTHER', 'Hafta sonu çeki')).toBeUndefined();
+  // Havale değil, bir cüzdanın adıdır.
+  expect(pick('OTHER', 'FastPay')).toBeUndefined();
 });
 
 it('işletmenin kendi kalemi önce gelir; cari genel "diğer" kalemine karışmaz', () => {
@@ -43,4 +47,19 @@ it('gereken kalem bir kez açılır, cari kullanılmayan işletmede hiçbir şey
   expect(lines).toHaveLength(5);
   await freeLines(tx as never, 'h', 'i', [...base], [{ kind: 'ACCOUNT', name: 'Cari' }]);
   expect(saved).toHaveLength(2);
+});
+
+it('kalemler ödeme sırasına bakmadan hep aynı sırayla açılır, eşzamanlı iki kapanış kilitlenmez', async () => {
+  const order = async (payments: { kind: string; name: string }[]) => {
+    const opened: { systemKey: string }[] = [];
+    const tx = { posPaymentMethod: { findMany: async () => [] }, closingPaymentLine: {
+      createMany: async ({ data }: any) => { opened.push({ id: data[0].systemKey, archivedAt: null, ...data[0] }); },
+      findUniqueOrThrow: async ({ where }: any) => opened.find(l => l.systemKey === where.businessId_systemKey.systemKey),
+    } };
+    await freeLines(tx as never, 'h', 'i', [...base], payments);
+    return opened.map(l => l.systemKey);
+  };
+  const account = { kind: 'ACCOUNT', name: 'Cari' }, other = { kind: 'OTHER', name: 'Çek' };
+  expect(await order([account, other])).toEqual(['ACCOUNT', 'OTHER']);
+  expect(await order([other, account])).toEqual(['ACCOUNT', 'OTHER']);
 });

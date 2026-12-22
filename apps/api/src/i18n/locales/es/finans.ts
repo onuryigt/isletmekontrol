@@ -414,6 +414,7 @@ const sozluk: Record<string, string> = {
   "Nakit akışı": "Flujo de caja",
   "Nakit kalemi arşivlenemez: kasa sayımı bu kaleme yazılır.": "La partida de efectivo no se puede archivar: el recuento de caja se registra en ella.",
   "Nakit kalemi sayımdan hesaplanır; ayrıca beyan edilmez.": "La partida de efectivo se calcula a partir del recuento; no se declara por separado.",
+  "Kalem beyanı eksi olamaz.": "El importe declarado de una línea no puede ser negativo.",
   "Nakit kalemine kasa ödeme adı bağlanamaz: bütün nakit satışlar bu kaleme yazılır.": "No se puede vincular un nombre de pago de caja a la partida de efectivo: todas las ventas en efectivo se registran en ella.",
   "Net": "Neto",
   "Net bakiye (TL)": "Saldo neto (TL)",

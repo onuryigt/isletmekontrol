@@ -49,10 +49,15 @@ export async function saveClosing(tx: Tx, ctx: StaffCtx, session: PosDrawerSessi
     add(actual, kind, t.amount, counted ? t.bankName ?? t.name : t.name);
     if (!counted) for (const map of [declared, filled]) add(map, kind, t.amount, t.name);
   }
-  for (const r of stats.refunds.filter(r => r.status === 'SUCCESS')) {
+  const refunds = stats.refunds.filter(r => r.status === 'SUCCESS');
+  // Ödeme bankasının kalemine yazıldıysa iadesi de o bankadan düşer; iade kaydında banka adı yoktur.
+  const carded = refunds.flatMap(r => ['CARD','MOBILE'].includes(r.kind) && r.paymentId ? [r.paymentId] : []);
+  const banks = new Map((carded.length ? await tx.posTicketPayment.findMany({ where: { id: { in: carded }, ticket: { branchId } },
+    select: { id: true, bankName: true } }) : []).map(p => [p.id, p.bankName]));
+  for (const r of refunds) {
     const kind = r.kind === 'MOBILE' ? 'ONLINE' : r.kind;
     // İade, ödemesinin yazıldığı kalemden düşer.
-    add(actual, kind, -r.amount, r.name);
+    add(actual, kind, -r.amount, banks.get(r.paymentId ?? '') ?? r.name);
     if (!['CASH','CARD','MOBILE'].includes(r.kind)) for (const map of [declared, filled]) add(map, kind, -r.amount, r.name);
   }
   for (const b of count.banks) add(declared, 'CARD', b.amount, b.name);

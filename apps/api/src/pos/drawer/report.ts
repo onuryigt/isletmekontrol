@@ -259,7 +259,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
       ${terminalId ? Prisma.sql`AND r.terminal_id = ${terminalId}::uuid` : Prisma.empty}
       ${memberId ? Prisma.sql`AND r.by_membership_id = ${memberId}::uuid` : Prisma.empty}
   `);
-  const refundParts = (r: { payments: Prisma.JsonValue }) => r.payments as unknown as { kind: string; name?: string; amount: number; status: string }[];
+  const refundParts = (r: { payments: Prisma.JsonValue }) => r.payments as unknown as { paymentId?: string; kind: string; name?: string; amount: number; status: string }[];
   const refunds = refundRows.flatMap(refundParts);
   const collections = await tx.posAccountEntry.findMany({ where: { branchId, kind: 'COLLECTION', reversedAt: null, createdAt: range, terminalId, byMembershipId: memberId },
     select: { amount: true, method: true } });

@@ -558,10 +558,11 @@ export class ClosingsService {
         if (!def) throw new BadRequestException('Ödeme kalemi bu işletmeye ait değil ya da arşivlenmiş.');
         if (def.kind === 'CASH') throw new BadRequestException('Nakit kalemi sayımdan hesaplanır; ayrıca beyan edilmez.');
         if (declaredOf.has(l.lineId)) throw new BadRequestException('Aynı ödeme kalemi iki kez gönderildi.');
+        if (l.declared < 0 && !(posSnapshot(existing) && l.declared === def.declared)) throw new BadRequestException('Kalem beyanı eksi olamaz.');
         declaredOf.set(l.lineId, l.declared);
       }
       // Arşivlenmiş kalem yalnızca daha önce beyan edildiyse ve hâlâ tutarı varsa saklanır.
-      const lines: DeclaredLine[] = d.lines.map((l) => ({ ...l, declared: declaredOf.get(l.id) ?? 0 })).filter((l) => !l.archived || l.declared > 0);
+      const lines: DeclaredLine[] = d.lines.map((l) => ({ ...l, declared: declaredOf.get(l.id) ?? 0 })).filter((l) => !l.archived || l.declared !== 0);
 
       let countSessionId: string | null = null;
       if (dto.countSessionId) {

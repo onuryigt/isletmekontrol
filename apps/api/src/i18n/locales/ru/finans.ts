@@ -414,6 +414,7 @@ const sozluk: Record<string, string> = {
   "Nakit akışı": "Денежный поток",
   "Nakit kalemi arşivlenemez: kasa sayımı bu kaleme yazılır.": "Позицию «Наличные» нельзя архивировать: в неё записывается пересчёт кассы.",
   "Nakit kalemi sayımdan hesaplanır; ayrıca beyan edilmez.": "Позиция «Наличные» рассчитывается по пересчёту; отдельно не указывается.",
+  "Kalem beyanı eksi olamaz.": "Заявленная сумма по строке не может быть отрицательной.",
   "Nakit kalemine kasa ödeme adı bağlanamaz: bütün nakit satışlar bu kaleme yazılır.": "К позиции «Наличные» нельзя привязать название оплаты кассы: все продажи за наличные записываются в неё.",
   "Net": "Нетто",
   "Net bakiye (TL)": "Чистое сальдо (TL)",

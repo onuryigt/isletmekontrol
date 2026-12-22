@@ -27,7 +27,7 @@ export function pickLine(p: Payment, lines: LineRow[], links: MethodLink[]): Lin
     ?? free.find(l => names.includes(norm(l.name)));
   if (named || p.kind === 'ACCOUNT') return named;
   const generic = (kind: string) => free.find(l => l.kind === kind && !l.labelMatch.length);
-  return (/(^|[^\p{L}])(havale|eft|fast)/u.test(norm(p.name)) ? generic('TRANSFER') : undefined) ?? generic('OTHER');
+  return (/(^|[^\p{L}])(havale\p{L}*|eft|fast)(?!\p{L})/u.test(norm(p.name)) ? generic('TRANSFER') : undefined) ?? generic('OTHER');
 }
 
 /** Ödemelerin kalemleri; gereken sistem kalemi yoksa açılır ve `lines` listesine eklenir. */
@@ -37,7 +37,8 @@ export async function freeLines(tx: Tx, accountId: string, businessId: string, l
   if (wanted.size) {
     const links = await tx.posPaymentMethod.findMany({ where: { businessId, archivedAt: null, kind: { in: ['ACCOUNT', 'OTHER'] }, closingLineId: { not: null } },
       select: { kind: true, name: true, closingLineId: true } });
-    for (const [key, p] of wanted) {
+    // Hep aynı sırayla açılır: aynı anda kapanan iki şube birbirinin açtığı kalemi karşılıklı beklemez.
+    for (const [key, p] of [...wanted].sort(([a], [b]) => (a < b ? -1 : 1))) {
       let line = pickLine(p, lines, links);
       if (!line) {
         line = await systemLine(tx, accountId, businessId, p.kind as keyof typeof SYSTEM, Math.max(-1, ...lines.map(l => l.sortOrder)) + 1);

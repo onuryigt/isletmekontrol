@@ -414,6 +414,7 @@ const sozluk: Record<string, string> = {
   "Nakit akışı": "Cash flow",
   "Nakit kalemi arşivlenemez: kasa sayımı bu kaleme yazılır.": "The cash line cannot be archived: the register count is recorded to this line.",
   "Nakit kalemi sayımdan hesaplanır; ayrıca beyan edilmez.": "The cash line is calculated from the count; it is not declared separately.",
+  "Kalem beyanı eksi olamaz.": "A line’s declared amount cannot be negative.",
   "Nakit kalemine kasa ödeme adı bağlanamaz: bütün nakit satışlar bu kaleme yazılır.": "A register payment name cannot be linked to the cash line: all cash sales are recorded to this line.",
   "Net": "Net",
   "Net bakiye (TL)": "Net balance (TL)",

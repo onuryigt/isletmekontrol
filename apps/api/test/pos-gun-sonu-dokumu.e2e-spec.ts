@@ -117,6 +117,65 @@ describe('gün sonu dökümü', () => {
   });
 });
 
+describe('bankaya bağlı kart kalemi', () => {
+  let k: Pos5;
+  beforeAll(async () => { k = await pos5Setup('Bankalı döküm', ['FINANCE'], false); });
+  afterAll(async () => k?.close());
+
+  it('kart iadesi ödemesinin banka kaleminden düşer, kalemler arasında kayma görünmez', async () => {
+    const panel = k.kit.api(k.A);
+    await panel.post('/finance/payment-lines').send({ businessId: k.A.businessId, kind: 'CARD', name: 'Garanti POS', labelMatch: ['Garanti'] }).expect(201);
+    const drawer = (await k.M().get('/pos/day-end').expect(200)).body;
+    const sessionId = (await k.M().post('/pos/drawers/' + drawer.id + '/open').send({ opening: 0 }).expect(200)).body.id;
+    const sell = async (item: string) => {
+      const t = await k.ticketWith(k.M(), [[item, 1]]);
+      const { ticket } = await k.kit.cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.card.id });
+      await k.db.query(`UPDATE pos_ticket_payments SET bank_name = 'Garanti' WHERE ticket_id = $1`, [ticket.id]);
+      return ticket;
+    };
+    await sell(k.items.kebap);
+    await k.kit.cmd(k.M(), await sell(k.items.tatli), { type: 'REFUND', reason: 'Ürün hatalı' });
+    await k.M().post('/pos/day-end').send({ sessionId, cash: 0, banks: [{ name: 'Garanti', amount: 30_000 }], mobile: 0, carryOver: 0 }).expect(200);
+    const { closing } = (await panel.get('/finance/closings/form').query({ branchId: k.A.branchId, businessDate: drawer.day }).expect(200)).body;
+    expect(closing.lines.filter((l: any) => l.kind === 'CARD').map((l: any) => [l.name, l.declared, l.system, l.diff])).toEqual([
+      ['Kredi kartı (banka POS)', 0, 0, 0], ['Garanti POS', 30_000, 30_000, 0]]);
+    expect(closing).toMatchObject({ totalDiff: 0, verdict: 'OK', undeclaredTotal: 0 });
+  });
+});
+
+describe('önceki günün cari iadesi', () => {
+  let k: Pos5;
+  beforeAll(async () => { k = await pos5Setup('Eksi kalem', ['FINANCE'], false); });
+  afterAll(async () => k?.close());
+
+  it('eksi kalan kalem kapanışı düzeltmeye engel olmaz, yeni eksi beyan girilemez', async () => {
+    const panel = k.kit.api(k.A);
+    await panel.put('/pos/ops/policy').send({ businessId: k.A.businessId, serviceChargeType: 'NONE', serviceChargeValue: 0,
+      serviceChargeAuto: false, serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [], onlyDefinedDiscounts: false, accountsEnabled: true }).expect(200);
+    const account = (await panel.post('/pos/payment-methods').send({ businessId: k.A.businessId, kind: 'ACCOUNT', name: 'Cari' }).expect(201)).body.id;
+    const drawer = (await k.M().get('/pos/day-end').expect(200)).body;
+    const sessionId = (await k.M().post('/pos/drawers/' + drawer.id + '/open').send({ opening: 0 }).expect(200)).body.id;
+    const partyId = (await k.M().post('/pos/accounts').send({ name: 'Örnek cari' }).expect(200)).body.id;
+    await panel.patch('/finance/parties/' + partyId).send({ allowNegative: true }).expect(200);
+    const sold = (await k.kit.cmd(k.M(), await k.ticketWith(k.M(), [[k.items.cay, 1]]), { type: 'PAY', paymentMethodId: account, partyId })).ticket;
+    const branch = [k.A.branchId];
+    await k.db.query(`UPDATE sales SET sold_at = sold_at - interval '2 days', business_date = business_date - 2 WHERE branch_id = $1`, branch);
+    await k.db.query(`UPDATE pos_tickets SET closed_at = closed_at - interval '2 days' WHERE branch_id = $1`, branch);
+    await k.db.query(`UPDATE pos_ticket_payments SET created_at = created_at - interval '2 days', settled_at = settled_at - interval '2 days'
+      WHERE ticket_id IN (SELECT id FROM pos_tickets WHERE branch_id = $1)`, branch);
+    await k.kit.cmd(k.M(), sold, { type: 'REFUND', reason: 'Ürün hatalı' });
+    await k.M().post('/pos/day-end').send({ sessionId, cash: 0, banks: [], mobile: 0, carryOver: 0 }).expect(200);
+    const { closing } = (await panel.get('/finance/closings/form').query({ branchId: k.A.branchId, businessDate: drawer.day }).expect(200)).body;
+    expect(closing.lines.find((l: any) => l.name === 'Cari hesap')).toMatchObject({ declared: -2_000, system: -2_000, undeclared: -2_000, diff: null });
+    const save = (change: (l: any) => number) => panel.put('/finance/closings').send({ branchId: k.A.branchId, businessDate: drawer.day, openingFloat: 0,
+      countedCash: 0, carryOver: 0, submit: true, acknowledgeWarnings: true, note: 'Kontrol edildi',
+      lines: closing.lines.filter((l: any) => l.kind !== 'CASH').map((l: any) => ({ lineId: l.lineId, declared: change(l) })) });
+    expect((await save(l => l.declared).expect(200)).body).toMatchObject({ note: 'Kontrol edildi', declaredTotal: -2_000, totalDiff: 0, verdict: 'OK' });
+    expect((await save(l => l.name === 'Cari hesap' ? -1_999 : l.declared).expect(400)).body.message).toBe('Kalem beyanı eksi olamaz.');
+    expect((await save(l => l.kind === 'CARD' ? -1 : l.declared).expect(400)).body.message).toBe('Kalem beyanı eksi olamaz.');
+  });
+});
+
 describe('yazar kasa tanımlıyken', () => {
   let k: Pos5;
   beforeAll(async () => { k = await pos5Setup('Cihazlı döküm', [], false); });
