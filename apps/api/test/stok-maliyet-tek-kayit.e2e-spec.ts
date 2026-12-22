@@ -154,6 +154,19 @@ describe('stokta maliyet ve tek kayıt', () => {
       }
     });
 
+    it('alış faturası: gramla yazılan kalem stoğa ve karta kuruşun altını kaybetmeden girer', async () => {
+      const supplierId = (await post('/finance/parties', { businessId: A.businessId, name: 'Tuzcu', isSupplier: true })).id;
+      // 10.000 g × 0,3 kuruş = 30 TL.
+      for (const [name, quantity, unitPrice, total, value] of [['Kaya tuzu', 10_000, 0.3, 3_000, 300], ['Çörek otu', 7_000, 1.43, 10_010, 1_430]] as const) {
+        const p = await card(name);
+        const f = await post('/finance/invoices', { branchId: A.branchId, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId: supplierId, documentNo: `TUZ-${name}`, documentDate: day(), lines: [{ productName: name, quantity, unit: 'g', unitPrice, vatRate: 1, stockProductId: p, stockUnitId: unit.g }] });
+        await post(`/finance/invoices/${f.id}/approve`, { acknowledgePriceDeviation: true });
+        expect((await cost(p)).cost).toBe(value);
+        const id = (await db.query(`SELECT id FROM stock_entries WHERE invoice_id = $1`, [f.id])).rows[0].id;
+        expect(await get(A, `/stock/entries/${id}`)).toMatchObject({ totalAmount: total });
+      }
+    });
+
     it('siparişte yazılan 0 fiyatı gerçek sıfırdır; değiştirilen fiyat yazıldığı gibi kalır', async () => {
       const supplierId = (await post('/finance/parties', { businessId: A.businessId, name: 'Hediye Veren', isSupplier: true })).id;
       const p = await card('Yulaf');

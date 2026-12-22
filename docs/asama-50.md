@@ -163,7 +163,8 @@ kartı çıkar.
   satırları fiyatsız yazılır.
 - **Varsayılan fiyat:** kartın maliyeti satırın birimine kuruşun altıyla çevrilir
   (3 TL/kg = 0,3 kuruş/g), yalnız satır tutarı yuvarlanır. Hedef kart kaynağın
-  maliyetini aynen alır. Satın alma siparişi, teslim ve stok girişi de böyledir;
+  maliyetini aynen alır. Satın alma siparişi, teslim, stok girişi ve
+  stoğa giren alış faturası da böyledir;
   siparişte `unitPrice` kesirli gelir, girişte aslı `exactUnitPrice` alanındadır.
 - **İptalde maliyet:** transfer, giriş ya da fatura iptal edilince kartın maliyeti
   bu belgeden geliyorsa kalan en yeni geçerli maliyet kaydına (kaynağı ne olursa
