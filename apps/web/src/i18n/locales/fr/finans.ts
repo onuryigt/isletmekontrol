@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  "Ürün değiştiği için stok kartı bağlantısı kaldırıldı.": "Le lien avec l’article en stock a été supprimé car le produit a changé.",
   ' · {n} dosya': ' · {n} fichiers',
   ' · {receipts} fiş': ' · {receipts} tickets',
   ' · Aralık çok geniş: ilk faturalar sayıldı, aralığı daraltın.': ' · Période trop large : seules les premières factures ont été comptées, réduisez la période.',
@@ -1407,6 +1408,10 @@ const dict: Dictionary = {
   'Ödeme sözü yok': 'Aucune promesse de paiement',
   'Kasadan nakit': 'Espèces prélevées en caisse',
   'Nakit (kasa dışı)': 'Espèces hors caisse',
+  'Depoyu yeniden seçin': 'Sélectionnez à nouveau le dépôt',
+  'Bu depo kullanılamıyor. Şubenin bir deposunu seçin veya stok girişini kaldırın.': 'Ce dépôt est indisponible. Choisissez un dépôt de cet établissement ou désactivez l’entrée en stock.',
+  'Kategoriyi yeniden seçin': 'Sélectionnez à nouveau la catégorie',
+  'Bu kategori kullanılamıyor. Başka bir kategori seçin veya seçimi kaldırın.': 'Cette catégorie est indisponible. Choisissez-en une autre ou effacez la sélection.',
   'Kayıt tamamlandı': 'Enregistrement effectué',
   'Kayıt tamamlandı ama dosya yüklenemedi.': 'L’enregistrement a été sauvegardé, mais le transfert du fichier a échoué.',
   'Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.': 'Votre session a changé. Ajoutez le fichier depuis le compte où vous avez enregistré cette opération.',
