@@ -342,4 +342,243 @@ describe('Kesintide ekranın gösterdiği tutar sunucunun tutarıdır', () => {
     }
     expect(discounted).toBeGreaterThan(15);
   });
+
+  /** İkinci kasanın işlemi: kendi anahtarıyla imzalar, ana kasa taşır. `hubAt`: ana kasanın işlemi aldığı an. */
+  async function relayOne(ticketId: string, version: number, e: Entry, lines: Map<string, string>, hubAt: number | null) {
+    const lineId = e.cmd.lineId as string | undefined;
+    const own = { ...e.cmd, clientOpId: e.opId, version, offline: true, clientAt: e.createdAt };
+    const sig = signOp(hubKey, { opId: e.opId, ticketId, kind: 'COMMAND', membershipId: waiter.membershipId, body: own });
+    const real = lineId ? (lines.get(lineId) ?? lineId) : undefined;
+    const origin = { terminalId: second.id, membershipId: waiter.membershipId, staffName: 'Mine Müdür', deviceTime: e.createdAt, sig, ...(hubAt === null ? {} : { hubAt }), ...(real && real !== lineId ? { lines: [{ tmp: lineId, id: real }] } : {}) };
+    const res = await terminal(device.deviceToken).post('/pos/hub/replay').send({ ...(hubAt === null ? {} : { sentAt: Date.now() }), ops: [{ kind: 'COMMAND', ticketId, body: { ...own, ...(real ? { lineId: real } : {}) }, origin }] }).expect(200);
+    const r = res.body.results[0];
+    if (r.status !== 'ok') throw new Error(`${e.cmd.type}: ${JSON.stringify(r.error)}`);
+    return r;
+  }
+
+  it('ileri saatli kayıt: ne kadar ileri olursa olsun sunucu eşitleme anını kullanır; ekran da aynı anı kullanır', async () => {
+    const future = () => [entry(ago(-60), add(id.cay))];
+    // Yalnız ileride açılacak pencere: indirim yok. Şimdi açık olan pencere: indirim var.
+    await between(-30, -90, { itemIds: [id.cay] });
+    await expectSame(sale(5), future(), 2_000);
+    await between(30, -30, { name: 'Şimdi', itemIds: [id.cay] });
+    const { server } = await expectSame(sale(5), future(), 1_000);
+    expect(Math.abs(Date.now() - Date.parse(server.lines[0].orderedAt))).toBeLessThan(MIN);
+    expect(server.promotionsAt).toBe(server.lines[0].orderedAt);
+  });
+
+  it('örnek 10071: son işlem pencerenin son dakikasında, ondan sonra gelen ekleme daha eski: adisyon indirimi kalır, eşitleme anı bakılmaz', async () => {
+    await between(90, 30, { scope: 'TICKET', effectType: 'AMOUNT', effectValue: 1_500, minSubtotal: 5_000, itemIds: [id.tost] });
+    const online = async (promoAt: Date | null) => {
+      let t = (await W().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+      t = (await cmd(W(), t, add(id.cay))).ticket;
+      t = (await cmd(W(), t, add(id.tost))).ticket;
+      t = (await cmd(W(), t, add(id.tost, 4, { note: 'Ayrı' }))).ticket;
+      await cmd(W(), t, { type: 'SEND' });
+      await openedAt(t.id, ago(200));
+      await db.query(`UPDATE pos_tickets SET promo_at = $2::timestamp WHERE id = $1`, [t.id, promoAt?.toISOString() ?? null]);
+      return (await W().get(`/pos/tickets/${t.id}`).expect(200)).body;
+    };
+    for (const [seen, total] of [[ago(31), 12_500], [null, 12_500], [ago(10), 14_000]] as const) {
+      const base = await online(seen);
+      const extra = base.lines.find((l: any) => l.quantity === 4);
+      // Silinecek kalem kayda geçmemiştir; ötekiler gitmiştir, yeni çay ayrı kalem olur.
+      await db.query(`UPDATE pos_ticket_lines SET sent_at = NULL WHERE id = $1`, [extra.id]);
+      const fresh = (await W().get(`/pos/tickets/${base.id}`).expect(200)).body;
+      await expectSame(fresh, [entry(ago(31), { type: 'REMOVE_LINE', lineId: extra.id }), entry(ago(120), add(id.cay))], total);
+    }
+  });
+
+  it('kapanmış adisyonun geçmişteki, tekrar gelen ve ayrıntı yanıtları sipariş ve hesap anını aynı taşır; tutar sonradan değişmez', async () => {
+    await between(60, 30, { itemIds: [id.cay] });
+    const base = sale(50);
+    const queue = [entry(ago(45), add(id.cay)), entry(ago(20), add(id.tost)), entry(ago(10), pay(11_000))];
+    const { server } = await expectSame(base, queue, 11_000);
+    expect(server.status).toBe('PAID');
+    const at = { promotionsAt: queue[1].createdAt, ordered: [queue[0].createdAt, queue[1].createdAt], total: 11_000, status: 'PAID' };
+    const read = (t: any) => ({ promotionsAt: t.promotionsAt, ordered: t.lines.map((l: any) => l.orderedAt), total: t.total, status: t.status });
+    expect(read(server)).toEqual(at);
+    expect(read((await W().get(`/pos/tickets/${base.id}`).expect(200)).body)).toEqual(at);
+    const detail = (await W().get(`/pos/receipts/${base.id}`).expect(200)).body;
+    expect(read(detail.ticket)).toEqual(at);
+    expect(read((await W().get(`/pos/ops/${queue[2].opId}`).expect(200)).body.ticket)).toEqual(at);
+    const again = (await W().post('/pos/replay').send({ ops: queue.map((e) => ({ kind: 'COMMAND', ticketId: base.id, body: { ...e.cmd, clientOpId: e.opId, version: 1, offline: true, clientAt: e.createdAt } })) }).expect(200)).body.results;
+    expect(again.map((r: any) => [r.status, read(r.ticket)])).toEqual(queue.map(() => ['duplicate', at]));
+  });
+
+  it('ödenmiş satış 12 saatten geç eşitlenirse: ekranda kapalı kalır; sunucu indirimi tanımaz, nakdi sessizce işlemez, adisyon açık kalır', async () => {
+    const H = 60;
+    await between(14 * H, 12 * H + 30, { itemIds: [id.cay] });
+    const base = sale(13 * H + 5);
+    const queue = [entry(ago(13 * H), add(id.cay)), entry(ago(12 * H + 50), pay(1_000))];
+    const k = await known();
+    const shown = applyOptimistic(base, queue.map((e) => ({ ...e, queued: true, outbox: true, closes: e.cmd.type === 'PAY' })), k.items, k.groups, k.pricing);
+    expect(shown).toMatchObject({ total: 1_000, remaining: 0, status: 'PAID', promotionsAt: queue[0].createdAt });
+    const t = await openOffline(base.id, new Date(base.openedAt));
+    const after = await sync(base.id, t.version, [queue[0]]);
+    expect(after).toMatchObject({ total: 2_000, status: 'OPEN' });
+    const body = { ...queue[1].cmd, clientOpId: queue[1].opId, version: after.version, offline: true, clientAt: queue[1].createdAt };
+    const r = (await W().post('/pos/replay').send({ ops: [{ kind: 'COMMAND', ticketId: base.id, body }] }).expect(200)).body.results[0];
+    expect(r).toMatchObject({ status: 'error', error: { code: 'POS_OFFLINE_PAY_STALE' } });
+    expect((await W().get(`/pos/tickets/${base.id}`).expect(200)).body).toMatchObject({ total: 2_000, paidTotal: 0, status: 'OPEN' });
+  });
+
+  it('kısmi ödemeden sonra kampanya donar: sonradan pencerede eklenen ürün indirim almaz; indirimli adisyonda ekran tutar uydurmaz, durur', async () => {
+    await between(60, 10, { itemIds: [id.cay, id.tost] });
+    const later = (left: number) => [entry(ago(40), { ...pay(200), expectedRemaining: left }), entry(ago(35), add(id.cay, 2)), entry(ago(5), add(id.simit, 1, { note: 'Ayrı' })), entry(ago(4), { type: 'SET_CUSTOMER', customer: '05321234567' })];
+    // İndirimsiz simidin ödemesinden sonra: 3,33 + 40,00 + 3,33, ödenen 2,00.
+    const { own, second: other, server } = await expectSame(sale(55), [entry(ago(50), add(id.simit)), ...later(333)], 4_666);
+    expect([own.remaining, other.remaining, server.remaining]).toEqual([4_466, 4_466, 4_466]);
+    // İndirimli tostun ödemesinden sonra: 50,00 + 40,00 + 3,33. Dağıtımı sunucu bilir.
+    const base = sale(55);
+    const queue = [entry(ago(50), add(id.tost)), ...later(5_000)];
+    const s = screens(base, queue, await known());
+    expect([s.own.localPriceIssue, s.second.localPriceIssue]).toEqual(['INCOMPLETE', 'INCOMPLETE']);
+    expect(s.hub).not.toHaveProperty('net');
+    const t = await openOffline(base.id, new Date(base.openedAt));
+    expect(await sync(base.id, t.version, queue)).toMatchObject({ total: 9_333, promoTotal: 5_000, remaining: 9_133 });
+  });
+
+  it('cihaz saatini geri alan çalışan: sunucunun kabul ettiği ve etmediği anlar', async () => {
+    const H = 60;
+    // Kampanya 12,5 saat önce başladı, yarım saat önce bitti.
+    await between(12.5 * H, 30, { itemIds: [id.cay] });
+    const online = async (minutes: number) => {
+      const t = (await W().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+      await openedAt(t.id, ago(minutes));
+      return (await sync(t.id, t.version, [entry(ago(45), add(id.cay))])).total;
+    };
+    const offline = async (open: number, item: number) => {
+      const t = await openOffline(randomUUID(), ago(open));
+      return (await sync(t.id, t.version, [entry(ago(item), add(id.cay))])).total;
+    };
+    // Açılışı sunucuda olan adisyon: açılıştan 5 dakikadan öncesi kabul edilmez.
+    expect(await online(0)).toBe(2_000);
+    expect(await online(38)).toBe(2_000);
+    expect(await online(41)).toBe(1_000);
+    // Açılışı da geri tarihli gönderilen yeni adisyon: 12 saate kadar bitmiş indirim alınır (bilinen, sahibin kabul ettiği açık).
+    expect(await offline(45, 45)).toBe(1_000);
+    expect(await offline(11.9 * H, 11.9 * H)).toBe(1_000);
+    // 12 saatten eskisi ve açılışa uymayan beyan reddedilir: sunucu saati, indirim yok.
+    expect(await offline(12.1 * H, 12.1 * H)).toBe(2_000);
+    expect(await offline(20, 45)).toBe(2_000);
+    // İz: kasanın bildirdiği an olay kaydında, gerçek kayıt anı kalemde durur.
+    const row = (await db.query(`SELECT e.offline, e.client_at < now() AT TIME ZONE 'UTC' - interval '11 hours' AS old, l.created_at > now() AT TIME ZONE 'UTC' - interval '5 minutes' AS fresh
+      FROM pos_ticket_events e JOIN pos_ticket_lines l ON l.ticket_id = e.ticket_id WHERE e.type = 'ADD_ITEM' AND e.client_at IS NOT NULL ORDER BY e.client_at DESC`)).rows;
+    expect(row.filter((x) => x.offline && x.old && x.fresh).length).toBeGreaterThan(0);
+    // Yöneticinin kapattığı kampanya hiçbir beyanla geri gelmez.
+    for (const p of (await api(A).get(P).query({ businessId: A.businessId }).expect(200)).body.promotions) if (!p.archivedAt) await api(A).patch(`${P}/${p.id}`).send({ active: false }).expect(200);
+    expect(await offline(45, 45)).toBe(2_000);
+  });
+
+  it('ikinci kasanın beyanı: ana kasanın aldığı andan 5 dakikaya kadar ileri kabul edilir, geri tarih 12 saate kadar geçer; ana kasa saati bilinmiyorsa sınır aktarım anıdır', async () => {
+    await between(60, 30, { itemIds: [id.cay] });
+    const price = async (claimed: number, hubAt: number | null) => {
+      const base = await openOffline(randomUUID(), ago(100));
+      return (await relayOne(base.id, base.version, entry(ago(claimed), add(id.cay)), new Map(), hubAt === null ? null : ago(hubAt).getTime())).ticket.total;
+    };
+    // Ana kasa pencerede almış, ikinci kasanın saati 4 dakika ileride: kendi beyanı (pencere dışı) geçerlidir.
+    expect(await price(29, 33)).toBe(2_000);
+    // 10 dakika ileriyse ana kasanın aldığı an geçerlidir.
+    expect(await price(25, 35)).toBe(1_000);
+    expect(await price(45, 45)).toBe(1_000);
+    expect(await price(45, null)).toBe(1_000);
+    // Ana kasa şimdi almış, ikinci kasa 45 dakika öncesini söylüyor: gerçek kesintiden ayrılamaz, kabul edilir.
+    expect(await price(45, 0)).toBe(1_000);
+  });
+
+  it('rastgele kuyruklar, iki kasa: kısmi ödeme, gönderim, not, kişi; her adımda yeniden yüklenen ekran sunucunun son tutarını gösterir', async () => {
+    let s = 41_202;
+    const next = () => ((s = (Math.imul(s, 1_103_515_245) + 12_345) & 0x7fffffff) >> 8) / 0x7fffff;
+    const pick = <T>(a: readonly T[]): T => a[Math.min(a.length - 1, Math.floor(next() * a.length))];
+    const hit = { promo: 0, partPaid: 0, relayed: 0, reloads: 0, stopped: 0 };
+    for (let round = 0; round < 5; round++) {
+      for (const p of (await api(A).get(P).query({ businessId: A.businessId }).expect(200)).body.promotions) if (!p.archivedAt) await api(A).patch(`${P}/${p.id}`).send({ archived: true }).expect(200);
+      for (let i = 0; i < 3; i++) {
+        const [from, to] = pick([[70, 40], [50, 20], [30, 5], [200, 100]] as const);
+        await between(from, to, { name: `K${i}`, priority: i, stackable: next() < 0.6, scope: pick(['LINE', 'TICKET']), effectType: pick(['PERCENT', 'AMOUNT']), effectValue: pick([250, 1_500, 3_333]), ...pick([{ itemIds: [id.simit, id.cay] }, { categoryIds: [id.icecek] }, {}]), ...(next() < 0.3 ? { requireCustomer: true } : {}) });
+      }
+      const k = await known();
+      for (let n = 0; n < 8; n++) {
+        const base = sale(66);
+        const queue: Entry[] = [];
+        const alive: Entry[] = [];
+        let at = 65;
+        let paid = false;
+        const live = () => screens(base, queue, k).own;
+        for (let i = 0, len = 4 + Math.floor(next() * 5); i < len; i++) {
+          at -= 1 + Math.floor(next() * 7);
+          const when = ago(Math.max(0, at + (next() < 0.2 ? 2 : 0)));
+          const target = alive.length ? pick(alive) : null;
+          const kind = target ? pick(['ADD', 'ADD', 'ADD', 'QTY', 'REMOVE', 'CUSTOMER', 'NOTE', 'SEND', 'PAY']) : 'ADD';
+          if (kind === 'ADD') {
+            const e = entry(when, add(pick([id.tost, id.cay, id.simit, id.sarap]), 1 + Math.floor(next() * 3), next() < 0.7 ? { note: `Ayrı ${i}` } : {}));
+            queue.push(e);
+            // Yalın eklemenin katıldığı kalemin kimliği değişebilir: yalnız notlular sonradan değiştirilir.
+            if (e.cmd.note) alive.push(e);
+          } else if (kind === 'QTY' && !paid) queue.push(entry(when, { type: 'SET_QUANTITY', lineId: tmp(target!), quantity: 1 + Math.floor(next() * 5) }));
+          else if (kind === 'REMOVE' && !paid && alive.length > 1) {
+            queue.push(entry(when, { type: 'REMOVE_LINE', lineId: tmp(target!) }));
+            alive.splice(alive.indexOf(target!), 1);
+          } else if (kind === 'CUSTOMER') queue.push(entry(when, { type: 'SET_CUSTOMER', customer: '05321234567' }));
+          else if (kind === 'NOTE') queue.push(entry(when, { type: 'SET_INFO', guestCount: 1 + Math.floor(next() * 4) }));
+          // Ödeme kalemleri kayda geçirir: ondan sonra yeni ürün yoksa sunucu boş gönderimi reddeder.
+          else if (kind === 'SEND' && !paid) {
+            queue.push(entry(when, { type: 'SEND' }));
+            alive.splice(0);
+          } else if (kind === 'PAY' && !paid && live().total > 200) {
+            const left = live().remaining ?? live().total;
+            queue.push(entry(when, { ...pay(100), expectedRemaining: left }));
+            paid = true;
+          }
+        }
+        // Kira kasadan kasaya geçince sunucu eski kalemin azaltılmasını reddeder (ayrı bulgu): öyle kuyruk tek kasadan gelir.
+        const edits = queue.some((e) => ['SET_QUANTITY', 'REMOVE_LINE'].includes(e.cmd.type));
+        const relay = new Set(queue.flatMap((e) => (!edits && e.cmd.type !== 'PAY' && next() < 0.6 ? [e.opId] : [])));
+        const want = screens(base, queue, k);
+        const name = JSON.stringify({ round, n, queue: queue.map((e) => [e.createdAt.slice(11, 19), e.cmd.type, e.cmd.quantity, e.cmd.note]) });
+        let ticket = await openOffline(base.id, new Date(base.openedAt));
+        const lines = new Map<string, string>();
+        const seen: [number, unknown, number][] = [];
+        for (const [i, e] of queue.entries()) {
+          // Kalan kuyrukla ekran: kasa bu adımda yeniden açılsa göreceği.
+          const rest = queue.slice(i).map((x) => ({ ...x, cmd: { ...x.cmd, ...(x.cmd.lineId ? { lineId: lines.get(x.cmd.lineId as string) ?? x.cmd.lineId } : {}) } }));
+          const v = screens(wire(ticket), wire(rest), k);
+          if (v.own.localPriceIssue) {
+            // Yalnız indirimli ve bir kısmı ödenmiş adisyonda durur; tahminle tutar göstermez.
+            expect({ name, i, paid, promo: !!live().promoTotal || !!ticket.promoTotal }).toEqual({ name, i, paid: true, promo: true });
+            hit.stopped++;
+          } else seen.push([i, money(v.own), v.own.remaining], [i, money(v.second), v.second.remaining!]);
+          if (relay.has(e.opId)) {
+            const r = await relayOne(base.id, ticket.version, e, lines, Date.parse(e.createdAt) + Math.round((next() * 6 - 3) * MIN));
+            if (r.addedLineIds?.length) lines.set(tmp(e), r.addedLineIds[0]);
+            ticket = r.ticket;
+            hit.relayed++;
+          } else {
+            const mapped = e.cmd.lineId ? { ...e, cmd: { ...e.cmd, lineId: lines.get(e.cmd.lineId as string) ?? e.cmd.lineId } } : e;
+            const body = { ...mapped.cmd, clientOpId: e.opId, version: ticket.version, offline: true, clientAt: e.createdAt };
+            const r = (await W().post('/pos/replay').send({ ops: [{ kind: 'COMMAND', ticketId: base.id, body }] }).expect(200)).body.results[0];
+            if (r.status !== 'ok') throw new Error(`${name} ${e.cmd.type}: ${JSON.stringify(r.error)}`);
+            if (r.addedLineIds?.length) lines.set(tmp(e), r.addedLineIds[0]);
+            ticket = r.ticket;
+          }
+        }
+        if (!want.own.localPriceIssue) {
+          expect({ name, m: money(want.own) }).toEqual({ name, m: money(ticket) });
+          expect({ name, m: money(want.second) }).toEqual({ name, m: money(ticket) });
+        }
+        for (const [i, m, left] of seen) {
+          expect({ name, i, m }).toEqual({ name, i, m: money(ticket) });
+          if (left !== undefined) expect({ name, i, left }).toEqual({ name, i, left: ticket.remaining });
+          hit.reloads++;
+        }
+        if (ticket.promoTotal) hit.promo++;
+        if (paid) hit.partPaid++;
+      }
+    }
+    expect(hit.promo).toBeGreaterThan(10);
+    expect(hit.partPaid).toBeGreaterThan(5);
+    expect(hit.relayed).toBeGreaterThan(20);
+    expect(hit.reloads).toBeGreaterThan(200);
+  });
 });
