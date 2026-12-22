@@ -865,7 +865,8 @@ export class HubLink {
     const kitchenCheck = old.jobs.length > 0 || old.missed.length > 0;
     const missed: HubPrintReport['missed'] = plan.missed.map(m => ({ station: m.station, reason: 'NO_PRINTER' }));
     // Çekmeceyi yalnız parayı alan cihaz açar. İstemcinin kendi fişini tekrarlama.
-    const bills = marks.length ? [] : receiptJobs(kit, opId, ticket, lines, [{
+    const hasReceipt = marks.some(mark => mark.endsWith(':RECEIPT'));
+    const bills = hasReceipt ? [] : receiptJobs(kit, opId, ticket, lines, [{
       name: m?.name ?? 'Nakit', amount, tendered: cmd.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: false,
     }], e.staffName, closes, when);
     const jobs = [...plan.jobs, ...bills];
@@ -875,7 +876,7 @@ export class HubLink {
     const planned = paymentPrintState(jobs, {});
     const kitchenMarks = printedMarks(plan.jobs, Object.fromEntries(plan.jobs.map(j => [j.id, { ok: true }])));
     const intent: HubPrintIntent = {
-      state: 'printing', marks: [...marks, ...planned.marks, ...kitchenMarks],
+      state: 'printing', marks: [...new Set([...marks, ...planned.marks, ...kitchenMarks])],
       lines: plan.jobs.length ? plan.fresh.map(l => ({ id: l.id, quantity: l.quantity })) : [],
       label: `${label} fişi`, at: this.now(),
     };
@@ -904,29 +905,31 @@ export class HubLink {
       } catch {
         results = {};
       }
-      // Belirsiz mutfak baskısında yeniden basmak yerine kasiyeri uyar.
-      const uncertain = plan.jobs.filter(j => uncertainPrint(results[j.id]));
+      // Gerçek sonucu geç yanıt için sakla. Yeniden basmayı önleyen
+      // işaretlerde ise fiş ve mutfak işlerinin ikisini de koru.
+      const uncertain = jobs.filter(j => uncertainPrint(results[j.id]));
+      const kitchenPending = uncertain.some(j => j.kind === 'KITCHEN');
+      const billPending = uncertain.some(j => j.kind === 'RECEIPT');
+      const { pending } = paymentPrintState(jobs, results);
       const guarded = { ...results };
       for (const j of uncertain) guarded[j.id] = { ok: true, at: this.now() };
-      const state = paymentPrintState(jobs, guarded);
-      const combined = [...marks, ...state.marks];
+      const combined = [...marks, ...printedMarks(jobs, guarded)];
       if (plan.jobs.some(j => guarded[j.id]?.ok)) markSent(e.ticketId, plan.fresh, this.store);
-      const pending = state.pending;
       const cur = this.d.outbox.byOp(opId);
       if (cur?.cmd) await this.d.outbox.update(cur.seq, {
         ...(combined.length ? { cmd: { ...cur.cmd, localPrinted: combined } as TicketCommand } : {}),
         pendingPaymentPrint: pending.length ? pending : undefined,
-        hubPrint: { ...intent, state: pending.length || uncertain.length ? 'unsure' : 'done', marks: combined },
+        hubPrint: { ...intent, state: uncertain.length ? 'unsure' : 'done', marks: combined },
       });
       const failed = jobs.filter(j => !results[j.id]?.ok && !uncertainPrint(results[j.id]))
         .map(j => ({ station: (j.kind === 'KITCHEN' ? 'Mutfak · ' : '') + j.printer.name, reason: 'FAILED' as const }));
       const report: HubPrintReport = {
         by: 'hub', done: true, marks: combined, missed: [...missed, ...failed],
-        ...(pending.length ? { unsure: true } : {}),
-        ...(kitchenCheck || uncertain.length ? { kitchenCheck: true } : {}),
+        ...(billPending ? { unsure: true } : {}),
+        ...(kitchenCheck || kitchenPending ? { kitchenCheck: true } : {}),
       };
-      if (pending.length) {
-        const text = label + ': Fiş veya çekmece sonucu belirsiz. Tekrar göndermeden önce kontrol edin.';
+      if (billPending) {
+        const text = label + ': Fiş veya çekmece sonucu belirsiz. Otomatik tekrarlanmaz. Tekrar göndermeden önce kontrol edin.';
         this.printIssue = { at: this.now(), text };
         this.d.notify?.('warning', text);
       }
@@ -1255,7 +1258,7 @@ export function missedText(r: Pick<HubPrintReport, 'missed' | 'kitchenCheck'>): 
 export function describeHubPrint(r: HubPrintReport, payment = false): { severity: 'info' | 'warning'; text: string } | null {
   if (payment) {
     const alerts = [];
-    if (r.unsure) alerts.push('Ana kasada fiş veya çekmece sonucu belirsiz. Tekrar göndermeden önce kontrol edin.');
+    if (r.unsure) alerts.push('Ana kasada fiş veya çekmece sonucu belirsiz. Otomatik tekrarlanmaz. Tekrar göndermeden önce kontrol edin.');
     if (r.missed.length || r.kitchenCheck) alerts.push(`Ödeme fişi (ana kasa): ${missedText(r)}`);
     if (alerts.length) return { severity: 'warning', text: alerts.join(' ') };
     return null;
