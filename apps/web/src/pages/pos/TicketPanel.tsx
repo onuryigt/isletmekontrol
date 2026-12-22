@@ -79,6 +79,7 @@ export function TicketPanel({
   headerAction, quickActions,
   offlineHint,
   offlineOk,
+  offlineSplit,
   confirmPayment,
   fKeys,
   onPayScreen,
@@ -137,6 +138,7 @@ export function TicketPanel({
   offlineHint?: string | null;
   /** POS-10b: kesikken bu yöntemle ödeme kuyruğa yazılabilir (nakit; ayarla kart "sonra eşle"): düğmesi `offlineHint`e rağmen açık. */
   offlineOk?(m: Method | null): boolean;
+  offlineSplit?: boolean;
   // ---- POS-5 ----
   /** Yöntem → kısayol (F1–F12); verilmezse F8 nakit / F9 kart. */
   confirmPayment?: boolean;
@@ -418,7 +420,8 @@ export function TicketPanel({
         {canPay && !settled && (!!fastMethods.length || onSplit) && <Stack direction="row" gap={0.75} sx={{ mb: 1, '& .MuiButton-endIcon': { display: 'none' } }}>
           {fastMethods.map(payButton)}
           {onSplit && <Button variant="outlined" color="inherit" startIcon={<CallSplitIcon />} onClick={onSplit}
-            disabled={!ticket?.id || !hasLines || busy || locked || !!offlineHint || !!payBlocked}
+            disabled={!ticket?.id || !hasLines || busy || locked || (!!offlineHint && !offlineSplit) || !!payBlocked}
+            aria-description={offlineSplit ? t('Kalanı eşit böl ve nakit al', 'Split the balance into equal cash payments') : undefined}
             sx={{ bgcolor: ds.surface, minHeight: 48, px: 0.5, minWidth: 0, flex: 1, borderColor: ds.line2 }}>{t('Böl', 'Split')}</Button>}
         </Stack>}
         <Stack direction="row" gap={0.75} sx={{ '& > *':  { flex: 1, minWidth: 0 } }}>

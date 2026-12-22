@@ -286,7 +286,7 @@ export function useTicket(
 
   /** POS-10b: ödemeyi kalıcı kuyruğa yazar; çevrimiçiyse sunucunun yanıtını bekler, kesikse iyimser (yerelde kapanmış) hali döner. */
   const queuePay = useCallback(
-    async (cmd: PayCommand, opId: string, label?: string, force = false): Promise<{ ticket: Ticket; queued: boolean }> => {
+    async (cmd: PayCommand, opId: string, label?: string, force = false, source: 'new' | 'recovery' = 'new'): Promise<{ ticket: Ticket; queued: boolean }> => {
       if (!rt.policy.enabled) throw new ApiError(0, 'Bu işletmede çevrimdışı satış kapalı: ödeme bağlantı gelince alınır.', 'POS_OFFLINE_DISABLED');
       const staff = rt.staff;
       if (!staff) throw new ApiError(401, 'Oturum düştü. PIN ile yeniden giriş yapın.', 'POS_SESSION_REQUIRED');
@@ -299,6 +299,12 @@ export function useTicket(
         throw new ApiError(409, 'Net tutar doğrulanamadı. Ana kasadan kontrol etmeden ödeme almayın.', 'POS_HUB_PRICE_UNKNOWN');
       }
       const left = typeof before.remaining === 'number' ? before.remaining : Math.max(0, before.total - (before.paidTotal ?? 0) - (before.pendingTotal ?? 0));
+      // Doğrulama sürerken diğer kasadan bir ödeme veya tutar değişikliği gelebilir.
+      // Yanıtı kaybolmuş, zaten gönderilen nakdi ise ilk tutar ve işlem kimliğiyle koru.
+      if (source === 'new' && (before.status !== 'OPEN' || (cmd.expectedRemaining != null && cmd.expectedRemaining !== left) ||
+          !Number.isSafeInteger(cmd.amount) || (cmd.amount ?? 0) <= 0 || (cmd.amount ?? 0) > left)) {
+        throw new ApiError(409, 'Kalan tutar değişti. Para almadan önce adisyonu yeniden kontrol edin.', 'POS_PAY_CHANGED');
+      }
       const closes = (cmd.amount ?? 0) >= left && rt.autoCloseOnPaid;
       const draft: NewOutboxEntry = {
         opId, terminalId: rt.terminalId, ticketId: tid, kind: 'COMMAND', cmd, membershipId: staff.membershipId, staffName: staff.name,
@@ -435,7 +441,7 @@ export function useTicket(
         if (o.cashFallback && simpleCash && !cmd.approval && !st && ticketId === idRef.current && rt.staff?.membershipId === staff.membershipId &&
             rt.policy.enabled && rt.policy.allowCash && expectedRemaining !== undefined) {
           try {
-            return await queuePay({ ...cmd, mode: 'AMOUNT', expectedRemaining }, opId, o.label);
+            return await queuePay({ ...cmd, mode: 'AMOUNT', expectedRemaining }, opId, o.label, false, 'recovery');
           } catch {
             // A failed enqueue cannot tell us whether the original PAY reached
             // the server. Preserve that original key for reconciliation below.
