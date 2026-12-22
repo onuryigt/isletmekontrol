@@ -30,7 +30,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { ConfirmDialog, ErrorAlert, PageHeader } from '../../../components/common';
 import { applyMultiplier, type ReadDraft, type ReadResult, type ResolvedMatch, type UploadResult, useInvoiceReader } from '../../../lib/ebelge';
@@ -436,7 +436,7 @@ export function InvoiceFormDialog(props: {
       // Depolama doluysa ya da kapalıysa saklanmaz; form yine çalışır.
     }
   }, [page, invoice, dirty, d, incomingId, storeKey]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!page || !dirty) return;
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault();

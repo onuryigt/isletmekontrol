@@ -3,7 +3,6 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
-  "Kayıt tamamlandı ama dosya yüklenemedi.": "تم حفظ السجل لكن تعذر رفع الملف.",
   ' · {n} dosya': ' · الملفات: {n}',
   ' · {receipts} fiş': ' · {receipts} إيصال',
   ' · Aralık çok geniş: ilk faturalar sayıldı, aralığı daraltın.': ' · النطاق واسع جدًا: احتُسبت الفواتير الأولى فقط، ضيّقوا النطاق.',
@@ -1409,6 +1408,7 @@ const dict: Dictionary = {
   'Kasadan nakit': 'نقداً من الصندوق',
   'Nakit (kasa dışı)': 'نقداً خارج الصندوق',
   'Kayıt tamamlandı': 'تم حفظ السجل',
+  'Kayıt tamamlandı ama dosya yüklenemedi.': 'تم حفظ السجل لكن تعذر رفع الملف.',
   'Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.': 'تغيّرت جلستك. أضف الملف من الحساب الذي حُفظ السجل فيه.',
   'Dosya yüklenemedi. Tekrar denediğinizde yalnızca dosya gönderilir.': 'تعذّر رفع الملف. عند إعادة المحاولة سيتم إرسال الملف فقط.',
   'Ödeme yöntemi bulunamadı. Listeyi yenilemek için Tekrar dene’ye basın.': 'لم يتم العثور على وسيلة دفع. اضغط على «إعادة المحاولة» لتحديث القائمة.',

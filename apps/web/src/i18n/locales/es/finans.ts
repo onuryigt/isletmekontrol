@@ -3,7 +3,6 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
-  "Kayıt tamamlandı ama dosya yüklenemedi.": "Se guardó el registro, pero no se pudo subir el archivo.",
   ' · {n} dosya': ' · {n} archivos',
   ' · {receipts} fiş': ' · {receipts} tiques',
   ' · Aralık çok geniş: ilk faturalar sayıldı, aralığı daraltın.': ' · Intervalo demasiado amplio: solo se contaron las primeras facturas; reduzca el intervalo.',
@@ -1409,6 +1408,7 @@ const dict: Dictionary = {
   'Kasadan nakit': 'Efectivo de la caja',
   'Nakit (kasa dışı)': 'Efectivo fuera de caja',
   'Kayıt tamamlandı': 'Registro guardado',
+  'Kayıt tamamlandı ama dosya yüklenemedi.': 'Se guardó el registro, pero no se pudo subir el archivo.',
   'Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.': 'Tu sesión ha cambiado. Añade el archivo desde la cuenta en la que guardaste el registro.',
   'Dosya yüklenemedi. Tekrar denediğinizde yalnızca dosya gönderilir.': 'No se pudo subir el archivo. Al reintentar solo se enviará el archivo.',
   'Ödeme yöntemi bulunamadı. Listeyi yenilemek için Tekrar dene’ye basın.': 'No hay métodos de pago. Pulsa «Reintentar» para actualizar la lista.',

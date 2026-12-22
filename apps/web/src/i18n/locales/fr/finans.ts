@@ -3,7 +3,6 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
-  "Kayıt tamamlandı ama dosya yüklenemedi.": "L’enregistrement a été sauvegardé, mais le transfert du fichier a échoué.",
   ' · {n} dosya': ' · {n} fichiers',
   ' · {receipts} fiş': ' · {receipts} tickets',
   ' · Aralık çok geniş: ilk faturalar sayıldı, aralığı daraltın.': ' · Période trop large : seules les premières factures ont été comptées, réduisez la période.',
@@ -1409,6 +1408,7 @@ const dict: Dictionary = {
   'Kasadan nakit': 'Espèces prélevées en caisse',
   'Nakit (kasa dışı)': 'Espèces hors caisse',
   'Kayıt tamamlandı': 'Enregistrement effectué',
+  'Kayıt tamamlandı ama dosya yüklenemedi.': 'L’enregistrement a été sauvegardé, mais le transfert du fichier a échoué.',
   'Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.': 'Votre session a changé. Ajoutez le fichier depuis le compte où vous avez enregistré cette opération.',
   'Dosya yüklenemedi. Tekrar denediğinizde yalnızca dosya gönderilir.': 'Échec du transfert. Si vous réessayez, seul le fichier sera envoyé.',
   'Ödeme yöntemi bulunamadı. Listeyi yenilemek için Tekrar dene’ye basın.': 'Aucun moyen de paiement trouvé. Choisissez « Réessayer » pour actualiser la liste.',

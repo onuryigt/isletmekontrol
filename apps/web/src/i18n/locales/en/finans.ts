@@ -3,7 +3,6 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
-  "Kayıt tamamlandı ama dosya yüklenemedi.": "The record was saved, but the file upload failed.",
   ' · {n} dosya': ' · {n} files',
   ' · {receipts} fiş': ' · {receipts} receipts',
   ' · Aralık çok geniş: ilk faturalar sayıldı, aralığı daraltın.': ' · Range too wide: only the first invoices were counted, narrow the range.',
@@ -1409,6 +1408,7 @@ const dict: Dictionary = {
   'Kasadan nakit': 'Cash from register',
   'Nakit (kasa dışı)': 'Cash outside register',
   'Kayıt tamamlandı': 'Record saved',
+  'Kayıt tamamlandı ama dosya yüklenemedi.': 'The record was saved, but the file upload failed.',
   'Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.': 'Your session changed. Add the file from the account where the record was saved.',
   'Dosya yüklenemedi. Tekrar denediğinizde yalnızca dosya gönderilir.': 'The upload failed. Trying again will only upload the file.',
   'Ödeme yöntemi bulunamadı. Listeyi yenilemek için Tekrar dene’ye basın.': 'No payment methods found. Select Try again to refresh the list.',

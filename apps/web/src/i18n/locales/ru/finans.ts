@@ -3,7 +3,6 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
-  "Kayıt tamamlandı ama dosya yüklenemedi.": "Запись сохранена, но файл загрузить не удалось.",
   ' · {n} dosya': ' · файлов: {n}',
   ' · {receipts} fiş': ' · {receipts} чек.',
   ' · Aralık çok geniş: ilk faturalar sayıldı, aralığı daraltın.': ' · Слишком широкий период: учтены только первые счета, сузьте период.',
@@ -1409,6 +1408,7 @@ const dict: Dictionary = {
   'Kasadan nakit': 'Наличные из кассы',
   'Nakit (kasa dışı)': 'Наличные вне кассы',
   'Kayıt tamamlandı': 'Запись сохранена',
+  'Kayıt tamamlandı ama dosya yüklenemedi.': 'Запись сохранена, но файл загрузить не удалось.',
   'Oturum değişti. Dosyayı kaydın bulunduğu hesaptan ekleyin.': 'Сеанс изменился. Добавьте файл из учётной записи, в которой сохранили данные.',
   'Dosya yüklenemedi. Tekrar denediğinizde yalnızca dosya gönderilir.': 'Не удалось загрузить файл. При повторной попытке будет отправлен только файл.',
   'Ödeme yöntemi bulunamadı. Listeyi yenilemek için Tekrar dene’ye basın.': 'Способы оплаты не найдены. Нажмите «Повторить», чтобы обновить список.',
