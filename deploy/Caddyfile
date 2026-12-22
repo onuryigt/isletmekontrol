@@ -5,11 +5,22 @@
 # STAFF_SITE_ADDRESS (isteğe bağlı): platform ekibinin adresi, ör. crm.alanadi.com.
 # Aynı uygulamayı gösterir; tarayıcı bu adreste yönetim panelini /panel altında
 # açar (apps/web/src/lib/staffSite.ts). Boşsa Caddy yalnız SITE_ADDRESS'i dinler.
+# EXTRA_SITE_ADDRESSES (isteğe bağlı): aynı uygulamayı gösteren başka adresler,
+# boşlukla ayrılır. TLS'i öndeki bir vekil karşılıyorsa http:// ile yazılır.
+# Burada olmayan bir ad gelirse Caddy boş gövdeyle 200 döner; yeni adres
+# yayına alınırken yalnız koda değil yanıtın gövdesine de bakılmalı.
+# TRUSTED_PROXY_ADDRESSES (isteğe bağlı): öndeki vekilin bu Caddy'nin gördüğü
+# adresi, ör. 172.18.0.1/32. Yalnız doğrulanmış vekil yazılır. Boşsa istemci
+# adresi bağlantının kendisinden alınır, gelen X-Forwarded-For sayılmaz.
 {
 	email {$ACME_EMAIL}
+	servers {
+		trusted_proxies static {$TRUSTED_PROXY_ADDRESSES}
+		trusted_proxies_strict
+	}
 }
 
-{$SITE_ADDRESS} {$STAFF_SITE_ADDRESS} {
+{$SITE_ADDRESS} {$STAFF_SITE_ADDRESS} {$EXTRA_SITE_ADDRESSES} {
 	encode zstd gzip
 
 	header {
@@ -32,6 +43,8 @@
 	handle_path /api/* {
 		reverse_proxy api:3000 {
 			header_up X-Request-Id {http.request.uuid}
+			# API tek vekil sayar (TRUST_PROXY=1): zincir yerine gerçek istemci adresi gider.
+			header_up X-Forwarded-For {client_ip}
 			# Satış ekranının canlı akışı (SSE, /pos/stream) beklemeden iletilsin.
 			flush_interval -1
 			health_uri /health
@@ -44,6 +57,7 @@
 	handle /.well-known/oauth-* {
 		reverse_proxy api:3000 {
 			header_up X-Request-Id {http.request.uuid}
+			header_up X-Forwarded-For {client_ip}
 		}
 	}
 
