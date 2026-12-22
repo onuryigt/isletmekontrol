@@ -590,7 +590,6 @@ export function InvoiceFormDialog(props: {
 
   const paymentChoice = paymentSelection(meta, d.paymentMethod, true);
   const submit = (send: boolean) => {
-    if (retry && (retry.owner !== user?.id || !recent(retry.started) || send !== retry.submit)) return;
     if (money && paymentChoice.blocked) return;
     if (!d.branchId) return setError(translate('Şubeyi seçin.'));
     if (hasParty && !d.partyId) return setError(translate('{tur} seçin.', { tur: translate(PARTY_TYPE_LABEL[d.partyType]) }));
@@ -669,6 +668,7 @@ export function InvoiceFormDialog(props: {
       body.expenseCategoryId = expenseOk && d.expenseCategoryId ? d.expenseCategoryId : null;
       if (stockOk) body.stockWarehouseId = d.stockWarehouseId || null;
     }
+    if (retry && (retry.owner !== user?.id || !recent(retry.started) || send !== retry.submit)) return;
     setError(null);
     save.mutate(body);
   };
@@ -728,7 +728,6 @@ export function InvoiceFormDialog(props: {
             : translate('Kaydedilmemiş bir belge taslağınız var')}{stored.savedAt ? ` (${fmtDate(stored.savedAt.slice(0, 10))})` : ''}.
         </Alert>
       )}
-      {retry && <Alert severity="warning">{translate('İlk istek kaydedilmiş olabilir. Tekrar denediğinizde aynı işlem numarası kullanılır. Yeni kayıt açmadan önce listeyi kontrol edin.')}</Alert>}
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
         <TextField select size="small" label={translate('Belge türü')} value={d.kind} onChange={(e) => pickKind(e.target.value as InvoiceKind)} fullWidth disabled={!!invoice}>
           {KIND_OPTIONS.map((k) => (
@@ -1161,17 +1160,21 @@ export function InvoiceFormDialog(props: {
       <ErrorAlert error={save.error ?? groups.error ?? hints.error} />
     </Stack>
   );
-  const actions = (
+  const actions = retry ? (
     <>
       <Button onClick={close} disabled={save.isPending}>{translate('Vazgeç')}</Button>
-      {retry ? (
-        <Button variant="contained" onClick={() => submit(retry.submit)} disabled={save.isPending || (money && paymentChoice.blocked) || !recent(retry.started) || retry.owner !== user?.id}>
-          {translate('Tekrar dene')}
-        </Button>
-      ) : <Button onClick={() => submit(false)} disabled={save.isPending || (money && paymentChoice.blocked)}>
+      <Button variant="contained" onClick={() => submit(retry.submit)}
+        disabled={save.isPending || importing || (money && paymentChoice.blocked) || !recent(retry.started) || retry.owner !== user?.id}>
+        {translate('Tekrar dene')}
+      </Button>
+    </>
+  ) : (
+    <>
+      <Button onClick={close} disabled={save.isPending}>{translate('Vazgeç')}</Button>
+      <Button onClick={() => submit(false)} disabled={save.isPending || (money && paymentChoice.blocked)}>
         {invoice && invoice.status === 'PENDING' ? translate('Kaydet') : translate('Taslak kaydet')}
-      </Button>}
-      {!retry && (!invoice || invoice.status !== 'PENDING') && (
+      </Button>
+      {(!invoice || invoice.status !== 'PENDING') && (
         <Button variant="contained" onClick={() => submit(true)} disabled={save.isPending || (money && paymentChoice.blocked)}>
           {translate('Kaydet ve onaya gönder')}
         </Button>
@@ -1199,7 +1202,18 @@ export function InvoiceFormDialog(props: {
           subtitle={translate('Taslak ve onay bekleyen belge hiçbir bakiyeyi değiştirmez.')}
         />
         <Card sx={{ p: { xs: 2, md: 3 } }} component="section" aria-label={translate('Belge formu')}>
-          {body}
+          {retry ? (
+            <Stack spacing={2}>
+              <Alert severity="warning">{translate('İlk istek kaydedilmiş olabilir. Tekrar denediğinizde aynı işlem numarası kullanılır. Yeni kayıt açmadan önce listeyi kontrol edin.')}</Alert>
+              <Stack spacing={0.5}>
+                <Typography fontWeight={700}>{[kindLabel, d.documentNo, fmtDate(d.documentDate)].filter(Boolean).join(' · ')}</Typography>
+                <Typography>{[branch?.name, hasParty ? d.partyName : props.branches.find(b => b.id === d.counterBranchId)?.name].filter(Boolean).join(' · ')}</Typography>
+                <Typography sx={{ ...NUM, fontWeight: 700 }}>{fmtMoney(money ? amount : calc.grandTotal)}</Typography>
+              </Stack>
+              {error && <Alert severity="error">{error}</Alert>}
+              <ErrorAlert error={save.error ?? groups.error ?? hints.error} />
+            </Stack>
+          ) : <Box inert={save.isPending}>{body}</Box>}
           <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mt: 3 }}>
             {actions}
           </Stack>
