@@ -55,7 +55,7 @@ const ad = (j: TillJob) => (j.printer.id === FIRIN ? 'fırın' : j.printer.id ==
 /** Kasa uygulaması: işi alır, `yanit` ne derse yazar (null: alır ama yanıtlamaz). Zaman gerçek değildir. */
 function kasa(yanit: (j: TillJob) => Yanit) {
   const veri = new Map<string, string>();
-  const st = { yanit, saat: 1_800_000_000_000, okunmaz: null as string | null, yazilmaz: null as string | null, isler: [] as TillJob[] };
+  const st = { yanit, saat: 1_800_000_000_000, okunmaz: null as string | null, yazilmaz: null as string | null, almaz: false, saatOkundu: () => {}, isler: [] as TillJob[] };
   const store = {
     getItem: (k: string) => { if (k === st.okunmaz) throw new DOMException('okunamadı', 'NotReadableError'); return veri.get(k) ?? null; },
     setItem: (k: string, v: string) => { if (k === st.yazilmaz) throw new DOMException('dolu', 'QuotaExceededError'); veri.set(k, v); },
@@ -66,10 +66,11 @@ function kasa(yanit: (j: TillJob) => Yanit) {
     if (r) veri.set(RESULT_KEY, JSON.stringify({ ...JSON.parse(veri.get(RESULT_KEY) ?? '{}'), [id]: { ...r, at: st.saat } }));
   };
   const o = {
-    store, now: () => st.saat, timeoutMs: 1000, claimedTimeoutMs: 3000,
+    store, now: () => { st.saatOkundu(); return st.saat; }, timeoutMs: 1000, claimedTimeoutMs: 3000,
     sleep: async (ms: number) => {
       st.saat += ms;
       nabiz();
+      if (st.almaz) return;
       const q = JSON.parse(veri.get(QUEUE_KEY) ?? '[]') as TillJob[];
       veri.set(QUEUE_KEY, '[]');
       st.isler.push(...q);
@@ -171,6 +172,38 @@ describe('depo hatası', () => {
     expect(unsentLines('t1', masa().lines as unknown as LocalLine[], k.store)).toHaveLength(2);
   });
 
+  it('kasa işleri hiç almazsa hepsi geri çekilir, basılmadı sayılır ve sonra da basılmaz', async () => {
+    const k = kasa(() => TAMAM);
+    k.st.almaz = true;
+    const r = await k.ode();
+    expect(r.marks).toEqual([]);
+    expect(r.error).toMatch(/yanıt vermedi/);
+    expect(JSON.parse(k.veri.get(QUEUE_KEY)!)).toEqual([]);
+  });
+
+  it('alınmamış iş geri çekilemezse (yazma hatası) sonra basılabilir: basılmadı denmez, işaretler kalır', async () => {
+    const k = kasa(() => TAMAM);
+    k.st.almaz = true;
+    const yaz = k.store.setItem;
+    let ilk = true;
+    k.store.setItem = (key, v) => { if (key === QUEUE_KEY && !ilk) throw new DOMException('dolu', 'QuotaExceededError'); if (key === QUEUE_KEY) ilk = false; yaz(key, v); };
+    const r = await k.ode();
+    expect(JSON.parse(k.veri.get(QUEUE_KEY)!)).toHaveLength(3);
+    expect([...r.marks].sort()).toEqual(HEPSI);
+    expect(r).toMatchObject({ unsure: true });
+    expect(k.aktar(k.kayit(r))).toEqual(HEPSI);
+  });
+
+  it('süre bittiği anda gelen sonuç silinmez, ilk aktarımda okunur', async () => {
+    const k = kasa(() => null);
+    const bitis = k.st.saat + 3000;
+    k.st.saatOkundu = () => { if (k.st.saat >= bitis) k.yaz(k.is('fiş'), { ok: false, code: 'PAPER_OUT' }); };
+    const r = await k.ode();
+    k.st.saatOkundu = () => {};
+    expect([...r.marks].sort()).toEqual(HEPSI);
+    expect(k.aktar(k.kayit(r))).toEqual(eksik('fiş'));
+  });
+
   it('sonuç okunamazsa hepsi bilinmiyor sayılır; ilk aktarımda da okunamazsa işaretler kalır', async () => {
     const k = kasa(() => TAMAM);
     k.st.okunmaz = RESULT_KEY;
@@ -203,6 +236,18 @@ describe('paylar', () => {
     const son = await k.ode(masa({ paidTotal: 18000, payments: [{ name: 'Nakit', amount: 9000 }, { name: 'Nakit', amount: 9000 }] } as Partial<LocalTicket>), { ...pay, closes: true }, 'p3');
     expect([...son.marks].sort()).toEqual([FIS, 'DRAWER'].sort());
     expect(JSON.stringify(k.st.isler[0].document).match(/90,00/g)!.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each([
+    ['onaylanmamış tutar', { paidTotal: 9000, localReceiptDeferred: true }],
+    ['bekleyen kart', { pendingTotal: 9000 }],
+    ['tutmayan toplam', { paidTotal: 5000 }],
+  ] as [string, Partial<LocalTicket>][])('%s varsa kapanış fişi basılmaz ve bu bildirilir; mutfak ve çekmece sürer', async (_ad, over) => {
+    const k = kasa(() => TAMAM);
+    const r = await k.ode(masa(over), { ...NAKIT, amount: 18000, tendered: 18000 });
+    expect(r.receiptDeferred).toBe(true);
+    expect([...r.marks].sort()).toEqual([FIRIN_2, BAR_1, 'DRAWER'].sort());
+    expect(k.st.isler.some((j) => j.kind === 'RECEIPT')).toBe(false);
   });
 
   it('ilk payda mutfak sonucu bilinmiyorsa sonraki pay onu yeniden basmaz', async () => {

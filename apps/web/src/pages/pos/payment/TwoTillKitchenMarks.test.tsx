@@ -163,6 +163,18 @@ describe('paylar', () => {
     expect(await bulutta(3)).toEqual([[BAR_1, FIRIN_1].sort(), [], [FIS]]);
   });
 
+  it('ilk payın mutfak fişi basılırken gelen ikinci pay onu yeniden basmaz', async () => {
+    const id = await hesap();
+    expect((await ode(id, [], 2500, 7500)).body).toMatchObject({ result: 'accepted' });
+    await bekle(80);
+    expect(s.kabuk.tutulan.map(ad).sort()).toEqual(['mutfak Bar', 'mutfak Fırın']);
+    expect((await ode(id, [], 2500, 5000)).body).toMatchObject({ result: 'accepted' });
+    await yanitla();
+    await yanitla();
+    expect(basilan.map(ad).sort()).toEqual(['mutfak Bar', 'mutfak Fırın']);
+    expect(await bulutta(2)).toEqual([[BAR_1, FIRIN_1].sort(), []]);
+  });
+
   it('ana kasa ₺25,00 alır, kalanı ikinci kasa öder: mutfak yinelenmez, çekmece yalnız ana kasanın payında açılır, fiş iki payı da yazar', async () => {
     const id = await hesap();
     await nakitAl(s.ana, '25');
