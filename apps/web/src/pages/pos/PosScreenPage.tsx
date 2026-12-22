@@ -292,7 +292,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
         setHome(h);
         setHomeOffline(false);
         setModuleError(null);
-        rt.setTerminal(h.terminal.id);
+        rt.setTerminal(h.terminal.id, h.terminal);
         void rt.snapshots.save('home', h);
       },
       async (err) => {
@@ -309,7 +309,7 @@ export function PosScreen({ panelAccountId, panelName, fetchImpl, idleMs, retryD
           if (stopped) return;
           if (snap) {
             if (!accepts(snap)) return;
-            rt.setTerminal(snap.terminal.id);
+            rt.setTerminal(snap.terminal.id, snap.terminal);
             setHome((cur) => cur ?? (settings ? { ...snap, settings } : snap));
             setHomeOffline(true);
             return;

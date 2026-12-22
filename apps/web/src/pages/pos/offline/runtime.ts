@@ -257,6 +257,7 @@ export class OfflineRuntime {
   private started = false;
   get running() { return this.started; }
   terminalId = '';
+  private hubOwner = '';
   staff: { membershipId: string; name: string } | null = null;
   policy: OfflinePolicy = DEFAULT_OFFLINE_POLICY;
   canTakeover = false;
@@ -331,6 +332,8 @@ export class OfflineRuntime {
     this.hub = new HubLink({
       app: String(POS_VERSION),
       terminalId: () => this.terminalId,
+      roleOwner: () => this.hubOwner,
+      snapshots: this.snapshots,
       fetchAssignment: () => this.api(null).hub(),
       cloudReachable: () => !this.conn.offline,
       outbox: this.outbox,
@@ -591,8 +594,10 @@ export class OfflineRuntime {
     this.noteDrawer('closed');
   }
 
-  setTerminal(id: string) {
-    if (id === this.terminalId) return;
+  setTerminal(id: string, scope?: { accountId?: string; businessId?: string }) {
+    const owner = JSON.stringify([scope?.accountId, scope?.businessId, id]);
+    if (id === this.terminalId && owner === this.hubOwner) return;
+    this.hubOwner = owner;
     this.terminalId = id;
     this.notePricing(null);
     this.menuCache = null;
@@ -1038,6 +1043,7 @@ export class OfflineRuntime {
 
   /** Eşleme kaldırıldı: bu cihazdaki bütün çevrimdışı veriler silinir. */
   async forgetDevice() {
+    this.hub.forgetRole();
     this.tokens.clear();
     await Promise.all([this.snapshots.clear(), clearPins(this.db), this.outbox.clear(), this.log.clear(), this.prints.clear()]);
   }

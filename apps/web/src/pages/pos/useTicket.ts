@@ -381,6 +381,9 @@ export function useTicket(
       let viaHub = false;
       const warning = paymentWarning.current;
       paymentWarning.current = null;
+      const verifyAfterReload = rt.offline && rt.hub.needsPaymentCheck;
+      const waitForHub = () => new ApiError(409, 'Kasa yeniden açıldı. Ana kasada kalan tutarı doğrulamadan para almayın. Bağlantıyı kontrol edin.', 'POS_HUB_PAY_HELD');
+      if (verifyAfterReload && (rt.hub.route !== 'hub' || !relayablePay(cmd as unknown as Record<string, unknown>))) throw waitForHub();
       const key = JSON.stringify([tid, staff.membershipId, cmd.paymentMethodId, cmd.amount, left]);
       if (force && (!rt.offline || rt.hub.route !== 'hub' || warning?.key !== key)) {
         throw new ApiError(409, 'Ödeme koşulları değişti. Para almadan önce hesabı kontrol edin.', 'POS_PAY_CHANGED');
@@ -388,6 +391,7 @@ export function useTicket(
       if (rt.offline && rt.hub.route === 'hub' && relayablePay(cmd as unknown as Record<string, unknown>)) {
         // Eski uyarı açıkken diğer kasa tahsilata başlamış veya hesabı kapatmış olabilir.
         const answer = await rt.hub.payCheck(draft);
+        if (verifyAfterReload && answer.kind === 'unreachable') throw waitForHub();
         if (force && answer.kind === 'unreachable') {
           throw new ApiError(409, 'Ana kasa yanıt vermedi. Para almadan önce bağlantıyı kontrol edin.', 'POS_HUB_PAY_HELD');
         }
