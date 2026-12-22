@@ -382,6 +382,31 @@ describe('mali kayıt isteğinin yinelenmesi', () => {
       expect(apart.map((r) => r.status).sort()).toEqual([200, 409, 409, 409]);
       expect(await byText('expenses', 'description', 'Elektrik')).toBe(2);
     });
+
+    it('anahtarsız ve karışık eşzamanlı istekler de tek gider yazar', async () => {
+      const ids = await occurrences('Su', 2);
+      const keyed = randomUUID();
+      const plain = await Promise.all([1, 2, 3, 4].map(() => send(payUrl(ids[0]!), {})));
+      expect(plain.map((r) => r.status).sort()).toEqual([200, 409, 409, 409]);
+      const mixed = await Promise.all([send(payUrl(ids[1]!), {}), send(payUrl(ids[1]!), {}, keyed), send(payUrl(ids[1]!), {})]);
+      expect(mixed.map((r) => r.status).sort()).toEqual([200, 409, 409]);
+      expect(await byText('expenses', 'description', 'Su')).toBe(2);
+    });
+
+    it('ödeme ile atlama ve iki geri alma aynı anda gelirse yalnız biri geçer', async () => {
+      const ids = await occurrences('İnternet', 3);
+      for (const id of ids) {
+        const skipUrl = `/finance/recurring-costs/occurrences/${id}/skip`;
+        const both = await Promise.all([send(payUrl(id), {}), send(skipUrl, {}), send(payUrl(id), {}), send(skipUrl, {})]);
+        expect(both.map((r) => r.status).sort()).toEqual([200, 409, 409, 409]);
+        // Gider yalnız ödendi sayılan ödemede vardır.
+        const row = (await db.query(`SELECT status, expense_id FROM recurring_cost_occurrences WHERE id = $1`, [id])).rows[0];
+        expect(!!row.expense_id).toBe(row.status === 'PAID');
+        const undo = await Promise.all([1, 2, 3].map(() => send(`/finance/recurring-costs/occurrences/${id}/reset`, {})));
+        expect(undo.map((r) => r.status).sort()).toEqual([200, 409, 409]);
+      }
+      expect(await count(`SELECT count(*) AS n FROM expenses WHERE description = 'İnternet' AND deleted_at IS NULL`)).toBe(0);
+    });
   });
 
   describe('yetki, ayrım ve temizlik', () => {

@@ -488,11 +488,15 @@ export class RecurringCostsService {
     return { o, branch };
   }
 
+  /** Aynı ödemeye gelen ödeme, atlama ve geri alma sıraya girer: iki gider yazılmaz, giderli ödeme atlanmış sayılmaz. */
+  private async lockOccurrence(tx: Tx, id: string) {
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM recurring_cost_occurrences WHERE id = ${id}::uuid FOR UPDATE`);
+  }
+
   /** Ödendi işaretler: o güne bir gider kaydı oluşur ve ödemeye bağlanır. */
   pay(access: Access, id: string, dto: PayOccurrenceDto, request?: RequestKeyInfo) {
     return this.db.run(access, async (tx) => {
-      // Anahtarlı istekler aynı ödemede sıraya girer: ayrı anahtarlı iki istek iki gider yazamaz.
-      if (request) await tx.$queryRaw(Prisma.sql`SELECT id FROM recurring_cost_occurrences WHERE id = ${id}::uuid FOR UPDATE`);
+      await this.lockOccurrence(tx, id);
       const found = await this.loadOccurrence(tx, access, id);
       return oncePerRequest(tx, access, request, (expenseId) => this.payIn(tx, access, found, dto, expenseId), (expenseId) => this.paidBefore(found, expenseId));
     });
@@ -552,6 +556,7 @@ export class RecurringCostsService {
   /** Bu seferlik ödenmeyecek (ör. o ay fatura gelmedi). */
   skip(access: Access, id: string, dto: SkipOccurrenceDto) {
     return this.db.run(access, async (tx) => {
+      await this.lockOccurrence(tx, id);
       const { o, branch } = await this.loadOccurrence(tx, access, id);
       if (o.status !== 'PENDING') throw new ConflictException('Yalnızca bekleyen ödeme atlanabilir.');
       const name = await actorName(tx, access);
@@ -568,6 +573,7 @@ export class RecurringCostsService {
   /** Ödendi ya da atlandı işaretini geri alır; ödemeden oluşan gider silinir. */
   reset(access: Access, id: string) {
     return this.db.run(access, async (tx) => {
+      await this.lockOccurrence(tx, id);
       const { o, branch } = await this.loadOccurrence(tx, access, id);
       if (o.status === 'PENDING') throw new ConflictException('Bu ödeme zaten bekliyor.');
       const name = await actorName(tx, access);

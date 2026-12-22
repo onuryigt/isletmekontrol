@@ -17,7 +17,7 @@ anahtar sayesinde aynı istek yeniden gönderilebilir; ikinci bir kayıt oluşma
 
 - İstek başlığı `Idempotency-Key`: isteğe bağlı, UUID. İstemci her yeni kayıt
   için yeni anahtar üretir, yalnız aynı isteği yinelerken eskisini kullanır.
-  Başlık yoksa davranış eskisi gibidir.
+  Başlık yoksa yineleme tanınmaz, istek yeni kayıttır.
 - Aynı hesap, aynı kişi, aynı uç, aynı anahtar ve aynı gövde: yeni kayıt
   oluşmaz. İlk kaydın **güncel** hali olağan durum koduyla ve
   `Idempotent-Replayed: true` yanıt başlığıyla döner.
@@ -50,9 +50,9 @@ anahtar sayesinde aynı istek yeniden gönderilebilir; ikinci bir kayıt oluşma
   kapanan dönem, ilk kaydın gösterilmesini engellemez.
 - **Sabit maliyet ödemesi:** art arda yineleme zaten 409 dönüyordu, ama
   yanıtı kaybolan istemci bunun kendi ödemesi olduğunu bilemiyordu; eşzamanlı
-  istekler ise birden çok gider yazabiliyordu. Anahtarlı istekler aynı ödemede
-  sıraya girer (ayrı anahtarlı iki istekten ikincisi 409 alır). **Anahtarsız
-  eşzamanlı isteklerde, biri anahtarlı olsa bile, bu açık sürer.** Ödemesi geri
+  istekler ise birden çok gider yazabiliyordu. Artık anahtarlı ya da
+  anahtarsız, aynı ödemeye gelen ödeme, atlama ve geri alma istekleri sıraya
+  girer; ilki geçer, uymayanı 409 alır. Ödemesi geri
   alınan ve sonra sabit maliyetle birlikte silinen beklenen ödemede yineleme 404 alır.
 - **Saklama:** en az 30 gün. Daha eski anahtarları finans zamanlayıcısı
   (`FINANCE_JOBS_INTERVAL_MINUTES`) siler; kayıtlara dokunmaz. Zamanlayıcı
