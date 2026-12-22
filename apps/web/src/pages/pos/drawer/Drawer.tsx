@@ -6,6 +6,8 @@ import { fmtMoney } from '../../../lib/format';
 import { newOpId, PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
 import { countMoney } from './countMoney';
+import { AwaitingClose, ClosePrompt, type CloseChoice, countBlocked, finishBlocked, splitClose, TillInformation } from './DayClosing';
+import { ApiError } from '../../../api/client';
 import { CountPad, validCount } from './CountPad';
 import { SpotCountForm, allowsSpot } from './SpotCountForm';
 import { DrawerHistory } from './DrawerHistory';
@@ -79,6 +81,8 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
   const [count, setCount] = useState(true);
   const [print, setPrint] = useState(false);
   const [diffReason, setDiffReason] = useState('');
+  const [choice, setChoice] = useState<CloseChoice>();
+  const [finished, setFinished] = useState<Count>();
   const [queueAck, setQueueAck] = useState(false);
   const [scope, setScope] = useState('shift');
 
@@ -137,7 +141,9 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
 
   const set = (key: string, value: string) => setValues(old => ({ ...old, [key]: value }));
   const reportTab = tab === 'history' || tab === 'report';
-  const view = (tab === 'spot' ? !state || !allowsSpot(state) : reportTab ? !state?.canReport : !state?.session) ? 'cash' : tab;
+  const split = !!state && splitClose(state, memberId);
+  const waiting = split && (state.canFinishDay || !!state.unfinishedDays?.length);
+  const view = (tab === 'close' && waiting ? false : tab === 'spot' ? !state || !allowsSpot(state) : reportTab ? !state?.canReport : !state?.session) ? 'cash' : tab;
   const padField = view === 'close' || !state ? focus : startField(view, state, count);
   const input = (key: string, label: string) => <TextField key={key} label={label} size="small" value={values[key] ?? ''}
     error={key.startsWith('coin') && !validCount(values[key] ?? '')}
@@ -211,13 +217,51 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     });
     if (focus === removed) setFocus('bank' + (banks.length - 2));
   };
-  const end = () => run(async () => {
-    if (!s || !control || state?.closed || blocked || invalidCoins) return;
+  const only = split && !!s && s.cashierId === memberId && !state.closed;
+  const close = async (tillOnly: boolean) => {
+    if (!s || !control || !state || state.closed || invalidCoins) return;
+    if (tillOnly ? !only || countBlocked(state) : blocked) return;
     const rows = banks.map((name,i) => ({ name: name || (banks.length === 1 ? 'Kart' : ''), amount: kurus(values['bank'+i] || '0') }));
     await onDayEnd(api.drawer.post<Count>('/day-end', {
-      sessionId: s.id, reason: diffReason, print, banks: rows, ...(queued.length && queueAck ? { offlineQueueAck: true } : {}), carryOver: kurus(values.carry || '0'), mobile: kurus(values.mobile || '0'),
+      sessionId: s.id, reason: diffReason, print: !tillOnly && print, banks: rows,
+      ...(tillOnly ? { endDay: false } : queued.length && queueAck ? { offlineQueueAck: true } : {}),
+      carryOver: kurus(values.carry || '0'), mobile: kurus(values.mobile || '0'),
       ...(count ? { denominations: coins } : { cash: kurus(values.cash ?? '') }),
-    }));
+    }).then(data => ({ ...data, currency: state.currency, businessDate: state.day })));
+  };
+  const confirm = (printReceipt: boolean) => run(async () => {
+    if (!choice || !split || !state) return;
+    setChoice(undefined);
+    // Ne tarih, ne de ikinci bir sayım sessizce önceki onayın yerini alabilir.
+    const fresh = await refresh();
+    const changed = () => new Error(t('Kapanış bilgileri değişti. Yeniden kontrol edin.', 'Closing details changed. Check again.'));
+    if (!splitClose(fresh, memberId) || !sameShift(state, fresh)) throw changed();
+    if (choice.kind === 'till') {
+      if (choice.sessionId !== fresh.session?.id || countBlocked(fresh) || fresh.closed ||
+          fresh.denominations.join() !== state.denominations.join()) throw changed();
+      await close(true);
+      return;
+    }
+    const current = choice.day === fresh.day;
+    if (current) {
+      if (finishBlocked(fresh) || fresh.tills?.length !== state.tills?.length ||
+          fresh.tills?.some(d => d.countedToday !== state.tills?.find(row => row.id === d.id)?.countedToday)) throw changed();
+    } else if (!fresh.unfinishedDays?.includes(choice.day)) throw changed();
+    // Önceki bir günün kapanışı, bugünkü oturumu kapatmaz. Sunucu bu
+    // uçta personel oturumlarını iptal etmez, yerel anahtarları silme.
+    try {
+      const data = await api.drawer.post<Count>('/day-end/finish', {
+        businessDate: choice.day, print: printReceipt, offlineQueueAck: false,
+      });
+      setFinished({ ...data, currency: fresh.currency, businessDate: choice.day });
+      // Gün kaydı başarılı, özet isteği kesilse bile aynı günü tekrar önermeyelim.
+      setState({ ...fresh, ...(current ? { closed: true, canFinishDay: false } : {}),
+        unfinishedDays: fresh.unfinishedDays?.filter(day => day !== choice.day) });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) await refresh().catch(() => undefined);
+      throw e;
+    }
+    await refresh();
   });
 
   return <Dialog open maxWidth="lg" fullWidth onClose={busy ? undefined : dismiss} aria-labelledby="drawer-title"
@@ -229,7 +273,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     {state && <Tabs variant="scrollable" value={view} onChange={(_,v: DrawerView) => { if (busy) return; switchTab(v); }}>
       <Tab value="cash" label={t('Kasa','Register')}/><Tab disabled={!s} value="expense" label={t('Giderler','Expenses')}/>
       {allowsSpot(state) && <Tab value="spot" label={t('Ara sayım','Spot count')}/>}
-      <Tab disabled={!s} value="close" label={t('Gün sonu','Day end')}/>
+      <Tab disabled={!s && !waiting} value="close" label={t('Gün sonu','Day end')}/>
       {state.canReport && <Tab value="report" label={t('X raporu','X report')}/>}
       {state.canReport && <Tab value="history" label={t('Hareketler','Timeline')}/>}
     </Tabs>}
@@ -261,6 +305,10 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
           refresh={refresh} sameShift={sameShift} run={run} busy={busy}/>}
         {view !== 'spot' && view !== 'history' && view !== 'report' && <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) auto' } }}>
           <Stack spacing={2}>
+            {view === 'cash' && waiting && <Button variant="outlined" onClick={() => switchTab('close')}>
+              {t('Gün sonu bekliyor', 'Day end pending')}
+            </Button>}
+            {view === 'cash' && s && <TillInformation state={state}/>}
             {view === 'cash' && (!s ? state.closed ? state.fiscalZ ? <ZReport z={state.fiscalZ}/> :
               <Alert severity="info">{t('Bu iş günü kapandı.','This business day is closed.')}</Alert> : <>
               <Typography variant="h6">{t('Kasayı başlat','Start register')}</Typography>
@@ -319,7 +367,8 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
               </Box>
               {expenseList}
             </>}
-            {view === 'close' && control && <>
+            {view === 'close' && waiting && <AwaitingClose state={state} choose={day => setChoice({ kind: 'day', day })}/>}
+            {view === 'close' && s && control && <>
               <Typography variant="h6">{t('1 · Kapanış kontrolleri','1 · Closing checks')}</Typography>
               <OpenList rows={control.open}/>
               <Box sx={wrap}>{[t('Bekleyen ödeme / iade','Pending payment / refund'),t('Cihaz iptali','Device reversal'),t('Yönetici onayı','Manager approval'),t('Kurye nakdi bekliyor','Pending courier cash'),t('Tutarı tutmayan fiş','Receipt mismatch'),t('Entegrasyonsuz ödeme','Manual payment')].map((label,i) => {
@@ -358,14 +407,29 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
                 <TextField label={t('Fark varsa gerekçesi','Reason for any difference')} value={diffReason} onChange={e => setDiffReason(e.target.value)}/>
               </NoteKeyboard>
               <FormControlLabel control={<Checkbox checked={print} onChange={e => setPrint(e.target.checked)}/>} label={t('Kapanış fişini yazdır','Print closing receipt')}/>
-              <Button color="primary" variant="contained" disabled={busy || state.closed || !!blocked || invalidCoins} onClick={end}>{t('Sayımı kaydet ve Z al','Save count and close')}</Button>
+              {only && <>
+                <Typography color="text.secondary" variant="body2">
+                  {t('Vardiya bitiyorsa yalnız kasayı kapatın. Gün açık kalır.', 'For a shift change, close only the register. The day stays open.')}
+                </Typography>
+                <Button variant="outlined" disabled={busy || countBlocked(state) || invalidCoins}
+                  onClick={() => setChoice({ kind: 'till', sessionId: s.id, day: state.day })}>
+                  {t('Yalnız kasayı kapat', 'Close register only')}
+                </Button>
+              </>}
+              <Button color="primary" variant="contained" disabled={busy || state.closed || !!blocked || invalidCoins} onClick={() => run(() => close(false))}>{t('Sayımı kaydet ve Z al','Save count and close')}</Button>
             </>}
           </Stack>
-          {!state.closed && !(view === 'cash' && s && (move === 'HANDOVER' || move === 'NO_SALE')) &&
+          {!state.closed && !(view === 'close' && !s) && !(view === 'cash' && s && (move === 'HANDOVER' || move === 'NO_SALE')) &&
             <Box sx={{ position: { md: 'sticky' }, top: 0, alignSelf: 'start', width: { md: 236 } }}>{keypad}</Box>}
         </Box>}
       </Box>}
     </DialogContent>
+    {choice && <ClosePrompt choice={choice} busy={busy} cancel={() => setChoice(undefined)} accept={confirm}/>}
+    {finished && <Dialog open maxWidth="sm" fullWidth onClose={() => setFinished(undefined)} aria-labelledby="finished-day-title">
+      <DialogTitle id="finished-day-title">{t('Gün sonu', 'Day end')}</DialogTitle>
+      <DialogContent dividers><Result data={finished}/></DialogContent>
+      <DialogActions><Button onClick={() => setFinished(undefined)}>{t('Kapat', 'Close')}</Button></DialogActions>
+    </Dialog>}
     <DialogActions>
       <Button disabled={busy} onClick={() => run(refresh)}>{t('Yenile','Refresh')}</Button>
       <Button disabled={busy} onClick={dismiss}>{t('Kapat','Close')}</Button>
