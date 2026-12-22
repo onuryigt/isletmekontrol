@@ -730,6 +730,7 @@ export interface ManualPromotion {
 
 /** POS-4: kalem ya da adisyon indirimi. PERCENT: on binde (1000 = %10); AMOUNT: kuruş. */
 export interface LineDiscount {
+  maxAmount?: number | null;
   type: DiscountType;
   value: number;
   name: string | null;
@@ -867,6 +868,8 @@ export interface TicketRefund {
 }
 
 export interface Ticket {
+  /** Yalnız yerel hesapta. Doğrulanmamış tutardan ödeme oluşturulamaz. */
+  localPriceIssue?: 'OLD_HUB' | 'INCOMPLETE';
   id: string;
   number: number;
   status: TicketStatus;

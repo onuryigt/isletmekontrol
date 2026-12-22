@@ -8,6 +8,7 @@
  */
 import { DEFAULT_PRINT_SETTINGS, targetsFor, type PrintSettingsValues } from '../../../lib/printRender/print-settings';
 import type { BillReceiptData, KitchenReceiptData, PrintChannel, PrintEvent, PrintRule, ReceiptBlock, ReceiptDetail } from '../../../lib/printRender/print-types';
+import { allocate, vatOf } from '../../../lib/posPricing/money';
 import { renderReceipt } from '../../../lib/printRender/receipt-render';
 import { printOnTill, tillAlive, type TillJob, type TillOptions, type TillPrinter } from './tillPrint';
 
@@ -88,6 +89,8 @@ export interface LocalTicket {
   openedAt: string;
   subtotal?: number;
   discountTotal?: number;
+  promoTotal?: number;
+  discount?: { amount: number } | null;
   treatTotal?: number;
   serviceChargeTotal?: number;
   total: number;
@@ -206,6 +209,32 @@ export function kitchenPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: 
 
 export interface LocalPayment { name: string; amount: number; tendered?: number | null; change?: number; printReceipt?: boolean; openDrawer?: boolean }
 
+// Sunucudaki sıra: kalem netleri, kampanya, adisyon indirimi, oranlara göre servis ücreti.
+export function localTaxes(t: LocalTicket, lines: LocalLine[]): BillReceiptData['taxes'] {
+  const service = t.serviceChargeTotal ?? 0;
+  const net = lines.map(l => l.treat ? 0 : Math.max(0, l.total - (l.discount ?? 0)));
+  const adjustment = Math.max(0, net.reduce((sum, n) => sum + n, 0) - Math.max(0, t.total - service));
+  const discount = Math.min(adjustment, t.discount?.amount ?? 0);
+  const campaign = allocate(adjustment - discount, net);
+  const after = net.map((n, i) => n - campaign[i]);
+  const reduction = allocate(discount, after);
+  const byRate = new Map<number, { gross: number; tax: number }>();
+  lines.forEach((l, i) => {
+    const amount = after[i] - reduction[i];
+    const bucket = byRate.get(l.taxRateBp) ?? { gross: 0, tax: 0 };
+    bucket.gross += amount;
+    bucket.tax += vatOf(amount, l.taxRateBp);
+    byRate.set(l.taxRateBp, bucket);
+  });
+  const rates = [...byRate.keys()];
+  const fees = allocate(service, rates.map(r => byRate.get(r)!.gross));
+  return rates.map((rateBp, i) => {
+    const bucket = byRate.get(rateBp)!;
+    const tax = bucket.tax + vatOf(fees[i], rateBp);
+    return { rateBp, base: bucket.gross + fees[i] - tax, tax };
+  }).filter(row => row.base + row.tax > 0).sort((a, b) => a.rateBp - b.rateBp);
+}
+
 /** Kapanış fişi (ve nakitte çekmece). Fiş kapalıysa ama çekmece açılacaksa yalnız çekmece işi döner. */
 export function receiptJobs(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLine[], payments: LocalPayment[], staffName: string, closes: boolean, now = new Date()): TillJob[] {
   const v = values(kit);
@@ -215,8 +244,6 @@ export function receiptJobs(kit: PrintKit, opId: string, t: LocalTicket, lines: 
   const jobs: TillJob[] = [];
   const on = closes && (channel === 'DINE_IN' ? v.printOnCloseTable : v.printOnCloseQuick) && payments.some((p) => p.printReceipt !== false);
   if (on) {
-    const taxes = new Map<number, number>();
-    for (const l of lines) if (!l.treat) taxes.set(l.taxRateBp, (taxes.get(l.taxRateBp) ?? 0) + l.total - (l.discount ?? 0));
     const paid = payments.reduce((s, p) => s + p.amount, 0);
     const data: BillReceiptData = {
       kind: 'RECEIPT',
@@ -239,14 +266,11 @@ export function receiptJobs(kit: PrintKit, opId: string, t: LocalTicket, lines: 
       ticketNote: t.ticketNote ?? null,
       lines: lines.map((l) => ({ name: l.name, quantity: l.quantity, unitPrice: l.unitPrice, total: l.total, detail: detail(l), note: l.note, treat: !!l.treat, discount: l.discount ?? 0 })),
       subtotal: t.subtotal ?? lines.reduce((s, l) => s + l.total, 0),
-      discountTotal: t.discountTotal ?? 0,
+      discountTotal: (t.discountTotal ?? 0) + (t.promoTotal ?? 0),
       serviceCharge: t.serviceChargeTotal ?? 0,
       treatTotal: t.treatTotal ?? 0,
       total: t.total,
-      taxes: [...taxes].sort((a, b) => a[0] - b[0]).map(([rateBp, gross]) => {
-        const tax = Math.round((gross * rateBp) / (10000 + rateBp));
-        return { rateBp, base: gross - tax, tax };
-      }),
+      taxes: localTaxes(t, lines),
       payments: payments.map((p) => ({ name: p.name, amount: p.amount, tendered: p.tendered ?? null, change: p.change ?? 0 })),
       paidTotal: paid,
       wifi: kit.wifi,
@@ -310,6 +334,17 @@ export function unsentLines(ticketId: string, lines: LocalLine[], store: Store =
     const left = l.quantity - (done[l.id] ?? 0);
     return left > 0 ? [{ ...l, quantity: left }] : [];
   });
+}
+
+/** Yazıcı yanıtı ile kuyruk kaydı arasındaki kesinti için cihazdaki adetler de kanıttır. */
+export function printedAtTill(ticketId: string, lineId?: string): boolean {
+  try {
+    const quantities = readSent(localStorage)[ticketId];
+    if (!quantities) return false;
+    return lineId ? quantities[lineId] > 0 : Object.values(quantities).some(q => q > 0);
+  } catch {
+    return false;
+  }
 }
 
 export function markSent(ticketId: string, lines: LocalLine[], store: Store = localStorage) {

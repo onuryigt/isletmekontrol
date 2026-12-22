@@ -20,6 +20,10 @@ import {
   setUnitPrice,
 } from '../../lib/posOptions';
 
+import { kitchenSend, markKitchenLines } from './offline/kitchenGuard';
+import { changesPrice, reprice } from './ticketPricing';
+export { vatOf } from '../../lib/posPricing/money';
+
 export interface PendingOp {
   opId: string;
   cmd: TicketCommand;
@@ -39,35 +43,6 @@ export interface PendingOp {
 export type ViewLine = TicketLine & { pending?: boolean; queued?: true };
 /** POS-10a: çevrimdışı açılan adisyonun geçici numarası (`number` 0). */
 export type TicketView = Omit<Ticket, 'lines'> & { lines: ViewLine[]; tempNumber?: number; localOnly?: true };
-
-/** KDV dahil tutarın içindeki KDV (oran on binde). */
-export function vatOf(gross: number, rateBp: number): number {
-  if (rateBp <= 0 || gross === 0) return 0;
-  const g = Math.abs(gross);
-  const net = Math.floor((g * 10_000 * 2 + (10_000 + rateBp)) / ((10_000 + rateBp) * 2));
-  return Math.sign(gross) * (g - net);
-}
-
-/**
- * İyimser toplam. POS-4: ikram kalem 0, kalem indirimi düşülür; adisyon
- * indirimi ve servis ücreti sunucunun son tutarıyla yaklaşık eklenir (yanıt
- * gelince sunucunun toplamı geçer).
- */
-function retotal(lines: ViewLine[], base?: Pick<Ticket, 'discount' | 'serviceChargeTotal' | 'promoTotal' | 'lines'> | null): { total: number; taxTotal: number; itemCount: number } {
-  let total = 0;
-  let taxTotal = 0;
-  let itemCount = 0;
-  for (const l of lines) {
-    const t = l.treat ? 0 : Math.max(0, shownTotal(l) - (l.discount?.amount ?? 0) - (l.promo?.amount ?? 0));
-    total += t;
-    taxTotal += vatOf(t, l.taxRateBp);
-    itemCount += l.quantity;
-  }
-  // Adisyon kapsamlı promosyon: toplam promosyondan kalem promosyonları düşülünce kalan.
-  const ticketPromo = Math.max(0, (base?.promoTotal ?? 0) - (base?.lines ?? []).reduce((a, l) => a + (l.promo?.amount ?? 0), 0));
-  total = Math.max(0, total - ticketPromo - (base?.discount?.amount ?? 0)) + (base?.serviceChargeTotal ?? 0);
-  return { total, taxTotal, itemCount };
-}
 
 const EMPTY: TicketView = {
   id: '',
@@ -193,7 +168,12 @@ export function applyOptimistic(
   if (!ticket && !pending.some((p) => p.cmd.type === 'ADD_ITEM' && p.cmd.menuItemId)) return ticket;
   let lines: ViewLine[] = [...(ticket?.lines ?? [])];
   let touched = false;
-  for (const { opId, cmd, queued } of pending) {
+  for (const { opId, cmd, queued, outbox } of pending) {
+    if ((outbox || queued) && kitchenSend(cmd)) {
+      lines = markKitchenLines(lines, cmd);
+      touched = true;
+      continue;
+    }
     const mark: Pick<ViewLine, 'pending' | 'queued'> = queued ? { queued: true } : { pending: true };
     if (cmd.type === 'ADD_ITEM' && cmd.menuItemId && cmd.units?.length) {
       // POS-2b: adet boyunca dağıtılan ekleme; aynı seçimli adetler tek kalem.
@@ -261,9 +241,10 @@ export function applyOptimistic(
   const base = ticket ?? EMPTY;
   const pays = pending.filter((p): p is PendingOp & { cmd: Extract<TicketCommand, { type: 'PAY' }> } => p.cmd.type === 'PAY' && !!p.outbox);
   if (!touched && !pays.length) return base;
-  const totals = touched ? retotal(lines, ticket) : null;
+  // Not değişikliği sunucunun net tutarını ve dağıtımını aynen korur.
+  const totals = touched && pending.some(p => changesPrice(p.cmd)) ? reprice(lines, base) : null;
   // Sunucunun `remaining`'i eski toplamdandır: kuyruktaki ürünlerle kalan yeniden hesaplanır (ödeme tutarı bundan).
-  const next: TicketView = totals ? { ...base, lines, ...totals, ...(typeof base.remaining === 'number' ? { remaining: Math.max(0, totals.total - (base.paidTotal ?? 0) - (base.pendingTotal ?? 0)) } : {}) } : base;
+  const next: TicketView = totals ? { ...base, ...totals, ...(typeof base.remaining === 'number' ? { remaining: Math.max(0, totals.total - (base.paidTotal ?? 0) - (base.pendingTotal ?? 0)) } : {}) } : touched ? { ...base, lines } : base;
   return pays.length ? applyQueuedPayments(next, pays) : next;
 }
 
