@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  "Kayıt tamamlandı ama dosya yüklenemedi.": "Se guardó el registro, pero no se pudo subir el archivo.",
   ' · {n} dosya': ' · {n} archivos',
   ' · {receipts} fiş': ' · {receipts} tiques',
   ' · Aralık çok geniş: ilk faturalar sayıldı, aralığı daraltın.': ' · Intervalo demasiado amplio: solo se contaron las primeras facturas; reduzca el intervalo.',

@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  "Kayıt tamamlandı ama dosya yüklenemedi.": "L’enregistrement a été sauvegardé, mais le transfert du fichier a échoué.",
   ' · {n} dosya': ' · {n} fichiers',
   ' · {receipts} fiş': ' · {receipts} tickets',
   ' · Aralık çok geniş: ilk faturalar sayıldı, aralığı daraltın.': ' · Période trop large : seules les premières factures ont été comptées, réduisez la période.',

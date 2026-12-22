@@ -3,6 +3,7 @@
 import type { Dictionary } from '../../languages';
 
 const dict: Dictionary = {
+  "Kayıt tamamlandı ama dosya yüklenemedi.": "Запись сохранена, но файл загрузить не удалось.",
   ' · {n} dosya': ' · файлов: {n}',
   ' · {receipts} fiş': ' · {receipts} чек.',
   ' · Aralık çok geniş: ilk faturalar sayıldı, aralığı daraltın.': ' · Слишком широкий период: учтены только первые счета, сузьте период.',
