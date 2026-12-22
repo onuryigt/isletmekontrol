@@ -1,3 +1,4 @@
+import { purchasePriceInput, receiptPrice } from './purchasePrice';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -219,6 +220,32 @@ describe('sipariş önerisi', () => {
 });
 
 describe('sipariş ayrıntısı', () => {
+  it('kuruşun altında sipariş fiyatını tam gösterir, değişmeyen fiyatı ezmez', async () => {
+    const user = userEvent.setup({ delay: null });
+    const precise = order({ lines: [{ ...order().lines[0], unitPrice: 0.000001 }] });
+    const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
+      ...signedIn,
+      routes: routes({ 'GET /purchasing/orders/o-1': precise, 'POST /purchasing/orders/o-1/receipts': { ...precise, receipt: { id: 'r-1', stockEntryId: 'e-1', stockSkipped: false } } }),
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Sipariş S-00001' });
+    expect(await within(dialog).findByRole('table', { name: 'Sipariş satırları' })).toHaveTextContent('0,00000001');
+    await user.click(within(dialog).getByRole('button', { name: 'Teslim al' }));
+    const recv = await screen.findByRole('dialog', { name: 'Teslim al: S-00001' });
+    expect(within(recv).getByLabelText('Süt birim fiyat')).toHaveValue('0,00000001');
+    await user.click(within(recv).getByRole('button', { name: 'Teslimi kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/purchasing/orders/o-1/receipts')).toHaveLength(1));
+    expect(api.find('POST', '/purchasing/orders/o-1/receipts')[0].body).toMatchObject({ lines: [{ unitPrice: null }] });
+  });
+
+  it('özellikle sıfır girilirse küsuratı korumaz, desteklenmeyen fiyatı yuvarlamaz', () => {
+    expect(purchasePriceInput(1.2)).toBe('0,012');
+    expect(receiptPrice(0.4, '0,00')).toBe(0);
+    expect(receiptPrice(1.2, '0,01')).toBe(1);
+    expect(receiptPrice(1.2, '0,013')).toBeUndefined();
+    expect(receiptPrice(1.2, '0,012')).toBeNull();
+    expect(receiptPrice(null, '0,00')).toBeNull();
+  });
+
   it('teslim al penceresi her satırda kalan miktarla açılır', async () => {
     const user = userEvent.setup({ delay: null });
     const { api } = renderApp(`${PATH}?sekme=siparisler&siparis=o-1`, {
