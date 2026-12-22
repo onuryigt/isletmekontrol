@@ -58,7 +58,7 @@ describe('Açık kalan kasa', () => {
     const t = await k.ticketWith(M(), [[k.items.cay, 1]]);
     expect((await kit.cmd(M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id }, 409)).code).toBe('DRAWER_REQUIRED');
     // Unutulan kasa kendi gününe sayılır.
-    const { body } = await M().post('/pos/drawers/' + drawerId + '/spot-counts').send({ clientRequestId: sessionId, cash: 100 }).expect(200);
+    const { body } = await M().post('/pos/drawers/' + drawerId + '/spot-counts').send({ clientRequestId: sessionId, sessionId, cash: 100 }).expect(200);
     expect(body).toMatchObject({ expected: 0, diff: 100 });
   });
 

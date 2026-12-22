@@ -908,6 +908,7 @@ const sozluk: Record<string, string> = {
   "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "Sie können maximal {REPLAY_MAX_OPS} Vorgänge auf einmal senden.",
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "Das Synchronisationsprotokoll darf maximal {SYNC_DETAIL_MAX} Einträge enthalten.",
   'Ara sayımı kasiyer ya da onay yetkisi olan kişi yapabilir.': 'Eine Zwischenzählung kann nur die Kassenkraft oder eine Person mit Genehmigungsrecht machen.',
+  'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.': 'Die Kasse wurde inzwischen geschlossen und neu geöffnet. Zählen Sie das Geld erneut.',
   'Ana kasa': 'Hauptkasse',
   'Kasa açık kaldı: {şube}': 'Kasse noch offen: {şube}',
   '{kasa} {saat} saattir açık. Son kasiyer {ad}. Kasayı sayıp kapatın.': '{kasa}: seit {saat} Std. offen. Letzte Kassenkraft: {ad}. Zählen Sie die Kasse und schließen Sie sie.',

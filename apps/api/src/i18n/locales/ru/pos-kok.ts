@@ -933,6 +933,7 @@ const sozluk: Record<string, string> = {
   "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "За раз можно отправить не более {REPLAY_MAX_OPS} операций.",
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "Журнал синхронизации может содержать не более {SYNC_DETAIL_MAX} записей.",
   'Ara sayımı kasiyer ya da onay yetkisi olan kişi yapabilir.': 'Промежуточный пересчёт может сделать только кассир или сотрудник с правом одобрения.',
+  'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.': 'За это время кассу закрыли и открыли снова. Пересчитайте деньги ещё раз.',
   'Ana kasa': 'Главная касса',
   'Kasa açık kaldı: {şube}': 'Касса осталась открытой: {şube}',
   '{kasa} {saat} saattir açık. Son kasiyer {ad}. Kasayı sayıp kapatın.': '{kasa}: открыта {saat} ч. Последний кассир: {ad}. Пересчитайте кассу и закройте её.',

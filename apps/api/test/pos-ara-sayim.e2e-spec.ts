@@ -7,10 +7,9 @@ import { DeliveryKit, deliveryKit } from './pos-delivery-kit';
 import { Pos5, pos5Setup } from './pos5-kit';
 
 jest.setTimeout(120000);
-const spot = (extra: object) => ({ clientRequestId: randomUUID(), ...extra });
-
 describe('Ara sayım', () => {
-  let k: Pos5, url: string, sessionId: string;
+  let k: Pos5, url: string, sessionId: string = randomUUID();
+  const spot = (extra: object) => ({ clientRequestId: randomUUID(), sessionId, ...extra });
   beforeAll(async () => { k = await pos5Setup('Ara sayım kafe', ['FINANCE'], false); });
   afterAll(async () => k?.close());
   const rows = async () => (await k.db.query(`SELECT * FROM pos_cash_movements WHERE branch_id = $1 AND kind = 'COUNT' ORDER BY created_at`, [k.A.branchId])).rows;
@@ -67,7 +66,7 @@ describe('Ara sayım', () => {
     expect((await second.post(url + '/spot-counts').send(spot({ cash: 1 })).expect(403)).body).toMatchObject({ code: 'SPOT_COUNT_NOT_ALLOWED', message: 'Ara sayımı kasiyer ya da onay yetkisi olan kişi yapabilir.' });
     // Başkasının istek kimliği de sayımı açığa çıkarmaz.
     const [, managers] = await rows();
-    await second.post(url + '/spot-counts').send({ clientRequestId: managers.reference, cash: 1 }).expect(403);
+    await second.post(url + '/spot-counts').send({ clientRequestId: managers.reference, sessionId, cash: 1 }).expect(403);
 
     // Rapor izni kaldırılan onaycı sayabilir ama farkı göremez.
     const override = '/members/' + k.manager.membershipId + '/permission-overrides/POS_REPORTS_VIEW';
@@ -79,6 +78,21 @@ describe('Ara sayım', () => {
     expect(JSON.stringify(hidden.spotCounts)).not.toMatch(/expected|diff/);
     expect(hidden.timeline).toEqual([]);
     await kit.api(A).delete(override).expect(200);
+  });
+
+  it('sayabilecek kişi kasa durumunda belli olur; yetkisi alınan kasiyer sayamaz', async () => {
+    const { W, M, kit, A } = k;
+    const can = async (t: ReturnType<typeof W>) => (await t.get('/pos/day-end').expect(200)).body.canSpotCount;
+    expect([await can(W()), await can(M())]).toEqual([true, true]);
+    const override = '/members/' + k.cashier.membershipId + '/permission-overrides/POS_TAKE_PAYMENT';
+    const reports = '/members/' + k.cashier.membershipId + '/permission-overrides/POS_REPORTS_VIEW';
+    await kit.api(A).put(reports).send({ effect: 'GRANT', scope: 'BRANCH' }).expect(200);
+    await kit.api(A).put(override).send({ effect: 'REVOKE' }).expect(200);
+    expect(await can(W())).toBe(false);
+    expect((await W().post(url + '/spot-counts').send(spot({ cash: 1 })).expect(403)).body.code).toBe('SPOT_COUNT_NOT_ALLOWED');
+    await kit.api(A).delete(override).expect(200);
+    await kit.api(A).delete(reports).expect(200);
+    expect(await can(W())).toBe(true);
   });
 
   it('toplam ve küpür kuralları', async () => {
@@ -118,7 +132,7 @@ describe('Ara sayım', () => {
     const t = kit.terminal(deviceToken, await kit.login(deviceToken, boss.membershipId, '2648'));
     const [first] = await rows();
     // Bilinen bir istek kimliği de öteki şubenin kaydını döndürmez.
-    await t.post(url + '/spot-counts').send({ clientRequestId: first.reference, cash: 1 }).expect(404);
+    await t.post(url + '/spot-counts').send({ clientRequestId: first.reference, sessionId, cash: 1 }).expect(404);
     expect((await t.get('/pos/day-end').expect(200)).body.spotCounts).toEqual([]);
     await kit.api(boss).get('/pos-admin/drawers/' + A.branchId).expect(403);
     for (const table of ['audit_logs', 'notifications', 'pos_print_jobs']) {
@@ -166,9 +180,41 @@ describe('Ara sayım', () => {
     expect(JSON.stringify(done)).not.toContain('spotCounts');
     // Yanıtı alamayan cihazın yinelediği istek kasa kapandıktan sonra da ilk kaydı bulur.
     const again = kit.terminal(k.deviceToken, await kit.login(k.deviceToken, k.cashier.membershipId, '1357'));
-    const replay = (await again.post(url + '/spot-counts').send({ clientRequestId: all[0].reference, cash: 5 }).expect(200)).body;
+    const replay = (await again.post(url + '/spot-counts').send({ clientRequestId: all[0].reference, sessionId, cash: 5 }).expect(200)).body;
     expect(replay).toMatchObject({ id: all[0].id, cash: 75000, recorded: true });
     expect((await again.post(url + '/spot-counts').send(spot({ cash: 5 })).expect(409)).body.code).toBe('DRAWER_REQUIRED');
+  });
+});
+
+describe('Ara sayım sürerken kasa yeniden açılırsa', () => {
+  let k: Pos5;
+  beforeAll(async () => { k = await pos5Setup('Yeniden açılan kasa', ['FINANCE'], false); });
+  afterAll(async () => k?.close());
+
+  it('eski ekrandaki sayım aynı kasiyerin yeni oturumuna yazılmaz; önceden yazılan sayımın yanıtı değişmez', async () => {
+    const { W, db } = k;
+    const { id } = (await W().get('/pos/day-end').expect(200)).body;
+    expect((await W().get('/pos/day-end').expect(200)).body.canSpotCount).toBe(false);
+    const url = '/pos/drawers/' + id;
+    const old = (await W().post(url + '/open').send({ opening: 10000 }).expect(200)).body;
+    const sent = { clientRequestId: randomUUID(), sessionId: old.id, cash: 10000 };
+    const answer = (await W().post(url + '/spot-counts').send(sent).expect(200)).body;
+    // Dünkü oturum başka cihazdan kapatılmış, aynı kasiyer bugün yeniden açmış.
+    await db.query(`UPDATE pos_drawer_sessions SET business_date = business_date - 1, closed_at = now() WHERE id = $1`, [old.id]);
+    const fresh = (await W().post(url + '/open').send({ opening: 20000 }).expect(200)).body;
+    expect(fresh.cashierId ?? old.cashierId).toBe(old.cashierId);
+    const count = async () => Number((await db.query(`SELECT count(*) FROM pos_cash_movements WHERE session_id = $1 AND kind = 'COUNT'`, [fresh.id])).rows[0].count);
+
+    const late = (await W().post(url + '/spot-counts').send({ ...sent, clientRequestId: randomUUID() }).expect(409)).body;
+    expect(late).toMatchObject({ code: 'SPOT_COUNT_SESSION_CHANGED', message: 'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.' });
+    expect(JSON.stringify(late)).not.toMatch(/20000|expected|diff/);
+    expect(await count()).toBe(0);
+    await W().post(url + '/spot-counts').send({ clientRequestId: randomUUID(), cash: 10000 }).expect(400);
+    // Yanıtı kaybolan istek aynı numarayla yinelenince ilk kaydı bulur, yeni oturuma yazmaz.
+    expect((await W().post(url + '/spot-counts').send(sent).expect(200)).body).toEqual(answer);
+    expect(await count()).toBe(0);
+    await W().post(url + '/spot-counts').send({ clientRequestId: randomUUID(), sessionId: fresh.id, cash: 20000 }).expect(200);
+    expect(await count()).toBe(1);
   });
 });
 
@@ -182,8 +228,8 @@ describe('Ara sayım ve kurye nakdi', () => {
 
   it('vardiyası süren kuryenin nakdi beklenenden düşülür, vardiya bitince kasada aranır', async () => {
     const { membershipId } = a;
-    const { id } = (await a.t.get('/pos/day-end').expect(200)).body;
-    const count = async (cash: number) => (await a.t.post('/pos/drawers/' + id + '/spot-counts').send(spot({ cash })).expect(200)).body;
+    const { id, session } = (await a.t.get('/pos/day-end').expect(200)).body;
+    const count = async (cash: number) => (await a.t.post('/pos/drawers/' + id + '/spot-counts').send({ clientRequestId: randomUUID(), sessionId: session.id, cash }).expect(200)).body;
     await a.save('/settings', { ...defaults.branch, assign: true, couriers: [membershipId] });
     const shift = (await a.post('/shift/open', { membershipId })).body;
     const order = (await a.post('/orders', a.order({ ...await a.address(), orderType: 'DELIVERY' }))).body;
@@ -199,9 +245,9 @@ describe('Ara sayım ve kurye nakdi', () => {
   });
 
   it('başka birimdeki satış ara sayımı durdurmaz; kasadaki para bugünkü kuralla sayılır', async () => {
-    const { id } = (await a.t.get('/pos/day-end').expect(200)).body;
+    const { id, session } = (await a.t.get('/pos/day-end').expect(200)).body;
     await db.query(`UPDATE sales SET currency = 'EUR' WHERE branch_id = $1`, [a.branchId]);
-    const { body } = await a.t.post('/pos/drawers/' + id + '/spot-counts').send(spot({ cash: 10000 })).expect(200);
+    const { body } = await a.t.post('/pos/drawers/' + id + '/spot-counts').send({ clientRequestId: randomUUID(), sessionId: session.id, cash: 10000 }).expect(200);
     expect(body).toMatchObject({ expected: 10000, diff: 0 });
   });
 });

@@ -55,6 +55,9 @@ async function systemTotals(tx: Tx, s: PosDrawerSession, { payments, refunds, co
 
 type CountDetail = { expected: number; diff: number; courierOutside: number };
 /** Ara sayımın beklenen tutarı ve farkı yalnız rapor yetkisi olana verilir. */
+/** Açık kasayı kim sayabilir: onay yetkisi olan ya da ödeme alabilen kasiyerin kendisi. */
+const canSpotCount = (ctx: StaffCtx, cashierId?: string) =>
+  permission(ctx, 'POS_APPROVE') || (cashierId === ctx.membershipId && permission(ctx, 'POS_TAKE_PAYMENT'));
 async function spotCounts(tx: Tx, branchId: string, sessionIds: string[], reports: boolean) {
   const rows = sessionIds.length ? await tx.posCashMovement.findMany({ where: { branchId, sessionId: { in: sessionIds }, kind: 'COUNT' }, orderBy: { createdAt: 'asc' } }) : [];
   return rows.map(r => {
@@ -142,7 +145,7 @@ export class DrawerService {
         spotCounts: counts.map(c => c.view), currency: currencyCode(ctx.currency), day: p.day, timezone: site.tz, from: p.from, to: p.to, closed: !!closed,
         fiscalZ: (closed?.snapshot as { fiscalZ?: unknown } | null)?.fiscalZ,
         unmatched: numbers.map(t => ({ ...t, reason: reasons.get(t.id) })), suggested: previous?.carryOver ?? null,
-        canReport, canOpenDrawer: permission(ctx, 'POS_CASH_DRAWER'), canApprove: permission(ctx, 'POS_APPROVE'),
+        canReport, canSpotCount: !!session && canSpotCount(ctx, session.cashierId), canOpenDrawer: permission(ctx, 'POS_CASH_DRAWER'), canApprove: permission(ctx, 'POS_APPROVE'),
         people: people.map(m => ({ id: m.membershipId, name: m.fullName, approve: m.access.coversBranch('POS_APPROVE', site) })),
         terminals, control: { ...control, issues: issues.length, offline: await offlineChecks(tx, p) }, expenses, categories, denominations: DENOMINATIONS,
         timeline: canReport ? await history(tx, accountId, branchId, p.from, p.to) : [] };
@@ -194,8 +197,7 @@ export class DrawerService {
       const { branchId, membershipId } = ctx;
       await lock(tx, branchId);
       if (!await tx.posDrawer.findFirst({ where: { id, branchId } })) throw missing();
-      const approver = permission(ctx, 'POS_APPROVE');
-      const allowed = (cashierId?: string) => approver || (cashierId === membershipId && permission(ctx, 'POS_TAKE_PAYMENT'));
+      const allowed = (cashierId?: string) => canSpotCount(ctx, cashierId);
       const denied = () => new ForbiddenException({ statusCode: 403, code: 'SPOT_COUNT_NOT_ALLOWED', message: tmsg('Ara sayımı kasiyer ya da onay yetkisi olan kişi yapabilir.') });
       const answer = (row: PosCashMovement) => {
         const { expected, diff, courierOutside } = row.detail as unknown as CountDetail;
@@ -213,6 +215,7 @@ export class DrawerService {
         if (session || !permission(ctx, 'POS_TAKE_PAYMENT')) throw denied();
       }
       if (!session) conflict('DRAWER_REQUIRED', tmsg('Önce kasayı başlatın.'));
+      if (session.id !== body.sessionId) conflict('SPOT_COUNT_SESSION_CHANGED', tmsg('Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.'));
       const { cash, denominations } = countedCash(body);
       const site = await coveredBranch(tx, ctx.access, branchId, ['POS_TAKE_PAYMENT', 'POS_APPROVE']);
       const p = await period(tx, site, new Date(), dayOf(session.businessDate));
