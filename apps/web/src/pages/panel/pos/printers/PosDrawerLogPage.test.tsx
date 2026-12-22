@@ -620,6 +620,20 @@ describe('eski sunucu', () => {
     expect(screen.getByText('Süzgeçler yalnızca son 1000 kaydı tarar. Tüm kayıtları görmek için tarih aralığını daraltın.')).toBeVisible();
     await pageText('1–25 / 1000');
   });
+
+  it('gün seçilince de yalnız şube ve tarih gider; öteki şubede sürüm yeniden denenir', async () => {
+    const all = [...rows(), ...many(12, (i) => ({ id: uid(5000 + i), branchId: MERKEZ, note: 'merkez-' + i }))];
+    open(eskiSunucu(all));
+    await totals(60, 40, 20);
+    await choose('Tarih aralığı', 'Dün');
+    await screen.findByText('Kayıt yok');
+    // İkinci istek 400 almadan, doğrudan eski biçimde gider.
+    expect(queries().slice(2)).toEqual([{ branchId: KADIKOY, from: '2026-06-09T21:00:00.000Z', to: '2026-06-10T21:00:00.000Z' }]);
+    await choose('Şube', 'Yılmaz Kafe · Merkez');
+    await waitFor(() => expect(last()).toMatchObject({ branchId: MERKEZ }));
+    await waitFor(() => expect(last()).not.toHaveProperty('limit'));
+    expect(screen.queryByText(/should not exist/)).toBeNull();
+  });
 });
 
 describe('gün aralığı', () => {
@@ -710,6 +724,15 @@ describe('okunabilirlik', () => {
     const cells = (n: number) => within(bodyRows()[n]).getAllByRole('cell').map((c) => c.textContent);
     expect(cells(0)).toEqual(['11 Haz 2026 11:59:00', 'Para girişi', 'Ayşe', 'Kasa 1', 'bozuk para', 'BaşarısızAçılmadı']);
     expect(cells(1)).toEqual(['11 Haz 2026 11:58:00', 'Satış', '–', '–', '–', 'Bekliyor']);
+  });
+
+  it('sunucunun bütün durumları doğru sonuca, nedeni boş kayıt çizgiye çevrilir', async () => {
+    // Durumlar sunucudaki PosDeviceCommand kayıtlarından; yalnız OK açılmış, PENDING ve SENT bekleyendir.
+    const states = { OK: 'Açıldı', PENDING: 'Bekliyor', SENT: 'Bekliyor', FAILED: 'Başarısız', TIMEOUT: 'Başarısız', NO_BRIDGE: 'Başarısız', UNSUPPORTED: 'Başarısız' };
+    open(sunucu(Object.keys(states).map((status, i) => row(i, { status, reason: i ? 'REFUND' : null }))));
+    await totals(7, 1, 4);
+    expect(bodyRows().map((r) => within(r).getAllByRole('cell').at(-1)!.textContent)).toEqual(Object.values(states));
+    expect(bodyRows().map((r) => within(r).getAllByRole('cell')[1].textContent)).toEqual(['–', ...Array(6).fill('İade')]);
   });
 
   it('telefonda şube, terminal, personel ve not satırın içinde kalır', async () => {
