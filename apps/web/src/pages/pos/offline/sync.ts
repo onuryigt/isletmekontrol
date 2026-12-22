@@ -21,7 +21,7 @@ import { ApiError } from '../../../api/client';
 import type { DroppedNote, Ticket, TicketCommand, TicketResult } from '../../../lib/pos';
 import { mergeUnits } from '../../../lib/posOptions';
 import { kitchenSend } from './kitchenGuard';
-import { printedAtTill } from './localPrint';
+import { printedAtTill, remapPrinted } from './localPrint';
 import { cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
 import { type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, rebase, toOpError } from './rebase';
 
@@ -957,6 +957,7 @@ export class SyncEngine {
       if (t.id !== e.ticketId) {
         this.ticketAliases.set(e.ticketId, t.id);
         await this.d.outbox.rewriteTicketId(e.ticketId, t.id);
+        remapPrinted(e.ticketId, t.id);
         this.d.onEvent({ type: 'remap', from: e.ticketId, to: t.id });
       }
       if (e.offline) this.d.onEvent({ type: 'opened', from: e.ticketId, ticketId: t.id, tempNumber: e.open?.tempNumber, number: t.number });
@@ -966,6 +967,7 @@ export class SyncEngine {
       if (Object.keys(map).length) {
         this.rememberAliases(map);
         await this.d.outbox.rewriteLineIds(t.id, map);
+        remapPrinted(t.id, t.id, map);
         this.d.onEvent({ type: 'lines', ticketId: t.id, map });
       }
     }
@@ -1226,8 +1228,24 @@ export class SyncEngine {
         // Aktarılmış (başka cihazın) kayıtları taşınmaz: imzaları eski adisyonu kapsar; yerinde kalır.
         const all = this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId && !x.relayed);
         // POS-10b: ödemeler de yeni adisyona taşınır (tutarı tutmazsa orada ödeme çakışması olarak sorulur; asla düşmez).
-        const keep = all.filter((x) => x.kind === 'COMMAND' && (x.cmd?.type === 'ADD_ITEM' || x.cmd?.type === 'PAY' || isTmpLine(cmdLineId(x.cmd))));
-        const drop = all.filter((x) => !keep.includes(x));
+        const movedLines: Record<string, string> = {};
+        const keep: OutboxEntry[] = [];
+        const drop: OutboxEntry[] = [];
+        for (const x of all) {
+          const cmd = x.cmd;
+          if (cmd?.type === 'ADD_ITEM') {
+            for (const line of tmpIdsOf(cmd, x.opId)) movedLines[line] = line;
+            keep.push(x);
+          } else if (cmd?.type === 'SEND' && cmd.localPrinted?.some(m => m.includes(':KITCHEN:'))) {
+            // Basılan eklemelerin arkasındaki gönderimi sırasıyla ve ilk işlem numarasıyla koru.
+            // Eski adisyona ait kalemleri taşıma. Boş seçim, tüm adisyon anlamına gelir.
+            const selected = cmd.lineIds?.length ? cmd.lineIds.filter(id => Object.hasOwn(movedLines, id)) : null;
+            if (selected ? selected.length : Object.keys(movedLines).length) {
+              keep.push(selected ? { ...x, cmd: { ...cmd, lineIds: selected } } : x);
+            } else drop.push(x);
+          } else if (cmd?.type === 'PAY' || isTmpLine(cmdLineId(cmd))) keep.push(x);
+          else drop.push(x);
+        }
         const id = this.d.newId();
         const tempNumber = await this.d.assignTempNumber();
         // Yeni açılış ve taşınan kayıtlar eskilerin silinmesiyle TEK işlemde yazılır: arada çökse de ürün kaybolmaz.
@@ -1262,6 +1280,7 @@ export class SyncEngine {
             })),
           ],
         );
+        remapPrinted(e.ticketId, id, movedLines);
         if (drop.filter((x) => x.kind === 'COMMAND').length) this.d.onEvent({ type: 'discarded', entries: drop.filter((x) => x.kind === 'COMMAND'), reason: 'to_new_ticket' });
         this.d.onEvent({ type: 'moved', from: e.ticketId, to: id, tempNumber, count: keep.length });
         break;
@@ -1315,6 +1334,7 @@ export class SyncEngine {
         await this.d.outbox.remove(seq);
         this.ticketAliases.set(e.ticketId, target.id);
         await this.d.outbox.rewriteTicketId(e.ticketId, target.id);
+        remapPrinted(e.ticketId, target.id);
         this.d.onEvent({ type: 'remap', from: e.ticketId, to: target.id });
         this.d.onEvent({ type: 'resolved', entry: e, option });
         break;

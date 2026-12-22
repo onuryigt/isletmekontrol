@@ -358,6 +358,31 @@ export function markSent(ticketId: string, lines: LocalLine[], store: Store = lo
   }
 }
 
+/** Adisyon veya kalem numarası değişince yalnız taşınan kalemlerin basım adetlerini aktar. */
+export function remapPrinted(from: string, to: string, lineIds?: Record<string, string>) {
+  if (!lineIds && from === to) return;
+  try {
+    const all = readSent(localStorage);
+    const source = all[from];
+    if (!source) return;
+    const target = (all[to] ??= {});
+    const moves: [string, number][] = [];
+    for (const [id, qty] of Object.entries(source)) {
+      const next = lineIds ? lineIds[id] : id;
+      if (typeof next !== 'string' || !next || (from === to && id === next)) continue;
+      moves.push([next, qty]);
+      delete source[id];
+    }
+    if (!moves.length) return;
+    // Aynı gerçek satıra bağlanan birden fazla geçici kalemin miktarı kaybolmasın.
+    for (const [id, qty] of moves) target[id] = (target[id] ?? 0) + qty;
+    if (!Object.keys(source).length) delete all[from];
+    localStorage.setItem(SENT_KEY, JSON.stringify(all));
+  } catch {
+    // Depo kapalıysa asıl basım kanıtı kuyruktaki SEND/PAY kaydında kalır.
+  }
+}
+
 export function forgetSent(ticketId: string, store: Store = localStorage) {
   const all = readSent(store);
   if (!(ticketId in all)) return;
