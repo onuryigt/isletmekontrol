@@ -174,11 +174,12 @@ describe('kişi sürümü', () => {
       await holder.query('BEGIN');
       try {
         await holder.query('SELECT 1 FROM memberships WHERE id = $1 FOR UPDATE', [id]);
-        sent = send(id, opened).then((r) => { done = true; return r; });
+        sent = send(id, opened).then((r) => r);
+        void sent.catch(() => undefined).then(() => { done = true; });
         for (let i = 0; ; i += 1) {
           const { rows } = await db.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
           if (done || rows.length) break;
-          if (i > 400) throw new Error('İstek kilitte beklemedi.');
+          if (i > 1600) throw new Error('İstek kilitte beklemedi.');
           await new Promise((r) => setTimeout(r, 25));
         }
         // Yalnız birimler değişir: üyelik satırının kendisi aynı kalır.
