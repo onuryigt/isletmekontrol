@@ -132,6 +132,9 @@ export async function drawerCurrency(tx: Tx, businessId: string, rows: Pick<Sale
   const { currency } = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { currency: true } });
   return { ...resolve(rows.map(r => r.currency), [currency]), openCurrency: currencyCode(currency) };
 }
+/** Birden çok birim varsa her birimin cirosu ayrı; tek birimde boş (tutar zaten toplamdadır). */
+export const currencyRevenue = (currencies: string[], rows: Sale[]) => currencies.length > 1 ? currencies.map(currency => ({ currency,
+  total: money(sum(rows.filter(s => currencyCode(s.currency) === currency), net)) })) : [];
 export const net = (s: Pick<Sale, 'type' | 'total' | 'nonRevenueTotal'>) => (s.type === 'RETURN' ? -1 : 1) * (s.total - s.nonRevenueTotal);
 
 // Kasa mutabakatında ciro dışı kalem için alınan para da fişin parçasıdır.
@@ -308,8 +311,9 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
   const seating = group(completed.filter(s => s.tableName && s.openedAt && s.closedAt)
     .map(s => ({ name: s.tableName!, total: +s.closedAt! - +s.openedAt! })))
     .map(r => ({ name: r.name, minutes: Math.round(r.total / r.quantity / 60000) }));
+  const units = await drawerCurrency(tx, site.businessId, rows);
   const stats = {
-    ...await drawerCurrency(tx, site.businessId, rows),
+    ...units, currencyTotals: currencyRevenue(units.currencies, rows),
     staffDetail, duplicateStaffNames, coverHours, seating, tableMinutes: control.tableMinutes,
     day: p.day, from, to, timezone: site.tz, cards, kg, open: open.map(({ memberId: _member, ...ticket }) => ticket), revenue, receiptTotal: receiptTotal(rows), receipts: completed.length,
     average: mean(completed.map(r => ({ total: net(r), treat: !!r.treatTotal, account: r.payments.some(t => t.method === 'ACCOUNT') })), policy),
@@ -384,8 +388,7 @@ export async function pulse(tx: Tx, p: Period, now: Date) {
       s.source.kind === 'POS' ? 'Satış ekranı' : 'Kasa', total: net(s) }))])
     // Farklı birimler toplanmaz; adet kalır, tutar birim başına ayrıca verilir.
     .map(c => mixed ? { ...c, total: null, percent: null } : c);
-  const currencyTotals = mixed ? units.currencies.map(currency => ({ currency,
-    total: money(sum(rows.filter(s => currencyCode(s.currency) === currency), net)) })) : [];
+  const currencyTotals = currencyRevenue(units.currencies, rows);
   const closing = await tx.cashClosing.findFirst({ where: { branchId, businessDate: new Date(day) }, select: { status: true } });
   const z = await tx.posDayClose.findMany({ where: { branchId, businessDate: new Date(day) }, select: { zNo: true, total: true } });
   const issues = await mismatches(tx, branchId, rows);

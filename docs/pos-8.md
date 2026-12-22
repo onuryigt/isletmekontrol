@@ -186,3 +186,12 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 - Bir fiş en çok 600 satırdır (`POS_REPORT_TOO_LONG`).
 - Listeler gün sonu kapanışında (Z) hesaplanmaz.
 - `sessionId` yalnız içeride kullanılır; çok kasa işinin 5. diliminden önce uçlarda açılmaz.
+
+### Para birimi
+
+- `products` ve `couriers` kendi `currency` ve `currencies` alanını taşır. Birim satışın saklanan kodudur; satış yoksa işletmenin bugünkü ayarıdır. İkisi farklı olabilir. Kurye nakdinin birimi, o nakdi oluşturan teslimatların satışından okunur.
+- Tek birimde tutarlar olduğu gibidir, `currencyTotals` boş dizidir.
+- Birden çok birimde `currency` null olur ve o listedeki bütün tutarlar null gelir: kategori, ürün, seçenek, `reconcile`, kurye satırı ve `couriers.totals`. Yalnız tek birimde satılan ürünün tutarı da null'dır, çünkü satırda birim yazmaz. Adet, kg, ikram, iade adedi, teslimat sayısı ve süre kalır. Ürün ve kategoriler ada göre sıralanır.
+- Birim başına toplam `products.currencyTotals`, `couriers.totals.currencyTotals` ve raporun `currencyTotals` (birim başına ciro) alanındadır.
+- Fişte işletme ya da satış lira dışındaysa bölüm başlığı birimi yazar, örneğin "Ürün satışları (EUR)". Karışık birimde X ve Z fişi adetleri, birim başına toplamı ve "Birden çok para birimi var, tutarlar toplanmaz." notunu basar. Toplanmış ciro, indirim, ikram, fiş toplamı ve ödeme tutarı basılmaz. Lira işletmenin fişi değişmez.
+- Z'nin sayım satırları (açılış, nakit, kart, fark) ve gün sonu kaydı sayı olarak kalır; fişte işletmenin bugünkü birimiyle yazılır.

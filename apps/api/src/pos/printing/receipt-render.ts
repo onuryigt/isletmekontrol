@@ -16,6 +16,7 @@
  * fiş verisindeki saat dilimindedir.
  */
 import { DEFAULT_PRINT_SETTINGS, type PrintSettingsValues } from './print-settings';
+import { moneyUnit } from '../../sales/currency';
 import type { BillReceiptData, KitchenReceiptData, LabelReceiptData, PrintDocument, PrintLine, ReceiptBlock, ReceiptDetail, ReceiptKind, ReportReceiptData } from './print-types';
 import { escposSize } from './receipt-blocks';
 import { reportWords } from './report-words';
@@ -124,6 +125,8 @@ const MIN_NAME = 8;
 
 class Out {
   readonly lines: PrintLine[] = [];
+  /** Tutarların toplanmadığı notu fişte bir kez yazılır. */
+  mixedNoted = false;
   constructor(readonly columns: number) {}
 
   /** Bir satıra sığan karakter (punto ve ters bant hesaba katılır). */
@@ -445,6 +448,16 @@ function renderKitchen(out: Out, b: ReceiptBlock, d: KitchenReceiptData, cfg: Re
 // Rapor (X/Z) fişi
 // ---------------------------------------------------------------------------
 
+/** Lira dışında çalışan işletmenin raporunda bölüm başlığı birimi de yazar. */
+const withUnit = (text: string, d: ReportReceiptData, currency: string | null) => (d.showUnit && currency ? `${text} (${moneyUnit(currency)})` : text);
+/** Karışık birimde tutar null gelir: satır tutarsız basılır. */
+const amountRow = (out: Out, left: string, value: number | null, s: Style = {}, indent = 0) => (value === null ? out.text(left, s, indent) : out.row(left, money(value), s, indent));
+const less = (value: number | null) => (value === null ? null : -value);
+function mixedNote(out: Out, d: ReportReceiptData, s: Style = {}) {
+  if (!out.mixedNoted) out.text(reportWords(d.language).mixedNote, s);
+  out.mixedNoted = true;
+}
+
 const pct = (part: number, whole: number) => (whole > 0 ? `%${Math.round((part * 100) / whole)}` : '%0');
 
 /** Şablonda olmayan bölümler: özel şablonda kapalı gelmesinler diye kataloğa eklenmez. */
@@ -461,16 +474,18 @@ function sectionBlocks(blocks: ReceiptBlock[], sections: NonNullable<ReportRecei
 function renderProducts(out: Out, d: ReportReceiptData) {
   const w = reportWords(d.language);
   const list = d.products;
-  out.text(w.products, { bold: true });
+  out.text(withUnit(w.products, d, list?.currency ?? null), { bold: true });
   if (!list?.categories.length) {
     out.text(w.noProducts);
     return;
   }
+  const mixed = list.currency === null;
+  if (mixed) mixedNote(out, d);
   const count = (n: number, unit: string) => (unit === 'KG' ? `${qty(n)} kg` : unit === 'LODGING' ? `${qty(n)} ${w.night}` : qty(n));
   for (const c of list.categories) {
-    out.row(c.name, money(c.net), { bold: true });
+    amountRow(out, c.name, c.net, { bold: true });
     for (const p of c.products) {
-      out.row(`${count(p.quantity, p.unit)} x ${p.name}`, money(p.total));
+      amountRow(out, `${count(p.quantity, p.unit)} x ${p.name}`, p.total);
       if (d.withOptions !== false) {
         for (const o of p.options) {
           if (o.total) out.row(`+ ${qty(o.quantity)} x ${o.name}`, money(o.total), {}, 2);
@@ -478,50 +493,70 @@ function renderProducts(out: Out, d: ReportReceiptData) {
         }
       }
       if (p.treatQuantity) out.text(`${w.treat} ${count(p.treatQuantity, p.unit)}`, {}, 2);
-      if (p.returnedQuantity || p.returnedTotal) out.row(`${w.returned} ${count(p.returnedQuantity, p.unit)}`, money(-p.returnedTotal), {}, 2);
+      if (p.returnedQuantity || p.returnedTotal) amountRow(out, `${w.returned} ${count(p.returnedQuantity, p.unit)}`, less(p.returnedTotal), {}, 2);
     }
   }
   out.divider();
   const amounts = [list.pieces ? `${qty(list.pieces)} ${w.pieces}` : '', list.kg ? `${qty(list.kg)} kg` : ''].filter(Boolean).join(' · ');
-  out.row(`${w.total}${amounts ? `: ${amounts}` : ''}`, money(list.categories.reduce((a, c) => a + c.net, 0)), { bold: true });
+  amountRow(out, `${w.total}${amounts ? `: ${amounts}` : ''}`, mixed ? null : list.categories.reduce((a, c) => a + (c.net ?? 0), 0), { bold: true });
   // Kategori seçilse de ciroya geçiş listenin tamamına aittir.
   if (d.selected) out.text(w.wholeList, { bold: true });
-  const r = list.reconcile;
-  out.row(w.items, money(r.items));
-  out.row(w.returned, money(-r.returned));
-  out.row(w.service, money(r.service));
-  out.row(w.nonRevenue, money(-r.nonRevenue));
-  out.row(w.revenue, money(r.revenue), { bold: true });
-  if (r.difference) out.row(w.difference, money(r.difference), { bold: true });
+  const bridge = (r: typeof list.reconcile) => {
+    amountRow(out, w.items, r.items);
+    amountRow(out, w.returned, less(r.returned));
+    amountRow(out, w.service, r.service);
+    amountRow(out, w.nonRevenue, less(r.nonRevenue));
+    amountRow(out, w.revenue, r.revenue, { bold: true });
+    if (r.difference) amountRow(out, w.difference, r.difference, { bold: true });
+  };
+  if (!mixed) return bridge(list.reconcile);
+  for (const t of list.currencyTotals) {
+    out.row(`${w.total} (${moneyUnit(t.currency)})`, money(t.net), { bold: true });
+    bridge(t);
+  }
 }
 
 function renderCouriers(out: Out, d: ReportReceiptData) {
   const w = reportWords(d.language);
   const list = d.couriers;
-  out.text(w.couriers, { bold: true });
+  out.text(withUnit(w.couriers, d, list?.currency ?? null), { bold: true });
   if (!list?.rows.length) {
     out.text(w.noCouriers);
     return;
   }
   const cash = (n: number | null) => (n === null ? '-' : money(n));
-  const row = (name: string, r: Omit<(typeof list.rows)[number], 'kind' | 'index' | 'name' | 'averageMinutes'>, minutes: number | null, handover: boolean) => {
-    out.row(name, money(r.total), { bold: true });
+  const mixed = list.currency === null;
+  if (mixed) mixedNote(out, d);
+  type Row = Omit<(typeof list.rows)[number], 'kind' | 'index' | 'name' | 'averageMinutes'>;
+  const amounts = (r: Pick<Row, 'cash' | 'card' | 'online' | 'returnedTotal'>) => {
+    amountRow(out, w.cash, r.cash, {}, 2);
+    amountRow(out, w.card, r.card, {}, 2);
+    amountRow(out, w.online, r.online, {}, 2);
+    if (r.returnedTotal) amountRow(out, w.returned, -r.returnedTotal, {}, 2);
+  };
+  const held = (r: Pick<Row, 'cashOnHand' | 'cashHandedOver'>) => {
+    out.row(w.cashOnHand, cash(r.cashOnHand), {}, 2);
+    out.row(w.cashHandedOver, cash(r.cashHandedOver), {}, 2);
+  };
+  const row = (name: string, r: Row, minutes: number | null, handover: boolean) => {
+    amountRow(out, name, r.total, { bold: true });
     out.row(w.delivered, qty(r.delivered), {}, 2);
-    out.row(w.cash, money(r.cash), {}, 2);
-    out.row(w.card, money(r.card), {}, 2);
-    out.row(w.online, money(r.online), {}, 2);
-    if (r.returnedTotal) out.row(w.returned, money(-r.returnedTotal), {}, 2);
+    if (!mixed) amounts(r);
     if (r.failed) out.row(w.failed, qty(r.failed), {}, 2);
     if (r.active) out.row(w.active, qty(r.active), {}, 2);
     if (minutes !== null) out.row(w.average, `${qty(minutes)} ${w.minutes}`, {}, 2);
-    if (!handover) return;
-    out.row(w.cashOnHand, cash(r.cashOnHand), {}, 2);
-    out.row(w.cashHandedOver, cash(r.cashHandedOver), {}, 2);
+    if (handover && !mixed) held(r);
   };
   // Dış kurye ve kuryesiz teslimatta nakit devri tutulmaz.
   for (const c of list.rows) row(c.kind === 'PLATFORM' ? w.platform : c.kind === 'UNASSIGNED' ? w.unassigned : c.name, c, c.averageMinutes, c.kind === 'MEMBER');
   out.divider();
-  row(w.total, list.totals, null, list.rows.some((c) => c.kind === 'MEMBER'));
+  const members = list.rows.some((c) => c.kind === 'MEMBER');
+  row(w.total, list.totals, null, members);
+  for (const t of list.totals.currencyTotals) {
+    out.row(`${w.total} (${moneyUnit(t.currency)})`, money(t.total), { bold: true });
+    amounts(t);
+    if (members) held(t);
+  }
   out.text(w.cashNote);
 }
 
@@ -544,23 +579,34 @@ function renderReport(out: Out, b: ReceiptBlock, d: ReportReceiptData) {
       return;
     case 'CATEGORIES': {
       if (!d.categories.length) return;
-      const total = d.categories.reduce((a, c) => a + c.total, 0);
-      out.text('Kategorilere göre ürünler', { ...plain, bold: true, invert: b.invert });
+      const total = d.categories.reduce((a, c) => a + (c.total ?? 0), 0);
+      out.text(withUnit('Kategorilere göre ürünler', d, d.currency), { ...plain, bold: true, invert: b.invert });
+      if (d.currency === null) {
+        mixedNote(out, d, plain);
+        for (const c of d.categories) out.row(c.name, qty(c.quantity), plain);
+        return;
+      }
       out.table(['Kategori', '%', 'Adet', 'Tutar'], [4, 6, 11], { ...plain, bold: true });
-      for (const c of d.categories) out.table([c.name, pct(c.total, total), qty(c.quantity), money(c.total)], [4, 6, 11], plain);
+      for (const c of d.categories) out.table([c.name, pct(c.total ?? 0, total), qty(c.quantity), money(c.total ?? 0)], [4, 6, 11], plain);
       out.row('Toplam', money(total), { ...plain, bold: true });
       return;
     }
     case 'PAYMENTS': {
       if (!d.payments.length) return;
-      const total = d.payments.reduce((a, c) => a + c.total, 0);
-      out.text('Ödeme türleri', { ...plain, bold: true, invert: b.invert });
-      for (const p of d.payments) out.table([p.name, pct(p.total, total), money(p.total)], [4, 11], plain);
+      const total = d.payments.reduce((a, c) => a + (c.total ?? 0), 0);
+      out.text(withUnit('Ödeme türleri', d, d.currency), { ...plain, bold: true, invert: b.invert });
+      if (d.currency === null) {
+        mixedNote(out, d, plain);
+        for (const p of d.payments) out.row(p.name, `${qty(p.quantity ?? 0)} adet`, plain);
+        return;
+      }
+      for (const p of d.payments) out.table([p.name, pct(p.total ?? 0, total), money(p.total ?? 0)], [4, 11], plain);
       out.row('Toplam', money(total), { ...plain, bold: true });
       return;
     }
     case 'SUMMARY':
       out.text('Tutarlar', { ...plain, bold: true, invert: b.invert });
+      if (d.currency === null) mixedNote(out, d, plain);
       for (const x of d.summary) out.row(x.label, x.value, { ...plain, bold: b.bold });
       if (d.noSaleOpened !== undefined) out.row('Satışsız çekmece açılışı', String(d.noSaleOpened), plain);
       out.row('Çıktı', dateTime(d.printedAt, d.timezone), plain);

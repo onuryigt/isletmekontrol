@@ -624,6 +624,199 @@ közlenmiş biber ile)
 "
 `;
 
+exports[`rapor fişinde para birimi karışık birimde adet ve birim başına toplam basılır (32 sütun) 1`] = `
+"           Örnek Kafe
+         X · Ara rapor
+              Moda
+ 13.12.2026 08:00 - 14.12.2026
+             00:00
+Kategorilere göre ürünler
+Birden çok para birimi var,
+tutarlar toplanmaz.
+Kahve                          3
+Ödeme türleri
+Nakit                     2 adet
+Tutarlar
+Toplam ciro (EUR)     125,00 EUR
+Toplam ciro (TL)       250,00 TL
+Çıktı           14.12.2026 00:05
+Ürün satışları
+Kahve
+3 x Latte
+  + 2 x Yulaf
+  İade 1
+--------------------------------
+Toplam: 3 adet
+Toplam (EUR)              110,00
+Ürün satışı               200,00
+İade                      -90,00
+Servis ücreti              20,00
+Ciro dışı                  -5,00
+Ciro                      125,00
+Toplam (TL)               250,00
+Ürün satışı               250,00
+İade                        0,00
+Servis ücreti              20,00
+Ciro dışı                  -5,00
+Ciro                      267,00
+Fark                        2,00
+--------------------------------
+Kurye özeti
+Ahmet Kaya
+  Teslimat                     2
+  Teslim edilemedi             1
+  Ortalama süre            30 dk
+--------------------------------
+Toplam
+  Teslimat                     2
+  Teslim edilemedi             1
+Toplam (EUR)              900,00
+  Nakit                   400,00
+  Kart                    300,00
+  Çevrimiçi               200,00
+  İade                    -50,00
+  Eldeki nakit            400,00
+  Devredilen nakit          0,00
+Toplam (TL)               700,00
+  Nakit                   400,00
+  Kart                    300,00
+  Çevrimiçi               200,00
+  İade                    -50,00
+  Eldeki nakit            400,00
+  Devredilen nakit          0,00
+Eldeki nakit rapor anındaki
+tutardır.
+--------------------------------
+"
+`;
+
+exports[`rapor fişinde para birimi karışık birimde adet ve birim başına toplam basılır (42 sütun) 1`] = `
+"                Örnek Kafe
+              X · Ara rapor
+                   Moda
+   13.12.2026 08:00 - 14.12.2026 00:00
+Kategorilere göre ürünler
+Birden çok para birimi var, tutarlar
+toplanmaz.
+Kahve                                    3
+Ödeme türleri
+Nakit                               2 adet
+Tutarlar
+Toplam ciro (EUR)               125,00 EUR
+Toplam ciro (TL)                 250,00 TL
+Çıktı                     14.12.2026 00:05
+Ürün satışları
+Kahve
+3 x Latte
+  + 2 x Yulaf
+  İade 1
+------------------------------------------
+Toplam: 3 adet
+Toplam (EUR)                        110,00
+Ürün satışı                         200,00
+İade                                -90,00
+Servis ücreti                        20,00
+Ciro dışı                            -5,00
+Ciro                                125,00
+Toplam (TL)                         250,00
+Ürün satışı                         250,00
+İade                                  0,00
+Servis ücreti                        20,00
+Ciro dışı                            -5,00
+Ciro                                267,00
+Fark                                  2,00
+------------------------------------------
+Kurye özeti
+Ahmet Kaya
+  Teslimat                               2
+  Teslim edilemedi                       1
+  Ortalama süre                      30 dk
+------------------------------------------
+Toplam
+  Teslimat                               2
+  Teslim edilemedi                       1
+Toplam (EUR)                        900,00
+  Nakit                             400,00
+  Kart                              300,00
+  Çevrimiçi                         200,00
+  İade                              -50,00
+  Eldeki nakit                      400,00
+  Devredilen nakit                    0,00
+Toplam (TL)                         700,00
+  Nakit                             400,00
+  Kart                              300,00
+  Çevrimiçi                         200,00
+  İade                              -50,00
+  Eldeki nakit                      400,00
+  Devredilen nakit                    0,00
+Eldeki nakit rapor anındaki tutardır.
+------------------------------------------
+"
+`;
+
+exports[`rapor fişinde para birimi karışık birimde adet ve birim başına toplam basılır (48 sütun) 1`] = `
+"                   Örnek Kafe
+                 X · Ara rapor
+                      Moda
+      13.12.2026 08:00 - 14.12.2026 00:00
+Kategorilere göre ürünler
+Birden çok para birimi var, tutarlar toplanmaz.
+Kahve                                          3
+Ödeme türleri
+Nakit                                     2 adet
+Tutarlar
+Toplam ciro (EUR)                     125,00 EUR
+Toplam ciro (TL)                       250,00 TL
+Çıktı                           14.12.2026 00:05
+Ürün satışları
+Kahve
+3 x Latte
+  + 2 x Yulaf
+  İade 1
+------------------------------------------------
+Toplam: 3 adet
+Toplam (EUR)                              110,00
+Ürün satışı                               200,00
+İade                                      -90,00
+Servis ücreti                              20,00
+Ciro dışı                                  -5,00
+Ciro                                      125,00
+Toplam (TL)                               250,00
+Ürün satışı                               250,00
+İade                                        0,00
+Servis ücreti                              20,00
+Ciro dışı                                  -5,00
+Ciro                                      267,00
+Fark                                        2,00
+------------------------------------------------
+Kurye özeti
+Ahmet Kaya
+  Teslimat                                     2
+  Teslim edilemedi                             1
+  Ortalama süre                            30 dk
+------------------------------------------------
+Toplam
+  Teslimat                                     2
+  Teslim edilemedi                             1
+Toplam (EUR)                              900,00
+  Nakit                                   400,00
+  Kart                                    300,00
+  Çevrimiçi                               200,00
+  İade                                    -50,00
+  Eldeki nakit                            400,00
+  Devredilen nakit                          0,00
+Toplam (TL)                               700,00
+  Nakit                                   400,00
+  Kart                                    300,00
+  Çevrimiçi                               200,00
+  İade                                    -50,00
+  Eldeki nakit                            400,00
+  Devredilen nakit                          0,00
+Eldeki nakit rapor anındaki tutardır.
+------------------------------------------------
+"
+`;
+
 exports[`ürün ve kurye bölümleri 32 sütunda düzen taşmaz, tutarlar kaybolmaz 1`] = `
 "           Örnek Kafe
           Satış raporu

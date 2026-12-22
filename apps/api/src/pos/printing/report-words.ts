@@ -40,6 +40,7 @@ const tr = {
   category: 'Kategori',
   printed: 'Baskı',
   sharedNote: 'Birden çok kişinin tahsil ettiği fiş her kişinin listesinde tam görünür.',
+  mixedNote: 'Birden çok para birimi var, tutarlar toplanmaz.',
 };
 export type ReportWords = Record<keyof typeof tr, string>;
 
@@ -80,6 +81,7 @@ const en: ReportWords = {
   category: 'Category',
   printed: 'Printed',
   sharedNote: 'A receipt paid to several people appears in full in each list.',
+  mixedNote: 'Several currencies: amounts are not added up.',
 };
 
 const nl: ReportWords = {
@@ -119,6 +121,7 @@ const nl: ReportWords = {
   category: 'Categorie',
   printed: 'Afgedrukt',
   sharedNote: 'Een bon die bij meerdere medewerkers is betaald, staat volledig in elke lijst.',
+  mixedNote: 'Meerdere valuta: bedragen worden niet opgeteld.',
 };
 
 const uz: ReportWords = {
@@ -158,6 +161,7 @@ const uz: ReportWords = {
   category: 'Kategoriya',
   printed: 'Chop etildi',
   sharedNote: "Bir necha kishi qabul qilgan chek har birining ro'yxatida to'liq ko'rinadi.",
+  mixedNote: "Bir nechta valyuta bor, summalar qo'shilmaydi.",
 };
 
 const WORDS = { tr, en, nl, uz };

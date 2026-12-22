@@ -211,7 +211,7 @@ describe('X ve Z fişi bölüm istenmeden değişmez', () => {
 describe('ürün ve kurye bölümleri', () => {
   const plain = { treatQuantity: 0, returnedQuantity: 0, returnedTotal: 0, options: [] };
   const products: NonNullable<ReportReceiptData['products']> = {
-    pieces: 127, kg: 1.25,
+    currency: 'TRY', currencies: ['TRY'], currencyTotals: [], pieces: 127, kg: 1.25,
     categories: [
       { name: 'Sıcak içecekler', pieces: 124, kg: 0, total: 529_000, returnedTotal: 9_500, net: 519_500, products: [
         { name: 'Latte', unit: 'PIECE', quantity: 40, treatQuantity: 2, total: 361_000, returnedQuantity: 1, returnedTotal: 9_500, net: 351_500,
@@ -233,7 +233,7 @@ describe('ürün ve kurye bölümleri', () => {
       { kind: 'MEMBER', index: 1, name: 'Ahmet Kaya', averageMinutes: 34, ...courier },
       { kind: 'PLATFORM', index: 2, name: 'Platform kuryesi', averageMinutes: null, ...courier, delivered: 0, returnedTotal: 5_000, failed: 0, active: 0, cashOnHand: null, cashHandedOver: null },
     ],
-    totals: { ...courier },
+    currency: 'TRY', currencies: ['TRY'], totals: { ...courier, currencyTotals: [] },
   };
   const data = (extra: Partial<ReportReceiptData> = {}): ReportReceiptData => ({ ...sampleReport(), title: 'Satış raporu', sections: ['PRODUCTS', 'COURIERS'], scopeLines: ['Bütün şube', 'Baskı: 13.12.2026 21:05 · Ayşe'],
     products, couriers, withOptions: true, language: 'tr', ...extra });
@@ -266,7 +266,7 @@ describe('ürün ve kurye bölümleri', () => {
   it('fark ve seçili kategori ayrı yazılır, terminal süzgecinde kurye nakdi çizgidir', () => {
     const total = { ...couriers.totals, cashOnHand: null, cashHandedOver: null };
     const out = text('REPORT', data({ selected: true, products: { ...products, reconcile: { ...products.reconcile, difference: -300 } },
-      couriers: { rows: [{ ...couriers.rows[0], cashOnHand: null, cashHandedOver: null }], totals: total } }), 42);
+      couriers: { ...couriers, rows: [{ ...couriers.rows[0], cashOnHand: null, cashHandedOver: null }], totals: total } }), 42);
     expect(out).toMatch(/^Fark +-3,00$/m);
     expect(out).toContain('Bütün liste');
     expect(out).toMatch(/Eldeki nakit +-$/m);
@@ -282,13 +282,67 @@ describe('ürün ve kurye bölümleri', () => {
   });
 
   it('boş bölüm boş olduğunu yazar, başlıklar seçilen dildedir, ürün adı çevrilmez', () => {
-    const empty = { rows: [], totals: { ...courier, delivered: 0 } };
+    const empty = { ...couriers, rows: [], totals: { ...courier, delivered: 0, currencyTotals: [] } };
     expect(text('REPORT', data({ couriers: empty }), 42)).toContain('Bu aralıkta teslimat yok.');
     const out = text('REPORT', data({ language: 'ru' }), 42);
     expect(out).toContain('Product sales');
     expect(out).toContain('40 x Latte');
     expect(out).toContain('Platform courier');
     expect(out).not.toContain('Ürün satışları');
+  });
+});
+
+describe('rapor fişinde para birimi', () => {
+  const item = { unit: 'PIECE' as const, treatQuantity: 0, returnedQuantity: 1, options: [{ group: 'Süt', name: 'Yulaf', quantity: 2, total: 2_000 }] };
+  const bridge = { items: 20_000, returned: 9_000, service: 2_000, nonRevenue: 500, revenue: 12_500, difference: 0 };
+  const count = { delivered: 2, failed: 1, active: 0 };
+  const amounts = { total: 90_000, cash: 40_000, card: 30_000, online: 20_000, returnedTotal: 5_000, cashOnHand: 40_000, cashHandedOver: 0 };
+  const one = (currency: string, extra: Partial<ReportReceiptData> = {}): ReportReceiptData => ({ ...sampleReport(), title: 'X · Ara rapor', summary: [{ label: 'Toplam ciro', value: '125,00 ' + currency }],
+    currency, showUnit: currency !== 'TRY', sections: ['SUMMARY', 'PRODUCTS', 'COURIERS'], language: 'tr',
+    products: { currency, currencies: [currency], pieces: 3, kg: 0, reconcile: bridge, currencyTotals: [],
+      categories: [{ name: 'Kahve', pieces: 3, kg: 0, total: 20_000, returnedTotal: 9_000, net: 11_000, products: [{ ...item, name: 'Latte', quantity: 3, total: 20_000, returnedTotal: 9_000, net: 11_000 }] }] },
+    couriers: { currency, currencies: [currency], rows: [{ kind: 'MEMBER', index: 1, name: 'Ahmet Kaya', averageMinutes: 30, ...count, ...amounts }], totals: { ...count, ...amounts, currencyTotals: [] } }, ...extra });
+  const none = { total: null, cash: null, card: null, online: null, returnedTotal: null, cashOnHand: null, cashHandedOver: null };
+  const mixed = (extra: Partial<ReportReceiptData> = {}): ReportReceiptData => one('EUR', { currency: null,
+    summary: [{ label: 'Toplam ciro (EUR)', value: '125,00 EUR' }, { label: 'Toplam ciro (TL)', value: '250,00 TL' }],
+    categories: [{ name: 'Kahve', quantity: 3, total: null }], payments: [{ name: 'Nakit', quantity: 2, total: null }],
+    products: { currency: null, currencies: ['EUR', 'TRY'], pieces: 3, kg: 0,
+      reconcile: { items: null, returned: null, service: null, nonRevenue: null, revenue: null, difference: null },
+      currencyTotals: [{ currency: 'EUR', net: 11_000, ...bridge }, { currency: 'TRY', net: 25_000, ...bridge, items: 25_000, returned: 0, revenue: 26_700, difference: 200 }],
+      categories: [{ name: 'Kahve', pieces: 3, kg: 0, total: null, returnedTotal: null, net: null,
+        products: [{ ...item, name: 'Latte', quantity: 3, total: null, returnedTotal: null, net: null, options: [{ ...item.options[0], total: null }] }] }] },
+    couriers: { currency: null, currencies: ['EUR', 'TRY'], rows: [{ kind: 'MEMBER', index: 1, name: 'Ahmet Kaya', averageMinutes: 30, ...count, ...none }],
+      totals: { ...count, ...none, currencyTotals: [{ currency: 'EUR', ...amounts }, { currency: 'TRY', ...amounts, total: 70_000 }] } }, ...extra });
+
+  it('avro fişinde başlıklar birimi yazar, lira fişinde yazmaz', () => {
+    const euro = text('REPORT', one('EUR'), 42);
+    for (const head of ['Kategorilere göre ürünler (EUR)', 'Ödeme türleri (EUR)', 'Ürün satışları (EUR)', 'Kurye özeti (EUR)']) expect(euro.split('\n')).toContain(head);
+    expect(euro).not.toMatch(/\bTL\b|₺/);
+    const lira = text('REPORT', one('TRY'), 42);
+    expect(lira).not.toContain('(TL)');
+    expect(lira.replaceAll('TRY', 'EUR')).toBe(euro.replaceAll(' (EUR)', ''));
+    // İşletme avroya geçtiyse eski lira satışın fişi birimi açık yazar.
+    expect(text('REPORT', one('TRY', { showUnit: true }), 42)).toContain('Ürün satışları (TL)');
+  });
+
+  it.each([32, 42, 48])('karışık birimde adet ve birim başına toplam basılır (%s sütun)', (columns) => {
+    const doc = renderReceipt('REPORT', defaultBlocks('REPORT'), mixed(), columns);
+    expect(doc.lines.every(l => (l.text ?? '').length <= columns)).toBe(true);
+    const out = documentToText(doc);
+    expect(out).toMatchSnapshot();
+    expect(out).toMatch(/^3 x Latte$/m);
+    expect(out).toMatch(/^Toplam \(EUR\) +110,00$/m);
+    expect(out).toMatch(/^Toplam \(TL\) +250,00$/m);
+    expect(out).toMatch(/^Ahmet Kaya$/m);
+    expect(out).toMatch(/^Toplam \(EUR\) +900,00$/m);
+    expect(out).not.toMatch(/null|NaN/);
+    expect(out.replace(/\s+/g, ' ').split('Birden çok para birimi var, tutarlar toplanmaz.')).toHaveLength(2);
+  });
+
+  it('not her fiş dilinde yazılır', () => {
+    for (const [language, note] of [['tr', 'tutarlar toplanmaz'], ['en', 'amounts are not added up'], ['nl', 'niet opgeteld'], ['uz', "qo'shilmaydi"], ['ru', 'amounts are not added up']])
+      for (const section of ['PRODUCTS', 'COURIERS', 'SUMMARY'] as const)
+        expect(text('REPORT', mixed({ language, sections: [section] }), 42).replace(/\s+/g, ' ')).toContain(note);
   });
 });
 

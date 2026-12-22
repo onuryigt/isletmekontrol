@@ -64,8 +64,9 @@ describe('ürün satış listesi ve fişi', () => {
   it('satış yokken liste boş gelir; yazıcı yoksa ve kayıt yoksa ne iş ne hareket oluşur', async () => {
     const empty = await read();
     expect(empty.applied).toEqual({ scope: 'branch', memberName: null, terminalName: null });
-    expect(empty.products).toEqual({ pieces: 0, kg: 0, categories: [], reconcile: { items: 0, returned: 0, service: 0, nonRevenue: 0, revenue: 0, difference: 0 } });
-    expect(empty.couriers).toEqual({ rows: [], totals: { delivered: 0, total: 0, cash: 0, card: 0, online: 0, returnedTotal: 0, failed: 0, active: 0, cashOnHand: 0, cashHandedOver: 0 } });
+    const unit = { currency: 'TRY', currencies: ['TRY'] };
+    expect(empty.products).toEqual({ ...unit, currencyTotals: [], pieces: 0, kg: 0, categories: [], reconcile: { items: 0, returned: 0, service: 0, nonRevenue: 0, revenue: 0, difference: 0 } });
+    expect(empty.couriers).toEqual({ ...unit, rows: [], totals: { currencyTotals: [], delivered: 0, total: 0, cash: 0, card: 0, online: 0, returnedTotal: 0, failed: 0, active: 0, cashOnHand: 0, cashHandedOver: 0 } });
     const before = await moves();
     expect((await print(body(), 400)).body.code).toBe('POS_NO_BILL_PRINTER');
     printer = (await k.kit.api(k.A).post('/pos/printers').send({ branchId: k.A.branchId, name: 'Kasa', connection: 'CLOUD', isDefault: true }).expect(201)).body.id;
@@ -513,7 +514,7 @@ describe('kurye özeti', () => {
     expect((await of('scope=branch')).totals.returnedTotal).toBe(before.totals.returnedTotal + 600);
     expect((await of(`scope=branch&terminalId=${kasa}`)).totals).toEqual({ ...before.totals, cashOnHand: null, cashHandedOver: null });
     expect((await of(`scope=branch&terminalId=${other}`)).totals).toMatchObject({ delivered: 0, returnedTotal: 600, failed: 0, active: 0 });
-    expect((await of(`${old}&terminalId=${other}`)).totals).toEqual({ ...member, active: 0, cashOnHand: null, cashHandedOver: null });
+    expect((await of(`${old}&terminalId=${other}`)).totals).toEqual({ ...member, active: 0, cashOnHand: null, cashHandedOver: null, currencyTotals: [] });
     expect((await of(`${old}&terminalId=${kasa}`)).totals).toMatchObject({ delivered: 0, returnedTotal: 0, failed: 0, active: own.active });
   });
 });

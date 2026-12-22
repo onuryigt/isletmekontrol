@@ -211,17 +211,29 @@ export class DrawerService {
   }
 
   private reportData(ctx: StaffCtx, stats: Stats, title: string, extra: { label: string; value: string }[] = []): ReportReceiptData {
-    // Kapanış satırları lira yazılır; kasa başka birimde çalışıyorsa kodu yazılır.
-    const unit = moneyUnit(stats.currency ?? stats.openCurrency);
-    const text = (value: string) => unit === 'TL' ? value : value.replace(/ TL$/, ' ' + unit);
+    const { currency, openCurrency } = stats;
+    const mixed = stats.currencies.length > 1;
+    const inUnit = (value: string, code: string) => code === 'TRY' ? value : value.replace(/ TL$/, ' ' + moneyUnit(code));
+    const unit = currency ?? openCurrency;
+    const line = (label: string, value: number, code = unit) => ({ label, value: inUnit(tl(value), code) });
+    // Birden çok birim varsa adetler, birim başına ciro ve tek birimdeki açık masa tutarı basılır; toplanmış tutar basılmaz.
+    const cards = stats.cards.flatMap(c => {
+      if (c.count) return [{ label: c.label, value: String(c.value) }];
+      if (c.label === 'Açık masa tutarı') return [line(c.label, c.value, openCurrency)];
+      if (!mixed) return [line(c.label, c.value)];
+      return c.label === 'Toplam ciro' ? stats.currencyTotals.map(t => line(`${c.label} (${moneyUnit(t.currency)})`, t.total, t.currency)) : [];
+    });
+    const blank = <T extends { total: number }>(rows: T[]) => rows.map(r => ({ ...r, total: mixed ? null : r.total }));
     return {
       title, branchName: ctx.branchName, businessName: ctx.businessName, from: stats.from.toISOString(), to: stats.to.toISOString(),
-      printedAt: new Date().toISOString(), timezone: ctx.timezone, currency: ctx.currency, categories: stats.categories, payments: stats.methods,
-      summary: [...stats.cards.map(c => ({ label: c.label, value: c.count ? String(c.value) : tl(c.value) })),
-        { label: 'Net fiş toplamı', value: tl(stats.receiptTotal) },
+      printedAt: new Date().toISOString(), timezone: ctx.timezone, currency, showUnit: currency !== 'TRY' || openCurrency !== 'TRY',
+      categories: blank(stats.categories), payments: blank(stats.methods),
+      summary: [...cards,
+        ...(mixed ? [] : [line('Net fiş toplamı', stats.receiptTotal)]),
         { label: 'Açık adisyon', value: String(stats.open.length) },
         { label: 'Tartılı ürün (kg)', value: String(stats.kg) },
-        { label: 'Ödenmez', value: tl(sum(stats.payments, t => t.kind === 'UNPAID' ? t.amount : 0)) }, ...extra].map(l => ({ ...l, value: text(l.value) })),
+        ...(mixed ? [] : [line('Ödenmez', sum(stats.payments, t => t.kind === 'UNPAID' ? t.amount : 0))]),
+        ...extra.map(l => ({ ...l, value: inUnit(l.value, unit) }))],
     };
   }
 
@@ -244,7 +256,7 @@ export class DrawerService {
       p.from = handover?.createdAt ?? session.openedAt;
     }
     const { stats, rows } = await report(tx, p, now, filter);
-    const lists = await reportLists(tx, p, rows, { memberId: query.memberId, terminalId: query.terminalId });
+    const lists = await reportLists(tx, p, rows, stats.openCurrency, { memberId: query.memberId, terminalId: query.terminalId });
     const { memberId, terminalId } = filter;
     const member = memberId && memberId !== ctx.membershipId
       ? await tx.membership.findFirst({ where: { id: memberId, accountId }, select: { user: { select: { fullName: true } } } }) : null;
@@ -299,7 +311,8 @@ export class DrawerService {
         `${w.printed}: ${dateTime(data.printedAt, ctx.timezone)} · ${ctx.staffName}`,
         ...(applied.scope === 'shift' || query.memberId ? [w.sharedNote] : []),
       ];
-      const doc = await this.receipts.document(tx, ctx, 'REPORT', { ...data, sections, scopeLines, products, selected, couriers: lists.couriers,
+      const doc = await this.receipts.document(tx, ctx, 'REPORT', { ...data, showUnit: data.showUnit || [products, lists.couriers].some(l => l.currency !== 'TRY'),
+        sections, scopeLines, products, selected, couriers: lists.couriers,
         withOptions: body.options ?? true, language }, { columns: printer.columns });
       const lines = doc.document.lines.length;
       if (lines > REPORT_MAX_LINES) throw new UnprocessableEntityException({ statusCode: 422, code: 'POS_REPORT_TOO_LONG',
@@ -393,7 +406,7 @@ export class DrawerService {
       const p = await period(tx, site, now, undefined, q);
       const all = await sales(tx, p);
       const { stats, rows } = await report(tx, p, now, q, all);
-      const lists = await reportLists(tx, p, rows, { memberId: q.memberId, terminalId: q.terminalId });
+      const lists = await reportLists(tx, p, rows, stats.openCurrency, { memberId: q.memberId, terminalId: q.terminalId });
       const issues = await mismatches(tx, id, all);
       const sessions = await tx.posDrawerSession.findMany({ where: { branchId: id, openedAt: { gte: p.from, lt: p.to } }, orderBy: { openedAt: 'desc' } });
       const closings = await tx.cashClosing.findMany({ where: { branchId: id, businessDate: { in: sessions.map(s => s.businessDate) } }, select: { businessDate: true, status: true } });
