@@ -156,8 +156,8 @@ function GeneratePin({ membershipId, name }: { membershipId: string; name: strin
       if (typeof result?.pin !== 'string' || !/^\d{6}$/.test(result.pin)) throw new Error();
       setPin(result.pin);
     } catch (err) {
-      setError(err instanceof ApiError && err.status >= 400 && err.status < 500 ? err
-        : new Error(t('PIN değişmiş olabilir. Kişi kartından durumunu kontrol edin.')));
+      setError(err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408 ? err
+        : new ApiError(0, t('PIN değişmiş olabilir. Kişi kartından durumunu kontrol edin.')));
     } finally {
       lock.current = false;
       setBusy(false);
