@@ -54,4 +54,22 @@ describe('transfer düzeltmesinde kayıtlı fiyat', () => {
     const rows = [old('a', { unitId: 'g', unitPrice: 11, exactUnitPrice: dec(11.1) }), old('b', { unitPrice: 8_000 })];
     expect(prices([line({ quantity: 5 }), line({ unitId: 'g', unitPrice: 11 }), line({ unitId: 'g', unitPrice: 12 })], rows, true)).toEqual([undefined, 11.1, undefined]);
   });
+
+  it('fiyatı gören değiştirmeden kaydederse ekranda aynı görünen satırlar kendi asıl fiyatını korur', () => {
+    const g = (id: string, quantity: number, exact: number | null) => old(id, { unitId: 'g', unitPrice: 11, exactUnitPrice: exact === null ? null : dec(exact), quantity: dec(quantity) });
+    const sent = (quantity: number) => line({ unitId: 'g', unitPrice: 11, quantity });
+    const rows = [g('a', 1_000, 11.1), g('b', 2_000, 11.4), g('c', 3_000, null)];
+    expect(prices([sent(1_000), sent(2_000), sent(3_000)], rows, true)).toEqual([11.1, 11.4, undefined]);
+    expect(prices([sent(3_000), sent(2_000), sent(1_000)], rows, true)).toEqual([undefined, 11.4, 11.1]);
+    // Bir satırın miktarı değişti: ötekiler kendi fiyatını alır, ona kalan satır düşer.
+    expect(prices([sent(5_000), sent(1_000), sent(3_000)], rows, true)).toEqual([11.4, 11.1, undefined]);
+  });
+
+  it('çevrim yuvarlaması aynı fiyatı farklı göstermez', () => {
+    const rows = [old('a', { unitId: 'duzine', unitPrice: 1_000 }), old('b', { unitId: 'adet', unitPrice: 83, exactUnitPrice: dec(83.333333), quantity: dec(24) })];
+    expect(prices([line({ unitId: 'duzine', quantity: 5 })], rows)).toEqual([1_000]);
+    expect(prices([line({ unitId: 'duzine', quantity: 5 })], [...rows].reverse())).toEqual([1_000]);
+    // Bir kuruşluk gerçek fark fark olarak kalır.
+    expect(code(() => keep([line({ unitId: 'duzine', quantity: 5 })], [rows[1], old('c', { unitId: 'duzine', unitPrice: 1_001 })]))).toBe('TRANSFER_PRICE_AMBIGUOUS');
+  });
 });

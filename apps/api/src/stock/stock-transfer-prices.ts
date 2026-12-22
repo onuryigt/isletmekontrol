@@ -64,23 +64,35 @@ export function keepStoredPrices(lines: readonly TransferLineInput[], old: reado
 
   if (opts.seesCost) {
     // Fiyatı gören ne yazdıysa o geçerlidir. Ekrandaki yuvarlanmış fiyatı değiştirmeden geri gönderdiyse asıl değer korunur.
+    // Aynı görünen fiyatların asılları farklı olabilir: her kayıtlı satır bir kez kullanılır, miktarı da tutan önce eşlenir.
+    const same = (o: StoredTransferLine, l: TransferLineInput) => o.productId === l.productId && o.unitId === l.unitId && o.unitPrice === l.unitPrice;
+    const left = [...pool];
+    const matchOf = new Map<TransferLineInput, StoredTransferLine>();
+    for (const fits of [(o: StoredTransferLine, l: TransferLineInput) => same(o, l) && o.quantity.eq(l.quantity) && o.discountBp === (l.discountBp ?? 0), same])
+      for (const l of lines) {
+        if (prevOf.has(l) || matchOf.has(l)) continue;
+        const i = left.findIndex((o) => fits(o, l));
+        if (i >= 0) matchOf.set(l, left.splice(i, 1)[0]);
+      }
     return lines.map((l) => {
-      const same = (o: StoredTransferLine) => o.productId === l.productId && o.unitId === l.unitId && o.unitPrice === l.unitPrice && !!o.exactUnitPrice;
-      const prev = prevOf.get(l);
-      const exact = prev ? (same(prev) ? prev.exactUnitPrice : null) : pool.find(same)?.exactUnitPrice;
-      return exact ? { ...l, stored: exact } : l;
+      const o = prevOf.get(l) ?? matchOf.get(l);
+      return o?.exactUnitPrice && same(o, l) ? { ...l, stored: o.exactUnitPrice } : l;
     });
   }
 
   const ratio = (unitId: string): Dec => dec(units.get(unitId)?.ratio ?? 1);
-  const perBase = (o: StoredTransferLine) => (o.unpriced ? '-' : priceOf(o).div(ratio(o.unitId)).toDecimalPlaces(9).toString());
+  // Kayıtlı fiyat 6 basamaklıdır: birim çevriminin bu yuvarlaması aynı fiyatı farklı göstermez.
+  const samePrice = (a: StoredTransferLine, b: StoredTransferLine) => {
+    if (a.unpriced || b.unpriced) return a.unpriced === b.unpriced;
+    const factor = ratio(a.unitId).div(ratio(b.unitId));
+    return priceOf(a).minus(priceOf(b).mul(factor)).abs().lte(factor.gt(1) ? factor.mul(0.000001) : 0.000001);
+  };
   const key = (l: { quantity: Dec | number; unitId: string; discountBp?: number }) => `${dec(l.quantity).mul(ratio(l.unitId)).toString()}|${l.discountBp ?? 0}`;
   for (const productId of new Set(lines.map((l) => l.productId))) {
     const mine = lines.filter((l) => l.productId === productId && !prevOf.has(l));
     const rest = pool.filter((o) => o.productId === productId);
     if (!rest.length || !mine.some((l) => (l.unitPrice ?? null) === null)) continue;
-    const alike = (f: (o: StoredTransferLine) => unknown) => new Set(rest.map(f)).size === 1;
-    if (alike(perBase) && (alike((o) => o.discountBp) || mine.every((l) => l.discountBp !== undefined))) {
+    if (rest.every((o) => samePrice(rest[0], o)) && (rest.every((o) => o.discountBp === rest[0].discountBp) || mine.every((l) => l.discountBp !== undefined))) {
       for (const l of mine) prevOf.set(l, rest[0]);
       continue;
     }

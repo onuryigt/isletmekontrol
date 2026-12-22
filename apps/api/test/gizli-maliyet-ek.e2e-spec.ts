@@ -99,6 +99,15 @@ describe('gizli ve bilinmeyen maliyet', () => {
       expect((await api(A).post(`/stock/transfers/${t.id}/difference-invoice`).expect(201)).body.invoices.map((i: any) => i.grandTotal)).toEqual([11_100, 11_100]);
     });
 
+    it('ekranda aynı görünen iki küsuratlı fiyat, gören kişi kimliksiz ve değiştirmeden kaydedince birbirine karışmaz', async () => {
+      const t = await gonder([{ productId: un, quantity: 1, unitId: unit.kg, unitPrice: 11_100 }, { productId: un, quantity: 2, unitId: unit.kg, unitPrice: 11_400 }]);
+      await duzelt(gizli, t.id, t.lines.map((l: any) => ({ id: l.id, productId: un, quantity: l.quantity * 1_000, unitId: unit.g }))).expect(200);
+      const k = await kayit(t.id);
+      expect(k).toMatchObject({ totalAmount: 33_900, lines: [{ unitPrice: 11, exactUnitPrice: 11.1 }, { unitPrice: 11, exactUnitPrice: 11.4 }] });
+      await duzelt(A, t.id, k.lines.map((l: any) => ({ productId: un, quantity: l.quantity, unitId: l.unitId, unitPrice: l.unitPrice, discountBp: l.discountBp }))).expect(200);
+      expect(await kayit(t.id)).toMatchObject({ totalAmount: 33_900, lines: [{ lineTotal: 11_100 }, { lineTotal: 22_800 }] });
+    });
+
     it('satır kimliğiyle: silinen, yeri değişen ve miktarı değişen satırlar kendi fiyatında kalır', async () => {
       const t = await gonder([{ productId: un, quantity: 1, unitId: unit.kg, unitPrice: 5_000 }, { productId: un, quantity: 2, unitId: unit.kg, unitPrice: 8_000 }]);
       const [a, b] = t.lines;
