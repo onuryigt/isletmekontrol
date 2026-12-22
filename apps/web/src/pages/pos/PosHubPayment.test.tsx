@@ -71,7 +71,7 @@ describe('§24 ikinci kasadan kesintide nakit (ekran)', () => {
   });
 
   it.each([
-    ['ana kasa bu arada tahsile başladı', { ...rejected('PAY_BUSY', 'Ana kasa')().response, paymentInProgress: true as const }, /Ana kasada ödeme işlemi sürüyor/],
+    ['ana kasa bu arada tahsile başladı', { ...rejected('PAY_BUSY', 'Ana kasada ödeme işlemi sürüyor (Kasa 1). İşlem bitene kadar para almayın.')().response, paymentInProgress: true as const }, /Ana kasada ödeme işlemi sürüyor \(Kasa 1\)/],
     ['hesap bu arada değişti', rejected('PAY_STALE', 'Hesap değişmiş: kalan 2500.')().response, /Hesap ana kasada değişmiş/],
   ])('uyarı açıkken %s: eski "Yine de al" kararı geçmez, para alınmaz', async (_, later, text) => {
     let asked = 0;
