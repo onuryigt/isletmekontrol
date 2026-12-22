@@ -226,8 +226,12 @@ export class ReportSubscriptionsService {
     return row;
   }
 
-  /** Kapsamı, alıcıları ve saat dilimini doğrular; kaydedenin yetkisiyle sınırlar. */
-  private async normalize(access: Access, dto: SaveReportSubscriptionDto): Promise<Normalized> {
+  /**
+   * Kapsamı, alıcıları ve saat dilimini doğrular; kaydedenin yetkisiyle sınırlar.
+   * Görülemeyen kayıtlı alıcı yalnız kendi aboneliğinde (`current`) ve o
+   * aboneliğin kapsamı değişmeden kalabilir; yeni aboneliğe eklenemez.
+   */
+  private async normalize(access: Access, dto: SaveReportSubscriptionDto, current: Pick<ReportSubscription, 'memberIds' | 'businessId' | 'branchId'> | 'preview' | null): Promise<Normalized> {
     if (!access.has('SALES_VIEW')) throw new ForbiddenException('Satış raporlarını görme yetkiniz yok.');
     const name = dto.name.trim();
     if (!name) throw new BadRequestException('Abonelik adını yazın.');
@@ -254,9 +258,10 @@ export class ReportSubscriptionsService {
     const refs: BranchRef[] = scope.branches.map((b) => ({ id: b.id, businessId: b.businessId }));
     const memberEmails = new Set<string>();
     if (memberIds.length) {
-      // Yalnız alıcı listesinde görülebilen kişi eklenir; kapsam dışındaki kişi yok sayılır.
+      const mayKeep = (id: string) =>
+        current === 'preview' || (!!current && current.memberIds.includes(id) && current.businessId === businessId && current.branchId === branchId);
       const { visible, saved } = await this.db.run(access, (tx) => this.selectable(tx, access));
-      const members = [...visible, ...saved].filter((m) => memberIds.includes(m.id));
+      const members = [...visible, ...saved.filter((m) => mayKeep(m.id))].filter((m) => memberIds.includes(m.id));
       if (members.length !== memberIds.length) throw new BadRequestException('Seçilen kullanıcılardan biri bulunamadı ya da etkin değil.');
       for (const m of members) {
         const ok = await this.memberCovers(m.userId, access.accountId, refs);
@@ -285,7 +290,7 @@ export class ReportSubscriptionsService {
   }
 
   async create(access: Access, dto: SaveReportSubscriptionDto) {
-    const n = await this.normalize(access, dto);
+    const n = await this.normalize(access, dto, null);
     const now = new Date();
     return this.db.run(access, async (tx) => {
       const row = await tx.reportSubscription.create({
@@ -317,7 +322,7 @@ export class ReportSubscriptionsService {
   async update(access: Access, id: string, dto: SaveReportSubscriptionDto) {
     const existing = await this.db.run(access, (tx) => this.find(access, id, tx));
     if (!this.editable(access, existing)) throw new ForbiddenException('Bu aboneliği değiştiremezsiniz.');
-    const n = await this.normalize(access, dto);
+    const n = await this.normalize(access, dto, existing);
     const now = new Date();
     return this.db.run(access, async (tx) => {
       const row = await tx.reportSubscription.update({
@@ -554,7 +559,7 @@ export class ReportSubscriptionsService {
 
   /** Kaydedilmemiş taslağın önizlemesi (kaydedenin yetkisiyle); hiçbir şey gönderilmez. */
   async previewDraft(access: Access, dto: SaveReportSubscriptionDto, now = new Date()) {
-    const n = await this.normalize(access, { ...dto, memberIds: dto.memberIds ?? [], emails: dto.emails ?? [] });
+    const n = await this.normalize(access, { ...dto, memberIds: dto.memberIds ?? [], emails: dto.emails ?? [] }, 'preview');
     const period = periodFor(n, nextRunAt(n, now));
     const data = await this.digestData(access, n, period);
     const lang = await requestLanguage();

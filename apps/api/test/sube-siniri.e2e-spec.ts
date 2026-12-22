@@ -213,6 +213,20 @@ describe('okuma uçlarında şube sınırı', () => {
       expect(upd.body).toMatchObject({ name: 'Sabah cirosu' });
       expect([...upd.body.memberIds].sort()).toEqual([...all].sort());
       await api(mgr).put(`/report-subscriptions/${subId}`).send(body([...all, cemMgr.membershipId])).expect(400);
+      await api(mgr).post('/report-subscriptions/preview').send(body(all)).expect(200);
+    });
+
+    it('kayıtlı kapsam dışı alıcı yeni aboneliğe, başka aboneliğe ya da başka kapsama taşınamaz', async () => {
+      const unknown = (await api(mgr).post('/report-subscriptions').send(body([NONE])).expect(400)).body.message;
+      const created = await api(mgr).post('/report-subscriptions').send(body([mgr.membershipId, ownerMemberId])).expect(400);
+      expect(created.body.message).toBe(unknown);
+      const other = (await api(mgr).post('/report-subscriptions').send(body([mgr.membershipId])).expect(201)).body.id;
+      expect((await api(mgr).put(`/report-subscriptions/${other}`).send(body([mgr.membershipId, ownerMemberId])).expect(400)).body.message).toBe(unknown);
+      await api(mgr).delete(`/report-subscriptions/${other}`).expect(204);
+      // Aynı abonelikte de kapsam değişirse kişi taşınmaz; kayıt olduğu gibi kalır.
+      const before = (await api(A).get('/report-subscriptions').expect(200)).body.find((s: { id: string }) => s.id === subId);
+      expect((await api(mgr).put(`/report-subscriptions/${subId}`).send(body([mgr.membershipId, ownerMemberId], { branchId: undefined })).expect(400)).body.message).toBe(unknown);
+      expect((await api(A).get('/report-subscriptions').expect(200)).body.find((s: { id: string }) => s.id === subId)).toEqual(before);
     });
 
     it('işletme yöneticisi başka işletmenin aboneliğini görmez, değiştirmez; kapsamındakini yönetir', async () => {
