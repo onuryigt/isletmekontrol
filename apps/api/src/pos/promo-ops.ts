@@ -90,12 +90,14 @@ export async function autoPromotions(tx: Tx, businessId: string, branchId: strin
   const side = (s: PromoSide): PromoSide => ({ ...s, itemIds: withArchived(s.itemIds, s.categoryIds) });
   return {
     timezone: await branchTimezone(tx, branchId),
+    /** Kasa kendi saatinin ne kadar kaydığını bununla bulur; saat dilimi tek başına doğru anı vermez. */
+    serverNow: now.toISOString(),
     items: rows.map((p) => ({
       id: p.id, name: p.name, active: true, priority: p.priority, stackable: p.stackable,
       itemIds: withArchived(p.itemIds, p.categoryIds), categoryIds: p.categoryIds,
       triggerItemIds: withArchived(p.triggerItemIds, p.triggerCategoryIds), triggerCategoryIds: p.triggerCategoryIds, triggerQty: p.triggerQty,
       minSubtotal: p.minSubtotal, orderTypes: p.orderTypes, branchIds: p.branchIds, requireCustomer: p.requireCustomer,
-      startsAt: p.startsAt, endsAt: p.endsAt, weekdays: p.weekdays, dailyStart: p.dailyStart, dailyEnd: p.dailyEnd,
+      createdAt: p.createdAt, startsAt: p.startsAt, endsAt: p.endsAt, weekdays: p.weekdays, dailyStart: p.dailyStart, dailyEnd: p.dailyEnd,
       effectType: p.effectType, effectValue: p.effectValue, buyQty: p.buyQty, payQty: p.payQty, scope: p.scope,
       applyMode: 'AUTO' as const, usageLimit: p.usageLimit,
       conditions: p.conditions && archived.size ? conditionsOf(p).map((c) => ({ ...c, primary: side(c.primary), secondary: side(c.secondary) })) : p.conditions, schedule: p.schedule,
