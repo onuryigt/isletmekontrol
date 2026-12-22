@@ -881,8 +881,9 @@ export class HubLink {
   private notePrintIssue(label: string, who: string, r: HubPrintReport, what = 'Mutfak fişi') {
     if (!r.missed.length) return;
     const text = `${label}${who ? ` (${who})` : ''}: ${missedText(r)}`;
-    this.printIssue = { at: this.now(), text };
-    this.d.notify?.('warning', `${what} · ${text}`);
+    const message = `${what} · ${text}`;
+    this.printIssue = { at: this.now(), text: message };
+    this.d.notify?.('warning', message);
     this.emit();
   }
 

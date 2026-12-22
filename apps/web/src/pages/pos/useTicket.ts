@@ -432,6 +432,7 @@ export function useTicket(
         if (r.kind === 'accepted') viaHub = true;
         else optsRef.current?.onLocalPrint?.('Ana kasaya ulaşılamadı: ödeme bu cihazda bekliyor, ana kasaya ya da internet gelince buluta gönderilir.');
       }
+      let printWarning: string | undefined;
       let reserved = false;
       const print = async () => {
         // Kesikte fiş ve mutfak fişi kasadan basılır; sonuç ödemeyle birlikte kuyruğa yazılır.
@@ -458,7 +459,7 @@ export function useTicket(
           }
           if (local.unsure) alerts.push('Mutfak fişinin sonucu belirsiz. Mutfakta kontrol edin.');
           if (local.error) alerts.push(`Fiş kasadan basılamadı (${local.error}). Bağlantı gelince basılacak.`);
-          if (alerts.length) optsRef.current?.onLocalPrint?.(alerts.join(' '));
+          if (alerts.length) printWarning = alerts.join(' ');
           // §24: kesin kayıt fiş sonucunu taşır; boş liste "bu cihaz basamadı, ana kasa bassın" demektir.
           if (viaHub && !cmd.localPrinted) cmd = { ...cmd, localPrinted: [] };
         }
@@ -516,7 +517,7 @@ export function useTicket(
       const res = await outcome;
       const ticket = res.status === 'ok' ? res.ticket : optimisticNow();
       if (!ticket || (ticket.paidTotal ?? 0) + (ticket.pendingTotal ?? 0) > ticket.total) throw review(true);
-      return { ticket, queued: res.status !== 'ok' };
+      return { ticket: printWarning ? { ...ticket, localPrintWarning: printWarning } : ticket, queued: res.status !== 'ok' };
     },
     [rt, optimisticNow, baseOf, opsOf],
   );
