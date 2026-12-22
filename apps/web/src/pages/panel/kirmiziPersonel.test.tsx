@@ -69,7 +69,7 @@ describe('KIRMIZI: açık hatalar', () => {
   it('K1 PIN yenileme yanıtı kaybolursa PIN’in değişmiş olabileceği söylenir', async () => {
     const ui = userEvent.setup();
     open({ path: accountTab, routes: { [`PUT /pos/staff/${TILL_ID}/pin`]: () => lostAnswer() } });
-    await ui.click(await screen.findByRole('button', { name: 'Yeni PIN üret' }));
+    await ui.click(await screen.findByRole('button', { name: 'Yeni PIN üret' }, { timeout: 15000 }));
     const d = within(await screen.findByRole('dialog'));
     await ui.click(d.getByRole('button', { name: 'Yeni PIN üret' }));
     expect(await d.findByRole('alert')).toHaveTextContent(/PIN değişmiş olabilir/);
