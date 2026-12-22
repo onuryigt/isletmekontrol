@@ -262,6 +262,13 @@ describe('maliyet yalnız stok değeri yetkisiyle görünür', () => {
     expect((await options(A))[0].cost).toEqual(expect.any(Number));
     expect((await options(seller))[0]).toMatchObject({ label: expect.stringContaining('Çift et'), cost: null });
 
+    // Reçete seçeneğine bağlı seçim grubu: bağ görünür, maliyeti yalnız yetkiliye.
+    const linked = (await options(A))[0];
+    await api(A).post('/pos/option-groups').send({ businessId: A.businessId, name: 'Ek', options: [{ name: 'Çift et', stockOptionId: linked.id }] }).expect(201);
+    const stock = async (who: { token: string }) => (await api(who).get('/pos/option-groups').query({ businessId: A.businessId }).expect(200)).body.groups.find((g: any) => g.name === 'Ek').options[0].stock;
+    for (const who of [A, viewer]) expect(await stock(who)).toMatchObject({ label: linked.label, cost: linked.cost });
+    expect(await stock(seller)).toEqual({ ...(await stock(A)), cost: null });
+
     const channel = async (who: { token: string }) => (await api(who).get(`/pos/delivery/${A.branchId}/orders`).expect(200)).body.channels[0];
     expect((await channel(A)).profit).toEqual(expect.any(Number));
     expect(await channel(seller)).toMatchObject({ count: 1, gross: 30_000, profit: null });
