@@ -647,7 +647,7 @@ describe('Kesintide ekranın gösterdiği tutar sunucunun tutarıdır', () => {
     await expectSame(base, [entry(new Date(), add(id.tost)), entry(new Date(), { type: 'SET_QUANTITY', lineId: base.lines[0].id, quantity: 1 }), entry(new Date(), pay(12_000))], 12_000);
   });
 
-  it('KIRMIZI · kısmi ödemeden sonra eklenen aynı yalın ürün: ekranda tek kalem, sunucuda iki; adet değişince tutar ayrılır', async () => {
+  it('kısmi ödemeden sonra eklenen aynı yalın ürün: ekranda tek kalem, sunucuda iki; adet değişince tutar ayrılır', async () => {
     const [first, again] = [entry(ago(5), add(id.simit)), entry(ago(3), add(id.simit))];
     await expectSame(sale(6), [first, entry(ago(4), { ...pay(100), expectedRemaining: 333 }), again, entry(ago(2), { type: 'SET_QUANTITY', lineId: tmp(first), quantity: 3 })]);
   });
@@ -666,7 +666,7 @@ describe('Kesintide ekranın gösterdiği tutar sunucunun tutarıdır', () => {
     expect(t.total).toBe(own.total);
   });
 
-  it('KIRMIZI · ikinci kasanın saati ileriyken seçimli iki ayrı ürün ana kasada tek kaleme düşmez: azaltılan adet sunucuda da azalır', async () => {
+  it('ikinci kasanın saati ileriyken seçimli iki ayrı ürün ana kasada tek kaleme düşmez: azaltılan adet sunucuda da azalır', async () => {
     const latte = () => add(id.latte, 1, { options: [{ optionId: buyuk }] });
     // İkinci kasa 3 dakika ileride. Ana kasa kendi saatiyle 10 dakika önce listeye bakar: iki kayıt da ona göre gelecektedir.
     const [a, b] = [entry(ago(8), latte()), entry(ago(7.5), latte())];
@@ -682,7 +682,7 @@ describe('Kesintide ekranın gösterdiği tutar sunucunun tutarıdır', () => {
     expect((await sync(base.id, t.version, [a, b, less])).total).toBe(own.total);
   });
 
-  it('KIRMIZI · kasa saati 4 dakika ileri, kampanya gerçekte sürüyor: kasa bitti sayıp nakit alıyorsa sunucu aynı tutarı bulmalı', async () => {
+  it('kasa saati 4 dakika ileri, kampanya gerçekte sürüyor: kasa bitti sayıp nakit alıyorsa sunucu aynı tutarı bulmalı', async () => {
     await promo({ itemIds: [id.cay], startsAt: ago(60).toISOString(), endsAt: ago(-2).toISOString() });
     const k = await known();
     const base = sale(6);
@@ -695,5 +695,127 @@ describe('Kesintide ekranın gösterdiği tutar sunucunun tutarıdır', () => {
     const server = await sync(base.id, t.version, queue);
     expect(server.total).toBe(1_000);
     if (open) expect(own.total).toBe(server.total);
+  });
+
+  /** Kasanın saati `skew` dakika kayıkken ürün eklenir; ekran ve ödeme kararı o saatle, eşitleme gerçek saatle. */
+  async function skewed(k: Known, skew: number, item = id.cay) {
+    const at = Date.now() + skew * MIN;
+    const base = local(randomUUID(), new Date(at - 1_000));
+    const queue = [entry(new Date(at), add(item))];
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(at + 5_000);
+    const own = screens(base, queue, k).own;
+    const open = payable(own, k);
+    clock.mockRestore();
+    return { base, own, open, queue: [...queue, entry(new Date(at + 6_000), pay(own.total))] };
+  }
+
+  it('kasa saati kayık: ileri 5, geri 30 dakikaya kadar bitiş çevresinde alınan nakit sunucunun tutarıdır; bitmiş ya da hiç olmayan kampanya satışı durdurmaz', async () => {
+    const { id: promoId } = await promo({ itemIds: [id.cay], startsAt: ago(200).toISOString(), endsAt: ago(100).toISOString() });
+    const k = await known();
+    const rule = k.pricing.autoPromotions.items.find((p: any) => p.id === promoId);
+    const seen: string[] = [];
+    for (const scope of ['LINE', 'TICKET']) for (const skew of [5, 4, 1, 0, -1, -4, -5, -6, -30]) for (const end of [-40, -2, 0.5, 5]) {
+      const endsAt = ago(-end).toISOString();
+      await db.query(`UPDATE pos_promotions SET ends_at = $2::timestamp, scope = $3 WHERE id = $1`, [promoId, endsAt, scope]);
+      Object.assign(rule, { endsAt, scope });
+      const { base, own, open, queue } = await skewed(k, skew);
+      const name = `${scope}, saat ${skew}, bitiş ${end}`;
+      // Kasaya göre biteli 5 dakikayı geçtiyse satış serbesttir; geçmediyse bağlantı istenir.
+      expect({ name, open }).toEqual({ name, open: skew - end > 5 });
+      if (!open) continue;
+      const t = await openOffline(base.id, new Date(base.openedAt));
+      const server = await sync(base.id, t.version, queue);
+      expect({ name, total: server.total, status: server.status }).toEqual({ name, total: own.total, status: 'PAID' });
+      seen.push(name);
+    }
+    expect(seen.length).toBeGreaterThan(15);
+    // Kampanya sürüyor ama başka ürünü kapsıyor: sıradan nakit satış her saatte açıktır.
+    await db.query(`UPDATE pos_promotions SET ends_at = $2::timestamp, scope = 'LINE' WHERE id = $1`, [promoId, ago(-60).toISOString()]);
+    Object.assign(rule, { endsAt: ago(-60).toISOString(), scope: 'LINE' });
+    for (const skew of [30, 0, -30]) {
+      const { base, open, queue } = await skewed(k, skew, id.tost);
+      expect({ skew, open }).toEqual({ skew, open: true });
+      const t = await openOffline(base.id, new Date(base.openedAt));
+      expect(await sync(base.id, t.version, queue)).toMatchObject({ total: 10_000, status: 'PAID' });
+    }
+  });
+
+  it('gece yarısını aşan mutlu saat, İstanbul dışında bir şubede: 23:00–01:00 dünün programıdır; tutarlar aynı, kesintide ödeme kapalı', async () => {
+    const before = (await db.query(`SELECT timezone FROM branches WHERE id = $1`, [A.branchId])).rows[0];
+    // Yerel saati 01:00–01:59 olan dilim; `one` yerel 01:00'dir.
+    const one = Math.floor(Date.now() / (60 * MIN)) * 60 * MIN;
+    const h = new Date(one).getUTCHours();
+    const offset = h <= 13 ? 1 - h : 25 - h;
+    const z = offset === 0 ? 'UTC' : `Etc/GMT${offset > 0 ? '-' : '+'}${Math.abs(offset)}`;
+    const at = (minutes: number) => new Date(one + minutes * MIN);
+    await db.query(`UPDATE branches SET timezone = $2 WHERE id = $1`, [A.branchId, z]);
+    try {
+      const yesterday = new Date(one + offset * 60 * MIN - 24 * 60 * MIN).getUTCDay() || 7;
+      const rule = { weekdays: [yesterday], dailyStart: '23:00', dailyEnd: '01:00' };
+      await promo({ itemIds: [id.cay], ...rule });
+      // 22:59, 23:00, 00:59, 01:00: ortadaki ikisi indirimli.
+      const queue = [-121, -120, -1, 0].map((m) => entry(at(m), add(id.cay, 1, { note: `${m}` })));
+      const { own } = await expectSame(local(randomUUID(), at(-122)), queue, 6_000);
+      expect(own.lines.map((l: any) => l.netTotal)).toEqual([2_000, 1_000, 1_000, 2_000]);
+      expect(payable(own, await known())).toBe(false);
+      await promo({ name: 'Sepet', scope: 'TICKET', effectValue: 1000, itemIds: [id.tost], ...rule });
+      await expectSame(local(randomUUID(), at(-122)), [entry(at(-121), add(id.tost)), entry(at(-1), add(id.simit))], 9_333);
+      await expectSame(local(randomUUID(), at(-122)), [entry(at(-1), add(id.tost)), entry(at(0), add(id.simit))], 10_333);
+    } finally {
+      await db.query(`UPDATE branches SET timezone = $2 WHERE id = $1`, [A.branchId, before.timezone]);
+    }
+  });
+
+  it('menü, seçimli ürün, ikram, elle indirim ve servis bedeli bir arada: kesintide alınan nakit adisyonu kapatır', async () => {
+    const slot = async (name: string, items: object[]) => (await api(A).post('/pos/set-slots').send({ businessId: A.businessId, name, items }).expect(201)).body.id;
+    const menu = (await api(A).post('/pos/menu/items').send({ businessId: A.businessId, name: 'Menü', price: 9_999, taxRateBp: 1000, menuCategoryId: id.yemek, kind: 'SET' }).expect(201)).body.id;
+    const slots = [await slot('Ana', [{ menuItemId: id.tost, isDefault: true }]), await slot('İçecek', [{ menuItemId: id.sarap, isDefault: true, priceDelta: 555 }])];
+    await api(A).put(`/pos/menu/items/${menu}/set-slots`).send({ slots: slots.map((slotId) => ({ slotId })) }).expect(200);
+    const policy = (serviceChargeType: string, serviceChargeValue: number) => api(A).put('/pos/ops/policy')
+      .send({ businessId: A.businessId, serviceChargeType, serviceChargeValue, serviceChargeAuto: true, serviceChargeOrderTypes: ['TAKEAWAY'], allowedDiscountRates: [], onlyDefinedDiscounts: false }).expect(200);
+    await policy('PERCENT', 1250);
+    try {
+      // Süresiz kampanya hesaba girer; biten kampanya ödemeyi durdurmaz.
+      await promo({ itemIds: [id.latte, id.simit, menu], effectValue: 1111 });
+      await between(200, 100, { name: 'Bitti' });
+      let t = (await W().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+      for (const c of [add(id.cay), add(id.sarap, 3), add(id.simit)]) t = (await cmd(W(), t, c)).ticket;
+      const line = (menuItemId: string) => t.lines.find((l: any) => l.menuItemId === menuItemId).id;
+      t = (await cmd(W(), t, { type: 'TREAT', lineId: line(id.cay), reason: 'İşletme ikramı' })).ticket;
+      t = (await cmd(W(), t, { type: 'DISCOUNT', lineId: line(id.sarap), discountType: 'PERCENT', discountValue: 1111, reason: 'Sadık müşteri' })).ticket;
+      t = (await cmd(W(), t, { type: 'DISCOUNT', discountType: 'AMOUNT', discountValue: 777, reason: 'Sadık müşteri' })).ticket;
+      expect(t).toMatchObject({ serviceCharge: { type: 'PERCENT' }, discount: { amount: 777 } });
+      const base = (await W().get(`/pos/tickets/${t.id}`).expect(200)).body;
+      const big = { options: [{ optionId: buyuk }] };
+      const now = new Date();
+      const queue = [entry(now, add(menu, 3)), entry(now, add(id.latte, 1, big)), entry(now, add(id.latte, 1, big)), entry(now, { type: 'ADD_ITEM', menuItemId: id.latte, units: [big, big] }), entry(now, add(id.simit, 2)), entry(now, add(id.cay)), entry(now, add(id.sarap))];
+      const k = await known();
+      const { own } = screens(base, queue, k);
+      expect(payable(own, k)).toBe(true);
+      const server = await sync(base.id, base.version, [...queue, entry(now, pay(own.total))]);
+      expect(server).toMatchObject({ status: 'PAID', total: own.total, promoTotal: own.promoTotal, discountTotal: own.discountTotal, serviceChargeTotal: own.serviceChargeTotal });
+      expect(server.promoTotal).toBeGreaterThan(0);
+      expect(server.lines).toHaveLength(9);
+    } finally {
+      await policy('NONE', 0);
+    }
+  });
+
+  it('iki kısmi ödemeden sonra aynı ürün: her ödemeden sonraki ekleme ayrı kalemdir, son ödeme adisyonu kapatır', async () => {
+    await between(200, 100, { itemIds: [id.simit] });
+    const k = await known();
+    const simit = () => entry(ago(5), add(id.simit));
+    const [first, again, last] = [simit(), simit(), simit()];
+    const part = (left: number) => entry(ago(5), { ...pay(100), expectedRemaining: left });
+    // Bütün işlemler aynı milisaniyededir; sırayı saat değil kuyruk belirler.
+    const at = first.createdAt;
+    const queue = [first, part(333), again, entry(ago(5), { type: 'SET_QUANTITY', lineId: tmp(again), quantity: 3 }), part(1_232), last].map((e) => ({ ...e, createdAt: at }));
+    const base = local(randomUUID(), new Date(at));
+    const { own } = screens(base, queue, k);
+    expect(own.lines.map((l: any) => l.quantity)).toEqual([1, 3, 1]);
+    expect(own).toMatchObject({ total: 1_665, remaining: 1_465 });
+    expect(payable(own, k)).toBe(true);
+    const { server } = await expectSame(base, [...queue, { ...entry(ago(5), pay(1_465)), createdAt: at }], 1_665);
+    expect(server).toMatchObject({ status: 'PAID', remaining: 0 });
   });
 });
