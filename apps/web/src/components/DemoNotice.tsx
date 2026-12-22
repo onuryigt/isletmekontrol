@@ -1,5 +1,5 @@
 import { Box, GlobalStyles } from '@mui/material';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { createContext, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
 import { useT } from '../i18n';
 
@@ -13,7 +13,14 @@ function readDemo() {
 }
 
 /** Yalnızca görsel uyarı. Veri ve dış işlem sınırlarını sunucu uygular. */
-export function DemoNotice() {
+export const DemoLabel = createContext<((label?: string) => void) | null>(null);
+
+export function DemoFrame({ children }: { children: ReactNode }) {
+  const [label, setLabel] = useState<string>();
+  return <DemoLabel.Provider value={setLabel}><DemoNotice label={label}/>{children}</DemoLabel.Provider>;
+}
+
+export function DemoNotice({ label }: { label?: string }) {
   const t = useT();
   const [demo] = useState(readDemo);
   const banner = useRef<HTMLDivElement>(null);
@@ -47,6 +54,9 @@ export function DemoNotice() {
             '--rp-screen-height': 'calc(100dvh - var(--rp-demo-height, 0px))',
             scrollPaddingTop: 'var(--rp-demo-height)',
           },
+          '.MuiDialog-root.rp-terminal-full, .rp-terminal-full > .MuiBackdrop-root': {
+            top: 'var(--rp-demo-height)', height: 'var(--rp-screen-height)', bottom: 'auto',
+          },
           '#root .MuiAppBar-positionSticky': { top: 'var(--rp-demo-height)' },
           '#root .MuiDrawer-docked > .MuiDrawer-paper': {
             top: 'var(--rp-demo-height)', height: 'var(--rp-screen-height)',
@@ -60,7 +70,7 @@ export function DemoNotice() {
         fontSize: '0.75rem', fontWeight: 650, lineHeight: 1.6, overflowWrap: 'anywhere',
         displayPrint: 'none',
       }}>
-        {t('Deneme ortamı · Yalnızca örnek veri kullanın')}
+        {label ?? t('Deneme ortamı · Yalnızca örnek veri kullanın')}
       </Box>
     </>
   );

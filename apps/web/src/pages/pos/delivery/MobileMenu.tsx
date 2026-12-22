@@ -324,7 +324,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       {m.table && q.orders && !m.ticketToken && <p>Masada açık adisyon yok. <button onClick={() => window.location.reload()}>Yenile</button></p>}
       {!m.open && <p>Mutfak şu an kapalı.</p>}
       {canOrder && !!m.minimum && q.showRequestPrice && <p>En az sepet tutarı · {fmtMoney(m.minimum)}</p>}
-      {notice && <p role="status" className="card" style={{ position: 'sticky', top: 4 }}>{notice}</p>}
+      {notice && <p role="status" className="card" style={{ position: 'sticky', top: 'calc(4px + var(--rp-demo-height, 0px))' }}>{notice}</p>}
       <input type="search" aria-label="Menüde ara" placeholder="Ürün veya kategori ara" value={search} onChange={e => setSearch(e.target.value)} />
       {!!cart.length && <section className="card stack basket">
         <div className="row spread"><h2>Sepet · {cart.reduce((n, l) => n + (weighted(l.menuItemId) ? 1 : l.quantity), 0)} ürün</h2>

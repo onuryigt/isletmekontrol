@@ -306,7 +306,7 @@ export function PaidScreen({ ticket, onNew, onRefund, onReopen }: { ticket: Tick
   const zero = ticket?.total === 0 && !ticket.paidTotal;
   const tipTotal = ticket?.tipTotal ?? 0;
   return (
-    <Dialog open={!!ticket} fullScreen onClose={onNew} aria-labelledby="pos-paid-title" slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
+    <Dialog className="rp-terminal-full" open={!!ticket} fullScreen onClose={onNew} aria-labelledby="pos-paid-title" slotProps={{ paper: { sx: { bgcolor: ds.bg } } }}>
       {ticket && (
         <Box sx={{ minHeight: '100%', display: 'grid', placeItems: 'center', p: 3, textAlign: 'center' }}>
           <Stack alignItems="center" spacing={1.5} sx={{ maxWidth: 640, width: '100%' }}>
