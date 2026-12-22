@@ -45,7 +45,7 @@ function Form({ name, first, wait, events }: { name: string; first: File | null;
 }
 
 function Screen({ wait, events }: { wait: boolean; events: ReturnType<typeof on> }) {
-  const { api, accountId, user, token, selectAccount, adoptToken, logout } = useSession();
+  const { api, accountId, user, token, selectAccount, adoptToken, swapToken, refreshMe, logout } = useSession();
   const [shown, setShown] = useState(true);
   useQuery({ queryKey: ['liste'], queryFn: () => api.get('/liste'), enabled: !!token });
   return (
@@ -53,6 +53,9 @@ function Screen({ wait, events }: { wait: boolean; events: ReturnType<typeof on>
       <p>{`${token ?? '-'} ${user?.id ?? '-'} ${accountId ?? '-'}`}</p>
       <button onClick={() => selectAccount('B')}>B hesabı</button>
       <button onClick={() => void adoptToken('aynı', 'A')}>aynı kişi yeniden girdi</button>
+      <button onClick={() => swapToken('yenilenen')}>oturum yenilendi</button>
+      <button onClick={() => void adoptToken('başkası', 'A')}>başka kişi girdi</button>
+      <button onClick={() => void refreshMe()}>üyelikler yenilendi</button>
       <button onClick={logout}>çıkış</button>
       <button onClick={() => setShown(false)}>ekrandan çık</button>
       {shown && <Form name="bir" first={pdf('bir.pdf')} wait={wait} events={events} />}
@@ -133,6 +136,57 @@ describe('ek dosyalı kayıt: ekrandan ayrılma ve oturum', () => {
     await waitFor(() => expect(events.close).toHaveBeenCalledTimes(1));
     expect(events.done).not.toHaveBeenCalled();
     expect(api.find('POST', DOC)).toHaveLength(0);
+  });
+
+  it.each([
+    ['form açıkken', false],
+    ['ekrandan ayrılınca', true],
+  ])('kayıt sürerken aynı oturumun anahtarı yenilenirse dosya yeni anahtarla aynı kayda gider: %s', async (_, leave) => {
+    const record = held();
+    const { api, events } = await open({ 'POST /bir': () => record.promise });
+    await press('bir kaydet');
+    if (leave) await press('ekrandan çık');
+    await press('oturum yenilendi');
+    await screen.findByText('yenilenen u1 A');
+    await act(async () => record.release(reply(201, { id: 'k1' })));
+    await waitFor(() => expect(api.find('POST', DOC)).toHaveLength(1));
+    await settle();
+    const sent = api.find('POST', DOC)[0];
+    expect([sent.headers.Authorization, sent.headers['X-Account-Id'], fileOf(sent)]).toEqual(['Bearer yenilenen', 'A', 'bir.pdf']);
+    expect(api.find('POST', '/bir')).toHaveLength(1);
+    expect(events.done).toHaveBeenCalledTimes(leave ? 0 : 1);
+  });
+
+  it('kayıt sürerken başka kişi girerse dosya onun oturumuyla gönderilmez', async () => {
+    const record = held();
+    const { api } = await open({
+      'GET /me': (r: FakeRequest) => ({ user: { id: r.headers.Authorization === 'Bearer başkası' ? 'u2' : 'u1' }, accounts: [{ id: 'A' }, { id: 'B' }] }),
+      'POST /bir': () => record.promise,
+    });
+    await press('bir kaydet');
+    await press('başka kişi girdi');
+    await screen.findByText('başkası u2 A');
+    await act(async () => record.release(reply(201, { id: 'k1' })));
+    await settle();
+    expect(api.find('POST', DOC)).toHaveLength(0);
+    expect(api.find('POST', '/bir')).toHaveLength(1);
+  });
+
+  it('kayıt sürerken hesaptaki üyelik biterse dosya gönderilmez', async () => {
+    const record = held();
+    let member = true;
+    const { api } = await open({
+      'GET /me': () => ({ user: { id: 'u1' }, accounts: member ? [{ id: 'A' }, { id: 'B' }] : [{ id: 'B' }] }),
+      'POST /bir': () => record.promise,
+    });
+    await press('bir kaydet');
+    member = false;
+    await press('üyelikler yenilendi');
+    await screen.findByText('ilk u1 -');
+    await act(async () => record.release(reply(201, { id: 'k1' })));
+    await settle();
+    expect(api.find('POST', DOC)).toHaveLength(0);
+    expect(api.find('POST', '/bir')).toHaveLength(1);
   });
 
   it('dosya beklerken aynı kişi yeniden girerse tekrar deneme yeni anahtarla aynı kayda gider', async () => {
