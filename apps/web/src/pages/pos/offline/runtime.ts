@@ -255,6 +255,7 @@ export class OfflineRuntime {
   private revokes = new Map<string, string>();
   private lastState: ConnSnapshot['state'];
   private started = false;
+  private waitingForFirstReply = false;
   get running() { return this.started; }
   terminalId = '';
   private hubOwner = '';
@@ -279,7 +280,7 @@ export class OfflineRuntime {
     this.log = new SyncLog(this.db);
     this.conn = new Connectivity({
       probe: async () => {
-        const response = await raw(`${o.apiBase}/health`, { cache: 'no-store', headers: { Accept: 'application/json' } });
+        const response = await raw(`${o.apiBase}/health`, { cache: 'no-store', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
         return response.status < 500;
       },
       internetProbe: async () => {
@@ -303,7 +304,7 @@ export class OfflineRuntime {
       assignTempNumber: () => this.assignTempNumber(),
       exclusive: deviceLock(),
       anyToken: () => this.o.getSessionToken(),
-      holdEntry: (e) => this.hub.holds(e),
+      holdEntry: (e) => this.waitingForFirstReply || this.hub.holds(e),
       isHub: () => this.hub.role === 'hub',
       // Geçici kalem eşlemesi sayfa yenilense de kalır (aktarılmış komutun imza eşlemesi için).
       aliasStore: {
@@ -437,6 +438,7 @@ export class OfflineRuntime {
   start() {
     if (this.started) return;
     this.started = true;
+    this.waitingForFirstReply = this.conn.snapshot().lastOnlineAt === null;
     this.engine.start();
     this.conn.start();
     this.hub.start();
@@ -454,9 +456,15 @@ export class OfflineRuntime {
         window.removeEventListener('offline', off);
       });
     }
-    // Sayfa yenilendiyse: açık adisyonların son hali eşitleyiciye, bekleyen kuyruk hemen denenir.
+    // Tarayıcının ilk 'online' bilgisi buluta erişimi kanıtlamaz. Eski adisyonları
+    // geçici olarak 'sending' durumuna sokup kesintide satırları kilitleme.
     void Promise.all([this.outbox.ready, this.snapshots.openTickets().then((list) => list.forEach((t) => this.engine.noteTicket(t)))]).then(() => {
-      if (this.outbox.size && !this.conn.offline) this.engine.kick();
+      if (!this.started) return;
+      if (!this.outbox.size) this.waitingForFirstReply = false;
+      else if (!this.conn.offline) {
+        if (this.waitingForFirstReply) void this.conn.probeNow();
+        else this.engine.kick();
+      }
     });
     // POS-10b: kuyruk özeti sunucuya (gün sonu uyarısı); yazdırma kuyruğu izlenir.
     this.stops.push(this.outbox.subscribe(() => this.scheduleQueueReport()));
@@ -872,6 +880,10 @@ export class OfflineRuntime {
   }
 
   private onConn(s: ConnSnapshot) {
+    if (this.waitingForFirstReply && s.lastOnlineAt !== null) {
+      this.waitingForFirstReply = false;
+      if (s.state !== 'offline' && this.outbox.size) this.engine.kick();
+    }
     const prev = this.lastState;
     this.lastState = s.state;
     if (s.state === 'offline' && prev !== 'offline') {
