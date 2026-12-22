@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { GuideProgressList } from '../../lib/guides';
 import type { ActivityList, PanoPeriod } from '../../lib/pano';
 import type { ReleaseNoteDetail, ReleaseNoteItem, ReleaseNoteList } from '../../lib/releaseNotes';
-import { ACCOUNT_ID, BRANCH_ID, type FakeRequest, ownerAccess, signedInRoutes } from '../../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, type FakeRequest, ownerAccess, reply, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -290,6 +290,36 @@ describe('pano dönem görünümü', () => {
     const error = await within(table).findByText('Bağlantı hatası');
     expect(error.closest('tr')).toHaveTextContent(/Moda.*Son satış.*:17/);
     expect(within(table).getByText('Kadıköy').closest('tr')).not.toHaveTextContent('Bağlantı hatası');
+  });
+
+  it('satış yetkisi yoksa dönem yanıtında gelen şube cirosunu göstermez', async () => {
+    const data = period('today');
+    data.sales!.branches.push({ ...data.sales!.branches[0], id: 'b2', name: 'Moda' });
+    const access = ownerAccess();
+    delete access.permissions.SALES_VIEW;
+    const { api } = renderApp('/panel', {
+      ...signedIn, routes: { ...signedInRoutes(access), 'GET /overview/period': data },
+    });
+    await waitFor(() => expect(api.find('GET', '/overview/period')).toHaveLength(1));
+    expect(screen.queryByRole('table', { name: 'Şubelere göre satış' })).toBeNull();
+    expect(api.find('GET', '/overview/freshness')).toHaveLength(0);
+  });
+
+  it('panoda seçilen şubelerin son satış isteği bozulursa ciro tablosu kalır', async () => {
+    const data = period('today');
+    data.sales!.branches.push({ ...data.sales!.branches[0], id: 'b2', name: 'Moda' });
+    const { api } = renderApp('/panel', {
+      ...signedIn, routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /overview/period': data,
+        'GET /overview/freshness': ({ query }: FakeRequest) => query.has('branchIds')
+          ? reply(500, { message: 'Kesinti' }) : { asOf: data.asOf, counts: { ERROR: 0, STALE: 0 }, sources: [] },
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Şubelere göre satış' });
+    await waitFor(() => expect(api.find('GET', '/overview/freshness').map(r => r.query.get('branchIds'))).toContain([BRANCH_ID, 'b2'].sort().join(',')));
+    expect(within(table).getByText('Moda')).toBeVisible();
+    expect(table).not.toHaveTextContent('Son satış');
   });
 
   it('hazır dönem seçilince adres ve sorgu değişir', async () => {

@@ -4,7 +4,6 @@ import { fmtDateTime } from '../../../lib/format';
 import { FRESHNESS_LABEL, type PanoFreshness, type BranchSignalRow } from '../../../lib/pano';
 
 export function indexSignals(data?: PanoFreshness) {
-  // Sunucu en çok 50 şube gönderir. Dönmeyen şubeyi güncel sayma.
   return data?.branches && new Map(data.branches.map(item => [item.branchId, item]));
 }
 
@@ -22,16 +21,18 @@ function status(row: BranchSignalRow) {
   if (row.state === 'PAUSED') return t('Duraklatıldı');
   if (row.state === 'ERROR') return t(FRESHNESS_LABEL.ERROR);
   // Kaynak eski olsa bile gecikme şubenin çalışma saatlerine göre belirlenir.
+  if (row.state === 'NEVER') return t(FRESHNESS_LABEL.NEVER);
   if (row.late) return t(FRESHNESS_LABEL.LATE);
   if (row.openNow === false) return t('Kapalı');
-  if (row.state === 'LATE' || row.state === 'STALE') return null;
+  if (row.state === 'LATE' || row.state === 'STALE') return row.limitMinutes === null ? t(FRESHNESS_LABEL[row.state]) : null;
   return t(FRESHNESS_LABEL[row.state]);
 }
 
 export function BranchSignal({ signals, id }: { signals: Signals; id?: string }) {
   if (!signals || !id) return null;
   const row = signals.get(id);
-  const last = row?.lastSaleAt && Number.isFinite(Date.parse(row.lastSaleAt)) ? fmtDateTime(row.lastSaleAt) : '—';
+  if (!row) return null;
+  const last = row.lastSaleAt && Number.isFinite(Date.parse(row.lastSaleAt)) ? fmtDateTime(row.lastSaleAt) : '—';
   const label = row && status(row);
   return (
     <Typography component="span" display="block" variant="caption" color="text.secondary" sx={{ whiteSpace: 'normal' }}>

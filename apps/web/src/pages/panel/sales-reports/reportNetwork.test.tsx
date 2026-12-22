@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { PANEL_LANGUAGES } from '../../../i18n';
 import { freshnessLabel, shortcutPath } from '../../../lib/reportShortcuts';
 import { type CatalogEntry, reportQs, type SalesReport } from '../../../lib/salesReports';
-import { ACCOUNT_ID, BRANCH_ID, gate, mixedCurrency, ownerAccess, reply, type Route, signedInRoutes } from '../../../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, gate, mixedCurrency, ownerAccess, reply, type FakeRequest, type Route, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { navFor } from '../PanelLayout';
 
@@ -47,6 +47,56 @@ describe('rapor kısayolları: yardımcılar', () => {
     expect(shortcutPath('/panel/satis-raporlari/branches', '')).toBe('/panel/satis-raporlari/branches');
   });
 
+  it('101 şubeyi işletme süzgeciyle iki grupta getirir ve kaynağın durumunu korur', async () => {
+    const access = ownerAccess();
+    access.permissions.PANO_VIEW = 'ACCOUNT';
+    const ids = Array.from({ length: 101 }, (_, i) => 'b' + String(i).padStart(3, '0'));
+    const rows = ids.map(branchId => ({ branch: branchId, net: 100, _link: { slug: 'ledger', params: { branchId } } }));
+    const { api } = renderApp('/panel/satis-raporlari/branches?businessId=firma', {
+      ...signedIn, routes: routes({
+        'GET /sales-reports/branches': report('branches', { rows }),
+        'GET /overview/freshness': ({ query }: FakeRequest) => ({
+          asOf: '2026-12-22T15:00:00Z',
+          branches: (query.get('branchIds') ?? '').split(',').map(branchId => ({
+            branchId, lastSaleAt: null, late: branchId === 'b000', openNow: true, limitMinutes: null,
+            state: ({ b000: 'NEVER', b001: 'PAUSED', b002: 'NO_SOURCE', b100: 'STALE' } as Record<string,string>)[branchId] ?? 'FRESH',
+          })),
+        }),
+      }, access),
+    });
+    const table = await screen.findByRole('table', { name: 'Şube gelir raporu (ciro)' });
+    expect((await within(table).findByText('Veri gelmiyor')).closest('tr')).toHaveTextContent('b100');
+    expect(within(table).getByText('Hiç veri gelmedi').closest('tr')).toHaveTextContent('b000');
+    expect(within(table).getByText('Duraklatıldı').closest('tr')).toHaveTextContent('b001');
+    expect(within(table).getByText('Bağlı değil').closest('tr')).toHaveTextContent('b002');
+    const calls = api.find('GET', '/overview/freshness');
+    expect(calls.map(c => c.query.get('businessId'))).toEqual(['firma', 'firma']);
+    expect(calls.map(c => c.query.get('branchIds'))).toEqual([ids.slice(0, 100).join(','), 'b100']);
+  });
+
+  it.each([true, false])('ciroda son satış yanıtı yoksa bilgi uydurmaz, satış izni %s', async allowed => {
+    const access = ownerAccess();
+    access.permissions.PANO_VIEW = 'ACCOUNT';
+    if (!allowed) delete access.permissions.SALES_VIEW;
+    const rows = [{ branch: 'Moda', net: 100, _link: { slug: 'ledger', params: { branchId: 'b' } } }];
+    const { api } = renderApp('/panel/satis-raporlari/branches', {
+      ...signedIn, routes: routes({
+        'GET /sales-reports/branches': report('branches', { rows }),
+        'GET /overview/freshness': reply(500, { message: 'Kesinti' }),
+      }, access),
+    });
+    if (!allowed) {
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/panel$/));
+      expect(api.find('GET', '/sales-reports/branches')).toHaveLength(0);
+      expect(api.find('GET', '/overview/freshness')).toHaveLength(0);
+      return;
+    }
+    const table = await screen.findByRole('table', { name: 'Şube gelir raporu (ciro)' });
+    expect(within(table).getByText('Moda')).toBeVisible();
+    await waitFor(() => expect(api.find('GET', '/overview/freshness')).toHaveLength(1));
+    expect(table).not.toHaveTextContent('Son satış');
+  });
+
   it('ciroda aynı adlı şubeleri kimlikle eşler, eksik şubeyi güncel saymaz ve raporla yeniler', async () => {
     const access = ownerAccess();
     access.permissions.PANO_VIEW = 'ACCOUNT';
@@ -68,7 +118,7 @@ describe('rapor kısayolları: yardımcılar', () => {
     const [a, b, c] = within(table).getAllByRole('row').slice(1);
     expect(a).toHaveTextContent(/Son satış.*:05.*Gecikmeli/);
     expect(b).toHaveTextContent(/Son satış · —.*Kapalı/);
-    expect(c).toHaveTextContent('Son satış · —');
+    expect(c).not.toHaveTextContent('Son satış');
     expect(c).not.toHaveTextContent('Güncel');
     const calls = api.find('GET', '/overview/freshness').length;
     await userEvent.click(screen.getByRole('button', { name: /Raporu yenile$/ }));

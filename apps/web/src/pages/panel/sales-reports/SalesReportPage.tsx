@@ -90,7 +90,7 @@ import {
 import { useDebounced } from '../../../lib/useDebounced';
 import { ExportButtons } from '../finance/common';
 import { BranchSignal, indexSignals, SignalTime, type Signals } from '../pano/BranchSignal';
-import { usePanoFreshness } from '../../../lib/pano';
+import { useBranchFreshness } from '../../../lib/pano';
 import { freshnessLabel } from '../../../lib/reportShortcuts';
 import { can } from '../../../lib/permissions';
 import { ReportShortcutStar } from './ReportShortcutStar';
@@ -538,7 +538,7 @@ function DataTable(props: { signals?: Signals; currency?: string | null; columns
                 sx={clickable ? { cursor: 'pointer' } : undefined}
               >
                 {props.columns.map((col, i) => (
-                  <TableCell key={col.key} align={align(col)} sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', ...(i === 0 ? { ...sticky, fontWeight: 500 } : {}) }}>
+                  <TableCell key={col.key} align={align(col)} sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', ...(i === 0 ? { ...sticky, fontWeight: 500 } : {}), ...(col.key === 'branch' && props.signals ? { minWidth: 150 } : {}) }}>
                     {col.key === 'receipt' && row._saleId && props.onRow && <IconButton size="small" className="no-print" aria-label={translate('Adisyon ayrıntısı • {receipt}', { receipt: String(row.receipt) })}
                       onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); props.onRow!(row); }}><VisibilityIcon fontSize="small"/></IconButton>}
                     {row._cells?.[col.key] && props.onCell ? (
@@ -632,8 +632,10 @@ export function SalesReportPage() {
   const [settleOpen, setSettleOpen] = useState(false);
   const access = useAccess();
   const showSignals = entry?.slug === 'branches' && can(access.data, 'PANO_VIEW') && can(access.data, 'SALES_VIEW');
-  const fresh = usePanoFreshness(params.get('branchId') || undefined, showSignals);
-  const freshness = showSignals && !fresh.error && !report.isPlaceholderData ? fresh.data : undefined;
+  const shown = showSignals && !report.isPlaceholderData && report.data?.slug === 'branches'
+    ? report.data.rows.map(row => row._link?.params?.branchId) : [];
+  const fresh = useBranchFreshness(shown, params.get('branchId') || undefined, params.get('businessId') || undefined);
+  const freshness = showSignals && !fresh.error && !report.isPlaceholderData ? fresh.data ?? undefined : undefined;
 
   const set: Setter = (patch) => {
     const next = new URLSearchParams(params);
@@ -701,7 +703,7 @@ export function SalesReportPage() {
                   variant="outlined"
                   icon={<RefreshIcon />}
                   label={report.isFetching ? translate('Yenileniyor…') : freshnessLabel(data.generatedAt)}
-                  onClick={() => { void report.refetch(); if (showSignals) void fresh.refetch(); }}
+                  onClick={() => { void report.refetch(); if (showSignals && shown.length) void fresh.refetch(); }}
                   aria-label={translate('{freshnessLabel}. Raporu yenile', { freshnessLabel: freshnessLabel(data.generatedAt) ?? '' })}
                 />
               </Tooltip>
