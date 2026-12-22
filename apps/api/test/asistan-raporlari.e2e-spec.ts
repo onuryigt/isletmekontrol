@@ -292,6 +292,11 @@ describe('asistan rapor yanıtları', () => {
     expect(a.content).toContain(`Tahmini net kâr ${tl(57_500)}. Ciro`);
     expect(a.content).toContain('1 kişinin ücreti girilmediği');
     expect(a.content).toContain(DEC_TEXT);
+    // İndirilen dosya da oranı boş bırakır ve nedenini yazar.
+    const file = (await api(A.token).get('/finance/reports/profit/export').query({ groupBy: 'month', format: 'csv', ...DECEMBER }).expect(200)).text;
+    expect(file).toContain('Personel maliyeti durumu');
+    expect(file).toContain('Eksik: 1 kişinin ücreti girilmemiş; gerçek kâr daha düşük olabilir');
+    expect(file).not.toMatch(/63[.,]9/);
     // Birkaç aylık dönem panelin aynı aralığıyla aynı tutarı verir.
     const quarter = await ask('Son 3 ay net kâr');
     const q = await panel('/finance/reports/profit', { groupBy: 'month', from: '2026-10-01', to: DECEMBER.to });
@@ -748,7 +753,10 @@ describe('asistan rapor yanıtları', () => {
     const before = await own(x).ask('Geçen ay net kâr');
     expect(before.content).toContain(`Tahmini net kâr ${tl(40_000)}, kâr marjı %40`);
     expect(before.table.rows).toContainEqual(['Personel maliyeti', tl(50_000)]);
+    const file = async () => (await api(x.token, x).get('/finance/reports/profit/export').query({ groupBy: 'month', format: 'csv', ...NOVEMBER }).expect(200)).text;
+    expect(await file()).toMatch(/40;"?Eksiksiz/);
     await db.query('UPDATE branches SET archived_at=now() WHERE id=$1', [old]);
+    expect(await file()).toContain('Eksik; gerçek kâr daha düşük olabilir');
     for (const q of ['Geçen ay net kâr', 'Kapanan şubesinde geçen ay net kâr']) {
       const a = await own(x).ask(q);
       expect(a.content).toContain('Personel maliyeti eksik');
