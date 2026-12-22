@@ -79,6 +79,7 @@ import { randomUUID } from 'node:crypto';
 import { applyChannel } from './delivery/channels';
 import { LABELS } from './delivery/workflow';
 import type { CartLineDto } from './delivery/delivery.dto';
+import { paymentProof, type PaymentProof } from './payment-proof';
 import { verifyPin } from './pin-check';
 import { discardEmptyTickets } from './empty-ticket';
 import { scopeLineNote } from './note-presets';
@@ -742,9 +743,11 @@ export class PosTicketsService {
       const head = await this.db.run({ accountId: ctx.accountId }, (tx) => tx.posTicket.findUnique({ where: { id }, select: { id: true, number: true, branchId: true } }));
       approver = await verifyPin(this.db, ctx, dto.approval.membershipId, dto.approval.pin, dto.type, head && head.branchId === ctx.branchId ? head : null);
     }
+    // Personel PIN'i ve sadakat kodu da ayrı işlemde denenir (ödeme reddedilse de sayılır).
+    const proof = await paymentProof(this.db, ctx, id, dto);
     const after = emptyAfter();
     try {
-      const res = await this.db.run({ accountId: ctx.accountId }, (tx) => this.apply(tx, ctx, id, dto, approver, after));
+      const res = await this.db.run({ accountId: ctx.accountId }, (tx) => this.apply(tx, ctx, id, dto, approver, after, proof));
       if (!res.duplicate) {
         for (const o of res.others ?? []) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: o.id, tableId: o.tableId, version: o.version });
         if (res.floor) this.events.publish(ctx.branchId, { type: 'floor' });
@@ -1341,6 +1344,7 @@ export class PosTicketsService {
     dto: TicketCommandDto,
     approver: OpsEnv['approver'] = null,
     after: AfterOps = emptyAfter(),
+    proof: PaymentProof = {},
   ): Promise<{ ticket: TicketView; duplicate: boolean; addedLineIds?: string[]; menuChanged?: boolean; others?: { id: string; tableId: string | null; version: number }[]; floor?: boolean; eventId?: string; result?: Record<string, unknown>; undo?: UndoOffer }> {
     // Satır kilidi: aynı adisyona gelen eşzamanlı komutlar sırayla işlenir. İki adisyonu değiştiren
     // komutta iki satır kimlik sırasıyla kilitlenir (karşılıklı birleştirmede kilitlenme olmasın).
@@ -1417,7 +1421,7 @@ export class PosTicketsService {
           message: 'Bu adisyon için bekleyen cihaz iadesi sonuçlandırılmalı.', ticket: ticketView(t),
         });
       }
-      const env: PayEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, cardLaterAllowed: !!cfg.offline?.enabled && cfg.offline.cardLater, terminal: this.terminal, notifications: this.notifications, after };
+      const env: PayEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, cardLaterAllowed: !!cfg.offline?.enabled && cfg.offline.cardLater, terminal: this.terminal, notifications: this.notifications, after, proof };
       payload = await runPayment(env);
     }
     // POS-6: mutfak komutları (gönder, marş, yeniden gönder, hesap fişi) ayrı dosyada.

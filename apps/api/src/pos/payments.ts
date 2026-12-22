@@ -37,6 +37,7 @@ import type { CardTerminal, TerminalResult } from './card-terminal';
 import { posTableKey, saleItemKey, SaleItemOut, saleItemsByLine, taxLabelOf } from './mirror';
 import { allocate, vatOf } from './money';
 import { prepareAccountPayment, prepareLoyaltyPayment, prepareStaffPointsPayment, reverseAccountPayment, reverseLoyaltyPayment, reverseStaffPointsPayment, type AllocationRow, type KindInput, type KindResult, type PaymentRef } from './payment-kinds';
+import type { PaymentProof } from './payment-proof';
 import type { PayMode } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { priceOf, type Pricing } from './pricing';
@@ -89,6 +90,8 @@ export interface PayEnv extends OpsEnv {
   cardLaterAllowed?: boolean;
   notifications: NotificationsService | null;
   after: AfterOps;
+  /** Ayrı işlemde doğrulanan personel PIN'i ya da sadakat kodu. */
+  proof?: PaymentProof;
 }
 
 /** Ödemenin toplamlarını güncelleyen yerler (komut ya da terminal sonucu) için en dar bağlam. */
@@ -495,6 +498,7 @@ async function pay(env: PayEnv) {
       paymentId,
       dto: { clientOpId: dto.clientOpId, partyId: dto.partyId, staffMembershipId: dto.staffMembershipId, staffPin: dto.staffPin, loyaltyCode: dto.loyaltyCode, reason: dto.reason, reasonNote: dto.reasonNote, employeeCode: dto.employeeCode },
       approver: env.approver,
+      proof: env.proof,
     };
     kind = method.kind === 'ACCOUNT' ? await prepareAccountPayment(input) : method.kind === 'LOYALTY' ? await prepareLoyaltyPayment(input) : await prepareStaffPointsPayment(input);
     if (kind.approvalId) env.event.approvalId = kind.approvalId;
