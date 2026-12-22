@@ -320,6 +320,35 @@ describe('kurulumda kaydedilmemiş bilgi ve süren davet', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('tekli davette bekleyen davet çıkınca ikinci kez göndermez, iptal edilince liste taslağı ve adres kalır', async () => {
+    const pending = { ...invitation('ali@ornek.com', 'i-ali'), roleId: STAFF_ROLE, units: [{ branchId: BRANCH_ID }], createdAt: '2026-12-21T08:00:00Z', expired: false };
+    let list: unknown[] = [];
+    const { api, dialog } = await team({
+      'GET /invitations': () => list,
+      'POST /invitations': () => {
+        // Aynı adresi bu sırada başka bir oturum davet etti.
+        list = [pending, { ...pending, id: 'i-veli', email: 'veli@ornek.com' }];
+        return reply(409, { statusCode: 409, code: 'INVITATION_PENDING', message: 'Bu e-posta adresi için yanıt bekleyen bir davet var.' });
+      },
+      'DELETE /invitations/i-ali': () => { list = []; return { revoked: true }; },
+    });
+    await approve(dialog, 'Ece ece@ornek.com, Can can@ornek.com');
+    const emails = () => within(dialog).getAllByLabelText('E-posta').map((el) => (el as HTMLInputElement).value);
+    const email = within(dialog).getAllByLabelText('E-posta').at(-1)!;
+    await userEvent.type(email, 'ali@ornek.com');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Davet et' }));
+    expect(await within(dialog).findByText(/yanıt bekleyen bir davet var/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Davet et' })).toBeDisabled();
+    fireEvent.submit(email.closest('form')!);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Bekleyen daveti yönet' }));
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'İptal et' }));
+    await waitFor(() => expect(within(dialog).queryByText(/yanıt bekleyen bir davet var/)).not.toBeInTheDocument());
+    expect(emails()).toEqual(['ece@ornek.com', 'can@ornek.com', 'ali@ornek.com']);
+    expect(within(dialog).getByRole('button', { name: 'Davet et' })).toBeEnabled();
+    expect(dialog).not.toHaveTextContent('veli@ornek.com');
+    expect(api.calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`)).toEqual(['POST /invitations', 'DELETE /invitations/i-ali']);
+  });
+
   it('toplu davet bitene kadar pencereyi ve tekli daveti kilitler, sonunda kaçının gittiğini söyler', async () => {
     const waits = [gate(), gate()];
     let sent = 0;
