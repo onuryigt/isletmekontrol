@@ -30,7 +30,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { ConfirmDialog, ErrorAlert, PageHeader } from '../../../components/common';
 import { applyMultiplier, type ReadDraft, type ReadResult, type ResolvedMatch, type UploadResult, useInvoiceReader } from '../../../lib/ebelge';
@@ -145,8 +145,10 @@ function readStoredDraft(key: string): { d: Draft; incomingId: string | null; sa
     return null;
   }
 }
-function clearStoredDraft(key: string) {
+function clearStoredDraft(key: string, expected?: string | null) {
   try {
+    // Kayıt beklenirken başka pencerede yazılan taslağı silme.
+    if (expected !== undefined && localStorage.getItem(key) !== expected) return;
     localStorage.removeItem(key);
   } catch {
     // Tarayıcı depolaması kapalıysa saklanmış taslak da yoktur.
@@ -251,6 +253,8 @@ export function InvoiceFormDialog(props: {
       allocations: {},
     };
   });
+  const recorded = useRef(false);
+  const lastDraft = useRef<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -263,6 +267,7 @@ export function InvoiceFormDialog(props: {
   const storeKey = draftKey(accountId, props.initial?.kind ?? 'PURCHASE');
   const [stored, setStored] = useState(() => (page && !invoice ? readStoredDraft(storeKey) : null));
   const set = (patch: Partial<Draft>) => {
+    if (recorded.current) return;
     setDirty(true);
     setD((x) => ({ ...x, ...patch }));
   };
@@ -382,6 +387,7 @@ export function InvoiceFormDialog(props: {
         setImportInfo({ severity: 'warning', text: translate('{documentNo} numaralı e-Fatura zaten bir faturaya aktarılmış. Aynı faturayı ikinci kez girmeyin.', { documentNo: r.incoming.documentNo }), warnings: [] });
         return;
       }
+      if (recorded.current) return;
       setIncomingId(r.incoming.status === 'NEW' ? r.incoming.id : null);
       await fillFrom(r.draft, r.party, translate("e-Fatura XML'i"));
     } catch (e) {
@@ -398,9 +404,10 @@ export function InvoiceFormDialog(props: {
       const form = new FormData();
       form.append('file', f);
       const r = await api.upload<ReadResult>(`/finance/invoice-reader/read?businessId=${businessId}`, form);
+      if (recorded.current) return;
       await fillFrom(r.draft, r.party, r.via === 'XML' ? translate("e-Fatura XML'i") : translate('Belge okuyucu'));
       // Okunan görsel ya da PDF faturaya belge olarak da eklenir.
-      if (r.via === 'READER' && !file) setFile(f);
+      if (!recorded.current && r.via === 'READER') setFile(previous => previous ?? f);
     } catch (e) {
       setImportError(e);
     } finally {
@@ -420,9 +427,11 @@ export function InvoiceFormDialog(props: {
 
   // Tam sayfa yeni belge: yazılanlar tarayıcıda saklanır, sayfadan çıkarken uyarılır.
   useEffect(() => {
-    if (!page || invoice || !dirty) return;
+    if (!page || invoice || !dirty || recorded.current) return;
     try {
-      localStorage.setItem(storeKey, JSON.stringify({ d, incomingId, savedAt: new Date().toISOString() }));
+      const snapshot = JSON.stringify({ d, incomingId, savedAt: new Date().toISOString() });
+      localStorage.setItem(storeKey, snapshot);
+      lastDraft.current = snapshot;
     } catch {
       // Depolama doluysa ya da kapalıysa saklanmaz; form yine çalışır.
     }
@@ -487,13 +496,15 @@ export function InvoiceFormDialog(props: {
   };
 
   const save = useSaveWithDocument<InvoiceDetail>({
+    waitFor: invoice ? 'ledger-invoice' : undefined,
     file,
     path: id => `/finance/documents/INVOICE/${id}`,
     invalidate: [...LEDGER_INVALIDATE, 'einvoice-incoming', 'einvoice-detail'],
     onClose: props.onClose,
     onRecorded: () => {
+      recorded.current = true;
       setDirty(false);
-      if (page && !invoice) clearStoredDraft(storeKey);
+      if (page && !invoice) clearStoredDraft(storeKey, lastDraft.current);
     },
     onDone: (saved) => {
       props.onSaved?.(saved);
@@ -501,6 +512,9 @@ export function InvoiceFormDialog(props: {
     },
     write: async (api, body) => {
       const saved = invoice ? await api.patch<InvoiceDetail>(`/finance/invoices/${invoice.id}`, body) : await api.post<InvoiceDetail>('/finance/invoices', body);
+      return saved;
+    },
+    afterWrite: async (api, saved) => {
       if (incomingId && saved?.id && saved.kind === 'PURCHASE') {
         try {
           await api.post(`/finance/e-belge/incoming/${incomingId}/link`, { invoiceId: saved.id });
@@ -508,7 +522,6 @@ export function InvoiceFormDialog(props: {
           // Fatura kaydedildi; bağlantı kurulamazsa gelen e-Fatura listede bekler, oradan yok sayılabilir.
         }
       }
-      return saved;
     },
   });
 

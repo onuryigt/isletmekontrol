@@ -54,6 +54,8 @@ export function clearView() {
 }
 
 interface SessionValue {
+  /** Ekran kapanmış olsa da ardışık istekten önce ilk oturumu doğrular. */
+  isCurrentSession(): boolean;
   api: Api;
   token: string | null;
   user: User | null;
@@ -273,6 +275,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
   }, [api, leaveView]);
 
   const value: SessionValue = {
+    isCurrentSession: () => !!token && !!validAccountId && tokenRef.current === token && accountRef.current === validAccountId,
     api,
     token,
     user: me.data?.user ?? null,

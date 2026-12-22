@@ -106,6 +106,7 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
   // Giderin kategorisi sonradan arşivlendiyse seçenekte yine görünür.
   const options = expense && categories.data && !active.some((c) => c.id === expense.categoryId) ? [...active, { id: expense.categoryId, name: `${expense.categoryName} (arşivli)` }] : active;
   const save = useSaveWithDocument<Expense>({
+    waitFor: expense ? 'finance-expenses' : undefined,
     file,
     path: id => `/finance/documents/EXPENSE/${id}`,
     invalidate: FINANCE_INVALIDATE,
