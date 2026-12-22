@@ -23,7 +23,7 @@ import { mergeUnits } from '../../../lib/posOptions';
 import { kitchenSend, movedKitchenMarks } from './kitchenGuard';
 import { printedAtTill, remapPrinted } from './localPrint';
 import { resolvePaymentPrint, cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
-import { type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, rebase, toOpError } from './rebase';
+import { type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, paymentReview, rebase, toOpError } from './rebase';
 
 export const REPLAY_MAX = 100;
 export const BACKOFF_MAX_MS = 30_000;
@@ -129,7 +129,7 @@ export interface ReplayResult {
   droppedNotes?: DroppedNote[];
   error?: OpError;
   /** §24: ana kasadan gelen nakdin işlenemeyen kısmı kasa farkına yazıldı. */
-  held?: { applied: number; amount: number; reason: string; cashDiffId: string };
+  held?: { applied: number; amount: number; reason: string; cashDiffId: string; resolution?: string };
   /** §24: ana kasadan gelen nakit güncel kalanla işlendi. */
   rebased?: { amount: number; expectedRemaining: number | null; remaining: number; change: number };
 }
@@ -196,6 +196,7 @@ export type SyncEvent =
   | { type: 'cashdiff'; entry: OutboxEntry; amount: number; resolution: 'REFUNDED' | 'KEPT' }
   /** §24: ana kasadan gelen nakit güncel kalanla işlendi ya da (kısmen) kasa farkına yazıldı. */
   | { type: 'hubpay'; entry: OutboxEntry; held?: NonNullable<ReplayResult['held']>; rebased?: NonNullable<ReplayResult['rebased']>; hubRejected?: OpError; manager?: OpError }
+  | { type: 'paymentVerified'; entry: OutboxEntry; outcome: 'paid' | 'refunded' }
   /** Yanıtı kaybolmuş olabilecek işlem sunucuya soruldu. */
   | { type: 'probed'; entry: OutboxEntry; applied: boolean }
   | { type: 'drained'; remaining: number };
@@ -812,8 +813,10 @@ export class SyncEngine {
             const r = results.find((x) => x.opId === e.opId);
             const cur = this.d.outbox.find(e.seq);
             if (!r || !cur) continue;
-            if ((r.status === 'ok' || r.status === 'duplicate') && r.ticket) await this.applyOk(cur, r.ticket, r.status === 'duplicate', r.addedLineIds, { ticket: r.ticket, duplicate: r.status === 'duplicate', ...(r.addedLineIds ? { addedLineIds: r.addedLineIds } : {}), ...(r.droppedNotes?.length ? { droppedNotes: r.droppedNotes } : {}) });
-            else if (r.status === 'error' && r.error) await this.applyError(cur, r.error);
+            if ((r.status === 'ok' || r.status === 'duplicate') && r.ticket) {
+              if (r.held || r.rebased) this.d.onEvent({ type: 'hubpay', entry: cur, held: r.held, rebased: r.rebased });
+              await this.applyOk(cur, r.ticket, r.status === 'duplicate', r.addedLineIds, { ticket: r.ticket, duplicate: r.status === 'duplicate', ...(r.addedLineIds ? { addedLineIds: r.addedLineIds } : {}), ...(r.droppedNotes?.length ? { droppedNotes: r.droppedNotes } : {}) });
+            } else if (r.status === 'error' && r.error) await this.applyError(cur, r.error);
             else continue;
             changed = true;
           }
@@ -978,6 +981,10 @@ export class SyncEngine {
     this.noteTicket(t);
     this.d.onTicket(t);
     await this.d.outbox.remove(e.seq);
+    this.reportSent(e, t, duplicate, result);
+  }
+
+  private reportSent(e: OutboxEntry, t: Ticket, duplicate: boolean, result?: TicketResult) {
     // k5-kapanis (9): sonucu bekleyen ekran varsa bilgiyi o gösterir; yoksa (kuyruktan eşitlenen) olayla duyurulur.
     const unclaimed = !this.waiters.has(e.opId) && result?.droppedNotes?.length ? { droppedNotes: result.droppedNotes } : {};
     this.d.onEvent({ type: 'sent', entry: e, ticket: t, duplicate, ...unclaimed });
@@ -1144,11 +1151,34 @@ export class SyncEngine {
     return true;
   }
 
-  /**
-   * POS-10b: kasa farkı kaydı (tekil anahtar: kuyruktaki ödemenin clientOpId'si).
-   * Ödeme aslında işlenmiş çıkarsa (yanıtı kaybolmuştu: 409 POS_OP_APPLIED)
-   * fark yazılmaz; kayıt "gönderildi" sayılıp kuyruktan çıkar ve null döner.
-   */
+  /** Sadece mevcut işlemi sorgula. Eksik veya başka bir işleme ait sonuçla kuyruğu boşaltma. */
+  private async verifyPayment(e: OutboxEntry): Promise<void> {
+    const tok = this.d.tokenFor(e.membershipId);
+    if (!tok) throw new ApiError(401, `${e.staffName} için PIN gerekli.`, 'POS_SESSION_REQUIRED');
+    if (this.d.isOffline() || !this.d.transport.opStatus) throw new ApiError(0, 'Kontrol için sunucu bağlantısı gerekiyor. Ödeme bekliyor.', 'OFFLINE');
+    const st = await this.d.transport.opStatus(e.opId, tok);
+    const amount = e.cmd?.type === 'PAY' ? e.cmd.amount : undefined;
+    const code = e.conflict?.code;
+    const ticket = st.ticket;
+    const paid = code === 'POS_OP_APPLIED' && st.applied === true && ticket?.id === e.ticketId &&
+      (!st.ticketId || st.ticketId === e.ticketId) && (!st.type || st.type === 'PAY') &&
+      !st.cashDiff && (st.payment === undefined || (st.payment?.status === 'SUCCESS' && st.payment.amount === amount));
+    const refunded = code === 'POS_PAYMENT_HELD_RESOLVED' && st.applied === false && !st.payment &&
+      !!st.cashDiff?.id && st.cashDiff.resolution === 'REFUNDED' && st.cashDiff.amount === amount;
+    if (st.clientOpId !== e.opId || !Number.isSafeInteger(amount) || (amount ?? 0) <= 0 || (!paid && !refunded)) {
+      throw new ApiError(409, 'Sonuç doğrulanamadı. Para almayın veya iade yapmayın. Yöneticiyle kasa hareketlerini kontrol edin.', 'POS_PAYMENT_UNVERIFIED');
+    }
+    if (!await this.d.outbox.finishVerifiedPayment(e)) return;
+    this.probed.delete(e.opId);
+    if (paid && ticket) {
+      this.noteTicket(ticket);
+      this.d.onTicket(ticket);
+      this.reportSent(e, ticket, true);
+    }
+    this.d.onEvent({ type: 'paymentVerified', entry: e, outcome: paid ? 'paid' : 'refunded' });
+  }
+
+  /** Fark yazılamadıysa doğrulama kararını ağ isteğinden önce kalıcılaştır. */
   private async writeCashDiff(e: OutboxEntry, option: ConflictOption, d: { amount: number; resolution: 'REFUNDED' | 'KEPT'; reason: CashDiffBody['reason'] }): Promise<OutboxEntry | null> {
     const tok = this.d.tokenFor(e.membershipId);
     if (!tok) throw new ApiError(401, `${e.staffName} için PIN gerekli.`, 'POS_SESSION_REQUIRED');
@@ -1167,10 +1197,11 @@ export class SyncEngine {
       await this.d.transport.cashDiff(pending.cashDiffRequest!, tok);
       return pending;
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'POS_OP_APPLIED') {
-        const st = this.d.transport.opStatus ? await this.d.transport.opStatus(e.opId, tok).catch(() => null) : null;
-        if (st?.applied && st.ticket) await this.applyOk(e, st.ticket, true);
-        else await this.d.outbox.remove(e.seq);
+      const message = err instanceof ApiError ? paymentReview(err.code) : undefined;
+      if (err instanceof ApiError && message) {
+        const conflict: ConflictInfo = { ...pending.conflict!, code: err.code, status: err.status, options: ['verify_payment'], message };
+        const next = { ...pending, conflict, lastError: { code: err.code, status: err.status, message } };
+        if (await this.d.outbox.transitionPayment(pending, next)) await this.verifyPayment(next);
         return null;
       }
       throw err;
@@ -1181,9 +1212,21 @@ export class SyncEngine {
 
   /** Çakışmayı kişinin seçtiği yolla çözer. */
   async resolve(seq: number, option: ConflictOption): Promise<void> {
+    const shown = this.d.outbox.find(seq);
+    if (shown?.cmd?.type === 'PAY') await this.d.outbox.reload();
     const e = this.d.outbox.find(seq);
     if (!e || e.state !== 'conflict' || !e.conflict) return;
     const c = e.conflict;
+    // Eski sekme veya sürümden kalan iade, aktarım ve yeniden deneme seçimlerini de engelle.
+    if (e.opId !== shown?.opId || c.at !== shown.conflict?.at) throw new ApiError(409, 'Ödeme değişti. Güncel kaydı kontrol edin.', 'POS_PAYMENT_CHANGED');
+    const review = e.cmd?.type === 'PAY' && !e.relayed && paymentReview(c.code);
+    if (review) {
+      if (option !== 'verify_payment') throw new ApiError(409, review, 'POS_PAYMENT_CHANGED');
+      await this.verifyPayment(e);
+      this.kick();
+      return;
+    }
+    if (option === 'verify_payment') throw new ApiError(409, 'Ödeme değişti. Güncel kaydı kontrol edin.', 'POS_PAYMENT_CHANGED');
     if (e.cashDiffRequest && !c.options.includes(option)) throw new ApiError(409, 'Önce onaylanan kasa farkı kaydını tamamlayın.', 'POS_CASH_DIFF_PENDING');
     if (e.relayed && ORIGIN_ONLY_OPTIONS.has(option)) {
       throw new ApiError(400, `Bu işlem başka kasadan geldi; başka adisyona burada taşınamaz. ${AT_ORIGIN_TEXT}`, 'POS_RELAYED_AT_ORIGIN');

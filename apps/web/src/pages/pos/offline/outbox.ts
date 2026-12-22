@@ -473,7 +473,7 @@ export class Outbox {
       const next = { ...entry, ...patch };
       const wrote = await this.db.putIfExists('outbox', next, current =>
         current.opId === entry.opId && current.state === 'conflict' &&
-        current.conflict?.at === entry.conflict?.at &&
+        current.conflict?.at === entry.conflict?.at && current.conflict?.code === entry.conflict?.code &&
         !!current.cashDiffRequest === !!entry.cashDiffRequest);
       if (wrote) {
         this.list = this.list.map(row => row.seq === entry.seq ? next : row);
@@ -482,6 +482,24 @@ export class Outbox {
       }
       this.emit();
       return wrote;
+    });
+  }
+
+  /** Sorgu sürerken başka sekmede tutar ya da işlem değişmişse yeni kaydı koru. */
+  finishVerifiedPayment(entry: OutboxEntry): Promise<boolean> {
+    return this.serial(async () => {
+      const removed = await this.db.deleteIf<OutboxEntry>('outbox', entry.seq, row =>
+        row.opId === entry.opId && row.ticketId === entry.ticketId && row.state === 'conflict' &&
+        row.cmd?.type === 'PAY' && entry.cmd?.type === 'PAY' && row.cmd.amount === entry.cmd.amount &&
+        row.conflict?.at === entry.conflict?.at && row.conflict?.code === entry.conflict?.code);
+      if (removed) {
+        this.sending.delete(entry.seq);
+        this.list = this.list.filter(row => row.seq !== entry.seq);
+      } else {
+        this.list = (await this.db.getAll<OutboxEntry>('outbox')).sort((a, b) => a.seq - b.seq);
+      }
+      this.emit();
+      return removed;
     });
   }
 

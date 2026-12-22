@@ -16,7 +16,7 @@ import { timeOf } from '../../lib/format';
 import { useOffline } from './offline/OfflineContext';
 import type { OutboxEntry } from './offline/outbox';
 import { fmtMoney } from '../../lib/format';
-import { type ConflictOption, OPTION_HINT, OPTION_LABEL, payOptionText } from './offline/rebase';
+import { type ConflictOption, OPTION_HINT, OPTION_LABEL, paymentReview, payOptionText } from './offline/rebase';
 
 /** POS-10b: geri alınamayan seçenekler ikinci dokunuşla onaylanır. */
 const CONFIRM: ConflictOption[] = ['discard', 'keep_server', 'pay_part_refunded', 'pay_diff_refunded', 'pay_diff_kept'];
@@ -25,18 +25,19 @@ export function ConflictDialog() {
   const off = useOffline();
   const titleId = useId();
   const { conflicts } = off;
+  const reviewing = conflicts.some(e => e.cmd?.type === 'PAY' && !e.relayed && paymentReview(e.conflict?.code));
   return (
     <Dialog open={off.conflictsOpen && conflicts.length > 0} onClose={off.closeConflicts} aria-labelledby={titleId} fullWidth maxWidth="sm" scroll="paper">
       <DialogTitle id={titleId} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
-        Çakışma: {conflicts.length} işlem gönderilemedi
+        {reviewing ? `Kontrol bekleyen işlem sayısı ${conflicts.length}` : `Çakışma: ${conflicts.length} işlem gönderilemedi`}
       </DialogTitle>
       <DialogContent dividers>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Bu işlemler bağlantı yokken yapıldı; gönderilince sunucudaki hal farklı çıktı. Her biri için ne yapılacağını seçin. Seçim yapılana kadar o adisyonun sonraki işlemleri bekler, diğer adisyonlar gönderilmeye devam eder.
+          Bu adisyondaki diğer işlemler kararınızı bekliyor. Diğer adisyonlarda çalışabilirsiniz.
         </Typography>
         <Stack spacing={2}>
           {conflicts.map((e) => (
-            <ConflictCard key={e.seq} entry={e} />
+            <ConflictCard key={`${e.seq}-${e.opId}-${e.conflict?.code}`} entry={e} />
           ))}
         </Stack>
       </DialogContent>
@@ -61,7 +62,8 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
   const items = affected.filter((x) => x.kind === 'COMMAND');
   const ticketLevel = c.kind === 'closed' || c.kind === 'locked' || c.kind === 'table_occupied' || entry.kind === 'OPEN';
   const hasItems = items.some((x) => x.cmd?.type === 'ADD_ITEM');
-  const options = c.options.filter((o) => o !== 'to_new_ticket' || hasItems);
+  const review = entry.cmd?.type === 'PAY' && !entry.relayed && paymentReview(c.code);
+  const options: ConflictOption[] = review ? ['verify_payment'] : c.options.filter((o) => o !== 'to_new_ticket' || hasItems);
   const name = rt.ticketName(entry.ticketId);
 
   const pick = async (o: ConflictOption) => {
@@ -75,26 +77,30 @@ function ConflictCard({ entry }: { entry: OutboxEntry }) {
       await rt.engine.resolve(entry.seq, o);
     } catch (err) {
       setError(errorText(err));
+    } finally {
       setBusy(false);
     }
   };
 
   const dropCount = confirm === 'discard' && ticketLevel ? affected.filter((x) => x.cmd?.type !== 'PAY').length : 1;
   const pay = c.kind === 'payment' ? c.pay : undefined;
-  const text = (o: ConflictOption) => (pay ? payOptionText(o, pay, fmtMoney) : { label: OPTION_LABEL[o], hint: OPTION_HINT[o] });
+  const text = (o: ConflictOption) => {
+    if (entry.cashDiffRequest && !review) return { label: 'Onaylı kasa farkı kaydını tamamla', hint: 'Aynı kayıt gönderilir. Müşteriye ikinci kez para vermeyin.' };
+    return pay ? payOptionText(o, pay, fmtMoney) : { label: OPTION_LABEL[o], hint: OPTION_HINT[o] };
+  };
   return (
     <Box component="section" aria-label={`Çakışma: ${name}`} sx={{ p: 1.5, borderRadius: '12px', border: `1px solid ${ds.critSoft}`, bgcolor: ds.surface }}>
       <Stack direction="row" spacing={1} alignItems="flex-start">
         <ReportProblemOutlinedIcon sx={{ color: ds.crit, mt: '2px' }} aria-hidden />
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography fontWeight={700}>{name}</Typography>
-          <Typography sx={{ fontWeight: 600 }}>{c.message}</Typography>
+          <Typography sx={{ fontWeight: 600 }}>{review || c.message}</Typography>
           <Typography variant="body2" color="text.secondary">
-            Ne oldu: {entry.staffName}, {timeOf(entry.createdAt)} saatinde "{rt.describe(entry)}" yaptı; sunucu bunu uygulamadı.
+            {entry.staffName} · {timeOf(entry.createdAt)} · {rt.describe(entry)}
           </Typography>
         </Box>
       </Stack>
-      {pay && (
+      {pay && !review && !entry.cashDiffRequest && (
         <Alert severity="info" icon={false} sx={{ mt: 1 }} role="note">
           Bu cihazda alınan: <b>{fmtMoney(pay.amount)}</b>
           {pay.expectedRemaining !== null ? ` (o an kalan ${fmtMoney(pay.expectedRemaining)})` : ''}.{' '}
