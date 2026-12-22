@@ -118,3 +118,43 @@ it.each(['tek hesap', 'hesap seçimi', 'yetkisiz'])('kasadan terminal ayarların
   expect(screen.getByTestId('location')).toHaveTextContent(path);
   expect(api.find('POST', '/pos/terminal/pair')).toHaveLength(0);
 });
+
+it('panel yalnız Asistan sekmesiyle tek işletmenin logo seçimini korur', async () => {
+  await at('https://app.roofpos.com/giris');
+  const { moduleTarget } = await import('./staffSite');
+  const assistant = '/panel/yapay-zeka?sekme=asistan';
+  const logo = '/panel/isletmeler?logo=22222222-2222-4222-8222-222222222222';
+  for (const path of [assistant, logo]) {
+    expect(moduleTarget(path)).toBe(path);
+    for (const suffix of ['&next=https://example.com', '&logo=ikinci', '#ek', '%2f..']) {
+      expect(moduleTarget(path + suffix)).toBeNull();
+    }
+  }
+  expect(moduleTarget('/panel/yapay-zeka?sekme=ayarlar')).toBeNull();
+  expect(moduleTarget('/panel/isletmeler?logo=//example.com')).toBeNull();
+});
+
+it('kasadaki Asistan giriş ve hesap seçiminden sonra yetkili panelde açılır', async () => {
+  const path = '/panel/yapay-zeka?sekme=asistan';
+  await at('https://app.roofpos.com' + path);
+  const { accountSummary, ownerAccess, signedInRoutes, user } = await import('../test/fakeApi');
+  const { renderApp } = await import('../test/render');
+  const { default: userEvent } = await import('@testing-library/user-event');
+  const owner = ownerAccess();
+  const access = { ...owner, permissions: { ...owner.permissions, AI_USE: 'ACCOUNT' as const } };
+  const account = accountSummary(access);
+  const accounts = [account, { ...account, id: 'other', name: 'İkinci Hesap' }];
+  const { api } = renderApp(path, { routes: {
+    ...signedInRoutes(access), 'GET /me': { user, accounts },
+    'POST /auth/login': { accessToken: 'tok', user, accounts },
+    'GET /ai': reply(403, { message: 'Deneme' }),
+  } });
+  await userEvent.type(await screen.findByLabelText(/E-posta/), user.email);
+  await userEvent.type(screen.getByLabelText(/Parola/), 'deneme');
+  await userEvent.click(screen.getByRole('button', { name: 'Giriş yap' }));
+  await screen.findByText('İkinci Hesap');
+  expect(api.find('GET', '/ai')).toHaveLength(0);
+  await userEvent.click(screen.getByText(account.name));
+  expect(await screen.findByRole('tab', { name: 'Asistan' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByTestId('location')).toHaveAttribute('data-search', '?sekme=asistan');
+}, 20000);

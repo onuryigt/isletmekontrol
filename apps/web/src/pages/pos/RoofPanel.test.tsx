@@ -25,3 +25,14 @@ it('eşleme kodu panele taşınmaz, ayarlar yeni sekmede açılır', async () =>
   expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   expect(onPair).not.toHaveBeenCalled();
 });
+
+it('Asistan panelde açılır, bilinen farklı üyelik ve henüz doğrulanmamış oturum engellenir', async () => {
+  const { assistantDestination } = await import('./assistantAccess');
+  const { moduleTarget } = await import('../../lib/staffSite');
+  const path = '/panel/yapay-zeka?sekme=asistan';
+  expect(assistantDestination(null, 'kasiyer')).toBe('https://app.roofpos.com' + path);
+  expect(assistantDestination('kasiyer', 'kasiyer')).toBe('https://app.roofpos.com' + path);
+  expect(assistantDestination('başka', 'kasiyer')).toBeNull();
+  expect(assistantDestination(undefined, 'kasiyer')).toBeNull();
+  expect(moduleTarget(path)).toBeNull();
+});

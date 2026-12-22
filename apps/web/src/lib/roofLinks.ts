@@ -32,6 +32,7 @@ const registerDestinations = {
   help: '/panel/yardim',
   log: '/panel/satis-ekrani/islem-gunlugu',
   businesses: '/panel/isletmeler',
+  assistant: '/panel/yapay-zeka?sekme=asistan',
   billing: '/panel/abonelik',
   attendance: '/panel/giris-cikis',
   tasks: '/m/gorevler',
@@ -44,5 +45,8 @@ export function registerLink(key: keyof typeof registerDestinations) {
 }
 
 export function isRegisterReturn(path: string) {
-  return origin === PANEL && Object.values(registerDestinations).some(destination => destination === path);
+  if (origin !== PANEL) return false;
+  if (Object.values(registerDestinations).some(destination => destination === path)) return true;
+  // Yalnız tek bir işletme kimliği taşınır. Serbest sorgu ve ek hedef kabul edilmez.
+  return /^\/panel\/isletmeler\?logo=[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$/.test(path);
 }
