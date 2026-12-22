@@ -287,6 +287,28 @@ describe('yanıtı kaybolan tam sayfa ödeme taslağı', { timeout: 90_000 }, ()
     expect(records).toHaveLength(1);
   });
 
+  it('geri yüklenen denemenin anahtarı ve ilk zamanı, denenmeden ayrılınca ve yanıt yine kaybolunca saklı kalır', async () => {
+    const user = userEvent.setup();
+    const started = Date.now() - 10 * 86_400_000;
+    localStorage.setItem(DRAFT, stored({}, attempt({ started })));
+    const kept = () => JSON.parse(localStorage.getItem(DRAFT)!).retry;
+    const { sent } = open(PAGE, '/finance/invoices', ['kayip']);
+    await user.click(await screen.findByRole('button', { name: 'Geri yükle' }, START));
+    await screen.findByRole('button', { name: 'Tekrar dene' });
+    await leave();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Tekrar dene' })).not.toBeInTheDocument());
+    expect(kept()).toEqual({ key: KEY, started, owner: OWNER, submit: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Menüyü aç', hidden: true }));
+    const nav = await screen.findByRole('navigation', { name: 'Ana menü', hidden: true });
+    fireEvent.click(within(nav).getAllByRole('link', { hidden: true }).find((x) => x.getAttribute('href')?.startsWith('/panel/finans/faturalar'))!);
+    await comeBack(user);
+    await user.click(press(document.body, 'Geri yükle'));
+    await user.click(press(document.body, 'Tekrar dene'));
+    await unsure();
+    expect(sent.map((x) => x.key)).toEqual([KEY]);
+    expect(kept()).toEqual({ key: KEY, started, owner: OWNER, submit: true });
+  });
+
   it('kesin 400 yanıtından sonra taslak düzeltilebilir ve yeni anahtarla gider', async () => {
     const user = userEvent.setup();
     localStorage.setItem(DRAFT, stored({}, attempt()));
