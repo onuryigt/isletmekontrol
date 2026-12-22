@@ -143,8 +143,10 @@ export interface HubPrintReport {
    * gelince sunucu basar.
    */
   missed: { station: string; reason: 'NO_PRINTER' | 'FAILED' | 'NO_KIT' }[];
-  /** Eski kayıtta mutfağa gönderilmiş mi bilinmiyor veya yazıcı yanıtı eksik. */
+  /** Gönderim bilgisi, yazıcı yanıtı veya basılan miktar kontrol gerektiriyor. */
   kitchenCheck?: boolean;
+  /** Aynı yazıcıya düşen miktar iki kasada farklı. */
+  kitchenQuantityMismatch?: boolean;
 }
 
 /** İstemcinin gönderdiği kayıt: `OutboxEntry` alanları + `origin`. */

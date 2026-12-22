@@ -799,7 +799,8 @@ export class HubLink {
     const e = this.d.outbox.byOp(opId);
     if (!e?.relayed || !e.awaitMarks || !e.cmd || e.cmd.type !== 'PAY') return null;
     const cmd = e.cmd as TicketCommand & { amount?: number; tendered?: number; paymentMethodId?: string; localPrinted?: string[] };
-    const clientKitchen = new Set(marks.filter(m => m.includes(':KITCHEN:')).map(m => m.split(':')[0]));
+    const reported = marks.filter(m => m.includes(':KITCHEN:'));
+    const clientKitchen = new Set(reported.map(m => m.split(':')[0]));
     const release = async (report: HubPrintReport, label?: string, who?: string): Promise<HubKitchenJob> => {
       const cur = this.d.outbox.byOp(opId);
       if (cur) await this.d.outbox.update(cur.seq, {
@@ -861,15 +862,25 @@ export class HubLink {
     const kitchen = (rows: HubLine[]) => {
       const fresh = unsentLines(e.ticketId, rows.map(kitchenLine), this.store, before);
       const plan = kitchenPlan(kit, opId, ticket, fresh, e.staffName, when, { terminalName: e.origin?.terminalName ?? null });
+      // Aynı yazıcının parçalı fişlerini birlikte karşılaştır. Miktarlar
+      // tutmazsa kasalar birbirinin yerine yeni bir baskı başlatmasın.
+      const covered = plan.jobs.filter(j => clientKitchen.has(j.printer.id));
+      const expected = printedMarks(covered, Object.fromEntries(covered.map(j => [j.id, { ok: true }])));
+      const mismatch = expected.some(mark => {
+        const prefix = mark.split(':')[0] + ':KITCHEN:';
+        return reported.some(m => m.startsWith(prefix) && m !== mark);
+      });
       return {
-        fresh,
+        fresh, mismatch,
         jobs: plan.jobs.filter(j => !clientKitchen.has(j.printer.id)),
         missed: plan.missed.filter(m => !clientKitchen.has(m.printerId)),
       };
     };
     const plan = kitchen(view.ticket.lines.filter(l => l.sent === false || (l.sent == null && isTmpLine(l.id))));
     const old = kitchen(view.ticket.lines.filter(l => l.sent == null && !isTmpLine(l.id)));
-    const kitchenCheck = old.jobs.length > 0 || old.missed.length > 0;
+    const mismatch = plan.mismatch || old.mismatch;
+    const check = mismatch ? { kitchenCheck: true, kitchenQuantityMismatch: true }
+      : old.jobs.length || old.missed.length ? { kitchenCheck: true } : {};
     const missed: HubPrintReport['missed'] = plan.missed.map(m => ({ station: m.station, reason: 'NO_PRINTER' }));
     // Çekmeceyi yalnız parayı alan cihaz açar. İstemcinin kendi fişini tekrarlama.
     const hasReceipt = marks.some(mark => mark.endsWith(':RECEIPT'));
@@ -878,7 +889,7 @@ export class HubLink {
     }], e.staffName, closes, when);
     const jobs = [...plan.jobs, ...bills];
     if (!jobs.length) return release({
-      by: missed.length || kitchenCheck ? 'hub' : 'none', done: true, marks: [], missed, ...(kitchenCheck ? { kitchenCheck } : {}),
+      by: missed.length || check.kitchenCheck ? 'hub' : 'none', done: true, marks: [], missed, ...check,
     }, label, who);
     const planned = paymentPrintState(jobs, {});
     const kitchenMarks = printedMarks(plan.jobs, Object.fromEntries(plan.jobs.map(j => [j.id, { ok: true }])));
@@ -893,7 +904,7 @@ export class HubLink {
       const printers = new Set(jobs.map(j => j.printer.name));
       return release({
         by: 'hub', done: true, marks: [], missed: [...missed, ...Array.from(printers, station => ({ station, reason: 'FAILED' as const }))],
-        ...(kitchenCheck ? { kitchenCheck } : {}),
+        ...check,
       }, label, who);
     }
     const print = this.d.printTill ?? ((j: TillJob[]) => printOnTill(j, { store: this.store, now: this.now }));
@@ -933,7 +944,7 @@ export class HubLink {
       const report: HubPrintReport = {
         by: 'hub', done: true, marks: combined, missed: [...missed, ...failed],
         ...(billPending ? { unsure: true } : {}),
-        ...(kitchenCheck || kitchenPending ? { kitchenCheck: true } : {}),
+        ...check, ...(kitchenPending ? { kitchenCheck: true } : {}),
       };
       if (billPending) {
         const text = label + ': Fiş veya çekmece sonucu belirsiz. Otomatik tekrarlanmaz. Tekrar göndermeden önce kontrol edin.';
@@ -1251,9 +1262,10 @@ export function relayable(e: Pick<OutboxEntry, 'kind' | 'cmd' | 'relayed' | 'noR
 }
 
 /** Ana kasanın basamadıkları, ekranda okunacak biçimde. */
-export function missedText(r: Pick<HubPrintReport, 'missed' | 'kitchenCheck'>): string {
+export function missedText(r: Pick<HubPrintReport, 'missed' | 'kitchenCheck' | 'kitchenQuantityMismatch'>): string {
   if (r.kitchenCheck) {
     const failed = r.missed.length ? ' ' + missedText({ missed: r.missed }) : '';
+    if (r.kitchenQuantityMismatch) return 'Kasaların bildirdiği miktarlar farklı. Yeniden göndermeden önce miktarı mutfakta kontrol edin.' + failed;
     return 'Mutfak fişinin durumu belirsiz. Tekrar göndermeden önce mutfakta kontrol edin.' + failed;
   }
   if (r.missed.some((m) => m.reason === 'NO_KIT')) return 'ana kasa fiş basamıyor (yazdırma paketi yok ya da kasa uygulaması yanıt vermiyor); fiş internet gelince basılacak.';
