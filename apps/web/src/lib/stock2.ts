@@ -307,7 +307,7 @@ export interface CountList {
   from: string;
   to: string;
   items: CountRow[];
-  total: { count: number; open: number; submitted: number; approved: number; diffAmount: number };
+  total: { count: number; open: number; submitted: number; approved: number; diffAmount: number | null };
   canCreate: boolean;
 }
 
@@ -392,7 +392,7 @@ export interface CountCheck {
     diffAmount: number | null;
     errorRate: number | null;
   }[];
-  recurring: { productId: string; productName: string; times: number; total: number; amount: number }[];
+  recurring: { productId: string; productName: string; times: number; total: number; amount: number | null }[];
   total: { diffAmount: number | null; products: number; counted: number };
 }
 
