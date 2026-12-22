@@ -14,6 +14,7 @@ import { verifyPin } from '../pin-check';
 import type { StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
 import { canTakePayment } from '../settings';
+import { PosEventsService } from '../events.service';
 import { PosPrintQueueService } from '../printing/print-queue.service';
 import { requestKey } from '../printing/print-terminal.service';
 import { REPORT_SECTIONS, type ReportReceiptData } from '../printing/print-types';
@@ -72,7 +73,7 @@ async function history(tx: Tx, accountId: string, branchId: string, from: Date, 
 @Injectable()
 export class DrawerService {
   constructor(private db: PrismaService, private fiscal: FiscalEnd, private receipts: PosReceiptsService,
-    private queue: PosPrintQueueService, private storage: FinanceDocumentStorage) {}
+    private queue: PosPrintQueueService, private storage: FinanceDocumentStorage, private events: PosEventsService) {}
 
   private async current(tx: Tx, ctx: StaffCtx, drawerId?: string) {
     const s = await active(tx, ctx.branchId);
@@ -340,8 +341,8 @@ export class DrawerService {
     }, { timeoutMs: 20000 });
   }
 
-  close(ctx: StaffCtx, input: DayEnd, drawerId?: string) {
-    return this.db.run(ctx, async tx => {
+  async close(ctx: StaffCtx, input: DayEnd, drawerId?: string) {
+    const result = await this.db.run(ctx, async tx => {
       const { branchId } = ctx;
       await lock(tx, branchId);
       const s = await this.current(tx, ctx, drawerId);
@@ -379,6 +380,9 @@ export class DrawerService {
       await tx.posTerminal.update({ where: { id: ctx.terminalId }, data: { staffSessionsValidAfter: now } });
       return { ...saved, system, ...count, job };
     }, { timeoutMs: 20000 });
+    // Öteki kasa ve garson ekranları kapanış uyarısını hemen göstersin.
+    this.events.publish(ctx.branchId, { type: 'floor' });
+    return result;
   }
 
   retryZ(access: Access, branchId: string, sessionId: string) {
