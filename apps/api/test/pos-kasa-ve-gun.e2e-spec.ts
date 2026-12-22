@@ -100,7 +100,7 @@ describe('Kasa sayılır, gün sürer', () => {
     expect((await state()).tillControl).toEqual({ pending: 0, pendingVoid: 0, couriers: 0, offline: { queues: [] }, lateOffline: { count: 1, cash: 2000 } });
     const categoryId = (await state()).categories[0].id;
     await M().post(`/pos/drawers/${drawerId}/expenses`).send({ description: 'Sarf', categoryId, amount: 200 }).expect(200);
-    expect((await M().post(`/pos/drawers/${drawerId}/spot-counts`).send({ clientRequestId: randomUUID(), cash: 13800 }).expect(200)).body).toMatchObject({ expected: 13800, diff: 0 });
+    expect((await M().post(`/pos/drawers/${drawerId}/spot-counts`).send({ clientRequestId: randomUUID(), sessionId: (await state()).session.id, cash: 13800 }).expect(200)).body).toMatchObject({ expected: 13800, diff: 0 });
     expect((await kit.api(A).get('/pos-admin/drawers').expect(200)).body[0].diff).toBe(-300);
   });
 

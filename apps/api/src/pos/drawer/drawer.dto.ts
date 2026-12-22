@@ -32,6 +32,8 @@ class Denomination {
 /** Ara sayım: kasa kapanmaz, yalnız eldeki nakit sayılır. Aynı `clientRequestId` ikinci kayıt açmaz. */
 export class SpotCount {
   @IsUUID() clientRequestId!: string;
+  /** Sayımı yapan ekranda açık görünen kasa oturumu. Kasa bu arada kapanıp açıldıysa sayım yazılmaz. */
+  @IsUUID() sessionId!: string;
   @IsOptional() @IsInt() @Min(0) @Max(2_000_000_000) cash?: number;
   @IsOptional() @IsArray() @ArrayMaxSize(12) @ValidateNested({ each: true }) @Type(() => Denomination) denominations?: Denomination[];
   @IsOptional() @IsString() @MaxLength(300) note?: string;

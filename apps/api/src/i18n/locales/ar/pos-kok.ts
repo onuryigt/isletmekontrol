@@ -941,6 +941,7 @@ const sozluk: Record<string, string> = {
   "Şubede \"{name}\" adlı etkin bir masa var. Önce o masanın adını değiştirin.": "توجد في الفرع طاولة نشطة باسم «{name}». غيّروا اسم تلك الطاولة أولًا.",
   "Şubelerin personel puanı belirlemesi işletme ayarında kapalı.": "تحديد الفروع لنقاط الموظفين مغلق في إعدادات المنشأة.",
   "Şubesi olmayan kanal fiyatı kalemi var; bu kalemleri silip yeniden deneyin.": "توجد بنود سعر قناة بلا فرع؛ احذفوا هذه البنود وحاولوا مرة أخرى.",
+  'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.': 'أُغلق الصندوق وأُعيد فتحه في هذه الأثناء. أعد عدّ النقود.',
 };
 
 export default sozluk;

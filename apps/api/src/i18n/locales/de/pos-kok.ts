@@ -918,6 +918,7 @@ const sozluk: Record<string, string> = {
   "Şubede \"{name}\" adlı etkin bir masa var. Önce o masanın adını değiştirin.": "In der Filiale gibt es einen aktiven Tisch namens \"{name}\". Ändern Sie zuerst den Namen dieses Tisches.",
   "Şubelerin personel puanı belirlemesi işletme ayarında kapalı.": "Das Festlegen von Mitarbeiterpunkten durch Filialen ist in den Betriebseinstellungen deaktiviert.",
   "Şubesi olmayan kanal fiyatı kalemi var; bu kalemleri silip yeniden deneyin.": "Es gibt Kanalpreispositionen ohne Filiale; löschen Sie diese Positionen und versuchen Sie es erneut.",
+  'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.': 'Die Kasse wurde inzwischen geschlossen und neu geöffnet. Zählen Sie das Geld erneut.',
 };
 
 export default sozluk;

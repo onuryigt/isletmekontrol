@@ -909,6 +909,7 @@ const sozluk: Record<string, string> = {
   "Şubede \"{name}\" adlı etkin bir masa var. Önce o masanın adını değiştirin.": "The branch has an active table named \"{name}\". Rename that table first.",
   "Şubelerin personel puanı belirlemesi işletme ayarında kapalı.": "Setting staff points per branch is disabled in the business settings.",
   "Şubesi olmayan kanal fiyatı kalemi var; bu kalemleri silip yeniden deneyin.": "There are channel price items without a branch; delete these items and try again.",
+  'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.': 'The till was closed and reopened in the meantime. Count the cash again.',
 };
 
 export default sozluk;

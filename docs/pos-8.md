@@ -204,9 +204,11 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 
 ### Ara sayım
 
-`POST /pos/drawers/:id/spot-counts`, gövde `{"clientRequestId":"uuid","cash":152000,"note":"Öğlen sayımı"}`. `cash` yerine `denominations` gönderilebilir, ikisi birden gönderilemez.
+`POST /pos/drawers/:id/spot-counts`, gövde `{"clientRequestId":"uuid","sessionId":"uuid","cash":152000,"note":"Öğlen sayımı"}`. `cash` yerine `denominations` gönderilebilir, ikisi birden gönderilemez.
 
 - Kasayı açık kasanın kasiyeri ya da onay yetkisi olan kişi sayar. Başkası `403 SPOT_COUNT_NOT_ALLOWED`, açık kasa yoksa `409 DRAWER_REQUIRED` alır.
+- `sessionId`, ekranda görünen `session.id` değeridir ve zorunludur. Kasa bu arada kapanıp yeniden açıldıysa sayım yazılmaz: `409 SPOT_COUNT_SESSION_CHANGED`. Daha önce kaydedilmiş isteğin tekrarı yine ilk kaydı döndürür.
+- `GET /pos/day-end` içindeki `canSpotCount`, açık kasayı bu kişinin sayıp sayamayacağını söyler. Kasa açık değilse `false` olur.
 - Beklenen tutar gün sonuyla aynı hesaptan çıkar. Vardiyası süren kuryenin teslimat nakdi beklenenden düşülür ve `courierOutside` alanında verilir.
 - Kayıt `pos_cash_movements` tablosunda `COUNT` türüyle durur. Beklenen parayı ve gün sonunu değiştirmez. Aynı `clientRequestId` ilk kaydı döndürür.
 - `expected`, `diff` ve `courierOutside` yalnız rapor yetkisi (`POS_REPORTS_VIEW`) olana verilir. Yetkisi olmayan `{"id","createdAt","cash","recorded":true}` alır; kasa durumundaki `spotCounts` satırlarında da bu alanlar yoktur, `timeline` boş kalır.
