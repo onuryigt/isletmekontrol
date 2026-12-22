@@ -23,6 +23,23 @@ import { Initials, Kbd, useFocusRing } from './ui';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'back', '0', 'ok'] as const;
 
+// Beklenmedik kapanıştan sonra yazılmaya devam eden PIN barkod veya adet
+// olmasın. Rakamları tutma. Yeni bir kullanıcı eylemiyle satışa dön.
+function discardInterruptedInput() {
+  const guard = new AbortController();
+  const options = { capture: true, signal: guard.signal };
+  const finish = () => guard.abort();
+  window.addEventListener('pointerdown', finish, options);
+  window.addEventListener('pagehide', finish, options);
+  window.addEventListener('keydown', event => {
+    if (event.key === 'Tab' || event.key === 'Escape') return finish();
+    if (!/^[0-9]$/.test(event.key) && event.key !== 'Backspace' && event.key !== 'Enter') return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.key === 'Enter') finish();
+  }, options);
+}
+
 const initialsOf = (name: string) =>
   name
     .split(/\s+/)
@@ -74,6 +91,7 @@ export function ApprovalDialog({
   const unavailable = interrupted || offline || navigator.onLine === false;
   useEffect(() => {
     const interrupt = () => {
+      if (pinRef.current && !interruptedRef.current && !busyRef.current) discardInterruptedInput();
       interruptedRef.current = true;
       pinRef.current = '';
       setPin('');

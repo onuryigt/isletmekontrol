@@ -1630,7 +1630,7 @@ export function SaleScreen({
               {ticket.server && !ticket.server.localOnly && (
                 <Box sx={{ px: 2 }}><FiscalBadge id={ticket.server.id} /></Box>
               )}
-              {!online && localKitchen && !readOnly && lines.some((l) => l.queued || l.pending) && (
+              {!online && localKitchen && !readOnly && lines.some(l => l.sent === false || l.queued || l.pending) && (
                 <Box sx={{ px: 2, pb: 1 }}>
                   <Button fullWidth variant="contained" size="large" disabled={ticket.busy || sendingLocal} onClick={() => void sendLocal()}>
                     {tr('Mutfağa gönder (kasadan basılır)', 'Send to kitchen (prints at the till)')}

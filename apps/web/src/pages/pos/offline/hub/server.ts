@@ -271,6 +271,12 @@ export function checkBase(entry: Pick<HubEntry, 'kind' | 'cmd' | 'base'>, view: 
   if (!view) return { ok: true };
   const lineId = cmdLineId(entry.cmd);
   const line = view.lines.find((l) => l.id === lineId);
+  // Önceki sürümün gönderdiği artışı imzalı komutun içinde değiştiremeyiz.
+  // Sunucu eski satıra yapılan artışı otomatik basar. Yeni satır gerekir.
+  if (line?.sent && (entry.cmd.type === 'SET_QUANTITY' || entry.cmd.type === 'UPDATE_LINE')
+      && entry.cmd.quantity !== undefined && entry.cmd.quantity > line.quantity) {
+    return { ok: false, code: 'LINE_CHANGED', message: 'Bu ürün mutfağa gönderildi. Ek adedi yeni ürün olarak girin.' };
+  }
   if (line?.sent && changesPrintedLine(entry.cmd, line.quantity)) {
     return { ok: false, code: 'LINE_CHANGED', message: KITCHEN_SENT_TEXT };
   }

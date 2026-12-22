@@ -291,8 +291,8 @@ export class HubLink {
           assignTempNumber: () => this.d.assignTempNumber(),
           checkBase: (entry, view) => {
             const lid = entry.cmd && 'lineId' in entry.cmd ? (entry.cmd as { lineId?: string }).lineId : undefined;
-            // Ana kasanın kuyruğundaki eklemenin geçici kalemi: ekleme gönderilince eşlenir.
-            if (isTmpLine(lid) && this.d.outbox.byOp(tmpOwner(lid!) ?? '')) return view && !view.open ? checkBase(entry, view) : { ok: true };
+            // Geçici kalem de ana kasanın mutfak durumuyla denetlenir.
+            if (isTmpLine(lid) && this.d.outbox.byOp(tmpOwner(lid!) ?? '')) return checkBase(entry, view);
             // Ekleme çoktan eşitlendi: geçici kalem sunucudaki kalemle denetlenir
             // (kayıt imzalı gövdesiyle, `tmp-…` kimliğiyle kuyruğa girer).
             const real = isTmpLine(lid) ? this.d.lineAlias?.(lid!) : undefined;
@@ -449,8 +449,20 @@ export class HubLink {
     await this.settlePrints();
   }
 
+  /** Aynı kayıt, hem cihazdaki yazıcıyı hem de yeniden açılışta kurtarmayı korur. */
+  async withLocalPrint<T>(opId: string, execute: () => Promise<T>): Promise<T> {
+    this.printing.add(opId);
+    try {
+      return await execute();
+    } finally {
+      this.printing.delete(opId);
+      this.d.kick();
+      if (this.routeNow === 'hub') void this.pump();
+    }
+  }
+
   /**
-   * Ana kasa: yarıda kalmış basım (sayfa ya da kasa basarken kapandı). Fiş yeniden
+   * Yarıda kalmış basım (sayfa ya da kasa basarken kapandı). Fiş yeniden
    * basılmaz: işaret yazılır, ilk sonuç kaydı "belirsiz" olur ve uyarı gösterilir —
    * çift fiş yerine tek uyarı (§23.9 "Mutfak fişi").
    */
@@ -460,11 +472,13 @@ export class HubLink {
     try {
       for (const e of this.d.outbox.entries()) {
         const intent = e.hubPrint;
-        if (intent?.state !== 'printing' || this.printing.has(e.opId) || !e.cmd) continue;
-        const own = (e.cmd as { localPrinted?: string[] }).localPrinted;
+        if (intent?.state !== 'printing' || this.printing.has(e.opId)) continue;
+        const cmd = e.cmd ?? (intent.localSend ? { type: 'SEND' as const, holdCourses: false } : null);
+        if (!cmd) continue;
+        const own = (cmd as { localPrinted?: string[] }).localPrinted;
         const marks = own?.length ? own : intent.marks;
         await this.d.outbox.update(e.seq, {
-          ...(marks.length && !own?.length ? { cmd: { ...e.cmd, localPrinted: [...marks] } as TicketCommand } : {}),
+          ...(marks.length && !own?.length ? { cmd: { ...cmd, localPrinted: [...marks] } as TicketCommand } : {}),
           hubPrint: { ...intent, state: 'unsure' },
         });
         markSent(e.ticketId, intent.lines as LocalLine[], this.store);
@@ -472,7 +486,7 @@ export class HubLink {
         const rec = await this.d.relayLog.get(e.opId).catch(() => undefined);
         if (rec && rec.response.result !== 'rejected') await this.d.relayLog.put({ ...rec, response: { ...rec.response, print: report } });
         this.printIssue = { at: this.now(), text: `${intent.label}: basım yarıda kaldı` };
-        this.d.notify?.('warning', `Mutfak fişi belirsiz · ${intent.label}: ana kasa basarken kapandı, yeniden basılmadı. Mutfakta kontrol edin.`);
+        this.d.notify?.('warning', `Mutfak fişi belirsiz · ${intent.label}: kasa basarken kapandı, yeniden basılmadı. Mutfakta kontrol edin.`);
         this.dirty = true;
       }
     } finally {
@@ -797,7 +811,7 @@ export class HubLink {
         if (this.routeNow !== 'hub') break;
         if (stopped.has(e.ticketId)) continue;
         if (e.relay?.relayState === 'relayed') continue;
-        if (e.state !== 'queued' || !relayable(e)) {
+        if (e.hubPrint?.state === 'printing' || this.printing.has(e.opId) || e.state !== 'queued' || !relayable(e)) {
           stopped.add(e.ticketId);
           continue;
         }
