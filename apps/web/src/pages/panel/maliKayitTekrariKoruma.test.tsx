@@ -3,7 +3,7 @@ import { CacheProvider } from '@emotion/react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { MyAccess } from '../../api/types';
 import { App } from '../../App';
@@ -246,6 +246,8 @@ const stockAccess = (): MyAccess => {
   return { ...a, permissions: { ...a.permissions, STOCK_VIEW: 'ACCOUNT', STOCK_ENTRY: 'ACCOUNT' }, modules: { FINANCE: true, STOCK: true } } as MyAccess;
 };
 
+afterEach(() => { Reflect.deleteProperty(navigator, 'locks'); });
+
 describe('mali kayıt tekrarı: korunan taslak ve kesin ret', { timeout: 90_000 }, () => {
   it.each(['yanıtı kayboldu', 'kaydedildi'])('iki sekme: aynı eski taslak öbür sekmede gönderildiyse (%s) bu sekme uyarısız ikinci ödeme açmaz', async (other) => {
     const user = userEvent.setup();
@@ -264,13 +266,53 @@ describe('mali kayıt tekrarı: korunan taslak ve kesin ret', { timeout: 90_000 
     expect(sent.filter((x) => x.key !== KEY)).toHaveLength(0);
   });
 
+  it.each(['yanıtı kayboldu', 'kaydedildi'])('iki sekme de taslağı geri yüklemişken öbürü gönderdiyse (%s) buradaki Kaydet istek göndermez', async (other) => {
+    const user = userEvent.setup();
+    localStorage.setItem(DRAFT, stored());
+    const { sent } = open(PAGE, '/finance/invoices');
+    await user.click(await screen.findByRole('button', { name: 'Geri yükle' }, START));
+    expect(screen.getByLabelText(/^Tutar/)).toHaveValue('71');
+    const now = stored({}, attempt());
+    if (other === 'kaydedildi') localStorage.removeItem(DRAFT);
+    else localStorage.setItem(DRAFT, now);
+    await user.click(press(document.body, READY));
+    expect(within(await unsure()).getByText('Taslak başka bir sekmede değişti. Yeni kayıt açmadan önce listeyi kontrol edin.')).toBeInTheDocument();
+    expect(sent).toHaveLength(0);
+    // Öbür sekmenin işareti de buradan bozulmaz.
+    expect(localStorage.getItem(DRAFT)).toBe(other === 'kaydedildi' ? null : now);
+  });
+
+  it('kilidi beklerken öbür sekme taslağı gönderdiyse sıra gelince ikinci ödeme gitmez', async () => {
+    const user = userEvent.setup();
+    let turn!: () => void;
+    const waiting = new Promise<void>((resolve) => (turn = resolve));
+    const request = vi.fn(async (_name: string, run: () => unknown) => { await waiting; return run(); });
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
+    localStorage.setItem(DRAFT, stored());
+    const { sent } = open(PAGE, '/finance/invoices');
+    await user.click(await screen.findByRole('button', { name: 'Geri yükle' }, START));
+    await user.click(press(document.body, READY));
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    localStorage.setItem(DRAFT, stored({}, attempt()));
+    await act(async () => turn());
+    await unsure();
+    expect(sent).toHaveLength(0);
+  });
+
   it('aynı bilgisayarda başka kişinin yazdığı taslak, ilk kişinin belirsiz denemesini silmez', async () => {
     localStorage.setItem(DRAFT, stored({}, attempt({ owner: 'u2' })));
     const user = userEvent.setup();
-    open(PAGE, '/finance/invoices');
+    const first = localStorage.getItem(DRAFT);
+    const { sent } = open(PAGE, '/finance/invoices');
     await payment(user, '33');
+    // İlk kişinin taslağı ne gösterilir ne değişir; ikinci kişinin ödemesi kendi anahtarıyla gider.
+    expect(screen.queryByRole('button', { name: 'Geri yükle' })).not.toBeInTheDocument();
+    await user.click(press(document.body, READY));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].key).not.toBe(KEY);
+    expect(JSON.parse(sent[0].raw).amount).toBe(3300);
     await pause(300);
-    expect(Object.keys(localStorage).some((k) => localStorage.getItem(k)!.includes(KEY))).toBe(true);
+    expect(localStorage.getItem(DRAFT)).toBe(first);
   });
 
   it.each([
@@ -292,6 +334,37 @@ describe('mali kayıt tekrarı: korunan taslak ve kesin ret', { timeout: 90_000 
     await comeBack(user);
     await user.click(press(document.body, 'Geri yükle'));
     expect(screen.getByLabelText(/^Belge no/)).toHaveValue('F-71');
+    type(document.body, /^Belge no/, 'F-72');
+    await user.click(press(document.body, READY));
+    await waitFor(() => expect(records).toHaveLength(1));
+    expect(JSON.parse(records[0].raw).documentNo).toBe('F-72');
+  });
+
+  it('belirsiz ödeme yinelenirken gelen 403 kesin ret sayılmaz, ilk anahtar saklı kalır', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(DRAFT, stored({}, attempt()));
+    const { sent } = open(PAGE, '/finance/invoices', [{ status: 403, message: 'Bu işlem için yetkiniz yok.' }]);
+    await user.click(await screen.findByRole('button', { name: 'Geri yükle' }, START));
+    await user.click(await screen.findByRole('button', { name: 'Tekrar dene' }));
+    await user.click(press(await unsure(), 'Kapat'));
+    await gone();
+    await comeBack(user);
+    await user.click(press(document.body, 'Geri yükle'));
+    await user.click(await screen.findByRole('button', { name: 'Tekrar dene' }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent.map((x) => x.key)).toEqual([KEY, KEY]);
+  });
+
+  it('geri yüklenen deneme formdan yeniden kurulmaz, saklanan ilk gövdeyle gider', async () => {
+    const user = userEvent.setup();
+    const requestBody = { branchId: BRANCH_ID, kind: 'PAYMENT', partyId: 'p1', amount: 7100, submit: true, description: 'ilk gövde' };
+    localStorage.setItem(DRAFT, JSON.stringify({ ...JSON.parse(stored({}, attempt())), owner: OWNER, requestBody }));
+    const { sent } = open(PAGE, '/finance/invoices');
+    await user.click(await screen.findByRole('button', { name: 'Geri yükle' }, START));
+    await user.click(await screen.findByRole('button', { name: 'Tekrar dene' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].key).toBe(KEY);
+    expect(JSON.parse(sent[0].raw)).toEqual(requestBody);
   });
 
   it('eşlemeli ödeme araya giren onaydan sonra da aynı istekle doğrulanır', async () => {
@@ -339,7 +412,7 @@ describe('mali kayıt tekrarı: korunan taslak ve kesin ret', { timeout: 90_000 
     await act(async () => answer());
     await pause(1000);
     expect(records).toHaveLength(0);
-    expect(document.body.textContent).toMatch(/kaydedilemedi|kaydedilmedi|doğrulanamadı|yetkiniz yok/);
+    expect(screen.getByText('Sayfadan ayrılırken gönderdiğiniz işlem kaydedilmedi.')).toBeInTheDocument();
   });
 
   it('dosyalı ödemenin geri yüklenen özeti, dosyanın yeniden eklenmesi gerektiğini söyler', async () => {
@@ -352,11 +425,11 @@ describe('mali kayıt tekrarı: korunan taslak ve kesin ret', { timeout: 90_000 
     await gone();
     await comeBack(user);
     await user.click(press(document.body, 'Geri yükle'));
-    const told = /fis\.pdf|dosya/i.test(screen.getByRole('region', { name: 'Belge formu' }).textContent!);
+    expect(screen.getByText('Dosya taslakta saklanmadı. Kayıt doğrulanınca dosyayı yeniden ekleyin.')).toBeInTheDocument();
     await user.click(press(document.body, 'Tekrar dene'));
     await waitFor(() => expect(localStorage.getItem(DRAFT)).toBeNull());
     await pause(500);
     expect(records).toHaveLength(1);
-    expect(told || uploads.length === 1 || /fis\.pdf|dosya(yı| )/i.test(document.body.textContent!)).toBe(true);
+    expect(uploads).toHaveLength(0);
   });
 });
