@@ -115,6 +115,53 @@ describe('zayi', () => {
     expect(screen.getByTestId('location').dataset.search).toContain('grup=product');
   });
 
+  describe('grup çubuklarında fiyatı eksik kayıt', () => {
+    type Group = ReturnType<typeof wasteList>['groups'][number];
+    const group = (label: string, cost: number, unpricedCount?: number, over: Partial<Group> = {}): Group =>
+      ({ key: label, label, count: 2, quantity: null, unit: null, cost, ...(unpricedCount === undefined ? {} : { unpricedCount }), ...over });
+    const show = async (groupBy: string, groups: Group[], unpricedCount: number) => {
+      const list = wasteList({ groupBy: groupBy as ReturnType<typeof wasteList>['groupBy'], groups, total: { count: 4, cost: 14_000, unpricedCount } });
+      renderApp(`/panel/stok/zayi?grup=${groupBy}`, { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/wastes': list } });
+      await screen.findByRole('table', { name: 'Zayi kayıtları' });
+    };
+    const row = (label: string) => screen.getAllByText(label).map((el) => el.parentElement!).find((el) => /kayıt/.test(el.textContent!))!;
+    const bar = (label: string) => screen.queryByRole('progressbar', { name: `${label}: 2 kayıt` });
+
+    it.each([
+      ['product', 'Un', 'Un', 'Süt', 'Süt'],
+      ['day', '2026-12-10', '10 Ara 2026', '2026-12-11', '11 Ara 2026'],
+      ['reason', 'Kırıldı', 'Kırıldı', 'Döküldü', 'Döküldü'],
+    ])('%s: eksik fiyatlı grup tutar gibi yazılmaz, çubuğu ve ölçeğe etkisi olmaz', async (by, missing, missingText, full, fullText) => {
+      await show(by, [group(missing, 90_000, 1), group(full, 13_500, 0)], 1);
+      expect(row(missingText)).toHaveTextContent('1 satırın alış fiyatı yok');
+      expect(row(missingText)).not.toHaveTextContent('₺');
+      expect(bar(missingText)).toBeNull();
+      expect(row(fullText)).toHaveTextContent(/₺\s?135,00/);
+      expect(bar(fullText)).toHaveAttribute('aria-valuemax', '13500');
+    });
+
+    it('gerçek sıfır maliyet ₺0,00 olarak ve boş çubukla kalır', async () => {
+      await show('product', [group('Bardak', 0, 0), group('Süt', 13_500, 0)], 0);
+      expect(row('Bardak')).toHaveTextContent(/₺\s?0,00/);
+      expect(bar('Bardak')).toHaveAttribute('aria-valuenow', '0');
+    });
+
+    it('eski yanıtta grup sayısı yoksa ve toplamda eksik varsa hiçbir grup kesin tutar gibi görünmez', async () => {
+      await show('product', [group('Un', 500), group('Süt', 13_500)], 1);
+      for (const label of ['Un', 'Süt']) {
+        expect(row(label)).toHaveTextContent('–');
+        expect(row(label)).not.toHaveTextContent('₺');
+        expect(bar(label)).toBeNull();
+      }
+    });
+
+    it('eski yanıtta toplamda eksik yoksa tutarlar gösterilir', async () => {
+      await show('product', [group('Süt', 13_500)], 0);
+      expect(row('Süt')).toHaveTextContent(/₺\s?135,00/);
+      expect(bar('Süt')).toHaveAttribute('aria-valuenow', '13500');
+    });
+  });
+
   it('maliyeti göremeyen kişiye maliyet sütunu ve kutusu gösterilmez', async () => {
     const list = wasteList({ seesCost: false, total: { count: 1, cost: null, unpricedCount: null } });
     list.items[0].costAmount = null;
