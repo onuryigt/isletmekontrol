@@ -6,7 +6,7 @@ const source = new URL('../../api/src/pos/', import.meta.url);
 const dest = new URL('../src/lib/posPricing/', import.meta.url);
 const check = process.argv.includes('--check');
 if (!check) mkdirSync(dest, { recursive: true });
-for (const name of ['money.ts', 'pricing.ts']) {
+for (const name of ['money.ts', 'pricing.ts', 'promotions.ts']) {
   const path = new URL(name, dest);
   const value = '// Kaynak apps/api/src/pos/' + name + '. Güncellemek için node apps/web/scripts/sync-pricing.mjs\n'
     + readFileSync(new URL(name, source), 'utf8');

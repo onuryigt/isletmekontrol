@@ -71,6 +71,8 @@ export interface LocalLine {
   note: string | null;
   treat?: boolean;
   discount?: number;
+  taxParts?: TaxPart[] | null;
+  promoDiscount?: number;
   children: { kind: string; name: string; quantity: number; groupName: string | null }[];
 }
 
@@ -212,14 +214,24 @@ export interface LocalPayment { name: string; amount: number; tendered?: number 
 // Sunucudaki sıra: kalem netleri, kampanya, adisyon indirimi, oranlara göre servis ücreti.
 export function localTaxes(t: LocalTicket, lines: LocalLine[]): BillReceiptData['taxes'] {
   const service = t.serviceChargeTotal ?? 0;
-  const net = lines.map(l => l.treat ? 0 : Math.max(0, l.total - (l.discount ?? 0)));
+  // Eski adisyonda bileşenlerin oranı bilinmiyorsa fişe tahmini bir tablo basılmaz.
+  if (lines.some(l => l.taxParts === null || (l.taxParts === undefined && l.children.some(c => c.kind === 'COMPONENT')))) return [];
+  const rows = lines.flatMap(l => {
+    const parts = l.taxParts ?? [{ gross: l.total, rate: l.taxRateBp }];
+    const promo = Math.min(l.discount ?? 0, l.promoDiscount ?? 0);
+    const discounts = allocate((l.discount ?? 0) - promo, parts.map(c => c.gross));
+    const after = parts.map((c, i) => l.treat ? 0 : c.gross - discounts[i]);
+    const promos = allocate(promo, after);
+    return parts.map((c, i) => ({ taxRateBp: c.rate, net: after[i] - promos[i] }));
+  });
+  const net = rows.map(r => r.net);
   const adjustment = Math.max(0, net.reduce((sum, n) => sum + n, 0) - Math.max(0, t.total - service));
   const discount = Math.min(adjustment, t.discount?.amount ?? 0);
   const campaign = allocate(adjustment - discount, net);
   const after = net.map((n, i) => n - campaign[i]);
   const reduction = allocate(discount, after);
   const byRate = new Map<number, { gross: number; tax: number }>();
-  lines.forEach((l, i) => {
+  rows.forEach((l, i) => {
     const amount = after[i] - reduction[i];
     const bucket = byRate.get(l.taxRateBp) ?? { gross: 0, tax: 0 };
     bucket.gross += amount;
@@ -396,12 +408,34 @@ export function forgetSent(ticketId: string, store: Store = localStorage) {
 
 // ---- Ekrandaki adisyondan yerel basım ----
 
+interface TaxPart { gross: number; rate: number }
+interface PrintChild {
+  kind: string; name: string; quantity: number; groupName: string | null;
+  total?: number; taxRateBp?: number; children?: PrintChild[];
+}
+
+function taxParts(l: ViewLike['lines'][number], gross: number): TaxPart[] | null {
+  if (l.localTaxIncomplete || (l.kind === 'SET' && !l.children.length)) return null;
+  const parts = [{ gross: l.total, rate: l.taxRateBp }];
+  const visit = (c: PrintChild): boolean => {
+    if (c.total == null || !Number.isSafeInteger(c.total) || c.total < 0) return false;
+    if (c.total > 0) {
+      if (c.taxRateBp == null || !Number.isSafeInteger(c.taxRateBp) || c.taxRateBp < 0) return false;
+      parts.push({ gross: c.total, rate: c.taxRateBp });
+    }
+    return (c.children ?? []).every(visit);
+  };
+  if (!l.children.every(visit) || parts.reduce((n, p) => n + p.gross, 0) !== gross) return null;
+  return parts;
+}
+
 interface ViewLike extends Omit<LocalTicket, 'ticketNote'> {
   ticketNote?: string | null;
   lines: {
     id: string; menuItemId: string | null; name: string; quantity: number; unitPrice: number; total: number; taxRateBp: number; note: string | null;
     displayUnitPrice?: number; displayTotal?: number; netTotal?: number; treat?: unknown; queued?: boolean; pending?: boolean;
-    children: { kind: string; name: string; quantity: number; groupName: string | null }[];
+    kind?: string; localTaxIncomplete?: boolean; promo?: { amount: number } | null;
+    children: PrintChild[];
   }[];
 }
 
@@ -411,6 +445,8 @@ export function toLocalLines(lines: ViewLike['lines']): LocalLine[] {
     return {
       id: l.id, menuItemId: l.menuItemId, name: l.name, quantity: l.quantity, unitPrice: l.displayUnitPrice ?? l.unitPrice, total, taxRateBp: l.taxRateBp, note: l.note,
       treat: !!l.treat, discount: l.treat || l.netTotal === undefined ? 0 : Math.max(0, total - l.netTotal),
+      ...(l.children.length || l.kind === 'SET' || l.localTaxIncomplete ? { taxParts: taxParts(l, total) } : {}),
+      ...(l.promo?.amount ? { promoDiscount: l.promo.amount } : {}),
       children: l.children.map((c) => ({ kind: c.kind, name: c.name, quantity: c.quantity, groupName: c.groupName })),
     };
   });

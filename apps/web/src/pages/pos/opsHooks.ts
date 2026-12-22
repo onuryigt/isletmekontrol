@@ -13,6 +13,25 @@ import { useOfflineOptional } from './offline/OfflineContext';
 import { OPS_TTL } from './offline/snapshots';
 import { classifyPosError, type PosApi } from './posApi';
 
+function useOpsPricing(enabled: boolean, membershipId: string, terminalId: string, result: LoadedOps | null, refresh: OpsState['refresh']) {
+  const rt = useOfflineOptional()?.rt;
+  // Fiyat kurallarının süresi, ilk sunucu yanıtından itibaren işler.
+  useEffect(() => {
+    if (!enabled || result?.membershipId !== membershipId || result.terminalId !== terminalId) return;
+    rt?.notePricing(result.ops?.policy && result.expiresAt
+      ? { ...result.ops, fetchedAt: result.expiresAt - OPS_TTL }
+      : null);
+  }, [enabled, result, rt, membershipId, terminalId]);
+
+  useEffect(() => {
+    if (!enabled || !rt) return;
+    const interval = window.setInterval(() => {
+      if (!rt.offline) void refresh();
+    }, Math.min(15, rt.policy.maxMinutes / 2) * 60_000);
+    return () => window.clearInterval(interval);
+  }, [enabled, refresh, rt]);
+}
+
 export interface OpsState {
   ops: TerminalOps | null;
   /** false: sunucu POS-4 işlemlerini bilmiyor (eski sürüm). */
@@ -77,6 +96,7 @@ export function useTerminalOps(api: PosApi, live: LiveHub, onFatal: (err: unknow
     }
   }, [api, rt, terminalId, membershipId]);
 
+  useOpsPricing(enabled, membershipId, terminalId, result, refresh);
   useEffect(() => {
     if (!enabled) return;
     void refresh();

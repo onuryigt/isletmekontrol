@@ -1,8 +1,9 @@
-import type { LineDiscount, Ticket, TicketLine } from '../../lib/pos';
-import { priceTicket, type Pricing } from '../../lib/posPricing/pricing';
+import { evaluateAutomatic, type PriceRules } from './automaticPricing';
+import type { LineDiscount, SaleItem, Ticket, TicketLine } from '../../lib/pos';
+import { priceTicket, type PriceLine, type Pricing } from '../../lib/posPricing/pricing';
 
 type Row = Pick<TicketLine, 'id' | 'quantity' | 'taxRateBp' | 'total' | 'discount' | 'treat' | 'promo'>
-  & Partial<Pick<TicketLine, 'displayTotal'>>;
+  & Partial<Pick<TicketLine, 'displayTotal' | 'children' | 'localTaxParts'>>;
 type Basis = Pick<Ticket, 'discount' | 'guestCount' | 'serviceCharge' | 'serviceChargeTotal'>;
 
 function rule(d: LineDiscount | null | undefined) {
@@ -17,11 +18,37 @@ export function ticketPromo(t: Pick<Ticket, 'promoTotal' | 'lines'>) {
 // Kalem toplamı zaten kuruşa yuvarlandı. Tekrar adetle çarpmayın.
 export function priceRows(rows: Row[], t: Basis, promo: number): Pricing {
   const service = t.serviceCharge;
-  return priceTicket(rows.map(l => ({
-    id: l.id, parentLineId: null, unitPrice: l.displayTotal ?? l.total, quantity: 1,
-    taxRateBp: l.taxRateBp, treat: !!l.treat, promoAmount: l.promo?.amount,
-    ...rule(l.discount),
-  })), {
+  const parts: PriceLine[] = [];
+  for (const line of rows) {
+    const gross = line.displayTotal ?? line.total;
+    const children: PriceLine[] = [];
+    function collect(items: TicketLine['children']) {
+      for (const child of items) {
+        children.push({ id: child.id, parentLineId: line.id, unitPrice: child.total,
+          quantity: 1, taxRateBp: child.taxRateBp ?? line.taxRateBp });
+        collect(child.children ?? []);
+      }
+    }
+    collect(line.children ?? []);
+    const taxParts = line.localTaxParts;
+    if (taxParts?.length && !children.length) {
+      const amounts = taxParts.map(part => Math.round(part.unit * line.quantity));
+      if (amounts.every(n => Number.isSafeInteger(n) && n >= 0) && amounts.reduce((a,b) => a+b, 0) === gross) {
+        parts.push({ id: line.id, parentLineId: null, unitPrice: amounts[0], quantity: 1, taxRateBp: taxParts[0].rate,
+          treat: !!line.treat, promoAmount: line.promo?.amount, ...rule(line.discount) });
+        for (let i = 1; i < amounts.length; i++) parts.push({ id: line.id + ':part:' + i, parentLineId: line.id,
+          unitPrice: amounts[i], quantity: 1, taxRateBp: taxParts[i].rate });
+        continue;
+      }
+    }
+    // KDV, indirim payları dağıtıldıktan sonra her bileşende ayrı yuvarlanır.
+    // Eski ve eksik bir menü kopyası ürünün brüt tutarını değiştirmemeli.
+    const split = children.length > 0 && line.total + children.reduce((n, child) => n + child.unitPrice, 0) === gross;
+    parts.push({ id: line.id, parentLineId: null, unitPrice: split ? line.total : gross, quantity: 1,
+      taxRateBp: line.taxRateBp, treat: !!line.treat, promoAmount: line.promo?.amount, ...rule(line.discount) });
+    if (split) parts.push(...children);
+  }
+  return priceTicket(parts, {
     ...rule(t.discount), promoAmount: promo, guestCount: t.guestCount,
     serviceChargeType: service?.type ?? (t.serviceChargeTotal ? 'FIXED' : null),
     serviceChargeValue: service?.value ?? t.serviceChargeTotal,
@@ -35,27 +62,33 @@ export function rowNet(p: Pricing, id: string, promo = 0) {
 }
 
 // Eski bir kopyada yalnız sonuç varsa dağıtımı tahmin etmeyelim.
-export function missingRules(t: Ticket) {
+export function missingRules(t: Ticket, refreshed = false) {
   const lineDiscount = t.lines.reduce((sum, l) => sum + (l.discount?.amount ?? 0), 0);
   const unknownLimit = (d: LineDiscount | null | undefined) => d?.type === 'PERCENT' && d.maxAmount === undefined;
   // Yüzde tavanını ve dinamik kupon koşullarını eski adisyondan tahmin edemeyiz.
-  return !!t.localPriceIssue || unknownLimit(t.discount) || t.lines.some(l => unknownLimit(l.discount)) ||
-    (t.promoTotal ?? 0) > 0 || !!t.selectedPromotionIds?.length || t.lines.some(l => !!l.promo) ||
+  return !!t.localPriceIssue || !!t.hubManualPromotion || unknownLimit(t.discount) || t.lines.some(l => unknownLimit(l.discount)) ||
+    (!refreshed && ((t.promoTotal ?? 0) > 0 || t.lines.some(l => !!l.promo))) || !!t.selectedPromotionIds?.length ||
     ((t.discountTotal ?? 0) > lineDiscount && !t.discount) ||
     ((t.serviceChargeTotal ?? 0) > 0 && !t.serviceCharge) ||
     t.lines.some(l => !l.treat && !l.discount && !l.promo && l.netTotal != null && l.netTotal !== (l.displayTotal ?? l.total)) ||
     ((t.treatTotal ?? 0) > 0 && !t.lines.some(l => l.treat));
 }
 
-export function changesPrice(cmd: { type: string; quantity?: unknown; options?: unknown; components?: unknown }) {
-  return cmd.type === 'ADD_ITEM' || cmd.type === 'SET_QUANTITY' || cmd.type === 'REMOVE_LINE'
+export function changesPrice(cmd: { type: string; quantity?: unknown; options?: unknown; components?: unknown; guestCount?: unknown }) {
+  return cmd.type === 'SET_CUSTOMER' || (cmd.type === 'SET_INFO' && cmd.guestCount !== undefined) || cmd.type === 'ADD_ITEM' || cmd.type === 'SET_QUANTITY' || cmd.type === 'REMOVE_LINE'
     || (cmd.type === 'UPDATE_LINE' && (cmd.quantity != null || !!cmd.options || !!cmd.components));
 }
 
-export function reprice<T extends TicketLine>(lines: T[], base: Ticket) {
-  const p = priceRows(lines, base, ticketPromo(base));
+export function reprice<T extends TicketLine>(lines: T[], base: Ticket, items: ReadonlyMap<string, SaleItem>, rules?: PriceRules | null, paidAt?: string) {
+  const { valid, result } = evaluateAutomatic(base, lines, items, rules, paidAt);
+  if (result) lines = lines.map(l => {
+    const promo = result.lines.get(l.id);
+    return { ...l, promo: promo ? { amount: promo.amount, name: promo.name } : null };
+  });
+  const p = priceRows(lines, base, result?.ticket.amount ?? ticketPromo(base));
   return {
-    ...(missingRules(base) ? { localPriceIssue: base.localPriceIssue ?? 'INCOMPLETE' as const } : {}),
+    ...(result ? { promotions: result.notes } : {}),
+    ...(!valid || missingRules(base, !!result) ? { localPriceIssue: base.localPriceIssue ?? 'INCOMPLETE' as const } : {}),
     lines: lines.map(l => {
       const row = p.tops.get(l.id)!;
       return {
