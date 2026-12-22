@@ -34,6 +34,7 @@ import { StatTile, StatusBadge } from '../../../components/ui';
 import { FINANCE_INVALIDATE, financeQs, kurusOf, OTHER_PAYMENT_BADGE, type OtherPayment, type PaymentMethodKey, tlInput, useFinanceMeta, useOtherPayments } from '../../../lib/finance';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { confirmedFinancialRecord, useFinancialRecord } from '../useFinancialRecord';
 import { PaymentMethodField, paymentSelection } from './PaymentMethodField';
 import { DayField, Documents, ExportButtons, FilterBar, filterOf, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope, useRange } from './common';
 import { t } from '../../../i18n';
@@ -74,10 +75,12 @@ function PaymentDialog({ payment, branches, initialBranch, onClose }: { payment:
   );
   const [error, setError] = useState<string | null>(null);
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
-  const save = useAccountMutation(
-    (api, body: Record<string, unknown>) => (payment ? api.patch(`/finance/other-payments/${payment.id}`, body) : api.post('/finance/other-payments', body)),
-    FINANCE_INVALIDATE,
-  );
+  const save = useFinancialRecord({
+    create: !payment, onClose, invalidate: FINANCE_INVALIDATE,
+    write: async (api, body, init) => payment
+      ? api.patch(`/finance/other-payments/${payment.id}`, body)
+      : confirmedFinancialRecord(await api.post('/finance/other-payments', body, init)),
+  });
   const paymentChoice = paymentSelection(meta, d.paymentMethod);
   const submit = () => {
     if (paymentChoice.blocked) return;
@@ -99,8 +102,9 @@ function PaymentDialog({ payment, branches, initialBranch, onClose }: { payment:
       { onSuccess: onClose },
     );
   };
+  if (save.dialog) return save.dialog;
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{payment ? t('Kaydı düzenle') : t('Ödeme ya da tahsilat ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -125,7 +129,7 @@ function PaymentDialog({ payment, branches, initialBranch, onClose }: { payment:
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending || paymentChoice.blocked}>
           {t('Kaydet')}
         </Button>

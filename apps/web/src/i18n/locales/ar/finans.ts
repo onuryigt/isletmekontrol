@@ -1915,6 +1915,12 @@ const dict: Dictionary = {
   'Zayi kayıtlarını aç': 'فتح سجلات الهدر',
   'Zorunlu, en az 3 karakter (ör. Kendi hesaplar arası virman).': 'إلزامي، 3 أحرف على الأقل (مثل تحويل بين الحسابات الخاصة).',
   'Zorunlu, en az 3 karakter. Gerekçe kayıt altına alınır.': 'إلزامي، 3 أحرف على الأقل. يُسجَّل السبب.',
+  'Sayfadan ayrılırken gönderdiğiniz işlem kaydedilmedi.': 'لم تُحفظ العملية التي أرسلتها قبل مغادرة الصفحة.',
+  'Taslak başka bir sekmede değişti. Yeni kayıt açmadan önce listeyi kontrol edin.': 'تغيّرت المسودة في علامة تبويب أخرى. تحقّق من القائمة قبل إنشاء سجل جديد.',
+  'Dosya taslakta saklanmadı. Kayıt doğrulanınca dosyayı yeniden ekleyin.': 'لم يُحفظ الملف في المسودة. أرفقه مجددًا بعد تأكيد السجل.',
+  'Kayıt doğrulanamadı': 'تعذر تأكيد التسجيل',
+  'İlk istek kaydedilmiş olabilir. Tekrar denediğinizde aynı işlem numarası kullanılır. Yeni kayıt açmadan önce listeyi kontrol edin.': 'ربما تم حفظ الطلب الأول. ستستخدم إعادة المحاولة رقم العملية نفسه. تحقق من القائمة قبل إنشاء سجل جديد.',
+  'Yeni kayıt açmadan önce işlemi yaptığınız hesaptaki listeyi kontrol edin.': 'تحقق من القائمة في الحساب الأصلي قبل إنشاء سجل جديد.',
 };
 
 export default dict;

@@ -1915,6 +1915,12 @@ const dict: Dictionary = {
   'Zayi kayıtlarını aç': 'Schwund-Einträge öffnen',
   'Zorunlu, en az 3 karakter (ör. Kendi hesaplar arası virman).': 'Pflichtfeld, mindestens 3 Zeichen (z. B. Umbuchung zwischen eigenen Konten).',
   'Zorunlu, en az 3 karakter. Gerekçe kayıt altına alınır.': 'Pflichtfeld, mindestens 3 Zeichen. Die Begründung wird protokolliert.',
+  'Sayfadan ayrılırken gönderdiğiniz işlem kaydedilmedi.': 'Der vor Verlassen der Seite gesendete Vorgang wurde nicht gespeichert.',
+  'Taslak başka bir sekmede değişti. Yeni kayıt açmadan önce listeyi kontrol edin.': 'Der Entwurf wurde in einem anderen Tab geändert. Prüfen Sie die Liste vor einem neuen Eintrag.',
+  'Dosya taslakta saklanmadı. Kayıt doğrulanınca dosyayı yeniden ekleyin.': 'Die Datei wurde nicht im Entwurf gespeichert. Fügen Sie sie nach der Bestätigung erneut hinzu.',
+  'Kayıt doğrulanamadı': 'Eintrag konnte nicht bestätigt werden',
+  'İlk istek kaydedilmiş olabilir. Tekrar denediğinizde aynı işlem numarası kullanılır. Yeni kayıt açmadan önce listeyi kontrol edin.': 'Die erste Anfrage wurde möglicherweise gespeichert. Ein erneuter Versuch verwendet dieselbe Vorgangsnummer. Prüfen Sie die Liste, bevor Sie einen neuen Eintrag anlegen.',
+  'Yeni kayıt açmadan önce işlemi yaptığınız hesaptaki listeyi kontrol edin.': 'Prüfen Sie die Liste im ursprünglichen Konto, bevor Sie einen neuen Eintrag anlegen.',
 };
 
 export default dict;

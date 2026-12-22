@@ -106,16 +106,16 @@ function ExpenseDialog({ expense, branches, initialBranch, onClose }: { expense:
   // Giderin kategorisi sonradan arşivlendiyse seçenekte yine görünür.
   const options = expense && categories.data && !active.some((c) => c.id === expense.categoryId) ? [...active, { id: expense.categoryId, name: `${expense.categoryName} (arşivli)` }] : active;
   const save = useSaveWithDocument<Expense>({
+    create: !expense,
     waitFor: expense ? 'finance-expenses' : undefined,
     file,
     path: id => `/finance/documents/EXPENSE/${id}`,
     invalidate: FINANCE_INVALIDATE,
     onClose,
     onDone: onClose,
-    write: async (api, body) => {
-      const saved = expense ? await api.patch<Expense>(`/finance/expenses/${expense.id}`, body) : await api.post<Expense>('/finance/expenses', body);
-      return saved;
-    },
+    write: (api, body, init) => expense
+      ? api.patch<Expense>(`/finance/expenses/${expense.id}`, body)
+      : api.post<Expense>('/finance/expenses', body, init),
   });
 
   const paymentChoice = paymentSelection(meta, d.paymentMethod);
