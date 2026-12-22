@@ -6,16 +6,17 @@ import type { ToolResult } from './tools';
 
 type Answer = Omit<ToolResult, 'tool'>;
 const LIMIT = 15;
-const money = (minor: number, currency: string) =>
+export const money = (minor: number, currency: string) =>
   (minor / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + (currency === 'TRY' ? 'TL' : currency);
 
 /**
  * Match sale_set_business_date, including the overnight fallback for branches
- * with no explicit cut-off. A till-supplied business_date remains authoritative.
+ * with no explicit cut-off: the SQL form of recordedClock/recordedDayShift
+ * (common/clock.ts). A till-supplied business_date remains authoritative.
  * Compare to the same local wall time, not a full day, even across DST changes.
  * Callers pass only active branches visible under SALES_VIEW.
  */
-function windows(branchIds: string[], now: Date) {
+export function windows(branchIds: string[], now: Date) {
   return Prisma.sql`WITH local_clock AS (
     SELECT br.id, br.name, b.name AS business, b.currency,
       COALESCE(br.timezone,b.timezone,'Europe/Istanbul') AS tz,
@@ -34,63 +35,129 @@ function windows(branchIds: string[], now: Date) {
 const today = Prisma.sql`FROM days d JOIN sales s ON s.branch_id = d.id AND s.business_date = d.workday
   AND s.status = 'COMPLETED' AND s.sold_at <= d.until`;
 
-type BranchSales = {
+export type BranchSales = {
   branch: string; day: string; currency: string; receipts: number; returns: number;
   net: number; last_week: number; last_count: number;
+  /** İadeler düşülmeden önce (ortalama sepet için). */
+  gross?: number;
+  /** Yalnız "dün": ondan önceki günün cirosu. */
+  day_before?: number;
 };
 
-export function revenueAnswer(branches: BranchSales[]): Answer {
-  const totals = new Map<string, { net: number; receipts: number; returns: number; lastWeek: number; lastCount: number }>();
-  for (const r of branches) {
-    const v = totals.get(r.currency) ?? { net: 0, receipts: 0, returns: 0, lastWeek: 0, lastCount: 0 };
-    v.net += r.net;
-    v.receipts += r.receipts;
-    v.returns += r.returns;
-    v.lastWeek += r.last_week;
-    v.lastCount += r.last_count;
-    totals.set(r.currency, v);
-  }
-  const summary = [...totals].map(([currency, values]) => ({ currency, ...values }));
-  const text = summary.map(v => {
+/** Karşılaştırmanın adı; varsayılanı bugündür. `last_*` alanları karşılaştırılan dönemindir. */
+export interface RevenueView {
+  /** "Geçen haftanın aynı saatine göre". */
+  against: string;
+  /** Karşılaştırılan dönemde kayıt yoksa. */
+  none: string;
+  columns: string[];
+  row: (b: BranchSales) => (string | number)[];
+}
+const changePct = (now: number, before: number) => (before ? Math.round(((now - before) / Math.abs(before)) * 1000) / 10 : null);
+const signedPct = (v: number | null) => (v === null ? '' : ` (${v > 0 ? '+' : ''}${v.toLocaleString('tr-TR')}%)`);
+const sold = (b: { net: number; receipts: number; returns: number }) => !!(b.receipts || b.returns || b.net);
+const REVENUE_ROWS = 100;
+const TODAY: RevenueView = {
+  against: 'Geçen haftanın aynı saatine göre',
+  none: 'Geçen hafta aynı saate kadar kayıt yok.',
+  columns: ['Şube', 'İş günü', 'Net ciro', 'Fiş', 'Geçen hafta aynı saat'],
+  row: (b) => [b.branch, b.day, money(b.net, b.currency), b.receipts, b.last_count ? money(b.last_week, b.currency) : '—'],
+};
+/** Bugün dışındaki dönemlerin tablosu. `column`: karşılaştırma sütununun başlığı. */
+export const periodView = (against: string, none: string, column: string): RevenueView => ({
+  against,
+  none,
+  columns: ['Şube', 'Net ciro', 'Fiş', column, 'Değişim'],
+  row: (b) => [b.branch, sold(b) ? money(b.net, b.currency) : 'Satış yok', b.receipts, b.last_count ? money(b.last_week, b.currency) : 'Satış yok', signedPct(changePct(b.net, b.last_week)).replace(/[ ()]/g, '') || '—'],
+});
+
+/** Şube ve para birimi başına bir satır gelir. Farklı para birimleri toplanmaz, her birinin ara toplamı yazılır. */
+export function revenueAnswer(all: BranchSales[], view: RevenueView = TODAY): Answer {
+  const active = all.filter((b) => sold(b) || b.last_count);
+  const sources = [{ label: 'Şube gelir raporu', path: '/panel/satis-raporlari/branches' }];
+  if (!active.length) return { text: `kayıtlı satış yok. ${view.none}`, sources, data: { totals: [], results: [], unit: 'minor' } };
+  const currencies = [...new Set(active.map((b) => b.currency))].sort();
+  // Satışı olmayan şube tabloda kalır; yalnız onun para birimi ayrı bir toplam doğurmaz.
+  const results = currencies.map((currency) => {
+    const own = all.filter((b) => b.currency === currency);
+    const sum = (f: (b: BranchSales) => number) => own.reduce((a, b) => a + f(b), 0);
+    return {
+      currency, net: sum((b) => b.net), receipts: sum((b) => b.receipts), returns: sum((b) => b.returns), gross: sum((b) => b.gross ?? 0), previousNet: sum((b) => b.last_week), previousCount: sum((b) => b.last_count), dayBefore: sum((b) => b.day_before ?? 0),
+      branches: own.map((b) => ({ branch: b.branch, day: b.day, net: b.net, receipts: b.receipts, returns: b.returns, previousNet: b.last_week, changePct: changePct(b.net, b.last_week) })),
+    };
+  });
+  const text = results.map((v) => {
     const fmt = (x: number) => money(x, v.currency);
-    const diff = v.net - v.lastWeek;
-    const comparison = !v.lastCount ? 'Geçen hafta aynı saate kadar kayıt yok.' :
-      diff === 0 ? 'Geçen haftanın aynı saatine göre değişmedi.' :
-      `Geçen haftanın aynı saatine göre ${fmt(Math.abs(diff))} ${diff < 0 ? 'daha düşük' : 'daha yüksek'}.`;
-    const result = !v.receipts && !v.returns ? `Bu iş gününde ${v.currency} cinsinden tamamlanmış satış yok.` :
-      `Bu iş gününde ${v.receipts} satış fişiyle net ciro ${fmt(v.net)}.${v.returns ? ' ' + fmt(v.returns) + ' iade düşüldü.' : ''}`;
-    return result + ' ' + comparison;
-  }).join(' ');
+    const diff = v.net - v.previousNet;
+    const now = !sold(v) ? `${results.length > 1 ? `${v.currency} cinsinden kayıtlı` : 'Kayıtlı'} satış yok.` :
+      `Net ciro ${fmt(v.net)}, ${v.receipts.toLocaleString('tr-TR')} satış fişi.${v.returns ? ` ${fmt(v.returns)} iade düşüldü.` : ''}`;
+    const comparison = !v.previousCount ? view.none :
+      diff === 0 ? `${view.against} değişmedi (${fmt(v.previousNet)}).` :
+      `${view.against} ${fmt(Math.abs(diff))} ${diff < 0 ? 'daha düşük' : 'daha yüksek'}${signedPct(changePct(v.net, v.previousNet))}; o zaman ${fmt(v.previousNet)}.`;
+    return `${now} ${comparison}`;
+  });
   return {
-    text: text + (branches.length > LIMIT ? ` Tabloda ${branches.length} satırın ilk ${LIMIT} tanesi gösteriliyor.` : ''),
-    table: {
-      columns: ['Şube', 'İş günü', 'Net ciro', 'Fiş', 'Geçen hafta aynı saat'],
-      rows: branches.slice(0, LIMIT).map(b => [b.branch, b.day, money(b.net, b.currency), b.receipts, b.last_count ? money(b.last_week, b.currency) : '—']),
+    text: text.join(' ') + (results.length > 1 ? ' Farklı para birimleri toplanmadı.' : '') +
+      (all.length > REVENUE_ROWS ? ` Tabloda ${all.length} satırın ilk ${REVENUE_ROWS} tanesi gösteriliyor.` : ''),
+    table: { columns: view.columns, rows: all.slice(0, REVENUE_ROWS).map(view.row) },
+    sources,
+    data: {
+      totals: results.map((v) => ({ currency: v.currency, net: v.net, receipts: v.receipts, returns: v.returns, lastWeek: v.previousNet, lastCount: v.previousCount })),
+      results: results.map(({ gross: _gross, dayBefore: _dayBefore, previousCount: _count, ...v }) => ({ ...v, changePct: changePct(v.net, v.previousNet) })),
+      unit: 'minor',
     },
-    sources: [{ label: 'Şube gelir raporu', path: '/panel/satis-raporlari/branches' }],
-    data: { totals: summary, unit: 'minor' },
   };
 }
 
-export async function reportToday(tx: Tx, branchIds: string[], now: Date, key: 'revenue_today' | 'payments_today' | 'top_products_today' | 'covers_today'): Promise<Answer> {
+/** Ciro dönemi. `today`: her şubenin kendi iş günü okunur (gece yarısı ile kesim saati arasında şubelerin günü farklıdır). */
+export interface RevenueRange {
+  from: string;
+  to: string;
+  previous: { from: string; to: string };
+  running: boolean;
+  today: boolean;
+  /** Geçmiş yanıt yeniden kuruluyor: o andan sonraki satış sayılmaz. */
+  replay: boolean;
+}
+
+/**
+ * Şube ve para birimi başına ciro; panelin şube raporuyla aynı kural: kayıtlı
+ * iş günü, ciro dışı tutar hariç, iadeler düşülür. Süren dönemin önceki dönemi
+ * son gününde aynı yerel saatte kesilir. Arşivdeki şube yalnız satışı varsa gelir.
+ */
+export function revenueRows(tx: Tx, branchIds: string[], now: Date, r: RevenueRange): Promise<BranchSales[]> {
+  const signed = Prisma.sql`(CASE WHEN s.type = 'RETURN' THEN -1 ELSE 1 END) * (s.total - s.non_revenue_total)`;
+  const current = Prisma.sql`s.business_date BETWEEN d.f AND d.t`;
+  // Saat sınırı süzgecin içindedir: "ondan önceki gün" için okunan satır önceki dönemin son gününe düşebilir.
+  const before = Prisma.sql`s.business_date BETWEEN d.pf AND d.pt AND (NOT ${r.running}::boolean OR s.business_date < d.cut_day OR s.sold_at <= d.cut)`;
+  return tx.$queryRaw<BranchSales[]>(Prisma.sql`${windows(branchIds, now)},
+    lagged AS (SELECT d.*, GREATEST(${r.to}::date - workday, 0) AS behind FROM days d),
+    spans AS (SELECT l.*,
+      ${r.from}::date - x.lag AS f, ${r.to}::date - x.lag AS t, ${r.previous.from}::date - x.lag AS pf, ${r.previous.to}::date - x.lag AS pt,
+      ${r.previous.to}::date - l.behind AS cut_day,
+      (((${now.toISOString()}::timestamptz AT TIME ZONE tz) - make_interval(days => ${r.to}::date - ${r.previous.to}::date)) AT TIME ZONE tz) AT TIME ZONE 'UTC' AS cut
+      FROM lagged l CROSS JOIN LATERAL (SELECT CASE WHEN ${r.today}::boolean THEN l.behind ELSE 0 END AS lag) x)
+    SELECT concat(d.business, ' · ', d.name) AS branch, d.t::text AS day, COALESCE(s.currency, d.currency) AS currency,
+      COUNT(*) FILTER (WHERE s.type = 'SALE' AND ${current})::int AS receipts,
+      COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.type = 'RETURN' AND ${current}), 0)::float8 AS returns,
+      COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.type = 'SALE' AND ${current}), 0)::float8 AS gross,
+      COALESCE(SUM(${signed}) FILTER (WHERE ${current}), 0)::float8 AS net,
+      COALESCE(SUM(${signed}) FILTER (WHERE ${before}), 0)::float8 AS last_week,
+      COUNT(*) FILTER (WHERE ${before})::int AS last_count,
+      COALESCE(SUM(${signed}) FILTER (WHERE s.business_date = d.f - 1), 0)::float8 AS day_before
+    FROM spans d JOIN branches br ON br.id = d.id JOIN businesses b ON b.id = br.business_id
+    LEFT JOIN sales s ON s.branch_id = d.id AND s.status = 'COMPLETED' AND s.business_date BETWEEN d.pf AND d.t AND (
+      (${current} AND (NOT ${r.replay}::boolean OR s.sold_at <= d.until))
+      OR (${before})
+      OR s.business_date = d.f - 1)
+    GROUP BY d.id, d.business, d.name, d.t, d.currency, br.archived_at, b.archived_at, COALESCE(s.currency, d.currency)
+    HAVING (br.archived_at IS NULL AND b.archived_at IS NULL) OR COUNT(s.id) FILTER (WHERE (${current}) OR (${before})) > 0
+    ORDER BY currency, net DESC, branch, d.id`);
+}
+
+export async function reportToday(tx: Tx, branchIds: string[], now: Date, key: 'payments_today' | 'top_products_today' | 'covers_today'): Promise<Answer> {
   if (!branchIds.length) return { text: 'Satışlarını görebildiğiniz etkin şube yok.', sources: [], denied: true };
   const scope = windows(branchIds, now);
-  if (key === 'revenue_today') {
-    const rows = await tx.$queryRaw<BranchSales[]>(Prisma.sql`${scope}
-      SELECT concat(d.business, ' · ', d.name) AS branch, d.workday::text AS day, COALESCE(s.currency,d.currency) AS currency,
-        COUNT(*) FILTER (WHERE s.type = 'SALE' AND s.business_date = d.workday)::int AS receipts,
-        COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.type = 'RETURN' AND s.business_date = d.workday),0)::float8 AS returns,
-        COALESCE(SUM((CASE WHEN s.type = 'RETURN' THEN -1 ELSE 1 END) * (s.total - s.non_revenue_total))
-          FILTER (WHERE s.business_date = d.workday),0)::float8 AS net,
-        COALESCE(SUM((CASE WHEN s.type = 'RETURN' THEN -1 ELSE 1 END) * (s.total - s.non_revenue_total))
-          FILTER (WHERE s.business_date = d.workday - 7),0)::float8 AS last_week,
-        COUNT(*) FILTER (WHERE s.business_date = d.workday - 7)::int AS last_count
-      FROM days d LEFT JOIN sales s ON s.branch_id = d.id AND s.status = 'COMPLETED'
-        AND ((s.business_date = d.workday AND s.sold_at <= d.until) OR (s.business_date = d.workday - 7 AND s.sold_at <= d.last_until))
-      GROUP BY d.id,d.business,d.name,d.workday,COALESCE(s.currency,d.currency)
-      ORDER BY currency,net DESC,branch,d.id`);
-    return revenueAnswer(rows);
-  }
   if (key === 'top_products_today') {
     const rows = await tx.$queryRaw<{ name: string; quantity: number; amount: number; currency: string }[]>(Prisma.sql`${scope}
       SELECT i.name, s.currency,

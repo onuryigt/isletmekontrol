@@ -10,6 +10,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { fileSlug, pdfDate, pdfMoney, PdfReport } from '../pdf/pdf';
 import { CsvColumn } from '../reports/csv';
 import { convertQuantity, dec, ZERO } from '../stock/stock';
+import { CONSUMPTION_TYPES, dailyUseOf } from '../stock/stock-consumption';
 import { lineRemaining } from '../stock/stock-request-shipments';
 import { actorName, coveredWarehouse, dbDay, iso, requireAny, resolveRange, stockReportDay, todayIn, unitMap, visibleBranches } from '../stock/stock-common';
 import { ExportFile, exportFile } from '../stock/stock-products.service';
@@ -20,8 +21,6 @@ import { PURCHASE_READERS, PurchasingService, unpricedLines } from './purchasing
 import { t, type Lang } from '../i18n/dictionary';
 import { accountLanguage } from '../i18n/language';
 
-/** Tüketim sayılan hareketler (satış, zayi, şubeye/depoya transfer çıkışı) ve ters kayıtları. */
-const CONSUMPTION_TYPES = ['SALE', 'SALE_REVERSAL', 'WASTE', 'WASTE_REVERSAL', 'TRANSFER_OUT'];
 const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
 const pct = (v: number | null) => (v === null ? '' : Math.round(v * 1000) / 10);
 
@@ -62,10 +61,10 @@ export class PurchasingInsightsService {
     const since = dbDay(addDays(today, -historyDays + 1));
     const recentSince = dbDay(addDays(today, -6));
     const used = ids.length
-      ? await tx.stockMovement.groupBy({ by: ['productId'], where: { warehouseId: { in: whIds }, type: { in: CONSUMPTION_TYPES as never }, businessDate: { gte: since } }, _sum: { quantity: true } })
+      ? await tx.stockMovement.groupBy({ by: ['productId'], where: { warehouseId: { in: whIds }, type: { in: [...CONSUMPTION_TYPES] }, businessDate: { gte: since } }, _sum: { quantity: true } })
       : [];
     const recent = ids.length
-      ? await tx.stockMovement.groupBy({ by: ['productId'], where: { warehouseId: { in: whIds }, type: { in: CONSUMPTION_TYPES as never }, businessDate: { gte: recentSince } }, _sum: { quantity: true } })
+      ? await tx.stockMovement.groupBy({ by: ['productId'], where: { warehouseId: { in: whIds }, type: { in: [...CONSUMPTION_TYPES] }, businessDate: { gte: recentSince } }, _sum: { quantity: true } })
       : [];
     const usedOf = new Map(used.map((u) => [u.productId, Math.max(0, -Number(u._sum.quantity ?? ZERO))]));
     const recentOf = new Map(recent.map((u) => [u.productId, Math.max(0, -Number(u._sum.quantity ?? ZERO))]));
@@ -155,7 +154,7 @@ export class PurchasingInsightsService {
         requestNos: [...(requestedOf.get(p.id)?.nos ?? [])].filter(Boolean).sort(),
         critical: p.criticalLevel === null ? null : Number(p.criticalLevel),
         max: p.maxLevel === null ? null : Number(p.maxLevel),
-        dailyUse: Math.round(daily * 1000) / 1000,
+        dailyUse: dailyUseOf(usedOf.get(p.id) ?? 0, historyDays),
         deliveryDate: delivery.first,
         ...s,
         deviations,

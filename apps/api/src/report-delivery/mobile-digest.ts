@@ -10,6 +10,7 @@
  */
 import { Access } from '../access/access';
 import { Tx } from '../db/prisma.service';
+import { currencyCode } from '../sales/currency';
 import { addDays, DigestMobileFigures, DigestMobileRow } from './digest';
 
 const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
@@ -28,8 +29,8 @@ export async function mobileFigures(tx: Tx, businessId: string, from: Date, to: 
 const empty = (f: DigestMobileFigures) => !f.activeMembers && !f.installs && !f.notificationsSent && !f.inAppOrders && f.ratingAvg === null;
 
 /** Kapsamdaki işletmeler için bölüm satırları; sahibin hiçbir işletmede yetkisi yoksa null. */
-export async function mobileDigest(tx: Tx, owner: Access, scope: { businessId: string | null }, period: { from: string; to: string }): Promise<DigestMobileRow[] | null> {
-  const businesses = await tx.business.findMany({ where: { archivedAt: null, ...(scope.businessId ? { id: scope.businessId } : {}) }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
+export async function mobileDigest(tx: Tx, owner: Access, scope: { businessId: string | null }, period: { from: string; to: string }, currency: string | null): Promise<DigestMobileRow[] | null> {
+  const businesses = await tx.business.findMany({ where: { archivedAt: null, ...(scope.businessId ? { id: scope.businessId } : {}) }, select: { id: true, name: true, currency: true }, orderBy: { name: 'asc' } });
   const allowed = businesses.filter((b) => owner.isOwner || owner.coversBusiness('LOYALTY_MANAGE', b.id));
   if (!allowed.length) return null;
   const end = day(addDays(period.to, 1));
@@ -41,6 +42,8 @@ export async function mobileDigest(tx: Tx, owner: Access, scope: { businessId: s
     const current = await mobileFigures(tx, b.id, start, end);
     const previous = await mobileFigures(tx, b.id, prevStart, start);
     if (empty(current) && empty(previous)) continue;
+    // Sipariş tutarı işletmenin para birimindedir; özetin birimi başkaysa yazılmaz.
+    if (currencyCode(b.currency) !== (currency ?? 'TRY')) current.inAppOrderTotal = previous.inAppOrderTotal = null;
     rows.push({ business: b.name, current, previous });
   }
   return rows;

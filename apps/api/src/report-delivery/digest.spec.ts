@@ -1,4 +1,4 @@
-import { addDays, chartAttachmentName, chartSeries, type DigestData, nextRunAt, periodFor, renderDigest, salesChartSvg, scheduleLabel, validTimeZone, zonedInstant } from './digest';
+import { addDays, chartAttachmentName, chartSeries, type DigestData, digestSheets, nextRunAt, periodFor, renderDigest, salesChartSvg, scheduleLabel, SECTION_KEYS, validTimeZone, zonedInstant } from './digest';
 
 const IST = 'Europe/Istanbul';
 
@@ -107,5 +107,43 @@ describe('u-rapor-satis: grafik eki ve eşik uyarıları', () => {
     expect(none.text).toContain('Uyarı yok. (Personel-saat alt eşiği tanımlı değil.)');
     const denied = renderDigest({ name: 'Özet', sections: ['alerts'], scopeLabel: 'x', appName: 'Panel', link: 'l' }, { ...base, alerts: null });
     expect(denied.text).toContain('hesaplanamadı');
+  });
+});
+
+describe('özetin para birimi', () => {
+  const figures = { activeMembers: 1, installs: 0, notificationsSent: 0, openRate: null, inAppOrders: 2, inAppOrderTotal: 4000, ratingAvg: null };
+  const data: DigestData = {
+    period: { from: '2026-12-20', to: '2026-12-20' },
+    compare: null,
+    totals: { net: 123450, gross: 130000, receipts: 12, avgBasket: 10288, discount: 500, cancelledCount: 1, cancelledTotal: 2000, returnCount: 0 },
+    branches: [{ branchId: 'b', businessId: 'i', branchName: 'Merkez', businessName: 'Kafe', net: 123450, receipts: 12, change: null }],
+    products: [{ name: 'Latte', quantity: 4, revenue: 32000 }],
+    categories: [{ category: 'Kahve', quantity: 4, revenue: 32000 }],
+    payments: [{ label: 'Nakit', amount: 123450, share: 100 }],
+    hours: [{ hour: 12, net: 100000, receipts: 8 }],
+    franchise: { day: '2026-12-20', compareDay: '2026-12-13', rows: [{ branch: 'Merkez', net: 123450, receipts: 12, avgBasket: 10288, prevNet: 100000, change: 23.5, alerts: [] }] },
+    budget: { month: 'Aralık 2026', rows: [{ branch: 'Merkez', budget: 500000, actual: 123450, progressPct: 24.7, expectedPct: 64.5, forecast: 191347, behind: true }] },
+    mobile: [{ business: 'Kafe', current: figures, previous: { ...figures, inAppOrderTotal: 2000 } }],
+  };
+  const input = { name: 'Özet', sections: [...SECTION_KEYS], scopeLabel: 'x', appName: 'Panel', link: 'l' };
+  const all = (d: DigestData) => JSON.stringify([renderDigest(input, d), digestSheets(input, d), salesChartSvg('Özet', d)]);
+
+  it('metin, tablo ve grafik aynı birimi yazar; lira çıktısı değişmez', () => {
+    const lira = all({ ...data, currency: 'TRY' });
+    const euro = all({ ...data, currency: 'EUR' });
+    expect(lira).toBe(all(data));
+    expect(euro).not.toMatch(/\bTL\b/);
+    expect(euro.replace(/\bEUR\b/g, 'TL')).toBe(lira);
+    expect(euro).toContain('Sipariş tutarı (EUR)');
+  });
+
+  it('kıyaslanamayan tutar çizgi olur, gizlenen bütçe bölümü hiç yazılmaz', () => {
+    const f = data.franchise!;
+    const d: DigestData = { ...data, currency: 'EUR', budgetHidden: true, franchise: { ...f, rows: [{ ...f.rows[0], prevNet: null, change: null }] }, mobile: [{ business: 'Kafe', current: { ...figures, inAppOrderTotal: null }, previous: { ...figures, inAppOrderTotal: null } }] };
+    const { text } = renderDigest(input, d);
+    expect(text).toContain('Merkez · 1.234,50 EUR · 12 · 102,88 EUR · — · — · —');
+    expect(text).toContain('Uygulamadan sipariş · 2 · — · —');
+    expect(text).not.toMatch(/BÜTÇE/);
+    expect(digestSheets(input, d).map((s) => s.name)).not.toContain('Bütçe');
   });
 });

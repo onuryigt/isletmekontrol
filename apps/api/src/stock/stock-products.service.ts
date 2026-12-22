@@ -443,6 +443,9 @@ export class StockProductsService {
         // Miktarlar stok birimiyle saklanır: hareket varken birim değişirse geçmiş bozulur.
         const moved = await tx.stockMovement.count({ where: { productId: id } });
         if (moved) throw new ConflictException('Bu ürünün hareketi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilirsiniz.');
+        // Fiyat geçmişi de stok birimi başınadır: birim değişirse eski fiyatlar yeni birimin fiyatı sanılır.
+        const priced = await tx.stockCostRecord.count({ where: { productId: id, status: 'ACTIVE' } });
+        if (priced) throw new ConflictException('Bu ürünün fiyat geçmişi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilir ya da yeni ürün açabilirsiniz.');
         data.unitId = dto.unitId;
         changed.unitId = [row.unitId, dto.unitId];
       }
@@ -574,12 +577,14 @@ export class StockProductsService {
   }
 
   private async plan(tx: Tx, businessId: string, input: Record<string, ImportCell>[]): Promise<{ rows: PlanRow[]; newCategories: string[] }> {
-    const [units, categories, products, moved] = await Promise.all([
+    const [units, categories, products, moved, priced] = await Promise.all([
       unitMap(tx),
       tx.stockCategory.findMany({ where: { businessId }, select: { id: true, name: true, archivedAt: true } }),
       tx.stockProduct.findMany({ where: { businessId }, include: { barcodes: { select: { barcode: true } } } }),
       tx.stockMovement.groupBy({ by: ['productId'], where: { businessId }, _count: { _all: true } }),
+      tx.stockCostRecord.groupBy({ by: ['productId'], where: { businessId, status: 'ACTIVE' }, _count: { _all: true } }),
     ]);
+    const hasPrice = new Set(priced.map((p) => p.productId));
     const hasMovement = new Set(moved.map((m) => m.productId));
     const unitByKey = new Map<string, UnitRow>();
     for (const u of units.values()) {
@@ -644,6 +649,7 @@ export class StockProductsService {
         const u = unitByKey.get(nameKey(unitText));
         if (!u) messages.push(`"${unitText}" adında ya da kısaltmasında bir stok birimi yok.`);
         else if (existing && u.id !== existing.unitId && hasMovement.has(existing.id)) messages.push('Bu ürünün hareketi var; stok birimi değiştirilemez.');
+        else if (existing && u.id !== existing.unitId && hasPrice.has(existing.id)) messages.push('Bu ürünün fiyat geçmişi var; stok birimi değiştirilemez.');
         else {
           unit = u;
           if (u.id !== existing?.unitId) data.unitId = u.id;

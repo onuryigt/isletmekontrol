@@ -112,20 +112,20 @@ async function branchDay(tx: Tx, branchId: string) {
   };
 }
 
-/** Şubenin bir iş günündeki net satışı (satış − iade, iptaller hariç); isteğe bağlı tek kaynak. */
-export async function netForDay(tx: Tx, b: { id: string; tz: string; shift: number }, businessDate: string, sourceId: string | null) {
-  const start = zonedInstant(businessDate, b.shift, b.tz);
-  const end = zonedInstant(addDays(businessDate, 1), b.shift, b.tz);
+/**
+ * Şubenin kayıtlı iş günündeki fiş toplamı (satış − iade, iptaller hariç);
+ * isteğe bağlı tek kaynak. Z raporu alınan parayı gösterir: ciro dışı tutar
+ * burada düşülmez.
+ */
+export async function netForDay(tx: Tx, branchId: string, businessDate: string, sourceId: string | null) {
   const rows = await tx.$queryRaw<{ gross: number; returns: number; receipts: number }[]>(Prisma.sql`
     SELECT
       COALESCE(SUM(total) FILTER (WHERE status = 'COMPLETED' AND type = 'SALE'), 0)::float8 AS gross,
       COALESCE(SUM(total) FILTER (WHERE status = 'COMPLETED' AND type = 'RETURN'), 0)::float8 AS returns,
       COUNT(*) FILTER (WHERE status = 'COMPLETED' AND type = 'SALE')::int AS receipts
     FROM sales
-    WHERE branch_id = ${b.id}::uuid
-      ${sourceId ? Prisma.sql`AND source_id = ${sourceId}::uuid` : Prisma.empty}
-      AND sold_at >= (${start.toISOString()}::timestamptz AT TIME ZONE 'UTC')
-      AND sold_at < (${end.toISOString()}::timestamptz AT TIME ZONE 'UTC')`);
+    WHERE branch_id = ${branchId}::uuid AND business_date = ${businessDate}::date
+      ${sourceId ? Prisma.sql`AND source_id = ${sourceId}::uuid` : Prisma.empty}`);
   const r = rows[0] ?? { gross: 0, returns: 0, receipts: 0 };
   return { net: Math.round(Number(r.gross) - Number(r.returns)), receipts: Number(r.receipts) };
 }
@@ -812,15 +812,11 @@ export class PosHubService {
         const key = `${c.branchId}|${c.businessDate.toISOString().slice(0, 10)}|${c.sourceId ?? ''}`;
         groups.set(key, [...(groups.get(key) ?? []), c]);
       }
-      const dayInfo = new Map<string, Awaited<ReturnType<typeof branchDay>>>();
       const tolerance = await defaultTolerance(tx, branchIds);
       const out = [];
       for (const [key, list] of groups) {
         const [branchId, date, sourceId] = key.split('|');
-        if (!dayInfo.has(branchId)) dayInfo.set(branchId, await branchDay(tx, branchId));
-        const b = dayInfo.get(branchId)!;
-        if (!b) continue;
-        const ours = await netForDay(tx, b, date, sourceId || null);
+        const ours = await netForDay(tx, branchId, date, sourceId || null);
         const zTotal = list.reduce((a, c) => a + c.total, 0);
         const tol = sourceId ? list[0].source?.reconcileTolerance ?? 100 : tolerance.get(branchId) ?? 100;
         const st = dayCloseStatus(zTotal, ours.net, tol);
@@ -895,7 +891,7 @@ export class PosHubService {
       // Kişi sonucu hemen görür; aynı günü bildirimle tekrar duymasın.
       const all = await tx.posDayClose.findMany({ where: { branchId: b.id, businessDate: saved.businessDate, sourceId: saved.sourceId } });
       const zTotal = all.reduce((a, c) => a + c.total, 0);
-      const ours = await netForDay(tx, b, dto.businessDate, dto.sourceId ?? null);
+      const ours = await netForDay(tx, b.id, dto.businessDate, dto.sourceId ?? null);
       const st = dayCloseStatus(zTotal, ours.net, tolerance);
       await tx.posDayClose.update({ where: { id: saved.id }, data: { notifiedAt: new Date() } });
       await audit(tx, access, {

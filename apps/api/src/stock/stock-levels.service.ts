@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
@@ -47,6 +47,7 @@ import {
   warehousesOf,
 } from './stock-common';
 import { effectiveCritical, effectiveLevels, levelKey, loadBranchLevels } from './stock-branch-levels';
+import { ConsumptionPair, loadConsumption, StockOutlook } from './stock-consumption';
 import { seesCost } from './cost-access';
 import { StockLedger } from './stock-ledger';
 import { lockBusinessProducts, lockProducts } from './stock-locks';
@@ -58,6 +59,22 @@ import { t, type Lang } from '../i18n/dictionary';
 const PAGE_SIZE = 100;
 const EXPORT_LIMIT = 20_000;
 const PRODUCT_LIMIT = 3000;
+/** Genel bakışta kritik ürünlerin kaç gün yeteceğine ayrılan en uzun süre. */
+const OUTLOOK_TIMEOUT_MS = 1500;
+
+interface CriticalRow {
+  productId: string;
+  name: string;
+  code: string;
+  branchId: string;
+  branchName: string;
+  quantity: number;
+  criticalLevel: number;
+  unit: string;
+  /** Yalnız istenirse dolar; hesaplanamadıysa (hata ya da süre aşımı) null. */
+  outlook?: StockOutlook | null;
+}
+
 const tlCost = (cost: number | null) => (cost === null ? '' : Math.round(cost) / 100);
 const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
 
@@ -75,6 +92,8 @@ interface OpeningPlanRow {
 /** Stok durumu, elle düzeltme, sıfırlama, hareket listesi, açılış miktarları ve genel bakış. */
 @Injectable()
 export class StockLevelsService {
+  private readonly logger = new Logger(StockLevelsService.name);
+
   constructor(
     private readonly db: PrismaService,
     private readonly ledger: StockLedger,
@@ -567,10 +586,14 @@ export class StockLevelsService {
 
   // --- Genel bakış ---
 
-  /** Stok genel bakışı: kritik ürünler, son hareketler, bu haftanın zayisi, stok değeri. */
-  overview(access: Access, q: ScopeQueryDto) {
+  /**
+   * Stok genel bakışı: kritik ürünler, son hareketler, bu haftanın zayisi, stok
+   * değeri. `outlook`: listelenen kritik ürünlerin kaç gün yeteceği de eklenir.
+   */
+  async overview(access: Access, q: ScopeQueryDto, opts: { outlook?: boolean } = {}) {
     requireAny(access, ['STOCK_VIEW']);
-    return this.db.run(access, async (tx) => {
+    const pairOf = new Map<CriticalRow, ConsumptionPair>();
+    const result = await this.db.run(access, async (tx) => {
       const branches = await visibleBranches(tx, access, ['STOCK_VIEW'], { businessId: q.businessId, branchId: q.branchId });
       await ensureWarehouses(tx, branches);
       const branchIds = branches.map((b) => b.id);
@@ -602,7 +625,7 @@ export class StockLevelsService {
         m.set(l.warehouse.branchId, (m.get(l.warehouse.branchId) ?? ZERO).add(l.quantity));
         totals.set(l.productId, m);
       }
-      const critical: { productId: string; name: string; code: string; branchId: string; branchName: string; quantity: number; criticalLevel: number; unit: string }[] = [];
+      const critical: CriticalRow[] = [];
       const valueByBranch = new Map<string, number>();
       let unpriced = 0;
       for (const p of products) {
@@ -616,7 +639,9 @@ export class StockLevelsService {
           if (v !== null) valueByBranch.set(b.id, (valueByBranch.get(b.id) ?? 0) + v);
           const level = effectiveCritical(overrides, b.id, p.id, p);
           if (per.has(b.id) && level && isCritical(total, level)) {
-            critical.push({ productId: p.id, name: p.name, code: p.code, branchId: b.id, branchName: b.name, quantity: Number(total), criticalLevel: Number(level), unit: p.unit.abbreviation });
+            const row: CriticalRow = { productId: p.id, name: p.name, code: p.code, branchId: b.id, branchName: b.name, quantity: Number(total), criticalLevel: Number(level), unit: p.unit.abbreviation };
+            critical.push(row);
+            pairOf.set(row, { branchId: b.id, businessId: b.businessId, productId: p.id, tz: b.tz, quantity: total });
           }
         }
         if (stocked && p.lastCost === null) unpriced++;
@@ -645,6 +670,34 @@ export class StockLevelsService {
         can: { entry: access.has('STOCK_ENTRY'), waste: access.has('STOCK_WASTE'), adjust: access.has('STOCK_ADJUST'), manage: access.has('STOCK_MANAGE') },
       };
     });
+    if (!opts.outlook || !result.critical.length) return result;
+    const outlooks = await this.outlooks(access, result.critical.map((c) => pairOf.get(c)!));
+    return { ...result, critical: result.critical.map((c, i) => ({ ...c, outlook: outlooks?.[i] ?? null })) };
+  }
+
+  /**
+   * Kritik ürünlerin kaç gün yeteceği; hesaplanamazsa null. Ana sorgulardan
+   * ayrı işlemde çalışır: hata alan sorgu bulunduğu işlemi bozar, genel bakış
+   * ise bu bilgi olmadan da açılmalıdır.
+   */
+  private async outlooks(access: Access, pairs: ConsumptionPair[]): Promise<StockOutlook[] | null> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const work = this.db.run(access, async (tx) => {
+        await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '${OUTLOOK_TIMEOUT_MS}ms'`);
+        return loadConsumption(tx, pairs);
+      });
+      // Sorgu sınırı tek komut içindir; bağlantı beklemesi ve komutların toplamı da aynı süreyi aşmasın.
+      const expired = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('süre aşıldı')), OUTLOOK_TIMEOUT_MS);
+      });
+      return await Promise.race([this.db.trackBackground(work), expired]);
+    } catch (e) {
+      this.logger.warn(`Kritik ürünlerin kaç gün yeteceği hesaplanamadı: ${(e as Error).message}`);
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }
 

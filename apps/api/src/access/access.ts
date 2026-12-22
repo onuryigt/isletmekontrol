@@ -44,6 +44,12 @@ export interface UnitRef {
   branchId?: string | null;
 }
 
+/**
+ * Şube süzgeçlerinden (`branchWhere`) herhangi biri. Boş süzgeç bütün hesaptır;
+ * OR içinde yazılırsa Prisma onu atar ve yalnız dar süzgeç kalır.
+ */
+export const anyBranchWhere = (wheres: Record<string, unknown>[]): Record<string, unknown> => (wheres.some((w) => !Object.keys(w).length) ? {} : { OR: wheres });
+
 export class Access {
   readonly userId: string;
   readonly accountId: string;
@@ -141,6 +147,11 @@ export class Access {
   /** Modül bu hesapta açık mı? */
   moduleEnabled(module: ModuleKey): boolean {
     return this.modules.has(module);
+  }
+
+  /** Modül yalnız bu şubede mi kapatılmış? Hesap sahibi için de geçerlidir. */
+  moduleBlockedAt(module: ModuleKey, branchId: string): boolean {
+    return !!this.excluded.get(module)?.has(branchId.toLowerCase());
   }
 
   /** Açık modüller → true/false. Arayüz "modül kapalı" durumunu buna göre gösterir. */

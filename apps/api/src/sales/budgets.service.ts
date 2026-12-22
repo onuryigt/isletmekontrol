@@ -58,7 +58,7 @@ export async function monthlyNet(tx: Tx, branchIds: string[], year: number): Pro
     SELECT x.branch_id::text AS branch_id, EXTRACT(YEAR FROM x.d)::int AS y, EXTRACT(MONTH FROM x.d)::int AS m,
       SUM(CASE WHEN x.type = 'SALE' THEN x.total ELSE -x.total END)::float8 AS net
     FROM (
-      SELECT s.branch_id, s.type, s.total,
+      SELECT s.branch_id, s.type, s.total - s.non_revenue_total AS total,
         COALESCE(s.business_date, ((s.sold_at AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(b.timezone, bu.timezone))::date) AS d
       FROM sales s
       JOIN branches b ON b.id = s.branch_id

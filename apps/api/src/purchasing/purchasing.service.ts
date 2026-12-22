@@ -28,6 +28,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { seesCost } from '../stock/cost-access';
 import { convertQuantity, convertUnitPrice, Dec, dec } from '../stock/stock';
 import { actorName, coveredBranch, coveredWarehouse, dbDay, documentDay, iso, requireAny, StockBranch, todayIn, unitMap, UnitRow, unitsFor, visibleBranches } from '../stock/stock-common';
+import { DEFAULT_HISTORY_DAYS } from '../stock/stock-consumption';
 import { StockEntriesService } from '../stock/stock-entries.service';
 import { LedgerActor } from '../stock/stock-ledger';
 import { lockRows } from '../stock/stock-locks';
@@ -65,7 +66,7 @@ const ORDER_INCLUDE = {
 } satisfies Prisma.PurchaseOrderInclude;
 export type OrderRow = Prisma.PurchaseOrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
 
-export const DEFAULT_SETTINGS = { approvalLimit: null as number | null, coverDays: 7, historyDays: 28, priceTolerance: 20, scoreAlert: null as number | null, entryPriceAlert: 20 as number | null };
+export const DEFAULT_SETTINGS = { approvalLimit: null as number | null, coverDays: 7, historyDays: DEFAULT_HISTORY_DAYS, priceTolerance: 20, scoreAlert: null as number | null, entryPriceAlert: 20 as number | null };
 
 type SettingsRow = { approvalLimit: number | null; coverDays: number; historyDays: number; priceTolerance: number; scoreAlert: number | null; entryPriceAlert: number | null };
 export const settingsView = (s: SettingsRow | null) => (s ? { approvalLimit: s.approvalLimit, coverDays: s.coverDays, historyDays: s.historyDays, priceTolerance: s.priceTolerance, scoreAlert: s.scoreAlert, entryPriceAlert: s.entryPriceAlert } : { ...DEFAULT_SETTINGS });
