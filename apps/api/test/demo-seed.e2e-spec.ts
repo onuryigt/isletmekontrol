@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import request from 'supertest';
 
+import { verifyPassword } from '../src/auth/password';
 import { PrismaService } from '../src/db/prisma.service';
 import { DEMO_OWNER_EMAIL, DEMO_OWNER_PHONE, DEMO_PASSWORD } from '../src/demo/demo-data';
 import { RECIPES } from '../src/demo/demo-ornek-mal';
@@ -317,6 +318,18 @@ describe('Demo verisi', () => {
     const login = await as(app, '').post('/auth/login').send({ email: DEMO_OWNER_EMAIL, password: DEMO_PASSWORD }).expect(200);
     expect(login.body.accessToken).toBeTruthy();
     expect((await demoState(db)).kind).toBe('complete');
+  }, 600_000);
+
+  it('verilen parolalarla kurulunca belgelerdeki örnek parola hiçbir hesapta çalışmaz', async () => {
+    const passwords = { owner: 'mavi kapı 4412', staff: 'sarı pencere 87' };
+    const res = await runDemoSeed({ baseUrl, db, now, days: 3, scale: 0.05, reset: true, passwords });
+    expect(res).toMatchObject({ created: true, password: passwords.owner });
+    const rows = await db.run({}, (tx) => tx.$queryRaw<{ email: string; hash: string }[]>`SELECT email, password_hash AS hash FROM users WHERE email LIKE '%@kiyikahve.test'`);
+    expect(rows).toHaveLength(20);
+    for (const { email, hash } of rows) {
+      expect(await verifyPassword(DEMO_PASSWORD, hash)).toBe(false);
+      expect(await verifyPassword(email === DEMO_OWNER_EMAIL ? passwords.owner : passwords.staff, hash)).toBe(true);
+    }
   }, 600_000);
 
   it('yarıda kalan kurulumu algılar, silip baştan kurar', async () => {
