@@ -2232,6 +2232,8 @@ export interface NotificationPreferences {
   assistantBrief?: { enabled: boolean; branchId: string | null; sendHour: number; risksOnly: boolean };
   assistantBriefBranches?: { id: string; businessName: string; name: string; timezone: string; cutoffHour: number; currency?: string }[];
   assistantBriefNextAt?: string | null;
+  /** Seçili şubeye şu an erişilemiyor. Kimliği yanıtta gizlenir. */
+  assistantBriefPaused?: boolean;
   /** Bildirim alabilen kayıtlı telefon sayısı. */
   devices: number;
   /** Sunucuda telefon bildirimi gönderimi açık mı. */

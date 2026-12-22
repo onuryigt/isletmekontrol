@@ -38,7 +38,7 @@ import {
   useTheme,
 } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { FormEvent, ReactElement, useEffect, useRef, useState } from 'react';
+import { createContext, FormEvent, ReactElement, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import type { CreatedInvitation, OnboardingSavedStep, OnboardingState } from '../../api/types';
 import { EmailVerifyDialog, EmailVerifyForm } from '../../components/EmailVerification';
@@ -48,10 +48,11 @@ import { useSearchParams } from 'react-router-dom';
 import { can, isOwner } from '../../lib/permissions';
 import { BusinessIntake } from './BusinessIntake';
 import { OpeningGuide } from './OpeningGuide';
-import { TeamIntake } from './TeamIntake';
+import { TeamIntake, teamLeaveWarning, useInvitationCopies } from './TeamIntake';
 import { isTeamRole } from './teamDraft';
 import { useAccess, useSession } from '../../lib/session';
-import { inviteLink } from './PeoplePage';
+import { inviteLink, isPendingInvitation, PendingInviteAction } from './PeopleDialogs';
+import { useLeaveGuard } from './pos/leaveGuard';
 import { t, tx } from '../../i18n';
 
 export const WIZARD_STEPS: { key: OnboardingSavedStep; label: string }[] = [
@@ -86,6 +87,19 @@ function useOnboardingSave<TVars>(fn: (api: ReturnType<typeof useSession>['api']
   });
 }
 
+const idle = { busy: false, dirty: false };
+const StepActivity = createContext({ skipping: false, update: (_state: typeof idle) => {} });
+
+// Kapatma ve adım geçişlerinin kilidi formun ömrüyle sınırlı kalır.
+function useStepActivity(busy: boolean, dirty = false) {
+  const { skipping, update } = useContext(StepActivity);
+  useLayoutEffect(() => {
+    update({ busy, dirty });
+    return () => update(idle);
+  }, [busy, dirty, update]);
+  return skipping || busy;
+}
+
 interface StepProps {
   state: OnboardingState;
   onNext(state: OnboardingState): void;
@@ -97,11 +111,13 @@ function BusinessStep({ state, onNext, actions }: StepProps) {
   const b = state.business;
   const [f, setF] = useState({ name: b?.name ?? '', sector: b?.sector ?? '', legalName: b?.legalName ?? '', taxNumber: b?.taxNumber ?? '', taxOffice: b?.taxOffice ?? '' });
   const save = useOnboardingSave((api) => api.put<OnboardingState>('/onboarding/business', f));
+  const [original] = useState(f);
+  const locked = useStepActivity(save.isPending, (Object.keys(f) as (keyof typeof f)[]).some(k => f[k] !== original[k]));
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((cur) => ({ ...cur, [k]: e.target.value }));
   const nameError = f.name.trim().length < 2;
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (!nameError) save.mutate(undefined, { onSuccess: onNext });
+    if (!locked && !nameError) save.mutate(undefined, { onSuccess: onNext });
   }
   return (
     <Box>
@@ -146,26 +162,42 @@ function TeamStep({ state, onNext, actions }: StepProps) {
   const [email, setEmail] = useState('');
   const [roleId, setRoleId] = useState('');
   const [sent, setSent] = useState<CreatedInvitation[]>([]);
-  const [copied, setCopied] = useState('');
+  const [sending, setSending] = useState(false);
+  const [batchDirty, setBatchDirty] = useState(false);
+  const { copied, copyFailed, copy, needsCopy } = useInvitationCopies();
   // Never silently pick the first role: a custom administrator may be first.
   const role = choices.find((r) => roleId ? r.id === roleId : r.templateKey === 'STAFF' && isTeamRole(r))?.id ?? '';
   const invite = useMutation({
     mutationFn: () =>
       api.post<CreatedInvitation>('/invitations', { email: email.trim(), roleId: role, units: state.branch ? [{ branchId: state.branch.id }] : [] }),
-    onSuccess: (inv) => {
+    onSuccess: async (inv) => {
       setSent((cur) => [...cur, inv]);
       setEmail('');
-      void qc.invalidateQueries({ queryKey: ['invitations'] });
+      await qc.invalidateQueries({ queryKey: ['invitations', accountId] });
     },
+    onSettled: () => setSending(false),
   });
   const complete = useOnboardingSave((a) => a.post<OnboardingState>('/onboarding/team/complete'));
+  const dirty = batchDirty || !!email.trim() || sent.some(needsCopy);
+  const locked = useStepActivity(sending || invite.isPending || complete.isPending, dirty);
+  useEffect(() => {
+    if (!sending) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [sending]);
   const unverified = !state.emailVerified || user?.emailVerified === false;
   const emailOk = /^\S+@\S+\.\S+$/.test(email.trim());
   const hasTeam = sent.length > 0 || state.team.invitations > 0 || state.team.members > 1;
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (manage && !unverified && emailOk && role && !invite.isPending) invite.mutate();
+    if (locked || !manage || unverified || !emailOk || !role || isPendingInvitation(invite.error)) return;
+    setSending(true);
+    invite.mutate();
   }
   return (
     <Box>
@@ -183,11 +215,11 @@ function TeamStep({ state, onNext, actions }: StepProps) {
         <Alert severity="warning">{t('Şube bilgileri doğrulanamadı. Bağlantıyı ve yetkinizi kontrol edin.')}</Alert>
       ) : (
         <Stack spacing={2}>
-          <TeamIntake />
+          <TeamIntake disabled={locked} onSendingChange={setSending} onDirtyChange={setBatchDirty} />
           <Box component="form" onSubmit={submit} noValidate>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField label={t('E-posta')} type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-              <TextField select label={t('Rol')} value={role} onChange={(e) => setRoleId(e.target.value)} sx={{ minWidth: { sm: 180 } }}>
+              <TextField disabled={locked} label={t('E-posta')} type="email" value={email} onChange={(e) => { invite.reset(); setEmail(e.target.value); }} />
+              <TextField disabled={locked} select label={t('Rol')} value={role} onChange={(e) => setRoleId(e.target.value)} sx={{ minWidth: { sm: 180 } }}>
                 {choices.map((r) => (
                   <MenuItem key={r.id} value={r.id}>
                     {r.name}
@@ -195,9 +227,10 @@ function TeamStep({ state, onNext, actions }: StepProps) {
                 ))}
               </TextField>
             </Stack>
-            <Button type="submit" variant="outlined" sx={{ mt: 2 }} disabled={!emailOk || !role || invite.isPending}>
+            <Button type="submit" variant="outlined" sx={{ mt: 2 }} disabled={!emailOk || !role || locked || isPendingInvitation(invite.error)}>
               {t('Davet et')}
             </Button>
+            {isPendingInvitation(invite.error) && <PendingInviteAction key={email} email={email} disabled={locked} onResolved={invite.reset} />}
             {invite.isError && (
               <Alert severity="error" sx={{ mt: 2 }}>
                 {errorText(invite.error)}
@@ -216,16 +249,22 @@ function TeamStep({ state, onNext, actions }: StepProps) {
                 <Button
                   size="small"
                   startIcon={<ContentCopyIcon />}
-                  onClick={() => void navigator.clipboard?.writeText(inviteLink(inv.token)).then(() => setCopied(inv.id))}
+                  onClick={() => void copy(inv)}
                 >
-                  {copied === inv.id ? t('Kopyalandı') : t('Bağlantı')}
+                  {copied.has(inv.id) ? t('Kopyalandı') : t('Bağlantı')}
                 </Button>
               }
             >
               <ListItemIcon sx={{ minWidth: 32 }}>
                 <CheckCircleIcon color="success" fontSize="small" />
               </ListItemIcon>
-              <ListItemText primary={inv.email} secondary={inv.emailed ? t('Davet e-postası gönderildi') : t('Bağlantıyı kendiniz iletin (7 gün geçerli)')} sx={{ pr: 12 }} />
+              <Box sx={{ flex: 1, minWidth: 0, pr: 12, overflowWrap: 'anywhere' }}>
+                <ListItemText primary={inv.email} secondary={inv.emailed ? t('Davet e-postası gönderildi') : t('Bağlantıyı kendiniz iletin (7 gün geçerli)')} />
+                {copyFailed === inv.id && (
+                  <TextField fullWidth label={t('Yeni davet bağlantısı')} value={inviteLink(inv.token)} InputProps={{ readOnly: true }}
+                    onFocus={e => e.target.select()} helperText={t('Kopyalanamadı; metni seçip elle kopyalayın.')} />
+                )}
+              </Box>
             </ListItem>
           ))}
         </List>
@@ -235,7 +274,7 @@ function TeamStep({ state, onNext, actions }: StepProps) {
           {errorText(complete.error)}
         </Alert>
       )}
-      {actions({ label: t('Devam et'), disabled: !hasTeam || complete.isPending, onClick: () => complete.mutate(undefined, { onSuccess: onNext }) })}
+      {actions({ label: t('Devam et'), disabled: !hasTeam || locked, onClick: () => complete.mutate(undefined, { onSuccess: onNext }) })}
     </Box>
   );
 }
@@ -261,6 +300,10 @@ export function SetupWizard({ open, onClose, start }: { open: boolean; onClose()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const skip = useOnboardingSave<OnboardingSavedStep>((api, k) => api.post<OnboardingState>(`/onboarding/steps/${k}/skip`));
+  const [activity, setActivity] = useState(idle);
+  const locked = activity.busy || skip.isPending;
+  const leave = useLeaveGuard(open && activity.dirty, step === 'TEAM' ? teamLeaveWarning() : t('İşletme ayarlarında kaydedilmemiş değişiklikler var. Çıkarsanız bu değişiklikler kaybolur.'));
+  const requestClose = () => { if (!locked) leave.guard(onClose); };
   const state = onboarding.data;
   const summary = step === 'GUIDE' || step === 'DONE';
   const index = summary ? WIZARD_STEPS.length : WIZARD_STEPS.findIndex((s) => s.key === step);
@@ -270,12 +313,12 @@ export function SetupWizard({ open, onClose, start }: { open: boolean; onClose()
     (current: OnboardingSavedStep): StepProps['actions'] =>
     ({ label, disabled, type = 'button', onClick }) => (
       <Stack direction={{ xs: 'column-reverse', sm: 'row' }} spacing={1} sx={{ mt: 3 }} justifyContent="space-between">
-        <Button onClick={onClose}>{t('Sonra devam ederim')}</Button>
+        <Button disabled={locked} onClick={requestClose}>{t('Sonra devam ederim')}</Button>
         <Stack direction={{ xs: 'column-reverse', sm: 'row' }} spacing={1}>
-          <Button disabled={skip.isPending} onClick={() => skip.mutate(current, { onSuccess: (s) => go(s, current) })}>
+          <Button disabled={locked} onClick={() => leave.guard(() => skip.mutate(current, { onSuccess: (s) => go(s, current) }))}>
             {t('Bu adımı atla')}
           </Button>
-          <Button variant="contained" type={type} disabled={disabled} onClick={onClick}>
+          <Button variant="contained" type={type} disabled={disabled || locked} onClick={current === 'TEAM' && onClick ? () => leave.guard(onClick) : onClick}>
             {label}
           </Button>
         </Stack>
@@ -285,8 +328,10 @@ export function SetupWizard({ open, onClose, start }: { open: boolean; onClose()
   if (!allowed || !access) return null;
   const Current = summary ? null : STEP_COMPONENTS[step];
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" fullScreen={fullScreen} aria-labelledby="setup-title">
+    <Dialog open={open} onClose={requestClose} fullWidth maxWidth="sm" fullScreen={fullScreen} aria-labelledby="setup-title">
+      {leave.dialog}
       <DialogTitle id="setup-title">{start === 'GUIDE' ? t('Kurulum asistanı') : t('Kurulum|sihirbaz')}</DialogTitle>
+      <StepActivity.Provider value={{ skipping: skip.isPending, update: setActivity }}>
       <DialogContent>
         <Stepper activeStep={index} nonLinear={summary} alternativeLabel sx={{ mb: 3 }}>
           {WIZARD_STEPS.map((s) => {
@@ -327,6 +372,7 @@ export function SetupWizard({ open, onClose, start }: { open: boolean; onClose()
           </Stack>
         )}
       </DialogContent>
+      </StepActivity.Provider>
       {summary && (
         <DialogActions>
           <Button variant="contained" onClick={onClose}>
