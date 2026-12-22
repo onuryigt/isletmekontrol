@@ -77,7 +77,8 @@ Tür denetimini aynı commit için CI yapar; bu yüzden **CI'ı geçmemiş commi
 sahip ve personel girişi, belgelerdeki örnek parolanın reddi, örnek işletmenin doluluğu, ikinci çalıştırmanın hiçbir şeyi değiştirmediği.
 
 Depo gizliye alınırsa 1. komuttaki adres çalışmaz. O zaman sürüm önce sunucudaki kopyaya, o klasörün sahibi olan kullanıcıyla indirilir
-(`git -C /opt/isletmekontrol fetch --no-write-fetch-head origin <dal>`), 1. komutta GitHub adresi yerine `/opt/isletmekontrol` yazılır.
+(`git -C /opt/isletmekontrol fetch --no-write-fetch-head origin <dal>`), 1. komutta GitHub adresi yerine
+`--upload-pack "runuser -u $(stat -c %U /opt/isletmekontrol) -- git-upload-pack" /opt/isletmekontrol` yazılır (git, başka kullanıcının klasörünü root'a doğrudan okutmaz).
 
 ## Giriş
 
