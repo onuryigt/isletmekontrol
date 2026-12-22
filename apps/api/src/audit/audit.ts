@@ -558,6 +558,7 @@ export const AUDIT_ACTIONS = {
   'pos.terminal_paired': 'Satış terminali eşlendi',
   'pos.terminal_revoked': 'Satış terminali kaldırıldı',
   'pos.pin_set': 'Satış ekranı PIN\'i belirlendi',
+  'pos.pin_taken': 'Aynı şubede kullanılan PIN reddedildi',
   'pos.pin_cleared': 'Satış ekranı PIN\'i kaldırıldı',
   'pos.pin_locked': 'Satış ekranı PIN\'i hatalı denemeyle kilitlendi',
   'pos.menu_category_created': 'Satış ekranına kategori eklendi',

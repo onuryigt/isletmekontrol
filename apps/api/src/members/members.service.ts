@@ -14,8 +14,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { onCommit } from '../db/request-context';
 import { appUrl, MAIL_SENDER, MailSender, sendsRealMail } from '../mail/mail';
 import { invitationMail } from '../mail/templates';
-import { hashPassword } from '../auth/password';
-import { pinProblem } from '../pos/pin';
+import { choosePin, endTillSessions, lockAccountPins, PIN_TX, removeStaffPin, sellBranches } from '../pos/pin-assign';
 import { PersonnelFileStorage } from '../personnel/personnel-file-storage';
 import { CreateInvitationDto, UnitDto, UpdateMemberDto } from './dto';
 import { buildInvitationToken, newInvitationSecret } from './invitation-token';
@@ -166,6 +165,9 @@ export class MembersService {
           ...(rehired ? { leftOn: null, leaveReason: null, leaveNote: null, departedAt: null, departedById: null } : {}),
         },
       });
+      // Pasif kişi kasadan düşer, PIN'i durur (pasiflik geçicidir). Yeniden işe alınana yeni PIN verilir.
+      if (rehired) await removeStaffPin(tx, access.accountId, target.id);
+      else if (dto.status === 'DISABLED') await endTillSessions(tx, target.id);
       if (newUnits) {
         await tx.membershipUnit.deleteMany({ where: { membershipId: target.id } });
         if (newUnits.length) {
@@ -193,7 +195,7 @@ export class MembersService {
       if (!after) return after;
       const { user: _user, ...rest } = after;
       return rest;
-    });
+    }, PIN_TX);
   }
 
   async remove(access: Access, membershipId: string) {
@@ -236,7 +238,7 @@ export class MembersService {
   }
 
   async invite(access: Access, dto: CreateInvitationDto) {
-    return this.db.run(access, async (tx) => {
+    const r = await this.db.run(access, async (tx) => {
       const role = await tx.role.findUnique({ where: { id: dto.roleId }, include: { permissions: true } });
       if (!role) throw new BadRequestException('Rol bulunamadı.');
       if (role.isOwner) throw new ForbiddenException('Hesap Sahibi rolüyle davet gönderilemez.');
@@ -254,11 +256,24 @@ export class MembersService {
       // D1b: davette satış ekranı PIN'i (yalnız özeti saklanır).
       let posPinHash: string | null = null;
       if (dto.posPin) {
-        const problem = pinProblem(dto.posPin);
-        if (problem) throw new BadRequestException({ statusCode: 400, code: 'POS_PIN_WEAK', message: problem });
         if (!role.permissions.some((p) => p.permission === 'POS_SELL')) throw new BadRequestException('Bu rolde satış ekranı yetkisi yok; PIN yalnız "Satış ekranında satış yap" izni olan rolle verilir.');
         if (!this.unitsCovered(access, 'POS_MANAGE', units)) throw new ForbiddenException('Bu birimlerde satış ekranı PIN\'i belirleme yetkiniz yok.');
-        posPinHash = await hashPassword(dto.posPin);
+        await lockAccountPins(tx, access.accountId);
+        // Davetlinin satış yapabileceği şubeler: rolü ve davetteki birimleriyle.
+        const invitee = new Access({
+          userId: '',
+          accountId: access.accountId,
+          membershipId: '',
+          roleId: role.id,
+          isOwner: false,
+          permissions: role.permissions,
+          unitBusinessIds: units.filter((u) => u.businessId).map((u) => u.businessId!),
+          unitBranches: units.filter((u) => u.branchId).map((u) => ({ branchId: u.branchId!, businessId: u.branchBusinessId! })),
+        });
+        const chosen = await choosePin(tx, { accountId: access.accountId, branches: await sellBranches(tx, invitee), pin: dto.posPin, actorUserId: access.userId });
+        // Hata işlem bittikten sonra atılır: kullanılan PIN'in denetim kaydı kalır.
+        if (chosen instanceof Error) return chosen;
+        posPinHash = chosen.pinHash;
       }
       const { secret, secretHash } = newInvitationSecret();
       const inv = await tx.invitation.create({
@@ -304,7 +319,9 @@ export class MembersService {
         /** Gerçek bir e-posta servisiyle gönderildi mi (değilse bağlantı elle paylaşılmalı). */
         emailed: sendsRealMail(this.mail),
       };
-    });
+    }, dto.posPin ? PIN_TX : {});
+    if (r instanceof Error) throw r;
+    return r;
   }
 
   listInvitations(access: Access) {

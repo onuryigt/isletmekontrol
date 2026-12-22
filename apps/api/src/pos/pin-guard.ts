@@ -3,7 +3,7 @@
  * kilitlenir. Adla giriş, yerinde onay ve personel puanıyla ödeme aynı
  * sayacı kullanır.
  *
- * Kilit sırası: terminal → PIN. PIN satırını kilitleyen işlem adisyon ya da
+ * Kilit sırası: hesabın PIN kilidi (`pin-assign`) → terminal → PIN. PIN satırını kilitleyen işlem adisyon ya da
  * kasa satırı kilitlemez; adisyon işlemi de PIN denemez (PIN önce, ayrı
  * işlemde doğrulanır).
  */

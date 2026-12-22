@@ -6,7 +6,8 @@
  *
  * İşten çıkış, var olan pasifleştirme üzerine kurulur: üyelik DISABLED
  * olur (giriş kapanır, bildirim almaz), ayrılış tarihi ve nedeni yazılır.
- * Kişi silinmez: geçmiş vardiyaları, puantajı ve raporlardaki yeri kalır.
+ * Satış ekranı PIN'i ve kasa oturumları silinir; yeniden işe alınana yeni PIN
+ * verilir. Kişi silinmez: geçmiş vardiyaları, puantajı ve raporlardaki yeri kalır.
  */
 import { tmsg } from '../i18n/msg';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -15,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { PIN_TX, removeStaffPin } from '../pos/pin-assign';
 import { dayStartIn } from '../reports/period';
 import { detectImage } from '../workforce/task-photo-storage';
 import { dayIn } from '../workforce/dates';
@@ -405,15 +407,18 @@ export class PersonnelService {
       }
       // Bekleyen özlük değişikliği artık onaylanamaz.
       await tx.memberProfileChange.updateMany({ where: { membershipId: id, status: 'PENDING' }, data: { status: 'CANCELLED', changes: {}, sensitiveEnc: null } });
+      // Kasadan aynı anda düşer; panel üyeliğine çevirme daveti de geçersiz olur.
+      const pinRemoved = await removeStaffPin(tx, access.accountId, id);
+      await tx.invitation.updateMany({ where: { membershipId: id, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date(), posPinHash: null } });
       await audit(tx, access, {
         action: 'member.departed',
         entityType: 'Membership',
         entityId: id,
-        meta: { email: m.user.email, leftOn: dto.leftOn, reason: dto.reason, removedShifts },
+        meta: { email: m.user.email, leftOn: dto.leftOn, reason: dto.reason, removedShifts, pinRemoved },
       });
       const after = await loadPerson(tx, access, id);
-      return { ...personView(after, today), removedShifts };
-    });
+      return { ...personView(after, today), removedShifts, pinRemoved };
+    }, PIN_TX);
   }
 
   /** Geri alma / yeniden işe alma: kişi yeniden etkin olur, ayrılış bilgisi işlem kaydında kalır. */
@@ -437,6 +442,8 @@ export class PersonnelService {
           ...(dto.hiredOn ? { hiredOn: dayDate(dto.hiredOn) } : {}),
         },
       });
+      // PIN silinmeden önceki sürümde ayrılmış olabilir: eski PIN geri gelmez, yönetici yenisini verir.
+      await removeStaffPin(tx, access.accountId, id);
       await audit(tx, access, {
         action: 'member.rehired',
         entityType: 'Membership',
@@ -445,7 +452,7 @@ export class PersonnelService {
       });
       const after = await loadPerson(tx, access, id);
       return personView(after, today);
-    });
+    }, PIN_TX);
   }
 
   // ---------------------------------------------------------------------------
