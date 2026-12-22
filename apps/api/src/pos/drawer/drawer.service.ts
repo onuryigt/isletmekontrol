@@ -1,11 +1,11 @@
 import { guardPosOpening } from '../../modules/pos-operation-lock';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import type { PosDrawerSession } from '@prisma/client';
+import type { PosCashMovement, PosDrawerSession } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import type { Access } from '../../access/access';
 import { PrismaService, Tx } from '../../db/prisma.service';
 import { dayOf, DENOMINATIONS, MAX_DOCUMENTS_PER_OWNER, tl } from '../../finance/finance';
-import { coveredBranch, ensureCategories, visibleBranches } from '../../finance/finance-common';
+import { businessToday, coveredBranch, ensureCategories, visibleBranches } from '../../finance/finance-common';
 import { detectDocument, FinanceDocumentStorage } from '../../finance/finance-document-storage';
 import { tmsg } from '../../i18n/msg';
 import { membersWithAccess } from '../members';
@@ -20,11 +20,12 @@ import { dateTime } from '../printing/receipt-render';
 import { PosReceiptsService } from '../printing/receipts.service';
 import { reportLanguage, reportWords } from '../printing/report-words';
 import { billPrinter } from '../printing/terminal-print';
-import type { DayEnd, DrawerRules, ExpenseInput, Movement, Opening, ReportFilter, ReportPrint, Resolution } from './drawer.dto';
+import type { DayEnd, DrawerRules, ExpenseInput, Movement, Opening, ReportFilter, ReportPrint, Resolution, SpotCount } from './drawer.dto';
 import { FiscalEnd, FiscalZ, zNumber } from './fiscal';
-import { checks, mismatches, offlineChecks, period, pulse, report, sales } from './report';
+import { checks, courierOutside, mismatches, offlineChecks, period, pulse, report, sales, tenders } from './report';
 import { reportLists, selectCategories } from './report-lists';
-import { checkEnd, conflict, declaration, expected, reason, sum } from './rules';
+import { checkEnd, conflict, countedCash, declaration, expected, money, reason, sum } from './rules';
+import { openMinutes, overdueTill } from './tills';
 import { json, saveClosing } from './finance';
 import { currencyCode, moneyUnit } from '../../sales/currency';
 
@@ -40,6 +41,29 @@ const permission = (ctx: StaffCtx, key: string) => ctx.access.coversBranch(key, 
 const scope = (ctx: StaffCtx) => ({ accountId: ctx.accountId, branchId: ctx.branchId });
 const active = (tx: Tx, branchId: string) => tx.posDrawerSession.findFirst({ where: { branchId, closedAt: null } });
 
+/** Bildirim işareti sunucunun iç kaydıdır, yanıta girmez. */
+const sessionView = <T extends { openWarnedAt: Date | null }>({ openWarnedAt: _, ...session }: T) => session;
+
+type ExpectedInput = Parameters<typeof expected>;
+interface TenderRows { payments: ExpectedInput[3]; refunds: ExpectedInput[4]; collections: ExpectedInput[5] }
+/** Kasada olması gereken para. Gün sonu ve ara sayım aynı hesabı kullanır. */
+async function systemTotals(tx: Tx, s: PosDrawerSession, { payments, refunds, collections }: TenderRows) {
+  const expenses = await tx.expense.aggregate({ where: { branchId: s.branchId, businessDate: s.businessDate, paymentMethod: 'CASH_REGISTER', deletedAt: null }, _sum: { amount: true } });
+  const moves = await tx.posCashMovement.findMany({ where: { branchId: s.branchId, sessionId: s.id } });
+  return expected(s.opening, moves, expenses._sum.amount ?? 0, payments, refunds, collections);
+}
+
+type CountDetail = { expected: number; diff: number; courierOutside: number };
+/** Ara sayımın beklenen tutarı ve farkı yalnız rapor yetkisi olana verilir. */
+async function spotCounts(tx: Tx, branchId: string, sessionIds: string[], reports: boolean) {
+  const rows = sessionIds.length ? await tx.posCashMovement.findMany({ where: { branchId, sessionId: { in: sessionIds }, kind: 'COUNT' }, orderBy: { createdAt: 'asc' } }) : [];
+  return rows.map(r => {
+    const detail = r.detail as unknown as CountDetail;
+    return { sessionId: r.sessionId, note: r.reason, view: { id: r.id, actor: r.actor, cash: r.amount, createdAt: r.createdAt,
+      ...(reports ? { expected: detail.expected, diff: detail.diff } : {}) } };
+  });
+}
+
 async function lock(tx: Tx, branchId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'pos-kasa:' + branchId},0))`;
 }
@@ -52,14 +76,16 @@ async function log(tx: Tx, ctx: StaffCtx, session: PosDrawerSession | null, kind
 async function history(tx: Tx, accountId: string, branchId: string, from: Date, to: Date) {
   const createdAt = { gte: from, lt: to };
   const moves = await tx.posCashMovement.findMany({ where: { branchId, createdAt },
-    select: { id: true, kind: true, amount: true, actor: true, reason: true, createdAt: true } });
+    select: { id: true, kind: true, amount: true, actor: true, reason: true, createdAt: true, detail: true } });
   const commands = await tx.posDeviceCommand.findMany({ where: { accountId, branchId, createdAt, reason: 'NO_SALE', type: 'DRAWER_OPEN' } });
   const terminals = await tx.posTerminal.findMany({
     where: { accountId, branchId, id: { in: commands.flatMap(c => c.requestedTerminalId ? [c.requestedTerminalId] : []) } },
     select: { id: true, name: true },
   });
   const names = new Map(terminals.map(t => [t.id, t.name]));
-  return [...moves, ...commands.map(c => ({ id: c.id, actor: c.requestedByName, amount: 0, kind: 'NO_SALE',
+  // Geçmişi yalnız rapor yetkisi olan görür; ara sayımın farkı bu yüzden satıra yazılabilir.
+  const lines = moves.map(({ detail, ...m }) => m.kind === 'COUNT' ? { ...m, diff: (detail as unknown as CountDetail).diff } : m);
+  return [...lines, ...commands.map(c => ({ id: c.id, actor: c.requestedByName, amount: 0, kind: 'NO_SALE',
     status: c.status, note: c.note, errorCode: c.errorCode, terminal: names.get(c.requestedTerminalId ?? ''),
     reason: [c.note, c.status].filter(Boolean).join(' · '), createdAt: c.createdAt }))].sort((a,b) => +a.createdAt - +b.createdAt);
 }
@@ -83,7 +109,7 @@ export class DrawerService {
       const site = await coveredBranch(tx, ctx.access, ctx.branchId, ['POS_TAKE_PAYMENT']);
       const { day } = await period(tx, site, new Date());
       const s = await active(tx, ctx.branchId);
-      return { open: !!s && dayOf(s.businessDate) === day };
+      return { open: !!s && dayOf(s.businessDate) === day, overdue: !!s && overdueTill(s, day) };
     });
   }
 
@@ -111,7 +137,9 @@ export class DrawerService {
         select: { id: true, categoryId: true, description: true, amount: true, createdByName: true, createdAt: true, source: true }, orderBy: { createdAt: 'desc' } });
       const categories = await tx.expenseCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: { sortOrder: 'asc' } });
       const terminals = await tx.posTerminal.findMany({ where: { branchId, revokedAt: null }, select: { id: true, name: true } });
-      return { id: drawer.id, session, currency: currencyCode(ctx.currency), day: p.day, timezone: site.tz, from: p.from, to: p.to, closed: !!closed,
+      const counts = session ? await spotCounts(tx, branchId, [session.id], canReport) : [];
+      return { id: drawer.id, session: session && { ...sessionView(session), overdue: overdueTill(session, businessToday(p.site, now)), openedMinutes: openMinutes(session, now) },
+        spotCounts: counts.map(c => c.view), currency: currencyCode(ctx.currency), day: p.day, timezone: site.tz, from: p.from, to: p.to, closed: !!closed,
         fiscalZ: (closed?.snapshot as { fiscalZ?: unknown } | null)?.fiscalZ,
         unmatched: numbers.map(t => ({ ...t, reason: reasons.get(t.id) })), suggested: previous?.carryOver ?? null,
         canReport, canOpenDrawer: permission(ctx, 'POS_CASH_DRAWER'), canApprove: permission(ctx, 'POS_APPROVE'),
@@ -137,7 +165,7 @@ export class DrawerService {
       const s = await tx.posDrawerSession.create({ data: { ...scope(ctx), drawerId: id, terminalId, cashierId: ctx.membershipId,
         cashier: ctx.staffName, openedBy: ctx.staffName, businessDate: new Date(day), opening: body.opening } });
       await log(tx, ctx, s, 'OPEN', s.opening);
-      return s;
+      return sessionView(s);
     });
   }
 
@@ -158,6 +186,44 @@ export class DrawerService {
       }
       return { ok: true };
     });
+  }
+
+  /** Ara sayım: kasayı kapatmaz, beklenen parayı ve gün sonunu değiştirmez; yalnız kaydeder. */
+  spotCount(ctx: StaffCtx, id: string, body: SpotCount) {
+    return this.db.run(ctx, async tx => {
+      const { branchId, membershipId } = ctx;
+      await lock(tx, branchId);
+      if (!await tx.posDrawer.findFirst({ where: { id, branchId } })) throw missing();
+      const approver = permission(ctx, 'POS_APPROVE');
+      const allowed = (cashierId?: string) => approver || (cashierId === membershipId && permission(ctx, 'POS_TAKE_PAYMENT'));
+      const denied = () => new ForbiddenException({ statusCode: 403, code: 'SPOT_COUNT_NOT_ALLOWED', message: tmsg('Ara sayımı kasiyer ya da onay yetkisi olan kişi yapabilir.') });
+      const answer = (row: PosCashMovement) => {
+        const { expected, diff, courierOutside } = row.detail as unknown as CountDetail;
+        return { id: row.id, createdAt: row.createdAt, cash: row.amount,
+          ...(permission(ctx, 'POS_REPORTS_VIEW') ? { expected, diff, courierOutside } : { recorded: true }) };
+      };
+      const earlier = await tx.posCashMovement.findFirst({ where: { branchId, kind: 'COUNT', reference: body.clientRequestId } });
+      if (earlier) {
+        // Yanıtı alamayan cihaz aynı isteği yineler. Kasa bu arada devredilmiş ya da kapanmış olabilir.
+        if (!allowed(earlier.memberId)) throw denied();
+        return answer(earlier);
+      }
+      const session = await active(tx, branchId);
+      if (!allowed(session?.cashierId)) {
+        if (session || !permission(ctx, 'POS_TAKE_PAYMENT')) throw denied();
+      }
+      if (!session) conflict('DRAWER_REQUIRED', tmsg('Önce kasayı başlatın.'));
+      const { cash, denominations } = countedCash(body);
+      const site = await coveredBranch(tx, ctx.access, branchId, ['POS_TAKE_PAYMENT', 'POS_APPROVE']);
+      const p = await period(tx, site, new Date(), dayOf(session.businessDate));
+      const system = await systemTotals(tx, session, await tenders(tx, p));
+      const outside = await courierOutside(tx, p);
+      const inTill = money(system.cash - outside);
+      const row = await tx.posCashMovement.create({ data: { ...scope(ctx), memberId: membershipId, actor: ctx.staffName, sessionId: session.id,
+        kind: 'COUNT', amount: cash, reason: body.note?.trim() || null, reference: body.clientRequestId,
+        detail: json({ expected: inTill, diff: money(cash - inTill), courierOutside: outside, denominations }) } });
+      return answer(row);
+    }, { timeoutMs: 20000 });
   }
 
   async expense(ctx: StaffCtx, id: string, body: ExpenseInput) {
@@ -353,9 +419,7 @@ export class DrawerService {
       if (queued.length && !input.offlineQueueAck) {
         conflict('POS_OFFLINE_QUEUE', tmsg('Cihazda gönderilmemiş çevrimdışı ödeme var ({liste}). Cihazı internete bağlayıp kuyruğun gitmesini bekleyin ya da bilerek kapatın.', { liste: queued.map(q => `${q.name}: ${q.payments} ödeme, ${tl(q.amount)}`).join('; ') }));
       }
-      const expenses = await tx.expense.aggregate({ where: { branchId, businessDate: s.businessDate, paymentMethod: 'CASH_REGISTER', deletedAt: null }, _sum: { amount: true } });
-      const moves = await tx.posCashMovement.findMany({ where: { branchId, sessionId: s.id } });
-      const system = expected(s.opening, moves, expenses._sum.amount ?? 0, stats.payments, stats.refunds, stats.collections);
+      const system = await systemTotals(tx, s, stats);
       const count = declaration(input, system);
       const fiscalZ = await this.fiscal.close(tx, ctx, summary);
       const job = input.print ? await this.print(tx, ctx, stats, 'Z · Kasa kapanışı', [
@@ -419,7 +483,10 @@ export class DrawerService {
       const issues = await mismatches(tx, id, all);
       const sessions = await tx.posDrawerSession.findMany({ where: { branchId: id, openedAt: { gte: p.from, lt: p.to } }, orderBy: { openedAt: 'desc' } });
       const closings = await tx.cashClosing.findMany({ where: { branchId: id, businessDate: { in: sessions.map(s => s.businessDate) } }, select: { businessDate: true, status: true } });
-      return { stats: { ...stats, ...lists }, issues, sessions: sessions.map(s => ({ ...s, status: closings.find(c => +c.businessDate === +s.businessDate)?.status })),
+      const counts = await spotCounts(tx, id, sessions.map(s => s.id), true);
+      const today = businessToday(site, now);
+      return { stats: { ...stats, ...lists }, issues, sessions: sessions.map(s => ({ ...sessionView(s), overdue: !s.closedAt && overdueTill(s, today),
+        spotCounts: counts.filter(c => c.sessionId === s.id).map(c => ({ ...c.view, note: c.note })), status: closings.find(c => +c.businessDate === +s.businessDate)?.status })),
         timeline: await history(tx, access.accountId, id, p.from, p.to), manage: access.coversBranch('POS_MANAGE', site) };
     }, { timeoutMs: 20000 });
   }

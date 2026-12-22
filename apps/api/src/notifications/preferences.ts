@@ -115,6 +115,7 @@ export function categoryOf(kind: string): NotificationCategory {
   if (kind === 'POS_ORDER_NOTIFY' || kind === 'POS_PAYMENT_NOTIFY') return 'SALES';
   if (kind.startsWith('SALES_')) return 'SALES';
   if (kind.startsWith('POS_COMPLAINT_')) return 'COMPLAINTS';
+  if (kind === 'POS_TILL_OPEN') return 'FINANCE';
   if (kind.startsWith('SHIFT_')) return 'SHIFTS';
   if (kind.startsWith('TASK_')) return 'TASKS';
   if (kind.startsWith('LEAVE_')) return 'LEAVES';

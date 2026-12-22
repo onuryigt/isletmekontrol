@@ -926,6 +926,10 @@ const sozluk: Record<string, string> = {
   "Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.": "Cette note contient un paiement test. Supprimez-le avant d’enregistrer le paiement réel.",
   "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "Un envoi peut contenir au maximum {REPLAY_MAX_OPS} opérations.",
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "Le journal de synchronisation peut contenir au maximum {SYNC_DETAIL_MAX} entrées.",
+  'Ara sayımı kasiyer ya da onay yetkisi olan kişi yapabilir.': 'Seul le caissier ou une personne autorisée à approuver peut faire un comptage intermédiaire.',
+  'Ana kasa': 'Caisse principale',
+  'Kasa açık kaldı: {şube}': 'Caisse restée ouverte : {şube}',
+  '{kasa} {saat} saattir açık. Son kasiyer {ad}. Kasayı sayıp kapatın.': '{kasa} : ouverte depuis {saat} h. Dernier caissier : {ad}. Comptez la caisse et fermez-la.',
 };
 
 export default sozluk;

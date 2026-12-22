@@ -930,6 +930,10 @@ const sozluk: Record<string, string> = {
   "Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.": "تحتوي الفاتورة على دفعة تجريبية. احذفها قبل تسجيل الدفعة الفعلية.",
   "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "يمكن إرسال {REPLAY_MAX_OPS} عملية كحد أقصى في المرة الواحدة.",
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "يمكن أن يحتوي سجل المزامنة على {SYNC_DETAIL_MAX} إدخالًا كحد أقصى.",
+  'Ara sayımı kasiyer ya da onay yetkisi olan kişi yapabilir.': 'لا يمكن إجراء العدّ المرحلي إلا من أمين الصندوق أو من لديه صلاحية الموافقة.',
+  'Ana kasa': 'الصندوق الرئيسي',
+  'Kasa açık kaldı: {şube}': 'بقي الصندوق مفتوحًا: {şube}',
+  '{kasa} {saat} saattir açık. Son kasiyer {ad}. Kasayı sayıp kapatın.': '{kasa}: مفتوح منذ {saat} ساعة. آخر أمين صندوق: {ad}. قم بعدّ الصندوق ثم أغلقه.',
 };
 
 export default sozluk;

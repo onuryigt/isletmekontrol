@@ -29,6 +29,13 @@ class Denomination {
   @IsInt() value!: number;
   @IsInt() @Min(0) @Max(1_000_000) count!: number;
 }
+/** Ara sayım: kasa kapanmaz, yalnız eldeki nakit sayılır. Aynı `clientRequestId` ikinci kayıt açmaz. */
+export class SpotCount {
+  @IsUUID() clientRequestId!: string;
+  @IsOptional() @IsInt() @Min(0) @Max(2_000_000_000) cash?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(12) @ValidateNested({ each: true }) @Type(() => Denomination) denominations?: Denomination[];
+  @IsOptional() @IsString() @MaxLength(300) note?: string;
+}
 class Bank {
   @IsString() @MaxLength(80) name!: string;
   @IsInt() @Min(-2_000_000_000) @Max(2_000_000_000) amount!: number;
@@ -74,6 +81,8 @@ export class DrawerRules {
   @IsInt() @Min(0) @Max(100) treatPoints!: number;
   @IsInt() @Min(0) @Max(10000) deviation!: number;
   @IsBoolean() resetStock!: boolean;
+  /** Kasa en çok kaç saat açık kalsın. null: kapalı; gönderilmezse kayıtlı değer değişmez. */
+  @IsOptional() @IsInt() @Min(1) @Max(48) maxOpenHours?: number | null;
 }
 export class Resolution {
   @IsUUID() saleId!: string;
