@@ -435,6 +435,7 @@ export function TerminalApp({
           <PendingTickets.Provider value={pendingTickets}>
             <FloorScreen
               floor={floorView}
+              dayStatusStale={!online || floor.dayStatusStale}
               loading={floor.loading}
               error={floor.error}
               now={floor.now}
