@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   adisyon, ANA, ayir, basariEkrani, bekle, degistiUyarisi, fazlaUyarisi, gonder, IKINCI, istek, karar, type Kasa, kes, kesinKayit, mesgulUyarisi, nakitAl, nakitPenceresi,
   odemeler, onayla, ozet, pencereKapandi, type Sahne, sahne, toplam, UCUNCU, uyarilar, vazgec,
+  tekFisKontrolu,
 } from '../twoTillTestKit';
 
 vi.setConfig({ testTimeout: 120_000 });
@@ -51,10 +52,12 @@ describe('öbür kasa ödeme alırken ana kasa', () => {
     await karar(s.ana, id);
     expect(mesgulUyarisi(s.ana)).not.toEqual([]);
     expect(s.ana.q.queryByRole('button', { name: 'Yine de al' })).not.toBeInTheDocument();
-    expect(await kesinKayit(s, id, IKINCI, 6000, 6000)).toMatchObject({ result: 'accepted' });
+    const opId = crypto.randomUUID();
+    expect(await kesinKayit(s, id, IKINCI, 6000, 6000, opId)).toMatchObject({ result: 'accepted' });
     await bekle(300);
     expect(ozet(await odemeler(s.ana, id))).toEqual([[IKINCI, 6000]]);
-    expect(s.kabuk.isler).toEqual([]);
+    // İkinci kasa yalnız çekmeceyi açtı. Ana kasa sadece bu ödemeye ait tek fişi basar.
+    await tekFisKontrolu(s, id, opId);
   });
 
   it('öbür kasa bitirmezse uyarı süreyle kalkar: ana kasa sonra uyarısız alır', async () => {
