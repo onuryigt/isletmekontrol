@@ -361,14 +361,14 @@ export function usePayments(d: PaymentDeps) {
       if (m.kind === 'ACCOUNT') return setSpecial({ kind: 'account', method: m, intent });
       if (m.kind === 'LOYALTY') return setSpecial({ kind: 'loyalty', method: m, intent });
       if (m.kind === 'STAFF_POINTS') return setSpecial({ kind: 'staff', method: m });
-      const base = { ticket: opened, method: m, amount: intent.amount, mode: intent.mode, lines: intent.lines, splitLabel: intent.splitLabel, remaining: amounts.remaining, tip };
+      const base = { method: m, amount: intent.amount, mode: intent.mode, lines: intent.lines, splitLabel: intent.splitLabel, remaining: amounts.remaining, tip };
       const proceed = () => {
         if (!paymentScopeValid(opened, m, ref.current)) {
           ref.current.notify({ severity: 'warning', text: CHECK_PAYMENT });
           return;
         }
-        if (usesCashStep(m)) return setStep(base);
-        if (isExternalCard(m) || s.confirmPayment || !opts.oneTouch) return setStep({ ...base, confirm: s.confirmPayment });
+        if (usesCashStep(m)) return setStep({ ...base, ticket: opened });
+        if (isExternalCard(m) || s.confirmPayment || !opts.oneTouch) return setStep({ ...base, ticket: opened, confirm: s.confirmPayment });
         void pay(m, intent, tip ? { tip } : {}).catch((err) => ref.current.notify({ severity: 'error', text: payErrorText(err) }));
       };
       if (m.kind === 'CASH' && onDrawer && ref.current.api.drawer) {
