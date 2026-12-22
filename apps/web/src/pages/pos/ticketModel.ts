@@ -159,6 +159,17 @@ function configuredLine(item: SaleItem, picks: { options?: OptionPick[]; compone
   return { name: itemDisplayName(item.name, gs, sel), unitPrice: itemUnitPrice(item, portion, sel), unit, children: optionChildren(gs, sel, qty) };
 }
 
+// Açık fiyat seçimin tamamını kapsar. Seçim adları mutfak için korunur.
+function pricedSelection(item: SaleItem, picks: { options?: OptionPick[]; components?: ComponentPick[] },
+  groups: ReadonlyMap<string, SaleOptionGroup>, qty: number, price?: number) {
+  const line = configuredLine(item, picks, groups, qty);
+  if (price === undefined || !item.openPrice) return line;
+  const included = (child: TicketChildLine): TicketChildLine => ({
+    ...child, unitPrice: 0, total: 0, children: child.children.map(included),
+  });
+  return { ...line, unit: price, unitPrice: price, children: line.children.map(included) };
+}
+
 /** Alt satırların adedi üst satırın adediyle değişir. */
 function scaleChildren(children: readonly TicketChildLine[], qty: number): TicketChildLine[] {
   return children.map((c) => ({ ...c, quantity: c.unitQuantity * qty, total: c.unitPrice * c.unitQuantity * qty, children: scaleChildren(c.children, qty) }));
@@ -247,10 +258,10 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       const item = items.get(cmd.menuItemId);
       if (!item) { unknown = true; continue; }
       const commandStart = lines.length;
-      mergeUnits(cmd.units).forEach(({ unit, quantity }, k) => {
-        const p = configuredLine(item, unit, groups, quantity);
+      mergeUnits(cmd.units, cmd.unitPrice !== undefined).forEach(({ unit, quantity }, k) => {
+        const p = pricedSelection(item, unit, groups, quantity, cmd.unitPrice);
         missing.delete(`tmp-${opId}-${k}`);
-        appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}-${k}`, p, quantity, unit.note, mark), createdAt: entry.createdAt, orderedAt: clock(entry.createdAt) }, entry, false, settled, commandStart);
+        appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}-${k}`, p, quantity, unit.note, mark), createdAt: entry.createdAt, orderedAt: clock(entry.createdAt) }, entry, cmd.unitPrice !== undefined, settled, commandStart);
       });
       touched = true;
     } else if (cmd.type === 'ADD_ITEM' && cmd.menuItemId) {
@@ -260,7 +271,7 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
       const qty = cmd.quantity ?? 1;
       const configured = !!(cmd.options || cmd.components || cmd.note?.trim()) || needsDialog(item);
       const price = cmd.unitPrice ?? item.price;
-      const p = configured ? configuredLine(item, cmd, groups, qty) : { name: item.name, unitPrice: price, unit: price, children: [] };
+      const p = configured ? pricedSelection(item, cmd, groups, qty, cmd.unitPrice) : { name: item.name, unitPrice: price, unit: price, children: [] };
       appendItem(lines, item, { ...pendingLine(item, `tmp-${opId}`, p, qty, cmd.note, mark), createdAt: entry.createdAt, orderedAt: clock(entry.createdAt) }, entry, cmd.unitPrice !== undefined, settled);
       touched = true;
     } else if (cmd.type === 'UPDATE_LINE') {
