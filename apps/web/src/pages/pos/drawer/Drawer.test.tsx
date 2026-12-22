@@ -141,7 +141,7 @@ describe('Kasa ekranı', () => {
   });
   it('ana sayfa boş durumu, üç kanalı ve reçetesiz satışı gösterir', () => {
     const channels = ['Satış ekranı','Kasa','Pazar yeri'].map((name,i) => ({ name, percent: [50,30,20][i], total: 0, quantity: 1 }));
-    render(<PulseCard item={{ name: 'Şube', open: [], openTables: 0, untracked: 3, channels, issues: [], alerts: [], missing: 4, total: 0, unpaid: 0 } as unknown as Pulse}/>);
+    render(<PulseCard item={{ name: 'Şube', open: [], openTables: 0, untracked: 3, channels, issues: [], alerts: [], missing: 4, total: 0, unpaid: 0, currency: 'TRY', currencies: ['TRY'], openCurrency: 'TRY' } as unknown as Pulse}/>);
     expect(screen.getByText('Açık adisyon yok.')).toBeVisible();
     for (const c of channels) expect(screen.getByText(new RegExp(c.name + ' · %' + c.percent))).toBeVisible();
     expect(screen.getByText('0 açık masa')).toBeVisible();
@@ -149,7 +149,7 @@ describe('Kasa ekranı', () => {
     expect(screen.getByText(/Reçetesiz satış · 4/)).toHaveAttribute('href','/panel/stok/satis-dusumu');
   });
   it('X kartından açık listeye iner, ödeme dökümü hücreleri güvenlidir', () => {
-    const stats = { from,to,timezone,average: 500,open: [],cards: Array.from({ length: 10 },(_,i) => ({ label: 'Özet '+i,value: i })),
+    const stats = { currency: 'TRY', currencies: ['TRY'], openCurrency: 'TRY', from,to,timezone,average: 500,open: [],cards: Array.from({ length: 10 },(_,i) => ({ label: 'Özet '+i,value: i })),
       categories: [], operations: [], payments: [{ ticket: { number: 7 }, takenByName: '=Örnek', createdAt: from, amount: 500, name: 'Nakit',tip: 0 }] } as unknown as Stats;
     render(<Report data={stats}/>);
     expect(screen.getByText(/05:00.*04:59/)).toBeVisible();
@@ -184,7 +184,7 @@ it('D·S6/02 · satışsız istekler süzülür, başarısız istek açılmış 
 
 it('Açık hesabın kalanını ve kasiyerin parçalı ödemelerini bahşişten ayrı gösterir', () => {
   const payment = { ticket: { number: 1 }, takenByName: 'Ece', createdAt: from, name: 'Kart', amount: 500, tip: 50 };
-  const stats = { from, to, timezone, average: 0, categories: [], staff: [], staffDetail: [], cards: [],
+  const stats = { currency: 'TRY', currencies: ['TRY'], openCurrency: 'TRY', from, to, timezone, average: 0, categories: [], staff: [], staffDetail: [], cards: [],
     open: [{ name: 'Salon', total: 2000, unpaid: 800 }], operations: [],
     payments: [payment, { ...payment, name: 'Nakit', amount: 700, tip: 0 }] } as unknown as Stats;
   render(<Report data={stats}/>);
@@ -195,7 +195,7 @@ it('Açık hesabın kalanını ve kasiyerin parçalı ödemelerini bahşişten a
 
 it('Aynı isimli iki kasiyeri ayrı tutar, eski adla alınan ödemeyi aynı kişiye ekler', () => {
   const payment = { ticket: { number: 1 }, createdAt: from, name: 'Kart', amount: 500, tip: 50 };
-  const stats = { from, to, timezone, average: 0, categories: [], staff: [], staffDetail: [], cards: [], operations: [],
+  const stats = { currency: 'TRY', currencies: ['TRY'], openCurrency: 'TRY', from, to, timezone, average: 0, categories: [], staff: [], staffDetail: [], cards: [], operations: [],
     open: [], duplicateStaffNames: true, payments: [
       { ...payment, cashierIndex: 1, takenByName: 'Ece · 1' },
       { ...payment, cashierIndex: 2, takenByName: 'Ece · 2' },
