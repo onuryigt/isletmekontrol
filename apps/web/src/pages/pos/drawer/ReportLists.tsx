@@ -72,14 +72,16 @@ function Breakdown({ currency, entries, difference, t }: {
 export function CategoryPicker({ data, selected, onChange, t }: {
   data: ProductList; selected: string[]; onChange(names: string[]): void; t: Translate;
 }) {
-  if (!data.categories.length) return null;
+  // Kilitli eski baskıda artık listede olmayan kategorinin adı da görünür.
+  const names = [...new Set([...data.categories.map(c => c.name), ...selected])];
+  if (!names.length) return null;
   return <Box role="group" aria-label={t('Kategoriler', 'Categories')} sx={{
     display: 'flex', gap: 0.75, flexWrap: 'wrap', minWidth: 0,
     '& button': { minHeight: 44, borderRadius: 5, maxWidth: '100%', overflowWrap: 'anywhere' },
   }}>
     <Button aria-pressed={!selected.length} variant={!selected.length ? 'contained' : 'outlined'}
       onClick={() => onChange([])}>{t('Tümü', 'All')}</Button>
-    {data.categories.map(({ name }) => {
+    {names.map(name => {
       const active = selected.includes(name);
       return <Button key={name} aria-pressed={active} variant={active ? 'contained' : 'outlined'}
         onClick={() => onChange(active ? selected.filter(c => c !== name) : [...selected, name])}>{name}</Button>;
