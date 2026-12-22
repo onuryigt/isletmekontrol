@@ -58,6 +58,7 @@ export interface PayConfirm {
 
 export function PaymentDialog({
   step,
+  warning,
   onClose,
   onConfirm,
   // Eski çağrı biçimi (POS-1): yöntem + toplam.
@@ -65,6 +66,7 @@ export function PaymentDialog({
   total: legacyTotal,
 }: {
   step?: PayStep | null;
+  warning?: string;
   method?: Method | null;
   total?: number;
   onClose(): void;
@@ -101,7 +103,7 @@ export function PaymentDialog({
   // Alınan, ödenecekten az: tutar bazlı ödemede kısmi (bahşişsiz) ödeme olur.
   const partial = cash && s && tendered !== null && short > 0 && tip === 0 ? partialCash(tendered, due, s.remaining, s.mode) : null;
   const blockedShort = cash && short > 0 && !partial;
-  const canPay = !submitting && !invalid && !blockedShort && !!s && (tendered ?? 0) > 0;
+  const canPay = !warning && !submitting && !invalid && !blockedShort && !!s && (tendered ?? 0) > 0;
   const terminal = !!method && isTerminalMethod(method);
   const external = !!method && isExternalCard(method);
 
@@ -122,6 +124,18 @@ export function PaymentDialog({
       submitLock.current = false;
       setSubmitting(false);
     }
+  }
+
+  if (warning && method) {
+    return (
+      <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="pos-pay-changed">
+        <DialogTitle id="pos-pay-changed">{method.name} ile ödeme</DialogTitle>
+        <DialogContent>
+          <Alert severity="warning">{warning}</Alert>
+          <Button onClick={onClose} fullWidth sx={{ mt: 2, minHeight: 52 }} variant="contained">Vazgeç</Button>
+        </DialogContent>
+      </Dialog>
+    );
   }
 
   const kindText = method ? `${PAYMENT_KIND_LABEL[method.kind] ?? method.kind}${method.provider ? ` · ${method.provider}` : ''}` : '';
