@@ -154,6 +154,7 @@ import { Loading } from '../../components/common';
 import { EmailVerifyBanner } from '../../components/EmailVerification';
 import { NotificationBell } from '../../components/NotificationBell';
 import { AssistantButton } from '../../components/assistant/AssistantButton';
+import { PanelSectionBoundary } from './PanelSectionBoundary';
 import { LanguageDirection, useLanguage } from '../../i18n';
 import { LanguageMenu, usePanelLanguageSync } from '../../components/shell/LanguageMenu';
 import { ConversationEstimate } from '../../components/shell/ConversationEstimate';
@@ -854,9 +855,11 @@ function PanelShell({ pos }: { pos: boolean }) {
             </Suspense>
           )}
           <TwoFactorRequiredNotice access={access} pathname={location.pathname} />
-          <Suspense fallback={<Loading />}>
-            <Outlet />
-          </Suspense>
+          <PanelSectionBoundary route={location.key}>
+            <Suspense fallback={<Loading />}>
+              <Outlet />
+            </Suspense>
+          </PanelSectionBoundary>
         </Box>
       </Box>
 

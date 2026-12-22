@@ -811,6 +811,7 @@ const dict: Dictionary = {
   'Tedarikçilerden gelen alış faturaları': 'Purchase invoices from suppliers',
   'Tek bir noktada çalışıyorum. Panel sade kalır, şube ayarları görünmez.': 'I work at a single location. The panel stays simple, branch settings are hidden.',
   'Tek işletme': 'Single business',
+  'Bu bölüm açılamadı.': 'This section could not be opened.',
   'Tekrar dene': 'Try again',
   'Tekrar izle': 'Watch again',
   'Tekrar kullanılan vardiya kalıpları': 'Reusable shift patterns',
