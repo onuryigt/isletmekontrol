@@ -2,8 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TicketCommand } from '../../../../lib/pos';
 import { autoPromo, NO_SERVICE } from './fiyatOrnekleri';
+import { applyOptimistic } from '../../ticketModel';
+import { fromHubTicket, hubView } from './adapt';
+import type { HubTicket } from './protocol';
 import { payStale } from './server';
-import { amounts, items, type Op, type Row, rulesOf, serverPrice, serverTicket, type Terms, tills } from './sunucuModeli';
+import { amounts, groups, items, type Op, pending, type Row, rulesOf, serverPrice, serverTicket, type Terms, tills, wire } from './sunucuModeli';
 
 /**
  * KIRMIZI: kesinti netinde kanıtlanmış, henüz düzeltilmemiş hatalar. Beklenen tutar
@@ -75,5 +78,85 @@ describe('KIRMIZI · seçenekli ve menülü kalemde KDV toplamı', () => {
     expect.soft(t.hub.ticket.taxTotal).toBe(3_667);
     expect.soft(t.second.taxTotal).toBe(3_667);
     expect.soft(t.secondOwn.taxTotal).toBe(3_667);
+  });
+});
+
+const send: Op = { at: NOW, cmd: { type: 'SEND', holdCourses: false } as TicketCommand };
+const pay = (amount: number, expectedRemaining: number): Op => ({ at: NOW, cmd: { type: 'PAY', paymentMethodId: 'nakit', amount, mode: 'AMOUNT', expectedRemaining } as TicketCommand });
+const customer = (value: string | null): Op => ({ at: NOW, cmd: { type: 'SET_CUSTOMER', customer: value } as TicketCommand });
+
+describe('KIRMIZI · satış ekranının kalem birleştirmesi sunucudan farklı', () => {
+  it('kesintide mutfağa giden kalemle yeni ürün birleşmez: 3,33 + 3,33, %50 → 1,66 + 1,66', () => {
+    const { want, t } = run([], {}, [autoPromo({ effectValue: 5000 })], [add('simit'), send, add('simit')]);
+    expect(want.total).toBe(332);
+    expect(t.hub.ticket.net).toBe(332);
+    expect(t.own.total).toBe(332);
+  });
+
+  it('saatli kampanyada mutfağa giden 17:50 çayının indirimi 18:10 çayına geçmez: 10,00 + 20,00', () => {
+    const { want, t } = run([], {}, [autoPromo({ effectValue: 5000, dailyStart: '17:00', dailyEnd: '18:00' })], [add('cay', '2026-12-21T14:50:00.000Z'), send, add('cay', '2026-12-21T15:10:00.000Z')]);
+    expect(want.total).toBe(3_000);
+    expect(t.hub.ticket.net).toBe(3_000);
+    expect(t.own.total).toBe(3_000);
+  });
+
+  it('aynı seçimle iki kez eklenen ürün sunucuda tek kalemdir: 2 × 77,77 = 155,54, %50 = 77,77', () => {
+    const acili: Op = { at: NOW, cmd: { type: 'ADD_ITEM', menuItemId: 'durum', quantity: 1, options: [{ optionId: 'aci' }] } };
+    const { want, t } = run([], {}, [autoPromo({ effectValue: 5000 })], [acili, acili]);
+    expect(want.total).toBe(7_777);
+    expect.soft(t.own.total).toBe(7_777);
+    expect.soft(t.hub.ticket.net).toBe(7_777);
+  });
+});
+
+describe('KIRMIZI · kesintide müşteri eklenince ya da kaldırılınca müşteriye özel kampanya', () => {
+  const defs = [autoPromo({ scope: 'TICKET', requireCustomer: true })];
+  it.each<[string, Terms, Op[], number]>([
+    ['müşteri eklendi: 100,00 − 10,00', {}, [customer('05321112233')], 9_000],
+    ['müşteri ve çay eklendi: 120,00 − 12,00', {}, [customer('05321112233'), add('cay')], 10_800],
+    ['müşteri kaldırıldı, çay eklendi: 120,00', { customer: 'Ayşe' }, [customer(null), add('cay')], 12_000],
+  ])('%s', (_, terms, ops, total) => {
+    const { want, t } = run([row('T', 'tost')], terms, defs, ops);
+    expect(want.total).toBe(total);
+    // Kesin tutar ya da ödemenin durması kabul.
+    expect.soft(['durdu', total]).toContain(t.own.localPriceIssue ? 'durdu' : t.own.total);
+    expect.soft(['durdu', total]).toContain(t.hub.ticket.priceIncomplete ? 'durdu' : t.hub.ticket.net);
+  });
+});
+
+describe('KIRMIZI · kesintide ödeme alındıktan sonra kampanyanın saati biter', () => {
+  // 18:30'da tost 100,00 − 10,00 = 90,00; kampanya 19:00'da biter, ekran 19:01'de yeniden hesaplar.
+  const rules = rulesOf([autoPromo({ scope: 'TICKET', dailyStart: '17:00', dailyEnd: '19:00' })]);
+  const later = () => vi.setSystemTime(new Date('2026-12-21T16:01:00.000Z'));
+
+  it('tamamı ödenen adisyon yeniden açılıp 10,00 daha istemez', () => {
+    const ops = pending([add('tost'), pay(9_000, 9_000)]).map((p) => ({ ...p, closes: true }));
+    const view = () => applyOptimistic(serverTicket([]), ops, items, groups, rules)!;
+    expect(view()).toMatchObject({ status: 'PAID', total: 9_000, remaining: 0 });
+    later();
+    expect(view()).toMatchObject({ status: 'PAID', total: 9_000, remaining: 0 });
+  });
+
+  it('40,00 ödenmiş adisyonun kalanı 50,00 olarak durur', () => {
+    const view = () => tills(serverTicket([]), [add('tost'), pay(4_000, 9_000)], rules);
+    expect(view().own.remaining).toBe(5_000);
+    later();
+    const t = view();
+    expect.soft(['durdu', 5_000]).toContain(t.own.localPriceIssue ? 'durdu' : t.own.remaining);
+    expect.soft(['durdu', 5_000]).toContain(t.hub.ticket.priceIncomplete ? 'durdu' : t.hub.ticket.remaining);
+  });
+});
+
+describe('KIRMIZI · ikinci kasa adisyonda elle seçilmiş kampanya olduğunu bilmez', () => {
+  it('eklediği ürün ana kasaya ulaşmadan otomatik kampanyayla kesin tutar göstermez, durur', () => {
+    const defs = [autoPromo({ scope: 'TICKET' })];
+    // Elle seçilen kampanya 20,00 düşmüş; kasalar elle kampanyanın kuralını bilmez.
+    const base = { ...serverTicket([row('T', 'tost')]), total: 8_000, remaining: 8_000, promoTotal: 2_000, selectedPromotionIds: ['elle'],
+      promotions: [{ promotionId: 'elle', name: 'Elle', applied: true, mode: 'MANUAL', amount: 2_000, text: '' }] } as ReturnType<typeof serverTicket>;
+    const ops = pending([add('cay')]);
+    const sent = wire<HubTicket>(hubView(base, [], () => undefined, { items, groups, pricing: rulesOf(defs) }).ticket);
+    expect(sent.net).toBe(8_000);
+    expect(applyOptimistic(base, ops, items, groups, rulesOf(defs))!.localPriceIssue).toBe('INCOMPLETE');
+    expect(applyOptimistic(fromHubTicket(sent), ops, items, groups, rulesOf(defs))!.localPriceIssue).toBe('INCOMPLETE');
   });
 });
