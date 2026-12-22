@@ -898,6 +898,11 @@ const sozluk: Record<string, string> = {
   "Adisyonda deneme ödemesi var. Önce bu ödemeyi silin, ardından gerçek tahsilatı kaydedin.": "This bill has a test payment. Remove it before recording the actual payment.",
   "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "You can submit up to {REPLAY_MAX_OPS} operations at once.",
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "The sync log can contain up to {SYNC_DETAIL_MAX} entries.",
+  'Ara sayımı kasiyer ya da onay yetkisi olan kişi yapabilir.': 'Only the cashier or someone with approval permission can do an interim count.',
+  'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.': 'The till was closed and reopened in the meantime. Count the cash again.',
+  'Ana kasa': 'Main till',
+  'Kasa açık kaldı: {şube}': 'Till left open: {şube}',
+  '{kasa} {saat} saattir açık. Son kasiyer {ad}. Kasayı sayıp kapatın.': '{kasa}: open for {saat} h. Last cashier: {ad}. Count the till and close it.',
 };
 
 export default sozluk;

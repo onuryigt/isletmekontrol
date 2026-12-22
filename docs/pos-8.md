@@ -197,3 +197,29 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 - Ödeme ve iptal, satışı bu aralıkta olmayan adisyona da ait olabilir (açık adisyona alınan parça ödeme gibi). Birimleri raporun `paymentCurrencies` ve `voidCurrencies` dizisindedir: adisyonun satışından, satış yoksa bugünkü ayardan okunur; kayıt yoksa dizi boştur. Fişte ödeme türleri, "Ödeme tutarı" ve "Ödenmez" ile "İptal ve iade tutarı" kendi birimiyle yazılır; o dizide birden çok birim varsa tutarı basılmaz, not yazılır. Ekran da `methods` toplamını yalnız `paymentCurrencies` tek birimse göstermelidir.
 - Karışık X raporunun kasa hareketindeki tutarı 0 yazılır. Raporun kök toplamları (`revenue`, `receiptTotal`, `cards`, `categories`, `methods`, `staff` ve benzerleri) karışık birimde sayı olarak kalır; ekran bunların yerine `currencyTotals` göstermelidir.
 - Z'nin sayım satırları (açılış, nakit, kart, fark) ve gün sonu kaydı sayı olarak kalır; fişte işletmenin bugünkü birimiyle yazılır.
+
+## Ara sayım ve açık kalan kasa
+
+Çok kasa sözleşmesinin 1. ve 2. dilimi. Şubede hâlâ tek kasa vardır; gün sonu, kapanış ve para hesabı değişmez. Göç: `20270301186000_pos_acik_kasa_uyarisi`.
+
+### Ara sayım
+
+`POST /pos/drawers/:id/spot-counts`, gövde `{"clientRequestId":"uuid","sessionId":"uuid","cash":152000,"note":"Öğlen sayımı"}`. `cash` yerine `denominations` gönderilebilir, ikisi birden gönderilemez.
+
+- Kasayı açık kasanın kasiyeri ya da onay yetkisi olan kişi sayar. Başkası `403 SPOT_COUNT_NOT_ALLOWED`, açık kasa yoksa `409 DRAWER_REQUIRED` alır.
+- `sessionId`, ekranda görünen `session.id` değeridir ve zorunludur. Kasa bu arada kapanıp yeniden açıldıysa sayım yazılmaz: `409 SPOT_COUNT_SESSION_CHANGED`. Daha önce kaydedilmiş isteğin tekrarı yine ilk kaydı döndürür.
+- `GET /pos/day-end` içindeki `canSpotCount`, açık kasayı bu kişinin sayıp sayamayacağını söyler. Kasa açık değilse `false` olur.
+- Beklenen tutar gün sonuyla aynı hesaptan çıkar. Vardiyası süren kuryenin teslimat nakdi beklenenden düşülür ve `courierOutside` alanında verilir.
+- Kayıt `pos_cash_movements` tablosunda `COUNT` türüyle durur. Beklenen parayı ve gün sonunu değiştirmez. Aynı `clientRequestId` ilk kaydı döndürür.
+- `expected`, `diff` ve `courierOutside` yalnız rapor yetkisi (`POS_REPORTS_VIEW`) olana verilir. Yetkisi olmayan `{"id","createdAt","cash","recorded":true}` alır; kasa durumundaki `spotCounts` satırlarında da bu alanlar yoktur, `timeline` boş kalır.
+- Panelde her vardiyanın `spotCounts` dizisi vardır. Geçmişte `COUNT` satırı sayılan parayı `amount`, farkı `diff` alanında taşır.
+
+### Açık kalan kasa
+
+- `overdue`: kasa önceki bir iş gününden açık. `GET /pos/drawers/status`, `GET /pos/day-end` (`session.overdue`, `session.openedMinutes`) ve panel vardiyalarında bulunur. Mobil yönetici bildirimi değişmedi; 6. dilimdedir.
+- `GET /pos-admin/drawers` her şubeye `tills` ve `openTooLong` ekler. Kasa iş günü bitince ya da `drawer.maxOpenHours` dolunca hemen `alerts` içine `POS_TILL_OPEN` girer. Ana sayfanın dikkat satırı aynı türdedir (`data`: `count`, `names`, `hours`).
+- `PUT /pos-admin/drawers/:branchId/rules` isteğe bağlı `maxOpenHours` alır (1–48, `null` kapatır). Gönderilmezse kayıtlı değer kalır. Başlangıçta kapalıdır.
+- Bildirim, iş gününün bitişinden 60 dakika sonra ya da seçilen süre dolunca şubenin satış ekranı yöneticilerine bir kez gider. `pos_drawer_sessions.open_warned_at` ikinci bildirimi ve iki sunucunun aynı anda göndermesini engeller.
+- Bildirim "Gider ve kasa" kategorisindedir. Kategori, finans modülü kapalı olsa da satış ekranı yöneticisinin (`POS_MANAGE`) bildirim ayarlarında görünür; kişi oradan kapatabilir.
+- Zamanlayıcı `POS_TILL_WARN_INTERVAL_MINUTES` ile çalışır (kurulumda 5; 0 ya da boş kapatır). Kapalıyken yalnız bildirim gitmez, uyarı ekranda kalır.
+- Kasa adı şimdilik her yerde "Ana kasa"dır. Kasa adları, birden çok kasa ve gün sonundan ayrı kasa kapatma sonraki dilimlerdedir.

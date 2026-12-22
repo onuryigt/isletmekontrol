@@ -5,7 +5,7 @@ import { CurrentAccess, Public, RequirePermission } from '../../common/decorator
 import { FinanceDocumentUploadInterceptor } from '../../finance/finance-document-upload.interceptor';
 import { PosAuthService } from '../pos-auth.service';
 import type { PosHeaders } from '../remote-approval.controller';
-import { DayEnd, DrawerRules, ExpenseInput, Movement, Opening, ReportFilter, ReportPrint, Resolution } from './drawer.dto';
+import { DayEnd, DrawerRules, ExpenseInput, Movement, Opening, ReportFilter, ReportPrint, Resolution, SpotCount } from './drawer.dto';
 import { DrawerService } from './drawer.service';
 import { conflict } from './rules';
 import { tmsg } from '../../i18n/msg';
@@ -43,6 +43,9 @@ export class DrawerController {
 
   @Post('drawers/:id/movements') @HttpCode(200)
   async move(@Headers() h: PosHeaders, @Id() id: string, @Body() b: Movement) { return this.service.move(await this.staff(h), id, b); }
+
+  @Post('drawers/:id/spot-counts') @HttpCode(200)
+  async spotCount(@Headers() h: PosHeaders, @Id() id: string, @Body() b: SpotCount) { return this.service.spotCount(await this.staff(h), id, b); }
 
   @Post('drawers/:id/expenses') @HttpCode(200)
   async expense(@Headers() h: PosHeaders, @Id() id: string, @Body() b: ExpenseInput) { return this.service.expense(await this.staff(h), id, b); }

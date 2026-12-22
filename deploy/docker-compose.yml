@@ -112,6 +112,8 @@ services:
       LOT_EXPIRY_SYNC_INTERVAL_MINUTES: ${LOT_EXPIRY_SYNC_INTERVAL_MINUTES:-30}
       # Süresi dolan "tükendi" işaretini kaldırıp kasalara anlık menü olayı gönderir.
       POS_STOCK_OUT_REOPEN_INTERVAL_MINUTES: ${POS_STOCK_OUT_REOPEN_INTERVAL_MINUTES:-1}
+      # Açık kalan satış ekranı kasası için yöneticiye tek bildirim (0 kapalı).
+      POS_TILL_WARN_INTERVAL_MINUTES: ${POS_TILL_WARN_INTERVAL_MINUTES:-5}
       # Şube belgesi bitiş uyarıları (boşsa personel belgesi aralığı kullanılır).
       BRANCH_DOCUMENT_CHECK_INTERVAL_MINUTES: ${BRANCH_DOCUMENT_CHECK_INTERVAL_MINUTES:-60}
       # Muhasebe aktarım sırası (kod varsayılanı 60; 0 kapalı).

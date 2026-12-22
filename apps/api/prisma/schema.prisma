@@ -10221,6 +10221,8 @@ model PosDrawer {
   treatPoints  Int @default(5) @map("treat_points")
   deviation    Int @default(50)
   resetStock   Boolean @default(false) @map("reset_stock")
+  /// Kasa en çok kaç saat açık kalsın (1-48). Boş: süre denetimi kapalı.
+  maxOpenHours Int? @map("max_open_hours")
 
   @@unique([accountId, id])
   @@map("pos_drawers")
@@ -10243,6 +10245,8 @@ model PosDrawerSession {
   closedAt     DateTime? @map("closed_at")
   closedBy     String? @map("closed_by")
   snapshot     Json?
+  /// Açık kalan kasa bildiriminin gittiği an; o açılış için bir kez gider.
+  openWarnedAt DateTime? @map("open_warned_at")
 
   @@unique([accountId, id])
   @@unique([branchId, businessDate])
