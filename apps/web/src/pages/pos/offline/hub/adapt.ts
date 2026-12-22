@@ -135,10 +135,13 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   }));
   let open = base.status === 'OPEN';
   // §24: ödenen = sunucuda ödenen + bekleyen + kuyruktaki nakit ödemeler.
-  let paid = (base.paidTotal ?? 0) + (base.pendingTotal ?? 0);
+  const confirmed = base.paidTotal ?? 0;
+  let paid = confirmed + (base.pendingTotal ?? 0);
   if (base.remaining != null && Number.isSafeInteger(base.remaining) && base.remaining >= 0 && base.remaining <= base.total) {
     paid = Math.max(paid, base.total - base.remaining);
   }
+  // Bundan sonraki eklemeler yerel kuyruk ödemeleri. Bekleyen kartı fişte ödenmiş sayma.
+  const paidConfirmed = !base.localReceiptDeferred && paid === confirmed && !base.pendingTotal;
   const paidOps: Record<string, number> = {};
   if (projected) {
     for (const e of entries) {
@@ -237,6 +240,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
       : p.serviceCharge ? { type: 'FIXED', value: p.serviceCharge, amount: p.serviceCharge, guestCountMissing: false } : null,
     guestCount: base.guestCount ?? null,
     paid,
+    ...(paid > 0 && paidConfirmed ? { paidConfirmed: true as const } : {}),
     ...(Object.keys(paidOps).length ? { paidOps } : {}),
     lockedBy: null,
   };
@@ -341,6 +345,7 @@ export function fromHubTicket(h: HubTicket, ownOps: ReadonlySet<string> = new Se
     ...(!known ? { localPriceIssue: h.priceIncomplete || h.lines.some(l => l.incomplete) ? 'INCOMPLETE' as const : 'OLD_HUB' as const } : {}),
     // §24: ana kasanın bildirdiği ödenen; kalan buna göre (ikinci kasa nakit alırken `expectedRemaining`).
     paidTotal: paid,
+    ...(paid > 0 && h.paidConfirmed !== true ? { localReceiptDeferred: true } : {}),
     ...(typeof h.paid === 'number' ? { remaining: Math.max(0, total - paid) } : {}),
     changeGiven: 0,
     itemCount: lines.reduce((n, l) => n + l.quantity, 0),

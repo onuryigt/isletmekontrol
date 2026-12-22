@@ -8,8 +8,9 @@
  */
 import { DEFAULT_PRINT_SETTINGS, targetsFor, type PrintSettingsValues } from '../../../lib/printRender/print-settings';
 import type { BillReceiptData, KitchenReceiptData, PrintChannel, PrintEvent, PrintRule, ReceiptBlock, ReceiptDetail } from '../../../lib/printRender/print-types';
-import { allocate, vatOf } from '../../../lib/posPricing/money';
+import { allocate, QTY_SCALE, toMilli, vatOf } from '../../../lib/posPricing/money';
 import { renderReceipt } from '../../../lib/printRender/receipt-render';
+import type { OutboxEntry } from './outbox';
 import { notDelivered, printOnTill, tillAlive, type TillJob, type TillOptions, type TillPrinter, type TillResult, type PendingPaymentPrint } from './tillPrint';
 
 export const KIT_KEY = 'ik.pos.printkit';
@@ -96,6 +97,10 @@ export interface LocalTicket {
   treatTotal?: number;
   serviceChargeTotal?: number;
   total: number;
+  paidTotal?: number;
+  pendingTotal?: number;
+  localReceiptDeferred?: boolean;
+  payments?: (LocalPayment & { status?: string })[];
 }
 
 const detail = (l: LocalLine): ReceiptDetail[] => l.children.map((c) => ({ kind: c.kind, name: c.name, quantity: c.quantity, group: c.groupName }));
@@ -253,16 +258,32 @@ export function localTaxes(t: LocalTicket, lines: LocalLine[]): BillReceiptData[
   }).filter(row => row.base + row.tax > 0).sort((a, b) => a.rateBp - b.rateBp);
 }
 
+// Yalnız yeni tahsilat yazıcı ve çekmeceyi tetikler. Öncekiler sadece fişin içeriğidir.
+function priorPayments(t: LocalTicket): LocalPayment[] {
+  const paid = t.paidTotal ?? 0;
+  if (!paid) return [];
+  const rows = (t.payments ?? []).filter(p => (p.status == null || p.status === 'SUCCESS') && p.amount > 0);
+  const known = rows.reduce((n, p) => n + p.amount, 0);
+  // İkinci kasaya önceki ödeme yöntemleri iletilmez. Toplamı kasadaki son yönteme yazma.
+  if (known > paid) return [{ name: 'Önceki ödemeler', amount: paid }];
+  return known === paid ? rows : [{ name: 'Önceki ödemeler', amount: paid - known }, ...rows];
+}
+
 /** Kapanış fişi (ve nakitte çekmece). Fiş kapalıysa ama çekmece açılacaksa yalnız çekmece işi döner. */
 export function receiptJobs(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLine[], payments: LocalPayment[], staffName: string, closes: boolean, now = new Date()): TillJob[] {
+  return receiptPlan(kit, opId, t, lines, payments, staffName, closes, now).jobs;
+}
+
+function receiptPlan(kit: PrintKit, opId: string, t: LocalTicket, lines: LocalLine[], payments: LocalPayment[], staffName: string, closes: boolean, now: Date) {
   const v = values(kit);
   const channel = channelOf(t);
   const drawer = kit.paymentDrawer && payments.some((p) => p.openDrawer && p.amount > 0);
   const billPrinter = kit.printers.find((p) => p.id === kit.billPrinterId) ?? null;
   const jobs: TillJob[] = [];
   const on = closes && (channel === 'DINE_IN' ? v.printOnCloseTable : v.printOnCloseQuick) && payments.some((p) => p.printReceipt !== false);
-  if (on) {
-    const paid = payments.reduce((s, p) => s + p.amount, 0);
+  const paid = (t.paidTotal ?? 0) + payments.reduce((s, p) => s + p.amount, 0);
+  const deferred = on && (!!t.localReceiptDeferred || !!t.pendingTotal || (t.paidTotal != null && paid !== t.total));
+  if (on && !deferred) {
     const data: BillReceiptData = {
       kind: 'RECEIPT',
       business: kit.business,
@@ -289,7 +310,7 @@ export function receiptJobs(kit: PrintKit, opId: string, t: LocalTicket, lines: 
       treatTotal: t.treatTotal ?? 0,
       total: t.total,
       taxes: localTaxes(t, lines),
-      payments: payments.map((p) => ({ name: p.name, amount: p.amount, tendered: p.tendered ?? null, change: p.change ?? 0 })),
+      payments: [...priorPayments(t), ...payments].map((p) => ({ name: p.name, amount: p.amount, tendered: p.tendered ?? null, change: p.change ?? 0 })),
       paidTotal: paid,
       wifi: kit.wifi,
       qr: kit.qr,
@@ -308,10 +329,10 @@ export function receiptJobs(kit: PrintKit, opId: string, t: LocalTicket, lines: 
       }
       jobs.push({ id: jobId(opId, printer.id, 'RECEIPT'), kind: 'RECEIPT', printer, document, copies: Math.max(1, Math.min(30, (rule.copies || 1) * (printer.copies || 1))), at: now.getTime() });
     }
-    if (drawerDone || !drawer) return jobs;
+    if (drawerDone || !drawer) return { jobs, deferred };
   }
   if (drawer && billPrinter) jobs.push({ id: `${opId}:DRAWER`, kind: 'DRAWER', printer: billPrinter, copies: 1, at: now.getTime() });
-  return jobs;
+  return { jobs, deferred };
 }
 
 /** Kasanın bastıklarını sunucunun anlayacağı işaretlere çevirir (`localPrinted`). */
@@ -329,13 +350,17 @@ export function printedMarks(jobs: TillJob[], results: Record<string, { ok: bool
     if (j.kind === 'RECEIPT' && j.document?.openDrawer) out.add('DRAWER');
   }
   // Adet sunucunun o yazıcıya göndereceği toplamla aynıysa sunucu fişi yeniden basmaz.
-  for (const [printerId, n] of qty) out.add(`${printerId}:KITCHEN:${Math.round(n * 1000)}`);
+  for (const [printerId, n] of qty) out.add(`${printerId}:KITCHEN:${toMilli(n)}`);
   return [...out];
 }
 
 // ---- Kesikte mutfağa basılan adetler (aynı ürün ikinci kez basılmasın) ----
 
 type SentMap = Record<string, Record<string, number>>;
+
+// Mutfak işaretleri gibi binde bir birimle hesapla. 1 - 0,7 - 0,3
+// gibi farklar sıfır miktarlı yeni bir fiş oluşturmamalı.
+const addPrinted = (a: number, b: number) => (toMilli(a) + toMilli(b)) / QTY_SCALE;
 
 const readSent = (store: Store): SentMap => {
   try {
@@ -346,11 +371,18 @@ const readSent = (store: Store): SentMap => {
 };
 
 /** Kesikte eklenmiş ve henüz mutfağa basılmamış kalemler (artan adet kadar). */
-export function unsentLines(ticketId: string, lines: LocalLine[], store: Store = localStorage): LocalLine[] {
+export function unsentLines(ticketId: string, lines: LocalLine[], store: Store = localStorage, earlier: readonly OutboxEntry[] = []): LocalLine[] {
   const done = readSent(store)[ticketId] ?? {};
+  // Başka bir payın baskısı sürüyor olabilir. Sadece o işin ayırdığı miktarı
+  // düş. Sonuç gelmeden kalıcı olarak basıldı sayma.
+  const printingUnits = new Map<string, number>();
+  for (const entry of earlier) {
+    if (entry.ticketId !== ticketId || entry.hubPrint?.state !== 'printing') continue;
+    for (const l of entry.hubPrint.lines) printingUnits.set(l.id, (printingUnits.get(l.id) ?? 0) + toMilli(l.quantity));
+  }
   return lines.flatMap((l) => {
-    const left = l.quantity - (done[l.id] ?? 0);
-    return left > 0 ? [{ ...l, quantity: left }] : [];
+    const left = toMilli(l.quantity) - toMilli(done[l.id] ?? 0) - (printingUnits.get(l.id) ?? 0);
+    return left > 0 ? [{ ...l, quantity: left / QTY_SCALE }] : [];
   });
 }
 
@@ -368,7 +400,7 @@ export function printedAtTill(ticketId: string, lineId?: string): boolean {
 export function markSent(ticketId: string, lines: LocalLine[], store: Store = localStorage) {
   const all = readSent(store);
   const done = (all[ticketId] ??= {});
-  for (const l of lines) done[l.id] = (done[l.id] ?? 0) + l.quantity;
+  for (const l of lines) done[l.id] = addPrinted(done[l.id] ?? 0, l.quantity);
   try {
     store.setItem(SENT_KEY, JSON.stringify(all));
   } catch {
@@ -393,7 +425,7 @@ export function remapPrinted(from: string, to: string, lineIds?: Record<string, 
     }
     if (!moves.length) return;
     // Aynı gerçek satıra bağlanan birden fazla geçici kalemin miktarı kaybolmasın.
-    for (const [id, qty] of moves) target[id] = (target[id] ?? 0) + qty;
+    for (const [id, qty] of moves) target[id] = addPrinted(target[id] ?? 0, qty);
     if (!Object.keys(source).length) delete all[from];
     localStorage.setItem(SENT_KEY, JSON.stringify(all));
   } catch {
@@ -494,6 +526,7 @@ export function uncertainPrint(result: TillResult | undefined): boolean {
 export interface LocalPrintOutcome {
   tillUnavailable?: boolean;
   pendingPayment?: PendingPaymentPrint[];
+  receiptDeferred?: boolean;
   unsure?: boolean;
   /** Sunucuya gidecek işaretler (`localPrinted`). */
   marks: string[];
@@ -516,7 +549,7 @@ export async function printLocally(
   view: ViewLike,
   staffName: string,
   payment: { methodId: string; amount: number; tendered?: number | null; closes: boolean } | null,
-  o: TillOptions & { kitStore?: Store; beforePayment?: () => Promise<void>; beforeKitchen?: (marks: string[], lines: LocalLine[], routes?: KitchenPlan['routes']) => Promise<void> } = {},
+  o: TillOptions & { kitStore?: Store; earlier?: readonly OutboxEntry[]; beforePayment?: () => Promise<void>; beforeKitchen?: (marks: string[], lines: LocalLine[], routes?: KitchenPlan['routes']) => Promise<void> } = {},
 ): Promise<LocalPrintOutcome> {
   const store = (o.kitStore ?? o.store ?? localStorage) as Store;
   const kit = loadKit(store);
@@ -531,14 +564,19 @@ export async function printLocally(
   // Yeni sunucuda kesintiden hemen önceki taslak da fişe girer. Eski kayıtta
   // durum yoksa yalnız kuyruktaki ürünler güvenle basılabilir.
   const fresh = unsentLines(view.id, toLocalLines(view.lines.filter(l =>
-    l.sent === false || (l.sent === undefined && (l.queued || l.pending)))), store);
+    l.sent === false || (l.sent === undefined && (l.queued || l.pending)))), store, o.earlier);
   const { jobs, routes } = kitchenPlan(kit, opId, view, fresh, staffName, now);
+  let receiptDeferred = false;
   if (payment) {
     const m = kit.methods.find((x) => x.id === payment.methodId);
     const change = payment.tendered && payment.tendered > payment.amount ? payment.tendered - payment.amount : 0;
-    jobs.push(...receiptJobs(kit, opId, view, toLocalLines(view.lines), [{ name: m?.name ?? 'Ödeme', amount: payment.amount, tendered: payment.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: m?.openDrawer ?? false }], staffName, payment.closes, now));
+    const plan = receiptPlan(kit, opId, view, toLocalLines(view.lines), [{
+      name: m?.name ?? 'Ödeme', amount: payment.amount, tendered: payment.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: m?.openDrawer ?? false,
+    }], staffName, payment.closes, now);
+    receiptDeferred = plan.deferred;
+    jobs.push(...plan.jobs);
   }
-  if (!jobs.length) return none;
+  if (!jobs.length) return receiptDeferred ? { ...none, receiptDeferred } : none;
   if (payment) await o.beforePayment?.();
   if (!payment && o.beforeKitchen) {
     // Basım niyeti diske yazılmadan fiziksel yazıcıya tek satır gönderme.
@@ -552,5 +590,5 @@ export async function printLocally(
   // Bir yazıcı bile bastıysa kalemler basıldı sayılır; basamayan yazıcının fişini bağlantı gelince sunucu basar.
   if (kitchenOk) markSent(view.id, fresh, store);
   const bad = jobs.find((j) => notDelivered(results[j.id]));
-  return { marks, ...(payment && pending.length ? { pendingPayment: pending } : {}), ...(unsure ? { unsure } : {}), error: bad ? `${bad.printer.name}: ${results[bad.id]?.error ?? 'basılamadı'}` : null, kitchen: kitchenOk ? fresh : [], jobs: jobs.length };
+  return { marks, ...(receiptDeferred ? { receiptDeferred } : {}), ...(payment && pending.length ? { pendingPayment: pending } : {}), ...(unsure ? { unsure } : {}), error: bad ? `${bad.printer.name}: ${results[bad.id]?.error ?? 'basılamadı'}` : null, kitchen: kitchenOk ? fresh : [], jobs: jobs.length };
 }
