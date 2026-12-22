@@ -23,14 +23,14 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useQueryClient } from '@tanstack/react-query';
-import { FormEvent, useEffect, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
 import type { CreatedInvitation, Invitation, Member, ResentInvitation, Role, Unit } from '../../api/types';
 import { EmptyState, ErrorAlert, Loading } from '../../components/common';
 import { UnitPicker } from '../../components/UnitPicker';
-import { can } from '../../lib/permissions';
+import { can, isOwner } from '../../lib/permissions';
 import { unitLabel, useAccountMutation, useBranches, useBusinesses, useInvitations, useRoles } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { InvitePinField, invitePinInvalid, useInvitePinAllowed } from './pos/PosPinExtras';
@@ -42,7 +42,7 @@ export function isPendingInvitation(error: unknown) {
 }
 
 /** 409 yanıtı davetin kimliğini vermez. Sadece yöneticinin görebildiği davetler kullanılır. */
-type PendingActionProps = { email: string; disabled?: boolean; onResolved(): void };
+type PendingActionProps = { email: string; sharedList?: boolean; disabled?: boolean; onResolved(): void };
 
 export function PendingInviteAction(props: PendingActionProps) {
   const { data: access } = useAccess();
@@ -51,24 +51,25 @@ export function PendingInviteAction(props: PendingActionProps) {
   return <PendingForAddress key={JSON.stringify([accountId, user.id, props.email])} {...props} />;
 }
 
-function PendingForAddress({ email, disabled, onResolved }: PendingActionProps) {
+function PendingForAddress({ email, sharedList, disabled, onResolved }: PendingActionProps) {
   const { data: access } = useAccess();
   const { accountId } = useSession();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
-  const actions = useInvitationActions();
   const load = open && !disabled;
   const invitations = useInvitations(load);
+  const actions = useInvitationActions(invitations);
   const roles = useRoles(load);
   const businesses = useBusinesses(load && can(access, 'BUSINESS_VIEW'));
   const branches = useBranches(load && can(access, 'BRANCH_VIEW'));
   // 409: başka bir oturumda oluşturulmuş olabilir. Açık listeleri de güncelle.
   useEffect(() => {
-    void client.invalidateQueries({ queryKey: ['invitations', accountId] });
-  }, [client, accountId, email]);
+    // Toplu önizleme listeyi bir defa yükler, gönderim sonunda da kendisi yeniler.
+    if (!sharedList) void client.invalidateQueries({ queryKey: ['invitations', accountId] });
+  }, [client, accountId, email, sharedList]);
 
   const matches = invitations.data?.filter(inv => !inv.expired && inv.email.trim().toLowerCase() === email.trim().toLowerCase());
-  const denied = invitations.error instanceof ApiError && [401, 403].includes(invitations.error.status);
+  const unavailable = actions.restricted || (invitations.isError && !invitations.data);
   return (
     <Box sx={{ my: 1 }}>
       <Button type="button" disabled={disabled} aria-expanded={open} onClick={() => {
@@ -77,10 +78,11 @@ function PendingForAddress({ email, disabled, onResolved }: PendingActionProps) 
       }}>
         {open ? t('Kapat') : t('Bekleyen daveti yönet')}
       </Button>
-      {open && !denied && actions.notice}
+      {open && actions.notice}
+      {open && <ErrorAlert error={actions.error} />}
       {load && invitations.isError && <ErrorAlert error={invitations.error} onRetry={() => void invitations.refetch()} />}
-      {load && !invitations.isError && (
-        <InvitationList actions={actions} onRevoked={onResolved} invitations={matches}
+      {load && !unavailable && (
+        <InvitationList actions={actions} owner={isOwner(access)} onRevoked={onResolved} invitations={matches}
           loading={invitations.isPending || (!matches?.length && invitations.isFetching)}
           roles={roles.data ?? []} label={unit => unitLabel(unit, businesses.data, branches.data)} />
       )}
@@ -108,54 +110,99 @@ export function seenText(inv: Invitation): string {
 }
 
 // Bir seferlik bağlantıyı liste yenilemesinden ve geçici form kilidinden ayrı tut.
-function useInvitationActions() {
-  const { accountId } = useSession();
+function useInvitationActions(invitations: ReturnType<typeof useInvitations>) {
+  const { accountId, api } = useSession();
   const client = useQueryClient();
-  const [resent, setResent] = useState<ResentInvitation | null>(null);
-  const revoke = useAccountMutation<string>((api, id) => api.delete(`/invitations/${id}`), []);
-  const resend = useAccountMutation<string, ResentInvitation>((api, id) => api.post(`/invitations/${id}/resend`, {}), []);
+  const denied = invitations.error instanceof ApiError && [401, 403].includes(invitations.error.status);
+  const [restricted, setRestricted] = useState(false);
+  const [links, setLinks] = useState<Map<string, ResentInvitation>>(() => new Map());
+  const flight = useRef(false);
+  const generation = useRef(0);
+  const trigger = useRef<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (denied) {
+      generation.current++;
+      setLinks(new Map());
+      setRestricted(true);
+    } else if (invitations.isSuccess) {
+      setRestricted(false);
+      // Başka bir oturumda iptal edilen veya kabul edilen davetin bağlantısını kaldır.
+      setLinks(prev => {
+        if (!prev.size) return prev;
+        const valid = new Map(prev);
+        for (const id of prev.keys()) {
+          if (!invitations.data.some(inv => inv.id === id && !inv.expired)) valid.delete(id);
+        }
+        return valid.size === prev.size ? prev : valid;
+      });
+    }
+  }, [denied, invitations.isSuccess, invitations.data]);
+
+  function forget(id: string) {
+    setLinks(prev => {
+      if (!prev.has(id)) return prev;
+      const copy = new Map(prev);
+      copy.delete(id);
+      return copy;
+    });
+  }
   function refresh() {
+    // Pencere kapatılsa bile doğru hesabın listesini yenile. Bağlantıyı bekletme.
     void client.invalidateQueries({ queryKey: ['invitations', accountId] });
   }
-  function handleError(error: unknown, id: string) {
-    if (!(error instanceof ApiError)) return;
-    if (error.status === 404 || error.status === 403) {
-      setResent(prev => prev?.id === id ? null : prev);
-    }
-    if (error.status === 404 || error.status === 409 || error.status === 403) refresh();
+  type Operation = { id: string; kind: 'resend' | 'revoke' };
+  const operation = useMutation({
+    gcTime: 0,
+    mutationFn: async ({ id, kind }: Operation) => {
+      if (kind === 'revoke') {
+        await api.delete(`/invitations/${id}`);
+        forget(id);
+      } else {
+        const start = generation.current;
+        const result = await api.post<ResentInvitation>(`/invitations/${id}/resend`, {});
+        // Bağlantı yalnız ilgili oturumun belleğinde kalsın. Sorgu sonucuna yazma.
+        if (start === generation.current && result.id === id) setLinks(prev => new Map(prev).set(id, result));
+      }
+    },
+    onSuccess: refresh,
+    onError: (error, { id }) => {
+      if (!(error instanceof ApiError)) return;
+      if ([401, 403, 404].includes(error.status)) forget(id);
+      if ([403, 404, 409].includes(error.status)) refresh();
+    },
+    onSettled: () => { flight.current = false; },
+  });
+
+  useLayoutEffect(() => {
+    if (operation.isPending || !trigger.current) return;
+    const el = trigger.current;
+    trigger.current = null;
+    // Bazı tarayıcılar devre dışı kalan düğmeden odağı düşürür.
+    if (el.isConnected && document.activeElement === document.body) el.focus();
+  }, [operation.isPending]);
+
+  function submit(input: Operation, onSuccess?: () => void) {
+    if (flight.current || operation.isPending || denied || restricted) return;
+    flight.current = true;
+    trigger.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+    operation.mutate(input, { onSuccess });
   }
+
   return {
-    busy: resend.isPending || revoke.isPending,
-    error: revoke.error ?? resend.error,
-    send(id: string) {
-      revoke.reset();
-      resend.mutate(id, {
-        onSuccess: result => {
-          setResent(result);
-          refresh();
-        },
-        onError: handleError,
-      });
-    },
-    cancel(id: string, onRevoked?: () => void) {
-      resend.reset();
-      revoke.mutate(id, {
-        onSuccess: () => {
-          setResent(prev => prev?.id === id ? null : prev);
-          refresh();
-          onRevoked?.();
-        },
-        onError: handleError,
-      });
-    },
-    notice: resent && (
-      <Alert severity="success" sx={{ m: 1 }} onClose={() => setResent(null)}>
+    restricted: denied || restricted,
+    busy: operation.isPending,
+    error: operation.error,
+    send: (id: string) => submit({ kind: 'resend', id }),
+    cancel: (id: string, onRevoked?: () => void) => submit({ kind: 'revoke', id }, onRevoked),
+    notice: !denied && !restricted && [...links.values()].map(resent => (
+      <Alert key={resent.id} severity="success" sx={{ m: 1 }} onClose={() => forget(resent.id)}>
         <Typography sx={{ fontSize: 14, mb: 1 }}>
           {resent.emailed ? t('Davet {email} adresine yeniden gönderildi.', { email: resent.email }) : t('{email} için yeni bağlantı hazır; kişiye siz iletin.', { email: resent.email })} {t('Eski bağlantı artık çalışmaz.')}
         </Typography>
         <TextField size="small" fullWidth label={t('Yeni davet bağlantısı')} value={inviteLink(resent.token)} InputProps={{ readOnly: true }} onFocus={(e) => e.target.select()} />
       </Alert>
-    ),
+    )),
   };
 }
 
@@ -167,25 +214,35 @@ export function PendingInvitations(props: InvitationListProps) {
 }
 
 function AccountInvitations(props: InvitationListProps) {
-  const actions = useInvitationActions();
-  return <>{actions.notice}<InvitationList actions={actions} {...props} /></>;
+  // Kişiler sayfasının zaten yüklediği listeyi gözle, ek istek başlatma.
+  const invitations = useInvitations(false);
+  const actions = useInvitationActions(invitations);
+  return (
+    <>
+      {actions.notice}
+      <ErrorAlert error={actions.error} />
+      <ErrorAlert error={invitations.error} onRetry={() => void invitations.refetch()} />
+      {!actions.restricted && !(invitations.isError && !props.invitations) && <InvitationList actions={actions} {...props} />}
+    </>
+  );
 }
 
-function InvitationList({ invitations, loading, roles, label, onRevoked, actions }: InvitationListProps & {
+function InvitationList({ invitations, loading, roles, label, onRevoked, owner, actions }: InvitationListProps & {
   onRevoked?(): void;
+  owner?: boolean;
   actions: ReturnType<typeof useInvitationActions>;
 }) {
   if (loading) return <Loading />;
   if (!invitations?.length) return onRevoked ? (
     <>
       <Typography role="status">{t('Davet az önce kabul veya iptal edilmiş olabilir.')}</Typography>
-      <Button type="button" onClick={onRevoked}>{t('Tekrar dene')}</Button>
+      {owner ? <Button type="button" onClick={onRevoked}>{t('Tekrar dene')}</Button>
+        : <Typography>{t('Bu davet yetkiniz dışındaki bir şubeye ait olabilir. Hesap sahibine danışın.')}</Typography>}
     </>
   ) : <EmptyState title={t('Bekleyen davet yok')} />;
   const expired = invitations.filter((i) => i.expired).length;
   return (
     <Card>
-      <ErrorAlert error={actions.error} />
       {expired > 0 && (
         <Alert severity="warning" sx={{ m: 1 }}>
           {t('{n} davetin süresi doldu. "Yeniden gönder" yeni bir bağlantı gönderir ve süreyi 7 gün uzatır.', { n: expired })}

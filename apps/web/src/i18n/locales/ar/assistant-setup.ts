@@ -40,6 +40,7 @@ const dict: Record<string, string> = {
   "{sube} şubesini seç": "اختيار فرع {sube}",
   "Kayıtlı şubeye şu an erişemediğiniz için özet duraklatıldı. Şube seçiminiz korunuyor.": "تم إيقاف الملخص مؤقتًا لتعذر وصولك إلى الفرع المسجل حاليًا. احتفظنا باختيارك.",
   "Kayıtlı şube seçiminiz değişecek. Yeni özet yalnızca {hedef} için hazırlanacak.": "سيتم استبدال الفرع المسجل. ستقتصر الملخصات القادمة على {hedef}.",
+  "Bu davet yetkiniz dışındaki bir şubeye ait olabilir. Hesap sahibine danışın.": "قد تكون هذه الدعوة لفرع لا تملك صلاحية إدارته. تواصل مع مالك الحساب.",
   "Davet az önce kabul veya iptal edilmiş olabilir.": "ربما تم قبول الدعوة أو إلغاؤها للتو.",
   "Bekleyen daveti yönet": "إدارة الدعوة المعلّقة",
   "Özet şubesi değişsin mi?": "هل تريد تغيير فرع الملخص اليومي؟",

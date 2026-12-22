@@ -359,6 +359,20 @@ describe('Şubesine erişilemeyen günlük özet', () => {
     expect(screen.getByText('Etkin')).toBeInTheDocument();
   });
 
+  it('şube seçilmeden risk, e-posta, telefon ve saat değiştirilemez; seçilince açılır', async () => {
+    const { api } = paused();
+    await screen.findByText(PAUSED);
+    const names = ['Yalnızca risk varsa bildir', 'E-posta', 'Telefonda'];
+    for (const name of names) expect(screen.getByRole('checkbox', { name })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'Gönderim saati' })).toHaveAttribute('aria-disabled', 'true');
+    await choose();
+    for (const name of names) expect(screen.getByRole('checkbox', { name })).toBeEnabled();
+    expect(screen.getByRole('combobox', { name: 'Gönderim saati' })).not.toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Yalnızca risk varsa bildir' }));
+    expect(screen.getByRole('checkbox', { name: 'Yalnızca risk varsa bildir' })).toBeChecked();
+    expect(puts(api)).toEqual([]);
+  });
+
   it('kayıt reddedilirse duraklatılan seçim korunur görünür ve yeniden sormadan yazmaz', async () => {
     const { api } = paused({}, { 'PUT /notifications/preferences': reply(400, { message: 'Asistan özeti için erişebildiğiniz bir şube seçin.' }) });
     await choose();

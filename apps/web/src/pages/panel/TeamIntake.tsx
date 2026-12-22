@@ -208,7 +208,7 @@ function TeamEditor({ branch, roles, disabled, onSendingChange, onDirtyChange }:
                       </Stack>
                       {row.error && <Alert severity="error">{row.error}</Alert>}
                       {(row.pendingConflict || invitations.data?.some(i => !i.expired && address(i.email) === address(row.email))) && (
-                        <PendingInviteAction key={row.email} email={row.email} disabled={locked} onResolved={() => change(row.id, {})} />
+                        <PendingInviteAction sharedList key={row.email} email={row.email} disabled={locked} onResolved={() => change(row.id, {})} />
                       )}
                       <Button size="small" sx={{ alignSelf: 'end' }} disabled={locked} onClick={() => change(row.id)}>{t('Kaldır')}</Button>
                     </>

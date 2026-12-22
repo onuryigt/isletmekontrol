@@ -40,6 +40,7 @@ const dict: Record<string, string> = {
   "{sube} şubesini seç": "Sélectionner {sube}",
   "Kayıtlı şubeye şu an erişemediğiniz için özet duraklatıldı. Şube seçiminiz korunuyor.": "Le résumé est en pause car vous n’avez plus accès à l’établissement enregistré. Votre sélection est conservée.",
   "Kayıtlı şube seçiminiz değişecek. Yeni özet yalnızca {hedef} için hazırlanacak.": "Votre sélection sera remplacée. Les prochains résumés concerneront uniquement {hedef}.",
+  "Bu davet yetkiniz dışındaki bir şubeye ait olabilir. Hesap sahibine danışın.": "Cette invitation concerne peut-être un établissement auquel vous n’avez pas accès. Contactez le titulaire du compte.",
   "Davet az önce kabul veya iptal edilmiş olabilir.": "L’invitation vient peut-être d’être acceptée ou annulée.",
   "Bekleyen daveti yönet": "Gérer l’invitation en attente",
   "Özet şubesi değişsin mi?": "Changer d’établissement pour le récapitulatif quotidien ?",
