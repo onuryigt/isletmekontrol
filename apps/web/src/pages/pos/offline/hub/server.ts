@@ -647,8 +647,16 @@ export class HubServer {
       return reply;
     });
     if (first.result !== 'accepted') return { ok: false, response: first, printed: false };
+    let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
-      await print();
+      // Kasa işi normalde en fazla 60 saniyede sonuçlanır. Yanıt hiç gelmezse
+      // adisyonu kilitli bırakma ve geciken yazıcı cevabıyla tahsilat başlatma.
+      const expired = new Promise<false>(resolve => {
+        deadline = setTimeout(() => resolve(false), HUB_LIMITS.payReserveMs);
+      });
+      if (!await Promise.race([print().then(() => true), expired])) {
+        return { ok: false, response: this.reject(entry, 'PAY_STALE', 'Fiş sonucu doğrulanamadı.'), printed: true };
+      }
       return await this.serial(async () => {
         const now = this.d.now();
         const view = this.d.ticket(key);
@@ -660,6 +668,7 @@ export class HubServer {
         return { ok: true as const, value: await commit() };
       });
     } finally {
+      clearTimeout(deadline);
       if (this.payReservations.get(key)?.localOp === entry.opId) this.payReservations.delete(key);
     }
   }
