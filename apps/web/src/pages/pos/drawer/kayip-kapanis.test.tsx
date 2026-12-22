@@ -13,6 +13,7 @@ const state = { from: '2026-01-02T02:00:00Z', to: '2026-01-03T02:00:00Z', timezo
   control: { open: [], pending: 0, pendingVoid: 0, approvals: 0, issues: 0, manual: 0 }, people: [], terminals: [], expenses: [],
   categories: [{ id: 'cat', name: 'Sarf' }], denominations: [50000], timeline: [] };
 const UNSURE = /(kapanış|gün sonu)[^|]*(belirsiz|kaydedilmiş olabilir|bilinmiyor|doğrulanamadı)/i;
+const STAFF = [{ membershipId: 'u', name: 'Ayşe', initials: 'A', locked: false }, { membershipId: 'v', name: 'Ali', initials: 'AL', locked: false }];
 const BUTTON = 'Sayımı kaydet ve Z al';
 
 beforeEach(() => {
@@ -24,10 +25,10 @@ beforeEach(() => {
 afterEach(() => { localStorage.clear(); sessionStorage.clear(); });
 
 /** `after`: yanıtı kaybolan istekten sonra durum sorgusunun yanıtı. */
-async function loseAnswer(after: () => unknown) {
+async function loseAnswer(after: () => unknown, staff = STAFF) {
   let sent = false;
   const api = fakeApi({
-    'GET /pos/terminal': { terminal: { id: 't', name: 'Kasa 1', branchName: 'Şube', businessName: 'Kafe', timezone: 'Europe/Istanbul', currency: 'TRY' }, staff: [] },
+    'GET /pos/terminal': { terminal: { id: 't', name: 'Kasa 1', branchName: 'Şube', businessName: 'Kafe', timezone: 'Europe/Istanbul', currency: 'TRY' }, staff },
     'GET /pos/menu/terminal': { menuId: 'm', menuName: 'M', version: 1, channel: 'TABLE', currency: 'TRY', categories: [], items: [], optionGroups: [],
       paymentMethods: [], etag: 'x', generatedAt: '2026-01-02T02:00:00Z', outOfStock: [] },
     'GET /pos/day-end': () => sent ? after() : state,
@@ -49,6 +50,15 @@ it('oturum bitmişse tek istek kalır, PIN ekranı kapanış sonucunun belirsiz 
   const api = await loseAnswer(() => reply(401, { code: 'POS_SESSION_REQUIRED', message: 'Oturum kapalı.' }));
   expect(await screen.findByText(/Kim satış/)).toBeVisible();
   await waitFor(() => expect(alerts()).toMatch(UNSURE));
+  await settle();
+  expect(api.find('POST', '/pos/day-end')).toHaveLength(1);
+});
+
+it('şubede PIN tanımlı personel kalmamışsa da belirsiz sonuç uyarısı görünür, personel seçimi çıkmaz', async () => {
+  const api = await loseAnswer(() => reply(401, { code: 'POS_SESSION_REQUIRED', message: 'Oturum kapalı.' }), []);
+  expect(await screen.findByText(/PIN'i tanımlı satış personeli yok/)).toBeVisible();
+  await waitFor(() => expect(alerts()).toMatch(UNSURE));
+  expect(screen.queryByText(/Kim satış/)).toBeNull();
   await settle();
   expect(api.find('POST', '/pos/day-end')).toHaveLength(1);
 });
