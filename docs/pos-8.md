@@ -176,3 +176,13 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 
 - [`docs/pos-8.md`](../docs/pos-8.md) (yeni)
 - [`docs/pos-devir.md`](../docs/pos-devir.md)
+
+## Ürün satış listesi ve kurye özeti
+
+`GET /pos/reports/x` yanıtında `applied`, `products` ve `couriers`; `GET /pos-admin/drawers/:id` yanıtında `stats.products` ve `stats.couriers` bulunur.
+
+- Liste, cironun hesaplandığı fişlerden çıkar. `reconcile.difference` sıfır değilse gösterilir, gizlenmez.
+- `POST /pos/reports/x/print` `clientRequestId` ile çalışır; aynı kimlik ikinci fiş bastırmaz.
+- Bir fiş en çok 600 satırdır (`POS_REPORT_TOO_LONG`).
+- Listeler gün sonu kapanışında (Z) hesaplanmaz.
+- `sessionId` yalnız içeride kullanılır; çok kasa işinin 5. diliminden önce uçlarda açılmaz.
