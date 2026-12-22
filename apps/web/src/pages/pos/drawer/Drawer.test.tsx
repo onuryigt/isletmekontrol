@@ -494,3 +494,60 @@ it('erken başlayan dokunma beklemeyi yeniler ve uzun basış gün sonu almaz', 
     expect(post).toHaveBeenCalledOnce();
   } finally { vi.useRealTimers(); }
 });
+
+it('ekran geç açılırsa sırada kalan veya iptal edilen dokunuş günü kapatmaz', async () => {
+  const { post } = show('close');
+  const save = await screen.findByText('Sayımı kaydet ve Z al');
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(save);
+    const confirm = screen.getByText('Günü kapat');
+    act(() => vi.advanceTimersByTime(749));
+    expect(confirm).toBeDisabled();
+    act(() => vi.advanceTimersByTime(751));
+    expect(confirm).toBeEnabled();
+    const early = new Event('pointerdown', { bubbles: true });
+    Object.defineProperty(early, 'timeStamp', { value: performance.now() - 200 });
+    fireEvent(confirm, early);
+    fireEvent.click(confirm, { detail: 1 });
+    expect(post).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(750));
+    fireEvent.pointerDown(confirm);
+    fireEvent.pointerCancel(confirm);
+    fireEvent.click(confirm, { detail: 1 });
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(confirm, { detail: 0 });
+    expect(post).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});
+
+describe('Süresi dolan kasa', () => {
+  const till = { businessDate: state.day, acceptsUntil: to, expired: true };
+  const open = [{ id: 'masa', openedAt: from, name: 'Masa 18', total: 1200, unpaid: 500, stale: true }];
+  it('gider yerine kapanışı gösterir, açık masayı devreder ve gerçekleşen sayıyı sunucudan alır', async () => {
+    const { post } = show('expense', { till, control: { ...control, open } });
+    expect(await screen.findByText(/Kasanın süresi doldu/)).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Giderler' })).toBeDisabled();
+    expect(screen.queryByText('Gider ekle')).toBeNull();
+    expect(screen.getByText(/Masa 18/)).toBeVisible();
+    expect(screen.getByText(/Sonraki kasaya devredilecek/)).toHaveTextContent('1');
+    post.mockResolvedValue({ carriedTickets: 2, cash: 0, card: 0, mobile: 0, totalDiff: 0, banks: [],
+      diff: { cash: 0, card: 0, mobile: 0 }, system: { cash: 0, card: 0, mobile: 0 } });
+    fireEvent.click(screen.getByText('Sayımı kaydet ve Z al'));
+    expect(screen.getAllByText(/Sonraki kasaya devredilecek/)).toHaveLength(2);
+    await waitFor(() => expect(screen.getByText('Günü kapat')).toBeEnabled(), { timeout: 2500 });
+    fireEvent.click(screen.getByText('Günü kapat'));
+    expect(await screen.findByText(/Devredilen açık adisyon/)).toHaveTextContent('2');
+    expect(post).toHaveBeenCalledOnce();
+    expect(post).toHaveBeenCalledWith('/day-end', expect.objectContaining({ sessionId: 's' }));
+  });
+  it.each(['pending', 'pendingVoid', 'couriers', 'approvals'])('%s bekliyorsa devre rağmen kapanışı durdurur', async key => {
+    show('cash', { till, control: { ...control, open, [key]: 1 } });
+    expect(await screen.findByText('Sayımı kaydet ve Z al')).toBeDisabled();
+  });
+  it('normal kasada açık adisyonu devir saymaz', async () => {
+    show('close', { till: { ...till, expired: false }, control: { ...control, open } });
+    expect(await screen.findByText('Sayımı kaydet ve Z al')).toBeDisabled();
+    expect(screen.queryByText(/Sonraki kasaya devredilecek/)).toBeNull();
+  });
+});
