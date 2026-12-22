@@ -837,6 +837,12 @@ export class FinanceReportsService {
 
   async profitExport(access: Access, q: ReportQueryDto, lang: Lang = 'tr'): Promise<ExportFile> {
     const r = await this.profitData(access, q);
+    const staffNote =
+      r.staffCostStatus === 'NO_PERMISSION' ? t(lang, 'Görme yetkiniz yok; kâra katılmadı')
+      : r.staffCostStatus === 'UNAVAILABLE' ? t(lang, 'Hesaplanamadı; kâra katılmadı')
+      : r.staffCostStatus === 'PARTIAL' ? t(lang, 'Eksik; gerçek kâr daha düşük olabilir')
+      : r.staffMissingRates ? t(lang, 'Eksik: {n} kişinin ücreti girilmemiş; gerçek kâr daha düşük olabilir', { n: r.staffMissingRates })
+      : t(lang, 'Eksiksiz');
     type R = (typeof r.rows)[number];
     const columns: CsvColumn<R>[] = [
       { header: t(lang, 'Dönem'), value: (x) => x.label },
@@ -848,6 +854,8 @@ export class FinanceReportsService {
       { header: t(lang, 'Diğer tahsilatlar (TL)'), value: (x) => x.otherCollections / 100 },
       { header: t(lang, 'Tahmini kâr (TL)'), value: (x) => x.profit / 100 },
       { header: t(lang, 'Kâr oranı (%)'), value: (x) => x.marginPct },
+      // Eksik maliyet dosyada da söylenir: oranın neden boş, kârın neden yüksek olabileceği anlaşılsın.
+      { header: t(lang, 'Personel maliyeti durumu'), value: () => staffNote },
     ];
     return exportFile(q.format, `tahmini-kar-${r.from}_${r.to}`, t(lang, 'Tahmini kâr'), columns, r.rows, { from: r.from, to: r.to, groupBy: r.groupBy, spread: r.spread, businessId: q.businessId ?? null, branchId: q.branchId ?? null });
   }
