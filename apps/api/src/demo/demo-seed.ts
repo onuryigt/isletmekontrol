@@ -222,6 +222,129 @@ interface DaySales {
   qty: Map<string, number>;
 }
 
+interface SalesPlanInput {
+  plan: PlannedShift[];
+  r: Rng;
+  scale: number;
+  start: string;
+  today: string;
+  nowMs: number;
+}
+
+/**
+ * Kasanın göndereceği fişler (şubeye göre) ve gün özetleri; hiçbir uç çağırmaz.
+ *
+ * Satış ekranının menüsü ve reçeteler satılmış ürünlerden kurulur. Fişler
+ * rastgeledir ve bugünün henüz gelmemiş saatleri yazılmaz: az fişli kurulumda seyrek bir
+ * ürün hiç satılmayabilir, hangisi olduğu da kurulum saatine göre değişir. Bu yüzden
+ * satılmamış ürün kalırsa düne birer fiş eklenir.
+ */
+function planSales({ plan, r, scale, start, today, nowMs }: SalesPlanInput) {
+  const sales = new Map<DemoBranch['key'], any[]>();
+  const daySales = new Map<string, DaySales>(); // şube|gün
+  const sold = new Set<string>(); // en az bir geçerli satışı olan ürün kodları
+  const sellers = (branch: DemoBranch['key'], day: string, minute: number) =>
+    plan.filter((s) => s.member.person?.branch === branch && s.day === day && s.start <= minute && minute < s.end && s.member.person.posCode);
+
+  for (const b of BRANCHES) {
+    const list: any[] = [];
+    sales.set(b.key, list);
+    let receiptNo = 1000;
+    for (let day = start; day <= today; day = addDays(day, 1)) {
+      const dayIndex = (Date.parse(`${day}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / DAY_MS;
+      const wdFactor = WEEKDAY_FACTOR[new Date(`${day}T00:00:00Z`).getUTCDay()];
+      const trend = 1 + dayIndex * 0.003;
+      const n = Math.max(3, Math.round(b.receipts * scale * wdFactor * trend * (0.9 + r.next() * 0.2)));
+      const stat: DaySales = { net: 0, receipts: 0, cash: 0, card: 0, qty: new Map() };
+      for (let i = 0; i < n; i++) {
+        const hour = 8 + r.weighted(HOUR_WEIGHTS.map((_, h) => h), (h) => HOUR_WEIGHTS[h]);
+        const minute = hour * 60 + r.int(0, 59);
+        const soldAt = localInstant(day, minute);
+        if (soldAt.getTime() > nowMs) continue;
+        const menu = MENU.filter((m) => !m.hours || (hour >= m.hours[0] && hour < m.hours[1]));
+        const lines = r.weighted([1, 2, 3, 4], (x) => [35, 35, 20, 10][x - 1]);
+        const items: { m: MenuItem; q: number }[] = [];
+        for (let k = 0; k < lines; k++) {
+          const m = r.weighted(menu, (x) => x.weight);
+          const found = items.find((x) => x.m.code === m.code);
+          if (found) found.q += 1;
+          else items.push({ m, q: r.chance(0.15) ? 2 : 1 });
+        }
+        const gross = items.reduce((s, x) => s + x.m.price * x.q, 0);
+        const discount = r.chance(0.05) ? round2(gross * 0.1) : 0;
+        const total = round2(gross - discount);
+        const tax = round2(items.reduce((s, x) => s + (x.m.price * x.q * (gross ? total / gross : 1) * x.m.tax) / (100 + x.m.tax), 0));
+        const cancelled = r.chance(0.006);
+        const isReturn = !cancelled && r.chance(0.003);
+        const sign = isReturn ? -1 : 1;
+        const pay = r.weighted(['cash', 'card', 'meal'] as const, (x) => ({ cash: 28, card: 64, meal: 8 })[x]);
+        const who = sellers(b.key, day, minute);
+        const seller = who.length ? r.pick(who).member : null;
+        receiptNo += 1;
+        list.push({
+          externalId: `${b.key}-${day}-${i}`,
+          receiptNo: String(receiptNo),
+          soldAt: isoLocal(soldAt),
+          type: isReturn ? 'RETURN' : 'SALE',
+          status: cancelled ? 'CANCELLED' : 'COMPLETED',
+          total: sign * total,
+          discountTotal: discount || undefined,
+          taxTotal: tax,
+          items: items.map((x) => ({
+            name: x.m.name,
+            code: x.m.code,
+            category: x.m.category,
+            quantity: sign * x.q,
+            unitPrice: x.m.price,
+            total: round2(sign * x.m.price * x.q * (gross ? total / gross : 1)),
+            taxRate: x.m.tax,
+            taxLabel: `%${x.m.tax}`,
+          })),
+          payments: [{ method: PAYMENT_LABELS[pay], amount: sign * total }],
+          ...(seller ? { staff: { id: seller.person!.posCode, name: seller.name } } : {}),
+          ...demoSaleDepth(i, hour, lines),
+        });
+        if (!cancelled) {
+          stat.net += sign * total;
+          stat.receipts += 1;
+          if (pay === 'cash') stat.cash += sign * total;
+          else stat.card += sign * total;
+          if (!isReturn) for (const x of items) sold.add(x.m.code);
+          for (const x of items) stat.qty.set(x.m.code, (stat.qty.get(x.m.code) ?? 0) + sign * x.q);
+        }
+      }
+      if (b === BRANCHES[BRANCHES.length - 1] && day === addDays(today, -1)) {
+        // Rastgele üreteci tüketmez; bütün ürünleri satılmış kurulumda hiçbir şey eklemez.
+        for (const [k, m] of MENU.filter((x) => !sold.has(x.code)).entries()) {
+          const minute = 12 * 60 + 30; // her ürünün satış saatine düşer
+          const seller = sellers(b.key, day, minute)[0]?.member;
+          receiptNo += 1;
+          list.push({
+            externalId: `${b.key}-${day}-${n + k}`,
+            receiptNo: String(receiptNo),
+            soldAt: isoLocal(localInstant(day, minute)),
+            type: 'SALE',
+            status: 'COMPLETED',
+            total: m.price,
+            taxTotal: round2((m.price * m.tax) / (100 + m.tax)),
+            items: [{ name: m.name, code: m.code, category: m.category, quantity: 1, unitPrice: m.price, total: m.price, taxRate: m.tax, taxLabel: `%${m.tax}` }],
+            payments: [{ method: PAYMENT_LABELS.card, amount: m.price }],
+            ...(seller ? { staff: { id: seller.person!.posCode, name: seller.name } } : {}),
+            ...demoSaleDepth(n + k, 12, 1),
+          });
+          sold.add(m.code);
+          stat.net += m.price;
+          stat.receipts += 1;
+          stat.card += m.price;
+          stat.qty.set(m.code, (stat.qty.get(m.code) ?? 0) + 1);
+        }
+      }
+      daySales.set(`${b.key}|${day}`, stat);
+    }
+  }
+  return { sales, daySales };
+}
+
 // ---------------------------------------------------------------------------
 // Ana akış
 // ---------------------------------------------------------------------------
@@ -533,85 +656,13 @@ export async function runDemoSeed(options: DemoSeedOptions): Promise<DemoSeedRes
     keys.set(b.key, k.key ?? k.token ?? k.apiKey);
   }
 
-  const daySales = new Map<string, DaySales>(); // şube|gün
-  const sellers = (branch: DemoBranch['key'], day: string, minute: number) =>
-    plan.filter((s) => s.member.person?.branch === branch && s.day === day && s.start <= minute && minute < s.end && s.member.person.posCode);
-
-  for (const b of BRANCHES) {
-    const batch: any[] = [];
-    const flush = async () => {
-      if (!batch.length) return;
-      await api.call('POST', '/integrations/sales', { token: keys.get(b.key), body: { sales: batch.splice(0, batch.length) } });
-    };
-    let receiptNo = 1000;
-    for (let day = start; day <= today; day = addDays(day, 1)) {
-      const dayIndex = (Date.parse(`${day}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / DAY_MS;
-      const wdFactor = WEEKDAY_FACTOR[new Date(`${day}T00:00:00Z`).getUTCDay()];
-      const trend = 1 + dayIndex * 0.003;
-      const n = Math.max(3, Math.round(b.receipts * scale * wdFactor * trend * (0.9 + r.next() * 0.2)));
-      const stat: DaySales = { net: 0, receipts: 0, cash: 0, card: 0, qty: new Map() };
-      for (let i = 0; i < n; i++) {
-        const hour = 8 + r.weighted(HOUR_WEIGHTS.map((_, h) => h), (h) => HOUR_WEIGHTS[h]);
-        const minute = hour * 60 + r.int(0, 59);
-        const soldAt = localInstant(day, minute);
-        if (soldAt.getTime() > nowMs) continue;
-        const menu = MENU.filter((m) => !m.hours || (hour >= m.hours[0] && hour < m.hours[1]));
-        const lines = r.weighted([1, 2, 3, 4], (x) => [35, 35, 20, 10][x - 1]);
-        const items: { m: MenuItem; q: number }[] = [];
-        for (let k = 0; k < lines; k++) {
-          const m = r.weighted(menu, (x) => x.weight);
-          const found = items.find((x) => x.m.code === m.code);
-          if (found) found.q += 1;
-          else items.push({ m, q: r.chance(0.15) ? 2 : 1 });
-        }
-        const gross = items.reduce((s, x) => s + x.m.price * x.q, 0);
-        const discount = r.chance(0.05) ? round2(gross * 0.1) : 0;
-        const total = round2(gross - discount);
-        const tax = round2(items.reduce((s, x) => s + (x.m.price * x.q * (gross ? total / gross : 1) * x.m.tax) / (100 + x.m.tax), 0));
-        const cancelled = r.chance(0.006);
-        const isReturn = !cancelled && r.chance(0.003);
-        const sign = isReturn ? -1 : 1;
-        const pay = r.weighted(['cash', 'card', 'meal'] as const, (x) => ({ cash: 28, card: 64, meal: 8 })[x]);
-        const who = sellers(b.key, day, minute);
-        const seller = who.length ? r.pick(who).member : null;
-        receiptNo += 1;
-        batch.push({
-          externalId: `${b.key}-${day}-${i}`,
-          receiptNo: String(receiptNo),
-          soldAt: isoLocal(soldAt),
-          type: isReturn ? 'RETURN' : 'SALE',
-          status: cancelled ? 'CANCELLED' : 'COMPLETED',
-          total: sign * total,
-          discountTotal: discount || undefined,
-          taxTotal: tax,
-          items: items.map((x) => ({
-            name: x.m.name,
-            code: x.m.code,
-            category: x.m.category,
-            quantity: sign * x.q,
-            unitPrice: x.m.price,
-            total: round2(sign * x.m.price * x.q * (gross ? total / gross : 1)),
-            taxRate: x.m.tax,
-            taxLabel: `%${x.m.tax}`,
-          })),
-          payments: [{ method: PAYMENT_LABELS[pay], amount: sign * total }],
-          ...(seller ? { staff: { id: seller.person!.posCode, name: seller.name } } : {}),
-          ...demoSaleDepth(i, hour, lines),
-        });
-        if (!cancelled) {
-          stat.net += sign * total;
-          stat.receipts += 1;
-          if (pay === 'cash') stat.cash += sign * total;
-          else stat.card += sign * total;
-          for (const x of items) stat.qty.set(x.m.code, (stat.qty.get(x.m.code) ?? 0) + sign * x.q);
-        }
-        if (batch.length >= 400) await flush();
-      }
-      daySales.set(`${b.key}|${day}`, stat);
-      bump('fiş', stat.receipts);
+  const { sales, daySales } = planSales({ plan, r, scale, start, today, nowMs });
+  for (const [key, list] of sales) {
+    for (let i = 0; i < list.length; i += 400) {
+      await api.call('POST', '/integrations/sales', { token: keys.get(key), body: { sales: list.slice(i, i + 400) } });
     }
-    await flush();
   }
+  for (const st of daySales.values()) bump('fiş', st.receipts);
 
   // Garson eşleme: kasadaki kod → kişi (prim ve hedef için).
   const mappings: any = await call(owner, 'GET', `/pos-hub/sources/${source.id}/mappings?kind=STAFF`);
@@ -1001,7 +1052,7 @@ export async function removeDemo(db: PrismaService, log: (line: string) => void 
   await db.run({}, (tx) => tx.user.updateMany({ where: { id: { in: owners }, phone: DEMO_OWNER_PHONE }, data: { phone: null } }));
 }
 
-export const demoInternals = { localInstant, localDay, addDays, isoLocal, demoEmail, demoClockOut };
+export const demoInternals = { localInstant, localDay, addDays, isoLocal, demoEmail, demoClockOut, planSales, rng };
 export type { Member, Rng };
 
 /**
