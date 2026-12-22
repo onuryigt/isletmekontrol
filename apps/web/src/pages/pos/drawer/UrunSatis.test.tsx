@@ -66,7 +66,7 @@ function open(reply: (path: string) => Promise<unknown> = async () => stats(), s
   const get = vi.fn((path: string) => reply(path));
   const post = vi.fn(send);
   const lock = vi.fn();
-  const view = render(<RegisterReport api={{ drawer: { get, post } } as unknown as PosApi} state={state} lock={lock}/>);
+  const view = render(<RegisterReport api={{ drawer: { get, post } } as unknown as PosApi} state={state} memberId="u" lock={lock}/>);
   return { get, post, lock, view };
 }
 const tab = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
@@ -82,7 +82,11 @@ async function printDialog() {
 }
 const lost = () => new ApiError(0, 'Bağlantı yok');
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  // Belirsiz baskı sekme deposunda durur; bir denemeden öbürüne geçmesin.
+  sessionStorage.clear();
+});
 
 describe('ürün satış listesi', () => {
   it('kategori, adet, kilo, ikram, seçenek, iade ve ciroya geçiş sunucunun sayılarıdır', async () => {
@@ -756,4 +760,69 @@ describe('sonucu belirsiz baskı', () => {
       expect(screen.getAllByRole('rowheader')).toHaveLength(1);
     }
   });
+});
+
+it('Kasa sekmesine gidip dönünce belirsiz baskı aynı numarayla sürer', async () => {
+  let n = 0;
+  const post = vi.fn<Send>((path, body) => n++ ? queued(path, body) : Promise.reject(lost()));
+  const get = vi.fn(async (path: string) => path === '/day-end' ? state : stats());
+  render(<Drawer api={{ drawer: { get, post } } as unknown as PosApi} memberId="u" initial="report" dismiss={vi.fn()} lock={vi.fn()} onDayEnd={vi.fn()}/>);
+  await screen.findByText('₺1.130,20');
+  await printDialog();
+  fireEvent.click(inDialog('Yazdır'));
+  await within(dialog()).findByText(/Baskı sonucu alınamadı/);
+  fireEvent.keyDown(dialog(), { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Raporu yazdır' })).toBeNull());
+  fireEvent.click(screen.getByRole('tab', { name: 'Kasa' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'X raporu' }));
+  await screen.findByText('₺1.130,20');
+  await printDialog();
+  fireEvent.click(within(dialog()).getAllByRole('button').pop()!);
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+  expect(post.mock.calls[1][1].clientRequestId).toBe(post.mock.calls[0][1].clientRequestId);
+});
+
+it('sayfa yenilenince belirsiz baskı aynı numarayla sürer', async () => {
+  let n = 0;
+  const { post, view } = open(undefined, (path, body) => n++ ? queued(path, body) : Promise.reject(lost()));
+  await printDialog();
+  fireEvent.click(inDialog('Yazdır'));
+  await within(dialog()).findByText(/Baskı sonucu alınamadı/);
+  view.unmount();
+  open(undefined, post);
+  await printDialog();
+  fireEvent.click(within(dialog()).getAllByRole('button').pop()!);
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+  expect(post.mock.calls[1][1].clientRequestId).toBe(post.mock.calls[0][1].clientRequestId);
+});
+
+it('seçili kategori yeni raporda yoksa liste boş sanılmaz', async () => {
+  let only = false;
+  open(async () => stats(only ? { products: { ...products, categories: products.categories.slice(1) } } : {}));
+  await screen.findByText('₺1.130,20');
+  tab('Ürünler');
+  tab('Kahveler');
+  only = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Filtrele' }));
+  await screen.findByText('Bütün liste');
+  expect(screen.queryByText('Bu aralıkta ürün satışı yok.')).toBeNull();
+});
+
+it('bekleyen işin penceresi kimin ve hangi terminalin raporu olduğunu yazar', async () => {
+  let n = 0;
+  open(undefined, (path, body) => n++ ? queued(path, body) : Promise.reject(lost()));
+  await screen.findByText('₺1.130,20');
+  await pick('Personel', 'Ali');
+  await pick('Terminal', 'Bar');
+  fireEvent.click(screen.getByRole('button', { name: 'Filtrele' }));
+  await printDialog();
+  fireEvent.click(inDialog('Yazdır'));
+  await within(dialog()).findByText(/Baskı sonucu alınamadı/);
+  fireEvent.keyDown(dialog(), { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await pick('Personel', 'Mine');
+  fireEvent.click(screen.getByRole('button', { name: 'Filtrele' }));
+  await printDialog();
+  expect(dialog()).toHaveTextContent('Ali');
+  expect(dialog()).toHaveTextContent('Bar');
 });
