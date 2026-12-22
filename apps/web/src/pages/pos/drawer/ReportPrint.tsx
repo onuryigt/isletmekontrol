@@ -2,16 +2,16 @@ import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, Dia
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../../api/client';
 import { errorText } from '../../../components/common';
-import type { PosLanguage } from '../../../lib/posFloor';
+import { clearPrint, startPrint, type ReportJob } from './pendingReportPrint';
 import { newOpId, type PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
 import { CategoryPicker } from './ReportLists';
 import type { ProductList, ReportQuery, ReportSection, Selection } from './ReportLists.types';
 
-export type PendingPrint = { job: Job; message: string };
+export type PendingPrint = { job: ReportJob; message?: string };
 export type Printing = {
   api: PosApi; query: ReportQuery; dirty: boolean; denied(e: unknown): void;
-  pending?: PendingPrint; remember(value: PendingPrint | undefined): void;
+  pending?: PendingPrint; remember(value: PendingPrint | undefined): void; printKey?: string;
 };
 type Props = Printing & {
   products: ProductList;
@@ -21,7 +21,6 @@ type Props = Printing & {
   change(value: Selection): void;
   search: string;
 };
-type Job = ReportQuery & Selection & { clientRequestId: string; sections: ReportSection[]; language: PosLanguage };
 type Status = {
   clientRequestId: string;
   status: 'PENDING' | 'DISPATCHED' | 'PRINTED' | 'FAILED' | 'CANCELLED';
@@ -31,7 +30,7 @@ type Status = {
 };
 const ended = (s: Status) => ['PRINTED', 'FAILED', 'CANCELLED'].includes(s.status);
 
-export function ReportPrint({ api, query, dirty, denied, active, products, couriers, selection, change, search, pending, remember }: Props) {
+export function ReportPrint({ api, query, dirty, denied, active, products, couriers, selection, change, search, pending, remember, printKey }: Props) {
   const { language, t } = useLanguage();
   const [open, setOpen] = useState(false);
   const [sections, setSections] = useState<ReportSection[]>([]);
@@ -89,10 +88,12 @@ export function ReportPrint({ api, query, dirty, denied, active, products, couri
       ...query, clientRequestId: newOpId(), sections, language,
       categories: includeProducts ? selection.categories : [], options: includeProducts && selection.options,
     };
+    startPrint(printKey, job);
     try {
       const reply = await api.drawer.post<Status>('/reports/x/print', job);
       if (reply.clientRequestId !== job.clientRequestId || !['PENDING', 'DISPATCHED', 'PRINTED', 'FAILED', 'CANCELLED'].includes(reply.status)) throw new Error();
       setResult(reply);
+      clearPrint(printKey, job.clientRequestId);
       remember(undefined);
       setOpen(false);
     } catch (e) {
@@ -102,6 +103,7 @@ export function ReportPrint({ api, query, dirty, denied, active, products, couri
           : t('Baskı sonucu alınamadı. Aynı istekle yeniden deneyin.', 'Print result unknown. Retry the same request.');
         remember({ job, message });
       } else {
+        clearPrint(printKey, job.clientRequestId);
         remember(undefined);
         setError(errorText(e));
         denied(e);
@@ -135,7 +137,8 @@ export function ReportPrint({ api, query, dirty, denied, active, products, couri
       <DialogContent dividers>
         <Stack spacing={1.5}>
           {error && <Alert severity="error">{error}</Alert>}
-          {pending && !busy && <Alert severity="warning">{pending.message}</Alert>}
+          {pending && !busy && <Alert severity="warning">{pending.message ??
+            t('Baskı sonucu alınamadı. Aynı istekle yeniden deneyin.', 'Print result unknown. Retry the same request.')}</Alert>}
           {retry && <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
             {[retry.scope === 'shift' ? t('Vardiyam', 'My shift') : t('Şube', 'Branch'),
               retry.from?.replace('T', ' '), retry.to?.replace('T', ' '), ...retry.categories].filter(Boolean).join(' · ')}
@@ -162,7 +165,11 @@ export function ReportPrint({ api, query, dirty, denied, active, products, couri
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button disabled={busy} onClick={() => { remember(undefined); close(); }}>{t('Vazgeç', 'Cancel')}</Button>
+        <Button disabled={busy} onClick={() => {
+          if (retry) clearPrint(printKey, retry.clientRequestId);
+          remember(undefined);
+          close();
+        }}>{t('Vazgeç', 'Cancel')}</Button>
         <Button variant="contained" disabled={busy || !shownSections.length || invalid} onClick={send}>
           {retry ? t('Yeniden dene', 'Retry') : t('Yazdır', 'Print')}
         </Button>

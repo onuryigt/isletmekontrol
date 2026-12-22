@@ -149,7 +149,8 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
       {error && <Alert severity="error" role="alert" sx={{ mb: 1 }}>{error}</Alert>}
       {notice && <Alert severity="success">{notice}</Alert>}
       {state && <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
-        {view === 'report' && state.canReport && <RegisterReport key={state.id + ':' + memberId} api={api} state={state} lock={lock}/>}
+        {view === 'report' && state.canReport && <RegisterReport key={JSON.stringify([state.id, memberId, state.day, state.session?.id])}
+          api={api} state={state} memberId={memberId} lock={lock}/>}
         {view === 'history' && <DrawerHistory currency={currency} rows={state.timeline} tz={state.timezone}/>}
         {view !== 'history' && view !== 'report' && <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'minmax(0,1fr) 236px' } }}>
           <Stack spacing={2}>
