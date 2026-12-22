@@ -228,7 +228,10 @@ describe('gece yarısından sonra nakit', () => {
       const closed = (await end(k.M(), 0, 'Eşzamanlı deneme').expect(200)).body;
       const answers = await Promise.all(collects);
       const taken = answers.filter(r => r.status === 200).length;
-      for (const r of answers.filter(a => a.status !== 200)) expect(['DAY_CLOSED', 'DRAWER_REQUIRED']).toContain(r.body.code);
+      // Kapanış kasiyerin oturumunu da bitirir; sonra ulaşan istek 401 alır. Hiçbir ret kayıt bırakmaz (aşağıda sayılır).
+      for (const r of answers.filter(a => a.status !== 200)) {
+        expect([[409, 'DAY_CLOSED'], [409, 'DRAWER_REQUIRED'], [401, 'POS_SESSION_REQUIRED']]).toContainEqual([r.status, r.body.code]);
+      }
       expect(closed.system.cash).toBe(taken * 100);
       const { rows } = await k.db.query(`SELECT e.business_date::text AS day, count(*)::int AS n, bool_and(e.created_at < s.covers_until) AS inside
         FROM pos_account_entries e JOIN pos_drawer_sessions s ON s.id=$2 WHERE e.branch_id=$1 GROUP BY 1`, [k.A.branchId, sessionId]);
