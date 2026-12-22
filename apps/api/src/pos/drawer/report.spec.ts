@@ -130,7 +130,7 @@ describe('X ve Z dökümü', () => {
     const count = declaration({ sessionId: 'a', cash: 1560, banks: [{ name: 'Bir',amount: 750 }], mobile: 510, carryOver: 0 },system);
     await saveClosing(tx as never, {} as never, { opening: 1000, businessDate: new Date(day) } as never,
       { payments, refunds, collections, revenue: 1700, receiptTotal: 1800 } as never,system,count,0,
-      { from: now.toISOString(), to: new Date(+now + 86400000).toISOString(), status: 'PENDING', expected: 1800, devices: [] },now);
+      { from: now.toISOString(), to: new Date(+now + 86400000).toISOString(), status: 'PENDING', expected: 1800, devices: [] },now,null);
     expect(tx.posDayClose.create).toHaveBeenCalledWith({ data: expect.objectContaining({ cashTotal: 800,cardTotal: 500,total: 1800 }) });
     expect(tx.cashClosing.create).toHaveBeenCalledWith({ data: expect.objectContaining({
       systemSnapshot: expect.objectContaining({ cashAdjustment: -160, byLine: { CASH: 800, CARD: 500, ONLINE: 500 }, totalDiff: 0 }),

@@ -37,12 +37,32 @@ Kardo'nun POS kapanışında açık masa yalnızca uyarı verir, beklenen ile sa
 
 - Şube ve iş günü başına tek ortak kasa vardır. Yeniden açılış yerine devir kaydı tutulur. Ödeme alabilen terminalde `POS_TAKE_PAYMENT` ile kasa açılır. Hareketleri ve kapanışı sorumlu kasiyer veya ödeme yetkili POS yöneticisi yapar. Çekmeceyi elle açmak için `POS_CASH_DRAWER`, X ve panel için `POS_REPORTS_VIEW`, şube kuralları ve uzlaştırma için `POS_MANAGE` gerekir.
 - Gün şubenin saat diliminde, kesim saati varsa o saatte, yoksa geceye taşan çalışma düzeninde kapanış saatinde, diğer durumlarda 00.00'da başlar. Başlangıç dahil, bitiş hariçtir. Başlık son dakikayı gösterir. Tutarlar tam kuruştur.
-- Açık adisyon, bekleyen ödeme, iade, cihaz iptali, uzaktan karar veya uygulanacak onay, teslim edilmemiş kurye nakdi kapanışı durdurur. Açık adisyon ertesi güne devredilmez. Entegrasyonsuz ödeme ve hatalı fişler inceleme uyarısıdır. POS-10c kararları kendi akışında sonuçlanır. Gider düzeltmesi için yerel POS-4 onayı kullanılır.
+- Açık adisyon, bekleyen ödeme, iade, cihaz iptali, uzaktan karar veya uygulanacak onay, teslim edilmemiş kurye nakdi kapanışı durdurur. Açık adisyon ertesi güne devredilmez; tek istisna süresi dolmuş kasadır (aşağıda). Entegrasyonsuz ödeme ve hatalı fişler inceleme uyarısıdır. POS-10c kararları kendi akışında sonuçlanır. Gider düzeltmesi için yerel POS-4 onayı kullanılır.
 - Nakit, açılış ve net girişe para üstü ve nakit bahşiş düşülmüş satışlar ve nakit cari tahsilat eklenerek bulunur. Kasadan gider, başarılı nakit iade ve personele ödenen nakit dışı bahşiş düşülür. Kurye vardiyası bağlı teslimatın nakdi POS-7 ödemesinde bir kez sayılır. Kurye vardiya toplamı tekrar eklenmez. Kart ve mobilde tahsilat ve bahşiş beyana dahildir. Bir yöntemdeki açık diğerindeki fazlayla kapanmış olsa da gerekçe istenir.
 - Z'nin fiş toplamı satış eksi iadedir. Ciro dışı kalemler ciro kartında düşülür. Giriş, avans, cari tahsilat ve bahşiş satış cirosunu büyütmez. Bankalar ayrı saklanır, beyan edilen kart bunların toplamıdır. Finans kalemlerinde mobil çevrimiçine, cari satış ve diğer ödeme havale kalemine eşlenir. POS özeti özgün türleri korur.
 - `CashClosing.systemSnapshot`, satırlar, `PosDayClose`, kasa oturumu, hareket ve isteğe bağlı yazdırma işi aynı işlemde kaydedilir. Finans modülü kapalıyken de POS kapanışı çalışır. Modül açılınca aynı kayıt görünür. Aynı gün için panelde önceden oluşturulmuş kapanışın üzerine yazılmaz. Finans onayı, düzenleme ve silme için sırasıyla `FINANCE_APPROVE`, `CASH_CLOSE_EDIT`, `CASH_CLOSE_DELETE` geçerlidir. Gerekçeli yeniden açma finans beyanını düzeltir, Z kilidini kaldırmaz.
 - POS-3 tükendi işaretlerini gün sonunda temizleme ayarı ilk kurulumda kapalıdır. Açılırsa yalnız sınırsız süreli tükenme işaretleri ve sıfır kalanlar temizlenir. Uzun açık eşiği işletme ayarından gelir. Şube varsayılanları günde üç satışsız açılış, ikram oranında beş puan ve dört haftaya göre yüzde elli sapmadır.
 - Hesap sınırında terminal anahtarı ve personel oturumu veya panel hesabı, şube kapsamı, sorgu süzgeci, ilişkiler ve PostgreSQL satır güvenliği birlikte uygulanır. Şube kilidi eşzamanlı tahsilatla kapanışı sıralar. Kasa gerektiren nakit ve kapalı iş gününde satış kuralları ortak ödeme, paket ve cari yazma yollarına veritabanında uygulanır.
+
+## Gece yarısından sonra nakit
+
+Kasa açık kaldığı sürece alınan para, takvim ne derse desin kasanın açıldığı iş gününe yazılır. Gün sonu o parayı sayar.
+
+- **Süre.** Kasa, açılış gününden sonraki iş gününün sonuna kadar para alır. Gece yarısını aşan servis ve ertesi gün ilk kez giren kişi durmaz. Unutulan kasa en çok bir günü üstüne alır, haftayı yutmaz. Süre dolunca nakit satış, nakit iade, nakit cari tahsilat, giriş, çıkış ve yeni gider reddedilir. Devir ve gün sonu açık kalır. Kartlı satış sürer ve kendi iş gününe yazılır.
+- **Günün aralığı.** Önceki günün bittiği yerde başlar, kasa takvim gününü aştıysa kapandığı anda biter (`covers_until`). Art arda günler ne çakışır ne boşluk bırakır. Aralığı `drawer/session-day.ts` (`dayWindow`), bir anın gününü veritabanında `pos_business_day` verir; ikisi aynı kuraldır (`pos-kasa-gunu.e2e-spec.ts`). Satışın iş günü (`sale_set_business_date`), adisyonun günü, cari tahsilat, X, Z, gün özeti ve finans kapanışı bunu kullanır. Kasa dün açılıp gece 02.00'de kapandıysa 02.00'den sonraki satış bugünündür.
+- **Kapanmış gün.** Kapanan kasanın aralığına sonradan ödeme, tahsilat, iade ya da satış yazılmaz. Geç gelen çevrimdışı ödeme süren güne, süren kasaya düşer.
+- **Açık adisyon.** Süresi dolan kasanın gün sonu açık adisyonu beklemez; yoksa nakitle ödenecek masa ile gün sonu birbirini kilitlerdi. Adisyon açık kalır, kalanı sonraki kasada tahsil edilir, satış ödendiği güne yazılır. Süre dolmadan açık adisyon gün sonunu eskisi gibi durdurur.
+- **Ret yanıtı.** 409 `DRAWER_REQUIRED`: `reason` `NOT_OPENED` (kasa açılmamış) ya da `EXPIRED` (süresi dolmuş, `businessDate` gününün gün sonu alınmalı). 409 `DAY_CLOSED`: `businessDate`. 409 `ALREADY_OPEN`: `businessDate`, `acceptsUntil`, `expired`, `cashier`. Çevrimdışı kuyrukta ek alanlar `error.details` içindedir.
+- **Geçiş.** Göç `20270301192000_pos_gece_yarisi_nakit`. Göç anında süresi dolmuş kasalar takvim günüyle kalır. Yayın aralığında önceki sürüm kasayı takvim gününe göre sayıp kapatırsa sonraki günün satışları kendi gününe döner (`pos_till_recount`).
+
+Şubede birden çok kasa ve ayrı gün sonu işiyle birleştirirken korunacaklar:
+
+1. `pos_check_drawer` içinde oturum `business_date = bugün` ile değil, dün ile bugün arasındaki açık oturumla bulunur. Çok kasada arama ek olarak kasaya göre daralır.
+2. Kapalı gün denetimi üç güne bakar: süren gün, kapanmış adisyonun günü, paranın sayıldığı anın günü (`moment`). `closed_at IS NOT NULL` yerine `pos_day_closed` geçer.
+3. `pos_business_day`, `sale_set_business_date` ve `dayWindow` birlikte değişir. Çok kasada bir gün, o günün son kasası kapanınca biter: `pos_previous_till` herhangi bir açık kasaya, `covers_until` günün en geç kapanışına bakar.
+4. `covers_until` kapanışta yazılır; kasa ve gün aralıkları (`tillWindow`, `dayWindow`) `period` sonucundan türetilir.
+5. Ret nedenleri ve `EXPIRED` durumunda açık adisyonun devri.
+6. Göç sırası: `pos_check_drawer` işlevini iki göç de baştan yazar. Birleşik gövde en son çalışan göçte olmalı.
 
 ## POS-9 bağlantısı ve sonraki aşamaya notlar
 

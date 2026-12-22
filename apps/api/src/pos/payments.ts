@@ -47,6 +47,7 @@ import { writeMirror } from './sales-bridge';
 import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
 import { allocateOpen, distributeRefund, equalShare, isValidSplitParts, itemShares, lineShare, SERVICE_ROW, ShareError, ShareLine, unpaidNetOf } from './split';
 import { gate, isDraft, livePayments, OpsEnv, takeReason, tl, type LineRow, type TicketRowLike } from './ticket-ops';
+import { movesToOpenDay } from './drawer/session-day';
 import { clientTime, offlineCloseAt } from './offline-time';
 import { tmsg } from '../i18n/msg';
 
@@ -559,7 +560,10 @@ async function pay(env: PayEnv) {
   // Kasiyer bölme payından farklı biçimde öderse 1/n bölme biter (Kardo `Payment.js:70-83`).
   if (split?.mode === 'EQUAL' && mode !== 'SPLIT') env.ticketData.split = Prisma.DbNull;
   if (method.kind === 'UNPAID') env.event.amount = amount;
-  const done = await finishTotals(env, total, fromQueue ? offlineCloseAt(clientAt, now, { openedAt: t.openedAt, clientOpenedAt: t.clientOpenedAt }) : undefined);
+  let closeAt = fromQueue ? offlineCloseAt(clientAt, now, { openedAt: t.openedAt, clientOpenedAt: t.clientOpenedAt }) : undefined;
+  // Para süren kasaya girer; cihaz saatindeki gün kapandıysa ya da başka günse satış da süren güne yazılır.
+  if (closeAt && closeAt < now && await movesToOpenDay(tx, ctx.accountId, ctx.branchId, closeAt, now)) closeAt = now;
+  const done = await finishTotals(env, total, closeAt);
   return {
     paymentId,
     paymentMethodId: method.id,
@@ -845,6 +849,7 @@ async function refund(env: PayEnv) {
       byName: ctx.staffName,
       terminalId: ctx.terminalId,
       approvalId,
+      createdAt: now,
     },
   });
   if (!pending) {

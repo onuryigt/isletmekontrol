@@ -3,8 +3,37 @@ import { denominationTotal, normalizeDenominations } from '../../finance/finance
 import type { DayEnd } from './drawer.dto';
 import { tmsg } from '../../i18n/msg';
 
-export function conflict(code: string, message: string): never {
-  throw new ConflictException({ statusCode: 409, code, message });
+export function conflict(code: string, message: string, details: Record<string, unknown> = {}): never {
+  throw new ConflictException({ statusCode: 409, code, message, ...details });
+}
+
+const shownDay = (day: string) => day.split('-').reverse().join('.');
+
+/**
+ * Nakdin geri çevrilme nedeni. `DRAWER_REQUIRED` iki durumda döner: kasa hiç
+ * açılmamış (`NOT_OPENED`) ya da açık kasanın süresi dolmuş (`EXPIRED`, önce
+ * `businessDate` gününün gün sonu alınır).
+ */
+export const tillRequired = (expiredDay?: string) => expiredDay ? {
+  code: 'DRAWER_REQUIRED', reason: 'EXPIRED', businessDate: expiredDay,
+  message: tmsg('Kasa {tarih} gününden beri açık ve süresi doldu. Önce bu günün gün sonunu alın, sonra kasayı yeniden başlatın.', { tarih: shownDay(expiredDay) }),
+} : { code: 'DRAWER_REQUIRED', reason: 'NOT_OPENED', message: tmsg('Nakit işlem için kasayı başlatın.') };
+
+export const dayClosed = (day?: string) => day ? {
+  code: 'DAY_CLOSED', businessDate: day,
+  message: tmsg('{tarih} iş günü kapandı. Yeni satış, tahsilat ve iade sonraki iş gününde yapılır.', { tarih: shownDay(day) }),
+} : { code: 'DAY_CLOSED', message: tmsg('Bu iş günü kapandı.') };
+
+/** `pos_check_drawer` tetikleyicisinin hatası; başka hataysa null. Yanıt ve çevrimdışı kuyruk aynı alanları döner. */
+export function tillRefusal(e: unknown) {
+  if (!(e instanceof Error) || !e.name.startsWith('PrismaClient')) return null;
+  const found = /POS8_(DRAWER_REQUIRED|DAY_CLOSED)(?::(?:NOT_OPENED|EXPIRED))?(?::(\d{4}-\d\d-\d\d))?/.exec(e.message);
+  if (!found) return null;
+  return found[1] === 'DAY_CLOSED' ? dayClosed(found[2]) : tillRequired(found[2]);
+}
+
+export function refuse({ code, message, ...details }: { code: string; message: string } & Record<string, unknown>): never {
+  conflict(code, message, details);
 }
 
 export function reason(value?: string) {
@@ -74,9 +103,10 @@ export function mean(tickets: { total: number; account: boolean; treat: boolean 
   return rows.length ? Math.round(sum(rows, t => t.total) / rows.length) : 0;
 }
 
-export function checkEnd(checks: { pending: number; pendingVoid: number; approvals: number; couriers?: number; open: unknown[] }) {
+/** `expired`: süresi dolan kasa açık adisyonu beklemez; adisyon açık kalır ve sonraki kasada tahsil edilir. */
+export function checkEnd(checks: { pending: number; pendingVoid: number; approvals: number; couriers?: number; open: unknown[] }, expired = false) {
   if (checks.pending || checks.pendingVoid) conflict('PENDING_PAYMENTS', tmsg('Bekleyen ödeme, iade veya cihaz iptalini sonuçlandırın.'));
   if (checks.couriers) conflict('COURIER_CASH_PENDING', tmsg('Nakit taşıyan kuryelerin vardiyalarını kapatın.'));
   if (checks.approvals) conflict('PENDING_APPROVALS', tmsg('Önce bekleyen yönetici onaylarını sonuçlandırın.'));
-  if (checks.open.length) conflict('OPEN_TICKETS', tmsg('Önce açık adisyonları kapatın.'));
+  if (checks.open.length && !expired) conflict('OPEN_TICKETS', tmsg('Önce açık adisyonları kapatın.'));
 }
