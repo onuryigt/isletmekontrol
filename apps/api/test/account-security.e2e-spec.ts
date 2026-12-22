@@ -600,7 +600,7 @@ describe('oturum yenileme', () => {
     await other.connect();
     try {
       /** Parola değişikliği kaydedilmeden başlayan giriş, değişiklik kaydedilince sonuçlanır. */
-      const raceWithChange = async (start: () => PromiseLike<request.Response>) => {
+      const raceWithChange = async (start: () => PromiseLike<request.Response>, message: string) => {
         const before = await sessionCount(owner.userId);
         const { password_hash: hash } = (await db.query('SELECT password_hash FROM users WHERE id = $1', [owner.userId])).rows[0];
         await other.query('BEGIN');
@@ -612,18 +612,21 @@ describe('oturum yenileme', () => {
         expect({ status: res.status, code: res.body.code, message: res.body.message, waited }).toEqual({
           status: 401,
           code: undefined,
-          message: 'Parolanız değişti, yeniden giriş yapın.',
+          message,
           waited: true,
         });
         expect(await sessionCount(owner.userId)).toBe(before);
         await db.query('UPDATE users SET password_hash = $2, password_changed_at = NULL WHERE id = $1', [owner.userId, hash]);
       };
       const start = () => request(app.getHttpServer()).post('/auth/login').send({ email: owner.email, password: PASSWORD });
-      await raceWithChange(start);
+      await raceWithChange(start, 'Parolanız değişti, yeniden giriş yapın.');
       const secret = await enableTwoFactor(owner.token);
       const { challenge } = (await start().expect(200)).body;
       await resetStep(owner.userId);
-      await raceWithChange(() => secondStep(challenge, totpCode(secret)));
+      // İkinci adım kişi kaydını baştan kilitler: parola kodla birlikte denetlenir, kod harcanmaz ve hatalı deneme sayılmaz.
+      await raceWithChange(() => secondStep(challenge, totpCode(secret)), 'Giriş adımının süresi doldu. Yeniden giriş yapın.');
+      expect((await db.query('SELECT totp_last_step FROM users WHERE id = $1', [owner.userId])).rows[0].totp_last_step).toBeNull();
+      expect((await db.query("SELECT count(*)::int AS n FROM user_security_events WHERE user_id = $1 AND kind = 'TWO_FACTOR_FAILED'", [owner.userId])).rows[0].n).toBe(0);
     } finally {
       await other.end();
     }
