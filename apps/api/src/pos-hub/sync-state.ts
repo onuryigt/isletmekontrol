@@ -24,3 +24,7 @@ export function syncStateOf(raw: unknown): SyncState {
     adapter: o.adapter,
   };
 }
+
+/** Kaynak kullanıcı eliyle ya da geçmiş aktarımı bitince durduruldu mu? */
+export const sourcePaused = (s: { kind: string; pausedAt: Date | null; syncState: unknown }) =>
+  !!s.pausedAt || (s.kind === 'PULL' && syncStateOf(s.syncState).paused);

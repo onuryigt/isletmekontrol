@@ -23,7 +23,7 @@ import { costRatio, laborFor, RateBook } from '../payroll/cost';
 import { dayStartIn } from '../reports/period';
 import { dayIn } from '../workforce/dates';
 import { BREAK_SELECT } from '../workforce/breaks';
-import { syncStateOf } from '../pos-hub/sync-state';
+import { sourcePaused } from '../pos-hub/sync-state';
 import { readLayer } from '../pos/settings';
 import { WorkingDay, weekSpans } from '../settings/working-hours';
 import { MISSING_CLOCK_OUT_HOURS } from './attention';
@@ -353,7 +353,9 @@ export class PanoService {
       const nameOf = new Map(branches.map((b) => [b.id, b.name]));
       const wholeBusiness = new Set(businessIds.filter((id) => access.coversBusiness('SALES_VIEW', id)));
       const sources = rows.filter((s) => s.branchId || wholeBusiness.has(s.businessId)).map((s) => {
-        const state = freshnessOf(s, now);
+        // Durdurulan kaynak veri göndermez; önceki bağlantı hatası artık uyarı değildir.
+        const paused = sourcePaused(s);
+        const state = freshnessOf(paused ? { ...s, lastSyncError: null } : s, now);
         return {
           id: s.id,
           name: s.name,
@@ -363,6 +365,7 @@ export class PanoService {
           minutesSince: s.lastDataAt ? Math.floor((now.getTime() - s.lastDataAt.getTime()) / 60_000) : null,
           staleAfterMinutes: s.staleAfterMinutes,
           state,
+          paused,
           error: state === 'ERROR' ? (s.lastSyncError ?? '').slice(0, 200) : null,
         };
       });
@@ -398,7 +401,7 @@ export class PanoService {
       const sourceOf = new Map<string, FreshnessSource>();
       const boundTo = new Map<string, FreshnessSource[]>();
       for (const { id, branchId, ...s } of rows) {
-        const source: FreshnessSource = { ...s, businessWide: !branchId, paused: !!s.pausedAt || (s.kind === 'PULL' && syncStateOf(s.syncState).paused) };
+        const source: FreshnessSource = { ...s, businessWide: !branchId, paused: sourcePaused(s) };
         sourceOf.set(id, source);
         if (branchId) boundTo.set(branchId, [...(boundTo.get(branchId) ?? []), source]);
       }

@@ -114,6 +114,21 @@ describe('anasayfa: şube kartları', () => {
       expect(res.counts).toEqual({ FRESH: 1, LATE: 1, STALE: 0, NEVER: 0, ERROR: 0 });
     });
 
+    it('durdurulan kaynak eski bağlantı hatası için uyarı üretmez; yeniden açılınca uyarı döner', async () => {
+      await db.query(`UPDATE sales_sources SET last_sync_error = 'bağlantı reddedildi', sync_failures = 3 WHERE id = $1`, [bound]);
+      const warned = async () => (await api(A).get('/overview/today').expect(200)).body.attention.items.some((i: any) => i.id === `pos-stale:${bound}`);
+      const source = async () => (await freshness()).sources.find((s: any) => s.id === bound);
+      expect(await source()).toMatchObject({ state: 'ERROR', paused: false, error: 'bağlantı reddedildi' });
+      expect(await warned()).toBe(true);
+      await db.query(`UPDATE sales_sources SET paused_at = now() WHERE id = $1`, [bound]);
+      expect(await source()).toMatchObject({ state: 'LATE', paused: true, error: null });
+      expect((await freshness()).counts.ERROR).toBe(0);
+      expect(await warned()).toBe(false);
+      await db.query(`UPDATE sales_sources SET paused_at = NULL WHERE id = $1`, [bound]);
+      expect(await warned()).toBe(true);
+      await db.query(`UPDATE sales_sources SET last_sync_error = NULL, sync_failures = 0 WHERE id = $1`, [bound]);
+    });
+
     it('iptal edilen satış son satış sayılmaz, iade sayılır; süzgeç satırları daraltır', async () => {
       await push(wide, kadikoyId, [{ soldAt: minutesAgo(3).toISOString(), total: 10, type: 'RETURN' }, { soldAt: minutesAgo(1).toISOString(), total: 50, status: 'CANCELLED' }]);
       const res = await freshness(A, { branchId: kadikoyId });
