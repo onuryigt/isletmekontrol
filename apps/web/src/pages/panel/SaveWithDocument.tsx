@@ -13,7 +13,7 @@ type Body = Record<string, unknown>;
 type Options<T> = {
   create?: boolean;
   resume?: FinancialRetry;
-  beforeCreate?(retry: FinancialRetry, body: Body): void;
+  beforeCreate?(retry: FinancialRetry, body: Body): void | Promise<void>;
   onRejected?(): void;
   write(api: Api, body: Body, init?: RequestInitExtra): Promise<T>;
   path(id: string): string;
