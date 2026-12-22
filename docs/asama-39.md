@@ -261,6 +261,10 @@ almamalıdır (ayrılış tarihi ve nedeni silinir, pasif kişinin PIN'i yeniden
   e-postası, telefonu ve fotoğrafı girmez; PIN yenilemek açık formu düşürmez.
   Kişi aynı hale dönerse sürüm de eskisi olur.
 
+Sahiplik devri `expectedVersion` almaz; iki kişiyi de kilitledikten sonra okur.
+O sırada ayrılışı ya da pasifliği kaydedilen kişiye sahiplik geçmez (400), hesap
+sahipsiz kalmaz.
+
 **Yeniden işe alma:** `PATCH /members/:id` içindeki `status: "ACTIVE"` ayrılmış
 kişiyi yeniden işe alır ve ayrılış bilgisini siler. Sürüm gönderilmediğinde
 sunucu, ayrılmış kişinin formunda "Etkin" anahtarını açan yöneticiyi kişiyi

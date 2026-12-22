@@ -248,6 +248,60 @@ describe('kişi sürümü', () => {
       for (const [id, v] of before) expect(after.get(id)).not.toBe(v);
     });
 
+    describe('sahiplik devri kişi değişikliğiyle yarışırsa', () => {
+      const waiting = async (count: number) => {
+        for (let i = 0; i < 1600; i += 1) {
+          const { rows } = await db.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
+          if (rows[0].n >= count) return;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        throw new Error('İstek kilitte beklemedi.');
+      };
+      const setup = async (name: string) => {
+        const O = await signup(app, name);
+        const heir = await invite('Şube Müdürü', [{ branchId: O.branchId }], 'Devralan', O);
+        const newRoleId = (await api(O, O).get('/roles').expect(200)).body.find((r: { name: string }) => r.name === 'İşletme Yöneticisi').id;
+        const transfer = () => api(O, O).post('/account/ownership-transfer').send({ membershipId: heir.membershipId, password: 'parola-12345', newRoleId });
+        const owners = async () =>
+          (await db.query('SELECT m.id, m.status FROM memberships m JOIN roles r ON r.id = m.role_id WHERE m.account_id = $1 AND r.is_owner', [O.accountId])).rows;
+        return { O, heir: heir.membershipId, transfer, owners };
+      };
+      /** Kişinin satırını tutar, istekler sıraya girince `change` ile bırakır. */
+      const held = async (id: string, sends: (() => Test)[], change?: string) => {
+        const sent: Promise<Response>[] = [];
+        await holder.query('BEGIN');
+        try {
+          await holder.query('SELECT 1 FROM memberships WHERE id = $1 FOR UPDATE', [id]);
+          for (const send of sends) {
+            sent.push(send().then((r) => r));
+            void sent.at(-1)!.catch(() => undefined);
+            await waiting(sent.length);
+          }
+          if (change) await holder.query(change, [id]);
+          await holder.query('COMMIT');
+        } catch (e) {
+          await holder.query('ROLLBACK');
+          throw e;
+        }
+        return Promise.all(sent);
+      };
+
+      it('ikisi de sırayla kaydedilir, birbirini kilitlemez', async () => {
+        const { O, heir, transfer, owners } = await setup('Kilit Kafe');
+        const results = await held(heir, [() => api(O, O).patch(`/personnel/people/${heir}/employment`).send({ shiftEnabled: false }), transfer]);
+        expect(results.map((r) => r.status)).toEqual([200, 200]);
+        expect(await owners()).toEqual([{ id: heir, status: 'ACTIVE' }]);
+      });
+
+      it('o sırada ayrılışı kaydedilen kişiye sahiplik geçmez; hesap sahipsiz kalmaz', async () => {
+        const { heir, transfer, owners } = await setup('Sahipsiz Kafe');
+        const before = await owners();
+        const [res] = await held(heir, [transfer], "UPDATE memberships SET status = 'DISABLED', left_on = '2026-02-02', leave_reason = 'RESIGNED', departed_at = now() WHERE id = $1");
+        expect(res.status).toBe(400);
+        expect(await owners()).toEqual(before);
+      });
+    });
+
     it('sürümü bilmeyen bir yazma da gizlenemez: her alan veritabanında tek tek değiştirilir', async () => {
       const p = await add();
       const other = (await db.query('SELECT user_id FROM memberships WHERE id = $1', [(await add()).id])).rows[0].user_id;
