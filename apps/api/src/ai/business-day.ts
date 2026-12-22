@@ -31,6 +31,13 @@ export function windows(branchIds: string[], now: Date) {
   )`;
 }
 
+/** Şubelerin süren iş günlerinin en ilerisi; "dün" ve "bu hafta" buna göre bulunur. */
+export async function latestWorkday(tx: Tx, branchIds: string[], now: Date): Promise<string | null> {
+  if (!branchIds.length) return null;
+  const [row] = await tx.$queryRaw<{ day: string | null }[]>(Prisma.sql`${windows(branchIds, now)} SELECT MAX(workday)::text AS day FROM days`);
+  return row?.day ?? null;
+}
+
 const today = Prisma.sql`FROM days d JOIN sales s ON s.branch_id = d.id AND s.business_date = d.workday
   AND s.status = 'COMPLETED' AND s.sold_at <= d.until`;
 

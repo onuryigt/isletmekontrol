@@ -108,10 +108,13 @@ describe('İşletme asistanı', () => {
     for (const data of [null, {}, { asOf, grounding: 'data' }, { ...full, grounding: 'none' }, { ...full, asOf: 'dün' }, { ...full, answered: { ...answered, period: { ...answered.period, from: '2026-12-01' } } }]) {
       expect(answeredScope('sales_by_category', data, now)).toBeNull();
     }
-    expect(answeredScope('revenue_today', { asOf, grounding: 'data' }, now)).toEqual({ at: new Date(asOf) });
+    const daily = { asOf, grounding: 'data', answered: { units: 'x' } };
+    expect(answeredScope('revenue_today', daily, now)).toEqual({ at: new Date(asOf), answered: { units: 'x' } });
+    // Kapsadığı şubeler bilinmeyen günlük yanıt da yorumlanmaz.
+    expect(answeredScope('revenue_today', { asOf, grounding: 'data' }, now)).toBeNull();
     // İstanbul'da gün değişti.
-    expect(answeredScope('overdue_invoices', { asOf, grounding: 'data' }, now)).toBeNull();
-    expect(answeredScope('overdue_invoices', { asOf, grounding: 'data' }, new Date('2026-12-31T20:40:00Z'))).not.toBeNull();
+    expect(answeredScope('overdue_invoices', daily, now)).toBeNull();
+    expect(answeredScope('overdue_invoices', daily, new Date('2026-12-31T20:40:00Z'))).not.toBeNull();
   });
 
   it('farklı para birimlerini toplamaz ve yalnız iade olan günü atlamaz', () => {

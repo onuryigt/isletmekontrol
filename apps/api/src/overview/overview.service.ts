@@ -13,7 +13,8 @@
  *    maliyeti çıkaramaz (oran, iki izni de olmayana hiç gösterilmez).
  *  - İkisi de yoksa 403.
  * Ciro satışın kayıtlı iş gününe yazılır ve ciro dışı tutarı saymaz (satış
- * raporlarıyla aynı). Personel süresi her şubenin kendi saat dilimindeki
+ * raporlarıyla aynı). Gün verilmezse her şubenin süren iş günü alınır: kesim
+ * saatinden önce hâlâ önceki gündür. Personel süresi her şubenin kendi saat dilimindeki
  * takvim gününden gelir. Arşivlenmiş şubeler dahil edilmez.
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -22,7 +23,7 @@ import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
-import { businessClock, businessDayShift, localClock, zonedInstant } from '../common/clock';
+import { localClock, recordedClock, recordedDayShift, zonedInstant } from '../common/clock';
 import { costRatio, LaborFigures, laborFor, RateBook } from '../payroll/cost';
 import { dayStartIn } from '../reports/period';
 import { expectedShare, expectedSoFar } from '../sales/intraday';
@@ -46,6 +47,9 @@ interface OvBranch {
   businessId: string;
   businessName: string;
   timezone: string;
+  /** Kayıtlı iş gününün kayması (dakika) ve şu an süren iş günü. */
+  shift: number;
+  today: string;
 }
 
 export const DAY_KEYS = ['day', 'previousDay', 'lastWeek'] as const;
@@ -114,21 +118,19 @@ export class OverviewService {
    * İzinle kapsanan, filtreye uyan aktif şubeler. Filtre bu izinle
    * kapsanmıyorsa null (o bölüm gösterilmez).
    */
-  private async branches(tx: Tx, access: Access, permission: string, q: OverviewQuery): Promise<OvBranch[] | null> {
+  private async branches(tx: Tx, access: Access, permission: string, q: OverviewQuery, now: Date): Promise<OvBranch[] | null> {
     const where = access.branchWhere(permission);
     if (!where) return null;
     const rows = await tx.branch.findMany({
       where: { AND: [where, { archivedAt: null, business: { archivedAt: null } }] },
-      include: { business: { select: { name: true, timezone: true } } },
+      include: { business: { select: { name: true, timezone: true } }, salesTarget: { select: { openHour: true, closeHour: true } } },
       orderBy: [{ business: { name: 'asc' } }, { name: 'asc' }],
     });
-    let list: OvBranch[] = rows.map((b) => ({
-      id: b.id,
-      name: b.name,
-      businessId: b.businessId,
-      businessName: b.business.name,
-      timezone: b.timezone ?? b.business.timezone,
-    }));
+    let list: OvBranch[] = rows.map((b) => {
+      const timezone = b.timezone ?? b.business.timezone;
+      const shift = recordedDayShift(b.dayCutoffHour, b.salesTarget);
+      return { id: b.id, name: b.name, businessId: b.businessId, businessName: b.business.name, timezone, shift, today: recordedClock(now, timezone, shift).day };
+    });
     if (q.businessId) {
       list = list.filter((b) => b.businessId === q.businessId);
       if (!list.length && !access.coversBusiness(permission, q.businessId)) return null;
@@ -153,23 +155,29 @@ export class OverviewService {
         const b = await tx.branch.findUnique({ where: { id: q.branchId }, select: { id: true } });
         if (!b) throw new NotFoundException('Şube bulunamadı.');
       }
-      const salesBranches = canSales ? await this.branches(tx, access, 'SALES_VIEW', q) : null;
-      const payBranches = canPay ? await this.branches(tx, access, 'PAYROLL_VIEW', q) : null;
+      const salesBranches = canSales ? await this.branches(tx, access, 'SALES_VIEW', q, now) : null;
+      const payBranches = canPay ? await this.branches(tx, access, 'PAYROLL_VIEW', q, now) : null;
       if (!salesBranches && !payBranches) throw new ForbiddenException('Bu işletme ya da şubeyi göremezsiniz.');
 
       const timeZone = (salesBranches?.[0] ?? payBranches?.[0])?.timezone ?? DEFAULT_TZ;
-      const todayStr = dayIn(now, timeZone);
+      const all = [...(salesBranches ?? []), ...(payBranches ?? [])];
+      const latest = (days: string[]) => days.reduce((a, d) => (d > a ? d : a), days[0] ?? dayIn(now, timeZone));
+      const todayStr = latest(all.map((b) => b.today));
       const dayStr = q.day ?? todayStr;
       const dayDate = parseDay(dayStr);
       if (!dayDate) throw new BadRequestException('Tarih geçersiz (YYYY-AA-GG).');
-      if (dayStr > todayStr) throw new BadRequestException('Gelecekteki bir gün seçilemez.');
+      // Gece yarısından sonra takvimin bugünü seçilebilir; kesim saatine kadar boştur.
+      if (dayStr > latest(all.map((b) => dayIn(now, b.timezone)))) throw new BadRequestException('Gelecekteki bir gün seçilemez.');
       const isToday = dayStr === todayStr;
-      const dates: Record<DayKey, Date> = {
-        day: dayDate,
-        previousDay: new Date(dayDate.getTime() - DAY),
-        lastWeek: new Date(dayDate.getTime() - 7 * DAY),
-      };
+      const datesOf = (day: Date): Record<DayKey, Date> => ({
+        day,
+        previousDay: new Date(day.getTime() - DAY),
+        lastWeek: new Date(day.getTime() - 7 * DAY),
+      });
+      const dates = datesOf(dayDate);
       const windowsOf = (b: OvBranch) => {
+        // Gün seçilmediyse her şube kendi süren iş günüyle sayılır.
+        const dates = datesOf(q.day ? dayDate : parseDay(b.today)!);
         const w = {} as Record<WindowKey, { start: Date; end: Date; day: Date } | undefined>;
         for (const k of DAY_KEYS) {
           w[k] = { start: dayStartIn(dates[k], b.timezone), end: dayStartIn(new Date(dates[k].getTime() + DAY), b.timezone), day: dates[k] };
@@ -184,7 +192,7 @@ export class OverviewService {
 
       const sales = salesBranches ? await this.sales(tx, salesBranches, windowsOf, isToday) : null;
       const labor = payBranches ? await this.labor(tx, payBranches, windowsOf, now, sales) : null;
-      const target = sales && salesBranches ? await this.targets(tx, salesBranches, dayDate, sales, isToday ? { now, dayStr } : null) : null;
+      const target = sales && salesBranches ? await this.targets(tx, salesBranches, (b) => windowsOf(b).day!.day, sales, isToday ? now : null) : null;
       const hourly = sales && salesBranches ? await this.hourly(tx, salesBranches, windowsOf, isToday ? now : null) : null;
 
       return {
@@ -208,39 +216,37 @@ export class OverviewService {
    * Bugün seçiliyse her şube için "bu saate kadar beklenen" ciro da
    * hesaplanır: günlük hedefin, şubenin son haftalardaki aynı günde bu saate
    * kadar yaptığı payı (gün içi hedef uyarısıyla aynı hesap, bkz.
-   * sales/intraday.ts). Gece yarısını geçen şubede iş günü henüz
-   * başlamadıysa beklenen 0'dır.
+   * sales/intraday.ts). Seçilen iş günü henüz başlamadıysa beklenen 0'dır.
    */
   private async targets(
     tx: Tx,
     branches: OvBranch[],
-    day: Date,
+    dayOf: (b: OvBranch) => Date,
     sales: NonNullable<Awaited<ReturnType<OverviewService['sales']>>>,
-    today: { now: Date; dayStr: string } | null,
+    now: Date | null,
   ) {
     const rows = await tx.branchSalesTarget.findMany({
       where: { branchId: { in: branches.map((b) => b.id) } },
       select: { branchId: true, dailyAmounts: true, openHour: true, closeHour: true },
     });
     const net = new Map(sales.branches.map((b) => [b.id, b.day.net]));
-    const tzOf = new Map(branches.map((b) => [b.id, b.timezone]));
+    const branchOf = new Map(branches.map((b) => [b.id, b]));
     const list: { branchId: string; target: number; net: number; achievement: number; expectedNow: number | null }[] = [];
     for (const r of rows) {
+      const b = branchOf.get(r.branchId)!;
+      const day = dayOf(b);
       const target = targetOn(r.dailyAmounts, day);
       if (target === null) continue;
       const n = net.get(r.branchId) ?? 0;
       let expectedNow: number | null = null;
-      if (today) {
-        const tz = tzOf.get(r.branchId) ?? DEFAULT_TZ;
-        const hours = { openHour: r.openHour, closeHour: r.closeHour };
-        const local = businessClock(today.now, tz, hours);
-        if (local.day < today.dayStr) {
-          expectedNow = 0;
+      if (now) {
+        const dayStr = day.toISOString().slice(0, 10);
+        const local = recordedClock(now, b.timezone, b.shift);
+        if (local.day !== dayStr) {
+          expectedNow = local.day < dayStr ? 0 : target;
         } else {
-          const shift = businessDayShift(hours);
-          const start = zonedInstant(local.day, shift, tz);
-          const profile = await branchHourlyProfile(tx, r.branchId, start, tz, weekdayIndex(day) + 1);
-          expectedNow = expectedSoFar(target, expectedShare(hours, local.minute, profile.hourly, profile.days));
+          const profile = await branchHourlyProfile(tx, r.branchId, zonedInstant(dayStr, b.shift, b.timezone), b.timezone, weekdayIndex(day) + 1);
+          expectedNow = expectedSoFar(target, expectedShare(r, local.minute, profile.hourly, profile.days, b.shift));
         }
       }
       list.push({ branchId: r.branchId, target, net: n, achievement: achievement(n, target), expectedNow });
@@ -248,7 +254,7 @@ export class OverviewService {
     if (!list.length) return null;
     const target = list.reduce((a, r) => a + r.target, 0);
     const n = list.reduce((a, r) => a + r.net, 0);
-    const expectedNow = today ? list.reduce((a, r) => a + (r.expectedNow ?? 0), 0) : null;
+    const expectedNow = now ? list.reduce((a, r) => a + (r.expectedNow ?? 0), 0) : null;
     return { target, net: n, achievement: achievement(n, target), expectedNow, branches: list };
   }
 
@@ -256,6 +262,7 @@ export class OverviewService {
    * Saatlik net ciro: seçilen iş günü ve geçen haftanın aynı günü, şubenin
    * saatiyle (0-23; gece yarısını geçen satış 1, 2 gibi kendi saatindedir).
    * Bugün seçiliyse `currentHour` şu anki saattir (grafikte henüz bitmemiş saat).
+   * Gece yarısından sonra süren iş gününde null'dır: akşam saatleri gelecek değildir.
    */
   private async hourly(
     tx: Tx,
@@ -272,7 +279,10 @@ export class OverviewService {
       for (const k of keys) {
         values.push(Prisma.sql`(${b.id}::uuid, ${k}::text, ${b.timezone}::text, ${w[k]!.day.toISOString().slice(0, 10)}::date)`);
       }
-      if (now && currentHour === null) currentHour = Math.floor(localClock(now, b.timezone).minute / 60);
+      if (now && b === branches[0]) {
+        const local = localClock(now, b.timezone);
+        currentHour = local.day === w.day!.day.toISOString().slice(0, 10) ? Math.floor(local.minute / 60) : null;
+      }
     }
     if (values.length) {
       const rows = await tx.$queryRaw<{ k: string; h: number; net: number }[]>(Prisma.sql`

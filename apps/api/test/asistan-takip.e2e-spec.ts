@@ -200,6 +200,46 @@ describe('asistan takip sorusu', () => {
     expect(none.messages[1].suggestions ?? []).not.toContainEqual(expect.objectContaining({ key: 'sales_by_category' }));
   });
 
+  it('art arda yorumların hepsi ilk raporun kapsamını kullanır', async () => {
+    for (const [text, tool] of [['Geçen ay Kadıköy şubesinde kategori ciroları', 'sales_by_category'], ['Bugün ciro ne kadar?', 'revenue_today']] as const) {
+      const q = await first(text);
+      for (const [i, ask] of ['Bunu yorumla', 'Neden böyle?', 'Ne yapmalıyım?'].entries()) {
+        const r = await follow(q.conversationId, new Date(NEW_YEAR.getTime() + i * 60_000), ask);
+        expect(r.credits).toBeGreaterThan(0);
+        expect(context()).toMatchObject({ tool, table: q.answer.table });
+        expect(context().tarih).toContain('31 Aralık 2026');
+        expect(r.messages[1]).toMatchObject({ intent: 'free', grounding: 'data' });
+        expect(JSON.stringify(r.messages)).not.toMatch(/"basis"|"answered"|"units"/);
+      }
+    }
+  });
+
+  it('yorumda dayanılan raporun kapsamı yoksa sonraki yorum da ücretsiz geri çevrilir', async () => {
+    const q = await first('Geçen ay kategori ciroları');
+    await follow(q.conversationId);
+    await db.query("UPDATE ai_messages SET data = data - 'answered' WHERE conversation_id=$1", [q.conversationId]);
+    await asksAgain(() => follow(q.conversationId, new Date(NEW_YEAR.getTime() + 60_000)), 'sales_by_category');
+    await asksAgain(() => follow(q.conversationId, new Date(NEW_YEAR.getTime() + 120_000)), 'sales_by_category');
+
+    // Dayanağı saklanmamış eski yorumların ardındaki rapor bulunur.
+    const older = await first('Geçen ay kategori ciroları');
+    await follow(older.conversationId);
+    await follow(older.conversationId, new Date(NEW_YEAR.getTime() + 60_000));
+    await db.query("UPDATE ai_messages SET data = data - 'basis' - 'answered' WHERE conversation_id=$1 AND intent='free'", [older.conversationId]);
+    expect((await follow(older.conversationId, new Date(NEW_YEAR.getTime() + 120_000))).credits).toBeGreaterThan(0);
+    expect(context().table).toEqual(older.answer.table);
+    await db.query("UPDATE ai_messages SET data = data - 'basis' - 'answered' WHERE conversation_id=$1", [older.conversationId]);
+    await asksAgain(() => follow(older.conversationId, new Date(NEW_YEAR.getTime() + 180_000)), 'sales_by_category');
+  });
+
+  it('araya giren serbest sorudan sonra önceki rapor yorumlanmış sayılmaz', async () => {
+    const q = await first('Geçen ay kategori ciroları');
+    await follow(q.conversationId, NEW_YEAR, 'Hava nasıl olacak?');
+    expect(provider.calls.at(-1)?.context).toBeNull();
+    await follow(q.conversationId, new Date(NEW_YEAR.getTime() + 60_000));
+    expect(provider.calls.at(-1)?.context).toBeNull();
+  });
+
   // Yeni şube hesap kapsamını değiştirmez; bu yüzden en sonda.
   it('kapsanan şubeler değiştiyse yeni soru istenir', async () => {
     const all = await first('Geçen ay kategori ciroları');
@@ -208,5 +248,33 @@ describe('asistan takip sorusu', () => {
     await asksAgain(() => follow(all.conversationId), 'sales_by_category');
     await follow(one.conversationId);
     expect(context().table).toEqual(one.answer.table);
+  });
+
+  it('şube arşivlendiyse günlük ciro yeniden sorulur; ay gideri arşivdeki şubeyle aynı kalır', async () => {
+    const id = randomUUID();
+    await db.query(
+      `INSERT INTO sales(id,account_id,business_id,branch_id,source_id,external_id,sold_at,type,status,total,currency,updated_at)
+       SELECT $1::uuid,account_id,business_id,$2::uuid,source_id,($1::uuid)::text,'2026-12-31T18:00:00','SALE','COMPLETED',10000,'TRY',now() FROM sales WHERE account_id=$3 LIMIT 1`,
+      [id, kadikoy, A.accountId],
+    );
+    await db.query(
+      `INSERT INTO expenses(id,account_id,business_id,branch_id,category_id,business_date,amount,payment_method,created_by_name,updated_at)
+       SELECT gen_random_uuid(),account_id,business_id,$1::uuid,category_id,'2026-12-10',10000,'CASH','Test',now() FROM expenses WHERE account_id=$2 LIMIT 1`,
+      [kadikoy, A.accountId],
+    );
+    const today = await first('Bugün ciro ne kadar?');
+    expect(today.answer.content).toContain('544,00 TL');
+    const repeated = await first('Bugün ciro ne kadar?');
+    await follow(repeated.conversationId, new Date(NIGHT.getTime() + 60_000));
+    const spent = await first('Bu ay giderler ne kadar?');
+    expect(spent.answer.content).toContain('223,00 TL');
+
+    await db.query('UPDATE branches SET archived_at = now() WHERE id = $1', [kadikoy]);
+    const r = await asksAgain(() => follow(today.conversationId), 'revenue_today');
+    expect(r.messages[1].content).toContain('şubeleri artık aynı değil');
+    await asksAgain(() => follow(repeated.conversationId), 'revenue_today');
+    await follow(spent.conversationId);
+    expect(context().tool).toBe('expenses_month');
+    expect(context().text).toContain('223,00 TL');
   });
 });

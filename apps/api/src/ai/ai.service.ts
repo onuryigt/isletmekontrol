@@ -26,7 +26,7 @@ import { dayIn } from '../workforce/dates';
 import { ShiftSuggestService } from '../workforce/shift-suggest.service';
 import { AiFeatureKey, balanceOf, ensureMonthlyGrant, estimateUnits, FEATURE_LABEL, KIND_LABEL, memberUsage, releaseCall, reserveCall, settleCall, walletLock } from './ai-ledger';
 import { AskDto, ConversationQueryDto, ShiftExplainDto, UpdateAiSettingsDto, UpdateConversationDto, UsageQueryDto } from './ai.dto';
-import { analysisTool, answeredScope, conversationScope, savedScope } from './conversation-scope';
+import { analysisTool, answeredScope, type Basis, commentedReport, conversationScope, savedScope } from './conversation-scope';
 import { rangeText } from './period';
 import { TOPIC_LABEL, TOPICS, topicOf } from './topics';
 import { CATEGORY_LABEL, greetingFor, suggestedQuestions, TOOL_CATALOG, toolMeta, toolQuery } from './catalog';
@@ -600,21 +600,23 @@ export class AiService {
       if (attachment && !settings.documentEnabled) throw featureOff('Belge okuma yapay zekâ ayarlarında kapalı.');
       if (!attachment && !settings.freeTextEnabled) throw featureOff('Serbest soru yapay zekâ ayarlarında kapalı. Hazır soruları kullanabilirsiniz.');
       const stored = dto.conversationId
-        ? await this.db.run(access, (tx) => tx.aiMessage.findMany({ where: { conversationId: dto.conversationId }, orderBy: { createdAt: 'desc' }, take: HISTORY }))
+        ? await this.db.run(access, (tx) => tx.aiMessage.findMany({ where: { conversationId: dto.conversationId }, orderBy: { createdAt: 'desc' }, take: Math.max(HISTORY, 60) }))
         : [];
       const last = stored[0];
-      const permitted = savedScope(last?.data) === scope;
+      // Art arda yorumlar aynı rapora dayanır; dayanılan rapor da bugünkü yetkiyle verilmiş olmalı.
+      const report = commentedReport(stored);
+      const permitted = savedScope(last?.data) === scope && (!report || savedScope(report.data) === scope);
       // Kapsam değiştiyse aradaki yorumlar da modele gitmez; konuşmadaki son rapor aranır.
-      const report = permitted ? last : stored.find((m) => analysisTool(dto.text, m.intent));
-      const previous = !toolKey && !attachment ? analysisTool(dto.text, report?.intent) : null;
+      const reportTool = report?.tool ?? (permitted ? null : stored.find((m) => analysisTool(dto.text, m.intent))?.intent);
+      const previous = !toolKey && !attachment ? analysisTool(dto.text, reportTool) : null;
       // Yorum, önceki yanıtın saklanan tarihi ve şubesiyle yapılır; soru yeniden okunmaz.
-      const answered = previous && permitted ? answeredScope(previous, last.data, now) : null;
+      const answered = previous && permitted ? answeredScope(previous, report?.data, now) : null;
       // Kişi adı taşıyan rapor, ekli belgeyle birlikte sorulsa da modele gitmez.
       const selected = (toolKey && !toolMeta(toolKey)?.personal ? toolKey : null) ?? (answered && previous);
-      const context = selected ? await this.tools.run(selected, access, answered && !answered.answered ? answered.at : now, answered ? { answered: answered.answered } : toolInput) : null;
+      const context = selected ? await this.tools.run(selected, access, answered && !('period' in answered.answered) ? answered.at : now, answered ? { answered: answered.answered } : toolInput) : null;
       // Kapsam bilinmiyor ya da artık görülemiyorsa tahmin edilmez: kredi ayrılmadan yeni soru istenir.
       if (previous && (!context || context.denied)) return this.saveReply(access, dto, scope, settings, toolKey, attachment, this.askAgain(access, previous, !!savedScope(last?.data) && (!permitted || !!context?.denied)));
-      const history = stored.filter(m => savedScope(m.data) === scope).reverse();
+      const history = stored.slice(0, HISTORY).filter(m => savedScope(m.data) === scope).reverse();
       // Kendi anahtarıyla kredi ve kişi sınırı denetlenmez; ücreti sağlayıcı alır.
       const model = own ? own.client.models()[0]! : this.resolveModel(dto.model, orderFor(settings, 'ASSISTANT'), 'ASSISTANT');
       // u-ai: kaynaklar numaralanır; model dayandığı yeri [K1] biçiminde gösterir.
@@ -645,7 +647,11 @@ export class AiService {
       reply = {
         content: cited.text,
         sources: cited.sources,
-        data: { grounding: groundingOf(!!usable, !!attachment), asOf: now.toISOString() },
+        data: {
+          grounding: groundingOf(!!usable, !!attachment), asOf: now.toISOString(),
+          // Sonraki yorum aynı rapora dönebilsin: aracı, anı ve çözülmüş kapsamı yorumla da saklanır.
+          ...(answered && previous ? { basis: { tool: previous, at: answered.at.toISOString() } satisfies Basis, answered: answered.answered } : {}),
+        },
         intent: attachment ? 'document' : 'free',
         model: model.key,
         credits,

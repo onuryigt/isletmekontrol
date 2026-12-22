@@ -15,7 +15,9 @@ import { AccessService } from '../src/access/access.service';
 import { AiToolsService } from '../src/ai/tools';
 import { OverviewService } from '../src/overview/overview.service';
 import { PanoService } from '../src/overview/pano.service';
-import { branchDaySales } from '../src/sales/targets.service';
+import { PanoHomeService } from '../src/overview/pano-home.service';
+import { readZip } from '../src/pos-hub/zip';
+import { branchDaySales, branchHourlyProfile, SalesTargetsService } from '../src/sales/targets.service';
 import { as, createTestApp, signup, SignedUp, testEnv } from './helpers';
 import { PrismaService } from '../src/db/prisma.service';
 
@@ -46,7 +48,7 @@ describe('ciro dışı tutar ve kayıtlı iş günü', () => {
     db = new Client({ connectionString: testEnv().ownerUrl });
     await db.connect();
     A = await signup(app, 'Ciro Günü Kafe');
-    for (const m of ['FINANCE', 'POS_HUB', 'AI']) await api().put(`/modules/${m}`).send({ enabled: true }).expect(200);
+    for (const m of ['FINANCE', 'POS_HUB', 'AI', 'STOCK']) await api().put(`/modules/${m}`).send({ enabled: true }).expect(200);
     // Gün 04:00'te biter; satış hedefinin saatlerinde gece yarısı geçilmez.
     await db.query('UPDATE branches SET day_cutoff_hour = 4 WHERE id = $1', [A.branchId]);
     const src = await api().post('/sales-sources').send({ businessId: A.businessId, name: 'Kasa', kind: 'API' }).expect(201);
@@ -169,6 +171,55 @@ describe('ciro dışı tutar ve kayıtlı iş günü', () => {
     const week = await app.get(AiToolsService).run('revenue_week', access, new Date(ist(D2, '23:00')));
     const monday = new Date(Date.parse(`${D2}T00:00:00Z`) - ((new Date(`${D2}T00:00:00Z`).getUTCDay() + 6) % 7) * DAY).toISOString().slice(0, 10);
     expect((week.data as any).net).toBe(monday <= D3 ? REVENUE + 5_000 : 5_000);
+  });
+
+  it('gün içi hedef uyarısı ve saat payları ciro dışını saymaz, gece satışını kendi iş gününe yazar', async () => {
+    const targets = app.get(SalesTargetsService);
+    // 10-16 arası açık, 13:00'te hedefin yarısı (900 TL) beklenir: ciro 800, kasaya giren 1.000.
+    await api().put(`/sales-targets/${A.branchId}`).send({ dailyAmounts: Array(7).fill(1800), alertEnabled: false, openHour: 10, closeHour: 16, checkHour: 20, intradayEnabled: true, intradayFromHour: 13, intradayThresholdPct: 100 }).expect(200);
+    expect(await targets.checkIntraday(A.accountId, new Date(ist(D3, '13:00')))).toEqual([expect.objectContaining({ kind: 'BEHIND_TARGET', day: D3, net: 80_000, expected: 90_000 })]);
+    const nextWeek = new Date(Date.parse(ist(D3, '04:00')) + 7 * DAY);
+    const isoDow = new Date(`${D3}T00:00:00Z`).getUTCDay() || 7;
+    const profile = await app.get(PrismaService).run(access, (tx) => branchHourlyProfile(tx, A.branchId, nextWeek, TZ, isoDow));
+    expect(profile.days).toBe(1);
+    expect(Object.fromEntries(profile.hourly.map((v, h) => [h, v] as const).filter(([, v]) => v))).toEqual({ 12: 80_000, 15: -4_000, 25: 10_000 });
+  });
+
+  it('hedef dosyasındaki dört hafta ortalaması ciro dışını saymaz ve kayıtlı güne yazar', async () => {
+    const file = await app.get(SalesTargetsService).exportTargets(access);
+    const sheet = readZip(file.body).find((f) => f.name.endsWith('sheet2.xml'))!.data.toString('utf8');
+    const row = sheet.split('<row').at(-1)!;
+    const values = [...row.matchAll(/<v>([^<]*)<\/v>/g)].map((m) => Number(m[1])).slice(-7);
+    const expected = Array(7).fill(0);
+    for (const [day, net] of [[D3, 860], [D2, 50]] as const) expected[(new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7] = net / 4;
+    expect(values).toEqual(expected);
+  });
+
+  it('haftalık seyir, süren dönemin aynı saat karşılaştırması ve ürün nabzı aynı kuralı kullanır', async () => {
+    const pano = app.get(PanoService);
+    const p = await pano.period(access, { preset: 'today' }, new Date(ist(D2, '13:00')));
+    // Dün 13:00'e kadar 800; gece satışı ve iade henüz olmamıştı.
+    expect(p.sales!.total.previousNet).toBe(80_000);
+    expect(p.sales!.daily[0]).toMatchObject({ day: D2, previousDay: D3, previousNet: 80_000 });
+    const mondayOf = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - ((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7) * DAY).toISOString().slice(0, 10);
+    const weeks = Object.fromEntries((await pano.period(access, { preset: 'today' }, new Date(ist(D2, '23:30')))).trend!.weeks.filter((w) => w.net).map((w) => [w.week, w.net]));
+    expect(weeks).toEqual(mondayOf(D2) === mondayOf(D3) ? { [mondayOf(D3)]: REVENUE + 5_000 } : { [mondayOf(D3)]: REVENUE, [mondayOf(D2)]: 5_000 });
+
+    for (const [externalId, quantity, total, excluded] of [['ana', 1, 80_000, false], ['ana', 1, 20_000, true], ['gece', 5, 10_000, false], ['kasagunu', 2, 5_000, false]] as const) {
+      await db.query(
+        `INSERT INTO sale_items (id, account_id, sale_id, name, quantity, unit_price, total, non_revenue)
+         SELECT gen_random_uuid(), account_id, id, $2, $3, $4, $4, $5 FROM sales WHERE account_id = $1 AND external_id = $6`,
+        [A.accountId, excluded ? 'Depozito' : 'Kahve', quantity, total, excluded, externalId],
+      );
+    }
+    const sold = async (day: string) => {
+      const pulse = await app.get(PanoHomeService).stockPulse(access, { preset: 'custom', from: day, to: day });
+      return pulse.lines.find((l) => l.kind === 'sale')!;
+    };
+    // Gece 01:30 satışı önceki iş gününün ürünüdür; depozito ciroya girmez.
+    expect(await sold(D3)).toMatchObject({ quantity: 7, revenue: 90_000 });
+    expect(await sold(D2)).toMatchObject({ quantity: 2, revenue: 5_000 });
+    await db.query('DELETE FROM sale_items WHERE account_id = $1', [A.accountId]);
   });
 
   it('aylık bütçe gerçekleşeni ciro dışını saymaz', async () => {
