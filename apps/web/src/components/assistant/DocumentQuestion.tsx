@@ -210,7 +210,7 @@ export function DocumentQuestion({ limits, storageKey, model, conversationId, in
       else setChecking(id);
     } catch (e) {
       if (!mounted.current) return;
-      if (!(e instanceof ApiError) || !e.status || e.status === 429 || e.code === 'AI_APPROVAL_RUNNING' ||
+      if (!(e instanceof ApiError) || !e.status || (e.status === 429 && e.code !== 'AI_USER_LIMIT') || e.code === 'AI_APPROVAL_RUNNING' ||
           (e.status >= 500 && !e.code?.startsWith('AI_PROVIDER_'))) {
         setChecking(id);
       } else {
