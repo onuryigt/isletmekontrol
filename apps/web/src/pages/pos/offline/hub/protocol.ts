@@ -389,7 +389,7 @@ const CMD_FIELDS: Partial<Record<TicketCommand['type'], readonly string[]>> = {
 const KITCHEN_MARK = /^[0-9a-fA-F-]{36}:KITCHEN:\d{1,9}$/;
 /** Ödeme işareti: fiş (`<yazıcı>:RECEIPT`) ve çekmece (`DRAWER`), §22. */
 const PAY_MARK = /^(?:[0-9a-fA-F-]{36}:RECEIPT|DRAWER)$/;
-const MAX_MARKS = 40;
+export const MAX_PRINT_MARKS = 40;
 
 function command(v: unknown, where: string): TicketCommand {
   if (!isObj(v) || typeof v.type !== 'string') throw new Bad('HUB_BAD_REQUEST', `${where}.type: metin bekleniyor`);
@@ -407,7 +407,7 @@ function command(v: unknown, where: string): TicketCommand {
     // Mutfağa henüz gönderilmemiş ürünleri kasa, kapanış sırasında
     // mutfak fişiyle birlikte basabilir. SEND yine yalnız mutfak içindir.
     const marks = o.localPrinted;
-    if (marks !== undefined && (!Array.isArray(marks) || marks.length > MAX_MARKS ||
+    if (marks !== undefined && (!Array.isArray(marks) || marks.length > MAX_PRINT_MARKS ||
       marks.some(m => typeof m !== 'string' || (!PAY_MARK.test(m) && !KITCHEN_MARK.test(m))))) {
       throw new Bad('HUB_BAD_REQUEST', `${where}.localPrinted: fiş, mutfak veya çekmece işaretleri bekleniyor`);
     }
@@ -420,7 +420,7 @@ function command(v: unknown, where: string): TicketCommand {
   optType(o, 'holdCourses', where, ['boolean']);
   if (o.localPrinted !== undefined) {
     const marks = o.localPrinted;
-    if (!Array.isArray(marks) || marks.length > MAX_MARKS || marks.some((m) => typeof m !== 'string' || !KITCHEN_MARK.test(m))) {
+    if (!Array.isArray(marks) || marks.length > MAX_PRINT_MARKS || marks.some((m) => typeof m !== 'string' || !KITCHEN_MARK.test(m))) {
       throw new Bad('HUB_BAD_REQUEST', `${where}.localPrinted: mutfak işareti listesi bekleniyor`);
     }
   }

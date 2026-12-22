@@ -10,6 +10,7 @@ import { DEFAULT_PRINT_SETTINGS, targetsFor, type PrintSettingsValues } from '..
 import type { BillReceiptData, KitchenReceiptData, PrintChannel, PrintEvent, PrintRule, ReceiptBlock, ReceiptDetail } from '../../../lib/printRender/print-types';
 import { allocate, vatOf } from '../../../lib/posPricing/money';
 import { renderReceipt } from '../../../lib/printRender/receipt-render';
+import type { OutboxEntry } from './outbox';
 import { printOnTill, tillAlive, type TillJob, type TillOptions, type TillPrinter, type TillResult, type PendingPaymentPrint } from './tillPrint';
 
 export const KIT_KEY = 'ik.pos.printkit';
@@ -360,10 +361,17 @@ const readSent = (store: Store): SentMap => {
 };
 
 /** Kesikte eklenmiş ve henüz mutfağa basılmamış kalemler (artan adet kadar). */
-export function unsentLines(ticketId: string, lines: LocalLine[], store: Store = localStorage): LocalLine[] {
+export function unsentLines(ticketId: string, lines: LocalLine[], store: Store = localStorage, earlier: readonly OutboxEntry[] = []): LocalLine[] {
   const done = readSent(store)[ticketId] ?? {};
+  // Başka bir payın baskısı sürüyor olabilir. Sadece o işin ayırdığı miktarı
+  // düş. Sonuç gelmeden kalıcı olarak basıldı sayma.
+  const printing = new Map<string, number>();
+  for (const entry of earlier) {
+    if (entry.ticketId !== ticketId || entry.hubPrint?.state !== 'printing') continue;
+    for (const l of entry.hubPrint.lines) printing.set(l.id, (printing.get(l.id) ?? 0) + l.quantity);
+  }
   return lines.flatMap((l) => {
-    const left = l.quantity - (done[l.id] ?? 0);
+    const left = l.quantity - (done[l.id] ?? 0) - (printing.get(l.id) ?? 0);
     return left > 0 ? [{ ...l, quantity: left }] : [];
   });
 }
@@ -523,7 +531,7 @@ export async function printLocally(
   view: ViewLike,
   staffName: string,
   payment: { methodId: string; amount: number; tendered?: number | null; closes: boolean } | null,
-  o: TillOptions & { kitStore?: Store; beforePayment?: () => Promise<void>; beforeKitchen?: (marks: string[], lines: LocalLine[]) => Promise<void> } = {},
+  o: TillOptions & { kitStore?: Store; earlier?: readonly OutboxEntry[]; beforePayment?: () => Promise<void>; beforeKitchen?: (marks: string[], lines: LocalLine[]) => Promise<void> } = {},
 ): Promise<LocalPrintOutcome> {
   const store = (o.kitStore ?? o.store ?? localStorage) as Store;
   const kit = loadKit(store);
@@ -532,7 +540,7 @@ export async function printLocally(
   // Yeni sunucuda kesintiden hemen önceki taslak da fişe girer. Eski kayıtta
   // durum yoksa yalnız kuyruktaki ürünler güvenle basılabilir.
   const fresh = unsentLines(view.id, toLocalLines(view.lines.filter(l =>
-    l.sent === false || (l.sent === undefined && (l.queued || l.pending)))), store);
+    l.sent === false || (l.sent === undefined && (l.queued || l.pending)))), store, o.earlier);
   const jobs = kitchenJobs(kit, opId, view, fresh, staffName, now);
   let receiptDeferred = false;
   if (payment) {

@@ -27,7 +27,7 @@ import { ApiError } from '../../../../api/client';
 import { canReadSnapshot } from '../../posApi';
 import { clearHubInbox, clearStaleHubConfig, drainHubInbox, HUB_EVENT, localStorageRelay, readRelayLink, readRelayState, readShellStatus, shellSupportsHub, writeHubConfig, writeHubReply, writeHubState } from './channel';
 import { chooseRoute, HubLiveness, type HubLight, HubMirror, type HubRoute, hubRejectionToOpError, relayEntry, type RelayTransport, toHubEntry } from './client';
-import { type CommandResponse, HUB_LIMITS, hubError, type HubLine, type HubPrintReport, type HubTicket, RELAYABLE_COMMANDS, relayablePay, type RelayedOutboxEntry, type StateQuery } from './protocol';
+import { type CommandResponse, HUB_LIMITS, MAX_PRINT_MARKS, hubError, type HubLine, type HubPrintReport, type HubTicket, RELAYABLE_COMMANDS, relayablePay, type RelayedOutboxEntry, type StateQuery } from './protocol';
 import { checkBase, type HubKitchenJob, HubServer, type HubTicketView, type RelayLog } from './server';
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -695,7 +695,7 @@ export class HubLink {
     const only = cmd.lineIds?.length ? new Set(cmd.lineIds) : null;
     // Sunucudaki kalemlerin mutfak durumu bilinmez (§22): yalnız kesintide eklenenler.
     const fresh = view.ticket.lines.filter((l) => !l.sent && isTmpLine(l.id) && (!only || only.has(l.id))).map(kitchenLine);
-    const lines = unsentLines(e.ticketId, fresh, this.store);
+    const lines = unsentLines(e.ticketId, fresh, this.store, before);
     if (!lines.length) return nothing;
     const label = view.ticket.label;
     const who = [e.origin.terminalName, e.staffName].filter(Boolean).join(' · ');
@@ -769,7 +769,7 @@ export class HubLink {
 
   /**
    * §24 ana kasa: ikinci kasanın ödemesi için fiş sonucu geldi.
-   * - Mutfak işareti varsa istemci göndermiştir. Yalnız ödeme fişi mutfağa kanıt değildir.
+   * - Mutfak işareti yalnız onu basan yazıcıya aittir. Hesap fişi diğer istasyonları kapsamaz.
    * - Boş liste: cihaz basamadı. Ana kasanın interneti varsa sunucu basar; yoksa
    *   ana kasa kapanış fişini mutfak fişi yoluyla basar (niyet basımdan önce
    *   kalıcı, yarıda kalırsa yeniden basılmaz). Çekmece açılmaz: para ödemeyi
@@ -792,11 +792,7 @@ export class HubLink {
     const e = this.d.outbox.byOp(opId);
     if (!e?.relayed || !e.awaitMarks || !e.cmd || e.cmd.type !== 'PAY') return null;
     const cmd = e.cmd as TicketCommand & { amount?: number; tendered?: number; paymentMethodId?: string; localPrinted?: string[] };
-    if (marks.some(m => m.includes(':KITCHEN:'))) {
-      await this.d.outbox.update(e.seq, { cmd: { ...cmd, localPrinted: [...marks] } as TicketCommand, awaitMarks: undefined });
-      this.d.kick();
-      return { report: { by: 'client', done: true, marks: [...marks], missed: [] } };
-    }
+    const clientKitchen = new Set(marks.filter(m => m.includes(':KITCHEN:')).map(m => m.split(':')[0]));
     const release = async (report: HubPrintReport, label?: string, who?: string): Promise<HubKitchenJob> => {
       const cur = this.d.outbox.byOp(opId);
       if (cur) await this.d.outbox.update(cur.seq, {
@@ -856,9 +852,13 @@ export class HubLink {
     // SEND kayıtları hubView içinde, yazıcıdaki adetler unsentLines içinde düşülür.
     const when = new Date(this.now());
     const kitchen = (rows: HubLine[]) => {
-      const fresh = unsentLines(e.ticketId, rows.map(kitchenLine), this.store);
+      const fresh = unsentLines(e.ticketId, rows.map(kitchenLine), this.store, before);
       const plan = kitchenPlan(kit, opId, ticket, fresh, e.staffName, when, { terminalName: e.origin?.terminalName ?? null });
-      return { ...plan, fresh };
+      return {
+        fresh,
+        jobs: plan.jobs.filter(j => !clientKitchen.has(j.printer.id)),
+        missed: plan.missed.filter(m => !clientKitchen.has(m.printerId)),
+      };
     };
     const plan = kitchen(view.ticket.lines.filter(l => l.sent === false || (l.sent == null && isTmpLine(l.id))));
     const old = kitchen(view.ticket.lines.filter(l => l.sent == null && !isTmpLine(l.id)));
@@ -872,8 +872,6 @@ export class HubLink {
     if (!jobs.length) return release({
       by: missed.length || kitchenCheck ? 'hub' : 'none', done: true, marks: [], missed, ...(kitchenCheck ? { kitchenCheck } : {}),
     }, label, who);
-    const print = this.d.printTill ?? ((j: TillJob[]) => printOnTill(j, { store: this.store, now: this.now }));
-    this.printing.add(opId);
     const planned = paymentPrintState(jobs, {});
     const kitchenMarks = printedMarks(plan.jobs, Object.fromEntries(plan.jobs.map(j => [j.id, { ok: true }])));
     const intent: HubPrintIntent = {
@@ -881,6 +879,17 @@ export class HubLink {
       lines: plan.jobs.length ? plan.fresh.map(l => ({ id: l.id, quantity: l.quantity })) : [],
       label: `${label} fişi`, at: this.now(),
     };
+    // Birleşik işaretler aktarım sınırını aşacaksa istemcinin bastıklarını
+    // koru. İşaretlenemeyecek ek baskıları başlatma, istasyonları bildir.
+    if (intent.marks.length > MAX_PRINT_MARKS) {
+      const printers = new Set(jobs.map(j => j.printer.name));
+      return release({
+        by: 'hub', done: true, marks: [], missed: [...missed, ...Array.from(printers, station => ({ station, reason: 'FAILED' as const }))],
+        ...(kitchenCheck ? { kitchenCheck } : {}),
+      }, label, who);
+    }
+    const print = this.d.printTill ?? ((j: TillJob[]) => printOnTill(j, { store: this.store, now: this.now }));
+    this.printing.add(opId);
     // Niyet basımdan ÖNCE kalıcı: basarken kapanırsa yeniden basılmaz (`recoverPrints`).
     try {
       await this.d.outbox.update(e.seq, { hubPrint: intent, pendingPaymentPrint: planned.pending, awaitMarks: undefined });
