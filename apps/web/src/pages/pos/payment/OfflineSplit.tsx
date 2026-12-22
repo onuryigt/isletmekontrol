@@ -17,7 +17,7 @@ interface Props {
   available: boolean;
   busy: boolean;
   onPay(method: Method, amount: number, tendered: number, remaining: number): Promise<Ticket | null>;
-  onClose(): void;
+  onClose(summary?: string): void;
 }
 
 // Yalnız pay sırası geçicidir. Onaylanan her nakit tutarı normal kalıcı ödeme kuyruğuna gider.
@@ -45,6 +45,13 @@ export function OfflineSplit({ ticket, methods, available, busy, shared, onPay, 
   const share = parts ? splitShare(left, parts - paid) : 0;
   const person = t('Kişi', 'Person') + ' ' + (paid + 1) + '/' + parts;
   const money = (value: number) => <bdi dir="ltr">{fmtMoney(value)}</bdi>;
+
+  const progress = `${t('Alındı', 'Received')} ${paid}/${parts}`;
+  function finish() {
+    if (busy || lock.current) return;
+    const remaining = !changed && ticket?.id === start.id ? ` · ${t('Kalan', 'Remaining')} ${fmtMoney(left)}` : '';
+    onClose(paid && parts ? progress + remaining : undefined);
+  }
 
   function begin() {
     const n = parseSplitCount(count);
@@ -79,12 +86,13 @@ export function OfflineSplit({ ticket, methods, available, busy, shared, onPay, 
   }
 
   return (
-    <Dialog open onClose={busy ? undefined : onClose} aria-labelledby={title} fullWidth maxWidth="xs">
+    <Dialog open onClose={busy ? undefined : finish} aria-labelledby={title} fullWidth maxWidth="xs">
       <DialogTitle id={title} sx={{ fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
         {parts ? t('Eşit böl', 'Split equally') : t('Kaç kişiye bölünsün?', 'How many people?')}
       </DialogTitle>
       <DialogContent>
         <Stack spacing={2}>
+          {changed && paid > 0 && <Typography role="status">{progress}</Typography>}
           {changed ? (
             <Alert severity="warning">{t('Ödeme koşulları değişti. Yeniden para almadan önce adisyonu ve ödemeleri kontrol edin.', 'Payment conditions changed. Check the ticket and payments before taking more cash.')}</Alert>
           ) : <>
@@ -106,7 +114,7 @@ export function OfflineSplit({ ticket, methods, available, busy, shared, onPay, 
               </Box>
             </> : <>
               {last && <Alert severity="success" role="status">
-                {t('Alındı', 'Received')} {money(last.amount)} · {t('Para üstü', 'Change')} {money(last.change)}
+                {t('Alındı', 'Received')} {money(last.amount)} · {t('Para üstü', 'Change')} {money(last.change)} · {paid}/{parts}
               </Alert>}
               <Box aria-live="polite">
                 <Typography color="text.secondary">{person}</Typography>
@@ -119,7 +127,7 @@ export function OfflineSplit({ ticket, methods, available, busy, shared, onPay, 
         </Stack>
       </DialogContent>
       <DialogActions sx={{ p: 2 }}>
-        <Button sx={{ minHeight: 48 }} onClick={onClose} disabled={busy}>
+        <Button sx={{ minHeight: 48 }} onClick={finish} disabled={busy}>
           {parts ? t('Bölmeyi bitir', 'End split') : t('Vazgeç', 'Cancel')}
         </Button>
         {!changed && !parts && <Button type="submit" form={title + '-form'} variant="contained"
