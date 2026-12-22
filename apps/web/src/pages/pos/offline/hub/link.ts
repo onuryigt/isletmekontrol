@@ -711,6 +711,8 @@ export class HubLink {
       this.d.kick();
       return { report };
     };
+    // Kasa farkını satış gibi gösteren bir fiş veya ikinci çekmece açılışı üretme.
+    if (e.hubExcess) return release({ by: 'none', done: true, marks: [], missed: [] });
     if (this.d.cloudReachable()) return release({ by: 'server', done: true, marks: [], missed: [] });
     const all = this.d.outbox.forTicket(e.ticketId);
     const open = all.find((x) => x.kind === 'OPEN');

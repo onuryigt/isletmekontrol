@@ -94,8 +94,10 @@ export function useTicket(
   const groupsRef = useRef(groups);
   groupsRef.current = groups;
 
+  const paymentWarning = useRef<{ key: string; boot: string; message?: string } | null>(null);
   const setTicketId = useCallback((id: string | null) => {
     idRef.current = id;
+    paymentWarning.current = null;
     setTicketIdState(id);
   }, []);
 
@@ -204,7 +206,17 @@ export function useTicket(
   );
 
   const opsOf = useCallback(
-    (entries: OutboxEntry[]): PendingOp[] => entries.filter((e) => e.kind === 'COMMAND' && e.cmd).map((e) => ({ opId: e.opId, cmd: e.cmd!, createdAt: e.createdAt, queued: !inFlight(e), outbox: true, ...(e.cmd!.type === 'PAY' ? { closes: !!e.closes } : {}) })),
+    (entries: OutboxEntry[]): PendingOp[] => entries.flatMap((e): PendingOp[] => {
+      if (e.kind !== 'COMMAND' || !e.cmd) return [];
+      let cmd = e.cmd;
+      // Yalnız görünümü düzelt. Asıl miktar, para üstü ve imza kalıcı kayıtta değişmez.
+      if (cmd.type === 'PAY' && e.hubExcess) {
+        const amount = (cmd.amount ?? 0) - e.hubExcess;
+        if (amount <= 0) return [];
+        cmd = { ...cmd, amount, ...(cmd.tendered != null ? { tendered: cmd.tendered - e.hubExcess } : {}) };
+      }
+      return [{ opId: e.opId, cmd, createdAt: e.createdAt, queued: !inFlight(e), outbox: true, ...(cmd.type === 'PAY' ? { closes: !!e.closes } : {}) }];
+    }),
     [inFlight],
   );
 
@@ -350,9 +362,21 @@ export function useTicket(
       // §24: ikinci kasa ana kasa yolundaysa nakit, parayı almadan (fiş, çekmece) ÖNCE ana kasadan
       // kısa süreli ayırma istenir (ödeme oluşmaz). Para alınınca kesin kayıt fiş işaretiyle gider.
       let viaHub = false;
+      const warning = paymentWarning.current;
+      paymentWarning.current = null;
+      const key = JSON.stringify([tid, staff.membershipId, cmd.paymentMethodId, cmd.amount, left]);
+      if (force && (!rt.offline || rt.hub.route !== 'hub' || warning?.key !== key)) {
+        throw new ApiError(409, 'Ödeme koşulları değişti. Para almadan önce hesabı kontrol edin.', 'POS_PAY_CHANGED');
+      }
       if (rt.offline && rt.hub.route === 'hub' && relayablePay(cmd as unknown as Record<string, unknown>)) {
-        // "Yine de al": kasiyer başka kasaya sordu; ayırma uyarısı atlanır (kesin kayıt yine ana kasaya gider).
-        const r = force ? ({ kind: 'accepted' } as const) : await rt.hub.payCheck(draft);
+        // Eski uyarı açıkken diğer kasa tahsilata başlamış veya hesabı kapatmış olabilir.
+        const answer = await rt.hub.payCheck(draft);
+        if (force && answer.kind === 'unreachable') {
+          throw new ApiError(409, 'Ana kasa yanıt vermedi. Para almadan önce bağlantıyı kontrol edin.', 'POS_HUB_PAY_HELD');
+        }
+        const sameWarning = force && answer.kind === 'rejected' && answer.response.code === 'PAY_BUSY' &&
+          !answer.response.paymentInProgress && warning?.boot === answer.response.boot && warning?.message === answer.response.message;
+        const r = sameWarning ? ({ kind: 'accepted' } as const) : answer;
         if (r.kind === 'rejected') {
           const h = r.response.ticket?.id === tid ? r.response.ticket : null;
           const own = new Set(rt.outbox.entries().map((e) => e.opId));
@@ -360,8 +384,9 @@ export function useTicket(
           const rest = seen && !seen.localPriceIssue ? amountsOf(seen).remaining : null;
           const busy = r.response.code === 'PAY_BUSY';
           if (busy && r.response.paymentInProgress) {
-            throw new ApiError(409, 'Ana kasada ödeme işlemi sürüyor. İşlem bitene kadar para almayın.', 'POS_HUB_PAY_HELD');
+            throw new ApiError(409, r.response.message ?? 'Ana kasada ödeme işlemi sürüyor. İşlem bitene kadar para almayın.', 'POS_HUB_PAY_HELD');
           }
+          if (busy) paymentWarning.current = { key, boot: r.response.boot, message: r.response.message };
           const text = seen?.localPriceIssue && r.response.code === 'PAY_STALE'
             ? r.response.message ?? 'Ana kasa hesap tutarını doğrulayamadı. Para almayın.'
             : busy
