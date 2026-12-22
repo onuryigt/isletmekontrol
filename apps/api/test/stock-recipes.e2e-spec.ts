@@ -431,6 +431,33 @@ describe('stok 2', () => {
       expect((await auditActions('stock.sale_backfill')).length).toBe(1);
     });
 
+    it('gün kesimi değişip fişin günü kayınca eski günün geriye dönük düşümü stoğu geri almaz; gerçekten silinen fiş geri alınır', async () => {
+      const sale = (externalId: string) => ({ externalId, soldAt: noonOf(5), total: 90, items: [{ name: 'Latte', quantity: 1, unitPrice: 90, category: 'Kahve' }] });
+      const backfill = async (day: string, extra: object = {}) =>
+        (await api(A).post('/stock/sale-deduction/backfill').send({ businessId: A.businessId, from: day, to: day, ...extra }).expect(200)).body;
+      await push(apiKey).send({ sales: [sale('K-KAYAN'), sale('K-SILINEN')] }).expect(200);
+      await backfill(istDay(5));
+      const dusum = { [kahve]: -0.018, [bardak]: -1, [sut]: -0.2 };
+      expect(await saleMoves('K-KAYAN')).toEqual(dusum);
+      const stok = await level(merkezDepo, bardak);
+
+      await db.query(`UPDATE sales SET business_date = $1::date WHERE external_id = 'K-KAYAN' AND account_id = $2`, [istDay(6), A.accountId]);
+      await db.query(`DELETE FROM sales WHERE external_id = 'K-SILINEN' AND account_id = $1`, [A.accountId]);
+
+      expect(await backfill(istDay(5), { dryRun: true })).toMatchObject({ saleCount: 0, syncedCount: 0, pendingCount: 0, orphanCount: 1 });
+      // Kayan fiş yeni gününde zaten düşülmüş görünür, bekliyor sayılmaz.
+      expect(await backfill(istDay(6), { dryRun: true })).toMatchObject({ saleCount: 1, syncedCount: 1, pendingCount: 0, orphanCount: 0 });
+
+      expect(await backfill(istDay(5))).toMatchObject({ orphanCount: 1 });
+      expect(await saleMoves('K-KAYAN')).toEqual(dusum);
+      expect(await syncOf('K-KAYAN')).toMatchObject({ status: 'DEDUCTED' });
+      expect(await level(merkezDepo, bardak)).toBe(stok + 1); // yalnız silinen fişin bardağı döner
+      // Yeni günün düşümü ikinci kez yazmaz.
+      await backfill(istDay(6));
+      expect(await saleMoves('K-KAYAN')).toEqual(dusum);
+      expect(await level(merkezDepo, bardak)).toBe(stok + 1);
+    });
+
     it('stok eksiye düşmesin seçiliyse yetmeyen kart düşülmez ve fiş işaretlenir', async () => {
       await api(A).put('/stock/sale-deduction/settings').send({ businessId: A.businessId, saleDeduction: true, allowNegative: false, restockReturns: false }).expect(200);
       const have = await level(merkezDepo, bardak);
