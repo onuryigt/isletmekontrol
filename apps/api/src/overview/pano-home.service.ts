@@ -35,6 +35,8 @@ import { activeBranches, coversPerson, expandUnits } from '../workforce/workplac
 import { costOnDay, groupCostHistory, nextBirthday, PulseEntry, pulseCoverage, pulseLine, STAFF_DISCOUNT_NAME, UnitCost, weekOf } from './pano-home';
 import { addDays, fromDay, mondayOf, PeriodPreset, periodsFor } from './period-range';
 import { t } from '../i18n/dictionary';
+import { resolve } from '../sales/currency';
+import { FOUND_CURRENCIES, isMixed } from './overview-currency';
 import { notifyLocalized } from '../notices/localized-notify';
 
 const DEFAULT_TZ = 'Europe/Istanbul';
@@ -60,6 +62,8 @@ interface HBranch {
   /** Süren kayıtlı iş günü ve takvim günü. */
   today: string;
   calendar: string;
+  /** İşletmenin bugünkü para birimi ayarı. */
+  currency: string;
 }
 
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
@@ -79,12 +83,12 @@ export class PanoHomeService {
     if (!where) return null;
     const rows = await tx.branch.findMany({
       where: { AND: [where, { archivedAt: null, business: { archivedAt: null } }] },
-      include: { business: { select: { timezone: true } }, salesTarget: { select: { openHour: true, closeHour: true } } },
+      include: { business: { select: { timezone: true, currency: true } }, salesTarget: { select: { openHour: true, closeHour: true } } },
       orderBy: [{ business: { name: 'asc' } }, { name: 'asc' }],
     });
     let list = rows.map((b) => {
       const timezone = b.timezone ?? b.business.timezone ?? DEFAULT_TZ;
-      return { id: b.id, name: b.name, businessId: b.businessId, timezone, today: recordedClock(now, timezone, recordedDayShift(b.dayCutoffHour, b.salesTarget)).day, calendar: dayIn(now, timezone) };
+      return { id: b.id, name: b.name, businessId: b.businessId, timezone, today: recordedClock(now, timezone, recordedDayShift(b.dayCutoffHour, b.salesTarget)).day, calendar: dayIn(now, timezone), currency: b.business.currency };
     });
     if (q.businessId) list = list.filter((b) => b.businessId === q.businessId);
     if (q.branchId) list = list.filter((b) => b.id === q.branchId);
@@ -113,6 +117,32 @@ export class PanoHomeService {
       const costAvailable = await isModuleEnabled(tx, 'STOCK');
       const salesAllowed = access.has('SALES_VIEW');
       const salesBranches = salesAllowed ? branches.filter((b) => access.coversBranch('SALES_VIEW', b)) : [];
+      // Zayi takvim gününe yazılır: süren iş gününde gece yarısından sonraki kayıt da sayılır.
+      const wasteDays = (b: HBranch) => {
+        const own = resolved.of(b);
+        return { gte: fromDay(own.from), lte: fromDay(own.includesToday && b.calendar > own.to ? b.calendar : own.to) };
+      };
+      const wasteWhere: Prisma.StockWasteWhereInput = { status: 'ACTIVE', OR: branches.map((b) => ({ branchId: b.id, wasteDate: wasteDays(b) })) };
+      // Satış kendi birimiyle, zayi işletmenin bugünkü ayarıyla değerlenir; birden çok birim varsa satırlar toplanmaz.
+      const salesDays = () => Prisma.sql`w(branch_id, d1, d2) AS (VALUES ${Prisma.join(salesBranches.map((b) => Prisma.sql`(${b.id}::uuid, ${resolved.of(b).from}::date, ${resolved.of(b).to}::date)`))})`;
+      const soldBefore = Prisma.sql`s.sold_at < (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
+      const sold = salesBranches.length
+        ? await tx.$queryRaw<{ currencies: string[] | null }[]>(Prisma.sql`
+            WITH ${salesDays()} SELECT ${FOUND_CURRENCIES} AS currencies FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date BETWEEN w.d1 AND w.d2 AND ${soldBefore}`)
+        : [];
+      const wasted = branches.length ? await tx.stockWaste.groupBy({ by: ['branchId'], where: wasteWhere }) : [];
+      const settingOf = new Map(branches.map((b) => [b.id, b.currency]));
+      const info = resolve([...(sold[0]?.currencies ?? []), ...wasted.map((w) => settingOf.get(w.branchId)!)], branches.map((b) => b.currency));
+      const head = {
+        period: { from: p.from, to: p.to, label: p.label, includesToday: p.includesToday },
+        asOf: now.toISOString(),
+        costAvailable,
+        salesAllowed: salesBranches.length > 0,
+        branchCount: branches.length,
+        currency: info.currency,
+        currencies: info.currencies,
+      };
+      if (isMixed(info)) return { ...head, lines: [], coverage: null };
 
       const recipes = new Map<string, RecipeData>();
       const costOf = new Map<string, UnitCost>();
@@ -173,7 +203,7 @@ export class PanoHomeService {
       const groups: Record<'sale' | 'treat' | 'staff' | 'waste', PulseEntry[]> = { sale: [], treat: [], staff: [], waste: [] };
       if (salesBranches.length) {
         const rows = await tx.$queryRaw<{ business_id: string; key: string | null; name: string; kind: 'sale' | 'treat' | 'staff'; day: string; qty: number; list: number; revenue: number }[]>(Prisma.sql`
-          WITH w(branch_id, d1, d2) AS (VALUES ${Prisma.join(salesBranches.map((b) => Prisma.sql`(${b.id}::uuid, ${resolved.of(b).from}::date, ${resolved.of(b).to}::date)`))}),
+          WITH ${salesDays()},
           x AS (
             SELECT s.business_id, i.product_key AS key, i.name, s.business_date::text AS day,
               CASE WHEN NOT i.treat THEN 'sale' WHEN i.discount_name = ${STAFF_DISCOUNT_NAME} THEN 'staff' ELSE 'treat' END AS kind,
@@ -181,7 +211,7 @@ export class PanoHomeService {
               COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::int) AS list,
               CASE WHEN i.non_revenue OR i.treat THEN 0 ELSE i.total END AS revenue
             FROM w JOIN sales s ON s.branch_id = w.branch_id JOIN sale_items i ON i.sale_id = s.id
-            WHERE s.status = 'COMPLETED' AND s.business_date BETWEEN w.d1 AND w.d2 AND s.sold_at < (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+            WHERE s.status = 'COMPLETED' AND s.business_date BETWEEN w.d1 AND w.d2 AND ${soldBefore}
           )
           SELECT business_id, key, MAX(name) AS name, kind, day,
             SUM(sign * quantity)::float8 AS qty, SUM(sign * list)::float8 AS list, SUM(sign * revenue)::float8 AS revenue
@@ -197,15 +227,10 @@ export class PanoHomeService {
           });
         }
       }
-      // Zayi takvim gününe yazılır: süren iş gününde gece yarısından sonraki kayıt da sayılır.
-      const wasteDays = (b: HBranch) => {
-        const own = resolved.of(b);
-        return { gte: fromDay(own.from), lte: fromDay(own.includesToday && b.calendar > own.to ? b.calendar : own.to) };
-      };
       const wastes = branches.length
         ? await tx.stockWaste.groupBy({
             by: ['productId'],
-            where: { status: 'ACTIVE', OR: branches.map((b) => ({ branchId: b.id, wasteDate: wasteDays(b) })) },
+            where: wasteWhere,
             _sum: { costAmount: true, quantity: true, baseQuantity: true },
             _count: { _all: true, costAmount: true },
           })
@@ -232,15 +257,11 @@ export class PanoHomeService {
       // Zayi satırının adedi kayıt sayısıdır (birimler ürüne göre değişir).
       const coverage = costAvailable ? pulseCoverage([{ kind: 'sale', entries: groups.sale }, { kind: 'waste', entries: groups.waste }, { kind: 'treat', entries: groups.treat }, { kind: 'staff', entries: groups.staff }]) : null;
       return {
-        period: { from: p.from, to: p.to, label: p.label, includesToday: p.includesToday },
-        asOf: now.toISOString(),
-        costAvailable,
-        salesAllowed: salesBranches.length > 0,
-        branchCount: branches.length,
+        ...head,
         lines,
         coverage,
       };
-    });
+    }, { snapshot: true });
   }
 
   // ---------------------------------------------------------------------------

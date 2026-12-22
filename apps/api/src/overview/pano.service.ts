@@ -13,6 +13,9 @@
  * kapsamındaki şubelerden gelir; oran yalnızca iki izinle birden görülen
  * şubelerde hesaplanır. Arşivlenmiş şube ve işletmeler sayılmaz. "Bugün"
  * şubenin süren kayıtlı iş günüdür: kesim saatinden önce hâlâ önceki gündür.
+ *
+ * Birden çok para birimi varsa satış, eğilim ve canlı ciro null gelir; dönem
+ * para birimi başına verilir (bkz. overview-currency.ts).
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -24,11 +27,13 @@ import { costRatio, laborFor, RateBook } from '../payroll/cost';
 import { dayStartIn } from '../reports/period';
 import { dayIn } from '../workforce/dates';
 import { BREAK_SELECT } from '../workforce/breaks';
+import { comparable, type CurrencyInfo, NO_CURRENCY, resolve } from '../sales/currency';
 import { syncStateOf } from '../pos-hub/sync-state';
 import { readLayer } from '../pos/settings';
 import { WorkingDay, weekSpans } from '../settings/working-hours';
 import { MISSING_CLOCK_OUT_HOURS } from './attention';
 import { basketBasis } from './overview.service';
+import { currencyTotals, FOUND_CURRENCIES, isMixed, laborCurrency, NO_SALES_MONEY, type SalesMoney } from './overview-currency';
 import { addDays, branchFreshness, branchMovers, changePct, eachDay, freshnessOf, FreshnessSource, fromDay, mondayOf, PeriodPreset, periodsFor, ResolvedPeriod, trendSummary, WeekPoint } from './period-range';
 
 const DEFAULT_TZ = 'Europe/Istanbul';
@@ -52,6 +57,8 @@ interface PBranch {
   /** Süren kayıtlı iş günü ve takvim günü. */
   today: string;
   calendar: string;
+  /** İşletmenin bugünkü para birimi ayarı. */
+  currency: string;
 }
 type PeriodOf = (b: PBranch) => ResolvedPeriod;
 
@@ -75,14 +82,14 @@ export class PanoService {
     if (!where) return null;
     const rows = await tx.branch.findMany({
       where: { AND: [where, { archivedAt: null, business: { archivedAt: null } }] },
-      include: { business: { select: { name: true, timezone: true } }, salesTarget: { select: { openHour: true, closeHour: true } } },
+      include: { business: { select: { name: true, timezone: true, currency: true } }, salesTarget: { select: { openHour: true, closeHour: true } } },
       orderBy: [{ business: { name: 'asc' } }, { name: 'asc' }],
     });
     let list = rows.map((b) => {
       const timezone = b.timezone ?? b.business.timezone ?? DEFAULT_TZ;
       return {
         id: b.id, name: b.name, businessId: b.businessId, businessName: b.business.name, timezone,
-        today: recordedClock(now, timezone, recordedDayShift(b.dayCutoffHour, b.salesTarget)).day, calendar: dayIn(now, timezone),
+        today: recordedClock(now, timezone, recordedDayShift(b.dayCutoffHour, b.salesTarget)).day, calendar: dayIn(now, timezone), currency: b.business.currency,
       };
     });
     if (q.businessId) list = list.filter((b) => b.businessId === q.businessId);
@@ -117,19 +124,28 @@ export class PanoService {
       if ('error' in r) throw new BadRequestException(r.error);
       const p = r.period;
 
-      const sales = salesBranches ? await this.sales(tx, salesBranches, p, r.of, now) : null;
-      const labor = payBranches ? await this.labor(tx, payBranches, r.of, now, sales) : null;
-      const trend = salesBranches ? await this.trend(tx, salesBranches, now, timeZone, r.today) : null;
+      const read = salesBranches ? await this.sales(tx, salesBranches, p, r.of, now) : null;
+      const info = read && salesBranches ? resolve(read.found, salesBranches.map((b) => b.currency)) : NO_CURRENCY;
+      const mixed = isMixed(info);
+      const money: SalesMoney = mixed && salesBranches
+        ? { ...info, currencyTotals: await currencyTotals(tx, salesBranches.map((b) => ({ branchId: b.id, from: r.of(b).from, to: r.of(b).to, until: now }))) }
+        : { ...NO_SALES_MONEY, ...info };
+      const sales = mixed ? null : (read?.figures ?? null);
+      const paid = payBranches ? await this.labor(tx, payBranches, r.of, now, sales, info.currency) : null;
+      const trend = salesBranches && !mixed ? await this.trend(tx, salesBranches, now, timeZone, r.today, info) : null;
       return {
         period: p,
         timeZone,
         asOf: now.toISOString(),
         sameTimeCompared: p.includesToday,
         sales,
-        labor,
+        labor: paid?.labor ?? null,
         trend,
+        ...money,
+        laborCurrency: paid?.info.currency ?? null,
+        laborCurrencies: paid?.info.currencies ?? [],
       };
-    });
+    }, { snapshot: true });
   }
 
   private async sales(tx: Tx, branches: PBranch[], shown: ResolvedPeriod, periodOf: PeriodOf, now: Date) {
@@ -147,18 +163,20 @@ export class PanoService {
     type Fig = { net: number; receipts: number; gross: number; basketGross: number; basketReceipts: number };
     const per = new Map<string, { cur: Fig; prev: Fig }>();
     const daily = new Map<string, number>();
+    const found: string[] = [];
     if (values.length) {
-      const rows = await tx.$queryRaw<{ branch_id: string; k: string; gross: number; returns: number; receipts: number; plain_gross: number; plain_receipts: number }[]>(Prisma.sql`
+      const rows = await tx.$queryRaw<{ branch_id: string; k: string; gross: number; returns: number; receipts: number; plain_gross: number; plain_receipts: number; currencies: string[] | null }[]>(Prisma.sql`
         WITH w(branch_id, k, ahead, d1, d2, until) AS (VALUES ${Prisma.join(values)})
         SELECT w.branch_id, w.k,
-          COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.type = 'SALE'), 0)::float8 AS gross,
-          COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.type = 'RETURN'), 0)::float8 AS returns,
-          COUNT(s.id) FILTER (WHERE s.type = 'SALE')::int AS receipts,
-          COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.type = 'SALE' AND s.total > 0
+          COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE'), 0)::float8 AS gross,
+          COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'RETURN'), 0)::float8 AS returns,
+          COUNT(s.id) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE')::int AS receipts,
+          COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE' AND s.total > 0
             AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT')), 0)::float8 AS plain_gross,
-          COUNT(s.id) FILTER (WHERE s.type = 'SALE' AND s.total > 0
-            AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT'))::int AS plain_receipts
-        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date BETWEEN w.d1 AND w.d2 AND s.sold_at < w.until AND s.status = 'COMPLETED'
+          COUNT(s.id) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE' AND s.total > 0
+            AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT'))::int AS plain_receipts,
+          ${FOUND_CURRENCIES} AS currencies
+        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date BETWEEN w.d1 AND w.d2 AND s.sold_at < w.until
         GROUP BY 1, 2`);
       // İşletme ayarı açıksa ortalama sepet cariye yazılan ve tamamı ikram adisyonlar olmadan (bkz. overview.service.ts).
       const businessIds = [...new Set(branches.map((b) => b.businessId))];
@@ -166,6 +184,7 @@ export class PanoService {
       const excluding = new Set(posSettings.filter((x) => readLayer(x.settings).averageExcludesAccountAndTreat === true).map((x) => x.businessId));
       const businessOf = new Map(branches.map((b) => [b.id, b.businessId]));
       for (const r of rows) {
+        found.push(...(r.currencies ?? []));
         const zero: Fig = { net: 0, receipts: 0, gross: 0, basketGross: 0, basketReceipts: 0 };
         const m = per.get(r.branch_id) ?? { cur: zero, prev: { ...zero } };
         const gross = num(r.gross);
@@ -205,16 +224,17 @@ export class PanoService {
     const basketReceipts = [...per.values()].reduce((a, m) => a + m.cur.basketReceipts, 0);
     const prevDays = eachDay(shown.previous.from, shown.previous.to);
     const series = eachDay(shown.from, shown.to).map((d, i) => ({ day: d, net: daily.get(`cur${d}`) ?? 0, previousDay: prevDays[i] ?? null, previousNet: prevDays[i] ? (daily.get(`prev${prevDays[i]}`) ?? 0) : null }));
-    return {
+    const figures = {
       total: { net, previousNet, changePct: changePct(net, previousNet), receipts, avgBasket: basketReceipts ? Math.round(basketGross / basketReceipts) : 0 },
       branches: rows.sort((a, b) => b.net - a.net),
       daily: series,
     };
+    return { figures, found };
   }
 
   /** Şube bazında personel maliyeti: gün gün hesaplanır (ücret o günde geçerli olandır). */
-  private async labor(tx: Tx, branches: PBranch[], periodOf: PeriodOf, now: Date, sales: Awaited<ReturnType<PanoService['sales']>> | null) {
-    if (!branches.length) return { total: { cost: 0, previousCost: 0, minutes: 0, changePct: null, ratio: null, previousRatio: null }, branches: [], missingRates: [] };
+  private async labor(tx: Tx, branches: PBranch[], periodOf: PeriodOf, now: Date, sales: Awaited<ReturnType<PanoService['sales']>>['figures'] | null, salesCurrency: string | null) {
+    if (!branches.length) return { info: NO_CURRENCY, labor: { total: { cost: 0, previousCost: 0, minutes: 0, changePct: null, ratio: null, previousRatio: null }, branches: [], missingRates: [] } };
     const ids = branches.map((b) => b.id);
     const lo = new Date(Math.min(...branches.map((b) => dayStartIn(fromDay(periodOf(b).previous.from), b.timezone).getTime())));
     const hi = new Date(Math.max(...branches.map((b) => this.win(b, periodOf(b).from, periodOf(b).to, now).end.getTime())));
@@ -231,7 +251,6 @@ export class PanoService {
       : [];
     const book = new RateBook(rates);
     const missing = new Set<string>();
-    const salesOf = new Map((sales?.branches ?? []).map((b) => [b.id, b]));
     const sum = (b: PBranch, from: string, to: string, recs: typeof records, shs: typeof shifts) => {
       let cost = 0;
       let minutes = 0;
@@ -247,12 +266,19 @@ export class PanoService {
       }
       return { cost, minutes, plannedCost };
     };
-    const rows = branches.map((b) => {
+    const costs = new Map(branches.map((b) => {
       const recs = records.filter((r) => r.branchId === b.id);
       const shs = shifts.filter((s) => s.branchId === b.id);
       const p = periodOf(b);
-      const cur = sum(b, p.from, p.to, recs, shs);
-      const prev = sum(b, p.previous.from, p.previous.to, recs, shs);
+      return [b.id, { cur: sum(b, p.from, p.to, recs, shs), prev: sum(b, p.previous.from, p.previous.to, recs, shs) }];
+    }));
+    const info = laborCurrency(branches, new Set([...costs].filter(([, { cur, prev }]) => cur.cost || cur.plannedCost || prev.cost).map(([id]) => id)));
+    if (isMixed(info)) return { info, labor: null };
+    // Oran yalnız aynı para biriminde anlamlıdır.
+    if (info.currency !== salesCurrency) sales = null;
+    const salesOf = new Map((sales?.branches ?? []).map((b) => [b.id, b]));
+    const rows = branches.map((b) => {
+      const { cur, prev } = costs.get(b.id)!;
       const s = salesOf.get(b.id);
       return {
         id: b.id,
@@ -271,7 +297,7 @@ export class PanoService {
     const cost = rows.reduce((a, r) => a + r.cost, 0);
     const previousCost = rows.reduce((a, r) => a + r.previousCost, 0);
     const names = missing.size ? await tx.membership.findMany({ where: { id: { in: [...missing] } }, select: { id: true, user: { select: { fullName: true } } } }) : [];
-    return {
+    const labor = {
       total: {
         cost,
         previousCost,
@@ -283,10 +309,14 @@ export class PanoService {
       branches: rows.sort((a, b) => b.cost - a.cost),
       missingRates: names.map((m) => ({ membershipId: m.id, personName: m.user.fullName })).sort((a, b) => a.personName.localeCompare(b.personName, 'tr')),
     };
+    return { info, labor };
   }
 
-  /** Son 8 hafta (bu hafta dahil) haftalık net ciro ve özet cümlesi. */
-  private async trend(tx: Tx, branches: PBranch[], now: Date, timeZone: string, today: string) {
+  /**
+   * Son 8 hafta (bu hafta dahil) haftalık net ciro, özet cümlesi ve şube
+   * hareketleri. Okunan haftaların hepsi kartın para biriminde değilse null.
+   */
+  private async trend(tx: Tx, branches: PBranch[], now: Date, timeZone: string, today: string, info: CurrencyInfo) {
     const thisMonday = mondayOf(today);
     const weeks = Array.from({ length: TREND_WEEKS + 1 }, (_, i) => addDays(thisMonday, -7 * (TREND_WEEKS - i)));
     const values: Prisma.Sql[] = [];
@@ -303,12 +333,14 @@ export class PanoService {
     const byWeek = new Map<string, number>();
     const byBranchWeek = new Map<string, { net: number; salesDays: number }>();
     if (values.length) {
-      const rows = await tx.$queryRaw<{ branch_id: string; k: string; net: number; days: number | null }[]>(Prisma.sql`
+      const rows = await tx.$queryRaw<{ branch_id: string; k: string; net: number | null; days: number | null; currencies: string[] | null }[]>(Prisma.sql`
         WITH w(branch_id, k, d1, d2, until) AS (VALUES ${Prisma.join(values)})
-        SELECT w.branch_id, w.k, SUM((CASE WHEN s.type = 'SALE' THEN 1 ELSE -1 END) * (s.total - s.non_revenue_total))::float8 AS net,
-          BIT_OR(1 << (s.business_date - w.d1)) FILTER (WHERE s.type = 'SALE') AS days
-        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date BETWEEN w.d1 AND w.d2 AND s.sold_at < w.until AND s.status = 'COMPLETED'
+        SELECT w.branch_id, w.k, SUM((CASE WHEN s.type = 'SALE' THEN 1 ELSE -1 END) * (s.total - s.non_revenue_total)) FILTER (WHERE s.status = 'COMPLETED')::float8 AS net,
+          BIT_OR(1 << (s.business_date - w.d1)) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE') AS days,
+          ${FOUND_CURRENCIES} AS currencies
+        FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date BETWEEN w.d1 AND w.d2 AND s.sold_at < w.until
         GROUP BY 1, 2`);
+      if (!comparable(info, rows.flatMap((r) => r.currencies ?? []))) return null;
       for (const r of rows) {
         byWeek.set(r.k, (byWeek.get(r.k) ?? 0) + num(r.net));
         byBranchWeek.set(`${r.branch_id}:${r.k}`, { net: num(r.net), salesDays: bitCount(num(r.days)) });
@@ -429,7 +461,8 @@ export class PanoService {
   /**
    * Kabuktaki canlı şerit: şu an içeride olan kişi (ATTENDANCE_VIEW
    * yönetici kapsamı) ve süren iş gününün net cirosu (SALES_VIEW yönetici kapsamı).
-   * İzni olmayan alan null döner; ikisi de yoksa şerit gösterilmez.
+   * İzni olmayan alan null döner; ikisi de yoksa şerit gösterilmez. Bugünün
+   * satışlarında birden çok para birimi varsa ciro null'dır.
    */
   pulse(access: Access, now = new Date()) {
     return this.db.run(access, async (tx) => {
@@ -445,19 +478,24 @@ export class PanoService {
       }
       let todayNet: number | null = null;
       let lastSaleAt: string | null = null;
+      let info = NO_CURRENCY;
       if (sales) {
+        const settings = sales.map((b) => b.currency);
+        info = resolve([], settings);
         todayNet = 0;
         if (sales.length) {
           const values = sales.map((b) => Prisma.sql`(${b.id}::uuid, ${b.today}::date)`);
-          const [row] = await tx.$queryRaw<{ net: number | null; last: Date | null }[]>(Prisma.sql`
+          const [row] = await tx.$queryRaw<{ net: number | null; last: Date | null; currencies: string[] | null }[]>(Prisma.sql`
             WITH w(branch_id, d) AS (VALUES ${Prisma.join(values)})
-            SELECT SUM((CASE WHEN s.type = 'SALE' THEN 1 ELSE -1 END) * (s.total - s.non_revenue_total))::float8 AS net, MAX(s.sold_at) AS last
-            FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date = w.d AND s.status = 'COMPLETED'`);
-          todayNet = Math.round(num(row?.net));
+            SELECT SUM((CASE WHEN s.type = 'SALE' THEN 1 ELSE -1 END) * (s.total - s.non_revenue_total)) FILTER (WHERE s.status = 'COMPLETED')::float8 AS net,
+              MAX(s.sold_at) FILTER (WHERE s.status = 'COMPLETED') AS last, ${FOUND_CURRENCIES} AS currencies
+            FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date = w.d`);
+          info = resolve(row?.currencies ?? [], settings);
+          todayNet = isMixed(info) ? null : Math.round(num(row?.net));
           lastSaleAt = row?.last ? new Date(row.last).toISOString() : null;
         }
       }
-      return { asOf: now.toISOString(), inside, todayNet, lastSaleAt };
+      return { asOf: now.toISOString(), inside, todayNet, lastSaleAt, currency: info.currency, currencies: info.currencies };
     });
   }
 }

@@ -97,6 +97,10 @@ export class MobileHomeService {
             target: sales?.target ? { target: sales.target.target, achievement: sales.target.achievement, expectedNow: sales.target.expectedNow } : null,
           }
         : null,
+      // Birden çok para birimi: satış null, gün para birimi başına.
+      currency: sales?.currency ?? null,
+      currencies: sales?.currencies ?? [],
+      currencyTotals: sales?.currencyTotals ?? [],
       presence: today.presence
         ? {
             inside: today.presence.inside,

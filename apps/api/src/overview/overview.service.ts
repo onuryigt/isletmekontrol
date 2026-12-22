@@ -16,6 +16,10 @@
  * raporlarıyla aynı). Gün verilmezse her şubenin süren iş günü alınır: kesim
  * saatinden önce hâlâ önceki gündür. Personel süresi her şubenin kendi saat dilimindeki
  * takvim gününden gelir. Arşivlenmiş şubeler dahil edilmez.
+ *
+ * Üç günün satışlarında birden çok para birimi varsa satış ve hedef null
+ * gelir, seçilen gün para birimi başına verilir. Maliyetin birimi işletme
+ * ayarıdır; satışın biriminden farklıysa oran hesaplanmaz.
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { readLayer } from '../pos/settings';
@@ -31,6 +35,8 @@ import { achievement, targetOn, weekdayIndex } from '../sales/targets';
 import { branchHourlyProfile } from '../sales/targets.service';
 import { dayIn, parseDay } from '../workforce/dates';
 import { BREAK_SELECT } from '../workforce/breaks';
+import { type CurrencyInfo, NO_CURRENCY, resolve, settingDiffers } from '../sales/currency';
+import { currencyTotals, FOUND_CURRENCIES, isMixed, laborCurrency, NO_SALES_MONEY, type SalesMoney } from './overview-currency';
 
 const DAY = 86_400_000;
 const DEFAULT_TZ = 'Europe/Istanbul';
@@ -50,6 +56,8 @@ interface OvBranch {
   /** Kayıtlı iş gününün kayması (dakika) ve şu an süren iş günü. */
   shift: number;
   today: string;
+  /** İşletmenin bugünkü para birimi ayarı. */
+  currency: string;
 }
 
 export const DAY_KEYS = ['day', 'previousDay', 'lastWeek'] as const;
@@ -123,13 +131,13 @@ export class OverviewService {
     if (!where) return null;
     const rows = await tx.branch.findMany({
       where: { AND: [where, { archivedAt: null, business: { archivedAt: null } }] },
-      include: { business: { select: { name: true, timezone: true } }, salesTarget: { select: { openHour: true, closeHour: true } } },
+      include: { business: { select: { name: true, timezone: true, currency: true } }, salesTarget: { select: { openHour: true, closeHour: true } } },
       orderBy: [{ business: { name: 'asc' } }, { name: 'asc' }],
     });
     let list: OvBranch[] = rows.map((b) => {
       const timezone = b.timezone ?? b.business.timezone;
       const shift = recordedDayShift(b.dayCutoffHour, b.salesTarget);
-      return { id: b.id, name: b.name, businessId: b.businessId, businessName: b.business.name, timezone, shift, today: recordedClock(now, timezone, shift).day };
+      return { id: b.id, name: b.name, businessId: b.businessId, businessName: b.business.name, timezone, shift, today: recordedClock(now, timezone, shift).day, currency: b.business.currency };
     });
     if (q.businessId) {
       list = list.filter((b) => b.businessId === q.businessId);
@@ -190,9 +198,16 @@ export class OverviewService {
         return w;
       };
 
-      const sales = salesBranches ? await this.sales(tx, salesBranches, windowsOf, isToday) : null;
-      const labor = payBranches ? await this.labor(tx, payBranches, windowsOf, now, sales) : null;
-      const target = sales && salesBranches ? await this.targets(tx, salesBranches, (b) => windowsOf(b).day!.day, sales, isToday ? now : null) : null;
+      const read = salesBranches ? await this.sales(tx, salesBranches, windowsOf, isToday) : null;
+      const info = read && salesBranches ? resolve(read.found, salesBranches.map((b) => b.currency)) : NO_CURRENCY;
+      const mixed = isMixed(info);
+      const dayOf = (b: OvBranch) => windowsOf(b).day!.day.toISOString().slice(0, 10);
+      const money: SalesMoney = mixed && salesBranches
+        ? { ...info, currencyTotals: await currencyTotals(tx, salesBranches.map((b) => ({ branchId: b.id, from: dayOf(b), to: dayOf(b) }))) }
+        : { ...NO_SALES_MONEY, ...info };
+      const sales = mixed ? null : (read?.figures ?? null);
+      const paid = payBranches ? await this.labor(tx, payBranches, windowsOf, now, sales, info.currency) : null;
+      const target = sales && salesBranches ? await this.targets(tx, salesBranches, (b) => windowsOf(b).day!.day, sales, isToday ? now : null, info) : null;
       const hourly = sales && salesBranches ? await this.hourly(tx, salesBranches, windowsOf, isToday ? now : null) : null;
 
       return {
@@ -203,15 +218,19 @@ export class OverviewService {
         isToday,
         asOf: now.toISOString(),
         sales: sales ? { ...sales, hourly } : null,
-        labor,
+        labor: paid?.labor ?? null,
         target,
+        ...money,
+        laborCurrency: paid?.info.currency ?? null,
+        laborCurrencies: paid?.info.currencies ?? [],
       };
-    });
+    }, { snapshot: true });
   }
 
   /**
    * Seçilen günün ciro hedefleri (şube hedefi tanımlanmışsa). Toplam hedef
-   * yalnızca hedefi olan şubelerin cirosuyla karşılaştırılır.
+   * yalnızca hedefi olan şubelerin cirosuyla karşılaştırılır. Hedef işletme
+   * ayarındaki birimdedir; satışların biriminden farklıysa kart gelmez.
    *
    * Bugün seçiliyse her şube için "bu saate kadar beklenen" ciro da
    * hesaplanır: günlük hedefin, şubenin son haftalardaki aynı günde bu saate
@@ -222,8 +241,9 @@ export class OverviewService {
     tx: Tx,
     branches: OvBranch[],
     dayOf: (b: OvBranch) => Date,
-    sales: NonNullable<Awaited<ReturnType<OverviewService['sales']>>>,
+    sales: NonNullable<Awaited<ReturnType<OverviewService['sales']>>>['figures'],
     now: Date | null,
+    info: CurrencyInfo,
   ) {
     const rows = await tx.branchSalesTarget.findMany({
       where: { branchId: { in: branches.map((b) => b.id) } },
@@ -251,7 +271,7 @@ export class OverviewService {
       }
       list.push({ branchId: r.branchId, target, net: n, achievement: achievement(n, target), expectedNow });
     }
-    if (!list.length) return null;
+    if (!list.length || settingDiffers(info, list.map((r) => branchOf.get(r.branchId)!.currency))) return null;
     const target = list.reduce((a, r) => a + r.target, 0);
     const n = list.reduce((a, r) => a + r.net, 0);
     const expectedNow = now ? list.reduce((a, r) => a + (r.expectedNow ?? 0), 0) : null;
@@ -318,6 +338,7 @@ export class OverviewService {
     }
     const byBranch = new Map<string, Record<string, SalesFigures>>();
     let lastSaleAt: Date | null = null;
+    const found: string[] = [];
     if (values.length) {
       const rows = await tx.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
         WITH w(branch_id, k, d, until) AS (VALUES ${Prisma.join(values)})
@@ -329,7 +350,8 @@ export class OverviewService {
           COALESCE(SUM(s.total - s.non_revenue_total) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE' AND s.total > 0
             AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT')), 0)::float8 AS plain_gross,
           COUNT(s.id) FILTER (WHERE s.status = 'COMPLETED' AND s.type = 'SALE' AND s.total > 0
-            AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT'))::int AS plain_receipts
+            AND NOT EXISTS (SELECT 1 FROM sale_payments p WHERE p.sale_id = s.id AND p.method = 'ACCOUNT'))::int AS plain_receipts,
+          ${FOUND_CURRENCIES} AS currencies
         FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.business_date = w.d AND (w.until IS NULL OR s.sold_at < w.until)
         GROUP BY 1, 2`);
       const businessIds = [...new Set(branches.map((b) => b.businessId))];
@@ -337,6 +359,7 @@ export class OverviewService {
       const excluding = new Set(posSettings.filter((p) => readLayer(p.settings).averageExcludesAccountAndTreat === true).map((p) => p.businessId));
       const businessOf = new Map(branches.map((b) => [b.id, b.businessId]));
       for (const r of rows) {
+        found.push(...((r.currencies as string[] | null) ?? []));
         const gross = num(r.gross);
         const returns = num(r.returns);
         const receipts = num(r.receipts);
@@ -361,11 +384,12 @@ export class OverviewService {
     const branchRows = branches.map((b) => ({ id: b.id, name: b.name, businessId: b.businessId, businessName: b.businessName, ...pick(b.id) }));
     const total = {} as Row;
     for (const k of keys) total[k] = branchRows.reduce((a, r) => addSales(a, r[k]!), emptySales());
-    return {
+    const figures = {
       lastSaleAt: lastSaleAt ? lastSaleAt.toISOString() : null,
       total: { ...total, previousDaySameTime: total.previousDaySameTime ?? null, lastWeekSameTime: total.lastWeekSameTime ?? null },
       branches: branchRows.map((r) => ({ ...r, previousDaySameTime: r.previousDaySameTime ?? null, lastWeekSameTime: r.lastWeekSameTime ?? null })),
     };
+    return { figures, found };
   }
 
   private async labor(
@@ -373,7 +397,8 @@ export class OverviewService {
     branches: OvBranch[],
     windowsOf: (b: OvBranch) => Partial<Record<WindowKey, { start: Date; end: Date; day: Date }>>,
     now: Date,
-    sales: Awaited<ReturnType<OverviewService['sales']>> | null,
+    sales: Awaited<ReturnType<OverviewService['sales']>>['figures'] | null,
+    salesCurrency: string | null,
   ) {
     const ids = branches.map((b) => b.id);
     const wins = new Map(branches.map((b) => [b.id, windowsOf(b)]));
@@ -407,22 +432,29 @@ export class OverviewService {
         })
       : [];
     const book = new RateBook(rates);
-    const salesOf = new Map((sales?.branches ?? []).map((b) => [b.id, b]));
     const missing = new Set<string>();
 
     const empty = (): LaborDay => ({ cost: 0, minutes: 0, plannedCost: 0, plannedMinutes: 0, openRecords: 0, ratio: null });
-    const branchRows = branches.map((b) => {
+    const costs = new Map(branches.map((b) => {
       const w = wins.get(b.id)!;
       const recs = records.filter((r) => r.branchId === b.id);
       const shs = shifts.filter((s) => s.branchId === b.id);
+      return [b.id, DAY_KEYS.map((k) => laborFor(w[k]!, recs, shs, book, now))];
+    }));
+    const info = laborCurrency(branches, new Set([...costs].filter(([, days]) => days.some((f) => f.cost || f.plannedCost)).map(([id]) => id)));
+    if (isMixed(info)) return { info, labor: null };
+    // Oran yalnız aynı para biriminde anlamlıdır.
+    if (info.currency !== salesCurrency) sales = null;
+    const salesOf = new Map((sales?.branches ?? []).map((b) => [b.id, b]));
+    const branchRows = branches.map((b) => {
       const row = { id: b.id, name: b.name, businessId: b.businessId, businessName: b.businessName } as {
         id: string;
         name: string;
         businessId: string;
         businessName: string;
       } & Record<DayKey, LaborDay>;
-      for (const k of DAY_KEYS) {
-        const fig = laborFor(w[k]!, recs, shs, book, now);
+      for (const [i, k] of DAY_KEYS.entries()) {
+        const fig = costs.get(b.id)![i];
         fig.missingRate.forEach((m) => missing.add(m));
         const s = salesOf.get(b.id);
         row[k] = {
@@ -460,12 +492,13 @@ export class OverviewService {
     const names = missing.size
       ? await tx.membership.findMany({ where: { id: { in: [...missing] } }, select: { id: true, user: { select: { fullName: true } } } })
       : [];
-    return {
+    const labor = {
       total,
       branches: branchRows,
       missingRates: names
         .map((m) => ({ membershipId: m.id, personName: m.user.fullName }))
         .sort((a, b) => a.personName.localeCompare(b.personName, 'tr')),
     };
+    return { info, labor };
   }
 }

@@ -31,7 +31,9 @@ import { businessLimitsOf, loadEffectiveLimits } from '../workforce/planning-lim
 import { PlanningService } from '../workforce/planning.service';
 import { hoursText } from '../workforce/shift-issues';
 import { dailyPriorities, PRIORITY_KEYS, setupStatus } from './business-brief';
-import { latestWorkday, reportToday } from './business-day';
+import { latestWorkday, money, reportToday } from './business-day';
+import { currencyCode, resolve } from '../sales/currency';
+import { type CurrencyTotal, currencyTotals } from '../overview/overview-currency';
 import { matchTool, TOOL_CATALOG, ToolMeta } from './catalog';
 import { recordSources, ToolRecord } from './record-links';
 import { COVERAGE, UNITS_CHANGED, unitsOf } from './coverage';
@@ -114,6 +116,11 @@ const managerScope = (access: Access, perm: string) => {
   return !!s && s !== 'OWN';
 };
 
+/** Birden çok para biriminde ciro: birim başına bir cümlecik, birleşik toplam yok. */
+const mixedRevenue = (when: string, currencies: string[], totals: CurrencyTotal[]) => ({
+  text: `${when} ${totals.length ? `net ciro: ${totals.map((x) => `${money(x.net, x.currency)} (${x.receipts} fiş)`).join(', ')}` : 'kayıtlı satış yok'}. Birden çok para birimi olduğu için tek toplam verilmedi; karşılaştırma için bir şube seçin.`,
+  data: { currency: null, currencies, totals },
+});
 const pct = (a: number, b: number) => (b ? Math.round(((a - b) / b) * 1000) / 10 : null);
 const pctText = (v: number | null) => (v === null ? 'karşılaştırılamaz' : `${v > 0 ? '+' : ''}${v.toLocaleString('tr-TR')}%`);
 const clock = (d: Date | string, tz: string) => {
@@ -363,8 +370,11 @@ export class AiToolsService {
       const yesterday = addDays(today ?? dayIn(now, DEFAULT_TZ), -1);
       const d = await this.overview.daily(access, { day: yesterday }, now);
       const sources = [{ label: 'Satış raporları', path: '/panel/satis-raporlari' }, { label: 'Genel bakış', path: '/panel' }];
+      if (d.currencies.length > 1) return { ...mixedRevenue(`Dün (${dmy(yesterday)})`, d.currencies, d.currencyTotals), sources };
       if (!d.sales) return { text: 'Satışları görme yetkiniz yok.', sources: [], denied: true };
       const s = d.sales.total;
+      const currency = d.currency ?? 'TRY';
+      const tl = (kurus: number) => money(kurus, currency);
       const change = pct(s.day.net, s.lastWeek.net);
       const text = s.day.receipts
         ? `Dün (${dmy(yesterday)}) net ciro ${tl(s.day.net)}, ${s.day.receipts} fiş, ortalama sepet ${tl(s.day.avgBasket)}. Geçen haftanın aynı gününe göre ${pctText(change)}; önceki gün ${tl(s.previousDay.net)}.`
@@ -376,7 +386,7 @@ export class AiToolsService {
             ? { columns: ['Şube', 'Net ciro', 'Fiş', 'Geçen hafta aynı gün'], rows: d.sales.branches.map((b) => [b.name, tl(b.day.net), b.day.receipts, tl(b.lastWeek.net)]) }
             : undefined,
         sources,
-        data: { day: yesterday, net: s.day.net, receipts: s.day.receipts, avgBasket: s.day.avgBasket, previousDayNet: s.previousDay.net, lastWeekNet: s.lastWeek.net, currency: 'TRY', unit: 'kuruş' },
+        data: { day: yesterday, net: s.day.net, receipts: s.day.receipts, avgBasket: s.day.avgBasket, previousDayNet: s.previousDay.net, lastWeekNet: s.lastWeek.net, currency, unit: 'kuruş' },
       };
     },
 
@@ -391,6 +401,19 @@ export class AiToolsService {
         const thisFrom = zoned(monday, tz);
         const lastFrom = zoned(addDays(monday, -7), tz);
         const lastTo = new Date(lastFrom.getTime() + Math.max(0, now.getTime() - thisFrom.getTime()));
+        // Okunan iki haftanın satışlarında birden çok para birimi varsa toplanmaz.
+        const found = await tx.sale.groupBy({
+          by: ['currency'],
+          where: { branchId: { in: branches.map((b) => b.id) }, OR: [{ from: monday, until: now }, { from: addDays(monday, -7), until: lastTo }].map((w) => ({ businessDate: { gte: dbDate(w.from), lte: dbDate(addDays(w.from, 6)) }, soldAt: { lt: w.until } })) },
+        });
+        const settings = await tx.business.findMany({ where: { id: { in: [...new Set(branches.map((b) => b.businessId))] } }, select: { currency: true } });
+        const info = resolve(found.map((x) => x.currency), settings.map((b) => b.currency));
+        if (info.currencies.length > 1) {
+          const totals = await currencyTotals(tx, branches.map((b) => ({ branchId: b.id, from: monday, to: addDays(monday, 6), until: now })));
+          return { ...mixedRevenue(`Bu hafta (${dmy(monday)}'den bugüne)`, info.currencies, totals), sources };
+        }
+        const currency = info.currency ?? 'TRY';
+        const tl = (kurus: number) => money(kurus, currency);
         // Satış raporu gibi: gün kayıtlı iş günüdür, ciro dışı tutar sayılmaz; saat yalnız sonu keser.
         const sum = async (from: string, until: Date) => {
           const rows = await tx.sale.groupBy({
@@ -410,7 +433,7 @@ export class AiToolsService {
           text: `Bu hafta (${dmy(monday)}'den bugüne) net ciro ${tl(c)}; geçen haftanın aynı döneminde ${tl(p)} (${pctText(pct(c, p))}).`,
           table: branches.length > 1 ? { columns: ['Şube', 'Bu hafta', 'Geçen hafta aynı dönem', 'Değişim'], rows: branches.map((b) => [b.name, tl(cur.get(b.id) ?? 0), tl(prev.get(b.id) ?? 0), pctText(pct(cur.get(b.id) ?? 0, prev.get(b.id) ?? 0))]) } : undefined,
           sources,
-          data: { weekStart: monday, net: c, previousNet: p, currency: 'TRY', unit: 'kuruş' },
+          data: { weekStart: monday, net: c, previousNet: p, currency, unit: 'kuruş' },
         };
       }),
 
@@ -681,7 +704,7 @@ export class AiToolsService {
         if (!q) return { text: 'Hangi fişi arıyorsunuz? Fiş ya da adisyon numarasını yazın (ör. "1234 numaralı fiş").', sources, data: { query: '', sales: [] } };
         const branches = await this.branchesFor(tx, access, ['SALES_VIEW']);
         if (!branches.length) return { text: 'Satışını görebildiğiniz şube yok.', sources, data: { query: q, sales: [] } };
-        const select = { id: true, receiptNo: true, soldAt: true, total: true, type: true, status: true, branchId: true, tableName: true } as const;
+        const select = { id: true, receiptNo: true, soldAt: true, total: true, type: true, status: true, branchId: true, tableName: true, currency: true } as const;
         const inBranches = { branchId: { in: branches.map((b) => b.id) } };
         // Önce birebir numara; yoksa numarayı içeren fişler.
         let rows = await tx.sale.findMany({ where: { ...inBranches, receiptNo: { equals: q, mode: 'insensitive' } }, select, orderBy: { soldAt: 'desc' }, take: FIND_LIMIT });
@@ -697,11 +720,11 @@ export class AiToolsService {
         return {
           text:
             rows.length === 1
-              ? `${one.receiptNo} numaralı fiş: ${branch.get(one.branchId)?.name ?? ''}, ${when(one)}${one.tableName ? `, masa ${one.tableName}` : ''}, ${tl(one.total)}, ${status(one).toLocaleLowerCase('tr-TR')}.`
+              ? `${one.receiptNo} numaralı fiş: ${branch.get(one.branchId)?.name ?? ''}, ${when(one)}${one.tableName ? `, masa ${one.tableName}` : ''}, ${money(one.total, currencyCode(one.currency))}, ${status(one).toLocaleLowerCase('tr-TR')}.`
               : `"${q}" ile eşleşen ${rows.length} fiş bulundu.`,
-          table: rows.length > 1 ? { columns: ['Fiş', 'Şube', 'Tarih', 'Tutar', 'Durum'], rows: rows.map((r) => [r.receiptNo ?? '-', branch.get(r.branchId)?.name ?? '', when(r), tl(r.total), status(r)]) } : undefined,
+          table: rows.length > 1 ? { columns: ['Fiş', 'Şube', 'Tarih', 'Tutar', 'Durum'], rows: rows.map((r) => [r.receiptNo ?? '-', branch.get(r.branchId)?.name ?? '', when(r), money(r.total, currencyCode(r.currency)), status(r)]) } : undefined,
           sources,
-          data: { query: q, sales: rows.map((r) => ({ saleId: r.id, receiptNo: r.receiptNo, branch: branch.get(r.branchId)?.name ?? null, soldAt: r.soldAt, total: r.total, status: r.status, type: r.type, unit: 'kuruş' })) },
+          data: { query: q, sales: rows.map((r) => ({ saleId: r.id, receiptNo: r.receiptNo, branch: branch.get(r.branchId)?.name ?? null, soldAt: r.soldAt, total: r.total, currency: currencyCode(r.currency), status: r.status, type: r.type, unit: 'kuruş' })) },
           records: rows.map((r) => ({ kind: 'sale' as const, id: r.id, label: r.receiptNo ?? 'Fiş', branchId: r.branchId })),
         };
       }),
