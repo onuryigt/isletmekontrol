@@ -391,7 +391,7 @@ export function TerminalApp({
   const scope = { id: home.terminal.id, languages: settings.languages };
   if (window.location.pathname === '/satis/paket') {
     return <LanguageScope.Provider value={scope}><OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
-      <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'minmax(0,1fr) auto' }}>
+      <Box sx={{ height: 'var(--rp-screen-height, 100dvh)', display: 'grid', gridTemplateRows: 'minmax(0,1fr) auto' }}>
         <Box sx={{ overflow: 'auto' }}><DeliveryScreen api={api} onFatal={onFatal} onLock={onLock} membershipId={membershipId} courier={false} /></Box>
         <TerminalTools api={api} live={live} onFatal={onFatal} delivery onDelivery={() => undefined} onFloor={tableSales ? () => shellNav.go('/satis?ekran=masalar') : undefined} />
       </Box>
@@ -415,7 +415,7 @@ export function TerminalApp({
       </Alert>}
       <ServiceNotices api={api} onFatal={onFatal} watchMarketplace={online && settings.marketplaceWatch}>
       {view.kind === 'floor' ? (
-        <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr) auto', gridTemplateColumns: 'minmax(0,1fr)', '& button': { minHeight: 48, minWidth: 48 }, bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
+        <Box sx={{ height: 'var(--rp-screen-height, 100dvh)', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr) auto', gridTemplateColumns: 'minmax(0,1fr)', '& button': { minHeight: 48, minWidth: 48 }, bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
           <TopBar
             branchName={home.terminal.branchName}
             terminalName={home.terminal.name}

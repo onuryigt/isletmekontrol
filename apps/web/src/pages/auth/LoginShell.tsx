@@ -21,7 +21,7 @@ export function LoginShell({ title, subtitle, children }: { title: string; subti
       <LanguageDirection>
         <Box component="main" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 11fr) minmax(440px, 9fr)' },
           gridTemplateRows: { xs: 'clamp(112px, 23dvh, 260px) 1fr', md: 'auto' },
-          minHeight: '100dvh', bgcolor: 'background.paper', color: 'text.primary', overflowWrap: 'anywhere' }}>
+          minHeight: 'var(--rp-screen-height, 100dvh)', bgcolor: 'background.paper', color: 'text.primary', overflowWrap: 'anywhere' }}>
           <Stack sx={{ p: { xs: 2.5, md: '5vw' }, justifyContent: 'space-between', color: customerDisplayColors.light,
             bgcolor: mandarin.ink, backgroundImage: `${loginShade}, url("/${staff ? 'yonetim' : 'web'}.webp")`,
             backgroundPosition: 'center 35%', backgroundSize: 'cover' }}>
