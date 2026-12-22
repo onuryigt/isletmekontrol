@@ -936,6 +936,7 @@ const sozluk: Record<string, string> = {
   "{masa} masası dolu ({personel}).": "الطاولة {masa} مشغولة ({personel}).",
   "{masa} masası dolu.": "الطاولة {masa} مشغولة.",
   "En çok {n} farklı yardımcı seçin; masanın garsonu yardımcı olamaz.": "اختر {n} مساعدين مختلفين كحد أقصى؛ لا يمكن أن يكون نادل الطاولة مساعدًا.",
+  "Masayı garsonundan devralma yetkiniz yok. Devri garsonu ya da yetkili biri yapar.": "ليست لديك صلاحية أخذ الطاولة من نادلها. يقوم بالتسليم نادل الطاولة أو شخص مخوَّل.",
   "Yardımcıyı yalnız masanın garsonu ya da atama yetkisi olan biri değiştirebilir.": "لا يمكن تغيير المساعدين إلا لنادل الطاولة أو لمن لديه صلاحية التعيين.",
   "Gün sonunu almak için kasa raporlarını görme yetkisi gerekir.": "لإجراء إقفال اليوم تحتاج إلى صلاحية عرض تقارير الصندوق.",
   "Bu sipariş türü şu an sunulmuyor. Menüyü yenileyin.": "نوع الطلب هذا غير متاح الآن. حدّث القائمة.",

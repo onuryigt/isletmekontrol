@@ -6,6 +6,8 @@ import type { Lang } from '../../i18n/language';
 import { openConnectionSecret, sealConnectionSecret } from '../../pos-hub/secret';
 import { normalizeMobile, phoneRefHash } from '../../sales/customer-ref';
 import { buildXlsx } from '../../timesheet/xlsx';
+import type { StaffCtx } from '../pos-auth.service';
+import { visibleIds } from '../ticket-scope';
 import type { CustomerDto } from './delivery.dto';
 import { connectionId, Scope } from './drivers';
 import { settings } from './settings';
@@ -18,7 +20,7 @@ export function phoneOf(raw: string) {
 export function addressContact(s: Scope, a: { id: string; contactCipher: string | null }) {
   return a.contactCipher ? openConnectionSecret<string>(connectionId(s, a.id), a.contactCipher) : '';
 }
-export async function customers(tx: Tx, s: Scope, query = '', all = false) {
+export async function customers(tx: Tx, s: Scope, query = '', all = false, ctx?: StaffCtx) {
   const { branchId } = s;
   const q = query.trim();
   const number = normalizeMobile(q);
@@ -36,9 +38,12 @@ export async function customers(tx: Tx, s: Scope, query = '', all = false) {
   const result = list.slice(0, 30);
   const orders = await tx.posDelivery.findMany({
     where: { branchId, customerId: { in: result.map(r => r.id) } },
-    distinct: ['customerId'], orderBy: { createdAt: 'desc' }, select: { customerId: true, items: true, addressId: true, paymentChannel: true, note: true, createdAt: true, ticket: { select: { orderType: true, total: true } } }
+    distinct: ['customerId'], orderBy: { createdAt: 'desc' }, select: { ticketId: true, customerId: true, items: true, addressId: true, paymentChannel: true, note: true, createdAt: true, ticket: { select: { orderType: true, total: true } } }
   });
-  return result.map(c => ({ ...c, last: orders.find(o => o.customerId === c.id) ?? null }));
+  // Kendi adisyonlarıyla sınırlı kişi siparişi yineleyebilir; başkasının adisyonunun tutarını görmez.
+  const mine = ctx && await visibleIds(tx, ctx, orders.map(o => o.ticketId));
+  const last = new Map(orders.map(({ ticketId, ...o }) => [o.customerId, mine && !mine.has(ticketId) ? { ...o, ticket: { ...o.ticket, total: null } } : o]));
+  return result.map(c => ({ ...c, last: last.get(c.id) ?? null }));
 }
 export async function saveCustomers(tx: Tx, s: Scope, rows: CustomerDto[]) {
   const { accountId, branchId } = s;

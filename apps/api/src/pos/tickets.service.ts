@@ -375,6 +375,8 @@ const bad = (code: string, message: string, extra: object = {}) => new BadReques
 type AccessLoss = { access?: 'LOST' };
 /** `workedBefore` yalnız çevrimdışı kuyruktan gelir: kişi son 24 saatte bu adisyonda çalıştıysa işi yine uygulanır. */
 export type ScopeOptions = { workedBefore?: boolean };
+/** Adisyonun kimde olduğunu değiştiren komutlar. */
+const OWNER_COMMANDS = new Set(['SET_WAITER', 'SET_WAITER_HANDOVER', 'SET_HELPERS']);
 /** Kişi adisyonu göremiyorsa yanıtta adisyon yok, yalnız işlemin sonucu var (`access: 'LOST'` ile birlikte). */
 const NO_TICKET = null as unknown as TicketView;
 
@@ -468,18 +470,19 @@ export class PosTicketsService {
    * Komutun kapısı: görülemeyen adisyonda PIN denemesi, sadakat kodu ve cihaz kilidi bilgisi harcanmadan
    * 403. Kişinin kendi yolladığı komutun tekrarı geçer; sonucu `apply` adisyonsuz verir.
    */
-  protected async gateway(ctx: StaffCtx, id: string, dto: { clientOpId: string; targetTicketId?: string }, scope: ScopeOptions = {}) {
+  protected async gateway(ctx: StaffCtx, id: string, dto: { clientOpId: string; type: string; targetTicketId?: string }, scope: ScopeOptions = {}) {
     if (seesAll(ctx)) return;
     await this.db.run({ accountId: ctx.accountId }, async (tx) => {
       const seen = await tx.posTicketEvent.findUnique({ where: { accountId_clientOpId: { accountId: ctx.accountId, clientOpId: dto.clientOpId } }, select: { membershipId: true } });
       if (seen && seen.membershipId === ctx.membershipId) return;
-      await this.admit(tx, ctx, id, scope);
+      await this.admit(tx, ctx, id, dto.type, scope);
       await assertVisible(tx, ctx, dto.targetTicketId);
     });
   }
 
-  private async admit(tx: Tx, ctx: StaffCtx, id: string, scope: ScopeOptions) {
-    if (scope.workedBefore && (await workedOn(tx, ctx, id))) return;
+  private async admit(tx: Tx, ctx: StaffCtx, id: string, type: string, scope: ScopeOptions) {
+    // Kuyruk istisnası toplanan para ve ürün içindir: elinden çıkan adisyonu kimse bu yolla geri alamaz.
+    if (scope.workedBefore && !OWNER_COMMANDS.has(type) && (await workedOn(tx, ctx, id))) return;
     await assertVisible(tx, ctx, id);
   }
 
@@ -1482,7 +1485,7 @@ export class PosTicketsService {
       return { ...res, duplicate: true, ...addedLines(seen), ...droppedNotesOf(seen.payload) };
     }
     // Kapalı, sürüm ve kilit hataları adisyonu taşır; hedefin hataları da numarasını söyler: önce görünürlük.
-    await this.admit(tx, ctx, id, scope);
+    await this.admit(tx, ctx, id, dto.type, scope);
     await assertVisible(tx, ctx, peer, dto.targetTicketId);
     const t = await this.load(tx, ctx, id);
     // Paket durumunu, tutarını ve kurye hesabını yalnız paket komutu birlikte değiştirebilir.
@@ -1685,6 +1688,10 @@ export class PosTicketsService {
         if (!dto.membershipId) throw bad('POS_COMMAND_INVALID', tmsg('Personeli seçin.'));
         if (dto.membershipId !== ctx.membershipId && !ctx.access.coversBranch('POS_ASSIGN_WAITER', { id: ctx.branchId, businessId: ctx.businessId })) {
           throw new ForbiddenException({ statusCode: 403, code: 'POS_ASSIGN_NOT_ALLOWED', message: 'Masayı başka personele atama yetkiniz yok.' });
+        }
+        // Yardımcı, masayı garsonundan kendi üstüne alamaz: devri garson ya da atama yetkisi olan yapar.
+        if (t.waiterMembershipId && t.waiterMembershipId !== ctx.membershipId && !seesAll(ctx) && !ctx.access.coversBranch('POS_ASSIGN_WAITER', { id: ctx.branchId, businessId: ctx.businessId })) {
+          throw new ForbiddenException({ statusCode: 403, code: 'POS_ASSIGN_NOT_ALLOWED', message: 'Masayı garsonundan devralma yetkiniz yok. Devri garsonu ya da yetkili biri yapar.' });
         }
         const [m] = await membersWithAccess(tx, ctx.accountId, { ids: [dto.membershipId] });
         if (!m || !m.access.coversBranch('POS_SELL', { id: ctx.branchId, businessId: ctx.businessId })) throw bad('POS_WAITER_INVALID', tmsg('Bu kişi bu şubede satış yapamaz.'));

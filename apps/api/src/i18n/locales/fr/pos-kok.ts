@@ -932,6 +932,7 @@ const sozluk: Record<string, string> = {
   "{masa} masası dolu ({personel}).": "La table {masa} est occupée ({personel}).",
   "{masa} masası dolu.": "La table {masa} est occupée.",
   "En çok {n} farklı yardımcı seçin; masanın garsonu yardımcı olamaz.": "Choisissez au plus {n} aides différents ; le serveur de la table ne peut pas être aide.",
+  "Masayı garsonundan devralma yetkiniz yok. Devri garsonu ya da yetkili biri yapar.": "Vous n'êtes pas autorisé à reprendre la table à son serveur. Le transfert est fait par le serveur de la table ou une personne autorisée.",
   "Yardımcıyı yalnız masanın garsonu ya da atama yetkisi olan biri değiştirebilir.": "Seul le serveur de la table ou une personne autorisée à l'attribuer peut modifier les aides.",
   "Gün sonunu almak için kasa raporlarını görme yetkisi gerekir.": "Pour faire la clôture de la journée, il faut l'autorisation de voir les rapports de caisse.",
   "Bu sipariş türü şu an sunulmuyor. Menüyü yenileyin.": "Ce type de commande n'est pas proposé pour le moment. Actualisez le menu.",

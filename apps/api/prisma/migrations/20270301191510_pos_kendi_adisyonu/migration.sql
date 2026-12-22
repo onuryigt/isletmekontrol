@@ -7,7 +7,7 @@ SELECT gen_random_uuid(), x."account_id", x."role_id", 'POS_TICKETS_ALL', x."sco
 FROM (
   SELECT DISTINCT ON (rp."role_id") rp."account_id", rp."role_id", rp."scope"
   FROM "role_permissions" rp
-  WHERE rp."permission" IN ('POS_SELL', 'POS_TAKE_PAYMENT', 'POS_PAYMENT_EDIT', 'POS_PAYMENT_VOID', 'POS_VOID', 'POS_REOPEN')
+  WHERE rp."permission" IN ('POS_SELL', 'POS_TAKE_PAYMENT', 'POS_PAYMENT_EDIT', 'POS_PAYMENT_VOID', 'POS_VOID', 'POS_REOPEN', 'POS_REFUND')
     AND rp."scope" IN ('ACCOUNT', 'BUSINESS', 'BRANCH')
   ORDER BY rp."role_id", CASE rp."scope" WHEN 'ACCOUNT' THEN 0 WHEN 'BUSINESS' THEN 1 ELSE 2 END
 ) x
@@ -24,7 +24,7 @@ FROM (
     CASE WHEN bool_or(o."expires_at" IS NULL) OVER w THEN NULL ELSE max(o."expires_at") OVER w END AS "until"
   FROM "member_permission_overrides" o
   WHERE o."effect" = 'GRANT'
-    AND o."permission" IN ('POS_SELL', 'POS_TAKE_PAYMENT', 'POS_PAYMENT_EDIT', 'POS_PAYMENT_VOID', 'POS_VOID', 'POS_REOPEN')
+    AND o."permission" IN ('POS_SELL', 'POS_TAKE_PAYMENT', 'POS_PAYMENT_EDIT', 'POS_PAYMENT_VOID', 'POS_VOID', 'POS_REOPEN', 'POS_REFUND')
     AND o."scope" IN ('ACCOUNT', 'BUSINESS', 'BRANCH')
   WINDOW w AS (PARTITION BY o."membership_id")
   ORDER BY o."membership_id", CASE o."scope" WHEN 'ACCOUNT' THEN 0 WHEN 'BUSINESS' THEN 1 ELSE 2 END

@@ -340,6 +340,76 @@ describe('Yalnız kendi adisyonları', () => {
     expect((await M().get('/pos/terminal/delivery').expect(200)).text).toContain(foreign);
   });
 
+  it('atama yetkisi olmayan yardımcı masayı garsonundan üstüne alamaz; sahipsiz adisyonu alır, kendi masasını devredemez', async () => {
+    await role('Atamasız garson', SELL.filter((x) => x !== 'POS_ASSIGN_WAITER'));
+    const c = await person('Atamasız garson', 'Cem Garson', '5791');
+    const C = s.kit.terminal(tillB.deviceToken, await s.kit.login(tillB.deviceToken, c.membershipId, '5791'));
+    let tk = await s.ticket(A(), [pide]);
+    tk = (await cmd(A(), tk, { type: 'SET_HELPERS', helperIds: [c.membershipId] })).ticket;
+    await A().post(`/pos/tickets/${tk.id}/unlock`).expect(200);
+    const take = (t: { id: string; version: number }) => C.post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), version: t.version, type: 'SET_WAITER', membershipId: c.membershipId });
+    const no = await take(await get(C, tk.id));
+    expect(no.status).toBe(403);
+    expect(no.body.code).toBe('POS_ASSIGN_NOT_ALLOWED');
+    expect(await get(A(), tk.id)).toMatchObject({ waiterMembershipId: a.membershipId, helpers: [{ membershipId: c.membershipId, name: 'Cem Garson' }] });
+    const free = await s.ticket(M(), [pide]);
+    await db.query('UPDATE pos_tickets SET waiter_membership_id = NULL, waiter_name = NULL WHERE id = $1', [free.id]);
+    await M().post(`/pos/tickets/${free.id}/unlock`).expect(200);
+    expect((await take(await get(C, free.id)).expect(200)).body.ticket.waiterMembershipId).toBe(c.membershipId);
+    await cmd(C, await get(C, free.id), { type: 'SET_WAITER', membershipId: a.membershipId }, 403);
+  });
+
+  it('çevrimdışı kuyruk: elinden çıkan masayı kişi eski işlemiyle geri alamaz', async () => {
+    const tk = await s.ticket(A(), [pide]);
+    const given = (await cmd(A(), tk, { type: 'SET_WAITER', membershipId: b.membershipId })).ticket;
+    await A().post(`/pos/tickets/${tk.id}/unlock`).expect(200);
+    const off = { offline: true, clientAt: new Date(Date.now() - 60_000).toISOString() };
+    for (const extra of [{ type: 'SET_WAITER', membershipId: a.membershipId }, { type: 'SET_HELPERS', helperIds: [a.membershipId] }]) {
+      const r = (await A().post('/pos/replay').send({ ops: [{ kind: 'COMMAND', ticketId: tk.id, body: { clientOpId: randomUUID(), version: given.version, ...extra, ...off } }] }).expect(200)).body.results[0];
+      expect(r).toMatchObject({ status: 'error', error: { status: 403 } });
+    }
+    expect(await get(B(), tk.id)).toMatchObject({ waiterMembershipId: b.membershipId, helpers: [] });
+  });
+
+  it('telefon siparişi: müşterinin başkasındaki son siparişi tutarsız gelir, yinelenebilir; kendi siparişi tutarlı', async () => {
+    const root = '/pos/terminal/delivery';
+    await M().post(root + '/customer').send({ name: 'Telefon Müşterisi', kind: 'Bireysel', phone: '05000000017', address: 'Örnek adres' }).expect(201);
+    const find = async (t: ReturnType<typeof A>) => (await t.post(root + '/customers').send({ query: '05000000017' }).expect(201)).body[0];
+    const cust = await find(M());
+    const order = (t: ReturnType<typeof A>, quantity: number) => t.post(root + '/orders').send({ clientOpId: randomUUID(), customerId: cust.id, addressId: cust.addresses[0].id, items: [{ menuItemId: pide, quantity }], orderType: 'TAKEAWAY', paymentChannel: 'CASH' }).expect(201);
+    await order(B(), 3);
+    const seen = (await find(A())).last;
+    expect(seen).toMatchObject({ ticket: { orderType: 'TAKEAWAY', total: null }, items: [expect.objectContaining({ menuItemId: pide, quantity: 3 })] });
+    expect(seen).not.toHaveProperty('ticketId');
+    for (const t of [B(), M()]) expect((await find(t)).last.ticket.total).toBe(37_035);
+    await order(A(), 2);
+    expect((await find(A())).last.ticket.total).toBe(24_690);
+  });
+
+  it('paket panosu: sınırlı kişi başka kuryenin topladığı nakdi görmez, kendininkini görür', async () => {
+    const add = async (p: Person, cashNow: number) => db.query(
+      `INSERT INTO pos_courier_shifts (id, account_id, branch_id, membership_id, name, cash) SELECT gen_random_uuid(), account_id, id, $2, 'Kurye', $3 FROM branches WHERE id = $1`, [s.A.branchId, p.membershipId, cashNow]);
+    await add(a, 1_111); await add(b, 22_222);
+    const cashOf = async (t: ReturnType<typeof A>) => Object.fromEntries((await t.get('/pos/terminal/delivery').expect(200)).body.couriers.map((x: any) => [x.membershipId, x.cash]));
+    expect(await cashOf(A())).toEqual({ [a.membershipId]: 1_111, [b.membershipId]: null });
+    expect(await cashOf(M())).toEqual({ [a.membershipId]: 1_111, [b.membershipId]: 22_222 });
+  });
+
+  it('geçiş: yalnız iade yapan rol ve kişiye özel yetki de bugünkü görüşünü korur', async () => {
+    const sql = readFileSync(join(__dirname, '../prisma/migrations/20270301191510_pos_kendi_adisyonu/migration.sql'), 'utf8');
+    const iade = await role('Geçiş öncesi iade', ['STOCK_VIEW']);
+    await db.query('BEGIN');
+    try {
+      await db.query(`UPDATE role_permissions SET permission = 'POS_REFUND' WHERE role_id = $1`, [iade.id]);
+      await db.query(`INSERT INTO member_permission_overrides (id, account_id, membership_id, permission, effect, scope, expires_at, created_at, updated_at)
+        SELECT gen_random_uuid(), account_id, id, 'POS_SELL', 'GRANT', 'BRANCH', '2099-05-06T00:00:00Z', now(), now() FROM memberships WHERE id = $1`, [a.membershipId]);
+      await db.query(sql);
+      expect((await db.query(`SELECT scope FROM role_permissions WHERE permission = 'POS_TICKETS_ALL' AND role_id = $1`, [iade.id])).rows).toEqual([{ scope: 'BRANCH' }]);
+      const o = (await db.query(`SELECT effect, scope, expires_at FROM member_permission_overrides WHERE membership_id = $1 AND permission = 'POS_TICKETS_ALL'`, [a.membershipId])).rows;
+      expect(o).toEqual([{ effect: 'GRANT', scope: 'BRANCH', expires_at: new Date('2099-05-06T00:00:00Z') }]);
+    } finally { await db.query('ROLLBACK'); }
+  });
+
   it('geçiş: satış yapan her rol en geniş kapsamıyla yeni izni alır; ikinci çalıştırma bir şeyi değiştirmez', async () => {
     const sql = readFileSync(join(__dirname, '../prisma/migrations/20270301191510_pos_kendi_adisyonu/migration.sql'), 'utf8');
     const eski = await role('Geçiş öncesi satış', ['POS_SELL', 'STOCK_VIEW']);

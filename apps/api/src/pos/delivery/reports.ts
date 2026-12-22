@@ -25,7 +25,7 @@ import { allowedReasons, manager } from './orders.service';
 import { BranchScope, settings, staffList } from './settings';
 import { effectivePrintSettings, effectiveRules, targetsFor } from '../printing/print-settings';
 import { deliveryTimeSource, LABELS, nextActions, timing } from './workflow';
-import { visibleWhere } from '../ticket-scope';
+import { seesAll, visibleWhere } from '../ticket-scope';
 
 function compatible(c: Connection) {
   return c.driver === 'bridge' ? bridgeMode() && marketplaces.includes(c.platform) : deliveryDemoEnabled();
@@ -101,7 +101,10 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
   const couriers = shifts.map(shift => {
     const assigned = all.filter(d => d.shiftId === shift.id);
     return {
-      ...shift, active: assigned.filter(d => !d.completedAt).length, daily: all.filter(d => d.createdAt >= today && shifts.some(other => other.id === d.shiftId && other.membershipId === shift.membershipId)).length,
+      ...shift,
+      // Başka kuryenin topladığı nakit, sınırlı kişinin göremediği adisyonların tutarıdır.
+      cash: !ctx || seesAll(ctx) || shift.membershipId === ctx.membershipId ? shift.cash : null,
+      active: assigned.filter(d => !d.completedAt).length, daily: all.filter(d => d.createdAt >= today && shifts.some(other => other.id === d.shiftId && other.membershipId === shift.membershipId)).length,
       averageMinutes: mean(assigned.filter(d => d.status === 'DELIVERED').map(d => (Number(d.completedAt) - Number(d.createdAt)) / 60000))
     };
   });

@@ -904,6 +904,7 @@ const sozluk: Record<string, string> = {
   "{masa} masası dolu ({personel}).": "Table {masa} is occupied ({personel}).",
   "{masa} masası dolu.": "Table {masa} is occupied.",
   "En çok {n} farklı yardımcı seçin; masanın garsonu yardımcı olamaz.": "Choose at most {n} different helpers; the table's waiter cannot be a helper.",
+  "Masayı garsonundan devralma yetkiniz yok. Devri garsonu ya da yetkili biri yapar.": "You are not allowed to take the table over from its waiter. The table's waiter or an authorised person hands it over.",
   "Yardımcıyı yalnız masanın garsonu ya da atama yetkisi olan biri değiştirebilir.": "Only the table's waiter or someone allowed to assign waiters can change the helpers.",
   "Gün sonunu almak için kasa raporlarını görme yetkisi gerekir.": "You need permission to view cash register reports to run the end of day.",
   "Bu sipariş türü şu an sunulmuyor. Menüyü yenileyin.": "This order type is not offered right now. Refresh the menu.",

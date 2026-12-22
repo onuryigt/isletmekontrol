@@ -241,7 +241,7 @@ export class DeliveryTerminalController {
   @Post('shift/close')
   end(@Headers() h: Head, @Body() dto: ShiftDto) { return this.run(h, (tx, c) => this.orders.shift(tx, c, dto.membershipId, true)); }
   @Post('customers')
-  search(@Headers() h: Head, @Body() dto: SearchDto) { return this.run(h, (tx, c) => customers(tx, c, dto.query), false); }
+  search(@Headers() h: Head, @Body() dto: SearchDto) { return this.run(h, (tx, c) => customers(tx, c, dto.query, false, c), false); }
   @Post('customer')
   save(@Headers() h: Head, @Body() dto: CustomerDto) { return this.run(h, (tx, c) => saveCustomers(tx, c, [dto])); }
   @Post('address/:id/remove')
