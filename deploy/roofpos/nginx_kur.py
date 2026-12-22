@@ -70,7 +70,7 @@ class Ortam:
         self.sinama = json.loads((self.kok / 'sinama.json').read_text()) if self.kok else {}
         self.http = self.sinama.get('http', 80)
         self.https = self.sinama.get('https', 443)
-        self.uygulama = self.sinama.get('uygulama', 8110)
+        self.uygulama = self.sinama.get('uygulama', 8120)  # deneme kurulumu; 8110 başka sitenin
         self.nginx = self.yol('/etc/nginx')
         self.durum = self.yol('/var/lib/roofpos-nginx')
         self.acme = self.yol('/var/lib/roofpos-acme')
@@ -258,7 +258,7 @@ def site_metni(o, kip, hazir, alti):
     if o.kok:  # yalnız sınama
         for y in ('/etc/letsencrypt', '/var/lib/roofpos-acme', '/srv/roofpos-status'):
             metin = metin.replace(y, str(o.yol(y)))
-        metin = metin.replace('127.0.0.1:8110', f'127.0.0.1:{o.uygulama}')
+        metin = metin.replace('127.0.0.1:8120', f'127.0.0.1:{o.uygulama}')
     return metin
 
 
@@ -1079,7 +1079,7 @@ def yaz_guncelleyici(k):
 
 def yaz_uygulama(k):
     o = k.o
-    baslik('Uygulama roofpos.com adlarını tanıyor mu (yerel 8110)')
+    baslik('Uygulama roofpos.com adlarını tanıyor mu (yerel 8120)')
     for ad in VEKILLI:
         print(f'{ad}: ' + ('evet' if saglam(o, o.uygulama, ad) else 'hayır'))
     r = o.calistir('docker', 'inspect', '-f', '{{range .NetworkSettings.Networks}}{{.Gateway}} {{end}}', 'kasa-web-1')

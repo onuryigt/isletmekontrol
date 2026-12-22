@@ -16,8 +16,8 @@ hostname
 free -m | awk 'NR == 2 { print "bellek (MB): toplam " $2 ", kullanılabilir " $7 }'
 df -Ph / | awk 'NR == 2 { print "disk: toplam " $2 ", boş " $4 ", dolu " $5 }'
 
-title "Kapıları dinleyenler (80, 443, 8100, 8110)"
-if have ss; then ss -Hltnp | awk '$4 ~ /:(80|443|8100|8110)$/ { p = $6; gsub(/users:\(\(|"|,pid.*/, "", p); print $4, p }' | sort -u; fi
+title "Kapıları dinleyenler (80, 443, 8100, 8110, 8120)"
+if have ss; then ss -Hltnp | awk '$4 ~ /:(80|443|8100|8110|8120)$/ { p = $6; gsub(/users:\(\(|"|,pid.*/, "", p); print $4, p }' | sort -u; fi
 
 title "Docker projeleri"
 if have docker; then
@@ -33,7 +33,7 @@ if have docker; then
 fi
 
 title "Uygulamanın yerel yanıtı"
-for port in 8100 8110; do
+for port in 8100 8110 8120; do
   # Yanıt olduğu gibi yazılmaz; yalnız tanınan iki alan aranır.
   body=$(curl -sS --max-time 8 "http://127.0.0.1:$port/api/health/ready" 2>/dev/null | head -c 2000 | tr -d '\n')
   for field in status database; do

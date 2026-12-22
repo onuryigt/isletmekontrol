@@ -40,7 +40,7 @@ def sertifika(yer, *adlar, gun=30):
 
 
 class Uygulama(BaseHTTPRequestHandler):
-    """8110 yerine: bildiği ada sağlık yanıtı, bilmediğine Caddy gibi boş 200."""
+    """8120 yerine: bildiği ada sağlık yanıtı, bilmediğine Caddy gibi boş 200."""
     protocol_version = 'HTTP/1.1'
 
     def do_GET(self):
