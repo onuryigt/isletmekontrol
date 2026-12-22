@@ -28,13 +28,13 @@ sudo python3 -IB kur.py kur "$SHA"
 ```
 
 `kur` iki parola sorar: hesap sahibi ve örnek personel. Yazılanlar ekranda görünmez, dosyaya ya da günlüğe girmez.
-Yarıda kalırsa aynı komut kaldığı yerden sürer. Yeni sürüm için aynı adımlar yeni commit ile yinelenir; veriler korunur.
+Yarıda kalırsa aynı komut kaldığı yerden sürer. Örnek işletmeyi kurmak 5-15 dakika sürer; o sırada bağlantıyı kapatmayın. Yeni sürüm için aynı adımlar yeni commit ile yinelenir; veriler korunur.
 
 | Komut | İş |
 | --- | --- |
 | `kur.py durum` | Sağlık, noindex, dışarıya kapalılık ve engellenen dış bağlantı denemeleri |
 | `kur.py ornek-yenile` | Örnek işletmeyi yeni parolalarla baştan kurar (parola unutulursa da bu) |
-| `kur.py kaldir` | Yalnız denemeyi siler, veritabanı dahil. Onay için proje adı yazılır. Önce nginx kurallarını kaldırın |
+| `kur.py kaldir` | Yalnız denemeyi siler, veritabanı dahil. Ayar dosyası kaybolmuş yarım kurulumu da siler. Onay için proje adı yazılır. Önce nginx kurallarını kaldırın |
 
 Betik `DURDUM:` yazarsa bir koşul tutmamıştır; nedeni yanındadır. Elle zorlamayın.
 
@@ -59,10 +59,12 @@ Hiçbir şey. Üç kat vardır: ayarlarda bütün sağlayıcılar kapalı; API s
 | Abonelik ödemesi, fatura | Kapalı |
 | E-posta, SMS, telefon bildirimi | Gitmez. Doğum günü iletisi zamanlayıcısı kapalı |
 | Tarayıcı bildirimi, kendi yapay zekâ anahtarı, GoPOS/Kardo bağlantısı, bağlantıdan menü okuma | Panelden ayarlanabilir ama bağlantı engellenir, ekranda "bağlanılamadı" görünür |
+| Dış asistan bağlantısı (Claude, ChatGPT) | Dışarıdan bağlanıp veri okuyan yol. Giriş kapısında kapalı, bağlantı kurulamaz |
 | Yemek platformları, muhasebe programları | Gerçek bağlantı açılamaz |
 | Hata takibi, dış yedek | Kapalı |
 
-Mümkün kalan: şubedeki bilgisayara kurulan yazdırma köprüsü kendi ağındaki yazıcıya fiş basabilir, para çekmecesini açabilir.
+Mümkün kalan: panelden açılan veri API'si anahtarını ya da kasa ajanını alan kişi, onunla deneme verisini kendi bilgisayarından okuyabilir ve yazabilir; anahtarı kimseye vermeyin.
+Şubedeki bilgisayara kurulan yazdırma köprüsü kendi ağındaki yazıcıya fiş basabilir, para çekmecesini açabilir.
 Bağlantıya tıklayan kişinin tarayıcısı dış sayfa açabilir. Panele girilen anahtar gönderilmez ama denemenin veritabanında şifreli durur; gerçek anahtar girmeyin.
 
 ## Arama motorları

@@ -132,6 +132,22 @@ class Kontrol(unittest.TestCase):
                 with self.assertRaisesRegex(kur.Dur, neden):
                     self.calis()
 
+    def test_yarim_kurulumda_dolu_kapi_ve_bellek(self):
+        # Yalnız veritabanı açık: web'in kapısını bu arada başkası almış olabilir.
+        self.k.dizin.mkdir()
+        self.k.ayar.write_text('DENEME_PORT=8120\n')
+        benim = lambda servis: self.kutu(servis, dosya=str(self.k.dizin / 'deneme.yml'))
+        self.konteyner[kur.PROJE] = [benim('postgres')]
+        with self.assertRaisesRegex(kur.Dur, 'kapı dolu'):
+            self.calis()
+        self.konteyner[kur.PROJE] = [benim('postgres'), benim('api'), benim('web')]
+        self.assertEqual(self.calis(), (TAG, 8120))
+        self.bellek = 1300
+        self.calis()
+        self.konteyner[kur.PROJE] = [benim('postgres')]
+        with self.assertRaisesRegex(kur.Dur, 'bellek yetersiz'):
+            self.calis()
+
     def test_kisa_kimlik(self):
         with self.assertRaisesRegex(kur.Dur, '40 haneli'):
             self.k.kontrol('test/pos')
@@ -156,16 +172,58 @@ class Dosyalar(unittest.TestCase):
         self.assertEqual(self.k.ayarlar()['DENEME_PORT'], '8123')
 
     def test_kaldirma_onaysiz_calismaz(self):
-        for ad in ('.env', 'deneme.yml'):
+        for ad in ('.env', 'docker-compose.yml', 'deneme.yml'):
             (self.k.dizin / ad).write_text('')
         with mock.patch.object(kur, 'calistir', side_effect=AssertionError('komut çalıştı')), contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(kur.Dur, 'hiçbir şey silinmedi'):
                 self.k.kaldir(onay=lambda _: 'evet')
 
+    def kalan_sina(self, dosya, onay):
+        silinen = []
+        kutu = {'Name': '/roofpos-deneme-postgres-1', 'Id': 'k1', 'State': {'StartedAt': 'x'},
+                'Config': {'Labels': {'com.docker.compose.project': kur.PROJE, 'com.docker.compose.project.config_files': dosya}}}
+        komsu = {'Name': '/kasa-api-1', 'Id': 'k2', 'State': {'StartedAt': 'x'}, 'Config': {'Labels': {'com.docker.compose.project': 'kasa'}}}
+
+        def sahte(*komut, **_):
+            if komut[1:3] == ('ps', '-aq'): return 'k1'
+            if komut[1] == 'ps': return 'k1 k2'
+            if komut[1] == 'inspect': return kur.json.dumps([{'k1': kutu, 'k2': komsu}[i] for i in komut[2:]])
+            if komut[2] == 'ls':
+                if komut[1] == 'image': return f'isletme-api:{TAG}\nroofpos-deneme-api:{TAG}\nkasa-api:{TAG}'
+                self.assertIn(f'label=com.docker.compose.project={kur.PROJE}', komut)
+                return {'volume': 'roofpos-deneme_pgdata', 'network': 'roofpos-deneme_ic'}[komut[1]]
+            silinen.append(komut[1:])
+            return ''
+        with mock.patch.object(kur, 'calistir', sahte), contextlib.redirect_stdout(io.StringIO()):
+            try:
+                self.k.kaldir(onay=lambda _: onay)
+            finally:
+                self.silinen = silinen
+
+    def test_ayari_kaybolan_kurulum_kaldirilabilir(self):
+        self.kalan_sina(str(self.k.dizin / 'deneme.yml'), kur.PROJE)
+        self.assertEqual(self.silinen, [('rm', '-f', 'roofpos-deneme-postgres-1'), ('volume', 'rm', 'roofpos-deneme_pgdata'),
+                                        ('network', 'rm', 'roofpos-deneme_ic'), ('image', 'rm', f'roofpos-deneme-api:{TAG}')])
+
+    def test_ayari_kaybolan_kurulum_baskasininsa_ya_da_onaysizsa_silinmez(self):
+        for dosya, onay in (('/baska/docker-compose.yml', kur.PROJE), (str(self.k.dizin / 'deneme.yml'), 'evet')):
+            with self.assertRaises(kur.Dur):
+                self.kalan_sina(dosya, onay)
+            self.assertEqual(self.silinen, [])
+
     def test_hata_ciktisi_gizli_bilgi_tasimaz(self):
         with self.assertRaises(kur.Dur) as h:
             kur.calistir('sh', '-c', 'cat; echo gizli-cikti >&2; exit 3', girdi='gizli-parola')
         self.assertNotIn('gizli', str(h.exception))
+
+    def test_hata_gunlugunde_parola_kalmaz(self):
+        yol = self.k.dizin / 'x.log'
+        with self.assertRaisesRegex(kur.Dur, 'Ayrıntı: ') as h:
+            kur.calistir('sh', '-c', 'cat; echo neden >&2; exit 3', girdi='mavi kapi 4412\nsari pencere 87\n', gunluk=yol)
+        self.assertNotIn('neden', str(h.exception))
+        self.assertIn('neden', yol.read_text())
+        self.assertNotRegex(yol.read_text(), 'mavi|sari')
+        self.assertEqual(yol.stat().st_mode & 0o777, 0o600)
 
     def test_ornek_parola_depodakiyle_ayni(self):
         kaynak = (kur.BURASI / '../../../apps/api/src/demo/demo-data.ts').read_text()

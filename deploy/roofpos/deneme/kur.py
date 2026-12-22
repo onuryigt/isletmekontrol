@@ -59,8 +59,10 @@ def yaz(ileti):
     print(ileti, flush=True)
 
 
-def calistir(*komut, girdi=None, sure=120, ad=None):
-    """Çıktıyı döndürür. Hatada komutun çıktısı yazılmaz: ayar ya da parola içerebilir."""
+def calistir(*komut, girdi=None, sure=120, ad=None, gunluk=None):
+    """Çıktıyı döndürür. Hatada komutun çıktısı ekrana yazılmaz: ayar ya da parola içerebilir.
+
+    `gunluk` verilirse hatadaki çıktı, girdideki satırlar (parolalar) çıkarılarak yalnız root'un okuduğu o dosyaya gider."""
     ortam = {'PATH': '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': '/root', 'LC_ALL': 'C.UTF-8'}
     if os.environ.get('DOCKER_HOST'):
         ortam['DOCKER_HOST'] = os.environ['DOCKER_HOST']
@@ -69,7 +71,13 @@ def calistir(*komut, girdi=None, sure=120, ad=None):
                        env=ortam, timeout=sure, check=True)
     except (sp.SubprocessError, OSError) as hata:
         kod = getattr(hata, 'returncode', type(hata).__name__)
-        raise Dur(f'{ad or komut[0]} başarısız ({kod})') from None
+        if gunluk:
+            metin = b'\n'.join(getattr(hata, alan, None) or b'' for alan in ('stdout', 'stderr')).decode('utf-8', 'replace')
+            for satir in filter(None, (girdi or '').splitlines()):
+                metin = metin.replace(satir, '***')
+            with open(os.open(gunluk, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as f:
+                f.write(metin)
+        raise Dur(f'{ad or komut[0]} başarısız ({kod})' + (f'. Ayrıntı: {gunluk}' if gunluk else '')) from None
     return sonuc.stdout.decode()
 
 
@@ -130,11 +138,9 @@ class Kurulum:
             yaz(f'  {proje}: sağlıklı ya da yok, dokunulmayacak')
 
         benim = self.kapsayicilar(PROJE)
-        for k in benim:
-            dosyalar = k['Config']['Labels'].get('com.docker.compose.project.config_files', '')
-            gerek(all(Path(d).parent == self.dizin for d in dosyalar.split(',')), f'{PROJE} adında başka bir proje var. Durdum')
+        self.benim_mi(benim)
         birimler = calistir('docker', 'volume', 'ls', '-q', '--filter', f'label=com.docker.compose.project={PROJE}').split()
-        gerek(self.ayar.is_file() or not birimler, 'Denemenin veri birimi var ama ayar dosyası yok. Parolası bilinmeyen veritabanına kurulmaz; önce kaldir komutunu inceleyin')
+        gerek(self.ayar.is_file() or not birimler, 'Denemenin veri birimi var ama ayar dosyası yok. Parolası bilinmeyen veritabanına kurulmaz; kur.py kaldir kalanları listeler ve onayınızla siler')
 
         for ad in IMAJLAR:
             gerek(self.imaj_var(f'isletme-{ad}:{etiket}') or self.imaj_var(f'{PROJE}-{ad}:{etiket}'),
@@ -143,8 +149,9 @@ class Kurulum:
 
         bellek = {s.split(':')[0]: int(s.split()[1]) // 1024 for s in Path('/proc/meminfo').read_text().splitlines()}
         yaz(f"  bellek: toplam {bellek['MemTotal']} MB, boşta {bellek['MemAvailable']} MB, takas {bellek['SwapTotal']} MB (kullanılan {bellek['SwapTotal'] - bellek['SwapFree']} MB)")
-        calisiyor = any(k['State']['Running'] for k in benim)
-        esik = EN_AZ_BOS_MB - (sum(BELLEK_MB[a] for a in ('postgres', 'api', 'web')) if calisiyor else 0)
+        # Yarım kalmış kurulumda yalnız veritabanı açık olabilir: her servis ayrı sayılır.
+        acik = {k['Config']['Labels'].get('com.docker.compose.service') for k in benim if k['State']['Running']}
+        esik = EN_AZ_BOS_MB - sum(BELLEK_MB[a] for a in ('postgres', 'api', 'web') if a in acik)
         gerek(bellek['MemAvailable'] >= esik, f"Boş bellek yetersiz: {bellek['MemAvailable']} MB, en az {esik} MB gerekli")
         ust = self.dizin if self.dizin.exists() else self.dizin.parent
         bos = shutil.disk_usage(ust).free // 2**20
@@ -152,7 +159,7 @@ class Kurulum:
         gerek(bos >= EN_AZ_DISK_MB, f'Boş disk yetersiz: en az {EN_AZ_DISK_MB} MB gerekli')
 
         kapi = int(self.ayarlar()['DENEME_PORT']) if self.ayar.is_file() else self.bos_kapi()
-        if not calisiyor:
+        if 'web' not in acik:
             gerek(self.kapi_bos(kapi), f'{kapi} numaralı yerel kapı dolu')
         yaz(f'  yerel kapı: 127.0.0.1:{kapi}')
         yaz('  durum: ' + ('güncelleme' if self.ayar.is_file() else 'ilk kurulum') + f', sürüm {etiket}')
@@ -203,6 +210,12 @@ class Kurulum:
     def ac(self, etiket, kapi):
         denetle(json.loads(self.dc('config', '--format', 'json')), etiket, kapi)
         yaz('  ayarlar denetlendi: dış hizmetler kapalı, yalnız 127.0.0.1 açık')
+        # Önceki açılışı bozuk kalan API "sağlıksız" damgasıyla durur ve yeni açılışı hemen düşürür;
+        # içinde veri yoktur, silinip temiz açılır.
+        for k in self.kapsayicilar(PROJE):
+            if k['Config']['Labels'].get('com.docker.compose.service') == 'api' and not (
+                    k['State']['Running'] and k['State'].get('Health', {}).get('Status') == 'healthy'):
+                calistir('docker', 'rm', '-f', k['Id'])
         try:
             self.dc('up', '-d', '--no-build', '--pull', 'never', '--remove-orphans', sure=420)
         except Dur as hata:
@@ -238,24 +251,41 @@ class Kurulum:
         for ad in (ADRES, 'roofpos.com'):
             gerek('Disallow: /\n' in self.iste(kapi, 'GET', '/robots.txt', ad=ad)[2], 'robots.txt denemeyi kapatmıyor')
         gerek(self.iste(kapi, 'POST', '/api/auth/signup', {})[0] == 403, 'Dışarıdan hesap açma kapalı değil')
+        for yontem, yol in (('POST', '/api/mcp'), ('POST', '/api/oauth/register'), ('GET', '/.well-known/oauth-authorization-server')):
+            gerek(self.iste(kapi, yontem, yol, {} if yontem == 'POST' else None)[0] == 403, 'Dış asistan girişi kapalı değil: ' + yol)
         rota = self.dc('exec', '-T', 'api', 'node', '-e',
                        "const r=require('fs').readFileSync('/proc/net/route','utf8').split('\\n').slice(1);"
                        "console.log(r.some(x=>x.split('\\t')[1]==='00000000')?'acik':'kapali',"
                        "process.env.APP_ENVIRONMENT,require('fs').existsSync('dist/common/demo-egress.js'))").split()
         gerek(rota == ['kapali', 'demo', 'true'], 'API dış ağa kapalı değil ya da imajda dış bağlantı kapısı yok')
-        yaz('  doğrulandı: sürüm, deneme işareti, noindex, kapalı kayıt, dışarıya kapalı API')
+        yaz('  doğrulandı: sürüm, deneme işareti, noindex, kapalı kayıt, kapalı asistan girişi, dışarıya kapalı API')
+
+    def yarim_isi_durdur(self):
+        """Süre aşımında ya da kopan bağlantıda `compose run` ölür ama kapsayıcısı yazmayı sürdürür."""
+        for k in self.kapsayicilar(PROJE):
+            if k['Config']['Labels'].get('com.docker.compose.oneoff') == 'True':
+                with contextlib.suppress(Dur):  # --rm ile o anda kendisi de gidebilir
+                    calistir('docker', 'rm', '-f', k['Id'])
 
     def ornek_isletme(self, kapi, sifirla=False):
         yaz('Örnek işletme. Parolaları siz belirleyin (en az 12 karakter, ikisi farklı). Yazdıklarınız ekranda görünmez.')
         sahip = parola_sor('Hesap sahibi')
         personel = parola_sor('Örnek personel')
         gerek(sahip != personel, 'Hesap sahibi ile personel parolası farklı olmalı')
-        yaz('  kuruluyor (birkaç dakika sürer)…')
-        self.dc('run', '--rm', '--no-deps', '-T', '--pull', 'never', '-e', 'DEMO_SEED=evet', '-e', 'NODE_ENV=staging', 'api',
-                'node', 'dist/demo/seed-cli.js', '--parola-stdin', *(['--sifirla'] if sifirla else []), girdi=f'{sahip}\n{personel}\n', sure=1500)
+        yaz('  kuruluyor (yaklaşık 5-15 dakika sürer)…')
+        self.yarim_isi_durdur()
+        try:
+            self.dc('run', '--rm', '--no-deps', '-T', '--pull', 'never', '-e', 'DEMO_SEED=evet', '-e', 'NODE_ENV=staging', 'api',
+                    'node', 'dist/demo/seed-cli.js', '--parola-stdin', *(['--sifirla'] if sifirla else []), girdi=f'{sahip}\n{personel}\n', sure=1500,
+                    gunluk=self.dizin / 'ornek-isletme.log')
+        finally:
+            self.yarim_isi_durdur()
         giris = lambda p: self.iste(kapi, 'POST', '/api/auth/login', {'email': SAHIP, 'password': p})[0]
-        gerek(giris(ORNEK_PAROLA) == 401, 'Belgelerde yazılı parola kabul edildi. Siteyi internete açmayın')
-        gerek(giris(sahip) == 200, 'Hesap sahibi girişi doğrulanamadı')
+        ornek = giris(ORNEK_PAROLA)
+        gerek(ornek != 200, 'Belgelerde yazılı parola kabul edildi. Siteyi internete açmayın')
+        gerek(ornek == 401, f'Örnek parolanın reddedildiği doğrulanamadı ({ornek}). Birkaç dakika sonra aynı komutu yineleyin')
+        gerek(giris(sahip) == 200, 'Hesap sahibi girişi doğrulanamadı. Örnek işletme önceki denemede başka parolayla '
+              'tamamlanmış olabilir: o parolayı girin ya da kur.py ornek-yenile ile yeni parola verin')
         self.yaz_dosya(self.dizin / 'ornek-isletme', time.strftime('%Y-%m-%dT%H:%M:%SZ\n', time.gmtime()))
         yaz(f'  hazır. Sahip: {SAHIP}, personel: ad.soyad@kiyikahve.test (ör. mert.yilmaz@kiyikahve.test)')
 
@@ -292,19 +322,53 @@ class Kurulum:
         engel = re.findall(r'Dış bağlantı engellendi: ([^"\s\\]+)', self.dc('logs', '--no-color', 'api'))
         yaz(f'  engellenen dış bağlantı denemesi: {len(engel)}' + (' (' + ', '.join(sorted(set(engel))) + ')' if engel else ''))
 
+    def benim_mi(self, kapsayicilar):
+        for k in kapsayicilar:
+            dosyalar = k['Config']['Labels'].get('com.docker.compose.project.config_files', '')
+            gerek(all(Path(d).parent == self.dizin for d in dosyalar.split(',')), f'{PROJE} adında başka bir proje var. Durdum')
+
+    def kalanlari_kaldir(self, onay):
+        """Ayar dosyası kaybolmuş kurulum: proje etiketini taşıyanlar tek tek yazılıp silinir."""
+        etiket = ('--filter', f'label=com.docker.compose.project={PROJE}')
+        benim = self.kapsayicilar(PROJE)
+        self.benim_mi(benim)
+        kalan = [('kapsayıcı', ('rm', '-f'), [k['Name'].lstrip('/') for k in benim])]
+        for ad, tur in (('veri birimi', 'volume'), ('ağ', 'network')):
+            kalan.append((ad, (tur, 'rm'), calistir('docker', tur, 'ls', '--format', '{{.Name}}', *etiket).split()))
+        gerek(any(adlar for *_, adlar in kalan), 'Deneme kurulu değil; silinecek bir şey yok')
+        yaz('Ayar dosyaları eksik. Silinecekler, veritabanı dahil:')
+        for ad, _, adlar in kalan:
+            for x in adlar:
+                gerek(x.startswith((PROJE + '-', PROJE + '_')), f'Beklenmeyen ad: {x}. Durdum')
+                yaz(f'  {ad}: {x}')
+        gerek(onay(f'Onaylamak için {PROJE} yazın: ').strip() == PROJE, 'Onaylanmadı, hiçbir şey silinmedi')
+        once = self.komsular()
+        try:
+            for _, komut, adlar in kalan:
+                if adlar:
+                    calistir('docker', *komut, *adlar)
+            self.son_izler()
+        finally:
+            self.komsu_karsilastir(once)
+        yaz('KALDIRILDI. Yarım kalan denemeden bir şey kalmadı.')
+
+    def son_izler(self):
+        for imaj in calistir('docker', 'image', 'ls', '--format', '{{.Repository}}:{{.Tag}}').split():
+            if re.fullmatch(rf'{PROJE}-(?:{"|".join(IMAJLAR)}):[0-9a-f]{{12}}', imaj):
+                calistir('docker', 'image', 'rm', imaj)
+        for ad in ('docker-compose.yml', 'deneme.yml', 'web.Caddyfile', 'ornek-isletme', 'ornek-isletme.log', '.env'):
+            (self.dizin / ad).unlink(missing_ok=True)
+
     def kaldir(self, onay=input):
-        gerek(self.ayar.is_file() and (self.dizin / 'deneme.yml').is_file(), 'Deneme kurulu değil; silinecek bir şey yok')
+        if not all((self.dizin / ad).is_file() for ad in ('.env', 'docker-compose.yml', 'deneme.yml')):
+            return self.kalanlari_kaldir(onay)
         yaz(f'Silinecek: {PROJE} projesinin kapsayıcıları, ağları, veritabanı ve dosya birimleri, imaj etiketleri ve {self.dizin} içindeki ayarlar.')
         yaz('Öteki kurulumlara dokunulmaz. nginx kuralları ve DNS burada kaldırılmaz.')
         gerek(onay(f'Onaylamak için {PROJE} yazın: ').strip() == PROJE, 'Onaylanmadı, hiçbir şey silinmedi')
         once = self.komsular()
         try:
             self.dc('--profile', 'kapali', 'down', '--volumes', '--remove-orphans', sure=180)
-            for imaj in calistir('docker', 'image', 'ls', '--format', '{{.Repository}}:{{.Tag}}').split():
-                if re.fullmatch(rf'{PROJE}-(?:{"|".join(IMAJLAR)}):[0-9a-f]{{12}}', imaj):
-                    calistir('docker', 'image', 'rm', imaj)
-            for ad in ('.env', 'docker-compose.yml', 'deneme.yml', 'web.Caddyfile', 'ornek-isletme'):
-                (self.dizin / ad).unlink(missing_ok=True)
+            self.son_izler()
         finally:
             self.komsu_karsilastir(once)
         yaz(f'KALDIRILDI. Önce nginx kurallarını kaldırmadıysanız roofpos.com adresleri 502 verir. Kaynak kopyası: {BURASI}')
