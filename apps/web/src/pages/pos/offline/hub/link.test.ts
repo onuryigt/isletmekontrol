@@ -1089,6 +1089,56 @@ const sendResponse = (k: { sent: CommandRequest[]; hub: Device }, opId: string) 
 };
 
 describe('ana kasa: kesintide mutfak fişi', () => {
+  it('ana kasanın bastığı ikinci kasa ürünü istemcinin kuyruğundan çekilemez; basılmamış ürün çekilir', async () => {
+    const k = await kitchenPair();
+    await orderAndSend(k);
+    expect(k.till.jobs.flat().length).toBeGreaterThan(0);
+    const adds = () => k.client.outbox.entries().filter((e) => e.cmd?.type === 'ADD_ITEM').map((e) => (e.cmd as { menuItemId: string }).menuItemId);
+    const pide = k.client.outbox.entries().find((e) => e.cmd?.type === 'ADD_ITEM')!;
+    // Ret biçimi serbest (false ya da hata); kalem kuyruktan düşmez.
+    const sonuc = await k.client.engine.cancelQueuedAdd(`tmp-${pide.opId}`).catch(() => false);
+    expect(sonuc).toBe(false);
+    expect(adds()).toEqual(['pide', 'ayran']);
+    expect(k.client.outbox.entries().some((e) => e.cmd?.type === 'SEND')).toBe(true);
+    // Gönderimden sonra eklenen ürün basılmadı.
+    const yeni = await k.client.engine.enqueue(entry({ ticketId: 'tk1', cmd: { type: 'ADD_ITEM', menuItemId: 'pide', quantity: 1 } }));
+    expect(await k.client.engine.cancelQueuedAdd(`tmp-${yeni.opId}`)).toBe(true);
+    expect(adds()).toEqual(['pide', 'ayran']);
+  });
+
+  it('ikinci kasadan gelen silme ve azaltma basılmış üründe reddedilir, ana kasanın kuyruğuna girmez', async () => {
+    const k = await kitchenPair();
+    await orderAndSend(k);
+    const pide = k.client.outbox.entries().find((e) => e.cmd?.type === 'ADD_ITEM')!;
+    const lineId = `tmp-${pide.opId}`;
+    for (const cmd of [{ type: 'REMOVE_LINE', lineId }, { type: 'SET_QUANTITY', lineId, quantity: 1 }, { type: 'UPDATE_LINE', lineId, quantity: 1 }, { type: 'DISCARD' }]) {
+      // Ekran koruması atlanmış (eski sürüm ikinci kasa) gibi doğrudan kuyruğa yazılır.
+      const op = await k.client.engine.enqueue(entry({ ticketId: 'tk1', cmd: cmd as never }));
+      await k.client.link.slow();
+      expect(sendResponse(k, op.opId)).toMatchObject({ result: 'rejected', message: 'Bu ürün mutfağa basıldı. İptali internet gelince yapılır.' });
+      expect(k.hub.outbox.byOp(op.opId)).toBeUndefined();
+      await k.client.outbox.remove(op.seq);
+    }
+  });
+
+  it('ikinci kasada basılmış ürünün adedi artınca ana kasa yalnız artışı basar ya da işlemi reddeder; sessiz kalmaz', async () => {
+    const k = await kitchenPair();
+    await orderAndSend(k);
+    const pide = k.client.outbox.entries().find((e) => e.cmd?.type === 'ADD_ITEM')!;
+    const artis = await k.client.engine.enqueue(entry({ ticketId: 'tk1', cmd: { type: 'SET_QUANTITY', lineId: `tmp-${pide.opId}`, quantity: 3 } }));
+    const op = await k.client.engine.enqueue(entry({ ticketId: 'tk1', cmd: { type: 'SEND', holdCourses: false } as never }));
+    await k.client.link.slow();
+    if (sendResponse(k, artis.opId)?.result === 'rejected') {
+      // Sıra reddedilen işlemde durur: arkasındaki gönderim yola çıkmaz, ana kasa yeni fiş basmaz, istemci uyarır.
+      expect(k.sent.filter((r) => r.entry.opId === op.opId)).toEqual([]);
+      expect(k.till.jobs.slice(1)).toEqual([]);
+      expect(k.client.outbox.byOp(artis.opId)?.state).toBe('conflict');
+      return;
+    }
+    const eksikBildirildi = sendResponse(k, op.opId)?.print?.missed?.length > 0;
+    if (!eksikBildirildi) expect(k.till.jobs.slice(1).flat().map((j) => [j.printer.id, j.qty])).toEqual([[OVEN, 1]]);
+  });
+
   it('istemci kendisi bastıysa (localPrinted) ana kasa basmaz; işaret olduğu gibi buluta gider, sunucu yeniden basmaz', async () => {
     const k = await kitchenPair();
     const marks = [`${OVEN}:KITCHEN:2000`, `${BAR}:KITCHEN:1000`];

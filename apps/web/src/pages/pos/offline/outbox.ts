@@ -145,6 +145,8 @@ export interface OutboxRelay {
  * yeniden basılmaz, `unsure` olur ve işaret yazılır (§23.9 "Mutfak fişi").
  */
 export interface HubPrintIntent {
+  /** Yerel baskı sürerken SEND henüz oluşmadı. Yarım kalırsa kayıt bu sırada tamamlanır. */
+  localSend?: boolean;
   state: 'printing' | 'done' | 'unsure';
   /** Basım tam olursa yazılacak işaretler. */
   marks: string[];

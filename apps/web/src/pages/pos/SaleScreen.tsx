@@ -58,7 +58,8 @@ import { DetailAddDialog } from './DetailAddDialog';
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { ticketLabel } from './offline/labels';
 import { useOffline } from './offline/OfflineContext';
-import { localPrintReady } from './offline/localPrint';
+import { KITCHEN_SENT_TEXT, kitchenSend } from './offline/kitchenGuard';
+import { localPrintReady, printedAtTill } from './offline/localPrint';
 import { NoteDialog } from './NoteEditor';
 import { droppedNotesText } from './droppedNotes';
 import { OptionDialog } from './OptionDialog';
@@ -69,9 +70,11 @@ import { entryQuantity, MAX_ENTRY, KgDialog, MultiplierDialog } from './Quantity
 import { SetMenuDialog } from './SetMenuDialog';
 import { TicketPanel } from './TicketPanel';
 import { type DrawerMode, TicketsDrawer } from './TicketsDrawer';
+import { OpsRetry } from './OpsRetry';
 import { TopBar } from './TopBar';
 import { PosShellContext, shellNav, usePosShell } from './PosShell';
 import type { ViewLine } from './ticketModel';
+import { usePosBarHeight } from './usePosBarHeight';
 import { isEditableTarget, useBarcode } from './useBarcode';
 import { SaleCamera } from './SaleCamera';
 import { useTicket } from './useTicket';
@@ -146,6 +149,7 @@ export function SaleScreen({
   const narrow = useMediaQuery('(max-width:599px)');
   const wide = useMediaQuery('(min-width:900px)');
   const phone = settings.layout === 'PHONE' || (settings.layout === 'AUTO' && narrow);
+  const saleBar = usePosBarHeight('--pos-sale-bar', phone);
   const [receipt, setReceipt] = useState(false);
   const [pendingLines, setPendingLines] = useState<string[]>([]);
   const { t: tr, language } = useLanguage();
@@ -440,13 +444,6 @@ export function SaleScreen({
     const name = (cmd.menuItemId && itemMap.get(cmd.menuItemId)?.name) || [...res.ticket.lines].reverse().find((l) => l.menuItemId)?.name || tr('Ürün', 'Product');
     opsRef.current.offerCampaigns(name, res.campaignChoices);
   };
-
-  // POS-10a: deneme kipini yönetici (onay yetkisi) açabilir; işlem ayarı hiç yoksa herkes.
-  const setCanTest = off.setCanTest;
-  const opsLoaded = opsCtl.ops;
-  useEffect(() => {
-    if (opsLoaded) setCanTest(!!opsLoaded.can.approve);
-  }, [opsLoaded, setCanTest]);
 
   // POS-10a: ödeme neden şu an alınamaz.
   const ticketConflict = !!ticket.server && off.conflicts.some((e) => e.ticketId === ticket.server!.id);
@@ -856,7 +853,23 @@ export function SaleScreen({
   );
   const clearRef = useRef<() => Promise<void>>(async () => undefined);
   /** Temizle: kayda geçmiş kalem varsa adisyon iptali (sebep), yoksa eski akış (kalemleri çıkar, boş adisyonu kapat). */
+  const clearBlocked = useCallback(() => {
+    if (sendingLocal) return tr('Mutfak fişi basılıyor. Lütfen bekleyin.', 'Printing the kitchen ticket. Please wait.');
+    const id = ticket.server?.id;
+    if (!id) return null;
+    const own = rt.outbox.forTicket(id);
+    if (own.some(e => e.cmd?.type === 'PAY')) {
+      return tr('Bekleyen ödeme var. Ödeme sonucu gelmeden adisyon temizlenemez.', 'Wait for the pending payment before clearing the ticket.');
+    }
+    if (own.some(e => kitchenSend(e.cmd)) || printedAtTill(id) || (rt.offline && lines.some(l => l.sent))) {
+      return tr(KITCHEN_SENT_TEXT, 'This item was sent to the kitchen. Reconnect to void it.');
+    }
+    return null;
+  }, [rt, ticket.server?.id, lines, sendingLocal, tr]);
+
   const askClear = useCallback(() => {
+    const blocked = clearBlocked();
+    if (blocked) return setNotice({ severity: 'warning', text: blocked });
     const o = opsRef.current;
     if (o?.available && lines.some((l) => !l.pending && !o.isDraft(l))) {
       // Kayda geçmiş kalem varken temizlemek adisyon iptalidir; yetkisi olmayana iptal akışı açılmaz.
@@ -865,7 +878,7 @@ export function SaleScreen({
     }
     if (lines.length) setConfirmClear(true);
     else void clearRef.current();
-  }, [lines]);
+  }, [lines, clearBlocked, tr]);
 
   const paidDone = useCallback(
     (res: Ticket) => {
@@ -1064,6 +1077,9 @@ export function SaleScreen({
 
   const clear = useCallback(async () => {
     setConfirmClear(false);
+    // Onay penceresi açıkken ödeme veya mutfak kaydı eklenmiş olabilir.
+    const blocked = clearBlocked();
+    if (blocked) return setNotice({ severity: 'warning', text: blocked });
     const current = ticket.server;
     if (!current) {
       ticket.switchTo(null);
@@ -1092,7 +1108,7 @@ export function SaleScreen({
     } finally {
       opsRef.current?.suppressRemoveUndo(false);
     }
-  }, [ticket, send, fail, loadOpen, lines, rt, session.staff.name]);
+  }, [ticket, send, fail, loadOpen, lines, rt, session.staff.name, clearBlocked]);
   clearRef.current = clear;
 
   const showDrawer = useCallback(
@@ -1439,7 +1455,7 @@ export function SaleScreen({
 
   return (
     // Kök kapsayıcı: mutlak konumlu (ekran okuyucu) öğeler sayfayı yana genişletmesin.
-    <Box sx={{ position: 'relative', height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr) auto auto', gridTemplateColumns: 'minmax(0,1fr)', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden',
+    <Box sx={{ position: 'relative', height: '100dvh', display: 'grid', gridTemplateRows: opsCtl.opsState.canRetry ? 'auto auto minmax(0,1fr) auto auto' : 'auto minmax(0,1fr) auto auto', gridTemplateColumns: 'minmax(0,1fr)', bgcolor: ds.bg, color: ds.ink, overflow: 'hidden',
       ...(!phone && {
         '--rail-width': { xs: '88px', lg: '112px' },
         '& > main': {
@@ -1502,6 +1518,7 @@ export function SaleScreen({
         ]}
       />
       </PosShellContext.Provider>
+      {opsCtl.opsState.canRetry && <OpsRetry refresh={opsCtl.opsState.refresh} />}
       <Box
         component="main"
         sx={{
@@ -1618,7 +1635,7 @@ export function SaleScreen({
               {ticket.server && !ticket.server.localOnly && (
                 <Box sx={{ px: 2 }}><FiscalBadge id={ticket.server.id} /></Box>
               )}
-              {!online && localKitchen && !readOnly && lines.some((l) => l.queued || l.pending) && (
+              {!online && localKitchen && !readOnly && lines.some(l => l.sent === false || l.queued || l.pending) && (
                 <Box sx={{ px: 2, pb: 1 }}>
                   <Button fullWidth variant="contained" size="large" disabled={ticket.busy || sendingLocal} onClick={() => void sendLocal()}>
                     {tr('Mutfağa gönder (kasadan basılır)', 'Send to kitchen (prints at the till)')}
@@ -1708,7 +1725,7 @@ export function SaleScreen({
 
       {barcodeChoice && <BarcodeChoiceDialog choice={barcodeChoice} onPick={pickBarcode} onClose={() => setBarcodeChoice(null)} />}
       <TerminalTools initialTool={initialTool} onFloor={backToFloor} onDelivery={delivery} onPending={setPendingLines} api={api} live={liveHub} ticketId={ticket.server?.id} onFatal={onFatal} />
-      {phone && <Box component="nav" aria-label={tr('El terminali', 'Handheld')} sx={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', gap: 0.5, p: 1, pb: 'max(8px, env(safe-area-inset-bottom))', bgcolor: ds.surface, borderTop: '1px solid ' + ds.line }}>
+      {phone && <Box ref={saleBar} component="nav" aria-label={tr('El terminali', 'Handheld')} sx={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', gap: 0.5, p: 1, pb: 'max(8px, env(safe-area-inset-bottom))', bgcolor: ds.surface, borderTop: '1px solid ' + ds.line }}>
         <Button color="inherit" sx={{ minHeight: 48, px: 1 }} onClick={backToFloor ?? (() => void showDrawer('OPEN'))} disabled={ticket.busy}>{backToFloor ? tr('Masa', 'Tables') : tr('Açıklar', 'Open')}</Button>
         <Button sx={{ minHeight: 52, px: 1, gap: 0.5, borderRadius: '10px', flexWrap: 'wrap', fontWeight: 700 }} variant={receipt ? 'outlined' : 'contained'} onClick={() => setReceipt(!receipt)}>
           {receipt ? tr('Ürünler', 'Products') : <>

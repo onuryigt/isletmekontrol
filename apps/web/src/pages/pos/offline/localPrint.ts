@@ -348,6 +348,17 @@ export function unsentLines(ticketId: string, lines: LocalLine[], store: Store =
   });
 }
 
+/** Yazıcı yanıtı ile kuyruk kaydı arasındaki kesinti için cihazdaki adetler de kanıttır. */
+export function printedAtTill(ticketId: string, lineId?: string): boolean {
+  try {
+    const quantities = readSent(localStorage)[ticketId];
+    if (!quantities) return false;
+    return lineId ? quantities[lineId] > 0 : Object.values(quantities).some(q => q > 0);
+  } catch {
+    return false;
+  }
+}
+
 export function markSent(ticketId: string, lines: LocalLine[], store: Store = localStorage) {
   const all = readSent(store);
   const done = (all[ticketId] ??= {});
@@ -356,6 +367,31 @@ export function markSent(ticketId: string, lines: LocalLine[], store: Store = lo
     store.setItem(SENT_KEY, JSON.stringify(all));
   } catch {
     /* yok say */
+  }
+}
+
+/** Adisyon veya kalem numarası değişince yalnız taşınan kalemlerin basım adetlerini aktar. */
+export function remapPrinted(from: string, to: string, lineIds?: Record<string, string>) {
+  if (!lineIds && from === to) return;
+  try {
+    const all = readSent(localStorage);
+    const source = all[from];
+    if (!source) return;
+    const target = (all[to] ??= {});
+    const moves: [string, number][] = [];
+    for (const [id, qty] of Object.entries(source)) {
+      const next = lineIds ? lineIds[id] : id;
+      if (typeof next !== 'string' || !next || (from === to && id === next)) continue;
+      moves.push([next, qty]);
+      delete source[id];
+    }
+    if (!moves.length) return;
+    // Aynı gerçek satıra bağlanan birden fazla geçici kalemin miktarı kaybolmasın.
+    for (const [id, qty] of moves) target[id] = (target[id] ?? 0) + qty;
+    if (!Object.keys(source).length) delete all[from];
+    localStorage.setItem(SENT_KEY, JSON.stringify(all));
+  } catch {
+    // Depo kapalıysa asıl basım kanıtı kuyruktaki SEND/PAY kaydında kalır.
   }
 }
 
@@ -397,7 +433,7 @@ interface ViewLike extends Omit<LocalTicket, 'ticketNote'> {
   ticketNote?: string | null;
   lines: {
     id: string; menuItemId: string | null; name: string; quantity: number; unitPrice: number; total: number; taxRateBp: number; note: string | null;
-    displayUnitPrice?: number; displayTotal?: number; netTotal?: number; treat?: unknown; queued?: boolean; pending?: boolean;
+    displayUnitPrice?: number; displayTotal?: number; netTotal?: number; treat?: unknown; queued?: boolean; pending?: boolean; sent?: boolean;
     kind?: string; localTaxIncomplete?: boolean; promo?: { amount: number } | null;
     children: PrintChild[];
   }[];
@@ -422,6 +458,7 @@ export function localPrintReady(store: Store = localStorage): boolean {
 }
 
 export interface LocalPrintOutcome {
+  unsure?: boolean;
   /** Sunucuya gidecek işaretler (`localPrinted`). */
   marks: string[];
   /** Basılamayan fişlerin ilk hata metni (hepsi basıldıysa null). */
@@ -443,14 +480,16 @@ export async function printLocally(
   view: ViewLike,
   staffName: string,
   payment: { methodId: string; amount: number; tendered?: number | null; closes: boolean } | null,
-  o: TillOptions & { kitStore?: Store } = {},
+  o: TillOptions & { kitStore?: Store; beforeKitchen?: (marks: string[], lines: LocalLine[]) => Promise<void> } = {},
 ): Promise<LocalPrintOutcome> {
   const store = (o.kitStore ?? o.store ?? localStorage) as Store;
   const kit = loadKit(store);
   if (!kit || !tillAlive(o.store ?? store, o.now?.())) return none;
   const now = new Date(o.now?.() ?? Date.now());
-  // Yalnız bu kesintide eklenen kalemler: sunucudaki kalemlerin mutfak durumu bilinmiyor.
-  const fresh = unsentLines(view.id, toLocalLines(view.lines.filter((l) => l.queued || l.pending)), store);
+  // Yeni sunucuda kesintiden hemen önceki taslak da fişe girer. Eski kayıtta
+  // durum yoksa yalnız kuyruktaki ürünler güvenle basılabilir.
+  const fresh = unsentLines(view.id, toLocalLines(view.lines.filter(l =>
+    l.sent === false || (l.sent === undefined && (l.queued || l.pending)))), store);
   const jobs = kitchenJobs(kit, opId, view, fresh, staffName, now);
   if (payment) {
     const m = kit.methods.find((x) => x.id === payment.methodId);
@@ -458,11 +497,21 @@ export async function printLocally(
     jobs.push(...receiptJobs(kit, opId, view, toLocalLines(view.lines), [{ name: m?.name ?? 'Ödeme', amount: payment.amount, tendered: payment.tendered ?? null, change, printReceipt: m?.printReceipt ?? true, openDrawer: m?.openDrawer ?? false }], staffName, payment.closes, now));
   }
   if (!jobs.length) return none;
+  if (!payment && o.beforeKitchen) {
+    // Basım niyeti diske yazılmadan fiziksel yazıcıya tek satır gönderme.
+    const planned = printedMarks(jobs, Object.fromEntries(jobs.map(j => [j.id, { ok: true }])));
+    await o.beforeKitchen(planned, fresh);
+  }
   const results = await printOnTill(jobs, o);
+  const unsure = jobs.some(j => j.kind === 'KITCHEN' && results[j.id]?.code === 'DELIVERY_UNKNOWN');
+  // Yazıcı işi aldı, fakat sonucu gelmediyse aynı fişi sessizce tekrarlama.
+  if (unsure) for (const j of jobs) {
+    if (j.kind === 'KITCHEN' && results[j.id]?.code === 'DELIVERY_UNKNOWN') results[j.id] = { ...results[j.id], ok: true };
+  }
   const marks = printedMarks(jobs, results);
   const kitchenOk = jobs.some((j) => j.kind === 'KITCHEN' && results[j.id]?.ok);
   // Bir yazıcı bile bastıysa kalemler basıldı sayılır; basamayan yazıcının fişini bağlantı gelince sunucu basar.
   if (kitchenOk) markSent(view.id, fresh, store);
   const bad = jobs.find((j) => !results[j.id]?.ok);
-  return { marks, error: bad ? `${bad.printer.name}: ${results[bad.id]?.error ?? 'basılamadı'}` : null, kitchen: kitchenOk ? fresh : [], jobs: jobs.length };
+  return { marks, ...(unsure ? { unsure } : {}), error: bad ? `${bad.printer.name}: ${results[bad.id]?.error ?? 'basılamadı'}` : null, kitchen: kitchenOk ? fresh : [], jobs: jobs.length };
 }
