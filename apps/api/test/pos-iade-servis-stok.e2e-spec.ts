@@ -215,6 +215,33 @@ describe('iadede servis payı, stok ve bakiye', () => {
       expect(await net(t)).toMatchObject({ total: 0, service: 0 });
     });
 
+    it('eski kuralla bütün kalemleri servissiz iade edilmiş adisyonda kalan servis tam iadeyle verilir; stok oynamaz', async () => {
+      let t = await pay(await served([[k.items.cay, 1], [san, 1]]));
+      const total = t.total;
+      t = await refund(t, [[k.items.cay, 1]]);
+      t = await refund(t, [[san, 1]]);
+      await k.db.query(`SET session_replication_role = replica`);
+      await k.db.query(`UPDATE sales s SET total = i.total, service_charge = 0, tax_total = 0 FROM pos_refunds r, sale_items i WHERE r.ticket_id = $1 AND s.id = r.sale_id AND i.sale_id = s.id`, [t.id]);
+      await k.db.query(`UPDATE sale_payments p SET amount = s.total FROM sales s, pos_refunds r WHERE r.ticket_id = $1 AND s.id = r.sale_id AND p.sale_id = s.id`, [t.id]);
+      await k.db.query(`UPDATE pos_refunds SET amount = (lines->0->>'amount')::int, lines = jsonb_set(lines, '{0}', (lines->0) - 'service'), payments = jsonb_set(payments, '{0,amount}', lines->0->'amount') WHERE ticket_id = $1`, [t.id]);
+      await k.db.query(`UPDATE pos_ticket_payments SET refunded_amount = 10333 WHERE ticket_id = $1`, [t.id]);
+      await k.db.query(`UPDATE pos_tickets SET refunded_total = 10333 WHERE id = $1`, [t.id]);
+      await k.db.query(`SET session_replication_role = DEFAULT`);
+      t = (await k.M().get(`/pos/tickets/${t.id}`).expect(200)).body;
+      const service = total - 10_333;
+      expect(t).toMatchObject({ refundableTotal: service, refundableService: service });
+      const stock = await level();
+      expect((await k.M().post(`/pos/tickets/${t.id}/refund-preview`).send({}).expect(200)).body).toMatchObject({ kind: 'FULL', amount: service, service });
+      t = await refund(t);
+      expect(t).toMatchObject({ refundedTotal: total, refundableTotal: 0 });
+      expect(t.lines.map((l: any) => l.refundedQuantity)).toEqual([1, 1]);
+      expect(await level()).toBe(stock);
+      expect(await net(t)).toMatchObject({ total: 0, service: 0 });
+      expect(await products(t)).toEqual({ 'Çay': 0, 'San Sebastian': 0 });
+      await consistent(t);
+      expect((await cmd(k.M(), t, { type: 'REFUND', reason: 'Ürün hatalı' }, 400)).code).toBe('POS_REFUND_INVALID');
+    });
+
     it('onaydan önce gösterilecek tutarlar adisyonda da vardır', async () => {
       const t = await pay(await served([[latte, 2], [san, 1]]));
       expect(t).toMatchObject({ refundableTotal: 55_366, refundableService: 5_033 });

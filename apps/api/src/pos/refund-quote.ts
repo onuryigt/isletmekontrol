@@ -118,6 +118,8 @@ export function quoteRefund(t: RefundTicket, refunds: RefundRow[], picks?: { lin
   const want = new Map<string, number>();
   if (full) {
     for (const l of all) if (l.open > 0) want.set(l.line.id, l.open);
+    // Eski kuralla bütün kalemler servissiz iade edilmişse servis açığı kalır: adetsiz iade edilir.
+    if (!want.size) for (const l of all) if (l.share > 0) want.set(l.line.id, 0);
   } else {
     for (const x of picks) {
       const l = all.find((y) => y.line.id === x.lineId);
@@ -127,7 +129,7 @@ export function quoteRefund(t: RefundTicket, refunds: RefundRow[], picks?: { lin
   }
   const chosen = [...want].map(([id, quantity]) => {
     const l = all.find((y) => y.line.id === id)!;
-    if (quantity <= 0 || quantity > l.open + 1e-9) throw invalid(tmsg('{name}: en çok {l} adet iade edilebilir.', { name: l.line.name, l: l.open }), { lineId: id });
+    if ((!full && quantity <= 0) || quantity > l.open + 1e-9) throw invalid(tmsg('{name}: en çok {l} adet iade edilebilir.', { name: l.line.name, l: l.open }), { lineId: id });
     return { ...l, quantity, take: lineShare(l.amount, l.open, quantity), service: l.serviceFor(quantity) };
   });
   if (!chosen.length) throw invalid(tmsg('İade edilecek kalem kalmadı.'));
