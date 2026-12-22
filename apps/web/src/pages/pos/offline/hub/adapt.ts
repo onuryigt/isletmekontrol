@@ -116,8 +116,11 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     }
     return true;
   });
+  // Hesabı aşan nakdin yalnız sığan bölümü bakiyeye girer; kuyruktaki kayıt değişmez.
+  const counted = (e: OutboxEntry) => e.cmd?.type === 'PAY' && typeof e.cmd.amount === 'number'
+    ? Math.max(0, e.cmd.amount - (e.hubExcess ?? 0)) : 0;
   const projected = canProject && entries.length ? applyOptimistic(base, entries.flatMap(e => e.cmd ? [{
-    cmd: e.cmd, opId: e.opId, createdAt: e.createdAt, queued: true, outbox: true, closes: !!e.closes,
+    cmd: e.cmd.type === 'PAY' && e.hubExcess ? { ...e.cmd, amount: counted(e) } : e.cmd, opId: e.opId, createdAt: e.createdAt, queued: true, outbox: true, closes: !!e.closes,
   }] : []), menu.items, menu.groups, menu.pricing) : null;
   if (projected) base = projected;
   const edits = projected ? [] : entries;
@@ -140,7 +143,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
   }
   const paidOps: Record<string, number> = {};
   if (projected) {
-    for (const e of entries) if (e.cmd?.type === 'PAY') paidOps[e.opId] = e.cmd.amount ?? 0;
+    for (const e of entries) if (e.cmd?.type === 'PAY') paidOps[e.opId] = counted(e);
     if (entries.some(e => e.cmd?.type === 'PAY' && e.closes)) open = false;
   }
   for (const e of edits) {
@@ -170,7 +173,7 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     }
     if (kitchenSend(c)) lines = markKitchenLines(lines, c);
     if (c.type === 'PAY') {
-      const amount = typeof c.amount === 'number' ? c.amount : 0;
+      const amount = counted(e);
       paid += amount;
       paidOps[e.opId] = amount;
       if (e.closes) open = false;

@@ -697,6 +697,8 @@ export class HubLink {
       this.d.kick();
       return { report };
     };
+    // Kasa farkını satış gibi gösteren bir fiş veya ikinci çekmece açılışı üretme.
+    if (e.hubExcess) return release({ by: 'none', done: true, marks: [], missed: [] });
     if (this.d.cloudReachable()) return release({ by: 'server', done: true, marks: [], missed: [] });
     const all = this.d.outbox.forTicket(e.ticketId);
     const open = all.find((x) => x.kind === 'OPEN');
@@ -901,6 +903,18 @@ export class HubLink {
       this.d.kick();
     }
     return false;
+  }
+
+  /** Ana kasanın kendi ödemesi cihazlar arası ayırmayı atlayamaz. */
+  async localPayment<T>(draft: NewOutboxEntry, print: () => Promise<void>, commit: () => Promise<T>) {
+    const server = this.server;
+    if (!server || this.info?.role !== 'hub') return null;
+    const entry = toHubEntry(draft);
+    entry.origin.terminalName = this.info.name ?? 'Ana kasa';
+    return server.localPayment(entry, print, async () => {
+      if (server !== this.server) return null;
+      return commit();
+    });
   }
 
   /**
