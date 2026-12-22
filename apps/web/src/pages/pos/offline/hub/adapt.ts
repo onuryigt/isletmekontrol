@@ -10,9 +10,9 @@ import { evaluateAutomatic, type PriceRules } from '../../automaticPricing';
  */
 import { lineTotal, type LineDiscount, type SaleItem, type SaleOptionGroup, type Ticket, type TicketCommand, type TicketLine } from '../../../../lib/pos';
 import type { FloorTicket, FloorView } from '../../../../lib/posFloor';
+import { kitchenSend, markKitchenLines } from '../kitchenGuard';
 import { mergeUnits } from '../../../../lib/posOptions';
 import { applyOptimistic, pricingUnit, type ViewLine } from '../../ticketModel';
-import { kitchenSend, markKitchenLines } from '../kitchenGuard';
 import { isTmpLine, type OutboxEntry, tmpOwner } from '../outbox';
 import { changesPrice, missingRules, priceRows, rowNet, ticketPromo } from '../../ticketPricing';
 import type { HubDiscount, HubLine, HubTicket } from './protocol';
