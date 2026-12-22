@@ -301,12 +301,12 @@ function applyBatch(ticket: Ticket | null, pending: PendingOp[], items: Readonly
  * olunca adisyon yerelde kapanır: `status: 'PAID'`, `queuedClose` ("Kapandı
  * (kuyrukta)"). Sunucu yanıtı gelince sunucunun hali geçer.
  */
-export function applyQueuedPayments(t: TicketView, pays: { opId: string; cmd: Extract<TicketCommand, { type: 'PAY' }>; closes?: boolean }[]): TicketView {
+export function applyQueuedPayments(t: TicketView, pays: { opId: string; cmd: Extract<TicketCommand, { type: 'PAY' }>; closes?: boolean; createdAt?: string }[]): TicketView {
   let paid = t.paidTotal ?? 0;
   let change = t.changeGiven ?? 0;
   let tip = t.tipTotal ?? 0;
   const payments = [...(t.payments ?? [])];
-  for (const { opId, cmd } of pays) {
+  for (const { opId, cmd, createdAt } of pays) {
     const amount = cmd.amount ?? 0;
     const ptip = cmd.tip ?? 0;
     const tendered = cmd.tendered ?? null;
@@ -323,7 +323,7 @@ export function applyQueuedPayments(t: TicketView, pays: { opId: string; cmd: Ex
       change: ch,
       tip: ptip,
       takenByName: '',
-      createdAt: new Date().toISOString(),
+      createdAt: createdAt ?? new Date().toISOString(),
       status: 'SUCCESS',
       mode: 'AMOUNT',
       offline: true,
@@ -341,7 +341,7 @@ export function applyQueuedPayments(t: TicketView, pays: { opId: string; cmd: Ex
     changeGiven: change,
     tipTotal: tip,
     remaining,
-    ...(closed ? { status: 'PAID' as const, closedAt: new Date().toISOString(), queuedClose: true, canClose: false } : {}),
+    ...(closed ? { status: 'PAID' as const, closedAt: pays.at(-1)?.createdAt ?? new Date().toISOString(), queuedClose: true, canClose: false } : {}),
   };
 }
 
