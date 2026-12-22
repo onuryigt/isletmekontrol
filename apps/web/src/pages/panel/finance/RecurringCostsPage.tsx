@@ -51,6 +51,7 @@ import {
 } from '../../../lib/finance';
 import { fmtDate, fmtLongDay, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { useFinancialRecord } from '../useFinancialRecord';
 import { PaymentMethodField, paymentSelection } from './PaymentMethodField';
 import { DayField, Documents, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope } from './common';
 import type { LedgerTag } from '../../../lib/ledger';
@@ -292,7 +293,10 @@ export function DecideDialog({ occurrence: o, action, onClose }: { occurrence: O
   const [method, setMethod] = useState<PaymentMethodKey>(o.paymentMethod);
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const decide = useAccountMutation((api, body: Record<string, unknown>) => api.post(`/finance/recurring-costs/occurrences/${o.id}/${action}`, body), FINANCE_INVALIDATE);
+  const decide = useFinancialRecord({
+    create: action === 'pay', onClose, invalidate: FINANCE_INVALIDATE,
+    write: (api, body, init) => api.post(`/finance/recurring-costs/occurrences/${o.id}/${action}`, body, init),
+  });
   const paymentChoice = paymentSelection(meta, method);
   const submit = () => {
     if (action === 'skip') return decide.mutate({ note: note.trim() || null }, { onSuccess: onClose });
@@ -302,8 +306,9 @@ export function DecideDialog({ occurrence: o, action, onClose }: { occurrence: O
     setError(null);
     decide.mutate({ amount: kurus, paidDate, paymentMethod: method, note: note.trim() || null }, { onSuccess: onClose });
   };
+  if (decide.dialog) return decide.dialog;
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={decide.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{action === 'pay' ? translate('{name}: ödendi', { name: o.name }) : translate('{name}: bu ödemeyi atla', { name: o.name })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -330,7 +335,7 @@ export function DecideDialog({ occurrence: o, action, onClose }: { occurrence: O
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={decide.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={decide.isPending || (action === 'pay' && paymentChoice.blocked)}>
           {action === 'pay' ? translate('Ödendi olarak kaydet') : translate('Atla')}
         </Button>

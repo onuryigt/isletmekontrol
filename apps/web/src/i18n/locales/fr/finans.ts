@@ -1914,6 +1914,9 @@ const dict: Dictionary = {
   'Zayi kayıtlarını aç': 'Ouvrir les enregistrements de perte',
   'Zorunlu, en az 3 karakter (ör. Kendi hesaplar arası virman).': 'Obligatoire, 3 caractères minimum (ex. : virement interne entre vos comptes).',
   'Zorunlu, en az 3 karakter. Gerekçe kayıt altına alınır.': 'Obligatoire, 3 caractères minimum. Le motif est consigné.',
+  'Kayıt doğrulanamadı': 'Impossible de confirmer l’enregistrement',
+  'İlk istek kaydedilmiş olabilir. Tekrar denediğinizde aynı işlem numarası kullanılır. Yeni kayıt açmadan önce listeyi kontrol edin.': 'La première demande a peut-être été enregistrée. Le nouvel essai utilisera le même identifiant de transaction. Vérifiez la liste avant de créer une autre entrée.',
+  'Yeni kayıt açmadan önce işlemi yaptığınız hesaptaki listeyi kontrol edin.': 'Vérifiez la liste dans le compte d’origine avant de créer une autre entrée.',
 };
 
 export default dict;

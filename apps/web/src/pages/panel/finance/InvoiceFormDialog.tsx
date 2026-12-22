@@ -496,6 +496,7 @@ export function InvoiceFormDialog(props: {
   };
 
   const save = useSaveWithDocument<InvoiceDetail>({
+    create: !invoice,
     waitFor: invoice ? 'ledger-invoice' : undefined,
     file,
     path: id => `/finance/documents/INVOICE/${id}`,
@@ -510,10 +511,9 @@ export function InvoiceFormDialog(props: {
       props.onSaved?.(saved);
       if (!page || !props.onSaved) props.onClose();
     },
-    write: async (api, body) => {
-      const saved = invoice ? await api.patch<InvoiceDetail>(`/finance/invoices/${invoice.id}`, body) : await api.post<InvoiceDetail>('/finance/invoices', body);
-      return saved;
-    },
+    write: (api, body, init) => invoice
+      ? api.patch<InvoiceDetail>(`/finance/invoices/${invoice.id}`, body)
+      : api.post<InvoiceDetail>('/finance/invoices', body, init),
     afterWrite: async (api, saved) => {
       if (incomingId && saved?.id && saved.kind === 'PURCHASE') {
         try {

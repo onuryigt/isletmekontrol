@@ -212,16 +212,16 @@ export function StaffEntryDialog(props: {
   const bankLocked = !!entry?.bankLineId;
 
   const save = useSaveWithDocument<StaffEntry>({
+    create: !entry,
     waitFor: entry ? 'staff-payments' : undefined,
     file,
     path: id => `/staff-payments/${id}/documents`,
     invalidate: STAFF_PAYMENT_INVALIDATE,
     onClose: props.onClose,
     onDone: props.onClose,
-    write: async (api, body) => {
-      const saved = entry ? await api.patch<StaffEntry>(`/staff-payments/${entry.id}`, body) : await api.post<StaffEntry>('/staff-payments', body);
-      return saved;
-    },
+    write: (api, body, init) => entry
+      ? api.patch<StaffEntry>(`/staff-payments/${entry.id}`, body)
+      : api.post<StaffEntry>('/staff-payments', body, init),
   });
 
   const choices = props.people.filter((p) => !p.left || p.membershipId === d.membershipId);

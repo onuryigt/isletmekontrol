@@ -30,7 +30,7 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { ApiError } from '../../../api/client';
 import { ConfirmDialog, ErrorAlert, Loading } from '../../../components/common';
@@ -51,6 +51,7 @@ import {
 } from '../../../lib/finance';
 import { fmtDate, fmtDateTime, fmtMoney } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
+import { useFinancialRecord } from '../useFinancialRecord';
 import { MoneyField } from './common';
 import { t as translate } from '../../../i18n';
 
@@ -90,7 +91,7 @@ function History({ c }: { c: Closing }) {
   );
 }
 
-function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
+function FormBody({ form, onClose, setWriting }: { form: ClosingForm; onClose(): void; setWriting: (writing: boolean) => void }) {
   const c = form.closing;
   const p = form.permissions;
   const editable = p.canWrite;
@@ -145,19 +146,14 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
   const approve = useAccountMutation((api, vars: { overrideStale?: boolean; reason?: string }) => api.post(`/finance/closings/${c!.id}/approve`, vars), FINANCE_INVALIDATE);
   const reopen = useAccountMutation((api, reason: string) => api.post(`/finance/closings/${c!.id}/reopen`, { reason }), FINANCE_INVALIDATE);
   const remove = useAccountMutation((api) => api.delete(`/finance/closings/${c!.id}`), FINANCE_INVALIDATE);
-  const addExpense = useAccountMutation(
-    (api, vars: { categoryId: string; description: string; amount: number }) =>
-      api.post('/finance/expenses', {
-        branchId: form.branch.id,
-        categoryId: vars.categoryId,
-        businessDate: form.businessDate,
-        description: vars.description || null,
-        amount: vars.amount,
-        paymentMethod: 'CASH_REGISTER',
-        fromClosing: true,
-      }),
-    FINANCE_INVALIDATE,
-  );
+  const addExpense = useFinancialRecord({
+    create: true, onClose, invalidate: FINANCE_INVALIDATE,
+    write: (api, body, init) => api.post('/finance/expenses', body, init),
+  });
+  useEffect(() => {
+    setWriting(addExpense.isPending);
+    return () => setWriting(false);
+  }, [addExpense.isPending, setWriting]);
   const removeExpense = useAccountMutation((api, id: string) => api.delete(`/finance/expenses/${id}`), FINANCE_INVALIDATE);
 
   const validate = (): string | null => {
@@ -205,7 +201,10 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
     if (!amount) return setExpError(translate('Gider tutarını girin.'));
     setExpError(null);
     addExpense.mutate(
-      { categoryId: expCategory, description: expText.trim(), amount },
+      {
+        branchId: form.branch.id, categoryId: expCategory, businessDate: form.businessDate,
+        description: expText.trim() || null, amount, paymentMethod: 'CASH_REGISTER', fromClosing: true,
+      },
       {
         onSuccess: () => {
           setExpText('');
@@ -219,6 +218,8 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
   const approveError = approve.error instanceof ApiError && approve.error.code === 'CLOSING_STALE_DATA' && staleReason !== null ? null : approve.error;
   const editingSubmitted = c?.status === 'SUBMITTED';
 
+  if (addExpense.dialog) return addExpense.dialog;
+  if (addExpense.isPending) return <DialogContent><Loading /></DialogContent>;
   return (
     <>
       <DialogContent dividers sx={{ px: { xs: 2, sm: 3 } }}>
@@ -577,9 +578,10 @@ export function ClosingFormDialog({ branchId, day, onClose }: { branchId: string
   const theme = useTheme();
   const narrow = useMediaQuery(theme.breakpoints.down('sm'));
   const form = useClosingForm(branchId, day);
+  const [writing, setWriting] = useState(false);
   const data = form.data;
   return (
-    <Dialog open onClose={onClose} fullScreen={narrow} maxWidth="md" fullWidth aria-labelledby="kapanis-baslik">
+    <Dialog open onClose={writing ? undefined : onClose} fullScreen={narrow} maxWidth="md" fullWidth aria-labelledby="kapanis-baslik">
       <DialogTitle id="kapanis-baslik">
         {translate('Kasa kapanışı')}{data ? `: ${data.branch.name}, ${fmtDate(data.businessDate)}` : ''}
       </DialogTitle>
@@ -598,7 +600,7 @@ export function ClosingFormDialog({ branchId, day, onClose }: { branchId: string
           </DialogActions>
         </>
       )}
-      {data && <FormBody key={`${data.branch.id}|${data.businessDate}|${data.closing?.id ?? 'yeni'}|${data.closing?.status ?? ''}`} form={data} onClose={onClose} />}
+      {data && <FormBody key={`${data.branch.id}|${data.businessDate}|${data.closing?.id ?? 'yeni'}|${data.closing?.status ?? ''}`} form={data} onClose={onClose} setWriting={setWriting} />}
     </Dialog>
   );
 }
