@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import type { Tx } from '../../db/prisma.service';
 import { tmsg } from '../../i18n/msg';
-import type { ExpenseInput, Movement } from './drawer.dto';
+import type { ExpenseInput, Movement, Opening } from './drawer.dto';
 import { conflict } from './rules';
 
 /**
@@ -15,6 +15,8 @@ export const expenseAction = (body: ExpenseInput) => body.remove ? 'EXPENSE_DELE
 const text = (value?: string) => value?.trim() || null;
 const uuid = (value?: string) => value?.toLowerCase() ?? null;
 
+export const openingKey = (drawerId: string, b: Opening): RepeatKey | undefined =>
+  b.clientRequestId ? { id: b.clientRequestId, content: ['OPEN', uuid(drawerId), b.opening] } : undefined;
 /** Yalnız sonucu değiştiren alanlar karşılaştırılır; sunucunun kullanmadığı alan tekrarı bozmaz. */
 export function movementKey(drawerId: string, b: Movement): RepeatKey | undefined {
   return b.clientRequestId ? { id: b.clientRequestId, content: [b.kind, uuid(drawerId),

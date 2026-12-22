@@ -226,21 +226,21 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 
 ## Aynı isteğin tekrarı
 
-`POST /pos/drawers/:id/movements` ve `POST /pos/drawers/:id/expenses` isteğe bağlı `clientRequestId` (UUID) alır. Yanıtı kaybolan istek aynı kimlikle yeniden gönderilir; para ikinci kez yazılmaz. Göç yoktur.
+`POST /pos/drawers/:id/open`, `POST /pos/drawers/:id/movements` ve `POST /pos/drawers/:id/expenses` isteğe bağlı `clientRequestId` (UUID) alır. Yanıtı kaybolan istek aynı kimlikle yeniden gönderilir; para ikinci kez yazılmaz. Göç yoktur.
 
 - Kimlik, `pos_cash_movements` satırının birincil anahtarı (`id`) olur. Aynı şubenin istekleri kasa kilidiyle sıraya girer; başka şube ya da hesap aynı kimliği kullanırsa birincil anahtar yazmayı reddeder ve giderle birlikte bütün işlem geri alınır. İsteğin içeriği satırın `detail.request` alanında durur, hiçbir yanıta girmez. Ara sayım da aynı kimlik alanını kullanır.
-- İlk yanıt değişmedi: hareket `{"ok":true}`, gider `{"id"}`. Tekrar aynı yanıta `"duplicate":true` ekler.
-- Karşılaştırılan içerik: hareketin türü, kasası, tutarı (devirde yeni kasiyeri) ve nedeni; giderin işlemi (ekleme, düzeltme, silme), kasası, kimliği, tutarı, açıklaması, kategorisi ve düzeltmede gerekçesi. Metnin başındaki ve sonundaki boşluk sayılmaz. Onay kodu ve sunucunun kullanmadığı alanlar (yeni giderde `reason`, silmede tutar ve kategori) karşılaştırılmaz.
+- İlk yanıt değişmedi: açılış kasa oturumu, hareket `{"ok":true}`, gider `{"id"}`. Hareket ve gider tekrarı aynı yanıta `"duplicate":true` ekler. Açılış tekrarı yalnız açılışta yazılan alanları verir: `{"id","drawerId","businessDate","opening","openedAt","duplicate":true}`; kasa bu arada sayılmışsa sayım ve fark yanıta girmez.
+- Karşılaştırılan içerik: açılışın kasası ve tutarı; hareketin türü, kasası, tutarı (devirde yeni kasiyeri) ve nedeni; giderin işlemi (ekleme, düzeltme, silme), kasası, kimliği, tutarı, açıklaması, kategorisi ve düzeltmede gerekçesi. Metnin başındaki ve sonundaki boşluk sayılmaz. Onay kodu ve sunucunun kullanmadığı alanlar (yeni giderde `reason`, silmede tutar ve kategori) karşılaştırılmaz.
 - Aynı kimlik başka içerikle, başka türle, başka şubede ya da hesapta gelirse `409 REQUEST_ID_REUSED` döner. Yanıt eski kayda ait hiçbir bilgi taşımaz.
 - Reddedilen istek (ör. `422 REASON_REQUIRED`, `409 DRAWER_REQUIRED`) kimliği tüketmez; düzeltilip aynı kimlikle gönderilebilir.
-- Kimlik gönderilmezse her istek eskisi gibi ayrı kayıttır.
+- Kimlik gönderilmezse her istek eskisi gibi ayrı kayıttır. Kimliksiz açılışın tekrarı `409 ALREADY_OPEN` alır; kasa bu arada sayılıp kapandıysa ve gün sürüyorsa kasayı yeniden açar.
 
 Tekrarın geldiği anda durum değişmişse:
 
-- Kasa ya da gün kapanmış, kasa yeniden açılmış: ilk yanıt döner. Kapanan sayıma da yeni açılan kasaya da bir şey yazılmaz.
+- Kasa ya da gün kapanmış, kasa yeniden açılmış: ilk yanıt döner. Kapanan sayıma da yeni açılan kasaya da bir şey yazılmaz. Açılışın tekrarı sayılmış kasayı eski tutarla yeniden açmaz; istemci kasa durumunu yeniler.
 - Gider düzeltilmiş ya da silinmiş, para ters bir hareketle geri konmuş: ilk yanıt döner. Düzeltme geri alınmaz, silinen gider geri gelmez.
 - Kasa devredilmiş ya da başka personel girmiş: bu şubede ve bu cihazda ödeme alabilen kişi ilk yanıtı alır; kayıt ilk gönderenin adıyla kalır. Kasanın kasiyeri olması gerekmez, çünkü devrin kendi tekrarı kasayı bırakan kişiden gelir. Ödeme yetkisi olmayan kişi olağan reddi alır, kimliğin kullanıldığını öğrenmez. Biten personel oturumuyla gelen istek `401` alır; yeniden girişten sonra aynı kimlikle gönderilir.
-- Yan etki yinelenmez: ikinci onay kaydı, finans gideri ya da hareket satırı oluşmaz. Düzeltme ve silmenin tekrarında onay kodu yeniden denetlenmez. Bu iki uç çekmece açmaz ve fiş basmaz.
+- Yan etki yinelenmez: ikinci onay kaydı, finans gideri ya da hareket satırı oluşmaz. Düzeltme ve silmenin tekrarında onay kodu yeniden denetlenmez. Bu uçlar çekmece açmaz ve fiş basmaz. Çekmece komutu (`POST /pos/drawer/open`) ayrı bir istektir ve kendi `clientRequestId` alanıyla yinelenir.
 - Fiş fotoğrafı (`POST /pos/drawer-expenses/:id/photo`) tekrardan dönen `id` ile yüklenir. Kuralları değişmedi: aynı iş gününün açık kasası gerekir, silinmiş gidere yüklenmez. Gün kapandıysa fotoğrafı finans yetkisi olan kişi panelde gidere ekler. Fotoğraf yüklemenin kendisi kimlik almaz; yinelenirse aynı belge iki kez eklenir, para değişmez.
 
 Ekran, kimliği taslak başına bir kez üretir ve kesin yanıt gelene kadar saklar. Başarıda ve taslak değişince yeni kimlik üretir. Yanıtı belirsiz kalan taslak değiştirilecekse önce kasa durumu yenilenmelidir.
@@ -249,7 +249,6 @@ Yayın: önceki sürüm bilinmeyen alanı `400` ile reddeder. Web `clientRequest
 
 Kimlik almayan öteki kasa istekleri:
 
-- `POST /pos/drawers/:id/open`: tekrarı `409 ALREADY_OPEN` alır, ikinci açılış yazılmaz. Kasa bu arada sayılıp kapandıysa ve gün sürüyorsa geç gelen tekrar kasayı yeniden açar.
 - `POST /pos/day-end`, `/pos/drawers/:id/close`, `/pos/day-end/finish`: `sessionId` ve gün denetimi ikinci sayımı ya da kapanışı engeller.
 - `POST /pos/accounts/:id/collect` (cari tahsilat, cari ekranı): kimlik almaz, yinelenirse tahsilat iki kez yazılır. Ayrı bir düzeltme gerekir.
 

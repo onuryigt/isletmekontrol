@@ -179,6 +179,39 @@ describe('Kasa hareketi ve gider tekrarı', () => {
     expect(await all()).toHaveLength(before + 2);
   });
 
+  it('açılışın geç gelen tekrarı sayılmış kasayı eski tutarla yeniden açmaz', async () => {
+    const { kit } = k;
+    const branch = (await kit.api(k.A).post('/branches').send({ businessId: k.A.businessId, name: 'Açılış şubesi' }).expect(201)).body;
+    const boss = await kit.invite('Şube Müdürü', [{ branchId: branch.id }], 'Açan Müdür');
+    await kit.api(k.A).put('/pos/staff/' + boss.membershipId + '/pin').send({ pin: '3579' }).expect(200);
+    const { deviceToken } = await kit.pairedTerminal(k.A, branch.id, 'Açılış kasası');
+    const login = async () => kit.terminal(deviceToken, await kit.login(deviceToken, boss.membershipId, '3579'));
+    let t = await login();
+    const path = '/pos/drawers/' + (await t.get('/pos/day-end').expect(200)).body.id;
+    const sessions = () => query('SELECT id, opening, closed_at FROM pos_drawer_sessions WHERE branch_id=$1 ORDER BY opened_at', [branch.id]);
+    const opening = { clientRequestId: randomUUID(), opening: 100000 };
+
+    const both = await Promise.all([1, 2, 3].map(() => t.post(path + '/open').send(opening)));
+    expect(both.map(r => r.status)).toEqual([200, 200, 200]);
+    const first = both.find(r => !r.body.duplicate)!.body;
+    expect(first).toMatchObject({ opening: 100000, closedAt: null });
+    for (const r of both) expect(r.body.id).toBe(first.id);
+    expect(await sessions()).toHaveLength(1);
+    // Başka kimlik ya da kimliksiz istek eskisi gibi reddedilir; kimlik başka işte kullanılamaz.
+    for (const body of [{ opening: 100000 }, { ...opening, clientRequestId: randomUUID() }]) expect((await t.post(path + '/open').send(body).expect(409)).body.code).toBe('ALREADY_OPEN');
+    expect((await t.post(path + '/open').send({ ...opening, opening: 5 }).expect(409)).body).toMatchObject(REUSED);
+    expect((await t.post(path + '/movements').send({ clientRequestId: opening.clientRequestId, kind: 'IN', amount: 100000, reason: 'x' }).expect(409)).body).toMatchObject(REUSED);
+
+    await t.post('/pos/day-end').send({ sessionId: first.id, cash: 99000, banks: [], mobile: 0, carryOver: 0, reason: 'Eksik', endDay: false }).expect(200);
+    t = await login();
+    const again = (await t.post(path + '/open').send(opening).expect(200)).body;
+    // Sayım ve fark, tekrarın yanıtına girmez.
+    expect(again).toEqual({ id: first.id, drawerId: first.drawerId, businessDate: first.businessDate, opening: 100000, openedAt: first.openedAt, duplicate: true });
+    expect(await sessions()).toMatchObject([{ id: first.id, closed_at: expect.any(Date) }]);
+    // Yeni kimlikli açılış yeni kasadır.
+    expect((await t.post(path + '/open').send({ opening: 0, clientRequestId: randomUUID() }).expect(200)).body.id).not.toBe(first.id);
+  });
+
   it('devir tekrarı, kasayı bırakan kasiyere de ilk yanıtı verir', async () => {
     const to = (cashierId: string) => ({ clientRequestId: randomUUID(), kind: 'HANDOVER', cashierId, reason: 'Vardiya' });
     const give = to(k.manager.membershipId);

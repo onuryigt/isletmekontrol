@@ -5,6 +5,8 @@ import { REPORT_SECTIONS, type ReportSection } from '../printing/print-types';
 import { POS_LANGUAGES, type PosLanguage } from '../settings';
 
 export class Opening {
+  /** Yanıtı kaybolan istek aynı kimlikle yinelenir; kasa ikinci kez açılmaz (docs/pos-8.md "Aynı isteğin tekrarı"). */
+  @IsOptional() @IsUUID() clientRequestId?: string;
   @IsInt() @Min(0) @Max(2_000_000_000) opening!: number;
 }
 

@@ -22,7 +22,7 @@ import { reportLanguage, reportWords } from '../printing/report-words';
 import { billPrinter } from '../printing/terminal-print';
 import type { DayEnd, DrawerRules, ExpenseInput, FinishDay, Movement, Opening, ReportFilter, ReportPrint, Resolution, SpotCount } from './drawer.dto';
 import { FiscalEnd, FiscalZ, zNumber } from './fiscal';
-import { expenseAction, expenseKey, findRepeat, movementKey, refuseReused, type RepeatKey } from './repeat';
+import { expenseAction, expenseKey, findRepeat, movementKey, openingKey, refuseReused, type RepeatKey } from './repeat';
 import { checks, courierOutside, mismatches, offlineChecks, period, type Period, pulse, report, sales } from './report';
 import { reportLists, selectCategories } from './report-lists';
 import { checkEnd, conflict, countedCash, declaration, expected, money, reason, sum } from './rules';
@@ -221,13 +221,21 @@ export class DrawerService {
   }
 
   open(ctx: StaffCtx, id: string, body: Opening) {
-    return this.db.run(ctx, async tx => {
+    const key = openingKey(id, body);
+    return refuseReused(this.db.run(ctx, async tx => {
       const { branchId, accountId, businessId, terminalId } = ctx;
       const site = await coveredBranch(tx, ctx.access, branchId, ['POS_TAKE_PAYMENT']);
       if (!canTakePayment((await terminalSettings(tx, terminalId)).role)) throw new ForbiddenException();
       await lock(tx, branchId);
       const drawer = await tx.posDrawer.findFirst({ where: { id, branchId } });
       if (!drawer) throw missing();
+      const repeat = await findRepeat(tx, branchId, key, async () => true);
+      if (repeat) {
+        // Kasa bu arada sayılmış olabilir: yalnız açılışta yazılan alanlar döner, sayım ve fark dönmez.
+        const first = await tx.posDrawerSession.findUniqueOrThrow({ where: { id: repeat.sessionId! },
+          select: { id: true, drawerId: true, businessDate: true, opening: true, openedAt: true } });
+        return { ...first, duplicate: true };
+      }
       const { day } = await period(tx, site, new Date());
       const open = await active(tx, branchId);
       if (open) conflict('ALREADY_OPEN', tmsg('Şubede açık bir kasa var.'), { businessDate: dayOf(open.businessDate), cashier: open.cashier });
@@ -236,9 +244,9 @@ export class DrawerService {
       await guardPosOpening(tx,ctx);
       const s = await tx.posDrawerSession.create({ data: { ...scope(ctx), drawerId: id, terminalId, cashierId: ctx.membershipId,
         cashier: ctx.staffName, openedBy: ctx.staffName, businessDate: new Date(day), opening: body.opening } });
-      await log(tx, ctx, s, 'OPEN', s.opening);
+      await log(tx, ctx, s, 'OPEN', s.opening, undefined, undefined, undefined, key);
       return sessionView(s);
-    });
+    }));
   }
 
   move(ctx: StaffCtx, id: string, body: Movement) {
