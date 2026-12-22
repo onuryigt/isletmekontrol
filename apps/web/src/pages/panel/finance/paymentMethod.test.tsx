@@ -15,6 +15,7 @@ import './RecurringCostDetailPage';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
 const UNAVAILABLE = 'Ödeme şekli kullanılamıyor. Başka bir yöntem seçin.';
+const EMPTY = 'Ödeme yöntemi bulunamadı. Listeyi yenilemek için Tekrar dene’ye basın.';
 const NOT_LOADED = 'Liste yüklenemedi. Seçili ödeme şeklini kontrol edin.';
 
 const LABEL: Record<PaymentMethodKey, string> = { CASH_REGISTER: 'Kasadan nakit', CASH: 'Nakit (kasa dışı)', CARD: 'Kart', BANK_TRANSFER: 'Havale / EFT', OTHER: 'Diğer' };
@@ -238,14 +239,14 @@ describe('ödeme şekli: gider ve diğer ödemeler', { timeout: 60_000 }, () => 
     let methods: PaymentMethodKey[] = [];
     const { api } = open('/panel/finans/diger-odemeler', () => metaOf(methods));
     const dialog = await otherDialog(user);
-    expect(await within(dialog).findByText(UNAVAILABLE)).toBeInTheDocument();
+    expect(await within(dialog).findByText(EMPTY)).toBeInTheDocument();
     expect(method(dialog)).toHaveTextContent('Havale / EFT');
     expect(method(dialog)).toHaveAttribute('aria-disabled', 'true');
     expect(saveButton(dialog)).toBeDisabled();
     methods = ['CASH', 'BANK_TRANSFER'];
     await user.click(within(dialog).getByRole('button', { name: 'Tekrar dene' }));
     await waitFor(() => expect(saveButton(dialog)).toBeEnabled());
-    expect(within(dialog).queryByText(UNAVAILABLE)).toBeNull();
+    expect(within(dialog).queryByText(EMPTY)).toBeNull();
     expect(api.find('POST', '/finance/other-payments')).toHaveLength(0);
   });
 });

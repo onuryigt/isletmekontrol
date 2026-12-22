@@ -39,7 +39,8 @@ export function PaymentMethodField({ selection, onChange }: {
 }) {
   const { value, options, present, unavailable, source } = selection;
   const retry = source.isError || (!source.isPending && !options.length);
-  const hint = unavailable ? t('Ödeme şekli kullanılamıyor. Başka bir yöntem seçin.')
+  const hint = unavailable && !options.length ? t('Ödeme yöntemi bulunamadı. Listeyi yenilemek için Tekrar dene’ye basın.')
+    : unavailable ? t('Ödeme şekli kullanılamıyor. Başka bir yöntem seçin.')
     : source.isPending ? t('Yükleniyor…')
     : retry ? t('Liste yüklenemedi. Seçili ödeme şeklini kontrol edin.') : undefined;
   return (
