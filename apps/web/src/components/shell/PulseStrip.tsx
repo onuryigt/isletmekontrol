@@ -59,7 +59,8 @@ export function PulseStrip() {
     enabled: !!accountId && allowed && !!pulse.data && canAny(access, ['LEAVE_APPROVE', 'SHIFT_MANAGE', 'ATTENDANCE_MANAGE']),
   });
   const p = pulse.data;
-  if (!allowed || !p || (p.inside === null && p.todayNet === null)) return null;
+  const mixed = (p?.currencies?.length ?? 0) > 1;
+  if (!allowed || !p || (p.inside === null && p.todayNet === null && !mixed)) return null;
   const waiting = (approvals.data?.tabs ?? []).filter((t) => t.available && t.count > 0);
   return (
     <Box
@@ -70,8 +71,10 @@ export function PulseStrip() {
       <Stack direction="row" spacing={2.5} alignItems="center">
         <Box component="span" aria-hidden sx={{ width: 7, height: 7, borderRadius: 999, bgcolor: ds.good, flexShrink: 0 }} />
         {p.inside !== null && <Item label={translate('İçeride')} value={`${p.inside} kişi`} to="/panel/giris-cikis" />}
-        {p.todayNet !== null && <Item label={translate('Bugün ciro')} value={fmtMoneyWhole(p.todayNet)} to="/panel/satislar" />}
-        {p.todayNet !== null && p.lastSaleAt && <Item label={translate('Son satış')} value={timeOf(p.lastSaleAt)} />}
+        {mixed ? (
+          <Item label={translate('Bugün ciro')} value={translate('Birden çok para birimi')} to="/panel/satislar" />
+        ) : p.todayNet !== null && <Item label={translate('Bugün ciro')} value={fmtMoneyWhole(p.todayNet, p.currency)} to="/panel/satislar" />}
+        {(mixed || p.todayNet !== null) && p.lastSaleAt && <Item label={translate('Son satış')} value={timeOf(p.lastSaleAt)} />}
         {waiting.length > 0 && (
           <Box component="span" sx={{ whiteSpace: 'nowrap' }}>
             <Box component="span" sx={{ color: 'text.secondary' }}>

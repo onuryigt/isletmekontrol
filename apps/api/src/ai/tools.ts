@@ -29,6 +29,8 @@ import { dayIn } from '../workforce/dates';
 import { businessLimitsOf, loadEffectiveLimits } from '../workforce/planning-limits';
 import { PlanningService } from '../workforce/planning.service';
 import { hoursText } from '../workforce/shift-issues';
+import { dailyPriorities, PRIORITY_KEYS, setupStatus } from './business-brief';
+import { reportToday } from './business-day';
 import { TOOL_CATALOG, ToolMeta } from './catalog';
 import { recordSources, ToolRecord } from './record-links';
 
@@ -50,6 +52,8 @@ export interface ToolResult {
   sources: ToolSource[];
   /** Yetki ya da modül yüzünden yanıtlanamadı. */
   denied?: boolean;
+  /** Öneri anahtarları, gösterilmeden önce erişilebilir hazır sorularla kesişir. */
+  followUps?: string[];
   /** Ham veri (dış asistan için yapılandırılmış çıktı). */
   data?: unknown;
 }
@@ -112,6 +116,12 @@ export class AiToolsService {
 
   /** Aracın gerektirdiği izinler (biri yeter). */
   private readonly needs: Record<string, (a: Access) => boolean> = {
+    daily_priorities: (a) => a.has('AI_USE') && PRIORITY_KEYS.some(key => this.needs[key](a)),
+    setup_status: (a) => a.isOwner || managerScope(a, 'POS_MANAGE'),
+    revenue_today: (a) => managerScope(a, 'SALES_VIEW'),
+    top_products_today: (a) => managerScope(a, 'SALES_VIEW'),
+    payments_today: (a) => managerScope(a, 'SALES_VIEW'),
+    covers_today: (a) => managerScope(a, 'SALES_VIEW'),
     late_today: (a) => managerScope(a, 'ATTENDANCE_VIEW'),
     working_now: (a) => managerScope(a, 'ATTENDANCE_VIEW'),
     revenue_yesterday: (a) => a.has('SALES_VIEW'),
@@ -135,6 +145,11 @@ export class AiToolsService {
 
   /** Modül kapalı olduğu için yanıtlanamayan araç: hangi modül. */
   private readonly modulePerm: Record<string, string> = {
+    revenue_today: 'SALES_VIEW',
+    top_products_today: 'SALES_VIEW',
+    payments_today: 'SALES_VIEW',
+    covers_today: 'SALES_VIEW',
+    setup_status: 'POS_MANAGE',
     revenue_yesterday: 'SALES_VIEW',
     revenue_week: 'SALES_VIEW',
     critical_stock: 'STOCK_VIEW',
@@ -147,7 +162,7 @@ export class AiToolsService {
 
   /** Kişinin kullanabildiği araçlar. */
   available(access: Access, categories: string[] = []): ToolMeta[] {
-    return TOOL_CATALOG.filter((t) => this.needs[t.key]?.(access) && (!categories.length || categories.includes(t.category)));
+    return TOOL_CATALOG.filter((t) => this.needs[t.key]?.(access) && (!categories.length || (!t.combined && categories.includes(t.category))));
   }
 
   /** Hazır soru olarak gösterilenler: arama metni isteyen tek kayıt araçları hariç. */
@@ -156,6 +171,9 @@ export class AiToolsService {
   }
 
   async run(key: string, access: Access, now = new Date(), input: ToolInput = {}): Promise<ToolResult> {
+    // The public HTTP and MCP entrypoints already require AI_USE. Domain
+    // services must also see that grant as an upper bound for every query.
+    if (access.has('AI_USE')) access = access.withScopeCeiling('AI_USE');
     const meta = TOOL_CATALOG.find((t) => t.key === key);
     const runner = this.runners[key];
     if (!meta || !runner) return { tool: key, text: 'Bu soruyu tanımıyorum.', sources: [], denied: true };
@@ -210,7 +228,26 @@ export class AiToolsService {
     return rows.map((b) => ({ id: b.id, name: b.name, businessId: b.businessId, timezone: b.timezone ?? b.business.timezone ?? DEFAULT_TZ }));
   }
 
+  /** The AI grant can be narrower than the underlying sales or POS grant. */
+  private async assistantBranches(tx: Tx, access: Access, permission: string) {
+    return (await this.branchesFor(tx, access, [permission])).filter(b => access.coversBranch('AI_USE', b));
+  }
+
+  private salesToday(key: Parameters<typeof reportToday>[3]): Runner {
+    return (access, now) => this.db.run(access, async tx => {
+      const branches = await this.assistantBranches(tx, access, 'SALES_VIEW');
+      return reportToday(tx, branches.map(b => b.id), now, key);
+    });
+  }
+
   private readonly runners: Record<string, Runner> = {
+    daily_priorities: (access, now) => dailyPriorities(key => this.run(key, access, now)),
+    setup_status: (access, now) => this.db.run(access, async tx =>
+      setupStatus(tx, access, now, await this.assistantBranches(tx, access, 'POS_MANAGE'))),
+    revenue_today: this.salesToday('revenue_today'),
+    top_products_today: this.salesToday('top_products_today'),
+    payments_today: this.salesToday('payments_today'),
+    covers_today: this.salesToday('covers_today'),
     late_today: async (access, now) => {
       const t = await this.team.team(access, {}, now);
       const tz = t.timeZone;

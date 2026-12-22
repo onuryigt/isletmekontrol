@@ -11,6 +11,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import { BarChart } from '../../../components/charts/BarChart';
 import { ErrorAlert } from '../../../components/common';
+import { CurrencyTotals, MixedCurrencyNotice } from '../../../components/MixedCurrencyNotice';
 import { DateRangeField } from '../../../components/table/DateRangeField';
 import { useUrlFilters } from '../../../components/table/useUrlFilters';
 import { SectionCard, StatTile, type Status, StatusBadge } from '../../../components/ui';
@@ -19,11 +20,12 @@ import { isDay } from '../../../lib/dateRange';
 import { fmtChange, fmtDate, fmtDateTime, fmtDay, fmtDuration, fmtMoneyWhole, fmtPct } from '../../../lib/format';
 import { useInvoiceSummary, LEDGER_READERS } from '../../../lib/ledger';
 import { moduleOn } from '../../../lib/modules';
-import { agoText, FRESHNESS_LABEL, type FreshnessState, isMissing, PANO_MAX_DAYS, PANO_PRESETS, type PanoFilter, type PanoPeriod, type PanoPreset, useActivity, usePanoFreshness, usePanoPeriod } from '../../../lib/pano';
+import { agoText, canCompareLabor, FRESHNESS_LABEL, type FreshnessState, isMissing, PANO_MAX_DAYS, PANO_PRESETS, type PanoFilter, type PanoPeriod, type PanoPreset, qs, useActivity, usePanoFreshness, usePanoPeriod } from '../../../lib/pano';
 import { can, canAny } from '../../../lib/permissions';
 import { useBranches, useBusinesses } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
 import { DrawerPulse, MissingRecipes } from '../../pos/drawer/Panel';
+import { BranchChanges, BranchDataRows, lateCount, sourceErrors, StockEstimate } from './PanoAttention';
 import { PanoBreakdowns } from './PanoBreakdowns';
 import { BirthdaysCard, LeavesCard, LiveBadge, RecentEntriesCard, StockPulseRows } from './PanoPeopleCards';
 import { useStockOverview } from '../../../lib/stock';
@@ -115,26 +117,26 @@ function SalesCards({ d }: { d: PanoPeriod }) {
   return (
     <>
       <Grid size={{ xs: 12, md: 6 }}>
-        <StatTile size="lg" label={translate('Net satış · {label}', { label: d.period.label })} value={fmtMoneyWhole(t.net)} change={fmtChange(t.changePct)} trend={t.changePct === null ? 'neutral' : t.changePct >= 0 ? 'good' : 'bad'} note={note} />
+        <StatTile size="lg" label={translate('Net satış · {label}', { label: d.period.label })} value={fmtMoneyWhole(t.net, d.currency)} change={fmtChange(t.changePct)} trend={t.changePct === null ? 'neutral' : t.changePct >= 0 ? 'good' : 'bad'} note={note} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
         <StatTile label={translate('Fiş')} value={t.receipts.toLocaleString(currentLocale())} />
       </Grid>
       <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label={translate('Sepet ortalaması')} value={fmtMoneyWhole(t.avgBasket)} />
+        <StatTile label={translate('Sepet ortalaması')} value={fmtMoneyWhole(t.avgBasket, d.currency)} />
       </Grid>
       {s.daily.length > 1 && (
         <Grid size={{ xs: 12 }}>
           <SectionCard title={translate('Günlere göre net satış')} subtitle={`${fmtDate(d.period.from)} – ${fmtDate(d.period.to)}`}>
             <BarChart
               title={translate('Günlere göre net satış')}
-              axis={(v) => fmtMoneyWhole(v)}
+              axis={(v) => fmtMoneyWhole(v, d.currency)}
               points={s.daily.map((x) => ({
                 key: x.day,
                 label: String(Number(x.day.slice(8))),
                 value: Math.max(0, x.net),
                 title: fmtDay(x.day),
-                detail: `${fmtMoneyWhole(x.net)}${x.previousNet !== null && x.previousDay ? ' · ' + translate('önceki: {tutar} ({gun})', { tutar: fmtMoneyWhole(x.previousNet), gun: fmtDay(x.previousDay) }) : ''}`,
+                detail: `${fmtMoneyWhole(x.net, d.currency)}${x.previousNet !== null && x.previousDay ? ' · ' + translate('önceki: {tutar} ({gun})', { tutar: fmtMoneyWhole(x.previousNet, d.currency), gun: fmtDay(x.previousDay) }) : ''}`,
               }))}
             />
           </SectionCard>
@@ -151,7 +153,7 @@ function SalesCards({ d }: { d: PanoPeriod }) {
                     <TableRow key={b.id}>
                       <TableCell>{b.name}</TableCell>
                       <TableCell align="right" sx={num}>
-                        {fmtMoneyWhole(b.net)}
+                        {fmtMoneyWhole(b.net, d.currency)}
                       </TableCell>
                       <ChangeCell pct={b.changePct} good="up" />
                       <TableCell align="right" sx={{ ...num, display: { xs: 'none', sm: 'table-cell' } }}>
@@ -171,11 +173,12 @@ function SalesCards({ d }: { d: PanoPeriod }) {
 
 function LaborCard({ d }: { d: PanoPeriod }) {
   const l = d.labor!;
+  const compareLabor = !!d.sales && canCompareLabor(d);
   return (
     <Grid size={{ xs: 12, md: d.sales && d.sales.branches.length > 1 ? 6 : 12 }}>
       <SectionCard
         title={translate('Personel maliyeti')}
-        subtitle={[fmtMoneyWhole(l.total.cost), fmtDuration(l.total.minutes), ...(l.total.ratio !== null ? [translate('cironun {oran}\'i', { oran: fmtPct(l.total.ratio) })] : []), translate('önceki döneme göre {degisim}', { degisim: fmtChange(l.total.changePct) })].join(' · ')}
+        subtitle={[fmtMoneyWhole(l.total.cost, d.laborCurrency), fmtDuration(l.total.minutes), ...(compareLabor && l.total.ratio !== null ? [translate('cironun {oran}\'i', { oran: fmtPct(l.total.ratio) })] : []), translate('önceki döneme göre {degisim}', { degisim: fmtChange(l.total.changePct) })].join(' · ')}
         action={
           <Link component={RouterLink} to="/panel/personel-maliyeti" underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
             {translate('Ayrıntı')}
@@ -194,11 +197,11 @@ function LaborCard({ d }: { d: PanoPeriod }) {
                   <TableRow key={b.id}>
                     <TableCell>{b.name}</TableCell>
                     <TableCell align="right" sx={num}>
-                      {fmtMoneyWhole(b.cost)}
+                      {fmtMoneyWhole(b.cost, d.laborCurrency)}
                     </TableCell>
                     <ChangeCell pct={b.changePct} good="down" />
                     <TableCell align="right" sx={{ ...num, display: { xs: 'none', sm: 'table-cell' } }}>
-                      {b.ratio === null ? '–' : fmtPct(b.ratio)}
+                      {!compareLabor || b.ratio === null ? '–' : fmtPct(b.ratio)}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -225,13 +228,13 @@ function TrendCard({ d }: { d: PanoPeriod }) {
         <SectionCard title={translate('Haftalık satış eğilimi')} subtitle={t.sentence}>
           <BarChart
             title={translate('Haftalık net satış')}
-            axis={(v) => fmtMoneyWhole(v)}
+            axis={(v) => fmtMoneyWhole(v, d.currency)}
             points={t.weeks.map((w) => ({
               key: w.week,
               label: `${Number(w.week.slice(8))}.${Number(w.week.slice(5, 7))}`,
               value: Math.max(0, w.net),
               title: w.partial ? translate('{tarih} haftası (sürüyor)', { tarih: fmtDate(w.week) }) : translate('{tarih} haftası', { tarih: fmtDate(w.week) }),
-              detail: fmtMoneyWhole(w.net),
+              detail: fmtMoneyWhole(w.net, d.currency),
             }))}
           />
         </SectionCard>
@@ -242,38 +245,47 @@ function TrendCard({ d }: { d: PanoPeriod }) {
 
 function FreshnessCard({ branchId }: { branchId?: string }) {
   const q = usePanoFreshness(branchId);
+  const { data: access } = useAccess();
   if (q.error && isMissing(q.error)) return null;
   const f = q.data;
-  if (!f || !f.sources.length) return null;
-  const bad = f.counts.ERROR + f.counts.STALE;
+  if (!f || (!f.sources.length && !f.branches?.length)) return null;
+  const bad = lateCount(f);
+  const errors = sourceErrors(f);
+  // İlk altı kaydın dışında kalan hatalar da başta görünsün. Yanıt dizisini değiştirme.
+  const sources = errors ? [...f.sources.filter(s => s.state === 'ERROR'), ...f.sources.filter(s => s.state !== 'ERROR')] : f.sources;
   return (
     <SectionCard
       title={translate('Kasa verisi')}
-      subtitle={bad ? translate('{n} kaynakta sorun var', { n: bad }) : translate('Bütün kaynaklardan veri geliyor')}
-      action={
+      subtitle={f.branches?.length
+        ? [translate('{n} şube · {m} gecikme', { n: f.branchTotal ?? f.branches.length, m: bad }),
+            errors ? translate('{n} kaynakta sorun var', { n: errors }) : ''].filter(Boolean).join(' · ')
+        : bad ? translate('{n} kaynakta sorun var', { n: bad }) : translate('Bütün kaynaklardan veri geliyor')}
+      action={can(access, 'SALES_MANAGE') && (
         <Link component={RouterLink} to="/panel/satis-kaynaklari" underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
           {translate('Kaynaklar')}
         </Link>
-      }
+      )}
       padding={2}
     >
-      <Stack spacing={1}>
-        {f.sources.slice(0, 6).map((s) => (
-          <Stack key={s.id} direction="row" spacing={1} alignItems="center" justifyContent="space-between">
-            <Box sx={{ minWidth: 0 }}>
-              <Typography sx={{ fontSize: 14 }} noWrap>
-                {s.name}
-                {s.branchName ? ` · ${s.branchName}` : ''}
-              </Typography>
-              <Typography variant="caption" color="text.secondary" component="p" noWrap title={s.error ?? undefined}>
-                {translate('Son veri {zaman}', { zaman: agoText(s.minutesSince) })}
-                {s.error ? ` · ${s.error}` : ''}
-              </Typography>
-            </Box>
-            <StatusBadge status={FRESH_TONE[s.state]} label={translate(FRESHNESS_LABEL[s.state])} />
-          </Stack>
-        ))}
-      </Stack>
+      <BranchDataRows f={f}>
+        <Stack spacing={1}>
+          {sources.slice(0, Math.max(6, errors)).map((s) => (
+            <Stack key={s.id} direction="row" spacing={1} alignItems="center" justifyContent="space-between">
+              <Box sx={{ minWidth: 0 }}>
+                <Typography sx={{ fontSize: 14, overflowWrap: 'anywhere' }}>
+                  {s.name}
+                  {s.branchName ? ` · ${s.branchName}` : ''}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" component="p" sx={{ overflowWrap: 'anywhere' }}>
+                  {translate('Son veri {zaman}', { zaman: agoText(s.minutesSince) })}
+                  {s.error ? ` · ${s.error}` : ''}
+                </Typography>
+              </Box>
+              <StatusBadge status={FRESH_TONE[s.state]} label={translate(FRESHNESS_LABEL[s.state])} />
+            </Stack>
+          ))}
+        </Stack>
+      </BranchDataRows>
     </SectionCard>
   );
 }
@@ -304,7 +316,7 @@ function StockCard({ branchId, filter, range }: { branchId?: string; filter: Pan
       title={translate('Stok nabzı')}
       subtitle={translate('{fmtMoneyWhole} stok değeri · {productCount} ürün', { fmtMoneyWhole: fmtMoneyWhole(s.stockValue), productCount: s.productCount })}
       action={
-        <Link component={RouterLink} to="/panel/stok/durum" underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
+        <Link component={RouterLink} to={`/panel/stok/durum${qs({ sube: branchId })}`} underline="hover" sx={{ fontSize: 14, whiteSpace: 'nowrap' }}>
           {translate('Stok durumu')}
         </Link>
       }
@@ -317,18 +329,17 @@ function StockCard({ branchId, filter, range }: { branchId?: string; filter: Pan
       </Stack>
       {can(access, 'POS_REPORTS_VIEW') && <MissingRecipes branchId={branchId}/>}
       {s.critical.slice(0, 4).map((c) => (
-        <Stack key={`${c.productId}-${c.branchId}`} direction="row" justifyContent="space-between" sx={{ py: 0.5, fontSize: 14 }}>
-          <Link component={RouterLink} to={`/panel/stok/urunler/${c.productId}`} underline="hover" color="text.primary" noWrap sx={{ minWidth: 0 }}>
-            {c.name}
-            <Box component="span" sx={{ color: 'text.secondary' }}>
-              {' '}
-              · {c.branchName}
+        <Box key={`${c.productId}-${c.branchId}`} sx={{ py: 1, borderTop: 1, borderColor: 'divider', overflowWrap: 'anywhere' }}>
+          <Stack direction="row" alignItems="baseline" justifyContent="space-between" flexWrap="wrap" useFlexGap gap={0.5} sx={{ fontSize: 14 }}>
+            <Link component={RouterLink} to={`/panel/stok/urunler/${c.productId}`} underline="hover" color="text.primary" fontWeight={600}>
+              {c.name} <Box component="span" sx={{ color: 'text.secondary', fontWeight: 400 }}>· {c.branchName}</Box>
+            </Link>
+            <Box component="bdi" sx={{ ...num, color: 'text.secondary' }}>
+              {c.quantity.toLocaleString(currentLocale())} / {c.criticalLevel.toLocaleString(currentLocale())} {c.unit}
             </Box>
-          </Link>
-          <Box component="span" sx={{ ...num, color: 'text.secondary', ml: 1 }}>
-            {c.quantity.toLocaleString(currentLocale())} / {c.criticalLevel.toLocaleString(currentLocale())} {c.unit}
-          </Box>
-        </Stack>
+          </Stack>
+          <StockEstimate outlook={c.outlook} unit={c.unit} />
+        </Box>
       ))}
     </SectionCard>
   );
@@ -431,7 +442,13 @@ function PeriodContent() {
   const period = usePanoPeriod({ preset, from: values.bas, to: values.bit, branchId }, periodAllowed);
   const branches = useBranches(can(access, 'BRANCH_VIEW'));
   const businesses = useBusinesses(can(access, 'BUSINESS_VIEW'));
-  const d = period.data;
+  const mixedSales = (period.data?.currencies?.length ?? 0) > 1;
+  const mixedLabor = (period.data?.laborCurrencies?.length ?? 0) > 1;
+  const d = period.data && {
+    ...period.data,
+    ...(mixedSales && { sales: null, trend: null }),
+    ...(mixedLabor && { labor: null }),
+  };
   const salesOn = moduleOn(access, 'SALES') && can(access, 'SALES_VIEW');
   // Stok modülü kapalıyken de kart ("stok kapalı" notuyla) modülü açabilecek kişiye görünür.
   const stockOn = can(access, 'STOCK_VIEW') || (!moduleOn(access, 'STOCK') && can(access, 'BUSINESS_UPDATE'));
@@ -442,7 +459,8 @@ function PeriodContent() {
   const multiBranch = !branchId && (branches.data?.length ?? 0) > 1;
   const live = d ? d.period.includesToday : preset === 'today' || preset === 'thisWeek' || preset === 'thisMonth' || preset === 'last7' || preset === 'last30';
   const fresh = usePanoFreshness(branchId, salesOn);
-  const lagging = !!fresh.data && fresh.data.counts.ERROR + fresh.data.counts.STALE > 0;
+  const errors = fresh.data ? sourceErrors(fresh.data) : 0;
+  const lagging = !!fresh.data && lateCount(fresh.data) > 0;
 
   return (
     <Box component="section" aria-label={translate('Dönem görünümü')} sx={{ mb: 3 }}>
@@ -474,16 +492,34 @@ function PeriodContent() {
           </Box>
         )}
         <Box sx={{ ml: { md: 'auto' } }}>
-          <LiveBadge live={live} lagging={lagging} />
+          <LiveBadge live={live} lagging={lagging} errors={errors} />
         </Box>
       </Stack>
       {can(access, 'POS_REPORTS_VIEW') && <DrawerPulse branchId={branchId}/>}
       {period.error && !missing && <ErrorAlert error={period.error} onRetry={() => period.refetch()} />}
       <Grid container spacing={2}>
+        {mixedSales && d && (
+          <Grid size={{ xs: 12 }}>
+            <SectionCard title={translate('Net satış · {label}', { label: d.period.label })} padding={2}>
+              <CurrencyTotals totals={d.currencyTotals} />
+            </SectionCard>
+          </Grid>
+        )}
         {d?.sales && <SalesCards d={d} />}
         {d?.sales && salesOn && <PanoBreakdowns range={{ from: d.period.from, to: d.period.to, branchId }} compare={{ from: d.period.previous.from, to: d.period.previous.to, complete: !d.period.includesToday }} />}
+        {mixedLabor && d && (
+          <Grid size={{ xs: 12 }}>
+            <Typography variant="subtitle2">{translate('Personel maliyeti')}</Typography>
+            <MixedCurrencyNotice currencies={d.laborCurrencies} compact />
+          </Grid>
+        )}
         {d?.labor && <LaborCard d={d} />}
-        {d?.trend && d.trend.weeks.some((w) => w.net !== 0) && <TrendCard d={d} />}
+        {salesOn && d?.trend && d.trend.weeks.some((w) => w.net !== 0) && <TrendCard d={d} />}
+        {salesOn && !mixedSales && d?.trend?.movers && (
+          <Grid size={{ xs: 12 }}>
+            <BranchChanges movers={d.trend.movers} currency={d.currency === undefined ? d.currencies?.[0] : d.currency} />
+          </Grid>
+        )}
         {salesOn && (
           <Card>
             <FreshnessCard branchId={branchId} />

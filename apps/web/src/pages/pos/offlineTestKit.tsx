@@ -15,6 +15,8 @@ import { DEFAULT_SETTINGS } from '../../lib/posFloor';
 import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
 import { freshEmotionCache } from '../../test/emotion';
 import { makeTheme } from '../../theme';
+import type { TerminalOps } from '../../lib/posTicketOps';
+import { terminalOps } from './offline/hub/fiyatOrnekleri';
 import { HubLink } from './offline/hub/link';
 import { PosScreen } from './PosScreenPage';
 
@@ -48,7 +50,9 @@ export const pkg: SalePackage = {
 export type Json = Record<string, any>;
 
 /** Yeni sunucu (POS-10a): istemci kimlikli açılış, clientOpId tekrarı, toplu yeniden oynatma, eşitleme raporu. */
-export function offlineServer(opts: { replay?: boolean; allowCash?: boolean; cardLater?: boolean; drawerOpen?: boolean } = {}) {
+export function offlineServer(opts: { replay?: boolean; allowCash?: boolean; cardLater?: boolean; drawerOpen?: boolean; ops?: TerminalOps | null } = {}) {
+  /** `GET /pos/terminal/ops`; null: ucu bilmeyen eski sunucu (404). */
+  const ops = opts.ops === undefined ? terminalOps() : opts.ops;
   const tickets = new Map<string, Ticket>();
   const seen = new Map<string, Ticket>();
   /** POS-10a sunucusu: eklemenin kalemi (tekrar gelen istekte de döner). */
@@ -158,6 +162,7 @@ export function offlineServer(opts: { replay?: boolean; allowCash?: boolean; car
     if (path === '/pos/stream') return json(404, {});
     if (method === 'GET' && path === '/pos/terminal') return json(200, opts.allowCash === false ? { ...home, settings: { role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, settings: { ...DEFAULT_SETTINGS, tableSales: false, quickSales: true, startPage: 'QUICK' }, source: {}, version: 'nakitsiz', offline: { enabled: true, maxMinutes: 240, allowCash: false } } } : home);
     if (method === 'GET' && path === '/pos/menu/terminal') return json(200, pkg);
+    if (method === 'GET' && path === '/pos/terminal/ops' && ops) return json(200, ops);
     if (method === 'POST' && path === '/pos/session') return body.pin === '1234' ? json(200, { ...session, staff: { ...session.staff, membershipId: body.membershipId } }) : json(401, { statusCode: 401, code: 'POS_PIN_INVALID', attemptsLeft: 4, message: 'PIN hatalı. 4 deneme hakkınız kaldı.' });
     if (method === 'GET' && path === '/pos/tickets') return json(200, [...tickets.values()].filter((t) => t.status === 'OPEN'));
     if (method === 'POST' && path === '/pos/tickets') {

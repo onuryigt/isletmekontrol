@@ -38,6 +38,8 @@ import type { Count } from './drawer/types';
 import { Drawer, type DrawerView } from './drawer/Drawer';
 import { TerminalTools, type Destination } from './TerminalTools';
 import { VersionBanner } from './VersionBanner';
+import { InterruptedPayment } from './payment/InterruptedPayment';
+import { OpsRetry } from './OpsRetry';
 import { TopBar } from './TopBar';
 import { defaultFilter, filterFromSearch, filterToSearch, HISTORY_SCREEN, type ReceiptFilter, type StatusParts } from '../../lib/posD1a';
 import { ClosedTicketAction, type ClosedAction } from './payment/usePayments';
@@ -97,8 +99,7 @@ export function TerminalApp({
   const setCanTest = off.setCanTest;
   useEffect(() => {
     rt.setStaff({ membershipId: session.staff.membershipId, name: session.staff.name });
-    // Deneme kipi yöneticiye (onay yetkisi olan) açık; işlem ayarı hiç alınamadıysa herkese.
-    void rt.snapshots.load('ops').then((o) => setCanTest(o ? !!o.can.approve : true));
+    return () => setCanTest(false);
   }, [rt, session.staff.membershipId, session.staff.name, setCanTest]);
 
   // D1-14 (kuyruk kısmı): kuyruktaki işlem gönderilirken hareketsizlik kilidi bekler. Kesikte kuyruk
@@ -152,7 +153,7 @@ export function TerminalApp({
   const [opening, setOpening] = useState<{ table: FloorTable; area: FloorArea } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(() => route === HISTORY_SCREEN);
   const opsFatal = useCallback((err: unknown) => onFatal(err), [onFatal]);
-  const opsState = useTerminalOps(api, live, opsFatal, historyOpen || (tableSales && view.kind === 'floor'));
+  const opsState = useTerminalOps(api, live, opsFatal, membershipId, historyOpen || (tableSales && view.kind === 'floor'));
   const charge = opsState.ops?.policy;
   const perGuest = !!charge?.serviceChargeAuto && charge.serviceChargeType === 'PER_GUEST'
     && charge.serviceChargeValue > 0 && charge.serviceChargeOrderTypes.includes('DINE_IN');
@@ -407,6 +408,7 @@ export function TerminalApp({
     <FiscalBoundary api={api} live={live}>
     <OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
     <KitchenEvents api={api} settings={settings}>
+      <InterruptedPayment rt={rt} terminalId={home.terminal.id} member={membershipId} />
       {drawerView && <Drawer initial={drawerView} api={api} memberId={membershipId} dismiss={() => setDrawerView(undefined)} lock={onLock} onDayEnd={onDayEnd}/>}
       <VersionBanner minimum={home.minimumVersion} occupied={openBusy || (view.kind === 'sale' && occupied)} />
       {startShift && <Alert sx={{ position: 'fixed', zIndex: 1450, top: 0, right: 0 }} onClose={() => setStartShift(false)}
@@ -415,7 +417,7 @@ export function TerminalApp({
       </Alert>}
       <ServiceNotices api={api} onFatal={onFatal} watchMarketplace={online && settings.marketplaceWatch}>
       {view.kind === 'floor' ? (
-        <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr) auto', gridTemplateColumns: 'minmax(0,1fr)', '& button': { minHeight: 48, minWidth: 48 }, bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
+        <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: opsState.canRetry ? 'auto auto minmax(0,1fr) auto' : 'auto minmax(0,1fr) auto', gridTemplateColumns: 'minmax(0,1fr)', '& button': { minHeight: 48, minWidth: 48 }, bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
           <TopBar
             branchName={home.terminal.branchName}
             terminalName={home.terminal.name}
@@ -432,6 +434,7 @@ export function TerminalApp({
             onStockOut={cfg.can?.stockOut ? () => setStockOpen(true) : undefined}
             connection={<ConnectionIndicator />}
           />
+          {opsState.canRetry && <OpsRetry refresh={opsState.refresh} />}
           <PendingTickets.Provider value={pendingTickets}>
             <FloorScreen
               floor={floorView}

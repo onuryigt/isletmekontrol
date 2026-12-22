@@ -4,6 +4,7 @@
  * dosyasıyla çakışmasın).
  */
 import { ApiError } from '../api/client';
+import type { DailyOverview, SalesCurrency } from '../api/types';
 import { useAccountQuery } from './queries';
 import { t, tx } from '../i18n';
 
@@ -52,7 +53,39 @@ export interface PanoWeek {
   partial: boolean;
 }
 
-export interface PanoPeriod {
+type OverviewCurrency = Pick<DailyOverview, 'currency' | 'currencies' | 'currencyTotals' | 'laborCurrency' | 'laborCurrencies'>;
+
+/** Eski yanıtlar iki alanı da göndermez. Açıkça null gelen birimi oran hesabında kullanma. */
+export function canCompareLabor(d: OverviewCurrency): boolean {
+  return d.currency !== null && d.laborCurrency !== null && (d.currency ?? 'TRY') === (d.laborCurrency ?? 'TRY');
+}
+
+export interface BranchChange {
+  id: string;
+  name: string;
+  businessName: string;
+  net: number;
+  previousNet: number;
+  changePct: number;
+  salesDays: number;
+  previousSalesDays: number;
+}
+
+export interface BranchMovers {
+  comparison: { from: string; to: string; previousFrom: string; previousTo: string };
+  risingCount: number;
+  fallingCount: number;
+  unchangedCount: number;
+  notComparedCount: number;
+  rising: BranchChange[];
+  falling: BranchChange[];
+  notCompared: {
+    id: string; name: string; businessName: string;
+    reason: 'NO_SALES_LAST_WEEK' | 'NO_POSITIVE_BASE' | 'NO_SALES_PREVIOUS_WEEK' | 'NO_SALES';
+  }[];
+}
+
+export interface PanoPeriod extends OverviewCurrency {
   period: PanoPeriodInfo;
   timeZone: string;
   asOf: string;
@@ -68,6 +101,7 @@ export interface PanoPeriod {
     missingRates: { membershipId: string; personName: string }[];
   } | null;
   trend: {
+    movers?: BranchMovers | null;
     weeks: PanoWeek[];
     weekChangePct: number | null;
     lastWeekRank: number | null;
@@ -82,7 +116,25 @@ export interface PanoPeriod {
 
 export type FreshnessState = 'FRESH' | 'LATE' | 'STALE' | 'NEVER' | 'ERROR';
 
+export interface BranchFreshness {
+  branchId: string;
+  branchName: string;
+  businessName: string;
+  state: FreshnessState | 'PAUSED' | 'NO_SOURCE';
+  late: boolean;
+  openNow: boolean | null;
+  lastSaleAt: string | null;
+  lastDataAt: string | null;
+  lastSyncOkAt: string | null;
+  minutesSince: number | null;
+  limitMinutes: number | null;
+  sourceName: string | null;
+}
+
 export interface PanoFreshness {
+  branchTotal?: number;
+  lateCount?: number;
+  branches?: BranchFreshness[];
   asOf: string;
   sources: {
     id: string;
@@ -98,7 +150,7 @@ export interface PanoFreshness {
   counts: Record<FreshnessState, number>;
 }
 
-export interface PanoPulse {
+export interface PanoPulse extends SalesCurrency {
   asOf: string;
   inside: number | null;
   todayNet: number | null;

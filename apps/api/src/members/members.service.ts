@@ -21,6 +21,7 @@ import { CreateInvitationDto, UnitDto, UpdateMemberDto } from './dto';
 import { buildInvitationToken, newInvitationSecret } from './invitation-token';
 import { tmsg } from '../i18n/msg';
 import { accountLanguage } from '../i18n/language';
+import { checkOnboardingInvitation } from './onboarding-invitation';
 
 export const INVITATION_TTL_DAYS = 7;
 /** Aynı davet en sık bu aralıkla yeniden gönderilir (alıcıyı e-postaya boğmamak için). */
@@ -240,6 +241,7 @@ export class MembersService {
       if (!access.canGrant(role.permissions)) {
         throw new ForbiddenException('Kendi yetkinizden geniş bir rolle davet gönderemezsiniz.');
       }
+      if (dto.onboardingStaffOnly) await checkOnboardingInvitation(tx, access, dto, role);
       const units = await this.resolveUnits(tx, dto.units);
       if (!this.unitsCovered(access, 'MEMBER_MANAGE', units)) {
         throw new ForbiddenException('Yetkiniz dışındaki bir birime davet gönderemezsiniz.');

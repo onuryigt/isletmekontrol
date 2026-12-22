@@ -112,3 +112,19 @@ export function signedInRoutes(access: MyAccess): Record<string, Route> {
     'GET /notifications/unread-count': { unread: 0 },
   };
 }
+
+/** Birden çok para birimi içeren kapsama sunucunun verdiği yanıt (rapor ve dosyalarda aynı gövde). */
+export const mixedCurrency = (...currencies: string[]) =>
+  reply(409, {
+    statusCode: 409,
+    code: 'MIXED_CURRENCY',
+    message: `Seçilen kapsamda birden çok para birimi var (${currencies.join(', ')}). Tek para birimli bir işletme, şube ya da tarih aralığı seçin.`,
+    currencies,
+  });
+
+/** Test açana kadar bekleyen yanıt: istek sürerken ekranda ne kaldığını sınamak için. */
+export function gate(value: unknown) {
+  let open!: () => void;
+  const wait = new Promise<unknown>((resolve) => { open = () => resolve(value); });
+  return { open, route: () => wait };
+}

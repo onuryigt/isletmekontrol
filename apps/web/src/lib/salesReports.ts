@@ -9,14 +9,29 @@ import { fmtMoney } from './format';
 import { useSession } from './session';
 import { currentLocale, numberFormat, t, tx } from '../i18n';
 
+// Raporlar arasında ve tarih, şube ya da işletme değişince önceki tutarları göstermeyiz.
+function sameReportScope(previous: unknown, path: string) {
+  if (typeof previous !== 'string') return false;
+  const [before, a] = previous.split('?');
+  const [after, b] = path.split('?');
+  const old = new URLSearchParams(a);
+  const next = new URLSearchParams(b);
+  // Maliyet açıkken başka süzgecin kârı bir an için dahi yeni kapsamda görünmesin.
+  if (old.get('cost') === 'yes' || next.get('cost') === 'yes') return previous === path;
+  return before === after && ['businessId', 'branchId', 'from', 'to', 'from2', 'to2', 'day', 'day2', 'days', 'until']
+    .every((key) => old.get(key) === next.get(key));
+}
+
 /** Hesaba bağlı sorgu; süzgeç değişirken eski satırlar yerinde kalır (liste boşalıp dolmaz). */
 function useReportQuery<T>(name: string, path: string, enabled = true, keep = false) {
   const { api, accountId } = useSession();
+  const cost = name === 'sales-report' && new URLSearchParams(path.split('?')[1]).get('cost') === 'yes';
   return useQuery<T>({
+    ...(cost ? { gcTime: 0, staleTime: 0 } : {}),
     queryKey: [name, accountId, path],
     queryFn: () => api.get<T>(path),
     enabled: !!accountId && enabled,
-    placeholderData: keep ? (prev, prevQuery) => (prevQuery?.queryKey[1] === accountId ? prev : undefined) : undefined,
+    placeholderData: keep ? (prev, prevQuery) => (prevQuery?.queryKey[1] === accountId && (name !== 'sales-report' || sameReportScope(prevQuery.queryKey[2], path)) ? prev : undefined) : undefined,
   });
 }
 
@@ -61,7 +76,28 @@ export interface ReportChart {
   stacked?: boolean;
 }
 
+export interface ProductCostInfo {
+  state: 'OK' | 'NO_PERMISSION' | 'STOCK_OFF' | 'MIXED_CURRENCY';
+  text: string;
+  coveredLines: number;
+  totalLines: number;
+  uncoveredRevenue: number;
+  missingCount: number;
+  missing: {
+    name: string;
+    businessId: string;
+    productKey: string | null;
+    reason: string;
+    revenue: number;
+    ingredients: string[];
+    link: string | null;
+  }[];
+}
+
 export interface SalesReport {
+  costInfo?: ProductCostInfo;
+  currency?: string | null;
+  currencies?: string[];
   slug: string;
   title: string;
   description: string;
@@ -160,12 +196,16 @@ export function fmtMinutes(minutes: number): string {
 }
 
 /** Hücrenin ekranda görünen metni. Boş değer uzun çizgi yerine kısa tireyle gösterilir. */
-export function cellText(kind: ColKind, value: unknown, rowKind?: ColKind): string {
+export function cellsForCurrency(currency?: string | null) {
+  return (kind: ColKind, value: unknown, rowKind?: ColKind) => cellText(kind, value, rowKind, currency);
+}
+
+export function cellText(kind: ColKind, value: unknown, rowKind?: ColKind, currency?: string | null): string {
   if (value === null || value === undefined || value === '') return '–';
   const k = kind === 'rowkind' ? (rowKind ?? 'number') : kind;
   if (k === 'bool') return value ? t('Evet') : t('Hayır');
   if (typeof value !== 'number') return String(value);
-  if (k === 'money') return fmtMoney(value);
+  if (k === 'money') return fmtMoney(value, currency);
   if (k === 'percent') return `%${pctFmt.format(value)}`;
   if (k === 'minutes') return fmtMinutes(value);
   return numFmt.format(value);
@@ -189,7 +229,7 @@ export function sortRows(rows: ReportRow[], key: string, dir: 'asc' | 'desc'): R
 
 /** Sunucuya giden süzgeç adları; adres çubuğunda da aynı adlarla durur. */
 export const FILTER_PARAMS = [
-  'from', 'to', 'from2', 'to2', 'day', 'day2', 'days', 'until', 'branchId', 'staff', 'category', 'product', 'products', 'groupId', 'device', 'channel', 'orderType', 'table', 'method', 'payState',
+  'from', 'to', 'from2', 'to2', 'day', 'day2', 'days', 'until', 'businessId', 'branchId', 'staff', 'category', 'product', 'products', 'groupId', 'device', 'channel', 'orderType', 'table', 'method', 'payState',
   'state', 'line', 'groupBy', 'bucket', 'dim', 'measure', 'minQty', 'q', 'limit', 'offset',
   // d1c: seçenek raporlarında seçim grubu çoklu süzgeci.
   'optionGroups', 'optionArchive',
@@ -200,11 +240,15 @@ export const FILTER_PARAMS = [
   'factor', 'minTreat',
 ] as const;
 
-export function reportQs(params: URLSearchParams | Record<string, string | undefined>): string {
+export function reportQs(params: URLSearchParams | Record<string, string | undefined>, slug?: string): string {
   const out = new URLSearchParams();
   for (const key of FILTER_PARAMS) {
     const v = params instanceof URLSearchParams ? params.get(key) : params[key];
     if (v) out.set(key, v);
+  }
+  // Adres, dosya ve arka plan çıktısında yalnızca ürün satışlarında ve açıkça seçildiğinde.
+  if (slug === 'sell-counts' && (params instanceof URLSearchParams ? params.get('cost') : params.cost) === 'yes') {
+    out.set('cost', 'yes');
   }
   return out.toString();
 }
@@ -411,7 +455,7 @@ export function dayRuleText(r: Pick<DayRule, 'effectiveHour' | 'source'>): strin
 export const useSalesReportCatalog = (enabled = true) => useReportQuery<CatalogEntry[]>('sales-report-catalog', '/sales-reports', enabled);
 export const useSalesReport = (slug: string | undefined, qs: string, enabled = true) =>
   useReportQuery<SalesReport>('sales-report', `/sales-reports/${slug}${qs ? `?${qs}` : ''}`, enabled && !!slug, true);
-export const useSalesReportOptions = (qs: string, enabled = true) => useReportQuery<ReportOptions>('sales-report-options', `/sales-reports/options${qs ? `?${qs}` : ''}`, enabled, true);
+export const useSalesReportOptions = (qs: string, enabled = true) => useReportQuery<ReportOptions>('sales-report-options', `/sales-reports/options${qs ? `?${qs}` : ''}`, enabled);
 export const useReportGroups = (archived: boolean, enabled = true) => useReportQuery<ReportGroupList>('sales-report-groups', `/sales-report-groups${archived ? '?archived=true' : ''}`, enabled);
 export const useGroupProducts = (q: string, enabled = true) =>
   useReportQuery<GroupProduct[]>('sales-report-group-products', `/sales-report-groups/products${q ? `?q=${encodeURIComponent(q)}` : ''}`, enabled, true);

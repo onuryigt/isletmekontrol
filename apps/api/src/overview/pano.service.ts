@@ -4,7 +4,8 @@
  *  - `period`: seçilen dönemin ve önceki eşit dönemin satışı (şube şube ve
  *    gün gün), şube bazında personel maliyeti ve ciroya oranı, son 8 haftanın
  *    eğilimi ve özet cümlesi.
- *  - `freshness`: kasa kaynaklarından son verinin ne zaman geldiği.
+ *  - `freshness`: kasa kaynaklarından son verinin ne zaman geldiği; kaynak
+ *    kaynak ve şube şube.
  *  - `pulse`: kabuktaki canlı şerit için hafif sayılar (içerideki kişi,
  *    bugünkü net ciro).
  *
@@ -16,15 +17,18 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { Prisma } from '@prisma/client';
 
 import { Access } from '../access/access';
+import { everyDay } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { costRatio, laborFor, RateBook } from '../payroll/cost';
 import { dayStartIn } from '../reports/period';
 import { dayIn } from '../workforce/dates';
 import { BREAK_SELECT } from '../workforce/breaks';
+import { sourcePaused } from '../pos-hub/sync-state';
 import { readLayer } from '../pos/settings';
+import { WorkingDay, weekSpans } from '../settings/working-hours';
 import { MISSING_CLOCK_OUT_HOURS } from './attention';
 import { basketBasis } from './overview.service';
-import { addDays, changePct, eachDay, freshnessOf, fromDay, mondayOf, PeriodPreset, resolvePeriod, ResolvedPeriod, trendSummary, WeekPoint } from './period-range';
+import { addDays, branchFreshness, branchMovers, changePct, eachDay, freshnessOf, FreshnessSource, fromDay, mondayOf, PeriodPreset, resolvePeriod, ResolvedPeriod, trendSummary, WeekPoint } from './period-range';
 
 const DEFAULT_TZ = 'Europe/Istanbul';
 const TREND_WEEKS = 8;
@@ -51,6 +55,8 @@ interface Win {
   end: Date;
 }
 
+/** İşaretli bit sayısı (haftanın satış olan günleri). */
+const bitCount = (v: number) => v.toString(2).replace(/0/g, '').length;
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 
 @Injectable()
@@ -292,52 +298,64 @@ export class PanoService {
       values.push(Prisma.sql`(${b.id}::uuid, ${'same'}::text, (${s.toISOString()}::timestamptz AT TIME ZONE 'UTC'), (${new Date(s.getTime() + elapsed).toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
     }
     const byWeek = new Map<string, number>();
-    const byBranchWeek = new Map<string, number>();
+    const byBranchWeek = new Map<string, { net: number; salesDays: number }>();
     if (values.length) {
-      const rows = await tx.$queryRaw<{ branch_id: string; k: string; net: number }[]>(Prisma.sql`
+      const rows = await tx.$queryRaw<{ branch_id: string; k: string; net: number; days: number | null }[]>(Prisma.sql`
         WITH w(branch_id, k, ws, we) AS (VALUES ${Prisma.join(values)})
-        SELECT w.branch_id, w.k, SUM(CASE WHEN s.type = 'SALE' THEN s.total ELSE -s.total END)::float8 AS net
+        SELECT w.branch_id, w.k, SUM(CASE WHEN s.type = 'SALE' THEN s.total ELSE -s.total END)::float8 AS net,
+          BIT_OR(1 << LEAST(6, FLOOR(EXTRACT(EPOCH FROM (s.sold_at - w.ws)) / 86400))::int) FILTER (WHERE s.type = 'SALE') AS days
         FROM w JOIN sales s ON s.branch_id = w.branch_id AND s.sold_at >= w.ws AND s.sold_at < w.we AND s.status = 'COMPLETED'
         GROUP BY 1, 2`);
       for (const r of rows) {
         byWeek.set(r.k, (byWeek.get(r.k) ?? 0) + num(r.net));
-        byBranchWeek.set(`${r.branch_id}:${r.k}`, num(r.net));
+        byBranchWeek.set(`${r.branch_id}:${r.k}`, { net: num(r.net), salesDays: bitCount(num(r.days)) });
       }
     }
     const points: WeekPoint[] = weeks.map((w) => ({ week: w, net: Math.round(byWeek.get(w) ?? 0), partial: w === thisMonday }));
     const sameTime = changePct(byWeek.get(thisMonday) ?? 0, byWeek.get('same') ?? 0);
     const summary = trendSummary(points, sameTime);
-    // En çok artan ve azalan şube (geçen tam hafta, bir önceki haftaya göre).
-    const lw = addDays(thisMonday, -7);
-    const pw = addDays(thisMonday, -14);
-    const movers = branches
-      .map((b) => ({ id: b.id, name: b.name, changePct: changePct(byBranchWeek.get(`${b.id}:${lw}`) ?? 0, byBranchWeek.get(`${b.id}:${pw}`) ?? 0) }))
-      .filter((m): m is { id: string; name: string; changePct: number } => m.changePct !== null)
-      .sort((a, b) => b.changePct - a.changePct);
-    const up = branches.length > 1 && movers[0] && movers[0].changePct > 0 ? movers[0] : null;
-    const down = branches.length > 1 && movers.length && movers[movers.length - 1]!.changePct < 0 ? movers[movers.length - 1]! : null;
+    // Artan ve azalan şubeler (geçen tam hafta, bir önceki haftaya göre).
+    const weekOf = (b: PBranch, back: number) => byBranchWeek.get(`${b.id}:${addDays(thisMonday, -7 * back)}`) ?? { net: 0, salesDays: 0 };
+    const movers = branchMovers(
+      branches.map((b) => {
+        const last = weekOf(b, 1);
+        const previous = weekOf(b, 2);
+        return { id: b.id, name: b.name, businessName: b.businessName, net: Math.round(last.net), previousNet: Math.round(previous.net), salesDays: last.salesDays, previousSalesDays: previous.salesDays };
+      }),
+      thisMonday,
+    );
+    const brief = (m?: { id: string; name: string; changePct: number }) => (m ? { id: m.id, name: m.name, changePct: m.changePct } : null);
+    const up = brief(movers?.rising[0]);
+    const down = brief(movers?.falling[0]);
     let sentence = summary.sentence;
     if (up) sentence += ` Geçen hafta en çok artan şube ${up.name} (%${up.changePct.toLocaleString('tr-TR')}).`;
-    if (down && down.id !== up?.id) sentence += ` En çok düşen ${down.name} (%${Math.abs(down.changePct).toLocaleString('tr-TR')}).`;
-    return { weeks: points, ...summary, sentence, topRiser: up, topFaller: down };
+    if (down) sentence += ` En çok düşen ${down.name} (%${Math.abs(down.changePct).toLocaleString('tr-TR')}).`;
+    return { weeks: points, ...summary, sentence, topRiser: up, topFaller: down, movers };
   }
 
-  /** Kasa kaynaklarının veri tazeliği (SALES_VIEW kapsamındaki şubeler). */
+  /**
+   * Kasa kaynaklarının veri tazeliği (SALES_VIEW kapsamındaki şubeler): kaynak
+   * kaynak ve şube başına tek satır. İşletme düzeyindeki kaynağın adı ve hatası
+   * yalnız işletmenin tamamını görene gider; şubesini gören müdür durumu görür.
+   */
   freshness(access: Access, q: PanoQuery, now = new Date()) {
     if (!access.has('SALES_VIEW')) throw new ForbiddenException('Satışları görme yetkiniz yok.');
     return this.db.run(access, async (tx) => {
       const branches = (await this.branches(tx, access, 'SALES_VIEW', q)) ?? [];
       const ids = branches.map((b) => b.id);
       const businessIds = [...new Set(branches.map((b) => b.businessId))];
-      if (!ids.length) return { asOf: now.toISOString(), sources: [], counts: { FRESH: 0, LATE: 0, STALE: 0, NEVER: 0, ERROR: 0 } };
+      if (!ids.length) return { asOf: now.toISOString(), sources: [], counts: { FRESH: 0, LATE: 0, STALE: 0, NEVER: 0, ERROR: 0 }, ...branchFreshness([], now) };
       const rows = await tx.salesSource.findMany({
         where: { archivedAt: null, OR: [{ branchId: { in: ids } }, { branchId: null, businessId: { in: businessIds } }] },
-        select: { id: true, name: true, kind: true, branchId: true, businessId: true, lastDataAt: true, staleAfterMinutes: true, lastSyncError: true, syncFailures: true, lastSyncOkAt: true },
+        select: { id: true, name: true, kind: true, branchId: true, businessId: true, lastDataAt: true, staleAfterMinutes: true, lastSyncError: true, syncFailures: true, lastSyncOkAt: true, pausedAt: true, syncState: true, createdAt: true },
         orderBy: { name: 'asc' },
       });
       const nameOf = new Map(branches.map((b) => [b.id, b.name]));
-      const sources = rows.map((s) => {
-        const state = freshnessOf(s, now);
+      const wholeBusiness = new Set(businessIds.filter((id) => access.coversBusiness('SALES_VIEW', id)));
+      const sources = rows.filter((s) => s.branchId || wholeBusiness.has(s.businessId)).map((s) => {
+        // Durdurulan kaynak veri göndermez; önceki bağlantı hatası artık uyarı değildir.
+        const paused = sourcePaused(s);
+        const state = freshnessOf(paused ? { ...s, lastSyncError: null } : s, now);
         return {
           id: s.id,
           name: s.name,
@@ -347,6 +365,7 @@ export class PanoService {
           minutesSince: s.lastDataAt ? Math.floor((now.getTime() - s.lastDataAt.getTime()) / 60_000) : null,
           staleAfterMinutes: s.staleAfterMinutes,
           state,
+          paused,
           error: state === 'ERROR' ? (s.lastSyncError ?? '').slice(0, 200) : null,
         };
       });
@@ -354,7 +373,56 @@ export class PanoService {
       sources.sort((a, b) => order[a.state] - order[b.state] || a.name.localeCompare(b.name, 'tr'));
       const counts = { FRESH: 0, LATE: 0, STALE: 0, NEVER: 0, ERROR: 0 };
       for (const s of sources) counts[s.state] += 1;
-      return { asOf: now.toISOString(), sources, counts };
+
+      // Şube satırları: son satış (hangi kaynaktan geldiğiyle) ve çalışma saatleri.
+      const [lastSales, targets, weekRows] = await Promise.all([
+        tx.$queryRaw<{ branch_id: string; sold_at: Date; source_id: string }[]>(Prisma.sql`
+          SELECT b.branch_id, l.sold_at, l.source_id
+          FROM (VALUES ${Prisma.join(ids.map((id) => Prisma.sql`(${id}::uuid)`))}) AS b(branch_id)
+          CROSS JOIN LATERAL (
+            SELECT s.sold_at, s.source_id FROM sales s
+            WHERE s.branch_id = b.branch_id AND s.status = 'COMPLETED' AND s.sold_at <= (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+            ORDER BY s.sold_at DESC LIMIT 1
+          ) l`),
+        tx.branchSalesTarget.findMany({ where: { branchId: { in: ids } }, select: { branchId: true, openHour: true, closeHour: true } }),
+        tx.branchWorkingHours.findMany({ where: { branchId: { in: ids } }, select: { branchId: true, weekday: true, closed: true, openMinute: true, closeMinute: true } }),
+      ]);
+      const lastSaleOf = new Map(lastSales.map((s) => [s.branch_id, s]));
+      // Ayarlardaki haftalık saat önce gelir (kapalı günü bilir); girilmemişse ciro hedefinin saati.
+      const weekOf = new Map<string, WorkingDay[]>();
+      for (const { branchId, ...d } of weekRows) weekOf.set(branchId, [...(weekOf.get(branchId) ?? []), d]);
+      const targetOf = new Map(targets.map((t) => [t.branchId, t]));
+      const hoursOf = (branchId: string) => {
+        const week = weekOf.get(branchId);
+        if (week?.length === 7) return weekSpans(week);
+        const target = targetOf.get(branchId);
+        return target ? everyDay(target) : null;
+      };
+      const sourceOf = new Map<string, FreshnessSource>();
+      const boundTo = new Map<string, FreshnessSource[]>();
+      for (const { id, branchId, ...s } of rows) {
+        const source: FreshnessSource = { ...s, businessWide: !branchId, paused: sourcePaused(s) };
+        sourceOf.set(id, source);
+        if (branchId) boundTo.set(branchId, [...(boundTo.get(branchId) ?? []), source]);
+      }
+      const perBranch = branchFreshness(
+        branches.map((b) => {
+          const last = lastSaleOf.get(b.id);
+          return {
+            id: b.id,
+            name: b.name,
+            businessName: b.businessName,
+            timeZone: b.timezone,
+            hours: hoursOf(b.id),
+            lastSaleAt: last?.sold_at ?? null,
+            sources: boundTo.get(b.id) ?? [],
+            lastSaleSource: last ? (sourceOf.get(last.source_id) ?? null) : null,
+            seesBusinessSources: wholeBusiness.has(b.businessId),
+          };
+        }),
+        now,
+      );
+      return { asOf: now.toISOString(), sources, counts, ...perBranch };
     });
   }
 

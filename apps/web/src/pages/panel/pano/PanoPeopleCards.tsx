@@ -10,6 +10,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ErrorAlert, errorText } from '../../../components/common';
+import { MixedCurrencyNotice } from '../../../components/MixedCurrencyNotice';
 import { useSession } from '../../../lib/session';
 import { connectLive } from '../../pos/liveStream';
 import { SectionCard, StatusBadge } from '../../../components/ui';
@@ -44,6 +45,7 @@ export function StockPulseRows({ filter, range }: { filter: PanoFilter; range: {
   if (q.error) return <ErrorAlert error={q.error} onRetry={() => q.refetch()} />;
   const d = q.data;
   if (!d) return <Loading label={translate('Stok tüketimi yükleniyor')} />;
+  if ((d.currencies?.length ?? 0) > 1) return <MixedCurrencyNotice currencies={d.currencies} compact />;
   const r = { from: d.period.from, to: d.period.to, branchId: filter.branchId };
   const unknownCount = d.coverage ? d.coverage.items - d.coverage.known : 0;
   const empty = d.lines.every((l) => l.quantity === 0 && !l.value);
@@ -89,12 +91,12 @@ export function StockPulseRows({ filter, range }: { filter: PanoFilter; range: {
                           <span>–</span>
                         </Tooltip>
                       ) : (
-                        fmtMoneyWhole(l.value)
+                        fmtMoneyWhole(l.value, d.currency)
                       )}
                     </TableCell>
                     {d.costAvailable && (
                       <TableCell align="right" sx={num}>
-                        {l.items === 0 ? '–' : `${partial ? 'en az ' : ''}${fmtMoneyWhole(l.cost ?? 0)}`}
+                        {l.items === 0 ? '–' : `${partial ? 'en az ' : ''}${fmtMoneyWhole(l.cost ?? 0, d.currency)}`}
                       </TableCell>
                     )}
                   </TableRow>
@@ -106,7 +108,7 @@ export function StockPulseRows({ filter, range }: { filter: PanoFilter; range: {
       )}
       {d.lines.find((l) => l.kind === 'sale' && l.revenue !== null && l.value !== null && l.value !== l.revenue) && (
         <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
-          {translate('Satış değeri liste fiyatıyladır; indirimler düşülmüş ciro {tutar}.', { tutar: fmtMoneyWhole(d.lines.find((l) => l.kind === 'sale')!.revenue ?? 0) })}
+          {translate('Satış değeri liste fiyatıyladır; indirimler düşülmüş ciro {tutar}.', { tutar: fmtMoneyWhole(d.lines.find((l) => l.kind === 'sale')!.revenue ?? 0, d.currency) })}
         </Typography>
       )}
       {!d.salesAllowed && (
@@ -477,7 +479,7 @@ export function RecentEntriesCard({ branchId, multiBranch, summary }: { branchId
  * içeriyorsa 5 dakikada bir kendiliğinden tazelenir; tıklanınca hemen.
  * Kasa kaynaklarından biri gecikiyorsa rozet uyarı rengine döner.
  */
-export function LiveBadge({ live, lagging = false }: { live: boolean; lagging?: boolean }) {
+export function LiveBadge({ live, lagging = false, errors = 0 }: { live: boolean; lagging?: boolean; errors?: number }) {
   const ds = useDs();
   const client = useQueryClient();
   const names = useMemo(() => new Set(PANO_QUERY_NAMES), []);
@@ -512,9 +514,9 @@ export function LiveBadge({ live, lagging = false }: { live: boolean; lagging?: 
   }, [live, token, accountId, fetchImpl]);
   if (!updatedAt) return null;
   const time = clockOf(updatedAt);
-  const tone = lagging ? ds.warn : live ? ds.good : ds.ink3;
+  const tone = lagging || errors > 0 ? ds.warn : live ? ds.good : ds.ink3;
   const text = fetching ? translate('Tazeleniyor…') : `${live ? translate('Canlı') : translate('Güncellendi')} · ${time}`;
-  const hint = [translate('Veri {time} itibarıyla', { time }), live ? translate('5 dakikada bir kendiliğinden tazelenir') : '', lagging ? translate('bazı kasa kaynaklarından veri gecikiyor') : ''].filter(Boolean).join('; ') + '. ' + translate('Şimdi tazelemek için tıklayın.');
+  const hint = [translate('Veri {time} itibarıyla', { time }), live ? translate('5 dakikada bir kendiliğinden tazelenir') : '', lagging ? translate('bazı kasa kaynaklarından veri gecikiyor') : '', errors ? translate('{n} kaynakta sorun var', { n: errors }) : ''].filter(Boolean).join('. ') + '. ' + translate('Şimdi tazelemek için tıklayın.');
   return (
     <Tooltip title={hint}>
       <Button
@@ -524,7 +526,7 @@ export function LiveBadge({ live, lagging = false }: { live: boolean; lagging?: 
         aria-label={`${text}. ${hint}`}
         data-testid="pano-live-badge"
         sx={{ borderRadius: 999, borderColor: ds.line, color: ds.ink2, textTransform: 'none', fontWeight: 500, px: 1.25, minHeight: 32, whiteSpace: 'nowrap' }}
-        startIcon={<Box component="span" aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: tone, ...(live && !lagging ? { boxShadow: `0 0 0 3px ${tone}33` } : {}) }} />}
+        startIcon={<Box component="span" aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: tone, ...(live && !lagging && errors === 0 ? { boxShadow: `0 0 0 3px ${tone}33` } : {}) }} />}
       >
         {text}
       </Button>

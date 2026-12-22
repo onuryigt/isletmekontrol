@@ -7,9 +7,10 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
+import { PANEL_LANGUAGES } from '../../../i18n';
 import { freshnessLabel, shortcutPath } from '../../../lib/reportShortcuts';
 import { type CatalogEntry, reportQs, type SalesReport } from '../../../lib/salesReports';
-import { ACCOUNT_ID, BRANCH_ID, ownerAccess, reply, type Route, signedInRoutes } from '../../../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, gate, mixedCurrency, ownerAccess, reply, type Route, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { navFor } from '../PanelLayout';
 
@@ -108,13 +109,40 @@ describe('rapor sayfası: yıldız, güncellik, royalty, eşik', () => {
     await waitFor(() => expect(api.find('GET', '/sales-reports/branches').length).toBeGreaterThan(before));
   });
 
-  it('olağandışı ikramda eşik süzgeçleri sorguya gider', async () => {
-    const { api } = renderApp('/panel/satis-raporlari/unusual-treats?factor=3&minTreat=100', { ...signedIn, routes: routes() });
+  it.each([['EUR', 'En az ikram (EUR)'], [undefined, 'En az ikram (TL)']])('olağandışı ikramda eşik süzgeçleri sorguya gider; para birimi yanıtla yazılır (%s)', async (currency, label) => {
+    const rapor = gate(report('unusual-treats', currency ? { currency, currencies: [currency] } : {}));
+    const { api } = renderApp('/panel/satis-raporlari/unusual-treats?factor=3&minTreat=100', {
+      ...signedIn, routes: routes({ 'GET /sales-reports/unusual-treats': rapor.route }),
+    });
     await screen.findByRole('heading', { name: 'Olağandışı ikram' });
-    expect(screen.getByLabelText('Eşik (ortalamanın katı)')).toHaveValue(3);
-    expect(screen.getByLabelText('En az ikram (TL)')).toHaveValue(100);
     await waitFor(() => expect(api.find('GET', '/sales-reports/unusual-treats').at(-1)!.query.get('factor')).toBe('3'));
     expect(api.find('GET', '/sales-reports/unusual-treats').at(-1)!.query.get('minTreat')).toBe('100');
+    expect(screen.getByLabelText('Eşik (ortalamanın katı)')).toHaveValue(3);
+    // Yanıt gelmeden tutarın para birimi bilinmez.
+    expect(screen.getByLabelText('En az ikram')).toHaveValue(100);
+    rapor.open();
+    expect(await screen.findByLabelText(label)).toHaveValue(100);
+  });
+
+  it('karma kapsamda ve yanıt alınamadığında eşik alanı para birimi uydurmaz, değerini korur', async () => {
+    for (const [answer, message] of [[mixedCurrency('EUR', 'TRY'), /Birden çok para birimi\. Toplam hesaplanmadı\./], [reply(500, { message: 'Rapor açılamadı.' }), /./]] as const) {
+      const { unmount } = renderApp('/panel/satis-raporlari/unusual-treats?minTreat=100', { ...signedIn, routes: routes({ 'GET /sales-reports/unusual-treats': answer }) });
+      expect((await screen.findAllByRole('alert')).some((x) => message.test(x.textContent ?? ''))).toBe(true);
+      expect(screen.getByLabelText('En az ikram')).toHaveValue(100);
+      expect(screen.queryByLabelText(/En az ikram \(/)).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it.each(PANEL_LANGUAGES.filter((l) => l !== 'tr'))('%s dilinde eşik etiketi yanıttan önce birimsiz, sonra avro; Türkçe kalmaz', async (language) => {
+    const rapor = gate(report('unusual-treats', { currency: 'EUR', currencies: ['EUR'] }));
+    const { container } = renderApp('/panel/satis-raporlari/unusual-treats?minTreat=137', { ...signedIn, routes: routes({ 'GET /sales-reports/unusual-treats': rapor.route }, { ...ownerAccess(), language }) });
+    const label = () => [...container.querySelectorAll<HTMLInputElement>('input[type="number"]')].find((x) => x.value === '137')?.labels?.[0]?.textContent ?? '';
+    // Dil, erişim yanıtı ve sözlük yüklenince değişir.
+    await waitFor(() => expect(label()).toMatch(/^(?!.*(ikram|TL|EUR|₺|€)).+/));
+    const before = label();
+    rapor.open();
+    await waitFor(() => expect(label()).toBe(`${before} (EUR)`));
   });
 
   it('royalty oranları düzenlenir; geçersiz oran kaydedilmez', async () => {
