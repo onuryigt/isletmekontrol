@@ -170,7 +170,7 @@ export class HubLink {
   private owner = '';
   private generation = 0;
   private restoring = false;
-  private restored = false;
+  private verifyClient = false;
   private waitingForShell = false;
   private server: HubServer | null = null;
   readonly liveness = new HubLiveness();
@@ -258,14 +258,15 @@ export class HubLink {
 
   forgetRole() {
     ++this.generation;
-    this.restored = this.restoring = this.waitingForShell = false;
+    this.verifyClient = this.restoring = this.waitingForShell = false;
     this.owner = '';
     this.setInfo(null);
   }
 
   /** Yenilenen ekranda bağlantı kurulmadan eski bakiyeyi kesin kabul etme. */
   get needsPaymentCheck() {
-    return this.restoring || (this.restored && this.role === 'client');
+    return this.restoring || this.verifyClient ||
+      (!this.info && this.available() && readShellStatus(this.store)?.role === 'client');
   }
 
   async refresh(): Promise<void> {
@@ -281,15 +282,29 @@ export class HubLink {
     this.restoring = false;
     if (this.waitingForShell || !device) {
       this.setInfo(null);
+      // Ekran kasa uygulamasından önce hazır olabilir. Kayıtlı görevi çalıştırma,
+      // yalnızca bilinen ikinci kasanın eski bakiyeden tahsilatını önle.
+      if (device && this.d.snapshots && !this.verifyClient) {
+        this.restoring = true;
+        try {
+          const cached = await this.d.snapshots.loadHubRole(owner, device);
+          if (current() && cached?.role === 'client') this.verifyClient = true;
+        } finally {
+          if (current()) this.restoring = false;
+        }
+      }
       return;
     }
     this.restoring = !!this.d.snapshots && !this.info;
+    // Rol kaydı yoksa veya eskimişse uygulamanın ikinci kasa işaretini
+    // tek kasa kabul etme. Yetkili yanıt gelene kadar bu koruma sürer.
+    if (!this.info && readShellStatus(this.store)?.role === 'client') this.verifyClient = true;
     try {
       const res = await this.d.fetchAssignment();
       if (!current()) return;
       const hub = res && typeof res === 'object' ? res.hub ?? null : null;
       const info = hub ? publicHubInfo(hub) : null;
-      this.restored = false;
+      this.verifyClient = false;
       writeHubConfig(device, hub, this.now(), this.store, this.d.branchId?.());
       this.setInfo(info);
       await this.d.snapshots?.saveHubRole(owner, info);
@@ -297,14 +312,15 @@ export class HubLink {
       if (!current()) return;
       if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
         this.setInfo(null);
-        this.restored = false;
         await this.d.snapshots?.saveHubRole(owner, null);
         return;
       }
       if (this.info || !this.d.snapshots || !(error instanceof TypeError || (error instanceof ApiError && error.status === 0))) return;
       const info = await this.d.snapshots.loadHubRole(owner, device);
-      if (!current() || !info || !this.available() || readShellStatus(this.store)?.code === 'HUB_EPOCH') return;
-      this.restored = true;
+      if (!current() || !info || !this.available()) return;
+      const shell = readShellStatus(this.store);
+      if (shell?.code === 'HUB_EPOCH' || (shell?.role === 'client' && info.role === 'hub')) return;
+      this.verifyClient = info.role === 'client';
       this.setInfo(info);
       // Kabuğa eksik yapılandırma yazılmaz. Yerel bağlantıyı ilk ödemeden önce oku.
       if (info.role === 'client') await this.slow();
