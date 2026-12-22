@@ -13,7 +13,7 @@ import type { PosDb } from './idb';
 export interface SnapshotMap {
   home: TerminalHome;
   settings: TerminalSettings;
-  ops: TerminalOps;
+  [key: `ops:${string}`]: TerminalOps | null;
   floor: FloorView;
   package: SalePackage;
 }
@@ -25,6 +25,11 @@ interface Stored<T> {
 }
 
 const TICKETS = 'tickets';
+export const OPS_TTL = 24 * 60 * 60 * 1000;
+
+function opsKey(terminalId: string, membershipId: string): `ops:${string}` {
+  return `ops:${JSON.stringify([terminalId, membershipId])}`;
+}
 
 export class Snapshots {
   private cache = new Map<string, Stored<unknown>>();
@@ -61,11 +66,29 @@ export class Snapshots {
     if (hit) return hit;
     try {
       const s = await this.db.get<Stored<SnapshotMap[K]>>('snapshots', key);
+      // Disk okunurken sunucudan daha güncel bir yanıt (yetki iptali dahil) gelebilir.
+      const latest = this.cache.get(key) as Stored<SnapshotMap[K]> | undefined;
+      if (latest) return latest;
       if (s) this.cache.set(key, s);
       return s ?? null;
     } catch {
       return null;
     }
+  }
+
+  /** Ortak eski 'ops' kaydının kime ait olduğu bilinemez. Yalnız bu cihaz ve kişinin kaydı okunur. */
+  async saveOps(terminalId: string, membershipId: string, value: TerminalOps | null): Promise<void> {
+    if (terminalId && membershipId) await this.save(opsKey(terminalId, membershipId), value);
+  }
+
+  async loadOps(terminalId: string, membershipId: string) {
+    if (!terminalId || !membershipId) return null;
+    const s = await this.loadStored(opsKey(terminalId, membershipId));
+    if (!s?.value?.can) return null;
+    const at = Date.parse(s.savedAt);
+    const now = Date.now();
+    if (!Number.isFinite(at) || at > now || now - at >= OPS_TTL) return null;
+    return { ops: s.value, expiresAt: at + OPS_TTL };
   }
 
   private async ticketMap(): Promise<Record<string, Ticket>> {

@@ -20,6 +20,7 @@ import {
   setUnitPrice,
 } from '../../lib/posOptions';
 
+import { kitchenSend, markKitchenLines } from './offline/kitchenGuard';
 import { changesPrice, reprice } from './ticketPricing';
 export { vatOf } from '../../lib/posPricing/money';
 
@@ -167,7 +168,12 @@ export function applyOptimistic(
   if (!ticket && !pending.some((p) => p.cmd.type === 'ADD_ITEM' && p.cmd.menuItemId)) return ticket;
   let lines: ViewLine[] = [...(ticket?.lines ?? [])];
   let touched = false;
-  for (const { opId, cmd, queued } of pending) {
+  for (const { opId, cmd, queued, outbox } of pending) {
+    if ((outbox || queued) && kitchenSend(cmd)) {
+      lines = markKitchenLines(lines, cmd);
+      touched = true;
+      continue;
+    }
     const mark: Pick<ViewLine, 'pending' | 'queued'> = queued ? { queued: true } : { pending: true };
     if (cmd.type === 'ADD_ITEM' && cmd.menuItemId && cmd.units?.length) {
       // POS-2b: adet boyunca dağıtılan ekleme; aynı seçimli adetler tek kalem.

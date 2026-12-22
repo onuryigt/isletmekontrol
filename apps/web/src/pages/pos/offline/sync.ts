@@ -20,6 +20,8 @@
 import { ApiError } from '../../../api/client';
 import type { DroppedNote, Ticket, TicketCommand, TicketResult } from '../../../lib/pos';
 import { mergeUnits } from '../../../lib/posOptions';
+import { kitchenSend } from './kitchenGuard';
+import { printedAtTill } from './localPrint';
 import { cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
 import { type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, rebase, toOpError } from './rebase';
 
@@ -1128,7 +1130,10 @@ export class SyncEngine {
     if (!add || add.cmd?.type !== 'ADD_ITEM') return false;
     const single = !add.cmd.units?.length || mergeUnits(add.cmd.units).length === 1;
     if (!single || add.maybeSent || add.state === 'sending' || this.waiters.has(add.opId)) return false;
-    const deps = this.d.outbox.entries().filter((x) => x.ticketId === add.ticketId && (cmdLineId(x.cmd) ?? '').startsWith(`tmp-${owner}`));
+    const entries = this.d.outbox.forTicket(add.ticketId);
+    if (printedAtTill(add.ticketId, lineId) || entries.some(e => e.seq > add.seq && kitchenSend(e.cmd)
+      && (e.cmd?.type !== 'SEND' || !e.cmd.lineIds?.length || e.cmd.lineIds.includes(lineId)))) return false;
+    const deps = entries.filter(x => cmdLineId(x.cmd) === lineId);
     await this.d.outbox.remove([add.seq, ...deps.map((x) => x.seq)]);
     return true;
   }

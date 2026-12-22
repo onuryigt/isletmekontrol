@@ -11,6 +11,7 @@ import { lineTotal, type LineDiscount, type SaleItem, type SaleOptionGroup, type
 import type { FloorTicket, FloorView } from '../../../../lib/posFloor';
 import { mergeUnits } from '../../../../lib/posOptions';
 import { applyOptimistic } from '../../ticketModel';
+import { kitchenSend, markKitchenLines } from '../kitchenGuard';
 import { isTmpLine, type OutboxEntry, tmpOwner } from '../outbox';
 import { changesPrice, missingRules, priceRows, rowNet, ticketPromo } from '../../ticketPricing';
 import type { HubDiscount, HubLine, HubTicket } from './protocol';
@@ -123,11 +124,10 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
       lines = lines.filter((l) => l.id !== c.lineId);
     } else if (c.type === 'SET_NOTE' && 'lineId' in c) {
       lines = lines.map((l) => (l.id === c.lineId ? { ...l, note: c.note?.trim() || null } : l));
-    } else if (c.type === 'SEND') {
-      const only = c.lineIds?.length ? new Set(c.lineIds) : null;
-      lines = lines.map((l) => (!only || only.has(l.id) ? { ...l, sent: true } : l));
-    } else if (c.type === 'PAY') {
-      const amount = typeof c.amount === 'number' ? c.amount : 0;
+    }
+    if (kitchenSend(c)) lines = markKitchenLines(lines, c);
+    if (c.type === 'PAY') {
+      const amount = typeof c.amount === 'number' ? Math.max(0, c.amount - (e.hubExcess ?? 0)) : 0;
       paid += amount;
       paidOps[e.opId] = amount;
       if (e.closes) open = false;

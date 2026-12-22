@@ -58,7 +58,8 @@ import { DetailAddDialog } from './DetailAddDialog';
 import { ConnectionIndicator } from './ConnectionIndicator';
 import { ticketLabel } from './offline/labels';
 import { useOffline } from './offline/OfflineContext';
-import { localPrintReady } from './offline/localPrint';
+import { KITCHEN_SENT_TEXT, kitchenSend } from './offline/kitchenGuard';
+import { localPrintReady, printedAtTill } from './offline/localPrint';
 import { NoteDialog } from './NoteEditor';
 import { droppedNotesText } from './droppedNotes';
 import { OptionDialog } from './OptionDialog';
@@ -440,13 +441,6 @@ export function SaleScreen({
     const name = (cmd.menuItemId && itemMap.get(cmd.menuItemId)?.name) || [...res.ticket.lines].reverse().find((l) => l.menuItemId)?.name || tr('Ürün', 'Product');
     opsRef.current.offerCampaigns(name, res.campaignChoices);
   };
-
-  // POS-10a: deneme kipini yönetici (onay yetkisi) açabilir; işlem ayarı hiç yoksa herkes.
-  const setCanTest = off.setCanTest;
-  const opsLoaded = opsCtl.ops;
-  useEffect(() => {
-    if (opsLoaded) setCanTest(!!opsLoaded.can.approve);
-  }, [opsLoaded, setCanTest]);
 
   // POS-10a: ödeme neden şu an alınamaz.
   const ticketConflict = !!ticket.server && off.conflicts.some((e) => e.ticketId === ticket.server!.id);
@@ -854,7 +848,23 @@ export function SaleScreen({
   );
   const clearRef = useRef<() => Promise<void>>(async () => undefined);
   /** Temizle: kayda geçmiş kalem varsa adisyon iptali (sebep), yoksa eski akış (kalemleri çıkar, boş adisyonu kapat). */
+  const clearBlocked = useCallback(() => {
+    if (sendingLocal) return tr('Mutfak fişi basılıyor. Lütfen bekleyin.', 'Printing the kitchen ticket. Please wait.');
+    const id = ticket.server?.id;
+    if (!id) return null;
+    const own = rt.outbox.forTicket(id);
+    if (own.some(e => e.cmd?.type === 'PAY')) {
+      return tr('Bekleyen ödeme var. Ödeme sonucu gelmeden adisyon temizlenemez.', 'Wait for the pending payment before clearing the ticket.');
+    }
+    if (own.some(e => kitchenSend(e.cmd)) || printedAtTill(id) || (rt.offline && lines.some(l => l.sent))) {
+      return tr(KITCHEN_SENT_TEXT, 'This item was sent to the kitchen. Reconnect to void it.');
+    }
+    return null;
+  }, [rt, ticket.server?.id, lines, sendingLocal, tr]);
+
   const askClear = useCallback(() => {
+    const blocked = clearBlocked();
+    if (blocked) return setNotice({ severity: 'warning', text: blocked });
     const o = opsRef.current;
     if (o?.available && lines.some((l) => !l.pending && !o.isDraft(l))) {
       // Kayda geçmiş kalem varken temizlemek adisyon iptalidir; yetkisi olmayana iptal akışı açılmaz.
@@ -863,7 +873,7 @@ export function SaleScreen({
     }
     if (lines.length) setConfirmClear(true);
     else void clearRef.current();
-  }, [lines]);
+  }, [lines, clearBlocked, tr]);
 
   const paidDone = useCallback(
     (res: Ticket) => {
@@ -1062,6 +1072,9 @@ export function SaleScreen({
 
   const clear = useCallback(async () => {
     setConfirmClear(false);
+    // Onay penceresi açıkken ödeme veya mutfak kaydı eklenmiş olabilir.
+    const blocked = clearBlocked();
+    if (blocked) return setNotice({ severity: 'warning', text: blocked });
     const current = ticket.server;
     if (!current) {
       ticket.switchTo(null);
@@ -1090,7 +1103,7 @@ export function SaleScreen({
     } finally {
       opsRef.current?.suppressRemoveUndo(false);
     }
-  }, [ticket, send, fail, loadOpen, lines, rt, session.staff.name]);
+  }, [ticket, send, fail, loadOpen, lines, rt, session.staff.name, clearBlocked]);
   clearRef.current = clear;
 
   const showDrawer = useCallback(
