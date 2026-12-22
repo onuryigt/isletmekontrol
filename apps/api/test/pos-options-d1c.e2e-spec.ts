@@ -123,6 +123,21 @@ describe('POS-2 geriye dönük (d1c)', () => {
     });
   });
 
+  it('menünün bileşenleri kendi KDV oranını taşır; başlığın oranı bileşene yazılmaz', async () => {
+    const yemek = await item({ name: 'Izgara', price: 20_000, taxRateBp: 1000 });
+    const icki = await item({ name: 'Özel içecek', price: 10_000, taxRateBp: 2000 });
+    const set = await item({ name: 'İki oranlı menü', price: 30_000, kind: 'SET', taxRateBp: 1000 });
+    const a = await slot({ name: 'Izgara bölümü', items: [{ menuItemId: yemek, isDefault: true }] });
+    const b = await slot({ name: 'Özel içecek bölümü', items: [{ menuItemId: icki, isDefault: true }] });
+    await api(A).put(`/pos/menu/items/${set}/set-slots`).send({ slots: [{ slotId: a }, { slotId: b }] }).expect(200);
+    const t = (await cmd(T(), await open(), { type: 'ADD_ITEM', menuItemId: set })).ticket;
+    const read = (await T().get(`/pos/tickets/${t.id}`).expect(200)).body;
+    for (const line of [t.lines[0], read.lines[0]]) {
+      expect(line).toMatchObject({ taxRateBp: 1000, displayTotal: 30_000 });
+      expect(line.children.map((c: any) => [c.name, c.taxRateBp, c.total])).toEqual([['Izgara', 1000, 20_000], ['Özel içecek', 2000, 10_000]]);
+    }
+  });
+
   it('alternatif grubun bütün dalları boşsa menü satıştan düşer; tükendi işaretli bileşen de sayılır; biri açılınca geri gelir (D2-10)', async () => {
     const yan1 = await slot({ name: 'Patates', items: [{ menuItemId: ids.patates }] });
     const yan2 = await slot({ name: 'Salata', items: [{ menuItemId: ids.salata }] });

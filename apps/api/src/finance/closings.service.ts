@@ -64,6 +64,7 @@ import { t } from '../i18n/dictionary';
 import { recipientLanguages } from '../i18n/language';
 import { unfinishedDays } from '../pos/drawer/days';
 import { tmsg } from '../i18n/msg';
+import { LIVE_DIFF } from '../pos/held-diff';
 import { diffTextL, longDateL, shortDateL } from './finance-i18n';
 
 const CLOSERS = ['CASH_CLOSE_SUBMIT', 'CASH_CLOSE_EDIT'] as const;
@@ -1047,7 +1048,7 @@ async function posOfflineWarnings(tx: Tx, branch: FinBranch, day: string): Promi
   if (unmatched._count) {
     out.push({ code: 'POS_CARD_UNMATCHED', message: `${unmatched._count} kart ödemesi (${money(unmatched._sum.amount ?? 0)}) çevrimdışıyken bağımsız cihazdan çekildi ve eşlenmeyi bekliyor (Satış ekranı › Ödeme raporları › Ödemeler, süzgeç "Kart eşleme: Eşlenecek").`, blocksApproval: false });
   }
-  const diffs = await tx.posCashDiff.findMany({ where: { branchId: branch.id, createdAt: { gte: dayStart(branch, day), lt: dayEnd(branch, day) } }, select: { amount: true, resolution: true } });
+  const diffs = await tx.posCashDiff.findMany({ where: { branchId: branch.id, createdAt: { gte: dayStart(branch, day), lt: dayEnd(branch, day) }, ...LIVE_DIFF }, select: { amount: true, resolution: true } });
   if (diffs.length) {
     const kept = diffs.filter((d) => d.resolution === 'KEPT').reduce((a, d) => a + d.amount, 0);
     const refunded = diffs.filter((d) => d.resolution === 'REFUNDED').reduce((a, d) => a + d.amount, 0);

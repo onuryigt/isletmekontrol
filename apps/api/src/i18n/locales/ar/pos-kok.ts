@@ -260,6 +260,7 @@ const sozluk: Record<string, string> = {
   "Bu versiyon zamanlanmış değil.": "هذا الإصدار غير مجدول.",
   "Bu versiyonun zamanı geldi ve uygulandı.": "حان وقت هذا الإصدار وطُبّق.",
   "Bu ödeme \"sonra eşle\" ile alınmadı; eşlenecek bir şey yok.": "لم تُستلم هذه الدفعة بـ«المطابقة لاحقًا»؛ لا يوجد ما يُطابق.",
+  "Bu nakit kasa farkı olarak kaydedilmiş ve sonuçlandırılmış; adisyona yeniden işlenmez. Yöneticinize başvurun.": "سُجّل هذا المبلغ النقدي كفرق في الصندوق وتمت تسويته بالفعل؛ لن يُضاف إلى الطلب مرة أخرى. راجع مديرك.",
   "Bu ödeme adisyona zaten işlenmiş; kasa farkı yazılmadı.": "سُجّلت هذه الدفعة في الطلب بالفعل؛ لم يُسجَّل فرق الصندوق.",
   "Bu ödeme beklemede değil.": "هذه الدفعة ليست معلّقة.",
   "Bu ödeme zaten geçersiz.": "هذه الدفعة ملغاة بالفعل.",
