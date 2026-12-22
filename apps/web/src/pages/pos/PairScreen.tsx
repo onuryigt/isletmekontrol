@@ -116,7 +116,7 @@ export function PairScreen(props: PairProps) {
   }
 
   return (
-    <Box component="main" sx={{ minHeight: '100dvh', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', placeItems: 'center', p: 3, bgcolor: ds.bg }}>
+    <Box component="main" sx={{ minHeight: 'var(--rp-screen-height, 100dvh)', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', placeItems: 'center', p: 3, bgcolor: ds.bg }}>
       <Box
         component="form"
         onSubmit={submit}

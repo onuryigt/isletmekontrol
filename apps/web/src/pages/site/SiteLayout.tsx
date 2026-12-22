@@ -89,7 +89,7 @@ function Navigation({ signedIn }: { signedIn: boolean }) {
           if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close();
         }}
         sx={{
-          position: 'fixed', insetInline: 0, top: { xs: 12, md: 22 }, zIndex: 'appBar', color: 'white',
+          position: 'fixed', insetInline: 0, top: { xs: 'calc(12px + var(--rp-demo-height, 0px))', md: 'calc(22px + var(--rp-demo-height, 0px))' }, zIndex: 'appBar', color: 'white',
           '& .MuiButton-root, & .MuiIconButton-root': { borderRadius: 99, minHeight: 44 },
           '& .MuiButton-text:hover, & .MuiIconButton-root:hover': { bgcolor: alpha(darkTokens.ink, .12) },
           '& :focus-visible': { outlineColor: brandColors.mint },
@@ -122,7 +122,7 @@ function Navigation({ signedIn }: { signedIn: boolean }) {
             {open && (
               <Stack id="site-links" sx={{
                 position: 'absolute', top: 'calc(100% + 10px)', insetInline: 0, mx: 'auto', width: '100%', maxWidth: 680,
-                maxHeight: 'calc(100dvh - 120px)', overflow: 'auto', overscrollBehavior: 'contain',
+                maxHeight: 'calc(var(--rp-screen-height, 100dvh) - 120px)', overflow: 'auto', overscrollBehavior: 'contain',
                 p: { xs: 1.25, md: 2 }, borderRadius: '24px', bgcolor: alpha(darkTokens.bg, .88),
                 backdropFilter: 'blur(28px) saturate(140%)',
                 border: 1, borderColor: darkTokens.line2, boxShadow: `0 18px 54px ${alpha(brandColors.graphite, .24)}`,
@@ -209,7 +209,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   }, [pathname, hash, key]);
 
   return (
-    <Box sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: 'background.paper' }}>
+    <Box sx={{ minHeight: 'var(--rp-screen-height, 100dvh)', display: 'flex', flexDirection: 'column', bgcolor: 'background.paper' }}>
       <Navigation key={key} signedIn={!!token} />
       <Box component="main" sx={{ flexGrow: 1, '& section[id]': { scrollMarginTop: { xs: 84, md: 108 } }, pt: pathname === '/' ? 0 : { xs: 10, md: 13 } }}>
         {children}

@@ -752,7 +752,7 @@ function PanelShell({ pos }: { pos: boolean }) {
   );
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100dvh' }}>
+    <Box sx={{ display: 'flex', minHeight: 'var(--rp-screen-height, 100dvh)' }}>
       <Drawer
         variant={desktop ? 'permanent' : 'temporary'}
         anchor={dir === 'rtl' ? 'right' : 'left'}
