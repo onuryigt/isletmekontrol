@@ -18,6 +18,7 @@ internal sealed class LocalPrints
     /// <summary>
     /// A job not sent to the printer this long after the page made it is refused. Shorter than the
     /// page's 60 s: the refusal (or an ordinary slow delivery) still reaches a page that waits.
+    /// The search for a network printer that does not answer ends at the same moment (Bridge.Deliver).
     /// </summary>
     public const int StartWithinMs = 45000;
 
