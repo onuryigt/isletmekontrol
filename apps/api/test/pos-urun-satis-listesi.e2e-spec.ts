@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { defaults } from '../src/pos/delivery/settings';
 import * as lists from '../src/pos/drawer/report-lists';
+import { money } from '../src/pos/printing/receipt-render';
 import { createTestApp, signup, testEnv } from './helpers';
 import { deliveryKit, type DeliveryKit } from './pos-delivery-kit';
 import { istDay, Pos5, pos5Setup } from './pos5-kit';
@@ -50,6 +51,7 @@ describe('ürün satış listesi ve fişi', () => {
     const list = groups.items ?? groups.groups ?? groups;
     for (const g of list) for (const o of g.options) id[o.name] = o.id;
     const group = (name: string) => list.find((g: any) => g.name === name).id;
+    id.boy = group('Boy');
     await api.put(`/pos/menu/items/${id.latte}/option-groups`).send({ groupIds: [group('Boy'), group('Süt')] }).expect(200);
     id.slot = await make('/pos/set-slots', { name: 'İçecek', items: [{ menuItemId: k.items.cay }] });
     id.slot2 = await make('/pos/set-slots', { name: 'Ana', items: [{ menuItemId: k.items.kebap }] });
@@ -137,6 +139,8 @@ describe('ürün satış listesi ve fişi', () => {
     const before = await read(`scope=branch&memberId=${k.cashier.membershipId}`);
     expect(before.applied).toEqual({ scope: 'branch', memberName: 'Ali Kasa', terminalName: null });
     expect(before.products.categories).toEqual([]);
+    const manager = `scope=branch&memberId=${k.manager.membershipId}`;
+    const earlier = await read(manager);
     let t = await k.ticketWith(k.W(), [[k.items.cay, 2]], false);
     t = await pay(t, k.W(), { mode: 'AMOUNT', amount: 1000 });
     await k.W().post(`/pos/tickets/${t.id}/unlock`).expect(200);
@@ -145,6 +149,10 @@ describe('ürün satış listesi ve fişi', () => {
     const ali = await read(`scope=branch&memberId=${k.cashier.membershipId}`);
     balanced(ali);
     expect(find(ali, 'Kategorisiz', 'Çay')).toMatchObject({ quantity: 2, total: 4000 });
+    // Fişi açan değil tahsil edenler sayılır: yönetici açmadığı fişi de listesinde görür.
+    const later = await read(manager);
+    expect(find(later, 'Kategorisiz', 'Çay').quantity).toBe(find(earlier, 'Kategorisiz', 'Çay').quantity + 2);
+    expect(later.revenue).toBe(earlier.revenue + 4000);
     const mine = await read('scope=shift');
     balanced(mine);
     expect(mine.applied).toEqual({ scope: 'shift', memberName: 'Mine Müdür', terminalName: null });
@@ -159,6 +167,7 @@ describe('ürün satış listesi ve fişi', () => {
     let t = await k.ticketWith(T, [[k.items.buyuk, 1]], false);
     t = await pay(t, T);
     const terminalId = (await k.db.query(`SELECT terminal_id FROM pos_tickets WHERE id = $1`, [t.id])).rows[0].terminal_id;
+    id.bar = terminalId;
     const r = await read(`scope=branch&terminalId=${terminalId}`);
     balanced(r);
     expect(r.applied.terminalName).toBe('Bar');
@@ -175,6 +184,42 @@ describe('ürün satış listesi ve fişi', () => {
     expect(find(r, 'Kuru yemiş', 'Latte')).toMatchObject({ quantity: 1, total: 9000 });
   });
 
+  it('ödemeden önce kaldırılan satırın seçenekleri sayılmaz', async () => {
+    const options = [{ optionId: id['Büyük'], quantity: 1 }, { optionId: id['Tarçın'], quantity: 1 }];
+    let t = await add(await open(), k.items.cay);
+    const before = (await read()).products;
+    t = await add(t, id.latte, { quantity: 5, options });
+    const root = t.lines.find((l: any) => l.menuItemId === id.latte);
+    t = (await k.kit.cmd(k.M(), t, { type: 'REMOVE_LINE', lineId: root.id })).ticket;
+    await pay(t);
+    const removed = await k.db.query(`SELECT count(*)::int AS n FROM pos_ticket_lines WHERE parent_line_id = $1 AND removed_at IS NOT NULL`, [root.id]);
+    expect(removed.rows[0].n).toBe(2);
+    const { products } = await read();
+    const latte = (list: any) => list.categories.flatMap((c: any) => c.products.filter((x: any) => x.name.startsWith('Latte')).map((x: any) => [c.name, x]));
+    expect(latte(products)).toEqual(latte(before));
+    expect(products.pieces).toBe(before.pieces + 1);
+  });
+
+  it('eski fişin iki boyu bugün iade edilince ürün boysuz adıyla tek satırdır', async () => {
+    const { businessId } = k.A, api = k.kit.api(k.A);
+    const item = (await api.post('/pos/menu/items').send({ businessId, name: 'Filtre', price: 9000, taxRateBp: 1000 }).expect(201)).body.id;
+    await api.put(`/pos/menu/items/${item}/option-groups`).send({ groupIds: [id.boy] }).expect(200);
+    let t = await open();
+    for (const size of ['Küçük', 'Büyük']) t = await add(t, item, { options: [{ optionId: id[size], quantity: 1 }] });
+    t = await pay(t);
+    await k.db.query(`UPDATE pos_tickets SET closed_at = closed_at - interval '3 days' WHERE id = $1`, [t.id]);
+    await k.db.query(`UPDATE sales SET sold_at = sold_at - interval '3 days' WHERE external_id = $1`, [t.id]);
+    await k.kit.cmd(k.M(), t, { type: 'REFUND', reason: 'Hatalı tahsilat' });
+    const rows = (r: any) => r.products.categories.flatMap((c: any) => c.products).filter((x: any) => x.name.startsWith('Filtre'));
+    const today = await read();
+    balanced(today);
+    expect(rows(today)).toEqual([{ name: 'Filtre', unit: 'PIECE', quantity: 0, treatQuantity: 0, total: 0, returnedQuantity: 2, returnedTotal: 19500, net: -19500, options: [] }]);
+    const all = await read(`scope=branch&from=${istDay(5)}T00:00&to=${istDay(-1)}T00:00`);
+    balanced(all);
+    expect(rows(all)).toEqual([expect.objectContaining({ name: 'Filtre', quantity: 2, total: 19500, returnedQuantity: 2, net: 0,
+      options: [{ group: 'Boy', name: 'Büyük', quantity: 1, total: 0 }, { group: 'Boy', name: 'Küçük', quantity: 1, total: 0 }] })]);
+  });
+
   it('panel aynı listeleri verir', async () => {
     // Dünkü fiş de bugünkü iadesi de aralıkta: süzgeç şube saatiyle gider.
     const range = { from: istDay(2) + 'T00:00', to: istDay(-1) + 'T00:00' };
@@ -185,6 +230,41 @@ describe('ürün satış listesi ve fişi', () => {
     expect(stats.products).toEqual(r.products);
     expect(stats.couriers).toEqual(r.couriers);
     expect(stats).not.toHaveProperty('applied');
+    for (const filter of [{ terminalId: id.bar }, { memberId: k.cashier.membershipId }] as Record<string, string>[]) {
+      const query = { ...range, ...filter };
+      const own = (await k.kit.api(k.A).get(`/pos-admin/drawers/${k.A.branchId}`).query(query).expect(200)).body.stats;
+      const same = await read(new URLSearchParams({ scope: 'branch', ...query }).toString());
+      expect(own.products).toEqual(same.products);
+      expect(own.products).not.toEqual(stats.products);
+      expect(own.couriers).toEqual(same.couriers);
+      expect(own.couriers.totals.cashOnHand).toBe(filter.terminalId ? null : 0);
+    }
+  });
+
+  it('fiş ekrandaki süzgeçle basılır: ciro, kapsam satırları ve ortak fiş notu', async () => {
+    const note = 'Birden çok kişinin tahsil ettiği fiş her kişinin listesinde tam görünür.';
+    const cases: [Record<string, string>, string[], boolean][] = [
+      [{ scope: 'branch' }, ['Bütün şube'], false],
+      [{ scope: 'branch', from: istDay(1) + 'T00:00', to: istDay(0) + 'T00:00' }, ['Bütün şube'], false],
+      [{ scope: 'branch', terminalId: id.bar }, ['Bütün şube', 'Terminal: Bar'], false],
+      [{ scope: 'branch', memberId: k.cashier.membershipId }, ['Bütün şube', 'Personel: Ali Kasa'], true],
+      [{ scope: 'shift', memberId: k.cashier.membershipId }, ['Vardiya: Ali Kasa'], true],
+      [{ scope: 'shift', terminalId: id.bar }, ['Vardiya: Mine Müdür', 'Terminal: Bar'], true],
+      [{ scope: 'shift' }, ['Vardiya: Mine Müdür'], true],
+    ];
+    const revenues = [];
+    for (const [filter, scope, shared] of cases) {
+      const screen = await read(new URLSearchParams(filter).toString());
+      const { jobId } = (await print(body({ ...filter, sections: ['SUMMARY', 'PRODUCTS'] }))).body;
+      const out = lines((await jobs()).find(j => j.id === jobId));
+      const totals = out.split('\n').filter(l => /^Ciro +\S+$/.test(l)).map(l => l.replace(/^Ciro +/, ''));
+      expect(totals).toEqual([money(screen.revenue)]);
+      const heads = out.split('\n').filter(l => /^(Bütün şube|Vardiya: .*|Personel: .*|Terminal: .*)$/.test(l));
+      expect(heads).toEqual(scope);
+      expect(out.replace(/\s+/g, ' ').includes(note)).toBe(shared);
+      revenues.push(screen.revenue);
+    }
+    expect(new Set(revenues.slice(0, 4)).size).toBe(4);
   });
 
   it('fiş bir kez basılır: yinelenen ve eşzamanlı aynı istek aynı işi döndürür', async () => {
@@ -230,6 +310,13 @@ describe('ürün satış listesi ve fişi', () => {
     expect((await jobs()).length).toBe(count);
     expect(await moves()).toBe(moved);
     await print(body({ categories: ['Kahve'] }));
+    // Sınır dahildir: 601 satır basılmaz, 600 satır basılır.
+    const trim = (n: number) => k.db.query(`DELETE FROM sale_items WHERE id IN (SELECT id FROM sale_items WHERE category = 'Çok' LIMIT $1)`, [n]);
+    await trim(res.lines - 601);
+    expect((await print(body(), 422)).body).toMatchObject({ code: 'POS_REPORT_TOO_LONG', lines: 601 });
+    await trim(1);
+    const { jobId } = (await print(body())).body;
+    expect((await jobs()).find(j => j.id === jobId).document.lines).toHaveLength(600);
   });
 
   it('fiş kasanın kendi yazıcısına gider, eski yazdırma yolu çalışır', async () => {
@@ -379,5 +466,54 @@ describe('kurye özeti', () => {
     expect(out).toMatch(/^Deneme Müdürü +200,00$/m);
     expect(out).toMatch(/^ {2}Eldeki nakit +100,00$/m);
     expect(out).not.toContain('Ürün satışları');
+  });
+
+  it('teslim, başarısız, devredilen ve iade yalnız kendi aralığında ve terminalinde sayılır', async () => {
+    const { membershipId, branchId } = a;
+    const other = (await a.kit.pairedTerminal(a.owner, branchId, 'Bar')).id;
+    const before = (await report()).couriers;
+    const [done] = (await db.query(`SELECT d.id, d.ticket_id FROM pos_deliveries d JOIN pos_courier_shifts c ON c.id = d.shift_id WHERE d.branch_id = $1 AND d.status = 'DELIVERED' ORDER BY d.created_at DESC LIMIT 1`, [branchId])).rows;
+    const [sale] = (await db.query(`SELECT id FROM sales WHERE branch_id = $1 AND external_id = $2`, [branchId, done.ticket_id])).rows;
+    const [shift] = (await db.query(`SELECT id FROM pos_courier_shifts WHERE branch_id = $1 AND closed_at IS NOT NULL`, [branchId])).rows;
+    const copy = async (table: string, from: string, change: object) => {
+      const id = randomUUID();
+      await db.query(`INSERT INTO ${table} SELECT (jsonb_populate_record(t, $2::jsonb)).* FROM ${table} t WHERE id = $1`, [from, JSON.stringify({ id, ...change })]);
+      return id;
+    };
+    const past = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 19);
+    const now = new Date().toISOString().slice(0, 19);
+    let number = 900;
+    // Üç gün önce Bar terminalinde: iki teslim, bir başarısız, bir devredilmiş vardiya ve biri iptal edilmiş iki iade.
+    const order = async (status: string, total: number) => {
+      const ticket = await copy('pos_tickets', done.ticket_id, { number: number++, terminal_id: other, closed_at: past, total, sale_id: null });
+      await copy('pos_deliveries', done.id, { ticket_id: ticket, client_op_id: randomUUID(), status, completed_at: past });
+      return ticket;
+    };
+    const first = await order('DELIVERED', 1100);
+    await order('DELIVERED', 2200);
+    await order('FAILED', 3300);
+    await copy('pos_courier_shifts', shift.id, { closed_at: past, cash: 700 });
+    const refund = (ticket: string, seq: number, total: number, sold_at: string, status = 'COMPLETED') =>
+      copy('sales', sale.id, { external_id: `${ticket}:refund:${seq}`, type: 'RETURN', sold_at, total, status });
+    await refund(first, 1, 400, past);
+    await refund(first, 2, 500, past, 'CANCELLED');
+    expect((await report()).couriers).toEqual(before);
+
+    const own = before.rows.find((x: any) => x.kind === 'MEMBER');
+    const day = (n: number) => new Date(Date.now() + 3 * 3600000 - n * 86400000).toISOString().slice(0, 10) + 'T00:00';
+    const old = `scope=branch&from=${day(4)}&to=${day(1)}`;
+    const member = { delivered: 2, total: 3300, cash: 3300, card: 0, online: 0, returnedTotal: 400, failed: 1, active: own.active };
+    expect((await report(old)).couriers.rows).toEqual([expect.objectContaining({ ...member, cashOnHand: own.cashOnHand, cashHandedOver: 700 })]);
+    expect((await report(`${old}&memberId=${membershipId}`)).couriers.rows).toEqual([expect.objectContaining(member)]);
+
+    // Bugün aynı terminalde bir iade daha: yalnız Bar süzgecinde ve süzgeçsiz görünür.
+    await refund(first, 3, 600, now);
+    const kasa = (await db.query(`SELECT terminal_id FROM pos_tickets WHERE id = $1`, [done.ticket_id])).rows[0].terminal_id;
+    const of = async (query: string) => (await report(query)).couriers;
+    expect((await of('scope=branch')).totals.returnedTotal).toBe(before.totals.returnedTotal + 600);
+    expect((await of(`scope=branch&terminalId=${kasa}`)).totals).toEqual({ ...before.totals, cashOnHand: null, cashHandedOver: null });
+    expect((await of(`scope=branch&terminalId=${other}`)).totals).toMatchObject({ delivered: 0, returnedTotal: 600, failed: 0, active: 0 });
+    expect((await of(`${old}&terminalId=${other}`)).totals).toEqual({ ...member, active: 0, cashOnHand: null, cashHandedOver: null });
+    expect((await of(`${old}&terminalId=${kasa}`)).totals).toMatchObject({ delivered: 0, returnedTotal: 0, failed: 0, active: own.active });
   });
 });

@@ -119,6 +119,9 @@ interface Style {
   font?: 'A' | 'B';
 }
 
+/** Değer sütunları genişlerken ada bırakılan en az yer. */
+const MIN_NAME = 8;
+
 class Out {
   readonly lines: PrintLine[] = [];
   constructor(readonly columns: number) {}
@@ -155,15 +158,28 @@ class Out {
     });
   }
 
-  /** Sabit genişlikli sütunlar; ilk sütun kalan yeri alır ve kırılır. */
+  /**
+   * Sabit genişlikli sütunlar; ilk sütun kalan yeri alır ve kırılır. Değer
+   * kesilmez: sütununa sığmazsa o satırda sütun genişler, ada yer kalmazsa
+   * değerler adın altına, sağa yaslı yazılır.
+   */
   table(cells: string[], widths: number[], s: Style = {}) {
     const w = this.avail(s);
+    const values = cells.slice(1);
+    if (values.some((c, j) => c.length > widths[j])) {
+      widths = widths.map((x, j) => Math.max(x, values[j].length));
+      if (w - widths.reduce((a, x) => a + x + 1, 0) < MIN_NAME) {
+        this.text(cells[0], { ...s, align: 'left' });
+        for (const l of wrap(values.join(' '), w)) this.push(l.padStart(w), { ...s, align: 'left' });
+        return;
+      }
+    }
     const fixed = widths.reduce((a, x) => a + x + 1, 0);
     const first = Math.max(4, w - fixed);
     const parts = wrap(cells[0], first);
     parts.forEach((p, i) => {
       let l = p.padEnd(first);
-      if (i === 0) cells.slice(1).forEach((c, j) => (l += ' ' + c.slice(0, widths[j]).padStart(widths[j])));
+      if (i === 0) values.forEach((c, j) => (l += ' ' + c.padStart(widths[j])));
       this.push(l.trimEnd(), { ...s, align: 'left' });
     });
   }

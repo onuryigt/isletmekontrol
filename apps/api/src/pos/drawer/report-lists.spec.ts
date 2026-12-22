@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { optionNote } from '../mirror';
 import { courierList, productList, reportLists, type OptionLine, type RefundDoc } from './report-lists';
 import type { report } from './report';
@@ -103,6 +104,12 @@ describe('ürün satış listesi', () => {
     expect(result.categories[0].products.map(p => [p.name, p.unit])).toEqual([['Kayısı', 'KG'], ['Oda', 'LODGING'], ['Bal', 'PIECE'], ['Çay', 'PIECE']]);
   });
 
+  it('aynı ürünün iki kategorideki iadesi belgeyle tutarına göre eşleşir', () => {
+    const refund = (quantity: number, amount: number) => ({ name: 'Çay', productKey: 'çay', quantity, amount });
+    const { categories } = list([back('a', [item('Çay', 0, 100), item('Çay', 0, 300, { category: 'Sıcak' })])], [], [doc('a', [refund(3, 300), refund(1, 100)])]);
+    expect(categories.map(c => [c.name, c.products[0].returnedQuantity, c.returnedTotal])).toEqual([['Kahve', 1, 100], ['Sıcak', 3, 300]]);
+  });
+
   it('satış yoksa liste boştur; ad değişmişse son satışın adı görünür', () => {
     expect(list([])).toEqual({ pieces: 0, kg: 0, categories: [], reconcile: { items: 0, returned: 0, service: 0, nonRevenue: 0, revenue: 0, difference: 0 } });
     const renamed = list([receipt('b', [item('Yeni çay', 1, 1, { productKey: 'çay' })], { soldAt: new Date(+at + 1000) }), receipt('a', [item('Çay', 1, 1)])]);
@@ -113,20 +120,22 @@ describe('ürün satış listesi', () => {
 describe('kurye özeti', () => {
   const minutes = (n: number) => ({ createdAt: at, completedAt: new Date(+at + n * 60000) });
   const row = (total: number, paymentChannel: string, extra: object = {}) =>
-    ({ status: 'DELIVERED', courier: 'OWN', paymentChannel, ticket: { total }, shift: null, ...minutes(30), ...extra });
+    ({ status: 'DELIVERED', courier: 'OWN', paymentChannel, total, membershipId: null, name: null, shiftAt: null, ...minutes(30), ...extra });
   const shift = (membershipId: string, name: string, cash = 0, closedAt: Date | null = null) => ({ membershipId, name, cash, closedAt, createdAt: at });
   const load = (deliveries: unknown[], shifts: unknown[], returned: unknown[] = []) => {
-    const calls = { deliveries: jest.fn(async (_: any) => deliveries), shifts: jest.fn(async (_: any) => shifts), returned: jest.fn(async (_: any) => returned) };
-    return { calls, tx: { posDelivery: { findMany: calls.deliveries }, posCourierShift: { findMany: calls.shifts }, $queryRaw: calls.returned } as never };
+    const calls = { deliveries: jest.fn(async (_: Prisma.Sql) => deliveries), shifts: jest.fn(async (_: any) => shifts), returned: jest.fn(async (_: Prisma.Sql) => returned) };
+    const $queryRaw = (sql: Prisma.Sql) => sql.text.includes('FROM pos_deliveries') ? calls.deliveries(sql) : calls.returned(sql);
+    return { calls, tx: { posCourierShift: { findMany: calls.shifts }, $queryRaw } as never };
   };
+  const by = (s: ReturnType<typeof shift>) => ({ membershipId: s.membershipId, name: s.name, shiftAt: s.createdAt });
   const ece = shift('uye-1', 'Ece', 700);
   const other = shift('uye-2', 'Ece', 400, at);
 
   it('nakit, kart ve çevrimiçi toplamı tutar, aynı adlı kuryeler ayrı kalır, üyelik kimliği çıkmaz', async () => {
     const { tx, calls } = load([
-      row(500, 'CASH', { shift: ece }), row(300, 'CARD', { shift: ece, ...minutes(41) }), row(200, 'ONLINE', { shift: other }),
+      row(500, 'CASH', by(ece)), row(300, 'CARD', { ...by(ece), ...minutes(41) }), row(200, 'ONLINE', by(other)),
       row(900, 'ONLINE', { courier: 'MAXIJETT' }), row(100, 'ONLINE', { courier: 'PLATFORM' }), row(50, 'CASH'),
-      row(70, 'CASH', { shift: ece, status: 'FAILED' }), row(80, 'CASH', { shift: ece, status: 'HANDOVER' }),
+      row(70, 'CASH', { ...by(ece), status: 'FAILED' }), row(80, 'CASH', { ...by(ece), status: 'HANDOVER' }),
     ], [ece, other], [{ total: 150, shiftId: 's', membershipId: 'uye-1', name: 'Ece', shiftAt: at, courier: 'OWN' }]);
     const result = await courierList(tx, period as never, {});
     expect(result.rows.map(r => [r.kind, r.index])).toEqual([['MEMBER', 1], ['MEMBER', 2], ['CARRIER', 3], ['PLATFORM', 4], ['UNASSIGNED', 5]]);
@@ -138,17 +147,22 @@ describe('kurye özeti', () => {
     for (const r of [...result.rows, result.totals]) expect(r.cash + r.card + r.online).toBe(r.total);
     expect(result.totals).toEqual({ delivered: 6, total: 2050, cash: 550, card: 300, online: 1200, returnedTotal: 150, failed: 1, active: 1, cashOnHand: 700, cashHandedOver: 400 });
     expect(JSON.stringify(result)).not.toContain('uye-');
-    expect(calls.deliveries.mock.calls[0][0].where).toMatchObject({ branchId: 'sube', courier: { not: 'PICKUP' } });
+    const sql = calls.deliveries.mock.calls[0][0];
+    expect(sql.text).toMatch(/WHERE d.branch_id = \$1::uuid AND d.courier <> 'PICKUP'/);
+    expect(sql.values).toEqual(['sube', day.from, day.to, day.from, day.to, 'CALLED', 'HANDOVER', 'ARRIVED']);
   });
 
   it('terminal süzgecinde nakit devri boş kalır, kişi süzgeci yalnız o kuryeyi sorar', async () => {
-    const one = load([row(500, 'CASH', { shift: ece })], [ece]);
+    const one = load([row(500, 'CASH', by(ece))], [ece]);
     const result = await courierList(one.tx, period as never, { terminalId: 'kasa' });
     expect(result.rows[0]).toMatchObject({ cash: 500, cashOnHand: null, cashHandedOver: null });
     expect(result.totals).toMatchObject({ cashOnHand: null, cashHandedOver: null });
     const mine = load([], []);
     expect((await courierList(mine.tx, period as never, { memberId: 'uye-1' })).rows).toEqual([]);
-    expect(mine.calls.deliveries.mock.calls[0][0].where.shift).toEqual({ membershipId: 'uye-1' });
+    expect(one.calls.deliveries.mock.calls[0][0].text).toMatch(/AND t.terminal_id = \$9::uuid/);
+    expect(one.calls.deliveries.mock.calls[0][0].values.at(-1)).toBe('kasa');
+    expect(mine.calls.deliveries.mock.calls[0][0].text).toMatch(/AND c.membership_id = \$9::uuid/);
+    expect(mine.calls.deliveries.mock.calls[0][0].values.at(-1)).toBe('uye-1');
     expect(mine.calls.shifts.mock.calls[0][0].where).toMatchObject({ membershipId: 'uye-1' });
   });
 
@@ -161,18 +175,24 @@ describe('kurye özeti', () => {
 
 it('oturum verilince iki liste de o kasa oturumunun aralığına iner', async () => {
   const session = { openedAt: new Date(+at + 1000), closedAt: new Date(+at + 5000) };
-  const deliveries = jest.fn(async (_: any) => []);
+  const query = jest.fn(async (_: Prisma.Sql) => []);
   const findFirst = jest.fn(async (_: any): Promise<typeof session | null> => session);
-  const tx = { posDrawerSession: { findFirst }, posDelivery: { findMany: deliveries }, posCourierShift: { findMany: async () => [] },
-    posMenuItem: { findMany: async () => [] }, $queryRaw: async () => [] } as never;
+  const tx = { posDrawerSession: { findFirst }, posCourierShift: { findMany: async () => [] },
+    posMenuItem: { findMany: async () => [] }, $queryRaw: query } as never;
   const rows = [receipt('a', [item('Çay', 1, 2000)]), receipt('b', [item('Çay', 1, 2000)], { soldAt: new Date(+at + 2000) })] as unknown as Rows;
   const all = await reportLists(tx, period as never, rows, {});
   expect(all.products.pieces).toBe(2);
   expect(findFirst).not.toHaveBeenCalled();
+  query.mockClear();
   const one = await reportLists(tx, period as never, rows, { sessionId: 'oturum' });
   expect(one.products).toMatchObject({ pieces: 1, reconcile: { revenue: 2000, difference: 0 } });
   expect(findFirst.mock.calls[0][0].where).toEqual({ id: 'oturum', branchId: 'sube' });
-  expect(JSON.stringify(deliveries.mock.calls[1][0].where)).toContain(session.closedAt.toISOString());
+  // Seçenek, iade belgesi, teslimat ve kurye iadesi sorgularının hepsi oturum aralığını kullanır.
+  expect(query.mock.calls).toHaveLength(4);
+  for (const [sql] of query.mock.calls) {
+    const dates = (sql.values as unknown[]).filter(v => v instanceof Date);
+    expect(new Set(dates.map(Number))).toEqual(new Set([+session.openedAt, +session.closedAt]));
+  }
   findFirst.mockResolvedValueOnce(null);
   await expect(reportLists(tx, period as never, rows, { sessionId: 'yabancı' })).rejects.toThrow('Kasa kaydı bulunamadı.');
 });

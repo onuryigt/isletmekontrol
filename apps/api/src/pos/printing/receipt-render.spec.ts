@@ -291,3 +291,37 @@ describe('ürün ve kurye bölümleri', () => {
     expect(out).not.toContain('Ürün satışları');
   });
 });
+
+describe('sütunlu satırlarda büyük tutar kesilmez', () => {
+  const report: ReportReceiptData = { ...sampleReport(),
+    categories: [{ name: 'Kategorisiz', quantity: 109.92, total: 100_389_830 }, { name: 'Sıcak içecekler', quantity: 12_345.125, total: 123_456_789_01 }, { name: 'Çay', quantity: 1, total: 100 }],
+    payments: [{ name: 'Kredi kartı', total: 103_145_275 }, { name: 'Nakit', total: -103_145_275 }] };
+  const bill = { ...sampleBill(), taxes: [{ rateBp: 1000, base: 112_233_445, tax: 11_223_344 }] };
+  bill.lines = [{ ...bill.lines[0], unitPrice: 112_233_445, total: 224_466_890 }];
+
+  it.each([32, 42, 48])('%s sütunda tutarın tamamı basılır, satır taşmaz', (columns) => {
+    for (const size of [26, 34, 60]) {
+      const sized = (kind: ReceiptKind) => normalizeBlocks(kind, defaultBlocks(kind).filter(b => b.enabled).map(b => ({ ...b, size })));
+      for (const [kind, data, amounts] of [
+        ['REPORT', report, ['1.003.898,30', '123.456.789,01', '12345,125', '1.031.452,75', '-1.031.452,75']],
+        ['BILL', bill, ['1.122.334,45', '2.244.668,90', '112.233,44', '1.234.567,89']],
+      ] as const) {
+        const { lines } = renderReceipt(kind, sized(kind), data, columns);
+        const out = lines.map(l => l.text ?? '').join('\n');
+        if (size === 26) {
+          for (const amount of amounts) expect(out).toMatch(new RegExp(`(^|\\s)${amount.replace(/\./g, '\\.')}(\\s|$)`, 'm'));
+          expect(lines.every(l => (l.text ?? '').length <= columns)).toBe(true);
+        }
+        // Büyük puntoda satıra sığmayan tutar alt satıra bölünür, hanesi kaybolmaz.
+        else for (const amount of amounts) expect(out.replace(/\s/g, '')).toContain(amount);
+      }
+    }
+  });
+
+  it('sığan satırların düzeni değişmez, uzun tutar sağ kenarda kalır', () => {
+    const out = text('REPORT', report, 42).split('\n');
+    expect(out).toContain('Çay                  %0      1        1,00');
+    expect(out.find(l => l.startsWith('Kategorisiz'))).toMatch(/^Kategorisiz +%1 109,92 1\.003\.898,30$/);
+    expect(out.find(l => l.startsWith('Kategorisiz'))).toHaveLength(42);
+  });
+});

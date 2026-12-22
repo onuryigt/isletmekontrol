@@ -83,12 +83,43 @@ export async function offlineChecks(tx: Tx, p: Period) {
   };
 }
 
+interface SaleLine { productKey: string | null; name: string; category: string | null; quantity: number; total: number; note: string | null; treat: boolean }
+interface SaleTender { amount: number; method: string }
+
+export function groupBy<T, K>(rows: T[], keyOf: (row: T) => K) {
+  const groups = new Map<K, T[]>();
+  for (const row of rows) {
+    const key = keyOf(row), list = groups.get(key);
+    if (list) list.push(row);
+    else groups.set(key, [row]);
+  }
+  return groups;
+}
+
+/**
+ * Kalem ve ödemeler ilişki seçimiyle değil şube ve tarih birleşimiyle okunur:
+ * ilişki seçimi her fiş için parametre üretir, uzun aralıkta sorgu sınırını aşar.
+ */
 export async function sales(tx: Tx, p: Period) {
-  return tx.sale.findMany({ where: { branchId: p.site.id, status: 'COMPLETED', soldAt: { gte: p.from, lt: p.to } },
+  const heads = await tx.sale.findMany({ where: { branchId: p.site.id, status: 'COMPLETED', soldAt: { gte: p.from, lt: p.to } },
     select: { id: true, externalId: true, type: true, receiptNo: true, soldAt: true, openedAt: true, closedAt: true, staffName: true, staffMembershipId: true,
       channel: true, orderType: true, source: { select: { kind: true, reconcileTolerance: true } }, status: true,
-      total: true, nonRevenueTotal: true, serviceCharge: true, tableName: true, guestCount: true, discountTotal: true, treatTotal: true,
-      payments: { select: { amount: true, method: true } }, items: { select: { productKey: true, name: true, category: true, quantity: true, total: true, note: true, treat: true } } } });
+      total: true, nonRevenueTotal: true, serviceCharge: true, tableName: true, guestCount: true, discountTotal: true, treatTotal: true } });
+  if (!heads.length) return [];
+  const inRange = Prisma.sql`s.branch_id = ${p.site.id}::uuid AND s.status = 'COMPLETED' AND s.sold_at >= ${p.from} AND s.sold_at < ${p.to}`;
+  const items = groupBy(await tx.$queryRaw<(SaleLine & { saleId: string })[]>(Prisma.sql`
+    SELECT i.sale_id AS "saleId", i.product_key AS "productKey", i.name, i.category, i.quantity::float8 AS quantity, i.total, i.note, i.treat
+    FROM sales s
+    JOIN sale_items i ON i.sale_id = s.id AND i.account_id = s.account_id
+    WHERE ${inRange}
+  `), i => i.saleId);
+  const payments = groupBy(await tx.$queryRaw<(SaleTender & { saleId: string })[]>(Prisma.sql`
+    SELECT y.sale_id AS "saleId", y.amount, y.method::text AS method
+    FROM sales s
+    JOIN sale_payments y ON y.sale_id = s.id AND y.account_id = s.account_id
+    WHERE ${inRange}
+  `), y => y.saleId);
+  return heads.map(s => ({ ...s, items: (items.get(s.id) ?? []) as SaleLine[], payments: (payments.get(s.id) ?? []) as SaleTender[] }));
 }
 type Sale = Awaited<ReturnType<typeof sales>>[number];
 export const net = (s: Pick<Sale, 'type' | 'total' | 'nonRevenueTotal'>) => (s.type === 'RETURN' ? -1 : 1) * (s.total - s.nonRevenueTotal);
@@ -107,6 +138,11 @@ export async function mismatches(tx: Tx, branchId: string, rows: Sale[]) {
       Math.abs(itemDiff) < Math.abs(itemDiff - r.discountTotal) ? itemDiff : itemDiff - r.discountTotal;
     return { id: r.id, receipt: r.receiptNo ?? r.externalId, types, diff, note: notes.find(n => n.reference === r.id)?.reason };
   });
+}
+
+interface TicketPayment {
+  kind: string; name: string; amount: number; tip: number; bankName: string | null; tendered: number | null; change: number; source: string;
+  takenByName: string; takenByMembershipId: string | null; createdAt: Date; number: number; courierShift: boolean;
 }
 
 // Kimliği bulunmayan eski kayıtları aynı isimli üyelerle birleştirme.
@@ -141,25 +177,49 @@ export function staffLabels(records: StaffRef[]) {
   return { label: (row: StaffRef) => labels.get(keyOf(row))!, duplicateStaffNames: numbers.size > 0 };
 }
 
-export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter = {}) {
+/** `all`: aralığın önceden okunmuş satışları; verilmezse burada okunur. */
+export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter = {}, all?: Sale[]) {
   const { from, to, site } = p;
   const branchId = site.id;
   const range = { gte: from, lt: to };
   const { memberId, terminalId } = filter;
   const tickets = await tx.posTicket.findMany({ where: { branchId, terminalId, closedAt: range },
-    select: { id: true, openedByMembershipId: true, serviceChargeType: true, serviceChargeValue: true, promoNotes: true,
-      payments: { where: { status: { in: PAID_STATUSES } }, select: { takenByMembershipId: true } }, deliveries: { select: { channel: true, shiftId: true } } } });
+    select: { id: true, openedByMembershipId: true, serviceChargeType: true, serviceChargeValue: true, promoNotes: true } });
+  const closed = Prisma.sql`t.branch_id = ${branchId}::uuid AND t.closed_at >= ${from} AND t.closed_at < ${to}`;
+  const deliveries = new Map((tickets.length ? await tx.$queryRaw<{ ticketId: string; channel: string }[]>(Prisma.sql`
+    SELECT d.ticket_id AS "ticketId", d.channel
+    FROM pos_tickets t
+    JOIN pos_deliveries d ON d.ticket_id = t.id AND d.account_id = t.account_id
+    WHERE ${closed}
+  `) : []).map(d => [d.ticketId, d.channel]));
+  // Fişi tahsil edenler yalnız kişi süzgecinde gerekir.
+  const takers = groupBy(tickets.length && memberId ? await tx.$queryRaw<{ ticketId: string; memberId: string | null }[]>(Prisma.sql`
+    SELECT DISTINCT y.ticket_id AS "ticketId", y.taken_by_membership_id AS "memberId"
+    FROM pos_tickets t
+    JOIN pos_ticket_payments y ON y.ticket_id = t.id AND y.account_id = t.account_id
+    WHERE ${closed} AND y.status IN (${Prisma.join(PAID_STATUSES)})
+  `) : [], y => y.ticketId);
   const byId = new Map(tickets.map(t => [t.id, t]));
-  const rows = (await sales(tx, p)).filter(r => {
+  const rows = (all ?? await sales(tx, p)).filter(r => {
     const t = byId.get(r.externalId.split(':')[0]);
-    return r.source.kind === 'POS' && (!terminalId || !!t) && (!memberId || (t?.payments.length ?
-      t.payments.some(v => v.takenByMembershipId === memberId) : (t?.openedByMembershipId ?? r.staffMembershipId) === memberId));
+    const paidBy = t && takers.get(t.id);
+    return r.source.kind === 'POS' && (!terminalId || !!t) && (!memberId || (paidBy ?
+      paidBy.some(v => v.memberId === memberId) : (t?.openedByMembershipId ?? r.staffMembershipId) === memberId));
   });
   const completed = rows.filter(s => s.type === 'SALE');
-  const payments = await tx.posTicketPayment.findMany({ where: { ticket: { branchId, terminalId }, status: { in: PAID_STATUSES }, takenByMembershipId: memberId,
-    OR: [{ settledAt: range }, { settledAt: null, createdAt: range }] },
-    select: { kind: true, name: true, amount: true, tip: true, bankName: true, tendered: true, change: true, source: true,
-      takenByName: true, takenByMembershipId: true, createdAt: true, ticket: { select: { number: true, deliveries: { select: { shiftId: true } } } } }, orderBy: { createdAt: 'asc' } });
+  const payments = await tx.$queryRaw<TicketPayment[]>(Prisma.sql`
+    SELECT y.kind::text AS kind, y.name, y.amount, y.tip, y.bank_name AS "bankName", y.tendered, y.change, y.source,
+      y.taken_by_name AS "takenByName", y.taken_by_membership_id AS "takenByMembershipId", y.created_at AS "createdAt",
+      t.number, d.shift_id IS NOT NULL AS "courierShift"
+    FROM pos_tickets t
+    JOIN pos_ticket_payments y ON y.ticket_id = t.id AND y.account_id = t.account_id
+    LEFT JOIN pos_deliveries d ON d.ticket_id = t.id AND d.account_id = t.account_id
+    WHERE t.branch_id = ${branchId}::uuid AND y.status IN (${Prisma.join(PAID_STATUSES)})
+      AND COALESCE(y.settled_at, y.created_at) >= ${from} AND COALESCE(y.settled_at, y.created_at) < ${to}
+      ${terminalId ? Prisma.sql`AND t.terminal_id = ${terminalId}::uuid` : Prisma.empty}
+      ${memberId ? Prisma.sql`AND y.taken_by_membership_id = ${memberId}::uuid` : Prisma.empty}
+    ORDER BY y.created_at
+  `);
   // Onaylanan iadeyi satışla aynı zaman aralığında say. Eski iade satış kaydı yoksa istek zamanını kullan.
   const refundRows = await tx.$queryRaw<{ payments: Prisma.JsonValue }[]>(Prisma.sql`
     SELECT r.payments
@@ -208,7 +268,7 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     { label: 'Ödeme adedi', value: payments.length, count: true }, { label: 'Ödeme tutarı', value: sum(payments, t => t.amount) },
   ];
   const channel = (s: Sale) => {
-    const key = byId.get(s.externalId)?.deliveries[0]?.channel ?? s.channel ?? s.orderType ?? 'Diğer';
+    const key = deliveries.get(s.externalId) ?? s.channel ?? s.orderType ?? 'Diğer';
     return LABELS[key] ?? key;
   };
   const weighed = new Set((await tx.posMenuItem.findMany({ where: { businessId: site.businessId, saleUnit: 'KG' },
@@ -246,17 +306,16 @@ export async function report(tx: Tx, p: Period, now: Date, filter: ReportFilter 
     methods: group(payments.map(t => ({ name: t.name, total: t.amount }))),
     staff: group(staffDetail.filter(r => r.receipts).map(r => ({ name: r.name, total: r.total, quantity: r.receipts }))),
     hours: group(completed.map(s => ({ name: hourly(s), total: net(s) }))).sort((a, b) => a.name.localeCompare(b.name)),
-    platforms: group(completed.filter(s => s.orderType === 'DELIVERY' || byId.get(s.externalId)?.deliveries.length).map(s => ({ name: channel(s), total: net(s) }))),
+    platforms: group(completed.filter(s => s.orderType === 'DELIVERY' || deliveries.has(s.externalId)).map(s => ({ name: channel(s), total: net(s) }))),
     channels: group(completed.map(s => ({ name: channel(s), total: net(s) }))),
     tables: group(completed.map(s => ({ name: s.tableName ?? 'Masasız', total: net(s) }))),
     covers: group(covers.map(s => ({ name: String(byId.get(s.externalId)?.serviceChargeValue ?? 0), quantity: s.guestCount ?? 0, total: s.serviceCharge }))),
     waste: group(operations.filter(o => o.type === 'WASTE_LINE').map(o => ({ ...o, name: o.name + ' · ' + o.reason }))),
     reasons: group(operations.map(o => ({ ...o, name: o.reason }))),
     operations, payments: payments.map(payment => {
-      const { ticket, takenByMembershipId: _id, ...rest } = payment;
+      const { number, takenByMembershipId: _id, ...rest } = payment;
       const person = label(cashier(payment));
-      return { ...rest, cashierIndex: person.index, takenByName: person.name, ticket: { number: ticket.number },
-        courierShift: ticket.deliveries.some(d => !!d.shiftId) };
+      return { ...rest, cashierIndex: person.index, takenByName: person.name, ticket: { number } };
     }), collections, refunds,
   };
   return { stats, control, rows };

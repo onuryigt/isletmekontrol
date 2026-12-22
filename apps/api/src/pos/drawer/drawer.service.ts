@@ -387,9 +387,10 @@ export class DrawerService {
       const site = await coveredBranch(tx, access, id, ['POS_REPORTS_VIEW']);
       const now = new Date();
       const p = await period(tx, site, now, undefined, q);
-      const { stats, rows } = await report(tx, p, now, q);
+      const all = await sales(tx, p);
+      const { stats, rows } = await report(tx, p, now, q, all);
       const lists = await reportLists(tx, p, rows, { memberId: q.memberId, terminalId: q.terminalId });
-      const issues = await mismatches(tx, id, await sales(tx, p));
+      const issues = await mismatches(tx, id, all);
       const sessions = await tx.posDrawerSession.findMany({ where: { branchId: id, openedAt: { gte: p.from, lt: p.to } }, orderBy: { openedAt: 'desc' } });
       const closings = await tx.cashClosing.findMany({ where: { branchId: id, businessDate: { in: sessions.map(s => s.businessDate) } }, select: { businessDate: true, status: true } });
       return { stats: { ...stats, ...lists }, issues, sessions: sessions.map(s => ({ ...s, status: closings.find(c => +c.businessDate === +s.businessDate)?.status })),
