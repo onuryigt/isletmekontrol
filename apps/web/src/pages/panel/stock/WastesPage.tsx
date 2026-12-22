@@ -3,6 +3,7 @@
  * ürüne ya da güne göre gruplanır; toplam maliyet son alış fiyatıyla
  * hesaplanır. Kayıt silinmez, gerekçeyle iptal edilir. İsteğe bağlı fotoğraf.
  */
+import { pricedTotal } from '../../../lib/stock';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import PhotoCameraOutlinedIcon from '@mui/icons-material/PhotoCameraOutlined';
@@ -476,10 +477,10 @@ export function StockWastesPage() {
             {data.seesCost && (
               <>
                 <Grid size={{ xs: 6, sm: 4 }}>
-                  <StatTile label={t('Zayi maliyeti')} value={fmtMoney(data.total.cost ?? 0)} note={t('Son alış fiyatıyla')} />
+                  <StatTile label={t('Zayi maliyeti')} value={pricedTotal(data.total.cost, data.total.unpricedCount)} note={t('Son alış fiyatıyla')} />
                 </Grid>
                 <Grid size={{ xs: 12, sm: 4 }}>
-                  <StatTile label={t('Maliyeti hesaplanamayan')} value={data.total.unpricedCount ?? 0} note={t('Alış fiyatı olmayan ürünler')} />
+                  <StatTile label={t('Maliyeti hesaplanamayan')} value={data.total.unpricedCount ?? '–'} note={t('Alış fiyatı olmayan ürünler')} />
                 </Grid>
               </>
             )}
@@ -509,7 +510,7 @@ export function StockWastesPage() {
                           <Typography variant="body2">{label}</Typography>
                           <Typography variant="body2" sx={numCell}>
                             {t('{n} kayıt', { n: g.count })}{g.quantity !== null && g.unit ? ` · ${fmtQty(g.quantity)} ${g.unit}` : ''}
-                            {data.seesCost ? ` · ${fmtMoney(g.cost ?? 0)}` : ''}
+                            {data.seesCost ? ` · ${pricedTotal(g.cost)}` : ''}
                           </Typography>
                         </Stack>
                         <Meter value={amount} max={groupMax} label={t('{label}: {count} kayıt', { label, count: g.count })} height={6} />
