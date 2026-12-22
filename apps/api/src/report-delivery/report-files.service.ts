@@ -205,13 +205,15 @@ export class ReportFilesService {
   private async stillAllowed(tx: Tx, access: Access, file: ReportFile): Promise<boolean> {
     if (access.isOwner) return true;
     const scope = storedScope(file.accessScope);
-    // Kapsamı bilinmeyen eski dosya yalnız bütün hesabın satışını görene açılır.
-    if (!scope) return access.scopeOf('SALES_VIEW') === 'ACCOUNT';
+    // Dosya hazırlandıktan sonra rapora ek izin konmuş olabilir: bugünün izni de aranır.
+    const extras = [...new Set([scope?.permission, EXTRA_PERMISSION[file.reportSlug]].filter((p) => p !== null && p !== undefined))];
+    // Kapsamı bilinmeyen eski dosya yalnız satışı ve raporun ek iznini bütün hesapta görene açılır.
+    if (!scope) return ['SALES_VIEW', ...extras].every((p) => access.scopeOf(p) === 'ACCOUNT');
     const branches = await tx.branch.findMany({ where: { id: { in: scope.branchIds } }, select: { id: true, businessId: true } });
     const byId = new Map(branches.map((b) => [b.id, b]));
     return scope.branchIds.every((id) => {
       const branch = byId.get(id);
-      return !!branch && access.coversBranch('SALES_VIEW', branch) && (!scope.permission || access.coversBranch(scope.permission, branch));
+      return !!branch && access.coversBranch('SALES_VIEW', branch) && extras.every((p) => access.coversBranch(p, branch));
     });
   }
 

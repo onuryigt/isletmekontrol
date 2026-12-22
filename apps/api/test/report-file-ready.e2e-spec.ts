@@ -440,6 +440,37 @@ describe('rapor dosyası: beş rapor, bildirim ve indirirken erişim', () => {
       await text(f.id, both);
     });
 
+    it.each([['staff-hours', 'REPORT_VIEW', range], ['staff-demographics', 'PERSONNEL_VIEW', {}]] as const)('kapsamı bilinmeyen eski %s dosyası: ek izin de bütün hesapta aranır; izin geri gelince iner', async (slug, extra, params) => {
+      const everywhere = (permission: string) =>
+        db.query(`INSERT INTO member_permission_overrides (id, account_id, membership_id, permission, effect, scope, updated_at) VALUES ($1, $2, $3, $4, 'GRANT', 'ACCOUNT', now())`, [randomUUID(), A.accountId, both.membershipId, permission]);
+      const f = await make(both, slug, params);
+      await db.query('UPDATE report_files SET access_scope = NULL WHERE id = $1', [f.id]);
+      // Hesap genelinde satış yetmez: ek izin yalnız iki şubede.
+      await everywhere('SALES_VIEW');
+      await denied(f.id);
+      await text(f.id, A);
+      await everywhere(extra);
+      await text(f.id, both);
+      await restore(both);
+      await everywhere('SALES_VIEW');
+      await revoke(both, extra);
+      await denied(f.id);
+      await restore(both);
+      await everywhere('SALES_VIEW');
+      await everywhere(extra);
+      await text(f.id, both);
+    });
+
+    it.each([['staff-hours', 'REPORT_VIEW', range], ['staff-demographics', 'PERSONNEL_VIEW', {}]] as const)('kapsamı kayıtlı %s dosyasında ek izin yazılmamışsa bugünkü raporun izni aranır; izin geri gelince iner', async (slug, extra, params) => {
+      const f = await make(both, slug, params);
+      await db.query(`UPDATE report_files SET access_scope = jsonb_set(access_scope, '{permission}', 'null') WHERE id = $1`, [f.id]);
+      await text(f.id, both);
+      await revoke(both, extra);
+      await denied(f.id);
+      await restore(both);
+      await text(f.id, both);
+    });
+
     it('kayıtlı şube silinmişse dosya sahibi dışında kimseye açılmaz', async () => {
       const f = await make(both, 'ledger');
       await db.query('UPDATE report_files SET access_scope = $2 WHERE id = $1', [f.id, JSON.stringify({ branchIds: [A.branchId, randomUUID()], permission: null })]);
