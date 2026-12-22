@@ -167,6 +167,19 @@ describe('depo transferinde gizli maliyet', () => {
     expect(document.body).not.toHaveTextContent(ZERO);
   });
 
+  it.each([[2_500, true], [null, false]] as const)('teslim kaybında bir satır %s iken toplam kayıp yalnız eksiksizse yazılır', async (second, shown) => {
+    const short = { receivedQuantity: 1, differenceReason: 'SHORT', differenceReasonLabel: 'Eksik geldi' } as const;
+    const { dialog } = await open(
+      transfer([line('un', 'Un', 12_500, { ...short, lossAmount: 12_500 }), line('sut', 'Süt', second, { ...short, lossAmount: second })], {
+        status: 'RECEIVED', statusLabel: 'Teslim alındı', hasDifference: true, shortageAction: 'WRITE_OFF', shortageActionLabel: 'Yolda kayıp',
+      }),
+      stockAccess(),
+    );
+    expect(await within(dialog).findByText(/Un: gönderilen 2, gelen 1.*125,00/)).toBeInTheDocument();
+    if (shown) expect(within(dialog).getByText(/Kayıp değeri/)).toHaveTextContent(/Kayıp değeri ₺\s?150,00/);
+    else expect(within(dialog).queryByText(/Kayıp değeri/)).toBeNull();
+  });
+
   it('fiyatı görmeyen miktarı düzeltince fiyat sıfır değil boş gider', async () => {
     const { user, api, dialog } = await open(transfer([line('un', 'Un', null, { unitId: 'u-g' }), line('sut', 'Süt', null)]), moverAccess());
     await user.click(within(dialog).getByRole('button', { name: 'Düzenle' }));
