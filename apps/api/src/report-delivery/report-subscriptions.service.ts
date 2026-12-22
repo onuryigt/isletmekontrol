@@ -17,6 +17,7 @@ import { Prisma, type ReportSubscription } from '@prisma/client';
 
 import { Access, type BranchRef } from '../access/access';
 import { AccessService } from '../access/access.service';
+import { seesMember } from '../access/member-visibility';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { franchiseDaily } from '../franchise-office/franchise-daily';
@@ -65,6 +66,15 @@ interface Recipient {
   memberId: string | null;
   name: string | null;
 }
+
+const SELECTABLE_SELECT = {
+  id: true,
+  userId: true,
+  user: { select: { fullName: true, email: true } },
+  role: { select: { name: true, isOwner: true, permissions: { where: { permission: 'SALES_VIEW' }, select: { scope: true } } } },
+  units: { select: { businessId: true, branchId: true, branch: { select: { businessId: true } } } },
+} satisfies Prisma.MembershipSelect;
+type SelectableMember = Prisma.MembershipGetPayload<{ select: typeof SELECTABLE_SELECT }>;
 
 interface Normalized {
   name: string;
@@ -119,22 +129,39 @@ export class ReportSubscriptionsService {
     return this.seesAll(access) ? {} : { ownerUserId: access.userId };
   }
 
-  /** Alıcı olarak seçilebilecek işletme kullanıcıları: etkin üyeler ve satışları görüp göremedikleri. */
+  /**
+   * Alıcı olarak seçilebilecek işletme kullanıcıları: üye listesindeki kuralla
+   * görülebilen etkin üyeler. Kapsam dışındaki kişi yalnız, açılabilen bir
+   * abonelikte zaten alıcıysa döner (`savedOnly`); ad ve e-postası o aboneliğin
+   * önizlemesinde de yazar, rolü verilmez. Böylece kayıtlı abonelik
+   * düzenlenirken alıcı kaybolmaz.
+   */
   async recipientOptions(access: Access) {
     return this.db.run(access, async (tx) => {
-      const members = await tx.membership.findMany({
-        where: { status: 'ACTIVE' },
-        select: { id: true, user: { select: { fullName: true, email: true } }, role: { select: { name: true, isOwner: true, permissions: { where: { permission: 'SALES_VIEW' }, select: { scope: true } } } } },
-        orderBy: { user: { fullName: 'asc' } },
-      });
-      return members.map((m) => ({
+      const { visible, saved } = await this.selectable(tx, access);
+      const option = (m: SelectableMember, savedOnly: boolean) => ({
         id: m.id,
         name: m.user.fullName,
         email: m.user.email,
-        role: m.role.name,
+        role: savedOnly ? '' : m.role.name,
         canSeeSales: m.role.isOwner || m.role.permissions.length > 0,
-      }));
+        savedOnly,
+      });
+      return [...visible.map((m) => option(m, false)), ...saved.map((m) => option(m, true))];
     });
+  }
+
+  /** Alıcı seçilebilen etkin üyeler: görülebilenler ve yalnız kayıtlı aboneliklerden gelenler. */
+  private async selectable(tx: Tx, access: Access) {
+    const [members, subs] = await Promise.all([
+      tx.membership.findMany({ where: { status: 'ACTIVE' }, select: SELECTABLE_SELECT, orderBy: { user: { fullName: 'asc' } } }),
+      tx.reportSubscription.findMany({ where: this.visible(access), select: { memberIds: true } }),
+    ]);
+    const used = new Set(subs.flatMap((s) => s.memberIds));
+    return {
+      visible: members.filter((m) => seesMember(access, m)),
+      saved: members.filter((m) => !seesMember(access, m) && used.has(m.id)),
+    };
   }
 
   private view(s: ReportSubscription & { _last?: { createdAt: Date; status: string } | null }) {
@@ -208,9 +235,9 @@ export class ReportSubscriptionsService {
     const refs: BranchRef[] = scope.branches.map((b) => ({ id: b.id, businessId: b.businessId }));
     const memberEmails = new Set<string>();
     if (memberIds.length) {
-      const members = await this.db.run(access, (tx) =>
-        tx.membership.findMany({ where: { id: { in: memberIds }, status: 'ACTIVE' }, select: { id: true, userId: true, user: { select: { fullName: true, email: true } } } }),
-      );
+      // Yalnız alıcı listesinde görülebilen kişi eklenir; kapsam dışındaki kişi yok sayılır.
+      const { visible, saved } = await this.db.run(access, (tx) => this.selectable(tx, access));
+      const members = [...visible, ...saved].filter((m) => memberIds.includes(m.id));
       if (members.length !== memberIds.length) throw new BadRequestException('Seçilen kullanıcılardan biri bulunamadı ya da etkin değil.');
       for (const m of members) {
         const ok = await this.memberCovers(m.userId, access.accountId, refs);
