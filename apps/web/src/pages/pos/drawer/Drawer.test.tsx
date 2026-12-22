@@ -380,6 +380,27 @@ describe('kasada kayıtlı para birimi', () => {
     expect(text(eski)).not.toMatch(MONEY_SIGN);
   });
 
+  it('satış ekranındaki kasa penceresi ve kapanış sonucu para birimi alanı olmadan da lira yazar', async () => {
+    const closing = { cash: 51_100, card: 0, mobile: 0, totalDiff: -100, banks: [{ name: 'Banka', amount: 51_500 }], diff: { cash: -100, card: 0, mobile: 0 },
+      system: { cash: 51_200, card: 0, mobile: 0, courier: 0, cashPayout: 0, collections: 0, expenses: 0, flow: 51_300, refund: 0 },
+      fiscalZ: { status: 'OK' as const, expected: 53_100, amount: 53_200, devices: [{ deviceId: 'd', name: 'Ön kasa', number: 'Z-1', status: 'OK' as const, expected: 53_400, amount: 53_400 }] } };
+    const result = render(<ClosingResult data={closing} dismiss={() => undefined}/>);
+    for (const amount of ['-₺1,00', '₺511,00', '₺512,00', '₺513,00', '₺515,00', '₺531,00', '₺532,00', '₺534,00']) expect(screen.getByRole('dialog')).toHaveTextContent(amount);
+    result.unmount();
+
+    const state = { id: 'd', session: { id: 's', opening: 50_000, cashierId: 'c', cashier: 'Ece' }, closed: false, day: '2026-01-02', timezone, from, to, suggested: null,
+      canReport: true, canOpenDrawer: false, canApprove: true, people: [], terminals: [], expenses: [], categories: [], denominations: [20_000],
+      control: { open: [table], pending: 0, pendingVoid: 0, approvals: 0, manual: 0, issues: 0 },
+      timeline: [{ id: 'g', kind: 'IN', actor: 'Ece', createdAt: from, amount: 54_100, reason: 'Bozuk' }] } as State;
+    const api = { drawer: { get: vi.fn().mockResolvedValue(state) } } as unknown as PosApi;
+    for (const [initial, amounts] of [['history', ['₺541,00']], ['close', ['₺450,00', 'Kalan ₺50,00', '₺200,00 × adet']]] as const) {
+      const till = render(<Drawer api={api} memberId="c" initial={initial} dismiss={() => undefined} lock={() => undefined} onDayEnd={vi.fn()}/>);
+      await screen.findByText('Ece · Açılış ₺500,00');
+      for (const amount of amounts) expect(screen.getByRole('dialog')).toHaveTextContent(amount);
+      till.unmount();
+    }
+  });
+
   describe('panelde kasa sayfası', () => {
     const count = { cash: 51_100, card: 51_200, mobile: 51_300, totalDiff: 51_400, banks: [{ name: 'Banka', amount: 51_500 }], diff: { cash: 51_600, card: 51_700, mobile: 51_800 },
       system: { cash: 52_100, card: 52_200, mobile: 52_300, courier: 52_400, cashPayout: 52_500, collections: 52_600, expenses: 52_700, flow: 52_800, refund: 52_900 },
