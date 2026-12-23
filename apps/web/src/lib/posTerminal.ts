@@ -63,12 +63,59 @@ export function readCachedPackage(terminalId?: string, channel: SaleChannel = 'T
     return null;
   }
 }
-export function writeCachedPackage(pkg: SalePackage | null, channel: SaleChannel = 'TAKEAWAY') {
+// Eski kayıt, doğrulanmış fiyatlardan ayrı tutulur. Diğer kasalara dağıtılmaz.
+const legacyKey = POS_PACKAGE_KEY + '.legacy';
+function legacyRecord(terminalId: string) {
+  const raw = get(local, legacyKey);
+  try {
+    const record: { channel: SaleChannel | null; pkg: SalePackage } = raw
+      ? JSON.parse(raw) : { channel: null, pkg: JSON.parse(get(local, POS_PACKAGE_KEY) ?? 'null') };
+    const p = record.pkg;
+    if (!terminalId || p?.terminal?.id !== terminalId || !p.version ||
+      !Array.isArray(p.categories) || !p.categories.every(c => c?.id && typeof c.name === 'string') ||
+      !Array.isArray(p.items) || !p.items.length ||
+      !p.items.every(i => i?.id && typeof i.name === 'string' && Number.isSafeInteger(i.price) && i.price >= 0) ||
+      !Array.isArray(p.optionGroups ?? []) || !Array.isArray(p.notePresets ?? [])) return null;
+    return record;
+  } catch {
+    return null;
+  }
+}
+
+export function reviewLegacyMenu(terminalId: string, channel: SaleChannel) {
+  if (readCachedPackage(terminalId, channel)) return null;
+  const record = legacyRecord(terminalId);
+  return record && (record.channel === null || record.channel === channel) ? record : null;
+}
+
+function saveLegacyMenu(pkg: SalePackage, channel: SaleChannel | null) {
+  const raw = JSON.stringify({ pkg, channel });
+  set(local, legacyKey, raw);
+  if (get(local, legacyKey) !== raw) return false;
   set(local, POS_PACKAGE_KEY, null);
+  return true;
+}
+
+export function confirmLegacyMenu(pkg: SalePackage, channel: SaleChannel) {
+  const current = reviewLegacyMenu(pkg.terminal.id, channel);
+  if (!current || JSON.stringify(current.pkg) !== JSON.stringify(pkg)) return false;
+  return saveLegacyMenu(pkg, channel);
+}
+
+export function writeCachedPackage(pkg: SalePackage | null, channel: SaleChannel = 'TAKEAWAY') {
   if (!pkg) {
+    set(local, POS_PACKAGE_KEY, null);
+    set(local, legacyKey, null);
     set(local, packageKey('TAKEAWAY'), null);
     set(local, packageKey('DINE_IN'), null);
     return;
+  }
+  const other = channel === 'DINE_IN' ? 'TAKEAWAY' : 'DINE_IN';
+  const old = reviewLegacyMenu(pkg.terminal.id, other);
+  if (old) saveLegacyMenu(old.pkg, old.channel);
+  else {
+    set(local, POS_PACKAGE_KEY, null);
+    set(local, legacyKey, null);
   }
   const key = packageKey(channel);
   // Depolama dolduğunda eski fiyatla satışa dönme.

@@ -2,6 +2,10 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  'Review previous prices': ['Vorige prijzen bekijken', 'Проверить прежние цены', 'Avvalgi narxlarni tekshirish', 'Sprawdź poprzednie ceny', 'Verifică prețurile anterioare', 'Proveri prethodne cene'],
+  'Prices may be outdated': ['Prijzen kunnen verouderd zijn', 'Цены могут устареть', 'Narxlar eskirgan bo‘lishi mumkin', 'Ceny mogą być nieaktualne', 'Prețurile pot fi neactualizate', 'Cene su možda zastarele'],
+  'Confirm table prices': ['Tafelprijzen bevestigen', 'Подтвердить цены за столом', 'Stol narxlarini tasdiqlash', 'Potwierdź ceny przy stoliku', 'Confirmă prețurile la masă', 'Potvrdi cene za stolom'],
+  'Confirm quick sale prices': ['Prijzen voor snelle verkoop bevestigen', 'Подтвердить цены быстрой продажи', 'Tezkor savdo narxlarini tasdiqlash', 'Potwierdź ceny szybkiej sprzedaży', 'Confirmă prețurile pentru vânzare rapidă', 'Potvrdi cene brze prodaje'],
   'Open checks carried over': ['Overgedragen open rekeningen', 'Перенесено открытых счетов', 'O‘tkazilgan ochiq hisoblar', 'Przeniesione otwarte rachunki', 'Note deschise transferate', 'Preneti otvoreni računi'],
   'Open checks to carry over': ['Over te dragen open rekeningen', 'Открытые счета к переносу', 'O‘tkaziladigan ochiq hisoblar', 'Otwarte rachunki do przeniesienia', 'Note deschise de transferat', 'Otvoreni računi za prenos'],
   'Resolve pending operations.': ['Rond openstaande acties af.', 'Завершите ожидающие операции.', 'Kutilayotgan amallarni yakunlang.', 'Zakończ oczekujące operacje.', 'Finalizați operațiunile în așteptare.', 'Završite radnje na čekanju.'],

@@ -2,7 +2,7 @@ import { ApiError } from '../../api/client';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { SalePackage } from '../../lib/pos';
-import { POS_PACKAGE_KEY, readCachedPackage, writeCachedPackage } from '../../lib/posTerminal';
+import { confirmLegacyMenu, reviewLegacyMenu, POS_PACKAGE_KEY, readCachedPackage, writeCachedPackage } from '../../lib/posTerminal';
 import { useSalePackage } from './hooks';
 
 function menu(version: string, terminal = 'kasa') {
@@ -117,4 +117,38 @@ it('masa yanıtı geç gelirse o sırada açılan hızlı satışa yazılmaz', a
   expect(result.current.pkg?.version).toBe('quick');
   expect(readCachedPackage('kasa', 'TAKEAWAY')?.version).toBe('quick');
   expect(readCachedPackage('kasa', 'DINE_IN')).toBeNull();
+});
+
+it('eski fiyatı yalnız aynı kasada ve onaylanan türde tutar, yeni fiyatla kaldırır', () => {
+  const old = menu('old');
+  localStorage.setItem(POS_PACKAGE_KEY, JSON.stringify(old));
+  expect(reviewLegacyMenu('başka', 'TAKEAWAY')).toBeNull();
+  expect(confirmLegacyMenu(menu('changed'), 'DINE_IN')).toBe(false);
+  expect(confirmLegacyMenu(old, 'DINE_IN')).toBe(true);
+  expect(reviewLegacyMenu('kasa', 'TAKEAWAY')).toBeNull();
+  expect(confirmLegacyMenu(old, 'TAKEAWAY')).toBe(false);
+  expect(readCachedPackage('kasa', 'DINE_IN')).toBeNull();
+  writeCachedPackage(menu('new'), 'TAKEAWAY');
+  expect(reviewLegacyMenu('kasa', 'DINE_IN')?.channel).toBe('DINE_IN');
+  writeCachedPackage(menu('new'), 'DINE_IN');
+  expect(reviewLegacyMenu('kasa', 'DINE_IN')).toBeNull();
+  expect(confirmLegacyMenu(old, 'DINE_IN')).toBe(false);
+});
+
+it('ön yükleme diğer türün incelemesini engellemez, eşleme silinince kayıt kalmaz', () => {
+  localStorage.setItem(POS_PACKAGE_KEY, JSON.stringify(menu('old')));
+  writeCachedPackage(menu('new'), 'DINE_IN');
+  expect(reviewLegacyMenu('kasa', 'TAKEAWAY')?.channel).toBeNull();
+  expect(confirmLegacyMenu(menu('old'), 'TAKEAWAY')).toBe(true);
+  writeCachedPackage(null);
+  expect(reviewLegacyMenu('kasa', 'TAKEAWAY')).toBeNull();
+});
+
+it('bozuk veya negatif kayıtlı fiyatları göstermez', () => {
+  const old = menu('old');
+  old.items[0].price = -1;
+  for (const raw of ['{', JSON.stringify(old)]) {
+    localStorage.setItem(POS_PACKAGE_KEY, raw);
+    expect(reviewLegacyMenu('kasa', 'DINE_IN')).toBeNull();
+  }
 });
