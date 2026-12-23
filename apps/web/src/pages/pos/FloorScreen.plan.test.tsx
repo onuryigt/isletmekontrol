@@ -1,6 +1,9 @@
+import { ThemeProvider } from '@mui/material';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { brandColors, darkTokens, registerTokens } from '../../design/tokens';
 import { DEFAULT_SETTINGS, type FloorArea, type FloorTable } from '../../lib/posFloor';
+import { makeTheme } from '../../theme';
 import { FloorScreen } from './FloorScreen';
 import { floorTracks } from './FloorFurniture';
 
@@ -37,4 +40,19 @@ it('opens the same table from its plan and list, keeping capacity and fixture la
   fireEvent.click(screen.getByRole('button', { name: /Teras 4, Boş, 4 kişilik/ }));
   expect(onTable).toHaveBeenCalledTimes(2);
   expect(onTable).toHaveBeenLastCalledWith(table, area);
+});
+
+it.each([
+  ['safran masada mürekkep', null, brandColors.ink],
+  ['hesap basılınca nötr zeminde açık renk', new Date().toISOString(), darkTokens.ink],
+])('koyu görünümde hesap isteyen masanın yazısı okunur: %s', (_, billPrintedAt, color) => {
+  const now = new Date().toISOString();
+  const bill = { ...table, state: 'BILL', tickets: [{ id: 'a', number: 5, openedAt: now, total: 204050, itemCount: 2, guestCount: 4, billRequestedAt: now, billPrintedAt, payingAt: null, lastOrderAt: now, waiterName: null, lock: null }] } as unknown as FloorTable;
+  render(<ThemeProvider theme={makeTheme('dark', registerTokens('dark'))}>
+    <FloorScreen floor={{ areas: [{ ...area, tables: [bill] }], quickTickets: [], settingsVersion: '1', serverNow: now }}
+      loading={false} error={null} now={Date.now} settings={DEFAULT_SETTINGS} membershipId="server"
+      onRetry={vi.fn()} onTable={vi.fn()} onTicket={vi.fn()} onClean={vi.fn()} />
+  </ThemeProvider>);
+  const card = within(within(screen.getByRole('group', { name: 'Salon krokisi' })).getByRole('button', { name: /Teras 4/ }));
+  for (const text of [card.getByText('Teras 4'), card.getByText(/2\.040,50/)]) expect(text).toHaveStyle({ color });
 });

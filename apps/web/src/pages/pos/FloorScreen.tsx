@@ -758,6 +758,9 @@ export function TableCard({
   const lockedByOther = locked && locked.membershipId !== membershipId;
   const mine = isMine(t, membershipId);
   const warnings = [...new Set(t.tickets.flatMap((x) => ticketWarnings(x, now, settings.staleMinutes)))];
+  // Safran masada her iki görünümde mürekkep yazı; hesap basılınca zemin nötrdür, yazı temadan gelir.
+  const onSaffron = state === 'BILL' && !printed && !recentBill;
+  const stateInk = state === 'BILL' && !onSaffron ? ds.ink : c.fg;
   const label = [
     `${showArea ? `${area.name}, ` : ''}${t.name}`,
     stateLabel(state, TABLE_STATE_LABEL[state]),
@@ -818,7 +821,8 @@ export function TableCard({
           borderRadius: round ? '50%' : '16px',
           ...(compact ? { alignItems: 'center', textAlign: 'center', justifyContent: 'center', py: round ? 2 : 1.25, gap: 0.25 } : {}),
           bgcolor: printed ? ds.surface2 : c.bg,
-          color: ds.ink,
+          color: onSaffron ? c.fg : ds.ink,
+          ...(onSaffron ? { '& .MuiTypography-root, & .MuiStack-root': { color: c.fg } } : {}),
           border: `${timer ? 2 : 1}px ${state === 'DIRTY' ? 'dashed' : 'solid'} ${timer ?? (state === 'EMPTY' ? ds.line2 : c.border)}`,
           boxShadow: timer ? `inset 0 4px 0 ${timer}`
             : compact ? `0 2px 0 ${c.border}, 0 5px 8px ${floorPalette.planShadow}` : `0 2px 4px ${floorPalette.cardShadow}`,
@@ -830,7 +834,7 @@ export function TableCard({
         }}
       >
         {compact && (
-          <Box component="span" sx={{ color: c.fg, fontSize: 11, fontWeight: 700, lineHeight: 1.2 }}>
+          <Box component="span" sx={{ color: stateInk, fontSize: 11, fontWeight: 700, lineHeight: 1.2 }}>
             <Box component="span" sx={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', bgcolor: 'currentColor', mr: .5 }} />
             {stateLabel(state, TABLE_STATE_LABEL[state])}
           </Box>
@@ -875,7 +879,7 @@ export function TableCard({
               {!compact && sinceLast !== null && sinceLast !== minutes && <span>son sipariş {durationText(sinceLast)}</span>}
             </Stack>
             {!compact && (
-              <Typography variant="caption" sx={{ color: c.fg, fontWeight: 700, display: 'flex', alignItems: 'center', gap: .75 }}><Box component="span" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: c.fg }} />
+              <Typography variant="caption" sx={{ color: stateInk, fontWeight: 700, display: 'flex', alignItems: 'center', gap: .75 }}><Box component="span" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: 'currentColor' }} />
                 {stateLabel(state, TABLE_STATE_LABEL[state])}
                 {settings.showWaiterOnCard && waiters ? <Box component="span" sx={{ color: ds.ink3, fontWeight: 500 }}> · {waiters}</Box> : null}
               </Typography>
