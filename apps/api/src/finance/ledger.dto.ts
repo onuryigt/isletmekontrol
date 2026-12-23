@@ -199,6 +199,8 @@ export class CreateInvoiceDto extends InvoiceBodyDto {
   @IsIn(KINDS) kind!: (typeof KINDS)[number];
   @IsIn(PARTY_TYPES) partyType!: (typeof PARTY_TYPES)[number];
   @Matches(DAY_RE, DAY_MSG) documentDate!: string;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class UpdateInvoiceDto extends InvoiceBodyDto {
