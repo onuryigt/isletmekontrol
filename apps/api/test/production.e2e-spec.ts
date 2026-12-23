@@ -205,6 +205,34 @@ describe('üretim: reçete sürümü, iş emri ve plan', () => {
     expect(c.body.order).toMatchObject({ status: 'CANCELLED', closedReason: 'Malzeme yok' });
   });
 
+  it('malzeme yetmezse yalnız stok düzeltme yetkisi olan "yine de kaydet" diyebilir; bakiye eksiye iner', async () => {
+    // Üretim yapan ama stok düzeltemeyen görevli.
+    const roleId = (await api(A).post('/roles').send({ name: 'Üretim görevlisi', permissions: ['STOCK_VIEW', 'PRODUCTION_MANAGE'].map((permission) => ({ permission, scope: 'BRANCH' })) }).expect(201)).body.id;
+    const inv = await api(A).post('/invitations').send({ email: uniqueEmail('uretimci'), roleId, units: [{ branchId: A.branchId }] }).expect(201);
+    const acc = await request(app.getHttpServer())
+      .post('/invitations/accept')
+      .send({ token: inv.body.token, fullName: 'Üretim Görevlisi', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true })
+      .expect(200);
+    const worker = { token: acc.body.accessToken as string };
+    const wo = (await api(A).post('/production/work-orders').send({ recipeId, sourceWarehouseId: merkez, plannedDate: istDay(0), quantity: 40 }).expect(201)).body.order;
+    await api(A).post(`/production/work-orders/${wo.id}/start`).send({}).expect(201);
+    const record = (p: { token: string }, body: object) => api(p).post(`/production/work-orders/${wo.id}/record`).send({ quantity: 40, ...body });
+    expect((await record(worker, {}).expect(409)).body.code).toBe('INSUFFICIENT_STOCK');
+    await record(worker, { force: true }).expect(403);
+    expect(await level(merkez, un)).toBe(10);
+    // 40 kg hamur: 20 kg un (10 kg var) ve 5 kg şeker (5 kg var).
+    const done = await record(A, { force: true }).expect(201);
+    expect(done.body.order.producedQuantity).toBe(40);
+    expect(await level(merkez, un)).toBe(-10);
+    expect(await level(merkez, seker)).toBe(0);
+    expect(await level(merkez, hamur)).toBe(40);
+    const log = await db.query(`SELECT meta->>'forced' AS forced FROM audit_logs WHERE entity_id = $1 AND action = 'production.order_recorded'`, [wo.id]);
+    expect(log.rows).toEqual([{ forced: 'true' }]);
+    // Sonraki testlerin bakiyesi eski haline döner.
+    await api(A).post(`/production/work-orders/${wo.id}/reverse`).send({ reason: 'Deneme geri alındı' }).expect(201);
+    expect([await level(merkez, un), await level(merkez, seker), await level(merkez, hamur)]).toEqual([10, 5, 0]);
+  });
+
   it('plan: hat kapasitesi aşımı, malzeme eksiği; kilit iş emri açar, kilit açma iptal eder, başlamış iş emri varsa açılmaz', async () => {
     const line = (await api(A).post('/production/lines').send({ branchId: A.branchId, warehouseId: merkez, name: 'Hamur hattı', dailyMinutes: 480 }).expect(201)).body.id;
     await api(A).post('/production/lines').send({ branchId: A.branchId, warehouseId: merkez, name: 'hamur hattı', dailyMinutes: 60 }).expect(409);

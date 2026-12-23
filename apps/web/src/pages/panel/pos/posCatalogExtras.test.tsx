@@ -405,6 +405,26 @@ describe('toplu fiyat (POS-1b)', () => {
     expect(await screen.findByText(/3 ürün güncellendi, 1 ürünün adı ya da barkodu değişti/)).toBeInTheDocument();
   });
 
+  it('barkod liste satırında değişir: yalnız barkod gönderilir, boşaltılınca kaldırılır', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(`${PATH}?gorunum=toplu`, {
+      ...signedIn,
+      routes: routes({ 'GET /pos/menu': menu({ items: [item({ barcode: null }), item({ id: FILTRE, name: 'Filtre kahve', barcode: '8690000000024' })] }), [`PATCH /pos/menu/items/${LATTE}`]: { ok: true }, [`PATCH /pos/menu/items/${FILTRE}`]: { ok: true } }),
+    });
+    const table = await screen.findByRole('table', { name: 'Kahveler ürünleri' });
+    await user.type(within(table).getByLabelText('Latte: barkod'), '8690000000017');
+    await user.clear(within(table).getByLabelText('Filtre kahve: barkod'));
+    expect(within(table).getAllByText('Değişti')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Kaydet' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Değişiklikleri kaydet' });
+    expect(within(dialog).getByRole('list', { name: 'Değişiklik özeti' })).toHaveTextContent('2 ürünün adı ya da barkodu');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    expect(await screen.findByText(/2 ürünün adı ya da barkodu değişti/)).toBeInTheDocument();
+    expect(api.find('PATCH', `/pos/menu/items/${LATTE}`).map((c) => c.body)).toEqual([{ barcode: '8690000000017' }]);
+    expect(api.find('PATCH', `/pos/menu/items/${FILTRE}`).map((c) => c.body)).toEqual([{ barcode: null }]);
+    expect(api.find('PUT', '/pos/menu/items/bulk')).toHaveLength(0);
+  });
+
   it('fiyatlar ileri tarihte uygulanmak üzere gönderilebilir; geçersiz fiyatta Kaydet kapalı', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(`${PATH}?gorunum=toplu`, { ...signedIn, routes: routes({ 'PUT /pos/menu/items/bulk': { updated: 0, scheduled: 1, unchanged: 0 } }) });
