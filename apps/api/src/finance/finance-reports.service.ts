@@ -1,5 +1,5 @@
 import { carriedView, withCarried } from './carried-collections';
-import { carriedOf, posSnapshot, posSystem, storedCarried } from './closings.service';
+import { carriedOf, posSnapshot, posSystem, storedCarried, undeclaredOf } from './closings.service';
 import { Injectable, Logger } from '@nestjs/common';
 
 import { Access, type BranchRef } from '../access/access';
@@ -313,6 +313,9 @@ export class FinanceReportsService {
           countedCash: closing.countedCash,
           handedOver: f.handedOver,
           carryOver: closing.carryOver,
+          /** Kapanışın karşılaştırıldığı tutar: fark, beyan − (sistem + günler arası tahsilat). */
+          systemTotal: f.systemTotal,
+          undeclaredTotal: closing.lines.reduce((a, l) => a + undeclaredOf(closing, { id: l.lineId, declared: l.declaredAmount }), 0),
           carriedCollections: carriedView(closingSystem?.carried),
           totalDiff: f.totalDiff,
           verdict: f.verdict,

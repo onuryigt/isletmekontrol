@@ -475,6 +475,8 @@ const dict: Dictionary = {
   'Beyan': 'Déclaration',
   'Beyan edilen toplam': 'Total déclaré',
   'Beyan toplamı': 'Total de la déclaration',
+  'Beyanın sayılmayan kısmı': 'Part non comptée du total déclaré',
+  'Sayılmadı': 'Non compté',
   'Beyanname dönemi': 'Période de déclaration',
   'Beyanname kilidi': 'Verrouillage de la déclaration',
   'Beyanname ödemesizse boş bırakın.': 'Laissez vide si la déclaration est sans paiement.',

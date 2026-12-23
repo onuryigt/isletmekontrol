@@ -103,6 +103,12 @@ export function posSnapshot(c?: Pick<ClosingRow, 'systemSnapshot'> | null) {
   return s?.pos ? s : null;
 }
 
+/** Kalemin, kimse saymadığı için sistem tutarıyla doldurulan payı. Beyan sonradan değiştirildiyse kalemi artık bir kişi beyan etmiştir. */
+export function undeclaredOf(c: Pick<ClosingRow, 'systemSnapshot'> | null | undefined, line: { id: string; declared: number }): number {
+  const u = posSnapshot(c)?.undeclared?.[line.id];
+  return u && u.declared === line.declared ? u.amount : 0;
+}
+
 export function posSystem(c?: Pick<ClosingRow, 'systemSnapshot'> | null): SystemSide | null {
   const s = posSnapshot(c);
   return s ? { source: 'TILL', total: s.total, receipts: s.receipts, byLine: new Map(Object.entries(s.byLine)), unallocated: 0, carried: s.carriedCollections ?? null } : null;
@@ -352,12 +358,7 @@ export class ClosingsService {
     );
     const figureOf = new Map(f.lines.map((l) => [l.lineId, l]));
     const snapshot = c.systemSnapshot as unknown as Snapshot | null;
-    // Beyan sonradan değiştirildiyse kalemi artık bir kişi beyan etmiştir.
-    const undeclaredOf = (l: DeclaredLine) => {
-      const u = sees ? posSnapshot(c)?.undeclared?.[l.id] : undefined;
-      return u && u.declared === l.declared ? u.amount : 0;
-    };
-    const undeclared = new Map(lines.map((l) => [l.id, undeclaredOf(l)]));
+    const undeclared = new Map(lines.map((l) => [l.id, sees ? undeclaredOf(c, l) : 0]));
     const locked = lockedClosing(c);
     return {
       id: c.id,
@@ -711,6 +712,7 @@ export class ClosingsService {
           await this.queueSummaryMail(tx, access.accountId, branch, day, saved.id, {
             submittedByName: name,
             declaredTotal: figures.declaredTotal,
+            undeclared: lines.reduce((a, l) => a + undeclaredOf(existing, l), 0),
             lines: lines.map((l) => ({ name: l.name, declared: l.kind === 'CASH' ? figures.cashDeclared : l.declared })),
             cashExpenses: d.cashExpenses,
             countedCash,

@@ -16,6 +16,7 @@ import {
   type ExpenseList,
   financeQs,
   kurusOf,
+  signedKurusOf,
   monthStart,
   shiftDay,
   tlInput,
@@ -169,6 +170,16 @@ describe('gider ve kasa yardımcıları', () => {
     expect(tlInput(5)).toBe('0,05');
     expect(tlInput(null)).toBe('');
     expect(kurusOf(tlInput(987654))).toBe(987654);
+  });
+
+  it('eksi kalem beyanı işaretini kaybetmeden yazılır ve okunur', () => {
+    for (const [kurus, text] of [[-500000, '-5000'], [-5, '-0,05'], [-50, '-0,50'], [-125050, '-1250,50'], [0, '0']] as const) {
+      expect(tlInput(kurus)).toBe(text);
+      expect(signedKurusOf(text)).toBe(kurus);
+    }
+    expect(signedKurusOf('-0')).toBe(0);
+    expect(signedKurusOf('abc')).toBeNull();
+    expect(kurusOf('-0,05')).toBeNull();
   });
 
   it('banknot sayımı ve kapanış özeti sunucudaki hesapla aynıdır', () => {
@@ -591,7 +602,8 @@ describe('gider ekranları', () => {
           revenue: { source: 'TILL', sourceLabel: 'Kasa verisi', net: 300000, receipts: 84, manualIgnored: false, lines: [], unallocated: 0 },
           expenseTotal: 45000,
           otherPayments: [],
-          closing: null,
+          closing: { id: 'cl-1', status: 'SUBMITTED', statusLabel: 'Onay bekliyor', declaredTotal: 12700, countedCash: 9700, handedOver: 9700, carryOver: 0, systemTotal: -2000, undeclaredTotal: 8000,
+            carriedCollections: { total: 15000, open: 15000, earlier: 0, tickets: [{ ticketId: 't', number: 18, open: 15000, earlier: 0 }] }, totalDiff: -300, verdict: 'DIFF', verdictLabel: 'Fark var', submittedByName: 'Ali Kaya', approvedByName: null },
           net: 255000,
           expenses: [],
           waste: {
@@ -615,6 +627,9 @@ describe('gider ekranları', () => {
     expect(await within(dialog).findByText(/Fire: /)).toBeInTheDocument();
     expect(within(dialog).getByText(/Süt · 2 lt/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Bozulma · Ana Depo · Ayşe Yılmaz · Kesildi/)).toBeInTheDocument();
+    // Kapanışın tutarları toplanır: beyan = sistem + günler arası tahsilat + fark.
+    expect(within(dialog).getByText(`Beyan ${fmtMoney(12700)} · ${fmtMoney(300)} eksik`)).toBeInTheDocument();
+    expect(within(dialog).getByText(`Beyanın sayılmayan kısmı ${fmtMoney(8000)} · Sistem ${fmtMoney(-2000)} · Günler arası adisyon tahsilatı ${fmtMoney(15000)}`)).toBeInTheDocument();
   });
 });
 
@@ -657,5 +672,61 @@ describe('Günler arası adisyon tahsilatı', () => {
     else expect(summary.getByText('Fark').parentElement).toHaveTextContent(expected);
     if (carry == null || !seesSystem) expect(row).toBeNull();
     else expect(row?.parentElement).toHaveTextContent(fmtMoney(carry));
+  });
+
+  it('eksi kalem, sayılmayan pay ve günler arası tahsilat birlikte tutar; eksi beyan aynen gönderilir, yenisi girilemez', async () => {
+    const user = userEvent.setup();
+    const line = (lineId: string, name: string, kind: 'CASH' | 'CARD' | 'MEAL_CARD' | 'OTHER', declared: number, system: number, undeclared: number, diff: number | null) =>
+      ({ lineId, name, kind, kindLabel: name, archived: false, declared, system, undeclared, diff });
+    const lines = [line('l-cash', 'Nakit', 'CASH', 9700, 10000, 0, -300), line('l-bank', 'Garanti POS', 'CARD', -5050, -5050, 0, 0),
+      line('l-meal', 'Yemek kartı', 'MEAL_CARD', 10000, 10000, 10000, null), line('l-acc', 'Cari hesap', 'OTHER', -50, -50, -50, null)];
+    const carriedCollections = { total: 15000, open: 15000, earlier: 0, tickets: [{ ticketId: 't', number: 18, open: 15000, earlier: 0 }] };
+    const system = { ...closing().system!, total: -100 };
+    const record = closing({ openingFloat: 0, countedCash: 9700, carryOver: 0, cashExpenses: 0, cashDeclared: 9700, declaredTotal: 14600, totalDiff: -300, lines, system });
+    const list = closingList(approverPerms, true);
+    Object.assign(list.items[0], { declaredTotal: 14600, systemTotal: -100, totalDiff: -300, undeclaredTotal: 9950, carriedCollections });
+    const { api } = renderApp('/panel/finans/kasa-kapanisi', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(financeAccess()),
+        'GET /finance/closings': list,
+        'GET /finance/closings/form': form({ closing: record, lines, system, carriedCollections, cashExpenses: [], cashExpensesTotal: 0, permissions: { ...approverPerms, canWrite: true } }),
+        'PUT /finance/closings': record,
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Kasa kapanışları' });
+    expect(within(table).getByText(`Beyanın sayılmayan kısmı: ${fmtMoney(9950)}`)).toBeInTheDocument();
+    expect(within(table).getByText(`Günler arası adisyon tahsilatı: ${fmtMoney(15000)}`)).toBeInTheDocument();
+    await user.click(within(table).getByRole('button', { name: /12 Ara 2026 kapanışını aç/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Kasa kapanışı: Kadıköy/ });
+    const summary = within(within(dialog).getByRole('region', { name: 'Özet' }));
+    const row = (label: string) => summary.getByText(label).parentElement;
+    expect(within(dialog).getByLabelText('Garanti POS')).toHaveValue('-50,50');
+    expect(within(dialog).getByLabelText('Cari hesap')).toHaveValue('-0,50');
+    expect(row('Beyan edilen toplam')).toHaveTextContent(fmtMoney(14600));
+    expect(row('Beyanın sayılmayan kısmı')).toHaveTextContent(fmtMoney(9950));
+    expect(row('Sistem toplamı (Kasa verisi)')).toHaveTextContent(fmtMoney(-100));
+    expect(row('Günler arası adisyon tahsilatı')).toHaveTextContent(fmtMoney(15000));
+    expect(row('Fark')).toHaveTextContent('3,00 eksik');
+    // Sayılmayan kalemde "Fark yok" denmez.
+    expect(within(dialog).getAllByText(/^Sistemde .* · Sayılmadı$/)).toHaveLength(2);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Değişiklikleri kaydet' }));
+    await waitFor(() => expect(api.find('PUT', '/finance/closings')).toHaveLength(1));
+    expect(api.find('PUT', '/finance/closings')[0].body).toMatchObject({ countedCash: 9700,
+      lines: [{ lineId: 'l-bank', declared: -5050 }, { lineId: 'l-meal', declared: 10000 }, { lineId: 'l-acc', declared: -50 }] });
+
+    // Yemek kartını kişi değiştirince artık beyandır.
+    const meal = within(dialog).getByLabelText('Yemek kartı');
+    await user.clear(meal);
+    await user.type(meal, '90');
+    expect(row('Beyanın sayılmayan kısmı')).toHaveTextContent(fmtMoney(-50));
+    expect(row('Fark')).toHaveTextContent('13,00 eksik');
+    const bank = within(dialog).getByLabelText('Garanti POS');
+    await user.clear(bank);
+    await user.type(bank, '-10');
+    await user.click(within(dialog).getByRole('button', { name: 'Değişiklikleri kaydet' }));
+    expect(await within(dialog).findByText('Garanti POS için geçerli bir tutar girin.')).toBeInTheDocument();
+    expect(api.find('PUT', '/finance/closings')).toHaveLength(1);
   });
 });

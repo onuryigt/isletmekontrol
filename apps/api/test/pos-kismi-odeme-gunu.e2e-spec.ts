@@ -7,6 +7,8 @@
  * Nakit kapısı veritabanının saatine bakar: her gün önce bugün yaşanır, sonra
  * kasası, ödemeleri ve satışlarıyla birlikte geçmişe taşınır ve orada kapatılır.
  */
+import { tl } from '../src/finance/finance';
+import { MAIL_SENDER, MemoryMailSender } from '../src/mail/mail';
 import { Pos5, pos5Setup } from './pos5-kit';
 
 jest.setTimeout(240000);
@@ -56,6 +58,7 @@ describe('günler arası adisyon tahsilatı', () => {
     return done;
   };
   const panel = () => k.kit.api(k.A);
+  const mail = () => k.app.get<MemoryMailSender>(MAIL_SENDER, { strict: false });
   const get = async (url: string, q: object) => (await panel().get(url).query(q).expect(200)).body;
   const form = (ago = 0) => get('/finance/closings/form', { branchId: k.A.branchId, businessDate: day(ago) });
   /** Aynı farkı gösteren bütün ekranlar: form, liste, günlük özet, gün dökümü ve gider raporu. */
@@ -226,5 +229,100 @@ describe('günler arası adisyon tahsilatı', () => {
     expect(await diffs(1)).toBe(0);
     expect(await put(1, 11_000)).toMatchObject({ totalDiff: -1_000, verdict: 'DIFF', carriedCollections: { total: 10_000 } });
     expect(await diffs(1)).toBe(-1_000);
+  });
+
+  it('kısmi ödeme, banka iadesi, Ödenmez ve sayılmayan kalemler aynı günde: 3,00 TL eksik her ekranda aynı görünür', async () => {
+    await setup('Karışık gün');
+    await panel().put(`/finance/branch-settings/${k.A.branchId}`).send({ dailyEmailEnabled: true }).expect(200);
+    await panel().put('/pos/ops/policy').send({ businessId: k.A.businessId, serviceChargeType: 'NONE', serviceChargeValue: 0, serviceChargeAuto: false,
+      serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [], onlyDefinedDiscounts: false, accountsEnabled: true }).expect(200);
+    await panel().post('/finance/payment-lines').send({ businessId: k.A.businessId, kind: 'CARD', name: 'Garanti POS', labelMatch: ['Garanti'] }).expect(201);
+    const account = (await panel().post('/pos/payment-methods').send({ businessId: k.A.businessId, kind: 'ACCOUNT', name: 'Cari' }).expect(201)).body.id;
+    const partyId = (await M().post('/pos/accounts').send({ name: 'Örnek cari' }).expect(200)).body.id;
+    await panel().patch('/finance/parties/' + partyId).send({ allowNegative: true }).expect(200);
+    const viaBank = (t: any) => k.db.query(`UPDATE pos_ticket_payments SET bank_name='Garanti' WHERE ticket_id=$1 AND kind='CARD'`, [t.id]);
+
+    // 1. gün: sonraki gün iade edilecek bir banka kartı satışı ile bir cari satış.
+    await open();
+    const cardSale = await pay(await ticket('tatli'), 'card');
+    await viaBank(cardSale);
+    const onAccount = await cmd(await ticket('cay'), { type: 'PAY', paymentMethodId: account, partyId });
+    await moveBack(6);
+    expect(await end({ cash: 0, card: 10_000 })).toMatchObject({ totalDiff: 0, z: { total: 12_000 } });
+
+    // 2. gün: 300 TL'lik masadan 100 nakit, 50 banka kartı ve 30 Ödenmez alınır, masa açık kalır. Ayrıca bütünü Ödenmez
+    // bir çay, 100 TL yemek kartı satışı ve önceki günün kart ile cari iadesi vardır. Kasada 3,00 TL gerçekten eksiktir.
+    await open();
+    let table = await pay(await ticket('kebap'), 'cash', 10_000);
+    table = await pay(table, 'card', 5_000);
+    await viaBank(table);
+    table = await pay(table, 'unpaid', 3_000, { reason: 'Müşteri şikâyeti' });
+    await pay(await ticket('cay'), 'unpaid', undefined, { reason: 'İşletme hesabı' });
+    await pay(await ticket('tatli'), 'meal', undefined, { externalCardConfirmed: true, amount: 10_000 });
+    for (const t of [cardSale, onAccount]) await k.kit.cmd(M(), t, { type: 'REFUND', reason: 'Ürün hatalı', restock: false });
+    await moveBack(3);
+    const done = (await M().post('/pos/day-end').send({ sessionId, cash: 9_700, banks: [{ name: 'Garanti', amount: -5_000 }], mobile: 0, carryOver: 0, reason: 'Sayımda eksik' }).expect(200)).body;
+    await login();
+    expect(done).toMatchObject({ totalDiff: -300, carriedTickets: 1, z: { total: -2_000 }, fiscalZ: { status: 'NOT_CONFIGURED' } });
+    expect(done.paymentBreakdown).toEqual({ currency: 'TRY', rows: expect.arrayContaining([
+      { kind: 'CASH', name: 'Nakit', gross: 10_000, refunded: 0 },
+      { kind: 'CARD', name: 'Kredi kartı', gross: 5_000, refunded: 10_000 },
+      { kind: 'MEAL_CARD', name: 'Multinet', gross: 10_000, refunded: 0 },
+      { kind: 'ACCOUNT', name: 'Cari', gross: 0, refunded: 2_000 }]) });
+    expect(done.paymentBreakdown.rows).toHaveLength(4);
+
+    // Net döküm = fiş toplamı + günler arası tahsilat; Ödenmez hiçbirinde yoktur.
+    const net = done.paymentBreakdown.rows.reduce((a: number, r: any) => a + r.gross - r.refunded, 0);
+    expect(net).toBe(-2_000 + 15_000);
+
+    const amounts = { declaredTotal: 12_700, undeclaredTotal: 8_000, totalDiff: -300 };
+    /** Beyan = sistem + günler arası + fark; sayılmayan pay kalemlerin toplamıdır. */
+    const adds = (c: any, system: number) => expect(c.declaredTotal).toBe(system + c.carriedCollections.total + c.totalDiff);
+    const check = (c: any) => {
+      expect(c).toMatchObject({ ...amounts, verdict: 'DIFF', system: { total: -2_000, unallocated: 0 },
+        carriedCollections: { total: 15_000, open: 15_000, earlier: 0, tickets: [{ ticketId: table.id, number: table.number, open: 15_000, earlier: 0 }] } });
+      adds(c, c.system.total);
+      const lines = c.lines.filter((l: any) => l.declared || l.system).map((l: any) => [l.name, l.declared, l.system, l.undeclared, l.diff]);
+      expect(lines).toHaveLength(4);
+      expect(lines).toEqual(expect.arrayContaining([
+        ['Nakit', 9_700, 10_000, 0, -300], ['Garanti POS', -5_000, -5_000, 0, 0], ['Yemek kartı', 10_000, 10_000, 10_000, null], ['Cari hesap', -2_000, -2_000, -2_000, null]]));
+      for (const [i, total] of [[1, c.declaredTotal], [2, c.system.total + c.carriedCollections.total], [3, c.undeclaredTotal]]) expect(lines.reduce((a: number, l: any) => a + l[i], 0)).toBe(total);
+    };
+    const everywhere = async () => {
+      const f = await form(3);
+      check(f.closing);
+      expect(f).toMatchObject({ system: { total: -2_000 }, carriedCollections: { total: 15_000 } });
+      check((await panel().get('/finance/closings/' + f.closing.id).expect(200)).body);
+      const row = (await get('/finance/closings', { from: day(3), to: day(3), branchId: k.A.branchId })).items[0];
+      expect(row).toMatchObject({ ...amounts, systemTotal: -2_000, carriedCollections: { total: 15_000 } });
+      adds(row, row.systemTotal);
+      const one = (await get('/finance/reports/daily/day', { branchId: k.A.branchId, businessDate: day(3) })).closing;
+      expect(one).toMatchObject({ ...amounts, systemTotal: -2_000, carriedCollections: { total: 15_000 } });
+      adds(one, one.systemTotal);
+      expect(await diffs(3)).toBe(-300);
+      return f.closing;
+    };
+    const closing = await everywhere();
+
+    // Panelden yeniden gönderilir: eksi kalemler aynen kabul edilir, e-posta aynı tutarları yazar.
+    await panel().post(`/finance/closings/${closing.id}/reopen`).send({ reason: 'Kontrol' }).expect(200);
+    const before = mail().sent.length;
+    const send = (lines: { lineId: string; declared: number }[]) => panel().put('/finance/closings').send({ branchId: k.A.branchId, businessDate: day(3), openingFloat: 0,
+      countedCash: 9_700, carryOver: 0, note: 'Sayımda eksik', submit: true, acknowledgeWarnings: true, lines });
+    const others = closing.lines.filter((l: any) => l.kind !== 'CASH');
+    await send(others.map((l: any) => ({ lineId: l.lineId, declared: l.name === 'Garanti POS' ? -4_999 : l.declared }))).expect(400);
+    check((await send(others.map((l: any) => ({ lineId: l.lineId, declared: l.declared }))).expect(200)).body);
+    const text = mail().sent.slice(before).find(m => m.to === k.A.email)!.text;
+    for (const [label, amount] of [['Garanti POS', -5_000], ['Yemek kartı', 10_000], ['Cari hesap', -2_000], ['Beyan toplamı', 12_700], ['Beyanın sayılmayan kısmı', 8_000],
+      ['Sistem (Kasa)', -2_000], ['Günler arası adisyon tahsilatı', 15_000]] as const) expect(text.split('\n')).toContain(`${label}: ${tl(amount)}`);
+    expect(text.split('\n').find(l => l.startsWith('Fark: '))).toContain('3,00');
+    await everywhere();
+
+    // 3. gün: masa kapanır; Ödenmez payı satışa girmez, önceki günün 150 TL'si düşülür ve fark kalmaz.
+    await open();
+    expect((await pay(table)).status).toBe('PAID');
+    expect(await end({ cash: 12_000 })).toMatchObject({ totalDiff: 0, z: { total: 27_000 } });
+    expect((await form()).closing).toMatchObject({ declaredTotal: 12_000, undeclaredTotal: 0, totalDiff: 0, verdict: 'OK', system: { total: 27_000 }, carriedCollections: { total: -15_000, open: 0, earlier: 15_000 } });
+    expect([await diffs(6), await diffs(3), await diffs()]).toEqual([0, -300, 0]);
   });
 });

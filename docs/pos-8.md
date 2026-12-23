@@ -84,6 +84,8 @@ Kurallar:
 - Bahşiş sayılmaz. Ödenmez, personel puanı ve sadakat fiş toplamından zaten düşülür. İade kendi gününün satışında ve ödemesindedir; ödeme burada brüt alınır.
 - Satış ekranının kapanışı tutarı kapanış anında `CashClosing.systemSnapshot.carriedCollections` alanına yazar. Panelden girilen kapanışta (kasa açılmadan kart alınan gün, silinip yeniden girilen gün) taslakta o anki tutar okunur, gönderilince saklanır. Gönderilmiş kapanış yeniden kaydedilirse tutar yeniden hesaplanır; gönderildikten sonra alınan kısmi ödeme de sayılır. Karşılaştırılan veri elle ciroysa ya da o gün hiç satış yoksa hesaplanmaz.
 - Daha önce saklanan kapanışta alan yoktur; farkı eskisi gibi okunur. Yayından önce kapanan günden kalan adisyon ilk günde eski farkı gösterir, kapandığı günde fark göstermez. Göç yoktur.
+- Sayılmayan pay (`undeclaredTotal`) beyanın içindedir, ayrıca eklenip çıkarılmaz: `declaredTotal = system.total + carriedCollections.total + totalDiff` her ekranda tutar. Günlük rapordaki gün dökümünün `closing` alanı `systemTotal` ve `undeclaredTotal` da taşır. Pay 0 değilse kapanış formu, liste, gün dökümü ve gün sonu e-postası “Beyanın sayılmayan kısmı” satırını yazar.
+- Önceki günün iadesi kalemi eksiye düşürebilir (banka, cari). Kapanış formu kayıttaki eksi tutarı gösterir ve aynen geri gönderir. Yeni ya da değiştirilmiş eksi beyan ekranda da sunucuda da reddedilir.
 - Kapanış tek para birimlidir (işletmenin birimi); tutar o birimdedir.
 
 ## POS-9 bağlantısı ve sonraki aşamaya notlar

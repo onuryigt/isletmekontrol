@@ -175,7 +175,7 @@ describe('kasa kapanışı hesabı', () => {
   });
 
   it('gün sonu özeti günler arası tahsilatı her dilde adıyla yazar; yoksa satır eklemez', () => {
-    const base = { name: 'Ece', branchName: 'Merkez', businessName: 'Kafe', dateLabel: '1 Ocak', submittedByName: 'Ali', declaredTotal: 10_000, lines: [], cashExpenses: 0,
+    const base = { name: 'Ece', branchName: 'Merkez', businessName: 'Kafe', dateLabel: '1 Ocak', submittedByName: 'Ali', declaredTotal: 10_000, undeclared: 0, lines: [], cashExpenses: 0,
       countedCash: 10_000, carryOver: 0, handedOver: 10_000, systemTotal: 0, totalDiff: 0, systemSourceLabel: 'Kasa', note: null, link: '/panel' };
     expect(closingSummaryMail({ ...base, carried: 10_000 }).text).toContain('Günler arası adisyon tahsilatı: ');
     expect(closingSummaryMail({ ...base, carried: 0 }).text).not.toContain('Günler arası');
@@ -184,6 +184,19 @@ describe('kasa kapanışı hesabı', () => {
       expect(label).not.toContain('Günler arası');
       expect(closingSummaryMail({ ...base, carried: 10_000 }, lang).text).toContain(label);
       expect(t(lang, '{date} günü kapanışını {name} gönderdi. Beyan {declared}, sistem {system}, günler arası adisyon tahsilatı {carried}: {diff}.', { carried: '1' })).not.toContain('günler arası');
+    }
+  });
+
+  it('gün sonu özeti beyanın sayılmayan kısmını her dilde adıyla yazar; yoksa satır eklemez', () => {
+    const base = { name: 'Ece', branchName: 'Merkez', businessName: 'Kafe', dateLabel: '1 Ocak', submittedByName: 'Ali', declaredTotal: 10_000, lines: [], cashExpenses: 0, carried: 0,
+      countedCash: 10_000, carryOver: 0, handedOver: 10_000, systemTotal: 0, totalDiff: 0, systemSourceLabel: 'Kasa', note: null, link: '/panel' };
+    expect(closingSummaryMail({ ...base, undeclared: 8_000 }).text).toContain('Beyanın sayılmayan kısmı: ' + tl(8_000));
+    expect(closingSummaryMail({ ...base, undeclared: -2_000 }).text).toContain('Beyanın sayılmayan kısmı: ' + tl(-2_000));
+    expect(closingSummaryMail({ ...base, undeclared: 0 }).text).not.toContain('sayılmayan');
+    for (const lang of TRANSLATED_LANGUAGES) {
+      const label = t(lang, 'Beyanın sayılmayan kısmı');
+      expect(label).not.toContain('Beyan');
+      expect(closingSummaryMail({ ...base, undeclared: 8_000 }, lang).text).toContain(label + ': ');
     }
   });
 

@@ -475,6 +475,8 @@ const dict: Dictionary = {
   'Beyan': 'Declared',
   'Beyan edilen toplam': 'Declared total',
   'Beyan toplamı': 'Declared total',
+  'Beyanın sayılmayan kısmı': 'Uncounted part of the declared total',
+  'Sayılmadı': 'Not counted',
   'Beyanname dönemi': 'Return period',
   'Beyanname kilidi': 'Return lock',
   'Beyanname ödemesizse boş bırakın.': 'Leave empty if the return has no payment.',

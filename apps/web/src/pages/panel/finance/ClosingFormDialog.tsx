@@ -45,6 +45,7 @@ import {
   diffLabel,
   FINANCE_INVALIDATE,
   kurusOf,
+  signedKurusOf,
   tlInput,
   useClosingForm,
   VERDICT_BADGE,
@@ -121,9 +122,20 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
   const countedKurus = mode === 'grid' ? denominationTotal(counts) : (kurusOf(counted) ?? 0);
   const openingKurus = kurusOf(opening) ?? 0;
   const carryKurus = kurusOf(carry) ?? 0;
-  const lineKurus = otherLines.map((l) => kurusOf(declared[l.lineId] ?? '') ?? 0);
+  // Eksi beyan yalnız kayıttaki tutar aynen duruyorsa geçerlidir; yenisi girilemez (sunucu da kabul etmez).
+  const lineAmount = (l: (typeof otherLines)[number]) => {
+    const v = signedKurusOf(declared[l.lineId] ?? '');
+    return v !== null && v < 0 && v !== l.declared ? null : v;
+  };
+  const lineKurus = otherLines.map((l) => lineAmount(l) ?? 0);
   const summary = closingSummary({ openingFloat: openingKurus + (c?.cashAdjustment ?? 0), countedCash: countedKurus, carryOver: carryKurus, cashExpenses: form.cashExpensesTotal, otherLines: lineKurus });
-  const systemOf = new Map((c?.lines ?? []).map((l) => [l.lineId, l.system ?? null]));
+  const recorded = new Map((c?.lines ?? []).map((l) => [l.lineId, l]));
+  // Tutar değiştirilince kalemi artık bir kişi beyan etmiştir; sayılmadı işareti kalkar.
+  const lineUndeclared = otherLines.map((l, i) => {
+    const r = recorded.get(l.lineId);
+    return r?.undeclared && lineKurus[i] === r.declared ? r.undeclared : 0;
+  });
+  const undeclaredTotal = lineUndeclared.reduce((a, b) => a + b, 0);
   const carried = p.seesSystem ? form.carriedCollections?.total : null;
   const liveDiff = form.system ? summary.declaredTotal - form.system.total - (carried ?? 0) : null;
 
@@ -167,7 +179,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
     if (mode === 'grid' && Object.values(counts).some((t) => t.trim() && !/^\d+$/.test(t.trim()))) return translate('Banknot adetleri tam sayı olmalı.');
     if (carry.trim() && kurusOf(carry) === null) return translate('Devreden kasa geçerli bir tutar olmalı.');
     if (carryKurus > countedKurus) return translate('Devreden kasa, sayılan nakitten büyük olamaz.');
-    const bad = otherLines.find((l) => (declared[l.lineId] ?? '').trim() && kurusOf(declared[l.lineId]) === null);
+    const bad = otherLines.find((l) => (declared[l.lineId] ?? '').trim() && lineAmount(l) === null);
     if (bad) return translate('{name} için geçerli bir tutar girin.', { name: bad.name });
     return null;
   };
@@ -383,7 +395,8 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
           <SectionCard title={translate('Ödeme kalemleri')} subtitle={translate('Nakit dışındaki satışlar: POS gün sonu raporundaki tutarları girin.')} padding={2}>
             <Stack spacing={1.5}>
               {otherLines.map((l, i) => {
-                const sys = systemOf.get(l.lineId);
+                const sys = recorded.get(l.lineId)?.system;
+                const uncounted = lineUndeclared[i] !== 0 && lineUndeclared[i] === lineKurus[i];
                 return (
                   <MoneyField
                     key={l.lineId}
@@ -392,7 +405,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
                     onChange={(v) => setDeclared((s) => ({ ...s, [l.lineId]: v }))}
                     disabled={!editable}
                     fullWidth
-                    helperText={p.seesSystem && sys !== null && sys !== undefined ? translate('Sistemde {tutar} · {diffLabel}', { tutar: fmtMoney(sys), diffLabel: diffLabel(lineKurus[i] - sys, fmtMoney) }) : undefined}
+                    helperText={p.seesSystem && sys !== null && sys !== undefined ? translate('Sistemde {tutar} · {diffLabel}', { tutar: fmtMoney(sys), diffLabel: uncounted ? translate('Sayılmadı') : diffLabel(lineKurus[i] - sys, fmtMoney) }) : undefined}
                   />
                 );
               })}
@@ -409,6 +422,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
             <Row label={translate('Nakit satış (sayılan − açılış + kasadan ödenen)')} value={fmtMoney(summary.cashDeclared)} />
             <Row label={translate('Diğer ödeme kalemleri')} value={fmtMoney(summary.otherDeclared)} />
             <Row label={translate('Beyan edilen toplam')} value={fmtMoney(summary.declaredTotal)} strong />
+            {p.seesSystem && undeclaredTotal !== 0 && <Row label={translate('Beyanın sayılmayan kısmı')} value={fmtMoney(undeclaredTotal)} />}
             <Row label={translate('Teslim edilen nakit')} value={fmtMoney(summary.handedOver)} />
             {p.seesSystem && (
               <>

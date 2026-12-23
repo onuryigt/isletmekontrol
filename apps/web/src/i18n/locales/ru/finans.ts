@@ -475,6 +475,8 @@ const dict: Dictionary = {
   'Beyan': 'Декларация',
   'Beyan edilen toplam': 'Заявленный итог',
   'Beyan toplamı': 'Итог декларации',
+  'Beyanın sayılmayan kısmı': 'Непересчитанная часть заявленной суммы',
+  'Sayılmadı': 'Не пересчитано',
   'Beyanname dönemi': 'Налоговый период',
   'Beyanname kilidi': 'Блокировка налогового периода',
   'Beyanname ödemesizse boş bırakın.': 'Оставьте пустым, если по декларации нет оплаты.',

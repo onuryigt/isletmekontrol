@@ -12,6 +12,8 @@ export interface ClosingSummaryMail {
   dateLabel: string;
   submittedByName: string;
   declaredTotal: number;
+  /** Beyanın, kasada sayılmayıp sistem tutarıyla doldurulan kısmı; yoksa 0. */
+  undeclared: number;
   lines: { name: string; declared: number }[];
   cashExpenses: number;
   countedCash: number;
@@ -40,6 +42,7 @@ export function closingSummaryMail(p: ClosingSummaryMail, lang: Lang = 'tr'): Re
   const rows: [string, string][] = [
     ...p.lines.map((l): [string, string] => [l.name, tl(l.declared)]),
     [t(lang, 'Beyan toplamı'), tl(p.declaredTotal)],
+    ...(p.undeclared ? [[t(lang, 'Beyanın sayılmayan kısmı'), tl(p.undeclared)] as [string, string]] : []),
     ...(p.systemTotal !== null
       ? ([[t(lang, 'Sistem ({source})', { source: p.systemSourceLabel ? sourceLabel(lang, p.systemSourceLabel) : t(lang, 'kasa') }), tl(p.systemTotal)], ...(p.carried ? [[t(lang, 'Günler arası adisyon tahsilatı'), tl(p.carried)]] : []), [t(lang, 'Fark'), diffTextL(lang, p.totalDiff ?? 0)]] as [string, string][])
       : []),

@@ -80,6 +80,7 @@ const sozluk: Record<string, string> = {
   "Belgenin dosyası yok.": "Le document n’a pas de fichier.",
   "Belgenin onayı kaldırıldı: {label}": "Validation du document retirée : {label}",
   "Beyan toplamı": "Total déclaré",
+  "Beyanın sayılmayan kısmı": "Part non comptée du total déclaré",
   "Bildirilen bakiye (TL)": "Solde déclaré (TL)",
   "Bildirim doğrulanamadı.": "La notification n’a pas pu être vérifiée.",
   "Bildirim şu anda işlenemedi.": "La notification n’a pas pu être traitée pour le moment.",
