@@ -230,9 +230,16 @@ describe('A06 ve A16 · kasa', () => {
   });
 
   it.each([[9,100],[10,150],[11,200]])('D·E8/%i · %i lira tek dokunuşla girilir', (_, value) => {
-    render(<PaymentDialog method={{ name: 'Nakit', kind: 'CASH', id: 'p', showChangeCalculator: true }} total={31415} onClose={vi.fn()} onConfirm={vi.fn()} />);
+    render(<PaymentDialog method={{ name: 'Nakit', kind: 'CASH', id: 'p', showChangeCalculator: true }} total={9415} onClose={vi.fn()} onConfirm={vi.fn()} />);
     fireEvent.click(screen.getByText('₺' + value));
     expect(screen.getByLabelText('Alınan nakit')).toHaveValue(String(value));
+  });
+  it('borcu karşılamayan hızlı tutar çıkmaz; 314,15 ₺ için 500 ve 1.000 TL çıkar', () => {
+    render(<PaymentDialog method={{ name: 'Nakit', kind: 'CASH', id: 'p', showChangeCalculator: true }} total={31415} onClose={vi.fn()} onConfirm={vi.fn()} />);
+    for (const small of ['₺100', '₺150', '₺200']) expect(screen.queryByText(small)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('₺1.000'));
+    expect(screen.getByLabelText('Alınan nakit')).toHaveValue('1000');
+    expect(screen.getByText('₺500')).toBeVisible();
   });
   it('X-03/11,12,13 · borç ve eksik bilgi gösterilir, on dakika sonra yenilenir', async () => {
     vi.useFakeTimers();

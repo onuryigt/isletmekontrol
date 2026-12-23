@@ -90,6 +90,8 @@ describe('ürün listesinde para birimi', () => {
     const stats = await panel();
     expect(stats.products).toEqual(r.products);
     expect(stats.currencyTotals).toEqual(r.currencyTotals);
+    // Ödeme dökümü farklı birimleri toplamaz.
+    expect([r.paymentBreakdown, stats.paymentBreakdown]).toEqual([null, null]);
   });
 
   it('karışık fişte adet ve birim başına toplam vardır, toplanmış tutar yoktur', async () => {

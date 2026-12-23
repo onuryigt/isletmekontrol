@@ -25,6 +25,7 @@ import { connectionId } from './drivers';
 import { BranchScope, settings } from './settings';
 import { deliveryReportRange } from './reports';
 import { deliveryTimeSource, GROUPS, LABELS } from './workflow';
+import { trContains } from '../../db/tr-search';
 
 export const HISTORY_GROUPS = ['PENDING', 'PREPARING', 'ROAD', 'DONE', 'CANCELLED'] as const;
 export const COURIER_STATES = ['UNASSIGNED', 'ASSIGNED', 'ROAD', 'DELIVERED'] as const;
@@ -94,7 +95,7 @@ export function courierWhere(states: CourierState[]): Prisma.PosDeliveryWhereInp
 async function matchingCustomers(tx: Tx, s: BranchScope, q: string) {
   const digits = /^[+()0-9 -]+$/.test(q) ? q.replace(/\D/g, '') : '';
   if (digits && digits.length < 4) return [];
-  const rows = await tx.posCustomer.findMany({ where: { branchId: s.branchId, ...(digits ? {} : { name: { contains: q, mode: 'insensitive' } }) }, select: { id: true, name: true, phoneCipher: true } });
+  const rows = await tx.posCustomer.findMany({ where: { branchId: s.branchId, ...(digits ? {} : trContains('name', q)) }, select: { id: true, name: true, phoneCipher: true } });
   if (!digits) return rows.map(r => r.id);
   return rows.filter(r => {
     try { return openConnectionSecret<string>(connectionId(s, r.id), r.phoneCipher).endsWith(digits); } catch { return false; }
@@ -120,7 +121,7 @@ export async function historyWhere(tx: Tx, s: BranchScope, f: HistoryQuery) {
     and.push({ OR: [
       ...(number !== null ? [{ ticket: { number } }] : []),
       ...(ids.length ? [{ customerId: { in: ids } }] : []),
-      { externalOrders: { some: { externalId: { contains: f.q, mode: 'insensitive' as const } } } },
+      { externalOrders: { some: trContains('externalId', f.q) } },
     ] });
   }
   return { where: { AND: and } satisfies Prisma.PosDeliveryWhereInput, range };

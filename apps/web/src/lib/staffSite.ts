@@ -55,9 +55,12 @@ export const TEAM_LOGIN = 'https://team.roofpos.com';
 export const PARTNER_REQUEST = '/panel/destek?yeni=1&sayfa=partners';
 const CUSTOMER_TARGETS = ['/panel/market', '/panel/market/api', '/panel/destek', PARTNER_REQUEST];
 
+/** Destek yanıtı e-postasındaki talep bağlantısı (api platform-support.service.ts). */
+const SUPPORT_TICKET = /^\/panel\/destek\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
 /** Only our own known module entrances survive sign-in and account selection. */
 export function moduleTarget(value: unknown) {
-  return typeof value === 'string' && (CUSTOMER_TARGETS.includes(value) || isRegisterReturn(value)) ? value : null;
+  return typeof value === 'string' && (CUSTOMER_TARGETS.includes(value) || SUPPORT_TICKET.test(value) || isRegisterReturn(value)) ? value : null;
 }
 
 /** Ayarlı personel adresi; boşsa ya da müşteri adresiyle aynıysa null. */

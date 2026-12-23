@@ -804,6 +804,84 @@ describe('cari ve fatura', () => {
       expect(logs.map((l) => l.entityId)).toEqual(expect.arrayContaining(['ledger-parties', 'ledger-invoices', 'ledger-invoice-lines', 'ledger-vat', 'ledger-statement']));
     });
 
+    it('kalem dışa aktarma: Excel gerçek dosyadır; ekran 1.000, dosya en çok 20.000 satır verir', async () => {
+      const inv = await create(purchase({ lines: [line('Sınır Kalemi', 1, 100)] }));
+      await approve(inv.id);
+      const file = async (format: string, q: string) => {
+        const r = await api(A).get('/finance/invoice-lines/export').query({ format, q }).buffer(true).parse((res, cb) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => cb(null, Buffer.concat(chunks)));
+        }).expect(200);
+        return { headers: r.headers, body: r.body as Buffer };
+      };
+      const xlsx = await file('xlsx', 'Sınır Kalemi');
+      expect(xlsx.headers['content-disposition']).toContain('fatura-kalemleri.xlsx');
+      // Dosya sıkıştırılmadan yazılır; hücreler doğrudan okunur (tutar sayı olarak).
+      const sheet = xlsx.body.toString('utf8');
+      expect(xlsx.body.subarray(0, 2).toString()).toBe('PK');
+      for (const cell of ['Toplam (TL)', 'Sınır Kalemi', '<v>1.2</v>']) expect(sheet).toContain(cell);
+
+      // Aynı faturaya 20.004 satır daha: toplam 20.005.
+      await db.query(
+        `INSERT INTO ledger_invoice_lines (id, account_id, invoice_id, sort_order, product_name, quantity, unit, unit_price, vat_rate, gross, net, base, vat, total)
+         SELECT gen_random_uuid(), account_id, invoice_id, n, product_name, quantity, unit, unit_price, vat_rate, gross, net, base, vat, total
+           FROM ledger_invoice_lines, generate_series(1, 20004) n WHERE invoice_id = $1`,
+        [inv.id],
+      );
+      try {
+        const list = (await api(A).get('/finance/invoice-lines').query({ q: 'Sınır Kalemi' }).expect(200)).body;
+        expect([list.items.length, list.truncated, list.totals.count, list.totals.total]).toEqual([1_000, true, 20_005, 20_005 * 120]);
+        // Kesilen dosya bunu hem başlıkta hem son satırında söyler; tam dosya söylemez.
+        const warning = 'Süzgece uyan 20000 kalemden fazlası var; yalnız en yeni 20000 kalem alındı. Tarih aralığını daraltın.';
+        const cut = await file('csv', 'Sınır Kalemi');
+        const csv = cut.body.toString().split('\r\n').filter(Boolean);
+        expect(csv).toHaveLength(1 + 20_000 + 1);
+        expect(csv[20_001]).toBe(`"${warning}"`);
+        expect(cut.headers['x-truncated']).toBe('true');
+        // Aynı sorgu art arda da hızlı kalır (hazır plan 5. çalıştırmadan sonra değişebilir).
+        for (let i = 0; i < 7; i++) await api(A).get('/finance/invoice-lines').query({ q: 'Sınır Kalemi' }).expect(200);
+        const cutXlsx = await file('xlsx', 'Sınır Kalemi');
+        expect(cutXlsx.body.toString('utf8')).toContain(warning);
+        expect(cutXlsx.headers['x-truncated']).toBe('true');
+        expect(xlsx.headers['x-truncated']).toBeUndefined();
+        expect(sheet).not.toContain('Süzgece uyan');
+      } finally {
+        await db.query('DELETE FROM ledger_invoice_lines WHERE invoice_id = $1 AND sort_order > 0', [inv.id]);
+      }
+    });
+
+    it('kalemler binlerce ayrı faturadan gelince de liste ve dosya açılır; önceki fiyat bulunur', async () => {
+      const inv = await create(purchase({ lines: [line('Çok Faturalı Işık', 1, 100)] }));
+      await approve(inv.id);
+      const clones = "document_no LIKE 'COK-%' AND account_id = $1";
+      await db.query(
+        `INSERT INTO ledger_invoices SELECT (jsonb_populate_record(i, jsonb_build_object('id', gen_random_uuid(), 'document_no', 'COK-' || n, 'document_date', i.document_date - n))).*
+           FROM ledger_invoices i, generate_series(1, 8000) n WHERE i.id = $1`,
+        [inv.id],
+      );
+      await db.query(
+        `INSERT INTO ledger_invoice_lines SELECT (jsonb_populate_record(l, jsonb_build_object('id', gen_random_uuid(), 'invoice_id', i.id, 'product_name', 'ÇOK FATURALI IŞIK', 'net', 80))).*
+           FROM ledger_invoice_lines l, ledger_invoices i WHERE l.invoice_id = $2 AND i.${clones.replace('AND account_id', 'AND i.account_id')}`,
+        [A.accountId, inv.id],
+      );
+      // Gerçekte bu belgeler yıllar içinde birikir; istatistik o arada kendiliğinden güncellenir.
+      await db.query('ANALYZE ledger_invoices, ledger_invoice_lines');
+      try {
+        const list = (await api(A).get('/finance/invoice-lines').query({ q: 'Faturalı' }).expect(200)).body;
+        expect(list.totals.count).toBe(8_001);
+        // Küçük harfle yazınca da hem "Işık" hem "IŞIK" bulunur; sonuç veritabanının dil kuralına bağlı değildir.
+        expect((await api(A).get('/finance/invoice-lines').query({ q: 'faturalı ışık' }).expect(200)).body.totals.count).toBe(8_001);
+        expect(list.items[0]).toMatchObject({ unitNet: 100, previousUnitNet: 80, changePct: 25 });
+        expect(list.items[0].previousDate < list.items[0].documentDate).toBe(true);
+        const csv = await api(A).get('/finance/invoice-lines/export').query({ format: 'csv', q: 'Faturalı' }).expect(200);
+        expect(csv.text.trim().split('\r\n')).toHaveLength(8_002);
+        expect(csv.headers['x-truncated']).toBeUndefined();
+      } finally {
+        await db.query(`DELETE FROM ledger_invoices WHERE ${clones}`, [A.accountId]);
+      }
+    });
+
     it('KDV raporu aya ve orana göre toplar; süzgeç verilmezse içinde bulunulan ayı getirir', async () => {
       const vat = await api(A).get('/finance/vat-report').query({ side: 'SUPPLIER', from: istDay(400), to: D0 }).expect(200);
       expect(vat.body.totals.base).toBe(vat.body.rows.reduce((a: number, r: any) => a + r.base, 0));

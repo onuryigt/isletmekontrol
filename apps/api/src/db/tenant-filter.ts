@@ -96,6 +96,7 @@ export const TENANT_MODELS: Readonly<Record<string, 'id' | 'accountId'>> = {
   PosMapping: 'accountId',
   PosDrawer: 'accountId',
   PosDrawerSession: 'accountId',
+  PosDrawerDay: 'accountId',
   PosCashMovement: 'accountId',
   PosDayClose: 'accountId',
   SaleAlertSettings: 'accountId',

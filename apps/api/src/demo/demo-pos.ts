@@ -181,7 +181,9 @@ async function seedDemoOps(ctx: DemoPosContext): Promise<string> {
   await call(owner, 'PUT', '/pos/settings', { businessId, settings: { ...current.settings, noteOnCancel: true, noteOnWaste: true } });
   // Promosyon motoru: hafta içi happy hour (içecek kategorileri) ve 3 al 2 öde.
   const menu = await call<{ categories: { id: string; name: string }[] }>(owner, 'GET', `/pos/menu?businessId=${businessId}`);
-  const drinks = menu.categories.filter((c) => /içecek|kahve|çay|meşrubat/i.test(c.name)).map((c) => c.id);
+  const drinks = menu.categories.filter((c) => /içecek|kahve|çay|meşrubat/.test(c.name.toLocaleLowerCase('tr'))).map((c) => c.id);
+  // Boş kapsam bütün menü demektir; indirim yemeklere de işlerdi.
+  if (!drinks.length) throw new Error('Örnek menüde içecek kategorisi bulunamadı.');
   await call(owner, 'POST', '/pos/ops/promotions', { businessId, name: 'Happy hour', description: 'Hafta içi 17:00–19:00 içeceklerde %20', priority: 10, categoryIds: drinks, weekdays: [1, 2, 3, 4, 5], dailyStart: '17:00', dailyEnd: '19:00', effectType: 'PERCENT', effectValue: 2000 });
   await call(owner, 'POST', '/pos/ops/promotions', { businessId, name: 'İçecekte 3 al 2 öde', priority: 5, categoryIds: drinks, effectType: 'BUY_X_PAY_Y', buyQty: 3, payQty: 2, active: false });
   return '3 indirim türü, 2 promosyon, servis ücreti ve onay kuralları';

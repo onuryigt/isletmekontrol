@@ -167,6 +167,19 @@ describe('stok seviyeleri (ikinci tur)', () => {
     await api(kmgr).put(`/stock/products/${un}/branch-levels`).send({ levels: [{ branchId: kadikoyId, criticalLevel: 1 }] }).expect(403);
   });
 
+  it('matris kategori ve ada göre süzülür (ekran ve dosya); ikisi birlikte de geçer', async () => {
+    const cat = (await api(A).post('/stock/categories').send({ businessId: A.businessId, name: 'İçecek' }).expect(201)).body.id;
+    const cola = (await api(A).post('/stock/products').send({ businessId: A.businessId, categoryId: cat, name: 'Kola', unitId: unit.adet }).expect(201)).body.id;
+    const ids = async (q: Record<string, unknown>) => (await api(A).get('/stock/levels/matrix').query({ businessId: A.businessId, ...q }).expect(200)).body.items.map((r: any) => r.productId).sort();
+    expect(await ids({})).toEqual([un, bardak, cola].sort());
+    expect(await ids({ categoryId: cat })).toEqual([cola]);
+    expect(await ids({ q: 'BARD' })).toEqual([bardak]);
+    expect(await ids({ categoryId: cat, q: 'bardak' })).toEqual([]);
+    const csv = (await api(A).get('/stock/levels/matrix/export').query({ businessId: A.businessId, categoryId: cat, format: 'csv' }).expect(200)).text;
+    expect(csv).toContain('Kola');
+    expect(csv).not.toContain('Bardak');
+  });
+
   it('toplu düzeltme tek gerekçe ve ortak kaynak kimliğiyle yazılır, denetlenir; yetkisize 403', async () => {
     const lines = [
       { productId: un, quantity: 7000 },

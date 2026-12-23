@@ -7,6 +7,7 @@ import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
 
+import { TwoFactorService } from '../src/account/two-factor.service';
 import { openSecret, totpCode } from '../src/platform/totp';
 import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
@@ -122,6 +123,24 @@ describe('iki adımlı doğrulama (G10)', () => {
     expect((await as(app, B.token).get('/me/two-factor').expect(200)).body.trustedDevices).toEqual([]);
     await as(app, B.token).delete(`/me/two-factor/devices/${mine[0].id}`).expect(404);
     expect((await login(A.email, { deviceToken: done.body.deviceToken })).body.accessToken).toBeTruthy();
+  });
+
+  it('hatırlanan cihaz 30 gün geçerli: 29. günde tek adım, 31. günde yine kod istenir', async () => {
+    const step = await login(A.email);
+    await resetStep(A.userId);
+    const token = (await http().post('/auth/login/2fa').send({ challenge: step.body.challenge, code: totpCode(secret), rememberDevice: true }).expect(200)).body.deviceToken;
+    const twoFactor = app.get(TwoFactorService);
+    const real = twoFactor.now;
+    const inDays = async (days: number) => {
+      twoFactor.now = () => new Date(Date.now() + days * 86_400_000);
+      return (await login(A.email, { deviceToken: token })).body;
+    };
+    try {
+      expect((await inDays(29)).accessToken).toBeTruthy();
+      expect((await inDays(31)).twoFactorRequired).toBe(true);
+    } finally {
+      twoFactor.now = real;
+    }
   });
 
   it('15 dakikada 5 hatalı kod ikinci adımı geçici kapatır', async () => {

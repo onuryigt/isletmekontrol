@@ -121,6 +121,21 @@ describe('Excel ile ürün içe aktarma (panel)', () => {
     expect(await d.findByText(/2 ürün eklendi, 2 kategori oluşturuldu; 1 ürün zaten vardı; 1 hatalı satır atlandı\./)).toBeInTheDocument();
   });
 
+  it('5.000 satır ön izlenebilir; 5.001 satırlık dosya sunucuya gitmeden reddedilir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(PATH, { ...signedIn, routes: routes({ 'POST /pos/menu/items-import': preview }) });
+    await openTab(user, 'Yeni ürünleri içe al');
+    const d = within(await screen.findByRole('dialog', { name: 'Excel ile ürün içe aktarma' }));
+    const file = (n: number) => new File([['Kategori;Ürün;Fiyat', ...Array.from({ length: n }, (_, i) => `Kahveler;Ürün ${i + 1};10`)].join('\n')], `u${n}.csv`, { type: 'text/csv' });
+    fireEvent.change(d.getByLabelText('Ürün dosyası'), { target: { files: [file(5001)] } });
+    expect(await d.findByText('Dosyada 5001 satır var; bir seferde en çok 5000 satır alınır.')).toBeInTheDocument();
+    expect(d.queryByRole('button', { name: /^Ön izle/ })?.hasAttribute('disabled') ?? true).toBe(true);
+    fireEvent.change(d.getByLabelText('Ürün dosyası'), { target: { files: [file(5000)] } });
+    await user.click(await d.findByRole('button', { name: 'Ön izle (5000 satır)' }));
+    await waitFor(() => expect(api.find('POST', '/pos/menu/items-import')).toHaveLength(1));
+    expect(api.find('POST', '/pos/menu/items-import')[0].body.rows).toHaveLength(5000);
+  });
+
   it('zorunlu sütun eksikse sunucuya gitmez; iki dosya bırakılırsa uyarır', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(PATH, { ...signedIn, routes: routes({ 'POST /pos/menu/items-import': preview }) });

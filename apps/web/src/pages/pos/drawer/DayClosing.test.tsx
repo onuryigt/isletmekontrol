@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/client';
 import type { PosApi } from '../posApi';
 import { translate } from '../terminalWords';
-import { ClosePrompt, formatShare } from './DayClosing';
+import { formatShare } from './CountSummary';
+import { ClosePrompt } from './DayClosing';
 import dayClosingSource from './DayClosing.tsx?raw';
 import { ClosingResult, Drawer, type DrawerView } from './Drawer';
 import { Result } from './Report';
@@ -41,7 +42,7 @@ function show(initial: DrawerView, first: State) {
     view.rerender(<ClosingResult data={data} dismiss={lock}/>);
   });
   const view = render(<Drawer api={{ drawer: { get, post } } as unknown as PosApi} memberId="u" initial={initial} dismiss={dismiss} lock={lock} onDayEnd={onDayEnd}/>);
-  return { server, get, post, onDayEnd, unmount: view.unmount };
+  return { server, get, post, lock, onDayEnd, unmount: view.unmount };
 }
 const button = (name: string | RegExp) => screen.findByRole('button', { name });
 const prompt = async (name: string) => {
@@ -462,7 +463,7 @@ describe('Süre dolduğunda adisyon devri', () => {
 describe('Süresi dolmuş kasada kapanış hazırlığı', () => {
   const expired = { ...opened, till: { businessDate: today, acceptsUntil: opened.to, expired: true } };
   it('sayım yetkisi yokken de yalnız devir açılır, hedef ve gerekçe olmadan gönderilmez', async () => {
-    const { post } = show('cash', { ...expired, canCloseTill: false, canFinalizeDay: false,
+    const { post, lock } = show('cash', { ...expired, canCloseTill: false, canFinalizeDay: false,
       people: [{ id: 'u', name: 'Ayşe' }, { id: 'v', name: 'Deniz' }] });
     fireEvent.click(await screen.findByRole('tab', { name: 'Vardiya devri' }));
     expect(screen.queryByText(/Para girişi|Para çıkışı|Ara çekim|Çekmeceyi aç/)).toBeNull();
@@ -473,9 +474,11 @@ describe('Süresi dolmuş kasada kapanış hazırlığı', () => {
     fireEvent.mouseDown(screen.getByRole('combobox'));
     expect(screen.queryByRole('option', { name: 'Ayşe' })).toBeNull();
     fireEvent.click(await screen.findByRole('option', { name: 'Deniz' }));
+    post.mockResolvedValueOnce({ ok: true });
     fireEvent.click(save);
     await waitFor(() => expect(post).toHaveBeenCalledWith('/drawers/d/movements', { kind: 'HANDOVER', cashierId: 'v', reason: 'Vardiya sonu' }));
     expect(post).toHaveBeenCalledOnce();
+    expect(lock).toHaveBeenCalledOnce();
   });
 
   it('eski gideri düzeltmeye izin verir, yeni gider ve silme açılmaz', async () => {
@@ -485,6 +488,7 @@ describe('Süresi dolmuş kasada kapanış hazırlığı', () => {
     fireEvent.click(await button('Düzenle'));
     expect(screen.queryByText(/Gider ekle|Silmeyi onayla/)).toBeNull();
     fireEvent.change(screen.getByLabelText('Değişiklik / silme gerekçesi'), { target: { value: 'Fiş düzeltme' } });
+    post.mockResolvedValueOnce({ id: 'x' });
     fireEvent.click(await button('Düzeltmeyi onayla'));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/drawers/d/expenses', expect.objectContaining({ id: 'x', reason: 'Fiş düzeltme', remove: false })));
     expect(await button('Sayımı kaydet ve Z al')).toBeVisible();
@@ -591,4 +595,169 @@ it.each([true, false])('kurye devrinin yanıtı kaybolunca Z kararı güncel kas
   await endWithCount();
   await waitFor(() => expect(after.post).toHaveBeenCalledTimes(1));
   expect(after.post).toHaveBeenCalledWith('/day-end', expect.objectContaining({ cash: 16050, sessionId: 's' }));
+});
+
+describe('Onaylanan çevrimdışı kuyruk', () => {
+  const seen = { terminalId: 'k2', payments: 2, amount: 4500 };
+  const withQueues = (first: State, queues: typeof queue[], more: Partial<State> = {}): State => ({ ...first, carryOpenTicketDays: [],
+    control: { ...first.control, offline: offline(queues) }, tillControl: { ...checks, offline: { queues } }, ...more });
+  const ack = () => screen.findByLabelText('Bekleyemiyorum, bilerek kapat');
+  const closeTill = async () => {
+    fireEvent.click(await button('Yalnız kasayı kapat'));
+    fireEvent.click((await prompt('Yalnız kasayı kapat')).getByRole('button', { name: 'Sayımı kaydet' }));
+  };
+  const changedQueues = (queues: unknown) => new ApiError(409, 'Kuyruk değişti.', 'POS_OFFLINE_QUEUE_CHANGED', { queues });
+
+  it('yalnız kasayı kapatırken görülen liste üç alanla gider', async () => {
+    const { post } = show('close', withQueues(opened, [queue]));
+    fireEvent.click(await ack());
+    await closeTill();
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    expect(post.mock.calls[0][1]).toMatchObject({ endDay: false, offlineQueueAck: true, offlineQueueSeen: [seen] });
+    expect(post.mock.calls[0][1].offlineQueueSeen).toEqual([seen]);
+  });
+  it('sayım ve Z birlikte alınırken de liste gider', async () => {
+    const { post } = show('close', withQueues(opened, [queue]));
+    fireEvent.click(await ack());
+    await endWithCount();
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    expect(post.mock.calls[0][1].offlineQueueSeen).toEqual([seen]);
+  });
+  it('sayılmış ve unutulan gün bitirilirken liste gider', async () => {
+    const { post } = show('close', withQueues(counted, [queue], { unfinishedDays: [yesterday] }));
+    fireEvent.click(await ack());
+    fireEvent.click(await button(pastButton));
+    fireEvent.click((await prompt('Günü bitir')).getByRole('button', { name: 'Günü bitir ve Z al' }));
+    fireEvent.click((await prompt('Gün sonu')).getByRole('button', { name: 'Kapat' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Gün sonu' })).toBeNull());
+    // Bir gün için verilen onay öteki güne geçmez.
+    expect(await ack()).not.toBeChecked();
+    fireEvent.click(await ack());
+    fireEvent.click(await button(todayButton));
+    fireEvent.click((await prompt('Günü bitir')).getByRole('button', { name: 'Günü bitir ve Z al' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(post.mock.calls.map(call => call[1])).toEqual([yesterday, today].map(businessDate =>
+      ({ businessDate, print: false, offlineQueueAck: true, offlineQueueSeen: [seen] })));
+  });
+  it('kuyruk yokken boş liste gider, sonradan gelen ödeme sessizce geçmez', async () => {
+    const { post } = show('close', withQueues(counted, []));
+    fireEvent.click(await button(todayButton));
+    fireEvent.click((await prompt('Günü bitir')).getByRole('button', { name: 'Günü bitir ve Z al' }));
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    expect(post.mock.calls[0][1]).toEqual({ businessDate: today, print: false, offlineQueueAck: false, offlineQueueSeen: [] });
+  });
+  it('alanı tanımayan sunucuya liste gönderilmez', async () => {
+    const { post } = show('close', withQueues(opened, [queue], { carryOpenTicketDays: undefined }));
+    fireEvent.click(await ack());
+    await closeTill();
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    expect(post.mock.calls[0][1]).toHaveProperty('offlineQueueAck', true);
+    expect(post.mock.calls[0][1]).not.toHaveProperty('offlineQueueSeen');
+  });
+  it.each([
+    ['bildirim saati değişince', [{ ...queue, reportedAt: '2026-01-02T12:00:00Z' }], true], ['cihaz adı değişince', [{ ...queue, name: 'Teras' }], true],
+    ['ödeme sayısı değişince', [{ ...queue, payments: 3 }], false], ['yeni cihaz gelince', [queue, { ...queue, terminalId: 'k3' }], false],
+  ])('%s yenilemede onay (%j) doğru kalır', async (_name, queues, kept) => {
+    const { server, get } = show('close', withQueues(opened, [queue]));
+    fireEvent.click(await ack());
+    server.state = withQueues(opened, queues as typeof queue[]);
+    fireEvent.click(screen.getByText('Yenile'));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByText('Yenile')).toBeEnabled());
+    if (kept) expect(await ack()).toBeChecked(); else expect(await ack()).not.toBeChecked();
+  });
+  it('onay açıkken kuyruk boşalırsa kapanış sürer', async () => {
+    const { server, post } = show('close', withQueues(opened, [queue]));
+    fireEvent.click(await ack());
+    fireEvent.click(await button('Yalnız kasayı kapat'));
+    const ask = await prompt('Yalnız kasayı kapat');
+    server.state = withQueues(opened, []);
+    fireEvent.click(ask.getByRole('button', { name: 'Sayımı kaydet' }));
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    expect(screen.queryByText(/Kapanış bilgileri değişti/)).toBeNull();
+  });
+  it('boşalıp yeniden dolan kuyruk eski onayı almaz', async () => {
+    const { server, get } = show('close', withQueues(opened, [queue]));
+    fireEvent.click(await ack());
+    for (const [i, queues] of [[], [queue]].entries()) {
+      server.state = withQueues(opened, queues);
+      fireEvent.click(screen.getByText('Yenile'));
+      await waitFor(() => expect(get).toHaveBeenCalledTimes(i + 2));
+      await waitFor(() => expect(screen.getByText('Yenile')).toBeEnabled());
+    }
+    expect(await ack()).not.toBeChecked();
+  });
+  it.each(['kasa', 'gün'])('yazma anında tutar değiştiyse güncel liste görünür, yeniden onay istenir (%s)', async kind => {
+    const first = kind === 'kasa' ? opened : counted;
+    const { server, post } = show('close', withQueues(first, [queue]));
+    fireEvent.click(await ack());
+    post.mockRejectedValueOnce(changedQueues([{ ...queue, amount: 99900 }]));
+    const send = async () => {
+      if (kind === 'kasa') return closeTill();
+      fireEvent.click(await button(todayButton));
+      fireEvent.click((await prompt('Günü bitir')).getByRole('button', { name: 'Günü bitir ve Z al' }));
+    };
+    await send();
+    expect(await screen.findByText('Gönderilmemiş çevrimdışı ödemeler değişti. Listeyi inceleyip yeniden onaylayın.')).toBeVisible();
+    expect(await screen.findByText(/Bahçe tableti · 2 ödeme · ₺999,00/)).toBeVisible();
+    await waitFor(async () => expect(await ack()).toHaveFocus());
+    expect(await ack()).not.toBeChecked();
+    expect(post).toHaveBeenCalledOnce();
+    // Yeni onay, sunucunun döndürdüğü listeyledir.
+    server.state = withQueues(first, [{ ...queue, amount: 99900 }]);
+    fireEvent.click(await ack());
+    await send();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(post.mock.calls[1][1].offlineQueueSeen).toEqual([{ ...seen, amount: 99900 }]);
+  });
+  it('bozuk 409 yanıtında liste uydurulmaz, durum yenilenir', async () => {
+    const { get, post } = show('close', withQueues(opened, [queue]));
+    fireEvent.click(await ack());
+    post.mockRejectedValueOnce(changedQueues('yok'));
+    await closeTill();
+    expect(await screen.findByText(/Listeyi inceleyip yeniden onaylayın/)).toBeVisible();
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(await ack()).not.toBeChecked();
+  });
+});
+
+describe('Geçmiş günün açık adisyonları', () => {
+  // Dünün iş günü 2 Ocak'ın başladığı anda biter; sonradan açılan masa o günü durdurmaz.
+  const old = { id: 'a', name: 'Masa 7', openedAt: '2026-01-01T18:00:00Z', total: 600, unpaid: 300, stale: true };
+  const fresh = { ...old, id: 'b', name: 'Masa 9', openedAt: '2026-01-02T09:00:00Z', stale: false };
+  const note = /sonraki iş günü bitince devredilebilir/;
+  const past = (more: Partial<State>): State => ({ ...opened, unfinishedDays: [yesterday], control: { ...control, open: [old, fresh] }, ...more });
+
+  it('devredilemeyen günün yanında yalnız o günü durduran adisyonlar ve ne zaman devredileceği yazar', async () => {
+    show('close', past({ carryOpenTicketDays: [], carriesOpenTickets: true }));
+    const box = within(await screen.findByRole('group', { name: '1 Oca 2026' }));
+    expect(box.getByText(note)).toBeVisible();
+    expect(box.getByText(/Masa 7 .*Kalan ₺3,00/)).toBeVisible();
+    expect(box.queryByText(/Masa 9/)).toBeNull();
+    expect(box.getByRole('button', { name: pastButton })).toBeEnabled();
+  });
+  it.each<[string, Partial<State>]>([
+    ['süresi dolan günde', { carryOpenTicketDays: [yesterday] }], ['eski sunucuda', { carryOpenTicketDays: undefined }],
+    ['o güne ait adisyon yoksa', { carryOpenTicketDays: [], control: { ...control, open: [fresh] } }],
+  ])('%s uyarı görünmez', async (_name, fields) => {
+    show('close', past(fields));
+    expect(await button(pastButton)).toBeEnabled();
+    expect(screen.queryByText(note)).toBeNull();
+  });
+});
+
+describe('Yalnız sayılan kasanın ödeme dökümü', () => {
+  const paymentBreakdown = { currency: 'TRY', rows: [{ kind: 'MEAL_CARD', name: 'Yemek kartı', gross: 5000, refunded: 1000 }] };
+  it('dökümü gösterir ve günün tamamı olmadığını söyler', () => {
+    render(<Result data={{ ...result, currency: 'TRY', dayEnded: false, paymentBreakdown }}/>);
+    expect(within(screen.getByRole('table')).getByRole('row', { name: /Yemek kartı ₺50,00 ₺10,00 ₺40,00/ })).toBeVisible();
+    expect(screen.getByText('Yalnız sayılan kasanın ödemeleri gösterilir.')).toBeVisible();
+    expect(screen.queryByText(/döküm alınamadı/)).toBeNull();
+  });
+  it('gün sonunda ve dökümü olmayan eski sunucuda kasa notu yazmaz', () => {
+    const view = render(<Result data={{ ...result, currency: 'TRY', dayEnded: true, paymentBreakdown }}/>);
+    expect(screen.queryByText(/Yalnız sayılan kasanın/)).toBeNull();
+    view.rerender(<Result data={{ ...result, currency: 'TRY', dayEnded: false }}/>);
+    expect(screen.queryByText(/Yalnız sayılan kasanın/)).toBeNull();
+  });
 });

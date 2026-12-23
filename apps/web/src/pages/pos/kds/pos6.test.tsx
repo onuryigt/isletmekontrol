@@ -184,6 +184,16 @@ it('terminal köprü uyarısını ve hata kodunu verir, marşı açık numarası
   expect(retry).toHaveBeenCalledWith('print/jobs/x/retry', { expectedRevision: 'r1' });
 });
 
+it.each([true, false])('yazıcıya mesaj alanı ayara uyar: açık=%s', async printerMessages => {
+  const station = { kitchenGet: async () => ({ printers: [], indicator: {}, warnings: [], printerMessages }), streamHeaders: () => ({}), streamFetch: () => new Promise(() => {}) };
+  const summary = { ticketId: 't', lines: [], courseNames: [], coursesEnabled: false, courses: [], print: { pending: 0, printed: 0, failed: 0, noBridge: true, failures: [] } } as unknown as Summary;
+  render(<KitchenEvents api={station as never} settings={{} as never}><KitchenTools api={{} as unknown as PosApi} open toggle={() => { }} send={vi.fn()}
+    ticket={{ id: 't', number: 1 } as Ticket} summary={summary} disabled={false} /></KitchenEvents>);
+  await tick();
+  expect(screen.getByText(/Köprü yok/)).toBeInTheDocument();
+  expect(!!screen.queryByLabelText('Yazıcıya mesaj')).toBe(printerMessages);
+});
+
 it('müşteri ekranında ikramla kapanan sıfır tutarlı fişte ödeme ve para üstü yazmaz', async () => {
   vi.spyOn(device, 'get').mockResolvedValue({
     mode: 'DONE', business: { name: 'Deneme' }, serverNow: '2026-01-01T00:00:00Z', wifi: [], slides: [],

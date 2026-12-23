@@ -106,6 +106,7 @@ export function TableFooter({
   onBill,
   onSave,
   basket,
+  hintId,
   onClear,
   layout = 'primary',
   emphasize = false,
@@ -119,6 +120,8 @@ export function TableFooter({
   onBill(): void;
   onSave(): void;
   basket?: boolean;
+  /** Düğmenin neden kapalı olduğunu yazan öğe. */
+  hintId?: string;
   onClear(): void;
   layout?: 'primary' | 'tools';
   emphasize?: boolean;
@@ -144,7 +147,7 @@ export function TableFooter({
     </Stack>
   );
   return (
-    <Button variant={emphasize ? 'contained' : 'outlined'} color="inherit" startIcon={basket && !readOnly ? <SendOutlinedIcon /> : <SaveOutlinedIcon />} onClick={onSave} disabled={busy}
+    <Button variant={emphasize ? 'contained' : 'outlined'} color="inherit" startIcon={basket && !readOnly ? <SendOutlinedIcon /> : <SaveOutlinedIcon />} onClick={onSave} disabled={busy} aria-describedby={hintId}
       title={`Kaydet: ${AFTER_ORDER_LABEL[afterOrder]}`}
       aria-label={basket && !readOnly ? t('Adisyona ekle', 'Add to ticket') : `Kaydet ve ${AFTER_ORDER_LABEL[afterOrder].toLocaleLowerCase('tr')}`}
       sx={{

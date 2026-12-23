@@ -4,7 +4,7 @@ import { Box, Button, Dialog, DialogTitle, IconButton, TextField, Typography } f
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useDs } from '../../design/ds';
 import { useNoteKeyboardPolicy } from './OnScreenKeyboard';
-import { useLanguage } from './terminalLanguage';
+import { useSharedText } from './terminalLanguage';
 import { NoteKeys } from './NoteKeys';
 import { editNote } from './editNote';
 
@@ -34,7 +34,7 @@ export function NoteKeyboard(props: Props) {
 
 function RegisterNoteKeyboard({ children, value, onChange, label, maxLength, multiline = false, disabled }: Props) {
   const ds = useDs();
-  const { t } = useLanguage();
+  const t = useSharedText();
   const tablet = isTablet();
   const { policy, closeFieldKeyboard } = useNoteKeyboardPolicy();
   const title = useId();

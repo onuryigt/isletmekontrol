@@ -276,6 +276,7 @@ export async function recordDeliveryPayment(env: TotalsEnv & { role: TerminalRol
     data: {
       accountId: ctx.accountId, ticketId: t.id, kind: channel, name, amount, status: 'SUCCESS', source: 'DELIVERY',
       tendered: channel === 'CASH' ? amount : null, takenByMembershipId: ctx.membershipId, takenByName: ctx.staffName, settledAt: now,
+      terminalId: ctx.terminalId || null,
     },
   });
   // Teslim, paket panosunda açıkça verilen kapatma komutudur.
@@ -362,9 +363,9 @@ async function pay(env: PayEnv) {
     if (!allowed) throw bad('POS_OFFLINE_PAYMENT_KIND', tmsg('Çevrimdışı yalnız nakit alınır; {name} internet ister.', { name: method.name }), { kind: method.kind });
     if (mode !== 'AMOUNT' && mode !== 'FULL') throw bad('POS_OFFLINE_PAYMENT_MODE', tmsg('Çevrimdışı ödeme tutarla alınır; kalem ve kişi bölme internet ister.'));
   }
-  // Cihazın gördüğü kalan: farklıysa adisyon başka yerde değişmiştir; ödeme başka tutarla sessizce alınmaz.
+  // Cihazın gördüğü kalan: farklıysa ödeme başka tutarla sessizce alınmaz.
   if (dto.expectedRemaining !== undefined && dto.expectedRemaining !== remaining) {
-    throw conflict('POS_OFFLINE_PAY_STALE', tmsg('Adisyon bu ödemeden sonra başka cihazda değişti: kalan {remaining}, cihazda {expectedRemaining} görünüyordu.', { remaining: tl(Math.max(0, remaining)), expectedRemaining: tl(dto.expectedRemaining) }), {
+    throw conflict('POS_OFFLINE_PAY_STALE', tmsg('Ödeme işlenmedi: adisyonda kalan {remaining}, cihazda {expectedRemaining} görünüyordu.', { remaining: tl(Math.max(0, remaining)), expectedRemaining: tl(dto.expectedRemaining) }), {
       remaining: Math.max(0, remaining),
       expectedRemaining: dto.expectedRemaining,
       amount: dto.amount ?? null,
@@ -543,6 +544,8 @@ async function pay(env: PayEnv) {
       splitLabel,
       provider: method.provider,
       source,
+      // Kasa ve açılışı veritabanı kuralı bu cihazdan bulur.
+      terminalId: ctx.terminalId || null,
       requestedAt,
       settledAt,
       allocation: allocation.length ? (allocation as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
