@@ -1,0 +1,84 @@
+/**
+ * Kayıt formlarında isteğin tekrarı (docs/istek-tekrari.md). Taslak başına bir
+ * istek kimliği tutulur: yanıtı kaybolan kayıt yeniden gönderilince sunucu
+ * ikincisini yazmaz, ilkini `duplicate: true` ile döndürür.
+ */
+import { useMemo } from 'react';
+
+import { ApiError, type Api } from '../api/client';
+import { t } from '../i18n';
+import { newOpId } from '../pages/pos/posApi';
+
+interface Draft {
+  id: string;
+  path: string;
+  content: string;
+  /** Kayıt yazılmış olabilir ya da yazıldı: içerik değişse de kimlik değişmez. */
+  held: boolean;
+  /** Son yanıt kayboldu. */
+  uncertain: boolean;
+}
+
+export interface SafePostOptions {
+  /** Pencere tek kayıt içindir: kayıttan sonra dosya yüklenemezse yeniden kaydetmek aynı kaydı bulur. */
+  keepAfterSuccess?: boolean;
+}
+
+/** İsteğin yazılıp yazılmadığı bilinmiyor: ağ hatası, sunucu hatası ya da yarım kalan yanıt. */
+export const answerLost = (err: unknown): boolean => !(err instanceof ApiError) || err.status === 0 || err.status >= 500;
+
+/** Sunucu eski: `clientRequestId` alanını tanımıyor. Doğrulamada takılan istek hiçbir şey yazmaz. */
+function unknownField(err: ApiError): boolean {
+  const raw = (err.details as { message?: unknown } | undefined)?.message;
+  return err.status === 400 && [raw].flat().some((m) => typeof m === 'string' && /clientRequestId should not exist/.test(m));
+}
+
+export function createSafePost({ keepAfterSuccess = false }: SafePostOptions = {}) {
+  let draft: Draft | null = null;
+
+  return {
+    /** Son yanıt kayboldu mu: ekrandaki bakiye ilk isteğin sonucu olabilir, istemci sınırı uygulanmaz. */
+    uncertain: () => !!draft?.uncertain,
+
+    async post<T>(api: Pick<Api, 'post'>, path: string, body: object): Promise<T> {
+      const content = JSON.stringify(body);
+      if (!draft || draft.path !== path || (!draft.held && draft.content !== content)) {
+        draft = { id: newOpId(), path, content, held: false, uncertain: false };
+      }
+      const sent = draft;
+      sent.content = content;
+      try {
+        const saved = await api.post<T>(path, { ...body, clientRequestId: sent.id });
+        sent.uncertain = false;
+        sent.held = keepAfterSuccess;
+        if (!keepAfterSuccess && draft === sent) draft = null;
+        return saved;
+      } catch (err) {
+        if (answerLost(err)) {
+          sent.held = true;
+          sent.uncertain = true;
+          const base = err instanceof ApiError ? err : new ApiError(0, t('Sunucudan yanıt alınamadı.'));
+          throw new ApiError(base.status, `${base.message} ${t('Kayıt yapılmış olabilir. Aynı bilgilerle yeniden kaydedin; ikinci kayıt açılmaz. Vazgeçerseniz önce listeyi kontrol edin.')}`, base.code, base.details);
+        }
+        const known = err as ApiError;
+        if (known.code === 'REQUEST_ID_REUSED') {
+          if (draft === sent) draft = null;
+          throw new ApiError(known.status, t('Bu formun ilk hali daha önce kaydedilmiş; değişiklikler kaydedilmedi. Listeyi kontrol edin. Yeniden kaydederseniz ayrı bir kayıt açılır.'), known.code, known.details);
+        }
+        if (unknownField(known)) {
+          throw new ApiError(known.status, t('Kayıt yapılmadı: sistem güncelleniyor. Biraz sonra yeniden deneyin.'), known.code, known.details);
+        }
+        // Yetki ve doğrulama hatası ilk isteğin yazılmadığını kanıtlamaz: belirsiz taslağın kimliği korunur.
+        throw err;
+      }
+    },
+  };
+}
+
+export type SafePost = ReturnType<typeof createSafePost>;
+
+/** Formun ömrü boyunca aynı taslak. */
+export function useSafePost(options: SafePostOptions = {}): SafePost {
+  const keepAfterSuccess = !!options.keepAfterSuccess;
+  return useMemo(() => createSafePost({ keepAfterSuccess }), [keepAfterSuccess]);
+}
