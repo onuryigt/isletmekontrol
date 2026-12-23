@@ -99,6 +99,8 @@ export interface DecisionInput {
   refundedToday?: number;
   /** Aynı satışta bugün silinen alınmış ödemeler: iadelerle birlikte toplanır. */
   voidedToday?: number;
+  /** Silinen ödemenin bahşişi: müşteriye ödemeyle birlikte döner, sınıra girer. */
+  tip?: number;
   /** Alınmış ödemeyi silmede iade kuralı (hesap sahibi hariç herkese). */
   payoutRule?: { enabled: boolean; threshold: number } | null;
 }
@@ -149,8 +151,9 @@ export function decide(i: DecisionInput): Decision {
     }
   }
   const before = (i.refundedToday ?? 0) + (i.voidedToday ?? 0);
+  const out = i.amount + (i.tip ?? 0);
   const totalToday = () => i.voidedToday
-    ? tmsg('Bu satışta bugün iade edilen ve silinen ödemelerin toplamı {tutar} oluyor.', { tutar: tl(before + i.amount) })
+    ? tmsg('Bu satışta bugün iade edilen ve silinen ödemelerin toplamı {tutar} oluyor.', { tutar: tl(before + out) })
     : `Bu satışta bugünkü iadelerin toplamı ${tl(before + i.amount)} oluyor.`;
   if (!i.isApprover || (i.action === 'REFUND' && i.bindsApprover)) {
     if (i.rule?.enabled && (i.action === 'REFUND' ? before : 0) + i.amount >= i.rule.threshold && i.amount > 0) {
@@ -159,11 +162,12 @@ export function decide(i: DecisionInput): Decision {
       if (i.action === 'REFUND' && before && i.rule.threshold > 0) details.push(totalToday());
     }
   }
-  if (i.payoutRule && overRefundLimit(i.payoutRule, i.amount, before)) {
+  if (i.payoutRule && overRefundLimit(i.payoutRule, out, before)) {
     reasons.add('RULE');
     details.push(i.payoutRule.threshold > 0
       ? tmsg('Alınmış ödemeyi silmek iade gibidir: {tutar} ve üstü onay ister.', { tutar: tl(i.payoutRule.threshold) })
       : tmsg('Alınmış ödemeyi silmek iade gibidir: her zaman onay ister.'));
+    if (i.tip) details.push(tmsg('Ödemeyle birlikte {tutar} bahşiş de geri verilir.', { tutar: tl(i.tip) }));
     if (before && i.payoutRule.threshold > 0) details.push(totalToday());
   }
   return { required: reasons.size > 0, reasons: [...reasons], details };

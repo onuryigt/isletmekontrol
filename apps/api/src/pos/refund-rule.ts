@@ -34,7 +34,7 @@ export function paidOut(p: { kind: string; createdAt: Date }, t: { reopenedAt: D
 }
 
 /**
- * Satışta `since`ten beri silinen alınmış ödemeler. Silme anında olay kaydına
+ * Satışta `since`ten beri silinen alınmış ödemeler, bahşişleriyle. Silme anında olay kaydına
  * `paidOut` yazılır; uygulama ödemesinin iadesi için silinenler `refundedSince`
  * içindedir, burada yoktur. Cihazın reddettiği silme sayılmaz.
  */
@@ -42,8 +42,8 @@ export async function voidedSince(tx: Tx, ticketId: string, since: Date): Promis
   const events = await tx.posTicketEvent.findMany({ where: { ticketId, type: 'PAYMENT_VOID', createdAt: { gte: since }, payload: { path: ['paidOut'], equals: true } }, select: { payload: true } });
   if (!events.length) return 0;
   const ids = events.map((e) => (e.payload as { paymentId: string }).paymentId);
-  const sum = await tx.posTicketPayment.aggregate({ where: { ticketId, id: { in: ids }, status: { in: ['VOIDED', 'PENDING_DEVICE_VOID'] } }, _sum: { amount: true } });
-  return sum._sum.amount ?? 0;
+  const sum = await tx.posTicketPayment.aggregate({ where: { ticketId, id: { in: ids }, status: { in: ['VOIDED', 'PENDING_DEVICE_VOID'] } }, _sum: { amount: true, tip: true } });
+  return (sum._sum.amount ?? 0) + (sum._sum.tip ?? 0);
 }
 
 /** Satışta `since`ten beri iade edilen tutar: adisyon iadeleri (cihaz yanıtı beklenen dahil) ve uygulama ödemesinin iadeleri. */

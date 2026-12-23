@@ -918,6 +918,7 @@ const sozluk: Record<string, string> = {
   "Ödemeyi silmek için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu ödemeyi hesap sahibi silebilir.": "Das Löschen der Zahlung braucht eine Freigabe, aber es gibt keine freigebende Person mit PIN. Der Kontoinhaber kann diese Zahlung löschen.",
   "Alınmış ödemeyi silmek iade gibidir: {tutar} ve üstü onay ister.": "Das Löschen einer erhaltenen Zahlung gilt wie eine Erstattung: Ab {tutar} ist eine Freigabe erforderlich.",
   "Alınmış ödemeyi silmek iade gibidir: her zaman onay ister.": "Das Löschen einer erhaltenen Zahlung gilt wie eine Erstattung: Es ist immer eine Freigabe erforderlich.",
+  "Ödemeyle birlikte {tutar} bahşiş de geri verilir.": "Mit der Zahlung werden auch {tutar} Trinkgeld zurückgegeben.",
   "Bu satışta bugün iade edilen ve silinen ödemelerin toplamı {tutar} oluyor.": "Die heute bei diesem Verkauf erstatteten und gelöschten Zahlungen ergeben zusammen {tutar}.",
 };
 

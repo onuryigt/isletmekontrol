@@ -60,6 +60,9 @@ describe('POS-4 yetki, rol limiti ve onay kuralı', () => {
     expect(decide({ ...base, amount: 20_000, refundedToday: 10_000, voidedToday: 20_000 }).details.join(' ')).toContain('toplamı 500,00 ₺ oluyor');
     expect(decide({ ...base, amount: 93_500, payoutRule: { enabled: false, threshold: 0 } }).required).toBe(false);
     expect(decide({ ...base, amount: 93_500, payoutRule: null }).required).toBe(false);
+    // Bahşiş ödemeyle birlikte geri verilir.
+    expect(decide({ ...base, amount: 30_000, tip: 20_000 })).toMatchObject({ reasons: ['RULE'], details: [expect.any(String), 'Ödemeyle birlikte 200,00 ₺ bahşiş de geri verilir.'] });
+    expect(decide({ ...base, amount: 30_000, tip: 19_999 }).required).toBe(false);
     // Kasiyerde ödeme silmenin kendi kuralı da açıksa yine tek sebep.
     expect(decide({ ...base, amount: 93_500, isApprover: false, rule }).reasons).toEqual(['RULE']);
     expect(decide({ ...base, action: 'REFUND', payoutRule: null, bindsApprover: true, rule, amount: 20_000, voidedToday: 30_000 }).reasons).toEqual(['RULE']);

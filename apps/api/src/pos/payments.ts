@@ -676,7 +676,7 @@ async function paymentVoid(env: PayEnv) {
   const r = await takeReason(env, 'PAYMENT_VOID');
   // Yeniden açma onay istemez; para burada, ödeme silinince çıkar ve bir kez sorulur.
   const out = !env.refundGated && paidOut(p, env.t, now);
-  const approvalId = await gate(env, { action: 'PAYMENT_DELETE', amount: p.amount, paidOut: out, summary: `Ödeme silme: ${p.name} ${tl(p.amount)} · ${r.reason ?? ''}` });
+  const approvalId = await gate(env, { action: 'PAYMENT_DELETE', amount: p.amount, paidOut: out, tip: p.tip, summary: `Ödeme silme: ${p.name} ${tl(p.amount)} · ${r.reason ?? ''}` });
   const device = TERMINAL_SOURCES.includes(p.source);
   if (device && !env.terminal.available) {
     throw conflict('POS_VOID_TERMINAL_UNAVAILABLE', tmsg('Cihazdan alınan ödeme iptal edilmeden önce ödeme cihazı bağlanmalı.'));

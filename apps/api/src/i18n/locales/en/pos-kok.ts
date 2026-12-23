@@ -909,6 +909,7 @@ const sozluk: Record<string, string> = {
   "Ödemeyi silmek için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu ödemeyi hesap sahibi silebilir.": "Deleting this payment needs approval, but there is no approver with a PIN. The account owner can delete this payment.",
   "Alınmış ödemeyi silmek iade gibidir: {tutar} ve üstü onay ister.": "Deleting a received payment counts like a refund: {tutar} and above needs approval.",
   "Alınmış ödemeyi silmek iade gibidir: her zaman onay ister.": "Deleting a received payment counts like a refund: it always needs approval.",
+  "Ödemeyle birlikte {tutar} bahşiş de geri verilir.": "A {tutar} tip is also returned with the payment.",
   "Bu satışta bugün iade edilen ve silinen ödemelerin toplamı {tutar} oluyor.": "Payments refunded and deleted today on this sale add up to {tutar}.",
 };
 

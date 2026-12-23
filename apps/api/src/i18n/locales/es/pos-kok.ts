@@ -937,6 +937,7 @@ const sozluk: Record<string, string> = {
   "Ödemeyi silmek için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu ödemeyi hesap sahibi silebilir.": "Eliminar el pago requiere aprobación, pero no hay ningún aprobador con PIN. El titular de la cuenta puede eliminar este pago.",
   "Alınmış ödemeyi silmek iade gibidir: {tutar} ve üstü onay ister.": "Eliminar un pago recibido cuenta como un reembolso: a partir de {tutar} requiere aprobación.",
   "Alınmış ödemeyi silmek iade gibidir: her zaman onay ister.": "Eliminar un pago recibido cuenta como un reembolso: siempre requiere aprobación.",
+  "Ödemeyle birlikte {tutar} bahşiş de geri verilir.": "Con el pago también se devuelve una propina de {tutar}.",
   "Bu satışta bugün iade edilen ve silinen ödemelerin toplamı {tutar} oluyor.": "Los pagos reembolsados y eliminados hoy en esta venta suman {tutar}.",
 };
 

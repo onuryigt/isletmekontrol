@@ -253,6 +253,8 @@ interface GateInput {
   ruleOnly?: boolean;
   /** Alınmış ödemenin silinmesi: para kasadan çıkar, iade sınırı geçerlidir (`refund-rule.paidOut`). */
   paidOut?: boolean;
+  /** Ödemeyle birlikte silinen bahşiş: `amount`a katılmaz, iade sınırında sayılır. */
+  tip?: number;
   /** POS-4b: rolü kısıtlı indirim türü: kişinin rolü listede değilse işlem onaya düşer; onaylayanın rolü listede olmalı. */
   roleOnly?: { roleIds: string[]; name: string };
 }
@@ -307,7 +309,7 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
     refundedToday = await refundedSince(tx, env.t.id, today);
     if (second?.paymentVoidApproval) voidedToday = await voidedSince(tx, env.t.id, today);
   }
-  const d = decide({ action: i.action, amount: i.amount, percent: i.percent, hasPermission, isApprover, limit, usedToday, rule, bindsApprover, refundedToday, voidedToday, payoutRule });
+  const d = decide({ action: i.action, amount: i.amount, percent: i.percent, hasPermission, isApprover, limit, usedToday, rule, bindsApprover, refundedToday, voidedToday, payoutRule, tip: i.tip });
   const roleOk = (roleId: string) => !i.roleOnly || !i.roleOnly.roleIds.length || i.roleOnly.roleIds.includes(roleId);
   if (!roleOk(ctx.access.roleId)) {
     d.required = true;
@@ -324,7 +326,7 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
   if (!a) {
     const approvers = await approversFor(tx, ctx, permission, allows);
     // PIN'i olmayan bir yönetici şubeye uzaktan onaycı olarak seçilmiş olabilir. İadede ve iade sınırını aşan ödeme silmede hesap sahibi her zaman uzaktan onaylayabilir.
-    const ownerDecides = isRefund || overRefundLimit(payoutRule, i.amount, refundedToday + voidedToday);
+    const ownerDecides = isRefund || overRefundLimit(payoutRule, i.amount + (i.tip ?? 0), refundedToday + voidedToday);
     const others = (m: MemberAccess) => m.membershipId !== ctx.membershipId && allows(m);
     const away = approvers.length || (ownerDecides ? !ctx.terminalId : !policy) ? [] : remoteApprovers(await membersWithAccess(tx, ctx.accountId), branchOf(ctx), i.action, policy ?? defaults, others, ownerDecides);
     const available = approvers.length > 0 || away.length > 0;

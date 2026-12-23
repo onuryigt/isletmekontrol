@@ -154,6 +154,25 @@ describe('ödeme silmede ikinci onay', () => {
     expect(await approvals(t.id)).toHaveLength(1);
   });
 
+  it('ödemeyle birlikte silinen bahşiş de çıkan paradır: sınıra ve günlük toplama girer', async () => {
+    await k.putSettings({ tipsEnabled: true });
+    const tipped = async (parts: [amount: number, tip: number][]) => {
+      let t = await k.ticketWith(k.M(), [[k.items.kebap, 2]]);
+      for (const [amount, tip] of parts) t = (await cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'AMOUNT', amount, tip, tendered: amount + tip })).ticket;
+      return (await cmd(k.M(), t, REOPEN)).ticket;
+    };
+    const big = await tipped([[30_000, 20_000], [30_000, 0]]);
+    const need = await cmd(k.M(), big, del(big), 403);
+    expect(need).toMatchObject({ code: 'POS_APPROVAL_REQUIRED', amount: 30_000, reasons: ['RULE'] });
+    expect(need.details).toContain('Ödemeyle birlikte 200,00 ₺ bahşiş de geri verilir.');
+    expect((await cmd(k.M(), big, { ...del(big), ...byBoss })).ticket.paidTotal).toBe(30_000);
+
+    // 100 ve 150 bahşiş sınırın altında; ardından gelen 300 ile toplam 550 olur.
+    let t = await tipped([[10_000, 15_000], [30_000, 0], [20_000, 0]]);
+    t = (await cmd(k.M(), t, del(t, 0))).ticket;
+    expect((await cmd(k.M(), t, del(t, 1), 403)).details.join(' ')).toMatch(/550,00 ₺/);
+  });
+
   it('cihazda iptali gerçekleşmeyen ödeme toplama girmez', async () => {
     let t = await reopened([[k.items.kebap, 2]], [30_000, 30_000]);
     await k.db.query(`UPDATE pos_ticket_payments SET source = 'TERMINAL' WHERE id = $1`, [t.payments[0].id]);

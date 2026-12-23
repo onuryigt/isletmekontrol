@@ -943,6 +943,7 @@ const sozluk: Record<string, string> = {
   "Ödemeyi silmek için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu ödemeyi hesap sahibi silebilir.": "Для удаления оплаты нужно подтверждение, но нет подтверждающего с PIN. Эту оплату может удалить владелец аккаунта.",
   "Alınmış ödemeyi silmek iade gibidir: {tutar} ve üstü onay ister.": "Удаление полученной оплаты считается как возврат: от {tutar} нужно подтверждение.",
   "Alınmış ödemeyi silmek iade gibidir: her zaman onay ister.": "Удаление полученной оплаты считается как возврат: подтверждение нужно всегда.",
+  "Ödemeyle birlikte {tutar} bahşiş de geri verilir.": "Вместе с оплатой возвращаются и чаевые: {tutar}.",
   "Bu satışta bugün iade edilen ve silinen ödemelerin toplamı {tutar} oluyor.": "Сумма возвращённых и удалённых сегодня оплат по этой продаже составит {tutar}.",
 };
 
