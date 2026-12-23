@@ -80,6 +80,7 @@ const words: Record<string, [string, string, string, string, string, string]> = 
   'Waiter': ['Ober','Официант','Ofitsiant','Kelner','Ospătar','Konobar'],
   'Guests': ['Gasten','Гости','Mehmonlar','Goście','Oaspeți','Gosti'],
   'seats': ['plaatsen','мест','joy','miejsc','locuri','mesta'],
+  'Opening ticket': ['Bon openen', 'Открытие счёта', 'Hisob ochilmoqda', 'Otwieranie rachunku', 'Se deschide nota', 'Otvaranje računa'],
   'Open tickets': ['Open bonnen','Открытые счета','Ochiq hisoblar','Otwarte rachunki','Note deschise','Otvoreni računi'],
   'Open total': ['Open bedrag','Сумма','Jami','Suma','Total deschis','Ukupno'],
   'No open tickets.': ['Geen open bonnen.','Нет открытых счетов.','Ochiq hisob yo‘q.','Brak rachunków.','Fără note deschise.','Nema računa.'],

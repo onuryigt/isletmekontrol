@@ -597,6 +597,29 @@ describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
     expect(screen.getByRole('button', { name: 'Adisyon #12 devam et' })).toBeVisible();
   });
 
+  it('açmaktan vazgeçilen adisyonun geç yanıtı yeni satışı devralmaz', async () => {
+    const s = server();
+    const first = renderPos(s.routes);
+    await addTea();
+    first.unmount();
+    const old = { ...s.ticket!, id: 'old', number: 98 };
+    let finish!: (ticket: Ticket) => void;
+    const pending = new Promise<Ticket>(resolve => { finish = resolve; });
+    s.routes['GET /pos/tickets'] = [old];
+    s.routes['GET /pos/tickets/old'] = () => pending;
+    const api = renderPos(s.routes);
+    await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon #98 devam et' }));
+    await waitFor(() => expect(api.find('GET', '/pos/tickets/old')).toHaveLength(1));
+    expect(await screen.findByRole('dialog', { name: 'Adisyon açılıyor #98' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Çay, ₺15,00/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+    await addTea();
+    await act(async () => { finish(old); });
+    expect(screen.getByRole('heading', { name: 'Adisyon #12' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Adisyon #98' })).toBeNull();
+  });
+
   it('sayfa yenilenince açık adisyon "Bekleyenler"de (sunucuda açık kalır)', async () => {
     const s = server();
     s.routes['GET /pos/tickets'] = () => (s.ticket && s.ticket.status === 'OPEN' ? [s.ticket] : []);

@@ -1130,19 +1130,33 @@ export function SaleScreen({
     [api, onFatal, rt, lastKnownOpen, stillOpen, setDrawer],
   );
 
+  const resumeRequest = useRef(0);
+  const [opening, setOpening] = useState<string | null>(null);
+  useEffect(() => () => { resumeRequest.current += 1; }, []);
+  const cancelOpening = () => {
+    resumeRequest.current += 1;
+    setOpening(null);
+    if (ticket.server && !readOnly && !rt.offline) void lease.retry();
+  };
+
   const resume = useCallback(
     async (t: Ticket) => {
       setDrawer(null);
+      const request = ++resumeRequest.current;
+      const previous = serverRef.current?.id;
+      const stale = () => request !== resumeRequest.current || previous !== serverRef.current?.id;
       const local = rt.outbox.entries().find((e) => e.ticketId === t.id && e.kind === 'OPEN');
       if (local) {
         ticket.switchTo(rt.localTicket(local));
         setSelectedLineId(null);
         return;
       }
+      setOpening(ticketLabel(t));
       try {
         if (rt.offline) throw new TypeError('Çevrimdışı');
         const fresh = await api.getTicket(t.id);
-        if (fresh.status !== 'OPEN') {
+        if (stale()) return;
+        if (fresh.status !== 'OPEN' || rt.outbox.closedTickets().has(fresh.id)) {
           setNotice({ severity: 'warning', text: tr(`Adisyon #${fresh.number} artık açık değil.`, 'Ticket #{n} is closed.').replace('{n}', String(fresh.number)) });
           void loadOpen();
           return;
@@ -1150,8 +1164,13 @@ export function SaleScreen({
         ticket.switchTo(fresh);
         setSelectedLineId(null);
       } catch (err) {
+        if (stale()) {
+          onFatal(err);
+          return;
+        }
         if (classifyPosError(err) === 'network') {
           const known = rt.engine.knownTicket(t.id) ?? (await rt.snapshots.ticket(t.id)) ?? t;
+          if (stale()) return;
           if (known.status !== 'OPEN' || rt.outbox.closedTickets().has(known.id)) {
             setNotice({ severity: 'warning', text: tr(`Adisyon #${known.number} artık açık değil.`, 'Ticket #{n} is closed.').replace('{n}', String(known.number)) });
             void loadOpen();
@@ -1163,9 +1182,11 @@ export function SaleScreen({
           return;
         }
         fail(err);
+      } finally {
+        if (request === resumeRequest.current) setOpening(null);
       }
     },
-    [api, ticket, fail, loadOpen, rt, setDrawer, language, tr],
+    [api, ticket, fail, loadOpen, rt, setDrawer, language, tr, onFatal],
   );
 
   const saveCustomer = useCallback(async (customer: string | null) => {
@@ -1176,9 +1197,9 @@ export function SaleScreen({
   }, [send, onFatal]);
 
   // ---- Klavye ----
-  const dialogOpen = sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
+  const dialogOpen = !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
   // D1-14: açık pencere / giden komut kilidi bekletir; POS-10a: kesikte kuyruk boşalamaz, kilit yine düşer.
-  useIdleHold(dialogOpen || ticket.busy || (queued > 0 && online));
+  useIdleHold((dialogOpen && !opening) || ticket.busy || (queued > 0 && online));
   // POS-4: F4 seçili kalemin işlemleri, F6 adisyon işlemleri.
   const prompted = useRef<string | null>(null);
   useEffect(() => {
@@ -1827,6 +1848,14 @@ export function SaleScreen({
           </>}
         </DialogActions>
       </Dialog>
+      {opening && (
+        <Dialog open onClose={cancelOpening} aria-labelledby="pos-opening-title">
+          <DialogTitle id="pos-opening-title">{tr('Adisyon açılıyor', 'Opening ticket')} {opening}</DialogTitle>
+          <DialogActions>
+            <Button sx={{ minHeight: 48 }} onClick={cancelOpening}>{tr('Vazgeç', 'Cancel')}</Button>
+          </DialogActions>
+        </Dialog>
+      )}
       <Dialog open={!!leave || sending} onClose={sending ? undefined : () => setLeave(undefined)}>
         <DialogTitle>{leave ? tr('Gönderilmemiş kalemler', 'Unsaved items') : tr('Kaydediliyor…', 'Saving…')}</DialogTitle>
         {leave && <>
