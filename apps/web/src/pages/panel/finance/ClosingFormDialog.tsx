@@ -124,7 +124,8 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
   const lineKurus = otherLines.map((l) => kurusOf(declared[l.lineId] ?? '') ?? 0);
   const summary = closingSummary({ openingFloat: openingKurus + (c?.cashAdjustment ?? 0), countedCash: countedKurus, carryOver: carryKurus, cashExpenses: form.cashExpensesTotal, otherLines: lineKurus });
   const systemOf = new Map((c?.lines ?? []).map((l) => [l.lineId, l.system ?? null]));
-  const liveDiff = form.system ? summary.declaredTotal - form.system.total : null;
+  const carried = p.seesSystem ? form.carriedCollections?.total : null;
+  const liveDiff = form.system ? summary.declaredTotal - form.system.total - (carried ?? 0) : null;
 
   const save = useAccountMutation((api, vars: SaveVars) => {
     const denominations = mode === 'grid' ? form.denominations.map((value) => ({ value, count: Number(counts[value] ?? 0) || 0 })).filter((d) => d.count > 0) : [];
@@ -415,6 +416,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
                 {form.system ? (
                   <>
                     <Row label={translate('Sistem toplamı ({sourceLabel})', { sourceLabel: form.system.sourceLabel })} value={fmtMoney(form.system.total)} />
+                    {carried != null && <Row label={translate('Günler arası adisyon tahsilatı')} value={fmtMoney(carried)} />}
                     {form.system.unallocated !== 0 && <Row label={translate('Kaleme bağlanamayan satış')} value={fmtMoney(form.system.unallocated)} />}
                     <Row label={translate('Fark')} value={diffLabel(liveDiff, fmtMoney)} strong />
                     <Typography variant="body2" color="text.secondary">
