@@ -227,6 +227,8 @@ export interface Kasa {
   q: ReturnType<typeof within>;
   /** Cihazın kalıcı kuyruğu (sayfa kapansa da durur). */
   depo: IDBFactory;
+  /** Yalnız bu kasanın interneti kesik mi (yerel ağ çalışır). */
+  ag: { kopuk: boolean };
   kapat(): void;
 }
 
@@ -236,7 +238,9 @@ export type MenuSec = (terminalId: string) => SalePackage;
 function kasaAc(srv: Server, id: string, ad: string, rol: 'hub' | 'client', o: { depo?: IDBFactory; kartSonra?: boolean; menu?: MenuSec; masasiz?: boolean } = {}): Kasa {
   const terminal = { ...home.terminal, id, name: ad };
   const yanit = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const ag = { kopuk: false };
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (ag.kopuk) throw new TypeError('Failed to fetch');
     const path = new URL(String(input), 'http://test.local').pathname.replace(/^\/api/, '');
     if (!srv.net.down) {
       if (path === '/pos/hub') return yanit({ hub: { role: rol, terminalId: ANA, name: 'Kasa 1', epoch: 1, addresses: [], port: 1 } });
@@ -272,7 +276,7 @@ function kasaAc(srv: Server, id: string, ad: string, rol: 'hub' | 'client', o: {
     { container: host.appendChild(document.createElement('div')) },
   );
   return {
-    id, ad, depo, q: within(host),
+    id, ad, depo, ag, q: within(host),
     kapat: () => {
       r.unmount();
       host.remove();
@@ -383,6 +387,13 @@ export async function kes(s: Sahne) {
   s.srv.net.down = true;
   for (const k of [s.ana, s.ikinci]) if (k) await k.q.findByRole('button', { name: /^Bağlantı: Çevrimdışı/ }, { timeout: 20_000 });
   // Yayın kesintiyi söylemeden ikinci kasa ana kasa yolunu seçmez.
+  await waitFor(() => expect(oku<Json>(HUB_KEYS.state, {}).hub?.cloud).toBe('offline'), { timeout: 20_000 });
+}
+
+/** Yalnız ana kasanın interneti kesilir; ikinci kasa sunucuya da ana kasaya da ulaşır. */
+export async function anaKasayiKes(s: Sahne) {
+  s.ana.ag.kopuk = true;
+  await s.ana.q.findByRole('button', { name: /^Bağlantı: Çevrimdışı/ }, { timeout: 30_000 });
   await waitFor(() => expect(oku<Json>(HUB_KEYS.state, {}).hub?.cloud).toBe('offline'), { timeout: 20_000 });
 }
 

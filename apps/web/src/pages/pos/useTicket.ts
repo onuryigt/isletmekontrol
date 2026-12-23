@@ -79,6 +79,12 @@ export interface UseTicket {
 
 const newer = (prev: LocalTicket | null, t: Ticket): LocalTicket => (!prev || prev.localOnly || prev.id !== t.id || t.version >= prev.version ? t : prev);
 
+const PAID_ELSEWHERE = {
+  tr: 'Başka kasada bu hesaptan ödeme alınmış. Para almayın. Bağlantı gelince ödeme geçmişini kontrol edin.',
+  en: 'Another till has taken a payment for this bill. Do not collect payment. Check the payment history when the connection returns.',
+  vars: {} as Record<string, string>,
+};
+
 export function useTicket(
   api: PosApi,
   items: ReadonlyMap<string, SaleItem>,
@@ -448,8 +454,7 @@ export function useTicket(
           const paidElsewhere = !h && r.response.code === 'PAY_STALE' && r.response.paidElsewhere === true;
           const closed = r.response.code === 'TICKET_CLOSED' || rest === 0;
           const words: { tr: string; en: string; vars: Record<string, string> } | null = busy || closed || seen?.localPriceIssue ? null
-            : paidElsewhere ? { tr: 'Başka kasada bu hesaptan ödeme alınmış. Para almayın. Bağlantı gelince ödeme geçmişini kontrol edin.',
-              en: 'Another till has taken a payment for this bill. Do not collect payment. Check the payment history when the connection returns.', vars: {} }
+            : paidElsewhere ? PAID_ELSEWHERE
             : rest !== null ? { tr: 'Hesap ana kasada değişmiş: kalan {kalan}. Para almayın, önce tutarı yeniden girin.',
               en: 'The bill changed on the main till: {kalan} remaining. Do not collect payment before entering the amount again.', vars: { kalan: fmtMoney(rest) } }
             : null;
@@ -641,6 +646,10 @@ export function useTicket(
             (cmd.matchLater && (!o.queue || !rt.policy.cardLater)) ||
             ((!o.queue || cmd.matchLater) && (!unchanged(current) || !unchanged(serverRef.current)))) {
           throw new ApiError(409, 'Adisyon veya kasiyer değişti. Ödeme gönderilmedi.', 'POS_PAY_CHANGED');
+        }
+        // Yalnız ana kasa kesikse sunucudaki kalan eskidir: ana kasada bekleyen para henüz ona ulaşmadı.
+        if (!o.queue && rt.hub.route === 'hub' && Object.keys(rt.hub.mirror.get(ticketId)?.paidOps ?? {}).length) {
+          throw new ApiError(409, PAID_ELSEWHERE.tr, 'POS_HUB_PAY_STALE', { words: PAID_ELSEWHERE });
         }
       };
       await rt.verifyBeforePayment(ticketId);
