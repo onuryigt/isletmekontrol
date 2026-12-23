@@ -1,3 +1,4 @@
+import { useLegacyMenu } from './useLegacyMenu';
 import { touchKeyboardDevice } from './keyboardPolicy';
 import { fmtMoney } from '../../lib/format';
 import { lineNet } from './TicketOpsView';
@@ -142,8 +143,20 @@ export function SaleScreen({
   const rt = off.rt;
   const online = !off.offline;
   const now = useClock(30_000);
-  const { pkg, error: pkgError, loading: pkgLoading, refresh: refreshPkg } = useSalePackage(initialTicket?.tableId ? () => api.delivery.menu('DINE_IN') : api.menu, terminal.id, onFatal);
+  const [tablePrices, setTablePrices] = useState(!!initialTicket?.tableId);
+  const { pkg: verifiedMenu, error: pkgError, loading: pkgLoading, refresh: refreshPkg } = useSalePackage(
+    tablePrices ? () => api.delivery.menu('DINE_IN') : api.menu, terminal.id, onFatal,
+    tablePrices ? 'DINE_IN' : 'TAKEAWAY',
+  );
 
+  const legacy = useLegacyMenu(terminal.id, tablePrices ? 'DINE_IN' : 'TAKEAWAY',
+    !verifiedMenu && off.offline && rt.policy.enabled && classifyPosError(pkgError) === 'network');
+  const pkg = verifiedMenu ?? legacy.pkg;
+  const wasOffline = useRef(off.offline);
+  useEffect(() => {
+    if (wasOffline.current && !off.offline && !verifiedMenu) void refreshPkg();
+    wasOffline.current = off.offline;
+  }, [off.offline, verifiedMenu, refreshPkg]);
   const narrow = useMediaQuery('(max-width:599px)');
   const wide = useMediaQuery('(min-width:900px)');
   const phone = settings.layout === 'PHONE' || (settings.layout === 'AUTO' && narrow);
@@ -258,6 +271,8 @@ export function SaleScreen({
     [liveHub, api, ticket.adopt, refreshPkg],
   );
   const tableMode = !!ticket.server?.tableId;
+  // Bekleyen hesaba geçişte eski kanalın fiyatlarıyla bir kare bile gösterme.
+  if (tablePrices !== tableMode) setTablePrices(tableMode);
   const occupied = ticket.busy || (ticket.server?.status === 'OPEN' && !!lines.length);
   useEffect(() => { onOccupied?.(occupied); }, [occupied, onOccupied]);
   const [guestOpen, setGuestOpen] = useState(false);
@@ -1218,7 +1233,7 @@ export function SaleScreen({
   }, [send, onFatal]);
 
   // ---- Klavye ----
-  const dialogOpen = !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
+  const dialogOpen = legacy.open || !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
   // D1-14: açık pencere / giden komut kilidi bekletir; POS-10a: kesikte kuyruk boşalamaz, kilit yine düşer.
   useIdleHold((dialogOpen && !opening) || ticket.busy || (queued > 0 && online));
   // POS-4: F4 seçili kalemin işlemleri, F6 adisyon işlemleri.
@@ -1573,7 +1588,7 @@ export function SaleScreen({
           }}
         />
         <CatalogPane
-          tabs={tabs}
+          tabs={legacy.notice ? <>{tabs}{legacy.notice}</> : tabs}
           subtract={subtract}
           readOnly={readOnly}
           items={visible}
@@ -1585,7 +1600,7 @@ export function SaleScreen({
           onAdd={addItem}
           inTicket={inTicket}
           loading={pkgLoading}
-          error={pkgError}
+          error={legacy.notice ? null : pkgError}
           nav={nav}
           category={category}
           sub={sub}

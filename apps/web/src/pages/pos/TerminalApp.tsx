@@ -110,18 +110,19 @@ export function TerminalApp({
   // POS-10a: satış paketi cihazda yoksa açılışta (masa planındayken de) bir kez indirilir; yoksa
   // satış ekranı hiç açılmadan kesinti başlarsa çevrimdışı katalog boş kalır (§5 anlık görüntüler).
   useEffect(() => {
-    if (readCachedPackage(home.terminal.id)) return;
     let stopped = false;
-    api.menu().then(
-      (p) => {
-        if (!stopped && p && Array.isArray(p.items) && !readCachedPackage(home.terminal.id)) writeCachedPackage(p);
-      },
-      () => undefined,
-    );
-    return () => {
-      stopped = true;
+    const warm = (channel: 'TAKEAWAY' | 'DINE_IN') => {
+      if (readCachedPackage(home.terminal.id, channel)) return;
+      const request = channel === 'DINE_IN' ? api.delivery.menu(channel) : api.menu();
+      void request.then(p => {
+        if (!stopped && p?.terminal?.id === home.terminal.id && Array.isArray(p.items) &&
+            !readCachedPackage(home.terminal.id, channel)) writeCachedPackage(p, channel);
+      }, () => undefined);
     };
-  }, [api, home.terminal.id]);
+    warm('TAKEAWAY');
+    if (tableSales) warm('DINE_IN');
+    return () => { stopped = true; };
+  }, [api, home.terminal.id, tableSales]);
 
   const [route] = useState(() => new URLSearchParams(window.location.search).get('ekran'));
   const [view, setView] = useState<View>(() => (tableSales && (destination === 'floor' || route === 'masalar' || (settings.startPage === 'TABLES' && !(route === 'hizli' && settings.quickSales))) ? { kind: 'floor' } : { kind: 'sale', ticket: null, key: ++viewSeq }));

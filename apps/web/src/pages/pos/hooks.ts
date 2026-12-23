@@ -1,9 +1,10 @@
 /** Satış ekranının küçük kancaları: saat, çevrimiçi durumu, hareketsizlik kilidi, satış paketi. */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { classifyPosError } from './posApi';
 import type { SalePackage } from '../../lib/pos';
 import { normalizePackage } from '../../lib/posOptions';
-import { readCachedPackage, writeCachedPackage } from '../../lib/posTerminal';
+import { readCachedPackage, writeCachedPackage, type SaleChannel } from '../../lib/posTerminal';
 
 export function useClock(stepMs = 1000) {
   const [now, setNow] = useState(() => new Date());
@@ -86,39 +87,53 @@ export const PACKAGE_REFRESH_MS = 60_000;
  * Satış paketi: cihazdaki son paketle anında başlar, arka planda tazeler;
  * 60 sn'de bir ve pencere odağa gelince yeniden yükler.
  */
-export function useSalePackage(load: () => Promise<SalePackage>, terminalId: string | undefined, onError: (err: unknown) => void) {
-  // Eski önbellekteki paket POS-2 alanlarını taşımayabilir: varsayılanlarla tamamlanır.
-  const [pkg, setPkg] = useState<SalePackage | null>(() => {
-    const cached = readCachedPackage(terminalId);
+export function useSalePackage(load: () => Promise<SalePackage>, terminalId: string | undefined, onError: (err: unknown) => void, channel: SaleChannel = 'TAKEAWAY') {
+  // Eşleme değiştiği ilk çizimde bile eski kasanın paketi görünmemeli.
+  const initial = useMemo(() => {
+    const cached = terminalId ? readCachedPackage(terminalId, channel) : null;
     return cached ? normalizePackage(cached) : null;
-  });
+  }, [terminalId, channel]);
+  const [stored, setStored] = useState({ channel, terminalId, pkg: initial });
+  const pkg = stored.channel === channel && stored.terminalId === terminalId ? stored.pkg : initial;
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const loadRef = useRef(load);
   loadRef.current = load;
   const errRef = useRef(onError);
   errRef.current = onError;
-  const versionRef = useRef(pkg?.version);
   const refreshRef = useRef<() => Promise<void>>(async () => undefined);
 
   useEffect(() => {
     let stopped = false;
+    let latest = 0;
+    let version = initial?.version;
+    setStored({ channel, terminalId, pkg: initial });
+    setError(null);
+    setLoading(true);
     async function refresh() {
+      const request = ++latest;
       try {
         const next = await loadRef.current();
-        if (stopped || !next) return;
+        if (stopped || request !== latest || !next) return;
+        if (!terminalId || next.terminal?.id !== terminalId) throw new Error('Ürün listesi bu kasaya ait değil.');
         setError(null);
-        if (next.version !== versionRef.current) {
-          versionRef.current = next.version;
-          setPkg(normalizePackage(next));
-          writeCachedPackage(next);
+        if (next.version !== version) {
+          setStored({ channel, terminalId, pkg: normalizePackage(next) });
+          version = next.version;
+          writeCachedPackage(next, channel);
         }
       } catch (err) {
         if (stopped) return;
+        if (request !== latest) {
+          // Eski bağlantı hatası güncel menüyü bozmasın. Yetki kaybı yine işlenir.
+          const kind = classifyPosError(err);
+          if (kind !== 'network' && kind !== 'other') errRef.current(err);
+          return;
+        }
         setError(err);
         errRef.current(err);
       } finally {
-        if (!stopped) setLoading(false);
+        if (!stopped && request === latest) setLoading(false);
       }
     }
     refreshRef.current = refresh;
@@ -131,7 +146,7 @@ export function useSalePackage(load: () => Promise<SalePackage>, terminalId: str
       clearInterval(timer);
       window.removeEventListener('focus', onFocus);
     };
-  }, []);
+  }, [terminalId, channel, initial]);
 
   // POS-3: canlı `menu` olayında (tükendi) beklemeden yeniden okunur.
   const refresh = useCallback(() => refreshRef.current(), []);

@@ -11,6 +11,8 @@ import { FONT_DISPLAY } from '../../design/tokens';
 import { fmtMoney } from '../../lib/format';
 import type { SaleItem } from '../../lib/pos';
 import { MAX_QUANTITY } from '../../lib/posCatalog';
+import { productFood } from './productFood';
+import { useLanguage } from './terminalLanguage';
 import { NoteField } from './NoteEditor';
 import { displayNumberSx, Kbd, QtyStepper } from './ui';
 
@@ -32,6 +34,8 @@ export function DetailAddDialog({
   onSubmit(v: { quantity: number; note: string | null }): void;
 }) {
   const ds = useDs();
+  const { t } = useLanguage();
+  const food = productFood(item, t);
   const [qty, setQty] = useState(Math.max(1, Math.round(initialQuantity)));
   const [note, setNote] = useState('');
   const submit = (e?: FormEvent) => {
@@ -49,6 +53,7 @@ export function DetailAddDialog({
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             Ayrıntıyla ekle · {fmtMoney(item.price)}
           </Typography>
+          {food && <Typography sx={{ mb: 1.5, fontWeight: 600, overflowWrap: 'anywhere' }}>{food}</Typography>}
           <NoteField value={note} onChange={setNote} presets={presets} autoFocus onSubmit={() => submit()} />
           <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mt: 2.5 }}>
             <Typography fontWeight={700}>Adet</Typography>

@@ -9,9 +9,9 @@ import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { POS_TERMINAL_KEY } from '../../lib/posTerminal';
+import { POS_PACKAGE_KEY, POS_TERMINAL_KEY, writeCachedPackage } from '../../lib/posTerminal';
 import { createPosDb } from './offline/idb';
-import { type Json, offlineServer, renderPos } from './offlineTestKit';
+import { type Json, offlineServer, renderPos, pkg } from './offlineTestKit';
 
 afterEach(() => {
   sessionStorage.clear();
@@ -77,6 +77,38 @@ describe('çevrimdışı satış (POS-10a)', () => {
     // Kesinti raporu sunucuya gider.
     await waitFor(() => expect(srv.reports).toHaveLength(1));
     expect(srv.reports[0]).toMatchObject({ test: false, queued: 4, sent: 4, conflicts: 0 });
+  });
+
+  it('güncelleme sonrası kesintide eski fiyat yalnız onaylanan türde açılır ve tekrar bağlanınca doğrulanır', async () => {
+    const srv = offlineServer({ replay: true });
+    const factory = new IDBFactory();
+    const first = renderPos(srv, { signedIn: true, factory });
+    await screen.findByRole('button', { name: /^Çay, ₺/ });
+    srv.net.down = true;
+    await userEvent.click(screen.getByRole('button', { name: /^Çay, ₺/ }));
+    await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 2 işlem/);
+    first.unmount();
+    writeCachedPackage(null);
+    localStorage.setItem(POS_PACKAGE_KEY, JSON.stringify({ ...pkg, items: pkg.items.map(i => i.name === 'Çay' ? { ...i, price: 1200 } : i) }));
+    renderPos(srv, { signedIn: true, factory });
+    const review = await screen.findByRole('button', { name: 'Eski fiyatları incele' });
+    expect(screen.queryByRole('button', { name: /^Tost, ₺/ })).toBeNull();
+    await userEvent.click(review);
+    const dialog = await screen.findByRole('dialog', { name: 'Eski fiyatları incele' });
+    expect(dialog).toHaveTextContent('Çay');
+    expect(dialog).toHaveTextContent('₺12,00');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
+    expect(screen.queryByRole('button', { name: /^Tost, ₺/ })).toBeNull();
+    await userEvent.click(review);
+    await userEvent.click(await screen.findByRole('button', { name: 'Hızlı satış fiyatlarını doğruluyorum' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Tost, ₺/ }));
+    expect(await screen.findByText(/Fiyatlar güncel olmayabilir/)).toBeVisible();
+    await indicator(/^Bağlantı: Çevrimdışı, kuyrukta 3 işlem/);
+    srv.net.down = false;
+    await waitFor(() => expect(srv.applied).toHaveLength(2));
+    expect(await screen.findByRole('button', { name: /^Çay, ₺15,00/ })).toBeVisible();
+    await waitFor(() => expect(screen.queryByText(/Fiyatlar güncel olmayabilir/)).toBeNull());
+    expect(srv.opens).toHaveLength(1);
   });
 
   it('sayfa kesikken yenilenince ekran son bilinen hallerle açılır ve kuyruktaki ürünler yeniden görünür; bağlantı gelince gönderilir (toplu uç yoksa tek tek)', async () => {

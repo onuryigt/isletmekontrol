@@ -545,6 +545,49 @@ describe('ekran klavyesi (D1-12)', () => {
 });
 
 describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
+  it('bekleyen masaya geçince eski kalem 15 TL kalır, yeni kalem 25 TL, ödeme yalnız masaya 40 TL', async () => {
+    const s = server();
+    const first = renderPos(s.routes);
+    await addTea();
+    first.unmount();
+    let other = { ...s.ticket!, id: 'other', number: 98, tableId: 'table', tableName: 'Masa 5', orderType: 'DINE_IN' };
+    s.routes['GET /pos/tickets'] = [other];
+    s.routes['GET /pos/tickets/other'] = () => other;
+    const commands: FakeRequest[] = [];
+    s.routes['POST /pos/tickets/other/commands'] = (req: FakeRequest) => {
+      commands.push(req);
+      if (req.body.type === 'ADD_ITEM') {
+        const current = { ...other.lines[0], id: 'l2', unitPrice: 2500, total: 2500, displayUnitPrice: 2500, displayTotal: 2500 };
+        other = { ...other, version: other.version + 1, itemCount: 2, total: 4000, lines: [...other.lines, current] };
+      } else if (req.body.type === 'PAY') {
+        other = { ...other, version: other.version + 1, status: 'PAID', paidTotal: 4000, closedAt: new Date().toISOString() };
+      }
+      return { ticket: other, duplicate: false };
+    };
+    s.routes['GET /pos/menu/terminal'] = (req: FakeRequest) => {
+      const pkg = pkgOf(METHODS);
+      return req.query.get('channel') === 'DINE_IN'
+        ? { ...pkg, items: pkg.items.map(i => ({ ...i, price: 2500 })) } : pkg;
+    };
+    renderPos(s.routes);
+    expect(await screen.findByRole('button', { name: /^Çay, ₺15,00/ })).toBeVisible();
+    await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon #98 devam et' }));
+    expect(await screen.findByRole('button', { name: /^Çay, ₺25,00/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Çay, ₺15,00/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /^Çay, ₺25,00/ }));
+    await waitFor(() => expect(commands[0]?.body).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_CAY }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Kredi kartı ile öde' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Kredi kartı ile öde' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Kredi kartı ile ödeme' });
+    expect(confirm).toHaveTextContent('₺40,00');
+    expect(commands).toHaveLength(1);
+    await userEvent.click(within(confirm).getByRole('button', { name: /Cihazda onaylandı, kaydet/ }));
+    await waitFor(() => expect(commands[1]?.body).toMatchObject({ type: 'PAY', amount: 4000, paymentMethodId: PM_CARD, externalCardConfirmed: true }));
+    expect(commands).toHaveLength(2);
+    expect(s.commands.filter(r => r.body.type === 'PAY')).toHaveLength(0);
+  });
+
   it('çevrimdışıyken göstergede kuyruktaki işlem sayısı (POS-10a göstergesi); köprü yeteneği yoksa "köprü yok"; kesikte kilit düşer, oturum iptali kuyruk gidince', async () => {
     const api = renderPos(server().routes, { signedIn: true, idleMs: 30_000 });
     const tea = await screen.findByRole('button', { name: /^Çay, ₺15,00/ });

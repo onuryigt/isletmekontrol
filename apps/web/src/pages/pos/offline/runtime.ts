@@ -341,7 +341,7 @@ export class OfflineRuntime {
       knownTickets: () => this.engine.knownTickets(),
       localTicket: (e) => this.localTicket(e),
       itemName: (id) => this.itemNames.get(id),
-      menu: () => this.hubMenu(),
+      menu: table => this.hubMenu(table),
       lineAlias: (tmp) => {
         const real = this.engine.alias(tmp);
         return real === tmp ? undefined : real;
@@ -580,6 +580,7 @@ export class OfflineRuntime {
   setTerminal(id: string) {
     if (id === this.terminalId) return;
     this.terminalId = id;
+    this.menuCache = null;
     this.resetQueueReport();
     void this.hub.refresh();
   }
@@ -597,18 +598,19 @@ export class OfflineRuntime {
     };
   }
 
-  private menuCache: { at: number; menu: HubMenu | undefined } | null = null;
+  private menuCache: { table: boolean; at: number; menu: HubMenu | undefined } | null = null;
 
   /**
    * Ana kasa: başka cihazın kalemlerini tamamlamak için kendi menü paketi
    * (kasada saklanan son paket; en çok 30 sn'de bir yeniden okunur).
    */
-  private hubMenu(): HubMenu | undefined {
+  private hubMenu(table: boolean): HubMenu | undefined {
     const n = Date.now();
-    if (this.menuCache && n - this.menuCache.at < 30_000) return this.menuCache.menu;
-    const pkg = readCachedPackage(this.terminalId || undefined);
+    if (!this.terminalId) return undefined;
+    if (this.menuCache?.table === table && n - this.menuCache.at < 30_000) return this.menuCache.menu;
+    const pkg = readCachedPackage(this.terminalId, table ? 'DINE_IN' : 'TAKEAWAY');
     const menu = pkg ? { items: new Map(pkg.items.map((i) => [i.id, i])), groups: new Map((pkg.optionGroups ?? []).map((g) => [g.id, g])) } : undefined;
-    this.menuCache = { at: n, menu };
+    this.menuCache = { table, at: n, menu };
     return menu;
   }
 
