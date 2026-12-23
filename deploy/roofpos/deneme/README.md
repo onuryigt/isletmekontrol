@@ -182,6 +182,28 @@ Depo gizliye alınırsa 1. komuttaki adres çalışmaz. O zaman sürüm önce su
 (`git -C /opt/isletmekontrol fetch --no-write-fetch-head origin <dal>`), 1. komutta GitHub adresi yerine
 `--upload-pack "runuser -u $(stat -c %U /opt/isletmekontrol) -- git-upload-pack" /opt/isletmekontrol` yazılır (git, başka kullanıcının klasörünü root'a doğrudan okutmaz).
 
+## HQ'yu açmak (şirket sahibi)
+
+`hq.roofpos.com` yalnız şirket sahibine açılır ve hazır parolası yoktur. Güncel sürüm kurulduktan sonra (`roofpos-otomatik durum` → `GÜNCEL`)
+root olarak tek komut yapıştırılır. `<commit>` hazır komutta dolu gelir; dosya, otomatik yayının indirdiği kopyadan alınır.
+
+```sh
+(S=<commit>; D=/root/roofpos-kur; umask 077; mkdir -p $D/$S && { git -C $D/depo.git cat-file -e $S^{commit} 2>/dev/null || GIT_TERMINAL_PROMPT=0 git -C $D/depo.git fetch -q --depth 1 https://github.com/onuryigt/isletmekontrol.git $S; } && git -C $D/depo.git archive -o $D/$S.tar $S deploy && tar -xf $D/$S.tar -C $D/$S && rm $D/$S.tar && exec python3 -IB $D/$S/deploy/roofpos/deneme/hq.py; echo 'SONUÇ: BAŞLAMADI. Hiçbir şey değişmedi. Aynı komutu yineleyin.')
+```
+
+Şirket e-postasını (`@theroofglobal.com`), ilk seferde adı ve onayı sorar. Hesabı açar, iki adresi denetler, HQ'yu açar ve ekrana 30 dakikalık, tek kullanımlık
+bir bağlantı yazar. Sonra: bağlantıyı aç, parola belirle, `hq.roofpos.com` adresinde gir, telefondaki doğrulayıcı uygulamayla eşle.
+**Bu komutun çıktısını kimseye göndermeyin; bağlantı parola kadar gizlidir.** Hata çıktısında (`SONUÇ: TAMAMLANMADI`) bağlantı yoktur, o gönderilebilir.
+
+- Yeniden çalıştırılabilir: parolayı, doğrulayıcıyı ve HQ'yu bozmaz, yalnız yeni bağlantı verir. Denemede e-posta gitmediği için **unutulan parola da böyle yenilenir**.
+- Otomatik yayınla aynı kilidi kullanır; güncelleme sürerken başlamaz. Site eski sürümdeyse de başlamaz: eski sürümde parola sayfası denemede kapalıdır.
+- `migrate` kapsayıcısının dış ağa yolu yoktur, açılmaz. İki adresin yanıtını sunucu HTTPS ile toplar, kararı `roofpos-owner.js` aynı kurallarla verir.
+- Hesap ve HQ bağı veritabanındadır: otomatik güncellemede ve `kur.py ornek-yenile` sonrasında kalır, yalnız `kur.py kaldir` siler.
+- Satış, işletme girişi ve otomatik yayın etkilenmez. Yalnız yönetim oturumları kapanır; `team.roofpos.com` da aynı anda çalışmaya başlar.
+
+Telefon kaybolursa doğrulayıcıyı sıfırlamak için (`/opt/roofpos-deneme` içinde, sahibin e-postasıyla):
+`docker compose -p roofpos-deneme --env-file .env -f docker-compose.yml -f deneme.yml run --rm --no-deps migrate node scripts/platform-admin.js 2fa-sifirla <e-posta>`
+
 ## Giriş
 
 - Sahip: `demo@kiyikahve.test`. Personel: `ad.soyad@kiyikahve.test`, ör. `mert.yilmaz@kiyikahve.test` (şube müdürü), `elif.koc@kiyikahve.test` (kasiyer). Bütün örnek personelin parolası aynıdır.
@@ -217,7 +239,7 @@ Bütün adreslerde `X-Robots-Tag: noindex` ve her şeyi kapatan `robots.txt`; si
 
 ## Tanıtım sitesi
 
-roofpos.com şimdilik eski tanıtım sayfalarını gösterir. Yeni siteyi açmak için `/opt/roofpos-deneme/.env` dosyasına `MARKETING_SITE=acik` yazıp 2. komutu aynı commit ile yineleyin.
+roofpos.com yeni tanıtım sitesini gösterir; `.env` içindeki `MARKETING_SITE` satırı boş kalabilir. Eski sayfalara dönmek için `/opt/roofpos-deneme/.env` dosyasına `MARKETING_SITE=kapali` yazıp 2. komutu aynı commit ile yineleyin.
 Hesap açma kapalı olduğu için düğmeler destek@roofpos.com adresine yazdırır. Ayrıntı: [apps/site/README.md](../../../apps/site/README.md).
 
 ## Sınama
@@ -226,7 +248,8 @@ Hesap açma kapalı olduğu için düğmeler destek@roofpos.com adresine yazdır
 python3 -B deploy/roofpos/deneme/test_kur.py
 python3 -B deploy/roofpos/deneme/test_otomatik.py
 python3 -B deploy/roofpos/deneme/test_durum.py
+python3 -B deploy/roofpos/deneme/test_hq.py
 ```
 
-İlk ikisi sahte docker kullanır ve CI'da koşar. `test_otomatik.py` geçişin her adımında hatayı ve sürecin ölmesini dener; her seferinde sitenin açık
+Hepsi CI'da koşar; `test_durum.py` dışındakiler sahte docker kullanır. `test_otomatik.py` geçişin her adımında hatayı ve sürecin ölmesini dener; her seferinde sitenin açık
 kaldığını ve girilen hiçbir satışın kaybolmadığını arar.

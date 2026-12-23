@@ -102,8 +102,15 @@ async function seedDemoOptions(ctx: DemoPosContext): Promise<string> {
     sets = 1;
     ctx.bump('posSetMenus');
   }
-  const notes = ['Soğansız', 'Acısız', 'Sos ayrı', 'Buzsuz', 'Paket olacak'];
-  for (const text of notes) await call(owner, 'POST', '/pos/note-presets', { businessId, text });
+  // Her not yalnız işe yaradığı bölümde çıkar: çayda "Soğansız" görünmez.
+  const inside = (pattern: RegExp) => menu.categories.filter((c) => pattern.test(c.name.toLocaleLowerCase('tr'))).map((c) => c.id);
+  const food = inside(/kahvaltı|yemek|salata|burger|pizza|çorba|makarna/), cold = inside(/soğuk/), hot = inside(/sıcak/);
+  const notes = [
+    { text: 'Soğansız', categoryIds: food }, { text: 'Acısız', categoryIds: food }, { text: 'Sos ayrı', categoryIds: food },
+    { text: 'Buzsuz', categoryIds: cold }, { text: 'Şekersiz', categoryIds: [...hot, ...cold] }, { text: 'Demli', itemIds: ids('Çay') }, { text: 'Açık', itemIds: ids('Çay') },
+    { text: 'Paket olacak' },
+  ].filter((n) => !('categoryIds' in n || 'itemIds' in n) || (n.categoryIds ?? n.itemIds)?.length);
+  for (const n of notes) await call(owner, 'POST', '/pos/note-presets', { businessId, ...n });
   return `4 seçim grubu, ${sets} set menü, ${notes.length} hazır not`;
 }
 
