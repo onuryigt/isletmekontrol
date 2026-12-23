@@ -243,6 +243,8 @@ export interface AdminTicket {
 
 /** Panel düzeltme durumu (by-sale yanıtındaki `panel`). */
 export interface AdminPanelState {
+  /** Ödeme isteği `clientRequestId` taşıyabilir; eski sunucuda alan yoktur. */
+  acceptsRequestId?: boolean;
   closingLocked: boolean;
   closingApprovedByName?: string | null;
   editWindowDays: number;

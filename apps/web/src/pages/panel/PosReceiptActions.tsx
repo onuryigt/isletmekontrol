@@ -60,6 +60,7 @@ import {
 } from '../../lib/posPayments';
 import { financeQs } from '../../lib/finance';
 import { useAccountMutation } from '../../lib/queries';
+import { useSafePost } from '../../lib/safePost';
 import { useSession } from '../../lib/session';
 import { type ChangeTarget, PosLineProductDialog } from './PosLineProductDialog';
 import { numberFormat, t as translate, tx } from '../../i18n';
@@ -112,7 +113,8 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
   const closeHintId = useId();
 
   if (q.isPending) return <Loading label={translate('Adisyon yükleniyor')} rows={2} />;
-  if (q.error) {
+  // Ödeme penceresi açıkken yenileme başarısız olursa pencere (ve isteğin kimliği) korunur.
+  if (q.error && !(adding && q.data)) {
     const e = q.error;
     if (e instanceof ApiError && e.status === 404) return null;
     if (e instanceof ApiError && e.status === 403)
@@ -440,7 +442,7 @@ export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: 
         </Box>
       )}
 
-      {adding && <AddPaymentDrawer ticket={t} branchId={branchId} currency={currency} given={data.paymentMethods} remaining={rest} onClose={() => setAdding(false)} />}
+      {adding && <AddPaymentDrawer ticket={t} branchId={branchId} currency={currency} given={data.paymentMethods} remaining={rest} acceptsRequestId={panel?.acceptsRequestId === true} onClose={() => setAdding(false)} />}
       {reasonFor && <ReasonDialog target={reasonFor} onClose={() => setReasonFor(null)} />}
       {changing && <PosLineProductDialog target={changing} currency={currency} onClose={() => setChanging(null)} />}
     </Box>
@@ -478,14 +480,18 @@ function DisabledHint({ hint, children }: { hint: string | null; children: React
 
 // ---- Ödeme ekle çekmecesi ----
 
-function AddPaymentDrawer({ ticket, branchId, currency, given, remaining, onClose }: { ticket: AdminTicket; branchId: string; currency?: string | null; given: { id: string; name: string; kind: string; archived?: boolean }[] | undefined; remaining: number; onClose(): void }) {
+function AddPaymentDrawer({ ticket, branchId, currency, given, remaining, acceptsRequestId, onClose }: { ticket: AdminTicket; branchId: string; currency?: string | null; given: { id: string; name: string; kind: string; archived?: boolean }[] | undefined; remaining: number; acceptsRequestId: boolean; onClose(): void }) {
   const methods = usePanelMethods(branchId, given, true);
   const foreign = currency && currency !== 'TRY';
   const [methodId, setMethodId] = useState('');
   const [amount, setAmount] = useState(kurusText(remaining));
   const [note, setNote] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
-  const save = useAccountMutation((api, body: { paymentMethodId: string; amount: number; note: string | null }) => api.post(`/pos-admin/tickets/${ticket.id}/payments`, body), POS_ADMIN_TICKET_INVALIDATE);
+  const safe = useSafePost();
+  const save = useAccountMutation((api, body: { paymentMethodId: string; amount: number; note: string | null }) => {
+    const path = `/pos-admin/tickets/${ticket.id}/payments`;
+    return acceptsRequestId ? safe.post(api, path, body) : api.post(path, body);
+  }, POS_ADMIN_TICKET_INVALIDATE);
   const picked = methodId || methods.list[0]?.id || '';
   const titleId = useId();
   const submit = (e: FormEvent) => {
@@ -493,7 +499,8 @@ function AddPaymentDrawer({ ticket, branchId, currency, given, remaining, onClos
     const k = positiveKurus(amount);
     if (!picked) return setProblem(translate('Ödeme yöntemi seçin.'));
     if (k === null) return setProblem(foreign || currency === '' ? translate('Geçerli bir tutar yazın (ör. 250 ya da 99,90).') : translate('Tutarı TL olarak yazın (ör. 120 ya da 85,50).'));
-    if (k > remaining) return setProblem(translate('Tutar kalandan ({kalan}) fazla olamaz.', { kalan: fmtMoney(remaining, currency) }));
+    // Yanıtı kaybolan ödeme kalanı düşürmüş olabilir; aynı isteğin yinelenmesi engellenmez, sınırı sunucu denetler.
+    if (k > remaining && !safe.uncertain()) return setProblem(translate('Tutar kalandan ({kalan}) fazla olamaz.', { kalan: fmtMoney(remaining, currency) }));
     setProblem(null);
     save.mutate({ paymentMethodId: picked, amount: k, note: note.trim() || null }, { onSuccess: onClose });
   };
@@ -520,7 +527,7 @@ function AddPaymentDrawer({ ticket, branchId, currency, given, remaining, onClos
           )}
           <ErrorAlert error={methods.error} />
           <TextField label={currency === '' ? translate('Tutar') : foreign ? `${translate('Tutar')} (${currency})` : translate('Tutar (TL)')} value={amount} onChange={(e) => setAmount(e.target.value)} required slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} helperText={translate('Kalanın tamamı önerilir; kısmi ödeme de olur.')} />
-          <TextField label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} multiline minRows={2} helperText={translate('İsteğe bağlı. Örn. müşteri havaleyle ödedi.')} />
+          <TextField label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value.slice(0, 140))} multiline minRows={2} helperText={translate('İsteğe bağlı. Örn. müşteri havaleyle ödedi.')} />
           {problem && (
             <Alert severity="error" role="alert">
               {problem}
