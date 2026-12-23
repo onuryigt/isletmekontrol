@@ -17,7 +17,11 @@ export async function createTestApp(
   opts: { mail?: unknown; payments?: unknown; invoices?: unknown; rateLimiter?: unknown; notificationChannels?: unknown[]; sms?: unknown } = {},
 ): Promise<INestApplication> {
   const { appUrl } = testEnv();
-  process.env.APP_DATABASE_URL = appUrl;
+  // Bağlantı sayısı yazılmazsa makinenin çekirdeğine göre değişir; küçük makinede kilitte bekleyen
+  // istekler bağlantı bulamaz ve yarış testleri yanlış kırmızı verir.
+  const pooled = new URL(appUrl);
+  pooled.searchParams.set('connection_limit', '12');
+  process.env.APP_DATABASE_URL = pooled.toString();
   process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-1234';
   // Özlük dosyasındaki hassas alanların şifreleme anahtarı (39. aşama): testlere özel.
   process.env.PERSONNEL_DATA_KEY ??= 'test-personnel-data-key-0123456789abcdef';
