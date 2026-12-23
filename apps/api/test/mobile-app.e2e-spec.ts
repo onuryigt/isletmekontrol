@@ -86,6 +86,22 @@ describe('Müşteri uygulaması', () => {
     }
   });
 
+  it('görüntülenme duyuruyu değişmiş göstermez; aynı anda gelen görüntülemelerin hepsi sayılır', async () => {
+    const { id } = (await admin().post('/mobile-admin/contents').send({ businessId: a.businessId, kind: 'POPUP', title: 'Bir kez' }).expect(201)).body;
+    const popup = async () => (await pub().get('/mobile-app/home', appH()).expect(200)).body.popup;
+    const before = await popup();
+    expect(before.id).toBe(id);
+    const views = await Promise.all(Array.from({ length: 8 }, () => pub().post(`/mobile-app/contents/${id}/view`, appH())));
+    expect(views.map((v) => v.body.counted)).toEqual(Array(8).fill(true));
+    // Telefon "görüldü" kaydını duyurunun updatedAt değeriyle tutar (MemberAppPage.tsx Popup).
+    expect((await popup()).updatedAt).toBe(before.updatedAt);
+    const ov = (await admin().get('/mobile-admin').query({ businessId: a.businessId }).expect(200)).body;
+    expect(ov.contents.find((c: { id: string }) => c.id === id).viewCount).toBe(8);
+    // Düzenlenen duyuru yeniden gösterilir.
+    await admin().patch('/mobile-admin/contents/' + id).send({ businessId: a.businessId, kind: 'POPUP', title: 'Yeni metin' }).expect(200);
+    expect((await popup()).updatedAt).not.toBe(before.updatedAt);
+  });
+
   it('katılım oturum verir; SMS ile telefonla giriş; yanlış kod sayılır', async () => {
     const joined = (await pub().post('/mobile-app/join', appH()).send({ name: 'Ayşe Yılmaz', consent: true }).expect(201)).body;
     const me = (await pub().get('/mobile-app/me', { 'x-member-session': joined.session }).expect(200)).body;
