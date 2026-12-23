@@ -138,7 +138,7 @@ export class PosKdsService {
   async kdsCtx(authorization: unknown, write = false): Promise<TerminalCtx> {
     const ctx = await this.auth.terminal(authorization, { write });
     const role = await this.db.run({ accountId: ctx.accountId }, async (tx) => (await terminalSettings(tx, ctx.terminalId)).role);
-    if (role !== 'KDS') throw new ForbiddenException({ statusCode: 403, code: 'TERMINAL_ROLE', role, message: tmsg('Bu terminal "{rol}" olarak ayarlı; mutfak ekranı açılamaz. Panelden terminal profilini "Mutfak ekranı" yapın.', { rol: ROLE_LABEL[role] }) });
+    if (role !== 'KDS') throw new ForbiddenException({ statusCode: 403, code: 'TERMINAL_ROLE', role, message: tmsg('Bu terminal "{rol}" olarak ayarlı; mutfak ekranı açılamaz. Mutfak için panelden ayrı bir terminal ekleyin.', { rol: ROLE_LABEL[role] }) });
     return ctx;
   }
 
