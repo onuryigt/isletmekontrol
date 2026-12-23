@@ -37,6 +37,9 @@ export function ClosingResult({ data, dismiss }: { data: Count | 'pending'; dism
   </Dialog>;
 }
 
+/** Uyarı kaydırılan pencerenin başındadır; alttaki düğmeye basan kişi de görsün. */
+const reveal = (alert: HTMLElement | null) => alert?.scrollIntoView?.({ block: 'nearest' });
+
 export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
   const { t } = useLanguage();
   const [state, setState] = useState<State>();
@@ -174,7 +177,7 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
     <DialogContent dividers>
       {expired && <Alert severity="warning">{t('Kasanın süresi doldu. Nakit almak için gün sonunu tamamlayıp yeni kasa açın.', 'Register expired. Close the day and open a new register before taking cash.')}</Alert>}
       {busy && <CircularProgress size={24}/>}
-      {error && <Alert severity="error" role="alert" sx={{ mb: 1 }}>{error}</Alert>}
+      {error && <Alert ref={reveal} severity="error" role="alert" sx={{ mb: 1 }}>{error}</Alert>}
       {notice && <Alert severity="success">{notice}</Alert>}
       {state && <Box component="fieldset" disabled={busy} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
         {view === 'report' && state.canReport && <RegisterReport key={JSON.stringify([state.id, memberId, state.day, state.session?.id])}

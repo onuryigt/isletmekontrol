@@ -103,6 +103,27 @@ describe('Kasa ekranı', () => {
     fireEvent.click(screen.getByText('Günü kapat'));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/day-end', expect.objectContaining({ offlineQueueAck: true })));
   });
+  it('gün sonu reddedilince uyarı görünür yere kaydırılır', async () => {
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = function () { seen.push(this.textContent!); };
+    try {
+      const post = vi.fn().mockRejectedValue(new Error('Sayım beklenenle tutmuyor, sebebini yazın.'));
+      render(<Drawer api={{ drawer: { get: async () => state, post } } as unknown as PosApi} memberId="u" initial="close" dismiss={vi.fn()} lock={vi.fn()}
+        onDayEnd={async request => { await request; }}/>);
+      const end = async () => {
+        fireEvent.click(await screen.findByText('Sayımı kaydet ve Z al'));
+        await screen.findByRole('dialog', { name: 'İş günü kapatılsın mı?' });
+        await waitFor(() => expect(screen.getByText('Günü kapat')).toBeEnabled(), { timeout: 2500 });
+        fireEvent.click(screen.getByText('Günü kapat'));
+        await screen.findByRole('alert');
+      };
+      await end();
+      await waitFor(() => expect(seen).toEqual(['Sayım beklenenle tutmuyor, sebebini yazın.']));
+      // Sebep yazılırken ekran yerinden oynamaz.
+      fireEvent.change(screen.getByLabelText('Fark varsa gerekçesi'), { target: { value: 'Eksik' } });
+      expect(seen).toHaveLength(1);
+    } finally { delete (Element.prototype as Partial<Element>).scrollIntoView; }
+  });
   it('küpürler ve banka satırlarıyla kapanır, fark sonrası PIN ekranına döner', async () => {
     const { post, lock } = show('close');
     post.mockResolvedValue({ fiscalZ: { status: 'OK', expected: 501, amount: 501, difference: 0,
