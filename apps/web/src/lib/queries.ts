@@ -61,7 +61,7 @@ import type {
   MyAckDocuments,
 } from '../api/types';
 import { useSession } from './session';
-import { t } from '../i18n';
+import { currentLanguage, t } from '../i18n';
 
 /** Hesaba bağlı sorgular: anahtarda hesap kimliği var, hesap değişince yeniden yüklenir. */
 export function useAccountQuery<T>(name: string, path: string, enabled = true, extraKey: unknown[] = []) {
@@ -98,10 +98,11 @@ export const useMembersOverview = (month: string | undefined, enabled = true) =>
 export const useMemberProfile = (id: string | undefined, month: string | undefined, enabled = true) =>
   useAccountQuery<MemberProfile>('members', `/members/${id}/profile${qs({ month })}`, !!id && enabled, ['profile', id, month]);
 export const useInvitations = (enabled = true) => useAccountQuery<Invitation[]>('invitations', '/invitations', enabled);
-export const useRoles = (enabled = true) => useAccountQuery<Role[]>('roles', '/roles', enabled);
+// Adlar ve açıklamalar istek dilindedir: dil gelmeden istenen yanıt, dil değişince kullanılmaz.
+export const useRoles = (enabled = true) => useAccountQuery<Role[]>('roles', '/roles', enabled, [currentLanguage()]);
 export const useOnboarding = (enabled = true) => useAccountQuery<OnboardingState>('onboarding', '/onboarding', enabled);
 export const useModules = (enabled = true) => useAccountQuery<AccountModule[]>('modules', '/modules', enabled);
-export const usePermissionCatalog = (enabled = true) => useAccountQuery<PermissionDef[]>('permissions', '/permissions', enabled);
+export const usePermissionCatalog = (enabled = true) => useAccountQuery<PermissionDef[]>('permissions', '/permissions', enabled, [currentLanguage()]);
 
 function qs(params: Record<string, string | undefined>) {
   const p = new URLSearchParams();

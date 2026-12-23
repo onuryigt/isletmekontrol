@@ -155,10 +155,10 @@ export function AcceptInvitePage() {
     return (
       <AuthShell title={t('Daveti kabul edin')} wide={withProfile}>
         {intro}
-        <ErrorAlert error={error} onRetry={retryIfBusy(error, acceptAsMe)} />
         {sameEmail ? (
           <Stack spacing={2}>
             {profileSection}
+            <ErrorAlert error={error} onRetry={retryIfBusy(error, acceptAsMe)} />
             <Button variant="contained" size="large" fullWidth onClick={acceptAsMe} disabled={busy || !!profileError}>
               {t('Daveti kabul et')}
             </Button>
@@ -205,7 +205,6 @@ export function AcceptInvitePage() {
         }}
         noValidate
       >
-        <ErrorAlert error={error} onRetry={retryIfBusy(error, acceptAsNew)} />
         <Stack spacing={2}>
           <TextField label={t('Ad soyad')} autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} autoFocus />
           <TextField
@@ -218,6 +217,8 @@ export function AcceptInvitePage() {
           />
           {profileSection}
           <LegalConsent value={consent} onChange={setConsent} />
+          {/* Özlük bilgileri açıkken form uzundur: hata düğmenin yanında görünür. */}
+          <ErrorAlert error={error} onRetry={retryIfBusy(error, acceptAsNew)} />
           <Button type="submit" variant="contained" size="large" disabled={busy || fullName.trim().length < 2 || password.length < 8 || !consentGiven(consent) || !!profileError}>
             {t('Katıl')}
           </Button>

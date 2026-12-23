@@ -87,7 +87,6 @@ function RoleList({ access }: { access: MyAccess }) {
   const members = useMembers(can(access, 'MEMBER_VIEW'));
   const navigate = useNavigate();
   const [deleting, setDeleting] = useState<Role | null>(null);
-  const [pinsRemoved, setPinsRemoved] = useState(0);
   const remove = useAccountMutation<string>((api, id) => api.delete(`/roles/${id}`), ['roles']);
   const labelOf = useMemo(() => new Map((catalog.data ?? []).map((d) => [d.key, d.label])), [catalog.data]);
   const overrides = useAccountOverrides(can(access, 'ROLE_VIEW'));
@@ -116,11 +115,6 @@ function RoleList({ access }: { access: MyAccess }) {
         }
       />
       <ErrorAlert error={remove.error} />
-      {pinsRemoved > 0 && (
-        <Alert severity="info" sx={{ mb: 2 }} onClose={() => setPinsRemoved(0)}>
-          {t("Satış ekranı PIN'i kaldırılan kişi sayısı: {n}. Bu kişiler yeni PIN'lerini Hesabım sayfasından kendileri belirlemeli.", { n: pinsRemoved })}
-        </Alert>
-      )}
       {roles.isSuccess && catalog.isSuccess && roles.data.length > 1 && (
         <Tabs value={view} onChange={(_, v: 'cards' | 'matrix') => setView(v)} aria-label={t('Görünüm|liste')} sx={{ mb: 2 }}>
           <Tab value="cards" label={t('Roller')} />
@@ -198,7 +192,7 @@ function RoleList({ access }: { access: MyAccess }) {
         </Grid>
       )}
       {editing && catalog.data && (
-        <RoleDialog role={editing === 'new' ? null : editing} catalog={catalog.data} roles={roles.data ?? []} onPinsRemoved={setPinsRemoved} onClose={() => setEditing(null)} />
+        <RoleDialog role={editing === 'new' ? null : editing} catalog={catalog.data} roles={roles.data ?? []} onClose={() => setEditing(null)} />
       )}
       {copyFrom && catalog.data && <RoleDialog role={null} catalog={catalog.data} roles={roles.data ?? []} startFrom={copyFrom} onClose={() => setCopyFrom(null)} />}
       <ConfirmDialog
@@ -235,7 +229,6 @@ export function RoleDialog({
   catalog,
   roles = [],
   startFrom,
-  onPinsRemoved,
   onClose,
 }: {
   role: Role | null;
@@ -243,8 +236,6 @@ export function RoleDialog({
   /** Yeni rolde "Şu rolden başla" seçeneği için. */
   roles?: Role[];
   startFrom?: Role;
-  /** İzin artınca başkasının verdiği PIN'ler kalkar; kaç kişininki kalktı. */
-  onPinsRemoved?(count: number): void;
   onClose(): void;
 }) {
   const { data: access } = useAccess();
@@ -289,13 +280,7 @@ export function RoleDialog({
     (api) => (role ? api.patch(`/roles/${role.id}`, payload()) : api.post('/roles', payload())),
     ['roles', 'access', ...POS_PIN_STATUS_INVALIDATE],
   );
-  const submit = () =>
-    save.mutate(undefined, {
-      onSuccess: (r) => {
-        onPinsRemoved?.(r?.pinRemoved ?? 0);
-        onClose();
-      },
-    });
+  const submit = () => save.mutate(undefined, { onSuccess: (r) => !r?.pinRemoved && onClose() });
   const chosen = catalog.filter((d) => perms[d.key]).length;
   const nameOk = name.trim().length >= 2;
   const [query, setQuery] = useState('');
@@ -305,6 +290,24 @@ export function RoleDialog({
     .filter(([, defs]) => defs.length > 0);
   const percent = catalog.length ? Math.round((chosen * 100) / catalog.length) : 0;
 
+  // İzin artınca başkasının verdiği PIN'ler kalkar. Pencerede söylenir: uzun rol listesinde sayfanın başı görünmez.
+  if (save.data?.pinRemoved) {
+    return (
+      <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+        <DialogTitle>{name.trim()}</DialogTitle>
+        <DialogContent>
+          <Alert severity="info">
+            {t("Satış ekranı PIN'i kaldırılan kişi sayısı: {n}. Bu kişiler yeni PIN'lerini Hesabım sayfasından kendileri belirlemeli.", { n: save.data.pinRemoved })}
+          </Alert>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="contained" onClick={onClose} sx={{ minHeight: 48 }}>
+            {t('Tamam')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    );
+  }
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md" scroll="paper">
       <DialogTitle>{role ? t('{name} rolünü düzenle', { name: role.name }) : t('Yeni rol')}</DialogTitle>

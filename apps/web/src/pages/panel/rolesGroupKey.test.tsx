@@ -1,10 +1,10 @@
 /** İzin grupları istek dilinde gelir: gruplama `groupKey` ile yapılır, `group` yalnız gösterilir. */
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { PermissionDef, Role } from '../../api/types';
-import { setLanguage, t, type PanelLanguage } from '../../i18n';
+import { currentLanguage, setLanguage, t, type PanelLanguage } from '../../i18n';
 import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes, STAFF_ROLE } from '../../test/fakeApi';
 import { detailRoutes, ID } from '../../test/personnelFixtures';
 import { renderApp } from '../../test/render';
@@ -38,6 +38,22 @@ describe('izin grupları her dilde aynı', () => {
     expect(within(await dialog.findByRole('region', { name: `Sales: ${t('İptal ve iade')}` })).getByLabelText('Void')).toBeInTheDocument();
     expect(within(dialog.getByRole('region', { name: `Sales: ${t('Genel ve onay')}` })).getByLabelText('Sell')).toBeInTheDocument();
     expect(dialog.getAllByRole('region', { name: t('{group} izinleri', { group: 'Sales' }) })).toHaveLength(2);
+  });
+
+  it('sayfa yenilenince, dil gelmeden istenen Türkçe adlar ekranda kalmaz', async () => {
+    const names = async ({ headers }: { headers: Record<string, string> }) => {
+      if (headers['Accept-Language'] === 'de') return [def('POS_SELL', 'Verkaufen', 'Verkaufsbildschirm', 'Satış ekranı')];
+      // Yanıt, panel Almancaya geçtikten sonra gelir.
+      await waitFor(() => expect(currentLanguage()).toBe('de'), { timeout: 20_000 });
+      return [def('POS_SELL', 'Satış yap', 'Satış ekranı', 'Satış ekranı')];
+    };
+    const { api } = renderApp('/panel/roller', { ...signedIn, routes: routes({ 'GET /permissions': names }) });
+    await waitFor(() => expect(api.find('GET', '/permissions')).toHaveLength(1));
+    await act(() => setLanguage('de'));
+    await userEvent.click(await screen.findByRole('button', { name: t('Yeni rol') }));
+    const dialog = within(await screen.findByRole('dialog', { name: t('Yeni rol') }));
+    expect(await dialog.findByLabelText('Verkaufen')).toBeInTheDocument();
+    expect(dialog.queryByLabelText('Satış yap')).not.toBeInTheDocument();
   });
 
   it('karşılaştırma tablosu ve istisna penceresi izni kendi grubunda bir kez gösterir', async () => {
@@ -76,7 +92,11 @@ describe('rol kaydında sunucu kuralları', () => {
 
   it('PIN\'i kaldırılan kişi sayısını ve ne yapacaklarını söyler; 0 ise bir şey yazmaz', async () => {
     const { unmount } = await edit({ id: STAFF_ROLE, pinRemoved: 2 });
-    expect(await screen.findByText(/Satış ekranı PIN'i kaldırılan kişi sayısı: 2\. .*Hesabım/)).toBeInTheDocument();
+    // Uzun listede sayfanın başı görünmez: pencerede söylenir, kapatılana kadar durur.
+    const notice = await screen.findByRole('dialog', { name: 'Salon' });
+    expect(within(notice).getByText(/Satış ekranı PIN'i kaldırılan kişi sayısı: 2\. .*Hesabım/)).toBeInTheDocument();
+    await userEvent.click(within(notice).getByRole('button', { name: 'Tamam' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     unmount();
     await edit({ id: STAFF_ROLE, pinRemoved: 0 });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

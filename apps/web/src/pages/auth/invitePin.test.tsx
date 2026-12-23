@@ -24,7 +24,10 @@ it('yeni kişi: meşgul yanıtında yazılanlar durur, katılınca PIN uyarısı
   await userEvent.click(screen.getByRole('checkbox', { name: /Kullanım koşullarını/ }));
   await userEvent.click(screen.getByRole('checkbox', { name: /KVKK aydınlatma metnini/ }));
   await userEvent.click(screen.getByRole('button', { name: 'Katıl' }));
-  await userEvent.click(await screen.findByRole('button', { name: 'Tekrar dene' }));
+  // Özlük bilgileri açıkken form uzundur: ileti basılan düğmenin yanında çıkar.
+  const retry = await screen.findByRole('button', { name: 'Tekrar dene' });
+  expect(screen.getByRole('checkbox', { name: /KVKK/ }).compareDocumentPosition(retry)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  await userEvent.click(retry);
   expect(await screen.findByText(notice)).toBeInTheDocument();
   expect(api.find('POST', '/invitations/accept').map((c) => c.body.password)).toEqual(['parola-123', 'parola-123']);
   await userEvent.click(screen.getByRole('button', { name: 'Devam et' }));
