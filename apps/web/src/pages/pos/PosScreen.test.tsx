@@ -746,6 +746,21 @@ describe('satış ekranı (/satis)', () => {
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Latte' })).not.toBeInTheDocument());
     });
 
+    it('varsayılanı olmayan boy grubunda boy seçilmeden ürün eklenmez', async () => {
+      const boy = { ...G_BOY, options: G_BOY.options.map((o) => ({ ...o, isDefault: false })) };
+      const server = posServer({ ...basePkg, items: basePkg.items.map((i) => (i.id === ITEM_LATTE ? { ...i, groupIds: ['g-boy'] } : i)), optionGroups: [boy] });
+      renderPos(server.routes, { signedIn: true });
+      await userEvent.click(await screen.findByRole('button', { name: /^Latte,/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Latte' });
+      expect(within(dialog).getAllByRole('radio').map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false']);
+      expect(within(dialog).getAllByText('Boy seçilmeli').length).toBeGreaterThan(0);
+      expect(within(dialog).getByRole('button', { name: /^Ekle/ })).toBeDisabled();
+      expect(server.commands).toHaveLength(0);
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'Büyük, +₺15,00' }));
+      await userEvent.click(within(dialog).getByRole('button', { name: /^Ekle · ₺105,00/ }));
+      await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_LATTE, options: [{ optionId: 'o-buyuk' }] }));
+    });
+
     it('not ve adetle eklenir; kalem düzenlenince UPDATE_LINE, not değişince SET_NOTE gider', async () => {
       const server = posServer();
       renderPos(server.routes, { signedIn: true });
