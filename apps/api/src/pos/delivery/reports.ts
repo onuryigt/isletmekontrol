@@ -9,6 +9,7 @@ import { t } from '../../i18n/dictionary';
 import type { Lang } from '../../i18n/language';
 import { openConnectionSecret } from '../../pos-hub/secret';
 import { imageUrlOf } from '../catalog-extras';
+import { tillExpired } from '../drawer/session-day';
 import { loadMenuDefs } from '../option-defs';
 import { StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
@@ -92,10 +93,14 @@ export async function board(tx: Tx, s: BranchScope, drivers: DeliveryDrivers, fi
     };
   });
   const shifts = await tx.posCourierShift.findMany({ where: { branchId, ...(mine && ctx ? { membershipId: ctx.membershipId } : {}), OR: [{ closedAt: null }, { closedAt: { gte: today } }] } });
+  const activeOf = (id: string) => all.filter(d => d.shiftId === id && !d.completedAt).length;
+  // Teslimat sürerken nakit yalnız süresi dolan kasada devredilir (`OrdersService.shift`).
+  const expired = shifts.some(c => !c.closedAt && c.cash > 0 && activeOf(c.id)) && await tillExpired(tx, s.accountId, branchId);
   const couriers = shifts.map(shift => {
     const assigned = all.filter(d => d.shiftId === shift.id);
+    const active = activeOf(shift.id);
     return {
-      ...shift, active: assigned.filter(d => !d.completedAt).length, daily: all.filter(d => d.createdAt >= today && shifts.some(other => other.id === d.shiftId && other.membershipId === shift.membershipId)).length,
+      ...shift, active, canHandOver: !shift.closedAt && (!active || (expired && shift.cash > 0)), daily: all.filter(d => d.createdAt >= today && shifts.some(other => other.id === d.shiftId && other.membershipId === shift.membershipId)).length,
       averageMinutes: mean(assigned.filter(d => d.status === 'DELIVERED').map(d => (Number(d.completedAt) - Number(d.createdAt)) / 60000))
     };
   });
