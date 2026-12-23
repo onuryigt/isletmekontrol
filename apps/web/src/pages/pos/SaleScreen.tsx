@@ -113,8 +113,11 @@ export function SaleScreen({
   initialTicket = null,
   onFloor,
   onOccupied,
+  onTableTicket,
 }: {
   onOccupied?(value: boolean): void;
+  /** Ekrandaki masa adisyonu (yoksa null): sayfa yenilenince adresten aynı masaya dönülür. */
+  onTableTicket?(id: string | null): void;
   initialTool?: Tool;
   api: PosApi;
   session: StaffSession;
@@ -177,8 +180,16 @@ export function SaleScreen({
   const lines = view?.lines ?? NO_LINES;
 
   // POS-10a: sayfa yenilenince (ya da kesikken yeniden açılınca) yarım kalan hızlı satış adisyonu geri gelir.
+  // Yalnız masasız hızlı satış saklanır: masadan çıkıp Hızlı satış'a basınca masanın adisyonu açılmaz.
   const activeKey = `ik.pos.active.${terminal.id}`;
+  const isQuick = (t: Ticket | null | undefined): t is Ticket =>
+    !!t && t.status === 'OPEN' && !t.tableId && t.orderType === 'TAKEAWAY' &&
+    // Paket ve gel-al siparişinde garson yoktur (null); hızlı satışta açan kişidir.
+    t.waiterMembershipId !== null && (!t.terminalName || t.terminalName === terminal.name) &&
+    !(t as { fromHub?: true }).fromHub && !rt.outbox.closedTickets().has(t.id);
   const restored = useRef(false);
+  const occupiedRef = useRef(false);
+  occupiedRef.current = !!(ticket.server ?? view);
   useEffect(() => {
     if (restored.current) return;
     restored.current = true;
@@ -194,21 +205,38 @@ export function SaleScreen({
     void (async () => {
       await rt.outbox.ready;
       const open = rt.outbox.entries().find((e) => e.ticketId === want && e.kind === 'OPEN');
-      const known = open ? rt.localTicket(open) : (rt.engine.knownTicket(want) ?? (await rt.snapshots.ticket(want)));
-      if (known && known.status === 'OPEN' && !ticket.server) ticket.switchTo(known);
-    })();
+      let known = open ? rt.localTicket(open) : (rt.engine.knownTicket(want) ?? (await rt.snapshots.ticket(want)));
+      if (known && !open && !rt.offline) {
+        // Cihazdaki kopya eski olabilir: bu arada kapanan ya da masaya taşınan satış geri gelmez.
+        try {
+          known = await api.getTicket(want);
+        } catch (err) {
+          if (onFatal(err)) return;
+          if (classifyPosError(err) !== 'network') known = null;
+        }
+      }
+      if (isQuick(known)) {
+        if (!occupiedRef.current) ticket.switchTo(known);
+      } else if (sessionStorage.getItem(activeKey) === want) sessionStorage.removeItem(activeKey);
+    })().catch(() => undefined);
     // yalnız açılışta
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const activeTicketId = ticket.server?.id ?? null;
+  const quickId = isQuick(ticket.server) ? ticket.server.id : null;
+  const tableTicketId = ticket.server?.tableId ? ticket.server.id : null;
+  const lastQuick = useRef<string | null>(null);
   useEffect(() => {
     try {
-      if (activeTicketId) sessionStorage.setItem(activeKey, activeTicketId);
-      else if (restored.current) sessionStorage.removeItem(activeKey);
+      if (quickId) sessionStorage.setItem(activeKey, quickId);
+      // Bitirilen, bekletilen ya da masaya aktarılan hızlı satışın kaydı silinir; masaya bakmak yarım satışın kaydını silmez.
+      else if (sessionStorage.getItem(activeKey) === (activeTicketId ?? lastQuick.current)) sessionStorage.removeItem(activeKey);
     } catch {
       /* depolama kapalı */
     }
-  }, [activeTicketId, activeKey]);
+    lastQuick.current = quickId;
+  }, [activeTicketId, quickId, activeKey]);
+  useEffect(() => onTableTicket?.(tableTicketId), [tableTicketId, onTableTicket]);
 
   // ---- POS-3: masadan açılan adisyon, düzenleme kirası, canlı tazeleme ----
   // POS-10a: sunucuya henüz ulaşmamış (çevrimdışı açılmış) adisyonda kira yok.

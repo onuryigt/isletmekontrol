@@ -4,11 +4,12 @@
  * hallerle açılış, çevrimdışı PIN, çakışma ekranı, deneme kipi, kesikken
  * kapalı işlemler ve eşleme kaldırma.
  */
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import type { Ticket } from '../../lib/pos';
 import { POS_TERMINAL_KEY } from '../../lib/posTerminal';
 import { createPosDb } from './offline/idb';
 import { type Json, offlineServer, renderPos } from './offlineTestKit';
@@ -100,6 +101,32 @@ describe('çevrimdışı satış (POS-10a)', () => {
     await waitFor(() => expect(srv.applied).toHaveLength(1));
     expect(srv.opens).toHaveLength(1);
     await waitFor(() => expect(within(lineList()).queryAllByText('Kuyrukta')).toHaveLength(0));
+  });
+
+  it('sayfa yenilenince sunucudaki yarım hızlı satış geri gelir; bu arada kapandıysa, masaya, pakete ya da başka kasaya aitse gelmez', async () => {
+    const srv = offlineServer({ replay: true });
+    const factory = new IDBFactory();
+    renderPos(srv, { signedIn: true, factory });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+    await waitFor(() => expect(srv.applied).toHaveLength(1));
+    const [open] = [...srv.tickets.values()];
+    const key = 'ik.pos.active.term-1';
+    await waitFor(() => expect(sessionStorage.getItem(key)).toBe(open.id));
+    cleanup();
+
+    renderPos(srv, { signedIn: true, factory });
+    expect(await screen.findByRole('heading', { name: `Adisyon #${open.number}` })).toBeInTheDocument();
+    cleanup();
+
+    for (const change of [{ status: 'PAID' }, { status: 'MERGED' }, { tableId: 'tb-1', tableName: 'Masa 1' }, { orderType: 'DELIVERY' }, { waiterMembershipId: null }, { terminalName: 'Kasa 2' }] as Partial<Ticket>[]) {
+      srv.tickets.set(open.id, { ...srv.tickets.get(open.id)!, status: 'OPEN', tableId: null, orderType: 'TAKEAWAY', waiterMembershipId: 'm-ayse', terminalName: 'Kasa 1', version: 50, ...change });
+      sessionStorage.setItem(key, open.id);
+      renderPos(srv, { signedIn: true, factory });
+      await screen.findByRole('button', { name: /^Çay, ₺/ });
+      await waitFor(() => expect(sessionStorage.getItem(key), JSON.stringify(change)).toBeNull());
+      expect(screen.queryByRole('heading', { name: new RegExp(`#${open.number}`) }), JSON.stringify(change)).not.toBeInTheDocument();
+      cleanup();
+    }
   });
 
   it('çevrimdışı PIN: internet varken giren personel kesikken cihazdaki kayıtla girer; yanlış PIN kalan hakkı söyler; hiç girmemiş personele açıklama', async () => {
