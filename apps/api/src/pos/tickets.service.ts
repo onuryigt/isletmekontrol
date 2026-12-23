@@ -1420,9 +1420,11 @@ export class PosTicketsService {
     // POS-5: panel (terminalsiz bağlam) kirayı denetlemez ve almaz; kapanmış adisyonda kira yoktur.
     const editable = t.status === 'OPEN' || dto.type === 'REOPEN';
     const held = lockView(t, now.getTime());
-    // Ana kasanın taşıdığı ödeme hiçbir kiraya takılmaz: para alınmıştır, tutarı `expectedRemaining` denetler.
+    // Kesintide alınmış ödeme (ana kasanın taşıdığı ya da kasanın kendi kuyruğundaki) hiçbir kiraya takılmaz ve
+    // ekrandaki kişinin kirasını almaz: para alınmıştır, tutarı `expectedRemaining` denetler.
     const relay = this.relayedBy();
-    const ordered = !!relay && !!held && (dto.type === 'PAY' || held.terminalId === relay);
+    const taken = dto.type === 'PAY' && (!!relay || (!!dto.offline && dto.expectedRemaining !== undefined));
+    const ordered = !!held && (taken || (!!relay && held.terminalId === relay));
     if (ctx.terminalId && editable && held && held.membershipId !== ctx.membershipId && !ordered) throw lockedError(t, held);
     const cfg = await this.settingsFor(tx, ctx);
     if (!canSell(cfg.role)) throw roleError(cfg.role, 'satış yapamaz');
@@ -1438,7 +1440,7 @@ export class PosTicketsService {
     const live = active;
     const top = active.filter((l) => !l.parentLineId);
     const effects = { menu: false, floor: false, others: [] as { id: string; tableId: string | null; version: number }[] };
-    const ticketData: Prisma.PosTicketUncheckedUpdateInput = ctx.terminalId && !relay && editable && dto.type !== 'SET_WAITER_HANDOVER' ? { ...this.lease(ctx, now), ...(held && held.terminalId === ctx.terminalId ? {} : { lockSince: now }) } : {};
+    const ticketData: Prisma.PosTicketUncheckedUpdateInput = ctx.terminalId && !relay && !(taken && held && held.membershipId !== ctx.membershipId) && editable && dto.type !== 'SET_WAITER_HANDOVER' ? { ...this.lease(ctx, now), ...(held && held.terminalId === ctx.terminalId ? {} : { lockSince: now }) } : {};
     const event: { amount: number | null; approvalId: string | null } = { amount: null, approvalId: null };
     // POS-4: işlemler ayrı dosyada (ticket-ops.ts).
     if (POS4_COMMANDS.has(dto.type)) {

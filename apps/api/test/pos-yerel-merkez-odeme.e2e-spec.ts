@@ -380,8 +380,10 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
   describe('iki kasada iki ayrı personel (düzenleme kirası)', () => {
     const own = (t: { id: string }, body: Record<string, unknown>) => s.M().post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), offline: true, clientAt: now(), ...body });
     let third: ReturnType<typeof s.M>;
+    let thirdToken: string;
     beforeAll(async () => {
       const till = await s.kit.pairedTerminal(s.A, s.A.branchId, 'Kasa 3');
+      thirdToken = till.deviceToken;
       third = s.kit.terminal(till.deviceToken, await s.kit.login(till.deviceToken, s.manager.membershipId, '8642'));
     });
     const status = async (id: string) => (await k.db.query(`SELECT status, total, paid_total, lock_terminal_id FROM pos_tickets WHERE id = $1`, [id])).rows[0];
@@ -420,6 +422,25 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
       expect(r).toMatchObject({ status: 'ok', ticket: { total: 18000 } });
       const last = await own(t, { ...pay(r.ticket, 18000, 18000), version: r.ticket.version });
       expect([last.status, last.body.ticket?.status]).toEqual([200, 'PAID']);
+    });
+
+    it('kasanın kendi kuyruğundaki kesinti nakdi başka personelin kirasına takılmaz; kira ekrandaki kişide kalır', async () => {
+      const t = await ticketWith([pide]);
+      const ali = s.kit.terminal(thirdToken, await s.kit.login(thirdToken, s.waiter.membershipId, '1357'));
+      await ali.post(`/pos/tickets/${t.id}/lock`).send({}).expect(200);
+      const holder = (await status(t.id)).lock_terminal_id;
+      const first = await own(t, { ...pay(t, 2000, 12000), version: t.version });
+      expect([first.status, first.body.ticket?.paidTotal]).toEqual([200, 2000]);
+      expect((await status(t.id)).lock_terminal_id).toBe(holder);
+      // Kalanı değişmiş hesapta tutar denetimi sürer.
+      const stale = await own(t, { ...pay(first.body.ticket, 500, 12000), version: first.body.ticket.version });
+      expect([stale.status, stale.body.code]).toEqual([409, 'POS_OFFLINE_PAY_STALE']);
+      // Çevrimiçi tahsilat başkasının ekranındaki hesapta bugünkü gibi durur.
+      const live = pay(first.body.ticket, 10000, 10000);
+      delete live.expectedRemaining;
+      const online = await own(t, { ...live, version: first.body.ticket.version, offline: false });
+      expect([online.status, online.body.code]).toEqual([409, 'TICKET_LOCKED']);
+      expect((await payments(t.id)).map((p) => p.amount)).toEqual([2000]);
     });
 
     it('ürün ekleme, ana kasadan başka bir kasanın kirasında yine durur', async () => {
