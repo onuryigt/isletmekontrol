@@ -73,6 +73,7 @@ describe('roller ekranı (derinlik)', () => {
     const table = screen.getByRole('table', { name: 'İzin karşılaştırması' });
     const row = within(table).getByText('Kişileri yönet').closest('tr')!;
     expect(row).toHaveTextContent('Kişileri yönetHesapİşletme—');
+    expect(within(table).getAllByRole('columnheader')[0]).toHaveStyle({ minWidth: '160px' });
     await userEvent.click(screen.getByRole('tab', { name: 'Roller' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Şube Müdürü rolünü kopyala' }));
     const dialog = await screen.findByRole('dialog');

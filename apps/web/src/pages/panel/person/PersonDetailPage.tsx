@@ -96,7 +96,7 @@ export function PersonDetailPage() {
         </Avatar>
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
-            <Typography variant="h4" component="h1" sx={{ m: 0 }}>
+            <Typography variant="h4" component="h1" sx={{ m: 0, minWidth: 0, overflowWrap: 'anywhere' }}>
               {p.user.fullName}
             </Typography>
             {p.self && <Chip size="small" label={translate('Siz')} />}
@@ -104,7 +104,7 @@ export function PersonDetailPage() {
             {p.state === 'ACTIVE' && !p.shiftEnabled && <StatusBadge status="info" label={translate('Mesai kapalı')} />}
             {p.state === 'ACTIVE' && <NowBadge now={month.data?.now} />}
           </Stack>
-          <Typography color="text.secondary" sx={{ mt: 0.5 }}>
+          <Typography color="text.secondary" sx={{ mt: 0.5, overflowWrap: 'anywhere' }}>
             <strong>{p.role.name}</strong>
             {' · '}
             {p.allBranches
