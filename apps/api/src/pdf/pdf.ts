@@ -20,18 +20,18 @@ export const PDF_MIME = 'application/pdf';
 
 /** Tasarım dilinin açık tema değerleri (docs/tasarim-dili.md). */
 export const PDF_COLORS = {
-  ink: '#1A1917',
-  ink2: '#5C5A55',
-  ink3: '#6E6B65',
-  line: '#E7E5E0',
-  line2: '#D3D0C9',
-  surface2: '#FAF9F7',
-  accentSoft: '#EAF1FC',
-  goodSoft: '#E6F3E9',
-  warnSoft: '#FBF1DA',
-  critSoft: '#FCEBE9',
-  crit: '#B42318',
-  good: '#0F7A2E',
+  ink: '#16262C',
+  ink2: '#596468',
+  ink3: '#596468',
+  line: '#DCDBD5',
+  line2: '#C6C5BD',
+  surface2: '#EFEEEA',
+  accentSoft: '#E6E5DF',
+  goodSoft: '#E6E5DF',
+  warnSoft: '#FFF0C9',
+  critSoft: '#F7E4DF',
+  crit: '#A3271B',
+  good: '#16262C',
 } as const;
 
 export type PdfTone = 'warn' | 'crit' | 'good' | 'info' | 'muted' | null;
