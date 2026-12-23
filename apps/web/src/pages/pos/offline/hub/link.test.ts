@@ -138,6 +138,8 @@ interface Device {
 }
 
 interface DeviceOpts {
+  /** Yeniden denemenin bekleme tabanı (ms); denemeler tek tek sayılacaksa uzun verilir. */
+  backoffBaseMs?: number;
   role: 'hub' | 'client' | null;
   cloud: ReturnType<typeof fakeCloud>;
   clock: { t: number };
@@ -178,7 +180,7 @@ function device(o: DeviceOpts): Device {
     onEvent: () => undefined,
     newId: uuid,
     assignTempNumber: async () => ++temp,
-    backoffBaseMs: 1,
+    backoffBaseMs: o.backoffBaseMs ?? 1,
     holdEntry: (e) => holder.link?.holds(e) ?? false,
     isHub: () => holder.link?.role === 'hub',
   });
@@ -803,7 +805,8 @@ describe('aktarılan kaydın çakışması asıl cihazda çözülür', () => {
   it('§24: aktarılmış ödemenin kalıcı reddi kaydı takılı bırakmaz (yöneticide, kuyruktan çıkar); yarış sınırlı denenir', async () => {
     const clock = { t: Date.now() };
     const cloud = fakeCloud();
-    const hub = device({ role: 'hub', cloud, clock });
+    // 1 ms beklemede yavaş makine aynı gönderimde ikinci denemeye de ulaşır; denemeler burada tek tek sayılır.
+    const hub = device({ role: 'hub', cloud, clock, backoffBaseMs: 60_000 });
     await hub.outbox.ready;
     const payCmd = { type: 'PAY', paymentMethodId: 'nakit', amount: 100, mode: 'AMOUNT', tendered: 100, expectedRemaining: 100, offline: true } as never;
     const P1 = '77777777-7777-4777-8777-777777777771';
