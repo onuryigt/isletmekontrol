@@ -26,8 +26,10 @@ import {
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading } from '../../../components/common';
 import { importAddressFile } from './addressFile';
 import type { Address, Client, Customer } from './types';
+import { dateFormat, t as translate, tx } from '../../../i18n';
 
-const KINDS = ['Bireysel', 'Kurumsal'];
+const KINDS = [tx('Bireysel'), tx('Kurumsal')];
+const kindText = (kind: string) => kind === KINDS[0] ? translate('Bireysel|müşteri') : translate(kind);
 const LIMIT = 30;
 const touch = { minHeight: 44 };
 
@@ -59,13 +61,13 @@ export function validMobile(raw: string): boolean {
 /** Taslağın hatalarını alan anahtarıyla döndürür; boş nesne geçerli demektir. */
 export function draftErrors(d: CustomerDraft): Record<string, string> {
   const e: Record<string, string> = {};
-  if (!d.name.trim()) e.name = 'Ad gerekli.';
-  if (!d.kind.trim()) e.kind = 'Müşteri tipi gerekli.';
-  if (!validMobile(d.phone)) e.phone = 'Geçerli bir cep telefonu girin (05XX XXX XX XX).';
+  if (!d.name.trim()) e.name = translate('Ad gerekli.');
+  if (!d.kind.trim()) e.kind = translate('Müşteri tipi gerekli.');
+  if (!validMobile(d.phone)) e.phone = translate('Geçerli bir cep telefonu girin (05XX XXX XX XX).');
   d.addresses.forEach((a, i) => {
     const touched = [a.label, a.note, a.location, a.contact].some((v) => v.trim());
-    if ((touched || a.id) && !a.address.trim()) e[`address.${i}`] = 'Açık adres gerekli.';
-    if (a.contact.trim() && !validMobile(a.contact)) e[`contact.${i}`] = 'Geçerli bir cep telefonu girin.';
+    if ((touched || a.id) && !a.address.trim()) e[`address.${i}`] = translate('Açık adres gerekli.');
+    if (a.contact.trim() && !validMobile(a.contact)) e[`contact.${i}`] = translate('Geçerli bir cep telefonu girin.');
   });
   return e;
 }
@@ -88,7 +90,7 @@ export function draftRows(d: CustomerDraft) {
 
 const retention = (iso: string) => {
   const t = new Date(iso);
-  return Number.isNaN(t.getTime()) ? '' : t.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' });
+  return Number.isNaN(t.getTime()) ? '' : dateFormat({ day: 'numeric', month: 'short', year: 'numeric' }).format(t);
 };
 
 export function PanelAddressBook({ api, download }: { api: Client; download?: () => void }) {
@@ -147,7 +149,7 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
       const body = draftRows(draft);
       await api.post('/import', { rows: body });
       setDraft(null);
-      setMessage(mode === 'edit' ? 'Adres güncellendi.' : body.length > 1 ? `${body.length} adres kaydedildi.` : 'Müşteri kaydedildi.');
+      setMessage(mode === 'edit' ? translate('Adres güncellendi.') : body.length > 1 ? translate('{n} adres kaydedildi.', { n: body.length }) : translate('Müşteri kaydedildi.'));
       await load(query);
     } catch (e) {
       setSaveError(e);
@@ -163,7 +165,7 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
     try {
       await api.post(`/address/${removing.address.id}/remove`, {});
       setRemoving(null);
-      setMessage('Adres silindi.');
+      setMessage(translate('Adres silindi.'));
       await load(query);
     } catch (e) {
       setRemoveError(e);
@@ -178,7 +180,7 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
     setUploadError(null);
     try {
       const count = await importAddressFile(api, file);
-      setMessage(`${count} satır içe aktarıldı.`);
+      setMessage(translate('{n} satır içe aktarıldı.', { n: count }));
     } catch (e) {
       setUploadError(e);
     } finally {
@@ -193,16 +195,16 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
   const actions = (r: Row) => (
     <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
       {r.address && (
-        <Button size="small" sx={touch} onClick={() => openEdit(r.customer, r.address!)} aria-label={`${r.customer.name} ${r.address.label || 'adresini'} düzenle`}>
-          Düzenle
+        <Button size="small" sx={touch} onClick={() => openEdit(r.customer, r.address!)} aria-label={translate('{ad} {adres} düzenle', { ad: r.customer.name, adres: r.address.label || translate('adresini') })}>
+          {translate('Düzenle')}
         </Button>
       )}
-      <Button size="small" sx={touch} onClick={() => openAdd(r.customer)} aria-label={`${r.customer.name} için adres ekle`}>
-        Adres ekle
+      <Button size="small" sx={touch} onClick={() => openAdd(r.customer)} aria-label={translate('{ad} için adres ekle', { ad: r.customer.name })}>
+        {translate('Adres ekle')}
       </Button>
       {r.address && (
-        <Button size="small" color="error" sx={touch} onClick={() => { setRemoveError(null); setRemoving(r); }} aria-label={`${r.customer.name} ${r.address.label || 'adresini'} sil`}>
-          Sil
+        <Button size="small" color="error" sx={touch} onClick={() => { setRemoveError(null); setRemoving(r); }} aria-label={translate('{ad} {adres} sil', { ad: r.customer.name, adres: r.address.label || translate('adresini') })}>
+          {translate('Sil')}
         </Button>
       )}
     </Stack>
@@ -212,19 +214,19 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
     <Stack spacing={2} component="section" aria-labelledby="address-book-title">
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} justifyContent="space-between">
         <Box>
-          <Typography id="address-book-title" component="h2" variant="h6">Adres defteri</Typography>
+          <Typography id="address-book-title" component="h2" variant="h6">{translate('Adres defteri')}</Typography>
           <Typography variant="body2" color="text.secondary">
-            Paket servis müşterileri ve adresleri. Aynı cep telefonu tek müşteri kartıdır; adresler saklama süresi dolunca silinir.
+            {translate('Paket servis müşterileri ve adresleri. Aynı cep telefonu tek müşteri kartıdır; adresler saklama süresi dolunca silinir.')}
           </Typography>
         </Box>
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-          <Button variant="contained" sx={touch} onClick={openNew}>Yeni müşteri</Button>
+          <Button variant="contained" sx={touch} onClick={openNew}>{translate('Yeni müşteri')}</Button>
           {download && (
             <>
-              <Button variant="outlined" sx={touch} onClick={download}>XLSX indir</Button>
+              <Button variant="outlined" sx={touch} onClick={download}>{translate('XLSX indir')}</Button>
               <Button variant="outlined" sx={touch} component="label" disabled={uploading}>
-                XLSX yükle
-                <input hidden type="file" accept=".xlsx" disabled={uploading} aria-label="XLSX dosyası seç" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f); }} />
+                {translate('XLSX yükle')}
+                <input hidden type="file" accept=".xlsx" disabled={uploading} aria-label={translate('XLSX dosyası seç')} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f); }} />
               </Button>
             </>
           )}
@@ -232,12 +234,12 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
       </Stack>
 
       <TextField
-        label="Müşteri ara"
+        label={translate('Müşteri ara')}
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="Telefon, ad ya da müşteri tipi"
-        inputProps={{ 'aria-label': 'Müşteri ara', enterKeyHint: 'search' }}
+        placeholder={translate('Telefon, ad ya da müşteri tipi')}
+        inputProps={{ 'aria-label': translate('Müşteri ara'), enterKeyHint: 'search' }}
         size="small"
         fullWidth
       />
@@ -247,29 +249,29 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
       <ErrorAlert error={error} onRetry={() => void load(query)} />
 
       {list === null && !error ? (
-        <Loading label="Adresler yükleniyor" />
+        <Loading label={translate('Adresler yükleniyor')} />
       ) : list && !rows.length ? (
         <EmptyState
-          title={query.trim() ? 'Eşleşen müşteri yok' : 'Henüz paket müşterisi yok'}
-          text={query.trim() ? 'Aramayı değiştirin ya da bu numarayla yeni müşteri ekleyin.' : 'İlk müşteriyi ekleyin ya da adres şablonunu XLSX olarak yükleyin.'}
-          action={<Button variant="contained" sx={touch} onClick={openNew}>Yeni müşteri</Button>}
+          title={query.trim() ? translate('Eşleşen müşteri yok') : translate('Henüz paket müşterisi yok')}
+          text={query.trim() ? translate('Aramayı değiştirin ya da bu numarayla yeni müşteri ekleyin.') : translate('İlk müşteriyi ekleyin ya da adres şablonunu XLSX olarak yükleyin.')}
+          action={<Button variant="contained" sx={touch} onClick={openNew}>{translate('Yeni müşteri')}</Button>}
         />
       ) : (
         <>
           {narrow ? (
-            <Stack spacing={1} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label="Adresler">
+            <Stack spacing={1} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label={translate('Adresler')}>
               {rows.map((r) => (
                 <Box component="li" key={r.address?.id ?? r.customer.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 1.5 }}>
-                  <Typography fontWeight={600}>{r.customer.name} <Typography component="span" variant="body2" color="text.secondary">· {r.customer.kind}</Typography></Typography>
+                  <Typography fontWeight={600}>{r.customer.name} <Typography component="span" variant="body2" color="text.secondary">· {kindText(r.customer.kind)}</Typography></Typography>
                   <Typography variant="body2">{r.customer.phone}</Typography>
                   {r.address ? (
                     <>
-                      <Typography variant="body2" sx={{ mt: 0.5 }}><strong>{r.address.label || 'Adres'}</strong> · {r.address.address}</Typography>
+                      <Typography variant="body2" sx={{ mt: 0.5 }}><strong>{r.address.label || translate('Adres')}</strong> · {r.address.address}</Typography>
                       {r.address.note && <Typography variant="body2" color="text.secondary">{r.address.note}</Typography>}
-                      {r.address.contact && <Typography variant="body2">İrtibat: {r.address.contact}</Typography>}
+                      {r.address.contact && <Typography variant="body2">{translate('İrtibat')}: {r.address.contact}</Typography>}
                     </>
                   ) : (
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>Kayıtlı adres yok (gel-al müşterisi).</Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{translate('Kayıtlı adres yok (gel-al müşterisi).')}</Typography>
                   )}
                   {actions(r)}
                 </Box>
@@ -278,16 +280,16 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
           ) : (
             <Box sx={{ overflowX: 'auto' }}>
               <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse', '& th, & td': { textAlign: 'left', verticalAlign: 'top', p: 1, borderBottom: 1, borderColor: 'divider' }, '& th': { fontWeight: 600, fontSize: 13, color: 'text.secondary' } }}>
-                <caption style={{ position: 'absolute', left: -9999 }}>Paket servis adresleri</caption>
+                <caption style={{ position: 'absolute', left: -9999 }}>{translate('Paket servis adresleri')}</caption>
                 <thead>
-                  <tr><th scope="col">Müşteri</th><th scope="col">Adres adı</th><th scope="col">Adres</th><th scope="col">İrtibat telefonu</th><th scope="col">Saklama</th><th scope="col">İşlemler</th></tr>
+                  <tr><th scope="col">{translate('Müşteri')}</th><th scope="col">{translate('Adres adı')}</th><th scope="col">{translate('Adres')}</th><th scope="col">{translate('İrtibat telefonu')}</th><th scope="col">{translate('Saklama')}</th><th scope="col">{translate('İşlemler|eylem')}</th></tr>
                 </thead>
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.address?.id ?? r.customer.id}>
                       <td>
                         <Typography fontWeight={600} fontSize={14}>{r.customer.name}</Typography>
-                        <Typography variant="body2" color="text.secondary">{r.customer.phone} · {r.customer.kind}</Typography>
+                        <Typography variant="body2" color="text.secondary">{r.customer.phone} · {kindText(r.customer.kind)}</Typography>
                       </td>
                       <td>{r.address ? r.address.label || '—' : '—'}</td>
                       <td>
@@ -297,7 +299,7 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
                             {(r.address.note || r.address.location) && <Typography variant="body2" color="text.secondary">{[r.address.note, r.address.location].filter(Boolean).join(' · ')}</Typography>}
                           </>
                         ) : (
-                          <Typography variant="body2" color="text.secondary">Kayıtlı adres yok</Typography>
+                          <Typography variant="body2" color="text.secondary">{translate('Kayıtlı adres yok')}</Typography>
                         )}
                       </td>
                       <td>{r.address?.contact || '—'}</td>
@@ -311,69 +313,69 @@ export function PanelAddressBook({ api, download }: { api: Client; download?: ()
           )}
           {(list?.length ?? 0) >= LIMIT && (
             <Typography variant="body2" color="text.secondary" role="note">
-              İlk {LIMIT} müşteri gösteriliyor. Daraltmak için ad ya da telefonla arayın; tüm liste için XLSX indirin.
+              {translate('İlk {n} müşteri gösteriliyor. Daraltmak için ad ya da telefonla arayın; tüm liste için XLSX indirin.', { n: LIMIT })}
             </Typography>
           )}
         </>
       )}
 
       <Dialog open={!!draft} onClose={() => !saving && setDraft(null)} fullWidth maxWidth="sm" fullScreen={narrow} aria-labelledby="address-dialog-title">
-        <DialogTitle id="address-dialog-title">{mode === 'new' ? 'Yeni müşteri' : mode === 'add' ? 'Adres ekle' : 'Adresi düzenle'}</DialogTitle>
+        <DialogTitle id="address-dialog-title">{mode === 'new' ? translate('Yeni müşteri') : mode === 'add' ? translate('Adres ekle') : translate('Adresi düzenle')}</DialogTitle>
         {draft && (
           <DialogContent>
             <Stack spacing={2} sx={{ pt: 1 }} component="form" id="address-form" noValidate onSubmit={(e) => { e.preventDefault(); void save(); }}>
               <ErrorAlert error={saveError} />
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                <TextField label="Ad soyad" required value={draft.name} disabled={mode !== 'new'} onChange={(e) => setDraft({ ...draft, name: e.target.value })} error={!!shown('name')} helperText={shown('name')} inputProps={{ maxLength: 80 }} fullWidth />
-                <TextField select label="Müşteri tipi" required value={draft.kind} disabled={mode !== 'new'} onChange={(e) => setDraft({ ...draft, kind: e.target.value })} sx={{ minWidth: 160 }}>
-                  {[...new Set([...KINDS, draft.kind])].map((k) => <MenuItem key={k} value={k}>{k}</MenuItem>)}
+                <TextField label={translate('Ad soyad')} required value={draft.name} disabled={mode !== 'new'} onChange={(e) => setDraft({ ...draft, name: e.target.value })} error={!!shown('name')} helperText={shown('name')} inputProps={{ maxLength: 80 }} fullWidth />
+                <TextField select label={translate('Müşteri tipi')} required value={draft.kind} disabled={mode !== 'new'} onChange={(e) => setDraft({ ...draft, kind: e.target.value })} sx={{ minWidth: 160 }}>
+                  {[...new Set([...KINDS, draft.kind])].map((k) => <MenuItem key={k} value={k}>{kindText(k)}</MenuItem>)}
                 </TextField>
               </Stack>
-              <TextField label="Cep telefonu" required type="tel" value={draft.phone} disabled={mode !== 'new'} onChange={(e) => setDraft({ ...draft, phone: e.target.value })} error={!!shown('phone')} helperText={shown('phone') ?? (mode === 'new' ? 'Bu numara daha önce kayıtlıysa adresler o müşteriye eklenir.' : undefined)} inputProps={{ inputMode: 'tel', maxLength: 24 }} />
+              <TextField label={translate('Cep telefonu')} required type="tel" value={draft.phone} disabled={mode !== 'new'} onChange={(e) => setDraft({ ...draft, phone: e.target.value })} error={!!shown('phone')} helperText={shown('phone') ?? (mode === 'new' ? translate('Bu numara daha önce kayıtlıysa adresler o müşteriye eklenir.') : undefined)} inputProps={{ inputMode: 'tel', maxLength: 24 }} />
 
               {draft.addresses.map((a, i) => (
                 <Box key={a.key} component="fieldset" sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 1.5, m: 0 }}>
                   <Stack direction="row" alignItems="center" justifyContent="space-between">
-                    <Typography component="legend" fontWeight={600} fontSize={14}>{draft.addresses.length > 1 ? `Adres ${i + 1}` : 'Adres'}</Typography>
+                    <Typography component="legend" fontWeight={600} fontSize={14}>{draft.addresses.length > 1 ? translate('Adres {n}', { n: i + 1 }) : translate('Adres')}</Typography>
                     {mode === 'new' && draft.addresses.length > 1 && (
-                      <IconButton size="small" aria-label={`Adres ${i + 1} satırını kaldır`} onClick={() => setDraft({ ...draft, addresses: draft.addresses.filter((_, j) => j !== i) })} sx={touch}>
+                      <IconButton size="small" aria-label={translate('Adres {n} satırını kaldır', { n: i + 1 })} onClick={() => setDraft({ ...draft, addresses: draft.addresses.filter((_, j) => j !== i) })} sx={touch}>
                         <span aria-hidden>×</span>
                       </IconButton>
                     )}
                   </Stack>
                   <Stack spacing={1.5} sx={{ mt: 1 }}>
                     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                      <TextField label="Adres adı" placeholder="Ev, iş…" value={a.label} onChange={(e) => setAddr(i, { label: e.target.value })} inputProps={{ maxLength: 60 }} fullWidth />
-                      <TextField label="İrtibat telefonu" type="tel" value={a.contact} onChange={(e) => setAddr(i, { contact: e.target.value })} error={!!shown(`contact.${i}`)} helperText={shown(`contact.${i}`) ?? 'Bu adrese özel; boşsa müşterinin numarası aranır.'} inputProps={{ inputMode: 'tel', maxLength: 24 }} fullWidth />
+                      <TextField label={translate('Adres adı')} placeholder={translate('Ev, iş…')} value={a.label} onChange={(e) => setAddr(i, { label: e.target.value })} inputProps={{ maxLength: 60 }} fullWidth />
+                      <TextField label={translate('İrtibat telefonu')} type="tel" value={a.contact} onChange={(e) => setAddr(i, { contact: e.target.value })} error={!!shown(`contact.${i}`)} helperText={shown(`contact.${i}`) ?? translate('Bu adrese özel; boşsa müşterinin numarası aranır.')} inputProps={{ inputMode: 'tel', maxLength: 24 }} fullWidth />
                     </Stack>
-                    <TextField label="Açık adres" required={mode !== 'new' || i > 0} multiline minRows={2} value={a.address} onChange={(e) => setAddr(i, { address: e.target.value })} error={!!shown(`address.${i}`)} helperText={shown(`address.${i}`)} inputProps={{ maxLength: 300 }} />
+                    <TextField label={translate('Açık adres')} required={mode !== 'new' || i > 0} multiline minRows={2} value={a.address} onChange={(e) => setAddr(i, { address: e.target.value })} error={!!shown(`address.${i}`)} helperText={shown(`address.${i}`)} inputProps={{ maxLength: 300 }} />
                     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                      <TextField label="Teslim notu" placeholder="Kat, daire, tarif" value={a.note} onChange={(e) => setAddr(i, { note: e.target.value })} inputProps={{ maxLength: 140 }} fullWidth />
-                      <TextField label="Konum" placeholder="Semt ya da harita bağlantısı" value={a.location} onChange={(e) => setAddr(i, { location: e.target.value })} inputProps={{ maxLength: 120 }} fullWidth />
+                      <TextField label={translate('Teslim notu')} placeholder={translate('Kat, daire, tarif')} value={a.note} onChange={(e) => setAddr(i, { note: e.target.value })} inputProps={{ maxLength: 140 }} fullWidth />
+                      <TextField label={translate('Konum')} placeholder={translate('Semt ya da harita bağlantısı')} value={a.location} onChange={(e) => setAddr(i, { location: e.target.value })} inputProps={{ maxLength: 120 }} fullWidth />
                     </Stack>
                   </Stack>
                 </Box>
               ))}
               {mode === 'new' && draft.addresses.length < 10 && (
                 <Button sx={{ ...touch, alignSelf: 'flex-start' }} onClick={() => setDraft({ ...draft, addresses: [...draft.addresses, blankAddress()] })}>
-                  Başka adres ekle
+                  {translate('Başka adres ekle')}
                 </Button>
               )}
-              {mode === 'new' && <Typography variant="body2" color="text.secondary">Adres yazmadan kaydederseniz müşteri gel-al için kaydedilir.</Typography>}
+              {mode === 'new' && <Typography variant="body2" color="text.secondary">{translate('Adres yazmadan kaydederseniz müşteri gel-al için kaydedilir.')}</Typography>}
             </Stack>
           </DialogContent>
         )}
         <DialogActions>
-          <Button onClick={() => setDraft(null)} disabled={saving} sx={touch}>Vazgeç</Button>
-          <Button type="submit" form="address-form" variant="contained" disabled={saving} sx={touch}>{saving ? 'Kaydediliyor…' : 'Kaydet'}</Button>
+          <Button onClick={() => setDraft(null)} disabled={saving} sx={touch}>{translate('Vazgeç')}</Button>
+          <Button type="submit" form="address-form" variant="contained" disabled={saving} sx={touch}>{saving ? translate('Kaydediliyor…') : translate('Kaydet')}</Button>
         </DialogActions>
       </Dialog>
 
       <ConfirmDialog
         open={!!removing}
-        title="Adres silinsin mi?"
-        text={removing?.address ? `${removing.customer.name} müşterisinin "${removing.address.label || removing.address.address}" adresi silinecek. Açık siparişte kullanılan adres silinemez.` : ''}
-        confirmLabel="Sil"
+        title={translate('Adres silinsin mi?')}
+        text={removing?.address ? translate('{ad} müşterisinin "{adres}" adresi silinecek. Açık siparişte kullanılan adres silinemez.', { ad: removing.customer.name, adres: removing.address.label || removing.address.address }) : ''}
+        confirmLabel={translate('Sil')}
         danger
         busy={busy}
         error={removeError}

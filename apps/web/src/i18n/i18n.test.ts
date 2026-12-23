@@ -1,9 +1,10 @@
-import { writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { DATA_FILES, inScope, LANGS, partsOf, placeholders, readLanguage, sameTranslation, scanFile, scanTree, skipped, splitContext as splitContextLib } from '../../scripts/i18n-lib.mjs';
+import { DATA_FILES, inScope, LANGS, listSources, partsOf, placeholders, POS_PANEL_FILES, POS_TERMINAL_FILES, readLanguage, sameTranslation, scanFile, scanTree, skipped, splitContext as splitContextLib, txConstantsOfTree } from '../../scripts/i18n-lib.mjs';
 import { NAV_DESCRIPTIONS } from '../lib/navDescriptions';
 import { MODULE_LABEL } from '../lib/modules';
 import { NAV_GROUPS, navFor } from '../pages/panel/PanelLayout';
@@ -73,6 +74,38 @@ describe('panel dili: sözlükler', () => {
 
   it('birinci aşama kapsamında (kabuk, menü, ortak bileşenler, giriş/kayıt) sarılmamış metin yok', () => {
     const left = scans.filter((s) => inScope(s.file)).flatMap((s) => s.unwrapped.map((u) => `${s.file}:${u.line} ${u.text}`));
+    expect(left).toEqual([]);
+  });
+
+  it('panelde açılan her pages/pos dosyası denetimin kapsamında ya da nedeniyle dışında', () => {
+    const read = (file: string) => readFileSync(join(src, file), 'utf8');
+    const resolveImport = (from: string, spec: string) => {
+      const base = posix.join(posix.dirname(from), spec);
+      return ['.ts', '.tsx', '/index.ts', '/index.tsx'].map((e) => base + e).find((f) => existsSync(join(src, f)));
+    };
+    // Rotalar: `Page:` ile panele konan ve pages/pos içinden yüklenen sayfalar.
+    const pages = ['pages/pos/routes.tsx', 'pages/pos/pos6Routes.tsx'].flatMap((file) => {
+      const text = read(file);
+      const loaded = new Map([...text.matchAll(/^const (\w+) = .*import\('([^']+)'\)/gm)].map((m) => [m[1], m[2]]));
+      return [...text.matchAll(/\bPage: (\w+)/g)].flatMap((m) => resolveImport(file, loaded.get(m[1]) ?? '') ?? []);
+    });
+    expect(pages).toContain('pages/pos/ApprovalPage.tsx');
+    const seen = new Set<string>();
+    const queue = [...listSources(src).filter((f) => f.startsWith('pages/panel/')), ...pages];
+    for (let file = queue.pop(); file; file = queue.pop()) {
+      if (seen.has(file)) continue;
+      seen.add(file);
+      if (file in POS_TERMINAL_FILES) continue;
+      for (const { fileName } of ts.preProcessFile(read(file), true, true).importedFiles) {
+        const target = fileName.startsWith('.') && resolveImport(file, fileName);
+        if (target && /^pages\/(panel|pos)\//.test(target)) queue.push(target);
+      }
+    }
+    const reached = [...seen].filter((f) => f.startsWith('pages/pos/')).sort();
+    expect(reached).toEqual([...POS_PANEL_FILES, ...Object.keys(POS_TERMINAL_FILES)].sort());
+
+    const txNames = txConstantsOfTree(src);
+    const left = POS_PANEL_FILES.flatMap((f) => scanFile(f, read(f), { wide: true, txNames }).unwrapped.map((u) => `${f}:${u.line} "${u.text}"`));
     expect(left).toEqual([]);
   });
 

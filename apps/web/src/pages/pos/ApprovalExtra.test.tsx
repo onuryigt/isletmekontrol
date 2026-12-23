@@ -158,6 +158,22 @@ describe('Onay ekranı', () => {
     expect(screen.getByRole('article')).toHaveTextContent('Orta');
   });
 
+  it('şube seçilince isteyen kişi özeti de yalnız o şubeyi sayar', async () => {
+    const branchRow = (key: string, branchId: string, who: string): RequestRow => ({ ...row, id: key, branchId, summary: key, requesterId: who, requesterName: who,
+      decision: 'APPROVED', result: 'APPLIED', decidedAt: time });
+    const total = (name: string) => ({ requesterId: name, name, total: 1, approved: 1, rejected: 0, expired: 0, pending: 0, amount: 100, approvalRate: 100 });
+    panel([], '?sekme=gecmis&sube=b', { 'GET /pos/approvals': {
+      branches: [{ id: 'b', name: 'Merkez', requesters: [total('Merkez Satıcı')] }, { id: 'c', name: 'Sahil', requesters: [total('Sahil Satıcı')] }],
+      rows: [branchRow('Merkez işi', 'b', 'Merkez Satıcı'), branchRow('Sahil işi', 'c', 'Sahil Satıcı')],
+      requesters: [total('Merkez Satıcı'), total('Sahil Satıcı')],
+    } });
+    expect(await screen.findByText('Merkez işi')).toBeVisible();
+    expect(screen.queryByText('Sahil işi')).toBeNull();
+    const table = screen.getByRole('table', { name: 'Talep edene göre özet' });
+    expect(within(table).getByText('Merkez Satıcı')).toBeVisible();
+    expect(within(table).queryByText('Sahil Satıcı')).toBeNull();
+  });
+
   it('panel listesi canlı akıştan gelen olayla yenilenir', async () => {
     let send!: (text: string) => void;
     const stream = new ReadableStream<Uint8Array>({ start: c => { send = text => c.enqueue(new TextEncoder().encode(text)); } });

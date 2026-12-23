@@ -383,6 +383,35 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     } finally { await limited.end(); }
   });
 
+  it('talep edene göre özet şubeye ayrılır; yetki dışındaki şubeden kişi ve sayı dönmez', async () => {
+    const other = (await api(a).post('/branches').send({ businessId: a.businessId, name: 'Sahil' }).expect(201)).body.id;
+    const elsewhere = randomUUID();
+    for (const [branchId, requesterId, name] of [[a.branchId, seller.membershipId, 'Satıcı Bir'], [other, seller.membershipId, 'Satıcı Bir'], [other, elsewhere, 'Sahil Satıcı']]) {
+      await db.query(
+        `INSERT INTO pos_approval_requests (id, account_id, branch_id, terminal_id, ticket_id, client_op_id, requester_id, requester_name, action, amount, summary, command, snapshot, recipients, decision, created_at, sms_at, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'TREAT', 1000, 'İkram', '{}', '{}', '{}', 'APPROVED', $9, $9, $9)`,
+        [randomUUID(), a.accountId, branchId, randomUUID(), randomUUID(), randomUUID(), requesterId, name, '2025-03-05T10:00:00Z'],
+      );
+    }
+    const query = { from: '2025-03-01T00:00:00+03:00', to: '2025-03-31T23:59:59+03:00' };
+    const list = async (who: Parameters<typeof api>[0]) => (await api(who).get('/pos/approvals').query(query).expect(200)).body;
+    type Summary = { requesterId: string; approved: number };
+    const approved = (rows: Summary[], id: string) => rows.find(r => r.requesterId === id)?.approved;
+    const owner = await list(a);
+    const summaries = new Map<string, Summary[]>(owner.branches.map((b: { id: string; requesters: Summary[] }) => [b.id, b.requesters]));
+    expect(approved(owner.requesters, seller.membershipId)).toBe(2);
+    expect(approved(summaries.get(a.branchId)!, seller.membershipId)).toBe(1);
+    expect(approved(summaries.get(a.branchId)!, elsewhere)).toBeUndefined();
+    expect(approved(summaries.get(other)!, seller.membershipId)).toBe(1);
+    expect(approved(summaries.get(other)!, elsewhere)).toBe(1);
+
+    const limited = await list(manager);
+    expect(limited.branches.map((b: { id: string }) => b.id)).toEqual([a.branchId]);
+    expect(approved(limited.requesters, seller.membershipId)).toBe(1);
+    expect(approved(limited.branches[0].requesters, seller.membershipId)).toBe(1);
+    expect(JSON.stringify(limited)).not.toContain('Sahil');
+  });
+
   it('süreli QR döner, bir kez giriş verir ve kilitleme sunucuda oturumu iptal eder', async () => {
     const issue = async () => (await pos().post('/pos/terminal/qr').expect(201)).body.token;
     const confirm = (token: string) => api(seller).post('/pos/terminal/qr/confirm').send({ token });
