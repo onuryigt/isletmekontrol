@@ -358,6 +358,35 @@ export class PosKdsService {
     });
   }
 
+  /**
+   * Gün sonu alındı: `until` anından önce kapanmış hesapların bekleyen kartları
+   * tamamlanır. Açık masa ve teslim edilmemiş (ileri tarihli dahil) paket
+   * siparişi kalır. Hazır olma anı bilinmediği için `readyAt` boş bırakılır;
+   * hazırlama süresi raporu bu kalemleri saymaz. O an mutfakta değişen kalem
+   * beklenmez, elle yapılan işlem geçerlidir.
+   */
+  async completeClosed(accountId: string, branchId: string, until: Date) {
+    await this.db.run({ accountId }, async (tx) => {
+      const now = new Date();
+      const items = await tx.$queryRaw<{ id: string; orderId: string; stationId: string | null }[]>(Prisma.sql`
+        SELECT i.id, i.order_id AS "orderId", i.station_id AS "stationId"
+        FROM pos_kitchen_items i
+        JOIN pos_kitchen_orders o ON o.id = i.order_id
+        JOIN pos_tickets t ON t.id = i.ticket_id AND t.branch_id = i.branch_id
+        WHERE i.branch_id = ${branchId}::uuid AND i.status IN ('SENT', 'PREPARING')
+          AND o.sent_at >= ${new Date(now.getTime() - WINDOW_MS)}
+          AND t.status IN ('PAID', 'CANCELLED') AND t.closed_at < ${until}
+          AND NOT EXISTS (SELECT FROM pos_deliveries d WHERE d.account_id = t.account_id AND d.ticket_id = t.id
+            AND d.status NOT IN ('DELIVERED', 'FAILED', 'REJECTED', 'CANCELLED'))
+        FOR UPDATE OF i SKIP LOCKED`);
+      if (!items.length) return;
+      await tx.posKitchenItem.updateMany({ where: { id: { in: items.map((i) => i.id) } }, data: { status: 'SERVED', servedAt: now, servedByName: 'Gün sonu', version: { increment: 1 } } });
+      const orderIds = [...new Set(items.map((i) => i.orderId))];
+      await this.kitchen.recomputeOrders(tx, orderIds, now);
+      this.publish(branchId, null, orderIds, [...new Set(items.map((i) => i.stationId))], 'STATUS');
+    });
+  }
+
   private publish(branchId: string, ticketId: string | null, orderIds: string[], stationIds: (string | null)[], reason: string) {
     onCommit(() => this.events.publish(branchId, { type: 'kitchen', ticketId, orderIds, stationIds, reason }));
   }

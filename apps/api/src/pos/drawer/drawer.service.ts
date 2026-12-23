@@ -4,6 +4,7 @@ import type { PosCashMovement, PosDrawer, PosDrawerSession } from '@prisma/clien
 import { randomUUID } from 'node:crypto';
 import type { Access } from '../../access/access';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { onCommit } from '../../db/request-context';
 import { carriedCollections } from '../../finance/carried-collections';
 import { dayOf, DENOMINATIONS, MAX_DOCUMENTS_PER_OWNER, tl } from '../../finance/finance';
 import { businessToday, coveredBranch, ensureCategories, visibleBranches } from '../../finance/finance-common';
@@ -16,6 +17,7 @@ import type { StaffCtx } from '../pos-auth.service';
 import { terminalSettings } from '../profiles.service';
 import { canTakePayment } from '../settings';
 import { PosEventsService } from '../events.service';
+import { PosKdsService } from '../kitchen/kds.service';
 import { PosPrintQueueService } from '../printing/print-queue.service';
 import { requestKey } from '../printing/print-terminal.service';
 import { REPORT_SECTIONS, type ReportReceiptData } from '../printing/print-types';
@@ -145,7 +147,8 @@ async function history(tx: Tx, accountId: string, branchId: string, from: Date, 
 @Injectable()
 export class DrawerService {
   constructor(private db: PrismaService, private fiscal: FiscalEnd, private receipts: PosReceiptsService,
-    private queue: PosPrintQueueService, private storage: FinanceDocumentStorage, private events: PosEventsService) {}
+    private queue: PosPrintQueueService, private storage: FinanceDocumentStorage, private events: PosEventsService,
+    private kds: PosKdsService) {}
 
   /** `seen`: işlemin girildiği ekranda açık görünen oturum. Verilmezse bakılmaz. */
   private async current(tx: Tx, ctx: StaffCtx, drawerId?: string, seen?: string) {
@@ -752,6 +755,8 @@ export class DrawerService {
     if ((await tx.posDrawer.findUnique({ where: { branchId } }))?.resetStock) {
       await tx.posStockOut.deleteMany({ where: { branchId, OR: [{ remaining: null }, { remaining: 0, remainingMilli: 0 }] } });
     }
+    // Mutfak kartları gün sonu kilidi bırakıldıktan sonra, ayrı işlemde tamamlanır.
+    onCommit(() => this.kds.completeClosed(ctx.accountId, branchId, p.to));
     return { ...saved, system, ...count, job, dayEnded: true as const, part: 1, ...lines, carriedTickets: control.open.length, paymentBreakdown: stats.paymentBreakdown };
   }
 
