@@ -2,7 +2,7 @@ import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useLanguage } from '../terminalLanguage';
 import { countMoney } from './countMoney';
-import { cashAmount } from './pendingCash';
+import { cashAmount } from './cashRequests';
 import type { Translate } from './ReportLists.types';
 import { useCloseGuard } from './useCloseGuard';
 
