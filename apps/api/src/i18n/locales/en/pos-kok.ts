@@ -913,6 +913,7 @@ const sozluk: Record<string, string> = {
   "Şubesi olmayan kanal fiyatı kalemi var; bu kalemleri silip yeniden deneyin.": "There are channel price items without a branch; delete these items and try again.",
   'Kasa bu arada kapanıp yeniden açıldı. Parayı yeniden sayın.': 'The till was closed and reopened in the meantime. Count the cash again.',
   'Kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.': 'The till was closed and reopened in the meantime. This entry was not saved. Refresh the till screen and enter it again.',
+  'Kasa bu arada kapandı. Bu tahsilat kaydedilmedi. Ekranı yenileyip yeniden girin.': 'The till was closed in the meantime. This collection was not saved. Refresh the screen and enter it again.',
   'Bu istek kimliği daha önce kullanılmış. Kasa hareketlerini kontrol edin; işlem yoksa yeniden girin.': 'This request ID has already been used. Check the till movements; if the entry is not there, enter it again.',
   "Gönderilmemiş çevrimdışı ödemeler değişti. Güncel listeyi inceleyip yeniden onaylayın.": "The unsent offline payments have changed. Review the updated list and confirm again.",
 };

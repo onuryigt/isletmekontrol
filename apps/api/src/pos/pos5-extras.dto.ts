@@ -29,6 +29,10 @@ export class CreatePosAccountDto {
 }
 
 export class CollectDto {
+  /** Yanıtı kaybolan istek aynı kimlikle yinelenir; ikinci tahsilat ve indirim yazılmaz (docs/pos-8.md "Cari tahsilatın tekrarı"). */
+  @IsOptional() @IsUUID() clientRequestId?: string;
+  /** Tahsilatın girildiği ekranda açık görünen kasa oturumu. Açık kasa artık başkaysa hiçbir şey yazılmaz. */
+  @IsOptional() @IsUUID() sessionId?: string | null;
   @IsOptional() @IsInt() @Min(0) @Max(1_000_000_000) discount?: number;
   @IsInt() @Min(1) @Max(1_000_000_000) amount!: number;
   @IsIn(COLLECT_METHODS) method!: (typeof COLLECT_METHODS)[number];

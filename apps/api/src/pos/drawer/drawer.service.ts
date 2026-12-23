@@ -29,7 +29,7 @@ import { paymentBreakdown } from './breakdown';
 import { expenseAction, expenseKey, findRepeat, movementKey, openingKey, refuseReused, type RepeatKey } from './repeat';
 import { checks, courierOutside, mismatches, offlineChecks, period, type Period, pulse, report, sales } from './report';
 import { reportLists, selectCategories } from './report-lists';
-import { checkEnd, conflict, countedCash, dayClosed, declaration, expected, money, reason, refuse, sum, tillRequired } from './rules';
+import { checkEnd, conflict, countedCash, dayClosed, declaration, expected, money, reason, refuse, sameSession, sum, tillRequired } from './rules';
 import { coverAtClose, dayExpired, tillState } from './session-day';
 import { MAIN_TILL, openMinutes, overdueTill } from './tills';
 import { assignMoney, dayMoney, type Late, lateRefunds, lateSum, lateView, lockUnassigned, loose, type MoneyRows, oneUnit, openSessionMoney, outsideTotals, type OutsideTotals, sessionMoney, share, type Share } from './sessions';
@@ -45,10 +45,6 @@ type Stats = Awaited<ReturnType<typeof report>>['stats'];
 const logged = (stats: Stats) => stats.currencies.length > 1 ? 0 : stats.revenue;
 
 const missing = () => new NotFoundException('Kasa kaydı bulunamadı.');
-/** Ekranın gördüğü kasa bu arada kapanıp yenisi açıldıysa işlem yeni kasaya yazılmaz. */
-function sameSession(open: PosDrawerSession, seen?: string) {
-  if (seen && seen.toLowerCase() !== open.id) conflict('POS_DRAWER_SESSION_CHANGED', tmsg('Kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.'));
-}
 const permission = (ctx: StaffCtx, key: string) => ctx.access.coversBranch(key, { id: ctx.branchId, businessId: ctx.businessId });
 const scope = (ctx: StaffCtx) => ({ accountId: ctx.accountId, branchId: ctx.branchId });
 const active = (tx: Tx, branchId: string) => tx.posDrawerSession.findFirst({ where: { branchId, closedAt: null } });
