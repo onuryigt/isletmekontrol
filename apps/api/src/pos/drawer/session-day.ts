@@ -83,3 +83,14 @@ export async function movesToOpenDay(tx: Tx, accountId: string, branchId: string
     { businessDate: new Date(day), closedAt: { not: null } }, { businessDate: new Date(today), closedAt: null },
   ] }, select: { id: true } });
 }
+
+/**
+ * Açık kasa var ama süresi dolmuş: nakit kapısının (`pos_check_drawer`) EXPIRED
+ * yanıtıyla aynı kural. Teslim edilemeyen paket varken kurye nakdi bu durumda devredilebilir.
+ */
+export async function tillExpired(tx: Tx, accountId: string, branchId: string): Promise<boolean> {
+  const [row] = await tx.$queryRaw<{ expired: boolean | null }[]>(Prisma.sql`
+    SELECT max(business_date) < pos_calendar_day(${accountId}::uuid, ${branchId}::uuid, now()) - 1 AS expired
+    FROM pos_drawer_sessions WHERE account_id = ${accountId}::uuid AND branch_id = ${branchId}::uuid AND closed_at IS NULL`);
+  return row?.expired === true;
+}

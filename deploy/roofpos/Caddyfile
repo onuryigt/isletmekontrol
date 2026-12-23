@@ -1,4 +1,5 @@
 # Import in the PUBLIC TLS edge only. Keep the current 8110 Docker listener private.
+# Log settings are global: put the (kayit_bicimi) snippet and the global log block of deploy/Caddyfile in the edge's own config.
 (roof_proxy) {
 	reverse_proxy {$ROOF_UPSTREAM:127.0.0.1:8110} {
 		header_up Host {host}
