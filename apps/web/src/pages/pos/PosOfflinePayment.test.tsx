@@ -9,7 +9,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ITEM_CAY, ITEM_TOST, offlineServer, pkg, renderPos } from './offlineTestKit';
+import { ITEM_CAY, ITEM_TOST, offlineServer, pkg, renderPos, terminalOps } from './offlineTestKit';
 
 afterEach(() => {
   sessionStorage.clear();
@@ -211,7 +211,7 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
     srv.net.down = false;
     await userEvent.click(await screen.findByRole('button', { name: 'Çakışmayı aç' }));
     const conflict = await screen.findByRole('dialog', { name: /^Çakışma/ });
-    expect(within(conflict).getByText(/Adisyon bu arada başka cihazda değişti/)).toBeInTheDocument();
+    expect(within(conflict).getByText(/sunucuda kalan ₺75,00, bu cihazda ₺15,00 görünüyordu/)).toBeInTheDocument();
     await userEvent.click(within(conflict).getByRole('button', { name: /^Alınan ₺15,00 nakdi bu adisyona işle/ }));
     const confirm = within(conflict).queryByRole('button', { name: /onayla/ });
     if (confirm) await userEvent.click(confirm);
@@ -221,6 +221,44 @@ describe('çevrimdışı nakit ödeme (POS-10b)', () => {
     expect(t.payments).toHaveLength(1);
     expect(t.payments[0]).toMatchObject({ amount: 1500 });
     expect(srv.cashDiffs).toHaveLength(0);
+  });
+
+  it('yüzde servis kesintide eklenen ürünle büyür; alınan nakit sunucunun hesabıyla tutar', async () => {
+    const policy = { ...terminalOps().policy, serviceChargeType: 'PERCENT' as const, serviceChargeValue: 1000, serviceChargeAuto: true, serviceChargeOrderTypes: ['TAKEAWAY'] };
+    const srv = offlineServer({ replay: true, ops: { policy }, serviceBp: 1000 });
+    renderPos(srv, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+    await waitFor(() => expect(srv.applied).toHaveLength(1));
+    await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺16,50'));
+    srv.net.down = true;
+    await userEvent.click(screen.getByRole('button', { name: /^Tost, ₺/ }));
+    await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺82,50'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Nakit ile öde' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Nakit ile ödeme' })).getByRole('button', { name: /^Ödemeyi al/ }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Ödeme alındı' })).getByRole('button', { name: /^Yeni satış/ }));
+
+    // Kesintide açılan satışta da servis baştan hesaplanır.
+    await userEvent.click(await screen.findByRole('button', { name: /^Tost, ₺/ }));
+    await waitFor(() => expect(screen.getByLabelText('Toplam')).toHaveTextContent('₺66,00'));
+    srv.net.down = false;
+    await waitFor(() => expect(srv.paymentsByOp.size).toBe(1));
+    const [first] = [...srv.tickets.values()];
+    expect(first).toMatchObject({ status: 'PAID', total: 8250, paidTotal: 8250 });
+    expect(screen.queryByRole('button', { name: 'Çakışmayı aç' })).not.toBeInTheDocument();
+  });
+
+  it('kampanya kuralı cihazda yoksa kesintide eklenen üründen sonra nakit alınmaz, nedeni yazılır', async () => {
+    const srv = offlineServer({ replay: true, ops: { autoPromotions: undefined } });
+    renderPos(srv, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+    await waitFor(() => expect(srv.applied).toHaveLength(1));
+    srv.net.down = true;
+    await userEvent.click(screen.getByRole('button', { name: /^Tost, ₺/ }));
+    expect(await screen.findByText(/Hesap tutarı doğrulanamadı\. Bağlantı gelene kadar ödeme almayın\./)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeDisabled();
+    srv.net.down = false;
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nakit ile öde' })).toBeEnabled());
   });
 
   it('POS-8: son eşitlemede kasa kapalıysa kesikte nakit alınmaz ve nedeni yazılır', async () => {

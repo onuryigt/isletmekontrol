@@ -12,7 +12,7 @@ import { HUB_KEYS } from './channel';
 import { type RelayTransport, toHubEntry } from './client';
 import { type HubAssignment, HubLink, type HubLinkDeps, relayable } from './link';
 import { type CommandRequest, HUB_LIMITS, type HubTicket } from './protocol';
-import { answerState, idbRelayLog, type HubStateRecord } from './server';
+import { answerState, idbRelayLog, type HubStateRecord, payStale } from './server';
 import { memStore, uuid } from './testkit';
 
 const SECRET = 'c2VjcmV0LXNlY3JldC1zZWNyZXQtc2VjcmV0LXNlY3JldA';
@@ -1016,6 +1016,20 @@ describe('ana kasa yayını: başka cihazın kalemleri', () => {
     expect(t.lines[0]).toMatchObject({ name: 'Latte', taxRateBp: 1000, total: 18000, menuItemId: 'latte' });
     expect(t.lines[1].name).toMatch(/eksik bilgi/);
     expect(t.tableName).toBe('Masa 4');
+  });
+
+  it('servis ücretli adisyonda kalan ana kasanın tutarıdır; ikinci kasa tutarı kalemlerden bulamaz, ödeme almaz', async () => {
+    const { hubView } = await import('./adapt');
+    const base = { id: 't1', number: 5, status: 'OPEN', version: 2, orderType: 'DINE_IN', lines: [], payments: [], tableId: 'm1', tableName: 'Masa 4', paidTotal: 0, serviceCharge: { type: 'PERCENT', value: 1000, amount: 0, guestCountMissing: false } } as unknown as Ticket;
+    const items = new Map([['latte', { id: 'latte', name: 'Latte', price: 9000, taxRateBp: 1000, kind: 'ITEM', saleUnit: 'PIECE', groupIds: [], code: null } as never]]);
+    const a = { ...entry({ ticketId: 't1', cmd: { type: 'ADD_ITEM', menuItemId: 'latte', quantity: 2 } as never }), seq: 1, state: 'queued', attempts: 0 } as OutboxEntry;
+    const v = hubView(base, [a], () => undefined, { items, groups: new Map() });
+    expect(v.ticket).toMatchObject({ total: 19800, priceIncomplete: true });
+    expect(payStale({ amount: 18000, expectedRemaining: 18000 }, v)).toMatch(/Hesap değişmiş/);
+    expect(payStale({ amount: 19800, expectedRemaining: 19800 }, v)).toBeNull();
+    expect(fromHubTicket(v.ticket).localPriceIssue).toBe('INCOMPLETE');
+    // Servissiz, indirimsiz adisyon eskisi gibi ödenir.
+    expect(fromHubTicket(hubView({ ...base, serviceCharge: null }, [a], () => undefined, { items, groups: new Map() }).ticket)).not.toHaveProperty('localPriceIssue');
   });
 });
 
