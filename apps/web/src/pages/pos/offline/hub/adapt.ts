@@ -214,6 +214,8 @@ export function hubView(base: Ticket & { tempNumber?: number }, entries: OutboxE
     if (l.discount && (changed || l.discount.amount == null)) l.discount.amount = result.lineDiscount;
     if (l.promo && changed) l.promo = result.treat ? 0 : Math.min(l.promo, result.gross - result.lineDiscount);
   }
+  // Mutfağa gitmediği bilinen kalemi açıkça yaz: yoksa öteki kasa gitmiş sanır, kendi fişine almaz ve ürün internet gelene kadar mutfağa ulaşmaz.
+  for (const l of lines) if (l.sent === undefined && isTmpLine(l.id)) l.sent = false;
   const label = hubLabel(base);
   const manual = base.hubManualPromotion || base.selectedPromotionIds?.length ||
     base.promotions?.some(p => p.applied && p.mode && p.mode !== 'AUTO');

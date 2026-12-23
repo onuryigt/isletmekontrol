@@ -36,3 +36,12 @@ it('mutfak fişi basılmamış ödeme ürünü kayda geçmiş göstermez', async
   await waitFor(() => expect(kalemler()).toEqual([expect.stringMatching(/^Tost, 2 adet/)]), UZUN);
   expect(kalemler()[0]).not.toMatch(/kayda geçti/);
 });
+
+it('ana kasanın mutfağa göndermediği ürün ikinci kasanın ödeme fişinde eksik kalmaz', async () => {
+  s = await sahne({ ikinci: true });
+  await kes(s);
+  const id = await adisyon(s.ana, ['Tost'], '₺60,00');
+  await waitFor(() => expect(s.kabuk.yayin(id)?.lines).toEqual([expect.objectContaining({ quantity: 1, sent: false })]), UZUN);
+  expect((await gonder(s, istek(id, UCUNCU, { tutar: 2000, kalan: 6000, ek: { localPrinted: ['DRAWER', `${YAZICI}:KITCHEN:1000`] } }))).body).toMatchObject({ result: 'accepted' });
+  await waitFor(() => expect(s.kabuk.yayin(id)?.lines).toEqual([expect.objectContaining({ sent: true })]), UZUN);
+});
