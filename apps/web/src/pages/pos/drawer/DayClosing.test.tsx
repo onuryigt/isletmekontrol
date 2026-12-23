@@ -40,7 +40,7 @@ function show(initial: DrawerView, first: State) {
     view.rerender(<ClosingResult data={data} dismiss={lock}/>);
   });
   const view = render(<Drawer api={{ drawer: { get, post } } as unknown as PosApi} memberId="u" initial={initial} dismiss={dismiss} lock={lock} onDayEnd={onDayEnd}/>);
-  return { server, get, post, onDayEnd, unmount: view.unmount };
+  return { server, get, post, lock, onDayEnd, unmount: view.unmount };
 }
 const button = (name: string | RegExp) => screen.findByRole('button', { name });
 const prompt = async (name: string) => {
@@ -461,7 +461,7 @@ describe('Süre dolduğunda adisyon devri', () => {
 describe('Süresi dolmuş kasada kapanış hazırlığı', () => {
   const expired = { ...opened, till: { businessDate: today, acceptsUntil: opened.to, expired: true } };
   it('sayım yetkisi yokken de yalnız devir açılır, hedef ve gerekçe olmadan gönderilmez', async () => {
-    const { post } = show('cash', { ...expired, canCloseTill: false, canFinalizeDay: false,
+    const { post, lock } = show('cash', { ...expired, canCloseTill: false, canFinalizeDay: false,
       people: [{ id: 'u', name: 'Ayşe' }, { id: 'v', name: 'Deniz' }] });
     fireEvent.click(await screen.findByRole('tab', { name: 'Vardiya devri' }));
     expect(screen.queryByText(/Para girişi|Para çıkışı|Ara çekim|Çekmeceyi aç/)).toBeNull();
@@ -472,9 +472,11 @@ describe('Süresi dolmuş kasada kapanış hazırlığı', () => {
     fireEvent.mouseDown(screen.getByRole('combobox'));
     expect(screen.queryByRole('option', { name: 'Ayşe' })).toBeNull();
     fireEvent.click(await screen.findByRole('option', { name: 'Deniz' }));
+    post.mockResolvedValueOnce({ ok: true });
     fireEvent.click(save);
     await waitFor(() => expect(post).toHaveBeenCalledWith('/drawers/d/movements', { kind: 'HANDOVER', cashierId: 'v', reason: 'Vardiya sonu' }));
     expect(post).toHaveBeenCalledOnce();
+    expect(lock).toHaveBeenCalledOnce();
   });
 
   it('eski gideri düzeltmeye izin verir, yeni gider ve silme açılmaz', async () => {
@@ -484,6 +486,7 @@ describe('Süresi dolmuş kasada kapanış hazırlığı', () => {
     fireEvent.click(await button('Düzenle'));
     expect(screen.queryByText(/Gider ekle|Silmeyi onayla/)).toBeNull();
     fireEvent.change(screen.getByLabelText('Değişiklik / silme gerekçesi'), { target: { value: 'Fiş düzeltme' } });
+    post.mockResolvedValueOnce({ id: 'x' });
     fireEvent.click(await button('Düzeltmeyi onayla'));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/drawers/d/expenses', expect.objectContaining({ id: 'x', reason: 'Fiş düzeltme', remove: false })));
     expect(await button('Sayımı kaydet ve Z al')).toBeVisible();

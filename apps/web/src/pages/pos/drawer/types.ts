@@ -21,6 +21,7 @@ export type MoneyShare = { total: number | null; currencyTotals: { currency: str
 export interface State {
   carriesOpenTickets?: boolean; carryOpenTicketDays?: string[];
   till?: { businessDate: string; acceptsUntil: string; expired: boolean } | null;
+  acceptsRequestId?: boolean;
   // Alanların hiçbiri gelmiyorsa eski kasanın tek aşamalı kapanışını kullan.
   canCloseTill?: boolean; canFinalizeDay?: boolean;
   tills?: TillStatus[]; unfinishedDays?: string[]; canFinishDay?: boolean; finishBlock?: string | null;

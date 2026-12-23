@@ -1,3 +1,4 @@
+import { cashAttempt, cashRequestId, readCash, writeCash } from './pendingCash';
 import { useCloseGuard } from './useCloseGuard';
 import { Alert, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { NoteKeyboard } from '../NoteKeyboard';
@@ -107,9 +108,12 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
   const previous = useRef<State | undefined>(undefined);
   const running = useRef(false);
   const active = useRef(false);
+  const cashContext = useRef<PosApi | null>(null);
+  const currentCashier = () => active.current && cashContext.current === api;
   useLayoutEffect(() => {
     active.current = true;
-    return () => { active.current = false; };
+    cashContext.current = api;
+    return () => { active.current = false; cashContext.current = null; };
   }, [api]);
   const refresh = useCallback(async () => {
     // Yeni bir kuyruk veya yetki listesi eskiden verilen onayı devralmaz.
@@ -200,6 +204,81 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     sx={{ minWidth: 105, flex: 1, '& input': { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } }}/>;
   const keypad = <CountPad whole={padField.startsWith('coin')} value={values[padField]} change={v => set(padField, v)}/>;
   const path = '/drawers/' + state?.id;
+  const scope = JSON.stringify([memberId, path, state?.day, state?.session?.id, state?.session?.cashierId]);
+  const marker = 'pos.cash.pending.' + scope;
+  const [pending, setPending] = useState('');
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [missing, setMissing] = useState(false);
+  const lookupId = state?.acceptsRequestId === true ? cashRequestId(pending) : undefined;
+  useEffect(() => {
+    if (!pending) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [pending]);
+  // Yatay telefonda kaydet düğmesine kadar kaydırılmış form, sonucu gizlemesin.
+  useLayoutEffect(() => {
+    if (!busy && (pending || notice || error) && contentRef.current) contentRef.current.scrollTop = 0;
+  }, [busy, pending, notice, error]);
+  const [review, setReview] = useState(false);
+  useLayoutEffect(() => {
+    setMissing(false);
+    setPending(readCash(api, marker));
+    setReview(false);
+  }, [api, marker]);
+  function mark(value: string) {
+    setMissing(false);
+    setPending(value);
+    writeCash(api, marker, value);
+  }
+  async function checkHistory() {
+    setReview(false);
+    const current = await refresh();
+    setReview(true);
+    if (current.canReport) setTab('history');
+  }
+  const postCash = async <T,>(action: 'expenses' | 'movements' | 'open', body: object) => {
+    const url = path + '/' + action;
+    const supported = state?.acceptsRequestId === true;
+    const prior = readCash(api, marker);
+    const attempt = supported ? await cashAttempt(action, body, prior) : null;
+    // İstek hazırlanırken kasiyer değişirse yeni oturumun anahtarıyla yazma.
+    if (!currentCashier()) throw new Error(t('Kasa oturumu değişti.', 'Register session changed.'));
+    if (prior && (!attempt || review)) {
+      await checkHistory();
+      throw new Error(t('Önce bekleyen işlemi kasa hareketlerinden kontrol edin.', 'Check the pending transaction in register history first.'));
+    }
+    mark(attempt?.marker ?? 'legacy');
+    try {
+      const result = await api.drawer.post<T>(url, attempt ? { ...body, clientRequestId: attempt.id } : body);
+      if (!currentCashier()) throw new Error(t('Kasa oturumu değişti.', 'Register session changed.'));
+      // Başarılı HTTP durumu tek başına kaydın kanıtı değildir.
+      const receipt = result as { id?: unknown; ok?: unknown } | null;
+      if (action === 'movements' ? receipt?.ok !== true : typeof receipt?.id !== 'string' || !receipt.id.trim()) {
+        throw new Error(t('Kayıt doğrulanamadı.', 'Could not verify the record.'));
+      }
+      mark('');
+      return result;
+    } catch (e) {
+      if (!currentCashier()) throw e;
+      if (e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401,408].includes(e.status)) {
+        if (e.code === 'REQUEST_ID_REUSED' || (prior && e.status === 400)) {
+          mark('legacy');
+          await checkHistory();
+          throw new Error(t('Önceki kaydı kontrol edin. İşlem tekrarlanmadı.', 'Check the previous record. No retry was sent.'));
+        }
+        // Reddedilen tekrar, ilk isteğin kaydedilmediğini kanıtlamaz.
+        if (!prior) mark('');
+        throw e;
+      }
+      if (!attempt) {
+        await checkHistory();
+        throw new Error(t('Sonuç alınamadı. Tekrar kaydetmeden önce kasa hareketlerini kontrol edin.', 'No response. Check register history before saving again.'));
+      }
+      if (e instanceof ApiError && e.status === 401) throw e;
+      throw new Error(t('Sonuç alınamadı. Aynı bilgilerle tekrar deneyin.', 'No response. Retry with the same details.'));
+    }
+  };
   const switchTab = (v: DrawerView) => {
     if (expired && v === 'cash') { setMove('HANDOVER'); setNext(''); }
     setTab(v); setError(''); setNotice(''); setWhy('');
@@ -212,16 +291,58 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
     if (row) switchTab('expense');
     else if (expired) switchTab('close');
   };
+  const finishReview = () => {
+    mark('');
+    setReview(false);
+    setError('');
+    changeExpense();
+    set('movement', '');
+    setNext('');
+    setMove('IN');
+    if (!state?.session) set('opening', decimal(state?.suggested ?? 0));
+  };
+  const checkResult = async () => {
+    if (!lookupId || !state) return;
+    setMissing(false);
+    const result = await api.drawer.get<{ recorded: false } | { recorded: true; kind: string; amount: number | null; createdAt: string }>(
+      '/drawers/requests/' + lookupId);
+    if (!currentCashier()) return;
+    if (result.recorded === false) {
+      setMissing(true);
+      setReview(false);
+      return;
+    }
+    if (result.recorded !== true || result.kind !== pending.split('|')[0] ||
+      typeof result.createdAt !== 'string' || !Number.isFinite(Date.parse(result.createdAt)) ||
+      (result.amount !== null && !Number.isSafeInteger(result.amount))) {
+      throw new Error(t('Kayıt doğrulanamadı.', 'Could not verify the record.'));
+    }
+    const kinds: Record<string, string> = {
+      IN: t('Para girişi','Cash in'), OUT: t('Para çıkışı','Cash out'), DROP: t('Ara çekim','Cash drop'),
+      OPEN: t('Kasa açılışı','Opening'), HANDOVER: t('Vardiya devri','Handover'),
+      EXPENSE: t('Gider','Expense'), EXPENSE_EDIT: t('Gider düzeltildi','Expense edited'),
+      EXPENSE_DELETE: t('Gider silindi','Expense removed'),
+    };
+    const details = [t('Kayıt bulundu','Record found'), kinds[result.kind] ?? result.kind,
+      result.amount === null ? '' : countMoney(result.amount, state.currency),
+      localInput(result.createdAt, state.timezone).replace('T', ' ')].filter(Boolean).join(' · ');
+    finishReview();
+    setNotice(details);
+    if (result.kind === 'HANDOVER') return lock();
+    try { await refresh(); }
+    catch { throw new Error(t('Kayıt doğrulandı. Güncel liste için Yenile’ye basın.', 'Record confirmed. Tap Refresh for the current list.')); }
+  };
   const saveExpense = (remove: boolean) => run(async () => {
     const body = { id: expense?.id, reason: why, remove, description, categoryId: category || state?.categories[0]?.id,
       amount: remove ? undefined : kurus(values.expense ?? ''), approval: manager ? { membershipId: manager, pin } : undefined };
-    const saved = await api.drawer.post<{ id: string }>(path + '/expenses', body);
+    const saved = await postCash<{ id: string }>('expenses', body);
     changeExpense();
     let warning = '';
     if (photo && !remove) {
       try { await api.drawer.photo(saved.id, photo); }
       catch { warning = t('Fiş yüklenemedi. Gideri düzenleyerek tekrar deneyin.', 'Receipt upload failed. Edit the expense to retry.'); }
     }
+    if (!currentCashier()) return;
     try { await refresh(); }
     catch { warning += ' ' + t('Liste yenilenemedi. Yenile düğmesine basın.', 'List update failed. Tap Refresh.'); }
     const message = t('Gider kaydedildi.', 'Expense saved.');
@@ -361,7 +482,27 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
       {state.canReport && <Tab value="report" label={t('X raporu','X report')}/>}
       {state.canReport && <Tab value="history" label={t('Hareketler','Timeline')}/>}
     </Tabs>}
-    <DialogContent dividers>
+    <DialogContent ref={contentRef} dividers sx={{ overflowAnchor: 'none', '@media (max-height: 420px)': { py: 0.5 } }}>
+      {pending && !busy && <Alert severity="warning" sx={{ mb: 1, '& .MuiAlert-message': { width: '100%', py: 0 } }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5 }}>
+          <Box sx={{ flex: '1 1 140px' }}>
+            {missing && lookupId
+              ? t('Kaydedilmemiş görünüyor. Aynı bilgilerle yeniden deneyebilirsiniz.', 'No record found. You can retry with the same details.')
+              : t('Son işlemin sonucu bilinmiyor.', 'Last transaction unconfirmed.')}
+          </Box>
+          {lookupId
+            ? <Button onClick={() => run(checkResult)}>{t('Sonucu öğren', 'Check result')}</Button>
+            : <Button onClick={() => run(checkHistory)}>{t('Kaydı kontrol et', 'Check record')}</Button>}
+        </Box>
+        <Typography variant="body2">{t('Sonucu kontrol etmeden bu sekmeyi kapatmayın.', 'Keep this tab open until you verify the result.')}</Typography>
+        {review && !state?.canReport && <Typography>
+          {t('Hareketleri görme izniniz yok. Kaydı yetkili bir kişiyle kontrol edin.', 'Ask a manager to verify this entry. You cannot view register history.')}
+        </Typography>}
+        {review && !lookupId && (!state?.canReport || view === 'history') &&
+          <Button onClick={finishReview}>
+            {state?.canReport ? t('Kontrol ettim', 'Reviewed') : t('Yetkili ile kontrol ettim', 'Checked with a manager')}
+          </Button>}
+      </Alert>}
       {expired && <Alert severity="warning">{t('Kasanın süresi doldu. Nakit almak için gün sonunu tamamlayıp yeni kasa açın.', 'Register expired. Close the day and open a new register before taking cash.')}</Alert>}
       {busy && <CircularProgress size={24}/>}
       {error && <Alert severity="error" role="alert" sx={{ mb: 1 }}>{error}</Alert>}
@@ -390,11 +531,15 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
               <Typography variant="h6">{t('Kasayı başlat','Start register')}</Typography>
               {input('opening', amountLabel(t('Açılış tutarı', 'Opening amount')))}
               {state.suggested !== null && <Alert severity={decimal(state.suggested) === values.opening ? 'info' : 'warning'}>
-                {decimal(state.suggested) !== values.opening && 'Açılış tutarı farklı. '}Önceki kapanışta bırakılan {money(state.suggested)}</Alert>}
+                {decimal(state.suggested) !== values.opening && t('Açılış tutarı farklı. ', 'Opening amount differs. ')}{t('Önceki kapanışta bırakılan', 'Previous closing float')} {money(state.suggested)}</Alert>}
               <Button variant="contained" onClick={() => run(async () => {
-                await api.drawer.post(path + '/open', { opening: kurus(values.opening) });
-                await refresh(); setNotice(t('Kasa açıldı. Nakit ödeme alabilirsiniz.','Register open. Cash payments are available.'));
-              })}>{t('Kasayı aç','Open register')}</Button>
+                const opened = await postCash<{ id: string }>('open', { opening: kurus(values.opening) });
+                const fresh = await refresh();
+                if (!fresh.session || fresh.closed || fresh.session.id !== opened.id || fresh.session.cashierId !== memberId) {
+                  throw new Error(t('Açılış kaydı bulundu. Güncel kasa oturumunu kontrol edin.', 'Opening recorded. Check the current register session.'));
+                }
+                setNotice(t('Kasa açıldı. Nakit ödeme alabilirsiniz.','Register open. Cash payments are available.'));
+              })}>{missing && pending.startsWith('OPEN|') ? t('Açılışı tekrar gönder','Retry opening') : t('Kasayı aç','Open register')}</Button>
             </> : <>
               {!expired && <Box sx={wrap}>
                 {['IN','OUT','DROP','HANDOVER',...(state.canOpenDrawer ? ['NO_SALE'] : [])].map((k,i) =>
@@ -409,14 +554,14 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
               <Button variant="contained" disabled={!why.trim() || (move === 'HANDOVER' && !state.people.some(p => p.id === next && next !== s.cashierId))} onClick={() => run(async () => {
                 if (move === 'NO_SALE') {
                   const command = await api.drawer.post<{ status: string }>('/drawer/open', { reason: move, note: why, clientRequestId: newOpId() });
-                  setNotice('Çekmece komutu · ' + command.status);
+                  setNotice(t('Çekmece komutu', 'Drawer command') + ' · ' + command.status);
                 } else {
-                  await api.drawer.post(path + '/movements', { kind: move, reason: why, ...(move === 'HANDOVER' ? { cashierId: next } : { amount: kurus(values.movement ?? '') }) });
+                  await postCash('movements', { kind: move, reason: why, ...(move === 'HANDOVER' ? { cashierId: next } : { amount: kurus(values.movement ?? '') }) });
                   if (move === 'HANDOVER') return lock();
                   setNotice(t('Kasa hareketi kaydedildi.','Register movement recorded.'));
                 }
                 setWhy(''); set('movement',''); await refresh();
-              })}>{move === 'NO_SALE' ? t('Açma isteği gönder','Request opening') : t('Kaydet','Save')}</Button>
+              })}>{move === 'NO_SALE' ? t('Açma isteği gönder','Request opening') : missing && pending.startsWith(move + '|') ? t('Hareketi tekrar gönder','Retry movement') : t('Kaydet','Save')}</Button>
             </>)}
             {view === 'expense' && <>
               <Box sx={wrap}>{state.categories.map(c => <Chip key={c.id} label={c.name} onClick={() => { setCategory(c.id); if (!description) setDescription(c.name); }}
@@ -438,7 +583,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
                 </Box>}
               </>}
               <Box sx={wrap}>
-                <Button variant="contained" onClick={() => saveExpense(false)}>{expense ? t('Düzeltmeyi onayla','Approve edit') : t('Gider ekle','Add expense')}</Button>
+                <Button variant="contained" onClick={() => saveExpense(false)}>{missing && pending.startsWith('EXPENSE|') && !expense ? t('Gideri tekrar gönder','Retry expense') : expense ? t('Düzeltmeyi onayla','Approve edit') : t('Gider ekle','Add expense')}</Button>
                 {expense && <>{!expired && <Button color="error" onClick={() => saveExpense(true)}>{t('Silmeyi onayla','Approve deletion')}</Button>}<Button onClick={() => changeExpense()}>{t('Vazgeç','Cancel')}</Button></>}
               </Box>
               {expenseList}
@@ -461,7 +606,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
                 return <Chip key={label} color={n ? i < 4 ? 'error' : 'warning' : 'success'} label={label + ' · ' + n}/>;
               })}</Box>
               {!!state.unmatched?.length && <Alert severity="warning">
-                ÖKC ile eşlenmemiş adisyonlar · {state.unmatched.length}
+                {t('ÖKC ile eşlenmemiş adisyonlar', 'Checks not matched to the fiscal device')} · {state.unmatched.length}
                 {state.unmatched.map(row => <Typography variant="body2" key={row.id}>#{row.number} · {row.reason}</Typography>)}
               </Alert>}
               {blocked && <Alert severity="warning">{anotherOpen(state) ? t('Önce açık kasaları sayın.', 'Count open registers first.') : expired ? t('Bekleyen işlemleri sonuçlandırın.', 'Resolve pending operations.') : t('Kırmızı satırları ve açık adisyonları sonuçlandırın.','Resolve pending items and open tickets.')}</Alert>}
