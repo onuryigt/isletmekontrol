@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { type AiOverview } from '../../lib/ai';
+import { fmtDateTime } from '../../lib/format';
 import { datePresets, type SalesReport } from '../../lib/salesReports';
 import { ACCOUNT_ID, branch, mixedCurrency, ownerAccess, reply, signedInRoutes, staffAccess, type FakeRequest, type Route } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
@@ -110,6 +111,57 @@ describe('Asistan günlük işleri', () => {
     await userEvent.click(preview.getByRole('button', { name: 'Satış' }));
     expect(preview.queryByText(/yeni cari kart açılabilir/)).toBeNull();
     expect(api.find('POST', '/ai/invoice-draft')).toHaveLength(0);
+  });
+
+  it('son iki yanıt tarih ve modeliyle yan yana açılır; tek yanıtta düğme yoktur', async () => {
+    const at = (min: string) => `2026-12-21T07:${min}:00.000Z`;
+    const pair = (n: string, question: string, answer: string, model: string | null) => [
+      { id: 'q' + n, role: 'USER', content: question, createdAt: at(n), sources: [], credits: 0 },
+      { id: 'a' + n, role: 'ASSISTANT', content: answer, createdAt: at(n), sources: [], model, credits: 1 },
+    ];
+    const first = pair('10', 'Dünkü ciro?', 'Ciro 1.000 TL.', 'm-derin');
+    const both = [...first, ...pair('45', 'Dünkü ciro ve fiş sayısı?', 'Ciro 1.000 TL, 20 fiş.', null)];
+    let round = 0;
+    const { panel } = await open({
+      'GET /ai': { ...overview, models: [{ key: 'm-derin', label: 'Derin', provider: 'fake', providerLabel: 'Deneme', speed: 1, creditMultiplier: 3, recommended: false, description: '' }] },
+      'POST /ai/ask': () => ({ conversation: { id: 'chat' }, messages: round++ ? both.slice(2) : first, credits: 1 }),
+      'GET /ai/conversations/chat': () => ({ id: 'chat', messages: round > 1 ? both : first }),
+    });
+    await userEvent.type(panel.getByLabelText('Sorunuzu yazın'), 'Dünkü ciro?{Enter}');
+    expect(await panel.findByText('Ciro 1.000 TL.')).toBeVisible();
+    expect(panel.queryByRole('button', { name: 'Son iki yanıtı karşılaştır' })).toBeNull();
+    await userEvent.type(panel.getByLabelText('Sorunuzu yazın'), 'Dünkü ciro ve fiş sayısı?{Enter}');
+    const compare = await panel.findByRole('button', { name: 'Son iki yanıtı karşılaştır' });
+    // Eski yanıt sohbette kalır.
+    expect(panel.getByText('Ciro 1.000 TL.')).toBeVisible();
+    expect(panel.getByText('Ciro 1.000 TL, 20 fiş.')).toBeVisible();
+    await userEvent.click(compare);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Son iki yanıtı karşılaştır' }));
+    const side = (title: string) => dialog.getByRole('heading', { name: title }).parentElement!;
+    expect(side('Önceki yanıt')).toHaveTextContent(`${fmtDateTime(at('10'))} · Derin`);
+    expect(side('Önceki yanıt')).toHaveTextContent(/Dünkü ciro\?.*Ciro 1\.000 TL\./);
+    expect(side('Son yanıt')).toHaveTextContent(fmtDateTime(at('45')));
+    expect(side('Son yanıt')).not.toHaveTextContent('Derin');
+    expect(side('Son yanıt')).toHaveTextContent(/Dünkü ciro ve fiş sayısı\?.*20 fiş\./);
+  });
+
+  it('yanıt yararlı ya da yararlı değil diye puanlanır; aynı düğme puanı kaldırır', async () => {
+    let rating: number | null = null;
+    const { panel, api } = await open({
+      'POST /ai/messages/a/rating': (req: FakeRequest) => ({ rating: (rating = rating === req.body.rating ? null : req.body.rating) }),
+    });
+    await userEvent.click(panel.getByRole('button', { name: daily.question }));
+    const up = await panel.findByRole('button', { name: 'Yanıt yararlı' });
+    const down = panel.getByRole('button', { name: 'Yanıt yararlı değil' });
+    const pressed = () => [up, down].map((b) => b.getAttribute('aria-pressed'));
+    expect(pressed()).toEqual(['false', 'false']);
+    await userEvent.click(up);
+    await waitFor(() => expect(pressed()).toEqual(['true', 'false']));
+    await userEvent.click(down);
+    await waitFor(() => expect(pressed()).toEqual(['false', 'true']));
+    await userEvent.click(down);
+    await waitFor(() => expect(pressed()).toEqual(['false', 'false']));
+    expect(api.find('POST', '/ai/messages/a/rating').map((c) => c.body)).toEqual([{ rating: 1 }, { rating: -1 }, { rating: -1 }]);
   });
 
   it('geçmiş yüklenemediğinde boş veriyle çökmeden uyarır', async () => {

@@ -52,6 +52,30 @@ describe('POS-5 ödeme', () => {
     ]);
   });
 
+  it('ödeme hareketleri bankaya göre süzülür; seçenekler dönemin bankalarıdır, dosya da süzgece uyar', async () => {
+    const charge = k.fake.charge.bind(k.fake);
+    const spy = jest.spyOn(k.fake, 'charge').mockImplementationOnce(async (req) => ({ ...(await charge(req)), bankName: 'Örnek Bank' }));
+    for (let i = 0; i < 2; i++) {
+      const t = await k.ticketWith(k.W(), [[k.items.tatli, 1]]);
+      expect((await cmd(k.W(), t, { type: 'PAY', paymentMethodId: k.methods.card.id, mode: 'FULL' })).ticket.status).toBe('PAID');
+    }
+    spy.mockRestore();
+    const report = (q: Record<string, string>) => k.kit.api(k.A).get('/pos-admin/reports/payments').query(q).expect(200);
+    const all = (await report({})).body;
+    expect(all.options.banks).toEqual(expect.arrayContaining(['Sahte Banka', 'Örnek Bank']));
+    const one = (await report({ bank: 'Örnek Bank' })).body;
+    expect(one.count).toBe(1);
+    expect(one.rows).toEqual([expect.objectContaining({ bankName: 'Örnek Bank', amount: 10_000, status: 'SUCCESS' })]);
+    expect(one.totals.SUCCESS).toMatchObject({ count: 1, amount: 10_000 });
+    const other = (await report({ bank: 'Sahte Banka' })).body;
+    expect(other.count).toBe(all.rows.filter((r: any) => r.bankName === 'Sahte Banka').length);
+    expect(other.count).toBeGreaterThan(0);
+    expect((await report({ bank: 'Olmayan Banka' })).body.count).toBe(0);
+    const csv = (await report({ bank: 'Örnek Bank', format: 'csv' })).text.trim().split('\r\n');
+    expect(csv).toHaveLength(2);
+    expect(csv[1]).toContain('Örnek Bank');
+  });
+
   it('aynı yöntemle iki kısmi ödeme ve silinen ödemeden sonra aynı yöntemle yeniden ödeme satış kaydına yazılır', async () => {
     let t = await k.ticketWith(k.M(), [[k.items.kebap, 1]]);
     t = (await cmd(k.M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'AMOUNT', amount: 10_000 })).ticket;
