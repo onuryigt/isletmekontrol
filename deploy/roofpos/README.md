@@ -1,6 +1,6 @@
 # Roof POS giriş adresleri
 
-**Şu anki iş deneme kurulumudur; komutları [deneme/README.md](deneme/README.md) içindedir.** nginx kuralları adresleri denemenin kapısına (8120) verir. Aşağıdaki "Geçiş sırası" gerçek yayına geçiş içindir ve denemede uygulanmaz.
+**Şu anki iş deneme kurulumudur; komutları [deneme/README.md](deneme/README.md) içindedir.** nginx kuralları adresleri denemenin kapısına (8120) verir. Denemede HQ'yu açan tek komut da oradadır. Aşağıdaki "Geçiş sırası" gerçek yayına geçiş içindir ve denemede uygulanmaz.
 
 Bu ek, üretim uygulamasının 8110 numaralı yerel HTTP girişini kullanır. Çalışan kasa, test kurulumu ve CRM için mevcut yayın sözleşmesi korunur. DNS yönetimi ve dış HTTPS vekili, Docker web imajının dışındadır.
 
