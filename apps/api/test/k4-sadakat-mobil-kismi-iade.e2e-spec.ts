@@ -116,7 +116,7 @@ describe('k4-sadakat · mobil ödemede kısmi iade', () => {
     const info = (await a.api.get(refunds(paymentId)).query(q()).expect(200)).body;
     expect(info.modes.amount).toMatch(/kapandı/);
     expect(info.modes.lines).toBeNull();
-    expect(info.lines).toEqual([expect.objectContaining({ quantity: 2, refundable: 2, total: 20000 })]);
+    expect(info.lines).toEqual([expect.objectContaining({ quantity: 2, refundable: 2, total: 20000, points: 0 })]);
     const lineId = info.lines[0].id;
 
     expect((await a.api.post(refunds(paymentId)).send({ ...q(), amount: 1000, reason: 'Tutar' }).expect(409)).body.code).toBe('MOBILE_REFUND_MODE');
@@ -154,9 +154,12 @@ describe('k4-sadakat · mobil ödemede kısmi iade', () => {
     expect(t.status).toBe('PAID');
     // Puan uygulama ödemesinden önce alınmış gibi: uygulama ödemesi son ödemedir.
     await db.query(`UPDATE pos_ticket_payments SET created_at = created_at - INTERVAL '1 hour' WHERE ticket_id = $1 AND kind = 'LOYALTY'`, [ticketId]);
-    const lineId = (await a.api.get(refunds(paymentId)).query(q()).expect(200)).body.lines[0].id;
+    const seen = (await a.api.get(refunds(paymentId)).query(q()).expect(200)).body.lines;
+    const lineId = seen[0].id;
     const quote = (await a.t.post(`/pos/tickets/${ticketId}/refund-preview`).send({ lines: [{ lineId, quantity: 1 }] }).expect(200)).body;
     expect(quote.payments.map((p: { kind: string }) => p.kind).sort()).toEqual(['LOYALTY', 'MOBILE']);
+    // Panel penceresi puanlı kalemi önceden bilir: pay, iadenin döndüreceği puandır.
+    expect(seen[0].points).toBe(quote.payments.find((p: { kind: string }) => p.kind === 'LOYALTY').amount);
     const no = (await a.api.post(refunds(paymentId)).send({ ...q(), lines: [{ lineId, quantity: 1 }], reason: 'Soğuk geldi' }).expect(409)).body;
     expect(no.code).toBe('MOBILE_REFUND_MIXED');
     expect(await payment(paymentId)).toMatchObject({ status: 'PAID', refunded_amount: 0, refund_lock_at: null });

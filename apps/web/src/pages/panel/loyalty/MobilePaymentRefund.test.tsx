@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../../api/client';
 import { linesAmount, PartialRefundDialog, type RefundInfo } from './MobilePaymentRefund';
 
 const session = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn() }, accountId: 'a', user: { id: 'u' }, view: false }));
@@ -67,6 +68,25 @@ describe('k4-sadakat 6 · kısmi iade penceresi', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'Kısmi iade' }));
     expect(await dialog.findByText(why)).toBeInTheDocument();
     expect(dialog.getByRole('button', { name: 'İade et' })).toBeDisabled();
+  });
+
+  it('puanla ödenen payı olan kalem seçilemez: payı ve kasadan iade edileceği yazar', async () => {
+    mount({ ...open, ticket: { number: 3, status: 'PAID' }, modes: { amount: 'Kalem seçin.', lines: null }, lines: [{ ...open.lines[0], points: 1500 }, { ...open.lines[1], refundable: 1, points: 0 }] });
+    const dialog = within(await screen.findByRole('dialog', { name: 'Kısmi iade' }));
+    expect(await dialog.findByText('₺15,00 puan dahil')).toBeInTheDocument();
+    expect(dialog.getByRole('spinbutton', { name: 'Çay iade adedi' })).toBeDisabled();
+    expect(dialog.getByRole('spinbutton', { name: 'Kek iade adedi' })).toBeEnabled();
+    expect(dialog.getByText('Puanla ödenen ürünün iadesini kasadan, adisyondan yapın. Puan üyeye puan olarak döner, para olarak verilmez.')).toBeInTheDocument();
+  });
+
+  it('sunucu karışık ödeme derse nedeni ve yapılacak işi düz sözle yazar', async () => {
+    post.mockRejectedValue(new ApiError(409, 'Adisyonda uygulama ödemesinden sonra başka ödemeler var.', 'MOBILE_REFUND_MIXED'));
+    mount({ ...open, ticket: { number: 3, status: 'PAID' }, modes: { amount: 'Kalem seçin.', lines: null } });
+    const dialog = within(await screen.findByRole('dialog', { name: 'Kısmi iade' }));
+    fireEvent.change(await dialog.findByRole('spinbutton', { name: 'Çay iade adedi' }), { target: { value: '1' } });
+    fireEvent.change(dialog.getByRole('textbox', { name: /İade nedeni/ }), { target: { value: 'Soğuk' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'İade et' }));
+    expect(await dialog.findByText('Bu adisyonda puan ya da başka bir ödeme daha var. İadeyi kasadan, adisyondan yapın.')).toBeInTheDocument();
   });
 
   it('kalem tutarı sunucuyla aynı biçimde (adet payı, kuruşa yuvarlanır)', () => {

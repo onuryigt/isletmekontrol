@@ -23,7 +23,7 @@ import type { TicketCommandDto } from '../pos/pos.dto';
 import { cartOf, checkMinimum, quote, validateCart } from '../pos/qr/cart';
 import { menuToken, ticketToken, validTicketToken } from '../pos/qr/menu';
 import { QrService } from '../pos/qr/qr.service';
-import { quoteRefund, refundablePayments } from '../pos/refund-quote';
+import { openLines, quoteRefund, refundablePayments } from '../pos/refund-quote';
 import { reasonOptions } from '../pos/ticket-ops';
 import { maskCustomer, PosTicketsService } from '../pos/tickets.service';
 import { APP_METHOD_PROVIDER, MOBILE_PAYMENT_UNAVAILABLE, requireMobilePay } from './mobile-pay';
@@ -373,13 +373,19 @@ export class MobilePosService {
       const p = await tx.mobilePayment.findFirst({ where: { id: paymentId, businessId } });
       if (!p) throw new NotFoundException('Ödeme bulunamadı.');
       const view = await this.refundView(tx, p);
+      // Kapalı adisyonda kalemin puanla ödenen payı: pencere bunu gösterir, o kalemin iadesi kasadan yapılır.
+      const points = new Map<string, number>();
+      if (view.posted && view.closed) {
+        const t = await tx.posTicket.findUniqueOrThrow({ where: { id: view.ticket!.id }, include: { lines: true, payments: true, refunds: true } });
+        for (const l of openLines(t, t.refunds).lines) points.set(l.line.id, l.points + l.servicePointsFor(l.open));
+      }
       const refunds = await tx.mobilePaymentRefund.findMany({ where: { paymentId: p.id }, orderBy: { createdAt: 'desc' } });
       return {
         id: p.id, amount: p.amount, refundedAmount: p.refundedAmount, remaining: p.status === 'PAID' ? p.amount - p.refundedAmount : 0, status: p.status,
         ticket: view.ticket ? { number: view.ticket.number, status: view.ticket.status } : null,
         modes: this.app.pay.driver === 'NONE' || p.provider !== this.app.pay.driver
           ? { amount: MOBILE_PAYMENT_UNAVAILABLE, lines: MOBILE_PAYMENT_UNAVAILABLE } : view.modes,
-        lines: view.lines,
+        lines: view.lines.map((l) => ({ ...l, points: points.get(l.id) ?? 0 })),
         refunds: refunds.map((r) => ({ id: r.id, amount: r.amount, lines: r.lines, reason: r.reason, byName: r.byName, ticketAction: r.ticketAction, createdAt: r.createdAt })),
       };
     });
