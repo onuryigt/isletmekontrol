@@ -323,6 +323,11 @@
 "boylar": [
 1000,
 2000
+],
+"dar": [
+"ekran/stok-telefon.webp",
+986,
+1270
 ]
 },
 "sube": {
@@ -346,6 +351,11 @@
 "boylar": [
 1000,
 2000
+],
+"dar": [
+"ekran/vardiya-telefon.webp",
+1000,
+1077
 ]
 },
 "yetki": {
@@ -613,6 +623,20 @@
 "h": 683,
 "boylar": [
 964
+]
+},
+"recete-genis": {
+"yol": "ekran",
+"w": 2000,
+"h": 1306,
+"boylar": [
+1000,
+2000
+],
+"dar": [
+"ekran/recete-dar.webp",
+960,
+760
 ]
 }
 }

@@ -14,7 +14,7 @@
   .yigin thead,.dort thead{display:none}
   .yigin,.yigin tbody,.yigin tr,.yigin th,.yigin td,.dort,.dort tbody,.dort tr,.dort th,.dort td{display:block}
   .yigin tr,.dort tr{border-top:1px solid var(--cizgi);padding:18px 0}
-  .dort tr{border-color:#cfcec7}
+  .dort tr{border-color:var(--cizgi-tas)}
   .yigin tr:last-child{border-bottom:1px solid var(--cizgi)}
   .yigin tr>*,.dort tr>*,.yigin tr:last-child>*,.dort tr:last-child>*{border:0;padding:0}
   .yigin tbody th,.dort tbody th{font-size:19px;margin-bottom:4px}

@@ -11,7 +11,7 @@
   .ekranlar thead{display:none}
   .ekranlar tr,.ekranlar td,.ekranlar tbody th{display:block;width:auto}
   .ekranlar td,.ekranlar tbody th{border:0!important;padding:0 0 8px}
-  .ekranlar tr{border-top:1px solid #cfcec7;padding:20px 0 12px}
+  .ekranlar tr{border-top:1px solid var(--cizgi-tas);padding:20px 0 12px}
   .ekranlar td:last-child{color:var(--ikinci)}
 }
 .satirli>li{padding:22px 0;border-top:1px solid var(--cizgi)}

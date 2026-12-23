@@ -90,6 +90,9 @@ test('KVKK sayfasında yazdığı gibi sitede form gönderimi, çerez ve ölçü
   for (const [f, m] of yayimlanan(t + '/site')) {
     assert.doesNotMatch(m, /document\.cookie|sendBeacon|XMLHttpRequest|\bfetch\(|WebSocket|<form[^>]*\b(?:action|method)=/, f);
   }
+  // Tarayıcıda saklanan tek şey görünüm seçimidir ve sayfa bunu söyler.
+  for (const [f, m] of yayimlanan(t + '/site')) if (/\.(html|js)$/.test(f) && !f.endsWith('/tema.js')) assert.doesNotMatch(m, /localStorage|sessionStorage|indexedDB/, f);
+  for (const s of [yeni, kapali]) assert.match((await s.al('/kvkk')).m, /Açık ya da Koyu görünümü seçerseniz bu tercih yalnız tarayıcınızda saklanır, bize gönderilmez\. Sistem’i seçince silinir\./);
   for (const u of ['/', '/kvkk', '/cihazlar']) assert.equal((await kapali.al(u)).b['set-cookie'], undefined, u);
   assert.match(oku('deploy/Caddyfile'), /\tlog \{\n\t\toutput stdout/); // "teknik kayıt tutulur" cümlesinin dayanağı
 });
@@ -123,6 +126,50 @@ test('iki mağaza adresi yazılınca indirme düğmeleri ve metin kendiliğinden
     for (const a of ['sorular', 'ozellikler']) assert.doesNotMatch(fs.readFileSync(`${f}/site/acik/${a}.html`, 'utf8'), /(?:H|h)enüz yayımlanmadı(?:lar)?[.<]/, a);
   } finally { fs.rmSync(f, { recursive: true }); }
   for (const [adresler, ne] of [[[A, ''], /magaza\.googlePlay boş/], [['', G], /magaza\.appStore boş/], [['https://ornek.com/uygulama', G], /mağaza adresi değil/]]) assert.throws(() => kur({ magaza: adresler }), e => ne.test(String(e.stderr)));
+});
+
+const STIL = fs.readFileSync(__dirname + '/../dosya/stil.css', 'utf8');
+const tanim = s => Object.fromEntries([...s.matchAll(/(--[\w-]+|color-scheme):([^;}]+)/g)].map(x => [x[1], x[2]]));
+test('karanlık mod: her sayfada stilden önce çalışır, seçim menüdedir, betiksiz de sistem ayarına uyar', async () => {
+  for (const s of [yeni, kapali]) for (const a of ['', ...sayfalar, 'olmayan']) {
+    const { m, b } = await s.al('/' + a), bas = m.slice(0, m.indexOf('</head>'));
+    assert.match(b['content-security-policy'], /script-src 'self';/, a); assert.ok(bas.indexOf('/tema.js"></script>') > 0 && bas.indexOf('/tema.js"></script>') < bas.indexOf('rel="stylesheet"'), a); assert.ok(bas.lastIndexOf('name="theme-color"') < bas.indexOf('/tema.js'), a);
+    assert.deepEqual([...bas.matchAll(/name="theme-color" content="(#\w+)" media="\(prefers-color-scheme:(\w+)\)"/g)].map(x => x.slice(1)), [['#ffffff', 'light'], ['#10191d', 'dark']], a); assert.match(bas, /<meta name="color-scheme" content="light dark">/);
+    for (const [ad, ...once] of [['gorunum-ust', 'class="hesap-bag"'], ['gorunum-menu', 'id="menu"']]) { const i = m.indexOf(`name="${ad}"`); assert.ok(i > m.indexOf(once[0]), a); assert.deepEqual([...m.matchAll(new RegExp(`name="${ad}" value="(\\w+)" data-gorunum( checked)?>([^<]+)<`, 'g'))].map(x => x.slice(1)), [['sistem', ' checked', 'Sistem'], ['acik', undefined, 'Açık'], ['koyu', undefined, 'Koyu']]); }
+    assert.equal([...m.matchAll(/class="gorunum[^"]*" hidden/g)].length, 2, a); // betik açar
+  }
+});
+
+test('koyu renkler: iki tanım aynı, sayfa stillerinde renk kodu yok, karşıtlık yeterli', () => {
+  const acik = tanim(STIL.match(/:root\{color-scheme:light[^}]*\}/)[0]), sistem = tanim(STIL.match(/@media\(prefers-color-scheme:dark\)\{:root:not\(\[data-tema=acik\]\)\{([^}]*)\}/)[1]), secim = tanim(STIL.match(/:root\[data-tema=koyu\]\{([^}]*)\}/)[1]);
+  for (const r of [acik, sistem]) for (const [k, v] of Object.entries(r)) if (k !== 'color-scheme') assert.match(v, /^#([0-9a-f]{3}|[0-9a-f]{6})$/, k);
+  assert.deepEqual(sistem, secim); assert.deepEqual(Object.keys(sistem).sort(), Object.keys(acik).sort()); assert.equal(sistem['color-scheme'], 'dark');
+  // Renk yalnız tanımlarda yazılır. Dışında kalanlar iki görünümde de değişmeyen koyu şerit, fotoğraf üstü yazı ve sarı düğmedir.
+  for (const f of ['dosya/stil.css', ...fs.readdirSync(__dirname + '/../kaynak').filter(f => f.endsWith('.css')).map(f => 'kaynak/' + f)]) for (const l of fs.readFileSync(`${__dirname}/../${f}`, 'utf8').split('\n')) {
+    if (/^(:root|@media\(prefers-color-scheme)/.test(l)) continue; const k = l.replace(/url\("[^"]*"\)/g, '');
+    for (const [r] of k.matchAll(/#[0-9a-f]{3,8}\b|\brgba?\([^)]*\)/gi)) assert.ok((/^#fff$/.test(r) && /color:#fff/.test(k) && !/background:#fff/.test(k)) || ['#f5b51f', '#120e0c'].includes(r), `${f}: ${r}`);
+    if (/background:var\(--safran\)/.test(k)) assert.doesNotMatch(k, /background:var\(--safran\)[^}]*;color:var\(--ink\)/, f);
+  }
+  const isik = h => { const [r, g, b] = (h.length === 4 ? h.replace(/\w/g, '$&$&') : h).match(/\w\w/g).map(x => { x = parseInt(x, 16) / 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+  const oran = (a, b) => { const [x, y] = [isik(a), isik(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+  for (const [ad, r] of [['açık', acik], ['koyu', sistem]]) {
+    for (const z of ['--zemin', '--tas', '--kutu']) for (const y of ['--ink', '--ikinci']) assert.ok(oran(r[y], r[z]) >= 4.5, `${ad} ${y} ${z}`);
+    for (const z of ['--zemin', '--kutu']) for (const y of ['--kenarlik', '--kirmizi']) assert.ok(oran(r[y], r[z]) >= 3, `${ad} ${y} ${z}`);
+    for (const [c, z] of [['--cizgi', '--zemin'], ['--cizgi-tas', '--tas']]) assert.ok(oran(r[c], r[z]) > 1.2 && oran(r[c], r[z]) < 3, `${ad} ${c} ${z}`); // çizgi görünür ama öne çıkmaz
+  }
+  assert.ok(oran('#16262c', '#ffc233') >= 4.5);
+});
+
+/* İki sürümü olan ekran: deponun kopyasına bir koyu dosya konarak denenir. */
+test('koyu sürümü olan ekran iki görünümde ayrı resim verir, olmayan tek kalır', () => {
+  const f = kur({ dosya: (k, kopya) => { for (const w of [1000, 2000]) kopya(`${k}/ekran/masalar-kesit-${w}.webp`, `${k}/ekran/masalar-kesit-koyu-${w}.webp`); kopya(`${k}/ekran/tel-masalar-780.webp`, `${k}/ekran/tel-masalar-koyu-780.webp`); } });
+  try {
+    const m = fs.readFileSync(f + '/site/acik/satis-ekrani.html', 'utf8'), g = fs.readFileSync(f + '/site/acik/garson-telefonu.html', 'utf8');
+    assert.match(m, /<picture class="acikta">(?:(?!<\/picture>).)*masalar-kesit-1000\.webp(?:(?!<\/picture>).)*loading="lazy"(?:(?!<\/picture>).)*<\/picture><picture class="koyuda">(?:(?!<\/picture>).)*masalar-kesit-koyu-1000\.webp(?:(?!<\/picture>).)*loading="lazy"/);
+    assert.match(g, /<img class="ekran telefon acikta" src="[^"]*tel-masalar-780\.webp"[^>]*loading="lazy"[^>]*><img class="ekran telefon koyuda" src="[^"]*tel-masalar-koyu-780\.webp"[^>]*loading="lazy"/);
+    assert.match(m, /<img class="ekran" src="[^"]*\/satis-1000\.webp"|<img class="ekran koyuda" src="[^"]*satis-koyu/);
+  } finally { fs.rmSync(f, { recursive: true }); }
+  assert.match(STIL, /:root\[data-tema=acik\] \.koyuda,:root\[data-tema=koyu\] \.acikta\{display:none!important\}/);
 });
 
 test('yasal metindeki boşluklar dolunca sözleşme kendiliğinden geri gelir', async () => {

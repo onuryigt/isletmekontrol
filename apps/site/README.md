@@ -43,6 +43,8 @@ Kontrol: `https://roofpos.com/kafe` açılmalı, `https://roofpos.com/olmayan` 4
 - Eski tanıtım adresleri `eski`, kaldırılan örnek kasanın adresleri `kasa` listesindeki sayfalara gider. Adreslerde `.html` yoktur, olanı kısa adrese yönlenir.
 - Stil, betik ve görsellerin adresinde içeriğin özeti vardır, bir yıl saklanır. Sayfalar her açılışta sunucuya sorulur.
 - Site dışarıdan hiçbir şey yüklemez; güvenlik başlığı buna izin vermez.
+- **Açık ve koyu görünüm.** İlk açılış cihazın ayarına uyar. Ziyaretçi üst menüden Sistem, Açık ya da Koyu seçer; seçim yalnız tarayıcısında durur (`tema.js`), Sistem'i seçince silinir. Betik kapalıyken sistem ayarı yine çalışır.
+  Renkler `stil.css` başındaki adlarla yazılır (`--zemin`, `--ink`, `--tas`...), sayfa stiline renk kodu konmaz. Sarı zemindeki yazı `--koyu` olur.
 - Uygulamanın hizmet çalışanı ana adreste yalnız uygulamanın yollarına karışır (`sw.js`).
 
 ## Sayfa değiştirme
@@ -68,6 +70,7 @@ Yayındaki sayfalar elle yazılmaz. `kaynak/AD.html` değişir; üst menü, alt 
 - Yardım yazısı eklendiyse ya da başlığı değiştiyse önce `node apps/site/arama.cjs` (destek merkezindeki konu listesi). Arama verisi her kurulumda kendiliğinden üretilir.
 - Programın yapamadığı iş yazılmaz. Hazır olmayan şey "henüz canlı değil" diye söylenir. Uydurma müşteri, sayı ve rozet, başka firma metni ya da görseli konmaz.
 - **Sitede görünen her program ekranı çalışan programdan alınır.** HTML ile çizilmiş, elle boyanmış ya da taklit ekran konmaz, test durdurur. Görüntüsü henüz çekilmemiş ekran `{{varsa}}` ile işaretlenir, yerine çizim konmaz.
+- Ekranın koyu sürümü varsa aynı klasöre `AD-koyu-1000.webp`, `AD-koyu-2000.webp` ve dar ekran için `AD-koyu-dar.webp` diye konur. Sayfada bir şey değişmez: görünüme uyan sürüm gösterilir, yalnız o indirilir. Koyusu yoksa açık olan iki görünümde de durur.
 - Kullanılmayan görsel eklenmez, yeni fotoğrafın kaynağı `foto-kaynak.json` içine yazılır; ikisini de derleme ve test denetler.
 
 ## Sınama

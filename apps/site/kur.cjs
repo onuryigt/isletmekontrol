@@ -17,19 +17,33 @@ const uyari = [], bekleyen = new Set();
 const MAGAZA = [['appStore', 'App Store’dan indirin', /^https:\/\/apps\.apple\.com\/[\w./?=&%-]+$/], ['googlePlay', 'Google Play’den indirin', /^https:\/\/play\.google\.com\/store\/apps\/details\?id=[\w.&=%-]+$/]];
 if (Object.values(S.magaza).some(Boolean)) for (const [ad, , bicim] of MAGAZA) if (!bicim.test(S.magaza[ad])) { console.error(`Site kurulmadı:\n  site.cjs içindeki magaza.${ad} ${S.magaza[ad] ? 'mağaza adresi değil: ' + S.magaza[ad] : 'boş. İki mağaza adresi birlikte yazılır.'}`); process.exit(1); }
 
-function img(ad, alt, boy, sinif) {
+/* Koyu görünümdeki sürüm: olcu.json içinde AD-koyu, ya da aynı klasörde AD-koyu-<genişlik>.webp (dar ekran için AD-koyu-dar.webp). Yoksa açık olan iki görünümde de kullanılır. */
+const varMi = f => fs.existsSync(`${K}/dosya/${f}`);
+function koyusu(ad) {
+  const o = olcu[ad], d = `${o.dosya || ad}-koyu`; if (olcu[ad + '-koyu']) return ad + '-koyu';
+  if (!o.boylar.every(w => varMi(`${o.yol}/${d}-${w}.webp`))) return null;
+  const dar = o.dar && [`${o.yol}/${d}-dar.webp`, o.dar[0].replace(/-dar(?=[-.])/, '-koyu-dar')].find(varMi); // dar ekranın koyusu çekilmediyse açığı kullanılır
+  olcu[ad + '-koyu'] = { ...o, dosya: d, ...(dar && { dar: [dar, ...o.dar.slice(1)] }) }; return ad + '-koyu';
+}
+function img(ad, alt, boy, sinif = '', tek = false) {
   const o = olcu[ad]; if (!o) throw Error('Görsel yok: ' + ad);
+  const k = !tek && koyusu(ad); if (k) return ikili(img(ad, alt, boy, sinif, true), img(k, alt, boy, sinif, true));
   const f = w => `${o.yol}/${o.dosya || ad}-${w}.webp`, set = o.boylar.length > 1 ? ` srcset="${o.boylar.map(w => `${f(w)} ${w}w`).join(', ')}" sizes="${boy || '100vw'}"` : '';
   const g = `<img${sinif ? ` class="${sinif}"` : ''} src="${f(o.boylar[0])}"${set} width="${o.w}" height="${o.h}" loading="lazy" alt="${esc(alt || '')}">`;
   return o.dar ? `<picture><source media="(max-width:699px)" srcset="${o.dar[0]}" width="${o.dar[1]}" height="${o.dar[2]}">${g}</picture>` : g;
 }
+/* Açık ve koyu sürüm yan yana durur, stil yalnız birini gösterir; tarayıcı görünmeyeni indirmez. */
+const ikili = (acik, koyu) => [[acik, 'acikta'], [koyu, 'koyuda']].map(([h, s]) => h.replace(/^<(\w+)(?: class="([^"]*)")?/, (_, e, v) => `<${e} class="${v ? v + ' ' : ''}${s}"`)).join('');
+const logo = (ek = '') => ikili(...['logo', 'roofpos-logo-beyaz'].map(f => `<img src="logo/${f}.svg" alt="Roof POS ana sayfa" width="792" height="144"${ek || ''}>`));
+/* Görünüm seçimi: geniş ekranda üst çubukta, telefonda menünün içinde. tema.js açar; betik kapalıysa görünmez, sistem ayarı geçerlidir. */
+const gorunum = ad => `<fieldset><legend>Görünüm</legend>${[['sistem', 'Sistem'], ['acik', 'Açık'], ['koyu', 'Koyu']].map(([v, y], i) => `<label><input type="radio" name="${ad}" value="${v}" data-gorunum${i ? '' : ' checked'}>${y}</label>`).join('')}</fieldset>`;
 const oge = simdi => ([a, b, c]) => `<li><a href="${a}.html"${a === simdi ? ' aria-current="page"' : ''}><span>${b}</span><small>${c}</small></a></li>`;
 const resim = (ad, yazi, href) => `<a class="menu-resim" href="${href}">${img(ad, '', '300px')}<span>${yazi}</span></a>`;
 
 function ust(a) {
   const li = oge(a), ic = l => l.some(x => x[0] === a) ? ' class="burada"' : '', d = ([x, y]) => `<a class="duz" href="${x}.html"${x === a ? ' aria-current="page"' : ''}>${y}</a>`;
   return `<header class="ust" id="ust"><div class="kap ust-ic">
-  <a class="logo" href="index.html"><img src="logo/logo.svg" alt="Roof POS ana sayfa" width="792" height="144"></a>
+  <a class="logo" href="index.html">${logo()}</a>
   <nav id="menu" aria-label="Ana menü">
     <a class="menu-kapat" href="#ust">Kapat</a>
     <details name="menu"><summary${ic(S.urunler.flatMap(g => g[1]))}>Ürünler</summary><div class="panel"><div class="kap urun-panel">
@@ -40,9 +54,10 @@ ${S.urunler.map(([g, l]) => `      <div><p>${g}</p><ul>${l.map(li).join('')}</ul
     <details name="menu"><summary${ic(S.isletme)}>İşletmeniz</summary><div class="panel"><div class="kap dar-panel"><ul>${S.isletme.map(li).join('')}</ul>${resim('salon', 'Restoranda bir akşam', 'restoran.html')}</div></div></details>
     ${d(bul('baglantilar'))}${d(bul('cihazlar'))}${d(bul('fiyatlar'))}
     <details name="menu"><summary${/^yardim-/.test(a) ? ' class="burada"' : ic(S.destek)}>Destek</summary><div class="panel"><div class="kap dar-panel"><ul>${S.destek.map(li).join('')}</ul>${resim('08-asistan', 'İlk gün yapılacaklar', 'kurulum.html')}</div></div></details>
+    <div class="gorunum menu-gorunum" hidden>${gorunum('gorunum-menu')}</div>
     <p class="menu-alt"><a class="dug" href="${D.kayit}">14 gün ücretsiz deneyin</a><a class="bag" href="${D.giris}">Giriş</a></p>
   </nav>
-  <p class="hesap-bag"><a class="giris-bag" href="${D.giris}">Giriş</a><a class="dug kisa" href="${D.kayit}"><span class="uzun">14 gün ücretsiz deneyin</span><span class="kisaca">Ücretsiz deneyin</span></a><a class="menu-ac" href="#menu">Menü</a></p>
+  <div class="hesap-bag"><details class="gorunum" hidden><summary aria-label="Görünüm" title="Görünüm"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 2.75a7.25 7.25 0 0 1 0 14.5z" fill="currentColor"/></svg></summary>${gorunum('gorunum-ust')}</details><a class="giris-bag" href="${D.giris}">Giriş</a><a class="dug kisa" href="${D.kayit}"><span class="uzun">14 gün ücretsiz deneyin</span><span class="kisaca">Ücretsiz deneyin</span></a><a class="menu-ac" href="#menu">Menü</a></div>
 </div></header>`;
 }
 function alt() {
@@ -53,7 +68,7 @@ ${g('İşletmeniz', l(S.isletme))}
 ${g('Destek', l(S.destek) + x(D.destek, 'Destek talebi açın'))}
 ${g('Roof POS', l(['fiyatlar', 'baglantilar', 'cihazlar', 'ozellikler', 'gelistirici'].map(bul)))}
 ${g('Hesabınız', x(D.kayit, '14 gün ücretsiz deneyin') + x(D.giris, 'Panel girişi') + x(D.kasa, 'Kasayı aç') + x(GOSTER, 'Canlı göstermemizi isteyin'))}
-  </div><div class="alt-son"><a class="logo" href="index.html"><img src="logo/logo.svg" alt="Roof POS ana sayfa" width="792" height="144" loading="lazy"></a><address><a href="mailto:destek@roofpos.com">destek@roofpos.com</a><span>${ADRES}</span></address>
+  </div><div class="alt-son"><a class="logo" href="index.html">${logo(' loading="lazy"')}</a><address><a href="mailto:destek@roofpos.com">destek@roofpos.com</a><span>${ADRES}</span></address>
     <ul><li>© 2026 Roof POS</li>${x(D.kosul, 'Kullanım Koşulları')}${x(D.kvkk, 'KVKK Aydınlatma Metni')}</ul></div></nav></footer>`;
 }
 const GOSTER = `mailto:${POSTA}?subject=${encodeURIComponent('Roof POS canlı gösterim')}`;
@@ -89,7 +104,8 @@ function kur(a, ham = fs.readFileSync(`${K}/kaynak/${a}.html`, 'utf8')) {
   const govde = m[2].trim().replace(/\{\{([\s\S]+?)\}\}/g, (_, s) => {
     const p = s.split('|').map(t => t.trim()), [ad, ...bas] = p[0].split(/\s+/); if (!etiket[ad]) throw Error(`${a}: bilinmeyen etiket ${ad}`);
     let c = etiket[ad](...(ad === 'ilgili' ? [p[1], ...p[2].split(/\s+/)] : [bas.join(' '), ...p.slice(1)]));
-    if (/^(resim|ekran|varsa)$/.test(ad) && c && ilk) { ilk = false; c = c.replace('loading="lazy"', 'fetchpriority="high"'); } return c;
+    if (/^(resim|ekran|varsa)$/.test(ad) && c && ilk) { ilk = false; if (!c.includes('koyuda')) c = c.replace('loading="lazy"', 'fetchpriority="high"'); } // iki sürüm varsa tembel kalır, yoksa ikisi de iner
+    return c;
   });
   const h = `<!doctype html>
 <html lang="tr">
@@ -98,7 +114,10 @@ function kur(a, ham = fs.readFileSync(`${K}/kaynak/${a}.html`, 'utf8')) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(k.baslik)}</title>
 <meta name="description" content="${esc(k.aciklama)}">
-<meta name="theme-color" content="#ffffff">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#10191d" media="(prefers-color-scheme:dark)">
+<script src="tema.js"></script>
 ${a === '404' ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${sayfaAdresi(a)}">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Roof POS">
@@ -155,7 +174,7 @@ const DENEME = ['Deneme ortamı', 'Şu an açık olan bir deneme ortamıdır. Ek
 const ARA = {
   [TERMS.path]: [['Koşullar şirket kurulunca yayımlanacak', 'Roof POS’un şirketi kuruluş aşamasında. Kullanım koşulları şirket kurulunca bu sayfada yayımlanacak.'], DENEME],
   [PRIVACY_NOTICE.path]: [['Aydınlatma metni şirket kurulunca yayımlanacak', 'Roof POS’un şirketi kuruluş aşamasında. Kişisel verilerle ilgili aydınlatma metni şirket kurulunca bu sayfada yayımlanacak.'],
-    ['Bu sitede', 'Bu tanıtım sitesinde bilgi bırakacağınız bir form, çerez ya da ziyaret ölçümü yok. Arama kutusuna ve hesaplama sayfalarına yazdıklarınız tarayıcınızda kalır, bize gönderilmez.', 'Sunucu, açılan sayfaların teknik kaydını tutar. Bu kayıtta IP adresiniz de bulunur.'],
+    ['Bu sitede', 'Bu tanıtım sitesinde bilgi bırakacağınız bir form, çerez ya da ziyaret ölçümü yok. Arama kutusuna ve hesaplama sayfalarına yazdıklarınız tarayıcınızda kalır, bize gönderilmez.', 'Üst menüden Açık ya da Koyu görünümü seçerseniz bu tercih yalnız tarayıcınızda saklanır, bize gönderilmez. Sistem’i seçince silinir.', 'Sunucu, açılan sayfaların teknik kaydını tutar. Bu kayıtta IP adresiniz de bulunur.'],
     ['Bize yazarsanız', 'E-posta adresinizi yalnız size yanıt vermek için kullanırız.'], DENEME],
 };
 const araMetin = (d, aciklama, ek = '') => `---\nbaslik: ${d.title} | Roof POS\naciklama: ${aciklama}\n---
