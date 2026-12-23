@@ -24,6 +24,18 @@ export const dayExpired = (site: FinBranch, day: string, now: Date) => now >= da
 export const tillLimit = (site: FinBranch, s: Pick<Till, 'businessDate' | 'coversUntil'>) =>
   s.coversUntil ?? dayLimit(site, dayOf(s.businessDate));
 
+/**
+ * Bu aralıkta süresi dolduktan sonra da açık duran kasalar. Süre dolunca yapılan
+ * kurye devri o kasanın sayımına girer; raporda da takvim gününe değil kasanın gününe aittir.
+ */
+export async function lateTills(tx: Tx, site: FinBranch, from: Date, to: Date): Promise<{ openedAt: Date; closedAt: Date | null; limit: Date }[]> {
+  const tills = await tx.posDrawerSession.findMany({
+    where: { branchId: site.id, openedAt: { lt: to }, OR: [{ closedAt: null }, { closedAt: { gte: from }, coversUntil: { not: null } }] },
+    select: { businessDate: true, openedAt: true, closedAt: true, coversUntil: true },
+  });
+  return tills.map(s => ({ openedAt: s.openedAt, closedAt: s.closedAt, limit: tillLimit(site, s) })).filter(s => !s.closedAt || s.closedAt > s.limit);
+}
+
 /** Kasanın nakit alıp alamadığı ve süresi; ekrana ve hata yanıtına aynı alanlar gider. */
 export function tillState(site: FinBranch, s: Pick<Till, 'businessDate' | 'coversUntil'>, now: Date) {
   const acceptsUntil = tillLimit(site, s);
@@ -87,4 +99,15 @@ export async function movesToOpenDay(tx: Tx, accountId: string, branchId: string
   return !!await tx.posDrawerSession.findFirst({ where: { branchId, OR: [
     { businessDate: new Date(day), closedAt: { not: null } }, { businessDate: new Date(today), closedAt: null },
   ] }, select: { id: true } });
+}
+
+/**
+ * Açık kasa var ama süresi dolmuş: nakit kapısının (`pos_check_drawer`) EXPIRED
+ * yanıtıyla aynı kural. Teslim edilemeyen paket varken kurye nakdi bu durumda devredilebilir.
+ */
+export async function tillExpired(tx: Tx, accountId: string, branchId: string): Promise<boolean> {
+  const [row] = await tx.$queryRaw<{ expired: boolean | null }[]>(Prisma.sql`
+    SELECT max(business_date) < pos_calendar_day(${accountId}::uuid, ${branchId}::uuid, now()) - 1 AS expired
+    FROM pos_drawer_sessions WHERE account_id = ${accountId}::uuid AND branch_id = ${branchId}::uuid AND closed_at IS NULL`);
+  return row?.expired === true;
 }

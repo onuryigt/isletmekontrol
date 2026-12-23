@@ -89,7 +89,7 @@ export interface MirrorPayment {
   takenByName: string;
   createdAt: Date;
   // ---- POS-5 (verilmezse başarılı, elle alınmış) ----
-  /** PENDING, SUCCESS, FAILED, VOIDED, PENDING_DEVICE_VOID. */
+  /** PENDING, SUCCESS, FAILED, VOIDED, PENDING_DEVICE_VOID, RETURNED. */
   status?: string;
   source?: string | null;
   bankName?: string | null;
@@ -252,7 +252,7 @@ function salePayment(p: MirrorPayment): NormalizedPayment {
     ...(p.referenceNo ? { referenceNo: p.referenceNo } : {}),
     ...(p.cardLast4 ? { cardLast4: p.cardLast4 } : {}),
     ...(st === 'PENDING' ? { state: 'PENDING' as const } : st === 'FAILED' ? { state: 'FAILED' as const } : {}),
-    ...(st === 'VOIDED' ? { removed: true, removedByName: p.voidedByName ?? null } : {}),
+    ...(st === 'VOIDED' || st === 'RETURNED' ? { removed: true, removedByName: p.voidedByName ?? null } : {}),
   };
 }
 

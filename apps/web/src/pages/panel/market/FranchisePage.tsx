@@ -132,7 +132,7 @@ function Franchise() {
                 <Typography variant="body2" sx={{ mt: 0.5 }}>{describe(active)}</Typography>
                 {branchId && custom && <Typography variant="caption" color="text.secondary">{t('Hesap ·')}{' '}{describe(item.default)}</Typography>}
               </Box>
-              <Box sx={{ borderLeft: 3, borderColor: 'divider', pl: 1.5 }}>
+              <Box sx={{ bgcolor: 'background.default', borderRadius: '10px', p: 1.5 }}>
                 <Typography color="text.secondary" variant="caption">{t('Karar önizlemesi')}</Typography>
                 <Typography fontWeight={700}>{t(decisions[item.preview.decision])}</Typography>
                 <Typography variant="body2" color="text.secondary">{item.preview.reason}</Typography>

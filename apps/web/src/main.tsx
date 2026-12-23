@@ -1,7 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import '@fontsource-variable/inter';
-import '@fontsource-variable/inter-tight';
+import './design/font/font.css';
 import { BrowserRouter } from 'react-router-dom';
 
 import { App } from './App';

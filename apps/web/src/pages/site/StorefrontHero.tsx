@@ -13,7 +13,7 @@ export function StorefrontHero({ trial }: { trial: string }) {
   return (
     <Box component="section" sx={{
       position: 'relative', isolation: 'isolate', overflow: 'hidden', m: { xs: .75, md: 1.5 },
-      bgcolor: brandColors.graphite, color: 'white', borderRadius: { xs: '22px', md: '34px' },
+      bgcolor: brandColors.ink, color: 'white', borderRadius: { xs: '22px', md: '34px' },
       display: 'flex', flexDirection: { xs: 'column', md: 'row' }, alignItems: 'center',
       minHeight: { md: 'max(580px, 55vw)' },
     }}>
@@ -26,7 +26,7 @@ export function StorefrontHero({ trial }: { trial: string }) {
           lineHeight: 1.02, letterSpacing: '-.055em', textWrap: 'balance',
         }}>
           Siparişten<br />gün sonuna,<br />
-          <Box component="em" sx={{ color: brandColors.mint, fontFamily: 'Georgia, "Times New Roman", serif', fontWeight: 400 }}>
+          <Box component="em" sx={{ color: brandColors.saffron, fontFamily: 'Georgia, "Times New Roman", serif', fontWeight: 400 }}>
             tek ekranda.
           </Box>
         </Typography>
@@ -38,7 +38,7 @@ export function StorefrontHero({ trial }: { trial: string }) {
           mt: 3.5, '& .MuiButton-root': { minHeight: 48, borderRadius: 99, px: { xs: 1.5, lg: 2.5 }, fontSize: { xs: 14, lg: 16 } },
         }}>
           {!readDemo() && <Button component={Link} to={siteLinks.signup} variant="contained" endIcon={<ArrowForward />}
-            sx={{ bgcolor: brandColors.mint, color: brandColors.ink, '&:hover': { bgcolor: 'white' } }}>Ücretsiz deneyin</Button>}
+            sx={{ bgcolor: brandColors.saffron, color: brandColors.ink, '&:hover': { bgcolor: 'white' } }}>Ücretsiz deneyin</Button>}
           <Button component={Link} to="/#kasa" variant="outlined" sx={{ bgcolor: 'rgba(255,255,255,.1)', color: 'white',
             borderColor: 'rgba(255,255,255,.5)', backdropFilter: 'blur(14px)',
             '&:hover': { color: 'white', bgcolor: 'rgba(255,255,255,.2)', borderColor: 'white' } }}>Kasayı keşfet</Button>
@@ -56,8 +56,8 @@ export function StorefrontHero({ trial }: { trial: string }) {
         <Box component="img" alt="" src="/terminal-kafe.webp" fetchPriority="high" sx={{ position: 'absolute', width: '100%' }} />
         <ButtonBase onClick={() => setZoom(true)} aria-label="POS ekranını büyüt" sx={{
           position: 'absolute', top: '29.4%', left: '40.4%', width: '49.2%', height: '40%', borderRadius: '4px',
-          overflow: 'hidden', '&:focus-visible': { outline: '3px solid ' + brandColors.mint },
-          '&:hover svg, &:focus-visible svg': { color: brandColors.mint },
+          overflow: 'hidden', '&:focus-visible': { outline: '3px solid ' + brandColors.saffron },
+          '&:hover svg, &:focus-visible svg': { color: brandColors.saffron },
         }}>
           <Box component="img" src="/pos-adisyon.webp" alt="Ürün fotoğrafları, açık adisyon ve ödeme tuşları bulunan kasa ekranı"
             sx={{ width: '100%', height: '100%' }} />

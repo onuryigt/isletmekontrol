@@ -1,7 +1,7 @@
 /* Sipariş oluşturma ve adres seçimi: ortak teslimat renk değişkenlerini kullanır. */
 .p7 .order-entry { gap: 20px; }
 .p7 .order-entry__section { padding-top: 16px; border-top: 1px solid var(--line); }
-.p7 .order-entry__section h3 { font-size: 15px; letter-spacing: .01em; }
+.p7 .order-entry__section h3 { font-size: 15px; }
 .p7 .order-entry__customer { padding: 12px; border-radius: 10px; background: var(--soft); }
 .p7 .order-entry__customer p { color: var(--sub); font-size: 14px; }
 .p7 .order-entry__line { padding: 10px 12px; border-radius: 10px; background: var(--soft); }
@@ -81,4 +81,4 @@
 .p7 .dispatch-side .order-entry__section:first-child label:only-of-type { grid-column:1/-1; }
 .p7 .dispatch-type { grid-row:1; grid-column:1/-1; display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:4px; border-radius:12px; background:var(--workspace-surface2); }
 .p7 .dispatch-type button { border:0; background:transparent; color:var(--sub); }
-.p7 .dispatch-type button[aria-pressed=true] { background:var(--paper); color:var(--accent); box-shadow:0 1px 3px rgb(0 0 0 / 10%); }
+.p7 .dispatch-type button[aria-pressed=true] { background:var(--paper); color:var(--accent); }

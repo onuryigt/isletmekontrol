@@ -21,7 +21,7 @@ import { audit } from '../../audit/audit';
 import { QrService, serviceCall } from '../qr/qr.service';
 import { canSell } from '../settings';
 import { customers, exportAddresses, phoneOf, removeAddress, saveCustomers } from './customers';
-import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftDto, SwitchDto } from './delivery.dto';
+import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftCloseDto, ShiftDto, SwitchDto } from './delivery.dto';
 import { connectionId, DeliveryDrivers } from './drivers';
 import { manager, OrdersService, type PollResult } from './orders.service';
 import { board, channelProfit, deliveryChannelCsv, inbox, panel, qrReport, tables } from './reports';
@@ -222,7 +222,7 @@ export class DeliveryTerminalController {
   @Post('shift/open')
   start(@Headers() h: Head, @Body() dto: ShiftDto) { return this.run(h, (tx, c) => this.orders.shift(tx, c, dto.membershipId, false)); }
   @Post('shift/close')
-  end(@Headers() h: Head, @Body() dto: ShiftDto) { return this.run(h, (tx, c) => this.orders.shift(tx, c, dto.membershipId, true)); }
+  end(@Headers() h: Head, @Body() dto: ShiftCloseDto) { return this.run(h, (tx, c) => this.orders.shift(tx, c, dto.membershipId, true, dto)); }
   @Post('customers')
   search(@Headers() h: Head, @Body() dto: SearchDto) { return this.run(h, (tx, c) => customers(tx, c, dto.query), false); }
   @Post('customer')

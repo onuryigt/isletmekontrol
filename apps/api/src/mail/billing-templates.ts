@@ -22,11 +22,11 @@ function rowsHtml(rows: [string, string][]): string {
   const tr = rows
     .map(
       ([k, v]) =>
-        `<tr><td style="padding:6px 0;color:#6b7280;font-size:14px">${escapeHtml(k)}</td>` +
+        `<tr><td style="padding:6px 0;color:#596468;font-size:14px">${escapeHtml(k)}</td>` +
         `<td style="padding:6px 0;text-align:right;font-size:14px">${escapeHtml(v)}</td></tr>`,
     )
     .join('');
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 16px;border-top:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb">${tr}</table>`;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 16px;border-top:1px solid #dcdbd5;border-bottom:1px solid #dcdbd5">${tr}</table>`;
 }
 
 function rowsText(rows: [string, string][]): string {

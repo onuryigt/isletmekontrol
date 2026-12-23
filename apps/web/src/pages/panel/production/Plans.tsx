@@ -569,7 +569,7 @@ function CapacitySection({ d }: { d: PlanDetail }) {
                         key={day}
                         align="center"
                         data-over={c.over ? 'true' : undefined}
-                        sx={{ ...numCell, bgcolor: c.over ? (t) => alpha(t.palette.error.main, 0.12) : c.load >= 85 ? (t) => alpha(t.palette.warning.main, 0.12) : undefined }}
+                        sx={{ ...numCell, bgcolor: c.over ? (t) => alpha(t.palette.error.main, 0.12) : c.load >= 85 ? 'warning.light' : undefined }}
                       >
                         <Typography variant="body2" sx={{ fontWeight: 600, color: c.over ? 'error.main' : undefined }}>
                           %{c.load}
