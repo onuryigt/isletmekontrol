@@ -10,7 +10,7 @@ const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000
 describe('menu2: derin kategori ağacı ve yeni katalog alanları', () => {
   let app: INestApplication;
   let a: SignedUp;
-  const { api } = posKit(() => app, () => a);
+  const { api, invite, pairedTerminal, terminal, login } = posKit(() => app, () => a);
   const panel = () => api(a, a);
   const cat = async (name: string, parentId: string | null = null, extra: Record<string, unknown> = {}) =>
     (await panel().post('/pos/menu/categories').send({ businessId: a.businessId, name, parentId, ...extra }).expect(201)).body.id as string;
@@ -115,6 +115,34 @@ describe('menu2: derin kategori ağacı ve yeni katalog alanları', () => {
     const rows: { action: string; meta: { changes?: Record<string, { before: unknown; after: unknown }> } }[] = log.items;
     const upd = rows.find((r) => r.action === 'pos.item_updated' && r.meta?.changes);
     expect(upd?.meta.changes).toMatchObject({ courseNo: { before: null, after: 3 }, favorite: { before: true, after: false }, allergens: { before: ['GLUTEN', 'MILK'], after: ['SESAME'] } });
+  });
+
+  it('alerjen ve kalori kasanın satış paketine girer; girilmemiş bilgi alan olarak gitmez', async () => {
+    const c = await cat('Kasa bilgisi');
+    const add = async (name: string, extra: Record<string, unknown> = {}) =>
+      (await panel().post('/pos/menu/items').send({ businessId: a.businessId, menuCategoryId: c, name, price: 5000, ...extra }).expect(201)).body.id as string;
+    const full = await add('Tahinli', { allergens: ['SESAME', 'GLUTEN'], calories: 410 });
+    const zero = await add('Soda', { calories: 0 });
+    const blank = await add('Bilgisiz');
+
+    const till = await pairedTerminal(a, a.branchId);
+    const manager = await invite('İşletme Yöneticisi', [{ businessId: a.businessId }], 'Deneme Yönetici');
+    await panel().put('/pos/staff/' + manager.membershipId + '/pin').send({ pin: '8642' }).expect(200);
+    const session = await login(till.deviceToken, manager.membershipId, '8642');
+    const t = terminal(till.deviceToken, session);
+    const first = await t.get('/pos/menu/terminal').expect(200);
+    const find = (body: { items: { id: string }[] }, id: string) => body.items.find((i) => i.id === id)!;
+    expect(find(first.body, full)).toMatchObject({ allergens: ['GLUTEN', 'SESAME'], calories: 410 });
+    expect(find(first.body, zero)).toMatchObject({ calories: 0 });
+    expect(find(first.body, zero)).not.toHaveProperty('allergens');
+    expect(find(first.body, blank)).not.toHaveProperty('allergens');
+    expect(find(first.body, blank)).not.toHaveProperty('calories');
+
+    // Yalnız alerjen değişse de kasa eski paketle kalmaz.
+    await t.get('/pos/menu/terminal').set('If-None-Match', first.headers.etag).expect(304);
+    await panel().patch('/pos/menu/items/' + blank).send({ allergens: ['NUTS'] }).expect(200);
+    const second = await t.get('/pos/menu/terminal').set('If-None-Match', first.headers.etag).expect(200);
+    expect(find(second.body, blank)).toMatchObject({ allergens: ['NUTS'] });
   });
 
   it('konaklama (gece) birimi: menü ürünü olamaz, ürün olarak yazılır', async () => {

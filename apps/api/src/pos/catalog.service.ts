@@ -819,6 +819,9 @@ export class PosCatalogService {
           printAsSingleLine: i.printAsSingleLine,
           // POS-4: açık fiyatlı ürün (satışta fiyat sorulur).
           ...(i.openPrice ? { openPrice: true } : {}),
+          // Yalnız girilmiş bilgi gider: alanın yokluğu "bilinmiyor" demektir, "alerjensiz" ya da "0 kcal" değil.
+          ...(i.allergens.length ? { allergens: i.allergens } : {}),
+          ...(i.calories != null ? { calories: i.calories } : {}),
           ...selectionOf(defs.items.get(i.id), groupIds),
         }))
         // Bölümü boş kalan (bileşeni şubede satılmayan ya da tükenen), zorunlu bölümü geçici kapalı ya da
