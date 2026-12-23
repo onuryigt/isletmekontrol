@@ -200,6 +200,29 @@ describe('Hesabım: profil ve güvenlik', () => {
     expect(list.body.items).toHaveLength(1);
   });
 
+  it('sıfırlama bağlantısı 1 saat geçerli: 59. dakikada çalışır, 61. dakikada reddedilir', async () => {
+    const db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+    try {
+      const resetAfter = async (minutes: number) => {
+        const owner = await signup(app);
+        mail.sent.length = 0;
+        await request(app.getHttpServer()).post('/auth/password/forgot').send({ email: owner.email }).expect(200);
+        await new Promise((r) => setTimeout(r, 50));
+        const token = /sifre-yenile#(\S+)/.exec(mail.sent.find((m) => m.to === owner.email)!.text)![1];
+        // Bağlantı `minutes` dakika önce istenmiş gibi: verilen süre değişmez, saat ilerler.
+        await db.query(`UPDATE password_reset_tokens SET created_at = created_at - $2 * interval '1 minute',
+          expires_at = expires_at - $2 * interval '1 minute' WHERE user_id = $1`, [owner.userId, minutes]);
+        const res = await request(app.getHttpServer()).post('/auth/password/reset').send({ token, password: 'sifirlandi-123' });
+        return { status: res.status, login: (await login(owner.email, 'sifirlandi-123')).status };
+      };
+      expect(await resetAfter(59)).toEqual({ status: 200, login: 200 });
+      expect(await resetAfter(61)).toEqual({ status: 400, login: 401 });
+    } finally {
+      await db.end();
+    }
+  });
+
   it('kişisel dökümde oturumlar ve güvenlik olayları var, gizli özetler yok; kendini silen kişinin kayıtları gider', async () => {
     const owner = await signup(app);
     const newEmail = uniqueEmail('dokum');

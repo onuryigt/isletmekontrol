@@ -114,6 +114,24 @@ describe('bildirimler sayfası', () => {
     expect(api.find('DELETE', `/notifications/${N3}`)).toHaveLength(1);
   });
 
+  it('"Tümünü okundu say" yüklenmemiş bildirimleri de sunucuda okutur; sayaç sıfırlanır', async () => {
+    const user = userEvent.setup();
+    let unread = 60;
+    const page = () => Array.from({ length: 50 }, (_, i) => item({ id: `n${i}`, title: `Görev ${i}`, read: unread === 0 }));
+    const api = mount({
+      'GET /notifications': () => ({ unread, total: 60, items: page() }),
+      'POST /notifications/read-all': () => { unread = 0; return { updated: 60 }; },
+    });
+    expect(await screen.findByRole('tab', { name: 'Okunmamış (60)' })).toBeInTheDocument();
+    expect(within(await screen.findByRole('list', { name: 'Bildirim listesi' })).getAllByRole('listitem')).toHaveLength(50);
+    await user.click(screen.getByRole('button', { name: 'Tümünü okundu say' }));
+    expect(await screen.findByRole('tab', { name: 'Okunmamış (0)' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tümünü okundu say' })).not.toBeInTheDocument();
+    // Tek istek, satır kimliği göndermeden: yalnız yüklenen 50 değil hepsi.
+    expect(api.find('POST', '/notifications/read-all')).toHaveLength(1);
+    expect(api.find('POST', '/notifications/read-selected')).toHaveLength(0);
+  });
+
   it('başlığa tıklayınca okundu sayar ve ilgili ekrana gider', async () => {
     const user = userEvent.setup();
     const api = mount({ [`POST /notifications/${N1}/read`]: { id: N1, read: true } });

@@ -81,6 +81,17 @@ describe('menü grupları', () => {
     expect(ids).toEqual(expect.arrayContaining(['qr', 'sadakat', 'entegrasyon', 'stok', 'gider', 'cari', 'personel', 'raporlar', 'satis-ekrani']));
   });
 
+  it('stok, reçete, satın alma, üretim, fatura ve satış aynı panel menüsündedir', () => {
+    const a = ownerAccess();
+    const keys = ['STOCK_VIEW', 'STOCK_MANAGE', 'PRODUCTION_MANAGE', 'POS_MANAGE', 'SALES_VIEW', 'FINANCE_VIEW'];
+    const nav = navFor({ ...a, permissions: { ...a.permissions, ...Object.fromEntries(keys.map((k) => [k, 'ACCOUNT'])) }, modules: { STOCK: true, POS: true, SALES: true, FINANCE: true } } as typeof a);
+    const pages = nav.groups.flatMap((g) => g.items.map((i) => `${i.label} ${i.to}`));
+    expect(pages).toEqual(expect.arrayContaining([
+      'Stok durumu /panel/stok/durum', 'Reçeteler /panel/stok/receteler', 'Satın alma /panel/stok/satin-alma', 'Üretim /panel/stok/uretim',
+      'Satıştan düşüm /panel/stok/satis-dusumu', 'Faturalar /panel/finans/faturalar', 'Satışlar /panel/satislar', 'Satış kataloğu /panel/satis-ekrani/katalog',
+    ]));
+  });
+
   it('yetki ve işletme türü kapıları gruplamadan sonra da geçerli; boş grup düşer', () => {
     const owner = navFor(ownerAccess());
     expect(owner.groups.map((g) => g.id)).toEqual(['genel', 'satis', 'satis-ekrani', 'personel', 'muhasebe', 'raporlar', 'entegrasyon', 'yonetim', 'yardim']);

@@ -1,15 +1,17 @@
 import type { Role } from '../../api/types';
+import { tx } from '../../i18n';
 
 // Hazır başlangıçlar. Rolü kaydeden kişi kapsamı gözden geçirir.
+// Adlar çizilirken ve role yazılırken çevrilir.
 // Hiçbir şablon yönetici onayı ya da hesap genelinde izin vermez.
 const presets: [string, string[]][] = [
-  ['Barista', ['POS_SELL', 'POS_STOCK_OUT']],
-  ['Şef', ['POS_SELL', 'POS_STOCK_OUT', 'STOCK_VIEW', 'STOCK_WASTE']],
-  ['Garson', ['POS_SELL', 'POS_MOVE_TABLE', 'POS_MOVE_LINES']],
-  ['Muhasebe Denetçisi', ['FINANCE_VIEW', 'SALES_VIEW', 'POS_REPORTS_VIEW']],
-  ['Stok Denetçisi', ['STOCK_VIEW']],
-  ['Kasiyer', ['POS_SELL', 'POS_TAKE_PAYMENT', 'POS_REPRINT']],
-  ['Mesai', ['ATTENDANCE_SELF', 'ATTENDANCE_VIEW', 'SHIFT_VIEW']],
+  [tx('Barista'), ['POS_SELL', 'POS_STOCK_OUT']],
+  [tx('Şef'), ['POS_SELL', 'POS_STOCK_OUT', 'STOCK_VIEW', 'STOCK_WASTE']],
+  [tx('Garson'), ['POS_SELL', 'POS_MOVE_TABLE', 'POS_MOVE_LINES']],
+  [tx('Muhasebe Denetçisi'), ['FINANCE_VIEW', 'SALES_VIEW', 'POS_REPORTS_VIEW']],
+  [tx('Stok Denetçisi'), ['STOCK_VIEW']],
+  [tx('Kasiyer'), ['POS_SELL', 'POS_TAKE_PAYMENT', 'POS_REPRINT']],
+  [tx('Mesai'), ['ATTENDANCE_SELF', 'ATTENDANCE_VIEW', 'SHIFT_VIEW']],
 ];
 
 export const posRolePresets: Role[] = presets.map(([name, keys]) => ({

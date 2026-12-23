@@ -29,7 +29,8 @@ import type { ImageUpload } from './catalog-tools.service';
 import { CopyCategoryDto } from './d1b.dto';
 import { membersWithAccess } from './members';
 import { pinRight } from './pin-rights';
-import { applyDefaultPrice, applyDuePrices } from './price-schedule';
+import { applyDuePrices } from './price-schedule';
+import { pricedItems, PriceWriter, saveTaxRates } from './price-writer';
 import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
@@ -451,41 +452,52 @@ export class PosCatalogD1bService {
       let taxes = 0;
       let cancelled = 0;
       const skipped: string[] = [];
-      for (const e of (Array.isArray(b.entries) ? b.entries : []) as unknown as PriceBatchEntry[]) {
-        const item = await tx.posMenuItem.findFirst({ where: { id: e.itemId, businessId: b.businessId }, include: { prices: true } });
-        if (!item) continue;
-        let applied = !e.scheduleId;
+      const all = (Array.isArray(b.entries) ? b.entries : []) as unknown as PriceBatchEntry[];
+      // Bekleyen ileri tarihli fiyatlar iptal edilir; uygulanmış olanların fiyatı geri alınır.
+      const ownIds = async (ids: { id: string; itemId: string }[]) => {
+        const rows = new Map((await tx.posMenuPriceSchedule.findMany({ where: { id: { in: ids.map((x) => x.id) }, businessId: b.businessId }, select: { id: true, itemId: true } })).map((x) => [x.id, x.itemId]));
+        return ids.filter((x) => rows.get(x.id) === x.itemId).map((x) => x.id);
+      };
+      const schedules = await ownIds(all.flatMap((e) => (e.scheduleId ? [{ id: e.scheduleId, itemId: e.itemId }] : [])));
+      const stopped = new Set(schedules.length ? (await tx.posMenuPriceSchedule.updateManyAndReturn({ where: { id: { in: schedules }, appliedAt: null, cancelledAt: null }, data: { cancelledAt: now }, select: { id: true } })).map((x) => x.id) : []);
+      const done = new Set(schedules.length ? (await tx.posMenuPriceSchedule.findMany({ where: { id: { in: schedules }, appliedAt: { not: null } }, select: { id: true } })).map((x) => x.id) : []);
+      const items = await pricedItems(tx, a, all.map((e) => e.itemId));
+      const entries = all.filter((e) => items.has(e.itemId));
+      const w = await PriceWriter.open(tx, a);
+      const rates: { id: string; rate: number }[] = [];
+      const revived: { id: string; itemId: string }[] = [];
+      for (const e of entries) {
+        const item = items.get(e.itemId)!;
+        const applied = !e.scheduleId || done.has(e.scheduleId);
         if (e.scheduleId) {
-          const where = { id: e.scheduleId, itemId: item.id, businessId: b.businessId };
-          const c = await tx.posMenuPriceSchedule.updateMany({ where: { ...where, appliedAt: null, cancelledAt: null }, data: { cancelledAt: now } });
-          cancelled += c.count;
-          applied = !!(await tx.posMenuPriceSchedule.findFirst({ where, select: { appliedAt: true } }))?.appliedAt;
+          const count = stopped.has(e.scheduleId);
+          if (count) cancelled += 1;
           // Sonradan başka bir fiyat yazılmışsa öncekini yeniden etkinleştirme.
-          if ((c.count || (applied && item.price === e.newPrice)) && e.replacedIds?.length && b.effectiveFrom) {
-            await tx.posMenuPriceSchedule.updateMany({
-              where: { id: { in: e.replacedIds }, itemId: item.id, businessId: b.businessId, effectiveFrom: b.effectiveFrom, appliedAt: null },
-              data: { cancelledAt: null },
-            });
-          }
+          if (count || (applied && item.price === e.newPrice)) revived.push(...(e.replacedIds ?? []).map((id) => ({ id, itemId: item.id })));
         }
         if (applied && e.newPrice !== undefined && item.price !== e.price) {
           if (item.price === e.newPrice) {
-            await applyDefaultPrice(tx, a, item, e.price, reason, now, `undo-${b.id}`);
+            w.setDefault(a, item, e.price, { reason, at: now, tag: `undo-${b.id}` });
             prices += 1;
           } else skipped.push(item.name);
         }
         if (e.newTaxRateBp !== undefined && item.taxRateBp !== e.taxRateBp) {
           if (!item.fiscalTaxGroupId && item.taxRateBp === e.newTaxRateBp) {
-            await tx.posMenuItem.update({ where: { id: item.id }, data: { taxRateBp: e.taxRateBp, updatedByName: who } });
+            rates.push({ id: item.id, rate: e.taxRateBp });
             taxes += 1;
           } else if (!skipped.includes(item.name)) skipped.push(item.name);
         }
       }
+      if (revived.length && b.effectiveFrom) {
+        await tx.posMenuPriceSchedule.updateMany({ where: { id: { in: await ownIds(revived) }, effectiveFrom: b.effectiveFrom, appliedAt: null }, data: { cancelledAt: null } });
+      }
+      await w.flush();
+      await saveTaxRates(tx, a, rates, who);
       if (b.effectiveFrom && b.effectiveFrom <= now) await applyDuePrices(tx, access.accountId, b.businessId, now);
       await tx.posPriceBatch.update({ where: { id: b.id }, data: { undoneByName: who } });
       await audit(tx, access, { action: 'pos.prices_bulk_undone', entityType: 'Business', entityId: b.businessId, meta: { batchId: b.id, prices, taxes, cancelled, skipped: skipped.length } });
       return { prices, taxes, cancelled, skipped };
-    });
+    }, { timeoutMs: 60_000 });
   }
 }
 

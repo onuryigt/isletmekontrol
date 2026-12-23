@@ -216,7 +216,9 @@ describe('dönem görünümünde kayıtlı para birimi', () => {
     await pick('Kadıköy');
     expect(await within(section).findByText('€7.000')).toBeInTheDocument();
     expect(await within(section).findByRole('region', { name: 'Kanal dağılımı' })).toBeInTheDocument();
+    expect(loc()).toHaveAttribute('data-search', `?sube=${BRANCH_ID}`);
     await pick('Bütün şubeler');
+    await waitFor(() => expect(loc()).toHaveAttribute('data-search', ''));
     expect(await within(section).findByText('Tek toplam için şube seçin.')).toBeInTheDocument();
     expect(section).not.toHaveTextContent('7.000');
     expect(within(section).queryByRole('region', { name: 'Kanal dağılımı' })).not.toBeInTheDocument();

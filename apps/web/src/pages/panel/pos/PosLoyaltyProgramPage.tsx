@@ -228,7 +228,11 @@ function Program({ program: p, data, openControl }: { program: LoyaltyProgram; d
       </Stack>
       <ConfirmDialog open={confirmReset} danger title={translate('Kurulum sıfırlansın mı?')} confirmLabel={translate('Sıfırla')} busy={reset.isPending} error={reset.error}
         text={translate('Program kapanır; ürün listeleri, kart görünümü ve ödeme yöntemi kısıtları silinir. Üyeler ve bakiyeleri korunur. İşlem denetim kaydına yazılır.')}
-        onClose={() => askReset(false)} onConfirm={() => reset.mutate(undefined, { onSuccess: () => { askReset(false); go(0); } })} />
+        onClose={() => askReset(false)} onConfirm={() => reset.mutate(undefined, { onSuccess: () => {
+          askReset(false);
+          go(0);
+          set({ ...initial, ...empty, locationBranchId: null, active: false, qrTopUp: false, excluded: [] });
+        } })} />
       {reset.isSuccess && <Alert severity="success">{translate('Kurulum sıfırlandı. Program kapalı; yeniden kurabilirsiniz.')}</Alert>}
       {save.isSuccess && <Alert severity="success">{translate('Program kaydedildi.')}</Alert>}
       <ErrorAlert error={save.error} />

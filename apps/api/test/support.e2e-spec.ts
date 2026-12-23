@@ -169,6 +169,8 @@ describe('Destek talebi', () => {
     expect(m.body.messages[2].attachments).toHaveLength(1);
     const closed = await api(branchMgr).post(`/support/tickets/${ticketId}/close`).expect(200);
     expect(closed.body.status).toBe('CLOSED');
+    expect((await api(branchMgr).get('/support/tickets?status=closed').expect(200)).body.items.map((t: any) => t.id)).toEqual([ticketId]);
+    expect((await api(branchMgr).get('/support/tickets?status=active').expect(200)).body.items).toHaveLength(0);
     const reopened = await api(branchMgr).post(`/support/tickets/${ticketId}/messages`).send({ body: 'Yine oldu.' }).expect(200);
     expect(reopened.body.status).toBe('OPEN');
     const st = await pf(helperSession).post(`/platform/support/tickets/${ticketId}/status`).send({ status: 'CLOSED' }).expect(200);
@@ -220,6 +222,55 @@ describe('Destek talebi', () => {
     expect(answered.body.lastSupportReplyAt).toBeTruthy();
     expect(answered.body.cancellable).toBe(false);
     await api(branchMgr).post(`/support/tickets/${ticketId}/cancel`).expect(400);
+  });
+
+  it('ortalama ilk yanıt süresi son 90 günde açılan taleplerden; hedefi aşan yanıt ve bekleyen talep gecikmiş sayılır', async () => {
+    const C = await signup(app, 'Süre Kafe');
+    const owner = api(C, C);
+    const open = async (category: string, subject: string) =>
+      (await owner.post('/support/tickets').send({ category, subject, body: 'Yanıt süresi ölçülecek.' }).expect(201)).body.id as string;
+    expect((await owner.get('/support/tickets').expect(200)).body.avgFirstReplyMinutes).toBeNull();
+    const [late, onTime, old, waiting, fresh] = [
+      await open('TECHNICAL', 'Geç yanıt'), await open('TECHNICAL', 'Zamanında yanıt'), await open('TECHNICAL', 'Eski yanıt'),
+      await open('URGENT', 'Bekleyen acil'), await open('URGENT', 'Yeni acil'),
+    ];
+    for (const id of [late, onTime, old]) await pf(helperSession).post(`/platform/support/tickets/${id}/reply`).send({ body: 'Bakıyoruz.' }).expect(200);
+    const db = new Client({ connectionString: testEnv().ownerUrl });
+    await db.connect();
+    try {
+      const replied = (id: string, minutes: number) =>
+        db.query("UPDATE support_tickets SET created_at = first_support_reply_at - $2 * interval '1 minute' WHERE id = $1", [id, minutes]);
+      await replied(late, 300);
+      await replied(onTime, 100);
+      // 90 günden eski talep ortalamaya girmez.
+      await replied(old, 91 * 1440);
+      await db.query("UPDATE support_tickets SET created_at = now() - interval '61 minutes' WHERE id = $1", [waiting]);
+    } finally {
+      await db.end();
+    }
+    const list = (await owner.get('/support/tickets').expect(200)).body;
+    expect(list.avgFirstReplyMinutes).toBe(200);
+    const timing = (id: string) => list.items.find((t: any) => t.id === id).timing;
+    expect(timing(late)).toEqual({ targetMinutes: 240, firstReplyMinutes: 300, waitingMinutes: null, overdue: true });
+    expect(timing(onTime)).toMatchObject({ firstReplyMinutes: 100, overdue: false });
+    expect(timing(waiting)).toEqual({ targetMinutes: 60, firstReplyMinutes: null, waitingMinutes: 61, overdue: true });
+    expect(timing(fresh)).toMatchObject({ waitingMinutes: 0, overdue: false });
+  });
+
+  it('dosya sınırı varsayılan 10 MB: tam sınırdaki dosya alınır, aşan alınmaz', async () => {
+    await api(branchMgr).get('/support/limits').expect(200, { supportFileMb: 10 });
+    const file = (bytes: number) => Buffer.concat([PNG, Buffer.alloc(bytes - PNG.length)]);
+    const send = (bytes: number) =>
+      api(branchMgr).post('/support/tickets').field('category', 'TECHNICAL').field('subject', 'Büyük dosya').field('body', 'Sınır denemesi.').attach('file', file(bytes), 'ekran.png');
+    const limit = 10 * 1024 ** 2;
+    const ok = await send(limit).expect(201);
+    expect(ok.body.messages[0].attachments[0].sizeBytes).toBe(limit);
+    const over = await send(limit + 1);
+    expect([400, 413]).toContain(over.status);
+    // Talep başına tek dosya.
+    const two = await api(branchMgr).post('/support/tickets').field('category', 'TECHNICAL').field('subject', 'Büyük dosya').field('body', 'İki dosya.').attach('file', PNG, 'a.png').attach('file', PNG, 'b.png');
+    expect(two.status).toBe(400);
+    expect((await api(branchMgr).get('/support/tickets').expect(200)).body.items.filter((t: any) => t.subject === 'Büyük dosya')).toHaveLength(1);
   });
 
   it('e-postayla yanıt ucu varsayılan kapalıdır', async () => {
