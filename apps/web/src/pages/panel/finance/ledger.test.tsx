@@ -634,6 +634,36 @@ describe('fatura kalemleri, etiketler ve KDV', () => {
     expect(api.find('GET', '/finance/invoice-lines/price-history')[0].query.get('productName')).toBe('Süt');
   });
 
+  it('kalem listesi bugün dahil son 90 günle açılır; Excel ve CSV aynı süzgeçle iner', async () => {
+    const user = userEvent.setup();
+    const file = () => new Response('dosya', { headers: { 'Content-Disposition': 'attachment; filename="fatura-kalemleri.csv"' } });
+    const { api } = renderApp('/panel/finans/fatura-kalemleri', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(ledgerAccess()),
+        'GET /finance/invoice-lines': {
+          items: [{ id: 'l1', invoiceId: 'i1', documentNo: 'A-100', documentDate: '2026-12-10', kind: 'PURCHASE', kindLabel: 'Gider faturası', isReturn: false, partyId: 'p1', partyName: 'Toptancı Ahmet', branchName: 'Kadıköy',
+            productName: 'Süt', quantity: 1, unit: 'lt', unitNet: 1200, vatRate: 20, base: 1200, vat: 240, total: 1440, previousUnitNet: null, previousDate: null, changePct: null, tags: [] }],
+          truncated: false,
+          totals: { count: 1, base: 1200, vat: 240, total: 1440 },
+        },
+        'GET /finance/invoice-lines/export': file,
+      },
+    });
+    await screen.findByRole('table', { name: 'Fatura kalemleri' });
+    const day = (back: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date(Date.now() - back * 86_400_000));
+    const range = { from: day(89), to: day(0) };
+    const sent = (path: string) => api.find('GET', path).map((c) => ({ from: c.query.get('from'), to: c.query.get('to') }));
+    expect(sent('/finance/invoice-lines')).toEqual([range]);
+    expect(screen.getByLabelText('Başlangıç')).toHaveValue(range.from);
+    expect(screen.getByLabelText('Bitiş')).toHaveValue(range.to);
+    for (const [name, format] of [[/Excel/, 'xlsx'], [/CSV/, 'csv']] as const) {
+      await user.click(screen.getByRole('button', { name }));
+      await waitFor(() => expect(api.find('GET', '/finance/invoice-lines/export').at(-1)?.query.get('format')).toBe(format));
+    }
+    expect(sent('/finance/invoice-lines/export')).toEqual([range, range]);
+  });
+
   it('etiket eklenir; arşivleme onay ister', async () => {
     const user = userEvent.setup();
     const { api } = renderApp('/panel/finans/etiketler', {

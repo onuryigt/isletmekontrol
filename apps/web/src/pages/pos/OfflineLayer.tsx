@@ -15,6 +15,7 @@ import { ConflictDialog } from './ConflictDialog';
 import { ConnectionPanel } from './ConnectionPanel';
 import { useOffline } from './offline/OfflineContext';
 import { pinErrorText } from './PinScreen';
+import { usePosBarHeight } from './usePosBarHeight';
 
 type Toast = { key: number; severity: 'info' | 'success' | 'warning' | 'error'; text: string; action?: 'conflicts' | 'panel' };
 
@@ -25,6 +26,7 @@ let toastSeq = 0;
 export function OfflineLayer({ login }: { login(membershipId: string, pin: string): Promise<StaffSession> }) {
   const off = useOffline();
   const { rt, conn } = off;
+  const testBar = usePosBarHeight('--pos-test-bar', conn.testMode);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const askAuth = off.askAuth;
   const authFor = off.authFor;
@@ -57,7 +59,7 @@ export function OfflineLayer({ login }: { login(membershipId: string, pin: strin
       {conn.testMode && (
         // Sol altta (katalog / masa planı üstünde) şerit: üstteki araç çubuklarını ve sağdaki adisyon panelinin düğmelerini örtmez;
         // Bağlantı paneli ve diyaloglar şeridin üstünde açılır (zIndex: appBar).
-        <Box sx={{ position: 'fixed', left: 16, bottom: 16, zIndex: (t) => t.zIndex.appBar, width: 'min(560px, calc(100vw - 32px))', maxWidth: { md: '60vw' } }}>
+        <Box ref={testBar} sx={{ position: 'fixed', left: 16, bottom: 'calc(var(--pos-sale-bar, 0px) + 16px)', zIndex: (t) => t.zIndex.appBar, width: 'min(560px, calc(100vw - 32px))', maxWidth: { md: '60vw' } }}>
           <Alert
             severity="warning"
             variant="filled"
@@ -81,8 +83,8 @@ export function OfflineLayer({ login }: { login(membershipId: string, pin: strin
         onClose={(_, r) => r !== 'clickaway' && closeToast()}
         // Sol altta (katalog üstünde): adisyon panelinin ödeme / Beklet düğmelerini örtmez.
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-        // Deneme şeridi alttayken bildirim onun üstünde durur.
-        sx={conn.testMode ? { bottom: { xs: 112, sm: 112 } } : undefined}
+        // Telefonda alttaki satış çubuğunun, deneme kipinde şeridin de üstünde durur.
+        sx={{ bottom: conn.testMode ? 'calc(var(--pos-sale-bar, 0px) + var(--pos-test-bar, 80px) + 24px)' : 'calc(var(--pos-sale-bar, 0px) + 12px)' }}
       >
         {toast ? (
           <Alert

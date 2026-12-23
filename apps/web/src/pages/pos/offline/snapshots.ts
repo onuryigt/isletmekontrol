@@ -31,11 +31,26 @@ export class Snapshots {
   private tickets: Record<string, Ticket> | null = null;
   private ticketChain: Promise<unknown> = Promise.resolve();
 
+  private listeners = new Set<() => void>();
+
   constructor(private readonly db: PosDb) {}
+
+  /** Bellekteki kayıt değişince haber verir (`peek` ile okunur). */
+  readonly subscribe = (fn: () => void): (() => void) => {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  };
+
+  private remember(key: string, s: Stored<unknown>) {
+    this.cache.set(key, s);
+    for (const fn of [...this.listeners]) fn();
+  }
 
   async save<K extends SnapshotKey>(key: K, value: SnapshotMap[K]): Promise<void> {
     const s: Stored<SnapshotMap[K]> = { value, savedAt: new Date().toISOString() };
-    this.cache.set(key, s);
+    this.remember(key, s);
     try {
       await this.db.put('snapshots', s, key);
     } catch {
@@ -61,7 +76,7 @@ export class Snapshots {
     if (hit) return hit;
     try {
       const s = await this.db.get<Stored<SnapshotMap[K]>>('snapshots', key);
-      if (s) this.cache.set(key, s);
+      if (s) this.remember(key, s);
       return s ?? null;
     } catch {
       return null;

@@ -1,0 +1,45 @@
+# roofpos.com DENEME kurulumunun giriş kapısı (web konteyneri içinde).
+# İmajdaki asıl Caddyfile değişmeden alınır ve 80'de çalışır; dışarıya açılan 8080
+# yalnız denemeye özel kuralları ekleyip isteği ona verir. Böylece asıl dosyadaki
+# değişiklikler buraya kendiliğinden gelir ve öteki kurulumlar etkilenmez.
+import /etc/caddy/Caddyfile
+
+http://:8080 {
+	# Arama motorlarına kapalı: sayfa, dosya, API ve hata yanıtlarının hepsinde.
+	header >X-Robots-Tag "noindex, nofollow, noarchive"
+
+	handle /robots.txt {
+		header Content-Type "text/plain; charset=utf-8"
+		header Cache-Control "no-store"
+		respond `User-agent: *
+Disallow: /
+` 200
+	}
+
+	handle /sitemap.xml {
+		respond 404
+	}
+
+	# Dışarıdan kimse hesap açamasın: hesapları kurulum açar, ötekiler davetle gelir.
+	@kayit path /api/auth/signup /api/auth/signup/*
+	handle @kayit {
+		header Content-Type "application/json; charset=utf-8"
+		header Cache-Control "no-store"
+		respond `{"statusCode":403,"code":"DEMO_SIGNUP_CLOSED","message":"Bu bir deneme kurulumu. Yeni hesap açılamaz, size verilen hesapla giriş yapın."}` 403
+	}
+
+	# Dış asistanlar (Claude, ChatGPT gibi) API'ye kendileri bağlanıp işletme verisini okur;
+	# API'nin dışarı çıkışını kapatmak bunu durdurmaz, bu yüzden giriş burada kapanır.
+	@asistan path /api/mcp /api/mcp/* /api/oauth /api/oauth/* /.well-known/oauth-* /api/.well-known/oauth-*
+	handle @asistan {
+		header Content-Type "application/json; charset=utf-8"
+		header Cache-Control "no-store"
+		respond `{"statusCode":403,"code":"DEMO_ASSISTANT_CLOSED","message":"Bu bir deneme kurulumu. Dış asistan bağlantısı kapalı."}` 403
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:80 {
+			flush_interval -1
+		}
+	}
+}

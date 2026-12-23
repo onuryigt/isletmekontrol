@@ -1,3 +1,4 @@
+import { currentLocale, tx } from '../../../i18n';
 import type { UnitSelection } from '../../../lib/pos';
 
 export interface Line extends UnitSelection { menuItemId: string; quantity: number }
@@ -67,10 +68,12 @@ export interface Client {
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body: unknown): Promise<T>;
 }
-export const statuses: Record<string, string> = { ALL: 'Tümü', REMOTE_STOP: 'Platform iptali bekliyor', PENDING: 'Bekleyen', PREPARING: 'Hazırlanıyor', ROAD: 'Yolda', DONE: 'Tamamlanan', CANCELLED: 'İptal', SCHEDULED: 'İleri tarihli', LATE: 'Geciken', ACCEPTED: 'Onaylandı', READY: 'Hazır', CALLED: 'Kurye çağrıldı', HANDOVER: 'Yolda', ARRIVED: 'Ulaştı', DELIVERED: 'Teslim edildi', FAILED: 'Teslim başarısız', REJECTED: 'Reddedildi' };
-export const payments: Record<string, string> = { ONLINE: 'Çevrimiçi ödendi', CASH: 'Kapıda nakit', CARD: 'Kapıda kart' };
-export const actions: Record<string, string> = { create: 'Alındı', approve: 'Onayla', prepared: 'Hazır', call: 'Kurye çağır', handover: 'Kuryeye teslim et', arrive: 'Ulaştı', deliver: 'Teslim edildi', fail: 'Teslim başarısız', cancel: 'İptal et', reject: 'Reddet' };
-export const timelineActions: Record<string, string> = { remoteCancel: 'Platform iptali alındı', create: 'Sipariş alındı', approve: 'Onaylandı', prepared: 'Hazırlandı', call: 'Kurye çağrıldı', courierPending: 'Kurye yanıtı bekleniyor', courierRejected: 'Kurye talebi reddedildi', handover: 'Kuryeye teslim edildi', arrive: 'Müşteriye ulaştı', deliver: 'Teslim edildi', fail: 'Teslim başarısız', cancel: 'İptal edildi', reject: 'Reddedildi' };
-export const carriers: Record<string, string> = { OWN: 'İşletme kuryesi', PLATFORM: 'Platform kuryesi', PICKUP: 'Gel-al', HESAP_KURYE: 'Hesap Kurye', MAXIJETT: 'MaxiJett' };
+export const statuses: Record<string, string> = { ALL: tx('Tümü'), REMOTE_STOP: tx('Platform iptali bekliyor'), PENDING: tx('Bekleyen'), PREPARING: tx('Hazırlanıyor'), ROAD: tx('Yolda'), DONE: tx('Tamamlanan'), CANCELLED: tx('İptal|durum'), SCHEDULED: tx('İleri tarihli'), LATE: tx('Geciken'), ACCEPTED: tx('Onaylandı'), READY: tx('Hazır'), CALLED: tx('Kurye çağrıldı'), HANDOVER: tx('Yolda'), ARRIVED: tx('Ulaştı'), DELIVERED: tx('Teslim edildi'), FAILED: tx('Teslim başarısız'), REJECTED: tx('Reddedildi') };
+export const payments: Record<string, string> = { ONLINE: tx('Çevrimiçi ödendi'), CASH: tx('Kapıda nakit'), CARD: tx('Kapıda kart') };
+export const actions: Record<string, string> = { create: tx('Alındı'), approve: tx('Onayla'), prepared: tx('Hazır'), call: tx('Kurye çağır'), handover: tx('Kuryeye teslim et'), arrive: tx('Ulaştı'), deliver: tx('Teslim edildi'), fail: tx('Teslim başarısız'), cancel: tx('İptal et'), reject: tx('Reddet') };
+export const timelineActions: Record<string, string> = { remoteCancel: tx('Platform iptali alındı'), create: tx('Sipariş alındı'), approve: tx('Onaylandı'), prepared: tx('Hazırlandı'), call: tx('Kurye çağrıldı'), courierPending: tx('Kurye yanıtı bekleniyor'), courierRejected: tx('Kurye talebi reddedildi'), handover: tx('Kuryeye teslim edildi'), arrive: tx('Müşteriye ulaştı'), deliver: tx('Teslim edildi'), fail: tx('Teslim başarısız'), cancel: tx('İptal edildi'), reject: tx('Reddedildi') };
+export const carriers: Record<string, string> = { OWN: tx('İşletme kuryesi'), PLATFORM: tx('Platform kuryesi'), PICKUP: tx('Gel-al'), HESAP_KURYE: tx('Hesap Kurye'), MAXIJETT: tx('MaxiJett') };
 export const panelPath = '/panel/satis-ekrani/paket/';
-export const when = (value: string, timezone: string) => new Date(value).toLocaleString('tr-TR', { timeZone: timezone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+export const when = (value: string, timezone: string, locale = 'tr-TR') => new Date(value).toLocaleString(locale, { timeZone: timezone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+/** Panel ekranlarında tarih panelin dilinde yazılır. */
+export const panelWhen = (value: string, timezone: string) => when(value, timezone, currentLocale());

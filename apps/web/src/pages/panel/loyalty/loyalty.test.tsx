@@ -227,3 +227,56 @@ describe('kasada sadakat', () => {
     expect(await screen.findByText('Sadakat işlemi yapma yetkiniz yok.')).toBeInTheDocument();
   });
 });
+
+describe('sadakat hareketleri ve raporu', () => {
+  const secondBranch = '66666666-6666-4666-8666-666666666666';
+  const two = { ...scope, items: [...scope.items, { ...scope.items[0], branchId: secondBranch, branchName: 'Moda' }] };
+
+  it('hareketler tür ve şube seçimine göre yeniden okunur ve tabloda görünür', async () => {
+    const user = userEvent.setup();
+    const tx = (id: string, kind: string, points: number, branchId: string | null, branchName: string | null) => ({
+      id, kind, points, branchId, branchName, memberName: 'Deniz Kaya', amount: null, note: null, reversed: false, fromSale: false, verifiedBy: null, createdByName: 'Ayşe', createdAt: '2026-12-10T09:00:00Z',
+    });
+    const rows = [tx('1', 'EARN', 1, BRANCH_ID, 'Kadıköy'), tx('2', 'EARN', 2, secondBranch, 'Moda'), tx('3', 'ADJUST', 5, null, null), tx('4', 'EXPIRE', -8, null, null)];
+    renderApp('/panel/sadakat/hareketler', { ...signedIn, routes: routes(managerAccess(), {
+      'GET /loyalty/scope': two,
+      // Sunucunun süzgeci: gönderilen tür ve şube.
+      'GET /loyalty/transactions': (r: FakeRequest) => {
+        const items = rows.filter((x) => (!r.query.get('kind') || x.kind === r.query.get('kind')) && (!r.query.get('branchId') || x.branchId === r.query.get('branchId')));
+        return { total: items.length, from: '2026-12-01', to: '2026-12-23', items };
+      },
+    }) });
+    const shown = async (...expected: string[]) => waitFor(() => {
+      const [, ...body] = within(screen.getByRole('table', { name: 'Sadakat hareketleri' })).getAllByRole('row');
+      expect(body.map((r) => within(r).getAllByRole('cell')[3].textContent)).toEqual(expected);
+    });
+    await screen.findByRole('table', { name: 'Sadakat hareketleri' });
+    await shown('+1', '+2', '+5', '−8');
+    for (const [label, points] of [['Düzeltme', '+5'], ['Süre dolumu', '−8']]) {
+      await user.click(screen.getByRole('combobox', { name: 'İşlem' }));
+      await user.click(await screen.findByRole('option', { name: label }));
+      await shown(points);
+      expect(within(screen.getByRole('table')).getByText(label)).toBeInTheDocument();
+    }
+    await user.click(screen.getByRole('combobox', { name: 'İşlem' }));
+    await user.click(await screen.findByRole('option', { name: 'Hepsi' }));
+    await user.click(screen.getByRole('switch', { name: 'Bütün şubeler' }));
+    await user.click(await screen.findByRole('combobox', { name: 'Şube' }));
+    await user.click(await screen.findByRole('option', { name: 'Moda' }));
+    await shown('+2');
+  }, 20000);
+
+  it('rapor en sık gelen üyeleri sunucunun sırasıyla ziyaret ve bakiyeyle listeler', async () => {
+    renderApp('/panel/sadakat/rapor', { ...signedIn, routes: routes(managerAccess(), {
+      'GET /loyalty/report': {
+        from: '2026-11-24', to: '2026-12-23', programType: 'STAMP', programActive: true, totalMembers: 9, newMembers: 1, activeMembers: 3, visits: 16, returningMembers: 2, returnRate: 0.5,
+        earned: 16, redeemed: 0, redemptions: 0, expired: 0, discountGiven: 0, memberSpend: 0, outstandingBalance: 16, daily: [],
+        topMembers: [{ id: '1', name: 'Zeynep', code: '10000001', balance: 2, visits: 11 }, { id: '2', name: 'Ali', code: '10000002', balance: 9, visits: 4 }, { id: '3', name: 'Mert', code: '10000003', balance: 1, visits: 1 }],
+      },
+    }) });
+    const table = await screen.findByRole('table', { name: 'En sık gelen üyeler' });
+    expect(within(table).getAllByRole('row').map((r) => within(r).getAllByRole('cell').map((c) => c.textContent))).toEqual([
+      ['Zeynep10000001', '11 ziyaret', '2 damga'], ['Ali10000002', '4 ziyaret', '9 damga'], ['Mert10000003', '1 ziyaret', '1 damga'],
+    ]);
+  });
+});

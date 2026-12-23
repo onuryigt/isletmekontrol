@@ -12,7 +12,7 @@ import { EmailChannel, MemoryChannel, PushChannel } from '../src/notifications/c
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { MemoryPushSender } from '../src/notifications/push';
 import { SalesTargetsService } from '../src/sales/targets.service';
-import { as, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
+import { as, backgroundDone, createTestApp, signup, SignedUp, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
 const TZ = 'Europe/Istanbul';
@@ -20,7 +20,6 @@ const istDay = (back: number) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() - back * DAY));
 const ist = (day: string, hm: string) => new Date(`${day}T${hm}:00+03:00`);
 const every = (tl: number) => Array(7).fill(tl);
-const flush = () => new Promise((r) => setTimeout(r, 150));
 
 // İstanbul 16 Ocak 2030 00:30 (gece).
 const NIGHT = new Date('2030-01-15T21:30:00Z');
@@ -135,7 +134,7 @@ describe('sessiz saatler ve e-posta bildirimi', () => {
     await task('Kasa sayımı');
     svc().now = () => new Date(NIGHT.getTime() + 3600_000);
     await task('Vitrin');
-    await flush();
+    await backgroundDone(app);
     const inApp = (await api(s1).get('/notifications').expect(200)).body.items.filter((n: any) => n.kind === 'TASK_ASSIGNED');
     expect(inApp.map((n: any) => n.title)).toHaveLength(2);
     expect(sentTo(s1.membershipId)).toHaveLength(0);
@@ -162,7 +161,7 @@ describe('sessiz saatler ve e-posta bildirimi', () => {
     reset();
     svc().now = () => NIGHT;
     await task('Depo');
-    await flush();
+    await backgroundDone(app);
     await svc().releaseDue(MORNING);
     expect(memory.digests).toHaveLength(0);
     expect(sentTo(s1.membershipId)).toEqual([expect.objectContaining({ kind: 'TASK_ASSIGNED' })]);
@@ -174,7 +173,7 @@ describe('sessiz saatler ve e-posta bildirimi', () => {
     await quiet({ mode: 'SKIP' });
     svc().now = () => NIGHT;
     await task('Atlanan');
-    await flush();
+    await backgroundDone(app);
     await svc().releaseDue(MORNING);
     expect(sentTo(s1.membershipId)).toHaveLength(0);
     expect(mailsTo(s1.email)).toHaveLength(0);
@@ -188,7 +187,7 @@ describe('sessiz saatler ve e-posta bildirimi', () => {
     await quiet({ mode: 'DIGEST', timeZone: 'Europe/London' });
     svc().now = () => NIGHT;
     await task('Londra');
-    await flush();
+    await backgroundDone(app);
     expect(sentTo(s1.membershipId)).toHaveLength(1);
   });
 
@@ -197,7 +196,7 @@ describe('sessiz saatler ve e-posta bildirimi', () => {
     await quiet({ timeZone: TZ });
     svc().now = () => NIGHT;
     await task('Unutulan');
-    await flush();
+    await backgroundDone(app);
     const r = await svc().releaseDue(new Date(NIGHT.getTime() + 3 * DAY));
     expect(r).toMatchObject({ delivered: 0, dropped: 1 });
     expect(sentTo(s1.membershipId)).toHaveLength(0);
@@ -234,7 +233,7 @@ describe('sessiz saatler ve e-posta bildirimi', () => {
       reset();
       svc().now = () => new Date('2030-01-16T07:00:00Z'); // İstanbul 10:00: şube kapalı
       await task('Sabah işi');
-      await flush();
+      await backgroundDone(app);
       expect(sentTo(s1.membershipId)).toHaveLength(0);
       expect(await svc().releaseDue(new Date('2030-01-16T14:59:00Z'))).toMatchObject({ delivered: 0 });
       expect(await svc().releaseDue(new Date('2030-01-16T15:00:30Z'))).toMatchObject({ delivered: 1 });
@@ -243,7 +242,7 @@ describe('sessiz saatler ve e-posta bildirimi', () => {
       reset();
       svc().now = () => new Date('2030-01-16T22:30:00Z'); // İstanbul 01:30: şube hâlâ açık
       await task('Gece işi');
-      await flush();
+      await backgroundDone(app);
       expect(sentTo(s1.membershipId)).toHaveLength(1);
 
       const audit = (await api(Q).get('/account/audit-logs?limit=20').expect(200)).body;

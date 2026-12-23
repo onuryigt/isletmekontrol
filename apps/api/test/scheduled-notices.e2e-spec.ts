@@ -21,7 +21,7 @@ import { ReminderPolicyService } from '../src/notices/reminder-policy.service';
 import { RemindersService } from '../src/notices/reminders.service';
 import { MemoryChannel } from '../src/notifications/channels';
 import { NotificationsService } from '../src/notifications/notifications.service';
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { as, backgroundDone, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
 const TZ = 'Europe/Istanbul';
@@ -33,7 +33,6 @@ const D1 = '2031-03-11';
 const D2 = '2031-03-12';
 const D3 = '2031-03-13';
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 1, 2, 3, 4]);
-const flush = () => new Promise((r) => setTimeout(r, 150));
 /** `timestamp` sütunu UTC tutar. */
 const ts = (d: Date) => d.toISOString().replace('Z', '');
 
@@ -304,7 +303,7 @@ describe('zamanlanmış bildirimler ve duyurular', () => {
       await shift(ali, A.branchId, D2, '07:30', '15:00', ist(D, '10:00'));
       memory.sent.length = 0;
       expect((await run(ist(D1, '23:00'))).SHIFT_EVENING).toBe(1);
-      await flush();
+      await backgroundDone(app);
       expect(memory.sent.filter((n) => n.membershipId === ali.membershipId)).toHaveLength(0);
       const held = await owner.query(`SELECT count(*)::int AS n FROM notification_outbox WHERE membership_id = $1`, [ali.membershipId]);
       expect(held.rows[0].n).toBe(0);
@@ -315,7 +314,7 @@ describe('zamanlanmış bildirimler ve duyurular', () => {
       await shift(ali, A.branchId, D3, '10:00', '18:00', ist(D, '10:00'));
       memory.sent.length = 0;
       expect((await run(ist(D2, '23:00'))).SHIFT_EVENING).toBe(1);
-      await flush();
+      await backgroundDone(app);
       expect(memory.sent.filter((n) => n.membershipId === ali.membershipId)).toHaveLength(0);
       const held = await owner.query(`SELECT kind FROM notification_outbox WHERE membership_id = $1`, [ali.membershipId]);
       expect(held.rows.map((r) => r.kind)).toEqual(['REMIND_SHIFT_TOMORROW']);

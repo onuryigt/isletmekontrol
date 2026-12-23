@@ -720,6 +720,29 @@ describe('görev derinliği (43. aşama)', () => {
       expect(all.totals.total).toBeGreaterThan(0);
     });
 
+    it('genel rapor önceki eş uzunluktaki dönemi hesaplar; aralık dışı ve başka şube karışmaz', async () => {
+      const branchId = (await api(A).post('/branches').send({ businessId: A.businessId, name: 'Kıyas Şubesi' }).expect(201)).body.id;
+      const boss = await invite('Şube Müdürü', 'Kıyas Müdürü', [{ branchId }]);
+      const today = istDay(new Date());
+      const task = async (day: string, clock: string, rating?: number) => {
+        const { id } = (await api(boss).post('/tasks').send({ branchId, title: `Kıyas ${day}`, dueAt: `${day}T${clock}+03:00` }).expect(201)).body;
+        if (!rating) return;
+        await api(boss).post(`/tasks/${id}/complete`).send({ done: true }).expect(201);
+        await api(A).post(`/tasks/${id}/review`).send({ rating }).expect(201);
+      };
+      const general = async (from: string, to: string) => (await api(boss).get(`/task-reports/general?from=${from}&to=${to}`).expect(200)).body;
+      // Seçilen aralık yarından beş gün; önceki dönem bugün dahil son beş gün.
+      await task(addDays(today, -5), '23:59:59', 1); // dönemden bir gün önce
+      await task(addDays(today, -4), '00:00:00', 4); // ilk an, geç bitti
+      await task(addDays(today, -2), '12:00:00'); // açık kaldı
+      await task(today, '23:59:59', 5); // son an, zamanında bitti
+      await task(addDays(today, 1), '00:00:00'); // seçilen aralık
+      const r = await general(addDays(today, 1), addDays(today, 5));
+      expect(r.totals).toMatchObject({ total: 1, done: 0, completionRate: 0 });
+      expect(r.previous).toEqual({ from: addDays(today, -4), to: today, total: 3, done: 2, completionRate: 67, onTimeRate: 50, averageRating: 4.5 });
+      expect((await general(addDays(today, 10), addDays(today, 12))).previous).toBeNull();
+    });
+
     it('tek görev raporu: görevin geçmişi, kim, ne zaman, fotoğraf, not ve puan', async () => {
       const general = (await api(mgr).get('/task-reports/general').expect(200)).body;
       const key = general.tasks.find((t: any) => t.title === 'Teras düzeni').key;

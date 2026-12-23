@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { AccountModule, MyAccess } from '../../api/types';
 import { moduleBlocking, moduleOn } from '../../lib/modules';
-import { ACCOUNT_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, ownerAccess, signedInRoutes } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -62,6 +62,34 @@ describe('modül kapalıyken menü ve sayfalar', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/ayarlar/moduller'));
   });
 
+  it('Satış ekranı modülü kapalıyken QR geri bildirim formları ekranı da kilitlidir', async () => {
+    const a = ownerAccess();
+    a.modules = { POS: false };
+    const { api } = renderApp('/panel/satis-ekrani/paket/formlar', { ...signedIn, routes: signedInRoutes(a) });
+    expect(await screen.findByText(/Satış ekranı modülü bu hesapta kapalı/)).toBeInTheDocument();
+    expect(api.calls.some((c) => c.path.startsWith('/pos/'))).toBe(false);
+  });
+
+  it('Satış ekranı modülü kapalıyken QR menü ekranı kilitlidir, menüde yalnız kilitli bağlantı kalır', async () => {
+    const a = ownerAccess();
+    a.modules = { POS: false };
+    const { api, unmount } = renderApp('/panel/satis-ekrani/paket/menu', { ...signedIn, routes: signedInRoutes(a) });
+    expect(await screen.findByText(/Satış ekranı modülü bu hesapta kapalı/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Paket ve QR' })).not.toBeInTheDocument();
+    expect(api.calls.some((c) => c.path.startsWith('/pos/'))).toBe(false);
+    const nav = await openMenu();
+    expect(within(nav).queryByText('QR menü')).not.toBeInTheDocument();
+    expect(within(nav).getAllByRole('link').filter((l) => l.getAttribute('href') === '/panel/ayarlar/moduller?modul=POS')).toHaveLength(1);
+    unmount();
+    // Modül açılınca aynı adres ekranı gösterir.
+    const on = ownerAccess();
+    on.modules = { POS: true };
+    on.permissions.POS_MANAGE = 'ACCOUNT';
+    renderApp('/panel/satis-ekrani/paket/menu', { ...signedIn, routes: { ...signedInRoutes(on), 'GET /me/branches': [{ id: BRANCH_ID, name: 'Şube', businessId: BUSINESS_ID, businessName: 'Deneme' }] } });
+    expect(await screen.findByRole('heading', { name: 'Paket ve QR' })).toBeInTheDocument();
+    expect(screen.queryByText(/modülü bu hesapta kapalı/)).not.toBeInTheDocument();
+  });
+
   it('hesap ayarı izni olmayan kişiye sahibiyle görüşmesi söylenir', async () => {
     const a = salesOff();
     a.role.isOwner = false;
@@ -69,6 +97,29 @@ describe('modül kapalıyken menü ve sayfalar', () => {
     renderApp('/panel/satis-kaynaklari', { ...signedIn, routes: signedInRoutes(a) });
     expect(await screen.findByText(/hesap sahibiyle görüşün/)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Modüller' })).not.toBeInTheDocument();
+  });
+
+  it('hesap ayarı izni olmayan kişi modülü hesap sahibinden ister; tekrar isterse bunu öğrenir', async () => {
+    const a = salesOff();
+    a.role.isOwner = false;
+    delete a.permissions.ACCOUNT_MANAGE;
+    let first = true;
+    const routes = {
+      ...signedInRoutes(a),
+      'POST /notifications/access-request': () => { const sent = first; first = false; return { sent, reason: sent ? null : 'RECENT' }; },
+    };
+    const { api, unmount } = renderApp('/panel/satis-kaynaklari', { ...signedIn, routes });
+    await userEvent.click(await screen.findByRole('button', { name: 'Hesap sahibinden açmasını iste' }));
+    expect(await screen.findByText('İsteğiniz hesap sahibine bildirim olarak gitti.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hesap sahibinden açmasını iste' })).not.toBeInTheDocument();
+    const sent = api.find('POST', '/notifications/access-request');
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body).toEqual({ permissions: ['SALES_MANAGE'], module: 'SALES', path: '/panel/satis-kaynaklari', label: 'Satış kaynakları' });
+    unmount();
+
+    renderApp('/panel/satis-kaynaklari', { ...signedIn, routes });
+    await userEvent.click(await screen.findByRole('button', { name: 'Hesap sahibinden açmasını iste' }));
+    expect(await screen.findByText('Bu sayfa için son 24 saatte zaten istek gönderdiniz.')).toBeInTheDocument();
   });
 
   it('modül açıkken eskisi gibi: menüde satışlar var', async () => {

@@ -368,9 +368,9 @@ async function pay(env: PayEnv) {
     if (!allowed) throw bad('POS_OFFLINE_PAYMENT_KIND', tmsg('Çevrimdışı yalnız nakit alınır; {name} internet ister.', { name: method.name }), { kind: method.kind });
     if (mode !== 'AMOUNT' && mode !== 'FULL') throw bad('POS_OFFLINE_PAYMENT_MODE', tmsg('Çevrimdışı ödeme tutarla alınır; kalem ve kişi bölme internet ister.'));
   }
-  // Cihazın gördüğü kalan: farklıysa adisyon başka yerde değişmiştir; ödeme başka tutarla sessizce alınmaz.
+  // Cihazın gördüğü kalan: farklıysa ödeme başka tutarla sessizce alınmaz.
   if (dto.expectedRemaining !== undefined && dto.expectedRemaining !== remaining) {
-    throw conflict('POS_OFFLINE_PAY_STALE', tmsg('Adisyon bu ödemeden sonra başka cihazda değişti: kalan {remaining}, cihazda {expectedRemaining} görünüyordu.', { remaining: tl(Math.max(0, remaining)), expectedRemaining: tl(dto.expectedRemaining) }), {
+    throw conflict('POS_OFFLINE_PAY_STALE', tmsg('Ödeme işlenmedi: adisyonda kalan {remaining}, cihazda {expectedRemaining} görünüyordu.', { remaining: tl(Math.max(0, remaining)), expectedRemaining: tl(dto.expectedRemaining) }), {
       remaining: Math.max(0, remaining),
       expectedRemaining: dto.expectedRemaining,
       amount: dto.amount ?? null,

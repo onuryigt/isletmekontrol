@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { expiryText, fmtDay, type Lot, type LotList, type RecallDetail } from '../../../lib/stock-lots';
-import { BRANCH_ID } from '../../../test/fakeApi';
+import { BRANCH_ID, reply } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
-import { baseRoutes, branchManagerAccess, lookup, signedIn, stockAccess, WH_MAIN } from './fixtures';
+import { baseRoutes, branchManagerAccess, lookup, signedIn, stockAccess, wasteList, wasteOnlyAccess, WH_MAIN } from './fixtures';
 
 const lot = (over: Partial<Lot> = {}): Lot => ({
   id: 'l-1',
@@ -192,5 +192,49 @@ describe('stok girişinde parti', () => {
     await waitFor(() => expect(api.find('POST', '/stock/entries')).toHaveLength(1));
     const body = api.find('POST', '/stock/entries')[0].body as { lines: Record<string, unknown>[] };
     expect(body.lines[0]).toMatchObject({ productId: 'p-sut', quantity: 12, lotNo: 'L-55', expiryDate: null });
+  });
+});
+
+describe('çıkışta parti seçimi', () => {
+  it('elle seçilen parti gönderilir; "Otomatik" seçilince parti gönderilmez, düşüm ilk bitenden yapılır', async () => {
+    const user = userEvent.setup();
+    let posts = 0;
+    const tracked = { ...lookup, items: lookup.items.map((p) => (p.id === 'p-sut' ? { ...p, trackLots: true } : p)) };
+    const { api } = renderApp(`/panel/stok/zayi?sube=${BRANCH_ID}&depo=${WH_MAIN}`, {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(wasteOnlyAccess()),
+        'GET /stock/wastes': wasteList({ items: [], count: 0, groups: [], total: { count: 0, cost: null, unpricedCount: null } }),
+        'GET /stock/products/lookup': tracked,
+        'GET /stock/lots': lotList(),
+        'GET /stock/waste-reasons': { canManage: false, items: [{ id: 'r-skt', name: 'Son kullanma tarihi geçti', sortOrder: 0, archived: false, builtin: true, wasteCount: 0 }] },
+        // İlk kayıt reddedilir: pencere açık kalır, kişi otomatiğe döner.
+        'POST /stock/wastes': () => (++posts === 1 ? reply(400, { statusCode: 400, message: 'Partide yeterli miktar yok.' }) : { items: wasteList().items }),
+      },
+    });
+    await user.click((await screen.findAllByRole('button', { name: 'Zayi kaydet' }))[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'Zayi kaydı' });
+    const first = await within(dialog).findByLabelText('1. ürün');
+    await user.click(first);
+    await user.paste('stk-0002');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(first).toHaveValue('Süt'));
+    await user.type(within(dialog).getByLabelText('1. satır miktar'), '3');
+    await user.click(within(dialog).getAllByRole('combobox', { name: /Neden/ })[0]);
+    await user.click(await screen.findByRole('option', { name: 'Son kullanma tarihi geçti' }));
+    const pickLot = async (option: RegExp) => {
+      await user.click(within(dialog).getByRole('combobox', { name: /Parti/ }));
+      await user.click(await screen.findByRole('option', { name: option }));
+    };
+    await pickLot(/^B-7/);
+    await user.click(within(dialog).getByRole('button', { name: 'Zayi kaydet' }));
+    expect(await within(dialog).findByText('Partide yeterli miktar yok.')).toBeInTheDocument();
+    await pickLot(/^Otomatik/);
+    await user.click(within(dialog).getByRole('button', { name: 'Zayi kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/stock/wastes')).toHaveLength(2));
+    const sent = api.find('POST', '/stock/wastes').map((c) => (c.body as { lines: Record<string, unknown>[] }).lines[0]);
+    expect(sent[0]).toMatchObject({ productId: 'p-sut', quantity: 3, lotId: 'l-2' });
+    expect(sent[1]).toMatchObject({ productId: 'p-sut', quantity: 3 });
+    expect(sent[1]).not.toHaveProperty('lotId');
   });
 });

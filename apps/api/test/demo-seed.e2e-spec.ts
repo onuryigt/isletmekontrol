@@ -65,6 +65,14 @@ describe('Demo verisi', () => {
     accountId = res.accountId;
     const api = as(app, token, accountId);
 
+    // İçecek kampanyası yalnız içeceklere işler; boş kapsam bütün menüyü indirime sokardı.
+    const { promo, scope } = await db.run({ accountId }, async (tx) => {
+      const promo = await tx.posPromotion.findFirstOrThrow({ where: { name: 'Happy hour' }, select: { categoryIds: true } });
+      return { promo, scope: await tx.posMenuCategory.findMany({ where: { id: { in: promo.categoryIds } }, select: { name: true } }) };
+    });
+    expect(scope).toHaveLength(promo.categoryIds.length);
+    expect(scope.map((c) => c.name).sort()).toEqual(['Soğuk İçecekler', 'Sıcak İçecekler'].sort());
+
     expect((await api.get('/pos/me/pin').expect(200)).body.hasPin).toBe(true);
     const [branch] = (await api.get('/me/branches?permission=POS_MANAGE').expect(200)).body;
     const ops = (await api.get('/pos/ops').query({ businessId: branch.businessId }).expect(200)).body;

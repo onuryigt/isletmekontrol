@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
-import { BRANCH_ID, BUSINESS_ID } from '../../../test/fakeApi';
+import { BRANCH_ID, BUSINESS_ID, type FakeRequest } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { baseRoutes, G, KG, levels, productList, signedIn, stockAccess, WH_MAIN } from './fixtures';
 import type { BranchLevels, CrossBranchCritical, StockMatrix } from './levels2';
@@ -129,6 +129,37 @@ describe('stok durumu: şube görünümleri', () => {
     await waitFor(() => expect(api.find('GET', '/stock/levels/matrix').some((c) => c.query.get('critical') === 'true')).toBe(true));
     // Depo süzgeci matriste yoktur.
     expect(screen.queryByLabelText('Depo')).toBeNull();
+  });
+
+  it('matriste kategori ve ad süzgeci tabloyu daraltır; indirilen dosya aynı süzgeçleri taşır', async () => {
+    const user = userEvent.setup();
+    const base = matrix();
+    const kola = { ...base.items[0], productId: 'p-kola', name: 'Kola', code: 'STK-0002', category: { id: 'c-icecek', name: 'İçecek' } };
+    const { api } = renderApp('/panel/stok/durum?gorunum=matris', {
+      ...signedIn,
+      routes: {
+        ...baseRoutes(stockAccess()),
+        'GET /stock/levels': { ...levels(), categories: [{ id: 'c-kuru', name: 'Kuru gıda' }, { id: 'c-icecek', name: 'İçecek' }] },
+        'GET /stock/levels/matrix': (r: FakeRequest) => ({ ...base, items: [base.items[0], kola].filter((i) => (!r.query.get('categoryId') || i.category.id === r.query.get('categoryId')) && i.name.toLowerCase().includes((r.query.get('q') ?? '').toLowerCase())) }),
+        'GET /stock/levels/matrix/export': 'x',
+      },
+    });
+    const row = (name: string) => screen.queryByRole('link', { name });
+    await waitFor(() => expect(row('Kola')).toBeInTheDocument());
+    expect(row('Un')).toBeInTheDocument();
+    await user.click(screen.getByRole('combobox', { name: 'Kategori' }));
+    await user.click(await screen.findByRole('option', { name: 'İçecek' }));
+    await waitFor(() => expect(row('Un')).toBeNull());
+    expect(row('Kola')).toBeInTheDocument();
+    await user.type(screen.getByPlaceholderText('Ad, stok kodu ya da barkod'), 'un');
+    expect(await screen.findByText('Süzgeçlere uyan ürün yok')).toBeInTheDocument();
+    await user.clear(screen.getByPlaceholderText('Ad, stok kodu ya da barkod'));
+    await user.type(screen.getByPlaceholderText('Ad, stok kodu ya da barkod'), 'kol');
+    await waitFor(() => expect(row('Kola')).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: /CSV/ }));
+    await waitFor(() => expect(api.find('GET', '/stock/levels/matrix/export')).toHaveLength(1));
+    const q = api.find('GET', '/stock/levels/matrix/export')[0].query;
+    expect([q.get('categoryId'), q.get('q')]).toEqual(['c-icecek', 'kol']);
   });
 
   it('şubeler geneli kritik liste eksik ve azamiye tamamlama önerisini gösterir', async () => {

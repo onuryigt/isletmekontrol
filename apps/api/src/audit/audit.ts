@@ -868,18 +868,31 @@ export interface AuditEntry {
   meta?: Record<string, unknown>;
 }
 
-export async function audit(tx: Tx, actor: AuditActor, entry: AuditEntry) {
+function auditRow(actor: AuditActor, entry: AuditEntry) {
   const req = currentRequestMeta();
-  await tx.auditLog.create({
-    data: {
-      accountId: actor.accountId,
-      actorUserId: actor.userId ?? null,
-      action: entry.action,
-      entityType: entry.entityType ?? null,
-      entityId: entry.entityId ?? null,
-      meta: (entry.meta ?? {}) as Prisma.InputJsonValue,
-      ip: req.ip ?? null,
-      userAgent: req.userAgent ? req.userAgent.slice(0, 300) : null,
-    },
-  });
+  return {
+    accountId: actor.accountId,
+    actorUserId: actor.userId ?? null,
+    action: entry.action,
+    entityType: entry.entityType ?? null,
+    entityId: entry.entityId ?? null,
+    meta: (entry.meta ?? {}) as Prisma.InputJsonValue,
+    ip: req.ip ?? null,
+    userAgent: req.userAgent ? req.userAgent.slice(0, 300) : null,
+  };
+}
+
+export async function audit(tx: Tx, actor: AuditActor, entry: AuditEntry) {
+  await tx.auditLog.create({ data: auditRow(actor, entry) });
+}
+
+/**
+ * Aynı işlemin çok sayıda kaydını tek sorguda yazar. Kayıtlar birer milisaniye
+ * arayla sıralanır (sonuncusu şimdi): işlem kaydı sayfası `createdAt`'e göre
+ * ilerler, aynı ana yığılan kayıtlar sayfa sınırında atlanırdı.
+ */
+export async function auditMany(tx: Tx, actor: AuditActor, entries: AuditEntry[]) {
+  if (!entries.length) return;
+  const first = Date.now() - entries.length + 1;
+  await tx.auditLog.createMany({ data: entries.map((e, i) => ({ ...auditRow(actor, e), createdAt: new Date(first + i) })) });
 }
