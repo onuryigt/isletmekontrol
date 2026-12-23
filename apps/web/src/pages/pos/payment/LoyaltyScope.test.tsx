@@ -143,3 +143,29 @@ it.each(['geç onay', 'yanlış yanıt', 'başka masa'])('puan tamamlama beklerk
     }
   } finally { vi.useRealTimers(); }
 });
+
+it('QR tamamlama yanıtı kaybolunca kesin durum gelene dek bekler ve ikinci kez tamamlamaz', async () => {
+  vi.useFakeTimers();
+  try {
+    const approved = { id: 'qr', status: 'CONFIRMED', ticketId: initial.id };
+    const status = vi.fn().mockResolvedValue(approved);
+    const complete = vi.fn().mockRejectedValue(new TypeError('offline'));
+    const { update, notify, adopt } = await open({ id: 'staff', name: 'Personel puanı', kind: 'STAFF_POINTS' }, {
+      staffEligible: async () => [{ lineId: 'l', unpaidQuantity: 1, points: 10, eligible: true }],
+      staffPurchase: async () => ({ id: 'qr' }),
+      staffPurchaseStatus: status, completeStaffPurchase: complete,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'QR ile' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'QR oluştur' })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+    update({ version: 7 });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+    expect(screen.getByRole('button', { name: /iptal et/ })).toBeDisabled();
+    expect(adopt).not.toHaveBeenCalled();
+    status.mockResolvedValue({ ...approved, status: 'COMPLETED', ticket: { ...initial, version: 8 } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+    expect(complete).toHaveBeenCalledOnce();
+    expect(adopt).toHaveBeenCalledOnce();
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
+  } finally { vi.useRealTimers(); }
+});

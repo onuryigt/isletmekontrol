@@ -223,18 +223,45 @@ export function usePayments(d: PaymentDeps) {
     }
   }
   const amounts = amountsOf(t);
-  if (step?.offline && !queued && !step.expired && !paying) {
-    // Yalnız kuyruk boşalırken sürüm değişikliğine izin ver. Tutar ve yöntem değişemez.
-    const synced = t && sameSale(step.ticket, t, d) && paymentScopeValid({ ...step.ticket, id: t.id, version: t.version }, step.method, d);
-    const allowed = step.matchLater ? d.queue?.cardLater && d.runPay : d.queue?.allowCash;
-    if (synced && t && d.online && allowed) {
-      setStep({ ...step, ticket: t, offline: false, recordedOffline: !!step.matchLater });
-    } else {
+  // Eşitleme, yerel kimliği ve sürümü kuyruk boşalmadan önce değiştirebilir.
+  const syncing = step?.offline && t && sameSale(step.ticket, t, d) &&
+    paymentScopeValid({ ...step.ticket, id: t.id, version: t.version }, step.method, d);
+  const checkingCard = !!(step?.offline && step.matchLater && !queued && !step.expired && !paying &&
+    syncing && d.online && d.queue?.cardLater && d.runPay);
+  const checkingId = checkingCard ? t?.id : undefined;
+  const checkingVersion = checkingCard ? t?.version : undefined;
+  useEffect(() => {
+    if (!checkingId || !step) return;
+    let active = true;
+    const verify = async () => {
+      const fresh = await ref.current.api.getTicket(checkingId).catch(() => null);
+      if (!active) return;
+      const current = ref.current;
+      const valid = fresh && fresh.id === checkingId && fresh.version === checkingVersion &&
+        fresh.status === 'OPEN' && current.online && !current.queue?.active && current.queue?.cardLater &&
+        sameSale(step.ticket, fresh, current) && paymentScopeValid(fresh, step.method, current) &&
+        fresh.total === step.ticket.total && amountsOf(fresh).remaining === amountsOf(step.ticket).remaining;
+      setStep(prev => prev !== step ? prev : valid && fresh
+        ? { ...step, ticket: fresh, offline: false, recordedOffline: true }
+        : { ...step, expired: true });
+      if (fresh && fresh.id === checkingId && current.server?.id === checkingId &&
+          fresh.version > current.server.version) current.adopt(fresh);
+    };
+    void verify();
+    return () => { active = false; };
+  }, [checkingId, checkingVersion, step]);
+  if (step && !step.expired && !paying) {
+    if (step.offline) {
+      if (!syncing || !t || (!queued && !checkingCard && (step.matchLater || !d.online || !d.queue?.allowCash))) {
+        setStep({ ...step, expired: true });
+      } else if (!queued && !checkingCard) {
+        setStep({ ...step, ticket: t, offline: false });
+      } else if (queued && (step.ticket.id !== t.id || step.ticket.version !== t.version)) {
+        setStep({ ...step, ticket: t });
+      }
+    } else if (!paymentScopeValid(step.ticket, step.method, d)) {
       setStep({ ...step, expired: true });
     }
-  } else if (step && !step.expired && !paying && !paymentScopeValid(step.ticket, step.method, d)) {
-    // Eski adisyona geri dönülse de önceki onay yeniden kullanılmasın.
-    setStep({ ...step, expired: true });
   }
   const hasCustomer = !!t?.customerLabel;
   const loyaltyTicket = hasCustomer || !!t?.payments.some((p) => p.kind === 'LOYALTY' && paymentStatus(p) === 'SUCCESS');
@@ -782,7 +809,7 @@ export function usePayments(d: PaymentDeps) {
         onPending={() => setPendingOpen(true)}
         onClose={closeScreen}
       />
-      <PaymentDialog step={step} onRestart={step?.expired && canResumeCash(step, d) ? restartCash : undefined} warning={step?.expired ? (step.matchLater ? CHECK_CARD : CHECK_PAYMENT) : undefined} onClose={cancelStep} onConfirm={confirmStep} />
+      <PaymentDialog step={step} onRestart={step?.expired && canResumeCash(step, d) ? restartCash : undefined} warning={checkingCard ? 'Adisyon kontrol ediliyor. Kartı yeniden çekmeyin.' : step?.expired ? (step.matchLater || isExternalCard(step.method) ? CHECK_CARD : CHECK_PAYMENT) : undefined} onClose={cancelStep} onConfirm={confirmStep} />
       {specialLayer}
       {wait && t && waitPayment && (
         <TerminalWait
