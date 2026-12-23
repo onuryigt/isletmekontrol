@@ -59,6 +59,11 @@ export function TillStaffEntry() {
 export function EditTillStaff({ member, onClose }: { member: Member; onClose(): void }) {
   const { accountId, user } = useSession();
   const q = useOptions();
+  // Üyeyi düzenleme yetkisi ile kasa rolü ve PIN yönetme yetkileri ayrıdır.
+  if (q.error instanceof ApiError && (q.error.status === 403 || q.error.code === 'MODULE_DISABLED')) {
+    return <TillStaffDialog key={JSON.stringify([accountId, user?.id, member.id])}
+      options={{ branches: [], roles: [] }} member={member} onClose={onClose} limited />;
+  }
   if (q.isError || !q.data) return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
       <DialogTitle>{member.user.fullName}</DialogTitle>
@@ -69,7 +74,7 @@ export function EditTillStaff({ member, onClose }: { member: Member; onClose(): 
   return <TillStaffDialog key={JSON.stringify([accountId, user?.id, member.id])} options={q.data} member={member} onClose={onClose} />;
 }
 
-function TillStaffDialog({ options, member, onClose }: { options: Options; member?: Member; onClose(): void }) {
+function TillStaffDialog({ options, member, onClose, limited = false }: { limited?: boolean; options: Options; member?: Member; onClose(): void }) {
   const { api, accountId } = useSession();
   const qc = useQueryClient();
   const { roles, branches } = options;
@@ -91,18 +96,32 @@ function TillStaffDialog({ options, member, onClose }: { options: Options; membe
   const [pending, setPending] = useState(false);
   const [created, setCreated] = useState<Created | null>(null);
   const sending = useRef(false);
-  const locked = pending || uncertain;
+  const stale = error instanceof ApiError && error.code === 'MEMBER_CHANGED';
+  const locked = pending || uncertain || stale;
+  const fixed = limited || !!member?.units.some(u => u.locked);
   const role = roles.find(r => r.id === roleId);
   const selected = branches.filter(b => branchIds.includes(b.id));
-  // Görünmeyen şube ancak yönetici şube seçimini değiştirdiğinde listeden çıkar.
   const missing = selected.length !== branchIds.length;
-  // Eski rol veya şube artık seçilemiyorsa atamaları yeniden göndermeden pasife al.
-  const disableOnly = member?.status === 'ACTIVE' && !active && (missing || !role?.allowed)
-    && member.role.id === roleId && member.user.fullName.trim() === name.trim()
-    && oldBranches.length === branchIds.length && oldBranches.every(id => branchIds.includes(id));
+  const visibleOld = oldBranches.filter(id => branches.some(b => b.id === id));
+  const sameVisible = visibleOld.length === selected.length && selected.every(b => visibleOld.includes(b.id));
+  // Eski sunucuda kilit bilgisi yoksa görünür ve gizli atamaları birlikte değiştirme.
+  const ambiguous = member?.units.some(u => u.branchId && u.archived !== true && !visibleOld.includes(u.branchId)) && visibleOld.length > 0;
+  const branchesChanged = !fixed && !sameVisible;
+  const nameChanged = member && member.user.fullName.trim() !== name.trim();
+  const roleChanged = member && member.role.id !== roleId;
+  const statusChanged = member && (member.status !== 'DISABLED') !== active;
+  const simpleEdit = member && !roleChanged && !branchesChanged &&
+    (nameChanged || statusChanged) && (!statusChanged || !active || limited);
   const problem = manual ? pinProblem(pin) : null;
-  const valid = disableOnly || name.trim().length >= 2 && role?.allowed && selected.length > 0 && !missing &&
-    !selected.some(atLimit) && selected.length <= 20 && !problem;
+  const assignmentValid = role?.allowed && selected.length > 0 && !missing &&
+    !selected.some(atLimit) && selected.length <= 20 && !(branchesChanged && ambiguous);
+  const dirty = !member || nameChanged || statusChanged || roleChanged || branchesChanged;
+  const valid = !stale && dirty && name.trim().length >= 2 && !problem && (simpleEdit || assignmentValid);
+
+  function close() {
+    if (uncertain || (error instanceof ApiError && error.status === 0)) invalidate();
+    onClose();
+  }
 
   function invalidate() {
     for (const key of ['members', 'personnel-people', 'personnel-card', 'branch-staff', optionsKey, ...POS_PIN_STATUS_INVALIDATE]) {
@@ -118,9 +137,12 @@ function TillStaffDialog({ options, member, onClose }: { options: Options; membe
     setError(null);
     try {
       if (member) {
-        await api.patch('/members/' + id, disableOnly ? { status: 'DISABLED' } : {
-          fullName: name.trim(), roleId, status: active ? 'ACTIVE' : 'DISABLED',
-          units: branchIds.map(branchId => ({ branchId })),
+        await api.patch('/members/' + id, {
+          expectedVersion: member.version,
+          ...(nameChanged && { fullName: name.trim() }),
+          ...(roleChanged && { roleId }),
+          ...(statusChanged && { status: active ? 'ACTIVE' : 'DISABLED' }),
+          ...(branchesChanged && { units: branchIds.map(branchId => ({ branchId })) }),
         });
         invalidate();
         onClose();
@@ -139,8 +161,8 @@ function TillStaffDialog({ options, member, onClose }: { options: Options; membe
     } catch (err) {
       const known = err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408;
       // Aynı kimlikte kayıt varsa sunucu PIN denetiminden önce o kaydı döndürür.
-      setUncertain(!member && (!known || (uncertain && err.code !== 'POS_PIN_TAKEN')));
-      if (!known) invalidate();
+      setUncertain(!member && (!known || (uncertain && !['POS_PIN_TAKEN', 'TILL_ROLE_NOT_ALLOWED', 'TILL_STAFF_LIMIT'].includes(err.code ?? ''))));
+      if (!known || err.code === 'MEMBER_CHANGED') invalidate();
       if (known) {
         setError(err);
         if (err.code && needsReload.has(err.code)) void qc.invalidateQueries({ queryKey: [optionsKey, accountId] });
@@ -173,7 +195,7 @@ function TillStaffDialog({ options, member, onClose }: { options: Options; membe
   );
 
   return (
-    <Dialog open onClose={pending ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="till-title"
+    <Dialog open onClose={pending ? undefined : close} fullWidth maxWidth="sm" aria-labelledby="till-title"
       slotProps={{ paper: { sx: { m: { xs: 1.25, sm: 4 }, width: { xs: 'calc(100% - 20px)', sm: 'calc(100% - 64px)' },
         maxHeight: { xs: 'calc(100% - 20px)', sm: 'calc(100% - 64px)' } } } }}>
       <Box component="form" onSubmit={submit} autoComplete="off" sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
@@ -183,24 +205,32 @@ function TillStaffDialog({ options, member, onClose }: { options: Options; membe
             <Typography variant="body2" color="text.secondary">{t('Yalnızca kasada PIN ile')} · {t('Panel erişimi yok')}</Typography>
             <TextField autoFocus required label={t('Ad soyad')} value={name} disabled={locked}
               onChange={e => setName(e.target.value)} slotProps={{ htmlInput: { minLength: 2, maxLength: 120 } }} />
-            <TextField select required={!disableOnly} label={t('Rol')} value={role?.id ?? ''} disabled={locked || !roles.length}
-              onChange={e => setRoleId(e.target.value)} helperText={!allowed.length ? t('Satış yetkili bir kasa rolü gerekli.') : role?.allowed ? role.description : role && blockedReason(role)}>
-              {[...allowed, ...roles.filter(r => !r.allowed)].map(r => <MenuItem key={r.id} value={r.id} disabled={!r.allowed} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
-                {r.name}{!r.allowed && ' · ' + blockedReason(r)}
-              </MenuItem>)}
-            </TextField>
-            <Autocomplete multiple disableCloseOnSelect options={branches} value={selected} disabled={locked}
-              sx={{ '& .MuiAutocomplete-tag': { height: 'auto', minHeight: 30, maxWidth: 'calc(100% - 4px)' },
-                '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere', py: 0.5 } }}
-              onChange={(_, rows) => setBranchIds(rows.map(b => b.id))}
-              getOptionLabel={branchLabel} getOptionKey={b => b.id} isOptionEqualToValue={(a, b) => a.id === b.id}
-              getOptionDisabled={b => !branchIds.includes(b.id) && (atLimit(b) || selected.length >= 20)}
-              renderOption={({ key, ...props }, b) => <li key={key} {...props}>
-                <Box>{branchLabel(b)}<Typography display="block" variant="caption">{b.activeTillStaff} / {b.limit} · {atLimit(b) ? t('Kontenjan dolu') : t('Kasa personeli')}</Typography></Box>
-              </li>}
-              renderInput={params => <TextField {...params} label={t('Şubeler')} error={missing || selected.some(atLimit)}
-                helperText={missing ? t('Şube artık listede yok. Yeni bir şube seçin veya kişiyi pasife alın.') : !branches.length ? t('Yetkili olduğunuz şube yok.') :
-                  !free.length || selected.some(atLimit) ? t('Kontenjan dolu') : branches.length > 20 ? t('En fazla 20 şube seçebilirsiniz.') : undefined} />} />
+            {fixed ? <Stack spacing={0.5}>
+              <Typography>{t('Rol')} · {member?.role.name}</Typography>
+              <Typography>{t('Şubeler')} · {t('Salt okunur')}</Typography>
+              {oldBranches.map(id => <Typography key={id} variant="body2">
+                {branches.find(b => b.id === id)?.name ?? t('Şube')}
+              </Typography>)}
+            </Stack> : <>
+              <TextField select required={!member || !!roleChanged} label={t('Rol')} value={role?.id ?? ''} disabled={locked || !roles.length}
+                onChange={e => setRoleId(e.target.value)} helperText={!allowed.length ? t('Satış yetkili bir kasa rolü gerekli.') : role?.allowed ? role.description : role && blockedReason(role)}>
+                {[...allowed, ...roles.filter(r => !r.allowed)].map(r => <MenuItem key={r.id} value={r.id} disabled={!r.allowed} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+                  {r.name}{!r.allowed && ' · ' + blockedReason(r)}
+                </MenuItem>)}
+              </TextField>
+              <Autocomplete multiple disableCloseOnSelect options={branches} value={selected} disabled={locked}
+                sx={{ '& .MuiAutocomplete-tag': { height: 'auto', minHeight: 30, maxWidth: 'calc(100% - 4px)' },
+                  '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere', py: 0.5 } }}
+                onChange={(_, rows) => setBranchIds(rows.map(b => b.id))}
+                getOptionLabel={branchLabel} getOptionKey={b => b.id} isOptionEqualToValue={(a, b) => a.id === b.id}
+                getOptionDisabled={b => !branchIds.includes(b.id) && (atLimit(b) || selected.length >= 20)}
+                renderOption={({ key, ...props }, b) => <li key={key} {...props}>
+                  <Box>{branchLabel(b)}<Typography display="block" variant="caption">{b.activeTillStaff} / {b.limit} · {atLimit(b) ? t('Kontenjan dolu') : t('Kasa personeli')}</Typography></Box>
+                </li>}
+                renderInput={params => <TextField {...params} label={t('Şubeler')} error={missing || selected.some(atLimit)}
+                  helperText={ambiguous ? t('Salt okunur') : missing ? t('Şube artık listede yok. Yeni bir şube seçin veya kişiyi pasife alın.') : !branches.length ? t('Yetkili olduğunuz şube yok.') :
+                    !free.length || selected.some(atLimit) ? t('Kontenjan dolu') : branches.length > 20 ? t('En fazla 20 şube seçebilirsiniz.') : undefined} />} />
+            </>}
             {member ? <FormControlLabel control={<Switch checked={active} onChange={e => setActive(e.target.checked)} disabled={locked} />} label={t('Etkin')} /> : <>
               <Box>
                 <Typography id="pin-mode" variant="subtitle2">{t('PIN seçenekleri')}</Typography>
@@ -225,7 +255,7 @@ function TillStaffDialog({ options, member, onClose }: { options: Options; membe
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button disabled={pending} onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button disabled={pending} onClick={close}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={pending || (!valid && !uncertain)}>
             {uncertain ? t('Tekrar dene') : member ? t('Kaydet') : t('Personeli ekle')}
           </Button>

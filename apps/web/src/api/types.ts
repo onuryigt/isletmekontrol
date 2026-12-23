@@ -209,11 +209,14 @@ export interface Branch {
 }
 
 export interface Unit {
+  locked?: boolean;
+  archived?: boolean;
   businessId?: string | null;
   branchId?: string | null;
 }
 
 export interface Member {
+  version?: string;
   loginType?: 'PANEL' | 'TILL';
   id: string;
   status: MembershipStatus;
@@ -248,6 +251,7 @@ export interface DocumentSummary {
 }
 
 export interface PersonView {
+  version?: string;
   loginType?: Member['loginType'];
   id: string;
   status: MembershipStatus;

@@ -96,49 +96,51 @@ export function PermissionOverridesTab({ id, card }: PersonTabProps) {
       {d.overrides.length === 0 ? (
         <EmptyState title={t('İstisna yok')} text={t('Bu kişinin izinleri yalnızca rolünden geliyor.')} />
       ) : (
-        <Table size="small" aria-label={t('İzin istisnaları')}>
-          <TableHead>
-            <TableRow>
-              <TableCell>{t('İzin|yetki')}</TableCell>
-              <TableCell>{t('Rolde')}</TableCell>
-              <TableCell>{t('İstisna')}</TableCell>
-              <TableCell>{t('Ekleyen')}</TableCell>
-              {d.canManage && <TableCell />}
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {d.overrides.map((o) => (
-              <TableRow key={o.id} sx={{ opacity: o.expired ? 0.6 : 1 }}>
-                <TableCell>
-                  {o.label}
-                  {o.sensitive && <Chip size="small" color="warning" variant="outlined" label={t('Hassas')} sx={{ ml: 1 }} />}
-                  {o.note && (
-                    <Typography variant="body2" color="text.secondary">
-                      {o.note}
-                    </Typography>
-                  )}
-                </TableCell>
-                <TableCell>{d.rolePermissions[o.permission] ? t(SCOPE_LABEL[d.rolePermissions[o.permission]!]) : t('Yok')}</TableCell>
-                <TableCell>
-                  <Chip size="small" color={o.effect === 'GRANT' ? 'success' : 'error'} variant={o.expired ? 'outlined' : 'filled'} label={overrideText(o)} />
-                </TableCell>
-                <TableCell>
-                  <Typography variant="body2">{o.createdByName ?? '-'}</Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {fmtDateTime(o.createdAt)}
-                  </Typography>
-                </TableCell>
-                {d.canManage && (
-                  <TableCell align="right">
-                    <Button size="small" color="error" onClick={() => setRemoving(o)}>
-                      {t('Kaldır')}
-                    </Button>
-                  </TableCell>
-                )}
+        <Box sx={{ overflowX: 'auto', maxWidth: '100%' }} role="region" tabIndex={0} aria-label={t('İzin istisnaları')}>
+          <Table size="small" sx={{ '& td': { overflowWrap: 'anywhere', minWidth: 90 } }} aria-label={t('İzin istisnaları')}>
+            <TableHead>
+              <TableRow>
+                <TableCell>{t('İzin|yetki')}</TableCell>
+                <TableCell>{t('Rolde')}</TableCell>
+                <TableCell>{t('İstisna')}</TableCell>
+                <TableCell>{t('Ekleyen')}</TableCell>
+                {d.canManage && <TableCell />}
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHead>
+            <TableBody>
+              {d.overrides.map((o) => (
+                <TableRow key={o.id} sx={{ opacity: o.expired ? 0.6 : 1 }}>
+                  <TableCell>
+                    {o.label}
+                    {o.sensitive && <Chip size="small" color="warning" variant="outlined" label={t('Hassas')} sx={{ ml: 1 }} />}
+                    {o.note && (
+                      <Typography variant="body2" color="text.secondary">
+                        {o.note}
+                      </Typography>
+                    )}
+                  </TableCell>
+                  <TableCell>{d.rolePermissions[o.permission] ? t(SCOPE_LABEL[d.rolePermissions[o.permission]!]) : t('Yok')}</TableCell>
+                  <TableCell>
+                    <Chip size="small" color={o.effect === 'GRANT' ? 'success' : 'error'} variant={o.expired ? 'outlined' : 'filled'} label={overrideText(o)} />
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="body2">{o.createdByName ?? '-'}</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {fmtDateTime(o.createdAt)}
+                    </Typography>
+                  </TableCell>
+                  {d.canManage && (
+                    <TableCell align="right">
+                      <Button size="small" color="error" onClick={() => setRemoving(o)}>
+                        {t('Kaldır')}
+                      </Button>
+                    </TableCell>
+                  )}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Box>
       )}
       {adding && <AddOverrideDialog till={card.person.loginType === 'TILL'} membershipId={id} data={d} catalog={catalog.data ?? []} onClose={() => setAdding(false)} />}
       <ConfirmDialog

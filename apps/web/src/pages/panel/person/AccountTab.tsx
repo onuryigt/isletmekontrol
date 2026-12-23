@@ -31,6 +31,7 @@ import { can } from '../../../lib/permissions';
 import { DEPARTURE_REASON_LABEL, DEPARTURE_REASONS, PERSON_INVALIDATE, PERSON_STATE, todayKey, useOwnershipOptions } from '../../../lib/personnel';
 import { useAccountMutation, useRoles } from '../../../lib/queries';
 import { useAccess, useSession } from '../../../lib/session';
+import { usePersonConflict } from '../usePersonConflict';
 import { MemberDialog } from '../PeopleDialogs';
 import { WageDialog } from '../WageDialog';
 import { PosPinSection } from '../pos/PosPinSection';
@@ -43,7 +44,7 @@ export function AccountTab({ id, card }: PersonTabProps) {
   const p = card.person;
   const roles = useRoles(can(access, 'ROLE_VIEW') && card.can.manageAccount);
   const [dialog, setDialog] = useState<'member' | 'wage' | 'depart' | 'rehire' | 'transfer' | null>(null);
-  const member: Member = { id: p.id, loginType: p.loginType, status: p.status, user: p.user, role: p.role, units: p.units, hiredOn: p.hiredOn, shiftEnabled: p.shiftEnabled, leftOn: p.leftOn, leaveReason: p.leaveReason };
+  const member: Member = { id: p.id, version: p.version, loginType: p.loginType, status: p.status, user: p.user, role: p.role, units: p.units, hiredOn: p.hiredOn, shiftEnabled: p.shiftEnabled, leftOn: p.leftOn, leaveReason: p.leaveReason };
 
   return (
     <Stack spacing={2}>
@@ -70,7 +71,7 @@ export function AccountTab({ id, card }: PersonTabProps) {
         </FactGrid>
       </SectionCard>
 
-      <Employment id={id} person={p} canManage={card.can.manageAccount} />
+      <Employment key={id} id={id} person={p} canManage={card.can.manageAccount} />
 
       {/* D1-9: satış ekranı PIN'i (yalnız durum; PIN gösterilmez). */}
       <PosPinSection key={id} membershipId={id} name={p.user.fullName} self={!!p.self} active={p.state !== 'DEPARTED'} till={p.loginType === 'TILL'} />
@@ -117,28 +118,31 @@ export function AccountTab({ id, card }: PersonTabProps) {
         </SectionCard>
       )}
 
-      {dialog === 'member' && <MemberDialog member={member} roles={roles.data ?? []} onClose={() => setDialog(null)} />}
+      {dialog === 'member' && <MemberDialog key={id} member={member} roles={roles.data ?? []} onClose={() => setDialog(null)} />}
       {dialog === 'wage' && <WageDialog membershipId={id} personName={p.user.fullName} onClose={() => setDialog(null)} />}
-      {dialog === 'depart' && <DepartDialog key={id} id={id} name={p.user.fullName} hiredOn={p.hiredOn} onClose={() => setDialog(null)} />}
-      {dialog === 'rehire' && <RehireDialog id={id} name={p.user.fullName} hiredOn={p.hiredOn} onClose={() => setDialog(null)} />}
+      {dialog === 'depart' && <DepartDialog version={p.version} key={id} id={id} name={p.user.fullName} hiredOn={p.hiredOn} onClose={() => setDialog(null)} />}
+      {dialog === 'rehire' && <RehireDialog key={id} version={p.version} id={id} name={p.user.fullName} hiredOn={p.hiredOn} onClose={() => setDialog(null)} />}
       {dialog === 'transfer' && <TransferDialog id={id} name={p.user.fullName} onClose={() => setDialog(null)} />}
     </Stack>
   );
 }
 
 function Employment({ id, person, canManage }: { id: string; person: PersonView; canManage: boolean }) {
-  const [hiredOn, setHiredOn] = useState(person.hiredOn ?? '');
+  const [edit, setEdit] = useState<{ value: string; version?: string } | null>(null);
+  const hiredOn = edit?.value ?? person.hiredOn ?? '';
   const [notice, setNotice] = useState<string | null>(null);
   const save = useAccountMutation<{ hiredOn?: string | null; shiftEnabled?: boolean }, PersonView & { futureShifts?: number }>(
-    (api, body) => api.patch(`/personnel/people/${id}/employment`, body),
+    (api, body) => api.patch(`/personnel/people/${id}/employment`, { ...body, expectedVersion: edit ? edit.version : person.version }),
     [...PERSON_INVALIDATE, 'branch-staff'],
   );
-  const dirty = hiredOn !== (person.hiredOn ?? '');
+  const stale = usePersonConflict(save.error);
+  const dirty = !!edit && hiredOn !== (person.hiredOn ?? '');
   const future = hiredOn > todayKey();
 
   return (
     <SectionCard title={t('Çalışma bilgileri')} subtitle={t('İşe giriş tarihi kıdemi belirler; izin hakkı gibi hesaplar bu tarihe dayanır.')}>
       <ErrorAlert error={save.error} />
+      {stale && <Button onClick={() => { setEdit(null); save.reset(); }}>{t('Vazgeç')}</Button>}
       {notice && (
         <Alert severity="info" sx={{ mb: 2 }} onClose={() => setNotice(null)}>
           {notice}
@@ -149,15 +153,20 @@ function Employment({ id, person, canManage }: { id: string; person: PersonView;
           type="date"
           label={t('İşe giriş tarihi')}
           value={hiredOn}
-          onChange={(e) => setHiredOn(e.target.value)}
-          disabled={!canManage}
+          onChange={(e) => {
+            if (stale) save.reset();
+            setEdit(e.target.value === (person.hiredOn ?? '') ? null : {
+              value: e.target.value, version: !edit || stale ? person.version : edit.version,
+            });
+          }}
+          disabled={!canManage || save.isPending}
           error={future}
           helperText={future ? t('İşe giriş tarihi bugünden ileri olamaz.') : person.seniority ? t('Kıdem: {text}', { text: person.seniority.text }) : t('Girilmemiş')}
           slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: todayKey() } }}
           sx={{ minWidth: 220 }}
         />
         {canManage && (
-          <Button variant="contained" disabled={!dirty || future || save.isPending} onClick={() => save.mutate({ hiredOn: hiredOn || null })} sx={{ mt: { sm: 1 } }}>
+          <Button variant="contained" disabled={!dirty || future || save.isPending || stale} onClick={() => save.mutate({ hiredOn: hiredOn || null }, { onSuccess: () => setEdit(null) })} sx={{ mt: { sm: 1 } }}>
             {t('Tarihi kaydet')}
           </Button>
         )}
@@ -167,7 +176,7 @@ function Employment({ id, person, canManage }: { id: string; person: PersonView;
           control={
             <Switch
               checked={person.shiftEnabled}
-              disabled={!canManage || save.isPending || person.state !== 'ACTIVE'}
+              disabled={!canManage || save.isPending || dirty || stale || person.state !== 'ACTIVE'}
               onChange={(e) => {
                 // Değer burada alınır: yanıt geldiğinde denetimli anahtar eski hâline dönmüş olabilir.
                 const next = e.target.checked;
@@ -204,7 +213,8 @@ interface DepartureCheck {
   hasPin: boolean;
 }
 
-function DepartDialog({ id, name, hiredOn, onClose }: { id: string; name: string; hiredOn: string | null; onClose(): void }) {
+function DepartDialog({ version, id, name, hiredOn, onClose }: { version?: string; id: string; name: string; hiredOn: string | null; onClose(): void }) {
+  const [expectedVersion] = useState(version);
   const { accountId, api, user } = useSession();
   const check = useQuery({
     queryKey: ['departure-check', accountId, user?.id, id],
@@ -217,12 +227,13 @@ function DepartDialog({ id, name, hiredOn, onClose }: { id: string; name: string
   const [note, setNote] = useState('');
   const [removeShifts, setRemoveShifts] = useState(true);
   const save = useAccountMutation<void>(
-    (api) => api.post(`/personnel/people/${id}/departure`, { leftOn, reason, note: note.trim() || null, removeFutureShifts: removeShifts }),
+    (api) => api.post(`/personnel/people/${id}/departure`, { expectedVersion, leftOn, reason, note: note.trim() || null, removeFutureShifts: removeShifts }),
     [...PERSON_INVALIDATE, 'shifts', 'branch-staff', 'personnel-changes', 'members-till-options', 'pos-pin-status', 'pos-staff'],
   );
   const future = leftOn > todayKey();
   const beforeHire = !!hiredOn && !!leftOn && leftOn < hiredOn;
-  const disabled = save.isPending || !leftOn || future || beforeHire || check.isFetching;
+  const stale = usePersonConflict(save.error);
+  const disabled = stale || save.isPending || !leftOn || future || beforeHire || check.isFetching;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -289,10 +300,12 @@ function DepartDialog({ id, name, hiredOn, onClose }: { id: string; name: string
   );
 }
 
-function RehireDialog({ id, name, hiredOn, onClose }: { id: string; name: string; hiredOn: string | null; onClose(): void }) {
+function RehireDialog({ version, id, name, hiredOn, onClose }: { version?: string; id: string; name: string; hiredOn: string | null; onClose(): void }) {
+  const [expectedVersion] = useState(version);
   const [mode, setMode] = useState<'keep' | 'new'>('keep');
   const [newHiredOn, setNewHiredOn] = useState(todayKey());
-  const save = useAccountMutation<void>((api) => api.post(`/personnel/people/${id}/rehire`, mode === 'new' ? { hiredOn: newHiredOn } : {}), [...PERSON_INVALIDATE, 'branch-staff']);
+  const save = useAccountMutation<void>((api) => api.post(`/personnel/people/${id}/rehire`, { expectedVersion, ...(mode === 'new' ? { hiredOn: newHiredOn } : {}) }), [...PERSON_INVALIDATE, 'branch-staff']);
+  const stale = usePersonConflict(save.error);
   const future = newHiredOn > todayKey();
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
@@ -322,7 +335,7 @@ function RehireDialog({ id, name, hiredOn, onClose }: { id: string; name: string
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Vazgeç')}</Button>
-        <Button variant="contained" disabled={save.isPending || (mode === 'new' && (!newHiredOn || future))} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
+        <Button variant="contained" disabled={stale || save.isPending || (mode === 'new' && (!newHiredOn || future))} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
           {t('Yeniden işe al')}
         </Button>
       </DialogActions>
