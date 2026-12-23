@@ -6,6 +6,8 @@ const base = {
   testEnvironment: 'node',
 };
 module.exports = {
+  // CI bölümleri dosya sayısına göre değil, ölçülen süreye göre dağılır (test/sureler.json).
+  testSequencer: '<rootDir>/test/dagitici.js',
   // db testlerinin ilk dosyası uygulamayı derleyip ayağa kaldırır ve parola
   // özetler; CI makinesinde bu 5 saniyelik varsayılanı aşabiliyor. POS-5 ile
   // derlenen kod büyüdü: CI'da ilk dosyanın beforeAll'ı 30 sn'yi aştı (finance).
