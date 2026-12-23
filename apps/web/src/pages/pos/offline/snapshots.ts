@@ -35,6 +35,10 @@ function opsKey(terminalId: string, membershipId: string): `ops:${string}` {
   return `ops:${JSON.stringify([terminalId, membershipId])}`;
 }
 
+/** Mutfağa gönderim sürümü artırmaz. Aynı sürümde geç gelen eski yanıt "gönderildi" bilgisini geri alır mı. */
+export const losesSent = (prev: Ticket, next: Ticket): boolean =>
+  !!prev.lines?.some((l) => l.sent === true && next.lines?.some((n) => n.id === l.id && n.sent === false));
+
 export class Snapshots {
   private cache = new Map<string, Stored<unknown>>();
   private tickets: Record<string, Ticket> | null = null;
@@ -157,7 +161,7 @@ export class Snapshots {
         return;
       }
       const prev = m[t.id];
-      if (!prev || t.version >= prev.version) m[t.id] = t;
+      if (!prev || t.version > prev.version || (t.version === prev.version && !losesSent(prev, t))) m[t.id] = t;
     });
   }
 
@@ -170,7 +174,7 @@ export class Snapshots {
         if (t.status !== 'OPEN') continue;
         const prev = m[t.id];
         // Liste özeti kalemsiz gelebilir: elde daha zengin hal varsa korunur.
-        if (!prev || (t.version > prev.version && (t.lines?.length || !prev.lines?.length))) m[t.id] = t;
+        if (!prev || ((t.version > prev.version || (t.version === prev.version && !losesSent(prev, t))) && (t.lines?.length || !prev.lines?.length))) m[t.id] = t;
       }
     });
   }

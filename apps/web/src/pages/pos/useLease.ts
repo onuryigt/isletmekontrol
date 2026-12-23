@@ -74,21 +74,26 @@ async function waitForLock(editor: Editor) {
   }
 }
 
-async function unlock(api: PosApi, editor: Editor) {
+async function unlock(api: PosApi, editor: Editor, off: { rt: OfflineRuntime } | null) {
   const task = api.unlock(editor.id);
   closing.set(editor.key, task);
-  try { return await task; }
+  try {
+    const res = await task;
+    // Bırakınca ürünler mutfağa gider. Ekran kapansa da kesinti kopyası bunu bilsin, yoksa kasa aynı fişi bir daha basar.
+    if (res.ticket) off?.rt.noteTicket(res.ticket);
+    return res;
+  }
   finally { if (closing.get(editor.key) === task) closing.delete(editor.key); }
 }
 
 /** Kilit kimsede değil ve gönderilmemiş ürün yok: sipariş kayıtlı. */
-const alreadySaved = (t: Ticket) => t.lock === null && t.lines.length > 0 && t.lines.every((l) => l.sent === true);
+const alreadySaved = (t: Ticket | undefined) => !!t && t.lock === null && t.lines.length > 0 && t.lines.every((l) => l.sent === true);
 
 function finishExit(api: PosApi, editor: Editor, off: { rt: OfflineRuntime } | null) {
   if (editor.active || editor.pending.size || editors.get(editor.key) !== editor) return;
   editors.delete(editor.key);
   if (!editor.needsRelease || off?.rt.conn.offline) return;
-  const release = () => void unlock(api, editor).catch(() => undefined);
+  const release = () => void unlock(api, editor, off).catch(() => undefined);
   if (!off) return release();
   // Sunucu ürünsüz bırakılan masayı iptal eder. Ürün ya da ödeme kuyruktayken bırakma, kuyruğun bitmesini bekle.
   const outbox = off.rt.outbox;
@@ -264,7 +269,7 @@ export function useLease(
       const same = () => current.current === editor && generation.current === request;
       let saved: Awaited<ReturnType<PosApi['unlock']>>;
       try {
-        saved = await unlock(api, editor);
+        saved = await unlock(api, editor, offRef.current);
         // Sunucu kilidi bırakmadıysa sipariş gitmemiştir; sonraki deneme yine istek göndermeli.
         // İlk isteğin yanıtı kaybolup istek yinelendiyse kilit zaten boştur ve bütün ürünler gönderilmiştir.
         if (!saved.released && !alreadySaved(saved.ticket)) throw new ApiError(409, 'Sipariş kayda geçmedi. Adisyonu yeniden açın.', 'POS_ORDER_NOT_SAVED');

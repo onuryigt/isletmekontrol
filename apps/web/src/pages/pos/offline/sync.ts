@@ -24,6 +24,7 @@ import { kitchenSend } from './kitchenGuard';
 import { printedAtTill, remapPrinted } from './localPrint';
 import { resolvePaymentPrint, cmdLineId, cmdLineRefs, isTmpLine, movedFromHub, type NewOutboxEntry, type Outbox, type OutboxEntry, relinkPatch, tmpOwner } from './outbox';
 import { type ConflictInfo, type ConflictOption, LINE_COMMANDS, lineUnchanged, type OpError, rebase, toOpError } from './rebase';
+import { losesSent } from './snapshots';
 
 export const REPLAY_MAX = 100;
 export const BACKOFF_MAX_MS = 30_000;
@@ -379,7 +380,7 @@ export class SyncEngine {
   /** Bilinen son sunucu hali (yalnız daha yeni sürüm alınır). */
   noteTicket(t: Ticket) {
     const prev = this.known.get(t.id);
-    if (!prev || t.version >= prev.version) this.known.set(t.id, t);
+    if (!prev || t.version > prev.version || (t.version === prev.version && !losesSent(prev, t))) this.known.set(t.id, t);
   }
 
   knownTicket(id: string): Ticket | undefined {

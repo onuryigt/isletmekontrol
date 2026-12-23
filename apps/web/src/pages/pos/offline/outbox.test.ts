@@ -100,6 +100,21 @@ describe('anlık görüntüler ve eşitleme günlüğü', () => {
     expect(await b.load('floor')).toBeNull();
   });
 
+  it('liste aynı sürümde gelen "mutfağa gönderildi" bilgisini alır; geç gelen eski liste onu geri almaz', async () => {
+    const s = new Snapshots(memoryDb());
+    const t = (sent: boolean, lines = [{ id: 'l1', sent }]) => ({ id: 'a', version: 2, status: 'OPEN', number: 1, lines }) as never;
+    const sent = async () => (await s.openTickets()).map((x) => x.lines.map((l) => l.sent));
+    await s.saveTicket(t(false));
+    await s.saveOpenTickets([t(true)]);
+    expect(await sent()).toEqual([[true]]);
+    await s.saveOpenTickets([t(false)]);
+    await s.saveTicket(t(false));
+    expect(await sent()).toEqual([[true]]);
+    // Kalemsiz özet, eldeki zengin hali silmez.
+    await s.saveOpenTickets([t(true, [])]);
+    expect(await sent()).toEqual([[true]]);
+  });
+
   it('günlük son 500 kaydı tutar; kesinti sayaçları kalıcıdır ve rapor üretir', async () => {
     const factory = new IDBFactory();
     let now = Date.parse('2026-12-13T10:00:00Z');
