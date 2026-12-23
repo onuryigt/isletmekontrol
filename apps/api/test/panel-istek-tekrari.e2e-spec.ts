@@ -196,6 +196,18 @@ describe('panel isteğinin tekrarı', () => {
     expect(items[0].meta).not.toHaveProperty('request');
   });
 
+  it('yetkili başka kişinin aynı isteği tekrar sayılmaz: 409 alır, ilk kaydı görmez', async () => {
+    const c = cases.gider, body = { ...c.body, clientRequestId: randomUUID() };
+    const manager = await invite('İşletme Yöneticisi', [{ businessId: A.businessId }], 'Can Yönetici');
+    await post(c, body).expect(201);
+    const before = await count(c);
+    const r = await post(c, body, manager).expect(409);
+    expect(Object.keys(r.body).sort()).toEqual(['code', 'message', 'statusCode']);
+    expect(r.body.code).toBe('REQUEST_ID_REUSED');
+    await post(c, { ...body, clientRequestId: randomUUID() }, manager).expect(201);
+    expect(await count(c)).toBe(before + 1);
+  });
+
   it('reddedilen istek kimliği tüketmez; düzeltilen kaydın tekrarı güncel kaydı, silinenin tekrarı 409 alır', async () => {
     const c = cases.gider, body = { ...c.body, clientRequestId: randomUUID() };
     await post(c, { ...body, businessDate: '2099-01-01' }).expect(400);
