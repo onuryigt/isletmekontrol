@@ -17,6 +17,8 @@ import { PrismaService } from '../db/prisma.service';
 import { lockRow } from '../db/row-lock';
 import { emailText, loginTypeOf, PANEL_USERS } from '../members/login-type';
 import { NotificationsService } from '../notifications/notifications.service';
+import { lockAccountPins, removeStaffPin } from '../pos/pin-assign';
+import { runPinTx } from '../pos/pin-queue';
 import { TransferOwnershipDto } from './personnel.dto';
 
 @Injectable()
@@ -51,7 +53,9 @@ export class OwnershipService {
     if (!user) throw new NotFoundException('Kullanıcı bulunamadı.');
     if (!(await verifyPassword(dto.password, user.passwordHash))) throw new BadRequestException('Parola yanlış.');
 
-    return this.db.run(access, async (tx) => {
+    return runPinTx(this.db, access, async (tx) => {
+      // Kilit sırası her yerde aynı: hesabın PIN kilidi, sonra üyelik satırları.
+      await lockAccountPins(tx, access.accountId);
       // Aynı anda iki devir ya da sahip değişikliği yarışmasın.
       // NO KEY UPDATE: kişiyi kilitleyip işlem kaydı yazan istek (hesaba yabancı anahtar) beklemez, iki işlem birbirini kilitlemez.
       await tx.$queryRaw(Prisma.sql`SELECT id FROM accounts WHERE id = ${access.accountId}::uuid FOR NO KEY UPDATE`);
@@ -78,6 +82,9 @@ export class OwnershipService {
 
       await tx.membership.update({ where: { id: target.id }, data: { roleId: ownerRole.id } });
       await tx.membership.update({ where: { id: me.id }, data: { roleId: newRole.id } });
+      // PIN'ini başkası vermişse o kişi artık hesap sahibi olarak kasaya girebilirdi: yeni sahip PIN'ini kendisi belirler.
+      const pinRemoved = (await tx.posStaffPin.count({ where: { membershipId: target.id, temporary: true } })) > 0;
+      if (pinRemoved) await removeStaffPin(tx, access.accountId, target.id);
       // Birimi olmayan eski sahip, yeni rolünde hiçbir işletmeyi kapsamazdı:
       // bütün işletmelere atanır; yeni sahip sonradan daraltabilir.
       let unitsAssigned = 0;
@@ -101,6 +108,7 @@ export class OwnershipService {
           previousOwnerRole: newRole.name,
           newOwnerPreviousRole: target.role.name,
           unitsAssigned,
+          pinRemoved,
         },
       });
       await this.notifications.notifyLocalized(tx, access.accountId, {
@@ -126,6 +134,8 @@ export class OwnershipService {
         newOwner: { membershipId: target.id, fullName: target.user.fullName },
         previousOwner: { membershipId: me.id, roleId: newRole.id, roleName: newRole.name },
         unitsAssigned,
+        /** Yeni sahibin PIN'i kaldırıldı: yöneticinin verdiği PIN'di, kendisi yenisini belirler. */
+        pinRemoved,
       };
     });
   }

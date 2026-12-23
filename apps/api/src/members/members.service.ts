@@ -22,7 +22,7 @@ import { PersonnelFileStorage } from '../personnel/personnel-file-storage';
 import { CreateInvitationDto, UnitDto, UpdateMemberDto } from './dto';
 import { buildInvitationToken, newInvitationSecret } from './invitation-token';
 import { tmsg } from '../i18n/msg';
-import { accountLanguage } from '../i18n/language';
+import { accountLanguage, requestLanguage } from '../i18n/language';
 import { customerUrl } from '../platform/portal';
 import { checkOnboardingInvitation } from './onboarding-invitation';
 import { loginTypeOf } from './login-type';
@@ -112,6 +112,7 @@ export class MembersService {
 
   async update(access: Access, membershipId: string, dto: UpdateMemberDto) {
     const seen = await this.peek(access, membershipId);
+    const lang = await requestLanguage();
     const pins = seen.till || (dto.status === 'ACTIVE' && seen.departed);
     const work = async (tx: Tx) => {
       // Kilit sırası her yerde aynı: hesabın PIN kilidi, sonra üyelik satırı. Kişi kilitlerden sonra okunur.
@@ -138,6 +139,10 @@ export class MembersService {
       if (dto.status === 'ACTIVE' && target.leftOn && !seen.departed) {
         throw new ConflictException({ statusCode: 409, code: 'MEMBER_CHANGED', message: 'Kişinin işten ayrılışı az önce kaydedildi. Sayfayı yenileyip yeniden deneyin.' });
       }
+      // Sürüm göndermeyen ekran kişiyi hâlâ çalışıyor sanıyor olabilir: ayrılış sessizce silinmez.
+      if (dto.status === 'ACTIVE' && target.leftOn && dto.expectedVersion == null) {
+        throw new ConflictException({ statusCode: 409, code: 'MEMBER_DEPARTED', message: 'Bu kişinin işten ayrılışı kayıtlı. Yeniden çalışacaksa kişi kartından yeniden işe alın.' });
+      }
 
       const till = loginTypeOf(target.user) === 'TILL';
       if (dto.fullName != null && !till) {
@@ -154,7 +159,7 @@ export class MembersService {
         if (!access.canGrant(role.permissions)) {
           throw new ForbiddenException('Kendi yetkinizden geniş bir rol veremezsiniz.');
         }
-        if (till) assertTillRole(access, role);
+        if (till) assertTillRole(access, role, lang);
       }
 
       let newUnits: ResolvedUnit[] | undefined;
@@ -429,11 +434,15 @@ export class MembersService {
    */
   async resendInvitation(access: Access, id: string, now = new Date()) {
     return this.db.run(access, async (tx) => {
-      const inv = await tx.invitation.findUnique({ where: { id }, include: { role: { select: { name: true } } } });
+      const inv = await tx.invitation.findUnique({ where: { id }, include: { role: { include: { permissions: true } } } });
       if (!inv || inv.acceptedAt || inv.revokedAt) throw new NotFoundException('Davet bulunamadı.');
       const units = await this.resolveUnits(tx, inv.units as UnitDto[]);
       if (!this.unitsCovered(access, 'MEMBER_MANAGE', units)) {
         throw new ForbiddenException('Bu daveti yeniden gönderme yetkiniz yok.');
+      }
+      // Yanıttaki bağlantıyla davet kabul edilebilir: rolü veremeyen kişi bağlantısını da alamaz.
+      if (!access.canGrant(inv.role.permissions)) {
+        throw new ForbiddenException('Kendi yetkinizden geniş bir rolle davet gönderemezsiniz.');
       }
       const existingMember = await tx.membership.findFirst({ where: { user: { email: inv.email } } });
       if (existingMember) throw new ConflictException('Bu kişi zaten hesapta.');

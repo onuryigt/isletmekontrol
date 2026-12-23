@@ -1,8 +1,8 @@
 /**
  * Personel PIN'i ve terminalde giriş (POS-1).
  *
- * PIN'i yönetici (POS_MANAGE, kişinin satış yaptığı şubeyi kapsamalı) ya da
- * kişinin kendisi (POS_SELL) belirler. Terminalde şubede POS_SELL yetkisi
+ * PIN'i yönetici (POS_MANAGE; kural `pin-rights`tadır) ya da kişinin kendisi
+ * (POS_SELL) belirler. Terminalde şubede POS_SELL yetkisi
  * olan ve PIN'i bulunan kişiler listelenir; kişi adına dokunup PIN'ini girer.
  * 5 hatalı denemede PIN 15 dakika kilitlenir; yöneticinin PIN'i yenilemesi
  * kilidi açar. PIN'in şube içinde tek olması ve üretilmesi `pin-assign`dedir.
@@ -19,9 +19,10 @@ import { loadBranch } from '../workforce/workplace';
 import { nextLoginHistory } from './hub.state';
 import { initialsOf, membersWithAccess } from './members';
 import { DIRECT_PIN_LOCK_MS, DIRECT_PIN_MAX_FAILS, pinVersion, SESSION_TTL_MS, signStaffSession } from './pin';
-import { assignPin } from './pin-assign';
+import { assignPin, lockAccountPins } from './pin-assign';
 import { lockPin, pinLockedUntil, tryPin } from './pin-guard';
 import { runPinTx } from './pin-queue';
+import { pinRight } from './pin-rights';
 import { sha256, type TerminalCtx } from './pos-auth.service';
 import { randomUUID } from 'node:crypto';
 import { tmsg } from '../i18n/msg';
@@ -53,6 +54,7 @@ export class PosStaffService {
       const members = (await membersWithAccess(tx, access.accountId)).filter((m) => m.access.coversBranch(SELL, branch));
       const pins = await tx.posStaffPin.findMany({ where: { membershipId: { in: members.map((m) => m.membershipId) } } });
       const pinOf = new Map(pins.map((p) => [p.membershipId, p]));
+      const branches = await this.openBranches(tx);
       const now = Date.now();
       return members
         .map((m) => {
@@ -67,6 +69,8 @@ export class PosStaffService {
             setByName: p?.setByName ?? null,
             pinSetAt: p?.updatedAt ?? null,
             lastUsedAt: p?.lastUsedAt ?? null,
+            /** Bakan kişi bu PIN'i belirleyebilir, yenileyebilir ve kaldırabilir mi? */
+            canManage: pinRight(access, m, branches) === 'OK',
           };
         })
         .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
@@ -88,6 +92,8 @@ export class PosStaffService {
   private async givePin(access: Access, membershipId: string, pin: string | undefined, own = false): Promise<string> {
     const self = membershipId === access.membershipId;
     const r = await runPinTx(this.db, access, async (tx) => {
+      // Yetki kilitten sonra okunur: o sırada rolü değişen kişiye eski yetkisine göre PIN verilmez.
+      await lockAccountPins(tx, access.accountId);
       if (!own) await this.assertManages(tx, access, membershipId);
       const given = await assignPin(tx, {
         accountId: access.accountId,
@@ -131,16 +137,18 @@ export class PosStaffService {
     return { ok: true };
   }
 
-  /** Yönetici, kişinin satış yaptığı şubelerden en az birini POS_MANAGE ile kapsamalı. */
+  private openBranches(tx: Tx) {
+    return tx.branch.findMany({ where: { archivedAt: null }, select: { id: true, businessId: true } });
+  }
+
   private async assertManages(tx: Tx, access: Access, membershipId: string) {
     const [m] = await membersWithAccess(tx, access.accountId, { ids: [membershipId] });
     if (!m) throw new NotFoundException('Kişi bulunamadı ya da pasif.');
-    if (m.membershipId === access.membershipId && access.has(SELL)) return;
-    const branches = await tx.branch.findMany({ where: { archivedAt: null }, select: { id: true, businessId: true } });
-    const ok = branches.some((b) => m.access.coversBranch(SELL, b) && access.coversBranch(MANAGE, b));
-    if (!ok) {
-      if (!branches.some((b) => m.access.coversBranch(SELL, b))) throw new BadRequestException('Bu kişinin satış ekranı yetkisi yok. Önce rolüne "Satış ekranında satış yap" iznini verin.');
-      throw new ForbiddenException('Bu kişinin PIN\'ini yönetme yetkiniz yok.');
+    const right = pinRight(access, m, await this.openBranches(tx));
+    if (right === 'NOT_SELLER') throw new BadRequestException('Bu kişinin satış ekranı yetkisi yok. Önce rolüne "Satış ekranında satış yap" iznini verin.');
+    if (right === 'NOT_COVERED') throw new ForbiddenException('Bu kişinin PIN\'ini yönetme yetkiniz yok.');
+    if (right === 'WIDER_RIGHTS') {
+      throw new ForbiddenException({ statusCode: 403, code: 'POS_PIN_WIDER_RIGHTS', message: 'Bu kişinin yetkileri sizinkinden geniş. PIN\'ini kendisi ya da daha yetkili bir yönetici belirleyebilir.' });
     }
   }
 

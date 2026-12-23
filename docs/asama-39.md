@@ -146,6 +146,19 @@ Bu, kişinin kendi belgeleridir (hijyen eğitimi, sertifika, ehliyet).
 - Ayrılanlar arşivde listelenir; kart salt okunur açılır.
 - **Yeniden işe alma** ayrılışı geri alır; istenirse yeni işe giriş tarihi
   verilir. Eski dosya olduğu gibi durur.
+- **Kim kaydeder:** ayrılışı ve yeniden işe almayı, kişinin **bütün açık**
+  şubelerini (işletmenin tamamında çalışıyorsa o işletmeyi) `MEMBER_MANAGE` ile
+  kapsayan yetkili ya da hesap kapsamlı yetkili (hesap sahibi, insan
+  kaynakları) kaydeder. Kapatılmış şubeye bakılmaz; açık birimi kalmayan kişiyi
+  yalnız hesap kapsamı kaydeder. Şubelerinden yalnız birini yöneten 403 alır;
+  kartta `can.depart` ona `false` gelir ve iki düğme de görünmez. Pasife almada
+  da kişinin bütün birimleri aranır.
+- **Ayrılış denetimi** (`GET …/departure-check`) şubelerden yalnız birini
+  yönetene de açıktır. Kapsamadığı şubedeki açık mesai ve açık kasalar için
+  şube adı, kasa adı ve açılış saati dönmez: `branchName` "Başka bir şube",
+  `terminalName` "Kasa", saat denetimin yapıldığı an, `elsewhere: true` olur.
+  Kasaların sayısı da verilmez, hepsi tek satırdır. Kapsadığı satırlarda
+  `elsewhere` alanı yoktur. Ekran `elsewhere` satırında saati göstermemelidir.
 - Eski "Pasif" anahtarı aynen çalışır: pasif, ayrılış kaydı olmayan devre dışı
   üyeliktir.
 
@@ -180,6 +193,9 @@ yalnızca başka bir etkin kişinin kartında görünür.
   girilir (parola onayı hız sınırıyla), hesap satırı kilitlenerek tek işlemde
   yapılır.
 - Eski sahip seçtiği sahip olmayan role geçer; yeni sahip sahip rolünü alır.
+- Yeni sahibin satış ekranı PIN'ini bir yönetici vermişse PIN kaldırılır
+  (yanıtta `pinRemoved: true`); yeni sahip PIN'ini kendisi belirler. Kendi
+  belirlediği PIN durur.
 - Hesap kapatma süreci başlamışsa, hedef kişi etkin değilse ya da kişi
   kendisini seçtiyse reddedilir.
 - İşlem kaydına yazılır (`account.ownership_transferred`), iki tarafa da
@@ -196,7 +212,16 @@ yalnızca başka bir etkin kişinin kartında görünür.
 - Kapsam her izinde geçerlidir: şube müdürü yalnızca kendi şubelerindeki
   kişilerin dosyasını görür; başka şubedeki kişi için `404` döner.
 - İşe giriş tarihi, mesai anahtarı, ayrılış ve yeniden işe alma mevcut
-  `MEMBER_MANAGE` iznine bağlıdır.
+  `MEMBER_MANAGE` iznine bağlıdır. Ayrılış ve yeniden işe alma ayrıca kişinin
+  bütün açık şubelerini kapsamayı ister.
+- Davet, rolünü verebilen kişi tarafından yeniden gönderilir: yanıtta yeni davet
+  bağlantısı bulunduğu için rol, gönderenin kendi yetkisinden geniş olamaz.
+- Hazır rollerin açıklaması ve izin adları (`GET /roles` açıklaması,
+  `GET /members/till/options`, `POST /members/till` ve kasa personelini
+  güncellerken dönen `blockedPermissions[].label`) istek dilinde gelir. Metinler
+  `src/i18n/locales/<dil>/izinler.ts` içindedir. İşletmenin yazdığı rol
+  açıklaması çevrilmez; hazır rolün çevrilmiş açıklaması formdan değişmeden geri
+  gönderilirse Türkçe aslı saklanır.
 - Roller sayfası `PERSONNEL_SENSITIVE` iznini taşıyan özel rolleri "Dikkat"
   satırında "kimlik numarası ve IBAN görür" diye işaretler.
 - Mevcut hesaplarda hazır roller göçle güncellenir; özel rollere izin
@@ -252,7 +277,8 @@ almamalıdır (ayrılış tarihi ve nedeni silinir, pasif kişinin PIN'i yeniden
   `PATCH …/employment` isteğe bağlı `expectedVersion` alır (formun **açıldığı**
   andaki `version`). Kişi o andan beri değiştiyse 409 `MEMBER_CHANGED` döner ve
   hiçbir şey yazılmaz. Denetim, üyelik satırı kilitlendikten sonra yapılır.
-- Alan gönderilmezse denetim yapılmaz; eski istemciler önceki gibi çalışır.
+- Alan gönderilmezse denetim yapılmaz; eski istemciler önceki gibi çalışır. Tek
+  istisna aşağıdaki yeniden işe almadır.
 - Yanıtı kaybolan ama kaydedilmiş bir istek aynı sürümle yeniden gönderilirse
   de 409 döner: istemci kişiyi yeniden okur.
 - Sürüm bir sayaç değil, kişinin verisinin özetidir: ad, rol, durum, birimler,
@@ -265,14 +291,14 @@ Sahiplik devri `expectedVersion` almaz; iki kişiyi de kilitledikten sonra okur.
 O sırada ayrılışı ya da pasifliği kaydedilen kişiye sahiplik geçmez (400), hesap
 sahipsiz kalmaz.
 
-**Yeniden işe alma:** `PATCH /members/:id` içindeki `status: "ACTIVE"` ayrılmış
-kişiyi yeniden işe alır ve ayrılış bilgisini siler. Sürüm gönderilmediğinde
-sunucu, ayrılmış kişinin formunda "Etkin" anahtarını açan yöneticiyi kişiyi
-hâlâ etkin sanan eski formdan ayıramaz: iki istek birebir aynıdır. Panel bu
-anahtarı ayrılmış kişide de sunduğu için davranış kaldırılmadı.
-`expectedVersion` gönderen istemcide yeniden işe alma yalnız ayrılışı görmüş
-formdan yapılabilir. Panel her zaman sürüm gönderdikten sonra yeniden işe alma
-yalnız `POST …/rehire` ucuna bırakılabilir.
+**Yeniden işe alma:** işten ayrılmış kişiye `PATCH /members/:id` ile
+`expectedVersion` olmadan `status: "ACTIVE"` gönderilirse 409 `MEMBER_DEPARTED`
+döner ve hiçbir şey yazılmaz: sunucu, kişiyi hâlâ çalışıyor sanan eski formu
+ayrılışı bilen yöneticiden ayıramaz. İleti kişi kartından yeniden işe almaya
+yönlendirir (`POST …/rehire`). Güncel `expectedVersion` gönderen form ayrılışı
+görmüştür; onun etkinleştirmesi yeniden işe almadır ve ayrılış bilgisini siler.
+Ayrılmamış (etkin ya da pasif) kişide sürümsüz `status: "ACTIVE"` önceki gibi
+çalışır. Durum göndermeyen kayıt ayrılmış kişide de geçer.
 
 ### Yetkilinin seçemediği şubeler
 
