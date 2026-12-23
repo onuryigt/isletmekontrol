@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveBlob } from '../../../lib/download';
 import { ACCOUNT_ID, BRANCH_ID, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
@@ -87,6 +87,20 @@ describe('Kasa ekranı', () => {
     fireEvent.click(screen.getByLabelText('Bekleyemiyorum, bilerek kapat'));
     expect(screen.getByText('Sayımı kaydet ve Z al')).toBeEnabled();
     fireEvent.click(screen.getByText('Sayımı kaydet ve Z al'));
+    expect(screen.getByText(/tekrar satış yapılamaz/)).toBeVisible();
+    const confirm = screen.getByText('Günü kapat');
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    const outside = screen.getByRole('dialog', { name: 'İş günü kapatılsın mı?' }).parentElement!;
+    fireEvent.mouseDown(outside);
+    fireEvent.click(outside);
+    expect(confirm).toBeVisible();
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Vazgeç'));
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Sayımı kaydet ve Z al'));
+    await waitFor(() => expect(screen.getByText('Günü kapat')).toBeEnabled(), { timeout: 2500 });
+    fireEvent.click(screen.getByText('Günü kapat'));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/day-end', expect.objectContaining({ offlineQueueAck: true })));
   });
   it('küpürler ve banka satırlarıyla kapanır, fark sonrası PIN ekranına döner', async () => {
@@ -98,6 +112,8 @@ describe('Kasa ekranı', () => {
     fireEvent.change(screen.getByLabelText('Banka adı'),{ target: { value: 'Örnek' } });
     fireEvent.change(screen.getByLabelText('Kart (₺)'),{ target: { value: '5,01' } });
     fireEvent.click(screen.getByText('Sayımı kaydet ve Z al'));
+    await waitFor(() => expect(screen.getByText('Günü kapat')).toBeEnabled(), { timeout: 2500 });
+    fireEvent.click(screen.getByText('Günü kapat'));
     await screen.findByText(/Toplam fark/);
     expect(screen.getByText(/Z alındı · Tutarlar eşleşti/)).toBeVisible();
     expect(screen.getByText(/Ön kasa · Z-12/)).toBeVisible();
@@ -452,5 +468,86 @@ describe('kasada kayıtlı para birimi', () => {
       expect(amounts(main)).not.toMatch(/[₺€$£]/);
       expect(download()).toBeEnabled();
     });
+  });
+});
+
+it('erken başlayan dokunma beklemeyi yeniler ve uzun basış gün sonu almaz', async () => {
+  const { post } = show('close');
+  const save = await screen.findByText('Sayımı kaydet ve Z al');
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(save);
+    const confirm = screen.getByText('Günü kapat');
+    act(() => vi.advanceTimersByTime(599));
+    expect(confirm).toBeDisabled();
+    fireEvent.pointerDown(confirm);
+    act(() => vi.advanceTimersByTime(599));
+    expect(confirm).toBeDisabled();
+    act(() => vi.advanceTimersByTime(400));
+    fireEvent.pointerUp(confirm);
+    fireEvent.click(confirm, { detail: 1 });
+    expect(post).not.toHaveBeenCalled();
+    expect(confirm).toBeEnabled();
+    fireEvent.pointerDown(confirm);
+    fireEvent.pointerUp(confirm);
+    fireEvent.click(confirm, { detail: 1 });
+    expect(post).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});
+
+it('ekran geç açılırsa sırada kalan veya iptal edilen dokunuş günü kapatmaz', async () => {
+  const { post } = show('close');
+  const save = await screen.findByText('Sayımı kaydet ve Z al');
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(save);
+    const confirm = screen.getByText('Günü kapat');
+    act(() => vi.advanceTimersByTime(749));
+    expect(confirm).toBeDisabled();
+    act(() => vi.advanceTimersByTime(751));
+    expect(confirm).toBeEnabled();
+    const early = new Event('pointerdown', { bubbles: true });
+    Object.defineProperty(early, 'timeStamp', { value: performance.now() - 200 });
+    fireEvent(confirm, early);
+    fireEvent.click(confirm, { detail: 1 });
+    expect(post).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(750));
+    fireEvent.pointerDown(confirm);
+    fireEvent.pointerCancel(confirm);
+    fireEvent.click(confirm, { detail: 1 });
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(confirm, { detail: 0 });
+    expect(post).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});
+
+describe('Süresi dolan kasa', () => {
+  const till = { businessDate: state.day, acceptsUntil: to, expired: true };
+  const open = [{ id: 'masa', openedAt: from, name: 'Masa 18', total: 1200, unpaid: 500, stale: true }];
+  it('gider yerine kapanışı gösterir, açık masayı devreder ve gerçekleşen sayıyı sunucudan alır', async () => {
+    const { post } = show('expense', { till, control: { ...control, open } });
+    expect(await screen.findByText(/Kasanın süresi doldu/)).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Giderler' })).toBeDisabled();
+    expect(screen.queryByText('Gider ekle')).toBeNull();
+    expect(screen.getByText(/Masa 18/)).toBeVisible();
+    expect(screen.getByText(/Sonraki kasaya devredilecek/)).toHaveTextContent('1');
+    post.mockResolvedValue({ carriedTickets: 2, cash: 0, card: 0, mobile: 0, totalDiff: 0, banks: [],
+      diff: { cash: 0, card: 0, mobile: 0 }, system: { cash: 0, card: 0, mobile: 0 } });
+    fireEvent.click(screen.getByText('Sayımı kaydet ve Z al'));
+    expect(screen.getAllByText(/Sonraki kasaya devredilecek/)).toHaveLength(2);
+    await waitFor(() => expect(screen.getByText('Günü kapat')).toBeEnabled(), { timeout: 2500 });
+    fireEvent.click(screen.getByText('Günü kapat'));
+    expect(await screen.findByText(/Devredilen açık adisyon/)).toHaveTextContent('2');
+    expect(post).toHaveBeenCalledOnce();
+    expect(post).toHaveBeenCalledWith('/day-end', expect.objectContaining({ sessionId: 's' }));
+  });
+  it.each(['pending', 'pendingVoid', 'couriers', 'approvals'])('%s bekliyorsa devre rağmen kapanışı durdurur', async key => {
+    show('cash', { till, control: { ...control, open, [key]: 1 } });
+    expect(await screen.findByText('Sayımı kaydet ve Z al')).toBeDisabled();
+  });
+  it('normal kasada açık adisyonu devir saymaz', async () => {
+    show('close', { till: { ...till, expired: false }, control: { ...control, open } });
+    expect(await screen.findByText('Sayımı kaydet ve Z al')).toBeDisabled();
+    expect(screen.queryByText(/Sonraki kasaya devredilecek/)).toBeNull();
   });
 });

@@ -1,3 +1,4 @@
+import { registerLink, registerSite } from '../../lib/roofLinks';
 /** Panelin sekiz karakterli koduyla veya cihazın altı haneli koduyla eşleme. */
 import { touchKeyboardDevice } from './keyboardPolicy';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
@@ -133,6 +134,11 @@ export function PairScreen(props: PairProps) {
         <Typography color="text.secondary" sx={{ mb: 3 }}>
           Bu cihaz bir şubenin satış terminali olacak. Eşleme bir kez yapılır; sonra personel yalnızca PIN'iyle girer.
         </Typography>
+        {registerSite && <Button href={registerLink('terminals')} target="_blank" rel="noopener noreferrer"
+          sx={{ minHeight: 48, mb: 1, flexDirection: 'column', textTransform: 'none' }} fullWidth variant="outlined">
+          Terminaller ve PIN'ler
+          <Typography component="span" variant="caption" color="text.secondary" dir="ltr">app.roofpos.com</Typography>
+        </Button>}
         {!!error && (
           <Alert severity="error" sx={{ mb: 2 }}>
             {errorText(error)}

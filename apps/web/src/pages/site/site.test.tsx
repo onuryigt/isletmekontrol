@@ -185,6 +185,7 @@ describe('fiyat sayfası', () => {
     renderApp('/fiyatlar', { routes: { ...publicRoutes, 'GET /billing/plans': withModules } });
     expect(await screen.findByRole('heading', { name: 'Ek modüller' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Kasa bağlantı merkezi' })).toBeInTheDocument();
+    expect(screen.getByText(/Denemede hepsi açık/)).toBeVisible();
     expect(screen.getByText('+ ₺290')).toBeInTheDocument();
     expect(screen.getByText('+ ₺390')).toBeInTheDocument();
     expect(screen.getByText('Satış ve kasa modülüyle birlikte alınır.')).toBeInTheDocument();
@@ -252,4 +253,25 @@ describe('fiyat yardımcıları', () => {
     expect(tierLabel(plans.tiers[1])).toBe('2–9 şube');
     expect(yearlyMonthlyEquivalent(plans, 79_000)).toBe(65_833);
   });
+});
+
+it.each(['/', '/fiyatlar'])('deneme ortamı kayıt çağrısı yapmaz %s', async path => {
+  const env = window as Window & { __APP_ENV__?: string };
+  const initial = env.__APP_ENV__;
+  env.__APP_ENV__ = path === '/' ? 'demo' : 'Demo';
+  try {
+    renderApp(path, { routes: { ...publicRoutes, 'GET /billing/plans': { ...plans, modules: [
+      { key: 'SALES', label: 'Satış ve kasa', description: 'Kasa satışlarını içeri alır.', requires: [], monthlyPerBranchKurus: 29_000 },
+    ] } } });
+    expect(await screen.findByRole('heading', path === '/' ? { level: 1 } : { name: 'Tek şube' })).toBeVisible();
+    expect(document.querySelector('a[href*="/kayit"]')).toBeNull();
+    expect(screen.queryByText(/ücretsiz deneyin/i)).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Birkaç dakikada kayıt olun|Ücretsiz deneme nasıl|Deneme bitince|Denemede en fazla|denemede hepsi açık/i);
+    if (path === '/') expect(screen.getByText('Örnek hesaba girin')).toBeVisible();
+    expect(document.querySelector('a[href*="/giris"]')).toBeTruthy();
+  } finally {
+    if (initial === undefined) delete env.__APP_ENV__;
+    else env.__APP_ENV__ = initial;
+    localStorage.removeItem('ik.demo.last');
+  }
 });

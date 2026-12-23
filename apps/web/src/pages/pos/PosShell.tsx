@@ -1,3 +1,4 @@
+import { registerLink } from '../../lib/roofLinks';
 import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
 import { useRegister } from './RegisterWorkspace';
 import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined';
@@ -52,13 +53,13 @@ export interface PosShell {
 export const PosShellContext = createContext<PosShell | null>(null);
 export const usePosShell = () => useContext(PosShellContext);
 
-/** Panele geçiş (aynı alan adı; panel oturumu yoksa giriş ister). Testte değiştirilebilir. */
+/** Panele geçiş (panel oturumu yoksa giriş ister). Testte değiştirilebilir. */
 export const shellNav = { go: (href: string) => window.location.assign(href) };
 
-export const PANEL_HOME = '/panel';
-export const PANEL_TERMINALS = '/panel/satis-ekrani/terminaller';
-export const PANEL_HELP = '/panel/yardim';
-export const PANEL_OPS_LOG = '/panel/satis-ekrani/islem-gunlugu';
+export const PANEL_HOME = registerLink('home');
+export const PANEL_TERMINALS = registerLink('terminals');
+export const PANEL_HELP = registerLink('help');
+export const PANEL_OPS_LOG = registerLink('log');
 
 interface Item {
   key: string;
@@ -96,7 +97,7 @@ export function MoreMenu({ locked = false, businessId, extra = [] }: { businessI
   if (locked) items.push({
     key: 'logo', label: tr('İşletme logosu', 'Business logo'), icon: <ImageOutlinedIcon />,
     hint: tr('Yetkili panelinde düzenle', 'Edit in the management panel'),
-    run: () => shellNav.go('/panel/isletmeler' + (businessId ? '?logo=' + encodeURIComponent(businessId) : '')),
+    run: () => shellNav.go(registerLink('businesses') + (businessId ? '?logo=' + encodeURIComponent(businessId) : '')),
   });
   if (!locked) items.push({ key: 'handheld', label: tr('El terminali', 'Handheld'), icon: <PhoneOutlinedIcon />, run: () => setHandheld(true) });
   if (locked || shell?.canManage) items.push({ key: 'terminal', label: tr('Terminal ayarları', 'Terminal settings'), hint: tr('Panelde açılır', 'Opens in the panel'), icon: <SettingsOutlinedIcon />, run: () => shellNav.go(PANEL_TERMINALS) });

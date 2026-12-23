@@ -2,6 +2,21 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  'Open checks carried over': ['Overgedragen open rekeningen', 'Перенесено открытых счетов', 'O‘tkazilgan ochiq hisoblar', 'Przeniesione otwarte rachunki', 'Note deschise transferate', 'Preneti otvoreni računi'],
+  'Open checks to carry over': ['Over te dragen open rekeningen', 'Открытые счета к переносу', 'O‘tkaziladigan ochiq hisoblar', 'Otwarte rachunki do przeniesienia', 'Note deschise de transferat', 'Otvoreni računi za prenos'],
+  'Resolve pending operations.': ['Rond openstaande acties af.', 'Завершите ожидающие операции.', 'Kutilayotgan amallarni yakunlang.', 'Zakończ oczekujące operacje.', 'Finalizați operațiunile în așteptare.', 'Završite radnje na čekanju.'],
+  'Register expired. Close the day and open a new register before taking cash.': [
+    'De kassasessie is verlopen. Sluit de dag af en open een nieuwe sessie voordat u contant geld aanneemt.',
+    'Срок кассовой смены истёк. Закройте день и откройте новую смену перед приёмом наличных.',
+    'Kassa muddati tugadi. Naqd pul olishdan oldin kunni yakunlab, yangi kassa oching.',
+    'Sesja kasy wygasła. Przed przyjęciem gotówki zamknij dzień i otwórz nową sesję kasy.',
+    'Sesiunea casei a expirat. Închideți ziua și deschideți o nouă sesiune înainte de a încasa numerar.',
+    'Sesija kase je istekla. Pre prijema gotovine završite dan i otvorite novu sesiju kase.',
+  ],
+  'Close this business day?': ['Deze werkdag afsluiten?', 'Закрыть операционный день?', 'Ish kuni yopilsinmi?', 'Zamknąć dzień sprzedaży?', 'Închideți ziua de lucru?', 'Zatvoriti poslovni dan?'],
+  'Close day': ['Dag afsluiten', 'Закрыть день', 'Kunni yopish', 'Zamknij dzień', 'Închide ziua', 'Zatvori dan'],
+  'After closing, this branch cannot make more sales for this business day.': ['Na afsluiting kan deze vestiging deze werkdag niets meer verkopen.', 'После закрытия в этом филиале нельзя будет проводить продажи за этот операционный день.', 'Kun yopilgach, ushbu filialda shu ish kuni uchun boshqa savdo qilib bo‘lmaydi.', 'Po zamknięciu dnia ten lokal nie będzie mógł rejestrować kolejnych sprzedaży w tym dniu.', 'După închidere, această unitate nu mai poate înregistra vânzări în aceeași zi de lucru.', 'Nakon zatvaranja dana u ovoj poslovnici više nije moguća prodaja za taj poslovni dan.'],
+  'This branch is closed for the business day. Sales resume next business day.': ['Deze werkdag is afgesloten. De verkoop wordt de volgende werkdag hervat.', 'Операционный день в филиале закрыт. Продажи возобновятся в следующий рабочий день.', 'Filialda ish kuni yopildi. Savdo keyingi ish kuni davom etadi.', 'Dzień sprzedaży w tym lokalu jest zamknięty. Sprzedaż będzie możliwa w następnym dniu roboczym.', 'Ziua de lucru este închisă în această unitate. Vânzările se reiau în următoarea zi de lucru.', 'Poslovni dan u ovoj poslovnici je zatvoren. Prodaja se nastavlja sledećeg radnog dana.'],
   'Demo · Use sample data only': ['Demo · Gebruik alleen voorbeeldgegevens','Демо · Используйте только тестовые данные','Demo · Faqat namunaviy ma’lumotlardan foydalaning','Demo · Używaj tylko danych przykładowych','Demo · Folosiți doar date de exemplu','Demo · Koristite samo probne podatke'],
   'Scan barcode': ['Barcode scannen','Сканировать штрихкод','Shtrix-kodni skanerlash','Skanuj kod','Scanează codul','Skeniraj barkod'],
   'Scan again': ['Opnieuw scannen','Сканировать ещё раз','Qayta skanerlash','Skanuj ponownie','Scanează din nou','Skeniraj ponovo'],

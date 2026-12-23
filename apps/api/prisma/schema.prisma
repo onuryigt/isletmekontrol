@@ -2047,6 +2047,8 @@ model SaleItem {
   note              String?
   /// D1b: ciro dışı (satış ekranında ciro dışı kategoriden satıldı).
   nonRevenue        Boolean @default(false) @map("non_revenue")
+  /// Satırın fişteki sırası (0, 1, 2…). Bu alandan önce yazılmış satırlarda boştur.
+  lineNo            Int?    @map("line_no")
 
   account     Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
   sale        Sale             @relation(fields: [accountId, saleId], references: [accountId, id], onDelete: Cascade)
@@ -10277,6 +10279,8 @@ model PosDrawerSession {
   closedAt     DateTime? @map("closed_at")
   closedBy     String? @map("closed_by")
   snapshot     Json?
+  /// Kasanın gününün bittiği an; yalnız takvim gününü aşan kapanışta dolar.
+  coversUntil  DateTime? @map("covers_until")
 
   @@unique([accountId, id])
   @@unique([branchId, businessDate])

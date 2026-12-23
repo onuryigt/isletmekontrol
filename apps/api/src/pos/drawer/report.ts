@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { addDays, localClock, zonedInstant } from '../../common/clock';
 import type { Tx } from '../../db/prisma.service';
-import { businessToday, dayEnd, dayStart, FinBranch } from '../../finance/finance-common';
+import type { FinBranch } from '../../finance/finance-common';
 import { currencyCode, resolve } from '../../sales/currency';
 import { receiptIssues } from '../../pos-hub/reconcile';
 import { PLATFORMS } from '../delivery/delivery.dto';
@@ -13,6 +13,7 @@ import { effectiveSettings } from '../settings';
 import { attention, mean, money, sum, treatWarning } from './rules';
 import type { ReportFilter } from './drawer.dto';
 import { soldOptions } from './option-items';
+import { dayWindow } from './session-day';
 
 export function group(rows: { name: string; total: number; quantity?: number }[]) {
   const groups = new Map<string, { name: string; total: number; quantity: number }>();
@@ -29,15 +30,15 @@ export function group(rows: { name: string; total: number; quantity?: number }[]
 export async function period(tx: Tx, branch: FinBranch, now: Date, day?: string, filter: ReportFilter = {}) {
   const b = await tx.branch.findUniqueOrThrow({ where: { id: branch.id }, select: { dayCutoffHour: true } });
   const site = { ...branch, shift: b.dayCutoffHour == null ? branch.shift : b.dayCutoffHour * 60 };
-  const date = day ?? businessToday(site, now);
+  const w = await dayWindow(tx, site, now, day);
   const parse = (s: string) => {
     if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(s)) throw new BadRequestException('Şube saatini girin.');
     return zonedInstant(s.slice(0, 10), Number(s.slice(11, 13)) * 60 + Number(s.slice(14)), site.tz);
   };
-  const from = filter.from ? parse(filter.from) : dayStart(site, date);
-  const to = filter.to ? parse(filter.to) : dayEnd(site, date);
-  if (!(to > from) || +to - +from > 93 * 86400000) throw new BadRequestException('Geçerli bir tarih aralığı seçin (en çok 92 gün).');
-  return { site, day: date, from, to };
+  const from = filter.from ? parse(filter.from) : w.from;
+  const to = filter.to ? parse(filter.to) : w.to;
+  if ((filter.from || filter.to) && (!(to > from) || +to - +from > 93 * 86400000)) throw new BadRequestException('Geçerli bir tarih aralığı seçin (en çok 92 gün).');
+  return { site, day: w.day, from, to };
 }
 
 export type Period = Awaited<ReturnType<typeof period>>;

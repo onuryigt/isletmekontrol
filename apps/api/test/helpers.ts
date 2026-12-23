@@ -157,3 +157,12 @@ export function as(app: INestApplication, token: string, accountId?: string) {
     delete: (url: string) => wrap(request(server).delete(url)),
   };
 }
+
+/**
+ * Gizli tutar aranacak metin. Bütünü saat ya da kayıt kimliği olan değerler çıkarılır:
+ * "19:44:29.174Z" içindeki 29.17 bir maliyet değildir. Geri kalan her alan aranır.
+ */
+export const secretScan = (body: unknown) =>
+  JSON.stringify(body)
+    .replace(/"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)"/g, '"<saat>"')
+    .replace(/"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"/gi, '"<kimlik>"');
