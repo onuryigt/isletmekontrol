@@ -1,0 +1,25 @@
+const dict: Record<string, string> = {
+  "Kurye vardiyaları": "Services des livreurs",
+  "Vardiyaları yenile": "Actualiser les services",
+  "{active} aktif · bugün {daily} paket": "{active} en cours · {daily} livraisons aujourd’hui",
+  "{cash} nakit": "{cash} en espèces",
+  "Nakit tutarı doğrulanamıyor. Devir için yetkiliye başvurun.": "Le montant en espèces ne peut pas être vérifié. Adressez-vous à un responsable pour la remise.",
+  "Vardiya aç": "Ouvrir le service",
+  "Nakdi devret": "Remettre les espèces",
+  "Nakdi devret ve kapat": "Remettre les espèces et fermer",
+  "Teslimat ayarlarından bir personeli kurye olarak seçin.": "Choisissez un membre du personnel comme livreur dans les réglages de livraison.",
+  "Kurye nakdini devret": "Remettre les espèces du livreur",
+  "Kurye vardiyasını kapat": "Fermer le service du livreur",
+  "Devredilecek nakit · {cash}": "Espèces à remettre · {cash}",
+  "Yoldaki {count} paket kuryenin üzerinde kalır ve teslim edildiği güne yazılır.": "{count} livraisons en route restent au livreur et comptent pour le jour de leur remise au client.",
+  "Nakit teslimini kontrol ettikten sonra onaylayın.": "Vérifiez les espèces reçues, puis confirmez.",
+  "Devri onayla": "Confirmer la remise",
+  "Vardiya bilgileri değişti. Güncel durumu kontrol edin.": "Les informations du service ont changé. Vérifiez la situation actuelle.",
+  "Vardiya doğrulanamadı. Listeyi yenileyin.": "Le service n’a pas pu être vérifié. Actualisez la liste.",
+  "İşlemi tekrarlamadan önce vardiyayı kontrol edin.": "Vérifiez le service avant de réessayer.",
+  "{name} vardiyasının nakdi ({cash}) daha önce devralınmış. Bu onayla yeni nakit kaydedilmedi.": "Les espèces du service de {name} ({cash}) ont déjà été reçues. Cette confirmation n’a enregistré aucune nouvelle somme.",
+  "{name} nakdi devretti · {cash}.": "{name} a remis les espèces · {cash}.",
+  "{name} vardiyası kapandı. Devredilecek nakit yoktu.": "Le service de {name} est fermé. Il n’y avait pas d’espèces à remettre.",
+  "{name} nakdi devretti. {count} paket yeni vardiyaya aktarıldı.": "{name} a remis les espèces. {count} livraisons ont été transférées au nouveau service."
+};
+export default dict;

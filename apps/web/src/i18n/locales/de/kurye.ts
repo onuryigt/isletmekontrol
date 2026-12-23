@@ -1,0 +1,25 @@
+const dict: Record<string, string> = {
+  "Kurye vardiyaları": "Kurierschichten",
+  "Vardiyaları yenile": "Schichten aktualisieren",
+  "{active} aktif · bugün {daily} paket": "{active} aktiv · heute {daily} Lieferungen",
+  "{cash} nakit": "{cash} bar",
+  "Nakit tutarı doğrulanamıyor. Devir için yetkiliye başvurun.": "Der Bargeldbetrag kann nicht geprüft werden. Wenden Sie sich für die Übergabe an eine berechtigte Person.",
+  "Vardiya aç": "Schicht öffnen",
+  "Nakdi devret": "Bargeld übergeben",
+  "Nakdi devret ve kapat": "Bargeld übergeben und schließen",
+  "Teslimat ayarlarından bir personeli kurye olarak seçin.": "Wählen Sie in den Liefereinstellungen eine Person als Kurier aus.",
+  "Kurye nakdini devret": "Kurierbargeld übergeben",
+  "Kurye vardiyasını kapat": "Kurierschicht schließen",
+  "Devredilecek nakit · {cash}": "Zu übergebendes Bargeld · {cash}",
+  "Yoldaki {count} paket kuryenin üzerinde kalır ve teslim edildiği güne yazılır.": "{count} Lieferungen unterwegs bleiben beim Kurier und zählen zum Tag der Zustellung.",
+  "Nakit teslimini kontrol ettikten sonra onaylayın.": "Prüfen Sie das erhaltene Bargeld und bestätigen Sie dann.",
+  "Devri onayla": "Übergabe bestätigen",
+  "Vardiya bilgileri değişti. Güncel durumu kontrol edin.": "Die Schichtdaten haben sich geändert. Prüfen Sie den aktuellen Stand.",
+  "Vardiya doğrulanamadı. Listeyi yenileyin.": "Die Schicht konnte nicht geprüft werden. Aktualisieren Sie die Liste.",
+  "İşlemi tekrarlamadan önce vardiyayı kontrol edin.": "Prüfen Sie die Schicht, bevor Sie es erneut versuchen.",
+  "{name} vardiyasının nakdi ({cash}) daha önce devralınmış. Bu onayla yeni nakit kaydedilmedi.": "Das Bargeld der Schicht von {name} ({cash}) wurde bereits übernommen. Mit dieser Bestätigung wurde kein neues Bargeld erfasst.",
+  "{name} nakdi devretti · {cash}.": "{name} hat das Bargeld übergeben · {cash}.",
+  "{name} vardiyası kapandı. Devredilecek nakit yoktu.": "Die Schicht von {name} ist geschlossen. Es war kein Bargeld zu übergeben.",
+  "{name} nakdi devretti. {count} paket yeni vardiyaya aktarıldı.": "{name} hat das Bargeld übergeben. {count} Lieferungen wurden in die neue Schicht übernommen."
+};
+export default dict;

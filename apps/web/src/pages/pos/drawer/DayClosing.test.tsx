@@ -559,7 +559,7 @@ it.each([true, false])('kurye devrinin yanıtı kaybolunca Z kararı güncel kas
   before.unmount();
 
   const person = { membershipId: 'u', name: 'Deniz' };
-  const shift = { ...person, id: 'shift-9', active: 0, daily: 2, cash: 15050 };
+  const shift = { ...person, id: 'shift-9', active: 0, daily: 2, cash: 15050, canHandOver: true };
   let handedOver = false;
   const delivery = {
     get: vi.fn(async () => ({ staff: [person], branch: { assign: true }, orders: [], platforms: [],

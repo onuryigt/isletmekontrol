@@ -7,6 +7,8 @@ import { DeliveryScreen } from './DeliveryScreen';
 const shift = { id: 'v', membershipId: 'm', active: 0, daily: 3, cash: 15050 };
 const board = { staff: [{ membershipId: 'm', name: 'Deniz' }], branch: { assign: true }, orders: [], platforms: [],
   counts: { ALL: 0 }, couriers: [shift], urgent: [], canManage: true };
+// Devri denetleyen sunucu canHandOver gönderir; vardiya kimliği ve tutar yalnız ona gider.
+const checked = { ...board, couriers: [{ ...shift, canHandOver: true }] };
 const close = 'Nakdi devret ve kapat';
 const confirm = 'Devri onayla';
 function start(data: object = board) {
@@ -40,7 +42,7 @@ it.each([{ cash: 18000 }, { active: 1 }, { id: 'yeni' }])('onay sırasında vard
 });
 
 it('aynı tutar için iki dokunuşta bir kez gönderir, yanıt kaybolursa yeniden sorgular', async () => {
-  const { get, post } = start();
+  const { get, post } = start(checked);
   const button = within(await review()).getByText(confirm);
   let reject!: (reason: Error) => void;
   post.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
@@ -81,7 +83,7 @@ it.each([null, -1, 1.5, undefined])('gizli veya geçersiz nakdi devretmez (%s)',
 });
 
 it('gerçek sıfır tutarı vardiya kimliği ile doğrular', async () => {
-  const { post } = start({ ...board, couriers: [{ ...shift, cash: 0 }] });
+  const { post } = start({ ...board, couriers: [{ ...shift, cash: 0, canHandOver: true }] });
   const dialog = await review();
   expect(dialog).toHaveTextContent('₺0,00');
   fireEvent.click(within(dialog).getByText(confirm));
@@ -89,9 +91,9 @@ it('gerçek sıfır tutarı vardiya kimliği ile doğrular', async () => {
 });
 
 it('son anda gelen tahsilatı yeni onay olmadan devretmez', async () => {
-  const { get, post } = start();
+  const { get, post } = start(checked);
   post.mockImplementationOnce(async () => {
-    get.mockResolvedValue({ ...board, couriers: [{ ...shift, cash: 17000 }] });
+    get.mockResolvedValue({ ...board, couriers: [{ ...shift, cash: 17000, canHandOver: true }] });
     throw new ApiError(409, 'Değişti', 'POS_COURIER_SHIFT_CHANGED');
   });
   fireEvent.click(within(await review()).getByText(confirm));

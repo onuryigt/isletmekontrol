@@ -1,0 +1,25 @@
+const dict: Record<string, string> = {
+  "Kurye vardiyaları": "Courier shifts",
+  "Vardiyaları yenile": "Refresh shifts",
+  "{active} aktif · bugün {daily} paket": "{active} active · {daily} deliveries today",
+  "{cash} nakit": "{cash} cash",
+  "Nakit tutarı doğrulanamıyor. Devir için yetkiliye başvurun.": "The cash amount cannot be verified. Ask a manager to handle the handover.",
+  "Vardiya aç": "Open shift",
+  "Nakdi devret": "Hand over cash",
+  "Nakdi devret ve kapat": "Hand over cash and close",
+  "Teslimat ayarlarından bir personeli kurye olarak seçin.": "Select a team member as a courier in the delivery settings.",
+  "Kurye nakdini devret": "Hand over courier cash",
+  "Kurye vardiyasını kapat": "Close courier shift",
+  "Devredilecek nakit · {cash}": "Cash to hand over · {cash}",
+  "Yoldaki {count} paket kuryenin üzerinde kalır ve teslim edildiği güne yazılır.": "{count} deliveries in transit stay with the courier and count towards the day they are delivered.",
+  "Nakit teslimini kontrol ettikten sonra onaylayın.": "Check the cash you received, then confirm.",
+  "Devri onayla": "Confirm handover",
+  "Vardiya bilgileri değişti. Güncel durumu kontrol edin.": "Shift details have changed. Check the current status.",
+  "Vardiya doğrulanamadı. Listeyi yenileyin.": "The shift could not be verified. Refresh the list.",
+  "İşlemi tekrarlamadan önce vardiyayı kontrol edin.": "Check the shift before trying again.",
+  "{name} vardiyasının nakdi ({cash}) daha önce devralınmış. Bu onayla yeni nakit kaydedilmedi.": "{name}’s shift cash ({cash}) was already collected. This confirmation did not record any new cash.",
+  "{name} nakdi devretti · {cash}.": "{name} handed over the cash · {cash}.",
+  "{name} vardiyası kapandı. Devredilecek nakit yoktu.": "{name}’s shift is closed. There was no cash to hand over.",
+  "{name} nakdi devretti. {count} paket yeni vardiyaya aktarıldı.": "{name} handed over the cash. {count} deliveries moved to the new shift."
+};
+export default dict;
