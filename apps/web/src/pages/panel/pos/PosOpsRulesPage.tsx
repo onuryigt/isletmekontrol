@@ -535,13 +535,17 @@ function RulesForm({ data, branchId, onDirtyChange }: { data: OpsAdmin; branchId
   /** İade kuralı onaycıya da uygulansın (yalnız işletme kapsamında; eski sunucuda yok). */
   const second = branchId ? undefined : data.refundSecondApproval;
   const [secondOn, setSecondOn] = useState(second?.enabled);
+  /** Alınmış ödemeyi silmek de aynı sınırda onay istesin. */
+  const voids = branchId ? undefined : data.paymentVoidApproval;
+  const [voidsOn, setVoidsOn] = useState(voids?.enabled);
   const [saved, setSaved] = useState(false);
   const save = useAccountMutation((api, body: object) => api.put('/pos/ops/rules', body), POS_OPS_INVALIDATE);
   const branch = (data.branches ?? []).find((b) => b.id === branchId);
   const key = (d: Record<string, RuleDraft>) =>
     JSON.stringify(data.rules.map((r) => [d[r.action]?.own, d[r.action]?.own ? [d[r.action]?.enabled ?? false, thresholdOf(d[r.action]?.threshold ?? '') ?? `?${d[r.action]?.threshold}`] : null]));
   const secondDirty = secondOn !== second?.enabled;
-  const dirty = secondDirty || key(draft) !== key(base);
+  const voidsDirty = voidsOn !== voids?.enabled;
+  const dirty = secondDirty || voidsDirty || key(draft) !== key(base);
   useReportDirty(dirty, onDirtyChange);
   const bad = data.rules.filter((r) => draft[r.action].own && thresholdOf(draft[r.action]?.threshold ?? '') === null);
   const problem = bad.length ? translate('{etiket} eşiğini TL olarak yazın (ör. 250 ya da 99,90; boş = her zaman).', { etiket: bad[0].label }) : null;
@@ -563,7 +567,7 @@ function RulesForm({ data, branchId, onDirtyChange }: { data: OpsAdmin; branchId
       if (branchId && !d.own) return { action: r.action, inherit: true };
       return { action: r.action, enabled: d.enabled, threshold: thresholdOf(d.threshold)! };
     });
-    save.mutate({ businessId: data.business.id, ...(branchId ? { branchId } : {}), rules, ...(secondDirty ? { refundSecondApproval: secondOn } : {}) }, { onSuccess: () => setSaved(true) });
+    save.mutate({ businessId: data.business.id, ...(branchId ? { branchId } : {}), rules, ...(secondDirty ? { refundSecondApproval: secondOn } : {}), ...(voidsDirty ? { paymentVoidApproval: voidsOn } : {}) }, { onSuccess: () => setSaved(true) });
   };
   const required = approverRequired(save.error);
   const noApprover = branchId ? branch?.approverCount === 0 : data.approverCount === 0;
@@ -657,6 +661,15 @@ function RulesForm({ data, branchId, onDirtyChange }: { data: OpsAdmin; branchId
                       onChange={(v) => { setSaved(false); save.reset(); setSecondOn(v); }}
                     />
                   )}
+                  {r.action === 'REFUND' && voids && d.enabled && (
+                    <PolicySwitch
+                      label={translate('Müdür alınmış ödemeyi silerken de onay istensin')}
+                      hint={voids.canTurnOff ? translate('Kapanmış satışın ödemesi ya da 15 dakikadan eski bir ödeme silinirken iadedeki eşik geçerlidir. Hesap sahibi onay beklemez.') : translate('Kapanmış satışın ödemesi ya da 15 dakikadan eski bir ödeme silinirken iadedeki eşik geçerlidir. Bu ayarı yalnız hesap sahibi kapatabilir.')}
+                      checked={!!voidsOn}
+                      disabled={save.isPending || (voids.enabled && !voids.canTurnOff)}
+                      onChange={(v) => { setSaved(false); save.reset(); setVoidsOn(v); }}
+                    />
+                  )}
                 </Box>
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0 }} flexWrap="wrap" useFlexGap>
                   {d.own && (
@@ -703,7 +716,7 @@ function RulesForm({ data, branchId, onDirtyChange }: { data: OpsAdmin; branchId
         <ErrorAlert error={save.error} />
       )}
       <RulesPreview businessId={data.business.id} branchId={branchId || undefined} rules={previewRules} labels={Object.fromEntries(data.rules.map((r) => [r.action, r.label]))} />
-      <SaveBar dirty={dirty} problem={problem} busy={save.isPending} saved={saved} label={translate('Kuralları kaydet')} onReset={() => { setDraft(base); setSecondOn(second?.enabled); }} />
+      <SaveBar dirty={dirty} problem={problem} busy={save.isPending} saved={saved} label={translate('Kuralları kaydet')} onReset={() => { setDraft(base); setSecondOn(second?.enabled); setVoidsOn(voids?.enabled); }} />
     </Box>
   );
 }

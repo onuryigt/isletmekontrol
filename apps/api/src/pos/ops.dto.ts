@@ -91,6 +91,8 @@ export class PutRulesDto {
   @IsArray() @ArrayMaxSize(APPROVAL_ACTIONS.length) @ValidateNested({ each: true }) @Type(() => RuleDto) rules!: RuleDto[];
   /** İade kuralı onay yetkisi olan kişiye de uygulansın (işletme ayarı; verilmezse değişmez). Yalnız hesap sahibi kapatır. */
   @IsOptional() @IsBoolean() refundSecondApproval?: boolean;
+  /** Alınmış ödemeyi silmek de iade sınırında onay istesin (işletme ayarı; verilmezse değişmez). Yalnız hesap sahibi kapatır. */
+  @IsOptional() @IsBoolean() paymentVoidApproval?: boolean;
 }
 
 export class PreviewRuleDto {

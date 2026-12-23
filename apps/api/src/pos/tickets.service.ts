@@ -774,8 +774,11 @@ export class PosTicketsService {
     });
   }
 
-  /** `relayedAt`: ana kasanın taşıdığı işlemin sınırlanmış anı (bkz. hub.service). */
-  async command(ctx: StaffCtx, id: string, dto: TicketCommandDto, relayedAt: Date | null = null) {
+  /**
+   * `relayedAt`: ana kasanın taşıdığı işlemin sınırlanmış anı (bkz. hub.service).
+   * `refundGated`: ödeme, iade kapısından geçmiş uygulama iadesi için siliniyor; ikinci kez onay sorulmaz.
+   */
+  async command(ctx: StaffCtx, id: string, dto: TicketCommandDto, relayedAt: Date | null = null, refundGated = false) {
     // POS-4: yerinde onay — PIN ayrı işlemde doğrulanır (hatalı deneme komut reddedilse de sayılır).
     let approver: MemberAccess | null = null;
     if (dto.approval) {
@@ -787,7 +790,7 @@ export class PosTicketsService {
     const proof = await paymentProof(this.db, ctx, id, dto);
     const after = emptyAfter();
     try {
-      const res = await this.db.run({ accountId: ctx.accountId }, (tx) => this.apply(tx, ctx, id, dto, approver, after, proof, relayedAt));
+      const res = await this.db.run({ accountId: ctx.accountId }, (tx) => this.apply(tx, ctx, id, dto, approver, after, proof, relayedAt, refundGated));
       if (!res.duplicate) {
         for (const o of res.others ?? []) this.events.publish(ctx.branchId, { type: 'ticket', ticketId: o.id, tableId: o.tableId, version: o.version });
         if (res.floor) this.events.publish(ctx.branchId, { type: 'floor' });
@@ -1363,7 +1366,7 @@ export class PosTicketsService {
     } catch (err) {
       if (err instanceof ApprovalNeeded) {
         const body = err.getResponse() as { code: string; action: string; amount: number; summary: string; reasons: string[]; percent?: number };
-        if (body.code === 'POS_APPROVAL_REQUIRED' || body.code === 'POS_NO_APPROVER') return { ...body, allows: err.allows };
+        if (body.code === 'POS_APPROVAL_REQUIRED' || body.code === 'POS_NO_APPROVER') return { ...body, allows: err.allows, ownerDecides: err.ownerDecides };
       }
       throw err;
     }
@@ -1393,6 +1396,7 @@ export class PosTicketsService {
     after: AfterOps = emptyAfter(),
     proof: PaymentProof = {},
     relayedAt: Date | null = null,
+    refundGated = false,
   ): Promise<{ ticket: TicketView; duplicate: boolean; addedLineIds?: string[]; menuChanged?: boolean; others?: { id: string; tableId: string | null; version: number }[]; floor?: boolean; eventId?: string; result?: Record<string, unknown>; undo?: UndoOffer }> {
     // Satır kilidi: aynı adisyona gelen eşzamanlı komutlar sırayla işlenir. İki adisyonu değiştiren
     // komutta iki satır kimlik sırasıyla kilitlenir (karşılıklı birleştirmede kilitlenme olmasın).
@@ -1475,7 +1479,7 @@ export class PosTicketsService {
           message: 'Bu adisyon için bekleyen cihaz iadesi sonuçlandırılmalı.', ticket: ticketView(t),
         });
       }
-      const env: PayEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, cardLaterAllowed: !!cfg.offline?.enabled && cfg.offline.cardLater, terminal: this.terminal, notifications: this.notifications, after, proof };
+      const env: PayEnv = { tx, ctx, t, dto, now, settings: cfg.settings, live: [...live], top: [...top], ticketData, effects, approver, event, host: this.host, role: cfg.role, cardLaterAllowed: !!cfg.offline?.enabled && cfg.offline.cardLater, terminal: this.terminal, notifications: this.notifications, after, proof, refundGated };
       payload = await runPayment(env);
     }
     // POS-6: mutfak komutları (gönder, marş, yeniden gönder, hesap fişi) ayrı dosyada.

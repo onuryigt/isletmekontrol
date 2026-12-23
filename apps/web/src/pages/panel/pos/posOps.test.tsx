@@ -364,6 +364,35 @@ describe('işlem kuralları sayfası', () => {
     expect(other).toHaveAccessibleDescription(/yalnız hesap sahibi kapatabilir/);
   });
 
+  it('ödeme silme onayı ayrı ayardır: iade onayının yanında, kendi başına kapanır; sahip olmayan kapatamaz, eski sunucuda görünmez', async () => {
+    const user = userEvent.setup();
+    const withRefund = (patch: object) => {
+      const base = ops({ refundSecondApproval: { enabled: true, canTurnOff: true }, ...patch });
+      return { ...base, rules: base.rules.map((r) => (r.action === 'REFUND' ? { ...r, enabled: true, threshold: 50000 } : r)) };
+    };
+    const name = 'Müdür alınmış ödemeyi silerken de onay istensin';
+    const open = async (patch: object) => {
+      const app = renderApp(`${RULES}?sekme=onay`, { ...signedIn, routes: routes({ 'GET /pos/ops': withRefund(patch), 'PUT /pos/ops/rules': { ok: true } }) });
+      return { ...app, refund: within(await screen.findByRole('listitem', { name: 'İade' })) };
+    };
+    const a = await open({ paymentVoidApproval: { enabled: true, canTurnOff: true } });
+    const sw = a.refund.getByRole('switch', { name });
+    expect(sw).toBeChecked();
+    expect(sw).toHaveAccessibleDescription(/15 dakikadan eski.*Hesap sahibi onay beklemez/);
+    await user.click(sw);
+    await user.click(screen.getByRole('button', { name: 'Kuralları kaydet' }));
+    await waitFor(() => expect(a.api.find('PUT', '/pos/ops/rules')).toHaveLength(1));
+    const body = a.api.find('PUT', '/pos/ops/rules')[0].body;
+    expect(body.paymentVoidApproval).toBe(false);
+    expect(body).not.toHaveProperty('refundSecondApproval');
+    a.unmount();
+    const b = await open({ paymentVoidApproval: { enabled: true, canTurnOff: false } });
+    expect(b.refund.getByRole('switch', { name })).toBeDisabled();
+    b.unmount();
+    const c = await open({});
+    expect(c.refund.queryByRole('switch', { name })).toBeNull();
+  });
+
   it('rol limitlerinde boş alan null (sınırsız) gider; onaycı rol düzenlenmez', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(`${RULES}?sekme=limitler`, { ...signedIn, routes: routes({ 'PUT /pos/ops/limits': { ok: true } }) });

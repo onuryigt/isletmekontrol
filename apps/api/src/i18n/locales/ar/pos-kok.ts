@@ -933,9 +933,15 @@ const sozluk: Record<string, string> = {
   "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "يمكن إرسال {REPLAY_MAX_OPS} عملية كحد أقصى في المرة الواحدة.",
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "يمكن أن يحتوي سجل المزامنة على {SYNC_DETAIL_MAX} إدخالًا كحد أقصى.",
   "İade onayını yalnız hesap sahibi gevşetebilir ya da kapatabilir.": "لا يمكن تخفيف موافقة المرتجع أو إيقافها إلا لصاحب الحساب.",
-  "Bu kişi iade onayı veriyor. PIN'ini yalnız kendisi ya da hesap sahibi belirleyebilir.": "هذا الشخص يوافق على المرتجعات. لا يمكن تعيين رمز PIN الخاص به إلا له أو لصاحب الحساب.",
+  "Bu kişi iade ya da ödeme silme onayı veriyor. PIN'ini yalnız kendisi ya da hesap sahibi belirleyebilir.": "هذا الشخص يوافق على المرتجعات أو حذف المدفوعات. لا يمكن تعيين رمز PIN الخاص به إلا له أو لصاحب الحساب.",
   "İadede ikinci onay işletme ayarıdır; şubeye özel seçilemez.": "الموافقة الثانية على المرتجع إعداد على مستوى المنشأة؛ لا يمكن تحديدها لفرع بعينه.",
   "İade için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu iadeyi hesap sahibi yapabilir.": "المرتجع يحتاج إلى موافقة، لكن لا يوجد معتمِد لديه رمز PIN. يمكن لصاحب الحساب إجراء هذا المرتجع.",
+  "Ödeme silmede ikinci onay işletme ayarıdır; şubeye özel seçilemez.": "الموافقة الثانية على حذف المدفوعات إعداد على مستوى المنشأة؛ لا يمكن تحديدها لفرع بعينه.",
+  "Ödeme silmede ikinci onayı yalnız hesap sahibi kapatabilir.": "لا يمكن إيقاف الموافقة الثانية على حذف المدفوعات إلا لصاحب الحساب.",
+  "Ödemeyi silmek için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu ödemeyi hesap sahibi silebilir.": "حذف الدفعة يحتاج إلى موافقة، لكن لا يوجد معتمِد لديه رمز PIN. يمكن لصاحب الحساب حذف هذه الدفعة.",
+  "Alınmış ödemeyi silmek iade gibidir: {tutar} ve üstü onay ister.": "حذف دفعة مستلمة يُعامل كالمرتجع: يتطلب موافقة ابتداءً من {tutar}.",
+  "Alınmış ödemeyi silmek iade gibidir: her zaman onay ister.": "حذف دفعة مستلمة يُعامل كالمرتجع: يتطلب موافقة دائمًا.",
+  "Bu satışta bugün iade edilen ve silinen ödemelerin toplamı {tutar} oluyor.": "يصبح مجموع المدفوعات المرتجعة والمحذوفة اليوم في هذا البيع {tutar}.",
 };
 
 export default sozluk;

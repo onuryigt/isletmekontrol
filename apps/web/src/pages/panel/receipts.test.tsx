@@ -959,6 +959,32 @@ describe('POS fişi: panelden düzeltme (POS-5)', () => {
     expect(open.api.find('POST', `/pos-admin/tickets/${TICKET}/lines/l1/remove`)[0].body).toEqual({ reason: 'Müşteri vazgeçti', reasonNote: null, quantity: 1 });
   });
 
+  it('ödeme silmek onay isterse onay penceresi açılır; aynı silme başka yetkilinin PIN\'iyle yeniden gider', async () => {
+    const user = userEvent.setup();
+    const path = `/pos-admin/tickets/${TICKET}/payments/p1/void`;
+    let sent = 0;
+    const { api } = renderApp(`/panel/fisler?fis=${SALE_P}`, {
+      ...signedIn,
+      routes: posRoutes({
+        [`POST ${path}`]: () => sent++
+          ? { ticket: ticket().ticket }
+          : reply(403, { code: 'POS_APPROVAL_REQUIRED', message: 'Ödeme silme için yönetici onayı gerekli.', approvalRequired: true, action: 'PAYMENT_DELETE', actionLabel: 'Ödeme silme', amount: 6_000, reasons: ['RULE'], details: ['Alınmış ödemeyi silmek iade gibidir: 50,00 ₺ ve üstü onay ister.'], approvers: [{ membershipId: 'm2', name: 'Banu Yönetici' }] }),
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Nakit ödemesini sil' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ödemeyi sil' });
+    await user.click(within(dialog).getByLabelText(/Sebep/));
+    await user.click(await screen.findByRole('option', { name: 'Yanlış tutar' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Sil' }));
+    const ask = await screen.findByRole('dialog', { name: 'Yönetici onayı' });
+    expect(ask).toHaveTextContent('50,00 ₺ ve üstü onay ister');
+    for (const n of '9753') await user.click(within(ask).getByRole('button', { name: n }));
+    await user.click(within(ask).getByRole('button', { name: 'Onayla' }));
+    await waitFor(() => expect(api.find('POST', path)).toHaveLength(2));
+    expect(api.find('POST', path)[1].body).toEqual({ reason: 'Yanlış tutar', reasonNote: null, approval: { membershipId: 'm2', pin: '9753' } });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ödemeyi sil' })).not.toBeInTheDocument());
+  });
+
   it('listede açık POS adisyonunun kısmi ödemesi "toplamdan farklı" sayılmaz', async () => {
     renderApp('/panel/fisler', {
       ...signedIn,

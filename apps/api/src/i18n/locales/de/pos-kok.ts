@@ -910,9 +910,15 @@ const sozluk: Record<string, string> = {
   "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "Sie können maximal {REPLAY_MAX_OPS} Vorgänge auf einmal senden.",
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "Das Synchronisationsprotokoll darf maximal {SYNC_DETAIL_MAX} Einträge enthalten.",
   "İade onayını yalnız hesap sahibi gevşetebilir ya da kapatabilir.": "Nur der Kontoinhaber kann die Freigabe von Erstattungen lockern oder ausschalten.",
-  "Bu kişi iade onayı veriyor. PIN'ini yalnız kendisi ya da hesap sahibi belirleyebilir.": "Diese Person gibt Erstattungen frei. Nur sie selbst oder der Kontoinhaber kann ihre PIN festlegen.",
+  "Bu kişi iade ya da ödeme silme onayı veriyor. PIN'ini yalnız kendisi ya da hesap sahibi belirleyebilir.": "Diese Person gibt Erstattungen oder das Löschen von Zahlungen frei. Nur sie selbst oder der Kontoinhaber kann ihre PIN festlegen.",
   "İadede ikinci onay işletme ayarıdır; şubeye özel seçilemez.": "Die zweite Freigabe bei Erstattungen gilt für den ganzen Betrieb und kann nicht pro Filiale gewählt werden.",
   "İade için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu iadeyi hesap sahibi yapabilir.": "Die Erstattung braucht eine Freigabe, aber es gibt keine freigebende Person mit PIN. Der Kontoinhaber kann diese Erstattung vornehmen.",
+  "Ödeme silmede ikinci onay işletme ayarıdır; şubeye özel seçilemez.": "Die zweite Freigabe beim Löschen von Zahlungen gilt für den ganzen Betrieb und kann nicht pro Filiale gewählt werden.",
+  "Ödeme silmede ikinci onayı yalnız hesap sahibi kapatabilir.": "Nur der Kontoinhaber kann die zweite Freigabe beim Löschen von Zahlungen ausschalten.",
+  "Ödemeyi silmek için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu ödemeyi hesap sahibi silebilir.": "Das Löschen der Zahlung braucht eine Freigabe, aber es gibt keine freigebende Person mit PIN. Der Kontoinhaber kann diese Zahlung löschen.",
+  "Alınmış ödemeyi silmek iade gibidir: {tutar} ve üstü onay ister.": "Das Löschen einer erhaltenen Zahlung gilt wie eine Erstattung: Ab {tutar} ist eine Freigabe erforderlich.",
+  "Alınmış ödemeyi silmek iade gibidir: her zaman onay ister.": "Das Löschen einer erhaltenen Zahlung gilt wie eine Erstattung: Es ist immer eine Freigabe erforderlich.",
+  "Bu satışta bugün iade edilen ve silinen ödemelerin toplamı {tutar} oluyor.": "Die heute bei diesem Verkauf erstatteten und gelöschten Zahlungen ergeben zusammen {tutar}.",
 };
 
 export default sozluk;

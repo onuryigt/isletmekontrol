@@ -38,7 +38,7 @@ import { effectivePrice } from './catalog.service';
 import { applyChannel } from './delivery/channels';
 import { lineTotal } from './money';
 import { loadMenuDefs } from './option-defs';
-import type { TicketCommandDto } from './pos.dto';
+import type { ApprovalPinDto, TicketCommandDto } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { applyDuePrices } from './price-schedule';
 import { type ResolvedChild, resolveSelection, SelectionError } from './selection';
@@ -499,10 +499,10 @@ export class PosPanelTicketsService {
   }
 
   /** Ödeme sil (yalnız açık adisyonda; motor kuralları). */
-  async voidPayment(access: Access, id: string, paymentId: string, body: ReasonBody) {
+  async voidPayment(access: Access, id: string, paymentId: string, body: ReasonBody & { approval?: ApprovalPinDto }) {
     const { t, ctx } = await this.prepare(access, id, 'POS_PAYMENT_VOID', { money: true });
     try {
-      const res = await this.run(ctx, id, t.version, { type: 'PAYMENT_VOID', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null } as TicketCommandDto);
+      const res = await this.run(ctx, id, t.version, { type: 'PAYMENT_VOID', paymentId, reason: body.reason, reasonNote: body.reasonNote ?? null, ...(body.approval ? { approval: body.approval } : {}) } as TicketCommandDto);
       return { ticket: res.ticket };
     } finally {
       await this.release(ctx, id);

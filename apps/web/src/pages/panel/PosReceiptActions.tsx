@@ -58,6 +58,7 @@ import {
   TICKET_STATUS_TEXT,
   useAdminTicket,
 } from '../../lib/posPayments';
+import { useApproval } from '../pos/payment/useApproval';
 import { financeQs } from '../../lib/finance';
 import { useAccountMutation } from '../../lib/queries';
 import { useSession } from '../../lib/session';
@@ -558,9 +559,11 @@ function ReasonDialog({ target, onClose }: { target: ReasonTarget; onClose(): vo
   const [note, setNote] = useState('');
   const [qty, setQty] = useState(target.kind === 'remove' ? String(target.max) : '');
   const [problem, setProblem] = useState<string | null>(null);
-  const run = useAccountMutation((api, body: Record<string, unknown>) => {
+  // Alınmış ödemeyi silmek onay isteyebilir; onay penceresinden vazgeçilirse null döner ve bu pencere açık kalır.
+  const approval = useApproval(null);
+  const run = useAccountMutation((api, body: Record<string, unknown>): Promise<unknown> => {
     if (target.kind === 'remove') return api.post(`/pos-admin/tickets/${target.ticketId}/lines/${target.lineId}/remove`, body);
-    if (target.kind === 'void') return api.post(`/pos-admin/tickets/${target.ticketId}/payments/${target.paymentId}/void`, body);
+    if (target.kind === 'void') return approval.run((ok) => api.post<object>(`/pos-admin/tickets/${target.ticketId}/payments/${target.paymentId}/void`, { ...body, ...(ok ? { approval: ok } : {}) }), target.label);
     return api.post(`/pos-admin/tickets/${target.ticketId}/reopen`, body);
   }, POS_ADMIN_TICKET_INVALIDATE);
   const titleId = useId();
@@ -576,44 +579,47 @@ function ReasonDialog({ target, onClose }: { target: ReasonTarget; onClose(): vo
       if (n !== target.max) body.quantity = n;
     }
     setProblem(null);
-    run.mutate(body, { onSuccess: onClose });
+    run.mutate(body, { onSuccess: (done) => { if (target.kind !== 'void' || done) onClose(); } });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby={titleId}>
-      <form onSubmit={submit} noValidate>
-        <DialogTitle id={titleId}>{translate(copy.title)}</DialogTitle>
-        <DialogContent>
-          {subject && <Typography sx={{ fontWeight: 600, mb: 1 }}>{subject}</Typography>}
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            {translate(copy.hint)}
-          </Typography>
-          <Stack spacing={2}>
-            <TextField select label={translate('Sebep')} value={reason} onChange={(e) => setReason(e.target.value)} required>
-              {copy.reasons.map((r) => (
-                <MenuItem key={r} value={r}>
-                  {translate(r)}
-                </MenuItem>
-              ))}
-            </TextField>
-            <TextField label={translate('Açıklama')} value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} multiline minRows={2} required={reason === 'Diğer'} />
-            {target.kind === 'remove' && target.max > 1 && (
-              <TextField label={translate('Adet')} value={qty} onChange={(e) => setQty(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 8 } }} helperText={translate('En çok {toLocaleString}', { toLocaleString: numberFormat().format(target.max) })} />
-            )}
-            {problem && (
-              <Alert severity="error" role="alert">
-                {problem}
-              </Alert>
-            )}
-            <ErrorAlert error={run.error} />
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
-          <Button type="submit" variant="contained" color={target.kind === 'reopen' ? 'primary' : 'error'} disabled={run.isPending}>
-            {translate(copy.action)}
-          </Button>
-        </DialogActions>
-      </form>
-    </Dialog>
+    <>
+      <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby={titleId}>
+        <form onSubmit={submit} noValidate>
+          <DialogTitle id={titleId}>{translate(copy.title)}</DialogTitle>
+          <DialogContent>
+            {subject && <Typography sx={{ fontWeight: 600, mb: 1 }}>{subject}</Typography>}
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              {translate(copy.hint)}
+            </Typography>
+            <Stack spacing={2}>
+              <TextField select label={translate('Sebep')} value={reason} onChange={(e) => setReason(e.target.value)} required>
+                {copy.reasons.map((r) => (
+                  <MenuItem key={r} value={r}>
+                    {translate(r)}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField label={translate('Açıklama')} value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} multiline minRows={2} required={reason === 'Diğer'} />
+              {target.kind === 'remove' && target.max > 1 && (
+                <TextField label={translate('Adet')} value={qty} onChange={(e) => setQty(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 8 } }} helperText={translate('En çok {toLocaleString}', { toLocaleString: numberFormat().format(target.max) })} />
+              )}
+              {problem && (
+                <Alert severity="error" role="alert">
+                  {problem}
+                </Alert>
+              )}
+              <ErrorAlert error={run.error} />
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+            <Button type="submit" variant="contained" color={target.kind === 'reopen' ? 'primary' : 'error'} disabled={run.isPending}>
+              {translate(copy.action)}
+            </Button>
+          </DialogActions>
+        </form>
+      </Dialog>
+      {approval.layer}
+    </>
   );
 }

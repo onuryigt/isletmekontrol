@@ -135,7 +135,9 @@ describe('iadede ikinci onay', () => {
     const t = await paid([[k.items.buyuk, 1]]);
     expect((await cmd(k.W(), t, REFUND, 403)).reasons).toEqual(['PERMISSION', 'RULE']);
     expect((await cmd(k.M(), t, REFUND)).ticket.refundedTotal).toBe(100_000);
-    // Ayar kapalıyken kural eskisi gibi değiştirilir.
+    // Aynı sınırı kullanan ödeme silme onayı açıkken kuralı yine yalnız sahip gevşetir; ikisi de kapalıyken eskisi gibi değiştirilir.
+    expect((await put(boss, rule(70_000)).expect(403)).body.code).toBe('POS_REFUND_RULE_OWNER');
+    await put(k.A, { paymentVoidApproval: false }).expect(200);
     await put(boss, rule(70_000)).expect(200);
     await put(boss, { refundSecondApproval: true }).expect(200);
     expect((await k.db.query(`SELECT count(*)::int AS n FROM audit_logs WHERE account_id = $1 AND action = 'pos.refund_second_approval_on'`, [k.A.accountId])).rows[0].n).toBe(1);
@@ -165,10 +167,10 @@ describe('iadede ikinci onay', () => {
     const waiter = await k.kit.invite('Personel', [{ branchId: k.A.branchId }], 'Ece Kasa');
     await pin(k.manager, waiter.membershipId, '1597').expect(200);
     await pin(boss, boss.membershipId, '9753').expect(200);
-    // Kural kapalıyken ya da ikinci onay kapalıyken eskisi gibi.
+    // Kural kapalıyken ya da ikinci onayların ikisi de kapalıyken eskisi gibi.
     await put(k.A, rule(40_000, false)).expect(200);
     await pin(k.manager, boss.membershipId, '9753').expect(200);
-    await put(k.A, { ...rule(40_000), refundSecondApproval: false }).expect(200);
+    await put(k.A, { ...rule(40_000), refundSecondApproval: false, paymentVoidApproval: false }).expect(200);
     await pin(k.manager, boss.membershipId, '9753').expect(200);
   });
 });

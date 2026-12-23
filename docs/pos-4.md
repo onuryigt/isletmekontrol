@@ -94,7 +94,7 @@ Bir işlem üç sebepten yerinde onaya düşer:
 3. **Onay kuralı** (`PosApprovalRule`, işletme başına; POS-4b'den beri şube kuralı işletme kuralını ezer): Kardo'nun 7 işlemi + iade, eşik ve üstünde onay (0 = her zaman). Ödeme silme ve iade kuralları POS-5'le uygulanır.
 
 `POS_APPROVE` sahibinin durumu:
-- Kendi işleminde kurallardan ve limitlerden muaftır (Kardo'daki gibi); yine de işlemin yetkisi gerekir. **İade ayrıdır:** iade kuralı onaycıya da uygulanır (aşağıda "Büyük iadede ikinci onay").
+- Kendi işleminde kurallardan ve limitlerden muaftır (Kardo'daki gibi); yine de işlemin yetkisi gerekir. **İade ayrıdır:** iade kuralı onaycıya da uygulanır (aşağıda "Büyük iadede ikinci onay"). Alınmış ödemeyi silmek de aynı sınıra uyar ("Alınmış ödemeyi silmede ikinci onay").
 - Başkasının işlemini onaylayabilmesi için hem `POS_APPROVE` hem işlemin yetkisi gerekir.
 - Kendi işlemini onaylayamaz.
 
@@ -105,9 +105,32 @@ Bir işlem üç sebepten yerinde onaya düşer:
 - Hesap sahibi kendi iadesinde beklemez. Kural kapalıyken ya da toplam eşiğin altındayken hiçbir şey değişmez. Öteki işlemlerde onaycı muafiyeti sürer.
 - Kasada PIN'i olan başka onaycı yoksa onay penceresi bunu ve uzaktan kimin onaylayabileceğini yazar. Uzaktan onay için seçilen kişilerden uygun kimse kalmazsa istek hesap sahibine gider; hesap sahibi iade isteğini her zaman onaylayabilir.
 - Aynı kural kasa, telefon ve panelden uygulama ödemesi iadesinde (iptal edilen gel-al paketi dahil) geçerlidir. Paket adisyonu satış ekranından iade edilmez. Bir adisyona bağlanmamış uygulama ödemesi satış sayılmaz, kurala girmez. Panelde yalnız PIN'le onay vardır; PIN'li onaycı yoksa iadeyi hesap sahibi yapar.
-- Ayar onay kurallarıyla aynı yerde ve aynı yetkiyledir (işletme genelinde `POS_MANAGE`). Kuralın bağladığı kişi onu kendisi gevşetemesin diye, ayar açıkken kapatmak, iade kuralını kapatmak ya da eşiğini yükseltmek (şube kuralı ve uzaktan onay ayarındaki kural dahil) yalnız hesap sahibine açıktır: 403 `POS_REFUND_RULE_OWNER`. Açmak ve sıkılaştırmak serbesttir.
+- Ayar onay kurallarıyla aynı yerde ve aynı yetkiyledir (işletme genelinde `POS_MANAGE`). Kuralın bağladığı kişi onu kendisi gevşetemesin diye, ayar açıkken kapatmak, iade kuralını kapatmak ya da eşiğini yükseltmek (şube kuralı ve uzaktan onay ayarındaki kural dahil) yalnız hesap sahibine açıktır: 403 `POS_REFUND_RULE_OWNER`. Açmak ve sıkılaştırmak serbesttir. Kural ödeme silme onayıyla ortaktır: iki ayardan biri açıkken korunur.
 - Kural işlerken iade onayı verebilen kişinin PIN'ini yalnız kendisi ya da hesap sahibi belirler (403 `POS_APPROVER_PIN_OWNER`); yoksa müdür başka yetkiliye PIN yazıp kendi iadesini onun adına onaylardı. PIN kaldırmak serbesttir. Kural kapalıyken PIN yönetimi eskisi gibidir; kural açılmadan önce başkasının belirlediği PIN'leri kişiler yenilemelidir.
 - Açma ve kapatma işlem geçmişine yazılır (`pos.refund_second_approval_on`, `pos.refund_second_approval_off`).
+
+**Alınmış ödemeyi silmede ikinci onay** ("Müdür alınmış ödemeyi silerken de onay istensin", `PosOpsPolicy.paymentVoidApproval`, varsayılan açık). Kapanmış satışı yeniden açıp ödemeyi silmek, iade yapmadan aynı parayı kasadan çıkarır; bu yol iade sınırına bağlanır.
+
+Alınmış parayı hangi işlem azaltır:
+
+| İşlem | Para azalır mı | Neden |
+| --- | --- | --- |
+| Ödeme silme (`PAYMENT_VOID`; kasa ve panel) | evet | tek yol budur; onay burada istenir |
+| Yeniden açma (`REOPEN`) | hayır | ödemeler durur; burada sorulursa aynı iş için iki onay gerekirdi |
+| Ödeme düzenleme (`PAYMENT_EDIT`) | hayır | yalnız yöntem değişir, tutar aynı kalır |
+| Kalem iptali, indirim, ikram, servis kaldırma | hayır | toplam alınan paranın altına inemez (409 `TICKET_OVERPAID`); önce ödeme silinmelidir |
+| Adisyon iptali, birleştirme | hayır | ödemesi olan adisyonda yapılmaz |
+
+- **Hangi ödeme alınmış sayılır:** kapanmış satışla alınan her ödeme (yeniden açılmadan önce alınanlar) ve hiç kapanmamış adisyonda alınalı 15 dakikayı geçen ödeme. Süre, tam ödendiği halde açık bırakılan adisyondan ya da uzun oturan masadan sonradan para çıkarılmasını kapatır.
+- **Neden 15 dakika:** yanlış girilen tutar çoğunlukla hemen fark edilir; henüz kapanmamış adisyonda yeni girilen ödemeyi silip yeniden almak onay istemez. Yeniden açıldıktan sonra girilen ödeme de aynı biçimde düzeltilir. Bilinen sınır: bu süre içinde, kapanmamış adisyonda silinen ödeme bu kurala takılmaz; işlem günlüğünde görünür.
+- **Yanlış yöntem:** nakit yerine kart gibi düzeltmeler ödeme düzenleme ile onaysız yapılır, satışı yeniden açmak gerekmez. Silmek ise yeniden alınacağı söylense de onay ister, çünkü silme anında paranın geri alınacağı bilinemez. Kart cihazından geçen ödeme düzenlenemez; silinmesi parayı karta geri verir, onaya tabidir.
+- **Sınır ve toplam:** iade kuralının eşiği geçerlidir. Aynı satışta bugün yapılan iadeler ile silinen alınmış ödemeler birlikte toplanır; bu toplam iadede de kullanılır. Cihazın reddettiği silme ve onaysız düzeltilen yeni ödeme toplama girmez. Uygulama ödemesinin iadesi zaten iade kapısından geçer: ikinci kez sorulmaz, iki kez sayılmaz. Tahsil edilmeyen kayıtlar (Ödenmez, personel puanı) para değildir.
+- **Kim bekler:** hesap sahibi dışında herkes. Onayı `POS_APPROVE` ve `POS_PAYMENT_VOID` yetkisi olan başka biri verir. "Ödeme silme" kuralı ve yetki eksikliği eskisi gibi ayrıca işler; hepsi tek onayda birleşir.
+- **Eski kasa sürümü ve uzaktan onay:** işlem yine `PAYMENT_DELETE`tir, kasa bildiği onay penceresini açar. Uzaktan istek seçili onaycılara, uygun kimse yoksa hesap sahibine gider.
+- **Panel:** `POST /pos-admin/tickets/:id/payments/:paymentId/void` gövdesi isteğe bağlı `approval: { membershipId, pin }` alır. Eski panel sayfası nedeni hata olarak gösterir.
+- **Kesinti:** ödeme silme çevrimdışı kuyruğa alınan işlemlerden değildir; kuyruk bu kuralla karşılaşmaz.
+- **Ayar:** iade onayının yanındadır, işletme geneline aittir. Açmak serbest, kapatmak yalnız hesap sahibine açıktır (403 `POS_REFUND_RULE_OWNER`). Eşiği gevşetme ve onay verenin PIN'i için yukarıdaki korumalar bu ayar açıkken de geçerlidir. Geçmişe `pos.payment_void_approval_on` ve `pos.payment_void_approval_off` yazılır.
+- Ayar kapalıyken, iade kuralı kapalıyken ya da toplam sınırın altındayken ödeme silme eskisi gibidir. Gün sonu ve raporlar değişmez.
 
 Onay gerekirse 403 `POS_APPROVAL_REQUIRED` döner. Gövdede işlem, tutar, sebepler, açıklamalar ve onaylayabilecek kişiler (PIN'i olanlar) vardır. Terminal aynı komutu `approval: { membershipId, pin }` ile yeniden gönderir.
 
@@ -167,7 +190,7 @@ Stok (`stock-sales.service.ts`):
 | --- | --- |
 | `GET /pos/ops?businessId` | kuralların hepsi |
 | `PUT /pos/ops/policy` | servis ücreti, izinli indirim oranları, "yalnız tanımlı indirimler" |
-| `PUT /pos/ops/rules` | onay kuralları; `refundSecondApproval` (isteğe bağlı, yalnız işletme geneli) |
+| `PUT /pos/ops/rules` | onay kuralları; `refundSecondApproval` ve `paymentVoidApproval` (isteğe bağlı, yalnız işletme geneli) |
 | `PUT /pos/ops/limits` | rol limitleri |
 | `POST /pos/ops/reasons`, `PATCH /pos/ops/reasons/:id` | sebep ekle/değiştir |
 | `POST /pos/ops/reasons/defaults/:kind` | hazır listeyi kopyala |

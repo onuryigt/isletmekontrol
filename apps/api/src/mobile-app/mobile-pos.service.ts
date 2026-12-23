@@ -369,7 +369,7 @@ export class MobilePosService {
       await this.tickets.command(ctx, prep.ticketId, {
         clientOpId: opId('void:' + prep.ticketPaymentId), version: prep.t.version, type: 'PAYMENT_VOID', paymentId: prep.ticketPaymentId,
         reason: prep.reason, reasonNote: `Uygulama ödemesi geri alındı: ${why}`.slice(0, 200), ...(approval ? { approval } : {}),
-      } as TicketCommandDto);
+      } as TicketCommandDto, null, true);
     } finally {
       await this.tickets.unlock(ctx, prep.ticketId).catch(() => undefined);
     }
@@ -541,7 +541,7 @@ export class MobilePosService {
           } else {
             await this.tickets.command(ctx, ticketId, {
               clientOpId: opId(`part-void:${p.ticketPaymentId}`), version, type: 'PAYMENT_VOID', paymentId: p.ticketPaymentId!, reason: ticketReason, reasonNote: note, ...(approval ? { approval } : {}),
-            } as TicketCommandDto);
+            } as TicketCommandDto, null, true);
             ticketRef = p.ticketPaymentId;
             voided = true;
           }

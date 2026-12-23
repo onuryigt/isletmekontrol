@@ -935,9 +935,15 @@ const sozluk: Record<string, string> = {
   "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "За раз можно отправить не более {REPLAY_MAX_OPS} операций.",
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "Журнал синхронизации может содержать не более {SYNC_DETAIL_MAX} записей.",
   "İade onayını yalnız hesap sahibi gevşetebilir ya da kapatabilir.": "Ослабить или отключить подтверждение возврата может только владелец аккаунта.",
-  "Bu kişi iade onayı veriyor. PIN'ini yalnız kendisi ya da hesap sahibi belirleyebilir.": "Этот сотрудник подтверждает возвраты. Задать его PIN может только он сам или владелец аккаунта.",
+  "Bu kişi iade ya da ödeme silme onayı veriyor. PIN'ini yalnız kendisi ya da hesap sahibi belirleyebilir.": "Этот сотрудник подтверждает возвраты или удаление платежей. Задать его PIN может только он сам или владелец аккаунта.",
   "İadede ikinci onay işletme ayarıdır; şubeye özel seçilemez.": "Второе подтверждение возврата — настройка всего заведения; для отдельного филиала её выбрать нельзя.",
   "İade için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu iadeyi hesap sahibi yapabilir.": "Для возврата нужно подтверждение, но нет подтверждающего с PIN. Этот возврат может сделать владелец аккаунта.",
+  "Ödeme silmede ikinci onay işletme ayarıdır; şubeye özel seçilemez.": "Второе подтверждение удаления оплаты — настройка всего заведения; для отдельного филиала её выбрать нельзя.",
+  "Ödeme silmede ikinci onayı yalnız hesap sahibi kapatabilir.": "Отключить второе подтверждение удаления оплаты может только владелец аккаунта.",
+  "Ödemeyi silmek için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu ödemeyi hesap sahibi silebilir.": "Для удаления оплаты нужно подтверждение, но нет подтверждающего с PIN. Эту оплату может удалить владелец аккаунта.",
+  "Alınmış ödemeyi silmek iade gibidir: {tutar} ve üstü onay ister.": "Удаление полученной оплаты считается как возврат: от {tutar} нужно подтверждение.",
+  "Alınmış ödemeyi silmek iade gibidir: her zaman onay ister.": "Удаление полученной оплаты считается как возврат: подтверждение нужно всегда.",
+  "Bu satışta bugün iade edilen ve silinen ödemelerin toplamı {tutar} oluyor.": "Сумма возвращённых и удалённых сегодня оплат по этой продаже составит {tutar}.",
 };
 
 export default sozluk;

@@ -172,7 +172,7 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       const recipients = remoteApprovers(await membersWithAccess(tx, accountId), branch, gate.action, policy, m => {
         const device = deviceFor(policy, m.membershipId);
         return m.membershipId !== requesterId && gate.allows(m) && (!device || terminals.some(t => t.id === device));
-      }).map(m => m.membershipId);
+      }, gate.ownerDecides).map(m => m.membershipId);
       if (!recipients.length) throw required();
       const now = new Date();
       const daily = async (types: string[]) => {

@@ -120,6 +120,8 @@ export interface OpsAdmin {
   rules: OpsRule[];
   /** İade kuralı onay yetkisi olan kişiye de uygulanıyor mu (eski sunucuda yok). */
   refundSecondApproval?: { enabled: boolean; canTurnOff: boolean };
+  /** Alınmış ödemeyi silmek de iade sınırında onay istiyor mu (eski sunucuda yok). */
+  paymentVoidApproval?: { enabled: boolean; canTurnOff: boolean };
   limits: OpsRoleLimit[];
   mergeUndoMinutes: number;
   /** POS-4b: şube kuralları (o işlem için işletme kuralını ezer). */

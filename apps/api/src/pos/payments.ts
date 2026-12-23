@@ -43,6 +43,7 @@ import type { StaffCtx } from './pos-auth.service';
 import { priceOf, type Pricing } from './pricing';
 import { returnedPoints, type LoyaltySnapshot } from './loyalty-products';
 import { assertMethodLoyaltyAllowed } from './loyalty-pay';
+import { paidOut } from './refund-rule';
 import { pointsBack, quoteRefund, refundablePayments, serviceOf, sharesOf, type RefundLine } from './refund-quote';
 import { writeMirror } from './sales-bridge';
 import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
@@ -96,6 +97,8 @@ export interface PayEnv extends OpsEnv {
   after: AfterOps;
   /** Ayrı işlemde doğrulanan personel PIN'i ya da sadakat kodu. */
   proof?: PaymentProof;
+  /** Uygulama ödemesinin iadesi için siliniyor: iade kapısından geçti, tutarı iadelerde sayılır. */
+  refundGated?: boolean;
 }
 
 /** Ödemenin toplamlarını güncelleyen yerler (komut ya da terminal sonucu) için en dar bağlam. */
@@ -671,7 +674,9 @@ async function paymentVoid(env: PayEnv) {
   const p = findPayment(env, env.dto.paymentId);
   if (p.status !== 'SUCCESS') throw bad('POS_PAYMENT_STATE', p.status === 'PENDING' ? tmsg('Bekleyen ödeme silinmez; iptal edin.') : tmsg('Bu ödeme zaten geçersiz.'));
   const r = await takeReason(env, 'PAYMENT_VOID');
-  const approvalId = await gate(env, { action: 'PAYMENT_DELETE', amount: p.amount, summary: `Ödeme silme: ${p.name} ${tl(p.amount)} · ${r.reason ?? ''}` });
+  // Yeniden açma onay istemez; para burada, ödeme silinince çıkar ve bir kez sorulur.
+  const out = !env.refundGated && paidOut(p, env.t, now);
+  const approvalId = await gate(env, { action: 'PAYMENT_DELETE', amount: p.amount, paidOut: out, summary: `Ödeme silme: ${p.name} ${tl(p.amount)} · ${r.reason ?? ''}` });
   const device = TERMINAL_SOURCES.includes(p.source);
   if (device && !env.terminal.available) {
     throw conflict('POS_VOID_TERMINAL_UNAVAILABLE', tmsg('Cihazdan alınan ödeme iptal edilmeden önce ödeme cihazı bağlanmalı.'));
@@ -685,7 +690,7 @@ async function paymentVoid(env: PayEnv) {
   }
   env.event.amount = p.amount;
   await finishTotals(env, priceOf(env.t).total);
-  return { paymentId: p.id, kind: p.kind, name: p.name, amount: p.amount, tip: p.tip, reason: r.reason, ...(r.note ? { note: r.note } : {}), device };
+  return { paymentId: p.id, kind: p.kind, name: p.name, amount: p.amount, tip: p.tip, reason: r.reason, ...(r.note ? { note: r.note } : {}), device, ...(out ? { paidOut: true } : {}) };
 }
 
 async function paymentEdit(env: PayEnv) {

@@ -929,9 +929,15 @@ const sozluk: Record<string, string> = {
   "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "Un envoi peut contenir au maximum {REPLAY_MAX_OPS} opérations.",
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "Le journal de synchronisation peut contenir au maximum {SYNC_DETAIL_MAX} entrées.",
   "İade onayını yalnız hesap sahibi gevşetebilir ya da kapatabilir.": "Seul le titulaire du compte peut assouplir ou désactiver la validation des remboursements.",
-  "Bu kişi iade onayı veriyor. PIN'ini yalnız kendisi ya da hesap sahibi belirleyebilir.": "Cette personne valide les remboursements. Seuls elle-même ou le titulaire du compte peuvent définir son code PIN.",
+  "Bu kişi iade ya da ödeme silme onayı veriyor. PIN'ini yalnız kendisi ya da hesap sahibi belirleyebilir.": "Cette personne valide les remboursements ou la suppression de paiements. Seuls elle-même ou le titulaire du compte peuvent définir son code PIN.",
   "İadede ikinci onay işletme ayarıdır; şubeye özel seçilemez.": "La seconde validation des remboursements est un réglage de l’établissement ; elle ne se choisit pas par succursale.",
   "İade için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu iadeyi hesap sahibi yapabilir.": "Ce remboursement demande une validation, mais aucun validateur n’a de PIN. Le titulaire du compte peut faire ce remboursement.",
+  "Ödeme silmede ikinci onay işletme ayarıdır; şubeye özel seçilemez.": "La seconde validation pour supprimer un paiement est un réglage de l’établissement ; elle ne se choisit pas par succursale.",
+  "Ödeme silmede ikinci onayı yalnız hesap sahibi kapatabilir.": "Seul le titulaire du compte peut désactiver la seconde validation pour supprimer un paiement.",
+  "Ödemeyi silmek için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu ödemeyi hesap sahibi silebilir.": "La suppression du paiement demande une validation, mais aucun validateur n’a de PIN. Le titulaire du compte peut supprimer ce paiement.",
+  "Alınmış ödemeyi silmek iade gibidir: {tutar} ve üstü onay ister.": "Supprimer un paiement encaissé compte comme un remboursement : validation requise à partir de {tutar}.",
+  "Alınmış ödemeyi silmek iade gibidir: her zaman onay ister.": "Supprimer un paiement encaissé compte comme un remboursement : une validation est toujours requise.",
+  "Bu satışta bugün iade edilen ve silinen ödemelerin toplamı {tutar} oluyor.": "Les paiements remboursés et supprimés aujourd’hui sur cette vente totalisent {tutar}.",
 };
 
 export default sozluk;

@@ -929,9 +929,15 @@ const sozluk: Record<string, string> = {
   "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "Puedes enviar hasta {REPLAY_MAX_OPS} operaciones a la vez.",
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "El registro de sincronización admite hasta {SYNC_DETAIL_MAX} entradas.",
   "İade onayını yalnız hesap sahibi gevşetebilir ya da kapatabilir.": "Solo el titular de la cuenta puede flexibilizar o desactivar la aprobación de reembolsos.",
-  "Bu kişi iade onayı veriyor. PIN'ini yalnız kendisi ya da hesap sahibi belirleyebilir.": "Esta persona aprueba reembolsos. Solo ella misma o el titular de la cuenta puede establecer su PIN.",
+  "Bu kişi iade ya da ödeme silme onayı veriyor. PIN'ini yalnız kendisi ya da hesap sahibi belirleyebilir.": "Esta persona aprueba reembolsos o la eliminación de pagos. Solo ella misma o el titular de la cuenta puede establecer su PIN.",
   "İadede ikinci onay işletme ayarıdır; şubeye özel seçilemez.": "La segunda aprobación de reembolsos es un ajuste del negocio; no se puede elegir por sucursal.",
   "İade için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu iadeyi hesap sahibi yapabilir.": "Este reembolso requiere aprobación, pero no hay ningún aprobador con PIN. El titular de la cuenta puede hacer este reembolso.",
+  "Ödeme silmede ikinci onay işletme ayarıdır; şubeye özel seçilemez.": "La segunda aprobación para eliminar pagos es un ajuste del negocio; no se puede elegir por sucursal.",
+  "Ödeme silmede ikinci onayı yalnız hesap sahibi kapatabilir.": "Solo el titular de la cuenta puede desactivar la segunda aprobación para eliminar pagos.",
+  "Ödemeyi silmek için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu ödemeyi hesap sahibi silebilir.": "Eliminar el pago requiere aprobación, pero no hay ningún aprobador con PIN. El titular de la cuenta puede eliminar este pago.",
+  "Alınmış ödemeyi silmek iade gibidir: {tutar} ve üstü onay ister.": "Eliminar un pago recibido cuenta como un reembolso: a partir de {tutar} requiere aprobación.",
+  "Alınmış ödemeyi silmek iade gibidir: her zaman onay ister.": "Eliminar un pago recibido cuenta como un reembolso: siempre requiere aprobación.",
+  "Bu satışta bugün iade edilen ve silinen ödemelerin toplamı {tutar} oluyor.": "Los pagos reembolsados y eliminados hoy en esta venta suman {tutar}.",
 };
 
 export default sozluk;

@@ -901,9 +901,15 @@ const sozluk: Record<string, string> = {
   "Bir gönderimde en çok {REPLAY_MAX_OPS} işlem olabilir.": "You can submit up to {REPLAY_MAX_OPS} operations at once.",
   "Eşitleme günlüğünde en çok {SYNC_DETAIL_MAX} kayıt olabilir.": "The sync log can contain up to {SYNC_DETAIL_MAX} entries.",
   "İade onayını yalnız hesap sahibi gevşetebilir ya da kapatabilir.": "Only the account owner can loosen or turn off refund approval.",
-  "Bu kişi iade onayı veriyor. PIN'ini yalnız kendisi ya da hesap sahibi belirleyebilir.": "This person approves refunds. Only they or the account owner can set their PIN.",
+  "Bu kişi iade ya da ödeme silme onayı veriyor. PIN'ini yalnız kendisi ya da hesap sahibi belirleyebilir.": "This person approves refunds or payment deletions. Only they or the account owner can set their PIN.",
   "İadede ikinci onay işletme ayarıdır; şubeye özel seçilemez.": "Second approval for refunds is a business setting; it cannot be chosen per branch.",
   "İade için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu iadeyi hesap sahibi yapabilir.": "This refund needs approval, but there is no approver with a PIN. The account owner can make this refund.",
+  "Ödeme silmede ikinci onay işletme ayarıdır; şubeye özel seçilemez.": "Second approval for deleting payments is a business setting; it cannot be chosen per branch.",
+  "Ödeme silmede ikinci onayı yalnız hesap sahibi kapatabilir.": "Only the account owner can turn off second approval for deleting payments.",
+  "Ödemeyi silmek için onay gerekli, ancak PIN'i tanımlı bir onaycı yok. Bu ödemeyi hesap sahibi silebilir.": "Deleting this payment needs approval, but there is no approver with a PIN. The account owner can delete this payment.",
+  "Alınmış ödemeyi silmek iade gibidir: {tutar} ve üstü onay ister.": "Deleting a received payment counts like a refund: {tutar} and above needs approval.",
+  "Alınmış ödemeyi silmek iade gibidir: her zaman onay ister.": "Deleting a received payment counts like a refund: it always needs approval.",
+  "Bu satışta bugün iade edilen ve silinen ödemelerin toplamı {tutar} oluyor.": "Payments refunded and deleted today on this sale add up to {tutar}.",
 };
 
 export default sozluk;

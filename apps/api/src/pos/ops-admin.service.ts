@@ -22,7 +22,7 @@ import { CreateDiscountDto, CreatePromotionDto, UpdatePromotionDto, CreateReason
 import type { StaffCtx } from './pos-auth.service';
 import { approversFor, canApprove, opsPolicy, pinHolders, reasonOptions } from './ticket-ops';
 import { resolveRule, suspiciousFlags } from './approvals';
-import { assertRefundRuleKept, refundRuleOwnerOnly, refundSecondApproval } from './refund-rule';
+import { assertRefundRuleKept, refundRuleOwnerOnly, secondApprovals } from './refund-rule';
 import { assertCouponFree, checkPromoScope, couponClash, promoData, promotionRows } from './promo-admin';
 import { autoPromotions } from './promo-ops';
 import { tmsg } from '../i18n/msg';
@@ -122,6 +122,7 @@ export class PosOpsService {
       const ruleOf = new Map(rules.map((r) => [r.action, r]));
       const limitOf = new Map(limits.map((l) => [l.roleId, l]));
       const policyRow = await tx.posOpsPolicy.findUnique({ where: { businessId }, select: { updatedByName: true, updatedAt: true } });
+      const second = await secondApprovals(tx, businessId);
       return {
         business: { id: b.id, name: b.name },
         policy: { ...policy, ...(await pos5Policy(tx, businessId)), updatedByName: policyRow?.updatedByName ?? null, updatedAt: policyRow?.updatedAt ?? null },
@@ -155,7 +156,9 @@ export class PosOpsService {
           return { action: a, label: APPROVAL_ACTION_LABEL[a], enabled: r?.enabled ?? false, threshold: r?.threshold ?? 0, permission: ACTION_PERMISSION[a], laterStage: null, updatedByName: r?.updatedByName ?? null, updatedAt: r?.updatedAt ?? null };
         }),
         /** İade kuralı onaycıya da uygulanıyor mu; kapatmak hesap sahibine kalır. */
-        refundSecondApproval: { enabled: await refundSecondApproval(tx, businessId), canTurnOff: access.isOwner },
+        refundSecondApproval: { enabled: second.refundSecondApproval, canTurnOff: access.isOwner },
+        /** Alınmış ödemeyi silmek iade sınırında onay istiyor mu; kapatmak hesap sahibine kalır. */
+        paymentVoidApproval: { enabled: second.paymentVoidApproval, canTurnOff: access.isOwner },
         limits: roles
           .filter((r) => !r.isOwner && r.permissions.some((p) => p.permission === 'POS_SELL'))
           .map((r) => {
@@ -405,16 +408,21 @@ export class PosOpsService {
         }
       }
       const by = await actorName(tx, access);
-      const second = dto.refundSecondApproval;
-      if (second !== undefined) {
-        if (branchId) throw bad('POS_RULE_INVALID', tmsg('İadede ikinci onay işletme ayarıdır; şubeye özel seçilemez.'));
-        const from = await refundSecondApproval(tx, dto.businessId);
-        if (from && !second && !access.isOwner) throw refundRuleOwnerOnly();
-        if (from !== second) {
-          await tx.posOpsPolicy.upsert({ where: { businessId: dto.businessId }, create: { accountId: access.accountId, businessId: dto.businessId, refundSecondApproval: second, updatedByName: by }, update: { refundSecondApproval: second, updatedByName: by } });
-          await audit(tx, access, { action: second ? 'pos.refund_second_approval_on' : 'pos.refund_second_approval_off', entityType: 'Business', entityId: dto.businessId, meta: { from, to: second } });
-        }
-      }
+      const before = await secondApprovals(tx, dto.businessId);
+      const switchTo = async (field: keyof typeof before, to: boolean | undefined, log: 'pos.refund_second_approval' | 'pos.payment_void_approval', text: { branch: string; owner?: string }) => {
+        if (to === undefined) return;
+        if (branchId) throw bad('POS_RULE_INVALID', text.branch);
+        const from = before[field];
+        if (from && !to && !access.isOwner) throw refundRuleOwnerOnly(text.owner);
+        if (from === to) return;
+        await tx.posOpsPolicy.upsert({ where: { businessId: dto.businessId }, create: { accountId: access.accountId, businessId: dto.businessId, [field]: to, updatedByName: by }, update: { [field]: to, updatedByName: by } });
+        await audit(tx, access, { action: `${log}_${to ? 'on' : 'off'}`, entityType: 'Business', entityId: dto.businessId, meta: { from, to } });
+      };
+      await switchTo('refundSecondApproval', dto.refundSecondApproval, 'pos.refund_second_approval', { branch: tmsg('İadede ikinci onay işletme ayarıdır; şubeye özel seçilemez.') });
+      await switchTo('paymentVoidApproval', dto.paymentVoidApproval, 'pos.payment_void_approval', {
+        branch: tmsg('Ödeme silmede ikinci onay işletme ayarıdır; şubeye özel seçilemez.'),
+        owner: tmsg('Ödeme silmede ikinci onayı yalnız hesap sahibi kapatabilir.'),
+      });
       const refund = dto.rules.find((r) => r.action === 'REFUND');
       if (refund) {
         await assertRefundRuleKept(tx, access, dto.businessId, {

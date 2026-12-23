@@ -8929,6 +8929,8 @@ model PosOpsPolicy {
   staffNoFreeExtras       Boolean  @default(false) @map("staff_no_free_extras")
   /// İade kuralı onay yetkisi olan kişiye de uygulanır (hesap sahibi hariç).
   refundSecondApproval    Boolean  @default(true) @map("refund_second_approval")
+  /// Alınmış ödemeyi silmek iade sınırında onay ister, onay yetkisi olan kişiden de (hesap sahibi hariç).
+  paymentVoidApproval     Boolean  @default(true) @map("payment_void_approval")
   updatedByName           String?  @map("updated_by_name")
   createdAt               DateTime @default(now()) @map("created_at")
   updatedAt               DateTime @updatedAt @map("updated_at")
