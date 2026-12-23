@@ -13,6 +13,7 @@ import { INestApplication } from '@nestjs/common';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { unzipSync } from 'fflate';
 import { Client } from 'pg';
 import request from 'supertest';
 
@@ -1112,6 +1113,45 @@ describe('gider ve kasa', () => {
       const csv = await api(A).get('/finance/reports/closing-expenses/export').query({ from: D3, to: D0, format: 'csv' }).expect(200);
       expect(csv.text).toContain('Pazar alışverişi');
       expect(csv.text).toContain('Günün kasa farkı');
+    });
+
+    it('kasa giderleri kategoriye ve açıklamaya göre toplanır; 366 gün açılır; Excel satırları taşır', async () => {
+      const older = istDay(41);
+      const newer = istDay(40);
+      const add = async (businessDate: string, category: string, description: string | undefined, amount: number, paymentMethod = 'CASH_REGISTER') => {
+        await api(A).post('/finance/expenses').send({ branchId: A.branchId, categoryId: cat[category], businessDate, description, amount, paymentMethod }).expect(201);
+      };
+      await add(older, 'Malzeme ve hammadde', 'Su  Damacana', 4_000);
+      await add(newer, 'Diğer', 'su damacana', 2_000);
+      await add(newer, 'Diğer', undefined, 1_500);
+      await add(newer, 'Malzeme ve hammadde', 'Ekmek', 2_500);
+      // Kasadan ödenmeyen gider bu rapora girmez.
+      await add(newer, 'Diğer', 'Ekmek', 9_000, 'BANK_TRANSFER');
+      const q = { from: older, to: newer };
+      const res = (await api(A).get('/finance/reports/closing-expenses').query(q).expect(200)).body;
+      expect(res.total).toMatchObject({ amount: 10_000, count: 4 });
+      expect(res.byCategory).toEqual([{ name: 'Malzeme ve hammadde', amount: 6_500, count: 2, sharePct: 65 }, { name: 'Diğer', amount: 3_500, count: 2, sharePct: 35 }]);
+      // Büyük/küçük harf ve boşluk farkı aynı açıklamadır.
+      expect(res.byDescription.map((d: any) => [d.name.toLocaleLowerCase('tr'), d.amount, d.count, d.categories, d.sharePct])).toEqual([
+        ['su damacana', 6_000, 2, ['Diğer', 'Malzeme ve hammadde'], 60],
+        ['ekmek', 2_500, 1, ['Malzeme ve hammadde'], 25],
+        ['açıklama yok', 1_500, 1, ['Diğer'], 15],
+      ]);
+
+      const file = await api(A).get('/finance/reports/closing-expenses/export').query({ ...q, format: 'xlsx' }).buffer(true).parse((r, cb) => {
+        const chunks: Buffer[] = [];
+        r.on('data', (c: Buffer) => chunks.push(c));
+        r.on('end', () => cb(null, Buffer.concat(chunks)));
+      }).expect(200);
+      const xml = Buffer.from(unzipSync(new Uint8Array(file.body as Buffer))['xl/worksheets/sheet1.xml']).toString('utf8');
+      const rows = [...xml.matchAll(/<row [^>]*>(.*?)<\/row>/gs)].map((r) => [...r[1].matchAll(/<(?:t|v)(?: [^>]*)?>(.*?)<\/(?:t|v)>/gs)].map((c) => c[1]));
+      expect(rows[0]).toEqual(expect.arrayContaining(['Kategori', 'Açıklama', 'Tutar (TL)']));
+      expect(rows).toHaveLength(5);
+      expect(rows[1]).toEqual(expect.arrayContaining([older, 'Malzeme ve hammadde', '40']));
+
+      const span = (from: string) => api(A).get('/finance/reports/closing-expenses').query({ from, to: D0 });
+      expect((await span(istDay(365)).expect(200)).body.total.count).toBeGreaterThanOrEqual(4);
+      expect((await span(istDay(366)).expect(400)).body.message).toContain('366');
     });
 
     it('tahmini kâr: ciro - gider - sabit maliyet - personel maliyeti; muhasebe olmadığı yazılır', async () => {

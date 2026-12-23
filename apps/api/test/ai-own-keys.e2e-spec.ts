@@ -158,6 +158,21 @@ describe('kendi yapay zekâ anahtarı', () => {
     await api(A).post('/ai/ask').send({ text: preset.question, tool: preset.key }).expect(200);
   });
 
+  it('kayıtlı anahtar yenisiyle değiştirilir: eskisi kalmaz, istek yeni anahtarla gider', async () => {
+    const NEW_KEY = 'sk-ant-api03-YENIANAHTARYENIANAHTARYENI4K7M';
+    reply = () => ({ status: 200, json: { id: 'claude-opus-5-5' } });
+    const sealed = async () => (await db.query('SELECT sealed FROM ai_own_keys WHERE account_id = $1', [A.accountId])).rows.map((r) => r.sealed);
+    const [old] = await sealed();
+    const saved = await api(A).put('/ai/own-keys/claude').send({ apiKey: NEW_KEY, model: 'claude-opus-5-5' }).expect(200);
+    expect(saved.body.providers[0]).toMatchObject({ hint: `••••${NEW_KEY.slice(-4)}`, status: 'OK', active: true });
+    const now = await sealed();
+    expect(now).toHaveLength(1);
+    expect(now[0]).not.toBe(old);
+    reply = () => ({ status: 200, json: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Yeni anahtarla yanıt.' }], usage: { input_tokens: 10, output_tokens: 2 } } });
+    await api(A).post('/ai/ask').send({ text: 'Menü için kısa bir başlık öner' }).expect(200);
+    expect(calls.at(-1)!.headers['x-api-key']).toBe(NEW_KEY);
+  });
+
   it('model listesi sağlayıcıdan gelir; bırakma ve kaldırma', async () => {
     reply = () => ({ status: 200, json: { data: [{ id: 'claude-sonnet-5-5' }, { id: 'claude-opus-5-5' }] } });
     const models = await api(A).get('/ai/own-keys/claude/models').expect(200);

@@ -5,10 +5,11 @@
  * dış asistan bağlantısı (MCP); hesaplar arası ayrım ve kişisel veri dökümü.
  */
 import { INestApplication } from '@nestjs/common';
+import { unzipSync } from 'fflate';
 import { Client } from 'pg';
 import request from 'supertest';
 
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail, uniqueVkn } from './helpers';
 
 interface Person {
   token: string;
@@ -428,6 +429,84 @@ describe('yapay zekâ asistanı (deneme sağlayıcısı)', () => {
     expect(log.rowCount).toBe(2);
     // Konuşmanın içeriği kullanım listesinde yok.
     expect(JSON.stringify(res.body)).not.toContain('Sorumlu sorusu');
+  });
+
+  it('kişi ve özellik özeti harcanan krediyi ve işlem sayısını toplar; Excel hareketleri taşır', async () => {
+    const { items, byPerson, byFeature } = (await api(C).get('/ai/usage').expect(200)).body;
+    const usage = items.filter((i: any) => i.kind === 'USAGE');
+    const sum = (list: any[]) => ({ credits: list.reduce((a, i) => a - i.amount, 0), count: list.length });
+    const mine = usage.filter((i: any) => i.personName === 'Hesap Sahibi');
+    const leads = usage.filter((i: any) => i.membershipId === lead.membershipId);
+    expect([mine.length, leads.length]).toEqual([3, 1]);
+    expect(byPerson.map((p: any) => ({ name: p.personName, credits: p.credits, count: p.count }))).toEqual([{ name: 'Hesap Sahibi', ...sum(mine) }, { name: 'Sorumlu Kişi', ...sum(leads) }]);
+    expect(sum(mine).credits).toBeGreaterThan(sum(leads).credits);
+    for (const [feature, count] of [['ASSISTANT', 3], ['DOCUMENT', 1]] as const) {
+      expect(byFeature.find((f: any) => f.feature === feature)).toMatchObject({ ...sum(usage.filter((i: any) => i.feature === feature)), count });
+    }
+    const file = await api(C).get('/ai/usage/export?format=xlsx&feature=DOCUMENT').buffer(true).parse((r, cb) => {
+      const chunks: Buffer[] = [];
+      r.on('data', (c: Buffer) => chunks.push(c));
+      r.on('end', () => cb(null, Buffer.concat(chunks)));
+    }).expect(200);
+    const xml = Buffer.from(unzipSync(new Uint8Array(file.body as Buffer))['xl/worksheets/sheet1.xml']).toString('utf8');
+    const rows = [...xml.matchAll(/<row [^>]*>(.*?)<\/row>/gs)].map((r) => [...r[1].matchAll(/<(?:t|v)(?: [^>]*)?>(.*?)<\/(?:t|v)>/gs)].map((c) => c[1]));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toEqual(['Tarih', 'Hareket', 'Özellik', 'Kullanan', 'Model', 'Kredi', 'Kalan', 'Ayrıntı']);
+    const doc = usage.find((i: any) => i.feature === 'DOCUMENT');
+    expect(rows[1]).toEqual(expect.arrayContaining([doc.createdAt, 'Kullanım', doc.featureLabel, 'Hesap Sahibi', doc.model, String(doc.amount), String(doc.balanceAfter)]));
+  });
+
+  it('puan: aynı hesaptaki başka kişi puanlayamaz; özet model başına ve son 30 günle sınırlıdır', async () => {
+    const free = (await api(C).get('/ai/conversations').expect(200)).body.items.find((c: any) => c.title.startsWith('Bu ay neye'));
+    const answers = (await api(C).get(`/ai/conversations/${free.id}`).expect(200)).body.messages.filter((m: any) => m.role === 'ASSISTANT');
+    expect(answers.map((m: any) => m.model)).toEqual(['fake-dengeli', 'fake-derin']);
+    const rate = (who: { token: string }, id: string, rating: number) => api(who).post(`/ai/messages/${id}/rating`).send({ rating });
+    await rate(lead, answers[0].id, 1).expect(404);
+    expect((await rate(C, answers[0].id, 1).expect(200)).body.rating).toBe(1);
+    await rate(C, answers[1].id, -1).expect(200);
+    const ratings = async () => (await api(C).get('/ai').expect(200)).body.ratings;
+    const summary = await ratings();
+    expect(summary).toMatchObject({ up: 1, down: 1 });
+    expect(summary.byModel).toHaveLength(2);
+    expect(summary.byModel).toEqual(expect.arrayContaining([{ model: 'fake-dengeli', up: 1, down: 0 }, { model: 'fake-derin', up: 0, down: 1 }]));
+    const age = (days: number) => db.query(`UPDATE ai_messages SET rated_at = now() - make_interval(days => $2) WHERE id = $1`, [answers[1].id, days]);
+    await age(29);
+    expect(await ratings()).toMatchObject({ up: 1, down: 1 });
+    await age(31);
+    expect(await ratings()).toEqual({ up: 1, down: 0, byModel: [{ model: 'fake-dengeli', up: 1, down: 0 }] });
+  });
+
+  it('önce aylık kredi harcanır; ek kredi durur, sonraki aya devreder, aylık bitince ondan düşer', async () => {
+    const E = await signup(app, 'Ek Kredili Kafe');
+    const e = as(app, E.token, E.accountId);
+    await e.put('/modules/AI').send({ enabled: true }).expect(200);
+    await e.put('/billing/profile').send({ partyType: 'CORPORATE', name: 'Ek Kredi Ltd. Şti.', taxId: uniqueVkn(), taxOffice: 'Kadıköy', address: 'Örnek Mah. No: 1', city: 'İstanbul', email: 'fatura@ornek.test' }).expect(200);
+    const pack = (await e.get('/ai/credit-packs').expect(200)).body.packs.find((p: any) => p.key === 'S');
+    await e.post('/ai/credit-packs/purchase').send({ pack: 'S', expectedTotalKurus: pack.totalKurus }).expect(201);
+    const extra = pack.credits + pack.bonus;
+    const balance = async () => (await e.get('/ai').expect(200)).body.balance;
+    expect(await balance()).toMatchObject({ balance: 500 + extra, monthly: { used: 0, remaining: 500 }, extra });
+    const first = (await e.post('/ai/ask').send({ text: 'Bu ay neye dikkat etmeliyim?' }).expect(200)).body.credits;
+    expect(first).toBeGreaterThan(0);
+    expect(await balance()).toMatchObject({ balance: 500 + extra - first, monthly: { used: first, remaining: 500 - first }, extra });
+
+    const { AiService } = await import('../src/ai/ai.service');
+    const svc = app.get(AiService);
+    const prevNow = svc.now;
+    svc.now = () => new Date(ist(istDay(32), '12:00'));
+    try {
+      expect(await balance()).toMatchObject({ balance: 500 + extra, monthly: { granted: 500, used: 0, remaining: 500 }, extra });
+      const expiry = await db.query(`SELECT amount FROM ai_credit_entries WHERE account_id = $1 AND kind = 'EXPIRY'`, [E.accountId]);
+      expect(expiry.rows).toEqual([{ amount: -(500 - first) }]);
+      // Aylık kredinin 499'u harcandı: sıradaki kullanım kalan 1'i, sonrakiler ek krediyi harcar.
+      await db.query(`INSERT INTO ai_credit_entries (id, account_id, kind, amount, period, created_at) SELECT gen_random_uuid(), account_id, 'USAGE', -499, period, created_at FROM ai_credit_entries WHERE account_id = $1 AND kind = 'MONTHLY_GRANT' ORDER BY period DESC LIMIT 1`, [E.accountId]);
+      expect(await balance()).toMatchObject({ monthly: { remaining: 1 }, extra });
+      const spent = (await e.post('/ai/ask').send({ text: 'Ayrıntılı değerlendir', model: 'fake-derin' }).expect(200)).body.credits;
+      expect(spent).toBeGreaterThan(1);
+      expect(await balance()).toMatchObject({ balance: 1 + extra - spent, monthly: { remaining: 0 }, extra: 1 + extra - spent });
+    } finally {
+      svc.now = prevNow;
+    }
   });
 
   it('kişi başı aylık sınır', async () => {
