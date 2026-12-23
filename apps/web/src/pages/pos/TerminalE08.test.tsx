@@ -289,6 +289,25 @@ describe('E08 · terminal', () => {
     staying.unmount();
     expect(unlock).toHaveBeenCalledTimes(3);
   });
+
+  it('C·P3-11/04,07 · eski adisyonun geciken bırakma yanıtı yeni adisyonun yenilemesini durdurmaz', async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers();
+    const answers: (() => void)[] = [];
+    const lock = vi.fn((id: string) => Promise.resolve({ ticket: { ...ticket, id } }));
+    const unlock = vi.fn(() => new Promise(resolve => { answers.push(() => resolve({ ticket, released: true })); }));
+    const api = { lock, unlock } as unknown as PosApi;
+    const live = { status: 'live' as const, subscribe: () => () => undefined };
+    const hook = renderHook(({ id }) => useLease(api, { ...ticket, id } as unknown as Ticket, live, { terminalId: 'd', onTicket: vi.fn(), onFatal: () => false }), { initialProps: { id: 'tk' } });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    const sending = hook.result.current.sendOrder('tk');
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    hook.rerender({ id: 'yeni' });
+    await act(async () => { answers.forEach((answer) => answer()); await sending; });
+    await act(() => vi.advanceTimersByTimeAsync(8000));
+    expect(lock.mock.calls.filter(([id]) => id === 'yeni')).toHaveLength(3);
+    hook.unmount();
+  });
 });
 
 describe('E08 · satış ekranı', () => {

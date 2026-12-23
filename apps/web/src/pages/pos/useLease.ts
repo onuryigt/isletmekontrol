@@ -168,7 +168,8 @@ export function useLease(
       const saved = await api.unlock(ticketId);
       if (!saved.released) throw new Error('Sipariş kayda geçmedi. Adisyonu yeniden açın.');
       if (held.current === ticketId) held.current = null;
-      left.current = true;
+      // Yanıt gelene kadar başka adisyona geçildiyse onun yenilemesini durdurma.
+      if (request === generation.current) left.current = true;
       return saved.ticket;
     } finally {
       releasing.current = false;
@@ -179,5 +180,10 @@ export function useLease(
     if (held.current) await sendOrder(held.current);
   }, [sendOrder]);
 
-  return { sendOrder, readOnly, takingOver, takeover, markLocked, release, retry: () => (id ? acquire(id) : Promise.resolve(false)), local: !!id && !!off?.offline };
+  /** Kilit bırakıldı ama ekran aynı adisyonda kaldı (geçilecek adisyon açılamadı): geri al. */
+  const restoreReleased = useCallback(() => {
+    if (id && left.current && !readOnlyRef.current) void acquire(id);
+  }, [id, acquire]);
+
+  return { restoreReleased, sendOrder, readOnly, takingOver, takeover, markLocked, release, retry: () => (id ? acquire(id) : Promise.resolve(false)), local: !!id && !!off?.offline };
 }
