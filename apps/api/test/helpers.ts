@@ -141,6 +141,45 @@ export async function signup(
   };
 }
 
+/**
+ * E-postasız kasa personeli: e-postası, telefonu ve parolası olmayan, yalnız bu
+ * hesaba ait kişi. Okuyan uçların boş e-postayla çalıştığını denemek için
+ * doğrudan veritabanına yazılır.
+ */
+export async function addTillPerson(
+  account: { accountId: string; branchId: string },
+  fullName: string,
+  opts: { roleName?: string; branchId?: string } = {},
+): Promise<{ membershipId: string; userId: string }> {
+  const db = new Client({ connectionString: testEnv().ownerUrl });
+  await db.connect();
+  try {
+    await db.query('BEGIN');
+    const userId = (
+      await db.query(
+        `INSERT INTO users (id, email, full_name, password_hash, till_account_id, updated_at)
+         VALUES (gen_random_uuid(), NULL, $1, '!', $2, now()) RETURNING id`,
+        [fullName, account.accountId],
+      )
+    ).rows[0].id as string;
+    const membershipId = (
+      await db.query(
+        `INSERT INTO memberships (id, account_id, user_id, role_id, updated_at)
+         SELECT gen_random_uuid(), $1, $2, id, now() FROM roles WHERE account_id = $1 AND name = $3 RETURNING id`,
+        [account.accountId, userId, opts.roleName ?? 'Personel'],
+      )
+    ).rows[0].id as string;
+    await db.query(
+      `INSERT INTO membership_units (id, account_id, membership_id, branch_id) VALUES (gen_random_uuid(), $1, $2, $3)`,
+      [account.accountId, membershipId, opts.branchId ?? account.branchId],
+    );
+    await db.query('COMMIT');
+    return { membershipId, userId };
+  } finally {
+    await db.end();
+  }
+}
+
 /** Bir hesap adına istek: jeton ve hesap başlığı hazır. */
 export function as(app: INestApplication, token: string, accountId?: string) {
   const server = app.getHttpServer();

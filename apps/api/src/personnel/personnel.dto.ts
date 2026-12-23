@@ -23,14 +23,19 @@ export class PeopleQueryDto {
   @IsOptional() @IsIn(PEOPLE_STATES) state?: PeopleState;
 }
 
-export class EmploymentDto {
+/** İstemcinin gördüğü kişinin `version` değeri; kişi o günden beri değiştiyse 409 MEMBER_CHANGED. */
+class ExpectedVersionDto {
+  @IsOptional() @IsString() @Length(1, 100) expectedVersion?: string;
+}
+
+export class EmploymentDto extends ExpectedVersionDto {
   @IsOptional() @Transform(trimOrNull) @Matches(DAY, { message: DAY_MESSAGE }) hiredOn?: string | null;
   @IsOptional() @IsBoolean() shiftEnabled?: boolean;
 }
 
 export const DEPARTURE_REASONS = Object.values(DepartureReason);
 
-export class DepartureDto {
+export class DepartureDto extends ExpectedVersionDto {
   @Matches(DAY, { message: DAY_MESSAGE }) leftOn: string;
   @IsIn(DEPARTURE_REASONS, { message: 'Ayrılış nedeni geçersiz.' }) reason: DepartureReason;
   @IsOptional() @Transform(trimOrNull) @IsString() @MaxLength(500) note?: string | null;
@@ -38,7 +43,7 @@ export class DepartureDto {
   @IsOptional() @IsBoolean() removeFutureShifts?: boolean;
 }
 
-export class RehireDto {
+export class RehireDto extends ExpectedVersionDto {
   /** Yeni işe giriş tarihi; verilmezse eski tarih kalır. */
   @IsOptional() @Transform(trimOrNull) @Matches(DAY, { message: DAY_MESSAGE }) hiredOn?: string | null;
 }

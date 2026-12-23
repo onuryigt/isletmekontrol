@@ -44,8 +44,11 @@ enum PermissionScope {
 model User {
   supportAccessCodes SupportAccessCode[]
   id                String    @id @default(uuid()) @db.Uuid
-  email             String    @unique
+  /// Kasa personelinde boştur; panel kullanıcısında her zaman doludur (veritabanı denetler).
+  email             String?   @unique
   phone             String?   @unique
+  /// Doluysa kişi yalnız bu hesabın kasasında PIN ile çalışır: e-postası, telefonu ve parolası yoktur.
+  tillAccountId     String?   @map("till_account_id") @db.Uuid
   fullName          String    @map("full_name")
   passwordHash      String    @map("password_hash")
   /// Parola en son ne zaman değişti. Bundan önce verilmiş oturum jetonları geçersizdir.
@@ -77,7 +80,9 @@ model User {
   emailVerifications  EmailVerification[]
   phoneVerifications  PhoneVerification[]
   legalAcceptances    LegalAcceptance[]
+  tillAccount         Account?             @relation("TillStaff", fields: [tillAccountId], references: [id], onDelete: Cascade)
 
+  @@index([tillAccountId])
   @@map("users")
 }
 
@@ -85,6 +90,7 @@ model User {
 model Account {
   supportAccessCode SupportAccessCode?
   posBalanceRequests PosBalanceRequest[]
+  tillStaff            User[]             @relation("TillStaff")
   id                   String             @id @default(uuid()) @db.Uuid
   name                 String
   status               AccountStatus      @default(TRIAL)
@@ -649,6 +655,7 @@ model Membership {
   inspectionSchedules  InspectionSchedule[]     @relation("InspectionScheduleAuditor")
   inspections          Inspection[]             @relation("InspectionAuditor")
   announcementReceipts AnnouncementRecipient[]
+  panelInvitations     Invitation[]
 
   @@unique([accountId, userId])
   @@unique([accountId, id])
@@ -698,11 +705,17 @@ model Invitation {
   firstOpenedAt DateTime? @map("first_opened_at")
   lastOpenedAt  DateTime? @map("last_opened_at")
   openCount     Int       @default(0) @map("open_count")
+  /// Kasa personelini panel üyesine çeviren davet: kabul edilince bu üyelik kullanılır. Kişi başına tek bekleyen davet olur.
+  membershipId   String?  @map("membership_id") @db.Uuid
+  /// Çevirmeden önceki kişi kaydı; eski işlem kayıtlarında ad görünmeye devam eder.
+  previousUserId String?  @map("previous_user_id") @db.Uuid
 
-  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  role    Role    @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Cascade)
+  account    Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  role       Role        @relation(fields: [accountId, roleId], references: [accountId, id], onDelete: Cascade)
+  membership Membership? @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
 
   @@index([accountId])
+  @@index([membershipId])
   @@map("invitations")
 }
 
@@ -7538,6 +7551,8 @@ model PosStaffPin {
   lastUsedAt     DateTime? @map("last_used_at")
   /// D1-11: PIN'in hane sayısı (4-6); terminal o haneye gelince kendiliğinden girer. Eski kayıtlarda boş.
   pinLength      Int?      @map("pin_length") @db.SmallInt
+  /// PIN'i yönetici ya da sistem verdi; kişi henüz kendi PIN'ini belirlemedi.
+  temporary      Boolean   @default(false)
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 

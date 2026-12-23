@@ -172,7 +172,8 @@ describe('PIN tahmin sınırı (paralel istekler)', () => {
       const real = password.verifyPassword;
       let changed: Promise<unknown> | undefined;
       return jest.spyOn(password, 'verifyPassword').mockImplementation(async (pin, hash) => {
-        await (changed ??= change());
+        // PIN'i değiştiren istek de şubedeki PIN'lerle karşılaştırır: yalnız girişin karşılaştırması bekletilir.
+        if (pin === '2468') await (changed ??= change());
         return real(pin, hash);
       });
     };

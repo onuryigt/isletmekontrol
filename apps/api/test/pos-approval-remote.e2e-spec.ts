@@ -40,9 +40,9 @@ describe('POS-10c uzaktan karar, terminal ve telefon', () => {
     seller = await invite('Deneme Satış', [{ branchId: a.branchId }], 'Satıcı Bir');
     manager = await invite('Şube Müdürü', [{ branchId: a.branchId }], 'Yönetici Bir');
     await db.query('UPDATE users SET phone=$1 WHERE id=(SELECT user_id FROM memberships WHERE id=$2)', ['900000000001', manager.membershipId]);
-    for (const p of [seller, manager]) await api(a).put('/pos/staff/' + p.membershipId + '/pin').send({ pin: '2864' }).expect(200);
+    for (const [p, pin] of [[seller, '5829'], [manager, '2864']] as const) await api(a).put('/pos/staff/' + p.membershipId + '/pin').send({ pin }).expect(200);
     device = await pairedTerminal(a, a.branchId);
-    sellerToken = await login(device.deviceToken, seller.membershipId, '2864');
+    sellerToken = await login(device.deviceToken, seller.membershipId, '5829');
     managerToken = await login(device.deviceToken, manager.membershipId, '2864');
     item = (await api(a).post('/pos/menu/items').send({ businessId: a.businessId, name: 'Deneme Ürün', price: 2000, taxRateBp: 1000 }).expect(201)).body.id;
     await api(a).put(settings()).send(policy()).expect(200);

@@ -113,8 +113,9 @@ describe('D1a satış ekranı', () => {
     // Doğru giriş sayacı sıfırlar.
     await terminal(deviceToken).post('/pos/session/pin').send({ pin: '2580' }).expect(200);
     expect((await db.query(`SELECT direct_pin_fails FROM pos_terminals WHERE id = $1`, [terminalId])).rows[0].direct_pin_fails).toBe(0);
-    // Aynı PIN iki kişide: ad seçilmeli.
-    await api(A).put(`/pos/staff/${manager.membershipId}/pin`).send({ pin: '2580' }).expect(200);
+    // Aynı PIN iki kişide (yeni PIN verirken engellenir, eskiden kalmış olabilir): ad seçilmeli.
+    expect((await api(A).put(`/pos/staff/${manager.membershipId}/pin`).send({ pin: '2580' }).expect(409)).body.code).toBe('POS_PIN_TAKEN');
+    await db.query('UPDATE pos_staff_pins SET pin_hash = (SELECT pin_hash FROM pos_staff_pins WHERE membership_id = $1) WHERE membership_id = $2', [cashier.membershipId, manager.membershipId]);
     const amb = await terminal(deviceToken).post('/pos/session/pin').send({ pin: '2580' }).expect(409);
     expect(amb.body.code).toBe('POS_PIN_AMBIGUOUS');
     await login(deviceToken, manager.membershipId, '2580');

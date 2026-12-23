@@ -55,6 +55,7 @@ import { SaveReportSubscriptionDto } from './report-delivery.dto';
 import { accountLanguage, recipientLanguage, requestLanguage } from '../i18n/language';
 import type { Lang } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
+import { emailText, PANEL_USERS } from '../members/login-type';
 
 const DEFAULT_TZ = 'Europe/Istanbul';
 const MAX_RECIPIENTS = 30;
@@ -161,7 +162,7 @@ export class ReportSubscriptionsService {
       const option = (m: SelectableMember, savedOnly: boolean) => ({
         id: m.id,
         name: m.user.fullName,
-        email: m.user.email,
+        email: emailText(m.user.email),
         role: savedOnly ? '' : m.role.name,
         canSeeSales: m.role.isOwner || m.role.permissions.length > 0,
         savedOnly,
@@ -173,7 +174,8 @@ export class ReportSubscriptionsService {
   /** Alıcı seçilebilen etkin üyeler: görülebilenler ve yalnız kayıtlı aboneliklerden gelenler. */
   private async selectable(tx: Tx, access: Access) {
     const [members, subs] = await Promise.all([
-      tx.membership.findMany({ where: { status: 'ACTIVE' }, select: SELECTABLE_SELECT, orderBy: { user: { fullName: 'asc' } } }),
+      // E-postası olmayan kasa personeline rapor gönderilemez.
+      tx.membership.findMany({ where: { status: 'ACTIVE', ...PANEL_USERS }, select: SELECTABLE_SELECT, orderBy: { user: { fullName: 'asc' } } }),
       tx.reportSubscription.findMany({ where: await this.visible(tx, access), select: { memberIds: true } }),
     ]);
     const used = new Set(subs.flatMap((s) => s.memberIds));
@@ -266,7 +268,7 @@ export class ReportSubscriptionsService {
       for (const m of members) {
         const ok = await this.memberCovers(m.userId, access.accountId, refs);
         if (!ok) throw new BadRequestException(tmsg('{name} bu kapsamdaki şubelerin satışlarını göremiyor; alıcı olarak eklenemez.', { name: m.user.fullName }));
-        memberEmails.add(m.user.email.toLowerCase());
+        memberEmails.add(emailText(m.user.email).toLowerCase());
       }
     }
     const emails = [...new Set(dto.emails.map((e) => e.trim().toLowerCase()).filter(Boolean))].filter((e) => !memberEmails.has(e));
@@ -605,6 +607,10 @@ export class ReportSubscriptionsService {
       const m = members.find((x) => x.id === id);
       if (!m) {
         out.push({ email: `üye:${id.slice(0, 8)}`, memberId: id, name: null, skip: 'Kullanıcı artık hesapta değil.' });
+        continue;
+      }
+      if (!m.user.email) {
+        out.push({ email: `üye:${id.slice(0, 8)}`, memberId: m.id, name: m.user.fullName, skip: 'Kullanıcının e-posta adresi yok.' });
         continue;
       }
       let skip: string | null = null;
