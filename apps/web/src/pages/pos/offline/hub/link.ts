@@ -144,6 +144,8 @@ export interface HubLinkDeps {
   terminalName?: () => string | null | undefined;
   /** Kullanıcıya kısa bildirim (ana kasada basılamayan fiş, istemcide fişin durumu). */
   notify?: (severity: 'info' | 'warning', text: string) => void;
+  /** İkinci kasa: ana kasa, alınan ödemenin tutarını doğrulayamadı. */
+  unverifiedPayment?(entry: OutboxEntry, otherTill: boolean): void;
   /**
    * İstemci: işlem bulutta uygulanmış mı (`GET /pos/ops/:id`; bilinmiyorsa null). Ana
    * kasanın fiş sonucu gelmeyen gönderimi için: uygulanmışsa (ana kasa aktarmış) kendi
@@ -371,6 +373,8 @@ export class HubLink {
           ticket: (id) => this.view(id),
           tableTicket: (tableId) => this.tableTicket(tableId),
           queued: (opId) => !!this.d.outbox.byOp(opId),
+          otherPayments: (ticketId, terminalId) => this.d.outbox.forTicket(ticketId)
+            .some((e) => e.cmd?.type === 'PAY' && (e.origin?.terminalId ?? e.terminalId) !== terminalId),
           enqueue: (e) => this.d.enqueueRelayed(e),
           assignTempNumber: () => this.d.assignTempNumber(),
           checkBase: (entry, view) => {
@@ -1003,6 +1007,10 @@ export class HubLink {
       const cur = this.d.outbox.byOp(e.opId);
       // Ana kasanın verdiği geçici numara (imzaya girmez).
       if (cur?.open && out.response.tempNumber) await this.d.outbox.update(cur.seq, { open: { ...cur.open, tempNumber: out.response.tempNumber } });
+      // Parayı alan kasa da tutarın doğrulanamadığını görür (yeniden sorulan kayıtta bir daha değil).
+      if (!reask && out.response.paymentUnverified && cur?.cmd?.type === 'PAY') {
+        this.d.unverifiedPayment?.(cur, out.response.paymentUnverified.otherTill === true);
+      }
       const print = out.response.print;
       if (print && (cur?.cmd?.type === 'SEND' || cur?.cmd?.type === 'PAY')) {
         // Ana kasanın bastığı fişin işareti bu kayda da yazılır (zarf alanı): kayıt

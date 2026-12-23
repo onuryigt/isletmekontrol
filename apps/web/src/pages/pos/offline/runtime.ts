@@ -1,3 +1,4 @@
+import { fillWords } from '../terminalWords';
 import { openingService, trackPriceLifetime, type PriceRules } from '../automaticPricing';
 /**
  * POS-10a: çevrimdışı çalışmanın parçalarını bir araya getirir (çerçeveden
@@ -89,7 +90,7 @@ export type DrawerState = 'open' | 'closed' | 'none' | null;
 export type LocalTicket = Ticket & { localOnly?: true; tempNumber?: number };
 
 export type UiEvent =
-  | { type: 'toast'; severity: 'info' | 'success' | 'warning' | 'error'; text: string }
+  | { type: 'toast'; severity: 'info' | 'success' | 'warning' | 'error'; text: string; /** Öteki dillerde: İngilizce kalıp ve yerine konacaklar. */ words?: { tr: string; en: string; vars: Record<string, string> }; /** Kasiyer kapatana kadar durur. */ sticky?: true }
   | { type: 'conflict'; entry: OutboxEntry }
   | { type: 'auth'; membershipId: string; staffName: string }
   | { type: 'remap'; from: string; to: string }
@@ -343,11 +344,7 @@ export class OfflineRuntime {
       enqueueRelayed: async (e) => {
         try {
           await this.engine.enqueue(e);
-          if (e.hubUnverified && e.cmd?.type === 'PAY') {
-            const text = `${this.ticketName(e.ticketId)} · ${fmtMoney(e.cmd.amount ?? 0)} tahsilat kaydedildi. Hesap tutarı doğrulanamadı. Tekrar para almayın. Ana kasada menüyü yenileyip ödeme geçmişini kontrol edin.`;
-            void this.log.add('conflict', `${text} · Adisyon ${e.ticketId} · İşlem ${e.opId}`);
-            this.ui({ type: 'toast', severity: 'warning', text });
-          }
+          if (e.hubUnverified && e.cmd?.type === 'PAY') this.unverifiedPayment(e, !!e.hubOtherTill);
           if (e.hubExcess && e.cmd?.type === 'PAY') {
             const text = `${this.ticketName(e.ticketId)} · ${fmtMoney(e.hubExcess)} fazla tahsilat. ${e.origin?.terminalName ?? 'Diğer kasa'} üzerinden ${fmtMoney(e.cmd.amount ?? 0)} alındı. İki kasayı kontrol edin. Tekrar para almayın.`;
             void this.log.add('conflict', `${text} · Adisyon ${e.ticketId} · İşlem ${e.opId}`);
@@ -368,6 +365,7 @@ export class OfflineRuntime {
         return real === tmp ? undefined : real;
       },
       reject: (seq, err) => this.engine.rejectFromHub(seq, err),
+      unverifiedPayment: (e, otherTill) => this.unverifiedPayment(e, otherTill),
       kick: () => this.engine.kick(),
       newId: newOpId,
       // Ana kasanın bastığı mutfak fişinde bu cihazın adı (yazdırma paketindeki ad).
@@ -774,6 +772,22 @@ export class OfflineRuntime {
       lastOrderAt: null,
       lock: null,
     };
+  }
+
+  /**
+   * Alınan ödemenin tutarı ana kasada doğrulanamadı (iki kasada da gösterilir).
+   * Güçlü uyarı yalnız başka kasa da bu hesaptan aldıysa ya da ayırdıysa: olağan ilk ödemede çıkarsa kimse dikkate almaz.
+   */
+  private unverifiedPayment(e: Pick<OutboxEntry, 'opId' | 'ticketId' | 'cmd'>, otherTill: boolean) {
+    const [tr, en] = otherTill
+      ? ['{hesap} · {tutar} tahsilat kaydedildi. Hesap tutarı doğrulanamadı. Başka kasa da ödeme almış olabilir. Tekrar para almayın. Ana kasada menüyü yenileyip ödeme geçmişini kontrol edin.',
+        '{hesap} · {tutar} payment saved. The bill total could not be verified. Another till may also have taken a payment. Do not collect again. Refresh the menu on the main till and check the payment history.']
+      : ['{hesap} · {tutar} tahsilat kaydedildi. Hesap tutarı doğrulanamadı. Ana kasada menüyü yenileyin.',
+        '{hesap} · {tutar} payment saved. The bill total could not be verified. Refresh the menu on the main till.'];
+    const vars = { hesap: this.ticketName(e.ticketId), tutar: fmtMoney((e.cmd?.type === 'PAY' && e.cmd.amount) || 0) };
+    const text = fillWords(tr, vars);
+    void this.log.add('conflict', `${text} · Adisyon ${e.ticketId} · İşlem ${e.opId}`);
+    this.ui({ type: 'toast', severity: 'warning', text, words: { tr, en, vars }, ...(otherTill ? { sticky: true as const } : {}) });
   }
 
   /** Panel ve çakışma ekranı için adisyonun adı ("Masa 3 · #12", "Ç-2"). */

@@ -90,7 +90,10 @@ export interface OutboxEntry {
   relayed?: true;
   /** Kayıtlı nakdin adisyonu aşan bölümü. İmzalı komut eşitleme için aynen korunur. */
   hubExcess?: number;
+  /** Ana kasa ödemenin tutarını doğrulayamadı. */
   hubUnverified?: true;
+  /** `hubUnverified` iken başka kasa da bu hesaptan ödeme almış ya da ayırmıştı. */
+  hubOtherTill?: true;
   origin?: OutboxOrigin;
   /** İkinci kasada: ana kasaya iletim işareti (`relayed` olunca kendi eşitleyicisi göndermez). */
   relay?: OutboxRelay;

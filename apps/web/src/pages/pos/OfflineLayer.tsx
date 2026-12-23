@@ -16,8 +16,10 @@ import { ConnectionPanel } from './ConnectionPanel';
 import { useOffline } from './offline/OfflineContext';
 import { usePosBarHeight } from './usePosBarHeight';
 import { pinErrorText } from './PinScreen';
+import { useLanguage } from './terminalLanguage';
+import { fillWords } from './terminalWords';
 
-type Toast = { key: number; severity: 'info' | 'success' | 'warning' | 'error'; text: string; action?: 'conflicts' | 'panel' };
+type Toast = { key: number; severity: 'info' | 'success' | 'warning' | 'error'; text: string; action?: 'conflicts' | 'panel'; sticky?: true; words?: { tr: string; en: string; vars: Record<string, string> } };
 
 /** Bağlantı durumu bildirimleri birbirinin yerine geçer (eski "koptu" beklemesin). */
 const isConn = (t: Toast) => /^(Çevrimdışı:|Bağlantı geldi)/.test(t.text);
@@ -25,6 +27,7 @@ let toastSeq = 0;
 
 export function OfflineLayer({ login }: { login(membershipId: string, pin: string): Promise<StaffSession> }) {
   const off = useOffline();
+  const { t: tr } = useLanguage();
   const { rt, conn } = off;
   const testBar = usePosBarHeight('--pos-test-bar', conn.testMode);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -35,7 +38,7 @@ export function OfflineLayer({ login }: { login(membershipId: string, pin: strin
     () =>
       rt.onUi((e) => {
         if (e.type === 'toast') {
-          const next: Toast = { key: ++toastSeq, severity: e.severity, text: e.text };
+          const next: Toast = { key: ++toastSeq, severity: e.severity, text: e.text, sticky: e.sticky, words: e.words };
           // Bağlantı bildirimi kalıcı göstergede de yazılı: daha önemli bildirim gelince bekletmez.
           setToasts((t) => [...t.filter((x) => !isConn(x)), next]);
         } else if (e.type === 'conflict')
@@ -79,7 +82,7 @@ export function OfflineLayer({ login }: { login(membershipId: string, pin: strin
       <Snackbar
         key={toast?.key}
         open={!!toast}
-        autoHideDuration={toast?.action ? null : toast?.severity === 'error' ? 8000 : 5000}
+        autoHideDuration={toast?.action || toast?.sticky ? null : toast?.severity === 'error' ? 8000 : 5000}
         onClose={(_, r) => r !== 'clickaway' && closeToast()}
         // Sol altta (katalog üstünde): adisyon panelinin ödeme / Beklet düğmelerini örtmez.
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
@@ -125,7 +128,7 @@ export function OfflineLayer({ login }: { login(membershipId: string, pin: strin
               ) : undefined
             }
           >
-            {toast.text}
+            {toast.words ? fillWords(tr(toast.words.tr, toast.words.en), toast.words.vars) : toast.text}
           </Alert>
         ) : undefined}
       </Snackbar>

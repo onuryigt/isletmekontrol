@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { memoryDb } from '../idb';
 import { HUB_LIMITS, type CommandResponse, type HubErrorBody, type HubLine, type HubTicket, type LockResponse, type StateBroadcast } from './protocol';
 import { answerState, HubState, idbRelayLog, payStale, type RelayLog } from './server';
-import { cmdEntry, fakeHub, openEntry, req } from './testkit';
+import { cmdEntry, fakeHub, openEntry, req, uuid } from './testkit';
 
 const body = (r: { body: unknown }) => r.body as CommandResponse;
 
@@ -311,6 +311,56 @@ describe('ana kasa: durum yayını', () => {
       [{ priceIncomplete: true }, { incomplete: undefined }], [{ priceIncomplete: true, paid: undefined }, { incomplete: undefined }],
     ];
     for (const [ticket, line] of priced) expect(payStale(cmd, view(ticket, line)), JSON.stringify([ticket, line])).toMatch(/Para almayın/);
+  });
+
+  describe('ana kasanın hiç açmadığı hesap', () => {
+    const pay = (id: string, kasa: string, amount: number, expectedRemaining: number, reserve = true) =>
+      cmdEntry(id, { type: 'PAY', paymentMethodId: 'nakit', amount, mode: 'AMOUNT', expectedRemaining, ...(reserve ? { reserve: true } : { localPrinted: [] }) } as never,
+        { origin: { terminalId: kasa, deviceTime: '2026-12-20T10:00:01.000Z' } });
+    /** Hesabı başka cihaz internet varken açmıştır: ana kasa ne kalemini ne tutarını bilir. */
+    const kur = () => {
+      const h = fakeHub();
+      return { h, sor: async (e: ReturnType<typeof cmdEntry>) => body(await h.server.command(req(e))) };
+    };
+
+    it.each([
+      ['tam tutar', 7500, 7500], ['bölünmüş hesabın bir payı', 2500, 7500], ['indirimli net tutar', 6500, 6500],
+      ['servis ücretli tutar', 8250, 8250], ['bir kuruş', 1, 7500],
+    ])('başka kasa ödeme aldıysa %s da reddedilir, kuyruğa yazılmaz', async (_ad, tutar, kalan) => {
+      const { h, sor } = kur();
+      const id = uuid();
+      expect(await sor(pay(id, 'kasa-3', 1000, kalan, false))).toMatchObject({ result: 'accepted' });
+      expect(await sor(pay(id, 'kasa-2', tutar, kalan))).toMatchObject({ result: 'rejected', code: 'PAY_STALE', message: expect.stringMatching(/Para almayın/) });
+      expect(h.queue).toHaveLength(1);
+    });
+
+    it('kendi payını alan kasa kalanı da alır; başka hesaptaki ödeme bu hesabı durdurmaz', async () => {
+      const { sor } = kur();
+      const id = uuid();
+      expect(await sor(pay(uuid(), 'kasa-3', 1000, 7500, false))).toMatchObject({ result: 'accepted' });
+      expect(await sor(pay(id, 'kasa-2', 2500, 7500, false))).toMatchObject({ result: 'accepted' });
+      expect(await sor(pay(id, 'kasa-2', 5000, 5000))).toMatchObject({ result: 'accepted' });
+    });
+
+    it('alınmış paranın kesin kaydı yine reddedilmez; güçlü uyarı yalnız başka kasa da aldıysa istenir', async () => {
+      const { h, sor } = kur();
+      const id = uuid();
+      expect(await sor(pay(id, 'kasa-3', 7500, 7500, false))).toMatchObject({ result: 'accepted', paymentUnverified: { otherTill: false } });
+      const ikinci = pay(id, 'kasa-2', 7500, 7500, false);
+      expect(await sor(ikinci)).toMatchObject({ result: 'accepted', paymentUnverified: { otherTill: true } });
+      // Yanıt kaybolup yeniden sorulursa bilgi yine gelir.
+      expect(await sor(ikinci)).toMatchObject({ result: 'duplicate', paymentUnverified: { otherTill: true } });
+      expect(h.queue.map((e) => !!e.hubOtherTill)).toEqual([false, true]);
+    });
+
+    it('başka kasanın süren ayırması da güçlü uyarı ister; süresi dolan ayırma istemez', async () => {
+      const { h, sor } = kur();
+      const [a, b] = [uuid(), uuid()];
+      for (const id of [a, b]) expect(await sor(pay(id, 'kasa-3', 7500, 7500))).toMatchObject({ result: 'accepted' });
+      expect(await sor(pay(a, 'kasa-2', 7500, 7500, false))).toMatchObject({ paymentUnverified: { otherTill: true } });
+      h.clock.t += HUB_LIMITS.payReserveMs + 1;
+      expect(await sor(pay(b, 'kasa-2', 7500, 7500, false))).toMatchObject({ paymentUnverified: { otherTill: false } });
+    });
   });
 
   it('§24: indirimli adisyonda kalan, satır toplamından değil net tutardan hesaplanır', () => {

@@ -263,6 +263,10 @@ export interface CommandResponse extends HubEnvelope {
   paymentTerminal?: string;
   paymentUncertain?: true;
   pendingAmount?: number;
+  /** PAY_STALE: ana kasa hesabı bilmiyor ama başka kasanın ödemesi kuyruğunda. */
+  paidElsewhere?: true;
+  /** PAY kaydedildi ama ana kasa tutarı doğrulayamadı. `otherTill`: başka kasa da aldı ya da ayırdı. */
+  paymentUnverified?: { otherTill: boolean };
   /** Ana kasanın verdiği geçici numara (OPEN). */
   tempNumber?: number;
   /** TABLE_BUSY: masadaki adisyon. */

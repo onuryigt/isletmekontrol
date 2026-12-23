@@ -23,6 +23,7 @@ import { displayNumberSx, Kbd } from './ui';
 import { ticketLabel } from './offline/labels';
 import { useSystemKeyboardHidden } from './OnScreenKeyboard';
 import { applyKey, Numpad } from './QuantityDialogs';
+import { useLanguage } from './terminalLanguage';
 
 type Method = SalePackage['paymentMethods'][number];
 
@@ -77,6 +78,7 @@ export function PaymentDialog({
   onConfirm(r: PayConfirm): Promise<void>;
 }) {
   const ds = useDs();
+  const { t } = useLanguage();
   const s: PayStep | null = step ?? (legacyMethod ? { method: legacyMethod, amount: legacyTotal ?? 0, mode: 'FULL', remaining: legacyTotal ?? 0, tip: 0 } : null);
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -259,7 +261,7 @@ export function PaymentDialog({
                     </Box>
                   )}
                 </Box>
-                <Numpad label="Alınan nakit tuş takımı" onKey={(k) => setText((t) => applyKey(t, k, 9))} />
+                <Numpad label="Alınan nakit tuş takımı" onKey={(k) => setText((v) => applyKey(v, k, 9))} />
               </Box>
             ) : (
               <Alert severity="info" icon={false}>
@@ -283,16 +285,16 @@ export function PaymentDialog({
                 severity="warning"
                 sx={{ mt: 2 }}
                 action={
-                  <Button color="inherit" size="small" disabled={!canPay} onClick={() => void submit(undefined, true)}>
+                  <Button color="inherit" disabled={!canPay} sx={{ minHeight: 48 }} onClick={() => void submit(undefined, true)}>
                     Yine de al
                   </Button>
                 }
               >
-                {payErrorText(error)}
+                {payErrorText(error, t)}
               </Alert>
             ) : !!error && (
               <Alert severity="error" sx={{ mt: 2 }}>
-                {payErrorText(error)}
+                {payErrorText(error, t)}
               </Alert>
             )}
 

@@ -128,6 +128,24 @@ describe('§24 ikinci kasadan kesintide nakit (ekran)', () => {
     expect(hub.sent).toEqual([]);
   });
 
+  it('"Yine de al" beklerken başka kasa ödeme aldıysa pencere kapanır, nedeni kasiyer kapatana kadar durur', async () => {
+    let first = true;
+    hub = stubHub(id => {
+      const busy = rejected('PAY_BUSY', 'Başka kasada ödeme var')(id);
+      if (first) { first = false; return busy; }
+      return { kind: 'rejected' as const, response: { ...busy.response, code: 'PAY_STALE' as const, message: 'Hesap değişmiş: kalan 4000.', ticket: { ...busy.response.ticket!, paid: 3500 } } };
+    });
+    const dialog = await cashDialog(offlineServer({ replay: true }));
+    await userEvent.click(within(dialog).getByRole('button', { name: /Ödemeyi al/ }));
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Yine de al' }));
+    const uyari = /Hesap değişmiş\..*Para almayın/;
+    expect(await screen.findByText(uyari)).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Nakit ile ödeme' })).toBeNull());
+    await new Promise((r) => setTimeout(r, 4_600));
+    expect(screen.getByText(uyari)).toBeVisible();
+    expect(hub.sent).toEqual([]);
+  });
+
   it('ana kasa fiyatı doğrulayamıyorsa ham kuruş mesajını göstermez ve ödeme göndermez', async () => {
     hub = stubHub(id => {
       const reply = rejected('PAY_STALE', 'Hesap değişmiş: kalan 4000.')(id);

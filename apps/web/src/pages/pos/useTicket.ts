@@ -30,6 +30,7 @@ import { QUEUEABLE_COMMANDS } from './offline/rebase';
 import type { LocalTicket } from './offline/runtime';
 import { amountsOf } from './payment/paymentModel';
 import { newOpId, type PosApi } from './posApi';
+import { fillWords } from './terminalWords';
 import { applyOptimistic, type PendingOp, type TicketView } from './ticketModel';
 
 type PayCommand = Extract<TicketCommand, { type: 'PAY' }>;
@@ -440,15 +441,23 @@ export function useTicket(
             throw new ApiError(409, `Ana kasada ödeme işlemi sürüyor${terminal ? ` (${terminal})` : ''}. İşlem bitene kadar para almayın.`, 'POS_HUB_PAY_HELD');
           }
           if (busy) paymentWarning.current = { key, boot: r.response.boot, message: r.response.message };
+          const paidElsewhere = !h && r.response.code === 'PAY_STALE' && r.response.paidElsewhere === true;
+          const closed = r.response.code === 'TICKET_CLOSED' || rest === 0;
+          const words: { tr: string; en: string; vars: Record<string, string> } | null = busy || closed || seen?.localPriceIssue ? null
+            : paidElsewhere ? { tr: 'Başka kasada bu hesaptan ödeme alınmış. Para almayın. Bağlantı gelince ödeme geçmişini kontrol edin.',
+              en: 'Another till has taken a payment for this bill. Do not collect payment. Check the payment history when the connection returns.', vars: {} }
+            : rest !== null ? { tr: 'Hesap ana kasada değişmiş: kalan {kalan}. Para almayın, önce tutarı yeniden girin.',
+              en: 'The bill changed on the main till: {kalan} remaining. Do not collect payment before entering the amount again.', vars: { kalan: fmtMoney(rest) } }
+            : null;
           const text = seen?.localPriceIssue && r.response.code === 'PAY_STALE'
             ? 'Hesap değişmiş. Tutar doğrulanamadı. Para almayın. Ana kasada menüyü ve ödeme geçmişini kontrol edin.'
             : busy
             ? (r.response.message ?? 'Başka kasada ödeme alınıyor olabilir. Önce oraya sorun.')
-            : r.response.code === 'TICKET_CLOSED' || rest === 0
+            : closed
               ? 'Bu adisyon ana kasada kapanmış ya da hesabı ödenmiş. Para almayın.'
-              : `Hesap ana kasada değişmiş${rest !== null ? `: kalan ${fmtMoney(rest)}` : ''}. Para almadan tutarı yeniden girin.`;
+              : words ? fillWords(words.tr, words.vars) : 'Hesap ana kasada değişmiş. Para almadan tutarı yeniden girin.';
           const code = busy ? 'POS_HUB_PAY_BUSY' : r.response.code === 'TICKET_CLOSED' ? 'POS_HUB_TICKET_CLOSED' : 'POS_HUB_PAY_STALE';
-          throw new ApiError(409, text, code, seen ? { ticket: seen } : undefined);
+          throw new ApiError(409, text, code, seen || words ? { ...(seen ? { ticket: seen } : {}), ...(words ? { words } : {}) } : undefined);
         }
         if (r.kind === 'waiting') {
           throw new ApiError(409, 'Önceki ödeme ana kasaya iletiliyor. Bu payı henüz almayın. Bağlantıyı kontrol edip tekrar deneyin.', 'POS_HUB_PAY_WAITING');

@@ -288,15 +288,18 @@ export function checkBase(entry: Pick<HubEntry, 'kind' | 'cmd' | 'base'>, view: 
 
 /**
  * §24: nakit ödemenin ana kasadaki denetimi. Ana kasa adisyonu bilmiyorsa ya da
- * ödeneni bilmiyorsa karar buluta kalır (null). Kalan = toplam − ödenen.
+ * ödeneni bilmiyorsa karar buluta kalır (null); bilmediği hesaba başka kasa
+ * ödeme aldıysa (`otherPaid`) durur. Kalan = toplam − ödenen.
  */
-export function payStale(cmd: Record<string, unknown>, view: HubTicketView | null): string | null {
+export function payStale(cmd: Record<string, unknown>, view: HubTicketView | null, otherPaid = false): string | null {
   const ticket = view?.ticket;
   if (ticket && (ticket.priceIncomplete || (ticket.lines.some(l => l.incomplete) &&
     (ticket.discount || ticket.discountTotal || ticket.treatTotal || ticket.serviceCharge || ticket.promoTotal ||
       ticket.lines.some(l => l.discount || l.treat || l.promo))))) {
     return 'Ana kasa hesap tutarını doğrulayamadı. Para almayın.';
   }
+  // Hesabı hiç açmamış ana kasa kalanı bilemez, ama kuyruğundaki başka kasa ödemesini bilir.
+  if (!view && otherPaid) return 'Başka kasada bu hesaptan ödeme alınmış. Para almayın.';
   const paid = view?.ticket.paid;
   if (!view || typeof paid !== 'number') return null;
   const incomplete = view.ticket.lines.some((l) => l.incomplete);
@@ -334,6 +337,8 @@ export interface HubServerDeps {
   tableTicket: (tableId: string) => string | null;
   /** Ana kasanın kuyruğunda bu `opId` var mı (relaylog yazılamadan kesilmişse). */
   queued: (opId: string) => boolean;
+  /** Kuyrukta bu adisyon için `terminalId` dışında bir kasanın ödemesi var mı. */
+  otherPayments?: (ticketId: string, terminalId: string) => boolean;
   /** Kuyruğa yaz (kalıcı). Kuyruk doluysa `OutboxFullError` (kod `POS_OUTBOX_FULL`) atar. */
   enqueue: (entry: RelayedOutboxEntry) => Promise<void>;
   /** Ana kasanın geçici numara sayacı (`Ç-n`). */
@@ -548,6 +553,7 @@ export class HubServer {
     let tempNumber: number | undefined;
     let hubExcess = 0;
     let hubUnverified = false;
+    let hubOtherTill = false;
     if (e.kind === 'OPEN') {
       const tableId = e.open?.tableId;
       if (tableId) {
@@ -575,7 +581,11 @@ export class HubServer {
             typeof t.paid === 'number' && Number.isSafeInteger(t.paid) && t.paid >= 0 &&
             typeof cmd.amount === 'number' && Number.isSafeInteger(cmd.amount)) {
           hubExcess = Math.max(0, cmd.amount - Math.max(0, total - t.paid));
-        } else hubUnverified = true;
+        } else {
+          hubUnverified = true;
+          const held = this.payReservations.get(e.ticketId);
+          hubOtherTill = this.otherPaid(e) || (!!held && held.terminalId !== e.origin.terminalId && (!!held.localOp || held.until > now));
+        }
         // Yalnız kendi ayırması bırakılır; başkasınınki süresine kadar (uyarı olarak) kalır.
         if (this.payReservations.get(e.ticketId)?.terminalId === e.origin.terminalId) this.payReservations.delete(e.ticketId);
       }
@@ -599,6 +609,7 @@ export class HubServer {
       origin: { ...e.origin, hubAt: this.d.now(), ...(typeof this.d.epoch?.() === 'number' ? { hubEpoch: this.d.epoch!()! } : {}) },
       relayed: true,
       ...(hubUnverified ? { hubUnverified: true as const } : {}),
+      ...(hubOtherTill ? { hubOtherTill: true as const } : {}),
       ...(hubExcess > 0 ? { hubExcess } : {}),
     };
     try {
@@ -634,9 +645,14 @@ export class HubServer {
     const reply = await this.finish(e, fp, now, this.reply(e, 'accepted', {
       ticket: this.view(e.ticketId, now),
       ...(tempNumber !== undefined ? { tempNumber } : {}),
+      ...(hubUnverified ? { paymentUnverified: { otherTill: hubOtherTill } } : {}),
       ...(job ? { print: job.report } : {}),
     }));
     return job?.done ? { ...reply, printing: job.done } : reply;
+  }
+
+  private otherPaid(e: HubEntry): boolean {
+    return !!this.d.otherPayments?.(e.ticketId, e.origin.terminalId);
   }
 
   private view(ticketId: string, now: number): HubTicket | null {
@@ -696,7 +712,7 @@ export class HubServer {
           typeof cmd.amount === 'number' && cmd.amount > 0 && !cmd.matchLater && !cmd.approval &&
           (!cmd.mode || cmd.mode === 'AMOUNT') && !Array.isArray(cmd.lines);
         const remaining = paidOnly ? (current.net ?? current.total) - current.paid! : undefined;
-        const stale = payStale(paidOnly ? { ...cmd, expectedRemaining: remaining } : cmd, view);
+        const stale = payStale(paidOnly ? { ...cmd, expectedRemaining: remaining } : cmd, view, this.otherPaid(entry));
         if (this.payReservations.get(key)?.localOp !== entry.opId || (view && !view.open) || stale) {
           const response = this.reject(entry, 'PAY_STALE', stale ?? 'Hesap değişti.', { ticket: this.view(key, now) });
           return { ok: false as const, response, printed: true };
@@ -714,8 +730,9 @@ export class HubServer {
     const who = e.origin.terminalId;
     const max = HUB_LIMITS.payReserveMaxMs;
     for (const [id, r] of this.payReservations) if (!r.localOp && r.until <= now && now >= r.since + 2 * max) this.payReservations.delete(id);
-    const stale = payStale(cmd, this.d.ticket(e.ticketId));
-    if (stale) return this.reject(e, 'PAY_STALE', stale, { ticket: this.view(e.ticketId, now) });
+    const known = this.d.ticket(e.ticketId);
+    const stale = payStale(cmd, known, this.otherPaid(e));
+    if (stale) return this.reject(e, 'PAY_STALE', stale, { ticket: this.view(e.ticketId, now), ...(known ? {} : { paidElsewhere: true as const }) });
     const held = this.payReservations.get(e.ticketId);
     // Yazıcı yanıtı beklenen gerçek bir tahsilat, geçici bir ayırmadan farklıdır.
     if (held?.localOp) {

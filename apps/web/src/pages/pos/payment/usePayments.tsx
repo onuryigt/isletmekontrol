@@ -21,6 +21,7 @@ import type { PosSettingsValues } from '../../../lib/posFloor';
 import type { ApprovalAction, ApprovalRequest, TerminalOps } from '../../../lib/posTicketOps';
 import { type PayConfirm, PaymentDialog, type PayStep } from '../PaymentDialog';
 import { conflictTicket, type PosApi } from '../posApi';
+import { useLanguage } from '../terminalLanguage';
 import { matchesClosedTicket } from './closedTicketCheck';
 import { AccountPicker } from './AccountPicker';
 import { AccountsScreen } from './AccountsScreen';
@@ -178,6 +179,7 @@ function correctionValid(action: Correction, d: PaymentDeps) {
 
 export function usePayments(d: PaymentDeps) {
   const onDrawer = usePosShell()?.onDrawer;
+  const { t: tr } = useLanguage();
   const ref = useRef(d);
   ref.current = d;
   const approval = useApproval(d.api, d.online);
@@ -468,7 +470,9 @@ export function usePayments(d: PaymentDeps) {
         if (conflictTicket(err) && (err as { code?: string }).code !== 'TICKET_UNBALANCED' && (err as { code?: string }).code !== 'PAYMENT_PENDING') {
           setStep(null);
           setSpecial(null);
-          dd.notify({ severity: 'warning', text: payErrorText(err) });
+          // Pencere kapandı: ana kasanın yanıtı, kasiyer görüp kapatana kadar ekranda durur.
+          const hub = err instanceof ApiError && err.code?.startsWith('POS_HUB_');
+          dd.notify({ severity: 'warning', text: payErrorText(err, tr), ...(hub ? { sticky: true } : {}) });
           return null;
         }
         throw err;
@@ -477,7 +481,7 @@ export function usePayments(d: PaymentDeps) {
         setPaying(false);
       }
     },
-    [approval, after, closeAll, onDrawer],
+    [approval, after, closeAll, onDrawer, tr],
   );
 
   /** Yöntem seçildi (hızlı düğme, F-tuşu ya da ödeme ekranı). */
