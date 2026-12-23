@@ -257,13 +257,17 @@ describe('bildirimler', () => {
     await api(A).put('/modules/SALES').send({ enabled: false }).expect(200);
     const why = (await api(mgr).post('/notifications/access-explain').send(need).expect(200)).body;
     expect(why).toMatchObject({ canRequest: true });
-    expect(why.reasons.map((r: any) => r.code)).toContain('MODULE');
+    // İzin müdürün rolünde var: eksik olan yalnız modüldür. Rolünde de olmayana ikisi birden söylenir.
+    expect(why.reasons.map((r: any) => r.text)).toEqual(['"Satış ve kasa" modülü bu hesapta kapalı. Açmak hesap sahibinin işidir.']);
+    const staff = (await api(s1).post('/notifications/access-explain').send(need).expect(200)).body;
+    expect(staff.reasons.map((r: any) => r.code)).toEqual(['MODULE', 'PERMISSION']);
     const ask = (path: string) => api(mgr).post('/notifications/access-request').send({ ...need, path, label: 'Satış raporları' });
     expect((await ask('/panel/satis').expect(200)).body).toMatchObject({ sent: true });
     const got = (await api(A).get('/notifications').expect(200)).body.items.filter((n: any) => n.kind === 'ACCESS_REQUEST' && n.entityId === mgr.membershipId);
     expect(got).toHaveLength(1);
     expect(got[0].title).toContain('Satış raporları');
     expect(got[0].body).toContain('"Satış ve kasa" modülü bu hesapta kapalı');
+    expect(got[0].body).not.toContain('iznini içermiyor');
     await api(A).put('/modules/SALES').send({ enabled: true }).expect(200);
     await ask('/panel/satis-raporlari').expect(400);
   });
