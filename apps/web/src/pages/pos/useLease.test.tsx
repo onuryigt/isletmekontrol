@@ -457,3 +457,26 @@ describe('Masa kilidi · bağlantı yokken', () => {
     expect(unlocks('a')).toBe(1);
   });
 });
+
+describe('başkasının düzenlediği hesaptan yeni satışa geçiş', () => {
+  it.each([['kilitli açılan', false], ['elinden devralınan', true]] as const)('%s hesap bırakılınca salt okunur hal yeni satışta kalmaz', async (_ad, devralindi) => {
+    if (!devralindi) lock.mockRejectedValue(lockedByOther());
+    const hook = mount(A);
+    await wait(10);
+    if (devralindi) emit({ type: 'takeover', ticketId: 'a', terminalId: 'd', byName: 'Görevli İki' } as LiveEvent);
+    expect(hook.result.current.readOnly).toMatchObject({ kind: devralindi ? 'taken' : 'locked' });
+    hook.rerender({ ticket: null });
+    await wait(10);
+    expect(hook.result.current.readOnly).toBeNull();
+  });
+
+  it('geç gelen kilit hatası yeni satışı salt okunur yapmaz, uyarı yine gösterilir', async () => {
+    const hook = mount(A);
+    await wait(10);
+    hook.rerender({ ticket: null });
+    let uyar = false;
+    act(() => { uyar = hook.result.current.markLocked(lockedByOther()); });
+    expect(uyar).toBe(true);
+    expect(hook.result.current.readOnly).toBeNull();
+  });
+});

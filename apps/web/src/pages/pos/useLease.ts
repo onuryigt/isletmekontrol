@@ -186,7 +186,8 @@ export function useLease(
 
   // Adisyon değişince kira al; çıkınca bırak.
   useEffect(() => {
-    if (!id) return;
+    // Yeni satışa geçildi ya da hesap kapandı: önceki hesabın "başkası düzenliyor" kilidi ekranda kalmasın.
+    if (!id) return setReadOnly(null);
     const editor: Editor = {
       key: JSON.stringify([opts.terminalId, id]), id, active: true,
       needsRelease: false, pending: new Set(), phase: 'editing',
@@ -243,13 +244,14 @@ export function useLease(
   /** Komut TICKET_LOCKED ile reddedildiğinde. */
   const markLocked = useCallback((err: unknown) => {
     const reason = lockedReason(err);
-    if (reason) {
+    // Ekranda sunucudaki açık bir hesap yoksa (geç gelen yanıt) yalnız uyarı gösterilir, yeni satış kilitlenmez.
+    if (reason && id) {
       generation.current++;
       if (reason.kind !== 'device') held.current = null;
       setReadOnly(reason);
     }
     return !!reason;
-  }, []);
+  }, [id]);
 
   // Son komutun ardından yenilemeyi durdur. Eski kilit yanıtı yeni oturuma taşınmaz.
   const sendOrder = useCallback(async (ticketId: string) => {
