@@ -140,6 +140,32 @@ describe('POS-10b çevrimdışı ödeme', () => {
     expect(ok[0].ticket).toMatchObject({ status: 'OPEN', paidTotal: 2_000, remaining: 30_000 });
   });
 
+  // Aynı örnek ve tutarlar kasanın kendi hesabında: apps/web/src/pages/pos/kesintiTutari.test.ts
+  it('yüzde servis, yüzde indirim ve kampanyada kuyruktaki ürünle bulunan kalan sunucununkiyle aynı; kısmi ödemeden sonra kampanya değişmez', async () => {
+    const policy = { businessId: A.businessId, serviceChargeType: 'PERCENT', serviceChargeValue: 1000, serviceChargeAuto: true, serviceChargeOrderTypes: ['TAKEAWAY'], allowedDiscountRates: [], onlyDefinedDiscounts: false };
+    await api(A).put('/pos/ops/policy').send(policy).expect(200);
+    const promo = (await api(A).post('/pos/ops/promotions').send({ businessId: A.businessId, name: 'Çay indirimi', itemIds: [cayId], effectType: 'PERCENT', effectValue: 2500 }).expect(201)).body;
+    // Kesintideki sipariş kampanya açıldıktan sonra verilmiş olsun.
+    await db.query(`UPDATE pos_promotions SET created_at = now() - interval '1 day' WHERE id = $1`, [promo.id]);
+    try {
+      const ops = (await C().get('/pos/terminal/ops').expect(200)).body;
+      expect(ops.policy).toMatchObject({ serviceChargeType: 'PERCENT', serviceChargeValue: 1000, serviceChargeAuto: true, serviceChargeOrderTypes: ['TAKEAWAY'] });
+      expect(ops.autoPromotions.items).toEqual([expect.objectContaining({ id: promo.id, effectValue: 2500 })]);
+      const t0 = (await C().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
+      await db.query(`UPDATE pos_tickets SET discount_type = 'PERCENT', discount_value = 1000 WHERE id = $1`, [t0.id]);
+      const t1 = (await cmd(C(), t0, { type: 'ADD_ITEM', menuItemId: kebapId })).ticket;
+      expect(t1).toMatchObject({ total: 29_700, serviceCharge: { type: 'PERCENT', value: 1000 }, discount: { type: 'PERCENT', value: 1000, maxAmount: null } });
+      const later = (menuItemId: string, version: number) => ({ kind: 'COMMAND', ticketId: t0.id, body: { clientOpId: randomUUID(), version, type: 'ADD_ITEM', menuItemId, offline: true, clientAt: new Date().toISOString() } });
+      // (300 + 15) − %10 + %10 servis = 311,85; sonra çay indirimsiz: (300 + 15 + 20) → 331,65.
+      const res = await replay([later(cayId, t1.version), payOp(t0.id, t1.version + 1, { amount: 10_000, tendered: 10_000, expectedRemaining: 31_185 }), later(cayId, t1.version + 2), payOp(t0.id, t1.version + 3, { amount: 23_165, tendered: 23_165, expectedRemaining: 23_165 })]);
+      expect(res.map((r) => r.error ?? r.status)).toEqual(['ok', 'ok', 'ok', 'ok']);
+      expect(res[3].ticket).toMatchObject({ status: 'PAID', total: 33_165, promoTotal: 500, paidTotal: 33_165 });
+    } finally {
+      await db.query(`UPDATE pos_promotions SET active = false WHERE id = $1`, [promo.id]);
+      await api(A).put('/pos/ops/policy').send({ ...policy, serviceChargeType: 'NONE', serviceChargeValue: 0, serviceChargeAuto: false }).expect(200);
+    }
+  });
+
   it('adisyon başka cihazda kapandı: TICKET_CLOSED; kasa farkı kaydı tekil ve RLS\'li; işlenmiş ödemeye fark yazılmaz', async () => {
     const t0 = (await C().post('/pos/tickets').send({ clientOpId: randomUUID() }).expect(200)).body.ticket;
     const t1 = (await cmd(C(), t0, { type: 'ADD_ITEM', menuItemId: cayId })).ticket;

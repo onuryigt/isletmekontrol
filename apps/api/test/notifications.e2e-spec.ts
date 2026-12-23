@@ -7,7 +7,7 @@ import { Client } from 'pg';
 import request from 'supertest';
 
 import { MemoryChannel } from '../src/notifications/channels';
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { as, backgroundDone, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
 
 const DAY = 86_400_000;
 const at = (days: number, hour: number) => {
@@ -17,7 +17,6 @@ const at = (days: number, hour: number) => {
 };
 const dayOf = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
 /** Teslim işlem kaydedildikten sonra yapılır: bir sonraki döngüyü bekle. */
-const flush = () => new Promise((r) => setTimeout(r, 50));
 
 interface Person {
   token: string;
@@ -179,7 +178,7 @@ describe('bildirimler', () => {
   it('dış kanal bağlıysa bildirim işlem kaydedildikten sonra oraya da gider', async () => {
     channel.sent.length = 0;
     await api(mgr).post('/tasks').send({ branchId: A.branchId, title: 'Vitrin', assigneeId: s1.membershipId }).expect(201);
-    await flush();
+    await backgroundDone(app);
     expect(channel.sent).toHaveLength(1);
     expect(channel.sent[0]).toMatchObject({ kind: 'TASK_ASSIGNED', membershipId: s1.membershipId, recipient: { email: s1.email } });
   });
@@ -188,7 +187,7 @@ describe('bildirimler', () => {
     channel.sent.length = 0;
     // Geçersiz atanan: görev açılmaz, bildirim de gitmez.
     await api(mgr).post('/tasks').send({ branchId: A.branchId, title: 'Hatalı', assigneeId: s2.membershipId }).expect(400);
-    await flush();
+    await backgroundDone(app);
     expect(channel.sent).toEqual([]);
   });
 
@@ -199,7 +198,7 @@ describe('bildirimler', () => {
     const before = (await api(s1).get('/notifications').expect(200)).body.items.filter((n: any) => n.kind === 'TASK_ASSIGNED').length;
     channel.sent.length = 0;
     const task = await api(mgr).post('/tasks').send({ branchId: A.branchId, title: 'Sessiz görev', assigneeId: s1.membershipId }).expect(201);
-    await flush();
+    await backgroundDone(app);
     const items = (await api(s1).get('/notifications').expect(200)).body.items;
     expect(items.filter((n: any) => n.kind === 'TASK_ASSIGNED')).toHaveLength(before);
     expect(channel.sent.filter((n: any) => n.kind === 'TASK_ASSIGNED')).toEqual([]);
@@ -301,7 +300,7 @@ describe('bildirimler', () => {
       await api(s1).post('/notifications/devices').send({ token: tokenA, platform: 'ANDROID' }).expect(200);
       channel.sent.length = 0;
       await api(mgr).post('/tasks').send({ branchId: A.branchId, title: 'Kasa sayımı', assigneeId: s1.membershipId }).expect(201);
-      await flush();
+      await backgroundDone(app);
       expect(channel.sent[0].devices).toEqual([{ token: tokenA, platform: 'ANDROID' }]);
     });
 
@@ -314,7 +313,7 @@ describe('bildirimler', () => {
       await api(s2).post('/notifications/devices').send({ token: tokenA, platform: 'IOS' }).expect(200);
       channel.sent.length = 0;
       await api(mgr).post('/tasks').send({ branchId: A.branchId, title: 'Vitrin silme', assigneeId: s1.membershipId }).expect(201);
-      await flush();
+      await backgroundDone(app);
       expect(channel.sent[0].devices).toEqual([]);
     });
 

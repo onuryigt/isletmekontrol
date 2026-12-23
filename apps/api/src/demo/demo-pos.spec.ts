@@ -5,6 +5,7 @@ describe('Demo satış ekranı', () => {
   it('etkin kuralları yazmadan önce aynı hesabın sahibine geçerli PIN tanımlar', async () => {
     const owner = { accountId: 'deneme', token: 'oturum' };
     const calls: string[] = [];
+    const scopes: string[][] = [];
     let policy: unknown;
     const call: DemoPosContext['call'] = async <T>(session: typeof owner, method: string, path: string, body?: unknown) => {
       expect(session).toBe(owner);
@@ -47,10 +48,13 @@ describe('Demo satış ekranı', () => {
         ] });
         calls.push('kurallar');
       }
+      if (path === '/pos/ops/promotions') scopes.push((body as { categoryIds: string[] }).categoryIds);
       if (path === '/roles') return [] as T;
-      return { soldProducts: [], items: [], categories: [], settings: {} } as T;
+      // Büyük İ ile başlayan ad da içecek sayılır; yiyecek kampanyaya girmez.
+      return { soldProducts: [], items: [], categories: [{ id: 'sicak', name: 'Sıcak İçecekler' }, { id: 'yemek', name: 'Ana Yemek' }], settings: {} } as T;
     };
     await seedDemoPos({ call, owner, businessId: 'işletme', branchIds: [], log: jest.fn(), bump: jest.fn() });
     expect(calls).toEqual(['PIN', 'kurallar', 'yemek kartı', 'ödeme kuralları']);
+    expect(scopes).toEqual([['sicak'], ['sicak']]);
   });
 });

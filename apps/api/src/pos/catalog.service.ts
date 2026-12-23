@@ -162,7 +162,7 @@ export class PosCatalogService {
         tx.posMenuItem.findMany({ where: { businessId }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
         tx.posMenuItemPrice.findMany({ where: { branchId: { in: branches.map((b) => b.id) } }, select: { itemId: true, branchId: true, price: true, available: true } }),
         tx.posMenuItemBarcode.findMany({ where: { businessId }, orderBy: { createdAt: 'asc' }, select: { itemId: true, barcode: true } }),
-        tx.posMenuPriceSchedule.findMany({ where: { businessId, appliedAt: null, cancelledAt: null, channel: null }, orderBy: { effectiveFrom: 'asc' } }),
+        tx.posMenuPriceSchedule.findMany({ where: { businessId, appliedAt: null, cancelledAt: null, channel: null }, orderBy: [{ effectiveFrom: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] }),
         tx.productCategory.findMany({ where: { businessId, archivedAt: null }, select: { id: true, name: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
       ]);
       const [groupLinks, slotLinks] = await Promise.all([

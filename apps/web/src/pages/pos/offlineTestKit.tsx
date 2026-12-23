@@ -10,6 +10,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { vi } from 'vitest';
 
 import type { SalePackage, StaffSession, TerminalHome, Ticket, TicketLine } from '../../lib/pos';
+import type { TerminalOps } from '../../lib/posTicketOps';
 import { lineTotal } from '../../lib/pos';
 import { DEFAULT_SETTINGS } from '../../lib/posFloor';
 import { POS_SESSION_KEY, POS_TERMINAL_KEY } from '../../lib/posTerminal';
@@ -47,8 +48,15 @@ export const pkg: SalePackage = {
 
 export type Json = Record<string, any>;
 
+/** `GET /pos/terminal/ops`: servis yok, kampanya yok, bütün yetkiler açık. */
+export const terminalOps = (o: Partial<TerminalOps> = {}): TerminalOps => ({
+  reasons: {}, discounts: [], policy: { serviceChargeType: 'NONE', serviceChargeValue: 0, serviceChargeAuto: false, serviceChargeOrderTypes: [], allowedDiscountRates: [], onlyDefinedDiscounts: false },
+  autoPromotions: { timezone: 'Europe/Istanbul', items: [] }, rules: [], limit: null, mergeUndoMinutes: 10,
+  can: { treat: true, void: true, waste: true, discount: true, priceOverride: true, moveTable: true, mergeTable: true, moveLines: true, approve: true }, ...o,
+});
+
 /** Yeni sunucu (POS-10a): istemci kimlikli açılış, clientOpId tekrarı, toplu yeniden oynatma, eşitleme raporu. */
-export function offlineServer(opts: { replay?: boolean; allowCash?: boolean; cardLater?: boolean; drawerOpen?: boolean } = {}) {
+export function offlineServer(opts: { replay?: boolean; allowCash?: boolean; cardLater?: boolean; drawerOpen?: boolean; ops?: Partial<TerminalOps>; serviceBp?: number; layout?: 'PHONE' } = {}) {
   const tickets = new Map<string, Ticket>();
   const seen = new Map<string, Ticket>();
   /** POS-10a sunucusu: eklemenin kalemi (tekrar gelen istekte de döner). */
@@ -69,9 +77,11 @@ export function offlineServer(opts: { replay?: boolean; allowCash?: boolean; car
   const err = (status: number, code: string, message: string, extra: Json = {}) => ({ status, body: { statusCode: status, code, message, ...extra } });
 
   function recalc(t: Ticket): Ticket {
-    const total = t.lines.reduce((s, l) => s + l.total, 0);
+    const net = t.lines.reduce((s, l) => s + l.total, 0);
+    const service = opts.serviceBp ? { serviceCharge: { type: 'PERCENT' as const, value: opts.serviceBp, amount: Math.round((net * opts.serviceBp) / 10_000), guestCountMissing: false } } : {};
+    const total = net + (service.serviceCharge?.amount ?? 0);
     // Gerçek sunucu gibi `remaining` da döner (istemci kuyruktaki ürünlerle yeniden hesaplamalı).
-    return { ...t, total, remaining: Math.max(0, total - t.payments.reduce((s, p) => s + p.amount, 0)), itemCount: t.lines.reduce((s, l) => s + l.quantity, 0) };
+    return { ...t, ...service, serviceChargeTotal: service.serviceCharge?.amount ?? 0, total, remaining: Math.max(0, total - t.payments.reduce((s, p) => s + p.amount, 0)), itemCount: t.lines.reduce((s, l) => s + l.quantity, 0) };
   }
   const remainingOf = (t: Ticket) => Math.max(0, t.total - t.payments.reduce((s, p) => s + p.amount, 0));
   /** clientOpId → ödeme satırı (aynı ödeme iki kez gelirse tek satır). */
@@ -156,7 +166,8 @@ export function offlineServer(opts: { replay?: boolean; allowCash?: boolean; car
     if (net.down) throw new TypeError('Failed to fetch');
     if (path === '/health') return json(200, { ok: true });
     if (path === '/pos/stream') return json(404, {});
-    if (method === 'GET' && path === '/pos/terminal') return json(200, opts.allowCash === false ? { ...home, settings: { role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, settings: { ...DEFAULT_SETTINGS, tableSales: false, quickSales: true, startPage: 'QUICK' }, source: {}, version: 'nakitsiz', offline: { enabled: true, maxMinutes: 240, allowCash: false } } } : home);
+    if (method === 'GET' && path === '/pos/terminal') return json(200, opts.layout ? { ...home, settings: { role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, settings: { ...DEFAULT_SETTINGS, tableSales: false, quickSales: true, startPage: 'QUICK', layout: opts.layout }, source: {}, version: 'telefon', offline: { enabled: true, maxMinutes: 240, allowCash: true } } } : opts.allowCash === false ? { ...home, settings: { role: 'CASHIER', roleLabel: 'Kasa', profile: null, bridge: null, settings: { ...DEFAULT_SETTINGS, tableSales: false, quickSales: true, startPage: 'QUICK' }, source: {}, version: 'nakitsiz', offline: { enabled: true, maxMinutes: 240, allowCash: false } } } : home);
+    if (method === 'GET' && path === '/pos/terminal/ops') return json(200, terminalOps(opts.ops));
     if (method === 'GET' && path === '/pos/menu/terminal') return json(200, pkg);
     if (method === 'POST' && path === '/pos/session') return body.pin === '1234' ? json(200, { ...session, staff: { ...session.staff, membershipId: body.membershipId } }) : json(401, { statusCode: 401, code: 'POS_PIN_INVALID', attemptsLeft: 4, message: 'PIN hatalı. 4 deneme hakkınız kaldı.' });
     if (method === 'GET' && path === '/pos/tickets') return json(200, [...tickets.values()].filter((t) => t.status === 'OPEN'));
