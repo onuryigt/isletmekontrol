@@ -824,6 +824,11 @@ koyduğunda eşitleyici bugünkü gibi çalışır.
   komut `base` taşıdığından (§2) kilitsiz gelen eski komut `rebase.ts`
   kurallarıyla yeniden uygulanır ya da çakışmaya düşer. Kilit kolaylıktır,
   güvence `base` denetimidir.
+- **Buluta aktarım ve kira:** ana kasanın taşıdığı işlem buluttaki düzenleme
+  kirasını almaz ve ana kasanın kirasına takılmaz (sıra zaten ana kasadadır).
+  Taşınan ödeme hiçbir kiraya takılmaz: nakit alınmıştır, tutarı
+  `expectedRemaining` denetler. Üçüncü bir kasanın kirasındaki adisyona taşınan
+  ürün ise bugünkü gibi çakışmaya düşer.
 - **Ana kasa yeniden başlarsa:** kiralamalar bellektedir ve kaybolur; `epoch`
   değişir, istemciler tam anlık görüntü alır ve açık ekranlar kiralamayı
   yeniden ister. Kuyruk ve adisyonlar IndexedDB'de kalır.

@@ -87,7 +87,7 @@ export type HeldReason = 'TICKET_CLOSED' | 'OVERPAID' | 'UNAUTHORIZED' | 'DAY_CL
  */
 function permanentPayError(err: ReplayError): boolean {
   if (err.status < 400 || err.status >= 500 || [401, 404, 408, 429].includes(err.status)) return false;
-  return !['PAYMENT_PENDING', 'TICKET_VERSION', 'POS_TICKET_LOCKED'].includes(err.code ?? '');
+  return !['PAYMENT_PENDING', 'TICKET_VERSION', 'TICKET_LOCKED', 'TICKET_FISCAL_LOCKED'].includes(err.code ?? '');
 }
 
 /** Aktarılan ödemenin kasa farkı notu (yönetici ekranında ve gün sonu raporunda görünür). */

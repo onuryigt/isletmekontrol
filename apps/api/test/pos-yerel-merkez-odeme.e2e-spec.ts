@@ -377,6 +377,59 @@ describe('Yerel merkez: ana kasa üzerinden nakit ödeme', () => {
     expect((await diffs(lost.clientOpId))[0].note).toMatch(/Olası mükerrer: aynı adisyonda aynı personelin ödemesiyle karşılaştırın/);
   });
 
+  describe('iki kasada iki ayrı personel (düzenleme kirası)', () => {
+    const own = (t: { id: string }, body: Record<string, unknown>) => s.M().post(`/pos/tickets/${t.id}/commands`).send({ clientOpId: randomUUID(), offline: true, clientAt: now(), ...body });
+    let third: ReturnType<typeof s.M>;
+    beforeAll(async () => {
+      const till = await s.kit.pairedTerminal(s.A, s.A.branchId, 'Kasa 3');
+      third = s.kit.terminal(till.deviceToken, await s.kit.login(till.deviceToken, s.manager.membershipId, '8642'));
+    });
+    const status = async (id: string) => (await k.db.query(`SELECT status, total, paid_total, lock_terminal_id FROM pos_tickets WHERE id = $1`, [id])).rows[0];
+
+    it('ana kasanın kendi ödemeleri arasında taşıdığı nakit kiraya takılmaz: hepsi adisyona işlenir, kasa farkı yazılmaz', async () => {
+      const t = (await s.M().post('/pos/tickets').send({ clientOpId: randomUUID(), offline: true, clientAt: now() }).expect(200)).body.ticket as Tkt;
+      const v2 = (await own(t, { version: 1, type: 'ADD_ITEM', menuItemId: pide }).expect(200)).body.ticket as Tkt;
+      const v3 = (await own(t, { ...pay(v2, 2000, 12000), version: v2.version }).expect(200)).body.ticket as Tkt;
+      const k2 = pay(v3, 500, 10000);
+      const r = await one(k2Pay(v3, k2));
+      expect(r.held).toBeUndefined();
+      expect(r).toMatchObject({ status: 'ok', ticket: { paidTotal: 2500 } });
+      // Kira ana kasanın ekranında kalır.
+      expect((await status(t.id)).lock_terminal_id).toBe(s.till.id);
+      const last = await own(t, { ...pay(r.ticket, 9500, 9500), version: r.ticket.version });
+      expect([last.status, last.body.ticket?.status]).toEqual([200, 'PAID']);
+      expect((await payments(t.id)).map((p) => p.amount)).toEqual([2000, 500, 9500]);
+      expect(await diffs(k2.clientOpId)).toEqual([]);
+    });
+
+    it('üçüncü kasanın ekranı kirayı tutsa da taşınan nakit işlenir', async () => {
+      const t = await ticketWith([ayran]);
+      await third.post(`/pos/tickets/${t.id}/lock`).send({}).expect(200);
+      const r = await one(k2Pay(t, pay(t, 3000, 3000)));
+      expect(r.held).toBeUndefined();
+      expect(r.ticket.status).toBe('PAID');
+    });
+
+    it('taşınan açılış ve ürün kira almaz: ana kasanın kendi ürünü ve ödemesi ardından işlenir', async () => {
+      const t = await ticketWith([pide]);
+      expect((await status(t.id)).lock_terminal_id).toBeNull();
+      const mine = await own(t, { version: t.version, type: 'ADD_ITEM', menuItemId: ayran });
+      expect(mine.status).toBe(200);
+      // Kira artık ana kasada: ikinci kasanın sonraki ürünü yine işlenir.
+      const r = await one(op(k2Key, kasa2.id, 'COMMAND', t.id, { clientOpId: randomUUID(), version: mine.body.ticket.version, type: 'ADD_ITEM', menuItemId: ayran, offline: true, clientAt: now() }));
+      expect(r).toMatchObject({ status: 'ok', ticket: { total: 18000 } });
+      const last = await own(t, { ...pay(r.ticket, 18000, 18000), version: r.ticket.version });
+      expect([last.status, last.body.ticket?.status]).toEqual([200, 'PAID']);
+    });
+
+    it('ürün ekleme, ana kasadan başka bir kasanın kirasında yine durur', async () => {
+      const t = await ticketWith([pide]);
+      await third.post(`/pos/tickets/${t.id}/lock`).send({}).expect(200);
+      const r = await one(op(k2Key, kasa2.id, 'COMMAND', t.id, { clientOpId: randomUUID(), version: t.version, type: 'ADD_ITEM', menuItemId: ayran, offline: true, clientAt: now() }));
+      expect(r).toMatchObject({ status: 'error', error: { status: 409, code: 'TICKET_LOCKED' } });
+    });
+  });
+
   // §25: ikinci kasa indirimli saatte satar, ana kasa saat bittikten sonra aktarır.
   it('ikinci kasanın indirimli saatte sattığı ürün geç aktarılınca indirimini korur; ana kasanın alma anından ileri beyan sayılmaz', async () => {
     const MIN = 60_000;
