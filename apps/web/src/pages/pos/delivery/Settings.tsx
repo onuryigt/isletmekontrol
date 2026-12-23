@@ -6,6 +6,7 @@ import { fmtMoney } from '../../../lib/format';
 import { currentLocale, t as translate } from '../../../i18n';
 import { bridgeChannels, carriers, type Panel, type Client, type Platform, type QrProduct } from './types';
 import { ProductHours } from './ProductHours';
+import { searchKey } from '../../../lib/searchKey';
 
 export type SettingsProps = { p: Panel; save: (path: string, body: unknown) => Promise<void> };
 const checked = (f: FormData, k: string) => f.has(k);
@@ -184,7 +185,7 @@ export function ChannelPrices({ p, save }: SettingsProps) {
       </select></label><label>{translate('Ürün, seçenek veya menü bölümü')}<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>
     </div>
     <small>{translate('Fiyatlar kuruş cinsindendir. Alanı boş kaydederseniz şube fiyatı geçerli olur. Seçenek ve menü bölümlerinde yalnız fiyat farkını girin.')}</small>
-    {p.targets.filter(t => t.name.toLocaleLowerCase('tr').includes(search.toLocaleLowerCase('tr'))).map(t => {
+    {p.targets.filter(t => searchKey(t.name).includes(searchKey(search))).map(t => {
       const value = p.prices.find(r => r.channel === channel && r.target === t.target)?.price;
       return <form className="row spread rule" key={channel + t.target + value} onSubmit={submit(f => save('/prices', { channel, target: t.target, price: field(f, 'price') ? number(f, 'price') : null }))}>
         <span>{t.name} · {fmtMoney(value ?? t.price)} {value == null ? translate('(varsayılan)') : ''}</span>
