@@ -12,6 +12,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
 import { finBranch } from '../finance/finance-common';
+import { isDayClosed } from './drawer/days';
 import { period } from './drawer/report';
 import { PosEventsService } from './events.service';
 import { discardEmptyTickets } from './empty-ticket';
@@ -69,9 +70,7 @@ export class PosFloorTerminalService {
         }),
       ]);
       const { day } = await period(tx, await finBranch(tx, ctx.branchId), new Date(now));
-      const dayClosed = !!(await tx.posDrawerSession.findFirst({
-        where: { branchId: ctx.branchId, businessDate: new Date(day), closedAt: { not: null } }, select: { id: true },
-      }));
+      const dayClosed = await isDayClosed(tx, ctx.accountId, ctx.branchId, day);
       const summary = (t: (typeof tickets)[number]) => ({
         id: t.id,
         number: t.number,

@@ -141,6 +141,9 @@ describe('POS-5 iade', () => {
       FROM pos_drawer_sessions WHERE branch_id = $1 AND closed_at IS NULL
       RETURNING id`, [k.A.branchId, oldDay]);
     expect(history.rowCount).toBe(1);
+    // Kapanan günü artık gün satırı bildirir.
+    await k.db.query(`INSERT INTO pos_drawer_days(id, account_id, branch_id, business_date, closed_at, closed_by)
+      VALUES (gen_random_uuid(), $1, $2, $3::date, $3::date + INTERVAL '23 hours', 'Mine Müdür')`, [k.A.accountId, k.A.branchId, oldDay]);
 
     k.fake.reset();
     const { ticket: refunded } = await cmd(k.M(), ticket, { type: 'REFUND', reason: 'Hatalı tahsilat', restock: false });

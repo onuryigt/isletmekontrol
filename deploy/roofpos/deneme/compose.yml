@@ -87,6 +87,8 @@ services:
       # Kapı yalnız 127.0.0.1'e açık: buraya ancak sunucunun nginx'i ulaşır ve
       # X-Forwarded-For değerinin üzerine yazar.
       TRUSTED_PROXY_ADDRESSES: private_ranges
+      # web.Caddyfile hesap açmayı kapatır; yeni tanıtım sitesi açılırsa düğmeleri kayda götürmesin.
+      MARKETING_SIGNUP: kapali
       WEB_SENTRY_DSN: ""
       APP_ENVIRONMENT: demo
     ports: !override

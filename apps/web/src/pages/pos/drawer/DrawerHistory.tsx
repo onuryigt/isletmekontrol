@@ -10,7 +10,7 @@ const outcomes: Record<string, string> = {
   NO_BRIDGE: tx('Köprü yok'), FAILED: tx('Açılamadı'), UNSUPPORTED: tx('Desteklenmiyor'),
 };
 
-export function DrawerHistory({ rows, tz, currency }: { currency?: string; rows: Entry[]; tz: string }) {
+export function DrawerHistory({ rows, tz, currency }: { currency?: string | null; rows: Entry[]; tz: string }) {
   const t = useSharedText();
   const [only, setOnly] = useState(false);
   const openings = rows.filter(r => r.kind === 'NO_SALE');

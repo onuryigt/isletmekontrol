@@ -166,6 +166,15 @@ function DayDetail({ branchId, day, onClose }: { branchId: string; day: string; 
                   <Typography variant="body2">
                     {translate('Beyan')}{' '}{fmtMoney(d.closing.declaredTotal)} · {d.closing.totalDiff === null ? d.closing.verdictLabel : diffLabel(d.closing.totalDiff, fmtMoney)}
                   </Typography>
+                  {(!!d.closing.undeclaredTotal || !!d.closing.carriedCollections?.total) && (
+                    <Typography variant="body2" color="text.secondary">
+                      {[
+                        !!d.closing.undeclaredTotal && `${translate('Beyanın sayılmayan kısmı')} ${fmtMoney(d.closing.undeclaredTotal)}`,
+                        d.closing.systemTotal != null && `${translate('Sistem')} ${fmtMoney(d.closing.systemTotal)}`,
+                        !!d.closing.carriedCollections?.total && `${translate('Günler arası adisyon tahsilatı')} ${fmtMoney(d.closing.carriedCollections.total)}`,
+                      ].filter(Boolean).join(' · ')}
+                    </Typography>
+                  )}
                 </Stack>
               ) : (
                 <Typography color="text.secondary">{translate('Bu gün için kasa kapanışı girilmedi.')}</Typography>

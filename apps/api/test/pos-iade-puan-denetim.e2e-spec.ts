@@ -79,6 +79,18 @@ describe('puanlı iade: eşzamanlılık, yetki, ödül ürünü, onay kartı', (
     expect(await balance()).toBe(held + 3_000 - Math.round(earned / 4));
   });
 
+  it('puanla dönen iade kasanın payını ve gün farkını değiştirmez', async () => {
+    await start(false);
+    const t = await mixed();
+    expect(parts((await send(t, { lines: pick(t, k.items.tatli) }).expect(200)).body.ticket.refunds[0])).toEqual({ CASH: 7_000, LOYALTY: 3_000 });
+    const s = (await k.M().get('/pos/day-end').expect(200)).body;
+    const cash = s.session.opening + 21_000;
+    const res = await k.M().post(`/pos/drawers/${s.id}/close`).send({ sessionId: s.session.id, cash, banks: [], mobile: 0, carryOver: 0 });
+    expect(res.body).toMatchObject({ dayEnded: true, totalDiff: 0, dayDifference: 0, z: { total: 21_000 }, tills: [{ share: { total: 21_000, cash: 21_000, other: 0, refund: 7_000 } }] });
+    const lines = (await k.db.query(`SELECT kind, SUM(declared_amount)::int AS total FROM cash_closing_lines WHERE closing_id = $1 GROUP BY 1 HAVING SUM(declared_amount) <> 0`, [res.body.closingId])).rows;
+    expect(lines).toEqual([]);
+  });
+
   it('kasiyer onaysız iade edemez, yanlış PIN ve başka işletme geçmez; onay tutarı puan dahil iade tutarıdır', async () => {
     await start(false);
     let t = await mixed();

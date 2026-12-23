@@ -1,0 +1,79 @@
+---
+baslik: Ödeme, hesap bölme ve gün sonu | Roof POS
+aciklama: Hesabı eşit ya da ürün seçerek bölün, nakit, kart, yemek kartı ve cariyi birlikte alın. Gün sonunda çekmeceyi sayın, farkı o akşam görün.
+---
+<section class="acilis">
+  <div class="kap">
+    <h1>Hesap kapanır, gün sayılarak biter</h1>
+    <div class="soz">
+      <p>Kimin ne ödediğini ve çekmecede ne olması gerektiğini kasadan görürsünüz.</p>
+      <p class="eylem">{{kayit}}{{ornek Gün sonu ekranını açın | gun-sonu}}</p>
+    </div>
+  </div>
+  <div class="kap acilis-ekran">{{ekran sayim | Kör sayım ekranı: 62 tane 200’lük, 48 tane 100’lük, toplam 19.805 lira | (max-width:699px) 100vw, 91vw | genis}}{{ekran tel-gun-sonu-sayim | Telefonda kör sayım, toplam 19.805 lira | 320px | telefon yalniz-tel}}</div>
+</section>
+
+<section class="kap pay" aria-labelledby="bol">
+  <div class="ikili">
+    <h2 id="bol">“Ben kendi yediğimi ödeyeyim”</h2>
+    <p>Masa 5’in hesabı 1.130 lira. İlk misafir kendi kebabını ve şalgamını, toplam 445 lirayı, kartla ödedi. İkincisi arkadaşına kebap ve künefe ısmarlıyor. Seçilen ürünlerin tutarı sağda yazar, kalan ürünler açık durur.</p>
+  </div>
+  <div class="sahne">{{ekran bol | Masa 5’in hesabında seçilen Adana ve künefe için alınacak 635 lira | (max-width:699px) 100vw, 91vw}}</div>
+</section>
+
+<section class="kap pay karsi" aria-labelledby="esit">
+  <div class="metin">
+    <h2 id="esit">1.000 lira, üç kişi</h2>
+    <p>Eşit bölmede kişi sayısını yazarsınız. Bölünmeyen kuruş son kişiye yazılır, toplam 1.000 lirada kalır.</p>
+    <p>Her kişi başka yöntemle ödeyebilir. Bahşiş ayrı satırda durur, yemeğin tutarına karışmaz.</p>
+  </div>
+  <table class="tablo">
+    <caption>Örnek hesap</caption>
+    <thead><tr><th scope="col">Kim</th><th scope="col">Nasıl ödedi</th><th scope="col" class="say">Tutar</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Birinci kişi</th><td>Nakit, ₺500 verdi, ₺166,67 para üstü</td><td class="say">₺333,33</td></tr>
+      <tr><th scope="row">İkinci kişi</th><td>Kart</td><td class="say">₺333,33</td></tr>
+      <tr><th scope="row">Üçüncü kişi</th><td>Yemek kartı</td><td class="say">₺333,34</td></tr>
+    </tbody>
+    <tfoot><tr><th scope="row" colspan="2">Toplam</th><td class="say">₺1.000,00</td></tr></tfoot>
+  </table>
+</section>
+
+<section class="tasli" aria-labelledby="tur"><div class="kap">
+  <h2 id="tur">Hangi ödeme kasada nasıl işlenir</h2>
+  <table class="tablo turler">
+    <thead><tr><th scope="col">Ödeme</th><th scope="col">O an ne yaparsınız</th><th scope="col">Akşam nerede görünür</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Nakit</th><td>Verilen parayı seçersiniz, para üstü ekranda yazar.</td><td>Çekmecede olması gereken tutarda</td></tr>
+      <tr><th scope="row">Kart</th><td>Tutarı kendi POS cihazınıza yazıp çekersiniz, kasada kart olarak kaydedersiniz. Tutarın cihaza kendiliğinden gitmesi henüz canlı değil.</td><td>Kart toplamında, cihazın gün sonuyla karşılaştırırsınız</td></tr>
+      <tr><th scope="row">Yemek kartı</th><td>Kendi cihazından ya da uygulamasından alır, kasada hangi kart olduğunu seçersiniz.</td><td>Kart adına göre ayrı satırda</td></tr>
+      <tr><th scope="row">Cari</th><td>Hesabı kayıtlı müşterinin ya da şirketin <a href="gider-cari.html">borcuna</a> yazarsınız.</td><td>Cari toplamında ve müşterinin ekstresinde</td></tr>
+    </tbody>
+  </table>
+</div></section>
+
+<section class="kap pay" aria-labelledby="gun">
+  <h2 id="gun">Kasiyer önce sayar, sonra sonucu görür</h2>
+  <div class="akis-yan">
+    <ol class="akis">
+      <li><h3>Kontroller</h3><p>Açık adisyon, bekleyen ödeme ya da kuryedeki nakit varsa ekran söyler. Önce bunlar kapanır.</p></li>
+      <li><h3>Sayım</h3><p>62 tane 200’lük, 48 tane 100’lük. Adedi yazarsınız, tutarı kasa toplar. Olması gereken tutar bu sırada görünmez.</p></li>
+      <li><h3>Fark</h3><p>Açılış parası, nakit satış ve kasadan yapılan giderler hesaplanır. Bu örnekte 19.825 lira olmalıydı, 19.805 sayıldı.</p></li>
+      <li><h3>Kapanış</h3><p>Yarına kalacak para çekmecede bırakılır, gerisi teslim edilir. Gün sonu raporu fiş yazıcısından basılır, <a href="raporlar.html">panelde</a> de saklanır.</p></li>
+    </ol>
+    <div class="yapis">{{ekran kapanis-kesit | Nakit ve diğer ödemelerin dökümü. Beklenen 19.825, sayılan 19.805, eksik 20 lira | (max-width:899px) 100vw, 53vw | genis}}{{ekran tel-gun-sonu-kapanis | Telefonda gün sonu. Beklenen 19.825, sayılan 19.805, eksik 20 lira | 320px | telefon yalniz-tel}}<p class="altyazi">20 lira eksik. Fark, kasiyer daha çıkmadan görünür. Karekod satırı elle kaydedilen bir ödeme türüdür, bankadan kendiliğinden gelmez.</p></div>
+  </div>
+</section>
+
+<section class="sorular kap ikili" aria-labelledby="soru">
+  <h2 id="soru">Ödeme ve sayım soruları</h2>
+  <div>
+    <details><summary>Ödenmiş hesabı nasıl geri alırım?</summary><p>Adisyonu bulup tamamını ya da seçtiğiniz ürünleri iade edersiniz. İade kaydı kimin yaptığıyla birlikte durur, isterseniz <a href="yetki-onay.html">onayınıza</a> bağlarsınız. Kart iadesini POS cihazından ayrıca yaparsınız.</p></details>
+    <details><summary>Servis ücreti eklenebilir mi?</summary><p>Evet. Bir oran tanımlar, her hesaba kendiliğinden ya da istediğiniz masaya elle eklersiniz.</p></details>
+    <details><summary>Aynı şubede iki ayrı kasa çekmecesi olur mu?</summary><p>Şimdilik her şubede tek çekmece sayılır. Birkaç cihazdan ödeme alabilirsiniz ama hepsinin nakdi aynı sayıma girer.</p></details>
+    <details><summary>Gün ortasında kasiyer değişince ne yapıyoruz?</summary><p>Vardiya devri yaparsınız. Çekmece o anda sayılır, yeni kasiyer saydığı tutarla başlar.</p></details>
+    <details><summary>Bu rapor mali gün sonu yerine geçer mi?</summary><p>Hayır. Yazarkasanızın gün sonunu ayrıca almaya devam edersiniz.</p></details>
+  </div>
+</section>
+
+<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Bu akşamki sayımı burada yapın</h2><p>Deneme 14 gün, bütün modüller açık.</p></div><p class="eylem">{{kayit}}<a class="bag" href="fiyatlar.html">Fiyatlar</a></p></section>

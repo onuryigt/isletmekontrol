@@ -1,0 +1,78 @@
+---
+baslik: Mutfak ekranı: masa, not ve bekleme süresi | Roof POS
+aciklama: Siparişler masa adı, not ve süresiyle mutfak ekranına düşer. Izgara, bar ve tatlı kendi siparişini görür, geciken sipariş sarıya döner.
+---
+<section class="bas-dik dar-yazi">
+  <div>
+    <h1>Sipariş mutfakta ekrana düşer</h1>
+    <p class="lead">Usta hangi masanın ne istediğini, notunu ve kaç dakikadır beklediğini görür. Sipariş, hazır işaretlenene kadar ekranda durur.</p>
+    <p class="eylem">{{kayit}}{{ornek Örnek mutfak ekranı | mutfak}}</p>
+  </div>
+  {{resim 03-mutfak-ekrani | Mutfak tezgâhının üstünde siparişleri gösteren ekran, tabaklar ve kâseler | (max-width:899px) 100vw, 58vw}}
+</section>
+
+<section class="kap pay" aria-labelledby="oku">
+  <h2 id="oku">Ekranda ne yazar</h2>
+  <div class="sahne">{{ekran mutfak | Mutfak ekranında yedi sipariş. Masa 5’in siparişi 17 dakikadır bekliyor ve sarı | (max-width:699px) 100vw, 91vw}}</div>
+  <dl class="uclu">
+    <div><dt>Bekleme süresi</dt><dd>Masa 5 on yedi dakikadır bekliyor, bu yüzden sarı. Kaç dakikadan sonra gecikmiş sayılacağını her istasyon için siz yazarsınız.</dd></div>
+    <div><dt>Not ve seçenek</dt><dd>Masa 11’de doğum günü var, ızgaralardan biri az pişecek. Not, ait olduğu ürünün altında durur.</dd></div>
+    <div><dt>İptal</dt><dd>Masa 2 salatadan vazgeçti. Satır silinmez, üstü çizilir ve “İptal edildi” yazar. Usta neyin değiştiğini anlar.</dd></div>
+  </dl>
+</section>
+
+<section class="tasli" aria-labelledby="aksam"><div class="kap g57">
+  <div class="giris">
+    <h2 id="aksam">Masa 4, akşam 19.40</h2>
+    <p>İki çorba, Adana, köfte ve bir künefe istendi. Hepsi aynı anda çıkmasın diye garson siparişi sıraya ayırdı.</p>
+    <p>Dakikalar örnektir.</p>
+  </div>
+  <ol class="saatler">
+    <li><time>19.40</time><p>Garson siparişi masadan gönderir. Çorbalar mutfağa, ayranlar bara düşer. Izgara ve tatlı sırasını bekler.</p></li>
+    <li><time>19.46</time><p>Usta çorbaları hazır işaretler. Sipariş sırayla çıktığı için çorbalar tamamlanınca <a href="garson-telefonu.html">garson telefonuna</a> haber gider.</p></li>
+    <li><time>19.58</time><p>Tabaklar toplanırken garson ana yemeği başlatır. Adana ve köfte ızgara istasyonunda belirir.</p></li>
+    <li><time>20.04</time><p>Masa “köftenin yanına bir pilav daha” der. Yalnız pilav gelir, önceki satırlar değişmez.</p></li>
+    <li><time>20.25</time><p>Künefe başlatılır, tatlı istasyonuna düşer. O da hazır olunca sipariş bitenlere geçer. Yanlış dokunulduysa geri alınır.</p></li>
+  </ol>
+</div></section>
+
+<section class="kap pay karsi" aria-labelledby="ist">
+  <table class="tablo">
+    <caption>Örnek istasyonlar</caption>
+    <thead><tr><th scope="col">İstasyon</th><th scope="col">Neyi görür</th><th scope="col" class="say">Gecikme sınırı</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Izgara</th><td>Köfte, Adana, tavuk şiş</td><td class="say">15 dakika</td></tr>
+      <tr><th scope="row">Sıcak mutfak</th><td>Çorba, makarna, pilav</td><td class="say">12 dakika</td></tr>
+      <tr><th scope="row">Bar</th><td>Çay, ayran, limonata</td><td class="say">5 dakika</td></tr>
+      <tr><th scope="row">Tatlı</th><td>Künefe, cheesecake</td><td class="say">8 dakika</td></tr>
+    </tbody>
+  </table>
+  <div class="metin">
+    <h2 id="ist">Herkes kendi işini görür</h2>
+    <p>Hangi ürünün hangi istasyona gideceğini menüde bir kez seçersiniz. Barın tableti yalnız içecekleri gösterir, ızgaranınki yalnız ızgarayı.</p>
+    <p>Küçük bir mutfakta istasyon açmanız gerekmez, tek ekran bütün siparişleri gösterir.</p>
+    <p>Hangi ürünün ortalama kaç dakikada çıktığını sonradan raporda görürsünüz.</p>
+  </div>
+</section>
+
+<section class="yanyana ters kap" aria-labelledby="kagit">
+  <div class="yazi">
+    <h2 id="kagit">Usta kâğıt istiyorsa</h2>
+    <p>Mutfak fişi 58 ya da 80 mm fiş yazıcısından basılır. Bunun için dükkânda yazıcının bağlandığı bir Windows kasa gerekir.</p>
+    <p>Ekran ve kâğıdı birlikte de kullanabilirsiniz. Yazıcınızı karar vermeden önce deneme süresinde deneyin.</p>
+  </div>
+  {{resim mutfak-foto | Mutfakta tabakları hazırlayan iki aşçı | (max-width:899px) 100vw, 53vw}}
+</section>
+
+<section class="sorular kap ikili" aria-labelledby="soru">
+  <h2 id="soru">Mutfaktan gelen sorular</h2>
+  <div>
+    <details><summary>Özel bir mutfak ekranı mı almam gerekiyor?</summary><p>Hayır. Tarayıcısı olan bir tablet ya da bilgisayar yeter. Isı ve yağdan uzak bir yere sabitleyin.</p></details>
+    <details><summary>Usta uzaktan duyar mı?</summary><p>Zili açarsanız yeni sipariş geldiğinde ses çıkar. Cihazın sesinin açık olması gerekir.</p></details>
+    <details><summary>Müşteri numarasını ekranda görebilir mi?</summary><p>Evet. Usta hazır işaretleyince numara, salondaki televizyonda da hazır sütununa geçer. <a href="kiosk-ve-ekranlar.html">Salon ekranları</a></p></details>
+    <details><summary>Paket siparişleri de burada mı?</summary><p>Evet. Telefonla alınan ve gel al siparişleri de aynı ekrana düşer. <a href="paket-servis.html">Paket servis</a></p></details>
+    <details><summary>İnternet kesilince ne görünür?</summary><p>Kesintiden önce gelen siparişler ekranda kalır, yenisi düşmez ve ekranda bağlantı uyarısı çıkar. Yeni siparişi mutfağa sözle ya da elle yazılmış notla iletirsiniz.</p></details>
+  </div>
+</section>
+
+<section class="kap son-soz" aria-labelledby="son"><div><h2 id="son">Mutfaktaki tablette deneyin</h2><p>Kasada bir sipariş girin, tablette görün. 14 gün ücretsiz, kart bilgisi istenmez.</p></div><p class="eylem">{{kayit Ücretsiz hesap açın}}</p></section>

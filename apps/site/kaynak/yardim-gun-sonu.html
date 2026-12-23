@@ -1,0 +1,60 @@
+---
+baslik: Gün sonu yardımı | Roof POS
+aciklama: Kasa sayımı, sayım farkı, yanlış girilen ödeme türü, kapanmayan gün ve satış raporları için adımlar.
+---
+<section class="kap ikili hepsi-bas"><h1>Gün sonu</h1><p class="lead">Akşam sayımı, çıkan farkı bulma ve kapanmış satışta ödeme türünü düzeltme.</p></section>
+<div class="kap g57 hepsi">
+  <nav class="icindekiler" aria-label="Bu sayfadaki yazılar"><a href="#sayim">Kasayı sayıp günü kapatmak</a><a href="#fark">Sayımda fark çıkarsa</a><a href="#yanlis-odeme">Yanlış ödeme türünü düzeltmek</a><a href="#gun-kapanmiyor">Gün kapanmıyorsa</a><a href="#raporlar">Satışları ve raporları görmek</a><a class="geri" href="destek.html#ara">Yardımda arayın</a></nav>
+  <div>
+<section class="grup" id="sayim" data-ara="gün sonu alma z raporu kapanış küpür kör sayım gün kapatma"><h2>Kasayı sayıp günü kapatmak</h2>
+<p>Sayımı satış bittikten sonra yapın. Gün kapanınca o şubede aynı iş günü içinde yeniden satış yapılamaz.</p>
+<ol>
+  <li>Satış ekranında <b>⋮</b> menüsünden <b>Gün sonu ve raporlar</b>’ı açın.</li>
+  <li><b>Kapanış kontrolleri</b>’ndeki kırmızı satırları bitirin. Açık adisyon ya da bekleyen ödeme varken gün kapanmaz.</li>
+  <li><b>Kör sayım</b> bölümünde çekmecedeki parayı yazın. <b>Küpür adediyle say</b> açıksa kaç tane 200’lük olduğunu girersiniz, toplamı kasa bulur.</li>
+  <li>Banka cihazlarınızın gün sonu toplamlarını banka banka girin. Yarına bırakacağınız parayı <b>Kasada bırakılan</b>’a yazın.</li>
+  <li><b>Sayımı kaydet ve Z al</b>’a, sonra <b>Günü kapat</b>’a dokunun.</li>
+</ol>
+<p>Beklenen tutar siz saymadan gösterilmez. Kapanıştan sonra sayılan, beklenen ve fark yan yana görünür.</p>
+<p>Buradaki Z, Roof POS’un kendi gün sonu raporudur. Yazarkasanızın Z raporunu her akşam cihazdan ayrıca alırsınız.</p>
+{{ekran kapanis-kesit | Kapanıştan sonra sayılan ve beklenen tutarlar | (max-width:899px) 100vw, 53vw}}
+</section>
+<section class="grup" id="fark" data-ara="kasa açığı eksik para fazla para nakit tutmuyor"><h2>Sayımda fark çıkarsa</h2>
+<p>Önce farkın nakitte mi kartta mı olduğuna bakın.</p>
+<dl class="satirlar"><div><dt>Nakit eksik, kart aynı kadar fazla</dt><dd>Bir ödeme yanlış türle girilmiştir. <a href="#yanlis-odeme">Türünü düzeltin</a></dd></div><div><dt>Nakit eksik, kart tutuyor</dt><dd>Kasadan ödenen esnaf, kurye yakıtı ya da bankaya giden para yazılmamış olabilir. <b>Hareketler</b> ve <b>Giderler</b> sekmelerine bakın.</dd></div><div><dt>Kart, cihazın raporuyla tutmuyor</dt><dd>Cihazdan geçip kasaya girilmemiş ya da kasada kart basılıp cihazdan geçmemiş bir satış vardır. Cihazın listesini panelde <b>Satış kayıtları › Ödemeler</b> ile karşılaştırın.</dd></div><div><dt>Nakit tam açılış parası kadar fazla ya da eksik</dt><dd>Sabah açılış tutarı yanlış ya da boş girilmiştir.</dd></div></dl>
+<p>Farkı bulamazsanız <b>Fark varsa gerekçesi</b> alanına bildiğinizi yazıp günü kapatın. Sayımı kimin yaptığı ve fark kayıtta kalır.</p>
+</section>
+<section class="grup" id="yanlis-odeme" data-ara="nakit yerine kart girildi ödeme değiştirme yanlış ödeme düzelt yöntemi düzelt"><h2>Yanlış ödeme türünü düzeltmek</h2>
+<p>Müşteri kartla ödedi, siz nakit bastınız. İade almanız gerekmez.</p>
+<ol>
+  <li>Hesap hâlâ açıksa ödeme ekranında o ödemenin yanındaki <b>Yöntemi düzelt</b>’e dokunup doğru türü seçin.</li>
+  <li>Hesap kapandıysa <b>⋮ › Önceki adisyonlar</b>’dan fişi bulun, <b>Yeniden aç</b>’a dokunup sebebini seçin.</li>
+  <li>Ödemeyi düzeltin, hesabı yeniden kapatın.</li>
+</ol>
+<p>Tutar da yanlışsa ödemeyi <b>Sil</b> ile kaldırıp doğrusunu girin.</p>
+<p>Panelden düzeltmek için <b>Satış ve kasa › Fişler</b>’de fişi açıp <b>Adisyon düzeltme</b> bölümünü kullanın. O günün kasa kapanışı onaylandıysa düzeltme kapalıdır, bu yüzden ödemeleri günü kapatmadan gözden geçirin.</p>
+<p>İade yapılmış adisyon yeniden açılamaz.</p>
+</section>
+<section class="grup" id="gun-kapanmiyor" data-ara="gün sonu alınmıyor kırmızı açık adisyon süresi doldu iş günü kapandı"><h2>Gün kapanmıyorsa</h2>
+<p>Gün sonu ekranında kırmızı yazan satır kapanışı durdurur.</p>
+<dl class="satirlar"><div><dt>Açık adisyon</dt><dd>Hesabını alın, boş açılmışsa iptal edin.</dd></div><div><dt>Bekleyen ödeme ya da iade</dt><dd>Adisyonu açıp ödemeyi sonuçlandırın ya da silin.</dd></div><div><dt>Yönetici onayı</dt><dd>Yanıtlanmamış indirim ya da iptal isteği var. Yönetici onaylasın ya da reddetsin.</dd></div><div><dt>Kurye nakdi bekliyor</dt><dd>Kurye topladığı parayı <a href="yardim-paket-qr.html#kurye">devretmemiş</a>.</dd></div><div><dt>Gönderilmemiş çevrimdışı ödeme</dt><dd>İnternetsiz çalışmış cihazı ağa bağlayın, kayıtların gitmesini bekleyin.</dd></div></dl>
+<p>“Kasanın süresi doldu” yazıyorsa dünkü kasa kapatılmamıştır. Önce onu sayıp kapatın, sonra bugünkü kasayı açın.</p>
+</section>
+<section class="grup" id="raporlar" data-ara="ciro x raporu ara rapor excel ürün raporu dün ne sattık"><h2>Satışları ve raporları görmek</h2>
+<ol>
+  <li>Gün içinde ne satıldığını görmek için kasada <b>⋮ › Gün sonu ve raporlar</b>’ı açıp <b>X raporu</b> sekmesine geçin. Günü kapatmaz.</li>
+  <li>Geçmiş günler için panelde <b>Raporlar › Satış raporları</b>’nı açın. Ürün, kategori, saat ve personel raporları buradadır.</li>
+  <li>Şubeyi ve tarih aralığını seçin, sonucu dosya olarak indirin.</li>
+</ol>
+<p>Bir müşterinin hesabını arıyorsanız rapor yerine <b>Satış ve kasa › Fişler</b> daha çabuktur.</p>
+<p>Raporu göremeyen kişinin rolünde rapor izni yoktur. <a href="yardim-ekip.html#rol">Rol ve izin vermek</a></p>
+</section>
+  </div>
+</div>
+
+<section class="tasli" aria-labelledby="olmadi"><div class="kap ikili">
+  <h2 id="olmadi">Bu yazılar işinizi çözmediyse</h2>
+  <div><p class="lead">Panelden destek talebi açın. Yaptığınız adımı ve ekranda yazan uyarıyı ekleyin.</p><p class="eylem"><a class="dug" href="{{dis destek}}">Destek talebi açın</a> <a class="bag" href="destek.html#yazin">Talepte ne sorulur</a></p></div>
+</div></section>
+
+<nav class="kap ilgili" aria-label="Öteki yardım konuları"><h2>Öteki konular</h2><ul><li><a href="yardim-kasa.html">Kasa ve adisyon<small>Kasayı açma, masa, indirim, iptal ve iade</small></a></li><li><a href="yardim-yazici.html">Yazıcı ve çekmece<small>Windows uygulaması, mutfak fişi, kâğıt</small></a></li><li><a href="yardim-menu-stok.html">Menü ve stok<small>Excel, fiyat, reçete ve fatura</small></a></li><li><a href="yardim-ekip.html">Ekip ve vardiya<small>Davet, rol, PIN ve giriş çıkış</small></a></li><li><a href="yardim-paket-qr.html">Paket, QR ve kiosk<small>Telefon siparişi, kurye, masa kodları</small></a></li><li><a href="kurulum.html">Kurulum<small>Hesap açmaktan ilk deneme satışına</small></a></li></ul></nav>

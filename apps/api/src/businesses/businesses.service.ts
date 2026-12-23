@@ -6,6 +6,7 @@ import { assertBranchCapacity, BILLING_PRICING } from '../billing/branch-limit';
 import type { PricingConfig } from '../billing/pricing';
 import { audit } from '../audit/audit';
 import { PrismaService } from '../db/prisma.service';
+import { unfinishedDays } from '../pos/drawer/days';
 import { CreateBranchDto, CreateBusinessDto, UpdateBranchDto, UpdateBusinessDto } from './dto';
 
 /**
@@ -127,6 +128,7 @@ export class BusinessesService {
       await tx.$queryRaw`SELECT id FROM accounts WHERE id = ${access.accountId}::uuid FOR UPDATE`;
       const active = await tx.branch.count({ where: { archivedAt: null } });
       if (active <= 1) throw new ConflictException('Hesabın son etkin şubesi arşivlenemez.');
+      if ((await unfinishedDays(tx, access.accountId, [id])).length) throw new ConflictException('Kasa sayıldı ama gün sonu alınmadı. Önce satış ekranında gün sonunu alın.');
       const b = await tx.branch.update({ where: { id }, data: { archivedAt: new Date() } });
       await audit(tx, access, { action: 'branch.archived', entityType: 'Branch', entityId: id, meta: { name: b.name } });
       return b;
