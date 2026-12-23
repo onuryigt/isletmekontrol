@@ -256,6 +256,58 @@ describe('E08 · terminal', () => {
     hook.unmount();
     expect(unlock).toHaveBeenCalledTimes(1);
   });
+
+  it('C·P3-11/04,07 · bırakılan kilidi ekran kapanana kadar yenilemez; yeniden istenince alır', async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers();
+    const lock = vi.fn().mockResolvedValue({ ticket });
+    const unlock = vi.fn().mockResolvedValue({ ticket, released: true });
+    const api = { lock, unlock } as unknown as PosApi;
+    const live = { status: 'live' as const, subscribe: () => () => undefined };
+    const mountLease = () => renderHook(() => useLease(api, ticket as unknown as Ticket, live, { terminalId: 'd', onTicket: vi.fn(), onFatal: () => false }));
+    const send = async (hook: ReturnType<typeof mountLease>) => {
+      const sending = hook.result.current.sendOrder('tk');
+      await act(() => vi.advanceTimersByTimeAsync(500));
+      await sending;
+    };
+    const leaving = mountLease();
+    await act(() => vi.advanceTimersByTimeAsync(3600));
+    await send(leaving);
+    await act(() => vi.advanceTimersByTimeAsync(8000));
+    expect(lock).toHaveBeenCalledTimes(1);
+    leaving.unmount();
+    expect(unlock).toHaveBeenCalledTimes(1);
+
+    // Aynı masada kalınırsa ekran kilidi yeniden ister; yenileme sürer.
+    const staying = mountLease();
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    await send(staying);
+    await act(async () => { await staying.result.current.retry(); });
+    expect(lock).toHaveBeenCalledTimes(3);
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    expect(lock).toHaveBeenCalledTimes(4);
+    staying.unmount();
+    expect(unlock).toHaveBeenCalledTimes(3);
+  });
+
+  it('C·P3-11/04,07 · eski adisyonun geciken bırakma yanıtı yeni adisyonun yenilemesini durdurmaz', async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers();
+    const answers: (() => void)[] = [];
+    const lock = vi.fn((id: string) => Promise.resolve({ ticket: { ...ticket, id } }));
+    const unlock = vi.fn(() => new Promise(resolve => { answers.push(() => resolve({ ticket, released: true })); }));
+    const api = { lock, unlock } as unknown as PosApi;
+    const live = { status: 'live' as const, subscribe: () => () => undefined };
+    const hook = renderHook(({ id }) => useLease(api, { ...ticket, id } as unknown as Ticket, live, { terminalId: 'd', onTicket: vi.fn(), onFatal: () => false }), { initialProps: { id: 'tk' } });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    const sending = hook.result.current.sendOrder('tk');
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    hook.rerender({ id: 'yeni' });
+    await act(async () => { answers.forEach((answer) => answer()); await sending; });
+    await act(() => vi.advanceTimersByTimeAsync(8000));
+    expect(lock.mock.calls.filter(([id]) => id === 'yeni')).toHaveLength(3);
+    hook.unmount();
+  });
 });
 
 describe('E08 · satış ekranı', () => {

@@ -417,6 +417,29 @@ describe('adisyon işlemleri (POS-4)', () => {
     expect(srv.cmds.some(c => ['PAY', 'SET_SPLIT', 'MOVE_TABLE'].includes(c.body.type))).toBe(false);
   });
 
+  it.each([
+    ['bu arada kapanmışsa', (t: Ticket): Route => ({ ...t, status: 'PAID' }), /artık açık değil/],
+    ['bulunamazsa', (): Route => reply(404, { message: 'Adisyon bulunamadı.' }), /Adisyon bulunamadı/],
+  ])('geçilecek adisyon %s eski adisyonun kilidi geri alınır ve kayıt sürer', async (_ad, cevap, uyari) => {
+    const srv = opsServer({});
+    let held = true;
+    const lock = srv.routes['POST /pos/tickets/tk-1/lock']!;
+    const api = renderPos({
+      ...srv.routes,
+      'GET /pos/tickets': () => Object.values(srv.tickets),
+      'GET /pos/tickets/tk-2': cevap(srv.tickets['tk-2']!),
+      'POST /pos/tickets/tk-1/lock': (r: FakeRequest) => { held = true; return typeof lock === 'function' ? lock(r) : lock; },
+      // Sunucu gibi: kilit bu kasada değilse bırakma başarısız döner.
+      'POST /pos/tickets/tk-1/unlock': () => { const released = held; held = false; return { ticket: srv.tickets['tk-1'], released }; },
+    });
+    await openTable1(api);
+    await userEvent.click(within(await screen.findByLabelText('Açık masalar')).getByText('2'));
+    expect(await screen.findByText(uyari)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Masa 1 · #41' })).toBeInTheDocument();
+    await waitFor(() => expect(held).toBe(true));
+    expect(api.find('POST', '/pos/tickets/tk-1/unlock')).toHaveLength(1);
+  });
+
   it('ödenmiş adedi iptal ve zayi seçimine katmaz', async () => {
     const srv = opsServer({ lines: [line({ quantity: 2, paidQuantity: 1, paidAmount: 1500 })] });
     await openTable1(renderPos(srv.routes));
