@@ -3,6 +3,7 @@ import { Body, Controller, Get, Headers, HttpCode, Post, Put, Query, Req, Res } 
 import { IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import type { Request, Response } from 'express';
 
+import { DatabaseBusy } from '../../db/pool';
 import { Access } from '../../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../../common/decorators';
 import { PosAuthService } from '../pos-auth.service';
@@ -84,6 +85,8 @@ export class PosCustomerDisplayController {
         .terminal(authorization)
         .then(() => this.display.assertDisplay(ctx))
         .catch((err: unknown) => {
+          // Yoğunlukta denetlenemedi: oturum düşmüş sayılmaz, sonraki turda yeniden denetlenir.
+          if (err instanceof DatabaseBusy) return;
           send('session', (err as { getResponse?: () => unknown }).getResponse?.() ?? {});
           end();
         });
