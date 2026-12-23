@@ -69,3 +69,54 @@ it('eski kapsamın süren okuması ve hatası yeni kapsama yazmaz, eski hata kal
   await act(async () => { old.setError('Geç uyarı'); reject(new Error('Kesinti')); });
   expect(view.result.current.error).toBe('');
 });
+
+it('10 saniyelik yenileme süren okumayı düşürmez, yanıt gelince yeniden başlar', async () => {
+  vi.useFakeTimers();
+  try {
+    const slow: ((v: string) => void)[] = [];
+    const api = client(() => new Promise(resolve => { slow.push(resolve as (v: string) => void); }));
+    const view = renderHook(() => useRead<string>(api, '/orders', 10000));
+    await act(async () => { slow[0]('ilk'); });
+    await act(async () => { vi.advanceTimersByTime(9000); });
+    let last!: Promise<string | undefined>;
+    act(() => { last = view.result.current.readLatest(); });
+    await act(async () => { vi.advanceTimersByTime(2000); });
+    expect(api.get).toHaveBeenCalledTimes(2);
+    await act(async () => { slow[1]('onay'); });
+    expect(await last).toBe('onay');
+    await act(async () => { vi.advanceTimersByTime(10000); });
+    expect(api.get).toHaveBeenCalledTimes(3);
+  } finally { vi.useRealTimers(); }
+});
+
+it('hiç yanıt gelmeyen okuma yenilemeyi sonsuza kadar durdurmaz', async () => {
+  vi.useFakeTimers();
+  try {
+    const slow: ((v: string) => void)[] = [];
+    const api = client(() => new Promise(resolve => { slow.push(resolve as (v: string) => void); }));
+    const view = renderHook(() => useRead<string>(api, '/orders', 10000));
+    await act(async () => { vi.advanceTimersByTime(20000); });
+    expect(api.get).toHaveBeenCalledTimes(1);
+    await act(async () => { vi.advanceTimersByTime(10000); });
+    expect(api.get).toHaveBeenCalledTimes(2);
+    await act(async () => { slow[1]('yeni'); });
+    expect(view.result.current.data).toBe('yeni');
+  } finally { vi.useRealTimers(); }
+});
+
+it('araya giren yenileme süren okumanın yerine kendi yanıtını verir', async () => {
+  const slow: { resolve: (v: string) => void; reject: (e: Error) => void }[] = [];
+  const api = client(() => new Promise((resolve, reject) => { slow.push({ resolve, reject }); }));
+  const view = renderHook(() => useRead<string>(api, '/orders'));
+  await waitFor(() => expect(slow).toHaveLength(1));
+  let first!: Promise<string | undefined>;
+  act(() => { first = view.result.current.readLatest(); void view.result.current.refresh(); });
+  await act(async () => { slow[1].resolve('eski'); slow[2].resolve('yeni'); });
+  expect(await first).toBe('yeni');
+  // Ekran kapanınca süren okuma asılı kalmaz ve sonuç vermez.
+  let late!: Promise<string | undefined>;
+  act(() => { late = view.result.current.readLatest(); });
+  view.unmount();
+  slow[3].resolve('geç');
+  expect(await late).toBeUndefined();
+});

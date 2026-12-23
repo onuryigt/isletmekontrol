@@ -23,19 +23,38 @@ export function useRead<T>(api: Client, path: string, interval = 0, onFatal?: (e
     writeError('');
     return () => { active.current = null; sequence.current++; };
   }, [scope]);
-  const readLatest = useCallback(async (): Promise<T | undefined> => {
-    if (active.current !== scope) return;
+  const latest = useRef<{ current: number; since: number; done: boolean; result: Promise<T | undefined> }>(undefined);
+  const readLatest = useCallback((): Promise<T | undefined> => {
+    if (active.current !== scope) return Promise.resolve(undefined);
     const current = ++sequence.current;
-    try {
-      const result = await scope.api.get<T>(scope.path);
-      if (sequence.current === current) { setSnapshot({ scope, data: result }); setError(''); return result; }
-    } catch (e) { if (sequence.current === current && !fatal.current?.(e)) setError(errorText(e)); }
+    // Araya yeni bir okuma girdiyse bekleyen işlem onun yanıtını alır; "doğrulanamadı" sanılmaz.
+    const replaced = () => active.current === scope && latest.current?.current === sequence.current ? latest.current.result : undefined;
+    async function read(): Promise<T | undefined> {
+      try {
+        const result = await scope.api.get<T>(scope.path);
+        if (sequence.current !== current) return replaced();
+        setSnapshot({ scope, data: result }); setError('');
+        return result;
+      } catch (e) {
+        if (sequence.current !== current) return replaced();
+        if (!fatal.current?.(e)) setError(errorText(e));
+      } finally { own.done = true; }
+    }
+    const own = { current, since: Date.now(), done: false, result: Promise.resolve(undefined) as Promise<T | undefined> };
+    latest.current = own;
+    own.result = read();
+    return own.result;
   }, [scope, setError]);
   const tryRefresh = useCallback(async () => (await readLatest()) !== undefined, [readLatest]);
   const refresh = useCallback(async () => { await tryRefresh(); }, [tryRefresh]);
   useEffect(() => {
     void refresh();
-    const timer = interval ? setInterval(refresh, interval) : undefined;
+    // Yavaş bağlantıda süren okuma yenilemeyle düşürülmez. Yanıt hiç gelmezse üçüncü turda yeniden denenir.
+    const timer = interval ? setInterval(() => {
+      const reading = latest.current;
+      if (reading?.current === sequence.current && !reading.done && Date.now() - reading.since < interval * 3) return;
+      void refresh();
+    }, interval) : undefined;
     return () => { sequence.current++; clearInterval(timer); };
   }, [refresh, interval]);
   return { data, refresh, tryRefresh, readLatest, error, setError };
