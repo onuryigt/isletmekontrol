@@ -17,6 +17,7 @@ import { Prisma, type ReportSubscription } from '@prisma/client';
 
 import { Access, type BranchRef } from '../access/access';
 import { AccessService } from '../access/access.service';
+import { seesMember } from '../access/member-visibility';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { franchiseDaily } from '../franchise-office/franchise-daily';
@@ -66,6 +67,15 @@ interface Recipient {
   name: string | null;
 }
 
+const SELECTABLE_SELECT = {
+  id: true,
+  userId: true,
+  user: { select: { fullName: true, email: true } },
+  role: { select: { name: true, isOwner: true, permissions: { where: { permission: 'SALES_VIEW' }, select: { scope: true } } } },
+  units: { select: { businessId: true, branchId: true, branch: { select: { businessId: true } } } },
+} satisfies Prisma.MembershipSelect;
+type SelectableMember = Prisma.MembershipGetPayload<{ select: typeof SELECTABLE_SELECT }>;
+
 interface Normalized {
   name: string;
   sections: SectionKey[];
@@ -106,8 +116,8 @@ export class ReportSubscriptionsService {
     };
   }
 
-  /** Hesap sahibi ve satış yöneticisi bütün abonelikleri, diğerleri yalnız kendininkini görür. */
-  private seesAll(access: Access) {
+  /** Görebildiği (`visible`) her aboneliği yönetebilir mi? */
+  private managesVisible(access: Access) {
     return access.isOwner || access.has('SALES_MANAGE');
   }
 
@@ -115,26 +125,62 @@ export class ReportSubscriptionsService {
     return access.isOwner || access.has('SALES_MANAGE');
   }
 
-  private visible(access: Access): Prisma.ReportSubscriptionWhereInput {
-    return this.seesAll(access) ? {} : { ownerUserId: access.userId };
+  /**
+   * Hesap kapsamındaki satış yöneticisi bütün abonelikleri, dar kapsamlı olan
+   * kendininkileri ve kapsadığı işletme ile şubelerinkileri, diğerleri yalnız
+   * kendininkini görür. İşletmesi seçilmemiş abonelik birden çok işletmenin
+   * cirosunu taşıyabilir: yalnız hesabın her işletmesini kapsayana görünür.
+   */
+  private async visible(tx: Tx, access: Access): Promise<Prisma.ReportSubscriptionWhereInput> {
+    const own = { ownerUserId: access.userId };
+    const businessIds = access.isOwner ? 'ALL' : access.visibleBusinessIds('SALES_MANAGE');
+    if (businessIds === 'ALL') return {};
+    if (!businessIds) return own;
+    const branches = await tx.branch.findMany({ where: access.branchWhere('SALES_MANAGE')!, select: { id: true } });
+    const outside = await tx.business.count({ where: { id: { notIn: businessIds } } });
+    return {
+      OR: [
+        own,
+        { branchId: { in: branches.map((b) => b.id) } },
+        { branchId: null, businessId: { in: businessIds } },
+        ...(outside ? [] : [{ branchId: null, businessId: null }]),
+      ],
+    };
   }
 
-  /** Alıcı olarak seçilebilecek işletme kullanıcıları: etkin üyeler ve satışları görüp göremedikleri. */
+  /**
+   * Alıcı olarak seçilebilecek işletme kullanıcıları: üye listesindeki kuralla
+   * görülebilen etkin üyeler. Kapsam dışındaki kişi yalnız, açılabilen bir
+   * abonelikte zaten alıcıysa döner (`savedOnly`); ad ve e-postası o aboneliğin
+   * önizlemesinde de yazar, rolü verilmez. Böylece kayıtlı abonelik
+   * düzenlenirken alıcı kaybolmaz.
+   */
   async recipientOptions(access: Access) {
     return this.db.run(access, async (tx) => {
-      const members = await tx.membership.findMany({
-        where: { status: 'ACTIVE' },
-        select: { id: true, user: { select: { fullName: true, email: true } }, role: { select: { name: true, isOwner: true, permissions: { where: { permission: 'SALES_VIEW' }, select: { scope: true } } } } },
-        orderBy: { user: { fullName: 'asc' } },
-      });
-      return members.map((m) => ({
+      const { visible, saved } = await this.selectable(tx, access);
+      const option = (m: SelectableMember, savedOnly: boolean) => ({
         id: m.id,
         name: m.user.fullName,
         email: m.user.email,
-        role: m.role.name,
+        role: savedOnly ? '' : m.role.name,
         canSeeSales: m.role.isOwner || m.role.permissions.length > 0,
-      }));
+        savedOnly,
+      });
+      return [...visible.map((m) => option(m, false)), ...saved.map((m) => option(m, true))];
     });
+  }
+
+  /** Alıcı seçilebilen etkin üyeler: görülebilenler ve yalnız kayıtlı aboneliklerden gelenler. */
+  private async selectable(tx: Tx, access: Access) {
+    const [members, subs] = await Promise.all([
+      tx.membership.findMany({ where: { status: 'ACTIVE' }, select: SELECTABLE_SELECT, orderBy: { user: { fullName: 'asc' } } }),
+      tx.reportSubscription.findMany({ where: await this.visible(tx, access), select: { memberIds: true } }),
+    ]);
+    const used = new Set(subs.flatMap((s) => s.memberIds));
+    return {
+      visible: members.filter((m) => seesMember(access, m)),
+      saved: members.filter((m) => !seesMember(access, m) && used.has(m.id)),
+    };
   }
 
   private view(s: ReportSubscription & { _last?: { createdAt: Date; status: string } | null }) {
@@ -165,23 +211,27 @@ export class ReportSubscriptionsService {
 
   async list(access: Access) {
     return this.db.run(access, async (tx) => {
-      const rows = await tx.reportSubscription.findMany({ where: this.visible(access), orderBy: [{ active: 'desc' }, { name: 'asc' }] });
+      const rows = await tx.reportSubscription.findMany({ where: await this.visible(tx, access), orderBy: [{ active: 'desc' }, { name: 'asc' }] });
       return rows.map((r) => ({ ...this.view(r), editable: this.editable(access, r) }));
     });
   }
 
   private editable(access: Access, s: Pick<ReportSubscription, 'ownerUserId'>) {
-    return this.seesAll(access) || s.ownerUserId === access.userId;
+    return this.managesVisible(access) || s.ownerUserId === access.userId;
   }
 
   private async find(access: Access, id: string, tx: Tx) {
-    const row = await tx.reportSubscription.findFirst({ where: { id, ...this.visible(access) } });
+    const row = await tx.reportSubscription.findFirst({ where: { AND: [{ id }, await this.visible(tx, access)] } });
     if (!row) throw new NotFoundException('Abonelik bulunamadı.');
     return row;
   }
 
-  /** Kapsamı, alıcıları ve saat dilimini doğrular; kaydedenin yetkisiyle sınırlar. */
-  private async normalize(access: Access, dto: SaveReportSubscriptionDto): Promise<Normalized> {
+  /**
+   * Kapsamı, alıcıları ve saat dilimini doğrular; kaydedenin yetkisiyle sınırlar.
+   * Görülemeyen kayıtlı alıcı yalnız kendi aboneliğinde (`current`) ve o
+   * aboneliğin kapsamı değişmeden kalabilir; yeni aboneliğe eklenemez.
+   */
+  private async normalize(access: Access, dto: SaveReportSubscriptionDto, current: Pick<ReportSubscription, 'memberIds' | 'businessId' | 'branchId'> | 'preview' | null): Promise<Normalized> {
     if (!access.has('SALES_VIEW')) throw new ForbiddenException('Satış raporlarını görme yetkiniz yok.');
     const name = dto.name.trim();
     if (!name) throw new BadRequestException('Abonelik adını yazın.');
@@ -208,9 +258,10 @@ export class ReportSubscriptionsService {
     const refs: BranchRef[] = scope.branches.map((b) => ({ id: b.id, businessId: b.businessId }));
     const memberEmails = new Set<string>();
     if (memberIds.length) {
-      const members = await this.db.run(access, (tx) =>
-        tx.membership.findMany({ where: { id: { in: memberIds }, status: 'ACTIVE' }, select: { id: true, userId: true, user: { select: { fullName: true, email: true } } } }),
-      );
+      const mayKeep = (id: string) =>
+        current === 'preview' || (!!current && current.memberIds.includes(id) && current.businessId === businessId && current.branchId === branchId);
+      const { visible, saved } = await this.db.run(access, (tx) => this.selectable(tx, access));
+      const members = [...visible, ...saved.filter((m) => mayKeep(m.id))].filter((m) => memberIds.includes(m.id));
       if (members.length !== memberIds.length) throw new BadRequestException('Seçilen kullanıcılardan biri bulunamadı ya da etkin değil.');
       for (const m of members) {
         const ok = await this.memberCovers(m.userId, access.accountId, refs);
@@ -239,7 +290,7 @@ export class ReportSubscriptionsService {
   }
 
   async create(access: Access, dto: SaveReportSubscriptionDto) {
-    const n = await this.normalize(access, dto);
+    const n = await this.normalize(access, dto, null);
     const now = new Date();
     return this.db.run(access, async (tx) => {
       const row = await tx.reportSubscription.create({
@@ -271,7 +322,7 @@ export class ReportSubscriptionsService {
   async update(access: Access, id: string, dto: SaveReportSubscriptionDto) {
     const existing = await this.db.run(access, (tx) => this.find(access, id, tx));
     if (!this.editable(access, existing)) throw new ForbiddenException('Bu aboneliği değiştiremezsiniz.');
-    const n = await this.normalize(access, dto);
+    const n = await this.normalize(access, dto, existing);
     const now = new Date();
     return this.db.run(access, async (tx) => {
       const row = await tx.reportSubscription.update({
@@ -508,7 +559,7 @@ export class ReportSubscriptionsService {
 
   /** Kaydedilmemiş taslağın önizlemesi (kaydedenin yetkisiyle); hiçbir şey gönderilmez. */
   async previewDraft(access: Access, dto: SaveReportSubscriptionDto, now = new Date()) {
-    const n = await this.normalize(access, { ...dto, memberIds: dto.memberIds ?? [], emails: dto.emails ?? [] });
+    const n = await this.normalize(access, { ...dto, memberIds: dto.memberIds ?? [], emails: dto.emails ?? [] }, 'preview');
     const period = periodFor(n, nextRunAt(n, now));
     const data = await this.digestData(access, n, period);
     const lang = await requestLanguage();
