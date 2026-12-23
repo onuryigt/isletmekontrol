@@ -63,6 +63,7 @@ export function PaymentDialog({
   warning,
   checking = false,
   onRestart,
+  restartLabel = 'Güncel tutarla devam et',
   onClose,
   onConfirm,
   // Eski çağrı biçimi (POS-1): yöntem + toplam.
@@ -74,6 +75,7 @@ export function PaymentDialog({
   /** Hesap eşitleniyor: yazılan tutar ve odak korunur, onay kısa süre bekler. */
   checking?: boolean;
   onRestart?(): void;
+  restartLabel?: string;
   method?: Method | null;
   total?: number;
   onClose(): void;
@@ -140,7 +142,7 @@ export function PaymentDialog({
         <DialogTitle id="pos-pay-changed">{method.name} ile ödeme</DialogTitle>
         <DialogContent>
           <Alert severity="warning">{warning}</Alert>
-          {onRestart && <Button onClick={onRestart} fullWidth sx={{ mt: 2, minHeight: 52 }} variant="outlined">Güncel tutarla devam et</Button>}
+          {onRestart && <Button onClick={onRestart} fullWidth sx={{ mt: 2, minHeight: 52 }} variant="outlined">{restartLabel}</Button>}
           <Button onClick={onClose} fullWidth sx={{ mt: 2, minHeight: 52 }} variant="contained">Vazgeç</Button>
         </DialogContent>
       </Dialog>

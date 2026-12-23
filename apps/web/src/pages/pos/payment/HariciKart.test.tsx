@@ -82,3 +82,42 @@ it('uyarı kasanın dilinde yazılır', async () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/Do not charge the card again/);
   } finally { localStorage.clear(); }
 });
+
+describe('kesintide elle çekilen kart, adisyon değişince', () => {
+  const bagli = { id: 'bagli', kind: 'CARD', name: 'Banka', terminalType: 'CARD', allowCloseWithoutIntegration: true, fastPayment: true } as Method;
+  async function kesintidenDon(method: Method, patch: Partial<Ticket>, kart = true) {
+    const notify = vi.fn(); const run = vi.fn();
+    const runPay = vi.fn().mockResolvedValue({ ticket: { ...initial, ...patch, paidTotal: 5000, remaining: 1000 }, queued: true });
+    const queue = { active: true, allowCash: true, cardLater: true };
+    const deps = {
+      api: { getTicket: vi.fn().mockResolvedValue({ ...initial, ...patch }) }, methods: [method], ops: null, staff: [], server: initial, view: initial, queue,
+      settings: {}, online: false, busy: false, readOnly: false, payAllowed: true, isDraft: () => false, run, runPay, adopt: vi.fn(), notify, onFatal: () => false, onPaid: vi.fn(),
+    } as unknown as PaymentDeps;
+    const { rerender } = render(<Pos deps={deps} />);
+    await act(async () => { fireEvent.click(screen.getByText('Öde')); });
+    await act(async () => { rerender(<Pos deps={{ ...deps, server: { ...initial, ...patch }, view: null, online: true, queue: { ...queue, active: false, cardLater: kart } }} />); });
+    return { notify, run, runPay };
+  }
+  const yeni = { version: 6, total: 6000, remaining: 6000, lines: [{ ...initial.lines[0], total: 6000 }] } as Partial<Ticket>;
+
+  it.each([bagli, kartlar[0]])('çekilen tutarı kart cihazına göndermeden kaydettirir · $id', async method => {
+    const { runPay, run } = await kesintidenDon(method, yeni);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Cihazda çekilen tutarı kaydet · ₺50,00/ })); });
+    expect(runPay).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Cihaz kaydını doğruladım/ })); });
+    expect(run).not.toHaveBeenCalled();
+    expect(runPay).toHaveBeenCalledOnce();
+    expect(runPay).toHaveBeenCalledWith(expect.objectContaining({ amount: 5000, matchLater: true, expectedRemaining: 6000 }), expect.objectContaining({ queue: true }));
+  });
+
+  it.each([
+    ['kalan daha az', { version: 6, paidTotal: 3000, remaining: 2000 }, true],
+    ['başka adisyon', { id: 'baska' }, true],
+    ['sonra eşleme kapalı', yeni, false],
+  ] as [string, Partial<Ticket>, boolean][])('kaydedilemiyorsa bağlı cihazda aynı yöntemi seçtirmez · %s', async (_, patch, kart) => {
+    await kesintidenDon(bagli, patch, kart);
+    expect(screen.queryByRole('button', { name: /Cihazda çekilen tutarı/ })).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent(/Kartı yeniden çekmeyin.*bu kart yöntemini yeniden seçmeyin/);
+    expect(screen.getByRole('alert')).not.toHaveTextContent(/aynı kart yöntemini yeniden seçin/);
+  });
+});
