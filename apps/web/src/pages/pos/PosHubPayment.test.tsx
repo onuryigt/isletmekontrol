@@ -90,6 +90,19 @@ describe('§24 ikinci kasadan kesintide nakit (ekran)', () => {
     expect(hub.sent).toEqual([]);
   });
 
+  it('eski sürüm ana kasa bakiye değiştiği halde "başka kasada" derse "Yine de al" çıkmaz', async () => {
+    hub = stubHub(id => {
+      const busy = rejected('PAY_BUSY', 'Başka kasada ödeme var')(id);
+      busy.response.ticket!.paid = 3500;
+      return busy;
+    });
+    const dialog = await cashDialog(offlineServer({ replay: true }));
+    await userEvent.click(within(dialog).getByRole('button', { name: /Ödemeyi al/ }));
+    expect(await within(dialog).findByText(/Tutar doğrulanamadı/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Yine de al' })).not.toBeInTheDocument();
+    expect(hub.sent).toEqual([]);
+  });
+
   it('PAY_STALE (kalan değişti): para alınmaz, kasiyer uyarıyı görür, kuyruğa ödeme yazılmaz', async () => {
     hub = stubHub(rejected('PAY_STALE', 'Hesap değişmiş: kalan 2500.'));
     const srv = offlineServer({ replay: true });
