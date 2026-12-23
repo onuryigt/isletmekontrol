@@ -26,7 +26,7 @@ describe('Açık kalan kasa', () => {
     drawerId = (await W().get('/pos/day-end').expect(200)).body.id;
     expect((await card()).tills).toEqual([{ id: drawerId, name: 'Ana kasa', open: false, cashier: null, openedAt: null, businessDate: null, overdue: false }]);
     sessionId = (await W().post('/pos/drawers/' + drawerId + '/open').send({ opening: 0 }).expect(200)).body.id;
-    expect((await W().get('/pos/drawers/status').expect(200)).body).toEqual({ open: true, overdue: false });
+    expect((await W().get('/pos/drawers/status').expect(200)).body).toEqual({ open: true, overdue: false, businessDate: istDay(), expired: false, acceptsUntil: expect.any(String) });
     const c = await card();
     expect(c).toMatchObject({ openTooLong: 0, drawer: { maxOpenHours: null }, tills: [{ open: true, cashier: 'Ali Kasa', overdue: false, businessDate: istDay() }] });
     expect(c.alerts).not.toContain('POS_TILL_OPEN');
@@ -46,20 +46,27 @@ describe('Açık kalan kasa', () => {
     expect(await notices()).toEqual([]);
   });
 
-  it('dünden açık kasa her yerde hemen görünür, para kuralı değişmez', async () => {
+  it('dünden açık kasa her yerde hemen görünür; uyarı nakdi durdurmaz, süre dolunca nakit durur', async () => {
     const { W, M, kit } = k;
     await k.db.query(`UPDATE pos_drawer_sessions SET business_date = $2::date, opened_at = now() - interval '26 hours' WHERE id = $1`, [sessionId, istDay(1)]);
-    expect((await W().get('/pos/drawers/status').expect(200)).body).toEqual({ open: false, overdue: true });
+    expect((await W().get('/pos/drawers/status').expect(200)).body).toEqual({ open: true, overdue: true, businessDate: istDay(1), expired: false, acceptsUntil: expect.any(String) });
     const state = (await W().get('/pos/day-end').expect(200)).body;
     expect(state).toMatchObject({ day: istDay(1), closed: false, session: { id: sessionId, overdue: true, openedMinutes: expect.any(Number) } });
     expect(state.session.openedMinutes).toBeGreaterThanOrEqual(26 * 60);
     expect(await card()).toMatchObject({ openTooLong: 1, alerts: expect.arrayContaining(['POS_TILL_OPEN']), tills: [{ overdue: true, businessDate: istDay(1) }] });
     expect(await attention()).toMatchObject({ data: { count: 1, names: 'Ana kasa', hours: 26 } });
-    const t = await k.ticketWith(M(), [[k.items.cay, 1]]);
-    expect((await kit.cmd(M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id }, 409)).code).toBe('DRAWER_REQUIRED');
+    let t = await k.ticketWith(M(), [[k.items.cay, 1]]);
+    t = (await kit.cmd(M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id, mode: 'AMOUNT', amount: 500 })).ticket;
+    expect((await k.db.query('SELECT drawer_session_id FROM pos_ticket_payments WHERE ticket_id = $1', [t.id])).rows).toEqual([{ drawer_session_id: sessionId }]);
+    // Evvelsi günden kalan kasa artık nakit almaz.
+    const move = (ago: number) => k.db.query('UPDATE pos_drawer_sessions SET business_date = $2::date WHERE id = $1', [sessionId, istDay(ago)]);
+    await move(2);
+    expect((await W().get('/pos/drawers/status').expect(200)).body).toMatchObject({ open: false, overdue: true, expired: true, businessDate: istDay(2) });
+    expect(await kit.cmd(M(), t, { type: 'PAY', paymentMethodId: k.methods.cash.id }, 409)).toMatchObject({ code: 'DRAWER_REQUIRED', reason: 'EXPIRED', businessDate: istDay(2) });
+    await move(1);
     // Unutulan kasa kendi gününe sayılır.
-    const { body } = await M().post('/pos/drawers/' + drawerId + '/spot-counts').send({ clientRequestId: sessionId, sessionId, cash: 100 }).expect(200);
-    expect(body).toMatchObject({ expected: 0, diff: 100 });
+    const { body } = await M().post('/pos/drawers/' + drawerId + '/spot-counts').send({ clientRequestId: sessionId, sessionId, cash: 600 }).expect(200);
+    expect(body).toMatchObject({ expected: 500, diff: 100 });
   });
 
   it('60 dakika dolmadan bildirim gitmez; iki sunucu birlikte çalışınca yalnız yöneticilere bir kez gider', async () => {
@@ -85,7 +92,7 @@ describe('Açık kalan kasa', () => {
     // Bugün açılan adisyon dünün gün sonunu da bekletir (bugünkü kural).
     await k.db.query(`UPDATE pos_tickets SET status = 'CANCELLED', closed_at = now() WHERE branch_id = $1 AND status = 'OPEN'`, [k.A.branchId]);
     await k.db.query(`UPDATE pos_drawer_sessions SET open_warned_at = NULL WHERE id = $1`, [sessionId]);
-    await M().post('/pos/day-end').send({ sessionId, cash: 0, banks: [], mobile: 0, carryOver: 0 }).expect(200);
+    await M().post('/pos/day-end').send({ sessionId, cash: 500, banks: [], mobile: 0, carryOver: 0 }).expect(200);
     const before = (await notices()).length;
     expect(await warn(k.app, new Date(Date.now() + 48 * HOUR))).toBe(0);
     expect(await notices()).toHaveLength(before);
@@ -155,7 +162,7 @@ describe('Açık kalan kasa', () => {
       await db.query(`DELETE FROM pos_cash_movements WHERE branch_id = $1`, [A.branchId]);
       await db.query(`DELETE FROM pos_drawer_sessions WHERE branch_id = $1 AND closed_at IS NOT NULL`, [A.branchId]);
       await db.query(`UPDATE branches SET timezone = $3, day_cutoff_hour = $2 WHERE id = $1`, [A.branchId, cutoff, zone]);
-      expect(await at(earlier)).toEqual({ overdue: true, open: false });
+      expect(await at(earlier)).toEqual({ overdue: true, open: true });
       expect(await at(current)).toEqual({ overdue: false, open: true });
       const end = +(await db.query(`SELECT (extract(epoch FROM (($1::date + 1) + make_interval(hours => $2)) AT TIME ZONE $3) * 1000)::float8 AS at`, [current, cutoff, zone])).rows[0].at;
       expect(await warn(k.app, new Date(end + HOUR - 1000))).toBe(0);

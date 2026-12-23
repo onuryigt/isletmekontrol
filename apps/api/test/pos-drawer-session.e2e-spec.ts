@@ -76,6 +76,7 @@ describe('POS-8 kasa vardiyası', () => {
     expect(await dayClosed(kit.terminal(k.deviceToken,session))).toBe(true);
     // Dünkü kapanış bugünü kapatmaz.
     await k.db.query('UPDATE pos_drawer_sessions SET business_date = business_date - 1 WHERE branch_id = $1', [A.branchId]);
+    await k.db.query('UPDATE pos_drawer_days SET business_date = business_date - 1 WHERE branch_id = $1', [A.branchId]);
     expect(await dayClosed(kit.terminal(k.deviceToken,session))).toBe(false);
   });
 });
