@@ -25,6 +25,9 @@ it('terminalde cari ayarı, ödeme sebepleri, yerinde onaycı ve şubenin öncel
   const tx = {
     posOpsPolicy: { findUnique: jest.fn().mockResolvedValue({ accountsEnabled: true, onlyDefinedDiscounts: true }) },
     posDiscount: { findMany: async () => [] },
+    posTicketLine: { findMany: async () => [] },
+    posPromotion: { findMany: async () => [] },
+    branch: { findUnique: async () => ({ timezone: 'Europe/Istanbul' }) },
     posApprovalRule: { findMany: async () => [{ ...rule, branchId: null, threshold: 100 }, { ...rule, branchId: ctx.branchId, threshold: 50 }] },
     posRemotePolicy: { findUnique: jest.fn().mockResolvedValue({ settings: { rules: [{ ...rule, threshold: 10 }] } }) },
     posRoleLimit: { findUnique: async () => null },

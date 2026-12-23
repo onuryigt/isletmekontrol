@@ -224,6 +224,36 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 - Zamanlayıcı `POS_TILL_WARN_INTERVAL_MINUTES` ile çalışır (kurulumda 5; 0 ya da boş kapatır). Kapalıyken yalnız bildirim gitmez, uyarı ekranda kalır.
 - Kasa adı şimdilik her yerde "Ana kasa"dır. Kasa adları ve birden çok kasa sonraki dilimlerdedir.
 
+## Aynı isteğin tekrarı
+
+`POST /pos/drawers/:id/open`, `POST /pos/drawers/:id/movements` ve `POST /pos/drawers/:id/expenses` isteğe bağlı `clientRequestId` (UUID) alır. Yanıtı kaybolan istek aynı kimlikle yeniden gönderilir; para ikinci kez yazılmaz. Göç yoktur.
+
+- Eski sunucu bilmediği alanı `400` ile reddeder. Bu yüzden ekran `clientRequestId` alanını yalnız `GET /pos/day-end` (ve `GET /pos/drawers`) yanıtında `acceptsRequestId: true` gördüyse gönderir. Alan yoksa istek kimliksiz gider ve yanıtı kaybolursa kendiliğinden yinelenmez.
+- `GET /pos/drawers/requests/:clientRequestId` isteğin sonucunu yalnız okur: `{"recorded":false}` ya da `{"recorded":true,"kind","amount","createdAt"}`. Kasa kilidini bekler, yani o anda yazılan isteğin sonunu görür. Yalnız bu şubenin kaydını söyler; ödeme alamayan kişi ya da cihaz `403` alır. Ağda hâlâ bekleyen bir istek sonradan ulaşabilir: `false` gördükten sonra yeniden göndermek gerekiyorsa aynı kimlik kullanılır.
+- Kimlik, `pos_cash_movements` satırının birincil anahtarı (`id`) olur. Aynı şubenin istekleri kasa kilidiyle sıraya girer; başka şube ya da hesap aynı kimliği kullanırsa birincil anahtar yazmayı reddeder ve giderle birlikte bütün işlem geri alınır. İsteğin içeriği satırın `detail.request` alanında durur, hiçbir yanıta girmez. Ara sayım da aynı kimlik alanını kullanır.
+- İlk yanıt değişmedi: açılış kasa oturumu, hareket `{"ok":true}`, gider `{"id"}`. Hareket ve gider tekrarı aynı yanıta `"duplicate":true` ekler. Açılış tekrarı yalnız açılışta yazılan alanları verir: `{"id","drawerId","businessDate","opening","openedAt","duplicate":true}`; kasa bu arada sayılmışsa sayım ve fark yanıta girmez.
+- Karşılaştırılan içerik: açılışın kasası ve tutarı; hareketin türü, kasası, tutarı (devirde yeni kasiyeri) ve nedeni; giderin işlemi (ekleme, düzeltme, silme), kasası, kimliği, tutarı, açıklaması, kategorisi ve düzeltmede gerekçesi. Metnin başındaki ve sonundaki boşluk sayılmaz. Onay kodu ve sunucunun kullanmadığı alanlar (yeni giderde `reason`, silmede tutar ve kategori) karşılaştırılmaz.
+- Aynı kimlik başka içerikle, başka türle, başka şubede ya da hesapta gelirse `409 REQUEST_ID_REUSED` döner. Yanıt eski kayda ait hiçbir bilgi taşımaz.
+- Reddedilen istek (ör. `422 REASON_REQUIRED`, `409 DRAWER_REQUIRED`) kimliği tüketmez; düzeltilip aynı kimlikle gönderilebilir.
+- Kimlik gönderilmezse her istek eskisi gibi ayrı kayıttır. Kimliksiz açılışın tekrarı `409 ALREADY_OPEN` alır; kasa bu arada sayılıp kapandıysa ve gün sürüyorsa kasayı yeniden açar.
+
+Tekrarın geldiği anda durum değişmişse:
+
+- Kasa ya da gün kapanmış, kasa yeniden açılmış: ilk yanıt döner. Kapanan sayıma da yeni açılan kasaya da bir şey yazılmaz. Açılışın tekrarı sayılmış kasayı eski tutarla yeniden açmaz; istemci kasa durumunu yeniler.
+- Gider düzeltilmiş ya da silinmiş, para ters bir hareketle geri konmuş: ilk yanıt döner. Düzeltme geri alınmaz, silinen gider geri gelmez.
+- Kasa devredilmiş ya da başka personel girmiş: bu şubede ve bu cihazda ödeme alabilen kişi ilk yanıtı alır; kayıt ilk gönderenin adıyla kalır. Kasanın kasiyeri olması gerekmez, çünkü devrin kendi tekrarı kasayı bırakan kişiden gelir. Ödeme yetkisi olmayan kişi olağan reddi alır, kimliğin kullanıldığını öğrenmez. Biten personel oturumuyla gelen istek `401` alır; yeniden girişten sonra aynı kimlikle gönderilir.
+- Yan etki yinelenmez: ikinci onay kaydı, finans gideri ya da hareket satırı oluşmaz. Düzeltme ve silmenin tekrarında onay kodu yeniden denetlenmez. Bu uçlar çekmece açmaz ve fiş basmaz. Çekmece komutu (`POST /pos/drawer/open`) ayrı bir istektir ve kendi `clientRequestId` alanıyla yinelenir.
+- Fiş fotoğrafı (`POST /pos/drawer-expenses/:id/photo`) tekrardan dönen `id` ile yüklenir. Kuralları değişmedi: aynı iş gününün açık kasası gerekir, silinmiş gidere yüklenmez. Gün kapandıysa fotoğrafı finans yetkisi olan kişi panelde gidere ekler. Fotoğraf yüklemenin kendisi kimlik almaz; yinelenirse aynı belge iki kez eklenir, para değişmez.
+
+Ekran, kimliği taslak başına bir kez üretir ve kesin yanıt gelene kadar saklar. Başarıda ve taslak değişince yeni kimlik üretir. Yanıtı belirsiz kalan taslak değiştirilecekse önce kasa durumu yenilenmelidir.
+
+Yayın: önceki sürüm bilinmeyen alanı `400` ile reddeder. Web `clientRequestId` göndermeye bütün API sunucuları bu sürüme geçtikten sonra başlamalıdır.
+
+Kimlik almayan öteki kasa istekleri:
+
+- `POST /pos/day-end`, `/pos/drawers/:id/close`, `/pos/day-end/finish`: `sessionId` ve gün denetimi ikinci sayımı ya da kapanışı engeller.
+- `POST /pos/accounts/:id/collect` (cari tahsilat, cari ekranı): kimlik almaz, yinelenirse tahsilat iki kez yazılır. Ayrı bir düzeltme gerekir.
+
 ## Kasa ve gün
 
 Çok kasa sözleşmesinin 3. dilimi. Şubede hâlâ tek kasa vardır. "Kasayı kapat" bir açılışı sayar, "gün sonu" iş gününü kapatır; ikisi artık ayrı yapılabilir. Göç: `20270301187000_pos_kasa_ve_gun`.

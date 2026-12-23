@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { parseEmails } from '../../../lib/reportDelivery';
-import { ACCOUNT_ID, BRANCH_ID, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, mixedCurrency, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
 const signedIn = { token: 'oturum', accountId: ACCOUNT_ID };
@@ -225,6 +225,47 @@ describe('E-posta abonelikleri', () => {
 
     await userEvent.click(screen.getByRole('switch', { name: 'Günlük ciro aboneliği etkin' }));
     await waitFor(() => expect(api.find('PATCH', '/report-subscriptions/s1/active')[0]?.body).toEqual({ active: false }));
+  });
+
+  it('önizleme karma dönerse ya da kapsam değişirse önceki özetin tutarları görünmez', async () => {
+    let answer: unknown = { subject: 'Günlük özet', text: 'Net ciro · 410,00 EUR', html: '<p>Net ciro</p>', period: { from: '2026-12-21', to: '2026-12-21' }, recipients: 1 };
+    renderApp('/panel/raporlar/dosyalar?sekme=abonelikler', {
+      ...signedIn,
+      routes: { ...signedInRoutes(ownerAccess()), ...subRoutes, 'GET /report-subscriptions': [sub], 'POST /report-subscriptions/preview': () => answer, 'GET /report-subscriptions/s1/preview': mixedCurrency('EUR', 'TRY') },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Yeni abonelik' }));
+    const dialog = await screen.findByRole('dialog');
+    const emails = within(dialog).getByLabelText('Diğer e-posta adresleri');
+    await userEvent.type(emails, 'muhasebe@ornek.com');
+    const show = () => userEvent.click(within(dialog).getByRole('button', { name: 'Önizle' }));
+    const pickScope = async (name: RegExp) => {
+      await userEvent.click(within(dialog).getByLabelText('Şube kapsamı'));
+      await userEvent.click(await screen.findByRole('option', { name }));
+    };
+    await show();
+    expect(await within(dialog).findByTitle('E-posta önizlemesi')).toBeInTheDocument();
+    // Şube değişince eski kapsamın özeti kalkar.
+    await pickScope(/Kadıköy/);
+    expect(within(dialog).queryByTitle('E-posta önizlemesi')).not.toBeInTheDocument();
+    await show();
+    expect(await within(dialog).findByTitle('E-posta önizlemesi')).toBeInTheDocument();
+
+    // Aynı taslak yeniden istendiğinde ikinci para birimi çıkmış.
+    answer = mixedCurrency('EUR', 'TRY');
+    await show();
+    expect(await within(dialog).findByText(/Birden çok para birimi\. Toplam hesaplanmadı\./)).toHaveTextContent('(EUR, TRY)');
+    expect(within(dialog).queryByTitle('E-posta önizlemesi')).not.toBeInTheDocument();
+    // Eski uyarı da yeni kapsama taşınmaz.
+    await pickScope(/Yılmaz Kafe/);
+    expect(within(dialog).queryByText(/Birden çok para birimi/)).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+
+    // Kayıtlı aboneliğin önizlemesi de tutar yerine nedeni söyler.
+    await userEvent.click(screen.getByRole('button', { name: 'Önizle' }));
+    const saved = await screen.findByRole('dialog');
+    expect(await within(saved).findByText(/Birden çok para birimi\. Toplam hesaplanmadı\./)).toHaveTextContent('(EUR, TRY)');
+    expect(within(saved).queryByTitle('E-posta önizlemesi')).not.toBeInTheDocument();
   });
 
   it('satış yönetim izni olmayan kişi dış adres alanını görmez', async () => {

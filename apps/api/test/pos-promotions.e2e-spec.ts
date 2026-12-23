@@ -13,6 +13,7 @@ import { Client } from 'pg';
 
 import { createTestApp, signup, SignedUp, testEnv } from './helpers';
 import { Person, posKit } from './pos-helpers';
+import { applyPromotions, type PromotionDef } from '../src/pos/promotions';
 
 jest.setTimeout(120_000);
 
@@ -106,6 +107,46 @@ describe('POS-4b promosyonlar', () => {
     const ended = (await list()).promotions.find((x: any) => x.id === p.id);
     expect(ended).toMatchObject({ status: 'ENDED', statusLabel: 'Bitti', endSummary: { tickets: 2, items: 3, discount: 6_000, revenue: 58_000 } });
     expect((await api(A).get(`${P}/${p.id}`).expect(200)).body.promotion.endSummary).toEqual(ended.endSummary);
+  });
+
+  it('bağlantı kopunca kullanılacak otomatik kampanyalar: kasa aynı tutarı bulur; kupon, elle seçilen, kapalı, biten ve başka şubeninki verilmez', async () => {
+    const basket = await create({ name: 'Sepet %10', minSubtotal: 50_000 });
+    const branch = await create({ name: 'Merkez kola', itemIds: [kolaId], effectValue: 5000, branchIds: [A.branchId], stackable: true });
+    const later = await create({ name: 'Yarın başlar', startsAt: minutesFromNow(24 * 60) });
+    const limited = await create({ name: 'Bir kez', itemIds: [burgerId], usageLimit: 1, priority: 5 });
+    await create({ name: 'Elle', applyMode: 'MANUAL' });
+    await create({ name: 'Kuponlu', applyMode: 'COUPON', couponCode: 'GIZLI77' });
+    await create({ name: 'Kapalı', active: false });
+    // Bitişten sonraki 12 saatte kuyruktaki satışlar için hâlâ verilir (docs/pos-cevrimdisi.md §25).
+    await create({ name: 'Biten', startsAt: minutesFromNow(-24 * 60), endsAt: minutesFromNow(-12 * 60 - 5) });
+    await create({ name: 'Kadıköy', branchIds: [kadikoyId] });
+    const used = await ticketWith(M(), [[burgerId, 1]]);
+    expect((await pay(M(), used)).promoTotal).toBe(2_000);
+
+    const ops = (await W().get('/pos/terminal/ops').expect(200)).body;
+    const given = ops.autoPromotions;
+    expect(given.timezone).toBe('Europe/Istanbul');
+    expect(given.items.map((p: { id: string }) => p.id)).toEqual([limited.id, branch.id, basket.id, later.id]);
+    expect(given.items.map((p: { used: number | null }) => p.used)).toEqual([1, null, null, null]);
+    expect(JSON.stringify(ops)).not.toContain('GIZLI77');
+
+    // Kasanın elindeki alanlarla aynı motor, sunucunun yazdığı tutarı vermeli.
+    const menu = (await W().get('/pos/menu/terminal').expect(200)).body;
+    const category = new Map<string, string | null>((menu.items as { id: string; categoryId: string | null }[]).map((i) => [i.id, i.categoryId]));
+    const defs = given.items.map((p: PromotionDef & { startsAt: string | null; endsAt: string | null }) => ({
+      ...p, startsAt: p.startsAt && new Date(p.startsAt), endsAt: p.endsAt && new Date(p.endsAt),
+    })) as PromotionDef[];
+    for (const items of [[[burgerId, 2]], [[burgerId, 2], [kolaId, 3]], [[kolaId, 1]]] as [string, number][][]) {
+      const t = await ticketWith(W(), items);
+      const local = applyPromotions(defs, t.lines.map((l: any) => ({
+        id: l.id, menuItemId: l.menuItemId, categoryId: category.get(l.menuItemId) ?? null, quantity: l.quantity,
+        unitGross: l.displayUnitPrice, gross: l.displayTotal, at: new Date(l.createdAt), excluded: !!l.treat || !!l.discount,
+      })), { now: new Date(), timezone: given.timezone, orderType: t.orderType, branchId: A.branchId, hasCustomer: false,
+        usage: new Map(given.items.filter((p: any) => p.used != null).map((p: any) => [p.id, p.used])) });
+      expect(local.ticket.amount + [...local.lines.values()].reduce((a, l) => a + l.amount, 0)).toBe(t.promoTotal);
+    }
+    // Başka şubenin kasası yalnız kendininkini alır.
+    expect((await K().get('/pos/terminal/ops').expect(200)).body.autoPromotions.items.map((p: { name: string }) => p.name)).toEqual(['Bir kez', 'Kadıköy', 'Sepet %10', 'Yarın başlar']);
   });
 
   it('elle kampanya: seçilmeden uygulanmaz; ürün eklerken kampanya seçenekleri; terminal listesi uygunluk ve nedeni; seçili kalır, koşul tutunca uygulanır; kaldırılır; onay istemez', async () => {

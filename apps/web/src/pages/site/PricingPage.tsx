@@ -20,6 +20,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 import type { BillingPeriod, Plans, Quote } from '../../api/types';
 import { ErrorAlert, Loading } from '../../components/common';
+import { siteLinks } from '../../lib/roofLinks';
 import { usePageMeta } from '../../lib/pageMeta';
 import { planIntentSearch } from '../../lib/planIntent';
 import { faq } from './content';
@@ -249,7 +250,7 @@ function Calculator({ p, period, onPeriod }: { p: Plans; period: BillingPeriod; 
           {valid && quote.data && <QuoteSummary q={quote.data} />}
           <Button
             component={RouterLink}
-            to={`/kayit${planIntentSearch({ branches: valid ? branches : 1, period })}`}
+            to={siteLinks.signup + planIntentSearch({ branches: valid ? branches : 1, period })}
             variant="contained"
             size="large"
           >

@@ -1,5 +1,11 @@
+import { MixedCurrencyNotice } from '../../../components/MixedCurrencyNotice';
+import { paymentCurrency, reportCurrency, salesCurrency } from './types';
+import { useLanguage as usePanelLanguage } from '../../../i18n';
+import { CourierSales, ProductSales } from './ReportLists';
+import { ReportPrint, type Printing } from './ReportPrint';
+import type { ReportSection, Selection, Translate } from './ReportLists.types';
 import { Alert, Box, Button, Card, Chip, MenuItem, Stack, TableSortLabel, TextField, Typography } from '@mui/material';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { fmtMoney } from '../../../lib/format';
 import { useLanguage } from '../terminalLanguage';
 import { Count, Entry, FiscalZ, localInput, OpenTicket, Stats } from './types';
@@ -12,7 +18,7 @@ const labels: Record<string, string> = {
   APPLY_PROMOTION: 'Kampanya / kupon', CANCEL_TICKET: 'Adisyon iptali',
 };
 
-export function Timeline({ rows, tz }: { rows: Entry[]; tz: string }) {
+export function Timeline({ rows, tz, currency }: { currency?: string; rows: Entry[]; tz: string }) {
   const [person, setPerson] = useState('');
   return <Stack spacing={1}>
     <TextField select label="Kasiyer" value={person} onChange={e => setPerson(e.target.value)}>
@@ -23,21 +29,22 @@ export function Timeline({ rows, tz }: { rows: Entry[]; tz: string }) {
     {rows.filter(r => !person || r.actor === person).map(r => <Box key={r.id} sx={{ ...wrap, py: 1, borderBottom: 1, borderColor: 'divider' }}>
       <Typography variant="body2" color="text.secondary">{localInput(r.createdAt, tz).replace('T', ' ')}</Typography>
       <Chip label={labels[r.kind] ?? r.kind}/><b>{r.actor}</b><span>{r.reason}</span>
-      {!!r.amount && <Box sx={{ ml: 'auto' }}>{fmtMoney(r.amount)}</Box>}
+      {!!r.amount && <Box sx={{ ml: 'auto' }}>{fmtMoney(r.amount, currency)}</Box>}
     </Box>)}
   </Stack>;
 }
 
-export function OpenList({ rows }: { rows: OpenTicket[] }) {
+export function OpenList({ rows, currency, t = tr => tr }: { rows: OpenTicket[]; currency?: string | null; t?: Translate }) {
   return <Stack spacing={1}>
-    {!rows.length && <Typography>Açık adisyon yok.</Typography>}
+    {!rows.length && <Typography>{t('Açık adisyon yok.', 'No open checks.')}</Typography>}
     {rows.map(r => <Alert key={r.id} severity={r.stale ? 'warning' : 'info'}>
-      {r.name} · {fmtMoney(r.total)} · Kalan {fmtMoney(r.unpaid)} {r.stale && '· Uzun süredir açık'}
+      {r.name} · {fmtMoney(r.total, currency)} · {t('Kalan', 'Balance due')} {fmtMoney(r.unpaid, currency)} {r.stale && '· ' + t('Uzun süredir açık', 'Open for a long time')}
     </Alert>)}
   </Stack>;
 }
 
-export function ZReport({ z, retry }: { z: FiscalZ; retry?: () => void }) {
+export function ZReport({ z, retry, currency }: { currency?: string; z: FiscalZ; retry?: () => void }) {
+  const money = (amount: number) => fmtMoney(amount, currency);
   const pending = z.status !== 'OK';
   const mismatch = z.devices.some(d => d.difference);
   return <Alert severity={z.status === 'ERROR' ? 'error' : pending || mismatch ? 'warning' : 'success'}>
@@ -48,32 +55,60 @@ export function ZReport({ z, retry }: { z: FiscalZ; retry?: () => void }) {
     {z.devices.map(d => <Typography variant="body2" key={d.deviceId}>
       {d.name} · {d.status === 'OK' ? d.number : d.status === 'ERROR' ? 'Cihaz hatası' : 'Bekliyor'}
       {d.message && ' · ' + d.message}
-      {d.amount != null && ' · ' + fmtMoney(d.amount)}
-      {!!d.difference && ' · Fark ' + fmtMoney(d.difference)}
+      {d.amount != null && ' · ' + money(d.amount)}
+      {!!d.difference && ' · Fark ' + money(d.difference)}
     </Typography>)}
-    <Typography variant="body2">Net fiş toplamı {fmtMoney(z.expected)}
-      {z.amount != null && ' · ÖKC ' + fmtMoney(z.amount)}
-      {z.difference != null && ' · ÖKC farkı ' + fmtMoney(z.difference)}
+    <Typography variant="body2">Net fiş toplamı {money(z.expected)}
+      {z.amount != null && ' · ÖKC ' + money(z.amount)}
+      {z.difference != null && ' · ÖKC farkı ' + money(z.difference)}
     </Typography>
     {pending && retry && <Button onClick={retry}>Z raporunu yeniden dene</Button>}
   </Alert>;
 }
 
-export function Result({ data, retry }: { data: Count; retry?: () => void }) {
+export function Result({ data, retry, currency }: { currency?: string; data: Count; retry?: () => void }) {
+  const money = (amount: number) => fmtMoney(amount, currency);
   return <Stack spacing={1}>
-    {data.fiscalZ ? <ZReport z={data.fiscalZ} retry={retry}/> : data.zNo && <Typography variant="subtitle1">Z · {data.zNo}</Typography>}
-    <Alert severity={Object.values(data.diff).some(Boolean) ? 'warning' : 'success'}>Toplam fark {fmtMoney(data.totalDiff)} {data.note && ' · ' + data.note}</Alert>
+    {data.fiscalZ ? <ZReport currency={currency} z={data.fiscalZ} retry={retry}/> : data.zNo && <Typography variant="subtitle1">Z · {data.zNo}</Typography>}
+    <Alert severity={Object.values(data.diff).some(Boolean) ? 'warning' : 'success'}>Toplam fark {money(data.totalDiff)} {data.note && ' · ' + data.note}</Alert>
     {(['cash','card','mobile'] as const).map((k,i) => <Typography key={k}>
-      <b>{['Nakit','Kart','Mobil'][i]}</b> · Sayılan {fmtMoney(data[k])} · Beklenen {fmtMoney(data.system[k])} · Fark {fmtMoney(data.diff[k])}
+      <b>{['Nakit','Kart','Mobil'][i]}</b> · Sayılan {money(data[k])} · Beklenen {money(data.system[k])} · Fark {money(data.diff[k])}
     </Typography>)}
-    {data.banks.map(b => <Typography key={b.name}>{b.name} · {fmtMoney(b.amount)}</Typography>)}
-    <Typography variant="body2">Cari tahsilat {fmtMoney(data.system.collections)} · Kurye nakdi {fmtMoney(data.system.courier)} · Kasadan bahşiş {fmtMoney(data.system.cashPayout)} · Gider {fmtMoney(data.system.expenses)} · İade {fmtMoney(data.system.refund)} · Net giriş {fmtMoney(data.system.flow)}</Typography>
+    {data.banks.map(b => <Typography key={b.name}>{b.name} · {money(b.amount)}</Typography>)}
+    <Typography variant="body2">Cari tahsilat {money(data.system.collections)} · Kurye nakdi {money(data.system.courier)} · Kasadan bahşiş {money(data.system.cashPayout)} · Gider {money(data.system.expenses)} · İade {money(data.system.refund)} · Net giriş {money(data.system.flow)}</Typography>
   </Stack>;
 }
 
 const groups = {
   categories: 'Kategoriler', methods: 'Ödeme türleri', platforms: 'Paket platformları', hours: 'Saatler', staff: 'Personel',
   tables: 'Masalar', covers: 'Kuver', channels: 'Kanallar', waste: 'Zayi', reasons: 'Sebepler',
+};
+
+const reportLabels: Record<string, string> = {
+  'Toplam ciro': 'Total revenue',
+  'Açık masa tutarı': 'Open table total',
+  'Ürün adedi': 'Item count',
+  'Ürün tutarı': 'Item total',
+  'İkram': 'Complimentary',
+  'İptal ve iade adedi': 'Voids and refunds',
+  'İptal ve iade tutarı': 'Void and refund total',
+  'İndirim': 'Discount',
+  'Ödeme adedi': 'Payment count',
+  'Ödeme tutarı': 'Payment amount',
+  'Kategoriler': 'Categories',
+  'Ödeme türleri': 'Payment types',
+  'Paket platformları': 'Delivery platforms',
+  'Saatler': 'Hours',
+  'Personel': 'Staff',
+  'Masalar': 'Tables',
+  'Kuver': 'Cover charges',
+  'Kanallar': 'Channels',
+  'Zayi': 'Waste',
+  'Sebepler': 'Reasons',
+  'Ürün iptali': 'Item void',
+  'Adisyon iptali': 'Check void',
+  'Fiyat değişikliği': 'Price change',
+  'Kampanya / kupon': 'Promotion / coupon',
 };
 
 function useStaffSort<T>() {
@@ -93,10 +128,10 @@ function useStaffSort<T>() {
   return { header, sorted };
 }
 
-function CashierPayments({ payments }: { payments: Stats['payments'] }) {
+function CashierPayments({ payments, currency, t }: { payments: Stats['payments']; currency: string; t: Translate }) {
   const rows = new Map<string | number, { name: string; count: number; amount: number; tip: number }>();
   for (const p of payments) {
-    const name = p.takenByName || 'Belirtilmedi';
+    const name = p.takenByName || t('Belirtilmedi', 'Unspecified');
     // Eski Z raporlarında yalnız ad saklanıyor.
     const key = p.cashierIndex ?? name;
     const row = rows.get(key) ?? { name, count: 0, amount: 0, tip: 0 };
@@ -107,74 +142,163 @@ function CashierPayments({ payments }: { payments: Stats['payments'] }) {
   }
   if (!rows.size) return null;
   return <Box sx={{ mt: 2 }}>
-    <Typography variant="subtitle1">Ödemeyi alan personele göre</Typography>
+    <Typography variant="subtitle1">{t('Ödemeyi alan personele göre', 'By staff member taking payment')}</Typography>
     <Typography variant="body2" color="text.secondary">
-      Her parçalı ödeme ayrı sayılır. Bahşiş tutara dahil edilmez.
+      {t('Her parçalı ödeme ayrı sayılır. Bahşiş tutara dahil edilmez.', 'Each split payment counts separately. Tips are excluded.')}
     </Typography>
-    <table aria-label="Kasiyer tahsilatları">
-      <thead><tr><th>Kasiyer</th><th>Ödeme</th><th>Tutar</th><th>Bahşiş</th></tr></thead>
+    <table aria-label={t('Kasiyer tahsilatları', 'Payments by cashier')}>
+      <thead><tr><th>{t('Kasiyer', 'Cashier')}</th><th>{t('Ödeme', 'Payment')}</th><th>{t('Tutar', 'Amount')}</th><th>{t('Bahşiş', 'Tip')}</th></tr></thead>
       <tbody>{[...rows].sort(([,a],[,b]) => b.amount - a.amount).map(([key, r]) =>
-        <tr key={key}><td>{r.name}</td><td>{r.count}</td><td>{fmtMoney(r.amount)}</td><td>{fmtMoney(r.tip)}</td></tr>)}</tbody>
+        <tr key={key}><td>{r.name}</td><td>{r.count}</td><td>{fmtMoney(r.amount, currency)}</td><td>{fmtMoney(r.tip, currency)}</td></tr>)}</tbody>
     </table>
   </Box>;
 }
 
-export function Report({ data }: { data: Stats }) {
-  const { t } = useLanguage();
+export function useReportView() {
+  const [section, setSection] = useState<ReportSection>('SUMMARY');
+  const [selection, setSelection] = useState<Selection>({ categories: [], options: true });
+  const [search, setSearch] = useState('');
+  return { section, setSection, selection, setSelection, search, setSearch };
+}
+
+export function Report({ data, panel = false, printing, view }: {
+  data: Stats; panel?: boolean; printing?: Printing; view?: ReturnType<typeof useReportView>;
+}) {
+  const terminal = useLanguage();
+  const panelLanguage = usePanelLanguage();
+  const t: Translate = panel ? tr => panelLanguage.t(tr) : terminal.t;
+  // Hesap ve gruplama özgün anahtarı kullanır. Yalnız görünen adı çevir.
+  const label = (name: string) => Object.hasOwn(reportLabels, name) ? t(name, reportLabels[name]) : name;
+  const localView = useReportView();
+  const { section, setSection, selection: previous, setSelection, search, setSearch } = view ?? localView;
+  // Aynı seçimi hem listeye hem yeni baskıya ver. Geçersiz filtre sonradan canlanmasın.
+  const selection = useMemo(() => {
+    if (!previous.categories.length || !data.products) return previous;
+    const names = new Set(data.products.categories.map(c => c.name));
+    const categories = previous.categories.filter(name => names.has(name));
+    return categories.length === previous.categories.length ? previous : { ...previous, categories };
+  }, [previous, data.products]);
+  useEffect(() => {
+    if (selection !== previous) setSelection(current => current === previous ? selection : current);
+  }, [selection, previous, setSelection]);
+  const courierView = !!data.couriers?.rows.length;
+  const active = (section === 'PRODUCTS' && !data.products) || (section === 'COURIERS' && !courierView) ? 'SUMMARY' : section;
+  const currency = salesCurrency(data);
+  const common = { t, locale: panel ? panelLanguage.locale : terminal.language, currency };
   const [key, setKey] = useState<keyof typeof groups>('categories');
   const [open, setOpen] = useState(false);
   const [op, setOp] = useState('');
   const summary = useStaffSort<Stats['staff'][number]>();
   const detail = useStaffSort<Stats['staffDetail'][number]>();
-  return <Stack spacing={2}>
-    <Typography variant="subtitle1">{t('İş günü','Business day')} · {localInput(data.from, data.timezone).replace('T',' ')} – {localInput(new Date(+new Date(data.to) - 60000).toISOString(), data.timezone).replace('T',' ')} · {data.timezone}</Typography>
+  const openCurrency = data.openCurrency ?? currency ?? '';
+  const payment = paymentCurrency(data);
+  const voidUnit = reportCurrency({ currencies: data.voidCurrencies }, undefined, currency);
+  const money = (amount: number, unit = currency) =>
+    unit === null || !Number.isSafeInteger(amount) ? '—' : fmtMoney(amount, unit);
+  const cardUnit = (label: string) => label === 'Ödeme tutarı' ? payment
+    : label === 'İptal ve iade tutarı' ? voidUnit : currency;
+  // Sebep toplamları iptallerle diğer işlemleri birlikte içerir.
+  const groupUnit = key === 'methods' ? payment : key === 'reasons' && voidUnit !== currency ? null : currency;
+  const affected = [...(payment === null ? data.paymentCurrencies ?? [] : []),
+    ...(voidUnit === null || key === 'reasons' && voidUnit !== currency ? data.voidCurrencies ?? [] : [])];
+  const scope = data.applied?.scope ?? printing?.query.scope;
+  const member = data.applied?.memberName;
+  const device = data.applied?.terminalName;
+  return <Stack spacing={2} sx={{ minWidth: 0 }}>
+    <Box sx={{ ...wrap, justifyContent: 'space-between' }}>
+      <Box sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
+        <Typography variant="subtitle2">{t('İş günü','Business day')} · {localInput(data.from, data.timezone).replace('T',' ')} – {localInput(new Date(+new Date(data.to) - 60000).toISOString(), data.timezone).replace('T',' ')} · {data.timezone}</Typography>
+        {scope && <Typography variant="body2" color="text.secondary">
+          {[scope === 'shift' ? t('Vardiyam', 'My shift') : t('Şube', 'Branch'), member, device].filter(Boolean).join(' · ')}
+        </Typography>}
+      </Box>
+      {printing && data.products && <ReportPrint {...printing} products={data.products} couriers={courierView}
+        active={active} selection={selection} change={setSelection} search={search}/>}
+    </Box>
+    {(data.products || courierView) && <Box sx={{
+      display: 'flex', displayPrint: 'none', gap: 0.5, borderBottom: 1, borderColor: 'divider', overflowX: 'auto',
+      '& button': { minHeight: 46, minWidth: 'max-content', px: 2, flex: { xs: 1, sm: 'none' },
+        borderRadius: 0, borderBottom: '3px solid transparent', color: 'text.secondary' },
+      '& [aria-pressed=true]': { color: 'primary.main', borderBottomColor: 'currentColor' },
+    }}>
+      {data.products && <Button aria-pressed={active === 'PRODUCTS'} onClick={() => setSection('PRODUCTS')}>{t('Ürünler', 'Products')}</Button>}
+      <Button aria-pressed={active === 'SUMMARY'} onClick={() => setSection('SUMMARY')}>{t('Özet', 'Summary')}</Button>
+      {courierView && <Button aria-pressed={active === 'COURIERS'} onClick={() => setSection('COURIERS')}>{t('Kuryeler', 'Couriers')}</Button>}
+    </Box>}
+    {active === 'SUMMARY' && (currency === null ? <>
+      <MixedCurrencyNotice currencies={data.currencies}/>
+      {!!data.currencyTotals?.length && <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))' }}>
+        {data.currencyTotals.map(row => <Card variant="outlined" key={row.currency} sx={{ p: 1.5, overflowWrap: 'anywhere' }}>
+          <Typography color="text.secondary" variant="body2">{t('Ciro', 'Revenue')} · <bdi>{row.currency}</bdi></Typography>
+          <Typography variant="h6"><bdi>{money(row.total, row.currency)}</bdi></Typography>
+        </Card>)}
+      </Box>}
+      <Typography>{data.open.length} {t('açık adisyon', 'open checks')}</Typography>
+      <OpenList rows={data.open} currency={openCurrency} t={t}/>
+    </> : <>
+    {!!affected.length && <MixedCurrencyNotice compact currencies={[...affected, currency]}/>}
     <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: 'repeat(2,1fr)', md: 'repeat(5,1fr)' } }}>
       {data.cards.map((c,i) => <Card variant="outlined" key={c.label} sx={{ p: 1.5, overflowWrap: 'anywhere' }}>
-        <Typography color="text.secondary" variant="body2">{c.label}</Typography>
-        {i === 1 ? <Button aria-expanded={open} onClick={() => setOpen(!open)}>{fmtMoney(c.value)} ›</Button> :
-          <Typography variant="h6">{c.count ? c.value : fmtMoney(c.value)}</Typography>}
+        <Typography color="text.secondary" variant="body2">{label(c.label)}</Typography>
+        {i === 1 ? <Button aria-expanded={open} onClick={() => setOpen(!open)}>{fmtMoney(c.value, openCurrency)} ›</Button> :
+          <Typography variant="h6">{c.count ? c.value : money(c.value, cardUnit(c.label))}</Typography>}
       </Card>)}
     </Box>
     {!!data.open?.length && <Alert severity={data.open.some(o => o.stale) ? 'warning' : 'info'}
-      action={<Button color="inherit" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Gizle' : 'Göster'}</Button>}>
-      {data.open.length} açık adisyon · Kalan {fmtMoney(data.open.reduce((sum,o) => sum + o.unpaid, 0))}
+      action={<Button color="inherit" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? t('Gizle', 'Hide') : t('Göster', 'Show')}</Button>}>
+      {data.open.length} {t('açık adisyon', 'open checks')} · {t('Kalan', 'Balance due')} {fmtMoney(data.open.reduce((sum,o) => sum + o.unpaid, 0), openCurrency)}
     </Alert>}
-    {open && <OpenList rows={data.open}/>}
-    <Typography>Ortalama adisyon · {fmtMoney(data.average)} · Tartılı ürün {data.kg ?? 0} kg</Typography>
-    <Box sx={wrap}>{(Object.keys(groups) as (keyof typeof groups)[]).map(k =>
-      <Button key={k} variant={key === k ? 'contained' : 'outlined'} onClick={() => setKey(k)}>{groups[k]}</Button>)}</Box>
+    {open && <OpenList rows={data.open} currency={openCurrency} t={t}/>}
+    <Typography>{t('Ortalama adisyon', 'Average check')} · {money(data.average)} · {t('Tartılı ürün', 'Weighed items')} {data.kg ?? 0} kg</Typography>
+    </>)}
+    {currency !== null && active === 'SUMMARY' && <Box sx={{ ...wrap, displayPrint: 'none', '& button': { minHeight: 44 } }}>
+      {(Object.keys(groups) as (keyof typeof groups)[]).map(k =>
+        <Button key={k} aria-pressed={key === k} variant={key === k ? 'contained' : 'outlined'}
+          onClick={() => setKey(k)}>{label(groups[k])}</Button>)}
+    </Box>}
+    {active === 'PRODUCTS' && data.products && <ProductSales {...common} data={data.products}
+      personal={!!member || scope === 'shift' || !!printing?.query.memberId} selection={selection} change={setSelection}
+      search={search} onSearch={setSearch}/>}
+    {active === 'COURIERS' && data.couriers && <CourierSales {...common} data={data.couriers}
+      shift={scope === 'shift'} terminal={!!device || !!printing?.query.terminalId}/>}
+    {currency !== null && active === 'SUMMARY' && <>
     <Box sx={{ overflow: 'auto', '& table': { width: '100%', textAlign: 'left' }, '& td, & th': { p: 1, borderBottom: 1, borderColor: 'divider' } }}>
       {key === 'staff' && data.duplicateStaffNames && <Typography variant="body2" color="text.secondary">
-        Aynı isimli çalışanların sıra numaraları bu rapora özeldir.
+        {t('Aynı isimli çalışanların sıra numaraları bu rapora özeldir.', 'Numbers for staff with identical names apply only to this report.')}
       </Typography>}
-      <table aria-label={groups[key]}><thead><tr>{key === 'staff' ? <>
-          {summary.header('Oran','percent')}{summary.header('Personel','name')}{summary.header('Adet','quantity')}{summary.header('Tutar','total')}
-        </> : <><th>Oran</th><th>{key === 'covers' ? 'Kişi başı ücret' : groups[key]}</th><th>{key === 'covers' ? 'Kişi' : 'Adet'}</th><th>Tutar</th></>}</tr></thead>
-        <tbody>{(key === 'staff' ? summary.sorted(data.staff) : data[key]).map(r => <tr key={r.name}><td>%{r.percent}</td><td>{key === 'covers' ? fmtMoney(Number(r.name)) : r.name}</td><td>{r.quantity}</td><td>{fmtMoney(r.total)}</td></tr>)}</tbody>
+      <table aria-label={label(groups[key])}><thead><tr>{key === 'staff' ? <>
+          {summary.header(t('Oran', 'Share'),'percent')}{summary.header(t('Personel', 'Staff'),'name')}{summary.header(t('Adet', 'Quantity'),'quantity')}{summary.header(t('Tutar', 'Amount'),'total')}
+        </> : <><th>{t('Oran', 'Share')}</th><th>{key === 'covers' ? t('Kişi başı ücret', 'Fee per guest') : label(groups[key])}</th><th>{key === 'covers' ? t('Kişi', 'Guests') : t('Adet', 'Quantity')}</th><th>{t('Tutar', 'Amount')}</th></>}</tr></thead>
+        <tbody>{(key === 'staff' ? summary.sorted(data.staff) : data[key]).map(r => <tr key={r.name}>
+          <td>{groupUnit === null ? '—' : '%' + r.percent}</td>
+          <td>{key === 'covers' ? money(Number(r.name)) : r.name}</td><td>{r.quantity}</td>
+          <td>{money(r.total, groupUnit)}</td>
+        </tr>)}</tbody>
       </table>
-      {key === 'staff' && <table aria-label="Personel ayrıntısı">
+      {key === 'staff' && <table aria-label={t('Personel ayrıntısı', 'Staff details')}>
         <thead><tr>
-          {detail.header('Personel','name')}{detail.header('Adisyon','receipts')}{detail.header('Ürün','items')}
-          {detail.header('Ciro','total')}{detail.header('Ortalama sepet','average')}{detail.header('Ürün / fiş','perReceipt')}
-          {detail.header('İkram','treat')}{detail.header('Zayi','waste')}{detail.header('İndirim','discount')}
+          {detail.header(t('Personel', 'Staff'),'name')}{detail.header(t('Adisyon', 'Check'),'receipts')}{detail.header(t('Ürün', 'Product'),'items')}
+          {detail.header(t('Ciro', 'Revenue'),'total')}{detail.header(t('Ortalama sepet', 'Average order value'),'average')}{detail.header(t('Ürün / fiş', 'Items per receipt'),'perReceipt')}
+          {detail.header(t('İkram', 'Complimentary'),'treat')}{detail.header(t('Zayi', 'Waste'),'waste')}{detail.header(t('İndirim', 'Discount'),'discount')}
         </tr></thead>
-        <tbody>{detail.sorted(data.staffDetail).map(r => <tr key={r.name}><td>{r.name}</td><td>{r.receipts}</td><td>{r.items}</td><td>{fmtMoney(r.total)}</td>
-          <td>{fmtMoney(r.average)}</td><td>{r.perReceipt}</td><td>{fmtMoney(r.treat)}</td><td>{fmtMoney(r.waste)}</td><td>{fmtMoney(r.discount)}</td></tr>)}</tbody>
+        <tbody>{detail.sorted(data.staffDetail).map(r => <tr key={r.name}><td>{r.name}</td><td>{r.receipts}</td><td>{r.items}</td><td>{money(r.total)}</td>
+          <td>{money(r.average)}</td><td>{r.perReceipt}</td><td>{money(r.treat)}</td><td>{money(r.waste)}</td><td>{money(r.discount)}</td></tr>)}</tbody>
       </table>}
-      {key === 'staff' && <CashierPayments payments={data.payments ?? []}/>}
-      {key === 'covers' && data.coverHours.map(h => <Typography key={h.name}>{h.name} · {h.quantity} kişi · Kişi başı ciro {fmtMoney(h.average)}</Typography>)}
+      {key === 'staff' && payment !== null && <CashierPayments currency={payment} payments={data.payments ?? []} t={t}/>}
+      {key === 'covers' && data.coverHours.map(h => <Typography key={h.name}>{h.name} · {h.quantity} {t('kişi', 'Guests')} · {t('Kişi başı ciro', 'Revenue per guest')} {money(h.average)}</Typography>)}
       {key === 'tables' && data.seating.map(r => <Typography key={r.name} color={data.tableMinutes && r.minutes >= data.tableMinutes ? 'warning.main' : 'text.primary'}>
-        {r.name} · Ortalama oturma {r.minutes} dk {data.tableMinutes && '· İlk renk eşiği ' + data.tableMinutes + ' dk'}
+        {r.name} · {t('Ortalama oturma', 'Average seating time')} {r.minutes} {t('dk', 'min')} {data.tableMinutes && '· ' + t('İlk renk eşiği', 'First color threshold') + ' ' + data.tableMinutes + ' ' + t('dk', 'min')}
       </Typography>)}
-      {!data[key].length && !(key === 'staff' && (data.staffDetail.length || data.payments?.length)) && <Typography sx={{ py: 2 }}>Bu aralıkta kayıt yok.</Typography>}
+      {!data[key].length && !(key === 'staff' && (data.staffDetail.length || data.payments?.length)) && <Typography sx={{ py: 2 }}>{t('Bu aralıkta kayıt yok.', 'No records in this period.')}</Typography>}
     </Box>
-    <TextField select label="İşlem raporu" value={op} onChange={e => setOp(e.target.value)}>
-      <MenuItem value="">Tüm işlemler</MenuItem>
-      {['TREAT','PRICE_OVERRIDE','VOID_LINE','WASTE_LINE','DISCOUNT','APPLY_PROMOTION','CANCEL_TICKET'].map(k => <MenuItem key={k} value={k}>{labels[k]}</MenuItem>)}
+    <TextField select label={t('İşlem raporu', 'Transaction report')} value={op} onChange={e => setOp(e.target.value)}>
+      <MenuItem value="">{t('Tüm işlemler', 'All transactions')}</MenuItem>
+      {['TREAT','PRICE_OVERRIDE','VOID_LINE','WASTE_LINE','DISCOUNT','APPLY_PROMOTION','CANCEL_TICKET'].map(k => <MenuItem key={k} value={k}>{label(labels[k])}</MenuItem>)}
     </TextField>
     {data.operations.filter(o => !op || o.type === op).map((o,i) => <Box key={i} sx={wrap}>
-      <Chip label={labels[o.type]}/><b>{o.staff}</b> {o.quantity} × {o.name} · {o.reason} · {fmtMoney(o.total)}
-      {o.type === 'TREAT' && ' · Maliyet ' + (o.cost === null ? 'bilinmiyor' : fmtMoney(o.cost))}
+      <Chip label={label(labels[o.type])}/><b>{o.staff}</b> {o.quantity} × {o.name} · {o.reason} · {money(o.total, o.type === 'VOID_LINE' || o.type === 'CANCEL_TICKET' ? voidUnit : currency)}
+      {o.type === 'TREAT' && ' · Maliyet ' + (o.cost === null ? 'bilinmiyor' : money(o.cost))}
     </Box>)}
+    </>}
   </Stack>;
 }

@@ -29,8 +29,8 @@ import { type DroppedNote, PosTicketsService, type TicketView } from './tickets.
 
 export type ReplayStatus = 'ok' | 'duplicate' | 'error' | 'skipped';
 
-/** İşlemin kimin adına uygulanacağı; hata dönerse işlem uygulanmaz (o adisyonun sonrakiler `skipped`). */
-export type OriginResolver = (op: ReplayOpDto, index: number) => Promise<{ ctx: StaffCtx } | { error: ReplayError; hold?: { ctx: StaffCtx; reason: HeldReason } }>;
+/** İşlemin kimin adına ve (ana kasa aktarımında) hangi anla uygulanacağı; hata dönerse işlem uygulanmaz (o adisyonun sonrakiler `skipped`). */
+export type OriginResolver = (op: ReplayOpDto, index: number) => Promise<{ ctx: StaffCtx; at?: Date | null } | { error: ReplayError; hold?: { ctx: StaffCtx; reason: HeldReason } }>;
 
 export interface ReplayError {
   status: number;
@@ -185,6 +185,7 @@ export class PosOfflineService {
           continue;
         }
         const ctx = who.ctx;
+        const at = who.at ?? null;
         // §24: ana kasanın kasa farkına aldığı ödeme bir daha işlenmez (öteki yoldan, ör. cihazın kendi kuyruğundan gelse de).
         if (isPayOp(op)) {
           const held = (await this.heldBefore(ctx, op)) ?? (relayTerminalId ? await this.resolvedOnDevice(ctx, op) : null);
@@ -194,7 +195,7 @@ export class PosOfflineService {
           }
         }
         const runBody = (body: TicketCommandDto | OpenTicketDto) => () =>
-          op.kind === 'OPEN' ? this.tickets.open(ctx, body as OpenTicketDto) : this.tickets.command(ctx, op.ticketId!, body as TicketCommandDto);
+          op.kind === 'OPEN' ? this.tickets.open(ctx, body as OpenTicketDto, at) : this.tickets.command(ctx, op.ticketId!, body as TicketCommandDto, at);
         // Aktarımda taşıyan ana kasa, işlemin olayıyla aynı işlemde (transaction) yazılır (bkz. `relayMarkStorage`).
         const exec = (body: TicketCommandDto | OpenTicketDto) => (relayTerminalId ? relayMarkStorage.run({ clientOpId: opId, relayTerminalId }, runBody(body)) : runBody(body)());
         let r: Awaited<ReturnType<typeof exec>>;

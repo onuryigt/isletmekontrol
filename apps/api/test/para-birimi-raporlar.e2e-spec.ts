@@ -377,7 +377,9 @@ describe('satış raporlarında para birimi', () => {
     expect(settled.notes.join(' ')).toContain('hakediş tutarları gösterilmedi');
     expect((await report(C, 'channels')).sections[0].rows[0]).toMatchObject({ actualCommission: 1_000, payout: 9_000 });
     // Reçete maliyeti: ayar geri alınınca avro satışları liranın maliyetiyle toplanmaz.
-    expect((await report(C, 'treats')).totals.cost).toBe(0);
+    const unpriced = await report(C, 'treats');
+    expect(unpriced.totals.cost).toBeNull();
+    expect(unpriced.notes.join(' ')).not.toContain('Reçete maliyeti gösterilmedi');
     await setCurrency(C, C.businessId, 'TRY');
     const treats = await report(C, 'treats');
     expect(treats.currency).toBe('EUR');

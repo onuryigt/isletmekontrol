@@ -10,7 +10,6 @@ import QRCode from 'qrcode';
 import { Access } from '../access/access';
 import { CurrentAccess, Public, RequirePermission } from '../common/decorators';
 import { PrismaService } from '../db/prisma.service';
-import { appUrl } from '../mail/mail';
 import { recordDurations } from '../workforce/breaks';
 import { qrKeyFromEnv, signQr } from '../workforce/kiosk-qr';
 import { effectiveSettings } from './settings';
@@ -28,6 +27,7 @@ import { PosStaffService } from './staff.service';
 import { RateLimit } from '../common/rate-limit';
 import { CreateTerminalDto } from './pos.dto';
 import { PosTerminalsService } from './terminals.service';
+import { customerUrl } from '../platform/portal';
 
 class DeviceCodeDto {
   @IsString() @Matches(/^\d{6}$/) code!: string;
@@ -144,7 +144,7 @@ export class TerminalAccessController {
       await tx.posAccessGrant.deleteMany({ where: { terminalId, kind: 'QR' } });
       await tx.posAccessGrant.create({ data: { accountId, terminalId, kind: 'QR', digest: sha256(token), expiresAt } });
     });
-    const svg = await QRCode.toString(appUrl() + '/m/pos-giris#' + token, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
+    const svg = await QRCode.toString(customerUrl() + '/m/pos-giris#' + token, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
     return { token, svg, expiresAt };
   }
 
@@ -210,7 +210,7 @@ export class TerminalAccessController {
     const key = qrKeyFromEnv();
     const shift = signQr(key, terminalId, now, 'shift');
     const pause = breakQr && signQr(key, terminalId, now, 'break');
-    const draw = (token: string) => QRCode.toString(appUrl() + '/m/qr#' + token, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
+    const draw = (token: string) => QRCode.toString(customerUrl() + '/m/qr#' + token, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
     return { shift: await draw(shift.token), pause: pause ? await draw(pause.token) : null, refreshMs: shift.refreshAt.getTime() - now };
   }
 

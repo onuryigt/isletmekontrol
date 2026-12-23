@@ -36,6 +36,9 @@ export class DrawerController {
   @Get('drawers/status')
   async status(@Headers() h: PosHeaders) { return this.service.status(await this.staff(h)); }
 
+  @Get('drawers/requests/:id')
+  async request(@Headers() h: PosHeaders, @Id() id: string) { return this.service.requestResult(await this.staff(h), id); }
+
   @Get(['drawers','day-end'])
   async state(@Headers() h: PosHeaders) { return this.service.state(await this.staff(h)); }
 

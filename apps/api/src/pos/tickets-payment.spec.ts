@@ -186,7 +186,7 @@ describe('ödeme ile adisyon komutlarının birleşimi', () => {
     const run = jest.spyOn(kitchen, 'runKitchenCommand').mockResolvedValue({ sent: 1 });
     await send({ type: 'SEND' });
     expect(run).toHaveBeenCalledTimes(1);
-    expect(evaluate).toHaveBeenCalledWith(expect.anything(), ctx, 'adisyon', expect.anything(), expect.objectContaining({ selectedPromoIds: ['kupon'] }));
+    expect(evaluate).toHaveBeenCalledWith(expect.anything(), ctx, expect.objectContaining({ id: 'adisyon' }), null, expect.anything(), expect.objectContaining({ selectedPromoIds: ['kupon'] }));
   });
 
   it.each([0, 1])('ödenen ve bekleyen toplamında %i kuruş fark varsa yalnız aşım reddedilir', async extra => {

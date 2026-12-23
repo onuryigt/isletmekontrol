@@ -25,6 +25,7 @@ import { membersCoveringBranch } from '../notifications/recipients';
 import { CsvColumn } from '../reports/csv';
 import { convertQuantity, Dec, dec, ZERO } from './stock';
 import { actorName, coveredBranch, coveredWarehouse, documentDay, iso, requireAny, resolveRange, stockReportDay, unitMap, unitsFor, visibleBranches } from './stock-common';
+import { lockDocumentNumbers, lockProducts, lockRows } from './stock-locks';
 import { ExportFile, exportFile } from './stock-products.service';
 import { lineRemaining, shipmentLines } from './stock-request-shipments';
 import type { ApproveRequestDto, CreateRequestDto, PendingDemandQueryDto, RequestBodyDto, RequestCatalogQueryDto, RequestIdsDto, RequestNoteDto, RequestQueryDto, RequestSourcesQueryDto, ShipRequestsDto } from './stock-shipping.dto';
@@ -191,6 +192,7 @@ export class StockRequestsService {
       const lines = await this.validLines(tx, supply.businessId, dto);
       const name = await actorName(tx, access);
       const today = iso(documentDay(undefined, branch.tz));
+      await lockDocumentNumbers(tx, 'request', access.accountId);
       const documentNo = await this.nextNo(tx, today);
       const r = await tx.stockProductRequest.create({
         data: {
@@ -214,7 +216,8 @@ export class StockRequestsService {
     });
   }
 
-  private async load(tx: Tx, id: string) {
+  private async load(tx: Tx, id: string, lock = false) {
+    if (lock) await lockRows(tx, 'stock_product_requests', [id]);
     const r = await tx.stockProductRequest.findUnique({ where: { id } });
     if (!r) throw new NotFoundException('Ürün talebi bulunamadı.');
     return r;
@@ -223,7 +226,7 @@ export class StockRequestsService {
   update(access: Access, id: string, dto: RequestBodyDto) {
     requireAny(access, REQUESTERS);
     return this.db.run(access, async (tx) => {
-      const r = await this.load(tx, id);
+      const r = await this.load(tx, id, true);
       const branch = await coveredBranch(tx, access, r.branchId, REQUESTERS, { active: true });
       if (r.status !== 'PENDING') throw new ConflictException('Yalnız onay bekleyen talep düzeltilir.');
       const lines = await this.validLines(tx, r.supplyBusinessId, dto);
@@ -242,7 +245,7 @@ export class StockRequestsService {
   cancel(access: Access, id: string, dto: RequestNoteDto) {
     requireAny(access, REQUESTERS);
     return this.db.run(access, async (tx) => {
-      const r = await this.load(tx, id);
+      const r = await this.load(tx, id, true);
       await coveredBranch(tx, access, r.branchId, REQUESTERS);
       if (r.status !== 'PENDING' && r.status !== 'APPROVED') throw new ConflictException(r.status === 'SHIPPED' ? 'Sevk edilmiş talep geri çekilemez; önce transferi iptal edin.' : 'Bu talep zaten kapanmış.');
       const name = await actorName(tx, access);
@@ -259,7 +262,7 @@ export class StockRequestsService {
   approve(access: Access, id: string, dto: ApproveRequestDto) {
     requireAny(access, SUPPLIERS);
     return this.db.run(access, async (tx) => {
-      const r = await this.load(tx, id);
+      const r = await this.load(tx, id, true);
       await coveredBranch(tx, access, r.supplyBranchId, SUPPLIERS);
       if (r.status !== 'PENDING') throw new ConflictException('Yalnız onay bekleyen talep onaylanır.');
       const lines = await tx.stockProductRequestLine.findMany({ where: { requestId: id }, orderBy: { sortOrder: 'asc' } });
@@ -280,7 +283,7 @@ export class StockRequestsService {
   reject(access: Access, id: string, dto: ReasonDto) {
     requireAny(access, SUPPLIERS);
     return this.db.run(access, async (tx) => {
-      const r = await this.load(tx, id);
+      const r = await this.load(tx, id, true);
       await coveredBranch(tx, access, r.supplyBranchId, SUPPLIERS);
       if (r.status !== 'PENDING' && r.status !== 'APPROVED') throw new ConflictException('Yalnız onay bekleyen ya da onaylı (sevk edilmemiş) talep reddedilir.');
       const name = await actorName(tx, access);
@@ -296,7 +299,7 @@ export class StockRequestsService {
   revert(access: Access, id: string) {
     requireAny(access, SUPPLIERS);
     return this.db.run(access, async (tx) => {
-      const r = await this.load(tx, id);
+      const r = await this.load(tx, id, true);
       await coveredBranch(tx, access, r.supplyBranchId, SUPPLIERS);
       if (r.status !== 'APPROVED' && r.status !== 'REJECTED') throw new ConflictException(r.status === 'SHIPPED' ? 'Sevk edilmiş talebin kararı geri alınamaz; önce transferi iptal edin.' : 'Yalnız onaylanmış ya da reddedilmiş talebin kararı geri alınır.');
       await tx.stockProductRequestLine.updateMany({ where: { requestId: id }, data: { approvedQuantity: null } });
@@ -316,6 +319,7 @@ export class StockRequestsService {
     return this.db.run(access, async (tx) => {
       const ids = [...new Set(dto.ids)];
       if (ids.length < 2) throw new BadRequestException('Birleştirmek için en az iki talep seçin.');
+      await lockRows(tx, 'stock_product_requests', ids);
       const rows = await tx.stockProductRequest.findMany({ where: { id: { in: ids } }, orderBy: [{ createdAt: 'asc' }, { documentNo: 'asc' }] });
       if (rows.length !== ids.length) throw new NotFoundException('Taleplerden biri bulunamadı.');
       const [into, ...rest] = rows;
@@ -362,6 +366,10 @@ export class StockRequestsService {
     requireAny(access, SUPPLIERS);
     return this.db.run(access, async (tx) => {
       const ids = [...new Set(dto.ids)];
+      // Beklerken başka bir sevk işlendiyse kalan miktar değişmiştir: ekrandaki istek yeniden sevk edilmez.
+      const shippedOf = async () => new Map((await tx.stockProductRequestLine.findMany({ where: { requestId: { in: ids } }, select: { id: true, shippedQuantity: true } })).map((l) => [l.id, Number(l.shippedQuantity)]));
+      const before = await shippedOf();
+      await lockRows(tx, 'stock_product_requests', ids);
       const rows = await tx.stockProductRequest.findMany({ where: { id: { in: ids } }, orderBy: [{ createdAt: 'asc' }, { documentNo: 'asc' }] });
       if (rows.length !== ids.length) throw new NotFoundException('Taleplerden biri bulunamadı.');
       const bad = rows.find((r) => r.status !== 'APPROVED' && r.status !== 'PARTIAL');
@@ -370,6 +378,9 @@ export class StockRequestsService {
       const lines = await tx.stockProductRequestLine.findMany({ where: { requestId: { in: ids } }, orderBy: { sortOrder: 'asc' } });
       const override = new Map((dto.lines ?? []).map((l) => [l.lineId, dec(l.quantity)]));
       for (const lineId of override.keys()) if (!lines.some((l) => l.id === lineId)) throw new BadRequestException('Sevk satırı seçilen taleplere ait değil.');
+      const seenOf = new Map((dto.lines ?? []).map((l) => [l.lineId, l.shippedBefore]));
+      if (lines.some((l) => Number(l.shippedQuantity) !== (before.get(l.id) ?? 0) || Number(l.shippedQuantity) !== (seenOf.get(l.id) ?? Number(l.shippedQuantity))))
+        throw new ConflictException('Belge bu arada değişti; sayfayı yenileyip yeniden deneyin.');
       const sendOf = new Map<string, Dec>();
       for (const l of lines) {
         const remaining = lineRemaining(l);
@@ -382,6 +393,9 @@ export class StockRequestsService {
       const groups = new Map<string, RequestRow[]>();
       for (const r of active) groups.set(`${r.supplyWarehouseId}:${r.warehouseId}`, [...(groups.get(`${r.supplyWarehouseId}:${r.warehouseId}`) ?? []), r]);
       const name = await actorName(tx, access);
+      // Birden çok transfer aynı işlemde yazılır: numara ve bütün ürünler baştan kilitlenir.
+      await lockDocumentNumbers(tx, 'transfer', access.accountId);
+      await lockProducts(tx, lines.filter((l) => sendOf.get(l.id)!.gt(0)).map((l) => l.productId));
       const out = [];
       for (const group of groups.values()) {
         const sum = new Map<string, { productId: string; unitId: string; quantity: Dec }>();

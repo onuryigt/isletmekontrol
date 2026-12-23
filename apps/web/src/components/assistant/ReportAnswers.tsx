@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom';
 import type { NotificationPreferences } from '../../api/types';
 import { t } from '../../i18n';
 import { fmtDate, fmtDateTime } from '../../lib/format';
-import { cellText, datePresets, reportQs, REPORTS_PATH, type SalesReport } from '../../lib/salesReports';
+import { cellsForCurrency, datePresets, reportQs, REPORTS_PATH, type SalesReport } from '../../lib/salesReports';
 import { useSession } from '../../lib/session';
 import { ErrorAlert, Loading } from '../common';
 
@@ -47,6 +47,7 @@ function Facts({ question, qs, from, to }: { question: Question; qs: string; fro
       !Number.isFinite(Date.parse(r.generatedAt)) || !Array.isArray(r.rows) || !Array.isArray(r.columns)) {
     return <Alert severity="warning">{t('Rapor ve tarih aralığı doğrulanamadı.')}</Alert>;
   }
+  const cellText = cellsForCurrency(r.currency);
   const cards = question.cards.flatMap(key => (r.cards ?? []).filter(c => c.key === key));
   const cols = question.columns.flatMap(key => r.columns.filter(c => c.key === key));
   const limited = r.rows.length > 5 || (r.count ?? 0) > r.rows.length || (r.paged && r.rows.length >= r.limit);

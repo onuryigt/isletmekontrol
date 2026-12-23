@@ -171,6 +171,13 @@ export class BillingController {
     res.redirect(303, await this.billing.handleReturn(provider, body));
   }
 
+  /** Aynı dönüş, ödeme bir roofpos.com adresinden başladıysa (`runCheckout`). */
+  @Public()
+  @Post('billing/return/:provider/roof')
+  async roofPaymentReturn(@Param('provider') provider: string, @Body() body: unknown, @Res() res: Response) {
+    res.redirect(303, await this.billing.handleReturn(provider, body, undefined, true));
+  }
+
   /** Ödeme sağlayıcısının bildirimi. Kimlik yerine sağlayıcının imzası doğrulanır. */
   @Public()
   @HttpCode(200)

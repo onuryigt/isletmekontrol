@@ -11,7 +11,7 @@ import { SessionProvider } from '../../../lib/session';
 import type { PendingDemandList, RequestDetail, RequestList, RequestView } from '../../../lib/stockRequests';
 import { mergeable, shippableIds } from '../../../lib/stockRequests';
 import { freshEmotionCache } from '../../../test/emotion';
-import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, fakeApi, type Route } from '../../../test/fakeApi';
+import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, fakeApi, reply, type Route } from '../../../test/fakeApi';
 import { ADET, baseRoutes, G, KG, KOLI, stockAccess, WH_MAIN } from './fixtures';
 import ProductRequestsPage from './ProductRequestsPage';
 
@@ -270,6 +270,51 @@ describe('onay ve sevk', () => {
     const done = await screen.findByRole('dialog', { name: 'Sevk edildi' });
     expect(within(done).getByRole('link', { name: 'TRF-0020' })).toBeInTheDocument();
     expect(within(done).getByText('Talepler: TLP-0002, TLP-0007')).toBeInTheDocument();
+  });
+
+  const approved = detail({
+    id: 'r-2', documentNo: 'TLP-0002', status: 'APPROVED', statusLabel: 'Onaylandı', can: can({ ship: true }),
+    lines: detail().lines.map((l, i) => ({ ...l, approvedQuantity: l.quantity, shippedQuantity: i ? 0 : 2, remaining: i ? 12 : 3 })),
+  });
+  const openShip = async (post: Route) => {
+    const user = userEvent.setup({ delay: null });
+    const { api } = renderPage('/', { 'GET /stock/product-requests': list(sample), 'GET /stock/product-requests/r-2': approved, 'POST /stock/product-requests/ship': post });
+    const table = await screen.findByRole('table', { name: 'Ürün talepleri' });
+    await user.click(within(table).getByRole('checkbox', { name: 'TLP-0002 seç' }));
+    await user.click(screen.getByRole('button', { name: 'Sevk et (1)' }));
+    const dialog = await screen.findByRole('dialog', { name: '1 talebi sevk et' });
+    await user.click(within(dialog).getByRole('checkbox', { name: /Satır satır miktar gir/ }));
+    await user.type(await within(dialog).findByLabelText('Un sevk miktarı'), '1');
+    return { user, api, dialog };
+  };
+
+  it('kısmi sevkte her satır, ekranda görülen gönderilmiş miktarla gider', async () => {
+    const { user, api, dialog } = await openShip({ transfers: [{ transferId: 't-20', transferNo: 'TRF-0020', requests: [{ id: 'r-2', documentNo: 'TLP-0002', partial: true }] }] });
+    await user.click(within(dialog).getByRole('button', { name: 'Sevk et' }));
+    await waitFor(() => expect(api.find('POST', '/stock/product-requests/ship')).toHaveLength(1));
+    expect(api.find('POST', '/stock/product-requests/ship')[0].body).toMatchObject({
+      ids: ['r-2'],
+      lines: [{ lineId: 'l-un', shippedBefore: 2, quantity: 1 }, { lineId: 'l-sut', shippedBefore: 0, quantity: 12 }],
+    });
+  });
+
+  it('belge değiştiyse zorla gönderme çıkmaz ve sevk kilitlenir', async () => {
+    const { user, api, dialog } = await openShip(reply(409, { message: 'Belge bu arada değişti; sayfayı yenileyip yeniden deneyin.' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Sevk et' }));
+    expect(await within(dialog).findByText(/Belge bu arada değişti/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Yine de gönder' })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Sevk et' })).toBeDisabled();
+    expect(api.find('POST', '/stock/product-requests/ship')).toHaveLength(1);
+  });
+
+  it('stok yetmezse zorla gönderme çıkar ve aynı satırları taşır', async () => {
+    const { user, api, dialog } = await openShip(reply(409, { code: 'INSUFFICIENT_STOCK', message: 'Un için stok yetmiyor.' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Sevk et' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Yine de gönder' }));
+    await waitFor(() => expect(api.find('POST', '/stock/product-requests/ship')).toHaveLength(2));
+    const [first, second] = api.find('POST', '/stock/product-requests/ship').map((c) => c.body as { force?: boolean; lines: unknown[] });
+    expect(first.force).toBeUndefined();
+    expect(second).toMatchObject({ force: true, lines: first.lines });
   });
 });
 

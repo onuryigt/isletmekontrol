@@ -26,13 +26,14 @@ import { audit } from '../audit/audit';
 import { NotificationsService } from '../notifications/notifications.service';
 import { LEAVE_TYPE_LABEL } from '../notifications/format';
 import { dayStartIn } from '../reports/period';
+import { type CostHistoryRow, costOnDay, loadCostHistory } from '../stock/cost-on-day';
 import { CostLookup, recipeCost } from '../stock/stock-calc';
 import { visibleBranches } from '../stock/stock-common';
 import { loadRecipeData, RecipeData, toShape } from '../stock/stock-recipe-data';
 import { dayIn } from '../workforce/dates';
 import { clockText } from '../workforce/leave-terms';
 import { activeBranches, coversPerson, expandUnits } from '../workforce/workplace';
-import { costOnDay, groupCostHistory, nextBirthday, PulseEntry, pulseCoverage, pulseLine, STAFF_DISCOUNT_NAME, UnitCost, weekOf } from './pano-home';
+import { nextBirthday, PulseEntry, pulseCoverage, pulseLine, STAFF_DISCOUNT_NAME, UnitCost, weekOf } from './pano-home';
 import { addDays, fromDay, mondayOf, PeriodPreset, periodsFor } from './period-range';
 import { t } from '../i18n/dictionary';
 import { resolve, settingDiffers } from '../sales/currency';
@@ -151,17 +152,8 @@ export class PanoHomeService {
       // Hareketin günündeki maliyet: kartın maliyet geçmişinden (giriş, fatura,
       // transfer, elle) o güne kadarki son kayıt; geçmişi olmayan kart bugünkü
       // maliyetiyle sayılır. Reçetenin kendisi bugünkü hâlidir.
-      const history = costAvailable
-        ? groupCostHistory(
-            (
-              await tx.stockCostRecord.findMany({
-                where: { businessId: { in: businesses }, status: 'ACTIVE', effectiveDate: { lte: fromDay(p.to) } },
-                select: { productId: true, effectiveDate: true, unitCost: true, previousCost: true },
-                orderBy: [{ effectiveDate: 'asc' }, { createdAt: 'asc' }],
-              })
-            ).map((r) => ({ productId: r.productId, day: iso(r.effectiveDate), unitCost: Number(r.unitCost), previousCost: r.previousCost === null ? null : Number(r.previousCost) })),
-          )
-        : new Map();
+      const history = new Map<string, CostHistoryRow[]>();
+      for (const [id, data] of recipes) for (const [productId, rows] of await loadCostHistory(tx, id, [...data.products.keys()])) history.set(productId, rows);
       const lookups = new Map<string, CostLookup>();
       const lookupOn = (data: RecipeData, businessId: string, day: string | null): CostLookup => {
         if (!day) return data.lookup;

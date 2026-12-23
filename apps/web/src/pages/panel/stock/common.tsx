@@ -302,8 +302,23 @@ export function SearchField({ value, onChange, placeholder }: { value: string; o
 // Sayılar
 // ---------------------------------------------------------------------------
 
+// Tutar görünmüyorsa gerçek bir sıfır tutarıyla karıştırma.
+export function stockAmount(value: number | null | undefined) {
+  return value == null ? '–' : fmtMoney(value);
+}
+
+// Satır fiyatlarından biri bile bilinmiyorsa ara toplamı tam tutar gibi gösterme.
+export function amountTotal(rows: readonly (number | null | undefined)[]) {
+  let total = 0;
+  for (const value of rows) {
+    if (value == null) return null;
+    total += value;
+  }
+  return total;
+}
+
 export function Money({ v }: { v: number | null | undefined }) {
-  return <>{v === null || v === undefined ? '–' : fmtMoney(v)}</>;
+  return <>{stockAmount(v)}</>;
 }
 
 export const numCell = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as const;
@@ -500,15 +515,20 @@ export function ScanDialog({ onText, onClose }: { onText(text: string): void; on
         detector = new BD({ formats: BARCODE_FORMATS });
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
       } catch {
+        if (stopped) return;
         return setError(translate('Kamera açılamadı. Tarayıcı ayarlarından kamera iznini açın ya da barkodu yazın.'));
       }
-      if (stopped || !videoRef.current) return;
+      if (stopped || !videoRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       videoRef.current.srcObject = stream;
       await videoRef.current.play().catch(() => undefined);
       const tick = async () => {
         if (stopped || !videoRef.current) return;
         try {
           const found = await detector.detect(videoRef.current);
+          if (stopped) return;
           const text = found[0]?.rawValue?.trim();
           if (text) {
             stopped = true;
@@ -518,7 +538,7 @@ export function ScanDialog({ onText, onClose }: { onText(text: string): void; on
         } catch {
           /* bir kare okunamadı: devam */
         }
-        timer = setTimeout(() => void tick(), 250);
+        if (!stopped) timer = setTimeout(() => void tick(), 250);
       };
       void tick();
     }

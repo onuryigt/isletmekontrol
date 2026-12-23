@@ -1,7 +1,7 @@
 import { posSnapshot, posSystem } from './closings.service';
 import { Injectable, Logger } from '@nestjs/common';
 
-import { Access } from '../access/access';
+import { Access, type BranchRef } from '../access/access';
 import { addDays, zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { LaborReportService } from '../payroll/labor-report.service';
@@ -32,6 +32,7 @@ import {
   systemByLine,
   VERDICT_LABEL,
 } from './finance';
+import { seesCost } from '../stock/cost-access';
 import { coveredBranch, dayKey, dbDate, expenseDays, FinBranch, latestToday, mustDay, paymentLines, requireAny, resolveRange, revenueDays, visibleBranches } from './finance-common';
 import { settingsOf } from './finance-setup.service';
 import { BranchDayQueryDto, RangeQueryDto, ReportQueryDto } from './finance.dto';
@@ -60,15 +61,15 @@ const lastOfMonth = (day: string) => dayOf(new Date(Date.UTC(Number(day.slice(0,
 
 /**
  * Fire (stok zayisi) maliyeti şube-gün bazında. STOCK modülü kapalıysa
- * `enabled: false` döner ve özet sütunu gizler. İptal edilen zayi sayılmaz;
+ * ya da kişi şubelerin birinde stok değerini göremiyorsa `enabled: false` döner ve özet sütunu gizler. İptal edilen zayi sayılmaz;
  * maliyeti olmayan (alış fiyatı bilinmeyen) kayıt sayıda görünür, tutara girmez.
  */
-async function wasteDays(tx: Tx, access: Access, branchIds: string[], from: string, to: string) {
+async function wasteDays(tx: Tx, access: Access, branches: BranchRef[], from: string, to: string) {
   const byDay = new Map<string, { cost: number; count: number; unpriced: number }>();
-  if (!access.moduleEnabled('STOCK')) return { enabled: false, byDay };
-  if (!branchIds.length) return { enabled: true, byDay };
+  if (!access.moduleEnabled('STOCK') || !seesCost(access, branches)) return { enabled: false, byDay };
+  if (!branches.length) return { enabled: true, byDay };
   const rows = await tx.stockWaste.findMany({
-    where: { branchId: { in: branchIds }, status: 'ACTIVE', wasteDate: { gte: dbDate(from), lte: dbDate(to) } },
+    where: { branchId: { in: branches.map((b) => b.id) }, status: 'ACTIVE', wasteDate: { gte: dbDate(from), lte: dbDate(to) } },
     select: { branchId: true, wasteDate: true, costAmount: true },
   });
   for (const r of rows) {
@@ -114,7 +115,7 @@ export class FinanceReportsService {
       : [];
     const closingOf = new Map(closings.map((c) => [dayKey(c.branchId, dayOf(c.businessDate)), c]));
     const settings = await settingsOf(tx, ids);
-    const waste = await wasteDays(tx, access, ids, range.from, range.to);
+    const waste = await wasteDays(tx, access, branches, range.from, range.to);
 
     const cell = (b: FinBranch, day: string) => {
       const key = dayKey(b.id, day);
@@ -354,16 +355,16 @@ export class FinanceReportsService {
         })),
         closing: closingView,
         net: (resolved.net ?? 0) - expenseTotal,
-        waste: await this.dayWaste(tx, access, branch.id, day),
+        waste: await this.dayWaste(tx, access, branch, day),
       };
     });
   }
 
-  /** Güne inince zayi satırları (STOCK modülü açıksa). */
-  private async dayWaste(tx: Tx, access: Access, branchId: string, day: string) {
-    if (!access.moduleEnabled('STOCK')) return null;
+  /** Güne inince zayi satırları (STOCK modülü açıksa ve kişi stok değerini görüyorsa). */
+  private async dayWaste(tx: Tx, access: Access, branch: BranchRef, day: string) {
+    if (!access.moduleEnabled('STOCK') || !seesCost(access, [branch])) return null;
     const rows = await tx.stockWaste.findMany({
-      where: { branchId, wasteDate: dbDate(day), status: 'ACTIVE' },
+      where: { branchId: branch.id, wasteDate: dbDate(day), status: 'ACTIVE' },
       include: {
         product: { select: { name: true, code: true } },
         unit: { select: { abbreviation: true } },

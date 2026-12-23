@@ -104,6 +104,8 @@ export function groupBy<T, K>(rows: T[], keyOf: (row: T) => K) {
  */
 export async function sales(tx: Tx, p: Period) {
   const heads = await tx.sale.findMany({ where: { branchId: p.site.id, status: 'COMPLETED', soldAt: { gte: p.from, lt: p.to } },
+    // Tutarı eşit satırlar her okumada aynı sırada çıksın.
+    orderBy: [{ soldAt: 'asc' }, { id: 'asc' }],
     select: { id: true, externalId: true, currency: true, type: true, receiptNo: true, soldAt: true, openedAt: true, closedAt: true, staffName: true, staffMembershipId: true,
       channel: true, orderType: true, source: { select: { kind: true, reconcileTolerance: true } }, status: true,
       total: true, nonRevenueTotal: true, serviceCharge: true, tableName: true, guestCount: true, discountTotal: true, treatTotal: true } });

@@ -118,7 +118,8 @@ describe('ciro dışı kalemin iadesi', () => {
     expect(Math.abs(after.revenue - (sold.revenue * 2) / 3)).toBeLessThanOrEqual(1);
     const rows = await items(t, 1);
     expect(rows.map((r) => r.excluded)).toEqual([false, true]);
-    expect(rows.map((r) => r.q)).toEqual([1, 0]);
+    // Menü bileşenlerine ayrılır: her bileşenin adedi kendi satırındadır.
+    expect(rows.map((r) => [r.name, r.q])).toEqual([['Kebap', 1], ['Şişe depozitosu', 1]]);
     t = await refund(t, [{ lineId: lineOf(t, set).id, quantity: 1 }]);
     t = await refund(t);
     expect(await left(t)).toEqual({ revenue: 0, money: 0 });

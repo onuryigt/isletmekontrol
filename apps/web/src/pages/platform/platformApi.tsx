@@ -11,9 +11,9 @@ import { createContext, ReactNode, useCallback, useContext, useMemo, useState } 
 
 import { ApiError } from '../../api/client';
 import type { BusinessModel } from '../../api/types';
-import { useSession } from '../../lib/session';
+import { PLATFORM_SESSION_KEY, useSession } from '../../lib/session';
 
-export const PLATFORM_SESSION_KEY = 'ik.platform';
+export { PLATFORM_SESSION_KEY };
 /** Görüntüleme sekmesine jetonu adres çubuğuna koymadan aktarmak için tek kullanımlık anahtar öneki. */
 export const VIEW_HANDOFF_PREFIX = 'ik.view.handoff.';
 

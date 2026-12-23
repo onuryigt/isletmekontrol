@@ -5,6 +5,7 @@
  */
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
+import { fmtMoney } from './format';
 import { useSession } from './session';
 import { numberFormat, t as translate, tx } from '../i18n';
 
@@ -288,7 +289,7 @@ export interface EntryList {
   pageSize: number;
   count: number;
   items: EntryLineRow[];
-  total: { lineCount: number; entryCount: number; amount: number };
+  total: { lineCount: number; entryCount: number; unpricedCount?: number | null; amount: number | null };
   suppliers: string[];
   canCreate: boolean;
 }
@@ -304,7 +305,8 @@ export interface EntryDetail {
   supplierName: string | null;
   invoiceNo: string | null;
   note: string | null;
-  totalAmount: number;
+  unpricedCount?: number | null;
+  totalAmount: number | null;
   createdByName: string;
   createdAt: string;
   cancelledAt: string | null;
@@ -372,7 +374,7 @@ export interface WasteList {
   items: Waste[];
   total: { count: number; cost: number | null; unpricedCount: number | null };
   groupBy: WasteGroupBy;
-  groups: { key: string; label: string; count: number; quantity: number | null; unit: string | null; cost: number | null }[];
+  groups: { key: string; label: string; count: number; quantity: number | null; unit: string | null; cost: number | null; unpricedCount?: number | null }[];
   reasons: { id: string; name: string; businessId: string; archived: boolean }[];
   canCreate: boolean;
   seesCost: boolean;
@@ -632,3 +634,9 @@ export const useEntries = (f: { branchId?: string; warehouseId?: string; product
 export const useEntry = (id: string | null) => useStockQuery<EntryDetail>('stock-entry', `/stock/entries/${id}`, !!id);
 export const useWastes = (f: { branchId?: string; warehouseId?: string; productId?: string; reasonId?: string; q?: string; status?: string; groupBy?: string; from?: string; to?: string; page?: number }) =>
   useStockQuery<WasteList>('stock-wastes', `/stock/wastes${stockQs(f)}`, true, true);
+
+// Gizli, eksik fiyatlı ve gerçekten sıfır olan tutarlar birbirinden farklıdır.
+export function pricedTotal(value: number | null | undefined, missing?: number | null): string {
+  if (value == null) return '–';
+  return missing ? translate('{unpricedCount} satırın alış fiyatı yok', { unpricedCount: missing }) : fmtMoney(value);
+}

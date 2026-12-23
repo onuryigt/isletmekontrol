@@ -5,10 +5,14 @@ import { REPORT_SECTIONS, type ReportSection } from '../printing/print-types';
 import { POS_LANGUAGES, type PosLanguage } from '../settings';
 
 export class Opening {
+  /** Yanıtı kaybolan istek aynı kimlikle yinelenir; kasa ikinci kez açılmaz (docs/pos-8.md "Aynı isteğin tekrarı"). */
+  @IsOptional() @IsUUID() clientRequestId?: string;
   @IsInt() @Min(0) @Max(2_000_000_000) opening!: number;
 }
 
 export class Movement {
+  /** Yanıtı kaybolan istek aynı kimlikle yinelenir; ikinci kayıt açılmaz (docs/pos-8.md "Aynı isteğin tekrarı"). */
+  @IsOptional() @IsUUID() clientRequestId?: string;
   @IsIn(['IN', 'OUT', 'DROP', 'HANDOVER']) kind!: 'IN' | 'OUT' | 'DROP' | 'HANDOVER';
   @IsOptional() @IsUUID() cashierId?: string;
   @IsOptional() @IsInt() @Min(1) @Max(2_000_000_000) amount?: number;
@@ -16,6 +20,8 @@ export class Movement {
 }
 
 export class ExpenseInput {
+  /** Yanıtı kaybolan istek aynı kimlikle yinelenir; ikinci kayıt açılmaz (docs/pos-8.md "Aynı isteğin tekrarı"). */
+  @IsOptional() @IsUUID() clientRequestId?: string;
   @IsOptional() @IsUUID() id?: string;
   @IsOptional() @IsBoolean() remove?: boolean;
   @IsOptional() @IsString() @MaxLength(300) description?: string;

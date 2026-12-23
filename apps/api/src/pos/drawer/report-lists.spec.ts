@@ -89,6 +89,14 @@ describe('ürün satış listesi', () => {
     expect(result.reconcile).toEqual({ items: 2500, returned: 13250, service: 250, nonRevenue: 500, revenue: -11000, difference: 0 });
   });
 
+  it('seçeneğin iadesi üst ürününe eklenir, ayrı ürün olmaz; stoğa alınmayan menü bileşeninin adedi belgeden okunur', () => {
+    const milk = item('Yulaf', 0, 1000, { productKey: 'sec:yulaf', note: `${optionNote('Latte')} · İade #7 · Hatalı` });
+    const { categories } = list([back('a', [item('Latte', 0, 9000, { productKey: 'latte' }), milk])], [option('a', 'Yulaf', 2)],
+      [doc('a', [{ productKey: 'set', name: 'Kahvaltı', quantity: 2, amount: 10000 }, { productKey: 'latte', name: 'Latte', quantity: 2, amount: null }])]);
+    expect(categories).toHaveLength(1);
+    expect(categories[0].products).toEqual([expect.objectContaining({ name: 'Latte', returnedQuantity: 2, returnedTotal: 10000, net: -10000 })]);
+  });
+
   it('bozuk fişin farkını gizlemez, para sınırını aşan toplamı reddeder', () => {
     expect(list([receipt('a', [item('Çay', 1, 2000)], { total: 2300 })]).reconcile).toMatchObject({ items: 2000, revenue: 2300, difference: 300 });
     expect(() => list([receipt('a', [item('Çay', 1, 2_000_000_000), item('Kahve', 1, 2_000_000_000)])])).toThrow('Tutar sınırı');

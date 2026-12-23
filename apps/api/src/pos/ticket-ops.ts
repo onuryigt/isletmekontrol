@@ -60,6 +60,8 @@ export interface EventInfo {
   /** POS-10a: çevrimdışı yapılan işlem ve cihaz saati (yalnız komutun kendi olayında). */
   offline?: boolean;
   clientAt?: Date | null;
+  /** Kampanyaların hesaplanacağı an (kesintide yapılan komutta kendi anı); boşsa şimdi. Olaya yazılmaz. */
+  at?: Date | null;
 }
 
 /** `apply`ın işlemlere açtığı yardımcılar. */

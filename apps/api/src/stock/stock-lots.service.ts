@@ -21,6 +21,7 @@ import { PosEventsService } from '../pos/events.service';
 import { Dec, MOVEMENT_TYPES, MovementType, num, valueOf, ZERO } from './stock';
 import { actorName, coveredBranch, ensureWasteReasons, iso, requireAny, stockReportDay, STOCK_READERS, visibleBranches } from './stock-common';
 import { StockLedger } from './stock-ledger';
+import { lockProducts } from './stock-locks';
 import { lotBlockMarks, syncLotBlocks } from './stock-lot-blocks';
 import { estimateRecallSales, expiryState, ExpiryState, normalizeLotNo } from './stock-lots';
 import { CloseRecallDto, LotBlockQueryDto, LotQueryDto, OpenRecallDto, QuarantineLotDto, RecallCountDto, RecallQueryDto, ReleaseLotDto } from './stock-lots.dto';
@@ -324,6 +325,9 @@ export class StockLotsService {
         if (copies) throw new BadRequestException(tmsg('{lotNo} partisi bu işletmeye transferle geldi; geri çağırmayı partiyi alan işletme başlatır.', { lotNo }));
         throw new BadRequestException(tmsg('{ad} için {lotNo} partisi bulunamadı.', { ad: product.name, lotNo }));
       }
+      // Parti satırları ürün kilidi altında değişir: bağlanacak partiler okunmadan önce ürünler kilitlenir.
+      const affected = await tx.stockLot.findMany({ where: { id: { in: await this.scope(tx, dto.businessId, product.id, lotNo) } }, select: { productId: true } });
+      await lockProducts(tx, [product.id, ...affected.map((l) => l.productId)]);
       const existing = await tx.stockRecall.findFirst({ where: { businessId: dto.businessId, productId: product.id, lotNo, status: 'OPEN' }, select: { id: true } });
       if (existing) throw new ConflictException({ statusCode: 409, code: 'RECALL_EXISTS', message: tmsg('{lotNo} partisi için süren bir geri çağırma var.', { lotNo }), recallId: existing.id });
       const name = await actorName(tx, access);
@@ -509,6 +513,8 @@ export class StockLotsService {
       }
       const name = await actorName(tx, access);
       const actor = { accountId: access.accountId, userId: access.userId, name };
+      // Kalan miktar ürünler kilitlendikten sonra okunur: o sırada düşen miktar ikinci kez düşülmez.
+      await lockProducts(tx, (await tx.stockLot.findMany({ where: { recallId: r.id }, select: { productId: true } })).map((l) => l.productId));
       const lots = await tx.stockLot.findMany({ where: { recallId: r.id }, select: { id: true, remaining: true, warehouseId: true, businessId: true, branchId: true, productId: true, lotNo: true, product: { select: { unitId: true, lastCost: true } } } });
       const outside = [...new Set(lots.map((l) => l.businessId))].filter((b) => !access.coversBusiness('STOCK_MANAGE', b));
       if (outside.length && dto.disposition !== 'RELEASED') throw new ForbiddenException('Parti transferle başka bir işletmeye de gitmiş; kapatmak için o işletmede de stok yönetimi yetkisi gerekir.');
@@ -787,6 +793,7 @@ export class StockLotsService {
         if (c.countedById && c.countedById === access.userId) {
           throw new ConflictException({ statusCode: 409, code: 'FOUR_EYES', message: 'Sayımı giren kişi onaylayamaz; ikinci bir yetkili onaylamalı.' });
         }
+        await lockProducts(tx, [(await tx.stockLot.findUniqueOrThrow({ where: { id: c.lotId }, select: { productId: true } })).productId]);
         const lot = await tx.stockLot.findUniqueOrThrow({ where: { id: c.lotId }, select: { id: true, remaining: true, productId: true, warehouseId: true } });
         const name = await actorName(tx, access);
         const diff = c.countedQuantity.sub(lot.remaining);

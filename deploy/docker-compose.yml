@@ -45,6 +45,8 @@ services:
       # bu adreslerle yazar: personel adresi ayarlıysa orası, değilse APP_URL.
       APP_URL: https://${SITE_ADDRESS:?SITE_ADDRESS gerekli}
       STAFF_SITE_ADDRESS: ${STAFF_SITE_ADDRESS:-}
+      # roofpos-owner.js: yayındaki web sürümü bununla aynı değilse HQ açılmaz.
+      APP_RELEASE: ${IMAGE_TAG:-latest}
     depends_on:
       postgres:
         condition: service_healthy
@@ -155,6 +157,9 @@ services:
       SITE_ADDRESS: ${SITE_ADDRESS:?SITE_ADDRESS gerekli}
       # İkinci alan adı (platform ekibi, yönetim paneli /panel). Boşsa yalnız SITE_ADDRESS.
       STAFF_SITE_ADDRESS: ${STAFF_SITE_ADDRESS:-}
+      # Aynı uygulamayı gösteren başka adresler ve öndeki vekilin adresi (deploy/Caddyfile).
+      EXTRA_SITE_ADDRESSES: ${EXTRA_SITE_ADDRESSES:-}
+      TRUSTED_PROXY_ADDRESSES: ${TRUSTED_PROXY_ADDRESSES:-}
       ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL gerekli}
       # Tarayıcı hata takibi (boşsa kapalı) ve sürüm: /runtime-config.js
       WEB_SENTRY_DSN: ${WEB_SENTRY_DSN:-}
