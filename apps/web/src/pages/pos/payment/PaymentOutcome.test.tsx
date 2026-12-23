@@ -91,14 +91,17 @@ describe('ödeme sonucu ve pencere kapanışı', () => {
 
   it('kesikte "kart çekildi, sonra eşle" açıkken bağlantı gelir: uyarı kartı yeniden çekmeyin demeli', async () => {
     const view = { ...initial, version: 5 };
-    const { update } = setup(M.later, {}, initial, { online: false, runPay: vi.fn(), view, queue: { active: true, allowCash: true, cardLater: true } } as Partial<PaymentDeps>);
+    const getTicket = vi.fn().mockResolvedValue({ ...initial, version: 6 });
+    const { update } = setup(M.later, { getTicket }, initial, { online: false, runPay: vi.fn(), view, queue: { active: true, allowCash: true, cardLater: true } } as Partial<PaymentDeps>);
     await act(async () => { fireEvent.click(screen.getByText('Öde')); });
     expect(screen.getByRole('button', { name: /Kart çekildi/ })).toBeVisible();
     // Kesikte eklenen ürün sunucuya gitti: sürüm ilerledi, tutar aynı.
-    update({ version: 6 }, { online: true, runPay: vi.fn(), view: null, queue: { active: false, allowCash: true, cardLater: true } } as Partial<PaymentDeps>);
-    const b = screen.queryByRole('button', { name: /Kart çekildi/ });
-    if (b) await act(async () => { fireEvent.click(b); });
-    console.log('R4', texts());
+    await act(async () => {
+      update({ version: 6 }, { online: true, runPay: vi.fn(), view: null, queue: { active: false, allowCash: true, cardLater: true } });
+    });
+    expect(getTicket).toHaveBeenCalledWith(initial.id);
+    expect(screen.queryByRole('button', { name: /Kart çekildi/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Cihaz kaydını doğruladım/ })).toBeEnabled();
     expect(document.body.textContent).toMatch(/yeniden çekmeyin/);
   });
 

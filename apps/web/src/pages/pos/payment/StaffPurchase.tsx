@@ -7,6 +7,7 @@ import { RegisterTextField } from '../RegisterTextField';
 import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
+import { ApiError } from '../../../api/client';
 import { useDs } from '../../../design/ds';
 import { FONT_DISPLAY } from '../../../design/tokens';
 import type { TerminalHome, Ticket } from '../../../lib/pos';
@@ -105,6 +106,7 @@ export function StaffPurchase({
     if (!purchase) return;
     let live = true;
     let checking = false;
+    let awaitingResult = false;
     let mounted = true;
     const t = setInterval(async () => {
       if (!live || checking) return;
@@ -126,6 +128,9 @@ export function StaffPurchase({
           return;
         }
         if (!['APPROVED', 'CONFIRMED', 'COMPLETED', 'PAID'].includes(st)) return;
+        // Tamamlama yanıtı kaybolduysa aynı isteği tekrarlama, kesin durumu bekle.
+        if (awaitingResult && (st === 'APPROVED' || st === 'CONFIRMED')) return;
+        awaitingResult = true;
         onPending?.(true);
         setBusy(true);
         let done = ticketOf(r);
@@ -143,10 +148,15 @@ export function StaffPurchase({
         live = false;
         onTicketRef.current(current);
       } catch (err) {
-        if (live) setError(payErrorText(err));
+        if (!live) return;
+        if (awaitingResult && err instanceof ApiError && err.status >= 400 && err.status < 500 &&
+            ![408, 429].includes(err.status)) live = false;
+        if (mounted) setError(live && awaitingResult
+          ? 'Ödeme sonucu kontrol ediliyor. Yeniden tahsil etmeyin.'
+          : payErrorText(err));
       } finally {
         checking = false;
-        if (mounted) {
+        if (mounted && (!live || !awaitingResult)) {
           setBusy(false);
           onPending?.(false);
         }
@@ -274,7 +284,7 @@ export function StaffPurchase({
                 <Typography role="status" aria-live="polite" color="text.secondary">
                   Personel telefonunda "Puanım" ekranından onaylasın. Bekleniyor…
                 </Typography>
-                <Button color="error" onClick={() => void cancelQr()} sx={{ minHeight: 48 }}>
+                <Button color="error" disabled={busy} onClick={() => void cancelQr()} sx={{ minHeight: 48 }}>
                   QR'ı iptal et
                 </Button>
               </Stack>

@@ -1063,6 +1063,12 @@ export class SyncEngine {
       conflict = relayedPayConflict(conflict);
     }
     const next = await this.d.outbox.update(e.seq, { state: 'conflict', conflict, lastError: { status: err.status, code: err.code, message: err.message } });
+    if (e.offline && e.cmd?.type === 'PAY') {
+      // Cihazdan alınmış para, bağlantı dönmüş olsa da kasiyer inceleyene kadar kalır.
+      this.settle(e.opId, { error: new ApiError(409,
+        e.cmd.matchLater ? 'Kartı yeniden çekmeyin. Cihaz kaydını ve eşitleme çakışmasını kontrol edin.'
+          : 'Yeniden tahsil etmeyin. Eşitleme çakışmasını kontrol edin.', 'POS_PAY_REVIEW') });
+    }
     this.d.onEvent({ type: 'conflict', entry: next ?? e, conflict });
   }
 
@@ -1102,6 +1108,7 @@ export class SyncEngine {
           this.noteTicket(d.ticket);
           this.d.onTicket(d.ticket);
         }
+        if (e.offline && e.cmd?.type === 'PAY') return this.toConflict(e, err, d.conflict);
         // Ekran bekliyorsa (çevrimiçi, ilk gönderim) hata eskisi gibi hemen gösterilir; kuyruğa çakışma yazılmaz.
         if (this.waiters.has(e.opId)) return this.dropInteractive(e, asError());
         return this.toConflict(e, err, d.conflict);
@@ -1111,7 +1118,7 @@ export class SyncEngine {
   private async dropInteractive(e: OutboxEntry, error: unknown) {
     // Açılış reddedildiyse o adisyonun bütün işlemleri düşer (gönderilemezler).
     // POS-10b: bekleyen (ekranın beklemediği) ödeme kaydı düşürülmez; kendi çakışmasıyla sorulur.
-    const victims = e.kind === 'OPEN' ? this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId && (x.cmd?.type !== 'PAY' || x.opId === e.opId || this.waiters.has(x.opId))) : [e];
+    const victims = e.kind === 'OPEN' ? this.d.outbox.entries().filter((x) => x.ticketId === e.ticketId && (x.cmd?.type !== 'PAY' || x.opId === e.opId || (!x.offline && this.waiters.has(x.opId)))) : [e];
     await this.d.outbox.remove(victims.map((x) => x.seq));
     for (const v of victims) this.settle(v.opId, { error });
   }
