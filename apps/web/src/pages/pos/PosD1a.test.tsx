@@ -597,7 +597,7 @@ describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
     expect(screen.getByRole('button', { name: 'Adisyon #12 devam et' })).toBeVisible();
   });
 
-  it('açmaktan vazgeçilen adisyonun geç yanıtı yeni satışı devralmaz', async () => {
+  it.each(['adisyon', 'ödeme'])('açmaktan vazgeçilen hesabın geç yanıtı yeni satışı devralmaz (%s)', async source => {
     const s = server();
     const first = renderPos(s.routes);
     await addTea();
@@ -607,17 +607,61 @@ describe('üçüncü tur ekleri (D1-15, Y-16)', () => {
     const pending = new Promise<Ticket>(resolve => { finish = resolve; });
     s.routes['GET /pos/tickets'] = [old];
     s.routes['GET /pos/tickets/old'] = () => pending;
+    s.routes['GET /pos/payments/pending'] = { payments: [{ id: 'p1', ticketId: old.id, ticketNumber: 98, amount: 1500 }] };
     const api = renderPos(s.routes);
-    await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Adisyon #98 devam et' }));
+    if (source === 'ödeme') {
+      await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: /Bekleyen ödemeler/ }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Adisyonu aç' }));
+    } else {
+      await userEvent.click(await screen.findByRole('button', { name: 'Bekleyenler (1)' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Adisyon #98 devam et' }));
+    }
     await waitFor(() => expect(api.find('GET', '/pos/tickets/old')).toHaveLength(1));
-    expect(await screen.findByRole('dialog', { name: 'Adisyon açılıyor #98' })).toBeVisible();
+    expect(await screen.findByRole('dialog', { name: source === 'ödeme' ? 'Adisyon açılıyor' : 'Adisyon açılıyor #98' })).toBeVisible();
     expect(screen.queryByRole('button', { name: /^Çay, ₺15,00/ })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
     await addTea();
     await act(async () => { finish(old); });
     expect(screen.getByRole('heading', { name: 'Adisyon #12' })).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Adisyon #98' })).toBeNull();
+  });
+
+  it('bekleyen ödemeden aynı hesaba dönerken kilit yenilenir ve yeni ödeme başlatılmaz', async () => {
+    const s = server();
+    s.routes['GET /pos/payments/pending'] = { payments: [{ id: 'p1', ticketId: 't1', ticketNumber: 12, amount: 1500 }] };
+    s.routes['POST /pos/tickets/t1/lock'] = () => ({ ticket: s.ticket });
+    s.routes['POST /pos/tickets/t1/unlock'] = () => ({ ticket: s.ticket, released: true });
+    const api = renderPos(s.routes);
+    await addTea();
+    await waitFor(() => expect(api.find('POST', '/pos/tickets/t1/lock')).toHaveLength(1));
+    await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Bekleyen ödemeler/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyonu aç' }));
+    await waitFor(() => expect(api.find('POST', '/pos/tickets/t1/lock')).toHaveLength(2));
+    expect(api.find('POST', '/pos/tickets/t1/unlock')).toHaveLength(1);
+    expect(await screen.findByRole('heading', { name: 'Adisyon #12' })).toBeVisible();
+    expect(s.commands.map(c => c.body.type)).toEqual(['ADD_ITEM']);
+  });
+
+  it('bekleyen iadeden kapanmış hesaba bakınca açık satış değişmez', async () => {
+    const s = server();
+    s.routes['GET /pos/payments/pending'] = { payments: [], refunds: [{
+      id: 'r1', ticketId: 'closed', ticketNumber: 78, amount: 1500, createdAt: '2026-12-12T10:00:00Z', byName: 'Kasiyer', payments: [],
+    }] };
+    s.routes['GET /pos/tickets/closed'] = () => ({ ...s.ticket!, id: 'closed', number: 78, status: 'PAID' });
+    renderPos(s.routes);
+    await addTea();
+    await userEvent.click(await screen.findByRole('button', { name: 'Diğer işlemler' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Bekleyen ödemeler/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Adisyonu aç' }));
+    const preview = await screen.findByRole('dialog', { name: 'Adisyon #78 artık açık değil.' });
+    expect(preview).toHaveTextContent('Çay');
+    expect(preview).toHaveTextContent('₺15,00');
+    expect(within(preview).getAllByRole('button')).toHaveLength(1);
+    await userEvent.click(within(preview).getByRole('button', { name: 'Kapat' }));
+    expect(await screen.findByRole('heading', { name: 'Adisyon #12' })).toBeVisible();
+    expect(s.commands.map(c => c.body.type)).toEqual(['ADD_ITEM']);
   });
 
   it.each([false, true])('başka adisyon kapanmışsa eski hesabın kilidini devralmadan yeniden ister (diğer kasa %s)', async occupied => {

@@ -72,6 +72,7 @@ import { type DrawerMode, TicketsDrawer } from './TicketsDrawer';
 import { TopBar } from './TopBar';
 import { PosShellContext, shellNav, usePosShell } from './PosShell';
 import type { ViewLine } from './ticketModel';
+import { quantityText } from '../../lib/posCatalog';
 import { isEditableTarget, useBarcode } from './useBarcode';
 import { SaleCamera } from './SaleCamera';
 import { useTicket } from './useTicket';
@@ -914,10 +915,7 @@ export function SaleScreen({
       ticket.switchTo(t);
       setSelectedLineId(null);
     },
-    onOpenTicket: (id) => void api.getTicket(id).then((t) => {
-      ticket.switchTo(t);
-      setSelectedLineId(null);
-    }, fail),
+    onOpenTicket: (id) => requestLeave(() => void resume(id)),
     retryDelays,
   });
   const kitchen = useKitchenTicket(api, ticket.server, payments.paying, paid);
@@ -1131,6 +1129,7 @@ export function SaleScreen({
     [api, onFatal, rt, lastKnownOpen, stillOpen, setDrawer],
   );
 
+  const [closedPreview, setClosedPreview] = useState<Ticket | null>(null);
   const resumeRequest = useRef(0);
   const [opening, setOpening] = useState<string | null>(null);
   useEffect(() => () => { resumeRequest.current += 1; }, []);
@@ -1141,26 +1140,41 @@ export function SaleScreen({
   };
 
   const resume = useCallback(
-    async (t: Ticket) => {
+    async (target: Ticket | string) => {
+      const id = typeof target === 'string' ? target : target.id;
+      const t = typeof target === 'string' ? null : target;
       setDrawer(null);
       const request = ++resumeRequest.current;
       const previous = serverRef.current?.id;
       const stale = () => request !== resumeRequest.current || previous !== serverRef.current?.id;
-      const local = rt.outbox.entries().find((e) => e.ticketId === t.id && e.kind === 'OPEN');
+      const local = t && rt.outbox.entries().find((e) => e.ticketId === id && e.kind === 'OPEN');
       if (local) {
         ticket.switchTo(rt.localTicket(local));
         setSelectedLineId(null);
         return;
       }
       let restore = true;
-      setOpening(ticketLabel(t));
+      setOpening([tr('Adisyon açılıyor', 'Opening ticket'), t && ticketLabel(t)].filter(Boolean).join(' '));
       try {
         if (rt.offline) throw new TypeError('Çevrimdışı');
-        const fresh = await api.getTicket(t.id);
+        const fresh = await api.getTicket(id);
         if (stale()) return;
+        if (!t && fresh.status !== 'OPEN') {
+          if (fresh.id === previous) {
+            ticket.adopt(fresh);
+            restore = false;
+          }
+          setClosedPreview(fresh);
+          void loadOpen();
+          return;
+        }
         if (fresh.status !== 'OPEN' || rt.outbox.closedTickets().has(fresh.id)) {
           setNotice({ severity: 'warning', text: tr(`Adisyon #${fresh.number} artık açık değil.`, 'Ticket #{n} is closed.').replace('{n}', String(fresh.number)) });
           void loadOpen();
+          return;
+        }
+        if (fresh.id === previous) {
+          ticket.adopt(fresh);
           return;
         }
         ticket.switchTo(fresh);
@@ -1172,7 +1186,7 @@ export function SaleScreen({
           return;
         }
         if (stale()) return;
-        if (classifyPosError(err) === 'network') {
+        if (t && classifyPosError(err) === 'network') {
           const known = rt.engine.knownTicket(t.id) ?? (await rt.snapshots.ticket(t.id)) ?? t;
           if (stale()) return;
           if (known.status !== 'OPEN' || rt.outbox.closedTickets().has(known.id)) {
@@ -1204,7 +1218,7 @@ export function SaleScreen({
   }, [send, onFatal]);
 
   // ---- Klavye ----
-  const dialogOpen = !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
+  const dialogOpen = !!closedPreview || !!opening || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
   // D1-14: açık pencere / giden komut kilidi bekletir; POS-10a: kesikte kuyruk boşalamaz, kilit yine düşer.
   useIdleHold((dialogOpen && !opening) || ticket.busy || (queued > 0 && online));
   // POS-4: F4 seçili kalemin işlemleri, F6 adisyon işlemleri.
@@ -1665,12 +1679,7 @@ export function SaleScreen({
               {closed && ticket.server && (
                 <ClosedBanner
                   ticket={ticket.server}
-                  onOpenMerged={(id) =>
-                    void api.getTicket(id).then((t) => {
-                      ticket.switchTo(t);
-                      setSelectedLineId(null);
-                    }, fail)
-                  }
+                  onOpenMerged={(id) => requestLeave(() => void resume(id))}
                   onLeave={() => {
                     ticket.switchTo(null);
                     setSelectedLineId(null);
@@ -1855,9 +1864,28 @@ export function SaleScreen({
           </>}
         </DialogActions>
       </Dialog>
+      {closedPreview && (
+        <Dialog open onClose={() => setClosedPreview(null)} aria-labelledby="pos-closed-preview" fullWidth maxWidth="xs">
+          <DialogTitle id="pos-closed-preview">
+            {tr(`Adisyon #${closedPreview.number} artık açık değil.`, 'Ticket #{n} is closed.').replace('{n}', String(closedPreview.number))}
+          </DialogTitle>
+          <DialogContent dividers>
+            {closedPreview.lines.map(line => (
+              <Box key={line.id} sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, mb: 1 }}>
+                <span>{quantityText(line.quantity, unitOf(line))} × {line.name}</span>
+                <span>{fmtMoney(lineNet(line))}</span>
+              </Box>
+            ))}
+            <Typography fontWeight={700}>{tr('Toplam', 'Total')} · {fmtMoney(closedPreview.total)}</Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button sx={{ minHeight: 48 }} onClick={() => setClosedPreview(null)}>{tr('Kapat', 'Close')}</Button>
+          </DialogActions>
+        </Dialog>
+      )}
       {opening && (
         <Dialog open onClose={cancelOpening} aria-labelledby="pos-opening-title">
-          <DialogTitle id="pos-opening-title">{tr('Adisyon açılıyor', 'Opening ticket')} {opening}</DialogTitle>
+          <DialogTitle id="pos-opening-title">{opening}</DialogTitle>
           <DialogActions>
             <Button sx={{ minHeight: 48 }} onClick={cancelOpening}>{tr('Vazgeç', 'Cancel')}</Button>
           </DialogActions>
