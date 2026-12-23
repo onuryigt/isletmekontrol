@@ -473,6 +473,7 @@ export function TerminalApp({
           staff={home.staff}
           initialTicket={view.ticket}
           onFloor={tableSales ? goFloor : undefined}
+          onFloorNotice={setNotice}
         />
       )}
       </ServiceNotices>

@@ -78,7 +78,8 @@ export interface PaymentDeps {
   notify(n: Notice): void;
   /** Adisyon ödenip kapandı. */
   onPaid(t: Ticket): void;
-  onRefunded?(t: Ticket): void;
+  /** `result`: iadenin sonucu; ekran bu sırada değişiyorsa yeni ekranda gösterilir. */
+  onRefunded?(t: Ticket, result: Notice): void;
   /** Adisyon yeniden açıldı: ekrana alınır. */
   onReopened(t: Ticket): void;
   /** Bekleyen ödemenin adisyonunu aç. */
@@ -765,10 +766,11 @@ export function ClosedTicketAction({ action: sp, api, retryDelays, ops, can, onC
           });
           if (!res) return;
           onClose();
-          onRefunded?.(res);
           const amount = (res.refundedTotal ?? 0) - (tk.refundedTotal ?? 0);
           const split = pointsSplit((res.refunds ?? []).at(-1)?.payments ?? []);
-          notify({ severity: 'success', text: `Adisyon #${tk.number}: iade alındı${amount > 0 ? ` (${fmtMoney(amount)}${split ? ', ' + t('puan dahil', 'points included') : ''})` : ''}.${split ? ` ${t('Müşteriye verilecek nakit', 'Cash to give the customer')}: ${fmtMoney(split.cash)}.` : ''}` });
+          const result: Notice = { severity: 'success', text: `Adisyon #${tk.number}: iade alındı${amount > 0 ? ` (${fmtMoney(amount)}${split ? ', ' + t('puan dahil', 'points included') : ''})` : ''}.${split ? ` ${t('Müşteriye verilecek nakit', 'Cash to give the customer')}: ${fmtMoney(split.cash)}.` : ''}` };
+          onRefunded?.(res, result);
+          notify(result);
         }}
       />
     );
