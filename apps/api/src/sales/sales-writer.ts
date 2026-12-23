@@ -56,8 +56,9 @@ async function insertChildren(tx: Tx, accountId: string, pairs: { id: string; sa
   const removed: Prisma.SaleRemovedItemCreateManyInput[] = [];
   const voids: Prisma.SaleVoidPaymentCreateManyInput[] = [];
   for (const { id, sale } of pairs) {
-    for (const it of sale.items) {
+    for (const [lineNo, it] of sale.items.entries()) {
       items.push({
+        lineNo,
         accountId,
         saleId: id,
         name: it.name,

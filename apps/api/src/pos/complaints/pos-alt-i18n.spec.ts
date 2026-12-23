@@ -47,7 +47,7 @@ describe('hata iletileri', () => {
   const samples = [
     tmsg('Ek en fazla {mb} MB olabilir.', { mb: 8 }),
     tmsg('{mars}. marş zaten gönderildi.', { mars: 2 }),
-    tmsg('Bu terminal "{rol}" olarak ayarlı; mutfak ekranı açılamaz. Panelden terminal profilini "Mutfak ekranı" yapın.', { rol: 'Kasa (sipariş ve ödeme)' }),
+    tmsg('Bu terminal "{rol}" olarak ayarlı; mutfak ekranı açılamaz. Mutfak için panelden ayrı bir terminal ekleyin.', { rol: 'Kasa (sipariş ve ödeme)' }),
     tmsg('Aşılıyor: {neler}. Cari yetkilisinin onayıyla aşılabilir.', { neler: 'çalışanın aylık limiti, günlük öğün sınırı' }),
     tmsg('{yontem}: {sorun}', { yontem: 'Nakit', sorun: 'Hedef hesabın muhasebe kodunu girin.' }),
     autoBlockers({ provider: 'NONE', missing: [{ key: 'k', name: 'Nakit' }] as never, lastTestOk: null }).join(' '),
