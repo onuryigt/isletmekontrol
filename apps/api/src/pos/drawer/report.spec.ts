@@ -128,12 +128,13 @@ describe('X ve Z dökümü', () => {
     const collections = [{ method: 'CASH', amount: 300 },{ method: 'CARD', amount: 200 }];
     const system = expected(1000,[{ kind: 'DROP', amount: 400 }],80,payments,refunds,collections);
     const count = declaration({ sessionId: 'a', cash: 1560, banks: [{ name: 'Bir',amount: 750 }], mobile: 510, carryOver: 0 },system);
+    const carried = { total: 100, open: 100, earlier: 0, tickets: [{ ticketId: 'a', number: 1, open: 100, earlier: 0 }], payments: [] };
     await saveClosing(tx as never, {} as never, { opening: 1000, businessDate: new Date(day) } as never,
       { payments, refunds, collections, revenue: 1700, receiptTotal: 1800 } as never,system,count,0,
-      { from: now.toISOString(), to: new Date(+now + 86400000).toISOString(), status: 'PENDING', expected: 1800, devices: [] },now,null);
+      { from: now.toISOString(), to: new Date(+now + 86400000).toISOString(), status: 'PENDING', expected: 1800, devices: [] },now,null,carried);
     expect(tx.posDayClose.create).toHaveBeenCalledWith({ data: expect.objectContaining({ cashTotal: 800,cardTotal: 500,total: 1800 }) });
     expect(tx.cashClosing.create).toHaveBeenCalledWith({ data: expect.objectContaining({
-      systemSnapshot: expect.objectContaining({ cashAdjustment: -160, byLine: { CASH: 800, CARD: 500, ONLINE: 500 }, totalDiff: 0 }),
+      systemSnapshot: expect.objectContaining({ cashAdjustment: -160, byLine: { CASH: 800, CARD: 500, ONLINE: 500 }, totalDiff: 0, total: 1800, carriedCollections: carried }),
     }) });
     expect(tx.cashClosingLine.createMany).toHaveBeenCalledWith({ data: expect.arrayContaining([
       expect.objectContaining({ kind: 'CARD',declaredAmount: 500 }),expect.objectContaining({ kind: 'ONLINE',declaredAmount: 500 }),

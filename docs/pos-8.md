@@ -51,7 +51,7 @@ Kasa açık kaldığı sürece alınan para, takvim ne derse desin kasanın aç�
 - **Süre.** Kasa, açılış gününden sonraki iş gününün sonuna kadar para alır. Gece yarısını aşan servis ve ertesi gün ilk kez giren kişi durmaz. Unutulan kasa en çok bir günü üstüne alır, haftayı yutmaz. Süre dolunca nakit satış, nakit iade, nakit cari tahsilat, giriş, çıkış ve yeni gider reddedilir. Devir ve gün sonu açık kalır. Kartlı satış sürer ve kendi iş gününe yazılır.
 - **Günün aralığı.** Önceki günün bittiği yerde başlar, kasa takvim gününü aştıysa kapandığı anda biter (`covers_until`). Art arda günler ne çakışır ne boşluk bırakır. Z ve mali Z planı da kapanış anında biter; sonradan alınan mali Z yeni kasanın fişlerini saymaz. Aralığı `drawer/session-day.ts` (`dayWindow`), bir anın gününü veritabanında `pos_business_day` verir; ikisi aynı kuraldır (`pos-kasa-gunu.e2e-spec.ts`). Satışın iş günü (`sale_set_business_date`), adisyonun günü, cari tahsilat, X, Z, gün özeti ve finans kapanışı bunu kullanır. Kasa dün açılıp gece 02.00'de kapandıysa 02.00'den sonraki satış bugünündür.
 - **Kapanmış gün.** Kapanan kasanın aralığına sonradan ödeme, tahsilat, iade ya da satış yazılmaz. Geç gelen çevrimdışı ödeme süren güne, süren kasaya düşer.
-- **Açık adisyon.** Süresi dolan kasanın gün sonu açık adisyonu beklemez; yoksa nakitle ödenecek masa ile gün sonu birbirini kilitlerdi. Adisyon açık kalır, kalanı sonraki kasada tahsil edilir, satış ödendiği güne yazılır. Süre dolmadan açık adisyon gün sonunu eskisi gibi durdurur.
+- **Açık adisyon.** Süresi dolan kasanın gün sonu açık adisyonu beklemez; yoksa nakitle ödenecek masa ile gün sonu birbirini kilitlerdi. Adisyon açık kalır, kalanı sonraki kasada tahsil edilir, satış ödendiği güne yazılır. Önceden alınan kısım finans kapanışında ayrı görünür ("Günler arası adisyon tahsilatı"). Süre dolmadan açık adisyon gün sonunu eskisi gibi durdurur.
 - **Ret yanıtı.** 409 `DRAWER_REQUIRED`: `reason` `NOT_OPENED` (kasa açılmamış) ya da `EXPIRED` (süresi dolmuş, `businessDate` gününün gün sonu alınmalı). 409 `DAY_CLOSED`: `businessDate`. 409 `ALREADY_OPEN`: `businessDate`, `acceptsUntil`, `expired`, `cashier`. Çevrimdışı kuyrukta ek alanlar `error.details` içindedir.
 - **Geçiş.** Göç `20270301192000_pos_gece_yarisi_nakit`. Göç anında süresi dolmuş kasalar takvim günüyle kalır. Yayın aralığında önceki sürüm kasayı takvim gününe göre sayıp kapatırsa sonraki günün satışları kendi gününe döner (`pos_till_recount`).
 
@@ -63,6 +63,26 @@ Kasa açık kaldığı sürece alınan para, takvim ne derse desin kasanın aç�
 4. `covers_until` kapanışta yazılır; kasa ve gün aralıkları (`tillWindow`, `dayWindow`) `period` sonucundan türetilir.
 5. Ret nedenleri ve `EXPIRED` durumunda açık adisyonun devri.
 6. Göç sırası: `pos_check_drawer` işlevini iki göç de baştan yazar. Birleşik gövde en son çalışan göçte olmalı.
+
+## Günler arası adisyon tahsilatı
+
+Bir kısmı ödenmiş adisyon sonraki güne kalınca para alındığı günün kasasında, satış adisyonun kapandığı gündedir. Z ve sayım iki günde de tutar. Finans kapanışı aradaki tutarı `carriedCollections` alanında ayrı gösterir; `totalDiff` yalnız gerçek açık ya da fazladır. Ciro günü, KDV, Z toplamı ve sayılan nakit değişmez.
+
+`carriedCollections: { total, open, earlier, tickets: [{ ticketId, number, open, earlier }] } | null`, tutarlar kuruş:
+
+- `open`: o gün alınan, gün biterken açık kalan adisyonların tahsilatı. `earlier`: o gün kapanan adisyonların önceki günlerde alınmış tahsilatı. `total = open − earlier`.
+- `totalDiff = declaredTotal − (system.total + carriedCollections.total)`. `system.total` ve `systemTotal` fiş toplamı olarak kalır. Kalemlerin `system` tutarı o gün alınan paradır.
+- Örnek: 300 TL'lik adisyonun 100 TL'si ilk gün, 200 TL'si ikinci gün alındı. İlk gün `system.total` 0, `total` +100, fark 0. İkinci gün `system.total` 300, `total` −100, fark 0.
+- Alan şuralardadır: `GET /finance/closings/form` (kökte ve `closing` içinde), `GET /finance/closings` satırları, `GET /finance/closings/:id`, kapanış kaydetme, onaylama ve yeniden açma yanıtları, `GET /finance/reports/daily/day` içindeki `closing`. Günler arası tahsilat yoksa ya da kişi sistem tutarını görmüyorsa null gelir. Gün sonu e-postasında ve onay bildiriminde "Günler arası adisyon tahsilatı" adıyla yazar.
+- Ekran canlı farkı kendisi hesaplıyorsa `declaredTotal − form.system.total − (form.carriedCollections?.total ?? 0)` kullanmalı ve tutarı ayrı satırda göstermelidir.
+
+Kurallar:
+
+- Yalnız iki durum sayılır: aralıkta alınıp satışı sonraya kalan ve satışı aralıkta olup önceden alınan ödeme. Başka her uyuşmazlık farkta kalır. Adisyon birkaç kapanış açık kalırsa her gün yalnız kendi parasını gösterir.
+- Bahşiş sayılmaz. Ödenmez, personel puanı ve sadakat fiş toplamından zaten düşülür. İade kendi gününün satışında ve ödemesindedir; ödeme burada brüt alınır.
+- Satış ekranının kapanışı tutarı kapanış anında `CashClosing.systemSnapshot.carriedCollections` alanına yazar. Panelden girilen kapanışta (kasa açılmadan kart alınan gün, silinip yeniden girilen gün) taslakta o anki tutar okunur, gönderilince saklanır. Karşılaştırılan veri elle ciroysa ya da o gün hiç satış yoksa hesaplanmaz.
+- Daha önce saklanan kapanışta alan yoktur; farkı eskisi gibi okunur. Yayından önce kapanan günden kalan adisyon ilk günde eski farkı gösterir, kapandığı günde fark göstermez. Göç yoktur.
+- Kapanış tek para birimlidir (işletmenin birimi); tutar o birimdedir.
 
 ## POS-9 bağlantısı ve sonraki aşamaya notlar
 

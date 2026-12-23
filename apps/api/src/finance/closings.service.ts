@@ -57,6 +57,7 @@ import {
   tillDays,
   visibleBranches,
 } from './finance-common';
+import { carriedCollections, CarriedCollections, carriedView, withCarried } from './carried-collections';
 import { closingSummaryMail } from './finance-mail';
 import { BranchSettings, settingsOf } from './finance-setup.service';
 import { ApproveClosingDto, BranchDayQueryDto, ClosingListQueryDto, RangeQueryDto, ReopenClosingDto, SaveClosingDto, SaveManualRevenueDto } from './finance.dto';
@@ -91,23 +92,43 @@ interface SystemSide {
   byLine: Map<string, number>;
   unallocated: number;
   receipts: number | null;
+  carried?: CarriedCollections | null;
 }
 
 // POS kapanışında beyanı sonradan değiştirsek de gün sonu sistem tarafı sabit kalır.
 export function posSnapshot(c?: Pick<ClosingRow, 'systemSnapshot'> | null) {
-  const s = c?.systemSnapshot as unknown as { pos?: boolean; total: number; receipts: number; cashAdjustment: number; byLine: Record<string, number> } | null;
+  const s = c?.systemSnapshot as unknown as { pos?: boolean; total: number; receipts: number; cashAdjustment: number; byLine: Record<string, number>; carriedCollections?: CarriedCollections } | null;
   return s?.pos ? s : null;
 }
 
 export function posSystem(c?: Pick<ClosingRow, 'systemSnapshot'> | null): SystemSide | null {
   const s = posSnapshot(c);
-  return s ? { source: 'TILL', total: s.total, receipts: s.receipts, byLine: new Map(Object.entries(s.byLine)), unallocated: 0 } : null;
+  return s ? { source: 'TILL', total: s.total, receipts: s.receipts, byLine: new Map(Object.entries(s.byLine)), unallocated: 0, carried: s.carriedCollections ?? null } : null;
 }
 
 interface Snapshot {
   source: RevenueSource;
   total: number;
+  /** Gönderildiği andaki günler arası adisyon tahsilatı. Eski kapanışlarda yoktur; okunuşları değişmez. */
+  carriedCollections?: CarriedCollections;
 }
+
+const snapshotOf = (s: SystemSide | null): Snapshot => ({ source: s?.source ?? 'NONE', total: s?.total ?? 0, ...(s?.carried ? { carriedCollections: s.carried } : {}) });
+
+const lockedClosing = (c?: Pick<ClosingRow, 'status'> | null) => c?.status === 'SUBMITTED' || c?.status === 'APPROVED';
+
+/**
+ * Panelden girilen kapanışın günler arası adisyon tahsilatı: gönderilmiş
+ * kapanışta kaydedilen, taslakta ve henüz girilmemiş günde o anki tutar.
+ * Satış ekranının kapanışında tutar `posSystem` ile gelir.
+ */
+export async function carriedOf(tx: Tx, branch: FinBranch, day: string, c: Pick<ClosingRow, 'status' | 'systemSnapshot'> | null, till: TillDay | undefined, now: Date): Promise<CarriedCollections | null> {
+  if (posSnapshot(c)) return null;
+  if (lockedClosing(c)) return storedCarried(c);
+  return hasTillData(till) ? carriedCollections(tx, branch.id, await dayWindow(tx, branch, now, day)) : null;
+}
+
+export const storedCarried = (c?: Pick<ClosingRow, 'systemSnapshot'> | null) => (c?.systemSnapshot as unknown as Snapshot | null)?.carriedCollections ?? null;
 
 const clean = (v: string | null | undefined) => {
   const t = (v ?? '').trim();
@@ -329,7 +350,7 @@ export class ClosingsService {
     );
     const figureOf = new Map(f.lines.map((l) => [l.lineId, l]));
     const snapshot = c.systemSnapshot as unknown as Snapshot | null;
-    const locked = c.status === 'SUBMITTED' || c.status === 'APPROVED';
+    const locked = lockedClosing(c);
     return {
       id: c.id,
       businessId: c.businessId,
@@ -369,6 +390,8 @@ export class ClosingsService {
         diff: sees ? figureOf.get(l.id)!.diff : null,
       })),
       system: sees && system ? { source: system.source, sourceLabel: REVENUE_SOURCE_LABEL[system.source], total: system.total, receipts: system.receipts, unallocated: system.unallocated } : null,
+      /** Günler arası adisyon tahsilatı: fark, beyan − (sistem toplamı + `total`). */
+      carriedCollections: sees ? carriedView(system?.carried) : null,
       totalDiff: sees ? f.totalDiff : null,
       verdict: (sees ? f.verdict : null) as ClosingVerdict | null,
       verdictLabel: sees ? VERDICT_LABEL[f.verdict] : null,
@@ -411,7 +434,7 @@ export class ClosingsService {
       cashExpenses: expenses.reduce((a, e) => a + e.amount, 0),
       till,
       manual,
-      system: posSystem(closing) ?? comparable(lines, till, manual),
+      system: posSystem(closing) ?? withCarried(comparable(lines, till, manual), await carriedOf(tx, branch, day, closing, till, this.now()), lines),
       warnings: posSnapshot(closing) ? [] : [
         ...(posOpen ? [{ code: 'POS_OPEN' as const, message: 'Açık adisyon sayısı ' + posOpen + '. Önce satış ekranında kapatın.', blocksApproval: true }] : []),
         ...await this.warnings(tx, branch, day, settings, useTill, till, manual),
@@ -489,6 +512,7 @@ export class ClosingsService {
         /** Paket servis (sistem, yalnız bilgi): iş günündeki kapanmış paket siparişleri kanal kanal; kasa toplamına katılmaz. */
         deliveries: p.seesSystem ? await deliveryChannels(tx, branch.id, day) : [],
         system: p.seesSystem && d.system ? { source: d.system.source, sourceLabel: REVENUE_SOURCE_LABEL[d.system.source], total: d.system.total, receipts: d.system.receipts, unallocated: d.system.unallocated } : null,
+        carriedCollections: p.seesSystem ? carriedView(d.system?.carried) : null,
         /** Kasa verisi ve elle ciro yoksa beyan günün cirosu olarak kaydedilebilir. */
         canSaveAsRevenue: !d.till && (!d.manual || d.manual.origin === 'CLOSING'),
         revenueFromClosing: d.manual?.origin === 'CLOSING',
@@ -574,7 +598,7 @@ export class ClosingsService {
       );
       const name = await actorName(tx, access);
       const now = this.now();
-      const snapshot: Snapshot | null = submit ? { source: d.system?.source ?? 'NONE', total: d.system?.total ?? 0 } : null;
+      const snapshot: Snapshot | null = submit ? snapshotOf(d.system) : null;
       const data = {
         openingFloat: dto.openingFloat,
         denominations: denominations as unknown as Prisma.InputJsonValue,
@@ -621,6 +645,7 @@ export class ClosingsService {
         await tx.manualRevenue.delete({ where: { id: d.manual.id } });
       }
 
+      const carried = d.system?.carried?.total ?? 0;
       const meta = {
         branchName: branch.name,
         businessDate: day,
@@ -629,6 +654,7 @@ export class ClosingsService {
         carryOver: dto.carryOver,
         declaredTotal: figures.declaredTotal,
         systemTotal: figures.systemTotal,
+        ...(carried ? { carriedTotal: carried } : {}),
         totalDiff: figures.totalDiff,
         acknowledgedWarnings: dto.submit && dto.acknowledgeWarnings ? d.warnings.map((w) => w.code) : [],
         ...(editingSubmitted && existing ? { before: { countedCash: existing.countedCash, openingFloat: existing.openingFloat, carryOver: existing.carryOver } } : {}),
@@ -648,11 +674,14 @@ export class ClosingsService {
           body: (lang) =>
             figures.totalDiff === null
               ? t(lang, '{date} günü kapanışını {name} gönderdi. Beyan {declared}; karşılaştırılacak sistem verisi yok.', { date: shortDateL(lang, day), name, declared: tl(figures.declaredTotal) })
-              : t(lang, '{date} günü kapanışını {name} gönderdi. Beyan {declared}, sistem {system}: {diff}.', {
+              : t(lang, carried
+                  ? '{date} günü kapanışını {name} gönderdi. Beyan {declared}, sistem {system}, günler arası adisyon tahsilatı {carried}: {diff}.'
+                  : '{date} günü kapanışını {name} gönderdi. Beyan {declared}, sistem {system}: {diff}.', {
                   date: shortDateL(lang, day),
                   name,
                   declared: tl(figures.declaredTotal),
                   system: tl(figures.systemTotal ?? 0),
+                  ...(carried ? { carried: tl(carried) } : {}),
                   diff: diffTextL(lang, figures.totalDiff),
                 }),
           entityType: 'CASH_CLOSING',
@@ -672,6 +701,7 @@ export class ClosingsService {
             carryOver: dto.carryOver,
             handedOver: figures.handedOver,
             systemTotal: figures.systemTotal,
+            carried,
             totalDiff: figures.totalDiff,
             systemSourceLabel: d.system ? REVENUE_SOURCE_LABEL[d.system.source] : null,
             note: clean(dto.note),
@@ -758,7 +788,7 @@ export class ClosingsService {
       }
       const name = await actorName(tx, access);
       const v = this.view(c, d.lines, d.system, d.cashExpenses, d.settings.closingTolerance, true);
-      const snapshot: Snapshot = { source: d.system?.source ?? 'NONE', total: d.system?.total ?? 0 };
+      const snapshot = snapshotOf(d.system);
       const updated = await tx.cashClosing.update({
         where: { id },
         data: {
@@ -776,7 +806,7 @@ export class ClosingsService {
         action: 'finance.closing_approved',
         entityType: 'CASH_CLOSING',
         entityId: id,
-        meta: { branchName: branch.name, businessDate: day, declaredTotal: v.declaredTotal, systemTotal: v._figures.systemTotal, totalDiff: v._figures.totalDiff, verdict: v._figures.verdict, staleOverrideReason: stale ? reason : null },
+        meta: { branchName: branch.name, businessDate: day, declaredTotal: v.declaredTotal, systemTotal: v._figures.systemTotal, ...(v.carriedCollections?.total ? { carriedTotal: v.carriedCollections.total } : {}), totalDiff: v._figures.totalDiff, verdict: v._figures.verdict, staleOverrideReason: stale ? reason : null },
       });
       return { ...this.strip(this.view(updated, d.lines, d.system, d.cashExpenses, d.settings.closingTolerance, true)), warnings: d.warnings, permissions: this.perms(access, branch) };
     });
@@ -867,7 +897,7 @@ export class ClosingsService {
           const manual = revenue.manual.get(key);
           if (c) {
             const lines = this.mergeLines([], c);
-            const system = posSystem(c) ?? comparable(lines, till, manual);
+            const system = posSystem(c) ?? withCarried(comparable(lines, till, manual), await carriedOf(tx, b, day, c, till, now), lines);
             const v = this.view(c, lines, system, cashExpenses, set.closingTolerance, sees);
             rows.push({
               branchId: b.id,
@@ -885,6 +915,7 @@ export class ClosingsService {
               carryOver: v.carryOver,
               systemTotal: v.system?.total ?? null,
               systemSource: v.system?.source ?? null,
+              carriedCollections: v.carriedCollections,
               totalDiff: v.totalDiff,
               verdict: v.verdict,
               verdictLabel: v.verdictLabel,
@@ -914,6 +945,7 @@ export class ClosingsService {
               carryOver: null,
               systemTotal: system?.total ?? null,
               systemSource: system?.source ?? null,
+              carriedCollections: null,
               totalDiff: null,
               verdict: null,
               verdictLabel: null,

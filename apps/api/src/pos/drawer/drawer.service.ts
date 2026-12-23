@@ -4,6 +4,7 @@ import type { PosDrawerSession } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import type { Access } from '../../access/access';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { carriedCollections } from '../../finance/carried-collections';
 import { dayOf, DENOMINATIONS, MAX_DOCUMENTS_PER_OWNER, tl } from '../../finance/finance';
 import { coveredBranch, ensureCategories, visibleBranches } from '../../finance/finance-common';
 import { detectDocument, FinanceDocumentStorage } from '../../finance/finance-document-storage';
@@ -394,7 +395,8 @@ export class DrawerService {
         { label: 'Kurye nakdi', value: tl(system.courier) }, { label: 'Nakit', value: tl(count.cash) }, { label: 'Kart', value: tl(count.card) },
         ...count.banks.map(b => ({ label: b.name, value: tl(b.amount) })), { label: 'Mobil', value: tl(count.mobile) }, { label: 'Fark', value: tl(count.totalDiff) },
       ]) : undefined;
-      const saved = await saveClosing(tx, ctx, s, stats, system, count, input.carryOver, fiscalZ, now, coversUntil);
+      const saved = await saveClosing(tx, ctx, s, stats, system, count, input.carryOver, fiscalZ, now, coversUntil,
+        await carriedCollections(tx, branchId, p));
       await log(tx, ctx, s, 'Z', stats.receiptTotal, count.note, saved.z.id, { diff: count.diff, manual: control.manual, job: job?.id, ...(queued.length ? { offlineQueue: queued } : {}), offline: offline.payments,
         ...(control.open.length ? { carriedTickets: control.open.map(t => t.id) } : {}) });
       if ((await tx.posDrawer.findUnique({ where: { branchId } }))?.resetStock) {

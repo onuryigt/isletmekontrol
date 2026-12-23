@@ -1,5 +1,6 @@
 import type { PosDrawerSession, Prisma } from '@prisma/client';
 import type { Tx } from '../../db/prisma.service';
+import type { CarriedCollections } from '../../finance/carried-collections';
 import { paymentLines } from '../../finance/finance-common';
 import type { StaffCtx } from '../pos-auth.service';
 import { ensurePosSource } from '../sales-bridge';
@@ -12,7 +13,7 @@ export const json = (data: unknown): Prisma.InputJsonValue => JSON.parse(JSON.st
 type Stats = Awaited<ReturnType<typeof report>>['stats'];
 
 export async function saveClosing(tx: Tx, ctx: StaffCtx, session: PosDrawerSession, stats: Stats,
-  system: ReturnType<typeof expected>, count: ReturnType<typeof declaration>, carryOver: number, fiscalZ: FiscalZ, now: Date, coversUntil: Date | null) {
+  system: ReturnType<typeof expected>, count: ReturnType<typeof declaration>, carryOver: number, fiscalZ: FiscalZ, now: Date, coversUntil: Date | null, carried: CarriedCollections | null = null) {
   const { accountId, businessId, branchId, membershipId, staffName } = ctx;
   const businessDate = session.businessDate;
   const scope = { accountId, businessId, branchId, businessDate };
@@ -55,7 +56,8 @@ export async function saveClosing(tx: Tx, ctx: StaffCtx, session: PosDrawerSessi
   add(declared, 'ONLINE', count.mobile - adjust('MOBILE'));
   const cashAdjustment = system.flow - system.cashPayout + sum(stats.collections, c => c.method === 'CASH' ? c.amount : 0);
   const snapshot = { source: 'TILL', total: stats.receiptTotal, receipts: stats.receipts, pos: true, byLine: Object.fromEntries(actual),
-    cashAdjustment, dayCloseId: z.id, zNo, fiscalZ, system, ...count };
+    cashAdjustment, dayCloseId: z.id, zNo, fiscalZ, system, ...count,
+    ...(carried ? { carriedCollections: carried } : {}) };
   const closing = await tx.cashClosing.create({ data: { ...scope, status: 'SUBMITTED', openingFloat: session.opening,
     countedCash: count.cash, denominations: json(count.denominations), carryOver, cashExpenses: system.expenses,
     note: count.note, createdById: membershipId, createdByName: staffName, submittedAt: now, submittedById: membershipId,

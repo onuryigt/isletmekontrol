@@ -1,3 +1,6 @@
+import { t, TRANSLATED_LANGUAGES } from '../i18n/dictionary';
+import { withCarried } from './carried-collections';
+import { closingSummaryMail } from './finance-mail';
 import {
   allocatePayments,
   bucketKeys,
@@ -148,6 +151,40 @@ describe('kasa kapanışı hesabı', () => {
   it('açık ve fazla: beyan - sistem', () => {
     expect(closingFigures(input, system(275_000, 500_000), 100)).toMatchObject({ verdict: 'DIFF', totalDiff: -10_000 });
     expect(closingFigures(input, system(260_000, 500_000), 100)).toMatchObject({ verdict: 'DIFF', totalDiff: 5_000 });
+  });
+
+  it('günler arası adisyon tahsilatı farktan ayrılır, gerçek eksik kalır', () => {
+    // Kalemler günün parası, toplam fişlerdir: 100 TL açık kalan adisyondan alındı.
+    const day = { ...system(265_000, 500_000), total: 755_000, carried: { total: 10_000 } };
+    expect(closingFigures(input, day, 100)).toMatchObject({ totalDiff: 0, verdict: 'OK', systemTotal: 755_000 });
+    expect(closingFigures({ ...input, countedCash: 339_000 }, day, 100)).toMatchObject({ totalDiff: -1_000, verdict: 'DIFF' });
+    expect(closingFigures(input, { ...day, carried: null }, 100)).toMatchObject({ totalDiff: 10_000, verdict: 'DIFF' });
+  });
+
+  it('günler arası tahsilat satışın kalemlerine eklenir; elle ciro ve eski kapanış değişmez', () => {
+    const till = systemByLine(LINES, { net: 30_000, received: 30_000, receipts: 1, payments: [{ method: 'CASH', label: 'Nakit', amount: 30_000 }] }, null)!;
+    const carried = { total: -10_000, open: 0, earlier: 10_000, tickets: [], payments: [{ method: 'CASH', label: 'Nakit', amount: -10_000 }] };
+    const s = withCarried(till, carried, LINES)!;
+    expect(s).toMatchObject({ total: 30_000, unallocated: 0, carried });
+    expect(s.byLine.get('cash')).toBe(20_000);
+    expect(till.byLine.get('cash')).toBe(30_000);
+    expect(withCarried(till, null, LINES)).toBe(till);
+    const manual = systemByLine(LINES, null, { total: 70_000, lines: [{ lineId: 'cash', amount: 70_000 }] })!;
+    expect(withCarried(manual, carried, LINES)).toBe(manual);
+    expect(withCarried(null, carried, LINES)).toBeNull();
+  });
+
+  it('gün sonu özeti günler arası tahsilatı her dilde adıyla yazar; yoksa satır eklemez', () => {
+    const base = { name: 'Ece', branchName: 'Merkez', businessName: 'Kafe', dateLabel: '1 Ocak', submittedByName: 'Ali', declaredTotal: 10_000, lines: [], cashExpenses: 0,
+      countedCash: 10_000, carryOver: 0, handedOver: 10_000, systemTotal: 0, totalDiff: 0, systemSourceLabel: 'Kasa', note: null, link: '/panel' };
+    expect(closingSummaryMail({ ...base, carried: 10_000 }).text).toContain('Günler arası adisyon tahsilatı: ');
+    expect(closingSummaryMail({ ...base, carried: 0 }).text).not.toContain('Günler arası');
+    for (const lang of TRANSLATED_LANGUAGES) {
+      const label = t(lang, 'Günler arası adisyon tahsilatı');
+      expect(label).not.toContain('Günler arası');
+      expect(closingSummaryMail({ ...base, carried: 10_000 }, lang).text).toContain(label);
+      expect(t(lang, '{date} günü kapanışını {name} gönderdi. Beyan {declared}, sistem {system}, günler arası adisyon tahsilatı {carried}: {diff}.', { carried: '1' })).not.toContain('günler arası');
+    }
   });
 
   it('kalemler arasında kayma: toplam tutuyor, kalemler tutmuyor', () => {
