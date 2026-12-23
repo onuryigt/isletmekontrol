@@ -9,6 +9,7 @@ import { ACCOUNT_ID, branch, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAcce
 import { renderApp } from '../../test/render';
 import { comparisonOf, fmtRatio, laborNotes, pctChange, targetStatus } from './DailyOverview';
 import { periodRange } from './PeriodSales';
+import { salesKey } from './SalesCopies';
 import { shiftBadge, sortShifts, teamSummary } from './TeamToday';
 import { parseTl, rateText } from './WageDialog';
 
@@ -626,4 +627,80 @@ describe('günlük özette kayıtlı para birimi', () => {
     expect((await screen.findByText(label)).parentElement).toHaveTextContent('Bugün ciro Birden çok para birimi');
     expect(screen.getByText('Son satış')).toBeInTheDocument();
   });
+});
+
+describe('Ana sayfadaki satış kartlarının kapsamı', () => {
+  function open(period: 'day' | 'week' | 'other', currency = 'TRY', extra = {}) {
+    const s = { ...summary(), currency: 'TRY' };
+    const daily = overview({ currency: 'TRY' });
+    const range = period === 'day' ? { from: daily.day, to: daily.day } :
+      { from: period === 'week' ? s.period.from : '2026-12-04', to: s.period.to };
+    const total = period === 'day' ? daily.sales!.total.day : s.totals;
+    return renderApp('/panel', { ...signedIn, routes: {
+      ...signedInRoutes(ownerAccess()),
+      'GET /overview/daily': daily,
+      'GET /sales/summary': s,
+      'GET /overview/period': {
+        currency, timeZone: daily.timeZone, asOf: daily.asOf, sameTimeCompared: false,
+        period: { ...range, label: 'Seçim', preset: 'custom', previous: { from: '2026-11-28', to: '2026-12-04', days: 7 } },
+        sales: { total: { ...total, previousNet: 10000, changePct: 43 }, branches: [], daily: [] },
+        labor: null, trend: null,
+      },
+      'GET /sales-reports/register': { currency, rows: s.payments },
+      'GET /sales-reports/sell-counts': { currency, rows: s.products.map(p => ({ ...p, label: p.name })) },
+      'GET /sales-reports/open-checks': { currency, rows: [], cards: [] },
+      ...extra,
+    } });
+  }
+
+  it('aynı güne ait üç toplam bir kez gösterilir, haftalık özet ve kıyas korunur', async () => {
+    open('day');
+    expect(await screen.findByRole('region', { name: 'Ciro' })).toBeVisible();
+    expect(await screen.findByText(/Net satış · Seçim ·/)).toHaveTextContent('43');
+    expect(screen.queryByText('Net satış · Seçim')).toBeNull();
+    const period = within(await screen.findByRole('region', { name: 'Satış eğilimi' }));
+    expect(await period.findByText('Latte')).toBeVisible();
+    expect(period.getByText('Kart')).toBeVisible();
+  });
+
+  it('aynı yedi günde tek listeyi ve rapor bağlantılarını korur', async () => {
+    open('week');
+    expect(await screen.findByText(/Net satış · Seçim ·/)).toBeVisible();
+    const period = within(await screen.findByRole('region', { name: 'Satış eğilimi' }));
+    expect(await period.findByText(/İlk 2 ürün/)).toBeVisible();
+    await waitFor(() => expect(period.queryByText('Latte')).toBeNull());
+    expect(period.queryByText('Kart')).toBeNull();
+    expect(screen.getByRole('link', { name: /En çok satanlar: raporu gör/ })).toBeVisible();
+    expect(screen.getByRole('region', { name: 'En çok satanlar' })).toHaveTextContent('Latte');
+    expect(screen.getByRole('region', { name: 'Ödeme dağılımı' })).toHaveTextContent('Kart');
+  });
+
+  it.each([['other','TRY'], ['week','EUR']] as const)('%s ve %s kapsamı ayrı kalır', async (range, currency) => {
+    open(range, currency);
+    expect(await screen.findByText('Net satış · Seçim')).toBeVisible();
+    await waitFor(() => expect(screen.getAllByRole('region', { name: 'En çok satanlar' })).toHaveLength(2));
+    expect(screen.getAllByRole('region', { name: 'Ödeme dağılımı' })).toHaveLength(2);
+  });
+
+  it('aynı günlerde bile sıralama veya tutar değişirse özet kaybolmaz', async () => {
+    open('week', 'TRY', {
+      'GET /sales-reports/register': { currency: 'TRY', rows: [{ label: 'Kart', amount: 1, share: 100 }] },
+      'GET /sales-reports/sell-counts': { currency: 'TRY', rows: [{ label: 'Tost', quantity: 160, revenue: 200000 }] },
+    });
+    await screen.findByText(/Net satış · Seçim ·/);
+    const period = within(await screen.findByRole('region', { name: 'Satış eğilimi' }));
+    expect(await period.findByText('Latte')).toBeVisible();
+    expect(period.getByText('Kart')).toBeVisible();
+  });
+});
+
+it('şube, saat dilimi ve bilinmeyen para birimi aynı kart sayılmaz', () => {
+  const range = { from: '2026-12-11', to: '2026-12-11', timeZone: 'Europe/Istanbul', branchId: 'a' };
+  const rows = [['Kart', 2500, 10]];
+  const key = salesKey(range, 'TRY', rows);
+  expect(salesKey({ ...range, branchId: 'b' }, 'TRY', rows)).not.toBe(key);
+  expect(salesKey({ ...range, branchId: undefined }, 'TRY', rows)).not.toBe(key);
+  expect(salesKey({ ...range, timeZone: 'UTC' }, 'TRY', rows)).not.toBe(key);
+  expect(salesKey(range, null, rows)).toBeNull();
+  expect(salesKey(range, 'TRY', [['Kart', NaN]])).toBeNull();
 });

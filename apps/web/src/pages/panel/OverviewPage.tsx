@@ -11,6 +11,7 @@ import { accountStatusText, can, isOwner } from '../../lib/permissions';
 import { useBranches, useBusinesses, useMembers } from '../../lib/queries';
 import { useAccess, useSession } from '../../lib/session';
 import { AttentionCard } from './AttentionList';
+import { SalesCopies } from './SalesCopies';
 import { DailyOverview } from './DailyOverview';
 import { SetupCard } from './SetupWizard';
 import { TeamSection } from './TeamToday';
@@ -133,15 +134,17 @@ export function OverviewPage() {
           {translate('Kasanızdaki satışları, ciroyu ve hedefleri de burada görmek isterseniz Satış ve kasa modülünü açın. Kasanız uygun değilse kapalı kalabilir.')}
         </Alert>
       )}
-      {can(access, 'SALES_VIEW') || can(access, 'PAYROLL_VIEW') ? (
-        <DailyOverview />
-      ) : (
-        <Box sx={{ mb: 3 }}>
-          {ATTENTION_PERMISSIONS.some((p) => can(access, p)) && <AttentionCard />}
-          {TEAM_PERMISSIONS.some((p) => can(access, p)) && <TeamSection day="" branchId="" multiBranch={(branches.data?.length ?? 0) > 1} />}
-        </Box>
-      )}
-      <PanoSection />
+      <SalesCopies key={access?.account.id}>
+        {can(access, 'SALES_VIEW') || can(access, 'PAYROLL_VIEW') ? (
+          <DailyOverview />
+        ) : (
+          <Box sx={{ mb: 3 }}>
+            {ATTENTION_PERMISSIONS.some((p) => can(access, p)) && <AttentionCard />}
+            {TEAM_PERMISSIONS.some((p) => can(access, p)) && <TeamSection day="" branchId="" multiBranch={(branches.data?.length ?? 0) > 1} />}
+          </Box>
+        )}
+        <PanoSection />
+      </SalesCopies>
       <Grid container spacing={2} sx={{ mb: 3 }}>
         {can(access, 'BUSINESS_VIEW') && (
           <Grid size={{ xs: 12, sm: 4 }}>

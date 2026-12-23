@@ -7,6 +7,7 @@
 import { Box, Grid, Link, Skeleton, Stack, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
 
+import { salesKey, useShownSales } from '../SalesCopies';
 import { ErrorAlert } from '../../../components/common';
 import { SectionCard } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
@@ -18,6 +19,7 @@ export interface BreakdownRange {
   from: string;
   to: string;
   branchId?: string;
+  timeZone?: string;
 }
 
 /**
@@ -196,6 +198,9 @@ function ShareCard({ title, groupBy, range, compare, empty }: { title: string; g
   const prevQs = compare ? breakdownQs({ from: compare.from, to: compare.to, branchId: range.branchId }, { groupBy }) : '';
   const p = useSalesReport('register', prevQs, !!compare);
   const items = q.data ? topShares(q.data.rows) : [];
+  useShownSales('payments', groupBy === 'payment' && !q.error && !q.isPlaceholderData && q.data
+    ? salesKey(range, q.data.currency, items.map(x => [x.label, x.amount, x.share]))
+    : null);
   // Kıyas gelmezse ya da hata verirse kart kıyassız çizilir; asıl sayılar beklemez.
   const changes = compare && !p.error && !p.isPlaceholderData && p.data && p.data.currency === q.data?.currency ? shareChanges(items, p.data.rows, compare.complete) : undefined;
   const subtitle = compare && !p.error && !p.isPlaceholderData && p.data && p.data.currency === q.data?.currency ? t('Önceki dönem {aralik}', { aralik: compare.from !== compare.to ? `${fmtDate(compare.from)} – ${fmtDate(compare.to)}` : fmtDate(compare.from) }) + (compare.complete ? '' : ` · ${t('pay farkı')}`) : undefined;
@@ -213,6 +218,9 @@ function TopProductsCard({ range }: { range: BreakdownRange }) {
     .filter((r) => r.quantity > 0)
     .sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue)
     .slice(0, 5);
+  useShownSales('products', !q.error && !q.isPlaceholderData && q.data
+    ? salesKey(range, q.data.currency, rows.map(x => [x.label, x.quantity, x.revenue]))
+    : null);
   return (
     <SectionCard title={t('En çok satanlar')} subtitle={t('Adede göre ilk 5 ürün')} action={<ReportLink to={reportHref('sell-counts', range, { groupBy: 'product' })} label={t('En çok satanlar: raporu gör')} />} padding={2}>
       {q.error ? (

@@ -13,6 +13,7 @@ import { BarChart } from '../../../components/charts/BarChart';
 import { ErrorAlert } from '../../../components/common';
 import { CurrencyTotals, MixedCurrencyNotice } from '../../../components/MixedCurrencyNotice';
 import { DateRangeField } from '../../../components/table/DateRangeField';
+import { totalsKey, useSalesCopies } from '../SalesCopies';
 import { useUrlFilters } from '../../../components/table/useUrlFilters';
 import { SectionCard, StatTile, type Status, StatusBadge } from '../../../components/ui';
 import { useDs } from '../../../design/ds';
@@ -109,21 +110,32 @@ function ChangeCell({ pct, good }: { pct: number | null; good: 'up' | 'down' }) 
   );
 }
 
-function SalesCards({ d }: { d: PanoPeriod }) {
+function SalesCards({ d, branchId }: { d: PanoPeriod; branchId?: string }) {
   const s = d.sales!;
   const t = s.total;
+  const copies = useSalesCopies();
+  const key = totalsKey({ ...d.period, timeZone: d.timeZone, branchId }, d.currency, t);
+  const repeated = key && (key === copies.daily || key === copies.period);
   const note = translate('önceki döneme göre ({comparisonNote})', { comparisonNote: comparisonNote(d) });
   return (
     <>
-      <Grid size={{ xs: 12, md: 6 }}>
-        <StatTile size="lg" label={translate('Net satış · {label}', { label: d.period.label })} value={fmtMoneyWhole(t.net, d.currency)} change={fmtChange(t.changePct)} trend={t.changePct === null ? 'neutral' : t.changePct >= 0 ? 'good' : 'bad'} note={note} />
-      </Grid>
-      <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label={translate('Fiş')} value={t.receipts.toLocaleString(currentLocale())} />
-      </Grid>
-      <Grid size={{ xs: 6, md: 3 }}>
-        <StatTile label={translate('Sepet ortalaması')} value={fmtMoneyWhole(t.avgBasket, d.currency)} />
-      </Grid>
+      {repeated ? (
+        <Grid size={{ xs: 12 }}>
+          <Typography variant="body2" color="text.secondary">
+            {translate('Net satış · {label}', { label: d.period.label })} · {note} {fmtChange(t.changePct)}
+          </Typography>
+        </Grid>
+      ) : <>
+        <Grid size={{ xs: 12, md: 6 }}>
+          <StatTile size="lg" label={translate('Net satış · {label}', { label: d.period.label })} value={fmtMoneyWhole(t.net, d.currency)} change={fmtChange(t.changePct)} trend={t.changePct === null ? 'neutral' : t.changePct >= 0 ? 'good' : 'bad'} note={note} />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label={translate('Fiş')} value={t.receipts.toLocaleString(currentLocale())} />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label={translate('Sepet ortalaması')} value={fmtMoneyWhole(t.avgBasket, d.currency)} />
+        </Grid>
+      </>}
       {s.daily.length > 1 && (
         <Grid size={{ xs: 12 }}>
           <SectionCard title={translate('Günlere göre net satış')} subtitle={`${fmtDate(d.period.from)} – ${fmtDate(d.period.to)}`}>
@@ -495,8 +507,8 @@ function PeriodContent() {
             </SectionCard>
           </Grid>
         )}
-        {d?.sales && <SalesCards d={d} />}
-        {d?.sales && salesOn && <PanoBreakdowns range={{ from: d.period.from, to: d.period.to, branchId }} compare={{ from: d.period.previous.from, to: d.period.previous.to, complete: !d.period.includesToday }} />}
+        {d?.sales && <SalesCards d={d} branchId={branchId} />}
+        {d?.sales && salesOn && <PanoBreakdowns range={{ from: d.period.from, to: d.period.to, branchId, timeZone: d.timeZone }} compare={{ from: d.period.previous.from, to: d.period.previous.to, complete: !d.period.includesToday }} />}
         {mixedLabor && d && (
           <Grid size={{ xs: 12 }}>
             <Typography variant="subtitle2">{translate('Personel maliyeti')}</Typography>

@@ -23,6 +23,7 @@ import { useSharedBranch } from '../../lib/sharedBranch';
 import { useAccess, useSession } from '../../lib/session';
 import { AttentionList, useToday } from './AttentionList';
 import { BranchSelect } from './BranchFilter';
+import { totalsKey, useShownSales } from './SalesCopies';
 import { PeriodSales } from './PeriodSales';
 import { TeamSection } from './TeamToday';
 import { t as translate } from '../../i18n';
@@ -324,6 +325,9 @@ export function DailyOverview() {
   };
 
   const dayLabel = o ? (o.isToday ? translate('Bugün') : fmtDate(o.day)) : '';
+  useShownSales('daily', o?.sales && !q.isError && !q.isPlaceholderData
+    ? totalsKey({ from: o.day, to: o.day, timeZone: o.timeZone, branchId }, o.currency, o.sales.total.day)
+    : null);
   const noSalesYet = o?.sales && !o.sales.lastSaleAt;
   const showAttention = !o || o.isToday;
   const presence = today.data?.presence ?? null;

@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
+import { salesKey, totalsKey, useSalesCopies, useShownSales } from './SalesCopies';
 import type { SalesSummary } from '../../api/types';
 import { BarChart } from '../../components/charts/BarChart';
 import { ErrorAlert, Loading } from '../../components/common';
@@ -48,6 +49,13 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
   const top = s?.products.slice(0, 5) ?? [];
   const topMax = Math.max(1, ...top.map((x) => x.revenue));
   const payments = (s?.payments ?? []).filter((x) => x.amount > 0);
+  const shown = useSalesCopies();
+  const range = { from, to, branchId, timeZone: s?.period?.timeZone };
+  const comparable = s && s.period?.from === from && s.period.to === to && !q.isPlaceholderData && (s.currencies?.length ?? 0) <= 1;
+  useShownSales('period', comparable ? totalsKey(range, s.currency, s.totals) : null);
+  const sameProducts = comparable && !!shown.products && shown.products === salesKey(range, s.currency, top.map(x => [x.name, x.quantity, x.revenue]));
+  const samePayments = comparable && !!shown.payments && shown.payments === salesKey(range, s.currency, payments.map(x => [x.label, x.amount, x.share]));
+  const showDetail = (top.length > 0 && !sameProducts) || (payments.length > 0 && !samePayments);
   const best = s?.days.length ? s.days.reduce((a, b) => (b.net > a.net ? b : a)) : null;
 
   return (
@@ -73,7 +81,7 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
       {q.isPending && <Loading label={translate('Satış eğilimi yükleniyor')} />}
       {s && (
         <Grid container spacing={3}>
-          <Grid size={{ xs: 12, md: 7 }}>
+          <Grid size={{ xs: 12, md: showDetail ? 7 : 12 }}>
             <Stack direction="row" spacing={{ xs: 2.5, sm: 4 }} sx={{ mb: 2, flexWrap: 'wrap', rowGap: 1.5 }}>
               <Box>
                 <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{translate('Net ciro')}</Typography>
@@ -127,9 +135,14 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
                 {s.totals.cancelledCount > 0 && ' ' + translate('{n} iptal fiş ({tutar}) ciroya katılmadı.', { n: s.totals.cancelledCount, tutar: fmtMoneyWhole(s.totals.cancelledTotal, s.currency) })}
               </Typography>
             )}
+            {top.length > 0 && productTotal > 0 && s.totals.gross > 0 && (
+              <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.75 }}>
+                {translate('İlk {n} ürün satışların %{oran}\'i.', { n: top.length, oran: Math.min(100, Math.round((top.reduce((a, x) => a + x.revenue, 0) / s.totals.gross) * 100)) })}
+              </Typography>
+            )}
           </Grid>
-          <Grid size={{ xs: 12, md: 5 }}>
-            {top.length > 0 && (
+          {showDetail && <Grid size={{ xs: 12, md: 5 }}>
+            {!sameProducts && top.length > 0 && (
               <Box component="section" aria-label={translate('En çok satanlar')}>
                 <Typography component="h3" sx={{ fontSize: 13, fontWeight: 600, mb: 1 }}>
                   {translate('En çok satanlar')}
@@ -157,15 +170,10 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
                     </Box>
                   ))}
                 </Box>
-                {productTotal > 0 && s.totals.gross > 0 && (
-                  <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.75 }}>
-                    {translate('İlk {n} ürün satışların %{oran}\'i.', { n: top.length, oran: Math.min(100, Math.round((top.reduce((a, x) => a + x.revenue, 0) / s.totals.gross) * 100)) })}
-                  </Typography>
-                )}
               </Box>
             )}
-            {payments.length > 0 && (
-              <Box component="section" aria-label={translate('Ödeme dağılımı')} sx={{ mt: top.length ? 2.5 : 0 }}>
+            {!samePayments && payments.length > 0 && (
+              <Box component="section" aria-label={translate('Ödeme dağılımı')} sx={{ mt: !sameProducts && top.length ? 2.5 : 0 }}>
                 <Typography component="h3" sx={{ fontSize: 13, fontWeight: 600, mb: 1 }}>
                   {translate('Ödeme dağılımı')}
                 </Typography>
@@ -192,7 +200,7 @@ export function PeriodSales({ day, branchId }: { day: string; branchId: string }
                 </Stack>
               </Box>
             )}
-          </Grid>
+          </Grid>}
         </Grid>
       )}
     </SectionCard>
