@@ -194,14 +194,17 @@ function requireTakePayment(env: Pick<PayEnv, 'ctx' | 'role'>) {
   if (!env.ctx.access.coversBranch('POS_TAKE_PAYMENT', branchOf(env.ctx))) throw new ForbiddenException({ statusCode: 403, code: 'POS_PAYMENT_NOT_ALLOWED', message: 'Ödeme alma yetkiniz yok.' });
 }
 
-/** Taslak kalem kuralı: ayar açıksa taslak varken ödeme/kapanış yok; kapalıysa bu kişinin taslakları kayda geçer. */
+/** Taslak kalem kuralı: ayar açıksa taslak varken ödeme/kapanış yok; kapalıysa bu kişinin taslakları kayda geçer.
+ * Kasa kesintide ödemeyle birlikte mutfak fişini de bastıysa o fişte herkesin ürünü vardır: hepsi kayda geçer,
+ * yoksa başkasının ürünü kapanışta bir kez daha basılır. */
 async function settleDrafts(env: PayEnv) {
   const drafts = env.top.filter((l) => !l.sentAt);
   if (!drafts.length) return;
   if (env.settings.payRequiresSaved) {
     throw conflict('POS_DRAFT_LINES', tmsg('Kaydedilmemiş ürünler var: {lines}. Önce kaydedin.', { lines: drafts.map((l) => l.name).join(', ') }), { lines: drafts.map((l) => ({ id: l.id, name: l.name, mine: isDraft(l, env.t, env.ctx.membershipId) })) });
   }
-  await env.tx.posTicketLine.updateMany({ where: { ticketId: env.t.id, sentAt: null, removedAt: null, addedByMembershipId: env.ctx.membershipId }, data: { sentAt: env.now } });
+  const printed = env.dto.offline === true && !!env.dto.localPrinted?.some(m => m.includes(':KITCHEN:'));
+  await env.tx.posTicketLine.updateMany({ where: { ticketId: env.t.id, sentAt: null, removedAt: null, ...(printed ? {} : { addedByMembershipId: env.ctx.membershipId }) }, data: { sentAt: env.now } });
 }
 
 async function findMethod(env: PayEnv, id: string | undefined) {

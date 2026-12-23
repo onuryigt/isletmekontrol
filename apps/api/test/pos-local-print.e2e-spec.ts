@@ -83,4 +83,36 @@ describe('Kasanın bağlantı yokken bastığı fişler', () => {
     const after = (await k.db.query(`SELECT count(*)::int AS n FROM pos_print_jobs WHERE kind = 'DRAWER' OR dedupe_key LIKE '%DRAWER%'`)).rows[0].n;
     expect(after).toBe(before);
   });
+
+  // İkinci kasada eklenen ürünü ana kasa kısmi ödemede basar; ürünü ekleyen ile parayı alan ayrı kişidir.
+  const baskasininUrunu = async (adet = 1) => {
+    const t = await s.ticket(s.W(), [[pide, adet]], { save: false });
+    await k.db.query(`UPDATE pos_tickets SET lock_membership_id = NULL, lock_name = NULL, lock_terminal_id = NULL, lock_terminal_name = NULL, lock_since = NULL, lock_expires_at = NULL WHERE id = $1`, [t.id]);
+    return t;
+  };
+
+  it('başkasının eklediği ürün kısmi ödemede kasada basıldıysa kapanışta yeniden basılmaz', async () => {
+    const t = await baskasininUrunu();
+    const ilk = await replay(t, { type: 'PAY', mode: 'AMOUNT', paymentMethodId: cash.id, amount: 5000, expectedRemaining: 12000, localPrinted: [`${ovenPrinter}:KITCHEN:1000`, 'DRAWER'] });
+    expect(ilk.body.results[0]).toMatchObject({ status: 'ok' });
+    const son = await replay(ilk.body.results[0].ticket, { type: 'PAY', mode: 'AMOUNT', paymentMethodId: cash.id, amount: 7000, expectedRemaining: 7000, localPrinted: [`${billPrinter}:RECEIPT`, 'DRAWER'] });
+    expect(son.body.results[0]).toMatchObject({ status: 'ok' });
+    expect((await jobsOf(t.id)).filter((j) => j[0] === 'KITCHEN')).toEqual([['KITCHEN', 'Fırın yazıcısı', 'PRINTED']]);
+  });
+
+  it('kasa daha az basmışsa eksik ürün mutfağa yine ulaşır', async () => {
+    const t = await baskasininUrunu(2);
+    const r = await replay(t, { type: 'PAY', mode: 'AMOUNT', paymentMethodId: cash.id, amount: 5000, expectedRemaining: 24000, localPrinted: [`${ovenPrinter}:KITCHEN:1000`, 'DRAWER'] });
+    expect(r.body.results[0]).toMatchObject({ status: 'ok' });
+    const isler = (await jobsOf(t.id)).filter((j) => j[0] === 'KITCHEN');
+    expect(isler).toHaveLength(1);
+    expect(isler[0][2]).not.toBe('PRINTED');
+  });
+
+  it('kasada mutfak fişi basılmadan alınan kısmi ödeme başkasının taslağını mutfağa göndermez', async () => {
+    const t = await baskasininUrunu();
+    const r = await replay(t, { type: 'PAY', mode: 'AMOUNT', paymentMethodId: cash.id, amount: 5000, expectedRemaining: 12000, localPrinted: ['DRAWER'] });
+    expect(r.body.results[0]).toMatchObject({ status: 'ok' });
+    expect((await jobsOf(t.id)).filter((j) => j[0] === 'KITCHEN')).toEqual([]);
+  });
 });
