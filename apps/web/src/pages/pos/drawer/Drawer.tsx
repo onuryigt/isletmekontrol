@@ -531,7 +531,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
               <Typography variant="h6">{t('Kasayı başlat','Start register')}</Typography>
               {input('opening', amountLabel(t('Açılış tutarı', 'Opening amount')))}
               {state.suggested !== null && <Alert severity={decimal(state.suggested) === values.opening ? 'info' : 'warning'}>
-                {decimal(state.suggested) !== values.opening && 'Açılış tutarı farklı. '}Önceki kapanışta bırakılan {money(state.suggested)}</Alert>}
+                {decimal(state.suggested) !== values.opening && t('Açılış tutarı farklı. ', 'Opening amount differs. ')}{t('Önceki kapanışta bırakılan', 'Previous closing float')} {money(state.suggested)}</Alert>}
               <Button variant="contained" onClick={() => run(async () => {
                 const opened = await postCash<{ id: string }>('open', { opening: kurus(values.opening) });
                 const fresh = await refresh();
@@ -554,7 +554,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
               <Button variant="contained" disabled={!why.trim() || (move === 'HANDOVER' && !state.people.some(p => p.id === next && next !== s.cashierId))} onClick={() => run(async () => {
                 if (move === 'NO_SALE') {
                   const command = await api.drawer.post<{ status: string }>('/drawer/open', { reason: move, note: why, clientRequestId: newOpId() });
-                  setNotice('Çekmece komutu · ' + command.status);
+                  setNotice(t('Çekmece komutu', 'Drawer command') + ' · ' + command.status);
                 } else {
                   await postCash('movements', { kind: move, reason: why, ...(move === 'HANDOVER' ? { cashierId: next } : { amount: kurus(values.movement ?? '') }) });
                   if (move === 'HANDOVER') return lock();
@@ -606,7 +606,7 @@ function ShiftForm({ api, memberId, initial, dismiss, lock, onDayEnd }: Props) {
                 return <Chip key={label} color={n ? i < 4 ? 'error' : 'warning' : 'success'} label={label + ' · ' + n}/>;
               })}</Box>
               {!!state.unmatched?.length && <Alert severity="warning">
-                ÖKC ile eşlenmemiş adisyonlar · {state.unmatched.length}
+                {t('ÖKC ile eşlenmemiş adisyonlar', 'Checks not matched to the fiscal device')} · {state.unmatched.length}
                 {state.unmatched.map(row => <Typography variant="body2" key={row.id}>#{row.number} · {row.reason}</Typography>)}
               </Alert>}
               {blocked && <Alert severity="warning">{anotherOpen(state) ? t('Önce açık kasaları sayın.', 'Count open registers first.') : expired ? t('Bekleyen işlemleri sonuçlandırın.', 'Resolve pending operations.') : t('Kırmızı satırları ve açık adisyonları sonuçlandırın.','Resolve pending items and open tickets.')}</Alert>}
