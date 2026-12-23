@@ -82,6 +82,7 @@ export const POS_TERMINAL_FILES = {
   'pages/pos/floorHooks.ts': 'terminal kancaları',
   'pages/pos/hooks.ts': 'metin göstermez',
   'pages/pos/keyboardPolicy.ts': 'metin göstermez',
+  'pages/pos/useHoldRepeat.ts': 'metin göstermez',
   'pages/pos/liveStream.ts': 'metin göstermez',
   'pages/pos/pos6Routes.tsx': 'yalnız adresler',
   'pages/pos/posApi.ts': 'terminal istemcisi',
