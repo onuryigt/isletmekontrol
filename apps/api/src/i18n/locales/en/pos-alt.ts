@@ -624,6 +624,7 @@ const sozluk: Record<string, string> = {
   "İş zaten basıldı.": "The job has already been printed.",
   "İş şu an gönderiliyor; onayı bekleyin.": "The job is being sent right now; wait for confirmation.",
   "İşlem gerekçesini yazın.": "Enter the reason for the operation.",
+  "Sayım beklenenle tutmuyor, sebebini yazın.": "The count does not match the expected amount. Enter the reason.",
   "İşletme bağlantısı geçersiz.": "Invalid business link.",
   "İşletme ya da şube seçin.": "Select a business or branch.",
   "İşletmenin bütün şubelerinde geçerli şablon için işletmeyi yönetme yetkisi gerekir.": "Managing the business is required for a template valid in all branches of the business.",

@@ -1,6 +1,6 @@
 import { DENOMINATIONS } from '../../finance/finance';
 import { applyTenantFilter } from '../../db/tenant-filter';
-import { attention, checkEnd, tillRefusal, declaration, expected, mean, money, Tender, treatWarning } from './rules';
+import { attention, checkEnd, tillRefusal, declaration, expected, mean, money, reason, Tender, treatWarning } from './rules';
 import { group, net, period } from './report';
 import type { DayEnd } from './drawer.dto';
 
@@ -36,7 +36,8 @@ describe('Kasa ve gün sonu', () => {
   it('toplam fark sıfırken de yöntem kayması gerekçe ister', () => {
     const b = { ...input, banks: [{ name: 'A', amount: 300 }, { name: 'B', amount: 500 }] };
     const system = { ...empty, cash: 800 };
-    expect(() => declaration({ ...b, reason: '   ' }, system)).toThrow('gerekçe');
+    expect(() => declaration({ ...b, reason: '   ' }, system)).toThrow('Sayım beklenenle tutmuyor, sebebini yazın.');
+    expect(() => reason(' ')).toThrow('İşlem gerekçesini yazın.');
     expect(declaration({ ...b, reason: 'Yöntem' }, system)).toMatchObject({ card: 800, totalDiff: 0, diff: { cash: -800, card: 800 } });
     expect(() => declaration({ ...b, banks: [b.banks[0], b.banks[0]] }, empty)).toThrow('banka');
     expect(() => declaration({ ...input, carryOver: 1 }, empty)).toThrow('Bırakılan');

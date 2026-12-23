@@ -624,6 +624,7 @@ const sozluk: Record<string, string> = {
   "İş zaten basıldı.": "تمت طباعة المهمة بالفعل.",
   "İş şu an gönderiliyor; onayı bekleyin.": "يجري إرسال المهمة الآن؛ انتظر التأكيد.",
   "İşlem gerekçesini yazın.": "اكتب مبرر العملية.",
+  "Sayım beklenenle tutmuyor, sebebini yazın.": "العدّ لا يطابق المبلغ المتوقع. اكتب السبب.",
   "İşletme bağlantısı geçersiz.": "رابط المنشأة غير صالح.",
   "İşletme ya da şube seçin.": "اختر منشأة أو فرعًا.",
   "İşletmenin bütün şubelerinde geçerli şablon için işletmeyi yönetme yetkisi gerekir.": "يتطلب القالب الساري في جميع فروع المنشأة صلاحية إدارة المنشأة.",

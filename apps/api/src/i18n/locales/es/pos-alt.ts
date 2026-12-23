@@ -624,6 +624,7 @@ const sozluk: Record<string, string> = {
   "İş zaten basıldı.": "El trabajo ya se ha impreso.",
   "İş şu an gönderiliyor; onayı bekleyin.": "El trabajo se está enviando ahora; espere la confirmación.",
   "İşlem gerekçesini yazın.": "Escriba la justificación de la operación.",
+  "Sayım beklenenle tutmuyor, sebebini yazın.": "El recuento no coincide con lo esperado. Escriba el motivo.",
   "İşletme bağlantısı geçersiz.": "El enlace del negocio no es válido.",
   "İşletme ya da şube seçin.": "Seleccione un negocio o una sucursal.",
   "İşletmenin bütün şubelerinde geçerli şablon için işletmeyi yönetme yetkisi gerekir.": "Para una plantilla válida en todas las sucursales del negocio se necesita permiso para gestionar el negocio.",

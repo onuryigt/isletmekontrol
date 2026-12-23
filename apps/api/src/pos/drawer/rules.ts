@@ -44,8 +44,8 @@ export function refuse({ code, message, ...details }: { code: string; message: s
   conflict(code, message, details);
 }
 
-export function reason(value?: string) {
-  if (!value?.trim()) throw new UnprocessableEntityException({ statusCode: 422, code: 'REASON_REQUIRED', message: 'İşlem gerekçesini yazın.' });
+export function reason(value?: string, message = tmsg('İşlem gerekçesini yazın.')) {
+  if (!value?.trim()) throw new UnprocessableEntityException({ statusCode: 422, code: 'REASON_REQUIRED', message });
   return value.trim();
 }
 
@@ -99,7 +99,7 @@ export function declaration(input: DayEnd, system: ReturnType<typeof expected>) 
     throw new BadRequestException('Her banka için tek satır ve bir ad gerekli.');
   const card = money(sum(banks, b => b.amount));
   const diff = { cash: money(cash - system.cash), card: money(card - system.card), mobile: money(input.mobile - system.mobile) };
-  const note = Object.values(diff).some(Boolean) ? reason(input.reason) : input.reason?.trim();
+  const note = Object.values(diff).some(Boolean) ? reason(input.reason, tmsg('Sayım beklenenle tutmuyor, sebebini yazın.')) : input.reason?.trim();
   return { cash, banks, card, mobile: input.mobile, denominations, diff, note, totalDiff: money(diff.cash + diff.card + diff.mobile) };
 }
 
