@@ -319,7 +319,8 @@ describe('masa planı (POS-3)', () => {
       baseRoutes(cfgOf({ startPage: 'TABLES' }), () => floorOf([table({ tickets: [{ id: 'tk-1', number: 41, version: 1, tableId: 'tb-1', total: 1500, itemCount: 1, guestCount: 3, customerName: null, customerLabel: null, waiterMembershipId: 'm-ali', waiterName: 'Ali Demir', openedAt: now, openedByName: 'Ali Demir', lastOrderAt: null, billRequestedAt: null, payingAt: null, lock: null }] })]), {
         'GET /pos/tickets/tk-1': () => t(),
         'POST /pos/tickets/tk-1/lock': (req: FakeRequest) => {
-          if (req.body.takeover) {
+          // Kirayı alan terminalin 4 sn'lik yenilemesi de kabul edilir.
+          if (req.body.takeover || takeover) {
             takeover = true;
             return { ticket: t() };
           }
@@ -393,6 +394,18 @@ describe('masa planı (POS-3)', () => {
     expect(await screen.findByRole('button', { name: /^Çay, ₺18,00/ }, { timeout: 10_000 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Ayran, ₺25,00/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Çay, ₺15,00/ })).toBeNull();
+  });
+
+  it('bağlantı kopukken yayımlanan katalog, bağlantı geri gelince satış ekranında hemen okunur', async () => {
+    const live = liveChannel();
+    let menu = pkg;
+    renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([table({})]), { 'GET /pos/menu/terminal': () => menu }), live);
+    expect(await screen.findByRole('button', { name: /^Çay, ₺15,00/ })).toBeInTheDocument();
+    await waitFor(() => expect(live.opened).toBe(1));
+    menu = { ...pkg, version: 'v2', items: [{ ...pkg.items[0], price: 1800 }, pkg.items[1]] };
+    live.drop();
+    await waitFor(() => expect(live.opened).toBe(2));
+    expect(await screen.findByRole('button', { name: /^Çay, ₺18,00/ }, { timeout: 5000 })).toBeInTheDocument();
   });
 
   it('ayar değişince açık ekran yeni ayarı kendiliğinden uygular: başlangıç ekranı masalara dönünce masa planı açılır', async () => {

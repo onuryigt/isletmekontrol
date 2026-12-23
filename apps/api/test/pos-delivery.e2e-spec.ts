@@ -50,6 +50,26 @@ describe('POS-7 · telefon, paket, kurye hesabı ve şube sınırı', () => {
     await d.save('/import', { rows: rows.map(([name, kind, phone, address, note, location, label, contact]) => ({ name, kind, phone, address: address || undefined, note, location, label, contact })) });
     expect((await sheet(d)).slice(1).sort((x, y) => x[3].localeCompare(y[3], 'tr'))).toEqual(rows);
   });
+  it('yarıda kalan adres dosyası baştan yüklenince ikinci müşteri ya da adres açılmaz', async () => {
+    const k = await deliveryKit(app, 'Yarım dosya şubesi');
+    const rows = [
+      { name: 'Ece Örnek', kind: 'Kurumsal', phone: '905330000021', address: 'Birinci Sk. 1', note: '', location: '', label: 'Ev', contact: '' },
+      { name: 'Ece Örnek', kind: 'Kurumsal', phone: '905330000021', address: 'İkinci Cd. 5', note: '', location: '', label: 'İş', contact: '' },
+      { name: 'Gel Al', kind: 'Bireysel', phone: '905330000022', note: '', location: '', label: '', contact: '' },
+      { name: 'Can Örnek', kind: 'Bireysel', phone: '905330000023', address: 'Üçüncü Sk. 7', note: '', location: '', label: '', contact: '' },
+    ];
+    const list = async () => (await k.post('/customers', { query: '' })).body.map((c: { id: string; name: string; addresses: { id: string }[] }) => [c.id, c.name, c.addresses.map((x) => x.id).sort()]);
+    await k.save('/import', { rows: rows.slice(0, 3) });
+    const partial = await list();
+    // Düşen parçadan hiçbir satır kalmaz: son satır geçersizken geçerli satır da yazılmaz.
+    await k.save('/import', { rows: [rows[3], { ...rows[3], phone: '0212 000 00 00' }] }, 400);
+    expect(await list()).toEqual(partial);
+    await k.save('/import', { rows: rows.slice(0, 3) });
+    await k.save('/import', { rows: rows.slice(3) });
+    const full = await list();
+    expect(full).toEqual(expect.arrayContaining(partial));
+    expect(full.map(([, name, addresses]: [string, string, string[]]) => [name, addresses.length]).sort()).toEqual([['Can Örnek', 1], ['Ece Örnek', 2], ['Gel Al', 0]]);
+  });
   it('gelen çağrı ve kapalı cihaz bildirimi bir kez, jeton hatası üç kez', async () => {
     const bad = await a.post('/push', { token: 'fake-error' });
     expect(bad.body).toEqual({ registered: false, attempts: 3 });
