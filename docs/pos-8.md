@@ -315,7 +315,7 @@ Her adisyon, ödeme, iade ve cari tahsilatta sırayla:
 1. Süren gün (para alabilen açık kasanın günü, yoksa takvim günü), kapanmış adisyonun kendi günü ya da paranın sayıldığı anın günü kapalıysa `DAY_CLOSED`. Açık adisyonun eski günü sayılmaz: gün bittikten sonra da ödenebilir. Gün satırı olmayan ama gün sonu kaydı taşıyan kapalı açılış da kapanmış gündür: yayın sırasında çalışan önceki sürüm gün satırı yazmaz. Eksik satırlar sunucu her açıldığında `pos_drawer_days_backfill()` ile tamamlanır.
 2. Ödemenin türü, durumu ya da tutarı değişiyorsa ve açılışı sayılmışsa `TILL_CLOSED`.
 3. Nakit için dün ya da bugün açılmış, süresi dolmamış kasa yoksa `DRAWER_REQUIRED` (`NOT_OPENED` ya da `EXPIRED`).
-4. Para kesinleşince (`SUCCESS`) açık olan açılışa yazılır. Kasa kapalıyken alınan kart boş kalır, sonraki sayım onu üstlenir.
+4. Para kesinleşince (`SUCCESS`) açık olan açılışa yazılır. Kasa kapalıyken alınan kart boş kalır, aynı günün sonraki sayımı onu üstlenir. Böyle bir ödeme ertesi gün karttan mobile (ya da tersine) çevrilirse yine kendi gününde kalır; nakde çevrilirse o an açık olan kasaya yazılır.
 
 İşlevi 187000 ve 192000 göçleri de baştan yazar. Sunucu 192000'i önce almış olabilir; birleşik gövde bu yüzden en sondaki 193000 göçündedir. İki sırada da aynı şema ve aynı işlevler oluşur, yalnız `pos_drawer_sessions` sütunlarının fiziksel sırası farklıdır.
 
