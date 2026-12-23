@@ -1094,9 +1094,11 @@ export function cashSuggestions(due: number, max = 4): number[] {
   return [...out].sort((a, b) => a - b).slice(0, max);
 }
 
-/** Eksik nakit de seçilebilir. Ödeme penceresi kalan tutarı ayrıca gösterir. */
+/** Ödeme penceresindeki hızlı tutarlar: hepsi borcu karşılar (en çok altı). Eksik nakit elle yazılır. */
 export function cashButtons(due: number): number[] {
-  return [...new Set([...cashSuggestions(due), 10_000, 15_000, 20_000])];
+  if (due <= 0) return [];
+  const round = [50_000, 100_000].map((step) => Math.ceil(due / step) * step);
+  return [...new Set([...cashSuggestions(due), 10_000, 15_000, 20_000, ...round])].filter((v) => v >= due).sort((a, b) => a - b).slice(0, 6);
 }
 
 /** "%10" */
