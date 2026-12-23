@@ -253,6 +253,16 @@ export class DrawerService {
     }));
   }
 
+  /** Yanıtı kaybolan isteğin sonucu; hiçbir şey yazmaz. Kasa kilidi, o anda süren isteğin bitmesini bekletir. */
+  requestResult(ctx: StaffCtx, clientRequestId: string) {
+    return this.db.run(ctx, async tx => {
+      await lock(tx, ctx.branchId);
+      if (!await canPayHere(tx, ctx)) throw new ForbiddenException();
+      const row = await tx.posCashMovement.findFirst({ where: { id: clientRequestId, branchId: ctx.branchId }, select: { kind: true, amount: true, createdAt: true } });
+      return row ? { recorded: true, ...row } : { recorded: false };
+    });
+  }
+
   move(ctx: StaffCtx, id: string, body: Movement) {
     const key = movementKey(id, body);
     return refuseReused(this.db.run(ctx, async tx => {

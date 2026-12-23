@@ -103,6 +103,40 @@ describe('Kasa hareketi ve gider tekrarı', () => {
     expect((await W.post(url + '/movements').set('Accept-Language', 'en').send({ ...move, amount: 1 }).expect(409)).body.message).toMatch(/^This request ID/);
   });
 
+  it('isteğin sonucu yalnız okunur: yazılan görünür, ulaşmayan yazılmaz', async () => {
+    const result = (id: string, t = W) => t.get('/pos/drawers/requests/' + id);
+    const move = { clientRequestId: randomUUID(), kind: 'OUT', amount: 45, reason: 'Pul' };
+    const paid = spend({ amount: 610 });
+    const before = await everything();
+    for (const b of [move, paid]) expect((await result(b.clientRequestId).expect(200)).body).toEqual({ recorded: false });
+    expect(await everything()).toBe(before);
+    // Sorgudan sonra aynı kimlikle gönderilen istek olağan biçimde bir kez yazılır.
+    await W.post(url + '/movements').send(move).expect(200);
+    await W.post(url + '/expenses').send(paid).expect(200);
+    const after = await everything();
+    expect((await result(move.clientRequestId).expect(200)).body).toEqual({ recorded: true, kind: 'OUT', amount: 45, createdAt: expect.any(String) });
+    expect((await result(paid.clientRequestId, M).expect(200)).body).toMatchObject({ recorded: true, kind: 'EXPENSE', amount: 610 });
+    expect(await everything()).toBe(after);
+    await result('x').expect(400);
+  });
+
+  it('isteğin sonucunu ödeme yetkisi olmayan kişi ve başka işletme öğrenemez', async () => {
+    const move = { clientRequestId: randomUUID(), kind: 'IN', amount: 12, reason: 'Gizli' };
+    await W.post(url + '/movements').send(move).expect(200);
+    const path = '/pos/drawers/requests/' + move.clientRequestId;
+    const other = await pos5Setup('Meraklı kafe', ['FINANCE'], false);
+    try { expect((await other.M().get(path).expect(200)).body).toEqual({ recorded: false }); } finally { await other.close(); }
+    const { kit, A } = k;
+    const person = await kit.invite('Personel', [{ branchId: A.branchId }], 'Ece Servis');
+    await kit.api(A).put('/pos/staff/' + person.membershipId + '/pin').send({ pin: '2579' }).expect(200);
+    const waiter = kit.terminal(k.deviceToken, await kit.login(k.deviceToken, person.membershipId, '2579'));
+    expect((await waiter.get(path).expect(200)).body.recorded).toBe(true);
+    await kit.api(A).put('/members/' + person.membershipId + '/permission-overrides/POS_TAKE_PAYMENT').send({ effect: 'REVOKE' }).expect(200);
+    const answers = [(await waiter.get(path).expect(403)).body, (await waiter.get('/pos/drawers/requests/' + randomUUID()).expect(403)).body];
+    expect(answers[0]).toEqual(answers[1]);
+    await k.kit.api(k.A).get(path).expect(401);
+  });
+
   it('reddedilen istek kimliği tüketmez', async () => {
     const body = { clientRequestId: randomUUID(), kind: 'OUT', amount: 50, reason: ' ' };
     await W.post(url + '/movements').send(body).expect(422);
