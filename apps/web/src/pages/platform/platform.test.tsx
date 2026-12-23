@@ -299,14 +299,18 @@ describe('görüntüleme sekmesi', () => {
       sessionStorage.setItem(VIEW_KEY, JSON.stringify({ token: 'view-jwt', accountId: ACCOUNT_ID, accountName: 'Yılmaz Gıda', expiresAt, sessionId: 'vs1' }));
       let revoked = false;
       const base = routes();
-      renderApp('/hesaplar', { routes: { ...base, 'GET /me': () => revoked ? reply(401, { message: 'Görüntüleme bitti.', code: 'PLATFORM_VIEW_ENDED' }) : base['GET /me'] } });
+      const { api } = renderApp('/hesaplar', { routes: { ...base, 'GET /me': () => revoked ? reply(401, { message: 'Görüntüleme bitti.', code: 'PLATFORM_VIEW_ENDED' }) : base['GET /me'] } });
       const banner = await screen.findByRole('region', { name: 'Salt okunur görüntüleme' });
       expect(banner).toHaveTextContent(`Oturum ${timeOf(expiresAt)} saatinde kapanır.`);
       expect(banner).toHaveStyle({ position: 'fixed', bottom: '0px' });
-      await act(() => vi.advanceTimersByTimeAsync(16_000));
+      // En kötü an: erişim, bir yoklamanın hemen ardından kesilir.
+      const polls = () => api.find('GET', '/me').length;
+      const before = polls();
+      for (let i = 0; i < 80 && polls() === before; i++) await act(() => vi.advanceTimersByTimeAsync(200));
+      expect(polls()).toBe(before + 1);
       expect(sessionStorage.getItem(VIEW_KEY)).not.toBeNull();
       revoked = true;
-      await act(() => vi.advanceTimersByTimeAsync(15_500));
+      await act(() => vi.advanceTimersByTimeAsync(15_100));
       expect(sessionStorage.getItem(VIEW_KEY)).toBeNull();
     } finally {
       vi.useRealTimers();
