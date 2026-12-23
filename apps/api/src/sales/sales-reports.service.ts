@@ -937,7 +937,7 @@ export class SalesReportsService {
       const s = await tx.sale.findUnique({
         where: { id },
         include: {
-          items: { include: { staffMember: { select: { user: { select: { fullName: true } } } } } },
+          items: { orderBy: { lineNo: 'asc' }, include: { staffMember: { select: { user: { select: { fullName: true } } } } } },
           payments: true,
           removedItems: true,
           voidPayments: true,
