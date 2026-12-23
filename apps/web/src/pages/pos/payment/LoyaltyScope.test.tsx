@@ -16,7 +16,7 @@ function Pos({ deps }: { deps: PaymentDeps }) {
   return <><button onClick={() => p.quick(deps.methods[0])}>Puan</button>{p.layer}</>;
 }
 
-async function open(selected: Method = method, api = {}) {
+async function open(selected: Method = method, api = {}, sale = initial) {
   const run = vi.fn().mockResolvedValue(undefined);
   const loyaltyQuote = vi.fn().mockResolvedValue({
     ticketId: initial.id, remaining: 5000, canPay: true, suggestedAmount: 1000,
@@ -25,7 +25,7 @@ async function open(selected: Method = method, api = {}) {
   const deps = {
     api: { loyaltyQuote, pickAccounts: async () => [], staffEligible: async () => [], ...api },
     methods: [selected], ops: null, staff: [], can: { accountsEnabled: true, unpaid: true },
-    server: initial, settings: {}, online: true, busy: false, readOnly: false, payAllowed: true,
+    server: sale, settings: {}, online: true, busy: false, readOnly: false, payAllowed: true,
     isDraft: () => false, run, adopt: vi.fn(), notify: vi.fn(), onFatal: () => false, onPaid: vi.fn(),
   } as unknown as PaymentDeps;
   const { rerender } = render(<Pos deps={deps} />);
@@ -34,7 +34,7 @@ async function open(selected: Method = method, api = {}) {
   if (selected === method) expect(screen.getByRole('button', { name: /puanla öde$/ })).toBeEnabled();
   expect(run).toHaveBeenCalledWith({ type: 'SET_STAGE', stage: 'PAYING' });
   return { run, loyaltyQuote, notify: deps.notify, adopt: deps.adopt, update: (patch: Partial<Ticket>, flags: Partial<PaymentDeps> = {}) =>
-    rerender(<Pos deps={{ ...deps, ...flags, server: { ...initial, ...patch } }} />) };
+    rerender(<Pos deps={{ ...deps, ...flags, server: { ...sale, ...patch } }} />) };
 }
 
 describe('Puan ödemesi açıkken gelen masa güncellemeleri', () => {
@@ -142,4 +142,30 @@ it.each(['geç onay', 'yanlış yanıt', 'başka masa'])('puan tamamlama beklerk
       expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning' }));
     }
   } finally { vi.useRealTimers(); }
+});
+
+describe('Cari hesaba yazma onayı', () => {
+  const sale = { ...initial, total: 21000, lines: [{ ...initial.lines[0], total: 21000 }] };
+  const account = { id: 'acc', name: 'Deniz', balance: 0, allowNegative: true, creditLimit: 50000 };
+  const method: Method = { id: 'account', name: 'Cari hesap', kind: 'ACCOUNT' };
+  const added = { total: 23000, lines: [...sale.lines, { ...sale.lines[0], id: 'l2', name: 'Su', total: 2000 }] };
+
+  it.each([
+    ['ikinci kasadan ürün eklendi', { version: 7, ...added }],
+    ['yalnız sürüm değişti', { version: 7 }],
+    ['yalnız tutar değişti', { version: 6, ...added }],
+  ] as const)('%s, önceki onayla borç yazılamaz', async (_, patch) => {
+    const { run, update, notify } = await open(method, { pickAccounts: async () => [account] }, sale);
+    fireEvent.click(await screen.findByRole('button', { name: /Deniz, bakiye/ }));
+    const confirm = () => screen.getByRole('dialog', { name: 'Cari hesaba yazılsın mı?' });
+    expect(confirm()).toHaveTextContent('₺210,00');
+    update({ version: 6, payingAt: 'now' });
+    expect(confirm()).toHaveTextContent('₺210,00');
+    update({ payingAt: 'now', ...patch });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warning' }));
+    update({ version: 6, payingAt: 'now' });
+    expect(screen.queryByRole('button', { name: 'Hesaba yaz' })).toBeNull();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
 });
