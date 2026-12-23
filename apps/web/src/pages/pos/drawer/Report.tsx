@@ -91,7 +91,7 @@ export function Result({ data, retry, currency }: { currency?: string; data: Cou
     </Typography>)}
     {data.banks.map(b => <Typography key={b.name}>{b.name} · {money(b.amount)}</Typography>)}
     <Typography variant="body2">Cari tahsilat {money(data.system.collections)} · Kurye nakdi {money(data.system.courier)} · Kasadan bahşiş {money(data.system.cashPayout)} · Gider {money(data.system.expenses)} · İade {money(data.system.refund)} · Net giriş {money(data.system.flow)}</Typography>
-    <PaymentSummary data={data.paymentBreakdown} currency={currency ?? data.currency} t={t} closing />
+    <PaymentSummary data={data.paymentBreakdown} currency={currency ?? data.currency} t={t} closing till={data.dayEnded === false}/>
   </Stack>;
 }
 

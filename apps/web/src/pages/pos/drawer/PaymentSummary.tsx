@@ -19,8 +19,8 @@ function totals(data: PaymentBreakdown | null | undefined, currency?: string | n
   return { gross, refunded };
 }
 
-export function PaymentSummary({ data, currency, t, closing }: {
-  data?: PaymentBreakdown | null; currency?: string | null; t: Translate; closing?: boolean;
+export function PaymentSummary({ data, currency, t, closing, till }: {
+  data?: PaymentBreakdown | null; currency?: string | null; t: Translate; closing?: boolean; till?: boolean;
 }) {
   const total = totals(data, currency);
   if (!data || !total) return <Typography variant="body2" color="text.secondary">
@@ -38,6 +38,7 @@ export function PaymentSummary({ data, currency, t, closing }: {
   </>;
   return <Stack spacing={0.75} sx={{ minWidth: 0 }}>
     <Typography variant="subtitle2">{label}</Typography>
+    {till && <Typography variant="body2">{t('Yalnız sayılan kasanın ödemeleri gösterilir.', 'Shows only the payments of the register you counted.')}</Typography>}
     <Typography variant="body2" color="text.secondary">
       {t('Bahşiş hariçtir. Önceki satışların bu dönemdeki iadeleri net tutarı eksiye düşürebilir.',
         'Excludes tips. Refunds of earlier sales can make the net amount negative.')}
