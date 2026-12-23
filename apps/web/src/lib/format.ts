@@ -43,7 +43,11 @@ export const fmtLongDay = (value: string | Date) => dateFormat({ weekday: 'long'
 export const fmtDateTime = (value: string | Date) => `${fmtDay(value)} ${timeOf(value)}`;
 
 /** Takvim gününü saat dilimi kaydırmadan, zaman damgasını cihazın yerel gününde gösterir. */
-export function fmtDate(day: string): string {
+export const fmtDate = (day: string): string => calendarDay(day, 'short');
+/** "23 Aralık 2026" */
+export const fmtFullDate = (day: string): string => calendarDay(day, 'long');
+
+function calendarDay(day: string, monthStyle: 'short' | 'long'): string {
   if (typeof day !== 'string') return '–';
   const calendar = /^(\d{4})-(\d{2})-(\d{2})(T.*)?$/.exec(day);
   if (!calendar) return '–';
@@ -52,7 +56,7 @@ export function fmtDate(day: string): string {
   if (dayKey(local) !== day.slice(0, 10)) return '–';
   const value = time ? new Date(day) : local;
   if (!Number.isFinite(value.getTime())) return '–';
-  return dateFormat({ day: 'numeric', month: 'short', year: 'numeric' }).format(value);
+  return dateFormat({ day: 'numeric', month: monthStyle, year: 'numeric' }).format(value);
 }
 
 export function minutesBetween(a: string | Date, b: string | Date): number {

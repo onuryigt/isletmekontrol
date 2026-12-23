@@ -433,6 +433,7 @@ describe('kasada kayıtlı para birimi', () => {
     for (const [initial, amounts] of [['history', ['₺541,00']], ['close', ['₺450,00', 'Kalan ₺50,00', '₺200,00 × adet']]] as const) {
       const till = render(<Drawer api={api} memberId="c" initial={initial} dismiss={() => undefined} lock={() => undefined} onDayEnd={vi.fn()}/>);
       await screen.findByText('Ece · Açılış ₺500,00');
+      expect(screen.getByRole('dialog')).toHaveAccessibleName(/Kasa ve gün sonu · 2 Ocak 2026/);
       for (const amount of amounts) expect(screen.getByRole('dialog')).toHaveTextContent(amount);
       till.unmount();
     }

@@ -2,7 +2,7 @@ import { Alert, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogAct
 import { NoteKeyboard } from '../NoteKeyboard';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { errorText } from '../../../components/common';
-import { fmtMoney } from '../../../lib/format';
+import { fmtFullDate, fmtMoney } from '../../../lib/format';
 import { newOpId, PosApi } from '../posApi';
 import { useLanguage } from '../terminalLanguage';
 import { RegisterReport } from './RegisterReport';
@@ -163,7 +163,7 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
       maxHeight: { xs: '100dvh', sm: 'calc(100% - 64px)' }, height: { xs: '100dvh', sm: 'auto' } },
     '& .MuiDialogContent-root': { px: { xs: 1.75, sm: 3 } },
   } : undefined} onClose={busy ? undefined : dismiss} aria-labelledby="drawer-title">
-    <DialogTitle id="drawer-title">{t('Kasa ve gün sonu','Register and day end')} {state && ' · ' + state.day}
+    <DialogTitle id="drawer-title">{t('Kasa ve gün sonu','Register and day end')} {state && ' · ' + fmtFullDate(state.day)}
       {s && <Chip sx={{ ml: 1 }} label={s.cashier + ' · ' + t('Açılış','Opening') + ' ' + money(s.opening)}/>}</DialogTitle>
     {state && <Tabs variant="scrollable" value={view} onChange={(_, v: DrawerView) => switchTab(v)}>
       <Tab disabled={expired} value="cash" label={t('Kasa','Register')}/><Tab disabled={!s || expired} value="expense" label={t('Giderler','Expenses')}/>
