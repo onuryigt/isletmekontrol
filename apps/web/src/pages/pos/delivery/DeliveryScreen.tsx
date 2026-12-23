@@ -1,3 +1,4 @@
+import { CourierShifts } from './CourierShifts';
 import { RegisterInput } from '../RegisterInput';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { FiscalBoundary, FiscalTools } from '../FiscalTools';
@@ -7,7 +8,6 @@ import { OpenDeliveryCount, useRegister } from '../RegisterWorkspace';
 import './delivery-workspace.css';
 import { errorText } from '../../../components/common';
 import { kgText } from '../../../lib/posCatalog';
-import { fmtMoney } from '../../../lib/format';
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import { errorCode, approvalRequest, type ApprovalRequest } from '../../../lib/posTicketOps';
 import { ApprovalDialog } from '../ApprovalDialog';
@@ -191,7 +191,7 @@ function Decision({ o, b, api, refresh, onFatal }: { o: Order; b: Board; refresh
 export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: Props & { onLock: () => void; courier: boolean; membershipId: string }) {
   const ds = useDs();
   const register = useRegister();
-  const { data: b, refresh, tryRefresh, error, setError, tabs, list, order, pagination, select } = useBoard(api.delivery, true, onFatal, courier);
+  const { data: b, refresh, tryRefresh, readLatest, error, setError, tabs, list, order, pagination, select } = useBoard(api.delivery, true, onFatal, courier);
   const [form, setForm] = useState<string>();
   const [remote, setRemote] = useState(false);
   /** k5-kapanis (9): son açılan siparişte ayıklanan kapsam dışı hazır not. */
@@ -240,16 +240,9 @@ export function DeliveryScreen({ api, onFatal, onLock, courier, membershipId }: 
         </div>}
       </>}
       {courier && !b.branch.assign && <p>Bu şubede kurye ataması kapalı. <a href="/satis/paket">Paket servise dön</a></p>}
-      {b.branch.assign && shifts && form === undefined && <section className="card stack"><h2>Kurye vardiyaları</h2>
-        {b.staff.filter(m => !courier || m.membershipId === membershipId).map(m => {
-          const c = b.couriers.find(c => c.membershipId === m.membershipId && !c.closedAt);
-          return <div key={m.membershipId} className="row spread"><strong>{m.name}</strong>
-            {c && <span>{c.active} aktif · bugün {c.daily} paket · {fmtMoney(c.cash)} nakit</span>}
-            {(b.canManage || m.membershipId === membershipId) && <button disabled={!!c?.active} onClick={() => send('/shift/' + (c ? 'close' : 'open'), { membershipId: m.membershipId })}>{c ? 'Nakdi devret ve kapat' : 'Vardiya aç'}</button>}
-          </div>;
-        })}
-        {!b.staff.length && <p>Teslimat ayarlarından bir personeli kurye olarak seçin.</p>}
-      </section>}
+      {b.branch.assign && <CourierShifts key={membershipId} board={b} api={api.delivery} courier={courier}
+        membershipId={membershipId} visible={shifts && form === undefined} stale={!!error}
+        onFatal={onFatal} readLatest={readLatest} />}
       {form !== undefined && <OrderForm key={form + remote} remote={remote} api={api.delivery} b={b} phone={form} done={(id, info) => { setRemote(false); setForm(undefined); setNotice(info); if (id) { select(id); void refresh(); } }} />}
       {form === undefined && (courier ? <><div className="delivery-filters">{tabs}</div>{b.orders.filter(o => mine && o.shiftId === mine.id).map(detail)}{pagination}</> : <>
         <div className="delivery-filters">{tabs}</div>

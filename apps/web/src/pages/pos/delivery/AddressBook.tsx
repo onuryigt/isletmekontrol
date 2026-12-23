@@ -103,7 +103,7 @@ export function AddressBook({ api, phone = '', onPick, onRepeat, download }: { a
         <div className="row">
           {onPick && <button onClick={() => onPick(c)}>Gel-al seç</button>}
           <button onClick={() => edit(c)}>Adres ekle</button>
-          {c.last && <><small>Son sipariş · {fmtMoney(c.last.ticket.total)}</small>{onRepeat && <button onClick={() => onRepeat(c)}>Aynısını tekrarla</button>}</>}
+          {c.last && <><small>Son sipariş{c.last.ticket.total != null && <> · {fmtMoney(c.last.ticket.total)}</>}</small>{onRepeat && <button onClick={() => onRepeat(c)}>Aynısını tekrarla</button>}</>}
         </div>
         {c.addresses.map(a => <div key={a.id} className="rule stack address-book__address">
           <p><strong>{a.label}</strong> {a.contact} {a.address} · {a.location} {a.note}</p>

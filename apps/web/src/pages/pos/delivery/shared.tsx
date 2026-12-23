@@ -11,21 +11,21 @@ export function useRead<T>(api: Client, path: string, interval = 0, onFatal?: (e
   const sequence = useRef(0);
   const fatal = useRef(onFatal);
   fatal.current = onFatal;
-  const tryRefresh = useCallback(async () => {
+  const readLatest = useCallback(async (): Promise<T | undefined> => {
     const current = ++sequence.current;
     try {
       const result = await api.get<T>(path);
-      if (sequence.current === current) { setData(result); setError(''); return true; }
+      if (sequence.current === current) { setData(result); setError(''); return result; }
     } catch (e) { if (sequence.current === current && !fatal.current?.(e)) setError(errorText(e)); }
-    return false;
   }, [api, path]);
+  const tryRefresh = useCallback(async () => (await readLatest()) !== undefined, [readLatest]);
   const refresh = useCallback(async () => { await tryRefresh(); }, [tryRefresh]);
   useEffect(() => {
     void refresh();
     const timer = interval ? setInterval(refresh, interval) : undefined;
     return () => { sequence.current++; clearInterval(timer); };
   }, [refresh, interval]);
-  return { data, refresh, tryRefresh, error, setError };
+  return { data, refresh, tryRefresh, readLatest, error, setError };
 }
 function deliveryTime(order: Order, zone: string) {
   if (!order.promisedAt) return '';
