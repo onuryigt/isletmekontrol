@@ -231,6 +231,16 @@ describe('panel isteğinin tekrarı', () => {
     expect(await count(c)).toBe(before + 1);
   });
 
+  it('iptal edilen belgenin tekrarı 409 alır, belge geri gelmez', async () => {
+    const c = cases['numarasız belge'], body = { ...c.body, submit: true, clientRequestId: randomUUID() };
+    await post(c, body).expect(201);
+    await api(A).post(`${c.path}/${body.clientRequestId}/approve`).send({}).expect(200);
+    await api(A).post(`${c.path}/${body.clientRequestId}/cancel`).send({ reason: 'Yanlış girildi' }).expect(200);
+    const before = await count(c);
+    expect((await post(c, body).expect(409)).body.code).toBe('REQUEST_ID_REUSED');
+    expect(await count(c)).toBe(before);
+  });
+
   it.each(['sadakat kullanım', 'sadakat düzeltme'] as const)('%s: aynı anda gelen ayrı istekler bakiyeyi eksiye düşürmez', async (name) => {
     const c = cases[name], memberId = c.path.split('/')[3];
     const points = name === 'sadakat kullanım' ? 900 : -900;
