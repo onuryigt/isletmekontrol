@@ -943,6 +943,10 @@ const sozluk: Record<string, string> = {
   'Kasa bu arada kapanıp yeniden açıldı. Bu işlem kaydedilmedi. Kasa ekranını yenileyip yeniden girin.': 'Mientras tanto, la caja se cerró y se volvió a abrir. Esta operación no se guardó. Actualice la pantalla de caja e introdúzcala de nuevo.',
   'Bu istek kimliği daha önce kullanılmış. Kasa hareketlerini kontrol edin; işlem yoksa yeniden girin.': 'Este identificador de solicitud ya se ha usado. Compruebe los movimientos de caja; si la operación no aparece, introdúzcala de nuevo.',
   "Gönderilmemiş çevrimdışı ödemeler değişti. Güncel listeyi inceleyip yeniden onaylayın.": "Los pagos sin conexión pendientes de envío han cambiado. Revise la lista actualizada y confirme de nuevo.",
+  "Müşteri başına sınır için kaç günde kaç kez kullanılacağını girin.": "Para el límite por cliente, indique cuántas veces y en cuántos días.",
+  "{name}: kullanım hakkı doldu. Ödeme alınmadı.": "{name}: límite de uso alcanzado. No se cobró ningún pago.",
+  "{name}: kullanım hakkı doldu. Yeni tutar {total}; ödeme alınmadı.": "{name}: límite de uso alcanzado. El nuevo total es {total}; no se cobró ningún pago.",
+  "Müşteriye özel kampanyayla ödeme alındı. Müşteriyi değiştirmek için önce ödemeyi silin.": "Se cobró un pago con una campaña por cliente. Elimine el pago antes de cambiar de cliente.",
 };
 
 export default sozluk;

@@ -1281,6 +1281,12 @@ Kural: kampanya, işlemin sunucuya ulaştığı ana değil **yapıldığı ana**
   Ayrıca bitişten sonra 12 saat her kasaya verilir: kuyruğu gönderilmemiş
   siparişi sunucu bilmez, kural düşerse kasa indirimsiz tutar gösterir, sunucu
   indirimli kaydederdi.
+- **Sınırlı kampanya:** toplam ya da müşteri başına kullanım sınırı olan otomatik
+  kampanya kesintide uygulanmaz; kalan hak doğrulanamaz. Kasa indirimsiz tutarı
+  ve nedenini gösterir, nakit bu tutarla alınır. Sunucu kesintide yapılan
+  işlemi aynı kuralla hesaplar. Adisyon indirimi kesintiden önce aldıysa ve kasa
+  indirimsiz kalanla ödeme gönderdiyse indirim ödemeden önce düşer. Bağlantı
+  gelince ilk işlemde kampanya yeniden değerlendirilir.
 - **Sınırlar** (`offline-time.ts`): yalnız `offline: true` komutta. Beyan yoksa
   ya da bozuksa, 5 dk'dan ileri, 12 saatten eski veya adisyonun açılışından
   5 dk'dan öncesiyse sunucu saati geçerlidir. Cihazın açılış saati yalnız

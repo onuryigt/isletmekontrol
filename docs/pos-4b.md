@@ -105,11 +105,11 @@ Hata kodları: 400 `POS_UNDO_INVALID`, 403 `POS_UNDO_NOT_YOURS`, 409 `POS_UNDO_E
 
 Kod: `pos/promo-admin.ts`, `pos/promo-ops.ts`, `pos/promo.controller.ts`, `pos/promotions.ts`.
 
-- **Uygulama biçimi:** `applyMode` = `AUTO` (eskisi gibi), `MANUAL` (personel seçer), `COUPON` (kodla). Kupon kodu işletmede tekil, büyük harfle saklanır. `usageLimit` ödenmiş adisyon sayısıyla tartılır.
+- **Uygulama biçimi:** `applyMode` = `AUTO` (eskisi gibi), `MANUAL` (personel seçer), `COUPON` (kodla). Kupon kodu işletmede tekil, büyük harfle saklanır. `usageLimit` toplam, `customerLimit` + `customerLimitDays` müşteri başına sınırdır (bkz. "Kullanım hakkı").
 - **Kampanya koşulları:** `effectType: CONDITIONS`; kampanya başına en çok 20 koşul. Her koşul "n birincil → m ikincil" ve kendi etkisi (yüzde, tutar, sabit fiyat). Koşul tekrar eder (4 burger → 2 kola); indirimi en ucuz ikincil alır. Tutar ve yüzde 0 olamaz (`promo-admin.ts:62-63`).
 - **Gün başına saat programı:** `schedule: [{weekday, start, end}]`. Aynı gün başlayıp biten tarih aralığı kabul. Liste ve ayrıntı tek saat dilimi biçimleyicisini kullanır.
 - **Durum ve yönetim:** `ACTIVE`, `SCHEDULED`, `ENDED`, `INACTIVE`, `ARCHIVED`; `startsInMinutes`. Aktif/pasif ve arşiv tek alanlı `PATCH`. Arşivliler varsayılan gelmez (`includeArchived=true`).
-- **Ölçüm:** son 30 gün ve tüm zamanlar için adisyon, adet, indirim, ciro, ortalama adisyon (`stats`); kullanım (`usage`); bitince otomatik özet (`endSummary`); günlük ayrıntı.
+- **Ölçüm:** son 30 gün ve tüm zamanlar için adisyon, adet, indirim, ciro, ortalama adisyon (`stats`); kullanılan ve kalan hak (`usage`); bitince otomatik özet (`endSummary`); günlük ayrıntı.
 - **Simülatör:** örnek sepet; taslak promosyon ve kayıtlı promosyonlar birlikte, kalem kalem indirim ve nedenler. Veritabanına yazmaz. `excludePromotionIds` ile düzenlenen kayıt dışlanır.
 - **Öncelik:** `PUT order`; ilk sıradaki en yüksek öncelik.
 - **Satış ekranı:** elle seçilebilen kampanyaların listesi (uygun mu, değilse neden). Ürün eklenince onu kapsayan elle kampanyalar `campaignChoices` olarak döner (`tickets.service.ts:455-465`).
@@ -125,6 +125,16 @@ Kod: `pos/promo-admin.ts`, `pos/promo-ops.ts`, `pos/promo.controller.ts`, `pos/p
 | `APPLY_PROMOTION {promotionId \| couponCode}`, `REMOVE_PROMOTION {promotionId}` | elle kampanya ve kupon |
 
 Hata kodları: 400 `POS_PROMO_INVALID`, 400 `POS_COUPON_TAKEN`, 400 `POS_PROMO_ORDER_INVALID`, 400 `POS_SIMULATE_INVALID`, 400 `POS_COUPON_INVALID` (+ `reason`: `NOT_FOUND`, `CODE_REQUIRED`, `ARCHIVED`, `INACTIVE`, `EXPIRED`, `NOT_STARTED`, `WRONG_BRANCH`, `LIMIT_REACHED`), 400 `POS_PROMO_UNAVAILABLE` (aynı nedenler), `POS_PROMO_NOT_MANUAL`, `POS_PROMO_NOT_FOUND`, `POS_PROMO_ALREADY_SELECTED`, `POS_PROMO_NOT_SELECTED`.
+
+### Kullanım hakkı
+
+Kod: `pos/promo-rights.ts`. Ayrı sayaç yoktur; hak, kampanyanın uygulandığı adisyonun durumundan bulunur.
+
+- **Hakkı tutan:** ödenmiş adisyon, ödemesi başlamış (kısmi ya da cihazda bekleyen) açık adisyon ve paket siparişi (fiyat müşteriye söylendi). Açık ve ödemesiz adisyon hak tutmaz.
+- **Hakkı bırakan:** iptal, birleştirme, ödemenin silinmesi, yeniden açma ve tam iade. Kısmi iade bırakmaz. Tekrar gönderilen istek yeni hak yakmaz.
+- **Yarış:** ödeme ve kapanış, uygulanmış sınırlı kampanyaları sabit sırayla kilitler (`pg_advisory_xact_lock`) ve başka adisyonların hakkını yeniden sayar. Hak bittiyse ödeme geri alınır, adisyon o kampanya olmadan yeniden hesaplanıp kaydedilir (`PROMO_LOST` olayı) ve 409 `POS_PROMO_CHANGED` döner: gövdede güncel `ticket`, `total`, `remaining`. Kesintide alınmış ödemede aynı durum `POS_OFFLINE_PAY_STALE` olur; kasa bilinen tutar farkı akışını açar.
+- **Müşteri başına:** `customerLimit: 1` ve gün boş "tek sefer"; `customerLimit: M`, `customerLimitDays: N` "son N günde M kez". Müşteri yoksa uygulanmaz, nedeni notta yazar. Üyenin telefonu ve kart kodu tek müşteridir. Ödeme alındıktan sonra müşteri değiştirilemez (409 `POS_PROMO_CUSTOMER_FIXED`).
+- **Kesinti:** sınırlı otomatik kampanya kasada uygulanmaz (docs/pos-cevrimdisi.md §25).
 
 ### Ekranlar
 
@@ -176,11 +186,11 @@ Kaynak kısaltmaları `docs/pos-kardo-cizelge.md` §0 ile aynı: `K` = `kardo-ca
 
 ## Varsayımlar
 
-- Simülatörde taslakla birlikte dışlanan tek kimlik, düzenlenen kayıttır. Kullanım sınırı o kaydın ödenmiş adisyonlarından okunur. `includeExisting: false` kayıtlı diğer kampanya ve kuponları devreden çıkarır. Yeni taslak kendi etkisini göstermek için seçili denenir.
+- Simülatörde taslakla birlikte dışlanan tek kimlik, düzenlenen kayıttır. Kullanım sınırı o kaydın hakkı tutan adisyonlarından okunur. `includeExisting: false` kayıtlı diğer kampanya ve kuponları devreden çıkarır. Yeni taslak kendi etkisini göstermek için seçili denenir.
 - `0930` iki boş bırakılabilir sütun ekler. Daha önce sabit tutar olarak kaydedilmiş indirimlerin özgün oranı bilinmediğinden geçmiş hesaplar korunur. Yeni sınır, uygulanmış bir tür panelde değiştirilse de o adisyonda aynı kalır.
 
 - **Elle ve kuponla promosyon onay kuralına düşmez**, otomatik promosyon gibi (Kardo'da da).
-- **Kullanım sınırı ödenmiş adisyonlarla sayılır.** Aynı anda açık iki adisyon sınırı en çok açık adisyon sayısı kadar aşabilir.
+- **Kullanım sınırı ödeme anında kesinleşir.** Açık iki adisyonda aynı son hak görünebilir; önce ödeyen alır, öteki yeni tutarı görür.
 - **Birleştirme ve kalem taşımada seçili promosyonlar taşınmaz.**
 - **Rol kısıtı onaycıyı da kısıtlar:** onaylayanın rolü türün listesinde olmalı. `POS_APPROVE` sahibi bile rolü listede değilse kendi işleminde onaya düşer.
 - **Önizleme yalnız kuralı sayar;** yetki ve rol limiti nedenleri sayılmaz.

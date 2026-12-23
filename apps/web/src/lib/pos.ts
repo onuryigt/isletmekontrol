@@ -709,6 +709,8 @@ export interface TicketPromotion {
   selected?: boolean;
   /** Uygulandıysa indirim alan adet. */
   quantity?: number;
+  /** Yalnız kesinti yüzünden uygulanmadı. */
+  offline?: boolean;
 }
 
 /** POS-4b: GET /pos/terminal/promotions öğesi ve ADD_ITEM yanıtındaki kampanya seçeneği. */

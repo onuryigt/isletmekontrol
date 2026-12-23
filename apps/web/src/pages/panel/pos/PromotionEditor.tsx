@@ -76,7 +76,7 @@ import { useSession } from '../../../lib/session';
 import { PromotionCalendar } from './PromotionCalendar';
 import { salesQuery } from '../salesFilters';
 import { useNarrow } from './common';
-import { t as translate, currentLocale } from '../../../i18n';
+import { t as translate, tx, currentLocale } from '../../../i18n';
 
 type Opt = { id: string; name: string; group?: string };
 
@@ -251,6 +251,31 @@ export function PromotionDialog({
                   slotProps={{ htmlInput: { inputMode: 'numeric' }, input: { endAdornment: <InputAdornment position="end">{translate('adisyon')}</InputAdornment> } }}
                   sx={{ width: { xs: '100%', sm: 240 } }}
                 />
+              </Stack>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }} flexWrap="wrap" useFlexGap>
+                <TextField
+                  select
+                  label={translate('Müşteri başına')}
+                  value={d.customerLimitMode}
+                  onChange={(e) => set({ customerLimitMode: e.target.value as PromoDraft['customerLimitMode'] })}
+                  helperText={d.customerLimitMode ? translate('Müşterisi belli olmayan adisyonda uygulanmaz.') : undefined}
+                  slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+                  sx={{ width: { xs: '100%', sm: 260 } }}
+                >
+                  <MenuItem value="">{translate('Sınır yok')}</MenuItem>
+                  <MenuItem value="ONCE">{translate('Tek sefer')}</MenuItem>
+                  <MenuItem value="DAYS">{translate('Belirli günde belirli kez')}</MenuItem>
+                </TextField>
+                {d.customerLimitMode === 'DAYS' && ([['customerLimitDays', tx('Kaç günde'), tx('gün')], ['customerLimit', tx('Kaç kez'), tx('kez')]] as const).map(([key, label, unit]) => (
+                  <TextField
+                    key={key}
+                    label={translate(label)}
+                    value={d[key]}
+                    onChange={(e) => set({ [key]: e.target.value.replace(/\D/g, '').slice(0, 4) })}
+                    slotProps={{ htmlInput: { inputMode: 'numeric' }, input: { endAdornment: <InputAdornment position="end">{translate(unit)}</InputAdornment> } }}
+                    sx={{ width: { xs: '100%', sm: 150 } }}
+                  />
+                ))}
               </Stack>
             </Section>
 

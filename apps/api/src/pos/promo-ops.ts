@@ -8,19 +8,19 @@
  *   dolmuş kupon `400 POS_COUPON_INVALID` (`reason` ile). Otomatik promosyon
  *   gibi onay kuralına düşmez (Kardo'daki gibi): satış yetkisi yeter.
  * - REMOVE_PROMOTION {promotionId}: seçimi kaldırır.
- * - Kullanım sayacı: ödenmiş adisyonların promosyon notlarından (uygulandı
- *   olarak işaretli) sayılır; `usageLimit` buna göre denetlenir.
+ * - Kullanım hakkı: toplam ve müşteri başına sınır (bkz. promo-rights.ts).
  * - Elle kampanya listesi (terminal) ve ürün eklerken kampanya seçenekleri
  *   (Kardo "Kampanya seçiniz"): her MANUAL promosyon için adisyonda seçilse
  *   uygulanır mı, uygulanmazsa neden.
  */
 import { BadRequestException } from '@nestjs/common';
-import { Prisma, type PosPromotion } from '@prisma/client';
+import type { PosPromotion } from '@prisma/client';
 
 import type { Tx } from '../db/prisma.service';
 import { lineTotal } from './money';
 import { OFFLINE_CLOSE_MAX_AGE_MS } from './offline-time';
 import type { StaffCtx } from './pos-auth.service';
+import { promoUsage, usageCounts } from './promo-rights';
 import { applyPromotions, conditionsOf, PromoLine, promoTouches, type PromoSide, type PromotionDef } from './promotions';
 import type { OpsEnv } from './ticket-ops';
 import { tmsg } from '../i18n/msg';
@@ -37,27 +37,13 @@ const day = (d: Date, timezone: string) => d.toLocaleString('tr-TR', { timeZone:
 /** Satırdan motor tanımı: arşivdeki promosyon "kapalı" sayılır. */
 export const promoDefOf = (p: PosPromotion): PromotionDef => ({ ...p, active: p.active && !p.archivedAt });
 
-/** Promosyon → ödenmiş adisyonlarda uygulandığı adisyon sayısı. */
-export async function usageCounts(tx: Tx, businessId: string, ids: string[]): Promise<Map<string, number>> {
-  if (!ids.length) return new Map();
-  const rows = await tx.$queryRaw<{ id: string; n: number }[]>(Prisma.sql`
-    SELECT p.id::text AS id,
-           (SELECT count(*)::int FROM pos_tickets t
-             WHERE t.business_id = ${businessId}::uuid AND t.status = 'PAID'
-               AND t.promo_notes @> jsonb_build_array(jsonb_build_object('promotionId', p.id::text, 'applied', true))) AS n
-    FROM unnest(${ids}::uuid[]) AS p(id)`);
-  return new Map(rows.map((r) => [r.id, Number(r.n)]));
-}
-
-/** Adisyonun değerlendireceği promosyonlar: etkinler + seçili olanlar (kapalı/arşivde olsa da nedeni yazılsın). */
-export async function ticketPromotions(tx: Tx, businessId: string, selectedIds: string[]) {
+/**
+ * Adisyonun değerlendireceği promosyonlar: etkinler + seçili olanlar (kapalı/arşivde olsa da nedeni yazılsın)
+ * ve sınırlı olanların kullanımı. `ticketId`: adisyonun kendi hakkı sayılmaz.
+ */
+export async function ticketPromotions(tx: Tx, businessId: string, selectedIds: string[], o: { customerRef?: string | null; ticketId?: string; lock?: boolean; now?: Date } = {}) {
   const rows = await tx.posPromotion.findMany({ where: { businessId, OR: [{ active: true, archivedAt: null }, ...(selectedIds.length ? [{ id: { in: selectedIds } }] : [])] } });
-  const usage = await usageCounts(
-    tx,
-    businessId,
-    rows.filter((r) => r.usageLimit != null).map((r) => r.id),
-  );
-  return { rows, promos: rows.map(promoDefOf), usage };
+  return { rows, promos: rows.map(promoDefOf), ...(await promoUsage(tx, businessId, rows, o)) };
 }
 
 /**
@@ -100,10 +86,13 @@ export async function autoPromotions(tx: Tx, businessId: string, branchId: strin
       minSubtotal: p.minSubtotal, orderTypes: p.orderTypes, branchIds: p.branchIds, requireCustomer: p.requireCustomer,
       createdAt: p.createdAt, startsAt: p.startsAt, endsAt: p.endsAt, weekdays: p.weekdays, dailyStart: p.dailyStart, dailyEnd: p.dailyEnd,
       effectType: p.effectType, effectValue: p.effectValue, buyQty: p.buyQty, payQty: p.payQty, scope: p.scope,
-      applyMode: 'AUTO' as const, usageLimit: p.usageLimit,
+      applyMode: 'AUTO' as const,
+      // Sınırı bilmeyen eski kasa sürümü müşteri sınırını toplam sınır sanıp tutarı doğrulanmamış sayar; yanlış indirim yazmaz.
+      usageLimit: p.usageLimit ?? (p.customerLimit == null ? null : 1_000_000_000),
+      customerLimit: p.customerLimit, customerLimitDays: p.customerLimitDays,
       conditions: p.conditions && archived.size ? conditionsOf(p).map((c) => ({ ...c, primary: side(c.primary), secondary: side(c.secondary) })) : p.conditions, schedule: p.schedule,
-      /** Ödenmiş adisyonlarda kullanım; yalnız sınırı olan kampanyada. */
-      used: p.usageLimit == null ? null : (usage.get(p.id) ?? 0),
+      /** Hakkı tutan adisyon sayısı; yalnız sınırı olan kampanyada. */
+      used: p.usageLimit == null && p.customerLimit == null ? null : (usage.get(p.id) ?? 0),
     })),
   };
 }
@@ -173,7 +162,7 @@ export async function applyPromotion(env: OpsEnv): Promise<Record<string, unknow
   if (p.startsAt && now < p.startsAt) throw unavailable('NOT_STARTED', `${what} ${day(p.startsAt, tz)} tarihinde başlıyor.`);
   if (p.branchIds.length && !p.branchIds.includes(ctx.branchId)) throw unavailable('WRONG_BRANCH', `${what} bu şubede geçerli değil.`);
   if (p.usageLimit != null) {
-    const used = (await usageCounts(tx, ctx.businessId, [p.id])).get(p.id) ?? 0;
+    const used = (await usageCounts(tx, ctx.businessId, [p.id], t.id)).get(p.id) ?? 0;
     if (used >= p.usageLimit) throw unavailable('LIMIT_REACHED', `${what} kullanım sınırı doldu (${used}/${p.usageLimit}).`);
   }
   if (selected.includes(p.id)) throw bad('POS_PROMO_ALREADY_SELECTED', tmsg('{name} bu adisyonda zaten seçili.', { name: p.name }));
@@ -235,11 +224,11 @@ export async function manualChoices(tx: Tx, ctx: StaffCtx, ticketId: string | nu
   const timezone = await branchTimezone(tx, ctx.branchId);
   const base = (p: PosPromotion) => ({ timezone, id: p.id, name: p.name, description: p.description, itemIds: p.itemIds, categoryIds: p.categoryIds, endsAt: p.endsAt });
   if (!ticket) return list.map((p) => ({ ...base(p), selected: false, eligible: null, amount: 0, reason: null }));
-  const { promos, usage } = await ticketPromotions(tx, ctx.businessId, ticket.selectedPromoIds);
+  const { promos, usage, customerUsage } = await ticketPromotions(tx, ctx.businessId, ticket.selectedPromoIds, { customerRef: ticket.customerRef, ticketId: ticket.id });
   const { promoLines } = await ticketPromoLines(tx, ticket.id);
   return list.map((p) => {
     const defs = promos.some((d) => d.id === p.id) ? promos : [...promos, promoDefOf(p)];
-    const res = applyPromotions(defs, promoLines, { now, timezone, orderType: ticket.orderType, branchId: ctx.branchId, hasCustomer: !!ticket.customerRef, selectedIds: [...new Set([...ticket.selectedPromoIds, p.id])], usage });
+    const res = applyPromotions(defs, promoLines, { now, timezone, orderType: ticket.orderType, branchId: ctx.branchId, hasCustomer: !!ticket.customerRef, selectedIds: [...new Set([...ticket.selectedPromoIds, p.id])], usage, customerUsage });
     const note = res.notes.find((n) => n.promotionId === p.id);
     return { ...base(p), selected: ticket.selectedPromoIds.includes(p.id), eligible: !!note?.applied, amount: note?.applied ? note.amount : 0, reason: note?.applied ? null : (note?.text ?? 'Koşul sağlanmadı.') };
   });

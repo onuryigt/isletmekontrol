@@ -9103,6 +9103,9 @@ model PosPromotion {
   couponCode         String?   @map("coupon_code")
   /// Toplam kullanım (ödenmiş adisyon) sınırı; boş: sınırsız.
   usageLimit         Int?      @map("usage_limit")
+  /// Müşteri başına kullanım sınırı; boş: yok. Gün boşsa tek sefer, doluysa son N günde.
+  customerLimit      Int?      @map("customer_limit")
+  customerLimitDays  Int?      @map("customer_limit_days")
   /// effectType CONDITIONS iken kampanya koşulları: [{title, primary:{qty,itemIds,categoryIds}, secondary:{…}, effectType, effectValue}].
   conditions         Json?
   /// Haftalık program [{weekday, start, end}]; doluysa weekdays/dailyStart/dailyEnd yerine geçer.

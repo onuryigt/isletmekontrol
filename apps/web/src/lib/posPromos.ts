@@ -88,6 +88,9 @@ export interface Promotion {
   applyMode?: ApplyMode;
   couponCode?: string | null;
   usageLimit?: number | null;
+  customerLimit?: number | null;
+  /** Boş: tek sefer; dolu: son N günde `customerLimit` kez. */
+  customerLimitDays?: number | null;
   conditions?: PromoCondition[] | null;
   schedule?: ScheduleSlot[] | null;
   archivedAt?: string | null;
@@ -293,6 +296,10 @@ export interface PromoDraft {
   applyMode: ApplyMode;
   couponCode: string;
   usageLimit: string;
+  /** Müşteri başına: '' yok, 'ONCE' tek sefer, 'DAYS' N günde M kez. */
+  customerLimitMode: '' | 'ONCE' | 'DAYS';
+  customerLimit: string;
+  customerLimitDays: string;
   conditions: CondDraft[];
   /** "simple": günler + tek saat aralığı; "days": her gün ayrı saat (haftalık program). */
   scheduleMode: 'simple' | 'days';
@@ -334,6 +341,9 @@ export const EMPTY_DRAFT: PromoDraft = {
   applyMode: 'AUTO',
   couponCode: '',
   usageLimit: '',
+  customerLimitMode: '',
+  customerLimit: '1',
+  customerLimitDays: '30',
   conditions: [],
   scheduleMode: 'simple',
   days: EMPTY_DAYS,
@@ -385,6 +395,9 @@ export function draftOf(p: Promotion, tz = DEFAULT_TZ): PromoDraft {
     applyMode: p.applyMode ?? 'AUTO',
     couponCode: p.couponCode ?? '',
     usageLimit: p.usageLimit ? String(p.usageLimit) : '',
+    customerLimitMode: !p.customerLimit ? '' : p.customerLimitDays ? 'DAYS' : 'ONCE',
+    customerLimit: String(p.customerLimit ?? 1),
+    customerLimitDays: String(p.customerLimitDays ?? 30),
     conditions: (p.conditions ?? []).map((c) => ({
       title: c.title,
       primary: { qty: String(c.primary.qty), itemIds: c.primary.itemIds ?? [], categoryIds: c.primary.categoryIds ?? [] },
@@ -427,6 +440,8 @@ export interface PromoBody {
   applyMode: ApplyMode;
   couponCode: string | null;
   usageLimit: number | null;
+  customerLimit: number | null;
+  customerLimitDays: number | null;
   conditions: PromoCondition[] | null;
   schedule: ScheduleSlot[] | null;
 }
@@ -458,6 +473,14 @@ export function promoBody(d: PromoDraft, tz = DEFAULT_TZ): { body: PromoBody; pr
   if (d.usageLimit.trim()) {
     usageLimit = intOf(d.usageLimit, 1, 1_000_000);
     if (usageLimit === null) return fail(translate('Kullanım sınırı 1 ile 1.000.000 arasında tam sayı olmalı (boş: sınırsız).'));
+  }
+  let customerLimit: number | null = null;
+  let customerLimitDays: number | null = null;
+  if (d.customerLimitMode === 'ONCE') customerLimit = 1;
+  if (d.customerLimitMode === 'DAYS') {
+    customerLimit = intOf(d.customerLimit, 1, 1000);
+    customerLimitDays = intOf(d.customerLimitDays, 1, 3650);
+    if (customerLimit === null || customerLimitDays === null) return fail(translate('Müşteri başına sınır için kaç günde kaç kez kullanılacağını yazın.'));
   }
   const conditional = d.effectType === 'CONDITIONS';
   const triggered = !conditional && (d.triggerItemIds.length > 0 || d.triggerCategoryIds.length > 0);
@@ -574,6 +597,8 @@ export function promoBody(d: PromoDraft, tz = DEFAULT_TZ): { body: PromoBody; pr
       applyMode: d.applyMode,
       couponCode: d.applyMode === 'COUPON' ? code.toUpperCase() : null,
       usageLimit,
+      customerLimit,
+      customerLimitDays,
       conditions,
       schedule,
     },
@@ -641,6 +666,7 @@ export function promoSummary(p: Promotion, names: Map<string, string>): string {
   if (p.minSubtotal) extra.push(translate('sepet {tutar} ve üstü', { tutar: fmtMoney(p.minSubtotal) }));
   if (p.orderTypes.length && p.orderTypes.length < 3) extra.push(p.orderTypes.map((o) => ORDER_TYPE_TEXT[o]).join('/'));
   if (p.requireCustomer) extra.push(translate('müşteri tanımlı adisyonda'));
+  if (p.customerLimit) extra.push(p.customerLimitDays ? translate('müşteri başına {gun} günde {n} kez', { gun: p.customerLimitDays, n: p.customerLimit }) : translate('müşteri başına tek sefer'));
   if (disp) {
     if (p.startsAt || p.endsAt) extra.push(disp.period);
   } else if (p.startsAt || p.endsAt) extra.push(`${p.startsAt ? dayFmt.format(new Date(p.startsAt)) : '…'}–${p.endsAt ? dayFmt.format(new Date(p.endsAt)) : '…'}`);

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
 import type { MenuAdmin } from '../../../lib/pos';
-import { draftOf, EMPTY_DRAFT, promoBody, promoSummary, PROMO_TEMPLATES, type Promotion, startsInText, weekdaysText, zonedIso, zonedOf } from '../../../lib/posPromos';
+import { draftOf, EMPTY_DRAFT, type PromoDraft, promoBody, promoSummary, PROMO_TEMPLATES, type Promotion, startsInText, weekdaysText, zonedIso, zonedOf } from '../../../lib/posPromos';
 import { ACCOUNT_ID, BRANCH_ID, BUSINESS_ID, type FakeRequest, ownerAccess, reply, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 
@@ -165,6 +165,7 @@ describe('promosyon yardımcıları', () => {
     expect(p({ applyMode: 'COUPON' })).toBe('Kupon kodunu girin.');
     expect(p({ applyMode: 'COUPON', couponCode: 'AB' })).toMatch(/3–32 karakter/);
     expect(p({ usageLimit: '0' })).toMatch(/Kullanım sınırı/);
+    expect(p({ customerLimitMode: 'DAYS', customerLimitDays: '' })).toMatch(/Müşteri başına/);
     expect(p({ effectType: 'CONDITIONS', conditions: [] })).toBe('Kampanyaya en az bir koşul ekleyin.');
     expect(p({ scheduleMode: 'days', days: EMPTY_DRAFT.days.map(() => ({ on: false, start: '', end: '' })) })).toBe('Programda en az bir gün seçin.');
     expect(p({ scheduleMode: 'days', days: EMPTY_DRAFT.days.map((d, i) => (i === 1 ? { on: true, start: '17:00', end: '' } : d)) })).toMatch(/^Salı: saat aralığının iki ucunu/);
@@ -213,6 +214,17 @@ describe('promosyon yardımcıları', () => {
     expect(d.scheduleMode).toBe('days');
     expect(d.days[5]).toEqual({ on: true, start: '', end: '' });
     expect(d.days[1].on).toBe(false);
+  });
+
+  it('müşteri başına sınır: tek sefer ya da N günde M kez; kayıttan taslağa döner ve özette yazar', () => {
+    const body = (over: Partial<PromoDraft>) => promoBody({ ...EMPTY_DRAFT, name: 'X', effectValue: '10', ...over }, TZ).body!;
+    expect(body({})).toMatchObject({ customerLimit: null, customerLimitDays: null });
+    expect(body({ customerLimitMode: 'ONCE' })).toMatchObject({ customerLimit: 1, customerLimitDays: null });
+    expect(body({ customerLimitMode: 'DAYS', customerLimit: '2', customerLimitDays: '7' })).toMatchObject({ customerLimit: 2, customerLimitDays: 7 });
+    expect(draftOf(promo({ customerLimit: 1, customerLimitDays: null }), TZ).customerLimitMode).toBe('ONCE');
+    expect(draftOf(promo({ customerLimit: 2, customerLimitDays: 7 }), TZ)).toMatchObject({ customerLimitMode: 'DAYS', customerLimit: '2', customerLimitDays: '7' });
+    expect(promoSummary(promo({ customerLimit: 1 }), new Map())).toContain('müşteri başına tek sefer');
+    expect(promoSummary(promo({ customerLimit: 2, customerLimitDays: 7 }), new Map())).toContain('müşteri başına 7 günde 2 kez');
   });
 
   it('şablonlar', () => {
@@ -411,6 +423,8 @@ describe('promosyon düzenleyici', { timeout: 30_000 }, () => {
       applyMode: 'AUTO',
       couponCode: null,
       usageLimit: null,
+      customerLimit: null,
+      customerLimitDays: null,
       conditions: null,
       schedule: null,
     });
@@ -479,6 +493,11 @@ describe('promosyon düzenleyici', { timeout: 30_000 }, () => {
     await user.type(within(dialog).getByRole('textbox', { name: 'Kupon kodu' }), 'yaz-10!');
     expect(within(dialog).getByRole('textbox', { name: 'Kupon kodu' })).toHaveValue('YAZ-10');
     await user.type(within(dialog).getByLabelText('Kullanım sınırı'), '250');
+    await user.click(within(dialog).getByRole('combobox', { name: /Müşteri başına/ }));
+    await user.click(await screen.findByRole('option', { name: 'Belirli günde belirli kez' }));
+    expect(within(dialog).getByText('Müşterisi belli olmayan adisyonda uygulanmaz.')).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText('Kaç günde'), { target: { value: '7' } });
+    fireEvent.change(within(dialog).getByLabelText('Kaç kez'), { target: { value: '2' } });
     await user.type(within(dialog).getByLabelText('Oran'), '10');
     await user.type(within(dialog).getByLabelText('Başlangıç günü'), '01062030');
     expect(within(dialog).getByLabelText('Başlangıç günü')).toHaveValue('01.06.2030');
@@ -486,7 +505,7 @@ describe('promosyon düzenleyici', { timeout: 30_000 }, () => {
     await user.type(within(dialog).getByLabelText('Bitiş günü'), '30.06.2030');
     await user.click(within(dialog).getByRole('button', { name: 'Promosyonu ekle' }));
     await waitFor(() => expect(api.find('POST', '/pos/ops/promotions')).toHaveLength(1));
-    expect(api.find('POST', '/pos/ops/promotions')[0].body).toMatchObject({ applyMode: 'COUPON', couponCode: 'YAZ-10', usageLimit: 250, effectValue: 1000, startsAt: '2030-06-01T06:00:00.000Z', endsAt: '2030-06-30' });
+    expect(api.find('POST', '/pos/ops/promotions')[0].body).toMatchObject({ applyMode: 'COUPON', couponCode: 'YAZ-10', usageLimit: 250, customerLimit: 2, customerLimitDays: 7, effectValue: 1000, startsAt: '2030-06-01T06:00:00.000Z', endsAt: '2030-06-30' });
   });
 
   it('elle kampanya şablonu: kural kurucuda birden çok koşul', async () => {

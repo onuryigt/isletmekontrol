@@ -206,6 +206,9 @@ export class PromotionDto {
   @IsOptional() @ValidateIf(nullable) @Transform(trim) @IsString() @Length(0, 32) couponCode?: string | null;
   /** Toplam kullanım (ödenmiş adisyon) sınırı; null: sınırsız. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(1_000_000) usageLimit?: number | null;
+  /** Müşteri başına sınır: 1 ve gün boş (tek sefer) ya da son `customerLimitDays` günde bu kadar kez. */
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(1000) customerLimit?: number | null;
+  @IsOptional() @ValidateIf(nullable) @IsInt() @Min(1) @Max(3650) customerLimitDays?: number | null;
   /** effectType CONDITIONS iken koşullar (1–20). */
   @IsOptional() @ValidateIf(nullable) @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PromoConditionDto) conditions?: PromoConditionDto[] | null;
   /** Haftalık program; doluysa weekdays/dailyStart/dailyEnd yerine geçer. */

@@ -7,7 +7,7 @@
  *
  * Kullanım ve ciro, ödenmiş (iptal/birleştirme değil) POS adisyonlarının
  * promosyon notlarından okunur: not, adisyon ödenmeden önceki son
- * değerlendirmedir (ödeme anında donar). Ayrı kullanım tablosu gerekmedi.
+ * değerlendirmedir (ödeme anında donar). Kullanım hakkı: promo-rights.ts.
  */
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type PosPromotion } from '@prisma/client';
@@ -21,7 +21,8 @@ import { lineTotal } from './money';
 import { HHMM, PatchPromotionDto, PromotionDto, PromotionOrderDto, SimulatePromotionDto } from './ops.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { priceTicket } from './pricing';
-import { CouponReason, manualChoices, promoDefOf, usageCounts } from './promo-ops';
+import { CouponReason, manualChoices, promoDefOf } from './promo-ops';
+import { usageCounts } from './promo-rights';
 import { applyPromotions, formatPromoWindow, localDateRange, PROMO_STATUS_LABEL, promoStatus, type PromoLine, type PromotionDef } from './promotions';
 import { tmsg } from '../i18n/msg';
 import { escapeLike } from '../db/tr-search';
@@ -54,6 +55,7 @@ export function promoData(dto: PromotionDto, timezone: string) {
   if (applyMode === 'COUPON' && !code) throw invalid(tmsg('Kupon kodunu girin.'));
   if (applyMode !== 'COUPON' && code) throw invalid(tmsg('Kupon kodu yalnız kuponlu promosyonda girilir.'));
   if (code && !COUPON.test(code)) throw invalid(tmsg('Kupon kodu 3–32 karakter olmalı (harf, rakam, - ve _).'));
+  if (dto.customerLimitDays ? !dto.customerLimit : (dto.customerLimit ?? 1) > 1) throw invalid(tmsg('Müşteri başına sınır için kaç günde kaç kez kullanılacağını girin.'));
   const conditions = dto.conditions ?? [];
   if (dto.effectType === 'CONDITIONS' && !conditions.length) throw invalid(tmsg('Kampanyaya en az bir koşul ekleyin.'));
   if (dto.effectType !== 'CONDITIONS' && conditions.length) throw invalid(tmsg('Koşullar yalnız "kampanya koşulları" etkisinde girilir.'));
@@ -95,6 +97,8 @@ export function promoData(dto: PromotionDto, timezone: string) {
     applyMode,
     couponCode: applyMode === 'COUPON' ? code!.toUpperCase() : null,
     usageLimit: dto.usageLimit ?? null,
+    customerLimit: dto.customerLimit ?? null,
+    customerLimitDays: dto.customerLimitDays ?? null,
     conditions: conditions.length
       ? (conditions.map((c) => ({
           title: c.title,
@@ -190,10 +194,12 @@ export async function promotionRows(tx: Tx, businessId: string, timezone: string
   });
   const now = new Date();
   const stats = await usageStats(tx, businessId, now);
+  const held = await usageCounts(tx, businessId, rows.map((r) => r.id));
   return rows.map(({ accountId: _a, businessId: _b, ...p }) => {
     const st = promoStatus(p, now, timezone);
     const s = stats.get(p.id) ?? { last30: { ...EMPTY }, allTime: { ...EMPTY } };
     const { archivedAt, ...rest } = p;
+    const used = held.get(p.id) ?? 0;
     return {
       ...rest,
       kind: promotionKind(p),
@@ -205,7 +211,8 @@ export async function promotionRows(tx: Tx, businessId: string, timezone: string
       startsInMinutes: st.startsInMinutes,
       display: formatPromoWindow(p, timezone),
       stats: s,
-      usage: { used: s.allTime.tickets, limit: p.usageLimit, left: p.usageLimit === null ? null : Math.max(0, p.usageLimit - s.allTime.tickets) },
+      /** Kullanılan ve kalan hak, kasanın denetlediği sayımdan. */
+      usage: { used, limit: p.usageLimit, left: p.usageLimit === null ? null : Math.max(0, p.usageLimit - used) },
       endSummary: st.status === 'ENDED' ? { tickets: s.allTime.tickets, items: s.allTime.items, discount: s.allTime.discount, revenue: s.allTime.revenue } : null,
     };
   });
