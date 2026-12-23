@@ -143,6 +143,29 @@ describe('bankaya bağlı kart kalemi', () => {
   });
 });
 
+describe('aynı gün cari satış ve cari tahsilat', () => {
+  let k: Pos5;
+  beforeAll(async () => { k = await pos5Setup('Tahsilatlı döküm', ['FINANCE'], false); });
+  afterAll(async () => k?.close());
+
+  it('tahsilat cari satış ve havale kalemine karışmaz', async () => {
+    const panel = k.kit.api(k.A);
+    await panel.put('/pos/ops/policy').send({ businessId: k.A.businessId, serviceChargeType: 'NONE', serviceChargeValue: 0,
+      serviceChargeAuto: false, serviceChargeOrderTypes: ['DINE_IN'], allowedDiscountRates: [], onlyDefinedDiscounts: false, accountsEnabled: true }).expect(200);
+    const account = (await panel.post('/pos/payment-methods').send({ businessId: k.A.businessId, kind: 'ACCOUNT', name: 'Cari' }).expect(201)).body.id;
+    const drawer = (await k.M().get('/pos/day-end').expect(200)).body;
+    const sessionId = (await k.M().post('/pos/drawers/' + drawer.id + '/open').send({ opening: 0 }).expect(200)).body.id;
+    const partyId = (await k.M().post('/pos/accounts').send({ name: 'Örnek cari' }).expect(200)).body.id;
+    await panel.patch('/finance/parties/' + partyId).send({ allowNegative: true }).expect(200);
+    await k.kit.cmd(k.M(), await k.ticketWith(k.M(), [[k.items.kebap, 1]]), { type: 'PAY', paymentMethodId: account, partyId });
+    for (const [method, amount] of [['EFT', 7_000], ['CASH', 5_000]]) await k.M().post(`/pos/accounts/${partyId}/collect`).send({ method, amount }).expect(200);
+    const end = (await k.M().post('/pos/day-end').send({ sessionId, cash: 5_000, banks: [], mobile: 0, carryOver: 0 }).expect(200)).body;
+    expect(end).toMatchObject({ totalDiff: 0, paymentBreakdown: { rows: [{ kind: 'ACCOUNT', gross: 30_000 }] } });
+    const { closing } = (await panel.get('/finance/closings/form').query({ branchId: k.A.branchId, businessDate: drawer.day }).expect(200)).body;
+    expect(closing.lines.filter((l: any) => l.declared || l.system).map((l: any) => [l.name, l.kind, l.system])).toEqual([['Cari hesap', 'OTHER', 30_000]]);
+  });
+});
+
 describe('önceki günün cari iadesi', () => {
   let k: Pos5;
   beforeAll(async () => { k = await pos5Setup('Eksi kalem', ['FINANCE'], false); });
