@@ -18,7 +18,7 @@ import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Snackbar, Tooltip, Typography } from '@mui/material';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { ApiError } from '../../api/client';
 import { errorText } from '../../components/common';
@@ -74,6 +74,7 @@ import { PosShellContext, shellNav, usePosShell } from './PosShell';
 import type { ViewLine } from './ticketModel';
 import { isEditableTarget, useBarcode } from './useBarcode';
 import { SaleCamera } from './SaleCamera';
+import { usePosBarHeight } from './usePosBarHeight';
 import { useTicket } from './useTicket';
 import { type BarcodeChoice, BarcodeChoiceDialog, barcodeCandidatesOf } from './BarcodeChoiceDialog';
 import type { BarcodeCandidate } from '../../lib/pos';
@@ -150,6 +151,8 @@ export function SaleScreen({
   const wide = useMediaQuery('(min-width:900px)');
   const phone = settings.layout === 'PHONE' || (settings.layout === 'AUTO' && narrow);
   const [receipt, setReceipt] = useState(false);
+  const saleBar = usePosBarHeight('--pos-sale-bar', phone);
+  const sendHintId = useId();
   const [pendingLines, setPendingLines] = useState<string[]>([]);
   const { t: tr, language } = useLanguage();
   const items = useMemo(() => {
@@ -964,6 +967,8 @@ export function SaleScreen({
   const panelMember = useContext(PanelMember);
   const queued = ticket.pendingCount ?? 0;
   const orderBlocked = sending || ticket.busy || queued > 0 || !!ticket.server?.localOnly || !online;
+  /** Kesintide kapalı "Gönder" düğmesinin nedeni. */
+  const sendHint = !online && lines.length && !readOnly ? tr('Bağlantı yok. Siparişi bağlantı gelince gönderebilirsiniz.', 'No connection. You can send the order once reconnected.') : null;
   // POS-4: açık adisyonda ⋮ menüde "Adisyon işlemleri" (F6), işlem yetkisi varsa.
   const opsCan = opsCtl.ops?.can;
   const anyOpsRight = !!opsCan && (opsCan.treat || opsCan.void || opsCan.waste || opsCan.discount || opsCan.priceOverride || opsCan.moveTable || opsCan.mergeTable || opsCan.moveLines);
@@ -1714,6 +1719,7 @@ export function SaleScreen({
                 />
               )}
           </>}
+          sendHint={phone ? null : sendHint}
           tableFooter={tableMode ? {
             busy: orderBlocked,
             readOnly,
@@ -1731,7 +1737,8 @@ export function SaleScreen({
 
       {barcodeChoice && <BarcodeChoiceDialog choice={barcodeChoice} onPick={pickBarcode} onClose={() => setBarcodeChoice(null)} />}
       <TerminalTools initialTool={initialTool} onFloor={backToFloor} onDelivery={delivery} onPending={setPendingLines} api={api} live={liveHub} ticketId={ticket.server?.id} onFatal={onFatal} />
-      {phone && <Box component="nav" aria-label={tr('El terminali', 'Handheld')} sx={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', gap: 0.5, p: 1, pb: 'max(8px, env(safe-area-inset-bottom))', bgcolor: ds.surface, borderTop: '1px solid ' + ds.line }}>
+      {phone && <Box ref={saleBar} component="nav" aria-label={tr('El terminali', 'Handheld')} sx={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', gap: 0.5, p: 1, pb: 'max(8px, env(safe-area-inset-bottom))', bgcolor: ds.surface, borderTop: '1px solid ' + ds.line }}>
+        {sendHint && <Typography id={sendHintId} variant="body2" sx={{ gridColumn: '1 / -1', color: ds.warn }}>{sendHint}</Typography>}
         <Button color="inherit" sx={{ minHeight: 48, px: 1 }} onClick={backToFloor ?? (() => void showDrawer('OPEN'))} disabled={ticket.busy}>{backToFloor ? tr('Masa', 'Tables') : tr('Açıklar', 'Open')}</Button>
         <Button sx={{ minHeight: 52, px: 1, gap: 0.5, borderRadius: '10px', flexWrap: 'wrap', fontWeight: 700 }} variant={receipt ? 'outlined' : 'contained'} onClick={() => setReceipt(!receipt)}>
           {receipt ? tr('Ürünler', 'Products') : <>
@@ -1740,7 +1747,7 @@ export function SaleScreen({
             {basket.length > 0 && <Box component="span" sx={{ fontSize: 12 }}>{tr('Sepet', 'Basket')} {basket.length} · {fmtMoney(basket.reduce((sum, line) => sum + lineNet(line), 0))}</Box>}
           </>}
         </Button>
-        <Button sx={{ minHeight: 48, px: 1 }} variant={receipt ? 'contained' : 'outlined'} disabled={orderBlocked || (!tableMode && !basket.length) || !lines.length || readOnly} onClick={() => void sendOrder()}>{tr('Gönder', 'Send')}</Button>
+        <Button sx={{ minHeight: 48, px: 1 }} variant={receipt ? 'contained' : 'outlined'} disabled={orderBlocked || (!tableMode && !basket.length) || !lines.length || readOnly} aria-describedby={sendHint ? sendHintId : undefined} onClick={() => void sendOrder()}>{tr('Gönder', 'Send')}</Button>
       </Box>}
 
       {choice &&
@@ -1918,7 +1925,8 @@ export function SaleScreen({
           </Button>
         </DialogActions>
       </Dialog>
-      <Snackbar open={!!notice} autoHideDuration={notice?.severity === 'error' ? 8000 : 4000} onClose={(_, r) => r !== 'clickaway' && setNotice(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
+      <Snackbar open={!!notice} autoHideDuration={notice?.severity === 'error' ? 8000 : 4000} onClose={(_, r) => r !== 'clickaway' && setNotice(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+        sx={{ bottom: 'calc(var(--pos-sale-bar, 0px) + 12px)' }}>
         {notice ? (
           <Alert severity={notice.severity} variant="filled" onClose={() => setNotice(null)} sx={{ minWidth: 320, fontSize: 15 }}>
             {notice.text}

@@ -7,7 +7,7 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Ticket } from '../../lib/pos';
 import { POS_TERMINAL_KEY } from '../../lib/posTerminal';
@@ -101,6 +101,32 @@ describe('çevrimdışı satış (POS-10a)', () => {
     await waitFor(() => expect(srv.applied).toHaveLength(1));
     expect(srv.opens).toHaveLength(1);
     await waitFor(() => expect(within(lineList()).queryAllByText('Kuyrukta')).toHaveLength(0));
+  });
+
+  it('telefonda kesintide kapalı Gönder düğmesinin nedeni yazar; bildirim alt çubuğun üstünde durur', async () => {
+    const srv = offlineServer({ replay: true, layout: 'PHONE' });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return { height: this.tagName === 'NAV' ? 69.4 : 0, width: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON: () => ({}) };
+    });
+    try {
+      renderPos(srv, { signedIn: true });
+      const send = await screen.findByRole('button', { name: 'Gönder' });
+      const reason = 'Bağlantı yok. Siparişi bağlantı gelince gönderebilirsiniz.';
+      expect(screen.queryByText(reason)).not.toBeInTheDocument();
+      srv.net.down = true;
+      await userEvent.click(await screen.findByRole('button', { name: /^Çay, ₺/ }));
+      expect(await screen.findByText(reason)).toBeVisible();
+      expect(send).toBeDisabled();
+      expect(send).toHaveAccessibleDescription(reason);
+
+      await waitFor(() => expect(document.querySelector('.MuiSnackbar-root')).toBeInTheDocument());
+      expect(getComputedStyle(document.querySelector('.MuiSnackbar-root')!).bottom).toContain('var(--pos-sale-bar');
+      expect(document.documentElement.style.getPropertyValue('--pos-sale-bar')).toBe('70px');
+      cleanup();
+      expect(document.documentElement.style.getPropertyValue('--pos-sale-bar')).toBe('');
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it('sayfa yenilenince sunucudaki yarım hızlı satış geri gelir; bu arada kapandıysa, masaya, pakete ya da başka kasaya aitse gelmez', async () => {
