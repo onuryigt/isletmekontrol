@@ -15,6 +15,7 @@
 
 # Kayıt biçimi: satır başına bir JSON nesnesi (kayıt toplayıcılar okur).
 # Authorization ve çerez başlıklarını Caddy kendisi gizler, ötekiler burada çıkarılır.
+# Ad, Go'nun düzelttiği yazımla verilir: tireden sonraki ilk harf büyük, kalanı küçük (X-ApiKey değil X-Apikey).
 (kayit_bicimi) {
 	format filter {
 		wrap json
@@ -24,6 +25,9 @@
 			request>headers>X-Member-Session delete
 			request>headers>X-App-Token delete
 			request>headers>X-Menu-Token delete
+			request>headers>X-Apikey delete
+			request>headers>X-Join-Token delete
+			request>headers>X-Support-Inbound-Secret delete
 		}
 	}
 }

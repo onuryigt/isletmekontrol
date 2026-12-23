@@ -230,7 +230,8 @@ def test_chain():
     print('Edge and app proxy chain OK')
 
 
-HEADERS = ('X-Pos-Session', 'X-Platform-Session', 'X-Member-Session', 'X-App-Token', 'X-Menu-Token', 'Authorization')
+HEADERS = ('X-Pos-Session', 'X-Platform-Session', 'X-Member-Session', 'X-App-Token', 'X-Menu-Token',
+           'X-ApiKey', 'X-Join-Token', 'X-Support-Inbound-Secret', 'Authorization')
 
 
 def test_log():
