@@ -95,6 +95,11 @@ export class PriceDto {
 export class ShiftDto {
   @IsUUID() membershipId!: string;
 }
+export class ShiftCloseDto extends ShiftDto {
+  /** Ekranda onaylanan vardiya ve kuruş tutarı. Gönderilmezse kişinin açık vardiyası kapanır (eski ekran). */
+  @IsOptional() @IsUUID() shiftId?: string;
+  @IsOptional() @IsInt() @Min(0) expectedCash?: number;
+}
 export class PhoneDto {
   @IsString() @Length(10, 24) phone!: string;
 }

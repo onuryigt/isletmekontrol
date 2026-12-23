@@ -12,8 +12,32 @@
 # TRUSTED_PROXY_ADDRESSES (isteğe bağlı): öndeki vekilin bu Caddy'nin gördüğü
 # adresi, ör. 172.18.0.1/32. Yalnız doğrulanmış vekil yazılır. Boşsa istemci
 # adresi bağlantının kendisinden alınır, gelen X-Forwarded-For sayılmaz.
+
+# Kayıt biçimi: satır başına bir JSON nesnesi (kayıt toplayıcılar okur).
+# Authorization ve çerez başlıklarını Caddy kendisi gizler, ötekiler burada çıkarılır.
+# Ad, Go'nun düzelttiği yazımla verilir: tireden sonraki ilk harf büyük, kalanı küçük (X-ApiKey değil X-Apikey).
+(kayit_bicimi) {
+	format filter {
+		wrap json
+		fields {
+			request>headers>X-Pos-Session delete
+			request>headers>X-Platform-Session delete
+			request>headers>X-Member-Session delete
+			request>headers>X-App-Token delete
+			request>headers>X-Menu-Token delete
+			request>headers>X-Apikey delete
+			request>headers>X-Join-Token delete
+			request>headers>X-Support-Inbound-Secret delete
+		}
+	}
+}
+
 {
 	email {$ACME_EMAIL}
+	# Caddy'nin kendi kayıtları (hata kayıtları dahil).
+	log {
+		import kayit_bicimi
+	}
 	servers {
 		trusted_proxies static {$TRUSTED_PROXY_ADDRESSES}
 		trusted_proxies_strict
@@ -142,11 +166,10 @@ Sitemap: https://{host}/sitemap.xml
 		file_server
 	}
 
-	# Erişim kaydı: satır başına bir JSON nesnesi (kayıt toplayıcılar okur).
-	# Authorization ve çerez başlıkları Caddy tarafından gizlenir.
+	# Erişim kaydı.
 	log {
 		output stdout
-		format json
+		import kayit_bicimi
 	}
 }
 
