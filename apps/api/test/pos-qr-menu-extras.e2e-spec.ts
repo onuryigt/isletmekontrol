@@ -143,6 +143,36 @@ describe('QR menü ekleri · ad, ürün saati, görünüm, adres, PDF, çeviri',
     await a.save('/menu', menu);
   });
 
+  it('beş tema misafir menüsüne gider; bilinmeyen tema ve dış adresteki görsel kaydedilmez', async () => {
+    for (const theme of ['LIGHT', 'DARK', 'OLIVE', 'SEA', 'SPICE']) {
+      await a.save('/menu', { ...menu, theme });
+      expect((await guestMenu()).style.theme).toBe(theme);
+    }
+    for (const bad of [{ theme: 'PEMBE' }, { logo: 'https://ornek.invalid/l.png' }, { cover: 'https://ornek.invalid/k.png' }]) await a.save('/menu', { ...menu, ...bad }, 400);
+    await a.save('/menu', menu);
+  });
+
+  it('konum sınırı açıkken sipariş ve garson çağrısı yalnız şube yarıçapı içinden kabul edilir', async () => {
+    await db.query('UPDATE branches SET latitude = 41, longitude = 29, geofence_radius_m = 200 WHERE id = $1', [a.branchId]);
+    await a.api.put('/pos/settings').send({ businessId: a.businessId, settings: { waiterCalls: true } }).expect(200);
+    await a.save('/menu', { ...menu, calls: true, gps: true });
+    const call = (where: object, status: number) => http().post('/pos/qr/call').set('x-menu-token', token).send({ session, kind: 'WAITER', ...where }).expect(status);
+    // 0,001 derece enlem yaklaşık 111 m, 0,003 derece yaklaşık 334 m.
+    const near = { latitude: 41.001, longitude: 29 }, far = { latitude: 41.003, longitude: 29 };
+    for (const [where, message] of [[{}, /konum izni/], [far, /hizmet alanı dışında/]] as const) {
+      expect((await order(where, 403)).body.message).toMatch(message);
+      expect((await call(where, 403)).body.message).toMatch(message);
+    }
+    const placed = (await order(near)).body;
+    await a.post('/qr/' + placed.id, { approve: false });
+    await call(near, 201);
+    // Sınır kapanınca konum istenmez; çağrı kapanınca çağrı reddedilir.
+    await a.save('/menu', { ...menu, calls: false, gps: false });
+    await a.post('/qr/' + (await order({})).body.id, { approve: false });
+    await call(near, 403);
+    await a.save('/menu', menu);
+  });
+
   it('rapor: farklı oturum, tıklama, kategori payı ve saatlik yoğunluk ziyaretlerden hesaplanır', async () => {
     const { businessId } = b;
     const cat = async (name: string) => (await b.api.post('/pos/menu/categories').send({ businessId, name }).expect(201)).body.id as string;
@@ -172,6 +202,21 @@ describe('QR menü ekleri · ad, ürün saati, görünüm, adres, PDF, çeviri',
     expect(r.hours.filter((h: { opens: number; clicks: number }) => h.opens || h.clicks).map(({ hour, opens, clicks, shareBp }: Record<string, number>) => ({ hour, opens, clicks, shareBp }))).toEqual([
       { hour: 12, opens: 2, clicks: 3, shareBp: 5556 }, { hour: 13, opens: 1, clicks: 3, shareBp: 4444 },
     ]);
+  });
+
+  it('rapor: ürüne bakan iki misafirden ödemesi alınan bir alım oranı yarıya indirir; ödenmemiş sipariş sayılmaz', async () => {
+    const own = randomUUID(), other = randomUUID();
+    const visit = (who: string) => http().post('/pos/qr/visit').set('x-menu-token', token).send({ session: who, itemId: a.item }).expect(201);
+    await visit(own); await visit(own); await visit(other);
+    const row = async () => (await a.api.get(a.panel + '/report').expect(200)).body.products.find((p: { name: string }) => p.name === 'Örnek ürün');
+    const placed = (await order({ session: own })).body;
+    await a.post('/qr/' + placed.id, { approve: true });
+    expect(await row()).toMatchObject({ clicks: 3, views: 2, bought: 0, missedBp: 10000 });
+    const { ticket_id: id } = (await db.query('SELECT ticket_id FROM pos_qr_requests WHERE id = $1', [placed.id])).rows[0];
+    const ticket = (await a.t.get('/pos/tickets/' + id).expect(200)).body;
+    const cash = (await a.api.get('/pos/payment-methods').query({ businessId: a.businessId }).expect(200)).body.methods.find((m: { kind: string }) => m.kind === 'CASH').id;
+    expect((await a.kit.cmd(a.t, ticket, { type: 'PAY', paymentMethodId: cash })).ticket.status).toBe('PAID');
+    expect(await row()).toMatchObject({ clicks: 3, views: 2, bought: 1, missedBp: 5000 });
   });
 
   it('basılı menü PDF; yabancı hesap okuyamaz', async () => {

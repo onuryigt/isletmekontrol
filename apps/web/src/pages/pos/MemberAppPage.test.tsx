@@ -72,6 +72,7 @@ it('açılış duyurusu görsel ve bağlantıyla bir kez çıkar; sayfa yeniden 
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(second.api.find('POST', '/mobile-app/contents/p1/view')).toHaveLength(0);
   second.unmount();
+  // Sunucuda görüntülenme sayacı updatedAt değerini de değiştiriyor; gerçek uygulamadaki tekrar için: apps/api/test/mobile-app-duyuru.kirmizi.txt
 
   open('2026-12-05T00:00:00Z');
   expect(await screen.findByRole('dialog')).toHaveTextContent('Açılışa özel');

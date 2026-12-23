@@ -62,7 +62,15 @@ describe('modül kapalıyken menü ve sayfalar', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/panel/ayarlar/moduller'));
   });
 
-  it('Satış ekranı modülü kapalıyken QR menü ekranları kilitlidir, menüde yalnız kilitli bağlantı kalır', async () => {
+  it('Satış ekranı modülü kapalıyken QR geri bildirim formları ekranı da kilitlidir', async () => {
+    const a = ownerAccess();
+    a.modules = { POS: false };
+    const { api } = renderApp('/panel/satis-ekrani/paket/formlar', { ...signedIn, routes: signedInRoutes(a) });
+    expect(await screen.findByText(/Satış ekranı modülü bu hesapta kapalı/)).toBeInTheDocument();
+    expect(api.calls.some((c) => c.path.startsWith('/pos/'))).toBe(false);
+  });
+
+  it('Satış ekranı modülü kapalıyken QR menü ekranı kilitlidir, menüde yalnız kilitli bağlantı kalır', async () => {
     const a = ownerAccess();
     a.modules = { POS: false };
     const { api, unmount } = renderApp('/panel/satis-ekrani/paket/menu', { ...signedIn, routes: signedInRoutes(a) });

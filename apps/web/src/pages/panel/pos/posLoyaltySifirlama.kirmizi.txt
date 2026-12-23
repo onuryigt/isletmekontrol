@@ -13,6 +13,8 @@ it('sıfırlamadan sonra kurulum formu da sıfırlanır: "Program etkin" kapalı
   await user.click(await screen.findByRole('button', { name: 'Kurulumu sıfırla' }));
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Sıfırla' }));
   expect(await screen.findByText('Sadakat programı henüz kurulmadı')).toBeVisible();
+  // Onay penceresi kapanana kadar sayfa erişilebilirlik ağacında gizlidir.
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   // Form eski kuralları ve açık anahtarı tutuyor; "Kurulumu tamamla" silinen kuralları ve açık programı geri yazar.
   expect(screen.getByRole('switch', { name: 'Program etkin' })).not.toBeChecked();
 });

@@ -145,3 +145,34 @@ it('vurgu rengi ve Google yorum bağlantısı ayarda seçilir, misafir menüsün
   render(<GuestMenu menu={{ ...guestMenu, style: { ...saved, reviews: '' } } as Menu} api={{ get: vi.fn(), post: vi.fn().mockResolvedValue({}) }} />);
   expect(screen.queryByRole('link', { name: "Google'da yorum yap" })).toBeNull();
 });
+
+it('misafir menüsü seçilen temayı, logoyu ve kapağı çizer', () => {
+  for (const theme of ['LIGHT', 'DARK', 'OLIVE', 'SEA', 'SPICE']) {
+    const style = { ...guestMenu.style, theme, logo: '/pos/images/a/logo.webp', cover: '/pos/images/a/kapak.webp' };
+    const view = render(<GuestMenu menu={{ ...guestMenu, style } as Menu} api={{ get: vi.fn(), post: vi.fn().mockResolvedValue({}) }} />);
+    expect(screen.getByRole('main')).toHaveClass(theme.toLowerCase());
+    expect(view.container.querySelector('header img')).toHaveAttribute('src', expect.stringMatching(/\/pos\/images\/a\/logo\.webp$/));
+    expect(view.container.querySelector('img.cover')).toHaveAttribute('src', expect.stringMatching(/\/pos\/images\/a\/kapak\.webp$/));
+    view.unmount();
+  }
+});
+
+it('konum sınırı açıkken misafirin konumu siparişle gider; izin verilmezse sipariş gönderilmez', async () => {
+  const post = vi.fn().mockImplementation(async (path: string) => path === '/quote' ? { total: 1000, discount: 0, service: 0, subtotal: 1000, amounts: [1000] } : { id: 's', status: 'PENDING', number: '1' });
+  let allowed = true;
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: (ok: (p: object) => void, no: () => void) => allowed ? ok({ coords: { latitude: 41, longitude: 29 } }) : no() } });
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  try {
+    render(<GuestMenu menu={{ ...guestMenu, style: { orders: true, gps: true }, items: [{ ...guestMenu.items[0], groups: [] }] } as unknown as Menu} api={{ get: vi.fn(), post }} />);
+    fireEvent.click(screen.getByText('Çay · Sepete ekle'));
+    await waitFor(() => expect(screen.getByText('Garson onayına gönder')).toBeEnabled());
+    allowed = false;
+    fireEvent.click(screen.getByText('Garson onayına gönder'));
+    // Bugün genel hata çıkıyor; izin istenmesi gerektiği QrKonumIzni.kirmizi.txt içinde.
+    expect(await screen.findByText(/Bir sorun oluştu|konum izni verin/)).toBeVisible();
+    expect(post).not.toHaveBeenCalledWith('/order', expect.anything());
+    allowed = true;
+    fireEvent.click(screen.getByText('Garson onayına gönder'));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/order', expect.objectContaining({ latitude: 41, longitude: 29 })));
+  } finally { Reflect.deleteProperty(navigator, 'geolocation'); }
+});

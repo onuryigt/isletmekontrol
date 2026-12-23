@@ -135,6 +135,36 @@ describe('Kasada sadakat kayıt süzgeçleri ve ürün raporu', () => {
     }
   });
 
+  it('hareketler duruma göre süzülür: beklemede, tamamlandı, geri alındı ve reddedildi; art arda ret uyarı listesine düşer', async () => {
+    const m = await customer('Durum üyesi', 300);
+    const redeem = async (status: string) => (await records({ view: 'history', memberId: m.id, kind: 'REDEEM', status }).expect(200)).body.items.map((r: { points: number; status: string }) => [r.points, r.status]);
+    const g = await ticket(gift, m.code);
+    const line = { mode: 'ITEMS', lines: [{ lineId: g.lines[0].id, quantity: 1 }] };
+    const part = (await cmd(pos(), g, { type: 'ADD_ITEM', menuItemId: item, quantity: 1 })).ticket;
+    const used = (await cmd(pos(), part, { type: 'PAY', paymentMethodId: points, ...line })).ticket;
+    expect(await redeem('PENDING')).toEqual([[-300, 'PENDING']]);
+    for (const status of ['SUCCESS', 'REVERSED', 'REJECTED']) expect(await redeem(status)).toEqual([]);
+    const paid = (await cmd(pos(), used, { type: 'PAY', paymentMethodId: cash })).ticket;
+    expect(paid.status).toBe('PAID');
+    expect(await redeem('SUCCESS')).toEqual([[-300, 'SUCCESS']]);
+    expect(await redeem('PENDING')).toEqual([]);
+    await cmd(pos(), paid, { type: 'REFUND', reason: 'Müşteri iade etti' });
+    expect(await redeem('REVERSED')).toEqual([[-300, 'REVERSED']]);
+    expect(await redeem('SUCCESS')).toEqual([]);
+
+    // Bakiyesi olmayan üyenin üç denemesi reddedilir.
+    const poor = await customer('Reddedilen üye');
+    const t = await ticket(gift, poor.code);
+    const flagged = async () => (await api(a).get(root + '/control/flags').query({ businessId: a.businessId }).expect(200)).body.items.filter((f: { memberId: string }) => f.memberId === poor.id);
+    const attempt = () => cmd(pos(), t, { type: 'PAY', paymentMethodId: points, mode: 'ITEMS', lines: [{ lineId: t.lines[0].id, quantity: 1 }] }, 422);
+    for (let i = 0; i < 2; i++) await attempt();
+    expect(await flagged()).toEqual([]);
+    await attempt();
+    const rejected = (await records({ view: 'history', memberId: poor.id, status: 'REJECTED' }).expect(200)).body.items;
+    expect(rejected.map((r: { name: string; status: string }) => [r.name, r.status])).toEqual(Array(3).fill(['Reddedilen üye', 'REJECTED']));
+    expect(await flagged()).toEqual([expect.objectContaining({ rule: 'REJECTED', count: 3, memberName: 'Reddedilen üye', review: null })]);
+  });
+
   it('kart dışa aktarımı izinsiz üyenin e-postasını yazmaz ve hesap dışına kapalıdır', async () => {
     const quiet = await customer('İzinsiz üye');
     const open = await customer('İzinli üye');
