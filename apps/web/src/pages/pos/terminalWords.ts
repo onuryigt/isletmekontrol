@@ -2,6 +2,8 @@ import type { PosLanguage } from '../../lib/posFloor';
 
 // Aynı eylem bütün ekranlarda aynı karşılığı kullanır. Sıra nl, ru, uz, pl, ro, sr.
 const words: Record<string, [string, string, string, string, string, string]> = {
+  'Choose product initial': ['Kies de beginletter van het product', 'Выберите первую букву товара', 'Mahsulotning bosh harfini tanlang', 'Wybierz pierwszą literę produktu', 'Alege inițiala produsului', 'Izaberite početno slovo proizvoda'],
+  'Clear initial filter': ['Letterfilter wissen', 'Сбросить фильтр по букве', 'Harf filtrini olib tashlash', 'Usuń filtr literowy', 'Elimină filtrul de literă', 'Uklonite filter po slovu'],
   'Open checks carried over': ['Overgedragen open rekeningen', 'Перенесено открытых счетов', 'O‘tkazilgan ochiq hisoblar', 'Przeniesione otwarte rachunki', 'Note deschise transferate', 'Preneti otvoreni računi'],
   'Open checks to carry over': ['Over te dragen open rekeningen', 'Открытые счета к переносу', 'O‘tkaziladigan ochiq hisoblar', 'Otwarte rachunki do przeniesienia', 'Note deschise de transferat', 'Otvoreni računi za prenos'],
   'Resolve pending operations.': ['Rond openstaande acties af.', 'Завершите ожидающие операции.', 'Kutilayotgan amallarni yakunlang.', 'Zakończ oczekujące operacje.', 'Finalizați operațiunile în așteptare.', 'Završite radnje na čekanju.'],

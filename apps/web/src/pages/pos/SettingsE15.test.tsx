@@ -121,3 +121,24 @@ it('X-26/02,06 · mali cihaz kapalı olsa da köprü altıncı saniyede düşer,
   await advance(1);
   expect(screen.queryByRole('status')).toBeNull();
 });
+
+it('küçük telefonda bekleyen adisyonlar sayaçla birlikte menüden açılır', async () => {
+  const tickets = vi.fn();
+  vi.stubGlobal('matchMedia', (q: string) => ({
+    matches: q.includes('max-width:359px'), media: q,
+    addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  }));
+  try {
+    const { RegisterWorkspace } = await import('./RegisterWorkspace');
+    render(<RegisterWorkspace>
+      <TopBar branchName="Şube" terminalName="Kasa" staffName="Deneme" staffInitials="D" openCount={3} online
+        onOpenTickets={tickets} onRecent={vi.fn()} onLock={vi.fn()} search={<input/>} menu={[{ label: 'Hesaplar', onClick: vi.fn() }]} />
+    </RegisterWorkspace>);
+    expect(screen.queryByLabelText('Bekleyenler (3)')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Diğer işlemler'));
+    fireEvent.click(await screen.findByText('Bekleyenler (3)'));
+    expect(tickets).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

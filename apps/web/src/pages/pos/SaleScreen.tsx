@@ -51,6 +51,7 @@ import {
   writeKeepOpen,
   writeLastChoice,
 } from '../../lib/posOptions';
+import { ProductInitial, useProductInitial } from './ProductInitial';
 import { ALL, bestMatch, CatalogPane, CatalogSearch, catalogNav, CategoryRail, FAVORITES, filterItems, matchesBarcode, navDescendants } from './CatalogPane';
 import { CustomerDialog } from './CustomerDialog';
 import { useClock, useIdleHold, useSalePackage } from './hooks';
@@ -356,6 +357,7 @@ export function SaleScreen({
     const children = new Set(navDescendants(nav, sub ?? category));
     return children.size ? items.filter(i => i.categoryId && children.has(i.categoryId)) : direct;
   }, [items, category, query, sub, nav]);
+  const picker = useProductInitial(visible, phone && !query && !receipt && !readOnly);
   const inTicket = useMemo(() => {
     const m = new Map<string, number>();
     for (const l of lines) if (l.menuItemId) m.set(l.menuItemId, (m.get(l.menuItemId) ?? 0) + l.quantity);
@@ -1161,7 +1163,7 @@ export function SaleScreen({
   }, [send, onFatal]);
 
   // ---- Klavye ----
-  const dialogOpen = sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
+  const dialogOpen = picker.open || sending || !!leave || kitchenOpen || waiting || payments.dialogOpen || !!paid || customerOpen || confirmClear || !!drawer || !!choice || !!noteLine || !!kg || multDialog || guestOpen || waiterOpen || stockOpen || opsCtl.dialogOpen || !!detail || limitsOpen || !!barcodeChoice;
   // D1-14: açık pencere / giden komut kilidi bekletir; POS-10a: kesikte kuyruk boşalamaz, kilit yine düşer.
   useIdleHold(dialogOpen || ticket.busy || (queued > 0 && online));
   // POS-4: F4 seçili kalemin işlemleri, F6 adisyon işlemleri.
@@ -1448,9 +1450,14 @@ export function SaleScreen({
       }),
       ...(phone && {
         '& button': { minHeight: 48, minWidth: 48 },
-        '& > header': { flexWrap: 'wrap', gap: 0.5, px: 1, '& button': { whiteSpace: 'nowrap' } },
+        '& > header': { flexWrap: 'wrap', columnGap: 0, rowGap: 0.25, px: 0.5, py: 0.25,
+          '& > .pos-title': { flexBasis: 'clamp(64px, 22vw, 100px)' }, '& button': { whiteSpace: 'nowrap' } },
         '& > main': { gridTemplateColumns: 'minmax(0,1fr)', gridTemplateRows: receipt ? 'minmax(0,1fr)' : 'auto minmax(0,1fr)' },
-        '& > main > nav': { display: receipt ? 'none' : 'flex', flexDirection: 'row', overflowX: 'auto', maxHeight: 76, '& button': { flexShrink: 0 } },
+        '& > main > nav': { display: receipt ? 'none' : 'flex', flexDirection: 'row', overflowX: 'auto', maxHeight: 76,
+          '& > div:first-of-type': { py: 0.5, gap: 0.25 },
+          '& > div:first-of-type > button': { minHeight: 48, flexDirection: 'row', px: 1, py: 0.5, fontSize: 13, gap: 0.5 },
+          '& > div:first-of-type > button svg': { fontSize: 18 },
+          '& button': { flexShrink: 0 } },
         '& > main > section': { display: receipt ? 'none' : 'flex' },
         '& > main > aside': { display: receipt ? 'flex' : 'none', overflowY: 'auto' },
       }),
@@ -1459,6 +1466,7 @@ export function SaleScreen({
       <TopBar
         search={
           <CatalogSearch
+            initialPicker={picker.available && <ProductInitial picker={picker} />}
             camera={<SaleCamera disabled={dialogOpen || !pkg || readOnly} market={scanner.market} onScan={scan} />}
             query={query}
             onQuery={setQuery}
@@ -1482,13 +1490,17 @@ export function SaleScreen({
         onDelivery={delivery}
         onLock={() => !online || queued ? onLock() : requestLeave(onLock)}
         modeLabel={tableMode ? tr('Masalar', 'Tables') : tr('Hızlı satış', 'Quick sale')}
-        scanner={pkg && !readOnly && <SaleScanner {...scanner} />}
+        scanner={!phone && pkg && !readOnly && <SaleScanner {...scanner} />}
         trail={[ticket.server?.areaName, ticket.server?.tableName, ticket.server && ticketLabel(ticket.server)].filter((v): v is string => !!v)}
         liveStatus={live?.status}
         onFloor={backToFloor}
         onStockOut={cfg?.can?.stockOut ? () => (online ? setStockOpen(true) : setNotice({ severity: 'warning', text: tr('İnternet gerekli: tükendi işaretleme diğer cihazları etkiler. Bağlantı gelince yeniden deneyin.', 'Internet required') })) : undefined}
         connection={<ConnectionIndicator />}
         menu={[
+          ...(phone && pkg && !readOnly ? [{
+            label: (scanner.market ? '✓ ' : '') + tr('Market QR satırlarını birleştir', 'Join market QR lines'),
+            onClick: () => scanner.setMarket(!scanner.market),
+          }] : []),
           ...(cfg?.can?.assistant ? [{ label: tr('Asistan', 'Assistant'), onClick: netGate('asistan', openAssistant) }] : []),
           ...(payAllowed ? [{ label: tr('Bekleyen ödemeler', 'Pending payments'), onClick: netGate('bekleyen ödemeler', payments.openPending) }] : []),
           ...(payments.can.accountManage ? [{ label: tr('Cari hesaplar', 'Customer accounts'), onClick: netGate('cari hesaplar', payments.openAccounts) }] : []),
@@ -1510,6 +1522,7 @@ export function SaleScreen({
           colors={colors}
           value={query ? ALL : category}
           onChange={(id) => {
+            picker.setLetter('');
             setCategory(id);
             setSub(null);
             setQuery('');
@@ -1519,7 +1532,8 @@ export function SaleScreen({
           tabs={tabs}
           subtract={subtract}
           readOnly={readOnly}
-          items={visible}
+          items={picker.items}
+          initialFilter={picker.letter}
           showImages={settings.showImages}
           allItems={items}
           colors={colors}
@@ -1532,7 +1546,7 @@ export function SaleScreen({
           nav={nav}
           category={category}
           sub={sub}
-          onSub={setSub}
+          onSub={id => { picker.setLetter(''); setSub(id); }}
           onDetail={openDetail}
         />
         <TicketPanel

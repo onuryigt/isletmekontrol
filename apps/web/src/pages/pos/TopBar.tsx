@@ -18,7 +18,7 @@ import ArrowBackOutlinedIcon from '@mui/icons-material/ArrowBackOutlined';
 import { ScreenLogo } from './ScreenLogo';
 import RemoveShoppingCartOutlinedIcon from '@mui/icons-material/RemoveShoppingCartOutlined';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
-import { Badge, Box, Button, type ButtonProps, Stack, Typography } from '@mui/material';
+import { Badge, Box, Button, type ButtonProps, Stack, Typography, useMediaQuery } from '@mui/material';
 import { type ReactNode, useEffect } from 'react';
 
 import { useDs } from '../../design/ds';
@@ -101,9 +101,11 @@ export function TopBar({
   const ds = useDs();
   const register = useRegister();
   const deliveries = useContext(OpenDeliveryCount);
+  const narrowPhone = useMediaQuery('(max-width:359px)');
   const now = useClock();
   // D1-15: kabuk durum verirse üç parçalı gösterge, yoksa POS-1/3 rozetleri.
   const shell = usePosShell();
+  const ticketsInMenu = narrowPhone && !!search && !!(shell || menu?.length);
   const { t } = useLanguage();
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -230,7 +232,7 @@ export function TopBar({
           <TopButton variant="outlined" color="inherit" onClick={onRecent} icon={<HistoryIcon />} sx={{ borderColor: ds.line2, ...(shell?.onHistory ? { display: { xs: 'inline-flex', md: 'none', lg: 'inline-flex' } } : {}) }} label={t('Son satışlar', 'Recent sales')} />
         </>
       )}
-      {register && !hideTicketButtons && openCount > 0 && (
+      {register && !hideTicketButtons && !ticketsInMenu && openCount > 0 && (
         <TopButton color="inherit" sx={{ display: { lg: 'none' } }} icon={<PauseCircleOutlineIcon />} label={`${t('Bekleyenler', 'Open tickets')} (${openCount})`} onClick={onOpenTickets} aria-keyshortcuts="Alt+B" />
       )}
       {register && <TopButton color="inherit" icon={<HistoryIcon />} label={t('Son satışlar', 'Recent sales')} onClick={hideTicketButtons ? shell?.onHistory : onRecent} sx={{ display: { xs: 'none', md: 'inline-flex' } }} />}
@@ -254,7 +256,7 @@ export function TopBar({
       </Typography>
       <TopButton className="pos-lock" aria-keyshortcuts="Alt+L" color="inherit" onClick={onLock} icon={<LockIcon />} aria-label={t('Ekranı kilitle', 'Lock screen')} label={t('Kilitle', 'Lock')} />
       {(shell || !!menu?.length) && <MoreMenu extra={[
-        ...(register && !hideTicketButtons && !openCount ? [{ key: 'open', label: t('Bekleyenler', 'Open tickets'), icon: <PauseCircleOutlineIcon />, run: onOpenTickets }] : []),
+        ...(register && !hideTicketButtons && (!openCount || ticketsInMenu) ? [{ key: 'open', label: t('Bekleyenler', 'Open tickets') + (openCount ? ' (' + openCount + ')' : ''), icon: <PauseCircleOutlineIcon />, run: onOpenTickets }] : []),
         ...(register && onStockOut && !shell?.onStockOut ? [{ key: 'availability', label: t('Tükendi', 'Sold out'), icon: <RemoveShoppingCartOutlinedIcon />, run: onStockOut }] : []),
         ...(menu ?? []).map(m => ({ key: m.label, label: m.label, run: m.onClick, icon: <PaymentsOutlinedIcon /> })),
         { key: 'kitchen', label: t('Mutfak ekranı', 'Kitchen display'), run: () => window.open('/mutfak', '_blank', 'noopener'), icon: <ReceiptLongIcon /> },

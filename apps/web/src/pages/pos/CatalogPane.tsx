@@ -633,6 +633,7 @@ const ProductGrid = memo(function ProductGrid({
 });
 
 type CatalogSearchProps = {
+  initialPicker?: React.ReactNode;
   query: string;
   onQuery(q: string): void;
   onSearchEnter(): void;
@@ -646,7 +647,7 @@ type CatalogSearchProps = {
 };
 
 export function CatalogSearch({
-  query, onQuery, onSearchEnter, searchRef, camera, multiplier, multiplierDraft,
+  query, onQuery, onSearchEnter, searchRef, camera, initialPicker, multiplier, multiplierDraft,
   onClearMultiplier, onOpenMultiplier, readOnly,
 }: CatalogSearchProps) {
   const ds = useDs();
@@ -698,6 +699,7 @@ export function CatalogSearch({
             },
           }}
         />
+      {initialPicker}
       {(showMult || (!readOnly && onOpenMultiplier)) && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
           {onOpenMultiplier && (
@@ -726,6 +728,7 @@ export function CatalogSearch({
 }
 
 export function CatalogPane({
+  initialFilter,
   tabs,
   items,
   showImages = true,
@@ -746,6 +749,7 @@ export function CatalogPane({
   onDetail,
   ...searchProps
 }: {
+  initialFilter?: string;
   tabs?: React.ReactNode;
   items: SaleItem[];
   showImages?: boolean;
@@ -781,7 +785,7 @@ export function CatalogPane({
   const shownItems = shown.items;
   useLayoutEffect(() => {
     if (products.current) products.current.scrollTop = 0;
-  }, [category, sub, shownQuery]);
+  }, [category, sub, shownQuery, initialFilter]);
 
   // M11: gezinme seviyesi. Alt kategorisi olan seçim o seviyeye iner; yaprak
   // seçimde kardeşleri gösterilir. İki seviyeli menüde seviye hep köktür.
