@@ -88,6 +88,19 @@ describe('k-kredi', () => {
       expect((await api(B).get('/ai/credit-packs/purchases').expect(200)).body).toEqual([]);
     });
 
+    it('yalnız hesap sahibi alır: yönetici paketleri görür, satın alamaz', async () => {
+      const role = (await api(A).post('/roles').send({ name: 'Kredi yöneticisi', permissions: [{ permission: 'AI_USE', scope: 'ACCOUNT' }, { permission: 'AI_MANAGE', scope: 'ACCOUNT' }] }).expect(201)).body;
+      const inv = await api(A).post('/invitations').send({ email: uniqueEmail('kredi'), roleId: role.id, units: [{ businessId: A.businessId }] }).expect(201);
+      const acc = await request(app.getHttpServer()).post('/invitations/accept').send({ token: inv.body.token, fullName: 'Kredi Yöneticisi', password: 'parola-12345', acceptTerms: true, acceptPrivacyNotice: true }).expect(200);
+      const admin = api({ token: acc.body.accessToken, accountId: A.accountId });
+      const packs = (await admin.get('/ai/credit-packs').expect(200)).body;
+      expect(packs).toMatchObject({ hidden: false, canBuy: false, owner: false });
+      const charges = payments.charges.length;
+      const res = await admin.post('/ai/credit-packs/purchase').send({ pack: 'S' }).expect(403);
+      expect(res.body.message).toContain('yalnız hesap sahibi');
+      expect(payments.charges).toHaveLength(charges);
+    });
+
     it('reddedilen ödemede kredi yazılmaz', async () => {
       const before = (await api(A).get('/ai').expect(200)).body.balance.balance;
       payments.nextOutcomes.push('fail');
@@ -109,6 +122,11 @@ describe('k-kredi', () => {
         .post('/billing/return/fake')
         .send({ accountId: A.accountId, providerRef: pay.rows[0].provider_ref, ok: true, signature: 'k-kredi-sir' });
       expect(back.headers.location).toContain('/panel/yapay-zeka?sekme=kredi&odeme=basarili');
+      // roofpos.com'dan başlayan ödemenin dönüş yolu aynı sonucu orada gösterir.
+      const roof = await request(app.getHttpServer())
+        .post('/billing/return/fake/roof')
+        .send({ accountId: A.accountId, providerRef: pay.rows[0].provider_ref, ok: true, signature: 'k-kredi-sir' });
+      expect(roof.headers.location).toBe('https://app.roofpos.com/panel/yapay-zeka?sekme=kredi&odeme=basarili');
       const hist = (await api(A).get('/ai/credit-packs/purchases').expect(200)).body;
       expect(hist[0]).toMatchObject({ status: 'SUCCEEDED', credits: 5750 });
     });

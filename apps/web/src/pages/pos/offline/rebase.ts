@@ -6,6 +6,7 @@
 import type { Ticket, TicketCommand, TicketLine } from '../../../lib/pos';
 import type { TicketLock } from '../../../lib/posFloor';
 import type { LineBase, OutboxEntry } from './outbox';
+import { fmtMoney } from '../../../lib/format';
 
 export type ConflictKind = 'line_changed' | 'closed' | 'locked' | 'table_occupied' | 'rejected' | 'payment';
 
@@ -46,6 +47,7 @@ export interface PayConflictInfo {
   closed: boolean;
   /** POS-8: kasa başlatılmamış (yeniden deneme kasa açılınca). */
   drawer?: boolean;
+  expiredDrawer?: boolean;
 }
 
 export interface ConflictInfo {
@@ -223,7 +225,13 @@ function rebasePayment(cmd: Extract<TicketCommand, { type: 'PAY' }>, err: OpErro
     return conflict(`Ödeme işlenemedi: adisyonu ${lock?.name ?? 'başka bir personel'} düzenliyor.`, [...(opts.canTakeover ? (['takeover'] as const) : []), 'retry', ...diffs]);
   }
   // POS-8: nakit açık kasa ister; kasa başlatılınca aynı ödeme yeniden gönderilir. Gün kapandıysa yalnız kasa farkı.
-  if (err.code === 'DRAWER_REQUIRED') pay.drawer = true;
+  if (err.code === 'DRAWER_REQUIRED') {
+    pay.drawer = true;
+    if ((err.details as { reason?: string } | undefined)?.reason === 'EXPIRED') {
+      pay.expiredDrawer = true;
+      return conflict('Kasanın süresi doldu. Gün sonunu tamamlayıp yeni kasa açın. Müşteriden tekrar para almayın.', ['retry', ...diffs]);
+    }
+  }
   if (err.code === 'DRAWER_REQUIRED') return conflict('Ödeme işlenemedi: şubede kasa başlatılmamış. Kasayı başlatın (⋮ › Kasa ve vardiya), sonra "Yeniden dene"ye dokunun.', ['retry', ...diffs]);
   if (err.code === 'DAY_CLOSED') return conflict('Ödeme işlenemedi: bu iş günü kapandı (gün sonu alındı). Alınan nakit kasa farkı olarak yazılır.', diffs);
   if (err.code === 'POS_PENDING_COURSES') return conflict('Ödeme işlenemedi: adisyonda bekleyen marş var. Marşı gönderin ya da atlayın, sonra yeniden deneyin.', ['retry', ...diffs]);
@@ -231,7 +239,7 @@ function rebasePayment(cmd: Extract<TicketCommand, { type: 'PAY' }>, err: OpErro
   if (closed) return conflict(err.code === 'TICKET_CLOSED' ? 'Ödeme işlenemedi: adisyon bu arada başka cihazda kapandı ya da iptal edildi.' : 'Ödeme işlenemedi: adisyon sunucuda bulunamadı.', diffs);
   if (err.code === 'POS_OFFLINE_PAY_STALE' || err.code === 'PAYMENT_EXCEEDS_REMAINING') {
     if (remaining === 0) return conflict('Ödeme işlenemedi: adisyonun kalanı bu arada başka cihazda ödendi.', diffs);
-    const changed = pay.expectedRemaining !== null && remaining !== null && pay.expectedRemaining !== remaining ? 'Adisyon bu arada başka cihazda değişti.' : 'Alınan tutar adisyonun kalanından fazla.';
+    const changed = pay.expectedRemaining !== null && remaining !== null && pay.expectedRemaining !== remaining ? `sunucuda kalan ${fmtMoney(remaining)}, bu cihazda ${fmtMoney(pay.expectedRemaining)} görünüyordu.` : 'Alınan tutar adisyonun kalanından fazla.';
     if (remaining !== null && amount <= remaining) return conflict(`Ödeme işlenemedi: ${changed}`, ['pay_apply', ...diffs]);
     return conflict(`Ödeme işlenemedi: ${changed}`, ['pay_part_refunded', ...diffs]);
   }
@@ -284,6 +292,7 @@ export function payOptionText(o: ConflictOption, p: PayConflictInfo, money: (k: 
     case 'pay_diff_kept':
       return { label: `${money(p.amount)} kasada fazla olarak kalsın`, hint: 'Ödeme adisyona işlenmez; kasa farkı (kasada fazla) kaydı yazılır, gün sonunda görünür.' };
     case 'retry':
+      if (p.expiredDrawer) return { label: 'Yeni kasayı açtım, yeniden dene', hint: 'Önce gün sonunu tamamlayıp yeni kasayı açın. Müşteriden tekrar para almayın.' };
       if (p.drawer) return { label: 'Kasayı başlattım, yeniden dene', hint: 'Satış ekranında ⋮ › Kasa ve vardiya ile kasayı başlatın; ödeme aynı anahtarla yeniden gönderilir (çift tahsilat olmaz).' };
       return { label: OPTION_LABEL[o], hint: OPTION_HINT[o] };
     default:

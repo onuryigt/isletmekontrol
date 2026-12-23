@@ -29,6 +29,7 @@ import {
   valueOf,
   ZERO,
 } from './stock';
+import { seesRecipeCost } from './cost-access';
 import { actorName, assertSeesBusiness, coveredBusiness, ensureUnits, ensureWarehouses, requireAny, STOCK_LOOKUP_READERS, StockBranch, unitMap, UnitRow, unitView, warehousesOf } from './stock-common';
 import { effectiveCritical, loadBranchLevels } from './stock-branch-levels';
 import { CreateProductDto, ImportProductsDto, ProductListQueryDto, UpdateProductDto } from './stock.dto';
@@ -205,10 +206,10 @@ export class StockProductsService {
   lookup(access: Access, businessId: string) {
     requireAny(access, STOCK_LOOKUP_READERS);
     return this.db.run(access, async (tx) => {
-      await assertSeesBusiness(tx, access, businessId, STOCK_LOOKUP_READERS);
+      const branches = await assertSeesBusiness(tx, access, businessId, STOCK_LOOKUP_READERS);
       await ensureUnits(tx, access.accountId);
       const units = await unitMap(tx);
-      const seesCost = access.has('STOCK_VIEW');
+      const seesCost = seesRecipeCost(access, branches);
       const rows = await tx.stockProduct.findMany({ where: { businessId, archivedAt: null }, include: PRODUCT_INCLUDE, orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }], take: LIST_LIMIT });
       return {
         items: rows.map((p) => ({
@@ -244,15 +245,16 @@ export class StockProductsService {
       const branchOf = new Map(branches.map((b) => [b.id, b]));
       const branchIds = branches.map((b) => b.id);
       const since30 = new Date(Date.now() - 30 * 86_400_000);
-      const [movementCount, lastEntryLine, entryCount, waste30, lastMovement] = await Promise.all([
+      const [movementCount, lastEntryLine, entryCount, waste30, waste30Unpriced, lastMovement] = await Promise.all([
         tx.stockMovement.count({ where: { productId: id, branchId: { in: branchIds } } }),
         tx.stockEntryLine.findFirst({
           where: { productId: id, entry: { status: 'ACTIVE', branchId: { in: branchIds } } },
           orderBy: [{ entry: { entryDate: 'desc' } }, { createdAt: 'desc' }],
-          select: { quantity: true, unitId: true, unitPrice: true, baseCost: true, entry: { select: { id: true, entryDate: true, supplierName: true, invoiceNo: true } } },
+          select: { quantity: true, unitId: true, unitPrice: true, exactUnitPrice: true, baseCost: true, entry: { select: { id: true, entryDate: true, supplierName: true, invoiceNo: true } } },
         }),
         tx.stockEntryLine.count({ where: { productId: id, entry: { status: 'ACTIVE', branchId: { in: branchIds } } } }),
         tx.stockWaste.aggregate({ where: { productId: id, status: 'ACTIVE', branchId: { in: branchIds }, wasteDate: { gte: since30 } }, _sum: { baseQuantity: true, costAmount: true }, _count: { _all: true } }),
+        tx.stockWaste.count({ where: { productId: id, status: 'ACTIVE', branchId: { in: branchIds }, wasteDate: { gte: since30 }, costAmount: null } }),
         tx.stockMovement.findFirst({ where: { productId: id, branchId: { in: branchIds } }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
       ]);
       const rows = warehouses
@@ -289,10 +291,11 @@ export class StockProductsService {
                 invoiceNo: lastEntryLine.entry.invoiceNo,
                 quantity: Number(lastEntryLine.quantity),
                 unit: units.get(lastEntryLine.unitId)?.abbreviation ?? '',
-                unitPrice: lastEntryLine.unitPrice,
+                unitPrice: num(lastEntryLine.exactUnitPrice) ?? lastEntryLine.unitPrice,
               }
             : null,
-          waste30: { count: waste30._count._all, quantity: Number(waste30._sum.baseQuantity ?? 0), cost: waste30._sum.costAmount ?? 0 },
+          // Tutarı bilinmeyen kayıt varsa toplam da bilinmez; 0 yazılmaz.
+          waste30: { count: waste30._count._all, quantity: Number(waste30._sum.baseQuantity ?? 0), cost: waste30Unpriced ? null : (waste30._sum.costAmount ?? 0), unpricedCount: waste30Unpriced },
         },
         canManage: access.coversBusiness('STOCK_MANAGE', p.businessId),
         // Reçeteler ve "kullanan ürünler" 50. aşamada eklenecek.
@@ -339,7 +342,8 @@ export class StockProductsService {
   }
 
   private async assertNameFree(tx: Tx, businessId: string, name: string, exceptId?: string) {
-    const same = await tx.stockProduct.findMany({ where: { businessId, archivedAt: null, name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
+    // Harf eşlemesi veritabanının yerel ayarına bağlıdır (I/ı, İ/i); karşılaştırma burada Türkçe kuralla yapılır.
+    const same = await tx.stockProduct.findMany({ where: { businessId, archivedAt: null, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { name: true } });
     if (same.some((s) => nameKey(s.name) === nameKey(name))) throw new ConflictException('Bu adla bir stok ürünü zaten var.');
   }
 
@@ -439,6 +443,9 @@ export class StockProductsService {
         // Miktarlar stok birimiyle saklanır: hareket varken birim değişirse geçmiş bozulur.
         const moved = await tx.stockMovement.count({ where: { productId: id } });
         if (moved) throw new ConflictException('Bu ürünün hareketi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilirsiniz.');
+        // Fiyat geçmişi de stok birimi başınadır: birim değişirse eski fiyatlar yeni birimin fiyatı sanılır.
+        const priced = await tx.stockCostRecord.count({ where: { productId: id, status: 'ACTIVE' } });
+        if (priced) throw new ConflictException('Bu ürünün fiyat geçmişi var; stok birimi artık değiştirilemez. Gösterim birimini değiştirebilir ya da yeni ürün açabilirsiniz.');
         data.unitId = dto.unitId;
         changed.unitId = [row.unitId, dto.unitId];
       }
@@ -570,12 +577,14 @@ export class StockProductsService {
   }
 
   private async plan(tx: Tx, businessId: string, input: Record<string, ImportCell>[]): Promise<{ rows: PlanRow[]; newCategories: string[] }> {
-    const [units, categories, products, moved] = await Promise.all([
+    const [units, categories, products, moved, priced] = await Promise.all([
       unitMap(tx),
       tx.stockCategory.findMany({ where: { businessId }, select: { id: true, name: true, archivedAt: true } }),
       tx.stockProduct.findMany({ where: { businessId }, include: { barcodes: { select: { barcode: true } } } }),
       tx.stockMovement.groupBy({ by: ['productId'], where: { businessId }, _count: { _all: true } }),
+      tx.stockCostRecord.groupBy({ by: ['productId'], where: { businessId, status: 'ACTIVE' }, _count: { _all: true } }),
     ]);
+    const hasPrice = new Set(priced.map((p) => p.productId));
     const hasMovement = new Set(moved.map((m) => m.productId));
     const unitByKey = new Map<string, UnitRow>();
     for (const u of units.values()) {
@@ -640,6 +649,7 @@ export class StockProductsService {
         const u = unitByKey.get(nameKey(unitText));
         if (!u) messages.push(`"${unitText}" adında ya da kısaltmasında bir stok birimi yok.`);
         else if (existing && u.id !== existing.unitId && hasMovement.has(existing.id)) messages.push('Bu ürünün hareketi var; stok birimi değiştirilemez.');
+        else if (existing && u.id !== existing.unitId && hasPrice.has(existing.id)) messages.push('Bu ürünün fiyat geçmişi var; stok birimi değiştirilemez.');
         else {
           unit = u;
           if (u.id !== existing?.unitId) data.unitId = u.id;

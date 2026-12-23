@@ -1,3 +1,4 @@
+import { readDemo } from '../../components/DemoNotice';
 import TvOutlined from '@mui/icons-material/TvOutlined';
 import ExtensionOutlined from '@mui/icons-material/ExtensionOutlined';
 import AppsRounded from '@mui/icons-material/AppsRounded';
@@ -18,13 +19,14 @@ import { Link as RouterLink, useLocation } from 'react-router-dom';
 
 import { BRAND } from '../../config';
 import { brandColors, darkTokens } from '../../design/tokens';
+import { roofStorefront, siteLinks } from '../../lib/roofLinks';
 import { useSession } from '../../lib/session';
 import { Logo } from '../auth/AuthShell';
 import { PRIVACY_NOTICE, TERMS } from '../legal/texts';
 
 const PRODUCTS = [
   { label: 'Tüm ürünler', to: '/urunler', icon: StorefrontOutlined, detail: 'İşletmeniz için araçları keşfedin.' },
-  { label: 'Kasa', to: '/ornek-kasa', icon: PointOfSaleOutlined, detail: 'Örnek bir adisyon oluşturun.' },
+  { label: roofStorefront ? 'Örnek kasa' : 'Kasa', to: '/ornek-kasa', icon: PointOfSaleOutlined, detail: 'Örnek bir adisyon oluşturun.' },
   { label: 'Mobil POS', to: '/mobil-pos', icon: PhoneIphoneOutlined, detail: 'Masadan sipariş alın.' },
   { label: 'Yapay zekâ', to: '/yapay-zeka', icon: AutoAwesomeOutlined, detail: 'Örnek menüyü tarayın.' },
   { label: 'İşletme ekranları', to: '/ekranlar', icon: TvOutlined, detail: 'Mutfak, müşteri ve sıra ekranları.' },
@@ -51,14 +53,30 @@ function Wordmark() {
   );
 }
 
-function AccountLinks({ signedIn }: { signedIn: boolean }) {
+function CashRegisterLink() {
   return (
-    <Stack direction="row" gap={1} sx={{ justifySelf: 'end' }}>
-      {!signedIn && <Button component={RouterLink} to="/giris" color="inherit">Giriş yap</Button>}
-      <Button component={RouterLink} to={signedIn ? '/panel' : '/kayit'} variant="contained"
+    <Button component={RouterLink} to={siteLinks.cashRegister} color="inherit" sx={{ whiteSpace: 'nowrap' }}>
+      Kasayı aç
+    </Button>
+  );
+}
+
+function AccountLinks({ signedIn, desktop = false }: { signedIn: boolean; desktop?: boolean }) {
+  return (
+    <Stack direction="row" gap={1} flexWrap="wrap" sx={{
+      justifySelf: 'end',
+      ...(roofStorefront && !desktop && { '& > a': { flexGrow: 1 } }),
+    }}>
+      {roofStorefront && desktop && <CashRegisterLink />}
+      {!signedIn && (
+        <Button component={RouterLink} to={siteLinks.login} color="inherit">
+          {roofStorefront ? 'Panel girişi' : 'Giriş yap'}
+        </Button>
+      )}
+      {(signedIn || !readDemo()) && <Button component={RouterLink} to={signedIn ? siteLinks.panel : siteLinks.signup} variant="contained"
         sx={{ bgcolor: brandColors.mint, color: brandColors.ink, px: 2.5, '&:hover': { bgcolor: 'white' } }}>
         {signedIn ? 'Panele git' : 'Ücretsiz deneyin'}
-      </Button>
+      </Button>}
     </Stack>
   );
 }
@@ -66,7 +84,8 @@ function AccountLinks({ signedIn }: { signedIn: boolean }) {
 function Navigation({ signedIn }: { signedIn: boolean }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const desktop = useMediaQuery((theme) => theme.breakpoints.up('md'));
+  // Ana sitede üçüncü düğmeyi tek satırda tutacak kadar yer olunca tam menüyü göster.
+  const desktop = useMediaQuery((theme) => theme.breakpoints.up(roofStorefront ? 1060 : 'md'));
   const close = () => setOpen(false);
   const links = NAV.map(({ label, to }) => (
     <Button key={to} component={RouterLink} to={to} color="inherit">
@@ -89,7 +108,7 @@ function Navigation({ signedIn }: { signedIn: boolean }) {
           if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close();
         }}
         sx={{
-          position: 'fixed', insetInline: 0, top: { xs: 12, md: 22 }, zIndex: 'appBar', color: 'white',
+          position: 'fixed', insetInline: 0, top: { xs: 'calc(12px + var(--rp-demo-height, 0px))', md: 'calc(22px + var(--rp-demo-height, 0px))' }, zIndex: 'appBar', color: 'white',
           '& .MuiButton-root, & .MuiIconButton-root': { borderRadius: 99, minHeight: 44 },
           '& .MuiButton-text:hover, & .MuiIconButton-root:hover': { bgcolor: alpha(darkTokens.ink, .12) },
           '& :focus-visible': { outlineColor: brandColors.mint },
@@ -107,6 +126,7 @@ function Navigation({ signedIn }: { signedIn: boolean }) {
         }}>
           <Wordmark />
           <Stack component="nav" aria-label={desktop ? 'Ana menü' : 'Mobil menü'} direction="row">
+            {roofStorefront && !desktop && <CashRegisterLink />}
             {desktop ? (
               <Button ref={trigger} color="inherit" aria-expanded={open} aria-controls={open ? 'site-links' : undefined}
                 endIcon={<ExpandMoreRounded sx={{ transform: open ? 'rotate(180deg)' : undefined }} />}
@@ -122,11 +142,14 @@ function Navigation({ signedIn }: { signedIn: boolean }) {
             {open && (
               <Stack id="site-links" sx={{
                 position: 'absolute', top: 'calc(100% + 10px)', insetInline: 0, mx: 'auto', width: '100%', maxWidth: 680,
-                maxHeight: 'calc(100dvh - 120px)', overflow: 'auto', overscrollBehavior: 'contain',
+                maxHeight: 'calc(var(--rp-screen-height, 100dvh) - 120px)', overflow: 'auto', overscrollBehavior: 'contain',
                 p: { xs: 1.25, md: 2 }, borderRadius: '24px', bgcolor: alpha(darkTokens.bg, .88),
                 backdropFilter: 'blur(28px) saturate(140%)',
                 border: 1, borderColor: darkTokens.line2, boxShadow: `0 18px 54px ${alpha(brandColors.graphite, .24)}`,
               }}>
+                {roofStorefront && !desktop && (
+                  <Box sx={{ mb: 1 }}><AccountLinks signedIn={signedIn} /></Box>
+                )}
                 <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 1 }}>
                   {PRODUCTS.map(({ label, to, icon: Icon, detail }) => (
                     <Link component={RouterLink} key={to} to={to} underline="none" color="inherit"
@@ -145,14 +168,14 @@ function Navigation({ signedIn }: { signedIn: boolean }) {
                 {!desktop && (
                   <Stack alignItems="flex-start" sx={{ pt: 1, mt: 1, borderTop: 1, borderColor: darkTokens.line2 }}>
                     {links}
-                    <Box sx={{ mt: 1 }}><AccountLinks signedIn={signedIn} /></Box>
+                    {!roofStorefront && <Box sx={{ mt: 1 }}><AccountLinks signedIn={signedIn} /></Box>}
                   </Stack>
                 )}
               </Stack>
             )}
             {desktop && links}
           </Stack>
-          {desktop && <AccountLinks signedIn={signedIn} />}
+          {desktop && <AccountLinks signedIn={signedIn} desktop />}
         </Box>
       </Container>
     </ClickAwayListener>
@@ -163,7 +186,11 @@ function Footer() {
   const groups = [
     { title: 'Ürünler', links: PRODUCTS },
     { title: 'Keşfedin', links: NAV },
-    { title: 'Hesap', links: [{ label: 'Giriş yap', to: '/giris' }, { label: 'Ücretsiz deneyin', to: '/kayit' }] },
+    { title: 'Hesap', links: [
+      { label: roofStorefront ? 'Panel girişi' : 'Giriş yap', to: siteLinks.login },
+      ...(roofStorefront ? [{ label: 'Kasayı aç', to: siteLinks.cashRegister }] : []),
+      ...(!readDemo() ? [{ label: 'Ücretsiz deneyin', to: siteLinks.signup }] : []),
+    ] },
   ];
   return (
     <Box component="footer" sx={{ bgcolor: brandColors.graphite, color: 'white', pt: { xs: 5, md: 9 }, pb: 3 }}>
@@ -209,7 +236,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   }, [pathname, hash, key]);
 
   return (
-    <Box sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: 'background.paper' }}>
+    <Box sx={{ minHeight: 'var(--rp-screen-height, 100dvh)', display: 'flex', flexDirection: 'column', bgcolor: 'background.paper' }}>
       <Navigation key={key} signedIn={!!token} />
       <Box component="main" sx={{ flexGrow: 1, '& section[id]': { scrollMarginTop: { xs: 84, md: 108 } }, pt: pathname === '/' ? 0 : { xs: 10, md: 13 } }}>
         {children}

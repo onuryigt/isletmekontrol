@@ -42,10 +42,17 @@ export const fmtDay = (value: string | Date) => dateFormat({ weekday: 'short', d
 export const fmtLongDay = (value: string | Date) => dateFormat({ weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(value));
 export const fmtDateTime = (value: string | Date) => `${fmtDay(value)} ${timeOf(value)}`;
 
-/** "YYYY-MM-DD" (takvim günü, saat dilimsiz) → "12 Ara 2026". */
+/** Takvim gününü saat dilimi kaydırmadan, zaman damgasını cihazın yerel gününde gösterir. */
 export function fmtDate(day: string): string {
-  const [y, m, d] = day.split('-').map(Number);
-  return dateFormat({ day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(y, m - 1, d));
+  if (typeof day !== 'string') return '–';
+  const calendar = /^(\d{4})-(\d{2})-(\d{2})(T.*)?$/.exec(day);
+  if (!calendar) return '–';
+  const [, year, month, date, time] = calendar;
+  const local = new Date(Number(year), Number(month) - 1, Number(date));
+  if (dayKey(local) !== day.slice(0, 10)) return '–';
+  const value = time ? new Date(day) : local;
+  if (!Number.isFinite(value.getTime())) return '–';
+  return dateFormat({ day: 'numeric', month: 'short', year: 'numeric' }).format(value);
 }
 
 export function minutesBetween(a: string | Date, b: string | Date): number {
@@ -111,8 +118,22 @@ export function upcomingRange(now = new Date()): { from: string; to: string } {
   return { from: start.toISOString(), to: addDays(start, 14).toISOString() };
 }
 
-/** Kuruş → "₺1.234,50" (para birimi her dilde TL; yazım seçilen dile göre). */
-export const fmtMoney = (kurus: number) => numberFormat({ style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(kurus / 100);
+// Eski yanıtlarda tutarlar TL. Satışlarda kaydedilmiş kodu kullan, kur çevrimi yapma.
+function money(kurus: number, currency: string | null | undefined, digits: 0 | 2): string {
+  const code = currency ?? 'TRY';
+  const amount = digits ? kurus / 100 : Math.round(kurus / 100);
+  const precision = { minimumFractionDigits: digits, maximumFractionDigits: digits };
+  if (/^[A-Z]{3}$/.test(code)) {
+    try {
+      return numberFormat({ style: 'currency', currency: code, currencyDisplay: code === 'TRY' ? 'narrowSymbol' : 'symbol', ...precision }).format(amount);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+    }
+  }
+  return (numberFormat(precision).format(amount) + ' ' + code).trim();
+}
+
+export const fmtMoney = (kurus: number, currency?: string | null) => money(kurus, currency, 2);
 
 /** Değişim yüzdesi, Türkçe yazımla: "+%12,5", "-%3"; önceki dönem boşsa tire. */
 export function fmtChange(pct: number | null | undefined): string {
@@ -120,7 +141,8 @@ export function fmtChange(pct: number | null | undefined): string {
 }
 
 /** Kuruş → "₺186.420" (büyük rakamlar ve özetler için, kuruşsuz). */
-export const fmtMoneyWhole = (kurus: number) => numberFormat({ style: 'currency', currency: 'TRY', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(Math.round(kurus / 100));
+export const fmtMoneyWhole = (kurus: number, currency?: string | null) => money(kurus, currency, 0);
+
 
 /** Sayı, seçilen dilin yazımıyla: "1.234,5" (tr), "1,234.5" (en). */
 export const fmtNumber = (n: number, digits = 2) => numberFormat({ maximumFractionDigits: digits }).format(n);
@@ -135,4 +157,14 @@ export function fmtPct(pct: number, digits = 1): string {
 export function fmtSignedPct(pct: number | null | undefined, digits = 1): string {
   if (pct === null || pct === undefined || !Number.isFinite(pct)) return '–';
   return `${pct > 0 ? '+' : ''}${fmtPct(pct, digits)}`;
+}
+
+export function fmtMoneyCompact(amount: number, currency?: string | null) {
+  const code = currency ?? 'TRY';
+  if (!/^[A-Z]{3}$/.test(code)) return fmtMoneyWhole(amount, code);
+  try {
+    return numberFormat({ style: 'currency', currency: code, currencyDisplay: code === 'TRY' ? 'narrowSymbol' : 'symbol', notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 1 }).format(amount / 100);
+  } catch {
+    return fmtMoneyWhole(amount, code);
+  }
 }

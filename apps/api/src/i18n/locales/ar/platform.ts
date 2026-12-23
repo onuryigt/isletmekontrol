@@ -545,10 +545,9 @@ const sozluk: Record<string, string> = {
   "Seçim grubu satışları": "مبيعات مجموعات الاختيار",
   "Seçim grubu süzgeci okunamadı.": "تعذّرت قراءة مرشِّح مجموعة الاختيار.",
   "Seçim grupları": "مجموعات الاختيار",
+  "Hücrede silinen ve atık tutarının toplamı, altında kalem sayısı. Hücreye tıklayınca o kişinin o gün sildiği kalemler açılır. Silen bilgisi gelmeyen satırlarda inme yapılamaz.": "تعرض الخلية مجموع المحذوف والهدر، وتحته عدد البنود. انقروا على الخلية لفتح البنود التي حذفها ذلك الشخص في ذلك اليوم. لا يمكن فتح الأسطر التي لا تتضمن معلومات عمّن حذفها.",
   "Silinen + atık": "المحذوف + الهدر",
   "Silinen adet": "العدد المحذوف",
-  "Silinen kalem": "البند المحذوف",
-  "Silinen tutar": "المبلغ المحذوف",
   "Silinen tutar (TL)": "المبلغ المحذوف (TL)",
   "Silinen ödeme": "الدفعة المحذوفة",
   "Silinen ürün": "المنتج المحذوف",
@@ -759,6 +758,12 @@ const sozluk: Record<string, string> = {
   "Şubenin etkin uzaktan ayar izni yok.": "ليس للفرع إذن نشط للضبط عن بُعد.",
   "Şubenin iş günü sınırı veya saat dilimi değişti. Aktarım ayarlarını kontrol edin.": "تغيّر حد يوم العمل أو المنطقة الزمنية للفرع. تحقّقوا من إعدادات النقل.",
   "Şüpheli işlem": "عملية مشبوهة",
+  "Seçilen kapsamda birden çok para birimi var ({birimler}). Tek para birimli bir işletme, şube ya da tarih aralığı seçin.": "يحتوي النطاق المحدد على أكثر من عملة ({birimler}). اختر منشأة أو فرعًا أو فترة زمنية بعملة واحدة.",
+  "Para birimi üç harfli kod olmalı (TRY, EUR, USD).": "يجب أن تكون العملة رمزًا من ثلاثة أحرف (TRY, EUR, USD).",
+  "Cari tahsilatı gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "لا تظهر تحصيلات الحسابات الجارية: عملة المنشأة في الإعدادات تختلف عن عملة مبيعات هذه الفترة.",
+  "Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "لا تظهر مبالغ الخصم والمستحقات الفعلية: عملة المنشأة في الإعدادات تختلف عن عملة مبيعات هذه الفترة.",
+  "Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "لا تظهر تكلفة الوصفات: عملة المنشأة في الإعدادات تختلف عن عملة مبيعات هذه الفترة.",
+  "Alış maliyeti başka para biriminde": "تكلفة الشراء بعملة أخرى",
 };
 
 export default sozluk;

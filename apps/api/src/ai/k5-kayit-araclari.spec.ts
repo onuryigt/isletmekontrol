@@ -65,9 +65,9 @@ describe('k5-kapanis · tek kayıt araçları: bağlantı', () => {
   };
   const db = {
     run: async (_a: unknown, fn: (tx: unknown) => unknown) =>
-      fn({ branch: { findMany: async () => [{ id: BRANCH_A, businessId: BIZ }, { id: BRANCH_B, businessId: BIZ }] } }),
+      fn({ business: { findMany: async () => [{ id: BIZ, currency: 'TRY' }] }, branch: { findMany: async () => [{ id: BRANCH_A, businessId: BIZ }, { id: BRANCH_B, businessId: BIZ }] } }),
   };
-  const tools = new AiToolsService(db as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, invoices as never, parties as never);
+  const tools = new AiToolsService(db as never, {} as never, {} as never, {} as never, {} as never, {} as never, invoices as never, parties as never, {} as never);
 
   it('fatura: yalnız kapsamdaki şubenin belgesine ?belge= bağlantısı', async () => {
     const mgr = make([{ permission: 'FINANCE_VIEW', scope: 'BRANCH' }]);

@@ -295,7 +295,10 @@ export const REVENUE_SOURCE_LABEL: Record<RevenueSource, string> = {
 };
 
 export interface TillDay {
+  /** Ciro: iade düşülmüş, ciro dışı kategorilerin tutarı sayılmaz (satış raporlarıyla aynı). */
   net: number;
+  /** Alınan para: ciro dışı dahil fiş toplamı. Kasa ve ödeme karşılaştırması bununla yapılır. */
+  received: number;
   receipts: number;
   payments: TillPayment[];
 }
@@ -313,17 +316,20 @@ export interface ResolvedRevenue {
   manualIgnored: boolean;
 }
 
+/** O gün kasadan veri gelmiş mi; yalnız ciro dışı satışı olan gün de sayılır. */
+export const hasTillData = (till: TillDay | null | undefined): till is TillDay => !!till && (till.receipts > 0 || till.received !== 0);
+
 /**
  * Bir şube-günün cirosu: kasa verisi varsa kasa, yoksa elle giriş, o da yoksa
  * veri yok. İkisi birlikte asla toplanmaz (çift sayım olmaz).
  */
 export function resolveRevenue(till: TillDay | null | undefined, manual: ManualDay | null | undefined): ResolvedRevenue {
-  if (till && (till.receipts > 0 || till.net !== 0)) return { source: 'TILL', net: till.net, receipts: till.receipts, manualIgnored: !!manual };
+  if (hasTillData(till)) return { source: 'TILL', net: till.net, receipts: till.receipts, manualIgnored: !!manual };
   if (manual) return { source: 'MANUAL', net: manual.total, receipts: null, manualIgnored: false };
   return { source: 'NONE', net: null, receipts: null, manualIgnored: false };
 }
 
-/** Kalem kalem sistem tutarı (kaynağa göre). Veri yoksa null. */
+/** Kalem kalem sistem tutarı (kaynağa göre): kasada ciro değil, alınan paranın tamamı. Veri yoksa null. */
 export function systemByLine(
   lines: LineDef[],
   till: TillDay | null | undefined,
@@ -334,7 +340,7 @@ export function systemByLine(
     const a = allocatePayments(lines, till!.payments);
     const allocated = [...a.byLine.values()].reduce((x, y) => x + y, 0);
     // Ödemelerin toplamı fiş toplamını tutmuyorsa aradaki fark da kaleme bağlanamayan sayılır.
-    return { source: 'TILL', total: till!.net, byLine: a.byLine, unallocated: till!.net - allocated, receipts: till!.receipts };
+    return { source: 'TILL', total: till!.received, byLine: a.byLine, unallocated: till!.received - allocated, receipts: till!.receipts };
   }
   if (r.source === 'MANUAL') {
     const byLine = new Map<string, number>(lines.map((l) => [l.id, 0]));

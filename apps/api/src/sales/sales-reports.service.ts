@@ -23,6 +23,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { CsvColumn, toCsv } from '../reports/csv';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import { reportPeriod, ReportPeriod } from '../reports/period';
+import { comparable, currencyCode, CurrencyInfo, moneyHead, MixedCurrencyException, one, resolve, storedCurrencies } from './currency';
 import { ExportTable, SalesListQueryDto, SalesListSort, SalesProductQueryDto, SalesQueryDto, SalesSummaryQueryDto } from './dto';
 import { PAYMENT_LABEL } from './normalized';
 import { DEFAULT_RULES, discountPct, flagsOf } from './suspicious';
@@ -47,8 +48,12 @@ function localStamp(d: Date, timeZone: string): string {
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
 }
 
+/** Para birimi denetimi ile toplamlar aynı anı okumalı: araya kaydedilen satış toplama karışmaz. */
+export const SNAPSHOT = { snapshot: true } as const;
 const PERM = 'SALES_VIEW';
 const DAY = 86_400_000;
+/** Özet on kadar sorguyu tek işlemde çalıştırır; yoğun sunucuda 5 saniyelik varsayılan süre yetmez ve ekran 500 alır. */
+const SUMMARY_TIMEOUT_MS = 30_000;
 const DEFAULT_TOP = 20;
 
 /** Gün aralığı (iş günü olarak, başlangıç ve bitiş dahil). */
@@ -63,6 +68,8 @@ export interface ScopeBranch {
   businessId: string;
   businessName: string;
   timezone: string;
+  /** İşletmenin bugünkü para birimi ayarı; satışların birimi bundan farklı olabilir. */
+  currency: string;
   archived: boolean;
 }
 
@@ -114,7 +121,7 @@ export interface StaffSalesRow {
   /** İkram edilen kalem adedi ve liste değeri (ciroya katılmaz). */
   treatQty: number;
   treatValue: number;
-  /** Fişten silinen kalemler: adet, satış fiyatıyla tutar ve bunun atık olan kısmı. */
+  /** Fişten silinen kalemler (atık hariç): adet ve satış fiyatıyla tutar; atık tutarı ayrı durur (Gün Defteri'yle aynı tanım). */
   removedQty: number;
   removedValue: number;
   wasteValue: number;
@@ -160,7 +167,7 @@ export class SalesReportsService {
     if (!where) throw new ForbiddenException('Satışları görme yetkiniz yok.');
     const rows = await tx.branch.findMany({
       where,
-      include: { business: { select: { name: true, timezone: true, archivedAt: true } } },
+      include: { business: { select: { name: true, timezone: true, currency: true, archivedAt: true } } },
       orderBy: [{ business: { name: 'asc' } }, { name: 'asc' }],
     });
     let branches: ScopeBranch[] = rows.map((b) => ({
@@ -169,6 +176,7 @@ export class SalesReportsService {
       businessId: b.businessId,
       businessName: b.business.name,
       timezone: b.timezone ?? b.business.timezone,
+      currency: b.business.currency,
       archived: !!(b.archivedAt || b.business.archivedAt),
     }));
     if (q.businessId) {
@@ -205,6 +213,22 @@ export class SalesReportsService {
    */
   private range(p: DayRange) {
     return Prisma.sql`s.business_date >= ${p.fromDay}::date AND s.business_date <= ${p.toDay}::date`;
+  }
+
+  /**
+   * Dönemin para birimi; birden çoksa 409. `previous` verilirse karşılaştırma
+   * döneminin aynı birimde olup olmadığı da döner (hata vermez).
+   */
+  async currency(tx: Tx, scope: SalesScope, previous?: DayRange | null): Promise<CurrencyInfo & { comparable: boolean }> {
+    const [found, before = []] = await storedCurrencies(tx, scope.branchIds, [scope.period, ...(previous ? [previous] : [])]);
+    const info = one(found, scope.branches.map((b) => b.currency));
+    return { ...info, comparable: comparable(info, before) };
+  }
+
+  /** Süzgece uyan fişlerin para birimleri (fiş listesi ve dosyası). */
+  private async listCurrency(tx: Tx, scope: SalesScope, where: Prisma.SaleWhereInput): Promise<CurrencyInfo> {
+    const found = await tx.sale.groupBy({ by: ['currency'], where });
+    return resolve(found.map((x) => x.currency), scope.branches.map((b) => b.currency));
   }
 
   private async totals(tx: Tx, scope: SalesScope, p: DayRange) {
@@ -350,8 +374,11 @@ export class SalesReportsService {
   summary(access: Access, q: SalesSummaryQueryDto, now = new Date()) {
     return this.db.run(access, async (tx) => {
       const scope = await this.scope(tx, access, q, now);
+      const asked = q.compare ? shiftPeriod(scope.period, q.compare) : null;
+      const money = await this.currency(tx, scope, asked);
+      // Başka para birimindeki dönemle karşılaştırma yapılmaz.
+      const cmp = money.comparable ? asked : null;
       const current = await this.totals(tx, scope, scope.period);
-      const cmp = q.compare ? shiftPeriod(scope.period, q.compare) : null;
       const previous = cmp ? await this.totals(tx, scope, cmp) : null;
       const totals = this.sum([...current.values()]);
       const prevTotals = previous ? this.sum([...previous.values()]) : null;
@@ -367,6 +394,8 @@ export class SalesReportsService {
       }
       return {
         period: { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone },
+        currency: money.currency,
+        currencies: money.currencies,
         totals,
         compare: cmp && prevTotals
           ? {
@@ -391,7 +420,7 @@ export class SalesReportsService {
         products: await this.products(tx, scope, q.top ?? DEFAULT_TOP),
         categories: await this.categories(tx, scope),
       };
-    });
+    }, { ...SNAPSHOT, timeoutMs: SUMMARY_TIMEOUT_MS });
   }
 
   /** Haftanın günü (1 = Pazartesi) × saat yoğunluğu ve haftanın günlerine göre ortalama. */
@@ -443,7 +472,7 @@ export class SalesReportsService {
       LEFT JOIN LATERAL (SELECT SUM(i.quantity) AS qty, SUM(i.quantity) FILTER (WHERE i.treat) AS treat_qty,
         SUM(COALESCE(i.gross_total, ROUND(i.unit_price * i.quantity)::int)) FILTER (WHERE i.treat) AS treat_value
         FROM sale_items i WHERE i.sale_id = s.id) q ON true
-      LEFT JOIN LATERAL (SELECT SUM(r.quantity) AS qty, SUM(r.total) AS total, SUM(r.total) FILTER (WHERE r.waste) AS waste
+      LEFT JOIN LATERAL (SELECT SUM(r.quantity) FILTER (WHERE NOT r.waste) AS qty, SUM(r.total) FILTER (WHERE NOT r.waste) AS total, SUM(r.total) FILTER (WHERE r.waste) AS waste
         FROM sale_removed_items r WHERE r.sale_id = s.id) rm ON true
       WHERE ${this.ids(scope)} AND ${this.range(scope.period)} AND ${DONE}
       GROUP BY 1, 2`);
@@ -508,11 +537,14 @@ export class SalesReportsService {
   breakdown(access: Access, q: SalesQueryDto, now = new Date()) {
     return this.db.run(access, async (tx) => {
       const scope = await this.scope(tx, access, q, now);
+      const money = await this.currency(tx, scope);
       const heat = await this.heat(tx, scope);
       const tax = await this.tax(tx, scope);
       const known = tax.filter((t) => t.base !== null);
       return {
         period: { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone },
+        currency: money.currency,
+        currencies: money.currencies,
         heatmap: heat.cells,
         weekdays: heat.weekdays,
         staff: await this.staff(tx, scope),
@@ -525,7 +557,7 @@ export class SalesReportsService {
         },
         discount: await this.discounts(tx, scope),
       };
-    });
+    }, SNAPSHOT);
   }
 
   /** Tek ürünün satışı: toplam, önceki dönem, günler, şubeler, saatler, garsonlar ve fişlerdeki payı. */
@@ -545,8 +577,9 @@ export class SalesReportsService {
           WHERE ${where(p)}`);
         return { quantity: Math.round(num(r?.qty) * 1000) / 1000, revenue: num(r?.revenue), receipts: num(r?.receipts), category: r?.category ?? null, code: r?.code ?? null };
       };
-      const cur = await totalsOf(scope.period);
       const cmp = shiftPeriod(scope.period, 'previous');
+      const money = await this.currency(tx, scope, cmp);
+      const cur = await totalsOf(scope.period);
       const prev = await totalsOf(cmp);
       const [all] = await tx.$queryRaw<{ net: number; receipts: number }[]>(Prisma.sql`
         SELECT COALESCE(SUM(${SIGNED}), 0)::float8 AS net, COUNT(*) FILTER (WHERE s.type = 'SALE')::int AS receipts
@@ -585,6 +618,8 @@ export class SalesReportsService {
       const receiptsAll = num(all?.receipts);
       return {
         period: { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone },
+        currency: money.currency,
+        currencies: money.currencies,
         previousPeriod: { from: cmp.fromDay, to: cmp.toDay },
         name,
         code: cur.code ?? prev.code,
@@ -593,8 +628,9 @@ export class SalesReportsService {
         revenue: cur.revenue,
         receipts: cur.receipts,
         avgPrice: cur.quantity ? Math.round(cur.revenue / cur.quantity) : 0,
-        previous: { quantity: prev.quantity, revenue: prev.revenue },
-        change: { quantity: change(cur.quantity, prev.quantity), revenue: change(cur.revenue, prev.revenue) },
+        /** Önceki dönem başka para birimindeyse tutarı ve tutar değişimi null. */
+        previous: { quantity: prev.quantity, revenue: money.comparable ? prev.revenue : null },
+        change: { quantity: change(cur.quantity, prev.quantity), revenue: money.comparable ? change(cur.revenue, prev.revenue) : null },
         /** Ürünün net cirodaki payı ve fişlerin yüzde kaçında geçtiği. */
         revenueShare: netAll ? Math.round((cur.revenue / netAll) * 1000) / 10 : 0,
         receiptShare: receiptsAll ? Math.round((cur.receipts / receiptsAll) * 1000) / 10 : 0,
@@ -609,7 +645,7 @@ export class SalesReportsService {
           revenue: num(r.revenue),
         })),
       };
-    });
+    }, SNAPSHOT);
   }
 
   /** Bir tabloyu CSV olarak verir. */
@@ -617,7 +653,9 @@ export class SalesReportsService {
     return this.db.run(access, async (tx) => {
       const scope = await this.scope(tx, access, q, now);
       const name = `satis-${q.table}-${scope.period.fromDay}_${scope.period.toDay}.csv`;
-      const money = (header: string, f: (r: any) => number) => ({ header, value: (r: any) => tl(f(r)) });
+      const { currency } = await this.currency(tx, scope);
+      const head = (text: string) => moneyHead(text, currency);
+      const money = (header: string, f: (r: any) => number) => ({ header: head(header), value: (r: any) => tl(f(r)) });
       let csv: string;
       switch (q.table) {
         case 'branches': {
@@ -689,15 +727,15 @@ export class SalesReportsService {
             [
               { header: t(lang, 'KDV oranı'), value: (r: TaxRow) => r.label },
               money(t(lang, 'KDV dahil (TL)'), (r) => r.gross),
-              { header: t(lang, 'KDV hariç (TL)'), value: (r: TaxRow) => (r.base === null ? '' : tl(r.base)) },
-              { header: t(lang, 'KDV (TL)'), value: (r: TaxRow) => (r.tax === null ? '' : tl(r.tax)) },
+              { header: head(t(lang, 'KDV hariç (TL)')), value: (r: TaxRow) => (r.base === null ? '' : tl(r.base)) },
+              { header: head(t(lang, 'KDV (TL)')), value: (r: TaxRow) => (r.tax === null ? '' : tl(r.tax)) },
             ],
             await this.tax(tx, scope),
           );
           break;
       }
       return { filename: name, csv };
-    });
+    }, SNAPSHOT);
   }
 
   /** Fiş listesi: süzgeçler, ödenen tutar, personel, şüpheli işlem türü ve inceleme durumu. */
@@ -790,6 +828,8 @@ export class SalesReportsService {
       soldAt: s.soldAt,
       type: s.type,
       status: s.status,
+      /** Fişin saklanan para birimi. */
+      currency: currencyCode(s.currency),
       total: s.total,
       discountTotal: s.discountTotal,
       /** Ödeme bilgisi gelmemişse null. */
@@ -818,6 +858,8 @@ export class SalesReportsService {
     return this.db.run(access, async (tx) => {
       const scope = await this.scope(tx, access, q, now);
       const where = this.listWhere(scope, q);
+      const money = await this.listCurrency(tx, scope, where);
+      const mixed = money.currencies.length > 1;
       const [sums, rows, rules] = await Promise.all([
         tx.sale.aggregate({ where, _count: { _all: true }, _sum: { total: true, discountTotal: true, guestCount: true } }),
         this.listPage(tx, where, q, q.limit ?? 50, q.offset),
@@ -827,13 +869,15 @@ export class SalesReportsService {
       const ruleOf = new Map(rules.map((r) => [r.branchId, r]));
       return {
         period: { from: scope.period.fromDay, to: scope.period.toDay, timeZone: scope.period.timeZone },
+        currency: money.currency,
+        currencies: money.currencies,
         total: sums._count._all,
-        /** Süzgece uyan bütün fişlerin toplamı (sayfadan bağımsız). */
-        sums: { total: sums._sum.total ?? 0, discountTotal: sums._sum.discountTotal ?? 0, guests: sums._sum.guestCount ?? 0 },
+        /** Süzgece uyan bütün fişlerin toplamı (sayfadan bağımsız); birden çok para biriminde tutarlar null. */
+        sums: { total: mixed ? null : (sums._sum.total ?? 0), discountTotal: mixed ? null : (sums._sum.discountTotal ?? 0), guests: sums._sum.guestCount ?? 0 },
         sort: { by: q.sort ?? 'soldAt', dir: listDir(q) },
         rows: rows.map((s) => this.listRow(s, names, ruleOf)),
       };
-    });
+    }, SNAPSHOT);
   }
 
   /**
@@ -844,6 +888,8 @@ export class SalesReportsService {
     return this.db.run(access, async (tx) => {
       const scope = await this.scope(tx, access, q, now);
       const where = this.listWhere(scope, q);
+      const { currency, currencies } = await this.listCurrency(tx, scope, where);
+      if (currencies.length > 1) throw new MixedCurrencyException(currencies);
       const [rows, rules] = await Promise.all([
         this.listPage(tx, where, q, LIST_EXPORT_ROWS),
         tx.saleAlertSettings.findMany({ where: { branchId: { in: scope.branchIds } } }),
@@ -868,9 +914,9 @@ export class SalesReportsService {
         { header: t(lang, 'Personel'), value: (r) => r.staffName },
         { header: t(lang, 'Kanal'), value: (r) => r.channel },
         { header: t(lang, 'Kalem'), value: (r) => r.itemCount },
-        { header: t(lang, 'Toplam (TL)'), value: (r) => tl(r.total) },
-        { header: t(lang, 'İndirim (TL)'), value: (r) => tl(r.discountTotal) },
-        { header: t(lang, 'Ödenen (TL)'), value: (r) => tl(r.paidTotal) },
+        { header: moneyHead(t(lang, 'Toplam (TL)'), currency), value: (r) => tl(r.total) },
+        { header: moneyHead(t(lang, 'İndirim (TL)'), currency), value: (r) => tl(r.discountTotal) },
+        { header: moneyHead(t(lang, 'Ödenen (TL)'), currency), value: (r) => tl(r.paidTotal) },
         { header: t(lang, 'Ödemeler'), value: (r) => r.payments.map((p) => `${p.label} ${(p.amount / 100).toFixed(2)}`).join('; ') || null },
         { header: t(lang, 'Durum'), value: (r) => state(r) },
         { header: t(lang, 'Şüpheli işlem'), value: (r) => (r.flags.length ? t(lang, 'Evet') : t(lang, 'Hayır')) },
@@ -882,7 +928,7 @@ export class SalesReportsService {
         return { filename: `${base}.xlsx`, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: buildXlsx([{ name: t(lang, 'Fişler'), rows: cells }]) as Buffer | string, meta, truncated: rows.length >= LIST_EXPORT_ROWS };
       }
       return { filename: `${base}.csv`, mime: 'text/csv; charset=utf-8', body: toCsv(columns, list) as Buffer | string, meta, truncated: rows.length >= LIST_EXPORT_ROWS };
-    });
+    }, SNAPSHOT);
   }
 
   /** Bir fişin ayrıntısı: kalemler, ödemeler, personel, kaynak, şüpheli işlem türü ve inceleme. */
@@ -891,7 +937,7 @@ export class SalesReportsService {
       const s = await tx.sale.findUnique({
         where: { id },
         include: {
-          items: { include: { staffMember: { select: { user: { select: { fullName: true } } } } } },
+          items: { orderBy: { lineNo: 'asc' }, include: { staffMember: { select: { user: { select: { fullName: true } } } } } },
           payments: true,
           removedItems: true,
           voidPayments: true,
@@ -917,6 +963,7 @@ export class SalesReportsService {
         receivedAt: s.createdAt,
         type: s.type,
         status: s.status,
+        currency: currencyCode(s.currency),
         total: s.total,
         discountTotal: s.discountTotal,
         discountPct: discountPct(s.total, s.discountTotal),

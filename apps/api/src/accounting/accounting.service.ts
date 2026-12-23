@@ -19,6 +19,7 @@ import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { actorName, businessToday, coveredBusiness, dbDate, visibleBranches } from '../finance/finance-common';
 import { CsvColumn } from '../reports/csv';
+import { costBranches, seesCost } from '../stock/cost-access';
 import { ExportFile, exportFile, XLSX_MIME } from '../stock/stock-products.service';
 import { buildXlsx, XlsxCell } from '../timesheet/xlsx';
 import {
@@ -310,8 +311,17 @@ export class AccountingService {
       const period = this.mustPeriod(q.period);
       const r = await this.compute(tx, q.businessId, period);
       const closed = await tx.accountingPeriod.findFirst({ where: { businessId: q.businessId, period, status: 'CLOSED' }, select: { id: true } });
-      return { ...this.resultView(r), closable: r.end < today && !closed, closedId: closed?.id ?? null, canClose: access.coversBusiness('FINANCE_APPROVE', q.businessId) };
+      return { ...this.resultView(r), snapshot: await this.snapshotFor(tx, access, q.businessId, r.snapshot), closable: r.end < today && !closed, closedId: closed?.id ?? null, canClose: access.coversBusiness('FINANCE_APPROVE', q.businessId) };
     });
+  }
+
+  /**
+   * Ay sonu toplamları ve yevmiye muhasebe yetkisinin işidir. Ürün ürün birim
+   * maliyet ve değer ise işletmenin bütün şubelerinde maliyeti görebilene
+   * döner; ötekine bu iki liste boş gelir, saklanan kapanış değişmez.
+   */
+  private async snapshotFor(tx: Tx, access: Access, businessId: string, s: CostSnapshot): Promise<CostSnapshot> {
+    return seesCost(access, await costBranches(tx, businessId)) ? s : { ...s, topProducts: [], topCogs: [] };
   }
 
   private resultView(r: CostResult) {
@@ -373,16 +383,16 @@ export class AccountingService {
         entityId: row.id,
         meta: { businessId: dto.businessId, period, closingValue: r.flows.closing, cogsValue: r.flows.cogs, wasteValue: r.flows.waste, pendingInvoices: r.snapshot.pendingInvoices },
       });
-      return this.detailOf(tx, row.id);
+      return this.detailOf(tx, access, row.id);
     });
   }
 
-  private async detailOf(tx: Tx, id: string) {
+  private async detailOf(tx: Tx, access: Access, id: string) {
     const row = await tx.accountingPeriod.findUnique({ where: { id } });
     if (!row) throw new NotFoundException('Kapanış bulunamadı.');
     // Kapanıştan sonra o aya düşen hareket (ör. geç gelen satış senkronu): tablo donmuş kalır, sayısı gösterilir.
     const late = await tx.stockMovement.count({ where: { businessId: row.businessId, businessDate: { gte: row.periodStart, lte: row.periodEnd }, createdAt: { gt: row.closedAt } } });
-    const s = row.snapshot as unknown as CostSnapshot;
+    const s = await this.snapshotFor(tx, access, row.businessId, row.snapshot as unknown as CostSnapshot);
     return { ...this.periodView(row), businessId: row.businessId, snapshot: s, lateMovements: row.status === 'CLOSED' ? late : 0 };
   }
 
@@ -391,7 +401,7 @@ export class AccountingService {
       const row = await tx.accountingPeriod.findUnique({ where: { id }, select: { businessId: true } });
       if (!row) throw new NotFoundException('Kapanış bulunamadı.');
       await this.businessScope(tx, access, row.businessId);
-      return { ...(await this.detailOf(tx, id)), canClose: access.coversBusiness('FINANCE_APPROVE', row.businessId) };
+      return { ...(await this.detailOf(tx, access, id)), canClose: access.coversBusiness('FINANCE_APPROVE', row.businessId) };
     });
   }
 
@@ -410,7 +420,7 @@ export class AccountingService {
       const actor = await actorName(tx, access);
       await tx.accountingPeriod.update({ where: { id }, data: { status: 'REOPENED', reopenedById: access.userId ?? null, reopenedByName: actor, reopenedAt: this.now(), reopenReason: reason } });
       await audit(tx, access, { action: 'accounting.period_reopened', entityType: 'ACCOUNTING_PERIOD', entityId: id, meta: { businessId: row.businessId, period: row.period, reason, closedByName: row.closedByName } });
-      return this.detailOf(tx, id);
+      return this.detailOf(tx, access, id);
     });
   }
 
@@ -444,7 +454,7 @@ export class AccountingService {
       body: buildXlsx([
         { name: 'Özet', rows: summary, widths: [38, 20] },
         { name: 'Şubeler', rows: branches, widths: [28, 16, 24, 14, 16] },
-        { name: 'Stok değeri', rows: products, widths: [14, 32, 12, 8, 18, 16] },
+        ...(s.topProducts.length ? [{ name: 'Stok değeri', rows: products, widths: [14, 32, 12, 8, 18, 16] }] : []),
         { name: 'Yevmiye özeti', rows: trial, widths: [14, 34, 16, 16, 16] },
       ]),
       meta: { businessId: d.businessId, period: d.period },

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { Member, PermissionDef, Role } from '../../api/types';
-import { ACCOUNT_ID, ownerAccess, signedInRoutes, staffAccess } from '../../test/fakeApi';
+import { ACCOUNT_ID, ownerAccess, reply, signedInRoutes, staffAccess } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { scopeOptions } from './RolesPage';
 import { copyPermissions, membersOfRole, permissionMatrix, sensitiveOf } from './roleInsights';
@@ -89,4 +89,54 @@ describe('roller ekranı (derinlik)', () => {
       ],
     });
   });
+
+  it('kendi kapsamından geniş rolü kopyalayan, daralan ve alınmayan izin sayısını görür', async () => {
+    const me = ownerAccess();
+    me.role = { ...me.role, id: 'rolum', name: 'Bölge Sorumlusu', isOwner: false };
+    me.permissions = { ...me.permissions, ROLE_VIEW: 'ACCOUNT', ROLE_MANAGE: 'ACCOUNT', MEMBER_MANAGE: 'BRANCH', SHIFT_VIEW: 'BRANCH' };
+    delete me.permissions.PAYROLL_VIEW;
+    const { api } = renderApp('/panel/roller', { ...signedIn, routes: routes({ 'GET /me/access': me, 'POST /roles': { id: 'new' } }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Şube Müdürü rolünü kopyala' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('1 izin sizin kapsamınıza daraltıldı; 1 izin sizde olmadığı için alınmadı.')).toBeVisible();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/roles')).toHaveLength(1));
+    expect(api.find('POST', '/roles')[0].body.permissions).toEqual([{ permission: 'MEMBER_MANAGE', scope: 'BRANCH' }, { permission: 'SHIFT_VIEW', scope: 'BRANCH' }]);
+  });
+});
+
+it('doğrudan adres ile yetkisiz erişimde rol ve izin içeriğini istemez', async () => {
+  const access = ownerAccess();
+  access.role.isOwner = false;
+  delete access.permissions.ROLE_VIEW;
+  delete access.permissions.ROLE_MANAGE;
+  const { api } = renderApp('/panel/roller', { ...signedIn, routes: {
+    ...signedInRoutes(access), 'GET /roles': reply(403, {}), 'GET /permissions': reply(403, {}),
+  } });
+  expect(await screen.findByText('Bu işlem için yetkiniz yok.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Yeni rol' })).toBeNull();
+  expect(api.find('GET', '/roles')).toHaveLength(0);
+  expect(api.find('GET', '/permissions')).toHaveLength(0);
+});
+
+it('rol listesi hatası sayfayı kapatmaz, yeniden deneme ile liste gelir', async () => {
+  let fail = true;
+  renderApp('/panel/roller', { ...signedIn, routes: {
+    ...signedInRoutes(ownerAccess()), 'GET /permissions': catalog,
+    'GET /roles': () => fail ? reply(503, { message: 'Liste alınamadı' }) : [manager],
+  } });
+  const retry = await screen.findByRole('button', { name: 'Tekrar dene' });
+  expect(screen.queryByRole('button', { name: 'Yeni rol' })).toBeNull();
+  fail = false;
+  await userEvent.click(retry);
+  expect(await screen.findByText(manager.name)).toBeVisible();
+});
+
+it('rol izni sunucuda kaldırıldığında listeden işlem başlatmaz', async () => {
+  renderApp('/panel/roller', { ...signedIn, routes: {
+    ...signedInRoutes(ownerAccess()), 'GET /permissions': reply(403, {}), 'GET /roles': [manager],
+  } });
+  expect(await screen.findByRole('button', { name: 'Tekrar dene' })).toBeVisible();
+  expect(screen.queryByText(manager.name)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Yeni rol' })).toBeNull();
 });

@@ -16,6 +16,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { effectiveAccountState } from '../billing/account-state';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { actorName } from '../finance/finance-common';
 import { applyTx, requireLoyalty } from '../loyalty/loyalty.service';
 import { newMemberCode } from '../loyalty/loyalty';
@@ -218,14 +219,16 @@ export class MobileAppService {
     const { accountId, businessId } = joinScope(appToken);
     return this.db.run({ accountId }, async (tx) => {
       await this.open(tx, accountId, businessId);
-      const r = await tx.mobileContent.updateMany({ where: { id, businessId, kind: { in: ['STORY', 'POPUP'] } }, data: { viewCount: { increment: 1 } } });
-      if (r.count) {
+      // Ham SQL: Prisma'nın güncellemesi updatedAt'i de değiştirir; telefon "görüldü" kaydını o değerle tutar.
+      const counted = await tx.$executeRaw`UPDATE mobile_contents SET view_count = view_count + 1
+        WHERE account_id = ${accountId}::uuid AND business_id = ${businessId}::uuid AND id = ${id}::uuid AND kind IN ('STORY', 'POPUP')`;
+      if (counted) {
         // Rapor: günlük görüntülenme.
         await tx.$executeRaw`INSERT INTO mobile_content_view_days (account_id, business_id, content_id, day, views)
           VALUES (${accountId}::uuid, ${businessId}::uuid, ${id}::uuid, (now() AT TIME ZONE 'UTC')::date, 1)
           ON CONFLICT (account_id, content_id, day) DO UPDATE SET views = mobile_content_view_days.views + 1`;
       }
-      return { counted: r.count > 0 };
+      return { counted: counted > 0 };
     });
   }
 
@@ -288,8 +291,11 @@ export class MobileAppService {
       await this.open(tx, scope.accountId, scope.businessId);
       const member = await tx.loyaltyMember.findFirst({ where: { businessId: scope.businessId, phoneHash: phoneRefHash(phone), deletedAt: null, archivedAt: null }, select: { id: true } });
       if (!member) return null;
-      const row = await tx.mobileLoginCode.findFirst({ where: { memberId: member.id, usedAt: null }, orderBy: { createdAt: 'desc' } });
-      if (!row || row.expiresAt < new Date() || row.attempts >= MAX_CODE_ATTEMPTS) return null;
+      const last = await tx.mobileLoginCode.findFirst({ where: { memberId: member.id, usedAt: null }, orderBy: { createdAt: 'desc' }, select: { id: true } });
+      if (!last) return null;
+      await lockRow(tx, 'mobile_login_codes', last.id);
+      const row = await tx.mobileLoginCode.findUnique({ where: { id: last.id } });
+      if (!row || row.usedAt || row.expiresAt < new Date() || row.attempts >= MAX_CODE_ATTEMPTS) return null;
       const digits = rawCode.replace(/\D/g, '');
       if (!/^\d{6}$/.test(digits) || !codeMatches(row.id, digits, row.codeHash)) {
         await tx.mobileLoginCode.update({ where: { id: row.id }, data: { attempts: { increment: 1 } } });

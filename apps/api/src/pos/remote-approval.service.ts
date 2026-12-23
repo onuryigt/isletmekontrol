@@ -132,7 +132,8 @@ export class RemoteApprovalService implements OnModuleInit, OnModuleDestroy {
       // u-pano: panelde bekleyenler en uzun bekleyenden başlar; terminalin sırası değişmez.
       const now = new Date();
       const ordered = terminal ? rows : panelOrder(rows, now);
-      return { branches, requesters: requesterSummary(rows), rows: ordered.map(({ recipients, command, ...r }) => {
+      return { branches: branches.map(b => ({ ...b, requesters: requesterSummary(rows.filter(r => r.branchId === b.id)) })),
+        requesters: requesterSummary(rows), rows: ordered.map(({ recipients, command, ...r }) => {
         const own = r.requesterId === access.membershipId;
         const scheduled = r.decision === 'PENDING' && !r.smsSentAt && r.smsAt < r.expiresAt;
         const branch = branches.find(b => b.id === r.branchId);

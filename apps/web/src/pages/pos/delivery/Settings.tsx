@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { API_BASE } from '../../../config';
 import { errorText } from '../../../components/common';
 import { fmtMoney } from '../../../lib/format';
+import { currentLocale, t as translate } from '../../../i18n';
 import { bridgeChannels, carriers, type Panel, type Client, type Platform, type QrProduct } from './types';
 import { ProductHours } from './ProductHours';
 
@@ -23,42 +24,41 @@ export function BranchSettings({ p, save }: SettingsProps) {
   const [print, setPrint] = useState(b.printOnAccept);
   const policy = p.printPolicy;
   const state = (value: 'ON' | 'OFF' | 'NO_RULE', enabled = true) =>
-    !enabled ? 'şubede kapalı' : value === 'OFF' ? 'işletmede kapalı' : value === 'NO_RULE' ? 'eşleşen yazdırma kuralı yok' : 'kural etkin';
+    !enabled ? translate('şubede kapalı') : value === 'OFF' ? translate('işletmede kapalı') : value === 'NO_RULE' ? translate('eşleşen yazdırma kuralı yok') : translate('kural etkin');
   return <form className="stack card" data-tour="f-teslimat-sube-kurallari" onSubmit={submit(f => save('/settings', {
     phone: checked(f, 'phone'), assign, scheduledOrders: checked(f, 'scheduledOrders'), printOnAccept: checked(f, 'print'), requireMinutes: checked(f, 'require'),
     minimum: number(f, 'min'), alertMinutes: number(f, 'alert'), retention: number(f, 'days'), couriers: f.getAll('courier'),
   }))}>
-    <h2>Şube kuralları</h2>
+    <h2>{translate('Şube kuralları')}</h2>
     <div className="p7-admin__features">
-      <Check name="phone" label="Telefon siparişi" value={b.phone} />
-      <Check name="scheduledOrders" label="Teslim saati seçimi" value={b.scheduledOrders ?? true} />
-      <Check name="require" label="Onayda hazırlama süresini sor" value={b.requireMinutes} />
-      <label><input type="checkbox" name="print" checked={print} onChange={e => setPrint(e.target.checked)} />Onaydan sonra paket çıktısı</label>
-      <label><input type="checkbox" name="assign" checked={assign} onChange={e => setAssign(e.target.checked)} />Kendi kuryeme ata</label>
+      <Check name="phone" label={translate('Telefon siparişi')} value={b.phone} />
+      <Check name="scheduledOrders" label={translate('Teslim saati seçimi')} value={b.scheduledOrders ?? true} />
+      <Check name="require" label={translate('Onayda hazırlama süresini sor')} value={b.requireMinutes} />
+      <label><input type="checkbox" name="print" checked={print} onChange={e => setPrint(e.target.checked)} />{translate('Onaydan sonra paket çıktısı')}</label>
+      <label><input type="checkbox" name="assign" checked={assign} onChange={e => setAssign(e.target.checked)} />{translate('Kendi kuryeme ata')}</label>
     </div>
     <div role="status" className={print && policy && (policy.delivery !== 'ON' || policy.takeaway !== 'ON') ? 'card warn' : 'hint'}>
       {policy ? <>
-        <div>Onay fişi · Paket {state(policy.delivery, print)} · Gel-al {state(policy.takeaway, print)}</div>
-        <div>İptal fişi · Paket {state(policy.cancelDelivery)} · Gel-al {state(policy.cancelTakeaway)}</div>
-      </> : <div>İşletmenin yazdırma kuralları doğrulanamadı.</div>}
-      <small>Onay fişi için şube ve işletme ayarları birlikte açık olmalı. İptal fişi ayrı yönetilir.
-        İşletme kurallarını ve yazıcı bağlantısını Yazdırma ayarlarından kontrol edin.</small>
+        <div>{translate('Onay fişi')} · {translate('Paket')} {state(policy.delivery, print)} · {translate('Gel-al')} {state(policy.takeaway, print)}</div>
+        <div>{translate('İptal fişi')} · {translate('Paket')} {state(policy.cancelDelivery)} · {translate('Gel-al')} {state(policy.cancelTakeaway)}</div>
+      </> : <div>{translate('İşletmenin yazdırma kuralları doğrulanamadı.')}</div>}
+      <small>{translate('Onay fişi için şube ve işletme ayarları birlikte açık olmalı. İptal fişi ayrı yönetilir. İşletme kurallarını ve yazıcı bağlantısını Yazdırma ayarlarından kontrol edin.')}</small>
     </div>
-    <p className="hint">{assign ? 'Vardiya açabilecek kuryeleri seçin.' : 'Kurye seçmeden teslimatı tamamlayabilirsiniz. Dış kurye servislerini bağlantılardan ayrıca açabilirsiniz.'}</p>
+    <p className="hint">{assign ? translate('Vardiya açabilecek kuryeleri seçin.') : translate('Kurye seçmeden teslimatı tamamlayabilirsiniz. Dış kurye servislerini bağlantılardan ayrıca açabilirsiniz.')}</p>
     {/* Keep the checkboxes mounted so turning off dispatch preserves the roster. */}
     <div hidden={!assign}>
       <fieldset className="p7-admin__roster">
-        <legend>Kurye olarak çalışanlar</legend>
+        <legend>{translate('Kurye olarak çalışanlar')}</legend>
         {p.staff.map(m => <label key={m.membershipId}><input name="courier" type="checkbox" value={m.membershipId} defaultChecked={b.couriers.includes(m.membershipId)} />{m.name}</label>)}
-        {!p.staff.length && <p className="hint">Bu şubede satış yetkisi olan personel bulunamadı.</p>}
+        {!p.staff.length && <p className="hint">{translate('Bu şubede satış yetkisi olan personel bulunamadı.')}</p>}
       </fieldset>
     </div>
     <div className="grid">
-      <label>En az sepet (kuruş)<input name="min" type="number" required min={0} defaultValue={b.minimum} /></label>
-      <label>Acil uyarısı (dk)<input name="alert" type="number" required min={1} max={180} defaultValue={b.alertMinutes} /></label>
-      <label>Adres saklama (gün)<input name="days" type="number" required min={1} max={3650} defaultValue={b.retention} /></label>
+      <label>{translate('En az sepet (kuruş)')}<input name="min" type="number" required min={0} defaultValue={b.minimum} /></label>
+      <label>{translate('Acil uyarısı (dk)')}<input name="alert" type="number" required min={1} max={180} defaultValue={b.alertMinutes} /></label>
+      <label>{translate('Adres saklama (gün)')}<input name="days" type="number" required min={1} max={3650} defaultValue={b.retention} /></label>
     </div>
-    <button className="go">Şube kurallarını kaydet</button>
+    <button className="go">{translate('Şube kurallarını kaydet')}</button>
   </form>;
 }
 
@@ -80,27 +80,26 @@ function ServerWatch({ channel, saved, active }: { channel: Platform; saved: boo
   const reconcile = samples.length > 0 || (countsValid && (status.waiting > 0 || status.conflicts > 0));
   return <div className="stack rule">
     <label><input key={channel.platform + String(saved) + String(active)} type="checkbox" name="serverWatch"
-      defaultChecked={active && saved} disabled={!active} />Kasa kapalıyken sunucuda takip et</label>
-    {!active && <p className="hint">Sunucu takibi için önce bu kanaldan sipariş alımını açın.</p>}
-    <p className="hint">Kanal açıksa sunucu, kasalar kapalıyken de sipariş numaralarını ve iptalleri kaydeder.
-      Adisyon açmak için kasada paket servisi açın ve siparişi platformdan yeniden alın.</p>
+      defaultChecked={active && saved} disabled={!active} />{translate('Kasa kapalıyken sunucuda takip et')}</label>
+    {!active && <p className="hint">{translate('Sunucu takibi için önce bu kanaldan sipariş alımını açın.')}</p>}
+    <p className="hint">{translate('Kanal açıksa sunucu, kasalar kapalıyken de sipariş numaralarını ve iptalleri kaydeder. Adisyon açmak için kasada paket servisi açın ve siparişi platformdan yeniden alın.')}</p>
     {(status || saved) && <div className={status?.failed || stale || reconcile ? 'card warn' : 'hint'} aria-live="polite">
-      <strong>{saved ? 'Kayıtlı ayar · Sunucu takibi açık' : 'Kayıtlı ayar · Sunucu takibi kapalı'}</strong>
-      {status?.failed && <p>Son sunucu kontrolü başarısız. Platform bağlantısını kontrol edin.</p>}
-      {Number.isFinite(last) ? <p>Son başarılı kontrol · {new Date(last).toLocaleString('tr-TR')}</p>
-        : <p>Başarılı bir kontrol henüz doğrulanmadı.</p>}
-      {stale && <p>Son başarılı kontrolün üzerinden 2 dakikadan fazla geçti. Durumu yenileyin.</p>}
-      {countsValid && <p>{status.waiting} bekleyen sipariş · {status.conflicts} çakışma</p>}
-      {reconcile && <p>Kasadaki siparişleri platformla karşılaştırın. Aynı sipariş için ikinci adisyon açmayın.</p>}
+      <strong>{saved ? translate('Kayıtlı ayar · Sunucu takibi açık') : translate('Kayıtlı ayar · Sunucu takibi kapalı')}</strong>
+      {status?.failed && <p>{translate('Son sunucu kontrolü başarısız. Platform bağlantısını kontrol edin.')}</p>}
+      {Number.isFinite(last) ? <p>{translate('Son başarılı kontrol')} · {new Date(last).toLocaleString(currentLocale())}</p>
+        : <p>{translate('Başarılı bir kontrol henüz doğrulanmadı.')}</p>}
+      {stale && <p>{translate('Son başarılı kontrolün üzerinden 2 dakikadan fazla geçti. Durumu yenileyin.')}</p>}
+      {countsValid && <p>{translate('{n} bekleyen sipariş', { n: status.waiting })} · {translate('{n} çakışma', { n: status.conflicts })}</p>}
+      {reconcile && <p>{translate('Kasadaki siparişleri platformla karşılaştırın. Aynı sipariş için ikinci adisyon açmayın.')}</p>}
       {samples.length > 0 && <details>
-        <summary>Platform sipariş numaraları · {samples.length} kayıt</summary>
-        <ul aria-label="Karşılaştırılacak siparişler" style={{ padding: 0, margin: 0, listStyle: 'none' }}>
+        <summary>{translate('Platform sipariş numaraları')} · {translate('{n} kayıt', { n: samples.length })}</summary>
+        <ul aria-label={translate('Karşılaştırılacak siparişler')} style={{ padding: 0, margin: 0, listStyle: 'none' }}>
           {samples.map((sample, index) => {
             const at = Date.parse(sample.receivedAt);
             return <li className="rule" key={index} style={{ paddingBlock: 6, minWidth: 0 }}>
               <div className="row spread">
-                <strong>{sample.conflict ? 'Çakışma' : 'Bekliyor'}</strong>
-                {Number.isFinite(at) && <time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleString('tr-TR')}</time>}
+                <strong>{sample.conflict ? translate('Çakışma') : translate('Bekliyor')}</strong>
+                {Number.isFinite(at) && <time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleString(currentLocale())}</time>}
               </div>
               <bdi style={{ display: 'block', overflowWrap: 'anywhere', whiteSpace: 'normal' }}>{sample.externalId}</bdi>
             </li>;
@@ -119,14 +118,14 @@ export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; a
   const enabled = configured && !!c.enabled;
   const [mappings, setMappings] = useState(c.mappings ?? []);
   const [active, setActive] = useState(enabled);
-  const stateLabel = enabled ? (carrier ? 'Servis açık' : 'Sipariş alımı açık') : configured ? 'Bağlı, kapalı' : 'Kurulum gerekli';
+  const stateLabel = enabled ? (carrier ? translate('Servis açık') : translate('Sipariş alımı açık')) : configured ? translate('Bağlı, kapalı') : translate('Kurulum gerekli');
   const stateClass = !configured ? 'NONE' : enabled ? 'OPEN' : 'CLOSED';
   return <details className="card p7-admin__connection">
     <summary className="p7-admin__connection-summary">
       <span className={'p7-admin__state dot ' + stateClass}>{stateLabel}</span>
-      <span className="p7-admin__connection-title">{p.labels[c.platform]}</span>
-      <span className="p7-admin__connection-meta">{carrier ? 'Kurye servisi' : `${c.unmatched} ürün eşlemesi eksik`}</span>
-      <span className="p7-admin__disclosure" aria-hidden="true">Ayarları düzenle <span>⌄</span></span>
+      <span className="p7-admin__connection-title">{translate(p.labels[c.platform])}</span>
+      <span className="p7-admin__connection-meta">{carrier ? translate('Kurye servisi') : translate('{n} ürün eşlemesi eksik', { n: c.unmatched })}</span>
+      <span className="p7-admin__disclosure" aria-hidden="true">{translate('Ayarları düzenle')} <span>⌄</span></span>
     </summary>
     <form className="stack" onSubmit={submit(f => save('/platform', {
       platform: c.platform, remoteBranch: field(f, 'branch'), key: field(f, 'key') || undefined, enabled: checked(f, 'enabled'),
@@ -136,40 +135,40 @@ export function Connection({ p, c, api, save }: SettingsProps & { c: Platform; a
       ...(carrier ? { minutes: c.minutes ?? 15, alertMinutes: c.alertMinutes ?? 10, commissionBp: c.commissionBp ?? 0 }
         : { minutes: number(f, 'min'), alertMinutes: number(f, 'alert'), commissionBp: number(f, 'bp') }),
     }))}>
-      {usesBridge && <p className="hint">Her ürünü platform koduyla eşleştirin. Otomatik kabul açıksa siparişler siz onaylamadan aracı servise bildirilir.</p>}
-      <p className="hint">{carrier ? (configured ? 'Şubenizin kurye bağlantısını yönetin.' : 'Kurye çağırabilmek için bağlantı bilgilerini kaydedin.') : configured ? `Son sipariş: ${c.last ? new Date(c.last).toLocaleString('tr-TR') : 'henüz alınmadı'}.` : 'Sipariş almaya başlamadan önce erişim bilgilerini girip bağlantıyı kaydedin.'}</p>
+      {usesBridge && <p className="hint">{translate('Her ürünü platform koduyla eşleştirin. Otomatik kabul açıksa siparişler siz onaylamadan aracı servise bildirilir.')}</p>}
+      <p className="hint">{carrier ? (configured ? translate('Şubenizin kurye bağlantısını yönetin.') : translate('Kurye çağırabilmek için bağlantı bilgilerini kaydedin.')) : configured ? translate('Son sipariş: {tarih}.', { tarih: c.last ? new Date(c.last).toLocaleString(currentLocale()) : translate('henüz alınmadı') }) : translate('Sipariş almaya başlamadan önce erişim bilgilerini girip bağlantıyı kaydedin.')}</p>
       <div className="grid p7-admin__toggles">
         <label><input type="checkbox" name="enabled" checked={active} onChange={e => setActive(e.target.checked)} />
-          {carrier ? 'Kurye servisini kullan' : 'Bu kanaldan sipariş al'}</label>
-        {!carrier && <Check name="auto" label="Otomatik kabul" value={configured && !!c.autoAccept} />}
+          {carrier ? translate('Kurye servisini kullan') : translate('Bu kanaldan sipariş al')}</label>
+        {!carrier && <Check name="auto" label={translate('Otomatik kabul')} value={configured && !!c.autoAccept} />}
       </div>
       {usesBridge && <ServerWatch channel={c} active={active} saved={enabled && c.serverWatch === true} />}
       <div className="grid">
-        <label>Platform şube kodu<input name="branch" defaultValue={c.remoteBranch} required /></label>
-        <label>{usesBridge ? 'Aracı servis test anahtarı' : 'Erişim anahtarı'}<input type="password" autoComplete="new-password" name="key" required={!configured} placeholder={configured ? 'Kayıtlı anahtar korunur' : 'Bağlantı anahtarını girin'} /></label>
-        {carrier ? <p className="hint">Kurye bağlantısı siparişin hazırlık süresini ve uyarı ayarlarını değiştirmez. Kurye bedeli platform komisyonuna dahil edilmez.</p> : <>
-        <label>Varsayılan hazırlık (dk)<select name="min" defaultValue={c.minutes ?? 15}>{[10, 15, 20, 30].map(m => <option key={m}>{m}</option>)}</select></label>
-        <label>Yanıt uyarısı (dk)<input name="alert" type="number" min={1} max={180} defaultValue={c.alertMinutes ?? 10} required /></label>
-        <label>Komisyon (100 = %1)<input name="bp" type="number" min={0} max={10000} defaultValue={c.commissionBp ?? 0} required /></label>
+        <label>{translate('Platform şube kodu')}<input name="branch" defaultValue={c.remoteBranch} required /></label>
+        <label>{usesBridge ? translate('Aracı servis test anahtarı') : translate('Erişim anahtarı')}<input type="password" autoComplete="new-password" name="key" required={!configured} placeholder={configured ? translate('Kayıtlı anahtar korunur') : translate('Bağlantı anahtarını girin')} /></label>
+        {carrier ? <p className="hint">{translate('Kurye bağlantısı siparişin hazırlık süresini ve uyarı ayarlarını değiştirmez. Kurye bedeli platform komisyonuna dahil edilmez.')}</p> : <>
+        <label>{translate('Varsayılan hazırlık (dk)')}<select name="min" defaultValue={c.minutes ?? 15}>{[10, 15, 20, 30].map(m => <option key={m}>{m}</option>)}</select></label>
+        <label>{translate('Yanıt uyarısı (dk)')}<input name="alert" type="number" min={1} max={180} defaultValue={c.alertMinutes ?? 10} required /></label>
+        <label>{translate('Komisyon (100 = %1)')}<input name="bp" type="number" min={0} max={10000} defaultValue={c.commissionBp ?? 0} required /></label>
         </>}
       </div>
-      {!carrier && <details className="p7-admin__mapping"><summary>Ürün eşleştirmeleri · {mappings.length} tanımlı · {c.unmatched} eksik</summary>
-        <p className="hint">Dış platformdaki ürün kodunu şube kataloğundaki ürüne bağlayın. Eşleşmeyen sipariş kalemlerini kontrol edin.</p>
+      {!carrier && <details className="p7-admin__mapping"><summary>{translate('Ürün eşleştirmeleri')} · {translate('{n} tanımlı', { n: mappings.length })} · {translate('{n} eksik', { n: c.unmatched })}</summary>
+        <p className="hint">{translate('Dış platformdaki ürün kodunu şube kataloğundaki ürüne bağlayın. Eşleşmeyen sipariş kalemlerini kontrol edin.')}</p>
         {mappings.map((m, i) => <div className="row rule" key={i}>
-          <input required aria-label="Platform ürün kodu" placeholder="Platform ürün kodu" value={m.code} onChange={e => setMappings(mappings.map((x, n) => i === n ? { ...x, code: e.target.value } : x))} />
-          <select required aria-label="Katalog ürünü" value={m.itemId} onChange={e => setMappings(mappings.map((x, n) => i === n ? { ...x, itemId: e.target.value } : x))}>
-            <option value="">Katalogdan seçin</option>{p.items.map(it => <option key={it.id} value={it.id}>{it.name}</option>)}</select>
-          <button type="button" onClick={() => setMappings(mappings.filter((_, n) => i !== n))}>Kaldır</button>
+          <input required aria-label={translate('Platform ürün kodu')} placeholder={translate('Platform ürün kodu')} value={m.code} onChange={e => setMappings(mappings.map((x, n) => i === n ? { ...x, code: e.target.value } : x))} />
+          <select required aria-label={translate('Katalog ürünü')} value={m.itemId} onChange={e => setMappings(mappings.map((x, n) => i === n ? { ...x, itemId: e.target.value } : x))}>
+            <option value="">{translate('Katalogdan seçin')}</option>{p.items.map(it => <option key={it.id} value={it.id}>{it.name}</option>)}</select>
+          <button type="button" onClick={() => setMappings(mappings.filter((_, n) => i !== n))}>{translate('Kaldır')}</button>
         </div>)}
-        <button type="button" onClick={() => setMappings([...mappings, { code: '', itemId: '' }])}>+ Ürün eşlemesi ekle</button>
+        <button type="button" onClick={() => setMappings([...mappings, { code: '', itemId: '' }])}>{translate('+ Ürün eşlemesi ekle')}</button>
       </details>}
-      <div className="row p7-admin__actions"><button className="go">Ayarları kaydet</button>
+      <div className="row p7-admin__actions"><button className="go">{translate('Ayarları kaydet')}</button>
         <button type="button" disabled={!configured} onClick={async () => {
-          try { setTest((await api.post<{ ok: boolean }>('/test/' + c.platform, {})).ok ? 'Bağlantı başarılı.' : 'Bağlantı kurulamadı.'); }
-          catch (e) { setTest(usesBridge ? 'Bağlantı doğrulanamadı. Şube kodunu ve anahtarı kontrol edin.' : errorText(e)); }
-        }}>Bağlantıyı sına</button><span role="status" aria-live="polite">{test}</span>
+          try { setTest((await api.post<{ ok: boolean }>('/test/' + c.platform, {})).ok ? translate('Bağlantı başarılı.') : translate('Bağlantı kurulamadı.')); }
+          catch (e) { setTest(usesBridge ? translate('Bağlantı doğrulanamadı. Şube kodunu ve anahtarı kontrol edin.') : errorText(e)); }
+        }}>{translate('Bağlantıyı sına')}</button><span role="status" aria-live="polite">{test}</span>
       </div>
-      <small>Test başarısızsa platform şube kodunu ve erişim bilgisini gözden geçirin. Anahtar alanını boş bırakarak kayıtlı anahtarı koruyabilirsiniz.</small>
+      <small>{translate('Test başarısızsa platform şube kodunu ve erişim bilgisini gözden geçirin. Anahtar alanını boş bırakarak kayıtlı anahtarı koruyabilirsiniz.')}</small>
     </form>
   </details>;
 }
@@ -178,18 +177,18 @@ export function ChannelPrices({ p, save }: SettingsProps) {
   const [channel, setChannel] = useState('DELIVERY');
   const [search, setSearch] = useState('');
   return <section className="card stack" data-tour="f-kanal-fiyat">
-    <h2>Kanal fiyatları</h2>
+    <h2>{translate('Kanal fiyatları')}</h2>
     <div className="grid" data-tour="f-kanal-fiyat-suzgec">
-      <label>Satış kanalı<select value={channel} onChange={e => setChannel(e.target.value)}>
-        {Object.keys(p.labels).filter(c => !carriers[c]).map(c => <option key={c} value={c}>{p.labels[c]}</option>)}
-      </select></label><label>Ürün, seçenek veya menü bölümü<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>
+      <label>{translate('Satış kanalı')}<select value={channel} onChange={e => setChannel(e.target.value)}>
+        {Object.keys(p.labels).filter(c => !carriers[c]).map(c => <option key={c} value={c}>{translate(p.labels[c])}</option>)}
+      </select></label><label>{translate('Ürün, seçenek veya menü bölümü')}<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>
     </div>
-    <small>Fiyatlar kuruş cinsindendir. Alanı boş kaydederseniz şube fiyatı geçerli olur. Seçenek ve menü bölümlerinde yalnız fiyat farkını girin.</small>
+    <small>{translate('Fiyatlar kuruş cinsindendir. Alanı boş kaydederseniz şube fiyatı geçerli olur. Seçenek ve menü bölümlerinde yalnız fiyat farkını girin.')}</small>
     {p.targets.filter(t => t.name.toLocaleLowerCase('tr').includes(search.toLocaleLowerCase('tr'))).map(t => {
       const value = p.prices.find(r => r.channel === channel && r.target === t.target)?.price;
       return <form className="row spread rule" key={channel + t.target + value} onSubmit={submit(f => save('/prices', { channel, target: t.target, price: field(f, 'price') ? number(f, 'price') : null }))}>
-        <span>{t.name} · {fmtMoney(value ?? t.price)} {value == null ? '(varsayılan)' : ''}</span>
-        <div className="row"><input name="price" type="number" min={0} aria-label={t.name + ' kuruş'} defaultValue={value} placeholder={String(t.price)} /><button>Kaydet</button></div>
+        <span>{t.name} · {fmtMoney(value ?? t.price)} {value == null ? translate('(varsayılan)') : ''}</span>
+        <div className="row"><input name="price" type="number" min={0} aria-label={translate('{ad} kuruş', { ad: t.name })} defaultValue={value} placeholder={String(t.price)} /><button>{translate('Kaydet')}</button></div>
       </form>;
     })}
   </section>;
@@ -206,7 +205,7 @@ export function MenuSettings({ p, save, download, upload }: { download: (card?: 
   const [error, fail] = useState('');
   const [notice, info] = useState('');
   function picker(label: string, done: (url: string) => void) {
-    return <label>{label} yükle<input type="file" disabled={busy} accept="image/png,image/jpeg,image/webp" onChange={async e => {
+    return <label>{translate('{ad} yükle', { ad: label })}<input type="file" disabled={busy} accept="image/png,image/jpeg,image/webp" onChange={async e => {
       const file = e.target.files?.[0];
       e.target.value = '';
       if (!file) return;
@@ -223,89 +222,89 @@ export function MenuSettings({ p, save, download, upload }: { download: (card?: 
       showRequestPrice: checked(f, 'show'), validateProductRequest: checked(f, 'validate'), gps: checked(f, 'gps'), requireName: checked(f, 'requireName'), wifiQr: checked(f, 'wifiQr'),
       ...Object.fromEntries(['start', 'end', 'theme', 'color', 'instagram', 'facebook', 'website', 'wifi', 'social', 'reviews'].map(k => [k, field(f, k)])),
     }))}>
-      <h2>QR ve mobil menü</h2>
-      <small>Ürünler satış kataloğundan güncel okunur. Masadan siparişlerde varsayılan olarak garson onayı gerekir. Kiosk siparişleri doğrudan mutfağa gider. Yazdırma ayarlarında hızlı satışta mutfağa gönderimi açın.</small>
+      <h2>{translate('QR ve mobil menü')}</h2>
+      <small>{translate('Ürünler satış kataloğundan güncel okunur. Masadan siparişlerde varsayılan olarak garson onayı gerekir. Kiosk siparişleri doğrudan mutfağa gider. Yazdırma ayarlarında hızlı satışta mutfağa gönderimi açın.')}</small>
       <div className="grid" data-tour="c-qr-secenekler">
-        <Check name="published" label="Yayında" value={q.published} /><Check name="orders" label="Masadan sipariş" value={q.orders} />
-        <Check name="direct" label="Masadan doğrudan mutfağa gönder" value={!!q.direct} />
-        <Check name="kiosk" label="Kiosk siparişlerini aç" value={!!q.kiosk} />
-        <Check name="calls" label="Garson çağırma" value={q.calls} /><Check name="show" label="Fiyatları göster" value={q.showRequestPrice} />
-        <Check name="validate" label="Göndermeden önce müşteriye doğrulat" value={q.validateProductRequest} />
-        <Check name="gps" label="Şube konumunu doğrula" value={q.gps} />
-        <Check name="requireName" label="Siparişte ad zorunlu" value={!!q.requireName} />
-        <Check name="wifiQr" label="Wi-Fi karekodunu menüde göster" value={!!q.wifiQr} />
+        <Check name="published" label={translate('Yayında')} value={q.published} /><Check name="orders" label={translate('Masadan sipariş')} value={q.orders} />
+        <Check name="direct" label={translate('Masadan doğrudan mutfağa gönder')} value={!!q.direct} />
+        <Check name="kiosk" label={translate('Kiosk siparişlerini aç')} value={!!q.kiosk} />
+        <Check name="calls" label={translate('Garson çağırma')} value={q.calls} /><Check name="show" label={translate('Fiyatları göster')} value={q.showRequestPrice} />
+        <Check name="validate" label={translate('Göndermeden önce müşteriye doğrulat')} value={q.validateProductRequest} />
+        <Check name="gps" label={translate('Şube konumunu doğrula')} value={q.gps} />
+        <Check name="requireName" label={translate('Siparişte ad zorunlu')} value={!!q.requireName} />
+        <Check name="wifiQr" label={translate('Wi-Fi karekodunu menüde göster')} value={!!q.wifiQr} />
       </div>
-      <small>Wi-Fi karekodu şubenin Yazdırma ayarlarındaki Wi-Fi ağlarından üretilir; ağ adı ve şifre menüde herkese görünür.</small>
-      <small>Ad zorunluysa misafir yalnız adını yazar (telefon istenmez); ad mutfak fişinde ve adisyonda satır notunun başında görünür.</small>
-      <small>Bildirim alan terminaller · {p.receivers.join(', ') || 'Henüz yok'} · <a href="/panel/satis-ekrani/terminaller">Terminal tercihleri</a></small>
+      <small>{translate('Wi-Fi karekodu şubenin Yazdırma ayarlarındaki Wi-Fi ağlarından üretilir; ağ adı ve şifre menüde herkese görünür.')}</small>
+      <small>{translate('Ad zorunluysa misafir yalnız adını yazar (telefon istenmez); ad mutfak fişinde ve adisyonda satır notunun başında görünür.')}</small>
+      <small>{translate('Bildirim alan terminaller')} · {p.receivers.join(', ') || translate('Henüz yok')} · <a href="/panel/satis-ekrani/terminaller">{translate('Terminal tercihleri')}</a></small>
       <div className="grid">
-        <label>Mutfak açılışı<input type="time" name="start" defaultValue={q.start} required /></label>
-        <label>Mutfak kapanışı<input type="time" name="end" defaultValue={q.end} required /></label>
-        <label>Tema<select name="theme" defaultValue={q.theme}><option value="LIGHT">Açık</option><option value="DARK">Koyu</option>
-          <option value="OLIVE">Zeytin</option><option value="SEA">Deniz</option><option value="SPICE">Baharat</option></select></label>
-        <label>Vurgu rengi<input type="color" name="color" defaultValue={q.color} /></label>
+        <label>{translate('Mutfak açılışı')}<input type="time" name="start" defaultValue={q.start} required /></label>
+        <label>{translate('Mutfak kapanışı')}<input type="time" name="end" defaultValue={q.end} required /></label>
+        <label>{translate('Tema')}<select name="theme" defaultValue={q.theme}><option value="LIGHT">{translate('Açık|tema')}</option><option value="DARK">{translate('Koyu')}</option>
+          <option value="OLIVE">{translate('Zeytin')}</option><option value="SEA">{translate('Deniz')}</option><option value="SPICE">{translate('Baharat')}</option></select></label>
+        <label>{translate('Vurgu rengi')}<input type="color" name="color" defaultValue={q.color} /></label>
         {(['logo', 'cover'] as const).map(k => {
-          const label = k === 'logo' ? 'Logo' : 'Kapak';
+          const label = k === 'logo' ? translate('Logo') : translate('Kapak');
           const choose = (url: string) => setImages(prev => ({ ...prev, [k]: url }));
           return <div key={k} className="stack">
-            <label>{label}<select value={images[k]} onChange={e => choose(e.target.value)}><option value="">Görsel yok</option>
-              {images[k] && !p.items.some(i => i.imageUrl === images[k]) && <option value={images[k]}>Yüklenen görsel</option>}
+            <label>{label}<select value={images[k]} onChange={e => choose(e.target.value)}><option value="">{translate('Görsel yok')}</option>
+              {images[k] && !p.items.some(i => i.imageUrl === images[k]) && <option value={images[k]}>{translate('Yüklenen görsel')}</option>}
               {p.items.filter(i => i.imageUrl).map(i => <option value={i.imageUrl} key={i.id}>{i.name}</option>)}</select></label>
             {picker(label, choose)}
             {images[k] && <img className="photo" src={API_BASE + images[k]} alt={label} />}
           </div>;
         })}
-        <label>Instagram<input name="instagram" type="url" defaultValue={q.instagram} /></label>
-        <label>Facebook<input name="facebook" type="url" defaultValue={q.facebook} /></label>
-        <label>Web sitesi<input name="website" type="url" defaultValue={q.website} /></label>
-        <label>Konuk Wi-Fi bilgileri<input name="wifi" defaultValue={q.wifi} /></label>
-        <label>Sosyal bağlantı<input name="social" type="url" defaultValue={q.social} /></label>
-        <label>Google yorum bağlantısı<input name="reviews" type="url" defaultValue={q.reviews} /></label>
+        <label>{translate('Instagram')}<input name="instagram" type="url" defaultValue={q.instagram} /></label>
+        <label>{translate('Facebook')}<input name="facebook" type="url" defaultValue={q.facebook} /></label>
+        <label>{translate('Web sitesi')}<input name="website" type="url" defaultValue={q.website} /></label>
+        <label>{translate('Konuk Wi-Fi bilgileri')}<input name="wifi" defaultValue={q.wifi} /></label>
+        <label>{translate('Sosyal bağlantı')}<input name="social" type="url" defaultValue={q.social} /></label>
+        <label>{translate('Google yorum bağlantısı')}<input name="reviews" type="url" defaultValue={q.reviews} /></label>
       </div>
-      <small>Şube çalışma saatleri de uygulanır. Eşit saatler mutfak için ek kısıt koymaz. Wi-Fi bilgisi menüde herkese görünür.</small>
+      <small>{translate('Şube çalışma saatleri de uygulanır. Eşit saatler mutfak için ek kısıt koymaz. Wi-Fi bilgisi menüde herkese görünür.')}</small>
       {error && <p role="alert">{error}</p>}
-      <details id="kiosk" open={location.hash === '#kiosk'}><summary>Kiosk slaytları · {slides.length} / 12</summary>
-        <p>Boştayken görseller 6 saniyede bir değişir. En çok 2 MB, JPEG, PNG veya WebP.</p>
+      <details id="kiosk" open={location.hash === '#kiosk'}><summary>{translate('Kiosk slaytları')} · {slides.length} / 12</summary>
+        <p>{translate('Boştayken görseller 6 saniyede bir değişir. En çok 2 MB, JPEG, PNG veya WebP.')}</p>
         {slides.map((url, i) => <div key={url + i} className="row">
-          <img alt={'Slayt ' + (i + 1)} className="photo" src={API_BASE + url} />
+          <img alt={translate('Slayt {n}', { n: i + 1 })} className="photo" src={API_BASE + url} />
           <button type="button" disabled={!i} onClick={() => {
             const next = [...slides];
             [next[i - 1], next[i]] = [next[i], next[i - 1]];
             setSlides(next);
-          }}>Öne al</button>
-          <button type="button" onClick={() => setSlides(slides.filter((_, j) => j !== i))}>Kaldır</button>
+          }}>{translate('Öne al')}</button>
+          <button type="button" onClick={() => setSlides(slides.filter((_, j) => j !== i))}>{translate('Kaldır')}</button>
         </div>)}
-        {slides.length < 12 && picker('Slayt', url => setSlides(prev => [...prev, url]))}
+        {slides.length < 12 && picker(translate('Slayt'), url => setSlides(prev => [...prev, url]))}
       </details>
       <button type="button" onClick={() => {
         const added = p.items.filter(i => !products.some(x => x.itemId === i.id)).map((i, n) => ({
           itemId: i.id, rank: products.length + n, description: '', allergens: '', hidden: false,
         }));
         setProducts([...products, ...added]);
-        info(added.length + ' ürün eklendi. Önceki etiketler ve görünürlük korundu.');
-      }}>Satış kataloğundan içe aktar</button>
+        info(translate('{n} ürün eklendi. Önceki etiketler ve görünürlük korundu.', { n: added.length }));
+      }}>{translate('Satış kataloğundan içe aktar')}</button>
       {notice && <small role="status">{notice}</small>}
-      <details data-tour="c-qr-urunler"><summary>Ürün sırası, görünürlük ve alerjenler</summary>
+      <details data-tour="c-qr-urunler"><summary>{translate('Ürün sırası, görünürlük ve alerjenler')}</summary>
         {p.items.map((item, i) => {
           const r = products.find(x => x.itemId === item.id) ?? { itemId: item.id, hidden: false, rank: i, description: '', allergens: '', calories: undefined };
           return <div className="rule" key={item.id}><h3>{item.name}</h3><div className="grid">
-            <label><input type="checkbox" checked={r.hidden} onChange={e => update({ ...r, hidden: e.target.checked })} />Gizle</label>
-            <label>Sıra<input type="number" min={0} value={r.rank} onChange={e => update({ ...r, rank: Number(e.target.value) })} /></label>
-            <label>Ürün etiketi<input maxLength={48} value={r.tag ?? ''} onChange={e => update({ ...r, tag: e.target.value })} /></label>
-            <NoteKeyboard value={r.description} onChange={description => update({ ...r, description })} label="Açıklama"><label>Açıklama<input value={r.description} onChange={e => update({ ...r, description: e.target.value })} /></label></NoteKeyboard>
-            <label>Alerjenler<input value={r.allergens} onChange={e => update({ ...r, allergens: e.target.value })} /></label>
-            <label>Kalori<input type="number" min={0} value={r.calories ?? ''} onChange={e => update({ ...r, calories: e.target.value ? Number(e.target.value) : undefined })} /></label>
+            <label><input type="checkbox" checked={r.hidden} onChange={e => update({ ...r, hidden: e.target.checked })} />{translate('Gizle')}</label>
+            <label>{translate('Sıra')}<input type="number" min={0} value={r.rank} onChange={e => update({ ...r, rank: Number(e.target.value) })} /></label>
+            <label>{translate('Ürün etiketi')}<input maxLength={48} value={r.tag ?? ''} onChange={e => update({ ...r, tag: e.target.value })} /></label>
+            <NoteKeyboard value={r.description} onChange={description => update({ ...r, description })} label={translate('Açıklama')}><label>{translate('Açıklama')}<input value={r.description} onChange={e => update({ ...r, description: e.target.value })} /></label></NoteKeyboard>
+            <label>{translate('Alerjenler')}<input value={r.allergens} onChange={e => update({ ...r, allergens: e.target.value })} /></label>
+            <label>{translate('Kalori')}<input type="number" min={0} value={r.calories ?? ''} onChange={e => update({ ...r, calories: e.target.value ? Number(e.target.value) : undefined })} /></label>
           </div><ProductHours row={r} update={update} name={item.name} /></div>;
         })}
       </details>
-      <button className="go" disabled={busy} data-tour="c-qr-kaydet">Menüyü kaydet</button>
+      <button className="go" disabled={busy} data-tour="c-qr-kaydet">{translate('Menüyü kaydet')}</button>
     </form>
-    <section className="card stack" data-tour="c-qr-masa-kodlari"><div className="row spread"><h2>Kalıcı masa kodları</h2>
-      <div className="row"><button onClick={() => download()}>Toplu QR PDF indir</button><button onClick={() => download(undefined, 'zip')}>Toplu SVG indir (zip)</button></div></div>
-      <small>SVG vektördür; basımevinde istenen boyuta bozulmadan büyütülür. Zip her masa için ayrı SVG dosyası içerir.</small>
+    <section className="card stack" data-tour="c-qr-masa-kodlari"><div className="row spread"><h2>{translate('Kalıcı masa kodları')}</h2>
+      <div className="row"><button onClick={() => download()}>{translate('Toplu QR PDF indir')}</button><button onClick={() => download(undefined, 'zip')}>{translate('Toplu SVG indir (zip)')}</button></div></div>
+      <small>{translate('SVG vektördür; basımevinde istenen boyuta bozulmadan büyütülür. Zip her masa için ayrı SVG dosyası içerir.')}</small>
       <div className="row">{p.links.map(l => <div key={l.url} className="row"><a className="link" target="_blank" rel="noreferrer" href={l.url}>{l.name} ↗</a>
-        <button onClick={() => download(l.id ?? 'branch')}>{l.name} QR indir</button>
-        <button onClick={() => download(l.id ?? 'branch', 'svg')} aria-label={l.name + ' QR SVG indir'}>SVG</button></div>)}</div>
+        <button onClick={() => download(l.id ?? 'branch')}>{translate('{ad} QR indir', { ad: l.name })}</button>
+        <button onClick={() => download(l.id ?? 'branch', 'svg')} aria-label={translate('{ad} QR SVG indir', { ad: l.name })}>{translate('SVG')}</button></div>)}</div>
     </section>
   </>;
 }

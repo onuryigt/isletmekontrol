@@ -1,4 +1,5 @@
 import { useCallback, createContext, useContext, useSyncExternalStore } from 'react';
+import { currentLocale, format, splitContext, t as panelText, useInPanel, type Vars } from '../../i18n';
 import { POS_LANGUAGES, type PosLanguage } from '../../lib/posFloor';
 import { translate } from './terminalWords';
 
@@ -33,6 +34,23 @@ export function useLanguage() {
     },
   };
 }
+
+export type SharedText = (tr: string, second?: string | Vars) => string;
+export const turkishText: SharedText = (tr, second) => format(splitContext(tr).text, typeof second === 'object' ? second : undefined);
+
+/**
+ * Hem panelde hem terminalde çizilen bileşenlerin metni: panelde panelin dili;
+ * terminalde İngilizcesi verilmişse terminalin dili, verilmemişse Türkçe.
+ */
+export function useSharedText(): SharedText {
+  const inPanel = useInPanel();
+  const { t } = useLanguage();
+  return useCallback((tr, second) => {
+    if (inPanel) return panelText(tr, typeof second === 'object' ? second : undefined);
+    return typeof second === 'string' ? t(splitContext(tr).text, second) : turkishText(tr, second);
+  }, [inPanel, t]);
+}
+export const useSharedLocale = () => useInPanel() ? currentLocale() : 'tr-TR';
 
 export function localize<T extends { name: string; nameI18n?: Record<string, string> }>(items: T[], language: PosLanguage): T[] {
   return language === 'tr' ? items : items.map(i => i.nameI18n?.[language] ? { ...i, name: i.nameI18n[language] } : i);

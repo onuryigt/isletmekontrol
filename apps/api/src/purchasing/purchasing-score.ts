@@ -33,7 +33,8 @@ export function scoreOrderOf(o: ScoredOrder, units: Units, baseOf: Map<string, s
   for (const r of o.receipts) {
     for (const rl of r.lines) {
       const ol = o.lines.find((x) => x.id === rl.orderLineId);
-      if (ol?.unitPrice && Number(ol.unitPrice) > 0 && rl.unitPrice !== null) deviations.push(((Number(rl.unitPrice) - Number(ol.unitPrice)) / Number(ol.unitPrice)) * 1000);
+      const ordered = Number(ol?.exactUnitPrice ?? ol?.unitPrice ?? 0);
+      if (ordered > 0 && rl.unitPrice !== null) deviations.push(((Number(rl.exactUnitPrice ?? rl.unitPrice) - ordered) / ordered) * 1000);
     }
   }
   for (const m of o.matches) {

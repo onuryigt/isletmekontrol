@@ -12,7 +12,7 @@ import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
 
-import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail } from './helpers';
+import { as, createTestApp, signup, SignedUp, testEnv, uniqueEmail, secretScan } from './helpers';
 
 const DAY = 86_400_000;
 const today = new Date();
@@ -136,7 +136,7 @@ describe('personel ödemeleri ve tahmini maaş', () => {
       // Tutar işlem kaydına yazılmaz.
       const log = await db.query(`SELECT meta FROM audit_logs WHERE account_id = $1 AND action = 'staff_payment.created'`, [A.accountId]);
       expect(log.rows).toHaveLength(3);
-      expect(JSON.stringify(log.rows)).not.toMatch(/3000000|2000000|50000/);
+      expect(secretScan(log.rows)).not.toMatch(/3000000|2000000|50000/);
     });
 
     it('filtreler: kişi, tür, kalem, ödeme şekli, tarih, arama; sıralama', async () => {
@@ -441,5 +441,33 @@ describe('personel ödemeleri ve tahmini maaş', () => {
       expect(exp.body.staffLedgerDocuments).toHaveLength(2);
       expect(exp.body.staffLedgerDocuments[0].storageKey).toBeUndefined();
     });
+  });
+
+
+  it('emeklilik, mesai, prim ve diğer kalemleri ayrı toplanır, süzülür, bakiyeye ve dosyaya girer', async () => {
+    const kisi = await invite('Personel', [{ branchId: A.branchId }], 'Kalem Kişisi');
+    const add = (kind: string, category: string, amount: number) =>
+      api(A).post('/staff-payments').send({ membershipId: kisi.membershipId, kind, category, amount, entryDate: rel(-1), ...(kind === 'PAYMENT' ? { method: 'CASH' } : {}) }).expect(201);
+    await add('ACCRUAL', 'PENSION', 40_000);
+    await add('ACCRUAL', 'OVERTIME', 75_000);
+    await add('ACCRUAL', 'BONUS', 20_000);
+    await add('PAYMENT', 'OVERTIME', 25_000);
+    await add('PAYMENT', 'OTHER', 10_000);
+    const list = (await api(A).get(`/staff-payments?membershipId=${kisi.membershipId}`).expect(200)).body;
+    expect(list.totals).toEqual({ accrued: 135_000, paid: 35_000, balance: 100_000, count: 5 });
+    expect([...list.byCategory].sort((x: any, y: any) => x.category.localeCompare(y.category))).toEqual([
+      { category: 'BONUS', accrued: 20_000, paid: 0 },
+      { category: 'OTHER', accrued: 0, paid: 10_000 },
+      { category: 'OVERTIME', accrued: 75_000, paid: 25_000 },
+      { category: 'PENSION', accrued: 40_000, paid: 0 },
+    ]);
+    for (const [category, amounts] of [['PENSION', [40_000]], ['OVERTIME', [25_000, 75_000]], ['OTHER', [10_000]]] as const) {
+      const rows = (await api(A).get(`/staff-payments?membershipId=${kisi.membershipId}&category=${category}&sort=amount&dir=asc`).expect(200)).body.items;
+      expect(rows.map((r: any) => [r.category, r.amount])).toEqual(amounts.map((n) => [category, n]));
+    }
+    const balances = (await api(A).get('/staff-payments/balances').expect(200)).body.rows;
+    expect(balances.find((r: any) => r.membershipId === kisi.membershipId)).toMatchObject({ accrued: 135_000, paid: 35_000, balance: 100_000 });
+    const csv = (await api(A).get(`/staff-payments?membershipId=${kisi.membershipId}&format=csv`).expect(200)).text;
+    for (const row of ['Kalem Kişisi;Hak ediş;BES;400;', 'Kalem Kişisi;Hak ediş;Fazla mesai;750;', 'Kalem Kişisi;Ödeme;Diğer;;100']) expect(csv).toContain(row);
   });
 });

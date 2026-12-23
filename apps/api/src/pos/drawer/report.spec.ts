@@ -9,18 +9,25 @@ const day = '2026-04-05';
 const many = (rows: unknown[] = []) => ({ findMany: async () => rows });
 const none = { findUnique: async () => null, count: async () => 0 };
 
+/** Rapor kalem, ödeme ve teslimatı ayrı birleşimlerle okur; sahte veritabanı sorguyu tablosundan tanır. */
+const sql = (tables: { items?: unknown[]; tenders?: unknown[]; deliveries?: unknown[]; payments?: unknown[]; refunds?: unknown[] }) => async (query: Prisma.Sql) => {
+  const table = [['JOIN sale_items', 'items'], ['JOIN sale_payments', 'tenders'], ['FROM pos_refunds', 'refunds'], ['JOIN pos_ticket_payments', 'payments'], ['JOIN pos_deliveries', 'deliveries']]
+    .find(([text]) => query.text.includes(text))![1];
+  return tables[table as keyof typeof tables] ?? [];
+};
+
 describe('X ve Z dökümü', () => {
   it('kuver, zayi, ikram maliyeti, kupon, tartılı ürün ve paket aynı satıştan okunur', async () => {
-    const sale = { type: 'SALE' as const, staffName: 'Görevli', tableName: 'Masa', openedAt: new Date(+now - 5400000), closedAt: now, source: { kind: 'POS' }, externalId: 'a', soldAt: now, guestCount: 3,
-      total: 1600, serviceCharge: 600, nonRevenueTotal: 0, treatTotal: 100, discountTotal: 300,
-      items: [{ productKey: 'p', total: 1000, quantity: 0.125 }], payments: [{ method: 'CASH' }] };
+    const sale = { id: 's', type: 'SALE' as const, currency: 'TRY', staffName: 'Görevli', tableName: 'Masa', openedAt: new Date(+now - 5400000), closedAt: now, source: { kind: 'POS' }, externalId: 'a', soldAt: now, guestCount: 3,
+      total: 1600, serviceCharge: 600, nonRevenueTotal: 0, treatTotal: 100, discountTotal: 300 };
     const waste = { type: 'WASTE_LINE', actorName: 'Görevli', amount: 350, payload: { name: 'Ürün', quantity: 2, reason: 'Döküldü' } };
     const tx = {
       posTicket: { findMany: async ({ where }: { where: { closedAt?: unknown } }) => where.closedAt ?
-        [{ id: 'a', serviceChargeType: 'PER_GUEST', serviceChargeValue: 200, deliveries: [{ channel: 'MOBILE' }],
+        [{ id: 'a', serviceChargeType: 'PER_GUEST', serviceChargeValue: 200,
           promoNotes: [{ applied: true, name: 'Deneme', mode: 'COUPON', amount: 300 }] }] : [] },
-      sale: many([sale]), posTicketPayment: { ...many(), groupBy: async () => [], ...none },
-      posRefund: none, $queryRaw: async () => [], posAccountEntry: many(), posMenuItem: many([{ productKey: 'p' }]),
+      business: { findUniqueOrThrow: async () => ({ currency: 'TRY' }) }, sale: many([sale]), posTicketPayment: { ...many(), groupBy: async () => [], ...none },
+      posRefund: none, $queryRaw: sql({ items: [{ saleId: 's', productKey: 'p', total: 1000, quantity: 0.125 }], tenders: [{ saleId: 's', method: 'CASH' }],
+        deliveries: [{ ticketId: 'a', channel: 'MOBILE' }] }), posAccountEntry: many(), posMenuItem: many([{ productKey: 'p' }]),
       posTicketEvent: many([waste,waste,{ type: 'TREAT', amount: 100, payload: { cost: 65 } }]),
       posOpsPolicy: none, posSettings: none, posApprovalRequest: none, posCourierShift: none,
     };
@@ -39,25 +46,25 @@ describe('X ve Z dökümü', () => {
   });
 
   it('aynı adlı satıcılar, zayi işlemini yapan ve tahsilatı alan üyeler tek raporda ayrı kalır', async () => {
-    const sale = { type: 'SALE', staffName: 'Ece', source: { kind: 'POS' }, soldAt: now, externalId: 'b',
-      total: 100, nonRevenueTotal: 0, treatTotal: 0, discountTotal: 0, items: [], payments: [] };
-    const payment = { ticket: { number: 1, deliveries: [] }, name: 'Kart', takenByName: 'Ece', amount: 100, createdAt: now };
+    const sale = { type: 'SALE', currency: 'TRY', staffName: 'Ece', source: { kind: 'POS' }, soldAt: now, externalId: 'b',
+      total: 100, nonRevenueTotal: 0, treatTotal: 0, discountTotal: 0 };
+    const payment = { number: 1, courierShift: false, name: 'Kart', takenByName: 'Ece', amount: 100, createdAt: now };
     const tx = {
-      posTicket: many(), sale: many([
+      posTicket: many(), business: { findUniqueOrThrow: async () => ({ currency: 'TRY' }) }, sale: many([
         { ...sale, staffMembershipId: 'private-b', total: 200 },
         { ...sale, staffMembershipId: 'private-a', staffName: 'Eski', soldAt: new Date(+now - 60000) },
         { ...sale, staffMembershipId: 'private-a' },
       ]),
-      posTicketPayment: { ...many([
-        { ...payment, takenByMembershipId: 'private-a' }, { ...payment, takenByMembershipId: 'private-b' },
-        { ...payment, takenByMembershipId: 'private-a', takenByName: 'Eski', createdAt: new Date(+now - 60000) },
-      ]), ...none, groupBy: async () => [] },
+      posTicketPayment: { ...none, groupBy: async () => [] },
       posTicketEvent: many([
         { type: 'WASTE_LINE', actorName: 'Ece', membershipId: 'private-b', amount: 70, createdAt: now },
         { type: 'DISCOUNT', actorName: 'Ece · 1', membershipId: 'private-c', amount: 50, createdAt: now },
         { type: 'WASTE_LINE', actorName: 'Ece', membershipId: null, amount: 30, createdAt: now },
       ]),
-      $queryRaw: async () => [], posRefund: none, posAccountEntry: many(), posMenuItem: many(),
+      $queryRaw: sql({ payments: [
+        { ...payment, takenByMembershipId: 'private-a' }, { ...payment, takenByMembershipId: 'private-b' },
+        { ...payment, takenByMembershipId: 'private-a', takenByName: 'Eski', createdAt: new Date(+now - 60000) },
+      ] }), posRefund: none, posAccountEntry: many(), posMenuItem: many(),
       posOpsPolicy: none, posSettings: none, posApprovalRequest: none, posCourierShift: none,
     };
     const { stats } = await report(tx as never, { from: now, to: now, day, site: { tz: 'Europe/Istanbul' } } as never, now);
@@ -80,19 +87,23 @@ describe('X ve Z dökümü', () => {
     const from = new Date('2026-04-05T03:00:00Z');
     const to = new Date('2026-04-06T03:00:00Z');
     const refunds = [{ kind: 'CARD', amount: 500, status: 'SUCCESS' }, { kind: 'CASH', amount: 100, status: 'SUCCESS' }];
-    const query = jest.fn(async (_sql: Prisma.Sql) => refunds.map(payment => ({ payments: [payment] })));
+    const query = jest.fn(sql({ refunds: refunds.map(payment => ({ payments: [payment] })) }));
     const tx = {
-      posTicket: many(), sale: many(), posTicketPayment: { ...many(), ...none, groupBy: async () => [] },
+      posTicket: many(), business: { findUniqueOrThrow: async () => ({ currency: 'TRY' }) }, sale: many(), posTicketPayment: { ...many(), ...none, groupBy: async () => [] },
       $queryRaw: query, posRefund: none, posAccountEntry: many(), posMenuItem: many(), posTicketEvent: many(),
       posOpsPolicy: none, posSettings: none, posApprovalRequest: none, posCourierShift: none,
     };
     const { stats } = await report(tx as never, { from, to, day, site: { id: 'şube', tz: 'Europe/Istanbul' } } as never, now,
       { terminalId: 'kasa', memberId: 'personel' });
-    const sql = query.mock.calls[0][0];
-    expect(sql.text).toMatch(/LEFT JOIN sales s ON s.id = r.sale_id/);
-    expect(sql.text).toMatch(/COALESCE\(s.sold_at, r.created_at\) >= \$2\s+AND COALESCE\(s.sold_at, r.created_at\) < \$3/);
-    expect(sql.text).toMatch(/r.terminal_id = \$4::uuid\s+AND r.by_membership_id = \$5::uuid/);
-    expect(sql.values).toEqual(['şube', from, to, 'kasa', 'personel']);
+    const text = (part: string) => query.mock.calls.map(([q]) => q).find(q => q.text.includes(part))!;
+    const paid = text('JOIN pos_ticket_payments');
+    expect(paid.text).toMatch(/COALESCE\(y.settled_at, y.created_at\) >= \$4 AND COALESCE\(y.settled_at, y.created_at\) < \$5/);
+    expect(paid.values).toEqual(['şube', 'SUCCESS', 'PENDING_DEVICE_VOID', from, to, 'kasa', 'personel']);
+    const refund = text('FROM pos_refunds');
+    expect(refund.text).toMatch(/LEFT JOIN sales s ON s.id = r.sale_id/);
+    expect(refund.text).toMatch(/COALESCE\(s.sold_at, r.created_at\) >= \$2\s+AND COALESCE\(s.sold_at, r.created_at\) < \$3/);
+    expect(refund.text).toMatch(/r.terminal_id = \$4::uuid\s+AND r.by_membership_id = \$5::uuid/);
+    expect(refund.values).toEqual(['şube', from, to, 'kasa', 'personel']);
     expect(stats.refunds).toEqual(refunds);
   });
 
@@ -119,7 +130,7 @@ describe('X ve Z dökümü', () => {
     const count = declaration({ sessionId: 'a', cash: 1560, banks: [{ name: 'Bir',amount: 750 }], mobile: 510, carryOver: 0 },system);
     await saveClosing(tx as never, {} as never, { opening: 1000, businessDate: new Date(day) } as never,
       { payments, refunds, collections, revenue: 1700, receiptTotal: 1800 } as never,system,count,0,
-      { from: now.toISOString(), to: new Date(+now + 86400000).toISOString(), status: 'PENDING', expected: 1800, devices: [] },now);
+      { from: now.toISOString(), to: new Date(+now + 86400000).toISOString(), status: 'PENDING', expected: 1800, devices: [] },now,null);
     expect(tx.posDayClose.create).toHaveBeenCalledWith({ data: expect.objectContaining({ cashTotal: 800,cardTotal: 500,total: 1800 }) });
     expect(tx.cashClosing.create).toHaveBeenCalledWith({ data: expect.objectContaining({
       systemSnapshot: expect.objectContaining({ cashAdjustment: -160, byLine: { CASH: 800, CARD: 500, ONLINE: 500 }, totalDiff: 0 }),

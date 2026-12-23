@@ -95,7 +95,7 @@ describe('ödemeleri kalemlere dağıtma', () => {
 });
 
 describe('ciro kaynağı: kasa ve elle giriş asla toplanmaz', () => {
-  const till = { net: 50_000, receipts: 12, payments: [{ method: 'CASH', label: null, amount: 50_000 }] };
+  const till = { net: 50_000, received: 50_000, receipts: 12, payments: [{ method: 'CASH', label: null, amount: 50_000 }] };
   const manual = { total: 70_000, lines: [{ lineId: 'cash', amount: 70_000 }] };
 
   it('kasa verisi varsa kasa; elle giriş sayılmaz ve bildirilir', () => {
@@ -105,13 +105,13 @@ describe('ciro kaynağı: kasa ve elle giriş asla toplanmaz', () => {
 
   it('kasa verisi yoksa elle giriş; ikisi de yoksa veri yok', () => {
     expect(resolveRevenue(null, manual)).toEqual({ source: 'MANUAL', net: 70_000, receipts: null, manualIgnored: false });
-    expect(resolveRevenue({ net: 0, receipts: 0, payments: [] }, manual).source).toBe('MANUAL');
+    expect(resolveRevenue({ net: 0, received: 0, receipts: 0, payments: [] }, manual).source).toBe('MANUAL');
     expect(resolveRevenue(null, null)).toEqual({ source: 'NONE', net: null, receipts: null, manualIgnored: false });
     expect(systemByLine(LINES, null, null)).toBeNull();
   });
 
   it('ödemeler fiş toplamını tutmuyorsa fark kaleme bağlanamayan sayılır', () => {
-    const s = systemByLine(LINES, { net: 50_000, receipts: 3, payments: [{ method: 'CASH', label: null, amount: 48_000 }] }, null)!;
+    const s = systemByLine(LINES, { net: 50_000, received: 50_000, receipts: 3, payments: [{ method: 'CASH', label: null, amount: 48_000 }] }, null)!;
     expect(s.byLine.get('cash')).toBe(48_000);
     expect(s.unallocated).toBe(2_000);
   });

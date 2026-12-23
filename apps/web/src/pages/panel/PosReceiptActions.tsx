@@ -101,7 +101,7 @@ function usePanelMethods(branchId: string, given: PanelMethod[] | undefined, ena
 }
 
 /** Fiş ayrıntısının POS bölümü. Fiş POS adisyonu değilse ya da okunamıyorsa sessizce bilgi verir. */
-export function PosReceiptActions({ saleId, branchId }: { saleId: string; branchId: string }) {
+export function PosReceiptActions({ saleId, branchId, currency: saleCurrency }: { saleId: string; branchId: string; currency?: string | null }) {
   const q = useAdminTicket(saleId, true);
   const [confirmClose, setConfirmClose] = useState('');
   const [adding, setAdding] = useState(false);
@@ -125,10 +125,11 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
   }
   const data = q.data!;
   const t = data.ticket;
+  const currency = data.currency ?? saleCurrency;
   const panel = data.panel;
   const can = panel?.can ?? { addPayment: false, close: false, removeLine: false, reopen: false, voidPayment: false };
   const rest = remainingOf(t);
-  const blocker = closeBlocker(t);
+  const blocker = closeBlocker(t, currency);
   const locked = !!panel?.closingLocked;
   const open = t.status === 'OPEN';
   const addBlocker = !can.addPayment ? translate('Ödeme alma yetkiniz yok.') : locked ? translate('Günün kasa kapanışı onaylı.') : !open ? translate('Adisyon açık değil; önce yeniden açın.') : rest <= 0 ? translate('Kalan tutar yok.') : null;
@@ -150,12 +151,12 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
         {t.payments.some((p) => p.matchStatus === 'UNMATCHED') && <StatusBadge status="behind" label={translate('Kart ödemesi eşlenecek (Ödeme raporları)')} />}
       </Stack>
       <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(5, 1fr)' }, gap: 2, m: 0 }}>
-        <Fact label={translate('Toplam')} value={fmtMoney(t.total)} />
-        <Fact label={translate('Ödenen')} value={fmtMoney(t.paidTotal)} />
-        <Fact label={translate('Kalan')} value={fmtMoney(rest)} strong={rest > 0} />
-        {(t.pendingTotal ?? 0) > 0 && <Fact label={translate('Bekleyen')} value={fmtMoney(t.pendingTotal!)} />}
-        {(t.tipTotal ?? 0) > 0 && <Fact label={translate('Bahşiş')} value={`${fmtMoney(t.tipTotal!)} (toplama girmez)`} />}
-        {(t.refundedTotal ?? 0) > 0 && <Fact label={translate('İade')} value={fmtMoney(t.refundedTotal!)} />}
+        <Fact label={translate('Toplam')} value={fmtMoney(t.total, currency)} />
+        <Fact label={translate('Ödenen')} value={fmtMoney(t.paidTotal, currency)} />
+        <Fact label={translate('Kalan')} value={fmtMoney(rest, currency)} strong={rest > 0} />
+        {(t.pendingTotal ?? 0) > 0 && <Fact label={translate('Bekleyen')} value={fmtMoney(t.pendingTotal!, currency)} />}
+        {(t.tipTotal ?? 0) > 0 && <Fact label={translate('Bahşiş')} value={`${fmtMoney(t.tipTotal!, currency)} (toplama girmez)`} />}
+        {(t.refundedTotal ?? 0) > 0 && <Fact label={translate('İade')} value={fmtMoney(t.refundedTotal!, currency)} />}
       </Box>
       {locked && (
         <Alert severity="warning" sx={{ mt: 2 }}>
@@ -165,7 +166,7 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
       <ErrorAlert error={close.error ?? restore.error} />
       <ConfirmDialog open={confirmClose === t.id && open && !blocker && can.close}
         title={translate('Adisyon #{no} kapatılsın mı?', { no: t.number })}
-        text={translate('{tutar} tutarındaki adisyonun kalan bakiyesi yok. Kapatma işlemi günlüğe kaydedilecek.', { tutar: fmtMoney(t.total) })}
+        text={translate('{tutar} tutarındaki adisyonun kalan bakiyesi yok. Kapatma işlemi günlüğe kaydedilecek.', { tutar: fmtMoney(t.total, currency) })}
         confirmLabel={translate('Kapatmayı onayla')} busy={close.isPending} error={close.error}
         onClose={() => setConfirmClose('')}
         onConfirm={() => close.mutate(t.id, { onSuccess: () => setConfirmClose('') })} />
@@ -234,16 +235,16 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
                     <TableCell>{p.source ? (PAYMENT_SOURCE_TEXT[p.source] ? translate(PAYMENT_SOURCE_TEXT[p.source]) : p.source) : '–'}</TableCell>
                     <TableCell>{p.takenByName ?? '–'}</TableCell>
                     <TableCell align="right" sx={numeric}>
-                      {fmtMoney(p.amount)}
+                      {fmtMoney(p.amount, currency)}
                       {(p.tip ?? 0) > 0 && (
                         <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}>
-                          + {translate('{tutar} bahşiş', { tutar: fmtMoney(p.tip!) })}
+                          + {translate('{tutar} bahşiş', { tutar: fmtMoney(p.tip!, currency) })}
                         </Box>
                       )}
                     </TableCell>
                     <TableCell align="right">
                       {voidable ? (
-                        <Button size="small" color="error" onClick={() => setReasonFor({ kind: 'void', ticketId: t.id, paymentId: p.id, label: `${p.name} ${fmtMoney(p.amount)}` })} aria-label={translate('{name} ödemesini sil', { name: p.name })}>
+                        <Button size="small" color="error" onClick={() => setReasonFor({ kind: 'void', ticketId: t.id, paymentId: p.id, label: `${p.name} ${fmtMoney(p.amount, currency)}` })} aria-label={translate('{name} ödemesini sil', { name: p.name })}>
                           {translate('Sil')}
                         </Button>
                       ) : (
@@ -302,7 +303,7 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
                       {(l.refundedQuantity ?? 0) > 0 && ' ' + translate('(iade {n})', { n: l.refundedQuantity ?? 0 })}
                     </TableCell>
                     <TableCell align="right" sx={numeric}>
-                      {fmtMoney(l.netTotal ?? l.displayTotal ?? l.total)}
+                      {fmtMoney(l.netTotal ?? l.displayTotal ?? l.total, currency)}
                     </TableCell>
                     <TableCell align="right">
                       <Stack direction="row" spacing={0.5} justifyContent="flex-end" flexWrap="wrap" useFlexGap>
@@ -356,7 +357,7 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
                         {fmtNumber(r.quantity, 3)}
                       </TableCell>
                       <TableCell align="right" sx={numeric}>
-                        {fmtMoney(r.total)}
+                        {fmtMoney(r.total, currency)}
                       </TableCell>
                       <TableCell>
                         {r.byName ?? '–'}
@@ -398,7 +399,7 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
                     {r.kind === 'FULL' ? translate('Tam iade') : translate('Kısmi iade')}
                     {r.seq ? ` #${r.seq}` : ''}
                   </Typography>
-                  <Typography sx={{ fontWeight: 600, fontSize: 14, ...numeric }}>{fmtMoney(r.amount)}</Typography>
+                  <Typography sx={{ fontWeight: 600, fontSize: 14, ...numeric }}>{fmtMoney(r.amount, currency)}</Typography>
                 </Stack>
                 <Typography variant="body2" color="text.secondary">
                   {[r.byName, fmtDateTime(r.createdAt), r.reason].filter(Boolean).join(' · ')}
@@ -426,7 +427,7 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
               <Box aria-hidden sx={(th) => ({ position: 'absolute', left: -21, top: 6, width: 8, height: 8, borderRadius: '50%', bgcolor: e.panel ? dsOf(th).accent : dsOf(th).ink3 })} />
               <Stack direction="row" spacing={1} alignItems="baseline" flexWrap="wrap" useFlexGap>
                 <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{eventText(e)}</Typography>
-                {e.amount !== null && e.amount !== undefined && e.amount !== 0 && <Typography sx={{ fontSize: 13, ...numeric }}>{fmtMoney(e.amount)}</Typography>}
+                {e.amount !== null && e.amount !== undefined && e.amount !== 0 && <Typography sx={{ fontSize: 13, ...numeric }}>{fmtMoney(e.amount, currency)}</Typography>}
                 {e.panel && <StatusBadge status="info" label={translate('Panel')} />}
               </Stack>
               <Typography variant="body2" color="text.secondary">
@@ -439,9 +440,9 @@ export function PosReceiptActions({ saleId, branchId }: { saleId: string; branch
         </Box>
       )}
 
-      {adding && <AddPaymentDrawer ticket={t} branchId={branchId} given={data.paymentMethods} remaining={rest} onClose={() => setAdding(false)} />}
+      {adding && <AddPaymentDrawer ticket={t} branchId={branchId} currency={currency} given={data.paymentMethods} remaining={rest} onClose={() => setAdding(false)} />}
       {reasonFor && <ReasonDialog target={reasonFor} onClose={() => setReasonFor(null)} />}
-      {changing && <PosLineProductDialog target={changing} onClose={() => setChanging(null)} />}
+      {changing && <PosLineProductDialog target={changing} currency={currency} onClose={() => setChanging(null)} />}
     </Box>
   );
 }
@@ -477,8 +478,9 @@ function DisabledHint({ hint, children }: { hint: string | null; children: React
 
 // ---- Ödeme ekle çekmecesi ----
 
-function AddPaymentDrawer({ ticket, branchId, given, remaining, onClose }: { ticket: AdminTicket; branchId: string; given: { id: string; name: string; kind: string; archived?: boolean }[] | undefined; remaining: number; onClose(): void }) {
+function AddPaymentDrawer({ ticket, branchId, currency, given, remaining, onClose }: { ticket: AdminTicket; branchId: string; currency?: string | null; given: { id: string; name: string; kind: string; archived?: boolean }[] | undefined; remaining: number; onClose(): void }) {
   const methods = usePanelMethods(branchId, given, true);
+  const foreign = currency && currency !== 'TRY';
   const [methodId, setMethodId] = useState('');
   const [amount, setAmount] = useState(kurusText(remaining));
   const [note, setNote] = useState('');
@@ -490,8 +492,8 @@ function AddPaymentDrawer({ ticket, branchId, given, remaining, onClose }: { tic
     e.preventDefault();
     const k = positiveKurus(amount);
     if (!picked) return setProblem(translate('Ödeme yöntemi seçin.'));
-    if (k === null) return setProblem(translate('Tutarı TL olarak yazın (ör. 120 ya da 85,50).'));
-    if (k > remaining) return setProblem(translate('Tutar kalandan ({kalan}) fazla olamaz.', { kalan: fmtMoney(remaining) }));
+    if (k === null) return setProblem(foreign || currency === '' ? translate('Geçerli bir tutar yazın (ör. 250 ya da 99,90).') : translate('Tutarı TL olarak yazın (ör. 120 ya da 85,50).'));
+    if (k > remaining) return setProblem(translate('Tutar kalandan ({kalan}) fazla olamaz.', { kalan: fmtMoney(remaining, currency) }));
     setProblem(null);
     save.mutate({ paymentMethodId: picked, amount: k, note: note.trim() || null }, { onSuccess: onClose });
   };
@@ -502,7 +504,7 @@ function AddPaymentDrawer({ ticket, branchId, given, remaining, onClose }: { tic
           {translate('Ödeme ekle')}
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          {translate('Adisyon #{no} · kalan {kalan}. Ödeme "Panel" kaynağıyla kaydedilir ve olay günlüğüne yazılır.', { no: ticket.number, kalan: fmtMoney(remaining) })}
+          {translate('Adisyon #{no} · kalan {kalan}. Ödeme "Panel" kaynağıyla kaydedilir ve olay günlüğüne yazılır.', { no: ticket.number, kalan: fmtMoney(remaining, currency) })}
         </Typography>
         <Stack spacing={2}>
           {methods.pending ? (
@@ -517,7 +519,7 @@ function AddPaymentDrawer({ ticket, branchId, given, remaining, onClose }: { tic
             </TextField>
           )}
           <ErrorAlert error={methods.error} />
-          <TextField label={translate('Tutar (TL)')} value={amount} onChange={(e) => setAmount(e.target.value)} required slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} helperText={translate('Kalanın tamamı önerilir; kısmi ödeme de olur.')} />
+          <TextField label={currency === '' ? translate('Tutar') : foreign ? `${translate('Tutar')} (${currency})` : translate('Tutar (TL)')} value={amount} onChange={(e) => setAmount(e.target.value)} required slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 14 } }} helperText={translate('Kalanın tamamı önerilir; kısmi ödeme de olur.')} />
           <TextField label={translate('Not')} value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} multiline minRows={2} helperText={translate('İsteğe bağlı. Örn. müşteri havaleyle ödedi.')} />
           {problem && (
             <Alert severity="error" role="alert">

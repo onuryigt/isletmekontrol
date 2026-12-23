@@ -3,6 +3,7 @@
  * izinler ve doğum günleri, son muhasebe kayıtları. Tipler burada (pano.ts
  * ve ortak api/types.ts dosyalarıyla çakışmasın).
  */
+import type { SalesCurrency } from '../api/types';
 import { type PanoFilter, qs } from './pano';
 import { useAccountQuery } from './queries';
 import { dateFormat, t, tx } from '../i18n';
@@ -24,7 +25,7 @@ export interface PulseLine {
   unknown: string[];
 }
 
-export interface StockPulse {
+export interface StockPulse extends SalesCurrency {
   period: { from: string; to: string; label: string; includesToday: boolean };
   asOf: string;
   costAvailable: boolean;
@@ -99,7 +100,7 @@ export const useRecentEntries = (branchId?: string, enabled = true) =>
   useAccountQuery<RecentEntries>('pano-recent-entries', `/overview/recent-entries${qs({ branchId })}`, enabled, [branchId]);
 
 /** Pano sorgularının adları: tazelik rozeti bunları birlikte tazeler. */
-export const PANO_QUERY_NAMES = ['pano-period', 'pano-freshness', 'pano-stock-pulse', 'pano-people', 'pano-recent-entries', 'stock-overview', 'activity'];
+export const PANO_QUERY_NAMES = ['pano-period', 'pano-freshness', 'pano-stock-pulse', 'pano-people', 'pano-recent-entries', 'stock-overview', 'activity', 'sales-report'];
 
 /** Kapsama notu: "12/15 kalemin maliyeti biliniyor". */
 export const coverageText = (c: { items: number; known: number }) => `${c.known}/${c.items} kalemin maliyeti biliniyor`;

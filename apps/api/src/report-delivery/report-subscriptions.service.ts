@@ -17,6 +17,7 @@ import { Prisma, type ReportSubscription } from '@prisma/client';
 
 import { Access, type BranchRef } from '../access/access';
 import { AccessService } from '../access/access.service';
+import { seesMember } from '../access/member-visibility';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { franchiseDaily } from '../franchise-office/franchise-daily';
@@ -27,6 +28,7 @@ import { businessModelOf } from '../accounts/business-model';
 import type { DepthQueryDto } from '../sales/dto';
 import { buildNetwork, treatLimits } from '../sales/network-reports';
 import { loadThresholds } from '../sales/sales-report-settings';
+import { comparable, type CurrencyInfo, moneyUnit, settingDiffers, storedCurrencies } from '../sales/currency';
 import { SalesBudgetsService } from '../sales/budgets.service';
 import { MONTH_LABELS } from '../sales/budgets';
 import type { WorkingHoursQueryDto } from '../workforce/phase41.dto';
@@ -64,6 +66,15 @@ interface Recipient {
   memberId: string | null;
   name: string | null;
 }
+
+const SELECTABLE_SELECT = {
+  id: true,
+  userId: true,
+  user: { select: { fullName: true, email: true } },
+  role: { select: { name: true, isOwner: true, permissions: { where: { permission: 'SALES_VIEW' }, select: { scope: true } } } },
+  units: { select: { businessId: true, branchId: true, branch: { select: { businessId: true } } } },
+} satisfies Prisma.MembershipSelect;
+type SelectableMember = Prisma.MembershipGetPayload<{ select: typeof SELECTABLE_SELECT }>;
 
 interface Normalized {
   name: string;
@@ -105,8 +116,8 @@ export class ReportSubscriptionsService {
     };
   }
 
-  /** Hesap sahibi ve satış yöneticisi bütün abonelikleri, diğerleri yalnız kendininkini görür. */
-  private seesAll(access: Access) {
+  /** Görebildiği (`visible`) her aboneliği yönetebilir mi? */
+  private managesVisible(access: Access) {
     return access.isOwner || access.has('SALES_MANAGE');
   }
 
@@ -114,26 +125,62 @@ export class ReportSubscriptionsService {
     return access.isOwner || access.has('SALES_MANAGE');
   }
 
-  private visible(access: Access): Prisma.ReportSubscriptionWhereInput {
-    return this.seesAll(access) ? {} : { ownerUserId: access.userId };
+  /**
+   * Hesap kapsamındaki satış yöneticisi bütün abonelikleri, dar kapsamlı olan
+   * kendininkileri ve kapsadığı işletme ile şubelerinkileri, diğerleri yalnız
+   * kendininkini görür. İşletmesi seçilmemiş abonelik birden çok işletmenin
+   * cirosunu taşıyabilir: yalnız hesabın her işletmesini kapsayana görünür.
+   */
+  private async visible(tx: Tx, access: Access): Promise<Prisma.ReportSubscriptionWhereInput> {
+    const own = { ownerUserId: access.userId };
+    const businessIds = access.isOwner ? 'ALL' : access.visibleBusinessIds('SALES_MANAGE');
+    if (businessIds === 'ALL') return {};
+    if (!businessIds) return own;
+    const branches = await tx.branch.findMany({ where: access.branchWhere('SALES_MANAGE')!, select: { id: true } });
+    const outside = await tx.business.count({ where: { id: { notIn: businessIds } } });
+    return {
+      OR: [
+        own,
+        { branchId: { in: branches.map((b) => b.id) } },
+        { branchId: null, businessId: { in: businessIds } },
+        ...(outside ? [] : [{ branchId: null, businessId: null }]),
+      ],
+    };
   }
 
-  /** Alıcı olarak seçilebilecek işletme kullanıcıları: etkin üyeler ve satışları görüp göremedikleri. */
+  /**
+   * Alıcı olarak seçilebilecek işletme kullanıcıları: üye listesindeki kuralla
+   * görülebilen etkin üyeler. Kapsam dışındaki kişi yalnız, açılabilen bir
+   * abonelikte zaten alıcıysa döner (`savedOnly`); ad ve e-postası o aboneliğin
+   * önizlemesinde de yazar, rolü verilmez. Böylece kayıtlı abonelik
+   * düzenlenirken alıcı kaybolmaz.
+   */
   async recipientOptions(access: Access) {
     return this.db.run(access, async (tx) => {
-      const members = await tx.membership.findMany({
-        where: { status: 'ACTIVE' },
-        select: { id: true, user: { select: { fullName: true, email: true } }, role: { select: { name: true, isOwner: true, permissions: { where: { permission: 'SALES_VIEW' }, select: { scope: true } } } } },
-        orderBy: { user: { fullName: 'asc' } },
-      });
-      return members.map((m) => ({
+      const { visible, saved } = await this.selectable(tx, access);
+      const option = (m: SelectableMember, savedOnly: boolean) => ({
         id: m.id,
         name: m.user.fullName,
         email: m.user.email,
-        role: m.role.name,
+        role: savedOnly ? '' : m.role.name,
         canSeeSales: m.role.isOwner || m.role.permissions.length > 0,
-      }));
+        savedOnly,
+      });
+      return [...visible.map((m) => option(m, false)), ...saved.map((m) => option(m, true))];
     });
+  }
+
+  /** Alıcı seçilebilen etkin üyeler: görülebilenler ve yalnız kayıtlı aboneliklerden gelenler. */
+  private async selectable(tx: Tx, access: Access) {
+    const [members, subs] = await Promise.all([
+      tx.membership.findMany({ where: { status: 'ACTIVE' }, select: SELECTABLE_SELECT, orderBy: { user: { fullName: 'asc' } } }),
+      tx.reportSubscription.findMany({ where: await this.visible(tx, access), select: { memberIds: true } }),
+    ]);
+    const used = new Set(subs.flatMap((s) => s.memberIds));
+    return {
+      visible: members.filter((m) => seesMember(access, m)),
+      saved: members.filter((m) => !seesMember(access, m) && used.has(m.id)),
+    };
   }
 
   private view(s: ReportSubscription & { _last?: { createdAt: Date; status: string } | null }) {
@@ -164,23 +211,27 @@ export class ReportSubscriptionsService {
 
   async list(access: Access) {
     return this.db.run(access, async (tx) => {
-      const rows = await tx.reportSubscription.findMany({ where: this.visible(access), orderBy: [{ active: 'desc' }, { name: 'asc' }] });
+      const rows = await tx.reportSubscription.findMany({ where: await this.visible(tx, access), orderBy: [{ active: 'desc' }, { name: 'asc' }] });
       return rows.map((r) => ({ ...this.view(r), editable: this.editable(access, r) }));
     });
   }
 
   private editable(access: Access, s: Pick<ReportSubscription, 'ownerUserId'>) {
-    return this.seesAll(access) || s.ownerUserId === access.userId;
+    return this.managesVisible(access) || s.ownerUserId === access.userId;
   }
 
   private async find(access: Access, id: string, tx: Tx) {
-    const row = await tx.reportSubscription.findFirst({ where: { id, ...this.visible(access) } });
+    const row = await tx.reportSubscription.findFirst({ where: { AND: [{ id }, await this.visible(tx, access)] } });
     if (!row) throw new NotFoundException('Abonelik bulunamadı.');
     return row;
   }
 
-  /** Kapsamı, alıcıları ve saat dilimini doğrular; kaydedenin yetkisiyle sınırlar. */
-  private async normalize(access: Access, dto: SaveReportSubscriptionDto): Promise<Normalized> {
+  /**
+   * Kapsamı, alıcıları ve saat dilimini doğrular; kaydedenin yetkisiyle sınırlar.
+   * Görülemeyen kayıtlı alıcı yalnız kendi aboneliğinde (`current`) ve o
+   * aboneliğin kapsamı değişmeden kalabilir; yeni aboneliğe eklenemez.
+   */
+  private async normalize(access: Access, dto: SaveReportSubscriptionDto, current: Pick<ReportSubscription, 'memberIds' | 'businessId' | 'branchId'> | 'preview' | null): Promise<Normalized> {
     if (!access.has('SALES_VIEW')) throw new ForbiddenException('Satış raporlarını görme yetkiniz yok.');
     const name = dto.name.trim();
     if (!name) throw new BadRequestException('Abonelik adını yazın.');
@@ -207,9 +258,10 @@ export class ReportSubscriptionsService {
     const refs: BranchRef[] = scope.branches.map((b) => ({ id: b.id, businessId: b.businessId }));
     const memberEmails = new Set<string>();
     if (memberIds.length) {
-      const members = await this.db.run(access, (tx) =>
-        tx.membership.findMany({ where: { id: { in: memberIds }, status: 'ACTIVE' }, select: { id: true, userId: true, user: { select: { fullName: true, email: true } } } }),
-      );
+      const mayKeep = (id: string) =>
+        current === 'preview' || (!!current && current.memberIds.includes(id) && current.businessId === businessId && current.branchId === branchId);
+      const { visible, saved } = await this.db.run(access, (tx) => this.selectable(tx, access));
+      const members = [...visible, ...saved.filter((m) => mayKeep(m.id))].filter((m) => memberIds.includes(m.id));
       if (members.length !== memberIds.length) throw new BadRequestException('Seçilen kullanıcılardan biri bulunamadı ya da etkin değil.');
       for (const m of members) {
         const ok = await this.memberCovers(m.userId, access.accountId, refs);
@@ -238,7 +290,7 @@ export class ReportSubscriptionsService {
   }
 
   async create(access: Access, dto: SaveReportSubscriptionDto) {
-    const n = await this.normalize(access, dto);
+    const n = await this.normalize(access, dto, null);
     const now = new Date();
     return this.db.run(access, async (tx) => {
       const row = await tx.reportSubscription.create({
@@ -270,7 +322,7 @@ export class ReportSubscriptionsService {
   async update(access: Access, id: string, dto: SaveReportSubscriptionDto) {
     const existing = await this.db.run(access, (tx) => this.find(access, id, tx));
     if (!this.editable(access, existing)) throw new ForbiddenException('Bu aboneliği değiştiremezsiniz.');
-    const n = await this.normalize(access, dto);
+    const n = await this.normalize(access, dto, existing);
     const now = new Date();
     return this.db.run(access, async (tx) => {
       const row = await tx.reportSubscription.update({
@@ -350,7 +402,11 @@ export class ReportSubscriptionsService {
 
   private async digestData(owner: Access, s: { businessId: string | null; branchId: string | null; sections?: string[] }, period: { from: string; to: string }): Promise<DigestData> {
     const res = await this.sales.summary(owner, { from: period.from, to: period.to, businessId: s.businessId ?? undefined, branchId: s.branchId ?? undefined, compare: 'previous', top: 10 });
+    // Birden çok para birimi olan dönemde yukarıdaki özet 409 verir; aşağıdaki bölümler tek birimlidir.
+    const money: CurrencyInfo = { currency: res.currency, currencies: res.currencies };
+    const withBudget = !!s.sections?.includes('budget') && (await this.budgetComparable(owner, s, period.to, money));
     return {
+      currency: res.currency,
       period: { from: res.period.from, to: res.period.to },
       compare: res.compare ? { from: res.compare.from, to: res.compare.to, change: { net: res.compare.change.net, receipts: res.compare.change.receipts, avgBasket: res.compare.change.avgBasket } } : null,
       totals: res.totals,
@@ -360,11 +416,12 @@ export class ReportSubscriptionsService {
       payments: res.payments,
       hours: res.hours,
       days: res.days.map((d) => ({ day: d.day, net: d.net })),
-      alerts: s.sections?.includes('alerts') ? await this.alertsOf(owner, s, period) : null,
+      alerts: s.sections?.includes('alerts') ? await this.alertsOf(owner, s, period, res.currency) : null,
       franchise: await this.franchiseOf(owner, s, period.to),
       // u-rapor-isletme: yalnız seçilen bölüm hesaplanır.
-      budget: s.sections?.includes('budget') ? await this.budgetOf(owner, s, period.to) : null,
-      mobile: s.sections?.includes('mobile') ? await this.mobileOf(owner, s, period) : null,
+      budget: withBudget ? await this.budgetOf(owner, s, period.to) : null,
+      budgetHidden: !!s.sections?.includes('budget') && !withBudget,
+      mobile: s.sections?.includes('mobile') ? await this.mobileOf(owner, s, period, res.currency) : null,
     };
   }
 
@@ -373,7 +430,7 @@ export class ReportSubscriptionsService {
    * aboneliğin sahibinin yetkisiyle. Çalışma saatlerini görme izni yoksa o
    * bölüm atlanır ve nedeni yazılır.
    */
-  private async alertsOf(owner: Access, s: { businessId: string | null; branchId: string | null }, period: { from: string; to: string }): Promise<DigestData['alerts']> {
+  private async alertsOf(owner: Access, s: { businessId: string | null; branchId: string | null }, period: { from: string; to: string }, currency: string | null): Promise<DigestData['alerts']> {
     let base: (NonNullable<DigestData['alerts']> & { diffMin: number | null; branchIds: string[] }) | null;
     try {
       base = await this.db.run(owner, async (tx) => {
@@ -381,7 +438,7 @@ export class ReportSubscriptionsService {
         const thresholds = await loadThresholds(tx, owner.accountId);
         const model = await businessModelOf(tx, owner.accountId);
         const q = {} as DepthQueryDto;
-        const ctx = { tx, access: owner, scope, q, model, thresholds, range: () => ({ fromDay: period.from, toDay: period.to }) };
+        const ctx = { tx, access: owner, scope, q, model, thresholds, range: async () => ({ fromDay: period.from, toDay: period.to }), comparable: async () => true, unit: moneyUnit(currency) };
         const rows: NonNullable<DigestData['alerts']>['rows'] = [];
         const skipped: string[] = [];
         const treats = await buildNetwork('unusual-treats', ctx);
@@ -397,8 +454,8 @@ export class ReportSubscriptionsService {
         } else skipped.push('Personel-saat alt eşiği tanımlı değil.');
         const t = treatLimits(q, thresholds);
         const limits = [
-          `ikram ${t.factor.toLocaleString('tr-TR')} kat, en az ${(t.minTreat / 100).toLocaleString('tr-TR')} TL`,
-          ...(thresholds.staffHourMin !== null ? [`saat başı en az ${(thresholds.staffHourMin / 100).toLocaleString('tr-TR')} TL`] : []),
+          `ikram ${t.factor.toLocaleString('tr-TR')} kat, en az ${(t.minTreat / 100).toLocaleString('tr-TR')} ${moneyUnit(currency)}`,
+          ...(thresholds.staffHourMin !== null ? [`saat başı en az ${(thresholds.staffHourMin / 100).toLocaleString('tr-TR')} ${moneyUnit(currency)}`] : []),
           ...(thresholds.workHoursDiffMin !== null ? [workHoursLimitText(thresholds.workHoursDiffMin)] : []),
         ].join(' · ');
         return { limits, rows, skipped, diffMin: thresholds.workHoursDiffMin, branchIds: scope.branches.map((b) => b.id) };
@@ -421,6 +478,20 @@ export class ReportSubscriptionsService {
     return alerts;
   }
 
+  /**
+   * Bütçe işletme ayarındaki para birimindedir. Ayar özetin biriminden farklıysa
+   * ya da ayın satışları başka birim de içeriyorsa bölüm yazılmaz.
+   */
+  private budgetComparable(owner: Access, s: { businessId: string | null; branchId: string | null }, day: string, money: CurrencyInfo): Promise<boolean> {
+    return this.db.run(owner, async (tx) => {
+      const { branches } = await this.sales.scope(tx, owner, { businessId: s.businessId ?? undefined, branchId: s.branchId ?? undefined }, new Date());
+      const active = branches.filter((b) => !b.archived);
+      if (settingDiffers(money, active.map((b) => b.currency))) return false;
+      const [month] = await storedCurrencies(tx, active.map((b) => b.id), [{ fromDay: `${day.slice(0, 7)}-01`, toDay: day }]);
+      return comparable(money, month);
+    });
+  }
+
   /** u-rapor-isletme: dönemin son gününün ayındaki bütçe ilerlemesi; yetki yoksa null. */
   private async budgetOf(owner: Access, s: { businessId: string | null; branchId: string | null }, day: string): Promise<DigestData['budget']> {
     const year = Number(day.slice(0, 4));
@@ -440,16 +511,16 @@ export class ReportSubscriptionsService {
   }
 
   /** u-rapor-isletme: müşteri uygulaması göstergeleri; yetki yoksa null. */
-  private async mobileOf(owner: Access, s: { businessId: string | null; branchId: string | null }, period: { from: string; to: string }): Promise<DigestData['mobile']> {
-    return this.db.run(owner, (tx) => mobileDigest(tx, owner, s, period));
+  private async mobileOf(owner: Access, s: { businessId: string | null; branchId: string | null }, period: { from: string; to: string }, currency: string | null): Promise<DigestData['mobile']> {
+    return this.db.run(owner, (tx) => mobileDigest(tx, owner, s, period, currency));
   }
 
   /** k-merkez: dönemin son gününün franchise özeti; tek işletmede ya da yetki yoksa boş. */
   private async franchiseOf(owner: Access, s: { businessId: string | null; branchId: string | null }, day: string): Promise<DigestData['franchise']> {
     try {
-      const f = await this.db.run(owner, (tx) => franchiseDaily(tx, owner, day));
+      const f = await this.db.run(owner, (tx) => franchiseDaily(tx, owner, day), { snapshot: true });
       const rows = f.rows.filter((r) => (!s.branchId || r.branchId === s.branchId) && (!s.businessId || r.businessId === s.businessId));
-      return { day: f.day, compareDay: f.compareDay, rows: rows.map((r) => ({ branch: r.branch, net: r.net, receipts: r.receipts, avgBasket: r.avgBasket, prevNet: r.prevNet, change: r.change, alerts: r.alerts })) };
+      return { day: f.day, compareDay: f.compareDay, rows: rows.map((r) => ({ branch: r.branch, currency: r.currency, net: r.net, receipts: r.receipts, avgBasket: r.avgBasket, prevNet: r.prevNet, change: r.change, alerts: r.alerts })) };
     } catch (e) {
       if (e instanceof HttpException) return null;
       throw e;
@@ -488,7 +559,7 @@ export class ReportSubscriptionsService {
 
   /** Kaydedilmemiş taslağın önizlemesi (kaydedenin yetkisiyle); hiçbir şey gönderilmez. */
   async previewDraft(access: Access, dto: SaveReportSubscriptionDto, now = new Date()) {
-    const n = await this.normalize(access, { ...dto, memberIds: dto.memberIds ?? [], emails: dto.emails ?? [] });
+    const n = await this.normalize(access, { ...dto, memberIds: dto.memberIds ?? [], emails: dto.emails ?? [] }, 'preview');
     const period = periodFor(n, nextRunAt(n, now));
     const data = await this.digestData(access, n, period);
     const lang = await requestLanguage();

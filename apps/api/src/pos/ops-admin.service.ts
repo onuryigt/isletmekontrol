@@ -12,6 +12,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { eventPayloadFor, seesCost } from '../stock/cost-access';
 import { actorName, ensureWasteReasons } from '../stock/stock-common';
 import { DEFAULT_WASTE_REASONS } from '../stock/stock';
 import { PosEventsService } from './events.service';
@@ -22,6 +23,7 @@ import type { StaffCtx } from './pos-auth.service';
 import { approversFor, canApprove, opsPolicy, pinHolders, reasonOptions } from './ticket-ops';
 import { resolveRule, suspiciousFlags } from './approvals';
 import { assertCouponFree, checkPromoScope, couponClash, promoData, promotionRows } from './promo-admin';
+import { autoPromotions } from './promo-ops';
 import { tmsg } from '../i18n/msg';
 
 const PERM = 'POS_MANAGE';
@@ -458,6 +460,7 @@ export class PosOpsService {
       const visible = branches.filter((b) => access.coversBranch(PERM, b));
       const ids = visible.map((b) => b.id);
       const branchName = new Map(visible.map((b) => [b.id, b.name]));
+      const costBranches = new Set(visible.filter((b) => seesCost(access, [b])).map((b) => b.id));
       const events = await tx.posTicketEvent.findMany({
         where: { type: { in: [...OPS_EVENT_TYPES] }, createdAt: { gte: from, lte: to }, ticket: { branchId: { in: ids } } },
         orderBy: { createdAt: 'desc' },
@@ -482,7 +485,8 @@ export class PosOpsService {
       const voidsPerDay = new Map<string, number>();
       for (const e of events) if ((e.type === 'VOID_LINE' || e.type === 'WASTE_LINE') && e.amount) voidsPerDay.set(dayKey(e), (voidsPerDay.get(dayKey(e)) ?? 0) + 1);
       const rows = events.map((e) => {
-        const p = (e.payload ?? {}) as Record<string, unknown>;
+        const showCost = costBranches.has(e.ticket.branchId);
+        const p = eventPayloadFor(e.type, (e.payload ?? {}) as Record<string, unknown>, showCost);
         const a = e.approvalId ? approvalOf.get(e.approvalId) : undefined;
         // Kurallar onay geçmişiyle ortak (approvals.ts `suspiciousFlags`).
         const flags: Flag[] = suspiciousFlags(e, voidsPerDay.get(dayKey(e)) ?? 0);
@@ -505,8 +509,8 @@ export class PosOpsService {
           approvalMethod: a?.method ?? null,
           approvalReasons: a?.reasons ?? [],
           flags: flags.map((f) => ({ key: f, label: SUSPICIOUS_LABEL[f] })),
-          // POS-4b: ikramın reçete maliyeti (kuruş; reçetesi yoksa boş ve "Reçete yok").
-          ...(e.type === 'TREAT' ? { cost: typeof p.cost === 'number' ? p.cost : null, costNote: typeof p.cost === 'number' ? null : 'Reçete yok' } : {}),
+          // POS-4b: ikramın reçete maliyeti (kuruş; reçetesi yoksa boş ve "Reçete yok"). Stok değerini göremeyene hiç yazılmaz.
+          ...(e.type === 'TREAT' && showCost ? { cost: typeof p.cost === 'number' ? p.cost : null, costNote: typeof p.cost === 'number' ? null : 'Reçete yok' } : {}),
           undoneAt: undoneAt.get(e.id) ?? null,
         };
       });
@@ -627,6 +631,8 @@ export class PosOpsService {
         discounts: discounts.map((d) => ({ id: d.id, name: d.name, type: d.type, value: d.value, scope: d.scope, maxAmount: d.maxAmount, noteRequired: d.noteRequired, restricted: d.roleIds.length > 0 && !d.roleIds.includes(ctx.access.roleId) })),
         // POS-5: cari açık mı, personel puanı ayarları (ödeme ekranı).
         policy: { ...policy, ...(await pos5Policy(tx, ctx.businessId)) },
+        /** Bağlantı yokken tutarı sunucuyla aynı kurallarla hesaplamak için. */
+        autoPromotions: await autoPromotions(tx, ctx.businessId, ctx.branchId),
         local,
         // POS-4b: terminalin şubesine göre çözülmüş etkin kurallar (şube kuralı işletme kuralını ezer).
         rules: APPROVAL_ACTIONS.flatMap((a) => {

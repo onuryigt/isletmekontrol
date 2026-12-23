@@ -1,6 +1,6 @@
 import { DENOMINATIONS } from '../../finance/finance';
 import { applyTenantFilter } from '../../db/tenant-filter';
-import { attention, checkEnd, declaration, expected, mean, money, Tender, treatWarning } from './rules';
+import { attention, checkEnd, tillRefusal, declaration, expected, mean, money, Tender, treatWarning } from './rules';
 import { group, net, period } from './report';
 import type { DayEnd } from './drawer.dto';
 
@@ -57,9 +57,22 @@ describe('Kasa ve gün sonu', () => {
   it.each(['pending','pendingVoid','approvals','couriers','open'])('%s varken Z alınmaz', k => {
     expect(() => checkEnd({ pending: 0, pendingVoid: 0, approvals: 0, open: [], [k]: k === 'open' ? [{}] : 1 })).toThrow();
   });
+  it('süresi dolan kasa açık adisyonu beklemez, bekleyen ödemeyi bekler', () => {
+    expect(() => checkEnd({ pending: 0, pendingVoid: 0, approvals: 0, open: [{}] }, true)).not.toThrow();
+    expect(() => checkEnd({ pending: 1, pendingVoid: 0, approvals: 0, open: [{}] }, true)).toThrow();
+  });
+  it('veritabanı reddi neden ve günle döner, önceki metin de tanınır', () => {
+    const db = (message: string) => Object.assign(new Error(message), { name: 'PrismaClientUnknownRequestError' });
+    expect(tillRefusal(db('... "POS8_DRAWER_REQUIRED:EXPIRED:2026-03-01" ...'))).toMatchObject({ code: 'DRAWER_REQUIRED', reason: 'EXPIRED', businessDate: '2026-03-01' });
+    expect(tillRefusal(db('POS8_DRAWER_REQUIRED:NOT_OPENED'))).toMatchObject({ code: 'DRAWER_REQUIRED', reason: 'NOT_OPENED' });
+    expect(tillRefusal(db('POS8_DRAWER_REQUIRED'))).toMatchObject({ code: 'DRAWER_REQUIRED', reason: 'NOT_OPENED' });
+    expect(tillRefusal(db('POS8_DAY_CLOSED:2026-03-01'))).toMatchObject({ code: 'DAY_CLOSED', businessDate: '2026-03-01' });
+    expect(tillRefusal(db('başka hata'))).toBeNull();
+    expect(tillRefusal(new Error('POS8_DAY_CLOSED'))).toBeNull();
+  });
   it('şube gün sınırını ve geçen süreyi cihaz saat diliminden bağımsız hesaplar', async () => {
     const now = new Date('2026-01-02T01:59:00Z');
-    const tx = { branch: { findUniqueOrThrow: async () => ({ dayCutoffHour: 5 }) } };
+    const tx = { branch: { findUniqueOrThrow: async () => ({ dayCutoffHour: 5 }) }, posDrawerSession: { findMany: async () => [] } };
     const p = await period(tx as never, { shift: 0, tz: 'Europe/Istanbul' } as never, now);
     expect(p.day).toBe('2026-01-01');
     expect(p.from.toISOString()).toBe('2026-01-01T02:00:00.000Z');

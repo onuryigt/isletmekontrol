@@ -15,7 +15,6 @@ import { Prisma } from '@prisma/client';
 import { createHash, randomBytes } from 'node:crypto';
 import QRCode from 'qrcode';
 
-import { appUrl } from '../mail/mail';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -31,6 +30,7 @@ import { lineShare } from './split';
 import { freeItemsToday, drinkPlan, effectivePoints, monthlyLimitState, staffItems, StaffItem, staffMonthUsed, walletToday } from './staff-points';
 import { PosTicketsService } from './tickets.service';
 import { tmsg } from '../i18n/msg';
+import { customerUrl } from '../platform/portal';
 
 export const STAFF_PURCHASE_TTL_MS = 5 * 60_000;
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -166,7 +166,7 @@ export class PosStaffPointsService {
       });
       const url = `/m/puanim/onay/${token}`;
       // QR tam adresi taşır (telefon kamerasıyla açılır).
-      const full = `${appUrl()}${url}`;
+      const full = `${customerUrl()}${url}`;
       const svg = await QRCode.toString(full, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
       return { id: row.id, token, url, qrText: full, svg, expiresAt: row.expiresAt, points, amount, items };
     });

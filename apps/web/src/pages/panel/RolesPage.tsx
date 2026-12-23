@@ -1,6 +1,7 @@
 import AddIcon from '@mui/icons-material/Add';
 import LockIcon from '@mui/icons-material/LockOutlined';
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -66,7 +67,14 @@ function groupCatalog(catalog: PermissionDef[]) {
 }
 
 export function RolesPage() {
-  const { data: access } = useAccess();
+  const query = useAccess();
+  if (query.isPending) return <Loading />;
+  if (query.isError) return <ErrorAlert error={query.error} />;
+  if (!can(query.data, 'ROLE_VIEW')) return <Alert severity="warning">{t('Bu işlem için yetkiniz yok.')}</Alert>;
+  return <RoleList access={query.data} />;
+}
+
+function RoleList({ access }: { access: MyAccess }) {
   const canManage = can(access, 'ROLE_MANAGE');
   const roles = useRoles();
   const catalog = usePermissionCatalog();
@@ -81,6 +89,15 @@ export function RolesPage() {
   const overrides = useAccountOverrides(can(access, 'ROLE_VIEW'));
   const overrideCounts = useMemo(() => overrideCountByMember(overrides.data), [overrides.data]);
 
+  if (roles.isError || catalog.isError) {
+    return (
+      <>
+        <PageHeader title={t('Roller ve izinler')} />
+        <ErrorAlert error={roles.error ?? catalog.error} />
+      </>
+    );
+  }
+
   return (
     <>
       <PageHeader
@@ -94,7 +111,7 @@ export function RolesPage() {
           )
         }
       />
-      <ErrorAlert error={roles.error ?? catalog.error ?? remove.error} />
+      <ErrorAlert error={remove.error} />
       {roles.isSuccess && catalog.isSuccess && roles.data.length > 1 && (
         <Tabs value={view} onChange={(_, v: 'cards' | 'matrix') => setView(v)} aria-label={t('Görünüm|liste')} sx={{ mb: 2 }}>
           <Tab value="cards" label={t('Roller')} />
@@ -104,10 +121,10 @@ export function RolesPage() {
       {roles.isPending ? (
         <Loading />
       ) : view === 'matrix' && catalog.data ? (
-        <RoleMatrix roles={roles.data!} catalog={catalog.data} overrides={overrides.data} onOpen={(id) => navigate(`/panel/kisiler/${id}`)} />
+        <RoleMatrix roles={roles.data} catalog={catalog.data} overrides={overrides.data} onOpen={(id) => navigate(`/panel/kisiler/${id}`)} />
       ) : (
         <Grid container spacing={2}>
-          {roles.data!.map((role) => {
+          {roles.data.map((role) => {
             const own = role.id === access?.role.id;
             const editable = canManage && !role.isOwner && (!own || access?.role.isOwner);
             const count = role._count?.memberships ?? 0;
@@ -229,7 +246,7 @@ export function RoleDialog({
   const [copyNote, setCopyNote] = useState<string | null>(() => (startFrom ? copyNoteOf(copyOf(startFrom)) : null));
   const bases = roles.filter((r) => !r.isOwner);
   if (!role && catalog.some(d => d.key === 'POS_SELL')) {
-    bases.push(...posRolePresets.filter(p => !roles.some(r => r.name === p.name)));
+    bases.push(...posRolePresets.filter(p => !roles.some(r => r.name === p.name || r.name === t(p.name))).map(p => ({ ...p, name: t(p.name) })));
   }
   function startWith(id: string) {
     setBase(id);
@@ -244,7 +261,7 @@ export function RoleDialog({
       setCopyNote(null);
       return;
     }
-    if (posRolePresets.includes(source)) setName(source.name);
+    if (posRolePresets.some(p => p.id === source.id)) setName(source.name);
     const c = copyOf(source);
     setPerms(c.perms);
     setCopyNote(copyNoteOf(c));

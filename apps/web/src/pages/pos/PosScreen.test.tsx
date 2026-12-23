@@ -377,6 +377,9 @@ describe('satış ekranı (/satis)', () => {
       const submit = screen.getByText('Sayımı kaydet ve Z al');
       await waitFor(() => expect(submit).toBeEnabled());
       fireEvent.click(submit);
+      expect(api.find('POST', '/pos/day-end')).toHaveLength(0);
+      await waitFor(() => expect(screen.getByText('Günü kapat')).toBeEnabled(), { timeout: 2500 });
+      fireEvent.click(screen.getByText('Günü kapat'));
       await waitFor(() => expect(api.find('POST', '/pos/day-end')).toHaveLength(1));
       const unauthorized = reply(401, { code: 'POS_SESSION_REQUIRED', message: 'Oturum kapalı.' });
       if (timing === 'önce') {
@@ -741,6 +744,21 @@ describe('satış ekranı (/satis)', () => {
       expect(within(again).getByRole('button', { name: /^Ekle · ₺135,00/ })).toBeEnabled();
       await userEvent.keyboard('{Escape}');
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Latte' })).not.toBeInTheDocument());
+    });
+
+    it('varsayılanı olmayan boy grubunda boy seçilmeden ürün eklenmez', async () => {
+      const boy = { ...G_BOY, options: G_BOY.options.map((o) => ({ ...o, isDefault: false })) };
+      const server = posServer({ ...basePkg, items: basePkg.items.map((i) => (i.id === ITEM_LATTE ? { ...i, groupIds: ['g-boy'] } : i)), optionGroups: [boy] });
+      renderPos(server.routes, { signedIn: true });
+      await userEvent.click(await screen.findByRole('button', { name: /^Latte,/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Latte' });
+      expect(within(dialog).getAllByRole('radio').map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false']);
+      expect(within(dialog).getAllByText('Boy seçilmeli').length).toBeGreaterThan(0);
+      expect(within(dialog).getByRole('button', { name: /^Ekle/ })).toBeDisabled();
+      expect(server.commands).toHaveLength(0);
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'Büyük, +₺15,00' }));
+      await userEvent.click(within(dialog).getByRole('button', { name: /^Ekle · ₺105,00/ }));
+      await waitFor(() => expect(lastCmd(server)).toMatchObject({ type: 'ADD_ITEM', menuItemId: ITEM_LATTE, options: [{ optionId: 'o-buyuk' }] }));
     });
 
     it('not ve adetle eklenir; kalem düzenlenince UPDATE_LINE, not değişince SET_NOTE gider', async () => {

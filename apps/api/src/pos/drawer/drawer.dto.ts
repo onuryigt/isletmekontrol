@@ -1,6 +1,8 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { ApprovalPinDto } from '../pos.dto';
+import { REPORT_SECTIONS, type ReportSection } from '../printing/print-types';
+import { POS_LANGUAGES, type PosLanguage } from '../settings';
 
 export class Opening {
   @IsInt() @Min(0) @Max(2_000_000_000) opening!: number;
@@ -51,6 +53,20 @@ export class ReportFilter {
   @IsOptional() @IsUUID() terminalId?: string;
   @IsOptional() @IsIn(['shift', 'branch']) scope?: string;
   @IsOptional() @IsIn(['yes']) print?: string;
+}
+
+/** X raporunu yazdırma isteği. Aynı `clientRequestId` ikinci fiş bastırmaz. */
+export class ReportPrint {
+  @IsUUID() clientRequestId!: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(3) @ArrayUnique() @IsIn(REPORT_SECTIONS, { each: true }) sections!: ReportSection[];
+  @IsIn(['shift', 'branch']) scope!: 'shift' | 'branch';
+  @IsOptional() @IsISO8601() from?: string | null;
+  @IsOptional() @IsISO8601() to?: string | null;
+  @IsOptional() @IsUUID() memberId?: string | null;
+  @IsOptional() @IsUUID() terminalId?: string | null;
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @IsString({ each: true }) @MaxLength(200, { each: true }) categories?: string[] | null;
+  @IsOptional() @IsBoolean() options?: boolean | null;
+  @IsOptional() @IsIn(POS_LANGUAGES) language?: PosLanguage | null;
 }
 
 export class DrawerRules {

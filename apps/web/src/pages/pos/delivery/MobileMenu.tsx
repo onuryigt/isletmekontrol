@@ -3,10 +3,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createApi } from '../../../api/client';
 import { errorText } from '../../../components/common';
 import { API_BASE } from '../../../config';
+import { t } from '../../../i18n';
 import { parseKg, kgText } from '../../../lib/posCatalog';
 import { allergenName } from '../../../lib/allergens';
 import { fmtMoney } from '../../../lib/format';
 import type { OptionPick, SaleOptionGroup } from '../../../lib/pos';
+import { UserError } from '../../../lib/userError';
 import { newOpId } from '../posApi';
 import { Feedback, Tracking, type Receipt } from './GuestActions';
 import { useRead } from './shared';
@@ -54,9 +56,10 @@ export const local = (text: string, names: Names | undefined, lang: string) => (
 
 function locationOf(): Promise<{ latitude: number; longitude: number }> {
   return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) return reject(new Error('Cihaz konum bilgisi sağlayamıyor.'));
+    if (!navigator.geolocation) return reject(new UserError(t('Cihaz konum bilgisi sağlayamıyor.')));
     navigator.geolocation.getCurrentPosition(p => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
-      () => reject(new Error('Sipariş ve çağrı için konum izni verin.')), { timeout: 10000 });
+      // 1: izin yok; 2 ve 3: izin var ama konum bulunamadı ya da süre doldu.
+      e => reject(new UserError(e?.code > 1 ? t('Cihaz konum bilgisi sağlayamıyor.') : t('Sipariş ve çağrı için konum izni verin.'))), { timeout: 10000 });
   });
 }
 function RepeatCount({ label, name, max }: { label: string; name: string; max: number }) {
@@ -324,7 +327,7 @@ export function GuestMenu({ menu: m, api, reset }: { menu: Menu; api: Client; re
       {m.table && q.orders && !m.ticketToken && <p>Masada açık adisyon yok. <button onClick={() => window.location.reload()}>Yenile</button></p>}
       {!m.open && <p>Mutfak şu an kapalı.</p>}
       {canOrder && !!m.minimum && q.showRequestPrice && <p>En az sepet tutarı · {fmtMoney(m.minimum)}</p>}
-      {notice && <p role="status" className="card" style={{ position: 'sticky', top: 4 }}>{notice}</p>}
+      {notice && <p role="status" className="card" style={{ position: 'sticky', top: 'calc(4px + var(--rp-demo-height, 0px))' }}>{notice}</p>}
       <input type="search" aria-label="Menüde ara" placeholder="Ürün veya kategori ara" value={search} onChange={e => setSearch(e.target.value)} />
       {!!cart.length && <section className="card stack basket">
         <div className="row spread"><h2>Sepet · {cart.reduce((n, l) => n + (weighted(l.menuItemId) ? 1 : l.quantity), 0)} ürün</h2>

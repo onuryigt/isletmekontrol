@@ -5,10 +5,9 @@ import { CurrentAccess, Public, RequirePermission } from '../../common/decorator
 import { FinanceDocumentUploadInterceptor } from '../../finance/finance-document-upload.interceptor';
 import { PosAuthService } from '../pos-auth.service';
 import type { PosHeaders } from '../remote-approval.controller';
-import { DayEnd, DrawerRules, ExpenseInput, Movement, Opening, ReportFilter, Resolution } from './drawer.dto';
+import { DayEnd, DrawerRules, ExpenseInput, Movement, Opening, ReportFilter, ReportPrint, Resolution } from './drawer.dto';
 import { DrawerService } from './drawer.service';
-import { conflict } from './rules';
-import { tmsg } from '../../i18n/msg';
+import { refuse, tillRefusal } from './rules';
 
 const Id = () => Param('id', new ParseUUIDPipe());
 
@@ -17,10 +16,8 @@ const Id = () => Param('id', new ParseUUIDPipe());
 export class DrawerErrors implements NestInterceptor {
   intercept(_ctx: ExecutionContext, next: CallHandler) {
     return next.handle().pipe(catchError(error => {
-      if (error instanceof Error && error.name.startsWith('PrismaClient')) {
-        if (error.message.includes('POS8_DRAWER_REQUIRED')) conflict('DRAWER_REQUIRED', tmsg('Nakit işlem için kasayı başlatın.'));
-        if (error.message.includes('POS8_DAY_CLOSED')) conflict('DAY_CLOSED', tmsg('Bu iş günü kapandı.'));
-      }
+      const refusal = tillRefusal(error);
+      if (refusal) refuse(refusal);
       throw error;
     }));
   }
@@ -55,6 +52,9 @@ export class DrawerController {
 
   @Get('reports/x')
   async x(@Headers() h: PosHeaders, @Query() q: ReportFilter) { return this.service.x(await this.staff(h), q); }
+
+  @Post('reports/x/print') @HttpCode(200)
+  async printX(@Headers() h: PosHeaders, @Body() b: ReportPrint) { return this.service.printX(await this.staff(h), b); }
 
   @Post('drawers/:id/close') @HttpCode(200)
   async close(@Headers() h: PosHeaders, @Id() id: string, @Body() b: DayEnd) { return this.service.close(await this.staff(h), b, id); }

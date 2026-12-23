@@ -63,6 +63,8 @@ export interface PromotionDef {
   conditions?: unknown;
   /** POS-4b: haftalık program (JSON; bkz. `ScheduleSlot`). */
   schedule?: unknown;
+  /** Kampanyanın açıldığı an. Otomatik kampanya, açılmadan önce verilmiş siparişe uygulanmaz. */
+  createdAt?: Date | string | null;
 }
 
 export type ApplyMode = 'AUTO' | 'MANUAL' | 'COUPON';
@@ -372,6 +374,9 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
     const mode = (APPLY_MODES as string[]).includes(p.applyMode ?? '') ? (p.applyMode as ApplyMode) : 'AUTO';
     const isSelected = selected.has(p.id);
     if (mode !== 'AUTO' && !isSelected) continue;
+    // Kesintide alınan sipariş kampanyadan önceyse kasa onu bilmeden tutar gösterip nakit aldı; sonradan
+    // indirim yazılırsa adisyon o nakitle tutmaz. Elle ve kuponla uygulanan kampanyayı personel seçer.
+    const live = (at: Date) => (mode !== 'AUTO' || !p.createdAt || at.getTime() >= new Date(p.createdAt).getTime()) && activeAt(p, at, ctx.timezone);
     // Seçili promosyon ve simülatör her durumda neden yazar; otomatikte kapsam dışı sessizdir.
     const loud = isSelected || !!ctx.explainAll;
     const note = (applied: boolean, amount: number, text: string, quantity = 0) =>
@@ -415,7 +420,7 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
       }
     }
     if (p.scope === 'TICKET' && !conds.length) {
-      if (!activeAt(p, ctx.now, ctx.timezone)) {
+      if (!live(ctx.now)) {
         note(false, 0, 'Geçerli saat ya da gün dışında.');
         continue;
       }
@@ -449,7 +454,7 @@ export function applyPromotions(promos: PromotionDef[], lines: PromoLine[], ctx:
       note(false, 0, 'İndirim uygulanacak ürün adisyonda yok.');
       continue;
     }
-    const timed = targets.filter(l => activeAt(p, l.at, ctx.timezone));
+    const timed = targets.filter(l => live(l.at));
     if (!timed.length) {
       note(false, 0, 'Kalemlerin sipariş saati geçerli saat ya da gün dışında.');
       continue;

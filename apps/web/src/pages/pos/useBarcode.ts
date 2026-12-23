@@ -3,7 +3,7 @@
  * (genelde <35 ms arayla) yazıp Enter'la bitirir. Global tuş tamponu bu
  * hızdaki diziyi yakalar; insan yazısı tampona birikmez.
  */
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 export interface BarcodeBufferOptions {
   onScan(code: string): void;
@@ -64,7 +64,8 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 export function useBarcode(onScan: (code: string) => void, enabled = true, market = false) {
   const scanRef = useRef(onScan);
   scanRef.current = onScan;
-  useEffect(() => {
+  // Ekranla aynı anda bağlanır: ürünler göründüğü an okutulan barkod kaybolmaz.
+  useLayoutEffect(() => {
     if (!enabled) return;
     let timer: ReturnType<typeof setTimeout>;
     let joined = '';

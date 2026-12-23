@@ -57,7 +57,7 @@ export function BoardPage() {
     });
   }, [anahtar, sound]);
   const { bg, ink } = paletteOf(board?.board ?? { theme: 'DARK' });
-  if (gone || !board) return <Box component="main" sx={{ minHeight: '100dvh', bgcolor: bg, color: ink, p: '3vh', textAlign: 'center' }}>
+  if (gone || !board) return <Box component="main" sx={{ minHeight: 'var(--rp-screen-height, 100dvh)', bgcolor: bg, color: ink, p: '3vh', textAlign: 'center' }}>
     {gone && <Typography variant="h3">{gone}</Typography>}
     {!gone && offline && <Alert severity="warning">Bağlantı yok. Yeniden bağlanılıyor.</Alert>}
   </Box>;

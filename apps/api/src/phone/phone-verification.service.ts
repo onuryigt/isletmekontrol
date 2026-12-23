@@ -2,6 +2,7 @@ import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, Log
 import { randomUUID } from 'node:crypto';
 
 import { PrismaService, type Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { appName } from '../mail/mail';
 import { normalizePhone } from '../trial/trial';
 import {
@@ -211,10 +212,13 @@ export class PhoneVerificationService {
     }
     const userId = input.userId ?? null;
     const outcome = await this.db.run(userId ? { userId } : {}, async (tx) => {
-      const row = await tx.phoneVerification.findFirst({
+      const last = await tx.phoneVerification.findFirst({
         where: { phoneHash: phoneHash(phone), purpose: input.purpose, userId, usedAt: null, expiresAt: { gt: now } },
         orderBy: { createdAt: 'desc' },
+        select: { id: true },
       });
+      if (last) await lockRow(tx, 'phone_verifications', last.id);
+      const row = last && (await tx.phoneVerification.findFirst({ where: { id: last.id, usedAt: null } }));
       if (!row) return { ok: false as const, attemptsLeft: 0 };
       if (code && codeMatches(row.id, code, row.codeHash)) {
         if (!row.verifiedAt) await tx.phoneVerification.update({ where: { id: row.id }, data: { verifiedAt: now } });

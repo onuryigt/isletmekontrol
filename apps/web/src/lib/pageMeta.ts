@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 
 import { BRAND } from '../config';
+import { siteOrigin } from './roofLinks';
 
 function setMeta(attr: 'name' | 'property', key: string, content: string) {
   let el = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
@@ -37,6 +38,6 @@ export function usePageMeta({ title, description, path }: { title: string; descr
     setMeta('property', 'og:type', 'website');
     setMeta('property', 'og:site_name', BRAND);
     setMeta('property', 'og:locale', 'tr_TR');
-    setCanonical(`${window.location.origin}${path}`);
+    setCanonical(`${siteOrigin}${path}`);
   }, [title, description, path]);
 }

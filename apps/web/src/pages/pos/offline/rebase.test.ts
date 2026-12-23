@@ -102,7 +102,7 @@ describe('ödeme çakışması (POS-10b)', () => {
 
   it('kalan değişti: tutar kalana sığıyorsa "bu adisyona işle", sığmıyorsa "kalanı işle, fazlasını iade et"', () => {
     const up = rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'POS_OFFLINE_PAY_STALE', { ticket: open(8000), remaining: 8000, expectedRemaining: 2000 }), opts);
-    expect(up).toMatchObject({ action: 'conflict', conflict: { options: ['pay_apply', 'pay_diff_refunded', 'pay_diff_kept'], message: 'Ödeme işlenemedi: Adisyon bu arada başka cihazda değişti.' } });
+    expect(up).toMatchObject({ action: 'conflict', conflict: { options: ['pay_apply', 'pay_diff_refunded', 'pay_diff_kept'], message: 'Ödeme işlenemedi: sunucuda kalan ₺80,00, bu cihazda ₺20,00 görünüyordu.' } });
     const down = rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'POS_OFFLINE_PAY_STALE', { ticket: open(2000, 1500), remaining: 500, expectedRemaining: 2000 }), opts);
     expect(down).toMatchObject({ conflict: { options: ['pay_part_refunded', 'pay_diff_refunded', 'pay_diff_kept'] } });
     const paidElsewhere = rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'POS_OFFLINE_PAY_STALE', { remaining: 0, expectedRemaining: 2000 }), opts);
@@ -125,6 +125,13 @@ describe('ödeme çakışması (POS-10b)', () => {
 
 describe('POS-8 kasası ve gün sonu (POS-10b)', () => {
   const pay = { type: 'PAY', paymentMethodId: 'pm-cash', amount: 2000, mode: 'AMOUNT', expectedRemaining: 2000 } as const;
+  it('süresi dolmuş kasada nakdi otomatik yeniden göndermeden kapanışı tarif eder', () => {
+    const decision = rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'DRAWER_REQUIRED', { reason: 'EXPIRED' }), opts);
+    if (decision.action !== 'conflict') throw new Error('çakışma bekleniyordu');
+    expect(payOptionText('retry', decision.conflict.pay!, String).hint).toContain('gün sonunu');
+    expect(decision)
+      .toMatchObject({ action: 'conflict', conflict: { message: expect.stringContaining('Gün sonunu'), pay: { drawer: true, amount: 2000 }, options: ['retry', 'pay_diff_refunded', 'pay_diff_kept'] } });
+  });
   it('kasa başlatılmamış: "Kasayı başlattım, yeniden dene" ya da kasa farkı; gün kapandı: yalnız kasa farkı', () => {
     const d = rebase({ kind: 'COMMAND', cmd: pay }, err(409, 'DRAWER_REQUIRED'), opts);
     expect(d).toMatchObject({ action: 'conflict', conflict: { kind: 'payment', options: ['retry', 'pay_diff_refunded', 'pay_diff_kept'], pay: { drawer: true } } });

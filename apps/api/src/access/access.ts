@@ -44,6 +44,12 @@ export interface UnitRef {
   branchId?: string | null;
 }
 
+/**
+ * Şube süzgeçlerinden (`branchWhere`) herhangi biri. Boş süzgeç bütün hesaptır;
+ * OR içinde yazılırsa Prisma onu atar ve yalnız dar süzgeç kalır.
+ */
+export const anyBranchWhere = (wheres: Record<string, unknown>[]): Record<string, unknown> => (wheres.some((w) => !Object.keys(w).length) ? {} : { OR: wheres });
+
 export class Access {
   readonly userId: string;
   readonly accountId: string;
@@ -64,7 +70,11 @@ export class Access {
   /** Doğrudan bağlı işletmeler ve bağlı şubelerin işletmeleri. */
   private readonly memberBusinessIds: Set<string>;
 
+  private readonly unitBranches: AccessInput['unitBranches'];
+  private restrictedBranches?: ReadonlySet<string>;
+
   constructor(input: AccessInput) {
+    this.unitBranches = input.unitBranches;
     this.userId = input.userId;
     this.accountId = input.accountId;
     this.membershipId = input.membershipId;
@@ -104,6 +114,28 @@ export class Access {
     ]);
   }
 
+  /** A read-only channel (e.g. the assistant) may be enabled on fewer
+   * branches than the underlying reports. Intersect scopes before asking any
+   * domain service for data. Never narrow the caller's request-scoped object. */
+  withScopeCeiling(channel: string): Access {
+    const max = this.scopeOf(channel);
+    const blocked = this.excluded.get(moduleOfPermission(channel)!);
+    if (!max) throw new Error('Missing channel permission');
+    if (max === 'ACCOUNT' && !blocked?.size) return this;
+    const limited = new Access({
+      userId: this.userId, accountId: this.accountId, membershipId: this.membershipId,
+      roleId: this.roleId, isOwner: this.isOwner,
+      unitBusinessIds: [...this.directBusinessIds], unitBranches: this.unitBranches,
+      modules: [...this.modules],
+      permissions: [...this.rolePerms].map(([permission, scope]) => ({
+        permission, scope: SCOPE_RANK[scope] > SCOPE_RANK[max] ? max : scope,
+      })),
+    });
+    for (const [key, ids] of this.excluded) limited.excluded.set(key, ids);
+    limited.restrictedBranches = new Set([...(this.restrictedBranches ?? []), ...(blocked ?? [])]);
+    return limited;
+  }
+
   scopeOf(permission: string): PermissionScope | undefined {
     return this.perms.get(permission);
   }
@@ -115,6 +147,11 @@ export class Access {
   /** Modül bu hesapta açık mı? */
   moduleEnabled(module: ModuleKey): boolean {
     return this.modules.has(module);
+  }
+
+  /** Modül yalnız bu şubede mi kapatılmış? Hesap sahibi için de geçerlidir. */
+  moduleBlockedAt(module: ModuleKey, branchId: string): boolean {
+    return !!this.excluded.get(module)?.has(branchId.toLowerCase());
   }
 
   /** Açık modüller → true/false. Arayüz "modül kapalı" durumunu buna göre gösterir. */
@@ -157,6 +194,7 @@ export class Access {
 
   /** İzin bu şube üzerinde geçerli mi? */
   coversBranch(permission: string, branch: BranchRef): boolean {
+    if (this.restrictedBranches?.has(branch.id.toLowerCase())) return false;
     const module=moduleOfPermission(permission);
     if(module&&this.excluded.get(module)?.has(branch.id.toLowerCase()))return false;
     const scope = this.perms.get(permission);
@@ -183,7 +221,8 @@ export class Access {
   branchWhere(permission: string): Record<string, unknown> | null {
     const allowed=this.baseBranchWhere(permission);
     const module=moduleOfPermission(permission);
-    const excluded=module&&this.excluded.get(module);
+    const direct = module && this.excluded.get(module);
+    const excluded = this.restrictedBranches?.size ? new Set([...this.restrictedBranches, ...(direct ?? [])]) : direct;
     return allowed&&excluded?.size ? {AND:[allowed,{id:{notIn:[...excluded]}}]} : allowed;
   }
 

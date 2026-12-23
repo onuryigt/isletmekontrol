@@ -19,6 +19,7 @@ import {
   DenominationCount,
   denominationTotal,
   eachDay,
+  hasTillData,
   LINE_KIND_LABEL,
   LineKind,
   MAX_CLOSING_RANGE_DAYS,
@@ -59,6 +60,7 @@ import {
 import { closingSummaryMail } from './finance-mail';
 import { BranchSettings, settingsOf } from './finance-setup.service';
 import { ApproveClosingDto, BranchDayQueryDto, ClosingListQueryDto, RangeQueryDto, ReopenClosingDto, SaveClosingDto, SaveManualRevenueDto } from './finance.dto';
+import { dayWindow } from '../pos/drawer/session-day';
 import { t } from '../i18n/dictionary';
 import { recipientLanguages } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
@@ -210,7 +212,7 @@ export class ClosingsService {
         total: manual?.total ?? 0,
         note: manual?.note ?? null,
         lines: lines.map((l) => ({ lineId: l.id, name: l.name, kind: l.kind, amount: amountOf.get(l.id) ?? 0 })),
-        tillNet: till && (till.receipts > 0 || till.net !== 0) ? till.net : null,
+        tillNet: hasTillData(till) ? till.net : null,
         canManage: access.coversBranch('FINANCE_MANAGE', branch),
       };
     });
@@ -245,7 +247,7 @@ export class ClosingsService {
         meta: { branchName: branch.name, businessDate: day, total, previousTotal: before?.total ?? null },
       });
       const till = access.moduleEnabled('SALES') ? (await tillDays(tx, [branch], day, day)).get(dayKey(branch.id, day)) : undefined;
-      const hasTill = !!till && (till.receipts > 0 || till.net !== 0);
+      const hasTill = hasTillData(till);
       return {
         id: row.id,
         branchId: branch.id,
@@ -293,8 +295,8 @@ export class ClosingsService {
           select: { name: true, kind: true, lastDataAt: true },
         })
       : [];
-    const hasTillSales = !!till && (till.receipts > 0 || till.net !== 0);
-    const pos = await posOfflineWarnings(tx, branch, day);
+    const hasTillSales = hasTillData(till);
+    const pos = await posOfflineWarnings(tx, branch, day, this.now());
     return [...closingWarnings({
       now: this.now(),
       dayEnd: dayEnd(branch, day),
@@ -605,7 +607,7 @@ export class ClosingsService {
       });
 
       // Kasası olmayan işletme: beyan günün cirosu olarak kaydedilir (kasa verisi ya da elle giriş varsa dokunulmaz).
-      const hasTill = !!d.till && (d.till.receipts > 0 || d.till.net !== 0);
+      const hasTill = hasTillData(d.till);
       const wantsRevenue = dto.saveAsRevenue === undefined ? d.manual?.origin === 'CLOSING' : dto.saveAsRevenue;
       if (submit && wantsRevenue && !hasTill && figures.declaredTotal >= 0 && (!d.manual || d.manual.origin === 'CLOSING')) {
         const revLines = lines.map((l) => ({ lineId: l.id, name: l.name, kind: l.kind, amount: l.kind === 'CASH' ? figures.cashDeclared : l.declared })).filter((l) => l.amount > 0);
@@ -1018,7 +1020,7 @@ const money = (k: number) => new Intl.NumberFormat('tr-TR', { style: 'currency',
  * - `POS_CARD_UNMATCHED`: "sonra eşle" kart ödemeleri (panelde eşlenmeli).
  * - `POS_CASH_DIFFS`: adisyona işlenemeyen çevrimdışı nakit (kasa farkı).
  */
-async function posOfflineWarnings(tx: Tx, branch: FinBranch, day: string): Promise<ClosingWarning[]> {
+async function posOfflineWarnings(tx: Tx, branch: FinBranch, day: string, now: Date): Promise<ClosingWarning[]> {
   const out: ClosingWarning[] = [];
   const terminals = await tx.posTerminal.findMany({ where: { branchId: branch.id, revokedAt: null, queuePayments: { gt: 0 } }, select: { name: true, queuePayments: true, queuePaymentTotal: true, queueReportedAt: true } });
   if (terminals.length) {
@@ -1042,7 +1044,8 @@ async function posOfflineWarnings(tx: Tx, branch: FinBranch, day: string): Promi
   if (unmatched._count) {
     out.push({ code: 'POS_CARD_UNMATCHED', message: `${unmatched._count} kart ödemesi (${money(unmatched._sum.amount ?? 0)}) çevrimdışıyken bağımsız cihazdan çekildi ve eşlenmeyi bekliyor (Satış ekranı › Ödeme raporları › Ödemeler, süzgeç "Kart eşleme: Eşlenecek").`, blocksApproval: false });
   }
-  const diffs = await tx.posCashDiff.findMany({ where: { branchId: branch.id, createdAt: { gte: dayStart(branch, day), lt: dayEnd(branch, day) } }, select: { amount: true, resolution: true } });
+  const window = await dayWindow(tx, branch, now, day);
+  const diffs = await tx.posCashDiff.findMany({ where: { branchId: branch.id, createdAt: { gte: window.from, lt: window.to } }, select: { amount: true, resolution: true } });
   if (diffs.length) {
     const kept = diffs.filter((d) => d.resolution === 'KEPT').reduce((a, d) => a + d.amount, 0);
     const refunded = diffs.filter((d) => d.resolution === 'REFUNDED').reduce((a, d) => a + d.amount, 0);

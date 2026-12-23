@@ -96,7 +96,7 @@ export class OnboardingService {
         taxNumber: dto.taxNumber ?? null,
         taxOffice: dto.taxOffice ?? null,
         ...(dto.timezone ? { timezone: dto.timezone } : {}),
-        ...(dto.currency ? { currency: dto.currency.toUpperCase() } : {}),
+        ...(dto.currency ? { currency: dto.currency } : {}),
       };
       await tx.business.update({ where: { id: business.id }, data });
       await audit(tx, access, { action: 'business.updated', entityType: 'Business', entityId: business.id, meta: { fields: Object.keys(data), via: 'onboarding' } });

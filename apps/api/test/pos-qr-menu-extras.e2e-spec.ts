@@ -64,6 +64,22 @@ describe('QR menü ekleri · ad, ürün saati, görünüm, adres, PDF, çeviri',
     expect((await guestMenu()).items.find((i: { id: string }) => i.id === a.item).availableAt).toBeUndefined();
   });
 
+  it('kategori saati dışında ürün not ile görünür ve QR siparişi reddedilir; saat içinde kabul edilir', async () => {
+    // Şube saatiyle (İstanbul) şu andan saat farkı; aralık gece yarısını geçebilir.
+    const hour = (plus: number) => new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(Date.now() + plus * 3600_000));
+    const setWindow = (visibleFrom: string | null, visibleTo: string | null) => a.api.patch('/pos/menu/categories/' + category).send({ visibleFrom, visibleTo }).expect(200);
+    const lines = [{ ...a.line, menuItemId: drink }];
+    const [from, to] = [hour(2), hour(4)];
+    await setWindow(from, to);
+    expect((await guestMenu()).items.find((i: { id: string }) => i.id === drink).availableAt).toBe(`${from}–${to}`);
+    expect((await order({ lines }, 400)).body.message).toContain(`${from}–${to}`);
+    // Başka kategorideki (saatsiz) ürün etkilenmez; aralık içinde içecek de alınır.
+    await order({}).then(r => a.post('/qr/' + r.body.id, { approve: false }));
+    await setWindow(hour(-2), hour(2));
+    await order({ lines }).then(r => a.post('/qr/' + r.body.id, { approve: false }));
+    await setWindow(null, null);
+  });
+
   it('seçenek grubu sorusu ve seçenek adları misafir menüsünde çeviriyle gelir', async () => {
     const group = (await a.api.post('/pos/option-groups').send({
       businessId: a.businessId, name: 'Şeker', prompt: 'Şeker ister misiniz?', nameI18n: { en: 'Sugar' }, promptI18n: { en: 'Would you like sugar?' },
@@ -116,6 +132,107 @@ describe('QR menü ekleri · ad, ürün saati, görünüm, adres, PDF, çeviri',
     expect(await audits('pos.qr_slug_changed')).toBe(2);
     // Masa QR bağlantısı değişmez.
     expect((await guestMenu()).table).toBeTruthy();
+  });
+
+  it('eski adres 90 gün yönlenir, süre dolunca bulunamaz; yeni adres açık kalır', async () => {
+    const tag = randomUUID().slice(0, 8);
+    const old = 'eski-' + tag, next = 'guncel-' + tag;
+    for (const slug of [old, next]) await a.api.post(qrMenu(a) + '/slug').send({ slug }).expect(200);
+    const retire = (ago: string) => db.query('UPDATE pos_qr_menu_slugs SET retired_at = now() - $2::interval WHERE slug = $1', [old, ago]);
+    const forwarding = async () => (await a.api.get(qrMenu(a)).expect(200)).body.slugs.some((s: { slug: string; active: boolean }) => s.slug === old && !s.active);
+    await retire('89 days 23 hours');
+    expect((await http().get('/pos/qr/m/' + old).expect(200)).body).toEqual({ redirect: next });
+    expect(await forwarding()).toBe(true);
+    await retire('90 days 1 minute');
+    await http().get('/pos/qr/m/' + old).expect(404);
+    expect(await forwarding()).toBe(false);
+    await http().get('/pos/qr/m/' + next).expect(200);
+  });
+
+  it('vurgu rengi ve yorum bağlantısı misafir menüsüne gider; geçersizi kaydedilmez', async () => {
+    const reviews = 'https://g.page/r/ornek/review';
+    await a.save('/menu', { ...menu, color: '#C2410C', reviews });
+    expect((await guestMenu()).style).toMatchObject({ color: '#C2410C', reviews });
+    for (const bad of [{ color: 'kırmızı' }, { color: '#fff' }, { reviews: 'http://g.page/r' }, { reviews: 'javascript:alert(1)' }]) await a.save('/menu', { ...menu, ...bad }, 400);
+    // Reddedilen kayıt yayındaki ayarı bozmaz.
+    expect((await guestMenu()).style).toMatchObject({ color: '#C2410C', reviews });
+    await a.save('/menu', menu);
+  });
+
+  it('beş tema misafir menüsüne gider; bilinmeyen tema ve dış adresteki görsel kaydedilmez', async () => {
+    for (const theme of ['LIGHT', 'DARK', 'OLIVE', 'SEA', 'SPICE']) {
+      await a.save('/menu', { ...menu, theme });
+      expect((await guestMenu()).style.theme).toBe(theme);
+    }
+    for (const bad of [{ theme: 'PEMBE' }, { logo: 'https://ornek.invalid/l.png' }, { cover: 'https://ornek.invalid/k.png' }]) await a.save('/menu', { ...menu, ...bad }, 400);
+    await a.save('/menu', menu);
+  });
+
+  it('konum sınırı açıkken sipariş ve garson çağrısı yalnız şube yarıçapı içinden kabul edilir', async () => {
+    await db.query('UPDATE branches SET latitude = 41, longitude = 29, geofence_radius_m = 200 WHERE id = $1', [a.branchId]);
+    await a.api.put('/pos/settings').send({ businessId: a.businessId, settings: { waiterCalls: true } }).expect(200);
+    await a.save('/menu', { ...menu, calls: true, gps: true });
+    const call = (where: object, status: number) => http().post('/pos/qr/call').set('x-menu-token', token).send({ session, kind: 'WAITER', ...where }).expect(status);
+    // 0,001 derece enlem yaklaşık 111 m, 0,003 derece yaklaşık 334 m.
+    const near = { latitude: 41.001, longitude: 29 }, far = { latitude: 41.003, longitude: 29 };
+    for (const [where, message] of [[{}, /konum izni/], [far, /hizmet alanı dışında/]] as const) {
+      expect((await order(where, 403)).body.message).toMatch(message);
+      expect((await call(where, 403)).body.message).toMatch(message);
+    }
+    const placed = (await order(near)).body;
+    await a.post('/qr/' + placed.id, { approve: false });
+    await call(near, 201);
+    // Sınır kapanınca konum istenmez; çağrı kapanınca çağrı reddedilir.
+    await a.save('/menu', { ...menu, calls: false, gps: false });
+    await a.post('/qr/' + (await order({})).body.id, { approve: false });
+    await call(near, 403);
+    await a.save('/menu', menu);
+  });
+
+  it('rapor: farklı oturum, tıklama, kategori payı ve saatlik yoğunluk ziyaretlerden hesaplanır', async () => {
+    const { businessId } = b;
+    const cat = async (name: string) => (await b.api.post('/pos/menu/categories').send({ businessId, name }).expect(201)).body.id as string;
+    const food = async (name: string, menuCategoryId: string) => (await b.api.post('/pos/menu/items').send({ businessId, name, price: 1000, taxRateBp: 1000, menuCategoryId }).expect(201)).body.id as string;
+    const drinks = await cat('Sıcak içecek');
+    const [tea, coffee, cake] = [await food('Bitki çayı', drinks), await food('Kahve', drinks), await food('Kek', await cat('Tatlı'))];
+    await b.save('/menu', menu);
+    const code = (await b.api.get(b.panel).expect(200)).body.links.find((l: { id: string | null }) => l.id === null).url.split('#')[1];
+    const visit = (who: string, itemId?: string) => http().post('/pos/qr/visit').set('x-menu-token', code).send({ session: who, ...(itemId ? { itemId } : {}) }).expect(201);
+    const [first, second] = [randomUUID(), randomUUID()];
+    // Dün 09.30 ve 10.30 UTC (İstanbul'da 12.30 ve 13.30).
+    const at = (hour: number) => new Date(new Date(Date.now() - 86_400_000).setUTCHours(hour, 30, 0, 0)).toISOString();
+    const stamp = (hour: number) => db.query("UPDATE pos_qr_visits SET created_at = $2 WHERE account_id = $1 AND created_at > now() - interval '5 minutes'", [b.accountId, at(hour)]);
+    // Birinci misafir menüyü iki kez açar: iki açılış, tek oturum. İkinci misafir bir saat sonra gelir.
+    for (const itemId of [undefined, undefined, tea, tea, coffee]) await visit(first, itemId);
+    await stamp(9);
+    for (const itemId of [undefined, cake, b.item, tea]) await visit(second, itemId);
+    await stamp(10);
+
+    const r = (await b.api.get(b.panel + '/report').expect(200)).body;
+    expect(r.timezone).toBe('Europe/Istanbul');
+    expect(r.totals).toMatchObject({ opens: 3, clicks: 6, sessions: 2 });
+    expect(r.categories).toHaveLength(3);
+    expect(r.categories[0]).toEqual({ name: 'Sıcak içecek', clicks: 4, shareBp: 6667 });
+    expect(r.categories).toEqual(expect.arrayContaining([{ name: 'Tatlı', clicks: 1, shareBp: 1667 }, { name: null, clicks: 1, shareBp: 1667 }]));
+    expect(r.products.find((p: { name: string }) => p.name === 'Bitki çayı')).toMatchObject({ clicks: 3, views: 2, category: 'Sıcak içecek' });
+    expect(r.hours.filter((h: { opens: number; clicks: number }) => h.opens || h.clicks).map(({ hour, opens, clicks, shareBp }: Record<string, number>) => ({ hour, opens, clicks, shareBp }))).toEqual([
+      { hour: 12, opens: 2, clicks: 3, shareBp: 5556 }, { hour: 13, opens: 1, clicks: 3, shareBp: 4444 },
+    ]);
+  });
+
+  it('rapor: ürüne bakan iki misafirden ödemesi alınan bir alım oranı yarıya indirir; ödenmemiş sipariş sayılmaz', async () => {
+    const own = randomUUID(), other = randomUUID();
+    const visit = (who: string) => http().post('/pos/qr/visit').set('x-menu-token', token).send({ session: who, itemId: a.item }).expect(201);
+    await visit(own); await visit(own); await visit(other);
+    const row = async () => (await a.api.get(a.panel + '/report').expect(200)).body.products.find((p: { name: string }) => p.name === 'Örnek ürün');
+    const placed = (await order({ session: own })).body;
+    await a.post('/qr/' + placed.id, { approve: true });
+    expect(await row()).toMatchObject({ clicks: 3, views: 2, bought: 0, missedBp: 10000 });
+    const { ticket_id: id } = (await db.query('SELECT ticket_id FROM pos_qr_requests WHERE id = $1', [placed.id])).rows[0];
+    const ticket = (await a.t.get('/pos/tickets/' + id).expect(200)).body;
+    const cash = (await a.api.get('/pos/payment-methods').query({ businessId: a.businessId }).expect(200)).body.methods.find((m: { kind: string }) => m.kind === 'CASH').id;
+    expect((await a.kit.cmd(a.t, ticket, { type: 'PAY', paymentMethodId: cash })).ticket.status).toBe('PAID');
+    expect(await row()).toMatchObject({ clicks: 3, views: 2, bought: 1, missedBp: 5000 });
   });
 
   it('basılı menü PDF; yabancı hesap okuyamaz', async () => {

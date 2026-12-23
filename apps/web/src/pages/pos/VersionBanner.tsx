@@ -29,7 +29,7 @@ export function VersionBanner({ occupied, minimum = 1, refresh = reload }: { occ
     return () => clearTimeout(timer);
   }, [occupied, available, refresh]);
   if (!available && !required) return null;
-  return <Alert severity={required ? 'error' : 'info'} sx={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 1500 }}
+  return <Alert severity={required ? 'error' : 'info'} sx={{ position: 'fixed', top: 'var(--rp-demo-height, 0px)', left: 0, right: 0, zIndex: 1500 }}
     action={<Button disabled={occupied && !required} color="inherit" onClick={refresh}>{t('Yenile', 'Reload')}</Button>}>
     {required ? t('Güncelleme zorunlu. Kayıtlı adisyonu yeniledikten sonra tekrar açabilirsiniz.', 'Update required. You can reopen the saved ticket after reloading.') :
       occupied ? t('Yeni sürüm hazır. Adisyon bitince yenilenecek.', 'Update ready. The screen will reload once the ticket is closed.') : t('Yeni sürüm hazır. Ekran 5 saniye içinde yenilenecek.', 'Update ready. Reloading in 5 seconds.')}

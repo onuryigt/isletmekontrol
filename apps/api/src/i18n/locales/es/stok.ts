@@ -641,6 +641,8 @@ const sozluk: Record<string, string> = {
   "{outside} kalem yeni tarih aralığının dışında kalıyor; önce kalemleri düzeltin.": "Hay partidas fuera del nuevo intervalo de fechas ({outside}); corrija primero las partidas.",
   "{productName}: birim bulunamadı ya da arşivlenmiş.": "{productName}: no se ha encontrado la unidad o está archivada.",
   "{productName}: {ad} birimi ürünün stok birimine ({ad2}) çevrilemez.": "{productName}: la unidad {ad} no se puede convertir a la unidad de stock del producto ({ad2}).",
+  "Bazı fiyatlar son alış fiyatından belirgin biçimde farklı; kontrol edip onaylayın.": "Algunos precios difieren notablemente del último precio de compra; revíselos y apruébelos.",
+  "Bu istek kimliği daha önce başka bir kayıtta kullanılmış. Kayıtları kontrol edin; işlem yoksa yeniden girin.": "Este identificador de solicitud ya se usó en otro registro. Revise los registros; si la operación no aparece, introdúzcala de nuevo.",
   "{sayi} satırda fiyat son alış fiyatından %{threshold} ya da daha fazla sapıyor; kontrol edip onaylayın.": "En {sayi} filas el precio se desvía un %{threshold} o más del último precio de compra; revíselo y apruébelo.",
   "{sayi} satırın sayım farkı {miktar} TL eşiğini aşıyor; eşitlemeden önce bu ürünler ikinci kez sayılmalı: {liste}.": "La diferencia de recuento de {sayi} filas supera el umbral de {miktar} TL; antes de regularizar, estos productos deben contarse por segunda vez: {liste}.",
   "{sayi} soru eksik: {liste}{deger}": "Faltan preguntas ({sayi}): {liste}{deger}",
@@ -742,6 +744,11 @@ const sozluk: Record<string, string> = {
   "Şubede bir satış deposu olmalı. Satış deposunu değiştirmek için diğer depoyu satış deposu yapın.": "La sucursal debe tener un almacén de venta. Para cambiarlo, convierta el otro almacén en almacén de venta.",
   "Şubeye özel": "Específico de la sucursal",
   "Tek seferde en çok {sayi} satır düzeltilebilir.": "Puedes corregir hasta {sayi} filas a la vez.",
+  "{ad}: bu transferde aynı ürünün farklı fiyatlı satırları var; hangisinin değiştiği anlaşılamadığı için kaydedilmedi. Düzeltmeyi maliyeti görebilen biri yapsın.": "{ad}: esta transferencia tiene líneas del mismo producto con precios distintos. No está claro cuál cambió, así que no se guardó nada. Pida a alguien que pueda ver los costes que haga la corrección.",
+  "Transferin satırları bu arada değişti. Sayfayı yenileyip yeniden deneyin.": "Las líneas de la transferencia han cambiado mientras tanto. Actualice la página e inténtelo de nuevo.",
+  "Aynı transfer satırı iki kez gönderildi.": "La misma línea de transferencia se envió dos veces.",
+  "Fiyatı belli olmayan satır: {sayi}. Toplam bu satırları içermez.": "Líneas sin precio: {sayi}. El total no las incluye.",
+  "Fiyatsız satır": "Líneas sin precio",
 };
 
 export default sozluk;

@@ -94,6 +94,8 @@ export class CloseOrderDto {
 export class ReceiptLineDto {
   @IsUUID() orderLineId!: string;
   @IsNumber(QTY, QTY_MSG) @Min(0) @Max(MAX_QTY) quantity!: number;
+  /** Ekranda görülen teslim alınmış miktar. Verilir ve güncel değerden farklıysa 409: yinelenen istek ikinci kez işlenmez. */
+  @IsOptional() @IsNumber(QTY, QTY_MSG) @Min(0) receivedBefore?: number;
   /** Teslimde gerçekleşen fiyat (satır birimi başına kuruş). Boşsa sipariş fiyatı. */
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(MAX_PRICE) unitPrice?: number | null;
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(1, 60) lotNo?: string | null;

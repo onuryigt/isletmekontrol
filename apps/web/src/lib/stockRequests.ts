@@ -232,7 +232,7 @@ export interface ShipBody {
   note?: string;
   force?: boolean;
   /** Kısmi sevk: satır başına şimdi gönderilecek miktar (satırın birimiyle). */
-  lines?: { lineId: string; quantity: number }[];
+  lines?: { lineId: string; quantity: number; shippedBefore: number }[];
 }
 
 /** Sayfayı açabilen izinler. */

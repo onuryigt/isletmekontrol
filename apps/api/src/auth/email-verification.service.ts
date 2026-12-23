@@ -1,8 +1,9 @@
 import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 
 import { PrismaService, type Tx } from '../db/prisma.service';
+import { lockRow } from '../db/row-lock';
 import { onCommit } from '../db/request-context';
-import { appUrl, MAIL_SENDER, MailSender, sendsRealMail } from '../mail/mail';
+import { MAIL_SENDER, MailSender, sendsRealMail } from '../mail/mail';
 import { emailVerificationMail } from '../mail/templates';
 import { secretMatches } from './reset-token';
 import {
@@ -20,6 +21,7 @@ import {
 } from './email-verification';
 import { tmsg } from '../i18n/msg';
 import { requestLanguage } from '../i18n/language';
+import { customerUrl } from '../platform/portal';
 
 const INVALID_CODE = tmsg('Kod geçersiz veya süresi dolmuş. Yeni kod isteyin.');
 const INVALID_LINK = tmsg('Bağlantı geçersiz veya süresi dolmuş. Uygulamaya girip yeni kod isteyin.');
@@ -93,7 +95,7 @@ export class EmailVerificationService {
           createdAt: now,
         },
       });
-      const link = `${appUrl()}/eposta-dogrula#${buildVerificationToken(row.id, secret)}`;
+      const link = `${customerUrl()}/eposta-dogrula#${buildVerificationToken(row.id, secret)}`;
       const mail = emailVerificationMail({ name: user.fullName, code, link, minutes: VERIFICATION_TTL_MINUTES }, lang);
       onCommit(() =>
         this.mail.send({ to: user.email, ...mail }).catch((e) => this.logger.error(`Doğrulama e-postası gönderilemedi: ${String(e)}`)),
@@ -131,10 +133,13 @@ export class EmailVerificationService {
     const outcome = await this.db.run({ userId }, async (tx) => {
       const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, emailVerifiedAt: true } });
       if (user.emailVerifiedAt) return { ok: true as const };
-      const row = await tx.emailVerification.findFirst({
+      const last = await tx.emailVerification.findFirst({
         where: { userId, usedAt: null, expiresAt: { gt: now }, email: user.email },
         orderBy: { createdAt: 'desc' },
+        select: { id: true },
       });
+      if (last) await lockRow(tx, 'email_verifications', last.id);
+      const row = last && (await tx.emailVerification.findFirst({ where: { id: last.id, usedAt: null } }));
       if (!row) return { ok: false as const, attemptsLeft: 0 };
       if (code && codeMatches(userId, code, row.codeHash)) {
         await markEmailVerified(tx, userId, now);

@@ -545,10 +545,9 @@ const sozluk: Record<string, string> = {
   "Seçim grubu satışları": "Ventes par groupe de choix",
   "Seçim grubu süzgeci okunamadı.": "Le filtre du groupe de choix n’a pas pu être lu.",
   "Seçim grupları": "Groupes de choix",
+  "Hücrede silinen ve atık tutarının toplamı, altında kalem sayısı. Hücreye tıklayınca o kişinin o gün sildiği kalemler açılır. Silen bilgisi gelmeyen satırlarda inme yapılamaz.": "Chaque cellule affiche la somme des montants supprimés et des déchets, avec le nombre de lignes en dessous. Cliquez sur une cellule pour ouvrir les lignes supprimées par cette personne ce jour-là. Les lignes sans auteur de suppression ne peuvent pas être ouvertes.",
   "Silinen + atık": "Supprimé + déchets",
   "Silinen adet": "Quantité supprimée",
-  "Silinen kalem": "Ligne supprimée",
-  "Silinen tutar": "Montant supprimé",
   "Silinen tutar (TL)": "Montant supprimé (TL)",
   "Silinen ödeme": "Paiement supprimé",
   "Silinen ürün": "Produit supprimé",
@@ -759,6 +758,12 @@ const sozluk: Record<string, string> = {
   "Şubenin etkin uzaktan ayar izni yok.": "L’établissement n’a pas d’autorisation active de paramétrage à distance.",
   "Şubenin iş günü sınırı veya saat dilimi değişti. Aktarım ayarlarını kontrol edin.": "La limite de journée d’activité ou le fuseau horaire de l’établissement a changé. Vérifiez les paramètres d’import.",
   "Şüpheli işlem": "Opération suspecte",
+  "Seçilen kapsamda birden çok para birimi var ({birimler}). Tek para birimli bir işletme, şube ya da tarih aralığı seçin.": "La sélection contient plusieurs devises ({birimler}). Choisissez un établissement, une succursale ou une période avec une seule devise.",
+  "Para birimi üç harfli kod olmalı (TRY, EUR, USD).": "La devise doit être un code de trois lettres (TRY, EUR, USD).",
+  "Cari tahsilatı gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Les encaissements des comptes clients ne sont pas affichés : la devise définie pour l'établissement diffère de celle des ventes de cette période.",
+  "Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Les retenues et versements réels ne sont pas affichés : la devise définie pour l'établissement diffère de celle des ventes de cette période.",
+  "Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Le coût des recettes n'est pas affiché : la devise définie pour l'établissement diffère de celle des ventes de cette période.",
+  "Alış maliyeti başka para biriminde": "Le coût d'achat est dans une autre devise",
 };
 
 export default sozluk;

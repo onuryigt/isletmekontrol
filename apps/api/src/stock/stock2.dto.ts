@@ -216,6 +216,8 @@ export class ReasonDto {
 // --- Transfer ---
 
 export class TransferLineDto {
+  /** Düzeltmede satırın kimliği (transfer ayrıntısındaki `id`); yeni satırda ve gönderimde boş. */
+  @IsOptional() @IsUUID() id?: string;
   @IsUUID() productId!: string;
   @IsNumber(QTY, QTY_MSG) @Min(0.0001) @Max(MAX_QUANTITY) quantity!: number;
   @IsUUID() unitId!: string;
@@ -235,6 +237,8 @@ export class TransferBodyDto {
 }
 
 export class CreateTransferDto extends TransferBodyDto {
+  /** Yanıtı kaybolan isteğin tekrarı aynı kimlikle gelir; ilk kayıt döner, stok ikinci kez oynamaz. */
+  @IsOptional() @IsUUID() clientRequestId?: string;
   @IsUUID() sourceWarehouseId!: string;
   @IsUUID() targetWarehouseId!: string;
   /** Hedefte hemen teslim alınmış say (aynı şubede varsayılan). */

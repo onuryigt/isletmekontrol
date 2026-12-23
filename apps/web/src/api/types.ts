@@ -1687,7 +1687,13 @@ export interface SalesUnitRow extends SalesTotals {
   change: number | null;
 }
 
-export interface SalesSummary {
+// Sürüm geçişinde önceki sunucular bu alanları göndermeyebilir.
+export interface SalesCurrency {
+  currency?: string | null;
+  currencies?: string[];
+}
+
+export interface SalesSummary extends SalesCurrency {
   period: { from: string; to: string; timeZone: string };
   totals: SalesTotals;
   compare: {
@@ -1707,6 +1713,7 @@ export interface SalesSummary {
 }
 
 export interface SaleListRow {
+  currency?: string | null;
   id: string;
   externalId: string;
   receiptNo: string | null;
@@ -1758,11 +1765,11 @@ export interface ReportPeriodInfo {
   timeZone: string;
 }
 
-export interface SalesList {
+export interface SalesList extends SalesCurrency {
   period: ReportPeriodInfo;
   total: number;
   /** Süzgece uyan bütün fişlerin toplamı (sayfadan bağımsız). */
-  sums: { total: number; discountTotal: number; guests?: number };
+  sums: { total: number | null; discountTotal: number | null; guests?: number };
   /** Sunucunun uyguladığı sıralama (57. aşama). */
   sort?: { by: string; dir: 'asc' | 'desc' };
   rows: SaleListRow[];
@@ -1776,6 +1783,7 @@ export interface SaleReview {
 }
 
 export interface SaleDetail {
+  currency?: string | null;
   id: string;
   externalId: string;
   receiptNo: string | null;
@@ -1846,6 +1854,7 @@ export interface SaleDetail {
 }
 
 export interface SaleAlertRow {
+  currency?: string | null;
   id: string;
   externalId: string;
   receiptNo: string | null;
@@ -1865,7 +1874,7 @@ export interface SaleAlertRow {
   review: SaleReview | null;
 }
 
-export interface SaleAlertList {
+export interface SaleAlertList extends SalesCurrency {
   period: ReportPeriodInfo;
   total: number;
   rows: SaleAlertRow[];
@@ -1887,14 +1896,14 @@ export interface SaleAlertCounts {
   issue: number;
 }
 
-export interface SaleAlertSummary {
+export interface SaleAlertSummary extends SalesCurrency {
   period: ReportPeriodInfo;
   totals: SaleAlertCounts;
   branches: ({ branchId: string; branchName: string } & SaleAlertCounts)[];
   staff: ({ membershipId: string | null; name: string | null } & SaleAlertCounts)[];
 }
 
-export interface DiscountReport {
+export interface DiscountReport extends SalesCurrency {
   period: ReportPeriodInfo;
   totals: {
     receipts: number;
@@ -1954,7 +1963,7 @@ export interface StaffSalesRow {
   itemsPerReceipt: number;
   discount: number;
   share: number;
-  /** İkram adedi ve liste değeri; silinen kalem adedi, tutarı ve atık tutarı (kuruş). */
+  /** İkram adedi ve liste değeri; silinen kalem adedi ve tutarı (atık hariç), atık tutarı (kuruş). */
   treatQty: number;
   treatValue: number;
   removedQty: number;
@@ -1963,7 +1972,7 @@ export interface StaffSalesRow {
 }
 
 /** Satış kırılımları (yoğunluk, garson, KDV, indirim). Tutarlar kuruş. */
-export interface SalesBreakdown {
+export interface SalesBreakdown extends SalesCurrency {
   period: { from: string; to: string; timeZone: string };
   /** weekday: 1 = Pazartesi … 7 = Pazar; avgNet: o günlerin ortalaması. */
   heatmap: { weekday: number; hour: number; net: number; receipts: number; avgNet: number; avgReceipts: number }[];
@@ -1975,7 +1984,7 @@ export interface SalesBreakdown {
 }
 
 /** Tek ürünün satış ayrıntısı. */
-export interface SalesProductDetail {
+export interface SalesProductDetail extends SalesCurrency {
   period: { from: string; to: string; timeZone: string };
   previousPeriod: { from: string; to: string };
   name: string;
@@ -1985,7 +1994,7 @@ export interface SalesProductDetail {
   revenue: number;
   receipts: number;
   avgPrice: number;
-  previous: { quantity: number; revenue: number };
+  previous: { quantity: number; revenue: number | null };
   change: { quantity: number | null; revenue: number | null };
   revenueShare: number;
   receiptShare: number;
@@ -2033,7 +2042,10 @@ export interface UnitRef {
   businessName: string;
 }
 
-export interface DailyOverview {
+export interface DailyOverview extends SalesCurrency {
+  currencyTotals?: { currency: string; net: number; receipts: number }[];
+  laborCurrency?: string | null;
+  laborCurrencies?: string[];
   day: string;
   previousDay: string;
   lastWeekDay: string;
@@ -2202,7 +2214,7 @@ export interface BranchSalesTarget {
 }
 
 export interface NotificationCategoryPref {
-  code: 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'WEEKLY_SUMMARY' | 'ACCOUNT';
+  code: 'SALES' | 'SHIFTS' | 'TASKS' | 'LEAVES' | 'COUNTS' | 'PERSONNEL' | 'DOC_ACKS' | 'WEEKLY_SUMMARY' | 'ASSISTANT_BRIEF' | 'ACCOUNT';
   label: string;
   description: string;
   /** Hesapla ilgili bildirimler kapatılamaz. */
@@ -2228,6 +2240,10 @@ export interface QuietHours {
 
 export interface NotificationPreferences {
   categories: NotificationCategoryPref[];
+  /** Asistan planı, erişilebilen şubeler ve bir sonraki kontrol. Eski sunucularda yok. */
+  assistantBrief?: { enabled: boolean; branchId: string | null; sendHour: number; risksOnly: boolean };
+  assistantBriefBranches?: { id: string; businessName: string; name: string; timezone: string; cutoffHour: number }[];
+  assistantBriefNextAt?: string | null;
   /** Bildirim alabilen kayıtlı telefon sayısı. */
   devices: number;
   /** Sunucuda telefon bildirimi gönderimi açık mı. */

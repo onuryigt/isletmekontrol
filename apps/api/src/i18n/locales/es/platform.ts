@@ -545,10 +545,9 @@ const sozluk: Record<string, string> = {
   "Seçim grubu satışları": "Ventas por grupo de opciones",
   "Seçim grubu süzgeci okunamadı.": "No se pudo leer el filtro de grupo de opciones.",
   "Seçim grupları": "Grupos de opciones",
+  "Hücrede silinen ve atık tutarının toplamı, altında kalem sayısı. Hücreye tıklayınca o kişinin o gün sildiği kalemler açılır. Silen bilgisi gelmeyen satırlarda inme yapılamaz.": "Cada celda muestra la suma de lo eliminado y los residuos, con el número de partidas debajo. Al hacer clic en una celda se abren las partidas que esa persona eliminó ese día. Las filas sin información de quién eliminó no se pueden abrir.",
   "Silinen + atık": "Eliminado + residuo",
   "Silinen adet": "Cantidad eliminada",
-  "Silinen kalem": "Partida eliminada",
-  "Silinen tutar": "Importe eliminado",
   "Silinen tutar (TL)": "Importe eliminado (TL)",
   "Silinen ödeme": "Pago eliminado",
   "Silinen ürün": "Producto eliminado",
@@ -759,6 +758,12 @@ const sozluk: Record<string, string> = {
   "Şubenin etkin uzaktan ayar izni yok.": "La sucursal no tiene un permiso activo de configuración a distancia.",
   "Şubenin iş günü sınırı veya saat dilimi değişti. Aktarım ayarlarını kontrol edin.": "El límite de día laborable o la zona horaria de la sucursal ha cambiado. Compruebe la configuración de importación.",
   "Şüpheli işlem": "Operación sospechosa",
+  "Seçilen kapsamda birden çok para birimi var ({birimler}). Tek para birimli bir işletme, şube ya da tarih aralığı seçin.": "La selección contiene más de una moneda ({birimler}). Elija un negocio, una sucursal o un intervalo de fechas con una sola moneda.",
+  "Para birimi üç harfli kod olmalı (TRY, EUR, USD).": "La moneda debe ser un código de tres letras (TRY, EUR, USD).",
+  "Cari tahsilatı gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "No se muestran los cobros de cuentas: la moneda configurada del negocio es distinta de la moneda de las ventas de este período.",
+  "Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "No se muestran las deducciones ni los pagos reales: la moneda configurada del negocio es distinta de la moneda de las ventas de este período.",
+  "Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "No se muestra el coste de las recetas: la moneda configurada del negocio es distinta de la moneda de las ventas de este período.",
+  "Alış maliyeti başka para biriminde": "El coste de compra está en otra moneda",
 };
 
 export default sozluk;

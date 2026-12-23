@@ -761,6 +761,10 @@ export class TrainingService {
       const branch = q.branchId ? ctx.branchById.get(q.branchId) : null;
       if (q.branchId && !branch) throw new NotFoundException('Şube bulunamadı.');
       const inBranch = (p: PersonRow) => !branch || p.branches.some((b) => b.id === branch.id);
+      // Kapsam dışındaki şube (görülebilen kimse de orada çalışmıyorsa) olmayan şube gibidir; adı dönmez.
+      if (branch && ![MANAGE, VIEW, 'BRANCH_VIEW'].some((p) => access.coversBranch(p, branch)) && !ctx.people.some((p) => this.sees(access, p) && inBranch(p))) {
+        throw new NotFoundException('Şube bulunamadı.');
+      }
       const of = await this.statuses(tx, courses, ctx, (c) => this.audiencePeople(c, ctx).filter((p) => this.sees(access, p) && inBranch(p)));
       const rows = courses.flatMap((c) => of(c).map((s) => ({ course: c, s })));
       const summarize = (list: typeof rows) => {

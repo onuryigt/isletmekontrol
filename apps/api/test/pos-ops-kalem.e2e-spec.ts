@@ -103,7 +103,7 @@ describe('POS-4b kalem işlemleri', () => {
     await api(A).put('/modules/STOCK').send({ enabled: true }).expect(200);
     cash = (await api(A).get('/pos/payment-methods').query({ businessId: A.businessId }).expect(200)).body.methods.find((m: any) => m.kind === 'CASH');
     const area = (await api(A).post('/pos/areas').send({ branchId: A.branchId, name: 'Salon' }).expect(201)).body;
-    const saved = (await api(A).put(`/pos/areas/${area.id}/layout`).send({ layoutVersion: 1, tables: Array.from({ length: 12 }, (_, i) => tbl(`M${i + 1}`, i % 10, Math.floor(i / 10))), fixtures: [] }).expect(200)).body;
+    const saved = (await api(A).put(`/pos/areas/${area.id}/layout`).send({ layoutVersion: 1, tables: Array.from({ length: 14 }, (_, i) => tbl(`M${i + 1}`, i % 10, Math.floor(i / 10))), fixtures: [] }).expect(200)).body;
     tables = Object.fromEntries(saved.tables.map((t: any) => [t.name, t.id]));
     deviceToken = (await pairedTerminal(A, A.branchId, 'Kasa')).deviceToken;
     sW = await login(deviceToken, waiter.membershipId, '1357');
@@ -362,6 +362,23 @@ describe('POS-4b kalem işlemleri', () => {
     await policy({});
   });
 
+  it('otomatik servis yalnız seçilen satış türüne eklenir: masa seçiliyken hızlı satışa, gel-al seçiliyken masaya eklenmez', async () => {
+    const auto = (types: string[]) => policy({ serviceChargeType: 'PERCENT', serviceChargeValue: 1_000, serviceChargeAuto: true, serviceChargeOrderTypes: types });
+    await auto(['DINE_IN']);
+    expect(await openTable(L(), 'M13', [[kebapId, 1]], 2)).toMatchObject({ orderType: 'DINE_IN', serviceChargeTotal: 3_000, total: 33_000 });
+    expect(await quick(L(), [[kebapId, 1]])).toMatchObject({ orderType: 'TAKEAWAY', serviceCharge: null, serviceChargeTotal: 0, total: 30_000 });
+    await auto(['TAKEAWAY']);
+    expect(await openTable(L(), 'M14', [[kebapId, 1]], 2)).toMatchObject({ orderType: 'DINE_IN', serviceCharge: null, serviceChargeTotal: 0, total: 30_000 });
+    expect(await quick(L(), [[kebapId, 1]])).toMatchObject({ orderType: 'TAKEAWAY', serviceChargeTotal: 3_000, total: 33_000 });
+    // Sabit tutar ürün sayısıyla çoğalmaz; otomatik ekleme kapalıyken seçili türe de eklenmez.
+    const fixed = (serviceChargeAuto: boolean) => policy({ serviceChargeType: 'FIXED', serviceChargeValue: 1_500, serviceChargeAuto, serviceChargeOrderTypes: ['TAKEAWAY'] });
+    await fixed(true);
+    expect(await quick(L(), [[kebapId, 1], [cayId, 2]])).toMatchObject({ serviceChargeTotal: 1_500, total: 35_500 });
+    await fixed(false);
+    expect(await quick(L(), [[kebapId, 1]])).toMatchObject({ serviceCharge: null, serviceChargeTotal: 0, total: 30_000 });
+    await policy({});
+  });
+
   // ---- 4 + 5 + 6. Fiyat ----
 
   it('fiyat artırma ayrı yetki: yalnız düşürme yetkisi olan artırmada onay ister (onaycılar artırma yetkisiyle); terminal paketi yetkiyi verir', async () => {
@@ -453,6 +470,23 @@ describe('POS-4b kalem işlemleri', () => {
     t = (await cmd(M(), t, { type: 'SET_QUANTITY', lineId: t.lines[0].id, quantity: 1 })).ticket;
     expect(t.discount.amount).toBe(4000);
     expect((await saleOf(t.id)).discount_total).toBe(4000);
+  });
+
+  it('adisyon ve kalem indirimi uygulama anındaki üst sınırı taşır; sınırsız ve tutar indiriminde boştur', async () => {
+    const mk = async (body: Record<string, unknown>) => (await api(A).post('/pos/ops/discounts').send({ businessId: A.businessId, ...body }).expect(201)).body.id;
+    const capped = await mk({ name: 'Sınır taşır', type: 'PERCENT', value: 2000, maxAmount: 5000 });
+    const free = await mk({ name: 'Sınırı yok', type: 'PERCENT', value: 1000 });
+    const amount = await mk({ name: 'Tutar indirimi', type: 'AMOUNT', value: 700 });
+    let t = await quick(M(), [[pideId, 1]], false);
+    t = (await cmd(M(), t, { type: 'DISCOUNT', discountId: capped })).ticket;
+    await api(A).patch(`/pos/ops/discounts/${capped}`).send({ maxAmount: 8000 }).expect(200);
+    // Okuma yolu da aynı değeri verir; türün sonradan değişen sınırı bu adisyonu etkilemez.
+    expect((await M().get(`/pos/tickets/${t.id}`).expect(200)).body.discount).toMatchObject({ value: 2000, maxAmount: 5000 });
+    for (const [id, maxAmount] of [[capped, 8000], [free, null], [amount, null]] as const) {
+      let l = await quick(M(), [[pideId, 1]], false);
+      l = (await cmd(M(), l, { type: 'DISCOUNT', lineId: l.lines[0].id, discountId: id })).ticket;
+      expect(l.lines[0].discount).toHaveProperty('maxAmount', maxAmount);
+    }
   });
 
   it('hedefi aşan indirim reddedilir, yetkisiz personel kalem ve adisyon indirimini yalnız onayla kaldırır', async () => {

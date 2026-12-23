@@ -545,10 +545,9 @@ const sozluk: Record<string, string> = {
   "Seçim grubu satışları": "Продажи групп выбора",
   "Seçim grubu süzgeci okunamadı.": "Не удалось прочитать фильтр группы выбора.",
   "Seçim grupları": "Группы выбора",
+  "Hücrede silinen ve atık tutarının toplamı, altında kalem sayısı. Hücreye tıklayınca o kişinin o gün sildiği kalemler açılır. Silen bilgisi gelmeyen satırlarda inme yapılamaz.": "В ячейке — сумма удалённого и отходов, ниже — количество позиций. Нажмите на ячейку, чтобы открыть позиции, удалённые этим сотрудником в этот день. Строки без сведений о том, кто удалил, открыть нельзя.",
   "Silinen + atık": "Удалено + отходы",
   "Silinen adet": "Удалённое количество",
-  "Silinen kalem": "Удалённая позиция",
-  "Silinen tutar": "Удалённая сумма",
   "Silinen tutar (TL)": "Удалённая сумма (TL)",
   "Silinen ödeme": "Удалённый платёж",
   "Silinen ürün": "Удалённый товар",
@@ -759,6 +758,12 @@ const sozluk: Record<string, string> = {
   "Şubenin etkin uzaktan ayar izni yok.": "У филиала нет действующего разрешения на удалённую настройку.",
   "Şubenin iş günü sınırı veya saat dilimi değişti. Aktarım ayarlarını kontrol edin.": "Граница рабочего дня или часовой пояс филиала изменились. Проверьте настройки импорта.",
   "Şüpheli işlem": "Подозрительная операция",
+  "Seçilen kapsamda birden çok para birimi var ({birimler}). Tek para birimli bir işletme, şube ya da tarih aralığı seçin.": "В выбранных данных несколько валют ({birimler}). Выберите предприятие, филиал или период с одной валютой.",
+  "Para birimi üç harfli kod olmalı (TRY, EUR, USD).": "Валюта должна быть указана трёхбуквенным кодом (TRY, EUR, USD).",
+  "Cari tahsilatı gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Поступления по счетам клиентов не показаны: валюта в настройках предприятия отличается от валюты продаж за этот период.",
+  "Gerçekleşen kesinti ve hakediş tutarları gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Фактические удержания и выплаты не показаны: валюта в настройках предприятия отличается от валюты продаж за этот период.",
+  "Reçete maliyeti gösterilmedi: işletmenin para birimi ayarı bu dönemdeki satışların para biriminden farklı.": "Себестоимость по рецептам не показана: валюта в настройках предприятия отличается от валюты продаж за этот период.",
+  "Alış maliyeti başka para biriminde": "Закупочная стоимость в другой валюте",
 };
 
 export default sozluk;

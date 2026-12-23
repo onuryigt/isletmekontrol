@@ -6,7 +6,7 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { dayIn } from '../workforce/dates';
 import { requireAny } from './finance-common';
 import { changePct, INVOICE_KIND_LABEL, InvoiceKind, readBreakdown, VatBucket } from './ledger';
-import { dateWhere, dayOf, LEDGER_READERS, LedgerFile, ledgerScope, monthStartOf, nameKey, openRange, ownersWithTag, tableFile, tagsOf, tl } from './ledger-common';
+import { dateWhere, dayOf, LEDGER_READERS, LedgerFile, ledgerScope, monthStartOf, nameKey, openRange, ownersWithTag, searchForms, tableFile, tagsOf, tl } from './ledger-common';
 import { InvoiceLineQueryDto, LedgerBusinessQueryDto, VatReportQueryDto } from './ledger.dto';
 import { t, type Lang } from '../i18n/dictionary';
 
@@ -31,7 +31,6 @@ type LineRow = Prisma.LedgerInvoiceLineGetPayload<{ include: typeof LINE_INCLUDE
 
 const LIST_LIMIT = 1000;
 const EXPORT_LIMIT = 20_000;
-const HISTORY_SCAN = 20_000;
 const VAT_SCAN = 20_000;
 
 /** KDV hariç birim fiyat (kuruş, iki ondalık): satır iskontosu düşülmüş tutar / miktar. */
@@ -54,7 +53,6 @@ export class LedgerReportsService {
   private async lineWhere(tx: Tx, branchIds: string[], q: InvoiceLineQueryDto): Promise<Prisma.LedgerInvoiceLineWhereInput> {
     const range = openRange(q.from, q.to);
     const term = q.q?.trim();
-    const contains = term ? { contains: term, mode: 'insensitive' as const } : undefined;
     let tagged: Prisma.LedgerInvoiceLineWhereInput = {};
     if (q.tagId) {
       const [lineIds, invoiceIds] = await Promise.all([ownersWithTag(tx, 'INVOICE_LINE', q.tagId), ownersWithTag(tx, 'INVOICE', q.tagId)]);
@@ -71,36 +69,42 @@ export class LedgerReportsService {
       },
       ...(q.vatRate !== undefined ? { vatRate: q.vatRate } : {}),
       ...(q.productName ? { productName: { equals: q.productName.trim(), mode: 'insensitive' } } : {}),
-      AND: [tagged, contains ? { OR: [{ productName: contains }, { invoice: { documentNo: contains } }] } : {}],
+      AND: [
+        tagged,
+        term
+          ? {
+              OR: [
+                ...searchForms(term).map((form) => ({ productName: { contains: form, mode: 'insensitive' as const } })),
+                { invoice: { documentNo: { contains: term, mode: 'insensitive' } } },
+              ],
+            }
+          : {},
+      ],
     };
   }
 
   /**
    * Her satırın, aynı cariden aynı ürünün bir önceki alımına göre fiyat
-   * değişimi: aynı ürün adı (büyük-küçük harf ayırmadan) ve aynı cari.
+   * değişimi: aynı ürün adı (`nameKey` gibi büyük-küçük harf ve boşluk
+   * ayırmadan) ve aynı cari.
    */
-  private async previousPrices(tx: Tx, branchIds: string[], rows: LineRow[]): Promise<Map<string, { unitNet: number; date: string }>> {
-    const out = new Map<string, { unitNet: number; date: string }>();
+  private async previousPrices(tx: Tx, access: Access, branchIds: string[], rows: LineRow[]): Promise<Map<string, { unitNet: number; date: string }>> {
     const names = [...new Set(rows.map((r) => r.productName))];
     const parties = [...new Set(rows.map((r) => r.invoice.partyId).filter((p): p is string => !!p))];
-    if (!names.length || !parties.length) return out;
-    const history = await tx.ledgerInvoiceLine.findMany({
-      where: {
-        productName: { in: names, mode: 'insensitive' },
-        invoice: { branchId: { in: branchIds }, deletedAt: null, status: 'APPROVED', isReturn: false, partyId: { in: parties }, kind: { in: [...new Set(rows.map((r) => r.invoice.kind))] } },
-      },
-      select: { id: true, productName: true, net: true, quantity: true, invoice: { select: { partyId: true, kind: true, documentDate: true, createdAt: true } } },
-      orderBy: [{ invoice: { documentDate: 'asc' } }, { invoice: { createdAt: 'asc' } }, { sortOrder: 'asc' }],
-      take: HISTORY_SCAN,
-    });
-    const last = new Map<string, { unitNet: number; date: string }>();
-    for (const h of history) {
-      const key = `${h.invoice.partyId}|${h.invoice.kind}|${nameKey(h.productName)}`;
-      const prev = last.get(key);
-      if (prev) out.set(h.id, prev);
-      last.set(key, { unitNet: unitNetOf(h), date: dayOf(h.invoice.documentDate) });
-    }
-    return out;
+    if (!names.length || !parties.length) return new Map();
+    const key = (name: Prisma.Sql) => Prisma.sql`lower(translate(regexp_replace(btrim(${name}), '\\s+', ' ', 'g'), 'Iİ', 'ıi'))`;
+    // Dizilerin boyu her çağrıda değişir: hazır (genel) plan 10 elemana göre seçilir ve binlerce kalemde dakikalar sürer.
+    await tx.$executeRaw`SET LOCAL plan_cache_mode = force_custom_plan`;
+    const history = await tx.$queryRaw<{ id: string; net: number; quantity: number; date: Date }[]>(Prisma.sql`
+      SELECT id, net, quantity, date FROM (
+        SELECT l.id, LAG(l.net) OVER w AS net, (LAG(l.quantity) OVER w)::float8 AS quantity, LAG(i.document_date) OVER w AS date
+        FROM ledger_invoice_lines l JOIN ledger_invoices i ON i.id = l.invoice_id AND i.account_id = l.account_id
+        WHERE l.account_id = ${access.accountId}::uuid AND i.branch_id = ANY(${branchIds}::uuid[]) AND i.party_id = ANY(${parties}::uuid[])
+          AND i.deleted_at IS NULL AND i.status = 'APPROVED' AND NOT i.is_return
+          AND ${key(Prisma.sql`l.product_name`)} IN (SELECT ${key(Prisma.sql`n`)} FROM unnest(${names}::text[]) n)
+        WINDOW w AS (PARTITION BY i.party_id, i.kind, ${key(Prisma.sql`l.product_name`)} ORDER BY i.document_date, i.created_at, l.sort_order)
+      ) h WHERE date IS NOT NULL AND id = ANY(${rows.map((r) => r.id)}::uuid[])`);
+    return new Map(history.map((h) => [h.id, { unitNet: unitNetOf(h), date: dayOf(h.date) }]));
   }
 
   private async lineRows(tx: Tx, access: Access, q: InvoiceLineQueryDto, limit: number) {
@@ -108,12 +112,15 @@ export class LedgerReportsService {
     const where = await this.lineWhere(tx, scope.branchIds, q);
     const found = await tx.ledgerInvoiceLine.findMany({
       where,
-      include: LINE_INCLUDE,
       orderBy: [{ invoice: { documentDate: 'desc' } }, { invoice: { createdAt: 'desc' } }, { sortOrder: 'asc' }],
       take: limit + 1,
     });
-    const rows = found.slice(0, limit);
-    const [tags, previous] = await Promise.all([tagsOf(tx, 'INVOICE_LINE', rows.map((r) => r.id)), this.previousPrices(tx, scope.branchIds, rows)]);
+    const lines = found.slice(0, limit);
+    // Belgeler `include` ile değil kimlikle okunur: Prisma binlerce (hesap, belge) çiftini PostgreSQL'in kabul etmeyeceği uzunlukta yazar.
+    const invoices = await tx.ledgerInvoice.findMany({ where: { id: { in: [...new Set(lines.map((l) => l.invoiceId))] } }, ...LINE_INCLUDE.invoice });
+    const invoiceOf = new Map(invoices.map((i) => [i.id, i]));
+    const rows: LineRow[] = lines.flatMap((l) => (invoiceOf.has(l.invoiceId) ? [{ ...l, invoice: invoiceOf.get(l.invoiceId)! }] : []));
+    const [tags, previous] = await Promise.all([tagsOf(tx, 'INVOICE_LINE', rows.map((r) => r.id)), this.previousPrices(tx, access, scope.branchIds, rows)]);
     const items = rows.map((l) => {
       const sign = l.invoice.isReturn ? -1 : 1;
       const unitNet = unitNetOf(l);
@@ -174,9 +181,9 @@ export class LedgerReportsService {
 
   async linesExport(access: Access, q: InvoiceLineQueryDto, lang: Lang = 'tr'): Promise<LedgerFile> {
     requireAny(access, LEDGER_READERS);
-    const { items } = await this.db.run(access, (tx) => this.lineRows(tx, access, q, EXPORT_LIMIT));
+    const { items, truncated } = await this.db.run(access, (tx) => this.lineRows(tx, access, q, EXPORT_LIMIT), { timeoutMs: 30_000 });
     type Row = (typeof items)[number];
-    return tableFile<Row>(
+    const file = tableFile<Row>(
       q.format,
       `fatura-kalemleri${q.from ? `-${q.from}` : ''}${q.to ? `_${q.to}` : ''}`,
       t(lang, 'Fatura kalemleri'),
@@ -199,8 +206,10 @@ export class LedgerReportsService {
         { header: t(lang, 'Etiketler'), value: (r) => r.tags.map((t) => t.name).join(', '), width: 22 },
       ],
       items,
-      { from: q.from ?? null, to: q.to ?? null, kind: q.kind ?? null, partyId: q.partyId ?? null, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: items.length },
+      { from: q.from ?? null, to: q.to ?? null, kind: q.kind ?? null, partyId: q.partyId ?? null, businessId: q.businessId ?? null, branchId: q.branchId ?? null, rows: items.length, truncated },
+      truncated ? [t(lang, 'Süzgece uyan {limit} kalemden fazlası var; yalnız en yeni {limit} kalem alındı. Tarih aralığını daraltın.', { limit: EXPORT_LIMIT })] : undefined,
     );
+    return { ...file, truncated };
   }
 
   /**

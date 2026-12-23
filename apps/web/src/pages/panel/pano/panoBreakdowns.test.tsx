@@ -7,7 +7,7 @@ import { fittingPresets, DEFAULT_PRESETS } from '../../../components/table/DateR
 import { daysInRange, presetRange, RANGE_PRESET_LABEL } from '../../../lib/dateRange';
 import type { PanoPeriod } from '../../../lib/pano';
 import type { SalesReport } from '../../../lib/salesReports';
-import { ACCOUNT_ID, BRANCH_ID, type FakeRequest, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
+import { ACCOUNT_ID, branch, BRANCH_ID, type FakeRequest, mixedCurrency, ownerAccess, type Route, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { reportHref, topShares } from './PanoBreakdowns';
 
@@ -138,5 +138,107 @@ describe('pano dağılım kartları', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(within(section).queryByRole('region', { name: 'Kanal dağılımı' })).not.toBeInTheDocument();
     expect(api.calls.some((c) => c.path.startsWith('/sales-reports/'))).toBe(false);
+  });
+});
+
+describe('dönem görünümünde kayıtlı para birimi', () => {
+  const inCurrency = <T extends object>(body: T, currency: string) => ({ ...body, currency, currencies: [currency] });
+  const labor = (): PanoPeriod['labor'] => ({
+    total: { cost: 210_000, previousCost: 200_000, minutes: 600, changePct: 5, ratio: 30, previousRatio: null },
+    branches: [{ id: BRANCH_ID, name: 'Merkez', businessName: 'Deneme', cost: 210_000, minutes: 600, plannedCost: 0, previousCost: 200_000, changePct: 5, ratio: 30, previousRatio: null }],
+    missingRates: [],
+  });
+  const trend = (): PanoPeriod['trend'] => ({
+    weeks: [{ week: '2026-12-07', net: 500_000, partial: false }, { week: '2026-12-14', net: 700_000, partial: true }],
+    weekChangePct: null, lastWeekRank: null, best: null, worst: null, fourWeekChangePct: null, sentence: 'Satışlar artıyor.', topRiser: null, topFaller: null,
+  });
+  const mixed = (over: Partial<PanoPeriod> = {}): PanoPeriod => ({
+    ...period('today'), sales: null, trend: null, currency: null, currencies: ['EUR', 'TRY'], laborCurrency: 'TRY', laborCurrencies: ['TRY'],
+    currencyTotals: [{ currency: 'EUR', net: 120_000, receipts: 4 }, { currency: 'TRY', net: 300_000, receipts: 6 }], ...over,
+  });
+  /** İşletme ayarı lira; birim dönem ve rapor yanıtlarından gelir. */
+  const open = (answer: Route, report: Route) =>
+    renderApp('/panel', {
+      ...signedIn,
+      routes: {
+        ...signedInRoutes(ownerAccess()),
+        'GET /branches': [branch, { ...branch, id: 'sube-2', name: 'Moda' }],
+        'GET /overview/period': answer,
+        'GET /sales-reports/register': report, 'GET /sales-reports/sell-counts': report, 'GET /sales-reports/open-checks': report,
+      },
+    });
+  const view = () => screen.findByRole('region', { name: 'Dönem görünümü' });
+
+  it('satış, eğilim ve dağılım kartları avro kalır; başka birimdeki önceki dönemle fark yazılmaz', async () => {
+    open(
+      { ...period('today'), currency: 'EUR', currencies: ['EUR'], laborCurrency: 'TRY', laborCurrencies: ['TRY'], labor: labor(), trend: trend() },
+      (req: FakeRequest) => {
+        const current = req.query.get('from') === '2026-12-15';
+        const open = req.path.endsWith('open-checks') ? { cards: [{ key: 'count', label: 'Açık adisyon', value: 2, kind: 'number' as const }, { key: 'total', label: 'Tutar', value: 45_000, kind: 'money' as const }] } : {};
+        return inCurrency({ ...reportRoute(req), ...open }, current ? 'EUR' : 'TRY');
+      },
+    );
+    const section = await view();
+    expect(await within(section).findByRole('region', { name: 'Net satış · Bugün' })).toHaveTextContent('€7.000');
+    expect(within(section).getByRole('region', { name: 'Sepet ortalaması' })).toHaveTextContent('€100');
+    const channels = await within(section).findByRole('region', { name: 'Kanal dağılımı' });
+    expect(await within(channels).findByText('€5.000')).toBeInTheDocument();
+    expect(await within(section).findByText('€90')).toBeInTheDocument(); // en çok satan: Çay
+    expect(await within(section).findByText('€450')).toBeInTheDocument(); // açık adisyon
+    // Önceki dönem lira: pay farkı da önceki dönem satırı da çıkmaz.
+    expect(within(channels).queryByText(/pay farkı|Önceki dönem/)).not.toBeInTheDocument();
+    expect(within(channels).queryByText('aynı')).not.toBeInTheDocument();
+
+    // Lira ücret avro ciroya bölünmez.
+    const wages = within(section).getByRole('region', { name: 'Personel maliyeti' });
+    expect(wages).toHaveTextContent('₺2.100');
+    expect(wages).not.toHaveTextContent('%30');
+    expect(section.textContent?.match(/₺/g)).toHaveLength(2); // yalnız ücretin toplamı ve şube satırı
+  });
+
+  it('karma dönemde her birim ayrı satırdadır; avro şubeden geçince önceki toplam ve dağılım kartları kalkar', async () => {
+    const user = userEvent.setup();
+    const { api } = open(
+      (req: FakeRequest) => (req.query.get('branchId') === BRANCH_ID ? inCurrency({ ...period('today'), trend: trend() }, 'EUR') : mixed({ labor: labor() })),
+      (req: FakeRequest) => inCurrency(reportRoute(req), 'EUR'),
+    );
+    const section = await view();
+    const totals = await within(section).findByRole('region', { name: 'Net satış · Bugün' });
+    expect(totals).toHaveTextContent(/EUR · 4 fiş€1\.200,00TRY · 6 fiş₺3\.000,00Tek toplam için şube seçin\.$/);
+    expect(section).not.toHaveTextContent('4.200');
+    expect(within(section).getByRole('region', { name: 'Personel maliyeti' })).not.toHaveTextContent('%30');
+    expect(api.calls.some((c) => c.path.startsWith('/sales-reports/'))).toBe(false);
+
+    const pick = async (name: string) => {
+      await user.click(within(section).getByRole('combobox', { name: 'Şube' }));
+      await user.click(await screen.findByRole('option', { name }));
+    };
+    await pick('Kadıköy');
+    expect(await within(section).findByText('€7.000')).toBeInTheDocument();
+    expect(await within(section).findByRole('region', { name: 'Kanal dağılımı' })).toBeInTheDocument();
+    expect(loc()).toHaveAttribute('data-search', `?sube=${BRANCH_ID}`);
+    await pick('Bütün şubeler');
+    await waitFor(() => expect(loc()).toHaveAttribute('data-search', ''));
+    expect(await within(section).findByText('Tek toplam için şube seçin.')).toBeInTheDocument();
+    expect(section).not.toHaveTextContent('7.000');
+    expect(within(section).queryByRole('region', { name: 'Kanal dağılımı' })).not.toBeInTheDocument();
+    expect(within(section).queryByText('Haftalık satış eğilimi')).not.toBeInTheDocument();
+  });
+
+  it('ücretler farklı birimlerdeyse maliyet toplanmaz, satış kalır', async () => {
+    open({ ...inCurrency(period('today'), 'EUR'), labor: labor(), laborCurrency: null, laborCurrencies: ['EUR', 'TRY'] }, (req: FakeRequest) => inCurrency(reportRoute(req), 'EUR'));
+    const section = await view();
+    expect(await within(section).findByRole('alert')).toHaveTextContent('Birden çok para birimi. Toplam hesaplanmadı. (EUR, TRY)');
+    expect(within(section).queryByRole('region', { name: 'Personel maliyeti' })).not.toBeInTheDocument();
+    expect(section).not.toHaveTextContent('2.100');
+    expect(within(section).getByRole('region', { name: 'Net satış · Bugün' })).toHaveTextContent('€7.000');
+  });
+
+  it('dağılım raporu karma dönerse kart tutar yerine nedeni yazar', async () => {
+    open(inCurrency(period('today'), 'EUR'), (req: FakeRequest) => (req.query.get('groupBy') === 'channel' ? mixedCurrency('EUR', 'TRY') : inCurrency(reportRoute(req), 'EUR')));
+    const channels = await within(await view()).findByRole('region', { name: 'Kanal dağılımı' });
+    expect(await within(channels).findByRole('alert')).toHaveTextContent('(EUR, TRY)');
+    expect(within(channels).queryByRole('button')).not.toBeInTheDocument();
+    expect(channels).not.toHaveTextContent('€');
   });
 });

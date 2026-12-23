@@ -216,8 +216,8 @@ export function TerminalApp({
   useEffect(() => {
     if (restored.current || !linkedTicket || !tableSales || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(linkedTicket)) return;
     restored.current = true;
-    void openTicket({ id: linkedTicket });
-  }, [linkedTicket, tableSales, openTicket]);
+    void rt.outbox.ready.then(() => openTicket({ id: linkedTicket }));
+  }, [linkedTicket, tableSales, openTicket, rt]);
 
   const createTicket = useCallback(
     async (table: FloorTable, v: { guestCount: number | null; customerName: string | null }) => {
@@ -307,7 +307,8 @@ export function TerminalApp({
     if (destination === 'cash' || destination === 'expense') return destination;
     if (!destination) return route === 'kasa' ? 'cash' : route === 'giderler' ? 'expense' : undefined;
   });
-  const activeId = view.kind === 'sale' && view.ticket?.tableId && !('localOnly' in view.ticket && view.ticket.localOnly) ? view.ticket.id : null;
+  const [tableTicket, setTableTicket] = useState<string | null>(null);
+  const activeId = view.kind === 'sale' ? tableTicket : null;
   const page = drawerView === 'cash' ? 'kasa' : drawerView === 'expense' ? 'giderler'
     : activeId ? 'adisyon'
     : view.kind === 'floor' ? (settings.startPage === 'TABLES' ? null : 'masalar')
@@ -391,7 +392,7 @@ export function TerminalApp({
   const scope = { id: home.terminal.id, languages: settings.languages };
   if (window.location.pathname === '/satis/paket') {
     return <LanguageScope.Provider value={scope}><OskProvider enabled={settings.onScreenKeyboard} hideSystem={settings.hideSoftKeyboard}>
-      <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'minmax(0,1fr) auto' }}>
+      <Box sx={{ height: 'var(--rp-screen-height, 100dvh)', display: 'grid', gridTemplateRows: 'minmax(0,1fr) auto' }}>
         <Box sx={{ overflow: 'auto' }}><DeliveryScreen api={api} onFatal={onFatal} onLock={onLock} membershipId={membershipId} courier={false} /></Box>
         <TerminalTools api={api} live={live} onFatal={onFatal} delivery onDelivery={() => undefined} onFloor={tableSales ? () => shellNav.go('/satis?ekran=masalar') : undefined} />
       </Box>
@@ -409,13 +410,13 @@ export function TerminalApp({
     <KitchenEvents api={api} settings={settings}>
       {drawerView && <Drawer initial={drawerView} api={api} memberId={membershipId} dismiss={() => setDrawerView(undefined)} lock={onLock} onDayEnd={onDayEnd}/>}
       <VersionBanner minimum={home.minimumVersion} occupied={openBusy || (view.kind === 'sale' && occupied)} />
-      {startShift && <Alert sx={{ position: 'fixed', zIndex: 1450, top: 0, right: 0 }} onClose={() => setStartShift(false)}
+      {startShift && <Alert sx={{ position: 'fixed', zIndex: theme => theme.zIndex.modal - 1, top: 'var(--rp-demo-height, 0px)', right: 0 }} onClose={() => setStartShift(false)}
         action={<Button onClick={() => void api.clockIn().then(() => setStartShift(false), e => { setStartShift(false); setNotice({ severity: 'error', text: errorText(e) }); })}>{tr('Başlat', 'Clock in')}</Button>}>
         {tr('Mesaiyi başlat?', 'Start shift?')} <Button onClick={() => setStartShift(false)}>{tr('Sonra', 'Later')}</Button>
       </Alert>}
       <ServiceNotices api={api} onFatal={onFatal} watchMarketplace={online && settings.marketplaceWatch}>
       {view.kind === 'floor' ? (
-        <Box sx={{ height: '100dvh', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr) auto', gridTemplateColumns: 'minmax(0,1fr)', '& button': { minHeight: 48, minWidth: 48 }, bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
+        <Box sx={{ height: 'var(--rp-screen-height, 100dvh)', display: 'grid', gridTemplateRows: 'auto minmax(0,1fr) auto', gridTemplateColumns: 'minmax(0,1fr)', '& button': { minHeight: 48, minWidth: 48 }, bgcolor: ds.bg, color: ds.ink, overflow: 'hidden' }}>
           <TopBar
             branchName={home.terminal.branchName}
             terminalName={home.terminal.name}
@@ -461,6 +462,7 @@ export function TerminalApp({
       ) : (
         <SaleScreen initialTool={firstTool.current}
           onOccupied={setOccupied}
+          onTableTicket={setTableTicket}
           key={view.key}
           api={api}
           session={session}

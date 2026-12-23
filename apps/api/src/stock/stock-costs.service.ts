@@ -9,7 +9,7 @@
  * maliyet) reçetenin yeni maliyeti değiştiyse gerekçesiyle bir satır yazılır.
  */
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type StockCostRecord } from '@prisma/client';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
@@ -17,16 +17,17 @@ import { PrismaService, Tx } from '../db/prisma.service';
 import { costJump } from '../finance/controls/controls';
 import { controlsOf } from '../finance/controls/controls.service';
 import { CsvColumn } from '../reports/csv';
+import { COST_READERS } from './cost-access';
 import { convertUnitPrice, Dec, num, ZERO } from './stock';
 import { profitOf, recipeCost, unitCostOf } from './stock-calc';
-import { actorName, assertSeesBusiness, coveredBusiness, dbDay, iso, requireAny, unitMap, unitsFor } from './stock-common';
+import { actorName, assertSeesBusiness, coveredBusiness, dbDay, iso, requireAny, stockReportDay, unitMap, unitsFor, visibleBranches } from './stock-common';
 import { ExportFile, exportFile } from './stock-products.service';
 import { lastSalePrices, loadRecipeData, RecipeData, RecipeRow, toShape } from './stock-recipe-data';
 import { CostQueryDto, CostRecordDto, RecalculateDto } from './stock2.dto';
 import { tmsg } from '../i18n/msg';
 import { t, type Lang } from '../i18n/dictionary';
 
-export const COST_READERS = ['STOCK_VIEW', 'STOCK_MANAGE'] as const;
+export { COST_READERS };
 
 const tl = (kurus: number | null) => (kurus === null ? '' : kurus / 100);
 const money = (kurus: number) => `${(kurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
@@ -82,9 +83,35 @@ export class StockCostsService {
     });
   }
 
-  /** Kaynağı iptal edilen maliyet kayıtları (giriş iptali, fatura onayının kalkması). */
-  async cancelRecords(tx: Tx, source: string, sourceId: string) {
+  /** Kaynağı iptal edilen maliyet kayıtları. */
+  private async cancelRecords(tx: Tx, source: string, sourceId: string) {
     await tx.stockCostRecord.updateMany({ where: { source, sourceId, status: 'ACTIVE' }, data: { status: 'CANCELLED' } });
+  }
+
+  /**
+   * Belgenin iptali (stok girişi, fatura, transfer): maliyet kayıtları iptal
+   * edilir. Kartın maliyeti bu belgeden geliyorsa kalan en yeni geçerli kayda,
+   * hangi kaynaktan olursa olsun, döner; kayıt yoksa belgeden önceki maliyete.
+   * Daha yeni bir maliyet varsa kart değişmez. Kartlar çağıranda kilitlidir.
+   * `unrecorded`: maliyet geçmişinden (50. aşama) önce yazılmış belgenin satır
+   * maliyetleri; belgenin kaydı yoksa onların yerine geçer.
+   */
+  async revertSource(tx: Tx, accountId: string, businessId: string, source: 'ENTRY' | 'INVOICE' | 'TRANSFER', sourceId: string, unrecorded: Pick<StockCostRecord, 'productId' | 'unitCost' | 'previousCost' | 'effectiveDate'>[] = []) {
+    const saved = await tx.stockCostRecord.findMany({ where: { source, sourceId, status: 'ACTIVE' }, orderBy: { createdAt: 'asc' } });
+    const own = saved.length ? saved : unrecorded;
+    await this.cancelRecords(tx, source, sourceId);
+    const products = await tx.stockProduct.findMany({ where: { id: { in: own.map((r) => r.productId) } }, select: { id: true, lastCost: true, lastCostAt: true } });
+    const changes: CostChange[] = [];
+    for (const p of products) {
+      const mine = own.filter((r) => r.productId === p.id);
+      // Üretim ve açılış maliyeti geçmişe yazılmaz; kart onlardan geldiyse gün ya da tutar bu belgeninkiyle tutmaz.
+      if (!mine.some((r) => p.lastCost?.eq(r.unitCost) && p.lastCostAt?.getTime() === r.effectiveDate.getTime())) continue;
+      const latest = await tx.stockCostRecord.findFirst({ where: { productId: p.id, status: 'ACTIVE' }, orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }] });
+      const after = latest ? latest.unitCost : mine[0].previousCost;
+      await tx.stockProduct.update({ where: { id: p.id }, data: { lastCost: after, lastCostAt: latest?.effectiveDate ?? null } });
+      changes.push({ productId: p.id, before: p.lastCost, after });
+    }
+    await this.afterCostChange(tx, accountId, businessId, changes);
   }
 
   /**
@@ -361,7 +388,8 @@ export class StockCostsService {
       const { from, to } = unitsFor(units, dto.unitId, p.unitId, p.name);
       const base = convertUnitPrice(dto.unitCost, from, to);
       if (base.lte(ZERO)) throw new BadRequestException('Maliyet 0\'dan büyük olmalı.');
-      const today = iso(new Date());
+      // İşletmenin günü şubelerin yerel saatine göredir; UTC günü gece 00.00–03.00 arasında bir gün geridedir.
+      const today = stockReportDay(await visibleBranches(tx, access, ['STOCK_MANAGE'], { businessId: p.businessId }));
       const day = dto.effectiveDate ?? today;
       if (day > today) throw new BadRequestException('Tarih gelecekte olamaz.');
       const date = dbDay(day);

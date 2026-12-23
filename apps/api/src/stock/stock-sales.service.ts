@@ -26,6 +26,7 @@ import { Dec, valueOf, ZERO } from './stock';
 import { deductionDelta, RecipeShape, saleContentHash } from './stock-calc';
 import { actorName, assertSeesBusiness, dbDay, ensureWasteReasons, iso, requireAny, resolveRange, stockReportDay, todayIn, visibleBranches } from './stock-common';
 import { LedgerActor, MovementInput, StockLedger } from './stock-ledger';
+import { lockBusinessProducts, lockProducts, lockRows } from './stock-locks';
 import { itemsConsumption, loadRecipeData, RecipeData, RecipeRow, toShape } from './stock-recipe-data';
 import { branchesNeedingLotSync, lotBlockedShortfall, syncLotBlocks } from './stock-lot-blocks';
 import { BackfillDto, SaleSettingsDto, SaleSyncQueryDto } from './stock2.dto';
@@ -126,6 +127,12 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
     if (!settings.length) return;
     if (!(await isModuleEnabled(tx, 'STOCK'))) return;
     const settingOf = new Map(settings.map((s) => [s.businessId, s]));
+    await lockRows(tx, 'sales', saleIds);
+    // Birden çok parçada her parça kendi ürünlerini kilitlerdi; sıra bozulmasın diye kartlar baştan kilitlenir.
+    if (saleIds.length > CHUNK) {
+      const businesses = await tx.sale.groupBy({ by: ['businessId'], where: { id: { in: saleIds }, businessId: { in: [...settingOf.keys()] } } });
+      await lockBusinessProducts(tx, businesses.map((b) => b.businessId));
+    }
     for (let i = 0; i < saleIds.length; i += CHUNK) {
       const sales = await this.loadSales(tx, { id: { in: saleIds.slice(i, i + CHUNK) }, businessId: { in: [...settingOf.keys()] } });
       const synced = new Set((await tx.stockSaleSync.findMany({ where: { saleId: { in: sales.map((s) => s.id) } }, select: { saleId: true } })).map((s) => s.saleId));
@@ -140,6 +147,7 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
 
   /** İçe aktarma geri alınırken: silinecek fişlerin düşümü geri yazılır. */
   async onSalesDeleted(tx: Tx, accountId: string, saleIds: string[]) {
+    await lockRows(tx, 'sales', saleIds);
     // POS-4b: satış ekranı zayisinin stok zayi kayıtları satış kaydıyla birlikte kalkar.
     await tx.stockWaste.deleteMany({ where: { saleId: { in: saleIds } } });
     const rows = await tx.stockSaleSync.findMany({ where: { saleId: { in: saleIds } }, select: { saleId: true } });
@@ -322,12 +330,22 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
     const actor: LedgerActor = { accountId, userId: null, name: SALE_ACTOR_NAME };
     // Parti engeli: düşümün dokunduğu satış deposu × ürünler.
     const touched = new Map<string, Set<string>>();
-
-    for (const sale of work) {
+    const plans = work.map((sale) => {
       const setting = settingOf.get(sale.businessId)!;
       const data = dataOf.get(sale.businessId)!;
+      const waste = sale.removedItems?.length
+        ? this.target({ ...sale, status: 'COMPLETED', type: 'SALE', items: sale.removedItems.map((i) => ({ ...i, treat: false })) }, setting, data)
+        : { consumption: new Map<string, Dec>(), lines: [] as SyncLine[] };
+      return { sale, setting, data, waste, t: this.target(sale, setting, data) };
+    });
+    // Fişler arka arkaya yazılır: bütün ürünler baştan, sırayla kilitlenir.
+    await lockProducts(tx, [
+      ...plans.flatMap((p) => [...p.t.consumption.keys(), ...p.waste.consumption.keys()]),
+      ...[...posted.values(), ...postedWaste.values()].flatMap((m) => [...m.keys()].map((k) => k.split('|')[1])),
+    ]);
+
+    for (const { sale, setting, data, waste, t } of plans) {
       const warehouseId = warehouseOf.get(sale.branchId) ?? null;
-      const t = this.target(sale, setting, data);
       const day = sale.businessDate ?? dbDay(iso(sale.soldAt));
       const have = posted.get(sale.id) ?? new Map<string, Dec>();
       const inputs: MovementInput[] = [];
@@ -376,9 +394,6 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         else inputs.push({ warehouseId: wh, productId, type: q.isNegative() ? 'WASTE_REVERSAL' : 'WASTE', quantity: q.neg(), businessDate: day, sourceType: WASTE_SOURCE, sourceId: sale.id, note: null });
       }
       if (warehouseId) {
-        const waste = sale.removedItems?.length
-          ? this.target({ ...sale, status: 'COMPLETED', type: 'SALE', items: sale.removedItems.map((i) => ({ ...i, treat: false })) }, setting, data)
-          : { consumption: new Map<string, Dec>(), lines: [] as SyncLine[] };
         for (const [productId, q] of deductionDelta(waste.consumption, wasteHere)) {
           inputs.push({ warehouseId, productId, type: q.isNegative() ? 'WASTE' : 'WASTE_REVERSAL', quantity: q, businessDate: day, sourceType: WASTE_SOURCE, sourceId: sale.id, note: sale.receiptNo ? `Satış ekranı zayisi, fiş ${sale.receiptNo}` : 'Satış ekranı zayisi' });
         }
@@ -569,7 +584,10 @@ export class StockSalesService implements OnModuleInit, OnModuleDestroy {
         }
         const settingOf = new Map([[dto.businessId, setting]]);
         const result = emptyResult();
-        const ids = [...live];
+        const ids = [...live].sort();
+        // Fişler ve kartlar baştan kilitlenir: aynı aralığa gelen ikinci düşüm yazılanı görür.
+        await lockRows(tx, 'sales', ids);
+        await lockBusinessProducts(tx, [dto.businessId]);
         for (let i = 0; i < ids.length; i += CHUNK) {
           const sales = await this.loadSales(tx, { id: { in: ids.slice(i, i + CHUNK) } });
           const r = await this.syncSales(tx, access.accountId, sales, settingOf, { force: !!dto.recompute });

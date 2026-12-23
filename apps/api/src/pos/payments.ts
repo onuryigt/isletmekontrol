@@ -34,9 +34,10 @@ import type { Tx } from '../db/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { NormalizedSale } from '../sales/normalized';
 import type { CardTerminal, TerminalResult } from './card-terminal';
-import { posTableKey, taxLabelOf } from './mirror';
+import { posTableKey, saleItemKey, SaleItemOut, saleItemsByLine, taxLabelOf } from './mirror';
 import { allocate, vatOf } from './money';
 import { prepareAccountPayment, prepareLoyaltyPayment, prepareStaffPointsPayment, reverseAccountPayment, reverseLoyaltyPayment, reverseStaffPointsPayment, type AllocationRow, type KindInput, type KindResult, type PaymentRef } from './payment-kinds';
+import type { PaymentProof } from './payment-proof';
 import type { PayMode } from './pos.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { priceOf, type Pricing } from './pricing';
@@ -46,6 +47,7 @@ import { writeMirror } from './sales-bridge';
 import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
 import { allocateOpen, distributeRefund, equalShare, isValidSplitParts, itemShares, lineShare, SERVICE_ROW, ShareError, ShareLine, unpaidNetOf } from './split';
 import { gate, isDraft, livePayments, OpsEnv, takeReason, tl, type LineRow, type TicketRowLike } from './ticket-ops';
+import { movesToOpenDay } from './drawer/session-day';
 import { clientTime, offlineCloseAt } from './offline-time';
 import { tmsg } from '../i18n/msg';
 
@@ -89,6 +91,8 @@ export interface PayEnv extends OpsEnv {
   cardLaterAllowed?: boolean;
   notifications: NotificationsService | null;
   after: AfterOps;
+  /** Ayrı işlemde doğrulanan personel PIN'i ya da sadakat kodu. */
+  proof?: PaymentProof;
 }
 
 /** Ödemenin toplamlarını güncelleyen yerler (komut ya da terminal sonucu) için en dar bağlam. */
@@ -358,9 +362,9 @@ async function pay(env: PayEnv) {
     if (!allowed) throw bad('POS_OFFLINE_PAYMENT_KIND', tmsg('Çevrimdışı yalnız nakit alınır; {name} internet ister.', { name: method.name }), { kind: method.kind });
     if (mode !== 'AMOUNT' && mode !== 'FULL') throw bad('POS_OFFLINE_PAYMENT_MODE', tmsg('Çevrimdışı ödeme tutarla alınır; kalem ve kişi bölme internet ister.'));
   }
-  // Cihazın gördüğü kalan: farklıysa adisyon başka yerde değişmiştir; ödeme başka tutarla sessizce alınmaz.
+  // Cihazın gördüğü kalan: farklıysa ödeme başka tutarla sessizce alınmaz.
   if (dto.expectedRemaining !== undefined && dto.expectedRemaining !== remaining) {
-    throw conflict('POS_OFFLINE_PAY_STALE', tmsg('Adisyon bu ödemeden sonra başka cihazda değişti: kalan {remaining}, cihazda {expectedRemaining} görünüyordu.', { remaining: tl(Math.max(0, remaining)), expectedRemaining: tl(dto.expectedRemaining) }), {
+    throw conflict('POS_OFFLINE_PAY_STALE', tmsg('Ödeme işlenmedi: adisyonda kalan {remaining}, cihazda {expectedRemaining} görünüyordu.', { remaining: tl(Math.max(0, remaining)), expectedRemaining: tl(dto.expectedRemaining) }), {
       remaining: Math.max(0, remaining),
       expectedRemaining: dto.expectedRemaining,
       amount: dto.amount ?? null,
@@ -495,6 +499,7 @@ async function pay(env: PayEnv) {
       paymentId,
       dto: { clientOpId: dto.clientOpId, partyId: dto.partyId, staffMembershipId: dto.staffMembershipId, staffPin: dto.staffPin, loyaltyCode: dto.loyaltyCode, reason: dto.reason, reasonNote: dto.reasonNote, employeeCode: dto.employeeCode },
       approver: env.approver,
+      proof: env.proof,
     };
     kind = method.kind === 'ACCOUNT' ? await prepareAccountPayment(input) : method.kind === 'LOYALTY' ? await prepareLoyaltyPayment(input) : await prepareStaffPointsPayment(input);
     if (kind.approvalId) env.event.approvalId = kind.approvalId;
@@ -555,7 +560,10 @@ async function pay(env: PayEnv) {
   // Kasiyer bölme payından farklı biçimde öderse 1/n bölme biter (Kardo `Payment.js:70-83`).
   if (split?.mode === 'EQUAL' && mode !== 'SPLIT') env.ticketData.split = Prisma.DbNull;
   if (method.kind === 'UNPAID') env.event.amount = amount;
-  const done = await finishTotals(env, total, fromQueue ? offlineCloseAt(clientAt, now, { openedAt: t.openedAt, clientOpenedAt: t.clientOpenedAt }) : undefined);
+  let closeAt = fromQueue ? offlineCloseAt(clientAt, now, { openedAt: t.openedAt, clientOpenedAt: t.clientOpenedAt }) : undefined;
+  // Para süren kasaya girer; cihaz saatindeki gün kapandıysa ya da başka günse satış da süren güne yazılır.
+  if (closeAt && closeAt < now && await movesToOpenDay(tx, ctx.accountId, ctx.branchId, closeAt, now)) closeAt = now;
+  const done = await finishTotals(env, total, closeAt);
   return {
     paymentId,
     paymentMethodId: method.id,
@@ -841,6 +849,7 @@ async function refund(env: PayEnv) {
       byName: ctx.staffName,
       terminalId: ctx.terminalId,
       approvalId,
+      createdAt: now,
     },
   });
   if (!pending) {
@@ -870,11 +879,143 @@ export async function postRefund(env: RefundEnv, document: RefundDocument, parts
   });
 }
 
+/** Adisyon kaleminin satış fişindeki bir satırı: iade aynı satırlarla yazılır. */
+interface SoldRow {
+  lineId: string;
+  item: SaleItemOut;
+  /** Satışta kalan tutarı; iade payının ağırlığı. */
+  weight: number;
+  /** Satışta ciro dışı yazıldı. */
+  excluded: boolean;
+}
+
+/**
+ * Adisyon kalemlerinin satıştaki satırları ve kalem başına ciro dışı tutarı. Satırlar satışla
+ * aynı dönüşümden gelir: menü bileşenlerine, ücretli seçenek kendi satırına
+ * ayrılır; stok, maliyet ve ürün adedi satışta yazılanı geri alır. Ciro dışı
+ * işareti asıl satışın kaydından okunur: menü kategorisi sonradan değişse de
+ * iade, satışta yazılanı geri alır.
+ */
+async function soldRows(env: RefundEnv): Promise<{ rows: SoldRow[]; ofLine: Map<string, number> }> {
+  const { tx, t } = env;
+  const active = t.lines.filter((l) => !l.removedAt).map((l) => ({ ...l, quantity: Number(l.quantity) }));
+  const payments = t.payments.map((p) => ({ ...p, allocation: (p.allocation as { lineId: string; amount: number }[] | null) ?? null }));
+  const rows: SoldRow[] = [...saleItemsByLine(active, payments, priceOf(t))].flatMap(([lineId, items]) => items.map((item) => ({ lineId, item, weight: item.treat ? 0 : item.total, excluded: false })));
+  const ofLine = new Map<string, number>();
+  const sold = t.saleId ? await tx.saleItem.findMany({ where: { saleId: t.saleId, nonRevenue: true }, select: { productKey: true, note: true, inBundle: true, total: true } }) : [];
+  const totals = new Map<string, { productKey: string | null; total: number }>();
+  for (const s of sold) totals.set(saleItemKey(s), { productKey: s.productKey, total: (totals.get(saleItemKey(s))?.total ?? 0) + s.total });
+  for (const [key, { productKey, total }] of totals) {
+    const equal = rows.filter((r) => saleItemKey(r.item) === key);
+    const same = equal.length ? equal : rows.filter((r) => r.item.productKey === productKey);
+    if (!same.length) continue;
+    for (const r of same) r.excluded = true;
+    allocate(total, same.map((r) => r.weight)).forEach((x, i) => ofLine.set(same[i].lineId, (ofLine.get(same[i].lineId) ?? 0) + x));
+  }
+  return { rows, ofLine };
+}
+
+/**
+ * Tutarı seçilen satırlara (hiçbiri uymuyorsa hepsine) iade edilmemiş tutarlarıyla
+ * paylaştırır ve o tutarlardan düşer: son parça her satırı tam kapatır. Kalanı
+ * aşan pay (tam iadedeki servis ücreti) satıştaki tutarlarla dağılır.
+ */
+function spread(amount: number, rows: SoldRow[], left: number[], fits: (r: SoldRow) => boolean): number[] {
+  const some = rows.some(fits);
+  const at = rows.flatMap((r, i) => (!some || fits(r) ? [i] : []));
+  const open = at.map((i) => left[i]);
+  const within = Math.min(amount, open.reduce((a, x) => a + x, 0));
+  const parts = within ? allocate(within, open) : at.map(() => 0);
+  const over = amount > within ? allocate(amount - within, at.map((i) => rows[i].weight)) : null;
+  const out = rows.map(() => 0);
+  at.forEach((i, k) => {
+    left[i] -= parts[k];
+    out[i] = parts[k] + (over?.[k] ?? 0);
+  });
+  return out;
+}
+
+/**
+ * İade tutarlarını satıştaki satırlara böler. Önceki iadeler aynı sırayla baştan
+ * hesaplanır; her parça, öncekilerden kalan tutarla paylaştırılır.
+ */
+async function returnShares(env: RefundEnv, seq: number, lines: RefundLine[], amount: number) {
+  const { tx, t } = env;
+  const { rows: all, ofLine } = await soldRows(env);
+  const byLine = new Map<string, { rows: SoldRow[]; left: number[]; done: number }>();
+  const lineOf = (l: RefundLine) => {
+    let cur = byLine.get(l.lineId);
+    if (!cur) {
+      const src = t.lines.find((x) => x.id === l.lineId);
+      const rows = all.filter((r) => r.lineId === l.lineId);
+      if (!rows.length) rows.push({ lineId: l.lineId, weight: 1, excluded: false, item: { name: l.name, category: src?.categoryName ?? null, productCode: src?.code ?? null, productKey: l.productKey, quantity: Number(src?.quantity ?? 0) || l.quantity, unitPrice: 0, total: l.amount, taxLabel: taxLabelOf(l.taxRateBp), taxRateBp: l.taxRateBp } });
+      byLine.set(l.lineId, (cur = { rows, left: rows.map((r) => r.weight), done: 0 }));
+    }
+    return cur;
+  };
+  const divide = (of: RefundLine[], total: number) => {
+    let excluded = of.map((l) => {
+      const sold = ofLine.get(l.lineId) ?? 0;
+      const quantity = Number(t.lines.find((x) => x.id === l.lineId)?.quantity ?? 0);
+      if (!sold || !quantity) return 0;
+      const upTo = (q: number) => Math.round((sold * Math.min(q, quantity)) / quantity);
+      const { done } = lineOf(l);
+      return upTo(round3(done + l.quantity)) - upTo(done);
+    });
+    if (excluded.reduce((a, x) => a + x, 0) > total) excluded = allocate(total, excluded);
+    const revenue = allocate(total - excluded.reduce((a, x) => a + x, 0), of.map((l, i) => Math.max(0, l.amount - excluded[i])));
+    return of.map((l, i) => {
+      const cur = lineOf(l);
+      const { rows, done } = cur;
+      const out = spread(excluded[i], rows, cur.left, (r) => r.excluded);
+      const kept = spread(revenue[i], rows, cur.left, (r) => !r.excluded);
+      cur.done = round3(done + l.quantity);
+      return { rows, done, out, kept };
+    });
+  };
+  const prior = await tx.posRefund.findMany({ where: { ticketId: t.id, seq: { lt: seq }, saleId: { not: null } }, orderBy: { seq: 'asc' }, select: { lines: true, amount: true } });
+  for (const p of prior) divide(p.lines as unknown as RefundLine[], p.amount);
+  return divide(lines, amount);
+}
+
 async function writeReturnSale(env: RefundEnv, rf: { seq: number; amount: number; lines: RefundLine[]; parts: { kind: string; name: string; amount: number }[]; restock: boolean; reason: string }): Promise<string | null> {
   const { tx, ctx, t, now } = env;
   const byId = new Map(t.lines.map((l) => [l.id, l]));
   const table = t.tableId ? t.table : null;
   const terminal = ctx.terminalId ? await tx.posTerminal.findUnique({ where: { id: ctx.terminalId }, select: { name: true } }) : null;
+  // Ciro dışı pay ayrı satırdır; kalan (servis ücreti dahil) cirodan düşer. İkisinin toplamı iade tutarıdır.
+  const shares = await returnShares(env, rf.seq, rf.lines, rf.amount);
+  const returned = rf.lines.flatMap((l, i) => {
+    const { rows, done, out, kept } = shares[i];
+    const all = Number(byId.get(l.lineId)?.quantity ?? 0) || l.quantity;
+    return rows.map(({ item }, n) => {
+      // Parça parça iadede bileşenin adetleri satıştaki adedine tamamlanır.
+      const upTo = (q: number) => round3((item.quantity * Math.min(q, all)) / all);
+      const quantity = round3(upTo(round3(done + l.quantity)) - upTo(done));
+      // Adet tek satırda durur: bölünen kalemde stok ve satış adedi iki kez sayılmaz.
+      const parts = [{ total: out[n], nonRevenue: true }, { total: kept[n], nonRevenue: false }].filter((p) => p.total).sort((a, b) => b.total - a.total);
+      return {
+        tax: vatOf(out[n] + kept[n], item.taxRateBp ?? l.taxRateBp),
+        items: (parts.length ? parts : [{ total: 0, nonRevenue: false }]).map((part, k) => ({
+          name: item.name,
+          category: item.category,
+          productCode: item.productCode,
+          productKey: item.productKey,
+          quantity: rf.restock && !k ? quantity : 0,
+          unitPrice: quantity ? Math.round(part.total / quantity) : part.total,
+          total: part.total,
+          ...(part.nonRevenue ? { nonRevenue: true } : {}),
+          ...(item.inBundle ? { inBundle: true } : {}),
+          taxLabel: item.taxLabel,
+          taxRateBp: item.taxRateBp,
+          staffId: ctx.membershipId,
+          staffName: ctx.staffName,
+          // Seçenek ve menü bileşeni satıştaki notuyla başlar: raporlar üst ürünü bu nottan bulur.
+          note: [n || item.inBundle ? item.note : null, `İade #${t.number}`, rf.restock ? null : `${quantity} adet, stoğa alınmadı`, rf.reason || null].filter(Boolean).join(' · '),
+        })),
+      };
+    });
+  });
   const sale: NormalizedSale = {
     externalId: `${t.id}:refund:${rf.seq}`,
     receiptNo: `${t.number}-İ${rf.seq}`,
@@ -884,7 +1025,7 @@ async function writeReturnSale(env: RefundEnv, rf: { seq: number; amount: number
     status: 'COMPLETED',
     total: rf.amount,
     discountTotal: 0,
-    taxTotal: rf.lines.reduce((a, l) => a + vatOf(l.amount, l.taxRateBp), 0),
+    taxTotal: returned.reduce((a, r) => a + r.tax, 0),
     staffId: ctx.membershipId,
     staffName: ctx.staffName,
     ...(t.tableId ? { tableKey: posTableKey(t.tableId), tableName: table?.name ?? null, tableSection: table?.area.name ?? null } : {}),
@@ -895,30 +1036,15 @@ async function writeReturnSale(env: RefundEnv, rf: { seq: number; amount: number
     closedAt: now,
     customerRef: t.customerRef,
     cancelNote: null,
-    items: rf.lines.map((l) => {
-      const src = byId.get(l.lineId);
-      const qty = rf.restock ? l.quantity : 0;
-      return {
-        name: l.name,
-        category: src?.categoryName ?? null,
-        productCode: src?.code ?? null,
-        productKey: l.productKey,
-        quantity: qty,
-        unitPrice: l.quantity ? Math.round(l.amount / l.quantity) : l.amount,
-        total: l.amount,
-        taxLabel: taxLabelOf(l.taxRateBp),
-        taxRateBp: l.taxRateBp,
-        staffId: ctx.membershipId,
-        staffName: ctx.staffName,
-        note: [`İade #${t.number}`, rf.restock ? null : `${l.quantity} adet, stoğa alınmadı`, rf.reason || null].filter(Boolean).join(' · '),
-      };
-    }),
+    items: returned.flatMap((r) => r.items),
     payments: rf.parts.map((p) => ({ method: p.kind as NormalizedSale['payments'][number]['method'], label: p.name, amount: p.amount, paidAt: now, staffId: ctx.membershipId, staffName: ctx.staffName, origin: 'Satış ekranı' })),
   };
+  // İade, asıl satışın para birimindedir; işletme ayarı arada değişmiş olabilir.
+  const original = t.saleId ? await tx.sale.findUnique({ where: { id: t.saleId }, select: { currency: true } }) : null;
   const res = await writeMirror(
     tx,
     env.notifications,
-    { accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId, currency: ctx.currency },
+    { accountId: ctx.accountId, businessId: ctx.businessId, branchId: ctx.branchId, currency: original?.currency ?? ctx.currency },
     sale,
     {
       products: [],

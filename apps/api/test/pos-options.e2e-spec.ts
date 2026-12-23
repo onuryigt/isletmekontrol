@@ -471,6 +471,27 @@ describe('POS-2 seçenek, porsiyon, set menü', () => {
       ]);
     });
   });
+  describe('porsiyon: boy zorunluluğu', () => {
+    it('varsayılanı olmayan boy grubunda boy seçilmeden ürün eklenmez; varsayılan varsa o boyla eklenir', async () => {
+      const ayrinti = (await api(A).post('/pos/option-groups').send({ businessId: A.businessId, name: 'Bardak boyu', kind: 'PORTION', minSelect: 1, maxSelect: 1, options: [{ name: 'Tek' }, { name: 'Duble', priceDelta: 2_000 }] }).expect(201)).body.id;
+      const limonata = (await item({ name: 'Limonata', price: 5_000 })).id;
+      await api(A).put(`/pos/menu/items/${limonata}/option-groups`).send({ groupIds: [ayrinti] }).expect(200);
+      const [tek, duble] = [await optionId('Bardak boyu', 'Tek'), await optionId('Bardak boyu', 'Duble')];
+      let t = await open();
+      const add = (extra: object, status?: number) => cmd(T(), t, { type: 'ADD_ITEM', menuItemId: limonata, ...extra }, status);
+      expect(await add({}, 400)).toMatchObject({ code: 'POS_OPTION_REQUIRED', groups: [{ groupId: ayrinti, name: 'Bardak boyu', min: 1 }] });
+      await add({ options: [] }, 400);
+      await add({ options: [{ optionId: tek }, { optionId: duble }] }, 400);
+      expect((await T().get(`/pos/tickets/${t.id}`).expect(200)).body.lines).toEqual([]);
+      t = (await add({ options: [{ optionId: duble }] })).ticket;
+      expect(t.lines.map((l: any) => [l.name, l.unitPrice])).toEqual([['Limonata (Duble)', 7_000]]);
+      // Varsayılan boy tanımlanınca seçim gönderilmese de o boyla eklenir.
+      await api(A).patch(`/pos/option-groups/${ayrinti}`).send({ options: [{ id: tek, name: 'Tek', isDefault: true }, { id: duble, name: 'Duble', priceDelta: 2_000 }] }).expect(200);
+      t = (await add({})).ticket;
+      expect(t.lines.map((l: any) => [l.name, l.unitPrice])).toEqual([['Limonata (Duble)', 7_000], ['Limonata (Tek)', 5_000]]);
+    });
+  });
+
   describe('kategoriden beslenen menü bölümü', () => {
     it('bileşenler kategorinin ürünleridir; kategoriye eklenen yeni ürün kendiliğinden gelir, menü ürünü gelmez', async () => {
       const menu = (await api(A).get('/pos/menu').query({ businessId: A.businessId }).expect(200)).body;

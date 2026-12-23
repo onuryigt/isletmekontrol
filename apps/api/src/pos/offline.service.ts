@@ -19,6 +19,7 @@ import { Prisma } from '@prisma/client';
 import { audit } from '../audit/audit';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { relayMarkStorage } from '../db/request-context';
+import { tillRefusal } from './drawer/rules';
 import { CashDiffDto, QueueStatusDto, ReplayDto, ReplayOpDto, SyncReportDto } from './offline.dto';
 import { clientTime } from './offline-time';
 import { jobView } from './printing/print-queue.service';
@@ -29,8 +30,8 @@ import { type DroppedNote, PosTicketsService, type TicketView } from './tickets.
 
 export type ReplayStatus = 'ok' | 'duplicate' | 'error' | 'skipped';
 
-/** İşlemin kimin adına uygulanacağı; hata dönerse işlem uygulanmaz (o adisyonun sonrakiler `skipped`). */
-export type OriginResolver = (op: ReplayOpDto, index: number) => Promise<{ ctx: StaffCtx } | { error: ReplayError; hold?: { ctx: StaffCtx; reason: HeldReason } }>;
+/** İşlemin kimin adına ve (ana kasa aktarımında) hangi anla uygulanacağı; hata dönerse işlem uygulanmaz (o adisyonun sonrakiler `skipped`). */
+export type OriginResolver = (op: ReplayOpDto, index: number) => Promise<{ ctx: StaffCtx; at?: Date | null } | { error: ReplayError; hold?: { ctx: StaffCtx; reason: HeldReason } }>;
 
 export interface ReplayError {
   status: number;
@@ -123,10 +124,10 @@ export function replayError(e: HttpException): ReplayError {
 
 /** POS-8 `pos_check_drawer` tetikleyicisinin hatası → istemcinin çakışma kuralının anladığı 409. */
 export function drawerGate(e: unknown): ReplayError | null {
-  if (!(e instanceof Error) || !e.name.startsWith('PrismaClient')) return null;
-  if (e.message.includes('POS8_DRAWER_REQUIRED')) return { status: 409, code: 'DRAWER_REQUIRED', message: 'Nakit işlem için kasayı başlatın.' };
-  if (e.message.includes('POS8_DAY_CLOSED')) return { status: 409, code: 'DAY_CLOSED', message: 'Bu iş günü kapandı.' };
-  return null;
+  const refusal = tillRefusal(e);
+  if (!refusal) return null;
+  const { code, message, ...details } = refusal;
+  return { status: 409, code, message, ...(Object.keys(details).length ? { details } : {}) };
 }
 
 @Injectable()
@@ -184,6 +185,7 @@ export class PosOfflineService {
           continue;
         }
         const ctx = who.ctx;
+        const at = who.at ?? null;
         // §24: ana kasanın kasa farkına aldığı ödeme bir daha işlenmez (öteki yoldan, ör. cihazın kendi kuyruğundan gelse de).
         if (isPayOp(op)) {
           const held = (await this.heldBefore(ctx, op)) ?? (relayTerminalId ? await this.resolvedOnDevice(ctx, op) : null);
@@ -193,7 +195,7 @@ export class PosOfflineService {
           }
         }
         const runBody = (body: TicketCommandDto | OpenTicketDto) => () =>
-          op.kind === 'OPEN' ? this.tickets.open(ctx, body as OpenTicketDto) : this.tickets.command(ctx, op.ticketId!, body as TicketCommandDto);
+          op.kind === 'OPEN' ? this.tickets.open(ctx, body as OpenTicketDto, at) : this.tickets.command(ctx, op.ticketId!, body as TicketCommandDto, at);
         // Aktarımda taşıyan ana kasa, işlemin olayıyla aynı işlemde (transaction) yazılır (bkz. `relayMarkStorage`).
         const exec = (body: TicketCommandDto | OpenTicketDto) => (relayTerminalId ? relayMarkStorage.run({ clientOpId: opId, relayTerminalId }, runBody(body)) : runBody(body)());
         let r: Awaited<ReturnType<typeof exec>>;
