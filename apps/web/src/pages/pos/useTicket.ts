@@ -91,7 +91,7 @@ export function useTicket(
   const rt = off.rt;
   const pricing = useSyncExternalStore(rt.onPricing, () => rt.pricing);
   const [ticketId, setTicketIdState] = useState<string | null>(initial?.id ?? null);
-  const [server, setServer] = useState<LocalTicket | null>(initial);
+  const [server, setServer] = useState<LocalTicket | null>(() => (initial && !(initial as LocalTicket).localOnly ? rt.beforeOwnOps(initial) : initial));
   const [check, setCheck] = useState<BalanceCheck | null>(null);
   const [direct, setDirect] = useState<PendingOp[]>([]);
   const idRef = useRef(ticketId);
@@ -693,9 +693,10 @@ export function useTicket(
 
   const switchTo = useCallback(
     (ticket: Ticket | null) => {
+      const shown = ticket && !(ticket as LocalTicket).localOnly ? rt.beforeOwnOps(ticket) : ticket;
       if (ticket && !(ticket as LocalTicket).localOnly) rt.noteTicket(ticket);
       setTicketId(ticket?.id ?? null);
-      setServer(ticket);
+      setServer(shown);
       setDirect([]);
       queueRef.current = null;
     },
@@ -704,8 +705,7 @@ export function useTicket(
 
   const adopt = useCallback(
     (ticket: Ticket) => {
-      rt.noteTicket(ticket);
-      if (ticket.id === idRef.current) setServer((prev) => newer(prev, ticket));
+      if (rt.noteTicket(ticket) && ticket.id === idRef.current) setServer((prev) => newer(prev, ticket));
     },
     [rt],
   );

@@ -717,10 +717,30 @@ export class OfflineRuntime {
     };
   }
 
-  /** Ekrana gelen sunucu hali (canlı akış, kira, liste): eşitleyici ve anlık görüntü tazelenir. */
-  noteTicket(t: Ticket) {
+  /** Ekrana gelen sunucu hali (canlı akış, kira, liste): eşitleyici ve anlık görüntü tazelenir. `false`: şimdilik alınmadı (`beforeOwnOps`). */
+  noteTicket(t: Ticket): boolean {
+    if (this.beforeOwnOps(t) !== t) {
+      // Kuyruk eşitlenince sunucunun son hali zaten gelir.
+      if (!this.conn.offline) this.engine.kick();
+      return false;
+    }
     this.engine.noteTicket(t);
     void this.snapshots.saveTicket(t);
+    return true;
+  }
+
+  /**
+   * Yanıtı kaybolmuş bir işlem sunucuda uygulanmış olabilir: yeni sunucu hali onu zaten içerir,
+   * kuyruktaki kayıt da üstüne eklenirse aynı ürün iki kez sayılır. O kayıt eşitlenene kadar bilinen
+   * önceki hal kullanılır. Kapanış ve başka kasanın ödemesi beklemeden gösterilir.
+   */
+  beforeOwnOps(t: Ticket): Ticket {
+    const known = this.engine.knownTicket(t.id);
+    if (!known || known.version >= t.version || known.status !== 'OPEN' || t.status !== 'OPEN' ||
+      (known.paidTotal ?? 0) !== (t.paidTotal ?? 0) || (known.pendingTotal ?? 0) !== (t.pendingTotal ?? 0)) return t;
+    const unsure = this.outbox.forTicket(t.id).some((e) => e.kind === 'COMMAND' && e.maybeSent && !e.relayed && !e.relay &&
+      e.cmd?.type !== 'PAY' && (e.state === 'queued' || e.state === 'sending'));
+    return unsure ? known : t;
   }
 
   private serverTicket(t: Ticket) {
