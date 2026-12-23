@@ -117,11 +117,11 @@ export function OrdersPanel({ api, download }: { api: Client; download?: (from: 
     try { const file = await download(from, to); saveBlob(file.blob, file.filename); setExportError(''); }
     catch (e) { setExportError(errorText(e)); }
   }
-  if (!b) return error ? <p role="alert">{error}</p> : <Loading />;
+  if (!b && !period) return error ? <p role="alert">{error}</p> : <Loading />;
   return <>
     <div className="row spread"><h2>Bugün ve açık siparişler</h2><a href="/satis/paket">Paket servise git</a></div>
     {error && <p role="alert">{error}</p>}{tabs}
-    <div className="layout" data-tour="c-paket-siparis-liste">{list}<div className="card stack">{order ? <Detail o={order} b={b} /> : <p>Ayrıntılar için sipariş seçin.</p>}</div></div>
+    {b && <div className="layout" data-tour="c-paket-siparis-liste">{list}<div className="card stack">{order ? <Detail o={order} b={b} /> : <p>Ayrıntılar için sipariş seçin.</p>}</div></div>}
     <section className="row" aria-label="Kanal raporu tarih aralığı" data-tour="c-paket-kanal-rapor">
       <label>Başlangıç <input type="date" value={from} max={to} onChange={e => changeRange({ from: e.target.value, to })} /></label>
       <label>Bitiş <input type="date" value={to} min={from} onChange={e => changeRange({ from, to: e.target.value })} /></label>
@@ -129,10 +129,10 @@ export function OrdersPanel({ api, download }: { api: Client; download?: (from: 
       {invalid && <p role="alert">Başlangıç ve bitiş için en fazla 366 günlük geçerli bir aralık seçin.</p>}
       {exportError && <p role="alert">{exportError}</p>}
     </section>
-    {!error && !invalid && !ready && (b.reportRange
+    {!error && !invalid && !ready && (!b || b.reportRange
       ? <p role="status">Seçilen tarih aralığı yükleniyor…</p>
       : <p role="alert">Raporun tarih aralığı doğrulanamadı.</p>)}
-    {ready && <>
+    {b && ready && <>
       <h2>Teslim edilen siparişler · {from} – {to}</h2>
       <div className="grid">{b.closing?.payments.map(r => <div key={r.paymentChannel} className="card">{payments[r.paymentChannel]}<p className="amount">{fmtMoney(r.total)}</p></div>)}
       </div>
@@ -145,8 +145,8 @@ export function OrdersPanel({ api, download }: { api: Client; download?: (from: 
         {b.channels?.map(c => Object.entries(c.reasons).map(([key, n]) => <p key={c.channel + key}>{b.labels[c.channel]} · {key.replace(/^\w+/, s => statuses[s])} × {n}</p>))}
       </section>
     </>}
-    {(b.branch.assign || !!b.closing?.cashFromCouriers) && <div className="card">Kurye nakit devri<p className="amount">{fmtMoney(b.closing?.cashFromCouriers ?? 0)}</p><small>Bugünkü ve açık kurye vardiyalarını kapsar.</small></div>}
-    {b.couriers.length > 0 && <h2>Kurye teslim süreleri</h2>}{b.couriers.map(c => <p key={c.id}>{c.name} · {c.averageMinutes ?? '—'} dk · {c.daily} paket{c.cash != null && <> · {fmtMoney(c.cash)} {c.closedAt ? 'devredildi' : 'kuryede'}</>}</p>)}
+    {b && b.closing?.cashFromCouriers != null && (b.branch.assign || !!b.closing.cashFromCouriers) && <div className="card">Kurye nakit devri<p className="amount">{fmtMoney(b.closing.cashFromCouriers)}</p><small>Bugünkü ve açık kurye vardiyalarını kapsar.</small></div>}
+    {b && b.couriers.length > 0 && <h2>Kurye teslim süreleri</h2>}{b?.couriers.map(c => <p key={c.id}>{c.name} · {c.averageMinutes ?? '—'} dk · {c.daily} paket{c.cash != null && <> · {fmtMoney(c.cash)} {c.closedAt ? 'devredildi' : 'kuryede'}</>}</p>)}
   </>;
 }
 const moods: Record<string, string> = { GOOD: '🙂 İyi', OK: '😐 Orta', BAD: '🙁 Kötü' };
@@ -166,10 +166,11 @@ export function Reports({ api, convert }: { api: Client; convert?: (feedbackId: 
   const [notice, setNotice] = useState('');
   const invalid = !!period && (!period.from || !period.to || period.from > period.to);
   const { data: r, error, refresh, setError } = useRead<QrReport>(api, '/report' + (period && !invalid ? '?from=' + period.from + '&to=' + period.to : ''));
-  if (!r) return error ? <p role="alert">{error}</p> : <Loading />;
-  const range = period ?? r.range;
-  const t = r.totals;
-  const list = (r.feedback ?? []).filter(f => show === 'ALL' || (show === 'NEGATIVE' ? negativeEntry(f) : !!f.comment?.trim()));
+  if (!r && !period) return error ? <p role="alert">{error}</p> : <Loading />;
+  const range = period ?? r?.range;
+  const ready = !!r && !error && !invalid && (!period || (r.range?.from === period.from && r.range.to === period.to));
+  const t = r?.totals;
+  const list = (r?.feedback ?? []).filter(f => show === 'ALL' || (show === 'NEGATIVE' ? negativeEntry(f) : !!f.comment?.trim()));
   async function toComplaint(id: string) {
     if (!convert) return;
     setBusy(id); setNotice('');
@@ -184,14 +185,17 @@ export function Reports({ api, convert }: { api: Client; convert?: (feedbackId: 
       {invalid && <p role="alert">Başlangıç bitişten sonra olamaz.</p>}
     </section>}
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {t && <div className="grid" aria-label="QR özet">
+    {!invalid && !error && !ready && (r
+      ? <p role="alert">Raporun tarih aralığı doğrulanamadı.</p>
+      : <p role="status">Seçilen tarih aralığı yükleniyor…</p>)}
+    {ready && t && <div className="grid" aria-label="QR özet">
       <div className="card">Menü açılışı<p className="amount">{t.opens}</p><small>{t.sessions} farklı oturum</small></div>
       <div className="card">Ürün tıklaması<p className="amount">{t.clicks}</p><small>Açılış başına {t.opens ? (t.clicks / t.opens).toFixed(1) : '—'}</small></div>
       <div className="card">Ortalama puan<p className="amount">{t.avgStars == null ? '—' : t.avgStars + ' / 5'}</p><small>{t.feedback} görüş</small></div>
       <div className="card">Tavsiye oranı<p className="amount">{t.recommendBp == null ? '—' : '%' + t.recommendBp / 100}</p><small>🙂 {t.moods.GOOD} · 😐 {t.moods.OK} · 🙁 {t.moods.BAD}</small></div>
       <div className="card">Şikâyete dönen<p className="amount">{t.complaints}</p><small><Link className="link" to="/panel/satis-ekrani/sikayetler">Şikâyetlere git</Link></small></div>
     </div>}
-    <div className="grid">
+    {ready && r && <div className="grid">
       <section className="card stack"><div className="row spread"><h2>Misafir görüşleri</h2>
         {!!r.feedback?.length && <button type="button" onClick={() => saveBlob(new Blob([feedbackCsv(list, r.timezone)], { type: 'text/csv;charset=utf-8' }), `qr_gorusler_${range?.from ?? ''}_${range?.to ?? ''}.csv`)}>CSV indir</button>}</div>
         {!!r.feedback?.length && <div className="row" role="group" aria-label="Görüş süzgeci">
@@ -220,6 +224,6 @@ export function Reports({ api, convert }: { api: Client; convert?: (feedbackId: 
       <section className="card"><h2>Saatlik QR trafiği</h2>
         <table><thead><tr><th>Saat</th><th>Açılış</th><th>Ürün tıklaması</th><th>Pay</th><th>Açılışta masa doluluğu</th></tr></thead><tbody>{r.hours.map(h => <tr key={h.hour}><td>{h.hour}.00</td><td>{h.opens}</td><td>{h.clicks}</td><td>{h.shareBp == null ? '—' : '%' + h.shareBp / 100}</td><td>{h.occupancyBp == null ? '—' : '%' + h.occupancyBp / 100}</td></tr>)}</tbody></table>
       </section>
-    </div>
+    </div>}
   </div>;
 }

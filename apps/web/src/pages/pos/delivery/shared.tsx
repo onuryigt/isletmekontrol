@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { errorText } from '../../../components/common';
 import { kgText } from '../../../lib/posCatalog';
 import { fmtMoney } from '../../../lib/format';
@@ -6,18 +6,31 @@ import { carriers, payments, statuses, timelineActions, when, type Board, type C
 import './delivery.css';
 
 export function useRead<T>(api: Client, path: string, interval = 0, onFatal?: (err: unknown) => boolean) {
-  const [data, setData] = useState<T>();
-  const [error, setError] = useState('');
+  // Önceki ekranın kaydetme/yenileme işlemi yeni şubenin isteğini geçersiz kılamaz.
+  const scope = useMemo(() => ({ api, path }), [api, path]);
+  const active = useRef<typeof scope | null>(null);
+  const [snapshot, setSnapshot] = useState<{ scope: typeof scope; data: T }>();
+  const data = snapshot?.scope === scope ? snapshot.data : undefined;
+  const [error, writeError] = useState('');
+  const setError = useCallback((message: string) => {
+    if (active.current === scope) writeError(message);
+  }, [scope]);
   const sequence = useRef(0);
   const fatal = useRef(onFatal);
   fatal.current = onFatal;
+  useLayoutEffect(() => {
+    active.current = scope;
+    writeError('');
+    return () => { active.current = null; sequence.current++; };
+  }, [scope]);
   const readLatest = useCallback(async (): Promise<T | undefined> => {
+    if (active.current !== scope) return;
     const current = ++sequence.current;
     try {
-      const result = await api.get<T>(path);
-      if (sequence.current === current) { setData(result); setError(''); return result; }
+      const result = await scope.api.get<T>(scope.path);
+      if (sequence.current === current) { setSnapshot({ scope, data: result }); setError(''); return result; }
     } catch (e) { if (sequence.current === current && !fatal.current?.(e)) setError(errorText(e)); }
-  }, [api, path]);
+  }, [scope, setError]);
   const tryRefresh = useCallback(async () => (await readLatest()) !== undefined, [readLatest]);
   const refresh = useCallback(async () => { await tryRefresh(); }, [tryRefresh]);
   useEffect(() => {
