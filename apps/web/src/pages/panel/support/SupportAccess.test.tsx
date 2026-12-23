@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ACCOUNT_ID, accountSummary, ownerAccess, reply, type Route, signedInRoutes, staffAccess, user } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
@@ -96,4 +96,43 @@ it('açılır pencere engellendiğinde kod harcamaz, destek kaydında yanlış h
   expect(api.find('POST', '/platform/support/access')[0].body).toEqual({ expectedAccountId: ACCOUNT_ID, reason: 'Destek talebi #22', code });
   expect(tab.sessionStorage.setItem).not.toHaveBeenCalled();
   expect(tab.close).toHaveBeenCalled();
+});
+
+it('60 dakika seçilir; bağlanan görevli 8 saniyelik yenilemeyle kendiliğinden görünür', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let connected = false;
+    const pending = { id: '1', expiresAt, minutes: 60 };
+    const session = { id: 's1', staffName: 'Kaya', reason: 'Yazıcı ayarı', startedAt: new Date().toISOString(), expiresAt };
+    let issuedCode = false;
+    const { api } = ownerPanel({
+      ['GET ' + url]: () => connected ? { pending: null, sessions: [session] } : issuedCode ? { pending, sessions: [] } : empty,
+      ['POST ' + url]: () => { issuedCode = true; return { ...pending, code }; },
+    });
+    const create = await screen.findByRole('button', { name: 'Destek kodu oluştur' });
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: '60 dk' }));
+    fireEvent.click(dialog.getByText('Onayla ve kod oluştur'));
+    await screen.findByText('ABCD 2345 EFGH');
+    expect(api.find('POST', url)[0].body).toEqual({ minutes: 60 });
+    expect(screen.getByText(/Bağlantı süresi 60 dakika/)).toBeVisible();
+    connected = true;
+    await act(() => vi.advanceTimersByTimeAsync(8_500));
+    expect(screen.getByText('Kaya')).toBeVisible();
+    expect(screen.getByText('Yazıcı ayarı')).toBeVisible();
+    expect(screen.queryByText('ABCD 2345 EFGH')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('başka panel sayfasında görevlinin baktığı şeritte yazar, "Yönet" destek sayfasını açar', async () => {
+  renderApp('/panel/kisiler', { token: 'tok', accountId: ACCOUNT_ID, routes: {
+    ...signedInRoutes(ownerAccess()),
+    ['GET ' + url]: { pending: null, sessions: [{ id: 's1', staffName: 'Kaya', reason: 'Adisyon ayarları', startedAt: new Date().toISOString(), expiresAt }] },
+  } });
+  const text = await screen.findByText('Kaya panelinizi görüntülüyor.');
+  expect(within(text.closest<HTMLElement>('[role=status]')!).getByRole('link', { name: 'Yönet' })).toHaveAttribute('href', '/panel/destek');
 });
