@@ -1167,6 +1167,7 @@ export function SaleScreen({
   const resume = useCallback(
     async (t: Ticket) => {
       setDrawer(null);
+      let stayed = false;
       const local = rt.outbox.entries().find((e) => e.ticketId === t.id && e.kind === 'OPEN');
       if (local) {
         ticket.switchTo(rt.localTicket(local));
@@ -1178,6 +1179,7 @@ export function SaleScreen({
         const fresh = await api.getTicket(t.id);
         if (fresh.status !== 'OPEN') {
           setNotice({ severity: 'warning', text: tr(`Adisyon #${fresh.number} artık açık değil.`, 'Ticket #{n} is closed.').replace('{n}', String(fresh.number)) });
+          stayed = true;
           void loadOpen();
           return;
         }
@@ -1191,10 +1193,13 @@ export function SaleScreen({
           setNotice({ severity: 'info', text: tr(`Çevrimdışı: Adisyon ${ticketLabel(known)} son bilinen haliyle açıldı.`, 'Last saved ticket') + (language === 'tr' ? '' : ' ' + ticketLabel(known)) });
           return;
         }
+        stayed = true;
         fail(err);
+      } finally {
+        if (stayed) lease.restoreReleased();
       }
     },
-    [api, ticket, fail, loadOpen, rt],
+    [api, ticket, fail, loadOpen, rt, lease.restoreReleased],
   );
 
   const saveCustomer = useCallback(async (customer: string | null) => {
