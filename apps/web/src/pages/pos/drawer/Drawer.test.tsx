@@ -103,7 +103,7 @@ describe('Kasa ekranı', () => {
     fireEvent.click(screen.getByText('Günü kapat'));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/day-end', expect.objectContaining({ offlineQueueAck: true })));
   });
-  it('gün sonu reddedilince uyarı görünür yere kaydırılır', async () => {
+  it('gün sonu reddedilince uyarı görünür yere kaydırılır, onay kutusu günü okunur yazar', async () => {
     const seen: string[] = [];
     Element.prototype.scrollIntoView = function () { seen.push(this.textContent!); };
     try {
@@ -112,7 +112,8 @@ describe('Kasa ekranı', () => {
         onDayEnd={async request => { await request; }}/>);
       const end = async () => {
         fireEvent.click(await screen.findByText('Sayımı kaydet ve Z al'));
-        await screen.findByRole('dialog', { name: 'İş günü kapatılsın mı?' });
+        const box = await screen.findByRole('dialog', { name: 'İş günü kapatılsın mı?' });
+        expect(within(box).getByText('2 Ocak 2026 · Görevli')).toBeVisible();
         await waitFor(() => expect(screen.getByText('Günü kapat')).toBeEnabled(), { timeout: 2500 });
         fireEvent.click(screen.getByText('Günü kapat'));
         await screen.findByRole('alert');

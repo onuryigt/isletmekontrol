@@ -299,7 +299,7 @@ export function Drawer({ api, memberId, initial, dismiss, lock, onDayEnd }: Prop
       aria-labelledby="end-day-title" aria-describedby="end-day-message">
       <DialogTitle id="end-day-title">{t('İş günü kapatılsın mı?', 'Close this business day?')}</DialogTitle>
       <DialogContent id="end-day-message">
-        <Typography>{state.day} · {s?.cashier}</Typography>
+        <Typography>{fmtFullDate(state.day)} · {s?.cashier}</Typography>
         {carryNotice}
         <Alert severity="warning" sx={{ mt: 2 }}>{t('Gün sonu alındığında bu şubede aynı iş günü içinde tekrar satış yapılamaz.', 'After closing, this branch cannot make more sales for this business day.')}</Alert>
       </DialogContent>
