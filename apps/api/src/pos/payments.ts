@@ -550,7 +550,8 @@ async function pay(env: PayEnv) {
       settledAt,
       allocation: allocation.length ? (allocation as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
       reason: reason.reason,
-      note: reason.note,
+      // Panelden alınan ödemenin notu ödemeyle aynı işlemde yazılır.
+      note: reason.note ?? (ctx.terminalId ? null : dto.note?.trim() || null),
       ...(kind?.data ?? {}),
       // POS-10b
       clientOpId: dto.clientOpId,
