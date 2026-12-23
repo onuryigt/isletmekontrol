@@ -439,6 +439,7 @@ export class MobilePosService {
       const closedTicket = view.posted && view.closed ? await tx.posTicket.findUniqueOrThrow({ where: { id: view.ticket!.id }, include: { lines: true, payments: true, refunds: true } }) : null;
       let lines: { lineId: string; name: string; quantity: number; amount: number }[] | null = null;
       let amount = dto.amount ?? 0;
+      let outside = false;
       if (dto.lines?.length) {
         const want = new Map<string, number>();
         for (const x of dto.lines) want.set(x.lineId, round3((want.get(x.lineId) ?? 0) + x.quantity));
@@ -450,6 +451,7 @@ export class MobilePosService {
         });
         if (closedTicket) {
           const quote = quoteRefund(closedTicket, closedTicket.refunds, lines);
+          outside = quote.parts.some((x) => x.id !== p.ticketPaymentId);
           lines = quote.lines.map((l) => ({ lineId: l.lineId, name: l.name, quantity: l.quantity, amount: l.amount + (l.service ?? 0) }));
         }
         amount = lines.reduce((a, l) => a + l.amount, 0);
@@ -466,6 +468,8 @@ export class MobilePosService {
         if (last?.id !== p.ticketPaymentId) throw new ConflictException({ statusCode: 409, code: 'MOBILE_REFUND_MIXED', message: 'Adisyonda uygulama ödemesinden sonra başka ödemeler var: iadeyi satış ekranında adisyondan yapın.' });
         ticketPaymentAvailable = last.amount - last.refundedAmount;
         if (amount > ticketPaymentAvailable) throw new ConflictException({ statusCode: 409, code: 'MOBILE_REFUND_EXCEEDS', message: 'Seçilen kalemler adisyondaki uygulama ödemesinin kalanını aşıyor.', remaining: ticketPaymentAvailable });
+        // Kalemin bir kısmı puanla ödenmişse o pay puan olarak döner; uygulamadan tek başına yapılamaz.
+        if (outside) throw new ConflictException({ statusCode: 409, code: 'MOBILE_REFUND_MIXED', message: 'Adisyonda uygulama ödemesinden sonra başka ödemeler var: iadeyi satış ekranında adisyondan yapın.' });
       }
       const now = new Date();
       const lock = await tx.mobilePayment.updateMany({

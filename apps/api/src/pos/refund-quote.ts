@@ -3,7 +3,10 @@
  * ödeme öncesi önizleme ve uygulama ödemesinin kalemle iadesi aynı hesabı kullanır.
  *
  * - Kalemin iade edilebilir tutarı indirim ve ikram sonrası netidir; Ödenmez ve
- *   personel puanı yazılan pay müşteriden alınmadığı için geri verilmez.
+ *   personel puanı yazılan pay müşteriden alınmadığı için geri verilmez. Paylar
+ *   satış kaydıyla aynı hesaptan okunur (`mirror.uncollectedShares`).
+ * - Puanla ödenen pay para değil puan olarak döner: kalemin para olarak dönen
+ *   kısmı satışta kalan tutarıdır, gerisi üyenin puanıdır.
  * - Servis ücreti kalemlere bu tutarlarla bir kez paylaştırılır. Kısmi iade,
  *   kalemin payını birikimli adetle alır: parçalar hangi sırayla iade edilirse
  *   edilsin toplam kuruşu kuruşuna aynıdır.
@@ -17,6 +20,7 @@ import type { Prisma } from '@prisma/client';
 import { tmsg } from '../i18n/msg';
 import { rewardRefundOrder } from './loyalty-products';
 import { allocate } from './money';
+import { uncollectedShares, type MirrorPayment } from './mirror';
 import { priceOf, type Pricing } from './pricing';
 import { distributeRefund, lineShare, SERVICE_ROW } from './split';
 
@@ -31,6 +35,9 @@ export interface RefundLine {
   amount: number;
   /** Servis ücreti payı. Yoksa 0; eski tam iadelerde pay `amount` içindedir. */
   service?: number;
+  /** `amount` ve `service` içinde puanla ödenmiş pay (para dönmez). Yoksa 0. */
+  points?: number;
+  servicePoints?: number;
   productKey: string;
   taxRateBp: number;
 }
@@ -53,14 +60,20 @@ export function refundablePayments(t: { payments: TicketPayment[] }) {
   return { collectible, left: collectible.reduce((a, p) => a + p.amount - p.refundedAmount, 0) };
 }
 
-/** Verilen türlerdeki ödemelerin kalemlere ve servise (`SERVICE`) yazılmış payı. */
-export function allocated(payments: Pick<TicketPayment, 'status' | 'kind' | 'allocation'>[], kinds: string[]): Map<string, number> {
-  const out = new Map<string, number>();
-  for (const p of payments) {
-    if (p.status !== 'SUCCESS' || !kinds.includes(p.kind) || !Array.isArray(p.allocation)) continue;
-    for (const a of p.allocation as { lineId: string; amount: number }[]) out.set(a.lineId, (out.get(a.lineId) ?? 0) + a.amount);
-  }
-  return out;
+/** Kalemlerin ve servis ücretinin satışa yazılmayan payları (satış kaydıyla aynı hesap). */
+export function sharesOf(t: Pick<RefundTicket, 'lines' | 'payments'>, pricing: Pricing) {
+  return uncollectedShares(t.lines, t.payments as unknown as MirrorPayment[], pricing);
+}
+
+/** İadenin puan olarak dönen payı, kalem kalem. Payı yazılmamış eski iadede tutarlara oranla. */
+export function pointsBack(refund: { lines: RefundLine[]; payments: { kind?: string; amount?: number }[] }): { lines: number[]; service: number } {
+  const { lines } = refund;
+  const own = lines.map((l) => l.points ?? 0);
+  const service = sum(lines.map((l) => l.servicePoints ?? 0));
+  const total = sum(refund.payments.map((p) => (p.kind === 'LOYALTY' ? (p.amount ?? 0) : 0)));
+  if (!total || service + sum(own)) return { lines: own, service };
+  const [fee, ...rest] = allocate(total, [serviceOf(lines), ...lines.map((l) => l.amount)]);
+  return { lines: rest, service: fee };
 }
 
 export interface OpenLine {
@@ -69,35 +82,75 @@ export interface OpenLine {
   open: number;
   /** İade edilmemiş ürün tutarı. */
   amount: number;
+  /** `amount` içinde puan olarak dönecek pay; `gift`: bunun ödül ürünü kısmı (önce o döner). */
+  points: number;
+  gift: number;
   /** Kalemin servis payının tamamı (iade edilen dahil). */
   share: number;
-  /** `quantity` adedin servis payı. */
+  /** `quantity` adedin servis payı ve bunun puan olarak dönecek kısmı. */
   serviceFor(quantity: number): number;
+  servicePointsFor(quantity: number): number;
 }
 
+/** Ödül ürünü ödemesi: puan bedeli tek kaleme yazılmıştır. */
+const giftOf = (p: TicketPayment) => {
+  const row = p.kind === 'LOYALTY' && Array.isArray(p.allocation) ? (p.allocation[0] as { lineId: string; points?: number } | undefined) : undefined;
+  return row?.points ? row.lineId : null;
+};
+
 /** Üst kalemlerin iade edilebilir kalanı. */
-export function openLines(t: RefundTicket, refunds: RefundRow[], pricing: Pricing = priceOf(t)): { lines: OpenLine[]; serviceOpen: number } {
-  const doneAmount = new Map<string, number>();
+export function openLines(t: RefundTicket, refunds: RefundRow[], pricing: Pricing = priceOf(t)): { lines: OpenLine[]; serviceOpen: number; servicePointsOpen: number } {
+  const done = new Map<string, { amount: number; points: number }>();
   let serviceDone = 0;
+  let servicePointsDone = 0;
   for (const r of refunds) {
-    if (!r.saleId && (r.payments as { status?: string }[]).some((p) => p.status !== 'SUCCESS')) continue;
-    for (const l of r.lines as unknown as RefundLine[]) doneAmount.set(l.lineId, (doneAmount.get(l.lineId) ?? 0) + l.amount);
-    serviceDone += serviceOf(r.lines as unknown as RefundLine[]);
+    const payments = r.payments as { status?: string; kind?: string; amount?: number }[];
+    if (!r.saleId && payments.some((p) => p.status !== 'SUCCESS')) continue;
+    const lines = r.lines as unknown as RefundLine[];
+    const points = pointsBack({ lines, payments });
+    lines.forEach((l, i) => {
+      const cur = done.get(l.lineId) ?? { amount: 0, points: 0 };
+      done.set(l.lineId, { amount: cur.amount + l.amount, points: cur.points + points.lines[i] });
+    });
+    serviceDone += serviceOf(lines);
+    servicePointsDone += points.service;
   }
-  const free = allocated(t.payments, NOT_COLLECTED);
+  const gifts = new Map<string, number>();
+  for (const p of t.payments) {
+    const lineId = p.status === 'SUCCESS' ? giftOf(p) : null;
+    if (lineId) gifts.set(lineId, (gifts.get(lineId) ?? 0) + p.amount - p.refundedAmount);
+  }
+  const shares = sharesOf(t, pricing);
+  const of = (id: string) => shares.get(id) ?? { free: 0, points: 0 };
   const top = t.lines.filter((l) => !l.parentLineId && !l.removedAt);
-  const nets = top.map((l) => Math.max(0, (pricing.tops.get(l.id)?.net ?? 0) - (free.get(l.id) ?? 0)));
-  const service = Math.max(0, pricing.serviceCharge - (free.get(SERVICE_ROW) ?? 0));
-  const shares = allocate(service, nets);
+  const nets = top.map((l) => Math.max(0, (pricing.tops.get(l.id)?.net ?? 0) - of(l.id).free));
+  const service = Math.max(0, pricing.serviceCharge - of(SERVICE_ROW).free);
+  const fees = allocate(service, nets);
+  const feePoints = allocate(of(SERVICE_ROW).points, fees);
   return {
     serviceOpen: Math.max(0, service - serviceDone),
+    servicePointsOpen: Math.max(0, of(SERVICE_ROW).points - servicePointsDone),
     lines: top.map((line, i) => {
       const quantity = Number(line.quantity);
-      const done = Number(line.refundedQuantity);
-      const upTo = (q: number) => (quantity > 0 ? Math.round((shares[i] * Math.min(q, quantity)) / quantity) : 0);
-      return { line, open: round3(quantity - done), amount: Math.max(0, nets[i] - (doneAmount.get(line.id) ?? 0)), share: shares[i], serviceFor: (q) => upTo(round3(done + q)) - upTo(done) };
+      const back = Number(line.refundedQuantity);
+      const upTo = (total: number, q: number) => (quantity > 0 ? Math.round((total * Math.min(q, quantity)) / quantity) : 0);
+      const part = (total: number, q: number) => upTo(total, round3(back + q)) - upTo(total, back);
+      const amount = Math.max(0, nets[i] - (done.get(line.id)?.amount ?? 0));
+      const points = Math.min(amount, Math.max(0, of(line.id).points - (done.get(line.id)?.points ?? 0)));
+      return {
+        line, open: round3(quantity - back), amount, points, gift: Math.min(points, gifts.get(line.id) ?? 0), share: fees[i],
+        serviceFor: (q) => part(fees[i], q),
+        servicePointsFor: (q) => Math.min(part(feePoints[i], q), part(fees[i], q)),
+      };
     }),
   };
+}
+
+/** Tutarın puan olarak dönen kısmı: önce ödül ürünü, kalanı oranla. */
+function pointsIn(l: OpenLine, take: number): number {
+  const gift = Math.min(take, l.gift);
+  const rest = l.amount - l.gift;
+  return gift + (rest > 0 ? Math.round(((l.points - l.gift) * (take - gift)) / rest) : 0);
 }
 
 export interface RefundQuote {
@@ -113,7 +166,7 @@ export interface RefundQuote {
 export function quoteRefund(t: RefundTicket, refunds: RefundRow[], picks?: { lineId: string; quantity?: number }[] | null): RefundQuote {
   const { collectible, left } = refundablePayments(t);
   if (left <= 0) throw invalid(tmsg('İade edilecek tahsilat kalmadı.'));
-  const { lines: all, serviceOpen } = openLines(t, refunds);
+  const { lines: all, serviceOpen, servicePointsOpen } = openLines(t, refunds);
   const full = !picks?.length;
   const want = new Map<string, number>();
   if (full) {
@@ -130,7 +183,8 @@ export function quoteRefund(t: RefundTicket, refunds: RefundRow[], picks?: { lin
   const chosen = [...want].map(([id, quantity]) => {
     const l = all.find((y) => y.line.id === id)!;
     if ((!full && quantity <= 0) || quantity > l.open + 1e-9) throw invalid(tmsg('{name}: en çok {l} adet iade edilebilir.', { name: l.line.name, l: l.open }), { lineId: id });
-    return { ...l, quantity, take: lineShare(l.amount, l.open, quantity), service: l.serviceFor(quantity) };
+    const take = lineShare(l.amount, l.open, quantity);
+    return { ...l, quantity, take, takePoints: pointsIn(l, take), service: l.serviceFor(quantity), servicePoints: l.servicePointsFor(quantity) };
   });
   if (!chosen.length) throw invalid(tmsg('İade edilecek kalem kalmadı.'));
 
@@ -144,8 +198,26 @@ export function quoteRefund(t: RefundTicket, refunds: RefundRow[], picks?: { lin
     total === sum(weights) ? weights : allocate(total, [weights, other, chosen.map((c) => c.quantity)].find((w) => sum(w) > 0) ?? weights);
   const takes = share(amount - service, chosen.map((c) => c.take), chosen.map((c) => c.share));
   const services = share(service, chosen.map((c) => c.service), chosen.map((c) => c.share));
+
+  // Puan ve para ayrı döner; biri yetmezse (eski kuralla yapılmış iade) kalanı öbüründen.
+  const points = collectible.filter((p) => p.kind === 'LOYALTY');
+  const pointsLeft = refundablePayments({ payments: points }).left;
+  const wanted = sum(chosen.map((c) => c.takePoints + c.servicePoints));
+  const back = closing ? pointsLeft : Math.min(amount, pointsLeft, Math.max(wanted, amount - (left - pointsLeft)));
+  const backService = Math.max(back - (amount - service), Math.min(back, service, closing ? servicePointsOpen : sum(chosen.map((c) => c.servicePoints))));
+  const within = (total: number, own: number[], limits: number[]) => (total === sum(own) && own.every((x, i) => x <= limits[i]) ? own : allocate(total, limits));
+  const linePoints = within(back - backService, chosen.map((c) => c.takePoints), takes);
+  const servicePoints = within(backService, chosen.map((c) => c.servicePoints), services);
+
   const lines = chosen.map(({ line, quantity }, i): RefundLine => ({
-    lineId: line.id, name: line.name, quantity, amount: takes[i], ...(services[i] ? { service: services[i] } : {}), productKey: line.productKey, taxRateBp: line.taxRateBp,
+    lineId: line.id, name: line.name, quantity, amount: takes[i], ...(services[i] ? { service: services[i] } : {}),
+    ...(linePoints[i] ? { points: linePoints[i] } : {}), ...(servicePoints[i] ? { servicePoints: servicePoints[i] } : {}),
+    productKey: line.productKey, taxRateBp: line.taxRateBp,
   }));
-  return { kind: full ? 'FULL' : 'PARTIAL', amount, service, lines, parts: distributeRefund(amount, rewardRefundOrder(collectible, lines)).parts };
+  const money = collectible.filter((p) => p.kind !== 'LOYALTY').map((p) => ({ id: p.id, available: p.amount - p.refundedAmount }));
+  const sums = new Map<string, number>();
+  for (const x of [...distributeRefund(back, rewardRefundOrder(points, lines)).parts, ...distributeRefund(amount - back, money).parts]) sums.set(x.id, (sums.get(x.id) ?? 0) + x.amount);
+  // Sondan başa: önce son ödeme.
+  const parts = collectible.filter((p) => sums.has(p.id)).reverse().map((p) => ({ id: p.id, amount: sums.get(p.id)! }));
+  return { kind: full ? 'FULL' : 'PARTIAL', amount, service, lines, parts };
 }

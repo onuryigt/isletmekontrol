@@ -43,7 +43,7 @@ import type { StaffCtx } from './pos-auth.service';
 import { priceOf, type Pricing } from './pricing';
 import { returnedPoints, type LoyaltySnapshot } from './loyalty-products';
 import { assertMethodLoyaltyAllowed } from './loyalty-pay';
-import { allocated, NOT_COLLECTED, quoteRefund, refundablePayments, serviceOf, type RefundLine } from './refund-quote';
+import { pointsBack, quoteRefund, refundablePayments, serviceOf, sharesOf, type RefundLine } from './refund-quote';
 import { writeMirror } from './sales-bridge';
 import { canTakePayment, ROLE_LABEL, type PosSettingsValues, type TerminalRole } from './settings';
 import { allocateOpen, equalShare, isValidSplitParts, itemShares, lineShare, SERVICE_ROW, ShareError, ShareLine, unpaidNetOf } from './split';
@@ -889,13 +889,12 @@ interface ReturnLine {
  * İade fişinin satırları: her kalem satışta yazılan tutarını geri alır, servis
  * ücreti ayrı durur. Önceki iadeler aynı sırayla baştan hesaplanır.
  *
- * `cash` iadenin sadakat dışında kalan kısmıdır; sadakat payı satışta indirim
- * olarak yazıldığı için iade fişine de girmez. Para seçilen kalemlerin satış
- * tutarını aşarsa (önce nakit geri verildi) fazlası adisyonda kalan kalemlerin
- * tutarından düşer: indirim artık onlarındır. Son iadede her ürün, servis ve
- * KDV sıfıra iner.
+ * Kalemin satırına puan dışında dönen parası yazılır; sadakat payı satışta
+ * indirim olduğu için iade fişine de girmez. Eski kuralla yapılmış iadede para
+ * kalemin satış tutarını aşmış olabilir; fazlası adisyonda kalan kalemlerin
+ * tutarından düşer. Son iadede her ürün, servis ve KDV sıfıra iner.
  */
-async function returnShares(env: RefundEnv, seq: number, lines: RefundLine[], cash: number) {
+async function returnShares(env: RefundEnv, seq: number, lines: RefundLine[], parts: { kind: string; amount: number }[]) {
   const { tx, t } = env;
   const { rows: all, ofLine } = await soldRows(env);
   const pricing = priceOf(t);
@@ -919,15 +918,18 @@ async function returnShares(env: RefundEnv, seq: number, lines: RefundLine[], ca
   const leftOf = (cur: ReturnLine) => cur.rows.map((r, i) => Math.max(0, r.weight - cur.back[i]));
   const total = (xs: number[]) => xs.reduce((a, x) => a + x, 0);
   // Satış kaydındaki servis ücreti: Ödenmez, personel puanı ve sadakat payı düşülmüş.
-  const cut = Math.min(pricing.serviceCharge, allocated(t.payments, [...NOT_COLLECTED, 'LOYALTY']).get(SERVICE_ROW) ?? 0);
+  const feeCut = sharesOf(t, pricing).get(SERVICE_ROW);
+  const cut = Math.min(pricing.serviceCharge, (feeCut?.free ?? 0) + (feeCut?.points ?? 0));
   const soldService = pricing.serviceCharge - cut;
   const soldServiceTax = pricing.serviceChargeTax - (pricing.serviceCharge ? Math.round((pricing.serviceChargeTax * cut) / pricing.serviceCharge) : 0);
   let serviceBack = 0;
 
-  const divide = (of: RefundLine[], amount: number) => {
+  const divide = (of: RefundLine[], parts: { kind: string; amount: number }[]) => {
+    const amount = cashOf(parts);
+    const points = pointsBack({ lines: of, payments: parts });
     const picked = of.map((l) => ({ l, cur: lineOf(l) }));
-    const wanted = picked.map(({ l, cur }) => lineShare(total(leftOf(cur)), round3(quantityOf(l) - cur.done), l.quantity));
-    const wantedService = Math.min(soldService - serviceBack, serviceOf(of));
+    const wanted = picked.map(({ l, cur }, i) => Math.min(total(leftOf(cur)), Math.max(0, l.amount - points.lines[i])));
+    const wantedService = Math.min(soldService - serviceBack, Math.max(0, serviceOf(of) - points.service));
     const within = Math.min(amount, total(wanted) + wantedService);
     const [service, ...own] = allocate(within, [wantedService, ...wanted]);
     let over = amount - within;
@@ -975,8 +977,8 @@ async function returnShares(env: RefundEnv, seq: number, lines: RefundLine[], ca
     };
   };
   const prior = await tx.posRefund.findMany({ where: { ticketId: t.id, seq: { lt: seq }, saleId: { not: null } }, orderBy: { seq: 'asc' }, select: { lines: true, payments: true } });
-  for (const p of prior) divide(p.lines as unknown as RefundLine[], cashOf(refundParts(p)));
-  return divide(lines, cash);
+  for (const p of prior) divide(p.lines as unknown as RefundLine[], refundParts(p));
+  return divide(lines, parts);
 }
 
 /** İadenin sadakat puanı olarak dönmeyen kısmı. */
@@ -989,7 +991,7 @@ async function writeReturnSale(env: RefundEnv, rf: { seq: number; lines: RefundL
   const terminal = ctx.terminalId ? await tx.posTerminal.findUnique({ where: { id: ctx.terminalId }, select: { name: true } }) : null;
   const paid = rf.parts.filter((p) => p.kind !== 'LOYALTY');
   const total = cashOf(rf.parts);
-  const shares = await returnShares(env, rf.seq, rf.lines, total);
+  const shares = await returnShares(env, rf.seq, rf.lines, rf.parts);
   const base = ({ item, excluded }: SoldRow, amount: number) => ({
     name: item.name,
     category: item.category,
@@ -1020,7 +1022,7 @@ async function writeReturnSale(env: RefundEnv, rf: { seq: number; lines: RefundL
       };
     });
   });
-  // İade edilmeyen kalemlere kayan sadakat indirimi: adetsiz satır.
+  // Eski kuralla fazla ödenmiş iadeden sonra başka kaleme kayan tutar: adetsiz satır.
   const moved = [...shares.lines].filter(([id]) => !shares.done.has(id)).flatMap(([, rows]) => rows.filter((r) => r.total).map(({ row, total: amount }, n) => ({
     ...base(row, amount),
     quantity: 0,

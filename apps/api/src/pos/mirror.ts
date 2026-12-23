@@ -197,6 +197,30 @@ export function openShares(lines: (TreeLine & Pick<MirrorLine, 'removedAt'>)[], 
   return allocationCuts(lines.filter((l) => !l.removedAt), payments, pricing).open;
 }
 
+/** Kalemin (ve `SERVICE`: servis ücretinin) satışa yazılmayan payları. */
+export interface UncollectedShare {
+  /** Ödenmez ve personel puanı. */
+  free: number;
+  /** Sadakat puanı. */
+  points: number;
+}
+
+/** Üst kalem başına satıştan düşülen paylar: kalemin satışta kalan parası netinden bunlar çıkınca kalandır. */
+export function uncollectedShares(lines: (TreeLine & Pick<MirrorLine, 'removedAt'>)[], payments: AllocatedPayment[], pricing: Pricing): Map<string, UncollectedShare> {
+  const active = lines.filter((l) => !l.removedAt);
+  const { rows, service } = allocationCuts(active, payments, pricing);
+  const parent = new Map(active.map((l) => [l.id, l.parentLineId]));
+  const out = new Map<string, UncollectedShare>();
+  for (const [id, cuts] of [...rows, [SERVICE_ROW, service] as const]) {
+    let top = id;
+    for (let up = parent.get(top); up; up = parent.get(top)) top = up;
+    const share = out.get(top) ?? { free: 0, points: 0 };
+    for (const c of cuts) share[c.as === 'treat' ? 'free' : 'points'] += c.amount;
+    out.set(top, share);
+  }
+  return out;
+}
+
 /** Satış kaydında POS masasının anahtarı: masa kimliği (ad ya da bölüm değişse de masa aynı kalır). */
 export const posTableKey = (tableId: string) => `pos:${tableId}`;
 
