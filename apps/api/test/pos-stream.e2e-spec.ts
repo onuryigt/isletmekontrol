@@ -196,6 +196,17 @@ describe('POS-3 canlı akış', () => {
     s1.close();
   });
 
+  it('katalog yayımlanınca menu, yazdırma ayarı değişince settings olayı kasaya gelir', async () => {
+    const s1 = await openStream(t1.deviceToken, sAli1);
+    await s1.waitFor((e) => e.event === 'hello');
+    await api(A).post('/pos/menu/publish').send({ businessId: A.businessId }).expect(201);
+    await s1.waitFor((e) => e.event === 'menu');
+    expect(s1.events.some((e) => e.event === 'settings')).toBe(false);
+    await api(A).put('/pos/print-settings').send({ businessId: A.businessId, values: { printerMessages: false } }).expect(200);
+    await s1.waitFor((e) => e.event === 'settings');
+    s1.close();
+  });
+
   it('devralmada takeover olayı yalnız kirayı kaybeden terminalin akışına gelir', async () => {
     const s1 = await openStream(t1.deviceToken, sAli1);
     const s2 = await openStream(t2.deviceToken, sSelin2);
