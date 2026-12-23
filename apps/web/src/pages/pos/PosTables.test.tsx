@@ -395,6 +395,18 @@ describe('masa planı (POS-3)', () => {
     expect(screen.queryByRole('button', { name: /^Çay, ₺15,00/ })).toBeNull();
   });
 
+  it('bağlantı kopukken yayımlanan katalog, bağlantı geri gelince satış ekranında hemen okunur', async () => {
+    const live = liveChannel();
+    let menu = pkg;
+    renderPos(baseRoutes(cfgOf({ startPage: 'QUICK' }), () => floorOf([table({})]), { 'GET /pos/menu/terminal': () => menu }), live);
+    expect(await screen.findByRole('button', { name: /^Çay, ₺15,00/ })).toBeInTheDocument();
+    await waitFor(() => expect(live.opened).toBe(1));
+    menu = { ...pkg, version: 'v2', items: [{ ...pkg.items[0], price: 1800 }, pkg.items[1]] };
+    live.drop();
+    await waitFor(() => expect(live.opened).toBe(2));
+    expect(await screen.findByRole('button', { name: /^Çay, ₺18,00/ }, { timeout: 5000 })).toBeInTheDocument();
+  });
+
   it('ayar değişince açık ekran yeni ayarı kendiliğinden uygular: başlangıç ekranı masalara dönünce masa planı açılır', async () => {
     const live = liveChannel();
     let cfg = cfgOf({ startPage: 'QUICK' });
