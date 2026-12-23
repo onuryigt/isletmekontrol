@@ -566,6 +566,16 @@ describe('POS-6 yazdırma kuyruğu (sahte sürücü)', () => {
       const idx = (await db.query(`SELECT indexdef FROM pg_indexes WHERE tablename = 'pos_print_jobs' AND indexname = 'pos_print_jobs_active_idx'`)).rows[0];
       expect(idx?.indexdef).toMatch(/WHERE/);
       await db.query('BEGIN');
+      // Az satırda planlayıcı iki dizini eşit ucuz görür; seçim o anki istatistiğe kalır.
+      // Kısmi dizinin işini gerçek yükte sına: çok bitmiş iş, birkaç bekleyen.
+      const cols = (await db.query(`SELECT string_agg(quote_ident(column_name), ', ') AS c FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'pos_print_jobs' AND is_generated = 'NEVER' AND column_name NOT IN ('id', 'status', 'next_attempt_at', 'dedupe_key')`)).rows[0].c;
+      await db.query(
+        `INSERT INTO pos_print_jobs (id, status, next_attempt_at, ${cols})
+         SELECT gen_random_uuid(), 'PRINTED', NULL, ${cols} FROM (SELECT * FROM pos_print_jobs WHERE account_id = $1::uuid LIMIT 1) j, generate_series(1, 3000)`,
+        [S.A.accountId],
+      );
+      await db.query('ANALYZE pos_print_jobs');
       await db.query('SET LOCAL enable_seqscan = off');
       const plan = async (sql: string, params: unknown[] = []) =>
         (await db.query(`EXPLAIN ${sql}`, params)).rows.map((r: { 'QUERY PLAN': string }) => r['QUERY PLAN']).join('\n');
