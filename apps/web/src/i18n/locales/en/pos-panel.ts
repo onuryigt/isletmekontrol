@@ -331,7 +331,7 @@ const dict: Dictionary = {
   'İlk satırda yalnızca {sutunlar} sütunlarını bu sırayla kullanın. Sütunları noktalı virgül veya sekmeyle ayırın.': 'In the first row, use only the columns {sutunlar}, in this order. Separate columns with a semicolon or tab.',
   'İmleci sağa taşı': 'Move cursor right',
   'İmleci sola taşı': 'Move cursor left',
-  'İndirilen adres şablonunu kullanın.': 'Use the downloaded address template.',
+  'İndirilen adres şablonunu kullanın.': 'Use the address template you downloaded.',
   'İptal et ve düzenle': 'Void and edit',
   'İptal fişi': 'Cancellation slip',
   'İptal kaydı sayısı, adisyon açılmadan önce gelen iptalleri gösterir.': 'The cancellation record count shows cancellations received before a ticket was opened.',

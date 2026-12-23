@@ -331,7 +331,7 @@ const dict: Dictionary = {
   'İlk satırda yalnızca {sutunlar} sütunlarını bu sırayla kullanın. Sütunları noktalı virgül veya sekmeyle ayırın.': 'In der ersten Zeile nur die Spalten {sutunlar} in dieser Reihenfolge verwenden. Spalten mit Semikolon oder Tabulator trennen.',
   'İmleci sağa taşı': 'Cursor nach rechts',
   'İmleci sola taşı': 'Cursor nach links',
-  'İndirilen adres şablonunu kullanın.': 'Heruntergeladene Adressvorlage verwenden.',
+  'İndirilen adres şablonunu kullanın.': 'Verwenden Sie die heruntergeladene Adressvorlage.',
   'İptal et ve düzenle': 'Stornieren und bearbeiten',
   'İptal fişi': 'Stornobeleg',
   'İptal kaydı sayısı, adisyon açılmadan önce gelen iptalleri gösterir.': 'Die Storno-Einträge zählen Stornos, die vor dem Öffnen eines Bons eingingen.',

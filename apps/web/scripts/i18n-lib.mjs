@@ -53,6 +53,7 @@ export const POS_PANEL_FILES = [
   'pages/pos/delivery/Reconcile.tsx',
   'pages/pos/delivery/Settings.tsx',
   'pages/pos/delivery/Settlement.tsx',
+  'pages/pos/delivery/addressFile.ts',
   'pages/pos/delivery/shared.tsx',
   'pages/pos/delivery/statement.ts',
   'pages/pos/delivery/types.ts',

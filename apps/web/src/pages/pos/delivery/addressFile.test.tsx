@@ -7,7 +7,7 @@ import { LANGS, readLanguage } from '../../../../scripts/i18n-lib.mjs';
 import { ApiError } from '../../../api/client';
 import { errorText } from '../../../components/common';
 import { buildXlsx } from '../../../components/table/exportTable';
-import { setLanguage } from '../../../i18n';
+import { setLanguage, t } from '../../../i18n';
 import { ADDRESS_HEADERS } from './addressFile';
 import { PanelAddressBook } from './PanelAddressBook';
 
@@ -19,9 +19,10 @@ type Body = { rows: { address?: string }[] };
 async function open(importRows: (body: Body) => Promise<unknown> = async () => ({ ids: [] })) {
   const post = vi.fn(async (path: string, body?: unknown) => (path === '/customers' ? [] : importRows(body as Body)));
   render(<PanelAddressBook api={{ get: vi.fn(), post: post as never }} download={vi.fn()} />);
-  await screen.findByText('Henüz paket müşterisi yok');
+  await screen.findByText(t('Henüz paket müşterisi yok'));
+  const input = screen.getByLabelText(t('XLSX dosyası seç'));
   const pick = (headers: string[], rows: string[][]) =>
-    fireEvent.change(screen.getByLabelText('XLSX dosyası seç'), { target: { files: [new File([buildXlsx({ title: 'Adresler', headers, rows }) as BlobPart], 'adresler.xlsx')] } });
+    fireEvent.change(input, { target: { files: [new File([buildXlsx({ title: 'Adresler', headers, rows }) as BlobPart], 'adresler.xlsx')] } });
   const imports = () => post.mock.calls.filter(([path]) => path === '/import').map(([, body]) => (body as Body).rows);
   return { post, pick, imports };
 }
@@ -44,7 +45,7 @@ describe('adres dosyası yükleme', () => {
     await setLanguage('en', { remember: false });
     const { pick, imports } = await open();
     pick(turkish.slice(0, 6), [row.slice(0, 6)]);
-    expect(await screen.findByRole('status')).toHaveTextContent('1 satır içe aktarıldı.');
+    expect(await screen.findByRole('status')).toHaveTextContent('1 rows imported.');
     expect(imports()).toEqual([[{ name: 'Ece Örnek', kind: 'Kurumsal', phone: '905330000011', address: 'Birinci Sk. 1', note: '', location: '' }]]);
   });
 
