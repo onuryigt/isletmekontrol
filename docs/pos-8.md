@@ -243,7 +243,7 @@ Toplam 60 dosya. 20 yeni, 40 güncellenen dosya var.
 
 ## Ara sayım ve açık kalan kasa
 
-Çok kasa sözleşmesinin 1. ve 2. dilimi. Şubede hâlâ tek kasa vardır; gün sonu, kapanış ve para hesabı değişmez. Göç: `20270301186000_pos_acik_kasa_uyarisi`; kasa tablolarını 187000 gibi kısa bekleyerek kilitler ("Yayın").
+Çok kasa sözleşmesinin 1. ve 2. dilimi. Şubede hâlâ tek kasa vardır; gün sonu, kapanış ve para hesabı değişmez. Göç: `20270301186000_pos_acik_kasa_uyarisi`.
 
 ### Ara sayım
 
@@ -406,7 +406,7 @@ Unutulan gün yeni günün satışını durdurmaz: bugünün kasası açılır, 
 
 ### Yayın
 
-- 187000 göçü altı, 192000 göçü dört, 186000 göçü iki tabloyu tek seferde, kısa bekleyerek kilitler. Alamazsa hepsini bırakıp yeniden dener; satış o anda bekler, hata almaz. Süren gün sonu ve rapor işlemleri biter, sonra göç başlar.
-- Uzun süren bir işlem ya da yedek yüzünden bir iki dakika içinde kilit alınamazsa göç "kilitlenemedi" hatasıyla durur ve veritabanında hiçbir şey değişmemiş olur. Yedeğin bittiğini doğrulayın, `migrate` konteynerinde `npx prisma migrate resolve --rolled-back <göçün adı>` (`20270301186000_pos_acik_kasa_uyarisi`, `20270301187000_pos_kasa_ve_gun`, `20270301192000_pos_gece_yarisi_nakit` ya da `20270301194000_pos_acik_adisyon_iadesi`; hata iletisinde yazar) çalıştırın ve yayını yeniden başlatın. Yine alınamazsa API'yi kısa süre durdurup deneyin.
+- 187000 göçü altı tabloyu tek seferde, 194000 göçü ödeme tablosunu kısa bekleyerek kilitler. 186000 ve 192000 göçlerinde bu sınır yoktur; dosyaları yayına çıktığı için değiştirilmez, uzun süren rapor ya da yedek yokken uygulanır. Kilit alınamazsa 187000 ve 194000 hepsini bırakıp yeniden dener; satış o anda bekler, hata almaz. Süren gün sonu ve rapor işlemleri biter, sonra göç başlar.
+- Uzun süren bir işlem ya da yedek yüzünden bir iki dakika içinde kilit alınamazsa göç "kilitlenemedi" hatasıyla durur ve veritabanında hiçbir şey değişmemiş olur. Yedeğin bittiğini doğrulayın, `migrate` konteynerinde `npx prisma migrate resolve --rolled-back <göçün adı>` (`20270301187000_pos_kasa_ve_gun` ya da `20270301194000_pos_acik_adisyon_iadesi`; hata iletisinde yazar) çalıştırın ve yayını yeniden başlatın. Yine alınamazsa API'yi kısa süre durdurup deneyin.
 - `pos_drawer_days_backfill()` bütün hesapların satırlarını görmelidir: tabloların sahibi süper kullanıcı ya da `BYPASSRLS` yetkili olmalıdır (kurulumdaki rol böyledir). Değilse işlev sessizce boş dönmez, `POS8_BACKFILL_ROLE` hatası verir ve sunucu günlüğüne yazılır. Eksik günler o durumda da kapalı sayılır.
 - Önceki sürüm göçten sonra da satış yapar ve gün kapatır. Kasayı yalnız sayan `endDay=false` çağrısını bütün sunucular yeni sürüme geçtikten sonra kullanın; önceki sürüm sayılmış kasayı kapanmış gün sanar.
